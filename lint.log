@@ -1,0 +1,623 @@
+== START tmp/lint (limit 1800s): cargo clippy --all-targets --locked --offline -- -D warnings ==
+    Checking typenum v1.20.1
+    Checking cfg-if v1.0.4
+    Checking cpufeatures v0.3.0
+   Compiling whitefoot v0.1.0 (/home/runner/work/Whitefoot/Whitefoot/compiler)
+    Checking hybrid-array v0.4.14
+    Checking block-buffer v0.12.1
+    Checking crypto-common v0.2.2
+    Checking digest v0.11.3
+    Checking sha2 v0.11.0
+error: constant `STEPS` is never used
+  --> src/semantic/kernel/certificate.rs:46:18
+   |
+46 | pub(crate) const STEPS: usize = 4096;
+   |                  ^^^^^
+   |
+   = note: `-D dead-code` implied by `-D warnings`
+   = help: to override `-D warnings` add `#[expect(dead_code)]` or `#[allow(dead_code)]`
+
+error: struct `Target` is never constructed
+  --> src/semantic/kernel/certificate.rs:50:19
+   |
+50 | pub(crate) struct Target {
+   |                   ^^^^^^
+
+error: struct `Step` is never constructed
+  --> src/semantic/kernel/certificate.rs:65:19
+   |
+65 | pub(crate) struct Step {
+   |                   ^^^^
+
+error: enum `Premise` is never used
+  --> src/semantic/kernel/certificate.rs:74:17
+   |
+74 | pub(crate) enum Premise {
+   |                 ^^^^^^^
+
+error: struct `Named` is never constructed
+  --> src/semantic/kernel/certificate.rs:92:19
+   |
+92 | pub(crate) struct Named {
+   |                   ^^^^^
+
+error: fields `spelling`, `read`, `ty`, and `live` are never read
+   --> src/semantic/kernel/certificate.rs:109:9
+    |
+108 |     Binding {
+    |     ------- fields in this variant
+109 |         spelling: String,
+    |         ^^^^^^^^
+110 |         read: Read,
+    |         ^^^^
+111 |         ty: CheckedType,
+    |         ^^
+112 |         live: bool,
+    |         ^^^^
+    |
+    = note: `Multiplicity` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+error: fields `spelling`, `value`, and `ty` are never read
+   --> src/semantic/kernel/certificate.rs:115:13
+    |
+115 |     Const { spelling: String, value: i128, ty: CheckedType },
+    |     -----   ^^^^^^^^          ^^^^^        ^^
+    |     |
+    |     fields in this variant
+    |
+    = note: `Multiplicity` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+error: field `spelling` is never read
+   --> src/semantic/kernel/certificate.rs:117:18
+    |
+117 |     NotInteger { spelling: String },
+    |     ----------   ^^^^^^^^
+    |     |
+    |     field in this variant
+    |
+    = note: `Multiplicity` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+error: method `spelling` is never used
+   --> src/semantic/kernel/certificate.rs:121:8
+    |
+120 | impl Multiplicity {
+    | ----------------- method in this implementation
+121 |     fn spelling(&self) -> &str {
+    |        ^^^^^^^^
+
+error: enum `Outcome` is never used
+   --> src/semantic/kernel/certificate.rs:130:17
+    |
+130 | pub(crate) enum Outcome {
+    |                 ^^^^^^^
+
+error: enum `Shape` is never used
+   --> src/semantic/kernel/certificate.rs:144:6
+    |
+144 | enum Shape<'s> {
+    |      ^^^^^
+
+error: struct `FormedStep` is never constructed
+   --> src/semantic/kernel/certificate.rs:158:8
+    |
+158 | struct FormedStep {
+    |        ^^^^^^^^^^
+
+error: method `repeats` is never used
+   --> src/semantic/kernel/certificate.rs:173:8
+    |
+169 | impl FormedStep {
+    | --------------- method in this implementation
+...
+173 |     fn repeats(&self, earlier: &Self) -> bool {
+    |        ^^^^^^^
+
+error: enum `Factor` is never used
+   --> src/semantic/kernel/certificate.rs:184:6
+    |
+184 | enum Factor {
+    |      ^^^^^^
+
+error: enum `Fault` is never used
+   --> src/semantic/kernel/certificate.rs:190:6
+    |
+190 | enum Fault {
+    |      ^^^^^
+
+error: method `outcome` is never used
+   --> src/semantic/kernel/certificate.rs:202:8
+    |
+201 | impl Fault {
+    | ---------- method in this implementation
+202 |     fn outcome(self) -> Outcome {
+    |        ^^^^^^^
+
+error: function `form` is never used
+   --> src/semantic/kernel/certificate.rs:214:15
+    |
+214 | pub(crate) fn form(steps: &[Step]) -> Option<Outcome> {
+    |               ^^^^
+
+error: function `shapes` is never used
+   --> src/semantic/kernel/certificate.rs:218:4
+    |
+218 | fn shapes(steps: &[Step]) -> Result<Vec<Shape<'_>>, Fault> {
+    |    ^^^^^^
+
+error: function `judge` is never used
+   --> src/semantic/kernel/certificate.rs:253:15
+    |
+253 | pub(crate) fn judge(state: &mut State<'_>, point: Point, target: &Target, steps: &[Step]) -> Result<Outcome, StateFailure> {
+    |               ^^^^^
+
+error: function `rejected` is never used
+   --> src/semantic/kernel/certificate.rs:377:4
+    |
+377 | fn rejected(payload: Prf1) -> Outcome {
+    |    ^^^^^^^^
+
+error: function `step_not_derived` is never used
+   --> src/semantic/kernel/certificate.rs:387:4
+    |
+387 | fn step_not_derived(state: &State<'_>, step: &Step, judgment: &Judgment) -> Prf1 {
+    |    ^^^^^^^^^^^^^^^^
+
+error: function `undecided_join` is never used
+   --> src/semantic/kernel/certificate.rs:431:4
+    |
+431 | fn undecided_join(state: &State<'_>, join: IrBlockId) -> String {
+    |    ^^^^^^^^^^^^^^
+
+error: function `on_values` is never used
+   --> src/semantic/kernel/certificate.rs:441:4
+    |
+441 | fn on_values(
+    |    ^^^^^^^^^
+
+error: function `bound_values` is never used
+   --> src/semantic/kernel/certificate.rs:466:4
+    |
+466 | fn bound_values(state: &mut State<'_>, point: Point, bound: &Bound<Read>) -> Result<Bound<ValueId>, Fault> {
+    |    ^^^^^^^^^^^^
+
+error: function `formation` is never used
+   --> src/semantic/kernel/certificate.rs:483:4
+    |
+483 | fn formation<'r, T>(step: &Step, formed: Result<&'r T, &FormationFailure>) -> Result<&'r T, Fault> {
+    |    ^^^^^^^^^
+
+error: function `named_values` is never used
+   --> src/semantic/kernel/certificate.rs:507:4
+    |
+507 | fn named_values(state: &mut State<'_>, point: Point, relation: &Relation<Read>) -> Result<Relation<ValueId>, Fault> {
+    |    ^^^^^^^^^^^^
+
+error: function `admitted` is never used
+   --> src/semantic/kernel/certificate.rs:514:4
+    |
+514 | fn admitted(step: &Step, multiplicity: &Multiplicity) -> Result<(), Fault> {
+    |    ^^^^^^^^
+
+error: function `scalable` is never used
+   --> src/semantic/kernel/certificate.rs:540:4
+    |
+540 | fn scalable(step: &Step, shape: Option<&WrittenComparison<Read>>) -> Result<(), Fault> {
+    |    ^^^^^^^^
+
+error: function `factor` is never used
+   --> src/semantic/kernel/certificate.rs:565:4
+    |
+565 | fn factor(state: &mut State<'_>, point: Point, multiplicity: &Multiplicity) -> Result<Factor, Fault> {
+    |    ^^^^^^
+
+error: function `unsigned` is never used
+   --> src/semantic/kernel/certificate.rs:576:10
+    |
+576 | const fn unsigned(ty: CheckedType) -> bool {
+    |          ^^^^^^^^
+
+error: enum `Folded` is never used
+   --> src/semantic/kernel/certificate.rs:581:6
+    |
+581 | enum Folded {
+    |      ^^^^^^
+
+error: function `fold` is never used
+   --> src/semantic/kernel/certificate.rs:597:4
+    |
+597 | fn fold(state: &mut State<'_>, point: Point, bound: &Bound<ValueId>, factor: &Factor) -> Result<Folded, StateFailure> {
+    |    ^^^^
+
+error: enum `Product` is never used
+   --> src/semantic/kernel/certificate.rs:629:6
+    |
+629 | enum Product {
+    |      ^^^^^^^
+
+error: function `product` is never used
+   --> src/semantic/kernel/certificate.rs:645:4
+    |
+645 | fn product(state: &mut State<'_>, point: Point, factor: &Factor, value: ValueId) -> Result<Product, StateFailure> {
+    |    ^^^^^^^
+
+error: function `covers` is never used
+   --> src/semantic/kernel/certificate.rs:701:4
+    |
+701 | fn covers(state: &State<'_>, applications: &[Point], point: Point) -> bool {
+    |    ^^^^^^
+
+error: function `lookup` is never used
+   --> src/semantic/kernel/certificate.rs:729:4
+    |
+729 | fn lookup(step: &Step, named: &Named) -> Result<(), Fault> {
+    |    ^^^^^^
+
+error: function `over_values` is never used
+   --> src/semantic/kernel/certificate.rs:792:15
+    |
+792 | pub(crate) fn over_values(
+    |               ^^^^^^^^^^^
+
+error: fields `invariant`, `name`, and `steps` are never read
+  --> src/semantic/kernel/certificate/recording.rs:27:16
+   |
+25 | pub(crate) struct WrittenCertificate {
+   |                   ------------------ fields in this struct
+26 |     /// The local invariant's statement.
+27 |     pub(crate) invariant: NodePath,
+   |                ^^^^^^^^^
+28 |     /// The local invariant's name.
+29 |     pub(crate) name: String,
+   |                ^^^^
+30 |     pub(crate) steps: Vec<WrittenStep>,
+   |                ^^^^^
+   |
+   = note: `WrittenCertificate` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+error: fields `node`, `spelling`, `premise`, and `multiplicity` are never read
+  --> src/semantic/kernel/certificate/recording.rs:36:16
+   |
+35 | pub(crate) struct WrittenStep {
+   |                   ----------- fields in this struct
+36 |     pub(crate) node: NodePath,
+   |                ^^^^
+37 |     pub(crate) spelling: String,
+   |                ^^^^^^^^
+38 |     pub(crate) premise: WrittenPremise,
+   |                ^^^^^^^
+39 |     /// The multiplicity of a multiplied comparison.
+40 |     pub(crate) multiplicity: Option<Multiplicity>,
+   |                ^^^^^^^^^^^^
+   |
+   = note: `WrittenStep` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+error: fields `formed` and `shape` are never read
+  --> src/semantic/kernel/certificate/recording.rs:47:9
+   |
+46 |     Comparison {
+   |     ---------- fields in this variant
+47 |         formed: Result<Formed<Read>, FormationFailure>,
+   |         ^^^^^^
+...
+50 |         shape: Result<WrittenComparison<Read>, FormationFailure>,
+   |         ^^^^^
+   |
+   = note: `WrittenPremise` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+error: fields `name`, `values`, `lexical`, and `first_type` are never read
+  --> src/semantic/kernel/certificate/recording.rs:53:9
+   |
+52 |     Named {
+   |     ----- fields in this variant
+53 |         name: String,
+   |         ^^^^
+54 |         values: Result<Vec<Operand>, FormationFailure>,
+   |         ^^^^^^
+55 |         /// The node of the range fact the lexical lookup found.
+56 |         lexical: Option<NodePath>,
+   |         ^^^^^^^
+...
+59 |         first_type: Option<DeclarationId>,
+   |         ^^^^^^^^^^
+   |
+   = note: `WrittenPremise` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+error: field `0` is never read
+  --> src/semantic/kernel/certificate/recording.rs:61:13
+   |
+61 |     Retired(Retired),
+   |     ------- ^^^^^^^
+   |     |
+   |     field in this variant
+   |
+   = note: `WrittenPremise` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+61 -     Retired(Retired),
+61 +     Retired(()),
+   |
+
+error: field `0` is never read
+  --> src/semantic/kernel/certificate/recording.rs:63:12
+   |
+63 |     Unread(String),
+   |     ------ ^^^^^^
+   |     |
+   |     field in this variant
+   |
+   = note: `WrittenPremise` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+63 -     Unread(String),
+63 +     Unread(()),
+   |
+
+error: fields `declaration`, `name`, and `node` are never read
+  --> src/semantic/kernel/certificate/recording.rs:82:16
+   |
+81 | pub(crate) struct TypeInvariantName {
+   |                   ----------------- fields in this struct
+82 |     pub(crate) declaration: DeclarationId,
+   |                ^^^^^^^^^^^
+83 |     pub(crate) name: String,
+   |                ^^^^
+84 |     pub(crate) node: NodePath,
+   |                ^^^^
+   |
+   = note: `TypeInvariantName` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+error: struct `Recording` is never constructed
+   --> src/semantic/kernel/certificate/recording.rs:104:19
+    |
+104 | pub(crate) struct Recording(Sink);
+    |                   ^^^^^^^^^
+
+error: associated items `start` and `finish` are never used
+   --> src/semantic/kernel/certificate/recording.rs:107:19
+    |
+106 | impl Recording {
+    | -------------- associated items in this implementation
+107 |     pub(crate) fn start() -> Self {
+    |                   ^^^^^
+...
+113 |     pub(crate) fn finish(self) -> Records {
+    |                   ^^^^^^
+
+error: function `join` is never used
+   --> src/semantic/kernel/certificate/recording.rs:131:15
+    |
+131 | pub(crate) fn join(sink: Option<Sink>) {
+    |               ^^^^
+
+error: function `with_records` is never used
+   --> src/semantic/kernel/certificate/recording.rs:163:15
+    |
+163 | pub(crate) fn with_records<T>(read: impl FnOnce(&Records) -> T) -> Option<T> {
+    |               ^^^^^^^^^^^^
+
+error: enum `NotPosed` is never used
+   --> src/semantic/kernel/certificate/recording.rs:171:17
+    |
+171 | pub(crate) enum NotPosed {
+    |                 ^^^^^^^^
+
+error: methods `certificate`, `steps`, and `type_lookup` are never used
+   --> src/semantic/kernel/certificate/recording.rs:178:19
+    |
+176 | impl Records {
+    | ------------ methods in this implementation
+177 |     /// The certificate recorded for the local invariant at `invariant`.
+178 |     pub(crate) fn certificate(&self, invariant: &NodePath) -> Option<&WrittenCertificate> {
+    |                   ^^^^^^^^^^^
+...
+187 |     pub(crate) fn steps(&self, invariant: &NodePath, relations: &[FormationRecord]) -> Result<Vec<Step>, NotPosed> {
+    |                   ^^^^^
+...
+238 |     pub(crate) fn type_lookup(
+    |                   ^^^^^^^^^^^
+
+error: function `formed` is never used
+   --> src/semantic/kernel/certificate/recording.rs:257:4
+    |
+257 | fn formed(relations: &[FormationRecord], sites: &[Site], node: &NodePath) -> Option<Formed<Read>> {
+    |    ^^^^^^
+
+error: enum `Rejection` is never used
+  --> src/semantic/kernel/certificate/rejection.rs:15:17
+   |
+15 | pub(crate) enum Rejection {
+   |                 ^^^^^^^^^
+
+error: methods `rule`, `repair`, and `render` are never used
+  --> src/semantic/kernel/certificate/rejection.rs:21:25
+   |
+20 | impl Rejection {
+   | -------------- methods in this implementation
+21 |     pub(crate) const fn rule(&self) -> &'static str {
+   |                         ^^^^
+...
+28 |     pub(crate) fn repair(&self) -> &[Alternative] {
+   |                   ^^^^^^
+...
+36 |     pub(crate) fn render(&self) -> String {
+   |                   ^^^^^^
+
+error: struct `Prf1` is never constructed
+  --> src/semantic/kernel/certificate/rejection.rs:80:19
+   |
+80 | pub(crate) struct Prf1 {
+   |                   ^^^^
+
+error: enum `Condition` is never used
+  --> src/semantic/kernel/certificate/rejection.rs:94:17
+   |
+94 | pub(crate) enum Condition {
+   |                 ^^^^^^^^^
+
+error: method `describe` is never used
+   --> src/semantic/kernel/certificate/rejection.rs:114:8
+    |
+113 | impl Condition {
+    | -------------- method in this implementation
+114 |     fn describe(&self) -> String {
+    |        ^^^^^^^^
+
+error: struct `Derivation` is never constructed
+   --> src/semantic/kernel/certificate/rejection.rs:131:19
+    |
+131 | pub(crate) struct Derivation {
+    |                   ^^^^^^^^^^
+
+error: enum `Disposition` is never used
+   --> src/semantic/kernel/certificate/rejection.rs:139:17
+    |
+139 | pub(crate) enum Disposition {
+    |                 ^^^^^^^^^^^
+
+error: method `describe` is never used
+   --> src/semantic/kernel/certificate/rejection.rs:147:25
+    |
+146 | impl Disposition {
+    | ---------------- method in this implementation
+147 |     pub(crate) const fn describe(self) -> &'static str {
+    |                         ^^^^^^^^
+
+error: struct `Prf2` is never constructed
+   --> src/semantic/kernel/certificate/rejection.rs:161:19
+    |
+161 | pub(crate) struct Prf2 {
+    |                   ^^^^
+
+error: enum `Lookup` is never used
+   --> src/semantic/kernel/certificate/rejection.rs:172:17
+    |
+172 | pub(crate) enum Lookup {
+    |                 ^^^^^^
+
+error: method `describe` is never used
+   --> src/semantic/kernel/certificate/rejection.rs:178:14
+    |
+177 | impl Lookup {
+    | ----------- method in this implementation
+178 |     const fn describe(self) -> &'static str {
+    |              ^^^^^^^^
+
+error: struct `Rel6` is never constructed
+   --> src/semantic/kernel/certificate/rejection.rs:190:19
+    |
+190 | pub(crate) struct Rel6 {
+    |                   ^^^^
+
+error: associated items `of` and `render` are never used
+   --> src/semantic/kernel/certificate/rejection.rs:209:19
+    |
+204 | impl Rel6 {
+    | --------- associated items in this implementation
+...
+209 |     pub(crate) fn of(target: &Target, place: &str, judgment: &Judgment) -> Self {
+    |                   ^^
+...
+237 |     pub(crate) fn render(&self) -> String {
+    |                   ^^^^^^
+
+error: multiple variants are never constructed
+   --> src/semantic/kernel/certificate/rejection.rs:259:5
+    |
+256 | pub(crate) enum Alternative {
+    |                 ----------- variants in this enum
+...
+259 |     FormStep { step: String, reason: Refusal },
+    |     ^^^^^^^^
+260 |     DeleteStep { step: String },
+    |     ^^^^^^^^^^
+261 |     /// A multiplicity of no unsigned integer type: bind it to one first.
+262 |     BindUnsigned { multiplicity: String },
+    |     ^^^^^^^^^^^^
+...
+265 |     NameFound { name: String },
+    |     ^^^^^^^^^
+266 |     /// A name both lookups find: rename one of the two facts.
+267 |     NameOneFact { name: String },
+    |     ^^^^^^^^^^^
+268 |     /// A count of values other than the instance takes.
+269 |     WriteValues { name: String, takes: usize },
+    |     ^^^^^^^^^^^
+270 |     /// A redundant certificate: delete its steps.
+271 |     DeleteSteps,
+    |     ^^^^^^^^^^^
+272 |     /// More than 4096 steps: split the target into several invariants.
+273 |     SplitTarget,
+    |     ^^^^^^^^^^^
+...
+276 |     ProveStepFirst { step: String },
+    |     ^^^^^^^^^^^^^^
+277 |     /// A refuted step: replace it or delete it.
+278 |     ReplaceOrDeleteStep { step: String },
+    |     ^^^^^^^^^^^^^^^^^^^
+279 |     /// A step over a ceiling: split it into smaller steps or invariants.
+280 |     SplitStepProblem { step: String },
+    |     ^^^^^^^^^^^^^^^^
+...
+283 |     BindProduct {
+    |     ^^^^^^^^^^^
+...
+289 |     AddStep { clause: String },
+    |     ^^^^^^^
+    |
+    = note: `Alternative` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+error: method `kind` is never used
+   --> src/semantic/kernel/certificate/rejection.rs:294:25
+    |
+292 | impl Alternative {
+    | ---------------- method in this implementation
+293 |     /// The kind of an alternative, for the test that every kind is pinned.
+294 |     pub(crate) const fn kind(&self) -> &'static str {
+    |                         ^^^^
+
+error: function `judge` is never used
+  --> src/semantic/kernel/derive.rs:76:15
+   |
+76 | pub(crate) fn judge(state: &mut State<'_>, point: Point, goal: &Relation<ValueId>) -> Result<Judgment, StateFailure> {
+   |               ^^^^^
+
+error: enum `Domain` is never used
+  --> src/semantic/kernel/derive/domain.rs:24:17
+   |
+24 | pub(crate) enum Domain {
+   |                 ^^^^^^
+
+error: function `row_domain` is never used
+  --> src/semantic/kernel/derive/domain.rs:32:15
+   |
+32 | pub(crate) fn row_domain(
+   |               ^^^^^^^^^^
+
+error: function `multiply_exact` is never used
+  --> src/semantic/kernel/derive/domain.rs:48:4
+   |
+48 | fn multiply_exact(state: &mut State<'_>, point: Point, operands: &[ValueId]) -> Result<Domain, StateFailure> {
+   |    ^^^^^^^^^^^^^^
+
+error: function `bound` is never used
+  --> src/semantic/kernel/derive/domain.rs:90:4
+   |
+90 | fn bound(sum: &Sum<ValueId>, written: Written, limit: &Num) -> Result<Relation<ValueId>, StateFailure> {
+   |    ^^^^^
+
+error: method `successors` is never used
+   --> src/semantic/kernel/state.rs:188:19
+    |
+114 | impl<'f> State<'f> {
+    | ------------------ method in this implementation
+...
+188 |     pub(crate) fn successors(&self, block: IrBlockId) -> Vec<IrBlockId> {
+    |                   ^^^^^^^^^^
+
+error: could not compile `whitefoot` (lib) due to 72 previous errors
+warning: build failed, waiting for other jobs to finish...
+== RUNNING tmp/lint: 30 s, child 2820, group 2820 ==
+real 44.15
+user 52.78
+sys 4.02
+== END tmp/lint: 44.15 s, exit 101 ==
