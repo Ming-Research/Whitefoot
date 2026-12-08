@@ -66,3 +66,35 @@ fn an_application_after_the_step_leaves_the_fold_alone() {
     let items = "fn inner(p: u64, k: u64, j: u64, n: u64) -> at: u64 pure contract {\n  requires n <= 1000_u64;\n  requires k <= 1000_u64;\n  requires p < k;\n  requires j < n;\n} {\n  let span = n * k;\n  let base = n * p;\n  invariant fits: base + j < span {\n    use n times (p < k);\n    use (j < n);\n  }\n  let again = p * n;\n  return again;\n}\n";
     assert_eq!(verdict(items), Outcome::Holds);
 }
+
+/// `fits` of `n <= span`, its step `use n times (p < k);` folding `n * p`,
+/// with `then` and `otherwise` the two arms of a branch before it.
+fn arms(then: &str, otherwise: &str) -> String {
+    format!(
+        "fn inner(p: u64, k: u64, n: u64, flag: Bool) -> at: u64 pure contract {{\n  requires n <= 1000_u64;\n  requires k <= 1000_u64;\n  requires p < k;\n}} {{\n  let span = n * k;\n  if flag {{\n    {then}\n  }} else {{\n    {otherwise}\n  }}\n  invariant fits: n <= span {{\n    use n times (p < k);\n  }}\n  return span;\n}}\n"
+    )
+}
+
+/// [PRF-1, STATE-3] `n * p` in each arm is one value, one row applied to
+/// operands that are one, so the applications of that one result lie on
+/// every path to the step: `n * (p - k + 1) <= 0` folds to
+/// `base - span + n <= 0`, which with `base >= 0` gives `n <= span`, and
+/// the certificate holds.
+#[test]
+fn one_product_in_each_arm_covers_every_path() {
+    assert_eq!(verdict(&arms("let base = n * p;", "let other = n * p;")), Outcome::Holds);
+}
+
+/// [PRF-1, STATE-3] `n * p` in one arm and `p * n` in the other are two
+/// values, their operands in two orders, and neither result is that of an
+/// application on every path to the step: the product folds to nothing, and
+/// the certificate fails at its fold, never as an internal failure or as
+/// unsupported.
+#[test]
+fn a_product_in_each_order_in_each_arm_fails_its_fold() {
+    let outcome = verdict(&arms("let base = n * p;", "let other = p * n;"));
+    assert!(
+        matches!(&outcome, Outcome::Rejected(Rejection::Prf1(payload)) if matches!(payload.condition, Condition::Fold { .. })),
+        "{outcome:?}"
+    );
+}
