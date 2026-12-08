@@ -223,7 +223,8 @@ seconds libtest reported (`<N.NNNs>`, in the part's own run on four threads, so 
 the part's annotation holds the tests down to about 1 s and was read for those at or over 5 s). The corpus parts
 `walk-2/3` and `walk-3/3` were not read: they run the same walk and ledger tests over other shards. Every test of the
 parts carried a time (855, 855, 854, 854 results in the four unit parts, 2 in `walk-1`, 1 in `receipts`, 293 of 294 in
-`rest`: one result line there lacked it), and the step that runs the tests compiled nothing: in each part 9 `Compiling`
+`rest`: the one line that lacked it is the ignored test `driver_count_matches_started_roles_under_three_cpu_affinity`,
+which libtest never runs there and so gives no seconds), and the step that runs the tests compiled nothing: in each part 9 `Compiling`
 lines were counted before the first test result and 0 after it. A replay of the fast workflow's own steps (the
 `run:` text of the steps `Read the names`, `Build the tests`, `Run the named tests` and `Name the results`, read from
 `fast.yml` and run on a hosted machine, with the commit's own `fast-state.sh`, `junit.py` and list) built the tests in
@@ -299,6 +300,11 @@ changed Rust, and the dozen self-tests of the CI scripts, 26 s whether or not th
 changed in this work: whether a request that changed no script and no workflow needs the dozen self-tests is a change
 to what `static` checks, and which self-test is the dear one is not known from one stage time. It goes to the
 observations as an item: time each self-test, and name the check a request needs by what it changed.
+
+The gate's own report step (`Ten slowest tests`, read from `gate.yml` and run by a temporary workflow on the unit part 1/4
+and the corpus part `rest`, with the gate's own stamping of the stage log, run 47959690795) printed a ranking of ten
+tests in each: 855 result lines in the unit part, the slowest `driver::tests::kernel_corpus::the_derivation_runs_over_every_function_of_the_corpus`
+at 70.4 s; 294 in `rest`, the slowest a `receipt_coverage` test at about 55 s.
 
 ### Not measured before the merge
 
