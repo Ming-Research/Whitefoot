@@ -82,3 +82,38 @@ fn the_redundancy_judgments_repeat_over_the_corpus() {
     assert!(differing.is_empty(), "a second judgment differs:\n{}", differing.join("\n"));
     assert!(redundant > 0 && admitted > 0, "the corpus poses judgments: {redundant} redundant, {admitted} admitted");
 }
+
+/// Temporary: the corpus totals and every redundant judgment, after the
+/// merge of main's join revision.
+#[test]
+fn temporary_the_totals_after_the_join_revision() {
+    let mut reasons = std::collections::BTreeMap::<String, usize>::new();
+    let (mut redundant, mut admitted, mut stopped) = (0, 0, 0);
+    let mut found = Vec::new();
+    for case in corpus() {
+        let name = case.case.file_name().and_then(|name| name.to_str()).unwrap_or("?").trim_end_matches(".wf");
+        let Ok(judged) = &case.redundancy else {
+            found.push(format!("{name}: stopped"));
+            continue;
+        };
+        redundant += judged.redundant.len();
+        admitted += judged.admitted;
+        stopped += judged.stopped.len();
+        for (_, reason) in &judged.not_posed {
+            *reasons.entry(format!("{reason:?}")).or_default() += 1;
+        }
+        if !judged.redundant.is_empty() {
+            let mut each = judged
+                .redundant
+                .iter()
+                .map(|(function, found)| format!("{function}:{}:{:?}", found.rule, found.decided))
+                .collect::<Vec<_>>();
+            each.sort();
+            found.push(format!("{name}\t{}", each.join(",")));
+        }
+    }
+    panic!(
+        "redundant {redundant}, admitted {admitted}, not posed {reasons:?}, stopped {stopped}\n{}",
+        found.join("\n")
+    );
+}
