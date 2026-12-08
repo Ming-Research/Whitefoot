@@ -16,6 +16,6 @@ Every build with debug assertions also rewrites each lowered function from its a
 - rejected: an agent proposed comparing only in builds that ask for it, as the gate's tests and the conformance adapter would and downstream builds would not; the owner rejected it, because a build path that forgot to ask would compare nothing silently, and downstream builds would go unchecked.
 
 ### decision the-run-phase-is-rewritten-in-steps
-The rewrites take the analysis phase to the run phase in place, each step checked by the validator: attach, expand into placeholders, represent with target types, complete chunks, order blocks.
+The rewrites take the analysis phase to the run phase in place, each step validated: attach, expand into placeholders, represent with target types and complete chunks as one step, order blocks.
 - rejected: an agent proposed one pass from the analysis phase that expands, represents and lowers types as it emits blocks in today's order; the owner rejected it, because no checkable state would stand between the phases, and it would be another translation, not the one IR rewritten step by step.
 - rejected: an agent proposed the same steps with no step that orders blocks, the different order kept as a known difference; the owner rejected it, because loop depths and split work estimates read block order, so nearly every function with a branch would lose its block-by-block comparison.
