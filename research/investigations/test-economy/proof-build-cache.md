@@ -38,7 +38,8 @@ the cold run's.
   l1-determinism/README.md`, item 9); 96.5 s, 55.1 s and 88.6 s for one content on three hosted runners on 2026-12-07
   (comment of `.github/time-budgets.txt`); 97.5 s on 2026-10-24 (`time-budgets.md`).
 - The job `Lean model and proofs` of `proof.yml`, whole (checkout, installing Lean, the five stages), in the engine's
-  records of passed runs: 34 runs from 69 s to 158 s, median 92 s (a query of the table `timed_jobs`, 2026-12-07).
+  records of passed runs: 34 runs from 69 s to 158 s, median 86 s, with two passed jobs of 27 s and 28 s left out (a
+  query of the table `timed_jobs`, 2026-12-07).
 
 ## What is not measured
 
