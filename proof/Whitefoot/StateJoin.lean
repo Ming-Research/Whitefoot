@@ -150,7 +150,7 @@ def plainRels (st : State σ) : List Rel :=
 
 /-- The nodes of the inputs of a join, each input's after the fork's, so that
 each node still follows the older ones it names. -/
-def unionNodes (fork : State σ) (inputs : List (State σ)) : List (Node σ) :=
+def unionNodes (fork : State σ) (inputs : List (State σ)) : List (SNode σ) :=
   inputs.foldl (fun acc st => st.nodes.filter (fun n => !acc.any (·.name == n.name)) ++ acc) fork.nodes
 
 end State

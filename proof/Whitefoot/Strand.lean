@@ -41,11 +41,13 @@ inductive Mode (P : Type) where
   it was read, then the point at which it takes effect. -/
   | atomic (target : ObjId) (header : Atomic) (seen : List (Held × Nat)) (next : P)
 
-/-- A step a strand owes before its next row: a release [EXEC-6], or the end
-of life of an object whose last handle it ended [EXEC-2], with the place of
-the close that receives the state, if any. -/
+/-- A step a strand owes before its next row: a release [EXEC-6], with the
+order in which it ends the handles the released value holds, the derived
+walk of the place's type [STOR-3]; or the end of life of an object whose last
+handle it ended [EXEC-2], with the place of the close that receives the
+state, if any. -/
 inductive Pending where
-  | release (p : Place)
+  | release (p : Place) (walk : Owned → List ObjId)
   | endOfLife (o : ObjId) (receiver : Option Place)
 
 /-- One activation: its point, its identity, where its result goes in its

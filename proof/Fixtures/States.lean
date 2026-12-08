@@ -110,24 +110,24 @@ def arrive (xs : List (String × Held)) (took : List (String × Nat) := [])
 /-- The witness valuation of an arrival: the content of each version with no
 cases, each value of its own, and the arrival's join choices and places. -/
 def witness (a : Arrival stSetting) (base : List (String × Owned)) (own : List (String × Held) := []) :
-    Valuation :=
+    SValuation :=
   { base := fun x => base.lookup x, own := fun x => own.lookup x, took := a.took, place := a.place }
 
-def problems (st : St) (a : Arrival stSetting) (v : Valuation) : List String :=
+def problems (st : St) (a : Arrival stSetting) (v : SValuation) : List String :=
   (checkCovers stSetting st a v (fun _ => "")).problems
 
-def covered (st : St) (a : Arrival stSetting) (v : Valuation) : Bool := (problems st a v).isEmpty
+def covered (st : St) (a : Arrival stSetting) (v : SValuation) : Bool := (problems st a v).isEmpty
 
 /-- Whether STATE-1 fails for a root's content, the first conjunct. -/
-def contentFails (st : St) (a : Arrival stSetting) (v : Valuation) : Bool :=
+def contentFails (st : St) (a : Arrival stSetting) (v : SValuation) : Bool :=
   (problems st a v).any (·.startsWith "the root")
 
 /-- Whether STATE-1 fails for a fact, the second conjunct. -/
-def factFails (st : St) (a : Arrival stSetting) (v : Valuation) : Bool :=
+def factFails (st : St) (a : Arrival stSetting) (v : SValuation) : Bool :=
   (problems st a v).any (·.startsWith "the fact")
 
 /-- The integer a value holds under a valuation. -/
-def valueOf (st : St) (v : Valuation) (x : String) : Option Int := intIn (evalAll stSetting v st) (st.canon x)
+def valueOf (st : St) (v : SValuation) (x : String) : Option Int := intIn (evalAll stSetting v st) (st.canon x)
 
 /-- A function's entry signature, with no type invariant. -/
 def sig (params : List (String × T × Bool)) (reqs : List Stated := []) : EntrySig stSetting :=
@@ -155,7 +155,7 @@ def st : St :=
   (callContinuation stSetting s1 (k "c2" "call 2")).applyAll [.declare "y" "y" "c2" "y1"]
 
 def a : Arrival stSetting := arrive [("x", o 7), ("y", o 7)]
-def v : Valuation := witness a [] [("c1", o 7), ("c2", o 7)]
+def v : SValuation := witness a [] [("c1", o 7), ("c2", o 7)]
 
 /-- The wrong checker's state: the two results differ. -/
 def wrong : St := st.addFact "distinct" [] (.rel (.cmp .ne (n "c1") (n "c2"))) .call
@@ -179,7 +179,7 @@ header's values is not covered. -/
 namespace F3
 
 def entering : St :=
-  (entryState stSetting (sig [("i", u64, false)])).applyAll
+  (stateAtEntry stSetting (sig [("i", u64, false)])).applyAll
     [.lit "zero" (u 0) u64, .declare "prev" "prev" "zero" "prev0"]
 
 def h : HeaderInfo := { name := "L", writes := [("prev", []), ("i", [])] }
@@ -201,11 +201,11 @@ def taken : St :=
 /-- The second iteration, just after `g` returned 15: `i` is 2 and `prev` the
 first iteration's 5. -/
 def a2 : Arrival stSetting := arrive [("i", o 2), ("prev", o 5), ("v", o 15)]
-def v2 : Valuation := witness a2 [("entry i", u 1)] [("L prev", o 5), ("L i", o 2), ("gv", o 15)]
+def v2 : SValuation := witness a2 [("entry i", u 1)] [("L prev", o 5), ("L i", o 2), ("gv", o 15)]
 
 /-- The first iteration, on the true edge after `prev` was set to 5. -/
 def a1 : Arrival stSetting := arrive [("i", o 1), ("prev", o 5), ("v", o 5)]
-def v1 : Valuation := witness a1 [("entry i", u 1)] [("L prev", o 0), ("L i", o 1), ("gv", o 5)]
+def v1 : SValuation := witness a1 [("entry i", u 1)] [("L prev", o 0), ("L i", o 1), ("gv", o 5)]
 
 /-- The wrong state: the first iteration's branch fact read as a fact of the
 value the instruction computed last. -/
@@ -229,7 +229,7 @@ of the caller's value is not covered. -/
 
 namespace F4
 
-def entry : St := entryState stSetting (sig [("n", u64, false)])
+def entry : St := stateAtEntry stSetting (sig [("n", u64, false)])
 
 def hInfo : CallInfo stSetting :=
   { callee := "h",
@@ -247,7 +247,7 @@ def afterH : St := (callContinuation stSetting (entry.applyAll [.read "vn" "n" [
 def afterF : St := (callContinuation stSetting afterH fInfo).applyAll [.read "vx" "x" []]
 
 def a : Arrival stSetting := arrive [("n", o 3), ("x", o 3)]
-def v : Valuation := witness a [("entry n", u 3)] [("hx", o 3), ("fr", o 0)]
+def v : SValuation := witness a [("entry n", u 3)] [("hx", o 3), ("fr", o 0)]
 
 /-- The wrong state: the callee's instance of `h`'s fact taken as the caller's. -/
 def wrong : St := afterF.addFact "callee's" [] (.rel (.cmp .eq (n "hx") (.sub (n "vn") (lit 1)))) .call
@@ -269,7 +269,7 @@ The state that keeps `a`'s old version is not covered. -/
 namespace Exchange
 
 def entry : St :=
-  entryState stSetting (sig [("a", T.arr u64, false), ("s", T.arr u64, false)]
+  stateAtEntry stSetting (sig [("a", T.arr u64, false), ("s", T.arr u64, false)]
     [.rel (.cmp .ge (len (n "s")) (lit 3))])
 
 def swapped : St :=
@@ -277,7 +277,7 @@ def swapped : St :=
     .write "s" [] (.value "va") "s1"]
 
 def a : Arrival stSetting := arrive [("a", .owned (arrV [1, 2, 3])), ("s", .owned (arrV [1, 2]))]
-def v : Valuation := witness a [("entry a", arrV [1, 2]), ("entry s", arrV [1, 2, 3])]
+def v : SValuation := witness a [("entry a", arrV [1, 2]), ("entry s", arrV [1, 2, 3])]
 
 def wrong : St := swapped.setRoot "a" "entry a"
 
@@ -299,7 +299,7 @@ writes at `[b][l]` is not covered. -/
 namespace Rows
 
 def entry : St :=
-  entryState stSetting (sig [("rows", T.arr (T.arr u64), false), ("a", u64, false), ("b", u64, false),
+  stateAtEntry stSetting (sig [("rows", T.arr (T.arr u64), false), ("a", u64, false), ("b", u64, false),
     ("k", u64, false), ("l", u64, false)])
 
 def before : St :=
@@ -320,11 +320,11 @@ def store (rows : List Int) (k l : Int) : List (String × Held) :=
 
 /-- `k < l`: the row read at `[0][1]` keeps 4. -/
 def aApart : Arrival stSetting := arrive (store [0, 4] 0 1)
-def vApart : Valuation := witness aApart (base [3, 4] 0 1)
+def vApart : SValuation := witness aApart (base [3, 4] 0 1)
 
 /-- `k == l`: the write reaches the read. -/
 def aSame : Arrival stSetting := arrive (store [3, 0] 1 1)
-def vSame : Valuation := witness aSame (base [3, 4] 1 1)
+def vSame : SValuation := witness aSame (base [3, 4] 1 1)
 
 def wrong : St := before.applyAll [.write "rows" [.index "vb", .index "vl"] (.value "zero") "rows1",
   .read "new" "rows" [.index "vb", .index "vl"]]
@@ -348,13 +348,13 @@ the path it does not name is not. -/
 namespace Unnamed
 
 def entry : St :=
-  entryState stSetting (sig [("p", T.ref T.pair, true)] [.rel (.cmp .le (.field (deref "p") "lo") (lit 3))])
+  stateAtEntry stSetting (sig [("p", T.ref T.pair, true)] [.rel (.cmp .le (.field (deref "p") "lo") (lit 3))])
 
 def read : St := entry.applyAll [.read "h" "p^" [.field "hi"]]
 
 def a : Arrival stSetting :=
   arrive [("p", .ref (pl "obj")), ("obj", .owned (pairV 1 9 0))] [] [("p^", "obj")]
-def v : Valuation := witness a [("entry p^", pairV 1 9 0)]
+def v : SValuation := witness a [("entry p^", pairV 1 9 0)]
 
 def wrong : St := read.addFact "spread" [] (.rel (.cmp .le (.field (n "v entry p^") "hi") (lit 3))) .entry
 
@@ -379,7 +379,7 @@ not the other way round, and the state that skips the update and keeps
 namespace S2
 
 def built : St :=
-  (entryState stSetting (sig [("x", u64, false), ("y", u64, false)])).applyAll
+  (stateAtEntry stSetting (sig [("x", u64, false), ("y", u64, false)])).applyAll
     [.lit "S" (pairV 1 0 0) T.pair, .declare "s" "s" "S" "s0", .lit "T" (pairV 1 0 0) T.pair,
      .declare "t" "t" "T" "t0", .read "vx" "x" [], .lit "ten" (u 10) u64, .row "lt" "<" ["vx", "ten"] T.bool]
 
@@ -398,12 +398,12 @@ def written : St :=
 def aE : Arrival stSetting :=
   arrive [("x", o 5), ("y", o 9), ("s", .owned (pairV 9 0 0)), ("t", .owned (pairV 1 0 0)), ("r", .ref (pl "s"))]
     [("J", 0)]
-def vE : Valuation := witness aE [("entry x", u 5), ("entry y", u 9)]
+def vE : SValuation := witness aE [("entry x", u 5), ("entry y", u 9)]
 
 def aNotE : Arrival stSetting :=
   arrive [("x", o 12), ("y", o 9), ("s", .owned (pairV 1 0 0)), ("t", .owned (pairV 9 0 0)), ("r", .ref (pl "t"))]
     [("J", 1)]
-def vNotE : Valuation := witness aNotE [("entry x", u 12), ("entry y", u 9)]
+def vNotE : SValuation := witness aNotE [("entry x", u 12), ("entry y", u 9)]
 
 /-- The state of an implementation that skips the update after the write. -/
 def wrong : St := written.setRoot "s" "s0"
@@ -435,17 +435,17 @@ def bumpInfo : CallInfo stSetting :=
     values := [], refs := [("p", "rs")], result := "br", resultTy := u64, site := "call bump" }
 
 def before : St :=
-  (entryState stSetting (sig [])).applyAll
+  (stateAtEntry stSetting (sig [])).applyAll
     [.lit "S" (pairV 1 2 0) T.pair, .declare "s" "s" "S" "s0", .form "rs" "s" [] (T.ref T.pair) none,
      .declare "r" "r" "rs" "r1"]
 
 def after : St := callContinuation stSetting before bumpInfo
 
 def a : Arrival stSetting := arrive [("s", .owned (pairV 7 2 0)), ("r", .ref (pl "s"))]
-def v : Valuation := witness a [] [("call bump write 0#0", o 7), ("br", o 0)]
+def v : SValuation := witness a [] [("call bump write 0#0", o 7), ("br", o 0)]
 
 def aHi : Arrival stSetting := arrive [("s", .owned (pairV 7 9 0)), ("r", .ref (pl "s"))]
-def vHi : Valuation := witness aHi [] [("call bump write 0#0", o 7), ("br", o 0)]
+def vHi : SValuation := witness aHi [] [("call bump write 0#0", o 7), ("br", o 0)]
 
 def wrong : St := after.setRoot "s" "s0"
 

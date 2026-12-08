@@ -53,7 +53,7 @@ the place its root's version names what the write leaves, and the state's
 new version gives that content there and the old content elsewhere; a write
 through a reference does so at the path whose condition holds. -/
 def WriteKeepsCovered : Prop :=
-  ∀ (σ : StateSetting) (st : State σ) (a a' : Arrival σ) (v : Valuation) (root : String)
+  ∀ (σ : StateSetting) (st : State σ) (a a' : Arrival σ) (v : SValuation) (root : String)
     (place : SPath) (w : WriteKind) (ver : String),
     CoversUnder σ st a v →
     (st.has ver = false ∧ ∀ i : Nat, st.has (ver ++ "#" ++ toString i) = false ∧
@@ -66,7 +66,7 @@ a function's entry whose parameters hold values of their types and whose
 requirements hold, as the call's derived obligations give them. -/
 def EntryCovered : Prop :=
   ∀ (σ : StateSetting) (sig : EntrySig σ) (a : Arrival σ),
-    StateLaws σ → EntryArrival σ sig a → Covers σ (entryState σ sig) a
+    StateLaws σ → EntryArrival σ sig a → Covers σ (stateAtEntry σ sig) a
 
 /-- STATE-2: each fact a source row admits holds at every arrival where the
 row says it enters: a value's type, a measure's cells, a row's result facts,
@@ -74,7 +74,7 @@ a branch's condition on the edge it takes, a selection's arm on its edge, a
 reference's formation, a constant's read and a counted binder's edge. Every
 act but a write keeps the arrival covered. -/
 def SourceFactsHold : Prop :=
-  ∀ (σ : StateSetting) (st : State σ) (a a' : Arrival σ) (v : Valuation) (act : Act σ),
+  ∀ (σ : StateSetting) (st : State σ) (a a' : Arrival σ) (v : SValuation) (act : Act σ),
     StateLaws σ → CoversUnder σ st a v →
     (∀ root place w ver, act ≠ .write root place w ver) → (∀ r place w ver, act ≠ .through r place w ver) →
     ActTaken σ st v a a' act → Covers σ (st.perform act) a'
@@ -101,7 +101,7 @@ the input taken, whose state is not contradictory: the theory step's
 supremum of each form bounds it in every remaining input. -/
 def JoinBoundsHold : Prop :=
   ∀ (σ : StateSetting) (derives : State σ → Obligation → Bool) (j : String) (fork : State σ)
-    (inputs : List (State σ)) (i : Nat) (st : State σ) (a : Arrival σ) (v : Valuation),
+    (inputs : List (State σ)) (i : Nat) (st : State σ) (a : Arrival σ) (v : SValuation),
     StateLaws σ → inputs[i]? = some st → a.took j = some i → CoversUnder σ st a v →
     contradictoryIn derives st = false →
     ∀ fact ∈ (join σ derives j fork inputs).facts, fact.source = .join →
@@ -136,7 +136,7 @@ def HeaderCoversEveryIteration : Prop :=
 /-- The roots of a callee's exit frame are the call's arguments: each
 parameter passed by value holds its argument's value before the call, and
 each reference parameter the caller's reference. -/
-def ReturnArgs (σ : StateSetting) (st : State σ) (info : CallInfo σ) (v : Valuation)
+def ReturnArgs (σ : StateSetting) (st : State σ) (info : CallInfo σ) (v : SValuation)
     (params : List (RootEntry σ.toRelSetting)) : Prop :=
   ∀ e ∈ params,
     (∃ x, info.values.lookup e.name = some x ∧ contentIn (evalAll σ v st) (st.canon x) = some e.held) ∨
@@ -150,7 +150,7 @@ component's calls return, the continuation's state covers the caller's
 arrival after the return: the caller's values that the call does not write
 are its activation's own, whatever the callee's activation held. -/
 def CallContinuationCovered : Prop :=
-  ∀ (σ : StateSetting) (st : State σ) (info : CallInfo σ) (a a' : Arrival σ) (v : Valuation)
+  ∀ (σ : StateSetting) (st : State σ) (info : CallInfo σ) (a a' : Arrival σ) (v : SValuation)
     (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting),
     StateLaws σ → CoversUnder σ st a v → CallReturned σ st info v a a' → ReturnArgs σ st info v params →
     result.name = info.contract.result →
@@ -184,7 +184,7 @@ def Call6RejectsContradictoryRoute : Prop :=
   ∀ (σ : StateSetting) (derives : State σ → Obligation → Bool) (sig : EntrySig σ) (resultTy : σ.Ty)
     (r : RejectionCall6),
     call6Rejection σ derives sig resultTy = some r →
-    Uninhabited derives (entryState σ sig) = false ∧
+    Uninhabited derives (stateAtEntry σ sig) = false ∧
       ∃ posts, (r.route, posts) ∈ routesOf sig.contract ∧
         contradictoryIn derives (routeState σ sig resultTy r.route posts) = true
 

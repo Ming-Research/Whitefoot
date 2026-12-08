@@ -425,7 +425,7 @@ each requirement of the function, then each type invariant its parameters
 carry, in the order REL-3's rows give, as facts over the parameters' values
 there. A parameter's type invariant reads the parameter, a reference
 parameter's the referent. -/
-def entryState (σ : StateSetting) (sig : EntrySig σ) : State σ :=
+def stateAtEntry (σ : StateSetting) (sig : EntrySig σ) : State σ :=
   let st := entryRoots σ sig
   let reqs := sig.contract.requires
   let invs := (invariantPositions σ.toRelSetting sig.ctx).filter (·.2.2 == .requirement)

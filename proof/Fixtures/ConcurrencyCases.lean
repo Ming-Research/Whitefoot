@@ -144,7 +144,7 @@ def joinBeforeUse : Case :=
   { id := "wait3-pos-join-before-the-using-statement", kind := .run,
     views := [.start { location := "spawn mark", place := .bindingRhs, calleeWaits := true }],
     program := some (⟨[
-      [ fun a => .finish (.create .shared (u8 0) (v a "flag") (0, 1)),
+      [ fun a => .finish (.create .shared Owned.handles (u8 0) (v a "flag") (0, 1)),
         fun a => .read (v a "flag") (handleOf fun o => .finish (.share o (v a "handle") (0, 2))),
         fun a => .consume (v a "handle") fun h =>
           .finish (.start (1, 0) [("flag", h)] (some (v a "weight")) (0, 3)),
@@ -159,7 +159,7 @@ def joinBeforeUse : Case :=
       [ fun a => .read (v a "flag") (handleOf fun o => .finish (.atomicBegin o {} (1, 1))),
         fun a => .read (v a "flag") (handleOf fun o =>
           .write ⟨.state o, []⟩ (.owned (u8 1)) (.finish (.atomicEnd (1, 2)))),
-        fun a => .finish (.release [v a "flag"] (1, 3)),
+        fun a => .finish (.scopeExit [] [(v a "flag", Owned.handles)] (1, 3)),
         fun _ => .finish (.ret (some (.owned (u8 5)))) ]
     ]⟩, {}) }
 
@@ -230,7 +230,7 @@ def frozenRead : Case :=
     views := [.share (table [(u8T, [0])]) (.typeArg "frozen_new::<u8>" .frozen [0]),
               .share (table []) (.frozenPlace "root.inner" .read)],
     program := some (⟨[
-      [ fun a => .finish (.create .frozen (u8 7) (v a "root") (0, 1)),
+      [ fun a => .finish (.create .frozen Owned.handles (u8 7) (v a "root") (0, 1)),
         fun a => .read (v a "root") (handleOf fun o => .read ⟨.frozen o, []⟩ fun x =>
           match x with
           | .owned (.int _ _ c) => .finish (.ret (some (status c)))

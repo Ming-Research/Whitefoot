@@ -148,7 +148,7 @@ route's postconditions over the parameters' values at entry and the result. -/
 def routeState (σ : StateSetting) (sig : EntrySig σ) (resultTy : σ.Ty) (route : Option String)
     (posts : List Ensures) : State σ :=
   let r := "result of " ++ sig.fn
-  let st := (entryState σ sig).addValue r .own resultTy
+  let st := (stateAtEntry σ sig).addValue r .own resultTy
   let (st, m) := st.valuesFor (posts.flatMap fun e => e.body.names).eraseDups
   let m := { m with name := fun y => if y == sig.contract.result then some r else m.name y }
   let st := match route with
@@ -165,7 +165,7 @@ a contract whose requirements are contradictory makes its instance
 uninhabited [STATE-1] and is not rejected here. -/
 def call6Rejection (σ : StateSetting) (derives : State σ → Obligation → Bool) (sig : EntrySig σ)
     (resultTy : σ.Ty) : Option RejectionCall6 :=
-  if Uninhabited derives (entryState σ sig) then none
+  if Uninhabited derives (stateAtEntry σ sig) then none
   else
     (routesOf sig.contract).findSome? fun (route, posts) =>
       if contradictoryIn derives (routeState σ sig resultTy route posts) then

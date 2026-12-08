@@ -14,7 +14,7 @@ operation's row, a binding's coming to exist, a write, a branch's edge, and a
 call with its continuation; a loop's header, an invariant statement and a
 join are points of their own, which the machine's walk passes without a
 step. Every point's state is then `statesOf`'s, computed by the library's
-rules (`entryState`, `State.perform`, `join`, `header`, `callContinuation`,
+rules (`stateAtEntry`, `State.perform`, `join`, `header`, `callContinuation`,
 `State.localInvariant`). The setting extends part L7's `oldSetting` with
 what chapter 11 reads: the ranges of the fragment's integer types, the
 older model's operations as the rows' Result values, the exact `+` and `-`

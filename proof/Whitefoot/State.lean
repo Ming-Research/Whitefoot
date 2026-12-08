@@ -77,7 +77,7 @@ inductive NodeKind where
   | ver (v : Ver)
 
 /-- A node of a state: a value or a version, by its name, with its type. -/
-structure Node (σ : StateSetting) where
+structure SNode (σ : StateSetting) where
   name : String
   kind : NodeKind
   ty : σ.Ty
@@ -96,7 +96,7 @@ reached on [STATE-4]; and `known` gives each reference parameter's referent
 the paths at or below it that its function's effect row and relations name
 [STATE-6]. Along one path facts are only added: no transfer removes one. -/
 structure State (σ : StateSetting) where
-  nodes : List (Node σ) := []
+  nodes : List (SNode σ) := []
   roots : List (String × String) := []
   names : List (String × String) := []
   aliases : List (String × String) := []
@@ -109,7 +109,7 @@ namespace State
 variable {σ : StateSetting}
 
 /-- The node of a name. -/
-def node? (st : State σ) (x : String) : Option (Node σ) :=
+def node? (st : State σ) (x : String) : Option (SNode σ) :=
   st.nodes.find? (·.name == x)
 
 /-- Whether a name is a node. -/
@@ -159,7 +159,7 @@ end State
 each version with no cases, each value of its own (a header version's own
 content, and the content an effect write leaves, among them), the input
 each join took, and the place in the store of each root. -/
-structure Valuation where
+structure SValuation where
   base : String → Option Owned
   own : String → Option Held
   took : String → Option Nat
@@ -167,7 +167,7 @@ structure Valuation where
 
 /-- Whether a condition holds under a valuation: each join it names took the
 input it names. -/
-def Valuation.holds (v : Valuation) (c : Cond) : Bool :=
+def SValuation.holds (v : SValuation) (c : Cond) : Bool :=
   c.all fun t => v.took t.join == some t.input
 
 /-- The number of parts of a value. -/
@@ -275,8 +275,8 @@ consumption; a conditional version the new or the old by its condition; a
 joined version the version the input taken passes; a header version the
 entering content with each place the body may write holding the header's
 own content. -/
-def evalNode (σ : StateSetting) (v : Valuation) (memo : List (String × Option Held))
-    (tyOf : String → Option σ.Ty) (n : Node σ) : Option Held :=
+def evalNode (σ : StateSetting) (v : SValuation) (memo : List (String × Option Held))
+    (tyOf : String → Option σ.Ty) (n : SNode σ) : Option Held :=
   let get : String → Option Held := fun x => (memo.lookup x).join
   let owned : String → Option Owned := fun x =>
     match get x with
@@ -344,7 +344,7 @@ def evalNode (σ : StateSetting) (v : Valuation) (memo : List (String × Option 
 
 /-- The content of every node of a state under a valuation, by name, each
 node after the older ones it names. -/
-def evalAll (σ : StateSetting) (v : Valuation) (st : State σ) : List (String × Option Held) :=
+def evalAll (σ : StateSetting) (v : SValuation) (st : State σ) : List (String × Option Held) :=
   st.nodes.foldr (fun n memo => (n.name, evalNode σ v memo st.tyOf n) :: memo) []
 
 /-- A node's content in the contents `evalAll` gives. -/
@@ -367,13 +367,13 @@ def frameOf (σ : StateSetting) (st : State σ) (memo : List (String × Option H
 
 /-- A valuation chooses, for each join a state names whose condition holds,
 an input that was not left out. -/
-def Valuation.choosesIn {σ : StateSetting} (v : Valuation) (st : State σ) : Prop :=
+def SValuation.choosesIn {σ : StateSetting} (v : SValuation) (st : State σ) : Prop :=
   ∀ e ∈ st.joins, v.holds e.1 = true → ∃ i ∈ e.2.2, v.took e.2.1 = some i
 
 -- spec STATE-1 6b86ef172e8ca499
 /-- Each fact of a state whose condition holds is true under a valuation, in
 the frame of the state's values and these stores. -/
-def FactsHold (σ : StateSetting) (st : State σ) (v : Valuation) (entry now : Store)
+def FactsHold (σ : StateSetting) (st : State σ) (v : SValuation) (entry now : Store)
     (history : σ.History) : Prop :=
   ∀ fact ∈ st.facts, v.holds fact.cond = true →
     Holds σ.toRelSetting (frameOf σ st (evalAll σ v st) entry now history) fact.stated
@@ -383,7 +383,7 @@ def FactsHold (σ : StateSetting) (st : State σ) (v : Valuation) (entry now : S
 valuation: the valuation chooses among each join's inputs, each root the
 frame names holds the content the state gives its root's version, and every
 fact whose condition holds is true. -/
-def ModelsUnder (σ : StateSetting) (st : State σ) (f : RelFrame σ.toRelSetting) (v : Valuation) : Prop :=
+def ModelsUnder (σ : StateSetting) (st : State σ) (f : RelFrame σ.toRelSetting) (v : SValuation) : Prop :=
   v.choosesIn st ∧
   (∀ e ∈ f.roots, ∃ r ver, st.names.lookup e.name = some r ∧ st.roots.lookup r = some ver ∧
       contentIn (evalAll σ v st) ver = some e.held) ∧
@@ -410,7 +410,7 @@ structure Arrival (σ : StateSetting) where
 valuation's places and join choices are the arrival's, every root of the
 state holds in the arrival's store the content the state gives its
 version, and every fact whose condition holds is true. -/
-def CoversUnder (σ : StateSetting) (st : State σ) (a : Arrival σ) (v : Valuation) : Prop :=
+def CoversUnder (σ : StateSetting) (st : State σ) (a : Arrival σ) (v : SValuation) : Prop :=
   v.took = a.took ∧ v.place = a.place ∧ v.choosesIn st ∧
   (∀ r ∈ st.roots, ∃ p, a.place r.1 = some p ∧ a.store.get? p = contentIn (evalAll σ v st) r.2) ∧
   FactsHold σ st v a.entry a.store a.history
@@ -442,6 +442,7 @@ end
 def Held.same : Held → Held → Bool
   | .owned a, .owned b => a.identical b
   | .ref p, .ref q => p == q
+  | .range b es, .range b' es' => b == b' && es == es'
   | _, _ => false
 
 /-- Whether two optional machine values are the same. -/
@@ -462,7 +463,7 @@ structure CoverReport where
 choices are the arrival's: each root's content, each join's choice, and
 each fact whose condition holds, decided over its finite ranges. `kind`
 names the transfer that made each version, for the report. -/
-def checkCovers (σ : StateSetting) (st : State σ) (a : Arrival σ) (v : Valuation)
+def checkCovers (σ : StateSetting) (st : State σ) (a : Arrival σ) (v : SValuation)
     (kind : String → String) : CoverReport :=
   let memo := evalAll σ v st
   let fr := frameOf σ st memo a.entry a.store a.history

@@ -48,7 +48,7 @@ class SymCode (C : Type) (P : outParam Type) (σ : outParam StateSetting) where
 /-- The state at a point from the states before it. -/
 def transfer {P : Type} (σ : StateSetting) (derives : State σ → Obligation → Bool)
     (lookup : P → Option (State σ)) : Into σ P → Option (State σ)
-  | .entry sig => some (entryState σ sig)
+  | .entry sig => some (stateAtEntry σ sig)
   | .step p acts => (lookup p).map (·.applyAll acts)
   | .join j f ins =>
     match lookup f, ins.mapM (fun (p, acts) => (lookup p).map (·.applyAll acts)) with
@@ -82,7 +82,7 @@ def intIn (memo : List (String × Option Held)) (x : String) : Option Int :=
 /-- The place in the store a path of a root names under a valuation: the
 root's place, followed by the machine path the symbolic path takes in the
 content of the root's version. -/
-def placeUnder (σ : StateSetting) (st : State σ) (v : Valuation) (root : String) (path : SPath) :
+def placeUnder (σ : StateSetting) (st : State σ) (v : SValuation) (root : String) (path : SPath) :
     Option Place :=
   match v.place root, st.rootVer root with
   | some p, some ver =>
@@ -114,7 +114,7 @@ edge is taken where the condition's value is that truth; a selection's arm
 where its facts hold, and a counted binder's edge likewise; every other act
 changes nothing, and each value it makes has a content, the step's row
 being defined there. -/
-def ActTaken (σ : StateSetting) (st : State σ) (v : Valuation) (a a' : Arrival σ) : Act σ → Prop
+def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arrival σ) : Act σ → Prop
   | .write root place w _ =>
     ∃ p h, placeUnder σ st v root place = some p ∧ WriteGives (evalAll σ v st) h w ∧
       a.store.put p h = some a'.store ∧ a.sameBut a'
@@ -143,7 +143,7 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : Valuation) (a a' : Arrival
 acts before it leave, under a valuation that covers the arrival before it. -/
 inductive ActsTaken (σ : StateSetting) : State σ → List (Act σ) → Arrival σ → Arrival σ → Prop
   | nil (st : State σ) (a : Arrival σ) : ActsTaken σ st [] a a
-  | cons (st : State σ) (act : Act σ) (acts : List (Act σ)) (a a' a'' : Arrival σ) (v : Valuation) :
+  | cons (st : State σ) (act : Act σ) (acts : List (Act σ)) (a a' a'' : Arrival σ) (v : SValuation) :
       CoversUnder σ st a v → ActTaken σ st v a a' act → ActsTaken σ (st.perform act) acts a' a'' →
       ActsTaken σ st (act :: acts) a a''
 
@@ -171,7 +171,7 @@ def EntryArrival (σ : StateSetting) (sig : EntrySig σ) (a : Arrival σ) : Prop
 call's writes name under the valuation change, and the result is the value
 a valuation may give the call's result; the callee's postconditions hold in
 the frame of the return (`PostconditionsAtReturn`). -/
-def CallReturned (σ : StateSetting) (st : State σ) (info : CallInfo σ) (v : Valuation) (a a' : Arrival σ) : Prop :=
+def CallReturned (σ : StateSetting) (st : State σ) (info : CallInfo σ) (v : SValuation) (a a' : Arrival σ) : Prop :=
   a.sameBut a' ∧
   ∀ p, (∀ w ∈ callWrites σ info, ∀ t ∈ st.targetsOf st.nodes.length w.1, v.holds t.cond = true →
       ∀ q, placeUnder σ st v t.root (t.path ++ w.2) = some q → ¬ q.overlaps p) →
@@ -226,7 +226,7 @@ inductive SymRun {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c : 
       SymRun σ c derives p a → ActsTaken σ st acts a a' → UnwrittenKept σ (est.applyAll eacts) h prev a' →
       BinderHolds σ h (est.applyAll eacts) a' true → SymRun σ c derives q a'
   | continuation (q p : P) (before after : List (Act σ)) (info : CallInfo σ) (st : State σ)
-      (a a1 a2 a' : Arrival σ) (v : Valuation) (params : List (RootEntry σ.toRelSetting))
+      (a a1 a2 a' : Arrival σ) (v : SValuation) (params : List (RootEntry σ.toRelSetting))
       (result : RootEntry σ.toRelSetting) :
       SymCode.into c q = .continuation p before info after → stateAt c derives p = some st →
       SymRun σ c derives p a → ActsTaken σ st before a a1 →
