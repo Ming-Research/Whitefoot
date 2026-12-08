@@ -238,28 +238,56 @@ def theoryListDependent : List Nat :=
       theory ch [] c.2.reverse != t || theory ch [] (c.2 ++ c.2) != t ||
         theory ch [] (c.2.drop 1 ++ c.2.take 1) != t))).map (·.1)
 
-/-- The report: the fixtures each reading changes, the family's problems
-whose outcome the order changes under each reading, how many the first order
-proves, and the theory step's sets that depend on their list. -/
-def report : IO Unit := do
-  let modes := [0, 1, 4, 5]
-  let tbl := family.map (fun p => modes.map (fun m => strats.map (fun s => deriveV m s p)))
-  let same (os : List Outcome) : Bool := os.all (fun o => o == os.headD (.undecided []))
-  let idx := DerTesting.indexed tbl
-  let dis (i : Nat) : List Nat := (idx.filter (fun r => !same (r.2.getD i []))).map (·.1)
-  let differ (i j : Nat) : List Nat :=
-    (idx.filter (fun r =>
-      (r.2.getD i []).headD (.undecided []) != (r.2.getD j []).headD (.undecided []))).map (·.1)
-  let proved (i : Nat) : Nat :=
-    (tbl.filter (fun r => (r.getD i []).headD (.undecided []) == .proved)).length
-  throw (IO.userError (
-    s!"fixtures changed: mode 1 {fixturesChanged 1}, mode 4 {fixturesChanged 4}, mode 5 {fixturesChanged 5}\n" ++
-    s!"family of {family.length}, {strats.length} orders: order changes the outcome in mode 0 {firstFew (dis 0)}, " ++
-    s!"mode 1 {firstFew (dis 1)}, mode 4 {firstFew (dis 2)}, mode 5 {firstFew (dis 3)}\n" ++
-    s!"first order differs: modes 1 and 4 {firstFew (differ 1 2)}, modes 4 and 5 {firstFew (differ 2 3)}\n" ++
-    s!"proved in the first order: mode 0 {proved 0}, mode 1 {proved 1}, mode 4 {proved 2}, mode 5 {proved 3}\n" ++
-    s!"theory sets that depend on their list: {firstFew theoryListDependent} of {DerTesting.theorySets.length}"))
+/-- The expressions the inert additions are drawn from. -/
+def inertPool : List Affine :=
+  [DerTesting.ax - DerTesting.ay, DerTesting.ax + DerTesting.ay - 2, sc 2 DerTesting.ay - 4, DerTesting.az,
+   DerTesting.ax - 1, DerTesting.ay - sc 2 DerTesting.az, DerTesting.ax - DerTesting.ay - 1,
+   sc 2 DerTesting.ax - sc 3 DerTesting.ay - 1, DerTesting.az - 1, DerTesting.ax + DerTesting.az]
 
-#eval report
+/-- The sets of the testing, not contradictory, that some order of the
+theory step finds contradictory once a literal is added that the set's
+solutions already decide: an equality zero at every solution, a bound whose
+expression the solutions fix at or below zero, or a disequality whose
+expression they fix away from zero; added first or last. -/
+def inertChanges : List (Nat × Nat) :=
+  (DerTesting.indexed DerTesting.theorySets).flatMap (fun c =>
+    if theoryCanon [] c.2 then []
+    else match solve TheoryChoice.first [] c.2 with
+      | none => []
+      | some sol =>
+        ((DerTesting.indexed inertPool).filter (fun e =>
+          let a := sol.apply e.2
+          let adds : List Lit :=
+            (if a == 0 then [Lit.eq e.2] else []) ++
+            (if a.isConst && decide (a.const ≤ 0) then [Lit.le e.2] else []) ++
+            (if a.isConst && a.const != 0 then [Lit.ne e.2] else [])
+          adds.any (fun m => DerTesting.theoryChoices.any (fun ch =>
+            theory ch [] (c.2 ++ [m]) || theory ch [] (m :: c.2))))).map (fun e => (c.1, e.1)))
+
+/-- How many inert additions the check above tried. -/
+def inertTried : Nat :=
+  (DerTesting.theorySets.map (fun c =>
+    if theoryCanon [] c then 0
+    else match solve TheoryChoice.first [] c with
+      | none => 0
+      | some sol => (inertPool.filter (fun e =>
+          let a := sol.apply e
+          a == 0 || a.isConst)).length)).foldl (· + ·) 0
+
+def modes : List Nat := [0, 1, 4, 5]
+
+def famTable : List (List (List Outcome)) :=
+  family.map (fun p => modes.map (fun m => strats.map (fun s => deriveV m s p)))
+
+def provedFirst (i : Nat) : Nat :=
+  (famTable.filter (fun r => (r.getD i []).headD (.undecided []) == .proved)).length
+
+def say (text : String) : IO Unit := throw (IO.userError text)
+
+#eval say s!"proved in the first order of {family.length}: mode 0 {provedFirst 0}, mode 1 {provedFirst 1}, mode 4 {provedFirst 2}, mode 5 {provedFirst 3}"
+
+#eval say s!"theory sets that depend on their list: {firstFew theoryListDependent} of {DerTesting.theorySets.length}"
+
+#eval say s!"inert additions that change a verdict: {inertChanges.take 6}/{inertChanges.length} of {inertTried} tried"
 
 end ChoiceProbe
