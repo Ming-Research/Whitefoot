@@ -207,7 +207,19 @@ live by the judgment and holding no value), and that the execution has ended,
 which `RunningFrame` now excludes.
 The instances of the second table were found by the plan's review after
 those corrections. On commit `a89d968ca`, before their corrections, the
-`proof` check ran their sections' `#guard`s green.
+`proof` check (GitHub Actions run 47996942257) ran the guards of `retNone`,
+`holeArg`, `wrongRefType` and `headMovedInLoop` green. Two of the table's
+rows are no instance of a statement as first written, and their sections say
+so. On that commit `misfitTailArg` did not realize every step: the old
+`fitsAfter` refuses the transfer, which leaves `left` live holding a `u64`
+(the node is read from that clause, not reported by the run). And
+`ownArgThroughTail`'s run reported no `ValidReferenceExists` finding: the
+released `x`'s root still exists, holding no value, so the place `r` selects
+exists, and the read through `r` is not defined. Each is kept as a check of
+what the frame invariant needs and no statement as first written did: the
+clause on argument temporaries where the tail call writes them, and the
+premise `tailArgsFromParams`, without which the frame at the transfer's node
+does not agree.
 Each section now checks that the corrected relation or statement excludes its
 instance. No correction changes `spec/next/`; each makes the model say what a
 rule already says.
@@ -231,9 +243,9 @@ rule already says.
 | --- | --- | --- | --- |
 | `retNone`: a callee's row returns nothing where its node returns a `Token` | `ConsumedNotReused` | `controlMatches` accepted a return whatever it carried | a return carries a value exactly where its node's does (`controlMatches`), of the declared result type (`retFits`), and a call's destination has the callee's result type (`callsTyped`) |
 | `holeArg`: a call passes a window with a vacant slot below `len` | `NoHoleObserved` | `argsMatch` asked of an owned argument only that it is owned | an owned argument fits its parameter's type (`callArgsMatch`) |
-| `misfitTailArg`: a self-tail call writes a `u64` to the temporary of a `Box<u64>` parameter | `GotoStepAgrees`, as the invariant is now written | a temporary has no declaration, so no clause judged its value | `fitsAfter` reads the temporaries against the parameters (`fitsIn`) |
+| `misfitTailArg`: a self-tail call writes a `u64` to the temporary of a `Box<u64>` parameter | none as first written, which refused the transfer after it; the invariant's clause on temporaries at the transfer's node | a temporary has no declaration, so no clause judged its value where the tail call writes it | `fitsAfter` reads the temporaries against the parameters (`fitsIn`) |
 | `wrongRefType`: `&x` with `x: Token` passed for `r: &u64` | `CallEntryAgrees`, as the invariant is now written | nothing typed a reference argument | `callsTyped` |
-| `ownArgThroughTail`: a self-tail call passes `&x` of its own local, which its scope exit releases | `ValidReferenceExists` | FN-10's second condition was in no premise | `tailArgsFromParams` |
+| `ownArgThroughTail`: a self-tail call passes `&x` of its own local, which its scope exit releases | none as first written; the invariant's clauses on temporaries and reference parameters at the transfer's node and after it | FN-10's second condition was in no premise, and a released root still exists, so the read through `r` is not defined while `ValidReferenceExists` holds | `tailArgsFromParams` |
 | `headMovedInLoop`: `r = &w[0]` on a ring, then a loop that sets `w` to a ring of another `head` | `HeaderSummaryCovers` | the statement spoke of every holder, and one the loop's body ended still holds the slot it was formed with | the statement speaks of the holders valid at the header, as `ValidReferenceExists` does |
 
 `boundedIn` excludes a place with a segment step: a segment's extent comes

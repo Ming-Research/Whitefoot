@@ -669,29 +669,34 @@ def exemptUnder (q : Place) (holes : List Place) : List Path :=
   holes.filterMap fun d =>
     if q.covers d then some (d.path.drop q.path.length) else if d.covers q then some [] else none
 
+/-- The type of part `i` of a value `v` of type `t` that is no storage: a
+field's type, or a payload field's of the variant `v` holds. -/
+def partTy (tc : TypeCells Ty) (t : Ty) (v : Owned) (i : Nat) : Option Ty :=
+  match v with
+  | .agg _ tag _ =>
+    let fs := match tc.variants t with
+      | [] => tc.fields t
+      | vs => (vs[tag]?).getD []
+    fs[i]?
+  | _ => none
+
 /-- The type of the part at machine path `s` of a value `v` of type `t`: a
-field's type, a payload field's of the variant `v` holds, a storage's element
-type through its slots, and the word type at one of its measure words; none
-where `v` has no such part. -/
+field's type, a payload field's of the variant `v` holds (`partTy`), a
+storage's element type through its slots, and the word type at one of its
+measure words; none where `v` has no such part. -/
 def typeAtPath (tc : TypeCells Ty) : Ty → Owned → Path → Option Ty
   | t, _, [] => some t
-  | t, v, i :: rest =>
-    match tc.elem t, rest with
-    | some e, j :: rest' =>
+  | t, v, [i] =>
+    match tc.elem t with
+    | some _ => if i < Layout.slots then some tc.word else none
+    | none => partTy tc t v i
+  | t, v, i :: j :: rest =>
+    match tc.elem t with
+    | some e =>
       if i == Layout.slots then
-        if rest'.isEmpty then some e else (v.at? [i, j]).bind fun w => typeAtPath tc e w rest'
+        if rest.isEmpty then some e else (v.at? [i, j]).bind fun w => typeAtPath tc e w rest
       else none
-    | some _, [] => if i < Layout.slots then some tc.word else none
-    | none, _ =>
-      match v with
-      | .agg _ tag _ =>
-        let fs := match tc.variants t with
-          | [] => tc.fields t
-          | vs => (vs[tag]?).getD []
-        match fs[i]? with
-        | some ft => if rest.isEmpty then some ft else (v.at? [i]).bind fun w => typeAtPath tc ft w rest
-        | none => none
-      | _ => none
+    | none => (partTy tc t v i).bind fun ft => (v.at? [i]).bind fun w => typeAtPath tc ft w (j :: rest)
 
 /-- The type a step selects from a place of type `t`: a field's, a payload
 field's, an element's for an index or a part, the base's own for a range, a

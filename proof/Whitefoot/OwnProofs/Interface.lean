@@ -99,32 +99,33 @@ def argsHeld (tc : TypeCells Ty) (prog : Program Ty) (pr : Nat → Nat → Query
     (store : Store) (fn r : Nat) (actg : ActId) (fa : Nat) (acta : ActId) : Bool :=
   match prog[fn]?, prog[fa]? with
   | some bg, some ba =>
+    let an := analyzeBody tc (pr fn) bg
+    let refsHeld := fun (sa : AState Ty) (args : List (Arg Ty)) (off : Nat) =>
+      (List.range args.length).all fun i =>
+        match args[i]? with
+        | some (.ref p) =>
+          (match ba.params[i + off]?, bg.placeTy tc p with
+           | some (xk, tk, _), some tp =>
+             [xk, tempName "arg" (i + off)].all fun x =>
+               match store.root? (.binding acta x) with
+               | some (.ref q) => (resolve sa p).any fun l => locGives tc val store actg bg tp l false tk q
+               | some (.range _ es) =>
+                 (match tc.elem tk with
+                  | some e => es.all fun q => (resolve sa p).any fun l => locGives tc val store actg bg tp l true e q
+                  | none => false)
+               | _ => true
+           | _, _ => false)
+        | _ => true
     (List.range bg.nodes.length).any fun j =>
-      match nodeAt? tc prog pr fn j with
-      | some (c, st0, node) =>
-        let sa := stateBeforeLast c st0 node.evs
-        let refsHeld := fun (args : List (Arg Ty)) (off : Nat) =>
-          (List.range args.length).all fun i =>
-            match args[i]? with
-            | some (.ref p) =>
-              (match ba.params[i + off]?, bg.placeTy tc p with
-               | some (xk, tk, _), some tp =>
-                 [xk, tempName "arg" (i + off)].all fun x =>
-                   match store.root? (.binding acta x) with
-                   | some (.ref q) => (resolve sa p).any fun l => locGives tc val store actg bg tp l false tk q
-                   | some (.range _ es) =>
-                     (match tc.elem tk with
-                      | some e => es.all fun q => (resolve sa p).any fun l => locGives tc val store actg bg tp l true e q
-                      | none => false)
-                   | _ => true
-               | _, _ => false)
-            | _ => true
+      match bg.nodes[j]?, (an.pass.ins[j]?).bind id with
+      | some node, some st0 =>
+        let c : Ctx Ty := { tc, pr := pr fn, body := bg, node := j, counted := countedAt bg j }
         (node.succ.contains r || node.back == some r) &&
           (match node.evs.getLast? with
-           | some (.call f args _ _ false) => f == fa && refsHeld args 0
-           | some (.update _ f args _) => f == fa && refsHeld args 1
+           | some (.call f args _ _ false) => f == fa && refsHeld (stateBeforeLast c st0 node.evs) args 0
+           | some (.update _ f args _) => f == fa && refsHeld (stateBeforeLast c st0 node.evs) args 1
            | _ => false)
-      | none => false
+      | _, _ => false
   | _, _ => false
 
 end

@@ -19,8 +19,11 @@ refuse it: the run's finding says so (`firstUnrealized`). Elsewhere a premise
 the statement now takes is false of the instance.
 `research/investigations/spec-redesign/LEAN-L4.md` names each correction and
 the commits at which every instance was checked against the statements as
-first written. One section checks the two clauses of `stepLeaves` that no
-instance before it is refused by.
+first written. Three sections check clauses and a premise that no statement
+as first written needed, but the frame invariant does: the clauses on call
+arguments and on what a reference parameter selects, the clause on argument
+temporaries (`misfitTailArg`), and the premise on what a self transfer passes
+(`ownArgThroughTail`).
 
 The valuation of a run is the one `checkRun` keeps: a captured symbol's value
 the step that read it gave, a literal its own number.
@@ -528,7 +531,7 @@ def retNone : Lowered :=
       | c => c)] }
 
 #guard premisesHold retNone
-#guard firstUnrealized retNone == some "function 1 node 0"
+#eval expectEq "retNone's first unrealized step" (firstUnrealized retNone) (some "function 1 node 0")
 #guard !((checkRun retNone).of "ConsumedNotReused").isEmpty
 
 /-! ## An owned argument of another shape than its parameter's type
@@ -560,18 +563,21 @@ def holeArg : Lowered :=
       | c => c)] }
 
 #guard premisesHold holeArg
-#guard firstUnrealized holeArg == some "function 0 node 1: what it leaves"
+#eval expectEq "holeArg's first unrealized step" (firstUnrealized holeArg) (some "function 0 node 1: what it leaves")
 #guard !((checkRun holeArg).of "NoHoleObserved").isEmpty
 
 /-! ## An owned argument temporary of another shape than its parameter's type
 
-`GotoStepAgrees`. The self-tail call of `selfTransfer` writes a `u64` to the
-temporary `$arg1` that the transfer moves into the parameter `left: Box<u64>`.
-Every step realizes its node, and after the transfer the frame at node 0, where
-`left` is live, does not agree with the analysis. An owned argument temporary
-is now of its parameter's type's shape (`fitsAfter`), which the tail call's
-step does not leave, and the frame at the transfer's node, before it, does not
-agree with the analysis either. -/
+A check of a clause, not an instance. The self-tail call of `selfTransfer`
+writes a `u64` to the temporary `$arg1` that the transfer moves into the
+parameter `left: Box<u64>`. On the model as first written the transfer's step
+did not realize its node, since it leaves `left` live holding a value of
+another shape (`fitsAfter`), so no statement was false of this code. The frame
+at the transfer's node, before that step, holds a temporary its parameter's
+type does not take, which the frame invariant does not admit (`fitsIn`), so a
+step that leaves it must not realize its node: an owned argument temporary is
+now of its parameter's type's shape where the tail call writes it
+(`fitsAfter`), and the tail call's step is the first not to realize its node. -/
 
 /-- `selfTransfer` with the tail call's row writing `5` to `$arg1`. -/
 def misfitTailArg : Lowered :=
@@ -582,8 +588,10 @@ def misfitTailArg : Lowered :=
       | _ => v) id)] }
 
 #guard premisesHold misfitTailArg
-#guard firstUnrealized misfitTailArg == some "function 1 node 4: what it leaves"
-#guard ((checkRun misfitTailArg).of "FrameAgrees").take 2 == ["function 1 node 5", "function 1 node 0"]
+#eval expectEq "misfitTailArg's first unrealized step" (firstUnrealized misfitTailArg)
+  (some "function 1 node 4: what it leaves")
+#eval expectEq "misfitTailArg's first frames that do not agree" (((checkRun misfitTailArg).of "FrameAgrees").take 2)
+  ["function 1 node 5", "function 1 node 0"]
 
 /-! ## A reference argument of another type than its parameter's
 
@@ -623,21 +631,26 @@ def paramMisfitAt (L : Lowered) (pt : Pt) (x : String) (t : T) : Bool :=
 #guard programPremisesHold wrongRefType
 #guard realizedThroughout (checkRun wrongRefType)
 #guard paramMisfitAt wrongRefType (1, 0) "r" "u64"
-#guard ((checkRun wrongRefType).of "FrameAgrees").head? == some "function 1 node 0"
+#eval expectEq "wrongRefType's first frame that does not agree" (((checkRun wrongRefType).of "FrameAgrees").head?)
+  (some "function 1 node 0")
 #guard !callsTyped cells wrongRefType.prog
 
 /-! ## A self-tail call that passes a reference to its own storage
 
-`ValidReferenceExists`. `f(more, r: &Box<u64>)` passes `&x`, a local box of
-its own, through its self-tail call; the scope exit after the call releases
-`x`, and the transfer moves the reference into `r`. The code is the lowering,
-unchanged. Every step realizes its node; after the tail call the temporary
-`$arg1` holds a reference to a place that does not exist, so the frame does
-not agree with the analysis, and after the transfer `r`, valid by the
-judgment, selects that place. `RealizesProgram` now takes self-tail calls
-that pass only places under the function's reference parameters
-(`tailArgsFromParams`, FN-10's second condition), which this call does not;
-the transfer of `selfTransferRange` passes `bytes^`, which it does. -/
+A check of a premise, not an instance. `f(more, r: &Box<u64>)` passes `&x`, a
+local box of its own, through its self-tail call; the scope exit after the
+call releases `x`, and the transfer moves the reference into `r`. The code is
+the lowering, unchanged, and every step realizes its node. On the model as
+first written no statement was false of the run: `x`'s root still exists,
+holding no value, so `r`, valid by the judgment, selects an existing place,
+and the read through it at node 4 is not defined. The frame invariant has the
+place an argument temporary refers to, and the one a valid reference
+parameter selects, hold a value of the parameter's type (`fitsIn`), which the
+frame at the transfer's node breaks, so a run must not reach it:
+`RealizesProgram` takes self-tail calls that pass only places under the
+function's reference parameters (`tailArgsFromParams`, FN-10's second
+condition), which this call does not; the transfer of `selfTransferRange`
+passes `bytes^`, which it does. -/
 
 /-- `main` passes `&y` to `f(true, &y)`, which passes `&x` to itself. -/
 def ownArgThroughTail : Lowered :=
@@ -662,8 +675,12 @@ def ownArgThroughTail : Lowered :=
 
 #guard programPremisesHold ownArgThroughTail && callsTyped cells ownArgThroughTail.prog
 #guard realizedThroughout (checkRun ownArgThroughTail)
-#guard !((checkRun ownArgThroughTail).of "ValidReferenceExists").isEmpty
-#guard ((checkRun ownArgThroughTail).of "FrameAgrees").head? == some "function 1 node 3"
+#guard ((checkRun ownArgThroughTail).of "ValidReferenceExists").isEmpty
+#guard (checkRun ownArgThroughTail).stuck ownArgThroughTail
+#eval expectEq "where ownArgThroughTail stops" ((rootFrame (checkRun ownArgThroughTail).machine).map (·.2.point))
+  (some (1, 4))
+#eval expectEq "ownArgThroughTail's first frame that does not agree"
+  (((checkRun ownArgThroughTail).of "FrameAgrees").head?) (some "function 1 node 3")
 #guard !tailArgsFromParams cells ownArgThroughTail.pr ownArgThroughTail.prog
 #guard tailArgsFromParams cells selfTransferRange.low.pr selfTransferRange.low.prog
 

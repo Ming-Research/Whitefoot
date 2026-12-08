@@ -869,6 +869,11 @@ none. -/
 def expectNone (what : String) (problems : List String) : IO Unit :=
   if problems.isEmpty then pure () else throw (IO.userError s!"{what}: {problems}")
 
+/-- Fails the module's build with `what`, the value a check gave and the
+value expected, unless they are equal. -/
+def expectEq {α : Type} [BEq α] [ToString α] (what : String) (actual expected : α) : IO Unit :=
+  if actual == expected then pure () else throw (IO.userError s!"{what}: {actual}, expected {expected}")
+
 /-- The cases whose verdict the model does not give as recorded. -/
 def disagreeing : List String :=
   (labeled.filter (!·.2.agrees)).map fun (n, c) => s!"{n}: {c.verdict}"
@@ -1007,9 +1012,10 @@ def putAt (q : Place) (v : Owned) (s : Store) : Store := (s.put q (some (.owned 
 `main` holds what it passed: the callee's `bytes` holds the elements its
 argument `bytes[0..4]` selects. With `bytes` rewritten to a reference to the
 whole of `main`'s `bytes`, which that argument does not select, it does not. -/
-#guard stackAt selfTransferRange (1, 3) id == []
-#guard stackAt selfTransferRange (1, 3) (fun s => s.setRoot (.binding ([], 1) "bytes")
-    (some (.ref (Place.binding ([], 0) "bytes")))) ==
+#eval expectEq "selfTransferRange's frames after the transfer" (stackAt selfTransferRange (1, 3) id) []
+#eval expectEq "selfTransferRange's frames with `bytes` rewritten"
+  (stackAt selfTransferRange (1, 3) (fun s => s.setRoot (.binding ([], 1) "bytes")
+    (some (.ref (Place.binding ([], 0) "bytes")))))
   [("FrameAgrees", "function 0 node 2: what it passed")]
 
 /- While the update's callee runs in `updateThroughParam`, `main`'s `o.0`
@@ -1017,9 +1023,11 @@ holds no value, pending: the strand's frames agree, and still agree with a
 value of another shape written at `o.0`, which the update's return
 overwrites; with one written at `o.1`, the frames of `bump` and `main`, which
 reach it, do not agree. -/
-#guard stackAt updateThroughParam (2, 0) id == []
-#guard stackAt updateThroughParam (2, 0) (putAt ⟨.binding ([], 0) "o", [0]⟩ (u 9)) == []
-#guard stackAt updateThroughParam (2, 0) (putAt ⟨.binding ([], 0) "o", [1]⟩ (strct [u 9])) ==
+#eval expectEq "updateThroughParam's frames in the update's callee" (stackAt updateThroughParam (2, 0) id) []
+#eval expectEq "updateThroughParam's frames with `o.0` rewritten"
+  (stackAt updateThroughParam (2, 0) (putAt ⟨.binding ([], 0) "o", [0]⟩ (u 9))) []
+#eval expectEq "updateThroughParam's frames with `o.1` rewritten"
+  (stackAt updateThroughParam (2, 0) (putAt ⟨.binding ([], 0) "o", [1]⟩ (strct [u 9])))
   [("FrameAgrees", "function 1 node 1"), ("FrameAgrees", "function 0 node 2")]
 
 /-! ## The statements' instances
