@@ -111,7 +111,7 @@ def rangeInstance (c : RangeClause) (pre : List (String × Term)) (vals : List T
     let v := (Term.name b.var).substMany m
     [Rel.cmp .le (b.lo.substMany m) v, Rel.cmp .lt v (b.hi.substMany m)]
   .range { name := c.name, binders := [], guards := ranges ++ c.guards.map (·.substMany m),
-           concl := c.concl.map (fun r => m.foldl (fun r p => r.substMany [p]) r) }
+           concl := c.concl.map (·.substMany m) }
 
 -- spec PRF-2 269c18d359898005
 -- spec PRF-2 5a48e2fa67e1eb82
