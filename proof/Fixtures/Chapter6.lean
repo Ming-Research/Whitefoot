@@ -1,6 +1,4 @@
 import Fixtures.Modules
-set_option profiler true
-set_option profiler.threshold 300
 
 /-!
 # Probes of chapter 6's rules on conformance cases

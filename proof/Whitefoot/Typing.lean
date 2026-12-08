@@ -1,7 +1,5 @@
 import Whitefoot.Declarations
 import Whitefoot.Judgments
-set_option profiler true
-set_option profiler.threshold 300
 
 /-!
 # Typing and assignment (part L3)

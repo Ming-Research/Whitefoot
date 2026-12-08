@@ -1,7 +1,5 @@
 import Whitefoot.Chapter6
 import Whitefoot.Modules.Statements
-set_option profiler true
-set_option profiler.threshold 300
 
 /-!
 # The statements of chapter 6's rules

@@ -1,8 +1,6 @@
 import Whitefoot.Names
 import Whitefoot.Layout
 import Whitefoot.Constants
-set_option profiler true
-set_option profiler.threshold 300
 
 /-!
 # Declarations and written types (part L3)

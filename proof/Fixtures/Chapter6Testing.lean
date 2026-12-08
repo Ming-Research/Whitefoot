@@ -1,6 +1,4 @@
 import Fixtures.Chapter6
-set_option profiler true
-set_option profiler.threshold 300
 
 /-!
 # Tests of chapter 6's model against the draft specification
