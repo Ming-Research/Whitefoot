@@ -194,7 +194,7 @@ class Table:
 
 
 def window_of(rows, label, model, size):
-    ok = [r for r in rows if r["label"].startswith(label) and r["cpu"] == model and r["exit"] == 0]
+    ok = [r for r in rows if r["label"] == label and r["cpu"] == model and r["exit"] == 0]
     return ok[-size:]
 
 
