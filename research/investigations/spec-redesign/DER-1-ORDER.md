@@ -205,12 +205,16 @@ join's, which covers every definition, open or not (`Problem::root`);
 saturation adds the two reads of each open pair with their subscripts'
 values and never takes them out (`Run::saturate`), and a branch split from
 it starts with the set and the values its case names (`Run::split`). A pair
-open in a branch is open at the root, so the pairs it counts are those open
-at the root. A join's choice is near when one of the values it names is in
-the set (`Run::near`): values are compared as atoms, and no solution is
-asked. That is mode 6. Neither cause exists there, and by that reading the
-four problems have one outcome in every order. The rule that item 450
-measured says the same of the first cause: the reached values "grow by the
+open in a branch is open at the root, so the pairs it counts are among those
+open at the root. Of the reads of one version at equal solved subscripts it
+pairs only the first (`Run::open_pairs`), so it counts one read and its
+subscripts where mode 6 counts each. A join's choice is near when one of the
+values it names is in the set (`Run::near`): values are compared as atoms,
+and no solution is asked. Its reached values are therefore among mode 6's,
+and fixed at the root like them. Neither cause exists there, and by that
+reading the four problems, none of which has two reads at equal solved
+subscripts at its root, have one outcome in every order. The rule that item
+450 measured says the same of the first cause: the reached values "grow by the
 literals of each choice that saturation decides"
 ([derivation-ceiling DESIGN.md](../derivation-ceiling/DESIGN.md), "What is
 split and what is probed").
@@ -407,5 +411,10 @@ decide (below).
   its inputs, which STATE-4 computes them from; a bound that excludes every
   case, as in `nearBounds`, comes from a state with no valuation.
 - The compiler's derivation was read, not run, on the four problems.
+- Where two reads of one version have equal solved subscripts at the root
+  and a third read makes an open pair with them, the compiler counts the
+  first of the two and the rule each, so it may leave unprobed a join the
+  rule probes. No problem run here has such reads, so no run shows the
+  difference.
 - Mode 6 was run on one family under seven strategies; that every problem
   has one outcome under it is the argument above until it is proved.
