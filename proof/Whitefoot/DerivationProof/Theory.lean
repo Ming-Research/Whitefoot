@@ -470,8 +470,8 @@ theorem map_eq_of_zip {f : Affine → Int} : ∀ (c c' : List Affine), c.length 
       map_eq_of_zip c c' (by rw [List.length_cons, List.length_cons] at hl; omega)
         (fun ab h => hz ab (List.mem_cons_of_mem _ h))]
 
-/-- Two reads one read at every solution are one read at a valuation the
-solution gives. -/
+/-- Two reads that are one read at every solution are one read at a valuation
+the solution gives. -/
 theorem sameRead_eval {sol : Sol} {A : List Atom} {V : Atom → Int} (hg : sol.gives A V)
     {v w : Nat} {p q : List Step} (hp : ∀ x ∈ pathAtoms p, x ∈ A) (hq : ∀ x ∈ pathAtoms q, x ∈ A)
     (h : sameRead sol v p w q = true) : v = w ∧ p.map (Step.val V) = q.map (Step.val V) := by
@@ -641,7 +641,7 @@ theorem theory_eq_true (hfm : DerFMDecidesRational) {ch : TheoryChoice} {reads :
     · exact Or.inr ((fm_rows_iff hfm ch ls sol _ (by intro e; rfl)
         (by intro l hl; cases l <;> first | rfl | exact (hl _ rfl).elim)).mpr h)
 
-/-! ## Soundness -/
+/-! ## Each test holds of more literals and reads -/
 
 theorem domClash_lift {sol sol' : Sol} {A A' : List Atom} (R : ∀ v, sol'.gives A' v → sol.gives A v)
     {ls ms : List Lit} (hA : ∀ l ∈ ls, ∀ a ∈ l.atoms, a ∈ A) (h : domClash sol ls = true) :
@@ -692,6 +692,8 @@ theorem fm_lift {sol sol' : Sol} {A A' : List Atom} (R : ∀ v, sol'.gives A' v 
     rw [eval_apply_solVal sol' e x, ← ht1 e hea]
   exact row_transfer (Sol.apply_normal sol e) (Sol.apply_normal sol' e) hval hd
     (evalScaled_comb _ _ t0 t1 x d h0 h1) (hall e (List.mem_append_left _ he))
+
+/-! ## Soundness -/
 
 /-- A set the theory step finds contradictory has no valuation that makes its
 literals true with its reads the contents of their versions. -/
