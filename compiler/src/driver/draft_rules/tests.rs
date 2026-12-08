@@ -3,6 +3,8 @@
 //! ones: each source is judged under both, and the draft's verdict is the one
 //! its rules give.
 
+use std::ops::Range;
+
 use super::{check_under, compile_under};
 use crate::{
     CompilationFailure, CompilationFailureKind, CompilationStage, CompilerLimits, RuleSet,
@@ -654,98 +656,75 @@ fn draft_rules_judge_a_generic_relation_at_its_symbolic_instance() {
     assert_eq!(cited, ".count", "{failure}");
 }
 
+/// A conformance case by name, with its source.
+macro_rules! case {
+    ($name:literal) => {
+        (
+            $name,
+            include_str!(concat!("../../../../tests/conformance/cases/", $name, ".wf")),
+        )
+    };
+}
+
+/// The rule `source`'s rejection under `rule_set` cites, and the bytes it
+/// marks.
+fn cited_span(source: &str, rule_set: RuleSet) -> (Option<&'static str>, Range<usize>) {
+    let failure = judge(source, rule_set)
+        .expect_err("the source is rejected under the rule set the test names");
+    let coordinate = failure
+        .source_coordinate()
+        .expect("a source rejection cites the source");
+    let start = usize::try_from(coordinate.start().value()).expect("offset fits");
+    let end = usize::try_from(coordinate.end().value()).expect("offset fits");
+    (failure.rule_id(), start..end)
+}
+
 /// [DIAG-4] where the active checker rejects a relation at the node the
 /// draft's formation refuses, or at a node containing it, by a rule the
 /// draft defines before REL-5 that itself rejects that form, the one
 /// rejection there is that earlier rule's: a run referent read whole, or a
 /// reference not followed by `^`, is TYPE-7's, and a measure the type lacks
-/// is TYPE-5's. Where the two rejections are at distinct nodes, neither
-/// containing the other, REL-5 stands at its own. A rule that rejects
+/// is TYPE-5's. A borrow or move of such a referent is refused as no value at
+/// the borrow or move itself, a node distinct from the place TYPE-7 rejects
+/// inside it, so REL-5 stands at its own node there. A rule that rejects
 /// nothing precedes nothing: the active OP-5's requirement of a Bool is the
 /// draft's REL-2, which states no rejection, so its relations cite REL-5.
+/// Every case's outcome is compared before any is reported.
 #[test]
 fn draft_rules_cite_an_earlier_rule_at_the_same_node() {
-    let earlier: [(&str, &str); 8] = [
-        (
-            include_str!(
-                "../../../../tests/conformance/cases/type7-neg-range-referent-contract.wf"
-            ),
-            "TYPE-7",
-        ),
-        (
-            include_str!(
-                "../../../../tests/conformance/cases/type7-neg-range-referent-contract-indexed-field.wf"
-            ),
-            "TYPE-7",
-        ),
-        (
-            include_str!(
-                "../../../../tests/conformance/cases/type7-neg-range-referent-invariant.wf"
-            ),
-            "TYPE-7",
-        ),
-        (
-            include_str!(
-                "../../../../tests/conformance/cases/type7-neg-range-referent-range-clause.wf"
-            ),
-            "TYPE-7",
-        ),
-        (
-            include_str!(
-                "../../../../tests/conformance/cases/type7-neg-range-referent-range-move.wf"
-            ),
-            "TYPE-7",
-        ),
-        (
-            include_str!(
-                "../../../../tests/conformance/cases/type7-neg-atomic-entries-implicit-header-measure.wf"
-            ),
-            "TYPE-7",
-        ),
-        (
-            include_str!(
-                "../../../../tests/conformance/cases/type5-neg-absent-array-measure-in-factor.wf"
-            ),
-            "TYPE-5",
-        ),
-        (
-            include_str!(
-                "../../../../tests/conformance/cases/type5-neg-absent-runtime-array-measure-in-factor.wf"
-            ),
-            "TYPE-5",
-        ),
+    // The case, the active rule and the draft's: an earlier rule at the
+    // same node, or REL-5 at a node holding the earlier rule's node inside.
+    let cases = [
+        (case!("type7-neg-range-referent-contract"), "TYPE-7", "TYPE-7"),
+        (case!("type7-neg-range-referent-contract-indexed-field"), "TYPE-7", "TYPE-7"),
+        (case!("type7-neg-range-referent-invariant"), "TYPE-7", "TYPE-7"),
+        (case!("type7-neg-range-referent-range-clause"), "TYPE-7", "TYPE-7"),
+        (case!("type7-neg-atomic-entries-implicit-header-measure"), "TYPE-7", "TYPE-7"),
+        (case!("type5-neg-absent-array-measure-in-factor"), "TYPE-5", "TYPE-5"),
+        (case!("type5-neg-absent-runtime-array-measure-in-factor"), "TYPE-5", "TYPE-5"),
+        (case!("type7-neg-range-referent-range-borrow"), "TYPE-7", "REL-5"),
+        (case!("type7-neg-range-referent-range-move"), "TYPE-7", "REL-5"),
+        (case!("fn8-neg-requires-non-bool-check"), "OP-5", "REL-5"),
+        (case!("op5-neg-unused-formal-formation-3"), "OP-5", "REL-5"),
     ];
-    for (source, rule) in earlier {
-        let (active, active_cited) = rejected(source, RuleSet::Active);
-        assert_eq!(active.rule_id(), Some(rule), "{active}");
-        let (draft, draft_cited) = rejected(source, RuleSet::Draft);
-        assert_eq!(draft.rule_id(), Some(rule), "{draft}");
-        assert_eq!(draft_cited, active_cited, "{draft}");
+    let mut wrong = Vec::new();
+    for ((name, source), active_rule, draft_rule) in cases {
+        let (active, at) = cited_span(source, RuleSet::Active);
+        let (draft, draft_at) = cited_span(source, RuleSet::Draft);
+        let placed = match draft_rule {
+            "REL-5" if active_rule == "TYPE-7" => {
+                draft_at != at && draft_at.start <= at.start && at.end <= draft_at.end
+            }
+            "REL-5" => true,
+            _ => draft_at == at,
+        };
+        if active != Some(active_rule) || draft != Some(draft_rule) || !placed {
+            wrong.push(format!(
+                "{name}: active {active:?} at `{}`, draft {draft:?} at `{}`",
+                &source[at],
+                &source[draft_at]
+            ));
+        }
     }
-    // The borrow `&r^` is no value a relation reads, refused at the borrow;
-    // TYPE-7 rejects the place `r^` inside it.
-    let source = include_str!(
-        "../../../../tests/conformance/cases/type7-neg-range-referent-range-borrow.wf"
-    );
-    let (active, active_cited) = rejected(source, RuleSet::Active);
-    assert_eq!(
-        (active.rule_id(), active_cited),
-        (Some("TYPE-7"), "r^"),
-        "{active}"
-    );
-    let (draft, draft_cited) = rejected(source, RuleSet::Draft);
-    assert_eq!(
-        (draft.rule_id(), draft_cited),
-        (Some("REL-5"), "&r^"),
-        "{draft}"
-    );
-    for source in [
-        include_str!("../../../../tests/conformance/cases/fn8-neg-requires-non-bool-check.wf"),
-        include_str!("../../../../tests/conformance/cases/op5-neg-unused-formal-formation-3.wf"),
-    ] {
-        let (active, _) = rejected(source, RuleSet::Active);
-        assert_eq!(active.rule_id(), Some("OP-5"), "{active}");
-        let (draft, _) = rejected(source, RuleSet::Draft);
-        assert_eq!(draft.rule_id(), Some("REL-5"), "{draft}");
-    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

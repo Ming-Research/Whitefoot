@@ -176,29 +176,43 @@ them the formation still runs only while a test records.
 
 ### What each refusal is
 
-Each of the 34 `Failure::refused` sites of `compiler/src/semantic/kernel/relation/form.rs`
-and `relation.rs` returns one of thirteen reasons (`Refusal`), and every
-reason cites [REL-5] with the condition below, read against
-`spec/next/kernel-spec.md`. The three reasons of 2026-12-06 split:
-`NonAffine` is `Product`, `Unbound` is `UnboundRoot` or `NoTwoVersions`, and
-each `NoSiteAdmits` site was read again and became the reason of the
-condition the draft fails, or a formed relation, or a limit.
+Each of the 33 `Failure::refused` sites of `compiler/src/semantic/kernel/relation/form.rs`
+returns one of twelve reasons (`Refusal`), and every reason cites [REL-5]
+with the condition below, read against `spec/next/kernel-spec.md`. The three
+reasons of 2026-12-06 split: `NonAffine` is `Product`, `Unbound` is
+`UnboundRoot` or `NoTwoVersions`, and each `NoSiteAdmits` site was read
+again and became the reason of the condition the draft fails, or a formed
+relation, or a limit, or the one form an earlier rule rejects (below).
 
-| Reason | Sites | REL-5 condition | The form |
-| --- | --- | --- | --- |
-| `Product` | 2 | 1 | a product of two factors neither of which is constant [REL-2] |
-| `NotAValue` | 6 | 1 | a call, a constructor, a borrow, a `move`, a literal of no number type, a truth value as an operand, or a row whose domain does not hold for every operand (note 9) |
-| `NotAnInteger` | 2 | 1 | a non-integer operand of `+`, `-`, `*`, a range endpoint or an ordering |
-| `NotARelation` | 1 | 1 | a clause whose value states no atom |
-| `Unselected` | 1 | 1 | a reference not followed by `^`, or a run or a window's pages read whole |
-| `NoSuchStep` | 8 | 1 | a step the selected value does not have, a range step among them |
-| `UnboundRoot` | 1 | 1 | a root the place's REL-3 row does not admit |
-| `NoTwoVersions` | 6 | 2 | an entry former or `unchanged` over a read with one version [MSR-3]; an entry former is refused at the former itself |
-| `NotAVariant` | 1 | 2 | a variant atom whose operand has no variants or does not declare V |
-| `NotAnEqualityType` | 3 | 2 | a value equality whose sides are not of one equality type [OP-16] |
-| `BinderUnread` | 1 | 4 | a type invariant whose written relation reads no place below its binder, a read multiplied by zero included (new) |
-| `ManyBinders` | 1 | 5 | a range clause of more than two bound variables (new) |
-| `ConflictingVariants` | 1 | 5 | a conclusion requiring two variants at one key, or one its guards exclude (new) |
+The last column, `Refusal::earlier_rules`, names the rules the draft defines
+before REL-5 whose own rejected conditions take some form of the reason;
+TYPE-7, TYPE-5, REF-4 and OP-4 were read for each. Where it names none, no
+rule before REL-5 rejects the form outside a relation: an ordinary
+expression may multiply two variables, any value may be compared, a variant
+test, an entry version and an equality type are relation forms alone
+[REL-2, MSR-3, OP-16, which state no rejection], and the last three reasons
+are REL-5's own conditions.
+
+| Reason | Sites | REL-5 condition | The form | Rules before REL-5 that reject it |
+| --- | --- | --- | --- | --- |
+| `Product` | 2 | 1 | a product of two factors neither of which is constant [REL-2] | none |
+| `NotAValue` | 6 | 1 | a call, a constructor, a borrow, a `move`, a literal of no number type, a truth value as an operand, or a row whose domain does not hold for every operand (note 9) | TYPE-5 condition 4 (an expression of another type than its position fixes); TYPE-7 condition 2 (a borrow or use of a complete run) |
+| `NotAnInteger` | 2 | 1 | a non-integer operand of `+`, `-`, `*`, a range endpoint or an ordering | TYPE-5 condition 4 |
+| `NotARelation` | 1 | 1 | a clause whose value states no atom | none: the draft's OP-5 judges branch conditions, and REL-2 states no rejection |
+| `NoSuchStep` | 8 | 1 | a step the selected value does not have, a range step among them | TYPE-5 condition 3 (a field or measure its base's type lacks); TYPE-7 condition 3 (a referent step after no reference); REF-4 (a range step over a base with no range kind); OP-4 (a subscript of a base whose cell admits none) |
+| `UnboundRoot` | 1 | 1 | a root the place's REL-3 row does not admit | TYPE-5 condition 2 (a place base whose lookup fails, which admits a result binder only where REL-3 does) |
+| `NoTwoVersions` | 6 | 2 | an entry former or `unchanged` over a read with one version [MSR-3]; an entry former is refused at the former itself | none |
+| `NotAVariant` | 1 | 2 | a variant atom whose operand has no variants or does not declare V | none |
+| `NotAnEqualityType` | 3 | 2 | a value equality whose sides are not of one equality type [OP-16] | none |
+| `BinderUnread` | 1 | 4 | a type invariant whose written relation reads no place below its binder, a read multiplied by zero included (new) | none |
+| `ManyBinders` | 1 | 5 | a range clause of more than two bound variables (new) | none |
+| `ConflictingVariants` | 1 | 5 | a conclusion requiring two variants at one key, or one its guards exclude (new) | none |
+
+A reference not followed by `^`, or a run or a window's pages read whole,
+was the thirteenth reason, `Unselected`. TYPE-7's conditions 1 and 2 reject
+every such form at the complete place, the node the formation refused, so
+the formation now stops there with `FormationFailure::Preceded` naming
+TYPE-7 and prints nothing of its own; its pair and repair are gone.
 
 `UnboundRoot` and `NoTwoVersions` share the two version lookups of a place,
 counted under `NoTwoVersions` above. The three conditions marked new refuse
@@ -242,9 +256,46 @@ invariant's root name, condition 3 (a route), condition 4's opaque type,
 field visibility and distinct names, condition 6 (a contract block holds a
 clause) and condition 7 (a postcondition no exit selects).
 
-One precedence is not judged: a range step in a read is `NoSuchStep`
-(condition 1), but where the base's type has no range kind REF-4, defined
-before REL-5, rejects the same `psuffix`, and DIAG-4 selects REF-4.
+### One node, two rules
+
+DIAG-4 makes rejections established at one node one rejection, citing the
+established rule the draft defines first. Under the draft's rules a refused
+relation therefore yields to the active checker's rejection where that
+rejection is at the refused node or a node containing it, and the rule map
+gives its rule to one of the reason's earlier rules, a rule the draft
+defines before REL-5 whose `Rejection:` line is not `none`
+(`relation_shadow.rs`, `DraftStop::yields_to`). `compiler/build.rs` reads
+the draft's rule order, each rule's `Rejection:` line and the map's
+destinations from `spec/next/`, and `spec::draft` answers from them. A map
+destination alone does not precede REL-5: OP-5 maps to OP-5 and REL-2, the
+draft's OP-5 judges branch conditions, and REL-2 rejects nothing, so a
+requirement that states no atom cites REL-5.
+
+`driver::draft_rules::tests::draft_rules_cite_an_earlier_rule_at_the_same_node`
+holds the nine cases of "Both refused" that the active checker rejects by
+TYPE-7 or TYPE-5:
+
+| Case | Under the draft's rules |
+| --- | --- |
+| `type7-neg-range-referent-contract`, `-contract-indexed-field`, `-invariant`, `-range-clause` | TYPE-7 at the active checker's node |
+| `type7-neg-atomic-entries-implicit-header-measure` | TYPE-7 at the active checker's node |
+| `type5-neg-absent-array-measure-in-factor`, `type5-neg-absent-runtime-array-measure-in-factor` | TYPE-5 at the active checker's node |
+| `type7-neg-range-referent-range-borrow`, `-range-move` | REL-5 condition 1 (`NotAValue`) at `&r^` and `move r^`, which hold TYPE-7's `r^` inside them: two nodes, so two rejections, and the order of rejections at distinct nodes is the implementation's [DIAG-4] |
+
+`fn8-neg-requires-non-bool-check` and `op5-neg-unused-formal-formation-3`
+still cite REL-5 there. On the code before the change
+(side commit `bd5d2431e`, fast run 47957191557) the test failed at
+`type7-neg-range-referent-contract`, printed as REL-5 `Unselected` at `r^`;
+on `0084d8981` (fast run 47957196056) it failed at `-range-move`, which the
+first version of the test held to TYPE-7, printed as REL-5 `NotAValue` at
+`move r^`. `spec::draft::tests::each_earlier_rule_of_a_refusal_rejects_before_rel_5`
+failed on side commit `3a29a8473`, where `NotAValue` also named OP-16
+(fast run 47954665610).
+
+A range step in a read is `NoSuchStep`; where the base's type has no range
+kind, REF-4 rejects the same `psuffix`, and the draft's rules cite REF-4
+where the active checker rejects that node by REF-4. No case or test writes
+such a step inside a relation, so that line is a reading, not a run.
 
 ### The ledger's targets
 
