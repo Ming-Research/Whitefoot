@@ -378,16 +378,16 @@ overlapping. A certificate without steps asks the derivation to prove the
 obligation, and is never redundant. -/
 def Judges.certificate (J : Judges Q) (l : CertifiedLoop Q) : Option Rejection :=
   let acc := J.accOf .certificate [l.iteration]
-  match firstOverlapping (J.separateWith []) acc l.iteration with
-  | some (i, j) =>
-    some { rule := "PAR-3", location := l.location,
-           payload := s!"the accesses {i} and {j} of two iterations are left overlapping" }
-  | none =>
-    let byBasis : Q → Q → Derived := fun p q => if J.basis p q then .proved else .notProved
-    if !l.steps.isEmpty && (firstOverlapping byBasis acc l.iteration).isNone then
-      some { rule := "PRF-1", location := l.location,
-             payload := "the certificate's basis decides its obligation; delete its steps" }
-    else none
+  let byBasis : Q → Q → Derived := fun p q => if J.basis p q then .proved else .notProved
+  let leftOverlapping (rels : List Stated) : Option Rejection :=
+    (firstOverlapping (J.separateWith rels) acc l.iteration).map fun (i, j) =>
+      { rule := "PAR-3", location := l.location,
+        payload := s!"the accesses {i} and {j} of two iterations are left overlapping" }
+  match rejectCertificate J.steps (firstOverlapping byBasis acc l.iteration).isNone leftOverlapping
+      l.steps with
+  | none => none
+  | some (.inr r) => some r
+  | some (.inl e) => some { rule := e.rule, location := l.location, payload := e.describe }
 
 -- spec PAR-3 adb68d8088a58db6
 /-- Whether a loop that carries a holding certificate may be executed
