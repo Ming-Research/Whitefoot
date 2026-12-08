@@ -175,12 +175,19 @@ EdgeKeepsAgreement L4 open
 ScopeExitStepAgrees L4 open
 OwedStepAgrees L4 open
 
-# #819 OwnProofs/Calls.lean
-SuspendedFramesAgree L4 open
+# #819 OwnProofs/Calls.lean, block F's part 1
+OtherStepsAgree L4 proved otherStepsAgree
+
+# #929 OwnProofs/Cover.lean, block F's part 2
+WritesUnderRow L4 open
+EffectCover L4 open
+
+# #930 OwnProofs/CallSteps.lean, block F's part 3
 CallEntryAgrees L4 open
 ReturnAgrees L4 open
-OtherStepsAgree L4 open
-EffectCover L4 open
+
+# #931 OwnProofs/Waiting.lean, block F's part 4
+SuspendedFramesAgree L4 open
 CallAliasing L4 open
 
 # #820 OwnProofs/Consequences.lean

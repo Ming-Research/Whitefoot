@@ -511,12 +511,14 @@ def lostOwners (act : ActId) (here : String) : RowResult Pt → List Finding
   | _ => []
 
 /-- The frames of a strand, from `g` down, that do not agree with the
-analysis's state on entry to their node (`frameAgrees`): the running frame,
-and each frame waiting on a call, but at the places `holes` the frames above
-it write on their return; and each waiting frame that does not hold what the
-frame `above` it was passed (`argsHeld`). -/
-def stackChecks (L : Lowered) (vals : Vals) (m : Machine Pt) : List (Frame Pt) → List Place → Option (Frame Pt) →
-    List Finding
+analysis's state on entry to their node (`frameAgrees`, the roots' types read
+from the strand's frames `frames`): the running frame, and each frame waiting
+on a call, but at the places `holes` the frames above it write on their
+return; and each waiting frame that does not cover, or keep its references
+and dead bindings apart from, what the frame `above` it may write
+(`waitsHeld`). -/
+def stackChecks (L : Lowered) (vals : Vals) (m : Machine Pt) (frames : List (Frame Pt)) :
+    List (Frame Pt) → List Place → Option (Frame Pt) → List Finding
   | [], _, _ => []
   | g :: rest, holes, above =>
     let here := s!"function {g.point.1} node {g.point.2}"
@@ -524,16 +526,18 @@ def stackChecks (L : Lowered) (vals : Vals) (m : Machine Pt) : List (Frame Pt) �
       match L.prog[g.point.1]? with
       | some b =>
         match ((analyzeBody cells (L.pr g.point.1) b).pass.ins[g.point.2]?).bind id with
-        | some a => frameAgrees cells (valOf vals g.act) m.store m.trace b g.act holes a
+        | some a =>
+          frameAgrees cells (valOf vals g.act) m.store m.trace (stackRootTy L.prog (fun p => some p) frames) b g.act
+            holes a
         | none => false
       | none => false
     let held : Bool :=
       match above with
-      | some ab => argsHeld cells L.prog L.pr (valOf vals g.act) m.store g.point.1 g.point.2 g.act ab.point.1 ab.act
+      | some ab => waitsHeld cells L.prog L.pr m.store g.point.1 g.point.2 g.act ab.point.1 ab.act
       | none => true
     (if agrees then [] else [("FrameAgrees", here)]) ++
-      (if held then [] else [("FrameAgrees", s!"{here}: what it passed")]) ++
-      stackChecks L vals m rest (holes ++ g.dest.toList) (some g)
+      (if held then [] else [("FrameAgrees", s!"{here}: what the frame above writes")]) ++
+      stackChecks L vals m frames rest (holes ++ g.dest.toList) (some g)
 
 /-- The checks at a frame about to take a step: that it realizes its node
 (a step that makes its node's accesses and control and does not realize it
@@ -557,7 +561,7 @@ def frameChecks (L : Lowered) (vals : Vals) (m : Machine Pt) (st : Strand Pt) (f
       | _, _ => false
     let r1 : List Finding :=
       (if realized then [] else [("realizes", if acts then s!"{here}: what it leaves" else here)]) ++
-        lostOwners f.act here res ++ stackChecks L vals m st.frames [] none
+        lostOwners f.act here res ++ stackChecks L vals m st.frames st.frames [] none
     match (an.pass.ins[j]?).bind id with
     | none => r1
     | some a =>
