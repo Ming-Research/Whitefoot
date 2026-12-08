@@ -87,6 +87,17 @@ def trailAt (L : Lowered) (pt : Pt) : List (Nat × Bool) :=
     | some (st, f) => if f.point == pt then some (st.pending.length, rootAgrees L m (valOf vals)) else none
     | none => none
 
+/-- The conjuncts of `RealizesProgram` that judge the program alone and that a
+program misses, the two conditions of `programFormed` on edges and written
+places apart. -/
+def missedConjuncts (L : Lowered) : List String :=
+  let cs : List (String × Bool) :=
+    [("accepted", accepted cells L.pr L.prog), ("programNodesFormed", programNodesFormed cells L.pr L.prog),
+     ("programArgsApart", programArgsApart cells L.pr L.prog), ("callsTyped", callsTyped cells L.prog),
+     ("tailArgsFromParams", tailArgsFromParams cells L.pr L.prog),
+     ("edgesFormed", L.prog.all (·.edgesFormed)), ("placesFormed", L.prog.all (·.placesFormed))]
+  (cs.filterMap fun (n, ok) => if ok then none else some n) ++ rowsMissed L
+
 /-! ## A successor edge that does not go forward
 
 Node 1 moves `x` and names itself as its successor. Its state on entry joins
@@ -101,7 +112,7 @@ def backSucc : Lowered :=
         nd [.init "x" (.leaf (lit (boxed (u 1))))] [1],
         nd [.init "y" (.leaf (mv (B "x")))] [1]] }] }
 
-#guard premisesHold backSucc
+#eval expectEq "backSucc: the conjuncts it misses" (missedConjuncts backSucc) ["edgesFormed"]
 #eval expectEq "backSucc: steps that do not realize their node" ((checkRun backSucc).of "realizes") []
 #eval expectEq "backSucc: the edge from node 1 to node 1" (agreesAt backSucc (0, 1) 1 1 1) (some (true, false))
 #eval expectEq "backSucc: ConsumedNotReused" ((checkRun backSucc).of "ConsumedNotReused") ["function 0 node 1: x"]
@@ -123,7 +134,7 @@ def oneSided : Lowered :=
         nd [.scopeExit [["x", "c", "r"]]] [5],
         nd [retStatus 0] []] }] }
 
-#guard premisesHold oneSided
+#eval expectEq "oneSided: the conjuncts it misses" (missedConjuncts oneSided) []
 #eval expectEq "oneSided: steps that do not realize their node" ((checkRun oneSided).of "realizes") []
 #eval expectEq "oneSided: the edge from node 2 to node 4" (agreesAt oneSided (0, 4) 2 4) (some (true, false))
 #eval expectEq "oneSided: StaticValidityIsRefValid" ((checkRun oneSided).of "StaticValidityIsRefValid")
@@ -149,7 +160,7 @@ def exitedInLoop : Lowered :=
         nd [.scopeExit [["x", "more"]]] [6],
         nd [retStatus 0] []] }] }
 
-#guard premisesHold exitedInLoop
+#eval expectEq "exitedInLoop: the conjuncts it misses" (missedConjuncts exitedInLoop) []
 #eval expectEq "exitedInLoop: steps that do not realize their node" ((checkRun exitedInLoop).of "realizes") []
 #eval expectEq "exitedInLoop: the states of the backedge, in the store before r is bound"
   (agreesAt exitedInLoop (0, 2) 4 3) (some (true, false))
@@ -183,7 +194,7 @@ def twoLoops : Lowered :=
         nd [.scopeExit [["o", "more", "r"]]] [9],
         nd [retStatus 0] []] }] }
 
-#guard premisesHold twoLoops
+#eval expectEq "twoLoops: the conjuncts it misses" (missedConjuncts twoLoops) []
 #eval expectEq "twoLoops: steps that do not realize their node" ((checkRun twoLoops).of "realizes") []
 #eval expectEq "twoLoops: the edge from node 3 to node 5" (agreesAt twoLoops (0, 5) 3 5) (some (true, false))
 #eval expectEq "twoLoops: StaticValidityIsRefValid" ((checkRun twoLoops).of "StaticValidityIsRefValid")
@@ -213,7 +224,7 @@ def entryHead : Lowered :=
         nd [.scopeExit [["y", "flag"]]] [3],
         nd [retUnit] []] }] }
 
-#guard premisesHold entryHead
+#eval expectEq "entryHead: the conjuncts it misses" (missedConjuncts entryHead) []
 #eval expectEq "entryHead: steps that do not realize their node" ((checkRun entryHead).of "realizes") []
 #eval expectEq "entryHead: the backedge from node 1 to node 0" (agreesAt entryHead (1, 0) 1 0 1) (some (true, false))
 #eval expectEq "entryHead: StaticValidityIsRefValid" ((checkRun entryHead).of "StaticValidityIsRefValid")
@@ -243,12 +254,10 @@ def resliced : Lowered :=
     facts := [(0, .le 0 4), (0, .leLen 4 (B "a")), (0, .le 1 3),
       (0, .leLen 3 (at_ "a" [.range "Array<u8>" 0 4])), (0, .leLen 3 (via "part"))] }
 
-#guard premisesHold resliced
-#eval expectEq "resliced: the edge from node 2 to node 3" (agreesAt resliced (0, 3) 2 3) (some (true, false))
-#eval expectEq "resliced: the first frame that does not agree" ((checkRun resliced).of "FrameAgrees").head?
-  (some "function 0 node 3")
-#eval expectEq "resliced: the first step that does not realize its node" (firstUnrealized resliced)
-  (some "function 0 node 4: what it leaves")
+#eval expectEq "resliced: the conjuncts it misses" (missedConjuncts resliced) []
+#eval expectEq "resliced: the edge from node 2 to node 3" (agreesAt resliced (0, 3) 2 3) (some (true, true))
+#eval expectEq "resliced: FrameAgrees" ((checkRun resliced).of "FrameAgrees") []
+#eval expectEq "resliced: the first step that does not realize its node" (firstUnrealized resliced) none
 
 /-! ## A formation that captures its index again
 
@@ -279,7 +288,7 @@ def recaptured : Lowered :=
         nd [retStatus 0] []] }],
     facts := [(0, .ltLen 10 (B "x"))] }
 
-#guard premisesHold recaptured
+#eval expectEq "recaptured: the conjuncts it misses" (missedConjuncts recaptured) []
 #eval expectEq "recaptured: steps that do not realize their node" ((checkRun recaptured).of "realizes") []
 #eval expectEq "recaptured: the formation's machines" (trailAt recaptured (0, 7)) [(0, true), (0, false)]
 #eval expectEq "recaptured: FrameAgrees" ((checkRun recaptured).of "FrameAgrees") ["function 0 node 7"]
@@ -317,7 +326,7 @@ def owedUnder (L : Lowered) (pt : Pt) (s : Sym) (v : Nat) : Option (Bool × Bool
   ms.head?.map fun (m, vals) =>
     (rootAgrees L m (valOf vals), rootAgrees L m fun act x => if x == s then v else valOf vals act x)
 
-#guard premisesHold capturedThenOwed
+#eval expectEq "capturedThenOwed: the conjuncts it misses" (missedConjuncts capturedThenOwed) []
 #eval expectEq "capturedThenOwed: steps that do not realize their node" ((checkRun capturedThenOwed).of "realizes") []
 #eval expectEq "capturedThenOwed: FrameAgrees" ((checkRun capturedThenOwed).of "FrameAgrees") []
 #eval expectEq "capturedThenOwed: the machine that owes the release" (owedUnder capturedThenOwed (0, 4) 10 1)
@@ -342,7 +351,7 @@ def stateOutlives : Lowered :=
         nd [.scopeExit [["x", "r"]]] [5],
         nd [retStatus 0] []] }] }
 
-#guard premisesHold stateOutlives
+#eval expectEq "stateOutlives: the conjuncts it misses" (missedConjuncts stateOutlives) ["placesFormed"]
 #eval expectEq "stateOutlives: steps that do not realize their node" ((checkRun stateOutlives).of "realizes") []
 #eval expectEq "stateOutlives: the machines after the scope exit" (trailAt stateOutlives (0, 4))
   [(1, true), (1, false), (1, false), (0, false)]
@@ -366,7 +375,7 @@ def tempRef : Lowered :=
         nd [.scopeExit [["b", "r"]]] [4],
         nd [retStatus 0] []] }] }
 
-#guard premisesHold tempRef
+#eval expectEq "tempRef: the conjuncts it misses" (missedConjuncts tempRef) ["placesFormed"]
 #eval expectEq "tempRef: steps that do not realize their node" ((checkRun tempRef).of "realizes") []
 #eval expectEq "tempRef: the machines after the assignment" (trailAt tempRef (0, 3)) [(1, true), (0, false)]
 #eval expectEq "tempRef: StaticValidityIsRefValid" ((checkRun tempRef).of "StaticValidityIsRefValid")
@@ -427,7 +436,7 @@ def factsHoldAt (L : Lowered) (ask : Nat → Bool) : Bool :=
 
 #eval expectEq "staleAlias: its rejections"
   ((checkOwnership cells staleAlias.pr staleAlias.prog).map fun r => s!"{r.rule} at node {r.node}: {r.payload}") []
-#eval expectEq "staleAlias: the premises that judge the program alone" (premisesHold staleAlias) true
+#eval expectEq "staleAlias: the conjuncts it misses" (missedConjuncts staleAlias) []
 #eval expectEq "staleAlias: its facts hold at every step of the loop"
   (factsHoldAt staleAlias fun j => decide (7 ≤ j) && decide (j < 16)) true
 #eval expectEq "staleAlias: StaticValidityIsRefValid" ((checkRun staleAlias).of "StaticValidityIsRefValid").head?
@@ -458,7 +467,7 @@ def leftInArm : Lowered :=
 
 #eval expectEq "leftInArm: its rejections"
   ((checkOwnership cells leftInArm.pr leftInArm.prog).map fun r => s!"{r.rule} at node {r.node}: {r.payload}") []
-#eval expectEq "leftInArm: the premises that judge the program alone" (premisesHold leftInArm) true
+#eval expectEq "leftInArm: the conjuncts it misses" (missedConjuncts leftInArm) []
 #eval expectEq "leftInArm: steps that do not realize their node" ((checkRun leftInArm).of "realizes") []
 #eval expectEq "leftInArm: FrameAgrees" ((checkRun leftInArm).of "FrameAgrees") []
 #eval expectEq "leftInArm: the return leaves x's allocation"

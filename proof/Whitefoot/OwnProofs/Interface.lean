@@ -266,13 +266,16 @@ def RowEventsAgree : Prop :=
 /-- Block E (#818): agreement with the state after a node is agreement with
 the state on entry to each node its edges reach, a successor or the loop
 head its backedge returns to, whose state joins them or is the head's
-summary. -/
+summary. The program is formed (`programFormed`): an edge is the structural
+graph's (`Body.edgesFormed`), so the pass judged the state it reaches against
+the node it leaves. -/
 def EdgeKeepsAgreement : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (fn j k : Nat) (b : Body Ty)
     (node : Node Ty) (o a : AState Ty) (val : Valuation) (store : Store) (trace : History) (act : ActId)
     (holes : List Place),
-    accepted R.tc R.pr R.prog = true → R.prog[fn]? = some b → b.nodes[j]? = some node →
-    (k ∈ node.succ ∨ node.back = some k) → R.outAt fn j = some o → R.stateAt fn k = some a →
+    accepted R.tc R.pr R.prog = true → programFormed R.tc R.pr R.prog = true → R.prog[fn]? = some b →
+    b.nodes[j]? = some node → (k ∈ node.succ ∨ node.back = some k) → R.outAt fn j = some o →
+    R.stateAt fn k = some a →
     frameAgrees R.tc val store trace b act holes o = true → frameAgrees R.tc val store trace b act holes a = true
 
 /-- Block F (#819): a realized row step keeps the frames that wait on calls

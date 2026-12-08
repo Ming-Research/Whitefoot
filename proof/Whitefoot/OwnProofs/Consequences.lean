@@ -183,6 +183,9 @@ theorem nodeFormed_of_programFormed {tc : TypeCells Ty} {pr : Nat → Nat → Qu
   obtain ⟨hfn, _⟩ := List.getElem?_eq_some_iff.mp hb
   obtain ⟨hj, _⟩ := List.getElem?_eq_some_iff.mp hn
   unfold programFormed at hf
+  simp only [Bool.and_eq_true] at hf
+  replace hf := hf.1.1
+  unfold programNodesFormed at hf
   simp only [List.all_eq_true, List.mem_range] at hf
   have h1 := hf fn hfn
   simp only [hb, List.all_eq_true, List.mem_range] at h1
