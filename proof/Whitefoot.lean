@@ -13,6 +13,8 @@ import Whitefoot.Relation
 import Whitefoot.RelMeaning
 import Whitefoot.Contract
 import Whitefoot.RelStatements
+import Whitefoot.RelReads
+import Whitefoot.RelProofs
 import Whitefoot.Carried
 import Whitefoot.CarriedStatements
 import Whitefoot.StepShape
@@ -75,12 +77,13 @@ relation language under `Interface/`; part L5 the operation table of chapter
 relations, and the judgments of operations, subscripts, conditions, measures
 and window operations; part L7 the relation language of chapter 10, read on
 L1's values and places, with what other chapters give it collected in
-`RelSetting` and `PlaceCtx`; part L9 the one derivation of chapter 11, its
-ceilings and the redundancy basis (`Problem.lean`, `Theory.lean`,
-`Derivation.lean`); part L11 the invariants a type carries, which fill L7's
-`Carried` and `carries`; part L12 the judgments and statements of chapter 12,
-concurrency and overlap permission; part L13, under `Modules/`, chapter 5's
-module graph, packages, module verdicts and composition.
+`RelSetting` and `PlaceCtx` and its proofs in `RelReads.lean` and
+`RelProofs.lean`; part L9 the one derivation of chapter 11, its ceilings and
+the redundancy basis (`Problem.lean`, `Theory.lean`, `Derivation.lean`);
+part L11 the invariants a type carries, which fill L7's `Carried` and
+`carries`; part L12 the judgments and statements of chapter 12, concurrency
+and overlap permission; part L13, under `Modules/`, chapter 5's module graph,
+packages, module verdicts and composition.
 `Whitefoot/coverage.txt` lists what each part covers, and
 `Whitefoot/theorems.txt` its statements and which are proved.
 -/

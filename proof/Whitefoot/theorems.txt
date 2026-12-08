@@ -27,15 +27,15 @@ OrdersStayCovered L1 open
 OpenOrdersAllowEveryStep L1 open
 StepsCommute L1 open
 EndIsKept L1 open
-ReadsDetermineMeaning L7 open
-DefinedReadIsMachineRead L7 open
+ReadsDetermineMeaning L7 proved readsDetermineMeaning
+DefinedReadIsMachineRead L7 proved definedReadIsMachineRead
 InstanceIsSubstitution L7 open
-ConstantsFoldExactly L7 open
-EntryFormerOneRead L7 open
-RangeDecided L7 open
-FormalBindingRefines L7 open
+ConstantsFoldExactly L7 proved constantsFoldExactly
+EntryFormerOneRead L7 proved entryFormerOneRead
+RangeDecided L7 proved rangeDecided
+FormalBindingRefines L7 proved formalBindingRefines
 OwedInstancesHold L7 open
-RoutedOwedOnlyOnVariant L7 open
+RoutedOwedOnlyOnVariant L7 proved routedOwedOnlyOnVariant
 CarriedEnumerates L11 open
 CarriedOrdered L11 open
 LiftMeansParts L11 open
