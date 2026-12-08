@@ -408,7 +408,7 @@ written application put for the interface's header parameters, the
 selected function read at the entry's written arguments. The formal's
 relations bind each actual (REL-6, part L7), which keeps its own
 verification, and no law follows from a binding. -/
-def entryFaults (sc : Scope) (inv : Inventory) (d : DeclView) : List Staged :=
+def entryFaults (sc : Scope) (d : DeclView) : List Staged :=
   match d.bindsTo with
   | none => []
   | some (q, args) =>
@@ -507,6 +507,15 @@ def edgesOf (sc : Scope) (d : DeclView) : List Edge :=
     d.fields.map fun f => (elabTy! sc none f.ty, f.site)
   let nominal := sigTys.flatMap fun (t, s) => tyEdges s t
   let fnParams := (d.header.generics.filter (·.kind == "fn")).map (·.name)
+  let binders := genericBinders d.header.generics
+  let names (q : Modules.Path) : Bool := q.single?.any binders.contains
+  let term : Modules.CTerm → Bool := fun
+    | .name x => binders.contains x
+    | .num _ => false
+  let mentions : WTok → Bool := fun
+    | .name q _ | .fnArg q _ => names q
+    | .const k => term k.left || k.op.any fun (_, _, r) => term r
+    | _ => false
   let calls := d.writtenCalls.flatMap fun (i, c) =>
     match lookup sc { path := c.callee, domain := .lexical, admits := [.function], role := "callee name",
                       point := some i, site := c.site } with
@@ -519,8 +528,7 @@ def edgesOf (sc : Scope) (d : DeclView) : List Edge :=
           | .error _ => .c (.lit 0)
         | .fnArg q n :: rest =>
           let name := (q.comps.getLast?).getD ""
-          .fn q (if q.single?.isSome then fnParams.findIdx? (· == name) else none)
-            (n == 0 || rest.all fun | .name p 0 => !(genericBinders d.header.generics).contains ((p.comps.getLast?).getD "") | _ => true)
+          .fn q (if q.single?.isSome then fnParams.findIdx? (· == name) else none) (n == 0 || !rest.any mentions)
         | _ => .ty (elabTy! sc (some i) t)
       let fnArgEdges := c.targs.filterMap fun t =>
         match t with

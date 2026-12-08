@@ -132,13 +132,18 @@ def fnPlaces (cx : TCtx) : FnPlaces :=
     | .owned t, some _ => some (t, ValuePlace.binding)
     | _, _ => none
 
-/-- TYPE-9's questions of a declaration: its fields' types at a field or a
-payload field, and its parameters', results' and bindings' types. -/
-def type9Questions (sc : Scope) (cx : TCtx) : List PlaceQuestion :=
-  sc.d.fields.map (fun f =>
-      (⟨.value (elabTy! sc none f.ty), if f.payload then .payloadField else .field, .type⟩ : PlaceQuestion)) ++
-    sc.d.header.results.map (fun x => (⟨.value (elabTy! sc none x.ty), .result, .type⟩ : PlaceQuestion)) ++
-    (fnPlaces cx).map fun (t, s) => (⟨.value t, s, .type⟩ : PlaceQuestion)
+/-- TYPE-9's questions of a declaration, each with the site of the type it
+asks of: its fields' types at a field or a payload field, and its
+parameters', results' and bindings' types. A reference kind takes no place,
+so a type of one asks none [TYPE-8]. -/
+def type9Questions (sc : Scope) (cx : TCtx) : List (PlaceQuestion × Site) :=
+  let ask (t : Ty) (place : ValuePlace) (site : Site) : List (PlaceQuestion × Site) :=
+    match t with
+    | .run _ _ => []
+    | _ => [(⟨.value t, place, .type⟩, site)]
+  sc.d.fields.flatMap (fun f => ask (elabTy! sc none f.ty) (if f.payload then .payloadField else .field) f.site) ++
+    sc.d.header.results.flatMap (fun x => ask (elabTy! sc none x.ty) .result sc.d.site) ++
+    (fnPlaces cx).flatMap fun (t, s) => ask t s sc.d.site
 
 /-- The const program of a module for CONST-2: its const items, each written
 value read as a `cvalue`, and what TYPE-6's lookup finds of the IDENTs they
@@ -229,8 +234,9 @@ def moduleStaged (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId)
   let perDecl := scopes.flatMap fun (sc, d) =>
     let (typed, cx) := typeDecl sc inv
     let consts := (d.constArgs sc).flatMap fun (c, ty, pt, site) => const1Faults sc c ty pt site
-    let t9 := ((judgeType9 inv (type9Questions sc cx)).toRejection d.site).toList.map fun r => (Modules.Stage.semantic, r)
-    typed ++ groupFaults sc d ++ bindingFaults sc d ++ entryFaults sc inv d ++ rawArgsOf sc d ++ consts ++ t9
+    let t9 := ((type9Questions sc cx).findSome? fun (q, site) => (judgeType9 inv [q]).toRejection site).toList.map
+      fun r => (Modules.Stage.semantic, r)
+    typed ++ groupFaults sc d ++ bindingFaults sc d ++ entryFaults sc d ++ rawArgsOf sc d ++ consts ++ t9
   let cycles := (layoutCycleFaults inv m (ds.map (·.2))).map fun r => (Modules.Stage.semantic, r)
   let const2 : List Staged := match judgeConst2 inv (constProgramOf pr l3 p m) with
     | .reject rule st at_ payload repair =>

@@ -681,4 +681,176 @@ def verdictLine (pr : Probe) : String :=
 
 #guard chapter6Probes.all Probe.agrees
 
+/-! ## Conditions no case rejects for
+
+Each rejecting condition of chapter 6's rules that no single-record case of
+the manifest rejects for, with the reason it has no probe. -/
+
+def notProbed : List (String × String) :=
+  [("TYPE-2 condition 4", "no case declares a type that is a proper part of itself (#484)"),
+   ("TYPE-5 condition 1", "no case writes a type name whose lookup fails"),
+   ("TYPE-5 condition 5", "no case binds a list of another length than the call's results"),
+   ("TYPE-6 condition 1", "no case declares a reserved name"),
+   ("TYPE-6 condition 2", "no case binds a field binder that is not fresh"),
+   ("TYPE-6 condition 6", "no case looks up a candidate that is admissible but not visible"),
+   ("TYPE-7 condition 4", "no case assigns a reference variable a right side that forms no reference"),
+   ("SET-1 condition 3", "no case writes through a dead root other than the complete owned binding"),
+   ("CONST-1 condition 1", "no case writes a const argument name whose lookup fails"),
+   ("FN-2 condition 3", "no case writes a literal at a type parameter with no numeric bound"),
+   ("FN-3 condition 2", "no case repeats an interface member"),
+   ("FN-3 condition 6", "no case writes a raw function argument that denotes nothing"),
+   ("FN-3 condition 7", "no case writes a cycle of binding expansions"),
+   ("FN-5 condition 1", "no case calls a member its interface does not declare")]
+
+/-! ## Constructed programs
+
+Programs no manifest case writes, each for one property of the judgments:
+their sites are spans of no file. -/
+
+def constructedFile : FileId := ([], "constructed.wf")
+
+def cat (a b : Nat) : Site := ⟨constructedFile, a, b⟩
+
+def constructed (items : List ItemView) : Program :=
+  bundleProgram constructedFile { items := caseAliases (cat 0 1) (cat 1 2) ++ items }
+
+def rejectsBy (p : Program) (rule : String) : Bool :=
+  match runProbe p with
+  | .reject r => r.rule == rule
+  | _ => false
+
+/-- `enum A { Dup(); Dup(); }` beside `main`, whose body writes `a^` of an
+`i32` binding when `bad` holds: an inventory-stage fault of TYPE-6 and a
+semantic-stage fault of TYPE-7. -/
+def stageOrder (dup bad : Bool) : Program :=
+  constructed
+    [.decl { kind := .enum, name := "A", variants := if dup then ["Dup", "Dup"] else ["Dup"], site := cat 10 20 },
+     .decl (mainView
+      ([stmt (.letE "a" (.atom (lit "42" "i32" (cat 30 36)))) (cat 30 37)] ++
+       (if bad then [stmt (.letE "v" (.atom (rd "a" (cat 40 42) [.referent]))) (cat 38 43)] else []) ++
+       [exitWith "0" (cat 50 80)]) (cat 21 29))]
+
+-- The inventory stage comes before the semantic stage [DIAG-4]: with both
+-- faults the verdict is TYPE-6's, and each alone gives its own rule.
+#guard rejectsBy (stageOrder true true) "TYPE-6"
+#guard rejectsBy (stageOrder true false) "TYPE-6"
+#guard rejectsBy (stageOrder false true) "TYPE-7"
+#guard runProbe (stageOrder false false) == .accept
+
+/-- A root module that declares `struct Point { x: u64; }` and a module
+`data` whose interface declares a public struct of the same spelling;
+`main` constructs one of each. -/
+def twoPoints : Program :=
+  let pointIn (f : FileId) (pub : Bool) (a : Nat) : ItemView :=
+    .decl { kind := .struct, name := "Point", isPublic := pub, site := ⟨f, a, a + 14⟩,
+            fields := [{ name := "x", isPublic := pub, ty := tyP "u64", site := ⟨f, a + 15, a + 22⟩ }] }
+  moduleProgram [[], ["data"]] [rootMain, rootIface, graphFile, dataIface] (dataGraph [pkgP ["data"], stdP ["process"]])
+    [(dataIface, { items := [pointIn dataIface true 0] }),
+     (rootMain, { items := caseAliases ⟨rootMain, 0, 1⟩ ⟨rootMain, 1, 2⟩ ++
+        [pathAlias "data" false ["data"] rootMain 2 3, pointIn rootMain false 10,
+         .decl (mainView
+          [stmt (.letE "a" (.call (callW (here "Point") ⟨rootMain, 40, 50⟩ [("x", lit "1" "u64" ⟨rootMain, 45, 50⟩)])))
+             ⟨rootMain, 36, 51⟩,
+           stmt (.letE "b" (.call (callW ⟨.ident "data", ["Point"]⟩ ⟨rootMain, 60, 76⟩
+             [("x", lit "2" "u64" ⟨rootMain, 70, 75⟩)]))) ⟨rootMain, 52, 77⟩,
+           exitWith "0" ⟨rootMain, 80, 110⟩] ⟨rootMain, 33, 35⟩)] }),
+     (rootIface, rootInterface rootIface)]
+
+-- Two modules' same-spelled structs are two types: the program is accepted,
+-- their identities differ, and `main`'s two bindings have distinct types.
+#guard runProbe twoPoints == .accept
+#guard ((Kernel.Inventory.ofProgram fixtureParams l3Fixture twoPoints).decls.map (·.1)).filter
+    (fun d => d == .program rootMod "Point" || d == .program dataMod "Point") ==
+  [.program rootMod "Point", .program dataMod "Point"] ||
+  ((Kernel.Inventory.ofProgram fixtureParams l3Fixture twoPoints).decls.map (·.1)).filter
+    (fun d => d == .program rootMod "Point" || d == .program dataMod "Point") ==
+  [.program dataMod "Point", .program rootMod "Point"]
+#guard [[.head (DeclRef.decl rootMod "Point").text 0], [.head (DeclRef.decl dataMod "Point").text 0]].all
+  (derivedTypes twoPoints rootMain "main").contains
+
+/-- `struct P<T> { x: T; }` and `struct S { p: P<S>; }`: `S` holds `P<S>`,
+which holds `S`. -/
+def layoutCycle : Program :=
+  constructed
+    [.decl { kind := .struct, name := "P", generic := true, header := { generics := [{ name := "T" }] },
+             site := cat 10 20, fields := [{ name := "x", ty := tyN "T", site := cat 21 26 }] },
+     .decl { kind := .struct, name := "S", site := cat 30 40,
+             fields := [{ name := "p", ty := tyN "P" [tyN "S"], site := cat 41 49 }] },
+     .decl (mainView [exitWith "0" (cat 60 90)] (cat 50 59))]
+
+-- TYPE-2's condition 4 reports a layout cycle at the field `p` that closes it.
+#guard match runProbe layoutCycle with
+  | .reject r => r.rule == "TYPE-2" && r.site == cat 41 49
+  | _ => false
+
+/-- `fn grow<T>() -> r: unit pure { return grow::<Option<T>>(); }`, which
+`main` calls at `u8`. -/
+def growing : Program :=
+  constructed
+    [.decl (fnView "grow"
+      { generics := [{ name := "T" }], results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] }
+      [stmt (.ret [.call (callW (here "grow") (cat 20 40) [] [tyN "Option" [tyN "T"]])]) (cat 13 41)] (cat 10 12)),
+     .decl (mainView
+      [stmt (.call (callW (here "grow") (cat 60 75) [] [tyP "u8"])) (cat 60 76), exitWith "0" (cat 80 110)]
+      (cat 50 59))]
+
+-- FN-6 rejects a recursion whose type argument grows the caller's parameter.
+#guard match runProbe growing with
+  | .reject r => r.rule == "FN-6" && r.site == cat 20 40
+  | _ => false
+
+-- FN-6's table: at position 0, the caller's parameter 0 forwarded unchanged
+-- and a closed term are admitted; another parameter, or a term over one, is not.
+#guard [Kernel.EdgeArg.ty (.param 0), .ty Kernel.Ty.u64, .ty (Kernel.Ty.option Kernel.Ty.u64), .c (.lit 3),
+    .c (.param 0)].all (·.admitted 0)
+#guard ![Kernel.EdgeArg.ty (.param 1), .ty (Kernel.Ty.option (.param 0)), .c (.param 1),
+    .c (.op "*" (.param 0) (.lit 2))].any (·.admitted 0)
+
+-- CONST-1: a symbolic argument is identified by its operation and ordered
+-- terms, so `n * 2` and `2 * n` are two arguments and two instances.
+#guard (Kernel.CArg.op "*" (.param 0) (.lit 2)).toTyRef 1 != (Kernel.CArg.op "*" (.lit 2) (.param 0)).toTyRef 1
+#guard Kernel.CArg.op "*" (.param 0) (.lit 2) != Kernel.CArg.op "*" (.lit 2) (.param 0)
+
+/-- `interface G<U: copy> {}` and `fn f<T, interface G<T>>() -> r: unit`,
+whose generic list declares `T` twice. -/
+def paramBesideGroup : Program :=
+  constructed
+    [.decl { kind := .interface, name := "G", header := { generics := [{ name := "U", bound := some "copy" }] },
+             site := cat 10 20 },
+     .decl (fnView "f"
+      { generics := [{ name := "T" }, { name := "G", kind := "interface", group := some (here "G"), binders := ["T"] }],
+        results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] }
+      [stmt (.ret [.atom (lit "unit" "" (cat 40 44))]) (cat 33 45)] (cat 21 32)),
+     .decl (mainView [exitWith "0" (cat 60 90)] (cat 50 59))]
+
+-- A type parameter and a group's binder compete in one generic list [TYPE-6].
+#guard rejectsBy paramBesideGroup "TYPE-6"
+
+/-- An unlabeled loop, then `loop @outer { loop { break @label; } }`, before
+`main`'s return. -/
+def labeled (label : String) : Program :=
+  constructed
+    [.decl (mainView
+      [stmt (.loop none 9) (cat 10 13),
+       stmt (.brk none) (cat 14 20) [9],
+       stmt (.loop (some "outer") 0) (cat 21 34),
+       stmt (.loop none 1) (cat 35 41) [0],
+       stmt (.brk (some label)) (cat 42 56) [0, 1],
+       exitWith "0" (cat 60 90)] (cat 2 9))]
+
+-- A labeled lookup passes the inner unlabeled loop to the enclosing loop
+-- that carries the label, and a label no loop carries is TYPE-6's.
+#guard runProbe (labeled "outer") == .accept
+#guard rejectsBy (labeled "missing") "TYPE-6"
+
+-- The two forms of a type agree: a type read back from its prefix order is
+-- the type, primitives, prelude and program nominals, parameters and const
+-- arguments included.
+#guard
+  let inv := Kernel.Inventory.ofProgram fixtureParams l3Fixture twoPoints
+  [Kernel.Ty.u64, Kernel.Ty.option (.param 0), .named (.prelude "Box") [Kernel.Ty.option Kernel.Ty.u64] [],
+   .named (.prelude "Slots") [Kernel.Ty.u64] [.lit 4], .named (.program rootMod "Point") [] [],
+   .named (.program dataMod "Point") [] []].all fun t =>
+    ((Kernel.Ty.ofTyRef inv 1 64 (t.toTyRef 1)).map (·.1)) == some t
+
 end Kernel.Modules.Fixtures
