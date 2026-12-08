@@ -1,8 +1,9 @@
 # Results: redundancy judged on values
 
-Measurements of 2026-12-07, on the work branch of item #475, by temporary
-failing tests that printed the judgments and were removed afterwards. The
-question and the rejection criterion are in [README.md](README.md).
+Measurements of 2026-12-07 and 2026-12-08, on the work branch of item #475,
+by temporary failing tests that printed the judgments and were removed
+afterwards. The question and the rejection criterion are in
+[README.md](README.md).
 
 | What | Commit | Run |
 | --- | --- | --- |
@@ -11,6 +12,8 @@ question and the rejection criterion are in [README.md](README.md).
 | the facts that decide each judgment of the last section | `bb18eae09` | fast run 47947473440 |
 | the conditions that move when the contradiction is asked before the edges [OP-5] | `47ffe85b9` | fast run 47978323064 |
 | the judgments that move when a certificate's redundancy is read from the certificate check, after the merge of main at `95d111a64` | `de7426493` | fast run 48032451154 |
+| every redundant judgment of the corpus, with the compiler of `b0f755ab9` and after the merge of main's revision of the join [STATE-4] at `07a60c36d` | `cdf187617`, `ef3206095` | fast runs 48047602495, 48046990491 |
+| each ready line's case carried out as its repairs direct until nothing redundant is left, beside its pair as written, and each pair judged by both checkers | `c436ec28b` | fast run 48048714355 |
 
 The first three runs asked for a condition's edges before asking whether its
 state is contradictory, so a condition with no edge relation in a
@@ -33,6 +36,20 @@ draft retires, a decimal multiplicity or a bare name (`use 3 times
 sum_bound;`, `use pair_bound;`), which the certificate check does not pose,
 and the check stops on 3 as unsupported. No condition's judgment moved. The
 table below counts the judgments after the merge.
+
+The sixth run listed every redundant judgment of the corpus, case by case,
+with the compiler of `b0f755ab9` and with the compiler after the merge of
+main's revision of the join [STATE-4] at `07a60c36d`. The two listings are
+the same: 46 redundant and 2577 admitted judgments, and 786 not posed for no
+edge relation, 123 for a concrete instance, 34 for a retired step and 3 as
+unsupported, with none stopped. The revision moves no judgment.
+
+The listing differs from the first run's in two cases outside the targets:
+`own1-pos-structural-copy-aggregates` has a third decided test, and the new
+checker decides a test of `ref1-pos-index-captured-at-formation`. What moved
+them between the first run (`12ae5cfb8`) and `b0f755ab9` was not measured.
+Both are in the ready lines below. The seventh run carried out each ready
+line's case again and judged each pair.
 
 The corpus test `the_redundancy_judgments_repeat_over_the_corpus` judged
 every case twice, and the second judgment equalled the first (fast run
@@ -162,9 +179,9 @@ and it is reported to the state's owner. It is not a ready line.
 
 ### Ready lines of class `now-redundant`
 
-[READY-LINES.jsonl](READY-LINES.jsonl) has 29 lines:
+[READY-LINES.jsonl](READY-LINES.jsonl) has 31 lines:
 
-- 14 cases that the active checker accepts and the new checker rejects at a
+- 15 cases that the active checker accepts and the new checker rejects at a
   decided test [OP-5, DER-3], each with its pair
   `tests/conformance/next/cases/<case>-test-deleted.wf`;
 - the pending line of T5-TARGETS.md section 4,
@@ -175,13 +192,22 @@ and it is reported to the state's owner. It is not a ready line.
 Each pair is the case with its decided tests deleted as the repair directs,
 with the dead branches and the statements left unreachable deleted too. One
 round was enough for each, and both checkers accept every pair (fast run
-47945686925). The kernel leaves one invariant of the
-`type5-pos-measure-named-source-fields` pair unproved, for lack of a fact
-source. The pairs were not run. A pair keeps its case's run verdict because
-each deleted test is decided the way the case's run takes it, and no deleted
-test leads to the exit code. This was read case by case against each
-program's exit code, and against the facts that decide each test (fast run
-47947473440).
+47945686925). After the merge of main at `07a60c36d`, the seventh run
+carried out each case's repairs again. For each of the 15 cases, one round
+gave its pair byte for byte. The pending line's pair is another program, as
+said above. Both checkers accept every pair, and the new checker finds
+nothing redundant in any (fast run 48048714355). The kernel leaves one
+invariant of the `type5-pos-measure-named-source-fields` pair unproved,
+`array_length`, for lack of a fact source.
+
+The pairs were not run. A pair keeps its case's run verdict because each
+deleted test is decided the way the case's run takes it, and no deleted test
+leads to the exit code. This was read case by case against each program's
+exit code, and against the facts that decide each test (fast run
+47947473440). The two cases the sixth run added were read the same way:
+`seed[0_u64]` holds the `1_u8` written to it, so the run does not take the
+branch that exits 7, and `ref1-pos-index-captured-at-formation`'s verdict is
+accept, which its pair keeps.
 
 | Case | Decided | Facts that decide it |
 | --- | --- | --- |
@@ -190,8 +216,9 @@ program's exit code, and against the facts that decide each test (fast run
 | `ent2-pos-array-length-survives-root-replace` | `restored == 1_u32` true | `before == 1_u32`, carried through the swap |
 | `op4-pos-nested-run-places` | `selected^ != 13_u64` false | the written value |
 | `own1-pos-explicit-consumers` | `kept == accepted` true | one value |
-| `own1-pos-structural-copy-aggregates` | two tests false | `1_u8 ==` the copied element; a written value |
+| `own1-pos-structural-copy-aggregates` | three tests false | the written values, one carried to the copy |
 | `prov6-pos-copy-destructuring-nested-array` | two tests false | `original.values[0_u64] == 11_u64`, carried to the copy; a written value |
+| `ref1-pos-index-captured-at-formation` | `seen == 7_u64` true | the written value, through a reference formed before the index changes |
 | `ref2-pos-content-write-keeps-validity` | `seen == 8_u64` true | the written value |
 | `ref4-pos-range-reference-and-reslice` | `bound^[1_u64] != 23_u64` false | the written value, through two references to one element |
 | `set1-pos-a-run-element-is-a-set-target` | `first == 9_u8` true | the written value |
@@ -223,7 +250,8 @@ What the pairs lose, for the families that own these cases:
 - `ent2-pos-array-length-survives-root-replace`: the deleted test read
   `restored`. Its `let` is left with no read, and the deletion request lists
   it.
-- `op4-pos-nested-run-places`, `ref2-pos-content-write-keeps-validity`,
+- `op4-pos-nested-run-places`, `ref1-pos-index-captured-at-formation`,
+  `ref2-pos-content-write-keeps-validity`,
   `ref4-pos-range-reference-and-reslice`, `set1-pos-a-run-element-is-a-set-target`,
   `set2-pos-*` and `view2-pos-a-view-over-a-run`: each deleted test was the
   observation the case was written to check (a read after a write, through a
