@@ -11,8 +11,9 @@ use crate::semantic::{
     CheckedPlaceRoot, CheckedPlaceStep, CheckedResolvedPlace, CheckedResolvedStep, CheckedTargetDomainObligation,
     IndexedCall,
 };
+use crate::lowering::rewrite::expand::OutlinedFamily;
 use crate::{
-    IrAddressed, IrConstant, IrIndexedRun, IrInstruction, IrNominalKind, IrOperation, IrPlace, IrPlaceId,
+    IrAddressed, IrConstant, IrInstruction, IrNominalKind, IrOperation, IrPlace, IrPlaceId,
     IrPlaceStep, IrRootKey, IrStep, IrType, IrValueId, NodePath,
 };
 
@@ -53,13 +54,13 @@ pub(crate) struct ChunkBlock {
 pub(crate) type Built = (Vec<IrInstruction>, IrValueId);
 
 /// Where the captures of one indexed family stand in a split's captures:
-/// its range, its private flag, and its run's length, which families of one
-/// run share.
+/// its range, its private flag, and, where the split reduces it, its run's
+/// length, which families of one run share.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct FamilyCaptures {
     pub(crate) range: usize,
     pub(crate) private: usize,
-    pub(crate) count: usize,
+    pub(crate) count: Option<usize>,
     /// What the block that owns the run holds, where `range` gives the
     /// leaves' copies of it.
     pub(crate) block: Option<IrAddressed>,
@@ -79,14 +80,19 @@ pub(super) struct Family {
 }
 
 /// The leaf's copy of a block in a chunk [PAR-2]: the capture that gives
-/// it, the storage the block resolves to, the copy's address and what it
-/// holds.
+/// it and its value, the storage the block resolves to, the copy's address
+/// and what it holds.
 pub(super) struct Block {
     capture: usize,
+    copies: IrValueId,
     resolved: CheckedResolvedPlace,
     address: IrValueId,
     referent: IrAddressed,
 }
+
+/// Where a chunk reaches the storage below a place: the leaf's copy of the
+/// block it lies in, what the copy holds, and the steps below the block.
+type BlockBase<'p> = (IrValueId, IrAddressed, &'p [IrStep]);
 
 /// An argument of a call that updates a family a leaf's block owns
 /// [PAR-2]: the call, the argument, the block, the storage the argument
@@ -186,12 +192,13 @@ impl Representation<'_, '_> {
     /// The captures each indexed family of a split adds after the bindings'
     /// [PAR-2]: its run's range, or the leaf's copies of the block that owns
     /// the run, once for each block; a flag that the range or the copy is
-    /// not a private one; and, once for each run, the run's length. Each is
-    /// defined where the split stands, the address projected anew for each,
-    /// as today's lowering defines them.
+    /// not a private one; and, once for each run the split reduces, the
+    /// run's length. Each is defined where the split stands, the address
+    /// projected anew for each, as today's lowering defines them; in a chunk,
+    /// what the chunk's leaf is given for a family or a block is passed on.
     pub(super) fn indexed_captures(
         &mut self,
-        runs: &[IrIndexedRun],
+        outlined: &[OutlinedFamily],
         state: &State,
         captures: &mut Vec<Capture>,
     ) -> Result<(Vec<Built>, Vec<FamilyCaptures>), RewriteFailure> {
@@ -199,55 +206,77 @@ impl Representation<'_, '_> {
         let mut families = Vec::new();
         let mut counts: Vec<(IrPlaceId, usize)> = Vec::new();
         let mut blocks: Vec<(IrPlaceId, usize, usize, IrAddressed)> = Vec::new();
-        for IrIndexedRun { run, owner } in runs {
-            let place = self.place(*run)?.clone();
+        for family in outlined {
+            let place = self.place(family.run)?.clone();
+            let root = place.base;
             let push = |captures: &mut Vec<Capture>, built: &mut Vec<Built>, defined: Built, ty: IrType| {
                 built.push(defined);
                 captures.push(Capture {
-                    root: place.base,
+                    root,
                     source: CaptureSource::Built(built.len() - 1),
                     ty,
                     readonly: false,
                 });
                 captures.len() - 1
             };
-            let (range_at, private_at, block) = match owner {
-                Some(owner) => match blocks.iter().find(|(seen, ..)| seen == owner) {
+            let (range_at, private_at, block) = match &family.owner {
+                Some(owner) => match blocks.iter().find(|(seen, ..)| *seen == owner.place) {
                     Some((_, range, private, referent)) => (*range, *private, Some(*referent)),
                     None => {
                         let element = Self::run_element(self.place_referent(&place, state)?)?;
-                        let owner_place = self.place(*owner)?.clone();
-                        let mut out = Vec::new();
-                        let (address, referent) = self.owner_address(&mut out, &owner_place, state)?;
                         let ty = IrType::Range { element };
-                        let copies = self.define(&mut out, ty, IrOperation::IndexedBlocks { address })?;
-                        let range_at = push(captures, &mut built, (out, copies), ty);
-                        let mut out = Vec::new();
-                        let flag = self.define(&mut out, IrType::Bool, IrOperation::Constant(IrConstant::Bool(false)))?;
-                        let private_at = push(captures, &mut built, (out, flag), IrType::Bool);
-                        blocks.push((*owner, range_at, private_at, referent));
+                        let given = self.blocks.iter().rev().find(|block| {
+                            block.resolved.path.len() == owner.resolved.path.len() && block.resolved.contains(&owner.resolved)
+                        });
+                        let (copies, referent) = match given {
+                            Some(block) => ((Vec::new(), block.copies), block.referent),
+                            None => {
+                                let owner_place = self.place(owner.place)?.clone();
+                                let mut out = Vec::new();
+                                let (address, referent) = self.owner_address(&mut out, &owner_place, state)?;
+                                let copies = self.define(&mut out, ty, IrOperation::IndexedBlocks { address })?;
+                                ((out, copies), referent)
+                            }
+                        };
+                        let range_at = push(captures, &mut built, copies, ty);
+                        let storage = outlined.get(owner.storage).ok_or(RewriteFailure::malformed())?;
+                        let flag = self.private_flag(storage)?;
+                        let private_at = push(captures, &mut built, flag, IrType::Bool);
+                        blocks.push((owner.place, range_at, private_at, referent));
                         (range_at, private_at, Some(referent))
                     }
                 },
                 None => {
-                    let mut out = Vec::new();
-                    let (range, ty) = self.run_range(&mut out, &place, state)?;
-                    let range_at = push(captures, &mut built, (out, range), ty);
-                    let mut out = Vec::new();
-                    let flag = self.define(&mut out, IrType::Bool, IrOperation::Constant(IrConstant::Bool(false)))?;
-                    let private_at = push(captures, &mut built, (out, flag), IrType::Bool);
+                    let range = match self.given_family(family) {
+                        Some(given) => {
+                            let element = Self::run_element(self.place_referent(&place, state)?)?;
+                            ((Vec::new(), given.0), IrType::Range { element })
+                        }
+                        None => {
+                            let mut out = Vec::new();
+                            let (range, ty) = self.run_range(&mut out, &place, state)?;
+                            ((out, range), ty)
+                        }
+                    };
+                    let range_at = push(captures, &mut built, range.0, range.1);
+                    let flag = self.private_flag(family)?;
+                    let private_at = push(captures, &mut built, flag, IrType::Bool);
                     (range_at, private_at, None)
                 }
             };
-            let count_at = match counts.iter().find(|(seen, _)| seen == run) {
-                Some((_, at)) => *at,
+            let count_at = match counts.iter().find(|(seen, _)| *seen == family.run) {
+                _ if !family.counted => None,
+                Some((_, at)) => Some(*at),
                 None => {
                     let mut out = Vec::new();
-                    let (slice, _) = self.run_range(&mut out, &place, state)?;
+                    let slice = match self.given_family(family) {
+                        Some((slice, _)) => slice,
+                        None => self.run_range(&mut out, &place, state)?.0,
+                    };
                     let count = self.define(&mut out, U64, IrOperation::SliceMeasure { slice })?;
                     let at = push(captures, &mut built, (out, count), U64);
-                    counts.push((*run, at));
-                    at
+                    counts.push((family.run, at));
+                    Some(at)
                 }
             };
             families.push(FamilyCaptures {
@@ -258,6 +287,33 @@ impl Representation<'_, '_> {
             });
         }
         Ok((built, families))
+    }
+
+    /// The range and the flag a chunk's leaf is given for `family`, where it
+    /// is given the family's: the family whose run resolves alike [OWN-7],
+    /// with the same fields, the last such family first.
+    fn given_family(&self, family: &OutlinedFamily) -> Option<(IrValueId, IrValueId)> {
+        self.families
+            .iter()
+            .rev()
+            .find(|given| {
+                given.resolved.path.len() == family.resolved.path.len()
+                    && given.resolved.contains(&family.resolved)
+                    && given.fields == family.family.fields
+            })
+            .map(|given| (given.slice, given.private))
+    }
+
+    /// The flag that the range or the copy a split gives for `family` is
+    /// not a private one: the flag a chunk's leaf is given for the family,
+    /// or a new one.
+    fn private_flag(&mut self, family: &OutlinedFamily) -> Result<Built, RewriteFailure> {
+        if let Some((_, private)) = self.given_family(family) {
+            return Ok((Vec::new(), private));
+        }
+        let mut out = Vec::new();
+        let flag = self.define(&mut out, IrType::Bool, IrOperation::Constant(IrConstant::Bool(false)))?;
+        Ok((out, flag))
     }
 
     /// The element of a run that holds `referent`.
@@ -317,6 +373,7 @@ impl Representation<'_, '_> {
             let address = self.define(&mut out, IrType::Address(block.referent), IrOperation::IndexedBlock { blocks })?;
             self.blocks.push(Block {
                 capture: block.capture,
+                copies: blocks,
                 resolved: block.resolved.clone(),
                 address,
                 referent: block.referent,
@@ -371,7 +428,7 @@ impl Representation<'_, '_> {
     pub(super) fn block_base<'p>(
         &self,
         place: &'p IrPlace,
-    ) -> Result<Option<(IrValueId, IrAddressed, &'p [IrStep])>, RewriteFailure> {
+    ) -> Result<Option<BlockBase<'p>>, RewriteFailure> {
         let Some(places) = self.places.as_ref().filter(|_| !self.blocks.is_empty()) else {
             return Ok(None);
         };

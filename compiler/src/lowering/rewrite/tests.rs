@@ -676,11 +676,28 @@ fn indexed_families_updated_through_calls_compare_equal_with_todays_lowering() {
             "slots_histogram",
             "call_marks",
             "shared_call_fields",
-            "nested_helper_fields",
             "measure_guarded_calls",
             "empty_call_fields",
             "nested_alias_blocks",
         ],
+    );
+}
+
+/// Split loops inside split loops whose leaves keep indexed families
+/// private [PAR-2]: the inner split is given the ranges, the flags and the
+/// block copies the outer leaf has for the families it reaches, and reduces
+/// only its own, as today's lowering builds the inner chunk in the outer.
+#[test]
+fn splits_inside_splits_with_indexed_families_compare_equal_with_todays_lowering() {
+    assert_rewritten_equal(
+        include_bytes!("../../../../tests/programs/parallel/indexed_marks_fields.wf"),
+        OverlapLowering::On,
+        &["nested_families"],
+    );
+    assert_rewritten_equal(
+        include_bytes!("../../../../tests/programs/parallel/indexed_calls.wf"),
+        OverlapLowering::On,
+        &["nested_helper_fields", "nested_alias_dense"],
     );
 }
 

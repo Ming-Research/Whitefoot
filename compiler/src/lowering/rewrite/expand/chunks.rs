@@ -59,6 +59,9 @@ pub(crate) struct OutlinedFamily {
     /// The block each leaf is given a copy of, where calls update this
     /// family or another family of the run's owner.
     pub(crate) owner: Option<FamilyOwner>,
+    /// Whether the split reduces the family; a family of the leaf of an
+    /// enclosing split the loop is in is only reached in the chunk.
+    pub(crate) counted: bool,
 }
 
 /// The block that owns an indexed family's run where calls update the
@@ -72,6 +75,9 @@ pub(crate) struct FamilyOwner {
     pub(crate) resolved: CheckedResolvedPlace,
     /// The fields from the owner to the family's run.
     pub(crate) fields: Vec<u32>,
+    /// The first family the block owns by its own path, whose flag that the
+    /// copy is not a private one the leaves are given.
+    pub(crate) storage: usize,
 }
 
 /// One counted loop a range split outlines: its region, the permission
@@ -320,11 +326,6 @@ pub(super) fn candidates<'p>(
             }
             parent = function.analysis.regions[region.index()].parent;
         }
-        if let Some(enclosing) = candidates[index].enclosing
-            && !(candidates[index].permission.indexed.is_empty() && candidates[enclosing].permission.indexed.is_empty())
-        {
-            return Err(RewriteFailure::Unsupported("a split inside a split with indexed families"));
-        }
     }
     Ok(candidates)
 }
@@ -350,7 +351,7 @@ pub(super) fn outline(
     let mut outlined = Vec::new();
     for index in (0..candidates.len()).filter(|index| candidates[*index].enclosing.is_none()) {
         let chunk = u32::try_from(outlined.len()).map_err(|_| RewriteFailure::malformed())?;
-        outlined.push(outline_tree(function, &outlining, layout, index, chunk, &mut removed)?);
+        outlined.push(outline_tree(function, &outlining, layout, index, chunk, &[], &mut removed)?);
     }
     layout.chunks = outlined;
     Ok(removed)
@@ -365,20 +366,27 @@ struct Outlining<'o, 'p> {
 }
 
 /// Outlines candidate `index` into chunk number `chunk` of the function or
-/// chunk it is nested in, the candidates nested in it first, as today's
-/// lowering builds an inner loop's chunk while it builds the outer one's.
+/// chunk it is nested in, whose leaf reaches the indexed families
+/// `inherited`, the candidates nested in it first, as today's lowering
+/// builds an inner loop's chunk while it builds the outer one's.
+#[allow(clippy::too_many_arguments)]
 fn outline_tree(
     function: &mut IrFunction,
     outlining: &Outlining<'_, '_>,
     layout: &mut Layout,
     index: usize,
     chunk: u32,
+    inherited: &[OutlinedFamily],
     removed: &mut HashSet<IrBlockId>,
 ) -> Result<Outlined, RewriteFailure> {
+    let candidate = outlining.candidates[index];
+    // Each indexed family's run, by a place the function and the chunk
+    // share.
+    let indexed = outline_families(function, outlining.checked, candidate.permission, inherited)?;
     let mut nested = Vec::new();
     for inner in (0..outlining.candidates.len()).filter(|inner| outlining.candidates[*inner].enclosing == Some(index)) {
         let number = u32::try_from(nested.len()).map_err(|_| RewriteFailure::malformed())?;
-        nested.push(outline_tree(function, outlining, layout, inner, number, removed)?);
+        nested.push(outline_tree(function, outlining, layout, inner, number, &indexed, removed)?);
     }
     outline_one(
         function,
@@ -386,48 +394,108 @@ fn outline_tree(
         outlining.regions,
         outlining.statements,
         layout,
-        outlining.candidates[index],
+        candidate,
         chunk,
-        nested,
+        (nested, indexed),
         removed,
     )
 }
 
+/// One indexed family a split loop's chunk reaches, as [`outline_families`]
+/// lists it: the family, the storage its run and its own block resolve to,
+/// whether the split reduces it, and the run's place where an enclosing
+/// split's leaf gives it.
+struct Listed {
+    family: IndexedReduction,
+    resolved: CheckedResolvedPlace,
+    own: CheckedResolvedPlace,
+    counted: bool,
+    run: Option<IrPlaceId>,
+}
+
 /// The indexed families of a split loop as today's lowering lays them out
-/// [PAR-2]: each family's run, which the families of one run share, and
-/// the block it is given where the run lies in one: the smallest of the
-/// blocks that own a family calls update, reached from it by fields.
+/// [PAR-2]: the loop's own, then each family of the enclosing split's leaf,
+/// `inherited`, the loop does not reduce itself, first those the leaf is
+/// given ranges of and then those in the blocks it is given copies of; each
+/// with its run, which the families of one run share, and the block it is
+/// given where the run lies in one: the smallest of the leaf's blocks and
+/// the blocks that own a family calls update, reached from it by fields.
 fn outline_families(
     function: &mut IrFunction,
     checked: &CheckedFunction,
     permission: &LoopPermission,
+    inherited: &[OutlinedFamily],
 ) -> Result<Vec<OutlinedFamily>, RewriteFailure> {
-    if permission.indexed.is_empty() {
+    if permission.indexed.is_empty() && inherited.is_empty() {
         return Ok(Vec::new());
     }
     let places = CheckedPlaceMap::for_function(checked);
-    let mut owns = Vec::with_capacity(permission.indexed.len());
-    let mut owners: Vec<CheckedResolvedPlace> = Vec::new();
+    let mut listed = Vec::with_capacity(permission.indexed.len() + inherited.len());
     for family in &permission.indexed {
-        let owner = resolved_place(family.root.root, owner_path(family), &places)?;
-        if !family.calls.is_empty() && !owners.iter().any(|seen| same_place(seen, &owner)) {
+        listed.push(Listed {
+            family: family.clone(),
+            resolved: resolved_place(family.root.root, &family.root.path, &places)?,
+            own: resolved_place(family.root.root, owner_path(family), &places)?,
+            counted: true,
+            run: None,
+        });
+    }
+    let given = inherited.iter().filter(|family| family.owner.is_none());
+    for enclosing in given.chain(inherited.iter().filter(|family| family.owner.is_some())) {
+        let own = resolved_place(enclosing.family.root.root, owner_path(&enclosing.family), &places)?;
+        let same = listed.iter_mut().find(|listed| {
+            same_place(&listed.resolved, &enclosing.resolved) && listed.family.fields == enclosing.family.fields
+        });
+        let Some(listed) = same else {
+            listed.push(Listed {
+                family: enclosing.family.clone(),
+                resolved: enclosing.resolved.clone(),
+                own,
+                counted: false,
+                run: Some(enclosing.run),
+            });
+            continue;
+        };
+        // An alias may start below the leaf's block: the family keeps the
+        // block the leaf is given.
+        if own.path.len() < listed.own.path.len() && own.contains(&listed.own) {
+            listed.family.root.clone_from(&enclosing.family.root);
+            listed.own = own;
+        }
+        for call in &enclosing.family.calls {
+            if !listed.family.calls.contains(call) {
+                listed.family.calls.push(call.clone());
+            }
+        }
+    }
+    let mut owners: Vec<CheckedResolvedPlace> = Vec::new();
+    let enclosing = inherited.iter().filter_map(|family| family.owner.as_ref().map(|owner| &owner.resolved));
+    let updated = listed.iter().filter(|listed| !listed.family.calls.is_empty()).map(|listed| &listed.own);
+    for owner in enclosing.chain(updated) {
+        if !owners.iter().any(|seen| same_place(seen, owner)) {
             owners.push(owner.clone());
         }
-        owns.push(owner);
     }
-    let mut indexed: Vec<OutlinedFamily> = Vec::with_capacity(permission.indexed.len());
-    for family in &permission.indexed {
-        let resolved = resolved_place(family.root.root, &family.root.path, &places)?;
+    let mut indexed: Vec<OutlinedFamily> = Vec::with_capacity(listed.len());
+    for Listed {
+        family,
+        resolved,
+        counted,
+        run,
+        ..
+    } in &listed
+    {
         // The families of one run share its length, as today's lowering
         // shares it among the families whose runs resolve alike.
-        let run = match indexed.iter().find(|seen| same_place(&seen.resolved, &resolved)) {
-            Some(seen) => seen.run,
-            None => family_place(function, family, &family.root.path)?,
+        let run = match (run, indexed.iter().find(|seen| same_place(&seen.resolved, resolved))) {
+            (Some(run), _) => *run,
+            (None, Some(seen)) => seen.run,
+            (None, None) => family_place(function, family, &family.root.path)?,
         };
         let block = owners
             .iter()
             .filter(|owner| {
-                owner.contains(&resolved)
+                owner.contains(resolved)
                     && resolved.path[owner.path.len()..]
                         .iter()
                         .all(|step| matches!(step, CheckedResolvedStep::Field(_) | CheckedResolvedStep::Payload { .. }))
@@ -443,20 +511,19 @@ fn outline_families(
                         _ => Err(RewriteFailure::Unsupported("an indexed family below a payload of its block")),
                     })
                     .collect::<Result<Vec<_>, _>>()?;
-                // The owner's place, rooted as the first family it owns is.
+                // The owner's place, rooted as the first family it owns by
+                // its own path is.
+                let storage = listed
+                    .iter()
+                    .position(|listed| same_place(&listed.own, block))
+                    .ok_or(RewriteFailure::malformed())?;
                 let place = match indexed
                     .iter()
                     .find_map(|seen| seen.owner.as_ref().filter(|seen| same_place(&seen.resolved, block)))
                 {
                     Some(seen) => seen.place,
                     None => {
-                        let first = permission
-                            .indexed
-                            .iter()
-                            .zip(&owns)
-                            .find(|(_, own)| same_place(own, block))
-                            .map(|(first, _)| first)
-                            .ok_or(RewriteFailure::malformed())?;
+                        let first = &listed[storage].family;
                         family_place(function, first, owner_path(first))?
                     }
                 };
@@ -464,14 +531,16 @@ fn outline_families(
                     place,
                     resolved: block.clone(),
                     fields,
+                    storage,
                 })
             }
         };
         indexed.push(OutlinedFamily {
             run,
             family: family.clone(),
-            resolved,
+            resolved: resolved.clone(),
             owner,
+            counted: *counted,
         });
     }
     Ok(indexed)
@@ -518,7 +587,7 @@ fn outline_one(
         ..
     }: Candidate<'_>,
     chunk: u32,
-    mut nested: Vec<Outlined>,
+    (mut nested, indexed): (Vec<Outlined>, Vec<OutlinedFamily>),
     removed: &mut HashSet<IrBlockId>,
 ) -> Result<Outlined, RewriteFailure> {
     let node = function.analysis.regions[region.index()]
@@ -605,10 +674,6 @@ fn outline_one(
     if !function.blocks[exit.index()].parameters.is_empty() {
         return Err(RewriteFailure::Unsupported("a split loop whose exit joins"));
     }
-
-    // Each indexed family's run, by a place the function and the chunk
-    // share.
-    let indexed = outline_families(function, checked, permission)?;
 
     // The chunk: a copy of the function's tables and values, with the
     // loop's blocks after an entry that takes the captures' contents.

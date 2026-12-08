@@ -424,7 +424,17 @@ fn families(
     }
     let mut families = Vec::with_capacity(indexed.len());
     let mut reductions = Vec::with_capacity(indexed.len());
-    for (OutlinedFamily { family, resolved, owner, .. }, at) in indexed.iter().zip(captures) {
+    for (
+        OutlinedFamily {
+            family,
+            resolved,
+            owner,
+            counted,
+            ..
+        },
+        at,
+    ) in indexed.iter().zip(captures)
+    {
         let element = match lower_type(context.erasure, family.root.ty).map_err(RewriteFailure::Lowering)? {
             IrType::Array { element, .. } | IrType::Buffer { element } | IrType::Window { element, .. } => {
                 element
@@ -480,10 +490,14 @@ fn families(
             block,
             calls: family.calls.clone(),
         });
+        // A family of an enclosing split's leaf the split does not reduce.
+        if !counted {
+            continue;
+        }
         reductions.push(IrIndexedReduction {
             capture: at.range,
             private: at.private,
-            count: at.count,
+            count: at.count.ok_or(RewriteFailure::malformed())?,
             projection,
             kind,
             root,

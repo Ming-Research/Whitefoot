@@ -127,7 +127,6 @@ fn rewrite_function(
     for callback in &layout.callbacks {
         validated(&callback.function)?;
     }
-    let chunks = std::mem::take(&mut layout.chunks);
     let awaited = std::mem::take(&mut layout.awaited);
     let groups = Groups::of(checked, overlap, permissions, &awaited);
     let (splits, guards) = represent(
@@ -140,6 +139,7 @@ fn rewrite_function(
         symbol,
         None,
     )?;
+    let chunks = std::mem::take(&mut layout.chunks);
     complete(
         &mut function,
         &mut layout,

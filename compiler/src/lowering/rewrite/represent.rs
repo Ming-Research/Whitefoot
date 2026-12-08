@@ -26,7 +26,7 @@ use super::super::builder::{
 };
 use super::super::lower_type;
 use super::RewriteFailure;
-use super::expand::{Callback, HeldEntries, Layout};
+use super::expand::{Callback, HeldEntries, Layout, OutlinedFamily};
 use crate::semantic::{CheckedFunction, CheckedMode, CheckedPlaceMap, CheckedPlaceRoot, MeasureCell, MeasuredKind};
 use crate::{
     IrAddressed, IrAnalysisInstruction, IrAnalysisTables, IrBlockId, IrConstant,
@@ -353,6 +353,7 @@ pub(crate) fn represent<'c>(
         families,
         blocks: Vec::new(),
         block_calls: Vec::new(),
+        outlined_families: layout.chunks.iter().map(|chunk| chunk.indexed.clone()).collect(),
     };
     let entered = match chunk {
         Some(chunk) => {
@@ -566,6 +567,9 @@ struct Representation<'f, 'c> {
     blocks: Vec<Block>,
     /// The call arguments that pass storage a leaf's block holds or owns.
     block_calls: Vec<BlockCall>,
+    /// The indexed families of each chunk outlined from the function, by
+    /// the chunk numbers its placeholders name.
+    outlined_families: Vec<Vec<OutlinedFamily>>,
 }
 
 /// A guarded call whose guard function is not synthesized yet: its call
@@ -2406,7 +2410,16 @@ impl Representation<'_, '_> {
                         .iter()
                         .map(|root| self.capture(*root, &state, block))
                         .collect::<Result<Vec<_>, _>>()?;
-                    let (built, families) = self.indexed_captures(&indexed, &state, &mut captures)?;
+                    let outlined = self
+                        .outlined_families
+                        .get(chunk as usize)
+                        .cloned()
+                        .ok_or(RewriteFailure::malformed())?;
+                    let runs = outlined.iter().map(|family| (family.run, family.owner.as_ref().map(|owner| owner.place)));
+                    if !runs.eq(indexed.iter().map(|run| (run.run, run.owner))) {
+                        return Err(RewriteFailure::malformed());
+                    }
+                    let (built, families) = self.indexed_captures(&outlined, &state, &mut captures)?;
                     let seed = match accumulator {
                         Some(root) => Some(
                             state
