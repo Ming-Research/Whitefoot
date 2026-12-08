@@ -75,6 +75,31 @@ def Ty.ofTyRef (inv : Inventory) (nt : Nat) : Nat → TyRef → Option (Ty × Ty
                   | _ => none
             ((List.range a).foldl step (some ([], [], rest))).map fun (ts, cs, r) => (.named d ts cs, r)
 
+/-- A const argument from part L13's prefix order, with the tokens after it:
+a value, the `k`-th type or const parameter numbered after the `nt` type
+parameters, a named const, or an operation over two. -/
+def CArg.ofTyRef (nt : Nat) : Nat → TyRef → Option (CArg × TyRef)
+  | 0, _ => none
+  | _ + 1, [] => none
+  | fuel + 1, tok :: rest =>
+    match tok with
+    | .const n => some (.lit n, rest)
+    | .param k => some (.param (k - nt), rest)
+    | .head h 0 => some (.named h, rest)
+    | .head h 2 =>
+      if h.startsWith "const " then
+        (CArg.ofTyRef nt fuel rest).bind fun (a, r1) =>
+          (CArg.ofTyRef nt fuel r1).map fun (b, r2) => (.op (String.mk (h.toList.drop 6)) a b, r2)
+      else none
+    | _ => none
+
+/-- Whether a const argument is a value: a literal, or an operation over
+values, which `const-reject` evaluates. -/
+def CArg.isValue : CArg → Bool
+  | .lit _ => true
+  | .op _ a b => a.isValue && b.isValue
+  | _ => false
+
 /-! ## TYPE-2's layout cycle at each declaration -/
 
 /-- The generic instance of a declaration, its own parameters as arguments. -/
@@ -117,9 +142,13 @@ def layoutCycleFaults (inv : Inventory) (m : ModId) (decls : List DeclView) : Li
 
 -- spec TYPE-9 21ab60044be41602
 /-- The places a function's signature and typed body give values of types
-written with its type and const parameters: each value parameter, each
-result and each binding of its body. -/
+written with its type and const parameters: each result, each value
+parameter and each binding of its body. -/
 def fnPlaces (cx : TCtx) : FnPlaces :=
+  (cx.sc.d.header.results.filterMap fun x =>
+    match paramMT cx.sc x with
+    | .owned t => some (t, ValuePlace.result)
+    | _ => none) ++
   cx.locals.filterMap fun ((_, pt), lt) =>
     match lt.mt, pt with
     | .owned t, none => some (t, ValuePlace.valueParam)
@@ -136,7 +165,6 @@ def type9Questions (sc : Scope) (cx : TCtx) : List (PlaceQuestion × Site) :=
     | .run _ _ => []
     | _ => [(⟨.value t, place, .type⟩, site)]
   sc.d.fields.flatMap (fun f => ask (elabTy! sc none f.ty) (if f.payload then .payloadField else .field) f.site) ++
-    sc.d.header.results.flatMap (fun x => ask (elabTy! sc none x.ty) .result sc.d.site) ++
     (fnPlaces cx).flatMap fun (t, s) => ask t s sc.d.site
 
 /-- The const program of a module for CONST-2: its const items, each written
@@ -164,7 +192,12 @@ def cvalueOf (sc : Scope) : List Modules.CVTok → Nat → Option (CValue × Lis
         fun (vs, r) => (CValue.construct t variant fields vs, r)
 
 -- spec CONST-2 4a03f5b2de71108a
-def constProgramOf (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId) : ConstProgram :=
+/-- A module's const program for CONST-2, with the const items that typing
+found written (`TState.constWrites`): an assignment's target or an argument
+at a reference parameter whose row writes it, rooted at a const item, each
+with its site. -/
+def constProgramOf (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId) (written : List (String × Site)) :
+    ConstProgram :=
   let decls := (Modules.inventory p m).filter (·.2.kind == .constDecl)
   let items := decls.filterMap fun (f, d) =>
     let sc := Scope.of pr l3 p m f d
@@ -193,16 +226,7 @@ def constProgramOf (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModI
     match r with
     | .error (.absent cs) => cs.map fun c => (x, c.text)
     | _ => []
-  let writes := (Modules.inventory p m).flatMap fun (f, d) =>
-    let sc := Scope.of pr l3 p m f d
-    d.stmts.filterMap fun s =>
-      match s.kind with
-      | .assign t _ _ =>
-        match lookup sc (placeBaseUse t none) with
-        | .ok (.target (.decl _ cd) .namedConst) => some cd.name
-        | _ => none
-      | _ => none
-  { items, visible, declared, writes }
+  { items, visible, declared, writes := written.map (·.1) }
 
 /-! ## The judgments of a module -/
 
@@ -219,23 +243,62 @@ def rawArgsOf (sc : Scope) (d : DeclView) : List Staged :=
       | .fnArg q k :: targs => rawArgFaults sc (some i) c.site q k targs
       | _ => []) ++ rawArgRefinement sc i c
 
+-- spec FN-3 df847661210f258a
+/-- FN-3's condition 3 on each interface application an argument list
+writes, in a declaration's types, its calls' written arguments and a
+binding's application: one that names no in-scope introduction of its
+interface, at the call or the type that writes it. -/
+def applicationFaults (sc : Scope) (d : DeclView) : List Staged :=
+  let written : List (Point × TyW × Site) :=
+    ((d.header.params ++ d.header.results).map fun x => (none, x.ty, d.site)) ++
+    d.fields.map (fun f => (none, f.ty, f.site)) ++
+    ((d.bindsTo.map (·.2)).getD []).map (fun t => (none, t, d.site)) ++
+    d.writtenCalls.flatMap fun (i, c) => (c.bare ++ c.targs).map fun t => (some i, t, c.site)
+  written.flatMap fun (pt, t, site) =>
+    (List.range t.length).filterMap fun j =>
+      match t.drop j with
+      | .name q k :: rest =>
+        match groupTarget sc pt site q with
+        | some (.iface r _) =>
+          match (takeItems (rest.length + 1) k rest).bind fun (its, _) => introductionOf sc r its with
+          | some _ => none
+          | none =>
+            some (Modules.Stage.semantic, condRej "FN-3" 3 site [q.text, "the application names no introduction in scope"])
+        | _ => none
+      | _ => none
+
 /-- Every rejection chapter 6's judgments give in a module's records, other
 than the inventory stage's, each with its stage. -/
 def moduleStaged (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId) : List Staged :=
   let inv := Inventory.ofProgram pr l3 p
   let ds := moduleDecls p m
   let scopes := ds.map fun (f, d) => (Scope.of pr l3 p m f d, d)
-  let perDecl := scopes.flatMap fun (sc, d) =>
-    let (typed, cx) := typeDecl sc inv
+  let typedAll := scopes.map fun (sc, d) => (sc, d, typeDeclState sc inv)
+  let perDecl := typedAll.flatMap fun (sc, d, st, cx) =>
     let consts := (d.constArgs sc).flatMap fun (c, ty, pt, site) => const1Faults sc c ty pt site
     let t9 := ((type9Questions sc cx).findSome? fun (q, site) => (judgeType9 inv [q]).toRejection site).toList.map
       fun r => (Modules.Stage.semantic, r)
-    typed ++ groupFaults sc d ++ bindingFaults sc d ++ entryFaults sc d ++ rawArgsOf sc d ++ consts ++ t9
+    st.staged ++ groupFaults sc d ++ applicationFaults sc d ++ bindingFaults sc d ++ entryFaults sc d ++
+      rawArgsOf sc d ++ consts ++ t9
   let cycles := (layoutCycleFaults inv m (ds.map (·.2))).map fun r => (Modules.Stage.semantic, r)
-  let const2 : List Staged := match judgeConst2 inv (constProgramOf pr l3 p m) with
+  let written := typedAll.flatMap fun (_, _, st, _) => st.constWrites
+  let cp := constProgramOf pr l3 p m written
+  let constSite (name : String) : Site :=
+    ((ds.find? fun (_, d) => d.kind == .constDecl && d.name == name).map (·.2.site)).getD default
+  let const2 : List Staged := match judgeConst2 inv cp with
     | .reject rule st at_ payload repair =>
-      [(st, { rule, site := ((ds.find? (·.2.kind == .constDecl)).map (·.2.site)).getD default,
-              payload := [at_, reprStr payload], repair := repair.map reprStr })]
+      -- the site its condition names: the IDENT's use, the const item, the
+      -- `cvalue`'s item, or the target or argument that writes a const item
+      let site : Site := match payload with
+        | .lookup x _ _ _ =>
+          ((ds.find? fun (_, d) => d.kind == .constDecl && d.cvalue.contains (.ident x)).map (·.2.site)).getD default
+        | .constCondition (.typeNotAdmitted n _) => constSite n
+        | .constCondition (.cycle n) => constSite n
+        | .constCondition (.noValue _ _) =>
+          ((firstFaultItem inv (evalConsts inv cp.visible cp.items) cp.items).map fun (c, _) => constSite c.name).getD default
+        | .constCondition (.written _) => (written.head?.map (·.2)).getD default
+        | _ => default
+      [(st, { rule, site, payload := [at_, reprStr payload], repair := repair.map reprStr })]
     | _ => []
   let nodes := p.unitModules.flatMap fun n => (moduleDecls p n).filterMap fun (f, d) =>
     if d.kind == .func || d.kind == .struct || d.kind == .enum then
@@ -275,27 +338,35 @@ def chapter6InstanceCheck (pr : Modules.Params) (l3 : L3Params) (p : Program) (i
   | none => []
   | some (n, f, d) =>
     let sc := Scope.of pr l3 p n f d
-    let nt := (genericBinders (d.header.generics.filter fun g => g.kind == "" || g.kind == "interface")).length
-    let ρ : List CArg := (i.tys.drop nt).map fun
-      | [.const v] => CArg.lit v
-      | _ => CArg.param 0
-    let consts := (d.constArgs sc).filterMap fun (c, ty, pt, site) =>
-      if (c.left :: (c.op.map (·.2.2)).toList).any (ctermSymbolic sc pt site) && ρ.all (fun | .lit _ => true | _ => false) then
-        match elabConst sc pt site c with
-        | .ok a =>
-          match evalConstArg ty (a.subst ρ) with
-          | .ok v => if inParamRange ty v then none else some (condRej "CONST-1" 4 site [a.text, toString v])
-          | .error why => some (condRej "CONST-1" 4 site [a.text, why])
-        | .error _ => none
-      else none
+    let nt := (typeBinders d.header.generics).length
+    let inv := Inventory.ofProgram pr l3 p
+    -- the instance's arguments, each read back whole: a reading that fails
+    -- names no type or value of this program, and no argument is dropped, so
+    -- every argument keeps its position
+    let σ? : Option (List Ty) := (i.tys.take nt).mapM fun r => (Ty.ofTyRef inv 0 (r.length + 1) r).map (·.1)
+    let ρ? : Option (List CArg) := (i.tys.drop nt).mapM fun r => (CArg.ofTyRef 0 (r.length + 1) r).map (·.1)
+    let consts := match ρ? with
+      | some ρ =>
+        if !ρ.all CArg.isValue then []
+        else (d.constArgs sc).filterMap fun (c, ty, pt, site) =>
+          if (c.left :: (c.op.map (·.2.2)).toList).any (ctermSymbolic sc pt site) then
+            match elabConst sc pt site c with
+            | .ok a =>
+              match evalConstArg ty (a.subst ρ) with
+              | .ok v => if inParamRange ty v then none else some (condRej "CONST-1" 4 site [a.text, toString v])
+              | .error why => some (condRej "CONST-1" 4 site [a.text, why])
+            | .error _ => none
+          else none
+      | none => []
     -- TYPE-9 at the instance: each place the function's signature and typed
     -- body give a value of a type written with its parameters, read at the
     -- instance's arguments.
-    let inv := Inventory.ofProgram pr l3 p
-    let σ : List Ty := (i.tys.take nt).filterMap fun r => (Ty.ofTyRef inv 0 64 r).map (·.1)
     let t9 : List Rejection :=
-      if i.tys.isEmpty then []
-      else ((judgeType9 inv (instQuestions (fnPlaces (typeDecl sc inv).2) σ ρ .targ)).toRejection d.site).toList
+      match σ?, ρ? with
+      | some σ, some ρ =>
+        if i.tys.isEmpty then []
+        else ((judgeType9 inv (instQuestions (fnPlaces (typeDecl sc inv).2) σ ρ .targ)).toRejection d.site).toList
+      | _, _ => []
     consts ++ t9
 
 /-- Why chapter 6's judgments give a program no verdict, if they give none:
@@ -306,7 +377,7 @@ give. -/
 def chapter6Outside (pr : Modules.Params) (l3 : L3Params) (p : Program) : Option String :=
   let inv := Inventory.ofProgram pr l3 p
   p.unitModules.findSome? fun m =>
-    match judgeConst2 inv (constProgramOf pr l3 p m) with
+    match judgeConst2 inv (constProgramOf pr l3 p m []) with
     | .outside why => some why
     | _ => none
 
@@ -333,10 +404,24 @@ with its type arguments, type arguments then const arguments, and its
 function arguments; a function parameter by position; or a construction
 record or other operation with its declared result type. -/
 def calleeView (sc : Scope) (nt : Nat) (i : Nat) (c : CallW) : Option Callee :=
-  let fnParams := (sc.d.header.generics.filter (·.kind == "fn")).map (·.name)
+  let fns := fnBinders sc
   let name := (c.callee.comps.getLast?).getD ""
-  if c.callee.single?.isSome && fnParams.contains name then (fnParams.findIdx? (· == name)).map Callee.formal
-  else if isTypeSpelling name || c.member.isSome then none
+  -- the arguments of an expanded list as part L13 holds them: type
+  -- arguments, then const arguments
+  let refs (xs : List XArg) : List TyRef :=
+    (XArg.types xs).map (·.toTyRef nt) ++ (XArg.consts xs).map (CArg.toTyRef nt)
+  if c.callee.single?.isSome && fns.contains name then (fns.findIdx? (· == name)).map Callee.formal
+  else if c.member.isSome then
+    -- a qualified member call: the function parameter of its member of the
+    -- introduction it selects
+    match lookup sc { path := c.callee, domain := .nominal, admits := [.interface], role := "construction type name",
+                      point := some i, site := c.site } with
+    | .ok (.target (.decl r iface) _) =>
+      match memberApp sc r c, (Modules.indexed iface.members).find? (·.2.name == c.member.getD "") with
+      | .ok (gi, _), some (j, mem) => (fns.findIdx? (· == s!"#{gi}.{j} {mem.name}")).map Callee.formal
+      | _, _ => none
+    | _ => none
+  else if isTypeSpelling name then none
   else if c.callee.single?.isSome && sc.l3.opNames.contains name then some (.op .other [])
   else if let (some n, some k) := (c.callee.single?, c.callee.single?.bind sc.l3.opKind) then
     let declared := match sc.l3.prelSig n with
@@ -344,21 +429,13 @@ def calleeView (sc : Scope) (nt : Nat) (i : Nat) (c : CallW) : Option Callee :=
       | none => []
     some (.op k declared)
   else
-    let tys := c.targs.filterMap fun t =>
-      match t with
-      | [.const k] => (match elabConst sc (some i) c.site k with
-          | .ok a => some (CArg.toTyRef nt a)
-          | .error _ => none)
-      | .fnArg _ _ :: _ => none
-      | _ => some ((elabTy! sc (some i) t).toTyRef nt)
-    let fns := c.targs.filterMap fun t =>
-      match t with
-      | .fnArg q k :: rest =>
-        let qn := (q.comps.getLast?).getD ""
-        if q.single?.isSome && fnParams.contains qn then (fnParams.findIdx? (· == qn)).map FnArg.formal
-        else some (FnArg.path q ((rest.take k).map fun w => (elabTy! sc (some i) [w]).toTyRef nt))
+    let xs := (expandArgs sc (some i) c.site c.targs).1
+    let fnArgs := xs.filterMap fun
+      | .formal k => some (FnArg.formal k)
+      | .raw q items => some (FnArg.path q (refs (expandArgs sc (some i) c.site items).1))
+      | .entry r ts cs => some (FnArg.ref r (ts.map (·.toTyRef nt) ++ cs.map (CArg.toTyRef nt)))
       | _ => none
-    some (.func c.callee tys fns)
+    some (.func c.callee (refs xs) fnArgs)
 
 mutual
 /-- A type and every type argument in it, at any depth. -/
@@ -422,7 +499,7 @@ destructurings its body writes. -/
 def typedDecl (pr : Modules.Params) (l3 : L3Params) (inv : Inventory) (p : Program) (m : ModId) (f : FileId)
     (d : DeclView) : DeclView × List Modules.Use :=
   let sc := Scope.of pr l3 p m f d
-  let nt := (genericBinders (d.header.generics.filter fun g => g.kind == "" || g.kind == "interface")).length
+  let nt := (typeBinders d.header.generics).length
   let written := Modules.dedup (d.writtenTypes.flatMap fun (pt, t, site) =>
     if !isWrittenType t then []
     else match elabTy sc pt site t with

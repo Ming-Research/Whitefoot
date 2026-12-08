@@ -361,7 +361,7 @@ def cvalueRepair (inv : Inventory) : CValue → Ty → Repair
     | _, _ => .given
   | _, _ => .given
 
-/-- The fault of a const that has no value: each such const is judged with
+/-- The fault of a const that has no value, with that const: each such const is judged with
 every other const that has none standing for its declared type, with a value
 no `cvalue` reads, as `evalCV` only copies the value an IDENT names. So each
 fault is the const's own, whatever the consts it names hold. Of these, the
@@ -371,18 +371,22 @@ model cannot judge hides no rejection it can judge. Where no const has a
 fault of its own, the fault of the first without a value judged with the
 values alone, whose `cvalue` names a const that has none. So a module with a
 const that has no value is never accepted. -/
-def firstFault (inv : Inventory) (env : ConstEnv) (items : List ConstItem) : Option CFault :=
+def firstFaultItem (inv : Inventory) (env : ConstEnv) (items : List ConstItem) : Option (ConstItem × CFault) :=
   let missing := items.filter fun c => !env.any (·.1 == c.name)
-  let faultIn (e : ConstEnv) (c : ConstItem) : Option CFault :=
+  let faultIn (e : ConstEnv) (c : ConstItem) : Option (ConstItem × CFault) :=
     match evalCV inv e c.value c.ty with
-    | .error f => some f
+    | .error f => some (c, f)
     | .ok _ => none
   let typed : ConstEnv := env ++ missing.map fun c => (c.name, c.ty, Owned.unit)
   let faults := missing.filterMap (faultIn typed)
-  match faults.find? (fun | .noValue .. => true | .float => false), faults.head? with
+  match faults.find? (fun | (_, .noValue ..) => true | (_, .float) => false), faults.head? with
   | some f, _ => some f
   | none, some f => some f
   | none, none => missing.head?.bind (faultIn env)
+
+/-- The fault `firstFaultItem` finds, without its const item. -/
+def firstFault (inv : Inventory) (env : ConstEnv) (items : List ConstItem) : Option CFault :=
+  (firstFaultItem inv env items).map (·.2)
 
 -- spec CONST-2 1e1f091c366696a8
 -- spec CONST-2 f681d11e91ef2889

@@ -241,6 +241,7 @@ inductive CallStep where
 def fnActual (pr : Params) (p : Program) (m : ModId) (f : FileId) (i : Inst) : FnArg → Option FnRef
   | .path q tys => (resolveFn pr p m f q).map fun r => ⟨r, tys.map (substTy i.tys)⟩
   | .formal k => i.fns[k]?
+  | .ref r tys => some ⟨r, tys.map (substTy i.tys)⟩
 
 -- spec MOD-17 2665853b0618d6fb
 /-- What an instance's checked body calls, in every branch: each call of a

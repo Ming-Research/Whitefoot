@@ -311,12 +311,21 @@ its const parameters, so an instance's actuals are its type arguments and
 then its const arguments. -/
 abbrev TyRef := List TyTok
 
+/-- A declaration's identity: its module and its name, or a prelude
+declaration's name. -/
+inductive DeclRef where
+  | decl (m : ModId) (name : String)
+  | prel (name : String)
+  deriving Repr, BEq, DecidableEq, Inhabited
+
 /-- A function-kind argument: a written function path with its type
-arguments, or a function-kind formal of the enclosing function, by
-position. -/
+arguments; a function-kind formal of the enclosing function, by position;
+or a declaration a binding's entry selects, with its type arguments, which
+the binding's record resolved (FN-3, part L3). -/
 inductive FnArg where
   | path (p : Path) (tys : List TyRef)
   | formal (k : Nat)
+  | ref (r : DeclRef) (tys : List TyRef)
   deriving Repr, BEq, DecidableEq, Inhabited
 
 /-- What an operation call is, for PROG-5's heap-allocating operations: a
@@ -353,13 +362,6 @@ inductive Role where
   | effectRow
   | fnFormal
   | signature
-  deriving Repr, BEq, DecidableEq, Inhabited
-
-/-- A declaration's identity: its module and its name, or a prelude
-declaration's name. -/
-inductive DeclRef where
-  | decl (m : ModId) (name : String)
-  | prel (name : String)
   deriving Repr, BEq, DecidableEq, Inhabited
 
 /-- What a use writes. `path` is a name or qualified path in the domain its
