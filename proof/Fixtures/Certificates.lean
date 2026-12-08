@@ -743,7 +743,7 @@ def namedGives (r : Except NamedFailure Stated) (s : Stated) : Bool :=
 -- Found by type: a range invariant over the first value, and a relation.
 #guard namedGives (lookupNamed toyC sc "small" [v "values", v "i"])
   (rangeInstance smallFact [("w", v "values")] [v "i"])
-#guard namedGives (lookupNamed toyC sc "ordered" [v "pr"]) (rangeInstance orderedClause [("w", v "pr")] [])
+#guard namedGives (lookupNamed toyC sc "ordered" [v "pr"]) (.rel (orderedRel.substMany [("w", v "pr")]))
 -- Found by both, by neither, and with a count of values other than the
 -- instance takes, lexically and by type.
 #guard namedFails (lookupNamed toyC scBoth "small" [v "values", v "i"]) [.lexical, .type] none
