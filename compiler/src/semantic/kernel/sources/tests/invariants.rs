@@ -879,7 +879,13 @@ fn an_invariant_payload_names_its_place_and_its_repair_follows_the_disposition()
                 }
                 Outcome::OverCeiling(ceiling) => {
                     assert_eq!(payload.disposition, Disposition::OverCeiling(ceiling));
-                    assert_eq!(payload.repairs, Vec::<String>::new(), "no unproved route over a ceiling");
+                    // Every unproved route adds a fact, which keeps the
+                    // problem over the ceiling; the one route moves the
+                    // computation out.
+                    assert_eq!(
+                        payload.repairs,
+                        vec![words::move_computation_out(&payload.construct, &payload.obligation)]
+                    );
                 }
                 _ => {
                     assert_eq!(payload.disposition, Disposition::Unproved);

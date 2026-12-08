@@ -234,7 +234,7 @@ fn a_join_s_bounds_and_carried_forms_hold_where_its_place_moves() {
     let (mut checked_forms, mut carried_seen) = (0, 0);
     for _ in 0..300 {
         let mut state = kept.state().expect("the state forms");
-        let (point, node) = invariant_point(&kept.form, "first");
+        let (point, node) = invariant_point(&kept, "first");
         let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
         let first = values_of(&goal);
         let join = the_join(&kept.form, &state);

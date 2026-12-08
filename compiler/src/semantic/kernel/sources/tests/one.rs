@@ -13,7 +13,7 @@ use super::super::obligations::RecordKind;
 use super::super::{Claim, ExitAnswer, Slot, Unsupported};
 use super::{answer_of, atom, forms_of, kept, with_row_state, with_sources_of};
 use crate::ir::{IrIntegerOperation, IrOperation, IrType, IrValueId};
-use crate::semantic::kernel::relation::{Formed as FormedRelation, Written};
+use crate::semantic::kernel::relation::{Formed as FormedRelation, Relation, Written};
 use crate::semantic::kernel::state::facts::{Fact, FamilySum};
 use crate::semantic::kernel::state::values::ValueId;
 use crate::semantic::kernel::state::{Point, State};
@@ -242,38 +242,50 @@ fn a_routed_postcondition_is_judged_under_its_variant() {
     });
 }
 
-/// The postcondition of `relay` reached through `made`'s, each a
-/// disjunction over the `Kept` payload's flags; `made` gives `low` or the
-/// flag `second`.
-fn relayed_disjunction(second: &str) -> String {
-    format!(
-        "struct Marks {{\n  low: Bool;\n  high: Bool;\n  other: Bool;\n}}\n\nenum Marked {{\n  Nothing();\n  Kept(marks: Marks);\n}}\n\nfn made() -> m: Marked pure contract {{\n  ensures when Kept(marks: f): bor(f.low, f.{second});\n}} {{\n  let yes = True();\n  let no = False();\n  let marks = Marks(low: yes, high: no, other: no);\n  return Marked::Kept(marks: marks);\n}}\n\nfn relay() -> m: Marked pure contract {{\n  ensures when Kept(marks: f): bor(f.low, f.high);\n}} {{\n  let o = made();\n  return o;\n}}\n"
-    )
-}
-
-/// [DER-1, CALL-6] a callee's routed postcondition whose relation is a
-/// disjunction is asserted at the call where its variant is selected: some
-/// alternative holds there. `relay`'s exit, judged under its variant, is
-/// proved from `made`'s `low or high`, and not from `low or other`.
+/// [DER-1] a clause "when G:" whose conclusion is no one conjunction is
+/// asserted where G is entailed as a guarded disjunction: with `b <= 1`,
+/// `when b <= 1: a <= 3 or a >= 7` leaves `a` no room for 5, and without it
+/// nothing follows; `when b <= 1: false` makes a state that entails `b <= 1`
+/// contradictory, so a goal no fact gives is proved there and only there.
+/// No admitted `ensures` writes such a conclusion [FN-9], so the facts are
+/// given to the derivation as a row's or a routed contract's would be.
 #[test]
-fn a_routed_disjunction_holds_where_its_variant_is_selected() {
-    for (second, proved) in [("high", true), ("other", false)] {
-        with_sources_of(&relayed_disjunction(second), "relay", &mut one(), |kept, _, sources| {
-            let record = kept
-                .function
-                .obligations
-                .iter()
-                .position(|record| matches!(record.subject, ObligationSubject::Postcondition { .. }))
-                .expect("a postcondition record");
-            let Slot::Exits(exits) = &sources.answers[record] else {
-                panic!("exits: {:?}", sources.answers[record]);
-            };
-            let [ExitAnswer::Judged { answer, .. }] = exits.as_slice() else {
-                panic!("one judged exit: {exits:?}");
-            };
-            assert_eq!(answer.outcome == Outcome::Proved, proved, "made gives low or {second}: {answer:?}");
-        });
-    }
+fn a_when_clause_with_several_alternatives_or_none_holds_where_its_guard_is_entailed() {
+    with_row_state(|state, [a, b, _, _, _, _], _| {
+        let entry = Point::at(0, 0).expect("a point");
+        let guard = atom(&[(b, 1)], Written::LessEqual, &[], 1);
+        let clause = |conclusion: Relation<ValueId>| Fact::When {
+            guard: Box::new(Fact::Relation(guard.clone())),
+            fact: Box::new(Fact::Relation(conclusion)),
+        };
+        let apart = clause(Relation::Or(vec![
+            atom(&[(a, 1)], Written::LessEqual, &[], 3),
+            atom(&[(a, 1)], Written::GreaterEqual, &[], 7),
+        ]));
+        let never = clause(Relation::False);
+        let not_five = atom(&[(a, 1)], Written::NotEqual, &[], 5);
+        let zero = atom(&[(a, 1)], Written::LessEqual, &[], 0);
+        let guarded = Fact::Relation(guard.clone());
+        for (facts, goal, proved) in [
+            (vec![apart.clone(), guarded.clone()], &not_five, true),
+            (vec![apart], &not_five, false),
+            (vec![never.clone(), guarded], &zero, true),
+            (vec![never], &zero, false),
+        ] {
+            for shortcuts in [Shortcuts::On, Shortcuts::Off] {
+                let judged = derive::judge_with(state, entry, &facts, goal, shortcuts).expect("judged");
+                if proved {
+                    assert_eq!(judged.outcome, Outcome::Proved, "{facts:?} {goal:?} {shortcuts:?}");
+                } else {
+                    assert!(
+                        matches!(judged.outcome, Outcome::Open { .. }),
+                        "{facts:?} {goal:?} {shortcuts:?}: {:?}",
+                        judged.outcome
+                    );
+                }
+            }
+        }
+    });
 }
 
 /// [C6] a postcondition whose contract is a range clause, which the table
