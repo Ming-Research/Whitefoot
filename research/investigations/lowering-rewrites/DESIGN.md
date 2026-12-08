@@ -118,12 +118,21 @@ output against the phase it produces
    its target form in one step, because the IR's address type names only a
    target type (`IrAddressed`, `compiler/src/ir.rs`). The placeholders
    become run-time operations, but the loop split, which needs its chunk
-   represented first. Phase `Run`.
+   represented first. Phase `Run`. The step reads no checked statement. Of
+   the regions the expanding step leaves, it reads the kind, parent and
+   entry block of an instruction's origin region, where the statement form
+   decides a representation: whether a match reads its scrutinee through an
+   address, because an arm borrows or holds a payload below it; the address
+   an arm's payload binder borrows from; whether a release inside an atomic
+   block happens at the block's end; and which variant's payloads an arm's
+   `..` releases.
 4. Completing (`complete.rs`): each outlined chunk is represented and
    ordered, and its captures pruned when its frame is estimated too wide,
    as today's lowering does; a frame that then fits the lane gives the
    split, its chunk and its splitter, and one that does not puts the
-   chunk's blocks back where the loop was.
+   chunk's blocks back where the loop was. Representing leaves the loop
+   split's placeholder for this step, so the validator checks the two
+   steps' output together, a chunk's as well as its function's.
 5. Ordering (`order.rs`): the blocks are put in the written order, which
    the loop-depth and work estimates read by position.
 6. The block-parameter, weight and call-grain passes of today's lowering,
