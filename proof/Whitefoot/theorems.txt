@@ -101,6 +101,25 @@ ConstAdmittedDecides L3 open
 PlacementDecides L3 open
 PlaceFaultReached L3 open
 LayoutDecides L3 open
+LookupUnique L3 open
+LookupByRoleOnly L3 open
+LookupExtendsResolve L3 open
+InventoryConditionsGiveOnce L3 open
+InventoryOrderFree L3 open
+ModifierRemovesCapability L3 open
+NoReferenceStored L3 open
+LayoutCycleDecides L3 open
+LayoutAcyclicWellFormed L3 open
+BoundGrantsCapability L3 open
+InstantiationPreservesWellFormed L3 open
+InstancesFinite L3 open
+AcceptedClosureEnds L3 open
+ConstArgInRange L3 open
+ConstArgSymbolicIdentity L3 open
+BinderTypeFunctional L3 open
+AssignStoresOnce L3 open
+TypingFillsView L3 open
+Chapter6ReadsOnlyInterfaces L3 open
 
 # #815 OwnProofs/Overlap.lean
 OverlapSound L4 open
