@@ -1433,23 +1433,26 @@ def waitingChecks (L : Lowered) (m : Machine Pt) : List String :=
            | none => [s!"no state: {here}"])
       | _, _ => [s!"no body: {here}"]
 
-/-- The findings of `waitingChecks` at each machine of a run of at most
-`fuel` steps. -/
-def waitingRun (L : Lowered) : Nat → Machine Pt → List String → List String
+/-- The findings of a check at each machine of a run of at most `fuel`
+steps. -/
+def findingsRun (check : Lowered → Machine Pt → List String) (L : Lowered) :
+    Nat → Machine Pt → List String → List String
   | 0, _, acc => acc
   | n + 1, m, acc =>
     if m.ended.isSome then acc else
-    let acc := acc ++ waitingChecks L m
+    let acc := acc ++ check L m
     match pick L {} m with
-    | some m' => waitingRun L n m' acc
+    | some m' => findingsRun check L n m' acc
     | none => acc
 
-/-- The accepted runs with a waiting frame the two checks do not hold of. -/
-def waitingUnclean : List String :=
+/-- The accepted runs with a machine a check has a finding at, each with its
+first two findings. -/
+def uncleanRuns (check : Lowered → Machine Pt → List String) : List String :=
   acceptedRuns.flatMap fun (n, c, _) =>
-    ((waitingRun c.low 400 (Machine.start c.low) []).take 2).map fun x => s!"{n}: {x}"
+    ((findingsRun check c.low 400 (Machine.start c.low) []).take 2).map fun x => s!"{n}: {x}"
 
-#eval expectNone "accepted runs with a waiting frame not covered or not protected" waitingUnclean
+/- `uncleanRuns` runs these two checks with the next section's, in one pass
+over the accepted runs. -/
 
 /- The checks refuse a store that breaks them: in `delegatePair`, while `g`
 runs, `g`'s entry target for `q` rewritten to `main`'s `y`, which `f`'s row
@@ -1465,6 +1468,88 @@ only reads. -/
              bf g.act bg f.act
        | _ => false)
     | _, _, _ => false
+  | none => false)
+
+/-! ## A clause for the types of the places references select
+
+A write through a reference parameter keeps a waiting frame's values of
+their types' shapes only where the written place is a part of the type the
+writer holds it at, in every value that contains it. `fitsIn` and the clause
+on argument temporaries say each selected place holds a value of the
+reference's type, which a value of another type may also be. The check below
+says more: each place a frame's reference selects (a reference parameter's
+entry target where the row reaches it, an argument temporary's, a reference
+variable's the analysis holds valid) is rooted at an own-mode binding of a
+frame of its stack, and is the part of that binding's declared type that the
+reference's type names (`typeAtPath`). It holds at every machine of every
+accepted run. -/
+
+/-- Whether place `q` is a part of type `want` of the binding it is rooted at:
+a binding of a frame of the stack, declared own-mode there, whose value's part
+at `q`'s path has type `want`. -/
+def typedAt (L : Lowered) (m : Machine Pt) (frames : List (Frame Pt)) (want : T) (q : Place) : Bool :=
+  match q.root with
+  | .binding a x =>
+    (match frames.find? (·.act == a) with
+     | some h =>
+       (match (L.prog[h.point.1]?).bind (·.decl? x), m.store.get? ⟨q.root, []⟩ with
+        | some (t, .own), some (.owned v) => typeAtPath cells t v q.path == some want
+        | _, _ => false)
+     | none => false)
+  | _ => false
+
+/-- The places the references of frame `h` select, each with the type its
+reference gives it: the entry targets of the reference parameters its row
+reaches, its argument temporaries' targets, and the targets of the reference
+variables the analysis holds valid at its node; a range's elements with its
+element type. -/
+def selectedTyped (L : Lowered) (m : Machine Pt) (h : Frame Pt) : List (T × Place) :=
+  match L.prog[h.point.1]? with
+  | some b =>
+    let of := fun (t : T) (x : String) =>
+      match m.store.root? (.binding h.act x) with
+      | some (.ref q) => [(t, q)]
+      | some (.range _ es) =>
+        (match cells.elem t with
+         | some e => es.map fun q => (e, q)
+         | none => [])
+      | _ => []
+    let params := (List.range b.params.length).flatMap fun k =>
+      match b.params[k]? with
+      | some (x, t, .ref) => (if b.inRow x then of t (entryName x) else []) ++ of t (tempName "arg" k)
+      | _ => []
+    let holders :=
+      match ((analyzeBody cells (L.pr h.point.1) b).pass.ins[h.point.2]?).bind id with
+      | some a =>
+        a.holders.flatMap fun hd =>
+          if hd.invalid.isSome then [] else
+            match b.decl? hd.name with
+            | some (t, .ref) => of t hd.name
+            | _ => []
+      | none => []
+    params ++ holders
+  | none => []
+
+/-- The frames of a machine with a selected place that is no part of its
+reference's type in the binding it is rooted at. -/
+def typedChecks (L : Lowered) (m : Machine Pt) : List String :=
+  m.strands.flatMap fun st =>
+    st.frames.flatMap fun h =>
+      if (selectedTyped L m h).all fun (t, q) => typedAt L m st.frames t q then []
+      else [s!"typed: function {h.point.1} node {h.point.2}"]
+
+#eval expectNone "accepted runs with a frame a clause on the references frames hold refuses"
+  (uncleanRuns fun L m => waitingChecks L m ++ typedChecks L m)
+
+/- The check refuses a store that breaks it: in `delegatePair`, while `g`
+runs, `g`'s entry target for `q` rewritten to a path `main`'s `y` has no part
+at. -/
+#guard (match stepAt delegatePair.low (2, 0) with
+  | some (m, f, _) =>
+    let broken : Machine Pt :=
+      { m with store := m.store.setRoot (.binding f.act (entryName "q"))
+          (some (.ref ⟨.binding ([], 0) "y", [9, 9]⟩)) }
+    (typedChecks delegatePair.low m).isEmpty && !(typedChecks delegatePair.low broken).isEmpty
   | none => false)
 
 end OwnCounter
