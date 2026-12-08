@@ -932,6 +932,7 @@ fn a_member_checked_after_an_earlier_return_does_not_run_before_it() {
     use super::support::ProgramChild;
     use std::time::Duration;
     let sources = [("returned_member.wf", RETURNED_MEMBER_PROGRAM.as_bytes())];
+    let mut ended_early = Vec::new();
     for (lowering, module) in [
         (
             "every offer",
@@ -960,10 +961,13 @@ fn a_member_checked_after_an_earlier_return_does_not_run_before_it() {
                     Err(error) => panic!("{lowering}/{workers}: {error}"),
                 }
             };
-            assert_eq!(
-                ended, None,
-                "{lowering}/workers={workers}: the program ended while check spins"
-            );
+            if let Some(status) = ended {
+                ended_early.push(format!("{lowering}/workers={workers}: {status}"));
+            }
         }
     }
+    assert!(
+        ended_early.is_empty(),
+        "the program ended while check spins: {ended_early:?}"
+    );
 }
