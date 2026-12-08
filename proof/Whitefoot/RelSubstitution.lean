@@ -964,19 +964,6 @@ theorem plainIndex_eq (z : Int) : plainIndex σ z = partStep (selIndex σ z) := 
       | none => simp [plainIndex, partStep, selIndex, h1, h2, h3]
       | some k => simp [plainIndex, partStep, selIndex, h1, h2, h3]
 
-theorem partStep_some {sel : σ.Ty → Option Owned → Option (Nat × σ.Ty)} {c : Cursor} {ty : σ.Ty}
-    {e : Bool} {r : ReadSoFar σ} (h : partStep sel (c, ty, e) = some r) :
-    ∃ k, sel ty c.value? = some (k, r.2.1) ∧ c.part k = some r.1 ∧ r.2.2 = e := by
-  simp only [partStep] at h
-  rcases hs : sel ty c.value? with _ | ⟨k, ty'⟩
-  · rw [hs] at h; cases h
-  · rw [hs] at h
-    rcases hp : c.part k with _ | c'
-    · simp [hp] at h
-    · simp [hp] at h
-      subst h
-      exact ⟨k, hs, hp, rfl⟩
-
 theorem partStep_none {sel : σ.Ty → Option Owned → Option (Nat × σ.Ty)} {c : Cursor}
     (hc : ∀ i, c.part i = none) (ty : σ.Ty) (e : Bool) : partStep sel (c, ty, e) = none := by
   simp only [partStep]
@@ -1192,9 +1179,9 @@ theorem deref_nonHeld (g : RelFrame σ) (a : Bool) (c : Cursor) (ty : σ.Ty) (e 
     (hc : ∀ x hd, c ≠ .held x hd) : stepDeref σ g a (c, ty, e) = none := by
   cases c with
   | held x hd => exact absurd rfl (hc x hd)
-  | value v => cases h : σ.referent ty <;> simp [stepDeref, h]
-  | place s p => cases h : σ.referent ty <;> simp [stepDeref, h]
-  | through s hd => cases h : σ.referent ty <;> simp [stepDeref, h]
+  | value v => cases σ.referent ty <;> simp [stepDeref]
+  | place s p => cases σ.referent ty <;> simp [stepDeref]
+  | through s hd => cases σ.referent ty <;> simp [stepDeref]
 
 theorem deref_valued (g : RelFrame σ) (a : Bool) {c : Cursor} {w : Owned} (h : c.value? = some w)
     (ty : σ.Ty) (e : Bool) : stepDeref σ g a (c, ty, e) = none := by
@@ -1321,7 +1308,907 @@ theorem weak_isV (neg : Bool) (v : String) {h1 h2 : σ.History} {o1 o2 : Option 
       · rfl
   · rw [hint i1, hint i2]
 
--- @@PART3@@
+/-! ## Reads that begin at no name -/
+
+theorem readAt_rootNone (g : RelFrame σ) :
+    ∀ (t : Term) (a : Bool), t.root? = none → readAt σ g a t = none
+  | .lit b s z, a, _ => rel_readAt_lit σ g a b s z
+  | .name _, _, h => by simp [Term.root?] at h
+  | .entry t, _, h => by
+    rw [rel_readAt_entry, readAt_rootNone g t true h]
+    try rfl
+  | .field t _, a, h => by
+    rw [rel_readAt_field, readAt_rootNone g t a h]
+    try rfl
+  | .payload t _ _, a, h => by
+    rw [rel_readAt_payload, readAt_rootNone g t a h]
+    try rfl
+  | .deref t, a, h => by
+    rw [rel_readAt_deref, readAt_rootNone g t a h]
+    try rfl
+  | .index t i, a, h => by
+    cases hz : (evalVal σ g i).bind Val.asInt with
+    | none => exact rel_readAt_index_none σ g hz
+    | some z =>
+      rw [rel_readAt_index_some σ g hz, readAt_rootNone g t a h]
+      try rfl
+  | .measure t m, a, _ => rel_readAt_measure σ g a t m
+  | .row r tys args, a, _ => rel_readAt_row σ g a r tys args
+  | .add x y, a, _ => rel_readAt_add σ g a x y
+  | .sub x y, a, _ => rel_readAt_sub σ g a x y
+  | .mul x y, a, _ => rel_readAt_mul σ g a x y
+
+theorem evalVal_entry_name (g : RelFrame σ) (y : String) :
+    evalVal σ g (.entry (.name y)) = relValueOf (readAt σ g true (.name y)) := by
+  first | rfl | (simp only [evalVal]; rfl)
+
+/-- An entry former of a term that begins at no name has no value. -/
+theorem evalVal_entry_rootNone (g : RelFrame σ) :
+    ∀ t : Term, t.root? = none → evalVal σ g (.entry t) = none
+  | .lit b s z, _ => rel_evalVal_entry_lit σ g b s z
+  | .name _, h => by simp [Term.root?] at h
+  | .entry t, h => by
+    rw [rel_evalVal_entry_entry]
+    exact evalVal_entry_rootNone g t h
+  | .field t fl, h => by
+    rw [rel_evalVal_entry_field, readAt_rootNone g (.field t fl) true h]
+    try rfl
+  | .payload t v fl, h => by
+    rw [rel_evalVal_entry_payload, readAt_rootNone g (.payload t v fl) true h]
+    try rfl
+  | .deref t, h => by
+    rw [rel_evalVal_entry_deref, readAt_rootNone g (.deref t) true h]
+    try rfl
+  | .index t i, h => by
+    rw [rel_evalVal_entry_index, readAt_rootNone g (.index t i) true h]
+    try rfl
+  | .measure t m, h => by
+    rw [rel_evalVal_entry_measure, readAt_rootNone g t true h]
+    try rfl
+  | .row r tys args, _ => rel_evalVal_entry_row σ g r tys args
+  | .add x y, _ => rel_evalVal_entry_add σ g x y
+  | .sub x y, _ => rel_evalVal_entry_sub σ g x y
+  | .mul x y, _ => rel_evalVal_entry_mul σ g x y
+
+/-! ## Values of reads so far -/
+
+theorem relValueOf_some {c : Cursor} {ty : σ.Ty} {e : Bool} {x : Val}
+    (h : relValueOf (some (c, ty, e)) = some x) : ∃ w, c.value? = some w ∧ x = Val.ofOwned w := by
+  have h' : c.value?.map Val.ofOwned = some x := h
+  obtain ⟨w, hw, hx⟩ := rel_map_some h'
+  exact ⟨w, hw, hx.symm⟩
+
+theorem relValueOf_isSome {o : Option (ReadSoFar σ)} {x : Val} (h : relValueOf o = some x) :
+    ∃ r, o = some r := by
+  rcases o with _ | r
+  · first | cases h | simp [relValueOf] at h
+  · exact ⟨r, rfl⟩
+
+theorem strong_relValueOf {h1 h2 : σ.History} {o1 o2 : Option (ReadSoFar σ)}
+    (h : Strong h1 h2 o1 o2) : relValueOf o1 = relValueOf o2 := by
+  have hv := strong_curVal h
+  rcases o1 with _ | ⟨c1, ty1, e1⟩ <;> rcases o2 with _ | ⟨c2, ty2, e2⟩
+  · rfl
+  · exact h.elim
+  · exact h.elim
+  · have hc : c1.value? = c2.value? := hv
+    show c1.value?.map Val.ofOwned = c2.value?.map Val.ofOwned
+    rw [hc]
+
+theorem relMeasureOf_eq (m : String) (o : Option (ReadSoFar σ)) :
+    relMeasureOf σ m o = o.bind (measureVal σ m) := by
+  rcases o with _ | ⟨c, ty, e⟩ <;> rfl
+
+theorem map_int_ne_other (o : Option Int) (w : Owned) : o.map Val.int ≠ some (.other w) := by
+  cases o <;> simp
+
+theorem relMeasureOf_other (m : String) (o : Option (ReadSoFar σ)) (w : Owned) :
+    relMeasureOf σ m o ≠ some (.other w) := by
+  rcases o with _ | ⟨c, ty, e⟩
+  · simp [relMeasureOf]
+  · exact map_int_ne_other _ w
+
+/-! ## Types of terms -/
+
+mutual
+theorem typeOf_map {T1 T2 : String → Option σ.Ty} (φ : String → Term) :
+    ∀ t : Term, (∀ y ∈ rawNames t, T1 y = typeOf σ T2 (φ y)) →
+      typeOf σ T1 t = typeOf σ T2 (mapT φ t)
+  | .lit .., _ => rfl
+  | .name y, h => h y (by simp [rawNames])
+  | .entry t, h => typeOf_map φ t h
+  | .field t _, h => by simp only [mapT, typeOf, typeOf_map φ t h]
+  | .payload t _ _, h => by simp only [mapT, typeOf, typeOf_map φ t h]
+  | .deref t, h => by simp only [mapT, typeOf, typeOf_map φ t h]
+  | .index t _, h => by
+    simp only [mapT, typeOf, typeOf_map φ t (fun y hy => h y (by simp [rawNames, hy]))]
+  | .measure t _, h => by simp only [mapT, typeOf, typeOf_map φ t h]
+  | .row _ _ args, h => by simp only [mapT, typeOf, typesOf_map φ args h]
+  | .add a _, h => typeOf_map φ a (fun y hy => h y (by simp [rawNames, hy]))
+  | .sub a _, h => typeOf_map φ a (fun y hy => h y (by simp [rawNames, hy]))
+  | .mul a _, h => typeOf_map φ a (fun y hy => h y (by simp [rawNames, hy]))
+
+theorem typesOf_map {T1 T2 : String → Option σ.Ty} (φ : String → Term) :
+    ∀ ts : Terms, (∀ y ∈ rawNamesTs ts, T1 y = typeOf σ T2 (φ y)) →
+      typesOf σ T1 ts = typesOf σ T2 (mapTs φ ts)
+  | .nil, _ => rfl
+  | .cons t r, h => by
+    simp only [mapTs, typesOf, typeOf_map φ t (fun y hy => h y (by simp [rawNamesTs, hy])),
+      typesOf_map φ r (fun y hy => h y (by simp [rawNamesTs, hy]))]
+end
+
+mutual
+theorem mapT_name : ∀ t : Term, mapT Term.name t = t
+  | .lit .. => rfl
+  | .name _ => rfl
+  | .entry t => by simp only [mapT, mapT_name t]
+  | .field t _ => by simp only [mapT, mapT_name t]
+  | .payload t _ _ => by simp only [mapT, mapT_name t]
+  | .deref t => by simp only [mapT, mapT_name t]
+  | .index t i => by simp only [mapT, mapT_name t, mapT_name i]
+  | .measure t _ => by simp only [mapT, mapT_name t]
+  | .row _ _ args => by simp only [mapT, mapTs_name args]
+  | .add a b => by simp only [mapT, mapT_name a, mapT_name b]
+  | .sub a b => by simp only [mapT, mapT_name a, mapT_name b]
+  | .mul a b => by simp only [mapT, mapT_name a, mapT_name b]
+
+theorem mapTs_name : ∀ ts : Terms, mapTs Term.name ts = ts
+  | .nil => rfl
+  | .cons t r => by simp only [mapTs, mapT_name t, mapTs_name r]
+end
+
+/-- Two type maps that agree on the names a term contains give it one type. -/
+theorem typeOf_congr {T1 T2 : String → Option σ.Ty} (t : Term)
+    (h : ∀ y ∈ rawNames t, T1 y = T2 y) : typeOf σ T1 t = typeOf σ T2 t := by
+  have := typeOf_map (T1 := T1) (T2 := T2) Term.name t (fun y hy => h y hy)
+  rwa [mapT_name] at this
+
+mutual
+theorem typeOf_normAt (T : String → Option σ.Ty) :
+    ∀ (a : Bool) (t : Term), typeOf σ T (t.normAt a) = typeOf σ T t
+  | _, .lit .. => rfl
+  | false, .name _ => rfl
+  | true, .name _ => rfl
+  | _, .entry t => typeOf_normAt T true t
+  | a, .field t _ => by simp only [Term.normAt, typeOf, typeOf_normAt T a t]
+  | a, .payload t _ _ => by simp only [Term.normAt, typeOf, typeOf_normAt T a t]
+  | a, .deref t => by simp only [Term.normAt, typeOf, typeOf_normAt T a t]
+  | a, .index t _ => by simp only [Term.normAt, typeOf, typeOf_normAt T a t]
+  | a, .measure t _ => by simp only [Term.normAt, typeOf, typeOf_normAt T a t]
+  | _, .row _ _ args => by simp only [Term.normAt, typeOf, typesOf_normAt T args]
+  | a, .add x _ => typeOf_normAt T a x
+  | a, .sub x _ => typeOf_normAt T a x
+  | a, .mul x _ => typeOf_normAt T a x
+
+theorem typesOf_normAt (T : String → Option σ.Ty) :
+    ∀ ts : Terms, typesOf σ T (Terms.normAt ts) = typesOf σ T ts
+  | .nil => rfl
+  | .cons t r => by simp only [Terms.normAt, typesOf, typeOf_normAt T false t, typesOf_normAt T r]
+end
+
+theorem isRead_normAt : ∀ (a : Bool) (t : Term), t.isRead = true → (t.normAt a).isRead = true
+  | false, .name _, _ => rfl
+  | true, .name _, _ => rfl
+  | _, .entry t, h => isRead_normAt true t h
+  | a, .field t _, h => isRead_normAt a t h
+  | a, .payload t _ _, h => isRead_normAt a t h
+  | a, .deref t, h => isRead_normAt a t h
+  | a, .index t _, h => isRead_normAt a t h
+  | a, .measure t _, h => isRead_normAt a t h
+  | _, .lit .., h => by simp [Term.isRead] at h
+  | _, .row .., h => by simp [Term.isRead] at h
+  | _, .add .., h => by simp [Term.isRead] at h
+  | _, .sub .., h => by simp [Term.isRead] at h
+  | _, .mul .., h => by simp [Term.isRead] at h
+
+/-! ## What a defined read reads -/
+
+/-- The value of an entry former is the value of the read it encloses. -/
+theorem entry_val_read (g : RelFrame σ) :
+    ∀ (t : Term) (x : Val) (c : Cursor) (ty : σ.Ty) (e : Bool),
+      evalVal σ g (.entry t) = some x → readAt σ g true t = some (c, ty, e) →
+        ∃ w, c.value? = some w ∧ x = Val.ofOwned w
+  | .entry t, x, c, ty, e, hv, hr => by
+    rw [rel_evalVal_entry_entry] at hv
+    rw [rel_readAt_entry] at hr
+    obtain ⟨⟨c0, ty0, e0⟩, h0, h1⟩ := rel_map_some hr
+    cases h1
+    exact entry_val_read g t x c0 ty0 e0 hv h0
+  | .measure t m, _, _, _, _, _, hr => by rw [rel_readAt_measure] at hr; cases hr
+  | .name y, _, _, _, _, hv, hr => by
+    rw [evalVal_entry_name, hr] at hv
+    exact relValueOf_some hv
+  | .field t fl, _, _, _, _, hv, hr => by
+    rw [rel_evalVal_entry_field, hr] at hv
+    exact relValueOf_some hv
+  | .payload t v fl, _, _, _, _, hv, hr => by
+    rw [rel_evalVal_entry_payload, hr] at hv
+    exact relValueOf_some hv
+  | .deref t, _, _, _, _, hv, hr => by
+    rw [rel_evalVal_entry_deref, hr] at hv
+    exact relValueOf_some hv
+  | .index t i, _, _, _, _, hv, hr => by
+    rw [rel_evalVal_entry_index, hr] at hv
+    exact relValueOf_some hv
+  | .lit .., _, _, _, _, _, hr => by rw [rel_readAt_lit] at hr; cases hr
+  | .row .., _, _, _, _, _, hr => by rw [rel_readAt_row] at hr; cases hr
+  | .add .., _, _, _, _, _, hr => by rw [rel_readAt_add] at hr; cases hr
+  | .sub .., _, _, _, _, _, hr => by rw [rel_readAt_sub] at hr; cases hr
+  | .mul .., _, _, _, _, _, hr => by rw [rel_readAt_mul] at hr; cases hr
+
+/-- Where a term has a value and a read so far, the read so far reads that
+value. -/
+theorem val_read (g : RelFrame σ) :
+    ∀ (t : Term) (x : Val) (c : Cursor) (ty : σ.Ty) (e : Bool),
+      evalVal σ g t = some x → readAt σ g false t = some (c, ty, e) →
+        ∃ w, c.value? = some w ∧ x = Val.ofOwned w
+  | .entry t, x, c, ty, e, hv, hr => by
+    rw [rel_readAt_entry] at hr
+    obtain ⟨⟨c0, ty0, e0⟩, h0, h1⟩ := rel_map_some hr
+    cases h1
+    exact entry_val_read g t x c0 ty0 e0 hv h0
+  | .name y, x, c, ty, e, hv, hr => by
+    cases hb : List.lookup y g.bound with
+    | some z => simp [readAt, hb] at hr
+    | none =>
+      cases hl : g.lookup y with
+      | some r =>
+        simp only [readAt, hb, hl, Option.some.injEq, Prod.mk.injEq] at hr
+        obtain ⟨rfl, -, -⟩ := hr
+        cases hh : r.held with
+        | owned v =>
+          simp only [evalVal, hb, hl, hh, Option.some.injEq] at hv
+          exact ⟨v, rfl, hv.symm⟩
+        | ref p => simp [evalVal, hb, hl, hh] at hv
+        | range b es => simp [evalVal, hb, hl, hh] at hv
+      | none =>
+        simp only [readAt, hb, hl] at hr
+        simp only [evalVal, hb, hl, hr] at hv
+        exact relValueOf_some (c := c) (ty := ty) (e := e) hv
+  | .field t fl, _, _, _, _, hv, hr => by
+    rw [rel_evalVal_field, hr] at hv
+    exact relValueOf_some hv
+  | .payload t v fl, _, _, _, _, hv, hr => by
+    rw [rel_evalVal_payload, hr] at hv
+    exact relValueOf_some hv
+  | .deref t, _, _, _, _, hv, hr => by
+    rw [rel_evalVal_deref, hr] at hv
+    exact relValueOf_some hv
+  | .index t i, _, _, _, _, hv, hr => by
+    rw [rel_evalVal_index, hr] at hv
+    exact relValueOf_some hv
+  | .measure t m, _, _, _, _, _, hr => by rw [rel_readAt_measure] at hr; cases hr
+  | .lit .., _, _, _, _, _, hr => by rw [rel_readAt_lit] at hr; cases hr
+  | .row .., _, _, _, _, _, hr => by rw [rel_readAt_row] at hr; cases hr
+  | .add .., _, _, _, _, _, hr => by rw [rel_readAt_add] at hr; cases hr
+  | .sub .., _, _, _, _, _, hr => by rw [rel_readAt_sub] at hr; cases hr
+  | .mul .., _, _, _, _, _, hr => by rw [rel_readAt_mul] at hr; cases hr
+
+theorem entry_read_of_val (g : RelFrame σ) :
+    ∀ (t : Term) (w : Owned), t.isRead = true → evalVal σ g (.entry t) = some (.other w) →
+      ∃ r, readAt σ g true t = some r
+  | .entry t, w, hi, hv => by
+    rw [rel_evalVal_entry_entry] at hv
+    obtain ⟨r, hr⟩ := entry_read_of_val g t w hi hv
+    exact ⟨relFlag true r, by simp [rel_readAt_entry, hr]⟩
+  | .measure t m, w, _, hv => by
+    rw [rel_evalVal_entry_measure] at hv
+    exact absurd hv (relMeasureOf_other _ _ _)
+  | .name y, _, _, hv => by
+    rw [evalVal_entry_name] at hv
+    exact relValueOf_isSome hv
+  | .field t fl, _, _, hv => by
+    rw [rel_evalVal_entry_field] at hv
+    exact relValueOf_isSome hv
+  | .payload t v fl, _, _, hv => by
+    rw [rel_evalVal_entry_payload] at hv
+    exact relValueOf_isSome hv
+  | .deref t, _, _, hv => by
+    rw [rel_evalVal_entry_deref] at hv
+    exact relValueOf_isSome hv
+  | .index t i, _, _, hv => by
+    rw [rel_evalVal_entry_index] at hv
+    exact relValueOf_isSome hv
+  | .lit .., _, hi, _ => by simp [Term.isRead] at hi
+  | .row .., _, hi, _ => by simp [Term.isRead] at hi
+  | .add .., _, hi, _ => by simp [Term.isRead] at hi
+  | .sub .., _, hi, _ => by simp [Term.isRead] at hi
+  | .mul .., _, hi, _ => by simp [Term.isRead] at hi
+
+/-- A read whose value is no integer reads it through a read so far. -/
+theorem read_of_val (g : RelFrame σ) :
+    ∀ (t : Term) (w : Owned), t.isRead = true → evalVal σ g t = some (.other w) →
+      ∃ r, readAt σ g false t = some r
+  | .entry t, w, hi, hv => by
+    obtain ⟨r, hr⟩ := entry_read_of_val g t w hi hv
+    exact ⟨relFlag true r, by simp [rel_readAt_entry, hr]⟩
+  | .name y, w, _, hv => by
+    cases hb : List.lookup y g.bound with
+    | some z => simp [evalVal, hb] at hv
+    | none =>
+      cases hl : g.lookup y with
+      | some r => exact ⟨(.held r.root r.held, r.ty, false), by simp [readAt, hb, hl]⟩
+      | none =>
+        cases hc : constRead σ g false y with
+        | some r => exact ⟨r, by simp [readAt, hb, hl, hc]⟩
+        | none =>
+          simp only [evalVal, hb, hl, hc] at hv
+          exact absurd hv (map_int_ne_other _ w)
+  | .field t fl, _, _, hv => by
+    rw [rel_evalVal_field] at hv
+    exact relValueOf_isSome hv
+  | .payload t v fl, _, _, hv => by
+    rw [rel_evalVal_payload] at hv
+    exact relValueOf_isSome hv
+  | .deref t, _, _, hv => by
+    rw [rel_evalVal_deref] at hv
+    exact relValueOf_isSome hv
+  | .index t i, _, _, hv => by
+    rw [rel_evalVal_index] at hv
+    exact relValueOf_isSome hv
+  | .measure t m, w, _, hv => by
+    rw [rel_evalVal_measure] at hv
+    exact absurd hv (relMeasureOf_other _ _ _)
+  | .lit .., _, hi, _ => by simp [Term.isRead] at hi
+  | .row .., _, hi, _ => by simp [Term.isRead] at hi
+  | .add .., _, hi, _ => by simp [Term.isRead] at hi
+  | .sub .., _, hi, _ => by simp [Term.isRead] at hi
+  | .mul .., _, hi, _ => by simp [Term.isRead] at hi
+
+theorem partStep_ty {sel : σ.Ty → Option Owned → Option (Nat × σ.Ty)} {c0 : Cursor} {ty0 : σ.Ty}
+    {e0 : Bool} {c : Cursor} {ty : σ.Ty} {e : Bool} (h : partStep sel (c0, ty0, e0) = some (c, ty, e)) :
+    ∃ k, sel ty0 c0.value? = some (k, ty) := by
+  simp only [partStep] at h
+  obtain ⟨⟨k, t'⟩, h1, h2⟩ := rel_bind_some h
+  obtain ⟨c', -, h3⟩ := rel_map_some h2
+  simp only [Prod.mk.injEq] at h3
+  obtain ⟨-, h4, -⟩ := h3
+  subst h4
+  exact ⟨k, h1⟩
+
+theorem selPayload_ty {v fl : String} {ty0 : σ.Ty} {vo : Option Owned} {k : Nat} {ty : σ.Ty}
+    (h : selPayload σ v fl ty0 vo = some (k, ty)) : σ.payloadField ty0 v fl = some (k, ty) := by
+  cases h1 : σ.variants ty0 with
+  | none => simp [selPayload, h1] at h
+  | some vs =>
+    cases vo with
+    | none => simp [selPayload, h1] at h
+    | some w =>
+      cases h3 : indexIn v vs with
+      | none => simp [selPayload, h1, h3] at h
+      | some n =>
+        cases h4 : w.tag? with
+        | none => simp [selPayload, h1, h3, h4] at h
+        | some tag =>
+          cases h5 : σ.payloadField ty0 v fl with
+          | none => simp [selPayload, h1, h3, h4, h5] at h
+          | some p =>
+            by_cases h7 : tag = n
+            · simp [selPayload, h1, h3, h4, h5, h7] at h
+              simp [h]
+            · simp [selPayload, h1, h3, h4, h5, h7] at h
+
+theorem deref_ty {g : RelFrame σ} {a : Bool} {c0 : Cursor} {ty0 : σ.Ty} {e0 : Bool} {c : Cursor}
+    {ty : σ.Ty} {e : Bool} (h : stepDeref σ g a (c0, ty0, e0) = some (c, ty, e)) :
+    σ.referent ty0 = some ty := by
+  cases c0 with
+  | held x hd =>
+    rw [deref_held] at h
+    obtain ⟨⟨c1, t1, e1⟩, h1, h2⟩ := rel_map_some h
+    cases h2
+    cases hr : σ.referent ty0 with
+    | none => simp [derefHeld, hr] at h1
+    | some t' =>
+      cases hv : σ.refValid g.history x <;> cases hd <;> simp [derefHeld, hr, hv, derefStep] at h1 <;>
+        simp [h1]
+  | value v =>
+    rw [deref_nonHeld g a _ ty0 e0 (by intro _ _ hh; cases hh)] at h
+    cases h
+  | place s p =>
+    rw [deref_nonHeld g a _ ty0 e0 (by intro _ _ hh; cases hh)] at h
+    cases h
+  | through s hd =>
+    rw [deref_nonHeld g a _ ty0 e0 (by intro _ _ hh; cases hh)] at h
+    cases h
+
+theorem index_ty {z : Int} {c0 : Cursor} {ty0 : σ.Ty} {e0 : Bool} {c : Cursor} {ty : σ.Ty} {e : Bool}
+    (h : stepIndex σ z (c0, ty0, e0) = some (c, ty, e)) : σ.element ty0 = some ty := by
+  by_cases hth : ∃ s hd, c0 = .through s hd
+  · obtain ⟨s, hd, rfl⟩ := hth
+    cases he : σ.element ty0 with
+    | none => simp [stepIndex, he] at h
+    | some t' =>
+      cases hd2 : derefStep hd (.index z.toNat) with
+      | none => simp [stepIndex, he, hd2] at h
+      | some q =>
+        cases q with
+        | inr k => simp [stepIndex, he, hd2] at h
+        | inl p =>
+          simp only [stepIndex, he, hd2] at h
+          split at h
+          · simp only [Option.some.injEq, Prod.mk.injEq] at h
+            rw [h.2.1]
+          · cases h
+  · have hc : ∀ s hd, c0 ≠ .through s hd := fun s hd hh => hth ⟨s, hd, hh⟩
+    rw [stepIndex_plain z c0 ty0 e0 hc, plainIndex_eq] at h
+    obtain ⟨k, hk⟩ := partStep_ty h
+    cases he : σ.element ty0 with
+    | none => simp [selIndex, he] at hk
+    | some t' =>
+      cases hv : c0.value? with
+      | none => simp [selIndex, he, hv] at hk
+      | some w =>
+        simp only [selIndex, he, hv] at hk
+        obtain ⟨k', -, hk'⟩ := rel_map_some hk
+        simp only [Prod.mk.injEq] at hk'
+        rw [hk'.2]
+
+/-- A defined read's type is the term's type. -/
+theorem read_type (g : RelFrame σ) :
+    ∀ (t : Term) (a : Bool) (c : Cursor) (ty : σ.Ty) (e : Bool),
+      readAt σ g a t = some (c, ty, e) → typeOf σ g.tyOf t = some ty
+  | .name y, a, c, ty, e, h => by
+    cases hb : List.lookup y g.bound with
+    | some z => simp [readAt, hb] at h
+    | none =>
+      cases hl : g.lookup y with
+      | some r =>
+        simp only [readAt, hb, hl, Option.some.injEq, Prod.mk.injEq] at h
+        obtain ⟨-, rfl, -⟩ := h
+        simp [typeOf, RelFrame.tyOf, hb, hl]
+      | none =>
+        simp only [readAt, hb, hl] at h
+        cases hc : σ.constant y with
+        | none => simp [constRead, hc] at h
+        | some p =>
+          obtain ⟨ty', k⟩ := p
+          have hty : ty' = ty := by
+            simp only [constRead, hc] at h
+            split at h
+            · simp only [Option.some.injEq, Prod.mk.injEq] at h
+              exact h.2.1
+            · cases h
+          subst hty
+          simp [typeOf, RelFrame.tyOf, hb, hl, hc]
+  | .entry t, a, c, ty, e, h => by
+    rw [rel_readAt_entry] at h
+    obtain ⟨⟨c0, ty0, e0⟩, h0, h1⟩ := rel_map_some h
+    cases h1
+    exact read_type g t true c0 ty0 e0 h0
+  | .field t fl, a, c, ty, e, h => by
+    rw [rel_readAt_field, stepField_eq] at h
+    obtain ⟨⟨c0, ty0, e0⟩, h0, h1⟩ := rel_bind_some h
+    obtain ⟨k, hk⟩ := partStep_ty h1
+    have hk' : σ.field ty0 fl = some (k, ty) := hk
+    show (typeOf σ g.tyOf t).bind (fun ty => (σ.field ty fl).map (·.2)) = some ty
+    rw [read_type g t a c0 ty0 e0 h0]
+    show (σ.field ty0 fl).map (·.2) = some ty
+    rw [hk']
+    try rfl
+  | .payload t v fl, a, c, ty, e, h => by
+    rw [rel_readAt_payload, stepPayload_eq] at h
+    obtain ⟨⟨c0, ty0, e0⟩, h0, h1⟩ := rel_bind_some h
+    obtain ⟨k, hk⟩ := partStep_ty h1
+    have hk' := selPayload_ty hk
+    show (typeOf σ g.tyOf t).bind (fun ty => (σ.payloadField ty v fl).map (·.2)) = some ty
+    rw [read_type g t a c0 ty0 e0 h0]
+    show (σ.payloadField ty0 v fl).map (·.2) = some ty
+    rw [hk']
+    try rfl
+  | .deref t, a, c, ty, e, h => by
+    rw [rel_readAt_deref] at h
+    obtain ⟨⟨c0, ty0, e0⟩, h0, h1⟩ := rel_bind_some h
+    show (typeOf σ g.tyOf t).bind σ.referent = some ty
+    rw [read_type g t a c0 ty0 e0 h0]
+    exact deref_ty h1
+  | .index t i, a, c, ty, e, h => by
+    cases hz : (evalVal σ g i).bind Val.asInt with
+    | none => rw [rel_readAt_index_none σ g hz] at h; cases h
+    | some z =>
+      rw [rel_readAt_index_some σ g hz] at h
+      obtain ⟨⟨c0, ty0, e0⟩, h0, h1⟩ := rel_bind_some h
+      show (typeOf σ g.tyOf t).bind σ.element = some ty
+      rw [read_type g t a c0 ty0 e0 h0]
+      exact index_ty h1
+  | .measure .., _, _, _, _, h => by rw [rel_readAt_measure] at h; cases h
+  | .lit .., _, _, _, _, h => by rw [rel_readAt_lit] at h; cases h
+  | .row .., _, _, _, _, h => by rw [rel_readAt_row] at h; cases h
+  | .add .., _, _, _, _, h => by rw [rel_readAt_add] at h; cases h
+  | .sub .., _, _, _, _, h => by rw [rel_readAt_sub] at h; cases h
+  | .mul .., _, _, _, _, h => by rw [rel_readAt_mul] at h; cases h
+
+/-! ## The simulation -/
+
+/-- A name the first frame reads as the second frame reads its image. -/
+structure NameRel (g1 g2 : RelFrame σ) (φ : String → Term) (y : String) : Prop where
+  ty : g1.tyOf y = typeOf σ g2.tyOf (φ y)
+  val : evalVal σ g1 (.name y) = evalVal σ g2 (φ y)
+  read : Weak g1.history g2.history (readAt σ g1 false (.name y)) (readAt σ g2 false (φ y))
+  isRead : (φ y).isRead = true
+
+mutual
+/-- A term whose entry formers read nothing, in the first frame, has the
+value of its image in the second, and their reads so far are read alike, by
+each step after them included, wherever each name it contains is read as its
+image. -/
+theorem sim (hmeas : σ.IntsHaveNoMeasure) {g1 g2 : RelFrame σ} {φ : String → Term}
+    (hnow : g1.now = g2.now) :
+    ∀ t : Term, EntryOk t → (∀ y ∈ rawNames t, NameRel g1 g2 φ y) →
+      evalVal σ g1 t = evalVal σ g2 (mapT φ t) ∧
+        Weak g1.history g2.history (readAt σ g1 false t) (readAt σ g2 false (mapT φ t)) ∧
+        (isStep t = true →
+          Strong g1.history g2.history (readAt σ g1 false t) (readAt σ g2 false (mapT φ t)))
+  | .lit b s z, _, _ => by
+    simp only [mapT]
+    rw [rel_readAt_lit, rel_readAt_lit]
+    exact ⟨rfl, weak_none _ _, fun _ => strong_none _ _⟩
+  | .name y, _, hN => by
+    have h := hN y (by simp [rawNames])
+    exact ⟨h.val, h.read, fun hs => by simp [isStep] at hs⟩
+  | .entry t, h, _ => by
+    have h' : (mapT φ t).root? = none := rootNone_map φ t h
+    simp only [mapT]
+    rw [evalVal_entry_rootNone g1 t h, evalVal_entry_rootNone g2 _ h', rel_readAt_entry,
+      rel_readAt_entry, readAt_rootNone g1 t true h, readAt_rootNone g2 _ true h']
+    exact ⟨rfl, weak_none _ _, fun _ => strong_none _ _⟩
+  | .field t fl, h, hN => by
+    obtain ⟨-, hw, -⟩ := sim hmeas hnow t h hN
+    have hs := field_strong g1.history g2.history fl hw
+    simp only [mapT]
+    rw [rel_evalVal_field, rel_evalVal_field, rel_readAt_field, rel_readAt_field]
+    exact ⟨strong_relValueOf hs, Or.inl hs, fun _ => hs⟩
+  | .payload t v fl, h, hN => by
+    obtain ⟨-, hw, -⟩ := sim hmeas hnow t h hN
+    have hs := payload_strong g1.history g2.history v fl hw
+    simp only [mapT]
+    rw [rel_evalVal_payload, rel_evalVal_payload, rel_readAt_payload, rel_readAt_payload]
+    exact ⟨strong_relValueOf hs, Or.inl hs, fun _ => hs⟩
+  | .deref t, h, hN => by
+    obtain ⟨-, hw, -⟩ := sim hmeas hnow t h hN
+    have hs := deref_strong g1 g2 hnow hw
+    simp only [mapT]
+    rw [rel_evalVal_deref, rel_evalVal_deref, rel_readAt_deref, rel_readAt_deref]
+    exact ⟨strong_relValueOf hs, Or.inl hs, fun _ => hs⟩
+  | .index t i, h, hN => by
+    obtain ⟨-, hw, -⟩ := sim hmeas hnow t (And.left h) (fun y hy => hN y (by simp [rawNames, hy]))
+    obtain ⟨hi, -, -⟩ := sim hmeas hnow i (And.right h) (fun y hy => hN y (by simp [rawNames, hy]))
+    simp only [mapT]
+    rw [rel_evalVal_index, rel_evalVal_index]
+    cases hz : (evalVal σ g1 i).bind Val.asInt with
+    | none =>
+      have hz2 : (evalVal σ g2 (mapT φ i)).bind Val.asInt = none := by rw [← hi]; exact hz
+      rw [rel_readAt_index_none σ g1 hz, rel_readAt_index_none σ g2 hz2]
+      exact ⟨rfl, weak_none _ _, fun _ => strong_none _ _⟩
+    | some z =>
+      have hz2 : (evalVal σ g2 (mapT φ i)).bind Val.asInt = some z := by rw [← hi]; exact hz
+      rw [rel_readAt_index_some σ g1 hz, rel_readAt_index_some σ g2 hz2]
+      have hs := index_strong g1.history g2.history z hw
+      exact ⟨strong_relValueOf hs, Or.inl hs, fun _ => hs⟩
+  | .measure t m, h, hN => by
+    obtain ⟨-, hw, -⟩ := sim hmeas hnow t h hN
+    simp only [mapT]
+    rw [rel_evalVal_measure, rel_evalVal_measure, rel_readAt_measure, rel_readAt_measure,
+      relMeasureOf_eq, relMeasureOf_eq]
+    exact ⟨weak_measure hmeas m hw, weak_none _ _, fun _ => strong_none _ _⟩
+  | .row r tys args, h, hN => by
+    have hargs := simTs hmeas hnow args h hN
+    simp only [mapT]
+    rw [rel_readAt_row, rel_readAt_row]
+    refine ⟨?_, weak_none _ _, fun _ => strong_none _ _⟩
+    simp only [evalVal, hargs]
+  | .add a b, h, hN => by
+    obtain ⟨ha, -, -⟩ := sim hmeas hnow a (And.left h) (fun y hy => hN y (by simp [rawNames, hy]))
+    obtain ⟨hb, -, -⟩ := sim hmeas hnow b (And.right h) (fun y hy => hN y (by simp [rawNames, hy]))
+    simp only [mapT]
+    rw [rel_readAt_add, rel_readAt_add]
+    refine ⟨?_, weak_none _ _, fun _ => strong_none _ _⟩
+    simp only [evalVal, ha, hb]
+  | .sub a b, h, hN => by
+    obtain ⟨ha, -, -⟩ := sim hmeas hnow a (And.left h) (fun y hy => hN y (by simp [rawNames, hy]))
+    obtain ⟨hb, -, -⟩ := sim hmeas hnow b (And.right h) (fun y hy => hN y (by simp [rawNames, hy]))
+    simp only [mapT]
+    rw [rel_readAt_sub, rel_readAt_sub]
+    refine ⟨?_, weak_none _ _, fun _ => strong_none _ _⟩
+    simp only [evalVal, ha, hb]
+  | .mul a b, h, hN => by
+    obtain ⟨ha, -, -⟩ := sim hmeas hnow a (And.left h) (fun y hy => hN y (by simp [rawNames, hy]))
+    obtain ⟨hb, -, -⟩ := sim hmeas hnow b (And.right h) (fun y hy => hN y (by simp [rawNames, hy]))
+    simp only [mapT]
+    rw [rel_readAt_mul, rel_readAt_mul]
+    refine ⟨?_, weak_none _ _, fun _ => strong_none _ _⟩
+    simp only [evalVal, ha, hb]
+
+theorem simTs (hmeas : σ.IntsHaveNoMeasure) {g1 g2 : RelFrame σ} {φ : String → Term}
+    (hnow : g1.now = g2.now) :
+    ∀ ts : Terms, EntryOkTs ts → (∀ y ∈ rawNamesTs ts, NameRel g1 g2 φ y) →
+      evalVals σ g1 ts = evalVals σ g2 (mapTs φ ts)
+  | .nil, _, _ => rfl
+  | .cons t r, h, hN => by
+    obtain ⟨ht, -, -⟩ :=
+      sim hmeas hnow t (And.left h) (fun y hy => hN y (by simp [rawNamesTs, hy]))
+    have hr := simTs hmeas hnow r (And.right h) (fun y hy => hN y (by simp [rawNamesTs, hy]))
+    simp only [mapTs, evalVals, ht, hr]
+end
+
+theorem evalRel_isV (g : RelFrame σ) (t : Term) (neg : Bool) (v : String) :
+    evalRel σ g (.isV t neg v) = (readAt σ g false t).bind (isVOf σ neg v) := by
+  cases h : readAt σ g false t with
+  | none => simp [evalRel, h]
+  | some r =>
+    obtain ⟨c, ty, e⟩ := r
+    simp only [evalRel, h]
+    try rfl
+
+/-- `P unchanged` of a term that begins at no name has no truth value. -/
+theorem evalRel_unchanged_rootNone (g : RelFrame σ) (t : Term) (h : t.root? = none) :
+    evalRel σ g (.unchanged t) = none := by
+  have h1 : readAt σ g false t = none := readAt_rootNone g t false h
+  have h3 : readAt σ g true t = none := readAt_rootNone g t true h
+  have h2 : evalInt σ g (.entry t) = none := by
+    unfold evalInt
+    rw [evalVal_entry_rootNone g t h]
+    try rfl
+  cases hm : t.endsInMeasure
+  · simp [evalRel, hm, h1, h3]
+  · cases hx : evalInt σ g t <;> simp [evalRel, hm, h2, hx]
+
+theorem evalRel_bare_read (g : RelFrame σ) :
+    ∀ t : Term, t.isRead = true → evalRel σ g (.bare t) = none
+  | .row .., h => by simp [Term.isRead] at h
+  | .lit .., _ => by first | rfl | simp [evalRel]
+  | .name _, _ => by first | rfl | simp [evalRel]
+  | .entry _, _ => by first | rfl | simp [evalRel]
+  | .field .., _ => by first | rfl | simp [evalRel]
+  | .payload .., _ => by first | rfl | simp [evalRel]
+  | .deref _, _ => by first | rfl | simp [evalRel]
+  | .index .., _ => by first | rfl | simp [evalRel]
+  | .measure .., _ => by first | rfl | simp [evalRel]
+  | .add .., _ => by first | rfl | simp [evalRel]
+  | .sub .., _ => by first | rfl | simp [evalRel]
+  | .mul .., _ => by first | rfl | simp [evalRel]
+
+/-- A relation whose entry formers read nothing has, in the first frame, the
+truth value its image has in the second, wherever each name it contains is
+read as its image. -/
+theorem simRel (hmeas : σ.IntsHaveNoMeasure) {g1 g2 : RelFrame σ} {φ : String → Term}
+    (hnow : g1.now = g2.now) :
+    ∀ R : Rel, RelOk R → (∀ y ∈ relNames R, NameRel g1 g2 φ y) →
+      evalRel σ g1 R = evalRel σ g2 (mapR φ R)
+  | .truth1 k a, h, hN => by
+    have ha := simRel hmeas hnow a h hN
+    simp only [mapR]
+    cases k <;> first | rfl | simp only [evalRel, ha]
+  | .truth2 k a b, h, hN => by
+    have ha := simRel hmeas hnow a (And.left h) (fun y hy => hN y (by simp [relNames, hy]))
+    have hb := simRel hmeas hnow b (And.right h) (fun y hy => hN y (by simp [relNames, hy]))
+    simp only [mapR]
+    cases k <;> first | rfl | simp only [evalRel, ha, hb]
+  | .cmp op a b, h, hN => by
+    obtain ⟨ha, -, -⟩ := sim hmeas hnow a (And.left h) (fun y hy => hN y (by simp [relNames, hy]))
+    obtain ⟨hb, -, -⟩ := sim hmeas hnow b (And.right h) (fun y hy => hN y (by simp [relNames, hy]))
+    simp only [mapR, evalRel, ha, hb]
+  | .defined q a b, h, hN => by
+    obtain ⟨ha, -, -⟩ := sim hmeas hnow a (And.left h) (fun y hy => hN y (by simp [relNames, hy]))
+    obtain ⟨hb, -, -⟩ := sim hmeas hnow b (And.right h) (fun y hy => hN y (by simp [relNames, hy]))
+    have ht : typeOf σ g1.tyOf a = typeOf σ g2.tyOf (mapT φ a) :=
+      typeOf_map φ a (fun y hy => (hN y (by simp [relNames, hy])).ty)
+    simp only [mapR, evalRel, evalQuery, evalVals, ha, hb, ht]
+  | .isV t neg v, h, hN => by
+    obtain ⟨-, hw, -⟩ := sim hmeas hnow t h hN
+    simp only [mapR]
+    rw [evalRel_isV, evalRel_isV]
+    exact weak_isV neg v hw
+  | .unchanged t, h, _ => by
+    simp only [mapR]
+    rw [evalRel_unchanged_rootNone g1 t h, evalRel_unchanged_rootNone g2 _ (rootNone_map φ t h)]
+  | .bare t, h, hN => by
+    cases t with
+    | row q tys args =>
+      have hargs := simTs hmeas hnow args h hN
+      simp only [mapR, mapT, evalRel, evalQuery, hargs]
+    | name y =>
+      simp only [mapR, mapT]
+      rw [evalRel_bare_read g1 _ rfl,
+        evalRel_bare_read g2 _ (hN y (by simp [relNames, rawNames])).isRead]
+    | lit _ _ _ => rfl
+    | entry _ => rfl
+    | field _ _ => rfl
+    | payload _ _ _ => rfl
+    | deref _ => rfl
+    | index _ _ => rfl
+    | measure _ _ => rfl
+    | add _ _ => rfl
+    | sub _ _ => rfl
+    | mul _ _ => rfl
+
+/-! ## Relations whose reads carry no entry former -/
+
+mutual
+theorem ok_of_reads : ∀ (a : Bool) (t : Term), (∀ r ∈ (t.normAt a).formedReads, r.hasEntry = false) →
+    EntryOk t ∧ (a = true → t.root? = none)
+  | false, .name _, _ => ⟨trivial, fun h => by cases h⟩
+  | true, .name x, h => by
+    have := h (.entry (.name x)) (by simp [Term.normAt, Term.formedReads])
+    simp [Term.hasEntry] at this
+  | _, .lit .., _ => ⟨trivial, fun _ => rfl⟩
+  | _, .entry t, h => by
+    obtain ⟨-, hr⟩ := ok_of_reads true t h
+    exact ⟨hr rfl, fun _ => hr rfl⟩
+  | a, .field t _, h => ok_of_reads a t (fun r hr => h r (by simp [Term.normAt, Term.formedReads, hr]))
+  | a, .payload t _ _, h =>
+    ok_of_reads a t (fun r hr => h r (by simp [Term.normAt, Term.formedReads, hr]))
+  | a, .deref t, h => ok_of_reads a t (fun r hr => h r (by simp [Term.normAt, Term.formedReads, hr]))
+  | a, .measure t _, h =>
+    ok_of_reads a t (fun r hr => h r (by simp [Term.normAt, Term.formedReads, hr]))
+  | a, .index t i, h => by
+    obtain ⟨h1, h2⟩ := ok_of_reads a t (fun r hr => h r (by simp [Term.normAt, Term.formedReads, hr]))
+    obtain ⟨h3, -⟩ :=
+      ok_of_reads false i (fun r hr => h r (by simp [Term.normAt, Term.formedReads, hr]))
+    exact ⟨⟨h1, h3⟩, h2⟩
+  | _, .row _ _ args, h =>
+    ⟨okTs_of_reads args (fun r hr => h r (by simpa [Term.normAt, Term.formedReads] using hr)),
+      fun _ => rfl⟩
+  | a, .add x y, h => by
+    obtain ⟨h1, -⟩ := ok_of_reads a x (fun r hr => h r (by simp [Term.normAt, Term.formedReads, hr]))
+    obtain ⟨h3, -⟩ := ok_of_reads a y (fun r hr => h r (by simp [Term.normAt, Term.formedReads, hr]))
+    exact ⟨⟨h1, h3⟩, fun _ => rfl⟩
+  | a, .sub x y, h => by
+    obtain ⟨h1, -⟩ := ok_of_reads a x (fun r hr => h r (by simp [Term.normAt, Term.formedReads, hr]))
+    obtain ⟨h3, -⟩ := ok_of_reads a y (fun r hr => h r (by simp [Term.normAt, Term.formedReads, hr]))
+    exact ⟨⟨h1, h3⟩, fun _ => rfl⟩
+  | a, .mul x y, h => by
+    obtain ⟨h1, -⟩ := ok_of_reads a x (fun r hr => h r (by simp [Term.normAt, Term.formedReads, hr]))
+    obtain ⟨h3, -⟩ := ok_of_reads a y (fun r hr => h r (by simp [Term.normAt, Term.formedReads, hr]))
+    exact ⟨⟨h1, h3⟩, fun _ => rfl⟩
+
+theorem okTs_of_reads :
+    ∀ ts : Terms, (∀ r ∈ (Terms.normAt ts).formedReads, r.hasEntry = false) → EntryOkTs ts
+  | .nil, _ => trivial
+  | .cons t r, h =>
+    ⟨(ok_of_reads false t (fun x hx => h x (by simp [Terms.normAt, Terms.formedReads, hx]))).1,
+      okTs_of_reads r (fun x hx => h x (by simp [Terms.normAt, Terms.formedReads, hx]))⟩
+end
+
+theorem relOk_of_reads : ∀ R : Rel, (∀ t ∈ R.reads, t.hasEntry = false) → RelOk R
+  | .truth1 _ a, h => relOk_of_reads a h
+  | .truth2 _ a b, h =>
+    ⟨relOk_of_reads a (fun t ht => h t (by simp [Rel.reads, ht])),
+      relOk_of_reads b (fun t ht => h t (by simp [Rel.reads, ht]))⟩
+  | .cmp _ a b, h =>
+    ⟨(ok_of_reads false a (fun t ht => h t (by simp [Rel.reads, Term.reads, Term.norm, ht]))).1,
+      (ok_of_reads false b (fun t ht => h t (by simp [Rel.reads, Term.reads, Term.norm, ht]))).1⟩
+  | .defined _ a b, h =>
+    ⟨(ok_of_reads false a (fun t ht => h t (by simp [Rel.reads, Term.reads, Term.norm, ht]))).1,
+      (ok_of_reads false b (fun t ht => h t (by simp [Rel.reads, Term.reads, Term.norm, ht]))).1⟩
+  | .isV t _ _, h =>
+    (ok_of_reads false t (fun r hr => h r (by simpa [Rel.reads, Term.reads, Term.norm] using hr))).1
+  | .unchanged t, h =>
+    (ok_of_reads true t
+      (fun r hr => h r (by simp [Rel.reads, Term.reads, Term.norm, Term.normAt, hr]))).2 rfl
+  | .bare t, h =>
+    (ok_of_reads false t (fun r hr => h r (by simpa [Rel.reads, Term.reads, Term.norm] using hr))).1
+
+/-! ## Names read alike -/
+
+theorem lookup_cons_ne {α : Type} {y v : String} {z : α} {l : List (String × α)} (h : y ≠ v) :
+    List.lookup y ((v, z) :: l) = List.lookup y l := by
+  have hne : (y == v) = false := by simp [h]
+  simp only [List.lookup, hne]
+
+theorem lookup_cons_eq {α : Type} {v : String} {z : α} {l : List (String × α)} :
+    List.lookup v ((v, z) :: l) = some z := by
+  simp [List.lookup]
+
+/-- A name the two frames read alike, with itself as its image. -/
+theorem nameRel_same {g1 g2 : RelFrame σ} {φ : String → Term} {y : String} (hφ : φ y = .name y)
+    (hb : List.lookup y g1.bound = List.lookup y g2.bound) (hl : g1.lookup y = g2.lookup y)
+    (he : g1.entry = g2.entry) (hn : g1.now = g2.now) (hh : g1.history = g2.history) :
+    NameRel g1 g2 φ y := by
+  have hc : ∀ a, constRead σ g1 a y = constRead σ g2 a y := by
+    intro a
+    simp only [constRead, he, hn]
+  have hr : readAt σ g1 false (.name y) = readAt σ g2 false (.name y) := by
+    simp only [readAt, hb, hl, hc]
+  refine ⟨?_, ?_, ?_, by simp [hφ, Term.isRead]⟩
+  · rw [hφ]
+    simp only [typeOf, RelFrame.tyOf, hb, hl]
+  · rw [hφ]
+    simp only [evalVal, hb, hl, hc]
+  · rw [hφ, hr, ← hh]
+    exact Or.inl (strong_self _ _ (fun c ty e h _ => rel_readAt_name_flag h))
+
+/-- A name bound by a range clause in each frame, to one integer. -/
+theorem nameRel_bound {g1 g2 : RelFrame σ} {φ : String → Term} {y v : String} {z : Int}
+    (hφ : φ y = .name v) (h1 : List.lookup y g1.bound = some z) (h2 : List.lookup v g2.bound = some z) :
+    NameRel g1 g2 φ y := by
+  refine ⟨?_, ?_, ?_, by simp [hφ, Term.isRead]⟩
+  · rw [hφ]
+    simp only [typeOf, RelFrame.tyOf, h1, h2]
+  · rw [hφ]
+    simp only [evalVal, h1, h2]
+  · rw [hφ]
+    simp only [readAt, h1, h2]
+    try exact weak_none _ _
+
+/-- A root that holds a value, against a read that gives that value. -/
+theorem nameRel_value {g1 g2 : RelFrame σ} {φ : String → Term} {y : String} {r : RootEntry σ}
+    {v : Owned} (hb : List.lookup y g1.bound = none) (hl : g1.lookup y = some r)
+    (hv : r.held = .owned v) (hu : (φ y).isRead = true)
+    (hval : evalVal σ g2 (φ y) = some (Val.ofOwned v)) (hty : typeOf σ g2.tyOf (φ y) = some r.ty) :
+    NameRel g1 g2 φ y := by
+  have hr1 : readAt σ g1 false (.name y) = some (.held r.root (.owned v), r.ty, false) := by
+    simp only [readAt, hb, hl, hv]
+  refine ⟨?_, ?_, ?_, hu⟩
+  · rw [hty]
+    simp only [RelFrame.tyOf, hb, hl]
+  · rw [hval]
+    simp only [evalVal, hb, hl, hv]
+  · rw [hr1]
+    by_cases hint : ∃ b s z, v = .int b s z
+    · obtain ⟨b, s, z, rfl⟩ := hint
+      refine Or.inr ⟨fun c ty e h => ?_, fun c ty e h => ?_⟩
+      · cases h
+        exact ⟨b, s, z, rfl⟩
+      · obtain ⟨w, hw, hx⟩ := val_read g2 (φ y) _ c ty e hval h
+        obtain ⟨b', s', hw'⟩ := rel_ofOwned_int hx.symm
+        exact ⟨b', s', z, by rw [hw, hw']⟩
+    · have hother : Val.ofOwned v = .other v := by
+        cases v <;> first | rfl | exact absurd ⟨_, _, _, rfl⟩ hint
+      obtain ⟨⟨c, ty, e⟩, hc⟩ := read_of_val g2 (φ y) v hu (hval.trans (congrArg some hother))
+      obtain ⟨w, hw, hx⟩ := val_read g2 (φ y) _ c ty e hval hc
+      have hwv : w = v := by
+        rcases ofOwned_eq hx with h | ⟨h1, -⟩
+        · exact h.symm
+        · exact absurd h1 hint
+      have hty' := read_type g2 (φ y) false c ty e hc
+      rw [hty] at hty'
+      cases hty'
+      rw [hc]
+      exact Or.inl (strong_mk (Or.inl ⟨v, rfl, by rw [hw, hwv]⟩))
+
+/-- A root that holds a reference, against a root that holds the same
+reference with the same validity. -/
+theorem nameRel_ref {g1 g2 : RelFrame σ} {φ : String → Term} {y y' : String} {r1 r2 : RootEntry σ}
+    {p : Place} (hφ : φ y = .name y') (hb1 : List.lookup y g1.bound = none)
+    (hb2 : List.lookup y' g2.bound = none) (hl1 : g1.lookup y = some r1) (hl2 : g2.lookup y' = some r2)
+    (hh1 : r1.held = .ref p) (hh2 : r2.held = .ref p) (hty : r1.ty = r2.ty)
+    (hv : σ.refValid g1.history r1.root = σ.refValid g2.history r2.root) : NameRel g1 g2 φ y := by
+  refine ⟨?_, ?_, ?_, by simp [hφ, Term.isRead]⟩
+  · rw [hφ]
+    simp only [typeOf, RelFrame.tyOf, hb1, hb2, hl1, hl2, hty]
+  · rw [hφ]
+    simp only [evalVal, hb1, hb2, hl1, hl2, hh1, hh2]
+  · rw [hφ]
+    simp only [readAt, hb1, hb2, hl1, hl2, hh1, hh2, hty]
+    exact Or.inl (strong_mk (Or.inr (Or.inl ⟨_, _, _, rfl, rfl, rfl, rfl, hv⟩)))
+
+end RelSubst
+
+open RelSubst in
+/-- REL-3's instance is its substitution (`InstanceIsSubstitution`): the
+frame with the root bound reads each name of the relation as the substituted
+relation reads its image. -/
+theorem instanceIsSubstitution : InstanceIsSubstitution := by
+  intro σ f r u e v hmeas hu he hv hty hent hb
+  rw [substR_eq_map]
+  refine simRel (g1 := { f with roots := e :: f.roots }) (g2 := f) (φ := img [(e.name, u)]) hmeas rfl r
+    (relOk_of_reads r hent) ?_
+  intro y _
+  by_cases hy : e.name = y
+  · subst hy
+    have hφ : img [(e.name, u)] e.name = u := by
+      simp only [img, Term.substMany, lookup_cons_eq]
+      try rfl
+    have hl : ({ f with roots := e :: f.roots } : RelFrame σ).lookup e.name = some e := by
+      simp [RelFrame.lookup]
+    exact nameRel_value hb hl he (by rw [hφ]; exact hu) (by rw [hφ]; exact hv) (by rw [hφ]; exact hty)
+  · have hφ : img [(e.name, u)] y = .name y := by
+      simp [img, Term.substMany, List.lookup, Ne.symm hy]
+    have hl : ({ f with roots := e :: f.roots } : RelFrame σ).lookup y = f.lookup y := by
+      simp [RelFrame.lookup, List.find?, hy]
+    exact nameRel_same hφ rfl hl rfl rfl rfl
+
+namespace RelSubst
 
 end RelSubst
 end Kernel
