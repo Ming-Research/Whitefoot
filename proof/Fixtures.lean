@@ -1,5 +1,6 @@
 import Fixtures.OldFragment
 import Fixtures.OldRelations
+import Fixtures.OldStates
 import Fixtures.Examples
 import Fixtures.Orders
 import Fixtures.Determinism
