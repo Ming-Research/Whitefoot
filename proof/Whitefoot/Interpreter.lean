@@ -121,8 +121,8 @@ arguments [HOST-2, HOST-3]: the event that fixes them, then the writes,
 every event of which a step of the host makes (`Machine.markHost`). -/
 def produce (m : Machine P) (s : StrandId) (holding : List ObjId) (call : Nat) (v : Held)
     (writes : List (Place × Held)) : Except String (Machine P) :=
-  writePairs ((m.emit s [.hostProduce call v (writes.map Prod.snd)]).markHost m.trace.size) s holding
-    writes
+  (writePairs (m.emit s [.hostProduce call v (writes.map Prod.snd)]) s holding writes).map
+    (·.markHost m.trace.size)
 
 /-- The events of binding an activation's parameters: for each reference
 argument, the places its parameter selects [REF-1]. -/
