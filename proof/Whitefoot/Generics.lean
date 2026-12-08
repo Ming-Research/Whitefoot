@@ -170,6 +170,25 @@ def evalConstArg (p : Option Ty) : CArg → Except String Nat
   | .param _ => .error "a symbolic argument"
   | .named s => .error s!"the named const {s}"
 
+/-- The named consts a const argument holds by name: those whose value no
+literal argument holds. -/
+def CArg.names : CArg → List String
+  | .named s => [s]
+  | .op _ a b => a.names ++ b.names
+  | _ => []
+
+/-- A const argument's value under `const-reject`, each named const it holds
+by name read at the value CONST-2 gives it: none where one has no value,
+a const CONST-2 refuses, and a value below zero leaves the range of `u64`. -/
+def constArgValue (sc : NameScope) (pt : Point) (site : Site) (p : Option Ty) (a : CArg) :
+    Option (Except String Nat) :=
+  let values := a.names.map (constNameInt sc pt site)
+  if values.any Option.isNone then none
+  else
+    some <| match (values.filterMap id).find? (· < 0) with
+      | some v => .error s!"{v} leaves the range of u64"
+      | none => evalConstArg p a
+
 /-- The range check of a value against its parameter's type. -/
 def inParamRange (p : Option Ty) (n : Nat) : Bool :=
   match p.bind Ty.intRange? with
@@ -187,9 +206,11 @@ def inParamRange (p : Option Ty) (n : Nat) : Bool :=
 /-- CONST-1 on a const argument written for a parameter of type P, as its
 fence writes it: at most one operation over two terms, a decimal literal or
 a name. An operator with a mode word is condition 2; a name declared with
-another type than P condition 3; a value outside `u64`, a zero divisor or a
-value outside P's range condition 4, judged where it is written when it
-names no const generic, and otherwise at each instance. -/
+another type than P condition 3; a value outside `u64`, a named const's
+below zero among them, a zero divisor or a value outside P's range condition
+4, judged where it is written when it names no const generic, and otherwise
+at each instance. A named const that CONST-2 gives no value leaves the
+argument with none, and CONST-2 refuses that const. -/
 def const1Faults (sc : NameScope) (c : ConstW) (p : Option Ty) (pt : Point) (site : Site) : List Staged :=
   let terms := c.left :: (c.op.map (·.2.2)).toList
   let mode := (c.op.map (·.2.1)).getD ""
@@ -204,9 +225,10 @@ def const1Faults (sc : NameScope) (c : ConstW) (p : Option Ty) (pt : Point) (sit
     else
       match elabConst sc pt site c with
       | .ok a =>
-        match evalConstArg p a with
-        | .ok n => if inParamRange p n then [] else [(Modules.Stage.semantic, condRej "CONST-1" 4 site [a.text, toString n])]
-        | .error why => if a matches .named _ then [] else [(Modules.Stage.semantic, condRej "CONST-1" 4 site [a.text, why])]
+        match constArgValue sc pt site p a with
+        | none => []
+        | some (.ok n) => if inParamRange p n then [] else [(Modules.Stage.semantic, condRej "CONST-1" 4 site [a.text, toString n])]
+        | some (.error why) => [(Modules.Stage.semantic, condRej "CONST-1" 4 site [a.text, why])]
       | .error _ => []
 
 /-! ## FN-3: groups -/

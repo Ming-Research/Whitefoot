@@ -1,5 +1,6 @@
 import Whitefoot.Names
 import Whitefoot.Layout
+import Whitefoot.Constants
 
 /-!
 # Declarations and written types (part L3)
@@ -233,11 +234,56 @@ def takeItems : Nat → Nat → TyW → Option (List TyW × TyW)
       | none => none
       | some (more, r') => some ((tok :: subs.flatten) :: more, r')
 
-/-- The value of a named const whose written value is one integer literal,
-as a const argument reads it. -/
-def namedConstValue (d : DeclView) : Option Nat :=
-  match d.cvalue with
-  | [.num n _] => if n ≥ 0 then some n.toNat else none
+/-- A `cvalue`'s numeric literal, with the type its suffix names. -/
+def cvalueNum (n : Int) (suffix : String) : CValue := .num n ((primTy suffix).getD Ty.u64)
+
+/-- An IDENT of a `cvalue`: its lookup, in the record that declares the
+const, admits a named const and is CONST-2's. -/
+def cvalueIdentUse (x : String) (site : Site) : NameUse :=
+  { path := ⟨.here, [x]⟩, domain := .lexical, admits := [.namedConst], role := "value",
+    rule := "CONST-2", point := none, site }
+
+/-- An integer type written as its keyword, the one way a program writes
+one [TYPE-1]. -/
+def writtenIntTy : TyW → Option Ty
+  | [.prim kw] => (primTy kw).bind fun t => if t matches .int _ _ then some t else none
+  | _ => none
+
+/-- The number of declarations a program's records write: no chain of
+distinct consts is longer. -/
+def declCount (p : Program) : Nat :=
+  p.records.foldl (fun n (_, v) => n + v.decls.length) 0
+
+-- spec CONST-1 c478af8d18eadde7
+-- spec CONST-2 212e570bb7972bef
+/-- The value CONST-2 gives the named const `d`, which `r` names, where its
+type is an integer type: its `cvalue` is a literal, or an IDENT read as the
+const its lookup in `d`'s declaring record finds, and CONST-2's own step
+(`evalCV`) evaluates it along that chain of consts. A const argument's names
+have P's integer type [CONST-1], whose Parts cell is `none`, so these are
+the only `cvalue`s that define their values, and evaluating them reads no
+inventory: the value is known before any type is elaborated. A chain longer
+than `fuel` repeats a const, a cycle that CONST-2 refuses, and gives none. -/
+def namedConstValue (sc : NameScope) : Nat → DeclRef → DeclView → Option Owned
+  | 0, _, _ => none
+  | fuel + 1, r, d =>
+    match d.kind == .constDecl, writtenIntTy d.constTy, scopeOf sc r d with
+    | true, some t, some dsc =>
+      match d.cvalue with
+      | [.num n suffix] => (evalCV ⟨[]⟩ [] (cvalueNum n suffix) t).toOption
+      | [.ident x] =>
+        match lookup dsc (cvalueIdentUse x d.site) with
+        | .ok (.target (.decl r' d') _) =>
+          (writtenIntTy d'.constTy).bind fun t' => (namedConstValue sc fuel r' d').bind fun v =>
+            (evalCV ⟨[]⟩ [(x, t', v)] (.ident x) t).toOption
+        | _ => none
+      | _ => none
+    | _, _, _ => none
+
+/-- The integer value CONST-2 gives the named const a lookup found. -/
+def namedConstInt (sc : NameScope) (r : DeclRef) (d : DeclView) : Option Int :=
+  match namedConstValue sc (declCount sc.p + 1) r d with
+  | some (.int _ _ n) => some n
   | _ => none
 
 -- spec CONST-1 c478af8d18eadde7
@@ -259,15 +305,28 @@ def typeNameUse (q : Modules.Path) (pt : Point) (site : Site) : NameUse :=
 
 -- spec CONST-1 c478af8d18eadde7
 /-- A const argument's term: a bare decimal literal read as a `u64`, or a
-name: a const generic's parameter, or a named const's value. -/
+name: a const generic's parameter, or the value CONST-2 gives a named const
+(`namedConstInt`). A named const that CONST-2 gives no value, or a value
+below zero, which no literal argument holds, stays its name, for CONST-1 to
+judge. -/
 def elabCTerm (sc : NameScope) (pt : Point) (site : Site) : CTerm → Except (Option Rejection) CArg
   | .num n => .ok (.lit n)
   | .name s =>
     match lookup sc (constNameUse s pt site) with
     | .error miss => .error (missRejection (constNameUse s pt site) miss)
     | .ok (.local _) => .ok (.param (constParamIndex sc.d s))
-    | .ok (.target (.decl _ d) _) => .ok ((namedConstValue d).elim (CArg.named s) CArg.lit)
+    | .ok (.target (.decl r d) _) =>
+      .ok (match namedConstInt sc r d with
+        | some n => if n ≥ 0 then .lit n.toNat else .named s
+        | none => .named s)
     | .ok _ => .ok (.named s)
+
+/-- The integer value CONST-2 gives the named const a const argument's name
+finds, if it finds one that has one. -/
+def constNameInt (sc : NameScope) (pt : Point) (site : Site) (s : String) : Option Int :=
+  match lookup sc (constNameUse s pt site) with
+  | .ok (.target (.decl r d) _) => namedConstInt sc r d
+  | _ => none
 
 /-- A const argument as written: a term, or one operation over two terms. -/
 def elabConst (sc : NameScope) (pt : Point) (site : Site) (c : ConstW) : Except (Option Rejection) CArg := do

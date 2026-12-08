@@ -1959,4 +1959,63 @@ def valueBlock : Program :=
   let inv := Kernel.Inventory.ofProgram fixtureParams l3Fixture valueBlock
   Kernel.instanceArgs inv 2 [[.head "Unknown" 0], Kernel.Ty.toTyRef 0 Kernel.Ty.u64] == none
 
+
+/-! ## CONST-1: a named const at the value CONST-2 gives it
+
+A name in a const argument may be a top-level named const [CONST-1], whose
+value CONST-2 fixes: a literal, or an IDENT naming a const of that exact type,
+evaluated along the dependencies (spec/next/kernel-spec.md:1094, 1096). -/
+
+/-- `const name: ty = cvalue;` in the constructed record at `a`. -/
+def constNamed (name ty : String) (cv : List CVTok) (a : Nat) : ItemView :=
+  .decl { kind := .constDecl, name, constTy := tyP ty, cvalue := cv, site := cat a (a + 9) }
+
+/-- `consts`, `fn h<const k: kTy>() -> r: unit` and `main`, whose statement 0
+calls `h::<arg>()` at 820. -/
+def namedArg (consts : List ItemView) (kTy : String) (arg : ConstW) : Program :=
+  constructed (consts ++
+    [.decl (fnView "h" { generics := [{ name := "k", kind := "const", ty := tyP kTy }],
+        results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] }
+      [stmt (.ret [.atom (lit "unit" "" (cat 102 106))]) (cat 101 107)] (cat 100 101)),
+     .decl (mainView [stmt (.call (callW (here "h") (cat 820 826) [] [[.const arg]])) (cat 819 827),
+       exitWith "0" (cat 900 930)] (cat 780 790))])
+
+/-- The scope of `main` in a program's first module and record `f`. -/
+def mainScope (p : Program) (m : ModId) (f : FileId) : Option Kernel.NameScope :=
+  ((p.view f).decls.find? (·.name == "main")).map fun d => Kernel.NameScope.of fixtureParams l3Fixture p m f d
+
+/-- Whether `arg`, elaborated in `main`'s scope, is the literal argument `n`. -/
+def elabsTo (sc : Option Kernel.NameScope) (arg : ConstW) (n : Nat) : Bool :=
+  match sc.map fun sc => Kernel.elabConst sc (some 0) (cat 820 826) arg with
+  | some (.ok (.lit k)) => k == n
+  | _ => false
+
+/-- `const a: u64 = 4_u64;` and `const b: u64 = a;`. -/
+def chainOf4 : List ItemView := [constNamed "a" "u64" [.num 4 "u64"] 10, constNamed "b" "u64" [.ident "a"] 30]
+
+-- A named const defined by another is read at its value, so `h::<b>` and
+-- `h::<4>` write one argument, and so one instance [FN-3, CONST-1].
+#guard let p := namedArg chainOf4 "u64" { left := .name "b" }
+  elabsTo (p.unitModules.head?.bind fun m => mainScope p m constructedFile) { left := .name "b" } 4
+-- The same through an alias of another module's const that its interface
+-- defines by an IDENT: CONST-2 gives it its value in that interface.
+#guard let p := otherConst [constIn dataIface true "n" (tyP "u64") [.ident "q"] 0,
+    constIn dataIface true "q" (tyP "u64") [.num 4 "u64"] 30] [] "n" (tyP "u64")
+  elabsTo (mainScope p rootMod rootMain) { left := .name "n" } 4
+-- A named const below zero, `const neg: i8 = -1_i8;` for a parameter of type
+-- `i8`, is a term whose value leaves the range of `u64` [CONST-1 condition 4].
+#guard match runProbe (namedArg [constNamed "neg" "i8" [.num (-1) "i8"] 10] "i8" { left := .name "neg" }) with
+  | .reject r => r.rule == "CONST-1" && r.payload == ["condition 4", "neg", "-1 leaves the range of u64"]
+  | _ => false
+-- A named const that CONST-2 gives no value, `const b: u64 = c;` with `c` a
+-- `u8`, gives the argument `b + 1` none: CONST-1 reports nothing of it, and
+-- CONST-2 refuses `b`.
+#guard let p := namedArg [constNamed "b" "u64" [.ident "c"] 10, constNamed "c" "u8" [.num 1 "u8"] 30] "u64"
+    { left := .name "b", op := some ("+", "", .num 1) }
+  (p.unitModules.head?.bind fun m => mainScope p m constructedFile).any fun sc =>
+    (Kernel.const1Faults sc { left := .name "b", op := some ("+", "", .num 1) } (Kernel.primTy "u64") (some 0)
+      (cat 820 826)).isEmpty
+#guard rejectsBy (namedArg [constNamed "b" "u64" [.ident "c"] 10, constNamed "c" "u8" [.num 1 "u8"] 30] "u64"
+    { left := .name "b", op := some ("+", "", .num 1) }) "CONST-2"
+
 end Kernel.Modules.Fixtures

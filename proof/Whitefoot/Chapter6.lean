@@ -183,7 +183,7 @@ def cvalueOf (sc : NameScope) : List Modules.CVTok → Nat → Option (CValue ×
   | _, 0 => none
   | tok :: rest, fuel + 1 =>
     match tok with
-    | .num n suf => some (.num n ((primTy suf).getD Ty.u64), rest)
+    | .num n suf => some (cvalueNum n suf, rest)
     | .float t suf => some (.floatLit t (if suf == "f32" then 32 else 64), rest)
     | .unitLit => some (.unitLit, rest)
     | .str t => some (.str t, rest)
@@ -237,8 +237,7 @@ def constProgramWith (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : Mo
   let found := consts.flatMap fun (f, d) =>
     let sc := NameScope.of pr l3 p m f d
     (d.cvalue.filterMap fun | .ident x => some x | _ => none).map fun x =>
-      (d.name, x, lookup sc { path := ⟨.here, [x]⟩, domain := .lexical, admits := [.namedConst], role := "value",
-                              rule := "CONST-2", point := none, site := d.site })
+      (d.name, x, lookup sc (cvalueIdentUse x d.site))
   let reads : List ((String × String) × String) := found.filterMap fun (c, x, r) =>
     match r with
     | .ok (.target (.decl (.decl n k) _) _) => some ((c, x), if n == m then k else (DeclRef.decl n k).text)
@@ -410,9 +409,10 @@ def chapter6InstanceCheck (pr : Modules.Params) (l3 : L3Params) (p : Program) (i
           if (c.left :: (c.op.map (·.2.2)).toList).any (ctermSymbolic sc pt site) then
             match elabConst sc pt site c with
             | .ok a =>
-              match evalConstArg ty (a.subst ρ) with
-              | .ok v => if inParamRange ty v then none else some (condRej "CONST-1" 4 site [a.text, toString v])
-              | .error why => some (condRej "CONST-1" 4 site [a.text, why])
+              match constArgValue sc pt site ty (a.subst ρ) with
+              | none => none
+              | some (.ok v) => if inParamRange ty v then none else some (condRej "CONST-1" 4 site [a.text, toString v])
+              | some (.error why) => some (condRej "CONST-1" 4 site [a.text, why])
             | .error _ => none
           else none
       | none => []
