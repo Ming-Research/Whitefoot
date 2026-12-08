@@ -87,7 +87,9 @@ derivation interface is defined.
     conjunct), from the call's `owedAtCall` derived in the caller's state;
   - the postconditions at a return from a function whose body the program
     gives: L8's `ExitDerivedGivesReturn`, from `owedAtExit` derived at the
-    exit, a routed postcondition in the exit's state on its route
+    exit in the exit's view (`exitView`: the result binder reads the
+    returned value and each parameter its version at entry, as REL-3 reads
+    a postcondition), a routed postcondition in that view on its route
     (`State.onRoute`, which `routeState` also uses). For a callee of the
     caller's component this is CALL-6's induction hypothesis;
   - the postconditions of a function whose definition the build supplies:
@@ -154,12 +156,18 @@ Their premises on the derivation, statement by statement:
   obligations are derived in other states, the caller's at the call and the
   callee's at its exits, and the hand-offs above name what gives each.
 
-`ExitDerivedGivesReturn` relates the callee's exit to the caller's return
-frame by a premise: the exit's state describes the return frame under a
-valuation that gives the state's returned value the result binder's
-content. L7's exit frame is a frame of the callee's own roots, and no
-definition yet carries an exit's frame to a call's return frame, which the
-assembly does.
+`ExitDerivedGivesReturn` takes what a real exit gives: the exit's state
+covers the arrival at the exit, the valuation keeps the activation's entry
+(`EntryKept`: each parameter's entry version holds what the entry store
+holds at its place), and the frame of the return is that exit's
+(`ExitReturnFrame`: the function's parameters at their entry values, the
+result binder at the returned value). Its conclusion is the frame between
+the activation's entry store and its store at the exit; carrying it to the
+caller's stores before and after the call, which differ only in the
+callee's own bindings, is the assembly's. The exit's view, not the exit's
+state, is where the obligations are derived: the exit's state names no
+result binder, and a parameter the body set reads its new version there,
+while a postcondition reads it at entry (the probe `ExitView`).
 
 ## What the checks cover
 
@@ -170,10 +178,13 @@ setting of its own and checks with `#guard` that a witness valuation covers
 the arrival, contents and facts together, and that a wrong state is not
 covered: F2, F3 and F4, the exchange, #216, STATE-6's unnamed path, SKELETON.md's
 S2 (both arrivals, and the state keeping `s.count ↦ c1` on e), a call
-whose effect row writes a path, and a routed postcondition's state at an
-exit (`exitState`: the returned value on its route, each binder at its
-payload field, and a state reading the binders from swapped fields not
-covered).
+whose effect row writes a path, an exit's view (`exitView`: the result and a
+parameter the body set read as a postcondition reads them, the view
+describing the frame of the return and deriving the postcondition, while
+the exit's state and a view reading the parameter's current version do
+neither), and a routed postcondition's state at an exit (`exitState`: the
+returned value on its route, each binder at its payload field, and a state
+reading the binders from swapped fields not describing the frame).
 
 ### The runs of the old fragment
 

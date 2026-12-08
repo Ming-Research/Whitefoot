@@ -161,30 +161,52 @@ def CallContinuationCovered : Prop :=
     PostconditionsAtReturn σ info (returnFrame σ params result a.store a'.store a'.history) →
     Covers σ (callContinuation σ st info) a'
 
+/-- A valuation keeps an activation's entry at an arrival: each parameter's
+version at the function's entry has the content the activation's entry
+store holds at the parameter's place, its value there or, for a reference
+parameter, its reference. -/
+def EntryKept (σ : StateSetting) (sig : EntrySig σ) (st : State σ) (a : Arrival σ) (v : SValuation) : Prop :=
+  ∀ x ty isRef, (x, ty, isRef) ∈ sig.params →
+    ∃ p, a.place x = some p ∧ a.entry.get? p = contentIn (evalAll σ v st) (entryVerName x)
+
+/-- The frame a call's return reads at an exit: its parameters are the
+function's, in order, each holding what the activation's entry store holds
+at the parameter's place, and its result binder is the contract's, holding
+the content of the returned value `r`. -/
+def ExitReturnFrame (σ : StateSetting) (sig : EntrySig σ) (st : State σ) (r : String) (a : Arrival σ)
+    (v : SValuation) (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting) : Prop :=
+  params.map (·.name) = sig.params.map (·.1) ∧
+  (∀ e ∈ params, ∃ p, a.place e.name = some p ∧ a.entry.get? p = some e.held) ∧
+  result.name = sig.contract.result ∧ contentIn (evalAll σ v st) (st.canon r) = some result.held
+
 /-- CALL-6's postconditions at a return, for a function whose body the
 program gives, which `CallContinuationCovered` takes as holding: where a
 sound derivation derives each obligation an exit owes [REL-6] in the state
-`exitState` gives it, a routed postcondition's with the returned value on its
-route, the exit's state describes the call's return frame under a valuation
-that gives its value `r` the returned value, each route's variant number is
-its variant's in the result's type, and the returned value holds a variant
-the exit admits, every postcondition holds in the return frame; a routed one
-the exit does not select holds because the returned value does not hold its
-variant. A function whose definition the build supplies owes nothing at its
-exits (`owedAtExit`), so its postconditions are the trusted base's. -/
+`exitState` gives it (the exit's state with the result binder reading the
+returned value `r` and each parameter its value at entry [REL-3], a routed
+postcondition's with `r` on its route), the exit's state covers the
+arrival at the exit under a valuation that keeps the activation's entry,
+each route's variant number is its variant's in the result's type, and the
+returned value holds a variant the exit admits, every postcondition holds
+in the frame of the return read at that exit, between the activation's
+entry store and its store at the exit; a routed one the exit does not
+select holds because the returned value does not hold its variant. Carrying
+that frame to the caller's stores, which differ only in the callee's own
+bindings, is the assembly's. A function whose definition the build supplies
+owes nothing at its exits (`owedAtExit`), so its postconditions are the
+trusted base's. -/
 def ExitDerivedGivesReturn : Prop :=
-  ∀ (σ : StateSetting) (derives : State σ → Obligation → Bool) (info : CallInfo σ) (ex : ExitInfo)
-    (variantOf : Route → Option Nat) (st : State σ) (r : String) (v : SValuation)
-    (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting) (before after : Store)
-    (history : σ.History),
+  ∀ (σ : StateSetting) (derives : State σ → Obligation → Bool) (sig : EntrySig σ) (info : CallInfo σ)
+    (ex : ExitInfo) (variantOf : Route → Option Nat) (st : State σ) (r : String) (a : Arrival σ)
+    (v : SValuation) (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting),
     DerivationSound σ.toRelSetting (stateDerivation σ derives) →
-    (∀ o ∈ owedAtExit info.contract ex false variantOf, derives (exitState info.contract st r o) o = true) →
-    result.name = info.contract.result →
-    ModelsUnder σ st (returnFrame σ params result before after history) v →
-    contentIn (evalAll σ v st) (st.canon r) = some result.held →
+    info.contract = sig.contract →
+    (∀ o ∈ owedAtExit sig.contract ex false variantOf, derives (exitState sig st r o) o = true) →
+    CoversUnder σ st a v → EntryKept σ sig st a v →
+    ExitReturnFrame σ sig st r a v params result →
     (∀ rt n, variantOf rt = some n → ∃ vs, σ.variants result.ty = some vs ∧ indexIn rt.variant vs = some n) →
     (∀ ns, ex.mayHold = some ns → ∃ w n, result.held = .owned w ∧ w.tag? = some n ∧ n ∈ ns) →
-    PostconditionsAtReturn σ info (returnFrame σ params result before after history)
+    PostconditionsAtReturn σ info (returnFrame σ params result a.entry a.store a.history)
 
 /-- A symbolic code's obligations at its loop headers are derived: the
 judgment of each header's invariants rejects nothing. -/

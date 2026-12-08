@@ -168,12 +168,30 @@ def State.onRoute {σ : StateSetting} (st : State σ) (r variant : String) (bind
       st.declare b.bound s!"{site} root {b.bound}" v s!"{site} version {b.bound}") st
 
 -- spec CALL-6 f88c91ea213986e4
+/-- An exit's state as its postconditions read it [REL-3], `r` naming the
+returned value: the result binder reads `r`, and each parameter the version
+its root had at the function's entry, a parameter's value there and a
+reference parameter's reference, through which a postcondition reads the
+referent at the exit or at entry, whatever the body later set the
+parameter's own root to. Its roots `exit x` are those of the frame a
+postcondition is read in, as `State.onRoute`'s are. -/
+def exitView {σ : StateSetting} (sig : EntrySig σ) (st : State σ) (r : String) : State σ :=
+  let st := sig.params.foldl (fun (st : State σ) (x, _, _) =>
+    let root := "exit " ++ x
+    { st.setRoot root (entryVerName x) with names := (x, root) :: st.names }) st
+  st.declare sig.contract.result "exit result" r "exit result version"
+
+-- spec CALL-6 f88c91ea213986e4
 /-- The state an exit derives an obligation it owes in [REL-6], `r` naming
-the returned value: a routed postcondition's, the exit's state on its route
-(`State.onRoute`); every other obligation's, the exit's state. -/
-def exitState {σ : StateSetting} (c : Contract) (st : State σ) (r : String) : Obligation → State σ
+the returned value: a routed postcondition's, the exit's view on its route
+(`State.onRoute`); every other obligation's, the exit's view
+(`exitView`). -/
+def exitState {σ : StateSetting} (sig : EntrySig σ) (st : State σ) (r : String) (o : Obligation) :
+    State σ :=
+  let st := exitView sig st r
+  match o with
   | .routed i _ _ =>
-    match (c.ensures[i]?).bind (·.route) with
+    match (sig.contract.ensures[i]?).bind (·.route) with
     | some rt => st.onRoute r rt.variant rt.binds s!"exit route {i}"
     | none => st
   | _ => st

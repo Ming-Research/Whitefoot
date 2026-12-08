@@ -18,7 +18,8 @@ The probes are the fragments F2, F3 and F4 of
 `CHAPTER-11.md` (#309), #216's write under another outer subscript,
 STATE-6's path that no relation names, SKELETON.md's S2, a write through a
 joined reference, a call's writes through a reference parameter
-(CALL-6), and a routed postcondition's state at an exit (REL-6, CALL-6).
+(CALL-6), an exit's view of its result and a parameter the body set (REL-3),
+and a routed postcondition's state at an exit (REL-6, CALL-6).
 The setting is `Relations.lean`'s, with the fields chapter 11 reads
 beside it: `+` with its exact result fact, `<` as a comparison row, `bump`,
 whose effect row writes `p^.lo`, and the stand-in theory step of
@@ -126,6 +127,21 @@ def contentFails (st : St) (a : Arrival stSetting) (v : SValuation) : Bool :=
 /-- Whether STATE-1 fails for a fact, the second conjunct. -/
 def factFails (st : St) (a : Arrival stSetting) (v : SValuation) : Bool :=
   (problems st a v).any (·.startsWith "the fact")
+
+/-- What fails of STATE-1's meaning for a frame (`ModelsUnder`): a root of
+the frame whose name the state does not read, or whose version's content is
+not what the frame gives it, and a fact whose condition holds that is not
+true. The probes that use it have no joins, so no join choice can fail. -/
+def modelsProblems (st : St) (f : RelFrame stSetting.toRelSetting) (v : SValuation) : List String :=
+  let memo := evalAll stSetting v st
+  let roots := f.roots.filterMap fun e =>
+    match (st.names.lookup e.name).bind fun r => st.roots.lookup r with
+    | some ver => if sameHeld (some e.held) (contentIn memo ver) then none else some s!"the root {e.name}"
+    | none => some s!"the name {e.name}"
+  let fr := frameOf stSetting st memo f.entry f.now f.history
+  roots ++ st.facts.filterMap fun fact =>
+    if v.holds fact.cond && !decideStated stSetting.toRelSetting fr fact.stated then some s!"the fact {fact.id}"
+    else none
 
 /-- The integer a value holds under a valuation. -/
 def valueOf (st : St) (v : SValuation) (x : String) : Option Int := intIn (evalAll stSetting v st) (st.canon x)
@@ -457,18 +473,65 @@ def wrong : St := after.setRoot "s" "s0"
 
 end Bump
 
+/-! ## REL-3 at an exit: the result and a parameter the body set
+
+`f(x: u64) -> u64` with `requires x <= 4` and `ensures result > x`, whose
+body sets `x = 10` and returns 5, at its exit from an entry where `x` was 3.
+The exit's state covers the arrival, `x`'s root holding 10. The
+postcondition reads `x` at entry and the result binder as the returned value
+(`exitView`): the exit's view describes the frame of the return, where `x`
+is 3 and the result 5, and the stand-in derivation derives the
+postcondition in it. The exit's state itself names no result binder, so it
+derives nothing over one; and a view that reads `x` at its current version
+does not describe the frame and does not derive the postcondition. -/
+
+namespace ExitView
+
+def post : Stated := .rel (.cmp .gt (n "result") (n "x"))
+
+def fSig : EntrySig stSetting :=
+  { fn := "f", params := [("x", u64, false)],
+    contract := { params := ["x"], result := "result", requires := [.rel (.cmp .le (n "x") (lit 4))],
+                  ensures := [{ route := none, body := post }] },
+    ctx := {} }
+
+def atExit : St :=
+  (stateAtEntry stSetting fSig).applyAll [.lit "ten" (u 10) u64, .write "x" [] (.value "ten") "x1", .lit "ret" (u 5) u64]
+
+def a : Arrival stSetting := { arrive [("x", o 10)] with entry := storeOf [("x", o 3)] }
+def v : SValuation := witness a [("entry x", u 3)] []
+
+def retFrame : RelFrame stSetting.toRelSetting :=
+  returnFrame stSetting [entryOf "x" u64 (o 3)] (entryOf "result" u64 (o 5)) a.entry a.store a.history
+
+def owed : Obligation := .holds .postcondition 0 post none
+
+/-- The wrong view: the result binder named, `x` read at its current
+version. -/
+def current : St := atExit.declare "result" "exit result" "ret" "exit result version"
+
+#guard covered atExit a v
+#guard (modelsProblems (exitView fSig atExit "ret") retFrame v).isEmpty
+#guard decideStated stSetting.toRelSetting retFrame post
+#guard derives (exitState fSig atExit "ret" owed) owed
+#guard !derives atExit owed
+#guard (modelsProblems current retFrame v).any (·.startsWith "the root x")
+#guard !derives current owed
+
+end ExitView
+
 /-! ## REL-6 and CALL-6: a routed postcondition's state at an exit
 
 At an exit whose returned value `ret`, an `Insn`, may hold `Branch`, the
 postcondition `ensures result is Branch { t: bt, c: bc } => bt <= bc` is owed
-in the exit's state on its route (`exitState`, `State.onRoute`): the fact
+in the exit's view on its route (`exitState`, `State.onRoute`): the fact
 that `ret` holds `Branch`, and `bt` and `bc` names of roots whose versions
-hold `ret`'s payload fields. Those roots are the frame's the obligation is
-read in, so the arrival gives them their fields. Where `ret` is
-`Branch { t: 4, c: 6 }` that arrival is covered with `bt` at 4 and `bc` at
-6; where `ret` is a `Jump` the route's fact fails; a state that reads each
-binder from the other field is not covered; and every obligation but a
-routed one is derived in the exit's state itself. -/
+hold `ret`'s payload fields. Where `ret` is `Branch { t: 4, c: 6 }` the state
+describes the frame the postcondition is read in, the result `ret` and the
+binders at 4 and 6; where `ret` is a `Jump` the route's fact fails; a state
+that reads each binder from the other field does not describe the frame;
+and every obligation but a routed one is derived in the exit's view, off
+the route. -/
 
 namespace OnRoute
 
@@ -477,30 +540,36 @@ def rRoute : Route :=
 
 def rBody : Stated := .rel (.cmp .le (n "bt") (n "bc"))
 
-def rContract : Contract :=
-  { params := [], result := "result", requires := [], ensures := [{ route := some rRoute, body := rBody }] }
+def rSig : EntrySig stSetting :=
+  { fn := "f", params := [],
+    contract := { params := [], result := "result", requires := [], ensures := [{ route := some rRoute, body := rBody }] },
+    ctx := {} }
 
-def atExit : St := (stateAtEntry stSetting (sig [])).addValue "ret" .own T.insn
+def atExit : St := (stateAtEntry stSetting rSig).addValue "ret" .own T.insn
 
-def onBranch : St := exitState rContract atExit "ret" (.routed 0 1 rBody)
+def onBranch : St := exitState rSig atExit "ret" (.routed 0 1 rBody)
 
-def binderRoots (t c : Int) : List (String × Held) := [("exit route 0 root bt", o t), ("exit route 0 root bc", o c)]
+/-- The frame the routed postcondition is read in: the result binder and the
+route's binders. -/
+def frame (ret : Owned) (t c : Int) : RelFrame stSetting.toRelSetting :=
+  { entry := storeOf [], now := storeOf [], history := ([] : List Root),
+    roots := [entryOf "result" T.insn (.owned ret), entryOf "bt" u64 (o t), entryOf "bc" u64 (o c)] }
 
-def a : Arrival stSetting := arrive (binderRoots 4 6)
-def v : SValuation := witness a [] [("ret", .owned (branch 4 6))]
-def vJump : SValuation := witness a [] [("ret", .owned (jump 4))]
+def v : SValuation := witness (arrive []) [] [("ret", .owned (branch 4 6))]
+def vJump : SValuation := witness (arrive []) [] [("ret", .owned (jump 4))]
 
 /-- The wrong state: each binder read from the other field. -/
 def wrong : St :=
-  atExit.onRoute "ret" "Branch" [{ field := "c", bound := "bt" }, { field := "t", bound := "bc" }] "exit route 0"
+  (exitView rSig atExit "ret").onRoute "ret" "Branch" [{ field := "c", bound := "bt" }, { field := "t", bound := "bc" }]
+    "exit route 0"
 
-#guard covered onBranch a v
+#guard (modelsProblems onBranch (frame (branch 4 6) 4 6) v).isEmpty
 #guard valueOf onBranch v "exit route 0 bt" == some 4 && valueOf onBranch v "exit route 0 bc" == some 6
 #guard onBranch.names.lookup "bt" == some "exit route 0 root bt"
 #guard onBranch.facts.any fun f => f.id == "exit route 0" && f.stated.names == ["ret"]
-#guard factFails onBranch a vJump
-#guard contentFails wrong a v
-#guard (exitState rContract atExit "ret" (.holds .postcondition 0 rBody none)).facts.length == atExit.facts.length
+#guard (modelsProblems onBranch (frame (jump 4) 4 6) vJump).any (·.startsWith "the fact")
+#guard (modelsProblems wrong (frame (branch 4 6) 4 6) v).any (·.startsWith "the root")
+#guard !(exitState rSig atExit "ret" (.holds .postcondition 0 rBody none)).facts.any (·.id == "exit route 0")
 #guard (routeState stSetting (sig []) T.insn (some "Branch") []).facts.any fun f => f.id == "route"
 
 end OnRoute
