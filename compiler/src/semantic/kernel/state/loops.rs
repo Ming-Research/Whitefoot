@@ -36,8 +36,11 @@ pub(crate) struct CountedLoop {
 
 impl State<'_> {
     /// The counted loop of `region`; `None` for another region and for a loop
-    /// no path reaches. A reached loop with no header, or a header entered by
-    /// more than one edge, is a failure.
+    /// whose header no path reaches. The header is the block whose test is
+    /// the loop's own `<` of its binder and upper endpoint, whether or not a
+    /// backedge reaches it: a body that always leaves has none. A loop region
+    /// with no such test, or a header entered by more than one edge, is a
+    /// failure.
     pub(crate) fn counted_loop(&mut self, region: IrRegionId) -> Result<Option<CountedLoop>, StateFailure> {
         let form = self.form;
         let ir_region = form
@@ -48,40 +51,38 @@ impl State<'_> {
         if !matches!(ir_region.kind, IrRegionKind::CountedLoop(_)) {
             return Ok(None);
         }
-        let mut reached = ir_region
-            .blocks
-            .clone()
-            .map(|block| block as usize)
-            .filter(|block| self.graph.reachable(*block))
-            .peekable();
-        // A loop no path reaches has no access to judge.
-        if reached.peek().is_none() {
+        let tested = ir_region.blocks.clone().map(|block| block as usize).find_map(|header| {
+            let block = form.blocks.get(header)?;
+            let IrTerminator::Match { scrutinee, .. } = &block.terminator else {
+                return None;
+            };
+            block
+                .instructions
+                .iter()
+                .zip(&block.origins)
+                .find_map(|(instruction, origin)| match instruction {
+                    IrInstruction::Define {
+                        result,
+                        operation:
+                            IrOperation::Integer {
+                                operation: IrIntegerOperation::Less,
+                                arguments,
+                                ..
+                            },
+                        ..
+                    } if result == scrutinee && origin.statement == region => Some((header, arguments.clone())),
+                    _ => None,
+                })
+        });
+        let Some((header, compared)) = tested else {
+            return Err(StateFailure(format!("the counted loop of region {} tests no binder", region.0)));
+        };
+        // A loop whose test no path reaches has no access to judge.
+        if !self.graph.reachable(header) {
             return Ok(None);
         }
-        let Some(header) = reached.find(|block| self.graph.is_header(*block)) else {
-            return Err(StateFailure(format!(
-                "the counted loop of region {} is reached and has no header",
-                region.0
-            )));
-        };
         let block = &form.blocks[header];
-        let IrTerminator::Match { scrutinee, .. } = &block.terminator else {
-            return Err(StateFailure(format!("the counted loop's header {header} does not test its binder")));
-        };
-        let compared = block.instructions.iter().find_map(|instruction| match instruction {
-            IrInstruction::Define {
-                result,
-                operation:
-                    IrOperation::Integer {
-                        operation: IrIntegerOperation::Less,
-                        arguments,
-                        ..
-                    },
-                ..
-            } if result == scrutinee => Some(arguments.clone()),
-            _ => None,
-        });
-        let Some(&[current, upper]) = compared.as_deref() else {
+        let &[current, upper] = compared.as_slice() else {
             return Err(StateFailure(format!("the counted loop's header {header} compares no binder")));
         };
         let binder = block

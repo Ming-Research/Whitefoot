@@ -57,8 +57,8 @@ pub(crate) fn permissions(
         let Some(node) = tree.node(region) else {
             return Err(StateFailure(format!("the counted loop of region {} has no node", region.0)));
         };
-        // Only a loop no path reaches has no counted loop: it has no access
-        // to judge.
+        // Only a loop whose test no path reaches has no counted loop: it has
+        // no access to judge.
         let Some(counted) = state.counted_loop(region)? else {
             continue;
         };
