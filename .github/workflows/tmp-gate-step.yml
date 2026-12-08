@@ -46,9 +46,10 @@ jobs:
           wf = yaml.safe_load(open('.github/workflows/gate.yml'))
           steps = [s for job in wf['jobs'].values() for s in job.get('steps', [])]
           temp = os.environ['RUNNER_TEMP']
-          sub = {'${{ matrix.name }}': os.environ['NAME'], '${{ matrix.group }}': os.environ['GROUP'],
-                 '${{ matrix.shard }}': os.environ['SHARD'], '${{ matrix.os }}': 'ubuntu-24.04',
-                 '${{ runner.temp }}': temp}
+          d = chr(36)
+          sub = {d + '{{ matrix.name }}': os.environ['NAME'], d + '{{ matrix.group }}': os.environ['GROUP'],
+                 d + '{{ matrix.shard }}': os.environ['SHARD'], d + '{{ matrix.os }}': 'ubuntu-24.04',
+                 d + '{{ runner.temp }}': temp}
           def text(value):
               for key, to in sub.items():
                   value = value.replace(key, to)
