@@ -52,6 +52,9 @@ contents only. A row is a function of the values its accesses give (`Row` in
 `Step.lean`), so equal operands give equal results. -/
 inductive Owned where
   | int (bits : Nat) (signed : Bool) (value : Int)
+  /-- A float of the format of `width` bits, 32 or 64, holding its IEEE 754
+  encoding: every NaN payload and both zeros are distinct values. -/
+  | float (width : Nat) (bits : Nat)
   | unit
   | handle (o : ObjId)
   | agg (heap : Bool) (tag : Nat) (parts : Parts)
@@ -63,6 +66,56 @@ inductive Parts where
   | vacant (rest : Parts)
   | full (v : Owned) (rest : Parts)
 end
+
+mutual
+/-- Whether two values are the same tree, decided part by part. The deriving
+handler gives no `DecidableEq` for a mutual pair, so the decision is written
+out; the value-equality row of the operation table computes with it. -/
+def Owned.decEq : (a b : Owned) → Decidable (a = b)
+  | .int k s v, .int k' s' v' =>
+    if h : k = k' ∧ s = s' ∧ v = v' then
+      isTrue (by obtain ⟨rfl, rfl, rfl⟩ := h; rfl)
+    else isFalse (by intro e; cases e; exact h ⟨rfl, rfl, rfl⟩)
+  | .float w x, .float w' x' =>
+    if h : w = w' ∧ x = x' then
+      isTrue (by obtain ⟨rfl, rfl⟩ := h; rfl)
+    else isFalse (by intro e; cases e; exact h ⟨rfl, rfl⟩)
+  | .unit, .unit => isTrue rfl
+  | .handle o, .handle o' =>
+    if h : o = o' then isTrue (by rw [h]) else isFalse (by intro e; cases e; exact h rfl)
+  | .agg x t ps, .agg x' t' ps' =>
+    match Parts.decEq ps ps' with
+    | isTrue hp =>
+      if h : x = x' ∧ t = t' then
+        isTrue (by obtain ⟨rfl, rfl⟩ := h; rw [hp])
+      else isFalse (by intro e; cases e; exact h ⟨rfl, rfl⟩)
+    | isFalse hp => isFalse (by intro e; cases e; exact hp rfl)
+  | .int .., .float .. | .int .., .unit | .int .., .handle _ | .int .., .agg ..
+  | .float .., .int .. | .float .., .unit | .float .., .handle _ | .float .., .agg ..
+  | .unit, .int .. | .unit, .float .. | .unit, .handle _ | .unit, .agg ..
+  | .handle _, .int .. | .handle _, .float .. | .handle _, .unit | .handle _, .agg ..
+  | .agg .., .int .. | .agg .., .float .. | .agg .., .unit | .agg .., .handle _ =>
+    isFalse (by intro e; cases e)
+
+/-- Whether two sequences of parts are the same, part by part. -/
+def Parts.decEq : (a b : Parts) → Decidable (a = b)
+  | .nil, .nil => isTrue rfl
+  | .vacant r, .vacant r' =>
+    match Parts.decEq r r' with
+    | isTrue h => isTrue (by rw [h])
+    | isFalse h => isFalse (by intro e; cases e; exact h rfl)
+  | .full v r, .full v' r' =>
+    match Owned.decEq v v', Parts.decEq r r' with
+    | isTrue h₁, isTrue h₂ => isTrue (by rw [h₁, h₂])
+    | isFalse h₁, _ => isFalse (by intro e; cases e; exact h₁ rfl)
+    | _, isFalse h₂ => isFalse (by intro e; cases e; exact h₂ rfl)
+  | .nil, .vacant _ | .nil, .full .. | .vacant _, .nil | .vacant _, .full ..
+  | .full .., .nil | .full .., .vacant _ =>
+    isFalse (by intro e; cases e)
+end
+
+instance : DecidableEq Owned := Owned.decEq
+instance : DecidableEq Parts := Parts.decEq
 
 namespace Parts
 
@@ -96,6 +149,12 @@ def ofList : List (Option Owned) → Parts
   | [] => .nil
   | none :: r => .vacant (ofList r)
   | some v :: r => .full v (ofList r)
+
+/-- The parts as a list, the inverse of `ofList`. -/
+def toList : Parts → List (Option Owned)
+  | .nil => []
+  | .vacant r => none :: toList r
+  | .full v r => some v :: toList r
 
 end Parts
 

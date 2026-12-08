@@ -31,4 +31,8 @@ import Fixtures.GraphReader
 import Fixtures.Modules
 import Fixtures.ModuleLocality
 import Fixtures.Probes
+import Fixtures.FloatVectors
+import Fixtures.IntVectors
+import Fixtures.WindowVectors
 import Fixtures.RelationCounterexamples
+import Fixtures.OpJudgmentCases

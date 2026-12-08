@@ -307,7 +307,7 @@ graph LR
 | 803 | `Choice.lean` | `DerChoiceFree` as an implication | `DerTheoryChoiceFree`, `DerContradictionMonotone`, and what it proves of `Lit.clos` | nearness is not monotone along a branch ("Three readings", the open question); a counterexample within `Problem.WellFormed` goes to the owner with an amendment of DER-1 step 4 |
 | 797 | `Compose.lean`, which it creates | `DerOutcomesHold`, `DerContradictoryStateSound`, `DerBasisSound`; every implication above composed; every L9 row `proved` | every statement above | `derive`'s outcome from `DerElaborationSound`, `DerDecisionSound` and `DerTheorySound` |
 
-The three joints, open in `theorems.txt`:
+The three joints:
 
 - `DerSolveExact`, the solving with reads made one value, in four parts: a
   valuation whose reads are their versions' contents and that makes the

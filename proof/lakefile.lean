@@ -21,7 +21,7 @@ lean_lib Whitefoot where
   precompileModules := true
 
 -- Code that drives the model of `spec/next/`: the provisional parameters of
--- the construct rows that parts L4, L5 and L13 will give, scripts that drive
+-- the construct rows that parts L4, L6 and L13 will give, scripts that drive
 -- the machine and the construct rows, and probes of the lexical structure,
 -- the grammar and the form judgments; a failing `#guard` fails the build.
 -- Every file under `Fixtures/` is built.

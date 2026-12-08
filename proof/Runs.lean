@@ -859,7 +859,6 @@ def probeProblems (p : TypeProbe.Probe) (expect : Lean.Json) : Array String :=
   | .accept =>
     if kind == "accept" || kind == "run" then #[]
     else #[s!"{p.id}: the model accepts, the case's verdict is {kind} {rule}"]
-  | .outside why => #[s!"{p.id}: the model gives no verdict: {why}"]
   | .reject r _ site _ _ =>
     if kind != "reject" then #[s!"{p.id}: the model rejects by {r} at {site}, the case's verdict is {kind}"]
     else if p.compareRule && r != rule then
