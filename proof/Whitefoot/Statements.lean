@@ -56,22 +56,51 @@ def OrdersCover {P : Type} (env : Env) (m : Machine P) : Prop :=
     m.ends ≤ env.inputs.firstEnd.length ∧
     ∀ (o : ObjId) (ob : Obj), (o, ob) ∈ m.objects → ob.ended ≤ (env.inputs.handleEndOrder o).length
 
-/-- EXEC-7, line 3: two executions of the same code that receive the same
-inputs in the same order, whose orders name every ordered effect each took,
-and one and the same trusted base, and that have no race, have the same
-observable behavior, and execute every context alike: each context's steps in
-one are a prefix of its steps in the other, and the same where the context
-completed in both. A prefix is all that holds of a context that an end cuts
-short: how far it has got when another context ends the execution is fixed by
-no input [EXEC-7, line 2; EXEC-8, line 2]. Without the premise that neither
-has a race the sentence is false of a racing execution; for an accepted
-program SAFE-3 supplies it. -/
+/-- The environment with every order of the inputs left open and a trusted
+base that reports no exhaustion: an execution under it may take any step a
+strand has. The outcomes the host produces, the input values and the walk of
+a release stay. -/
+def Env.unordered (env : Env) : Env :=
+  { env with
+    inputs := { env.inputs with hostOrder := [], sharedOrder := [],
+                                handleEndOrder := fun _ => [], firstEnd := [] },
+    exhaust := Exhaust.never }
+
+/-- No execution of the code, in any order of its inputs, has a stuck strand
+or a race: what SAFE-1 and SAFE-3 state of an accepted program. -/
+def SafeRuns {C P : Type} [Code C P] (c : C) (env : Env) : Prop :=
+  ∀ m : Machine P, Reaches c env.unordered (Machine.start c) m →
+    (∀ s why, stepStrand c env.unordered m s ≠ StrandStep.stop (Stop.stuck why)) ∧
+      ¬ Race m.trace
+
+/-- Some strand of the machine has met resource exhaustion [EXEC-8]. -/
+def MeetsExhaustion {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) : Prop :=
+  ∃ s, stepStrand c env m s = StrandStep.stop Stop.exhausted
+
+-- spec EXEC-7 be201504eebf0fb7
+/-- EXEC-7, line 4: of code no execution of which, in any order of its inputs,
+has a stuck strand or a race (`SafeRuns`), two executions that receive the
+same inputs in the same order, whose orders name every ordered effect each
+took, under one trusted base, and neither of which meets resource
+exhaustion, have the same observable behavior, and execute every context
+alike: each context's steps in one are a prefix of its steps in the other,
+and the same where the context completed in both. A prefix is all that holds
+of a context that an end cuts short: how far it has got when another context
+ends the execution is fixed by no input [EXEC-7, line 2; EXEC-8, line 2].
+
+Each premise is needed, as the scripts of `Fixtures/Determinism.lean` show:
+a step that is stuck in one interleaving leaves no event, so race freedom of
+the two executions compared is not enough; an order of the inputs can keep a
+racing step from ever executing, so safety is taken over every order; and
+whether a trusted base reports exhaustion depends on how far each strand has
+got, which is no input [SCOPE-3]. -/
 def InputsDetermineContexts : Prop :=
   ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m₁ m₂ : Machine P),
+    SafeRuns c env →
     Reaches c env (Machine.start c) m₁ → Reaches c env (Machine.start c) m₂ →
     Final c env m₁ → Final c env m₂ →
     OrdersCover env m₁ → OrdersCover env m₂ →
-    ¬ Race m₁.trace → ¬ Race m₂.trace →
+    ¬ MeetsExhaustion c env m₁ → ¬ MeetsExhaustion c env m₂ →
     (∀ s, IsContext m₁ s ∨ IsContext m₂ s →
       (strandEvents m₁.trace s <+: strandEvents m₂.trace s ∨
         strandEvents m₂.trace s <+: strandEvents m₁.trace s) ∧
@@ -79,13 +108,13 @@ def InputsDetermineContexts : Prop :=
         strandEvents m₁.trace s = strandEvents m₂.trace s)) ∧
     observable m₁ = observable m₂
 
-/-- EXEC-2, line 6: each creation makes an object distinct from every object
+/-- EXEC-2, line 7: each creation makes an object distinct from every object
 that exists, so no two objects of an execution share an identity. -/
 def CreationFresh : Prop :=
   ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m : Machine P),
     Reaches c env (Machine.start c) m → (m.objects.map (·.1)).Nodup
 
-/-- EXEC-2, lines 8 and 9: in every execution, each object's life ends at
+/-- EXEC-2, lines 9 and 10: in every execution, each object's life ends at
 most once. -/
 def EndOfLifeOnce : Prop :=
   ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m : Machine P),
