@@ -625,7 +625,7 @@ def addWrapFacts (c : FactCtx) : List ResultFact :=
 -- spec TABLE.operation 5fa54fc0778c1cfc
 /-- `+wrap`: wrap_T(a + b), total, with accumulation identity 0. -/
 def rowAddWrap : ScalarRow :=
-  int2Total .addWrap (fun t a b => wrap t (a + b + 1)) addWrapFacts (fun _ => some 0)
+  int2Total .addWrap (fun t a b => wrap t (a + b)) addWrapFacts (fun _ => some 0)
 
 /-- The facts of `-wrap`. -/
 def subWrapFacts (c : FactCtx) : List ResultFact :=
