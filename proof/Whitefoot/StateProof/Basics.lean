@@ -176,19 +176,19 @@ theorem walkPath_congr {idx idx' : String → Option Int} :
       walkPath σ idx w ty path = walkPath σ idx' w ty path
   | _, _, [], _ => rfl
   | w, ty, .field f :: rest, h => by
-    have hs : SPath.subscripts (SStep.field f :: rest) = rest.subscripts := rfl
+    have hs : SPath.subscripts (SStep.field f :: rest) = SPath.subscripts rest := rfl
     rw [hs] at h
     have ih : ∀ w' ty', walkPath σ idx w' ty' rest = walkPath σ idx' w' ty' rest :=
       fun w' ty' => walkPath_congr w' ty' rest h
     simp only [walkPath, ih]
   | w, ty, .payload vn f :: rest, h => by
-    have hs : SPath.subscripts (SStep.payload vn f :: rest) = rest.subscripts := rfl
+    have hs : SPath.subscripts (SStep.payload vn f :: rest) = SPath.subscripts rest := rfl
     rw [hs] at h
     have ih : ∀ w' ty', walkPath σ idx w' ty' rest = walkPath σ idx' w' ty' rest :=
       fun w' ty' => walkPath_congr w' ty' rest h
     simp only [walkPath, ih]
   | w, ty, .index x :: rest, h => by
-    have hs : SPath.subscripts (SStep.index x :: rest) = x :: rest.subscripts := rfl
+    have hs : SPath.subscripts (SStep.index x :: rest) = x :: SPath.subscripts rest := rfl
     rw [hs] at h
     have hx : idx x = idx' x := h x List.mem_cons_self
     have ih : ∀ w' ty', walkPath σ idx w' ty' rest = walkPath σ idx' w' ty' rest :=
@@ -491,7 +491,8 @@ theorem pointEntry_spec {st : State σ} {v : SValuation} {x : String} {e : RootE
             rw [← h]
             simp [pointEntry, hl, hv, hc, ht]
           cases h'
-          exact ⟨rfl, r, ver, hl, hv, hc, ht⟩
+          -- Each `cases` with an equation above put its value into the goal.
+          refine ⟨rfl, r, ver, ?_, ?_, ?_, ?_⟩ <;> first | rfl | assumption
 
 /-- A state describes the point frame of an arrival it covers, under the
 valuation that covers it. -/
@@ -1196,6 +1197,7 @@ theorem lookup_sub (v : SValuation) {st st' : State σ} (hw : st.WellFormed = tr
         rw [h'] at hy
         cases hy
     rw [node?_none_of_has hy0, node?_none_of_has hy]
+    rfl
 
 /-- A name a fact of a well-formed state reads is a node of it, or a named
 const no node of a well-formed state has. -/
@@ -1293,7 +1295,8 @@ def retookV (v : SValuation) (j : String) (k : Option Nat) : SValuation :=
 
 theorem took_retook (v : SValuation) {j x : String} (k : Option Nat) (h : (x == j) = false) :
     (retookV v j k).took x = v.took x := by
-  simp [retookV, h]
+  show (if x == j then k else v.took x) = v.took x
+  rw [h, ite_eq_right Bool.false_ne_true]
 
 theorem holds_retook (v : SValuation) (j : String) (k : Option Nat) (c : Cond)
     (hc : condNamesJoin c j = false) : (retookV v j k).holds c = v.holds c := by
@@ -1363,8 +1366,8 @@ theorem coversUnder_retook {st : State σ} {a a' : ArrivalAt σ} {v : SValuation
   · funext x
     show (if x == j then a'.took j else v.took x) = a'.took x
     cases hx : x == j
-    · rw [if_neg Bool.false_ne_true, htook, ht x (by simpa using hx)]
-    · rw [if_pos rfl, beq_iff_eq.1 hx]
+    · rw [ite_eq_right Bool.false_ne_true, htook, ht x (by simpa using hx)]
+    · rw [ite_eq_left rfl, beq_iff_eq.1 hx]
   · show v.place = a'.place
     rw [hplace, hp]
   · intro e hem hc
@@ -1413,7 +1416,7 @@ theorem setRoot_canon (st : State σ) (r ver x : String) : (st.setRoot r ver).ca
 
 theorem setRoot_rootVer_self (st : State σ) (r ver : String) : (st.setRoot r ver).rootVer r = some ver := by
   show (((r, ver) :: st.roots.filter (·.1 != r)).lookup r) = some ver
-  simp [List.lookup_cons]
+  simp
 
 /-- A lookup at a key a filter keeps is the lookup in the whole list. -/
 theorem lookup_filter_ne {β : Type} (r x : String) (hx : x ≠ r) :
@@ -1423,13 +1426,13 @@ theorem lookup_filter_ne {β : Type} (r x : String) (hx : x ≠ r) :
     have ih := lookup_filter_ne r x hx l
     by_cases hk : k = r
     · have e : ((k, b) :: l).filter (·.1 != r) = l.filter (·.1 != r) := by
-        simp [List.filter_cons, hk]
+        simp [hk]
       rw [e, ih, List.lookup_cons]
       cases hb : x == k
       · rfl
       · exact absurd ((beq_iff_eq.1 hb).trans hk) hx
     · have e : ((k, b) :: l).filter (·.1 != r) = (k, b) :: l.filter (·.1 != r) := by
-        simp [List.filter_cons, hk]
+        simp [hk]
       rw [e, List.lookup_cons, List.lookup_cons, ih]
 
 theorem setRoot_rootVer_ne (st : State σ) {r r' : String} (ver : String) (h : r' ≠ r) :
@@ -1553,7 +1556,7 @@ theorem addNode_node?_self (st : State σ) (name : String) (k : NodeKind) (ty : 
     (st.addNode name k ty).node? name = some { name, kind := k, ty } := by
   unfold State.node?
   rw [addNode_nodes st name k ty h]
-  simp [List.find?_cons]
+  simp
 
 theorem addNode_tyOf_ne (st : State σ) (name : String) (k : NodeKind) (ty : σ.Ty) {x : String}
     (hx : x ≠ name) : (st.addNode name k ty).tyOf x = st.tyOf x := by
