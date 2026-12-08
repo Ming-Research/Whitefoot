@@ -263,6 +263,18 @@ access gives no step taken there a new object or a shared effect.
   target, which the observation to #762 records. A self-tail transfer's
   releases carry the walk L4 gave every release, the new activation records
   its reference bindings and the replaced one its bindings leaving scope.
+  L4's correction also gave `RealizesProgram` three premises its comments
+  give to L6, `rowsCover` (EFF-1, EFF-2), `writesFromRows` and
+  `refArgsApart` (EFF-5): like `programArgsApart`, each is L4's own reading
+  of a chapter 9 judgment over chapter 7's view, and follows from L6's
+  judgments of the same program once #762 reads both views from it. With
+  the host's steps in `Reaches`, L4's `reaches_invariant` takes a step of
+  any source, and `framesAgree_of_obligations` gives the host's steps to
+  a ninth obligation of block F, `HostStepsAgree`. L4's `substRow` over its
+  bodies merged first, so L6's substituted row of a boundary is
+  `Boundary.substRow`. L4's counterexample `retNone` had a callee return no
+  value to a call with one destination; on this machine that return is not
+  defined (`whyResults`), so its guard now checks that stop.
 - **L8.** L8 merged first, and its `SPath` is a symbolic path of the state,
   a list of steps from a root of the state. L6's path, a place as a
   function's code names it with L4's root, is `CodePath`.
