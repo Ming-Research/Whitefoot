@@ -561,13 +561,6 @@ def mergeHolder (a b : Holder Ty) : Holder Ty :=
              | some w => some w
              | none => b.invalid }
 
-/-- A reference variable that an incoming edge does not bind: it is not valid
-where the edges join. -/
-def unboundOnEdge (h : Holder Ty) : Holder Ty :=
-  { h with invalid := match h.invalid with
-      | some w => some w
-      | none => some "an incoming edge does not bind it" }
-
 -- spec REF-1 18dc0d42088d4b7f
 -- spec OWN-13 f98dfad96a3f4c32
 /-- At a control-flow join, the join of a value selection's delivering arms
@@ -578,13 +571,7 @@ def joinHolders (xs ys : List (Holder Ty)) : List (Holder Ty) :=
   xs.map (fun h =>
     match ys.find? (·.name == h.name) with
     | some g => mergeHolder h g
-    | none => unboundOnEdge h) ++ (ys.filter fun g => !xs.any (·.name == g.name)).map unboundOnEdge
-
-/-- The holders the edges into a node give, joined: the first edge's, joined
-with each further edge's. -/
-def joinEdges : List (List (Holder Ty)) → List (Holder Ty)
-  | [] => []
-  | hs :: rest => rest.foldl joinHolders hs
+    | none => h) ++ ys.filter fun g => !xs.any (·.name == g.name)
 
 /-- The longest common prefix of identical steps. -/
 def commonPrefix : List (StepR Ty) → List (StepR Ty) → List (StepR Ty)
@@ -628,7 +615,7 @@ def headerHolders (cur : List (Holder Ty)) (h : Nat) (backs : List (AState Ty)) 
                  invalid := match g.invalid with
                    | some w => some w
                    | none => b.invalid }
-      | none => unboundOnEdge g) cur
+      | none => g) cur
 
 /-- The states before and after each node of one pass, and its rejections. -/
 structure PassOut (Ty : Type) where
@@ -640,13 +627,6 @@ structure PassOut (Ty : Type) where
 def overrideHolders (enter : List (Holder Ty)) (summary : List (Holder Ty)) : List (Holder Ty) :=
   enter.map fun h => (summary.find? (·.name == h.name)).getD h
 
-/-- The holders the edges that enter node `j` give: the entry state's at node
-0, and elsewhere the join of its forward predecessors' (`joinEdges`), read
-from the states after the nodes of a pass. -/
-def enterHolders (b : Body Ty) (outs : List (Option (AState Ty))) (j : Nat) : List (Holder Ty) :=
-  if j == 0 then (entryState b).holders
-  else joinEdges (((preds b j).filterMap fun i => (outs[i]?).bind id).map (·.holders))
-
 /-- One forward pass in source order. A node's state joins its forward
 predecessors' (`joinLive`, `joinHolders`), whose disagreement is LIV-1's
 rejection at every join, a loop head included; a loop head takes its entering
@@ -657,15 +637,15 @@ def runPass (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty)
   (List.range b.nodes.length).foldl (fun acc j =>
     let c : Ctx Ty := { tc, pr, body := b, node := j, counted := countedAt b j }
     let ps := (preds b j).filterMap fun i => (acc.outs[i]?).bind id
-    let entering : List (Holder Ty) := enterHolders b acc.outs j
-    let holders : List (Holder Ty) :=
-      if (heads b).contains j then overrideHolders entering (((extra.find? (·.1 == j)).map (·.2)).getD [])
-      else entering
+    let joined : List (Holder Ty) := ps.foldl (fun hs s => joinHolders hs s.holders) []
     let (inSt, jr) : AState Ty × List OwnRejection :=
-      if j == 0 then ({ entryState b with holders := holders }, [])
+      if j == 0 then (entryState b, [])
+      else if (heads b).contains j then
+        let (s, rs) := joinLive c ps
+        ({ s with holders := overrideHolders joined (((extra.find? (·.1 == j)).map (·.2)).getD []) }, rs)
       else
         let (s, rs) := joinLive c ps
-        ({ s with holders := holders }, rs)
+        ({ s with holders := joined }, rs)
     let node : Node Ty := (b.nodes[j]?).getD {}
     let (out, rs) := node.evs.foldl (fun (s, rs) e => let (s', rs') := evStep c s e; (s', rs ++ rs')) (inSt, [])
     { ins := acc.ins.set j (some inSt), outs := acc.outs.set j (some out),
@@ -722,8 +702,7 @@ def settle (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty) :
     let po := runPass tc pr b extra
     let extra' := (heads b).map fun h =>
       let cur := (((po.ins[h]?).bind id).map (·.holders)).getD []
-      let entering : AState Ty := { holders := enterHolders b po.outs h }
-      (h, headerHolders cur h (entering :: (backPreds b h).filterMap fun e => (po.outs[e]?).bind id))
+      (h, headerHolders cur h ((backPreds b h).filterMap fun e => (po.outs[e]?).bind id))
     if extra' == extra then (po, extra, true) else settle tc pr b n extra'
 
 /-- The analysis of a body: its settled pass, its rejections and whether the

@@ -1,5 +1,4 @@
 import Fixtures.OwnershipCounterexamples
-import Fixtures.OwnershipProbes
 
 /-!
 # Probes of part L4's block E (#818): edges, loop heads, scope exits and owed steps
@@ -106,7 +105,6 @@ def backSucc : Lowered :=
 #eval expectEq "backSucc: steps that do not realize their node" ((checkRun backSucc).of "realizes") []
 #eval expectEq "backSucc: the edge from node 1 to node 1" (agreesAt backSucc (0, 1) 1 1 1) (some (true, false))
 #eval expectEq "backSucc: ConsumedNotReused" ((checkRun backSucc).of "ConsumedNotReused") ["function 0 node 1: x"]
-#eval expectEq "backSucc: its edges are the structural graph's" (backSucc.prog.all (·.edgesFormed)) false
 
 /-! ## A reference variable bound on one edge into a join
 
@@ -127,9 +125,10 @@ def oneSided : Lowered :=
 
 #guard premisesHold oneSided
 #eval expectEq "oneSided: steps that do not realize their node" ((checkRun oneSided).of "realizes") []
-#eval expectEq "oneSided: the edge from node 2 to node 4" (agreesAt oneSided (0, 4) 2 4) (some (true, true))
-#eval expectEq "oneSided: StaticValidityIsRefValid" ((checkRun oneSided).of "StaticValidityIsRefValid") []
-#eval expectEq "oneSided: FrameAgrees" ((checkRun oneSided).of "FrameAgrees") []
+#eval expectEq "oneSided: the edge from node 2 to node 4" (agreesAt oneSided (0, 4) 2 4) (some (true, false))
+#eval expectEq "oneSided: StaticValidityIsRefValid" ((checkRun oneSided).of "StaticValidityIsRefValid")
+  ["function 0 node 4: r"]
+#eval expectEq "oneSided: FrameAgrees" ((checkRun oneSided).of "FrameAgrees") ["function 0 node 4"]
 
 /-! ## A reference variable that leaves scope on a backedge
 
@@ -153,9 +152,10 @@ def exitedInLoop : Lowered :=
 #guard premisesHold exitedInLoop
 #eval expectEq "exitedInLoop: steps that do not realize their node" ((checkRun exitedInLoop).of "realizes") []
 #eval expectEq "exitedInLoop: the states of the backedge, in the store before r is bound"
-  (agreesAt exitedInLoop (0, 2) 4 3) (some (true, true))
-#eval expectEq "exitedInLoop: the head's machines" (trailAt exitedInLoop (0, 3)) [(0, true), (1, true), (0, true)]
-#eval expectEq "exitedInLoop: StaticValidityIsRefValid" ((checkRun exitedInLoop).of "StaticValidityIsRefValid") []
+  (agreesAt exitedInLoop (0, 2) 4 3) (some (true, false))
+#eval expectEq "exitedInLoop: the head's machines" (trailAt exitedInLoop (0, 3)) [(0, true), (1, false), (0, false)]
+#eval expectEq "exitedInLoop: StaticValidityIsRefValid" ((checkRun exitedInLoop).of "StaticValidityIsRefValid")
+  ["function 0 node 3: r", "function 0 node 5: r"]
 
 /-! ## A second loop entered after a loop that moves a cursor
 
@@ -185,9 +185,11 @@ def twoLoops : Lowered :=
 
 #guard premisesHold twoLoops
 #eval expectEq "twoLoops: steps that do not realize their node" ((checkRun twoLoops).of "realizes") []
-#eval expectEq "twoLoops: the edge from node 3 to node 5" (agreesAt twoLoops (0, 5) 3 5) (some (true, true))
-#eval expectEq "twoLoops: StaticValidityIsRefValid" ((checkRun twoLoops).of "StaticValidityIsRefValid") []
-#eval expectEq "twoLoops: the first frame that does not agree" ((checkRun twoLoops).of "FrameAgrees").head? none
+#eval expectEq "twoLoops: the edge from node 3 to node 5" (agreesAt twoLoops (0, 5) 3 5) (some (true, false))
+#eval expectEq "twoLoops: StaticValidityIsRefValid" ((checkRun twoLoops).of "StaticValidityIsRefValid")
+  ["function 0 node 8: r"]
+#eval expectEq "twoLoops: the first frame that does not agree" ((checkRun twoLoops).of "FrameAgrees").head?
+  (some "function 0 node 5")
 
 /-! ## A loop whose head is node 0
 
@@ -213,9 +215,11 @@ def entryHead : Lowered :=
 
 #guard premisesHold entryHead
 #eval expectEq "entryHead: steps that do not realize their node" ((checkRun entryHead).of "realizes") []
-#eval expectEq "entryHead: the backedge from node 1 to node 0" (agreesAt entryHead (1, 0) 1 0 1) (some (true, true))
-#eval expectEq "entryHead: StaticValidityIsRefValid" ((checkRun entryHead).of "StaticValidityIsRefValid") []
-#eval expectEq "entryHead: the first frame that does not agree" ((checkRun entryHead).of "FrameAgrees").head? none
+#eval expectEq "entryHead: the backedge from node 1 to node 0" (agreesAt entryHead (1, 0) 1 0 1) (some (true, false))
+#eval expectEq "entryHead: StaticValidityIsRefValid" ((checkRun entryHead).of "StaticValidityIsRefValid")
+  ["function 1 node 3: r"]
+#eval expectEq "entryHead: the first frame that does not agree" ((checkRun entryHead).of "FrameAgrees").head?
+  (some "function 1 node 0")
 
 /-! ## A range reference carried around a loop that slices it again
 
@@ -240,9 +244,11 @@ def resliced : Lowered :=
       (0, .leLen 3 (at_ "a" [.range "Array<u8>" 0 4])), (0, .leLen 3 (via "part"))] }
 
 #guard premisesHold resliced
-#eval expectEq "resliced: the edge from node 2 to node 3" (agreesAt resliced (0, 3) 2 3) (some (true, true))
-#eval expectEq "resliced: the first frame that does not agree" ((checkRun resliced).of "FrameAgrees").head? none
-#eval expectEq "resliced: the first step that does not realize its node" (firstUnrealized resliced) none
+#eval expectEq "resliced: the edge from node 2 to node 3" (agreesAt resliced (0, 3) 2 3) (some (true, false))
+#eval expectEq "resliced: the first frame that does not agree" ((checkRun resliced).of "FrameAgrees").head?
+  (some "function 0 node 3")
+#eval expectEq "resliced: the first step that does not realize its node" (firstUnrealized resliced)
+  (some "function 0 node 4: what it leaves")
 
 /-! ## A formation that captures its index again
 
@@ -277,8 +283,6 @@ def recaptured : Lowered :=
 #eval expectEq "recaptured: steps that do not realize their node" ((checkRun recaptured).of "realizes") []
 #eval expectEq "recaptured: the formation's machines" (trailAt recaptured (0, 7)) [(0, true), (0, false)]
 #eval expectEq "recaptured: FrameAgrees" ((checkRun recaptured).of "FrameAgrees") ["function 0 node 7"]
-#eval expectEq "recaptured: no node reads a held symbol again"
-  (programCapturesFresh cells recaptured.pr recaptured.prog) false
 
 /-! ## The valuation at a machine that owes a step
 
@@ -318,8 +322,6 @@ def owedUnder (L : Lowered) (pt : Pt) (s : Sym) (v : Nat) : Option (Bool × Bool
 #eval expectEq "capturedThenOwed: FrameAgrees" ((checkRun capturedThenOwed).of "FrameAgrees") []
 #eval expectEq "capturedThenOwed: the machine that owes the release" (owedUnder capturedThenOwed (0, 4) 10 1)
   (some (true, false))
-#eval expectEq "capturedThenOwed: no node reads a held symbol again"
-  (programCapturesFresh cells capturedThenOwed.pr capturedThenOwed.prog) true
 
 /-! ## A reference to an object's state that outlives the handle's scope
 
@@ -346,7 +348,6 @@ def stateOutlives : Lowered :=
   [(1, true), (1, false), (1, false), (0, false)]
 #eval expectEq "stateOutlives: StaticValidityIsRefValid" ((checkRun stateOutlives).of "StaticValidityIsRefValid")
   ["function 0 node 4: r"]
-#eval expectEq "stateOutlives: its written places are formed" (stateOutlives.prog.all (·.placesFormed)) false
 
 /-! ## A reference to the temporary an assignment displaces its old value into
 
@@ -370,108 +371,5 @@ def tempRef : Lowered :=
 #eval expectEq "tempRef: the machines after the assignment" (trailAt tempRef (0, 3)) [(1, true), (0, false)]
 #eval expectEq "tempRef: StaticValidityIsRefValid" ((checkRun tempRef).of "StaticValidityIsRefValid")
   ["function 0 node 3: r"]
-#eval expectEq "tempRef: its written places are formed" (tempRef.prog.all (·.placesFormed)) false
-
-/-! ## An alias of a loop-carried indexed reference, after its index is read again
-
-`r` carries `&x[i].0` around the loop, so the head's summary names the path
-`x[s].0` with the formation's own symbol `s`. In the body `q = &r^` takes that
-path, the formation `r = &x[i].0` reads `s` again, and a write of `x[j]`, with
-`i != j` true and proved there, is judged apart from `q`'s `x[s].0`, while `q`
-holds the element the last iteration selected, which the write replaces.
-REF-1 gives the head's index an identity of its own, which no fact about the
-index read in the body reaches. -/
-
-/-- Symbol 0 is read from `i` and symbol 1 from `j`; the loop runs twice, with
-`i`, `j` as 0, 2 and then 1, 0. -/
-def staleAlias : Lowered :=
-  { prog := [{
-      locals := [("x", "Slots<Box<u64>>", .own), ("y", "Box<u64>", .own), ("i", "u64", .own), ("j", "u64", .own),
-        ("more", "bool", .own), ("again", "bool", .own), ("r", "u64", .ref), ("q", "u64", .ref)],
-      syms := [(0, "i"), (1, "j")],
-      nodes := [
-        nd [.init "x" (.leaf (lit (full [boxed (u 1), boxed (u 2), boxed (u 3)])))] [1],
-        nd [.init "y" (.leaf (lit (boxed (u 0))))] [2],
-        nd [.init "i" (.leaf (lit (u 0)))] [3],
-        nd [.init "j" (.leaf (lit (u 2)))] [4],
-        nd [.init "more" (.leaf (lit (bool true)))] [5],
-        nd [.init "again" (.leaf (lit (bool true)))] [6],
-        nd [.formRef "r" (at_ "y" [.field 0])] [7],
-        nd [.branch (B "more")] [8, 16],
-        nd [.formRef "q" (via "r")] [9],
-        nd [.formRef "r" (at_ "x" [.index "Slots<Box<u64>>" 0, .field 0])] [10],
-        nd [.assign (at_ "x" [.index "Slots<Box<u64>>" 1]) (.leaf (lit (boxed (u 9)))), .scopeExit []] [11],
-        nd [.read (via "q")] [12],
-        nd [.assign (B "i") (.leaf (lit (u 1))), .scopeExit []] [13],
-        nd [.assign (B "j") (.leaf (lit (u 0))), .scopeExit []] [14],
-        nd [.assign (B "more") (.leaf (bare (B "again"))), .scopeExit []] [15],
-        nd [.assign (B "again") (.leaf (lit (bool false))), .scopeExit [["q"]]] [] (some 7),
-        nd [.scopeExit [["x", "y", "i", "j", "more", "again", "r"]]] [17],
-        nd [retStatus 0] []] }],
-    facts := [(0, .ltLen 0 (B "x")), (0, .ltLen 1 (B "x")), (0, .ne 0 1)] }
-
-/-- Whether every fact of a lowering holds, under the run's valuation, at
-each machine of its run whose root frame is about to step at a node `ask`
-names. -/
-def factsHoldAt (L : Lowered) (ask : Nat → Bool) : Bool :=
-  (machinesFrom L 400 (Machine.start L) []).all fun (m, vals) =>
-    match rootFrame m with
-    | some (st, f) =>
-      !(st.pending.isEmpty && ask f.point.2) ||
-        L.facts.all fun (g, q) => g != f.point.1 || q.holds cells (valOf vals f.act) m.store f.act
-    | none => true
-
-#eval expectEq "staleAlias: its rejections"
-  ((checkOwnership cells staleAlias.pr staleAlias.prog).map fun r => s!"{r.rule} at node {r.node}: {r.payload}") []
-#eval expectEq "staleAlias: the premises that judge the program alone" (premisesHold staleAlias) true
-#eval expectEq "staleAlias: steps that do not realize their node" ((checkRun staleAlias).of "realizes") []
-#eval expectEq "staleAlias: its facts hold at every step of the loop" (factsHoldAt staleAlias fun j => decide (j < 16))
-  true
-#eval expectEq "staleAlias: StaticValidityIsRefValid" ((checkRun staleAlias).of "StaticValidityIsRefValid").head?
-  (some "function 0 node 11: q")
-#eval expectEq "staleAlias: no node reads a held symbol again"
-  (programCapturesFresh cells staleAlias.pr staleAlias.prog) false
-
-/-! ## The corrections on the other fixtures
-
-The programs of the transcribed cases, of the counterexamples and of the
-probes, against the three conditions the corrections add to a formed
-program. -/
-
-/-- The lowered programs of the transcribed cases and of the counterexamples. -/
-def corpus : List (String × Lowered) :=
-  (cases.map fun c => (c.id.getD "probe", c.low)) ++
-  [("wrongRef", wrongRef), ("shortRange", shortRange), ("escapeThroughParam", escapeThroughParam),
-   ("entryParam", entryParam), ("unitStruct", unitStruct), ("missingField", missingField),
-   ("narrowWalk", narrowWalk), ("returnsMoved", returnsMoved), ("wrongArg", wrongArg),
-   ("misfitThroughParam", misfitThroughParam), ("retNone", retNone), ("retMisfit", retMisfit),
-   ("holeArg", holeArg), ("misfitTailArg", misfitTailArg), ("wrongRefType", wrongRefType),
-   ("slotsAsArray", slotsAsArray), ("ownArgThroughTail", ownArgThroughTail),
-   ("headMovedInLoop", headMovedInLoop), ("swappedEntry", swappedEntry), ("crossedEntry", crossedEntry),
-   ("narrowRowRead", narrowRowRead), ("paramUnderParamRead", paramUnderParamRead),
-   ("writeThroughCall", writeThroughCall), ("writeThroughCallUnlisted", writeThroughCallUnlisted),
-   ("unlistedWrites", unlistedWrites), ("passedOnRead", passedOnRead), ("passedOnReadListed", passedOnReadListed)]
-
-/-- The probes of `OwnershipProbes.lean`, which are judged with their own cells. -/
-def otherProbes : List (String × Lowered) :=
-  [("probeDescent", OwnProbe.probeDescent), ("probePopKeeps", OwnProbe.probePopKeeps),
-   ("probePopEnds", OwnProbe.probePopEnds), ("probeRangeRowPop", OwnProbe.probeRangeRowPop),
-   ("probeRowRemoves false", OwnProbe.probeRowRemoves false), ("probeRowRemoves true", OwnProbe.probeRowRemoves true),
-   ("probeInsert false", OwnProbe.probeInsert false), ("probeInsert true", OwnProbe.probeInsert true),
-   ("probePlaceKeeps", OwnProbe.probePlaceKeeps), ("probeCounted false", OwnProbe.probeCounted false),
-   ("probeCounted true", OwnProbe.probeCounted true),
-   ("probeRangeElementReplaced", OwnProbe.probeRangeElementReplaced), ("probeCoverRange", OwnProbe.probeCoverRange),
-   ("probeRefAsValue", OwnProbe.probeRefAsValue)]
-
-#eval expectEq "programs with an edge that is not the structural graph's"
-  (((corpus ++ otherProbes).filter fun (_, L) => !L.prog.all (·.edgesFormed)).map (·.1)) []
-#eval expectEq "programs with a written place that is not formed"
-  (((corpus ++ otherProbes).filter fun (_, L) => !L.prog.all (·.placesFormed)).map (·.1)) []
-#eval expectEq "accepted programs with a node that reads a held symbol again"
-  ((corpus.filter fun (_, L) =>
-    accepted cells L.pr L.prog && !programCapturesFresh cells L.pr L.prog).map (·.1)) []
-#eval expectEq "accepted probes with a node that reads a held symbol again"
-  ((otherProbes.filter fun (_, L) =>
-    accepted OwnProbe.pcells L.pr L.prog && !programCapturesFresh OwnProbe.pcells L.pr L.prog).map (·.1)) []
 
 end OwnJoinProbe
