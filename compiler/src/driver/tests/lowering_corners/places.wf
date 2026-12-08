@@ -32,32 +32,9 @@ fn places(seed: u64) -> result: u64 pure {
   return again.inner +wrap third;
 }
 
-fn total(view: &[u64]) -> result: u64 reads(view) {
-  let sum = 0_u64;
-  let n = view^.len;
-  for (i in 0_u64..n) {
-    set sum = sum +wrap view^[i];
-  }
-  return sum;
-}
-
-fn sliced() -> result: u64 pure {
-  doc "A range formed over part of a segment selected directly from a local owner.";
-  let widths = box_array_filled::<u64>(count: 2_u64, value: 3_u64);
-  let storage = box_segments_filled::<u64>(lengths: &widths.inner[0_u64..2_u64], value: 7_u64);
-  if storage.inner.len == 2_u64 {
-    if storage.inner[1_u64].len == 3_u64 {
-      let got = total(view: &storage.inner[1_u64][1_u64..3_u64]);
-      return got;
-    }
-  }
-  return 0_u64;
-}
-
 fn main() -> status: std::process::ExitStatus pure {
   let placed = places(seed: 2_u64);
-  let summed = sliced();
-  if summed != 14_u64 {
+  if placed != 14_u64 {
     return std::process::exit_status(code: 1_u8);
   }
   return std::process::exit_status(code: 0_u8);

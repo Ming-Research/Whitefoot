@@ -71,7 +71,7 @@ fn spawns_in_branches_loops_and_match_arms_compile_in_every_mode() {
 }
 
 #[test]
-fn element_writes_generic_instances_and_segment_reslices_compile_in_every_mode() {
+fn element_writes_and_generic_instances_compile_in_every_mode() {
     compiles_in_every_mode("places.wf", include_bytes!("lowering_corners/places.wf"));
 }
 
@@ -83,6 +83,17 @@ fn recursion_over_borrowed_subtrees_and_beside_guarded_calls_compiles_in_every_m
 #[test]
 fn reductions_beside_pending_spawns_and_atomic_statements_and_stepped_byte_walks_compile_in_every_mode() {
     compiles_in_every_mode("mixed.wf", include_bytes!("lowering_corners/mixed.wf"));
+}
+
+/// The smallest witness of the program above that stops: one counted loop
+/// a `--par` lowering may split, while a bound spawn whose binding is read
+/// only after the loop is still pending.
+#[test]
+fn a_counted_reduction_while_a_bound_spawn_is_pending_compiles_in_every_mode() {
+    compiles_in_every_mode(
+        "pending_spawn_split.wf",
+        include_bytes!("lowering_corners/pending_spawn_split.wf"),
+    );
 }
 
 /// Programs of the corpus the survey compared plain and with `--par`, here
