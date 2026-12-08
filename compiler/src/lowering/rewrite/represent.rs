@@ -354,6 +354,8 @@ pub(crate) fn represent<'c>(
         blocks: Vec::new(),
         block_calls: Vec::new(),
         outlined_families: layout.chunks.iter().map(|chunk| chunk.indexed.clone()).collect(),
+        exits: std::mem::take(&mut layout.exits),
+        carried: HashMap::new(),
     };
     let entered = match chunk {
         Some(chunk) => {
@@ -371,6 +373,10 @@ pub(crate) fn represent<'c>(
         representation.type_holder_parameters(Some(block))?;
         let state = entry_states[block].take().unwrap_or_default();
         representation.block(block, state)?;
+    }
+    // Each exit's edge comes after the block its releases are in.
+    if !representation.carried.is_empty() {
+        return Err(RewriteFailure::malformed());
     }
     // [PAR-2] the leaf's block copies, after the captures are rebuilt.
     if let Some(chunk) = chunk.filter(|_| !entered.is_empty()) {
@@ -570,6 +576,9 @@ struct Representation<'f, 'c> {
     /// The indexed families of each chunk outlined from the function, by
     /// the chunk numbers its placeholders name.
     outlined_families: Vec<Vec<OutlinedFamily>>,
+    /// [`Layout::exits`], and the releases each of those edges is given.
+    exits: HashMap<IrBlockId, IrBlockId>,
+    carried: HashMap<IrBlockId, Vec<IrDrop>>,
 }
 
 /// A guarded call whose guard function is not synthesized yet: its call
@@ -2474,6 +2483,14 @@ impl Representation<'_, '_> {
             return Err(RewriteFailure::malformed());
         }
         self.function.blocks[block].instructions = rewritten;
+        let id = IrBlockId::from_index(block).ok_or(RewriteFailure::malformed())?;
+        if let Some(mut carried) = self.carried.remove(&id) {
+            carried.append(&mut edge_drops);
+            edge_drops = carried;
+        }
+        if let Some(edge) = self.exits.get(&id) {
+            self.carried.entry(*edge).or_default().append(&mut edge_drops);
+        }
         if !edge_drops.is_empty() {
             match &mut self.function.blocks[block].terminator {
                 IrTerminator::Jump { drops, .. } | IrTerminator::Return { drops, .. } => {

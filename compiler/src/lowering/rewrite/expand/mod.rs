@@ -115,6 +115,12 @@ pub(crate) struct Layout {
     /// The blocks the expansions added, which today's lowering enters with
     /// no parameter for each binding in scope, as it enters a join.
     pub(crate) added: std::collections::HashSet<IrBlockId>,
+    /// The block whose edge performs the releases of each exit that leaves
+    /// an atomic statement through a lazily taken group's test, by the
+    /// block the releases are in: today's lowering finds their places before
+    /// it gives up the statement's groups, and releases them on the exit's
+    /// edge.
+    pub(crate) exits: HashMap<IrBlockId, IrBlockId>,
 }
 
 /// The records today's lowering numbers for one borrow of the entries a key
@@ -248,6 +254,7 @@ pub(crate) fn expand(
         ledgers,
         callbacks,
         held_entries,
+        exits,
     } = atomic::atomics(function, context, &regions, &statements, &mut placement, &split)?;
     probe::probes(function, checked, &statements, &mut placement)?;
     let added = (original..function.blocks.len())
@@ -271,6 +278,7 @@ pub(crate) fn expand(
             guards: Vec::new(),
             held_entries,
             added,
+            exits,
         },
         updates: Vec::new(),
     };

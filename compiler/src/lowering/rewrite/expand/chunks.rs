@@ -855,6 +855,14 @@ fn outline_one(
             chunk_layout.ledgers.push(ledger);
         }
     }
+    // An exit of an atomic statement in the loop goes with it.
+    for (releases, edge) in std::mem::take(&mut layout.exits) {
+        if position.contains_key(&releases) && position.contains_key(&edge) {
+            chunk_layout.exits.insert(renumber(releases)?, renumber(edge)?);
+        } else {
+            layout.exits.insert(releases, edge);
+        }
+    }
     for counted in &layout.counted {
         if counted.blocks.start >= range.start && counted.blocks.end <= range.end {
             let (lower, upper) = if counted.continuation == exit {
@@ -1048,6 +1056,10 @@ pub(super) fn remove_blocks(
         counted.continuation = renumber(counted.continuation)?;
     }
     layout.added = layout.added.iter().filter_map(|block| renumber(*block).ok()).collect();
+    layout.exits = std::mem::take(&mut layout.exits)
+        .into_iter()
+        .map(|(releases, edge)| Ok((renumber(releases)?, renumber(edge)?)))
+        .collect::<Result<_, RewriteFailure>>()?;
     // An atomic statement's ledger keeps its blocks, unless it was in what
     // went.
     let lost = std::cell::Cell::new(false);

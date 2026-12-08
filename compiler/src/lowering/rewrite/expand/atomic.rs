@@ -95,6 +95,7 @@ pub(super) fn atomics(
             records,
             callbacks: &mut gathered.callbacks,
             held_entries: &mut gathered.held_entries,
+            exits: &mut gathered.exits,
             split,
         };
         let ledger = expansion.atomic(region)?;
@@ -233,6 +234,9 @@ pub(super) struct Atomics {
     pub(super) callbacks: Vec<Callback>,
     /// The records of each borrow of a key set's entries in a held map.
     pub(super) held_entries: HashMap<IrValueId, HeldEntries>,
+    /// The block that ends each exit whose giving up of a lazily taken
+    /// group split its block, by the block its releases are in.
+    pub(super) exits: HashMap<IrBlockId, IrBlockId>,
 }
 
 /// One target, by the hold that gives its holder root the state.
@@ -304,6 +308,9 @@ struct Expansion<'f, 'c, 'a> {
     records: u32,
     callbacks: &'f mut Vec<Callback>,
     held_entries: &'f mut HashMap<IrValueId, HeldEntries>,
+    /// The block that ends each exit whose block a group's release split,
+    /// by the block its releases are in.
+    exits: &'f mut HashMap<IrBlockId, IrBlockId>,
     /// The counted loops the function's range splits outline.
     split: &'f [IrRegionId],
 }
@@ -1025,7 +1032,13 @@ impl<'a> Expansion<'_, '_, 'a> {
             .unwrap_or(body.instructions.len());
         let mut cursor = Cursor { block, at };
         let next = self.next_region(inner);
-        self.leave(statement, &mut cursor, false, next, blocks)
+        self.leave(statement, &mut cursor, false, next, blocks)?;
+        // A lazily taken group's test split the block: the releases stay
+        // before it and their edge ends the block it went on in.
+        if cursor.block != block {
+            self.exits.insert(block, cursor.block);
+        }
+        Ok(())
     }
 
     /// Gives up every group, last first, ends the snapshot and releases the
