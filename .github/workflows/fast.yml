@@ -723,7 +723,7 @@ jobs:
           path: ${{ runner.temp }}/junit
           if-no-files-found: ignore
 
-  # The Lean models of the specification and their proofs, by name: the five
+  # The Lean models of the specification and their proofs, by name: the six
   # stages of proof.yml, from .github/proof-check.sh, on the commit named, as
   # its `proof/` holds them (an earlier commit of a branch may be named to see
   # what its `proof/` does). The job has the checkout's own `.github`, whose

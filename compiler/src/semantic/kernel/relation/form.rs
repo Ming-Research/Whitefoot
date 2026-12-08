@@ -3,11 +3,13 @@
 //!
 //! The walk is the same for every site: the syntax decides the shape, and
 //! the environment answers only what a name denotes, which version of the
-//! state a read takes, and the types below it. A form some site's
-//! environment cannot bind is refused as not in the environment; no site
-//! keeps a list of the shapes it admits.
+//! state a read takes, the types below it, and the binder a type invariant
+//! reads. A form some site's environment cannot bind is refused as not in
+//! the environment; no site keeps a list of the shapes it admits. Each
+//! refusal names how the form fails a condition of [REL-5], at the smallest
+//! node that fails it.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::syntax::NodeId;
 use crate::syntax::terminal::{FixedTerminal, TerminalPredicate};
@@ -32,32 +34,57 @@ pub(crate) trait Env {
     /// The version a read of `root` takes, written with `entry(..)` or not;
     /// `None` where the environment has no such version.
     fn version(&self, root: &Root, entry: bool) -> Option<Version>;
+    /// The root a relation at this place must read: a type invariant's
+    /// binder [REL-5].
+    fn binder(&self) -> Option<Root>;
     /// The declaration a range binder declares.
     fn binder_declaration(&self, binder: NodeId) -> Option<DeclarationId>;
     /// The declaration a place base uses, where it uses one.
     fn used_declaration(&self, pbase: NodeId) -> Option<DeclarationId>;
     /// What a place base names, other than a range binder.
-    fn name(&self, place: NodeId, pbase: NodeId) -> Result<Name, Refusal>;
+    fn name(&self, place: NodeId, pbase: NodeId) -> Result<Name, Unanswered>;
     /// A numeric literal's value and type; a generic numeric identity at a
     /// symbolic instance has its type parameter's type.
-    fn literal(&self, atom: NodeId, token: usize) -> Result<Literal, Refusal>;
+    fn literal(&self, atom: NodeId, token: usize) -> Result<Literal, Unanswered>;
     /// One step below `selected`: the suffix `suffix`, followed by `next`.
     fn step(
         &self,
         selected: Selected,
         suffix: NodeId,
         next: Option<NodeId>,
-    ) -> Result<StepForm, Refusal>;
-    /// The parts value equality compares in a value of `ty`.
+    ) -> Result<StepForm, Unanswered>;
+    /// The parts value equality compares in a value of `ty`, or
+    /// [`Parts::Opaque`] where `ty` is not an equality type [OP-16].
     fn parts(&self, ty: CheckedType) -> Parts;
     /// The number of the variant `variant` names in `ty`.
-    fn variant(&self, ty: CheckedType, variant: NodeId) -> Result<u32, Refusal>;
+    fn variant(&self, ty: CheckedType, variant: NodeId) -> Result<u32, Unanswered>;
     /// What a call in a relation denotes, over operands of the formed types
     /// `operands`: the row the active judgment selects from them [OP-2].
-    fn call(&self, call: NodeId, operands: &[CheckedType]) -> Result<CallForm, Refusal>;
+    fn call(&self, call: NodeId, operands: &[CheckedType]) -> Result<CallForm, Unanswered>;
     /// What an infix operator other than a comparison or an exact `+`, `-`
     /// or `*` denotes over operands of the formed types `operands`.
-    fn infix(&self, operator: NodeId, operands: &[CheckedType]) -> Result<CallForm, Refusal>;
+    fn infix(&self, operator: NodeId, operands: &[CheckedType]) -> Result<CallForm, Unanswered>;
+}
+
+/// Why an environment gives no answer.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Unanswered {
+    /// The written form fails a condition of [REL-5].
+    Refused(Refusal),
+    /// A rule the draft defines before REL-5 rejects the form at this node
+    /// [DIAG-4].
+    Preceded(&'static str),
+    /// A compiler limit, never a source verdict.
+    Unsupported(Limit),
+    /// The environment's own state broke an invariant: a compiler failure,
+    /// never a source verdict.
+    Malformed,
+}
+
+impl From<Refusal> for Unanswered {
+    fn from(reason: Refusal) -> Self {
+        Self::Refused(reason)
+    }
 }
 
 /// A numeric literal.
@@ -119,7 +146,10 @@ pub(crate) enum Parts {
     /// Each variant's number and payload fields.
     Enum(Vec<(u32, Vec<(u32, CheckedType)>)>),
     Array(u64, CheckedType),
-    /// A value with no value equality.
+    /// A value of an equality type whose parts no finite list gives, such as
+    /// an array whose length is a symbolic const: a compiler limit.
+    Unlisted,
+    /// A value of a type that is not an equality type [OP-16].
     Opaque,
 }
 
@@ -154,8 +184,19 @@ pub(crate) fn form(node: NodeId, env: &dyn Env) -> Result<Formed<Read>, Formatio
         domain: env.domain_side(),
         defines: Vec::new(),
         in_range_relation: false,
+        variants: Variants::default(),
+        binder: env.binder(),
+        binder_read: false,
     };
-    former.formed(node).map_err(|failure| failure.at(env.tree(), node))
+    let formed = former
+        .formed(node)
+        .map_err(|failure| failure.at(env.tree(), node))?;
+    // [REL-5] condition 4: a type invariant's relation reads its binder, as
+    // written: a read multiplied by zero is still read.
+    if former.binder.is_some() && !former.binder_read {
+        return Err(Failure::refused(node, Refusal::BinderUnread).at(env.tree(), node));
+    }
+    Ok(formed)
 }
 
 /// A failure before its node is known: the node it arose at, if any.
@@ -166,6 +207,7 @@ struct Failure {
 
 enum FailureKind {
     Refused(Refusal),
+    Preceded(&'static str),
     Unsupported(Limit),
     Malformed,
 }
@@ -175,6 +217,12 @@ impl Failure {
         Self {
             node: Some(node),
             kind: FailureKind::Refused(reason),
+        }
+    }
+    fn preceded(node: NodeId, rule: &'static str) -> Self {
+        Self {
+            node: Some(node),
+            kind: FailureKind::Preceded(rule),
         }
     }
     fn unsupported(node: NodeId, limit: Limit) -> Self {
@@ -189,6 +237,18 @@ impl Failure {
             kind: FailureKind::Malformed,
         }
     }
+    /// The environment's answer at `node` that gave no value.
+    fn unanswered(node: NodeId, answer: Unanswered) -> Self {
+        Self {
+            node: Some(node),
+            kind: match answer {
+                Unanswered::Refused(reason) => FailureKind::Refused(reason),
+                Unanswered::Preceded(rule) => FailureKind::Preceded(rule),
+                Unanswered::Unsupported(limit) => FailureKind::Unsupported(limit),
+                Unanswered::Malformed => FailureKind::Malformed,
+            },
+        }
+    }
     fn at(self, tree: &SyntaxView<'_>, fallback: NodeId) -> FormationFailure {
         let node = tree
             .path(self.node.unwrap_or(fallback))
@@ -199,6 +259,7 @@ impl Failure {
             });
         match self.kind {
             FailureKind::Refused(reason) => FormationFailure::Refused { node, reason },
+            FailureKind::Preceded(rule) => FormationFailure::Preceded { node, rule },
             FailureKind::Unsupported(limit) => FormationFailure::Unsupported { node, limit },
             FailureKind::Malformed => FormationFailure::Malformed { node },
         }
@@ -254,6 +315,46 @@ struct Part {
     guards: Vec<Relation<Read>>,
 }
 
+/// The variants a range relation requires and excludes [REL-5] condition 5,
+/// each keyed by its read up to the value with variants, so two keys are one
+/// exactly where they are written identically after formation.
+#[derive(Clone, Default)]
+struct Variants {
+    required: BTreeMap<Read, BTreeSet<u32>>,
+    excluded: BTreeMap<Read, BTreeSet<u32>>,
+}
+
+impl Variants {
+    fn require(&mut self, key: Read, variant: u32) {
+        self.required.entry(key).or_default().insert(variant);
+    }
+
+    fn exclude(&mut self, key: Read, variant: u32) {
+        self.excluded.entry(key).or_default().insert(variant);
+    }
+
+    fn extend(&mut self, other: Self) {
+        for (key, variants) in other.required {
+            self.required.entry(key).or_default().extend(variants);
+        }
+        for (key, variants) in other.excluded {
+            self.excluded.entry(key).or_default().extend(variants);
+        }
+    }
+
+    /// Whether some key is required to hold two variants, or a variant it
+    /// is also excluded from.
+    fn conflict(&self) -> bool {
+        self.required.iter().any(|(key, required)| {
+            required.len() > 1
+                || self
+                    .excluded
+                    .get(key)
+                    .is_some_and(|excluded| !excluded.is_disjoint(required))
+        })
+    }
+}
+
 struct Former<'env> {
     env: &'env dyn Env,
     /// Each range binder's position, and the integer type its range gives it.
@@ -263,6 +364,13 @@ struct Former<'env> {
     defines: Vec<NodeId>,
     /// Whether a range clause's guard or conclusion is being formed.
     in_range_relation: bool,
+    /// The variants the range relation being formed requires and excludes:
+    /// each payload selection it writes, and a guard's variant atom.
+    variants: Variants,
+    /// A type invariant's binder, and whether a read the relation writes
+    /// begins at it [REL-5] condition 4.
+    binder: Option<Root>,
+    binder_read: bool,
 }
 
 impl Former<'_> {
@@ -284,7 +392,8 @@ impl Former<'_> {
                 Ok(Formed::Plain(self.comparison_node(node)?))
             }
             Production::InvariantStmt => Ok(Formed::Plain(self.comparison_node(node)?)),
-            _ => Err(Failure::refused(node, Refusal::NoSiteAdmits)),
+            // Formation is asked only at the five places' nodes.
+            _ => Err(Failure::malformed(node)),
         }
     }
 
@@ -391,7 +500,7 @@ impl Former<'_> {
                 let tag = projected(read, Step::Tag);
                 self.compare(node, &Sum::term(tag), Written::Equal, &true_tag())
             }
-            _ => Err(Failure::refused(node, Refusal::NonAffine)),
+            _ => Err(Failure::refused(node, Refusal::NotARelation)),
         }
     }
 
@@ -411,24 +520,26 @@ impl Former<'_> {
     }
 
     /// `P unchanged`: the whole selection's read at the exit equals the one
-    /// at the entry.
+    /// at the entry. A selection with no second version, such as a value
+    /// that is no read or a read the place gives one version, fails
+    /// [REL-5] condition 2.
     fn unchanged(&mut self, node: NodeId, expression: NodeId) -> Formation<Relation<Read>> {
         let place = self.sole_place(expression)?;
         let Some(place) = place else {
-            return Err(Failure::refused(node, Refusal::NoSiteAdmits));
+            return Err(Failure::refused(node, Refusal::NoTwoVersions));
         };
         let exit = match self.place(place, &[])? {
             Value::Place(read, _) => read,
             Value::Integer(sum, _) => match sum.as_single_term() {
                 Some(read) => read,
-                None => return Err(Failure::refused(node, Refusal::NoSiteAdmits)),
+                None => return Err(Failure::refused(node, Refusal::NoTwoVersions)),
             },
-            _ => return Err(Failure::refused(node, Refusal::NoSiteAdmits)),
+            Value::Relation(_) => return Err(Failure::refused(node, Refusal::NoTwoVersions)),
         };
         let version = self
             .env
             .version(&exit.root, true)
-            .ok_or_else(|| Failure::refused(node, Refusal::Unbound))?;
+            .ok_or_else(|| Failure::refused(node, Refusal::NoTwoVersions))?;
         let exit = projected(exit, Step::WholeSelection);
         let mut entry = exit.clone();
         entry.version = version;
@@ -484,6 +595,10 @@ impl Former<'_> {
             self.binders.insert(declaration, (position, ty));
             binders.push((self.linear(binder, &start)?, self.linear(binder, &end)?));
         }
+        // [REL-5] condition 5: one or two bound variables.
+        if binders.len() > 2 {
+            return Err(Failure::refused(clause, Refusal::ManyBinders));
+        }
         let colon = self
             .tree()
             .direct_token_with(clause, TerminalPredicate::Fixed(FixedTerminal::Colon))?
@@ -492,13 +607,28 @@ impl Former<'_> {
             .map_err(|_| Failure::malformed(clause))?;
         let mut guards = Vec::new();
         let mut conclusions = Vec::new();
+        let mut guarded = Variants::default();
+        let mut concluded = Vec::new();
         for relation in self.tree().children_with(clause, Production::RangeRelation)? {
             let is_guard = self.tree().byte_range(relation)?.0 < colon_start;
-            let formed = self.range_relation(relation, is_guard)?;
+            let (formed, variants) = self.range_relation(relation, is_guard)?;
             if is_guard {
                 guards.extend(formed);
+                guarded.extend(variants);
             } else {
                 conclusions.extend(formed);
+                concluded.push((relation, variants));
+            }
+        }
+        // [REL-5] condition 5: a conclusion requires the variants its own
+        // reads and its guards' reads select and each guard `e is V`, and
+        // excludes each guard `e is not V`; none requires two variants at
+        // one key or one its guards exclude.
+        for (relation, variants) in concluded {
+            let mut required = guarded.clone();
+            required.extend(variants);
+            if required.conflict() {
+                return Err(Failure::refused(relation, Refusal::ConflictingVariants));
             }
         }
         Ok(RangeClause {
@@ -509,16 +639,19 @@ impl Former<'_> {
     }
 
     /// One `range_relation`: a comparison, whose value equality yields one
-    /// conclusion per part [RANGE-1], a variant relation, or `unchanged`.
+    /// conclusion per part [RANGE-1], a variant relation, or `unchanged`;
+    /// and the variants it requires and excludes.
     fn range_relation(
         &mut self,
         node: NodeId,
         is_guard: bool,
-    ) -> Formation<Vec<Relation<Read>>> {
+    ) -> Formation<(Vec<Relation<Read>>, Variants)> {
         self.in_range_relation = true;
+        self.variants = Variants::default();
         let formed = self.range_relation_parts(node, is_guard);
         self.in_range_relation = false;
-        formed
+        let variants = std::mem::take(&mut self.variants);
+        Ok((formed?, variants))
     }
 
     fn range_relation_parts(
@@ -533,7 +666,15 @@ impl Former<'_> {
                 .ok_or(SyntaxViewFailure::InvalidCanonicalTree)?;
             let value = self.expression(expression)?;
             let negated = self.tree().has_fixed(variant, FixedTerminal::Not)?;
-            return Ok(vec![self.variant_relation(node, value, variant, negated)?]);
+            let (relation, key, number) = self.variant_relation(node, value, variant, negated)?;
+            if is_guard {
+                if negated {
+                    self.variants.exclude(key, number);
+                } else {
+                    self.variants.require(key, number);
+                }
+            }
+            return Ok(vec![relation]);
         }
         if self.tree().has_fixed(node, FixedTerminal::Unchanged)? {
             let expression = self
@@ -550,23 +691,26 @@ impl Former<'_> {
         Ok(parts.into_iter().map(|part| part.relation).collect())
     }
 
+    /// `e is V` or `e is not V`, with the read of `e` and V's number. Its
+    /// operand is a read whose type has variants, V one of them [REL-5]
+    /// condition 2.
     fn variant_relation(
         &mut self,
         node: NodeId,
         value: Value,
         variant: NodeId,
         negated: bool,
-    ) -> Formation<Relation<Read>> {
+    ) -> Formation<(Relation<Read>, Read, u32)> {
         let (read, ty) = match value {
             Value::Place(read, ty) => (read, ty),
-            _ => return Err(Failure::refused(node, Refusal::NoSiteAdmits)),
+            _ => return Err(Failure::refused(node, Refusal::NotAVariant)),
         };
         let number = self
             .env
             .variant(ty, variant)
-            .map_err(|reason| Failure::refused(node, reason))?;
-        let tag = projected(read, Step::Tag);
-        self.compare(
+            .map_err(|answer| Failure::unanswered(node, answer))?;
+        let tag = projected(read.clone(), Step::Tag);
+        let relation = self.compare(
             node,
             &Sum::term(tag),
             if negated {
@@ -575,7 +719,8 @@ impl Former<'_> {
                 Written::Equal
             },
             &Sum::constant(Exact::from(i128::from(number))),
-        )
+        )?;
+        Ok((relation, read, number))
     }
 
     /// `left written right`: an integer comparison, or a value equality's
@@ -594,16 +739,10 @@ impl Former<'_> {
             }]),
             (left, right) => {
                 // Value equality and its complement are the relations
-                // between non-integer values [OP-16]; no row orders them.
+                // between non-integer values [OP-16]; a comparison orders
+                // affine integer expressions alone [REL-1].
                 if !matches!(written, Written::Equal | Written::NotEqual) {
-                    return Err(Failure::refused(node, Refusal::NoSiteAdmits));
-                }
-                // In a range clause each part holds where its own reads are
-                // defined [RANGE-1], so the payload reads under a negated
-                // equality would narrow where it is claimed; no reading of
-                // it is stated, and no site writes it there.
-                if written == Written::NotEqual && self.in_range_relation {
-                    return Err(Failure::refused(node, Refusal::NoSiteAdmits));
+                    return Err(Failure::refused(node, Refusal::NotAnInteger));
                 }
                 let parts = match (&left, &right) {
                     // A Bool formed as a relation has no tag to read, so two
@@ -626,10 +765,19 @@ impl Former<'_> {
                         self.equality(node, left, right, ty, &[], &mut expansion)?;
                         expansion.parts
                     }
-                    _ => return Err(Failure::refused(node, Refusal::NoSiteAdmits)),
+                    // Two integers compared above.
+                    _ => return Err(Failure::malformed(node)),
                 };
                 if written == Written::Equal {
                     return Ok(parts);
+                }
+                // A range conclusion holds where the reads it depends on are
+                // defined [REL-4], and a payload part's reads, inside the
+                // equality `!=` complements, are not among them; this
+                // formation's payload reads carry their own definedness, so
+                // it states such a disequality in a plain relation alone.
+                if self.in_range_relation && parts.iter().any(|part| !part.guards.is_empty()) {
+                    return Err(Failure::unsupported(node, Limit::RangePayloadDisequality));
                 }
                 // In a plain relation `!=` is the exact complement of the
                 // whole equality, one relation however many parts it has.
@@ -716,7 +864,8 @@ impl Former<'_> {
                     }
                 }
             }
-            Parts::Opaque => return Err(Failure::refused(node, Refusal::NoSiteAdmits)),
+            Parts::Unlisted => return Err(Failure::unsupported(node, Limit::EqualityParts)),
+            Parts::Opaque => return Err(Failure::refused(node, Refusal::NotAnEqualityType)),
         }
         if aggregate {
             expansion.within.pop();
@@ -724,11 +873,13 @@ impl Former<'_> {
         Ok(())
     }
 
+    /// An integer part of a value equality's side; a truth value there
+    /// leaves the two sides of different types.
     fn integer_of(&self, node: NodeId, value: Value) -> Formation<Sum<Read>> {
         match value {
             Value::Integer(sum, _) => Ok(sum),
             Value::Place(read, _) => Ok(Sum::term(read)),
-            Value::Relation(_) => Err(Failure::refused(node, Refusal::NoSiteAdmits)),
+            Value::Relation(_) => Err(Failure::refused(node, Refusal::NotAnEqualityType)),
         }
     }
 
@@ -779,11 +930,12 @@ impl Former<'_> {
         ))
     }
 
-    /// The read of a non-integer side of a value equality.
+    /// The read of a non-integer side of a value equality; a side of
+    /// another kind is of another type.
     fn place_read(&self, node: NodeId, value: &Value) -> Formation<Read> {
         match value {
             Value::Place(read, _) => Ok(read.clone()),
-            _ => Err(Failure::refused(node, Refusal::NoSiteAdmits)),
+            _ => Err(Failure::refused(node, Refusal::NotAnEqualityType)),
         }
     }
 
@@ -824,7 +976,7 @@ impl Former<'_> {
     ) -> Formation<(Sum<Read>, CheckedType)> {
         match value {
             Value::Integer(sum, ty) => Ok((sum, ty)),
-            _ => Err(Failure::refused(node, Refusal::NonAffine)),
+            _ => Err(Failure::refused(node, Refusal::NotAnInteger)),
         }
     }
 
@@ -839,12 +991,7 @@ impl Former<'_> {
                 let (left, ty) = self.integer_value(node, left)?;
                 let right = self.factor(*right)?;
                 let (right, _) = self.integer_value(node, right)?;
-                let product = match (left.as_constant(), right.as_constant()) {
-                    (Some(scale), _) => right.scaled(scale),
-                    (_, Some(scale)) => left.scaled(scale),
-                    (None, None) => return Err(Failure::refused(node, Refusal::NonAffine)),
-                };
-                Ok(Value::Integer(product, ty))
+                Ok(Value::Integer(product(node, &left, &right)?, ty))
             }
             _ => Err(SyntaxViewFailure::InvalidCanonicalTree.into()),
         }
@@ -876,7 +1023,7 @@ impl Former<'_> {
             return match self
                 .env
                 .literal(node, literal)
-                .map_err(|reason| Failure::refused(node, reason))?
+                .map_err(|answer| Failure::unanswered(node, answer))?
             {
                 Literal::Integer(value, ty) => {
                     Ok(Value::Integer(Sum::constant(Exact::from(value)), ty))
@@ -887,11 +1034,12 @@ impl Former<'_> {
                 )),
             };
         }
+        // A relation moves and borrows nothing [REL-2].
         if self.tree().has_fixed(node, FixedTerminal::Move)? {
-            return Err(Failure::refused(node, Refusal::NoSiteAdmits));
+            return Err(Failure::refused(node, Refusal::NotAValue));
         }
         let Some(place) = self.tree().first_child_with(node, Production::Place)? else {
-            return Err(Failure::refused(node, Refusal::NonAffine));
+            return Err(Failure::refused(node, Refusal::NotAValue));
         };
         self.place(place, &[])
     }
@@ -910,7 +1058,7 @@ impl Former<'_> {
         let form = self
             .env
             .call(node, &types)
-            .map_err(|reason| Failure::refused(node, reason))?;
+            .map_err(|answer| Failure::unanswered(node, answer))?;
         self.applied(node, form, operands)
     }
 
@@ -925,7 +1073,7 @@ impl Former<'_> {
         let form = self
             .env
             .infix(operator, &types)
-            .map_err(|reason| Failure::refused(node, reason))?;
+            .map_err(|answer| Failure::unanswered(node, answer))?;
         self.applied(node, form, operands)
     }
 
@@ -990,7 +1138,8 @@ impl Former<'_> {
                 terms: vec![(read, 1)],
                 constant: 0,
             }),
-            Value::Relation(_) => Err(Failure::refused(node, Refusal::NonAffine)),
+            // A truth value is no operand of a row [REL-2].
+            Value::Relation(_) => Err(Failure::refused(node, Refusal::NotAValue)),
         }
     }
 
@@ -1004,11 +1153,24 @@ impl Former<'_> {
         let entry = self.tree().has_fixed(pbase, FixedTerminal::Entry)?;
         let mut suffixes = self.tree().children_with(place, Production::Psuffix)?;
         suffixes.extend_from_slice(following);
+        // A version the environment does not give: an entry version has two
+        // versions to choose from or none [REL-5] condition 2, refused at the
+        // entry former, and any other read begins at a root the place does
+        // not admit.
+        let (unbound, at) = if entry {
+            (Refusal::NoTwoVersions, pbase)
+        } else {
+            (Refusal::UnboundRoot, place)
+        };
         if let Some(declaration) = self.env.used_declaration(pbase)
             && let Some(&(position, ty)) = self.binders.get(&declaration)
         {
-            if !suffixes.is_empty() || entry {
-                return Err(Failure::refused(place, Refusal::NoSiteAdmits));
+            // A bound variable is an integer with one version.
+            if entry {
+                return Err(Failure::refused(pbase, Refusal::NoTwoVersions));
+            }
+            if !suffixes.is_empty() {
+                return Err(Failure::refused(place, Refusal::NoSuchStep));
             }
             let read = Read {
                 root: Root::Bound(position),
@@ -1021,18 +1183,19 @@ impl Former<'_> {
         match self
             .env
             .name(place, pbase)
-            .map_err(|reason| Failure::refused(place, reason))?
+            .map_err(|answer| Failure::unanswered(place, answer))?
         {
             Name::Integer { value, ty } => {
                 if !suffixes.is_empty() {
-                    return Err(Failure::refused(place, Refusal::NoSiteAdmits));
+                    return Err(Failure::refused(place, Refusal::NoSuchStep));
                 }
                 let mut sum = Sum::constant(value.constant.clone());
                 for (root, coefficient) in &value.terms {
+                    self.binder_read |= self.binder.as_ref() == Some(root);
                     let version = self
                         .env
                         .version(root, entry)
-                        .ok_or_else(|| Failure::refused(place, Refusal::Unbound))?;
+                        .ok_or_else(|| Failure::refused(at, unbound))?;
                     let read = Read {
                         root: root.clone(),
                         steps: Vec::new(),
@@ -1053,10 +1216,11 @@ impl Former<'_> {
                 value
             }
             Name::Value { root, selected } => {
+                self.binder_read |= self.binder.as_ref() == Some(&root);
                 let version = self
                     .env
                     .version(&root, entry)
-                    .ok_or_else(|| Failure::refused(place, Refusal::Unbound))?;
+                    .ok_or_else(|| Failure::refused(at, unbound))?;
                 let read = Read {
                     root,
                     steps: Vec::new(),
@@ -1068,7 +1232,8 @@ impl Former<'_> {
         }
     }
 
-    /// A `define`'s expression, substituted where it is named.
+    /// A `define`'s expression, substituted where it is named. Steps written
+    /// after a definition apply only to one that is a read [REL-2].
     fn define(&mut self, expression: NodeId, suffixes: &[NodeId]) -> Formation<Value> {
         match self.tree().production(expression)? {
             Production::AffineExpr => {
@@ -1077,13 +1242,13 @@ impl Former<'_> {
                 }
                 match self.sole_place(expression)? {
                     Some(place) => self.place(place, suffixes),
-                    None => Err(Failure::refused(expression, Refusal::NoSiteAdmits)),
+                    None => Err(Failure::refused(expression, Refusal::NoSuchStep)),
                 }
             }
             Production::Expr => {
                 if let Some(tail) = self.tree().first_child_with(expression, Production::InfixTail)? {
                     if !suffixes.is_empty() {
-                        return Err(Failure::refused(expression, Refusal::NoSiteAdmits));
+                        return Err(Failure::refused(expression, Refusal::NoSuchStep));
                     }
                     return self.infix(expression, tail);
                 }
@@ -1093,18 +1258,20 @@ impl Former<'_> {
                         if suffixes.is_empty() {
                             return self.atom(child);
                         }
+                        if self.tree().has_fixed(child, FixedTerminal::Move)? {
+                            return Err(Failure::refused(expression, Refusal::NotAValue));
+                        }
                         match self.tree().first_child_with(child, Production::Place)? {
-                            Some(place) if !self.tree().has_fixed(child, FixedTerminal::Move)? => {
-                                self.place(place, suffixes)
-                            }
-                            _ => Err(Failure::refused(expression, Refusal::NoSiteAdmits)),
+                            Some(place) => self.place(place, suffixes),
+                            None => Err(Failure::refused(expression, Refusal::NoSuchStep)),
                         }
                     }
                     Production::Call if suffixes.is_empty() => self.call(child),
-                    _ => Err(Failure::refused(expression, Refusal::NonAffine)),
+                    Production::Call => Err(Failure::refused(expression, Refusal::NoSuchStep)),
+                    _ => Err(Failure::refused(expression, Refusal::NotAValue)),
                 }
             }
-            _ => Err(Failure::refused(expression, Refusal::NonAffine)),
+            _ => Err(Failure::refused(expression, Refusal::NotAValue)),
         }
     }
 
@@ -1148,11 +1315,7 @@ impl Former<'_> {
                 sum.add_scaled(&right, &sign);
                 sum
             }
-            None => match (left.as_constant(), right.as_constant()) {
-                (Some(scale), _) => right.scaled(scale),
-                (_, Some(scale)) => left.scaled(scale),
-                (None, None) => return Err(Failure::refused(expression, Refusal::NonAffine)),
-            },
+            None => product(expression, &left, &right)?,
         };
         Ok(Value::Integer(sum, ty))
     }
@@ -1170,8 +1333,9 @@ impl Former<'_> {
             let suffix = suffixes[position];
             let next = suffixes.get(position + 1).copied();
             let offset = match self.tree().place_suffix(suffix)? {
+                // A read selects one value, and a range step selects many.
                 PlaceSuffix::Range { .. } => {
-                    return Err(Failure::refused(suffix, Refusal::NoSiteAdmits));
+                    return Err(Failure::refused(suffix, Refusal::NoSuchStep));
                 }
                 PlaceSuffix::Index { offset } => {
                     let sum = self.integer_atom(offset)?;
@@ -1182,7 +1346,7 @@ impl Former<'_> {
             let step = self
                 .env
                 .step(selected, suffix, next)
-                .map_err(|reason| Failure::refused(suffix, reason))?;
+                .map_err(|answer| Failure::unanswered(suffix, answer))?;
             match (step, offset) {
                 (StepForm::Content(content), _) => {
                     // The same suffix applies again, to the content.
@@ -1214,12 +1378,19 @@ impl Former<'_> {
                     },
                     None,
                 ) => {
+                    // A written payload selection in a range relation
+                    // requires its variant of the value it selects from
+                    // [REL-5] condition 5.
+                    if self.in_range_relation {
+                        self.variants.require(read.clone(), variant);
+                    }
                     read.steps.push(Step::Payload { variant, field });
                     selected = Selected::Value(ty);
                 }
                 (StepForm::Measure { measure, consumed }, None) => {
+                    // A measure is a read's last step [REL-2].
                     if position + consumed != suffixes.len() {
-                        return Err(Failure::refused(suffix, Refusal::NoSiteAdmits));
+                        return Err(Failure::refused(suffix, Refusal::NoSuchStep));
                     }
                     read.steps.push(Step::Measure(measure));
                     return Ok(Value::Integer(
@@ -1236,10 +1407,38 @@ impl Former<'_> {
                 Parts::Integer => Ok(Value::Integer(Sum::term(read), ty)),
                 _ => Ok(Value::Place(read, ty)),
             },
+            // [TYPE-7] a reference not followed by `^`, or a run read whole.
             Selected::Holder { .. } | Selected::Run(_) | Selected::Pages(_) => {
-                Err(Failure::refused(place, Refusal::NoSiteAdmits))
+                Err(Failure::preceded(place, "TYPE-7"))
             }
         }
+    }
+}
+
+/// `left * right` at `node` [REL-2]: a factor that is a constant scales the
+/// other. A constant expression that names a const generic this instance
+/// does not fix is a constant [MSR-6] whose value no integer coefficient
+/// states, so a product by it stops at a compiler limit; a product of two
+/// factors neither of which is a constant expression fails [REL-5]
+/// condition 1.
+fn product(node: NodeId, left: &Sum<Read>, right: &Sum<Read>) -> Formation<Sum<Read>> {
+    match (left.as_constant(), right.as_constant()) {
+        (Some(scale), _) => Ok(right.scaled(scale)),
+        (_, Some(scale)) => Ok(left.scaled(scale)),
+        (None, None) if left.names_only_const_generics() || right.names_only_const_generics() => {
+            Err(Failure::unsupported(node, Limit::SymbolicFactor))
+        }
+        (None, None) => Err(Failure::refused(node, Refusal::Product)),
+    }
+}
+
+impl Sum<Read> {
+    /// Whether every term of the sum is a const generic the instance does not
+    /// fix, so that the sum is a constant expression [REL-2].
+    fn names_only_const_generics(&self) -> bool {
+        self.terms
+            .keys()
+            .all(|read| matches!(read.root, Root::ConstGeneric(_)) && read.steps.is_empty())
     }
 }
 
