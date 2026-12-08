@@ -33,6 +33,11 @@ on are the premises no first instance showed, each built before the premise
 was added. `ConstNamedNode` and `UnscopedBinder` are two premises of
 `State.WellFormed` that the shared lemmas of `StateProof/Basics.lean` needed:
 each shows a state and a larger one in which a fact means different things.
+
+The sections from `ConditionalFact` on, `UntakenRange` with them, were built
+on the model before the corrections they call for: each asserts what the
+model gives as it stands, and its correction converts it. `UnreadName` is of
+a premise the statements take from part L7, which this file only records.
 -/
 
 namespace StateCounter
@@ -1925,5 +1930,214 @@ def v : SValuation := val a [("entry s", jump 4)]
 #guard (probs (st.valuesFor ["s"]).1 a v).all (·.startsWith "the fact v s1:type")
 
 end UnheldRoot
+
+/-! ## The statements that take `DerivationSound`: a name no fact has read
+
+`DerivationSound` asks what a derivation derives in a state to hold in every
+frame the state describes. The entry state of a function reads only the
+parameters its requirements name, so with no requirement it has no fact, and
+it describes the frame with no root, under the valuation that gives no
+version a content. The stand-in derivation reads the names an obligation
+reads and takes their types' ranges, so it derives `i >= 0` there, and in
+that frame the obligation has no truth value: `DerivationSound` is false of
+the stand-in derivation, and of any derivation that derives a type's range of
+a name the state has not read. With the requirement `i <= n` the entry state
+reads both parameters, the type facts of their reads have no truth value in
+that frame, and the state does not describe it. -/
+
+namespace UnreadName
+
+def sigN : EntrySig stSetting :=
+  { fn := "f", params := ([("i", u64, false), ("n", u64, false)] : List (String × T × Bool)),
+    contract := { params := ["i", "n"], result := "result", requires := [], ensures := [] }, ctx := {} }
+
+def st : St := stateAtEntry stSetting sigN
+
+/-- The frame with no root, and the valuation that gives no version a
+content and no root a place. -/
+def bare : RelFrame stSetting.toRelSetting :=
+  { entry := storeOf [], now := storeOf [], history := ([] : List Root), roots := [] }
+def v0 : SValuation :=
+  { base := fun _ => none, own := fun _ => none, took := fun _ => none, place := fun _ => none }
+
+def low : Stated := .rel (.cmp .ge (n "i") (lit 0))
+
+#guard st.facts.isEmpty
+#guard derives st (.holds .localInvariant 0 low none)
+#guard (modelsProblems st bare v0).isEmpty
+#guard !decideStated stSetting.toRelSetting bare low
+
+/-- The function with the requirement `i <= n`. -/
+def ordered : Stated := .rel (.cmp .le (n "i") (n "n"))
+def stR : St := stateAtEntry stSetting { sigN with contract := { sigN.contract with requires := [ordered] } }
+
+#guard stR.has "v entry i" && stR.has "v entry n"
+#guard (modelsProblems stR bare v0).any (·.startsWith "the fact v entry i:type")
+#guard !decideStated stSetting.toRelSetting bare ordered
+
+end UnreadName
+
+/-! ## ValuesForCovered: a root whose content is no value of its type's range
+
+`CoversUnder` and `StoreTyped` ask a root's content to be a value of its
+version's type only where it is an owned value, and a write of a call's
+effect row may leave any content (`WriteGives`). After such a write to a `u8`
+root that leaves a reference there, the state covers the arrival; `valuesFor`
+then reads `x` whole and gives the read its type's facts, which have no truth
+value of a reference. -/
+
+namespace EffectContent
+
+def st : Cx := (stateAtEntry cx (sigOf [("x", u8, false)])).applyAll [.write "x" [] .effect "x1"]
+
+/-- An arrival whose store holds a reference at `x`, which held 1 at the
+activation's entry. -/
+def a : ArrivalAt cx :=
+  { store := storeOf [("x", .ref (pl "obj")), ("obj", o 1)], entry := storeOf [("x", .owned (.int 8 false 1))],
+    history := ([] : List Root), place := fun r => some (pl r), took := fun _ => none }
+def v : SValuation := val a [("entry x", .int 8 false 1)] [("x1", .ref (pl "obj"))]
+
+#guard st.WellFormed
+#guard covers st a v
+#guard (st.valuesFor ["x"]).1.has "v x1"
+#guard !(covers (st.valuesFor ["x"]).1 a v)
+#guard (probs (st.valuesFor ["x"]).1 a v).all (·.startsWith "the fact v x1:type")
+
+end EffectContent
+
+/-! ## JoinKeepsCovered: a value of its own that only a branch not taken makes
+
+`m` is a value of its own of the type `u8` that only the first input of the
+join `K` makes, so at an arrival that took `K`'s other input its type's facts
+are not asked and the valuation gives it any content. The fork holds
+`x >= 5`, and the first input of the join `J` branches on `m < x`: the
+comparison is an arm form over values the fork has, and with `m`'s type
+range each input has the supremum 250 of `m - x`, which `J` records with no
+condition. Under a valuation that gives `m` 300 the bound is false, and
+under one that gives it a reference it has no truth value: the fork's state
+covers the arrival under each and the join's state under neither. -/
+
+namespace UntakenOwn
+
+open UntakenValue (cxI CxI sigI)
+
+def base : CxI := (stateAtEntry cxI sigI).applyAll [.read "vx" "x" []]
+def onBranch : CxI := base.applyAll [.own "m" u8]
+def fork : CxI := (join cxI "K" base [onBranch, base]).addFact "big" [] (.rel (.cmp .ge (n "vx") (lit 5))) .branch
+def compared : CxI := fork.applyAll [.row "lt" "<" ["m", "vx"] T.bool, .branch "lt" true "below"]
+def joined : CxI := join cxI "J" fork [compared, fork]
+
+/-- An arrival that took the second input of both joins, `x` at 9. -/
+def a : ArrivalAt cxI :=
+  { store := storeOf [("x", o 9), ("s", .owned (jump 4))], entry := storeOf [("x", o 9), ("s", .owned (jump 4))],
+    history := ([] : List Root), place := fun r => some (pl r),
+    took := fun j => if j == "K" || j == "J" then some 1 else none }
+
+/-- The valuation that gives `m` the content `h`. -/
+def vWith (h : Held) : SValuation :=
+  { base := fun x => [("entry x", u 9), ("entry s", jump 4)].lookup x,
+    own := fun x => if x == "m" then some h else none, took := a.took, place := a.place }
+def probsO (st : CxI) (h : Held) : List String := (checkCovers cxI st a (vWith h) (fun _ => "")).problems
+
+def big : Held := .owned (.int 8 false 300)
+def aRef : Held := .ref (pl "obj")
+
+#guard (probsO fork big).isEmpty && (probsO fork aRef).isEmpty
+#guard joinFormed "J" fork [compared, fork] && fork.WellFormed && compared.WellFormed
+#guard fork.actsFormed [.row "lt" "<" ["m", "vx"] T.bool, .branch "lt" true "below"]
+#guard joined.facts.any fun f => f.source == .join && f.cond.isEmpty && f.stated.names.contains "m"
+#guard (probsO joined big).any (·.startsWith "the fact J bound")
+#guard (probsO joined aRef).any (·.startsWith "the fact J bound")
+
+end UntakenOwn
+
+/-! ## JoinKeepsCovered: a joined binding that holds no value on the input taken
+
+A join gives each joined binding whose value is an integer a joined value,
+the read of the joined version, with its type's facts with no condition. The
+first input consumes `x` and the second writes 1 to it. At an arrival that
+took the first input the store holds nothing at `x`, which that input's
+state covers; the joined version has no content there, so the joined value
+has none and its type's facts have no truth value. A write that leaves no
+value gives a version with no content under every valuation, so no other
+valuation covers the arrival. -/
+
+namespace JoinedUnheld
+
+def fork : Cx := stateAtEntry cx (sigOf [("x", u64, false)])
+def gone : Cx := fork.applyAll [.write "x" [] .consumed "x1"]
+def kept : Cx := fork.applyAll [.lit "one" (u 1) u64, .write "x" [] (.value "one") "x2"]
+def joined : Cx := join cx "J" fork [gone, kept]
+
+/-- An arrival that took the first input: the store holds nothing at `x`,
+which held 3 at the activation's entry. -/
+def a : ArrivalAt cx :=
+  { store := storeOf [], entry := storeOf [("x", o 3)], history := ([] : List Root),
+    place := fun r => some (pl r), took := fun j => if j == "J" then some 0 else none }
+def v : SValuation := val a [("entry x", u 3)]
+
+#guard joinFormed "J" fork [gone, kept] && gone.WellFormed && kept.WellFormed
+#guard covers gone a v
+#guard joined.has "J x value" && (contentIn (evalAll cx v joined) "J x value").isNone
+#guard !(covers joined a v)
+#guard (probs joined a v).all (·.startsWith "the fact J x value:type")
+
+end JoinedUnheld
+
+/-! ## JoinKeepsCovered: a joined measure of a part the arrival does not have
+
+A join makes a joined value for a measure that every remaining input reads
+of a read of a joined root's version along a path, and gives it its type's
+facts with no condition. Each input of the join `J` writes `rows` and then,
+on one input of a join of its own, reads `rows[i]` and its `len`. At an
+arrival that took `J`'s first input and, in it, the input of `K` that reads
+nothing, `i` is 5 and `rows` has two rows: the first input's state covers
+the arrival, its read of `rows[5]` and that read's `len` being facts under
+the input of `K` not taken. The joined `rows[i]` has no content there, so
+its `len` has none and the type facts of the joined `len` have no truth
+value. -/
+
+namespace UnreadPart
+
+open UntakenValue (cxI CxI)
+open MeasurePlace (measures)
+
+def sigU : EntrySig cxI :=
+  { fn := "f", params := ([("rows", T.arr (T.arr u64), false), ("i", u64, false)] : List (String × T × Bool)),
+    contract := { params := ["rows", "i"], result := "result", requires := [], ensures := [] }, ctx := {} }
+
+/-- Two rows, of two elements and of one, and one row of three. -/
+def rowsA : Owned := .agg false 0 (Parts.ofList [some (arrV [1, 2]), some (arrV [3])])
+def rowsB : Owned := .agg false 0 (Parts.ofList [some (arrV [1, 2, 3])])
+
+def base : CxI := (stateAtEntry cxI sigU).applyAll [.read "vi" "i" []]
+def wroteA : CxI := base.applyAll [.lit "A" rowsA (T.arr (T.arr u64)), .write "rows" [] (.value "A") "rows1"]
+def readA : CxI := wroteA.applyAll [.read "rowA" "rows" [.index "vi"], .measure "lenA" "rowA" "len"]
+def afterK : CxI := join cxI "K" wroteA [readA, wroteA]
+def wroteB : CxI := base.applyAll [.lit "B" rowsB (T.arr (T.arr u64)), .write "rows" [] (.value "B") "rows2"]
+def readB : CxI := wroteB.applyAll [.read "rowB" "rows" [.index "vi"], .measure "lenB" "rowB" "len"]
+def afterL : CxI := join cxI "L" wroteB [readB, wroteB]
+def joined : CxI := join cxI "J" base [afterK, afterL]
+
+/-- An arrival that took the first input of `J` and the second of `K`: `i`
+is 5, and `rows`, which held the same rows at the activation's entry, has
+two. -/
+def a : ArrivalAt cxI :=
+  { store := storeOf [("rows", .owned rowsA), ("i", o 5)], entry := storeOf [("rows", .owned rowsA), ("i", o 5)],
+    history := ([] : List Root), place := fun r => some (pl r),
+    took := fun j => if j == "J" then some 0 else if j == "K" then some 1 else none }
+def v : SValuation :=
+  { base := fun x => [("entry rows", rowsA), ("entry i", u 5)].lookup x, own := fun _ => none, took := a.took,
+    place := a.place }
+def probsU (st : CxI) : List String := (checkCovers cxI st a v (fun _ => "")).problems
+
+#guard (probsU afterK).isEmpty
+#guard joinFormed "J" base [afterK, afterL] && afterK.WellFormed && afterL.WellFormed
+#guard (measures joined).contains "J rows[vi] value.len"
+#guard (contentIn (evalAll cxI v joined) "J rows[vi] value.len").isNone
+#guard !(probsU joined).isEmpty
+#guard (probsU joined).all (·.startsWith "the fact J rows[vi] value")
+
+end UnreadPart
 
 end StateCounter
