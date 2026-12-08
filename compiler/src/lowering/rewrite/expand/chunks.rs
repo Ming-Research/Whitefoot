@@ -88,10 +88,28 @@ pub(super) struct Candidate<'p> {
     enclosing: Option<usize>,
 }
 
-/// The bindings in scope at the statement `target` within `statements`, the
-/// enclosing scopes' included, or `None` where `target` is not there.
-fn scope_at(statements: &[CheckedStatement], target: &NodePath, scope: &mut Vec<BindingId>) -> bool {
-    for statement in statements {
+/// The bindings in scope at the statement `target` within `statements` that
+/// hold a value there, the enclosing scopes' included; whether `target` is
+/// there. A bound spawn's binding holds its value from the statement before
+/// which the plan `awaits` its context [WAIT-3], as today's lowering binds
+/// it only at that await.
+fn scope_at(
+    statements: &[CheckedStatement],
+    target: &NodePath,
+    awaits: &HashMap<&NodePath, Option<u32>>,
+    scope: &mut Vec<BindingId>,
+) -> bool {
+    // This block's bound spawns not yet awaited: the position of the
+    // statement each is awaited before, and its binding.
+    let mut pending: Vec<(usize, BindingId)> = Vec::new();
+    for (index, statement) in statements.iter().enumerate() {
+        pending.retain(|&(due, binding)| {
+            if due > index {
+                return true;
+            }
+            scope.push(binding);
+            false
+        });
         if statement.ledger_path() == Some(target) {
             return true;
         }
@@ -101,17 +119,17 @@ fn scope_at(statements: &[CheckedStatement], target: &NodePath, scope: &mut Vec<
                 arms.iter().any(|arm| {
                     scope.truncate(mark);
                     scope.extend(arm.binders.iter().map(|binder| binder.binding));
-                    scope_at(&arm.body, target, scope)
+                    scope_at(&arm.body, target, awaits, scope)
                 })
             }
-            CheckedStatement::Loop { body, .. } => scope_at(body, target, scope),
+            CheckedStatement::Loop { body, .. } => scope_at(body, target, awaits, scope),
             CheckedStatement::CountedRange { binder, body, .. } => {
                 scope.push(*binder);
-                scope_at(body, target, scope)
+                scope_at(body, target, awaits, scope)
             }
             CheckedStatement::Atomic { targets, body, .. } => {
                 scope.extend(targets.iter().map(|target| target.binding));
-                scope_at(body, target, scope)
+                scope_at(body, target, awaits, scope)
             }
             _ => false,
         };
@@ -120,6 +138,13 @@ fn scope_at(statements: &[CheckedStatement], target: &NodePath, scope: &mut Vec<
         }
         scope.truncate(mark);
         match statement {
+            // A bound spawn awaited at its block's end holds no value
+            // anywhere in the block.
+            CheckedStatement::Let { binding, node_path, .. } if awaits.contains_key(node_path) => {
+                if let Some(Some(before)) = awaits.get(node_path) {
+                    pending.push((index + *before as usize, *binding));
+                }
+            }
             CheckedStatement::Let { binding, .. }
             | CheckedStatement::PropagateLet { binding, .. }
             | CheckedStatement::ValueMatchLet { binding, .. } => scope.push(*binding),
@@ -633,14 +658,20 @@ fn outline_one(
     let header = *taken.first().ok_or(RewriteFailure::malformed())?;
     let entry = function.analysis.regions[region.index()].entry;
 
-    // The captures: every binding in scope at the loop, by binding id, but
-    // the accumulator, which the seed stands for.
+    // The captures: every binding in scope at the loop that holds a value
+    // there, by binding id, but the accumulator, which the seed stands for.
+    let awaits = checked
+        .waiting
+        .context_awaits
+        .iter()
+        .map(|planned| (&planned.statement, planned.before))
+        .collect::<HashMap<_, _>>();
     let mut scope = checked
         .parameters
         .iter()
         .map(|parameter| parameter.binding)
         .collect::<Vec<_>>();
-    if !scope_at(checked.body.as_deref().unwrap_or_default(), &path, &mut scope) {
+    if !scope_at(checked.body.as_deref().unwrap_or_default(), &path, &awaits, &mut scope) {
         return Err(RewriteFailure::malformed());
     }
     let accumulator = match actualization {
