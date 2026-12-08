@@ -223,8 +223,8 @@ theorem propagateForwards : PropagateForwards := by
   intro P okTag errTag operand dest next h x hne
   have hne' : errTag ≠ okTag := fun e => hne e.symm
   refine ⟨rfl, ?_, ?_⟩
-  · simp [propagateCont]
-  · simp [propagateCont, hne']
+  · simp [propagateCont, forwardOutcome]
+  · simp [propagateCont, forwardOutcome, hne']
 
 /-- HOST-2: every execution's external history has the shape of HOST-2's
 event table: a call is started once, its outcome produced at most once and

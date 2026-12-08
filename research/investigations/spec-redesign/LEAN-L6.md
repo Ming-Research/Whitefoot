@@ -16,7 +16,11 @@ whether two places overlap. Parts L2, L3 and L4 own them, and all three have
 merged. L2 gives the construct table's rows and runs them on the machine
 (`Rows.lean`); it gives no view of a body by chapter 9's node kinds, and no
 map between such a view's nodes and chapter 7's (L4's `Program`, by function
-index and `nodeOf`), so L6 states that view itself. L6 reads L3 through a
+index and `nodeOf`), so L6 states that view itself. L2's rows take the
+outcome of a `propagate` operand as a parameter of part L6's; it is L6's
+reading `forwardOutcome`, which the forwarding row of chapter 9's realization
+(`propagateCont`) also reads, given the prelude's `Result` tags until parts
+L3 and L13 resolve the enum (`Fixtures/Provisional.lean`). L6 reads L3 through a
 small interface, takes L4's definitions where they are the thing it reads,
 and states the rest in `Interfaces.lean`:
 

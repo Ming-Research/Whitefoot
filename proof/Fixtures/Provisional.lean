@@ -83,13 +83,12 @@ def callee (src : Source) (path : List String) : Callee :=
   | ["std", "process", "exit_status"] => .operation "std::process::exit_status"
   | p => .unresolved s!"the callee {"::".intercalate p} is outside the provisional resolution"
 
-/-- The provisional outcome of a propagated value: the variant `Ok` of the
-prelude's `Result`, tag 0, is a success with its payload. -/
+/-- The outcome of a propagated value, part L6's reading (`forwardOutcome`)
+with provisional tags: the prelude's `Result` declares `Ok` first and `Err`
+second (appendix A), tags 0 and 1, until parts L3 and L13 resolve the
+enum. -/
 def outcome (_ : Source) (v : Owned) : Except String (Bool × Owned) :=
-  match v with
-  | .agg _ 0 (.full p .nil) => .ok (true, p)
-  | .agg _ _ _ => .ok (false, v)
-  | _ => .error "a propagated value that is no Result"
+  forwardOutcome 0 1 v
 
 /-- The provisional parameters. -/
 def params : Params where

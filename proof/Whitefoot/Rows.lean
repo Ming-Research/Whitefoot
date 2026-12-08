@@ -159,7 +159,8 @@ structure Params where
   /-- Part L4, places: the path step of a field or payload selection. -/
   step : Source → FieldStep → Option Nat
   /-- Part L6, `propagate` [ERR-3]: whether an operand's value is a success,
-  and its payload on success or the failure to return. -/
+  and its payload on success or the failure to return; part L6's
+  `forwardOutcome` with the enum's two tags. -/
   outcome : Source → Owned → Except String (Bool × Owned)
 
 /-- What a transfer passes on its way to the point it reaches, neither of

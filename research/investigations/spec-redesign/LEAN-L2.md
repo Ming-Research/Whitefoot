@@ -85,9 +85,11 @@ active specification's meaning:
   first computed integers with the older model's operations and `==` and
   `!=` by part L3's value equality (`eqValue`, OP-16); part L5 (item 493),
   which merged later, replaced the operations by its table's rows
-  (`tableOperation`). They still resolve the callees the fragment's cases
-  call, release nothing, give no field a step and read a propagated value's
-  outcome, until parts L13, L4 and L6 give theirs.
+  (`tableOperation`), and part L6 (item 494), which merged later, gives a
+  propagated value's outcome by its reading `forwardOutcome`, with the
+  prelude's `Result` tags until parts L3 and L13 resolve the enum. They
+  still resolve the callees the fragment's cases call, release nothing and
+  give no field a step, until parts L13 and L4 give theirs.
 - Part L4 (item 492) changed L1's machine in three places (decision
   machine-records-what-ownership-reads), and this work, which merged second,
   fitted the rows to them, as the owner directed. An edge that leaves scopes
