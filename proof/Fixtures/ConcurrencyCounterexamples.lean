@@ -220,7 +220,7 @@ def betweenInOrder : Env := { inputs := { hostOutcome := outcomes, hostOrder := 
 /-- A site in the block of an atomic statement: the first member's host call
 is never in turn, and the second writes its part of the state. -/
 def laterMemberState : Script := ⟨[
-  [ fun a => .finish (.create .shared (pair 0 0) (v a "s") (0, 1)),
+  [ fun a => .finish (.create .shared Owned.handles (pair 0 0) (v a "s") (0, 1)),
     fun a => .read (v a "s") (handleOf fun o => .finish (.atomicBegin o {} (0, 2))),
     fun a => .read (v a "s") (handleOf fun o => .finish (.overlap
       [((2, 0), [("r", .ref ⟨.state o, [0]⟩)]),
@@ -260,8 +260,8 @@ def stateOf (m : Machine Pt) : Option String :=
 context `[0]` claims the cell and context `[1]` holds the object for a
 while. -/
 def guardClaimed : Script := ⟨[
-  [ fun a => .finish (.create .word (u8 0) (v a "w") (0, 1)),
-    fun a => .finish (.create .shared (u8 0) (v a "s") (0, 2)),
+  [ fun a => .finish (.create .word Owned.handles (u8 0) (v a "w") (0, 1)),
+    fun a => .finish (.create .shared Owned.handles (u8 0) (v a "s") (0, 2)),
     fun a => .read (v a "w") (handleOf fun o => .finish (.share o (v a "w2") (0, 3))),
     fun a => .read (v a "s") (handleOf fun o => .finish (.share o (v a "s2") (0, 4))),
     fun a => .consume (v a "w2") fun h => .finish (.start (1, 0) [("w", h)] none (0, 5)),
@@ -273,11 +273,11 @@ def guardClaimed : Script := ⟨[
     fun _ => .finish (.ret (some (status 1))) ],
   [ fun a => .read (v a "w") (handleOf fun o =>
       .claim ⟨.word o, []⟩ (claimWith 1) fun _ => .finish (.goto (1, 1))),
-    fun a => .finish (.release [v a "w"] (1, 2)),
+    fun a => .finish (.scopeExit [] [(v a "w", Owned.handles)] (1, 2)),
     fun _ => .finish (.ret none) ],
   [ fun a => .read (v a "s") (handleOf fun o => .finish (.atomicBegin o {} (2, 1))),
     fun _ => .finish (.atomicEnd (2, 2)),
-    fun a => .finish (.release [v a "s"] (2, 3)),
+    fun a => .finish (.scopeExit [] [(v a "s", Owned.handles)] (2, 3)),
     fun _ => .finish (.ret none) ]
 ]⟩
 
@@ -312,10 +312,11 @@ def claimedWhileHeld : List StrandId := List.replicate 8 [] ++ [[1], [1], [0]]
 read to a second binding and releases both bindings, which no share
 counted. -/
 def readOnlyRelease : Script := ⟨[[
-  fun a => .finish (.create .shared (pair 0 0) (v a "s") (0, 1)),
+  fun a => .finish (.create .shared Owned.handles (pair 0 0) (v a "s") (0, 1)),
   fun a => .read (v a "s") (handleOf fun o => .finish (.atomicBegin o { readOnly := true } (0, 2))),
   fun a => .read (v a "s") fun h =>
-    .write (v a "d") h (.finish (.release [v a "s", v a "d"] (0, 3))),
+    .write (v a "d") h
+      (.finish (.scopeExit [] [(v a "s", Owned.handles), (v a "d", Owned.handles)] (0, 3))),
   fun _ => .finish (.atomicEnd (0, 4)),
   fun _ => .finish (.ret (some (status 0)))
 ]]⟩
