@@ -8,7 +8,7 @@ The new derivation runs only in the compiler's tests, judging local invariants a
 
 ### decision join-bounds-check-inputs-by-the-basis-and-carry-by-margin
 The new derivation's join leaves out an input its basis refutes, reads another join's bound without following it, and carries a state form its margin keeps to joins it dominates.
-- replaced: leaving out an input whose whole problem is contradictory was on main; the owner changed it, because it made a chain's literals grow 7.75 to 11.55 times per doubling, and the basis alone brings two chains within 5 times (data: `research/investigations/join-carry-cost/RESULTS.md`).
+- replaced: leaving out an input whose whole problem is contradictory was on main; the owner changed it, because q-flagchain's and q-steps' literals then grew 7.51 to 7.88 times per doubling, and the basis alone brings both under 5 times (data: `research/investigations/join-carry-cost/RESULTS.md`).
 - replaced: connecting a form's facts by their full closure, through other joins' bounds, was on main; the owner changed it, because the owner's answer on a join's reach reads only the facts near the form, and the closure read the whole chain behind it.
 - replaced: offering a state form again at its constant at each join was on main; the owner changed it, because forms saying only that a value moved one way reached every later join, and q-guarded's literals grew 11.4 times per doubling (data: `research/investigations/join-carry-cost/RESULTS.md`).
 - rejected: an agent proposed giving no state form from any join's bound; the owner rejected it, because q_tie_k4, a program the owner's join remedies must prove, is then open (data: `research/investigations/join-carry-cost/RESULTS.md`).
