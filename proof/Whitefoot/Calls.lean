@@ -216,7 +216,7 @@ def rowApart [DecidableEq T] [ContractReads K] (self : Boundary T K) (o : Overla
   let under := fun (r : RPlace T) (write : Bool) => covers.any fun (w, c) => (!write || w) && o.covers c r
   match p.root, q.root with
   | .refParam x, .refParam y =>
-    x != y && under p false && under q false
+    x != y && ((under p true && under q false) || (under p false && under q true))
   | .refParam _, .constant _ => under p true
   | .constant _, .refParam _ => under q true
   | _, _ => false
