@@ -2008,15 +2008,19 @@ def chainOf4 : List ItemView := [constNamed "a" "u64" [.num 4 "u64"] 10, constNa
 #guard match runProbe (namedArg [constNamed "neg" "i8" [.num (-1) "i8"] 10] "i8" { left := .name "neg" }) with
   | .reject r => r.rule == "CONST-1" && r.payload == ["condition 4", "neg", "-1 leaves the range of u64"]
   | _ => false
+
+/-- `const b: u64 = c;` and `const c: u8 = 1_u8;`: `b` has no value. -/
+def noValueConsts : List ItemView := [constNamed "b" "u64" [.ident "c"] 10, constNamed "c" "u8" [.num 1 "u8"] 30]
+
+/-- The const argument `b + 1`. -/
+def bPlus1 : ConstW := { left := .name "b", op := some ("+", "", .num 1) }
+
 -- A named const that CONST-2 gives no value, `const b: u64 = c;` with `c` a
 -- `u8`, gives the argument `b + 1` none: CONST-1 reports nothing of it, and
 -- CONST-2 refuses `b`.
-#guard let p := namedArg [constNamed "b" "u64" [.ident "c"] 10, constNamed "c" "u8" [.num 1 "u8"] 30] "u64"
-    { left := .name "b", op := some ("+", "", .num 1) }
+#guard let p := namedArg noValueConsts "u64" bPlus1
   (p.unitModules.head?.bind fun m => mainScope p m constructedFile).any fun sc =>
-    (Kernel.const1Faults sc { left := .name "b", op := some ("+", "", .num 1) } (Kernel.primTy "u64") (some 0)
-      (cat 820 826)).isEmpty
-#guard rejectsBy (namedArg [constNamed "b" "u64" [.ident "c"] 10, constNamed "c" "u8" [.num 1 "u8"] 30] "u64"
-    { left := .name "b", op := some ("+", "", .num 1) }) "CONST-2"
+    (Kernel.const1Faults sc bPlus1 (Kernel.primTy "u64") (some 0) (cat 820 826)).isEmpty
+#guard rejectsBy (namedArg noValueConsts "u64" bPlus1) "CONST-2"
 
 end Kernel.Modules.Fixtures
