@@ -281,6 +281,9 @@ pub(crate) enum Vacuity {
     Unasked,
 }
 
+/// The interval of each operand of a checked row, `None` where it has none.
+pub(crate) type Hulls = Vec<Option<(i128, i128)>>;
+
 /// The fact sources of one function, judged under `derivation`.
 pub(crate) fn form(
     state: &mut State<'_>,
@@ -401,7 +404,7 @@ pub(crate) struct Walk<'c> {
     /// of each step's where several steps give the one value. A step whose
     /// row publishes nothing gives none, and `None` is a value only such
     /// steps give.
-    pub(crate) checked: HashMap<ValueId, Option<Vec<Option<(i128, i128)>>>>,
+    pub(crate) checked: HashMap<ValueId, Option<Hulls>>,
     /// The source spelling of a value no read of the body gave, at the one
     /// point where the construct that names it is judged: the length of a
     /// subscripted place, spelled from the subscript's read [OP-4].

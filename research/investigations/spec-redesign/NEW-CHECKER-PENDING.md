@@ -2,8 +2,8 @@
 
 Item 796 put the new checker's answers behind the draft's rules: under
 `RuleSet::Draft` a function whose records the new checker answers takes its
-verdict from them (`compiler/src/semantic/check/draft_acceptance.rs`). The 84
-ledger entries below then missed their target in the ledger test
+verdict from them (`compiler/src/semantic/check/draft_acceptance.rs`). The
+ledger entries below, 84 at first and 81 now, then missed their target in the ledger test
 (`conformance::adapter::ledger::the_ledger_reaches_its_target_under_the_draft_rules`),
 each because the new checker does not derive a fact the active checker gives;
 none because it accepts what its target rejects. The owner chose to merge #796
@@ -34,7 +34,13 @@ back here. They were judged a third time on commit 50dade8b6, after main's
 revised join (07a60c36d) and the clause "when G:" whose conclusion is a
 disjunction formed as a case split: each of the 84 missed again at the same
 rule and source span (fast run 48047525202), and the next commit moved them
-back here.
+back here. They were judged a fourth time on commit 80b6e022a, which is
+5a3f15cee with the 85 lines back, after the fact sources stopped asking
+whether a whole state is contradictory before they publish: 81 missed again
+at the same rule and source span (fast run 48118630365), and
+`ent6-pos-field-image-call-result`, `type11-neg-received-value-keeps-debt` and
+`type11-pos-call-result-sealed-at-receiver` reached their targets, so their
+lines are back in `t1.jsonl` and `t3.jsonl` and their rows are gone from here.
 
 ## What the new checker does not derive
 
@@ -90,7 +96,7 @@ A container's length after a call through a reference into it (a page, a slot, a
 | `ref2-pos-slot-reference-after-result-list-length-ensures` | `t6.jsonl` | Accept | reject [REL-6] UndischargedRelation: `a value a call or a write left in storage < the integer 8` |
 | `ref2-pos-slot-reference-after-user-length-ensures` | `t6.jsonl` | Accept | reject [REL-6] UndischargedRelation: `a value a call or a write left in storage < the integer 8` |
 
-### A window's length after a library call (7)
+### A window's length after a library call (6)
 
 A window's length after a library call that writes it (`place_back`, `take_back`, `split_off`, `free_empty`, a child reborrow): the prelude function's postcondition over the length is not applied at the call.
 
@@ -101,7 +107,6 @@ A window's length after a library call that writes it (`place_back`, `take_back`
 | `op10-pos-insert-remove-append-split` | `t5.jsonl` | Accept | reject [REL-6] UndischargedRelation: `a value a call or a write left in storage + a value a call or a write left in storage <= the integer 4 + 1_u64` |
 | `op14-neg-free-empty-nonempty-window` | `t5.jsonl` | Reject("OP-14") | reject [REL-6] UndischargedRelation: `a value a call or a write left in storage == 0_u64` |
 | `prov6-neg-an-empty-run-release-needs-a-proof` | `t5.jsonl` | Reject("OP-14") | reject [REL-6] UndischargedRelation: `a value a parameter held at entry == 0_u64` |
-| `type11-neg-received-value-keeps-debt` | `t3.jsonl` | Reject("OP-4") | reject [REL-6] UndischargedRelation: `0_u64 < a part of a value the program computes` |
 | `x-child-reborrow-run` | `t6.jsonl` | Run(0) | reject [OP-4] UnprovedObligation: `1_u64 < a value a call or a write left in storage` |
 
 ### A measure fixed by a type or moved with its value (3)
@@ -134,7 +139,7 @@ A value equality over a struct [OP-16]: the requirement `left == right` over two
 | --- | --- | --- | --- |
 | `op16-pos-requires-struct` | `t5.jsonl` | Run(0) | reject [REL-6] UndischargedRelation: `a value a parameter held at entry == a value a parameter held at entry` |
 
-### A variant or payload fact across a join or a routed result (9)
+### A variant or payload fact across a join or a routed result (8)
 
 A variant or payload fact of a value joined from branches or taken from a callee's routed result: the join gives the value the branch takes with no variant fact, or the payload's bound from the callee's routed `ensures` is not carried, so a routed postcondition, a payload's requirement, an operation on a payload field, or REL-5's selection of no exit is not derived.
 
@@ -142,7 +147,6 @@ A variant or payload fact of a value joined from branches or taken from a callee
 | --- | --- | --- | --- |
 | `ent5-pos-enum-copy-value-delivery` | `t3.jsonl` | Run(6) | reject [REL-6] UndischargedRelation: `the value the branch taken gives <= 7_u64` |
 | `ent5-pos-enum-move-value-delivery` | `t3.jsonl` | Run(7) | reject [OP-17] UnprovedObligation: `cvt.defined::<u64, u8>(value)` |
-| `ent6-pos-field-image-call-result` | `t1.jsonl` | Accept | reject [OP-17] UnprovedObligation: `e.value -defined w` |
 | `fn9-neg-result-empty-forward` | `t3.jsonl` | Reject("REL-5") | reject [REL-6] UndischargedRelation: `the value the branch taken gives == 0_i32` |
 | `fn9-pos-result-conditional-joins` | `t3.jsonl` | Accept | reject [REL-6] UndischargedRelation: `payload <= 9_i32` |
 | `fn9-pos-result-value-transport` | `t3.jsonl` | Run(27) | reject [OP-17] UnprovedObligation: `shifted *defined 10_i32` |
@@ -185,14 +189,13 @@ A product of a quotient or a shift by the power of two it divided by: `(total / 
 | `msr4-pos-shift-quotient-product-bound` | `t1.jsonl` | Accept | reject [REL-6] UndischargedRelation: `product <= total` |
 | `op17-pos-power-of-two-shift` | `t5.jsonl` | Accept | reject [REL-6] UndischargedRelation: `product <= total` |
 
-### A received value's type invariant (6)
+### A received value's type invariant (5)
 
 A type invariant [INV-2] of a value received from a call or a payload binder, which the invariants' block (C7, #474) gives: the sealed field's length or bound is not a fact where the value is received.
 
 | Case | Ledger file | Target | Under the draft's rules now |
 | --- | --- | --- | --- |
 | `type11-neg-enum-payload-argument` | `t4.jsonl` | Reject("REL-6") | reject [OP-4] UnprovedObligation: `at < a value a parameter held at entry` |
-| `type11-pos-call-result-sealed-at-receiver` | `t3.jsonl` | Accept | reject [OP-4] UnprovedObligation: `0_u64 < a part of a value the program computes` |
 | `type11-pos-enum-payload-field-argument` | `t4.jsonl` | Run(7) | reject [OP-17] UnprovedObligation: `h -defined l` |
 | `type11-pos-enum-payload-interface-member` | `t4.jsonl` | Run(12) | reject [OP-4] UnprovedObligation: `at < a value a parameter held at entry` |
 | `type11-pos-enum-payload-option-argument` | `t4.jsonl` | Run(7) | reject [OP-4] UnprovedObligation: `at < a value a parameter held at entry` |
@@ -223,7 +226,6 @@ Each line as its ledger file held it, by file.
 {"id": "ent4-pos-origin-affine-child", "target": {"kind": "accept"}, "rules": ["DER-1", "OP-17", "REL-6"], "class": "renumbered", "why": "Only the cited rule ids change and the verdict stays (FN-8 -> REL-6)."}
 {"id": "ent4-pos-origin-boolean", "target": {"kind": "accept"}, "rules": ["DER-1", "STATE-2", "REL-6"], "class": "renumbered", "why": "Only the cited rule ids change and the verdict stays (FN-8 -> REL-6)."}
 {"id": "ent4-pos-origin-nested", "target": {"kind": "accept"}, "rules": ["DER-1", "STATE-2", "REL-6"], "class": "renumbered", "why": "Only the cited rule ids change and the verdict stays (FN-8 -> REL-6)."}
-{"id": "ent6-pos-field-image-call-result", "target": {"kind": "accept"}, "rules": ["OP-17", "REL-3", "STATE-2"], "class": "renumbered", "why": "Only the cited rule ids change and the verdict stays (TYPE-11 -> REL-3)."}
 {"id": "msr3-pos-entry-written-reference-ensures", "target": {"kind": "accept"}, "rules": ["MSR-3", "FN-3", "REL-1", "REL-6", "CALL-6"], "class": "renumbered", "why": "Only the cited rule ids change and the verdict stays (FN-9 -> REL-1, REL-6)."}
 {"id": "msr4-pos-narrow-shift-quotient-product-bound", "target": {"kind": "accept"}, "rules": ["OP-17", "STATE-2", "REL-1", "REL-6"], "class": "renumbered", "why": "Only the cited rule ids change and the verdict stays (FN-9 -> REL-1, REL-6)."}
 {"id": "msr4-pos-shift-quotient-product-bound", "target": {"kind": "accept"}, "rules": ["OP-17", "STATE-2", "REL-1", "REL-6"], "class": "renumbered", "why": "Only the cited rule ids change and the verdict stays (FN-9 -> REL-1, REL-6)."}
@@ -243,8 +245,6 @@ Each line as its ledger file held it, by file.
 {"id": "fn9-pos-result-value-transport", "target": {"exit": 27, "kind": "run"}, "rules": ["REL-6", "REL-3", "OP-17", "ERR-3", "GIVE-1"], "class": "renumbered", "why": "Only the cited rule ids change, the verdict stays: FN-9 splits among REL-1, REL-6, REL-2, REL-3 and others; CALL-4 splits among REL-3, REL-5; ENT-5 becomes OP-17; GIVE-1 splits among GIVE-1, GIVE-2; the case exercises REL-6, REL-3, OP-17, ERR-3, GIVE-1."}
 {"id": "fn9-pos-routed-ok-struct-payload-match", "target": {"kind": "run", "exit": 24}, "rules": ["REL-6", "REL-3", "OP-17", "MSR-3"], "class": "renumbered", "why": "Only the cited rule ids change, the verdict stays: FN-9 splits among REL-1, REL-6, REL-2, REL-3 and others; CALL-4 splits among REL-3, REL-5; ENT-5 becomes OP-17; the case exercises REL-6, REL-3, OP-17, MSR-3."}
 {"id": "fn9-pos-routed-ok-struct-payload-propagate", "target": {"kind": "run", "exit": 24}, "rules": ["REL-6", "OP-17", "ERR-3"], "class": "renumbered", "why": "Only the cited rule ids change, the verdict stays: FN-9 splits among REL-1, REL-6, REL-2, REL-3 and others; ENT-5 becomes OP-17; the case exercises REL-6, OP-17, ERR-3."}
-{"id": "type11-neg-received-value-keeps-debt", "target": {"kind": "reject", "rule": "OP-4"}, "rules": ["OP-4", "INV-2", "REL-3", "STATE-3", "STATE-2"], "class": "new-case", "why": "PR #484 (item #147)'s case type11-neg-received-value-keeps-debt, redone on the redesigned rules: Taking the last value back through a reference to the slot window leaves a debt at the Stack [TYPE-11.S3], which a move into another binding takes along, so no instance is established at that binding [TYPE-11.S7] and its subscript at 0 is unproved [OP-4]. Target reject at OP-4: a subscript of the body is not derived to select an existing slot [OP-4]."}
-{"id": "type11-pos-call-result-sealed-at-receiver", "target": {"kind": "accept"}, "rules": ["INV-2", "REL-3", "STATE-3", "STATE-2", "SET-1", "OP-4"], "class": "new-case", "why": "PR #484 (item #147)'s case type11-pos-call-result-sealed-at-receiver, redone on the redesigned rules: A call's result of the struct carries no debt, so the instance is established at the `let` binding, at the destructuring binder and at the `set` target that receive it, and each subscripts its slot window at 0 with no read of the length [TYPE-11.S3, TYPE-11.S7]. Target accept: every instance the place table owes for a value whose type carries an invariant, and every read a relation forms, is derived where it is owed [REL-3, REL-6, INV-2]."}
 {"id": "type11-pos-payload-binder-sealed", "target": {"kind": "accept"}, "rules": ["INV-2", "REL-3", "STATE-3", "STATE-2", "ERR-3", "OP-4"], "class": "new-case", "why": "PR #484 (item #147)'s case type11-pos-payload-binder-sealed, redone on the redesigned rules: A by-value `match` binder of an Option parameter's payload and of a matched call result's payload, and the `Ok` binder of `propagate`, each hold a value that took no debt [TYPE-11.S3], so the instance is established at the binder and each subscripts its slot window at 0 with no read of the length [TYPE-11.S7, ERR-3, OP-4]. Target accept: every instance the place table owes for a value whose type carries an invariant, and every read a relation forms, is derived where it is owed [REL-3, REL-6, INV-2]."}
 ```
 

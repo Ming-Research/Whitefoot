@@ -102,8 +102,10 @@ lines of section 4.2, which moved into `t3.jsonl`: `ent2-pos-indexed-writable-go
 `ent2-pos-placement-indexed-writable-field`, `-placement-moved-owned-integer-field`, `-placement-range-writable-field`,
 `ent5-pos-element-reference-selector-alias` and `ent5-pos-element-set-rhs-selector-write`. For every other line that
 named C2, C3 and C4, the last column now gives the verdict the draft's rules give on that commit and what the line
-waits for. Twelve entries of `t3.jsonl` that the new checker does not reach yet moved out of the ledger, with every
-other family's: they are in `NEW-CHECKER-PENDING.md`.
+waits for. Twelve entries of `t3.jsonl` that the new checker did not reach moved out of the ledger, with every
+other family's, to `NEW-CHECKER-PENDING.md`; ten are there still, and `type11-neg-received-value-keeps-debt` and
+`type11-pos-call-result-sealed-at-receiver` reached their targets in #796's fourth judgment of them (fast run
+48118630365) and are back in `t3.jsonl`.
 
 ### 4.1 Cases of the manifest (59)
 

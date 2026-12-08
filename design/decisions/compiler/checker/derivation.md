@@ -23,6 +23,10 @@ The new derivation's join takes an arm form from each comparison over fork value
 - replaced: taking no arm form from a fact every input holds was on main; the owner changed it, because the draft words the owner's choice as a fact the fork's state lacks, so a comparison each input newly states gives the tighter bound its inputs derive.
 - rejected: an agent proposed arm forms from every comparison an input states, as STATE-4 read, with faster growth allowed; the owner rejected it, because q-guarded's solver calls grew 5.1 times per doubling, past the 5 allowed (data: `research/investigations/one-derivation-on-values/RESULTS.md`).
 
+### decision a-row-asks-the-theory-step-whether-its-point-is-contradictory
+Only an operation row asks whether its point is contradictory before it publishes, by the theory step with no split; no verdict asks whether a proved goal's state is.
+- replaced: asking whether the whole state is contradictory before every source publishes was on main; the owner changed it, because q-guarded-goals' and q-steps' literals then grew 6.6 to 7.7 times per doubling (data: `research/investigations/one-derivation-on-values/RESULTS.md`).
+
 ### decision the-derivation-first-decides-what-connects-to-the-goal
 The new derivation first runs its own decision on the given literals connected to the goal, within the ceilings, and answers only proved from it; a setting turns it off.
 - rejected: an agent proposed porting ENT-6's AUTO and MSR-4's steps to values as written; the owner rejected it, because a second linear prover proves part of what the theory step does, with twice the code and one more Lean ground (data: `research/investigations/derivation-shortcuts/RESULTS.md`).

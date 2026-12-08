@@ -27,8 +27,9 @@ first: 228 reject, 156 accept and 104 run cases; none cites a SNAP or HOLD rule.
 317 + 35 + 136 = 488, as this item wrote them. `t1.jsonl` also held 16 `new-case` entries whose verdict the draft
 compiler reaches, and section 4 held 15 new-case lines it did not reach (their sources are in
 `tests/conformance/next/cases/`). Since #796, `t1.jsonl` also holds the 16 ready lines its new checker reaches (10
-existing cases, 6 new cases), and 12 of its entries the new checker does not reach yet are in
-`NEW-CHECKER-PENDING.md` until a later work brings them back.
+existing cases, 6 new cases), and 11 of its entries the new checker does not reach yet are in
+`NEW-CHECKER-PENDING.md` until a later work brings them back; a twelfth, `ent6-pos-field-image-call-result`, reached
+its target in #796's fourth judgment of them (fast run 48118630365) and is back in `t1.jsonl`.
 
 ### The section 6 kinds
 
@@ -585,10 +586,12 @@ Every difference rejects a case whose target accepts or runs; none accepts what 
 
 - In `NEW-CHECKER-PENDING.md`, with the fact the new checker does not derive: `ent4-pos-origin-boolean`,
   `ent4-pos-origin-nested`, `ent4-pos-origin-affine-child`, `ent2-pos-borrowed-page-length-after-append`,
-  `ent6-pos-field-image-call-result`, `msr4-pos-shift-quotient-product-bound`,
+  `msr4-pos-shift-quotient-product-bound`,
   `msr4-pos-narrow-shift-quotient-product-bound`, `msr5-pos-two-measure-clause`,
   `msr5-pos-measures-through-owned-transfers`, `msr3-pos-entry-written-reference-ensures`,
   `call4-pos-result-field-measure-reaches-the-caller` and `call3-pos-a-fill-through-an-exclusive-view-keeps-both-lengths`.
+- Back in `t1.jsonl`: `ent6-pos-field-image-call-result`, which differed on the commits above and reaches its target on
+  80b6e022a (fast run 48118630365).
 - With no ledger entry, its target the manifest's accept: `ent2-pos-indexed-readonly-aggregate-goal-datum`, which the
   new checker rejects at [OP-17], `cells^[0_u64].len.value +defined 254_u8` not derived. It waits for C4, as the ready
   line `ent2-pos-indexed-aggregate-goal-datum` does (section 4): the field of an aggregate read through a subscript is

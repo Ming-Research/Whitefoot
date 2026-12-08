@@ -695,22 +695,23 @@ fn a_row_publishes_nothing_over_i128_or_at_a_contradictory_point() {
         let (_, facts) = applied(state, IrIntegerOperation::MultiplyExact, IntegerType::U64, unsigned, &[a, b], &[big, big]);
         assert!(facts.is_empty(), "a product hull beyond i128 publishes nothing: {facts:?}");
     });
-    let items = "fn wrapped(a: u64, b: u64) -> r: u64 pure {\n  let s = a +wrap b;\n  if a < b {\n    return s;\n  }\n  return a;\n}\n";
+    let items = "fn summed(a: u64, b: u64) -> r: u64 pure {\n  let s = a + b;\n  if a < b {\n    return s;\n  }\n  return a;\n}\n";
     for (whole, no_split, published) in [(true, true, false), (true, false, true), (false, false, true)] {
         let mut derivation = Scripted::all(Outcome::Proved);
         derivation.contradictory = whole;
         derivation.no_split = Some(no_split);
-        with_sources_of(items, "wrapped", &mut derivation, |kept, state, _| {
-            let (at, result, _) = define_of(&kept.form, IrIntegerOperation::AddWrap);
+        with_sources_of(items, "summed", &mut derivation, |kept, state, _| {
+            let (at, result, _) = define_of(&kept.form, IrIntegerOperation::AddExact);
             let result = state.class(result).expect("a class");
+            let (a, b) = (entry_of(kept, state, "a"), entry_of(kept, state, "b"));
             let facts = state.facts(next(at)).expect("facts");
+            let sum = holds(&[(result, 1)], Written::Equal, &[(a, 1), (b, 1)], 0);
             assert_eq!(
-                facts.iter().any(|fact| fact.values().contains(&result)),
+                facts.contains(&sum),
                 published,
                 "whole {whole}, with no split {no_split}: {facts:?}"
             );
             let (yes, _) = bool_targets(&kept.form, None);
-            let (a, b) = (entry_of(kept, state, "a"), entry_of(kept, state, "b"));
             let taken = state.facts(point(yes, 0)).expect("facts");
             assert!(
                 taken.contains(&holds(&[(a, 1)], Written::Less, &[(b, 1)], 0)),
