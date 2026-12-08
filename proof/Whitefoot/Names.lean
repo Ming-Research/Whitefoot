@@ -1,6 +1,8 @@
 import Whitefoot.Types
 import Whitefoot.Lexer
 import Whitefoot.Modules.Composition
+set_option profiler true
+set_option profiler.threshold 300
 
 /-!
 # Name resolution (part L3)

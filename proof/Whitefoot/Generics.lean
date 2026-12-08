@@ -1,5 +1,7 @@
 import Whitefoot.Typing
 import Whitefoot.Equality
+set_option profiler true
+set_option profiler.threshold 300
 
 /-!
 # Generics and const arguments (part L3)

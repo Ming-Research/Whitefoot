@@ -1,3 +1,5 @@
+set_option profiler true
+set_option profiler.threshold 300
 /-!
 # What the module judgments read (part L13)
 

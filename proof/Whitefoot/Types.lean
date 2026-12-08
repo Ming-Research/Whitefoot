@@ -1,4 +1,6 @@
 import Whitefoot.Modules.View
+set_option profiler true
+set_option profiler.threshold 300
 
 /-!
 # Types and declarations (part L3)

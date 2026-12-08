@@ -1,5 +1,7 @@
 import Whitefoot.Generics
 import Whitefoot.Judgments
+set_option profiler true
+set_option profiler.threshold 300
 
 /-!
 # Chapter 6's judgments on a program (part L3)

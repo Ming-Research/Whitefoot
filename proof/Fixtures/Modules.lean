@@ -1,6 +1,8 @@
 import Fixtures.Select
 import Fixtures.GraphReader
 import Whitefoot.Chapter6
+set_option profiler true
+set_option profiler.threshold 300
 
 /-!
 # Probes of chapter 5's judgments on conformance cases

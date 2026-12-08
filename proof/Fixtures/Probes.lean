@@ -1,5 +1,7 @@
 import Fixtures.ModuleLocality
 import Fixtures.Chapter6
+set_option profiler true
+set_option profiler.threshold 300
 
 /-!
 # The module probes `lake exe runs` checks
