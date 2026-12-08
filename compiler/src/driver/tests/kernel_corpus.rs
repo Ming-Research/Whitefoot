@@ -284,7 +284,7 @@ fn certificate_corpus() -> &'static [CertificateCase] {
         }
         over_cases(&cases, |path| {
             let relations = Relations::start();
-            let states = States::start();
+            let states = States::keeping(&[]);
             let certificates = Certificates::start();
             let refusal = check_case(path);
             let (states, _) = states.finish();
