@@ -6,7 +6,10 @@
 # stand-in reads its arguments as gh does: only --paginate returns every page
 # of a list, and fields given with -f reach a list only under --method GET, so
 # a script that drops either gets the wrong answer. Every call's arguments are
-# logged one per line, to check that a branch name travels as one field.
+# logged one per line, to check that a branch name travels as one field. A push
+# to main is answered from the fixtures of its head commit (its tree, its
+# parents, the second parent's tree and the pull requests recorded for it), so
+# each condition of an engine merge is made to fail alone.
 set -eu
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 script=$here/gate-scope.sh

@@ -178,7 +178,7 @@ Linux jobs that install the pinned LLVM take it from apt.llvm.org without recomm
 - rejected: an agent proposed writing the sanitizer's install command in its own workflow file; the owner rejected it, because the version logic would then be written in two places, and the self-test would not cover the sanitizer install command.
 
 ### decision gate-runs-where-a-merge-is-decided
-The gate and the I/O host checks run for a push to main unless it is an engine merge, a push to a branch with an open ready pull request, a pull request's opening, the ready event and a manual run.
+The gate and the I/O host checks run for a push to main unless an engine merge, a push to a ready pull request's branch, a ready pull request's opening or reopening, the ready event and a manual run.
 - replaced: Running the gate for every push was on main; the owner changed it, because about a third of the gate runs for branch pushes were for a branch with no open pull request, whose results nobody uses (data: `research/investigations/test-economy/time-budgets.md`).
 - replaced: Running the gate for every push of a draft pull request was on main; the owner changed it, because pushes to a draft check revisions the author is still changing, up to 10 runs on one branch (data: `research/investigations/test-economy/time-budgets.md`).
 - replaced: Running them for every push to main, the engine's merges included, was on main; the owner changed it, because the engine had already checked the merged commit by hand, and the push repeated the whole check for the same tree.

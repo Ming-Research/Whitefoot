@@ -48,11 +48,10 @@
 # The last job requires every group green on the platforms the run was asked
 # for, for the revision: it takes this run's own result when every job of the
 # run succeeded, and otherwise reads the revision's runs and jobs
-# (.github/gate-both-platforms.sh). A job fails
-# the run while a `tmp-` workflow file exists in the checked head: a temporary
-# workflow never merges, and the last run before a merge, started by hand, is
-# the one that stops a forgotten one; the engine's run on the commit it merges and
-# the nightly run stop one that got in.
+# (.github/gate-both-platforms.sh). A job fails the run while a `tmp-`
+# workflow file exists in the checked head: a temporary workflow never merges,
+# and the last run before a merge, started by hand, is the one that stops a
+# forgotten one; the nightly run stops one that got in.
 #
 # The wf-agents engine runs this workflow as one of its full workflows
 # (`ci.full` of wf-agents.toml), by hand on main's file, giving the commit to

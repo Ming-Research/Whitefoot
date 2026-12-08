@@ -6,12 +6,12 @@
 # A run checks what is about to merge: a push to main that is not the merge of
 # a work of the wf-agents engine, a push to a branch with an open ready pull
 # request, the opening or reopening of a ready pull request, the event of
-# marking one ready, and a manual run. A draft pull
-# request is still being written, and its author gets results from a temporary
-# workflow (AGENTS.md, "Checks"), then starts the full check by hand once the
-# review has passed. So a push to a draft pull request's branch and the opening
-# or reopening of a draft skip, as does any other push, to a branch with no
-# open pull request or to a tag. The event of marking a pull request ready
+# marking one ready, and a manual run. A draft pull request is still being
+# written, and its author gets results from a temporary workflow (AGENTS.md,
+# "Checks"), then starts the full check by hand once the review has passed. So
+# a push to a draft pull request's branch and the opening or reopening of a
+# draft skip, as does any other push, to a branch with no open pull request or
+# to a tag. The event of marking a pull request ready
 # skips when its head already has a successful manual run of the same
 # workflow, which checked the same revision a moment ago, and runs otherwise.
 # A manual run never skips here, so a successful one checked what the change
@@ -48,27 +48,27 @@
 # second time. A pull request from a fork's branch of that name is not the
 # engine's, and is decided as any other.
 #
-# The engine checks every commit it merges by hand, on that exact commit, and merges it only where the merge commit has the checked commit's
-# tree (its record of a merge is kept on that condition). So a push to main
-# skips when its head is such a merge: a commit with two parents whose tree is
-# its second parent's, and whose merged pull request on main comes from a
-# `work-*` branch of this repository. The three conditions show that the push
-# holds a pull request's head and that the pull request is the engine's; that
-# the engine checked that head is trusted, as it is for a push to a work's
-# branch. A `work-*` pull request merged by hand on the web is skipped as well,
-# and the nightly run covers it. Anything the queries do not show (another
-# branch name, a fork, a head with one parent or another tree, a commit with no
-# pull request yet recorded) is checked as a push to main always was, so a
-# doubtful push errs toward checking; a failed query fails the step.
+# The engine checks every commit it merges by hand, on that exact commit, and
+# merges it only where the merge commit has the checked commit's tree (its
+# record of a merge is kept on that condition). So a push to main skips when
+# its head is such a merge: a commit with two parents whose tree is its second
+# parent's, and whose merged pull request on main comes from a `work-*` branch
+# of this repository. The three conditions show that the push holds a pull
+# request's head and that the pull request is the engine's; that the engine
+# checked that head is trusted, as it is for a push to a work's branch. A
+# `work-*` pull request merged by hand on the web is skipped as well, and the
+# nightly run covers it. Anything the queries do not show (another branch
+# name, a fork, a head with one parent or another tree, a commit with no pull
+# request yet recorded) is checked as a push to main always was, so a doubtful
+# push errs toward checking; a failed query fails the step.
 #
 # It reads GITHUB_EVENT_NAME, GITHUB_EVENT_PATH, GITHUB_REF, GITHUB_REF_NAME,
 # GITHUB_REPOSITORY, GITHUB_REPOSITORY_OWNER, GITHUB_RUN_ID, GITHUB_SHA and
 # GITHUB_WORKFLOW_REF, as Actions sets them, and queries GitHub with `gh`
 # (GH_TOKEN) for a push to main, for a push to a branch other than main and the
-# engine's, for the
-# opening of a pull request from this repository and for the marking of one
-# ready, but not from the engine's branches. A failed
-# query fails the step rather than quietly skipping the checks.
+# engine's, for the opening of a pull request from this repository and for the
+# marking of one ready, but not from the engine's branches. A failed query
+# fails the step rather than quietly skipping the checks.
 # .github/test-gate-scope.sh exercises it.
 set -eu
 
