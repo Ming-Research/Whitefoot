@@ -3,12 +3,15 @@
 //! arguments stated as a local invariant just before the call, judged with
 //! the facts the test-only stand-in gives; and three of them as chains of
 //! growing length, whose work in the derivation and the joins grows at most
-//! five-fold when the length doubles.
+//! five-fold when the length doubles. The probes are judged with the
+//! shortcut on, so the whole problem's search judges each answer it gives
+//! again; the chains are judged with it off, so that their counts are the
+//! search's.
 
 use std::fmt::Write as _;
 
-use crate::semantic::kernel::derive::Outcome;
 use crate::semantic::kernel::derive::search::Work;
+use crate::semantic::kernel::derive::{Outcome, Shortcuts};
 
 use super::checked;
 use super::stand_in::{Walked, walk};
@@ -304,16 +307,18 @@ fn flagscut() -> (String, usize) {
     probe.finish()
 }
 
-/// The stand-in's walk over the probe.
-fn judged(source: &str) -> Walked {
+/// The stand-in's walk over the probe, with the shortcut as `shortcuts`
+/// says.
+fn judged(source: &str, shortcuts: Shortcuts) -> Walked {
     let (kept, records) = checked(source, "probe");
     let mut state = kept.state().expect("the state forms");
-    walk(&kept.form, &kept.function, &records, &mut state)
+    walk(&kept.form, &kept.function, &records, &mut state, shortcuts)
 }
 
-/// Whether every goal of the probe is proved, and the walk's outcomes.
+/// Whether every goal of the probe is proved, and the walk's outcomes, the
+/// shortcut on.
 fn goals_proved(source: &str, goals: usize) -> (bool, Vec<(String, Outcome)>) {
-    let walked = judged(source);
+    let walked = judged(source, Shortcuts::On);
     let reached = walked
         .invariants
         .iter()
@@ -385,6 +390,23 @@ probes! {
     q_minsel_inv_k8: minsel(8, true) => true;
 }
 
+/// [DER-1] the shortcut answers some of the probes' obligations: walked
+/// with it on, three probes have judgments it proved, each judged again by
+/// the whole problem's search with no internal failure, and with it off
+/// none is counted, the verdicts the same.
+#[test]
+fn the_shortcut_proves_obligations_of_the_probes() {
+    let mut proved = 0;
+    for (source, _) in [flagscut(), matchshapes(16), swaps(4, true)] {
+        let on = judged(&source, Shortcuts::On);
+        let off = judged(&source, Shortcuts::Off);
+        assert_eq!(on.invariants, off.invariants, "{source}");
+        assert_eq!(off.work.shortcut, 0, "{source}");
+        proved += on.work.shortcut;
+    }
+    assert!(proved > 0, "the shortcut proves none of the probes' obligations");
+}
+
 /// Probes, theory-step calls and literals handed to the theory step, the
 /// joins' included.
 fn counts(work: &Work) -> [usize; 3] {
@@ -408,7 +430,8 @@ const GUARDED_LENGTHS: [usize; 3] = [8, 16, 32];
 
 /// [DER-1, STATE-4] with facts added in program order, the derivation's
 /// probes and theory-step calls on a chain of joins, its joins' bounds
-/// included, grow at most five-fold each time the chain's length doubles,
+/// included, the shortcut off, grow at most five-fold each time the chain's
+/// length doubles,
 /// and the chain's goal is proved at every length. The literals handed to
 /// the theory step are reported, not bounded: under STATE-4 as drafted they
 /// grow faster on these chains
@@ -419,7 +442,7 @@ fn grows_at_most_five_fold(name: &str, chain: Generator, lengths: [usize; 3]) {
     let mut previous: Option<[usize; 3]> = None;
     for k in lengths {
         let (source, goals) = chain(k);
-        let walked = judged(&source);
+        let walked = judged(&source, Shortcuts::Off);
         let proved = walked
             .invariants
             .iter()
