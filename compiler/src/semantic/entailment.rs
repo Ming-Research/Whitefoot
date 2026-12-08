@@ -144,6 +144,10 @@ pub(crate) struct EntailmentCallee {
     /// path and [OWN-7] compares the result, so a truncated step list would
     /// under-approximate the write.
     pub(crate) parameter_writes: Vec<Vec<Vec<super::model::CheckedEffectStep>>>,
+    /// Per parameter, the `epsuffix*` of every declared `reads` entry rooted
+    /// at it [EFF-1], which a call's accesses substitute as its reads
+    /// [EFF-5]; `None` where the row was formed without its reads.
+    pub(crate) parameter_reads: Option<Vec<Vec<Vec<super::model::CheckedEffectStep>>>>,
     /// Per parameter, the `epsuffix*` of every write the body exhibits
     /// [EFF-2], which a row narrowed to the body's writes would declare;
     /// `None` for a body-less row, whose declared row is all there is.
@@ -165,6 +169,24 @@ impl EntailmentCallee {
         let mut callee = Self::from_signature(parameters, writes, exhibited);
         callee.storage_row = super::kernel::state::StorageRow::of(name, is_prelude)?;
         Ok(callee)
+    }
+
+    /// The row with its declared `reads` entries, rooted per parameter as
+    /// its writes are.
+    pub(crate) fn with_reads(mut self, reads: &[super::model::CheckedStatePath]) -> Self {
+        self.parameter_reads = Some(
+            self.parameter_declarations
+                .iter()
+                .map(|declaration| {
+                    reads
+                        .iter()
+                        .filter(|path| path.root == *declaration)
+                        .map(|path| path.steps.clone())
+                        .collect()
+                })
+                .collect(),
+        );
+        self
     }
 
     /// Canonical prelude grow/grow_paged relocation [ENT-5].
@@ -200,6 +222,7 @@ impl EntailmentCallee {
         Self {
             range_boundary: false,
             storage_row: None,
+            parameter_reads: None,
             parameter_exhibited_writes: exhibited.map(rooted),
             parameter_declarations: parameters
                 .iter()
