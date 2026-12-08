@@ -311,8 +311,9 @@ fn range_top(state: &State<'_>, places: &[Place], form: &[(ValueId, Num)]) -> Op
     Some(top)
 }
 
-/// The bound this join records of a transition form, given its greatest
-/// supremum: that supremum where it is below what the type ranges give.
+/// The bound this join records of a form of any kind, given its greatest
+/// supremum: that supremum where it is below what the type ranges of the
+/// form's values give it [STATE-4].
 fn recorded(state: &State<'_>, places: &[Place], candidate: &Candidate, supremum: &Num) -> Option<Num> {
     match range_top(state, places, &candidate.form) {
         Some(top) if *supremum >= top => None,
