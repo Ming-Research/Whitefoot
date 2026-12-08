@@ -20,7 +20,8 @@ use crate::semantic::kernel::derive::domain::{Domain, row_domain};
 use crate::semantic::kernel::derive::{Outcome as Derived, Shortcuts, contradictory};
 use crate::semantic::kernel::relation::recording::{FormationRecord, Recording as Relations, Site};
 use crate::semantic::kernel::relation::{
-    DomainSide, Formed, FormationFailure, Linear, Operand, Read, Refusal, Root, Version,
+    Atom, DomainSide, Formed, FormationFailure, Linear, Operand, Read, Refusal, Relation, Root, Sum, Version, Written,
+    compare,
 };
 use crate::semantic::kernel::stand_in::{Mode, Sources, walk_with};
 use crate::semantic::kernel::state::recording::{KeptForm, Recording};
@@ -440,11 +441,13 @@ fn an_unproved_step_is_established_first() {
 }
 
 /// [PRF-1] a multiplicity names a live binding or a named const of an
-/// unsigned integer type: a signed one rejects as it forms (F5).
+/// unsigned integer type, before a comparison other than `!=`: a signed one
+/// rejects as it forms, before its comparison's formation, which is written
+/// after it; a scaled `!=` rejects once it forms, and its repair deletes the
+/// step (F5).
 #[test]
 fn a_multiplicity_is_unsigned() {
-    let fixture = fixture(&scaled("    use n times (p < k);\n    use (j < n);\n"), "inner");
-    let (outcome, _) = fixture.judge("fits", |steps| {
+    fn signed(steps: &mut [Step]) {
         if let Premise::Comparison {
             multiplicity: Some(Multiplicity::Binding { ty, .. }),
             ..
@@ -452,24 +455,70 @@ fn a_multiplicity_is_unsigned() {
         {
             *ty = CheckedType::Integer(IntegerType::I64);
         }
-    });
+    }
+    fn comparison(steps: &mut [Step], formed: Result<Relation<Read>, FormationFailure>) {
+        if let Premise::Comparison { relation, .. } = &mut steps[0].premise {
+            *relation = formed;
+        }
+    }
+    let fixture = fixture(&scaled("    use n times (p < k);\n    use (j < n);\n"), "inner");
+    let (outcome, _) = fixture.judge("fits", |steps| signed(steps));
     assert!(matches!(prf1(&outcome).condition, Condition::Multiplicity { .. }), "{outcome:?}");
     assert_eq!(prf1(&outcome).repair.first().map(Alternative::kind), Some("bind-unsigned"));
+    let refused = || {
+        Err(FormationFailure::Refused {
+            node: NodePath { components: vec![8, 1] },
+            reason: Refusal::Product,
+        })
+    };
+    let (outcome, _) = fixture.judge("fits", |steps| {
+        signed(steps);
+        comparison(steps, refused());
+    });
+    assert!(matches!(prf1(&outcome).condition, Condition::Multiplicity { .. }), "{outcome:?}");
+    let (outcome, _) = fixture.judge("fits", |steps| comparison(steps, refused()));
+    assert_eq!(prf1(&outcome).condition, Condition::Formation);
+    let (outcome, _) = fixture.judge("fits", |steps| {
+        let Premise::Comparison {
+            relation: Ok(Relation::Atom(Atom::Compare(atom))),
+            ..
+        } = &steps[0].premise
+        else {
+            panic!("`p < k` forms as one comparison: {:?}", steps[0].premise);
+        };
+        let [(left, _), (right, _)] = atom.terms() else {
+            panic!("`p < k` reads two values: {atom:?}");
+        };
+        let unequal = compare(&Sum::term(left.clone()), Written::NotEqual, &Sum::term(right.clone()));
+        comparison(steps, Ok(unequal.expect("within i128")));
+    });
+    assert!(matches!(prf1(&outcome).condition, Condition::Multiplicity { .. }), "{outcome:?}");
+    assert_eq!(
+        prf1(&outcome).repair.iter().map(Alternative::kind).collect::<Vec<_>>(),
+        vec!["delete-step"]
+    );
 }
 
 /// [PRF-1] a certificate holds at most 4096 steps: one more rejects at the
-/// count, before a repeated step, and 4096 do not (F7).
+/// count, at the first step beyond it, before a repeated step, and 4096 do
+/// not (F7).
 #[test]
 fn a_certificate_holds_at_most_4096_steps() {
     let fixture = fixture(&scaled("    use n times (p < k);\n    use (j < n);\n"), "inner");
+    let beyond = NodePath { components: vec![99] };
     let repeated = |count: usize| {
+        let beyond = beyond.clone();
         move |steps: &mut Vec<Step>| {
             let step = steps[1].clone();
             steps.resize(count, step);
+            if let Some(step) = steps.get_mut(STEPS) {
+                step.node = beyond;
+            }
         }
     };
     let (outcome, _) = fixture.judge("fits", repeated(STEPS + 1));
     assert_eq!(prf1(&outcome).condition, Condition::Count { steps: STEPS + 1 });
+    assert_eq!(prf1(&outcome).node, beyond, "the count fails at the first step beyond it");
     assert_eq!(prf1(&outcome).repair, vec![Alternative::SplitTarget]);
     let (outcome, _) = fixture.judge("fits", repeated(STEPS));
     assert!(matches!(prf1(&outcome).condition, Condition::Repeated { .. }), "{outcome:?}");

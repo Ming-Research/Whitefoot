@@ -80,7 +80,8 @@ impl Rejection {
 pub(crate) struct Prf1 {
     /// The smallest node of the failure.
     pub(crate) node: NodePath,
-    /// The step as written; none for a condition of the whole certificate.
+    /// The step as written; none for the redundancy of the whole
+    /// certificate.
     pub(crate) step: Option<String>,
     pub(crate) condition: Condition,
     pub(crate) derivation: Option<Derivation>,
@@ -98,6 +99,7 @@ pub(crate) enum Condition {
     Multiplicity { reason: &'static str },
     /// The basis decides the target with no step.
     Redundant,
+    /// More than 4096 steps, at the first step beyond the count.
     Count { steps: usize },
     /// The step states what an earlier step states.
     Repeated { earlier: String },

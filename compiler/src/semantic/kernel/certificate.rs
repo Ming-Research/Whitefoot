@@ -189,9 +189,14 @@ fn shapes(steps: &[Step]) -> Result<Vec<Shape<'_>>, Fault> {
         .iter()
         .map(|step| match &step.premise {
             Premise::Comparison { relation, multiplicity } => {
-                let relation = formation(step, relation.as_ref())?;
+                // The multiplicity is written before its comparison, so its
+                // failure comes first in source order [PRF-1].
                 if let Some(multiplicity) = multiplicity {
-                    admitted(step, relation, multiplicity)?;
+                    admitted(step, multiplicity)?;
+                }
+                let relation = formation(step, relation.as_ref())?;
+                if multiplicity.is_some() {
+                    scalable(step, relation)?;
                 }
                 Ok(Shape::Comparison {
                     relation,
@@ -241,10 +246,11 @@ pub(crate) fn judge(state: &mut State<'_>, point: Point, target: &Target, steps:
     }
     // 3. The count of steps, then a repeated step, compared as DER-1 writes
     // each, whatever its multiplicity.
-    if steps.len() > STEPS {
+    // The count fails at the first step beyond it.
+    if let Some(beyond) = steps.get(STEPS) {
         return Ok(rejected(Prf1 {
-            node: target.node.clone(),
-            step: None,
+            node: beyond.node.clone(),
+            step: Some(beyond.spelling.clone()),
             condition: Condition::Count { steps: steps.len() },
             derivation: None,
             repair: vec![Alternative::SplitTarget],
@@ -403,9 +409,8 @@ fn named_values(state: &mut State<'_>, point: Point, relation: &Relation<Read>) 
 }
 
 /// Whether a multiplied step's multiplicity is admitted: a live binding or
-/// a named const of an unsigned integer type, before a comparison other
-/// than `!=` [PRF-1].
-fn admitted(step: &Step, relation: &Relation<Read>, multiplicity: &Multiplicity) -> Result<(), Fault> {
+/// a named const of an unsigned integer type [PRF-1].
+fn admitted(step: &Step, multiplicity: &Multiplicity) -> Result<(), Fault> {
     let refuse = |reason: &'static str| {
         Fault::Rejected(Box::new(Rejection::Prf1(Prf1 {
             node: step.node.clone(),
@@ -417,14 +422,6 @@ fn admitted(step: &Step, relation: &Relation<Read>, multiplicity: &Multiplicity)
             }],
         })))
     };
-    let comparison = match relation {
-        Relation::True | Relation::False => true,
-        Relation::Atom(Atom::Compare(atom)) => atom.op() != CompareOp::Ne,
-        _ => false,
-    };
-    if !comparison {
-        return Err(refuse("a multiplied step's comparison is not one of `<`, `<=`, `==`, `>=` and `>`"));
-    }
     match multiplicity {
         Multiplicity::Binding { live: false, .. } => Err(refuse("the multiplicity names no live binding")),
         Multiplicity::Binding { ty, .. } | Multiplicity::Const { ty, .. } if !unsigned(*ty) => {
@@ -433,6 +430,31 @@ fn admitted(step: &Step, relation: &Relation<Read>, multiplicity: &Multiplicity)
         Multiplicity::Binding { .. } | Multiplicity::Const { .. } => Ok(()),
         Multiplicity::NotInteger { .. } => Err(refuse("the multiplicity names a const of no integer type")),
     }
+}
+
+/// Whether a multiplied step's formed comparison is one of `<`, `<=`, `==`,
+/// `>=` and `>` [PRF-1]; the multiplicity's group of conditions, judged
+/// once the comparison forms.
+fn scalable(step: &Step, relation: &Relation<Read>) -> Result<(), Fault> {
+    let comparison = match relation {
+        Relation::True | Relation::False => true,
+        Relation::Atom(Atom::Compare(atom)) => atom.op() != CompareOp::Ne,
+        _ => false,
+    };
+    if comparison {
+        return Ok(());
+    }
+    Err(Fault::Rejected(Box::new(Rejection::Prf1(Prf1 {
+        node: step.node.clone(),
+        step: Some(step.spelling.clone()),
+        condition: Condition::Multiplicity {
+            reason: "a multiplied step's comparison is not one of `<`, `<=`, `==`, `>=` and `>`",
+        },
+        derivation: None,
+        repair: vec![Alternative::DeleteStep {
+            step: step.spelling.clone(),
+        }],
+    }))))
 }
 
 /// The value an admitted multiplicity names in the entering state.
