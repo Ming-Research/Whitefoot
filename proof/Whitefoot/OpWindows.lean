@@ -212,7 +212,7 @@ def winInsertAt : WindowRow where
       let (L, v) ← viewOf lay t w
       let k ← u64Of? i
       if decide (k ≤ v.len) && decide (v.len < v.cap) then
-        let w' ← L.store w { v with elems := v.elems.take k ++ [x] ++ v.elems.drop k }
+        let w' ← L.store w { v with elems := v.elems.take (k + 1) ++ [x] ++ v.elems.drop (k + 1) }
         pure { windows := [w'], result := .unit }
       else none
     | _, _ => none
