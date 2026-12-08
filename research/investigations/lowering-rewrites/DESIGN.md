@@ -192,9 +192,9 @@ disagreement.
 
 ### The corpus survey
 
-The commit cfdd70be4 of this work's branch, whose rewrites are those of the
-commit the work merges, `tmp-lowering-comparison.yml`, check run
-147245482855 (2026-12-08). It chooses each root's storage from the
+The commit cfdd70be4 of this work's branch, `tmp-lowering-comparison.yml`,
+check run 147245482855 (2026-12-08); the run again on the rewrites the work
+merges is below the table. It chooses each root's storage from the
 analysis phase's in-place marks; the commits eca48b419 (check run
 147224716683) and 124858d43 (check run 147218792701), which chose it by
 today's lowering's walk of the checked statements, gave the same numbers in
@@ -227,6 +227,12 @@ counts are the same. `--par`, grain off is `--par --par-call-grain off`.
 `UndefinedValueSlots` is the one normalization admitted, and the only one
 any function needed. The criterion holds: no function failed or was not
 rewritten in any corpus or mode.
+
+The survey ran again on the commit 30af9c326 (workflow run 48044277032,
+check run 147401267088), whose rewrites are those of the commit the work
+merges, after the two fixes of the section on defects outside the surveyed
+corpus below. Every row but apps/firn's, which main had deleted, gave the
+numbers above, and no program was refused.
 
 Before the last constructs were ported (the commit 27c57252f, check run
 147073730952), the survey had no failed function and these not rewritten,
