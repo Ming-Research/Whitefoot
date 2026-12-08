@@ -111,7 +111,7 @@ def layoutCycleFaults (inv : Inventory) (m : ModId) (decls : List DeclView) : Li
                   else none
             | _, _ => none
           let first := (fields.mergeSort fun a b => decide (a.site.start ≤ b.site.start)).head?
-          first.map fun fv => condRej "TYPE-2" 4 fv.site names
+          first.map fun _ => condRej "TYPE-2" 4 d.site names
 
 /-! ## TYPE-9, MSR-1 and CONST-2 over the view -/
 
