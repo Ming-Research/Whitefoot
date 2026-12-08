@@ -145,6 +145,7 @@ SuspendedFramesAgree L4 open
 CallEntryAgrees L4 open
 ReturnAgrees L4 open
 OtherStepsAgree L4 open
+HostStepsAgree L4 open
 EffectCover L4 open
 CallAliasing L4 open
 

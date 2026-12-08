@@ -19,9 +19,10 @@ section
 variable {C P : Type}
 
 /-- An invariant of every machine a run reaches from `m₀`: it holds of `m₀`,
-and a step of any strand keeps it on every machine the run reaches. -/
+and a step of any source, a strand or the host, keeps it on every machine the
+run reaches. -/
 theorem reaches_invariant [Code C P] {c : C} {env : Env} (Q : Machine P → Prop) {m₀ : Machine P}
-    (h0 : Q m₀) (hstep : ∀ m m' s, Reaches c env m₀ m → Q m → stepBy c env m s = some m' → Q m')
+    (h0 : Q m₀) (hstep : ∀ m m' s, Reaches c env m₀ m → Q m → stepAt c env m s = some m' → Q m')
     {m : Machine P} (h : Reaches c env m₀ m) : Q m := by
   have key : ∀ {m₁ m₂ : Machine P}, Reaches c env m₁ m₂ → Reaches c env m₀ m₁ → Q m₁ → Q m₂ := by
     intro m₁ m₂ hr

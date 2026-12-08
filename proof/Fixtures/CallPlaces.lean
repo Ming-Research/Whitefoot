@@ -263,7 +263,7 @@ theorem loopVal_hi (m : Machine Pt) (fr : Frame Pt) :
 /-- The write entry `fill`'s row has at the call, its argument's path
 substituted. -/
 theorem fill_subst :
-    (substRow fillFn.boundary fillSite.args).map (·.access) = [⟨true, ⟨.refParam "buf", [.range "lo" "hi"]⟩⟩] := by
+    (fillFn.boundary.substRow fillSite.args).map (·.access) = [⟨true, ⟨.refParam "buf", [.range "lo" "hi"]⟩⟩] := by
   first | decide | rfl
 
 /-- The places of `buf[lo..hi]` are the referent's elements from `lo` up to
@@ -291,7 +291,7 @@ theorem fill_realized {m : Machine Pt} {fr : Frame Pt} {b : Place} {es : List Pl
   show ResultsTo (realL.placesAt m fr "main" 1) fr.act [] [v fr.act "r"] ∧
     ∀ g, progL.fn? "fill" = some g →
       (es.drop (natOf hl)).take (natOf hh - natOf hl) =
-        hostWritePlaces (realL.placesAt m fr "main" 1) ((substRow g.boundary fillSite.args).map (·.access))
+        hostWritePlaces (realL.placesAt m fr "main" 1) ((g.boundary.substRow fillSite.args).map (·.access))
   refine ⟨resultsTo_nil fun _ hd => ⟨"r", List.eq_of_mem_singleton hd⟩, ?_⟩
   intro g hg
   rw [fnL_fill] at hg

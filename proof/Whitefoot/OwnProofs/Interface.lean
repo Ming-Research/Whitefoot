@@ -16,8 +16,9 @@ frame holds what the frame above it was passed (`ArgsHeldAt`).
 kind of step a realized run takes, each a statement of its own that a block
 of the proofs proves: the start (`StartAgrees`), a step a strand owes after
 a scope exit (`OwedStepAgrees`), a row step that goes on at a node, leaves
-scopes, creates a shared object, calls or returns, and the steps a realized
-run does not take or that change nothing (`OtherStepsAgree`). Lean checks
+scopes, creates a shared object, calls or returns, the steps a realized
+run does not take or that change nothing (`OtherStepsAgree`), and a step of
+the host (`HostStepsAgree`). Lean checks
 that the kinds are all the steps there are. The obligations read three
 statements that hold between them: a row's events take agreement with the
 state on entry to the node to agreement with the state after it
@@ -352,49 +353,71 @@ def OtherStepsAgree : Prop :=
         R.result m st f = .ok store evs ctl) →
     R.AllAgree m'
 
+/-- Block F (#819): a step of the host keeps the invariant. The host produces
+the outcome of a strand's waiting host call, or terminates the execution
+[HOST-2]. A realized run makes no host call, so the host produces nothing in
+it, and once the host has terminated the execution the invariant asks only
+that the machine keep its trace. -/
+def HostStepsAgree : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P)
+    (src : StepSource),
+    R.Reached m → R.AllAgree m → (∀ s, src ≠ .strand s) → stepAt R.code R.env m src = some m' →
+    R.AllAgree m'
+
 /-! ## The induction -/
 
 /-- The invariant holds of every machine of a realized run, by induction on
 the run from its start: each step is of one kind, and that kind's
-obligation keeps the invariant. A row step's control is one a realized step
-ends with (`stepRealizes_realizable`). -/
+obligation keeps the invariant. A step of the host is `HostStepsAgree`'s. A
+row step's control is one a realized step ends with
+(`stepRealizes_realizable`). -/
 theorem framesAgree_of_obligations (hStart : StartAgrees) (hOwed : OwedStepAgrees)
     (hGoto : GotoStepAgrees) (hExit : ScopeExitStepAgrees) (hCreate : CreateStepAgrees)
-    (hCall : CallEntryAgrees) (hRet : ReturnAgrees) (hOther : OtherStepsAgree) : FramesAgree := by
+    (hCall : CallEntryAgrees) (hRet : ReturnAgrees) (hOther : OtherStepsAgree)
+    (hHost : HostStepsAgree) : FramesAgree := by
   intro C P Ty _ _ R m hp
   unfold Realized.premises RunPremises at hp
   obtain ⟨hreal, hproves, hreach, _, _⟩ := hp
   refine reaches_invariant (fun m => R.AllAgree m) (hStart C P Ty R hreal) ?_ hreach
-  intro m₁ m₂ s hr hq hstep
-  obtain ⟨_, _, hn⟩ := stepBy_next hstep
-  obtain ⟨hend, ⟨st, hs, _⟩, _⟩ := stepStrand_next_shape hn
-  have hfrom : R.StepFrom m₁ s st m₂ := by
-    unfold Realized.StepFrom Realized.Reached
-    exact ⟨⟨hreal, hproves, hr⟩, hq, hs, hstep⟩
-  by_cases hpend : st.pending = []
-  · by_cases hrow : st.mode = .run ∧ ∃ f callers store evs ctl, st.frames = f :: callers ∧
-        R.result m₁ st f = .ok store evs ctl
-    · obtain ⟨hmode, f, callers, store, evs, ctl, hfr, hres⟩ := hrow
-      have hrun : RunningFrame R.code R.env m₁ s st f := by
-        unfold RunningFrame
-        exact ⟨hr, hend, hs, hpend, hmode, callers, hfr⟩
-      obtain ⟨fn, j, _, hrz⟩ := realizes_at hreal hrun
-      have hres' := hres
-      unfold Realized.result at hres'
-      rw [hres'] at hrz
-      have hk := stepRealizes_realizable hrz
-      cases ctl with
-      | goto n => exact hGoto C P Ty R m₁ m₂ s st f callers store evs n hfrom hpend hmode hfr hres
-      | scopeExit es rs n => exact hExit C P Ty R m₁ m₂ s st f callers store evs es rs n hfrom hpend hmode hfr hres
-      | call entry args dest resume =>
-        exact hCall C P Ty R m₁ m₂ s st f callers store evs entry args dest resume hfrom hpend hmode hfr hres
-      | ret r => exact hRet C P Ty R m₁ m₂ s st f callers store evs r hfrom hpend hmode hfr hres
-      | create k w v d n =>
-        cases k with
-        | shared => exact hCreate C P Ty R m₁ m₂ s st f callers store evs w v d n hfrom hpend hmode hfr hres
+  intro m₁ m₂ src hr hq hstep
+  have hreached : R.Reached m₁ := by
+    unfold Realized.Reached
+    exact ⟨hreal, hproves, hr⟩
+  cases src with
+  | host s => exact hHost C P Ty R m₁ m₂ (.host s) hreached hq (by intro _ h; cases h) hstep
+  | terminate => exact hHost C P Ty R m₁ m₂ .terminate hreached hq (by intro _ h; cases h) hstep
+  | strand s =>
+    have hstep : stepBy R.code R.env m₁ s = some m₂ := hstep
+    obtain ⟨_, _, hn⟩ := stepBy_next hstep
+    obtain ⟨hend, ⟨st, hs, _⟩, _⟩ := stepStrand_next_shape hn
+    have hfrom : R.StepFrom m₁ s st m₂ := by
+      unfold Realized.StepFrom
+      exact ⟨hreached, hq, hs, hstep⟩
+    by_cases hpend : st.pending = []
+    · by_cases hrow : st.mode = .run ∧ ∃ f callers store evs ctl, st.frames = f :: callers ∧
+          R.result m₁ st f = .ok store evs ctl
+      · obtain ⟨hmode, f, callers, store, evs, ctl, hfr, hres⟩ := hrow
+        have hrun : RunningFrame R.code R.env m₁ s st f := by
+          unfold RunningFrame
+          exact ⟨hr, hend, hs, hpend, hmode, callers, hfr⟩
+        obtain ⟨fn, j, _, hrz⟩ := realizes_at hreal hrun
+        have hres' := hres
+        unfold Realized.result at hres'
+        rw [hres'] at hrz
+        have hk := stepRealizes_realizable hrz
+        cases ctl with
+        | goto n => exact hGoto C P Ty R m₁ m₂ s st f callers store evs n hfrom hpend hmode hfr hres
+        | scopeExit es rs n =>
+          exact hExit C P Ty R m₁ m₂ s st f callers store evs es rs n hfrom hpend hmode hfr hres
+        | call entry args dest resume =>
+          exact hCall C P Ty R m₁ m₂ s st f callers store evs entry args dest resume hfrom hpend hmode hfr hres
+        | ret r => exact hRet C P Ty R m₁ m₂ s st f callers store evs r hfrom hpend hmode hfr hres
+        | create k w v d n =>
+          cases k with
+          | shared => exact hCreate C P Ty R m₁ m₂ s st f callers store evs w v d n hfrom hpend hmode hfr hres
+          | _ => simp [Control.realizable] at hk
         | _ => simp [Control.realizable] at hk
-      | _ => simp [Control.realizable] at hk
-    · exact hOther C P Ty R m₁ m₂ s st hfrom hpend hrow
-  · exact hOwed C P Ty R m₁ m₂ s st hfrom hpend
+      · exact hOther C P Ty R m₁ m₂ s st hfrom hpend hrow
+    · exact hOwed C P Ty R m₁ m₂ s st hfrom hpend
 
 end Kernel

@@ -229,7 +229,7 @@ structure CallEffect where
 /-- The substituted row: each entry rooted at reference parameter `i` takes
 each path of actual argument `i`'s path set and appends its suffix, its
 position names substituted. -/
-def substRow {T K : Type} (callee : Boundary T K) (args : List CallArg) : List CallEffect :=
+def Boundary.substRow {T K : Type} (callee : Boundary T K) (args : List CallArg) : List CallEffect :=
   callee.row.flatMap fun e =>
     match callee.params.findIdx? (·.name == e.root) with
     | none => []
@@ -263,7 +263,7 @@ each by-value argument's consumption or read. Its definition, a Whitefoot
 body or one the build supplies, a host function's among them, adds none and
 is never read: the callee is read through its boundary alone. -/
 def callAccesses {T K : Type} (callee : Boundary T K) (args : List CallArg) : List CallEffect :=
-  substRow callee args ++ byValueEffects args
+  callee.substRow args ++ byValueEffects args
 
 -- spec EFF-2 63119f52bd545da6
 -- spec EFF-2 0eac5bd4aa99d21f

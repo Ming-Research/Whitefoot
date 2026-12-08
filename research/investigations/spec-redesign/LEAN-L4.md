@@ -30,7 +30,7 @@ other.
 | C | 816 | `Static.lean` | `HeaderSummaryConverges`, `ReleaseTraversalTerminates`, `NodropNeverReleased` | none |
 | D | 817 | `RowSteps.lean` | `RowEventsAgree`, `GotoStepAgrees`, `CreateStepAgrees` | B's; `GotoStepAgrees` also `RowEventsAgree`, E's `EdgeKeepsAgreement` and F's `SuspendedFramesAgree` |
 | E | 818 | `Joins.lean` | `StartAgrees`, `EdgeKeepsAgreement`, `ScopeExitStepAgrees`, `OwedStepAgrees` | B's and C's; `ScopeExitStepAgrees` also D's `RowEventsAgree` and F's `SuspendedFramesAgree` |
-| F | 819 | `Calls.lean` | `SuspendedFramesAgree`, `CallEntryAgrees`, `ReturnAgrees`, `OtherStepsAgree`, `EffectCover`, `CallAliasing` | `CallEntryAgrees` and `ReturnAgrees` D's `RowEventsAgree` and E's `EdgeKeepsAgreement`; `SuspendedFramesAgree` `EffectCover`; `EffectCover` reads each function's declared row (`Body.row`) and `CallAliasing` each call's written paths, both through `RealizesProgram`'s premises `rowsCover` and `writesFromRows`, part L6's (item 494) |
+| F | 819 | `Calls.lean` | `SuspendedFramesAgree`, `CallEntryAgrees`, `ReturnAgrees`, `OtherStepsAgree`, `HostStepsAgree`, `EffectCover`, `CallAliasing` | `CallEntryAgrees` and `ReturnAgrees` D's `RowEventsAgree` and E's `EdgeKeepsAgreement`; `SuspendedFramesAgree` `EffectCover`; `EffectCover` reads each function's declared row (`Body.row`) and `CallAliasing` each call's written paths, both through `RealizesProgram`'s premises `rowsCover` and `writesFromRows`, part L6's (item 494) |
 | G | 820 | `Consequences.lean` | `ConsumedNotReused`, `ValidReferenceExists`, `HeaderSummaryCovers`, `StaticValidityIsRefValid`, `ResolveAgreesWithConcretize`, `NoHoleObserved`, `RangeLenIsDifference`, `NoReferenceInValues`, `ReleaseFixedPerEdge`, `ReleaseWalkOrder` | `FramesAgree` and B's |
 | H | 821 | `Handles.lean` | `ReleasedExactlyOnce` | `FramesAgree` and E's |
 | Z | 814 | a closing file of its own | `FramesAgree`, then every statement above unconditionally | all of the above |
@@ -211,14 +211,18 @@ fitting its type whenever its caller's reached parameter's does, with
 `FramesAgree` says that on every machine of a realized run whose execution
 has not ended, every frame of every strand agrees.
 
-`framesAgree_of_obligations` proves `FramesAgree` from eight obligations by
-induction on the run (`reaches_invariant`). A step is a step the strand owes
-after a scope exit (`OwedStepAgrees`), a row step that ends with one of the
-five controls a realized step can end with (`goto`, `scopeExit`, `call`,
-`ret`, the creation of a shared object), or any other step
-(`OtherStepsAgree`); the start is `StartAgrees`. Lean checks that the cases
-are every step: a row step's control is one of the five
-(`stepRealizes_realizable`).
+`framesAgree_of_obligations` proves `FramesAgree` from nine obligations by
+induction on the run (`reaches_invariant`). A step is a step of the host
+(`HostStepsAgree`), a step the strand owes after a scope exit
+(`OwedStepAgrees`), a row step that ends with one of the five controls a
+realized step can end with (`goto`, `scopeExit`, `call`, `ret`, the creation
+of a shared object), or any other step of a strand (`OtherStepsAgree`); the
+start is `StartAgrees`. Lean checks that the cases are every step: a row
+step's control is one of the five (`stepRealizes_realizable`). The host's
+steps are part L6's (#494): the host produces the outcome of a strand's
+waiting host call or terminates the execution [HOST-2]. A realized run makes
+no host call, so the host produces nothing in it, and after the termination
+the invariant asks only that the machine keep its trace.
 
 A realized run has one strand. `controlMatches` admits only the five
 controls, so no step starts, joins or overlaps a context, and none reaches a

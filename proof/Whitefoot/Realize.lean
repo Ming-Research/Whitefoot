@@ -312,7 +312,7 @@ def CallControlRealized (prog : Prog T K) (places : CodePath → List Place) (ac
   | .call site _, .host _ _ _ dest writes _ =>
     ResultsTo places act contrib [dest] ∧
       ∀ g, prog.fn? site.callee = some g →
-        writes = hostWritePlaces places ((substRow g.boundary site.args).map (·.access))
+        writes = hostWritePlaces places ((g.boundary.substRow site.args).map (·.access))
   | .tail site _, .tail _ args _ => RefArgsRealized prog places site args
   | _, _ => True
 
@@ -622,7 +622,7 @@ def EntryReferentsApart [DecidableEq T] [ContractReads K] [Code C P] (c : C) (en
 
 /-- The paths of a call's arguments that EFF-5 compared for the callee's
 cover `cv` (`comparedCovers`): the effects the call's substituted row and
-footprint give at the argument of the cover's parameter (`substRow`,
+footprint give at the argument of the cover's parameter (`Boundary.substRow`,
 `footprint`), writes only where the cover is a write. Every two of these at
 different arguments, one of them a write, are a compared pair
 (`comparedPairs`). -/
@@ -632,7 +632,7 @@ def coverCompared [ContractReads K] (cb : Boundary T K) (args : List CallArg) (c
   | .refParam x =>
     match cb.params.findIdx? (·.name == x) with
     | some i =>
-      ((substRow cb args ++ footprint cb args).filter fun e => e.arg == i && (!cv.1 || e.access.write)).map
+      ((cb.substRow args ++ footprint cb args).filter fun e => e.arg == i && (!cv.1 || e.access.write)).map
         (·.access.path)
     | none => []
   | _ => []

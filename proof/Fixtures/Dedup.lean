@@ -191,10 +191,10 @@ theorem refArgs_nil {prog : Prog FTy Clause} {places : CodePath → List Place} 
 /-- A host function with an empty row writes nothing. -/
 theorem hostWrites_nil {places : CodePath → List Place} {g : Fn FTy Clause} {args : List CallArg}
     (h : g.boundary.row = []) :
-    ([] : List Place) = hostWritePlaces places ((substRow g.boundary args).map (·.access)) := by
+    ([] : List Place) = hostWritePlaces places ((g.boundary.substRow args).map (·.access)) := by
   first
-    | (unfold substRow; rw [h]; rfl)
-    | simp [hostWritePlaces, substRow, h]
+    | (unfold Boundary.substRow; rw [h]; rfl)
+    | simp [hostWritePlaces, Boundary.substRow, h]
 
 /-- Every function of a program whose rows are all empty has an empty row. -/
 theorem rows_empty {prog : Prog FTy Clause} (hp : prog.all (fun g => g.boundary.row.isEmpty) = true) :
@@ -212,7 +212,7 @@ theorem dest_host {prog : Prog FTy Clause} {places : CodePath → List Place} {a
     (hrow : ∀ n g, prog.fn? n = some g → g.boundary.row = []) :
     CallControlRealized prog places act (.call site d) [] (.host fn args w (Place.binding act x) [] next) := by
   show ResultsTo places act [] [Place.binding act x] ∧ ∀ g, prog.fn? site.callee = some g →
-    [] = hostWritePlaces places ((substRow g.boundary site.args).map (·.access))
+    [] = hostWritePlaces places ((g.boundary.substRow site.args).map (·.access))
   exact ⟨resultsTo_nil fun _ hd => ⟨x, List.eq_of_mem_singleton hd⟩, fun g hg => hostWrites_nil (hrow _ g hg)⟩
 
 /-- A call with no argument, at a call node that contributes nothing, its
