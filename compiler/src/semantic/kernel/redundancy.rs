@@ -293,9 +293,18 @@ pub(crate) fn certificate(
     verdict: &Result<Certificate, CertificateNotPosed>,
 ) -> Posed<Option<Redundant<NodePath>>> {
     let certificate = match verdict {
-        Err(CertificateNotPosed::Retired(_)) => return Posed::NotPosed(NotPosed::RetiredStep),
+        Err(CertificateNotPosed::Retired(_)) => return Posed::Judged(None),
         Ok(certificate) => certificate,
     };
+    if !matches!(
+        certificate,
+        Certificate::Rejected(Rejection::Prf1(Prf1 {
+            condition: CertificateCondition::Redundant,
+            ..
+        }))
+    ) {
+        return Posed::Judged(None);
+    }
     match certificate {
         Certificate::Rejected(Rejection::Prf1(Prf1 {
             condition: CertificateCondition::Redundant,
