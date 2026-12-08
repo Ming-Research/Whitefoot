@@ -75,6 +75,9 @@ def cx : StateSetting := cxWith tRowCmp
 
 abbrev Cx := State cx
 
+/-- A type of the setting as the probes' type, which a guard compares. -/
+def asT (t : cx.Ty) : T := t
+
 /-- An arrival, as `StateProbe.arrive` builds one. -/
 def arriveCx (xs : List (String × Held)) (took : List (String × Nat) := [])
     (places : List (String × String) := []) : ArrivalAt cx :=
@@ -969,12 +972,12 @@ def holdsAll (s : Cx) : Bool :=
   | some (.owned w) => decide (w = Owned.bool true)
   | _ => false
 #guard !holdsAll st'
-#guard st.tyOf (st.canon "c") != some cx.truth
+#guard (st.tyOf (st.canon "c")).map asT != some (asT cx.truth)
 
 /-- The condition a value of the truth type. -/
 def stBool : Cx := ({} : Cx).applyAll [.lit "c" (Owned.bool true) T.bool]
 
-#guard stBool.tyOf (stBool.canon "c") == some cx.truth
+#guard (stBool.tyOf (stBool.canon "c")).map asT == some (asT cx.truth)
 #guard holdsAll (stBool.perform (.branch "c" true "edge"))
 
 end BranchOnOther
@@ -1373,7 +1376,7 @@ def retWith (ty : T) : RelFrame cx.toRelSetting :=
 #guard factBad after a (val a [] [("c", o 0)])
 -- `ReturnArgs`: the argument's type is `Insn`, and with it the postcondition
 -- does not hold at the return.
-#guard st.tyOf (st.canon "x") == some T.insn
+#guard (st.tyOf (st.canon "x")).map asT == some T.insn
 #guard !decideStated cx.toRelSetting (retWith T.insn) post
 
 end ParamType

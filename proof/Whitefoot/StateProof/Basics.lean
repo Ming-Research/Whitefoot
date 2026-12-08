@@ -1671,6 +1671,8 @@ theorem alias_canon_ne (st : State σ) (name x : String) {y : String} (hy : y �
   · have hb : (y == name) = false := by simpa using hy
     simp only [State.canon, List.lookup_cons, hb]
 
+end StateProof
+
 /-! ## The two statements proved before the pieces -/
 
 /-- STATE-1, second sentence, over the corrected `Models`: the point frame
@@ -1678,7 +1680,7 @@ of an arrival the state covers is a frame it describes, and a sound
 derivation finds no such state contradictory. -/
 theorem contradictoryHasNoArrival : ContradictoryHasNoArrival := by
   intro σ derives st hsound hc a hcov
-  obtain ⟨f, hm⟩ := covers_models hcov
+  obtain ⟨f, hm⟩ := StateProof.covers_models hcov
   have h := hsound st Obligation.falsum f hc hm
   simp [ObligationHolds, Obligation.falsum, Holds, falsumRel, evalRel, evalVal, Cmp.eval] at h
 
@@ -1692,7 +1694,7 @@ theorem call6RejectsContradictoryRoute : Call6RejectsContradictoryRoute := by
   | false =>
     rw [hu] at h
     simp only [Bool.false_eq_true, ↓reduceIte] at h
-    obtain ⟨⟨route, posts⟩, hmem, hf⟩ := findSome?_witness _ h
+    obtain ⟨⟨route, posts⟩, hmem, hf⟩ := StateProof.findSome?_witness _ h
     refine ⟨rfl, posts, ?_⟩
     simp only at hf
     split at hf
@@ -1701,5 +1703,4 @@ theorem call6RejectsContradictoryRoute : Call6RejectsContradictoryRoute := by
       exact ⟨hmem, hcon⟩
     · cases hf
 
-end StateProof
 end Kernel
