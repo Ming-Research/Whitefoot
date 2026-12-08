@@ -65,7 +65,7 @@ impl Builder<'_> {
                 let result = if *consume_root {
                     self.take(parts, ty, node, false, Vec::new(), Vec::new())?
                 } else {
-                    self.read(parts, ty, node, true)?
+                    self.read(parts, ty, node, false)?
                 };
                 if let Some(path) = path {
                     self.pass_targets(path, result);
