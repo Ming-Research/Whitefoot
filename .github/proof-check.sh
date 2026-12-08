@@ -28,9 +28,10 @@
 # import of a deleted module as a build from nothing does. A directory that
 # the variable does not name as restored is left as it is.
 #
-# The fast workflow runs this file and proof-summary.pl as main holds them,
-# beside the checkout's own `.github/run-check.pl`, so that a commit older
-# than this script is still checked by the stages the workflow names.
+# The fast workflow runs this file and proof-summary.pl as the checked commit
+# holds them, as proof.yml does, so that a stage the commit adds is run on that
+# commit; a commit that holds none of them, older than this script, is checked
+# by main's, beside the checkout's own `.github/run-check.pl`.
 set -u
 set -o pipefail
 here=$(cd -- "$(dirname -- "$0")" && pwd)

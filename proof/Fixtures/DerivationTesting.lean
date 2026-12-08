@@ -19,6 +19,9 @@ a reference apart from the model:
   contradictory when literals are added (step 4), and that the order of
   splits and probes does not change the outcome (step 4), each checked by
   running every problem under several orders;
+- the three statements of the theory step over sets of literals that the
+  proof of `DerChoiceFree` takes as premises, over sets with no reads and
+  over sets whose reads the theory step makes one value;
 - DER-2's two ceilings at their bounds, and DER-3's basis.
 
 Each check lists what it fails on, so a failing `#guard_msgs` shows it.
@@ -235,6 +238,180 @@ def fmWrong : List Nat :=
 /-- info: [] -/
 #guard_msgs in
 #eval fmWrong
+
+/-! ## The theory step over sets of literals
+
+`DerTheorySetMonotone`, `DerSolvedSetMonotone` and `DerInertLiterals`,
+checked over `theorySets`, which name no read, and over `readSets`, whose
+reads the theory step makes one value where their subscripts agree or an
+unchanged atom says so. -/
+
+/-- Reads of version 0 at `i`, `j` and `k` (atoms 0, 1 and 2): `a[i]`,
+`a[j]` and `a[k]`, atoms 3, 4 and 5; and `b[i]`, atom 6, of version 1. -/
+def poolReads : List Read :=
+  [⟨3, 0, [.sub (v 0)]⟩, ⟨4, 0, [.sub (v 1)]⟩, ⟨5, 0, [.sub (v 2)]⟩, ⟨6, 1, [.sub (v 0)]⟩]
+
+/-- Literals over the subscripts, the reads and the two versions: equalities
+of subscripts, one needing integer solving, comparisons of subscripts that
+make no read one value, bounds and a disequality over the reads, and the two
+versions unchanged. -/
+def readPool : List Lit :=
+  [.eq (v 0 - v 1), .eq (sc 2 (v 0) - sc 2 (v 1)), .eq (v 1 - v 2), .le (v 0 - v 1), .le (v 1 - v 0),
+   .ne (v 0 - v 2), .le (v 3), .le (1 - v 4), .ne (v 3 - v 4), .same 0 [] 1 [] true, .le (1 - v 6)]
+
+def readSets : List (List Lit) := pairsOf readPool ++ triplesOf readPool
+
+-- `i == j` makes `a[i]` and `a[j]` one value, so `a[i] <= 0` and `a[j] >= 1`
+-- contradict each other with the reads, and are two values without them.
+#guard theoryCanon poolReads [.eq (v 0 - v 1), .le (v 3), .le (1 - v 4)]
+#guard !theoryCanon [] [.eq (v 0 - v 1), .le (v 3), .le (1 - v 4)]
+
+/-- Expressions whose zero and constant answers are compared: over `x`, `y`
+and `z`, and over the atoms of `readPool`. -/
+def exprPool : List Affine :=
+  [ax - ay, ax + ay - 2, sc 2 ay - 4, az, ax - 1, ay - sc 2 az, ax - ay - 1, sc 2 ax - sc 3 ay - 1, az - 1,
+   ax + az]
+
+def readExprs : List Affine :=
+  [v 0 - v 1, v 1 - v 2, v 0 - v 2, v 3 - v 4, v 3 - v 6, v 4 - v 5, v 3, v 0 - 1, v 3 - v 5, v 6 - v 4]
+
+/-- Whether every atom of `e` is one of `atoms`. -/
+def within (atoms : List Atom) (e : Affine) : Bool := e.atoms.all (fun a => atoms.contains a)
+
+/-- Whether `sol'` loses what `sol` fixes of the expressions `es`: one zero
+at every solution of `sol` and not of `sol'`, or one constant at `sol` that
+`sol'` does not fix to the same constant. -/
+def loses (sol sol' : Sol) (es : List Affine) : Bool :=
+  es.any (fun e =>
+    let a := sol.apply e
+    let a' := sol'.apply e
+    (a == 0 && !(a' == 0)) || (a.isConst && !(a'.isConst && a'.const == a.const)))
+
+/-- Whether `sol'` fixes more of the expressions `es` than `sol`: one zero at
+every solution of `sol'` and not of `sol`, or one constant at `sol'` and not
+at `sol`. -/
+def fixesMore (sol sol' : Sol) (es : List Affine) : Bool :=
+  es.any (fun e =>
+    let a := sol.apply e
+    let a' := sol'.apply e
+    (a' == 0 && !(a == 0)) || (a'.isConst && !a.isConst))
+
+/-- Expressions the solutions of `ls` write as they write one of its bounds:
+each bound's expression plus and minus each of its equalities'. -/
+def shifted (ls : List Lit) : List Affine :=
+  ls.flatMap (fun l => match l with
+    | .le f => ls.flatMap (fun l' => match l' with
+      | .eq g => [f + g, f - g]
+      | _ => [])
+    | _ => [])
+
+/-- The literals over `es` that the solutions `sol` of `ls` already decide
+(`Der.Inert`): the equality of an expression zero at every solution, the
+disequality of one that is not, and the bound of one the solutions fix at or
+below zero or write as they write a bound of `ls`. -/
+def inertLits (sol : Sol) (ls : List Lit) (es : List Affine) : List Lit :=
+  es.flatMap (fun e =>
+    let a := sol.apply e
+    (if a == 0 then [Lit.eq e] else [Lit.ne e]) ++
+      (if (a.isConst && decide (a.const ≤ 0)) ||
+          ls.any (fun l => match l with
+            | .le f => sol.apply f == a
+            | _ => false)
+        then [Lit.le e] else []))
+
+-- The detectors see what they look for: the solutions of `x == 1` fix
+-- `x - 1` at zero and those of no literal do not, and of `x == 1` the
+-- equality and the bound of `x - 1` and the disequality of `y` are inert.
+#guard match solve TheoryChoice.first [] [.eq (ax - 1)], solve TheoryChoice.first [] [] with
+  | some s, some s' => loses s s' [ax - 1] && fixesMore s' s [ax - 1] && !loses s' s [ax - 1] &&
+      inertLits s [.eq (ax - 1)] [ax - 1, ay] == [.eq (ax - 1), .le (ax - 1), .ne ay]
+  | _, _ => false
+#guard within [0, 1] (ax - ay) && !within [0] (ax - ay)
+
+/-- The sets whose verdict, under some order of the theory step, is not the
+first order's verdict of the set once its literals are reversed, written
+twice, or rotated by one [DerTheorySetMonotone]. -/
+def listDependent (reads : List Read) (sets : List (List Lit)) : List Nat :=
+  ((indexed sets).filter (fun c =>
+    let t := theoryCanon reads c.2
+    theoryChoices.any (fun ch =>
+      [c.2.reverse, c.2 ++ c.2, c.2.drop 1 ++ c.2.take 1].any (fun ls => theory ch reads ls != t)))).map
+    (·.1)
+
+/-- The sets and literals of the pool for which the set with the literal
+added first or last, under some order of the theory step, has a solution
+where the set has none, or loses what the set's solutions fix of the
+expressions over its atoms and the reads [DerSolvedSetMonotone]. -/
+def solvedNotKept (reads : List Read) (sets : List (List Lit)) (pool : List Lit) (exprs : List Affine) :
+    List (Nat × Nat) :=
+  (indexed sets).flatMap (fun c =>
+    let es := exprs.filter (within (litAtoms c.2 ++ readAtoms reads))
+    let sol? := solve TheoryChoice.first reads c.2
+    ((indexed pool).filter (fun m =>
+      theoryChoices.any (fun ch =>
+        [c.2 ++ [m.2], m.2 :: c.2].any (fun ls =>
+          match sol?, solve ch reads ls with
+          | none, some _ => true
+          | some sol, some sol' => loses sol sol' es
+          | _, none => false)))).map (fun m => (c.1, m.1)))
+
+/-- The sets with a solution for which literals over their atoms and the
+reads that their solutions already decide, each added first or last or all
+added last, under some order of the theory step leave no solution, fix more
+of those expressions, or make the set contradictory where it was not
+[DerInertLiterals]. -/
+def inertChanges (reads : List Read) (sets : List (List Lit)) (exprs : List Affine) : List Nat :=
+  ((indexed sets).filter (fun c =>
+    match solve TheoryChoice.first reads c.2 with
+    | none => false
+    | some sol =>
+      let es := (exprs ++ shifted c.2).filter (within (litAtoms c.2 ++ readAtoms reads))
+      let ms := inertLits sol c.2 es
+      let t := theoryCanon reads c.2
+      ((c.2 ++ ms) :: ms.flatMap (fun m => [c.2 ++ [m], m :: c.2])).any (fun ls =>
+        theoryChoices.any (fun ch =>
+          match solve ch reads ls with
+          | none => true
+          | some sol' => fixesMore sol sol' es || (!t && theory ch reads ls))))).map (·.1)
+
+/-- The contradictory sets of `readSets` that one more literal of the pool,
+added first or last, makes not contradictory, the reads passed
+[DerContradictionMonotone]. -/
+def readNotMonotone : List (Nat × Nat) :=
+  (indexed readSets).flatMap (fun c =>
+    if theoryCanon poolReads c.2 then
+      ((indexed readPool).filter (fun m =>
+        !theoryCanon poolReads (m.2 :: c.2) || !theoryCanon poolReads (c.2 ++ [m.2]))).map
+        (fun m => (c.1, m.1))
+    else [])
+
+/-- info: [] -/
+#guard_msgs in
+#eval listDependent [] theorySets
+
+/-- info: [] -/
+#guard_msgs in
+#eval solvedNotKept [] theorySets theoryPool exprPool
+
+/-- info: [] -/
+#guard_msgs in
+#eval inertChanges [] theorySets exprPool
+
+/-- info: [] -/
+#guard_msgs in
+#eval readNotMonotone
+
+/-- info: [] -/
+#guard_msgs in
+#eval listDependent poolReads readSets
+
+/-- info: [] -/
+#guard_msgs in
+#eval solvedNotKept poolReads readSets readPool readExprs
+
+/-- info: [] -/
+#guard_msgs in
+#eval inertChanges poolReads readSets readExprs
 
 /-! ## The derivation over integer problems -/
 

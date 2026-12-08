@@ -1253,7 +1253,7 @@ theorem openValue_inv {p : Problem} {I : Interp} (hW : p.WellFormed) (hM : Model
   have hb := join_values_lt hW hj hv
   refine ⟨Good.addChoiceSeen h.good (openValue jn v.1 v.2) seen ?_ ?_, h.le, h.agree⟩
   · intro cs hcs l hl a ha
-    simp only [openValue] at hcs
+    simp only [openValue, openChoice] at hcs
     obtain ⟨i, _, rfl⟩ := List.mem_map.mp hcs
     rcases List.mem_append.mp hl with hl | hl
     · rcases List.mem_cons.mp hl with hl | hl
@@ -1271,7 +1271,7 @@ theorem openValue_inv {p : Problem} {I : Interp} (hW : p.WellFormed) (hM : Model
         exact ap_sub (P := (· < st.next)) (ap_var (hlt _ hb.1))
           (fun b hb' => hlt _ (hb.2 x (mem_of_getElem? _ _ _ (getD_none_some hx)) b hb')) a ha
   · obtain ⟨i, hi, hs, hc, hvals⟩ := join_holds hW hM h.agree hj
-    simp only [openValue]
+    simp only [openValue, openChoice]
     refine ⟨_, List.mem_map_of_mem (List.mem_range.mpr hi), ?_⟩
     intro l hl
     rcases List.mem_append.mp hl with hl | hl
@@ -1409,11 +1409,11 @@ theorem exists_apart {path place : List Step} {v : Atom → Int}
 
 /-- A join choice whose cases lie below the next atom and one of which holds
 keeps the state fresh and true. -/
-theorem choice_close {st : St} {J : Interp} {i0 n : Nat} (hi : i0 < n) (j : Nat) (sel a : Atom)
-    (names : List Atom) (X : List (List Lit) × St)
+theorem choice_close {st : St} {J : Interp} {i0 n : Nat} (hi : i0 < n) (jn : Join) (a : Atom)
+    (X : List (List Lit) × St)
     (h : ∃ J', Ext st J X.2 J' ∧ (∀ cs ∈ X.1, LB X.2.next cs) ∧
       (i0 < n → ∃ cs ∈ X.1, ∀ l ∈ cs, l.holds J')) :
-    ∃ J', Ext st J { X.2 with choices := X.2.choices ++ [⟨j, sel, a, names, X.1⟩] } J' := by
+    ∃ J', Ext st J { X.2 with choices := X.2.choices ++ [openChoice jn a X.1] } J' := by
   obtain ⟨J', hE, hb, hh⟩ := h
   exact ⟨J', hE.trans (Ext.same (Good.addChoice hE.good _ hb (hh hi)) rfl)⟩
 
@@ -1607,7 +1607,7 @@ theorem openRead_ext {p : Problem} {I : Interp} (hW : p.WellFormed) (hM : Model 
             rw [eval_var_sub_const, hs0]
             omega
           · exact hc0 l hl
-        refine choice_close hi0 j jn.sel r.atom jn.names _ ?_
+        refine choice_close hi0 jn r.atom _ ?_
         refine range_foldl _ (fun n (acc : List (List Lit) × St) => ∃ J', Ext st J acc.2 J' ∧
           (∀ cs ∈ acc.1, LB acc.2.next cs) ∧ (i0 < n → ∃ cs ∈ acc.1, ∀ l ∈ cs, l.holds J'))
           _ ?_ ?_ _

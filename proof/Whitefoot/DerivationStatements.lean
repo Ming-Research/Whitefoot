@@ -9,10 +9,14 @@ stays contradictory as literals are added; the derivation's outcome is the
 same under every strategy, and proved and refuted hold in every model of the
 problem; a state contradictory to the derivation has no model; only the
 problem's size puts it over a ceiling; and the basis decides only what the
-derivation proves. Three more statements are the joints between the pieces
+derivation proves. Six more statements are the joints between the pieces
 the proofs are split into: the solving with reads made one value is exact
-(`DerSolveExact`), steps 1 and 2 lose no model (`DerElaborationSound`), and
-step 4 closes no branch a model makes true (`DerDecisionSound`).
+(`DerSolveExact`), steps 1 and 2 lose no model (`DerElaborationSound`),
+step 4 closes no branch a model makes true (`DerDecisionSound`), and the
+theory step over sets of literals: its verdict depends on the set and grows
+with it (`DerTheorySetMonotone`), what its solutions fix is kept as literals
+are added (`DerSolvedSetMonotone`), and a literal its solutions already decide
+changes nothing (`DerInertLiterals`).
 `theorems.txt` lists each with whether it is proved, and
 `research/investigations/spec-redesign/LEAN-L9.md` which item proves it.
 -/
@@ -94,6 +98,60 @@ added to it. -/
 def DerContradictionMonotone : Prop :=
   ∀ (ch : TheoryChoice) (reads rs : List Read) (ls ms : List Lit),
     theory ch reads ls = true → theory ch (reads ++ rs) (ls ++ ms) = true
+
+/-- DER-1 step 4, "a set stays contradictory when literals are added to it",
+of a set: where every literal of `ls` is one of `ls'`, in any order and
+with any repeats, `ls` contradictory under one choice of the theory step
+makes `ls'` contradictory under any other. `DerContradictionMonotone` adds
+literals only at the end of one list, and `DerTheoryChoiceFree` keeps one
+list, while two orders of splits and probes gather one set of literals in two
+orders. -/
+def DerTheorySetMonotone : Prop :=
+  ∀ (ch ch' : TheoryChoice) (reads : List Read) (ls ls' : List Lit),
+    (∀ l ∈ ls, l ∈ ls') → theory ch reads ls = true → theory ch' reads ls' = true
+
+/-- DER-1 step 3's solutions, which step 4's open items read ("not fixed by
+the solutions", "agree at every solution"), as literals are added: where
+every literal of `ls` is one of `ls'`, equalities with no integer solution
+keep none, and an expression over the atoms of `ls` and the reads that is
+zero, or a constant, at every solution of `ls` is so, with the same
+constant, at every solution of `ls'`, under any two choices of the theory
+step. -/
+def DerSolvedSetMonotone : Prop :=
+  ∀ (ch ch' : TheoryChoice) (reads : List Read) (ls ls' : List Lit), (∀ l ∈ ls, l ∈ ls') →
+    (solve ch reads ls = none → solve ch' reads ls' = none) ∧
+    ∀ (sol sol' : Sol), solve ch reads ls = some sol → solve ch' reads ls' = some sol' →
+      ∀ e : Affine, (∀ a ∈ e.atoms, a ∈ litAtoms ls ++ readAtoms reads) →
+        (sol.apply e = 0 → sol'.apply e = 0) ∧
+        ((sol.apply e).isConst = true →
+          (sol'.apply e).isConst = true ∧ (sol'.apply e).const = (sol.apply e).const)
+
+/-- A literal the solutions `sol` of the literals `ls` already decide: an
+equality zero at every solution, a disequality not zero at every solution,
+or a bound whose expression the solutions fix at or below zero or write as
+they write a bound of `ls`. Its type is not `Prop`, so it is no statement. -/
+def Der.Inert (sol : Sol) (ls : List Lit) : Lit → Prop
+  | .eq e => sol.apply e = 0
+  | .ne e => sol.apply e ≠ 0
+  | .le f => ((sol.apply f).isConst = true ∧ (sol.apply f).const ≤ 0) ∨
+      ∃ e, Lit.le e ∈ ls ∧ sol.apply f = sol.apply e
+  | _ => False
+
+/-- DER-1 step 4, an item a branch decides without a split, whose case is a
+literal one order adds and another does not: literals `ms` over the atoms of
+`ls` and the reads that the solutions of `ls` already decide (`Der.Inert`)
+leave the equalities a solution that fixes nothing more, and make the set
+contradictory only where `ls` is, under any two choices of the theory
+step. -/
+def DerInertLiterals : Prop :=
+  ∀ (ch ch' : TheoryChoice) (reads : List Read) (ls ms : List Lit) (sol : Sol),
+    solve ch reads ls = some sol → (∀ m ∈ ms, Inert sol ls m) →
+    (∀ a ∈ litAtoms ms, a ∈ litAtoms ls ++ readAtoms reads) →
+    (∃ sol', solve ch' reads (ls ++ ms) = some sol' ∧
+      ∀ e : Affine, (∀ a ∈ e.atoms, a ∈ litAtoms ls ++ readAtoms reads) →
+        (sol'.apply e = 0 → sol.apply e = 0) ∧
+        ((sol'.apply e).isConst = true → (sol.apply e).isConst = true)) ∧
+    (theory ch' reads (ls ++ ms) = true → theory ch reads ls = true)
 
 /-- DER-1 step 4: the order of splits and probes, and the theory step's
 choices, do not change the outcome of a well-formed problem. -/
