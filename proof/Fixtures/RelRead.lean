@@ -16,7 +16,8 @@ a read and the entry former, a row call with its type arguments, the
 variant atom and its negation, `unchanged`, range clauses with their
 binders, guards and conclusions, a contract's definitions, postconditions
 with a route, with and without the result's name, loop and counted loop
-header invariants, invariant statements with and without a certificate, and
+header invariants, invariant statements without a certificate and with one
+whose steps are a comparison, a named step and a scaled step [PRF-1], and
 type invariants. The counts of a block's clauses catch a clause that is
 dropped. Last, the fragment's fixture reads a `.len` step as the measure
 where the type before it is an array, and as a field where it is not, and
@@ -31,7 +32,7 @@ instance : BEq Term := ⟨Term.beq⟩
 
 deriving instance BEq for Kernel.Binder, Kernel.Rel, Kernel.RangeClause, Kernel.Stated, Kernel.Define,
   Kernel.FieldBind, Kernel.Route, Kernel.Ensures, Kernel.ContractBlock, Kernel.HeaderInvariant,
-  Kernel.LocalInvariant, Kernel.TypeInvariant
+  Kernel.ProofUse, Kernel.LocalInvariant, Kernel.TypeInvariant
 
 /-- The source every probe reads. It derives; whether it is formed or runs
 is no concern of these probes. -/
@@ -77,6 +78,8 @@ def src : String :=
   "  ) {\n" ++
   "    invariant held: i >= 0_u64 {\n" ++
   "      use (i >= 0_u64);\n" ++
+  "      use bounded(i, count);\n" ++
+  "      use count times (i + 1_u64 <= count);\n" ++
   "    }\n" ++
   "  }\n" ++
   "  return result;\n" ++
@@ -164,7 +167,9 @@ def okValue (bound : String) (result : Option String) : Route :=
 #guard hdr 2 == some (.rel "below" (.cmp .lt (n "i") (n "count")))
 #guard (nodes "invariant_stmt").length == 2
 #guard local_ 0 == some { name := "tight", rel := .cmp .le (n "cursor") (n "limit"), certificate := none }
-#guard local_ 1 == some { name := "held", rel := .cmp .ge (n "i") (u 0), certificate := some ["use(i>=0_u64);"] }
+def heldSteps : List ProofUse :=
+  [.cmp .ge (n "i") (u 0), .named "bounded" [n "i", n "count"], .scaled "count" .le (.add (n "i") (u 1)) (n "count")]
+#guard local_ 1 == some { name := "held", rel := .cmp .ge (n "i") (u 0), certificate := some heldSteps }
 #guard (nodes "type_invariant").length == 2
 #guard typeInv 0 == some (.rel "ordered" "s" (.cmp .le (sf "low") (sf "high")))
 #guard typeInv 1 == some (.range "s" each)
