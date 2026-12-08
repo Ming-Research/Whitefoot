@@ -166,10 +166,10 @@ the place of each run and of the block a leaf is given a copy of.
 | --- | --- | --- |
 | conformance run cases | gate (`OverlapLowering::Off`) | `sanitizers.yml` (`OnWithCallGrain`, gate profile) |
 | `tests/programs` | temporary workflow | gate (`On`) |
-| apps/firn | temporary workflow | gate (`On`), temporary workflow |
+| apps/firn, until main deleted it | temporary workflow | gate (`On`), temporary workflow |
 | Halo-wf, at the commit `measure/compiler-compare` pins | temporary workflow | temporary workflow |
 | Snowghost-wf main | temporary workflow, or its rejection recorded | temporary workflow |
-| Firn-wf's firn-test, at the commit `.github/measure-programs.pin` names and at its main | temporary workflow | temporary workflow |
+| Firn-wf's firn-test, at the commit `.github/measure-programs.pin` names and at its main | temporary workflow | temporary workflow, and every build of it a measurement makes with the candidate's compiler |
 
 The programs outside this repository are also compared as the
 measurements build firn-test, `--par --par-call-grain off`. Firn-wf joined
