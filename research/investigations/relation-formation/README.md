@@ -278,7 +278,7 @@ TYPE-7 or TYPE-5:
 | Case | Under the draft's rules |
 | --- | --- |
 | `type7-neg-range-referent-contract`, `-contract-indexed-field`, `-invariant`, `-range-clause` | TYPE-7 at the active checker's node |
-| `type7-neg-atomic-entries-implicit-header-measure` | TYPE-7 at the active checker's node |
+| `type7-neg-atomic-entries-implicit-header-measure` | OP-1 at `shared_map_new`, which the draft's prelude does not have (`spec-redesign/T4-TARGETS.md`, C10); respelled with `map_new` and `shared_new`, its entries held by `let es = &t^[keys];`, TYPE-7 at `es.len`, where the active checker rejects the case |
 | `type5-neg-absent-array-measure-in-factor`, `type5-neg-absent-runtime-array-measure-in-factor` | TYPE-5 at the active checker's node |
 | `type7-neg-range-referent-range-borrow`, `-range-move` | REL-5 condition 1 (`NotAValue`) at `&r^` and `move r^`, which hold TYPE-7's `r^` inside them: two nodes, so two rejections, and the order of rejections at distinct nodes is the implementation's [DIAG-4] |
 
@@ -288,7 +288,12 @@ still cite REL-5 there. On the code before the change
 `type7-neg-range-referent-contract`, printed as REL-5 `Unselected` at `r^`;
 on `0084d8981` (fast run 47957196056) it failed at `-range-move`, which the
 first version of the test held to TYPE-7, printed as REL-5 `NotAValue` at
-`move r^`. `spec::draft::tests::each_earlier_rule_of_a_refusal_rejects_before_rel_5`
+`move r^`; on `58dde8f54` (fast run 47958794919) it failed at
+`type7-neg-atomic-entries-implicit-header-measure`, OP-1 at `shared_map_new`.
+On side commit `321414d41` (fast run 47958788061), the tests on the code
+before the change, the six cases now held to TYPE-7 or TYPE-5 at the active
+checker's node printed REL-5 at `r^`, `.field`, `.cap` and `.head`.
+`spec::draft::tests::each_earlier_rule_of_a_refusal_rejects_before_rel_5`
 failed on side commit `3a29a8473`, where `NotAValue` also named OP-16
 (fast run 47954665610).
 

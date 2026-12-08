@@ -690,6 +690,12 @@ fn cited_span(source: &str, rule_set: RuleSet) -> (Option<&'static str>, Range<u
 /// nothing precedes nothing: the active OP-5's requirement of a Bool is the
 /// draft's REL-2, which states no rejection, so its relations cite REL-5.
 /// Every case's outcome is compared before any is reported.
+///
+/// `type7-neg-atomic-entries-implicit-header-measure` makes its map with
+/// `shared_map_new`, which the draft's prelude does not have, so under the
+/// draft's rules it stops at OP-1 before its relation. Its entries are read
+/// under the draft's rules in the draft's spelling, a map made by `map_new`
+/// and shared by `shared_new`, whose entries a reference holds.
 #[test]
 fn draft_rules_cite_an_earlier_rule_at_the_same_node() {
     // The case, the active rule and the draft's: an earlier rule at the
@@ -699,7 +705,6 @@ fn draft_rules_cite_an_earlier_rule_at_the_same_node() {
         (case!("type7-neg-range-referent-contract-indexed-field"), "TYPE-7", "TYPE-7"),
         (case!("type7-neg-range-referent-invariant"), "TYPE-7", "TYPE-7"),
         (case!("type7-neg-range-referent-range-clause"), "TYPE-7", "TYPE-7"),
-        (case!("type7-neg-atomic-entries-implicit-header-measure"), "TYPE-7", "TYPE-7"),
         (case!("type5-neg-absent-array-measure-in-factor"), "TYPE-5", "TYPE-5"),
         (case!("type5-neg-absent-runtime-array-measure-in-factor"), "TYPE-5", "TYPE-5"),
         (case!("type7-neg-range-referent-range-borrow"), "TYPE-7", "REL-5"),
@@ -725,6 +730,34 @@ fn draft_rules_cite_an_earlier_rule_at_the_same_node() {
                 &source[draft_at]
             ));
         }
+    }
+    let (name, source) = case!("type7-neg-atomic-entries-implicit-header-measure");
+    let (active, at) = cited_span(source, RuleSet::Active);
+    if active != Some("TYPE-7") || &source[at.clone()] != "es.len" {
+        wrong.push(format!("{name}: active {active:?} at `{}`", &source[at]));
+    }
+    let respelled = "fn main() -> status: std::process::ExitStatus pure waits {
+  let store_map = map_new::<u8>(capacity: 1_u64);
+  let store = shared_new::<ConcurrentHashMap<u8>>(value: move store_map);
+  let keys = key_set_new(capacity: 1_u64);
+  atomic t = &store {
+    let es = &t^[keys];
+    for (
+      i in 0_u64..1_u64,
+      invariant nonnegative: 0_u64 <= es.len
+    ) {
+      let count = i;
+    }
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+";
+    let (draft, draft_at) = cited_span(respelled, RuleSet::Draft);
+    if draft != Some("TYPE-7") || &respelled[draft_at.clone()] != "es.len" {
+        wrong.push(format!(
+            "{name} in the draft's spelling: draft {draft:?} at `{}`",
+            &respelled[draft_at]
+        ));
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
