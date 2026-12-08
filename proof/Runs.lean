@@ -645,8 +645,6 @@ def checkOwnershipCases (manifest : List (String × Lean.Json)) (overlay : List 
 
 def main : IO UInt32 := do
   let manifest ← IO.FS.readFile "../tests/conformance/manifest.jsonl"
-  let t0 ← IO.monoMsNow
-  let mut timing : Array String := #[]
   let listed := (← IO.FS.readFile "fragment-cases.txt").splitOn "\n"
     |>.map (fun l => ofChars (l.toList.filter (!·.isWhitespace)))
     |>.filter fun l => !l.isEmpty && !l.startsWith "#"
@@ -707,7 +705,6 @@ def main : IO UInt32 := do
         acceptCases := acceptCases + 1
         if o.stuck then problems := problems.push s!"{id} (accept): {o.text}"
         else accepted := accepted + 1
-  timing := timing.push s!"timing fragment runs: {(← IO.monoMsNow) - t0} ms"
   IO.println (s!"runs: {ran} of {runCases} run cases end with their expected exit status; " ++
     s!"{accepted} of {acceptCases} accept cases reach no stuck stop")
   let mut never : Array String := #[]
@@ -729,17 +726,14 @@ def main : IO UInt32 := do
     unless expects.any (·.1 == id) do
       problems := problems.push s!"{id}: a case listed as not probed is not in the manifest"
   IO.println s!"probes: {TypeProbe.notProbed.length} cases of part L3 are listed as not probed"
-  timing := timing.push s!"timing relations and part L3: {(← IO.monoMsNow) - t0} ms"
   let overlay ← Kernel.Modules.Runs.readOverlay
   let a ← Kernel.Modules.Runs.sectionA manifest
   IO.println (s!"runs, section A: {a.roots} case roots with a graph record: {a.rejected} rejected by graph " ++
     s!"formation with their rules, {a.formed} formed with their records, {a.outside} outside; " ++
     s!"lib/std judged")
-  timing := timing.push s!"timing section A: {(← IO.monoMsNow) - t0} ms"
   let c ← Kernel.Modules.Runs.sectionC overlay
   IO.println (s!"runs, section C: {c.checked} module probes agree with the manifest as the draft reads it, " ++
     s!"{c.constructed} constructed probe outside the manifest")
-  timing := timing.push s!"timing section C: {(← IO.monoMsNow) - t0} ms"
   problems := problems ++ a.problems ++ c.problems
   -- Section C reports an overlay that cannot be read.
   if let .ok overlaid := overlay then
@@ -747,7 +741,6 @@ def main : IO UInt32 := do
     IO.println (s!"runs: {Probe.Cases.all.length - caseProblems.size} of {Probe.Cases.all.length} " ++
       s!"transcribed cases of chapter 12 agree with the overlay")
     problems := problems ++ caseProblems
-    timing := timing.push s!"timing chapter 12: {(← IO.monoMsNow) - t0} ms"
     let cases := (manifest.splitOn "\n").filterMap fun line =>
       match Lean.Json.parse line with
       | .ok j => (j.getObjValAs? String "id").toOption.map (·, j)
@@ -756,10 +749,6 @@ def main : IO UInt32 := do
     let transcribed := OwnFixture.cases.filter (·.id.isSome)
     IO.println s!"runs: {agree} of {transcribed.length} cases transcribed for part L4 agree with the draft's verdicts"
     problems := problems ++ ownProblems
-  timing := timing.push s!"timing part L4: {(← IO.monoMsNow) - t0} ms"
-  for t in timing do
-    IO.eprintln t
-  problems := problems.push "timing run: this commit fails on purpose"
   if problems.isEmpty then
     return 0
   for p in problems do
