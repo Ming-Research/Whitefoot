@@ -134,3 +134,80 @@ has no column and has no value.
 These are runs of a temporary workflow, not of main, and each class is short of the 20 runs of the rule by 14, 14, 18, 20
 and 11 (in the table's order); the cells are kept until a class has 20 recorded runs. The computation is
 `budget_for` of `.github/recompute-time-budgets.py` over the cached seconds in hundredths.
+
+## The build's time by how much a change rebuilds (2026-12-08, item 912)
+
+The row `proof-build-cached` was set from a leaf change and a change to a module 67 of 109 modules imported. On
+2026-12-08 the merge of item 764 (e41e8aa0b) changed modules that most of the 233 modules import, and its check before
+the merge took 141.7 s against the row's 75 s. This section records an exploratory measurement (no criterion was written
+before it) of how the cached build's time depends on what a change rebuilds, for item 912, which re-sets the row.
+
+### Method
+
+Two temporary versions of `.github/proof-check.sh` ran in place of the six stages through the fast workflow's check
+`proof` on GitHub's hosted machines (4 CPUs), each printing its table as the end of a failed step; both are in the history
+of item 912's branch (66ad04561 and cebc0fbde) before the commit that takes them back. The numbers are in
+`proof-build-rebuilds-2026-12-08.tsv`, one row per timed `lake build`:
+
+- edits (4 jobs: runs 48117661778, 48117669403, 48117677446, 48117684869): from main's kept directory of e41e8aa0b
+  (restored as an exact hit: the first build rebuilt nothing), a theorem `True := trivial` appended to one module whose
+  modules importing it, directly or not, number 1, 5, 47, 68, 110, 136 and 179, the directory put back after each
+  (`rsync`), then a build from nothing;
+- replays (6 jobs: runs 48120587829, 48120560733, 48120601423, 48120577487, 48120594526, 48120570217): `proof/` of
+  6cfce147e built from nothing, then the `proof/` of each of the next ten merges of main that changed it, up to e41e8aa0b,
+  put in place in turn and built, as each merge's push run built it from the directory the push before it kept; then a
+  build from nothing of e41e8aa0b. The lakefile and the toolchain did not change in that range.
+
+`predicted` is the number of modules whose source differs from the build before, with every module that imports one of
+them, directly or not, counted from the `import` lines; `built_modules` counts the modules of Lake's `Built` lines.
+
+### Findings
+
+- The import lines predict what Lake rebuilds. In all 28 timed edits, Lake built exactly the predicted modules. In the
+  replays it built them all and, in 9 of the 10 steps, 2 to 9 more: in each step, exactly the modules outside the library
+  `Whitefoot` (whose modules are precompiled) that import one of its modules, with the modules that import those, counted
+  from the import lines of each merge (Fixtures.GraphReader, Fixtures.Select, Syntax and up to three more). They are
+  rebuilt when the library's shared library is linked again, which a change of compiled code causes and an appended
+  theorem does not (the edits relinked nothing). `lake build --no-build` exited 3 and named 5 to 13 modules whatever the
+  edit, so it does not give the set.
+- A change of any module of `Whitefoot` rebuilds at least 47 of the 233 modules: the root module `Whitefoot` imports every
+  module of the library, and 45 modules import it, directly or not (18 fixture files, `StandardAxioms` and `Theorems`
+  directly). Counted from the import lines of each commit, the 18 commits of main's first-parent history that changed
+  `proof/` from 5d8c5eb7b (165 modules) to e41e8aa0b rebuilt 37 to 167 modules, 21% to 72% of the model, and 14 of them
+  at most a third; seven of the ten replayed ones rebuilt 21% to 28%.
+- On one machine, a change's build takes a stable share of that machine's build from nothing (each job's own build from
+  nothing; the share differs by at most 4 points between the CPU models):
+
+| change | rebuilt modules | share of the model | share of the build from nothing |
+|---|---|---|---|
+| appended theorem, 1 importer | 2 of 233 | 1% | 1% to 2% |
+| appended theorem, 5 importers | 6 of 233 | 3% | 3% |
+| merges 786996692, 72b7d64e6, f6e317858, 07a60c36d, 9105b2533 | 44 to 50 of 179 to 212 | 21% to 28% | 15% to 21% |
+| appended theorem, 47 importers | 48 of 233 | 21% | 15% |
+| merges 7d2b357c2, cbfc81627 | 61 of 225, 58 of 210 | 27%, 28% | 22% to 26% |
+| appended theorem, 68 importers | 69 of 233 | 30% | 24% to 27% |
+| merge 7a3a4aab2 | 88 of 197 | 45% | 25% to 28% |
+| appended theorem, 110 and 136 importers | 111 and 137 of 233 | 48% and 59% | 30% to 36% |
+| merge 7d682ca08 | 129 of 225 | 57% | 34% to 39% |
+| appended theorem, 179 importers | 180 of 233 | 77% | 46% to 48% |
+| merge e41e8aa0b (item 764) | 167 of 233 | 72% | 60% to 65% |
+
+- Seconds of the build stage on each CPU model (all runs of the class; the build from nothing is of e41e8aa0b):
+
+| class | jobs | merges rebuilding at most a third | merges rebuilding more | e41e8aa0b's merge | build from nothing |
+|---|---|---|---|---|---|
+| epyc-7763 | 1 | 36.0 to 56.0 | 61.1 to 144.9 | 144.9 | not reached (the job's time ran out) |
+| epyc-9v74 | 2 | 27.4 to 42.8 | 46.0 to 110.0 | 110.0 | 170.2 and 180.3 |
+| epyc-9v45 | 1 | 22.3 to 33.3 | 37.8 to 90.4 | 90.4 | 150.1 |
+| xeon-8573c | 2 | 31.4 to 49.3 | 53.3 to 125.3 | 125.3 | 165.0 and 197.9 |
+| xeon-6975p | 4 | 23.6 to 37.3 | 39.5 to 92.8 | 92.4 and 92.8 | 145.2 to 147.0 |
+
+- The rows of `.github/time-budgets.txt` on 2026-12-08 hold neither. `proof-build-cached` (75, 45, 35, 75 and 75 s for
+  epyc-7763, epyc-9v74, epyc-9v45, xeon-8573c and xeon-6975p) is under the merge of e41e8aa0b on every class, and on
+  epyc-9v74 within 2.2 s of the slowest merge that rebuilt a third or less (42.8 s against 45 s). `proof-build` (115 s on
+  every class) is under every build from nothing measured, 145.2 to 197.9 s.
+- Applied by the table's rule to the replayed merges, split at a third of the modules (`budget_for` of
+  `.github/recompute-time-budgets.py`; a class's own runs, before the rule for owner-added columns): a third or less gives
+  75, 60, 45, 65 and 50 s (7, 7, 7, 7 and 14 runs), more than a third 220, 170, 140, 190 and 140 s (3, 3, 3, 3 and 6
+  runs), in the order of the columns; the builds from nothing give 205, 170, 235 and 165 s for epyc-9v74, epyc-9v45,
+  xeon-8573c and xeon-6975p (2, 1, 2 and 4 runs).
