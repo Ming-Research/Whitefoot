@@ -130,19 +130,11 @@ impl State<'_> {
 
     fn operation(&mut self, operation: &IrOperation) -> Result<ValueId, StateFailure> {
         let operands = operation.operands();
-        let mut row = operation.clone();
-        for operand in row.operands_mut() {
-            *operand = IrValueId(0);
-        }
-        let row = self.values.row(row);
         let mut classes = Vec::with_capacity(operands.len());
         for operand in operands {
             classes.push(self.class(operand)?);
         }
-        Ok(self.values.intern(Node::Operation {
-            row,
-            operands: classes,
-        }))
+        Ok(self.apply_row(operation, classes))
     }
 
     fn instruction_class(
@@ -276,7 +268,7 @@ impl State<'_> {
     }
 
     /// The storage row a call's callee is, for a direct call.
-    pub(super) fn storage_row(&self, call: &IrAnalysisCall) -> Result<Option<StorageRow>, StateFailure> {
+    pub(crate) fn storage_row(&self, call: &IrAnalysisCall) -> Result<Option<StorageRow>, StateFailure> {
         let callee = self
             .callees
             .get(call.callee.0 as usize)
@@ -663,8 +655,9 @@ impl State<'_> {
         Ok((!writes.is_empty()).then_some((writes, several)))
     }
 
-    /// The one place the reference argument at `position` names.
-    fn window(&mut self, call: &IrAnalysisCall, position: usize) -> Result<Option<(IrRootId, Path)>, StateFailure> {
+    /// The one place the reference argument at `position` names, as a root
+    /// and a path below it.
+    pub(crate) fn window(&mut self, call: &IrAnalysisCall, position: usize) -> Result<Option<(IrRootId, Path)>, StateFailure> {
         let Some(argument) = call.arguments.get(position) else {
             return Ok(None);
         };
