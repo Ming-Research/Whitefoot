@@ -106,7 +106,7 @@ theorem lookup_filter_r {x : String} (h : x ≠ "r") :
       simp [List.filter, h1, List.lookup, ih]
 
 theorem envInt_okEnv_r (env : FactEnv) (z : Owned) : envInt (okEnv env z) "r" = (Val.ofOwned z).asInt := by
-  simp [okEnv, envInt, List.lookup]
+  simp [okEnv, envInt]
 
 theorem envInt_okEnv_ne {x : String} (h : x ≠ "r") (env : FactEnv) (z : Owned) :
     envInt (okEnv env z) x = envInt env x := by
@@ -245,7 +245,7 @@ theorem rowReinterpretInt_decode {o : Op} {targs : List Ty} {vs : List Owned} {s
               simp only [Bool.and_eq_true, beq_iff_eq] at hc
               obtain ⟨⟨rfl, rfl⟩, hm⟩ := hc
               obtain rfl := Option.some.inj hv
-              exact ⟨rfl, rfl, hm, rfl⟩
+              exact ⟨rfl, rfl, hm, hr⟩
             next => simp at hv
       | _ => simp [hp, intValueOf] at h
     · simp [hp] at h
