@@ -1311,9 +1311,8 @@ theorem evalInt_row2 {env : FactEnv} {r : String} {o : Op} {a b : Term} {s1 s2 :
   unfold TypeIs at hta htb
   have e1 := evalVals_two ha hb
   have e2 := typesOf_two hta htb
-  have e4 : (factSetting inv [] n lay).rowValue r [] [s1.ty, s2.ty] [.int x, .int y] = some (.int z) := by
-    rw [rowValue2 hr, hap]
-    exact congrArg some hw
+  have e4 : (factSetting inv [] n lay).rowValue r [] [s1.ty, s2.ty] [.int x, .int y] = some (.int z) :=
+    (rowValue2 (targs := []) hr).trans ((congrArg (Option.map Val.ofOwned) hap).trans (congrArg some hw))
   exact (evalVal_row_nil e2 e1).trans e4
 
 /-- A row term of two integer operands has the type of the row they select. -/
@@ -1367,9 +1366,10 @@ theorem holds_defined {env : FactEnv} {q : String} {o : Op} {t : IntTy} {x y : I
   have e1 := evalVals_two ha hb
   have e2 := typesOf_two hta htb
   have e4 : (factSetting inv [] n lay).rowValue q [t.ty] [t.ty, t.ty] [.int x, .int y] =
-      some (.other (Owned.bool true)) := by
-    rw [rowValue2 hq, apply_defined2 hrows n [t.ty] hx hy, hdom]
-    all_goals rfl
+      some (.other (Owned.bool true)) :=
+    (rowValue2 (targs := [t.ty]) hq).trans
+      ((congrArg (Option.map Val.ofOwned) (apply_defined2 hrows n [t.ty] hx hy)).trans
+        (by rw [hdom]; all_goals rfl))
   unfold relHolds
   exact (evalRel_defined hta).trans (evalQuery_true e2 e1 e4)
 
@@ -1387,9 +1387,10 @@ theorem holds_bare1 {env : FactEnv} {q : String} {o : Op} {t : IntTy} {x : Int}
   have hrq : (factSetting inv [] n lay).rowQuery q = true := by
     show opRowQuery q = true
     simp [opRowQuery, hq, hquery]
-  have e4 : (factSetting inv [] n lay).rowValue q [] [t.ty] [.int x] = some (.other (Owned.bool true)) := by
-    rw [rowValue1 hq, apply_defined1 hrows n [] hs hx, hdom]
-    all_goals rfl
+  have e4 : (factSetting inv [] n lay).rowValue q [] [t.ty] [.int x] = some (.other (Owned.bool true)) :=
+    (rowValue1 (targs := []) hq).trans
+      ((congrArg (Option.map Val.ofOwned) (apply_defined1 hrows n [] hs hx)).trans
+        (by rw [hdom]; all_goals rfl))
   unfold relHolds
   exact (evalRel_bare_row_nil hrq).trans (evalQuery_true e2 e1 e4)
 
@@ -1927,7 +1928,8 @@ theorem rowIabs_sound (hc : CornerHullExact) : RowFactsSound rowIabs := by
   subst hv'
   obtain rfl := OperandsTyped.int1 hty
   obtain rfl : rt = t.ty := admitsSigned1_res id rowIabs rfl hrt
-  have hne : x ≠ t.lo := by simpa [unaryDomain] using (hdom : unaryDomain t x = true)
+  have hdom' : unaryDomain t x = true := hdom
+  have hne : x ≠ t.lo := by simpa [unaryDomain] using hdom'
   exact iabs_facts hc (FactCtx.intTy?_of_tys hct) hsg hx hne (hadm 0 t.bits t.signed x rfl) f hf
 
 theorem rowIshl_sound (hc : CornerHullExact) : RowFactsSound rowIshl := by
