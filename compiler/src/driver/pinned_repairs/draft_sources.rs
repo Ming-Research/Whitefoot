@@ -1,12 +1,475 @@
 //! The repairs the new checker's answers print under the draft's rules
 //! [`crate::RuleSet::Draft`]: an operation's domain [OP-17], a subscript's
-//! bounds [OP-4], a range formation [REF-4] and a contract's instance
-//! [REL-6] not derived, each carried out as written and accepted with no
-//! goal proved only in a contradictory state.
+//! bounds [OP-4] and a contract's instance [REL-6] not derived, refuted,
+//! unproved or over a ceiling of the derivation [DER-2], each route of its
+//! repair (decisions `repair-routes-follow-the-goal` and
+//! `over-ceiling-goal-moves-its-computation-out`) carried out as written and
+//! accepted with no goal proved only in a contradictory state. The draft run
+//! judges them with the other draft pairs.
 
+use std::sync::OnceLock;
+
+use super::RepairPair;
 use super::harness::contradictory_successes_under;
 use crate::RuleSet;
 use crate::semantic::draft_decisions::{Decision, decisions};
+
+const MAIN: &str = "
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+";
+
+pub(super) const DRAFT_SOURCES: &[RepairPair] = &[
+    RepairPair {
+        name: "draft-source-domain-unproved.wf",
+        rejected: br#"fn probe(dividend: i64, divisor: i64) -> result: i64 pure contract {
+  requires divisor <= 9_i64;
+} {
+  let quotient = dividend / divisor;
+  return quotient;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "OP-17",
+        sentences: &[
+            "]: UnprovedObligation\n",
+            "\n  obligation: dividend /defined divisor\n",
+            "\n  disposition: Unproved\n",
+            "\n  mechanical_fix: add `requires dividend /defined divisor;` to the function, so that each caller establishes it; or guard `dividend / divisor` with `if dividend /defined divisor { ... }`, so that it is reached only where `dividend /defined divisor` holds\n",
+        ],
+        repaired: &[
+            br#"fn probe(dividend: i64, divisor: i64) -> result: i64 pure contract {
+  requires divisor <= 9_i64;
+  requires dividend /defined divisor;
+} {
+  let quotient = dividend / divisor;
+  return quotient;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+            br#"fn probe(dividend: i64, divisor: i64) -> result: i64 pure contract {
+  requires divisor <= 9_i64;
+} {
+  if dividend /defined divisor {
+    let quotient = dividend / divisor;
+    return quotient;
+  }
+  return 0_i64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    RepairPair {
+        name: "draft-source-domain-refuted.wf",
+        rejected: br#"fn probe() -> result: i64 pure {
+  let quotient = 7_i64 / 0_i64;
+  return quotient;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "OP-17",
+        sentences: &[
+            "]: UnprovedObligation\n",
+            "\n  obligation: 7_i64 /defined 0_i64\n",
+            "\n  disposition: Refuted\n",
+            "\n  mechanical_fix: change what reaches `7_i64 / 0_i64`: its operands, arguments or returned value, or the statements and requirements that fix them, so that `7_i64 /defined 0_i64` holds there, or change the operation or clause that poses it\n",
+        ],
+        repaired: &[br#"fn probe() -> result: i64 pure {
+  let quotient = 7_i64 / 2_i64;
+  return quotient;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
+    RepairPair {
+        name: "draft-source-bounds-unproved.wf",
+        rejected: br#"fn pick(values: &[u64], at: u64) -> result: u64 reads(values) {
+  let got = values^[at];
+  return got;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "OP-4",
+        sentences: &[
+            "]: UnprovedObligation\n",
+            "\n  obligation: at < values^.len\n",
+            "\n  disposition: Unproved\n",
+            "\n  mechanical_fix: add `requires at < values^.len;` to the function, so that each caller establishes it; or guard `values^[at]` with `if at < values^.len { ... }`, so that it is reached only where `at < values^.len` holds\n",
+        ],
+        repaired: &[
+            br#"fn pick(values: &[u64], at: u64) -> result: u64 reads(values) contract {
+  requires at < values^.len;
+} {
+  let got = values^[at];
+  return got;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+            br#"fn pick(values: &[u64], at: u64) -> result: u64 reads(values) {
+  if at < values^.len {
+    let got = values^[at];
+    return got;
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    RepairPair {
+        name: "draft-source-bounds-refuted.wf",
+        rejected: br#"fn pick(values: &[u64], at: u64) -> result: u64 reads(values) contract {
+  requires values^.len <= at;
+} {
+  let got = values^[at];
+  return got;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "OP-4",
+        sentences: &[
+            "]: UnprovedObligation\n",
+            "\n  obligation: at < values^.len\n",
+            "\n  disposition: Refuted\n",
+            "\n  mechanical_fix: change what reaches `values^[at]`: its operands, arguments or returned value, or the statements and requirements that fix them, so that `at < values^.len` holds there, or change the operation or clause that poses it\n",
+        ],
+        repaired: &[br#"fn pick(values: &[u64], at: u64) -> result: u64 reads(values) contract {
+  requires at < values^.len;
+} {
+  let got = values^[at];
+  return got;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
+    RepairPair {
+        name: "draft-source-requirement-unproved.wf",
+        rejected: br#"fn caller(value: u64) -> result: unit pure contract {
+  requires value <= 7_u64;
+} {
+  callee(n: value);
+  return unit;
+}
+
+fn callee(n: u64) -> result: unit pure contract {
+  requires n <= 5_u64;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-6",
+        sentences: &[
+            "]: UndischargedRelation\n",
+            "\n  place: Requirement\n",
+            "\n  instance: value <= 5_u64\n",
+            "\n  disposition: Unproved\n",
+            "\n  mechanical_fix: add `requires value <= 5_u64;` to the function, so that each caller establishes it; or guard `callee(n: value)` with `if value <= 5_u64 { ... }`, so that it is reached only where `value <= 5_u64` holds\n",
+        ],
+        repaired: &[
+            br#"fn caller(value: u64) -> result: unit pure contract {
+  requires value <= 7_u64;
+  requires value <= 5_u64;
+} {
+  callee(n: value);
+  return unit;
+}
+
+fn callee(n: u64) -> result: unit pure contract {
+  requires n <= 5_u64;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+            br#"fn caller(value: u64) -> result: unit pure contract {
+  requires value <= 7_u64;
+} {
+  if value <= 5_u64 {
+    callee(n: value);
+  }
+  return unit;
+}
+
+fn callee(n: u64) -> result: unit pure contract {
+  requires n <= 5_u64;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    RepairPair {
+        name: "draft-source-requirement-of-a-call-result.wf",
+        rejected: br#"fn caller() -> result: unit pure {
+  let made = produce();
+  consume(n: made);
+  return unit;
+}
+
+fn produce() -> result: u64 pure {
+  return 3_u64;
+}
+
+fn consume(n: u64) -> result: unit pure contract {
+  requires n <= 5_u64;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-6",
+        sentences: &[
+            "]: UndischargedRelation\n",
+            "\n  place: Requirement\n",
+            "\n  instance: made <= 5_u64\n",
+            "\n  disposition: Unproved\n",
+            "\n  mechanical_fix: add an `ensures` to `produce` that gives what `made <= 5_u64` needs of its result; or guard `consume(n: made)` with `if made <= 5_u64 { ... }`, so that it is reached only where `made <= 5_u64` holds\n",
+        ],
+        repaired: &[
+            br#"fn caller() -> result: unit pure {
+  let made = produce();
+  consume(n: made);
+  return unit;
+}
+
+fn produce() -> result: u64 pure contract {
+  ensures result <= 5_u64;
+} {
+  return 3_u64;
+}
+
+fn consume(n: u64) -> result: unit pure contract {
+  requires n <= 5_u64;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+            br#"fn caller() -> result: unit pure {
+  let made = produce();
+  if made <= 5_u64 {
+    consume(n: made);
+  }
+  return unit;
+}
+
+fn produce() -> result: u64 pure {
+  return 3_u64;
+}
+
+fn consume(n: u64) -> result: unit pure contract {
+  requires n <= 5_u64;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    RepairPair {
+        name: "draft-source-postcondition-refuted.wf",
+        rejected: br#"fn small() -> result: u64 pure contract {
+  ensures result <= 5_u64;
+} {
+  return 7_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-6",
+        sentences: &[
+            "]: UndischargedRelation\n",
+            "\n  place: Postcondition\n",
+            "\n  disposition: Refuted\n",
+            "\n  mechanical_fix: change what reaches `return 7_u64;`: its operands, arguments or returned value, or the statements and requirements that fix them, so that `7_u64 <= 5_u64` holds there, or change the operation or clause that poses it\n",
+        ],
+        repaired: &[br#"fn small() -> result: u64 pure contract {
+  ensures result <= 5_u64;
+} {
+  return 5_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
+    RepairPair {
+        name: "draft-source-requirement-read-undefined.wf",
+        rejected: br#"fn caller(values: &[Slots<u8, 8>], at: u64) -> result: unit reads(values) contract {
+  requires values^[at].len >= 1_u64;
+} {
+  pick(values: values, at: at);
+  return unit;
+}
+
+fn pick(values: &[Slots<u8, 8>], at: u64) -> result: unit reads(values) contract {
+  requires values^[at].len >= 1_u64;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-6",
+        sentences: &[
+            "]: UndischargedRelation\n",
+            "\n  place: Requirement\n",
+            "\n  instance: at < values^.len\n",
+            "\n  disposition: Unproved\n",
+            "\n  mechanical_fix: add `requires at < values^.len;` to the function, so that each caller establishes it; or guard `pick(values: values, at: at)` with `if at < values^.len { ... }`, so that it is reached only where `at < values^.len` holds\n",
+        ],
+        repaired: &[
+            br#"fn caller(values: &[Slots<u8, 8>], at: u64) -> result: unit reads(values) contract {
+  requires at < values^.len;
+  requires values^[at].len >= 1_u64;
+} {
+  pick(values: values, at: at);
+  return unit;
+}
+
+fn pick(values: &[Slots<u8, 8>], at: u64) -> result: unit reads(values) contract {
+  requires values^[at].len >= 1_u64;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+            br#"fn caller(values: &[Slots<u8, 8>], at: u64) -> result: unit reads(values) contract {
+  requires values^[at].len >= 1_u64;
+} {
+  if at < values^.len {
+    pick(values: values, at: at);
+  }
+  return unit;
+}
+
+fn pick(values: &[Slots<u8, 8>], at: u64) -> result: unit reads(values) contract {
+  requires values^[at].len >= 1_u64;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+];
+
+/// How many guards the over-ceiling pair writes before its call: each fixes
+/// one more value the quotient is compared with, so the `/` row's family
+/// [OP-17] has more instances than the ceiling allows [DER-2].
+const GUARDS: u64 = 300;
+
+/// The guards of the over-ceiling pair, each returning where the quotient
+/// exceeds one more bound.
+fn guards() -> String {
+    (0..GUARDS)
+        .map(|step| format!("  if q > {}_u64 {{\n    return unit;\n  }}\n", 1000 + GUARDS - step))
+        .collect()
+}
+
+const AT_MOST: &str = "
+fn at_most(value: u64, limit: u64) -> result: unit pure contract {
+  requires value <= limit;
+} {
+  return unit;
+}
+";
+
+/// A requirement over a quotient the guards compare with 300 constants is
+/// over the instances ceiling [DER-2]; moving the division into a function
+/// whose `ensures` gives the one relation the requirement reads brings the
+/// problem back within it. The program is generated, so the pair is built
+/// once and kept for the test binary.
+pub(super) fn over_ceiling() -> &'static RepairPair {
+    static PAIR: OnceLock<RepairPair> = OnceLock::new();
+    PAIR.get_or_init(|| {
+        let leak = |text: String| -> &'static [u8] { Box::leak(text.into_boxed_str()).as_bytes() };
+        let rejected = format!(
+            "fn probe(a: u64, b: u64) -> result: unit pure contract {{\n  requires 1_u64 <= b;\n}} {{\n  let q = a / b;\n{}  at_most(value: q, limit: a);\n  return unit;\n}}\n{AT_MOST}{MAIN}",
+            guards()
+        );
+        let repaired = format!(
+            "fn quotient(a: u64, b: u64) -> result: u64 pure contract {{\n  requires 1_u64 <= b;\n  ensures result <= a;\n}} {{\n  let q = a / b;\n  return q;\n}}\n\nfn probe(a: u64, b: u64) -> result: unit pure contract {{\n  requires 1_u64 <= b;\n}} {{\n  let q = quotient(a: a, b: b);\n{}  at_most(value: q, limit: a);\n  return unit;\n}}\n{AT_MOST}{MAIN}",
+            guards()
+        );
+        RepairPair {
+            name: "draft-source-over-the-instances-ceiling.wf",
+            rejected: leak(rejected),
+            rule: "REL-6",
+            sentences: &[
+                "]: UndischargedRelation\n",
+                "\n  place: Requirement\n",
+                "\n  instance: q <= a\n",
+                "\n  disposition: OverInstances\n",
+                "\n  mechanical_fix: move the computation whose values reach `at_most(value: q, limit: a)` into a function of its own whose `ensures` gives only what `q <= a` reads of its result, and call that function in its place, so that fewer facts reach the goal\n",
+            ],
+            repaired: Box::leak(vec![leak(repaired)].into_boxed_slice()),
+        }
+    })
+}
 
 /// Guarding a goal the state refutes is no repair [DIAG-1]: where the guard's
 /// entering state is contradictory, the goal inside it is proved only

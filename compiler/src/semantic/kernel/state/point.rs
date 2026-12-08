@@ -155,8 +155,9 @@ impl State<'_> {
 
     /// Where a read of `binding` begins: for a read through a reference
     /// variable that is not at entry, the place its reference names, the
-    /// reference a parameter held at entry [MSR-3] and a local's at `point`,
-    /// and otherwise the binding's own storage.
+    /// reference a parameter held at entry for a postcondition's read at the
+    /// exit [MSR-3] and the one it holds at `point` for any other read, and
+    /// otherwise the binding's own storage.
     fn binding_base(
         &mut self,
         point: Point,
@@ -170,7 +171,7 @@ impl State<'_> {
         if let (Some(holder), Some(ReadStep::Referent)) = (holder, read.steps.first())
             && !entry
         {
-            let content = if parameter {
+            let content = if parameter && read.version == Version::Exit {
                 self.entry_content(holder)
             } else {
                 self.content_at(holder, point)

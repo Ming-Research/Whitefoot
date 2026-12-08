@@ -1457,8 +1457,9 @@ fn payloads_spell_values_as_written() {
                 Outcome::OverCeiling(ceiling) => {
                     assert_eq!(payload.disposition, Disposition::OverCeiling(ceiling));
                     // Every unproved route adds a fact, which keeps the
-                    // problem over the ceiling.
-                    assert_eq!(payload.repairs, Vec::<String>::new(), "no unproved route over a ceiling");
+                    // problem over the ceiling; the one route moves the
+                    // computation out.
+                    assert_eq!(payload.repairs, vec![words::move_computation_out("a + b", "a +defined b")]);
                 }
                 _ => {
                     assert_eq!(payload.disposition, Disposition::Unproved);
