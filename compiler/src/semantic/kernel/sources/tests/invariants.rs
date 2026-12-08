@@ -77,7 +77,7 @@ const RESET: &str = "struct Tally {\n  n: u64;\n  invariant few(tally): tally.n 
 
 /// A shared object's state that declares no invariant of its own and
 /// carries `Leaf`'s through a part [SHARE-2, INV-2].
-const SHELF: &str = "struct Shelf {\n  leaf: Leaf;\n}\n\nfn clear(shelf: Shared<Shelf>) -> result: u64 pure waits {\n  atomic c = &shelf {\n    set c^.leaf.v = 0_u64;\n  }\n  return 0_u64;\n}\n";
+const SHELF: &str = "struct Shelf {\n  leaf: Leaf;\n}\n\nfn wipe(shelf: Shared<Shelf>) -> result: u64 pure waits {\n  atomic c = &shelf {\n    set c^.leaf.v = 0_u64;\n  }\n  return 0_u64;\n}\n";
 
 /// A range header invariant written before an affine one: the active
 /// checker records only the affine one [RANGE-1].
@@ -87,7 +87,7 @@ const BUILT: &str = "fn fill(cells: &Array<u64, 4>) -> r: unit writes(cells) {\n
 /// `continue` in a then-arm, which sets `n` to 1, one in an else-arm, which
 /// sets it to 2, and the end of the body. Whichever arm the walk reaches
 /// first, it reaches one pair of them out of source order.
-const SPIN: &str = "fn spin(limit: u64) -> r: u64 pure {\n  let n = 0_u64;\n  loop @l (\n    invariant capped: n <= 9_u64\n  ) {\n    if limit < 3_u64 {\n      set n = 1_u64;\n      continue @l;\n    } else {\n    }\n    if limit < 5_u64 {\n    } else {\n      set n = 2_u64;\n      continue @l;\n    }\n    if n < 7_u64 {\n      set n = 3_u64;\n    } else {\n      break @l;\n    }\n  }\n  return n;\n}\n";
+const SPIN: &str = "fn spin(limit: u64) -> r: u64 pure {\n  let n = 0_u64;\n  loop @l (\n    invariant capped: n <= 9_u64\n  ) {\n    if limit < 3_u64 {\n      set n = 1_u64;\n      continue @l;\n    }\n    if limit < 5_u64 {\n      set n = 4_u64;\n    } else {\n      set n = 2_u64;\n      continue @l;\n    }\n    if n < 7_u64 {\n      set n = 3_u64;\n    } else {\n      break @l;\n    }\n  }\n  return n;\n}\n";
 
 /// The nominal type the program declares as `name`.
 fn nominal(kept: &KeptForm, name: &str) -> CheckedType {
@@ -962,7 +962,7 @@ fn an_atomic_exit_is_listed_unsupported() {
             sources.unformed
         );
     });
-    with_sources_of(&format!("{LEAVES}{SHELF}"), "clear", &mut proved(), |kept, _, sources| {
+    with_sources_of(&format!("{LEAVES}{SHELF}"), "wipe", &mut proved(), |kept, _, sources| {
         assert!(
             records_of(kept, RecordKind::Construction).is_empty(),
             "no record owes Leaf's invariant through Shelf's part"
@@ -1016,14 +1016,23 @@ fn a_range_header_invariant_is_a_member_of_its_loops_batch() {
         assert_eq!(drafted, vec![base_at, next_at], "drafted at the base input, then at the next-header one");
         let mut built = None;
         for at in [base_at, next_at] {
-            let judged = watching
-                .seen
-                .iter()
-                .filter(|(point, _, _)| *point == at)
+            // The range member is the one clause judged at the input, and
+            // `capped`, written after it, is judged next.
+            let clauses = (0..watching.seen.len())
+                .filter(|index| {
+                    let (point, goal, _) = &watching.seen[*index];
+                    *point == at && matches!(goal.claim, Claim::Clause { .. })
+                })
                 .collect::<Vec<_>>();
-            let [(_, range, range_facts), (_, affine, affine_facts)] = judged.as_slice() else {
-                panic!("two members judged at {at:?}: {judged:?}");
+            let [index] = clauses.as_slice() else {
+                panic!("one range member judged at {at:?}: {:?}", watching.seen);
             };
+            let ((_, range, range_facts), Some((point, affine, affine_facts))) =
+                (&watching.seen[*index], watching.seen.get(index + 1))
+            else {
+                panic!("`capped` is judged after the range member at {at:?}: {:?}", watching.seen);
+            };
+            assert_eq!(*point, at, "`capped` is judged at the same input");
             let (Claim::Clause { clause, at: posed, .. }, Claim::Relation(capped)) = (&range.claim, &affine.claim) else {
                 panic!("the range member, then `capped`, in written order: {range:?} {affine:?}");
             };
@@ -1120,7 +1129,7 @@ fn the_invariant_fixtures_pass_the_audit() {
         (LOCAL.to_owned(), vec!["local"]),
         (COUNT.to_owned(), vec!["count"]),
         (RESET.to_owned(), vec!["reset"]),
-        (format!("{LEAVES}{SHELF}"), vec!["clear"]),
+        (format!("{LEAVES}{SHELF}"), vec!["wipe"]),
         (BUILT.to_owned(), vec!["fill"]),
         (SPIN.to_owned(), vec!["spin"]),
     ];
