@@ -20,6 +20,13 @@
 # this script reads the listing as below, finds no completed job and fails;
 # only a re-run settles it.
 #
+# A run of nightly.yml that calls gate.yml has no run of gate.yml of its own,
+# so where one of its groups did not succeed the listing below reads the runs
+# gate.yml has for the commit, not that run's jobs, and may name no failed
+# group (or find none: "no gate job"). That run is red all the same, by the
+# failed group's job, and the verdict of this step is not what the night's
+# state rests on.
+#
 # Otherwise (a group failed, was cancelled or was skipped, or GATE_RUN_RESULT
 # is not set) the revision's runs are read. GitHub's API is sometimes flaky,
 # and a listing taken while jobs are being recorded can lack some of them, so
