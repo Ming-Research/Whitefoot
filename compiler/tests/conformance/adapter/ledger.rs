@@ -610,7 +610,3 @@ fn named_ledger_entries_are_judged_alone_and_said_by_name() {
     assert_eq!(report.failures.len(), 1, "{report:?}");
     assert_eq!(report.unsupported.len(), 1, "{report:?}");
 }
-
-// Temporary, for #796; deleted before the full check.
-#[path = "tmp_w796.rs"]
-mod tmp_w796;

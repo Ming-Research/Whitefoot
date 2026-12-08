@@ -41,26 +41,29 @@ pub(super) fn corpus() -> &'static [CaseRecords] {
         let cases = conformance_cases(|path| {
             path.is_dir() || path.extension().is_some_and(|extension| extension == "wf")
         });
-        over_cases(&cases, |path| {
-            let properties = Properties::start();
-            let relations = Relations::start();
-            let states = States::with_sources();
-            let permissions = Permissions::start();
-            let refusal = check_case(path);
-            let (states, _) = states.finish();
-            (refusal, properties.finish(), relations.finish(), states, permissions.finish())
-        })
-        .into_iter()
-        .map(|(case, (refusal, properties, relations, states, permissions))| CaseRecords {
-            case,
-            refusal,
-            properties,
-            relations,
-            states,
-            permissions,
-        })
-        .collect()
+        over_cases(&cases, case_records)
+            .into_iter()
+            .map(|(_, records)| records)
+            .collect()
     })
+}
+
+/// One case checked with the new checker's recordings on.
+fn case_records(path: &Path) -> CaseRecords {
+    let properties = Properties::start();
+    let relations = Relations::start();
+    let states = States::with_sources();
+    let permissions = Permissions::start();
+    let refusal = check_case(path);
+    let (states, _) = states.finish();
+    CaseRecords {
+        case: path.to_path_buf(),
+        refusal,
+        properties: properties.finish(),
+        relations: relations.finish(),
+        states,
+        permissions: permissions.finish(),
+    }
 }
 
 /// [STATE-1] the state answers for every form: for every function of every
@@ -187,16 +190,56 @@ const fn outcome_name(outcome: &Outcome) -> &'static str {
     }
 }
 
-/// The kinds of the fact sources' records the corpus refutes, each of which
-/// the refuted cross-check claims.
-const REFUTED_KINDS: [RecordKind; 6] = [
-    RecordKind::Bounds,
-    RecordKind::IntegerDomain,
-    RecordKind::ConversionDomain,
-    RecordKind::RangeFormation(0),
-    RecordKind::CallRequirement,
-    RecordKind::Postcondition,
+/// Each kind of the fact sources' records the refuted cross-check claims,
+/// with a case the active checker refuses as refuted at a record of it.
+const REFUTED_CASES: [(RecordKind, &str); 6] = [
+    (RecordKind::Bounds, "op4-neg-segments-index-past-count"),
+    (RecordKind::IntegerDomain, "op2-neg-exact-negation-minimum"),
+    (RecordKind::ConversionDomain, "op6-neg-inexact-constant"),
+    (RecordKind::RangeFormation(0), "view2-neg-reversed-relative-range"),
+    (RecordKind::CallRequirement, "reject-syshost-copybytes-start-after-end"),
+    (RecordKind::Postcondition, "fn9-neg-take-does-not-preserve-length"),
 ];
+
+/// One record of the fact sources' kinds that the active checker reports
+/// as refuted for a function of a case.
+struct RefutedRecord {
+    kind: RecordKind,
+    /// Whether the new checker proves it in a state that is not
+    /// contradictory, every exit's for a postcondition.
+    proved: bool,
+    /// The case, function and record, for a failure.
+    line: String,
+}
+
+/// Each record of `case` the active checker rejects a function at as
+/// refuted, of a kind the fact sources answer, with the new checker's
+/// answer to it through its one path (`sources::judged`).
+fn refuted_records(case: &CaseRecords) -> Vec<RefutedRecord> {
+    let mut refuted = Vec::new();
+    for record in &case.states {
+        let (Some(Ok(judged)), Some(active)) = (&record.judged, &record.active) else {
+            continue;
+        };
+        if let Some((index, kind)) = &active.refused
+            && kind.to_lowercase().contains("refuted")
+            && let (Some(slot), Some(record_kind)) = (judged.sources.answers.get(*index), judged.kinds.get(*index))
+            && *record_kind != RecordKind::Other
+        {
+            refuted.push(RefutedRecord {
+                kind: *record_kind,
+                proved: proved_by_the_new(slot) == Some(true),
+                line: format!(
+                    "{}\t{}\t{:?}\t{kind}",
+                    case_name(case),
+                    record.function,
+                    judged.sources.keys.get(*index)
+                ),
+            });
+        }
+    }
+    refuted
+}
 
 /// The new checker's outcome for one record: proved, at a point whose
 /// state is not contradictory, or not; a postcondition's at every exit that
@@ -235,8 +278,8 @@ fn kind_name(kind: RecordKind) -> String {
 /// active checker rejects at a record of the fact sources' kinds, as
 /// refuted, has that record not proved by the new checker's one path
 /// (`sources::judged`) in a state that is not contradictory, every exit's
-/// for a postcondition. Each kind of [`REFUTED_KINDS`] has such a record in
-/// the corpus. The records on which the two checkers differ otherwise are
+/// for a postcondition. Each kind [`REFUTED_CASES`] names has such a record
+/// in the corpus. The records on which the two checkers differ otherwise are
 /// printed, both ways, with no verdict.
 #[test]
 fn no_obligation_the_old_checker_refutes_is_proved_by_the_new() {
@@ -269,21 +312,6 @@ fn no_obligation_the_old_checker_refutes_is_proved_by_the_new() {
             let (Some(Ok(judged)), Some(active)) = (&record.judged, &record.active) else {
                 continue;
             };
-            if let Some((index, kind)) = &active.refused
-                && kind.to_lowercase().contains("refuted")
-                && let (Some(slot), Some(record_kind)) = (judged.sources.answers.get(*index), judged.kinds.get(*index))
-                && *record_kind != RecordKind::Other
-            {
-                *refuted.entry(kind_name(*record_kind)).or_default() += 1;
-                if proved_by_the_new(slot) == Some(true) {
-                    proved.push(format!(
-                        "{}\t{}\t{:?}\t{kind}",
-                        case_name(case),
-                        record.function,
-                        judged.sources.keys.get(*index)
-                    ));
-                }
-            }
             for (index, discharged) in active.discharged.iter().enumerate() {
                 let (Some(discharged), Some(slot), Some(kind)) =
                     (discharged, judged.sources.answers.get(index), judged.kinds.get(index))
@@ -299,6 +327,14 @@ fn no_obligation_the_old_checker_refutes_is_proved_by_the_new() {
                     (false, true) => only_new.entry(kind_name(*kind)).or_default().push(line()),
                     _ => {}
                 }
+            }
+        }
+    }
+    for case in corpus() {
+        for record in refuted_records(case) {
+            *refuted.entry(kind_name(record.kind)).or_default() += 1;
+            if record.proved {
+                proved.push(record.line);
             }
         }
     }
@@ -320,15 +356,43 @@ fn no_obligation_the_old_checker_refutes_is_proved_by_the_new() {
         proved.len(),
         proved.join("\n")
     );
-    let missing = REFUTED_KINDS
+    let missing = REFUTED_CASES
         .iter()
-        .map(|kind| kind_name(*kind))
+        .map(|(kind, _)| kind_name(*kind))
         .filter(|kind| !refuted.contains_key(kind))
         .collect::<Vec<_>>();
     assert!(
         invariants > 0 && missing.is_empty(),
         "the corpus has cases refused at a refuted local invariant ({invariants}) and refuted records of each claimed kind: {refuted:?}, none of {missing:?}"
     );
+}
+
+/// [DER-1] the cross-check above on the cases [`REFUTED_CASES`] names,
+/// with no corpus walk: each case is refused as refuted at a record of its
+/// kind, and the new checker proves no record the active checker refutes
+/// there.
+#[test]
+fn the_new_checker_proves_no_refuted_record_of_the_named_cases() {
+    let mut failures = Vec::new();
+    for (kind, id) in REFUTED_CASES {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .expect("the compiler package lives directly under the repository root")
+            .join("tests/conformance/cases")
+            .join(format!("{id}.wf"));
+        let case = case_records(&path);
+        let refuted = refuted_records(&case);
+        if !refuted.iter().any(|record| kind_name(record.kind) == kind_name(kind)) {
+            failures.push(format!(
+                "{id}: no record of kind {} refuted; refusal {:?}; refuted {:?}",
+                kind_name(kind),
+                case.refusal,
+                refuted.iter().map(|record| &record.line).collect::<Vec<_>>()
+            ));
+        }
+        failures.extend(refuted.into_iter().filter(|record| record.proved).map(|record| format!("{id}: proved {}", record.line)));
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
 /// What one case that writes a certificate step recorded.
