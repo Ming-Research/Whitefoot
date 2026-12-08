@@ -1170,3 +1170,65 @@ fn a_let_left_unread_is_listed_when_the_round_deletes_an_unread_let_of_its_spell
     assert_eq!(text(&outcome.sources[0]), expected);
     assert_eq!(outcome.unread, Some(vec!["lets.wf: a".to_owned()]));
 }
+
+/// Temporary: the judgments of the two cases the research record misses,
+/// the source their repairs give carried out until nothing redundant is
+/// left, and both checkers' judgment of each pair as written.
+#[test]
+fn temporary_the_two_cases_the_record_misses() {
+    let mut report = Vec::new();
+    for id in ["own1-pos-structural-copy-aggregates", "ref1-pos-index-captured-at-formation"] {
+        let name = format!("{id}.wf");
+        let mut bytes = case(id);
+        for round in 0..4 {
+            let inputs = [SourceInput::new(&name, &bytes)];
+            let judged = judge_unit(|| {
+                let _ = program(&inputs);
+            })
+            .expect("the states form");
+            if judged.redundant.is_empty() {
+                report.push(format!(
+                    "{id}: after {round} rounds: active {:?}; {judged:?}\n{}",
+                    program(&inputs).err().map(|failure| failure.to_string()),
+                    text(&bytes)
+                ));
+                break;
+            }
+            let unit = checker_unit(&inputs);
+            let view = SyntaxView::new(&unit).expect("a view");
+            let mut repairs = Vec::new();
+            for (function, found) in &judged.redundant {
+                let site = span_of(&view, &found.site);
+                report.push(format!(
+                    "{id} round {round}: {function}: `{}` {:?} by {:?}",
+                    spelled(&inputs, site),
+                    found.decided,
+                    found.deciding_facts
+                ));
+                repairs.push(found.repair.clone().map(|path| span_of(&view, &path)));
+            }
+            let applied = apply(&inputs, &repairs, Carried::Whole, limits()).expect("the repairs apply");
+            bytes = applied.sources[0].clone();
+        }
+    }
+    for id in [
+        "own1-pos-structural-copy-aggregates-test-deleted",
+        "ref1-pos-index-captured-at-formation-test-deleted",
+    ] {
+        let bytes = std::fs::read(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("../tests/conformance/next/cases/{id}.wf")),
+        )
+        .expect("the pair reads");
+        let name = format!("{id}.wf");
+        let inputs = [SourceInput::new(&name, &bytes)];
+        let judged = judge_unit(|| {
+            let _ = program(&inputs);
+        })
+        .expect("the states form");
+        report.push(format!(
+            "pair {id}: active {:?}; {judged:?}",
+            program(&inputs).err().map(|failure| failure.to_string())
+        ));
+    }
+    panic!("{}", report.join("\n"));
+}
