@@ -99,6 +99,18 @@ fn a_counted_reduction_while_a_bound_spawn_is_pending_compiles_in_every_mode() {
     );
 }
 
+/// The places a bound spawn's binding enters a split's scope, beyond the
+/// witness above: a spawn in an `if` block, two spawns in sequence, a split
+/// nested in another counted loop, a binding nothing reads, which is awaited
+/// at its block's end, and a spawn whose result owns a `Box`.
+#[test]
+fn split_loops_beside_bound_spawns_in_blocks_sequences_nests_and_owned_results_compile_in_every_mode() {
+    compiles_in_every_mode(
+        "pending_spawn_scopes.wf",
+        include_bytes!("lowering_corners/pending_spawn_scopes.wf"),
+    );
+}
+
 /// Programs of the corpus the survey compared plain and with `--par`, here
 /// also under the recursion-budget and sequential-refusal controls, which
 /// only the parallel program tests select.
