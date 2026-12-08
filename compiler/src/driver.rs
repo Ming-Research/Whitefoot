@@ -3027,12 +3027,6 @@ fn entry_module_slot(
     slot
 }
 
-/// The first function the rewrites from the analysis phase do not give as
-/// the lowering does, with the place the two first differ, or the failure
-/// that stopped its rewrite (#526).
-#[derive(Debug)]
-struct RewriteDisagreement(String);
-
 /// One compilation's module and the developer-channel text it produced.
 struct Reported {
     module: LlvmModule,
@@ -3711,7 +3705,7 @@ fn lower_selected(
         return Err(CompilationFailure::new(
             CompilationStage::Lowering,
             CompilationFailureKind::Lowering,
-            RewriteDisagreement(disagreement),
+            format!("the rewrites from the analysis phase disagree with the lowering: {disagreement}"),
         ));
     }
     // What this lowering did with each permission it was given, appended after
