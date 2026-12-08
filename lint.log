@@ -1,0 +1,16 @@
+== START tmp/lint (limit 1800s): cargo clippy --all-targets --locked --offline -- -D warnings ==
+    Checking typenum v1.20.1
+    Checking cfg-if v1.0.4
+   Compiling whitefoot v0.1.0 (/home/runner/work/Whitefoot/Whitefoot/compiler)
+    Checking cpufeatures v0.3.0
+    Checking hybrid-array v0.4.14
+    Checking crypto-common v0.2.2
+    Checking block-buffer v0.12.1
+    Checking digest v0.11.3
+    Checking sha2 v0.11.0
+== RUNNING tmp/lint: 30 s, child 2643, group 2643 ==
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 40.03s
+real 40.25
+user 47.37
+sys 2.24
+== END tmp/lint: 40.25 s, exit 0 ==
