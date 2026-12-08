@@ -424,3 +424,12 @@ observation; the other pieces take it when they merge main.
   reads them. Item 801's proof in `Elaborate.lean` reads `openValue` and
   `openRead`: its `choice_close` states the choice a joined read opens as
   `openChoice`, and `openValue_inv` unfolds it.
+- A pair of reads was an item by its two atoms (`Item.pair a a'`), and its
+  cases were taken from the first read of each atom (`Ctx.read?`), while the
+  near atoms and the item universe took the reads that `readPairs` paired.
+  `Problem.WellFormed` lets two reads have one atom, and then the cases could
+  name a value that is near through no pair open at the root, so `dupRead`
+  (`Fixtures/DerivationStatementChecks.lean`) was proved where the pair was
+  split first and open where the unchanged atom was. DER-1 step 4's pair is
+  two reads: `Item.pair` now carries them, `pairDiffs` reads them, and
+  `Ctx.read?` is gone. Item 802's `itemCases_cover` reads the item's reads.

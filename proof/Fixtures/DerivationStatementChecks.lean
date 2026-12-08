@@ -372,11 +372,16 @@ def nearDropped : Problem :=
 
 -- Atoms: 0 join 7's selector, 1 its value x, 4 i, 5 j, 6 g, 7 and 8 the
 -- inputs' values, 10 a[i] and also the read of version 40 at `t`, 11 a[j],
--- 12 m, 14 t. The pair a[i], a[j] is open at the root, and its cases are
--- taken from the first read of atom 10, the one of version 40, so they name
--- `t`, the only value join 7 names that the bound `x <= -1` and the inputs'
--- ranges exclude it through. The unchanged atom, once taken, makes `t` and
--- `j` one value through the reads at `m`, and the pair stops being open.
+-- 12 m, 14 t. Join 7's bound `x <= -1` and its inputs' ranges exclude both
+-- of its cases, and of the values it names only `t` is named elsewhere, by
+-- the read of version 40 and the read at `m`. The pair a[i], a[j] is open at
+-- the root. When a pair of reads was an item by its two atoms, its cases came
+-- from the first read of each atom, here the one of version 40, and named
+-- `t`: split first, the pair made join 7 near and the problem was proved,
+-- while the unchanged atom split first made `t` and `j` one value, the pair
+-- stopped being open and the problem stayed open. A pair names its two reads,
+-- so its cases name `i` and `j`, join 7 is near in no order, and every order
+-- leaves it undecided.
 def dupRead : Problem :=
   { facts := [([], .bor (.same 30 [] 31 [] true) Lit.bot)],
     bounds := [.le (v 1 + 1)],
@@ -387,7 +392,6 @@ def dupRead : Problem :=
     goal := .rel (ofCmp .le (v 6) 0), next := 15 }
 
 #guard decide dupRead.WellFormed
-#guard derive DerProbe.sFirst dupRead == .undecided [7]
-#guard derive sSplitLast dupRead == .proved
+#guard orders.all (fun s => derive s dupRead == .undecided [7])
 
 end DerStatementCheck
