@@ -1059,3 +1059,98 @@ fn a_function_parameter_s_row_keeps_its_entry() {
         }
     }
 }
+
+/// [DIAG-3, OP-5, GIVE-1] a decided value `if` whose kept branch delivers
+/// first through an `if` with no `else` whose then branch is a `loop`
+/// leaving only by `give`, the `break` inside it ending an inner loop: by
+/// GIVE-1's last-statement recursion (active specification) that `loop` has
+/// no edge to its normal successor under FN-1, since the `break` resolves to
+/// the inner loop, so the branch never continues and the `let` binds the
+/// `if` with the `give` after it as its `else`; DIAG-3 deletes until no
+/// redundant rejection remains, so the test is not left in place.
+#[test]
+fn a_kept_branch_whose_loop_breaks_only_an_inner_loop_takes_its_give_as_its_else() {
+    let outcome = deletes_to(
+        "inner-break.wf",
+        "fn choose(x: u64, y: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  let selected = if x < 9_u64 {\n    if y < 4_u64 {\n      loop {\n        loop {\n          break;\n        }\n        give 1_u64;\n      }\n    }\n    give 2_u64;\n  } else {\n    give 3_u64;\n  }\n  return selected;\n}\n",
+        "OP-5",
+        "fn choose(x: u64, y: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  let selected = if y < 4_u64 {\n    loop {\n      loop {\n        break;\n      }\n      give 1_u64;\n    }\n  } else {\n    give 2_u64;\n  }\n  return selected;\n}\n",
+    );
+    assert!(outcome.undeleted.is_empty(), "{:?}", outcome.undeleted);
+}
+
+/// [DIAG-3, OP-5, GIVE-1, GRAM-7] a decided value `if` whose kept branch is
+/// one `match` every arm of which delivers: the `match` delivers by GIVE-1's
+/// recursion and has the one source body shape of a `value_match` (GRAM-7),
+/// so the `let` binds it as its value `match`.
+#[test]
+fn a_kept_branch_that_is_one_match_becomes_the_value_match() {
+    deletes_to(
+        "match.wf",
+        "fn choose(x: u64, y: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  let selected = if x < 9_u64 {\n    match y {\n      0_u64 => {\n        give 1_u64;\n      }\n      else => {\n        give 2_u64;\n      }\n    }\n  } else {\n    give 3_u64;\n  }\n  return selected;\n}\n",
+        "OP-5",
+        "fn choose(x: u64, y: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  let selected = match y {\n    0_u64 => {\n      give 1_u64;\n    }\n    else => {\n      give 2_u64;\n    }\n  }\n  return selected;\n}\n",
+    );
+}
+
+/// [DIAG-3, OP-5, GIVE-1] the first link of a value `if` chain decided
+/// false: an else-position `value_if` is part of the chain and delivers to
+/// its binding (GIVE-1), so the next link becomes the `let`'s value `if`.
+#[test]
+fn a_refuted_first_link_of_a_value_chain_leaves_the_next_link_bound() {
+    deletes_to(
+        "value-first-false.wf",
+        "fn choose(x: u64, y: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  let selected = if x >= 9_u64 {\n    give 1_u64;\n  } else if y < 4_u64 {\n    give 2_u64;\n  } else {\n    give 3_u64;\n  }\n  return selected;\n}\n",
+        "OP-5",
+        "fn choose(x: u64, y: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  let selected = if y < 4_u64 {\n    give 2_u64;\n  } else {\n    give 3_u64;\n  }\n  return selected;\n}\n",
+    );
+}
+
+/// [DIAG-3] one round that deletes two tests: in `first` the kept test was
+/// the only read of `a`, which the round leaves unread, and in `second` the
+/// deleted branch held another `let a` no use read. The request lists each
+/// `let` its deletions leave with no read (the item's requirement that the
+/// `let`s the deletion leaves redundant are listed for a reader), so `first`'s
+/// `a` is listed, though a `let` of the same spelling that was unread before
+/// the round is gone after it. The round's two repairs are given as the new
+/// checker gives every redundant rejection of the unit at once [DIAG-3];
+/// later rounds are the active checker's.
+#[test]
+fn a_let_left_unread_is_listed_when_the_round_deletes_an_unread_let_of_its_spelling() {
+    let source = canonical(&with_main(
+        "fn first(x: u64) -> result: u64 pure contract {\n  requires x < 8_u64;\n} {\n  let a = 9_u64;\n  let y = x;\n  if x < a {\n    set y = 1_u64;\n  }\n  return y;\n}\n\nfn second(x: u64) -> result: u64 pure contract {\n  requires x < 8_u64;\n} {\n  let y = x;\n  if x >= 9_u64 {\n    let a = 2_u64;\n    set y = 3_u64;\n  }\n  return y;\n}\n",
+    ));
+    let expected = canonical(&with_main(
+        "fn first(x: u64) -> result: u64 pure contract {\n  requires x < 8_u64;\n} {\n  let a = 9_u64;\n  let y = x;\n  set y = 1_u64;\n  return y;\n}\n\nfn second(x: u64) -> result: u64 pure contract {\n  requires x < 8_u64;\n} {\n  let y = x;\n  return y;\n}\n",
+    ));
+    let first = program(&[SourceInput::new("lets.wf", source.as_bytes())]).expect_err("the source is rejected");
+    assert_eq!(first.rule_id(), Some("OP-5"), "{first}");
+    if let Err(failure) = program(&[SourceInput::new("lets.wf", expected.as_bytes())]) {
+        panic!("the active checker rejects the expected source: {failure}");
+    }
+    let inputs = [SourceInput::new("lets.wf", source.as_bytes())];
+    let kept = node_at(&inputs, 0, "if x < a", Production::IfStmt);
+    let refuted = node_at(&inputs, 0, "if x >= 9_u64", Production::IfStmt);
+    let mut round = 0;
+    let outcome = delete_redundant(&inputs, limits(), &mut |current| {
+        round += 1;
+        if round == 1 {
+            Judgment {
+                redundant: vec![
+                    entry_like(Deletion::RemoveTest { link: kept, keep: true }),
+                    entry_like(Deletion::RemoveTest {
+                        link: refuted,
+                        keep: false,
+                    }),
+                ],
+                other: None,
+            }
+        } else {
+            active(current, &program)
+        }
+    })
+    .expect("the request runs");
+    assert!(outcome.rejection.is_none(), "{:?}", outcome.rejection.map(|failure| failure.to_string()));
+    assert_eq!(text(&outcome.sources[0]), expected);
+    assert_eq!(outcome.unread, Some(vec!["lets.wf: a".to_owned()]));
+}
