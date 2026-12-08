@@ -6,6 +6,7 @@ import Fixtures.CallFragment
 import Fixtures.Calls
 import Fixtures.Dedup
 import Fixtures.CallPlaces
+import Fixtures.DiagKernel
 import Fixtures.Determinism
 import Fixtures.Concurrency
 import Fixtures.ConcurrencyCases
