@@ -355,7 +355,7 @@ example : RealizesCalls loopCode envL progL realL := by
 def updRow (a : ActId) : Row Pt :=
   .read (v a "p") fun h =>
     match h with
-    | .ref q => .finish (.call (2, 0) [] [q.below [nameIx "count"]] (1, 1))
+    | .ref q => .finish (.call (2, 0) [] [v a "tmp"] (1, 1))
     | _ => .outside "p holds no reference"
 
 def updCode : Rows := Rows.ofFns [
@@ -431,8 +431,8 @@ step. -/
 theorem upd_realized {m : Machine Pt} {fr : Frame Pt} {q : Place}
     (hg : m.store.get? (v fr.act "p") = some (.ref q)) :
     CallControlRealized progU (realU.placesAt m fr "upd" 0) fr.act (.call gSite 1) [countOfP]
-      (.call (2, 0) [] [q.below [nameIx "count"]] (1, 1)) := by
-  show ResultsTo (realU.placesAt m fr "upd" 0) fr.act [countOfP] [q.below [nameIx "count"]] ∧
+      (.call (2, 0) [] [v fr.act "tmp"] (1, 1)) := by
+  show ResultsTo (realU.placesAt m fr "upd" 0) fr.act [countOfP] [v fr.act "tmp"] ∧
     RefArgsRealized (realU.placesAt m fr "upd" 0) gSite (([] : List (String × Held)).map (·.2))
   refine ⟨resultsTo_one ?_, refArgs_nil rfl⟩
   show _ ∈ (overlapAt []).places (fun _ => 0) m.store fr.act ⟨.refParam "p", [.field "count"]⟩
