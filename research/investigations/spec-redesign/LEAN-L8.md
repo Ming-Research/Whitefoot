@@ -92,8 +92,14 @@ derivation interface is defined.
   every real entry and return. The assembly concludes it by induction on the
   execution, from the construct table's steps, `StepStaysCovered` at the
   earlier arrivals, and, for the two premises:
-  - the requirements at an entry: part L7's `OwedInstancesHold` (second
-    conjunct), from the call's `owedAtCall` derived in the caller's state;
+  - the written requirements at an entry: part L7's `OwedInstancesHold`
+    (second conjunct), from the call's `owedAtCall` derived in the caller's
+    state;
+  - the invariants REL-3 gives as requirements at an entry and as
+    postconditions at a return: nothing yet. `owedAtCall` and `owedAtExit`
+    owe the written clauses alone (the instance `InvariantAtExit` of
+    `Fixtures/StateCounterexamples.lean`), so until part L7's owed lists
+    hold REL-3's type invariant row these two premises have no provider;
   - the postconditions at a return from a function whose body the program
     gives: L8's `ExitDerivedGivesReturn`, from `owedAtExit` derived at the
     exit in the exit's view (`exitView`: the result binder reads the
@@ -182,11 +188,12 @@ while a postcondition reads it at entry (the probe `ExitView`).
 
 Item 510, which proves the part's statements, first checked each of the
 twelve open ones against the model. `proof/Fixtures/StateCounterexamples.lean`
-holds 25 instances, each a section whose `#guard`s check the decidable
+holds 26 instances, each a section whose `#guard`s check the decidable
 hypotheses of one statement and that its conclusion fails under the
 valuations the arrival leaves open; a comment in each section gives the
 remaining hypotheses and why no other valuation helps. The `proof` check
-built them on run 48030078836 (commit b57f81248). An earlier run,
+built 25 of them on run 48030078836 (commit b57f81248) and `EmptyJoin`, with
+every other section, on run 48041870704 (commit 8034a7a16). An earlier run,
 48026243815 (commit 22fbbd115), failed at one guard of the section
 `JoinedReferent`, which checked the state before a write against the arrival
 after it; the section now has an arrival of its own.
@@ -197,7 +204,7 @@ statement leaves unsaid, or in a law the model takes from another part.
 
 | Statement | Instances | What they show |
 | --- | --- | --- |
-| `UninhabitedBodyDerivesAll` | `DanglingName`, `ContradictoryInputs` | A fact over a name that is no value has no truth value, so the state is contradictory until a step makes a value of that name. Two contradictory inputs that name two values by one name join to a state that is not. |
+| `UninhabitedBodyDerivesAll` | `DanglingName`, `ContradictoryInputs`, `EmptyJoin` | A fact over a name that is no value has no truth value, so the state is contradictory until a step makes a value of that name. Two contradictory inputs that name two values by one name join to a state that is not. Every input of no inputs is contradictory, and the join of none is the fork, whatever it is. |
 | `WriteKeepsCovered` | `AliasWrite`, `SharedPlace` | `ActTaken` reads the written value's name as written and the transfer reads it through `canon`. Nothing holds apart the places of two roots. |
 | `EntryCovered` | `Referent` | `EntryArrival` does not ask that a reference parameter's referent holds a value. |
 | `SourceFactsHold` | `IllTypedRead`, `TakenVersion`, `BranchRow`, `ConstantRoot`, `DeclaredOver`, `BranchOnOther` | Nothing says that a content is a value of its type, that the names an act makes are new, that a comparison row's value is its comparison's truth, that the store holds a constant at its root's place, that a new binding's place is apart from the other roots', or that a branch's condition has the truth type. |
@@ -231,10 +238,10 @@ Three instances concern what several statements take:
   join. A call through such a reference adds its postcondition over the
   callee's parameter name, which is no value of the caller's state.
 
-Two more instances are of another kind: each shows a bound that STATE-4
+Three more instances are of another kind: each shows a bound that STATE-4
 names and the model's join does not record, so `JoinBoundsHold` would be
-proved of less than the rule states. The `proof` check built them on run
-48038699366 (commit 7b7494dd9).
+proved of less than the rule states. The `proof` check built the first two
+on run 48038699366 (commit 7b7494dd9) and the third on run 48041870704.
 
 - **`LiteralBound`.** The join puts an input's value in a form by its name,
   so of a literal the theory step is given only its type's range. Two inputs
@@ -246,6 +253,24 @@ proved of less than the rule states. The `proof` check built them on run
   measure (`RelSetting.IntsHaveNoParts`), so no measure is a bounded place.
   Two inputs write arrays of two and of three elements to `xs` and read
   `len`: the join makes no value for the joined `len` and records no bound.
+- **`MeasureOfPart`.** The join looks only at the measures read of a root's
+  whole value. Two inputs write arrays of two and of three elements to
+  `rows[0]` and read `rows[0].len`, the measure of a read of the root's
+  version along a path: no place is formed, whatever the binding's type.
+
+Two instances decide the form of a correction (run 48041870704).
+
+- **`UnreadOperand`.** A step's transfer keeps what the step reads
+  unchecked: a branch on a name that is no value adds a fact over it, and a
+  row applied to such names adds a value that reads them. A statement that a
+  transfer keeps a state well formed therefore takes that the step reads
+  values of the state, beside the freshness of what it makes.
+- **`InvariantAtExit`.** `owedAtExit` and `owedAtCall` (part L7) owe the
+  written postconditions and requirements alone, while REL-3's type
+  invariant row owes each carried invariant after them, at the call for a
+  parameter and at the exit for a result. A contract with no written
+  postcondition and a result of the type `Pair` owes nothing at an exit, so
+  nothing in the model derives `ordered` of the returned value.
 
 What the instances ask of the model, which item 510 makes before any proof:
 
@@ -268,15 +293,18 @@ What the instances ask of the model, which item 510 makes before any proof:
    root's place, which the ownership rules give (parts L4 and L6);
    `SourceFactsHold` takes the freshness of the names an act makes
    (`AliasWrite`, `SharedPlace`, `DeclaredOver`, `TakenVersion`,
-   `BranchOnOther`).
+   `BranchOnOther`). An act, a header and a call read only values of the
+   state they are applied to, and a row's result facts and a measure's facts
+   name only the operands and the result (L5, L3) (`UnreadOperand`).
 4. **Facts name values.** A state is well formed when its nodes' names are
    distinct and each fact reads only values of the state, and each statement
    over a state takes that; a clause one of whose reads the state has no
    value for adds no fact (`DanglingName`, `JoinedReferent`); the read of a
    whole version is its content, a reference included.
-5. **A join's inputs.** Inputs extend the fork and name one value, one fact
-   and one join by one name; `JoinBoundsHold` concludes of the bounds the
-   join records (`MixedJoin`, `ContradictoryInputs`, `ForeignBound`).
+5. **A join's inputs.** A join has an input; its inputs extend the fork and
+   name one value, one fact, one join and one alias by one name;
+   `JoinBoundsHold` concludes of the bounds the join records (`MixedJoin`,
+   `ContradictoryInputs`, `ForeignBound`, `EmptyJoin`).
 6. **The laws.** `StateLaws` gains that a recorded supremum holds in every
    frame where the facts it was computed from hold (L9), that a comparison,
    truth or query row's value is the truth of what it states and the truth
@@ -292,7 +320,11 @@ What the instances ask of the model, which item 510 makes before any proof:
    it, a routed postcondition is true where the result holds another variant,
    and the conclusion names the valuation that gives the result its value;
    `variantOf` numbers every route of the contract (`Referent`,
-   `ConstantRoot`, `ResultRange`, `RoutedElsewhere`, `RouteNumber`).
+   `ConstantRoot`, `ResultRange`, `RoutedElsewhere`, `RouteNumber`). The
+   invariants REL-3 gives as requirements and as postconditions are premises
+   apart from the written ones: `EntryArrival` and a call's return take them
+   as holding, and `ExitDerivedGivesReturn` concludes of the written
+   postconditions only, since an exit owes nothing else (`InvariantAtExit`).
 8. **The header.** A header arrival's summaries name the path each reference
    root holds (L4's `HeaderSummaryCovers`), a next-header arrival is the
    previous one's binder plus one below the upper endpoint, and it keeps the
@@ -301,9 +333,16 @@ What the instances ask of the model, which item 510 makes before any proof:
 9. **The code.** `StepStaysCovered` takes that the code's order lists every
    point after the points its state is computed from (`Order`).
 10. **The join's bounds.** An input's value enters a form as the term a fact
-    reads it by (`State.termOf`, a literal as its constant), and a measure
-    that an input reads of a joined binding's value is a bounded place
-    whatever the binding's type (`LiteralBound`, `MeasurePlace`).
+    reads it by (`State.termOf`, a literal as its constant). A measure is a
+    bounded place where every remaining input names that measure of its read
+    of a joined root's version along one path, the whole value among them,
+    whatever the binding's type (`LiteralBound`, `MeasurePlace`,
+    `MeasureOfPart`). STATE-4 says "some input reads"; the model takes a
+    value to be one a state names, as it takes `x0` where the fork names it,
+    and a form gets a bound only where every remaining input has a supremum,
+    which an input that names no value of the measure does not have. So the
+    recorded bounds are the same, and the joined measure has a value at
+    every arrival because the input taken read it.
 
 ### The value of a branch not taken
 
@@ -354,10 +393,11 @@ table, one row to a statement, into this record.
   nodes of its own (`valuesFor` names a read by its version). The lemma that
   carries a state's contents to a larger state is therefore over the nodes
   the two states share, both well formed, and not over sublists.
-- A measure that only another input reads has a value in the input taken:
-  a value of a type that has a measure has that measure's value, in the
-  measure's type (L3), and each measure an input reads of a joined binding's
-  value is a measure of the binding's type.
+- The aliases of one name in two inputs name one value: after a join
+  `canon` reads the first input's alias, whatever input was taken.
+- An act, a `HeaderInfo` and a `CallInfo` read only value nodes of the
+  state, and `rowFacts` and `measureFacts` name only the operands and the
+  result: no transfer checks a name it is given (`UnreadOperand`).
 
 ## What the checks cover
 
