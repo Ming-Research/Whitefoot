@@ -23,7 +23,7 @@ The Lean model's relation part reads the machine's values and places, and merged
 
 ### decision lean-parts-read-one-record-view
 The Lean model's parts read a written program through part L13's one record view, which holds each written fact once; chapter 6's typing fills the view fields part L13 took as given.
-- rejected: an agent proposed a record view of chapter 6's own beside part L13's; the owner rejected it, because a declaration's fields, readonly marks and generic lists would be written twice and could disagree, the grammar part would project twice, and part L13's typed data would stay hand-written.
+- rejected: an agent proposed a record view of chapter 6's own beside part L13's; the owner rejected it, because a declaration's fields, readonly marks and generic lists would be written twice and could disagree, the grammar part would project twice, and L13's typed data would stay hand-written.
 
 ### decision l9-proofs-are-pieces-joined-by-their-statements
 Part L9's proofs are split into pieces, each an item with its own file under `proof/Whitefoot/DerivationProof/`, and a piece reads another's statement only as a premise of an implication.
