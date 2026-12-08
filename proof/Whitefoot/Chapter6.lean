@@ -241,16 +241,16 @@ def constProgramWith (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : Mo
     match r with
     | .ok (.target (.decl (.decl n k) _) _) => if n == m then none else some ((c, x), (DeclRef.decl n k).text)
     | _ => none
-  let spelled (c x : String) : String := (reads.lookup (c, x)).getD x
+  let spelled (_ x : String) : String := (reads.lookup ("", "")).getD x
   let resolved := found.filterMap fun (c, x, r) =>
     match r with
     | .ok _ => some (c, spelled c x)
     | .error _ => none
-  let visible : ConstEnv := found.filterMap fun (_, _, r) =>
+  let visible : ConstEnv := found.filterMap fun (_, x, r) =>
     match r with
     | .ok (.target (.decl (.decl n k) _) _) =>
       if n == m then none
-      else ((other n).find? (·.1 == k)).map fun (_, t, v) => ((DeclRef.decl n k).text, t, v)
+      else ((other n).find? (·.1 == k)).map fun (_, t, v) => (x, t, v)
     | _ => none
   let declared := found.flatMap fun (_, x, r) =>
     match r with
