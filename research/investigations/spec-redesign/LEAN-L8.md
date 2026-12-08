@@ -231,18 +231,36 @@ Three instances concern what several statements take:
   join. A call through such a reference adds its postcondition over the
   callee's parameter name, which is no value of the caller's state.
 
+Two more instances are of another kind: each shows a bound that STATE-4
+names and the model's join does not record, so `JoinBoundsHold` would be
+proved of less than the rule states. The `proof` check built them on run
+48038699366 (commit 7b7494dd9).
+
+- **`LiteralBound`.** The join puts an input's value in a form by its name,
+  so of a literal the theory step is given only its type's range. Two inputs
+  write 7 and 3 to `x`: the model records `u64`'s greatest value as the
+  joined value's bound, where STATE-4's supremum is 7, and the stand-in
+  derivation does not derive `x <= 7` after the join.
+- **`MeasurePlace`.** The join looks for the measures an input reads only
+  under a binding whose value is an integer or a truth value, which has no
+  measure (`RelSetting.IntsHaveNoParts`), so no measure is a bounded place.
+  Two inputs write arrays of two and of three elements to `xs` and read
+  `len`: the join makes no value for the joined `len` and records no bound.
+
 What the instances ask of the model, which item 510 makes before any proof:
 
 1. **What a state describes.** `Models` asks that the frame's roots are the
    names the state reads, each with its version's content and type, and that
    the frame's stores hold the roots' contents; an exit's view reads only the
    parameters and the result binder (`BareFrame`, REL-3).
-2. **Every value lies in its type's range.** DER-1's problem takes the range
-   of each value's type with no condition, and STATE-4 takes it for each
-   value a form names, so the valuation gives a value that no branch taken
-   makes a content in its type's range, and `Covers` asks that each value's
-   type facts hold and that each root holds a value of its version's type
-   (`IllTypedRead`, `ResultRange`, `UntakenValue`).
+2. **A content is a value of its type.** `Covers` asks that each root holds
+   a value of its version's type, and `ActTaken` that each value an act
+   makes is a value of its type (`IllTypedRead`, `ResultRange`). A value
+   that only a branch not taken makes keeps no content, and no fact with no
+   condition names it: a join's supremum of an input takes that input's
+   facts with no condition, as STATE-4 says, and not, beside them, the type
+   range of every value the form names, which the model as first written
+   added (`UntakenValue`).
 3. **What a step is given.** `ActTaken` reads a written value through
    `canon`, asks that each value an act makes is a value of its type and
    that a branch's condition has the truth type, and asks of a write, a
@@ -263,8 +281,8 @@ What the instances ask of the model, which item 510 makes before any proof:
    frame where the facts it was computed from hold (L9), that a comparison,
    truth or query row's value is the truth of what it states and the truth
    type's variants are the machine's truth values (L5, L13), that a part of
-   a value of a type is a value of the part's type and a range is not empty
-   (L3), and that a constant's value lies in its bounds (L3); it loses
+   a value of a type is a value of the part's type (L3), and that a
+   constant's value lies in its bounds (L3); it loses
    `carried`, which `EntryArrival` and `PostconditionsAtReturn` take as
    holding with the other requirements and postconditions (`UnreadForm`,
    `BranchRow`, `CarriedLaw`).
@@ -282,14 +300,64 @@ What the instances ask of the model, which item 510 makes before any proof:
    `OuterChoice`).
 9. **The code.** `StepStaysCovered` takes that the code's order lists every
    point after the points its state is computed from (`Order`).
+10. **The join's bounds.** An input's value enters a form as the term a fact
+    reads it by (`State.termOf`, a literal as its constant), and a measure
+    that an input reads of a joined binding's value is a bounded place
+    whatever the binding's type (`LiteralBound`, `MeasurePlace`).
 
-One sentence of the draft is less exact than the rules that use it. STATE-1
-asks of the valuation that every fact whose condition holds is true, and a
-value's type fact enters under the condition of the branch that reads it
-(STATE-2), while DER-1 and STATE-4 take the range of each value's type with
-no condition. The valuation can always be chosen so, a value no branch taken
-makes being bound by nothing else, so the model reads STATE-1 with that
-choice (point 2) and the rule stands.
+### The value of a branch not taken
+
+The join's supremum as first modeled gave the theory step, beside the
+input's facts, the type range of every value the form names. STATE-4 takes
+"that input's facts connected to F's values", and a value's type fact is a
+fact of the input under the condition of the branch that read the value
+(STATE-2), so with no case split the rule gives no bound from the range of
+a value that another branch made. An experiment took the extra ranges out
+of `inputSup` (commit 74f46b785, taken back by 7b7494dd9): the join of
+`UntakenValue` then records its other bounds, none over `n`, and covers the
+arrival, and every other guard, the theorem table and the runs of the
+`proof` check pass with nothing else changed (run 48038691544).
+
+The other correction tried on paper, a valuation that gives every value a
+content in its type's range so that the extra ranges hold, cannot be kept at
+a join: a value of an input not taken may have a content, a literal for one,
+and nothing in a state says that content is a value of the node's type.
+
+DER-1's problem does take the range of each value's type beside the facts.
+That adds nothing false where each type's range has a value; it belongs to
+the proof that part L9's derivation is sound for `Models`, which is not part
+L8's.
+
+### Where each conjunct comes from
+
+Asking of each statement which premise, law or lemma gives each conjunct of
+`Covers` for the state it concludes of found the correction above and the
+following, each read from the definitions with no instance built yet. Item
+510 builds each instance before it adds the premise, and writes the whole
+table, one row to a statement, into this record.
+
+- The inputs of a join give each common root one type: the joined version
+  takes the first remaining input's, and the store holds what the input
+  taken left (`join`).
+- No input of a join names the join: a run's arrival at the join differs
+  from its arrival at the input's end in what the join took (`SymRun.join`),
+  so the input's state must read nothing of that choice.
+- The names a join, a header, a call's continuation, the entry and
+  `valuesFor` give what they make are no nodes that something else made:
+  `addNode`, `addValue` and `alias` do nothing on a name in use, so the
+  transfer would take the other node for its own. An act's names are of none
+  of those forms, and a binding declares no root the state has.
+- Each root's version is a node of the state: the join leaves a root whose
+  version has no type at the first input's version.
+- A join's nodes hold each input's nodes, not in each input's order: two
+  inputs that each read one version of the fork make one node, each after
+  nodes of its own (`valuesFor` names a read by its version). The lemma that
+  carries a state's contents to a larger state is therefore over the nodes
+  the two states share, both well formed, and not over sublists.
+- A measure that only another input reads has a value in the input taken:
+  a value of a type that has a measure has that measure's value, in the
+  measure's type (L3), and each measure an input reads of a joined binding's
+  value is a measure of the binding's type.
 
 ## What the checks cover
 
