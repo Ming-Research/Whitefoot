@@ -321,11 +321,12 @@ quantifies over every pair of resolved places, so no step needs to access
 them; the run reaches the frame with every step realized, under any
 valuation, since no node's location captures a symbol. The last instance
 proves both offsets below `len`, which is past the capacity. The statement
-now speaks of places whose subscripts and ranges the state bounds by `len`
-(`boundedIn`), through storage of window shape (`shapedAlong`), whose `len`
-is at most the capacity: the first two instances state no bound, and the
-third's ring has no window shape. Two offsets proved below the `len` of a
-ring of window shape select two slots. -/
+now speaks of places whose subscripts and ranges are within `len` in the
+store, under the run's values of their symbols (`boundedIn`), through storage
+of window shape (`shapedAlong`), whose `len` is at most the capacity: the
+first two instances each have an offset or a range end past `len`, and the
+third's ring has no window shape. Two offsets below the `len` of a ring of
+window shape select two slots. -/
 
 /-- A ring `w` initialized to `slots`, then bindings holding the captured
 symbols' values, at node 1 on. -/
@@ -363,8 +364,15 @@ def overlapAtFrame (L : Lowered) (p q : RPlace T) : Bool :=
 def overlapPremisesAt (L : Lowered) (p q : RPlace T) : Bool :=
   match stepAt L (0, 2) with
   | some (m, f, _) =>
-    boundedIn (L.pr 0 2) p && boundedIn (L.pr 0 2) q &&
+    boundedIn cells ringVal m.store f.act p && boundedIn cells ringVal m.store f.act q &&
       shapedAlong cells ringVal m.store f.act p && shapedAlong cells ringVal m.store f.act q
+  | none => false
+
+/-- Whether, at the frame at node 2, the subscripts and ranges of `p` are
+within their bases' `len` (`boundedIn`). -/
+def boundedAtFrame (L : Lowered) (p : RPlace T) : Bool :=
+  match stepAt L (0, 2) with
+  | some (m, f, _) => boundedIn cells ringVal m.store f.act p
   | none => false
 
 /-- The ring's subscript at a symbol. -/
@@ -386,7 +394,7 @@ def ringTwo : Owned := storage 2 2 0 [some (u 1), some (u 2)]
   (ringAt 100) (ringAt 102)
 #guard !overlapPremisesAt (ringFrame ringTwo [.ne 100 102]) (ringAt 100) (ringAt 102)
 #guard !overlapPremisesAt (ringFrame ringTwo [.le 101 102]) (ringRange 100 101) (ringRange 102 103)
-#guard boundedIn ((ringFrame lenPastCap [.ne 100 102, .ltLen 100 (B "w"), .ltLen 102 (B "w")]).pr 0 2)
+#guard boundedAtFrame (ringFrame lenPastCap [.ne 100 102, .ltLen 100 (B "w"), .ltLen 102 (B "w")])
   (ringAt 100)
 #guard !overlapPremisesAt (ringFrame lenPastCap [.ne 100 102, .ltLen 100 (B "w"), .ltLen 102 (B "w")])
   (ringAt 100) (ringAt 102)
@@ -1115,12 +1123,12 @@ they select overlap, or differ, while every premise the statement takes of
 the places holds. -/
 
 /-- At the frame at point `pt`, the premises `OverlapSound` takes of `p` and
-`q`: the state bounds their subscripts and ranges by `len` (`boundedIn`), and
-the storage they step through has window shape (`shapedAlong`). -/
+`q`: their subscripts and ranges are within `len` (`boundedIn`), and the
+storage they step through has window shape (`shapedAlong`). -/
 def placePremisesAt (L : Lowered) (pt : Pt) (p q : RPlace T) : Bool :=
   match stepAt L pt with
   | some (m, f, _) =>
-    boundedIn (L.pr pt.1 pt.2) p && boundedIn (L.pr pt.1 pt.2) q &&
+    boundedIn cells ringVal m.store f.act p && boundedIn cells ringVal m.store f.act q &&
       shapedAlong cells ringVal m.store f.act p && shapedAlong cells ringVal m.store f.act q
   | none => false
 
@@ -1256,7 +1264,7 @@ meet `OverlapSound`'s premises, and some machine place `p` selects overlaps
 one `q` selects. -/
 def storeDisjointButOverlap (st : Store) (p q : RPlace T) : Bool :=
   judge cells (storePr st) p q == .disjoint &&
-    boundedIn (storePr st) p && boundedIn (storePr st) q &&
+    boundedIn cells ringVal st oneAct p && boundedIn cells ringVal st oneAct q &&
     shapedAlong cells ringVal st oneAct p && shapedAlong cells ringVal st oneAct q &&
     (selPlaces cells ringVal st oneAct p).any fun a => (selPlaces cells ringVal st oneAct q).any a.overlaps
 
@@ -1379,7 +1387,7 @@ disjoint, both meet `OverlapSound`'s premises, and some machine place `p`
 selects overlaps one `q` selects. -/
 def cellsDisjointButOverlap (tc : TypeCells T) (st : Store) (p q : RPlace T) : Bool :=
   let pr := fun (x : Query T) => x.holds tc ringVal st oneAct
-  judge tc pr p q == .disjoint && boundedIn pr p && boundedIn pr q &&
+  judge tc pr p q == .disjoint && boundedIn tc ringVal st oneAct p && boundedIn tc ringVal st oneAct q &&
     shapedAlong tc ringVal st oneAct p && shapedAlong tc ringVal st oneAct q &&
     (selPlaces tc ringVal st oneAct p).any fun a => (selPlaces tc ringVal st oneAct q).any a.overlaps
 

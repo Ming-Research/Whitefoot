@@ -9,9 +9,16 @@ The proofs of `OverlapSound`, `SameOrDisjointSound`, `CoverSound`,
 namespace `Kernel` whose type is the statement, listed in
 `Whitefoot/theorems.txt` under this file. They are facts of the judgment and
 of concretization at one machine, and read no other block's statement.
-`OverlapSound` takes lawful subscript cells (`LawfulSubscripts`, the form of
-part L3's `SlotMapInjective`) and places whose subscripts and ranges the state
-bounds by `len` through storage of window shape (`boundedIn`, `shapedAlong`).
+`OverlapSound` reads lawful subscript cells from `RealizesProgram`
+(`LawfulCells`), the state's answers from `ProvesHolds`, the references the
+frame holds from `heldWellFormed`, and places whose subscripts and ranges are
+within `len` through storage of window shape (`boundedIn`, `shapedAlong`).
+The two judgment statements are proved by walking the two step lists as
+`judgeSteps` does beside the selections `concretize` makes: below a run of
+identical steps the two selections are one; a transparent pair of subscripts
+leaves one place or two that do not overlap; a separating pair selects places
+no two of which overlap, and places below places that do not overlap do not
+overlap either.
 `research/investigations/spec-redesign/LEAN-L4.md` gives the blocks and what
 each may take as a premise.
 -/

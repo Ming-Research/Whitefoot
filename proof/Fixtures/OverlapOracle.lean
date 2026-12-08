@@ -96,7 +96,8 @@ def pairSound (val : Valuation) (p : RPlace T) (ps : List Place) (q : RPlace T) 
   let pr := oraclePr val
   match judge cells pr p q with
   | .disjoint =>
-    !(boundedIn pr p && boundedIn pr q && shapedAlong cells val oracleStore oracleAct p &&
+    !(boundedIn cells val oracleStore oracleAct p && boundedIn cells val oracleStore oracleAct q &&
+        shapedAlong cells val oracleStore oracleAct p &&
         shapedAlong cells val oracleStore oracleAct q) ||
       ps.all fun a => qs.all fun b => !a.overlaps b
   | .sameOrDisjoint => ps.all fun a => qs.all fun b => a == b || !a.overlaps b

@@ -124,15 +124,16 @@ def heldWellFormed (store : Store) (act : ActId) : Bool :=
 section
 variable {Ty : Type} [DecidableEq Ty]
 
-/-- Whether the state proves every subscript of a place below its base's
-`len` and every range step's end at most it, which [OP-4] and [REF-4] owe
-where the place is accessed or a reference to it formed, and the place has no
-segment step, whose extent no cell bounds. -/
-def boundedIn (pr : Query Ty → Bool) (p : RPlace Ty) : Bool :=
+/-- Whether, in a store and under the values of the captured symbols, every
+subscript of a place is below its base's `len` and every range step's end at
+most it, which [OP-4] and [REF-4] owe where the place is accessed or a
+reference to it formed, and the place has no segment step, whose extent no
+cell bounds. -/
+def boundedIn (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (p : RPlace Ty) : Bool :=
   (List.range p.steps.length).all fun n =>
     match p.steps[n]? with
-    | some (.index _ i) => pr (.ltLen i (p.take n))
-    | some (.range _ _ hi) => pr (.leLen hi (p.take n))
+    | some (.index _ i) => (Query.ltLen i (p.take n)).holds tc val st act
+    | some (.range _ _ hi) => (Query.leLen hi (p.take n)).holds tc val st act
     | some (.segment ..) => false
     | _ => true
 
@@ -162,9 +163,10 @@ end
 
 /-- OWN-7, line 1: in a realized run, where the judgment at a frame's node
 says two resolved places are disjoint, no machine place the one selects
-overlaps one the other selects: for places whose subscripts and ranges the
-state bounds by their bases' `len` (`boundedIn`), through storage of
-[WIN-1]'s shape (`shapedAlong`), in a store whose references the frame
+overlaps one the other selects: for places whose subscripts and ranges are
+within their bases' `len` in the machine's store, under the run's values of
+their captured symbols (`boundedIn`), through storage of [WIN-1]'s shape
+(`shapedAlong`), in a store whose references the frame
 agrees with (`heldWellFormed`, a conjunct of the frame invariant); the cells
 are lawful (`LawfulCells`, which `RealizesProgram` holds). A subscript past
 `len` selects, through a ring's slot map `(head + i) mod cap`, a slot an
@@ -173,7 +175,7 @@ def OverlapSound : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
     (f : Frame P) (fn j : Nat), R.runs m st f fn j → heldWellFormed m.store f.act = true →
     ∀ p q : RPlace Ty, judge R.tc (R.pr fn j) p q = .disjoint →
-      boundedIn (R.pr fn j) p = true → boundedIn (R.pr fn j) q = true →
+      boundedIn R.tc (R.val m f) m.store f.act p = true → boundedIn R.tc (R.val m f) m.store f.act q = true →
       shapedAlong R.tc (R.val m f) m.store f.act p = true → shapedAlong R.tc (R.val m f) m.store f.act q = true →
       ∀ a ∈ R.places m f p, ∀ b ∈ R.places m f q, a.overlaps b = false
 
