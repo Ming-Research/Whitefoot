@@ -5,8 +5,12 @@
 # keeps the files that did not change, two runs of one work take turns, a
 # work's number is digits, and `clean` removes only what no run used for a day
 # and no run holds. The builds and runs happen in the box, at one path, with
-# rustc's cache on and the crate's own ThinLTO off, and a machine where
-# bubblewrap cannot make the box stops the run with its reason; `select`
+# rustc's cache on, and a machine where bubblewrap cannot make the box stops
+# the run with its reason. The cargo settings of the fast builds (the profile
+# and the crate's own ThinLTO off) are in one file beside the script,
+# fast-cargo.toml, which `cargo-args` gives to cargo as its arguments, one to a
+# line; a run with no such file stops, saying where it looked, and the fast
+# workflow carries none of them itself; `select`
 # builds only the test programs that hold the named tests; `clear` keeps what
 # the jobs keep in the runner's checkout. A stand-in for bwrap, first on the
 # path, records how it was called and runs the command where the box would
@@ -24,6 +28,7 @@ if [ "$(uname -s)" != Linux ] || ! command -v flock > /dev/null; then
     exit 0
 fi
 script=$(cd -- "$(dirname -- "$0")" && pwd)/fast-state.sh
+settings=$(dirname "$script")/fast-cargo.toml
 work=$(mktemp -d "${TMPDIR:-/tmp}/whitefoot-fast-state.XXXXXX")
 # The CI job's own runner directory and environment file stay out of reach:
 # each run of the script below is given a job's own (job).
@@ -56,7 +61,7 @@ while [ "$1" != -- ]; do
 done
 shift
 echo "bind $from $to chdir $here target ${CARGO_TARGET_DIR:-} incremental ${CARGO_INCREMENTAL:-}" \
-    "lto ${CARGO_PROFILE_GATE_LTO:-} run $*" >> "$WORK_LOG"
+    "lto ${CARGO_PROFILE_GATE_LTO-unset} run $*" >> "$WORK_LOG"
 cd "$from${here#"$to"}"
 exec "$@"
 STANDIN
@@ -243,20 +248,54 @@ STANDIN
 chmod +x "$work/bin/cargo"
 export CARGO_LOG=$work/cargo.log
 
+# The fast builds' cargo settings are in one file beside the script, which
+# `cargo-args` gives as the arguments cargo takes, one to a line: the profile
+# and the file itself, by its absolute path. The file, not the environment,
+# turns the crate's own ThinLTO off, and it is the only place that says so.
+test "$(bash "$script" cargo-args)" = "--profile
+gate
+--config
+$settings"
+grep -qx 'lto = "off"' "$settings"
+grep -qx '\[profile.gate\]' "$settings"
+if grep -q -e CARGO_PROFILE_GATE_LTO "$script" "$(dirname "$script")/workflows/fast.yml"; then
+    echo "the fast builds' ThinLTO setting is also written outside the settings file" >&2
+    exit 1
+fi
+if grep -q -e '--profile gate' "$(dirname "$script")/workflows/fast.yml"; then
+    echo "fast.yml spells the cargo profile itself, not through cargo-args" >&2
+    exit 1
+fi
+# A script with no settings file beside it stops, naming where it looked, and
+# builds nothing.
+mkdir -p "$work/nofile"
+cp "$script" "$work/nofile/fast-state.sh"
+status=0
+said=$(bash "$work/nofile/fast-state.sh" cargo-args 2>&1) || status=$?
+test "$status" -ne 0
+grep -qF "$work/nofile/fast-cargo.toml" <<< "$said"
+: > "$CARGO_LOG"
+status=0
+said=$(FAST_STATE=$root/205 bash "$work/nofile/fast-state.sh" build --lib 2>&1) || status=$?
+test "$status" -ne 0
+grep -qF "$work/nofile/fast-cargo.toml" <<< "$said"
+test ! -s "$CARGO_LOG"
+
 # The box: a command runs from the place in the work's directory the caller
-# stands in, seen at the box's path, with the cache on and ThinLTO off.
+# stands in, seen at the box's path, with the cache on and no cargo profile
+# setting in the environment.
 : > "$WORK_LOG"
 here=$(cd "$root/205/src" && FAST_STATE=$root/205 bash "$script" box pwd)
 test "$here" = "$root/205/src"
-grep -qxF "bind $root/205 $root/box chdir $root/box/src target $root/box/target incremental 1 lto off run pwd" "$WORK_LOG"
+grep -qxF "bind $root/205 $root/box chdir $root/box/src target $root/box/target incremental 1 lto unset run pwd" "$WORK_LOG"
 
 # `build` builds in the box the programs it is given, and none where it is
 # given none.
 : > "$WORK_LOG"
 : > "$CARGO_LOG"
 FAST_STATE=$root/205 bash "$script" build --lib --test=corpus > /dev/null
-grep -qxF "cargo test --manifest-path compiler/Cargo.toml --profile gate --lib --test=corpus --no-run --locked --offline" "$CARGO_LOG"
-grep -qF "bind $root/205 $root/box chdir $root/box/src target $root/box/target incremental 1 lto off run cargo test" "$WORK_LOG"
+grep -qxF "cargo test --manifest-path compiler/Cargo.toml --profile gate --config $settings --lib --test=corpus --no-run --locked --offline" "$CARGO_LOG"
+grep -qF "bind $root/205 $root/box chdir $root/box/src target $root/box/target incremental 1 lto unset run cargo test" "$WORK_LOG"
 : > "$CARGO_LOG"
 FAST_STATE=$root/205 bash "$script" build | grep -q "nothing is built"
 test ! -s "$CARGO_LOG"
@@ -266,8 +305,8 @@ test ! -s "$CARGO_LOG"
 : > "$CARGO_LOG"
 job refresh refresh "$work/checkout" > /dev/null
 test "$(git -C "$root/main/src" rev-parse HEAD)" = "$second"
-grep -qxF "cargo test --manifest-path compiler/Cargo.toml --profile gate --lib --bins --test * --no-run --locked --offline" "$CARGO_LOG"
-grep -qF "bind $root/main $root/box chdir $root/box/src target $root/box/target incremental 1 lto off" "$WORK_LOG"
+grep -qxF "cargo test --manifest-path compiler/Cargo.toml --profile gate --config $settings --lib --bins --test * --no-run --locked --offline" "$CARGO_LOG"
+grep -qF "bind $root/main $root/box chdir $root/box/src target $root/box/target incremental 1 lto unset" "$WORK_LOG"
 
 # Where bubblewrap cannot make the box, `take` and `refresh` stop and say why,
 # before they take a lock or touch a directory.
