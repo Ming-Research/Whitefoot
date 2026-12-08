@@ -82,10 +82,29 @@ def window (w h : Int) : CValue := .construct (prog "Window") none ["width", "he
     { items := [{ name := "x", ty := u8, value := .ident "limit" }], declared := [("limit", "function")] } with
   | .reject "CONST-2" .resolution "IDENT" (.lookup "limit" "value" "const" (.classes ["function"])) _ => true
   | _ => false
--- A float const gets no verdict, as the machine holds no float value; a float
--- literal at an integer type defines no value.
-#guard match judgeConst2 (Inventory.of []) { items := [{ name := "f", ty := f64, value := .floatLit "1.5" 64 }] } with
-  | .outside _ => true
+-- A float const is accepted with its literal's value rounded to its format:
+-- `1.5_f64` is 0x3FF8000000000000, and `0.1_f32` rounds to 0x3DCCCCCD; a float
+-- literal at an integer type, or of another width, defines no value.
+#guard (judgeConst2 (Inventory.of []) { items := [{ name := "f", ty := f64, value := .floatLit "1.5" 64 }] }).accepts
+#guard match evalConsts (Inventory.of []) [] [{ name := "f", ty := f64, value := .floatLit "1.5" 64 }] with
+  | [(_, _, .float 64 0x3FF8000000000000)] => true
+  | _ => false
+#guard match evalConsts (Inventory.of []) [] [{ name := "f", ty := .float 32, value := .floatLit "0.1" 32 }] with
+  | [(_, _, .float 32 0x3DCCCCCD)] => true
+  | _ => false
+#guard match evalConsts (Inventory.of []) [] [{ name := "f", ty := f64, value := .floatLit "-0.0" 64 }] with
+  | [(_, _, .float 64 0x8000000000000000)] => true
+  | _ => false
+#guard match evalConsts (Inventory.of []) [] [{ name := "f", ty := f64, value := .floatLit "6.022e23" 64 }] with
+  | [(_, _, .float 64 0x44DFE154F457EA13)] => true
+  | _ => false
+-- `16777217.0_f32`, 2^24 + 1, lies halfway between 2^24 and 2^24 + 2 and takes
+-- the even one, 2^24, 0x4B800000; ties away from zero would give 0x4B800001.
+#guard match evalConsts (Inventory.of []) [] [{ name := "f", ty := .float 32, value := .floatLit "16777217.0" 32 }] with
+  | [(_, _, .float 32 0x4B800000)] => true
+  | _ => false
+#guard match judgeConst2 (Inventory.of []) { items := [{ name := "f", ty := f64, value := .floatLit "1.5" 32 }] } with
+  | .reject "CONST-2" .semantic "cvalue" (.constCondition (.noValue (.floatLit "1.5" 32) _)) _ => true
   | _ => false
 #guard match judgeConst2 (Inventory.of []) { items := [{ name := "n", ty := u32, value := .floatLit "1.5" 64 }] } with
   | .reject "CONST-2" .semantic "cvalue" (.constCondition (.noValue (.floatLit "1.5" 64) _)) _ => true
@@ -166,22 +185,21 @@ def nestValueDecls : List (String × Decl) :=
   | .reject "CONST-2" .semantic "cvalue" (.constCondition (.noValue (.num 5 _) _)) _ => true
   | _ => false
 #guard (judgeConst2 (Inventory.of []) { items := [{ name := "a", ty := .int 16 false, value := .num 5 (.int 16 false) }] }).accepts
--- A float const the model cannot judge hides no rejection it can: a list for
--- a `u8` after it is refused.
+-- A list for a `u8` after a float const is refused.
 #guard match judgeConst2 (Inventory.of [])
     { items := [{ name := "f", ty := f64, value := .floatLit "1.5" 64 }, { name := "n", ty := u8, value := .list [.num 1 u8] }] } with
   | .reject "CONST-2" .semantic "cvalue" (.constCondition (.noValue (.list _) _)) _ => true
   | _ => false
--- Nor does it hide an IDENT that names it at another type: `const n: u8 = f;`
--- names an `f64` const, which a `u8` const's IDENT may not, whatever its value.
+-- `const n: u8 = f;` names an `f64` const, which a `u8` const's IDENT may not,
+-- whatever its value.
 #guard match judgeConst2 (Inventory.of [])
     { items := [{ name := "f", ty := f64, value := .floatLit "1.5" 64 }, { name := "n", ty := u8, value := .ident "f" }] } with
   | .reject "CONST-2" .semantic "cvalue" (.constCondition (.noValue (.ident "f") _)) _ => true
   | _ => false
--- An IDENT naming a float const of its own type is the float half: no verdict.
-#guard match judgeConst2 (Inventory.of [])
-    { items := [{ name := "f", ty := f64, value := .floatLit "1.5" 64 }, { name := "g", ty := f64, value := .ident "f" }] } with
-  | .outside _ => true
+-- An IDENT naming a float const of its own type takes its value.
+#guard match evalConsts (Inventory.of [])  []
+    [{ name := "f", ty := f64, value := .floatLit "1.5" 64 }, { name := "g", ty := f64, value := .ident "f" }] with
+  | [_, (_, _, .float 64 0x3FF8000000000000)] => true
   | _ => false
 
 /-- `struct D1<T> { f: D2<D2<T>> }` to `struct D11<T> { f: D12<D12<T>> }`, and

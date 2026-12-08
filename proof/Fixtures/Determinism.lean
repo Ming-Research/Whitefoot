@@ -263,6 +263,7 @@ mutual
 /-- A value as a list of numbers, one list for each value. -/
 def ownedKey : Owned → List Int
   | .int bits signed value => [0, Int.ofNat bits, if signed then 1 else 0, value]
+  | .float width bits => [7, Int.ofNat width, Int.ofNat bits]
   | .unit => [1]
   | .handle o => [2, Int.ofNat o.2, Int.ofNat o.1.length] ++ o.1.map Int.ofNat
   | .agg heap tag parts => [3, if heap then 1 else 0, Int.ofNat tag] ++ partsKey parts

@@ -694,17 +694,13 @@ def chapter6Probes : List Probe :=
    eqBoundFloat, sourceBound, markerApplied, extraBinding, missingBinding, signatureMismatch, formalRegionPosition, waitingActual,
    ambiguousMember, growingFunctionArgument, recursion, eqBound, distinctActualNames, emptyMarker]
 
-/-- A probe's verdict as one line: its rule, site and payload, or why chapter
-6 gives its program none. -/
+/-- A probe's verdict as one line: its rule, site and payload. -/
 def verdictLine (pr : Probe) : String :=
-  match pr.program.bind (Kernel.chapter6Outside fixtureParams l3Fixture) with
-  | some why => s!"{pr.id}: no verdict: {why}"
-  | none =>
-    match pr.program.map runProbe with
-    | some (.reject r) => s!"{pr.id}: {r.rule} at {r.site.start}-{r.site.stop} {r.payload} {r.repair}"
-    | some .accept => s!"{pr.id}: accept"
-    | some (.input _) => s!"{pr.id}: input"
-    | none => s!"{pr.id}: no program"
+  match pr.program.map runProbe with
+  | some (.reject r) => s!"{pr.id}: {r.rule} at {r.site.start}-{r.site.stop} {r.payload} {r.repair}"
+  | some .accept => s!"{pr.id}: accept"
+  | some (.input _) => s!"{pr.id}: input"
+  | none => s!"{pr.id}: no program"
 
 #eval show IO Unit from do
   let bad := (chapter6Probes.filter fun p => !p.agrees).map verdictLine
@@ -1523,19 +1519,20 @@ def shadowLookup (j : Nat) : Option (Except Miss Found) :=
   | some (.error (.absent _)) => true
   | _ => false
 
-/-- `const f: f64 = 1.5_f64;` beside `main`: CONST-2 cannot judge the
-const, as the machine holds no float value. -/
-def floatConst : Program :=
+/-- `const f: f64 = 1.5_suffix;` beside `main`. -/
+def floatConst (suffix : String) : Program :=
   constructed
-    [.decl { kind := .constDecl, name := "f", constTy := tyP "f64", cvalue := [.float "1.5" "f64"],
+    [.decl { kind := .constDecl, name := "f", constTy := tyP "f64", cvalue := [.float "1.5" suffix],
              site := cat 10 30 },
      .decl (mainView [exitWith "0" (cat 60 90)] (cat 50 59))]
 
--- A program chapter 6 gives no verdict agrees with no probe, though part
--- L13's check with chapter 6's judgments accepts it.
-#guard Kernel.chapter6Outside fixtureParams l3Fixture floatConst |>.isSome
-#guard runProbe floatConst == .accept
-#guard !({ id := "float-const", kind := .accept, program := some floatConst, inManifest := false } : Probe).agrees
+-- A float const's `cvalue` is read with its suffix's width, and CONST-2 judges
+-- it with part L5's float values: a literal of its type's width defines a
+-- value, and one of another width defines none, refused at the const.
+#guard runProbe (floatConst "f64") == .accept
+#guard match runProbe (floatConst "f32") with
+  | .reject r => r.rule == "CONST-2" && r.site == cat 10 30
+  | _ => false
 
 /-! ## MOD-4: an alias beside a local name
 

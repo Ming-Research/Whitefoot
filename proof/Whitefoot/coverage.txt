@@ -200,25 +200,6 @@ rule MSR-1
 rule OP-9
 rule OP-16
 rule CONST-2
-# CONST-2's float half is outside the model until part L5 (#493) gives the
-# machine float values. A const of a float type, which takes a numeric literal
-# or an IDENT naming a const of that exact type, and a const with a float part
-# get no value: `evalCV` gives them `CFault.float`, and `judgeConst2` gives
-# them the verdict `outside`, neither accepted nor rejected. When #493 adds
-# float values it replaces, under proof/:
-#   Whitefoot/Constants.lean  `evalCV`'s first case, `_, .float _`, by the
-#                             value of a float literal (`CValue.floatLit`)
-#                             whose suffix's width is the type's, an IDENT
-#                             taking its own case; and `CFault.float`, which
-#                             nothing then gives
-#   Whitefoot/Judgments.lean  `judgeConst2`'s branch `some .float`, and
-#                             `Verdict.outside`, which nothing else gives,
-#                             with the case of `Runs.lean` that reports it;
-#                             and `firstFault`'s preference of a fault it can
-#                             judge over the float fault
-#   Whitefoot/Equality.lean   `HasType`, by a case for a float type's values
-#   Fixtures/Types.lean       the guard that a float const gets `outside`, by
-#                             one that it is accepted with its value
 
 rule TYPE-1
 rule TYPE-2
@@ -315,19 +296,31 @@ outside OWN-9 53e87809fe712882 Rejection: none. states no behavior of the machin
 outside OWN-8 53e87809fe712882 Rejection: none. states no behavior of the machine
 
 # Chapter 8, operations and the operation table: part L5.
-pending TABLE.operation L5
-pending OP-17 L5
-pending OP-18 L5
-pending OP-7 L5
-pending OP-3 L5
-pending OP-4 L5
-pending OP-5 L5
-pending OP-15 L5
-pending OP-10 L5
-pending OP-11 L5
-pending OP-12 L5
-pending OP-13 L5
-pending OP-14 L5
+rule TABLE.operation
+rule OP-17
+rule OP-18
+rule OP-7
+rule OP-3
+rule OP-4
+rule OP-5
+rule OP-15
+rule OP-10
+rule OP-11
+rule OP-12
+rule OP-13
+rule OP-14
+
+# Lines of chapter 8 that state nothing of the machine's behavior, or whose
+# whole content another rule owns.
+outside OP-18 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside OP-3 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside OP-15 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside OP-13 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside OP-7 8ec2a320c847ce30 whether a read consumes an affine root is OWN-1's (part L4); a row's accesses are the construct table's (GRAM-13, part L2)
+outside OP-10 a0f488849f91a8b3 effect rows are PRE-1's (part L13), reference validity REF-2's (part L4) and parallel permission PAR-1's (part L12); the facts are the rows' Result facts, marked at each row
+outside OP-11 30a430cb0ba1ec50 an exchange against another statement is judged by PAR-1's pairwise rule (part L12) on the write paths EFF-5 gives (part L6)
+outside OP-12 c546d963e992b231 the spelling of p's class is OWN-1's (part L4)
+outside OP-12 39229e8d04ada262 overlap permission is PAR-1's and PAR-2's (part L12)
 
 # Chapter 9, functions, calls, effects and host execution events: part L6.
 pending FN-1 L6

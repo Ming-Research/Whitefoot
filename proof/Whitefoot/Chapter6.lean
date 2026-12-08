@@ -373,18 +373,6 @@ def chapter6InstanceCheck (pr : Modules.Params) (l3 : L3Params) (p : Program) (i
       | none => []
     consts ++ t9
 
-/-- Why chapter 6's judgments give a program no verdict, if they give none:
-CONST-2 cannot judge a module's float const, whose value the machine does not
-hold until part L5. Whether CONST-2 refuses such a program is then unknown,
-so the program has no verdict of this part, whatever the other judgments
-give. -/
-def chapter6Outside (pr : Modules.Params) (l3 : L3Params) (p : Program) : Option String :=
-  let inv := Inventory.ofProgram pr l3 p
-  p.unitModules.findSome? fun m =>
-    match judgeConst2 inv (constProgramOf pr l3 p m []) with
-    | .outside why => some why
-    | _ => none
-
 /-! ## The view fields typing fills -/
 
 /-- A prelude signature's written type as an operation's declared result
