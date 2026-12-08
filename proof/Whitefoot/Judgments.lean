@@ -50,7 +50,7 @@ inductive Disposition where
 positive domain atom, the predicate, the selected type arguments and the
 operands' positions; or the Domain cell's relation of the row a spelling
 names, over its operands. -/
-inductive Obligation where
+inductive OpObligation where
   | atom (pred : String) (tys : List Ty) (operands : List Nat)
   | domain (row : String)
   deriving Repr
@@ -100,7 +100,7 @@ inductive Payload where
   /-- OP-7's refusal of `==` or `!=` (part L5): the operands' type. -/
   | operands (ty : Ty)
   /-- OP-17 and OP-4: the obligation and its disposition. -/
-  | obligation (o : Obligation) (d : Disposition)
+  | obligation (o : OpObligation) (d : Disposition)
   /-- OP-7: the spelling and the failed resolution. -/
   | resolution (spelling : String) (f : ResolveFailure)
   /-- OP-4: the condition that fails. -/

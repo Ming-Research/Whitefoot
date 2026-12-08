@@ -13,6 +13,9 @@ import Whitefoot.Relation
 import Whitefoot.RelMeaning
 import Whitefoot.Contract
 import Whitefoot.RelStatements
+import Whitefoot.StepShape
+import Whitefoot.Confluence
+import Whitefoot.Determinism
 import Whitefoot.Types
 import Whitefoot.PropertyTable
 import Whitefoot.Summaries
@@ -33,6 +36,10 @@ import Whitefoot.OpTable
 import Whitefoot.OpMeaning
 import Whitefoot.OpJudgments
 import Whitefoot.OpStatements
+import Whitefoot.Problem
+import Whitefoot.Theory
+import Whitefoot.Derivation
+import Whitefoot.DerivationStatements
 import Whitefoot.Modules.View
 import Whitefoot.Modules.Graph
 import Whitefoot.Modules.Inventory
@@ -51,8 +58,10 @@ rows as functions of L1's values, their result facts read in L7's relations,
 and the judgments of operations, subscripts, conditions, measures and window
 operations; part L7 the relation language of chapter 10, read
 on L1's values and places, with what other chapters give it collected in
-`RelSetting` and `PlaceCtx`; part L13, under `Modules/`, chapter 5's module
-graph, packages, module verdicts and composition.
+`RelSetting` and `PlaceCtx`; part L9 the one derivation of chapter 11, its
+ceilings and the redundancy basis (`Problem.lean`, `Theory.lean`,
+`Derivation.lean`); part L13, under `Modules/`, chapter 5's module graph,
+packages, module verdicts and composition.
 `Whitefoot/coverage.txt` lists what each part covers, and
 `Whitefoot/theorems.txt` its statements and which are proved.
 -/

@@ -42,7 +42,7 @@ positive domain atom, that predicate with the row's selected type arguments
 and its operand values in order [REL-1]; a row with no domain predicate owes
 its Domain cell's relation over its operands, which a Domain of always makes
 no obligation. -/
-def obligationOf (row : ScalarRow) (occ : Occurrence) : Option Obligation :=
+def obligationOf (row : ScalarRow) (occ : Occurrence) : Option OpObligation :=
   match row.pred occ.op with
   | some p =>
     let sel := if occ.targs.isEmpty then occ.tys.take 1 else occ.targs
