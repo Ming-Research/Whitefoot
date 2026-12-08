@@ -586,10 +586,13 @@ theorem readAt_name_of {env : FactEnv} {x : String} {w : Owned} {t : Ty}
   have hl' : (factFrame inv ctx n lay env).lookup x =
       some ({ name := x, root := .binding ([], 0) x, held := .owned w, ty := t } :
         RootEntry (factSetting inv ctx n lay)) := hl
+  -- The two sides agree up to the setting's type of types, which `rfl`
+  -- unfolds.
   first
   | (simp only [readAt, hb, hl']; done)
+  | (simp only [readAt, hb, hl']; rfl)
   | (simp [readAt, hb, hl']; done)
-  | (rw [readAt]; simp [hb, hl'])
+  | (rw [readAt]; simp [hb, hl']; rfl)
 
 /-- A measure of a named window is the one its layout reads. -/
 theorem evalVal_tM {env : FactEnv} {x m : String} {w : Owned} {t : Ty} {L : WindowLayout} {z : Int}

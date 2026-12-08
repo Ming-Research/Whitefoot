@@ -234,8 +234,8 @@ theorem placeFront_eval_of {lay : Layouts} {t e : Ty} {w x w' : Owned} {L : Wind
   refine WinFacts.bind_of hv ?_
   try dsimp only
   first
-  | (rw [if_pos hlt]; exact WinFacts.bind_of hs rfl)
   | (simp only [hlt, ↓reduceIte]; exact WinFacts.bind_of hs rfl)
+  | (rw [if_pos hlt]; exact WinFacts.bind_of hs rfl)
   | (simp [hlt, hs]; done)
 
 /-- `place_back` stores the view it computes and gives the unit. -/
@@ -247,8 +247,8 @@ theorem placeBack_eval_of {lay : Layouts} {t e : Ty} {w x w' : Owned} {L : Windo
   refine WinFacts.bind_of hv ?_
   try dsimp only
   first
-  | (rw [if_pos hlt]; exact WinFacts.bind_of hs rfl)
   | (simp only [hlt, ↓reduceIte]; exact WinFacts.bind_of hs rfl)
+  | (rw [if_pos hlt]; exact WinFacts.bind_of hs rfl)
   | (simp [hlt, hs]; done)
 
 /-- `take_back` stores the view it computes and hands over the last element. -/
@@ -381,6 +381,8 @@ theorem emptiedW_view : oneWord.view emptiedW = none := by
 theorem full_admitted : (winTakeBack.admits [winSlotsTy]).isSome = true := by
   first
   | decide +kernel
+  | decide
+  | rfl
   | (simp [winTakeBack, winAdmits, winSlotsTy_shape, winElem, winSlotsTy, Ty.prelude, backShapes, Ty.beq]; done)
 
 theorem full_eval :
@@ -434,6 +436,8 @@ theorem back_eval : winPlaceBack.eval Layouts.machine [winSlotsTy, .int 32 false
 theorem back_admitted : (winPlaceBack.admits [winSlotsTy, .int 32 false]).isSome = true := by
   first
   | decide +kernel
+  | decide
+  | rfl
   | (simp [winPlaceBack, winAdmits, winSlotsTy_shape, winElem, winSlotsTy, Ty.prelude, backShapes, Ty.beq]; done)
 
 /-- `place_back` of 7 at the same window meets every premise of the restated
