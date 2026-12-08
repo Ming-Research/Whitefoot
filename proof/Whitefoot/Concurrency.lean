@@ -71,7 +71,11 @@ the same history. The statements that start from an execution of the
 permitted choice (`PermissionKeepsInOrder` (b), `HostEffectsFollowSharedState`,
 `NonCompletingIteration`, and the pieces of their simulation through
 `TakenFaithful`) speak of one the host has not terminated;
-`Fixtures/ConcurrencyCounterexamples.lean` shows both cases. -/
+`Fixtures/ConcurrencyCounterexamples.lean` shows both cases. No statement yet
+says what overlap permission promises of an execution the host terminates:
+an observation of part L6 asks part L12's owner for one, with those two cases
+as its witnesses. Until then a program the host may terminate inside an
+overlapped run is outside these statements. -/
 def HostTerminated {P : Type} (m : Machine P) : Prop :=
   ∃ e ∈ m.trace.toList, ∃ status, e.kind = .hostTermination status
 

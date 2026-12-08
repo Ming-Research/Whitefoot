@@ -396,8 +396,14 @@ against the host's production of an outcome:
     pieces take it through `TakenFaithful.notTerminated`, so they say what
     they said before the machine had the termination;
     `Fixtures/ConcurrencyCounterexamples.lean` shows both instances, and
-    `LEAN-L12-PROOF.md` lists them. What overlap permission promises of an
-    execution the host terminates is left to a statement of its own.
+    `LEAN-L12-PROOF.md` lists them. No statement yet says what overlap
+    permission promises of an execution the host terminates, so a program
+    the host may terminate inside an overlapped run is outside these three
+    statements, as the limits of `CoversSelectCallPlaces` and of a member's
+    end leave programs outside this part's. An observation asks part L12's
+    owner for that statement, for instance that what the execution observed
+    before the termination is a prefix of what some execution in order
+    observes, with `terminatedLocal` and `terminatedHosts` as its witnesses.
 - L4's `ReleasedExactlyOnce`: its end clause was false of a realized run the
   host terminates after a creation, one handle given and none ended. It now
   speaks of an execution the root's return ended: the trace holds no
