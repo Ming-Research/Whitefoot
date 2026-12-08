@@ -856,9 +856,17 @@ it merges makes the change:
     invariant as `use NAME(value, ...)` (the answer to `type-invariant-use`);
   - in `language/checks-and-proofs.md`, `payload-invariant-positions` and
     `invariants-through-enum-payloads` give way to the carried set (INV-2,
-    the answer to `invariant-positions`) and `struct-type-invariants`
-    reaches the carried parts; in `language/checks-and-proofs/range-facts.md`,
-    `range-type-invariants` reaches them too, and
+    the answer to `invariant-positions`), whose decision also records item
+    499's answer to `nominal-repeat`: a path stops before a part whose type
+    is a nominal type already on it, compared by type instance (INV-2's
+    third bullet, finite by FN-6), so `Option<Span>` and
+    `Option<Option<Span>>` are two types and the inner `Span` carries its
+    invariant; its rejected line is comparing by declaration, under which
+    the inner value of `Option<Option<Span>>` or `Pair<Pair<Span>>` would
+    carry no invariant and its writer would restate it in `requires`;
+    `struct-type-invariants` reaches the carried parts; in
+    `language/checks-and-proofs/range-facts.md`, `range-type-invariants`
+    reaches them too, and
     `generic-range-clause-instances` covers the invariants of a type with
     type parameters (the answer to `generic-type-invariants`);
   - `bounded-range-facts` in `language/checks-and-proofs.md` says range facts
