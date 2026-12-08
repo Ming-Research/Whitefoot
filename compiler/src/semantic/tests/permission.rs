@@ -3857,29 +3857,33 @@ fn present_pair<'table>(
 
 /// [PAR-1] a guarded call that is a member in its own right (one call, a
 /// call-free condition, total-read arguments) and never returns when its
-/// condition holds: after the `if`, `n < 10` holds only through the join of
-/// the arm's contradiction and the fall-through's condition, both facts the
-/// `if` establishes. `read_at`'s requirement rests on that join, so no run
-/// holds the guarded call and `read_at`, and the adjacency is refused.
+/// condition holds: `settle` publishes `out^ == n` and `out^ < 10`, which
+/// contradict the arm's `n >= 10`, so after the `if` `n < 10` holds only
+/// through the join of that contradiction and the fall-through's condition,
+/// both facts the `if` establishes. `read_at`'s requirement rests on that
+/// join, so no run holds the guarded call and `read_at`, and the adjacency
+/// is refused.
 #[test]
 fn a_member_resting_on_a_guarded_calls_join_is_not_permitted() {
     let source = format!(
         "{READ_AT}
-fn stall(n: u64) -> result: unit pure contract {{
-  ensures n < 10_u64;
+fn settle(n: u64, out: &u64) -> result: unit writes(out) contract {{
+  ensures out^ == n;
+  ensures out^ < 10_u64;
 }} {{
   loop @spin {{
     if n < 10_u64 {{
+      set out^ = n;
       return unit;
     }}
   }}
 }}
 
-fn after_guarded_stall(v: &[u64], n: u64) -> result: u64 reads(v) contract {{
+fn after_guarded_settle(v: &[u64], n: u64, out: &u64) -> result: u64 reads(v), writes(out) contract {{
   requires v^.len == 10_u64;
 }} {{
   if n >= 10_u64 {{
-    stall(n: n);
+    settle(n: n, out: out);
   }}
   let x = read_at(v: v, n: n);
   return x;
@@ -3887,9 +3891,9 @@ fn after_guarded_stall(v: &[u64], n: u64) -> result: u64 reads(v) contract {{
 "
     );
     let table = permission_of(source.as_bytes());
-    let pair = present_pair(&table, "after_guarded_stall", "a conditional call", "read_at");
+    let pair = present_pair(&table, "after_guarded_settle", "a conditional call", "read_at");
     assert!(!pair.verdict.is_eligible(), "{pair:?}");
-    let held = runs_holding(&table, "after_guarded_stall", &["a conditional call", "read_at"]);
+    let held = runs_holding(&table, "after_guarded_settle", &["a conditional call", "read_at"]);
     assert!(held.is_empty(), "{held:?}");
 }
 
@@ -3964,31 +3968,36 @@ fn arm_after_return(v: &[u64], n: u64) -> result: u64 reads(v) contract {{
     assert!(held.is_empty(), "{held:?}");
 }
 
-/// [PAR-1, HOST-1] a call whose `ensures` contradict each other never
-/// returns, so the state after it is unreachable and the next statement's
-/// subscript bound is discharged only by that contradiction. Overlapped,
-/// `v^[n]` runs while `never` spins, with nothing bounding `n`.
+/// [PAR-1, HOST-1] a call whose `ensures` contradict the caller's
+/// `requires` never returns there, so the state after it is unreachable and
+/// the next statement's subscript bound is discharged only by that
+/// contradiction. Overlapped, `v^[n]` runs while `above` spins, with
+/// nothing bounding `n` by `v^.len`.
 #[test]
 fn a_member_discharged_only_by_an_earlier_calls_contradiction_is_not_permitted() {
-    let source = br#"fn never(n: u64) -> result: u64 pure contract {
-  ensures result < n;
-  ensures n < result;
+    let source = br#"fn above(n: u64) -> result: u64 pure contract {
+  ensures result == n;
+  ensures 10_u64 < result;
 } {
   loop @spin {
-    let idle = 0_u64;
+    if 10_u64 < n {
+      return n;
+    }
   }
 }
 
-fn after_never(v: &[u64], n: u64) -> result: u64 reads(v) {
-  let m = never(n: n);
+fn after_above(v: &[u64], n: u64) -> result: u64 reads(v) contract {
+  requires n < 5_u64;
+} {
+  let m = above(n: n);
   let y = v^[n];
   return y;
 }
 "#;
     let table = permission_of(source);
-    let pair = present_pair(&table, "after_never", "never", "a let statement");
+    let pair = present_pair(&table, "after_above", "above", "a let statement");
     assert!(!pair.verdict.is_eligible(), "{pair:?}");
-    let held = runs_holding(&table, "after_never", &["never", "a let statement"]);
+    let held = runs_holding(&table, "after_above", &["above", "a let statement"]);
     assert!(held.is_empty(), "{held:?}");
 }
 
