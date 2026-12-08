@@ -125,6 +125,11 @@ first written at one step while its conclusion failed: the `#guard`s check the
 decidable hypotheses and the failing conclusion, and each section's comment
 argues the rest. On commit `1943b61b3`, before any correction, the `proof`
 check ran every section's `#guard`s green (GitHub Actions run 47975197421).
+The run that has ended (`returnsMoved`) was found after the corrections: its
+guards check the hypotheses as first written directly, at the machine the run
+ends with (the frame at its node, its step realizing the node, the binding
+live by the judgment and holding no value), and that the execution has ended,
+which `RunningFrame` now excludes.
 Each section now checks that the corrected relation or statement excludes its
 instance. No correction changes `spec/next/`; each makes the model say what a
 rule already says.
