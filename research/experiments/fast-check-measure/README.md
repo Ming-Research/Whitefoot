@@ -60,12 +60,11 @@ is the item that names the measurement after this one merges.
 - The workflow `fast.yml` of the commit measured is not run: the engine runs main's
   file, so a change to its own steps is confirmed by the first requests after it
   merges.
-- `resolution`, `too_long` and `cores` of the declaration are the provisional values
-  the other declarations carry, and condition 2 of the rule is not judged: the first
-  request on the NUC after the merge reads the warm entry's seconds, each round's seconds
-  and the twin's interval, sets the three values from them and judges condition 2. That
-  work is the item the pull request names, which this work raised; no reading of the NUC's
-  seconds exists yet.
+- `resolution`, `too_long` and `cores` of the declaration were the provisional values
+  the other declarations carry; the first requests on the NUC (below) read each round's
+  seconds and the twin's interval and kept the three. They are the NUC's readings, not the
+  14900K's, and the warm entries' own build seconds were not read (the job logs were not
+  reachable).
 
 ## Runs
 
@@ -140,3 +139,21 @@ green in 19 minutes.
 - Of the rule's conditions, 1, 3 and 4 hold on this machine; condition 2 is not judged
   here (the twin's ratio was within 0.98 to 1.02 in every median but one range reached
   0.9655 on `many`'s `wall`; a shared hosted machine says nothing of the NUC's noise).
+
+## First requests on the NUC
+
+On 8 December 2026 (item 881) the measurement ran on the NUC for the first time: two requests
+of the commit `89723b53c` against the merge base `c66139db6`, one on one CPU and one with
+`cpus=4`, in three jobs that all passed, with no hold marked disturbed (`machine_holds`). Their
+seconds, the weights and what they decide about the change measured are in
+`research/investigations/test-economy/fast-check.md`, the section on the build at opt-level 0.
+What they say of the rule above:
+
+- Condition 2 holds. The twin's ratio to the base of `wall` for `few`, `case` and `many` was
+  0.9985, 0.9967 and 1.0001 on one CPU and 1.0028, 0.9999 and 0.9989 with `cpus=4`, all within
+  0.98 to 1.02, and the twin's interval held 1 in every metric of every piece.
+- Condition 3 held: every job passed, and the script fails a run whose tests do not all pass.
+- Conditions 1 and 4 were not taken: no request named `control=slow`, and every side had the
+  settings file and `cargo-args`.
+- The three provisional values were kept (`research/investigations/test-economy/fast-check.md`,
+  the table of the declaration's three values).

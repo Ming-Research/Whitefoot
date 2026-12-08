@@ -271,7 +271,18 @@ def readRootFailure {σ : RelSetting} (ctx : PlaceCtx σ) (k : PlaceKind) (bound
     else some (fail k 1 s!"{x} is a constant, and no read of this place begins at it")
   | none => none
 
+/-- Whether a value is a range clause's bound variable in `bound`, or an
+affine expression with one among its terms, which no row takes as an operand
+[REL-3]. -/
+def Term.boundAffine (bound : List String) : Term → Bool
+  | .name x => bound.contains x
+  | .add a b => a.boundAffine bound || b.boundAffine bound
+  | .sub a b => a.boundAffine bound || b.boundAffine bound
+  | .mul a b => a.boundAffine bound || b.boundAffine bound
+  | _ => false
+
 -- spec REL-5 6113ab28ba3f45c5
+-- spec REL-3 46d6edef4d5d15a0
 -- spec REL-2 fee7e61072dbcb5d
 -- spec REL-2 989d26092b0dd913
 -- spec REL-2 b170446c0ce6d27a
@@ -281,8 +292,9 @@ mutual
 /-- Conditions 1 and 2 on a term, at its smallest failing node: each form is
 one REL-1 and REL-2 admit, each read begins at a root the place admits, each
 field selection is accessible, a row applied to values is one whose domain
-holds for every operand, `*` has a constant expression as a factor, and the
-entry former names a reference parameter whose row writes it and appears
+holds for every operand and none of whose operands is a bound variable or an
+affine expression over one, `*` has a constant expression as a factor, and
+the entry former names a reference parameter whose row writes it and appears
 only in a postcondition. -/
 def termFailure (σ : RelSetting) (ctx : PlaceCtx σ) (k : PlaceKind) (bound : List String) : Term → Option Failure
   | .lit .. => none
@@ -346,13 +358,16 @@ def termFailure (σ : RelSetting) (ctx : PlaceCtx σ) (k : PlaceKind) (bound : L
     match termsFailure σ ctx k bound args with
     | some e => some e
     | none =>
-      match tys.mapM σ.named, typesOf σ (ctx.rootTy k bound) args with
-      | some ts, some ats =>
-        if (σ.rowType r ts ats).isNone then some (fail k 1 s!"{r} is no row at these operands")
-        else if !σ.rowTotal r ts then
-          some (fail k 1 s!"{r}'s domain does not hold for every operand; it enters only through its domain atom")
-        else none
-      | _, _ => some (fail k 1 s!"the operands of {r} have no type")
+      if args.toList.any (Term.boundAffine bound) then
+        some (fail k 1 s!"an operand of {r} that is a bound variable or an affine expression over one")
+      else
+        match tys.mapM σ.named, typesOf σ (ctx.rootTy k bound) args with
+        | some ts, some ats =>
+          if (σ.rowType r ts ats).isNone then some (fail k 1 s!"{r} is no row at these operands")
+          else if !σ.rowTotal r ts then
+            some (fail k 1 s!"{r}'s domain does not hold for every operand; it enters only through its domain atom")
+          else none
+        | _, _ => some (fail k 1 s!"the operands of {r} have no type")
   | .add a b =>
     affineFailure σ ctx k bound a b (termFailure σ ctx k bound a) (termFailure σ ctx k bound b)
   | .sub a b =>
@@ -376,13 +391,15 @@ def termsFailure (σ : RelSetting) (ctx : PlaceCtx σ) (k : PlaceKind) (bound : 
 end
 
 -- spec REL-5 716c0f9f7342771f
+-- spec REL-3 46d6edef4d5d15a0
 -- spec REL-2 4b0e5a11f74f756c
 -- spec MSR-3 40c25f7548a22d8f
 /-- Conditions 1 and 2 on a relation: a truth row applied to as many
 relations as it takes; a comparison of two integers, or `==` and `!=` of two
 values of one equality type that is not an integer; a domain atom of one
 row of the operation table at its operands' types, the infix spelling's type
-argument being its left operand's type; a variant atom whose
+argument being its left operand's type, neither operand a bound variable or
+an affine expression over one; a variant atom whose
 operand is a read whose type has variants, V one of them; `unchanged` of a
 read of a referent with two versions, in a postcondition, of any type; and a
 relation that is a value alone only as a domain query row applied to values,
@@ -418,11 +435,14 @@ def relFailure (σ : RelSetting) (ctx : PlaceCtx σ) (k : PlaceKind) (bound : Li
       | some e, _ => some e
       | none, some e => some e
       | none, none =>
-        match typeOf σ (ctx.rootTy k bound) a, typeOf σ (ctx.rootTy k bound) b with
-        | some ta, some tb =>
-          if (σ.rowType q [ta] [ta, tb]).isSome then none
-          else some (fail k 1 s!"{q} is no row of the operation table at these operands")
-        | _, _ => some (fail k 1 s!"the operands of {q} have no type")
+        if a.boundAffine bound || b.boundAffine bound then
+          some (fail k 1 s!"an operand of {q} that is a bound variable or an affine expression over one")
+        else
+          match typeOf σ (ctx.rootTy k bound) a, typeOf σ (ctx.rootTy k bound) b with
+          | some ta, some tb =>
+            if (σ.rowType q [ta] [ta, tb]).isSome then none
+            else some (fail k 1 s!"{q} is no row of the operation table at these operands")
+          | _, _ => some (fail k 1 s!"the operands of {q} have no type")
   | .isV t _ v =>
     if !t.isRead then some (fail k 2 "a variant atom of a value that is no read")
     else
@@ -468,6 +488,17 @@ def impossibleConclusion (guards : List Rel) (c : Rel) : Bool :=
   required.any (fun (e, v) => required.any fun (e', v') => e.beq e' && v != v') ||
     required.any fun (e, v) => excluded.any fun (e', v') => e.beq e' && v == v'
 
+/-- Conditions 1 and 2 on a range clause's ranges, in order: each range's
+ends formed with `inScope` and the bound variables before it in scope. -/
+def rangesFailure (σ : RelSetting) (ctx : PlaceCtx σ) (k : PlaceKind) :
+    List String → List Binder → Option Failure
+  | _, [] => none
+  | inScope, b :: bs =>
+    match termFailure σ ctx k inScope b.lo, termFailure σ ctx k inScope b.hi with
+    | some e, _ => some e
+    | none, some e => some e
+    | none, none => rangesFailure σ ctx k (b.var :: inScope) bs
+
 -- spec REL-3 8f704866abb8bb24
 -- spec REL-5 c6aa95e9de471201
 /-- Condition 5 and conditions 1 and 2 on a range clause: one or two bound
@@ -479,14 +510,7 @@ def rangeFailure (σ : RelSetting) (ctx : PlaceCtx σ) (k : PlaceKind) (bound : 
     some (fail k 5 "a range clause with no bound variable, or with more than two")
   else if c.concl.isEmpty then some (fail k 5 "a range clause with no conclusion")
   else
-    let rec ranges (inScope : List String) : List Binder → Option Failure
-      | [] => none
-      | b :: bs =>
-        match termFailure σ ctx k inScope b.lo, termFailure σ ctx k inScope b.hi with
-        | some e, _ => some e
-        | none, some e => some e
-        | none, none => ranges (b.var :: inScope) bs
-    match ranges bound c.binders with
+    match rangesFailure σ ctx k bound c.binders with
     | some e => some e
     | none =>
       let all := c.binders.map (·.var) ++ bound

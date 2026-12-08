@@ -5,7 +5,9 @@ import Whitefoot.OpJudgments
 
 What the operation table's model claims of itself, each a closed `Prop`
 listed in `theorems.txt` with part L5. A statement with a proof here is
-proved; the others are stated and open. The lemmas before the proofs compute
+proved; the others are open, each to be proved in a file under `OpProof/` by
+one item, which `research/investigations/spec-redesign/LEAN-L5.md` names with
+the statements it may take as premises. The lemmas before the proofs compute
 which rows a family has (`Op.rows`), by evaluation.
 -/
 
@@ -54,20 +56,25 @@ parts. -/
 def InParts (parts : List (List Itv)) (xs : List Int) : Prop :=
   xs.length = parts.length ∧ ∀ p ∈ xs.zip parts, ∃ i ∈ p.2, i.mem p.1 = true
 
-/-- Whether an expression is monotone, increasing or decreasing, in each
-operand on each combination of parts. -/
+/-- Whether an expression is monotone in each operand while the others are
+fixed, on each part of that operand: for every operand k, every part P of it
+and every operand values `base` drawn from the parts, the expression with
+operand k set to x is nondecreasing in x over all of P, or nonincreasing in x
+over all of P [OP-17]. Which of the two may depend on `base`, as the product
+a * b is nondecreasing in a where b >= 0 and nonincreasing where b <= 0. -/
 def MonotoneOnParts (g : List Int → Int) (parts : List (List Itv)) : Prop :=
-  ∀ (k : Nat) (xs ys : List Int), InParts parts xs → InParts parts ys →
-    (∀ j, j ≠ k → xs[j]? = ys[j]?) →
-    ∀ (x y : Int), xs[k]? = some x → ys[k]? = some y → x ≤ y →
-      (g xs ≤ g ys ∨ g ys ≤ g xs)
+  ∀ (k : Nat) (p : List Itv) (P : Itv) (base : List Int), parts[k]? = some p → P ∈ p →
+    InParts parts base →
+    (∀ x y, P.mem x = true → P.mem y = true → x ≤ y → g (base.set k x) ≤ g (base.set k y)) ∨
+    (∀ x y, P.mem x = true → P.mem y = true → x ≤ y → g (base.set k y) ≤ g (base.set k x))
 
-/-- The corner hull of an expression monotone in each operand on each part is
-exact: it contains the expression's value at every operand values drawn from
-the parts, and its ends are values the expression takes there [OP-17]. -/
+/-- The corner hull of an expression monotone in each operand on each part,
+over nonempty parts, is exact: it contains the expression's value at every
+operand values drawn from the parts, and its ends are values the expression
+takes there [OP-17]. -/
 def CornerHullExact : Prop :=
   ∀ (g : List Int → Int) (parts : List (List Itv)) (h : Itv),
-    MonotoneOnParts g parts → cornerHull g parts = some h →
+    MonotoneOnParts g parts → (∀ p ∈ parts, ∀ i ∈ p, i.lo ≤ i.hi) → cornerHull g parts = some h →
       (∀ xs, InParts parts xs → h.mem (g xs) = true) ∧
       (∃ xs, InParts parts xs ∧ g xs = h.lo) ∧ (∃ xs, InParts parts xs ∧ g xs = h.hi)
 
@@ -158,8 +165,10 @@ def GenericConversionJudgmentSound : Prop :=
     genericConvOpen bounds ts td hasFact atPair = .derived →
       hasFact = true ∨ ∀ p ∈ convPairs bounds ts td, cvtAlways p.1 p.2 = true ∨ atPair p.1 p.2 = .derived)
 
-/-- Where the derivation's refutation is monotone, `intervalOf` gives the
-interval OP-18 defines. -/
+/-- Where the derivation's refutation is monotone and the type's range is
+among the facts [STATE-2], so that a bound just outside the range is refuted
+and a bound at its ends is not, `intervalOf` gives the interval OP-18
+defines. -/
 def IntervalSound : Prop :=
   ∀ (refutes : List Rel → Bool) (facts : List Rel) (v : Term) (t : IntTy) (i : Itv),
     (∀ c c', c ≤ c' → refutes (facts ++ [rLe v (tK (c' - 1))]) = true →
@@ -167,6 +176,7 @@ def IntervalSound : Prop :=
     (∀ c c', c ≤ c' → refutes (facts ++ [rLe (tK (c + 1)) v]) = true →
       refutes (facts ++ [rLe (tK (c' + 1)) v]) = true) →
     refutes (facts ++ [rLe v (tK (t.lo - 1))]) = true → refutes (facts ++ [rLe (tK (t.hi + 1)) v]) = true →
+    refutes (facts ++ [rLe v (tK t.hi)]) = false → refutes (facts ++ [rLe (tK t.lo) v]) = false →
     intervalOf refutes facts v t = some i → IsIntervalLo refutes facts v i.lo ∧ IsIntervalHi refutes facts v i.hi
 
 /-- No spelling names two families: each family's spelling resolves to it

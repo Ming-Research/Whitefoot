@@ -68,12 +68,12 @@ ExitDerivedGivesReturn L8 open
 StepStaysCovered L8 open
 Call6RejectsContradictoryRoute L8 open
 StepRelHoldsWhereWritten L10 proved stepRelHoldsWhereWritten
-StepsHoldInEnteringState L10 open
-FoldKeepsMeaning L10 open
-CertifiedTargetHolds L10 open
+StepsHoldInEnteringState L10 proved stepsHoldInEnteringState
+FoldKeepsMeaning L10 proved foldKeepsMeaning
+CertifiedTargetHolds L10 proved certifiedTargetHolds
 OnlyTargetEnters L10 proved onlyTargetEnters
-RedundancyReadsOnlyBasis L10 open
-NamedInstanceSound L10 open
+RedundancyReadsOnlyBasis L10 proved redundancyReadsOnlyBasis
+NamedInstanceSound L10 proved namedInstanceSound
 CarriedEnumerates L11 proved carriedEnumerates
 CarriedOrdered L11 proved carriedOrdered
 LiftMeansParts L11 proved liftMeansParts
@@ -155,6 +155,11 @@ DerElaborationSound L9 proved derElaborationSound
 # #802 DerivationProof/Decide.lean
 DerDecisionSound L9 proved derDecisionSound
 
+# #841 DerivationProof/Setwise.lean
+DerTheorySetMonotone L9 open
+DerSolvedSetMonotone L9 open
+DerInertLiterals L9 open
+
 # #797 DerivationProof/Compose.lean
 DerTheorySound L9 open
 DerTheoryChoiceFree L9 open
@@ -166,22 +171,78 @@ DerCeilingIsProblemSize L9 proved derCeilingIsProblemSize
 DerBasisSound L9 open
 DerBasisWithinDerivation L9 open
 
+# #514 Concurrency.lean, ConcurrencyLemmas.lean, ConcurrencyProof/Observables.lean
+AccumulationRecombines L12 proved accumulationRecombines
+AccumulationAnyTree L12 proved accumulationAnyTree
+MarkRecombines L12 proved markRecombines
+
+# #823 ConcurrencyProof/Judgments.lean
+CertificateGivesDisjointness L12 proved certificateGivesDisjointness
+NoLinearSelfHandle L12 proved noLinearSelfHandle
+
+# #824 ConcurrencyProof/FrameRows.lean
+FrameWritesRows L12 open
+FrameRecordsRows L12 open
+FrameRepeatsRows L12 open
+
+# #825 ConcurrencyProof/FrameObjects.lean
+FrameWritesObjects L12 open
+FrameRecordsObjects L12 open
+FrameRepeatsObjects L12 open
+
+# #826 ConcurrencyProof/FrameSites.lean
+FrameWritesSites L12 open
+FrameRecordsSites L12 open
+FrameRepeatsSites L12 open
+
+# #827 ConcurrencyProof/Invariants.lean
+MembersJoinedByStarter L12 open
+HolderPrefixesMembers L12 open
+ReferencesStayInContext L12 open
+HeldObjectsLive L12 open
+
+# #828 ConcurrencyProof/Guards.lean
+GuardHoldsAtEffect L12 open
+GuardChangesOnlyByWrites L12 open
+
+# #829 ConcurrencyProof/Holding.lean
+ReadOnlyNeverWrites L12 open
+FrozenNeverChanges L12 open
+AtomicExclusive L12 open
+
+# #830 ConcurrencyProof/Separation.lean
+StartedStrandIsolated L12 open
 PermissionSeparates L12 open
+
+# #831 ConcurrencyProof/RaceFree.lean
+ChapterTwelveRaceFree L12 open
+
+# #832 ConcurrencyProof/Exchange.lean
+StepsExchange L12 open
+StepsExchangeDiamond L12 open
+AlikeRespectsSteps L12 open
+OrdersReadBack L12 open
+
+# #833 ConcurrencyProof/Serial.lean
+SerialMatchesInOrder L12 open
+
+# #834 ConcurrencyProof/Reorder.lean
+TakenReordersToSerial L12 open
+LateStepsLeave L12 open
+
+# #822 ConcurrencyProof/Theorems.lean: the frame statements from their parts
+# (`frameWrites_of`, `frameRecords_of`, `frameRepeats_of`), and the three
+# simulation statements from the pieces (`ConcurrencyProof/Observables.lean`)
+FrameWrites L12 open
+FrameRecords L12 open
+FrameRepeats L12 open
 PermissionKeepsInOrder L12 open
 HostEffectsFollowSharedState L12 open
 NonCompletingIteration L12 open
-AccumulationRecombines L12 proved accumulationRecombines
-AccumulationAnyTree L12 open
-MarkRecombines L12 proved markRecombines
-CertificateGivesDisjointness L12 proved certificateGivesDisjointness
-StartedStrandIsolated L12 open
-AtomicExclusive L12 open
-GuardHoldsAtEffect L12 open
-GuardChangesOnlyByWrites L12 open
-ReadOnlyNeverWrites L12 open
-FrozenNeverChanges L12 open
-NoLinearSelfHandle L12 proved noLinearSelfHandle
-ChapterTwelveRaceFree L12 open
+
+# #839 amends PAR-1, which gives its premise; no block of part L12 proves it
+TakenMemberStepsDefined L12 open
+
 Modules.ModuleVerdictReadsOnlyInterfaces L13 open
 Modules.Ch5JudgmentsReadNamedInterfaces L13 open
 Modules.StdVerdictIndependentOfProgram L13 open
@@ -199,35 +260,58 @@ Modules.NoHeapReportUsesHeap L13 open
 Modules.EntriesIndependent L13 open
 Modules.ClosedWorld L13 open
 Modules.GraphMeaningOrderFree L13 open
+
+# #507 OpStatements.lean
 RowsDefinedOnDomain L5 proved rowsDefinedOnDomain
-ResultsInResultType L5 open
-ResultFactsSound L5 open
-CornerHullExact L5 open
-SingletonHullIsValue L5 open
 ShiftPowerBounds L5 proved shiftPowerBounds
 DomainQueriesAgree L5 proved domainQueriesAgree
 CheckedRowsAgree L5 proved checkedRowsAgree
 NearestAgreesWithExact L5 proved nearestAgreesWithExact
+TableFixedNanBits L5 proved tableFixedNanBits
+ResolutionUnique L5 proved resolutionUnique
+ExchangeSamePlaceUnchanged L5 proved exchangeSamePlaceUnchanged
+
+# #856 OpProof/Hull.lean
+CornerHullExact L5 open
+SingletonHullIsValue L5 open
+IntervalSound L5 open
+GenericConversionJudgmentSound L5 open
+DecidedTestRemovalKeepsFacts L5 open
+
+# #857 OpProof/FactsExact.lean
+ResultFactsSoundExact L5 open
+
+# #858 OpProof/FactsOther.lean
+ResultFactsSoundIntOther L5 open
+ResultFactsSoundRest L5 open
+
+# #863 OpProof/Values.lean
+ResultsInResultType L5 open
+NanRuleAffectsOnlyNanBits L5 open
+
+# #859 OpProof/Rounding.lean
 RoundIsRounding L5 open
 IntToFloatDerivedDomainSound L5 open
 FloatConversionOutsideDomainFinite L5 open
-NanRuleAffectsOnlyNanBits L5 open
-TableFixedNanBits L5 proved tableFixedNanBits
-GenericConversionJudgmentSound L5 open
-IntervalSound L5 open
-ResolutionUnique L5 proved resolutionUnique
+
+# #860 OpProof/Accumulate.lean
 AccumulationIdentityBool L5 open
 AccumulationIdentityMinMax L5 open
 AccumulationIdentityWrap L5 open
 AccumulationIdentityBitwise L5 open
 AccumulationIdentitySatUnsigned L5 open
 AccumulationIdentityLaws L5 open
+
+# #861 OpProof/WindowFacts.lean
 WindowRowFactsSound L5 open
-ExchangeSamePlaceUnchanged L5 proved exchangeSamePlaceUnchanged
+
+# #862 OpProof/Windows.lean
 PagedReplacementCopiesBounded L5 open
 PageLengthBound L5 open
 SubscriptInBoundsSelectsFilled L5 open
 LayoutMeasuresAgree L5 open
 ClearReleasesInOrder L5 open
 FreeEmptyReleasesNoElement L5 open
-DecidedTestRemovalKeepsFacts L5 open
+
+# #855 OpProof/Compose.lean
+ResultFactsSound L5 open
