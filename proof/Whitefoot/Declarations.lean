@@ -547,7 +547,7 @@ def expandArgs (sc : NameScope) (pt : Point) (site : Site) (items : List TyW) : 
       | none => (out ++ [.raw q (((takeItems (rest.length + 1) n rest).map (·.1)).getD [])], rejs)
     | .name q k :: rest =>
       match groupTarget sc pt site q with
-      | some (.binding r b) => (out ++ (bindingArgs sc r b).filter (·.kind != "fn"), rejs)
+      | some (.binding r b) => (out ++ bindingArgs sc r b, rejs)
       | some (.iface r _) =>
         match (takeItems (rest.length + 1) k rest).bind fun (its, _) => introductionOf sc r its with
         | some (gi, g) => (out ++ forwardedArgs sc gi g, rejs)
