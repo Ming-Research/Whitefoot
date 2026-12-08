@@ -266,7 +266,7 @@ def roundBinary (f : FloatFmt) (neg : Bool) (x : Ratio) : Option FloatBits :=
   let sd := x.den * s.den
   let d := sn / sd
   let r := sn % sd
-  let m0 := if 2 * r > sd then d + 1 else if 2 * r < sd then d else d + d % 2
+  let m0 := if 2 * r > sd then d + 1 else if 2 * r < sd then d else d + 1
   let (m, q) := if m0 == pow2 f.prec then (pow2 (f.prec - 1), q0 + 1) else (m0, q0)
   if m == 0 then some ⟨neg, 0, 0⟩
   else if q > f.emax - (f.prec - 1 : Nat) then none
