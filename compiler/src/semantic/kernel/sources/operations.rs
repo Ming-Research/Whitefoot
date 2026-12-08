@@ -477,11 +477,14 @@ impl Out {
         self.push(relation(left, written, right));
     }
 
-    /// `lo <= r` and `r <= hi`, each end limited to the result type's range.
+    /// `lo <= r` and `r <= hi`, each end clamped to `range`, which holds
+    /// every value the row gives: a saturating row's corner hull is clamped
+    /// at both ends [OP-17], and for any other row clamping keeps what the
+    /// hull says of a result inside `range`.
     fn hull(&mut self, result: ValueId, hull: Option<(i128, i128)>, range: (i128, i128)) {
         if let Some((lo, hi)) = hull {
-            self.holds(&number(lo.max(range.0)), Written::LessEqual, &term(result));
-            self.holds(&term(result), Written::LessEqual, &number(hi.min(range.1)));
+            self.holds(&number(lo.clamp(range.0, range.1)), Written::LessEqual, &term(result));
+            self.holds(&term(result), Written::LessEqual, &number(hi.clamp(range.0, range.1)));
         }
     }
 
