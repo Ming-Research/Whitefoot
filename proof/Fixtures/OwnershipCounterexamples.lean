@@ -1210,9 +1210,12 @@ leaves no scope; each assignment reads the value it displaces into a
 temporary, and the node's control releases the temporaries [WIN-4]. Another
 destructures `x` and `y`, of type `Outer`, each with `..` covering field 0,
 whose value goes into a temporary the control releases [OWN-13]. Every step
-realizes its node, and each node's scope exit releases one place twice: the
+realized its node, and each node's scope exit released one place twice: the
 temporaries were named by the kind and the field alone, so the second
-event's overwrote the first's, which no release reaches. -/
+event's overwrote the first's, which no release reached. Each temporary is now
+named by its event's index in the node as well (`evTempReleases`,
+`coverName`), so the two events fill two temporaries and the scope exit
+releases each once. -/
 
 /-- `x = box(3); y = box(4);` in one node, over live boxes. -/
 def twoDisplacements : Lowered :=
@@ -1248,10 +1251,10 @@ def twoCovers : Lowered :=
 #guard premisesHold twoDisplacements
 #guard realizedThroughout (checkRun twoDisplacements)
 #guard releasedAt twoDisplacements (0, 2) ==
-  [Place.binding ([], 0) (tempName "old" 0), Place.binding ([], 0) (tempName "old" 0)]
+  [Place.binding ([], 0) (tempName "old" 0), Place.binding ([], 0) (tempName "old" 1)]
 #guard premisesHold twoCovers
 #guard realizedThroughout (checkRun twoCovers)
 #guard releasedAt twoCovers (0, 2) ==
-  [Place.binding ([], 0) (tempName "cov" 0), Place.binding ([], 0) (tempName "cov" 0)]
+  [Place.binding ([], 0) (coverName 0 0), Place.binding ([], 0) (coverName 1 0)]
 
 end OwnCounter

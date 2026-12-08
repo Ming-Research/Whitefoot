@@ -80,6 +80,11 @@ def leafAccesses (c : Ctx Ty) (st : AState Ty) : Leaf Ty → List (SAccess Ty)
 /-- The temporary a node's step puts a value in that its control releases. -/
 def tempName (kind : String) (i : Nat) : String := s!"${kind}{i}"
 
+/-- The temporary that holds field `i` which a consuming arm or destructuring,
+the event at index `k` of its node, covers with `..`: one per event and field,
+so two such events of one node fill two temporaries. -/
+def coverName (k i : Nat) : String := tempName s!"cov{k}_" i
+
 /-- The proper parts a consumption of an own-rooted place leaves, with their
 types, and the owner's remaining node last: the owner ceases to exist and
 each of its other owned parts takes its derived release [WIN-3], before the
@@ -120,27 +125,29 @@ consumption out of a field leaves, wherever the consumed operand is written,
 an initializer, an assignment's right-hand side, an argument, a returned or
 shared value, or a selection's or destructuring's operand [WIN-3]; the
 displaced old value of an assignment [WIN-4]; and the fields a consuming
-arm's or destructuring's `..` covers [OWN-13]; each with its type. -/
-def evTempReleases (c : Ctx Ty) (st : AState Ty) : Ev Ty → List (Loc Ty × Ty)
+arm's or destructuring's `..` covers [OWN-13]; each with its type. The event
+is the node's at index `k`, which names its temporaries, so no two events of
+a node fill one. -/
+def evTempReleases (c : Ctx Ty) (st : AState Ty) (k : Nat) : Ev Ty → List (Loc Ty × Ty)
   | .init _ s => s.leaves.flatMap (leafSiblings c)
   | .assign p s =>
     let st' := (useLeaves c st s.leaves).1
     let parts := s.leaves.flatMap (leafSiblings c)
     match targetJudgment c st' p, c.body.placeTy c.tc p with
-    | .displaces, some t => parts ++ [(bindingLoc (tempName "old" 0), t)]
+    | .displaces, some t => parts ++ [(bindingLoc (tempName "old" k), t)]
     | _, _ => parts
   | .select l v _ cov =>
     let covered : List (Loc Ty × Ty) :=
       if l.consumes then
         let fs := ((leafTy c l).bind fun t => (c.tc.variants t)[v]?).getD []
-        cov.filterMap fun i => (fs[i]?).map fun t => (bindingLoc (tempName "cov" i), t)
+        cov.filterMap fun i => (fs[i]?).map fun t => (bindingLoc (coverName k i), t)
       else []
     leafSiblings c l ++ covered
   | .destructure l _ cov =>
     let covered : List (Loc Ty × Ty) :=
       if l.consumes then
         let fs := ((leafTy c l).map c.tc.fields).getD []
-        cov.filterMap fun i => (fs[i]?).map fun t => (bindingLoc (tempName "cov" i), t)
+        cov.filterMap fun i => (fs[i]?).map fun t => (bindingLoc (coverName k i), t)
       else []
     leafSiblings c l ++ covered
   | .call _ args _ _ _ => args.flatMap fun
@@ -167,14 +174,15 @@ atomic update's first argument consumes or reads its target, as its spelling
 does, then the other arguments are evaluated; the callee's return writes its
 result to the target [OP-12]. A self transfer moves each argument temporary
 into its parameter, and a reference also into the binding that keeps the
-target the next activation is passed (`entryName`). -/
-def evAccesses (c : Ctx Ty) (st : AState Ty) : Ev Ty → List (SAccess Ty)
+target the next activation is passed (`entryName`). The event is the node's
+at index `k`, which names its temporaries (`evTempReleases`). -/
+def evAccesses (c : Ctx Ty) (st : AState Ty) (k : Nat) : Ev Ty → List (SAccess Ty)
   | .init x s => s.leaves.flatMap (leafAccesses c st) ++ [⟨.write, [bindingLoc x]⟩]
   | .assign p s =>
     let st' := (useLeaves c st s.leaves).1
     let old : List (SAccess Ty) :=
       match targetJudgment c st' p with
-      | .displaces => [⟨.read, resolve st' p⟩, ⟨.write, [bindingLoc (tempName "old" 0)]⟩]
+      | .displaces => [⟨.read, resolve st' p⟩, ⟨.write, [bindingLoc (tempName "old" k)]⟩]
       | _ => []
     s.leaves.flatMap (leafAccesses c st) ++ resolveAccesses c st' p ++ old ++ [⟨.write, resolve st' p⟩]
   | .update p _ args _ =>
@@ -196,10 +204,10 @@ def evAccesses (c : Ctx Ty) (st : AState Ty) : Ev Ty → List (SAccess Ty)
   | .selectRef p _ bs => resolveAccesses c st p ++ bs.map fun (x, _) => ⟨.write, [bindingLoc x]⟩
   | .select l _ bs cov =>
     leafAccesses c st l ++ bs.map (fun (x, _) => ⟨.write, [bindingLoc x]⟩) ++
-      (if l.consumes then cov.map fun i => ⟨.write, [bindingLoc (tempName "cov" i)]⟩ else [])
+      (if l.consumes then cov.map fun i => ⟨.write, [bindingLoc (coverName k i)]⟩ else [])
   | .destructure l bs cov =>
     leafAccesses c st l ++ bs.map (fun (x, _) => ⟨.write, [bindingLoc x]⟩) ++
-      (if l.consumes then cov.map fun i => ⟨.write, [bindingLoc (tempName "cov" i)]⟩ else [])
+      (if l.consumes then cov.map fun i => ⟨.write, [bindingLoc (coverName k i)]⟩ else [])
   | .call _ args _ _ tail =>
     (args.flatMap fun
       | .own l => leafAccesses c st l
@@ -226,22 +234,33 @@ def evAccesses (c : Ctx Ty) (st : AState Ty) : Ev Ty → List (SAccess Ty)
         | some (x, _, _) => [⟨.write, [bindingLoc x]⟩]
         | none => [⟨.write, []⟩]
 
+/-- The accesses of a node's events from the one at index `k` on, each judged
+in the state its predecessors leave. -/
+def nodeAccessesFrom (c : Ctx Ty) (k : Nat) (st : AState Ty) : List (Ev Ty) → List (SAccess Ty)
+  | [] => []
+  | e :: es => evAccesses c st k e ++ nodeAccessesFrom c (k + 1) (evStep c st e).1 es
+
 /-- The accesses of a node's events, each judged in the state its
 predecessors leave. -/
-def nodeAccesses (c : Ctx Ty) (st : AState Ty) : List (Ev Ty) → List (SAccess Ty)
-  | [] => []
-  | e :: es => evAccesses c st e ++ nodeAccesses c (evStep c st e).1 es
+def nodeAccesses (c : Ctx Ty) (st : AState Ty) (evs : List (Ev Ty)) : List (SAccess Ty) :=
+  nodeAccessesFrom c 0 st evs
 
-/-- The releases a node's step owes, in order: each event's own, then, when
-its last event leaves scopes, the edge's (`edgeReleases`), each with its
-type; and the bindings that leave scope there. -/
-def nodeReleases (c : Ctx Ty) : AState Ty → List (Ev Ty) → List (Loc Ty × Ty) × List String
+/-- The releases a node's step owes from its event at index `k` on, in
+order: each event's own, then, when its last event leaves scopes, the edge's
+(`edgeReleases`), each with its type; and the bindings that leave scope
+there. -/
+def nodeReleasesFrom (c : Ctx Ty) (k : Nat) : AState Ty → List (Ev Ty) → List (Loc Ty × Ty) × List String
   | _, [] => ([], [])
   | st, [.scopeExit scopes] =>
     ((edgeReleases c.body st scopes).map fun (x, t) => (bindingLoc x, t), scopes.flatten)
   | st, e :: es =>
-    let (rs, ends) := nodeReleases c (evStep c st e).1 es
-    (evTempReleases c st e ++ rs, ends)
+    let (rs, ends) := nodeReleasesFrom c (k + 1) (evStep c st e).1 es
+    (evTempReleases c st k e ++ rs, ends)
+
+/-- The releases a node's step owes, in order (`nodeReleasesFrom`), and the
+bindings that leave scope there. -/
+def nodeReleases (c : Ctx Ty) (st : AState Ty) (evs : List (Ev Ty)) : List (Loc Ty × Ty) × List String :=
+  nodeReleasesFrom c 0 st evs
 
 /-- Whether an event ends its node's step with a control of its own: a scope
 exit, a return, a call that is not a self-tail transfer, an atomic update, a
@@ -539,7 +558,8 @@ rows; here it is a premise of `RealizesProgram`. -/
 def rowsCover (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : Program Ty) : Bool :=
   programEvsAll tc pr prog fun _ b c st e =>
     let under := fun (write : Bool) (l : Loc Ty) => underRow c.tc c.proves b.row write l
-    (evAccesses c st e).all (fun acc => acc.locs.all (under (acc.kind != .read))) &&
+    -- A node's temporaries are bindings, which no row covers, so their index does not matter.
+    (evAccesses c st 0 e).all (fun acc => acc.locs.all (under (acc.kind != .read))) &&
     (match e.calledRow prog with
      | some (sub, _) => sub.all fun (_, k, p) => (resolve st p).all (under (k == .writes))
      | none => true) &&

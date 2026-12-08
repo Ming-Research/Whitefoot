@@ -338,8 +338,9 @@ def releasePlace (act : ActId) : Loc T → Option Place
 returns to. -/
 def succAt (node : Node T) (k : Nat) : Nat := node.succ.getD k (node.back.getD 0)
 
-/-- The step of an event that is not its node's last. -/
-def evRow (c : Ctx T) (b : Body T) (act : ActId) (st : AState T) (e : Ev T) (next : Row Pt) :
+/-- The step of an event that is not its node's last, the node's event at
+index `k`, which names its temporaries. -/
+def evRow (c : Ctx T) (b : Body T) (act : ActId) (st : AState T) (k : Nat) (e : Ev T) (next : Row Pt) :
     Row Pt :=
   match e with
   | .init x s => leavesRow b act s.leaves fun hs => .write (Place.binding act x) (srcValue s hs) next
@@ -349,7 +350,7 @@ def evRow (c : Ctx T) (b : Body T) (act : ActId) (st : AState T) (e : Ev T) (nex
       resolveRow b act p fun sel => onePlace sel fun q =>
         match targetJudgment c st' p with
         | .displaces =>
-          .read q fun old => .write (Place.binding act (tempName "old" 0)) old (.write q (srcValue s hs) next)
+          .read q fun old => .write (Place.binding act (tempName "old" k)) old (.write q (srcValue s hs) next)
         | _ => .write q (srcValue s hs) next
   | .read p => resolveRow b act p fun sel => onePlace sel fun q => .read q fun _ => next
   | .formRef r p => resolveRow b act p fun sel => .write (Place.binding act r) (heldOf sel) next
@@ -360,11 +361,11 @@ def evRow (c : Ctx T) (b : Body T) (act : ActId) (st : AState T) (e : Ev T) (nex
   | .destructure l bs cov =>
     leafRow b act l fun h =>
       let part := fun (i : Nat) => Held.owned (((ownedOf h).at? [i]).getD .unit)
-      writesRow act ((bs.map fun (x, i) => (x, part i)) ++ cov.map fun i => (tempName "cov" i, part i)) next
+      writesRow act ((bs.map fun (x, i) => (x, part i)) ++ cov.map fun i => (coverName k i, part i)) next
   | .select l _ bs cov =>
     leafRow b act l fun h =>
       let part := fun (i : Nat) => Held.owned (((ownedOf h).at? [i]).getD .unit)
-      writesRow act ((bs.map fun (x, i) => (x, part i)) ++ cov.map fun i => (tempName "cov" i, part i)) next
+      writesRow act ((bs.map fun (x, i) => (x, part i)) ++ cov.map fun i => (coverName k i, part i)) next
   | .call _ args _ _ true =>
     argsRow b act args fun hs =>
       writesRow act ((List.range hs.length).zip hs |>.map fun (i, h) => (tempName "arg" i, h)) next
@@ -379,10 +380,11 @@ def evRow (c : Ctx T) (b : Body T) (act : ActId) (st : AState T) (e : Ev T) (nex
     | none => .outside "a window operation on a base of no known type"
   | _ => .outside "an event this lowering does not lower"
 
-/-- The step of the last event of a node, which ends with its control;
-`rel` and `ends` are the node's releases and the bindings that leave scope. -/
+/-- The step of the last event of a node, the node's event at index `k`,
+which ends with its control; `rel` and `ends` are the node's releases and the
+bindings that leave scope. -/
 def lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (node : Node T) (st : AState T)
-    (rel : List (Place × (Owned → List ObjId))) (ends : List String) (e : Ev T) : Row Pt :=
+    (rel : List (Place × (Owned → List ObjId))) (ends : List String) (k : Nat) (e : Ev T) : Row Pt :=
   let next := (fn, succAt node 0)
   match e with
   | .scopeExit _ => .finish (.scopeExit (ends.map (Root.binding act)) rel next)
@@ -418,14 +420,15 @@ def lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (nod
           | .agg _ t _ => t
           | _ => v + 1
         .finish (.goto (fn, succAt node (if tag == v then 0 else 1)))
-  | e => evRow c b act st e (.finish (.goto next))
+  | e => evRow c b act st k e (.finish (.goto next))
 
-/-- The events of a node in order, the last ending with its control. -/
+/-- The events of a node in order from its event at index `k`, the last
+ending with its control. -/
 def evsRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (node : Node T)
-    (rel : List (Place × (Owned → List ObjId))) (ends : List String) : AState T → List (Ev T) → Row Pt
-  | _, [] => .finish (.goto (fn, succAt node 0))
-  | st, [e] => lastRow L c b fn act node st rel ends e
-  | st, e :: es => evRow c b act st e (evsRow L c b fn act node rel ends (evStep c st e).1 es)
+    (rel : List (Place × (Owned → List ObjId))) (ends : List String) : Nat → AState T → List (Ev T) → Row Pt
+  | _, _, [] => .finish (.goto (fn, succAt node 0))
+  | k, st, [e] => lastRow L c b fn act node st rel ends k e
+  | k, st, e :: es => evRow c b act st k e (evsRow L c b fn act node rel ends (k + 1) (evStep c st e).1 es)
 
 /-- The row of node `j` of function `fn` for an activation. -/
 def nodeRow (L : Lowered) (fn j : Nat) (act : ActId) : Row Pt :=
@@ -437,7 +440,7 @@ def nodeRow (L : Lowered) (fn j : Nat) (act : ActId) : Row Pt :=
       let c := ctxAt cells (L.pr fn) b j
       let (rels, ends) := nodeReleases c st0 node.evs
       let rel := rels.filterMap fun (l, t) => (releasePlace act l).map fun q => (q, releaseWalk cells t)
-      evsRow L c b fn act node rel ends st0 node.evs
+      evsRow L c b fn act node rel ends 0 st0 node.evs
     | _, _ => .outside "no node"
 
 /-- The row of the code at a point for an activation: the lowering's, as
