@@ -6,8 +6,11 @@ library `Whitefoot` (`proof/Whitefoot/RelSetting.lean`, `Relation.lean`,
 `RelMeaning.lean`, `Contract.lean` and `RelStatements.lean`). This note
 records how the part meets the other parts, the readings it makes
 where the text leaves a choice, what its checks on the conformance fragment
-cover, and how large it came out. It serves P7 (item 509), which proves the
-part's statements, and the parts that fill its interface. It is a design
+cover, and how large it came out. Item 509 corrected the model and the
+statements where its research found a statement false (see "Corrections
+before the proofs" below); item 795 proves the part's statements other than
+the two substitution statements, which item 794 proves; and the note serves
+the parts that fill its interface. It is a design
 record and a measurement on the day it names; it is deleted with `spec/next/`
 at the switch (C13).
 
@@ -133,7 +136,9 @@ comment of the definition that makes it.
   selects at the exit with the version the same selection held at entry";
   for a place the model compares the two value trees, tags, handles and
   vacant parts included, which is the strongest reading and the one an
-  `unchanged` of a type with no value equality needs.
+  `unchanged` of a type with no value equality needs. An integer in the
+  trees compares by its mathematical value, whatever its width and
+  signedness, as a relation reads every integer (REL-2; `Owned.same`).
 - **A parameter is read at its entry value at every place**, header and
   local invariants included, as MSR-3's first sentence states without naming
   a place. REL-3's rows for a loop header invariant and a local invariant
@@ -181,6 +186,50 @@ comment of the definition that makes it.
   REL-6 orders clauses and their sites but not the reads of one clause; with
   this order the first definedness not derived is the innermost, as a
   referent selection before the subscript below it.
+
+## Corrections before the proofs
+
+Item 509 found three statements false as first written: `InstanceIsSubstitution`,
+`OwedInstancesHold` and `FormalBindingRefines`. Each section of
+`proof/Fixtures/RelationCounterexamples.lean` holds one instance whose
+hypotheses held and whose conclusion did not. Each section now checks what
+the corrected model or statement gives on its instance, and the `proof` check
+of a commit with those checks and without the corrections fails on them. No
+correction changes the specification. Each instance lies outside what
+formation produces, or outside what the parts that fill the interface give:
+
+- **Two substitution statements require a setting in which no integer value
+  has a measure** (`RelSetting.IntsHaveNoMeasure`; sections 1 and 2). A
+  relation reads an integer as its mathematical value (REL-2), so a root
+  holding an 8-bit 0 and a read giving a 16-bit 0 met the hypotheses. A
+  setting whose measure read an integer's width then told them apart. TYPE-12
+  gives measures only to types with parts, so the part that builds the setting
+  proves the hypothesis once.
+- **A range clause's bound variable starts no read** (`readAt`; sections 7
+  and 8). `readAt` of a name looked only at the roots, so a step from a bound
+  variable read a root of the same name. A substitution, which renames bound
+  variables apart, then changed a relation's meaning. A bound variable is an
+  integer, which no place holds (REL-3), and TYPE-6 forbids the shadowing in a
+  formed program.
+- **`unchanged` compares integers by value** (`Owned.same`; section 3).
+  `KeepsUnwritten` gives the integer a kept read has at entry and at the
+  point, and the bit width compared beside it made a kept `unchanged` false.
+  A place keeps one type, so the two readings differ only on stores no
+  execution makes.
+- **A binding judges a kept postcondition on its goal** (`bindingOwed`;
+  section 4). The written body was judged, while the goal reads each route's
+  field binder through the result, so a written read of a binder was taken
+  for a read the actual leaves unwritten. The entry former names only a
+  written reference parameter (REL-5 condition 2), so in a formed contract no
+  field binder is under it, and the two judgments agree.
+- **An entry former inside an entry former is one former** (`evalVal`;
+  section 5). `Term.normAt` collapsed `entry(entry(P.len))` and evaluation
+  did not, so a kept equality had no truth value. The grammar gives no nested
+  former (`pbase`, chapter 4).
+- **A binding keeps an `unchanged` only of a read of a referent**
+  (`bindingOwed`; section 6). REL-5 condition 2 forms `unchanged` only of
+  such a read. An `unchanged` of a bare const name was kept, while its place
+  may be missing from the store at the point.
 
 ## What the checks on the conformance fragment cover
 

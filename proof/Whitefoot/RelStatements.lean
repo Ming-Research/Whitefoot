@@ -37,13 +37,21 @@ def DefinedReadIsMachineRead : Prop :=
     readAt σ f atEntry t = some (.place s p, ty, e) → (Cursor.place s p).value?.isSome = true →
     (s = f.entry ∨ s = f.now) ∧ s.placeExists p = true ∧ s.holds p = true
 
+/-- No integer value has a measure in the setting, as TYPE-12 gives measures
+only to types with parts. A relation reads an integer as its mathematical
+value whatever its width and signedness [REL-2], so a root that holds an
+integer and a read that gives the same integer agree on every read of a
+relation only where no measure tells their widths apart. -/
+def RelSetting.IntsHaveNoMeasure (σ : RelSetting) : Prop :=
+  ∀ ty m b s z, σ.measure ty m (.int b s z) = none
+
 /-- REL-3, an instance's substitution: binding a root to the value a read
 gives gives a relation the meaning of the relation with that read in place of
 the root, for a relation with no entry former and a root that is no bound
-variable. -/
+variable, in a setting in which no integer value has a measure. -/
 def InstanceIsSubstitution : Prop :=
   ∀ (σ : RelSetting) (f : RelFrame σ) (r : Rel) (u : Term) (e : RootEntry σ) (v : Owned),
-    u.isRead = true → e.held = .owned v →
+    σ.IntsHaveNoMeasure → u.isRead = true → e.held = .owned v →
     evalVal σ f u = some (Val.ofOwned v) → typeOf σ f.tyOf u = some e.ty →
     (∀ t ∈ r.reads, t.hasEntry = false) → List.lookup e.name f.bound = none →
     evalRel σ { f with roots := e :: f.roots } r = evalRel σ f (r.substMany [(e.name, u)])
@@ -127,7 +135,8 @@ point owes, each clause owed there holds at every arrival the state
 describes, with its owed reads defined; and when it derives every obligation
 a call owes in the caller's state, each requirement of the callee, formed at
 the requirement place over the callee's parameters [REL-5], holds in the
-callee's entry frame. This is part L7's share of SAFE-2. -/
+callee's entry frame, in a setting in which no integer value has a
+measure. This is part L7's share of SAFE-2. -/
 def OwedInstancesHold : Prop :=
   (∀ (σ : RelSetting) (D : Derivation σ) (st : D.State) (k : PlaceKind) (clauses : List Stated)
       (f : RelFrame σ),
@@ -135,7 +144,7 @@ def OwedInstancesHold : Prop :=
     ∀ s ∈ clauses, Holds σ f s ∧ ∀ t ∈ s.owedReads, t.definedIn σ f = true) ∧
   ∀ (σ : RelSetting) (D : Derivation σ) (st : D.State) (c : Contract) (args : List Term)
     (caller callee : RelFrame σ) (ctx : PlaceCtx σ),
-    ctx.params.map (·.1) = c.params → (∀ s ∈ c.requires, statedFailure σ ctx .requirement s = none) →
+    σ.IntsHaveNoMeasure → ctx.params.map (·.1) = c.params → (∀ s ∈ c.requires, statedFailure σ ctx .requirement s = none) →
     DerivationSound σ D → (∀ o ∈ owedAtCall c args, D.derives st o = true) →
     D.models st caller → ArgsBind σ caller callee c.params args →
     ∀ s ∈ c.requires, Holds σ callee s
