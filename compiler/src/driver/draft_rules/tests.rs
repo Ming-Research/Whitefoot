@@ -910,7 +910,7 @@ fn draft_rules_form_range_relations_whose_variants_do_not_conflict() {
     let mut wrong = Vec::new();
     for clause in clauses {
         let source = format!(
-            "{INSTRUCTIONS}\nfn follow(code: &Box<Slots<Instr>>, pc: u64) -> r: u64 reads(code) contract {{\n  {clause}\n}} {{\n  return pc;\n}}\n{MAIN}"
+            "{INSTRUCTIONS}\nfn follow(code: &Box<Slots<Instr>>) -> r: u64 reads(code) contract {{\n  {clause}\n}} {{\n  let n = code^.inner.len;\n  return n;\n}}\n{MAIN}"
         );
         for rule_set in [RuleSet::Active, RuleSet::Draft] {
             if let Err(failure) = judge(&source, rule_set) {
