@@ -185,11 +185,12 @@ jobs:
         with:
           fetch-depth: 0
 
-      # A release is only ever of a main commit whose own gate run passed; the
-      # dry run takes the pushed commit, or the pull request's head, and
-      # reports the gate lookup instead of requiring it, since the push or
-      # opening that starts it starts that commit's gate, if any, at the same
-      # moment.
+      # A release is only ever of a main commit that a manual gate run with
+      # macOS jobs qualified, found below by the commit; a push to main starts
+      # no run of that kind, and the push of an engine merge starts no gate at
+      # all (.github/gate-scope.sh). The dry run takes the pushed commit, or
+      # the pull request's head, and reports the gate lookup instead of
+      # requiring it.
       - name: Resolve the commit, its gate run and its specification version
         id: resolve
         env:
