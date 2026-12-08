@@ -222,11 +222,12 @@ def constProgramWith (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : Mo
     match r with
     | .ok _ => some (c, x)
     | .error _ => none
-  let visible : ConstEnv := found.filterMap fun (_, x, r) =>
+  let visible : ConstEnv := found.filterMap fun (c, x, r) =>
     match r with
     | .ok (.target (.decl (.decl n _) cd) _) =>
       if n == m then none
-      else ((other n).find? (·.1 == cd.name)).map fun (_, t, v) => (x, t, v)
+      else ((other n).find? (·.1 == cd.name)).map fun (_, t, v) =>
+        (x, ((items.find? (·.name == c)).map (·.ty)).getD t, v)
     | _ => none
   let declared := found.flatMap fun (_, x, r) =>
     match r with
