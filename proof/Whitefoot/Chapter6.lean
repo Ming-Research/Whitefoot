@@ -300,8 +300,7 @@ def moduleStaged (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId)
       let site : Site := match payload with
         | .lookup x _ _ _ =>
           ((ds.find? fun (_, d) => d.kind == .constDecl && d.cvalue.contains (.ident x)).map (·.2.site)).getD default
-        | .constCondition (.typeNotAdmitted _ _) =>
-          ((ds.find? fun (_, d) => d.kind == .constDecl).map (·.2.site)).getD default
+        | .constCondition (.typeNotAdmitted n _) => constSite n
         | .constCondition (.cycle n) => constSite n
         | .constCondition (.noValue _ _) =>
           ((firstFaultItem inv (evalConsts inv cp.visible cp.items) cp.items).map fun (c, _) => constSite c.name).getD default
