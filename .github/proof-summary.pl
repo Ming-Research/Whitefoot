@@ -1,7 +1,7 @@
 #!/usr/bin/env perl
 # The summary that .github/proof-check.sh prints last when a stage of the Lean
 # check failed. The wf-agents engine shows an agent only the end of a failed
-# step's output (the last 4000 bytes before GitHub's error line), and the five
+# step's output (the last 4000 bytes before GitHub's error line), and the six
 # stages print Lake's progress lines and, from the stages after `lake build`,
 # the same errors again. This prints, within 3500 bytes, each failed stage and
 # each distinct Lean error once, with its file, line and column and the start

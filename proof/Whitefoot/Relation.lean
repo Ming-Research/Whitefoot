@@ -17,7 +17,7 @@ namespace Kernel
 -- spec REL-1 3a88dc8bd023d0a0
 -- spec REL-1 31248b662b8487dc
 -- spec REL-1 d0ee6f5382b5318f
--- spec REL-1 43778037fd105b7e
+-- spec REL-1 696d6c627e770c37
 -- spec REL-2 b170446c0ce6d27a
 mutual
 /-- A term of a relation: an `affine_expr`, `affine_term` or
@@ -59,8 +59,8 @@ inductive TruthRow where
   | bnot
   deriving DecidableEq, Repr
 
--- spec REL-1 857c075720909e71
-/-- The comparisons of `clause_op`. -/
+-- spec REL-1 73284a0531e82de7
+/-- The comparisons of `compare_op`, chapter 4's, which `clause_op` admits. -/
 inductive Cmp where
   | eq
   | ne
@@ -84,7 +84,7 @@ def Cmp.eval : Cmp → Int → Int → Bool
 -- spec REL-1 193d41a5db697d50
 -- spec REL-1 e4f1d3156e0fea38
 -- spec REL-1 70d548a9d7d52d27
--- spec REL-1 74c2564af53a1bfc
+-- spec REL-1 73284a0531e82de7
 /-- A `relation`: a Boolean combination of atoms. `truth1` and `truth2` are a
 `truth_call` with one or two relations, which formation holds to the row's
 arity; `cmp` is a comparison; `defined` is one infix `defined` row between two
@@ -175,14 +175,23 @@ inductive HeaderInvariant where
   | rel (name : String) (r : Rel)
   | range (c : RangeClause)
 
+/-- A `proof_use`, one step of a certificate [PRF-1]: a comparison in
+parentheses, a name applied to values, or a multiplicity, a name, and then a
+comparison in parentheses. Which token sequences derive it is chapter 4's
+production, which part L2 marks; what each step states is part L10's
+(`Certificate.lean`, `NamedStep.lean`). -/
+inductive ProofUse where
+  | cmp (op : Cmp) (a b : Term)
+  | named (name : String) (args : List Term)
+  | scaled (mult : String) (op : Cmp) (a b : Term)
+
 -- spec REL-1 8621e662be5e551e
 /-- An `invariant_stmt`: a named relation, with the `proof_use` steps of its
-certificate when it writes one. The steps are chapter 4's productions, which
-part L10 models; here they are kept as written. -/
+certificate when it writes one, in source order. -/
 structure LocalInvariant where
   name : String
   rel : Rel
-  certificate : Option (List String)
+  certificate : Option (List ProofUse)
 
 -- spec REL-1 a894097c7581c3d4
 /-- A domain atom: the domain predicate of one row of the operation table,
