@@ -79,27 +79,27 @@ def endsOfLife (o : Outcome Pt) : List Bool :=
 object. -/
 def s1 : Script := ⟨[[
   -- let first = shared_new::<u8>(value: 0_u8);
-  fun a => .finish (.create .shared (u8 0) (v a "first") (0, 1)),
+  fun a => .finish (.create .shared Owned.handles (u8 0) (v a "first") (0, 1)),
   -- let second = shared_new::<u8>(value: 0_u8);
-  fun a => .finish (.create .shared (u8 0) (v a "second") (0, 2)),
+  fun a => .finish (.create .shared Owned.handles (u8 0) (v a "second") (0, 2)),
   -- let alias = shared_share::<u8>(shared: &first);
   fun a => .read (v a "first") (handleOf fun o => .finish (.share o (v a "alias") (0, 3))),
   -- atomic a = &first {
-  fun a => .read (v a "first") (handleOf fun o => .finish (.atomicBegin [o] (0, 4))),
+  fun a => .read (v a "first") (handleOf fun o => .finish (.atomicBegin o {} (0, 4))),
   --   set a^ = 5_u8; }
   fun a => .read (v a "first") (handleOf fun o =>
     .write ⟨.state o, []⟩ (.owned (u8 5)) (.finish (.atomicEnd (0, 5)))),
   -- let seen_second = 0_u8;
   fun a => .write (v a "seen_second") (.owned (u8 0)) (.finish (.goto (0, 6))),
   -- atomic b = &second {
-  fun a => .read (v a "second") (handleOf fun o => .finish (.atomicBegin [o] (0, 7))),
+  fun a => .read (v a "second") (handleOf fun o => .finish (.atomicBegin o {} (0, 7))),
   --   set seen_second = b^; }
   fun a => .read (v a "second") (handleOf fun o => .read ⟨.state o, []⟩ fun x =>
     .write (v a "seen_second") x (.finish (.atomicEnd (0, 8)))),
   -- let seen_alias = 0_u8;
   fun a => .write (v a "seen_alias") (.owned (u8 0)) (.finish (.goto (0, 9))),
   -- atomic c = &alias {
-  fun a => .read (v a "alias") (handleOf fun o => .finish (.atomicBegin [o] (0, 10))),
+  fun a => .read (v a "alias") (handleOf fun o => .finish (.atomicBegin o {} (0, 10))),
   --   set seen_alias = c^; }
   fun a => .read (v a "alias") (handleOf fun o => .read ⟨.state o, []⟩ fun x =>
     .write (v a "seen_alias") x (.finish (.atomicEnd (0, 11)))),
@@ -119,8 +119,8 @@ def s1 : Script := ⟨[[
 value and the second release is not defined. -/
 def secondRelease : Script := ⟨[[
   fun a => .write (v a "x") (.owned (Owned.agg true 0 .nil)) (.finish (.goto (0, 1))),
-  fun a => .finish (.release [v a "x"] (0, 2)),
-  fun a => .finish (.release [v a "x"] (0, 3)),
+  fun a => .finish (.scopeExit [] [(v a "x", Owned.handles)] (0, 2)),
+  fun a => .finish (.scopeExit [] [(v a "x", Owned.handles)] (0, 3)),
   fun _ => .finish (.ret (some (status 0)))
 ]]⟩
 
@@ -129,7 +129,7 @@ def secondRelease : Script := ⟨[[
 /-- One release of the same place ends the run. -/
 def oneRelease : Script := ⟨[[
   fun a => .write (v a "x") (.owned (Owned.agg true 0 .nil)) (.finish (.goto (0, 1))),
-  fun a => .finish (.release [v a "x"] (0, 2)),
+  fun a => .finish (.scopeExit [] [(v a "x", Owned.handles)] (0, 2)),
   fun _ => .finish (.ret (some (status 0)))
 ]]⟩
 
@@ -138,7 +138,7 @@ def oneRelease : Script := ⟨[[
 /-- A write under a frozen object's value: an immutable root admits reads
 only, so the step is not defined. -/
 def frozenWrite : Script := ⟨[[
-  fun a => .finish (.create .frozen (Owned.agg false 0 (.full (u8 3) .nil)) (v a "h") (0, 1)),
+  fun a => .finish (.create .frozen Owned.handles (Owned.agg false 0 (.full (u8 3) .nil)) (v a "h") (0, 1)),
   fun a => .read (v a "h") (handleOf fun o =>
     .write ⟨.frozen o, [0]⟩ (.owned (u8 4)) (.finish (.goto (0, 2)))),
   fun _ => .finish (.ret (some (status 0)))
@@ -148,7 +148,7 @@ def frozenWrite : Script := ⟨[[
 
 /-- A read under the same value is defined. -/
 def frozenRead : Script := ⟨[[
-  fun a => .finish (.create .frozen (Owned.agg false 0 (.full (u8 3) .nil)) (v a "h") (0, 1)),
+  fun a => .finish (.create .frozen Owned.handles (Owned.agg false 0 (.full (u8 3) .nil)) (v a "h") (0, 1)),
   fun a => .read (v a "h") (handleOf fun o => .read ⟨.frozen o, [0]⟩ fun x =>
     match x with
     | .owned (.int _ _ c) => .finish (.ret (some (status c)))
@@ -161,11 +161,11 @@ def frozenRead : Script := ⟨[[
 other handle of O. A releases its own handle inside the statement; which of
 B's close and the statement's completion ends last is an input. -/
 def closeDuringStatement : Script := ⟨[
-  [ fun a => .finish (.create .shared (u8 7) (v a "a") (0, 1)),
+  [ fun a => .finish (.create .shared Owned.handles (u8 7) (v a "a") (0, 1)),
     fun a => .read (v a "a") (handleOf fun o => .finish (.share o (v a "b") (0, 2))),
-    fun a => .consume (v a "b") fun h => .finish (.start (1, 0) [("h", h)] (0, 3)),
-    fun a => .read (v a "a") (handleOf fun o => .finish (.atomicBegin [o] (0, 4))),
-    fun a => .finish (.release [v a "a"] (0, 5)),
+    fun a => .consume (v a "b") fun h => .finish (.start (1, 0) [("h", h)] none (0, 3)),
+    fun a => .read (v a "a") (handleOf fun o => .finish (.atomicBegin o {} (0, 4))),
+    fun a => .finish (.scopeExit [] [(v a "a", Owned.handles)] (0, 5)),
     fun _ => .finish (.atomicEnd (0, 6)),
     fun _ => .finish (.join (0, 7)),
     fun _ => .finish (.ret (some (status 0))) ],
@@ -196,14 +196,14 @@ releases the last handle, whose end of life releases the value. B's read and
 that release are ordered: B's read before B's end of its handle, and that end
 before the end of life. -/
 def frozenLastHandle : Script := ⟨[
-  [ fun a => .finish (.create .frozen (u8 3) (v a "a") (0, 1)),
+  [ fun a => .finish (.create .frozen Owned.handles (u8 3) (v a "a") (0, 1)),
     fun a => .read (v a "a") (handleOf fun o => .finish (.share o (v a "b") (0, 2))),
-    fun a => .consume (v a "b") fun h => .finish (.start (1, 0) [("h", h)] (0, 3)),
-    fun a => .finish (.release [v a "a"] (0, 4)),
+    fun a => .consume (v a "b") fun h => .finish (.start (1, 0) [("h", h)] none (0, 3)),
+    fun a => .finish (.scopeExit [] [(v a "a", Owned.handles)] (0, 4)),
     fun _ => .finish (.join (0, 5)),
     fun _ => .finish (.ret (some (status 0))) ],
   [ fun a => .read (v a "h") (handleOf fun o => .read ⟨.frozen o, []⟩ fun _ => .finish (.goto (1, 1))),
-    fun a => .finish (.release [v a "h"] (1, 2)),
+    fun a => .finish (.scopeExit [] [(v a "h", Owned.handles)] (1, 2)),
     fun _ => .finish (.ret none) ]
 ]⟩
 
@@ -224,9 +224,9 @@ def claimWith (n : Int) : Held → Option Held
 the one total order of shared effects orders them, and which wins is an
 input. -/
 def twoClaims : Script := ⟨[
-  [ fun a => .finish (.create .word (u8 0) (v a "a") (0, 1)),
+  [ fun a => .finish (.create .word Owned.handles (u8 0) (v a "a") (0, 1)),
     fun a => .read (v a "a") (handleOf fun o => .finish (.share o (v a "b") (0, 2))),
-    fun a => .consume (v a "b") fun h => .finish (.start (1, 0) [("h", h)] (0, 3)),
+    fun a => .consume (v a "b") fun h => .finish (.start (1, 0) [("h", h)] none (0, 3)),
     fun a => .read (v a "a") (handleOf fun o =>
       .claim ⟨.word o, []⟩ (claimWith 1) fun _ => .finish (.goto (0, 4))),
     fun _ => .finish (.join (0, 5)),
@@ -236,7 +236,7 @@ def twoClaims : Script := ⟨[
       | _ => .outside "not a u8") ],
   [ fun a => .read (v a "h") (handleOf fun o =>
       .claim ⟨.word o, []⟩ (claimWith 2) fun _ => .finish (.goto (1, 1))),
-    fun a => .finish (.release [v a "h"] (1, 2)),
+    fun a => .finish (.scopeExit [] [(v a "h", Owned.handles)] (1, 2)),
     fun _ => .finish (.ret none) ]
 ]⟩
 
@@ -252,7 +252,7 @@ def bClaimsFirst : Env := { inputs := { sharedOrder := [[0], []] } }
 while A writes it too, with nothing ordering the two writes. -/
 def racing : Script := ⟨[
   [ fun a => .write (v a "x") (.owned (u8 0)) (.finish (.goto (0, 1))),
-    fun a => .finish (.start (1, 0) [("r", .ref (v a "x"))] (0, 2)),
+    fun a => .finish (.start (1, 0) [("r", .ref (v a "x"))] none (0, 2)),
     fun a => .write (v a "x") (.owned (u8 1)) (.finish (.goto (0, 3))),
     fun _ => .finish (.join (0, 4)),
     fun _ => .finish (.ret (some (status 0))) ],
@@ -270,38 +270,54 @@ def tens : Owned → Owned → Owned
   | .int _ _ p, .int _ _ q => u8 (p * 10 + q)
   | acc, _ => acc
 
-/-- An overlapped run of two members reducing into `C[0]` by an operation
+/-- An overlap site of two members accumulating into `C[0]` by an operation
 whose result shows the order of its operands, and into `M[0]` by the mark
-`true`, which only the first member marks. -/
+`true`, which only the first member marks. Each member reaches the cells
+through references it receives; when the site's permission is taken the
+machine sends those accesses to the member's copies (`Place.redirectBy`). -/
 def reduction : Script := ⟨[
   [ fun a => .write (v a "C") (.owned (Owned.agg false 0 (.full (u8 0) .nil))) (.finish (.goto (0, 1))),
     fun a => .write (v a "M") (.owned (Owned.agg false 0 (.full (Owned.bool false) .nil)))
       (.finish (.goto (0, 2))),
-    fun a => .finish (.overlap [((1, 0), []), ((2, 0), [])]
-      [{ cell := ⟨.binding a "C", [0]⟩, copy := "c", family := .op (u8 0) tens },
-       { cell := ⟨.binding a "M", [0]⟩, copy := "m", family := .mark (Owned.bool true) }] (0, 3)),
+    fun a =>
+      let args : List (String × Held) := [("c", .ref ⟨.binding a "C", [0]⟩), ("m", .ref ⟨.binding a "M", [0]⟩)]
+      .finish (.overlap [((1, 0), args), ((2, 0), args)]
+        [{ cell := ⟨.binding a "C", [0]⟩, family := .op (u8 0) tens },
+         { cell := ⟨.binding a "M", [0]⟩, family := .mark (Owned.bool true) }] (0, 3)),
     fun a => .read ⟨.binding a "C", [0]⟩ fun x => .read ⟨.binding a "M", [0]⟩ fun y =>
       match x, y with
       | .owned (.int _ _ c), .owned m =>
         .finish (.ret (some (status (c + (if m.isTrue then 100 else 0)))))
       | _, _ => .outside "not a cell" ],
-  [ fun a => .read (v a "c") fun x =>
-      match x with
-      | .owned w => .write (v a "c") (.owned (tens w (u8 3)))
-          (.write (v a "m") (.owned (Owned.bool true)) (.finish (.goto (1, 1))))
-      | _ => .outside "not a copy",
+  [ fun a => .read (v a "c") fun r => .read (v a "m") fun k =>
+      match r, k with
+      | .ref c, .ref m => .read c fun x =>
+        match x with
+        | .owned w => .write c (.owned (tens w (u8 3))) (.write m (.owned (Owned.bool true))
+            (.finish (.goto (1, 1))))
+        | _ => .outside "not a cell"
+      | _, _ => .outside "not a reference",
     fun _ => .finish (.ret none) ],
-  [ fun a => .read (v a "c") fun x =>
-      match x with
-      | .owned w => .write (v a "c") (.owned (tens w (u8 4))) (.finish (.goto (2, 1)))
-      | _ => .outside "not a copy",
+  [ fun a => .read (v a "c") fun r =>
+      match r with
+      | .ref c => .read c fun x =>
+        match x with
+        | .owned w => .write c (.owned (tens w (u8 4))) (.finish (.goto (2, 1)))
+        | _ => .outside "not a cell"
+      | _ => .outside "not a reference",
     fun _ => .finish (.ret none) ]
 ]⟩
 
--- The join combines in member order, 0 then 3 then 4, so C[0] is 34 and
--- not 43; the mark writes `true` to M[0], adding 100.
+/-- The implementation's choice that takes every overlap site. -/
+def overlapAll : Env := { overlap := fun _ _ => true }
+
+-- Taken, the join combines the copies in member order, 0 then 3 then 4, so
+-- C[0] is 34 and not 43; the mark writes `true` to M[0], adding 100. Not
+-- taken, the members execute in order on the cells themselves, with the
+-- same result [PAR-1].
+#guard exitOf (run reduction overlapAll) == some 134
+#guard !races (traceOf (run reduction overlapAll))
 #guard exitOf (run reduction) == some 134
-#guard !races (traceOf (run reduction))
 
 /-- Exhaustion the trusted base reports stops the strand. -/
 def exhaustAtThirdStep : Env := { exhaust := fun s n => s.isEmpty && n == 2 }
@@ -313,7 +329,7 @@ def exhaustAtThirdStep : Env := { exhaust := fun s n => s.isEmpty && n == 2 }
 /-- The root context starts context `[0]` and could then end the execution
 with a status, while `[0]`'s first step meets exhaustion. -/
 def exhaustBesideAnEnd : Script := ⟨[
-  [ fun _ => .finish (.start (1, 0) [] (0, 1)),
+  [ fun _ => .finish (.start (1, 0) [] none (0, 1)),
     fun _ => .finish (.endExecution (status 3)) ],
   [ fun _ => .finish (.ret none) ]
 ]⟩
@@ -334,7 +350,7 @@ effects places it among `[0]`'s host call, and the external history follows
 the inputs; how far `[0]` has got when the execution ends is all that differs
 in its own steps. -/
 def endCutsShort : Script := ⟨[
-  [ fun _ => .finish (.start (1, 0) [] (0, 1)),
+  [ fun _ => .finish (.start (1, 0) [] none (0, 1)),
     fun _ => .finish (.endExecution (status 7)) ],
   [ fun a => .finish (.host (v a "got") (1, 1)),
     fun a => .write (v a "seen") (.owned (u8 1)) (.finish (.goto (1, 2))),
@@ -357,8 +373,8 @@ def completedAt (o : Outcome Pt) (s : StrandId) : Bool :=
   | some st => st.completed
   | none => false
 
-#guard history (traceOf (run endCutsShort hostCallFirst)) == [Event.mk [0] .hostCall, Event.mk [] .ended]
-#guard history (traceOf (run endCutsShort endFirst)) == [Event.mk [] .ended]
+#guard history (traceOf (run endCutsShort hostCallFirst)) == [Event.mk [0] .hostCall [0], Event.mk [] .ended []]
+#guard history (traceOf (run endCutsShort endFirst)) == [Event.mk [] .ended []]
 #guard exitOf (run endCutsShort hostCallFirst) == some 7
 #guard exitOf (run endCutsShort endFirst) == some 7
 #guard !completedAt (run endCutsShort hostCallFirst) [0]
@@ -370,10 +386,10 @@ def completedAt (o : Outcome Pt) (s : StrandId) : Bool :=
 joins it; `[0]` returns with the handle still in its binding, so no close or
 release ends it and the object's end of life could never execute. -/
 def contextKeepsHandle : Script := ⟨[
-  [ fun a => .finish (.create .shared (u8 7) (v a "a") (0, 1)),
+  [ fun a => .finish (.create .shared Owned.handles (u8 7) (v a "a") (0, 1)),
     fun a => .read (v a "a") (handleOf fun o => .finish (.share o (v a "b") (0, 2))),
-    fun a => .consume (v a "b") fun h => .finish (.start (1, 0) [("h", h)] (0, 3)),
-    fun a => .finish (.release [v a "a"] (0, 4)),
+    fun a => .consume (v a "b") fun h => .finish (.start (1, 0) [("h", h)] none (0, 3)),
+    fun a => .finish (.scopeExit [] [(v a "a", Owned.handles)] (0, 4)),
     fun _ => .finish (.join (0, 5)),
     fun _ => .finish (.ret (some (status 0))) ],
   [ fun _ => .finish (.ret none) ]
@@ -384,10 +400,10 @@ def contextKeepsHandle : Script := ⟨[
 /-- The same context returns the handle as its result, which no one
 receives. -/
 def contextReturnsHandle : Script := ⟨[
-  [ fun a => .finish (.create .shared (u8 7) (v a "a") (0, 1)),
+  [ fun a => .finish (.create .shared Owned.handles (u8 7) (v a "a") (0, 1)),
     fun a => .read (v a "a") (handleOf fun o => .finish (.share o (v a "b") (0, 2))),
-    fun a => .consume (v a "b") fun h => .finish (.start (1, 0) [("h", h)] (0, 3)),
-    fun a => .finish (.release [v a "a"] (0, 4)),
+    fun a => .consume (v a "b") fun h => .finish (.start (1, 0) [("h", h)] none (0, 3)),
+    fun a => .finish (.scopeExit [] [(v a "a", Owned.handles)] (0, 4)),
     fun _ => .finish (.join (0, 5)),
     fun _ => .finish (.ret (some (status 0))) ],
   [ fun a => .consume (v a "h") fun h => .finish (.ret (some h)) ]
@@ -397,7 +413,7 @@ def contextReturnsHandle : Script := ⟨[
 
 /-- A call returns a handle to a caller that gives the call no destination. -/
 def callDropsHandle : Script := ⟨[
-  [ fun a => .finish (.create .shared (u8 7) (v a "a") (0, 1)),
+  [ fun a => .finish (.create .shared Owned.handles (u8 7) (v a "a") (0, 1)),
     fun a => .consume (v a "a") fun h => .finish (.call (1, 0) [("h", h)] none (0, 2)),
     fun _ => .finish (.ret (some (status 0))) ],
   [ fun a => .consume (v a "h") fun h => .finish (.ret (some h)) ]
@@ -418,7 +434,7 @@ context `[0]` a third. The release of the root's value ends both of its
 handles in one step, so they take two places in the object's order of handle
 ends, one after the other. -/
 def twoHandlesInOne : Script := ⟨[
-  [ fun a => .finish (.create .shared (u8 7) (v a "a") (0, 1)),
+  [ fun a => .finish (.create .shared Owned.handles (u8 7) (v a "a") (0, 1)),
     fun a => .read (v a "a") (handleOf fun o => .finish (.share o (v a "b") (0, 2))),
     fun a => .read (v a "a") (handleOf fun o => .finish (.share o (v a "c") (0, 3))),
     fun a => .consume (v a "b") fun b => .consume (v a "c") fun c =>
@@ -426,11 +442,11 @@ def twoHandlesInOne : Script := ⟨[
       | .owned hb, .owned hc =>
         .write (v a "x") (.owned (Owned.agg false 0 (.full hb (.full hc .nil)))) (.finish (.goto (0, 4)))
       | _, _ => .outside "not a handle",
-    fun a => .consume (v a "a") fun h => .finish (.start (1, 0) [("h", h)] (0, 5)),
-    fun a => .finish (.release [v a "x"] (0, 6)),
+    fun a => .consume (v a "a") fun h => .finish (.start (1, 0) [("h", h)] none (0, 5)),
+    fun a => .finish (.scopeExit [] [(v a "x", Owned.handles)] (0, 6)),
     fun _ => .finish (.join (0, 7)),
     fun _ => .finish (.ret (some (status 0))) ],
-  [ fun a => .finish (.release [v a "h"] (1, 1)),
+  [ fun a => .finish (.scopeExit [] [(v a "h", Owned.handles)] (1, 1)),
     fun _ => .finish (.ret none) ]
 ]⟩
 
@@ -451,9 +467,9 @@ def endOrder (order : List StrandId) : Env :=
 each takes its own place in the order of shared effects; context `[0]`'s
 claim comes after both. -/
 def twoSharedInOneRow : Script := ⟨[
-  [ fun a => .finish (.create .word (u8 0) (v a "a") (0, 1)),
+  [ fun a => .finish (.create .word Owned.handles (u8 0) (v a "a") (0, 1)),
     fun a => .read (v a "a") (handleOf fun o => .finish (.share o (v a "b") (0, 2))),
-    fun a => .consume (v a "b") fun h => .finish (.start (1, 0) [("h", h)] (0, 3)),
+    fun a => .consume (v a "b") fun h => .finish (.start (1, 0) [("h", h)] none (0, 3)),
     fun a => .read (v a "a") (handleOf fun o =>
       .claim ⟨.word o, []⟩ (claimWith 1) fun _ => .read ⟨.word o, []⟩ fun _ => .finish (.goto (0, 4))),
     fun _ => .finish (.join (0, 5)),
@@ -463,7 +479,7 @@ def twoSharedInOneRow : Script := ⟨[
       | _ => .outside "not a u8") ],
   [ fun a => .read (v a "h") (handleOf fun o =>
       .claim ⟨.word o, []⟩ (claimWith 2) fun _ => .finish (.goto (1, 1))),
-    fun a => .finish (.release [v a "h"] (1, 2)),
+    fun a => .finish (.scopeExit [] [(v a "h", Owned.handles)] (1, 2)),
     fun _ => .finish (.ret none) ]
 ]⟩
 

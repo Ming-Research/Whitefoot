@@ -20,6 +20,9 @@ structure Obj where
   handles : Nat
   ended : Nat := 0
   live : Bool := true
+  /-- How many claims of its word a one-word cell has had: a guard that read
+  the word before a later claim reads it again [SHARE-3]. -/
+  claims : Nat := 0
   deriving DecidableEq, Repr
 
 /-- The machine's state.
@@ -39,6 +42,15 @@ structure Machine (P : Type) where
   hostDone : Nat := 0
   /-- The ends of the execution so far. -/
   ends : Nat := 0
+  /-- For each object created so far, the order in which the release of its
+  state or value at its end of life ends the handles that value holds, the
+  derived walk of the value's type [STOR-3]; given by its creation. -/
+  walks : List (ObjId × (Owned → List ObjId)) := []
+  /-- What each origin has used so far; an origin with no entry has used
+  nothing but its first activation. -/
+  origins : List (StrandId × Counts) := []
+  /-- Each member of an overlap site reached so far, by its origin. -/
+  members : List (StrandId × MemberKey) := []
 
 namespace Machine
 
@@ -56,13 +68,46 @@ def setStrand (m : Machine P) (st : Strand P) : Machine P :=
 def obj? (m : Machine P) (o : ObjId) : Option Obj :=
   (m.objects.find? (·.1 == o)).map (·.2)
 
+/-- The walk an object's creation gave. -/
+def walk? (m : Machine P) (o : ObjId) : Option (Owned → List ObjId) :=
+  (m.walks.find? (·.1 == o)).map (·.2)
+
 /-- The machine with an object replaced. -/
 def setObj (m : Machine P) (o : ObjId) (ob : Obj) : Machine P :=
   { m with objects := m.objects.map fun (i, x) => if i == o then (i, ob) else (i, x) }
 
-/-- The machine with events of a strand appended to its trace. -/
+/-- What an origin has used so far. -/
+def counts (m : Machine P) (o : StrandId) : Counts :=
+  ((m.origins.find? (·.1 == o)).map (·.2)).getD {}
+
+/-- The machine with an origin's counts replaced. -/
+def setCounts (m : Machine P) (o : StrandId) (c : Counts) : Machine P :=
+  { m with origins := (o, c) :: m.origins.filter (·.1 != o) }
+
+/-- The origin of strand `s`'s running activation. -/
+def originOf (m : Machine P) (s : StrandId) : StrandId :=
+  match m.strand? s with
+  | some st => st.origin
+  | none => s
+
+/-- The machine with events of a strand appended to its trace, each with the
+origin of the strand's running activation. -/
 def emit (m : Machine P) (s : StrandId) (ks : List EvKind) : Machine P :=
-  if m.record then { m with trace := m.trace ++ (ks.map fun k => (⟨s, k⟩ : Event)).toArray } else m
+  if m.record then
+    let o := m.originOf s
+    { m with trace := m.trace ++ (ks.map fun k => ({ strand := s, kind := k, origin := o } : Event)).toArray }
+  else m
+
+/-- The machine with the claims of each one-word cell an access claims
+counted. -/
+def noteClaims (m : Machine P) (accs : List Access) : Machine P :=
+  accs.foldl (fun m a =>
+    match a.claim, a.place.root with
+    | true, .word w =>
+      match m.obj? w with
+      | some ob => m.setObj w { ob with claims := ob.claims + 1 }
+      | none => m
+    | _, _ => m) m
 
 end Machine
 
@@ -74,21 +119,23 @@ def lifecycleWrite (m : Machine P) (s : StrandId) (holding : List ObjId) (dest :
     (v : Held) : Except String (Machine P) :=
   let a : Access := { kind := .write, place := dest }
   match a.defined m.store holding, m.store.put dest (some v) with
-  | true, some store => .ok (({ m with store } : Machine P).emit s [.access a])
+  | true, some store => .ok (({ m with store } : Machine P).emit s (EvKind.ofWrite a dest v))
   | _, _ => .error "a write of a place that does not exist or does not admit it"
 
 -- spec EXEC-2 90d389c0876859d6
 /-- The creation of an object, a step of its own: it makes an object distinct
-from every object that exists, its identity `o` being the creating strand and
-the count of the objects that strand created before (`applyControl`); moves
+from every object that exists, its identity `o` being the creating origin and
+the count of the objects that origin created before (`applyControl`); moves
 the value it receives into the object's root; and gives one handle to the
-object, written to `dest`. -/
+object, written to `dest`. `walk` is the order in which the release at its
+end of life ends the handles its state or value holds [STOR-3]. -/
 def create (m : Machine P) (s : StrandId) (holding : List ObjId) (o : ObjId) (kind : ObjKind)
-    (value : Owned) (dest : Place) : Except String (Machine P) :=
+    (walk : Owned → List ObjId) (value : Owned) (dest : Place) : Except String (Machine P) :=
   let root : Place := ⟨kind.root o, []⟩
   let m : Machine P :=
     { m with store := m.store.setRoot root.root (some (.owned value)),
-             objects := m.objects ++ [(o, { kind, handles := 1 })] }
+             objects := m.objects ++ [(o, { kind, handles := 1 })],
+             walks := m.walks ++ [(o, walk)] }
   let m := m.emit s [.create o, .access { kind := .write, place := root }]
   lifecycleWrite m s holding dest (.owned (.handle o))
 
@@ -141,7 +188,8 @@ def endHandles (m : Machine P) (s : StrandId) : List ObjId → Except String (Ma
 /-- An object's end of life, a step of its own after the end of its last
 handle: when that end was a close of a shared object, the close receives the
 state, which moves to the close's place and belongs to its caller; otherwise
-the object's state or value is released once, by the release step it owes.
+the object's state or value is released once, by the release step it owes,
+which walks it as its creation said.
 -/
 def endOfLife (m : Machine P) (s : StrandId) (o : ObjId) (receiver : Option Place) :
     Except String (Machine P × List Pending) :=
@@ -152,7 +200,10 @@ def endOfLife (m : Machine P) (s : StrandId) (o : ObjId) (receiver : Option Plac
     let root : Place := ⟨ob.kind.root o, []⟩
     let m := (m.setObj o { ob with live := false }).emit s [.endOfLife o receiver.isSome]
     match receiver with
-    | none => .ok (m, [.release root])
+    | none =>
+      match m.walk? o with
+      | some walk => .ok (m, [.release root walk])
+      | none => .error "the end of life of an object whose creation gave no walk"
     | some r =>
       if !m.store.placeExists r then .error "a close whose place does not exist" else
       match m.store.get? root with
@@ -170,7 +221,8 @@ def endOfLife (m : Machine P) (s : StrandId) (o : ObjId) (receiver : Option Plac
 -- spec EXEC-6 1ae0d0b0e733a13f
 /-- A release of the value a place holds, a step that consumes the place: it
 is defined exactly when the place holds a value; it releases the parts the
-value owns, in the order `walk` gives them [PROV-6], frees each allocation
+value owns, in the order `walk` gives them, the derived walk of the place's
+type, which the step that owes the release carries [STOR-3]; frees each allocation
 the value owns, and ends each handle the value is or holds. A value whose
 release does no work is consumed with no other effect. It executes no row,
 so no release executes code a program wrote; where releases are is decided
@@ -182,6 +234,7 @@ def release (walk : Owned → List ObjId) (m : Machine P) (s : StrandId) (p : Pl
     let m := ({ m with store } : Machine P).emit s [.access { kind := .consume, place := p }]
     match h with
     | .ref _ => .ok (m, [])
+    | .range _ _ => .ok (m, [])
     | .owned v =>
       let m := if v.allocations == 0 then m else m.emit s [.free v.allocations]
       endHandles m s (walk v)
@@ -189,32 +242,35 @@ def release (walk : Owned → List ObjId) (m : Machine P) (s : StrandId) (p : Pl
 
 /-- A close, a shared effect [SHARE-3]: it consumes the handle a place holds,
 and that end of the handle may be the last, whose end of life gives the state
-to `dest`. -/
+to `dest`. The root of `dest` admits that write as it admits a row's
+[EXEC-2]: a close gives no state to a frozen value, to a constant, or to an
+object's state outside a statement that may write it. -/
 def close (m : Machine P) (s : StrandId) (holding : List ObjId) (handle dest : Place) :
     Except String (Machine P × List Pending) :=
   let a : Access := { kind := .consume, place := handle }
-  match a.defined m.store holding, m.store.get? handle, m.store.put handle none with
-  | true, some (.owned (.handle o)), some store =>
+  let w : Access := { kind := .write, place := dest }
+  match a.defined m.store holding, w.admitted holding, m.store.get? handle, m.store.put handle none with
+  | true, true, some (.owned (.handle o)), some store =>
     endHandle (({ m with store } : Machine P).emit s [.access a, .close o]) s o (some dest)
-  | _, _, _ => .error "a close of a place that holds no handle"
+  | _, false, _, _ => .error "a close whose place does not admit the state's write"
+  | _, _, _, _ => .error "a close of a place that holds no handle"
 
-/-- An atomic statement begins, having read its handle: from this step it
-counts as one handle of each object its targets name, once however many
-targets name it, until it completes [EXEC-2]; it takes effect at a later
-step [SHARE-3]. It read a handle of each object, so it is defined only while
-each has a handle that has not ended. -/
-def beginStatement (m : Machine P) (s : StrandId) : List ObjId → Except String (Machine P)
-  | [] => .ok m
-  | o :: os =>
-    match m.obj? o with
-    | some ob =>
-      if ob.handles != 0 then
-        beginStatement ((m.setObj o { ob with handles := ob.handles + 1 }).emit s [.atomicBegin o]) s os
-      else .error "an atomic statement on an object every handle of which has ended"
-    | none => .error "an atomic statement on no object"
+-- spec SHARE-2 1e6eadba342a1a2b
+/-- An atomic statement begins, having read its one handle: from this step
+it counts as one handle of the object that handle names, until it completes
+[EXEC-2]; it takes effect at a later step [SHARE-3]. It read a handle of the
+object, so it is defined only while the object has a handle that has not
+ended. -/
+def beginStatement (m : Machine P) (s : StrandId) (o : ObjId) : Except String (Machine P) :=
+  match m.obj? o with
+  | some ob =>
+    if ob.handles != 0 then .ok ((m.setObj o { ob with handles := ob.handles + 1 }).emit s [.atomicBegin o])
+    else .error "an atomic statement on an object every handle of which has ended"
+  | none => .error "an atomic statement on no object"
 
-/-- An atomic statement completes, ending the handle it counted as for each
-object it holds; its completion is no shared effect. -/
+/-- An atomic statement completes, ending the handle it counted as for the
+object it holds, given as the list of that one object; its completion is no
+shared effect. -/
 def completeStatement (m : Machine P) (s : StrandId) : List ObjId →
     Except String (Machine P × List Pending)
   | [] => .ok (m, [])

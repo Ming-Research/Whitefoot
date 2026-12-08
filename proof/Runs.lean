@@ -4,7 +4,9 @@ import WhitefootProof.Parser
 import Fixtures.OldFragment
 import Fixtures.OldRelations
 import Fixtures.Types
+import Fixtures.OwnershipCases
 import Fixtures.Probes
+import Fixtures.ConcurrencyCases
 
 /-!
 `lake exe runs`, run from this directory, runs the machine of the model of
@@ -44,7 +46,8 @@ rule where the probe compares it, and with the repair part the case's doc
 names. Each case a probe or the list of cases not probed names must be in the
 manifest.
 
-Last, it checks the module model (part L13) in two sections.
+Then it checks the module model (part L13) in two sections, and last the
+transcribed cases of chapters 12 and 7 (parts L12 and L4).
 
 - Section A judges graph formation on every case root with a `modules.wfg`
   and on the standard library, each graph read by the provisional reader
@@ -62,6 +65,20 @@ Last, it checks the module model (part L13) in two sections.
   directory must have the graph records, files and records the reader reads
   from the case, and each transcribed bundle the case's file. The fixture
   choice's rule order must follow the draft's.
+- The records of `Fixtures/ConcurrencyCases.lean` are checked against the
+  same overlay, which also holds the cases a ledger entry adds. Each record's
+  case must be there with the record's kind and not removed; the model's
+  verdict must be that kind, a reject's rejection naming the record's rule,
+  which must be the rule its case's rule maps to, or one of that rule's
+  destinations while the case owes a ledger entry, and a run's script must
+  reach the case's exit.
+- The record of each case transcribed for part L4
+  (`Fixtures/OwnershipCases.lean`) is checked against its case in the same
+  overlay. A record must cite the rules its manifest case cites, have the
+  overlaid kind, a `run` case counting as `accept`, and, for a rejection, the
+  rule its case's rule maps to, or one of that rule's destinations while the
+  case owes a ledger entry. A case the ledger removes, or one the overlay does
+  not give, fails.
 -/
 
 namespace Kernel.Modules.Runs
@@ -164,15 +181,19 @@ structure Overlaid where
   owed : Bool
   removed : Bool
   rejectionRules : List String
+  /-- A run case's expected exit status. -/
+  exit : Option Int
 
 def overlaid (j : Lean.Json) : Option (String × Overlaid) := do
   let id ← (j.getObjValAs? String "id").toOption
   let source ← (j.getObjValAs? String "source").toOption
-  let kind := ((j.getObjVal? "expect").toOption.bind fun e => (e.getObjValAs? String "kind").toOption).getD ""
+  let expect := (j.getObjVal? "expect").toOption
+  let kind := (expect.bind fun e => (e.getObjValAs? String "kind").toOption).getD ""
+  let exit := expect.bind fun e => (e.getObjValAs? Int "exit").toOption
   let owed ← (j.getObjValAs? Bool "owed").toOption
   let removed ← (j.getObjValAs? Bool "removed").toOption
   let rules ← (j.getObjValAs? (Array String) "rejection_rules").toOption
-  pure (id, { source, kind, owed, removed, rejectionRules := rules.toList })
+  pure (id, { source, kind, owed, removed, rejectionRules := rules.toList, exit })
 
 /-- The overlay `check-spec-next.py --overlay` writes, or why there is none. -/
 def readOverlay : IO (Except String (List (String × Overlaid))) := do
@@ -262,14 +283,14 @@ structure SectionC where
   constructed : Nat := 0
   problems : Array String := #[]
 
-/-- The probes against the manifest, and the fixture choice's rule order
-against the draft's. -/
-def sectionC : IO SectionC := do
+/-- The probes against the manifest as `overlay` gives it, and the fixture
+choice's rule order against the draft's. -/
+def sectionC (overlay : Except String (List (String × Overlaid))) : IO SectionC := do
   let mut c : SectionC := {}
   let draft := (parseSpec (← IO.FS.readFile "../spec/next/kernel-spec.md")).toList.map (·.id)
   unless isSubsequence Fixtures.ruleOrder draft do
     c := { c with problems := c.problems.push "the fixture choice's rule order is not the draft's" }
-  match ← readOverlay with
+  match overlay with
   | .error why => c := { c with problems := c.problems.push why }
   | .ok cases =>
     for pr in Fixtures.probes do
@@ -300,6 +321,44 @@ def describe {P : Type} : Outcome P → String
   | .ended _ _ => "ended with a value that reports no exit status"
   | .stopped ss _ => "stopped, " ++ ", ".intercalate (ss.map fun (s, x) => s!"strand {s} {stopText x}")
   | .outOfFuel _ => s!"took {budget} steps without ending"
+
+/-- The problem of one transcribed case of chapter 12 against its case `o` in
+the overlay, if any. -/
+def caseProblem (c : Probe.Cases.Case) (o : Modules.Runs.Overlaid) : Option String :=
+  let expected : Option Probe.Cases.Kind := match o.kind with
+    | "accept" => some .accept
+    | "reject" => some .reject
+    | "run" => some .run
+    | _ => none
+  if o.removed then some "the verdict ledger removes the case"
+  else if expected != some c.kind then
+    some s!"the case's kind is {o.kind}, the record's {reprStr c.kind}"
+  else
+    match c.kind, c.verdict with
+    | .reject, .reject r =>
+      -- As for a probe: one of the destinations while the case owes a
+      -- ledger entry, else the one rule its case's rule maps to.
+      let fits := if o.owed then o.rejectionRules.contains c.rule else o.rejectionRules == [c.rule]
+      if r.rule != c.rule then some s!"the model rejects with {r.rule}, the record says {c.rule}"
+      else if fits then none
+      else if o.owed then some s!"{c.rule} is not among the destinations {o.rejectionRules} of the case's rule"
+      else some s!"{c.rule} is not the rule {o.rejectionRules} the case's rule maps to"
+    | .accept, .accept => none
+    | .run, .exit code =>
+      match o.exit with
+      | none => some "the case gives no exit status"
+      | some e => if code == some e then none else some s!"the run ends with {code}, the case's exit is {e}"
+    | _, .reject r => some s!"the model rejects with {r.rule} at {r.location}: {r.payload}"
+    | _, _ => some s!"the model's verdict is not a {o.kind}"
+
+/-- The problems of the transcribed cases of chapter 12 against the overlay,
+each a line. -/
+def checkCases (cases : List (String × Modules.Runs.Overlaid)) : Array String :=
+  Probe.Cases.all.toArray.filterMap fun c =>
+    let problem := match cases.lookup c.id with
+      | none => some "the overlay has no such case"
+      | some o => caseProblem c o
+    problem.map fun p => s!"{c.id} (Fixtures/ConcurrencyCases.lean): {p}"
 
 /-- What the checks read of a run's outcome: the value it ended with, whether
 a strand stopped stuck, and the outcome as a report describes it. -/
@@ -394,6 +453,7 @@ def showHeld : Held → String
   | .owned (.agg _ t ps) => s!"an aggregate with tag {t} and {ps.length} parts"
   | .owned _ => "a value"
   | .ref _ => "a reference"
+  | .range _ _ => "a range reference"
 
 /-- The roots a relation reads in an activation, each in the store its
 place's row reads it in (`PlaceKind.storeOf`): a parameter at its value at
@@ -461,7 +521,7 @@ def returned (c : Case) (st : Kernel.Strand WPt) (f : Kernel.Frame WPt) (store :
   let fn := f.point.1.fn
   let entry := List.lookup f.act w.entries
   let w := { w with entries := w.entries.filter (·.1 != f.act) }
-  match execRow st.holding (Fixture.rowOfWith Prod.mk c.program f.point.1 f.act) store [] with
+  match execRow st.reach (Fixture.rowOfWith Prod.mk c.program f.point.1 f.act) store [] with
   | .ok atExit _ (.ret (some h)) =>
     let result : List (RootEntry Fixture.oldSetting) :=
       match c.program.fn? fn with
@@ -575,6 +635,35 @@ def probeProblems (p : TypeProbe.Probe) (expect : Lean.Json) : Array String :=
       #[s!"{p.id}: the model's repair names another part than the case's doc"]
     else #[]
 
+/-- The problems of the records of the cases transcribed for part L4 against
+their cases in the overlay, and how many agree. -/
+def checkOwnershipCases (manifest : List (String × Lean.Json)) (overlay : List (String × Modules.Runs.Overlaid)) :
+    Array String × Nat := Id.run do
+  let mut problems : Array String := #[]
+  let mut agree := 0
+  for c in OwnFixture.cases do
+    let some id := c.id | continue
+    if let some m := manifest.lookup id then
+      let cited := (m.getObjValAs? (List String) "rules").toOption.getD []
+      if cited != c.oldRules then
+        problems := problems.push s!"{id}: the record cites {c.oldRules}, the manifest case {cited}"
+        continue
+    match overlay.lookup id with
+    | none => problems := problems.push s!"{id}: the overlay has no such case"
+    | some o =>
+      let kind := if o.kind == "run" then "accept" else o.kind
+      let ruleAgrees :=
+        if o.owed then (c.modelRule.map o.rejectionRules.contains).getD false
+        else o.rejectionRules == c.modelRule.toList
+      if o.removed then
+        problems := problems.push s!"{id}: the ledger removes the case"
+      else if kind != c.kind then
+        problems := problems.push s!"{id}: the record's kind is {c.kind}, the draft's verdict {o.kind}"
+      else if kind == "reject" && !ruleAgrees then
+        problems := problems.push s!"{id}: the record's rule is {c.modelRule}, the draft's verdict {o.rejectionRules}"
+      else agree := agree + 1
+  return (problems, agree)
+
 def main : IO UInt32 := do
   let manifest ← IO.FS.readFile "../tests/conformance/manifest.jsonl"
   let listed := (← IO.FS.readFile "fragment-cases.txt").splitOn "\n"
@@ -667,14 +756,29 @@ def main : IO UInt32 := do
       problems := problems.push s!"{id}: a case listed as not probed is not in the manifest"
   IO.println (s!"probes: {agreed} of {TypeProbe.probes.length} probes of part L3 agree with their " ++
     s!"cases; {TypeProbe.notProbed.length} cases are listed as not probed")
+  let overlay ← Kernel.Modules.Runs.readOverlay
   let a ← Kernel.Modules.Runs.sectionA manifest
   IO.println (s!"runs, section A: {a.roots} case roots with a graph record: {a.rejected} rejected by graph " ++
     s!"formation with their rules, {a.formed} formed with their records, {a.outside} outside; " ++
     s!"lib/std judged")
-  let c ← Kernel.Modules.Runs.sectionC
+  let c ← Kernel.Modules.Runs.sectionC overlay
   IO.println (s!"runs, section C: {c.checked} module probes agree with the manifest as the draft reads it, " ++
     s!"{c.constructed} constructed probe outside the manifest")
   problems := problems ++ a.problems ++ c.problems
+  -- Section C reports an overlay that cannot be read.
+  if let .ok overlaid := overlay then
+    let caseProblems := checkCases overlaid
+    IO.println (s!"runs: {Probe.Cases.all.length - caseProblems.size} of {Probe.Cases.all.length} " ++
+      s!"transcribed cases of chapter 12 agree with the overlay")
+    problems := problems ++ caseProblems
+    let cases := (manifest.splitOn "\n").filterMap fun line =>
+      match Lean.Json.parse line with
+      | .ok j => (j.getObjValAs? String "id").toOption.map (·, j)
+      | .error _ => none
+    let (ownProblems, agree) := checkOwnershipCases cases overlaid
+    let transcribed := OwnFixture.cases.filter (·.id.isSome)
+    IO.println s!"runs: {agree} of {transcribed.length} cases transcribed for part L4 agree with the draft's verdicts"
+    problems := problems ++ ownProblems
   if problems.isEmpty then
     return 0
   for p in problems do

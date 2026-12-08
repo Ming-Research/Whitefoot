@@ -27,15 +27,20 @@ OrdersStayCovered L1 open
 OpenOrdersAllowEveryStep L1 open
 StepsCommute L1 open
 EndIsKept L1 open
-ReadsDetermineMeaning L7 open
-DefinedReadIsMachineRead L7 open
+ReadsDetermineMeaning L7 proved readsDetermineMeaning
+DefinedReadIsMachineRead L7 proved definedReadIsMachineRead
 InstanceIsSubstitution L7 open
-ConstantsFoldExactly L7 open
-EntryFormerOneRead L7 open
-RangeDecided L7 open
-FormalBindingRefines L7 open
+ConstantsFoldExactly L7 proved constantsFoldExactly
+EntryFormerOneRead L7 proved entryFormerOneRead
+RangeDecided L7 proved rangeDecided
+FormalBindingRefines L7 proved formalBindingRefines
 OwedInstancesHold L7 open
-RoutedOwedOnlyOnVariant L7 open
+RoutedOwedOnlyOnVariant L7 proved routedOwedOnlyOnVariant
+CarriedEnumerates L11 open
+CarriedOrdered L11 open
+LiftMeansParts L11 open
+StoredPartKeepsCarried L11 open
+StepsOfAreOwnedParts L11 open
 TableNamesDistinct L3 open
 EveryTypeOneRow L3 open
 CellsCommuteWithSubstitution L3 open
@@ -58,6 +63,27 @@ ConstAdmittedDecides L3 open
 PlacementDecides L3 open
 PlaceFaultReached L3 open
 LayoutDecides L3 open
+OverlapSound L4 open
+SameOrDisjointSound L4 open
+CoverSound L4 open
+WindowPartsSound L4 open
+NoHoleObserved L4 open
+ConsumedNotReused L4 open
+ReleaseFixedPerEdge L4 open
+ReleasedExactlyOnce L4 open
+ReleaseWalkOrder L4 open
+NodropNeverReleased L4 open
+ReleaseTraversalTerminates L4 open
+HeaderSummaryConverges L4 open
+HeaderSummaryCovers L4 open
+ValidReferenceExists L4 open
+ContentWriteKeepsValidity L4 open
+NoReferenceInValues L4 open
+RangeLenIsDifference L4 open
+StaticValidityIsRefValid L4 open
+ResolveAgreesWithConcretize L4 open
+CallAliasing L4 open
+EffectCover L4 open
 DerTheorySound L9 open
 DerTheoryChoiceFree L9 open
 DerSolveEqsExact L9 open
@@ -69,6 +95,22 @@ DerContradictoryStateSound L9 open
 DerCeilingIsProblemSize L9 proved derCeilingIsProblemSize
 DerBasisSound L9 open
 DerBasisWithinDerivation L9 open
+PermissionSeparates L12 open
+PermissionKeepsInOrder L12 open
+HostEffectsFollowSharedState L12 open
+NonCompletingIteration L12 open
+AccumulationRecombines L12 proved accumulationRecombines
+AccumulationAnyTree L12 open
+MarkRecombines L12 proved markRecombines
+CertificateGivesDisjointness L12 open
+StartedStrandIsolated L12 open
+AtomicExclusive L12 open
+GuardHoldsAtEffect L12 open
+GuardChangesOnlyByWrites L12 open
+ReadOnlyNeverWrites L12 open
+FrozenNeverChanges L12 open
+NoLinearSelfHandle L12 open
+ChapterTwelveRaceFree L12 open
 Modules.ModuleVerdictReadsOnlyInterfaces L13 open
 Modules.Ch5JudgmentsReadNamedInterfaces L13 open
 Modules.StdVerdictIndependentOfProgram L13 open

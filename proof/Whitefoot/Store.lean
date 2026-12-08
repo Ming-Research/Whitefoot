@@ -63,14 +63,42 @@ over a program's paths chapter 7 owns and must cover this one. -/
 def overlaps (p q : Place) : Bool :=
   p.covers q || q.covers p
 
+-- spec WAIT-2 b9f9ca221f21ee68
+/-- The place an access of an overlapped member reaches: under the first
+cell of `redirect` that covers it, the same suffix under that cell's copy, a
+binding of the member's own; any other place itself. -/
+def redirectBy (redirect : List (Place × Place)) (p : Place) : Place :=
+  match redirect.find? (fun (c, _) => c.covers p) with
+  | some (c, copy) => ⟨copy.root, copy.path ++ p.path.drop c.path.length⟩
+  | none => p
+
 end Place
 
 -- spec EXEC-2 5c21334b05565431
 /-- What a root or an argument holds: an owned value, or, for a reference
-variable, the place of its one target, a path [REF-1]. -/
+variable, the place of its one target, a path [REF-1]; or, for a reference
+whose path ends in a range, run or page step [REF-4], that path: its `base`,
+the place the step applies to, and the element places the step selects, in
+logical order, captured when the reference is formed. Its element `i` is the
+place a subscript `r^[i]` selects and its length the reference's one measure
+`len`. -/
 inductive Held where
   | owned (v : Owned)
   | ref (p : Place)
+  | range (base : Place) (elems : List Place)
+
+/-- The places a reference selects: its one target, or its elements; `none`
+for an owned value. -/
+def Held.targets : Held → Option (List Place)
+  | .owned _ => none
+  | .ref p => some [p]
+  | .range _ es => some es
+
+/-- The base of a range reference, the place its range step applies to;
+`none` for a plain reference or an owned value. -/
+def Held.base : Held → Option Place
+  | .range b _ => some b
+  | _ => none
 
 -- spec EXEC-3 1799a0a2f8272729
 /-- The three kinds of access: a read gives the value a place holds, a write
@@ -113,6 +141,8 @@ def shared (a : Access) : Bool :=
   | _ => false
 
 -- spec EXEC-2 1c7bb2d57269b72a
+-- spec SHARE-1 dc9d6fe8647695ac
+-- spec SHARE-1 6cfda82d76fa0f5f
 -- spec CONST-2 1e1f091c366696a8
 /-- Whether the root of the access admits it, for a strand whose executing
 atomic statement holds the objects `holding`: a binding of an activation
@@ -210,6 +240,13 @@ def dropActivation (s : Store) (act : ActId) : Store :=
       | .binding a _ => a != act
       | _ => true,
     acts := s.acts.filter (· != act) }
+
+/-- The roots of an activation's bindings that hold a value. -/
+def activationRoots (s : Store) (act : ActId) : List Root :=
+  s.roots.filterMap fun (r, _) =>
+    match r with
+    | .binding a _ => if a == act then some r else none
+    | _ => none
 
 /-- The values of an activation's bindings. -/
 def activation (s : Store) (act : ActId) : List Held :=

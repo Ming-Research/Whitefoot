@@ -4,9 +4,15 @@ import Whitefoot.Step
 # Strands (WAIT-2)
 
 A strand executes one step at a time. Each context is a strand, and so is
-each member of an overlapped run. A strand's frames are its activations, the
-running one first; a call that does not start a context pushes a frame on
-its caller's strand.
+each member of an overlap site whose permission the implementation takes. A
+strand's frames are its activations, the running one first; a call that does
+not start a context pushes a frame on its caller's strand, and so do the
+members of a site executed in order.
+
+Each frame has an origin: the strand id a context or a member has whether or
+not its site's permission is taken. Activation and object identities, the
+counts of inputs and the turns the inputs' orders give are the origin's
+(`Counts`), so one execution's inputs drive both choices alike.
 -/
 
 namespace Kernel
@@ -30,53 +36,116 @@ inductive Mode (P : Type) where
   /-- At a host call, until the host produces the outcome, written to
   `dest`. -/
   | host (dest : Place) (next : P)
-  /-- At an atomic statement on `targets` that has begun, until it takes
-  effect. -/
-  | atomic (targets : List ObjId) (next : P)
+  /-- At an atomic statement on `target` that has begun: its guard's reads of
+  one-word cells so far, each value with the count of claims of its cell when
+  it was read, then the point at which it takes effect. -/
+  | atomic (target : ObjId) (header : Atomic) (seen : List (Held × Nat)) (next : P)
 
-/-- A step a strand owes before its next row: a release [EXEC-6], or the end
-of life of an object whose last handle it ended [EXEC-2], with the place of
-the close that receives the state, if any. -/
+/-- A step a strand owes before its next row: a release [EXEC-6], with the
+order in which it ends the handles the released value holds, the derived
+walk of the place's type [STOR-3]; or the end of life of an object whose last
+handle it ended [EXEC-2], with the place of the close that receives the
+state, if any. -/
 inductive Pending where
-  | release (p : Place)
+  | release (p : Place) (walk : Owned → List ObjId)
   | endOfLife (o : ObjId) (receiver : Option Place)
 
 /-- One activation: its point, its identity, where its result goes in its
-caller, and the contexts it started that are not joined yet. -/
+caller, the contexts it started that are not joined yet, and its origin, the
+context or member it executes for. -/
 structure Frame (P : Type) where
   point : P
   act : ActId
   dest : Option Place := none
   children : List StrandId := []
+  origin : StrandId
+
+/-- What one origin has used so far: the activations it began, its first
+counting as one; the strands it started, members included; the objects it
+created; the input values and host outcomes it took; and the overlap sites
+it reached. -/
+structure Counts where
+  acts : Nat := 1
+  started : Nat := 0
+  creations : Nat := 0
+  inputs : Nat := 0
+  hostCalls : Nat := 0
+  sites : Nat := 0
+
+/-- Where a member of an overlap site belongs: the origin that reached the
+site, how many sites that origin reached before it, the member's place among
+the site's members, counting from 0, and whether the implementation took the
+site's permission. -/
+structure MemberKey where
+  origin : StrandId
+  site : Nat
+  index : Nat
+  taken : Bool
+  deriving DecidableEq, Repr
 
 -- spec WAIT-2 3d9627450e19ec2f
 /-- A strand: a context, the entry executing in the root context `[]` and
-each start beginning one further context, or a member of an overlapped run,
-the members starting together at the step that starts the run and joined at
-a step of their starter. Its first activation, `(id, 0)`, keeps its
-bindings until the strand is joined. -/
+each start beginning one further context, or a member of an overlap site
+whose permission is taken, the members starting together at the step that
+reaches the site and joined at a step of their starter. Its first
+activation, `(id, 0)`, keeps its bindings until the strand is joined. -/
 structure Strand (P : Type) where
   id : StrandId
   frames : List (Frame P)
   mode : Mode P := .run
   pending : List Pending := []
-  /-- The objects its atomic statement holds, from the step at which the
+  /-- The object its atomic statement holds, from the step at which the
   statement takes effect until it completes. -/
   holding : List ObjId := []
+  /-- Whether that statement's handle is read-only. -/
+  readOnly : Bool := false
   completed : Bool := false
-  /-- Whether it is a member of an overlapped run. -/
+  /-- Whether it is a member of an overlap site. -/
   member : Bool := false
-  /-- The activations it has begun. -/
-  acts : Nat := 1
-  /-- The objects it has created. -/
-  creations : Nat := 0
+  /-- For a member, the strand that started it. -/
+  starter : StrandId := []
+  /-- For a member, each cell it accumulates with the copy that stands for
+  it [WAIT-2], then its starter's: a cell of an enclosing site that this
+  site does not accumulate reaches the starter's copy. -/
+  redirect : List (Place × Place) := []
+  /-- For a member, the object its starter's atomic statement holds, through
+  which the member reaches that object's state as the statement's block does
+  [SHARE-3]; the member does not hold it, so no other statement is kept
+  waiting by it, and the starter holds it until after the join. -/
+  within : List ObjId := []
+  /-- Whether that statement's handle is read-only. -/
+  withinReadOnly : Bool := false
+  /-- For a context a binding statement started, the binding of its starter
+  that receives its result at the join [WAIT-3]. -/
+  resultTo : Option Place := none
+  /-- The result such a context returned. -/
+  result : Option Held := none
   /-- The steps it has taken. -/
   steps : Nat := 0
-  /-- The strands it has started. -/
-  started : Nat := 0
-  /-- The host calls it has made. -/
-  hostCalls : Nat := 0
-  /-- The input values it has taken. -/
-  inputs : Nat := 0
+
+/-- The origin of a strand's running activation, or the strand's own id when
+it has none. -/
+def Strand.origin {P : Type} (st : Strand P) : StrandId :=
+  match st.frames with
+  | f :: _ => f.origin
+  | [] => st.id
+
+/-- What the strand's next step reaches: the object its own atomic statement
+holds, or, for a member, the one its starter's statement holds, and the
+copies of the cells it accumulates. A member executed in order reaches the
+same, as frames of its starter's strand. -/
+def Strand.reach {P : Type} (st : Strand P) : StrandReach :=
+  if st.holding.isEmpty then { holding := st.within, readOnly := st.withinReadOnly, redirect := st.redirect }
+  else { holding := st.holding, readOnly := st.readOnly, redirect := st.redirect }
+
+/-- The place a strand's step reaches for a place its code names
+(`Place.redirectBy`). -/
+def Strand.reached {P : Type} (st : Strand P) (p : Place) : Place :=
+  p.redirectBy st.reach.redirect
+
+/-- The objects a write, consumption or claim of the strand's step is
+admitted under (`StrandReach.writeHolding`). -/
+def Strand.writes {P : Type} (st : Strand P) : List ObjId :=
+  st.reach.writeHolding
 
 end Kernel

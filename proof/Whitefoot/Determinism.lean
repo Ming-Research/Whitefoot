@@ -32,7 +32,7 @@ variable {C P : Type}
 /-! ## The steps, the equivalence and the good machines -/
 
 /-- The environment with a trusted base that reports no exhaustion; the
-inputs and the walk of a release stay. -/
+inputs and the choices at overlap sites stay. -/
 def Env.noExhaustion (env : Env) : Env := { env with exhaust := Exhaust.never }
 
 open Classical in
@@ -54,15 +54,18 @@ noncomputable def endStep [Code C P] (c : C) (env : Env) (m : Machine P) (s : St
   | none => none
 
 /-- Two machines hold the same state: the same roots with the same values, the
-same activations, objects and strands, whatever the order of their lists; the
-same counts of ordered effects and the same end; and the same external history
-and the same events of each strand. No step reads the order of those lists,
-and none reads the trace (`emit` alone changes it). -/
+same activations, objects and strands, the same counts of each origin and the
+same members of overlap sites, whatever the order of their lists; the same
+counts of ordered effects and the same end; and the same external history and
+the same events of each strand. No step reads the order of those lists, and
+none reads the trace (`emit` alone changes it). -/
 structure Machine.Same (m n : Machine P) : Prop where
   roots : ∀ x, x ∈ m.store.roots ↔ x ∈ n.store.roots
   acts : ∀ a, a ∈ m.store.acts ↔ a ∈ n.store.acts
   objects : ∀ x, x ∈ m.objects ↔ x ∈ n.objects
   strands : ∀ st, st ∈ m.strands ↔ st ∈ n.strands
+  origins : ∀ x, x ∈ m.origins ↔ x ∈ n.origins
+  members : ∀ x, x ∈ m.members ↔ x ∈ n.members
   record : m.record = n.record
   ended : m.ended = n.ended
   shared : m.shared = n.shared
@@ -81,21 +84,23 @@ structure Good [Code C P] (c : C) (env : Env) (m : Machine P) : Prop where
 /-! ## The statements the proof rests on -/
 
 /-- Every machine an execution reaches is well formed: no two strands share
-an identity, and no two entries of the store a root; each strand but the
-root context is one that a strand of the machine started; each object is one
-that its identity's strand created, and each activation that exists one that
-its identity's strand began; and an end of life is owed only for an object
-that has no handle left and whose life has not ended. That no two objects
-share an identity is `CreationFresh`. -/
+an identity, no two entries of the store a root, and no two entries of the
+counts an origin; each strand but the root context is one that an origin
+started, a context's origin being its own strand and an overlap site's
+member's its own, whether or not the site's permission is taken
+(`Frame.origin`); each object is one that its identity's origin created, and
+each activation that exists one that its identity's origin began; and an end
+of life is owed only for an object that has no handle left and whose life
+has not ended. That no two objects share an identity is `CreationFresh`. -/
 def ReachableWellFormed : Prop :=
   ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m : Machine P),
     Reaches c env (Machine.start c) m →
       (m.strands.map (·.id)).Nodup ∧ (m.store.roots.map (·.1)).Nodup ∧
+      (m.origins.map (·.1)).Nodup ∧
       (∀ st ∈ m.strands, st.id = [] ∨
-        ∃ p ∈ m.strands, ∃ k, st.id = p.id ++ [k] ∧ k < p.started) ∧
-      (∀ (o : ObjId) (ob : Obj), (o, ob) ∈ m.objects →
-        ∃ st ∈ m.strands, st.id = o.1 ∧ o.2 < st.creations) ∧
-      (∀ a ∈ m.store.acts, ∃ st ∈ m.strands, st.id = a.1 ∧ a.2 < st.acts) ∧
+        ∃ o k, st.id = o ++ [k] ∧ k < (m.counts o).started) ∧
+      (∀ (o : ObjId) (ob : Obj), (o, ob) ∈ m.objects → o.2 < (m.counts o.1).creations) ∧
+      (∀ a ∈ m.store.acts, a.2 < (m.counts a.1).acts) ∧
       (∀ st ∈ m.strands, ∀ (o : ObjId) (r : Option Place), Pending.endOfLife o r ∈ st.pending →
         ∃ ob, m.obj? o = some ob ∧ ob.handles = 0 ∧ ob.live = true)
 
@@ -234,12 +239,13 @@ theorem innerStep_of_endStep [Code C P] {c : C} {env : Env} {m n : Machine P} {s
     exact absurd hend' hend
 
 theorem Machine.Same.refl (m : Machine P) : Machine.Same m m :=
-  ⟨fun _ => Iff.rfl, fun _ => Iff.rfl, fun _ => Iff.rfl, fun _ => Iff.rfl,
-    rfl, rfl, rfl, rfl, rfl, rfl, fun _ => rfl⟩
+  ⟨fun _ => Iff.rfl, fun _ => Iff.rfl, fun _ => Iff.rfl, fun _ => Iff.rfl, fun _ => Iff.rfl,
+    fun _ => Iff.rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ => rfl⟩
 
 theorem Machine.Same.symm {m n : Machine P} (h : Machine.Same m n) : Machine.Same n m :=
   ⟨fun x => (h.roots x).symm, fun a => (h.acts a).symm, fun x => (h.objects x).symm,
-    fun st => (h.strands st).symm, h.record.symm, h.ended.symm, h.shared.symm,
+    fun st => (h.strands st).symm, fun x => (h.origins x).symm, fun x => (h.members x).symm,
+    h.record.symm, h.ended.symm, h.shared.symm,
     h.hostDone.symm, h.ends.symm, h.external.symm, fun s => (h.events s).symm⟩
 
 theorem Machine.Same.trans {m n k : Machine P} (h₁ : Machine.Same m n)
@@ -247,6 +253,7 @@ theorem Machine.Same.trans {m n k : Machine P} (h₁ : Machine.Same m n)
   ⟨fun x => (h₁.roots x).trans (h₂.roots x), fun a => (h₁.acts a).trans (h₂.acts a),
     fun x => (h₁.objects x).trans (h₂.objects x),
     fun st => (h₁.strands st).trans (h₂.strands st),
+    fun x => (h₁.origins x).trans (h₂.origins x), fun x => (h₁.members x).trans (h₂.members x),
     h₁.record.trans h₂.record, h₁.ended.trans h₂.ended, h₁.shared.trans h₂.shared,
     h₁.hostDone.trans h₂.hostDone, h₁.ends.trans h₂.ends, h₁.external.trans h₂.external,
     fun s => (h₁.events s).trans (h₂.events s)⟩
