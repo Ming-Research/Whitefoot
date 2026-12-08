@@ -18,6 +18,7 @@ use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::kernel::relation::{
     DomainSide, Exact, Read, Root, Step as ReadStep, Sum, Version, Written, compare as relate,
 };
+use crate::semantic::kernel::state::accesses::{Access, AccessKind, Accessed};
 use crate::semantic::kernel::state::compare::{Meet, Overlap, compare};
 use crate::semantic::kernel::state::facts::{Fact, Selected};
 use crate::semantic::kernel::state::recording::{KeptForm, Recording, exercise};
@@ -366,6 +367,45 @@ fn a_call_keeps_the_paths_its_row_does_not_write() {
     });
 }
 
+/// [EFF-5, PAR-1] a call's accesses are its callee's declared row with the
+/// actual paths substituted: the read entries as well as the write entries,
+/// each at the place its reference argument names.
+#[test]
+fn a_call_reads_and_writes_the_substituted_paths_of_its_row() {
+    let items = "fn carry(from: &Outer, to: &Outer) -> result: unit reads(from.b), writes(to.a) {\n  let b = from^.b;\n  set to^.a = Inner(x: b);\n  return unit;\n}\n\nfn calls(start: u64) -> result: u64 pure {\n  let first = Inner(x: 1_u64);\n  let second = Inner(x: 2_u64);\n  let s = Outer(a: first, b: start);\n  let t = Outer(a: second, b: start);\n  carry(from: &s, to: &t);\n  return start;\n}\n";
+    with_state_of(items, "calls", |kept, state| {
+        let s = root(&kept.form, storage(let_binding(&kept.function, 2)));
+        let t = root(&kept.form, storage(let_binding(&kept.function, 3)));
+        let (point, _) = instructions(&kept.form)
+            .into_iter()
+            .find(|(_, instruction)| matches!(instruction, IrAnalysisInstruction::Call { .. }))
+            .expect("the call of carry");
+        let accesses = state.accesses(point).expect("the call's accesses");
+        assert_eq!(
+            accesses,
+            vec![
+                Access {
+                    kind: AccessKind::Read,
+                    place: Accessed::Path {
+                        root: s,
+                        path: vec![Step::Field(1)],
+                    },
+                    argument: Some(0),
+                },
+                Access {
+                    kind: AccessKind::Write,
+                    place: Accessed::Path {
+                        root: t,
+                        path: vec![Step::Field(0)],
+                    },
+                    argument: Some(1),
+                },
+            ],
+            "carry(from: &s, to: &t) reads s.b and writes t.a"
+        );
+    });
+}
+
 /// [STATE-1] two reference parameters are two roots: a write through one
 /// leaves what the other reads.
 #[test]
@@ -550,10 +590,17 @@ fn the_state_is_deterministic_and_symbolic_instances_build() {
 
 /// [STATE-1] a read at another subscript than a write's is the written
 /// value where the subscripts are equal and the old value elsewhere; the
-/// table proves nothing of the two.
+/// table proves nothing of the two, but two different integer constants are
+/// never equal, so a read at one keeps its old value across a write at the
+/// other.
 #[test]
 fn a_write_at_one_subscript_reads_another_as_a_condition_on_their_equality() {
-    let items = "fn subscripts(i: u64, j: u64, x: u64) -> result: u64 pure contract {\n  requires i < 4_u64;\n  requires j < 4_u64;\n} {\n  let a = array_filled::<u64, 4>(value: 0_u64);\n  let before = a[j];\n  set a[i] = x;\n  let after = a[j];\n  return after;\n}\n";
+    let items = "fn subscripts(i: u64, j: u64, x: u64) -> result: u64 pure contract {\n  requires i < 4_u64;\n  requires j < 4_u64;\n} {\n  let a = array_filled::<u64, 4>(value: 0_u64);\n  let before = a[j];\n  set a[i] = x;\n  let after = a[j];\n  return after;\n}\n\nfn constants(x: u64) -> result: u64 pure {\n  let a = array_filled::<u64, 4>(value: 0_u64);\n  let before = a[0_u64];\n  set a[1_u64] = x;\n  let after = a[0_u64];\n  return after;\n}\n";
+    with_state_of(items, "constants", |kept, state| {
+        let before = bound(kept, state, 1);
+        let after = bound(kept, state, 3);
+        assert_eq!(after, before, "a[0] after a[1] is written: {:?}", state.node(after));
+    });
     with_state_of(items, "subscripts", |kept, state| {
         let before = bound(kept, state, 1);
         let after = bound(kept, state, 3);

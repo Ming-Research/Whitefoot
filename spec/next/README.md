@@ -297,7 +297,10 @@ cited rules change, one JSON object per line:
   a case that cites an ambiguous id must give it.
 - `obligations` pairs an obligation of the old checker with one of the new, for
   the side-by-side comparison of SKELETON.md: `{"old": KEY, "new": KEY, "why":
-  TEXT}`, where one of `old` and `new`, not both, may be `null`.
+  TEXT}`, where one of `old` and `new`, not both, may be `null`. A pair whose
+  role is `PAR-1`, `PAR-2` or `PAR-3` is a permission or a separation
+  certificate both checkers judge: its two ends are one KEY, neither `null`,
+  and its `why` says how the two conclusions differ and by which rule.
 - `class` is one of:
 
 | `class` | The case's change |
@@ -327,7 +330,7 @@ once and all five required:
 | --- | --- |
 | `module` | the module source of the function |
 | `fn` | the function instance |
-| `node` | the operation's or the call's NodePath, or the postcondition block |
+| `node` | the operation's or the call's NodePath, the postcondition block, or for a permission the pair's first statement or the counted loop |
 | `role` | the operation's rule family; `requires:<callee>:<requirement NodePath>`; or `ensures`, through the rule map |
 | `n` | the conjunct, the relation ordinal, or 0 for a call requirement, numbered by the source's structure |
 

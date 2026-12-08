@@ -7,7 +7,9 @@
 //! atomic hold or a join's parameter. The state adds the layer below: the
 //! value a content holds at a path, looked up on demand from how the content
 //! was defined (`table`), every rule that asks whether two paths overlap
-//! reading one comparison (`compare`). Facts name values, never places, so
+//! reading one comparison (`compare`), and each instruction's accesses
+//! (`accesses`), which a loop header's write set and the overlap permission
+//! both read. Facts name values, never places, so
 //! a write changes the table and no fact. A value the rules cannot relate to
 //! another is a new value, which is always sound, so the state answers every
 //! form.
@@ -15,9 +17,11 @@
 //! The new checker is built beside the active one; until it reads the state,
 //! the compiler's tests are its only consumer.
 
+pub(crate) mod accesses;
 pub(crate) mod compare;
 pub(crate) mod facts;
 mod graph;
+pub(crate) mod loops;
 mod point;
 #[cfg(test)]
 pub(crate) mod recording;
@@ -50,7 +54,7 @@ pub(crate) struct StateFailure(pub(crate) String);
 
 /// A point of a function: before instruction `index` of `block`, or before
 /// its terminator where `index` is the block's length.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct Point {
     pub(crate) block: IrBlockId,
     pub(crate) index: usize,
@@ -100,6 +104,9 @@ pub(crate) struct State<'f> {
     added: Vec<Vec<(usize, Fact)>>,
     /// The facts later sources added on each edge.
     edge_added: HashMap<EdgeId, Vec<Fact>>,
+    /// The binder content of a counted loop no backedge returns to, which
+    /// this state names as one iteration's value [`State::free_binder`].
+    freed_binder: Option<IrValueId>,
 }
 
 impl<'f> State<'f> {
@@ -129,6 +136,7 @@ impl<'f> State<'f> {
             cache: facts::Cache::default(),
             added: vec![Vec::new(); blocks],
             edge_added: HashMap::new(),
+            freed_binder: None,
         };
         let modes = &callees
             .get(function.0 as usize)
@@ -151,6 +159,11 @@ impl<'f> State<'f> {
 
     pub(crate) fn node(&self, value: ValueId) -> &Node {
         self.values.node(value)
+    }
+
+    /// Whether `value` is a root's content.
+    pub(crate) fn is_content(&self, value: IrValueId) -> bool {
+        self.graph.content_roots.contains_key(&value)
     }
 
     /// Whether the state interned `value`.

@@ -115,21 +115,63 @@ family rejects at PAR-1 or PAR-2. The four new `par2-run-` cases ran under the a
 ## Permissions that the new rules give or refuse
 
 Chapter 12 gives a permission no verdict, so a case can lock only the result of the loop it holds; whether the loop is
-overlapped is asserted by the block that implements overlap permission (C9), in a compiler test over the permission
-ledger of `compile_with_permission_ledger` (`compiler/tests/programs/parallel.rs`). Each row is what that test asserts,
-the PAR rule it rests on, and whether the row is certain or inferred until C9 judges it.
+overlapped is asserted by the block that implements overlap permission (C9, `kernel/permission`), beside the active
+checker, in the compiler test `the_drafts_permission_cases_get_their_stated_permissions`
+(`compiler/src/semantic/tests/kernel_permission.rs`). Each row is what that test asserts, the PAR rule it rests on, and
+whether the row is certain or inferred. Both `par3-` functions state a requirement, a fact source the permission's state
+does not read, since the permission forms its state without the fact sources, so the test counts their certificates as
+not posed and their rows stay inferred.
 
 | Case | Loop | Permission | Rests on |
 | --- | --- | --- | --- |
 | `par2-run-sum-counts-natural` | `sum_scalars` and `sum_fields` | given | each cell is written by unsigned `+sat` with a value that reads no accumulated cell: a pair of accumulating accesses [PAR-1], accumulation by values [PAR-4], identity 0; certain |
 | `par2-run-sum-counts-reads-another-accumulator` | `sum_scalars` and `sum_fields` | not given | the value added to `entries` reads `contexts`, an accumulated cell, so [PAR-4] gives no accumulation and the iterations' accesses to it overlap [PAR-1]; certain |
-| `par2-run-emit-fragments-natural` | `emit_fragments` | given if the one derivation proves that iteration k writes slot base + k, apart from every other iteration's slot; inferred, C9 settles | [PAR-1], [PAR-2] |
+| `par2-run-emit-fragments-natural` | `emit_fragments` | not given | the loop's call counts as `place_back`'s declared row [EFF-5], whose window is marked left and holds the row's content after the step, so each iteration writes the whole window `out^.inner` and the two iterations' writes meet [PAR-1]; certain |
 | `par2-run-emit-fragments-reads-the-previous-slot` | `emit_fragments` | not given | an iteration reads the slot the previous one wrote, so a write and a read overlap [PAR-1]; certain |
 | `par3-pos-certificate-over-ordered-runs` without its `apart` certificate | `align_lines` | given only where the derivation proves the ordered runs apart from the requirement; inferred | [PAR-1], [PAR-2]; with the certificate, [PAR-3] asks the derivation for the same proof |
 | `par3-neg-certificate-over-sorted-starts` without its certificate | `align_lines` | not given | the requirement orders only the runs' starts, so two runs may share an item [PAR-1] |
 
 The docs of the two `par2-run-` variants say that no permission is granted; the doc of the `par3-neg-` source says that
 its certificate does not hold.
+
+## The written forms under accumulation by values
+
+C9 (`kernel/permission`) judges each case of the table "The written forms of PAR-2" by the draft's [PAR-4], and a
+compiler test (`the_named_cases_accumulate_as_par4_reads_them`, `compiler/src/driver/tests/kernel_corpus.rs`) asserts
+what it gives. [PAR-4] judges a write by the value it writes and a read by where its value goes, and leaves to [PAR-1]
+every access that is not of the accumulated cell; so a `par2-neg-` variant that differs from its positive case only in
+how the update is spelled, or in an access of another place, is granted, where the active rule, which judged the
+spelling, refused it. A grant that the active checker does not give changes no verdict and is only counted
+(decision `ledger-pairs-only-permission-regressions`).
+
+| Case | Under [PAR-4] | Ground |
+| --- | --- | --- |
+| `par2-neg-indexed-temporary-twice` | granted, `+wrap` | the copy `duplicate` is a binding the iteration declares and never reads, so the cell's value reaches only the write |
+| `par2-neg-indexed-temporary-root-read` | granted, `+wrap` | the read of `cells.inner.len` is a measure, disjoint from every element [OWN-7] |
+| `par2-neg-indexed-temporary-root-write` | granted, `+wrap` | `cells.inner[1_u64]` and `cells.inner[0_u64]` are two cells, each written by `+wrap` |
+| `par2-neg-indexed-temporary-contribution-write` | granted, `+wrap` | the value added is the one `amount` held at the read; the later write of `amount`, a binding of the iteration, does not change it |
+| `par2-neg-indexed-temporary-chain` | granted, `+wrap` | `forwarded` holds the row's result, equal by value [EXEC-1] |
+| `par2-neg-indexed-temporary-rebound` | granted, `+wrap` | writing `updated` after the cell's write changes no value the cell's write took |
+| `par2-neg-indexed-temporary-borrow` | granted, `+wrap` | a borrow forms no access of its referent [PAR-1] |
+| `par2-neg-indexed-temporary-index-write` | not granted | the write of `cells.inner[1_u64]` writes a value read from `cells.inner[0_u64]`, which is no row applied to that cell's value |
+| `par2-neg-indexed-mark-constants` | granted, marks | `cells[0_u64]` and `cells[1_u64]` are two cells, each with one marked value |
+| `par2-neg-indexed-mark-operation` | granted, a mark and `+wrap` | the mark and the operation write two cells |
+| `par2-neg-indexed-field-whole-write` | granted, `+wrap` and a mark | `rows[1_u64]` is written whole with one value built of constants, a mark, and is disjoint from `rows[0_u64].count` |
+| `par2-neg-indexed-field-sibling-read` | granted, `+wrap` | the read of `rows[0_u64].tag` is disjoint from `rows[0_u64].count` |
+| `par2-neg-indexed-copied-cell-twice` | granted, `+wrap` | as `-temporary-twice`, for the cell's value copied before the row |
+| `par2-neg-indexed-contribution-read` | granted, `+wrap` | `cells.inner[1_u64]` is no cell the members accumulate, so the contribution may read it |
+| `par2-neg-indexed-copied-cell-root-read` | not granted | the one derivation does not prove `i % 2_u64` apart from 3, since it opens an operation's result only as a constant |
+| `par2-neg-indexed-copied-cell-wrong-cell`, `par2-neg-indexed-mark-subscript-read`, `par2-neg-signed-saturating` | not granted | the write is no row applied to the cell's own value; the subscript reads the cell; signed `+sat` has no identity [OP-17] |
+| `par2-pos-indexed-marks` | granted, marks | `one`, `also_one` and `1_u8` are one value [EXEC-1]: a const item reads as its value |
+
+Through a call, [PAR-4] accumulates a write only where the callee reads the referent only as its accumulations' old
+values. Every `par2-neg-indexed-helper-` case's loop is refused, as its name says, though for its own reasons: two rows
+on one cell (`-aliased-operations`), a read of the cell that reaches no accumulation (`-aliased-read`), a callee that
+reads the referent's length to guard its element (`-argument-read`, `-check-before-update`, `-mixed-operations`, where
+`-check-before-update` also branches on the cell's value), a callee that calls itself (`-recursive`), and a written
+value that is no accumulation (`-unsummarized`). The length read refuses `par2-pos-indexed-helper-call` too, and with
+it the ledger's PAR-2 pairs of that case; whether a read of a measure should keep a helper's accumulation is a question
+for chapter 12.
 
 ## Cases of other families that the one-object rules change
 
