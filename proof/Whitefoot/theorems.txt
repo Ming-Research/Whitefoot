@@ -152,8 +152,8 @@ ReleasedExactlyOnce L4 open
 FramesAgree L4 open
 
 # #798 DerivationProof/Solve.lean
-DerSolveEqsExact L9 open
-DerSolveExact L9 open
+DerSolveEqsExact L9 proved derSolveEqsExact
+DerSolveExact L9 proved derSolveExact
 
 # #799 DerivationProof/FM.lean
 DerFMDecidesRational L9 proved derFMDecidesRational
