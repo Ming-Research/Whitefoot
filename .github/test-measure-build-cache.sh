@@ -147,10 +147,13 @@ measure_tree "$three" > /dev/null 2>&1
 [ ! -e "$entry_b" ] || die "the entry no call had found since stayed in place of the one found"
 ok
 
-# 8. A build reports its own length on the log: a first build of a commit prints
-# one line with the commit's key and a whole number of seconds, and a call that
-# finds the entry prints no such line. The line is for the reader of the log: no
-# measurement reads it.
+# 8. A build reports its own length: a first build of a commit prints one line
+# with the commit's key and a whole number of seconds on standard error, and a
+# call that finds the entry prints no such line. Through the measure workflow
+# (`ci/measure.py`) a measurement's output is kept and its last lines are printed
+# only when the measurement fails, so the log of a run that succeeds does not
+# hold the line. No measurement reads it: the seconds of a side's compiler reach a
+# reader through the step the firn measurements note (`.github/measure-firn.py`).
 fourth=$(git -C "$repo" commit-tree -m fourth -p "$three" "$(git -C "$repo" rev-parse "$three^{tree}")")
 timed=$work/timed.err
 measure_tree "$fourth" > /dev/null 2> "$timed" || die "the build of a new commit failed"
