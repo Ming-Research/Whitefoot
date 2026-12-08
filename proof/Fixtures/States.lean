@@ -130,8 +130,8 @@ def factFails (st : St) (a : Arrival stSetting) (v : Valuation) : Bool :=
 def valueOf (st : St) (v : Valuation) (x : String) : Option Int := intIn (evalAll stSetting v st) (st.canon x)
 
 /-- A function's entry signature, with no type invariant. -/
-def sig (params : List (String × T × Bool)) (requires : List Stated := []) : EntrySig stSetting :=
-  { fn := "f", params, contract := { params := params.map (·.1), result := "result", requires, ensures := [] },
+def sig (params : List (String × T × Bool)) (reqs : List Stated := []) : EntrySig stSetting :=
+  { fn := "f", params, contract := { params := params.map (·.1), result := "result", requires := reqs, ensures := [] },
     ctx := {} }
 
 /-! ## F2: two calls of a constant function
