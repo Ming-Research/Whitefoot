@@ -27,7 +27,7 @@ use crate::ir::{
 };
 use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::kernel::relation::recording::Recording as Relations;
-use crate::semantic::kernel::relation::{Relation, Written};
+use crate::semantic::kernel::relation::{Atom, DomainAtom, Linear, Relation, SelectedRow, Written};
 use crate::semantic::kernel::state::facts::{Fact, FamilySum, Selected};
 use crate::semantic::kernel::state::recording::{KeptForm, Recording};
 use crate::semantic::kernel::state::values::{Node, Step, ValueId};
@@ -153,6 +153,43 @@ fn proved() -> TypeRanges {
 fn open() -> TypeRanges {
     TypeRanges {
         outcome: Outcome::Open { undecided: Vec::new() },
+    }
+}
+
+/// A derivation whose intervals are `before` at the point `at` and `after`
+/// everywhere else, proving every goal.
+struct Narrowing {
+    at: Point,
+    before: HashMap<ValueId, (i128, i128)>,
+    after: HashMap<ValueId, (i128, i128)>,
+}
+
+impl Derivation for Narrowing {
+    fn interval(
+        &mut self,
+        state: &mut State<'_>,
+        point: Point,
+        value: ValueId,
+    ) -> Result<Option<(i128, i128)>, crate::semantic::kernel::state::StateFailure> {
+        let intervals = if point == self.at { &self.before } else { &self.after };
+        Ok(intervals.get(&value).copied().or_else(|| type_interval(state, value)))
+    }
+
+    fn judge(
+        &mut self,
+        _: &mut State<'_>,
+        _: Point,
+        goal: &Goal,
+    ) -> Result<Judged, crate::semantic::kernel::state::StateFailure> {
+        Ok(Judged::whole(Outcome::Proved, goal))
+    }
+
+    fn contradictory(
+        &mut self,
+        _: &mut State<'_>,
+        _: Point,
+    ) -> Result<bool, crate::semantic::kernel::state::StateFailure> {
+        Ok(false)
     }
 }
 
@@ -1496,6 +1533,164 @@ fn payloads_spell_values_as_written() {
         assert_eq!(payload.obligation, "band(a <= 9_u64, b <= 9_u64)");
         assert_eq!(payload.first_not_derived.as_deref(), Some("b <= 9_u64"));
         assert_eq!(payload.disposition, Disposition::Unproved);
+    });
+
+    // A coefficient is a literal of its type, a composite spelling is one
+    // factor in parentheses, and a conversion row names its two types.
+    let items = "fn shape(x: u64) -> r: u64 pure contract {\n  requires x < 100_u64;\n} {\n  let s = x + 1_u64;\n  return s;\n}\n";
+    let forms = forms_of(items, &["shape"]);
+    let form = kept(&forms, "shape");
+    let mut state = form.state().expect("the state forms");
+    let (at, sum_value, arguments) = define_of(&form.form, IrIntegerOperation::AddExact);
+    let s = state.class(sum_value).expect("a class");
+    let x = state.class(arguments[0]).expect("a class");
+    let u64_type = CheckedType::Integer(IntegerType::U64);
+    let negated_first = Relation::Atom(Atom::Domain(DomainAtom {
+        row: SelectedRow {
+            family: "-defined",
+            types: vec![u64_type.clone()],
+        },
+        operands: vec![
+            Linear {
+                terms: vec![(s, -1)],
+                constant: 0,
+            },
+            Linear {
+                terms: vec![(x, 1)],
+                constant: 0,
+            },
+        ],
+        positive: true,
+    }));
+    let context = super::Context {
+        function: &form.function,
+        contracts: &form.contracts,
+        constants: &form.constants,
+        names: &form.names,
+    };
+    for (relation, spelled) in [
+        (atom(&[(s, 2)], Written::LessEqual, &[(x, 1)], 0), "2_u64 * (x + 1_u64) <= x"),
+        (
+            atom(&[(x, 3)], Written::LessEqual, &[(s, 2)], 7),
+            "3_u64 * x <= 2_u64 * (x + 1_u64) + 7_u64",
+        ),
+        (negated_first, "(0_u64 - (x + 1_u64)) -defined x"),
+        (
+            domain_atom("cvt.defined", vec![u64_type.clone(), CheckedType::Integer(IntegerType::U8)], &[s], true),
+            "cvt.defined::<u64, u8>(x + 1_u64)",
+        ),
+    ] {
+        let text = super::relation_spelling(&mut state, &mut proved(), &context, next(at), &relation)
+            .expect("a spelling");
+        assert_eq!(text, spelled, "{relation:?}");
+    }
+}
+
+/// [OP-17] a checked row's `Ok` edge publishes the exact row's result facts
+/// over the operands' intervals read before the checked step, not where the
+/// result is tested: a guard between the two narrows nothing.
+#[test]
+fn a_checked_rows_ok_facts_read_the_intervals_before_its_step() {
+    let items = "fn mul(a: u64, b: u64) -> r: u64 pure {\n  let p = a *checked b;\n  if a < 5_u64 {\n    let s = match p {\n      Ok(value: w) => {\n        give w;\n      }\n      Err(error: e) => {\n        give 0_u64;\n      }\n    }\n    return s;\n  }\n  return 0_u64;\n}\n";
+    let forms = forms_of(items, &["mul"]);
+    let form = kept(&forms, "mul");
+    let mut state = form.state().expect("the state forms");
+    let (step, result, arguments) = define_of(&form.form, IrIntegerOperation::MultiplyChecked);
+    let (a, b) = (
+        state.class(arguments[0]).expect("a class"),
+        state.class(arguments[1]).expect("a class"),
+    );
+    // Before the step `a` is at most 10; where `p` is tested, at most 4.
+    let mut derivation = Narrowing {
+        at: step,
+        before: HashMap::from([(a, (0, 10)), (b, (0, 3))]),
+        after: HashMap::from([(a, (0, 4)), (b, (0, 3))]),
+    };
+    form.sources(&mut state, &mut derivation).expect("the sources form");
+    let value = state.class(result).expect("a class");
+    let ty = state.type_of(value).expect("a type");
+    let ok = state.variant_tag(ty, "Ok").expect("an Ok variant");
+    let operand_type = match &form.form.blocks[step.block.index()].instructions[step.index] {
+        IrInstruction::Define {
+            operation: IrOperation::Integer { operand_type, .. },
+            ..
+        } => *operand_type,
+        other => panic!("the checked step: {other:?}"),
+    };
+    let exact = state.apply_row(
+        &IrOperation::Integer {
+            operation: IrIntegerOperation::MultiplyExact,
+            operand_type,
+            arguments: vec![IrValueId(0); 2],
+        },
+        vec![a, b],
+    );
+    let mut targets = Vec::new();
+    for block in &form.form.blocks {
+        if let IrTerminator::Match {
+            scrutinee, targets: arms, ..
+        } = &block.terminator
+            && state.class(*scrutinee).expect("a class") == value
+        {
+            targets.extend(arms.iter().filter(|arm| arm.tag() == ok).map(|arm| arm.block().index()));
+        }
+    }
+    let [target] = targets.as_slice() else {
+        panic!("one Ok edge: {targets:?}");
+    };
+    let facts = state.facts(point(*target, 0)).expect("facts");
+    let before = holds(&[(exact, 1)], Written::LessEqual, &[], 30);
+    let narrowed = holds(&[(exact, 1)], Written::LessEqual, &[], 12);
+    assert!(holds_somehow(&facts, &before), "the hull of [0, 10] by [0, 3]: {facts:?}");
+    assert!(!holds_somehow(&facts, &narrowed), "no hull over the tested point's intervals: {facts:?}");
+}
+
+/// [REL-6] a postcondition record owes an answer only at the exits the walk
+/// reaches: an exit no path reaches lists nothing as unanswered.
+#[test]
+fn an_unreachable_exit_owes_no_answer() {
+    let items = "fn spin(n: u64) -> r: u64 pure contract {\n  ensures r == n;\n} {\n  if n < 3_u64 {\n    return n;\n  }\n  loop {\n  }\n  return n;\n}\n";
+    with_sources_of(items, "spin", &mut proved(), |kept, state, sources| {
+        let exits = instructions(&kept.form)
+            .into_iter()
+            .filter(|(_, instruction)| {
+                matches!(
+                    instruction,
+                    IrInstruction::Analysis(IrAnalysisInstruction::Proof(IrProof::Postcondition { .. }))
+                )
+            })
+            .map(|(at, _)| state.reachable(at.block))
+            .collect::<Vec<_>>();
+        assert!(
+            exits.contains(&true) && exits.contains(&false),
+            "one reachable and one unreachable exit: {exits:?}"
+        );
+        assert!(sources.unanswered.is_empty(), "nothing unanswered: {:?}", sources.unanswered);
+        let record = kept
+            .function
+            .obligations
+            .iter()
+            .position(|record| matches!(record.subject, ObligationSubject::Postcondition { .. }))
+            .expect("a postcondition record");
+        assert!(
+            matches!(&sources.answers[record], Slot::Exits(exits) if exits.len() == 1),
+            "the reachable exit is answered: {:?}",
+            sources.answers[record]
+        );
+    });
+}
+
+/// [CALL-6] a call through a function-kind formal, whose contract the
+/// contract table does not hold, is listed among the facts not formed.
+#[test]
+fn a_formals_call_lists_its_contract_as_not_formed() {
+    let items = "interface Make {\n  fn make(value: u64) -> result: u64 pure contract {\n    ensures result == value;\n  };\n}\n\nfn same(value: u64) -> result: u64 pure contract {\n  ensures result == value;\n} {\n  return value;\n}\n\nbinding Same : Make {\n  make = same;\n}\n\nfn wrap<interface Make>(value: u64) -> result: u64 pure {\n  let made = Make::make(value: value);\n  return made;\n}\n\nfn use_wrap() -> result: u64 pure {\n  return wrap::<Same>(value: 1_u64);\n}\n";
+    with_sources_of(items, "wrap", &mut proved(), |_, _, sources| {
+        assert!(
+            sources.unformed.contains(&Unsupported::FormalContract),
+            "the formal's contract is listed: {:?}",
+            sources.unformed
+        );
     });
 }
 

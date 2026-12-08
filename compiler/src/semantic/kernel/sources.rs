@@ -137,6 +137,9 @@ pub(crate) enum Unsupported {
     OverI128,
     /// No reachable block holds the record's instruction.
     Unreached,
+    /// A call through a function-kind formal, whose contract is the
+    /// formal's, which the contract table does not hold.
+    FormalContract,
 }
 
 /// A goal the walk formed with no checker record.
@@ -212,11 +215,36 @@ pub(crate) fn spelling(
     point: Point,
     value: ValueId,
 ) -> Result<String, StateFailure> {
+    let walk = walked(state, derivation, context)?;
+    payloads::spell(&walk, state, point, value)
+}
+
+/// The spelling of `relation` at `point` once the walk has gone over the
+/// function, as a payload would spell it.
+#[cfg(test)]
+pub(crate) fn relation_spelling(
+    state: &mut State<'_>,
+    derivation: &mut dyn Derivation,
+    context: &Context<'_>,
+    point: Point,
+    relation: &Relation<ValueId>,
+) -> Result<String, StateFailure> {
+    let walk = walked(state, derivation, context)?;
+    payloads::spell_relation(&walk, state, point, relation)
+}
+
+/// The walk once it has gone over the function.
+#[cfg(test)]
+fn walked<'c>(
+    state: &mut State<'_>,
+    derivation: &mut dyn Derivation,
+    context: &'c Context<'c>,
+) -> Result<Walk<'c>, StateFailure> {
     let mut walk = Walk::new(state, context)?;
     for block in state.order().to_vec() {
         walk.block(state, derivation, block)?;
     }
-    payloads::spell(&walk, state, point, value)
+    Ok(walk)
 }
 
 /// The walk's own state.
@@ -235,13 +263,23 @@ pub(crate) struct Walk<'c> {
     /// Where each value a read or an operation gave comes from, in walk
     /// order.
     pub(crate) origins: HashMap<ValueId, Vec<Origin>>,
+    /// The operands' intervals of each checked row's result, read in the
+    /// state before its step [OP-17], whose `Ok` edge reads them; the hull
+    /// of each step's where several steps give the one value.
+    pub(crate) checked: HashMap<ValueId, Vec<Option<(i128, i128)>>>,
 }
 
 impl<'c> Walk<'c> {
     fn new(state: &State<'_>, context: &'c Context<'c>) -> Result<Self, StateFailure> {
         let function = context.function;
+        // A record owes an answer at each reachable exit, the exits the walk
+        // visits.
         let mut exits: HashMap<u32, usize> = HashMap::new();
-        for block in &state.form().blocks {
+        for (index, block) in state.form().blocks.iter().enumerate() {
+            let id = IrBlockId::from_index(index).ok_or_else(|| StateFailure("too many blocks".to_owned()))?;
+            if !state.reachable(id) {
+                continue;
+            }
             for instruction in &block.instructions {
                 if let IrInstruction::Analysis(IrAnalysisInstruction::Proof(IrProof::Postcondition { record, .. })) =
                     instruction
@@ -271,6 +309,7 @@ impl<'c> Walk<'c> {
             exits,
             stops: HashMap::new(),
             origins: HashMap::new(),
+            checked: HashMap::new(),
         })
     }
 
@@ -298,7 +337,7 @@ impl<'c> Walk<'c> {
             }
         }
         let end = Point::at(block, ir.instructions.len())?;
-        branches::terminator(state, derivation, end, &ir.terminator)
+        branches::terminator(self, state, derivation, end, &ir.terminator)
     }
 
     fn instruction(
@@ -535,7 +574,12 @@ impl<'c> Walk<'c> {
                 arguments,
             } => {
                 let (family, mode) = operations::integer_row(*operation);
-                if matches!(mode, Mode::Checked | Mode::Defined) || matches!(family, operations::Family::Compare(_)) {
+                if mode == Mode::Checked {
+                    // Its facts hold on the `Ok` edge, over the intervals
+                    // before this step.
+                    return self.note_checked(state, derivation, point, result, arguments);
+                }
+                if mode == Mode::Defined || matches!(family, operations::Family::Compare(_)) {
                     // Their facts hold on the edges that test them.
                     return Ok(());
                 }
@@ -612,6 +656,35 @@ impl<'c> Walk<'c> {
             _ => return Ok(()),
         };
         Self::publish(state, derivation, point, after, facts)
+    }
+
+    /// Keeps the intervals of the checked row's operands `arguments` before
+    /// its step at `point`, for the `Ok` edge of its result [OP-17].
+    fn note_checked(
+        &mut self,
+        state: &mut State<'_>,
+        derivation: &mut dyn Derivation,
+        point: Point,
+        result: IrValueId,
+        arguments: &[IrValueId],
+    ) -> Result<(), StateFailure> {
+        let mut intervals = Vec::with_capacity(arguments.len());
+        for argument in arguments {
+            let operand = state.class(*argument)?;
+            intervals.push(derivation.interval(state, point, operand)?);
+        }
+        let result = state.class(result)?;
+        self.checked
+            .entry(result)
+            .and_modify(|hulls| {
+                for (hull, interval) in hulls.iter_mut().zip(&intervals) {
+                    *hull = hull
+                        .zip(*interval)
+                        .map(|(hull, interval)| (hull.0.min(interval.0), hull.1.max(interval.1)));
+                }
+            })
+            .or_insert(intervals);
+        Ok(())
     }
 
     /// Whether the domain of the partial step at `point` is proved: by the

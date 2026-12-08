@@ -516,6 +516,7 @@ pub(crate) fn call(
     if call.formal_effects.is_some() {
         // A function-kind formal's contract is the formal's, which the
         // contract table does not hold.
+        walk.sources.unformed.push(Unsupported::FormalContract);
         return Ok(());
     }
     let after = Point {

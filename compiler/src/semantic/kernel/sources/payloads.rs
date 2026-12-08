@@ -19,14 +19,14 @@ use super::derivation::Judged;
 use super::obligations::{Formed, RecordKind};
 use super::Claim;
 use crate::NodePath;
-use crate::diagnostic_repairs::{described, sources as words};
+use crate::diagnostic_repairs::{DESCRIBED_CLOSE, DESCRIBED_OPEN, described, sources as words};
 use crate::ir::{IrAnalysisInstruction, IrConstant, IrInstruction, IrNodeId, IrOperation, IrPlaceId, IrValueId};
 use crate::semantic::entailment::integer_value;
 use crate::semantic::kernel::relation::{Atom, CompareOp, DomainAtom, Linear, Relation};
 use crate::semantic::kernel::state::facts::relation_keys;
 use crate::semantic::kernel::state::values::{Node, ValueId};
 use crate::semantic::kernel::state::{Point, State, StateFailure, integer_range};
-use crate::semantic::model::{CheckedType, IntegerType};
+use crate::semantic::model::{CheckedType, FloatType, IntegerType};
 
 /// Where a value a read or an operation gave comes from.
 #[derive(Clone, Copy, Debug)]
@@ -437,16 +437,62 @@ fn spell_side(
         parts.push(if *coefficient == 1 {
             spelled
         } else {
-            format!("{coefficient} * {spelled}")
+            format!("{} * {}", wide_literal(ty, *coefficient), grouped(spelled))
         });
     }
     if constant != 0 || parts.is_empty() {
-        parts.push(i128::try_from(constant).map_or_else(
-            |_| described(&format!("the integer {constant}")),
-            |constant| literal(ty, constant),
-        ));
+        parts.push(wide_literal(ty, constant));
     }
     Ok(parts.join(" + "))
+}
+
+/// A nonnegative `value` as a literal of `ty`, where `ty` holds it, and
+/// otherwise described in words.
+fn wide_literal(ty: Option<IntegerType>, value: u128) -> String {
+    i128::try_from(value).map_or_else(|_| described(&format!("the integer {value}")), |value| literal(ty, value))
+}
+
+/// `text`, a value's spelling, as one factor of a larger expression: in
+/// parentheses where an operator is written outside every bracket of it
+/// [REL-2], as is, where it is one read, literal, call or description.
+fn grouped(text: String) -> String {
+    let mut closers = Vec::new();
+    let mut characters = text.chars().peekable();
+    let mut composite = false;
+    while let Some(character) = characters.next() {
+        match character {
+            '(' => closers.push(')'),
+            '[' => closers.push(']'),
+            '{' => closers.push('}'),
+            DESCRIBED_OPEN => closers.push(DESCRIBED_CLOSE),
+            // A turbofish's `::<` opens its type arguments.
+            ':' if characters.peek() == Some(&':') => {
+                characters.next();
+                if characters.peek() == Some(&'<') {
+                    characters.next();
+                    closers.push('>');
+                }
+            }
+            ' ' if closers.is_empty() => composite = true,
+            _ if closers.last() == Some(&character) => {
+                closers.pop();
+            }
+            _ => {}
+        }
+    }
+    if composite { format!("({text})") } else { text }
+}
+
+/// The source spelling of a conversion's source or destination type
+/// [TYPE-12], or words for a type parameter, whose name the walk does not
+/// keep.
+fn type_spelling(ty: &CheckedType) -> String {
+    match ty {
+        CheckedType::Integer(ty) => suffix(*ty).to_owned(),
+        CheckedType::Float(FloatType::F32) => "f32".to_owned(),
+        CheckedType::Float(FloatType::F64) => "f64".to_owned(),
+        _ => described("a numeric type parameter"),
+    }
 }
 
 /// An affine operand of a domain atom, its constant a literal of the type
@@ -458,23 +504,24 @@ fn spell_linear(
     linear: &Linear<ValueId>,
     row_type: Option<IntegerType>,
 ) -> Result<String, StateFailure> {
+    let ty = integer_type_of(state, linear.terms.iter().map(|(value, _)| *value)).or(row_type);
     let mut text = String::new();
     for (value, coefficient) in &linear.terms {
         let spelled = spell(walk, state, point, *value)?;
         let magnitude = coefficient.unsigned_abs();
-        let term = if magnitude == 1 {
-            spelled
-        } else {
-            format!("{magnitude} * {spelled}")
+        let negative = *coefficient < 0;
+        let term = match (magnitude, negative) {
+            (1, false) => spelled,
+            (1, true) => grouped(spelled),
+            _ => format!("{} * {}", wide_literal(ty, magnitude), grouped(spelled)),
         };
-        text = match (text.is_empty(), *coefficient < 0) {
+        text = match (text.is_empty(), negative) {
             (true, false) => term,
-            (true, true) => format!("0 - {term}"),
+            (true, true) => format!("{} - {term}", literal(ty, 0)),
             (false, false) => format!("{text} + {term}"),
             (false, true) => format!("{text} - {term}"),
         };
     }
-    let ty = integer_type_of(state, linear.terms.iter().map(|(value, _)| *value)).or(row_type);
     let constant = linear.constant;
     Ok(match (text.is_empty(), constant) {
         (true, _) => literal(ty, constant),
@@ -502,8 +549,15 @@ fn spell_domain(
     }
     let family = atom.row.family;
     let infix = family.starts_with(['+', '-', '*', '/', '%']);
-    let spelled = match operands.as_slice() {
-        [left, right] if infix => format!("{left} {family} {right}"),
+    let spelled = match (operands.as_slice(), atom.row.types.as_slice()) {
+        ([left, right], _) if infix => format!("{} {family} {}", grouped(left.clone()), grouped(right.clone())),
+        // A conversion row names its source and destination [OP-17].
+        (_, [source, destination]) if family.starts_with("cvt") => format!(
+            "{family}::<{}, {}>({})",
+            type_spelling(source),
+            type_spelling(destination),
+            operands.join(", ")
+        ),
         _ => format!("{family}({})", operands.join(", ")),
     };
     Ok(if atom.positive {

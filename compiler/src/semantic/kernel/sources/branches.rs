@@ -31,6 +31,7 @@ pub(crate) const fn negated(written: Written) -> Written {
 /// The facts each edge of the terminator ending at `end` holds, added on
 /// the edges unless the state at `end` is contradictory.
 pub(crate) fn terminator(
+    walk: &Walk<'_>,
     state: &mut State<'_>,
     derivation: &mut dyn Derivation,
     end: Point,
@@ -49,7 +50,7 @@ pub(crate) fn terminator(
     for (slot, target) in targets.iter().enumerate() {
         let facts = match enum_type {
             IrEnumType::Bool => truth(state, value, target.tag == 1)?,
-            IrEnumType::Nominal(_) | IrEnumType::Source(_) => checked_ok(state, derivation, end, value, target.tag)?,
+            IrEnumType::Nominal(_) | IrEnumType::Source(_) => checked_ok(walk, state, value, target.tag)?,
         };
         if !facts.is_empty() {
             edges.push((slot, facts));
@@ -146,14 +147,9 @@ pub(crate) fn truth(state: &mut State<'_>, value: ValueId, holds: bool) -> Resul
 
 /// [OP-17] what holds on the edge selecting `tag` of a checked row's result
 /// `value`, where `tag` is its `Ok`: the exact row's domain, the payload's
-/// equality with the exact row's value, and that row's result facts.
-fn checked_ok(
-    state: &mut State<'_>,
-    derivation: &mut dyn Derivation,
-    end: Point,
-    value: ValueId,
-    tag: u32,
-) -> Result<Vec<Fact>, StateFailure> {
+/// equality with the exact row's value, and that row's result facts over
+/// the operands' intervals before the checked step.
+fn checked_ok(walk: &Walk<'_>, state: &mut State<'_>, value: ValueId, tag: u32) -> Result<Vec<Fact>, StateFailure> {
     let Some(IrOperation::Integer {
         operation,
         operand_type,
@@ -175,10 +171,11 @@ fn checked_ok(
         return Ok(Vec::new());
     };
     let operands = state.operands(value).to_vec();
-    let mut intervals = Vec::with_capacity(operands.len());
-    for operand in &operands {
-        intervals.push(derivation.interval(state, end, *operand)?);
-    }
+    let intervals = walk
+        .checked
+        .get(&value)
+        .cloned()
+        .unwrap_or_else(|| vec![None; operands.len()]);
     let exact_value = state.apply_row(
         &IrOperation::Integer {
             operation: exact,
