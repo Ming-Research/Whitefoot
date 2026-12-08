@@ -185,11 +185,7 @@ pub(crate) fn walk_with(
                         continue;
                     }
                     let verdict = steps.map(|steps| {
-                        let target = Target {
-                            node: proof.node_path.clone(),
-                            spelling: spelling(sources.relations, &proof.node_path),
-                            goal: goal.clone(),
-                        };
+                        let target = target(sources.relations, &proof.node_path, goal.clone());
                         certificate::judge(state, point, &target, &steps).expect("judged")
                     });
                     if verdict == Ok(certificate::Outcome::Holds) {
@@ -264,6 +260,26 @@ fn relation_at(
         "the state names every read of the {site:?} relation at {node:?}"
     );
     over
+}
+
+/// The target of the local invariant at `node`, as the stand-in spells it:
+/// the written relation, and each part of a conjunction described in words
+/// between marks, since the stand-in renders no value; the place that owes
+/// the target spells each part with the one renderer of relations.
+pub(crate) fn target(records: &[FormationRecord], node: &NodePath, goal: Relation<ValueId>) -> Target {
+    let spelling = spelling(records, node);
+    let parts = match &goal {
+        Relation::And(parts) => (1..=parts.len())
+            .map(|ordinal| format!("\u{ab}part {ordinal} of `{spelling}`\u{bb}"))
+            .collect(),
+        _ => vec![spelling.clone()],
+    };
+    Target {
+        node: node.clone(),
+        spelling,
+        parts,
+        goal,
+    }
 }
 
 /// The local invariant at `node` as written.

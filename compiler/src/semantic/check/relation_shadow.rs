@@ -30,7 +30,7 @@ use super::super::kernel::relation::recording::{self, ContractOrigin, FormationR
 use super::super::kernel::relation::{
     CallForm, Connective, DomainSide, Env, Exact, FormationFailure, Formed, Limit, Literal, Name,
     Operand, Parts, Read, Refusal, Root, Selected, SelectedRow, StepForm, Sum, Unanswered, Version,
-    form, form_atoms,
+    Written, form, form_atoms, written_comparison,
 };
 use super::super::{RelationPlace, SemanticIssueKind, SemanticLocation, SemanticRule};
 use super::super::model::{
@@ -386,6 +386,23 @@ impl Checker<'_, '_> {
     /// recorded nowhere: a certificate step's comparison [PRF-1].
     pub(super) fn form_in(&self, site: RelationSite<'_>, node: NodeId) -> Result<Formed<Read>, FormationFailure> {
         form(
+            node,
+            &Environment {
+                types: &*self.types,
+                site: &site,
+            },
+        )
+    }
+
+    /// A certificate step's comparison at `node`, its operator as written
+    /// and whether both sides are integers, in `site`'s environment
+    /// [PRF-1].
+    pub(super) fn written_comparison_in(
+        &self,
+        site: RelationSite<'_>,
+        node: NodeId,
+    ) -> Result<(Written, bool), FormationFailure> {
+        written_comparison(
             node,
             &Environment {
                 types: &*self.types,

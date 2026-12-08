@@ -158,7 +158,7 @@ impl<'unit> Checker<'_, 'unit> {
                     && let Ok(node) = self.types.declarations.tree.path(invariant)
                 {
                     certificate_recording::record_type_invariant(TypeInvariantName {
-                        nominal,
+                        declaration: template.declaration,
                         name: name.clone(),
                         node: node.clone(),
                     });

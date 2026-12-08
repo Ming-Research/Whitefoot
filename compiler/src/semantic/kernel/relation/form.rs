@@ -214,6 +214,15 @@ pub(crate) fn form_atoms(atoms: &[NodeId], env: &dyn Env) -> Result<Vec<Operand>
         .collect()
 }
 
+/// The comparison a step writes at `node`, `affine_expr compare_op
+/// affine_expr`: its operator as written and whether both sides form as
+/// integers, which a multiplied step's comparison needs [PRF-1].
+pub(crate) fn written_comparison(node: NodeId, env: &dyn Env) -> Result<(Written, bool), FormationFailure> {
+    Former::new(env)
+        .written_comparison(node)
+        .map_err(|failure| failure.at(env.tree(), node))
+}
+
 /// A failure before its node is known: the node it arose at, if any.
 struct Failure {
     node: Option<NodeId>,
@@ -410,6 +419,23 @@ impl<'env> Former<'env> {
             // A truth value is no value a step writes [REL-2].
             Value::Relation(_) => Err(Failure::refused(node, Refusal::NotAValue)),
         }
+    }
+
+    /// A step's comparison, its operator and whether both sides are
+    /// integers.
+    fn written_comparison(&mut self, node: NodeId) -> Formation<(Written, bool)> {
+        let expressions = self.tree().children_with(node, Production::AffineExpr)?;
+        let [left, right] = expressions.as_slice() else {
+            return Err(SyntaxViewFailure::InvalidCanonicalTree.into());
+        };
+        let operator = self
+            .tree()
+            .first_child_with(node, Production::CompareOp)?
+            .ok_or(SyntaxViewFailure::InvalidCanonicalTree)?;
+        let written = self.written(operator)?;
+        let left = self.expression(*left)?;
+        let right = self.expression(*right)?;
+        Ok((written, matches!((left, right), (Value::Integer(..), Value::Integer(..)))))
     }
 }
 

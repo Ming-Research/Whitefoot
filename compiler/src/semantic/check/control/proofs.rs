@@ -17,7 +17,7 @@ use super::super::super::entailment::affine::{
 use super::super::super::model::{
     CheckedAffineExpression, CheckedAffineExpressionKind, CheckedAffineRelation, CheckedExpression,
     CheckedMeasure, CheckedMode, CheckedProofMultiplicity, CheckedProofUse, CheckedProofUseSource,
-    CheckedSourceProof, CheckedStatement, CheckedType, CheckedValue, IntegerType, WindowShape,
+    CheckedSourceProof, CheckedStatement, CheckedType, CheckedValue, IntegerType, NominalId, WindowShape,
 };
 use super::super::references::RequiredReferent;
 use super::super::types::SelectedPlaceType;
@@ -26,7 +26,7 @@ use super::super::super::kernel::certificate::recording::{
     self as certificate_recording, Retired, WrittenCertificate, WrittenPremise, WrittenStep,
 };
 use super::super::super::kernel::relation::recording::Site;
-use super::super::super::kernel::relation::{DomainSide, Read, Root, Version};
+use super::super::super::kernel::relation::{DomainSide, Operand, Read, Root, Version};
 use super::super::relation_shadow::{RelationSite, recorded};
 use super::super::{CheckStop, Checker, EffectSet, LocalBinding};
 use super::StatementResult;
@@ -229,16 +229,24 @@ impl<'unit> Checker<'_, 'unit> {
             bindings: Some(bindings),
             binder: None,
         };
-        let mut steps = Vec::with_capacity(uses.len());
-        for step in uses {
-            let Some(written) = self.written_step(site, step, bindings) else {
-                return;
-            };
-            steps.push(written);
-        }
         let Ok(invariant) = tree.path(node) else {
             return;
         };
+        let mut steps = Vec::with_capacity(uses.len());
+        for step in uses {
+            // A step the recorder cannot read is kept, as the new checker's
+            // gap, so the certificate is still judged as far as it reaches.
+            let written = self.written_step(site, step, bindings).unwrap_or_else(|| WrittenStep {
+                node: tree.path(step).map_or_else(|_| invariant.clone(), Clone::clone),
+                spelling: tree.source_spelling(step).unwrap_or_default(),
+                premise: WrittenPremise::Unread(
+                    "its premise, its name's lookup or its multiplicity does not resolve as the draft reads it"
+                        .to_owned(),
+                ),
+                multiplicity: None,
+            });
+            steps.push(written);
+        }
         certificate_recording::record_certificate(WrittenCertificate {
             invariant: invariant.clone(),
             name: name.to_owned(),
@@ -271,7 +279,10 @@ impl<'unit> Checker<'_, 'unit> {
         let written = if decimal {
             WrittenPremise::Retired(Retired::DecimalMultiplicity)
         } else if comparison {
-            WrittenPremise::Comparison(self.form_in(site, premise))
+            WrittenPremise::Comparison {
+                formed: self.form_in(site, premise),
+                shape: self.written_comparison_in(site, premise),
+            }
         } else if multiplied {
             WrittenPremise::Retired(Retired::MultipliedName)
         } else if let Some(list) = applied {
@@ -280,10 +291,16 @@ impl<'unit> Checker<'_, 'unit> {
                 .ok()?
                 .to_owned();
             let atoms = tree.children_with(list, Production::Atom).ok()?;
+            let values = self.form_atoms_in(site, &atoms);
+            let first_type = match values.as_ref().ok().and_then(|values| values.first()) {
+                Some(Operand::Place(_, CheckedType::Nominal(nominal))) => self.struct_of(*nominal),
+                _ => None,
+            };
             WrittenPremise::Named {
                 name,
-                values: self.form_atoms_in(site, &atoms),
+                values,
                 lexical: self.lexical_range_fact(site, premise),
+                first_type,
             }
         } else {
             WrittenPremise::Retired(Retired::BareName)
@@ -299,6 +316,13 @@ impl<'unit> Checker<'_, 'unit> {
             premise: written,
             multiplicity,
         })
+    }
+
+    /// The struct declaration `nominal` instantiates, whatever its
+    /// substitution [FN-2]; none for a nominal no source struct declares.
+    fn struct_of(&self, nominal: NominalId) -> Option<DeclarationId> {
+        let (template, _) = self.types.source_nominal_instance_entry(nominal).ok()??;
+        Some(self.types.nominal_templates.get(template)?.declaration)
     }
 
     /// The node of the range fact a named step's name resolves to in its

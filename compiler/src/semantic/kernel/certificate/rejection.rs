@@ -5,7 +5,7 @@
 
 use super::super::derive::instances::Ceiling;
 use super::super::derive::{Judgment, Outcome as Derived};
-use super::super::relation::Refusal;
+use super::super::relation::{Refusal, Relation};
 use super::Target;
 use crate::NodePath;
 use crate::semantic::check::repairs::certificate_repair;
@@ -203,20 +203,23 @@ pub(crate) struct Rel6 {
 
 impl Rel6 {
     /// The rejection of a local invariant named `place` whose target the
-    /// certificate's steps do not derive [REL-6]. The first atom is the
-    /// target where the problem leaves one part of it open; where an
-    /// equality leaves both its members open, the first is described in
-    /// words between marks, having no spelling of its own.
+    /// certificate's steps do not derive [REL-6]. The first atom not derived
+    /// is the first part of the judgment's residual, as the target's parts
+    /// are written; the whole target where the residual is the goal.
     pub(crate) fn of(target: &Target, place: &str, judgment: &Judgment) -> Self {
         let disposition = match &judgment.outcome {
             Derived::Refuted => Disposition::Refuted,
             Derived::OverCeiling(ceiling) => Disposition::OverCeiling(*ceiling),
             Derived::Open { .. } | Derived::Proved => Disposition::Unproved,
         };
-        let first_atom = if judgment.residual.len() <= 1 {
-            target.spelling.clone()
-        } else {
-            "\u{ab}part 1 of the target\u{bb}".to_owned()
+        let first_atom = match (&target.goal, judgment.residual.first()) {
+            (Relation::And(parts), Some(first)) => parts
+                .iter()
+                .position(|part| part == first)
+                .and_then(|index| target.parts.get(index))
+                .cloned()
+                .unwrap_or_else(|| target.spelling.clone()),
+            _ => target.spelling.clone(),
         };
         Self {
             node: target.node.clone(),

@@ -304,19 +304,52 @@ fn certificate_corpus() -> &'static [CertificateCase] {
 }
 
 /// Whether a case's source, a file or a module program's files, writes a
-/// certificate step.
+/// certificate step or an `apart` certificate.
 fn writes_a_step(path: &Path) -> bool {
+    let text = source_text(path);
+    text.contains("apart(") || writes_a_use(&text)
+}
+
+/// The text of a case's source files, in path order.
+fn source_text(path: &Path) -> String {
     if path.is_dir() {
-        return std::fs::read_dir(path)
+        let mut entries = std::fs::read_dir(path)
             .into_iter()
             .flatten()
             .flatten()
-            .any(|entry| writes_a_step(&entry.path()));
+            .map(|entry| entry.path())
+            .collect::<Vec<_>>();
+        entries.sort();
+        return entries.iter().map(|entry| source_text(entry)).collect();
     }
-    path.extension().is_some_and(|extension| extension == "wf")
-        && std::fs::read(path).is_ok_and(|bytes| {
-            bytes.windows(4).any(|window| window == b"use ") || bytes.windows(6).any(|window| window == b"apart(")
-        })
+    if path.extension().is_some_and(|extension| extension == "wf") {
+        std::fs::read_to_string(path).unwrap_or_default()
+    } else {
+        String::new()
+    }
+}
+
+/// Whether `text` writes a `proof_use`: the word `use` and then a `(`, or a
+/// word followed by `(`, `;` or `times`.
+fn writes_a_use(text: &str) -> bool {
+    let word = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_';
+    let bytes = text.as_bytes();
+    text.match_indices("use").any(|(at, _)| {
+        if at > 0 && word(bytes[at - 1]) {
+            return false;
+        }
+        let rest = &text[at + 3..];
+        let after = rest.trim_start();
+        if after.len() == rest.len() {
+            return false;
+        }
+        if after.starts_with('(') {
+            return true;
+        }
+        let name = after.bytes().take_while(|byte| word(*byte)).count();
+        let tail = after[name..].trim_start();
+        name > 0 && (tail.starts_with('(') || tail.starts_with(';') || tail.starts_with("times"))
+    })
 }
 
 /// A case's id: its file's stem, or its directory's name.
@@ -413,7 +446,8 @@ fn verdict_words(verdict: &Result<Certified, NotPosed>) -> String {
 /// alone; and no case whose ledger target rejects citing PRF-1 or PRF-2
 /// has every certificate it judges holding. A row per certificate gives its
 /// case, function, invariant, the active checker's conclusion, the target
-/// and the new verdict. The active checker reports a local invariant with a
+/// and the new verdict, and a case that writes a step and records no
+/// certificate has one row that says why. The active checker reports a local invariant with a
 /// certificate that does not hold as an undischarged certificate, never as
 /// refuted, so its refusal says nothing a holding certificate contradicts.
 #[test]
@@ -436,6 +470,7 @@ fn every_certificate_is_judged_beside_the_old_checker_and_its_target() {
         );
         let mut verdicts = Vec::new();
         let mut reached = BTreeSet::new();
+        let mut recorded = 0_usize;
         for record in &case.states {
             let summary = match &record.derivation {
                 Ok(summary) => summary,
@@ -459,6 +494,7 @@ fn every_certificate_is_judged_beside_the_old_checker_and_its_target() {
                     verdicts.push(verdict.clone());
                 }
                 rows.insert(format!("{id}\t{}\t{}\t{old}\t{target_words}\t{words}", record.function, row.name));
+                recorded += 1;
             }
         }
         // A certificate whose function has no state is judged as far as it
@@ -484,6 +520,23 @@ fn every_certificate_is_judged_beside_the_old_checker_and_its_target() {
                 verdicts.push(verdict);
             }
             rows.insert(format!("{id}\t-\t{}\t{old}\t{target_words}\t{words}", certificate.name));
+            recorded += 1;
+        }
+        // A source that writes a step and records no certificate has a row
+        // of its own: the active checker refused it first, or its steps are
+        // a separation certificate's.
+        if recorded == 0 {
+            let words = match &case.refusal {
+                Some(_) => "not recorded: the active checker refuses the case before it judges a certificate",
+                None if source_text(&case.case).contains("apart(") => {
+                    "not recorded: a separation certificate, which #476 judges"
+                }
+                None => "not recorded: the active checker accepts the case and records no certificate",
+            };
+            *tally
+                .entry(words.split(':').next().unwrap_or_default().to_owned())
+                .or_default() += 1;
+            rows.insert(format!("{id}\t-\t-\t{old}\t{target_words}\t{words}"));
         }
         if let Some((kind, Some(rule))) = target
             && kind == "reject"

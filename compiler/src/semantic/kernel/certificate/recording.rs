@@ -2,8 +2,9 @@
 //! the compiler's tests: the steps after every local invariant, each step's
 //! comparison or values formed by the relation formation in the local
 //! invariant's environment [PRF-1], the range fact its name's lexical lookup
-//! finds, its multiplicity's resolution, and the name of every type
-//! invariant by its struct, for a named step's type lookup [PRF-2].
+//! finds, the struct its first value's type instantiates, its
+//! multiplicity's resolution, and the name of every type invariant by the
+//! struct that declares it, for a named step's type lookup [PRF-2].
 //!
 //! Recording is off unless a test starts it on its thread; the active
 //! checker then records each certificate before it judges the invariant and
@@ -15,10 +16,9 @@ use std::cell::RefCell;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use super::super::relation::recording::{FormationRecord, Site};
-use super::super::relation::{FormationFailure, Formed, Operand, Read};
+use super::super::relation::{FormationFailure, Formed, Operand, Read, Written};
 use super::{Multiplicity, Named, Premise, Step};
-use crate::NodePath;
-use crate::semantic::model::{CheckedType, NominalId};
+use crate::{DeclarationId, NodePath};
 
 /// One local invariant's certificate, as written.
 #[derive(Clone, Debug)]
@@ -43,14 +43,23 @@ pub(crate) struct WrittenStep {
 /// What a step's premise is, as written.
 #[derive(Clone, Debug)]
 pub(crate) enum WrittenPremise {
-    Comparison(Result<Formed<Read>, FormationFailure>),
+    Comparison {
+        formed: Result<Formed<Read>, FormationFailure>,
+        /// The operator as written and whether both sides are integers.
+        shape: Result<(Written, bool), FormationFailure>,
+    },
     Named {
         name: String,
         values: Result<Vec<Operand>, FormationFailure>,
         /// The node of the range fact the lexical lookup found.
         lexical: Option<NodePath>,
+        /// The struct the first value's type instantiates, where that type
+        /// is a struct's instance [FN-2].
+        first_type: Option<DeclarationId>,
     },
     Retired(Retired),
+    /// A step the recorder could not read, and why: the compiler's gap.
+    Unread(String),
 }
 
 /// A step spelling the active grammar parses and the draft's does not
@@ -65,10 +74,11 @@ pub(crate) enum Retired {
     MultipliedName,
 }
 
-/// One type invariant's name, by the struct that declares it.
+/// One type invariant's name, by the struct that declares it: every
+/// instance of the struct has it [PRF-2].
 #[derive(Clone, Debug)]
 pub(crate) struct TypeInvariantName {
-    pub(crate) nominal: NominalId,
+    pub(crate) declaration: DeclarationId,
     pub(crate) name: String,
     pub(crate) node: NodePath,
 }
@@ -183,7 +193,8 @@ impl Records {
             .map(|step| {
                 let premise = match &step.premise {
                     WrittenPremise::Retired(retired) => return Err(NotPosed::Retired(*retired)),
-                    WrittenPremise::Comparison(formed) => Premise::Comparison {
+                    WrittenPremise::Unread(why) => Premise::Unread(why.clone()),
+                    WrittenPremise::Comparison { formed, shape } => Premise::Comparison {
                         relation: match formed {
                             Ok(Formed::Plain(relation)) => Ok(relation.clone()),
                             Ok(Formed::Forall(_)) => Err(FormationFailure::Malformed {
@@ -191,9 +202,15 @@ impl Records {
                             }),
                             Err(failure) => Err(failure.clone()),
                         },
+                        shape: shape.as_ref().ok().copied(),
                         multiplicity: step.multiplicity.clone(),
                     },
-                    WrittenPremise::Named { name, values, lexical } => Premise::Named(Named {
+                    WrittenPremise::Named {
+                        name,
+                        values,
+                        lexical,
+                        first_type,
+                    } => Premise::Named(Named {
                         name: name.clone(),
                         values: values.clone(),
                         lexical: lexical.as_ref().map(|node| {
@@ -201,7 +218,7 @@ impl Records {
                                 .filter(|formed| matches!(formed, Formed::Forall(_)))
                                 .ok_or_else(|| "the new formation formed no range fact for the name".to_owned())
                         }),
-                        by_type: self.type_lookup(name, values.as_ref().ok(), relations),
+                        by_type: self.type_lookup(name, *first_type, relations),
                     }),
                 };
                 Ok(Step {
@@ -214,20 +231,20 @@ impl Records {
     }
 
     /// The invariant named `name` that the type of the first written value
-    /// declares [PRF-2]; `None` where that type declares none of that name.
+    /// declares, `first_type` being the struct that type instantiates
+    /// [PRF-2]; `None` where it declares none of that name. Every instance
+    /// of a struct declares its invariants, substituted [FN-2].
     pub(crate) fn type_lookup(
         &self,
         name: &str,
-        values: Option<&Vec<Operand>>,
+        first_type: Option<DeclarationId>,
         relations: &[FormationRecord],
     ) -> Option<Result<Formed<Read>, String>> {
-        let Operand::Place(_, CheckedType::Nominal(nominal)) = values?.first()? else {
-            return None;
-        };
+        let first_type = first_type?;
         let declared = self
             .type_invariants
             .iter()
-            .find(|declared| declared.nominal == *nominal && declared.name == name)?;
+            .find(|declared| declared.declaration == first_type && declared.name == name)?;
         Some(
             formed(relations, &[Site::TypeInvariant], &declared.node)
                 .ok_or_else(|| "the new formation formed no invariant for the name".to_owned()),

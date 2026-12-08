@@ -5,29 +5,31 @@
 //! #471's fact sources will, and the test judges a local invariant's
 //! certificate at its point.
 
-use crate::NodePath;
 use crate::ir::{
     IrAnalysisInstruction, IrBlockId, IrFunction, IrInstruction, IrIntegerOperation, IrOperation, IrProof,
 };
 use crate::semantic::kernel::certificate::recording::{
-    NotPosed, Records, Recording as Certificates, Retired, WrittenPremise,
+    NotPosed, Records, Recording as Certificates, Retired, TypeInvariantName, WrittenPremise,
 };
-use crate::semantic::kernel::certificate::rejection::{Alternative, Condition, Disposition, Rejection, Rel6};
+use crate::semantic::kernel::certificate::rejection::{
+    Alternative, Condition, Disposition, Lookup, Rejection, Rel6,
+};
 use crate::semantic::kernel::certificate::{
     self, Multiplicity, Named, Outcome, Premise, STEPS, Step, Target, over_values,
 };
 use crate::semantic::kernel::derive::domain::{Domain, row_domain};
-use crate::semantic::kernel::derive::{Outcome as Derived, Shortcuts, contradictory};
+use crate::semantic::kernel::derive::search::Work;
+use crate::semantic::kernel::derive::{Judgment, Outcome as Derived, Shortcuts, contradictory};
 use crate::semantic::kernel::relation::recording::{FormationRecord, Recording as Relations, Site};
 use crate::semantic::kernel::relation::{
-    Atom, DomainSide, Formed, FormationFailure, Linear, Operand, Read, Refusal, Relation, Root, Sum, Version, Written,
-    compare,
+    Formed, FormationFailure, Linear, Operand, Read, Refusal, Relation, Sum, Written, compare,
 };
-use crate::semantic::kernel::stand_in::{Mode, Sources, walk_with};
+use crate::semantic::kernel::stand_in::{self, Mode, Sources, walk_with};
 use crate::semantic::kernel::state::recording::{KeptForm, Recording};
 use crate::semantic::kernel::state::values::ValueId;
 use crate::semantic::kernel::state::{Point, State};
 use crate::semantic::model::{CheckedType, IntegerType};
+use crate::{DeclarationId, NodePath};
 
 use super::with_semantics;
 
@@ -123,13 +125,10 @@ impl Fixture {
         let Ok(Formed::Plain(relation)) = &record.new else {
             panic!("a plain relation: {:?}", record.new);
         };
-        Target {
-            node: node.clone(),
-            spelling: record.spelling.clone(),
-            goal: over_values(relation, &mut |read| state.value_of(point, read))
-                .expect("a read")
-                .expect("the state names every read"),
-        }
+        let goal = over_values(relation, &mut |read| state.value_of(point, read))
+            .expect("a read")
+            .expect("the state names every read");
+        stand_in::target(&self.relations, node, goal)
     }
 }
 
@@ -301,6 +300,7 @@ fn a_step_that_does_not_form_rejects_before_redundancy() {
                 node: NodePath { components: vec![8, 1] },
                 reason: Refusal::Product,
             }),
+            shape: None,
             multiplicity: None,
         },
     };
@@ -318,6 +318,19 @@ fn a_step_that_does_not_form_rejects_before_redundancy() {
         payload.repair.iter().map(Alternative::kind).collect::<Vec<_>>(),
         vec!["form-step", "delete-step"]
     );
+    // A step the recorder could not read is the compiler's gap: the
+    // certificate is judged unsupported, never redundant or holding.
+    let unread = Step {
+        node: NodePath { components: vec![8] },
+        spelling: "use m times (j < n);".to_owned(),
+        premise: Premise::Unread("its multiplicity does not resolve".to_owned()),
+    };
+    let mut steps = fixture.certificates.steps(&node, &fixture.relations).expect("the steps are posed");
+    steps.push(unread.clone());
+    let stateless = certificate::form(&steps);
+    assert!(matches!(stateless, Some(Outcome::Unsupported(_))), "{stateless:?}");
+    let (outcome, _) = fixture.judge("fits", |steps| steps.push(unread));
+    assert_eq!(Some(outcome), stateless);
 }
 
 /// [PRF-1, PRF-2] a named step whose name one lookup finds at the count its
@@ -338,42 +351,71 @@ fn a_named_step_whose_lookups_pass_stops_after_the_count() {
     assert_eq!(prf1(&outcome).condition, Condition::Count { steps: STEPS + 1 });
 }
 
-/// [PRF-2, INV-2] the type lookup finds a name only among the invariants the
-/// first written value's type declares: a part's invariant is not found on
-/// the whole, nor the whole's on the part, and a first value that is no
-/// place finds none.
+/// [PRF-2, INV-2, FN-2] the type lookup finds a name only among the
+/// invariants the struct of the first written value's type declares: a
+/// part's invariant is not found on the whole, nor the whole's on the part,
+/// and a first value of no struct's type finds none; a value of a generic
+/// struct's instance, `Pair<u64>`, finds what `Pair<T>` declares.
 #[test]
 fn the_type_lookup_reads_the_first_value_s_type() {
     let items = "struct Part {\n  value: u64;\n  invariant part_ok(part): part.value <= 10_u64;\n}\n\nstruct Whole {\n  part: Part;\n  count: u64;\n  invariant whole_ok(whole): whole.count <= 5_u64;\n}\n\nfn inner(whole: Whole) -> r: u64 pure {\n  return whole.count;\n}\n\nfn other(part: Part) -> r: u64 pure {\n  return part.value;\n}\n";
     let fixture = fixture(items, "inner");
-    let nominal = |name: &str| {
+    let declaration = |name: &str| {
         fixture
             .certificates
             .type_invariants
             .iter()
             .find(|declared| declared.name == name)
-            .map(|declared| declared.nominal)
+            .map(|declared| declared.declaration)
             .unwrap_or_else(|| panic!("{name} is recorded"))
     };
-    let place = |name: &str| {
-        Operand::Place(
-            Read {
-                root: Root::Parameter(0),
-                steps: Vec::new(),
-                version: Version::Entry,
-                domain: DomainSide::ProvedBefore,
-            },
-            CheckedType::Nominal(nominal(name)),
-        )
+    let lookup = |name: &str, first: Option<DeclarationId>| fixture.certificates.type_lookup(name, first, &fixture.relations);
+    let (part, whole) = (declaration("part_ok"), declaration("whole_ok"));
+    assert!(matches!(lookup("part_ok", Some(part)), Some(Ok(_))), "{:?}", lookup("part_ok", Some(part)));
+    assert!(matches!(lookup("whole_ok", Some(whole)), Some(Ok(_))), "{:?}", lookup("whole_ok", Some(whole)));
+    assert_eq!(lookup("part_ok", Some(whole)), None, "a part's invariant on the whole");
+    assert_eq!(lookup("whole_ok", Some(part)), None, "the whole's invariant on its part");
+    assert_eq!(lookup("part_ok", None), None, "a first value of no struct's type");
+    // Two instances of one generic struct record that struct, whatever
+    // their substitutions. The active specification lets no generic struct
+    // declare an invariant [TYPE-11], so the struct's invariant `valid` is
+    // added to the records as the draft's would declare it, and the step
+    // `use valid(a, 0_u64);` at a `Pair<u64>` then finds it by both lookups,
+    // `valid` being a range requirement in scope too.
+    let source = format!("{GENERIC_PAIR}{MAIN}");
+    let relations = Relations::start();
+    let certificates = Certificates::start();
+    with_semantics(source.as_bytes(), |_| ());
+    let mut certificates = certificates.finish();
+    let relations = relations.finish();
+    let written = certificates.certificates.first().expect("the certificate is recorded").clone();
+    let first_types = written
+        .steps
+        .iter()
+        .map(|step| match &step.premise {
+            WrittenPremise::Named { first_type, .. } => *first_type,
+            other => panic!("a named step: {other:?}"),
+        })
+        .collect::<Vec<_>>();
+    let [Some(pair), other] = first_types.as_slice() else {
+        panic!("two named steps at a struct's instance: {first_types:?}");
     };
-    let lookup = |name: &str, first: Operand| fixture.certificates.type_lookup(name, Some(&vec![first]), &fixture.relations);
-    assert!(matches!(lookup("part_ok", place("part_ok")), Some(Ok(_))), "{:?}", lookup("part_ok", place("part_ok")));
-    assert!(matches!(lookup("whole_ok", place("whole_ok")), Some(Ok(_))), "{:?}", lookup("whole_ok", place("whole_ok")));
-    assert_eq!(lookup("part_ok", place("whole_ok")), None, "a part's invariant on the whole");
-    assert_eq!(lookup("whole_ok", place("part_ok")), None, "the whole's invariant on its part");
-    let integer = Operand::Integer(Linear::constant(0), CheckedType::Integer(IntegerType::U64));
-    assert_eq!(lookup("part_ok", integer), None, "a first value that is no place");
+    assert_eq!(Some(*pair), *other, "`Pair<u64>` and `Pair<u32>` instantiate one struct");
+    certificates.type_invariants.push(TypeInvariantName {
+        declaration: *pair,
+        name: "valid".to_owned(),
+        node: written.invariant.clone(),
+    });
+    let steps = certificates.steps(&written.invariant, &relations).expect("the steps are posed");
+    let Some(Outcome::Rejected(Rejection::Prf2(payload))) = certificate::form(&steps) else {
+        panic!("PRF-2 for a name both lookups find: {:?}", certificate::form(&steps));
+    };
+    assert_eq!(payload.found_by, vec![Lookup::Lexical, Lookup::Type]);
 }
+
+/// A generic struct, two of its instances, and steps named as the
+/// function's range requirement at a value of each.
+const GENERIC_PAIR: &str = "struct Pair<T: copy> {\n  item: T;\n  left: u64;\n}\n\nfn inner(a: Pair<u64>, b: Pair<u32>, targets: &Array<u64, 4>) -> r: u64 reads(targets) contract {\n  requires forall valid(j in 0_u64..4_u64): targets^[j] < 4_u64;\n} {\n  let t = targets^[0_u64];\n  invariant bounded: t < 4_u64 {\n    use valid(a, 0_u64);\n    use valid(b, 0_u64);\n  }\n  return t;\n}\n";
 
 /// [PRF-1] two steps that state one comparison as DER-1 writes it reject at
 /// the later, whatever their spellings: `j < n` and `n > j` (F3).
@@ -478,24 +520,34 @@ fn a_multiplicity_is_unsigned() {
     assert!(matches!(prf1(&outcome).condition, Condition::Multiplicity { .. }), "{outcome:?}");
     let (outcome, _) = fixture.judge("fits", |steps| comparison(steps, refused()));
     assert_eq!(prf1(&outcome).condition, Condition::Formation);
+    // A scaled `!=` is judged as written, though its comparison forms as a
+    // constant; so is a comparison of sides that are not integers.
+    for written in ["use n times (p != p);", "use n times (1_u64 != 2_u64);"] {
+        let outcome = verdict(&scaled(&format!("    {written}\n    use (j < n);\n")));
+        let payload = prf1(&outcome);
+        assert_eq!(
+            payload.condition,
+            Condition::Multiplicity {
+                reason: "a multiplied step's comparison is not one of `<`, `<=`, `==`, `>=` and `>`"
+            },
+            "{written}"
+        );
+        assert_eq!(payload.step.as_deref(), Some(written));
+        assert_eq!(
+            payload.repair.iter().map(Alternative::kind).collect::<Vec<_>>(),
+            vec!["delete-step"]
+        );
+    }
     let (outcome, _) = fixture.judge("fits", |steps| {
-        let Premise::Comparison {
-            relation: Ok(Relation::Atom(Atom::Compare(atom))),
-            ..
-        } = &steps[0].premise
-        else {
-            panic!("`p < k` forms as one comparison: {:?}", steps[0].premise);
-        };
-        let [(left, _), (right, _)] = atom.terms() else {
-            panic!("`p < k` reads two values: {atom:?}");
-        };
-        let unequal = compare(&Sum::term(left.clone()), Written::NotEqual, &Sum::term(right.clone()));
-        comparison(steps, Ok(unequal.expect("within i128")));
+        if let Premise::Comparison { shape, .. } = &mut steps[0].premise {
+            *shape = Some((Written::Equal, false));
+        }
     });
-    assert!(matches!(prf1(&outcome).condition, Condition::Multiplicity { .. }), "{outcome:?}");
     assert_eq!(
-        prf1(&outcome).repair.iter().map(Alternative::kind).collect::<Vec<_>>(),
-        vec!["delete-step"]
+        prf1(&outcome).condition,
+        Condition::Multiplicity {
+            reason: "a multiplied step compares values that are not integers"
+        }
     );
 }
 
@@ -546,7 +598,7 @@ fn a_step_s_comparison_forms_as_an_invariant() {
     let (_, fits) = invariant_point(&fixture.kept.form, "fits");
     let (_, less) = invariant_point(&fixture.kept.form, "less");
     let written = fixture.certificates.certificate(&fits).expect("recorded");
-    let WrittenPremise::Comparison(Ok(step)) = &written.steps[1].premise else {
+    let WrittenPremise::Comparison { formed: Ok(step), .. } = &written.steps[1].premise else {
         panic!("a comparison step: {:?}", written.steps[1].premise);
     };
     let invariant = fixture
@@ -605,6 +657,67 @@ fn the_exact_multiplication_s_domain_is_its_four_corners() {
         vec![Domain::Derived, Domain::NotDerived, Domain::NotDerived, Domain::Derived],
         "a * b fits, a * c leaves i64, a * r0(b) spans i64, 3 * u is linear"
     );
+}
+
+/// [REL-6] the first atom not derived is the first part of the residual,
+/// spelled as that part of the target is written: the second part where it
+/// alone is left or comes first, never a part that is proved; the whole
+/// target where the residual is the goal.
+#[test]
+fn the_first_atom_not_derived_is_the_residual_s_first_part() {
+    let equal = |left: u32, right: u32| {
+        compare(&Sum::term(ValueId(left)), Written::Equal, &Sum::term(ValueId(right))).expect("within i128")
+    };
+    let parts = vec![equal(0, 1), equal(2, 3), equal(4, 5)];
+    let target = Target {
+        node: NodePath { components: vec![7] },
+        spelling: "band(band(a == b, c == d), e == f)".to_owned(),
+        parts: vec!["a == b".to_owned(), "c == d".to_owned(), "e == f".to_owned()],
+        goal: Relation::And(parts.clone()),
+    };
+    let open = |residual: Vec<Relation<ValueId>>| Judgment {
+        outcome: Derived::Open { undecided: Vec::new() },
+        residual,
+        work: Work::default(),
+    };
+    let first = |target: &Target, residual: Vec<Relation<ValueId>>| Rel6::of(target, "same", &open(residual)).first_atom;
+    assert_eq!(first(&target, vec![parts[1].clone()]), "c == d");
+    assert_eq!(first(&target, vec![parts[1].clone(), parts[2].clone()]), "c == d");
+    assert_eq!(first(&target, vec![parts[2].clone()]), "e == f");
+    let whole = Target {
+        spelling: "j < n".to_owned(),
+        parts: vec!["j < n".to_owned()],
+        goal: parts[0].clone(),
+        ..target.clone()
+    };
+    assert_eq!(first(&whole, vec![parts[0].clone()]), "j < n");
+}
+
+/// [DIAG-1, PRF-1] an open step's residual names, after the step, each join
+/// whose choice the derivation left undecided, described in words between
+/// marks, a join having no source spelling: `x == n` is open where `x` is
+/// 1 or 2 by the arm a branch's join was reached by, and neither arm's
+/// probing refutes `x != n`.
+#[test]
+fn an_open_step_s_residual_names_its_undecided_joins() {
+    let items = "fn pick(n: u64) -> r: u64 pure {\n  let x = if n < 10_u64 {\n    give 1_u64;\n  } else {\n    give 2_u64;\n  }\n  invariant one: x == n {\n    use (x == n);\n  }\n  return x;\n}\n";
+    let fixture = fixture(items, "pick");
+    let (outcome, _) = fixture.judge("one", |_| ());
+    let payload = prf1(&outcome);
+    assert_eq!(payload.condition, Condition::Derivation, "{outcome:?}");
+    let derivation = payload.derivation.as_ref().expect("a derivation");
+    assert_eq!(derivation.disposition, Disposition::Unproved);
+    assert_eq!(
+        derivation.residual,
+        vec![
+            "use (x == n);".to_owned(),
+            "\u{ab}the join where 2 paths of a branch meet, its choice undecided\u{bb}".to_owned()
+        ]
+    );
+    let Outcome::Rejected(rejection) = &outcome else {
+        panic!("a rejection: {outcome:?}");
+    };
+    assert!(!rejection.render().contains('?'), "{}", rejection.render());
 }
 
 /// [DIAG-5] every rejection of a certificate carries a repair, and each

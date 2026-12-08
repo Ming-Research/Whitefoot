@@ -9,9 +9,9 @@
 //! PRF-1's order, or the target not derived with the steps, which the place
 //! that owes the target rejects with its own rule [REL-6, PAR-3]. [`form`]
 //! judges, with no state, what comes first in that order: each step's
-//! formation and multiplicity and a named step's lookups. A separation
-//! certificate's pair obligation [PAR-3] is judged through the same entries
-//! by the parallel permission's block.
+//! formation and multiplicity and a named step's lookups. Neither entry
+//! depends on which place owes the target; a local invariant is the one
+//! caller today.
 //!
 //! A named step's instance is not formed: it is derived over the range fact
 //! or type invariant it names as a fact of the state, which the new state
@@ -52,6 +52,11 @@ pub(crate) struct Target {
     pub(crate) node: NodePath,
     /// The target as written.
     pub(crate) spelling: String,
+    /// Each part of `goal`'s conjunction as written, in order: the one
+    /// spelling where the goal is one part. The place that owes the target
+    /// spells them, as the rejection names the first part not derived
+    /// [REL-6].
+    pub(crate) parts: Vec<String>,
     pub(crate) goal: Relation<ValueId>,
 }
 
@@ -70,10 +75,16 @@ pub(crate) enum Premise {
     /// A comparison in parentheses, with the multiplicity written before it.
     Comparison {
         relation: Result<Relation<Read>, FormationFailure>,
+        /// The operator as written and whether both sides are integers;
+        /// none where the sides do not form.
+        shape: Option<(Written, bool)>,
         multiplicity: Option<Multiplicity>,
     },
     /// A name applied to values [PRF-2].
     Named(Named),
+    /// A step the recorder could not read, and why: the compiler's gap,
+    /// judged as unsupported.
+    Unread(String),
 }
 
 /// A named step and what each lookup found of its name [PRF-2].
@@ -188,7 +199,11 @@ fn shapes(steps: &[Step]) -> Result<Vec<Shape<'_>>, Fault> {
     steps
         .iter()
         .map(|step| match &step.premise {
-            Premise::Comparison { relation, multiplicity } => {
+            Premise::Comparison {
+                relation,
+                shape,
+                multiplicity,
+            } => {
                 // The multiplicity is written before its comparison, so its
                 // failure comes first in source order [PRF-1].
                 if let Some(multiplicity) = multiplicity {
@@ -196,7 +211,7 @@ fn shapes(steps: &[Step]) -> Result<Vec<Shape<'_>>, Fault> {
                 }
                 let relation = formation(step, relation.as_ref())?;
                 if multiplicity.is_some() {
-                    scalable(step, relation)?;
+                    scalable(step, *shape)?;
                 }
                 Ok(Shape::Comparison {
                     relation,
@@ -207,6 +222,7 @@ fn shapes(steps: &[Step]) -> Result<Vec<Shape<'_>>, Fault> {
                 lookup(step, named)?;
                 Ok(Shape::Named)
             }
+            Premise::Unread(why) => Err(Fault::Unsupported(format!("the step {} is not read: {why}", step.spelling))),
         })
         .collect()
 }
@@ -284,7 +300,7 @@ pub(crate) fn judge(state: &mut State<'_>, point: Point, target: &Target, steps:
     for (step, written) in formed.iter().zip(steps) {
         let judgment = derive_one(state, point, &step.derived)?;
         if judgment.outcome != Derived::Proved {
-            return Ok(rejected(step_not_derived(written, &judgment)));
+            return Ok(rejected(step_not_derived(state, written, &judgment)));
         }
         let relation = match &step.multiplied {
             None => step.derived.clone(),
@@ -324,7 +340,10 @@ fn rejected(payload: Prf1) -> Outcome {
 /// The rejection of a step the derivation does not derive in the entering
 /// state: a refuted step is replaced or deleted, never proved; an unproved
 /// one is established first; one over a ceiling is made smaller [DIAG-1].
-fn step_not_derived(step: &Step, judgment: &Judgment) -> Prf1 {
+/// An open step's residual names, after the step, each join whose choice
+/// the derivation left undecided, described in words: a join has no source
+/// spelling.
+fn step_not_derived(state: &State<'_>, step: &Step, judgment: &Judgment) -> Prf1 {
     let (disposition, repair) = match &judgment.outcome {
         Derived::Refuted => (
             Disposition::Refuted,
@@ -345,6 +364,14 @@ fn step_not_derived(step: &Step, judgment: &Judgment) -> Prf1 {
             },
         ),
     };
+    let mut residual = if judgment.residual.is_empty() {
+        Vec::new()
+    } else {
+        vec![step.spelling.clone()]
+    };
+    if let Derived::Open { undecided } = &judgment.outcome {
+        residual.extend(undecided.iter().map(|join| undecided_join(state, *join)));
+    }
     Prf1 {
         node: step.node.clone(),
         step: Some(step.spelling.clone()),
@@ -352,13 +379,20 @@ fn step_not_derived(step: &Step, judgment: &Judgment) -> Prf1 {
         derivation: Some(Derivation {
             goal: step.spelling.clone(),
             disposition,
-            residual: if judgment.residual.is_empty() {
-                Vec::new()
-            } else {
-                vec![step.spelling.clone()]
-            },
+            residual,
         }),
         repair: vec![repair],
+    }
+}
+
+/// A join the derivation left undecided, in words between marks [DIAG-1]:
+/// a loop's header, or where the paths of a branch meet.
+fn undecided_join(state: &State<'_>, join: IrBlockId) -> String {
+    let paths = state.arm_sources(join).len();
+    if state.is_header(join) {
+        format!("\u{ab}the join at a loop's header of its {paths} entering paths, its choice undecided\u{bb}")
+    } else {
+        format!("\u{ab}the join where {paths} paths of a branch meet, its choice undecided\u{bb}")
     }
 }
 
@@ -432,24 +466,25 @@ fn admitted(step: &Step, multiplicity: &Multiplicity) -> Result<(), Fault> {
     }
 }
 
-/// Whether a multiplied step's formed comparison is one of `<`, `<=`, `==`,
-/// `>=` and `>` [PRF-1]; the multiplicity's group of conditions, judged
-/// once the comparison forms.
-fn scalable(step: &Step, relation: &Relation<Read>) -> Result<(), Fault> {
-    let comparison = match relation {
-        Relation::True | Relation::False => true,
-        Relation::Atom(Atom::Compare(atom)) => atom.op() != CompareOp::Ne,
-        _ => false,
+/// Whether a multiplied step's comparison, as written, is one of `<`,
+/// `<=`, `==`, `>=` and `>` between integers [PRF-1]; the multiplicity's
+/// group of conditions, judged once the comparison forms.
+fn scalable(step: &Step, shape: Option<(Written, bool)>) -> Result<(), Fault> {
+    let reason = match shape {
+        Some((written, true)) if written != Written::NotEqual => return Ok(()),
+        Some((Written::NotEqual, _)) => "a multiplied step's comparison is not one of `<`, `<=`, `==`, `>=` and `>`",
+        Some(_) => "a multiplied step compares values that are not integers",
+        None => {
+            return Err(Fault::Unsupported(format!(
+                "the sides of the step {} do not form",
+                step.spelling
+            )));
+        }
     };
-    if comparison {
-        return Ok(());
-    }
     Err(Fault::Rejected(Box::new(Rejection::Prf1(Prf1 {
         node: step.node.clone(),
         step: Some(step.spelling.clone()),
-        condition: Condition::Multiplicity {
-            reason: "a multiplied step's comparison is not one of `<`, `<=`, `==`, `>=` and `>`",
-        },
+        condition: Condition::Multiplicity { reason },
         derivation: None,
         repair: vec![Alternative::DeleteStep {
             step: step.spelling.clone(),
