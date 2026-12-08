@@ -1171,27 +1171,44 @@ fn a_let_left_unread_is_listed_when_the_round_deletes_an_unread_let_of_its_spell
     assert_eq!(outcome.unread, Some(vec!["lets.wf: a".to_owned()]));
 }
 
-/// Temporary: the judgments of the two cases the research record misses,
-/// the source their repairs give carried out until nothing redundant is
-/// left, and both checkers' judgment of each pair as written.
+/// Temporary: the judgments of every case of the ready lines, the source
+/// their repairs give carried out until nothing redundant is left beside the
+/// pair as written, and both checkers' judgment of each pair.
 #[test]
-fn temporary_the_two_cases_the_record_misses() {
+fn temporary_the_ready_lines_after_the_join_revision() {
+    let next = |id: &str| {
+        std::fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("../tests/conformance/next/cases/{id}.wf")))
+            .unwrap_or_else(|_| panic!("{id} reads"))
+    };
     let mut report = Vec::new();
-    for id in ["own1-pos-structural-copy-aggregates", "ref1-pos-index-captured-at-formation"] {
+    for (id, pair) in [
+        ("const2-pos-whole-array-copy-patch", "const2-pos-whole-array-copy-patch-test-deleted"),
+        ("const2-pos-whole-struct-copy", "const2-pos-whole-struct-copy-test-deleted"),
+        ("ent2-pos-array-length-survives-root-replace", "ent2-pos-array-length-survives-root-replace-test-deleted"),
+        ("op4-pos-nested-run-places", "op4-pos-nested-run-places-test-deleted"),
+        ("own1-pos-explicit-consumers", "own1-pos-explicit-consumers-test-deleted"),
+        ("own1-pos-structural-copy-aggregates", "own1-pos-structural-copy-aggregates-test-deleted"),
+        ("prov6-pos-copy-destructuring-nested-array", "prov6-pos-copy-destructuring-nested-array-test-deleted"),
+        ("ref1-pos-index-captured-at-formation", "ref1-pos-index-captured-at-formation-test-deleted"),
+        ("ref2-pos-content-write-keeps-validity", "ref2-pos-content-write-keeps-validity-test-deleted"),
+        ("ref4-pos-range-reference-and-reslice", "ref4-pos-range-reference-and-reslice-test-deleted"),
+        ("set1-pos-a-run-element-is-a-set-target", "set1-pos-a-run-element-is-a-set-target-test-deleted"),
+        ("set2-pos-a-run-element-is-a-replace-target", "set2-pos-a-run-element-is-a-replace-target-test-deleted"),
+        ("set2-pos-affine-field-replace", "set2-pos-affine-field-replace-test-deleted"),
+        ("type5-pos-measure-named-source-fields", "type5-pos-measure-named-source-fields-test-deleted"),
+        ("view2-pos-a-view-over-a-run", "view2-pos-a-view-over-a-run-test-deleted"),
+        ("op5-pos-redundant-comparison-transport", "op5-pos-redundant-same-value-test-deleted"),
+    ] {
         let name = format!("{id}.wf");
         let mut bytes = case(id);
-        for round in 0..4 {
+        let mut rounds = 0;
+        loop {
             let inputs = [SourceInput::new(&name, &bytes)];
             let judged = judge_unit(|| {
                 let _ = program(&inputs);
             })
             .expect("the states form");
-            if judged.redundant.is_empty() {
-                report.push(format!(
-                    "{id}: after {round} rounds: active {:?}; {judged:?}\n{}",
-                    program(&inputs).err().map(|failure| failure.to_string()),
-                    text(&bytes)
-                ));
+            if judged.redundant.is_empty() || rounds == 4 {
                 break;
             }
             let unit = checker_unit(&inputs);
@@ -1200,7 +1217,7 @@ fn temporary_the_two_cases_the_record_misses() {
             for (function, found) in &judged.redundant {
                 let site = span_of(&view, &found.site);
                 report.push(format!(
-                    "{id} round {round}: {function}: `{}` {:?} by {:?}",
+                    "{id} round {rounds}: {function}: `{}` {:?} by {:?}",
                     spelled(&inputs, site),
                     found.decided,
                     found.deciding_facts
@@ -1209,25 +1226,28 @@ fn temporary_the_two_cases_the_record_misses() {
             }
             let applied = apply(&inputs, &repairs, Carried::Whole, limits()).expect("the repairs apply");
             bytes = applied.sources[0].clone();
+            rounds += 1;
         }
-    }
-    for id in [
-        "own1-pos-structural-copy-aggregates-test-deleted",
-        "ref1-pos-index-captured-at-formation-test-deleted",
-    ] {
-        let bytes = std::fs::read(
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("../tests/conformance/next/cases/{id}.wf")),
-        )
-        .expect("the pair reads");
-        let name = format!("{id}.wf");
-        let inputs = [SourceInput::new(&name, &bytes)];
+        let written = next(pair);
+        if written == bytes {
+            report.push(format!("{id}: {rounds} rounds give the pair as written"));
+        } else {
+            report.push(format!("{id}: {rounds} rounds give another source than the pair:\n{}", text(&bytes)));
+        }
+        let pair_name = format!("{pair}.wf");
+        let inputs = [SourceInput::new(&pair_name, &written)];
         let judged = judge_unit(|| {
             let _ = program(&inputs);
         })
         .expect("the states form");
         report.push(format!(
-            "pair {id}: active {:?}; {judged:?}",
-            program(&inputs).err().map(|failure| failure.to_string())
+            "pair {pair}: active {:?}; redundant {}, unproved {:?}, unposed {}, stopped {:?}, contradictory {:?}",
+            program(&inputs).err().map(|failure| failure.to_string()),
+            judged.redundant.len(),
+            judged.unproved,
+            judged.unposed,
+            judged.stopped,
+            judged.contradictory_successes
         ));
     }
     panic!("{}", report.join("\n"));
