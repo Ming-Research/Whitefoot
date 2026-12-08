@@ -290,14 +290,36 @@ def headerInvariant (n : Tree) : Option HeaderInvariant :=
   | [_, c] => (rangeClause c).map HeaderInvariant.range
   | _ => none
 
-/-- An `invariant_stmt`: its name, its relation and the steps of its
-certificate as written. -/
+/-- A `proof_use`, one step of a certificate: a name applied to atoms, a
+comparison of two `affine_expr`s in parentheses by its `compare_op`, or a
+multiplicity, `times` and such a comparison. -/
+def proofUse (n : Tree) : Option ProofUse :=
+  let fuel := fuelOf n
+  let comparison (e op f : Tree) : Option (Cmp × Term × Term) :=
+    match affineExpr fuel e, cmpOf (text op), affineExpr fuel f with
+    | some a, some c, some b => some (c, a, b)
+    | _, _, _ => none
+  match n.kids with
+  | [_, .leaf x, _, al, _, _] =>
+    if al.prod == "atom_list" then
+      (atoms fuel (al.kids.filter (·.prod == "atom"))).map (ProofUse.named x.text)
+    else none
+  | [_, _, e, op, f, _, _] => (comparison e op f).map fun (c, a, b) => ProofUse.cmp c a b
+  | [_, .leaf m, .leaf t, _, e, op, f, _, _] =>
+    if t.text == "times" then (comparison e op f).map fun (c, a, b) => ProofUse.scaled m.text c a b
+    else none
+  | _ => none
+
+/-- An `invariant_stmt`: its name, its relation and the `proof_use` steps of
+its certificate, in source order. -/
 def localInvariant (n : Tree) : Option LocalInvariant :=
   match n.kids with
   | _ :: .leaf x :: _ :: r :: rest =>
     let uses := rest.filter (·.prod == "proof_use")
-    (relation (fuelOf r) r).map fun rel =>
-      { name := x.text, rel, certificate := if uses.isEmpty then none else some (uses.map text) }
+    match relation (fuelOf r) r, uses.mapM proofUse with
+    | some rel, some steps =>
+      some { name := x.text, rel, certificate := if uses.isEmpty then none else some steps }
+    | _, _ => none
   | _ => none
 
 /-- A `type_invariant`: a named relation over its binder, or a range clause
