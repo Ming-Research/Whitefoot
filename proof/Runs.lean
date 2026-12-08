@@ -653,6 +653,8 @@ structure Watch where
   failures : Array String := #[]
   /-- The state monitor's record. -/
   cover : Cover := {}
+  /-- Timing probe: whether the state monitor runs. -/
+  states : Bool := true
 
 /-- A held value, as a report shows it. -/
 def showHeld : Held → String
@@ -746,6 +748,7 @@ def returnValue (c : Case) (st : Kernel.Strand WPt) (f : Kernel.Frame WPt) (stor
 /-- The state monitor's record after an arrival. -/
 def Watch.arrive (w : Watch) (c : Case) (act : ActId) (src : Option Fixture.Pt) (dst : Fixture.Pt)
     (truth : Unit → Option Bool) (result : Option Held) (store : Store) : Watch :=
+  if !w.states then w else
   let entry := (List.lookup act w.entries).getD store
   { w with cover := arriveAt c w.cover act src dst truth result store entry }
 
@@ -804,9 +807,9 @@ def watchFrom (c : Case) : Nat → Machine WPt → Watch → Outcome WPt × Watc
 
 /-- Run a case with the monitor: the entry's requirements and what the walk
 to its first point passes are owed at the start. -/
-def watchRun (c : Case) : Outcome WPt × Watch :=
+def watchRun (c : Case) (states : Bool := true) : Outcome WPt × Watch :=
   let m := Machine.start (Watched.mk c.program) false
-  let w : Watch := { evaluated := Array.replicate c.count false, instances := Array.replicate c.count 0 }
+  let w : Watch := { evaluated := Array.replicate c.count false, instances := Array.replicate c.count 0, states }
   let w := match topFrame m with
     | some f =>
       let w := { w with entries := [(f.act, m.store)] }
@@ -918,6 +921,9 @@ def main : IO UInt32 := do
   let mut again := 0
   let mut contents : List (String × Nat) := []
   let mut facts : List (Source × Nat) := []
+  let tStart ← IO.monoMsNow
+  let mut perCase : Array (String × Nat) := #[]
+  let mut progs : Array (String × Whitefoot.Program) := #[]
   for line in manifest.splitOn "\n" do
     if line.toList.all Char.isWhitespace || line.startsWith "#" then continue
     let json ← match Lean.Json.parse line with
@@ -933,6 +939,8 @@ def main : IO UInt32 := do
     match Whitefoot.parseProgram src with
     | .error _ => problems := problems.push s!"{id} ({kind}): the older model's parser does not read it"
     | .ok p =>
+      let tc ← IO.monoMsNow
+      progs := progs.push (id, p)
       let c := Case.of p
       for (_, os) in c.rels do
         for o in os do
@@ -943,6 +951,7 @@ def main : IO UInt32 := do
       let (o, w) := watchRun c
       let o := Ending.of o
       arrivals := arrivals + w.cover.arrivals
+      perCase := perCase.push (id, (← IO.monoMsNow) - tc + 0 * w.cover.arrivals)
       again := again + w.cover.again
       contents := addCounts contents w.cover.contents
       facts := addCounts facts w.cover.facts
@@ -967,6 +976,15 @@ def main : IO UInt32 := do
         acceptCases := acceptCases + 1
         if o.stuck then problems := problems.push s!"{id} (accept): {o.text}"
         else accepted := accepted + 1
+  let tCases ← IO.monoMsNow
+  let mut off : Array (String × Nat) := #[]
+  let mut sink := 0
+  for (id, p) in progs do
+    let tc ← IO.monoMsNow
+    let (o, w) := watchRun (Case.of p) false
+    sink := sink + w.instances.size + (if (Ending.of o).stuck then 1 else 0)
+    off := off.push (id, (← IO.monoMsNow) - tc)
+  let tOff ← IO.monoMsNow
   IO.println (s!"runs: {ran} of {runCases} run cases end with their expected exit status; " ++
     s!"{accepted} of {acceptCases} accept cases reach no stuck stop")
   let mut never : Array String := #[]
@@ -1028,6 +1046,11 @@ def main : IO UInt32 := do
     ", ".intercalate (Source.all.map fun k => s!"{k.text} {(facts.lookup k).getD 0}"))
   if arrivals == again then
     problems := problems.push "the state monitor decided STATE-1 at no arrival"
+  let tEnd ← IO.monoMsNow
+  let slow := (perCase.qsort fun a b => a.2 > b.2).toList.take 6
+  problems := problems.push s!"TIMING cases with states {tCases - tStart} ms, cases without states {tOff - tCases} ms, rest {tEnd - tOff} ms, sink {sink}"
+  for (id, ms) in slow do
+    problems := problems.push s!"TIMING {id}: with {ms} ms, without {(off.toList.lookup id).getD 0} ms"
   if problems.isEmpty then
     return 0
   for p in problems do
