@@ -42,8 +42,9 @@ use crate::resolution::{DeclarationRole, ResolvedTarget};
 use crate::semantic::kernel::redundancy::{Deletion, Repair};
 use crate::syntax::NodeId;
 use crate::syntax::grammar::Production;
+use crate::syntax::terminal::TerminalPredicate;
 use crate::syntax::views::{ConditionalAlternative, SyntaxView};
-use crate::{ResolutionOutcome, RuleSet, SourceBundle, SourceInput, resolve};
+use crate::{ResolutionOutcome, RuleSet, SourceBundle, SourceInput, SyntaxCoordinate, resolve};
 
 /// The bytes `start..end` of the input whose ordinal is `source`.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -93,6 +94,10 @@ pub(crate) struct Applied {
     /// Each decided value `if` no deletion could resolve, as
     /// `path: if condition`.
     pub(crate) undeleted: Vec<String>,
+    /// The bytes of the inputs the edits made delete outright, not carried
+    /// into what replaces them: a deleted test's condition and dead branch,
+    /// a certificate's steps, a row entry, an unreachable statement.
+    pub(crate) removed: Vec<Span>,
 }
 
 /// Which deletions [`apply`] makes.
@@ -140,7 +145,6 @@ pub(crate) fn delete_redundant(
         if judgment.redundant.is_empty() {
             return Ok(outcome);
         }
-        let before = unread_lets(&current, limits);
         let applied = apply(&current, &judgment.redundant, Carried::Deletion, limits)?;
         for test in applied.undeleted {
             if !outcome.undeleted.contains(&test) {
@@ -154,18 +158,9 @@ pub(crate) fn delete_redundant(
             }
             return Ok(outcome);
         }
-        let after = unread_lets(&with_bytes(inputs, &next), limits);
-        outcome.unread = match (outcome.unread, before, after) {
-            (Some(mut listed), Some(before), Some(after)) => {
-                let mut before = before;
-                for name in after {
-                    match before.iter().position(|known| *known == name) {
-                        Some(position) => {
-                            before.remove(position);
-                        }
-                        None => listed.push(name),
-                    }
-                }
+        outcome.unread = match (outcome.unread, left_unread(&current, &applied.removed, limits)) {
+            (Some(mut listed), Some(found)) => {
+                listed.extend(found);
                 Some(listed)
             }
             _ => None,
@@ -188,11 +183,54 @@ fn defect(message: &str) -> CompilationFailure {
     CompilationFailure::new(CompilationStage::CanonicalSource, CompilationFailureKind::Compiler, message)
 }
 
-/// One replacement of the bytes `start..end` of a source.
+/// One replacement of the bytes `start..end` of a source by `text`, with
+/// the ranges of those bytes that `text` does not carry.
 struct Edit {
     start: usize,
     end: usize,
     text: Vec<u8>,
+    removed: Vec<(usize, usize)>,
+}
+
+impl Edit {
+    /// An edit whose `text` carries none of the bytes it replaces.
+    fn whole(start: usize, end: usize, text: Vec<u8>) -> Self {
+        Self {
+            start,
+            end,
+            text,
+            removed: vec![(start, end)],
+        }
+    }
+
+    /// An edit of `start..end` whose `text` carries the ranges `kept` of
+    /// it, all other bytes of `removed_within` removed.
+    fn keeping(
+        start: usize,
+        end: usize,
+        text: Vec<u8>,
+        removed_within: (usize, usize),
+        mut kept: Vec<(usize, usize)>,
+    ) -> Self {
+        kept.sort_unstable();
+        let mut removed = Vec::new();
+        let mut from = removed_within.0;
+        for (kept_start, kept_end) in kept {
+            if from < kept_start {
+                removed.push((from, kept_start));
+            }
+            from = from.max(kept_end);
+        }
+        if from < removed_within.1 {
+            removed.push((from, removed_within.1));
+        }
+        Self {
+            start,
+            end,
+            text,
+            removed,
+        }
+    }
 }
 
 /// Carries out `repairs` over `inputs`, each changed source rendered in its
@@ -253,16 +291,13 @@ pub(crate) fn apply(
                 String::from_utf8_lossy(bytes)
             ));
             if carried == Carried::Whole {
-                edits[statement.source].push(Edit {
-                    start: statement.start,
-                    end: statement.end,
-                    text: Vec::new(),
-                });
+                edits[statement.source].push(Edit::whole(statement.start, statement.end, Vec::new()));
             }
         }
     }
     let mut rendered = Vec::new();
-    for (input, mut edits) in inputs.iter().zip(edits) {
+    let mut removed = Vec::new();
+    for (source, (input, mut edits)) in inputs.iter().zip(edits).enumerate() {
         if edits.is_empty() {
             rendered.push(input.bytes().to_vec());
             continue;
@@ -276,6 +311,7 @@ pub(crate) fn apply(
         }
         let mut bytes = input.bytes().to_vec();
         for edit in kept.into_iter().rev() {
+            removed.extend(edit.removed.iter().map(|&(start, end)| Span { source, start, end }));
             bytes.splice(edit.start..edit.end, edit.text).for_each(drop);
         }
         rendered.push(chained(input, bytes, limits)?);
@@ -283,6 +319,7 @@ pub(crate) fn apply(
     Ok(Applied {
         sources: rendered,
         unreachable,
+        removed,
         undeleted,
     })
 }
@@ -445,10 +482,12 @@ impl Sources<'_, '_, '_> {
                         .ok_or_else(|| defect("an empty `else` is not written `else {}`"))?
                         .trim_ascii_end()
                         .len();
+                    // Only `else` and its braces go, which no use reads.
                     return Ok(Some(Edit {
                         start: cut,
                         end,
                         text: Vec::new(),
+                        removed: Vec::new(),
                     }));
                 }
                 [only] => {
@@ -468,6 +507,7 @@ impl Sources<'_, '_, '_> {
                         start: open,
                         end,
                         text: self.bytes(source, inner)?.to_vec(),
+                        removed: Vec::new(),
                     }));
                 }
                 _ => {}
@@ -499,11 +539,7 @@ impl Sources<'_, '_, '_> {
                     .ok_or_else(|| defect("an invariant with no certificate"))?;
                 Ok(Some(vec![(
                     invariant.source,
-                    Edit {
-                        start: start + bytes[..open].trim_ascii_end().len(),
-                        end,
-                        text: b";".to_vec(),
-                    },
+                    Edit::whole(start + bytes[..open].trim_ascii_end().len(), end, b";".to_vec()),
                 )]))
             }
             Deletion::RemoveRowEntry { entry } => self.row_entry(*entry).map(Some),
@@ -522,53 +558,53 @@ impl Sources<'_, '_, '_> {
             .map_err(|_| defect("a link has no blocks"))?;
         let parent = self.parent(source, node)?.ok_or_else(|| defect("a link has no parent"))?;
         let chained = matches!(self.production(source, parent)?, Production::IfStmt | Production::ValueIf);
+        // Every edit below carries the kept branch, or the next link, and
+        // removes the rest of the link: its test and its dead branch.
+        let extents = |nodes: &[NodeId]| -> Result<Vec<(usize, usize)>, CompilationFailure> {
+            nodes.iter().map(|node| self.extent(source, *node)).collect()
+        };
+        let edit = |start: usize, end: usize, text: Vec<u8>, kept: Vec<(usize, usize)>| {
+            Edit::keeping(start, end, text, (link.start, link.end), kept)
+        };
         if chained {
-            let text = match (keep, &blocks.alternative) {
-                (true, _) => self.braced(source, &blocks.then_statements)?,
-                (false, ConditionalAlternative::Block(statements)) => self.braced(source, statements)?,
-                (false, ConditionalAlternative::Chain(next)) => self.bytes(source, *next)?.to_vec(),
+            let (text, kept) = match (keep, &blocks.alternative) {
+                (true, _) => (
+                    self.braced(source, &blocks.then_statements)?,
+                    extents(&blocks.then_statements)?,
+                ),
+                (false, ConditionalAlternative::Block(statements)) => {
+                    (self.braced(source, statements)?, extents(statements)?)
+                }
+                (false, ConditionalAlternative::Chain(next)) => {
+                    (self.bytes(source, *next)?.to_vec(), extents(&[*next])?)
+                }
                 (false, ConditionalAlternative::Absent) => {
                     // The link leaves its chain with its `else`.
                     let before = &self.inputs[source].bytes()[..link.start];
                     let start = before.trim_ascii_end().strip_suffix(b"else").map_or(link.start, |kept| {
                         kept.trim_ascii_end().len()
                     });
-                    return Ok(Some(Edit {
-                        start,
-                        end: link.end,
-                        text: Vec::new(),
-                    }));
+                    return Ok(Some(edit(start, link.end, Vec::new(), Vec::new())));
                 }
             };
-            return Ok(Some(Edit {
-                start: link.start,
-                end: link.end,
-                text,
-            }));
+            return Ok(Some(edit(link.start, link.end, text, kept)));
         }
         let kept = match (keep, &blocks.alternative) {
             (true, _) => Some(blocks.then_statements.clone()),
             (false, ConditionalAlternative::Block(statements)) => Some(statements.clone()),
             (false, ConditionalAlternative::Chain(next)) => {
                 // The next link takes the first link's place.
-                let next = self.bytes(source, *next)?.to_vec();
-                return Ok(Some(Edit {
-                    start: link.start,
-                    end: link.end,
-                    text: next,
-                }));
+                let text = self.bytes(source, *next)?.to_vec();
+                return Ok(Some(edit(link.start, link.end, text, extents(&[*next])?)));
             }
             (false, ConditionalAlternative::Absent) => None,
         };
         let kept = kept.unwrap_or_default();
+        let carried = extents(&kept)?;
         let statement = self.statement(source, node)?;
         let (start, end) = self.extent(source, statement)?;
         if !value {
-            return Ok(Some(Edit {
-                start,
-                end,
-                text: self.statements(source, &kept)?,
-            }));
+            return Ok(Some(edit(start, end, self.statements(source, &kept)?, carried)));
         }
         // A value `if` binds a `let` [GIVE-1]: the kept statements before
         // the first that delivers go before the binding, which takes what
@@ -582,11 +618,7 @@ impl Sources<'_, '_, '_> {
             .iter()
             .position(|delivering| *delivering)
         else {
-            return Ok(Some(Edit {
-                start,
-                end,
-                text: self.statements(source, &kept)?,
-            }));
+            return Ok(Some(edit(start, end, self.statements(source, &kept)?, carried)));
         };
         let Some(initializer) = self.initializer(source, &kept[first..])? else {
             return Ok(None);
@@ -594,7 +626,9 @@ impl Sources<'_, '_, '_> {
         let mut text = self.statements(source, &kept[..first])?;
         text.extend_from_slice(&self.inputs[source].bytes()[start..link.start]);
         text.extend(initializer);
-        Ok(Some(Edit { start, end, text }))
+        // The initializer carries every kept statement from the first that
+        // delivers on, a lone `give` without its keyword, which no use reads.
+        Ok(Some(edit(start, end, text, carried)))
     }
 
     /// What a `let` binds for the statements `rest` of a kept value branch,
@@ -686,8 +720,8 @@ impl Sources<'_, '_, '_> {
     /// structural last-statement recursion: a `give`, `return`, `break` or
     /// `continue`; an `if` with an `else` both of whose branches never
     /// continue; a `match` none of whose arms does; an `atomic` block that
-    /// never does; and a `loop` with no `break` in it, which is read as
-    /// continuing whenever it holds one.
+    /// never does; and a `loop` no `break` resolves to, which has no edge to
+    /// its normal successor [FN-1].
     fn ends(&self, source: usize, statement: NodeId) -> Result<bool, CompilationFailure> {
         let inner = self.inner(source, statement)?;
         let children = |node: NodeId| -> Result<Vec<NodeId>, CompilationFailure> {
@@ -727,12 +761,51 @@ impl Sources<'_, '_, '_> {
                 Ok(true)
             }
             Production::AtomicStmt => self.block_ends(source, &statements(inner)?),
-            Production::LoopStmt => Ok(!self
-                .nodes_under(source, inner)?
-                .into_iter()
-                .any(|node| self.production(source, node).is_ok_and(|production| production == Production::BreakStmt))),
+            Production::LoopStmt => Ok(!self.exits(source, inner)?),
             _ => Ok(false),
         }
+    }
+
+    /// Whether a `break` resolves to the loop `node` [TYPE-6], giving it an
+    /// edge to its normal successor [FN-1]: an unlabeled `break` whose
+    /// nearest enclosing loop is `node`, or a labeled one for which `node` is
+    /// the nearest enclosing loop that writes its label. A `break` that ends
+    /// an inner loop, or leaves `node` for an outer one, does not.
+    fn exits(&self, source: usize, node: NodeId) -> Result<bool, CompilationFailure> {
+        for candidate in self.nodes_under(source, node)? {
+            if self.production(source, candidate)? != Production::BreakStmt {
+                continue;
+            }
+            let label = self.label(source, candidate)?;
+            let mut current = candidate;
+            while current != node {
+                current = self
+                    .parent(source, current)?
+                    .ok_or_else(|| defect("a `break` stands outside its loop"))?;
+                if matches!(self.production(source, current)?, Production::LoopStmt | Production::ForStmt)
+                    && (label.is_none() || self.label(source, current)? == label)
+                {
+                    if current == node {
+                        return Ok(true);
+                    }
+                    break;
+                }
+            }
+        }
+        Ok(false)
+    }
+
+    /// The label a loop or a `break` writes, if any.
+    fn label(&self, source: usize, node: NodeId) -> Result<Option<Vec<u8>>, CompilationFailure> {
+        let view = &self.views[source];
+        view.direct_token_with(node, TerminalPredicate::Label)
+            .map_err(|_| defect("a node has two labels"))?
+            .map(|token| {
+                view.token_bytes(token)
+                    .map(<[u8]>::to_vec)
+                    .map_err(|_| defect("a label has no bytes"))
+            })
+            .transpose()
     }
 
     /// Whether a statement of a value branch holds a `give` that delivers to
@@ -859,23 +932,11 @@ impl Sources<'_, '_, '_> {
         let (start, end) = self.extent(source, entry)?;
         if entries.len() == 1 {
             let (start, end) = self.extent(source, row)?;
-            return Ok(Edit {
-                start,
-                end,
-                text: b"pure".to_vec(),
-            });
+            return Ok(Edit::whole(start, end, b"pure".to_vec()));
         }
         Ok(match entries.get(position + 1) {
-            Some(next) => Edit {
-                start,
-                end: self.extent(source, *next)?.0,
-                text: Vec::new(),
-            },
-            None => Edit {
-                start: self.extent(source, entries[position - 1])?.1,
-                end,
-                text: Vec::new(),
-            },
+            Some(next) => Edit::whole(start, self.extent(source, *next)?.0, Vec::new()),
+            None => Edit::whole(self.extent(source, entries[position - 1])?.1, end, Vec::new()),
         })
     }
 
@@ -903,32 +964,55 @@ impl Sources<'_, '_, '_> {
     }
 }
 
-/// Each `let` of the unit no use reads, as `path: name`; `None` where the
-/// sources do not resolve as one program.
-fn unread_lets(inputs: &[SourceInput<'_>], limits: CompilerLimits) -> Option<Vec<String>> {
+/// Each `let` of `inputs` that some use reads and that the bytes `removed`
+/// leave with no read, the `let` itself kept, as `path: name`; `None` where
+/// the sources do not resolve as one program. A `let` is told apart from
+/// another of its spelling by its declaration, not by its name.
+fn left_unread(inputs: &[SourceInput<'_>], removed: &[Span], limits: CompilerLimits) -> Option<Vec<String>> {
     let bundle = SourceBundle::with_prelude_under(inputs, limits.source, RuleSet::Active).ok()?;
     let canonical = canonical_syntax(&bundle, limits, false).ok()?;
     let ResolutionOutcome::Complete(resolved) = resolve(canonical) else {
         return None;
     };
-    let read = resolved
-        .lexical_uses()
-        .iter()
-        .filter_map(|record| match record.target() {
-            ResolvedTarget::Source { declaration, .. } => Some(declaration),
-            _ => None,
+    let span = |coordinate: SyntaxCoordinate| -> Option<Span> {
+        Some(Span {
+            source: usize::try_from(coordinate.source().ordinal()).ok()?,
+            start: usize::try_from(coordinate.start().value()).ok()?,
+            end: usize::try_from(coordinate.end().value()).ok()?,
         })
-        .collect::<std::collections::HashSet<_>>();
-    let mut unread = Vec::new();
-    for declaration in resolved.declarations() {
-        if declaration.role() != DeclarationRole::Let || read.contains(&declaration.id()) {
-            continue;
-        }
-        let source = usize::try_from(declaration.origin().coordinate().source().ordinal()).ok()?;
-        let Some(input) = inputs.get(source) else {
+    };
+    let gone = |at: Span| {
+        removed
+            .iter()
+            .any(|span| span.source == at.source && span.start <= at.start && at.end <= span.end)
+    };
+    // For each declaration a use reads: whether a read stays, and whether
+    // one goes.
+    let mut reads = std::collections::HashMap::new();
+    for record in resolved.lexical_uses() {
+        let ResolvedTarget::Source { declaration, .. } = record.target() else {
             continue;
         };
-        unread.push(format!("{}: {}", input.display_path(), declaration.spelling()));
+        let at = span(record.origin().coordinate())?;
+        let (stays, goes) = reads.entry(declaration).or_insert((false, false));
+        if gone(at) {
+            *goes = true;
+        } else {
+            *stays = true;
+        }
+    }
+    let mut unread = Vec::new();
+    for declaration in resolved.declarations() {
+        if declaration.role() != DeclarationRole::Let || reads.get(&declaration.id()) != Some(&(false, true)) {
+            continue;
+        }
+        let at = span(declaration.origin().coordinate())?;
+        let Some(input) = inputs.get(at.source) else {
+            continue;
+        };
+        if !gone(at) {
+            unread.push(format!("{}: {}", input.display_path(), declaration.spelling()));
+        }
     }
     Some(unread)
 }
