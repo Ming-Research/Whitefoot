@@ -2306,6 +2306,58 @@ fn exits_that_leave_an_atomic_statement_compare_equal_with_todays_lowering() {
     assert_rewritten_equal(EXITS, OverlapLowering::Off, &["early", "looped", "given", "tried", "main"]);
 }
 
+/// A guarded atomic statement every path of whose block returns, one with a
+/// value it takes from its object, over a handle in a field behind a
+/// reference and a read-only view of a cancellation state, whose guard calls
+/// a helper with both: Firn-wf's `connection_events.input_take` (its commit
+/// `.github/measure-programs.pin` names), where the two first disagreed.
+const RETURNS_FROM_TWO_OBJECTS: &[u8] = br#"alias CancelSource = std::time::CancelSource;
+
+struct InputQueue {
+  chunks: Box<Ring<Box<Slots<u8>>>>;
+  bytes: u64;
+  ended: Bool;
+}
+
+struct Connection {
+  id: u64;
+  input: Shared<InputQueue>;
+  stop: CancelSource;
+}
+
+fn input_ready(inbox: &InputQueue, cancelled: Bool) -> ready: Bool reads(inbox) {
+  let pending = inbox^.chunks.inner.len > 0_u64;
+  let ended = bor(inbox^.ended, cancelled);
+  return bor(pending, ended);
+}
+
+fn input_take(connection: &Connection) -> chunk: Option<Box<Slots<u8>>> reads(connection) waits {
+  let watch = std::time::cancel_watch(source: &connection^.stop);
+  let cancelled = std::time::cancel_state(watch: &watch);
+  atomic inbox = &connection^.input, stopped = &cancelled when input_ready(inbox: inbox, cancelled: stopped^.fired) {
+    if stopped^.fired {
+      return None<Box<Slots<u8>>>();
+    }
+    if inbox^.chunks.inner.len > 0_u64 {
+      let chunk = take_front(window: &inbox^.chunks.inner);
+      return Some<Box<Slots<u8>>>(value: move chunk);
+    }
+    return None<Box<Slots<u8>>>();
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+
+#[test]
+fn returns_from_an_atomic_block_over_two_objects_compare_equal_with_todays_lowering() {
+    for overlap in [OverlapLowering::Off, OverlapLowering::On] {
+        assert_rewritten_equal(RETURNS_FROM_TWO_OBJECTS, overlap, &["input_take"]);
+    }
+}
+
 /// A `continue` that leaves an atomic statement: today's lowering allocates
 /// the loop's update block before the blocks that give up the statement's
 /// object.
@@ -2514,4 +2566,86 @@ fn a_split_loop_past_a_take_keeps_read_only_reference_parameters() {
         );
     });
     assert_rewritten_equal(READ_ONLY_PAST_A_TAKE, OverlapLowering::On, &["fill"]);
+}
+
+/// One function's blocks, one instruction to a line, with the statement
+/// region of each instruction and the tables that index blocks.
+fn render(function: &IrFunction) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::new();
+    let _ = writeln!(
+        out,
+        "fn {} {:?} params {:?} -> {:?} synthesis {:?}",
+        function.name, function.phase, function.parameters, function.result, function.synthesis
+    );
+    for (index, block) in function.blocks.iter().enumerate() {
+        let _ = writeln!(out, " b{index} {:?} {:?}", block.parameters, block.parameter_roles);
+        for (position, instruction) in block.instructions.iter().enumerate() {
+            let origin = block
+                .origins
+                .get(position)
+                .map(|origin| format!(" @r{}", origin.statement.0))
+                .unwrap_or_default();
+            let _ = writeln!(out, "  {instruction:?}{origin}");
+        }
+        let _ = writeln!(out, "  -> {:?}", block.terminator);
+    }
+    for (index, region) in function.analysis.regions.iter().enumerate() {
+        let _ = writeln!(
+            out,
+            " r{index} {:?} parent {:?} entry {} blocks {:?}",
+            region.kind,
+            region.parent.map(|parent| parent.0),
+            region.entry.0,
+            region.blocks
+        );
+    }
+    for (index, root) in function.analysis.roots.iter().enumerate() {
+        let _ = writeln!(out, " root{index} {:?} ty {}", root.key, root.ty.0);
+    }
+    for (index, place) in function.analysis.places.iter().enumerate() {
+        let _ = writeln!(out, " place{index} {place:?}");
+    }
+    let _ = writeln!(
+        out,
+        " counted {:?} overlaps {:?} calls {:?}",
+        function.counted_ranges, function.overlaps, function.source_calls
+    );
+    out
+}
+
+/// Prints the attached form of every named function of `source` beside
+/// today's lowering of it under `overlap`, every synthesized function after,
+/// each under a line `@@@ <title>`.
+fn dump(label: &str, source: &[u8], names: &[&str], overlap: crate::OverlapLowering) {
+    for name in names {
+        let mut attached = analysis_of(source, name);
+        attach(&mut attached).expect("attaches");
+        println!("@@@ {label} {name} attached\n{}", render(&attached));
+    }
+    with_checked(source, |checked| {
+        let target = TargetLayout::host().expect("the host has a layout");
+        let rewritten = rewrite_checked(&checked, overlap, target, None).expect("rewrites");
+        for (name, failure) in &rewritten.failures {
+            println!("@@@ {label} {name} not rewritten\n{failure:?}");
+        }
+        for function in rewritten.program.functions() {
+            if names.contains(&function.name()) || function.synthesis.is_some() {
+                println!("@@@ {label} {} rewritten\n{}", function.name(), render(function));
+            }
+        }
+        let program = crate::lowering::lower_checked(checked, overlap).expect("lowers");
+        for function in program.functions() {
+            if names.contains(&function.name()) || function.synthesis.is_some() {
+                println!("@@@ {label} {} lowered\n{}", function.name(), render(function));
+            }
+        }
+    });
+}
+
+
+#[test]
+#[ignore = "prints the two forms for reading"]
+fn dump_values() {
+    dump("returns", RETURNS_FROM_TWO_OBJECTS, &["input_take"], OverlapLowering::On);
 }
