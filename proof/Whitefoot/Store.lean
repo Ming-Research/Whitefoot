@@ -68,21 +68,28 @@ end Place
 -- spec EXEC-2 5c21334b05565431
 /-- What a root or an argument holds: an owned value, or, for a reference
 variable, the place of its one target, a path [REF-1]; or, for a reference
-whose path ends in a range, run or page step [REF-4], the element places that
-step selects, in logical order, captured when the reference is formed. Its
-element `i` is the place a subscript `r^[i]` selects and its length the
-reference's one measure `len`. -/
+whose path ends in a range, run or page step [REF-4], that path: its `base`,
+the place the step applies to, and the element places the step selects, in
+logical order, captured when the reference is formed. Its element `i` is the
+place a subscript `r^[i]` selects and its length the reference's one measure
+`len`. -/
 inductive Held where
   | owned (v : Owned)
   | ref (p : Place)
-  | range (elems : List Place)
+  | range (base : Place) (elems : List Place)
 
 /-- The places a reference selects: its one target, or its elements; `none`
 for an owned value. -/
 def Held.targets : Held → Option (List Place)
   | .owned _ => none
   | .ref p => some [p]
-  | .range es => some es
+  | .range _ es => some es
+
+/-- The base of a range reference, the place its range step applies to;
+`none` for a plain reference or an owned value. -/
+def Held.base : Held → Option Place
+  | .range b _ => some b
+  | _ => none
 
 -- spec EXEC-3 1799a0a2f8272729
 /-- The three kinds of access: a read gives the value a place holds, a write

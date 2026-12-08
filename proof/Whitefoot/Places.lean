@@ -408,15 +408,16 @@ def offsets (lo hi : Nat) : List Nat := (List.range (hi - lo)).map (· + lo)
 
 /-- What a step of a resolved place selects in the machine: one place, or
 the elements of a range in logical order, below which a step is relative to
-the range [OWN-7, line 8]. -/
+the range [OWN-7, line 8], with the range's base, the place its range step
+applies to. -/
 inductive Sel where
   | one (p : Place)
-  | elems (es : List Place)
+  | elems (base : Place) (es : List Place)
 
 /-- The machine's places a selection holds. -/
 def Sel.places : Sel → List Place
   | .one p => [p]
-  | .elems es => es
+  | .elems _ es => es
 
 /-- The machine's places a root selects: a binding's own place, a reference
 parameter's target or elements, a constant, or the state of the object a
@@ -426,7 +427,7 @@ def rootSel (st : Store) (act : ActId) : SRoot → Option Sel
   | .refParam x =>
     match st.root? (.binding act x) with
     | some (.ref p) => some (.one p)
-    | some (.range es) => some (.elems es)
+    | some (.range b es) => some (.elems b es)
     | _ => none
   | .constant c => some (.one ⟨.constant c, []⟩)
   | .state h =>
@@ -469,7 +470,7 @@ def selStep (tc : TypeCells Ty) (val : Valuation) (st : Store) : Sel → StepR T
   | .one q, .deref =>
     match st.get? q with
     | some (.ref p) => some (.one p)
-    | some (.range es) => some (.elems es)
+    | some (.range b es) => some (.elems b es)
     | _ => some (.one q)
   | s, .deref => some s
   | .one q, .field i => some (.one (q.below [i]))
@@ -478,25 +479,25 @@ def selStep (tc : TypeCells Ty) (val : Valuation) (st : Store) : Sel → StepR T
   | .one q, .index t i =>
     (descriptor st q).bind fun (_, h, c) =>
       (slotPlaces (tc.subscript t) q h c [val i]).head?.map Sel.one
-  | .elems es, .index _ i => es[val i]?.map Sel.one
+  | .elems _ es, .index _ i => es[val i]?.map Sel.one
   | .one q, .range t lo hi =>
     (descriptor st q).map fun (_, h, c) =>
-      .elems (slotPlaces (tc.subscript t) q h c (offsets (val lo) (val hi)))
-  | .elems es, .range _ lo hi => some (.elems ((es.drop (val lo)).take (val hi - val lo)))
+      .elems q (slotPlaces (tc.subscript t) q h c (offsets (val lo) (val hi)))
+  | .elems b es, .range _ lo hi => some (.elems b ((es.drop (val lo)).take (val hi - val lo)))
   | .one q, .page t k =>
     (descriptor st q).map fun (n, h, c) =>
       let b := tc.pageSize t
-      .elems (slotPlaces (tc.subscript t) q h c (offsets (val k * b) (min ((val k + 1) * b) n)))
+      .elems q (slotPlaces (tc.subscript t) q h c (offsets (val k * b) (min ((val k + 1) * b) n)))
   | .one q, .segAll t =>
-    (descriptor st q).map fun (n, h, c) => .elems (slotPlaces (tc.subscript t) q h c (offsets 0 n))
+    (descriptor st q).map fun (n, h, c) => .elems q (slotPlaces (tc.subscript t) q h c (offsets 0 n))
   | .one q, .segment t i =>
     match st.get? q, descriptor st q with
     | some (.owned v), some (_, h, c) =>
       (tc.segmentExtent t v (val i)).map fun (a, b) =>
-        .elems (slotPlaces (tc.subscript t) q h c (offsets a b))
+        .elems q (slotPlaces (tc.subscript t) q h c (offsets a b))
     | _, _ => none
   | .one q, .part t w =>
-    (descriptor st q).map fun (n, h, c) => .elems (slotPlaces (tc.subscript t) q h c (partOffsets w n c))
+    (descriptor st q).map fun (n, h, c) => .elems q (slotPlaces (tc.subscript t) q h c (partOffsets w n c))
   | _, _ => none
 
 /-- What a resolved place selects in a store, for activation `act`, under the
@@ -523,7 +524,7 @@ def lenOf (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (b : 
     Option Nat :=
   match concretize tc val st act b with
   | some (.one q) => wordAt st q Layout.len
-  | some (.elems es) => some es.length
+  | some (.elems _ es) => some es.length
   | none => none
 
 /-- What a query means in a store, under a valuation: the answer the state

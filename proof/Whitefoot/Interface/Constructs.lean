@@ -36,7 +36,7 @@ def resolvePlace (tc : TypeCells Ty) (b : Body Ty) (val : Valuation) (st : Store
       let start : Option Sel :=
         match st.root? (.binding act r) with
         | some (.ref q) => some (.one q)
-        | some (.range es) => some (.elems es)
+        | some (.range b es) => some (.elems b es)
         | _ => none
       rest.foldl (fun acc s => acc.bind fun sel => selStep tc val st sel s) start
     else concretize tc val st act p

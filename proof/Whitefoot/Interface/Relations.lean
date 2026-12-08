@@ -9,7 +9,9 @@ The relation language's setting (`RelSetting`) asks this part for two
 things: the execution so far, `History`, and whether the reference a root
 holds is valid there, `refValid`, which REF-2 defines and which this file
 reads from the trace with the same event predicate as the static judgment
-(`invalidates`). `RelSetting.withOwnership` puts both into a setting. A
+(`invalidates`), over the places a reference selects and, for a range, over
+its path read from its base, so that a range selecting no element is ended
+too. `RelSetting.withOwnership` puts both into a setting. A
 place's context (`PlaceCtx`) asks this part, with part L6, for the bindings
 live where a loop header invariant or a local invariant is written and for a
 counted loop's binder, which `PlaceCtx.atNode` reads from the analysis. The
@@ -42,6 +44,23 @@ def machineRel : PlaceRel Place Root where
   prefixOrSelf c t := c.covers t
   rootIs t r := t.root == r
 
+/-- REF-2's relations against the path `base[lo..hi]` of a range reference,
+read from its base: every place at the base or above it is a proper prefix of
+that path, and the path's ultimate root is the base's. So a write or a
+consumption of the base or of a place above it, or the base's root leaving
+scope, ends a range reference whatever elements it selects, none included. -/
+def rangePathRel : PlaceRel Place Root where
+  properPrefix w b := w.covers b
+  prefixOrSelf c b := c.covers b
+  rootIs b r := b.root == r
+
+/-- Whether an event ends a range reference through its path, read from its
+base by `rangePathRel`; a window-selection invalidation [OP-10] is read
+against the elements it selects, as a reference into the window. -/
+def rangePathEnds : InvEv Place Root → Place → Bool
+  | .other _, _ => false
+  | ev, b => invalidates rangePathRel ev b
+
 /-- The event of REF-2 a trace event is, if any: a write, a consumption, a
 release's consumption included, roots leaving scope, or a window-selection
 invalidation, which `opInv` gives [OP-10]; part L5 states which window
@@ -56,31 +75,32 @@ def invEvOf (opInv : Event → Option (Place → Bool)) (e : Event) : Option (In
   | .scopeEnd roots => some (.scopeEnd roots)
   | _ => (opInv e).map InvEv.other
 
-/-- The last reference the trace put into root `r`: the index of its event
-and the places it selects. -/
-def lastBind (h : History) (r : Root) : Option (Nat × List Place) :=
-  (List.range h.size).foldl (fun (acc : Option (Nat × List Place)) (i : Nat) =>
+/-- The last reference the trace put into root `r`: the index of its event,
+the places it selects and a range's base. -/
+def lastBind (h : History) (r : Root) : Option (Nat × List Place × Option Place) :=
+  (List.range h.size).foldl (fun (acc : Option (Nat × List Place × Option Place)) (i : Nat) =>
     match (h[i]? : Option Event) with
     | some e =>
       match e.kind with
-      | .refBind r' ts => if r' == r then some (i, ts) else acc
+      | .refBind r' ts b => if r' == r then some (i, ts, b) else acc
       | _ => acc
     | none => acc) none
 
 /-- Whether the reference root `r` holds is valid after the history `h`
 [REF-2]: the trace put one into `r`, and no later event ends it, read by
-`invalidates` over every place it selects, or takes `r` itself out of
-scope. -/
+`invalidates` over every place it selects and, for a range, over its path
+from its base (`rangePathEnds`), or takes `r` itself out of scope. -/
 def refValidWith (opInv : Event → Option (Place → Bool)) (h : History) (r : Root) : Bool :=
   match lastBind h r with
   | none => false
-  | some (i, ts) =>
+  | some (i, ts, base) =>
     ((List.range h.size).filter (i < ·)).all fun (k : Nat) =>
       match (h[k]? : Option Event) with
       | some e =>
         match invEvOf opInv e with
         | some ev =>
           !(ts.any (invalidates machineRel ev)) &&
+            !(base.any (rangePathEnds ev)) &&
             !(match ev with
               | .scopeEnd rs => rs.contains r
               | _ => false)

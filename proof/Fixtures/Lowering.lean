@@ -203,20 +203,20 @@ def stepRow (b : Body T) (act : ActId) (sel : Sel) (s : StepR T) (k : Sel → Ro
   | .one q, .measure m => k (.one (q.below [m]))
   | .one q, .index t i =>
     withSym b act i fun n => withShape t q fun h c => k (.one (q.below [Layout.slots, (subscriptOf t).slot h c n]))
-  | .elems es, .index _ i =>
+  | .elems _ es, .index _ i =>
     withSym b act i fun n =>
       match es[n]? with
       | some q => k (.one q)
       | none => .outside "a subscript past the elements of a range"
   | .one q, .range t lo hi =>
     withSym b act lo fun l => withSym b act hi fun h' =>
-      withShape t q fun h c => k (.elems (slotsAt t q h c (offsets l h')))
-  | .elems es, .range _ lo hi =>
-    withSym b act lo fun l => withSym b act hi fun h' => k (.elems ((es.drop l).take (h' - l)))
+      withShape t q fun h c => k (.elems q (slotsAt t q h c (offsets l h')))
+  | .elems base es, .range _ lo hi =>
+    withSym b act lo fun l => withSym b act hi fun h' => k (.elems base ((es.drop l).take (h' - l)))
   | .one q, .page t p =>
     withSym b act p fun n => withWords q [Layout.len] fun lens =>
       let bsz := cells.pageSize t
-      withShape t q fun h c => k (.elems (slotsAt t q h c (offsets (n * bsz) (min ((n + 1) * bsz) (lens.getD 0 0)))))
+      withShape t q fun h c => k (.elems q (slotsAt t q h c (offsets (n * bsz) (min ((n + 1) * bsz) (lens.getD 0 0)))))
   | _, _ => .outside "a step this lowering does not resolve"
 
 /-- The steps of a place resolved at run time. -/
@@ -233,7 +233,7 @@ def resolveRow (b : Body T) (act : ActId) (p : RPlace T) (k : Sel → Row Pt) : 
       .read (Place.binding act r) fun h =>
         match h with
         | .ref q => stepsRow b act (.one q) rest k
-        | .range es => stepsRow b act (.elems es) rest k
+        | .range base es => stepsRow b act (.elems base es) rest k
         | _ => .outside "a reference variable that holds no reference"
     else stepsRow b act (.one (Place.binding act r)) p.steps k
   | .binding x, steps => stepsRow b act (.one (Place.binding act x)) steps k
@@ -248,13 +248,13 @@ def resolveRow (b : Body T) (act : ActId) (p : RPlace T) (k : Sel → Row Pt) : 
 /-- What a reference to a selection holds. -/
 def heldOf : Sel → Held
   | .one q => .ref q
-  | .elems es => .range es
+  | .elems base es => .range base es
 
 /-- Go on from one place a resolution selects. -/
 def onePlace (sel : Sel) (k : Place → Row Pt) : Row Pt :=
   match sel with
   | .one q => k q
-  | .elems _ => .outside "a range used as one place"
+  | .elems _ _ => .outside "a range used as one place"
 
 /-- An operand: its resolution, then a read of a bare place or a consumption. -/
 def leafRow (b : Body T) (act : ActId) : Leaf T → (Held → Row Pt) → Row Pt

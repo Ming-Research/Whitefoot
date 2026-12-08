@@ -48,7 +48,7 @@ variable {C P : Type}
 def Held.releaseWork : Held → Bool
   | .owned v => v.releaseWork
   | .ref _ => false
-  | .range _ => false
+  | .range _ _ => false
 
 /-- The store with an activation begun and its parameters bound. -/
 def bindArgs (store : Store) (act : ActId) (args : List (String × Held)) : Store :=
@@ -57,7 +57,7 @@ def bindArgs (store : Store) (act : ActId) (args : List (String × Held)) : Stor
 /-- The events of binding an activation's parameters: for each reference
 argument, the places its parameter selects [REF-1]. -/
 def bindEvents (act : ActId) (args : List (String × Held)) : List EvKind :=
-  args.filterMap fun (n, v) => v.targets.map (EvKind.refBind (.binding act n))
+  args.filterMap fun (n, v) => v.targets.map fun ts => EvKind.refBind (.binding act n) ts v.base
 
 /-- The event of an activation's bindings leaving scope at its return or its
 join [REF-2]; none when no binding holds a value. -/

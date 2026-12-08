@@ -277,7 +277,7 @@ end
 def heldSame : Held → Held → Bool
   | .owned v, .owned w => ownedKey v == ownedKey w
   | .ref p, .ref q => p == q
-  | .range ps, .range qs => ps == qs
+  | .range b ps, .range c qs => b == c && ps == qs
   | _, _ => false
 
 def listSame {α : Type} (p : α → α → Bool) : List α → List α → Bool

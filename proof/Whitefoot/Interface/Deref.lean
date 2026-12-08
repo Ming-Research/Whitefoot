@@ -28,8 +28,8 @@ offset in logical order, or of its `len`, the number of its elements
 [REF-4]. -/
 def derefStep : Held → DerefSel → Option (Place ⊕ Nat)
   | .ref p, .whole => some (.inl p)
-  | .range es, .index i => (es[i]?).map Sum.inl
-  | .range es, .len => some (.inr es.length)
+  | .range _ es, .index i => (es[i]?).map Sum.inl
+  | .range _ es, .len => some (.inr es.length)
   | _, _ => none
 
 end Kernel

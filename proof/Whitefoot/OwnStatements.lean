@@ -282,9 +282,9 @@ def RangeLenIsDifference : Prop :=
     ∀ (b : Body Ty) (node : Node Ty), R.prog[fn]? = some b → b.nodes[j]? = some node →
     ∀ (store : Store) (evs : List RowEvent) (ctl : Control P), R.result m st f = .ok store evs ctl →
       (∀ r base lo hi, node.evs.getLast? = some (.formRange r base lo hi) →
-        ∃ es, store.root? (.binding f.act r) = some (.range es) ∧ es.length = R.val m f hi - R.val m f lo) ∧
+        ∃ q es, store.root? (.binding f.act r) = some (.range q es) ∧ es.length = R.val m f hi - R.val m f lo) ∧
       (∀ r (base : RPlace Ty) t k, node.evs.getLast? = some (.formRef r (base.extend [.page t k])) →
-        ∃ es n, store.root? (.binding f.act r) = some (.range es) ∧
+        ∃ q es n, store.root? (.binding f.act r) = some (.range q es) ∧
           lenOf R.tc (R.val m f) m.store f.act base = some n ∧
           es.length = min ((R.val m f k + 1) * R.tc.pageSize t) n - R.val m f k * R.tc.pageSize t)
 

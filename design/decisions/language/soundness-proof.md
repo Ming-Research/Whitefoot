@@ -23,5 +23,5 @@ The draft's coverage list counts the lines under a heading before its first rule
 - rejected: an agent proposed moving those sentences into the neighbouring rules, appendix B's row into PRE-2 and chapter 12's paragraph into PAR-1; the owner rejected it, because it edits two chapters that other works own, and the moved sentences would not belong to those rules' judgments.
 
 ### decision machine-records-what-ownership-reads
-The draft's machine carries each release's type walk, holds a range reference as its element places in order, and records reference bindings and scope ends in its trace.
+The draft's machine carries each release's type walk, holds a range reference as its base place and its element places in order, and records reference bindings and scope ends in its trace.
 - rejected: an agent proposed leaving the machine unchanged and stating part L4's theorems over a record kept beside it; the owner rejected it, because the machine would still release in the wrong order and hold no range reference, and reference validity could not be computed from its runs.

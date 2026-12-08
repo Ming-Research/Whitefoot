@@ -16,13 +16,17 @@ namespace OwnFixture
 
 open Kernel
 
-/-- The slot `k` of the storage binding `a` of activation 0. -/
-def slotOf (k : Nat) : Place := (Place.binding ([], 0) "a").below [Layout.slots, k]
+/-- The storage binding `a` of activation 0, the base of its ranges. -/
+def aPlace : Place := Place.binding ([], 0) "a"
 
-#guard derefStep (.range [slotOf 0, slotOf 1, slotOf 2]) (.index 1) == some (.inl (slotOf 1))
-#guard derefStep (.range [slotOf 0, slotOf 1, slotOf 2]) .len == some (.inr 3)
+/-- The slot `k` of the storage binding `a` of activation 0. -/
+def slotOf (k : Nat) : Place := aPlace.below [Layout.slots, k]
+
+#guard derefStep (.range aPlace [slotOf 0, slotOf 1, slotOf 2]) (.index 1) == some (.inl (slotOf 1))
+#guard derefStep (.range aPlace [slotOf 0, slotOf 1, slotOf 2]) .len == some (.inr 3)
 #guard derefStep (.ref (slotOf 0)) .whole == some (.inl (slotOf 0))
-#guard derefStep (.range [slotOf 0]) .whole == none
+#guard derefStep (.range aPlace [slotOf 0]) .whole == none
+#guard derefStep (.range aPlace []) .len == some (.inr 0)
 
 /-- A body that formed `r = &a[i]` while `i` was 1, and then set `i` to 0. -/
 def capturedBody : Body T :=
@@ -56,7 +60,7 @@ def throughStore : Store :=
               (.binding ([], 0) "e", .owned (.agg false 1 (.full (u 4) .nil))),
               (.binding ([], 0) "ce", .ref (Place.binding ([], 0) "e")),
               (.binding ([], 0) "a", .owned (storage 3 3 0 [some (u 0), some (u 1), some (u 2)])),
-              (.binding ([], 0) "run", .range [slotOf 0, slotOf 1])] }
+              (.binding ([], 0) "run", .range aPlace [slotOf 0, slotOf 1])] }
 
 /-- The identity valuation: symbol `n` is `n`. -/
 def idVal : Valuation := fun s => s
@@ -89,9 +93,10 @@ def nestedBody : Body T :=
 /-! ## Through the relation language (part L7)
 
 Part L7's probe setting with this part's `History` and `refValid`. A frame
-whose root `r` holds a range reference to the elements 0 and 1 of `a`, and
-`p` a reference to element 2, bound so by the trace; `after` is what the trace
-records after the bindings. -/
+whose root `r` holds a range reference to the elements 0 and 1 of `a`, `p` a
+reference to element 2, and `e` an empty range of `a`, which selects no
+element, bound so by the trace; `after` is what the trace records after the
+bindings. -/
 
 def relSetting : RelSetting := RelProbe.setting.withOwnership
 
@@ -99,14 +104,20 @@ def relRoot (x : String) : Root := .binding ([], 0) x
 
 def elemOf (k : Nat) : Place := ⟨relRoot "a", [k]⟩
 
+/-- The whole of `a`, the base of the ranges `r` and `e`. -/
+def relA : Place := ⟨relRoot "a", []⟩
+
 def relStore : Store := { roots := [(relRoot "a", .owned (RelProbe.arrV [10, 20, 30]))] }
 
 def relFrame (after : List EvKind) : RelFrame relSetting :=
   { entry := relStore, now := relStore,
-    history := (([EvKind.refBind (relRoot "r") [elemOf 0, elemOf 1],
-      .refBind (relRoot "p") [elemOf 2]] ++ after).map fun k => ({ strand := [], kind := k } : Event)).toArray,
+    history := (([EvKind.refBind (relRoot "r") [elemOf 0, elemOf 1] (some relA),
+      .refBind (relRoot "p") [elemOf 2] none, .refBind (relRoot "e") [] (some relA)] ++ after).map
+        fun k => ({ strand := [], kind := k } : Event)).toArray,
     roots := [
-      { name := "r", root := relRoot "r", held := .range [elemOf 0, elemOf 1],
+      { name := "r", root := relRoot "r", held := .range relA [elemOf 0, elemOf 1],
+        ty := (RelProbe.T.ref (.arr RelProbe.u64) : RelProbe.T) },
+      { name := "e", root := relRoot "e", held := .range relA [],
         ty := (RelProbe.T.ref (.arr RelProbe.u64) : RelProbe.T) },
       { name := "p", root := relRoot "p", held := .ref (elemOf 2), ty := (RelProbe.T.ref RelProbe.u64 : RelProbe.T) }] }
 
@@ -128,6 +139,23 @@ def rAt (k : Int) : Term := .index (.deref (.name "r")) (.lit 64 false k)
 #guard evalInt relSetting (relFrame [.access ⟨.write, elemOf 2, false⟩]) (.deref (.name "p")) == some 30
 #guard evalInt relSetting (relFrame [.access ⟨.write, ⟨relRoot "a", []⟩, false⟩]) (rAt 1) == none
 #guard evalInt relSetting (relFrame [.access ⟨.write, ⟨relRoot "a", []⟩, false⟩]) (.deref (.name "p")) == none
+
+-- A consumption of `a`, a prefix of every selected place, ends them too.
+#guard evalInt relSetting (relFrame [.access ⟨.consume, relA, false⟩]) (rAt 1) == none
+#guard evalInt relSetting (relFrame [.access ⟨.consume, relA, false⟩]) (.deref (.name "p")) == none
+
+/-- The `len` of the empty range `e`. -/
+def eLen : Term := .measure (.deref (.name "e")) "len"
+
+-- An empty range selects no place, so its validity is read from its path
+-- `a[lo..hi]` through its base: a write or a consumption of `a`, or `a`'s
+-- root leaving scope, ends it; a write of an element of `a` is below its
+-- base, a content write, and ends nothing [REF-2].
+#guard evalInt relSetting (relFrame []) eLen == some 0
+#guard evalInt relSetting (relFrame [.access ⟨.write, elemOf 0, false⟩]) eLen == some 0
+#guard evalInt relSetting (relFrame [.access ⟨.consume, relA, false⟩]) eLen == none
+#guard evalInt relSetting (relFrame [.access ⟨.write, relA, false⟩]) eLen == none
+#guard evalInt relSetting (relFrame [.scopeEnd [relRoot "a"]]) eLen == none
 
 -- The holder's leaving scope ends its reference and no other.
 #guard evalInt relSetting (relFrame [.scopeEnd [relRoot "r"]]) (rAt 1) == none

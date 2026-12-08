@@ -402,7 +402,7 @@ def showHeld : Held → String
   | .owned (.agg _ t ps) => s!"an aggregate with tag {t} and {ps.length} parts"
   | .owned _ => "a value"
   | .ref _ => "a reference"
-  | .range _ => "a range reference"
+  | .range _ _ => "a range reference"
 
 /-- The roots a relation reads in an activation, each in the store its
 place's row reads it in (`PlaceKind.storeOf`): a parameter at its value at

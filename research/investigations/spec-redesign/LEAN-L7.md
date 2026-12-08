@@ -66,7 +66,7 @@ prefix, and keeps it across a write of the contents.
   map from L2's node to this tree is written by whichever of L2 and L7 merges
   second.
 - **Part L4 and item 492.** Item 492 adds to L1 a form of reference that
-  records the selected elements in order, and two events, a reference bound
+  records its base and the selected elements in order, and two events, a reference bound
   to a root and bindings leaving scope. The new reference form meets L7 at
   its referent selection: `stepDeref` in `RelMeaning.lean` reads every
   reference through L4's `derefStep` (`Interface/Deref.lean`), and a range

@@ -44,9 +44,10 @@ inductive EvKind where
   /-- Allocations are freed by a release. -/
   | free (allocations : Nat)
   /-- A step put a reference into the whole root `r`, a binding or an
-  argument: `targets` are the places it selects [REF-1]. A reference's
+  argument: `targets` are the places it selects [REF-1], and `base` a range
+  reference's base, the place its range step applies to. A reference's
   validity is read from the events after it [REF-2]. -/
-  | refBind (r : Root) (targets : List Place)
+  | refBind (r : Root) (targets : List Place) (base : Option Place)
   /-- The bindings `roots` leave scope, at a scope's exit or at the return of
   their activation [REF-2, STOR-3]. -/
   | scopeEnd (roots : List Root)
@@ -57,7 +58,7 @@ inductive EvKind where
 /-- The event a row's record makes. -/
 def RowEvent.toEvKind : RowEvent → EvKind
   | .access a => .access a
-  | .refBind r ts => .refBind r ts
+  | .refBind r ts b => .refBind r ts b
 
 /-- The events of a write of `v` to `p` by an access `a`: the access, then,
 for a reference written to a whole root, the places it selects. -/
