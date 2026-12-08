@@ -1,0 +1,125 @@
+# Temporary, for #787: the new derivation's outcome for every obligation of
+# the conformance corpus, on main at the work's merge base and on the work's
+# head, compared, with the result posted as annotations on the run's page.
+# The fast check refuses the corpus walk by name, and this line reads a run's
+# annotations, not its logs. Deleted before the full check.
+name: tmp corpus report
+
+on:
+  push:
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_GATE_LTO: "off"
+  BASE: 3425a2fd3e2c19d2437a4c8d99d6a4cb7ca4577c
+
+jobs:
+  listing:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      matrix:
+        side: [base, head]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The base side is main's compiler at the merge base; the corpus, the
+      # library and the scripts are the head's, which main's merges keep equal.
+      - name: Take the side's compiler
+        if: ${{ matrix.side == 'base' }}
+        run: |
+          git checkout --quiet "$BASE" -- compiler
+          git log -1 --format='%H %s' "$BASE"
+          git status --short | head
+
+      - name: Set up the machine
+        run: |
+          sh .github/host-toolchain.sh start
+          rustup default stable
+          (cd compiler && rustc --version && cargo --version)
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+
+      - name: Add the listing test
+        run: |
+          cat >> compiler/src/driver/tests/kernel_corpus.rs <<'EOF'
+
+          #[test]
+          fn tmp_corpus_listing() {
+              use std::fmt::Write as _;
+              let mut out = String::new();
+              let (mut functions, mut joins, mut bounds, mut contradictory) = (0_usize, 0_usize, 0_usize, 0_usize);
+              for case in corpus() {
+                  for record in &case.states {
+                      if record.outcome.is_err() {
+                          continue;
+                      }
+                      let Ok(summary) = &record.derivation else {
+                          let _ = writeln!(out, "{}\t{}\t-\tfailure", case_name(case), record.function);
+                          continue;
+                      };
+                      functions += 1;
+                      joins += summary.joins;
+                      bounds += summary.bounds;
+                      contradictory += summary.contradictory;
+                      for posed in &summary.invariants {
+                          let kind = posed.outcome.as_ref().map_or("not posed", outcome_name);
+                          let _ = writeln!(out, "{}\t{}\t{}\t{kind}", case_name(case), record.function, posed.name);
+                      }
+                      for (index, clause) in summary.postconditions.iter().enumerate() {
+                          let kinds = clause.outcomes.iter().map(outcome_name).collect::<Vec<_>>();
+                          let posed = if clause.posed { "" } else { "not posed " };
+                          let _ = writeln!(out, "{}\t{}\tpost {index}\t{posed}{}", case_name(case), record.function, kinds.join(","));
+                      }
+                  }
+              }
+              let _ = writeln!(
+                  out,
+                  "#summary\t{functions} functions, {joins} joins, {bounds} bounds at block entries, {contradictory} contradictory blocks"
+              );
+              std::fs::write(std::env::var("TMP_LISTING").expect("TMP_LISTING"), out).expect("the listing is written");
+          }
+          EOF
+
+      - name: Build and run the listing test
+        run: |
+          sh .github/host-toolchain.sh wait
+          cd compiler
+          TMP_LISTING="$RUNNER_TEMP/listing.tsv" cargo test --profile gate --locked --lib \
+            driver::tests::kernel_corpus::tmp_corpus_listing -- --exact
+          grep '^#summary' "$RUNNER_TEMP/listing.tsv"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: listing-${{ matrix.side }}
+          path: ${{ runner.temp }}/listing.tsv
+
+  compare:
+    needs: listing
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: listings
+
+      - name: Post the comparison
+        run: |
+          set -eu
+          escape() { sed -e 's/%/%25/g' | awk 'BEGIN { ORS = "%0A" } { print }'; }
+          for side in base head; do
+            grep -v '^#' "listings/listing-$side/listing.tsv" | LC_ALL=C sort > "$side.tsv"
+            summary=$(grep '^#summary' "listings/listing-$side/listing.tsv" | cut -f2)
+            kinds=$(cut -f4 "$side.tsv" | LC_ALL=C sort | uniq -c | awk '{ $1 = $1; print }' | paste -sd ';' -)
+            digest=$(sha256sum "$side.tsv" | cut -c1-16)
+            echo "::notice title=$side::$summary; $(wc -l < "$side.tsv") obligations; outcomes: $kinds; sha256 $digest"
+          done
+          diff base.tsv head.tsv | grep '^[<>]' > changed || true
+          echo "::notice title=differing lines::$(wc -l < changed) lines differ, < base and > head"
+          split -l 40 changed part.
+          for part in part.*; do
+            [ -e "$part" ] || continue
+            echo "::notice title=differs ($part)::$(escape < "$part")"
+          done
