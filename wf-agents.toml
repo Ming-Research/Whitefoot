@@ -251,7 +251,7 @@ file = "measurement.csv"
 metrics = { wall = "s", cpu = "s" }
 
 [ci.measure.firn-check-time]
-about = """single-thread seconds of the whole check of a program by each side's own compiler: the piece `check`, the Firn server (`apps/firn`) of the candidate's source, which each side's compiler must accept; the pieces `halo` and `snowghost`, `--check-modules` of Halo-wf or Snowghost-wf at a commit with a fresh cache, where each check must give the verdict the base's compiler gave; the measurement fails, saying why, where a check does not (`measure/firn-check-time`); `arguments`: `firn`, `halo=COMMIT`, `snowghost=COMMIT`, Firn alone by default"""
+about = """single-thread seconds of the whole check of a program by each side's own compiler: the piece `check`, `firn-test` of Firn-wf at the commit `.github/measure-programs.pin` names, which each side's compiler must accept; the pieces `halo` and `snowghost`, `--check-modules` of Halo-wf or Snowghost-wf at a commit with a fresh cache, where each check must give the verdict the base's compiler gave; the measurement fails, saying why, where a check does not (`measure/firn-check-time`); `arguments`: `firn`, `halo=COMMIT`, `snowghost=COMMIT`, Firn alone by default"""
 workflow = "measure.yml"
 runners = ["nuc"]
 cores = 1
@@ -267,7 +267,7 @@ file = "measurement.csv"
 metrics = { wall = "s" }
 
 [ci.measure.compare-firn]
-about = """requests per second and server CPU microseconds per request of the Firn server, built from each side's commit, against redis-benchmark: the piece `TEST-dDEPTH-cCPUS`, a test (mset, set, get) at a pipeline depth (16, 1) on 1 or 2 server CPUs, the server's CPUs on distinct physical cores and four client CPUs (`measure/compare-firn`); `arguments`: `tests=`, `depths=`, `cpus=`"""
+about = """requests per second and server CPU microseconds per request of the Firn server, `firn-test` of Firn-wf at the commit `.github/measure-programs.pin` names, built by each side's compiler, against redis-benchmark: the piece `TEST-dDEPTH-cCPUS`, a test (mset, set, get) at a pipeline depth (16, 1) on 1 or 2 server CPUs, the server's CPUs on distinct physical cores and four client CPUs (`measure/compare-firn`); `arguments`: `tests=`, `depths=`, `cpus=`"""
 workflow = "measure.yml"
 runners = ["nuc"]
 # Two server CPUs and four client CPUs at most.

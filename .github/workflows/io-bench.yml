@@ -28,7 +28,7 @@ on:
         type: boolean
         default: false
       compare_firn:
-        description: Profile firn images built from the revisions compare_revisions names, under perf, on one Linux host; their seconds are the measurement compare-firn
+        description: Profile firn images that the compilers of the revisions compare_revisions names build from the pinned firn-test, under perf, on one Linux host; their seconds are the measurement compare-firn
         type: boolean
         default: false
       compare_revisions:
@@ -65,7 +65,7 @@ on:
         type: string
         default: ""
       compare_competitors:
-        description: Instead of comparing firn images, run redis-bench.sh scale - this branch's firn, the base image as firn-base, and Redis, Valkey, Dragonfly and Garnet - over compare_cpus
+        description: Instead of comparing firn images, run redis-bench.sh scale - the pinned firn-test built by this checkout's compiler, the base image as firn-base, and Redis, Valkey, Dragonfly and Garnet - over compare_cpus
         type: boolean
         default: false
       compare_profile_test:
@@ -115,8 +115,9 @@ env:
   CARGO_INCREMENTAL: 0
 
 jobs:
-  # firn images of several revisions, each built by its own compiler, with a
-  # flat profile of each under perf, by redis-bench.sh's compare mode at no
+  # firn images of several revisions, the pinned firn-test built by each
+  # revision's own compiler, with a flat profile of each under perf, by
+  # redis-bench.sh's compare mode at no
   # passes; or the comparators' scale run. An investigation names its revisions
   # and copies the tables it relies on into its record.
   compare-firn:
@@ -184,6 +185,9 @@ jobs:
           REVISIONS: ${{ inputs.compare_revisions }}
         run: |
           mkdir -p "$RUNNER_TEMP/compare"
+          # Every revision's compiler builds the same source, the firn-test
+          # that .github/measure-programs.pin names.
+          src=$(MEASURE_CANDIDATE="$GITHUB_WORKSPACE" python3 .github/measure-firn.py source firn-test)
           images=
           for pair in $REVISIONS; do
             name=${pair%%=*}
@@ -202,12 +206,13 @@ jobs:
             cargo fetch --locked --manifest-path "$tree/compiler/Cargo.toml"
             make -C "$tree/compiler" build
             "$tree/compiler/target/gate/whitefootc" --full-lto \
-              --graph "$tree/apps/firn/modules.wfg" --entry firn -o "$RUNNER_TEMP/compare/$name"
+              --graph "$src/firn/modules.wfg" --entry firn -o "$RUNNER_TEMP/compare/$name"
             images="$images $name=$RUNNER_TEMP/compare/$name"
           done
           echo "IMAGES=$images" >> "$GITHUB_ENV"
 
-      # The comparators' scale run: this checkout's firn against the image
+      # The comparators' scale run: the pinned firn-test, built by this
+      # checkout's compiler, against the image
       # named base and every comparator installed on the host.
       - name: Measure firn against the comparators
         if: ${{ inputs.compare_competitors }}
@@ -234,7 +239,7 @@ jobs:
             echo "kernel: $(uname -srvmo)"
             echo "cpus: $(nproc)"
             echo "model: $(awk -F': ' '/^model name/ {print $2; exit}' /proc/cpuinfo)"
-            echo "firn: $(git rev-parse HEAD)"
+            echo "firn-test: $(awk '$1 == "firn-test" {print $3}' .github/measure-programs.pin)"
             for tool in redis-server valkey-server dragonfly garnet-server redis-benchmark; do
               echo "$tool: $(command -v "$tool" || echo missing)"
             done
