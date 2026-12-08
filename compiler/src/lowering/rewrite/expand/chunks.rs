@@ -651,7 +651,7 @@ fn outline_one(
         .counted
         .iter()
         .position(|counted| counted.continuation == exit)
-        .ok_or(RewriteFailure::Unsupported("a split loop no iteration completes"))?;
+        .ok_or(RewriteFailure::malformed())?;
     let CountedLoop {
         blocks: range,
         lower,
@@ -924,6 +924,7 @@ fn outline_one(
                 continuation: renumber(counted.continuation)?,
                 lower,
                 upper,
+                ranged: counted.ranged,
             });
         }
     }

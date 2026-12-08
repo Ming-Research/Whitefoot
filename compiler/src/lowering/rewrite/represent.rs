@@ -13,6 +13,7 @@
 //! and each join's parameters in the order of their bindings. A context
 //! start runs a wrapper synthesized as today's lowering synthesizes it.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 mod atomic;
@@ -1277,7 +1278,7 @@ impl Representation<'_, '_> {
     ) -> Result<(), RewriteFailure> {
         let (root, base, steps) = self.place_base(out, place, state)?;
         let mut deferred = Deferred::new();
-        let (address, referent) = self.project_steps(out, root, base, steps, &mut deferred)?;
+        let (address, referent) = self.project_steps(out, root, base, &steps, &mut deferred)?;
         self.define_as(out, result, referent.ty(), IrOperation::Load { address, referent })?;
         for action in cleanup {
             match action {
@@ -2803,7 +2804,7 @@ impl Representation<'_, '_> {
                     Some((slice, steps)) => self.range_address(out, slice, steps, &mut deferred)?,
                     None => {
                         let (address, referent, steps) = self.place_base(out, &run, state)?;
-                        self.project_steps(out, address, referent, steps, &mut deferred)?
+                        self.project_steps(out, address, referent, &steps, &mut deferred)?
                     }
                 };
                 let element = match referent {
@@ -2838,7 +2839,7 @@ impl Representation<'_, '_> {
                             Some((slice, steps)) => self.range_address(out, slice, steps, &mut deferred)?.0,
                             None => {
                                 let (address, referent, steps) = self.place_base(out, place, state)?;
-                                self.project_access(out, address, referent, steps, &mut deferred, write)?.0
+                                self.project_access(out, address, referent, &steps, &mut deferred, write)?.0
                             }
                         }
                     }
@@ -3241,7 +3242,7 @@ impl Representation<'_, '_> {
             possible_roots: place.possible_roots.clone(),
         };
         let (address, referent, steps) = self.place_base(out, &run, state)?;
-        let (mut segments, mut referent) = self.project_steps(out, address, referent, steps, deferred)?;
+        let (mut segments, mut referent) = self.project_steps(out, address, referent, &steps, deferred)?;
         let mut position = position;
         // A selection of a run an element of an earlier one holds is formed
         // from that element's address.
@@ -3294,28 +3295,29 @@ impl Representation<'_, '_> {
         out: &mut Vec<IrInstruction>,
         place: &'p IrPlace,
         state: &State,
-    ) -> Result<(IrValueId, IrAddressed, &'p [IrStep]), RewriteFailure> {
+    ) -> Result<(IrValueId, IrAddressed, Cow<'p, [IrStep]>), RewriteFailure> {
         if let Some(block) = self.block_base(place)? {
             return Ok(block);
         }
         if let Some((IrStep::Referent, rest)) = place.steps.split_first() {
             let (address, referent) = self.held_address(place.base, state)?;
-            return Ok((address, referent, rest));
+            return Ok((address, referent, Cow::Borrowed(rest)));
         }
+        let steps = Cow::Borrowed(place.steps.as_slice());
         match self.storage(place.base)? {
             Storage::Address => {
                 let (address, referent) = self.address(place.base)?;
-                Ok((address, referent, &place.steps))
+                Ok((address, referent, steps))
             }
             Storage::Memory => match self.memory_base(place.base)? {
-                MemoryBase::Incoming(address, referent) => Ok((address, referent, &place.steps)),
+                MemoryBase::Incoming(address, referent) => Ok((address, referent, steps)),
                 MemoryBase::Constant(constant, referent) => {
                     let address = self.define(
                         out,
                         IrType::Address(referent),
                         IrOperation::ConstantAddress { constant },
                     )?;
-                    Ok((address, referent, &place.steps))
+                    Ok((address, referent, steps))
                 }
             },
             Storage::Value => Err(RewriteFailure::Unsupported("a place below a root not kept in a slot")),
@@ -3328,18 +3330,19 @@ impl Representation<'_, '_> {
         &self,
         place: &'p IrPlace,
         state: &State,
-    ) -> Result<(IrAddressed, &'p [IrStep]), RewriteFailure> {
+    ) -> Result<(IrAddressed, Cow<'p, [IrStep]>), RewriteFailure> {
         if let Some((_, referent, steps)) = self.block_base(place)? {
             return Ok((referent, steps));
         }
         if let Some((IrStep::Referent, rest)) = place.steps.split_first() {
-            return Ok((self.held_address(place.base, state)?.1, rest));
+            return Ok((self.held_address(place.base, state)?.1, Cow::Borrowed(rest)));
         }
+        let steps = Cow::Borrowed(place.steps.as_slice());
         match self.storage(place.base)? {
-            Storage::Address => Ok((self.address(place.base)?.1, &place.steps)),
+            Storage::Address => Ok((self.address(place.base)?.1, steps)),
             Storage::Memory => match self.memory_base(place.base)? {
                 MemoryBase::Incoming(_, referent) | MemoryBase::Constant(_, referent) => {
-                    Ok((referent, &place.steps))
+                    Ok((referent, steps))
                 }
             },
             Storage::Value => Err(RewriteFailure::Unsupported("a place below a root not kept in a slot")),
@@ -3717,7 +3720,7 @@ impl Representation<'_, '_> {
             Some(cell) => cell,
             None => {
                 let (address, referent, steps) = self.place_base(out, place, state)?;
-                self.project_access(out, address, referent, steps, &mut deferred, write)?
+                self.project_access(out, address, referent, &steps, &mut deferred, write)?
             }
         };
         if !Self::all_put(&deferred) {

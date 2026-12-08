@@ -142,13 +142,16 @@ pub(crate) struct HeldEntries {
 }
 
 /// One counted loop's range: its blocks by their place in [`Layout::order`],
-/// the block its exits reach, and its endpoints.
+/// the block its exits reach, and its endpoints. `ranged` says whether the
+/// function's counted ranges list it: only a loop whose body reaches its
+/// update, as today's lowering lists one; a split outlines either.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct CountedLoop {
     pub(crate) blocks: std::ops::Range<usize>,
     pub(crate) continuation: IrBlockId,
     pub(crate) lower: IrValueId,
     pub(crate) upper: IrValueId,
+    pub(crate) ranged: bool,
 }
 
 /// The region tree: each region's children in order and the blocks it
@@ -537,14 +540,13 @@ impl<'a> Walk<'a> {
         self.children(region)?;
         let (_, unplaced) = self.updates.pop().ok_or(RewriteFailure::malformed())?;
         self.layout.order.extend(unplaced);
-        if update.is_some() {
-            self.layout.counted.push(CountedLoop {
-                blocks: start..self.layout.order.len(),
-                continuation: exit,
-                lower,
-                upper,
-            });
-        }
+        self.layout.counted.push(CountedLoop {
+            blocks: start..self.layout.order.len(),
+            continuation: exit,
+            lower,
+            upper,
+            ranged: update.is_some(),
+        });
         Ok(())
     }
 

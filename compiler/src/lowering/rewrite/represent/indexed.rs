@@ -3,6 +3,7 @@
 //! chunk, addressed in the leaf's range and private storage and marked
 //! there, as today's lowering addresses them.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use super::{Capture, CaptureSource, ChunkSignature, Deferred, Representation, RewriteFailure, State, Storage, U64};
@@ -92,7 +93,7 @@ pub(super) struct Block {
 
 /// Where a chunk reaches the storage below a place: the leaf's copy of the
 /// block it lies in, what the copy holds, and the steps below the block.
-type BlockBase<'p> = (IrValueId, IrAddressed, &'p [IrStep]);
+type BlockBase<'p> = (IrValueId, IrAddressed, Cow<'p, [IrStep]>);
 
 /// An argument of a call that updates a family a leaf's block owns
 /// [PAR-2]: the call, the argument, the block, the storage the argument
@@ -456,11 +457,22 @@ impl Representation<'_, '_> {
         let Some(block) = self.blocks.iter().rev().find(|block| block.resolved.contains(resolved)) else {
             return Ok(None);
         };
-        if block.resolved.path.len() < base.path.len() {
-            return Err(RewriteFailure::Unsupported("a reference into a block a leaf copies"));
-        }
-        let skip = block.resolved.path.len() - base.path.len();
-        Ok(Some((block.address, block.referent, &steps[skip..])))
+        // A block above the storage a reference names is reached by the
+        // fields between them and then the place's own steps, one path, as
+        // today's lowering projects it.
+        let Some(skip) = block.resolved.path.len().checked_sub(base.path.len()) else {
+            let mut path = base.path[block.resolved.path.len()..]
+                .iter()
+                .map(|step| match *step {
+                    CheckedResolvedStep::Field(field) => Ok(IrStep::Field(field)),
+                    CheckedResolvedStep::Payload { variant, field } => Ok(IrStep::Payload { variant, field }),
+                    _ => Err(RewriteFailure::malformed()),
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            path.extend_from_slice(steps);
+            return Ok(Some((block.address, block.referent, Cow::Owned(path))));
+        };
+        Ok(Some((block.address, block.referent, Cow::Borrowed(&steps[skip..]))))
     }
 
     /// The arguments of the call at `site` that pass storage a leaf's block

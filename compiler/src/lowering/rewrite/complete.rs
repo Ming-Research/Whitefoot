@@ -652,6 +652,8 @@ fn splice(
     function
         .source_calls
         .splice(split.calls..split.calls, chunk.source_calls);
+    // The chunk's counted ranges are the loops it lists; one no iteration
+    // of which completes is listed nowhere, and nothing outlines it again.
     let counted = chunk
         .counted_ranges
         .iter()
@@ -661,6 +663,7 @@ fn splice(
                 continuation: block(range.continuation)?,
                 lower: range.lower,
                 upper: range.upper,
+                ranged: true,
             })
         })
         .collect::<Result<Vec<_>, RewriteFailure>>()?;

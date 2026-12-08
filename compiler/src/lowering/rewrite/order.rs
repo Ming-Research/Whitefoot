@@ -84,6 +84,7 @@ pub(crate) fn order(function: &mut IrFunction, layout: &Layout) -> Result<(), Re
     function.counted_ranges = layout
         .counted
         .iter()
+        .filter(|counted| counted.ranged)
         .map(|counted| IrCountedRange {
             blocks: counted.blocks.clone(),
             continuation: renumber(counted.continuation),
