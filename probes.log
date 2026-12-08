@@ -1,0 +1,16 @@
+== START tmp/probes (limit 7200s): cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib -- --nocapture semantic::tests::kernel_derive::probes::a_ ==
+    Finished `gate` profile [optimized] target(s) in 0.01s
+     Running unittests src/lib.rs (compiler/target/gate/build/whitefoot/8ce2594e49a0c6ef/out/whitefoot-8ce2594e49a0c6ef)
+
+running 3 tests
+test semantic::tests::kernel_derive::probes::a_symmetric_chain_s_work_grows_at_most_five_fold_when_it_doubles ... ok
+test semantic::tests::kernel_derive::probes::a_flag_chain_s_work_grows_at_most_five_fold_when_it_doubles ... ok
+== RUNNING tmp/probes: 30 s, child 3203, group 3203 ==
+test semantic::tests::kernel_derive::probes::a_guarded_chain_s_work_grows_at_most_five_fold_when_it_doubles ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 3537 filtered out; finished in 54.66s
+
+real 54.76
+user 107.88
+sys 0.12
+== END tmp/probes: 54.76 s, exit 0 ==
