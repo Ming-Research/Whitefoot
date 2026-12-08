@@ -1,0 +1,67 @@
+# Temporary (item 836): the step of measure.yml that makes the scratch directory, run on a GitHub machine with the
+# runner's name set to `nuc`, because measure.yml runs only from main and the NUC cannot run this branch's copy. The
+# step's text is taken from this branch's file. Directories of the runner `nuc`, of another runner (`nuc-2`) and one of
+# the old form (`wf-agents-measure-<run>-<attempt>`) are made first; the new step must empty only the first. Two controls
+# must fail the same check: the old loop, taken from main's commit before this change, and a copy of the new step whose
+# removal is a glob over every runner's directory.
+# Removed before the full check. The engine pushes each run_tests commit to a branch wf-try/<work branch>/call/<n>; the
+# job runs only for a head commit whose message holds the word measure-scratch-836-run.
+name: tmp-measure-scratch
+
+on:
+  push:
+    branches: ['wf-try/work-836-*/**']
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  scratch:
+    if: contains(github.event.head_commit.message, 'measure-scratch-836-run')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The step, its controls
+        run: |
+          set -euo pipefail
+          echo "::notice title=the hosted runner's own RUNNER_NAME::${RUNNER_NAME:-unset}"
+          main_commit=054ac2b6974fb2c5fd408fe0c4b68caa531c2432
+          git rev-parse --verify --quiet "$main_commit^{commit}" > /dev/null
+          work=$(mktemp -d)
+          root=$work/shm
+          # The new step's lines: from the line that names the scratch directory to the one that makes it.
+          awk '/^          scratch="\$SCRATCH_ROOT\/whitefoot-measure-/,/^          mkdir -p "\$scratch"/' .github/workflows/measure.yml | sed 's/^          //' > "$work/new.sh"
+          # The old loop and its names, from main's commit before this change.
+          git show "$main_commit:.github/workflows/measure.yml" | awk '/^          for left in /,/^          mkdir -p "\$scratch"/' | sed 's/^          //' > "$work/old.sh"
+          # A copy of the new step whose removal takes every runner's directory.
+          sed 's|^rm -rf "\${scratch:?}"$|rm -rf "$SCRATCH_ROOT"/whitefoot-measure-*|' "$work/new.sh" > "$work/glob.sh"
+          for f in new old glob; do echo "== $f.sh"; cat "$work/$f.sh"; done
+          [ "$(wc -l < "$work/new.sh")" -ge 3 ]
+          [ "$(wc -l < "$work/old.sh")" -ge 5 ]
+          ! cmp -s "$work/new.sh" "$work/glob.sh"
+          # Runs one step text as the runner `nuc` over a root with a live directory of each kind; prints what is wrong.
+          run_as_nuc() {
+            rm -rf "$root"; mkdir -p "$root/whitefoot-measure-nuc" "$root/whitefoot-measure-nuc-2" "$root/wf-agents-measure-12345-1"
+            for d in whitefoot-measure-nuc whitefoot-measure-nuc-2 wf-agents-measure-12345-1; do echo x > "$root/$d/x"; done
+            env RUNNER_NAME=nuc SCRATCH_ROOT="$root" GITHUB_RUN_ID=999 GITHUB_RUN_ATTEMPT=1 bash -euo pipefail "$1" > /dev/null
+            bad=
+            [ -e "$root/whitefoot-measure-nuc-2/x" ] || bad="$bad another-runners-directory-removed"
+            [ -e "$root/wf-agents-measure-12345-1/x" ] || bad="$bad old-form-directory-removed"
+            [ -d "$root/whitefoot-measure-nuc" ] && [ -z "$(ls -A "$root/whitefoot-measure-nuc")" ] || bad="$bad own-directory-not-emptied"
+            echo "$bad"
+          }
+          new=$(run_as_nuc "$work/new.sh")
+          old=$(run_as_nuc "$work/old.sh")
+          glob=$(run_as_nuc "$work/glob.sh")
+          echo "::notice title=measure-scratch-836::new step:[${new# }] old loop:[${old# }] glob copy:[${glob# }]"
+          [ -z "${new// }" ]
+          [ -n "${old// }" ]
+          [ -n "${glob// }" ]
