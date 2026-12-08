@@ -286,3 +286,27 @@ the commit 76b998370 reverts it. On the control, fast run 47957858721:
   block 5 instruction 1: ...`.
 
 On the revert, fast run 47957863467, both passed.
+
+### The control of the storage choice
+
+Until the commit feaa748b0, the representing step, the byte probe and the
+overlap groups chose which roots keep a slot by today's lowering's own walk
+of the checked statements, so the comparison could not find a wrong choice:
+both sides read the same walk. Since then the choice is read from the
+analysis phase's in-place marks (`storage.rs`). The commit 091421311 marks
+every plain binding read in place, so roots today's lowering holds as values
+get slots; the commit 6de188dd0 reverts it. On the control, fast run
+47997857677:
+
+- `lowering::rewrite::tests::ordinary_statements_and_loops_compare_equal_with_todays_lowering`
+  failed: `helper: block 0 instruction 0: lowering gives Define { ...
+  Constant(...) }, the rewrites give Define { ... AddressOf { value:
+  IrValueId(0), ... } }`.
+- `conformance/par2-pos-indexed-add-wrap` failed: `whitefootc: lowering
+  failure in Lowering`, `the rewrites from the analysis phase disagree with
+  the lowering: main: failed: block 0 instruction 1: ...`.
+- `programs::runs::a_run_of_store_backed_runs_is_a_block_pool` failed:
+  `CompilationFailure { stage: Lowering, ... pool_take: failed: block 0
+  instruction 3: ...`.
+
+On the revert, fast run 47997853561, all three passed.
