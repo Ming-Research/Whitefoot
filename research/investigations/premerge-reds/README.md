@@ -31,8 +31,8 @@ neither 7dd55a23e nor a32ce3f74.
   tables were not on main. A named check on the branch before its last merge of main cannot show it; a named check
   after the merge could, with a window from minutes to five hours in which main moved.
 - W490 is a named check that did not run the commit's own stages. W490 took the cause in at 13:21 and named `proof` on
-  17 commits after it; the last, on cf397e3b5 at 17:02, passed. Six minutes later `proof.yml` failed on the same
-  cf397e3b5. A request of `proof` on cf397e3b5 made for this record (run 48002709212) fails with the full check's
+  later commits; the last, on cf397e3b5 at 17:02 (run 47959154084), passed. The full check's `proof.yml` then failed on
+  the same cf397e3b5. A request of `proof` on cf397e3b5 made for this record (run 48002709212) fails with the full check's
   message. The cause: the fast workflow's `proof` job ran `proof-check.sh` as main held it, and main's at 6b04c6994
   has no `proof-syntax` stage (`git show 6b04c6994:.github/proof-check.sh | grep -c proof-syntax` prints 0) while
   cf397e3b5's has one (prints 1); W490 had added the stage. `proof.yml` runs the commit's own script.
