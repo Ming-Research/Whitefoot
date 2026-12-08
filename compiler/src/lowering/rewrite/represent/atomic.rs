@@ -3,7 +3,10 @@
 //! each placeholder the expansion left turned into the runtime operation
 //! today's lowering emits for it.
 
-use super::{Capture, CaptureSource, ChunkSignature, Deferred, Representation, RewriteFailure, lowered, represent};
+use super::{
+    Capture, CaptureSource, ChunkSignature, Deferred, HelperKind, PendingHelper, Representation, RewriteFailure, lowered,
+    represent,
+};
 use crate::lowering::rewrite::expand::Layout;
 use crate::{
     IrAddressed, IrAtomicStep, IrConstant, IrDrop, IrDropSubject, IrInstruction, IrNominalId,
@@ -396,12 +399,27 @@ impl Representation<'_, '_> {
                     return Ok(());
                 }
                 let (object, _) = self.object(target)?;
-                let test = test.map(|test| self.wake_callback(test)).transpose()?;
+                let (test, callback) = match test {
+                    Some(test) => {
+                        let (test, callback) = self.wake_callback(test)?;
+                        (Some(test), callback)
+                    }
+                    None => (None, None),
+                };
                 let operation = match record {
                     None => IrOperation::SharedWatch { object, test, site },
                     Some(record) => IrOperation::WatchObject { record, object, test },
                 };
-                self.define(out, IrType::Unit, operation)?;
+                let result = self.define(out, IrType::Unit, operation)?;
+                if let Some(kind) = callback {
+                    let node = self.at_node.ok_or(RewriteFailure::malformed())?;
+                    let site = self.node(node)?.clone();
+                    self.helpers.push(PendingHelper {
+                        site,
+                        result,
+                        kind,
+                    });
+                }
             }
             IrAtomicStep::WatchBegin { record } => {
                 self.define(out, IrType::Unit, IrOperation::WatchBegin { record })?;
@@ -513,12 +531,12 @@ impl Representation<'_, '_> {
 }
 
 impl Representation<'_, '_> {
-    /// `test`, with the callback it names, if any, represented and filed
-    /// among the function's helpers as today's lowering files it, and named
-    /// by its ordinal.
-    fn wake_callback(&mut self, mut test: IrWakeTest) -> Result<IrWakeTest, RewriteFailure> {
+    /// `test`, and the callback it names, if any, represented, which the
+    /// completing step files among the function's helpers as today's
+    /// lowering files it and has the test name by its ordinal.
+    fn wake_callback(&mut self, mut test: IrWakeTest) -> Result<(IrWakeTest, Option<HelperKind>), RewriteFailure> {
         let Some(number) = test.callback else {
-            return Ok(test);
+            return Ok((test, None));
         };
         let callback = self
             .callbacks
@@ -551,7 +569,7 @@ impl Representation<'_, '_> {
         };
         // Today's lowering builds a callback with no overlap of its own.
         let mut function = callback.function;
-        let (splits, guards) = represent(
+        let (splits, helpers) = represent(
             &mut function,
             &mut Layout::default(),
             self.checked,
@@ -565,15 +583,13 @@ impl Representation<'_, '_> {
         if !splits.is_empty() {
             return Err(RewriteFailure::malformed());
         }
-        for guard in &guards {
-            guard.file(&mut function, self.context, self.symbol, crate::OverlapLowering::Off)?;
-        }
-        crate::lowering::rewrite::validated(&function)?;
-        let mut synthesis = self.context.synthesis.borrow_mut();
-        let (ordinal, name) = synthesis.reserve(self.symbol).map_err(RewriteFailure::Lowering)?;
-        function.name = format!("_wake_guard_{name}");
-        synthesis.file(ordinal, function).map_err(RewriteFailure::Lowering)?;
-        test.callback = Some(ordinal);
-        Ok(test)
+        test.callback = None;
+        Ok((
+            test,
+            Some(HelperKind::Callback {
+                function: Box::new(function),
+                helpers,
+            }),
+        ))
     }
 }

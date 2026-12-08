@@ -10,7 +10,7 @@ use std::cmp::Reverse;
 
 use super::expand::{CountedLoop, Layout, Outlined, OutlinedFamily, retarget};
 use super::represent::{
-    Capture, CaptureSource, ChunkBlock, ChunkFamily, FamilyCaptures, PendingGuard, PendingSplit, represent,
+    Capture, CaptureSource, ChunkBlock, ChunkFamily, FamilyCaptures, PendingHelper, PendingSplit, represent,
 };
 use super::storage::Storages;
 use super::{Groups, RewriteFailure, order, validated};
@@ -94,7 +94,7 @@ struct Placed {
 /// groups `groups` selects:
 /// `splits` are the placeholders the representing step met and `chunks` the
 /// chunks the expanding step outlined, by the chunk numbers the placeholders
-/// name. Each of `guards`, in statement order, is filed where today's
+/// name. Each of `helpers`, in statement order, is filed where today's
 /// lowering meets it among the splits.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn complete<'c>(
@@ -102,7 +102,7 @@ pub(crate) fn complete<'c>(
     layout: &mut Layout,
     chunks: Vec<Outlined>,
     splits: Vec<PendingSplit>,
-    guards: Vec<PendingGuard>,
+    helpers: Vec<PendingHelper>,
     checked: &CheckedFunction,
     storages: &Storages,
     context: &LoweringContext<'c>,
@@ -116,11 +116,11 @@ pub(crate) fn complete<'c>(
     }
     let mut splits = splits.into_iter().map(Some).collect::<Vec<_>>();
     let mut completions = Vec::with_capacity(chunks.len());
-    let mut guards = guards.into_iter().peekable();
+    let mut helpers = helpers.into_iter().peekable();
     // In statement order, as today's lowering reserves the helpers.
     for (number, outlined) in chunks.into_iter().enumerate() {
-        while let Some(guard) = guards.next_if(|guard| guard.site < outlined.statement) {
-            guard.file(function, context, symbol, overlap)?;
+        while let Some(helper) = helpers.next_if(|helper| helper.site < outlined.statement) {
+            helper.file(function, context, symbol, overlap)?;
         }
         let mut split = splits
             .iter_mut()
@@ -164,7 +164,7 @@ pub(crate) fn complete<'c>(
         // The ledger's lines from here on are the chunk's own splits', which
         // a refusal of this split comes before.
         let ledger_start = context.synthesis.borrow().noted();
-        let (nested, chunk_guards) = represent(
+        let (nested, chunk_helpers) = represent(
             &mut chunk,
             &mut chunk_layout,
             checked,
@@ -183,7 +183,7 @@ pub(crate) fn complete<'c>(
             &mut chunk_layout,
             inner,
             nested,
-            chunk_guards,
+            chunk_helpers,
             checked,
             storages,
             context,
@@ -372,8 +372,8 @@ pub(crate) fn complete<'c>(
         ));
         completions.push((split, Completion::Kept(out)));
     }
-    for guard in guards {
-        guard.file(function, context, symbol, overlap)?;
+    for helper in helpers {
+        helper.file(function, context, symbol, overlap)?;
     }
     // From the last place in each block first, so the others' places hold,
     // and of two at one place the later loop first, so that the earlier
