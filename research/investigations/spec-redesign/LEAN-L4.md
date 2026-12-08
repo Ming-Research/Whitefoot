@@ -398,11 +398,12 @@ sends to one slot select one place, so the wrapping instance meets it.
 
 The third table's instances were found by the plan's review after the second
 table's corrections. On commit `12c7d6ad5`, before their corrections, the
-`proof` check ran the first three as each row's "statement it broke" says.
+`proof` check (GitHub Actions run 48024295086) ran the first three as each
+row's "statement it broke" says.
 The fourth was found by the run of `paramUnderParam` after the row's
 correction (commit `78d7af67b`, GitHub Actions run 48025562662, where the run
 was reported not clean); on commit `64340fea0`, before its correction, the
-`proof` check ran its section's guards: the premises hold, every step
+`proof` check (run 48028038239) ran its section's guards green: the premises hold, every step
 realizes its node, the analysis holds `r` valid at `f`'s return, and the
 first reference valid by the analysis and not by the trace is `r` there.
 
