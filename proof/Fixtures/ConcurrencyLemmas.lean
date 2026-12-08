@@ -585,8 +585,7 @@ premise forms at every machine an execution passes through, the cover of
 def takenFaithfulB (J : Judges Path') (S : Sites) (c : Script) (env : Env) (m : Machine Pt) : Bool :=
   (machinesOf c env).all (fun x =>
       sitesFaithfulAt J S c x && rowsStayLocalAt c env x && handlesCountedAt x && cellsHoldAt c x) &&
-    coveredInB S m && Probe.Determinism.covers env m &&
-    !(m.trace.toList.any fun e => e.kind matches .hostTermination _) && !races m.trace
+    coveredInB S m && Probe.Determinism.covers env m && !races m.trace
 
 /-- The pieces and the three statements at every final of `c` under `env`
 whose premises hold, of which there is one at least. -/
