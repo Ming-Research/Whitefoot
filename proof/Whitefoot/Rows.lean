@@ -841,7 +841,7 @@ def sourceRowWith {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params
   | none => .outside s!"no function {pt.fn}"
   | some f =>
     match memo.info f pt.pos with
-    | none => .outside whyNormalExit
+    | none => .outside "a function body falls through"
     | some info =>
       let s := info.stmt
       let scope := info.scope
