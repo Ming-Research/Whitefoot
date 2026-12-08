@@ -118,8 +118,9 @@ Chapter 12 gives a permission no verdict, so a case can lock only the result of 
 overlapped is asserted by the block that implements overlap permission (C9, `kernel/permission`), beside the active
 checker, in the compiler test `the_drafts_permission_cases_get_their_stated_permissions`
 (`compiler/src/semantic/tests/kernel_permission.rs`). Each row is what that test asserts, the PAR rule it rests on, and
-whether the row is certain or inferred. Both `par3-` functions state a requirement, a fact source the new checker does
-not read yet, so the test counts their certificates as not posed and their rows stay inferred.
+whether the row is certain or inferred. Both `par3-` functions state a requirement, a fact source the permission's state
+does not read, since the permission forms its state without the fact sources, so the test counts their certificates as
+not posed and their rows stay inferred.
 
 | Case | Loop | Permission | Rests on |
 | --- | --- | --- | --- |
