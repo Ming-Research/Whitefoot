@@ -3,7 +3,9 @@
 //! which stays the acceptance path: each function's conditions and
 //! certificates are judged twice, the second time on a state formed again,
 //! and a difference is a failure. The judgments not posed are counted by
-//! why.
+//! why. The judgments are made over the forms the kernel's shared corpus
+//! check keeps (`kernel_corpus::corpus`), so this test checks no case
+//! itself.
 //!
 //! With `WHITEFOOT_REDUNDANCY_RECORD=<scratch TSV>` the test writes one row
 //! per case: the case, the active checker's rule or `accept`, the counts of
@@ -11,9 +13,8 @@
 //! rejection as `function:rule:decided`. The comparison with the targets of
 //! `research/investigations/redundancy-on-values/` reads it.
 
-use super::conformance_walk::{check_case, conformance_cases, over_cases};
+use super::kernel_corpus::corpus;
 use crate::semantic::kernel::redundancy::NotPosed;
-use crate::semantic::tests::kernel_derive::redundancy::judge_unit_times;
 
 /// The rule a rendered refusal cites.
 fn rule_of(refusal: &str) -> Option<&str> {
@@ -24,20 +25,14 @@ fn rule_of(refusal: &str) -> Option<&str> {
 
 #[test]
 fn the_redundancy_judgments_repeat_over_the_corpus() {
-    let cases = conformance_cases(|path| {
-        path.is_dir() || path.extension().is_some_and(|extension| extension == "wf")
-    });
-    let judged = over_cases(&cases, |path| {
-        let mut refusal = None;
-        let judged = judge_unit_times(|| refusal = check_case(path), 2);
-        (refusal, judged.map_err(|failure| failure.0))
-    });
     let mut differing = Vec::new();
     let mut rows = vec!["case\tactive\tredundant\tadmitted\tnot_posed\tstopped\tfound".to_owned()];
     let (mut redundant, mut admitted, mut stopped) = (0, 0, 0);
     let (mut no_edge, mut concrete, mut no_target) = (0, 0, 0);
-    for (case, (refusal, judged)) in &judged {
+    for case in corpus() {
+        let (refusal, judged) = (&case.refusal, &case.redundancy);
         let name = case
+            .case
             .file_name()
             .and_then(|name| name.to_str())
             .unwrap_or("?")

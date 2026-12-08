@@ -6,7 +6,9 @@
 //! deletion leaves unreachable.
 //!
 //! [`judge_unit`] judges every function a check builds, for the deletion
-//! request's tests and the corpus comparison.
+//! request's tests; [`judge_forms`] judges the forms a check kept, for the
+//! corpus comparison, which reads the corpus check the kernel's corpus
+//! tests share.
 
 use crate::NodePath;
 use crate::ir::{IrAnalysisInstruction, IrInstruction, IrProof};
@@ -48,19 +50,21 @@ pub(crate) struct Judged {
 
 /// Runs `check` with the recordings on and judges every function it built.
 pub(crate) fn judge_unit(check: impl FnOnce()) -> Result<Judged, StateFailure> {
-    judge_unit_times(check, 1)
-}
-
-/// [`judge_unit`] with each function judged `times` times, each on a state
-/// formed again: a judgment that differs is a failure.
-pub(crate) fn judge_unit_times(check: impl FnOnce(), times: usize) -> Result<Judged, StateFailure> {
     let states = Recording::keeping_all();
     let relations = Relations::start();
     check();
     let records = relations.finish();
     let (_, kept) = states.finish();
+    judge_forms(&kept, &records, 1)
+}
+
+/// Judges each function of the forms one check `kept`, over the relations
+/// it formed, `times` times, each on a state formed again: a judgment that
+/// differs is a failure. A function a check built more than once is judged
+/// once.
+pub(crate) fn judge_forms(kept: &[KeptForm], records: &[FormationRecord], times: usize) -> Result<Judged, StateFailure> {
     let mut forms: Vec<&KeptForm> = Vec::new();
-    for form in &kept {
+    for form in kept {
         if !forms.iter().any(|known| known.function.id == form.function.id) {
             forms.push(form);
         }
@@ -69,7 +73,7 @@ pub(crate) fn judge_unit_times(check: impl FnOnce(), times: usize) -> Result<Jud
     for round in 0..times {
         let mut judged = Judged::default();
         for form in &forms {
-            if let Err(stop) = judge_form(form, instance(&forms, form), &records, &mut judged) {
+            if let Err(stop) = judge_form(form, instance(&forms, form), records, &mut judged) {
                 judged.stopped.push(format!("{}: {}", form.function.name, stop.0));
             }
         }

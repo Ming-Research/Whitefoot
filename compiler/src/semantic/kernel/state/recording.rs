@@ -145,10 +145,12 @@ impl Recording {
     }
 
     /// A recording that also forms each function's fact sources, once under
-    /// each corpus derivation.
-    pub(crate) fn with_sources() -> Self {
+    /// each corpus derivation, and keeps the form of every function, for
+    /// the corpus tests that judge the kept forms.
+    pub(crate) fn with_sources_and_forms() -> Self {
         let sink = Sink(Arc::new(Mutex::new(Recorded {
             sources: true,
+            keep_all: true,
             ..Recorded::default()
         })));
         join(Some(sink.clone()));

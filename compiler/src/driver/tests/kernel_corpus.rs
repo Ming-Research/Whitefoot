@@ -1,10 +1,11 @@
 //! One check of every conformance case with the new checker's recordings on,
 //! shared by the tests that read them: the type properties (C11), the
-//! relation formation (C5), the state (C2), the fact sources over it (C4)
-//! and the overlap permission (C9), each beside the active checker, which
-//! stays the acceptance path.
-//! These tests read what the recordings saw, and the property test also each
-//! case's first refusal.
+//! relation formation (C5), the state (C2), the fact sources over it (C4),
+//! the overlap permission (C9) and the redundancy judgments over the forms
+//! it keeps (C8), each beside the active checker, which stays the
+//! acceptance path.
+//! These tests read what the recordings saw, and the property and
+//! redundancy tests also each case's first refusal.
 
 use std::path::PathBuf;
 use std::sync::OnceLock;
@@ -16,6 +17,7 @@ use crate::semantic::kernel::derive::Outcome;
 use crate::semantic::kernel::permission::recording::{GroupRecord, Key, Recording as Permissions};
 use crate::semantic::kernel::permission::{Accumulation, Apart, Disposition, Overlapping, Verdict};
 use crate::semantic::kernel::state::recording::{Recording as States, StateRecord};
+use crate::semantic::tests::kernel_derive::redundancy::{Judged, judge_forms};
 
 /// What one case's check recorded, and its first refusal, if any.
 pub(super) struct CaseRecords {
@@ -25,6 +27,9 @@ pub(super) struct CaseRecords {
     pub(super) relations: Vec<FormationRecord>,
     pub(super) states: Vec<StateRecord>,
     pub(super) permissions: Vec<GroupRecord>,
+    /// The redundancy judgments of the forms the check kept, each judged
+    /// twice on a state formed again, or why they stopped.
+    pub(super) redundancy: Result<Judged, String>,
 }
 
 /// Every conformance case, each a single file or a module program's
@@ -38,20 +43,25 @@ pub(super) fn corpus() -> &'static [CaseRecords] {
         over_cases(&cases, |path| {
             let properties = Properties::start();
             let relations = Relations::start();
-            let states = States::with_sources();
+            let states = States::with_sources_and_forms();
             let permissions = Permissions::start();
             let refusal = check_case(path);
-            let (states, _) = states.finish();
-            (refusal, properties.finish(), relations.finish(), states, permissions.finish())
+            let (properties, relations, permissions) = (properties.finish(), relations.finish(), permissions.finish());
+            let (states, kept) = states.finish();
+            // Judged once every recording has finished, so that forming the
+            // kept forms' states again records nothing.
+            let redundancy = judge_forms(&kept, &relations, 2).map_err(|failure| failure.0);
+            (refusal, properties, relations, states, permissions, redundancy)
         })
         .into_iter()
-        .map(|(case, (refusal, properties, relations, states, permissions))| CaseRecords {
+        .map(|(case, (refusal, properties, relations, states, permissions, redundancy))| CaseRecords {
             case,
             refusal,
             properties,
             relations,
             states,
             permissions,
+            redundancy,
         })
         .collect()
     })
