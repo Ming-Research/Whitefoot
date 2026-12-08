@@ -141,7 +141,6 @@ fn rewrite_function(
         checked,
         &storages,
         &context,
-        overlap,
         index,
         symbol,
         None,

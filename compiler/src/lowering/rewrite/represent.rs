@@ -152,8 +152,8 @@ pub(crate) struct PendingSplit {
 
 /// Represents `function`, the physical function `index` of `checked`, whose
 /// symbol is `symbol` and whose roots keep their contents as `storages`
-/// says, as today's lowering lowers it under `overlap`; or, with `chunk`, a
-/// chunk outlined from it. Gives the range splits whose placeholders it met,
+/// says, as today's lowering lowers it; or, with `chunk`, a chunk outlined
+/// from it. Gives the range splits whose placeholders it met,
 /// and the other helpers its statements need (guard functions, context
 /// wrappers, wake callbacks), which the completing step files among the
 /// splits' helpers in statement order.
@@ -164,7 +164,6 @@ pub(crate) fn represent<'c>(
     checked: &CheckedFunction,
     storages: &Storages,
     context: &LoweringContext<'c>,
-    overlap: OverlapLowering,
     index: usize,
     symbol: &'c str,
     chunk: Option<&ChunkSignature>,
@@ -283,7 +282,6 @@ pub(crate) fn represent<'c>(
         context,
         checked,
         storages,
-        overlap,
         index,
         symbol,
         storage,
@@ -480,7 +478,6 @@ struct Representation<'f, 'c> {
     /// The storage of each root of the function the body is outlined from,
     /// which a wake callback outlined from it keeps too.
     storages: &'f Storages,
-    overlap: OverlapLowering,
     /// The physical function's index, and its symbol.
     index: usize,
     symbol: &'c str,

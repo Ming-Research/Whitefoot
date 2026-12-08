@@ -567,7 +567,8 @@ impl Representation<'_, '_> {
             by_value: true,
             families: Vec::new(),
         };
-        // Today's lowering builds a callback with no overlap of its own.
+        // Today's lowering builds a callback with no overlap of its own, so
+        // the helpers its body needs are filed with none.
         let mut function = callback.function;
         let (splits, helpers) = represent(
             &mut function,
@@ -575,7 +576,6 @@ impl Representation<'_, '_> {
             self.checked,
             self.storages,
             self.context,
-            crate::OverlapLowering::Off,
             self.index,
             self.symbol,
             Some(&signature),

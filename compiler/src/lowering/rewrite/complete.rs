@@ -170,7 +170,6 @@ pub(crate) fn complete<'c>(
             checked,
             storages,
             context,
-            overlap,
             index,
             symbol,
             Some(signature),
