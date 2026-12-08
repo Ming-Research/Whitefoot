@@ -21,6 +21,9 @@ what is not yet.
   a run rebuilds its own difference from `main`.
 - The build stage runs under the label `proof-build-cached` when a directory was restored and `proof-build` when not
   (`WHITEFOOT_PROOF_CACHE`, `.github/proof-check.sh`), each with its own row in `.github/time-budgets.txt`.
+- A run that restored a directory first deletes the built files of every module that has no source file any more, so
+  that a build with a still-imported deleted module fails as a build from nothing does, without relying on what Lake
+  does with a stale file. The script prints how many files it deleted.
 
 ## Question and criterion
 
@@ -43,8 +46,14 @@ the cold run's.
 
 ## What is not measured
 
-The measurements of the plan (a cold run that saves; a leaf file changed; the module with most dependents changed; the
-cache missed; a proof broken; a still-imported module deleted) need a run of this branch's own `proof.yml`, which the
-engine does not start before the merge (it runs `main`'s file) and whose log the session that wrote this change cannot
-read. The cached row of `.github/time-budgets.txt` therefore holds the cold row's value until runs on `main` after the
-merge record its times, and no speed-up is claimed here.
+The measurements need a run of this branch's own `proof.yml`, which the engine does not start before the merge (it
+runs `main`'s file) and whose log the session that wrote this change cannot read. The cached row of
+`.github/time-budgets.txt` therefore holds the cold row's value until runs on `main` after the merge record its times,
+and no speed-up is claimed here. To be read after the merge, from the runs on `main`: the merge push's log shows
+`Cache saved`; the build stage of a later run reports `proof-build-cached`, with the modules Lake built and the number of
+built files the run deleted (which also shows whether Lake's directory layout is the one the deletion assumes); the
+stage seconds per CPU model of a change to one leaf file, of the module with the most dependents (counted from the
+`import` lines), of a run whose restore missed and of a deliberately broken proof, each compared with a build from
+nothing on the same CPU model; the budget of the cached row, then set by the rule from those runs. The rejection
+criterion above applies to them. If Lake does not reuse the restored directory, Lake's artifact cache
+(`LAKE_ARTIFACT_CACHE`) is the alternative to try.

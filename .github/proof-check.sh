@@ -19,7 +19,14 @@
 # environment variable WHITEFOOT_PROOF_CACHE is `restored`, which the
 # workflows set after restoring the Lake build directory they keep between
 # runs, and under `proof-build` otherwise, so that a build that starts from a
-# kept directory is held to its own row of .github/time-budgets.txt.
+# kept directory is held to its own row of .github/time-budgets.txt. A restored
+# directory may also hold the built files of a module whose source has since
+# been deleted, so a restored run first deletes every file under
+# `proof/.lake/build/lib/lean` and `proof/.lake/build/ir` whose module (the path
+# below that directory up to its first dot) has no `proof/<module>.lean`, and
+# prints how many it deleted: a build with such a directory then fails on an
+# import of a deleted module as a build from nothing does. A directory that
+# the variable does not name as restored is left as it is.
 #
 # The fast workflow runs this file and proof-summary.pl as main holds them,
 # beside the checkout's own `.github/run-check.pl`, so that a commit older
@@ -31,6 +38,20 @@ logs=${1:-$(mktemp -d "${TMPDIR:-/tmp}/proof-check.XXXXXX")}
 mkdir -p "$logs"
 : > "$logs/stages"
 build_label=proof-build
+if [ "${WHITEFOOT_PROOF_CACHE:-}" = restored ]; then
+    removed=0
+    for root in proof/.lake/build/lib/lean proof/.lake/build/ir; do
+        [ -d "$root" ] || continue
+        while IFS= read -r -d '' file; do
+            rel=${file#"$root"/}
+            if [ ! -f "proof/${rel%%.*}.lean" ]; then
+                rm -f -- "$file"
+                removed=$((removed + 1))
+            fi
+        done < <(find "$root" -type f -print0)
+    done
+    echo "proof-check: deleted $removed built files of modules with no source"
+fi
 [ "${WHITEFOOT_PROOF_CACHE:-}" = restored ] && build_label=proof-build-cached
 stages=(
     "proof-coverage lake exe coverage"
