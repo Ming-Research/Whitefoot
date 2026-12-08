@@ -203,7 +203,7 @@ def referencesStayB (m : Machine Pt) : Bool :=
       match r with
       | .binding a _ => h.places.all fun t =>
         match t.root with
-        | .binding a' _ => x.id.isPrefixOf a.1 == x.id.isPrefixOf a'.1
+        | .binding a' _ => x.id.isPrefixOf a.1 != x.id.isPrefixOf a'.1
         | _ => true
       | _ => true) &&
     m.strands.all fun st => st.frames.all fun f =>
@@ -439,7 +439,7 @@ def lateOk (last m : Machine Pt) (s : StrandId) : Bool := afterIncompleteB last 
 
 /-- `NoSerialStep` decided. -/
 def noSerialStepB (c : Script) (env : Env) (last m₁ : Machine Pt) : Bool :=
-  m₁.strands.all fun st => afterIncompleteB last (m₁.originOf st.id) || (stepBy c env m₁ st.id).isNone
+  m₁.strands.all fun st => (stepBy c env m₁ st.id).isNone
 
 /-- `Machine.Matches` decided. -/
 def matchesB (m n : Machine Pt) : Bool :=
