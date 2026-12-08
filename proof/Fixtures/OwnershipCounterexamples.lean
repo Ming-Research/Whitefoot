@@ -152,7 +152,7 @@ def escapeThroughParam : Lowered :=
         nd [.ret (some (.leaf (bare (B "y")))) none] []] },
     { params := [("r", "u64", .ref)],
       nodes := [
-        nd [.assign (via "r") (.leaf (lit (u 7)))] [1],
+        nd [.assign (via "r") (.leaf (lit (u 7))), .scopeExit []] [1],
         nd [retUnit] []] }],
     patch := [((1, 0), patchRow (fun p v =>
       if p == Place.binding ([], 0) "x" then .ref (Place.binding ([], 1) "r") else v) id)] }
