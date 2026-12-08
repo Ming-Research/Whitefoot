@@ -166,8 +166,8 @@ def prelSigs : List (String × Sig) :=
 /-- What chapter 6 reads from other parts, as the probes need it: the
 operation table's dotless names they meet, the prelude's constructors and
 built-in bounds, its function signatures, and the result of an operation
-row: a comparison gives `Bool`, and every other row its first operand's
-type. -/
+row: a comparison gives `Bool`, a conversion its last type argument, and
+every other row its first operand's type. -/
 def l3Fixture : Kernel.L3Params :=
   { opNames := ["iadd", "isub", "imul", "idiv", "irem", "ineg", "iand", "ior", "ixor", "ishl", "ishr", "imin",
       "imax", "cvt", "reinterpret"],
@@ -180,8 +180,9 @@ def l3Fixture : Kernel.L3Params :=
       if ["box_new", "slots_new", "box_slots_new"].contains n then some .construction
       else if n == "place_back" then some .other else none,
     rowSubset := fun a b => (a.filter (· != .lit "pure")).all b.contains,
-    opResult := fun op tys =>
-      if ["==", "!=", "<", "<=", ">", ">="].contains op then some Kernel.Ty.bool else tys.head? }
+    opResult := fun op targs tys =>
+      if ["==", "!=", "<", "<=", ">", ">="].contains op then some Kernel.Ty.bool
+      else if op.startsWith "cvt" then targs.getLast? else tys.head? }
 
 /-- A program's verdict: part L13's check with chapter 6's judgments and
 instance check, on the program whose typing-given view fields chapter 6

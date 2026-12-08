@@ -709,7 +709,8 @@ def callTy (cx : TCtx) (pt : Point) (c : CallW) : TM (Option (List MT) × Bool) 
       match ← atomTy cx pt a with
       | some (.owned t) => tys := tys ++ [t]
       | _ => pure ()
-    pure (((cx.sc.l3.opResult name tys).map fun t => [MT.owned t]), false)
+    let targs := c.targs.filterMap fun t => (elabTy cx.sc pt c.site t).toOption
+    pure (((cx.sc.l3.opResult name targs tys).map fun t => [MT.owned t]), false)
   | some (.member iface name) =>
     match ← memberCall cx pt c iface name with
     | some s =>
@@ -759,7 +760,7 @@ def exprTy (cx : TCtx) (pt : Point) : ExprW → TM (Option MT)
     let a ← atomTy cx pt l
     let b ← atomTy cx pt r
     match a, b with
-    | some (.owned x), some (.owned y) => pure ((cx.sc.l3.opResult op [x, y]).map MT.owned)
+    | some (.owned x), some (.owned y) => pure ((cx.sc.l3.opResult op [] [x, y]).map MT.owned)
     | _, _ => pure none
   | .call c => do
     let (rs, _) ← callTy cx pt c

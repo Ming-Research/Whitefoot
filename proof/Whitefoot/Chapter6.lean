@@ -325,6 +325,7 @@ def calleeView (sc : Scope) (nt : Nat) (i : Nat) (c : CallW) : Option Callee :=
   let name := (c.callee.comps.getLast?).getD ""
   if c.callee.single?.isSome && fnParams.contains name then (fnParams.findIdx? (· == name)).map Callee.formal
   else if isTypeSpelling name || c.member.isSome then none
+  else if c.callee.single?.isSome && sc.l3.opNames.contains name then some (.op .other [])
   else if let (some n, some k) := (c.callee.single?, c.callee.single?.bind sc.l3.opKind) then
     let declared := match sc.l3.prelSig n with
       | some s => (s.results.head?.map fun x => declaredRef (genericBinders s.generics) x.ty).getD []

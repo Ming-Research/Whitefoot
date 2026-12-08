@@ -708,6 +708,172 @@ def verdictLine (pr : Probe) : String :=
 
 #guard chapter6Probes.all Probe.agrees
 
+/-! ## CONST-2
+
+The cases of part L3's CONST-2 that `Fixtures/Types.lean` wrote as const
+programs, now transcribed as programs. -/
+
+/-- A probe of a case with the two aliases, its declarations and a `main`
+that returns 0 after `body`. -/
+def aliasedCase (id : String) (kind : ProbeKind) (rule : Option String) (a b : Site) (decls : List DeclView)
+    (body : List StmtW) (mainSite ret : Site) : Probe :=
+  caseProbe id kind rule (caseAliases a b ++ decls.map ItemView.decl ++ [.decl (mainView (body ++ [exitWith "0" ret]) mainSite)])
+
+/-- A STRING's text: `"caf\u{e9}\u{1f600}\u{0}"`. -/
+def cafeText : String := "café😀" ++ String.singleton (Char.ofNat 0)
+
+def constItem (name : String) (ty : TyW) (value : List CVTok) (s : Site) : DeclView :=
+  { kind := .constDecl, name, constTy := ty, cvalue := value, site := s }
+
+-- tests/conformance/cases/const2-neg-a-cell-is-not-const-eligible.wf
+def constBox : Probe :=
+  let f := caseFile "const2-neg-a-cell-is-not-const-eligible"
+  aliasedCase "const2-neg-a-cell-is-not-const-eligible" .reject (some "CONST-2")
+    ⟨f, 0, 44⟩ ⟨f, 45, 91⟩
+    [constItem "bad" (tyN "Box" [tyP "i32"]) [.num 3 "i32"] ⟨f, 93, 121⟩] []
+    ⟨f, 123, 159⟩ ⟨f, 323, 354⟩
+
+-- tests/conformance/cases/const2-neg-generic-struct-window.wf
+def constGenericWindow : Probe :=
+  let f := caseFile "const2-neg-generic-struct-window"
+  let slots := tyN "Slots" [tyP "u64", [.const { left := .num 2 }]]
+  aliasedCase "const2-neg-generic-struct-window" .reject (some "CONST-2")
+    ⟨f, 0, 44⟩ ⟨f, 45, 91⟩
+    [{ kind := .struct, name := "Cell", generic := true, header := { generics := [{ name := "T" }] },
+       fields := [{ name := "value", ty := tyN "T", site := ⟨f, 112, 121⟩ }], site := ⟨f, 93, 109⟩ },
+     constItem "cell" (tyN "Cell" [slots])
+       [.construct (here "Cell") [slots] none ["value"], .list 2, .num 3 "u64", .num 5 "u64"]
+       ⟨f, 125, 201⟩] []
+    ⟨f, 203, 239⟩ ⟨f, 411, 442⟩
+
+-- tests/conformance/cases/const2-neg-fielded-opaque-zero-array.wf
+def constOpaqueZeroArray : Probe :=
+  let f := caseFile "const2-neg-fielded-opaque-zero-array"
+  rejects "const2-neg-fielded-opaque-zero-array" "CONST-2"
+    [.decl { kind := .struct, name := "Hidden", isOpaque := true, site := ⟨f, 0, 22⟩,
+             fields := [{ name := "value", ty := tyP "u64", site := ⟨f, 25, 36⟩ }] },
+     .decl (constItem "empty" (tyN "Array" [tyN "Hidden", [.const { left := .num 0 }]]) [.list 0]
+       ⟨f, 40, 74⟩),
+     .decl (mainView [stdExitWith "0" ⟨f, 131, 176⟩]
+      ⟨f, 76, 126⟩ stdMainSig)]
+
+-- tests/conformance/cases/const2-neg-a-fixed-vector-const-short-of-its-capacity.wf
+def constShortVector : Probe :=
+  let f := caseFile "const2-neg-a-fixed-vector-const-short-of-its-capacity"
+  aliasedCase "const2-neg-a-fixed-vector-const-short-of-its-capacity" .reject (some "CONST-2")
+    ⟨f, 0, 44⟩ ⟨f, 45, 91⟩
+    [constItem "table" (tyN "Array" [tyP "u8", [.const { left := .num 4 }]]) [.list 2, .num 10 "u8", .num 20 "u8"]
+       ⟨f, 93, 135⟩]
+    [stmt (.letE "v" (.atom (rd "table" ⟨f, 375, 387⟩ [.index (.lit 0)]))) ⟨f, 367, 388⟩]
+    ⟨f, 137, 173⟩ ⟨f, 391, 422⟩
+
+-- tests/conformance/cases/const2-neg-string-utf8-length.wf
+def constUtf8Length : Probe :=
+  let f := caseFile "const2-neg-string-utf8-length"
+  aliasedCase "const2-neg-string-utf8-length" .reject (some "CONST-2")
+    ⟨f, 0, 44⟩ ⟨f, 45, 91⟩
+    [constItem "word" (tyN "Array" [tyP "u8", [.const { left := .num 4 }]]) [.str "café"]
+       ⟨f, 93, 132⟩] []
+    ⟨f, 134, 170⟩ ⟨f, 282, 313⟩
+
+-- tests/conformance/cases/const2-neg-string-for-u32-array.wf
+def constStringU32 : Probe :=
+  let f := caseFile "const2-neg-string-for-u32-array"
+  aliasedCase "const2-neg-string-for-u32-array" .reject (some "CONST-2")
+    ⟨f, 0, 44⟩ ⟨f, 45, 91⟩
+    [constItem "text" (tyN "Array" [tyP "u32", [.const { left := .num 4 }]]) [.str "text"]
+       ⟨f, 93, 128⟩] []
+    ⟨f, 130, 166⟩ ⟨f, 229, 260⟩
+
+-- tests/conformance/cases/const2-neg-generic-struct-instance.wf
+def constGenericInstance : Probe :=
+  let f := caseFile "const2-neg-generic-struct-instance"
+  aliasedCase "const2-neg-generic-struct-instance" .reject (some "CONST-2")
+    ⟨f, 0, 44⟩ ⟨f, 45, 91⟩
+    [{ kind := .struct, name := "Marker", generic := true,
+       header := { generics := [{ name := "T" }, { name := "n", kind := "const", ty := tyP "u64" }] },
+       site := ⟨f, 93, 125⟩ },
+     constItem "marker" (tyN "Marker" [tyP "u8", [.const { left := .num 2 }]])
+       [.construct (here "Marker") [tyP "u64", [.const { left := .num 2 }]] none []]
+       ⟨f, 129, 176⟩] []
+    ⟨f, 178, 214⟩ ⟨f, 408, 439⟩
+
+-- tests/conformance/cases/const2-neg-set-target.wf
+def constSetTarget : Probe :=
+  let f := caseFile "const2-neg-set-target"
+  aliasedCase "const2-neg-set-target" .reject (some "CONST-2")
+    ⟨f, 0, 44⟩ ⟨f, 45, 91⟩
+    [constItem "answer" (tyP "i32") [.num 1 "i32"] ⟨f, 93, 119⟩]
+    [stmt (.assign (place "answer" ⟨f, 162, 172⟩ ) (.atom (lit "2" "i32" ⟨f, 175, 180⟩)) true) ⟨f, 162, 181⟩]
+    ⟨f, 121, 157⟩ ⟨f, 184, 215⟩
+
+-- tests/conformance/cases/const2-pos-struct-const.wf
+def constStruct : Probe :=
+  let f := caseFile "const2-pos-struct-const"
+  accepts "const2-pos-struct-const" (caseAliases ⟨f, 0, 44⟩
+      ⟨f, 45, 91⟩ ++
+    [.decl { kind := .struct, name := "Window", site := ⟨f, 93, 108⟩,
+             fields := [{ name := "width", ty := tyP "u64", site := ⟨f, 111, 122⟩ },
+                        { name := "height", ty := tyP "u64", site := ⟨f, 125, 137⟩ }] },
+     .decl (constItem "frame" (tyN "Window") [.construct (here "Window") [] none ["width", "height"], .num 3 "u64",
+       .num 2 "u64"] ⟨f, 141, 199⟩),
+     .decl (mainView
+      [stmt (.letE "width" (.atom (rd "frame" ⟨f, 749, 760⟩ [.field "width"]))) ⟨f, 737, 761⟩,
+       stmt (.letE "height" (.atom (rd "frame" ⟨f, 777, 789⟩ [.field "height"]))) ⟨f, 764, 790⟩,
+       stmt (.letE "tens" (.infix "*" (rd "width" ⟨f, 804, 818⟩) (lit "10" "u64" ⟨f, 812, 818⟩) ⟨f, 804, 818⟩))
+         ⟨f, 793, 819⟩,
+       stmt (.letE "combined" (.infix "+" (rd "tens" ⟨f, 837, 850⟩) (rd "height" ⟨f, 837, 850⟩) ⟨f, 837, 850⟩))
+         ⟨f, 822, 851⟩,
+       stmt (.letE "code" (.call (callW (here "cvt") ⟨f, 865, 889⟩ [("", rd "combined" ⟨f, 879, 889⟩)]
+         [tyP "u64", tyP "u8"]))) ⟨f, 854, 890⟩,
+       stmt (.ret [.call (callW (here "exit_status") ⟨f, 900, 923⟩ [("code", rd "code" ⟨f, 912, 922⟩)])])
+         ⟨f, 893, 924⟩] ⟨f, 201, 237⟩)])
+
+-- tests/conformance/cases/const2-pos-string-utf8-encoding.wf
+def constUtf8Encoding : Probe :=
+  let f := caseFile "const2-pos-string-utf8-encoding"
+  let check (x : String) (k : Nat) (byte : String) (code : String) (s1 s2 s3 s4 : Site) (b : Nat) : List StmtW :=
+    [stmt (.letE x (.atom (rd "word" s1 [.index (.lit k)]))) s2,
+     stmt (.ifS (.infix "==" (rd x s3) (lit byte "u8" s3) s3) b (b + 1)) s3,
+     exitWith code s4 [b + 1]]
+  aliasedCase "const2-pos-string-utf8-encoding" .accept none
+    ⟨f, 0, 44⟩ ⟨f, 45, 91⟩
+    [constItem "word" (tyN "Array" [tyP "u8", [.const { left := .num 10 }]]) [.str cafeText]
+       ⟨f, 93, 147⟩]
+    (check "lead" 3 "195" "1" ⟨f, 352, 363⟩ ⟨f, 341, 364⟩ ⟨f, 370, 384⟩
+       ⟨f, 402, 433⟩ 0 ++
+     check "trail" 4 "169" "2" ⟨f, 452, 463⟩ ⟨f, 440, 464⟩ ⟨f, 470, 485⟩
+       ⟨f, 503, 534⟩ 2 ++
+     check "four" 5 "240" "3" ⟨f, 552, 563⟩ ⟨f, 541, 564⟩ ⟨f, 570, 584⟩
+       ⟨f, 602, 633⟩ 4 ++
+     check "end" 8 "128" "4" ⟨f, 650, 661⟩ ⟨f, 640, 662⟩ ⟨f, 668, 681⟩
+       ⟨f, 699, 730⟩ 6 ++
+     check "zero" 9 "0" "5" ⟨f, 748, 759⟩ ⟨f, 737, 760⟩ ⟨f, 766, 778⟩
+       ⟨f, 796, 827⟩ 8)
+    ⟨f, 149, 185⟩ ⟨f, 834, 865⟩
+
+-- tests/conformance/cases/const2-pos-linear-struct-field-read.wf
+def constNodropField : Probe :=
+  let f := caseFile "const2-pos-linear-struct-field-read"
+  aliasedCase "const2-pos-linear-struct-field-read" .accept none
+    ⟨f, 0, 44⟩ ⟨f, 45, 91⟩
+    [{ kind := .struct, name := "Token", modifier := .nodrop, site := ⟨f, 93, 114⟩,
+       fields := [{ name := "id", ty := tyP "u64", site := ⟨f, 117, 125⟩ }] },
+     constItem "token" (tyN "Token") [.construct (here "Token") [] none ["id"], .num 3 "u64"]
+       ⟨f, 129, 167⟩]
+    [stmt (.letE "id" (.atom (rd "token" ⟨f, 364, 372⟩ [.field "id"]))) ⟨f, 355, 373⟩]
+    ⟨f, 169, 205⟩ ⟨f, 376, 407⟩
+
+def const2Programs : List Probe :=
+  [constBox, constGenericWindow, constOpaqueZeroArray, constShortVector, constUtf8Length, constStringU32,
+   constGenericInstance, constSetTarget, constStruct, constUtf8Encoding, constNodropField]
+
+#eval show IO Unit from do
+  let bad := (const2Programs.filter fun p => !p.agrees).map verdictLine
+  unless bad.isEmpty do throw (IO.userError ("disagreeing: " ++ " | ".intercalate bad))
+
+#guard const2Programs.all Probe.agrees
+
 /-! ## Whole rejections
 
 For one probe of each rejecting rule, the whole rejection the model gives:

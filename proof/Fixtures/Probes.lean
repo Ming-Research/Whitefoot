@@ -36,7 +36,7 @@ def recordProbes : List Probe :=
    uncalledActualProbe, unusedHelperProbe, forwardVisibilityProbe, aliasesProbe, headerAfterHeapProbe,
    privateFieldsInsideProbe, defineSharingProbe, pendingChecksProbe, noHeapProgramProbe, typeArgumentProbe]
 
-def probes : List Probe := graphProbes ++ recordProbes ++ chapter6Probes
+def probes : List Probe := graphProbes ++ recordProbes ++ chapter6Probes ++ const2Programs
 
 #guard recordProbes.all Probe.agrees
 

@@ -191,9 +191,10 @@ structure L3Params where
   prelExtra : List (String × DeclClass) := []
   /-- A prelude function's signature (PRE-1). -/
   prelSig : String → Option Sig := fun _ => none
-  /-- The result type of an operation row that an operation spelling's
-  operands select, its operand types given (OP-7, OP-17, part L5). -/
-  opResult : String → List Ty → Option Ty := fun _ _ => none
+  /-- The result type of the operation row that an operation's spelling, its
+  written type arguments and its operands' types select (OP-7, OP-17, part
+  L5). -/
+  opResult : String → List Ty → List Ty → Option Ty := fun _ _ _ => none
   /-- The kind of the operation a prelude callable's spelling names, when it
   is a construction record [OP-13] or a row that grows a window [OP-10]
   (part L5): its calls are operations to part L13's heap judgment. -/
