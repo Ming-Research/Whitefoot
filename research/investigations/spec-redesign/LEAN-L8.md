@@ -133,6 +133,13 @@ derivation interface is defined.
   of it; `known` only bounds which reads the entry state names.
 - **Literal values.** `State.termOf` gives an integer literal value as the
   literal, so a fact over it reads the constant.
+- **A bounded binding.** `join` takes a binding of an integer or truth type
+  as a bounded place where its remaining inputs pass different versions,
+  and STATE-4 says different values. Two inputs that pass one value through
+  two versions give the model a place, whose bounds name the joined value,
+  and the rule none. This is read from `join`, with no instance built;
+  `State.oneValue`, STATE-3's test that two values are one, is read by no
+  transfer and no statement of the part.
 - **Contradiction.** STATE-1's "a state with no arrival" is read through the
   derivation: a state `derives` finds contradictory. `ContradictoryHasNoArrival`
   is proved from `DerivationSound` alone.
@@ -258,6 +265,25 @@ on run 48038699366 (commit 7b7494dd9) and the third on run 48041870704.
   `rows[0]` and read `rows[0].len`, the measure of a read of the root's
   version along a path: no place is formed, whatever the binding's type.
 
+One instance shows the converse, a bound the model's join records and
+STATE-4 does not (run 48044784234, commit fdae461bc).
+
+- **`PartlyReadMeasure`.** The fork reads `xs.len` as `len0` and holds
+  `i + len0 <= 10`. One input writes `xs` and reads no `len`; the other
+  writes `xs`, reads its `len` and writes `i`. STATE-4 counts the measure a
+  bounded place, since some input reads it, and a state form has the joined
+  value in place of `x0` for every bounded place, so the fact's one state
+  form is over the joined `i` and the joined `len`. The input that reads no
+  `len` holds no fact of it, so it has no supremum of that form and the rule
+  records no bound from the fact. The model forms no place for the measure,
+  its state form keeps `len0`, each input has a supremum, and the join
+  records `i + len0 <= 10` over the joined `i` and the length `xs` had at
+  the fork, as a bound that gives a state form at a later join. The bound is
+  true at every arrival, so no statement of the part fails by it; the
+  model's state after the join holds a fact that the rule's does not. A
+  measure place formed only where every remaining input reads the measure
+  gives the same join on this instance, since it too forms no place here.
+
 Two instances decide the form of a correction (run 48041870704).
 
 - **`UnreadOperand`.** A step's transfer keeps what the step reads
@@ -334,15 +360,28 @@ What the instances ask of the model, which item 510 makes before any proof:
    point after the points its state is computed from (`Order`).
 10. **The join's bounds.** An input's value enters a form as the term a fact
     reads it by (`State.termOf`, a literal as its constant). A measure is a
-    bounded place where every remaining input names that measure of its read
+    bounded place where some remaining input names that measure of its read
     of a joined root's version along one path, the whole value among them,
-    whatever the binding's type (`LiteralBound`, `MeasurePlace`,
-    `MeasureOfPart`). STATE-4 says "some input reads"; the model takes a
-    value to be one a state names, as it takes `x0` where the fork names it,
-    and a form gets a bound only where every remaining input has a supremum,
-    which an input that names no value of the measure does not have. So the
-    recorded bounds are the same, and the joined measure has a value at
-    every arrival because the input taken read it.
+    whatever the binding's type, as STATE-4 says. Where every remaining
+    input names it, the join makes the place's joined value and bounds it
+    (`LiteralBound`, `MeasurePlace`, `MeasureOfPart`). Where some remaining
+    input does not, the join makes no joined value for it, and a fact of the
+    fork that names the measure's value at the fork gives no state form
+    (`PartlyReadMeasure`).
+
+    The second case records what the rule records. Every candidate form of
+    such a place, and every state form of a fork fact that names its `x0`,
+    names its joined value. The model takes a value to be one a state names,
+    as it takes `x0` where the fork names it, and an input that names no
+    value of the measure holds no fact of it, STATE-2's measure and type
+    rows entering at the read; so that input has no supremum of a form that
+    names the joined value, and the rule records no bound of the place and
+    none from such a fact. No joined value is made because nothing gives it
+    a content at an arrival that took an input which did not read the
+    measure: the part may not exist there (a subscript out of range, another
+    variant), and a measure's type facts enter with no condition. In the
+    first case the joined measure has a value at every arrival because the
+    input taken read it.
 
 ### The value of a branch not taken
 
