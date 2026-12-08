@@ -122,22 +122,6 @@ names. Then:
 The case of probe (a) is accepted in the redesigned language and rejected by
 OP-4 today; its control (a') is rejected in both. Both cite OWN-7.
 
-### #484 (T4, types and storage)
-
-- The case of #259 item 8: the residual refusal is PROV-7's alone (the owner's
-  question `partial-consume-owner`, option 1). The cases that expect PROV-6
-  for a partial consume, such as `prov6-neg-linear-value-partially-consumed`
-  and `systcp-connection-moved-half-kills-binding`, move to PROV-7.
-- PROV-7 also owns the refusal of a final `..` that covers a part lacking
-  drop, in an own-place arm or a destructuring consume (active L831 and
-  L885-L886, which WIN-3 owned): `win3-neg-arm-rest-covers-linear-payload`
-  moves from WIN-3 to PROV-7.
-- An assignment over a live place whose type lacks drop is WIN-4's (active
-  L888): `win3-neg-overwrite-linear-place` moves from WIN-3 to WIN-4.
-- PROV-6, STOR-3 and WIN-3 have several destinations now; a case citing one of
-  them needs a ledger entry naming the new ids it exercises (PROV-6, PROV-7,
-  OWN-13, STOR-3, TYPE-12, FN-2, WIN-3, WIN-4).
-
 ### #485 (T5, operations)
 
 The case of probe (b), citing OP-11 and OWN-7: accepted today and in the
