@@ -135,13 +135,12 @@ fn rewrite_function(
     }
     let awaited = std::mem::take(&mut layout.awaited);
     let groups = Groups::of(checked, &storages, overlap, permissions, &awaited);
-    let (splits, guards) = represent(
+    let (splits, helpers) = represent(
         &mut function,
         &mut layout,
         checked,
         &storages,
         &context,
-        overlap,
         index,
         symbol,
         None,
@@ -152,7 +151,7 @@ fn rewrite_function(
         &mut layout,
         chunks,
         splits,
-        guards,
+        helpers,
         checked,
         &storages,
         &context,
