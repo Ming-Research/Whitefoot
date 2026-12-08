@@ -217,7 +217,8 @@ pub(crate) fn apply(
     for repair in repairs {
         let Some(deletion) = sources.deletion(&repair.deletion)? else {
             if let Deletion::ResolveValueIf { link, .. } = &repair.deletion {
-                let bytes = &inputs[link.source].bytes()[link.start..link.end];
+                let node = sources.at(*link, &[Production::ValueIf])?;
+                let bytes = sources.bytes(link.source, node)?;
                 let test = bytes.split(|byte| *byte == b'{').next().unwrap_or_default().trim_ascii();
                 undeleted.push(format!(
                     "{}: {}",
@@ -263,11 +264,7 @@ pub(crate) fn apply(
         for edit in kept.into_iter().rev() {
             bytes.splice(edit.start..edit.end, edit.text).for_each(drop);
         }
-        let bytes = chained(input, bytes, limits)?;
-        let formatted = canonical_format(&[input.with_bytes(&bytes)], FormatGrammar::Program, limits)?;
-        let [source] = <[crate::RenderedSource; 1]>::try_from(formatted)
-            .map_err(|_| defect("one source renders as one source"))?;
-        rendered.push(source.bytes);
+        rendered.push(chained(input, bytes, limits)?);
     }
     Ok(Applied {
         sources: rendered,
@@ -276,13 +273,22 @@ pub(crate) fn apply(
     })
 }
 
-/// `bytes`, the source `input` after a round's deletions, with each `else`
-/// of an `if` statement left empty deleted and each `else` left holding
-/// only an `if` statement written as the chain's next link, one at a time
-/// until none is left [GRAM-6]. A value `if`'s `else` is rewritten only
-/// where the `if` it holds has an `else`: an empty one, or one holding only
-/// an `if` with no `else`, cannot deliver, which GIVE-1 judges.
-fn chained(input: &SourceInput<'_>, mut bytes: Vec<u8>, limits: CompilerLimits) -> Result<Vec<u8>, CompilationFailure> {
+/// The canonical rendering [FORM-2] of `bytes`, the source `input` after
+/// a round's deletions, with each `else` of an `if` statement left empty
+/// deleted and each `else` left holding only an `if` statement written as
+/// the chain's next link, one at a time until none is left [GRAM-6]. A
+/// value `if`'s `else` is rewritten only where the `if` it holds has an
+/// `else`: an empty one, or one holding only an `if` with no `else`, cannot
+/// deliver, which GIVE-1 judges. Each rewrite is judged on the canonical
+/// rendering, the one layout the syntax admits.
+fn chained(input: &SourceInput<'_>, bytes: Vec<u8>, limits: CompilerLimits) -> Result<Vec<u8>, CompilationFailure> {
+    let rendered = |bytes: &[u8]| -> Result<Vec<u8>, CompilationFailure> {
+        let formatted = canonical_format(&[input.with_bytes(bytes)], FormatGrammar::Program, limits)?;
+        let [source] = <[crate::RenderedSource; 1]>::try_from(formatted)
+            .map_err(|_| defect("one source renders as one source"))?;
+        Ok(source.bytes)
+    };
+    let mut bytes = rendered(&bytes)?;
     loop {
         let edit = {
             let inputs = [input.with_bytes(&bytes)];
@@ -300,6 +306,7 @@ fn chained(input: &SourceInput<'_>, mut bytes: Vec<u8>, limits: CompilerLimits) 
             return Ok(bytes);
         };
         bytes.splice(edit.start..edit.end, edit.text).for_each(drop);
+        bytes = rendered(&bytes)?;
     }
 }
 
