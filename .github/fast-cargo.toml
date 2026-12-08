@@ -20,6 +20,3 @@
 #   opt-level = 0
 [profile.gate]
 lto = "off"
-
-[profile.gate.package.whitefoot]
-opt-level = 0
