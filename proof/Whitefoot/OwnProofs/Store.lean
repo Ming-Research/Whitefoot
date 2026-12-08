@@ -4,8 +4,9 @@ import Whitefoot.Step
 # The store and row lemmas the proofs of part L4 share
 
 What a write of a whole root, the beginning of an activation and a row's
-execution do to the store and to the events a step records, for every block
-of part L4 that follows a value or a reference through a step. Reading a
+execution do to the store, to the events a step records and to the control it
+ends with (`RowFinishes`), for every block of part L4 that follows a value or
+a reference through a step, and for code that meets `RealizesProgram`. Reading a
 place under a root that holds a value is part L7's (`rel_get?_owned`,
 `rel_get?_of_root`, `rel_placeExists_of_get` in `RelProofs.lean`).
 -/
@@ -140,5 +141,66 @@ theorem own_execRow_extends {P : Type} (r : StrandReach) (row : Row P) :
     intro s acc s' evs c' h
     simp only [execRow, RowResult.ok.injEq] at h
     exact ⟨[], by simp [h.2.1]⟩
+
+/-- Every control a row can finish with, whatever values its reads give,
+satisfies `Q`. -/
+inductive RowFinishes {P : Type} (Q : Control P → Prop) : Row P → Prop
+  | read (p : Place) (k : Held → Row P) : (∀ h, RowFinishes Q (k h)) → RowFinishes Q (.read p k)
+  | consume (p : Place) (k : Held → Row P) : (∀ h, RowFinishes Q (k h)) → RowFinishes Q (.consume p k)
+  | write (p : Place) (v : Held) (next : Row P) : RowFinishes Q next → RowFinishes Q (.write p v next)
+  | claim (p : Place) (update : Held → Option Held) (k : Held → Row P) :
+      (∀ h, RowFinishes Q (k h)) → RowFinishes Q (.claim p update k)
+  | outside (why : String) : RowFinishes Q (.outside why)
+  | finish (c : Control P) : Q c → RowFinishes Q (.finish c)
+
+/-- A row whose finishes satisfy `Q` has finishes that satisfy what `Q`
+gives. -/
+theorem RowFinishes.mono {P : Type} {Q Q' : Control P → Prop} {row : Row P} (h : RowFinishes Q row)
+    (f : ∀ c, Q c → Q' c) : RowFinishes Q' row := by
+  induction h with
+  | read p k _ ih => exact .read p k ih
+  | consume p k _ ih => exact .consume p k ih
+  | write p v next _ ih => exact .write p v next ih
+  | claim p u k _ ih => exact .claim p u k ih
+  | outside why => exact .outside why
+  | finish c hq => exact .finish c (f c hq)
+
+/-- A row's execution ends with one of the controls the row can finish with. -/
+theorem own_execRow_finishes {P : Type} {Q : Control P → Prop} (r : StrandReach) {row : Row P}
+    (hrow : RowFinishes Q row) : ∀ {s : Store} {acc : List RowEvent} {s' : Store} {evs : List RowEvent}
+      {c : Control P}, execRow r row s acc = .ok s' evs c → Q c := by
+  induction hrow with
+  | read p k _ ih =>
+    intro s acc s' evs c h
+    simp only [execRow] at h
+    split at h <;> first
+      | exact ih _ h
+      | cases h
+  | consume p k _ ih =>
+    intro s acc s' evs c h
+    simp only [execRow] at h
+    split at h <;> first
+      | exact ih _ h
+      | cases h
+  | write p v next _ ih =>
+    intro s acc s' evs c h
+    simp only [execRow] at h
+    split at h <;> first
+      | exact ih h
+      | cases h
+  | claim p u k _ ih =>
+    intro s acc s' evs c h
+    simp only [execRow] at h
+    split at h <;> (try split at h) <;> (try split at h) <;> first
+      | exact ih _ h
+      | cases h
+  | outside why =>
+    intro s acc s' evs c h
+    simp [execRow] at h
+  | finish c' hq =>
+    intro s acc s' evs c h
+    simp only [execRow, RowResult.ok.injEq] at h
+    rw [← h.2.2]
+    exact hq
 
 end Kernel

@@ -387,7 +387,8 @@ ends one, and a derived walk visits by the value's shape, so no type's
 derived walk is the kept one. `RealizesProgram` now takes every creation to
 carry, as a function, the derived walk of the type its node's sharing names
 (`CreationsWalkTheirType`), here `Ring<Shared>`, which the kept walk is not:
-the two differ at `ringOne`. -/
+the two differ at `ringOne`. The lowering with no row patched meets the
+premise (`lowering_creationsWalkTheirType`, `LoweringWalks.lean`). -/
 
 /-- The walk `w` at a value whose `len` word is 2, and no handle elsewhere. -/
 def lenTwoOnly (w : Owned → List ObjId) (x : Owned) : List ObjId :=

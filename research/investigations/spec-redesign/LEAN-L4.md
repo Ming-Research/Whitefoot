@@ -108,7 +108,9 @@ statements read of code:
     later exempt, and so does each place a reference parameter selects
     (`fitsAfter`);
 - every creation carries the derived walk of its type as a function
-  (`CreationsWalkTheirType`);
+  (`CreationsWalkTheirType`), which the fixtures' lowering is proved to meet
+  (`lowering_creationsWalkTheirType` in `proof/Fixtures/LoweringWalks.lean`,
+  through `RowFinishes`: every control a row can finish with);
 - the entry takes no parameter (`entryTakesNothing`).
 
 A return carries a value (`Control.ret`'s `Option Owned`): REF-3 makes a
@@ -155,7 +157,8 @@ sends to one slot select one place, so the wrapping instance meets it.
 ## The shared lemmas
 
 `OwnProofs/Store.lean`: what a whole-root write (`Store.setRoot`), the
-beginning of an activation and a row's execution (`own_execRow_extends`) do;
+beginning of an activation and a row's execution (`own_execRow_extends`,
+`own_execRow_finishes` with `RowFinishes`) do;
 part L7's `RelProofs.lean` has the reads (`rel_get?_owned`,
 `rel_get?_of_root`, `rel_placeExists_of_get`). `OwnProofs/Common.lean`: the
 induction over a run (`reaches_invariant`), the controls a realized step ends
