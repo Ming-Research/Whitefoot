@@ -16,12 +16,12 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+use super::super::model::{CheckedExpression, CheckedFunction, CheckedLoopId, CheckedStatement};
+use super::super::obligations::{ObligationRecord, RecordAnswer};
 use super::state::{DerivationId, DerivationLedger, DerivationNode, FlowEventId, FlowEventKind};
 use super::{
     CallGoalDisposition, FunctionEntailment, IterationReliance, Reliance, SourceAffineFactRef,
 };
-use super::super::model::{CheckedExpression, CheckedFunction, CheckedLoopId, CheckedStatement};
-use super::super::obligations::{ObligationRecord, RecordAnswer};
 use crate::NodePath;
 
 /// Where one statement's walk began.
@@ -67,9 +67,8 @@ pub(super) fn permission_site(statement: &CheckedStatement) -> Option<&NodePath>
         // A conditional member is named by its inner call, but PAR-1 needs
         // the state before the entire statement, not the arm's stronger
         // condition. The inner Evaluate has a different site.
-        CheckedStatement::Match { .. } => {
-            super::super::permission::conditional_call(statement).map(|conditional| conditional.site)
-        }
+        CheckedStatement::Match { .. } => super::super::permission::conditional_call(statement)
+            .map(|conditional| conditional.site),
         _ => None,
     }
 }
@@ -81,13 +80,14 @@ type Iterations = BTreeMap<NodePath, IterationReliance>;
 /// obligations, each planned separation and each counted loop's body rest on.
 pub(super) fn record(function: &CheckedFunction, walk: &Walk, entailment: &mut FunctionEntailment) {
     let body = Body::of(function.body.as_deref().unwrap_or_default());
-    let judged = Judgment::new(walk, entailment, &function.obligations, &body).map(|mut judgment| {
-        let roots = judgment.roots(walk);
-        let members = judgment.members(&roots);
-        let separations = judgment.separations();
-        let iterations = judgment.iterations(&roots);
-        (members, separations, iterations)
-    });
+    let judged =
+        Judgment::new(walk, entailment, &function.obligations, &body).map(|mut judgment| {
+            let roots = judgment.roots(walk);
+            let members = judgment.members(&roots);
+            let separations = judgment.separations();
+            let iterations = judgment.iterations(&roots);
+            (members, separations, iterations)
+        });
     let (members, separations, iterations) =
         judged.unwrap_or_else(|| body.refuse_all(&entailment.permission_separations));
     entailment.permission_evidence.members = members;
@@ -138,10 +138,6 @@ impl<'f> Body<'f> {
         (1..=components.len())
             .filter_map(|length| self.index.get(&components[..length]).copied())
             .collect()
-    }
-
-    fn statement(&self, (block, index): (usize, usize)) -> &'f CheckedStatement {
-        self.blocks[block][index]
     }
 
     /// Fail closed: every statement rests on the one before it, no planned
@@ -265,9 +261,7 @@ impl Hit {
             None
         }
     }
-}
 
-impl Hit {
     /// This hit, reached from a node created before the statement at
     /// `threshold` began, as that statement's proof reads it. Such a node
     /// reaches only facts walked before; one that seems to stand later is
@@ -390,7 +384,11 @@ impl<'a> Judgment<'a> {
     fn roots(&self, walk: &'a Walk) -> Vec<Root<'a>> {
         let entailment = self.entailment;
         let mut roots = Vec::new();
-        for outcome in entailment.obligations.iter().filter(|outcome| outcome.discharged) {
+        for outcome in entailment
+            .obligations
+            .iter()
+            .filter(|outcome| outcome.discharged)
+        {
             roots.push(Root {
                 site: &outcome.node_path,
                 proofs: outcome.derivation.map(|derivation| {
@@ -613,9 +611,9 @@ impl<'a> Judgment<'a> {
             for root in sorted {
                 let fact = match &root.proofs {
                     None => Some(None),
-                    Some(proofs) => proofs
-                        .iter()
-                        .find_map(|proof| self.another_iteration(*proof, id, position, floor, &mut memo)),
+                    Some(proofs) => proofs.iter().find_map(|proof| {
+                        self.another_iteration(*proof, id, position, floor, &mut memo)
+                    }),
                 };
                 if let Some(fact) = fact {
                     iterations.insert(
@@ -659,7 +657,7 @@ impl<'a> Judgment<'a> {
             }
             if found.is_none() && !expanded {
                 stack.push((node, true));
-                for reference in references {
+                for &reference in &references {
                     if reference.0 >= node.0 {
                         found = Some(None);
                         break;
@@ -749,7 +747,10 @@ impl<'a> Judgment<'a> {
                 }
             }
             SourceAffineFactRef::JoinedSourceProof { join_ordinal } => {
-                let Some(joined) = self.entailment.joined_source_proofs.get(join_ordinal as usize)
+                let Some(joined) = self
+                    .entailment
+                    .joined_source_proofs
+                    .get(join_ordinal as usize)
                 else {
                     return Some(None);
                 };
@@ -802,7 +803,8 @@ impl<'a> Judgment<'a> {
                 let reached = if reference.0 >= node.0 {
                     Hit::UNATTRIBUTED.before(threshold)
                 } else if (reference.0 as usize) < floor {
-                    self.reach(reference).map(|hit| hit.created_before(threshold))
+                    self.reach(reference)
+                        .map(|hit| hit.created_before(threshold))
                 } else {
                     memo.get(&reference.0).copied().flatten()
                 };
@@ -906,7 +908,11 @@ impl<'a> Judgment<'a> {
                 self.source_proof(source_ordinal, references)
             }
             SourceAffineFactRef::JoinedSourceProof { join_ordinal } => {
-                match self.entailment.joined_source_proofs.get(join_ordinal as usize) {
+                match self
+                    .entailment
+                    .joined_source_proofs
+                    .get(join_ordinal as usize)
+                {
                     Some(joined) => joined.predecessors.iter().fold(None, |hit, predecessor| {
                         later(hit, self.premise(*predecessor, references))
                     }),
@@ -1114,7 +1120,9 @@ impl<'a> Judgment<'a> {
         match kind {
             // [MSR-3] an entry datum is a fact of the body's entry state.
             FlowEventKind::Entry => {}
-            FlowEventKind::S16 => item(Item::Invariant(self.invariants.get(&event).copied(), event)),
+            FlowEventKind::S16 => {
+                item(Item::Invariant(self.invariants.get(&event).copied(), event))
+            }
             FlowEventKind::LetOrigin
             | FlowEventKind::S1
             | FlowEventKind::S4

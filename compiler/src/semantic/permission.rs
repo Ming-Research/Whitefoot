@@ -1224,27 +1224,27 @@ impl<'check> Program<'check> {
             let start = run[0];
             let conflicts = reliance.member(index, start).is_some()
                 || run.iter().any(|earlier| {
-                let first = &classified[*earlier];
-                let (Some(first_site), Some(second_site), Ok(first_footprint)) =
-                    (&first.site, &statement.site, &first.footprint)
-                else {
-                    return true;
-                };
-                // A run is contiguous, so the statements between this pair
-                // are the run members between them, each with a footprint.
-                let oracle = PairSeparationOracle {
-                    first: &first_site.statement,
-                    second: &second_site.statement,
-                    proved,
-                    reliance,
-                    start,
-                    before_second: classified[*earlier..index]
-                        .iter()
-                        .filter_map(|member| member.footprint.as_ref().ok())
-                        .collect(),
-                };
-                footprint_conflict(&oracle, first_footprint, footprint).is_some()
-            });
+                    let first = &classified[*earlier];
+                    let (Some(first_site), Some(second_site), Ok(first_footprint)) =
+                        (&first.site, &statement.site, &first.footprint)
+                    else {
+                        return true;
+                    };
+                    // A run is contiguous, so the statements between this pair
+                    // are the run members between them, each with a footprint.
+                    let oracle = PairSeparationOracle {
+                        first: &first_site.statement,
+                        second: &second_site.statement,
+                        proved,
+                        reliance,
+                        start,
+                        before_second: classified[*earlier..index]
+                            .iter()
+                            .filter_map(|member| member.footprint.as_ref().ok())
+                            .collect(),
+                    };
+                    footprint_conflict(&oracle, first_footprint, footprint).is_some()
+                });
             if conflicts {
                 flush(&mut run);
             } else {

@@ -517,7 +517,11 @@ impl<'a> ReceiptReader<'a> {
     }
 
     fn optional_path(&mut self) -> Option<Option<ReceiptNodePath>> {
-        Some(if self.flag()? { Some(self.path()?) } else { None })
+        Some(if self.flag()? {
+            Some(self.path()?)
+        } else {
+            None
+        })
     }
 
     fn reliance(&mut self) -> Option<ReceiptReliance> {
