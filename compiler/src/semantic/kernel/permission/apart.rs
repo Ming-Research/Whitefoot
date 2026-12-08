@@ -6,11 +6,11 @@
 //! function's body bears on the verdict.
 //!
 //! A certificate with steps is not judged here [PRF-1]. A certificate
-//! without steps is posed only where the function has no fact source the new
-//! checker does not read yet, and asks the one derivation to prove the
-//! obligation: proved, it holds; otherwise it rejects, at the certificate,
-//! with the first pair of accesses left overlapping in the order the pairs
-//! are judged, whose own disposition selects the repair.
+//! without steps is posed only where the function has no fact source, since
+//! the permission forms its state without them, and asks the one derivation
+//! to prove the obligation: proved, it holds; otherwise it rejects, at the
+//! certificate, with the first pair of accesses left overlapping in the
+//! order the pairs are judged, whose own disposition selects the repair.
 
 use std::collections::HashSet;
 
@@ -80,10 +80,10 @@ pub(super) fn judge(
     }))
 }
 
-/// Whether the function reads no fact source the new checker does not read
-/// yet: no requirement, no type invariant of a parameter's type or a part
-/// it owns, no written invariant, and no call of a function that states a
-/// postcondition.
+/// Whether the function has no fact source, since the permission forms its
+/// state without them: no requirement, no type invariant of a parameter's
+/// type or a part it owns, no written invariant, and no call of a function
+/// that states a postcondition.
 fn posed(program: &Program<'_>, body: &Body) -> bool {
     let function = &body.function;
     if !function.requirements.is_empty() || !function.range_facts.requirements.is_empty() {

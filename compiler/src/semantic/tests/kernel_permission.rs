@@ -345,9 +345,9 @@ const STEPPED_APART: &str ="fn scatter_twin(order: &[u64], twin: &[u64], mirror:
 /// [PAR-3, PRF-1] a certificate with steps is not judged: the new checker
 /// does not check steps until #473, so it gives no verdict and the report says
 /// why. A step names a range requirement, so the function also has a fact
-/// source the new checker does not read; the steps decide first. The fixture
-/// is `range4-pos-written-instances`, whose steps the active checker needs. A
-/// certificate without steps is judged by the one derivation alone
+/// source the permission's state does not read; the steps decide first. The
+/// fixture is `range4-pos-written-instances`, whose steps the active checker
+/// needs. A certificate without steps is judged by the one derivation alone
 /// (`a_refuted_certificate_rejects_with_its_pair_and_the_repaired_source_holds`).
 #[test]
 fn a_certificate_with_steps_is_not_yet_judged() {
@@ -365,7 +365,7 @@ fn a_certificate_with_steps_is_not_yet_judged() {
 /// the permissions `research/investigations/spec-redesign/T7-TARGETS.md`
 /// states: each `par2-run-` loop granted or not, and each `par3-`
 /// certificate not posed, since both functions state a requirement, a fact
-/// source the new checker does not read yet.
+/// source the permission's state does not read.
 #[test]
 fn the_drafts_permission_cases_get_their_stated_permissions() {
     let read = |name: &str| {

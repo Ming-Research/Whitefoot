@@ -67,8 +67,8 @@ pub(crate) struct Body {
 pub(crate) struct Boundary {
     /// It reaches a type whose shared-access cell is one-word cell [PAR-1].
     pub(crate) one_word: bool,
-    /// It states a postcondition, a fact source the new checker does not
-    /// read yet.
+    /// It states a postcondition, a fact source the permission's state does
+    /// not read.
     pub(crate) postconditions: bool,
 }
 
@@ -194,7 +194,7 @@ pub(crate) enum Apart {
         refuted: bool,
     },
     /// The certificate has no steps, and the function has a fact source the
-    /// new checker does not read yet: a requirement, a type invariant at
+    /// permission's state does not read: a requirement, a type invariant at
     /// entry, a postcondition of a call or an invariant of the loop or one
     /// around it.
     NotPosed,
