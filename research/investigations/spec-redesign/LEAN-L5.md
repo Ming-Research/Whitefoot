@@ -125,8 +125,12 @@ wrapping, saturating, bitwise, rotating, counting and ordering rows; and
 
 ## What the pieces share
 
-`proof/Whitefoot/OpProof/Common.lean` holds the lemmas the pieces read:
+`proof/Whitefoot/OpProof/Common.lean` holds the lemmas the pieces read, and
+`Groups.lean` builds on it:
 
+- `RowFactsSound`, `ResultFactsSound` at one row, and the row a family
+  selects (`Op.select?_some`: a row of `scalarRows` whose operations name the
+  family and whose Operand types cell admits the operand types);
 - the operands a row decodes: `ScalarRow.eval_some` (a value only where the
   row decodes its operands and its Domain holds), `int1?_some`,
   `int2?_some`, `sint1?_some`, `intShift?_some`, the operand types that come

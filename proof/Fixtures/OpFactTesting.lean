@@ -1,4 +1,3 @@
-import Whitefoot
 import Fixtures.IntVectors
 
 /-!

@@ -76,8 +76,8 @@ import Whitefoot.OpTable
 import Whitefoot.OpMeaning
 import Whitefoot.OpJudgments
 import Whitefoot.OpStatements
-import Whitefoot.OpProof.Groups
 import Whitefoot.OpProof.Common
+import Whitefoot.OpProof.Groups
 import Whitefoot.OpProof.Hull
 import Whitefoot.OpProof.FactsExact
 import Whitefoot.OpProof.FactsOther

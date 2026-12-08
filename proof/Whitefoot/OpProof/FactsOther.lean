@@ -1,4 +1,4 @@
-import Whitefoot.OpProof.Common
+import Whitefoot.OpProof.Groups
 
 /-!
 # The proofs of part L5: the Result facts of the other rows

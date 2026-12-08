@@ -1,4 +1,4 @@
-import Whitefoot
+import Whitefoot.OpProof.Common
 
 /-!
 # Two statements of part L5 as first written, and as restated

@@ -1,4 +1,4 @@
-import Whitefoot.OpStatements
+import Whitefoot.OpProof.Common
 
 /-!
 # `ResultFactsSound` in three groups of rows
@@ -7,20 +7,12 @@ import Whitefoot.OpStatements
 rows, the other integer rows and the rows of `OpRowsFloat.lean` are proved
 in three files at once: items 857 and 858 prove the three statements here,
 and `resultFactsSound_of_groups` gives `ResultFactsSound` from them.
+`RowFactsSound`, `ResultFactsSound` at one row, is in `Common.lean`.
 `research/investigations/spec-redesign/LEAN-L5.md`, "The pieces of the
 proofs", names each group's item.
 -/
 
 namespace Kernel
-
-/-- `ResultFactsSound` at one row: each Result fact the row publishes holds of
-the application it publishes it for. -/
-def RowFactsSound (row : ScalarRow) : Prop :=
-  ∀ (inv : Inventory) (o : Op) (targs tys : List Ty) (rt : Ty) (n : NanRule)
-    (lay : Layouts) (c : FactCtx) (vs : List Owned) (v : Owned),
-    o.select? inv [] targs tys = some (row, rt) → c.tys = tys → c.targs = targs → c.Admits vs →
-      OperandsTyped inv tys vs → row.eval n o targs vs = some v →
-        ∀ f ∈ row.facts o c, f.Holds inv [] n lay (appEnv tys vs rt v)
 
 /-- `ResultFactsSound` at each of a list of rows. -/
 def ResultFactsSoundOn (rows : List ScalarRow) : Prop := ∀ row ∈ rows, RowFactsSound row
@@ -54,38 +46,7 @@ def ResultFactsSoundIntOther : Prop := ResultFactsSoundOn intOtherRows
 /-- `ResultFactsSound` at the rows of `OpRowsFloat.lean`. -/
 def ResultFactsSoundRest : Prop := ResultFactsSoundOn restRows
 
-/-! ## The row a family selects -/
-
-/-- An element `List.findSome?` gives some value for is one of the list's. -/
-theorem mem_of_findSome? {α β : Type} {f : α → Option β} {b : β} :
-    ∀ (l : List α), l.findSome? f = some b → ∃ a, a ∈ l ∧ f a = some b
-  | [], h => by simp at h
-  | a :: l, h => by
-    cases ha : f a with
-    | none =>
-      have h' : l.findSome? f = some b := by simpa [List.findSome?, ha] using h
-      obtain ⟨a', hm, h''⟩ := mem_of_findSome? l h'
-      exact ⟨a', List.mem_cons.mpr (Or.inr hm), h''⟩
-    | some b' =>
-      have hb : b' = b := by simpa [List.findSome?, ha] using h
-      subst hb
-      exact ⟨a, List.mem_cons.mpr (Or.inl rfl), ha⟩
-
-/-- The row a family selects is a row of the table that names the family,
-and its Operand types cell admits the operand types with that Result type. -/
-theorem Op.select?_some {inv : Inventory} {ctx : List Bound} {o : Op} {targs tys : List Ty}
-    {row : ScalarRow} {rt : Ty} (h : o.select? inv ctx targs tys = some (row, rt)) :
-    row ∈ scalarRows ∧ row.ops.contains o = true ∧ row.admits inv ctx o targs tys = some rt := by
-  unfold Op.select? at h
-  obtain ⟨row', hmem, hrow⟩ := mem_of_findSome? _ h
-  cases ha : row'.admits inv ctx o targs tys with
-  | none => simp [ha] at hrow
-  | some rt' =>
-    simp only [ha, Option.map_some, Option.some.injEq, Prod.mk.injEq] at hrow
-    obtain ⟨rfl, rfl⟩ := hrow
-    unfold Op.rows at hmem
-    rw [List.mem_filter] at hmem
-    exact ⟨hmem.1, hmem.2, ha⟩
+/-! ## The three groups give `ResultFactsSound` -/
 
 /-- Every row of the table is in one of the three groups. -/
 theorem scalarRows_grouped :

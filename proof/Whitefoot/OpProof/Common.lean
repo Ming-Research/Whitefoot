@@ -1,4 +1,4 @@
-import Whitefoot.OpProof.Groups
+import Whitefoot.OpStatements
 
 /-!
 # Lemmas the proofs of part L5 share
@@ -7,6 +7,8 @@ What the pieces of part L5's proofs read from one place
 (`research/investigations/spec-redesign/LEAN-L5.md`, "The pieces of the
 proofs"):
 
+- `ResultFactsSound` at one row (`RowFactsSound`), and the row a family
+  selects (`Op.select?_some`);
 - the operands a row decodes (`ScalarRow.eval_some`, `int1?_some`,
   `int2?_some`, `sint1?_some`, `intShift?_some`), the operand types that come
   with them (`OperandsTyped.int1`, `OperandsTyped.int2`,
@@ -32,7 +34,51 @@ proofs"):
   piece's statement.
 -/
 
+universe u v
+
 namespace Kernel
+
+/-! ## A row's part of `ResultFactsSound` -/
+
+/-- `ResultFactsSound` at one row: each Result fact the row publishes holds of
+the application it publishes it for. -/
+def RowFactsSound (row : ScalarRow) : Prop :=
+  ∀ (inv : Inventory) (o : Op) (targs tys : List Ty) (rt : Ty) (n : NanRule)
+    (lay : Layouts) (c : FactCtx) (vs : List Owned) (v : Owned),
+    o.select? inv [] targs tys = some (row, rt) → c.tys = tys → c.targs = targs → c.Admits vs →
+      OperandsTyped inv tys vs → row.eval n o targs vs = some v →
+        ∀ f ∈ row.facts o c, f.Holds inv [] n lay (appEnv tys vs rt v)
+
+/-- An element `List.findSome?` gives some value for is one of the list's. -/
+theorem mem_of_findSome? {α : Type u} {β : Type v} {f : α → Option β} {b : β} :
+    ∀ (l : List α), l.findSome? f = some b → ∃ a, a ∈ l ∧ f a = some b
+  | [], h => by simp at h
+  | a :: l, h => by
+    cases ha : f a with
+    | none =>
+      have h' : l.findSome? f = some b := by simpa [List.findSome?, ha] using h
+      obtain ⟨a', hm, h''⟩ := mem_of_findSome? l h'
+      exact ⟨a', List.mem_cons.mpr (Or.inr hm), h''⟩
+    | some b' =>
+      have hb : b' = b := by simpa [List.findSome?, ha] using h
+      subst hb
+      exact ⟨a, List.mem_cons.mpr (Or.inl rfl), ha⟩
+
+/-- The row a family selects is a row of the table that names the family,
+and its Operand types cell admits the operand types with that Result type. -/
+theorem Op.select?_some {inv : Inventory} {ctx : List Bound} {o : Op} {targs tys : List Ty}
+    {row : ScalarRow} {rt : Ty} (h : o.select? inv ctx targs tys = some (row, rt)) :
+    row ∈ scalarRows ∧ row.ops.contains o = true ∧ row.admits inv ctx o targs tys = some rt := by
+  unfold Op.select? at h
+  obtain ⟨row', hmem, hrow⟩ := mem_of_findSome? _ h
+  cases ha : row'.admits inv ctx o targs tys with
+  | none => simp [ha] at hrow
+  | some rt' =>
+    simp [ha] at hrow
+    obtain ⟨rfl, rfl⟩ := hrow
+    unfold Op.rows at hmem
+    rw [List.mem_filter] at hmem
+    exact ⟨hmem.1, hmem.2, ha⟩
 
 /-! ## Integer types and intervals -/
 
@@ -295,7 +341,7 @@ theorem factFrame_lookup {inv : Inventory} {ctx : List Bound} {n : NanRule} {lay
     show List.find? (fun e => e.name == x)
         ((⟨y, .binding ([], 0) y, .owned v, t⟩ : RootEntry (factSetting inv ctx n lay)) ::
           (factFrame inv ctx n lay rest).roots) = _
-    rw [List.find?_cons]
+    first | rw [List.find?_cons] | simp only [List.find?]
     by_cases hxy : x = y
     · subst hxy
       simp [List.lookup]
@@ -346,35 +392,31 @@ these as mathematical integers [REL-2]. -/
 def Term.arith (ρ : String → Option Int) : Term → Option Int
   | .lit _ _ z => some z
   | .name x => ρ x
-  | .add a b => do
-    let x ← Term.arith ρ a
-    let y ← Term.arith ρ b
-    pure (x + y)
-  | .sub a b => do
-    let x ← Term.arith ρ a
-    let y ← Term.arith ρ b
-    pure (x - y)
-  | .mul a b => do
-    let x ← Term.arith ρ a
-    let y ← Term.arith ρ b
-    pure (x * y)
+  | .add a b => (Term.arith ρ a).bind fun x => (Term.arith ρ b).bind fun y => some (x + y)
+  | .sub a b => (Term.arith ρ a).bind fun x => (Term.arith ρ b).bind fun y => some (x - y)
+  | .mul a b => (Term.arith ρ a).bind fun x => (Term.arith ρ b).bind fun y => some (x * y)
   | _ => none
 
-@[simp] theorem Term.arith_tK (ρ : String → Option Int) (z : Int) : (tK z).arith ρ = some z := rfl
+@[simp] theorem Term.arith_tK (ρ : String → Option Int) (z : Int) : (tK z).arith ρ = some z := by
+  simp only [tK, Term.arith]
 
-@[simp] theorem Term.arith_tR (ρ : String → Option Int) : tR.arith ρ = ρ "r" := rfl
+@[simp] theorem Term.arith_tR (ρ : String → Option Int) : tR.arith ρ = ρ "r" := by
+  simp only [tR, Term.arith]
 
-@[simp] theorem Term.arith_tOpd (ρ : String → Option Int) (i : Nat) : (tOpd i).arith ρ = ρ (opdName i) :=
-  rfl
+@[simp] theorem Term.arith_tOpd (ρ : String → Option Int) (i : Nat) : (tOpd i).arith ρ = ρ (opdName i) := by
+  simp only [tOpd, Term.arith]
 
 @[simp] theorem Term.arith_add (ρ : String → Option Int) (a b : Term) :
-    (Term.add a b).arith ρ = (a.arith ρ).bind fun x => (b.arith ρ).bind fun y => some (x + y) := rfl
+    (Term.add a b).arith ρ = (a.arith ρ).bind fun x => (b.arith ρ).bind fun y => some (x + y) := by
+  simp only [Term.arith]
 
 @[simp] theorem Term.arith_sub (ρ : String → Option Int) (a b : Term) :
-    (Term.sub a b).arith ρ = (a.arith ρ).bind fun x => (b.arith ρ).bind fun y => some (x - y) := rfl
+    (Term.sub a b).arith ρ = (a.arith ρ).bind fun x => (b.arith ρ).bind fun y => some (x - y) := by
+  simp only [Term.arith]
 
 @[simp] theorem Term.arith_mul (ρ : String → Option Int) (a b : Term) :
-    (Term.mul a b).arith ρ = (a.arith ρ).bind fun x => (b.arith ρ).bind fun y => some (x * y) := rfl
+    (Term.mul a b).arith ρ = (a.arith ρ).bind fun x => (b.arith ρ).bind fun y => some (x * y) := by
+  simp only [Term.arith]
 
 /-- A term of literals, names, `+`, `-` and `*` has the value `Term.arith`
 gives it, its names read in the environment. -/
@@ -385,7 +427,9 @@ theorem evalVal_arith {inv : Inventory} {ctx : List Bound} {n : NanRule} {lay : 
     have hz : z' = z := by simpa [Term.arith] using h
     subst hz
     first | rfl | simp [evalVal]
-  | .name x, z, h => evalVal_name_int (show envInt env x = some z from h)
+  | .name x, z, h => by
+    simp only [Term.arith] at h
+    exact evalVal_name_int h
   | .add a b, z, h => by
     cases ha : a.arith (envInt env) with
     | none => rw [Term.arith_add, ha] at h; simp at h
@@ -482,14 +526,23 @@ theorem relHolds_and {env : FactEnv} {p q : Rel} :
     | some y => simp [evalRel, hp, hq]
 
 theorem ResultFact.holds_plain {r : Rel} {env : FactEnv} :
-    (ResultFact.plain r).Holds inv ctx n lay env ↔ relHolds inv ctx n lay env r := Iff.rfl
+    (ResultFact.plain r).Holds inv ctx n lay env ↔ relHolds inv ctx n lay env r := by
+  first | exact Iff.rfl | simp only [ResultFact.Holds]
 
 theorem ResultFact.holds_whenC {c : Bool} {f : ResultFact} {env : FactEnv} :
-    (ResultFact.whenC c f).Holds inv ctx n lay env ↔ (c = true → f.Holds inv ctx n lay env) := Iff.rfl
+    (ResultFact.whenC c f).Holds inv ctx n lay env ↔ (c = true → f.Holds inv ctx n lay env) := by
+  first | exact Iff.rfl | simp only [ResultFact.Holds]
 
 theorem ResultFact.holds_whenG {g : Rel} {f : ResultFact} {env : FactEnv} :
     (ResultFact.whenG g f).Holds inv ctx n lay env ↔
-      (relHolds inv ctx n lay env g → f.Holds inv ctx n lay env) := Iff.rfl
+      (relHolds inv ctx n lay env g → f.Holds inv ctx n lay env) := by
+  first | exact Iff.rfl | simp only [ResultFact.Holds]
+
+theorem intMax_le {a b c : Int} (h1 : a ≤ c) (h2 : b ≤ c) : max a b ≤ c := by
+  first | omega | (rw [Int.max_def]; split <;> omega)
+
+theorem le_intMin {a b c : Int} (h1 : a ≤ b) (h2 : a ≤ c) : a ≤ min b c := by
+  first | omega | (rw [Int.min_def]; split <;> omega)
 
 /-! ## The interval facts of a hull -/
 
@@ -504,8 +557,10 @@ theorem itvFacts_holds {env : FactEnv} {t : IntTy} {lo hi z : Int}
   split at hf
   · simp only [List.mem_cons, List.not_mem_nil, or_false] at hf
     rcases hf with rfl | rfl
-    · exact ResultFact.holds_plain.mpr ((relHolds_le (Term.arith_tK _ (max lo t.lo)) hR).mpr (by omega))
-    · exact ResultFact.holds_plain.mpr ((relHolds_le hR (Term.arith_tK _ (min hi t.hi))).mpr (by omega))
+    · exact ResultFact.holds_plain.mpr
+        ((relHolds_le (Term.arith_tK _ (max lo t.lo)) hR).mpr (intMax_le hlo hm1))
+    · exact ResultFact.holds_plain.mpr
+        ((relHolds_le hR (Term.arith_tK _ (min hi t.hi))).mpr (le_intMin hhi hm2))
   · simp at hf
 
 /-- The facts of a hull hold of a result of T in the hull. -/
@@ -740,7 +795,6 @@ theorem rowAddWrap_facts_sound (hc : CornerHullExact) : RowFactsSound rowAddWrap
       have hwr := (key hw).1
       apply ResultFact.holds_plain.mpr
       apply relHolds_le_of
-      simp [hwr, opdName, envInt_appEnv_r, envInt_appEnv2_a, envInt_appEnv2_b]
-      omega
+      simp [hwr, opdName, envInt_appEnv_r, envInt_appEnv2_a, envInt_appEnv2_b] <;> omega
 
 end Kernel
