@@ -1,0 +1,3168 @@
+== START tmp/ledger (limit 7200s): cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --test corpus -- --nocapture conformance::adapter::ledger:: ==
+   Compiling typenum v1.20.1
+   Compiling cfg-if v1.0.4
+   Compiling cpufeatures v0.3.0
+   Compiling whitefoot v0.1.0 (/home/runner/work/Whitefoot/Whitefoot/compiler)
+   Compiling hybrid-array v0.4.14
+   Compiling crypto-common v0.2.2
+   Compiling block-buffer v0.12.1
+   Compiling digest v0.11.3
+   Compiling sha2 v0.11.0
+warning: constant `STEPS` is never used
+  --> src/semantic/kernel/certificate.rs:46:18
+   |
+46 | pub(crate) const STEPS: usize = 4096;
+   |                  ^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: struct `Target` is never constructed
+  --> src/semantic/kernel/certificate.rs:50:19
+   |
+50 | pub(crate) struct Target {
+   |                   ^^^^^^
+
+warning: struct `Step` is never constructed
+  --> src/semantic/kernel/certificate.rs:65:19
+   |
+65 | pub(crate) struct Step {
+   |                   ^^^^
+
+warning: enum `Premise` is never used
+  --> src/semantic/kernel/certificate.rs:74:17
+   |
+74 | pub(crate) enum Premise {
+   |                 ^^^^^^^
+
+warning: struct `Named` is never constructed
+  --> src/semantic/kernel/certificate.rs:92:19
+   |
+92 | pub(crate) struct Named {
+   |                   ^^^^^
+
+warning: fields `spelling`, `read`, `ty`, and `live` are never read
+   --> src/semantic/kernel/certificate.rs:109:9
+    |
+108 |     Binding {
+    |     ------- fields in this variant
+109 |         spelling: String,
+    |         ^^^^^^^^
+110 |         read: Read,
+    |         ^^^^
+111 |         ty: CheckedType,
+    |         ^^
+112 |         live: bool,
+    |         ^^^^
+    |
+    = note: `Multiplicity` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: fields `spelling`, `value`, and `ty` are never read
+   --> src/semantic/kernel/certificate.rs:115:13
+    |
+115 |     Const { spelling: String, value: i128, ty: CheckedType },
+    |     -----   ^^^^^^^^          ^^^^^        ^^
+    |     |
+    |     fields in this variant
+    |
+    = note: `Multiplicity` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: field `spelling` is never read
+   --> src/semantic/kernel/certificate.rs:117:18
+    |
+117 |     NotInteger { spelling: String },
+    |     ----------   ^^^^^^^^
+    |     |
+    |     field in this variant
+    |
+    = note: `Multiplicity` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: method `spelling` is never used
+   --> src/semantic/kernel/certificate.rs:121:8
+    |
+120 | impl Multiplicity {
+    | ----------------- method in this implementation
+121 |     fn spelling(&self) -> &str {
+    |        ^^^^^^^^
+
+warning: enum `Outcome` is never used
+   --> src/semantic/kernel/certificate.rs:130:17
+    |
+130 | pub(crate) enum Outcome {
+    |                 ^^^^^^^
+
+warning: enum `Shape` is never used
+   --> src/semantic/kernel/certificate.rs:144:6
+    |
+144 | enum Shape<'s> {
+    |      ^^^^^
+
+warning: struct `FormedStep` is never constructed
+   --> src/semantic/kernel/certificate.rs:158:8
+    |
+158 | struct FormedStep {
+    |        ^^^^^^^^^^
+
+warning: method `repeats` is never used
+   --> src/semantic/kernel/certificate.rs:173:8
+    |
+169 | impl FormedStep {
+    | --------------- method in this implementation
+...
+173 |     fn repeats(&self, earlier: &Self) -> bool {
+    |        ^^^^^^^
+
+warning: enum `Factor` is never used
+   --> src/semantic/kernel/certificate.rs:184:6
+    |
+184 | enum Factor {
+    |      ^^^^^^
+
+warning: enum `Fault` is never used
+   --> src/semantic/kernel/certificate.rs:190:6
+    |
+190 | enum Fault {
+    |      ^^^^^
+
+warning: method `outcome` is never used
+   --> src/semantic/kernel/certificate.rs:202:8
+    |
+201 | impl Fault {
+    | ---------- method in this implementation
+202 |     fn outcome(self) -> Outcome {
+    |        ^^^^^^^
+
+warning: function `form` is never used
+   --> src/semantic/kernel/certificate.rs:214:15
+    |
+214 | pub(crate) fn form(steps: &[Step]) -> Option<Outcome> {
+    |               ^^^^
+
+warning: function `shapes` is never used
+   --> src/semantic/kernel/certificate.rs:218:4
+    |
+218 | fn shapes(steps: &[Step]) -> Result<Vec<Shape<'_>>, Fault> {
+    |    ^^^^^^
+
+warning: function `judge` is never used
+   --> src/semantic/kernel/certificate.rs:253:15
+    |
+253 | pub(crate) fn judge(state: &mut State<'_>, point: Point, target: &Target, steps: &[Step]) -> Result<Outcome, StateFailure> {
+    |               ^^^^^
+
+warning: function `rejected` is never used
+   --> src/semantic/kernel/certificate.rs:377:4
+    |
+377 | fn rejected(payload: Prf1) -> Outcome {
+    |    ^^^^^^^^
+
+warning: function `step_not_derived` is never used
+   --> src/semantic/kernel/certificate.rs:387:4
+    |
+387 | fn step_not_derived(state: &State<'_>, step: &Step, judgment: &Judgment) -> Prf1 {
+    |    ^^^^^^^^^^^^^^^^
+
+warning: function `undecided_join` is never used
+   --> src/semantic/kernel/certificate.rs:431:4
+    |
+431 | fn undecided_join(state: &State<'_>, join: IrBlockId) -> String {
+    |    ^^^^^^^^^^^^^^
+
+warning: function `on_values` is never used
+   --> src/semantic/kernel/certificate.rs:441:4
+    |
+441 | fn on_values(
+    |    ^^^^^^^^^
+
+warning: function `bound_values` is never used
+   --> src/semantic/kernel/certificate.rs:466:4
+    |
+466 | fn bound_values(state: &mut State<'_>, point: Point, bound: &Bound<Read>) -> Result<Bound<ValueId>, Fault> {
+    |    ^^^^^^^^^^^^
+
+warning: function `formation` is never used
+   --> src/semantic/kernel/certificate.rs:483:4
+    |
+483 | fn formation<'r, T>(step: &Step, formed: Result<&'r T, &FormationFailure>) -> Result<&'r T, Fault> {
+    |    ^^^^^^^^^
+
+warning: function `named_values` is never used
+   --> src/semantic/kernel/certificate.rs:507:4
+    |
+507 | fn named_values(state: &mut State<'_>, point: Point, relation: &Relation<Read>) -> Result<Relation<ValueId>, Fault> {
+    |    ^^^^^^^^^^^^
+
+warning: function `admitted` is never used
+   --> src/semantic/kernel/certificate.rs:514:4
+    |
+514 | fn admitted(step: &Step, multiplicity: &Multiplicity) -> Result<(), Fault> {
+    |    ^^^^^^^^
+
+warning: function `scalable` is never used
+   --> src/semantic/kernel/certificate.rs:540:4
+    |
+540 | fn scalable(step: &Step, shape: Option<&WrittenComparison<Read>>) -> Result<(), Fault> {
+    |    ^^^^^^^^
+
+warning: function `factor` is never used
+   --> src/semantic/kernel/certificate.rs:565:4
+    |
+565 | fn factor(state: &mut State<'_>, point: Point, multiplicity: &Multiplicity) -> Result<Factor, Fault> {
+    |    ^^^^^^
+
+warning: function `unsigned` is never used
+   --> src/semantic/kernel/certificate.rs:576:10
+    |
+576 | const fn unsigned(ty: CheckedType) -> bool {
+    |          ^^^^^^^^
+
+warning: enum `Folded` is never used
+   --> src/semantic/kernel/certificate.rs:581:6
+    |
+581 | enum Folded {
+    |      ^^^^^^
+
+warning: function `fold` is never used
+   --> src/semantic/kernel/certificate.rs:597:4
+    |
+597 | fn fold(state: &mut State<'_>, point: Point, bound: &Bound<ValueId>, factor: &Factor) -> Result<Folded, StateFailure> {
+    |    ^^^^
+
+warning: enum `Product` is never used
+   --> src/semantic/kernel/certificate.rs:629:6
+    |
+629 | enum Product {
+    |      ^^^^^^^
+
+warning: function `product` is never used
+   --> src/semantic/kernel/certificate.rs:645:4
+    |
+645 | fn product(state: &mut State<'_>, point: Point, factor: &Factor, value: ValueId) -> Result<Product, StateFailure> {
+    |    ^^^^^^^
+
+warning: function `covers` is never used
+   --> src/semantic/kernel/certificate.rs:701:4
+    |
+701 | fn covers(state: &State<'_>, applications: &[Point], point: Point) -> bool {
+    |    ^^^^^^
+
+warning: function `lookup` is never used
+   --> src/semantic/kernel/certificate.rs:729:4
+    |
+729 | fn lookup(step: &Step, named: &Named) -> Result<(), Fault> {
+    |    ^^^^^^
+
+warning: function `over_values` is never used
+   --> src/semantic/kernel/certificate.rs:792:15
+    |
+792 | pub(crate) fn over_values(
+    |               ^^^^^^^^^^^
+
+warning: fields `invariant`, `name`, and `steps` are never read
+  --> src/semantic/kernel/certificate/recording.rs:27:16
+   |
+25 | pub(crate) struct WrittenCertificate {
+   |                   ------------------ fields in this struct
+26 |     /// The local invariant's statement.
+27 |     pub(crate) invariant: NodePath,
+   |                ^^^^^^^^^
+28 |     /// The local invariant's name.
+29 |     pub(crate) name: String,
+   |                ^^^^
+30 |     pub(crate) steps: Vec<WrittenStep>,
+   |                ^^^^^
+   |
+   = note: `WrittenCertificate` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: fields `node`, `spelling`, `premise`, and `multiplicity` are never read
+  --> src/semantic/kernel/certificate/recording.rs:36:16
+   |
+35 | pub(crate) struct WrittenStep {
+   |                   ----------- fields in this struct
+36 |     pub(crate) node: NodePath,
+   |                ^^^^
+37 |     pub(crate) spelling: String,
+   |                ^^^^^^^^
+38 |     pub(crate) premise: WrittenPremise,
+   |                ^^^^^^^
+39 |     /// The multiplicity of a multiplied comparison.
+40 |     pub(crate) multiplicity: Option<Multiplicity>,
+   |                ^^^^^^^^^^^^
+   |
+   = note: `WrittenStep` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: fields `formed` and `shape` are never read
+  --> src/semantic/kernel/certificate/recording.rs:47:9
+   |
+46 |     Comparison {
+   |     ---------- fields in this variant
+47 |         formed: Result<Formed<Read>, FormationFailure>,
+   |         ^^^^^^
+...
+50 |         shape: Result<WrittenComparison<Read>, FormationFailure>,
+   |         ^^^^^
+   |
+   = note: `WrittenPremise` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: fields `name`, `values`, `lexical`, and `first_type` are never read
+  --> src/semantic/kernel/certificate/recording.rs:53:9
+   |
+52 |     Named {
+   |     ----- fields in this variant
+53 |         name: String,
+   |         ^^^^
+54 |         values: Result<Vec<Operand>, FormationFailure>,
+   |         ^^^^^^
+55 |         /// The node of the range fact the lexical lookup found.
+56 |         lexical: Option<NodePath>,
+   |         ^^^^^^^
+...
+59 |         first_type: Option<DeclarationId>,
+   |         ^^^^^^^^^^
+   |
+   = note: `WrittenPremise` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: field `0` is never read
+  --> src/semantic/kernel/certificate/recording.rs:61:13
+   |
+61 |     Retired(Retired),
+   |     ------- ^^^^^^^
+   |     |
+   |     field in this variant
+   |
+   = note: `WrittenPremise` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+61 -     Retired(Retired),
+61 +     Retired(()),
+   |
+
+warning: field `0` is never read
+  --> src/semantic/kernel/certificate/recording.rs:63:12
+   |
+63 |     Unread(String),
+   |     ------ ^^^^^^
+   |     |
+   |     field in this variant
+   |
+   = note: `WrittenPremise` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+63 -     Unread(String),
+63 +     Unread(()),
+   |
+
+warning: fields `declaration`, `name`, and `node` are never read
+  --> src/semantic/kernel/certificate/recording.rs:82:16
+   |
+81 | pub(crate) struct TypeInvariantName {
+   |                   ----------------- fields in this struct
+82 |     pub(crate) declaration: DeclarationId,
+   |                ^^^^^^^^^^^
+83 |     pub(crate) name: String,
+   |                ^^^^
+84 |     pub(crate) node: NodePath,
+   |                ^^^^
+   |
+   = note: `TypeInvariantName` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: struct `Recording` is never constructed
+   --> src/semantic/kernel/certificate/recording.rs:104:19
+    |
+104 | pub(crate) struct Recording(Sink);
+    |                   ^^^^^^^^^
+
+warning: associated items `start` and `finish` are never used
+   --> src/semantic/kernel/certificate/recording.rs:107:19
+    |
+106 | impl Recording {
+    | -------------- associated items in this implementation
+107 |     pub(crate) fn start() -> Self {
+    |                   ^^^^^
+...
+113 |     pub(crate) fn finish(self) -> Records {
+    |                   ^^^^^^
+
+warning: function `join` is never used
+   --> src/semantic/kernel/certificate/recording.rs:131:15
+    |
+131 | pub(crate) fn join(sink: Option<Sink>) {
+    |               ^^^^
+
+warning: function `with_records` is never used
+   --> src/semantic/kernel/certificate/recording.rs:163:15
+    |
+163 | pub(crate) fn with_records<T>(read: impl FnOnce(&Records) -> T) -> Option<T> {
+    |               ^^^^^^^^^^^^
+
+warning: enum `NotPosed` is never used
+   --> src/semantic/kernel/certificate/recording.rs:171:17
+    |
+171 | pub(crate) enum NotPosed {
+    |                 ^^^^^^^^
+
+warning: methods `certificate`, `steps`, and `type_lookup` are never used
+   --> src/semantic/kernel/certificate/recording.rs:178:19
+    |
+176 | impl Records {
+    | ------------ methods in this implementation
+177 |     /// The certificate recorded for the local invariant at `invariant`.
+178 |     pub(crate) fn certificate(&self, invariant: &NodePath) -> Option<&WrittenCertificate> {
+    |                   ^^^^^^^^^^^
+...
+187 |     pub(crate) fn steps(&self, invariant: &NodePath, relations: &[FormationRecord]) -> Result<Vec<Step>, NotPosed> {
+    |                   ^^^^^
+...
+238 |     pub(crate) fn type_lookup(
+    |                   ^^^^^^^^^^^
+
+warning: function `formed` is never used
+   --> src/semantic/kernel/certificate/recording.rs:257:4
+    |
+257 | fn formed(relations: &[FormationRecord], sites: &[Site], node: &NodePath) -> Option<Formed<Read>> {
+    |    ^^^^^^
+
+warning: enum `Rejection` is never used
+  --> src/semantic/kernel/certificate/rejection.rs:15:17
+   |
+15 | pub(crate) enum Rejection {
+   |                 ^^^^^^^^^
+
+warning: methods `rule`, `repair`, and `render` are never used
+  --> src/semantic/kernel/certificate/rejection.rs:21:25
+   |
+20 | impl Rejection {
+   | -------------- methods in this implementation
+21 |     pub(crate) const fn rule(&self) -> &'static str {
+   |                         ^^^^
+...
+28 |     pub(crate) fn repair(&self) -> &[Alternative] {
+   |                   ^^^^^^
+...
+36 |     pub(crate) fn render(&self) -> String {
+   |                   ^^^^^^
+
+warning: struct `Prf1` is never constructed
+  --> src/semantic/kernel/certificate/rejection.rs:80:19
+   |
+80 | pub(crate) struct Prf1 {
+   |                   ^^^^
+
+warning: enum `Condition` is never used
+  --> src/semantic/kernel/certificate/rejection.rs:94:17
+   |
+94 | pub(crate) enum Condition {
+   |                 ^^^^^^^^^
+
+warning: method `describe` is never used
+   --> src/semantic/kernel/certificate/rejection.rs:114:8
+    |
+113 | impl Condition {
+    | -------------- method in this implementation
+114 |     fn describe(&self) -> String {
+    |        ^^^^^^^^
+
+warning: struct `Derivation` is never constructed
+   --> src/semantic/kernel/certificate/rejection.rs:131:19
+    |
+131 | pub(crate) struct Derivation {
+    |                   ^^^^^^^^^^
+
+warning: enum `Disposition` is never used
+   --> src/semantic/kernel/certificate/rejection.rs:139:17
+    |
+139 | pub(crate) enum Disposition {
+    |                 ^^^^^^^^^^^
+
+warning: method `describe` is never used
+   --> src/semantic/kernel/certificate/rejection.rs:147:25
+    |
+146 | impl Disposition {
+    | ---------------- method in this implementation
+147 |     pub(crate) const fn describe(self) -> &'static str {
+    |                         ^^^^^^^^
+
+warning: struct `Prf2` is never constructed
+   --> src/semantic/kernel/certificate/rejection.rs:161:19
+    |
+161 | pub(crate) struct Prf2 {
+    |                   ^^^^
+
+warning: enum `Lookup` is never used
+   --> src/semantic/kernel/certificate/rejection.rs:172:17
+    |
+172 | pub(crate) enum Lookup {
+    |                 ^^^^^^
+
+warning: method `describe` is never used
+   --> src/semantic/kernel/certificate/rejection.rs:178:14
+    |
+177 | impl Lookup {
+    | ----------- method in this implementation
+178 |     const fn describe(self) -> &'static str {
+    |              ^^^^^^^^
+
+warning: struct `Rel6` is never constructed
+   --> src/semantic/kernel/certificate/rejection.rs:190:19
+    |
+190 | pub(crate) struct Rel6 {
+    |                   ^^^^
+
+warning: associated items `of` and `render` are never used
+   --> src/semantic/kernel/certificate/rejection.rs:209:19
+    |
+204 | impl Rel6 {
+    | --------- associated items in this implementation
+...
+209 |     pub(crate) fn of(target: &Target, place: &str, judgment: &Judgment) -> Self {
+    |                   ^^
+...
+237 |     pub(crate) fn render(&self) -> String {
+    |                   ^^^^^^
+
+warning: multiple variants are never constructed
+   --> src/semantic/kernel/certificate/rejection.rs:259:5
+    |
+256 | pub(crate) enum Alternative {
+    |                 ----------- variants in this enum
+...
+259 |     FormStep { step: String, reason: Refusal },
+    |     ^^^^^^^^
+260 |     DeleteStep { step: String },
+    |     ^^^^^^^^^^
+261 |     /// A multiplicity of no unsigned integer type: bind it to one first.
+262 |     BindUnsigned { multiplicity: String },
+    |     ^^^^^^^^^^^^
+...
+265 |     NameFound { name: String },
+    |     ^^^^^^^^^
+266 |     /// A name both lookups find: rename one of the two facts.
+267 |     NameOneFact { name: String },
+    |     ^^^^^^^^^^^
+268 |     /// A count of values other than the instance takes.
+269 |     WriteValues { name: String, takes: usize },
+    |     ^^^^^^^^^^^
+270 |     /// A redundant certificate: delete its steps.
+271 |     DeleteSteps,
+    |     ^^^^^^^^^^^
+272 |     /// More than 4096 steps: split the target into several invariants.
+273 |     SplitTarget,
+    |     ^^^^^^^^^^^
+...
+276 |     ProveStepFirst { step: String },
+    |     ^^^^^^^^^^^^^^
+277 |     /// A refuted step: replace it or delete it.
+278 |     ReplaceOrDeleteStep { step: String },
+    |     ^^^^^^^^^^^^^^^^^^^
+279 |     /// A step over a ceiling: split it into smaller steps or invariants.
+280 |     SplitStepProblem { step: String },
+    |     ^^^^^^^^^^^^^^^^
+...
+283 |     BindProduct {
+    |     ^^^^^^^^^^^
+...
+289 |     AddStep { clause: String },
+    |     ^^^^^^^
+    |
+    = note: `Alternative` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: method `kind` is never used
+   --> src/semantic/kernel/certificate/rejection.rs:294:25
+    |
+292 | impl Alternative {
+    | ---------------- method in this implementation
+293 |     /// The kind of an alternative, for the test that every kind is pinned.
+294 |     pub(crate) const fn kind(&self) -> &'static str {
+    |                         ^^^^
+
+warning: function `judge` is never used
+  --> src/semantic/kernel/derive.rs:76:15
+   |
+76 | pub(crate) fn judge(state: &mut State<'_>, point: Point, goal: &Relation<ValueId>) -> Result<Judgment, StateFailure> {
+   |               ^^^^^
+
+warning: enum `Domain` is never used
+  --> src/semantic/kernel/derive/domain.rs:24:17
+   |
+24 | pub(crate) enum Domain {
+   |                 ^^^^^^
+
+warning: function `row_domain` is never used
+  --> src/semantic/kernel/derive/domain.rs:32:15
+   |
+32 | pub(crate) fn row_domain(
+   |               ^^^^^^^^^^
+
+warning: function `multiply_exact` is never used
+  --> src/semantic/kernel/derive/domain.rs:48:4
+   |
+48 | fn multiply_exact(state: &mut State<'_>, point: Point, operands: &[ValueId]) -> Result<Domain, StateFailure> {
+   |    ^^^^^^^^^^^^^^
+
+warning: function `bound` is never used
+  --> src/semantic/kernel/derive/domain.rs:90:4
+   |
+90 | fn bound(sum: &Sum<ValueId>, written: Written, limit: &Num) -> Result<Relation<ValueId>, StateFailure> {
+   |    ^^^^^
+
+warning: method `successors` is never used
+   --> src/semantic/kernel/state.rs:188:19
+    |
+114 | impl<'f> State<'f> {
+    | ------------------ method in this implementation
+...
+188 |     pub(crate) fn successors(&self, block: IrBlockId) -> Vec<IrBlockId> {
+    |                   ^^^^^^^^^^
+
+== RUNNING tmp/ledger: 30 s, child 2943, group 2943 ==
+== RUNNING tmp/ledger: 60 s, child 2943, group 2943 ==
+warning: `whitefoot` (lib) generated 72 warnings
+    Finished `gate` profile [optimized] target(s) in 1m 25s
+     Running tests/corpus.rs (compiler/target/gate/build/whitefoot/df890159d616b80f/out/corpus-df890159d616b80f)
+
+running 7 tests
+entry merged ok
+entry split ok
+entry differs FAILED
+test conformance::adapter::ledger::a_draft_only_rule_is_compared_as_itself ... ok
+entry retired-cite FAILED
+entry gap unsupported
+entry gap unsupported
+entry ran ok
+entry merged ok
+entry differs FAILED
+test conformance::adapter::ledger::named_ledger_entries_are_judged_alone_and_said_by_name ... ok
+test conformance::adapter::ledger::ledger_entries_are_held_to_their_targets_under_mapped_rules ... ok
+test conformance::adapter::ledger::the_rule_map_gives_each_cited_id_its_destinations ... ok
+entry accept-par3-staged-denied-carried-scratch-byte ok
+entry accept-par3-staged-denied-exit-in-remainder ok
+entry accept-par3-staged-denied-hoisted-scratch ok
+entry accept-par3-staged-denied-opaque-cursor ok
+entry accept-par3-staged-denied-read-before-write ok
+entry accept-par3-staged-iteration-own-scratch ok
+entry accept-par3-staged-loop-with-prologue-break ok
+entry accept-syseff-conditional-release-union ok
+entry accept-syseff-pure-immutable-only ok
+entry accept-sysentry-command-all-inputs ok
+entry accept-sysentry-command-no-inputs ok
+entry accept-sysfile-two-permits-shared-directory ok
+entry accept-sysrelease-return-unit-declared ok
+entry blk0-neg-a-proved-take-without-the-room-it-requires ok
+entry blk0-neg-a-row-requirement-is-not-discharged ok
+entry blk0-neg-a-view-over-a-wrapped-run ok
+entry blk0-neg-full-array-freeze-requires-fullness ok
+entry blk0-neg-the-none-arm-refutes-the-take-that-refused ok
+entry blk0-neg-the-some-arm-s-advance-bounds-the-next-take ok
+entry blk0-pos-a-routed-row-publishes-its-payload-on-the-some-arm ok
+entry blk1-pos-a-run-element-type-is-a-type-parameter ok
+entry blk2-pos-a-refused-take-leaves-the-store-unmoved ok
+entry blk3-pos-a-boundary-row-moves-the-back-boundary ok
+entry blk3-pos-full-array-owning-round-trip ok
+entry blk4-neg-a-field-branded-to-a-heap-the-unit-cannot-reach ok
+entry call1-pos-a-shared-borrow-keeps-every-fact ok
+entry call2-pos-a-copy-actual-at-an-own-parameter-is-not-a-consume ok
+entry call2-pos-an-own-operand-measure-reaches-the-result ok
+entry call3-neg-inline-range-write-kills-element-measure ok
+entry call3-neg-inline-reslice-write-kills-element-measure ok
+entry call3-pos-inline-range-write-keeps-origin-length ok
+entry call3-pos-range-write-beside-element-keeps-its-measure ok
+entry call4-neg-ambiguous-route-over-two-enum-ordinals ok
+entry call4-neg-consumed-destination ok
+entry call4-neg-destination-field-written-after-call ok
+entry call4-neg-enum-ambiguous-ordinal ok
+entry call4-neg-measured-result-not-admitted ok
+entry call4-neg-result-payload-integer-field ok
+entry call4-neg-result-payload-measure-projection ok
+entry call4-neg-set-result-rhs-writes-page-index ok
+entry call4-neg-set-result-rhs-writes-reference-index ok
+entry call4-neg-type-parameter-step ok
+entry call4-pos-box-content-integer-field ok
+entry call4-pos-destructuring-destination-field ok
+entry call4-pos-enum-distinct-owner-ordinals ok
+entry call4-pos-enum-explicit-ordinals ok
+entry call4-pos-indexed-measure-set-result ok
+entry call4-pos-nested-struct-result-field ok
+entry call4-pos-omitted-route-binder-with-one-enum-ordinal ok
+entry call4-pos-range-indexed-measure-set-result ok
+entry call4-pos-route-names-a-result-ordinal ok
+entry call4-pos-set-destination-field ok
+entry call4-pos-set-result-rhs-writes-index ok
+entry call4-pos-set-result-rhs-writes-range-index ok
+entry call4-pos-set-result-rhs-writes-reference-index-capture ok
+entry call4-pos-sibling-field-write-keeps-relation ok
+entry call4-pos-struct-result-integer-field ok
+entry call5-neg-a-bound-borrow-actual-kills-the-same ok
+entry call5-neg-a-one-byte-body-kills-the-measure-the-same ok
+entry call5-pos-view-write-measure-transport-1 ok
+entry call6-neg-a-returned-call-carries-only-the-callee-s-bound ok
+entry call6-neg-contradictory-published-relations ok
+entry call6-neg-enum-same-field-contradiction ok
+entry call6-pos-a-returned-call-is-the-callee-s-value ok
+entry call6-pos-routed-relation-over-a-call-datum ok
+entry cancel-drop-neg-tail-borrow ok
+entry cancel-drop-run-exits ok
+entry cancel-drop-run-shared-generation ok
+entry cancel-guard-neg-disjunction-not-readiness ok
+entry cancel-guard-neg-fire-in-atomic ok
+entry cancel-guard-neg-fire-nonwaiting ok
+entry cancel-guard-run-close-unfired ok
+entry cancel-guard-run-fired-before-entry ok
+entry cancel-guard-run-firing-enables ok
+entry cancel-guard-run-never ok
+entry cancel-guard-run-readiness ok
+entry cancel-guard-run-views-agree ok
+entry cancel-neg-missing-watch ok
+entry cancel-pos-handle-lifetimes ok
+entry cancel-run-close-keeps-state ok
+entry cancel-run-fired-before-wait ok
+entry cancel-run-never-is-independent ok
+entry cancel-run-shared-watches ok
+entry const2-neg-array-view-domain-7 ok
+entry const2-neg-copied-array-bound ok
+entry const2-neg-move-const ok
+entry const2-neg-whole-linear-struct ok
+entry const2-neg-whole-nocopy-struct ok
+entry const2-pos-a-fixed-vector-const-run ok
+entry const2-pos-linear-struct-field-read ok
+entry const2-pos-nocopy-struct-field-read ok
+entry const2-pos-struct-field-labels ok
+entry const2-pos-whole-array-argument ok
+entry const2-pos-whole-array-copy-patch ok
+entry const2-pos-whole-struct-copy ok
+entry const2-pos-whole-value-operands ok
+entry continue-neg-affine-edge ok
+entry continue-neg-atomic-exit ok
+entry continue-neg-continuing-kill ok
+entry continue-neg-counted-next-image ok
+entry continue-neg-initializer-reference-effects ok
+entry continue-neg-nested-reference-effects ok
+entry continue-neg-unreachable-sibling ok
+entry continue-neg-value-inner-loop ok
+entry continue-pos-affine-batches ok
+entry continue-pos-atomic-exit ok
+entry continue-pos-cleanup ok
+entry continue-pos-counted-update ok
+entry continue-pos-initializer-reference-effects ok
+entry continue-pos-nested-reference-effects ok
+entry continue-pos-value-escape ok
+entry decision-cell-neg-frozen ok
+entry decision-cell-neg-frozen-nested ok
+entry decision-cell-neg-guard-function-kind ok
+entry decision-cell-neg-guard-interface-group ok
+entry decision-cell-neg-guard-nested-helper ok
+entry decision-cell-pos-cell-free-generic-guard ok
+entry decision-cell-run-atomic ok
+entry decision-cell-run-context-alias ok
+entry diag1-neg-cross-module-source-errors ok
+entry diag1-neg-earlier-grammar-later-lexical ok
+entry diag1-neg-graph-row-errors ok
+entry diag1-neg-missing-close-isolated ok
+entry diag1-neg-module-source-errors ok
+entry diag1-neg-result-type-context-expected ok
+entry diag1-neg-three-declaration-errors ok
+entry diag1-neg-two-declaration-errors ok
+entry diag4-neg-earlier-stage-outranks-an-earlier-position ok
+entry diag4-pos-each-stage-judges-a-sound-unit ok
+entry eff1-neg-read-below-read-path ok
+entry eff1-neg-read-below-written-path ok
+entry eff1-neg-unused-formal-formation-1 ok
+entry eff1-neg-write-below-written-path ok
+entry eff1-pos-index-parameter-written-after-last-access ok
+entry eff1-pos-index-parameter-written-before-break ok
+entry eff1-pos-range-formed-before-endpoint-parameter-write ok
+entry eff1-pos-range-formed-before-endpoint-write-on-one-edge ok
+entry eff1-pos-range-formed-before-loop-writing-endpoint-parameter ok
+entry eff1-pos-reference-index-read-before-index-parameter-write ok
+entry eff1-pos-reference-index-read-before-loop-writing-index-parameter ok
+entry eff1-pos-reference-index-read-before-write-on-one-edge ok
+entry eff1-pos-segments-indexed-field-row ok
+== RUNNING tmp/ledger: 90 s, child 2943, group 2943 ==
+entry eff2-neg-borrowed-column-write-effect ok
+entry eff2-neg-declared-unexhibited ok
+entry eff2-neg-exchange-writes-both-of-its-places ok
+entry eff2-neg-formal-row-through-instance-2 ok
+entry eff2-neg-installed-owner-read-omitted ok
+entry eff2-neg-match-reference-joined-tag-read ok
+entry eff2-neg-match-reference-projected-tag-read ok
+entry eff2-neg-match-reference-range-tag-read ok
+entry eff2-neg-match-reference-tag-read ok
+entry eff2-neg-paged-page-formation-read ok
+entry eff2-neg-read-only-declared-write ok
+entry eff2-neg-row-index-argument-after-index-parameter-write ok
+entry eff2-neg-row-range-after-endpoint-parameter-write ok
+entry eff2-neg-row-range-formed-after-endpoint-write-on-one-edge ok
+entry eff2-neg-undeclared-exhibited ok
+entry eff2-pos-borrowed-length-read-effect ok
+entry eff2-pos-discharged-division-site-pure-row ok
+entry eff2-pos-exchange-writes-both-of-its-places ok
+entry eff2-pos-formal-row-through-instance-1 ok
+entry eff2-pos-forwarded-storage-effect ok
+entry eff2-pos-match-reference-joined-tag-read ok
+entry eff2-pos-match-reference-projected-tag-read ok
+entry eff2-pos-match-reference-range-tag-read ok
+entry eff2-pos-match-reference-tag-read ok
+entry eff2-pos-match-tag-read-boundaries ok
+entry eff2-pos-paged-page-formation-read ok
+entry eff2-pos-read-exhibited-by-write ok
+entry eff5-neg-a-move-argument-writes-its-owner-beside-a-read ok
+entry eff5-neg-contract-atomic-targets ok
+entry eff5-neg-contract-bool-guard-alias ok
+entry eff5-neg-contract-bound-index-alias ok
+entry eff5-neg-contract-computed-index-alias ok
+entry eff5-neg-contract-definition-measure-alias ok
+entry eff5-neg-contract-ensures-only-alias ok
+entry eff5-neg-contract-entry-projection-alias ok
+entry eff5-neg-contract-entry-read-alias ok
+entry eff5-neg-contract-exit-position-alias ok
+entry eff5-neg-contract-field-alias ok
+entry eff5-neg-contract-function-formal-alias ok
+entry eff5-neg-contract-length-read-beside-append ok
+entry eff5-neg-contract-literal-index-alias ok
+entry eff5-neg-contract-measure-alias ok
+entry eff5-neg-contract-member-alias ok
+entry eff5-neg-contract-nested-index-alias ok
+entry eff5-neg-contract-post-deref-position-widened ok
+entry eff5-neg-contract-post-field-position-widened ok
+entry eff5-neg-contract-post-own-field-position-widened ok
+entry eff5-neg-contract-post-page-position-widened ok
+entry eff5-neg-contract-range-entry-alias ok
+entry eff5-neg-contract-range-invariant-alias ok
+entry eff5-neg-contract-range-reference-alias ok
+entry eff5-neg-contract-result-index-alias ok
+entry eff5-neg-contract-row-index-length-beside-append ok
+entry eff5-neg-contract-single-atomic-target-overlapping-fields ok
+entry eff5-neg-contract-type-invariant-alias ok
+entry eff5-neg-contract-unchanged-alias ok
+entry eff5-neg-contract-value-index-alias ok
+entry eff5-neg-contract-window-last-alias ok
+entry eff5-neg-contract-zero-weight-range-invariant ok
+entry eff5-neg-contract-zero-weight-range-read ok
+entry eff5-neg-earlier-range-lends-no-captured-endpoints ok
+entry eff5-neg-field-and-measure-range-starts-overlap ok
+entry eff5-neg-frame-binding-alias-call ok
+entry eff5-neg-later-range-lends-no-captured-endpoints ok
+entry eff5-neg-match-reference-tag-alias ok
+entry eff5-neg-one-range-formation-for-two-writes ok
+entry eff5-neg-paged-page-formation-overlaps-length ok
+entry eff5-neg-paged-page-overlaps-element ok
+entry eff5-neg-partial-owner-move-overlaps-zero-trip-read ok
+entry eff5-neg-ranges-below-different-range-frames-overlap ok
+entry eff5-neg-segments-all-overlaps-segment ok
+entry eff5-neg-two-arguments-index-beside-last ok
+entry eff5-neg-two-arguments-range-beside-last ok
+entry eff5-pos-a-move-argument-beside-a-read-of-another-owner ok
+entry eff5-pos-contract-atomic-disjoint-fields ok
+entry eff5-pos-contract-bool-guard-separate ok
+entry eff5-pos-contract-bound-index-separate ok
+entry eff5-pos-contract-computed-index-separate ok
+entry eff5-pos-contract-definition-measure-beside-element ok
+entry eff5-pos-contract-disjoint-fields ok
+entry eff5-pos-contract-entry-read-separate ok
+entry eff5-pos-contract-exit-position-separate ok
+entry eff5-pos-contract-field-separate ok
+entry eff5-pos-contract-function-formal-separate ok
+entry eff5-pos-contract-length-read-one-argument ok
+entry eff5-pos-contract-literal-index-separate ok
+entry eff5-pos-contract-measure-separate ok
+entry eff5-pos-contract-member-separate ok
+entry eff5-pos-contract-nested-index-separate ok
+entry eff5-pos-contract-post-field-position-disjoint ok
+entry eff5-pos-contract-post-value-position-kept ok
+entry eff5-pos-contract-range-entry-separate ok
+entry eff5-pos-contract-range-invariant-separate ok
+entry eff5-pos-contract-range-reference-separate ok
+entry eff5-pos-contract-readonly-alias ok
+entry eff5-pos-contract-requires-field-position-kept ok
+entry eff5-pos-contract-result-index-separate ok
+entry eff5-pos-contract-result-invariant ok
+entry eff5-pos-contract-row-index-length-one-argument ok
+entry eff5-pos-contract-single-atomic-target-disjoint-fields ok
+entry eff5-pos-contract-type-invariant-separate ok
+entry eff5-pos-contract-unchanged-separate ok
+entry eff5-pos-contract-value-index-separate ok
+entry eff5-pos-index-beside-last-not-compared ok
+entry eff5-pos-match-reference-tag-separated ok
+entry eff5-pos-one-argument-covering-read ok
+entry eff5-pos-paged-distinct-pages ok
+entry eff5-pos-paged-distinct-runs ok
+entry eff5-pos-paged-page-element-row ok
+entry eff5-pos-partial-owner-move-separate-from-zero-trip-read ok
+entry eff5-pos-range-beside-filled-not-compared ok
+entry eff5-pos-range-beside-last-not-compared ok
+entry eff5-pos-segments-distinct-segments ok
+entry eff5-pos-substituted-paths-disjoint ok
+entry ent1-pos-generic-transitive-callee-postconditions ok
+entry ent2-neg-borrowed-page-length-as-current ok
+entry ent2-neg-contiguous-range-element-measure-requirement ok
+entry ent2-neg-indexed-writable-goal-datum ok
+entry ent2-neg-local-range-element-measure-requirement ok
+entry ent2-neg-paged-run-element-measure-requirement ok
+entry ent2-neg-placement-indexed-writable-field ok
+entry ent2-neg-placement-moved-owned-integer-field ok
+entry ent2-neg-placement-range-writable-field ok
+entry ent2-neg-range-alias-joined-arms ok
+entry ent2-neg-range-alias-length-short ok
+entry ent2-neg-range-alias-rebound ok
+entry ent2-neg-range-alias-rebound-before-read ok
+entry ent2-neg-range-alias-source-rebound ok
+entry ent2-neg-range-alias-write-kills-source ok
+entry ent2-pos-array-length-survives-root-replace ok
+entry ent2-pos-contiguous-range-element-measure-requirement ok
+entry ent2-pos-counted-measure-endpoint ok
+entry ent2-pos-definition-place-offset-through-definition-chain ok
+entry ent2-pos-direct-page-length-reuse ok
+entry ent2-pos-first-measure-reference-requirement ok
+entry ent2-pos-indexed-writable-goal-datum ok
+entry ent2-pos-local-range-element-measure-requirement ok
+entry ent2-pos-paged-page-through-exact-alias ok
+entry ent2-pos-paged-run-element-measure-requirement ok
+entry ent2-pos-placement-indexed-writable-field ok
+entry ent2-pos-placement-moved-owned-integer-field ok
+entry ent2-pos-placement-range-writable-field ok
+entry ent2-pos-pool-static-and-boxed-capacity ok
+entry ent2-pos-range-alias-call-argument ok
+entry ent2-pos-range-alias-chain ok
+entry ent2-pos-range-alias-element-measure ok
+entry ent2-pos-range-alias-shares-length ok
+entry ent2-pos-readonly-field-below-subscript-endpoint ok
+entry ent2-pos-requirement-measure-bounded-by-earlier-requirement ok
+entry ent2-pos-requirement-place-offset-through-definition ok
+entry ent2-pos-requirement-readonly-field-bounded-by-earlier-requirement ok
+entry ent2-pos-run-borrow-length-at-formation ok
+entry ent2-pos-target-instance-through-exact-alias ok
+entry ent3-neg-affine-requirement-disjunct ok
+entry ent3-neg-affine-requirement-measure-replaced ok
+entry ent3-neg-affine-requirement-scalar-replaced ok
+entry ent3-neg-bool-origin-written-by-callee ok
+entry ent3-neg-integer-earlier-arm-equality ok
+entry ent3-neg-integer-value-fact-in-else ok
+entry ent3-neg-runtime-division-dividend-replaced ok
+entry ent3-neg-runtime-division-divisor-replaced ok
+entry ent3-neg-runtime-division-quotient-replaced ok
+entry ent3-neg-s4-displaced-requirement-off-by-one ok
+entry ent3-neg-s4-scaled-requirement-chain ok
+entry ent3-neg-s7-no-callee-contract-across-modules ok
+entry ent3-neg-s7-popcount-one-past ok
+entry ent3-neg-s7-reinterpret-mixed-signs ok
+entry ent3-neg-s7-relation-dies-with-operand ok
+entry ent3-neg-s7-shift-into-sign-bit ok
+entry ent3-neg-s7-shift-may-be-zero ok
+entry ent3-neg-s7-shift-right-one-past ok
+entry ent3-neg-s7-signed-and-without-mask ok
+entry ent3-neg-s7-signed-remainder-one-past ok
+entry ent3-neg-s7-unrepresentable-high-product ok
+entry ent3-neg-s7-wrap-amount-past-width ok
+entry ent3-neg-s7-wrap-may-wrap ok
+entry ent3-pos-integer-arm-index ok
+entry ent3-pos-integer-else-exclusions ok
+entry ent3-pos-integer-generic-instance-facts-run ok
+entry ent3-pos-integer-generic-source-facts ok
+entry ent3-pos-s11-counted-range-run ok
+entry ent3-pos-s12-a-published-relation-reaches-a-let-binder ok
+entry ent3-pos-s12-a-published-relation-reaches-a-set-target ok
+entry ent3-pos-s4-both-sided-displaced-requirement ok
+entry ent3-pos-s4-commuted-displaced-requirement ok
+entry ent3-pos-s4-displaced-requirement-band-members ok
+entry ent3-pos-s4-displaced-requirement-chain ok
+entry ent3-pos-s4-displaced-widened-requirement ok
+entry ent3-pos-s4-nested-displaced-requirement ok
+entry ent3-pos-s4-requires-fact ok
+entry ent3-pos-s4-subtracted-requirement ok
+entry ent3-pos-s4-widened-displaced-requirement-chain ok
+entry ent3-pos-s4-widened-displaced-requirement-max ok
+entry ent3-pos-s7-arithmetic-rows ok
+entry ent3-pos-s7-bit-rows ok
+entry ent3-pos-s7-callee-in-another-module ok
+entry ent3-pos-s7-count-rows ok
+entry ent3-pos-s7-division-rows ok
+entry ent3-pos-s7-interval-survives-operand-write ok
+entry ent3-pos-s7-local-one-shift ok
+entry ent3-pos-s7-order-rows ok
+entry ent3-pos-s7-reinterpret-and-single-values ok
+entry ent3-pos-s7-shift-rows ok
+entry ent3-pos-stage8b-bit-sources ok
+entry ent3-pos-widening-conversion-requirement ok
+entry ent4-neg-offset-join-missing ok
+entry ent4-neg-offset-killed ok
+entry ent4-neg-offset-loop-wrong-guard ok
+entry ent4-neg-origin-join ok
+entry ent4-neg-origin-refuted ok
+entry ent4-neg-origin-write ok
+entry ent4-neg-origin-write-through-call ok
+entry ent4-neg-origin-write-through-reference ok
+entry ent4-neg-struct-equality-goal-missing-field ok
+entry ent4-pos-integer-else-tightening ok
+entry ent4-pos-offset-delivery ok
+entry ent4-pos-offset-join ok
+entry ent4-pos-offset-late-bound ok
+entry ent4-pos-offset-loop ok
+entry ent4-pos-offset-range-length ok
+entry ent4-pos-offset-signed ok
+entry ent4-pos-origin-equal-values ok
+entry ent4-pos-origin-named-conversion ok
+entry ent4-pos-origin-parity ok
+entry ent4-pos-origin-unwritten-control ok
+entry ent4-pos-struct-equality-goal ok
+entry ent5-neg-a-callee-write-through-a-uniq-extent-kills-the-room ok
+entry ent5-neg-borrowed-field-reread-after-write ok
+entry ent5-neg-callee-uniq-buffer-replace-kills-length ok
+entry ent5-neg-checked-product-one-past ok
+entry ent5-neg-computed-give-bound ok
+entry ent5-neg-counted-next-slot-bound ok
+entry ent5-neg-counted-next-slot-identity ok
+entry ent5-neg-element-expired-scope-spelling ok
+entry ent5-neg-element-reference-selector-alias-field-write ok
+entry ent5-neg-element-reread-after-write ok
+entry ent5-neg-field-image-alias-reference-write ok
+entry ent5-neg-field-image-borrowed-field-callee-write ok
+entry ent5-neg-field-image-by-value-whole-commit ok
+entry ent5-neg-field-image-commit-replaces ok
+entry ent5-neg-field-image-local-commit-replaces ok
+entry ent5-neg-field-image-local-loop-without-invariant ok
+entry ent5-neg-field-image-local-reference-write ok
+entry ent5-neg-field-image-local-swap ok
+entry ent5-neg-field-image-local-update ok
+entry ent5-neg-field-image-local-writer-call ok
+entry ent5-neg-field-image-loop-without-invariant ok
+entry ent5-neg-field-image-match-binder-commit ok
+entry ent5-neg-field-image-nested-prefix-commit ok
+entry ent5-neg-field-image-parameter-rebinding ok
+entry ent5-neg-field-image-reference-variable-original-write ok
+entry ent5-neg-field-image-same-field-row-call ok
+entry ent5-neg-field-image-swap ok
+entry ent5-neg-field-image-update ok
+entry ent5-neg-field-image-whole-struct-commit ok
+entry ent5-neg-field-image-writer-call ok
+entry ent5-neg-field-overflow-replacement ok
+entry ent5-neg-grow-page-reference-supported-fact ok
+entry ent5-neg-grow-paged-old-capacity ok
+entry ent5-neg-grow-possibly-aliased-element-capacity ok
+entry ent5-neg-grow-rebound-reference-origin ok
+entry ent5-neg-grow-reference-supported-fact ok
+entry ent5-neg-grow-slots-old-capacity ok
+entry ent5-neg-grow-user-wrapper-facts ok
+entry ent5-neg-header-equality-no-half ok
+entry ent5-neg-header-invariant-written-before-break ok
+entry ent5-neg-header-reversed-input ok
+entry ent5-neg-header-unformable-required ok
+entry ent5-neg-indexed-measure-stale-negative ok
+entry ent5-neg-integer-arm-fact-after-join ok
+entry ent5-neg-integer-else-fact-after-write ok
+entry ent5-neg-integer-exclusion-call-write ok
+entry ent5-neg-integer-exclusion-loop-head ok
+entry ent5-neg-integer-exclusion-referent-write ok
+entry ent5-neg-integer-exclusion-same-field ok
+entry ent5-neg-integer-exclusion-whole-struct ok
+entry ent5-neg-loop-head-sibling-element-goal ok
+entry ent5-neg-readonly-field-callee-writes-base ok
+entry ent5-neg-readonly-field-field-subscript-callee-write ok
+entry ent5-neg-readonly-field-inline-range-callee-write ok
+entry ent5-neg-readonly-field-inline-reslice-callee-write ok
+entry ent5-neg-readonly-field-offset-reassigned-in-loop ok
+entry ent5-neg-readonly-field-row-writes-field ok
+entry ent5-neg-replacement-overflow-bound ok
+entry ent5-neg-value-carrier-field-write-kills ok
+entry ent5-neg-value-carrier-one-branch-unbounded ok
+entry ent5-neg-value-if-branch-local-carrier ok
+entry ent5-neg-value-if-carrier-written-after ok
+entry ent5-neg-value-if-literal-carrier-no-strict-bound ok
+entry ent5-neg-value-if-nonstrict-index-delivery ok
+entry ent5-neg-value-if-unbounded-delivery ok
+entry ent5-pos-break-free-inner-return-kill ok
+entry ent5-pos-callee-sibling-fact ok
+entry ent5-pos-checked-payload-facts ok
+entry ent5-pos-close-before-scope-kill ok
+entry ent5-pos-computed-give-bound ok
+entry ent5-pos-counted-next-slot-standing ok
+entry ent5-pos-element-reference-selector-alias ok
+entry ent5-pos-element-set-rhs-selector-write ok
+entry ent5-pos-grow-affine-length-image ok
+entry ent5-pos-grow-filled-conditional-evidence ok
+entry ent5-pos-grow-filled-measure ok
+entry ent5-pos-grow-loop-filled-measure ok
+entry ent5-pos-grow-paged-page-count ok
+entry ent5-pos-grow-paged-snowghost-invariant ok
+entry ent5-pos-grow-possibly-aliased-element-length ok
+entry ent5-pos-grow-slots-filled-invariant ok
+entry ent5-pos-header-conditional-helper ok
+entry ent5-pos-header-correlated-equality ok
+entry ent5-pos-header-correlated-suffix ok
+entry ent5-pos-header-guarded-replacement ok
+entry ent5-pos-header-helper-suffix ok
+entry ent5-pos-header-invariant-labeled-break ok
+entry ent5-pos-header-invariant-leaves-loop ok
+entry ent5-pos-header-temporarily-false ok
+entry ent5-pos-header-unformable-restored ok
+entry ent5-pos-integer-exclusion-sibling-field ok
+entry ent5-pos-offset-delivery-candidate ok
+entry ent5-pos-postcondition-sibling-field-write ok
+entry ent5-pos-quotient-alias-after-set ok
+entry ent5-pos-range-element-measure-survives-append ok
+entry ent5-pos-readonly-field-field-subscript-callee-sibling-write ok
+entry ent5-pos-value-carrier-enum-delivery ok
+entry ent5-pos-value-carrier-invariant-delivery ok
+entry ent5-pos-value-carrier-written-postcondition ok
+entry ent5-pos-value-if-carrier-equality ok
+entry ent5-pos-value-if-delivery-join ok
+entry ent5-pos-value-if-index-delivery ok
+entry ent5-pos-value-if-literal-carrier ok
+entry ent5-pos-value-match-delivery ok
+entry ent6-neg-field-image-discarded-judgment ok
+entry ent6-neg-field-image-element-field ok
+entry ent6-neg-field-image-join-differs ok
+entry ent6-neg-field-image-scope-exit-new-binding ok
+entry ent6-neg-field-image-weak-invariant ok
+entry ent6-neg-nested-join-does-not-invent-a-bound ok
+entry ent6-pos-common-byte-image-constant-delta ok
+entry ent6-pos-delivered-affine-bound-after-write ok
+entry ent6-pos-field-image-by-value-type-invariant ok
+entry ent6-pos-field-image-front-shift ok
+entry ent6-pos-field-image-local-nested-field ok
+entry ent6-pos-field-image-postcondition ok
+entry ent6-pos-field-image-reread-after-commit ok
+entry ent6-pos-field-image-type-invariant ok
+entry ent6-pos-join-one-arm-advances-accumulator ok
+entry ent6-pos-join-shape-independence ok
+entry ent6-pos-join-value-if-lifted-addend ok
+entry ent6-pos-nested-join-keeps-the-flat-image ok
+entry err2-neg-integer-complete-with-else ok
+entry err2-neg-integer-missing-else ok
+entry err2-pos-integer-full-u8-run ok
+entry err4-checked-domain-violation ok
+entry err4-pos-recoverable-value ok
+entry exclusive-neg-exit-is-not-own-increment ok
+entry exclusive-neg-no-ensures-no-length-fact ok
+entry exclusive-neg-view-live-during-call ok
+entry exclusive-neg-whole-referent-replace-kills ok
+entry fn1-neg-borrowed-slice-result ok
+entry fn1-neg-break-in-value-branch-fallthrough ok
+entry fn1-neg-break-loop-fallthrough ok
+entry fn1-neg-contract-borrowed-slice-result ok
+entry fn1-neg-counted-return-fallthrough ok
+entry fn1-neg-enclosing-break-fallthrough ok
+entry fn1-neg-equal-width-unsigned-to-signed-result ok
+entry fn1-neg-false-guard-break-fallthrough ok
+entry fn1-neg-narrowing-result-as-scalar ok
+entry fn1-neg-result-provenance-other-kind ok
+entry fn1-neg-result-provenance-two-same-kind ok
+entry fn1-neg-result-provenance-two-same-kind-called ok
+entry fn1-neg-returned-slice-arena-origin ok
+entry fn1-neg-signed-to-wider-unsigned-result ok
+entry fn1-neg-statement-after-break-free-loop ok
+entry fn1-neg-unused-formal-formation-2 ok
+entry fn1-pos-break-free-return-loop ok
+entry fn1-pos-break-in-value-arm ok
+entry fn1-pos-distinct-provenance-regions ok
+entry fn1-pos-enclosing-break-return ok
+entry fn1-pos-endless-loop ok
+entry fn1-pos-exclusive-owner-exit-state ok
+entry fn1-pos-generic-main ok
+entry fn1-pos-inner-break-only ok
+entry fn1-pos-library-without-entry ok
+entry fn1-pos-result-provenance-distinct-regions ok
+entry fn1-pos-result-provenance-zero-candidate ok
+entry fn1-pos-returned-slice-const-run ok
+entry fn1-pos-returned-slice-inputs-run ok
+entry fn1-pos-signature-driven-call ok
+entry fn10-neg-callee-effects ok
+entry fn10-neg-callee-named-arguments ok
+entry fn10-neg-key-set-release ok
+entry fn10-neg-pending-release ok
+entry fn10-neg-position-named-arguments ok
+entry fn10-neg-requires ok
+entry fn10-neg-shared-release ok
+entry fn10-pos-key-set-release ok
+entry fn10-pos-loop-summary-release ok
+entry fn10-pos-self-transfer ok
+entry fn10-pos-zero-array-empty-release ok
+entry fn2-neg-function-argument-kind-5 ok
+entry fn2-pos-a-const-parameter-beside-a-region-parameter ok
+entry fn2-pos-a-result-only-region-is-written-at-the-call ok
+entry fn2-pos-generic-store-confinement ok
+entry fn2-pos-the-template-is-the-spelling-authority ok
+entry fn3-pos-bare-type-parameter-without-interface-marker ok
+entry fn3-pos-normalized-region-effects ok
+entry fn4-neg-descendant-write-frame-binding ok
+entry fn4-neg-different-place-frame-binding ok
+entry fn4-neg-displaced-frame-binding ok
+entry fn4-neg-enum-different-field-route ok
+entry fn4-neg-enum-different-variant-route ok
+entry fn4-neg-enum-missing-route-promise ok
+entry fn4-neg-formal-region-position ok
+entry fn4-neg-formal-row-coverage ok
+entry fn4-neg-frame-premise-isolation ok
+entry fn4-neg-index-alias-frame-binding ok
+entry fn4-neg-inequality-frame-binding ok
+entry fn4-neg-input-owner-for-fresh-result ok
+entry fn4-neg-member-effect-ordinals-2 ok
+entry fn4-neg-member-region-bound ok
+entry fn4-neg-nonframe-result-binding ok
+entry fn4-neg-pure-member-binds-release ok
+entry fn4-neg-requires-mismatch ok
+entry fn4-neg-weaker-ensures-does-not-refine ok
+entry fn4-neg-written-frame-binding ok
+entry fn4-pos-affine-field-frame-binding ok
+entry fn4-pos-cross-parameter-frame-binding ok
+entry fn4-pos-formal-owned-result-transfer-2 ok
+entry fn4-pos-indexed-field-frame-binding ok
+entry fn4-pos-indexed-frame-binding ok
+entry fn4-pos-member-effect-ordinals-1 ok
+entry fn4-pos-partial-row-frame-binding ok
+entry fn4-pos-pure-frame-binding ok
+entry fn4-pos-reads-only-host-binding ok
+entry fn4-pos-routed-frame-binding ok
+entry fn7-neg-missing-command-marker ok
+entry fn7-pos-single-main ok
+entry fn7-pos-the-entry-receives-the-general-store ok
+entry fn8-neg-call-requirement-past-offset-chain ok
+entry fn8-neg-constant-call-requirement ok
+entry fn8-neg-counted-call-past-end ok
+entry fn8-neg-cvt-requirement-outside-domain ok
+entry fn8-neg-element-offset-in-clause-place ok
+entry fn8-neg-element-requirement-call-after-zero-write ok
+entry fn8-neg-empty-contract ok
+entry fn8-neg-entry-contract ok
+entry fn8-neg-enum-payload-contract-targets ok
+entry fn8-neg-enum-payload-measures-stay-distinct ok
+entry fn8-neg-external-actual-without-fact ok
+entry fn8-neg-grow-vector-free-after-wrapped-push ok
+entry fn8-neg-guard-before-holder-rebinding ok
+entry fn8-neg-guard-killed-by-alias-append ok
+entry fn8-neg-guard-on-one-target-of-joined-holder ok
+entry fn8-neg-guard-through-rebound-atomic-binder ok
+entry fn8-neg-guard-through-rebound-parameter ok
+entry fn8-neg-length-requirement-distinct-objects ok
+entry fn8-neg-offset-range-lengths-are-not-equal ok
+entry fn8-neg-opaque-guard-before-holder-rebinding ok
+entry fn8-neg-paged-page-length-per-formation ok
+entry fn8-neg-partial-cvt-definition ok
+entry fn8-neg-payload-append-without-guard ok
+entry fn8-neg-reference-requirement-after-conditional-offset-write ok
+entry fn8-neg-reference-requirement-after-counted-offset-write ok
+entry fn8-neg-reference-requirement-after-loop-exit ok
+entry fn8-neg-reference-requirement-after-loop-offset-write ok
+entry fn8-neg-reference-requirement-after-offset-write ok
+entry fn8-neg-requires-control ok
+entry fn8-neg-requires-local-in-body ok
+entry fn8-neg-requires-move-operand ok
+entry fn8-neg-requires-no-check ok
+entry fn8-neg-requires-noncopy-local ok
+entry fn8-neg-requires-partial-op ok
+entry fn8-neg-requires-retired-equality ok
+entry fn8-neg-requires-set ok
+entry fn8-neg-requires-user-call ok
+entry fn8-neg-value-through-holder-of-rebound-parameter ok
+entry fn8-neg-view-write-measure-transport-2 ok
+entry fn8-neg-view-write-measure-transport-3 ok
+entry fn8-neg-widened-displaced-requirement-call ok
+entry fn8-neg-widened-displaced-requirement-over-max ok
+entry fn8-neg-writable-field-below-subscript-requirement ok
+entry fn8-neg-write-past-source ok
+entry fn8-neg-write-range-unproved ok
+entry fn8-pos-affine-requirement-images ok
+entry fn8-pos-affine-requirement-measures ok
+entry fn8-pos-affine-requirement-signed-leaves ok
+entry fn8-pos-bounded-sum-result ok
+entry fn8-pos-call-requirement-through-offset-chain ok
+entry fn8-pos-captured-alias-guard-survives-holder-rebinding ok
+entry fn8-pos-direct-guard-survives-holder-rebinding ok
+entry fn8-pos-direct-guard-without-holder-rebinding ok
+entry fn8-pos-enum-payload-contract-targets ok
+entry fn8-pos-external-actual-after-branch ok
+entry fn8-pos-formal-requirement-place-bounded-by-earlier-requirement ok
+entry fn8-pos-guard-through-alias-of-rebound-atomic-binder ok
+entry fn8-pos-guard-through-holder-of-rebound-parameter ok
+entry fn8-pos-guard-through-joined-holder ok
+entry fn8-pos-guard-through-local-alias ok
+entry fn8-pos-guard-through-rebound-holder-after-rebinding ok
+entry fn8-pos-loop-invariant-call-chain ok
+entry fn8-pos-new-target-guard-survives-holder-rebinding ok
+entry fn8-pos-offset-range-lengths-are-equal ok
+entry fn8-pos-payload-guard-append ok
+entry fn8-pos-payload-guard-append-grow ok
+entry fn8-pos-payload-guard-append-loop ok
+entry fn8-pos-payload-guard-append-loop-grow ok
+entry fn8-pos-readonly-field-below-subscript-requirement ok
+entry fn8-pos-reference-guard-after-conditional-offset-write ok
+entry fn8-pos-reference-requirement-beside-index-superseded-before-loop ok
+entry fn8-pos-reference-requirement-from-its-referent ok
+entry fn8-pos-reference-requirement-offset-written-before-break ok
+entry fn8-pos-reference-requirement-offset-written-before-outer-break ok
+entry fn8-pos-requires-affine-row ok
+entry fn8-pos-requires-enum-equality ok
+entry fn8-pos-requires-name-reuse ok
+entry fn8-pos-requires-run ok
+entry fn8-pos-returned-referent-guard ok
+entry fn8-pos-two-independent-input-lengths ok
+entry fn8-pos-value-through-holder-of-rebound-parameter ok
+entry fn9-neg-affine-wrong-actual ok
+entry fn9-neg-call-set-no-result-relation ok
+entry fn9-neg-call-set-stale-target-relation ok
+entry fn9-neg-division-floor-equality ok
+entry fn9-neg-element-exit-wrong-value ok
+entry fn9-neg-element-selector-index-actual-write-kills ok
+entry fn9-neg-entry-image-kill ok
+entry fn9-neg-enum-foreign-variant ok
+entry fn9-neg-enum-forwarded-without-context ok
+entry fn9-neg-enum-generic-nondata-instance ok
+entry fn9-neg-enum-halo-nonstrict-bound ok
+entry fn9-neg-enum-halo-return-out-of-bounds ok
+entry fn9-neg-enum-halo-support-write ok
+entry fn9-neg-enum-halo-wrong-arm ok
+entry fn9-neg-enum-missing-field ok
+entry fn9-neg-enum-wrong-explicit-ordinal ok
+entry fn9-neg-field-image-exit-is-not-entry ok
+entry fn9-neg-formal-subscript-caller-other-instance ok
+entry fn9-neg-formal-subscript-offset-collision ok
+entry fn9-neg-forwarded-result-without-context ok
+entry fn9-neg-forwarded-route-place-context ok
+entry fn9-neg-indexed-entry-measures-distinct-selectors ok
+entry fn9-neg-inline-range-element-measure ok
+entry fn9-neg-inline-range-endpoint-written ok
+entry fn9-neg-measure-named-result-field ok
+entry fn9-neg-narrowing-conversion-relation ok
+entry fn9-neg-no-selected-normal-exit ok
+entry fn9-neg-none-route ok
+entry fn9-neg-postcondition-after-parameter-rebinding ok
+entry fn9-neg-postcondition-after-rebinding-then-write ok
+entry fn9-neg-propagated-exit-state ok
+entry fn9-neg-range-routed-whole-result ok
+entry fn9-neg-read-postcondition-after-parameter-rebinding ok
+entry fn9-neg-recursive-cross-module-member-return ok
+entry fn9-neg-recursive-field-write ok
+entry fn9-neg-recursive-formal-stronger-actual ok
+entry fn9-neg-recursive-halves-bound ok
+entry fn9-neg-recursive-mutual-member-return ok
+entry fn9-neg-recursive-own-postcondition-at-entry ok
+entry fn9-neg-result-beside-module-alias ok
+entry fn9-neg-result-descriptor-write ok
+entry fn9-neg-result-forward-strengthening ok
+entry fn9-neg-result-guard-isolation ok
+entry fn9-neg-result-join-bound ok
+entry fn9-neg-result-loop-replacement ok
+entry fn9-neg-result-replacement ok
+entry fn9-neg-result-support-write ok
+entry fn9-neg-return-computed-unrelated ok
+entry fn9-neg-saturation-is-not-wrapping ok
+entry fn9-neg-some-payload-unproved ok
+entry fn9-neg-some-route-only-none-returns ok
+entry fn9-neg-strict-counted-exhaustion-result ok
+entry fn9-neg-take-does-not-preserve-length ok
+entry fn9-neg-unproved-selected-return ok
+entry fn9-neg-widening-is-not-reinterpretation ok
+entry fn9-neg-wrapped-negation-nonnegative ok
+entry fn9-neg-wrapped-value-is-not-input ok
+entry fn9-neg-written-err-propagated-route ok
+entry fn9-pos-a-measure-reader-in-return-position-over-a-run ok
+entry fn9-pos-affine-parameter-bound ok
+entry fn9-pos-affine-unit-parameter-coefficient ok
+entry fn9-pos-counted-exhaustion-result ok
+entry fn9-pos-defined-run-last-index ok
+entry fn9-pos-direct-set-receiver ok
+entry fn9-pos-directory-result-relations ok
+entry fn9-pos-entry-page-selector-within-entry-pages ok
+entry fn9-pos-entry-place-subscript-within-entry-length ok
+entry fn9-pos-enum-forwarded-context ok
+entry fn9-pos-enum-generic-instance ok
+entry fn9-pos-enum-halo-slot-write ok
+entry fn9-pos-enum-interface-member-route ok
+entry fn9-pos-enum-separate-field-clauses ok
+entry fn9-pos-formal-subscript-caller-instance ok
+entry fn9-pos-formal-subscript-named-const-actual ok
+entry fn9-pos-formal-subscript-place-body-term ok
+entry fn9-pos-formal-subscript-place-required ok
+entry fn9-pos-forwarded-route-place-context ok
+entry fn9-pos-indexed-entry-measures-distinct-selectors ok
+entry fn9-pos-inline-range-user-postcondition ok
+entry fn9-pos-named-outcome-publication ok
+entry fn9-pos-ok-selected-receiver ok
+entry fn9-pos-owned-run-return-through-loop ok
+entry fn9-pos-plain-direct-result ok
+entry fn9-pos-postcondition-without-parameter-rebinding ok
+entry fn9-pos-range-alias-returned-length ok
+entry fn9-pos-range-place-subscript-within-entry-range ok
+entry fn9-pos-readonly-field-deref-subscript-measure ok
+entry fn9-pos-readonly-field-field-subscript-measure ok
+entry fn9-pos-recursive-cross-module-written ok
+entry fn9-pos-recursive-halves ok
+entry fn9-pos-recursive-mutual-written ok
+entry fn9-pos-recursive-one ok
+entry fn9-pos-recursive-some-route ok
+entry fn9-pos-recursive-written-clause ok
+entry fn9-pos-result-beside-function ok
+entry fn9-pos-result-recursive-forward ok
+entry fn9-pos-return-computed-value ok
+entry fn9-pos-routed-formal-subscript-selected-return ok
+entry fn9-pos-same-scc-summary ok
+entry fn9-pos-segments-count-inline-range ok
+entry fn9-pos-segments-count-postcondition ok
+entry fn9-pos-some-route-caller-match ok
+entry fn9-pos-some-route-forwarded-option ok
+entry fn9-pos-two-signed-result-bounds ok
+entry fn9-pos-widening-conversion-relation ok
+entry fn9-pos-written-err-propagated-route ok
+entry form2-neg-blank-line-between-package-bindings ok
+entry form2-neg-noncanonical-ws ok
+entry form2-pos-canonical-bytes ok
+entry form3-neg-counted-mode-name ok
+entry form3-neg-counted-operation-name ok
+entry form3-neg-nearest-field ok
+entry form3-neg-own-result-annotation ok
+entry form3-neg-requires-binding ok
+entry form3-pos-counted-name-boundaries ok
+entry form3-pos-own-identifier ok
+entry form5-neg-character-escaped-double-quote ok
+entry form5-neg-character-hexadecimal-byte-escape ok
+entry form5-neg-string-escaped-apostrophe ok
+entry form5-pos-character-literal-positions ok
+entry form7-neg-doc-escaped-printable ok
+entry form7-pos-doc-text ok
+entry form8-neg-control-byte-outside-a-quoted-candidate ok
+entry form8-neg-ill-formed-utf8-in-a-doc ok
+entry form8-pos-a-run-element-region-is-determined-by-the-actual ok
+entry form8-pos-all-result-region-ordinals ok
+entry form8-pos-elided-regions-run ok
+entry form8-pos-flat-element-result-brands ok
+entry form8-pos-related-pair-written ok
+entry form8-pos-two-brand-nested-results ok
+entry give1-neg-breaking-loop-branch ok
+entry give1-neg-divergent-empty-delivery ok
+entry give1-pos-break-free-loop-branches ok
+entry give1-pos-endless-loop-branch ok
+entry give1-pos-integer-value-match-run ok
+entry give2-pos-two-deliveries-agree-in-mode-and-type ok
+entry gram1-pos-lookahead ok
+entry gram10-neg-binder-beside-module-alias ok
+entry gram10-neg-wrong-field ok
+entry gram10-pos-arm-rest-releases-covered-payload ok
+entry gram10-pos-named-binders ok
+entry gram11-neg-misspelled ok
+entry gram11-neg-out-of-order ok
+entry gram12-neg-const-generic-label ok
+entry gram12-neg-const-label-type ok
+entry gram12-neg-duplicate-character-value ok
+entry gram12-neg-duplicate-const-value ok
+entry gram12-neg-else-not-final ok
+entry gram12-neg-else-only ok
+entry gram12-neg-float-label ok
+entry gram12-neg-literal-label-type ok
+entry gram12-neg-nonconst-label ok
+entry gram12-neg-variant-label ok
+entry gram12-pos-constant-dispatch-run ok
+entry gram12-pos-integer-types-and-generic-run ok
+entry gram12-pos-temporary-scrutinee-run ok
+entry gram2-neg-own-parameter-annotation ok
+entry gram2-neg-retired-behavior-law ok
+entry gram2-neg-struct-modifier-order ok
+entry gram2-pos-items ok
+entry gram3-pos-modes ok
+entry gram4-pos-nested-ordinary-label-break ok
+entry gram5-neg-prefix-reference-access ok
+entry gram5-neg-type-application-without-delimiter ok
+entry gram5-pos-comparison-operators ok
+entry gram6-pos-conditionals-run ok
+entry gram9-neg-nested-infix-operand ok
+entry gram9-neg-nested-spawn-call ok
+entry gram9-neg-nested-standard-library-call ok
+entry gram9-neg-range-binder-call ok
+entry gram9-neg-slice-upper-call ok
+entry host3-neg-host-function-argument-mismatch ok
+entry host3-pos-generic-host-function-instance ok
+entry inv1-neg-a-measure-invariant-is-unproved ok
+entry inv1-neg-backedge-unproved ok
+entry inv1-neg-base-unproved ok
+entry inv1-neg-division-operand-replacement-1 ok
+entry inv1-neg-division-operand-replacement-2 ok
+entry inv1-neg-division-operand-replacement-3 ok
+entry inv1-neg-division-operand-replacement-4 ok
+entry inv1-neg-header-refers-to-body-local ok
+entry inv1-neg-key-set-insert-stale-length ok
+entry inv1-neg-key-set-scan-stale-length-one-object ok
+entry inv1-neg-l0-killed ok
+entry inv1-neg-linear-container-reinit-stale-length ok
+entry inv1-neg-local-relation-unproved ok
+entry inv1-neg-operation-is-not-a-proof-name ok
+entry inv1-neg-ordinary-cursor-overshoot ok
+entry inv1-neg-proof-names-redundant-after-l0-header ok
+entry inv1-neg-repeated-name ok
+entry inv1-neg-replaced-loop-limit ok
+entry inv1-neg-static-capacity-is-not-initialized-length ok
+entry inv1-neg-strict-below-i128-minimum ok
+entry inv1-neg-unpublished-element-capacity ok
+entry inv1-pos-a-local-field-is-an-affine-atom ok
+entry inv1-pos-a-measure-former-is-an-affine-factor ok
+entry inv1-pos-a-subscript-inside-an-invariant-s-measure-place ok
+entry inv1-pos-automatic-two-premise-backedge ok
+entry inv1-pos-backedge-from-range-fact ok
+entry inv1-pos-bounded-byte-sum ok
+entry inv1-pos-break-free-inner-continue-outer ok
+entry inv1-pos-by-value-struct-field-factor ok
+entry inv1-pos-cap-field-factor ok
+entry inv1-pos-conditional-compaction-index ok
+entry inv1-pos-counted-accumulator-bounds ok
+entry inv1-pos-counted-break-free-inner-return ok
+entry inv1-pos-counted-ring-reset ok
+entry inv1-pos-field-image-loop-header ok
+entry inv1-pos-grouping-node-count ok
+entry inv1-pos-guarded-cursor-patterns ok
+entry inv1-pos-guarded-variable-step ok
+entry inv1-pos-header-invariant-keeps-element-fact ok
+entry inv1-pos-header-invariant-through-rebound-reference ok
+entry inv1-pos-header-measure-factor ok
+entry inv1-pos-index-weighted-accumulator ok
+entry inv1-pos-key-set-entry-length-call-one-object ok
+entry inv1-pos-l0-equality ok
+entry inv1-pos-l0-join ok
+entry inv1-pos-l0-local ok
+entry inv1-pos-l0-two-term ok
+entry inv1-pos-labeled-loop-simultaneous-headers ok
+entry inv1-pos-linear-container-reinit-length ok
+entry inv1-pos-measure-table-places ok
+entry inv1-pos-named-const-atom ok
+entry inv1-pos-ordinary-break-free-inner-return ok
+entry inv1-pos-ordinary-loop-cursor-set-image ok
+entry inv1-pos-ordinary-loop-guarded-cursor ok
+
+thread 'conformance::adapter::ledger::tmp_w796::tmp_w796_six_families_against_the_overlay' (3144) panicked at tests/conformance/adapter/tmp_w796.rs:147:5:
+CALL: 52 cases, 2 differ; ENT: 355 cases, 6 differ; GIVE: 11 cases, 0 differ; MSR: 70 cases, 5 differ; OP: 300 cases, 22 differ; SET: 37 cases, 0 differ
+## MSR msr4-pos-shift-quotient-product-bound want Accept (manifest)
+msr4-pos-shift-quotient-product-bound.wf:4:44: error[REL-6]: UndischargedRelation
+  source: fn rounded_down(total: u64, shift: u32) -> result: u64 pure contract {
+  place: Postcondition
+  clause: msr4-pos-shift-quotient-product-bound.wf:7:3 "ensures result <= total;"
+  instance: product <= total
+  atom: product <= total
+  disposition: Unproved
+## MSR msr4-pos-narrow-shift-quotient-product-bound want Accept (manifest)
+msr4-pos-narrow-shift-quotient-product-bound.wf:4:43: error[REL-6]: UndischargedRelation
+  source: fn rounded_down(total: u8, shift: u32) -> result: u8 pure contract {
+  place: Postcondition
+  clause: msr4-pos-narrow-shift-quotient-product-bound.wf:7:3 "ensures result <= total;"
+  instance: product <= total
+  atom: product <= total
+  disposition: Unproved
+## OP op2-pos-ineg-modes want Run(170) (manifest)
+op2-pos-ineg-modes.wf:19:14: error[OP-17]: UnprovedObligation
+  source:   let code = cvt::<i16, u8>(difference);
+  obligation: cvt.defined::<i16, u8>(difference)
+  disposition: Unproved
+## OP x-arith-iadd-wrap-overflow-to-negative want Run(42) (manifest)
+x-arith-iadd-wrap-overflow-to-negative.wf:8:16: error[OP-17]: UnprovedObligation
+  source:   let lifted = w + 2147483647_i32;
+  obligation: w +defined hi
+  disposition: Unproved
+## OP x-arith-wrapping-overflow-observed want Run(42) (manifest)
+x-arith-wrapping-overflow-observed.wf:8:16: error[OP-17]: UnprovedObligation
+  source:   let lifted = w + 2147483647_i32;
+  obligation: w +defined hi
+  disposition: Unproved
+## OP x-arith-isub-wrap-min-roundtrip-runs want Run(42) (manifest)
+x-arith-isub-wrap-min-roundtrip-runs.wf:9:14: error[OP-17]: UnprovedObligation
+  source:   let code = back - 2147483605_i32;
+  obligation: back -defined 2147483605_i32
+  disposition: Unproved
+## MSR msr5-pos-two-measure-clause want Run(0) (manifest)
+msr5-pos-two-measure-clause.wf:32:15: error[REL-6]: UndischargedRelation
+  source:   let value = read_shared(short: move small, long: move large);
+  place: Requirement
+  clause: msr5-pos-two-measure-clause.wf:21:3 "requires short.len <= long.len;"
+  instance: ‹a part of a value the program computes› <= ‹a part of a value the program computes›
+  atom: ‹a part of a value the program computes› <= ‹a part of a value the program computes›
+  disposition: Unproved
+## CALL call4-pos-result-field-measure-reaches-the-caller want Run(7) (manifest)
+call4-pos-result-field-measure-reaches-the-caller.wf:8:32: error[REL-6]: UndischargedRelation
+  source: fn pass_block(block: Block) -> result: Block pure contract {
+  place: Postcondition
+  clause: call4-pos-result-field-measure-reaches-the-caller.wf:9:3 "ensures result.bytes.cap == block.bytes.cap;"
+  instance: ‹the integer 4› == ‹a value a parameter held at entry›
+  atom: ‹the integer 4› == ‹a value a parameter held at entry›
+  disposition: Unproved
+## CALL call3-pos-a-fill-through-an-exclusive-view-keeps-both-lengths want Run(2) (manifest)
+call3-pos-a-fill-through-an-exclusive-view-keeps-both-lengths.wf:32:14: error[OP-17]: UnprovedObligation
+  source:   let code = cvt::<u64, u8>(seen);
+  obligation: cvt.defined::<u64, u8>(seen)
+  disposition: Unproved
+## OP prov6-neg-an-empty-run-release-needs-a-proof want Reject("OP-14") (manifest)
+prov6-neg-an-empty-run-release-needs-a-proof.wf:6:3: error[REL-6]: UndischargedRelation
+  source:   free_empty(window: move run);
+  place: Requirement
+  clause: <prelude>/free_empty.wf:2:3 "requires window.len == 0_u64;"
+  instance: ‹a value a parameter held at entry› == 0_u64
+  atom: ‹a value a parameter held at entry› == 0_u64
+  disposition: Unproved
+## MSR msr5-pos-measures-through-owned-transfers want Accept (manifest)
+msr5-pos-measures-through-owned-transfers.wf:8:39: error[REL-6]: UndischargedRelation
+  source: fn pass_bytes(bytes: Slots<u8, 4>) -> result: Slots<u8, 4> pure contract {
+  place: Postcondition
+  clause: msr5-pos-measures-through-owned-transfers.wf:9:3 "ensures result.cap == bytes.cap;"
+  instance: ‹the integer 4› == ‹a value a parameter held at entry›
+  atom: ‹the integer 4› == ‹a value a parameter held at entry›
+  disposition: Unproved
+## OP op1-pos-infix-rows-run want Run(64) (manifest)
+op1-pos-infix-rows-run.wf:39:24: error[OP-17]: UnprovedObligation
+  source:   let wrapped_offset = wrapped - low;
+  obligation: wrapped -defined low
+  disposition: Unproved
+## OP op1-pos-integer-width-sign-run want Run(42) (manifest)
+op1-pos-integer-width-sign-run.wf:66:20: error[OP-17]: UnprovedObligation
+  source:   let value_code = cvt::<i64, u8>(shifted);
+  obligation: cvt.defined::<i64, u8>(shifted)
+  disposition: Unproved
+## OP op8-pos-integer-width-edges-run want Run(35) (manifest)
+op8-pos-integer-width-edges-run.wf:33:16: error[OP-17]: UnprovedObligation
+  source:   let moved8 = shifted8 + rotated8;
+  obligation: shifted8 +defined rotated8
+  disposition: Unproved
+## OP op10-pos-insert-remove-append-split want Accept (manifest)
+op10-pos-insert-remove-append-split.wf:19:3: error[REL-6]: UndischargedRelation
+  source:   split_off(source: &other, index: 1_u64, destination: &r);
+  place: Requirement
+  clause: <prelude>/split_off.wf:3:3 "requires source^.len - index <= destination^.cap - destination^.len;"
+  instance: ‹a value a call or a write left in storage› + ‹a value a call or a write left in storage› <= ‹the integer 4› + 1_u64
+  atom: ‹a value a call or a write left in storage› + ‹a value a call or a write left in storage› <= ‹the integer 4› + 1_u64
+  disposition: Unproved
+## OP op14-neg-free-empty-nonempty-window want Reject("OP-14") (manifest)
+op14-neg-free-empty-nonempty-window.wf:13:3: error[REL-6]: UndischargedRelation
+  source:   free_empty(window: move r);
+  place: Requirement
+  clause: <prelude>/free_empty.wf:2:3 "requires window.len == 0_u64;"
+  instance: ‹a value a call or a write left in storage› == 0_u64
+  atom: ‹a value a call or a write left in storage› == 0_u64
+  disposition: Refuted
+## OP op6-pos-exact-domain-proofs want Run(0) (manifest)
+op6-pos-exact-domain-proofs.wf:47:14: error[OP-17]: UnprovedObligation
+  source:   let even = cvt::<u32, f32>(exact_even);
+  obligation: cvt.defined::<u32, f32>(‹a value the program computes›)
+  disposition: Unproved
+## OP op6-pos-generic-conversions want Run(0) (manifest)
+op6-pos-generic-conversions.wf:28:10: error[OP-17]: UnprovedObligation
+  source:   return cvt::<T, D>(0_T);
+  obligation: cvt.defined::<‹a numeric type parameter›, ‹a numeric type parameter›>(‹a value the program computes›)
+  disposition: Unproved
+## OP op6-pos-checked-integer-evidence want Run(0) (manifest)
+op6-pos-checked-integer-evidence.wf:25:16: error[REL-6]: UndischargedRelation
+  source:   ensures when Ok(value: payload): payload < 8_u8;
+  place: Postcondition
+  clause: op6-pos-checked-integer-evidence.wf:25:3 "ensures when Ok(value: payload): payload < 8_u8;"
+  instance: ‹the value the branch taken gives› <= 7_u8
+  atom: ‹the value the branch taken gives› <= 7_u8
+  disposition: Unproved
+## OP share-neg-map-entries-past-the-set want Reject("OP-4") (manifest)
+share-neg-map-entries-past-the-set.wf:4:15: error[OP-1]: UnresolvedUse
+  source:   let store = shared_map_new::<u8>(capacity: 0_u64);
+  spelling: shared_map_new
+  role: IdentifierCallee
+  admissible: ["Function", "FunctionParameter"]
+  available: []
+## OP share-pos-map-entry-swapped want Run(3) (manifest)
+share-pos-map-entry-swapped.wf:4:15: error[OP-1]: UnresolvedUse
+  source:   let store = shared_map_new::<Box<u8>>(capacity: 0_u64);
+  spelling: shared_map_new
+  role: IdentifierCallee
+  admissible: ["Function", "FunctionParameter"]
+  available: []
+## OP op6-pos-nearest-rounding want Run(0) (manifest)
+op6-pos-nearest-rounding.wf:109:20: error[OP-17]: UnprovedObligation
+  source:   let exact_half = cvt::<f64, f32>(0.5_f64);
+  obligation: cvt.defined::<f64, f32>(‹the result of an operation the program applies›)
+  disposition: Unproved
+## OP share-neg-map-subscript-offset-not-a-key want Reject("OP-4") (manifest)
+share-neg-map-subscript-offset-not-a-key.wf:4:15: error[OP-1]: UnresolvedUse
+  source:   let store = shared_map_new::<u8>(capacity: 0_u64);
+  spelling: shared_map_new
+  role: IdentifierCallee
+  admissible: ["Function", "FunctionParameter"]
+  available: []
+## OP share-neg-map-entries-place-not-borrowed want Reject("OP-4") (manifest)
+share-neg-map-entries-place-not-borrowed.wf:4:15: error[OP-1]: UnresolvedUse
+  source:   let store = shared_map_new::<u8>(capacity: 0_u64);
+  spelling: shared_map_new
+  role: IdentifierCallee
+  admissible: ["Function", "FunctionParameter"]
+  available: []
+## OP share-neg-map-moved-key-set-offset want Reject("OP-4") (manifest)
+share-neg-map-moved-key-set-offset.wf:4:15: error[OP-1]: UnresolvedUse
+  source:   let store = shared_map_new::<u8>(capacity: 3_u64);
+  spelling: shared_map_new
+  role: IdentifierCallee
+  admissible: ["Function", "FunctionParameter"]
+  available: []
+## OP share-neg-map-reference-key-set-offset want Reject("OP-4") (manifest)
+share-neg-map-reference-key-set-offset.wf:4:15: error[OP-1]: UnresolvedUse
+  source:   let store = shared_map_new::<u8>(capacity: 3_u64);
+  spelling: shared_map_new
+  role: IdentifierCallee
+  admissible: ["Function", "FunctionParameter"]
+  available: []
+## OP share-neg-map-key-set-holder-offset want Reject("OP-4") (manifest)
+share-neg-map-key-set-holder-offset.wf:4:15: error[OP-1]: UnresolvedUse
+  source:   let store = shared_map_new::<u8>(capacity: 3_u64);
+  spelling: shared_map_new
+  role: IdentifierCallee
+  admissible: ["Function", "FunctionParameter"]
+  available: []
+## ENT ent4-pos-origin-boolean want Accept (manifest)
+ent4-pos-origin-boolean.wf:12:5: error[REL-6]: UndischargedRelation
+  source:     need(value: test);
+  place: Requirement
+  clause: ent4-pos-origin-boolean.wf:2:3 "requires value;"
+  instance: ‹a part of a value the program computes› == 0_u32
+  atom: ‹a part of a value the program computes› == 0_u32
+  disposition: Unproved
+## ENT ent4-pos-origin-nested want Accept (manifest)
+ent4-pos-origin-nested.wf:18:5: error[REL-6]: UndischargedRelation
+  source:     need(value: nested);
+  place: Requirement
+  clause: ent4-pos-origin-nested.wf:5:3 "requires complete;"
+  instance: band(‹a part of a value the program computes› == 0_u32, ‹a relation that always holds›)
+  atom: ‹a part of a value the program computes› == 0_u32
+  disposition: Unproved
+## ENT ent4-pos-origin-affine-child want Accept (manifest)
+ent4-pos-origin-affine-child.wf:16:3: error[REL-6]: UndischargedRelation
+  source:   need(value: test);
+  place: Requirement
+  clause: ent4-pos-origin-affine-child.wf:2:3 "requires bnot(value);"
+  instance: bnot(‹a part of a value the program computes› == 0_u32)
+  atom: bnot(‹a part of a value the program computes› == 0_u32)
+  disposition: Unproved
+## ENT ent2-pos-borrowed-page-length-after-append want Accept (manifest)
+ent2-pos-borrowed-page-length-after-append.wf:14:12: error[REL-6]: UndischargedRelation
+  source:     return one(length: captured^.len);
+  place: Requirement
+  clause: ent2-pos-borrowed-page-length-after-append.wf:2:3 "requires length == 1_u64;"
+  instance: ‹a value a call or a write left in storage› == 1_u64
+  atom: ‹a value a call or a write left in storage› == 1_u64
+  disposition: Unproved
+## OP op16-pos-requires-struct want Run(0) (manifest)
+op16-pos-requires-struct.wf:14:5: error[REL-6]: UndischargedRelation
+  source:     guarded(left: left, right: right);
+  place: Requirement
+  clause: op16-pos-requires-struct.wf:6:3 "requires left == right;"
+  instance: ‹a value a parameter held at entry› == ‹a value a parameter held at entry›
+  atom: ‹a value a parameter held at entry› == ‹a value a parameter held at entry›
+  disposition: Unproved
+## ENT ent2-pos-indexed-readonly-aggregate-goal-datum want Accept (manifest)
+main.wf:8:17: error[OP-17]: UnprovedObligation
+  source:     let value = cells^[0_u64].len.value + 254_u8;
+  obligation: cells^[0_u64].len.value +defined 254_u8
+  disposition: Unproved
+## ENT ent6-pos-field-image-call-result want Accept (manifest)
+ent6-pos-field-image-call-result.wf:13:11: error[OP-17]: UnprovedObligation
+  source:   let r = e.value - w;
+  obligation: e.value -defined w
+  disposition: Unproved
+## MSR msr3-pos-entry-written-reference-ensures want Accept (manifest)
+msr3-pos-entry-written-reference-ensures.wf:12:3: error[REL-6]: UndischargedRelation
+  source:   place_back(window: window, value: last);
+  place: Requirement
+  clause: <prelude>/place_back.wf:2:3 "requires window^.len < window^.cap;"
+  instance: ‹a value a call or a write left in storage› < ‹the integer 4›
+  atom: ‹a value a call or a write left in storage› < ‹the integer 4›
+  disposition: Unproved
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test conformance::adapter::ledger::tmp_w796::tmp_w796_six_families_against_the_overlay ... FAILED
+entry inv1-pos-reference-variable-field-factor ok
+entry inv1-pos-remainder-restores-header ok
+entry inv1-pos-scaled-operation-and-mode-proof-names ok
+entry inv1-pos-sequential-guarded-steps ok
+entry inv1-pos-signed-descending-accumulator ok
+entry io-class-description-run-boundary ok
+entry io-description-neg-missing-write ok
+entry io-description-neg-unproved-range ok
+entry io-description-run-boundary ok
+entry liv1-neg-branches-disagree-on-liveness ok
+entry liv2-neg-one-element-target-is-read-out-at-most-once ok
+entry liv2-pos-a-set-target-that-declares-its-binding ok
+entry liv2-pos-entry-dead-owner-initialization ok
+entry liv2-pos-read-out-keeps-the-root-and-its-other-fields ok
+entry liv2-pos-subscript-targets-commit-their-own-ordinals ok
+entry memory-neg-clock-as-meter ok
+entry memory-neg-constructed ok
+entry memory-neg-heap-read-effect ok
+entry memory-neg-resident-read-effect ok
+entry memory-pos-declarations ok
+entry mod1-neg-later-dependency ok
+entry mod1-neg-row-registers-bound-path ok
+entry mod1-neg-self-dependency ok
+entry mod1-pos-ordered-graph-and-entries ok
+entry mod10-neg-standard-entry ok
+entry mod10-neg-standard-row ok
+entry mod10-neg-unknown-standard-module ok
+entry mod10-pos-host-name-free ok
+entry mod10-pos-interface-names-host-type ok
+entry mod11-neg-binding-cycle ok
+entry mod11-neg-binding-is-not-transitive ok
+entry mod11-neg-bound-module-checked-with-program ok
+entry mod11-neg-dependency-names-no-bound-module ok
+entry mod11-neg-dependency-root-unbound ok
+entry mod11-neg-distinct-directories-are-distinct-packages ok
+entry mod11-neg-location-not-relative ok
+entry mod11-neg-name-bound-twice ok
+entry mod11-neg-package-bound-twice ok
+entry mod11-pos-diamond-shares-one-package ok
+entry mod11-pos-local-shares-bound-name ok
+entry mod11-pos-one-name-two-packages ok
+entry mod2-pos-child-directory-is-its-own-module ok
+entry mod3-pos-interface-declares-private-support ok
+entry mod4-neg-alias-after-item ok
+entry mod4-neg-alias-case-mismatch ok
+entry mod4-neg-alias-takes-bound-name ok
+entry mod4-neg-alias-to-private-interface-function ok
+entry mod4-neg-interface-alias-collides-with-implementation-declaration ok
+entry mod4-neg-interface-alias-to-implementation-declaration ok
+entry mod4-pos-alias-header-after-heap-declaration ok
+entry mod4-pos-aliases ok
+entry mod4-pos-const-alias-in-set-and-let ok
+entry mod5-neg-construction-with-private-field ok
+entry mod5-neg-missing-edge ok
+entry mod5-neg-private-declaration ok
+entry mod5-neg-private-field-in-contract ok
+entry mod5-neg-private-field-in-effect-row ok
+entry mod5-neg-private-field-selection ok
+entry mod5-neg-private-payload-in-arm ok
+entry mod5-neg-public-field-without-edge ok
+entry mod5-neg-public-variant-without-edge ok
+entry mod5-neg-qualified-const-in-let ok
+entry mod5-neg-qualified-const-in-set ok
+entry mod5-neg-qualified-private-interface-group ok
+entry mod5-neg-standard-module-without-edge ok
+entry mod5-neg-std-qualified-const-in-let ok
+entry mod5-pos-arm-covers-private-payload ok
+== RUNNING tmp/ledger: 120 s, child 2943, group 2943 ==
+entry mod5-pos-private-fields-stay-inside-their-module ok
+entry mod5-pos-qualified-interface-and-binding-groups ok
+entry mod6-neg-private-field-in-public-contract ok
+entry mod6-neg-private-field-in-public-interface-group ok
+entry mod6-neg-private-type-in-public-signature ok
+entry mod6-neg-public-field-of-private-type ok
+entry mod6-neg-public-in-implementation ok
+entry mod6-neg-public-payload-field-in-bundle ok
+entry mod6-neg-public-payload-field-of-private-enum ok
+entry mod6-neg-readonly-without-public ok
+entry mod6-pos-grow-vector-boundary ok
+entry mod6-pos-private-contract-names-private-field ok
+entry mod6-pos-private-interface-group-names-private-field ok
+entry mod7-neg-definition-differs ok
+entry mod7-neg-interface-body ok
+entry mod7-neg-interface-declaration-without-doc ok
+entry mod7-pos-spelling-and-define-sharing-may-differ ok
+entry mod9-neg-heap-declaration-in-module ok
+entry mod9-neg-private-entry ok
+entry msr1-neg-range-element-page-count-borrow ok
+entry msr1-neg-range-reference-length-borrow ok
+entry msr1-neg-run-reference-length-borrow ok
+entry msr1-neg-segment-length-borrow ok
+entry msr1-pos-declared-ring-measure-borrows ok
+entry msr1-pos-the-four-measure-readers ok
+entry msr2-neg-direct-page-length-after-append ok
+entry msr2-neg-paged-page-count-after-append ok
+entry msr2-pos-direct-page-length-after-grow ok
+entry msr2-pos-paged-page-count-element-write ok
+entry msr3-neg-a-boundary-row-carries-no-measure-through-the-slot ok
+entry msr3-neg-a-parameter-value-written-back-loses-its-entry-image ok
+entry msr3-neg-a-rebind-carries-the-run-and-not-its-elements ok
+entry msr3-neg-entry-field-is-the-old-value ok
+entry msr3-neg-explicit-entry-element ok
+entry msr3-neg-replaced-owned-descendant-measure ok
+entry msr3-pos-a-construct-field-and-its-destructuring-carry-the-measures ok
+entry msr3-pos-a-parameter-written-back-keeps-its-entry-measure ok
+entry msr3-pos-a-payload-binder-carries-the-payload-s-measures ok
+entry msr3-pos-a-rebound-parameter-keeps-its-entry-value ok
+entry msr3-pos-indexed-own-entry-measure-after-shrink ok
+entry msr3-pos-own-operand-call-datum ok
+entry msr3-pos-owned-descendant-measures ok
+entry msr3-pos-uniq-state-measure-in-ensures ok
+entry msr3-pos-written-parameter-integer-field-exit-state ok
+entry msr4-neg-integer-domain-killed-postcondition ok
+entry msr4-neg-integer-domain-missing-ensures ok
+entry msr4-neg-integer-domain-signed-boundary ok
+entry msr4-neg-integer-domain-wrong-bound ok
+entry msr4-neg-quotient-bound-nonstrict-premise ok
+entry msr4-neg-quotient-bound-one-too-tight ok
+entry msr4-neg-shift-quotient-amount-replaced ok
+entry msr4-neg-shift-quotient-multiplier-not-one ok
+entry msr4-neg-shift-quotient-other-amount ok
+entry msr4-neg-signed-division-quotient-bound ok
+entry msr4-neg-signed-shift-left-power-of-two ok
+entry msr4-neg-signed-shift-quotient-bound ok
+entry msr4-neg-wrapping-shift-quotient-bound ok
+entry msr4-pos-capacity-requirement-discharges-a-length-obligation ok
+entry msr4-pos-constant-shift-quotient-bound ok
+entry msr4-pos-integer-domain-call-bridge ok
+entry msr4-pos-quotient-bound-from-dividend-below-multiple ok
+entry msr5-pos-a-clause-side-adds-one-parameter ok
+entry msr5-pos-a-clause-side-is-an-affine-expression ok
+entry msr5-pos-a-requirement-side-is-an-affine-expression ok
+entry msr6-neg-a-const-generic-affine-atom-is-unproved ok
+entry msr6-pos-a-const-generic-is-an-affine-atom ok
+entry op1-neg-band-arity ok
+entry op1-neg-cvt-nearest-integer-destination ok
+entry op1-neg-cvt-nearest-symbolic-integer ok
+entry op1-neg-cvt-wrap-float ok
+entry op1-neg-cvt-wrap-symbolic-float ok
+entry op1-neg-eeq-retired ok
+entry op1-neg-ene-retired ok
+entry op1-neg-enum-ordering ok
+entry op1-neg-function-argument-kind-6 ok
+entry op1-neg-ineg-unsigned ok
+entry op1-neg-written-argument-on-deargumented-row ok
+entry op1-pos-bool-enum-equality ok
+entry op1-pos-expression-positions ok
+entry op1-pos-infix-return-run ok
+entry op1-pos-operand-selected-minimum ok
+entry op1-pos-table-op ok
+entry op1-pos-tag-enum-equality ok
+entry op10-neg-place-back-full-window ok
+entry op10-pos-clear-every-shape ok
+entry op11-neg-swap-copy-place ok
+entry op11-neg-swap-leaves-no-bound-on-the-other ok
+entry op11-pos-swap-carries-the-length-bound ok
+entry op11-pos-swap-cross-row ok
+entry op11-pos-swap-exchanges-values ok
+entry op11-pos-swap-same-row ok
+entry op12-pos-atomic-in-place-update ok
+entry op13-pos-construction-functions ok
+entry op13-pos-paged-page-length ok
+entry op13-pos-segments-empty-run ok
+entry op13-pos-slots-from-and-into-array ok
+entry op14-pos-free-empty-empty-window ok
+entry op14-pos-paged-linear-empty ok
+entry op15-pos-measure-read-is-a-place ok
+entry op16-neg-box ok
+entry op16-neg-distinct-enums ok
+entry op16-neg-distinct-struct-types ok
+entry op16-neg-float-field ok
+entry op16-neg-generic-copy-bound ok
+entry op16-neg-nocopy-enum ok
+entry op16-neg-nocopy-struct ok
+entry op16-neg-ordering-struct ok
+entry op16-pos-equality-bool-parameters ok
+entry op16-pos-equality-tag-parameters ok
+entry op16-pos-inequality-bool-parameters ok
+entry op16-pos-inequality-tag-parameters ok
+entry op16-pos-opaque-struct ok
+entry op16-pos-struct-enum-array-run ok
+entry op17-neg-bitwise-not-off-by-one ok
+entry op17-neg-constant-product-wrong-multiple ok
+entry op17-neg-float-constant-not-integral ok
+entry op17-neg-interval-product-one-below ok
+entry op17-neg-negation-sums-to-one ok
+entry op17-neg-or-operand-intervals-one-below ok
+entry op17-neg-power-of-two-shift-other-amount ok
+entry op17-neg-quotient-bound-by-divisor-one-too-tight ok
+entry op17-neg-quotient-bound-guard-too-weak ok
+entry op17-neg-reinterpret-wrong-offset ok
+entry op17-neg-remainder-by-constant-wrong-multiple ok
+entry op17-neg-saturating-product-multiplier-may-be-zero ok
+entry op17-pos-bitwise-not-mirrors-its-operand ok
+entry op17-pos-constant-product-is-exact ok
+entry op17-pos-disequality-scales-through-a-product ok
+entry op17-pos-float-constant-decoding ok
+entry op17-pos-interval-product ok
+entry op17-pos-negation-mirrors-its-operand ok
+entry op17-pos-or-operand-intervals ok
+entry op17-pos-quotient-bound-by-divisor ok
+entry op17-pos-quotient-bound-from-a-later-guard ok
+entry op17-pos-reinterpret-wraps-by-a-constant ok
+entry op17-pos-remainder-by-constant-rebuilds-its-operand ok
+entry op17-pos-saturating-product-not-below-operand ok
+entry op18-neg-interval-too-wide-for-the-product ok
+entry op18-pos-interval-from-a-sum-premise ok
+entry op2-neg-break-removes-exhaustion-bound ok
+entry op2-neg-byte-count-past-maximum ok
+entry op2-neg-combined-exhaustion-overflow ok
+entry op2-neg-counted-accumulator-without-invariant ok
+entry op2-neg-counted-subtraction-underflow ok
+entry op2-neg-div-wrap ok
+entry op2-neg-division-constant-zero-divisor ok
+entry op2-neg-division-minus-one-divisor-unbounded ok
+entry op2-neg-division-obligation-undischarged ok
+entry op2-neg-exact-absolute-minimum ok
+entry op2-neg-exact-negation-minimum ok
+entry op2-neg-guard-through-holder-of-rebound-parameter ok
+entry op2-neg-insufficient-multiply-bound ok
+entry op2-neg-left-shift-amount-unbounded ok
+entry op2-neg-nonzero-signed-divisor ok
+entry op2-neg-overflow-obligation-undischarged ok
+entry op2-neg-publication-through-holder-of-rebound-parameter ok
+entry op2-neg-quotient-replacement ok
+entry op2-neg-reversed-unsigned-subtraction ok
+entry op2-neg-right-shift-amount-unbounded ok
+entry op2-neg-signed-decrement-minimum ok
+entry op2-neg-signed-order-does-not-bound-difference ok
+entry op2-neg-unbounded-length-byte-sum ok
+entry op2-neg-unguarded-signed-negation ok
+entry op2-neg-unproved-signed-variable-division ok
+entry op2-neg-wildcard-cover-is-not-identity ok
+entry op2-neg-wildcard-leaf-write-kills-facts ok
+entry op2-neg-wrong-remainder-guard ok
+entry op2-neg-zero-quotient-predecessor ok
+entry op2-pos-bounded-arithmetic-images ok
+entry op2-pos-division-checked-untouched ok
+entry op2-pos-division-obligation-discharged ok
+entry op2-pos-division-requires-nonzero ok
+entry op2-pos-generic-division-domain ok
+entry op2-pos-overflow-obligation-discharged ok
+entry op2-pos-runtime-division-aliases ok
+entry op2-pos-runtime-division-images ok
+entry op2-pos-signed-domain-sources ok
+entry op2-pos-unsigned-literal-division-images ok
+entry op2-pos-wrap-untouched-by-dissolution ok
+entry op3-neg-exact-dotted ok
+entry op4-neg-array-view-domain-3 ok
+entry op4-neg-counted-accumulator-endpoint ok
+entry op4-neg-element-exit-after-shrink ok
+entry op4-neg-element-exit-second-return-after-shrink ok
+entry op4-neg-element-requirement-bound-after-clause ok
+entry op4-neg-element-requirement-constant-past-end ok
+entry op4-neg-element-requirement-self-bound ok
+entry op4-neg-element-requirement-unbounded-const-generic ok
+entry op4-neg-external-index-without-fact ok
+entry op4-neg-index-invariant-before-replacement ok
+entry op4-neg-nonstrict-descriptor-bound ok
+entry op4-neg-nonstrict-loop-head-index ok
+entry op4-neg-ordinary-loop-exit-index ok
+entry op4-neg-paged-page-bound ok
+entry op4-neg-paged-page-place-element-bound ok
+entry op4-neg-paged-page-place-offset-written ok
+entry op4-neg-paged-page-place-stale-length ok
+entry op4-neg-paged-page-through-rebound-alias ok
+entry op4-neg-paged-page-value ok
+entry op4-neg-post-loop-cursor-index ok
+entry op4-neg-post-loop-selected-index ok
+entry op4-neg-segment-count-is-not-element-length ok
+entry op4-neg-segment-place-by-value ok
+entry op4-neg-segment-place-element-bound ok
+entry op4-neg-segment-place-measure-bound ok
+entry op4-neg-segment-place-write ok
+entry op4-neg-segments-index-past-count ok
+entry op4-neg-writable-field-requirement-missing-bound ok
+entry op4-pos-a-run-element-read-is-discharged-by-a-published-length ok
+entry op4-pos-counted-window-bounds ok
+entry op4-pos-descriptor-index-images ok
+entry op4-pos-external-index-after-branch ok
+entry op4-pos-midpoint-automatic ok
+entry op4-pos-nested-run-places ok
+entry op4-pos-paged-page-place ok
+entry op4-pos-recursive-window-contract ok
+entry op4-pos-segment-place-measure-and-element ok
+entry op4-pos-stored-position-from-range-fact ok
+entry op4-pos-subscript-from-range-requirement ok
+entry op5-neg-redundant-boolean-origin ok
+entry op5-neg-redundant-else-if ok
+entry op5-neg-redundant-explicit-use-published ok
+entry op5-neg-redundant-generic-redundant ok
+entry op5-neg-redundant-literal ok
+entry op5-neg-redundant-origin-transport ok
+entry op5-neg-redundant-proved ok
+entry op5-neg-redundant-refuted ok
+entry op5-neg-redundant-refuted-domain-guard ok
+entry op5-neg-redundant-value-if ok
+entry op5-neg-unused-formal-formation-3 ok
+entry op5-pos-different-masks-test-undecided ok
+entry op5-pos-redundant-call-unknown ok
+entry op5-pos-redundant-explicit-use-needed-test-deleted ok
+entry op5-pos-redundant-generic-instance ok
+entry op5-pos-redundant-join-unknown ok
+entry op5-pos-redundant-loop-carried-flag ok
+entry op5-pos-redundant-no-origin ok
+entry op5-pos-redundant-same-value-test-deleted ok
+entry op5-pos-redundant-uninhabited ok
+entry op6-neg-checked-float-domain-evidence ok
+entry op6-neg-defined-false-edge ok
+entry op6-neg-defined-stale-operand ok
+entry op6-neg-defined-wrong-destination ok
+entry op6-neg-float-range-without-integrality ok
+entry op6-neg-inexact-constant ok
+entry op6-neg-nearest-round-trip-is-not-domain ok
+entry op6-neg-unproved-domain ok
+entry op6-neg-unused-generic-domain ok
+entry op6-pos-signed-conversion-images ok
+entry op7-neg-missing-prefix ok
+entry op8-neg-rotate-checked ok
+entry op8-pos-integer-family ok
+entry op8-pos-u64-shift-u32 ok
+entry op9-neg-inline-run-boundary-plus-one ok
+entry op9-neg-scalar-boundary-plus-one ok
+entry op9-neg-stored-cell-boundary-plus-one ok
+entry op9-pos-buffer-new ok
+entry op9-pos-generic-fit-boundary-run ok
+entry op9-pos-unresolved-aggregate-layout ok
+entry opaque-holder-neg-bare-duplicate ok
+entry opaque-holder-neg-copy-bound-refuses-owned-box ok
+entry opaque-instant-neg-destructuring-let ok
+entry opaque-instant-neg-private-field-read ok
+entry opaque-token-pos-field-read-write-move ok
+entry own1-neg-affine-destructuring-reference-without-move ok
+entry own1-neg-affine-destructuring-without-move ok
+entry own1-neg-an-unproved-candidate-index-pair-does-not-separate-a-cross-path ok
+entry own1-neg-bare-affine-call ok
+entry own1-neg-bare-uniq-copy ok
+entry own1-neg-copy-destructuring-with-move ok
+entry own1-neg-dead-linear-if-join-before-reinit ok
+entry own1-neg-implicit-match ok
+entry own1-neg-implicit-propagate ok
+entry own1-neg-index-atom-after-move ok
+entry own1-neg-index-move-copy-offset ok
+entry own1-neg-leader-puts-the-file-back-through-a-closed-handle ok
+entry own1-neg-leader-puts-the-parked-file-back-twice ok
+entry own1-neg-linear-destructuring-without-move ok
+entry own1-neg-linear-state-handle-used-after-its-close ok
+entry own1-neg-match-move-copy ok
+entry own1-neg-match-move-through-borrow ok
+entry own1-neg-move-measure ok
+entry own1-neg-move-of-copy ok
+entry own1-neg-moved-directory-source ok
+entry own1-neg-nodrop-tag-only-enum-duplicated ok
+entry own1-neg-return-borrowed-box ok
+entry own1-neg-return-through-shared-borrow ok
+entry own1-neg-set-rhs-kills-root ok
+entry own1-neg-use-after-move ok
+entry own1-neg-use-after-release ok
+entry own1-pos-a-copy-bounded-body-duplicates-its-value ok
+entry own1-pos-consume-once ok
+entry own1-pos-explicit-affine-call ok
+entry own1-pos-explicit-consumers ok
+entry own1-pos-generic-struct-copy-substitution ok
+entry own1-pos-match-copy-payload-reuse ok
+entry own1-pos-match-projected-copy ok
+entry own1-pos-moved-owner-local-origin ok
+entry own1-pos-nocopy-tag-only-enum-consumed ok
+entry own1-pos-propagate-copy-payload-reuse ok
+entry own1-pos-return-affine-contextual-move ok
+entry own1-pos-structural-copy-aggregates ok
+entry own1-pos-tagonly-copy ok
+entry own10-neg-local-range-result-escape ok
+entry own11-pos-dead-linear-binding-reinitialized-in-loop ok
+entry own12-neg-a-view-argument-beside-a-unique-borrow-of-itself ok
+entry own13-pos-affine-element-matched-through-reference ok
+entry own13-pos-range-element-payload-match ok
+entry own14-pos-discarded-result-run ok
+entry own16-neg-move-written-on-a-copy-field ok
+entry own16-pos-the-spelling-follows-the-copy-capability ok
+entry own17-neg-a-field-write-to-a-dead-binding ok
+entry own17-pos-a-whole-assignment-revives-a-dead-binding ok
+entry own5-neg-element-loan-boundary-2 ok
+entry own5-neg-match-borrow-affine-payload-move ok
+entry own5-pos-recursive-adjacent-child-ranges ok
+entry own6-pos-owned-control-headers-return-temporaries ok
+entry own6-pos-statement-children-use-a-longer-local-region ok
+entry own7-neg-inner-pair-not-proved-below-unrelated-outer-indices ok
+entry own7-pos-exchange-of-field-ending-targets ok
+entry own7-pos-index-and-range-below-unproved-row-indices-separate ok
+entry own7-pos-index-outside-range-separate ok
+entry own7-pos-inner-pair-below-unrelated-outer-indices ok
+entry own7-pos-ranges-below-unproved-row-indices-separate ok
+entry own7-pos-ranges-meeting-at-a-measure-separate ok
+entry own7-pos-row-ranges-below-unproved-row-indices-separate ok
+entry own7-pos-two-row-ranges-separate ok
+entry par1-neg-two-exclusive-views-of-one-origin-in-one-window ok
+entry par1-pos-a-view-argument-is-a-footprint-on-its-origin ok
+entry par2-neg-affine-element-append ok
+entry par2-neg-indexed-check-before-update ok
+entry par2-neg-indexed-contribution-read ok
+entry par2-neg-indexed-copied-cell-root-read ok
+entry par2-neg-indexed-copied-cell-twice ok
+entry par2-neg-indexed-copied-cell-wrong-cell ok
+entry par2-neg-indexed-field-sibling-read ok
+entry par2-neg-indexed-field-whole-write ok
+entry par2-neg-indexed-helper-aliased-operations ok
+entry par2-neg-indexed-helper-aliased-read ok
+entry par2-neg-indexed-helper-argument-read ok
+entry par2-neg-indexed-helper-check-before-update ok
+entry par2-neg-indexed-helper-mixed-operations ok
+entry par2-neg-indexed-helper-recursive ok
+entry par2-neg-indexed-helper-unsummarized ok
+entry par2-neg-indexed-length-change ok
+entry par2-neg-indexed-mark-constants ok
+entry par2-neg-indexed-mark-operation ok
+entry par2-neg-indexed-mark-subscript-read ok
+entry par2-neg-indexed-mixed-operations ok
+entry par2-neg-indexed-mixed-write ok
+entry par2-neg-indexed-prefix-read ok
+entry par2-neg-indexed-range-formation ok
+entry par2-neg-indexed-subscript-read ok
+entry par2-neg-indexed-temporary-borrow ok
+entry par2-neg-indexed-temporary-chain ok
+entry par2-neg-indexed-temporary-contribution-write ok
+entry par2-neg-indexed-temporary-index-write ok
+entry par2-neg-indexed-temporary-rebound ok
+entry par2-neg-indexed-temporary-root-read ok
+entry par2-neg-indexed-temporary-root-write ok
+entry par2-neg-indexed-temporary-twice ok
+entry par2-neg-indexed-wrong-cell ok
+entry par2-neg-indexed-wrong-operation ok
+entry par2-neg-signed-saturating ok
+entry par2-pos-affine-element-measure-read ok
+entry par2-pos-affine-sibling-field-read ok
+entry par2-pos-element-subtree-writes ok
+entry par2-pos-indexed-add-wrap ok
+entry par2-pos-indexed-aliased-updates ok
+entry par2-pos-indexed-band ok
+entry par2-pos-indexed-bor ok
+entry par2-pos-indexed-bxor ok
+entry par2-pos-indexed-constant-mark ok
+entry par2-pos-indexed-copied-cell ok
+entry par2-pos-indexed-fields ok
+entry par2-pos-indexed-helper-call ok
+entry par2-pos-indexed-iand ok
+entry par2-pos-indexed-imax ok
+entry par2-pos-indexed-imin ok
+entry par2-pos-indexed-ior ok
+entry par2-pos-indexed-ixor ok
+entry par2-pos-indexed-marks ok
+entry par2-pos-indexed-measures ok
+entry par2-pos-indexed-multiply-wrap ok
+entry par2-pos-indexed-scalar ok
+entry par2-pos-indexed-shapes ok
+entry par2-pos-indexed-temporary ok
+entry par2-pos-paged-element-subtree ok
+entry par2-pos-paged-page-subscript ok
+entry par2-pos-paged-run-partitions ok
+entry par2-pos-range-origin-measure-read ok
+entry par2-pos-runtime-stride-range-helper ok
+entry par2-pos-unsigned-saturating ok
+entry par2-run-emit-fragments-natural ok
+entry par2-run-emit-fragments-reads-the-previous-slot ok
+entry par2-run-sum-counts-natural ok
+entry par2-run-sum-counts-reads-another-accumulator ok
+entry par3-pos-a-per-iteration-run-from-the-store-is-iteration-own ok
+entry pre1-neg-release-linear ok
+entry pre1-pos-affine-opaque-empty-drop ok
+entry pre1-pos-linear-opaque-ordinary-transfer ok
+entry pre1-pos-release-box ok
+entry pre1-pos-release-copy ok
+entry pre1-pos-release-generic-drop-forwarding ok
+entry pre2-neg-guard-reads-a-clock-field ok
+entry pre2-neg-inputs-drivers-as-u8 ok
+entry pre2-neg-inputs-process-id-as-u64 ok
+entry pre2-neg-local-offset-bound-exceeded ok
+entry pre2-neg-local-offset-pure ok
+entry pre2-neg-raise-open-files-limit-reads-only ok
+entry pre2-pos-guard-reads-an-instant-beside-a-clock ok
+entry pre2-pos-inputs-drivers ok
+entry pre2-pos-inputs-process-id ok
+entry pre2-pos-local-offset-bound ok
+entry pre2-pos-local-offset-reads-wall-clock ok
+entry pre2-pos-open-files-limit-reads-factory ok
+entry pre2-run-open-files-limit-refuses-above-hard ok
+entry pre2-run-process-id-and-local-offset ok
+entry prf1-neg-box-content-field-factor ok
+entry prf1-neg-certificate-redundant-after-exhaustion ok
+entry prf1-neg-certificate-redundant-after-header-bound ok
+entry prf1-neg-duplicate-comparison-step ok
+entry prf1-neg-duplicate-step-two-multiplicities ok
+entry prf1-neg-fact-killed-by-write-needs-certificate ok
+entry prf1-neg-mismatched-multiplicities-redundant ok
+entry prf1-neg-redundant-mixed-bound-comparison-steps ok
+entry prf1-neg-step-over-replaced-image ok
+entry prf1-neg-unproved-premise ok
+entry prf1-pos-binder-multiplicity-comparison-step ok
+entry prf1-pos-integer-tightening-midpoint ok
+entry prog1-pos-closed-unit ok
+entry prov1-pos-a-nominal-declares-a-store-region ok
+entry prov1-pos-a-store-branded-run-in-a-field ok
+entry prov3-neg-an-append-while-a-copy-view-is-still-used ok
+entry prov6-neg-a-copy-bound-refuses-an-affine-argument ok
+entry prov6-neg-a-dispose-with-no-provider-in-scope ok
+entry prov6-neg-a-generic-run-scope-release-needs-an-empty-proof ok
+entry prov6-neg-a-linear-bounded-body-drops-its-value ok
+entry prov6-neg-a-partial-consume-cannot-abandon-a-symbolically-linear-member ok
+entry prov6-neg-a-partial-consume-cannot-abandon-storage-without-its-provider ok
+entry prov6-neg-a-proved-empty-run-still-needs-its-backing-provider ok
+entry prov6-neg-a-region-argument-that-names-no-store ok
+entry prov6-neg-a-store-backed-run-reaches-an-exit-without-the-capability ok
+entry prov6-neg-actual-captured-bound-1 ok
+entry prov6-neg-actual-captured-bound-3 ok
+entry prov6-neg-clear-linear-element ok
+entry prov6-neg-copy-bound-call-span ok
+entry prov6-neg-discard-linear-result ok
+entry prov6-neg-dispose-of-a-modifier-linear-node ok
+entry prov6-neg-dispose-of-a-view ok
+entry prov6-neg-dispose-through-a-shared-borrow ok
+entry prov6-neg-dispose-without-the-declared-write ok
+entry prov6-neg-full-array-missing-element-provider ok
+entry prov6-neg-generic-struct-affine-substitution-at-copy-bound ok
+entry prov6-neg-leader-leaves-the-parked-file-on-a-failed-append ok
+entry prov6-neg-linear-state-handle-left-open ok
+entry prov6-neg-linear-value-not-consumed ok
+entry prov6-neg-linear-value-partially-consumed ok
+entry prov6-neg-linearity-bound-refuses-the-instantiation ok
+entry prov6-neg-listener-open-after-exit ok
+entry prov6-neg-nodrop-tag-only-enum-reaches-exit ok
+entry prov6-neg-prior-ticket-leaked-on-refusal ok
+entry prov6-neg-read-handle-of-a-linear-state ok
+entry prov6-neg-runtime-array-fill-noncopy-nested-element ok
+entry prov6-neg-zero-extent-full-array-keeps-linear-obligation ok
+entry prov6-pos-a-proved-empty-fixed-run-releases-at-scope-exit ok
+entry prov6-pos-a-proved-empty-generic-run-disposes-early ok
+entry prov6-pos-a-proved-empty-generic-run-releases-at-scope-exit ok
+entry prov6-pos-a-region-argument-names-a-bump-extent ok
+entry prov6-pos-a-run-visits-its-window-before-its-backing ok
+entry prov6-pos-a-scope-holding-the-provider-takes-the-derived-release ok
+entry prov6-pos-actual-captured-bound-2 ok
+entry prov6-pos-an-early-release-of-a-store-backed-run ok
+entry prov6-pos-buffer-release-cycle ok
+entry prov6-pos-commit-reinitialises-the-consumed-sub-place ok
+entry prov6-pos-consume-and-drain-on-every-result-arm ok
+entry prov6-pos-copy-destructuring-nested-array ok
+entry prov6-pos-copy-destructuring-reference ok
+entry prov6-pos-copy-destructuring-source-live ok
+entry prov6-pos-destructuring-consume-discharges-the-obligation ok
+entry prov6-pos-discard-copy-affine-results ok
+entry prov6-pos-dispose-runs-the-release-walk-early ok
+entry prov6-pos-dispose-writes-the-operands-storage-origin ok
+entry prov6-pos-drop-bounded-partial-box-consume ok
+entry prov6-pos-generic-copy-destructuring ok
+entry prov6-pos-linear-value-moved-out-whole ok
+entry prov6-pos-linearity-bound-admits-the-instantiation ok
+entry prov6-pos-nodrop-tag-only-enum-consumed ok
+entry prov6-pos-tag-only-nodrop-through-unbounded-parameter ok
+entry prov6-pos-the-bound-chain-admits-every-lower-class ok
+entry prov6-run-listener-closed-after-exit ok
+entry range1-neg-call-in-term ok
+entry range1-neg-define-nonlinear-postcondition-index ok
+entry range1-neg-define-nonlinear-requirement-index ok
+entry range1-neg-define-requirement-body-without-fact ok
+entry range1-neg-equality-float-struct ok
+entry range1-neg-index-below-element ok
+entry range1-neg-noninteger-field ok
+entry range1-neg-payload-binder-referent-written ok
+entry range1-neg-three-binders ok
+entry range1-neg-unchanged-loop-invariant ok
+entry range1-neg-unchanged-readonly-parameter ok
+entry range1-neg-unchanged-requirement ok
+entry range1-neg-unchanged-result-rooted ok
+entry range1-neg-unchanged-type-invariant ok
+entry range1-neg-vacuous-guard-variant ok
+entry range1-neg-vacuous-not-guard-variant ok
+entry range1-neg-vacuous-two-variants ok
+entry range1-neg-variant-integer-operand ok
+entry range1-neg-variant-undeclared ok
+entry range1-pos-aggregate-bool-field ok
+entry range1-pos-aggregate-box-filled-struct ok
+entry range1-pos-aggregate-current-value ok
+entry range1-pos-aggregate-entry-value ok
+entry range1-pos-aggregate-enum-guard ok
+entry range1-pos-aggregate-enum-guard-relay ok
+entry range1-pos-aggregate-filled-array ok
+entry range1-pos-aggregate-filled-bool ok
+entry range1-pos-aggregate-filled-enum ok
+entry range1-pos-aggregate-filled-nested ok
+entry range1-pos-aggregate-filled-struct ok
+entry range1-pos-aggregate-generic-requirement ok
+entry range1-pos-aggregate-symbolic-array ok
+entry range1-pos-aggregate-user-fill ok
+entry range1-pos-bool-guard-projection ok
+entry range1-pos-box-content-element ok
+entry range1-pos-define-postcondition-index ok
+entry range1-pos-define-requirement-actual-substitution ok
+entry range1-pos-define-requirement-body ok
+entry range1-pos-element-measure ok
+entry range1-pos-entry-image ok
+entry range1-pos-enum-payload-by-variant ok
+entry range1-pos-equality-bool-field ok
+entry range1-pos-equality-nongeneric ok
+entry range1-pos-generic-instance ok
+entry range1-pos-generic-unformed-postcondition ok
+entry range1-pos-nested-element-subscript ok
+entry range1-pos-payload-binder-array-element ok
+entry range1-pos-payload-binder-box-content ok
+entry range1-pos-payload-binder-nested ok
+entry range1-pos-payload-binder-recorded-index ok
+entry range1-pos-payload-binder-referent ok
+entry range1-pos-per-conclusion-payloads ok
+entry range1-pos-struct-field-element ok
+entry range1-pos-variant-bool-operand ok
+entry range1-pos-variant-guard-own-payload ok
+entry range1-pos-variant-own-binding ok
+entry range2-neg-arm-fact-holds-only-where-its-arm-was-taken ok
+entry range2-neg-arm-fact-joined-value-bypassed-join ok
+entry range2-neg-bool-guard-binding-write ok
+entry range2-neg-bool-guard-element-write ok
+entry range2-neg-bool-guard-field-write ok
+entry range2-neg-bool-guard-loop-header ok
+entry range2-neg-bool-guard-undefined-index ok
+entry range2-neg-bool-guard-undefined-payload ok
+entry range2-neg-bool-guard-writer-call ok
+entry range2-neg-boxed-dispatch-code-replaced ok
+entry range2-neg-boxed-dispatch-wrong-header-array ok
+entry range2-neg-callee-without-length-postcondition-loses-loop-bound ok
+entry range2-neg-copy-keeps-value-after-binding-replaced ok
+entry range2-neg-free-empty-requirement ok
+entry range2-neg-guard-payload-undefined-at-use ok
+entry range2-neg-helper-frame-new-element ok
+entry range2-neg-helper-frame-uncovered-element ok
+entry range2-neg-joined-array-reference-element-written ok
+entry range2-neg-joined-reference-call-writes-struct ok
+entry range2-neg-joined-reference-match-payload-written ok
+entry range2-neg-joined-reference-written-struct ok
+entry range2-neg-joined-scalar-and-field-reference-call-writes ok
+entry range2-neg-joined-value-bypassed-join-overflow ok
+entry range2-neg-loop-rebound-reference-copy-written-struct ok
+entry range2-neg-loop-replaced-nested-binding-read-after-loop ok
+entry range2-neg-operation-imax ok
+entry range2-neg-rebound-reference-copy-written-struct ok
+entry range2-neg-rejoined-reference-written-struct ok
+entry range2-neg-replaced-array-written-through-reference ok
+entry range2-neg-replaced-binding-written-through-copied-reference ok
+entry range2-neg-replaced-binding-written-through-reference ok
+entry range2-neg-replaced-enum-written-through-reference ok
+entry range2-neg-replaced-in-one-arm-written-through-reference ok
+entry range2-neg-revived-binding-keeps-moved-value ok
+entry range2-neg-updated-affine-binding-written-through-reference ok
+entry range2-neg-updated-binding-written-through-reference ok
+entry range2-pos-bool-guard-binding ok
+entry range2-pos-bool-guard-implicit-else ok
+entry range2-pos-bool-guard-payload ok
+entry range2-pos-bool-guard-then ok
+entry range2-pos-boxed-dispatch-loop ok
+entry range2-pos-boxed-header-inline-subscript ok
+entry range2-pos-call-captures-before-descriptor-write ok
+entry range2-pos-call-free-keeps-filled-prefix ok
+entry range2-pos-call-interval-keeps-outside-element ok
+entry range2-pos-call-keeps-element-length ok
+entry range2-pos-call-keeps-other-elements ok
+entry range2-pos-call-keeps-sibling-field ok
+entry range2-pos-call-nested-segment-slice-keeps-sibling-field ok
+entry range2-pos-call-nested-slice-keeps-sibling-field ok
+entry range2-pos-call-run-index-keeps-sibling-field ok
+entry range2-pos-callee-length-unchanged-keeps-loop-bound ok
+entry range2-pos-helper-append-affine-frame ok
+entry range2-pos-helper-append-boundary ok
+entry range2-pos-helper-append-frame ok
+entry range2-pos-helper-reserve-boundary ok
+entry range2-pos-helper-reserve-entry-frame ok
+entry range2-pos-module-boxed-dispatch-backedge ok
+entry range2-pos-operation-iand ok
+entry range2-pos-operation-imin ok
+entry range2-pos-operation-imin-domain ok
+entry range2-pos-operation-ishr-narrowed ok
+entry range2-pos-recursive-zero-fill ok
+entry range2-pos-reference-postcondition ok
+entry range2-pos-take-back-nested-window ok
+entry range2-pos-take-back-tag ok
+entry range2-pos-take-back-transfer ok
+entry range3-neg-atomic-range-alias-conditional ok
+entry range3-neg-atomic-range-alias-helper-write ok
+entry range3-neg-atomic-range-alias-intermediate ok
+entry range3-neg-atomic-range-alias-intermediate-reference-handles ok
+entry range3-neg-atomic-range-alias-partial-partition ok
+entry range3-neg-integer-selection-after-write ok
+entry range3-neg-variant-wrong-variant ok
+entry range3-pos-aggregate-projections-one-instance ok
+entry range3-pos-copy-keeps-source-payload ok
+entry range3-pos-enum-second-field-forward ok
+entry range3-pos-integer-selection-gaps ok
+entry range3-pos-ok-routed-postcondition ok
+entry range3-pos-ordinary-conjunction ok
+entry range3-pos-ordinary-loop-invariant ok
+entry range3-pos-postcondition-producer ok
+entry range3-pos-result-list-postcondition ok
+entry range3-pos-routed-postcondition ok
+entry range3-pos-unchanged-beyond-entry-domain ok
+entry range3-pos-unchanged-routed-postcondition ok
+entry range3-pos-uninhabited-postcondition ok
+entry range3-pos-vacuous-aggregate-expansion ok
+entry range3-pos-variant-final-stop ok
+entry range3-pos-variant-not-guard ok
+entry range3-pos-variant-not-guard-owed ok
+entry range3-pos-variant-not-postcondition ok
+entry range3-pos-variant-postcondition-fieldless ok
+entry range3-pos-written-err-propagated-route ok
+entry range4-neg-local-non-range-fact ok
+entry range4-neg-local-wrong-arity ok
+entry range4-neg-wrong-arity ok
+entry range4-pos-generic-use ok
+entry range4-pos-use-in-local-invariant ok
+entry range4-pos-written-instances ok
+entry range5-neg-chained-instance-not-formed ok
+entry range5-neg-fact-does-not-separate ok
+entry range5-neg-nested-access-outer-element ok
+entry range5-neg-order-changed-old-inverse ok
+entry range5-neg-parent-read-without-depth ok
+entry range5-neg-unplaced-call ok
+entry range5-neg-wrong-variant ok
+entry range5-pos-children-fresh-values ok
+test conformance::adapter::ledger::the_ledger_reaches_its_target_under_the_draft_rules has been running for over 60 seconds
+test conformance::adapter::ledger::tmp_w796::tmp_w796_each_ledger_miss_in_full has been running for over 60 seconds
+entry range5-pos-level-cascade ok
+entry range5-pos-paged-certified-scatter ok
+entry range5-pos-scatter-through-left-inverse ok
+entry range5-pos-scatter-through-paged-reference ok
+entry range5-pos-scatter-through-slots-reference ok
+entry range5-pos-shared-store-across-variants ok
+entry range5-pos-slots-window-scatter ok
+entry range5-pos-stored-inverse-field ok
+entry ref1-neg-body-payload-joined-other-target ok
+entry ref1-neg-body-payload-loop-backedge ok
+entry ref1-neg-body-payload-rejoined-origin ok
+entry ref1-pos-body-payload-joined-alias ok
+entry ref1-pos-body-payload-joined-target ok
+entry ref1-pos-body-payload-loop-rematch ok
+entry ref1-pos-body-payload-write ok
+entry ref1-pos-boxed-measure-reference ok
+entry ref1-pos-boxed-runtime-array-borrow ok
+entry ref1-pos-fixed-array-and-capacity-references ok
+entry ref1-pos-join-path-set ok
+entry ref1-pos-runtime-array-and-capacity-references ok
+entry ref1-pos-wildcard-range-descent ok
+entry ref2-neg-copy-field-reference-after-sibling-move ok
+entry ref2-neg-element-reference-after-clear ok
+entry ref2-neg-element-reference-after-range-frame-pop ok
+entry ref2-neg-element-reference-after-range-frame-write ok
+entry ref2-neg-element-reference-after-range-row-pop ok
+entry ref2-neg-element-reference-after-run-write ok
+entry ref2-neg-empty-range-after-clear ok
+entry ref2-neg-empty-range-reference-after-take-back ok
+entry ref2-neg-owner-reference-after-field-move ok
+entry ref2-neg-page-reference-after-user-shrink ok
+entry ref2-neg-page-reference-element-after-user-shrink ok
+entry ref2-neg-paged-page-after-clear ok
+entry ref2-neg-paged-page-after-grow ok
+entry ref2-neg-paged-page-after-take-back ok
+entry ref2-neg-paged-run-after-page-zero-move ok
+entry ref2-neg-range-below-replaced-range-element ok
+entry ref2-neg-range-reference-after-user-pop ok
+entry ref2-neg-reference-after-sibling-move-releases-it ok
+entry ref2-neg-reference-after-sibling-moved-into-call ok
+entry ref2-neg-run-element-page-reference-after-user-shrink ok
+entry ref2-neg-use-after-move ok
+entry ref2-neg-wildcard-owner-move ok
+entry ref2-pos-reference-formed-after-owner-reinitialized ok
+entry ref2-pos-reference-used-before-sibling-move ok
+entry ref2-pos-slot-reference-after-append ok
+entry ref3-neg-returned-reference ok
+entry ref3-pos-index-result ok
+entry ref4-neg-a-requirement-over-a-range-reference-is-the-ranges-length ok
+entry ref4-neg-a-wrapped-width-does-not-bound-the-range-length ok
+entry ref4-neg-direct-run-element-range-bound ok
+entry ref4-neg-paged-range-bound ok
+entry ref4-neg-paged-run-reslice-bound ok
+entry ref4-neg-range-below-range-element-bound ok
+entry ref4-neg-range-over-ring ok
+entry ref4-neg-ranges-formed-at-a-call-with-different-ends-are-not-equal ok
+entry ref4-pos-paged-run-reslice ok
+entry ref4-pos-range-length-is-the-endpoint-difference ok
+entry ref4-pos-range-reference-and-reslice ok
+entry ref4-pos-two-ranges-formed-at-a-call-have-equal-lengths ok
+entry reject-gram11-unnamed-call ok
+entry reject-own10-dangle ok
+entry reject-sys14-list-end-beyond-buffer ok
+entry reject-syseff-conditional-release-narrow ok
+entry reject-syseff-declared-unexhibited ok
+entry reject-syseff-return-unit-pure ok
+entry reject-sysentry-call-to-kind-entry ok
+entry reject-sysentry-input-type-mismatch ok
+entry reject-sysentry-label-out-of-order ok
+entry reject-sysentry-label-outside-entry ok
+entry reject-sysentry-label-repeated ok
+entry reject-sysexit-return-u8-no-conversion ok
+entry reject-sysfile-permit-used-twice ok
+entry reject-syshost-copybytes-end-beyond-buffer ok
+entry reject-syshost-copybytes-start-after-end ok
+entry reject-syshost-copybytes-start-beyond-buffer ok
+entry rel2-neg-a-folded-bound-is-no-stronger-than-it-states ok
+entry rel2-neg-ensures-sum-of-two-entry-lengths-off-by-one ok
+entry rel2-neg-factor-reads-both-sides ok
+entry rel2-pos-a-bound-at-the-i128-minimum ok
+entry rel2-pos-a-bound-below-the-i64-minimum-contradicts-the-type ok
+entry rel2-pos-a-coefficient-beyond-i128-is-exact ok
+entry rel2-pos-a-small-bound-states-what-the-fold-states ok
+entry rel2-pos-a-strict-bound-above-the-i128-minimum ok
+entry rel2-pos-constant-factor-from-a-folded-product ok
+entry rel2-pos-term-product-leaves-i128 ok
+entry rel5-neg-range-bound-variable-conversion-operand ok
+entry rel6-neg-disjunction-not-derived ok
+== RUNNING tmp/ledger: 150 s, child 2943, group 2943 ==
+entry rel6-pos-atoms-within-the-ceiling ok
+entry rel6-pos-instances-at-the-ceiling ok
+entry rel6-pos-instances-of-two-rounds-at-the-ceiling ok
+entry rel6-pos-obligation-beside-a-range-clause ok
+entry run-ex1-value-match ok
+entry run-exclusive-generic-append ok
+entry run-exclusive-nested-field ok
+entry run-exclusive-owning-map-put ok
+entry run-exclusive-push-pop-counted ok
+entry run-exclusive-take-multiple-results ok
+entry run-generic-owning-map-behavior ok
+entry run-generic-priority-behavior ok
+entry run-invariant-exact-sum ok
+entry run-sysarg-count-and-get ok
+entry run-sysdir-open-notfound ok
+entry run-sysexit-code-0 ok
+entry run-sysexit-code-1 ok
+entry run-sysexit-code-2 ok
+entry run-sysfile-close-returns-permit ok
+entry run-sysfile-empty ok
+entry run-sysfile-exact ok
+entry run-sysfile-failed-open-returns-permit ok
+entry run-sysfile-link-refused ok
+entry run-sysfile-multichunk ok
+entry run-sysfile-nested-path ok
+entry run-sysfile-short ok
+entry run-syshost-copybytes-toosmall-unchanged ok
+entry run-syshost-copyutf8-invalid-unchanged ok
+entry run-syshost-copyutf8-toosmall-unchanged ok
+entry run-syshost-nontext-argv-bytes-roundtrip ok
+entry run-syshost-nontext-argv-utf8-invalid ok
+entry run-sysin-read-to-end ok
+entry run-sysout-basic-write ok
+entry run-sysout-redirect-same-sink-order ok
+entry run-syspath-absolute-rejected ok
+entry run-syspath-dotdot-lookalikes-accepted ok
+entry run-syspath-dotdot-rejected ok
+entry run-syspath-relative-basic ok
+entry s16-pos-result-list-reaches-both-let-binders ok
+entry s16-pos-result-list-reaches-both-set-targets ok
+entry s39-neg-a-cell-reaches-an-exit-without-the-capability ok
+entry s39-pos-a-cell-holds-one-value-at-the-general-store ok
+entry scope2-pos-accepted ok
+entry set1-neg-array-view-domain-2 ok
+entry set1-neg-dead-linear-root-field ok
+entry set1-neg-row-index-write-after-conditional-index-parameter-write ok
+entry set1-neg-row-index-write-after-index-parameter-write ok
+entry set1-neg-row-index-write-after-index-parameter-write-in-loop ok
+entry set1-neg-row-index-written-by-the-rhs ok
+entry set1-pos-dead-linear-binding-reinitialized ok
+entry set1-pos-dead-linear-if-join-continue ok
+entry set2-pos-a-run-element-is-a-replace-target ok
+entry set2-pos-replacement-root-live ok
+entry share-neg-guard-absent-requirement ok
+entry share-neg-guard-reads-clock-in-a-box ok
+entry share-neg-guard-reads-clock-in-a-generic-instance-one-object ok
+entry share-neg-guard-reads-clock-in-a-map-entry-one-object ok
+entry share-neg-guard-reads-clock-in-a-payload ok
+entry share-neg-guard-reads-clock-in-an-array-element ok
+entry share-neg-guard-reads-clock-in-key-set-entries-one-object ok
+entry share-neg-guard-reads-clock-through-a-struct ok
+entry share-neg-guard-reads-memory-meter ok
+entry share-neg-guard-reads-monotonic-clock ok
+entry share-neg-guard-reads-open-files-limit ok
+entry share-neg-guard-reads-wall-clock ok
+entry share-neg-indexed-handle-place-range-reference-unbounded ok
+entry share-neg-key-set-bytes-pure ok
+entry share-neg-key-set-read-key-index-unproved ok
+entry share-neg-map-array-same-index ok
+entry share-neg-map-clear-in-a-guard-one-object ok
+entry share-neg-map-entries-equal-keys ok
+entry share-neg-map-entries-keys-not-proved-apart ok
+entry share-neg-map-key-read-outside-row-one-object ok
+entry share-neg-map-key-set-written-one-object ok
+entry share-neg-map-release-reserve-read-meter ok
+entry share-neg-map-scan-within-byte-intervening-write ok
+entry share-neg-map-scan-within-byte-no-before ok
+entry share-neg-map-scan-within-byte-wrong-limit ok
+entry share-neg-map-scan-within-limit-type ok
+entry share-neg-map-scan-within-missing-limit ok
+entry share-neg-map-selected-key-set-write-invalidates-one-object ok
+entry share-neg-postcondition-return-in-block ok
+entry share-neg-targets-const-expression-overlaps ok
+entry share-neg-targets-const-parameter-overlaps ok
+entry share-neg-targets-same-type-one-call ok
+entry share-neg-targets-same-type-one-root ok
+entry share-neg-targets-type-parameter-overlaps ok
+entry share-pos-counter ok
+entry share-pos-exits-release-the-object ok
+entry share-pos-guard-admits-requirement ok
+entry share-pos-guard-progress-bound-result ok
+entry share-pos-guard-progress-through-relay ok
+entry share-pos-guard-reads-beside-a-clock ok
+entry share-pos-guard-waits-for-starter ok
+entry share-pos-handle-in-aggregates ok
+entry share-pos-handle-moved-in-block ok
+entry share-pos-handle-replaced-through-reference ok
+entry share-pos-indexed-handle-place ok
+entry share-pos-indexed-handle-place-range-reference ok
+entry share-pos-indexed-handle-places-proved-apart ok
+entry share-pos-indexed-handle-places-range-reference-proved-apart ok
+entry share-pos-key-set-bytes-read-one-object ok
+entry share-pos-key-set-insert-index-one-object ok
+entry share-pos-key-set-insertion-order-one-object ok
+entry share-pos-key-set-read-key ok
+entry share-pos-map-array-distinct-indices ok
+entry share-pos-map-array-indices-proved-apart ok
+entry share-pos-map-as-the-state-one-object ok
+entry share-pos-map-clear-ends-held-handles ok
+entry share-pos-map-clear-one-object ok
+entry share-pos-map-clear-wakes-a-guard-one-object ok
+entry share-pos-map-count-after-writes-one-object ok
+entry share-pos-map-entries-start-none-one-object ok
+entry share-pos-map-entries-through-a-set-reference-one-object ok
+entry share-pos-map-entry-beside-an-object-one-object ok
+entry share-pos-map-entry-through-a-copy-one-object ok
+entry share-pos-map-entry-through-indexed-handle-one-object ok
+entry share-pos-map-guard-on-entry-one-object ok
+entry share-pos-map-key-set-counts-one-object ok
+entry share-pos-map-key-set-entries-one-object ok
+entry share-pos-map-keyed-counter-one-object ok
+entry share-pos-map-scan-across-statements-one-object ok
+entry share-pos-map-scan-beside-other-contexts-one-object ok
+entry share-pos-map-scan-every-key-once-one-object ok
+entry share-pos-map-scan-into-a-used-set-one-object ok
+entry share-pos-map-scan-order-across-maps-one-object ok
+entry share-pos-map-scan-short-and-prefix-keys-one-object ok
+entry share-pos-map-scan-within-byte-account-one-object ok
+entry share-pos-map-scan-within-byte-unconditional-one-object ok
+entry share-pos-map-scan-within-long-keys-one-object ok
+entry share-pos-map-swapped-one-object ok
+entry share-pos-map-two-keys-one-entry-one-object ok
+entry share-pos-map-whole-target-alias-one-object ok
+entry share-pos-map-whole-target-count-sees-own-writes-one-object ok
+entry share-pos-map-whole-target-entries-over-set-one-object ok
+entry share-pos-map-whole-target-entry-one-object ok
+entry share-pos-map-whole-target-guard-one-object ok
+entry share-pos-map-whole-target-passed-to-callee-one-object ok
+entry share-pos-postcondition-return-in-block ok
+entry share-pos-targets-different-types-disjoint ok
+entry share-pos-targets-guard-over-two-objects ok
+entry share-pos-targets-opposite-orders ok
+entry share-pos-targets-repeated-type-parameter-disjoint ok
+entry share-pos-targets-same-object-two-handles ok
+entry share-run-guard-deadline-through-a-cancel-watch ok
+entry share-run-guard-over-two-fields-of-one-state ok
+entry share1-neg-frozen-construction ok
+entry share1-neg-frozen-destructure-inner ok
+entry share1-neg-frozen-generic-function-part ok
+entry share1-neg-frozen-generic-struct-part ok
+entry share1-neg-frozen-handle-rebind-kills-facts ok
+entry share1-neg-frozen-host-handle ok
+entry share1-neg-frozen-loop-alias-write ok
+entry share1-neg-frozen-match-move-inner ok
+entry share1-neg-frozen-move-inner ok
+entry share1-neg-frozen-opaque-destructure ok
+entry share1-neg-frozen-shared-part ok
+entry share1-neg-frozen-write-inner ok
+entry share1-neg-frozen-writing-row ok
+entry share1-neg-generic-state-instance-holds-its-own-handle ok
+entry share1-neg-linear-state-holds-its-own-handle ok
+entry share1-neg-symbolic-state-holds-its-own-handle ok
+entry share1-pos-close-leaves-the-state-to-an-executing-statement ok
+entry share1-pos-droppable-generic-state-holds-its-own-handle ok
+entry share1-pos-frozen-context-workers ok
+entry share1-pos-frozen-facts-survive-reads ok
+entry share1-pos-frozen-nested-release-heap ok
+entry share1-pos-frozen-no-heap-handle ok
+entry share1-pos-frozen-range-read ok
+entry share1-pos-frozen-read-in-atomic ok
+entry share1-pos-frozen-read-in-guard ok
+entry share1-pos-frozen-release-heap ok
+entry share1-pos-frozen-share-then-traverse ok
+entry share1-pos-linear-state-handle-passes-through-another-object ok
+entry share1-pos-linear-state-last-close-takes-a-nodrop-ledger ok
+entry share1-pos-linear-state-leader-appends-to-a-parked-file ok
+entry share1-pos-linear-state-parks-a-write-file ok
+entry share1-pos-linear-state-queue-hands-tickets-to-a-running-context ok
+entry share1-pos-linear-state-queue-of-tcp-receive-halves ok
+entry share1-pos-shared-close-returns-a-droppable-state ok
+entry share1-pos-statement-naming-an-object-twice-counts-it-once ok
+entry share2-neg-entry-target ok
+entry share2-neg-key-set-target ok
+entry share2-neg-second-target ok
+entry share2-neg-shared-close-inside-an-atomic-block ok
+entry share2-neg-waiting-host-call-in-atomic ok
+entry share2-pos-binding-named-only-in-inactive-apart-use-one-object ok
+entry share2-pos-binding-named-only-in-inactive-range-invariant-one-object ok
+entry share2-pos-binding-named-only-in-inactive-range-use-one-object ok
+entry share2-pos-binding-named-only-in-invariant-stmt-one-object ok
+entry share2-pos-binding-named-only-in-loop-invariant-one-object ok
+entry share2-pos-binding-named-only-in-range-invariant-one-object ok
+entry share2-pos-binding-named-only-in-use-step-one-object ok
+entry shared-read-neg-map-helper-write-one-object ok
+entry shared-read-neg-range-consume ok
+entry shared-read-run-alias-helper ok
+entry shared-read-run-lifetime-exits ok
+entry state3-neg-a-result-written-into-the-element-carries-no-routed-fact ok
+entry state3-neg-a-result-written-into-the-field-carries-no-routed-fact ok
+entry state3-neg-a-swap-carries-only-the-length-bound-it-was-given ok
+entry state3-neg-a-write-at-an-equal-inner-subscript-reaches-the-fact ok
+entry state3-pos-a-result-held-in-a-field-keeps-its-routed-fact ok
+entry state3-pos-a-result-held-in-an-element-keeps-its-routed-fact ok
+entry state3-pos-a-swap-of-two-boxed-windows-carries-the-length-bound ok
+entry state3-pos-a-write-under-another-outer-subscript-keeps-the-fact ok
+entry state4-neg-an-arms-value-is-no-fact-at-the-join ok
+entry state4-pos-the-addition-inside-the-arm ok
+entry state6-neg-a-write-through-a-reference-reaches-its-own-fact ok
+entry state6-pos-a-write-through-one-reference-keeps-the-other-s-fact ok
+entry stor1-neg-an-affine-element-target-with-no-read-out ok
+entry stor1-neg-whole-buffer-replacement ok
+entry stor1-neg-whole-cell-replacement ok
+entry stor1-pos-empty-window-header ok
+entry stor1-pos-paged-empty-header ok
+entry stor2-pos-arena-delivery-run ok
+entry stor2-pos-box-new ok
+entry stor3-pos-box-drop-region ok
+entry stor3-pos-empty-vector-run ok
+entry stor3-pos-release-cell-parts ok
+entry stor5-neg-box-new-arena-content ok
+entry stor5-neg-box-new-region-bearing ok
+entry stor5-pos-direct-nested-slice-type ok
+entry stor7-pos-relocation-by-copying-bytes ok
+entry stor8-neg-called-allocating-actual ok
+entry stor8-neg-entry-closure-allocates ok
+entry stor8-neg-entry-closure-holds-heap-layout ok
+entry stor8-neg-no-heap-calls-allocating-row ok
+entry stor8-neg-no-heap-names-box ok
+entry stor8-neg-no-heap-segments-filled ok
+entry stor8-neg-paged-no-heap-name ok
+entry stor8-neg-recursive-allocating-component ok
+entry stor8-pos-allocation-is-total ok
+entry stor8-pos-no-heap-key-set ok
+entry stor8-pos-no-heap-program ok
+entry stor8-pos-uncalled-supplied-actual ok
+entry stor8-pos-unused-allocating-helper ok
+entry sys14-directory-release ok
+entry sys14-entry-kind-closed ok
+entry sys14-list-handle-affine ok
+entry sys14-list-handle-unique ok
+entry sys14-list-outcome-exhaustive ok
+entry sys14-list-zero-range ok
+entry sys14-no-path-from-bytes ok
+entry sys14-open-directory-component ok
+entry sys14-open-directory-empty-name ok
+entry sys14-open-directory-success ok
+entry sys14-run-listed-names ok
+entry sysappend-neg-append-through-read-half ok
+entry sysappend-run-append-sync-read-back ok
+entry sysappend-run-truncate-then-append ok
+entry syscreate-neg-root-read-row ok
+entry syscreate-neg-through-read-half ok
+entry syshostpath-neg-authority-not-constructed ok
+entry syshostpath-neg-directory-is-not-authority ok
+entry syshostpath-run-absolute-argument ok
+entry syshostpath-run-invalid-paths ok
+entry syshostpath-run-linked-root ok
+entry sysin-read-outcome-exhaustive ok
+entry sysin-read-zero-range ok
+entry sysstop-run-lifecycle ok
+entry systcp-accept-permit-returned ok
+entry systcp-address-pure ok
+entry systcp-connect-permit-returned ok
+entry systcp-connection-field-effect-paths ok
+entry systcp-connection-moved-half-kills-binding ok
+entry systcp-connection-not-constructible ok
+entry systcp-listen-permit-returned ok
+entry systcp-neg-address-read-undeclared ok
+entry systcp-neg-local-address-after-close ok
+entry systcp-run-accepted-addresses-match-the-client ok
+entry systcp-run-address-components-read-back ok
+entry systime-neg-instant-constructed ok
+entry systime-neg-read-without-write ok
+entry systime-run-deadline-ends-accept ok
+entry systime-run-instant-arithmetic-total ok
+entry systime-run-reads-and-sleep ok
+entry systime-run-sleep-in-context ok
+entry systime-run-wall-clock-reads-calendar ok
+entry sysubdir-neg-move-one-root ok
+entry type10-pos-member-spellings-in-contract-clauses ok
+entry type10-pos-member-spellings-reserve-nothing ok
+entry type10-pos-owned-bytes-field ok
+entry type10-pos-owned-cap-field ok
+entry type10-pos-owned-head-field ok
+entry type10-pos-owned-len-field ok
+entry type11-neg-ancestor-after-callee ok
+entry type11-neg-atomic-block-end ok
+entry type11-neg-atomic-break ok
+entry type11-neg-atomic-element-unchecked ok
+entry type11-neg-atomic-field-unchecked ok
+entry type11-neg-atomic-give ok
+entry type11-neg-atomic-propagate ok
+entry type11-neg-atomic-rebound-binder ok
+entry type11-neg-atomic-return ok
+entry type11-neg-branch-join-broken ok
+entry type11-neg-by-value-parameter ok
+entry type11-neg-call-set-alias-write ok
+entry type11-neg-call-through-write-reference-exit ok
+entry type11-neg-clause-judged-as-requirement ok
+entry type11-neg-constant-construction ok
+entry type11-neg-construction ok
+entry type11-neg-container-store-broken ok
+entry type11-neg-copy-carries-debt ok
+entry type11-neg-cross-level-field-broken ok
+entry type11-neg-entries-entry-handed-unchecked ok
+entry type11-neg-enum-payload-borrowed-write ok
+entry type11-neg-enum-payload-contradictory-entry ok
+entry type11-neg-enum-payload-generic-argument ok
+entry type11-neg-enum-payload-returned-construction ok
+entry type11-neg-enum-payload-rewrap ok
+entry type11-neg-fallible-call-straddles-update ok
+entry type11-neg-field-offset-moved-before-restored ok
+entry type11-neg-formal-written-length-strengthening ok
+entry type11-neg-frozen-new ok
+entry type11-neg-generic-arena-writer-exit ok
+entry type11-neg-generic-storage-result ok
+entry type11-neg-generic-wrapper-argument ok
+entry type11-neg-grow-capacity-keeps-debt ok
+entry type11-neg-hand-off-after-field-write ok
+entry type11-neg-interface-bound-call ok
+entry type11-neg-join-unrefined-payload ok
+entry type11-neg-joined-reference-field-store-keeps-debt ok
+entry type11-neg-joined-reference-store-keeps-debt ok
+entry type11-neg-local-set-move-carries-debt ok
+entry type11-neg-loop-reference-cover ok
+entry type11-neg-loop-swap-into-recursive-part ok
+entry type11-neg-map-entry-read-unchecked ok
+entry type11-neg-no-binder-datum ok
+entry type11-neg-opaque-struct ok
+entry type11-neg-payload-binder-keeps-debt ok
+entry type11-neg-propagated-exit ok
+entry type11-neg-range-atomic-alias-break-distinct ok
+entry type11-neg-range-atomic-alias-continue-distinct ok
+entry type11-neg-range-atomic-alias-fallthrough-distinct ok
+entry type11-neg-range-atomic-alias-give-distinct ok
+entry type11-neg-range-atomic-alias-propagate-distinct ok
+entry type11-neg-range-atomic-alias-rebound-target ok
+entry type11-neg-range-atomic-alias-return-distinct ok
+entry type11-neg-range-atomic-leaving-edge ok
+entry type11-neg-range-atomic-rebound-binder ok
+entry type11-neg-range-construction ok
+entry type11-neg-range-spelled-element-keeps-debt ok
+entry type11-neg-range-spelled-write-denies-read ok
+entry type11-neg-recursive-exit-breaks-invariant ok
+entry type11-neg-reference-alias-write ok
+entry type11-neg-reference-rebound-before-restored ok
+entry type11-neg-repeated-name ok
+entry type11-neg-result-postcondition ok
+entry type11-neg-segment-element-write-keeps-debt ok
+entry type11-neg-shared-close-state-field-unchecked ok
+entry type11-neg-shared-new ok
+entry type11-neg-stored-field-corrupt-then-hand-off ok
+== RUNNING tmp/ledger: 180 s, child 2943, group 2943 ==
+entry type11-neg-stored-field-corrupt-then-read ok
+entry type11-neg-swap-after-joined-write-restore-keeps-debt ok
+entry type11-neg-swap-after-joined-write-store-keeps-debt ok
+entry type11-neg-swap-breaks-ancestor ok
+entry type11-neg-swap-joined-reference-keeps-debt ok
+entry type11-neg-swap-possible-alias-keeps-debt ok
+entry type11-neg-u64-helper-breaks ok
+entry type11-neg-unknown-position-element-unchecked ok
+entry type11-neg-writable-public-field ok
+entry type11-neg-written-reference-exit ok
+entry type11-neg-written-referent-ancestor-window ok
+entry type11-pos-atomic-element-checked ok
+entry type11-pos-atomic-field-checked ok
+entry type11-pos-atomic-recursive-value-replaced ok
+entry type11-pos-branch-join-restored ok
+entry type11-pos-branch-join-restored-after ok
+entry type11-pos-by-value-parameter ok
+entry type11-pos-call-through-write-reference ok
+entry type11-pos-construct-set ok
+entry type11-pos-container-element-restored-in-iteration ok
+entry type11-pos-cross-level-field ok
+entry type11-pos-cursor-parameter ok
+entry type11-pos-direct-call-set ok
+entry type11-pos-element-write-keeps-measure-sealed ok
+entry type11-pos-entries-entry-checked-before-hand-off ok
+entry type11-pos-entries-entry-left-broken ok
+entry type11-pos-enum-generated-route-refines-written ok
+entry type11-pos-enum-payload-error-variant ok
+entry type11-pos-enum-payload-failure-helper ok
+entry type11-pos-enum-payload-generated-forward ok
+entry type11-pos-enum-payload-propagated-result ok
+entry type11-pos-enum-payload-source-enum ok
+entry type11-pos-enum-written-sibling-field ok
+entry type11-pos-field-offset-restored-before-moved ok
+entry type11-pos-formal-written-length-publication ok
+entry type11-pos-generic-function-formal ok
+entry type11-pos-generic-identity-result ok
+entry type11-pos-generic-wrapper ok
+entry type11-pos-generic-written-reference ok
+entry type11-pos-interface-generic-formal ok
+entry type11-pos-interface-member ok
+entry type11-pos-let-call-then-set ok
+entry type11-pos-module-boundary ok
+entry type11-pos-move-carries-debt ok
+entry type11-pos-range-atomic-alias-break-reset ok
+entry type11-pos-range-atomic-alias-conditional-reset ok
+entry type11-pos-range-atomic-alias-continue-reset ok
+entry type11-pos-range-atomic-alias-give-reset ok
+entry type11-pos-range-atomic-alias-helper-reset ok
+entry type11-pos-range-atomic-alias-mixed-types ok
+entry type11-pos-range-atomic-alias-propagate-reset ok
+entry type11-pos-range-atomic-alias-readonly ok
+entry type11-pos-range-atomic-alias-reset ok
+entry type11-pos-range-atomic-alias-reset-reference-handles ok
+entry type11-pos-range-atomic-alias-return-reset ok
+entry type11-pos-range-construction ok
+entry type11-pos-range-implicit-caller ok
+entry type11-pos-range-parameter-element-restored ok
+entry type11-pos-range-result-ordinal ok
+entry type11-pos-range-shared-new ok
+entry type11-pos-range-spelled-element-beside-debt ok
+entry type11-pos-range-spelled-write-beside-read ok
+entry type11-pos-recursive-enum-payload-producer ok
+entry type11-pos-recursive-mutual-producer ok
+entry type11-pos-recursive-range-invariant-producer ok
+entry type11-pos-recursive-struct-producer ok
+entry type11-pos-requirement-and-index-after-written-call ok
+entry type11-pos-restored-before-hand-off ok
+entry type11-pos-restored-before-propagation ok
+entry type11-pos-result-and-two-parameters ok
+entry type11-pos-shared-close-state-field-checked ok
+entry type11-pos-shared-state ok
+entry type11-pos-stored-field-restored ok
+entry type11-pos-u64-helper-restored ok
+entry type11-pos-unknown-position-element-checked ok
+entry type11-pos-unknown-position-whole-container-replaced ok
+entry type11-pos-window-reference-after-written-call ok
+entry type11-pos-written-field-referent-window ok
+entry type2-neg-an-affine-element-moved-outside-its-own-commit ok
+entry type2-neg-array-destructuring-let ok
+entry type2-neg-entries-readonly-field-written-argument ok
+entry type2-neg-map-readonly-field-written-argument ok
+entry type2-neg-ring-destructuring-let ok
+entry type2-neg-segments-destructuring-let ok
+entry type2-neg-slots-destructuring-let ok
+entry type2-neg-wildcard-range-readonly ok
+entry type2-pos-buffer-tagonly ok
+entry type2-pos-opaque-struct-declarations ok
+entry type2-pos-readonly-field-read-and-whole-replace ok
+entry type2-pos-recursive-array-result-run ok
+entry type2-pos-twostate-enum-i1 ok
+entry type5-neg-absent-array-measure-in-factor ok
+entry type5-neg-absent-result-measure ok
+entry type5-neg-absent-runtime-array-measure-in-factor ok
+entry type5-neg-array-view-domain-6 ok
+entry type5-neg-mixed-sign-comparison ok
+entry type5-neg-paged-run-as-slice ok
+entry type5-neg-paged-slice-as-run ok
+entry type5-neg-vector-as-relative-path ok
+entry type5-pos-index-element-type-derived ok
+entry type5-pos-measure-named-source-fields ok
+entry type5-pos-unit-call-run ok
+entry type6-pos-binder-beside-function ok
+entry type6-pos-counted-enclosing-break ok
+entry type6-pos-nested-break-run ok
+entry type7-neg-propagate-reference-holder ok
+entry type7-neg-return-box-as-referent ok
+entry type8-pos-paged-run-function-kind ok
+entry type8-pos-reference-kinds-in-parameter-position ok
+entry type9-neg-generic-swap-argument-provenance ok
+entry type9-neg-map-box-content ok
+entry type9-neg-map-field ok
+entry type9-neg-move-runtime-capacity-content ok
+entry type9-neg-renamed-generic-swap-argument ok
+entry type9-neg-ring-field ok
+entry type9-neg-runtime-array-field ok
+entry type9-pos-box-content-read-write-unbox ok
+entry type9-pos-segments-fill-and-join ok
+entry v033-neg-exact-domain-unproved ok
+entry v033-pos-shared-contract-define ok
+entry v033-pos-uninhabited-contract ok
+entry v033-run-open-file-directory ok
+entry v033-run-open-file-regular ok
+entry v033-run-system-nonzero-next ok
+entry view1-neg-a-move-of-a-shared-view ok
+entry view1-neg-an-element-write-through-a-shared-view ok
+entry view1-pos-a-shared-view-is-used-twice-without-move ok
+entry view1-pos-an-element-write-through-an-exclusive-view ok
+entry view1-pos-array-view-domain-1 ok
+entry view1-pos-captured-endpoints-run ok
+entry view2-neg-an-exclusive-view-of-a-named-const ok
+entry view2-neg-an-exclusive-view-takes-a-unique-borrow ok
+entry view2-neg-range-end-outside-source ok
+entry view2-neg-reversed-relative-range ok
+entry view2-pos-a-view-over-a-run ok
+entry view2-pos-an-exclusive-view-over-a-run ok
+entry view2-pos-an-exclusive-view-over-an-array ok
+entry view2-pos-captured-relative-and-empty-ranges ok
+entry view6-pos-a-helper-publishes-the-child-of-its-destination ok
+entry wait1-neg-exit-in-nonwaiting-function ok
+entry wait1-neg-shared-close-outside-a-waiting-function ok
+entry wait1-neg-waiting-call-in-plain-function ok
+entry wait1-neg-waiting-helper-in-plain-caller ok
+entry wait1-pos-waiting-chain-to-entry ok
+entry wait2-run-exit-beside-false-guard ok
+entry wait2-run-exit-from-entry ok
+entry wait2-run-exit-from-nested-call ok
+entry wait2-run-exit-status-max ok
+entry wait2-run-exit-status-zero ok
+entry wait3-neg-discarded-result-without-drop ok
+entry wait3-pos-discarded-droppable-result ok
+entry wait3-pos-join-at-activation-exit ok
+entry wait3-pos-join-before-the-using-statement ok
+entry wait3-pos-spawn-let ok
+entry wait3-pos-spawn-statement ok
+entry win2-pos-paged-append-preserves-references ok
+entry win2-pos-part-effect-row ok
+entry win2-pos-range-within-length-beside-append ok
+entry win3-neg-frozen-element-take ok
+entry win3-neg-move-out-of-window-slot ok
+entry win3-neg-overwrite-linear-place ok
+entry win3-pos-affine-set-target-releases-old-value ok
+entry win3-pos-destructuring-consume ok
+entry win3-pos-overwrite-releases-affine ok
+entry x-arith-iadd-checked-overflow-err-arm-runs ok
+entry x-arith-idiv-reject-constant-zero-divisor ok
+entry x-arith-loop-checked-multiply-overflow ok
+entry x-array-const-checksum-run ok
+entry x-array-mutable-checksum-run ok
+entry x-base64-rfc-vectors-exact-product-run ok
+entry x-borrow-return-uniq-local-region ok
+entry x-borrowed-pool-tree-run ok
+entry x-buffer-borrowed-columns-run ok
+entry x-buffer-mutable-checksum-run ok
+entry x-crc32-standard-vector-run ok
+entry x-eff-allocating-fn-calls-only-pure ok
+entry x-eff-pure-combined-with-allocation ok
+entry x-eff-pure-fn-calls-allocating-fn ok
+entry x-eff-writes-missing-region ok
+entry x-enum-borrow-payload-live ok
+entry x-enum-multiwidth-dispatch ok
+entry x-enum-payload-give ok
+entry x-enum-stmt-payload-check ok
+entry x-fn-arg-type-mismatch ok
+entry x-fn-cross-fn-call-chain ok
+entry x-fn-mutual-recursion-runs ok
+entry x-fn-own-arg-for-ref-param ok
+entry x-fn-ref-arg-for-own-param ok
+entry x-form-form2-tab-indent ok
+entry x-form-form7-checked-overflow-canonical ok
+entry x-give-result-aggregate ok
+entry x-gram-call-repeated-arg ok
+entry x-gram-combo-flat-call-construct-match ok
+entry x-integ-checked-overflow-diverts-to-err ok
+entry x-integ-coin-borrow-match-score-twice ok
+
+thread 'conformance::adapter::ledger::tmp_w796::tmp_w796_each_ledger_miss_in_full' (3143) panicked at tests/conformance/adapter/tmp_w796.rs:57:5:
+0 ledger entries miss their target
+
+test conformance::adapter::ledger::tmp_w796::tmp_w796_each_ledger_miss_in_full ... FAILED
+entry x-integ-give-in-statement-match-rejected ok
+entry x-integ-loop-product-checked-overflow ok
+entry x-integ-sign-weight-accumulate ok
+entry x-integ-traffic-light-state-machine ok
+entry x-match-give1-give-in-stmt-match ok
+entry x-match-give1-nested-value-match ok
+entry x-match-give1-wrong-type ok
+entry x-match-gram10-binder-not-fresh ok
+entry x-match-gram10-out-of-order-fields ok
+entry x-nominal-bool-ops-run ok
+entry x-nominal-multifield-payload-run ok
+entry x-option-byte-scanner-run ok
+entry x-ownmove-borrow-after-match-move ok
+entry x-ownmove-copy-reused-affine-consumed-once ok
+entry x-ownmove-partial-move-kills-binding ok
+entry x-ownmove-payload-binder-consumed-twice ok
+entry x-requires-output-capacity-run ok
+entry x-result-buffer-transform-run ok
+entry x-struct-construct-read-field ok
+entry x-struct-nested-field ok
+entry x-struct-of-buffers-checksum-run ok
+entry x-wc-chunk-summary-run ok
+entry xfail-own1-bare-affine-use ok
+verdict ledger: 2267 entries with a target judged, 0 failed, 0 unsupported under the draft's rules
+test conformance::adapter::ledger::the_ledger_reaches_its_target_under_the_draft_rules ... ok
+
+failures:
+
+failures:
+    conformance::adapter::ledger::tmp_w796::tmp_w796_each_ledger_miss_in_full
+    conformance::adapter::ledger::tmp_w796::tmp_w796_six_families_against_the_overlay
+
+test result: FAILED. 5 passed; 2 failed; 0 ignored; 0 measured; 216 filtered out; finished in 100.80s
+
+error: test failed, to rerun pass `--test corpus`
+real 186.38
+user 445.53
+sys 7.48
+== END tmp/ledger: 186.38 s, exit 101 ==
