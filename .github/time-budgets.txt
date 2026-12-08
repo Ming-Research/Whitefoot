@@ -245,7 +245,14 @@ compiler/build                  130        130        100        130         130
 # runs of main. epyc-7763's 235 s is 14 s above main's build from nothing on
 # that class at 7d2b357c2 (220.9 s, 225 modules, and the model has 253 now), so
 # a build from nothing there may exceed it (a guess: that class has had none
-# since); that is a raise for the owner.
+# since); that is a raise for the owner. Item 912's control job built the
+# current model (253 modules) from nothing on two hosted machines of
+# xeon-8573c in 184.3 and 222.8 s (runs 48135207529 and 48135213651); those
+# are not in the sample the cells were computed from, and 235 s is 12 s (5%)
+# above the slower, so a build from nothing on a slow machine of that class is
+# close to it; the rule over all five builds of that class gives 285 s
+# (research/investigations/test-economy/proof-build-cache.md, "The control
+# job").
 #
 # `proof-build-cached` was first set once on 2026-12-08 by the rule from 24
 # runs of a temporary workflow of item 806, after a leaf file or the module
