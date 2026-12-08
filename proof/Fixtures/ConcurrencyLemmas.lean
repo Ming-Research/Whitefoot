@@ -221,7 +221,7 @@ def heldLiveB (m : Machine Pt) : Bool :=
                     | .atomic o _ _ _ => [o]
                     | _ => [])).all fun o =>
       match m.obj? o with
-      | some ob => !ob.live
+      | some ob => ob.live
       | none => false
 
 /-- The frame statements and the invariants at every machine an execution of
@@ -517,7 +517,7 @@ def untouchedLateB (m : Machine Pt) (o : ObjId) : Bool :=
 def lateLeaveB (m m₁ m₂ : Machine Pt) : Bool :=
   heldSame m₂.ended m₁.ended &&
     ((m.objects ++ m₁.objects).map (·.1)).all (fun o =>
-      heldSame (m₂.store.root? (.state o)) (m₁.store.root? (.state o))) &&
+      !untouchedLateB m o || heldSame (m₂.store.root? (.state o)) (m₁.store.root? (.state o))) &&
     ((m₁.strands ++ m₂.strands).flatMap (·.holding)).all (fun o =>
       m₁.strands.any (·.holding.contains o) == m₂.strands.any (·.holding.contains o)) &&
     (history m₁.trace).isPrefixOf (history m₂.trace) &&
