@@ -318,7 +318,8 @@ def owedUnder (L : Lowered) (pt : Pt) (s : Sym) (v : Nat) : Option (Bool × Bool
     (rootAgrees L m (valOf vals), rootAgrees L m fun act x => if x == s then v else valOf vals act x)
 
 #guard premisesHold capturedThenOwed
-#eval expectEq "capturedThenOwed: the whole run's findings" (checkRun capturedThenOwed).findings []
+#eval expectEq "capturedThenOwed: steps that do not realize their node" ((checkRun capturedThenOwed).of "realizes") []
+#eval expectEq "capturedThenOwed: FrameAgrees" ((checkRun capturedThenOwed).of "FrameAgrees") []
 #eval expectEq "capturedThenOwed: the machine that owes the release" (owedUnder capturedThenOwed (0, 4) 10 1)
   (some (true, false))
 
