@@ -8,6 +8,21 @@ import Whitefoot.Objects
 import Whitefoot.Interpreter
 import Whitefoot.Statements
 import Whitefoot.HappensBefore
+import Whitefoot.Grammar
+import Whitefoot.Lexer
+import Whitefoot.Literals
+import Whitefoot.Terminals
+import Whitefoot.Analysis
+import Whitefoot.Derive
+import Whitefoot.Segments
+import Whitefoot.Front
+import Whitefoot.Render
+import Whitefoot.Delivery
+import Whitefoot.Constructs
+import Whitefoot.Rows
+import Whitefoot.Forms
+import Whitefoot.Example
+import Whitefoot.SyntaxStatements
 import Whitefoot.RelSetting
 import Whitefoot.Relation
 import Whitefoot.RelMeaning
@@ -15,6 +30,7 @@ import Whitefoot.Contract
 import Whitefoot.RelStatements
 import Whitefoot.RelReads
 import Whitefoot.RelProofs
+import Whitefoot.RelRead
 import Whitefoot.Carried
 import Whitefoot.CarriedStatements
 import Whitefoot.StepShape
@@ -63,20 +79,22 @@ import Whitefoot.Modules.Statements
 /-!
 The model of the redesigned specification in `spec/next/`, one part per
 chapter (`research/investigations/spec-redesign/SKELETON.md`, "The Lean
-model"). Part L1 is the machine of chapter 2 and its interpreter; part L3
-the types of chapter 6, the type property table, layout ceilings, value
-equality and const items; part L4 the places, ownership, releases and
-references of chapter 7, with what it gives the construct table and the
-relation language under `Interface/`; part L7 the relation language of
-chapter 10, read on L1's values and places, with what other chapters give it
-collected in `RelSetting` and `PlaceCtx` and its proofs in `RelReads.lean` and
-`RelProofs.lean`; part L9 the one derivation of chapter 11, its ceilings and
-the redundancy basis (`Problem.lean`, `Theory.lean`, `Derivation.lean`), with
-the proofs of its statements under `DerivationProof/`; part L11 the
-invariants a type carries, which fill L7's `Carried` and `carries`; part L12
-the judgments and statements of chapter 12, concurrency and overlap
-permission; part L13, under `Modules/`, chapter 5's module graph, packages,
-module verdicts and composition.
+model"). Part L1 is the machine of chapter 2 and its interpreter; part L2
+the lexical structure, the grammar and the construct table of chapters 3
+and 4; part L3 the types of chapter 6, the type property table, layout
+ceilings, value equality and const items; part L4 the places, ownership,
+releases and references of chapter 7, with what it gives the construct table
+and the relation language under `Interface/`; part L7 the relation language
+of chapter 10, read on L1's values and places, with what other chapters give
+it collected in `RelSetting` and `PlaceCtx`, its proofs in `RelReads.lean`
+and `RelProofs.lean`, and `RelRead` reading it off L2's derivation tree;
+part L9 the one derivation of chapter 11, its ceilings and the redundancy
+basis (`Problem.lean`, `Theory.lean`, `Derivation.lean`), with the proofs of
+its statements under `DerivationProof/`; part L11 the invariants a type
+carries, which fill L7's `Carried` and `carries`; part L12 the judgments and
+statements of chapter 12, concurrency and overlap permission; part L13, under
+`Modules/`, chapter 5's module graph, packages, module verdicts and
+composition.
 `Whitefoot/coverage.txt` lists what each part covers, and
 `Whitefoot/theorems.txt` its statements and which are proved.
 -/

@@ -12,11 +12,18 @@ lean_lib WhitefootProof
 
 -- The model of the redesigned specification in `spec/next/`
 -- (research/investigations/spec-redesign/SKELETON.md, "The Lean model").
+-- Its modules are precompiled, so the `#guard`s of the fixtures evaluate its
+-- grammar analysis and its machine as native code: interpreted, the two
+-- fixture files took 30 to 62 s each to build, and 0.4 and 0.6 s precompiled
+-- (research/investigations/spec-redesign/LEAN-L2.md, "Density").
 @[default_target]
-lean_lib Whitefoot
+lean_lib Whitefoot where
+  precompileModules := true
 
--- Code that drives the machine of `Whitefoot`: provisional rows for the
--- older model's fragment, and probe scripts whose `#guard`s fail the build.
+-- Code that drives the model of `spec/next/`: the provisional parameters of
+-- the construct rows that parts L4, L5 and L13 will give, scripts that drive
+-- the machine and the construct rows, and probes of the lexical structure,
+-- the grammar and the form judgments; a failing `#guard` fails the build.
 -- Every file under `Fixtures/` is built.
 @[default_target]
 lean_lib MachineFixtures where
@@ -31,6 +38,10 @@ lean_lib StandardAxioms
 -- The reader of the specifications' rule blocks that `coverage` and `runs`
 -- share.
 lean_lib SpecText
+
+-- The overlaid verdict table, which `.github/check-spec-next.py --overlay`
+-- writes, as `syntax` and `runs` both have it written and read it.
+lean_lib Overlay
 
 -- `lake exe coverage` checks both models' sentence coverage of their
 -- specifications; `coverage.txt` and `Whitefoot/coverage.txt` describe it.
@@ -57,3 +68,11 @@ lean_exe theorems where
 @[default_target]
 lean_exe runs where
   root := `Runs
+
+-- `lake exe syntax` compares the grammar data of the model of
+-- `spec/next/` with the draft's fences, checks that it is strong LL(2), and
+-- judges the conformance cases by the syntactic stages; `Syntax.lean`
+-- describes it.
+@[default_target]
+lean_exe «syntax» where
+  root := `Syntax
