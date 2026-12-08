@@ -69,10 +69,10 @@ BUILD_SCENARIOS = (
     "edit-function-body",
 )
 # What a request that names no scenario of `firn-build` gets: the check from a fresh cache, on the CPUs 0 to 3. The first
-# slice of a request is six rounds of every scenario on three sides, and on the NUC the first slice of `cold-check` takes
-# 15 minutes with the compilers kept and at most about 22 with them built, that of `edit-function-body` about 34 on a new
-# commit; the declaration's `too_long` is sized from a first slice of at most 40 minutes, so a default that held both
-# would pass it. Every other scenario is asked for by name, one to a request
+# slice of a request is six rounds of every scenario on three sides, and on the NUC the job of the first slice of
+# `cold-check` took 15 minutes with the compilers kept and 18 with both built, that of `edit-function-body` 34 with both
+# compilers and the kept builds built; a default is held to a first slice of at most 40 minutes, so a default that held
+# both would pass it. Every other scenario is asked for by name, one to a request
 # (`research/experiments/measure-firn-first-run/`).
 DEFAULT_BUILD_SCENARIOS = ("cold-check",)
 DEFAULT_BUILD_CPUS = 4
@@ -86,8 +86,9 @@ BYTES_SCENARIOS = (
     "ten-builds",
 )
 # What a request that names no scenario of `firn-bytes` gets: every scenario but `ten-builds`, which ten more builds of
-# each side make; it is asked for by name. On the NUC the preparation of this set, which is the whole of a request,
-# takes about 36 minutes at most (`research/experiments/measure-firn-first-run/`).
+# each side make; it is asked for by name. On the NUC the job of a request of this set, whose time is its preparation,
+# took 20 minutes with the candidate's compiler built, and one of `ten-builds` 46
+# (`research/experiments/measure-firn-first-run/`).
 DEFAULT_BYTES_SCENARIOS = tuple(scenario for scenario in BYTES_SCENARIOS if scenario != "ten-builds")
 # The quantities of a scenario of `firn-bytes`, which are its pieces.
 COLD_QUANTITIES = ("llvm_bytes", "program_bytes", "fragment_text", "cache_written", "llvm_differs", "program_differs")

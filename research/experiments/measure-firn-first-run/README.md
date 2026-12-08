@@ -126,11 +126,12 @@ stay.
 
 ## Values set
 
-None. Neither measurement gave the readings the rule needs, so the rule gives no
-value. The declared values stand: `firn-build` has `resolution = { wall = 0.02 }`
-and `too_long = "1h"`; `firn-bytes` has `resolution = {}` and `too_long = "1h"`.
-Each value, once a run gives readings, is written with the rule step that gives
-it and the run it came from.
+None from these two runs. Neither measurement gave the readings the rule needs, so the
+rule gave no value, and the declared values stood: `firn-build` had `resolution = {
+wall = 0.02 }` and `too_long = "1h"`; `firn-bytes` had `resolution = {}` and `too_long
+= "1h"`. Item 785's readings set `firn-build`'s `resolution` and `too_long` and confirm
+`firn-bytes`' (section "The `ten-builds` reading and the value of `firn-bytes`", last
+table below).
 
 ## Limits
 
@@ -527,3 +528,46 @@ slice-0 job seconds, and `too_long` of `firn-bytes` is
 `min(60 min, ceil5(1.5 x max(1172 s, S_ten)))`. If that request is cancelled at the
 hour, `too_long` stays 30 minutes, the texts say `ten-builds` does not end within the
 hour, and an observation records it.
+
+### The `ten-builds` reading and the value of `firn-bytes`
+
+**`firn-bytes`, `scenarios=ten-builds`** (run 47958571932 on commit 0a07188d5, the
+commit that holds the amended rule, one slice, 6 rounds, 36 rows; the engine held the
+NUC 2796 s after 488 s of waiting for its turn; every job passed). Step times are from
+GitHub's public jobs API:
+
+| step | start | end | seconds |
+| --- | --- | --- | --- |
+| Prepare the measurement | 00:59:00 | 01:45:03 | 2763 |
+| Time the measurement | 01:45:03 | 01:45:07 | 4 |
+| the job | 00:58:52 | 01:45:13 | 2781 |
+
+`S_ten` is the job's 2781 s, 46.4 minutes. The cache of every side is 208 776 661 bytes
+after ten builds in every round, and `ten-builds:thinlto_bytes` is 0, as the request
+has no `fragments=`; the twin and the candidate equal the base's in every piece, so
+`d` = 0 and `firn-bytes` keeps `resolution = {}`.
+
+Which compilers it built cold: the candidate's, since 0a07188d5 is a new commit and
+only the first slice that needs a commit builds it. Whether the base's, 19dacd706
+(committed at 23:44:59 UTC), had been built by an earlier request on the NUC is not
+determined here: the engine's records hold compute-regression requests of other works
+on the NUC between that commit and this request's hold (23:45 to 00:58 UTC), whose
+bases were not read. It does not change the value: a base compiler built too would add
+about 90 s (inferred, as above), 2871 s in all, and 1.5 x 2781 s is already above the
+hour.
+
+**The value.** `too_long` of `firn-bytes` is `min(60 min, ceil5(1.5 x max(1172 s,
+2781 s)))`. 1.5 x 2781 s = 4172 s = 69.5 minutes, whose `ceil5` is 70, so the hour
+decides: **1 hour**, the value the declaration had. The hour is the cap of the rule and
+of the workflow's job limit, not a reading: the longest request takes 77 per cent of
+it, and 80 per cent with the base's compiler built as well. The request was not
+cancelled, so the 30 minutes the rule names for that case is not used, and
+`ten-builds` ends within the hour. `ten-builds` is not a default, so the 40-minute line
+does not apply to it.
+
+**Values after item 785.**
+
+| measurement | `resolution` | `too_long` | from |
+| --- | --- | --- | --- |
+| `firn-build` | `wall` 0.01 | 55 minutes | the final default run's twin interval (0.69 in a hundred, rounded up to the next 0.005); probe 1's 2057 s, 1.5 x 2057 s = 51.4 minutes (the owner chose 55 over 60) |
+| `firn-bytes` | none (`{}`) | 1 hour | every twin value equals the base's; `ten-builds`' 2781 s, 1.5 x 2781 s above the hour |
