@@ -439,12 +439,12 @@ def ownsOf (x : Fixture.Arrive) : List (String × String) :=
   | none => []
 
 /-- Prepare a case's relations and states from its derivation tree. -/
-def Case.of (tree : Tree) : Case :=
+def Case.of (tree : Tree) (states : Bool := true) : Case :=
   let src := readSource tree
   let fns := Fixture.fnInfos tree src
   let written := fns.flatMap Fixture.fnRelations
   let owed := written.zipIdx.map fun (w, i) => prepare i w
-  let sym := Fixture.srcCode src fns
+  let sym : Fixture.SrcCode := if states then Fixture.srcCode src fns else { table := [], nexts := [], order := [], arrivals := [] }
   let targets : Std.HashMap Fixture.SPt StateTarget :=
     (Fixture.srcStates sym).toList.zipIdx.foldl (fun m ((q, st), i) =>
       m.insert q { index := i, state := st, roots := st.roots.map (·.1) }) {}
@@ -650,6 +650,8 @@ structure Watch where
   failures : Array String := #[]
   /-- The state monitor's record. -/
   cover : Cover := {}
+  /-- Timing probe: whether the state monitor runs. -/
+  states : Bool := true
 
 /-- A held value, as a report shows it. -/
 def showHeld : Held → String
@@ -747,6 +749,7 @@ def returnValue (c : Case) (st : Kernel.Strand WPt) (f : Kernel.Frame WPt) (stor
 /-- The state monitor's record after an arrival. -/
 def Watch.arrive (w : Watch) (c : Case) (act : ActId) (src : Option SourcePt) (dst : SourcePt)
     (truth : Unit → Option Bool) (result : Option Held) (store : Store) : Watch :=
+  if !w.states then w else
   let entry := (List.lookup act w.entries).getD store
   { w with cover := arriveAt c w.cover act src dst truth result store entry }
 
@@ -806,9 +809,9 @@ def watchFrom (c : Case) : Nat → Machine WPt → Watch → Outcome WPt × Watc
 
 /-- Run a case with the monitor: the entry's requirements and what the walk
 to its first point passes are owed at the start. -/
-def watchRun (c : Case) : Outcome WPt × Watch :=
+def watchRun (c : Case) (states : Bool := true) : Outcome WPt × Watch :=
   let m := Machine.start (Watched.mk c.code) false
-  let w : Watch := { evaluated := Array.replicate c.count false, instances := Array.replicate c.count 0 }
+  let w : Watch := { evaluated := Array.replicate c.count false, instances := Array.replicate c.count 0, states }
   let w := match topFrame m with
     | some f =>
       let w := { w with entries := [(f.act, m.store)] }
@@ -922,6 +925,9 @@ def main : IO UInt32 := do
   let mut again := 0
   let mut contents : List (String × Nat) := []
   let mut facts : List (FactSource × Nat) := []
+  let tStart ← IO.monoMsNow
+  let mut trees : Array (String × Tree) := #[]
+  let mut perCase : Array (String × Nat) := #[]
   for line in manifest.splitOn "\n" do
     if line.toList.all Char.isWhitespace || line.startsWith "#" then continue
     let json ← match Lean.Json.parse line with
@@ -936,6 +942,8 @@ def main : IO UInt32 := do
     let bytes := (← IO.FS.readBinFile s!"../tests/conformance/cases/{id}.wf").toList.map (·.toNat)
     match judgeRecord .source bytes with
     | .derived tree _ =>
+      let tc ← IO.monoMsNow
+      trees := trees.push (id, tree)
       let c := Case.of tree
       for (_, os) in c.rels do
         for o in os do
@@ -947,6 +955,7 @@ def main : IO UInt32 := do
       let (o, w) := watchRun c
       let o := Ending.of o
       times := times.push (s!"{id} ({o.kept})", (← IO.monoMsNow) - started)
+      perCase := perCase.push (id, (← IO.monoMsNow) - tc + (if w.cover.arrivals == 7777777777 then 1 else 0))
       if w.cover.arrivals > 0 then monitored := monitored + 1
       arrivals := arrivals + w.cover.arrivals
       again := again + w.cover.again
@@ -1039,6 +1048,22 @@ def main : IO UInt32 := do
   if monitored != runCases + acceptCases then
     problems := problems.push
       s!"the state monitor ran {monitored} cases, not the {runCases + acceptCases} run and accept cases run"
+  let tCases ← IO.monoMsNow
+  let mut off : Array (String × Nat) := #[]
+  let mut sink := 0
+  for (id, tree) in trees do
+    let tc ← IO.monoMsNow
+    let (o, w) := watchRun (Case.of tree false) false
+    sink := sink + w.instances.size + (if (Ending.of o).stuck then 1 else 0)
+    off := off.push (id, (← IO.monoMsNow) - tc)
+  let tOff ← IO.monoMsNow
+  problems := problems.push s!"PROBE cases {trees.size}: with the state monitor {tCases - tStart} ms, without {tOff - tCases} ms (sink {sink})"
+  let slow := (perCase.qsort fun a b => a.2 > b.2).toList.take 5
+  for (id, ms) in slow do
+    problems := problems.push s!"PROBE {id}: with {ms} ms, without {(off.toList.lookup id).getD 0} ms"
+  problems := problems.push s!"PROBE monitored {monitored} of {runCases + acceptCases}; arrivals {arrivals}, again {again}"
+  problems := problems.push ("PROBE contents: " ++ ", ".intercalate (Fixture.kinds.map fun k => s!"{k} {(contents.lookup k).getD 0}"))
+  problems := problems.push ("PROBE facts: " ++ ", ".intercalate (FactSource.all.map fun k => s!"{k.text} {(facts.lookup k).getD 0}"))
   if problems.isEmpty then
     return 0
   -- Piped standard output is buffered and standard error is not: flushing
