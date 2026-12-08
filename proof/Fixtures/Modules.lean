@@ -144,6 +144,7 @@ def l3Fixture : Kernel.L3Params :=
       ("None", .enumVariant), ("True", .enumVariant), ("False", .enumVariant), ("Int", .builtinBound),
       ("Float", .builtinBound), ("Eq", .builtinBound)],
     prelSig := fun n => prelSigs.lookup n,
+    opKind := fun n => if ["box_new", "slots_new", "box_slots_new"].contains n then some .construction else none,
     opResult := fun op tys =>
       if ["==", "!=", "<", "<=", ">", ">="].contains op then some Kernel.Ty.bool else tys.head? }
 

@@ -1,4 +1,5 @@
 import Fixtures.ModuleLocality
+import Fixtures.Chapter6
 
 /-!
 # The module probes `lake exe runs` checks
@@ -35,7 +36,7 @@ def recordProbes : List Probe :=
    uncalledActualProbe, unusedHelperProbe, forwardVisibilityProbe, aliasesProbe, headerAfterHeapProbe,
    privateFieldsInsideProbe, defineSharingProbe, pendingChecksProbe, noHeapProgramProbe, typeArgumentProbe]
 
-def probes : List Probe := graphProbes ++ recordProbes
+def probes : List Probe := graphProbes ++ recordProbes ++ chapter6Probes
 
 #guard recordProbes.all Probe.agrees
 
