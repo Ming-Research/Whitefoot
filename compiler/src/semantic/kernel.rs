@@ -17,6 +17,7 @@ pub(crate) mod certificate;
 pub(crate) mod derive;
 pub(crate) mod property;
 pub(crate) mod relation;
+pub(crate) mod sources;
 #[cfg(test)]
 pub(crate) mod stand_in;
 pub(crate) mod state;

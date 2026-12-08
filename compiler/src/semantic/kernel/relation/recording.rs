@@ -14,6 +14,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use super::{FormationFailure, Formed, Read};
 use crate::NodePath;
+use crate::semantic::model::FunctionId;
+use crate::semantic::postcondition::PayloadRoute;
 
 /// The place a relation is written.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -47,10 +49,29 @@ pub(crate) enum OldOutcome {
     Stopped,
 }
 
+/// The function and clause a relation of a contract belongs to.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct ContractOrigin {
+    pub(crate) function: FunctionId,
+    /// The node the relation is formed from: a requirement's expression or
+    /// range clause, or a postcondition's block.
+    pub(crate) node: NodePath,
+    /// A routed postcondition's variant field.
+    pub(crate) route: Option<PayloadRoute>,
+    /// The result ordinal a postcondition's route restricts; 0 for any
+    /// other relation.
+    pub(crate) ordinal: u32,
+    /// Whether the function writes an ordered result list, whose result at
+    /// ordinal `k` is field `k` of the value it returns [CALL-4].
+    pub(crate) result_list: bool,
+}
+
 /// One relation as both formations formed it.
 #[derive(Clone, Debug)]
 pub(crate) struct FormationRecord {
     pub(crate) site: Site,
+    /// The function and clause, for a relation a function's contract writes.
+    pub(crate) origin: Option<ContractOrigin>,
     /// The standard library module, below `std`, and the function whose
     /// relation this is, for a function a `std` module declares.
     pub(crate) home: Option<(String, String)>,
@@ -66,9 +87,27 @@ pub(crate) struct FormationRecord {
     pub(crate) elsewhere: Vec<(Site, Result<Formed<Read>, FormationFailure>)>,
 }
 
+/// The records of one recording, and where the check under way began
+/// among them.
+#[derive(Default)]
+pub(crate) struct Records {
+    all: Vec<FormationRecord>,
+    check: usize,
+}
+
 /// The records of one recording, shared by the threads that record into it.
 #[derive(Clone)]
-pub(crate) struct Sink(Arc<Mutex<Vec<FormationRecord>>>);
+pub(crate) struct Sink(Arc<Mutex<Records>>);
+
+impl Sink {
+    /// What `read` gives of the records the check under way formed so far: a
+    /// function id names a function of one check only.
+    #[cfg(test)]
+    pub(crate) fn read<T>(&self, read: impl FnOnce(&[FormationRecord]) -> T) -> T {
+        let records = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        read(records.all.get(records.check..).unwrap_or_default())
+    }
+}
 
 thread_local! {
     static SINK: RefCell<Option<Sink>> = const { RefCell::new(None) };
@@ -80,14 +119,15 @@ pub(crate) struct Recording(Sink);
 
 impl Recording {
     pub(crate) fn start() -> Self {
-        let sink = Sink(Arc::new(Mutex::new(Vec::new())));
+        let sink = Sink(Arc::new(Mutex::new(Records::default())));
         join(Some(sink.clone()));
         Self(sink)
     }
 
     pub(crate) fn finish(self) -> Vec<FormationRecord> {
         let mut records = (self.0).0.lock().unwrap_or_else(PoisonError::into_inner);
-        std::mem::take(&mut *records)
+        records.check = 0;
+        std::mem::take(&mut records.all)
     }
 }
 
@@ -125,16 +165,28 @@ pub(crate) fn record(record: FormationRecord) {
         records
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
+            .all
             .push(record);
     }
 }
 
-/// `read` over the records of this thread's recording, where a test
-/// records.
+/// `read` over the records the check under way formed so far, where a
+/// test records on this thread.
+#[cfg(test)]
 pub(crate) fn with_records<T>(read: impl FnOnce(&[FormationRecord]) -> T) -> Option<T> {
-    let Sink(records) = current()?;
-    let records = records.lock().unwrap_or_else(PoisonError::into_inner);
-    Some(read(&records))
+    Some(current()?.read(read))
+}
+
+/// Marks where one check of a unit begins: from here on, [`Sink::read`]
+/// gives only the relations this check forms, so the contracts of an
+/// earlier check, whose function ids name other functions, are not read as
+/// this check's.
+#[cfg(test)]
+pub(crate) fn begin_check() {
+    if let Some(Sink(records)) = current() {
+        let mut records = records.lock().unwrap_or_else(PoisonError::into_inner);
+        records.check = records.all.len();
+    }
 }
 
 /// The relation this thread's recording last formed at `site` at `node`.
@@ -142,6 +194,7 @@ pub(crate) fn formed_at(site: Site, node: &NodePath) -> Option<Formed<Read>> {
     let Sink(records) = current()?;
     let records = records.lock().unwrap_or_else(PoisonError::into_inner);
     records
+        .all
         .iter()
         .rev()
         .find(|record| record.site == site && record.node.as_ref() == Some(node))
@@ -155,6 +208,7 @@ pub(crate) fn formed_below(site: Site, node: &NodePath) -> Option<Formed<Read>> 
     let Sink(records) = current()?;
     let records = records.lock().unwrap_or_else(PoisonError::into_inner);
     records
+        .all
         .iter()
         .rev()
         .find(|record| {

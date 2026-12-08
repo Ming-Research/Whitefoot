@@ -1,7 +1,7 @@
 //! A stand-in, for the compiler's tests alone, for the fact sources the
-//! derivation's probes and the certificate comparison need. #471's fact
-//! sources and #474's local invariant facts replace it, and it is deleted
-//! when they merge.
+//! derivation's probes and the certificate comparison need. The fact
+//! sources, once #796 answers them by the one derivation, and #474's local
+//! invariant facts replace it, and it is deleted when both have merged.
 //!
 //! It walks one function in program order and gives four kinds of fact:
 //! each requirement of the function at its entry, over the parameters'

@@ -1,8 +1,9 @@
 //! One check of every conformance case with the new checker's recordings on,
 //! shared by the tests that read them: the type properties (C11), the
-//! relation formation (C5) and the state (C2), each beside the active
-//! checker, which stays the acceptance path. These tests read what the
-//! recordings saw, and the property test also each case's first refusal.
+//! relation formation (C5), the state (C2) and the fact sources over it
+//! (C4), each beside the active checker, which stays the acceptance path.
+//! These tests read what the recordings saw, and the property test also each
+//! case's first refusal.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -37,7 +38,7 @@ pub(super) fn corpus() -> &'static [CaseRecords] {
         over_cases(&cases, |path| {
             let properties = Properties::start();
             let relations = Relations::start();
-            let states = States::start();
+            let states = States::with_sources();
             let refusal = check_case(path);
             let (states, _) = states.finish();
             (refusal, properties.finish(), relations.finish(), states)
@@ -108,7 +109,6 @@ fn the_state_builds_for_every_form_of_the_corpus() {
     );
     assert!(formed > 3000, "the corpus reaches functions: {formed}");
 }
-
 fn case_name(case: &CaseRecords) -> &str {
     case.case.file_name().and_then(|name| name.to_str()).unwrap_or("?")
 }
@@ -507,4 +507,75 @@ fn every_certificate_is_judged_beside_the_old_checker_and_its_target() {
         failures.join("\n")
     );
     assert!(judged > 0, "the corpus judges certificates");
+}
+
+/// [STATE-2] the fact sources answer for every form: for every function of
+/// every conformance case, under a derivation that gives each value its
+/// type's range and judges every goal proved, and again under one that
+/// judges every goal open, the walk forms with no state failure; every
+/// record of the kinds it answers is answered, a postcondition's once per
+/// exit, or listed as an unsupported stop with why; it forms no goal with no
+/// record outside the draft-only table; no two obligations share a key; and
+/// every fact names only interned values and compares only integers.
+#[test]
+fn the_sources_answer_every_record_of_the_corpus() {
+    let mut runs = 0_usize;
+    let mut answered = 0_usize;
+    let mut draft_only = 0_usize;
+    let mut unformed = 0_usize;
+    let mut unsupported = std::collections::BTreeMap::<String, usize>::new();
+    let mut defects = Vec::new();
+    for case in corpus() {
+        let name = case_name(case);
+        for record in &case.states {
+            for run in &record.sources {
+                runs += 1;
+                match &run.audit {
+                    Ok(audit) => {
+                        answered += audit.answered;
+                        draft_only += audit.draft_only;
+                        unformed += audit.unformed;
+                        for why in &audit.unsupported {
+                            let kind = format!("{why:?}");
+                            let kind = kind.split(['(', ' ']).next().unwrap_or_default().to_owned();
+                            *unsupported.entry(kind).or_default() += 1;
+                        }
+                        for defect in &audit.defects {
+                            defects.push(format!("{name}\t{}\t{:?}\t{defect}", record.function, run.outcome));
+                        }
+                    }
+                    Err(failure) => {
+                        defects.push(format!("{name}\t{}\t{:?}\t{}", record.function, run.outcome, failure.0));
+                    }
+                }
+            }
+        }
+    }
+    defects.sort();
+    defects.dedup();
+    let mut kinds = std::collections::BTreeMap::<String, (usize, &String)>::new();
+    for defect in &defects {
+        let kind = defect
+            .rsplit('\t')
+            .next()
+            .unwrap_or_default()
+            .chars()
+            .map(|character| if character.is_ascii_digit() { '#' } else { character })
+            .collect::<String>();
+        kinds.entry(kind).or_insert((0, defect)).0 += 1;
+    }
+    assert!(
+        defects.is_empty(),
+        "{} defects in {runs} runs ({answered} records answered, unsupported stops {unsupported:?}, {unformed} facts not formed), in {} kinds, the first 40 each with its count and first case:\n{}",
+        defects.len(),
+        kinds.len(),
+        kinds
+            .values()
+            .take(40)
+            .map(|(count, first)| format!("{count}\t{first}"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+    assert!(runs > 6000, "the corpus reaches functions: {runs} runs");
+    assert!(answered > 0 && draft_only > 0, "{answered} records answered, {draft_only} draft-only goals");
 }

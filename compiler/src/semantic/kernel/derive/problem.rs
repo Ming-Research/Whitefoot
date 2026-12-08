@@ -57,13 +57,8 @@ const HOLE: ValueId = ValueId(u32::MAX);
 
 /// The integer range of an integer type [TYPE-12].
 pub(crate) fn integer_range(ty: IntegerType) -> (Num, Num) {
-    let width = u32::from(ty.width());
-    if ty.signed() {
-        let half = 1_i128 << (width - 1);
-        (Num::from(-half), Num::from(half - 1))
-    } else {
-        (Num::ZERO, Num::from((1_i128 << width) - 1))
-    }
+    let (least, greatest) = super::super::state::integer_range(ty);
+    (Num::from(least), Num::from(greatest))
 }
 
 /// The integer an integer constant's bits denote at its type: the low
@@ -367,7 +362,10 @@ impl<'s, 'f> Former<'s, 'f> {
             }
             Fact::Relation(relation) => (self.alternatives(relation, true)?, true),
             Fact::Bound { relation, .. } => (self.alternatives(relation, true)?, false),
-            Fact::Guarded { .. } => return Ok(()),
+            // A clause "when G:", a family and a range clause are facts step
+            // 1 instantiates [DER-1]; it forms no instance of them, so they
+            // add no literal and no rule.
+            Fact::Guarded { .. } | Fact::When { .. } | Fact::Family { .. } | Fact::Clause { .. } => return Ok(()),
         };
         if guards.is_empty() {
             self.hold(alternatives, reaches);
