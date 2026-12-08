@@ -1497,6 +1497,28 @@ def labeled (label : String) : Program :=
 #guard runProbe (labeled "outer") == .accept
 #guard rejectsBy (labeled "missing") "TYPE-6"
 
+/-- TYPE-6's lookup of `a` in type6-neg-shadow's `main` at statement `j`. A
+program with two visible candidates is refused by the inventory stage's
+condition 4 before any lookup's failure is selected, so no verdict shows
+which of them a lookup takes. -/
+def shadowLookup (j : Nat) : Option (Except Miss Found) :=
+  let f := caseFile "type6-neg-shadow"
+  type6Shadow.program.bind fun p =>
+    (p.unitModules.head?.bind fun m => ((p.view f).decls.find? (·.name == "main")).map fun d =>
+      Kernel.lookup (Kernel.Scope.of fixtureParams l3Fixture p m f d)
+        { path := here "a", domain := .lexical, admits := [.value], role := "value", point := some j,
+          site := ⟨f, 0, 0⟩ })
+
+-- The lookup succeeds only with exactly one visible candidate: at the second
+-- `let a` only the first is visible and is found; after it both are, and the
+-- lookup fails.
+#guard match shadowLookup 1 with
+  | some (.ok (.local l)) => l.point == some 0
+  | _ => false
+#guard match shadowLookup 2 with
+  | some (.error (.absent _)) => true
+  | _ => false
+
 -- The two forms of a type agree: a type read back from its prefix order is
 -- the type, primitives, prelude and program nominals, parameters and const
 -- arguments included.
