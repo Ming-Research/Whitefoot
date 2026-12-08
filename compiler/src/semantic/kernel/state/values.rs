@@ -42,6 +42,9 @@ pub(crate) enum Step {
         part: WindowPart,
         length: Option<ValueId>,
     },
+    /// The number of the variant a value of a type with variants holds, as
+    /// a relation's variant atom reads it [REL-1].
+    Tag,
 }
 
 impl Step {

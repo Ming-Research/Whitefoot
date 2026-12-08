@@ -197,7 +197,7 @@ fn pair(read: Step, written: Step, same: &dyn Fn(ValueId) -> bool) -> (Pair, boo
                 Pair::Disjoint
             }
         }
-        (Step::Deref, Step::Deref) | (Step::All, Step::All) => Pair::Same,
+        (Step::Deref, Step::Deref) | (Step::All, Step::All) | (Step::Tag, Step::Tag) => Pair::Same,
         (Step::Index(left), Step::Index(right)) => {
             if left == right && same(left) {
                 Pair::Same

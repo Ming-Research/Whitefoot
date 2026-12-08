@@ -8,7 +8,8 @@ use super::generics::{RenamingClass, summary_entailment, symbolic_renaming_class
 use super::{CheckStop, CheckedFunctionInventory, Checker};
 use crate::DeclarationId;
 use crate::semantic::SemanticCompilerFailure;
-use crate::semantic::analysis_form::{AnalysisInputs, check_form};
+use crate::semantic::tree::TreeView;
+use crate::semantic::analysis_form::{AnalysisInputs, SourceNames, check_form};
 use crate::semantic::entailment::{
     ComponentPostconditions, EntailmentCallee, EntailmentContext, PostconditionSchedule,
     VerifiedPostconditionSummary, analyze_function, analyze_function_candidate,
@@ -141,11 +142,20 @@ impl Checker<'_, '_> {
             let analyses = {
                 let types = &self.types;
                 let functions = &*functions;
+                let names = CheckerNames::new(types, functions);
+                let node = |path: &crate::NodePath| names.node(path);
+                let function = |id: crate::semantic::model::FunctionId| names.function(id);
+                let module = |id: crate::ModuleId| names.module(id);
                 let inputs = AnalysisInputs {
                     callees,
                     constants: &types.checked_constants,
                     nominals: &types.nominals,
                     elements: &types.elements,
+                    names: SourceNames {
+                        node: &node,
+                        function: &function,
+                        module: &module,
+                    },
                 };
                 crate::in_parallel(&fresh, |index| {
                     let checked = &functions[*index];
@@ -385,11 +395,20 @@ impl Checker<'_, '_> {
                 let analyses = {
                     let types = &self.types;
                     let functions = &*functions;
+                    let names = CheckerNames::new(types, functions);
+                    let node = |path: &crate::NodePath| names.node(path);
+                    let function = |id: crate::semantic::model::FunctionId| names.function(id);
+                    let module = |id: crate::ModuleId| names.module(id);
                     let inputs = AnalysisInputs {
                         callees,
                         constants: &types.checked_constants,
                         nominals: &types.nominals,
                         elements: &types.elements,
+                        names: SourceNames {
+                            node: &node,
+                            function: &function,
+                            module: &module,
+                        },
                     };
                     crate::in_parallel(&fresh, |index| {
                         let checked = &functions[*index];
@@ -563,5 +582,43 @@ impl Checker<'_, '_> {
             }
         }
         Ok(analyzed)
+    }
+}
+
+/// The source text of a node, a function's name and a module's source, which
+/// the new checker's keys and payloads a compiler test forms name them by.
+struct CheckerNames<'t> {
+    tree: &'t TreeView<'t>,
+    bundle: &'t crate::source::SourceBundle,
+    functions: &'t [CheckedFunctionInventory],
+}
+
+impl<'t> CheckerNames<'t> {
+    fn new(types: &'t super::TypeContext<'_>, functions: &'t [CheckedFunctionInventory]) -> Self {
+        Self {
+            tree: &types.declarations.tree,
+            bundle: types
+                .declarations
+                .resolved
+                .syntax()
+                .classified_bundle()
+                .source_bundle(),
+            functions,
+        }
+    }
+
+    fn node(&self, path: &crate::NodePath) -> Option<String> {
+        self.tree.source_spelling(self.tree.node_with_path(path)?).ok()
+    }
+
+    fn function(&self, function: crate::semantic::model::FunctionId) -> Option<String> {
+        self.functions
+            .get(function.0 as usize)
+            .map(|checked| checked.function.name.clone())
+    }
+
+    fn module(&self, module: crate::ModuleId) -> Option<String> {
+        let record = self.bundle.module(module)?;
+        Some(format!("{}{}", record.record_prefix(), record.path().join("/")))
     }
 }

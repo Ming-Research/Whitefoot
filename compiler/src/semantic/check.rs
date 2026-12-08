@@ -930,6 +930,10 @@ fn check_semantics_attempt(
     receipts: Option<&dyn receipts::ProofReceipts>,
     repair_mode: effect_repairs::RepairMode,
 ) -> Result<CheckedProgramData, CheckStop> {
+    // The new checker's contract table a compiler test forms reads only the
+    // relations this attempt forms: its function ids are this unit's.
+    #[cfg(test)]
+    super::kernel::relation::recording::begin_check();
     DeclarationInventory::new(resolved).and_then(|declarations| {
         declarations.check_entry_positions()?;
         let mut types = TypeContext::new(&declarations);

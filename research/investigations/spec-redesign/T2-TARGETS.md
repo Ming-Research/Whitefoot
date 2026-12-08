@@ -668,6 +668,10 @@ written, because its source is a relation of that shape, not a RANGE case.
 
 ## 9. What each block owes when it merges
 
+The row of C2 state and C4 fact sources is owed by #796, which answers the fact sources (C4, #471) by the
+one derivation (C3, #470): C2, C3 and C4 are on main without that, and the draft compiler reaches none of the
+row's lines.
+
 | Block | Owes |
 | --- | --- |
 | C2 state, C4 fact sources | the ledger lines of group C that depend on the facts a write no longer removes (`range2-neg-exposed-binding-atomic`); each case of section 7 still rejects, with the compiler's own diagnostic naming [OP-17] or [OP-4] |
