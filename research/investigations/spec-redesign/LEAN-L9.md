@@ -159,7 +159,7 @@ once, through a fact about its selector or a second join whose cases hold
 `s >= 2` and `s <= -1` over its selector `s`, while nothing names a value of
 that join, so no probing reaches its choice. Both are outside
 `Problem.WellFormed`, which `DerChoiceFree` and `DerBasisWithinDerivation`
-take as a premise. Within it, a condition on a selector excludes all of that
+take as a premise; item 840's proof of `DerChoiceFree` does not use it. Within it, a condition on a selector excludes all of that
 join's cases but one, and excluding the remaining case needs a literal over a
 value that case names, which makes the choice near; this is an argument, not
 a proof.
@@ -260,9 +260,10 @@ cases by hand and checks its outcome with `#guard`, under three strategies:
 | `nearSubscript` | a join near through the subscript of a read whose pair is open at the root | proved; the state is contradictory |
 | `paramNear` | a joined value named only by a fact under a condition, beside an equality solved with a parameter | open, naming join 7; the state is not contradictory |
 | `nearDropped` | a join of three cases near only through a value of a case probing drops | proved; the state is contradictory |
+| `dupRead` | two reads of one atom, one of them paired: a pair's cases name the subscripts of the reads paired | open, naming join 7 |
 
 Every other problem there is checked to be well formed, so each is one the
-statements speak of. The last five rows are in
+statements speak of. The last six rows are in
 `proof/Fixtures/DerivationStatementChecks.lean`, each well formed and checked
 under seven strategies; each had two outcomes before the fixes below.
 
@@ -324,7 +325,7 @@ graph LR
 | 801 | `Elaborate.lean` | `DerElaborationSound` | none | the valuation extended to each atom registered, a read by its version's content and a bound variable of a clause's negation by its witness |
 | 802 | `Decide.lean` | `DerDecisionSound`; `DerBasisWithinDerivation` as an implication | `DerTheorySound` (in `DerDecisionSound` itself), `DerContradictionMonotone` | the exclusion's gaps cover every value outside its set, sorted or not, by the first member above it |
 | 803 | `DerivationStatements.lean` and the fixtures | no statement: it found five problems whose outcome the order changed, amended DER-1 step 4 and fixed the model ("Fixes to the shared statements"), and wrote the three joints of the theory step over sets with their checks | | [DER-1-ORDER.md](DER-1-ORDER.md) |
-| 840 | `Choice.lean` | `DerChoiceFree` as an implication | `DerTheoryChoiceFree`, `DerContradictionMonotone`, `DerTheorySetMonotone`, `DerSolvedSetMonotone`, `DerInertLiterals`, and what it proves of `Lit.clos`; it may use `Decide.lean`'s lemmas, which are on main | DER-1-ORDER.md, "What a proof of `DerChoiceFree` needs under mode 6": the near atoms are the branch's literals' and a set fixed for the problem, settling reaches one fixed point, and an open leaf of one order is walked to an open leaf of the other |
+| 840 | `Choice.lean` | `DerChoiceFree` as an implication, `derChoiceFree_of`, from `DerTheorySetMonotone`, `DerSolvedSetMonotone` and `DerInertLiterals`; it does not use `Problem.WellFormed` | `DerTheoryChoiceFree`, `DerContradictionMonotone`, `DerTheorySetMonotone`, `DerSolvedSetMonotone`, `DerInertLiterals`, and what it proves of `Lit.clos`; it may use `Decide.lean`'s lemmas, which are on main | DER-1-ORDER.md, "What a proof of `DerChoiceFree` needs under mode 6": the near atoms are the branch's literals' and a set fixed for the problem; a branch of either order whose literals are among a settled open leaf's, and literals the leaf's solutions decide, settles within it and stays open, so both orders settle the root to one set of literals and of undecided joins; and an open leaf of one order is walked to an open leaf of the other |
 | 841 | `Setwise.lean` | `DerTheorySetMonotone`, `DerSolvedSetMonotone`, `DerInertLiterals` | none: items 798, 799 and 800 are proved on main, and it reads their lemmas | `Solve.lean`'s `solve_mono_sub` and `Theory.lean`'s `tests_lift` take any list that holds the smaller's literals, in any order; for literals the solutions already decide, `run_complete` over the valuations the smaller solution gives shows the larger gives them all, and `inert_tests` drops the decided literals from each test |
 | 797 | `Compose.lean`, which it creates | `DerOutcomesHold`, `DerContradictoryStateSound`, `DerBasisSound`; every implication above composed; every L9 row `proved` | every statement above | `derive`'s outcome from `DerElaborationSound`, `DerDecisionSound` and `DerTheorySound` |
 
@@ -426,3 +427,17 @@ observation; the other pieces take it when they merge main.
   reads them. Item 801's proof in `Elaborate.lean` reads `openValue` and
   `openRead`: its `choice_close` states the choice a joined read opens as
   `openChoice`, and `openValue_inv` unfolds it.
+- A pair of reads was an item by its two atoms (`Item.pair a a'`), and its
+  cases were taken from the first read of each atom (`Ctx.read?`), while the
+  near atoms and the item universe took the reads that `readPairs` paired.
+  `Problem.WellFormed` lets two reads have one atom, and then the cases could
+  name a value that is near through no pair open at the root, so `dupRead`
+  (`Fixtures/DerivationStatementChecks.lean`) was proved under the three of
+  the seven strategies that split the pair first and open, naming join 7,
+  under the four that split the combination first. DER-1 step 4's pair is
+  two reads: `Item.pair` now carries them, `pairDiffs` reads them, and
+  `Ctx.read?` is gone; `dupRead` is open, naming join 7, under every
+  strategy. Item 840's walk needs it: a pair's cases name the subscripts of
+  the reads paired, which are near through the pairs open at the root, and
+  their disequalities are items. Item 802's `itemCases_cover` reads the
+  item's reads.
