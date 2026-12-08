@@ -153,50 +153,33 @@ in `tests/conformance/next/cases/`. The ledger test is not changed.
 
 ### Ready lines
 
-The draft compiler (the active rules plus the shared-state part) reaches
-`Reject(FN-8)` on the new accept cases below, except the last, which is the old
-table's verdict at their call requirement: the ledger test's output of fast
-run 47798420000 shows `want Accept reached Reject([... FN-8 ...])` for six of
-them, and fast run 47803829279 for `op17-pos-quotient-bound-from-a-later-guard`
-and `op17-pos-reinterpret-wraps-by-a-constant`; the run of the commit that
-removed the six (47799559720) passes. The line of
-`op5-pos-redundant-explicit-use-needed` is a target the draft compiler cannot
-reach because it accepts the case, as the manifest does (run 47798420000
-printed `entry op5-pos-redundant-explicit-use-needed ok` for the target accept
-this line replaces).
+The eight lines of C3 and C4 that stood here (`op11-pos-swap-carries-the-length-bound`
+and the seven `op17-pos-*` new accept cases) moved into `t5.jsonl` in #796,
+which answers C4's sources by C3's one derivation and lets the new checker
+decide the functions whose records it answers under the draft's rules; its
+temporary ready-line walk reached each of them (fast run 48026192807, commit
+fa5dc1339). The line of `op5-pos-redundant-explicit-use-needed` is a target the
+draft compiler cannot reach because it accepts the case, as the manifest does
+(run 47798420000 printed `entry op5-pos-redundant-explicit-use-needed ok` for
+the target accept this line replaces).
 
 Ground of every derivation-class line: the owner's 2026-12-06 rule (obligations
 by the full derivation; conditions by the bounds alone), and [OP-17]'s row for
 the table-class lines. The first column names the block whose merge makes the
-draft compiler reach the line. The facts of a C4 line are sources the
-derivation reads, and its verdict is the derivation's, so a C4 line is
-reached when #796 answers the fact sources (C4, #471) by the one derivation
-(C3, #470), and #796 moves it into the ledger.
+draft compiler reach the line.
 
 ```jsonl
-{"id": "op11-pos-swap-carries-the-length-bound", "target": {"kind": "accept"}, "rules": ["OP-11", "REL-6"], "class": "new-case", "why": "Conclusion section 5, chapter 11 example (Halo exchange): swap is one table row, and the facts follow the values, so the length bound of the window saved held is active's after it. Today the fact stays on the name saved^.len."}
-{"id": "op17-pos-bitwise-not-mirrors-its-operand", "target": {"kind": "accept"}, "rules": ["OP-17", "REL-6"], "class": "new-case", "why": "OP-17's inot row publishes r == M + m - a as an exact relation; S7 publishes only the corner hull of M + m - a."}
-{"id": "op17-pos-disequality-scales-through-a-product", "target": {"kind": "accept"}, "rules": ["OP-17", "REL-6"], "class": "new-case", "why": "Conclusion section 5, chapter 11 example: today atomic facts have only coefficient-one shapes, so 2 * x != 4 is not proved from x != 2; the one derivation solves the equation over the integers. Ground: the owner's 2026-12-06 rule for obligations (full derivation)."}
-{"id": "op17-pos-negation-mirrors-its-operand", "target": {"kind": "accept"}, "rules": ["OP-17", "REL-6"], "class": "new-case", "why": "OP-17's ineg row publishes r == -a; S7 publishes only the corner hull of -a."}
-{"id": "op17-pos-remainder-by-constant-rebuilds-its-operand", "target": {"kind": "accept"}, "rules": ["OP-17", "REL-6"], "class": "new-case", "why": "OP-17's % row: for an unsigned type and a constant divisor k, r == a - k * q with q the division row's value; S7 publishes only r <= a and r < b."}
-{"id": "op17-pos-saturating-product-not-below-operand", "target": {"kind": "accept"}, "rules": ["OP-17", "REL-6"], "class": "new-case", "why": "Item #195: `cap *sat 2_u64` is not below `cap`; today the *sat row publishes only the corner hull, so it is not proved while `cap +sat cap` is. Ground: OP-17's *sat row, result facts a <= r when a >= 0 and b >= 1."}
-{"id": "op17-pos-quotient-bound-from-a-later-guard", "target": {"kind": "accept"}, "rules": ["OP-17", "REL-6"], "class": "new-case", "why": "OP-17's / row publishes r <= a under the clause when a >= 0 and b >= 0, which the derivation judges where the clause is read, so a guard written after the division supplies a >= 0. S7 reads a0 >= 0 at the binding, where the dividend's interval is the type's. Ground: the row's clause form (when G), no derivation rule beyond it."}
-{"id": "op17-pos-reinterpret-wraps-by-a-constant", "target": {"kind": "accept"}, "rules": ["OP-17", "REL-6"], "class": "new-case", "why": "OP-17's reinterpret row publishes the exact relation r == a + 2^K for a negative operand and an unsigned destination; S7 publishes only the interval [a0 + 2^K, a1 + 2^K]."}
 {"id": "op5-pos-redundant-explicit-use-needed", "target": {"kind": "reject", "rule": "OP-5"}, "rules": ["OP-5", "PRF-1", "OP-17"], "class": "now-redundant", "why": "The condition abc <= capabc needs three weighted premises, which AUTO's two-premise family did not reach and the one derivation does: the bounds alone decide it true (prototype run 47801360433, condition decided-true, reference decided-true), so OP-5 rejects it as decided, and deleting the test removes no fact a later obligation could use (OP-5 line 1252). Ground: the owner's 2026-12-06 rule (conditions by the bounds alone). Pair: op5-pos-redundant-explicit-use-needed-test-deleted."}
 ```
 
 | Line | Block that moves it | Section 6 kind |
 | --- | --- | --- |
-| `op11-pos-swap-carries-the-length-bound` | #796, which answers C4's sources (facts follow values at the exchange) by C3 | reject to accept: facts follow values |
-| the five `op17-pos-*` lines of the table's new relations (`inot`, `ineg`, `%`, `*sat`, `reinterpret`) | #796, which answers C4's sources (the table's result facts) by C3 | reject to accept: table row |
-| `op17-pos-quotient-bound-from-a-later-guard` | #796, which answers C4's sources (the `/` row's `when G` clause) by C3, which judges G where the clause is read | reject to accept: table row, clause over operand values |
-| `op17-pos-disequality-scales-through-a-product` | C3 (equations over the integers) | reject to accept: stronger derivation |
 | `op5-pos-redundant-explicit-use-needed` | C8 (redundancy), on C3's derivation | accept to reject: now redundant |
 
-The controls of the pairs of `op17-pos-quotient-bound-from-a-later-guard` and
-`op17-pos-reinterpret-wraps-by-a-constant` (`op17-neg-quotient-bound-guard-too-weak`
-and `op17-neg-reinterpret-wrong-offset`) are in the ledger, rejecting at
-[REL-6] as today's compiler does.
+The pairs `op17-pos-quotient-bound-from-a-later-guard` and
+`op17-pos-reinterpret-wraps-by-a-constant` are in the ledger with their controls
+(`op17-neg-quotient-bound-guard-too-weak` and `op17-neg-reinterpret-wrong-offset`),
+each rejecting at [REL-6].
 
 Cases whose pair program keeps an accept after the repair: for
 `op5-pos-redundant-explicit-use-needed` the pair is
