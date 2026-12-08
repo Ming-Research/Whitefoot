@@ -614,7 +614,7 @@ def checkArgs (cx : TCtx) (pt : Point) (formals : List (String × MT)) (row : Li
       if rowWrites row fp.1 then
         match ← placeTy cx pt pl true with
         | some t =>
-          if t.root == .constItem then modify fun s => { s with constWrites := s.constWrites ++ [(pl.base, pl.site)] }
+          if t.root == .constItem then pure ()
         | none => pure ()
     | _, _ => pure ()
 
