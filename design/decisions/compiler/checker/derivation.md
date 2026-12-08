@@ -15,7 +15,7 @@ The new derivation's join leaves out inputs its basis refutes, reads other joins
 - rejected: an agent proposed carrying no form its margin keeps, neither bounded nor carried; the owner rejected it, because a harmless branch before two paired updates would then turn an accepted program into a rejected one.
 - rejected: an agent proposed leaving unrecorded a state form's bound at its constant plus its margin; the owner rejected it, because q_reread_k2 and q_reread_two_k2, which the draft proves, are then open (data: `research/investigations/join-carry-cost/RESULTS.md`).
 - rejected: an agent proposed leaving every state form its margin keeps unrecorded; the owner rejected it, because q_reread_kept_k2 and q_reread_kept_two_k2, which the draft proves, are then open (data: `research/investigations/join-carry-cost/RESULTS.md`).
-- rejected: an agent proposed recording every state form its margin keeps; the owner rejected it, because q-guarded-goals' literals then grew 5.04 and 5.69 times per doubling, past the 5 allowed (data: `research/investigations/join-carry-cost/RESULTS.md`).
+- rejected: an agent proposed recording every state form its margin keeps; the owner rejected it, because q-guarded-goals' literals then grew 5.04 and 5.69 times per doubling, past the 5, though q_reread_far_k3 is open without it (data: `research/investigations/join-carry-cost/RESULTS.md`).
 
 ### decision join-arm-forms-skip-facts-the-fork-holds
 The new derivation's join takes an arm form from each comparison over fork values that a remaining input states and the fork's state does not hold.

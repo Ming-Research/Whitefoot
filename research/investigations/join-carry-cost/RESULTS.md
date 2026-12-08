@@ -214,7 +214,8 @@ R-own is `92d3e8a65`, reporting through `0ceae0691` (runs 47989452189 and
     carried-form test.
 
 R-own meets the criterion, and the owner took it in `kept-own-values`;
-the probe `q_reread_far` below then refuted the inference that answer rested on. R records every kept form and fails
+the probe `q_reread_far` below then refuted the inference that answer rested on,
+and the owner kept R-own in `far-kept-form`, `q_reread_far_k3` open. R records every kept form and fails
 item 1. B4 records none and leaves the two probes open.
 
 ## Probe `q_reread_far`

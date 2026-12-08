@@ -627,7 +627,8 @@ probes! {
     // #787's plan review: a kept form over a value no join joins, which
     // the draft before #787 proves after two and after three keeping joins.
     // A join records such a form under no rule of #787, so after three the
-    // chain of movement bounds back to the fact at the first fork breaks.
+    // chain of movement bounds back to the fact at the first fork breaks;
+    // #787 `far-kept-form` option 1 accepts that loss.
     q_reread_far_k2: reread_far(2) => true;
     q_reread_far_k3: reread_far(3) => false;
 }
