@@ -3075,6 +3075,29 @@ pub(crate) enum CheckedStatement {
 }
 
 impl CheckedStatement {
+    /// The statement's own node, which holds every node inside it. A proof
+    /// statement is named by its `invariant` statement node.
+    pub(crate) const fn statement_path(&self) -> &NodePath {
+        match self {
+            Self::Let { node_path, .. }
+            | Self::DestructuringLet { node_path, .. }
+            | Self::PropagateLet { node_path, .. }
+            | Self::Set { node_path, .. }
+            | Self::Evaluate { node_path, .. }
+            | Self::DropExpression { node_path, .. }
+            | Self::Return { node_path, .. }
+            | Self::Match { node_path, .. }
+            | Self::ValueMatchLet { node_path, .. }
+            | Self::Give { node_path, .. }
+            | Self::Loop { node_path, .. }
+            | Self::CountedRange { node_path, .. }
+            | Self::Break { node_path, .. }
+            | Self::Continue { node_path, .. }
+            | Self::Atomic { node_path, .. } => node_path,
+            Self::Proof(proof) => &proof.node_path,
+        }
+    }
+
     /// Source presentation for the non-normative lowering lock ledger.
     /// Proof statements are erased and have no executable first-use site.
     pub(crate) fn ledger_path(&self) -> Option<&NodePath> {

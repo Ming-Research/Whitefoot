@@ -24,6 +24,7 @@
 pub(crate) mod affine;
 mod flow;
 mod polynomial;
+mod reliance;
 mod state;
 mod term;
 mod work;
@@ -470,9 +471,37 @@ impl From<&ProvedRangePartition> for PermissionRangePartition {
     }
 }
 
+/// [PAR-1] a fact a member's proof uses that an earlier statement of its
+/// block establishes, so the member may not overlap that statement.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Reliance {
+    /// The latest earlier statement of the block whose fact the proof uses.
+    /// A proof the walk cannot attribute names the statement just before
+    /// the one it stands in.
+    pub(crate) statement: NodePath,
+    /// The obligation's node, or the second statement of a separation
+    /// question.
+    pub(crate) obligation: NodePath,
+    /// The node inside `statement` that establishes the fact, where the walk
+    /// names one there.
+    pub(crate) fact: Option<NodePath>,
+}
+
+/// [PAR-2] a fact an obligation in a counted loop's body uses that only
+/// another iteration establishes, such as the loop's written invariant.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct IterationReliance {
+    /// The obligation's node.
+    pub(crate) obligation: NodePath,
+    /// The node that states or establishes the fact, where the walk names
+    /// one inside the loop.
+    pub(crate) fact: Option<NodePath>,
+}
+
 /// Everything the parallel permission judgment reads of one function's
 /// analysis [PAR-1, PAR-2]: the discharged OP-4 and VIEW-2 outcomes it builds
-/// on, by node, and which planned pair range separations the flow proved.
+/// on, by node, which planned pair range separations the flow proved, and
+/// which earlier statements or other iterations those proofs rest on.
 /// It is drawn from the analysis's own outcomes once the walk ends, and a
 /// proof receipt keeps it whole, so permission reads the same evidence
 /// whether the analysis ran or a receipt stood for it [MOD-8].
@@ -487,6 +516,16 @@ pub(crate) struct PermissionEvidence {
     /// Whether the flow proved each of the function's planned permission
     /// separation queries, in the order the function plans them.
     pub(crate) separations: Vec<bool>,
+    /// For each statement of the body some of whose obligations rest on a
+    /// fact an earlier statement of its block establishes, by the
+    /// statement's node, the latest such statement.
+    pub(crate) members: BTreeMap<NodePath, Reliance>,
+    /// For each planned separation query, in plan order, the latest statement
+    /// before its first whose fact its proof rests on.
+    pub(crate) separation_reliance: Vec<Option<Reliance>>,
+    /// For each counted loop, by its `for_stmt` node, the first body
+    /// obligation that rests on a fact another iteration establishes.
+    pub(crate) iterations: BTreeMap<NodePath, IterationReliance>,
 }
 
 impl PermissionEvidence {
@@ -497,6 +536,7 @@ impl PermissionEvidence {
     ) -> Self {
         let mut evidence = Self {
             separations: separations.iter().map(|proof| proof.discharged).collect(),
+            separation_reliance: vec![None; separations.len()],
             ..Self::default()
         };
         for outcome in obligations.iter().filter(|outcome| outcome.discharged) {
