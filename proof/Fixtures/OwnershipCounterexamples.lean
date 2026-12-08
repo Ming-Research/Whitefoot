@@ -1203,11 +1203,16 @@ def wholeArgsApart (L : Lowered) : Bool :=
 #guard [fieldBeside, narrowRowDelegate].all fun c => refArgsApart cells c.low.pr c.low.prog && !wholeArgsApart c.low
 #guard wholeArgsApart delegatePair.low
 
-/-! ## Two displacing assignments in one node
+/-! ## Two displacing assignments, or two covering destructurings, in one node
 
 `ReleaseFixedPerEdge`. A node assigns over the live boxes `x` and `y` and
 leaves no scope; each assignment reads the value it displaces into a
-temporary, and the node's control releases the temporaries [WIN-4]. -/
+temporary, and the node's control releases the temporaries [WIN-4]. Another
+destructures `x` and `y`, of type `Outer`, each with `..` covering field 0,
+whose value goes into a temporary the control releases [OWN-13]. Every step
+realizes its node, and each node's scope exit releases one place twice: the
+temporaries were named by the kind and the field alone, so the second
+event's overwrote the first's, which no release reaches. -/
 
 /-- `x = box(3); y = box(4);` in one node, over live boxes. -/
 def twoDisplacements : Lowered :=
@@ -1227,9 +1232,26 @@ def releasedAt (L : Lowered) (pt : Pt) : List Place :=
   | some (_, _, .ok _ _ (.scopeExit _ rel _)) => rel.map (·.1)
   | _ => []
 
+/-- `let Outer { 1: a, .. } = move x; let Outer { 1: b, .. } = move y;` in
+one node. -/
+def twoCovers : Lowered :=
+  { prog := [{
+      locals := [("x", "Outer", .own), ("y", "Outer", .own), ("a", "u64", .own), ("b", "u64", .own)],
+      nodes := [
+        nd [.init "x" (.agg false 0 [lit (strct [u 1]), lit (u 2)])] [1],
+        nd [.init "y" (.agg false 0 [lit (strct [u 3]), lit (u 4)])] [2],
+        nd [.destructure (mv (B "x")) [("a", 1)] [0], .destructure (mv (B "y")) [("b", 1)] [0],
+          .scopeExit []] [3],
+        nd [.scopeExit [["x", "y", "a", "b"]]] [4],
+        nd [retStatus 0] []] }] }
+
 #guard premisesHold twoDisplacements
 #guard realizedThroughout (checkRun twoDisplacements)
-#eval expectEq "twoDisplacements' releases at its assignments' node" (releasedAt twoDisplacements (0, 2))
+#guard releasedAt twoDisplacements (0, 2) ==
   [Place.binding ([], 0) (tempName "old" 0), Place.binding ([], 0) (tempName "old" 0)]
+#guard premisesHold twoCovers
+#guard realizedThroughout (checkRun twoCovers)
+#guard releasedAt twoCovers (0, 2) ==
+  [Place.binding ([], 0) (tempName "cov" 0), Place.binding ([], 0) (tempName "cov" 0)]
 
 end OwnCounter
