@@ -359,8 +359,8 @@ rule DER-1
 rule DER-2
 rule DER-3
 pending CALL-6 L8
-pending PRF-1 L10
-pending PRF-2 L10
+rule PRF-1
+rule PRF-2
 rule INV-2
 outside INV-2 53e87809fe712882 Rejection: none. states no behavior of the machine
 
