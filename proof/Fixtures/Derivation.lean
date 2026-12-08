@@ -382,9 +382,10 @@ def nearByDef : Problem :=
 -- `e` is 3 or 4, and the two inputs' conditions `c <= 0` and `c >= 10` both
 -- fail, so the state has no valuation. The choice is the old version's read
 -- `o` that the read `r` of the written version 2 opens to where `i != p`.
--- Split first, the definition of `r` no longer names `o` where `i == p`; the
--- choice stays near there because `c` is one value with `e`, which a literal
--- names, and every order proves the obligation. Atoms: 0 the join's
+-- Split first, the definition of `r` has its case `i == p` among the
+-- literals; the choice stays near there because a definition names the
+-- values its cases name whether or not it is open, and every order proves
+-- the obligation. Atoms: 0 the join's
 -- selector, 1 `c`, 2 `e`, 3 `m`, 4 `n`, 5 `r`, 6 `i`, 7 `p`, 8 the written
 -- `w`, 9 an unconstrained `g`.
 def nearOrder : Problem :=
