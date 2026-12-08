@@ -272,32 +272,49 @@ def ExitsWalkTheirType (R : Realized C P Ty) : Prop :=
 
 end
 
-/-- Whether a program's graph leaves no owner to a return or to a control's
-write, which part L2's construct table owes: after a return's events every
-own-mode binding the judgment holds live is of a primitive type, whose values
-own no allocation and no handle, the construct table putting the scope exits
-before the return; and the binding a sharing writes its handle to, a call's
-destination and an update's target hold no owner when the control writes
-them: the binder is not live before the event or is of a primitive type, and
-an update's target is consumed by its first argument or is of a primitive
-type. -/
+/-- Whether each self-tail call of a program's bodies is followed by its
+transfer, which consumes the argument temporaries the call writes: in its node
+only scope exits come after it, the node has no backedge, and every node its
+step goes on at is the transfer alone. -/
+def tailCallsTransfer {Ty : Type} (prog : Program Ty) : Bool :=
+  prog.all fun b =>
+    b.nodes.all fun node =>
+      let isTail := fun (e : Ev Ty) =>
+        match e with
+        | .call _ _ _ _ true => true
+        | _ => false
+      match node.evs.findIdx? isTail with
+      | none => true
+      | some i =>
+        (node.evs.drop (i + 1)).all (fun e =>
+          match e with
+          | .scopeExit _ => true
+          | _ => false) &&
+          node.back.isNone && !node.succ.isEmpty &&
+          node.succ.all fun k =>
+            match (b.nodes[k]?).map (·.evs) with
+            | some [.transfer ..] => true
+            | _ => false
+
+/-- Whether a program's graph leaves no owner to a return, which part L2's
+construct table owes, putting the scope exits before the return: after a
+return's events every own-mode binding the judgment holds live is of a
+primitive type, whose values own no allocation and no handle; and every
+self-tail call is followed by its transfer (`tailCallsTransfer`), so that no
+argument temporary holds a value at a return. That a control's result lands
+on a place that owns nothing is the program's form (`resultsLandDead`), which
+the frame invariant reads too. -/
 def programReleasesOwners {Ty : Type} [DecidableEq Ty] (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool)
     (prog : Program Ty) : Bool :=
-  programEvsAll tc pr prog fun _ b c st e =>
-    let primitive := fun (x : String) =>
-      match b.decl? x with
-      | some (t, _) => tc.primitive t
-      | none => false
+  (programEvsAll tc pr prog fun _ b c st e =>
     match e with
     | .ret .. =>
       (evStep c st e).1.live.all fun x =>
         match b.decl? x with
         | some (t, .own) => tc.primitive t
         | _ => true
-    | .share x _ _ => !st.live.contains x || primitive x
-    | .call _ _ _ (some d) false => !st.live.contains d || primitive d
-    | .update p .. => targetConsumed c p || ((b.placeTy tc p).map tc.primitive).getD false
-    | _ => true
+    | _ => true) &&
+  tailCallsTransfer prog
 
 /-- STOR-3, line 1, and OWN-1: in a realized run each handle and each
 allocation an owned value holds is ended or freed once.
@@ -314,11 +331,13 @@ allocation an owned value holds is ended or freed once.
 Allocations have no identity in the machine, so that an allocation is freed
 once is read from the values that own it. Realization does not say which
 values a step writes, where a walk is applied after the row, or that a return
-or a control's write leaves no owner behind, so the statement takes three
-premises part L2's construct table owes: its rows keep the handles the store
-holds (`RowsKeepHandles`), its scope exits carry their types' walks
-(`ExitsWalkTheirType`), and its graphs leave no owner to a return or to a
-control's write (`programReleasesOwners`). -/
+leaves no owner behind, so the statement takes three premises part L2's
+construct table owes: its rows keep the handles the store holds
+(`RowsKeepHandles`), its scope exits carry their types' walks
+(`ExitsWalkTheirType`), and its graphs leave no owner to a return
+(`programReleasesOwners`). That no edge drops an owner and no control's write
+overwrites one is the program's form (`scopesClosed`, `resultsLandDead`), which
+`R.premises` carries. -/
 def ReleasedExactlyOnce : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P),
     R.premises m → RowsKeepHandles R → ExitsWalkTheirType R → programReleasesOwners R.tc R.pr R.prog = true →

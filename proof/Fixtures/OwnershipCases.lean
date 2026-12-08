@@ -972,7 +972,9 @@ def cases : List Case :=
 
 /-! ## The form of the cases' nodes -/
 
-/-- The cases whose nodes are not all formed (`programFormed`). -/
+/-- The cases whose programs are not of the construct table's form
+(`programFormed`): nodes formed, scopes that agree where edges meet, and
+results a control writes over places that own nothing. -/
 def unformed : List String :=
   (cases.filter fun c => !programFormed cells c.low.pr c.low.prog).map fun c => c.id.getD "probe"
 
@@ -1173,7 +1175,7 @@ def agreesAt (c : Case) (pt : Pt) (edit : ActId → Store → Store) : Bool :=
   match rootFrame m, c.low.prog[pt.1]? with
   | some (_, f), some b =>
     match ((analyzeBody cells (c.low.pr pt.1) b).pass.ins[pt.2]?).bind id with
-    | some a => f.point == pt && frameAgrees cells (valOf [] f.act) (edit f.act m.store) m.trace b f.act [] a
+    | some a => f.point == pt && frameAgrees cells (valOf [] f.act) (edit f.act m.store) m.trace b f.act [] [] a
     | none => false
   | _, _ => false
 
@@ -1189,6 +1191,13 @@ it does not. -/
 #guard agreesAt selfTransfer (1, 5) fun _ s => s
 #guard !agreesAt selfTransfer (1, 5) fun act s => s.setRoot (.binding act "$arg1") (some (.owned (u 5)))
 
+/- At the same point `spare`, which left scope at the node before, is dead:
+the frame still agrees with it rewritten to a `u64`, whose release does no
+work, and does not with it rewritten to a box, which only a live own-mode
+binding may own (`ownersLive`). -/
+#guard agreesAt selfTransfer (1, 5) fun act s => s.setRoot (.binding act "spare") (some (.owned (u 5)))
+#guard !agreesAt selfTransfer (1, 5) fun act s => s.setRoot (.binding act "spare") (some (.owned (boxed (u 5))))
+
 /- At the callee's entry in `disjointFields`, the frame agrees; with the
 caller's `object`, the target of `other`, which its row reaches, rewritten to
 a `u64`, which `Pair` does not take, it does not. -/
@@ -1200,7 +1209,7 @@ frames (`stackChecks`), in the machine's store with `edit` applied to it. -/
 def stackAt (c : Case) (pt : Pt) (edit : Store → Store) : List Finding :=
   let m := (checkRunUntil c.low (· == pt)).machine
   match m.strands with
-  | st :: _ => stackChecks c.low [] { m with store := edit m.store } st.frames [] none
+  | st :: _ => stackChecks c.low [] { m with store := edit m.store } st.frames [] [] none
   | [] => [("stackAt", "no strand")]
 
 /-- A store with the place `q` holding `v`, or the store where it cannot. -/
@@ -1223,6 +1232,17 @@ holds no value, pending: the strand's frames agree, and still agree with a
 value of another shape written at `o.0`, which the update's return
 overwrites; with one written at `o.1`, the frames of `bump` and `main`, which
 reach it, do not agree. -/
+/- While the callee of `taken = take(move c)` runs in `loopRestores`, `main`
+waits with `taken`, live at the node it resumes at, as the place the return
+writes: its frame agrees with a `u64` written there, and does not with a
+handle, which the return would overwrite (`ownersLive`). -/
+#eval expectEq "loopRestores's frames in the call's callee" (stackAt loopRestores (1, 0) id) []
+#eval expectEq "loopRestores's frames with `taken` holding a u64"
+  (stackAt loopRestores (1, 0) fun s => s.setRoot (.binding ([], 0) "taken") (some (.owned (u 5)))) []
+#eval expectEq "loopRestores's frames with `taken` holding a handle"
+  (stackAt loopRestores (1, 0) fun s => s.setRoot (.binding ([], 0) "taken") (some (.owned (.handle ([], 0)))))
+  [("FrameAgrees", "function 0 node 5")]
+
 #eval expectEq "updateThroughParam's frames in the update's callee" (stackAt updateThroughParam (2, 0) id) []
 #eval expectEq "updateThroughParam's frames with `o.0` rewritten"
   (stackAt updateThroughParam (2, 0) (putAt ⟨.binding ([], 0) "o", [0]⟩ (u 9))) []

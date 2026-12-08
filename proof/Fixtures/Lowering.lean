@@ -549,19 +549,20 @@ def premiseFindings (L : Lowered) (m : Machine Pt) (f : Frame Pt) (here : String
 
 /-- The frames of a strand, from `g` down, that do not agree with the
 analysis's state on entry to their node (`frameAgrees`): the running frame,
-and each frame waiting on a call, but at the places `holes` the frames above
-it write on their return; and each waiting frame that does not hold what the
-frame `above` it was passed (`argsHeld`). -/
-def stackChecks (L : Lowered) (vals : Vals) (m : Machine Pt) : List (Frame Pt) → List Place → Option (Frame Pt) →
-    List Finding
-  | [], _, _ => []
-  | g :: rest, holes, above =>
+but at the places `releasing` whose releases the strand owes, and each frame
+waiting on a call, but at the places `holes` the frames above it write on
+their return; and each waiting frame that does not hold what the frame
+`above` it was passed (`argsHeld`). -/
+def stackChecks (L : Lowered) (vals : Vals) (m : Machine Pt) :
+    List (Frame Pt) → List Place → List Place → Option (Frame Pt) → List Finding
+  | [], _, _, _ => []
+  | g :: rest, holes, releasing, above =>
     let here := s!"function {g.point.1} node {g.point.2}"
     let agrees : Bool :=
       match L.prog[g.point.1]? with
       | some b =>
         match ((analyzeBody cells (L.pr g.point.1) b).pass.ins[g.point.2]?).bind id with
-        | some a => frameAgrees cells (valOf vals g.act) m.store m.trace b g.act holes a
+        | some a => frameAgrees cells (valOf vals g.act) m.store m.trace b g.act holes releasing a
         | none => false
       | none => false
     let held : Bool :=
@@ -570,13 +571,16 @@ def stackChecks (L : Lowered) (vals : Vals) (m : Machine Pt) : List (Frame Pt) �
       | none => true
     (if agrees then [] else [("FrameAgrees", here)]) ++
       (if held then [] else [("FrameAgrees", s!"{here}: what it passed")]) ++
-      stackChecks L vals m rest (holes ++ g.dest.toList) (some g)
+      stackChecks L vals m rest (holes ++ g.dest.toList) [] (some g)
 
 /-- The checks at a frame about to take a step: that it realizes its node
 (a step that makes its node's accesses and control and does not realize it
 is reported with what it leaves), that it meets the step premises of
 `ReleasedExactlyOnce` (`premiseFindings`), that the strand's frames agree with the
-analysis (`FramesAgree`, `stackChecks`), and the conclusions of `ConsumedNotReused`, `ValidReferenceExists`,
+analysis (`FramesAgree`, `stackChecks`), that after its row's events the
+frame agrees with the state after its node, but at the place its control
+writes later and the places it releases (`RowEventsAgree`'s conclusion), and
+the conclusions of `ConsumedNotReused`, `ValidReferenceExists`,
 `StaticValidityIsRefValid`, `NoHoleObserved` and the owners
 `ReleasedExactlyOnce` says no step loses there. -/
 def frameChecks (L : Lowered) (vals : Vals) (m : Machine Pt) (st : Strand Pt) (f : Frame Pt) : List Finding :=
@@ -593,9 +597,17 @@ def frameChecks (L : Lowered) (vals : Vals) (m : Machine Pt) (st : Strand Pt) (f
       | some (c, st0, node), .ok store evs ctl =>
         stepActs c fn L.prog (fun p => some p) (valOf vals f.act) m.store f.act st0 node store evs ctl
       | _, _ => false
+    let afterRow : List Finding :=
+      match res, (an.pass.outs[j]?).bind id with
+      | .ok store evs ctl, some o =>
+        if frameAgrees cells (valOf vals f.act) store (m.afterRow st.id store evs).trace b f.act
+            ctl.pendingDest.toList ctl.releasedPlaces o then []
+        else [("RowEventsAgree", here)]
+      | _, _ => []
     let r1 : List Finding :=
       (if realized then [] else [("realizes", if acts then s!"{here}: what it leaves" else here)]) ++
-        lostOwners f.act here res ++ premiseFindings L m f here res ++ stackChecks L vals m st.frames [] none
+        lostOwners f.act here res ++ premiseFindings L m f here res ++
+        stackChecks L vals m st.frames [] (pendingPlaces st.pending) none ++ afterRow
     match (an.pass.ins[j]?).bind id with
     | none => r1
     | some a =>
@@ -620,11 +632,15 @@ def frameChecks (L : Lowered) (vals : Vals) (m : Machine Pt) (st : Strand Pt) (f
         | _ => []
       r1 ++ live ++ refs ++ holes
 
-/-- The checks of every frame of a machine about to take a row step. -/
+/-- The checks of every frame of a machine about to take a row step, and of
+the frames of every strand about to take a step it owes, the running frame
+but at the places of the releases it owes (`stackChecks`). -/
 def machineChecks (L : Lowered) (vals : Vals) (m : Machine Pt) : List Finding :=
   m.strands.flatMap fun st =>
     match st.mode, st.pending, st.frames with
     | .run, [], f :: _ => if st.completed then [] else frameChecks L vals m st f
+    | .run, _ :: _, _ :: _ =>
+      if st.completed then [] else stackChecks L vals m st.frames [] (pendingPlaces st.pending) none
     | _, _, _ => []
 
 /-- The symbols every frame about to take a row step reads now. -/
