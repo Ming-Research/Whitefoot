@@ -1,6 +1,6 @@
 # Derivation
 
-The new checker's one derivation over the state's values: the obligations it judges beside the active checker, and the bounds it records at joins.
+The new checker's one derivation over the state's values: the obligations it judges beside the active checker, the bounds it records at joins, and its shortcut.
 
 ### decision new-derivation-judges-what-needs-no-fact-source
 The new derivation runs only in the compiler's tests, judging local invariants and postconditions at returns beside the active checker; call requirements are not posed.
@@ -19,3 +19,7 @@ The new derivation's join leaves out an input its basis refutes, reads another j
 The new derivation's join takes an arm form from each comparison over fork values that a remaining input states and the fork's state does not hold.
 - replaced: taking no arm form from a fact every input holds was on main; the owner changed it, because the draft words the owner's choice as a fact the fork's state lacks, so a comparison each input newly states gives the tighter bound its inputs derive.
 - rejected: an agent proposed arm forms from every comparison an input states, as STATE-4 read, with faster growth allowed; the owner rejected it, because q-guarded's solver calls grew 5.1 times per doubling, past the 5 allowed (data: `research/investigations/one-derivation-on-values/RESULTS.md`).
+
+### decision the-derivation-first-decides-what-connects-to-the-goal
+The new derivation first runs its own decision on the given literals connected to the goal, within the ceilings, and answers only proved from it; a setting turns it off.
+- rejected: an agent proposed porting ENT-6's AUTO and MSR-4's steps to values as written; the owner rejected it, because a second linear prover proves part of what the theory step does, with twice the code and one more Lean ground (data: `research/investigations/derivation-shortcuts/RESULTS.md`).

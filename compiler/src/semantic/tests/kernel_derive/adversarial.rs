@@ -7,7 +7,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::semantic::kernel::derive::Outcome;
+use crate::semantic::kernel::derive::{Outcome, Shortcuts};
 use crate::semantic::kernel::derive::join::bounds;
 use crate::semantic::kernel::derive::number::Num;
 use crate::semantic::kernel::relation::{Atom, CompareOp, Exact, Relation, Sum, Written, compare};
@@ -312,7 +312,7 @@ fn a_join_s_bounds_and_carried_forms_hold_where_its_place_moves() {
 fn outcomes(items: &str) -> BTreeMap<String, Outcome> {
     let (kept, records) = checked(items, "probe");
     let mut state = kept.state().expect("the state forms");
-    walk(&kept.form, &kept.function, &records, &mut state)
+    walk(&kept.form, &kept.function, &records, &mut state, Shortcuts::On)
         .invariants
         .into_iter()
         .collect()

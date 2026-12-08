@@ -221,6 +221,12 @@ the work-branch and merge boundary.
 - [The join rule's revision and its cost on long chains](investigations/join-carry-cost/README.md):
   [STATE-4]'s four changes from #783, measured one at a time on five chains
   of joins, the derivation study's probes and new witnesses, and the corpus.
+- [Shortcuts of the one derivation](investigations/derivation-shortcuts/README.md):
+  what the difference closure, AUTO and MSR-4 are once facts are about
+  values, whether the one derivation proves what each proves, where the
+  derivation's time goes per obligation over the corpus and `tests/programs`
+  with stand-in facts, and what cheaper procedures prove of the same
+  problems.
 
 Open research questions and evidence links are in [ideas](../docs/ideas.md);
 known compiler defects and implementation costs are on the
