@@ -176,7 +176,7 @@ them the formation still runs only while a test records.
 
 ### What each refusal is
 
-Each of the 33 `Failure::refused` sites of `compiler/src/semantic/kernel/relation/form.rs`
+Each of the 32 `Failure::refused` sites of `compiler/src/semantic/kernel/relation/form.rs`
 returns one of twelve reasons (`Refusal`), and every reason cites [REL-5]
 with the condition below, read against `spec/next/kernel-spec.md`. The three
 reasons of 2026-12-06 split: `NonAffine` is `Product`, `Unbound` is
@@ -195,7 +195,7 @@ are REL-5's own conditions.
 
 | Reason | Sites | REL-5 condition | The form | Rules before REL-5 that reject it |
 | --- | --- | --- | --- | --- |
-| `Product` | 2 | 1 | a product of two factors neither of which is a constant expression, a const generic counting as a constant [REL-2] | none |
+| `Product` | 1 | 1 | a product of two factors neither of which is a constant expression, a const generic counting as a constant [REL-2] | none |
 | `NotAValue` | 6 | 1 | a call, a constructor, a borrow, a `move`, a literal of no number type, a truth value as an operand, or a row whose domain does not hold for every operand (note 9) | TYPE-5 condition 4 (an expression of another type than its position fixes); TYPE-7 condition 2 (a borrow or use of a complete run) |
 | `NotAnInteger` | 2 | 1 | a non-integer operand of `+`, `-`, `*`, a range endpoint or an ordering | TYPE-5 condition 4 |
 | `NotARelation` | 1 | 1 | a clause whose value states no atom | none: the draft's OP-5 judges branch conditions, and REL-2 states no rejection |
