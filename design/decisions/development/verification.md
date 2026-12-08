@@ -245,3 +245,7 @@ The paired performance comparison is the measurement compute-regression, named t
 ### decision emitted-llvm-is-verified-explicitly
 The backend tests of indexed marks and fields run the host clang's LLVM verifier on their emitted modules through one shared helper, not only the link.
 - rejected: an agent proposed dropping the explicit verifier calls and relying on clang rejecting invalid IR when it builds the executable; the owner rejected it, because that coverage depends on how the host clang was built and its message is cut from the CI result.
+
+### decision proof-build-cache-is-saved-only-on-main
+The Lean models' build restores a cache that only main's runs of proof.yml save, and its stage is timed as proof-build-cached when one was restored, proof-build when not.
+- rejected: an agent proposed one budget row for cold and cached builds, recomputed from all runs; the owner rejected it, because cold runs stay in the sample, the budget stays near 115 s and the speed-up does not tighten it (data: `research/investigations/test-economy/proof-build-cache.md`).
