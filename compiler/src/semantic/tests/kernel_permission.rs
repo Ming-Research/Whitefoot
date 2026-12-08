@@ -443,7 +443,7 @@ fn a_read_whose_value_another_cell_accumulates_is_not_an_accumulation_of_its_own
     );
 }
 
-const CALLED_APART: &str = "fn reduce() -> result: u8 pure {\n  let filters = array_filled::<u8, 4>(value: 16_u8);\n  for (\n    row in 0_u64..4_u64,\n    apart(i, j) {\n    }\n  ) {\n    mark(flags: &filters, bits: 3_u8);\n  }\n  return filters[0_u64];\n}\n";
+const CALLED_APART: &str = "\nfn reduce() -> result: u8 pure {\n  let filters = array_filled::<u8, 4>(value: 16_u8);\n  for (\n    row in 0_u64..4_u64,\n    apart(i, j) {\n    }\n  ) {\n    mark(flags: &filters, bits: 3_u8);\n  }\n  return filters[0_u64];\n}\n";
 
 /// [PAR-3, PAR-2] a certificate's obligation counts a pair as accumulating
 /// only where the reads and writes of its accumulation lie in the loop body
