@@ -64,7 +64,7 @@ def rangePathEnds : InvEv Place Root → Place → Bool
 /-- The event of REF-2 a trace event is, if any: a write, a consumption, a
 release's consumption included, roots leaving scope, or a window-selection
 invalidation, which `opInv` gives [OP-10]; part L5 states which window
-operations make one and what they reach. -/
+operations make one and what they reach (`WinOp.invalidation`). -/
 def invEvOf (opInv : Event → Option (Place → Bool)) (e : Event) : Option (InvEv Place Root) :=
   match e.kind with
   | .access a =>
@@ -108,8 +108,9 @@ def refValidWith (opInv : Event → Option (Place → Bool)) (h : History) (r : 
       | none => true
 
 /-- The relation language's `refValid`: the validity of the reference a root
-holds, with the window-selection invalidations of [OP-10] that part L5 gives;
-until it does, none. -/
+holds, with the window-selection invalidations of [OP-10]: none until the
+trace records a window row's application, which the construct applying it
+makes (part L2) and from which `opInv` reads part L5's `WinOp.invalidation`. -/
 def refValid (h : History) (r : Root) : Bool := refValidWith (fun _ => none) h r
 
 /-- A relation setting whose execution so far is this part's recorded trace,
