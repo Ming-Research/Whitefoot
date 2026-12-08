@@ -100,14 +100,34 @@ fn a_counted_reduction_while_a_bound_spawn_is_pending_compiles_in_every_mode() {
 }
 
 /// The places a bound spawn's binding enters a split's scope, beyond the
-/// witness above: a spawn in an `if` block, two spawns in sequence, a split
-/// nested in another counted loop, a binding nothing reads, which is awaited
-/// at its block's end, and a spawn whose result owns a `Box`.
+/// witness above: a spawn in an `if` block, a split nested in another
+/// counted loop, a binding nothing reads, which is awaited at its block's
+/// end, and a spawn whose result owns a `Box`.
 #[test]
-fn split_loops_beside_bound_spawns_in_blocks_sequences_nests_and_owned_results_compile_in_every_mode() {
+fn split_loops_beside_bound_spawns_in_blocks_nests_and_owned_results_compile_in_every_mode() {
     compiles_in_every_mode(
         "pending_spawn_scopes.wf",
         include_bytes!("lowering_corners/pending_spawn_scopes.wf"),
+    );
+}
+
+/// Two bound spawns in sequence, each pending at its own split loop, the
+/// second started from the first's result.
+#[test]
+fn two_split_loops_each_beside_a_pending_spawn_in_sequence_compile_in_every_mode() {
+    compiles_in_every_mode(
+        "pending_spawn_sequence.wf",
+        include_bytes!("lowering_corners/pending_spawn_sequence.wf"),
+    );
+}
+
+/// A split loop followed by a spawn, with no spawn pending at the loop:
+/// the program its synthesized functions are numbered in.
+#[test]
+fn a_split_loop_followed_by_a_spawn_compiles_in_every_mode() {
+    compiles_in_every_mode(
+        "split_then_spawn.wf",
+        include_bytes!("lowering_corners/split_then_spawn.wf"),
     );
 }
 
