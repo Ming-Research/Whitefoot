@@ -357,17 +357,20 @@ def StepR.selectsElems : StepR Ty → Bool
   | .range .. | .page .. | .segment .. | .segAll _ | .part .. => true
   | _ => false
 
+/-- One step of `levelsOf`, from the depth so far and whether the step before
+selected elements. -/
+def levelStep (acc : Nat × Bool) : StepR Ty → Nat × Bool
+  | .deref => acc
+  | .index .. => if acc.2 then (acc.1, false) else (acc.1 + 1, false)
+  | .range .. => if acc.2 then (acc.1, true) else (acc.1 + 1, true)
+  | x => (acc.1 + 1, x.selectsElems)
+
 /-- The depth below its root that steps reach in storage, the depth
 `concretize` selects at: each step goes one level down, except a referent
 step, which goes none, and an index or a range step among the elements a step
 before it selected, which selects among them at their level. -/
 def levelsOf (s : List (StepR Ty)) : Nat :=
-  (s.foldl (fun (acc : Nat × Bool) x =>
-    match x with
-    | .deref => acc
-    | .index .. => if acc.2 then (acc.1, false) else (acc.1 + 1, false)
-    | .range .. => if acc.2 then (acc.1, true) else (acc.1 + 1, true)
-    | _ => (acc.1 + 1, x.selectsElems)) (0, false)).1
+  (s.foldl levelStep (0, false)).1
 
 /-- The longest prefix of steps no deeper than `n` levels (`levelsOf`): the
 place at that depth, or the elements it selects there. -/

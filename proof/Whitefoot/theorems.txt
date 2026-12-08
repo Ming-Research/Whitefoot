@@ -105,9 +105,9 @@ LayoutDecides L3 open
 # #815 OwnProofs/Overlap.lean
 OverlapSound L4 open
 SameOrDisjointSound L4 open
-CoverSound L4 open
-ContentWriteKeepsValidity L4 open
-WindowPartsSound L4 open
+CoverSound L4 proved coverSound
+ContentWriteKeepsValidity L4 proved contentWriteKeepsValidity
+WindowPartsSound L4 proved windowPartsSound
 
 # #816 OwnProofs/Static.lean
 HeaderSummaryConverges L4 open
