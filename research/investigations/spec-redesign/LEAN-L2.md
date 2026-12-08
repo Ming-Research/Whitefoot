@@ -102,6 +102,7 @@ Each class `lake exe syntax` found, on the overlay of the day:
 | a tab rejected as FORM-8's control byte, the ledger citing FORM-2 | 1 | the ledger: `x-form-form2-tab-indent` targets FORM-8, which FORM-2's first line merges into |
 | a std::snapshot capture rejected by HOLD-1, which retires whole | 4 | the ledger: removed, `capability-retired`, as T8-HANDOFFS proposed; `t3.jsonl` of the T3 ledger (PR661) holds these four, and this work's 19 rows of the held clauses (the owner's answer retired-syntax-ledger) beside them, as its record `T3-TARGETS.md` section 8 expects |
 | a contract definition `a *wrap 3_u64`, which no relation derives | 1 | the ledger: `x-base64-rfc-vectors-run` is replaced by a copy writing the exact product, which the draft front end accepts |
+| a contract definition `x / 2_u64`, which no relation derives, while the T3 ledger (PR661) targeted REL-5 | 1 | the ledger: `fn8-neg-requires-partial-op` targets REL-1, a destination of the FN-8 it cites |
 | a reserved name as a binder or field, TYPE-6's under OP-7 | 3 | ready lines below |
 | a bare value as a range guard, or a call as a range endpoint, REL-5's | 5 | ready lines below |
 | a certificate step chapter 11 retires (a decimal multiplicity, a bare name or a multiplied name), which `proof_use` does not derive | 30 | waiting for the switch: `CHAPTER-11.md` lists them among the sources that change with it |
@@ -117,8 +118,10 @@ reach yet: the ledger test reached FORM-3, GRAM-5 and GRAM-9 on them (fast run 4
 The ledger holds an entry only where the draft front end reaches its target,
 so their lines wait here, and `proof/Whitefoot/waiting.txt` lists the cases
 with the rule the draft's text cites, which `lake exe syntax` compares them
-with. The retired steps' 30 cases are listed there with GRAM-4, the rule of
-`proof_use`, until their sources change at the switch.
+with. The retired steps' cases are listed there with GRAM-4, the rule of
+`proof_use`, until their sources change at the switch: 21 of them, since the
+T3 ledger (PR661) removed nine `prf1-*` cases, each replaced by a case that
+writes the comparison step, which the draft front end derives.
 
 ### Ready lines
 
