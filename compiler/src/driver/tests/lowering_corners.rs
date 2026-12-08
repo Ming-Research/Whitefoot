@@ -85,9 +85,12 @@ fn reductions_beside_pending_spawns_and_atomic_statements_and_stepped_byte_walks
     compiles_in_every_mode("mixed.wf", include_bytes!("lowering_corners/mixed.wf"));
 }
 
-/// The smallest witness of the program above that stops: one counted loop
+/// The smallest witness of the program above that stopped: one counted loop
 /// a `--par` lowering may split, while a bound spawn whose binding is read
-/// only after the loop is still pending.
+/// only after the loop is still pending, so the split captures no binding
+/// for it. Beside it, a loop that reads the binding, so the context is
+/// awaited before the loop and the binding is captured, and a guarded call
+/// and two independent calls while a bound spawn is pending.
 #[test]
 fn a_counted_reduction_while_a_bound_spawn_is_pending_compiles_in_every_mode() {
     compiles_in_every_mode(
