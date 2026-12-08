@@ -3,15 +3,20 @@ import Whitefoot.Constants
 /-!
 # The judgments of TYPE-9, MSR-1 and CONST-2
 
-Each judgment takes the facts of a program it reads and gives a verdict:
-acceptance, or the rejection the rule states at its site, in its stage of
-DIAG-4. `Chapter6.lean` derives those facts from the record view: the places
-a function's type and const parameters take in its signature and typed body
-[FN-2], and the consts a lexical lookup sees [TYPE-6]; it runs each
-judgment over each module of a program.
+Each judgment takes the facts of a program it reads as data and gives a
+verdict: acceptance, or the rejection the rule states at its site. The facts
+the rules that are not modeled yet would give (the places a function's
+type parameter takes in its signature and body [FN-2], the consts a lexical
+lookup sees [TYPE-6]) are inputs here; #764 models those rules.
 -/
 
 namespace Kernel
+
+/-- The stage a condition is judged in [DIAG-4]. -/
+inductive Stage where
+  | resolution
+  | semantic
+  deriving DecidableEq, Repr
 
 /-- The condition of CONST-2 that fails, the payload of its rejection. -/
 inductive ConstFailure where
@@ -39,7 +44,7 @@ it. -/
 inductive Payload where
   /-- TYPE-9: the type, the place it would take and the places its Placement
   cell admits. -/
-  | placement (ty : Ty) (place : ValuePlace) (admitted : List ValuePlace)
+  | placement (ty : Ty) (place : Site) (admitted : List Site)
   /-- MSR-1: the measure. -/
   | measure (name : String)
   /-- CONST-2: the condition that fails. -/
@@ -70,7 +75,7 @@ payload and the repair it carries, if any; or no verdict, where the program
 uses what the model does not hold yet. -/
 inductive Verdict where
   | accept
-  | reject (rule : String) (stage : Modules.Stage) (site : String) (payload : Payload) (repair : Option Repair)
+  | reject (rule : String) (stage : Stage) (site : String) (payload : Payload) (repair : Option Repair)
   | outside (why : String)
   deriving Repr
 
@@ -93,7 +98,7 @@ def firstReject : List Verdict → Verdict
 /-! ## TYPE-9 -/
 
 /-- Each place's index, below `siteCount`. -/
-def ValuePlace.idx : ValuePlace → Nat
+def Site.idx : Site → Nat
   | .binding => 0 | .valueParam => 1 | .result => 2 | .field => 3 | .payloadField => 4
   | .element => 5 | .entry => 6 | .cellContent => 7 | .sharedState => 8 | .frozenValue => 9
   | .exchangeOperand => 10 | .constItem => 11
@@ -102,7 +107,7 @@ def ValuePlace.idx : ValuePlace → Nat
 def siteCount : Nat := 12
 
 /-- Every place, in index order. -/
-def ValuePlace.all : List ValuePlace :=
+def Site.all : List Site :=
   [.binding, .valueParam, .result, .field, .payloadField, .element, .entry, .cellContent,
     .sharedState, .frozenValue, .exchangeOperand, .constItem]
 
@@ -114,25 +119,25 @@ type at the content of a cell, a shared object's state type at its state, and
 a frozen object's value type at its value, as the Parts cell gives them. A
 form of constant capacity zero takes its element type at an element all the
 same. A type parameter's places are its argument's, in each instance. -/
-def placeStepTys (inv : Inventory) (t : Ty) : List (Ty × ValuePlace) :=
+def placeStepTys (inv : Inventory) (t : Ty) : List (Ty × Site) :=
   match t with
   | .named _ ts cs =>
     match (rowOf inv t).parts with
-    | .fieldsOwned => (declFieldTys inv t ts cs).map (·, ValuePlace.field)
-    | .payloadFieldsOwned => (declFieldTys inv t ts cs).map (·, ValuePlace.payloadField)
-    | .elementsOwned => (ts.take 1).map (·, ValuePlace.element)
-    | .contentOwned => (ts.take 1).map (·, ValuePlace.cellContent)
-    | .entriesOwned | .entriesReached => (ts.take 1).map fun v => (Ty.option v, ValuePlace.entry)
-    | .stateReached => (ts.take 1).map (·, ValuePlace.sharedState)
-    | .valueReached => (ts.take 1).map (·, ValuePlace.frozenValue)
+    | .fieldsOwned => (declFieldTys inv t ts cs).map (·, Site.field)
+    | .payloadFieldsOwned => (declFieldTys inv t ts cs).map (·, Site.payloadField)
+    | .elementsOwned => (ts.take 1).map (·, Site.element)
+    | .contentOwned => (ts.take 1).map (·, Site.cellContent)
+    | .entriesOwned | .entriesReached => (ts.take 1).map fun v => (Ty.option v, Site.entry)
+    | .stateReached => (ts.take 1).map (·, Site.sharedState)
+    | .valueReached => (ts.take 1).map (·, Site.frozenValue)
     | _ => []
   | _ => []
 
 /-- A type at a place reachable from a type at a place by steps of
 `placeStepTys`. -/
-inductive PlaceReach (inv : Inventory) : Ty → ValuePlace → Ty → ValuePlace → Prop where
-  | refl (t : Ty) (s : ValuePlace) : PlaceReach inv t s t s
-  | step (t : Ty) (s : ValuePlace) (u : Ty) (s' : ValuePlace) (w : Ty) (s'' : ValuePlace) :
+inductive PlaceReach (inv : Inventory) : Ty → Site → Ty → Site → Prop where
+  | refl (t : Ty) (s : Site) : PlaceReach inv t s t s
+  | step (t : Ty) (s : Site) (u : Ty) (s' : Site) (w : Ty) (s'' : Site) :
       (u, s') ∈ placeStepTys inv t → PlaceReach inv u s' w s'' → PlaceReach inv t s w s''
 
 -- spec TYPE-9 94b345fbf75e3f0b
@@ -141,14 +146,14 @@ each type below it takes the place its step gives, its row admitting that
 place. A type argument is judged at its instance: the instance's type is the
 form with its arguments substituted, so each argument takes the places its
 parameter takes in the declaration's fields. -/
-def PlacementHolds (inv : Inventory) (t : Ty) (s : ValuePlace) : Prop :=
+def PlacementHolds (inv : Inventory) (t : Ty) (s : Site) : Prop :=
   ∀ u s', PlaceReach inv t s u s' → (rowOf inv u).placement.admits s' = true
 
 /-- What a type at a place reaches of TYPE-9: a type at or below it whose
 Placement cell refuses the place it takes, with that place, and which pairs of
 a type parameter and a place (`k * siteCount + idx`) it reaches. -/
 structure PlaceSum where
-  refused : Option (Ty × ValuePlace) := none
+  refused : Option (Ty × Site) := none
   needs : List Nat := []
   deriving BEq, Repr
 
@@ -164,7 +169,7 @@ def PlaceTable.get (S : PlaceTable) (k : DeclId × Cap) : PlaceSum :=
 
 /-- A type's summary at a place where its own row decides it: the type itself
 where its Placement cell refuses the place. -/
-def ownPlaceSum (inv : Inventory) (t : Ty) (s : ValuePlace) : PlaceSum :=
+def ownPlaceSum (inv : Inventory) (t : Ty) (s : Site) : PlaceSum :=
   if (rowOf inv t).placement.admits s then {} else { refused := some (t, s) }
 
 mutual
@@ -173,18 +178,18 @@ refused type is the type itself where its row refuses the place; else the one
 its declaration's summary names, read at its arguments; else the first its
 arguments give at a pair of a parameter and a place the declaration reaches. -/
 def placeSums (inv : Inventory) (S : PlaceTable) : Ty → List PlaceSum
-  | .param k => ValuePlace.all.map fun s => ({ needs := [k * siteCount + s.idx] } : PlaceSum)
+  | .param k => Site.all.map fun s => ({ needs := [k * siteCount + s.idx] } : PlaceSum)
   | .named d ts cs =>
     let args := placeSumsList inv S ts
     let inner := S.get (d, capOf cs)
     let below := inner.needs.foldl
       (fun (acc : PlaceSum) n => acc.join ((args.getD (n / siteCount) []).getD (n % siteCount) {}))
       ({ refused := inner.refused.map fun (u, s') => (u.subst ts cs, s') } : PlaceSum)
-    ValuePlace.all.map fun s => (ownPlaceSum inv (.named d ts cs) s).join below
-  | .int b s => ValuePlace.all.map (ownPlaceSum inv (.int b s))
-  | .float b => ValuePlace.all.map (ownPlaceSum inv (.float b))
-  | .unit => ValuePlace.all.map (ownPlaceSum inv .unit)
-  | .run q e => ValuePlace.all.map (ownPlaceSum inv (.run q e))
+    Site.all.map fun s => (ownPlaceSum inv (.named d ts cs) s).join below
+  | .int b s => Site.all.map (ownPlaceSum inv (.int b s))
+  | .float b => Site.all.map (ownPlaceSum inv (.float b))
+  | .unit => Site.all.map (ownPlaceSum inv .unit)
+  | .run q e => Site.all.map (ownPlaceSum inv (.run q e))
 
 /-- `placeSums` over a list, in order. -/
 def placeSumsList (inv : Inventory) (S : PlaceTable) : List Ty → List (List PlaceSum)
@@ -208,11 +213,11 @@ def placeSummaries (inv : Inventory) : PlaceTable :=
   iterateRounds (placeRound inv) (roundBoundBy inv siteCount) ((keys inv).map fun k => (k, ({} : PlaceSum)))
 
 /-- A type's summary at a place, under the placement summaries. -/
-def placeSumAt (inv : Inventory) (t : Ty) (s : ValuePlace) : PlaceSum :=
+def placeSumAt (inv : Inventory) (t : Ty) (s : Site) : PlaceSum :=
   (placeSums inv (placeSummaries inv) t).getD s.idx {}
 
 /-- Whether a value of a type may take a place: `PlacementHolds`, computed. -/
-def decidePlacement (inv : Inventory) (t : Ty) (s : ValuePlace) : Bool :=
+def decidePlacement (inv : Inventory) (t : Ty) (s : Site) : Bool :=
   (placeSumAt inv t s).refused.isNone
 
 -- spec TYPE-9 5cc920af2ad11b35
@@ -237,16 +242,16 @@ inductive Type9At where
 refusal is reported. -/
 structure PlaceQuestion where
   placed : Placed
-  site : ValuePlace
+  site : Site
   at_ : Type9At
   deriving Repr
 
 /-- The places a function's signature and body give values of types written
-with its type and const parameters, which its signature and typed body give
-(`fnPlaces` in `Chapter6.lean`). A type argument takes, in each instance,
-every place its parameter takes in the instantiated declaration, so these
-types are read at the instance's arguments (`instQuestions`). -/
-abbrev FnPlaces := List (Ty × ValuePlace)
+with its type and const parameters: an input standing for FN-2 until #764
+models it. A type argument takes, in each instance, every place its parameter
+takes in the instantiated declaration, so these types are read at the
+instance's arguments (`instQuestions`). -/
+abbrev FnPlaces := List (Ty × Site)
 
 /-- The questions of an instance of a function: each of its places read at the
 instance's type arguments `args` and const arguments `cargs`, reported at a
@@ -267,7 +272,7 @@ def declQuestions (own : List (String × Decl)) : List PlaceQuestion :=
 /-- The question a move asks: the moved value takes the place it moves to,
 reported at the consumed place. A value whose type takes only the content of
 a cell is refused there, as no move's destination is a cell's content. -/
-def moveQuestion (t : Ty) (dest : ValuePlace) : PlaceQuestion := ⟨.value t, dest, .consumed⟩
+def moveQuestion (t : Ty) (dest : Site) : PlaceQuestion := ⟨.value t, dest, .consumed⟩
 
 /-- The text of a TYPE-9 site. -/
 def Type9At.text : Type9At → String
@@ -289,7 +294,7 @@ def judgeType9 (inv : Inventory) (qs : List PlaceQuestion) : Verdict :=
       | none => .accept
       | some (u, s) =>
         .reject "TYPE-9" .semantic q.at_.text
-          (.placement u s (ValuePlace.all.filter (rowOf inv u).placement.admits)) (some .given))
+          (.placement u s (Site.all.filter (rowOf inv u).placement.admits)) (some .given))
 
 /-! ## OP-16 -/
 
@@ -325,11 +330,10 @@ def judgeMsr1Borrow (inv : Inventory) (t : Ty) (name : String) : Verdict :=
 
 /-- What CONST-2 judges of a module: its const items in item order, what its
 lookups find beyond them, and the const items a target or an argument writes.
-What a lookup finds is TYPE-6's (`constProgramOf` in `Chapter6.lean`): the
-consts of other modules visible to the module's lookups, each with its type
-and value; the consts not visible there, each with its spelling and origin;
-and the visible declarations of other classes, each with its spelling and
-class. -/
+What a lookup finds is TYPE-6's, an input until #764 models it: the consts of
+other modules visible to the module's lookups, each with its type and value;
+the consts not visible there, each with its spelling and origin; and the
+visible declarations of other classes, each with its spelling and class. -/
 structure ConstProgram where
   items : List ConstItem
   visible : ConstEnv := []

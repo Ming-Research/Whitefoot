@@ -58,7 +58,7 @@ parameter takes in the declaration's fields: where the generic form reaches
 its parameter `k` at a place, the instance reaches its `k`-th argument at that
 place. -/
 def PlacementHoldsInInstances : Prop :=
-  ∀ (own : List (String × Decl)) (d : DeclId) (σ : List Ty) (cs : List CArg) (s s' : ValuePlace) (k : Nat),
+  ∀ (own : List (String × Decl)) (d : DeclId) (σ : List Ty) (cs : List CArg) (s s' : Site) (k : Nat),
     (Inventory.of own).WellFormed → (Inventory.of own).Applies (.named d σ cs) → k < σ.length →
     PlaceReach (Inventory.of own) (.named d ((List.range σ.length).map Ty.param) cs) s (.param k) s' →
     PlaceReach (Inventory.of own) (.named d σ cs) s (σ.getD k .unit) s'
@@ -152,13 +152,13 @@ its `needs`. -/
 def PlacementDecides : Prop :=
   ∀ own : List (String × Decl), let inv := Inventory.of own
     inv.WellFormed → placeRound inv (placeSummaries inv) = placeSummaries inv ∧
-      ∀ (t : Ty) (s : ValuePlace), inv.Applies t → (decidePlacement inv t s = true ↔ PlacementHolds inv t s)
+      ∀ (t : Ty) (s : Site), inv.Applies t → (decidePlacement inv t s = true ↔ PlacementHolds inv t s)
 
 /-- TYPE-9's payload: the type a rejection names is one at or below the
 question's type, at the place it would take there, and its Placement cell
 refuses that place. -/
 def PlaceFaultReached : Prop :=
-  ∀ (own : List (String × Decl)) (t u : Ty) (s s' : ValuePlace), let inv := Inventory.of own
+  ∀ (own : List (String × Decl)) (t u : Ty) (s s' : Site), let inv := Inventory.of own
     inv.WellFormed → inv.Applies t → (placeSumAt inv t s).refused = some (u, s') →
       PlaceReach inv t s u s' ∧ (rowOf inv u).placement.admits s' = false
 

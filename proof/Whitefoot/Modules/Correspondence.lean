@@ -96,21 +96,6 @@ def Clause.toks : Clause → List STok
   | .ensures e => e
   | .define _ e => e
 
-/-- A function signature's tokens as MOD-15 compares them: each parameter's
-name, kind and type, each result's, the effect row, whether it waits, and
-its contract clauses. -/
-def FnSigW.toks (gens : List String) (s : FnSigW) : List STok :=
-  let param (x : Param) : List STok := .lit x.name :: .lit x.kind :: x.ty.toks gens
-  s.params.flatMap param ++ [.lit "->"] ++ s.results.flatMap param ++ s.row ++
-    (if s.waits then [.lit "waits"] else []) ++ s.clauses.flatMap Clause.toks
-
-/-- A generic parameter's tokens beside its kind: its bound as written, a
-const parameter's type, a function parameter's signature, or a group
-introduction's interface and binders. -/
-def Generic.toks (gens : List String) (g : Generic) : List STok :=
-  g.bound.toList.map STok.lit ++ g.ty.toks gens ++ (g.fnSig.map (·.toks gens)).getD [] ++
-    g.group.toList.map STok.path ++ g.binders.map STok.binder
-
 def binderNames (ts : List STok) : List String :=
   ts.filterMap fun
     | .binder b => some b
@@ -125,7 +110,7 @@ stay as written; `doc` is not compared, a definition whose expression is
 one atom is erased sharing, each use of it the atom, and a compound
 definition stays at its position. -/
 def normalize (res : Path → String) (s : Sig) : NSig :=
-  let gens := genericBinders s.generics
+  let gens := s.generics.map (·.name)
   let named := (s.params ++ s.results).map (·.name)
   let atoms : List (String × STok) := s.clauses.filterMap fun
     | .define n [t] => some (n, t)
@@ -144,9 +129,9 @@ def normalize (res : Path → String) (s : Sig) : NSig :=
     | .ensures e => some (.ensures (tys e))
     | .define n e =>
       if atoms.any (·.1 == n) then none else some (.define (gens.length + indexOf n locals) (tys e))
-  { params := s.params.map (fun x => { name := x.name, kind := x.kind, ty := tys (x.ty.toks gens) }),
-    results := s.results.map (fun x => { name := x.name, kind := "", ty := tys (x.ty.toks gens) }),
-    generics := s.generics.map (fun g => { kind := g.kind, bounds := tys (g.toks gens) }),
+  { params := s.params.map (fun x => { name := x.name, kind := x.kind, ty := tys x.ty }),
+    results := s.results.map (fun x => { name := x.name, kind := "", ty := tys x.ty }),
+    generics := s.generics.map (fun g => { kind := g.kind, bounds := tys g.bounds }),
     row := tys s.row,
     clauses := s.clauses.filterMap clause }
 
