@@ -477,7 +477,7 @@ the last column says what each needs and which block's statement it is.
 | `headWrite`: `r = &w[0]` on a full ring, then `w.head = 1` | `FramesAgree` at node 3, by block D's `RowEventsAgree` | as above | as above |
 | `vacantArg`: `f(&w[1])` on a window of length 1 and capacity 2 | `FramesAgree` at `f`'s entry, by `CallEntryAgrees` | [OP-4]'s bound of a subscript is no premise where a reference is formed, as an argument included | a premise that the places a node forms references to are bounded and typed step by step; block D's branch has the same defect at a formation (`pastLen`) |
 | `unreachedBelow`: `f(&e, &e.0[1])`, `f`'s row writes `p^` only, and `f` assigns `e`'s other variant | `FramesAgree`, by `argsHeld`, at `main`'s frame while `f` runs | `argsHeld` speaks of every reference parameter, and `fitsIn` of those the row reaches | the clause on what a waiting frame passed speaks of the parameters the row reaches (below) |
-| `updateUnderRef`: `s = &x`, then `set x = f(move x)` | `FramesAgree` and `StaticValidityIsRefValid`, by block D's `RowEventsAgree` at the update's node | the analysis keeps a reference at an update's target [OP-12], and the machine's step consumes the target, which ends the reference by the trace [REF-2] | a decision of which is right: the update's step recording no consumption of its target, or the analysis ending the reference |
+| `updateUnderRef`: `s = &x`, then `set x = f(move x)` | `FramesAgree` and `StaticValidityIsRefValid`, by block D's `RowEventsAgree` at the update's node | the analysis keeps a reference at an update's target [OP-12], and the machine's step consumes the target, which ends the reference by the trace [REF-2] | OP-12 says the update's effect is a write of its target, with no program point between the old value's entry and the commit, and `programArgsApart` keeps every other argument apart from the target; so the reference is kept, and what departs is the record of a consumption of the target, or `refValid`'s reading of it |
 | `backwardSucc`: node 5 goes on at node 2 by its `succ` | `FramesAgree` at node 2, by block E's `EdgeKeepsAgreement` | `preds` joins only the predecessors before a node | block E's correction, whose branch probes the same defect |
 
 ### What block F's statements need beyond the instances
@@ -504,8 +504,9 @@ the written location, and two such paths judged one place are the same steps.
 reference argument of the call selects now. That is too much for a parameter
 the row does not reach (`unreachedBelow`) and too little for the argument
 that keeps a waiting frame in agreement, which needs three facts of the
-references the frames hold, none of which reads the waiting frame's
-arguments, a valuation or a selection made again in the current store:
+references the frames hold, and a fourth for block H's clause, none of which
+reads the waiting frame's arguments, a valuation or a selection made again in
+the current store:
 
 1. Cover. Each place a `writes` entry of the frame above selects, below its
    entry targets and argument temporaries, is a place of the waiting frame's
@@ -522,16 +523,31 @@ arguments, a valuation or a selection made again in the current store:
 3. Types. Each place a frame's reference selects is the part of its
    reference's type in the own-mode binding it is rooted at (`typedAt`,
    `typeAtPath`). `fitsIn` and block G's clause say the place holds a value of
-   the reference's type, which a value of another type may also be, so they
-   do not give that a value written there keeps the containing values of
-   their types' shapes.
+   the reference's type, which a value of another type may also be (a window
+   with no element is of every window type's shape), so they do not give that
+   a value written there keeps the containing values of their types' shapes.
+   The fact is of every frame, and its proof at a formation reads that the
+   root's value is of its type's shape, so it is a part of the invariant and
+   not a second induction over the run.
+4. Liveness. Such a place of the waiting frame's own activation is rooted at
+   a binding the waiting frame's state holds live (`liveHeld`), so a frame
+   above writes no value into a binding the waiting frame holds dead, which
+   block H's clause on dead bindings needs.
 
 `coverHeld` and `protectHeld` hold at every machine of every accepted run of
 `proof/Fixtures/OwnershipCases.lean`, and refuse a store with one entry
 target rewritten (commit `18132635b`, run 48117262315). So does the third,
 `typedChecks`, of every frame of those machines, the running one included,
 and it refuses a store with an entry target at a path its binding's value
-has no part at (commit `f3ef4791a`, run 48121148686).
+has no part at (commit `f3ef4791a`, run 48121148686). So does the fourth, and
+it refuses a state that holds the written binding dead (commit `fbbb4c8c9`,
+run 48121832284).
+
+The judgment that a write may be a proper prefix of a reference's place
+(`mayProperPrefix`) has no statement of its soundness: that where it answers
+no, no place the write selects is a proper prefix of a place the reference
+selects. Block D needs it for a row's own writes and block F for a call's
+written paths; block B's `ContentWriteKeepsValidity` is the other direction.
 
 ## The shared lemmas
 
