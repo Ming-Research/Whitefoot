@@ -8,11 +8,15 @@ lowering of `Lowering.lean` at one point (`Lowered.patch`), or a store the
 lowering reaches, in which every hypothesis of one statement of
 `Whitefoot/OwnStatements.lean`, as part L4 first wrote it, held at one step
 and its conclusion did not. The `#guard`s check the decidable hypotheses: the
-program is accepted, formed and keeps its consumed arguments apart, and every
-step of the run up to the instance realizes its node (`stepRealizes`, no
-finding `realizes`); a comment gives each remaining hypothesis and why it
-holds. `research/investigations/spec-redesign/LEAN-L4.md` names each
-correction.
+program is accepted, formed and keeps its consumed arguments apart, and the
+step makes its node's accesses and control (`judgedAt`'s first part, the two
+clauses `stepRealizes` first had); a comment gives each remaining hypothesis
+and why it holds. Each section then checks that the statement as corrected
+excludes the instance: `stepRealizes` refuses the step, or a premise the
+statement now takes is false of it.
+`research/investigations/spec-redesign/LEAN-L4.md` names each correction and
+the commit at which every instance was checked against the statements as
+first written.
 
 The valuation of a run is the one `checkRun` keeps: a captured symbol's value
 the step that read it gave, a literal its own number.
@@ -51,6 +55,26 @@ def endsWithRef (L : Lowered) : Bool :=
   | some (.ref _) => true
   | _ => false
 
+/-- At the first step at point `pt`, whether the step makes its node's
+accesses and control (`accessesMatch` and `controlMatches`, what
+`stepRealizes` first checked), and whether it realizes its node
+(`stepRealizes`). -/
+def judgedAt (L : Lowered) (pt : Pt) : Option (Bool × Bool) :=
+  match stepAt L pt, L.prog[pt.1]? with
+  | some (m, f, res), some b =>
+    match ((analyzeBody cells (L.pr pt.1) b).pass.ins[pt.2]?).bind id, b.nodes[pt.2]?, res with
+    | some st0, some node, .ok store evs ctl =>
+      let c : Ctx T := { tc := cells, pr := L.pr pt.1, body := b, node := pt.2, counted := countedAt b pt.2 }
+      let v := valOf [] f.act
+      some (accessesMatch cells v m.store f.act (RowEvent.accesses evs) (nodeAccesses c st0 node.evs) &&
+          controlMatches c pt.1 L.prog (fun p => some p) v st0 node.evs store f.act ctl,
+        stepRealizes cells v L.prog (fun p => some p) L.pr pt.1 pt.2 m.store f.act res)
+    | _, _, _ => none
+  | _, _ => none
+
+/-- The first node at which a run's step does not realize its node. -/
+def firstUnrealized (L : Lowered) : Option String := ((checkRun L).of "realizes").head?
+
 /-! ## A reference to a place its formation did not select
 
 `ValidReferenceExists`, `StaticValidityIsRefValid` and
@@ -59,7 +83,9 @@ def endsWithRef (L : Lowered) : Bool :=
 write of `r`, so it realizes its node. At the next node `r` is valid by the
 static judgment and selects no existing place, and its run-time resolution
 `y.5` is no place its static location `x` selects; after `y` is consumed, `r`
-is not valid by the trace while the static judgment still holds it valid. -/
+is not valid by the trace while the static judgment still holds it valid.
+The reference clause (`refBindsMatch`) refuses the formation: the location
+`x` that `r` is bound to selects `x`, not `y.5`. -/
 
 /-- `x` and `y` boxes, `r = &x`, `r2 = &r^`, then `z = move y`. -/
 def wrongRef : Lowered :=
@@ -92,7 +118,8 @@ def resolvesOutside (L : Lowered) (pt : Pt) (p : RPlace T) : Bool :=
   | _, _ => false
 
 #guard premisesHold wrongRef
-#guard realizedThroughout (checkRun wrongRef)
+#guard judgedAt wrongRef (0, 2) == some (true, false)
+#guard firstUnrealized wrongRef == some "function 0 node 2"
 #guard !((checkRun wrongRef).of "ValidReferenceExists").isEmpty
 #guard !((checkRun wrongRef).of "StaticValidityIsRefValid").isEmpty
 #guard resolvesOutside wrongRef (0, 3) (via "r")
@@ -100,7 +127,8 @@ def resolvesOutside (L : Lowered) (pt : Pt) (p : RPlace T) : Bool :=
 /-! ## A range reference with fewer elements than `hi - lo`
 
 `RangeLenIsDifference`. The formation `view = &values[0..2]` writes a range
-of one element; its accesses are the formation's. -/
+of one element; its accesses are the formation's. The reference clause
+refuses it: the location `values[0..2]` selects two elements. -/
 
 /-- `view = &values[0..2]` over an array of two. -/
 def shortRange : Lowered :=
@@ -128,7 +156,8 @@ def rangeLenAfter (L : Lowered) (pt : Pt) (r : String) : Option Nat :=
   | _ => none
 
 #guard premisesHold shortRange
-#guard realizedThroughout (checkRun shortRange)
+#guard judgedAt shortRange (0, 1) == some (true, false)
+#guard firstUnrealized shortRange == some "function 0 node 1"
 #guard rangeLenAfter shortRange (0, 1) "view" == some 1
 
 /-! ## A reference that leaves its function
@@ -137,8 +166,16 @@ def rangeLenAfter (L : Lowered) (pt : Pt) (r : String) : Option Nat :=
 parameter writes, in place of the value, a reference to the callee's own
 parameter into the caller's binding `x`; the caller copies `x` into `y` and
 returns `y`. The callee's step makes the assignment's accesses at the places
-its locations select, and the return's value is not judged, so every step
-realizes its node, and the execution ends with a reference. -/
+its locations select, and the return's value was not judged, so every step
+realized its node, and the execution ended with a reference. The reference
+clause refuses the callee's step, which writes a reference into a root of
+another activation; the statement now says that every reference a realized
+step writes is in a root of the step's own activation.
+
+A second instance, a row that returned a reference to its binding `x` in
+place of its status, was checked at the commit `LEAN-L4.md` names. A return
+now carries a value (`Control.ret`), so no row can be written that returns a
+reference, and the instance is gone with the type. -/
 
 /-- `main` passes `&x` to a callee that sets `r^ = 7`, then returns a copy of
 `x`. -/
@@ -158,31 +195,17 @@ def escapeThroughParam : Lowered :=
       if p == Place.binding ([], 0) "x" then .ref (Place.binding ([], 1) "r") else v) id)] }
 
 #guard premisesHold escapeThroughParam
-#guard realizedThroughout (checkRun escapeThroughParam)
+#guard judgedAt escapeThroughParam (1, 0) == some (true, false)
+#guard firstUnrealized escapeThroughParam == some "function 1 node 0"
 #guard endsWithRef escapeThroughParam
-
-/-- `main` returns, in place of its status, a reference to its binding `x`. -/
-def returnsRef : Lowered :=
-  { prog := [{
-      locals := [("x", "u64", .own)],
-      nodes := [
-        nd [.init "x" (.leaf (lit (u 1)))] [1],
-        nd [retStatus 0] []] }],
-    patch := [((0, 1), patchRow (fun _ v => v) fun c =>
-      match c with
-      | .ret _ => .ret (some (.ref (Place.binding ([], 0) "x")))
-      | c => c)] }
-
-#guard premisesHold returnsRef
-#guard realizedThroughout (checkRun returnsRef)
-#guard endsWithRef returnsRef
 
 /-! ## An entry that takes a parameter
 
 `ConsumedNotReused`. The machine starts the entry with no binding
 (`Machine.start`), so the entry's own parameter, live by the judgment on
 entry, holds no value; the read of it is not defined, which every step
-realizes. -/
+realizes. `RealizesProgram` now takes an entry with no parameter
+(`entryTakesNothing`). -/
 
 /-- `main(x: u64)` reads `x`. -/
 def entryParam : Lowered :=
@@ -195,6 +218,7 @@ def entryParam : Lowered :=
 #guard premisesHold entryParam
 #guard realizedThroughout (checkRun entryParam)
 #guard !((checkRun entryParam).of "ConsumedNotReused").isEmpty
+#guard !entryTakesNothing entryParam.prog
 
 /-! ## Owned values of another shape than their type's
 
@@ -205,7 +229,9 @@ writes a struct of one part, so the move out of `o.0` leaves `o` with no part
 `1`, which the step's scope exit then releases. `NoHoleObserved`: the
 initialization of a window writes a slot below its `len` holding no value, or
 a `len` past its capacity, which [WIN-1]'s shape as `windowShaped` reads it
-admits. Every write is at the place its node writes. -/
+admitted. Every write is at the place its node writes. The fit clause
+(`fitsAfter`) refuses each initialization, whose value is not of its type's
+shape (`fitsTy`); `windowShaped` now bounds `len` by the capacity. -/
 
 /-- `x: Pair` initialized, then `r = &x.0`. -/
 def unitStruct : Lowered :=
@@ -222,7 +248,8 @@ def unitStruct : Lowered :=
       | v => v) id)] }
 
 #guard premisesHold unitStruct
-#guard realizedThroughout (checkRun unitStruct)
+#guard judgedAt unitStruct (0, 0) == some (true, false)
+#guard firstUnrealized unitStruct == some "function 0 node 0"
 #guard !((checkRun unitStruct).of "ValidReferenceExists").isEmpty
 
 /-- `o: Outer` initialized, then `i = move o.0`, which releases `o.1` and
@@ -248,7 +275,8 @@ def releasesEmptyPlace (L : Lowered) (pt : Pt) : Bool :=
   | _ => false
 
 #guard premisesHold missingField
-#guard realizedThroughout (checkRunUntil missingField (· == (0, 2)))
+#guard judgedAt missingField (0, 0) == some (true, false)
+#guard firstUnrealized missingField == some "function 0 node 0"
 #guard releasesEmptyPlace missingField (0, 1)
 
 /-- `s` initialized, then `x = s[i]` with `i < s.len` stated. -/
@@ -273,11 +301,13 @@ def holeBelowLen : Owned := storage 2 2 0 [some (u 1), none]
 def lenPastCap : Owned := storage 5 2 0 [some (u 1), some (u 2)]
 
 #guard premisesHold (windowRead holeBelowLen 1)
-#guard realizedThroughout (checkRun (windowRead holeBelowLen 1))
+#guard judgedAt (windowRead holeBelowLen 1) (0, 0) == some (true, false)
+#guard firstUnrealized (windowRead holeBelowLen 1) == some "function 0 node 0"
 #guard !((checkRun (windowRead holeBelowLen 1)).of "NoHoleObserved").isEmpty
-#guard windowShaped cells "Slots<u64>" lenPastCap
+#guard !windowShaped cells "Slots<u64>" lenPastCap
 #guard premisesHold (windowRead lenPastCap 3)
-#guard realizedThroughout (checkRun (windowRead lenPastCap 3))
+#guard judgedAt (windowRead lenPastCap 3) (0, 0) == some (true, false)
+#guard firstUnrealized (windowRead lenPastCap 3) == some "function 0 node 0"
 #guard !((checkRun (windowRead lenPastCap 3)).of "NoHoleObserved").isEmpty
 
 /-! ## Two subscripts of a ring proved apart that select one slot
@@ -288,7 +318,12 @@ from `w[c..d]`, by facts that hold in the store; the ring's slot map is
 quantifies over every pair of resolved places, so no step needs to access
 them; the run reaches the frame with every step realized, under any
 valuation, since no node's location captures a symbol. The last instance
-proves both offsets below `len`, which is past the capacity. -/
+proves both offsets below `len`, which is past the capacity. The statement
+now speaks of places whose subscripts and ranges the state bounds by `len`
+(`boundedIn`), through storage of window shape (`shapedAlong`), whose `len`
+is at most the capacity: the first two instances state no bound, and the
+third's ring has no window shape. Two offsets proved below the `len` of a
+ring of window shape select two slots. -/
 
 /-- A ring `w` initialized to `slots`, then bindings holding the captured
 symbols' values, at node 1 on. -/
@@ -321,6 +356,15 @@ def overlapAtFrame (L : Lowered) (p q : RPlace T) : Bool :=
         (selPlaces cells ringVal m.store f.act q).any fun b => a.overlaps b
   | none => false
 
+/-- Whether, at the frame at node 2, the places `p` and `q` meet the premises
+`OverlapSound` now takes of them (`boundedIn`, `shapedAlong`). -/
+def overlapPremisesAt (L : Lowered) (p q : RPlace T) : Bool :=
+  match stepAt L (0, 2) with
+  | some (m, f, _) =>
+    boundedIn (L.pr 0 2) p && boundedIn (L.pr 0 2) q &&
+      shapedAlong cells ringVal m.store f.act p && shapedAlong cells ringVal m.store f.act q
+  | none => false
+
 /-- The ring's subscript at a symbol. -/
 def ringAt (i : Sym) : RPlace T := at_ "w" [.index "Ring<u64>" i]
 
@@ -338,6 +382,18 @@ def ringTwo : Owned := storage 2 2 0 [some (u 1), some (u 2)]
 #guard premisesHold (ringFrame lenPastCap [.ne 100 102, .ltLen 100 (B "w"), .ltLen 102 (B "w")])
 #guard overlapAtFrame (ringFrame lenPastCap [.ne 100 102, .ltLen 100 (B "w"), .ltLen 102 (B "w")])
   (ringAt 100) (ringAt 102)
+#guard !overlapPremisesAt (ringFrame ringTwo [.ne 100 102]) (ringAt 100) (ringAt 102)
+#guard !overlapPremisesAt (ringFrame ringTwo [.le 101 102]) (ringRange 100 101) (ringRange 102 103)
+#guard boundedIn ((ringFrame lenPastCap [.ne 100 102, .ltLen 100 (B "w"), .ltLen 102 (B "w")]).pr 0 2)
+  (ringAt 100)
+#guard !overlapPremisesAt (ringFrame lenPastCap [.ne 100 102, .ltLen 100 (B "w"), .ltLen 102 (B "w")])
+  (ringAt 100) (ringAt 102)
+#guard overlapPremisesAt (ringFrame ringTwo [.ne 100 101, .ltLen 100 (B "w"), .ltLen 101 (B "w")])
+  (ringAt 100) (ringAt 101)
+#guard judge cells ((ringFrame ringTwo [.ne 100 101, .ltLen 100 (B "w"), .ltLen 101 (B "w")]).pr 0 2)
+  (ringAt 100) (ringAt 101) == .disjoint
+#guard !overlapAtFrame (ringFrame ringTwo [.ne 100 101, .ltLen 100 (B "w"), .ltLen 101 (B "w")])
+  (ringAt 100) (ringAt 101)
 
 /-! ## A creation's walk that is the derived walk at one value only
 
@@ -348,7 +404,10 @@ the creation realizes its node. A value of the same shape with `len` 1 holds
 handles the derived walk of every type ends or none of them; the walk the
 machine keeps ends none of them while the derived walk of the object's type
 ends one, and a derived walk visits by the value's shape, so no type's
-derived walk is the kept one. -/
+derived walk is the kept one. `RealizesProgram` now takes every creation to
+carry, as a function, the derived walk of the type its node's sharing names
+(`CreationsWalkTheirType`), here `Ring<Shared>`, which the kept walk is not:
+the two differ at `ringOne`. -/
 
 /-- The walk `w` at a value whose `len` word is 2, and no handle elsewhere. -/
 def lenTwoOnly (w : Owned → List ObjId) (x : Owned) : List ObjId :=
@@ -378,5 +437,6 @@ def keptWalk : Option (Owned → List ObjId) :=
 #guard realizedThroughout (checkRun narrowWalk)
 #guard (keptWalk.map fun w => (w ringOne).isEmpty) == some true
 #guard (releaseWalk cells "Ring<Shared>" ringOne).length == 1
+#guard (keptWalk.map fun w => w ringOne != releaseWalk cells "Ring<Shared>" ringOne) == some true
 
 end OwnCounter

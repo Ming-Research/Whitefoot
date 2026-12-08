@@ -135,7 +135,7 @@ def at' (a : ActId) (name : String) (i : Nat) : Place := ⟨.binding a name, [i]
 def exitTens (a : ActId) : Row Pt :=
   .read (at' a "A" 0) fun x => .read (at' a "A" 1) fun y =>
     match x, y with
-    | .owned (.int _ _ p), .owned (.int _ _ q) => .finish (.ret (some (status (p * 10 + q))))
+    | .owned (.int _ _ p), .owned (.int _ _ q) => .finish (.ret (some (statusOwned (p * 10 + q))))
     | _, _ => .outside "not a code"
 
 /-- Write `x` through the reference `r` of the activation. -/
@@ -240,7 +240,7 @@ def memberCreate : Script := ⟨[
     fun a => .read (at' a "A" 0) fun x => .read (at' a "A" 1) fun y =>
       match x, y with
       | .owned (.handle (p, _)), .owned (.handle (q, _)) =>
-        .finish (.ret (some (status (Int.ofNat (p.headD 9 * 10 + q.headD 9)))))
+        .finish (.ret (some (statusOwned (Int.ofNat (p.headD 9 * 10 + q.headD 9)))))
       | _, _ => .outside "not a handle" ],
   [ fun a => .read (v a "r") fun r =>
       match r with
@@ -264,7 +264,7 @@ def nested : Script := ⟨[
     fun a => .read (at' a "A" 0) fun x => .read (at' a "A" 1) fun y => .read (at' a "A" 2) fun z =>
       match x, y, z with
       | .owned (.int _ _ p), .owned (.int _ _ q), .owned (.int _ _ r) =>
-        .finish (.ret (some (status (p * 100 + q * 10 + r))))
+        .finish (.ret (some (statusOwned (p * 100 + q * 10 + r))))
       | _, _, _ => .outside "not a code" ],
   [ fun a => .read (v a "r0") fun r0 => .read (v a "r1") fun r1 =>
       .finish (.overlap [((2, 0), [("r", r0)]), ((2, 0), [("r", r1)])] [] (1, 1)),
@@ -308,8 +308,8 @@ def nestedAccumulation : Script := ⟨[
       [((1, 0), [("c", .ref (v a "C"))]), ((2, 0), [("c", .ref (v a "C")), ("x", .owned (u8 3))])]
       [{ cell := v a "C", family := .op (u8 0) tens }] (0, 2)),
     fun a => .read (v a "C") fun x => .finish (.ret (some (match x with
-      | .owned (.int _ _ c) => status c
-      | _ => status 0))) ],
+      | .owned (.int _ _ c) => statusOwned c
+      | _ => statusOwned 0))) ],
   [ fun a => .read (v a "c") fun c =>
       match c with
       | .ref p => .finish (.overlap [((2, 0), [("c", c), ("x", .owned (u8 1))]),
@@ -339,8 +339,8 @@ def siteInStatement : Script := ⟨[
         .write (v a "seen") (.owned (u8 (p * 10 + q))) (.finish (.atomicEnd (0, 4)))
       | _, _ => .outside "not a code"),
     fun a => .read (v a "seen") fun x => .finish (.ret (some (match x with
-      | .owned (.int _ _ c) => status c
-      | _ => status 0))) ],
+      | .owned (.int _ _ c) => statusOwned c
+      | _ => statusOwned 0))) ],
   [ fun a => .read (v a "x") fun x => writeThrough a x (1, 1),
     fun _ => .finish (.ret none) ]
 ]⟩
@@ -382,8 +382,8 @@ def twoSites : Script := ⟨[
       .read (at' a "A" 2) fun y => .read (at' a "A" 3) fun z =>
       .finish (.ret (some (match w, x, y, z with
         | .owned (.int _ _ p), .owned (.int _ _ q), .owned (.int _ _ r), .owned (.int _ _ s) =>
-          status (p * 1000 + q * 100 + r * 10 + s)
-        | _, _, _, _ => status 0))) ],
+          statusOwned (p * 1000 + q * 100 + r * 10 + s)
+        | _, _, _, _ => statusOwned 0))) ],
   [ fun a => inputThrough a (1, 1),
     fun _ => .finish (.ret none) ]
 ]⟩
@@ -461,8 +461,8 @@ def addCodes : Owned → Owned → Owned
 /-- Exit with the code a place holds. -/
 def exitWith (p : Place) : Row Pt :=
   .read p fun x => .finish (.ret (some (match x with
-    | .owned (.int _ _ c) => status c
-    | _ => status 0)))
+    | .owned (.int _ _ c) => statusOwned c
+    | _ => statusOwned 0)))
 
 /-- Write `op old d` to `p`, from the value `old` read from it. -/
 def writeCombined (op : Owned → Owned → Owned) (p : Place) (d : Owned) (next : Control Pt) :
@@ -689,8 +689,8 @@ def twoWriters : Script := ⟨[
       [((1, 0), [("r", .ref (v a "C")), ("x", .owned (u8 1))]),
        ((1, 0), [("r", .ref (v a "C")), ("x", .owned (u8 2))])] [] (0, 2)),
     fun a => .read (v a "C") fun x => .finish (.ret (some (match x with
-      | .owned (.int _ _ c) => status c
-      | _ => status 0))) ],
+      | .owned (.int _ _ c) => statusOwned c
+      | _ => statusOwned 0))) ],
   [ fun a => .read (v a "x") fun x => writeThrough a x (1, 1),
     fun _ => .finish (.ret none) ]
 ]⟩
@@ -764,7 +764,7 @@ def closeInReadOnly : Script := ⟨[[
   fun a => .read (v a "s") (handleOf fun o => .finish (.atomicBegin o { readOnly := true } (0, 3))),
   fun a => .read (v a "s") (handleOf fun o => .finish (.close (v a "t") ⟨.state o, [0]⟩ (0, 4))),
   fun _ => .finish (.atomicEnd (0, 5)),
-  fun _ => .finish (.ret (some (status 0)))
+  fun _ => .finish (.ret (some (statusOwned 0)))
 ]]⟩
 
 -- The close is not defined, and the state is the one it was created with.
@@ -829,8 +829,8 @@ def consumer : Script := ⟨[
       .write (v a "seen") x (.finish (.atomicEnd (0, 5)))),
     fun _ => .finish (.join (0, 6)),
     fun a => .read (v a "seen") fun x => .finish (.ret (some (match x with
-      | .owned (.int _ _ c) => status c
-      | _ => status 0))) ],
+      | .owned (.int _ _ c) => statusOwned c
+      | _ => statusOwned 0))) ],
   [ fun a => .read (v a "h") (handleOf fun o => .finish (.atomicBegin o {} (1, 1))),
     fun a => .read (v a "h") (handleOf fun o =>
       .write ⟨.state o, []⟩ (.owned (u8 9)) (.finish (.atomicEnd (1, 2)))),
@@ -858,7 +858,7 @@ def guardOnWord (claims : Bool) : Script := ⟨[
             | _ => false) } (0, 5)))),
     fun _ => .finish (.atomicEnd (0, 6)),
     fun _ => .finish (.join (0, 7)),
-    fun _ => .finish (.ret (some (status 1))) ],
+    fun _ => .finish (.ret (some (statusOwned 1))) ],
   [ fun a => .read (v a "w") (handleOf fun o =>
       if claims then .claim ⟨.word o, []⟩ (claimWith 1) fun _ => .finish (.goto (1, 1))
       else .finish (.goto (1, 1))),
@@ -901,9 +901,9 @@ def bindingJoin : Script := ⟨[
   [ fun a => .finish (.start (1, 0) [] (some (v a "x")) (0, 1)),
     fun a => .finish (.joinOne (v a "x") (0, 2)),
     fun a => .read (v a "x") fun x => .finish (.ret (some (match x with
-      | .owned (.int _ _ c) => status c
-      | _ => status 0))) ],
-  [ fun _ => .finish (.ret (some (.owned (u8 5)))) ]
+      | .owned (.int _ _ c) => statusOwned c
+      | _ => statusOwned 0))) ],
+  [ fun _ => .finish (.ret (some (u8 5))) ]
 ]⟩
 
 #guard (finals bindingJoin {}).map (·.ended) == [some (renderHeld (status 5))]
@@ -917,7 +917,7 @@ def spawnInMembers : Script := ⟨[
     fun a => .read (v a "s") (handleOf fun o => .finish (.share o (v a "s2") (0, 3))),
     fun a => .consume (v a "s1") fun h₁ => .consume (v a "s2") fun h₂ =>
       .finish (.overlap [((1, 0), [("h", h₁)]), ((2, 0), [("h", h₂)])] [] (0, 4)),
-    fun _ => .finish (.ret (some (status 1))) ],
+    fun _ => .finish (.ret (some (statusOwned 1))) ],
   [ fun a => .consume (v a "h") fun h => .finish (.start (3, 0) [("h", h)] none (1, 1)),
     fun _ => .finish (.join (1, 2)),
     fun _ => .finish (.ret none) ],

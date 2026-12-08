@@ -248,11 +248,11 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
     if !f.children.isEmpty then
       .stop (.stuck "a return before the contexts its activation started are joined")
     else if s.isEmpty && callers.isEmpty then
-      .next (({ m with ended := some (result.getD (.owned .unit)) } : Machine P).emit s [.ended])
+      .next (({ m with ended := some (.owned (result.getD .unit)) } : Machine P).emit s [.ended])
         (eff ++ [.host, .ending])
     else if (m.store.activation f.act).any Held.releaseWork then
       .stop (.stuck "a return while a binding of the activation holds a value whose release does work")
-    else if !received && (result.map Held.releaseWork).getD false then
+    else if !received && (result.map Owned.releaseWork).getD false then
       .stop (.stuck "a return of a value whose release does work to no destination")
     else
       match callers with
@@ -261,13 +261,13 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
         let m : Machine P := { m with store := m.store.dropActivation f.act }
         match f.dest, result with
         | some d, some v =>
-          match lifecycleWrite m s st.writes (st.reached d) v with
+          match lifecycleWrite m s st.writes (st.reached d) (.owned v) with
           | .ok m => .next (m.setStrand { st with frames := g :: rest }) eff
           | .error e => .stop (.stuck e)
         | _, _ => .next (m.setStrand { st with frames := g :: rest }) eff
       | [] =>
         .next (m.setStrand { st with completed := true, frames := [],
-                                     result := if st.resultTo.isSome then result else none }) eff
+                                     result := if st.resultTo.isSome then result.map Held.owned else none }) eff
   | .start entry args dest next =>
     let c := m.counts o
     let child := o ++ [c.started]

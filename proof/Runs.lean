@@ -525,7 +525,7 @@ def returned (c : Case) (st : Kernel.Strand WPt) (f : Kernel.Frame WPt) (store :
   | .ok atExit _ (.ret (some h)) =>
     let result : List (RootEntry Fixture.oldSetting) :=
       match c.program.fn? fn with
-      | some fd => [{ name := fd.result, root := .binding f.act "%exit", held := h, ty := fd.resultTy }]
+      | some fd => [{ name := fd.result, root := .binding f.act "%exit", held := .owned h, ty := fd.resultTy }]
       | none => []
     judgeAll c w fn .postcondition [] f.act (entry.getD atExit) atExit result
   | _ => w

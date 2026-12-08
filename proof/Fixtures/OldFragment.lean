@@ -383,8 +383,12 @@ def rowOfWith {Q : Type} (mk : Pt → List Passed → Q) (p : Whitefoot.Program)
       | .ret e, 0 =>
         match callOf p e with
         | some (g, as) => callTo g as (some tmp) (some again)
-        | none => withExpr p act scope e fun v => .finish (.ret (some (.owned v)))
-      | .ret _, 1 => .consume tmp fun h => .finish (.ret (some h))
+        | none => withExpr p act scope e fun v => .finish (.ret (some v))
+      | .ret _, 1 =>
+        .consume tmp fun h =>
+          match h with
+          | .owned v => .finish (.ret (some v))
+          | _ => .outside "a return of a reference"
       | .if_ c _ _ _, 0 =>
         match callOf p c with
         | some (g, as) => callTo g as (some tmp) (some again)

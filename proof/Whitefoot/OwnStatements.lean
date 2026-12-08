@@ -79,13 +79,68 @@ reaches such a place only through a reference. -/
 def OutsideActivation (act : ActId) (q : Place) : Prop :=
   ∃ a x, q.root = .binding a x ∧ a ≠ act
 
+/-- The subscript cells are lawful: a cell that says distinct offsets select
+distinct slots (`injective`) does so below a window's length whenever the
+length is at most the capacity, the form of part L3's `SlotMapInjective`. -/
+def LawfulSubscripts {Ty : Type} (tc : TypeCells Ty) : Prop :=
+  ∀ t, (tc.subscript t).injective = true → ∀ h c n, n ≤ c →
+    ∀ i k, i < n → k < n → (tc.subscript t).slot h c i = (tc.subscript t).slot h c k → i = k
+
+section
+variable {Ty : Type} [DecidableEq Ty]
+
+/-- The place a place's first `n` steps select. -/
+def RPlace.upTo (p : RPlace Ty) (n : Nat) : RPlace Ty := { p with steps := p.steps.take n }
+
+/-- Whether the state proves every subscript of a place below its base's
+`len` and every range step's end at most it, which [OP-4] and [REF-4] owe
+where the place is accessed or a reference to it formed, and the place has no
+segment step, whose extent no cell bounds. -/
+def boundedIn (pr : Query Ty → Bool) (p : RPlace Ty) : Bool :=
+  (List.range p.steps.length).all fun n =>
+    match p.steps[n]? with
+    | some (.index _ i) => pr (.ltLen i (p.upTo n))
+    | some (.range _ _ hi) => pr (.leLen hi (p.upTo n))
+    | some (.segment ..) => false
+    | _ => true
+
+/-- Whether the value at the one place a store's selection of `p` gives has
+[WIN-1]'s shape of storage type `t` (`windowShaped`); a selection of elements
+steps relative to its range, whose base the earlier step judged. -/
+def shapedAt (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (t : Ty) (p : RPlace Ty) :
+    Bool :=
+  match concretize tc val st act p with
+  | some (.one q) =>
+    (match st.get? q with
+     | some (.owned v) => windowShaped tc t v
+     | _ => false)
+  | _ => true
+
+/-- Whether the storage each step that selects slots of a place steps from
+has [WIN-1]'s shape in a store (`shapedAt`), so that its `len` is at most
+its capacity. -/
+def shapedAlong (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (p : RPlace Ty) : Bool :=
+  (List.range p.steps.length).all fun n =>
+    match p.steps[n]? with
+    | some (.index t _) | some (.range t _ _) | some (.page t _) | some (.part t _) | some (.segAll t) =>
+      shapedAt tc val st act t (p.upTo n)
+    | _ => true
+
+end
+
 /-- OWN-7, line 1: in a realized run, where the judgment at a frame's node
 says two resolved places are disjoint, no machine place the one selects
-overlaps one the other selects. -/
+overlaps one the other selects: for places whose subscripts and ranges the
+state bounds by their bases' `len` (`boundedIn`), through storage of
+[WIN-1]'s shape (`shapedAlong`), under lawful subscript cells. A subscript
+past `len` selects, through a ring's slot map `(head + i) mod cap`, a slot an
+offset below it selects. -/
 def OverlapSound : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
-    (f : Frame P) (fn j : Nat), R.runs m st f fn j →
+    (f : Frame P) (fn j : Nat), R.runs m st f fn j → LawfulSubscripts R.tc →
     ∀ p q : RPlace Ty, judge R.tc (R.pr fn j) p q = .disjoint →
+      boundedIn (R.pr fn j) p = true → boundedIn (R.pr fn j) q = true →
+      shapedAlong R.tc (R.val m f) m.store f.act p = true → shapedAlong R.tc (R.val m f) m.store f.act q = true →
       ∀ a ∈ R.places m f p, ∀ b ∈ R.places m f q, a.overlaps b = false
 
 /-- OWN-7, lines 4 and 11: where the judgment says one place, the two select
@@ -266,12 +321,16 @@ def ContentWriteKeepsValidity : Prop :=
   (∀ w t : Place, t.covers w = true → invalidates machineRel (.write w) t = false)
 
 /-- REF-3, and the machine's values [EXEC-1]: no value holds a reference, an
-`Owned` having no reference constructor, and in a realized run no return
-gives one. -/
+`Owned` having no reference constructor, and a return gives a value
+(`Control.ret`); in a realized run every reference a step writes into a root
+is a binding of the step's own activation, so no reference leaves the
+function that formed or received it. -/
 def NoReferenceInValues : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
     (f : Frame P) (fn j : Nat), R.runs m st f fn j →
-    ∀ (store : Store) (evs : List RowEvent) (h : Held), R.result m st f = .ok store evs (.ret (some h)) → h.targets = none
+    ∀ (store : Store) (evs : List RowEvent) (ctl : Control P), R.result m st f = .ok store evs ctl →
+      ∀ (r : Root) (ts : List Place) (base : Option Place), RowEvent.refBind r ts base ∈ evs →
+        ∃ x, r = .binding f.act x
 
 /-- REF-4, lines 3 and 5: in a realized run, the range reference a formation
 binds holds `hi - lo` elements, and a page reference the elements of its

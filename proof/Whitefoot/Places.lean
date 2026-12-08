@@ -552,25 +552,86 @@ def Query.holds (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId)
 -- spec WIN-1 52d4f3ea111da7fb
 -- spec WIN-1 a8f113fb095a55e0
 -- spec WIN-1 a507234dfc3a8b6e
-/-- Whether a storage value of type `t` has the shape of [WIN-1]: its `cap`
-slots hold a value exactly at the `len` logical offsets from `head`, at the
-slots the subscript cell gives, and no value at every other slot. A type with
-no window stores `cap = len`, so each of its `len` slots holds a value. The
-shape is the whole state of the window: no slot carries a tag, and a slot at a
-logical offset below `len` always holds a value. -/
+/-- Whether a storage value of type `t` has the shape of [WIN-1]: of its `cap`
+logical slots, the initialized storage is exactly the `len` from `head`, so
+`len` is at most `cap`, each at the slot the subscript cell gives, and every
+other slot holds no value. A type with no window stores `cap = len`, so each
+of its `len` slots holds a value. The shape is the whole state of the window:
+no slot carries a tag, and a slot at a logical offset below `len` always
+holds a value. -/
 def windowShaped (tc : TypeCells Ty) (t : Ty) (v : Owned) : Bool :=
   match v with
   | .agg _ _ (.full (.int _ _ len) (.full (.int _ _ cap) (.full (.int _ _ head)
       (.full (.agg _ _ slots) .nil)))) =>
     let sub := tc.subscript t
     let filled := (offsets 0 len.toNat).map (sub.slot head.toNat cap.toNat)
-    decide (slots.length = cap.toNat) && (tc.window t || len == cap) &&
+    decide (slots.length = cap.toNat) && decide (len.toNat ≤ cap.toNat) && (tc.window t || len == cap) &&
       (List.range cap.toNat).all fun j =>
         match slots.get? j with
         | some (some _) => filled.contains j
         | some none => !filled.contains j
         | none => false
   | _ => false
+
+mutual
+/-- The number of nodes of a value's tree. -/
+def Owned.size : Owned → Nat
+  | .agg _ _ ps => Parts.size ps + 1
+  | _ => 1
+
+/-- The number of nodes of the trees parts hold. -/
+def Parts.size : Parts → Nat
+  | .nil => 0
+  | .vacant r => Parts.size r + 1
+  | .full v r => Owned.size v + Parts.size r + 1
+end
+
+/-- Whether parts are exactly one value fitting each type, in order. -/
+def partsFitF (fit : Ty → Owned → Bool) : List Ty → Parts → Bool
+  | [], .nil => true
+  | t :: ts, .full w rest => fit t w && partsFitF fit ts rest
+  | _, _ => false
+
+/-- Whether every slot that holds a value holds one that fits. -/
+def slotsFitF (fit : Owned → Bool) : Parts → Bool
+  | .nil => true
+  | .vacant rest => slotsFitF fit rest
+  | .full w rest => fit w && slotsFitF fit rest
+
+/-- Whether a value has the shape of type `t`, over the parts the derived
+walk visits: a primitive holds a scalar, a type that names an object a
+handle, a storage a window of [WIN-1]'s shape (`windowShaped`) whose
+initialized slots fit its element type, an enum the payload fields of the
+variant its discriminant selects, and a struct its fields, each part present
+and fitting its type. The fuel is the value's size, which every step down
+consumes. -/
+def fitsF (tc : TypeCells Ty) : Nat → Ty → Owned → Bool
+  | 0, _, _ => false
+  | n + 1, t, v =>
+    match v with
+    | .int _ _ _ => tc.primitive t
+    | .unit => tc.primitive t
+    | .handle _ => tc.handle t
+    | .agg _ tag ps =>
+      !tc.primitive t && !tc.handle t &&
+      (match tc.elem t with
+       | some e =>
+         windowShaped tc t v &&
+           (match ps with
+            | .full _ (.full _ (.full _ (.full (.agg _ _ slots) .nil))) => slotsFitF (fitsF tc n e) slots
+            | _ => false)
+       | none =>
+         match tc.variants t with
+         | [] => partsFitF (fitsF tc n) (tc.fields t) ps
+         | vs =>
+           match vs[tag]? with
+           | some fs => partsFitF (fitsF tc n) fs ps
+           | none => false)
+
+/-- Whether a value has the shape of type `t` (`fitsF`): no value holds a
+reference [EXEC-1], and a window's shape is its whole state [WIN-1]. -/
+def fitsTy (tc : TypeCells Ty) (t : Ty) (v : Owned) : Bool :=
+  fitsF tc (v.size + 1) t v
 
 /-- The type a step selects from a place of type `t`: a field's, a payload
 field's, an element's for an index or a part, the base's own for a range, a

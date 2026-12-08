@@ -379,7 +379,10 @@ def lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (nod
       if targetConsumed c p then .consume q rest else .read q rest
   | .ret s _ =>
     leavesRow b act ((s.map Src.leaves).getD []) fun hs =>
-      .finish (.ret (s.map fun s => srcValue s hs))
+      match s.map fun s => srcValue s hs with
+      | some (.owned v) => .finish (.ret (some v))
+      | none => .finish (.ret none)
+      | some _ => .outside "a return of a reference"
   | .transfer f n =>
     let params := ((L.prog[f]?).map fun cb => cb.params.map (·.1)).getD []
     let rec moves : List Nat → Row Pt
