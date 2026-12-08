@@ -382,6 +382,55 @@ def rootFirst : MemberKey := { origin := [], site := 0, index := 0, taken := tru
 #guard (explore twoStuckSites {} 80 (Machine.start twoStuckSites)).map
     (fun ms => ms.all fun m => (history m.trace).isEmpty) == some true
 
+/-! ## A member that ends the execution (`NonCompletingIteration`) -/
+
+/-- The first member's first step is not defined; the second ends the
+execution. -/
+def memberEnds : Script := ⟨[
+  [ fun _ => .finish (.overlap [((2, 0), []), ((1, 0), [])] [] (0, 1)),
+    fun _ => .finish (.ret (some (status 0))) ],
+  [ fun _ => .finish (.endExecution (status 7)) ],
+  [ fun a => .read (v a "missing") fun _ => .finish (.goto (2, 1)),
+    fun _ => .finish (.ret none) ]
+]⟩
+
+-- The views permit the site, and the step that ends the execution is no
+-- waiting step, so `SitesFaithful` asks nothing of the second member's view.
+-- In order the execution never ends; taken, the second member ends it while
+-- the first has not completed, and a reordering of the orders changes neither.
+#guard (pathJudges).runPermits [{ accesses := [] }, { accesses := [] }]
+#guard !(Control.endExecution (status 7) : Control Pt).waits
+#guard (finals memberEnds {}).map (·.ended) == [none]
+#guard (finals memberEnds takeAll).map (·.ended) == [some (renderHeld (status 7))]
+
+/-! ## A later member ends an object's last handle (`NonCompletingIteration`) -/
+
+/-- The second member receives the one handle of a shared object and releases
+it; the first member's first step is not defined. -/
+def lateRelease : Script := ⟨[
+  [ fun a => .finish (.create .shared Owned.handles (u8 7) (v a "s") (0, 1)),
+    fun a => .consume (v a "s") fun h =>
+      .finish (.overlap [((2, 0), []), ((1, 0), [("h", h)])] [] (0, 2)),
+    fun _ => .finish (.ret (some (status 0))) ],
+  [ fun a => .finish (.scopeExit [] [(v a "h", Owned.handles)] (1, 1)),
+    fun _ => .finish (.ret none) ],
+  [ fun a => .read (v a "missing") fun _ => .finish (.goto (2, 1)),
+    fun _ => .finish (.ret none) ]
+]⟩
+
+-- In order the object keeps its state, the second member never executing.
+-- Taken, the second member ends the object's life and its state is released,
+-- though no strand holds the object and no member created it: the states the
+-- correction proposed for `NonCompletingIteration` compares differ.
+#guard (pathJudges).runPermits [{ accesses := [] }, { accesses := [wr ["S"]] }]
+#guard (explore lateRelease {} 80 (Machine.start lateRelease)).map (fun ms => ms.map stateOf) ==
+  some [some (renderHeld (.owned (u8 7)))]
+#guard (explore lateRelease takeAll 80 (Machine.start lateRelease)).map (fun ms =>
+    !ms.isEmpty && ms.all fun m =>
+      stateOf m != some (renderHeld (.owned (u8 7))) &&
+        m.strands.all (fun st => st.reach.holding.isEmpty) &&
+        (m.strand? [0]).map (·.completed) == some false) == some true
+
 /-! ## The rows of the fixtures are not lawful over every value (`AccRow.Lawful`) -/
 
 -- `addCodes` adds two integer codes and keeps its first operand otherwise,
