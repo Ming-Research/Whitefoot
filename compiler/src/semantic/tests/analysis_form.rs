@@ -136,6 +136,11 @@ fn with_forms_of(
             constants: &program.data.constants,
             nominals: &program.data.nominals,
             elements: &program.data.elements,
+            names: crate::semantic::analysis_form::SourceNames {
+                node: &|_: &crate::NodePath| -> Option<String> { None },
+                function: &|_: crate::semantic::model::FunctionId| -> Option<String> { None },
+                module: &|_: crate::ModuleId| -> Option<String> { None },
+            },
         };
         let forms = functions
             .iter()
