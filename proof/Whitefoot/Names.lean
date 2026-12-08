@@ -1,4 +1,5 @@
 import Whitefoot.Types
+import Whitefoot.Lexer
 import Whitefoot.Modules.Composition
 
 /-!
@@ -206,10 +207,6 @@ structure L3Params where
   /-- Whether an actual's declared effect row is a subset of a formal's,
   after normalization (EFF-1, EFF-2, part L6). -/
   rowSubset : List STok → List STok → Bool := fun a b => a.all b.contains
-
--- spec TYPE-6 63628149027eac10
-/-- The mode words, in the order of TYPE-6 condition 1's ordinals. -/
-def modeWords : List String := ["wrap", "defined", "checked", "sat", "strict", "nearest"]
 
 -- spec TYPE-6 63628149027eac10
 /-- A reserved spelling's class and ordinal [OP-7]: an operation name's
@@ -622,7 +619,7 @@ def type6Inventory (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModI
   let inv := Modules.inventory p m
   let decls := inv.map (·.2)
   let tops := (indexed decls).filterMap fun (k, d) => topCondition pr l3 (decls.take k) d
-  let owned := inv.flatMap fun (f, d) =>
+  let owned := inv.flatMap fun (_, d) =>
     let ls := localsOf d
     ownerConditions l3 d ++ (indexed ls).filterMap fun (k, l) => localCondition pr l3 d.stmts decls ls k l
   tops ++ owned
@@ -849,7 +846,7 @@ def variantOf (d : DeclView) (name : String) : Option String :=
 unlabeled one the nearest enclosing loop, ordinary or counted, by the
 loop's statement index, which is its structural identity; a labeled one by
 its label's lookup. `none` is condition 9's construct outside every loop. -/
-def enclosingLoop (stmts : List StmtW) (j : Nat) : Option Nat :=
+def enclosingStmtLoop (stmts : List StmtW) (j : Nat) : Option Nat :=
   let sc := (stmts[j]?.map (·.scope)).getD []
   ((indexed stmts).filter fun (i, s) =>
     match s.kind with

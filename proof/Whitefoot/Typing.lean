@@ -569,7 +569,7 @@ def MT.subst (σ : List Ty) (ρ : List CArg) : MT → MT
   | .ref (.run p e) => .ref (.run p (e.subst σ ρ))
 
 /-- The type and const arguments a call writes, elaborated in the caller. -/
-def callArgs (cx : TCtx) (pt : Point) (site : Site) (ts : List TyW) : TM (List Ty × List CArg) := do
+def writtenCallArgs (cx : TCtx) (pt : Point) (site : Site) (ts : List TyW) : TM (List Ty × List CArg) := do
   let mut tys : List Ty := []
   let mut cs : List CArg := []
   for t in ts do
@@ -646,7 +646,7 @@ def constructionTy (cx : TCtx) (pt : Point) (c : CallW) (id : DeclId) (variant :
         s!"{c.targs.length} after `::`"])
       pure none
     else
-      let (ts, cs) ← callArgs cx pt c.site c.bare
+      let (ts, cs) ← writtenCallArgs cx pt c.site c.bare
       let t : Ty := .named id ts cs
       let fields : List Field := match variant with
         | some v => ((decl.variants.find? fun (x : Variant) => x.name == v).map fun (x : Variant) => x.fields).getD []
@@ -737,7 +737,7 @@ def callTy (cx : TCtx) (pt : Point) (c : CallW) : TM (Option (List MT) × Bool) 
         emit .semantic (condRej "FN-2" 1 c.site [n, s!"{kinds}", s!"{c.targs.map argKind}"])
         pure (none, false)
       else
-        let (σ, ρ) ← callArgs cx pt c.site c.targs
+        let (σ, ρ) ← writtenCallArgs cx pt c.site c.targs
         let s : CallSig := { params := sig.params.map fun x => (x.name, (paramMT psc x).subst σ ρ),
                              results := sig.results.map fun x => (paramMT psc x).subst σ ρ, row := sig.row }
         checkArgs cx pt s.params s.row c.args
@@ -762,7 +762,7 @@ def callTy (cx : TCtx) (pt : Point) (c : CallW) : TM (Option (List MT) × Bool) 
       emit .semantic (condRej "FN-2" 1 c.site [d.name, s!"{kinds}", s!"{c.targs.map argKind}"])
       pure (none, false)
     else
-      let (σ, ρ) ← callArgs cx pt c.site c.targs
+      let (σ, ρ) ← writtenCallArgs cx pt c.site c.targs
       let tps := d.header.generics.filter (·.kind == "")
       for (g, t) in tps.zip σ do
         let b := Bound.ofWritten g.bound
@@ -904,7 +904,7 @@ def jumpTy (cx : TCtx) (i : Nat) (label : Option String) (site : Site) : TM Unit
       | some r => emit .resolution r
       | none => pure ()
   | none =>
-    if (enclosingLoop cx.sc.d.stmts i).isNone then emit .resolution (type6Rej 9 site [])
+    if (enclosingStmtLoop cx.sc.d.stmts i).isNone then emit .resolution (type6Rej 9 site [])
 
 -- spec TYPE-6 062f021334b206ec
 -- spec TYPE-6 09b5f729e36b16dd
@@ -981,7 +981,7 @@ def destrTy (cx : TCtx) (i : Nat) (site : Site) (q : Modules.Path) (bare : List 
         emit .semantic (condRej "TYPE-2" 2 site [id.text])
         pure []
       else
-        let (ts, cs) ← callArgs cx (some i) site bare
+        let (ts, cs) ← writtenCallArgs cx (some i) site bare
         note cx.sc id (fun r => .destructure r (binds.map (·.1)) rest) site
         pure (binds.filterMap fun (fld, b) =>
           (decl.fields.find? fun (x : Field) => x.name == fld).map fun (f : Field) => ((b, some i), ({ mt := .owned (f.ty.subst ts cs) } : LocalTy)))
