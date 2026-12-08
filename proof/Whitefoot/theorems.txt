@@ -342,7 +342,7 @@ ResultFactsSoundExact L5 open
 
 # #858 OpProof/FactsOther.lean
 ResultFactsSoundIntOther L5 open
-ResultFactsSoundRest L5 open
+ResultFactsSoundRest L5 proved resultFactsSoundRest
 
 # #863 OpProof/Values.lean
 ResultsInResultType L5 open
@@ -354,12 +354,12 @@ IntToFloatDerivedDomainSound L5 open
 FloatConversionOutsideDomainFinite L5 open
 
 # #860 OpProof/Accumulate.lean
-AccumulationIdentityBool L5 open
-AccumulationIdentityMinMax L5 open
-AccumulationIdentityWrap L5 open
-AccumulationIdentityBitwise L5 open
-AccumulationIdentitySatUnsigned L5 open
-AccumulationIdentityLaws L5 open
+AccumulationIdentityBool L5 proved accumulationIdentityBool
+AccumulationIdentityMinMax L5 proved accumulationIdentityMinMax
+AccumulationIdentityWrap L5 proved accumulationIdentityWrap
+AccumulationIdentityBitwise L5 proved accumulationIdentityBitwise
+AccumulationIdentitySatUnsigned L5 proved accumulationIdentitySatUnsigned
+AccumulationIdentityLaws L5 proved accumulationIdentityLaws
 
 # #861 OpProof/WindowFacts.lean
 WindowRowFactsSound L5 open
