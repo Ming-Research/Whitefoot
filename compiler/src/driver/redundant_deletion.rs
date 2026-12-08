@@ -783,7 +783,7 @@ impl Sources<'_, '_, '_> {
                     .parent(source, current)?
                     .ok_or_else(|| defect("a `break` stands outside its loop"))?;
                 if matches!(self.production(source, current)?, Production::LoopStmt | Production::ForStmt)
-                    && (label.is_none() || label.is_some())
+                    && (label.is_none() || self.label(source, current)? == label)
                 {
                     if current == node {
                         return Ok(true);
