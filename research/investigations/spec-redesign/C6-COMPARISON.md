@@ -1,9 +1,10 @@
 # C6: the new checker's certificates beside the active checker and their targets
 
 Item 473. This record serves the works that give the new checker's fact sources (#471) to the derivation (#796), bring
-loop and type invariant facts (#474), named steps' instances (#807) and separation certificates (#476), the switch to
-the new specification (#523), and the target works of the T items (#483 among them). It is removed when the switch's
-comparison of every obligation takes its rows over.
+loop and type invariant facts (#474), named steps' instances (#807), the overlap permission's check of a separation
+certificate's steps (#476's block, merged, does not yet hand them to this check), the switch to the new specification
+(#523), and the target works of the T items (#483 among them). It is removed when the switch's comparison of every
+obligation takes its rows over.
 
 ## How the table was made
 
@@ -55,7 +56,7 @@ Of the 43 cases that record no certificate:
 
 | Why | Cases |
 | --- | --- |
-| a separation certificate, which #476 judges: 15 the active checker accepts and 16 it refuses first, one of them, `opaque-instant-neg-destructuring-let`, at its target's TYPE-2 | 31 |
+| a separation certificate, which the overlap permission (#476) judges, and leaves unjudged where it has steps: 15 the active checker accepts and 16 it refuses first, one of them, `opaque-instant-neg-destructuring-let`, at its target's TYPE-2 | 31 |
 | a case #483 wrote in the draft's spelling, which the active front end refuses at the step's name [INV-1] before it records a certificate; the new checker judges it once it reads the draft's source (#523): 3 targets reject PRF-2, the lookups this work implements, and 2 accept, whose instances wait for #807 and type invariants for #474 | 5 |
 | a step in a retired spelling the active front end refuses at its name [INV-1]: 2 removed by their ready lines, which agree, and 2 whose target is no grammar rejection | 4 |
 | a step both grammars refuse [GRAM-4], with no target | 3 |
@@ -93,8 +94,12 @@ would.
 
 ## What waits for other works
 
-- Separation certificates wait for #476, which judges PAR-3's pair obligation through `certificate::form` and
-  `certificate::judge`. The 31 cases that write one are the rows whose cause names #476.
+- Separation certificates are the overlap permission's (`compiler/src/semantic/kernel/permission/apart.rs`, merged
+  with #476). It judges a certificate without steps by the one derivation alone, and reports one with steps as "not
+  judged: the certificate has proof steps": it does not yet hand PAR-3's pair obligation and the steps to
+  `certificate::form` and `certificate::judge`, which the owner's answer to `apart-scope` gave to #476 and which #476
+  merged without. That hand-off waits for an item of its own. The 31 cases that write one are the rows whose cause
+  names #476.
 - A named step's instance waits for #807. A named step whose lookups pass is judged through the certificate's
   redundancy and its count of steps, then stops as unsupported: its instance is derived as a comparison is [PRF-1],
   which needs the range fact or type invariant it names to be a fact the derivation reads: a function's range
@@ -158,10 +163,10 @@ would.
 | `op4-pos-recursive-window-contract` | `bsearch` | `inside` | accepts | accept | rejects PRF-1: the step is not derived in the entering state | fact source not yet given to the derivation (#796): the step `2_u64 * half <= span` needs the result facts of the `/` row [OP-17], which the stand-in does not give |
 | `op5-neg-redundant-explicit-use-published` | `choose` | `total` | rejects OP-5 | reject OP-5 | not posed: the draft grammar refuses a DecimalMultiplicity step | the draft grammar refuses the step [GRAM-4], and the target is no grammar rejection |
 | `op5-pos-redundant-comparison-not-l0` | `choose` | `total` | accepts | none | not posed: the draft grammar refuses a DecimalMultiplicity step | no target yet; the draft grammar refuses the step [GRAM-4] |
-| `opaque-instant-neg-destructuring-let` | - | - | rejects TYPE-2 | reject TYPE-2 | not recorded: the active checker refuses the case before it judges a certificate | agrees: the case rejects at TYPE-2 before any certificate; its separation certificate waits for #476 |
+| `opaque-instant-neg-destructuring-let` | - | - | rejects TYPE-2 | reject TYPE-2 | not recorded: the active checker refuses the case before it judges a certificate | agrees: the case rejects at TYPE-2 before any certificate; its separation certificate is the overlap permission's (#476) |
 | `par2-pos-runtime-stride-range-helper` | `rows` | `bounded` | accepts | run | rejects REL-6: the target is not derived with the steps, unproved | fact source not yet given to the derivation (#796, #474), a guess not yet checked: the counted loop's facts beyond its join bounds are no facts of the new state |
-| `par3-neg-certificate-over-sorted-starts` | - | - | rejects RANGE-5 | reject PAR-3 (T7-TARGETS.md) | not recorded: the active checker refuses the case before it judges a certificate | separation certificate: waits for #476; the active checker refuses the case first |
-| `par3-pos-certificate-over-ordered-runs` | - | - | rejects RANGE-5 | accept (T7-TARGETS.md) | not recorded: the active checker refuses the case before it judges a certificate | separation certificate: waits for #476; the active checker refuses the case first |
+| `par3-neg-certificate-over-sorted-starts` | - | - | rejects RANGE-5 | reject PAR-3 (T7-TARGETS.md) | not recorded: the active checker refuses the case before it judges a certificate | separation certificate: the overlap permission's (#476); the active checker refuses the case first |
+| `par3-pos-certificate-over-ordered-runs` | - | - | rejects RANGE-5 | accept (T7-TARGETS.md) | not recorded: the active checker refuses the case before it judges a certificate | separation certificate: the overlap permission's (#476); the active checker refuses the case first |
 | `prf1-neg-box-content-field-factor` | - | `combined` | rejects PRF-1 | reject PRF-1 | formed; not reached: no state of its function is judged | not reached: the active checker refuses the function before its analysis phase; its steps form, and the target's condition, redundancy, needs a state |
 | `prf1-neg-certificate-redundant-after-exhaustion` | `scaled_after_loop` | `scaled_bound` | rejects PRF-1 | reject PRF-1 | rejects PRF-1: the step is not derived in the entering state | same rule, another condition; fact source not yet given to the derivation (#796): the facts the match's exhausted arms give are not in the derivation's problem, so the basis does not decide the target and a step is not derived |
 | `prf1-neg-certificate-redundant-after-header-bound` | `scaled_bound` | `tripled_bound` | rejects PRF-1 | reject PRF-1 | rejects PRF-1: the step is not derived in the entering state | same rule, another condition; missing invariant facts (#474): the loop header's bound is no fact of the new state |
@@ -215,37 +220,37 @@ would.
 | `prf1-pos-term-multiplicity-shared-product` | `inner` | `fits` | accepts | none | holds | no target yet |
 | `prf1-pos-three-weighted-premises` | `combined_ports` | `combined` | accepts | removed (T3-READY-LINES.jsonl), replaced by `prf1-pos-three-weighted-premises-without-certificate` | not posed: the draft grammar refuses a DecimalMultiplicity step | agrees: the draft grammar refuses the step [GRAM-4], and the ready line removes the case for its replacement |
 | `prf1-pos-write-after-certificate` | `use_then_write` | `scaled_bound` | accepts | removed (T3-READY-LINES.jsonl), replaced by `prf1-pos-write-after-scaled-invariant` | not posed: the draft grammar refuses a DecimalMultiplicity step | agrees: the draft grammar refuses the step [GRAM-4], and the ready line removes the case for its replacement |
-| `range3-neg-backedge-unproved` | - | - | rejects RANGE-3 | reject REL-6 (T2-TARGETS.md) | not recorded: the active checker refuses the case before it judges a certificate | separation certificate: waits for #476; the active checker refuses the case first |
-| `range3-neg-call-without-fact` | - | - | rejects RANGE-3 | reject REL-6 (T2-TARGETS.md) | not recorded: the active checker refuses the case before it judges a certificate | separation certificate: waits for #476; the active checker refuses the case first |
-| `range3-neg-entry-unproved` | - | - | rejects RANGE-3 | reject REL-6 (T2-TARGETS.md) | not recorded: the active checker refuses the case before it judges a certificate | separation certificate: waits for #476; the active checker refuses the case first |
-| `range3-neg-grouping-not-fresh` | - | - | rejects RANGE-3 | reject REL-6 (T2-TARGETS.md) | not recorded: the active checker refuses the case before it judges a certificate | separation certificate: waits for #476; the active checker refuses the case first |
-| `range3-pos-second-round-instance` | - | - | accepts | none | not recorded: a separation certificate, which #476 judges | separation certificate: waits for #476 |
+| `range3-neg-backedge-unproved` | - | - | rejects RANGE-3 | reject REL-6 (T2-TARGETS.md) | not recorded: the active checker refuses the case before it judges a certificate | separation certificate: the overlap permission's (#476); the active checker refuses the case first |
+| `range3-neg-call-without-fact` | - | - | rejects RANGE-3 | reject REL-6 (T2-TARGETS.md) | not recorded: the active checker refuses the case before it judges a certificate | separation certificate: the overlap permission's (#476); the active checker refuses the case first |
+| `range3-neg-entry-unproved` | - | - | rejects RANGE-3 | reject REL-6 (T2-TARGETS.md) | not recorded: the active checker refuses the case before it judges a certificate | separation certificate: the overlap permission's (#476); the active checker refuses the case first |
+| `range3-neg-grouping-not-fresh` | - | - | rejects RANGE-3 | reject REL-6 (T2-TARGETS.md) | not recorded: the active checker refuses the case before it judges a certificate | separation certificate: the overlap permission's (#476); the active checker refuses the case first |
+| `range3-pos-second-round-instance` | - | - | accepts | none | not recorded: a separation certificate, which #476 judges | separation certificate: the overlap permission's (#476) |
 | `range4-neg-local-non-range-fact` | - | `bounded` | rejects RANGE-4 | reject PRF-2 | rejects PRF-2: `ordinary`, found by no lookup (with no state) | agrees |
 | `range4-neg-local-wrong-arity` | - | `bounded` | rejects RANGE-4 | reject PRF-2 | rejects PRF-2: `valid`, found by the lexical lookup; values its instance takes: 1 (with no state) | agrees |
-| `range4-neg-own-loop-invariant` | - | - | rejects RANGE-4 | none | not recorded: the active checker refuses the case before it judges a certificate | separation certificate: waits for #476; the active checker refuses the case first |
-| `range4-neg-wrong-arity` | - | - | rejects RANGE-4 | reject PRF-2 | not recorded: the active checker refuses the case before it judges a certificate | separation certificate: waits for #476; the active checker refuses the case first |
-| `range4-pos-generic-use` | - | - | accepts | run | not recorded: a separation certificate, which #476 judges | separation certificate: waits for #476 |
+| `range4-neg-own-loop-invariant` | - | - | rejects RANGE-4 | none | not recorded: the active checker refuses the case before it judges a certificate | separation certificate: the overlap permission's (#476); the active checker refuses the case first |
+| `range4-neg-wrong-arity` | - | - | rejects RANGE-4 | reject PRF-2 | not recorded: the active checker refuses the case before it judges a certificate | separation certificate: the overlap permission's (#476); the active checker refuses the case first |
+| `range4-pos-generic-use` | - | - | accepts | run | not recorded: a separation certificate, which #476 judges | separation certificate: the overlap permission's (#476) |
 | `range4-pos-use-in-local-invariant` | `probe` | `bounded` | accepts | accept | not judged: a named step's instance needs its range fact or type invariant as a fact of the state, and the new state holds neither yet | named step not judged, as `inv1-neg-false-target-with-range-fact` |
-| `range4-pos-written-instances` | - | - | accepts | accept | not recorded: a separation certificate, which #476 judges | separation certificate: waits for #476 |
-| `range5-neg-chained-instance-not-formed` | - | - | rejects RANGE-5 | reject PAR-3 | not recorded: the active checker refuses the case before it judges a certificate | separation certificate: waits for #476; the active checker refuses the case first |
-| `range5-neg-fact-does-not-separate` | - | - | rejects RANGE-5 | reject PAR-3 | not recorded: the active checker refuses the case before it judges a certificate | separation certificate: waits for #476; the active checker refuses the case first |
-| `range5-neg-nested-access-outer-element` | - | - | rejects RANGE-5 | reject PAR-3 | not recorded: the active checker refuses the case before it judges a certificate | separation certificate: waits for #476; the active checker refuses the case first |
-| `range5-neg-order-changed-old-inverse` | - | - | rejects RANGE-5 | reject PAR-3 | not recorded: the active checker refuses the case before it judges a certificate | separation certificate: waits for #476; the active checker refuses the case first |
-| `range5-neg-parent-read-without-depth` | - | - | rejects RANGE-5 | reject PAR-3 | not recorded: the active checker refuses the case before it judges a certificate | separation certificate: waits for #476; the active checker refuses the case first |
-| `range5-neg-unplaced-call` | - | - | rejects RANGE-5 | reject PAR-3 | not recorded: the active checker refuses the case before it judges a certificate | separation certificate: waits for #476; the active checker refuses the case first |
-| `range5-neg-wrong-variant` | - | - | rejects RANGE-5 | reject PAR-3 | not recorded: the active checker refuses the case before it judges a certificate | separation certificate: waits for #476; the active checker refuses the case first |
-| `range5-pos-children-fresh-values` | - | - | accepts | run | not recorded: a separation certificate, which #476 judges | separation certificate: waits for #476 |
-| `range5-pos-level-cascade` | - | - | accepts | run | not recorded: a separation certificate, which #476 judges | separation certificate: waits for #476 |
-| `range5-pos-paged-certified-scatter` | - | - | accepts | run | not recorded: a separation certificate, which #476 judges | separation certificate: waits for #476 |
-| `range5-pos-scatter-through-left-inverse` | - | - | accepts | run | not recorded: a separation certificate, which #476 judges | separation certificate: waits for #476 |
-| `range5-pos-scatter-through-paged-reference` | - | - | accepts | accept | not recorded: a separation certificate, which #476 judges | separation certificate: waits for #476 |
-| `range5-pos-scatter-through-slots-reference` | - | - | accepts | accept | not recorded: a separation certificate, which #476 judges | separation certificate: waits for #476 |
-| `range5-pos-shared-store-across-variants` | - | - | accepts | accept | not recorded: a separation certificate, which #476 judges | separation certificate: waits for #476 |
-| `range5-pos-slots-window-scatter` | - | - | accepts | run | not recorded: a separation certificate, which #476 judges | separation certificate: waits for #476 |
-| `range5-pos-stored-inverse-field` | - | - | accepts | accept | not recorded: a separation certificate, which #476 judges | separation certificate: waits for #476 |
-| `range5-pos-unaccessed-reference-argument` | - | - | accepts | none | not recorded: a separation certificate, which #476 judges | separation certificate: waits for #476 |
-| `share2-pos-binding-named-only-in-inactive-apart-use` | - | - | accepts | none | not recorded: a separation certificate, which #476 judges | separation certificate: waits for #476 |
-| `share2-pos-binding-named-only-in-inactive-apart-use-one-object` | - | - | accepts | run | not recorded: a separation certificate, which #476 judges | separation certificate: waits for #476 |
+| `range4-pos-written-instances` | - | - | accepts | accept | not recorded: a separation certificate, which #476 judges | separation certificate: the overlap permission's (#476) |
+| `range5-neg-chained-instance-not-formed` | - | - | rejects RANGE-5 | reject PAR-3 | not recorded: the active checker refuses the case before it judges a certificate | separation certificate: the overlap permission's (#476); the active checker refuses the case first |
+| `range5-neg-fact-does-not-separate` | - | - | rejects RANGE-5 | reject PAR-3 | not recorded: the active checker refuses the case before it judges a certificate | separation certificate: the overlap permission's (#476); the active checker refuses the case first |
+| `range5-neg-nested-access-outer-element` | - | - | rejects RANGE-5 | reject PAR-3 | not recorded: the active checker refuses the case before it judges a certificate | separation certificate: the overlap permission's (#476); the active checker refuses the case first |
+| `range5-neg-order-changed-old-inverse` | - | - | rejects RANGE-5 | reject PAR-3 | not recorded: the active checker refuses the case before it judges a certificate | separation certificate: the overlap permission's (#476); the active checker refuses the case first |
+| `range5-neg-parent-read-without-depth` | - | - | rejects RANGE-5 | reject PAR-3 | not recorded: the active checker refuses the case before it judges a certificate | separation certificate: the overlap permission's (#476); the active checker refuses the case first |
+| `range5-neg-unplaced-call` | - | - | rejects RANGE-5 | reject PAR-3 | not recorded: the active checker refuses the case before it judges a certificate | separation certificate: the overlap permission's (#476); the active checker refuses the case first |
+| `range5-neg-wrong-variant` | - | - | rejects RANGE-5 | reject PAR-3 | not recorded: the active checker refuses the case before it judges a certificate | separation certificate: the overlap permission's (#476); the active checker refuses the case first |
+| `range5-pos-children-fresh-values` | - | - | accepts | run | not recorded: a separation certificate, which #476 judges | separation certificate: the overlap permission's (#476) |
+| `range5-pos-level-cascade` | - | - | accepts | run | not recorded: a separation certificate, which #476 judges | separation certificate: the overlap permission's (#476) |
+| `range5-pos-paged-certified-scatter` | - | - | accepts | run | not recorded: a separation certificate, which #476 judges | separation certificate: the overlap permission's (#476) |
+| `range5-pos-scatter-through-left-inverse` | - | - | accepts | run | not recorded: a separation certificate, which #476 judges | separation certificate: the overlap permission's (#476) |
+| `range5-pos-scatter-through-paged-reference` | - | - | accepts | accept | not recorded: a separation certificate, which #476 judges | separation certificate: the overlap permission's (#476) |
+| `range5-pos-scatter-through-slots-reference` | - | - | accepts | accept | not recorded: a separation certificate, which #476 judges | separation certificate: the overlap permission's (#476) |
+| `range5-pos-shared-store-across-variants` | - | - | accepts | accept | not recorded: a separation certificate, which #476 judges | separation certificate: the overlap permission's (#476) |
+| `range5-pos-slots-window-scatter` | - | - | accepts | run | not recorded: a separation certificate, which #476 judges | separation certificate: the overlap permission's (#476) |
+| `range5-pos-stored-inverse-field` | - | - | accepts | accept | not recorded: a separation certificate, which #476 judges | separation certificate: the overlap permission's (#476) |
+| `range5-pos-unaccessed-reference-argument` | - | - | accepts | none | not recorded: a separation certificate, which #476 judges | separation certificate: the overlap permission's (#476) |
+| `share2-pos-binding-named-only-in-inactive-apart-use` | - | - | accepts | none | not recorded: a separation certificate, which #476 judges | separation certificate: the overlap permission's (#476) |
+| `share2-pos-binding-named-only-in-inactive-apart-use-one-object` | - | - | accepts | run | not recorded: a separation certificate, which #476 judges | separation certificate: the overlap permission's (#476) |
 | `share2-pos-binding-named-only-in-inactive-range-use` | `certify` | `combined` | accepts | none | not judged: reflexive: the new formation formed no range fact for the name | not judged, as its one-object form |
 | `share2-pos-binding-named-only-in-inactive-range-use-one-object` | `certify` | `combined` | accepts | run | not judged: reflexive: the new formation formed no range fact for the name | not judged: the new formation forms no relation for the range requirement `value <= value` over `T: copy`; OP-17 orders integers only, so the draft may refuse the requirement itself, which is the relation formation's question |
 | `share2-pos-binding-named-only-in-use-step` | `certify` | `combined` | accepts | none | rejects PRF-1: the certificate is redundant | no target yet |

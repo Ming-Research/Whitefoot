@@ -15,6 +15,7 @@
 
 pub(crate) mod certificate;
 pub(crate) mod derive;
+pub(crate) mod permission;
 pub(crate) mod property;
 pub(crate) mod relation;
 pub(crate) mod sources;
@@ -27,6 +28,7 @@ pub(crate) mod state;
 #[derive(Clone)]
 pub(crate) struct Recordings {
     certificate: Option<certificate::recording::Sink>,
+    permission: Option<permission::recording::Sink>,
     property: Option<property::recording::Sink>,
     relation: Option<relation::recording::Sink>,
     state: Option<state::recording::Sink>,
@@ -37,6 +39,7 @@ pub(crate) struct Recordings {
 pub(crate) fn recordings() -> Recordings {
     Recordings {
         certificate: certificate::recording::current(),
+        permission: permission::recording::current(),
         property: property::recording::current(),
         relation: relation::recording::current(),
         state: state::recording::current(),
@@ -48,6 +51,7 @@ pub(crate) fn recordings() -> Recordings {
 #[cfg(test)]
 pub(crate) fn join(recordings: Recordings) {
     certificate::recording::join(recordings.certificate);
+    permission::recording::join(recordings.permission);
     property::recording::join(recordings.property);
     relation::recording::join(recordings.relation);
     state::recording::join(recordings.state);

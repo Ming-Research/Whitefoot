@@ -60,6 +60,7 @@ mod integer_matches;
 mod integer_negation;
 mod kernel_certificate;
 mod kernel_derive;
+mod kernel_permission;
 mod kernel_state;
 mod loop_invariants;
 mod loop_permission;
