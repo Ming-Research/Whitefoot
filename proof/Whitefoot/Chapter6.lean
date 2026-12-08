@@ -408,11 +408,7 @@ def chapter6InstanceCheck (pr : Modules.Params) (l3 : L3Params) (p : Program) (i
         else (d.constArgs sc).filterMap fun (c, ty, pt, site) =>
           if (c.left :: (c.op.map (·.2.2)).toList).any (ctermSymbolic sc pt site) then
             match elabConst sc pt site c with
-            | .ok a =>
-              match constArgValue sc pt site ty (a.subst ρ) with
-              | none => none
-              | some (.ok v) => if inParamRange ty v then none else some (condRej "CONST-1" 4 site [a.text, toString v])
-              | some (.error why) => some (condRej "CONST-1" 4 site [a.text, why])
+            | .ok a => const4Fault sc pt site ty c (a.subst ρ)
             | .error _ => none
           else none
       | none => []
