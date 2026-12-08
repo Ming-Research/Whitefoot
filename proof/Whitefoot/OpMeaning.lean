@@ -37,12 +37,15 @@ def factSetting (inv : Inventory) (ctx : List Bound) (n : NanRule) (lay : Layout
   referent _ := none
   element := elementType inv
   slot _ _ _ := none
-  hasMeasure t m := (lay t).isSome && (m == "len" || m == "cap" || m == "head")
+  hasMeasure t m :=
+    match lay t with
+    | some L => m == "len" || m == "cap" || (m == "head" && L.head.isSome)
+    | none => false
   measure t m w := (lay t).bind fun L => L.measure w m
   History := Unit
   refValid _ _ := true
   rowType := opRowType inv ctx
-  rowTotal := opRowTotal
+  rowTotal := opRowTotal ctx
   rowQuery := opRowQuery
   rowValue := opRowValue n
   constant _ := none
