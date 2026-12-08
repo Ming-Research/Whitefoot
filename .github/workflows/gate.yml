@@ -14,9 +14,11 @@
 # Only host setup and job scheduling belong here; adding a correctness group
 # or changing its commands requires no second workflow inventory update.
 #
-# A run checks a revision that is about to merge: a push to main, a push to a
-# branch with an open ready pull request, the opening or reopening of a ready
-# pull request, the event of marking one ready, and a manual run. A draft pull
+# A run checks a revision that is about to merge: a push to main that is not
+# the engine's merge of a work (the engine checked that commit by hand before
+# it merged it, and nightly.yml checks main every night), a push to a branch
+# with an open ready pull request, the opening or reopening of a ready pull
+# request, the event of marking one ready, and a manual run. A draft pull
 # request is still being written, so a push to its branch, like a push to a
 # branch with no open pull request or to a tag, ends after the first job with
 # every check skipped; while writing, a temporary workflow (`tmp-` file, see
@@ -46,10 +48,10 @@
 # The last job requires every group green on the platforms the run was asked
 # for, for the revision: it takes this run's own result when every job of the
 # run succeeded, and otherwise reads the revision's runs and jobs
-# (.github/gate-both-platforms.sh). A job fails
-# the run while a `tmp-` workflow file exists in the checked head: a temporary
-# workflow never merges, and the last run before a merge, started by hand, is
-# the one that stops a forgotten one; main's own run stops one that got in.
+# (.github/gate-both-platforms.sh). A job fails the run while a `tmp-`
+# workflow file exists in the checked head: a temporary workflow never merges,
+# and the last run before a merge, started by hand, is the one that stops a
+# forgotten one; the nightly run stops one that got in.
 #
 # The wf-agents engine runs this workflow as one of its full workflows
 # (`ci.full` of wf-agents.toml), by hand on main's file, giving the commit to
@@ -72,6 +74,25 @@ on:
   push:
   pull_request:
     types: [opened, reopened, ready_for_review]
+  # nightly.yml calls this workflow every night on main's head.
+  workflow_call:
+    inputs:
+      macos:
+        type: boolean
+        required: false
+        default: false
+      commit:
+        type: string
+        required: false
+        default: ''
+      call:
+        type: string
+        required: false
+        default: ''
+      runner:
+        type: string
+        required: false
+        default: 'github'
   workflow_dispatch:
     inputs:
       macos:
@@ -117,9 +138,13 @@ permissions:
 # commit, and a group keeps only one pending run, so a shared main group would
 # cancel the run of every merge but the last of a quick succession.
 # A run the engine asked for has a group of its own, named by its `call`, and
-# is never cancelled: the engine waits for it.
+# is never cancelled: the engine waits for it. A run called by nightly.yml,
+# whether scheduled or by hand, has a group of its own too, marked by that
+# workflow's name (`github.workflow` is the caller's in a called workflow), so
+# it neither cancels a push run of the same commit nor is cancelled by one or
+# by a person's manual run of this workflow.
 concurrency:
-  group: gate-${{ inputs.call && format('call-{0}-', inputs.call) || '' }}${{ github.event.action == 'ready_for_review' && 'ready-' || github.event_name == 'pull_request' && 'opened-' || github.event_name == 'workflow_dispatch' && (inputs.macos && 'manual-macos-' || 'manual-') || '' }}${{ github.head_ref && format('refs/heads/{0}', github.head_ref) || github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.sha) || '' }}
+  group: gate-${{ inputs.call && format('call-{0}-', inputs.call) || '' }}${{ github.workflow == 'nightly' && 'nightly-' || '' }}${{ github.event.action == 'ready_for_review' && 'ready-' || github.event_name == 'pull_request' && 'opened-' || github.event_name == 'workflow_dispatch' && (inputs.macos && 'manual-macos-' || 'manual-') || '' }}${{ github.head_ref && format('refs/heads/{0}', github.head_ref) || github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.sha) || '' }}
   cancel-in-progress: ${{ !inputs.call }}
 
 env:

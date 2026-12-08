@@ -96,7 +96,9 @@ Whitefoot's extra merge preconditions:
    report nothing on an accepted program
    ([sanitized builds](design/decisions/compiler/command-line/sanitized-builds.md), decision
    `sanitizers-run-in-their-own-workflow`). Both run whole on each push to
-   `main`. The owner decided this on
+   `main` that is not an engine merge and every night in `nightly.yml`, which
+   covers an engine merge, since the engine checked its commit by hand before
+   merging it. The owner decided the narrowing on
    2026-11-26, because the sanitizers had failed in none of 38 merge checks,
    each check spent 6 to 7 minutes on each of the two workflows, and two of
    every three merges changed no compiler code.
@@ -257,9 +259,13 @@ program execution.
   compiles the example programs in `docs/guide/`, `docs/manual/` and both
   READMEs under the
   [guide's convention](docs/guide/README.md#writing-examples). `make check-groups`
-  lists the groups. `gate.yml` and `io-hosts.yml` check a push to `main`, a
-  push to a branch with an open ready pull request, the opening or reopening
-  of a ready pull request, the event of marking one ready and a manual run;
+  lists the groups. `gate.yml` and `io-hosts.yml` check a push to `main` that
+  is not the merge of a work of the wf-agents engine (a commit with two
+  parents whose tree is its second parent's, from a `work-*` branch of this
+  repository: the engine checked that commit by hand before merging it, and
+  `nightly.yml` checks `main` every night), a push to a branch with an open
+  ready pull request, the opening or reopening of a ready pull request, the
+  event of marking one ready and a manual run;
   any other push, a draft pull request's included, skips their checks, and
   the event of marking a pull request ready skips them when its head already
   has a successful manual run of the same workflow. `gate.yml` runs the groups
@@ -294,8 +300,12 @@ program execution.
   cases, the cases also with `--par`, under AddressSanitizer with
   UndefinedBehaviorSanitizer and under ThreadSanitizer; any report fails it),
   each on the same revisions as the gate where the change touches a path its
-  jobs read (`.github/change-scope.sh`), and whole on each push to `main`,
-  `map-sanitizers.yml` on every push to a PR that changes the concurrent
+  jobs read (`.github/change-scope.sh`), and whole on each push to `main`
+  that is not an engine merge and in `nightly.yml`, which calls `gate.yml`,
+  `io-hosts.yml` and `sanitizers.yml` on `main`'s head every night, so that a
+  stage over its time budget fails there; the engine reads its runs
+  (`ci.nightly` of `wf-agents.toml`) and says `main` is red while the latest
+  fails, `map-sanitizers.yml` on every push to a PR that changes the concurrent
   map's runtime or its test (that test under AddressSanitizer and
   ThreadSanitizer, on the PR's head),
   `proof.yml` on every push to a PR that changes the specification, its draft
