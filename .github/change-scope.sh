@@ -54,7 +54,6 @@ spec/next/rules                           read        read
 tests/conformance                         read        read
 tests/programs                            read        read
 tests/package-fixtures                    read        read
-apps                                      read        read
 docs/guide                                read        read
 docs/manual                               read        read
 README.md                                 read        read

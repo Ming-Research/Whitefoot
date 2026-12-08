@@ -7,11 +7,13 @@
 # run's noise. No native or LLVM product is built.
 #
 # The programs, each its own piece:
-#   check      the candidate's Firn: `whitefootc --check --graph
-#              apps/firn/modules.wfg --entry firn` in the candidate's root, with no
-#              cache, whose whole output must be `firn: accepted`. A side whose
-#              compiler does not accept it (a change of the language the base
-#              predates) fails the measurement, and says so, in the prepare phase.
+#   check      Firn's `firn-test` at the commit `.github/measure-programs.pin`
+#              names, in the copy `measure-firn.py source firn-test` keeps:
+#              `whitefootc --check --graph firn/modules.wfg --entry firn` in its
+#              root, with no cache, whose whole output must be `firn: accepted`.
+#              A side whose compiler does not accept it (a change of the language
+#              the base predates) fails the measurement, and says so, in the
+#              prepare phase.
 #   halo       Halo-wf at the commit the request names: `whitefootc --graph
 #              tests/halo-e2e/modules.wfg --check-modules --cache DIR` in its root.
 #   snowghost  Snowghost-wf at the commit the request names: the same check of
@@ -67,14 +69,16 @@ if [ -z "$firn$halo$snowghost" ]; then
   firn=yes
 fi
 
-# source_root PIECE: the root the piece's check runs in, a clone of the program's
-# repository at the request's commit, kept beside the builds for later slices.
+# source_root PIECE: the root the piece's check runs in: the pinned firn-test, kept
+# by measure-firn.py beside the builds of firn-build, or a clone of Halo-wf's or
+# Snowghost-wf's repository at the request's commit, kept beside the builds for
+# later slices.
 source_root() {
   local commit url root
   case "$1" in
     check)
-      printf '%s\n' "$MEASURE_CANDIDATE"
-      return 0
+      python3 "$MEASURE_CANDIDATE/.github/measure-firn.py" source firn-test
+      return
       ;;
     halo) commit=$halo url=https://github.com/Ming-Research/Halo-wf.git ;;
     snowghost) commit=$snowghost url=https://github.com/Ming-Research/Snowghost-wf.git ;;
@@ -134,7 +138,7 @@ env = {key: value for key, value in os.environ.items()
 env["LC_ALL"] = "C"
 cache = None
 if piece == "check":
-    command = [compiler, "--check", "--graph", "apps/firn/modules.wfg", "--entry", "firn"]
+    command = [compiler, "--check", "--graph", "firn/modules.wfg", "--entry", "firn"]
 else:
     cache = os.path.join(scratch, f"cache-{piece}")
     shutil.rmtree(cache, ignore_errors=True)
@@ -152,7 +156,7 @@ finally:
 stdout = done.stdout.decode("utf-8", "replace")
 if piece == "check" and (done.returncode != 0 or stdout.strip() != "firn: accepted"):
     first = (stdout + done.stderr.decode("utf-8", "replace")).strip().splitlines()[:8]
-    refuse(f"the compiler {compiler} does not accept the candidate's Firn source (exit {done.returncode}); the first "
+    refuse(f"the compiler {compiler} does not accept the pinned firn-test (exit {done.returncode}); the first "
            "lines of its output:\n" + "\n".join(first))
 verdict = f"exit {done.returncode}\n{stdout}"
 if expect:

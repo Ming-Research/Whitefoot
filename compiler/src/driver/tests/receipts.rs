@@ -265,73 +265,70 @@ fn an_overlap_lowering_takes_its_permission_evidence_from_receipts() {
     }
 }
 
-/// The inputs of a module program whose records `sources` read, each with
-/// the bytes `bytes` holds in its place.
-fn module_program_inputs<'a>(
-    sources: &'a [crate::ModuleSourceFile],
-    bytes: &'a [Vec<u8>],
-) -> Vec<SourceInput<'a>> {
-    sources
-        .iter()
-        .zip(bytes)
-        .map(|(source, bytes)| {
-            SourceInput::from_host_path(&source.logical_path, &source.display_path, bytes)
-                .in_module(source.module, source.role)
-        })
-        .collect()
+/// The records of a two-module program whose library module holds `library`.
+fn module_program_records(library: &[u8]) -> Vec<(&'static str, &[u8])> {
+    vec![
+        (
+            "lib/module.wfm",
+            b"public fn spread(x: u64) -> result: u64 pure doc \"Spreads a value over two halves.\";\n",
+        ),
+        ("lib/lib.wf", library),
+        (
+            "module.wfm",
+            b"public fn main() -> status: std::process::ExitStatus pure doc \"Runs the program.\";\n",
+        ),
+        (
+            "main.wf",
+            b"fn main() -> status: std::process::ExitStatus pure {\n  let value = pkg::lib::spread(x: 9_u64);\n  if value > 4_u64 {\n    return std::process::exit_status(code: 0_u8);\n  }\n  return std::process::exit_status(code: 1_u8);\n}\n",
+        ),
+    ]
 }
 
-/// [MOD-8, PAR-1] the repository's `apps/firn`, built with the overlap
-/// lowering through one cache, analyzes afresh only what an edit changed:
-/// every analysis of the build from nothing builds a key, a one-line edit of
-/// one function's body runs that one analysis afresh and takes the rest from
-/// receipts, undoing the edit runs none afresh, and a build with nothing
-/// changed reuses the recorded module and analyzes nothing. A cached build
-/// takes its composition's analyses from the receipts its own module
-/// verdicts recorded, so the output is compared with a build through no
-/// cache, which reads no receipt.
+/// [MOD-8, PAR-1] a module program built with the overlap lowering through
+/// one cache analyzes afresh only what an edit changed: every analysis of
+/// the build from nothing builds a key, a one-line edit of one function's
+/// body runs that one analysis afresh and takes the rest from receipts,
+/// undoing the edit runs none afresh, and a build with nothing changed
+/// reuses the recorded module and analyzes nothing. A cached build takes its
+/// composition's analyses from the receipts its own module verdicts
+/// recorded, so the output is compared with a build through no cache, which
+/// reads no receipt. The program has a library module whose functions call
+/// one another and an entry module that calls the library, so an edit of a
+/// body reaches no caller's analysis.
 #[test]
-fn a_one_line_edit_of_firn_reanalyzes_one_function() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("the compiler package lives directly under the repository root")
-        .join("apps")
-        .join("firn");
+fn a_one_line_edit_of_a_module_program_reanalyzes_one_function() {
     let limits = CompilerLimits::default();
-    let graph = crate::form_module_program_graph(&root.join("modules.wfg"), limits)
-        .unwrap_or_else(|failure| panic!("firn's graph forms: {failure:?}"));
-    let sources = crate::discover_module_sources(&root, &graph)
-        .unwrap_or_else(|failure| panic!("firn's records read: {failure}"));
-    let original = sources
-        .iter()
-        .map(|source| source.bytes.clone())
-        .collect::<Vec<_>>();
-    // One comparison in one function of `pkg::server`, its operands swapped.
-    let (line, swapped) = ("if idle != 0_u64 {", "if 0_u64 != idle {");
-    let edited = sources
-        .iter()
-        .map(|source| {
-            if source.logical_path != "server/server.wf" {
-                return source.bytes.clone();
-            }
-            let text = std::str::from_utf8(&source.bytes).expect("a record is UTF-8");
-            assert_eq!(
-                text.matches(line).count(),
-                1,
-                "`{line}` stands once in server/server.wf"
-            );
-            text.replacen(line, swapped, 1).into_bytes()
-        })
-        .collect::<Vec<_>>();
-    assert_ne!(edited, original, "the edit changes server/server.wf");
-    let unedited = module_program_inputs(&sources, &original);
-    let edited = module_program_inputs(&sources, &edited);
-    let entry = crate::ModuleEntry::Named("firn");
+    let graph = crate::form_module_graph(
+        SourceInput::new(
+            "modules.wfg",
+            b"pkg::lib: [];\npkg: [pkg::lib, std::process];\n\nentry app = pkg::main;\n",
+        ),
+        limits,
+    )
+    .expect("the graph forms");
+    let library: &[u8] = b"fn larger(a: u64, b: u64) -> result: u64 pure {\n  let mid = a / 2_u64;\n  if a > b {\n    return a +wrap mid;\n  }\n  return b;\n}\n\nfn half(x: u64) -> result: u64 pure {\n  return x / 2_u64;\n}\n\nfn spread(x: u64) -> result: u64 pure {\n  let low = half(x: x);\n  let high = low +wrap low;\n  return larger(a: low, b: high);\n}\n";
+    // One comparison in one function of `pkg::lib`, its operands swapped.
+    let (line, swapped) = ("if a > b {", "if b < a {");
+    let edited_library = std::str::from_utf8(library)
+        .expect("a record is UTF-8")
+        .replacen(line, swapped, 1)
+        .into_bytes();
+    assert_eq!(
+        std::str::from_utf8(library).unwrap().matches(line).count(),
+        1,
+        "`{line}` stands once in lib/lib.wf"
+    );
+    assert_ne!(edited_library, library, "the edit changes lib/lib.wf");
+    let unedited_records = module_program_records(library);
+    let edited_records = module_program_records(&edited_library);
+    let unedited = super::module_inputs(&graph, &unedited_records);
+    let edited = super::module_inputs(&graph, &edited_records);
+    let entry = crate::ModuleEntry::Named("app");
     let oracle =
         crate::compile_module_program(&graph, &unedited, entry, limits, OverlapLowering::On)
-            .unwrap_or_else(|failure| panic!("firn compiles: {failure}"))
+            .unwrap_or_else(|failure| panic!("the program compiles: {failure}"))
             .into_string();
-    let directory = CacheDirectory::new("firn-receipts");
+    let directory = CacheDirectory::new("module-program-receipts");
     let cache = directory.open();
     // One build through the cache: its text, whether it reused the recorded
     // module, and how many analyses it took from receipts, ran afresh with
@@ -347,7 +344,7 @@ fn a_one_line_edit_of_firn_reanalyzes_one_function() {
             OverlapLowering::On,
             Some(&cache),
         )
-        .unwrap_or_else(|failure| panic!("firn builds: {failure}"));
+        .unwrap_or_else(|failure| panic!("the program builds: {failure}"));
         let (now_reused, _) = cache.receipt_counts();
         let (now_missed, now_keyless) = cache.receipt_misses();
         (
