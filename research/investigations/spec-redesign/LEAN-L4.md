@@ -218,8 +218,12 @@ released `x`'s root still exists, holding no value, so the place `r` selects
 exists, and the read through `r` is not defined. Each is kept as a check of
 what the frame invariant needs and no statement as first written did: the
 clause on argument temporaries where the tail call writes them, and the
-premise `tailArgsFromParams`, without which the frame at the transfer's node
-does not agree.
+premise `tailArgsFromParams`. Without the premise, every step of
+`ownArgThroughTail` up to the transfer realizes its node, and after the
+release of `x` the frame at the transfer's node does not agree; only the step
+after the transfer, which leaves `r` selecting the released place, does not
+realize its node. The obligations prove the invariant one step at a time, so
+the one for the release of `x` needs a premise that excludes it.
 Each section now checks that the corrected relation or statement excludes its
 instance. No correction changes `spec/next/`; each makes the model say what a
 rule already says.
@@ -245,7 +249,7 @@ rule already says.
 | `holeArg`: a call passes a window with a vacant slot below `len` | `NoHoleObserved` | `argsMatch` asked of an owned argument only that it is owned | an owned argument fits its parameter's type (`callArgsMatch`) |
 | `misfitTailArg`: a self-tail call writes a `u64` to the temporary of a `Box<u64>` parameter | none as first written, which refused the transfer after it; the invariant's clause on temporaries at the transfer's node | a temporary has no declaration, so no clause judged its value where the tail call writes it | `fitsAfter` reads the temporaries against the parameters (`fitsIn`) |
 | `wrongRefType`: `&x` with `x: Token` passed for `r: &u64` | `CallEntryAgrees`, as the invariant is now written | nothing typed a reference argument | `callsTyped` |
-| `ownArgThroughTail`: a self-tail call passes `&x` of its own local, which its scope exit releases | none as first written; the invariant's clauses on temporaries and reference parameters at the transfer's node and after it | FN-10's second condition was in no premise, and a released root still exists, so the read through `r` is not defined while `ValidReferenceExists` holds | `tailArgsFromParams` |
+| `ownArgThroughTail`: a self-tail call passes `&x` of its own local, which its scope exit releases | none as first written; the invariant at the transfer's node, after the release of `x`, every step before it realized | FN-10's second condition was in no premise, and a released root still exists, so the read through `r` is not defined while `ValidReferenceExists` holds | `tailArgsFromParams` |
 | `headMovedInLoop`: `r = &w[0]` on a ring, then a loop that sets `w` to a ring of another `head` | `HeaderSummaryCovers` | the statement spoke of every holder, and one the loop's body ended still holds the slot it was formed with | the statement speaks of the holders valid at the header, as `ValidReferenceExists` does |
 
 `boundedIn` excludes a place with a segment step: a segment's extent comes

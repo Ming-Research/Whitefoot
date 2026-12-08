@@ -640,17 +640,20 @@ def paramMisfitAt (L : Lowered) (pt : Pt) (x : String) (t : T) : Bool :=
 A check of a premise, not an instance. `f(more, r: &Box<u64>)` passes `&x`, a
 local box of its own, through its self-tail call; the scope exit after the
 call releases `x`, and the transfer moves the reference into `r`. The code is
-the lowering, unchanged, and every step realizes its node. On the model as
-first written no statement was false of the run: `x`'s root still exists,
+the lowering, unchanged. On the model as first written every step realized
+its node and no statement was false of the run: `x`'s root still exists,
 holding no value, so `r`, valid by the judgment, selects an existing place,
-and the read through it at node 4 is not defined. The frame invariant has the
-place an argument temporary refers to, and the one a valid reference
-parameter selects, hold a value of the parameter's type (`fitsIn`), which the
-frame at the transfer's node breaks, so a run must not reach it:
-`RealizesProgram` takes self-tail calls that pass only places under the
-function's reference parameters (`tailArgsFromParams`, FN-10's second
-condition), which this call does not; the transfer of `selfTransferRange`
-passes `bytes^`, which it does. -/
+and the read through it at node 4 is not defined. Now every step up to the
+transfer realizes its node, and after the release of `x` the frame at the
+transfer's node does not agree: its temporary `$arg1` refers to a place
+holding no value (`fitsIn`), which is not under the caller's argument `&y`
+(`argsHeld`). Only the step after the transfer, which leaves `r` selecting
+that place (`fitsAfter`), does not realize its node. The obligations prove
+the invariant one step at a time, so the one for the release of `x` needs a
+premise that excludes it: `RealizesProgram` takes self-tail calls that pass
+only places under the function's reference parameters (`tailArgsFromParams`,
+FN-10's second condition), which this call does not; the transfer of
+`selfTransferRange`, which passes `bytes^`, does. -/
 
 /-- `main` passes `&y` to `f(true, &y)`, which passes `&x` to itself. -/
 def ownArgThroughTail : Lowered :=
@@ -674,13 +677,16 @@ def ownArgThroughTail : Lowered :=
         nd [retUnit] []] }] }
 
 #guard programPremisesHold ownArgThroughTail && callsTyped cells ownArgThroughTail.prog
-#guard realizedThroughout (checkRun ownArgThroughTail)
+#guard realizedThroughout (checkRunUntil ownArgThroughTail (· == (1, 3)))
+#eval expectEq "ownArgThroughTail's frames that do not agree at the transfer"
+  ((checkRunUntil ownArgThroughTail (· == (1, 3))).of "FrameAgrees")
+  ["function 1 node 3", "function 0 node 2: what it passed"]
+#eval expectEq "ownArgThroughTail's first unrealized step" (firstUnrealized ownArgThroughTail)
+  (some "function 1 node 0: what it leaves")
 #guard ((checkRun ownArgThroughTail).of "ValidReferenceExists").isEmpty
 #guard (checkRun ownArgThroughTail).stuck ownArgThroughTail
 #eval expectEq "where ownArgThroughTail stops" ((rootFrame (checkRun ownArgThroughTail).machine).map (·.2.point))
   (some (1, 4))
-#eval expectEq "ownArgThroughTail's first frame that does not agree"
-  (((checkRun ownArgThroughTail).of "FrameAgrees").head?) (some "function 1 node 3")
 #guard !tailArgsFromParams cells ownArgThroughTail.pr ownArgThroughTail.prog
 #guard tailArgsFromParams cells selfTransferRange.low.pr selfTransferRange.low.prog
 
