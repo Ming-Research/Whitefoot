@@ -299,11 +299,11 @@ theorem searchMax_spec (p : Int → Bool) : ∀ (fuel : Nat) (lo hi : Int),
   | fuel + 1, lo, hi, hle, hsize, hlo, hhi => by
     rw [searchMax_succ]
     by_cases hlh : hi ≤ lo
-    · rw [if_pos hlh]
+    · rw [ite_eq_left hlh]
       have e : hi + 1 = lo + 1 := by omega
       rw [e] at hhi
       exact ⟨Int.le_refl lo, hle, hlo, hhi⟩
-    · rw [if_neg hlh]
+    · rw [ite_eq_right hlh]
       have hpow : ((2 ^ (fuel + 1) : Nat) : Int) = 2 * ((2 ^ fuel : Nat) : Int) := by
         first
           | (rw [Nat.pow_succ]; omega)
@@ -316,11 +316,11 @@ theorem searchMax_spec (p : Int → Bool) : ∀ (fuel : Nat) (lo hi : Int),
       generalize (hi - lo + 1).toNat / 2 = k
       intro hk1 hk2
       by_cases hp : p (lo + (k : Int)) = true
-      · rw [if_pos hp]
+      · rw [ite_eq_left hp]
         obtain ⟨h1, h2, h3, h4⟩ :=
           searchMax_spec p fuel (lo + (k : Int)) hi (by omega) (by omega) hp hhi
         exact ⟨by omega, h2, h3, h4⟩
-      · rw [if_neg hp]
+      · rw [ite_eq_right hp]
         have e : lo + (k : Int) - 1 + 1 = lo + (k : Int) := by omega
         have hp' : p (lo + (k : Int) - 1 + 1) = false := by
           rw [e]
@@ -461,7 +461,7 @@ theorem singletonHullIsValue : SingletonHullIsValue := by
     have hc : cornerHull g (zs.map fun z => [Itv.single z]) =
         if (x :: xs).all fitsI128 then some ⟨xs.foldl min x, xs.foldl max x⟩ else none := by
       simp only [cornerHull, hv]
-    rw [hc, if_pos hallfit, hmin, hmax]
+    rw [hc, ite_eq_left hallfit, hmin, hmax]
     first | rfl | done
 
 theorem intervalSound : IntervalSound := by
@@ -472,7 +472,7 @@ theorem intervalSound : IntervalSound := by
     · simp [intervalOf, h] at hiv
   have hnr : ¬(refutes facts = true) := by simp [hr]
   unfold intervalOf at hiv
-  rw [if_neg hnr] at hiv
+  rw [ite_eq_right hnr] at hiv
   have e := Option.some.inj hiv
   subst e
   exact ⟨HullProof.intervalLo_spec refutes facts v t hm1 hloOut hhiIn,
