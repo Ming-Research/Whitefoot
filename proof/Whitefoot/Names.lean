@@ -384,7 +384,8 @@ def headerLocals (groupClasses : Generic → List DeclClass) (d : DeclView) : Li
   let one (name : String) (c : DeclClass) : LocalDecl :=
     { name, cls := c, sort := genericSort c, scope := .header, region := .generic, point := none, site := d.site }
   let gs := d.header.generics.flatMap fun g =>
-    if g.kind == "interface" then []
+    if g.kind == "interface" then
+      (indexed g.binders).map fun (k, b) => one b ((groupClasses g)[k]?.getD .genericType)
     else [one g.name (genericClass g.kind)]
   let sigs := (indexed d.header.generics).flatMap fun (k, g) =>
     match g.fnSig with
