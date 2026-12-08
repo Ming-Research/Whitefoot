@@ -18,6 +18,10 @@ The model of `spec/next/` models the host call layer once; appendix B's host dec
 - rejected: an agent proposed each host function's permitted outcomes as Lean predicates over an abstract host world; the owner rejected it, because it restates POSIX and Windows behaviour in several thousand lines that help no safety theorem, and every host function change would change Lean.
 - rejected: an agent proposed the host declarations hand-copied into Lean as instance data; the owner rejected it, because the copy duplicates the appendix's interface text, drift shows only through line hashes, and the grammar part reads the same text.
 
+### decision reference-parameters-apart-by-the-enclosing-row
+The Lean model's overlap judgment takes paths under two reference parameters as apart where the enclosing row or contract covers both, one by a write; the trusted base keeps the entry's apart.
+- rejected: an agent proposed keeping part L4's judgment, which overlaps any two reference parameters, until the draft states the rule; the owner rejected it, because the model would refuse every call passing two reference parameters to a helper that writes both, against the verdict table.
+
 ### decision syntax-attribution-is-outside-the-lean-model
 The draft's Lean model leaves out which rule, place, expected terminals and first defect a lexical or grammar rejection reports, and compares such a case by the class of the judgment that fails.
 - rejected: an agent proposed modeling the syntax-error attribution of the lexical and grammar chapters and comparing each rejecting case's cited rule and place; the owner rejected it, because it grows that part by a third and its proof must face it, while attribution changes no verdict or run.
