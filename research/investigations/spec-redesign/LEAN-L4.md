@@ -465,7 +465,8 @@ On commit `18132635b`, with no correction made, the `proof` check (GitHub
 Actions run 48117262315) ran their guards green; a first form of
 `shadowedEntry` (commit `553856f44`, run 48114503415) released the local its
 entry binding named, so its return was not realized, and was rewritten.
-`updateWhole` was added after them. They
+`updateWhole` was added after them and ran on commit `8d27cf225` (run
+48128547331). They
 are the section "Instances of `FramesAgree` found before block F's proofs" of
 `proof/Fixtures/OwnershipCounterexamples.lean`. No correction is made yet:
 the last column says what each needs and which block's statement it is.
@@ -531,7 +532,10 @@ the current store:
    a value written there keeps the containing values of their types' shapes.
    The fact is of every frame, and its proof at a formation reads that the
    root's value is of its type's shape, so it is a part of the invariant and
-   not a second induction over the run.
+   not a second induction over the run. Where the place is the binding
+   itself the fact reads no value (`typeUnder`): while the callee of an
+   atomic update of a whole binding runs, the binding holds none, and a
+   reference parameter's entry target may be that binding (`updateWhole`).
 4. Liveness. Such a place of the waiting frame's own activation is rooted at
    a binding the waiting frame's state holds live (`liveHeld`), so a frame
    above writes no value into a binding the waiting frame holds dead, which
@@ -544,7 +548,8 @@ target rewritten (commit `18132635b`, run 48117262315). So does the third,
 and it refuses a store with an entry target at a path its binding's value
 has no part at (commit `f3ef4791a`, run 48121148686). So does the fourth, and
 it refuses a state that holds the written binding dead (commit `fbbb4c8c9`,
-run 48121832284).
+run 48121832284). The four also hold at every machine of `updateWhole`'s run
+(commit `8d27cf225`, run 48128547331).
 
 The judgment that a write may be a proper prefix of a reference's place
 (`mayProperPrefix`) has no statement of its soundness: that where it answers
