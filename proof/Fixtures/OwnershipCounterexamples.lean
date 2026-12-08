@@ -1660,4 +1660,25 @@ def constRef : Lowered :=
 #eval expectEq "constRef's frames that do not agree" (((checkRun constRef).of "FrameAgrees").take 1)
   ["function 1 node 0"]
 
+/-- `main` binds `r = &C` and reads `r^.0`. The invariant asks no value at
+the place a reference variable selects, so its frame agrees after the
+formation; the check of the types of selected places has a finding there,
+since `C` is no binding of a frame. -/
+def constLocal : Lowered :=
+  { prog := [{
+      consts := [("C", "Pair")],
+      locals := [("r", "Pair", .ref), ("v", "u64", .own)],
+      nodes := [
+        nd [.formRef "r" ⟨.constant "C", []⟩] [1],
+        nd [.init "v" (.leaf (bare (via "r" [.field 0])))] [2],
+        nd [.scopeExit [["v", "r"]]] [3],
+        nd [retStatus 0] []] }] }
+
+#guard premisesHold constLocal
+#guard realizedThroughout (checkRun constLocal)
+#guard (checkRun constLocal).stuck constLocal
+#eval expectEq "constLocal's frames that do not agree" ((checkRun constLocal).of "FrameAgrees") []
+#eval expectEq "constLocal's machines the check of selected places' types refuses"
+  (findingsRun typedChecks constLocal 400 (Machine.start constLocal) []) ["typed: function 0 node 1"]
+
 end OwnCounter
