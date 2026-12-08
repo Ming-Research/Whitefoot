@@ -336,25 +336,90 @@ def calleeView (sc : Scope) (nt : Nat) (i : Nat) (c : CallW) : Option Callee :=
       | _ => none
     some (.func c.callee tys fns)
 
+mutual
+/-- A type and every type argument in it, at any depth. -/
+def Ty.withArgs : Ty → List Ty
+  | .named d ts cs => .named d ts cs :: Ty.withArgsList ts
+  | .run p e => .run p e :: Ty.withArgs e
+  | t => [t]
+
+def Ty.withArgsList : List Ty → List Ty
+  | [] => []
+  | t :: ts => Ty.withArgs t ++ Ty.withArgsList ts
+end
+
+/-- Whether a written argument is a type, not a const or function argument. -/
+def isWrittenType (t : TyW) : Bool :=
+  match t.head? with
+  | some (.prim _) | some (.name _ _) | some .run => true
+  | _ => false
+
+/-- The atoms an expression writes. -/
+def Modules.ExprW.atoms : ExprW → List AtomW
+  | .atom a => [a]
+  | .infix _ l r _ => [l, r]
+  | .call c => c.args.map (·.2)
+
+/-- The expressions a statement writes. -/
+def Modules.StmtW.exprs (s : StmtW) : List ExprW :=
+  match s.kind with
+  | .letE _ e | .letProp _ e | .give e | .assign _ e _ | .ifS e _ _ | .matchS e _ => [e]
+  | .call c | .letList _ c => [.call c]
+  | .ret es => es
+  | .forLoop _ _ lo hi _ => [.atom lo, .atom hi]
+  | _ => []
+
+/-- Every type a declaration writes, with the point that writes it and the
+site of the construct that writes it: its parameters' and results' types
+and its const parameters' types at the declaration, each field's at the
+field, a const item's at the item, and in its body each literal's suffix,
+each destructuring's type arguments and each call's type arguments. -/
+def Modules.DeclView.writtenTypes (d : DeclView) : List (Point × TyW × Site) :=
+  ((d.header.params ++ d.header.results).map fun x => (none, x.ty, d.site)) ++
+  ((d.header.generics.filter (·.kind == "const")).map fun g => (none, g.ty, d.site)) ++
+  d.fields.map (fun fl => (none, fl.ty, fl.site)) ++
+  (if d.constTy.isEmpty then [] else [(none, d.constTy, d.site)]) ++
+  (indexed d.stmts).flatMap (fun (i, s) =>
+    ((s.exprs.flatMap Modules.ExprW.atoms).filterMap fun
+      | .lit _ sfx site => if sfx.isEmpty then none else some (some i, sfx, site)
+      | _ => none) ++
+    match s.kind with
+    | .letDestr _ bare _ _ _ _ => bare.map fun t => (some i, t, s.site)
+    | _ => []) ++
+  d.writtenCalls.flatMap fun (i, c) => (c.bare ++ c.targs).map fun t => (some i, t, c.site)
+
 -- spec TYPE-5 60482e857a13aa07
-/-- A declaration with the view fields typing gives filled in: the calls its
-body writes, each callee with its written arguments, and the types of its
-parameters, results and every binding of its body. -/
+/-- A declaration with the view fields typing gives filled in, and the uses
+whose owner typing gives: every type it writes, each type argument
+included; for a function with a body, the calls its body writes, each callee
+with its written arguments, and the types of its parameters, results and
+every binding of its body; and the field selections, constructions and
+destructurings its body writes. -/
 def typedDecl (pr : Modules.Params) (l3 : L3Params) (inv : Inventory) (p : Program) (m : ModId) (f : FileId)
-    (d : DeclView) : DeclView :=
-  if d.kind != .func || d.stmts.isEmpty then d
+    (d : DeclView) : DeclView × List Modules.Use :=
+  let sc := Scope.of pr l3 p m f d
+  let nt := (genericBinders (d.header.generics.filter fun g => g.kind == "" || g.kind == "interface")).length
+  let written := Modules.dedup (d.writtenTypes.flatMap fun (pt, t, site) =>
+    if !isWrittenType t then []
+    else match elabTy sc pt site t with
+      | .ok ty => ty.withArgs.map fun x => (x.toTyRef nt, site)
+      | .error _ => [])
+  if d.kind != .func || d.stmts.isEmpty then ({ d with written }, [])
   else
-    let sc := Scope.of pr l3 p m f d
-    let nt := (genericBinders (d.header.generics.filter fun g => g.kind == "" || g.kind == "interface")).length
-    let (_, cx) := typeDecl sc inv
+    let (st, cx) := typeDeclState sc inv
     let calls := d.writtenCalls.filterMap fun (i, c) =>
       (calleeView sc nt i c).map fun ce => ({ callee := ce, site := c.site } : CallView)
+    let literals := (indexed d.stmts).flatMap fun (i, s) =>
+      (s.exprs.flatMap Modules.ExprW.atoms).filterMap fun
+        | .lit _ sfx site => if sfx.isEmpty then none else (elabTy sc (some i) site sfx).toOption
+        | _ => none
     let types := (d.header.results.map fun x => (elabTy! sc none x.ty).toTyRef nt) ++
-      cx.locals.filterMap fun (_, lt) =>
+      (cx.locals.filterMap fun (_, lt) =>
         match lt.mt with
         | .owned t => some (t.toTyRef nt)
-        | _ => none
-    { d with calls, types := Modules.dedup types }
+        | _ => none) ++
+      literals.map (·.toTyRef nt)
+    ({ d with calls, types := Modules.dedup types, written }, st.uses)
 
 /-- A program with every module's typing-given view fields filled in. -/
 def Modules.Program.typed (pr : Modules.Params) (l3 : L3Params) (p : Program) : Program :=
@@ -362,9 +427,11 @@ def Modules.Program.typed (pr : Modules.Params) (l3 : L3Params) (p : Program) : 
   let modOf (f : FileId) : Option ModId := p.unitModules.find? fun m => (p.recordsOf m).contains f
   { p with records := p.records.map fun (f, r) =>
       match modOf f with
-      | some m => (f, { r with items := r.items.map fun
-          | .decl d => .decl (typedDecl pr l3 inv p m f d)
-          | it => it })
+      | some m =>
+        let typed : List (Modules.ItemView × List Modules.Use) := r.items.map fun
+          | .decl d => let (d', us) := typedDecl pr l3 inv p m f d; (.decl d', us)
+          | it => (it, [])
+        (f, { r with items := typed.map (·.1), uses := r.uses ++ typed.flatMap (·.2) })
       | none => (f, r) }
 
 end Kernel

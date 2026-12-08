@@ -27,45 +27,6 @@ open Kernel.Modules
 /-- A bundle case's record. -/
 def caseFile (id : String) : FileId := ([], id ++ ".wf")
 
-/-- A written primitive type, and a written type name with its arguments. -/
-def tyP (kw : String) : TyW := [.prim kw]
-def tyN (n : String) (args : List TyW := []) : TyW := .name (here n) args.length :: args.flatten
-
-/-- A literal with its suffix keyword, none for the unit literal. -/
-def lit (text sfx : String) (s : Site) : AtomW := .lit text (if sfx.isEmpty then [] else [.prim sfx]) s
-
-def place (x : String) (s : Site) (steps : List PStep := []) : PlaceW := { base := x, steps, site := s }
-def rd (x : String) (s : Site) (steps : List PStep := []) : AtomW := .read (place x s steps)
-def mv (x : String) (s : Site) (steps : List PStep := []) : AtomW := .move (place x s steps)
-
-def callW (q : Path) (s : Site) (args : List (String × AtomW) := []) (targs : List TyW := [])
-    (member : Option String := none) : CallW :=
-  { callee := q, member, targs, args, site := s }
-
-def stmt (k : StmtKind) (s : Site) (scope : List Nat := []) : StmtW := { scope, kind := k, site := s }
-
-/-- `return exit_status(code: c_u8);`, the callee spelled `q`. -/
-def exitWith (c : String) (s : Site) (scope : List Nat := []) (q : Path := here "exit_status") : StmtW :=
-  stmt (.ret [.call (callW q s [("code", lit c "u8" s)])]) s scope
-
-/-- `return std::process::exit_status(code: c_u8);`. -/
-def stdExitWith (c : String) (s : Site) (scope : List Nat := []) : StmtW :=
-  exitWith c s scope (stdP ["process", "exit_status"])
-
-/-- The two aliases most cases open with. -/
-def caseAliases (a b : Site) : List ItemView :=
-  [.aliasItem { name := "ExitStatus", upper := true, path := stdP ["process", "ExitStatus"], site := a },
-   .aliasItem { name := "exit_status", upper := false, path := stdP ["process", "exit_status"], site := b }]
-
-/-- `fn main() -> status: std::process::ExitStatus pure`. -/
-def stdMainSig : Sig :=
-  { results := [{ name := "status", ty := [.name (stdP ["process", "ExitStatus"]) 0] }], row := [.lit "pure"] }
-
-def fnView (name : String) (header : Sig) (stmts : List StmtW) (s : Site) : DeclView :=
-  { kind := .func, name, body := true, header, stmts, site := s }
-
-def mainView (stmts : List StmtW) (s : Site) (header : Sig := mainSig) : DeclView := fnView "main" header stmts s
-
 def caseProbe (id : String) (kind : ProbeKind) (rule : Option String) (items : List ItemView) : Probe :=
   { id, kind, rule, program := some (bundleProgram (caseFile id) { items }) }
 

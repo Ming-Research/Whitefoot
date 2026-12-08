@@ -60,10 +60,29 @@ def plainRej (rule : String) (site : Site) (payload : List String) : Rejection :
 /-- A rejection with the stage that judges it. -/
 abbrev Staged := Modules.Stage × Rejection
 
-/-- Typing's state: the rejections found so far. -/
-abbrev TM := StateM (List Staged)
+/-- Typing's state: the rejections found so far, and the field selections,
+constructions and destructurings typed so far, each with the struct or enum
+it selects from, as part L13's view holds them. -/
+structure TState where
+  staged : List Staged := []
+  uses : List Modules.Use := []
 
-def emit (st : Modules.Stage) (r : Rejection) : TM Unit := modify (· ++ [(st, r)])
+abbrev TM := StateM TState
+
+def emit (st : Modules.Stage) (r : Rejection) : TM Unit := modify fun s => { s with staged := s.staged ++ [(st, r)] }
+
+/-- The declaration a nominal type's identity names, as part L13 names it: a
+host module's declaration in its standard library module. -/
+def DeclId.toRef (stdRoot : Modules.DirId) : DeclId → DeclRef
+  | .program m n => .decl m n
+  | .prelude n => .prel n
+  | .host path =>
+    let cs := (path.splitOn "::").drop 1
+    .decl ⟨stdRoot, cs.dropLast⟩ (cs.getLast?.getD "")
+
+/-- Records a use whose owner typing gives. -/
+def note (cx : Scope) (owner : DeclId) (k : DeclRef → Modules.UseKind) (site : Site) : TM Unit :=
+  modify fun s => { s with uses := s.uses ++ [{ kind := k (owner.toRef cx.p.stdRoot), site }] }
 
 /-- A local's mode and type, and whether a place it roots is writable-rooted
 [SET-1]. -/
@@ -291,6 +310,7 @@ def placeTy (cx : TCtx) (pt : Point) (p : PlaceW) (writing : Bool) : TM (Option 
             else
               match fieldOf cx.inv t name with
               | some (ft, ro, owner) =>
+                note cx.sc owner (fun r => .field r name) p.site
                 if writing && ro && !readonlyOrdinary cx.sc.m owner then
                   emit .semantic (condRej "TYPE-2" 3 p.site [owner.text, name])
                   ok := false
@@ -313,7 +333,9 @@ def placeTy (cx : TCtx) (pt : Point) (p : PlaceW) (writing : Bool) : TM (Option 
                     ok := false
           | .payload v f, .owned t =>
             match fieldOf cx.inv t f (some v) with
-            | some (ft, _, _) => cur := { cur with mt := .owned ft }
+            | some (ft, _, owner) =>
+              note cx.sc owner (fun r => .field r f) p.site
+              cur := { cur with mt := .owned ft }
             | none =>
               emit .semantic (condRej "TYPE-5" 3 p.site [t.text, s!"{v}.{f}"])
               ok := false
@@ -609,6 +631,7 @@ def constructionTy (cx : TCtx) (pt : Point) (c : CallW) (id : DeclId) (variant :
         | some v => ((decl.variants.find? fun (x : Variant) => x.name == v).map fun (x : Variant) => x.fields).getD []
         | none => decl.fields
       let formals := fields.map fun (f : Field) => (f.name, MT.owned (f.ty.subst ts cs))
+      note cx.sc id (fun r => .construct r (c.args.map (·.1))) c.site
       checkArgs cx pt formals [] c.args
       pure (some (.owned t))
 
@@ -893,7 +916,7 @@ def matchTy (cx : TCtx) (i : Nat) (e : ExprW) (arms : List ArmW) : TM (List ((St
 one; its binders take their fields' declared types after substitution, with
 owned mode. -/
 def destrTy (cx : TCtx) (i : Nat) (site : Site) (q : Modules.Path) (bare : List TyW) (binds : List (String × String))
-    (src : PlaceW) : TM (List ((String × Point) × LocalTy)) := do
+    (rest : Bool) (src : PlaceW) : TM (List ((String × Point) × LocalTy)) := do
   let _ ← placeTy cx (some i) src false
   let use : NameUse := { path := q, domain := .constructor, admits := [.structCtor], role := "destructuring type name",
                          point := some i, site }
@@ -915,6 +938,7 @@ def destrTy (cx : TCtx) (i : Nat) (site : Site) (q : Modules.Path) (bare : List 
         pure []
       else
         let (ts, cs) ← callArgs cx (some i) site bare
+        note cx.sc id (fun r => .destructure r (binds.map (·.1)) rest) site
         pure (binds.filterMap fun (fld, b) =>
           (decl.fields.find? fun (x : Field) => x.name == fld).map fun (f : Field) => ((b, some i), ({ mt := .owned (f.ty.subst ts cs) } : LocalTy)))
     | none => pure []
@@ -967,8 +991,8 @@ def bodyTy (cx0 : TCtx) : TM TCtx := do
     | .letList xs c =>
       let ms ← binderListTy cx pt xs c
       cx := { cx with locals := cx.locals ++ (xs.zip ms).map fun (x, mt) => ((x, pt), { mt }) }
-    | .letDestr q bare binds _ src _ =>
-      let ls ← destrTy cx i s.site q bare binds src
+    | .letDestr q bare binds rest src _ =>
+      let ls ← destrTy cx i s.site q bare binds rest src
       cx := { cx with locals := cx.locals ++ ls }
     | .assign target e rootLive => assignTy cx pt target e rootLive
     | .call c =>
@@ -1048,14 +1072,21 @@ def TCtx.of (sc : Scope) (inv : Inventory) : TCtx :=
   { sc, inv, bounds := boundsOf sc sc.d, locals := headerTy sc }
 
 -- spec FN-2 47a7b7eebc96a257
-/-- Every rejection typing gives in a declaration, with its stage, and the
-context its body's walk ends in. -/
-def typeDecl (sc : Scope) (inv : Inventory) : List Staged × TCtx :=
+/-- Typing's state at the end of a declaration: every rejection it gives,
+with its stage, and every use whose owner it gives; and the context its
+body's walk ends in. -/
+def typeDeclState (sc : Scope) (inv : Inventory) : TState × TCtx :=
   let run : TM TCtx := do
     let cx := TCtx.of sc inv
     headerFaults cx
     bodyTy cx
-  let (cx, rs) := Id.run (run.run [])
-  (rs, cx)
+  let (cx, st) := Id.run (run.run {})
+  (st, cx)
+
+/-- Every rejection typing gives in a declaration, with its stage, and the
+context its body's walk ends in. -/
+def typeDecl (sc : Scope) (inv : Inventory) : List Staged × TCtx :=
+  let (st, cx) := typeDeclState sc inv
+  (st.staged, cx)
 
 end Kernel

@@ -152,7 +152,9 @@ def l3Fixture : Kernel.L3Params :=
       ("None", .enumVariant), ("True", .enumVariant), ("False", .enumVariant), ("Int", .builtinBound),
       ("Float", .builtinBound), ("Eq", .builtinBound)],
     prelSig := fun n => prelSigs.lookup n,
-    opKind := fun n => if ["box_new", "slots_new", "box_slots_new"].contains n then some .construction else none,
+    opKind := fun n =>
+      if ["box_new", "slots_new", "box_slots_new"].contains n then some .construction
+      else if n == "place_back" then some .other else none,
     rowSubset := fun a b => (a.filter (· != .lit "pure")).all b.contains,
     opResult := fun op tys =>
       if ["==", "!=", "<", "<=", ">", ">="].contains op then some Kernel.Ty.bool else tys.head? }
@@ -224,6 +226,46 @@ def mainSig : Sig :=
   { results := [{ name := "status", ty := [.name (here "ExitStatus") 0] }], row := [.lit "pure"] }
 
 def u8Sig : Sig := { results := [{ name := "result", ty := [.prim "u8"] }], row := [.lit "pure"] }
+
+/-- A written primitive type, and a written type name with its arguments. -/
+def tyP (kw : String) : TyW := [.prim kw]
+def tyN (n : String) (args : List TyW := []) : TyW := .name (here n) args.length :: args.flatten
+
+/-- A literal with its suffix keyword, none for the unit literal. -/
+def lit (text sfx : String) (s : Site) : AtomW := .lit text (if sfx.isEmpty then [] else [.prim sfx]) s
+
+def place (x : String) (s : Site) (steps : List PStep := []) : PlaceW := { base := x, steps, site := s }
+def rd (x : String) (s : Site) (steps : List PStep := []) : AtomW := .read (place x s steps)
+def mv (x : String) (s : Site) (steps : List PStep := []) : AtomW := .move (place x s steps)
+
+def callW (q : Path) (s : Site) (args : List (String × AtomW) := []) (targs : List TyW := [])
+    (member : Option String := none) : CallW :=
+  { callee := q, member, targs, args, site := s }
+
+def stmt (k : StmtKind) (s : Site) (scope : List Nat := []) : StmtW := { scope, kind := k, site := s }
+
+/-- `return exit_status(code: c_u8);`, the callee spelled `q`. -/
+def exitWith (c : String) (s : Site) (scope : List Nat := []) (q : Path := here "exit_status") : StmtW :=
+  stmt (.ret [.call (callW q s [("code", lit c "u8" s)])]) s scope
+
+/-- `return std::process::exit_status(code: c_u8);`. -/
+def stdExitWith (c : String) (s : Site) (scope : List Nat := []) : StmtW :=
+  exitWith c s scope (stdP ["process", "exit_status"])
+
+/-- The two aliases most cases open with. -/
+def caseAliases (a b : Site) : List ItemView :=
+  [.aliasItem { name := "ExitStatus", upper := true, path := stdP ["process", "ExitStatus"], site := a },
+   .aliasItem { name := "exit_status", upper := false, path := stdP ["process", "exit_status"], site := b }]
+
+/-- `fn main() -> status: std::process::ExitStatus pure`. -/
+def stdMainSig : Sig :=
+  { results := [{ name := "status", ty := [.name (stdP ["process", "ExitStatus"]) 0] }], row := [.lit "pure"] }
+
+def fnView (name : String) (header : Sig) (stmts : List StmtW) (s : Site) : DeclView :=
+  { kind := .func, name, body := true, header, stmts, site := s }
+
+def mainView (stmts : List StmtW) (s : Site) (header : Sig := mainSig) : DeclView := fnView "main" header stmts s
+
 
 /-- Each written type the probes' signatures write, with the tokens the
 probes wrote for it before the view held written types. MOD-15 compares the
@@ -579,8 +621,7 @@ def namesBox : Program :=
   bundleProgram namesBoxFile
     { items := [.heap ⟨namesBoxFile, 0, 16⟩, exitAlias namesBoxFile 18 62, exitFnAlias namesBoxFile 63 109,
         .decl { kind := .struct, name := "Cell", site := ⟨namesBoxFile, 111, 124⟩,
-                fields := [{ name := "content", site := ⟨namesBoxFile, 127, 145⟩ }],
-                written := [(boxOf (prim "u64"), ⟨namesBoxFile, 136, 144⟩)] },
+                fields := [{ name := "content", ty := tyN "Box" [tyP "u64"], site := ⟨namesBoxFile, 127, 145⟩ }] },
         .decl (mainDef namesBoxFile 149 187 [exitCall namesBoxFile 384 408])] }
 
 def namesBoxProbe : Probe :=
@@ -594,10 +635,9 @@ def callsRowFile : FileId := ([], "stor8-neg-no-heap-calls-allocating-row.wf")
 def callsRow : Program :=
   bundleProgram callsRowFile
     { items := [.heap ⟨callsRowFile, 0, 16⟩, exitAlias callsRowFile 18 62, exitFnAlias callsRowFile 63 109,
-        .decl { mainDef callsRowFile 111 149
+        .decl (mainDef callsRowFile 111 149
                   [call callsRowFile (.op .construction [.head "BoxSlots" 1, .param 0]) 338 375,
-                   exitCall callsRowFile 440 464, exitCall callsRowFile 478 502] with
-                written := [(prim "u64", ⟨callsRowFile, 354, 357⟩)] }] }
+                   exitCall callsRowFile 440 464, exitCall callsRowFile 478 502])] }
 
 def callsRowProbe : Probe :=
   { id := "stor8-neg-no-heap-calls-allocating-row", kind := .reject, rule := some "PROG-5", program := some callsRow }
@@ -713,16 +753,27 @@ def bFile : FileId := ([], "b.wf")
 def forwardVisibility : Program :=
   moduleProgram [[]] [aFile, bFile, rootIface, graphFile] (mainGraph "main" false)
     [(aFile, { items := [exitAlias aFile 0 44, exitFnAlias aFile 45 91,
-        .decl (mainDef aFile 93 131 [fnCall "narrow" aFile 249 255, exitCall aFile 278 302])],
-               uses := [useAt aFile (.construct (.decl rootMod "Point") ["x"]) 219 234,
-                        useAt aFile (.field (.decl rootMod "Point") "x") 263 266] }),
+        .decl (mainView
+          [stmt (.letE "p" (.call (callW (here "Point") ⟨aFile, 219, 234⟩ [("x", rd "limit" ⟨aFile, 228, 233⟩)])))
+             ⟨aFile, 211, 235⟩,
+           stmt (.letE "code" (.call (callW (here "narrow") ⟨aFile, 249, 267⟩
+             [("value", rd "p" ⟨aFile, 263, 266⟩ [.field "x"])]))) ⟨aFile, 238, 268⟩,
+           stmt (.ret [.call (callW (here "exit_status") ⟨aFile, 278, 301⟩ [("code", rd "code" ⟨aFile, 296, 300⟩)])])
+             ⟨aFile, 271, 302⟩] ⟨aFile, 93, 131⟩)] }),
      (bFile, { items := [
-        .decl { kind := .constDecl, name := "limit", site := ⟨bFile, 0, 24⟩ },
-        .decl { kind := .constDecl, name := "zero", site := ⟨bFile, 26, 50⟩ },
-        .decl { kind := .struct, name := "Point", site := ⟨bFile, 52, 66⟩, fields := [{ name := "x", site := ⟨bFile, 69, 76⟩ }] },
-        .decl (fnDef "narrow" bFile 80 122 [] [prim "u64", prim "u8"]
-          { params := [{ name := "value", ty := [.prim "u64"] }], results := [{ name := "result", ty := [.prim "u8"] }],
-            row := [.lit "pure"] })] }),
+        .decl { kind := .constDecl, name := "limit", constTy := tyP "u64", cvalue := [.ident "zero"],
+                site := ⟨bFile, 0, 24⟩ },
+        .decl { kind := .constDecl, name := "zero", constTy := tyP "u64", cvalue := [.num 0 "u64"],
+                site := ⟨bFile, 26, 50⟩ },
+        .decl { kind := .struct, name := "Point", site := ⟨bFile, 52, 66⟩,
+                fields := [{ name := "x", ty := tyP "u64", site := ⟨bFile, 69, 76⟩ }] },
+        .decl (fnView "narrow"
+          { params := [{ name := "value", ty := tyP "u64" }], results := [{ name := "result", ty := tyP "u8" }],
+            row := [.lit "pure"] }
+          [stmt (.ifS (.infix "==" (rd "value" ⟨bFile, 128, 133⟩) (lit "0" "u64" ⟨bFile, 137, 142⟩) ⟨bFile, 128, 142⟩)
+             0 1) ⟨bFile, 125, 144⟩,
+           stmt (.ret [.atom (lit "0" "u8" ⟨bFile, 156, 160⟩)]) ⟨bFile, 149, 161⟩ [0],
+           stmt (.ret [.atom (lit "1" "u8" ⟨bFile, 175, 179⟩)]) ⟨bFile, 168, 180⟩] ⟨bFile, 80, 120⟩)] }),
      (rootIface, rootInterface rootIface)]
 
 def forwardVisibilityProbe : Probe :=
@@ -836,15 +887,23 @@ def pendingChecksProbe : Probe :=
 
 def noHeapFile : FileId := ([], "stor8-pos-no-heap-program.wf")
 
+/-- A span of the no-heap program's record. -/
+def noHeapAt (a b : Nat) : Site := ⟨noHeapFile, a, b⟩
+
 -- tests/conformance/cases/stor8-pos-no-heap-program.wf
 def noHeapProgram : Program :=
   bundleProgram noHeapFile
     { items := [.heap ⟨noHeapFile, 0, 16⟩, exitAlias noHeapFile 18 62, exitFnAlias noHeapFile 63 109,
-        .decl { mainDef noHeapFile 111 149
-                  [call noHeapFile (.op .construction [.head "Slots" 2, .param 0, .param 1]) 369 391,
-                   call noHeapFile (.op .other []) 394 431, exitCall noHeapFile 498 522,
-                   exitCall noHeapFile 536 560] with
-                written := [(prim "u64", ⟨noHeapFile, 380, 383⟩)] }] }
+        .decl (mainView
+          [stmt (.letE "r" (.call (callW (here "slots_new") (noHeapAt 369 390) [] [tyP "u64", [.const { left := .num 4 }]])))
+             (noHeapAt 361 391),
+           stmt (.call (callW (here "place_back") (noHeapAt 394 430)
+             [("window", .borrow (place "r" (noHeapAt 413 415))), ("value", lit "3" "u64" (noHeapAt 424 429))])) (noHeapAt 394 431),
+           stmt (.letE "seen" (.atom (rd "r" (noHeapAt 445 453) [.index (.lit 0)]))) (noHeapAt 434 454),
+           stmt (.ifS (.infix "==" (rd "seen" (noHeapAt 460 464)) (lit "3" "u64" (noHeapAt 468 473)) (noHeapAt 460 473)) 0 1)
+             (noHeapAt 457 475),
+           exitWith "1" (noHeapAt 491 522) [1],
+           exitWith "0" (noHeapAt 529 560)] (noHeapAt 111 149))] }
 
 def noHeapProgramProbe : Probe :=
   { id := "stor8-pos-no-heap-program", kind := .accept, program := some noHeapProgram }
@@ -878,5 +937,42 @@ def typeArgumentProbe : Probe :=
 -- ends within the fuel.
 #guard [closureAllocates, holdsHeapLayout, recursiveComponent, calledActual, uncalledActual, unusedHelper,
     typeArgument].all fun p => closureEnds fixtureParams p (.decl rootMod "main")
+
+/-! ## What chapter 6 derives against what the probes wrote
+
+Before chapter 6 derived them, `namesBox`, `noHeapProgram` and
+`forwardVisibility` wrote by hand the calls, types, written types and field
+owners that typing gives. These guards check each value they wrote against
+what `Program.typed` derives from their declarations and statements. The
+hand-written lists named a nominal by its spelling and left out values no
+judgment of part L13 read, such as `main`'s locals' types: each written
+value, its nominal named by its identity, is among the derived ones, and the
+calls and field owners are equal. -/
+
+def derivedDecl (p : Program) (f : FileId) (name : String) : Option DeclView :=
+  ((p.typed fixtureParams l3Fixture).view f).decls.find? (·.name == name)
+
+def derivedCalls (p : Program) (f : FileId) (name : String) : List Callee :=
+  ((derivedDecl p f name).map fun d => d.calls.map (·.callee)).getD []
+
+def derivedTypes (p : Program) (f : FileId) (name : String) : List TyRef :=
+  ((derivedDecl p f name).map (·.types)).getD []
+
+def derivedWritten (p : Program) (f : FileId) (name : String) : List TyRef :=
+  ((derivedDecl p f name).map fun d => d.written.map (·.1)).getD []
+
+def exitStatusRef : TyRef := prim "std::process::ExitStatus"
+
+#guard (derivedWritten namesBox namesBoxFile "Cell").contains (boxOf (prim "u64"))
+#guard derivedCalls noHeapProgram noHeapFile "main" ==
+  [.op .construction [.head "Slots" 2, .param 0, .param 1], .op .other [], .func (here "exit_status") [] [],
+   .func (here "exit_status") [] []]
+#guard [exitStatusRef, prim "u8"].all (derivedTypes noHeapProgram noHeapFile "main").contains
+#guard (derivedWritten noHeapProgram noHeapFile "main").contains (prim "u64")
+#guard derivedCalls forwardVisibility aFile "main" == [.func (here "narrow") [] [], .func (here "exit_status") [] []]
+#guard [exitStatusRef, prim "u8"].all (derivedTypes forwardVisibility aFile "main").contains
+#guard [prim "u64", prim "u8"].all (derivedTypes forwardVisibility bFile "narrow").contains
+#guard ((forwardVisibility.typed fixtureParams l3Fixture).view aFile).uses ==
+  [useAt aFile (.construct (.decl rootMod "Point") ["x"]) 219 234, useAt aFile (.field (.decl rootMod "Point") "x") 263 266]
 
 end Kernel.Modules.Fixtures
