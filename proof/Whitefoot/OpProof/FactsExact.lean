@@ -378,7 +378,8 @@ theorem two_pow_le_two_pow {k k' : Nat} (h : k ≤ k') : 2 ^ k ≤ 2 ^ k' :=
 /-- 2^b for b <= K - 1 is below 2^K. -/
 theorem two_pow_lt_bits {t : IntTy} {b : Nat} (hb : b + 1 ≤ t.bits) : 2 ^ b < 2 ^ t.bits := by
   have h1 := two_pow_le_two_pow hb
-  have h2 : 2 ^ (b + 1) = 2 ^ b * 2 := Nat.pow_succ
+  have h2 : 2 ^ (b + 1) = 2 ^ b * 2 := by
+    first | rfl | exact Nat.pow_succ | rw [Nat.pow_succ]
   have h3 := one_le_two_pow b
   omega
 
@@ -723,6 +724,13 @@ theorem shl_one_mem (hc : CornerHullExact) {t : IntTy} {pc : FactCtx} {i : Itv} 
   rw [intPow_toNat, Int.one_mul] at hm
   exact hm
 
+/-- The operand 1_T of ishl(1_T, b) lies in its interval [1, 1]. -/
+theorem pc_one_mem (c : FactCtx) (J : Itv) : (iv { c with itvs := [some ⟨1, 1⟩, some J] } 0).mem 1 = true := by
+  first
+    | rfl
+    | exact Itv.mem_iff.mpr ⟨Int.le_refl 1, Int.le_refl 1⟩
+    | simp [iv, FactCtx.itv, Itv.mem]
+
 /-! ## Small facts the rows' facts read -/
 
 theorem toNat_cast (k : Nat) : ((k : Int)).toNat = k := by simp
@@ -836,23 +844,39 @@ theorem term_subst_nil : ∀ tm : Term, tm.substMany [] = tm
   | .field a f => congrArg (fun u => Term.field u f) (term_subst_nil a)
   | .payload a v f => congrArg (fun u => Term.payload u v f) (term_subst_nil a)
   | .deref a => congrArg Term.deref (term_subst_nil a)
-  | .index a i => congr (congrArg Term.index (term_subst_nil a)) (term_subst_nil i)
+  | .index a i =>
+    (congr (congrArg Term.index (term_subst_nil a)) (term_subst_nil i) :
+      Term.index (a.substMany []) (i.substMany []) = Term.index a i)
   | .measure a k => congrArg (fun u => Term.measure u k) (term_subst_nil a)
   | .row r tys args => congrArg (Term.row r tys) (terms_subst_nil args)
-  | .add a b => congr (congrArg Term.add (term_subst_nil a)) (term_subst_nil b)
-  | .sub a b => congr (congrArg Term.sub (term_subst_nil a)) (term_subst_nil b)
-  | .mul a b => congr (congrArg Term.mul (term_subst_nil a)) (term_subst_nil b)
+  | .add a b =>
+    (congr (congrArg Term.add (term_subst_nil a)) (term_subst_nil b) :
+      Term.add (a.substMany []) (b.substMany []) = Term.add a b)
+  | .sub a b =>
+    (congr (congrArg Term.sub (term_subst_nil a)) (term_subst_nil b) :
+      Term.sub (a.substMany []) (b.substMany []) = Term.sub a b)
+  | .mul a b =>
+    (congr (congrArg Term.mul (term_subst_nil a)) (term_subst_nil b) :
+      Term.mul (a.substMany []) (b.substMany []) = Term.mul a b)
 
 theorem terms_subst_nil : ∀ ts : Terms, Terms.substMany [] ts = ts
   | .nil => rfl
-  | .cons a r => congr (congrArg Terms.cons (term_subst_nil a)) (terms_subst_nil r)
+  | .cons a r =>
+    (congr (congrArg Terms.cons (term_subst_nil a)) (terms_subst_nil r) :
+      Terms.cons (a.substMany []) (Terms.substMany [] r) = Terms.cons a r)
 end
 
 theorem rel_subst_nil : ∀ r : Rel, r.substMany [] = r
   | .truth1 k a => congrArg (Rel.truth1 k) (rel_subst_nil a)
-  | .truth2 k a b => congr (congrArg (Rel.truth2 k) (rel_subst_nil a)) (rel_subst_nil b)
-  | .cmp op a b => congr (congrArg (Rel.cmp op) (term_subst_nil a)) (term_subst_nil b)
-  | .defined q a b => congr (congrArg (Rel.defined q) (term_subst_nil a)) (term_subst_nil b)
+  | .truth2 k a b =>
+    (congr (congrArg (Rel.truth2 k) (rel_subst_nil a)) (rel_subst_nil b) :
+      Rel.truth2 k (a.substMany []) (b.substMany []) = Rel.truth2 k a b)
+  | .cmp op a b =>
+    (congr (congrArg (Rel.cmp op) (term_subst_nil a)) (term_subst_nil b) :
+      Rel.cmp op (a.substMany []) (b.substMany []) = Rel.cmp op a b)
+  | .defined q a b =>
+    (congr (congrArg (Rel.defined q) (term_subst_nil a)) (term_subst_nil b) :
+      Rel.defined q (a.substMany []) (b.substMany []) = Rel.defined q a b)
   | .isV a neg v => congrArg (fun u => Rel.isV u neg v) (term_subst_nil a)
   | .unchanged a => congrArg Rel.unchanged (term_subst_nil a)
   | .bare a => congrArg Rel.bare (term_subst_nil a)
@@ -860,7 +884,9 @@ theorem rel_subst_nil : ∀ r : Rel, r.substMany [] = r
 theorem fact_subst_nil : ∀ f : ResultFact, f.substMany [] = f
   | .plain r => congrArg ResultFact.plain (rel_subst_nil r)
   | .whenC c f => congrArg (ResultFact.whenC c) (fact_subst_nil f)
-  | .whenG g f => congr (congrArg ResultFact.whenG (rel_subst_nil g)) (fact_subst_nil f)
+  | .whenG g f =>
+    (congr (congrArg ResultFact.whenG (rel_subst_nil g)) (fact_subst_nil f) :
+      ResultFact.whenG (g.substMany []) (f.substMany []) = ResultFact.whenG g f)
   | .family f => congrArg ResultFact.family (funext fun j => fact_subst_nil (f j))
   | .onOk f => congrArg ResultFact.onOk (fact_subst_nil f)
 
@@ -921,7 +947,13 @@ theorem sint1?_val {t : IntTy} {x : Int} (hs : t.signed = true) (hx : t.mem x = 
 
 theorem intShift?_val {t : IntTy} {x : Int} {k : Nat} (hx : t.mem x = true)
     (hk : IntTy.u32.mem (k : Int) = true) : intShift? [t.val x, IntTy.u32.val (k : Int)] = some (t, x, k) := by
-  simp [intShift?, IntTy.val, IntTy.ofShape?_self, hx, hk, IntTy.bits, IntTy.signed]
+  have e1 : IntTy.u32.val (k : Int) = Owned.int 32 false (k : Int) := rfl
+  have e2 : t.val x = Owned.int t.bits t.signed x := rfl
+  rw [e1, e2]
+  first
+    | (simp [intShift?, IntTy.ofShape?_self, hx, hk]; done)
+    | (simp [intShift?, IntTy.ofShape?_self, hx, hk, toNat_cast]; done)
+    | (simp only [intShift?, IntTy.ofShape?_self, hx, hk, Bool.and_self, ↓reduceIte, toNat_cast])
 
 theorem eval_of {row : ScalarRow} {nr : NanRule} {o : Op} {targs : List Ty} {vs : List Owned} {d : row.In}
     (hd : row.decode o targs vs = some d) (hdom : row.domain o d = true) :
@@ -992,22 +1024,30 @@ theorem select_ishl (inv : Inventory) (t : IntTy) :
   rw [rows_ishl]
   cases t <;> rfl
 
-theorem admitsInt2_res {res : Ty → Ty} {inv : Inventory} {ctx : List Bound} {o : Op} {targs : List Ty}
-    {u w rt : Ty} (h : admitsInt2 res inv ctx o targs [u, w] = some rt) : rt = res u := by
+/-- The Result type a row whose Operand types cell is `admitsInt2 res`
+admits two operands with. -/
+theorem admitsInt2_res (res : Ty → Ty) (row : ScalarRow) (hrow : row.admits = admitsInt2 res)
+    {inv : Inventory} {ctx : List Bound} {o : Op} {targs : List Ty} {u w rt : Ty}
+    (h : row.admits inv ctx o targs [u, w] = some rt) : rt = res u := by
+  rw [hrow] at h
   simp only [admitsInt2] at h
   split at h
   · exact (Option.some.inj h).symm
   · cases h
 
-theorem admitsSigned1_res {res : Ty → Ty} {inv : Inventory} {ctx : List Bound} {o : Op} {targs : List Ty}
-    {u rt : Ty} (h : admitsSigned1 res inv ctx o targs [u] = some rt) : rt = res u := by
+theorem admitsSigned1_res (res : Ty → Ty) (row : ScalarRow) (hrow : row.admits = admitsSigned1 res)
+    {inv : Inventory} {ctx : List Bound} {o : Op} {targs : List Ty} {u rt : Ty}
+    (h : row.admits inv ctx o targs [u] = some rt) : rt = res u := by
+  rw [hrow] at h
   simp only [admitsSigned1] at h
   split at h
   · exact (Option.some.inj h).symm
   · cases h
 
-theorem admitsShift_res {res : Ty → Ty} {inv : Inventory} {ctx : List Bound} {o : Op} {targs : List Ty}
-    {u w rt : Ty} (h : admitsShift res inv ctx o targs [u, w] = some rt) : rt = res u := by
+theorem admitsShift_res (res : Ty → Ty) (row : ScalarRow) (hrow : row.admits = admitsShift res)
+    {inv : Inventory} {ctx : List Bound} {o : Op} {targs : List Ty} {u w rt : Ty}
+    (h : row.admits inv ctx o targs [u, w] = some rt) : rt = res u := by
+  rw [hrow] at h
   simp only [admitsShift] at h
   split at h
   · exact (Option.some.inj h).symm
@@ -1090,6 +1130,75 @@ def shrQ (t : IntTy) : Term := .row "/" [] (.cons (tOpd 0) (.cons (shrP t) .nil)
 /-- a / b, the quotient `%`'s facts name. -/
 def divTerm : Term := .row "/" [] (.cons (tOpd 0) (.cons (tOpd 1) .nil))
 
+/-! ### Row terms in any setting
+
+Stated over any setting, so that each side of an equation has the setting's
+type of types, and the factSetting instances below meet them by
+unification. -/
+
+section Setting
+
+variable {σ : RelSetting}
+
+theorem typesOf_two {tyOf : String → Option σ.Ty} {a b : Term} {u w : σ.Ty}
+    (ha : typeOf σ tyOf a = some u) (hb : typeOf σ tyOf b = some w) :
+    typesOf σ tyOf (.cons a (.cons b .nil)) = some [u, w] := by
+  simp only [typesOf, ha, hb]
+
+theorem typesOf_one {tyOf : String → Option σ.Ty} {a : Term} {u : σ.Ty}
+    (ha : typeOf σ tyOf a = some u) : typesOf σ tyOf (.cons a .nil) = some [u] := by
+  simp only [typesOf, ha]
+
+theorem evalVals_two {f : RelFrame σ} {a b : Term} {v w : Val}
+    (ha : evalVal σ f a = some v) (hb : evalVal σ f b = some w) :
+    evalVals σ f (.cons a (.cons b .nil)) = some [v, w] := by
+  simp only [evalVals, ha, hb]
+
+theorem evalVals_one {f : RelFrame σ} {a : Term} {v : Val} (ha : evalVal σ f a = some v) :
+    evalVals σ f (.cons a .nil) = some [v] := by
+  simp only [evalVals, ha]
+
+theorem mapM_named_nil : ([] : List String).mapM σ.named = some [] := rfl
+
+/-- A row term with no written type arguments has the row's value at its
+operands' types and values. -/
+theorem evalVal_row_nil {f : RelFrame σ} {r : String} {args : Terms} {ats : List σ.Ty} {vs : List Val}
+    (ht : typesOf σ f.tyOf args = some ats) (hv : evalVals σ f args = some vs) :
+    evalVal σ f (.row r [] args) = σ.rowValue r [] ats vs := by
+  simp only [evalVal, mapM_named_nil, ht, hv]
+
+/-- A row term with no written type arguments has the row's type at its
+operands' types. -/
+theorem typeOf_row_nil {tyOf : String → Option σ.Ty} {r : String} {args : Terms} {ats : List σ.Ty}
+    (ht : typesOf σ tyOf args = some ats) : typeOf σ tyOf (.row r [] args) = σ.rowType r [] ats := by
+  simp only [typeOf, mapM_named_nil, ht]
+
+theorem bool?_true : (Owned.bool true).bool? = some true := by
+  first | rfl | decide | simp [Owned.bool?, Owned.bool, eqValue, eqParts]
+
+/-- A domain query whose value is `true` holds. -/
+theorem evalQuery_true {f : RelFrame σ} {q : String} {tys : List σ.Ty} {args : Terms} {ats : List σ.Ty}
+    {vs : List Val} (ht : typesOf σ f.tyOf args = some ats) (hv : evalVals σ f args = some vs)
+    (hq : σ.rowValue q tys ats vs = some (.other (Owned.bool true))) :
+    evalQuery σ f q tys args = some true := by
+  simp only [evalQuery, ht, hv, hq]
+  all_goals exact bool?_true
+
+/-- An infix domain atom is its query at its left operand's type. -/
+theorem evalRel_defined {f : RelFrame σ} {q : String} {a b : Term} {u : σ.Ty}
+    (ht : typeOf σ f.tyOf a = some u) :
+    evalRel σ f (.defined q a b) = evalQuery σ f q [u] (.cons a (.cons b .nil)) := by
+  simp only [evalRel, ht]
+
+/-- A domain query row applied to values, with no written type arguments, is
+its query. -/
+theorem evalRel_bare_row_nil {f : RelFrame σ} {q : String} {args : Terms} (hq : σ.rowQuery q = true) :
+    evalRel σ f (.bare (.row q [] args)) = evalQuery σ f q [] args := by
+  simp only [evalRel, mapM_named_nil]
+  first | exact if_pos hq | simp [hq] | rw [if_pos hq]
+
+end Setting
+
 section Eval
 
 variable {inv : Inventory} {n : NanRule} {lay : Layouts}
@@ -1097,15 +1206,11 @@ variable {inv : Inventory} {n : NanRule} {lay : Layouts}
 theorem factFrame_tyOf (env : FactEnv) (x : String) :
     (factFrame inv [] n lay env).tyOf x = (List.lookup x env).map (·.2) := by
   have hl := factFrame_lookup (inv := inv) (ctx := []) (n := n) (lay := lay) x env
-  have hb := factFrame_bound (inv := inv) (ctx := []) (n := n) (lay := lay) env
   unfold RelFrame.tyOf
-  cases hk : List.lookup x env with
-  | none =>
-    rw [hk] at hl
-    simp [hb, hl, List.lookup, factSetting_constant]
-  | some p =>
-    rw [hk] at hl
-    simp [hb, hl, List.lookup]
+  first | rw [hl] | simp only [hl]
+  cases List.lookup x env with
+  | none => rfl
+  | some p => rfl
 
 theorem evalInt_name {env : FactEnv} {nm : String} {s : IntTy} {z : Int} {ty : Ty}
     (h : List.lookup nm env = some (s.val z, ty)) : EvalInt inv n lay env (.name nm) z := by
@@ -1204,18 +1309,12 @@ theorem evalInt_row2 {env : FactEnv} {r : String} {o : Op} {a b : Term} {s1 s2 :
     EvalInt inv n lay env (.row r [] (.cons a (.cons b .nil))) z := by
   unfold EvalInt at ha hb ⊢
   unfold TypeIs at hta htb
-  have e1 : evalVals (factSetting inv [] n lay) (factFrame inv [] n lay env) (.cons a (.cons b .nil)) =
-      some [.int x, .int y] := by
-    simp [evalVals, ha, hb]
-  have e2 : typesOf (factSetting inv [] n lay) (factFrame inv [] n lay env).tyOf (.cons a (.cons b .nil)) =
-      some [s1.ty, s2.ty] := by
-    simp [typesOf, hta, htb]
-  have e3 : List.mapM (factSetting inv [] n lay).named ([] : List String) = some [] := rfl
-  have e4 := rowValue2 (inv := inv) (n := n) (lay := lay) (targs := []) (s1 := s1) (s2 := s2)
-    (x := x) (y := y) hr
-  rw [hap] at e4
-  simp only [evalVal, e1, e2, e3, e4]
-  simp [hw]
+  have e1 := evalVals_two ha hb
+  have e2 := typesOf_two hta htb
+  have e4 : (factSetting inv [] n lay).rowValue r [] [s1.ty, s2.ty] [.int x, .int y] = some (.int z) := by
+    rw [rowValue2 hr, hap]
+    exact congrArg some hw
+  exact (evalVal_row_nil e2 e1).trans e4
 
 /-- A row term of two integer operands has the type of the row they select. -/
 theorem typeIs_row2 {env : FactEnv} {r : String} {o : Op} {a b : Term} {s1 s2 : IntTy}
@@ -1224,14 +1323,10 @@ theorem typeIs_row2 {env : FactEnv} {r : String} {o : Op} {a b : Term} {s1 s2 : 
     (hs : Op.select? inv [] o [] [s1.ty, s2.ty] = some (row, rt)) :
     TypeIs inv n lay env (.row r [] (.cons a (.cons b .nil))) rt := by
   unfold TypeIs at hta htb ⊢
-  have e2 : typesOf (factSetting inv [] n lay) (factFrame inv [] n lay env).tyOf (.cons a (.cons b .nil)) =
-      some [s1.ty, s2.ty] := by
-    simp [typesOf, hta, htb]
-  have e3 : List.mapM (factSetting inv [] n lay).named ([] : List String) = some [] := rfl
+  have e2 := typesOf_two hta htb
   have e4 : opRowType inv [] r [] [s1.ty, s2.ty] = some rt := by
     simp [opRowType, hr, hs]
-  simp only [typeOf, e2, e3]
-  exact e4
+  exact (typeOf_row_nil e2).trans e4
 
 /-! ### Relations between values -/
 
@@ -1269,18 +1364,14 @@ theorem holds_defined {env : FactEnv} {q : String} {o : Op} {t : IntTy} {x y : I
     relHolds inv [] n lay env (.defined q (tOpd 0) (tOpd 1)) := by
   unfold EvalInt at ha hb
   unfold TypeIs at hta htb
-  have e1 : evalVals (factSetting inv [] n lay) (factFrame inv [] n lay env)
-      (.cons (tOpd 0) (.cons (tOpd 1) .nil)) = some [.int x, .int y] := by
-    simp [evalVals, ha, hb]
-  have e2 : typesOf (factSetting inv [] n lay) (factFrame inv [] n lay env).tyOf
-      (.cons (tOpd 0) (.cons (tOpd 1) .nil)) = some [t.ty, t.ty] := by
-    simp [typesOf, hta, htb]
-  have e4 := rowValue2 (inv := inv) (n := n) (lay := lay) (targs := [t.ty]) (s1 := t) (s2 := t)
-    (x := x) (y := y) hq
-  rw [apply_defined2 hrows n [t.ty] hx hy, hdom] at e4
+  have e1 := evalVals_two ha hb
+  have e2 := typesOf_two hta htb
+  have e4 : (factSetting inv [] n lay).rowValue q [t.ty] [t.ty, t.ty] [.int x, .int y] =
+      some (.other (Owned.bool true)) := by
+    rw [rowValue2 hq, apply_defined2 hrows n [t.ty] hx hy, hdom]
+    all_goals rfl
   unfold relHolds
-  simp only [evalRel, hta, evalQuery, e1, e2, e4]
-  try (first | rfl | decide | simp [Val.ofOwned, Owned.bool?, Owned.bool, eqValue, eqParts])
+  exact (evalRel_defined hta).trans (evalQuery_true e2 e1 e4)
 
 /-- A domain query row applied to one operand holds where the Domain of the
 row it names holds there. -/
@@ -1291,21 +1382,16 @@ theorem holds_bare1 {env : FactEnv} {q : String} {o : Op} {t : IntTy} {x : Int}
     relHolds inv [] n lay env (.bare (.row q [] (.cons (tOpd 0) .nil))) := by
   unfold EvalInt at ha
   unfold TypeIs at hta
-  have e1 : evalVals (factSetting inv [] n lay) (factFrame inv [] n lay env) (.cons (tOpd 0) .nil) =
-      some [.int x] := by
-    simp [evalVals, ha]
-  have e2 : typesOf (factSetting inv [] n lay) (factFrame inv [] n lay env).tyOf (.cons (tOpd 0) .nil) =
-      some [t.ty] := by
-    simp [typesOf, hta]
-  have e3 : List.mapM (factSetting inv [] n lay).named ([] : List String) = some [] := rfl
+  have e1 := evalVals_one ha
+  have e2 := typesOf_one hta
   have hrq : (factSetting inv [] n lay).rowQuery q = true := by
     show opRowQuery q = true
     simp [opRowQuery, hq, hquery]
-  have e4 := rowValue1 (inv := inv) (n := n) (lay := lay) (targs := []) (s1 := t) (x := x) hq
-  rw [apply_defined1 hrows n [] hs hx, hdom] at e4
+  have e4 : (factSetting inv [] n lay).rowValue q [] [t.ty] [.int x] = some (.other (Owned.bool true)) := by
+    rw [rowValue1 hq, apply_defined1 hrows n [] hs hx, hdom]
+    all_goals rfl
   unfold relHolds
-  simp only [evalRel, e3, hrq, eq_self_iff_true, ↓reduceIte, evalQuery, e1, e2, e4]
-  try (first | rfl | decide | simp [Val.ofOwned, Owned.bool?, Owned.bool, eqValue, eqParts])
+  exact (evalRel_bare_row_nil hrq).trans (evalQuery_true e2 e1 e4)
 
 /-! ### The facts of a hull, under a substitution -/
 
@@ -1622,9 +1708,11 @@ theorem ishl_facts (hc : CornerHullExact) {c : FactCtx} {t : IntTy} {x : Int} {k
   obtain ⟨hw1, hw2⟩ := Itv.within_iff.mp (show i.within t.lo t.hi = true from hw)
   obtain ⟨hm1, hm2⟩ := Itv.mem_iff.mp hm
   have hmem : t.mem (x * ((2 ^ k : Nat) : Int)) = true := IntTy.mem_iff.mpr ⟨by omega, by omega⟩
-  unfold ishlValue
-  rw [wrap_of_mem hmem]
-  exact hm
+  have hv : ishlValue t x k = x * ((2 ^ k : Nat) : Int) := wrap_of_mem hmem
+  first
+    | (rw [hv]; exact hm)
+    | (rw [wrap_of_mem hmem]; exact hm)
+    | exact hv ▸ hm
 
 /-- `ishr`'s facts at an unsigned T: r == a / P, `/`'s facts of a / P and
 `ishl`'s of P, P being ishl(1_T, b) = 2^b, given that 2^b lies in I, the
@@ -1662,14 +1750,18 @@ theorem ishr_unsigned (hc : CornerHullExact) {c : FactCtx} {t : IntTy} {x : Int}
   · exact ResultFact.holds_plain.mpr (holds_eq ev_r hQ (fdivNat_eq_tquot (2 ^ k) hx0'))
   rcases List.mem_append.mp hf with hf | hf
   · obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hf
-    exact divFacts_subst_holds hc hti (by rw [subst_r_cons]; exact hQ) (by rw [subst_r_cons]; exact hQt)
+    have hqti : ({ c with itvs := [some (iv c 0), some I] } : FactCtx).intTy? = some t := hti
+    have hqx : (iv { c with itvs := [some (iv c 0), some I] } 0).mem x = true := hx0
+    have hqp : (iv { c with itvs := [some (iv c 0), some I] } 1).mem ((2 ^ k : Nat) : Int) = true := hI
+    exact divFacts_subst_holds hc hqti (by rw [subst_r_cons]; exact hQ) (by rw [subst_r_cons]; exact hQt)
       (by rw [subst_a_rb]; exact ev_a2) (by rw [subst_b_rb]; exact hP) (by rw [subst_b_rb]; exact hPt)
-      hx hp hdp hx0 hI g hg
+      hx hp hdp hqx hqp g hg
   · obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hf
     have hpti : ({ c with itvs := [some ⟨1, 1⟩, some (iv c 1)] } : FactCtx).intTy? = some t := hti
+    have hpk : (iv { c with itvs := [some ⟨1, 1⟩, some (iv c 1)] } 1).mem (k : Int) = true := hk1
     rw [shlFacts, atIntTy_of hpti] at hg
     exact hullWhen_subst_holds (by rw [subst_r_cons]; exact hP) hp
-      (fun _ i hi => shl_one_mem hc (by first | rfl | decide) hk1 hkb hi) g hg
+      (fun _ i hi => shl_one_mem hc (pc_one_mem c (iv c 1)) hpk hkb hi) g hg
 
 theorem ishr_facts (hc : CornerHullExact) {c : FactCtx} {t : IntTy} {x : Int} {k : Nat}
     (hti : c.intTy? = some t) (hx : t.mem x = true) (hk : IntTy.u32.mem (k : Int) = true)
@@ -1702,7 +1794,7 @@ theorem ishr_facts (hc : CornerHullExact) {c : FactCtx} {t : IntTy} {x : Int} {k
   · simp only [hs, Bool.false_eq_true, ↓reduceIte] at hf
     refine ishr_unsigned hc hti hs hx hk hkb hx0 hk1 ?_ f hf
     split
-    · exact shl_one_mem hc (by first | rfl | decide) hk1 hkb (by assumption)
+    · exact shl_one_mem hc (pc_one_mem c (iv c 1)) hk1 hkb (by assumption)
     · exact pow_mem_default hkb
   · simp [hs] at hf
 
@@ -1761,7 +1853,7 @@ theorem rowSub_sound : RowFactsSound rowSub := by
   have hv' : v = t.val (x - y) := hv.symm
   subst hv'
   obtain rfl := OperandsTyped.int2 hty
-  obtain rfl : rt = t.ty := admitsInt2_res hrt
+  obtain rfl : rt = t.ty := admitsInt2_res id rowSub rfl hrt
   exact sub_facts c t x y f hf
 
 theorem rowMul_sound (hc : CornerHullExact) : RowFactsSound rowMul := by
@@ -1775,7 +1867,7 @@ theorem rowMul_sound (hc : CornerHullExact) : RowFactsSound rowMul := by
   have hv' : v = t.val (x * y) := hv.symm
   subst hv'
   obtain rfl := OperandsTyped.int2 hty
-  obtain rfl : rt = t.ty := admitsInt2_res hrt
+  obtain rfl : rt = t.ty := admitsInt2_res id rowMul rfl hrt
   exact mul_facts hc (FactCtx.intTy?_of_tys hct) (hadm 0 t.bits t.signed x rfl)
     (hadm 1 t.bits t.signed y rfl) hdom f hf
 
@@ -1790,7 +1882,7 @@ theorem rowDiv_sound (hc : CornerHullExact) : RowFactsSound rowDiv := by
   have hv' : v = t.val (tquot x y) := hv.symm
   subst hv'
   obtain rfl := OperandsTyped.int2 hty
-  obtain rfl : rt = t.ty := admitsInt2_res hrt
+  obtain rfl : rt = t.ty := admitsInt2_res id rowDiv rfl hrt
   exact div_facts hc (FactCtx.intTy?_of_tys hct) hx hy hdom (hadm 0 t.bits t.signed x rfl)
     (hadm 1 t.bits t.signed y rfl) f hf
 
@@ -1805,7 +1897,7 @@ theorem rowRem_sound (hc : CornerHullExact) : RowFactsSound rowRem := by
   have hv' : v = t.val (remValue x y) := hv.symm
   subst hv'
   obtain rfl := OperandsTyped.int2 hty
-  obtain rfl : rt = t.ty := admitsInt2_res hrt
+  obtain rfl : rt = t.ty := admitsInt2_res id rowRem rfl hrt
   exact rem_facts hc (FactCtx.intTy?_of_tys hct) hx hy hdom (hadm 0 t.bits t.signed x rfl)
     (hadm 1 t.bits t.signed y rfl) f hf
 
@@ -1820,7 +1912,7 @@ theorem rowIneg_sound : RowFactsSound rowIneg := by
   have hv' : v = t.val (-x) := hv.symm
   subst hv'
   obtain rfl := OperandsTyped.int1 hty
-  obtain rfl : rt = t.ty := admitsSigned1_res hrt
+  obtain rfl : rt = t.ty := admitsSigned1_res id rowIneg rfl hrt
   exact ineg_facts c t x f hf
 
 theorem rowIabs_sound (hc : CornerHullExact) : RowFactsSound rowIabs := by
@@ -1834,7 +1926,7 @@ theorem rowIabs_sound (hc : CornerHullExact) : RowFactsSound rowIabs := by
   have hv' : v = t.val ((x.natAbs : Nat) : Int) := hv.symm
   subst hv'
   obtain rfl := OperandsTyped.int1 hty
-  obtain rfl : rt = t.ty := admitsSigned1_res hrt
+  obtain rfl : rt = t.ty := admitsSigned1_res id rowIabs rfl hrt
   have hne : x ≠ t.lo := by simpa [unaryDomain] using (hdom : unaryDomain t x = true)
   exact iabs_facts hc (FactCtx.intTy?_of_tys hct) hsg hx hne (hadm 0 t.bits t.signed x rfl) f hf
 
@@ -1849,10 +1941,10 @@ theorem rowIshl_sound (hc : CornerHullExact) : RowFactsSound rowIshl := by
   have hv' : v = t.val (ishlValue t x k) := hv.symm
   subst hv'
   obtain rfl := OperandsTyped.shift hty
-  obtain rfl : rt = t.ty := admitsShift_res hrt
+  obtain rfl : rt = t.ty := admitsShift_res id rowIshl rfl hrt
   have hkb : k + 1 ≤ t.bits := of_decide_eq_true hdom
   exact ishl_facts hc (FactCtx.intTy?_of_tys hct) hkb (hadm 0 t.bits t.signed x rfl)
-    (hadm 1 32 false (k : Int) rfl) f hf
+    (hadm 1 IntTy.u32.bits IntTy.u32.signed (k : Int) rfl) f hf
 
 theorem rowIshr_sound (hc : CornerHullExact) : RowFactsSound rowIshr := by
   intro inv o targs tys rt n lay c vs v hs hct _ hadm hty hev f hf
@@ -1865,10 +1957,10 @@ theorem rowIshr_sound (hc : CornerHullExact) : RowFactsSound rowIshr := by
   have hv' : v = t.val (fdivNat x (2 ^ k)) := hv.symm
   subst hv'
   obtain rfl := OperandsTyped.shift hty
-  obtain rfl : rt = t.ty := admitsShift_res hrt
+  obtain rfl : rt = t.ty := admitsShift_res id rowIshr rfl hrt
   have hkb : k + 1 ≤ t.bits := of_decide_eq_true hdom
   exact ishr_facts hc (FactCtx.intTy?_of_tys hct) hx hk hkb (hadm 0 t.bits t.signed x rfl)
-    (hadm 1 32 false (k : Int) rfl) f hf
+    (hadm 1 IntTy.u32.bits IntTy.u32.signed (k : Int) rfl) f hf
 
 /-- The domain queries publish no fact. -/
 theorem rowDefined2_sound : RowFactsSound rowDefined2 := by
@@ -1897,12 +1989,16 @@ theorem rowChecked3_sound (hc : CornerHullExact) : RowFactsSound rowChecked3 := 
   obtain ⟨t, x, y⟩ := d
   obtain ⟨rfl, hx, hy⟩ := int2?_some (show int2? vs = some (t, x, y) from hd)
   obtain rfl := OperandsTyped.int2 hty
-  obtain rfl : rt = Ty.result t.ty Ty.overflow := admitsInt2_res hrt
+  obtain rfl : rt = Ty.result t.ty Ty.overflow :=
+    admitsInt2_res (fun u => Ty.result u Ty.overflow) rowChecked3 rfl hrt
   have hti := FactCtx.intTy?_of_tys hct
   have hx0 : (iv c 0).mem x = true := hadm 0 t.bits t.signed x rfl
   have hy1 : (iv c 1).mem y = true := hadm 1 t.bits t.signed y rfl
-  subst hv
-  refine checked_facts (okEnv_appEnv2 _ _ _ _ _ _ _) (fun z hz => ok_of_checked hz) ?_ ?_ f hf
+  have hv' : v = if exactDomain o.exactOf t x y then okValue (t.val (exactValue o.exactOf x y))
+      else errValue (tagValue 0) := hv.symm
+  subst hv'
+  refine checked_facts (T := t.ty) (E := Ty.overflow) (okEnv_appEnv2 _ _ _ _ _ _ _)
+    (fun z hz => ok_of_checked hz) ?_ ?_ f hf
   · intro hdom
     rcases ho with rfl | rfl | rfl
     · exact holds_defined spell_addDefined rows_addDefined ev_a2 ev_b2 ty_a2 ty_b2 hx hy hdom
@@ -1922,12 +2018,17 @@ theorem rowCheckedDiv_sound (hc : CornerHullExact) : RowFactsSound rowCheckedDiv
   obtain ⟨t, x, y⟩ := d
   obtain ⟨rfl, hx, hy⟩ := int2?_some (show int2? vs = some (t, x, y) from hd)
   obtain rfl := OperandsTyped.int2 hty
-  obtain rfl : rt = Ty.result t.ty Ty.divError := admitsInt2_res hrt
+  obtain rfl : rt = Ty.result t.ty Ty.divError :=
+    admitsInt2_res (fun u => Ty.result u Ty.divError) rowCheckedDiv rfl hrt
   have hti := FactCtx.intTy?_of_tys hct
   have hx0 : (iv c 0).mem x = true := hadm 0 t.bits t.signed x rfl
   have hy1 : (iv c 1).mem y = true := hadm 1 t.bits t.signed y rfl
-  subst hv
-  refine checked_facts (okEnv_appEnv2 _ _ _ _ _ _ _) (fun z hz => ok_of_checkedDiv hz) ?_ ?_ f hf
+  have hv' : v = if y == 0 then errValue (tagValue 0)
+      else if !exactDomain o.exactOf t x y then errValue (tagValue 1)
+      else okValue (t.val (exactValue o.exactOf x y)) := hv.symm
+  subst hv'
+  refine checked_facts (T := t.ty) (E := Ty.divError) (okEnv_appEnv2 _ _ _ _ _ _ _)
+    (fun z hz => ok_of_checkedDiv hz) ?_ ?_ f hf
   · intro hdom
     rcases ho with rfl | rfl
     · exact holds_defined spell_divDefined rows_divDefined ev_a2 ev_b2 ty_a2 ty_b2 hx hy hdom
@@ -1945,11 +2046,15 @@ theorem rowChecked1_sound (hc : CornerHullExact) : RowFactsSound rowChecked1 := 
   obtain ⟨t, x⟩ := d
   obtain ⟨rfl, hx, hsg⟩ := sint1?_some (show sint1? vs = some (t, x) from hd)
   obtain rfl := OperandsTyped.int1 hty
-  obtain rfl : rt = Ty.result t.ty Ty.overflow := admitsSigned1_res hrt
+  obtain rfl : rt = Ty.result t.ty Ty.overflow :=
+    admitsSigned1_res (fun u => Ty.result u Ty.overflow) rowChecked1 rfl hrt
   have hti := FactCtx.intTy?_of_tys hct
   have hx0 : (iv c 0).mem x = true := hadm 0 t.bits t.signed x rfl
-  subst hv
-  refine checked_facts (okEnv_appEnv1 _ _ _ _ _) (fun z hz => ok_of_checked hz) ?_ ?_ f hf
+  have hv' : v = if unaryDomain t x then okValue (t.val (unaryValue o.exactOf x))
+      else errValue (tagValue 0) := hv.symm
+  subst hv'
+  refine checked_facts (T := t.ty) (E := Ty.overflow) (okEnv_appEnv1 _ _ _ _ _)
+    (fun z hz => ok_of_checked hz) ?_ ?_ f hf
   · intro hdom
     rcases ho with rfl | rfl
     · exact holds_bare1 spell_inegDefined rfl rows_inegDefined ev_a1 ty_a1 hsg hx hdom
