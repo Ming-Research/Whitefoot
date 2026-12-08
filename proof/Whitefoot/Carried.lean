@@ -19,8 +19,9 @@ part that fills each.
 A carried invariant has two meanings. `Lifted.holdsAt` is the instance at
 one tuple of subscript values, the form the derivation and a named
 certificate step read; `Lifted.holds` takes every tuple. `walkHolds` takes
-only the tuples whose subscripts a value holds, and `decideWalk` decides it
-in time linear in the value; `LiftMeansParts` states that the two agree.
+only the tuples whose subscripts a value holds, or a range reference's
+referent, and `decideWalk` decides it in time linear in the value;
+`LiftMeansParts` states that the two agree.
 -/
 
 namespace Kernel
@@ -184,10 +185,26 @@ def holds (σ : RelSetting) (f : RelFrame σ) (t : Term) (c : Lifted σ.Ty) : Pr
 
 end Lifted
 
+/-- The subscripts a subscript step visits below a read's cursor of type
+`ty`: each value `present` lists for the value the cursor reads, or, through
+a range reference, each offset of its referent, whose elements a subscript
+selects in logical order [REF-4]. An offset whose element the store does not
+hold is visited too; the instance holds there, as it does wherever the read
+of the part is not defined. -/
+def subscriptsAt (σ : RelSetting) (present : σ.Ty → Owned → List Int) : Cursor → σ.Ty → List Int
+  | .through _ h, _ =>
+    match derefStep h .len with
+    | some (.inr n) => (List.range n).map Int.ofNat
+    | _ => []
+  | c, ty =>
+    match c.value? with
+    | some w => present ty w
+    | none => []
+
 /-- The tuples of subscript values a value holds along a path from the read
 `p`: a payload selection continues only where the value holds its variant,
-and a subscript takes each value `present` lists for the value it selects
-in, bound to the next name of `ns`. -/
+and a subscript takes each value `subscriptsAt` gives for the read it
+selects in, bound to the next name of `ns`. -/
 def tuplesAlong (σ : RelSetting) (present : σ.Ty → Owned → List Int) :
     RelFrame σ → Term → List String → List (PartStep σ.Ty) → List (List Int)
   | _, _, _, [] => [[]]
@@ -198,11 +215,8 @@ def tuplesAlong (σ : RelSetting) (present : σ.Ty → Owned → List Int) :
   | f, p, x :: ns, .index _ :: rest =>
     match readAt σ f false p with
     | some (cur, ty, _) =>
-      match cur.value? with
-      | some w =>
-        (present ty w).flatMap fun z =>
-          (tuplesAlong σ present (f.bind x z) (.index p (.name x)) ns rest).map (z :: ·)
-      | none => []
+      (subscriptsAt σ present cur ty).flatMap fun z =>
+        (tuplesAlong σ present (f.bind x z) (.index p (.name x)) ns rest).map (z :: ·)
     | none => []
   | _, _, [], .index _ :: _ => []
 
