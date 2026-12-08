@@ -7,8 +7,9 @@ import Whitefoot.Rows
 The construct table's rows take two things of this part as parameters: the
 releases on each edge that leaves scopes, which a row's control carries
 (`Control.scopeExit`), and the resolution of a written place to the machine's
-places at run time. Whichever of the two parts merges second fits them here
-and only here.
+places at run time (`resolvePlace`, which `Realizes.lean` defines, since a
+realized formation binds what it selects). Whichever of the two parts merges
+second fits them here and only here.
 
 Part L2's rows (`Rows.lean`) take the releases as `Params.release`, whose
 type is the releases `edgeReleasesFor` gives, and `releaseParam` builds that
@@ -35,25 +36,6 @@ def edgeReleasesFor (tc : TypeCells Ty) (b : Body Ty) (st : AState Ty) (scopes :
     (act : ActId) : List Root × List (Place × (Owned → List ObjId)) :=
   (scopes.flatten.map (Root.binding act),
     (edgeReleases b st scopes).map fun (x, t) => (Place.binding act x, releaseWalk tc t))
-
-/-- The run-time resolution of a written place [REF-1]: the referent step
-through a local reference variable is replaced by what the variable holds, a
-plain reference's place or a range reference's elements, captured when it was
-formed, so an index the formation read is never read again; every other step
-selects by the values its own symbols take in this step, `val`. -/
-def resolvePlace (tc : TypeCells Ty) (b : Body Ty) (val : Valuation) (st : Store) (act : ActId)
-    (p : RPlace Ty) : Option Sel :=
-  match p.root, p.steps with
-  | .binding r, .deref :: rest =>
-    if b.isRef r then
-      let start : Option Sel :=
-        match st.root? (.binding act r) with
-        | some (.ref q) => some (.one q)
-        | some (.range b es) => some (.elems b es)
-        | _ => none
-      rest.foldl (fun acc s => acc.bind fun sel => selStep tc val st sel s) start
-    else concretize tc val st act p
-  | _, _ => concretize tc val st act p
 
 /-- Part L2's release parameter from this part's analysis: on an edge from
 point `pt` that leaves the bindings `gone`, the releases `edgeReleasesFor`
