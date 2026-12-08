@@ -1494,20 +1494,24 @@ class SelfTest(unittest.TestCase):
         self.assertGreater(values["ten-builds:cache_bytes"], values["cold-build:cache_written"])
         self.assertGreater(values["ten-builds:thinlto_bytes"], 0)
 
+    # The two tests below read only the `cold-build` pieces, which no other scenario changes, so they build only that
+    # scenario: the other scenarios of a side are checked whole by the test above.
+    COLD_ONLY = "program=firn-test scenarios=cold-build"
+
     def test_bytes_a_side_with_the_same_compiler_does_not_differ_from_the_base(self):
-        self.bytes_of("base")
-        twin = self.bytes_of("twin")
+        self.bytes_of("base", self.COLD_ONLY)
+        twin = self.bytes_of("twin", self.COLD_ONLY)
         self.assertEqual(twin["cold-build:llvm_differs"], 0)
         self.assertEqual(twin["cold-build:program_differs"], 0)
 
     def test_bytes_a_side_with_another_compiler_differs_where_it_writes_other_bytes(self):
-        self.bytes_of("base")
+        self.bytes_of("base", self.COLD_ONLY)
         other = STAND_IN_COMPILER.replace('echo "program $sum $graph"', 'echo "program changed $sum $graph"')
-        candidate = self.bytes_of("candidate", compiler_text=other)
+        candidate = self.bytes_of("candidate", self.COLD_ONLY, compiler_text=other)
         self.assertEqual(candidate["cold-build:llvm_differs"], 0)
         self.assertGreater(candidate["cold-build:program_differs"], 0)
         other = STAND_IN_COMPILER.replace('echo "llvm $sum $graph"', 'echo "llvm other $sum $graph"')
-        candidate = self.bytes_of("candidate", compiler_text=other)
+        candidate = self.bytes_of("candidate", self.COLD_ONLY, compiler_text=other)
         self.assertGreater(candidate["cold-build:llvm_differs"], 0)
 
     def test_bytes_without_a_base_say_so(self):
