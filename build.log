@@ -1,0 +1,35 @@
+== START tmp/build (limit 7200s): cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib --no-run ==
+   Compiling typenum v1.20.1
+   Compiling whitefoot v0.1.0 (/home/runner/work/Whitefoot/Whitefoot/compiler)
+   Compiling cfg-if v1.0.4
+   Compiling cpufeatures v0.3.0
+   Compiling hybrid-array v0.4.14
+   Compiling crypto-common v0.2.2
+   Compiling block-buffer v0.12.1
+   Compiling digest v0.11.3
+   Compiling sha2 v0.11.0
+== RUNNING tmp/build: 30 s, child 2621, group 2621 ==
+warning: fields `site` and `record` are never read
+   --> src/semantic/kernel/sources.rs:164:16
+    |
+160 | pub(crate) struct Drafted {
+    |                   ------- fields in this struct
+...
+164 |     pub(crate) site: Option<NodePath>,
+    |                ^^^^
+165 |     pub(crate) record: Option<u32>,
+    |                ^^^^^^
+    |
+    = note: `Drafted` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+== RUNNING tmp/build: 60 s, child 2621, group 2621 ==
+== RUNNING tmp/build: 90 s, child 2621, group 2621 ==
+== RUNNING tmp/build: 120 s, child 2621, group 2621 ==
+warning: `whitefoot` (lib test) generated 1 warning
+    Finished `gate` profile [optimized] target(s) in 2m 23s
+  Executable unittests src/lib.rs (compiler/target/gate/build/whitefoot/8ce2594e49a0c6ef/out/whitefoot-8ce2594e49a0c6ef)
+real 143.32
+user 358.46
+sys 4.21
+== END tmp/build: 143.32 s, exit 0 ==

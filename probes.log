@@ -1,0 +1,31 @@
+== START tmp/probes (limit 7200s): cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib -- --nocapture semantic::tests::kernel_derive::probes::a_ ==
+warning: fields `site` and `record` are never read
+   --> src/semantic/kernel/sources.rs:164:16
+    |
+160 | pub(crate) struct Drafted {
+    |                   ------- fields in this struct
+...
+164 |     pub(crate) site: Option<NodePath>,
+    |                ^^^^
+165 |     pub(crate) record: Option<u32>,
+    |                ^^^^^^
+    |
+    = note: `Drafted` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `whitefoot` (lib test) generated 1 warning
+    Finished `gate` profile [optimized] target(s) in 0.01s
+     Running unittests src/lib.rs (compiler/target/gate/build/whitefoot/8ce2594e49a0c6ef/out/whitefoot-8ce2594e49a0c6ef)
+
+running 3 tests
+test semantic::tests::kernel_derive::probes::a_symmetric_chain_s_work_grows_at_most_five_fold_when_it_doubles ... ok
+test semantic::tests::kernel_derive::probes::a_flag_chain_s_work_grows_at_most_five_fold_when_it_doubles ... ok
+== RUNNING tmp/probes: 30 s, child 2981, group 2981 ==
+test semantic::tests::kernel_derive::probes::a_guarded_chain_s_work_grows_at_most_five_fold_when_it_doubles ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 3512 filtered out; finished in 37.34s
+
+real 37.44
+user 79.97
+sys 0.08
+== END tmp/probes: 37.44 s, exit 0 ==
