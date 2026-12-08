@@ -139,7 +139,7 @@ PermissionKeepsInOrder L12 open
 HostEffectsFollowSharedState L12 open
 NonCompletingIteration L12 open
 AccumulationRecombines L12 proved accumulationRecombines
-AccumulationAnyTree L12 open
+AccumulationAnyTree L12 proved accumulationAnyTree
 MarkRecombines L12 proved markRecombines
 CertificateGivesDisjointness L12 open
 StartedStrandIsolated L12 open
