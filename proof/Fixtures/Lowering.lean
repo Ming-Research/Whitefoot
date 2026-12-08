@@ -81,7 +81,8 @@ def rows : List TRow := [
   { name := "Outer", fields := ["Inner", "u64"] },
   { name := "E", variants := [["u64", "u64"], ["u64", "u64"]] },
   { name := "Slots<E>", elem := some "E", window := true, rangeKind := some .contiguous },
-  { name := "Top", fields := ["Slots<E>", "Slots<E>"] }]
+  { name := "Top", fields := ["Slots<E>", "Slots<E>"] },
+  { name := "BoxHandle", fields := ["Box<u64>", "Shared"] }]
 
 /-- The row of a type, or the default row. -/
 def row (t : T) : TRow := (rows.find? (·.name == t)).getD { name := t }

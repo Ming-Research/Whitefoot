@@ -1105,4 +1105,139 @@ def wholeArgsApart (L : Lowered) : Bool :=
 #guard [fieldBeside, narrowRowDelegate].all fun c => refArgsApart cells c.low.pr c.low.prog && !wholeArgsApart c.low
 #guard wholeArgsApart delegatePair.low
 
+/-! ## Owners a step or a graph loses
+
+`ReleasedExactlyOnce`. Realization judges what a step accesses and the
+shapes of the values it leaves, not which values it writes, and a return
+releases nothing: the construct table puts the scope exits before it. In
+`droppedHandle` the initialization of the ring `r` writes a ring of `len` 1
+whose one slot holds the second handle, and the first handle, which `slots`
+gave up, is in no value: the ring is of `Ring<Shared>`'s shape. In
+`returnLiveBox` and `returnLiveHandle` the entry returns with a box or a
+handle live, which no rule refuses, and the return leaves it in the
+activation. In `overwrittenHandle` the second sharing writes its handle over
+the live binding that holds the first, and in `overwrittenByCall` a callee's
+return does. Every step realizes its node and every premise holds; each run
+ends with a status that holds no handle, and the first object's handle is
+never ended, or, in `returnLiveBox`, the return's step leaves a binding that
+owns an allocation. -/
+
+/-- `ringRelease false` with the ring's initialization writing a ring of
+`len` 1 that holds only the second handle. -/
+def droppedHandle : Lowered :=
+  { (ringRelease false).low with
+    patch := [((0, 3), patchRow (fun _ v =>
+      match v with
+      | .owned _ => .owned (storage 1 2 1 [none, some (.handle ([], 1))])
+      | v => v) id)] }
+
+/-- `b: Box<u64>` initialized, then the entry returns. -/
+def returnLiveBox : Lowered :=
+  { prog := [{
+      locals := [("b", "Box<u64>", .own)],
+      nodes := [
+        nd [.init "b" (.leaf (lit (boxed (u 1))))] [1],
+        nd [retStatus 0] []] }] }
+
+/-- `x` shares an object, then the entry returns. -/
+def returnLiveHandle : Lowered :=
+  { prog := [{
+      locals := [("x", "Shared", .own)],
+      nodes := [
+        nd [.share "x" (.leaf (lit (u 0))) "u64"] [1],
+        nd [retStatus 0] []] }] }
+
+/-- `x` shares one object, then another, and leaves scope. -/
+def overwrittenHandle : Lowered :=
+  { prog := [{
+      locals := [("x", "Shared", .own)],
+      nodes := [
+        nd [.share "x" (.leaf (lit (u 0))) "u64"] [1],
+        nd [.share "x" (.leaf (lit (u 0))) "u64"] [2],
+        nd [.scopeExit [["x"]]] [3],
+        nd [retStatus 0] []] }] }
+
+/-- `x` shares an object, then `x = make()`, where `make` shares another and
+returns its handle. -/
+def overwrittenByCall : Lowered :=
+  { prog := [{
+      locals := [("x", "Shared", .own)],
+      nodes := [
+        nd [.share "x" (.leaf (lit (u 0))) "u64"] [1],
+        nd [.call 1 [] [] (some "x") false] [2],
+        nd [.scopeExit [["x"]]] [3],
+        nd [retStatus 0] []] },
+    { locals := [("y", "Shared", .own)], result := some "Shared",
+      nodes := [
+        nd [.share "y" (.leaf (lit (u 0))) "u64"] [1],
+        nd [.ret (some (.leaf (mv (B "y")))) none] []] }] }
+
+/-- Whether a run ends with status 0, a status holding no handle, with every
+step realizing its node, and the handle of object `o` given once and never
+ended: `ReleasedExactlyOnce`'s count at the end fails. -/
+def handleNeverEnded (L : Lowered) (o : ObjId) : Bool :=
+  let r := checkRun L
+  realizedThroughout r && r.exit == some 0 &&
+    (r.machine.ended.map fun h => h.handleList.isEmpty) == some true &&
+    handlesGiven r.machine.trace o == 1 && handlesEnded r.machine.trace o == 0
+
+#guard premisesHold droppedHandle
+#guard handleNeverEnded droppedHandle ([], 0)
+#guard ((checkRun droppedHandle).of "ReleasedExactlyOnce").isEmpty
+#guard premisesHold returnLiveBox
+#guard realizedThroughout (checkRun returnLiveBox) && (checkRun returnLiveBox).exit == some 0
+#eval expectEq "returnLiveBox's owners lost" ((checkRun returnLiveBox).of "ReleasedExactlyOnce")
+  ["function 0 node 1: a return leaves an owner in its activation"]
+#guard premisesHold returnLiveHandle
+#guard handleNeverEnded returnLiveHandle ([], 0)
+#guard premisesHold overwrittenHandle
+#guard handleNeverEnded overwrittenHandle ([], 0)
+#guard ((checkRun overwrittenHandle).of "ReleasedExactlyOnce").isEmpty
+#guard premisesHold overwrittenByCall
+#guard handleNeverEnded overwrittenByCall ([], 0)
+#guard ((checkRun overwrittenByCall).of "ReleasedExactlyOnce").isEmpty
+
+/-! ## A release walk compared at one value only
+
+A check of a premise, not an instance. `r` holds a box and the handle of `h`;
+`taken = move r.0` consumes `r` and leaves its handle part and its remaining
+node, which the node's scope exit releases, the part first. The walk the exit
+carries for `r` is the derived walk of `BoxHandle` at every value that holds
+a handle, which the value `r` holds after the row does, so the step realizes
+its node (`releasesMatch` compares the walk there); at the emptied node the
+release meets, the walk ends the handle of `g`, which no value gave up. The
+later release of `g`'s binding is the end of a handle of an object that has
+none, and the run is stuck. -/
+
+/-- The walk `w` where the derived walk of `BoxHandle` ends a handle, and the
+handle of object `([], 0)` where it ends none. -/
+def walkOrFirst (w : Owned → List ObjId) (v : Owned) : List ObjId :=
+  match releaseWalk cells "BoxHandle" v with
+  | [] => [([], 0)]
+  | _ => w v
+
+/-- `g` and `h` share objects, `r` holds a box and `h`'s handle, and
+`taken = move r.0`, whose exit carries `walkOrFirst` for `r`. -/
+def walkOnShell : Lowered :=
+  { prog := [{
+      locals := [("g", "Shared", .own), ("h", "Shared", .own), ("r", "BoxHandle", .own),
+        ("taken", "Box<u64>", .own)],
+      nodes := [
+        nd [.share "g" (.leaf (lit (u 0))) "u64"] [1],
+        nd [.share "h" (.leaf (lit (u 0))) "u64"] [2],
+        nd [.init "r" (.agg false 0 [lit (boxed (u 1)), mv (B "h")])] [3],
+        nd [.init "taken" (.leaf (mv (at_ "r" [.field 0]))), .scopeExit []] [4],
+        nd [.scopeExit [["g", "h", "r", "taken"]]] [5],
+        nd [retStatus 0] []] }],
+    patch := [((0, 3), patchRow (fun _ v => v) fun c =>
+      match c with
+      | .scopeExit ends rel n =>
+        .scopeExit ends (rel.map fun (q, w) => if q == Place.binding ([], 0) "r" then (q, walkOrFirst w) else (q, w)) n
+      | c => c)] }
+
+#guard premisesHold walkOnShell
+#guard realizedThroughout (checkRun walkOnShell)
+#guard (checkRun walkOnShell).stuck walkOnShell
+#eval expectEq "walkOnShell's handle ends" (checkRun walkOnShell).handleEnds [([], 1), ([], 0)]
+
 end OwnCounter
