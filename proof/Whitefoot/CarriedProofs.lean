@@ -188,7 +188,7 @@ theorem stepOf_eq_some {r b : CarryPath base.Ty} {s : PartStep base.Ty} {k : Nat
         b = { path := r.path ++ [(k, s)], tys := r.tys ++ [s.ty], last := s.ty } := by
   simp only [stepOf]
   by_cases h1 : r.tys.any (fun u => base.sameTy s.ty u) = true
-  · rw [if_pos h1]
+  · rw [ite_eq_left h1]
     constructor
     · intro h
       cases h
@@ -196,16 +196,16 @@ theorem stepOf_eq_some {r b : CarryPath base.Ty} {s : PartStep base.Ty} {k : Nat
       obtain ⟨u, hu, hs⟩ := List.any_eq_true.1 h1
       rw [hall u hu] at hs
       cases hs
-  · rw [if_neg h1]
+  · rw [ite_eq_right h1]
     by_cases h2 : (s.isIndex && decide (2 ≤ subscriptsOf r.path)) = true
-    · rw [if_pos h2]
+    · rw [ite_eq_left h2]
       constructor
       · intro h
         cases h
       · rintro ⟨-, hn, -⟩
         simp only [Bool.and_eq_true, decide_eq_true_eq] at h2
         exact absurd h2 hn
-    · rw [if_neg h2]
+    · rw [ite_eq_right h2]
       constructor
       · intro h
         cases h
@@ -320,14 +320,14 @@ theorem liftOf_eq_some {r : CarryPath base.Ty} {i : TypeInvariant} {k : Nat} {c 
         c = { path := r.path, owner := r.last, rank := k, inv := i } := by
   simp only [liftOf]
   by_cases h : i.ownBinders + subscriptsOf r.path ≤ 2
-  · rw [if_pos h]
+  · rw [ite_eq_left h]
     constructor
     · intro he
       cases he
       exact ⟨h, rfl⟩
     · rintro ⟨-, rfl⟩
       rfl
-  · rw [if_neg h]
+  · rw [ite_eq_right h]
     constructor
     · intro he
       cases he
@@ -483,7 +483,7 @@ theorem carries_length (hcl : Closed base inp) (hT : T ∈ inp.instances) {c : L
   cases h with
   | @lifted p tys U k i hreach _ _ =>
     obtain ⟨hsub, hnd, hlen, -⟩ := reach_facts hcl hT hreach
-    have := List.Nodup.length_le_of_subset hnd (fun hu => hsub _ hu)
+    have := List.Nodup.length_le_of_subset hnd (fun u hu => hsub u hu)
     show p.length ≤ inp.instances.length
     omega
 
