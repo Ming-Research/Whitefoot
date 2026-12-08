@@ -28,7 +28,10 @@ instances were brought to that machine and all ten hold of it as before
 (`proof` check of 460e887d1, run 47978249874). The last two rows,
 `memberEnds` and `lateRelease`, were added after that and checked by the
 `proof` check of d787d6c6f (run 47988113190); `shortOrder`, and `lateStuck`
-of section 4, by the `proof` check of 7028e835a (run 47990191253).
+of section 4, by the `proof` check of 7028e835a (run 47990191253). The last
+two rows, `terminatedLocal` and `terminatedHosts`, came with part L6 (item
+494), which gave the machine the host's termination [HOST-2], and that item
+made their correction.
 
 | Instance | Statement | What is at fault | Correction proposed |
 | --- | --- | --- | --- |
@@ -45,6 +48,8 @@ of section 4, by the `proof` check of 7028e835a (run 47990191253).
 | `memberEnds` | `NonCompletingIteration` | `Control.waits` does not list the step that ends the execution, so `SitesFaithful` lets a permitted member take it; after a member that does not complete it ends an execution that in order never ends | `Control.waits` lists `Control.endExecution`, the end being a waiting host call [HOST-2]; item 494's branch makes the same edit |
 | `lateRelease` | `NonCompletingIteration` as this table proposes to correct it at `laterMemberState` | A later member that received an object's one handle ends it, and the object's state is released, though no strand holds the object and no late member created it | The states compared are those of objects no strand holds, that no late origin created and none of whose handles a late origin ended |
 | `shortOrder` | `PermissionKeepsInOrder` (b), `HostEffectsFollowSharedState` | An order of the inputs with no entry left gives every strand its turn, so an execution may take more ordered effects than the order names; `MemberReordering` exchanges entries and adds none, and under the one-entry order no execution that overlaps nothing takes the first member's host effect | The three simulation statements and the reordering piece take `OrdersCover env m`, which EXEC-7 gives (the inputs of an execution are exactly these orders) and `InputsDetermineContexts` already takes |
+| `terminatedLocal` | `PermissionKeepsInOrder` (b), `SerialMatchesInOrder` (b) | The host terminates the execution once a count of host effects has taken effect, whatever the strands hold; taken, both members of `localWrite` complete and the host terminates before the starter's join, which would drop their activations, while executed in order each member's activation goes at its return, so no final that overlaps nothing holds the same store | The statements that start from an execution of the permitted choice, and the pieces through `TakenFaithful`, take `¬ HostTerminated m`; what overlap permission promises of an execution the host terminates is left to a statement of its own |
+| `terminatedHosts` | `NonCompletingIteration`, `HostEffectsFollowSharedState`, `TakenReordersToSerial` | The termination's count includes the second member's host effect, taken while the first member, which the termination then cuts short, has not taken its own; executed in order the first member executes first, so every execution that overlaps nothing and has ended holds the first member's host event, which no history of the taken execution merged with late host events holds | the same |
 
 No instance is a fault of chapter 12's text: each is a premise the model's
 statement left out, or, for `markRelease`, a place where the machine holds
@@ -310,9 +315,9 @@ statement before block A's correction; section 1 gives each correction.
 | `StartedStrandIsolated` | false (`foreignBinding`) | the reference invariant of section 3 | `RowsStayLocalIn` (L4) | 700 |
 | `PermissionSeparates` | false (`coverGap`, `ownGap`) | with `CoveredIn`: own storage of two members is apart by their origins; own against a view place by the last clause; two view places by `SeparationSound` and the site's permission; an accumulating pair cannot occur, a taken member's access under a listed cell being redirected | `ReachableWellFormed` | 700 |
 | `ChapterTwelveRaceFree` | false (the same, `foreignBinding`, handles) | by the root of the two accesses: bindings by isolation, `PermissionSeparates` and the start and join orders; states by `AtomicExclusive` and the order from a statement's completion to the next statement's point; frozen values and words by the count of handles and the order from a handle's end to the end of life | `HappensBeforeStrict` (proved), `ReachableWellFormed`, L4's two premises | 1,500 |
-| `PermissionKeepsInOrder` | (a) false (`markRelease`), (b) false (`hostBetween`, `shortOrder`) | section 6 | `ReachableWellFormed`; the commuting lemma, which `StepsCommute` also needs | 5,000 with the two below |
-| `HostEffectsFollowSharedState` | false (`shortOrder`) | the same simulation, on every prefix | the same | |
-| `NonCompletingIteration` | false (`laterMemberState`, `twoStuckSites`, `memberEnds`) | the same simulation, at a final execution | the same | |
+| `PermissionKeepsInOrder` | (a) false (`markRelease`), (b) false (`hostBetween`, `shortOrder`, `terminatedLocal`) | section 6 | `ReachableWellFormed`; the commuting lemma, which `StepsCommute` also needs | 5,000 with the two below |
+| `HostEffectsFollowSharedState` | false (`shortOrder`, `terminatedHosts`) | the same simulation, on every prefix | the same | |
+| `NonCompletingIteration` | false (`laterMemberState`, `twoStuckSites`, `memberEnds`, `terminatedHosts`) | the same simulation, at a final execution | the same | |
 
 `AccumulationRecombines` and `MarkRecombines` are proved; their statements
 change with the carrier.

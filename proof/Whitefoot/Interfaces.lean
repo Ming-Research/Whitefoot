@@ -14,10 +14,14 @@ them; L6 takes L4's roots of places (`SRoot`), a window's named parts
 (`WinPart`), its overlap judgment itself (`judge`, through `OverlapAt`) and
 the machine places of a resolved place (`selPlaces`). L2 gives the construct
 table's rows, not chapter 9's view of a resolved body: that view is here
-(`BodyView`), beside the view chapter 7 reads (L4's `Body`), and the model's
-reading of a body off L2's derivation tree (#762) gives both from one body,
-with the map between their nodes. What L6 reads of the
-relation language, part L7, is in `RelLink.lean`.
+(`BodyView`), beside the view chapter 7 reads (L4's `Body`). For a written
+program, `Prog`, `Boundary` and `BodyView` are read from part L13's record
+view (a function's `DeclView.header` and `stmts`), with part L3's typing over
+the same view, not off L2's derivation tree a second time, so the tree is
+projected once and no written fact is held in two places; #762 writes that
+reading and gives both views from one body, with the map between their
+nodes. What L6 reads of the relation language, part L7, is in
+`RelLink.lean`.
 -/
 
 namespace Kernel
@@ -125,8 +129,9 @@ failure types; and the type a step selects from a place of a type, none where
 the type does not supply the step [EFF-1, MSR-1, TYPE-10, WIN-2, REF-4], the
 reading of a path's steps by its root's type. Types are compared by equality,
 with no conversion [TYPE-4]. `l3Step` gives `step` over part L3's types; an
-instance over a program's types reads that program's own declarations, which
-the reading of a program (#762) gives. -/
+instance over a program's types reads that program's own declarations, its
+inventory read from part L13's record view by the reading of a program
+(#762). -/
 class TypeSys (T : Type) where
   values : T → Owned → Prop
   intRange : T → Option (Int × Int)
@@ -257,8 +262,9 @@ def NodeView.callSite? {T : Type} : NodeView T → Option CallSite
 -- spec FN-11 75ae4118c91fcb74
 -- spec FN-11 f2326bf41c82611e
 -- spec FN-11 a6ebd20dcfd77e88
-/-- A function's resolved body, as the reading of a body off part L2's derivation
-tree (#762) gives it: its nodes, numbered; its
+/-- A function's resolved body, as the reading of a written program from part
+L13's record view (a function's `DeclView.stmts`, with part L3's typing over
+the view; #762) gives it: its nodes, numbered; its
 statements in the deterministic traversal order of [DIAG-4]; its entry, its
 normal exit and its return sink; the structural normal-control edges, those
 the Control cells of the construct table give [GRAM-13] (a statement's

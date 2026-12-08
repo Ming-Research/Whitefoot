@@ -580,11 +580,13 @@ def simulationAt (c : Script) (env : Env) (m : Machine Pt) (fuel : Nat) : Bool :
 
 /-- The premises the pieces take (`TakenFaithful`) at a final `m`: the
 premise forms at every machine an execution passes through, the cover of
-`m`'s trace, the orders covering `m`, and no race. -/
+`m`'s trace, the orders covering `m`, no termination by the host
+(`HostTerminated`), and no race. -/
 def takenFaithfulB (J : Judges Path') (S : Sites) (c : Script) (env : Env) (m : Machine Pt) : Bool :=
   (machinesOf c env).all (fun x =>
       sitesFaithfulAt J S c x && rowsStayLocalAt c env x && handlesCountedAt x && cellsHoldAt c x) &&
-    coveredInB S m && Probe.Determinism.covers env m && !races m.trace
+    coveredInB S m && Probe.Determinism.covers env m &&
+    !(m.trace.toList.any fun e => e.kind matches .hostTermination _) && !races m.trace
 
 /-- The pieces and the three statements at every final of `c` under `env`
 whose premises hold, of which there is one at least. -/
@@ -653,6 +655,18 @@ def releaseSites : Sites :=
 -- pieces take that they do.
 #guard (explore twoHosts shortOrder 80 (Machine.start twoHosts)).map (fun ms =>
     ms.all fun m => !takenFaithfulB pathJudges (oneSite ownParts) twoHosts shortOrder m) == some true
+-- The two executions the host terminates (`terminatedLocal`,
+-- `terminatedHosts`): at a final of the first whose members all completed,
+-- and at every final of the second, the conclusions of the three statements
+-- fail; the premise the corrected statements and pieces take, that the host
+-- has not terminated the execution, excludes every final of both.
+#guard (explore localWrite terminatedLocal 80 (Machine.start localWrite)).map (fun ms =>
+    ms.any fun m => membersCompleteB m && !simulationAt localWrite terminatedLocal m 40) == some true
+#guard (explore twoHosts terminatedHosts 80 (Machine.start twoHosts)).map (fun ms =>
+    !ms.isEmpty && ms.all fun m => !simulationAt twoHosts terminatedHosts m 40) == some true
+#guard [(localWrite, terminatedLocal), (twoHosts, terminatedHosts)].all fun (c, env) =>
+  (explore c env 80 (Machine.start c)).map (fun ms =>
+    !ms.isEmpty && ms.all fun m => !takenFaithfulB pathJudges (oneSite ownParts) c env m) == some true
 
 #guard inOrderMatched localWrite endsCovered
 #guard inOrderMatched reduction endsCovered

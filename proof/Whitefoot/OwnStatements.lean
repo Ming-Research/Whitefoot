@@ -221,8 +221,12 @@ def handlesEnded (t : Array Event) (o : ObjId) : Nat :=
 /-- STOR-3, line 1, and OWN-1: in a realized run each handle and each
 allocation an owned value holds is ended or freed once.
 
-- No handle is ended twice, and when the execution has ended, its status
-  holding no handle, every handle of every object has been ended exactly once.
+- No handle is ended twice, and when the execution has ended by the root
+  context's return, its status holding no handle, every handle of every
+  object has been ended exactly once. An execution the host terminates ends
+  with its handles as they are [HOST-2], so the clause speaks only of a trace
+  with no `hostTermination` event; `Report.releasedOnce` (`Fixtures/Lowering.lean`)
+  reads the clause with the same condition.
 - Every free of allocations is a release's: it comes just after, and by the
   strand of, a consumption of the place whose value owned them. A consumption
   leaves that place holding no value, so no allocation is freed twice.
@@ -237,6 +241,7 @@ def ReleasedExactlyOnce : Prop :=
     R.premises m →
     (∀ o, handlesEnded m.trace o ≤ handlesGiven m.trace o) ∧
     (m.ended.isSome = true → (∀ v, m.ended = some (.owned v) → v.handles = []) →
+      (∀ e ∈ m.trace.toList, ∀ status, e.kind ≠ .hostTermination status) →
       ∀ o, handlesEnded m.trace o = handlesGiven m.trace o) ∧
     (∀ (i n : Nat) (e : Event), m.trace[i]? = some e → e.kind = .free n →
       ∃ (d : Event) (a : Access), 0 < i ∧ m.trace[i - 1]? = some d ∧ d.strand = e.strand ∧
@@ -374,7 +379,8 @@ included, every write the callee's step makes to storage outside its own
 activation is under a place the call's substituted row declares written, so a
 place the call only reads is read-only for that duration. The call's written
 paths are its callee's `writes` entries, substituted with its arguments
-(`writesFromRows`, a premise of `RealizesProgram` part L6 discharges). -/
+(`writesFromRows`, a premise of `RealizesProgram` that follows from EFF-5's
+judgment once #762 reads chapter 7's and chapter 9's views from one program). -/
 def CallAliasing : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
     (f g : Frame P) (rest : List (Frame P)) (fn j fn' k : Nat), R.runs m st f fn j →
@@ -390,7 +396,8 @@ def CallAliasing : Prop :=
 storage outside its own activation is under a place a `writes` entry of its
 function's effect row names there. The program's rows cover what each body
 reaches through its reference parameters (`rowsCover`, a premise of
-`RealizesProgram` part L6 discharges [EFF-1, EFF-2]). -/
+`RealizesProgram` that follows from EFF-1's and EFF-2's judgments [EFF-1,
+EFF-2] once #762 reads chapter 7's and chapter 9's views from one program). -/
 def EffectCover : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
     (f : Frame P) (fn j : Nat) (b : Body Ty), R.runs m st f fn j → R.prog[fn]? = some b →

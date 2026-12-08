@@ -30,9 +30,9 @@ other.
 | C | 816 | `Static.lean` | `HeaderSummaryConverges`, `ReleaseTraversalTerminates`, `NodropNeverReleased` | none |
 | D | 817 | `RowSteps.lean` | `RowEventsAgree`, `GotoStepAgrees`, `CreateStepAgrees` | B's; `GotoStepAgrees` also `RowEventsAgree`, E's `EdgeKeepsAgreement` and F's `SuspendedFramesAgree` |
 | E | 818 | `Joins.lean` | `StartAgrees`, `EdgeKeepsAgreement`, `ScopeExitStepAgrees`, `OwedStepAgrees` | B's and C's; `ScopeExitStepAgrees` also D's `RowEventsAgree` and F's `SuspendedFramesAgree` |
-| F | 819 | `Calls.lean` | `SuspendedFramesAgree`, `CallEntryAgrees`, `ReturnAgrees`, `OtherStepsAgree`, `HostStepsAgree`, `EffectCover`, `CallAliasing` | `CallEntryAgrees` and `ReturnAgrees` D's `RowEventsAgree` and E's `EdgeKeepsAgreement`; `SuspendedFramesAgree` `EffectCover`; `EffectCover` reads each function's declared row (`Body.row`) and `CallAliasing` each call's written paths, both through `RealizesProgram`'s premises `rowsCover` and `writesFromRows`, part L6's (item 494) |
+| F | 819 | `Calls.lean` | `SuspendedFramesAgree`, `CallEntryAgrees`, `ReturnAgrees`, `OtherStepsAgree`, `HostStepsAgree`, `EffectCover`, `CallAliasing` | `CallEntryAgrees` and `ReturnAgrees` D's `RowEventsAgree` and E's `EdgeKeepsAgreement`; `SuspendedFramesAgree` `EffectCover`; `EffectCover` reads each function's declared row (`Body.row`) and `CallAliasing` each call's written paths, both through `RealizesProgram`'s premises `rowsCover` and `writesFromRows`, which follow from EFF-1's, EFF-2's and EFF-5's judgments (part L6's) once #762 reads chapter 7's and chapter 9's views from one program |
 | G | 820 | `Consequences.lean` | `ConsumedNotReused`, `ValidReferenceExists`, `HeaderSummaryCovers`, `StaticValidityIsRefValid`, `ResolveAgreesWithConcretize`, `NoHoleObserved`, `RangeLenIsDifference`, `NoReferenceInValues`, `ReleaseFixedPerEdge`, `ReleaseWalkOrder` | `FramesAgree` and B's |
-| H | 821 | `Handles.lean` | `ReleasedExactlyOnce` | `FramesAgree` and E's |
+| H | 821 | `Handles.lean` | `ReleasedExactlyOnce`, whose end clause speaks of an execution the root's return ended | `FramesAgree` and E's |
 | Z | 814 | a closing file of its own | `FramesAgree`, then every statement above unconditionally | all of the above |
 
 The premises have no cycle. The three statements other blocks take from D, E
@@ -222,7 +222,14 @@ step's control is one of the five (`stepRealizes_realizable`). The host's
 steps are part L6's (#494): the host produces the outcome of a strand's
 waiting host call or terminates the execution [HOST-2]. A realized run makes
 no host call, so the host produces nothing in it, and after the termination
-the invariant asks only that the machine keep its trace.
+the invariant asks only that the machine keep its trace. An execution the
+host terminates ends with its handles as they are [HOST-2], so
+`ReleasedExactlyOnce`'s end clause speaks only of a trace with no
+`hostTermination` event, an execution the root's return ended, and so does
+the fixtures' reading `Report.releasedOnce`. The section "An execution the
+host terminates" of `proof/Fixtures/OwnershipCounterexamples.lean` shows why:
+a realized run the host terminates after a creation ends with one handle
+given and none ended.
 
 A realized run has one strand. `controlMatches` admits only the five
 controls, so no step starts, joins or overlaps a context, and none reaches a
@@ -288,8 +295,10 @@ statements read of code:
 - the entry takes no parameter (`entryTakesNothing`).
 
 Five premises of `RealizesProgram` judge the program, as `programArgsApart`
-does, and are part L6's to discharge, since they are chapter 9's rules of
-calls:
+does. Each is this part's reading, over chapter 7's view, of rules of calls
+that other parts' judgments state, and follows from those judgments once #762
+reads chapter 7's and chapter 9's views from one program; each item names
+them:
 
 - `callsTyped`: each call passes one argument per parameter, of the
   parameter's mode, a reference argument naming a place of the parameter's
@@ -301,11 +310,16 @@ calls:
   function itself, and the transfer moves every parameter; and a function that
   declares a result returns a value at every return [FN-1, FN-6, FN-10,
   OP-12]. A function that declares none may still return a value, which a call
-  with no destination drops.
+  with no destination drops. One argument per parameter follows from GRAM-8
+  (part L2's `namesFailures`); the modes and types and a destination's type
+  from TYPE-5 and TYPE-8 (part L3's `checkArgs` and `callTy`); an update's
+  target from that typing with OP-12 (part L5's `judgeOp12`); and a return's
+  value and a self transfer from FN-1 and FN-10 (part L6's `returnCheck` and
+  `fn10Check`).
 - `tailArgsFromParams`: every reference argument of a self-tail call names, in
   the state before it, only places under the function's own reference
   parameters, FN-10's second condition. The transfer that follows ends the
-  storage the activation owns.
+  storage the activation owns. It follows from part L6's `fn10Check`.
 - `rowsCover` [EFF-1, EFF-2]: every access location of a node rooted at a
   reference parameter lies under an entry of that parameter, a `writes` entry
   for a write or a consumption; every entry of a callee's row, substituted
@@ -314,18 +328,18 @@ calls:
   caller's row of the same or a wider category; and an update's target lies
   under a `writes` entry. "Lies under" is judged as the removed `RowCovers`
   judged it: the entry's place is the location's known prefix of its length,
-  judged one place.
+  judged one place. It follows from part L6's `eff1Check` and `eff2Check`.
 - `writesFromRows` [EFF-5]: each call's, self-tail call's and update's written
   paths are, as a set, the callee's `writes` entries substituted with their
   arguments' paths. `CallAliasing` reads the written paths, so this is among
-  its premises.
+  its premises. It follows from part L6's `eff5Check`.
 - `refArgsApart` [EFF-5]: at each call and update, each `writes` entry of a
   callee's parameter and each entry of another parameter, both substituted
   with their arguments' paths, are judged disjoint by `judge` in the state
   before the event, `.apart` included. Entries one argument supplies are not
   compared. `wholeArgsApart`, a comparison of whole arguments kept in the
   fixtures, refuses `fieldBeside` and `narrowRowDelegate`, which EFF-5
-  accepts.
+  accepts. It follows from part L6's `eff5Check`.
 
 A return carries a value (`Control.ret`'s `Option Owned`): REF-3 makes a
 result a value, so no code can be written that returns a reference.

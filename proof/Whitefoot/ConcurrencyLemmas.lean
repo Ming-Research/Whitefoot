@@ -628,7 +628,8 @@ structure Rearranged [Code C P] (c : C) (env env' : Env) (m m₁ m₂ : Machine 
 
 /-- What an execution of a permitted choice under `env` that reached `m`
 gives the three pieces: the premises the three simulation statements take,
-and no race in its trace, which `ChapterTwelveRaceFree` gives of them. -/
+the host's termination absent among them (`HostTerminated`), and no race in
+its trace, which `ChapterTwelveRaceFree` gives of them. -/
 structure TakenFaithful {C P Q : Type} [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q)
     (den : Denotes Q) (T : Place → Owned → Prop) (m : Machine P) : Prop where
   sound : SeparationSound J V den
@@ -640,6 +641,7 @@ structure TakenFaithful {C P Q : Type} [Code C P] (c : C) (env : Env) (J : Judge
   faithful : StepsFaithful c env J V den m
   lawful : CellsLawfulIn c T env m
   covered : OrdersCover env m
+  notTerminated : ¬ HostTerminated m
   raceFree : ¬ Race m.trace
 
 /-- Piece 1 (block M1). (a) A final execution that overlaps nothing, whose

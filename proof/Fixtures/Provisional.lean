@@ -85,8 +85,8 @@ def callee (src : Source) (path : List String) : Callee :=
 
 /-- The outcome of a propagated value, part L6's reading (`forwardOutcome`)
 with provisional tags: the prelude's `Result` declares `Ok` first and `Err`
-second (appendix A), tags 0 and 1, until parts L3 and L13 resolve the
-enum. -/
+second (appendix A), tags 0 and 1, until #762 reads the program through part
+L13's record view, where parts L3 and L13 resolve the enum. -/
 def outcome (_ : Source) (v : Owned) : Except String (Bool × Owned) :=
   forwardOutcome 0 1 v
 

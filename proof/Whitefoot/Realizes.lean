@@ -356,7 +356,9 @@ accesses in pairs, a consumption counting as a write [EXEC-3], that a run
 needs: an argument consuming a place another argument reads or names leaves
 that argument, or the callee through it, a place that holds no value, an
 update's target included, whose old value its first argument takes [OP-12].
-Part L6 judges EFF-5; here it is a premise of `RealizesProgram`. -/
+It is a premise of `RealizesProgram`, read over chapter 7's view; once #762
+reads that view and chapter 9's from one program, it is EFF-5's judgment of
+the same program (part L6's `eff5Check`). -/
 def programArgsApart (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : Program Ty) : Bool :=
   (List.range prog.length).all fun fn =>
     match prog[fn]? with
@@ -429,8 +431,15 @@ def evTyped (tc : TypeCells Ty) (prog : Program Ty) (fn : Nat) (b : Body Ty) : E
 callee's signature says (`evTyped`): the part of the typing of calls and
 returns [FN-1, FN-6, FN-10, OP-12] a run needs, so that the value a call's
 destination receives, and the places a reference parameter selects, are of
-the types the callee and the caller declare. Part L6 judges it; here it is a
-premise of `RealizesProgram`. -/
+the types the callee and the caller declare. It is a premise of
+`RealizesProgram`, read over chapter 7's view. Once #762 reads chapter 7's and
+chapter 9's views from one program, it follows from judgments of several
+parts: one argument for each parameter from GRAM-8 (part L2's
+`namesFailures`); the arguments' modes and types and a destination's type
+from TYPE-5 and TYPE-8 (part L3's `checkArgs` and `callTy`); an update's
+target, which OP-12 makes the call's first argument and its destination, from
+that typing with part L5's OP-12 (`judgeOp12`); and a return's value and a
+self transfer from FN-1 and FN-10 (part L6's `returnCheck` and `fn10Check`). -/
 def callsTyped (tc : TypeCells Ty) (prog : Program Ty) : Bool :=
   (List.range prog.length).all fun fn =>
     match prog[fn]? with
@@ -464,8 +473,10 @@ def programEvsAll (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (
 /-- Whether every reference argument of every self-tail call of a program
 names, in the state before the call, only places under the function's own
 reference parameters, never storage its activation owns [FN-10, condition 2]:
-the transfer that follows ends that storage. Part L6 judges FN-10; here it is
-a premise of `RealizesProgram`. -/
+the transfer that follows ends that storage. It is a premise of
+`RealizesProgram`, read over chapter 7's view; once #762 reads that view and
+chapter 9's from one program, it follows from FN-10's judgment of the same
+program (part L6's `fn10Check`). -/
 def tailArgsFromParams (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : Program Ty) : Bool :=
   programEvsAll tc pr prog fun _ _ _ st e =>
     match e with
@@ -514,8 +525,10 @@ its reference parameters [EFF-1, EFF-2]: every access a node makes there, a
 write or a consumption under a `writes` entry; every entry of a callee's row,
 substituted at the call, the callee's `writes` under a `writes` entry; and an
 atomic update's target, which its commit writes, under a `writes` entry.
-Locations are resolved in the state before each event. Part L6 judges the
-rows; here it is a premise of `RealizesProgram`. -/
+Locations are resolved in the state before each event. It is a premise of
+`RealizesProgram`, read over chapter 7's view; once #762 reads that view and
+chapter 9's from one program, it follows from EFF-1's and EFF-2's judgments of
+the same program (part L6's `eff1Check` and `eff2Check`). -/
 def rowsCover (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : Program Ty) : Bool :=
   programEvsAll tc pr prog fun _ b c st e =>
     let under := fun (write : Bool) (l : Loc Ty) => underRow c.tc c.proves b.row write l
@@ -530,8 +543,10 @@ def rowsCover (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog
 /-- Whether every call and atomic update records as its written paths
 exactly its callee's `writes` entries, substituted at the call [EFF-5]: the
 paths the callee may write through its arguments, which the call's judgment
-reads in place of the callee's body. Part L6 judges it; here it is a premise
-of `RealizesProgram`. -/
+reads in place of the callee's body. It is a premise of `RealizesProgram`,
+read over chapter 7's view; once #762 reads that view and chapter 9's from one
+program, it follows from EFF-5's judgment of the same program (part L6's
+`eff5Check`). -/
 def writesFromRows (prog : Program Ty) : Bool :=
   prog.all fun b => b.nodes.all fun node => node.evs.all fun e =>
     match e.calledRow prog with
@@ -546,7 +561,9 @@ substituted at the call, by the one overlap judgment [OWN-7] in the state
 before the event [EFF-5]: a pair with a write is compared, and entries of one
 argument are not. Two places rooted at two reference parameters of the caller
 are apart where the caller's state answers that they are (`Query.apart`).
-Part L6 judges EFF-5; here it is a premise of `RealizesProgram`. -/
+It is a premise of `RealizesProgram`, read over chapter 7's view; once #762
+reads that view and chapter 9's from one program, it follows from EFF-5's
+judgment of the same program (part L6's `eff5Check`). -/
 def refArgsApart (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : Program Ty) : Bool :=
   programEvsAll tc pr prog fun _ _ c st e =>
     match e.calledRow prog with
@@ -951,7 +968,10 @@ def CreationsWalkTheirType {C P : Type} [Code C P] (c : C) (env : Env) (tc : Typ
 (`tailArgsFromParams`), stay within their effect rows (`rowsCover`), record
 their callees' substituted `writes` entries as their written paths
 (`writesFromRows`) and keep a written entry apart from another parameter's
-(`refArgsApart`), these six part L6's: its entry is the entry function's node
+(`refArgsApart`), these six read over chapter 7's view and following, once
+#762 reads that view and chapter 9's from one program, from the judgments
+their own doc comments name, of parts L2, L3, L5 and L6: its entry is the
+entry function's node
 0, an entry that takes no parameter (`entryTakesNothing`), every step of a
 running frame realizes the frame's node under the valuation `val` gives the
 run's captured symbols there, and every creation carries its type's walk
@@ -972,7 +992,7 @@ def RealizesProgram {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells 
 /-- The state's facts are true where they are proved: every question the
 derivation answers yes at a frame's node holds in the machine's store, under
 the run's valuation. Parts L8 and L9 discharge it. Its `apart` case is
-answered by the node's function's effect row and contract (part L6's
+answered by the node's function's effect row and requirements (part L6's
 `rowApart`) and is true by part L6's statement `RowApartSound`. -/
 def ProvesHolds {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
     (pr : Nat → Nat → Query Ty → Bool) (nodeOf : P → Option (Nat × Nat))

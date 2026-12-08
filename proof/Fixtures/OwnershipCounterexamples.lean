@@ -26,7 +26,9 @@ arguments and on what a reference parameter selects, the clause on argument
 temporaries (`misfitTailArg`), the premise on what a self transfer passes
 (`ownArgThroughTail`), the clauses on the entry targets a call binds and a
 self transfer passes (`crossedEntry`, `swappedEntry`), and the premises on effect rows (`writeThroughCall`,
-`unlistedWrites`, `passedOnRead`, `paramUnderParamRead`).
+`unlistedWrites`, `passedOnRead`, `paramUnderParamRead`). One section
+(`terminatedAfterShare`) reaches its machine by the host's termination, a
+step `checkRun` does not take.
 
 The valuation of a run is the one `checkRun` keeps: a captured symbol's value
 the step that read it gave, a literal its own number.
@@ -1109,5 +1111,49 @@ def wholeArgsApart (L : Lowered) : Bool :=
 
 #guard [fieldBeside, narrowRowDelegate].all fun c => refArgsApart cells c.low.pr c.low.prog && !wholeArgsApart c.low
 #guard wholeArgsApart delegatePair.low
+
+/-! ## An execution the host terminates
+
+`ReleasedExactlyOnce`, its end clause. The entry shares an object into `a`,
+whose scope exit would end the handle. Before that exit the host terminates
+the execution with a status that holds no handle [HOST-2]: the realized run
+reaches the termination, since `terminateStep` takes it once as many host
+effects as the inputs name have taken effect, whatever the strands hold. The
+execution has ended with one handle given and none ended, so the clause as
+first written, which spoke of every ended execution, is false here. The
+clause now speaks of an execution the root context's return ended, a trace
+with no `hostTermination` event, and so does its reading `Report.releasedOnce`.
+`checkRun` steps strands only, so the run is taken to the scope exit's point
+and then given the host's step. -/
+
+/-- `a = share(0)`, then the scope exit that ends `a`'s handle and a return. -/
+def sharedThenEnds : Lowered :=
+  { prog := [{
+      locals := [("a", "Shared", .own)],
+      nodes := [
+        nd [.share "a" (.leaf (lit (u 0))) "u64"] [1],
+        nd [.scopeExit [["a"]]] [2],
+        nd [retStatus 0] []] }] }
+
+/-- Inputs under which the host terminates the execution, with status 0, once
+no host effect has taken effect. -/
+def terminatesAtOnce : Env := { inputs := { termination := some (0, .owned (status 0)) } }
+
+/-- The run of `sharedThenEnds` up to its scope exit, then the host's
+termination. -/
+def terminatedAfterShare : Option Report :=
+  let m := (checkRunUntil sharedThenEnds (· == (0, 1))).machine
+  (stepAt sharedThenEnds terminatesAtOnce m .terminate).map fun m' => ⟨m', []⟩
+
+#guard premisesHold sharedThenEnds
+#guard (checkRun sharedThenEnds).releasedOnce
+#guard match terminatedAfterShare with
+  | some r =>
+    r.machine.ended.isSome && r.machine.trace.toList.any (fun e => e.kind matches .hostTermination _) &&
+      !r.machine.objects.isEmpty &&
+      (r.machine.objects.map (·.1)).all fun o =>
+        handlesGiven r.machine.trace o == 1 && handlesEnded r.machine.trace o == 0
+  | none => false
+#guard (terminatedAfterShare.map (·.releasedOnce)) == some true
 
 end OwnCounter

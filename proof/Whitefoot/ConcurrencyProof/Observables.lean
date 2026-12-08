@@ -22,11 +22,11 @@ theorem permissionKeepsInOrder_of (hSerial : SerialMatchesInOrder) (hReorder : T
     (hRace : ChapterTwelveRaceFree) : PermissionKeepsInOrder := by
   intro C P Q _ c env J V den T hsound hperm hstart hacc hnx
   obtain ⟨ha, hb⟩ := hSerial C P Q c env J V den T hsound hperm hstart hacc hnx
-  refine ⟨fun m r f l fin ret => ?_, fun m r f l cov fin comp => ?_⟩
+  refine ⟨fun m r f l fin ret => ?_, fun m r f l cov nt fin comp => ?_⟩
   · obtain ⟨m', s, fin', same, en, hist⟩ := ha m r f l fin ret
     exact ⟨m', s.reaches, fin', same, en, hist⟩
   · have tf : TakenFaithful c env J V den T m :=
-      ⟨hsound, hperm, hstart, hacc, hnx, r, f, l, cov, hRace C P Q c env J V den m hsound hperm hstart r f⟩
+      ⟨hsound, hperm, hstart, hacc, hnx, r, f, l, cov, nt, hRace C P Q c env J V den m hsound hperm hstart r f⟩
     obtain ⟨env', m₁, m₂, re, hns⟩ := hReorder C P Q c env J V den T m tf
     have e : m₂ = m₁ := re.late.eq_of_none (not_afterIncomplete_of_complete comp)
     obtain ⟨m', r', en', hist', hfin⟩ := hb m env' m₁ m₂ tf re
@@ -41,9 +41,9 @@ theorem permissionKeepsInOrder_of (hSerial : SerialMatchesInOrder) (hReorder : T
 
 theorem hostEffectsFollowSharedState_of (hSerial : SerialMatchesInOrder) (hReorder : TakenReordersToSerial)
     (hLate : LateStepsLeave) (hRace : ChapterTwelveRaceFree) : HostEffectsFollowSharedState := by
-  intro C P Q _ c env J V den T m hsound hperm hstart hacc hnx r f l cov
+  intro C P Q _ c env J V den T m hsound hperm hstart hacc hnx r f l cov nt
   have tf : TakenFaithful c env J V den T m :=
-    ⟨hsound, hperm, hstart, hacc, hnx, r, f, l, cov, hRace C P Q c env J V den m hsound hperm hstart r f⟩
+    ⟨hsound, hperm, hstart, hacc, hnx, r, f, l, cov, nt, hRace C P Q c env J V den m hsound hperm hstart r f⟩
   obtain ⟨env', m₁, m₂, re, _⟩ := hReorder C P Q c env J V den T m tf
   obtain ⟨_, _, _, late, hlate, hmerge⟩ := hLate C P Q c env J V den T m env' m₁ m₂ tf re
   obtain ⟨_, hb⟩ := hSerial C P Q c env J V den T hsound hperm hstart hacc hnx
@@ -54,9 +54,9 @@ theorem hostEffectsFollowSharedState_of (hSerial : SerialMatchesInOrder) (hReord
 
 theorem nonCompletingIteration_of (hSerial : SerialMatchesInOrder) (hReorder : TakenReordersToSerial)
     (hLate : LateStepsLeave) (hRace : ChapterTwelveRaceFree) : NonCompletingIteration := by
-  intro C P Q _ c env J V den T m _ _ _ hsound hperm hstart hacc hnx r f l cov fin _ _ _ _
+  intro C P Q _ c env J V den T m _ _ _ hsound hperm hstart hacc hnx r f l cov nt fin _ _ _ _
   have tf : TakenFaithful c env J V den T m :=
-    ⟨hsound, hperm, hstart, hacc, hnx, r, f, l, cov, hRace C P Q c env J V den m hsound hperm hstart r f⟩
+    ⟨hsound, hperm, hstart, hacc, hnx, r, f, l, cov, nt, hRace C P Q c env J V den m hsound hperm hstart r f⟩
   obtain ⟨env', m₁, m₂, re, hns⟩ := hReorder C P Q c env J V den T m tf
   obtain ⟨hend, hstate, hhold, late, hlate, hmerge⟩ := hLate C P Q c env J V den T m env' m₁ m₂ tf re
   obtain ⟨_, hb⟩ := hSerial C P Q c env J V den T hsound hperm hstart hacc hnx

@@ -58,6 +58,23 @@ def MembersComplete {P : Type} (m : Machine P) : Prop :=
   ∀ (y : StrandId) (k : MemberKey), (y, k) ∈ m.members → k.taken = true →
     ∃ st, m.strand? y = some st ∧ st.completed = true
 
+/-- The host has terminated the execution: its trace holds the termination's
+event [HOST-2]. The termination takes the place in the order of host effects
+that follows a count of them (`Inputs.termination`), while a taken site's
+members take their steps in any interleaving, so it may fall after every
+member completed and before the starter's join, which drops the members'
+activations and combines their copies, or after a host effect of a member
+that an earlier member, which it cuts short, comes before in order. No
+execution that overlaps nothing, under an environment that reorders only
+members' places and keeps the termination, then ends with the same store or
+the same history. The statements that start from an execution of the
+permitted choice (`PermissionKeepsInOrder` (b), `HostEffectsFollowSharedState`,
+`NonCompletingIteration`, and the pieces of their simulation through
+`TakenFaithful`) speak of one the host has not terminated;
+`Fixtures/ConcurrencyCounterexamples.lean` shows both cases. -/
+def HostTerminated {P : Type} (m : Machine P) : Prop :=
+  ∃ e ∈ m.trace.toList, ∃ status, e.kind = .hostTermination status
+
 /-- Every member an execution that overlaps nothing reached has returned: no
 frame of any strand executes for one. -/
 def MembersReturned {P : Type} (m : Machine P) : Prop :=
@@ -545,9 +562,10 @@ overlaps nothing and in which every member returned is matched by a final
 execution of the permitted choice with the same store, the same end and the
 same history. (b) Each final execution of the permitted choice whose members
 all completed, whose inputs' orders name every ordered effect it took
-[EXEC-7], is matched by a final execution that overlaps nothing, under an
-environment that reorders only taken members' places in the orders, with the
-same store and end, and a history whose host effects follow [HOST-1]. Every
+[EXEC-7], and which the host has not terminated (`HostTerminated`), is
+matched by a final execution that overlaps nothing, under an environment
+that reorders only taken members' places in the orders, with the same store
+and end, and a history whose host effects follow [HOST-1]. Every
 endpoint is evaluated once and each member executes once in both, so a
 permission changes only the order of the members and how each cell's
 contributions are combined [PAR-2]. [PAR-1] promises each place's in-order
@@ -565,7 +583,7 @@ def PermissionKeepsInOrder : Prop :=
       ∃ m', Reaches c env (Machine.start c) m' ∧ Final c env m' ∧ SameStore m.store m'.store ∧
         m'.ended = m.ended ∧ (history m.trace).map Event.proj = (history m'.trace).map Event.proj) ∧
     (∀ m, Reaches c env (Machine.start c) m → StepsFaithful c env J V den m → CellsLawfulIn c T env m →
-      OrdersCover env m → Final c env m → MembersComplete m →
+      OrdersCover env m → ¬ HostTerminated m → Final c env m → MembersComplete m →
       ∃ env' m', MemberReordering m env env' ∧ Reaches c env'.inOrder (Machine.start c) m' ∧
         Final c env'.inOrder m' ∧ SameStore m.store m'.store ∧ m'.ended = m.ended ∧
         HostOrderAdmits m (history m'.trace) (history m.trace))
@@ -582,7 +600,8 @@ def AfterIncomplete {P : Type} (m : Machine P) (x : StrandId) : Prop :=
 -- spec HOST-1 d37c71d1e88fc3e3
 /-- [HOST-1], with the stop of one iteration [PAR-2]: every execution of the
 permitted choice, final or not, whose inputs' orders name every ordered
-effect it took [EXEC-7], has the history of an execution that overlaps
+effect it took [EXEC-7] and which the host has not terminated
+(`HostTerminated`), has the history of an execution that overlaps
 nothing, under an environment that reorders only taken members' places in
 the orders, merged with host effects `late` of members an earlier member of
 whose site has not completed, and rearranged only as `HostOrderAdmits`
@@ -598,7 +617,7 @@ def HostEffectsFollowSharedState : Prop :=
     (T : Place → Owned → Prop) (m : Machine P),
     SeparationSound J V den → PermittedChoice J V env → StartArgsAreValues c → CellsAccumulate c T →
     NoExhaustion env → Reaches c env (Machine.start c) m → StepsFaithful c env J V den m →
-    CellsLawfulIn c T env m → OrdersCover env m →
+    CellsLawfulIn c T env m → OrdersCover env m → ¬ HostTerminated m →
     ∃ (env' : Env) (m' : Machine P) (late merged : List Event),
       MemberReordering m env env' ∧ Reaches c env'.inOrder (Machine.start c) m' ∧
       (∀ e ∈ late, AfterIncomplete m e.origin) ∧ Merge (history m'.trace) late merged ∧
@@ -617,9 +636,10 @@ def UntouchedLate {P : Type} (m : Machine P) (o : ObjId) : Prop :=
 /-- [PAR-2]: when one member of a taken site does not reach its continuation,
 the overlapped execution has the observables the in-order execution has
 before that point and none after it. A final execution of the permitted
-choice whose inputs' orders name every ordered effect it took [EXEC-7], in
-which member `y` of a taken site has not completed, is matched, under an
-environment that reorders only taken members' places in the orders, by a
+choice whose inputs' orders name every ordered effect it took [EXEC-7], which
+the host has not terminated (`HostTerminated`), and in which member `y` of a
+taken site has not completed, is matched, under an environment that reorders
+only taken members' places in the orders, by a
 final execution that overlaps nothing that ends alike and holds the same
 state in every shared object that no late step touched (`UntouchedLate`): the
 starter never passes the site's join, so no later statement observes what
@@ -634,7 +654,7 @@ def NonCompletingIteration : Prop :=
     (T : Place → Owned → Prop) (m : Machine P) (y : StrandId) (k : MemberKey) (st : Strand P),
     SeparationSound J V den → PermittedChoice J V env → StartArgsAreValues c → CellsAccumulate c T →
     NoExhaustion env → Reaches c env (Machine.start c) m → StepsFaithful c env J V den m →
-    CellsLawfulIn c T env m → OrdersCover env m → Final c env m →
+    CellsLawfulIn c T env m → OrdersCover env m → ¬ HostTerminated m → Final c env m →
     (y, k) ∈ m.members → k.taken = true → m.strand? y = some st → st.completed = false →
     ∃ (env' : Env) (m' : Machine P) (late merged : List Event),
       MemberReordering m env env' ∧ Reaches c env'.inOrder (Machine.start c) m' ∧

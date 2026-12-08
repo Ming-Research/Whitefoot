@@ -59,7 +59,9 @@ parameters and is checked both ways against its body [EFF-2]; whether it
 waits, which is part of the boundary and no effect entry; and its ordered
 requirements and postconditions, interface propositions that a Whitefoot
 definition proves [REL-6] and a definition the build supplies satisfies
-[SCOPE-3] (`supplied`). -/
+[SCOPE-3] (`supplied`). For a written program it is read from part L13's
+record view, a function's `DeclView.header` with part L3's typing over it
+(#762). -/
 structure Boundary (T K : Type) where
   params : List (Param T)
   results : List (ResultSlot T)
@@ -88,7 +90,9 @@ structure Fn (T K : Type) where
   body : Option (BodyView T)
   host : Bool := false
 
-/-- A program: its functions, every instance concrete [FN-2]. -/
+/-- A program: its functions, every instance concrete [FN-2]. For a written
+program it is read from part L13's record view, with part L3's typing over the
+same view (#762), not off part L2's derivation tree a second time. -/
 abbrev Prog (T K : Type) := List (Fn T K)
 
 /-- The function a name resolves to. -/

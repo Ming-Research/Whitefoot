@@ -645,9 +645,12 @@ def Report.of (r : Report) (kind : String) : List String :=
   (r.findings.filter (·.1 == kind)).map (·.2)
 
 /-- `ReleasedExactlyOnce`'s conclusions over the run's trace: no handle ended
-twice; when the execution ended with a status holding no handle, every handle
-ended; and every free comes just after a consumption by the same strand, the
-release whose value owned what it frees. -/
+twice; when the execution ended by the root context's return, with a status
+holding no handle, every handle ended; and every free comes just after a
+consumption by the same strand, the release whose value owned what it frees.
+As in the statement, the end clause speaks of no trace that holds the host's
+termination: an execution the host terminates ends with its handles as they
+are [HOST-2]. -/
 def Report.releasedOnce (r : Report) : Bool :=
   let t := r.machine.trace
   let objs := r.machine.objects.map (·.1)
@@ -666,7 +669,8 @@ def Report.releasedOnce (r : Report) : Bool :=
       | _ => true
     | none => true
   objs.all (fun o => decide (handlesEnded t o ≤ handlesGiven t o)) &&
-    (r.machine.ended.isNone || objs.all fun o => handlesEnded t o == handlesGiven t o) && freesReleased
+    (r.machine.ended.isNone || t.toList.any (fun e => e.kind matches .hostTermination _) ||
+      objs.all fun o => handlesEnded t o == handlesGiven t o) && freesReleased
 
 /-- The objects whose handles the trace ends, in order. -/
 def Report.handleEnds (r : Report) : List ObjId :=

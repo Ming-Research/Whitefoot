@@ -14,8 +14,12 @@ source and which this reading takes from the older model's `exprTy`. Every
 function of the fragment has value parameters only, one result and the row
 `pure`, and no statement accesses state a parameter supplies, so each body
 contributes nothing to its row. None of this is part
-of the model; it goes when a `BodyView` and types are read off part L2's
-derivation tree (#762).
+of the model; it goes when #762 reads `Prog`, `Boundary` and `BodyView` for
+every case from part L13's record view, with part L3's typing over it, into
+which #762 projects part L2's derivation tree once. Until then this fixture
+reads written programs otherwise than through the record view, against
+decision lean-parts-read-one-record-view for the fixtures only: no library
+definition reads the older parser.
 -/
 
 namespace CallFragment

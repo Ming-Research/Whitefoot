@@ -342,8 +342,8 @@ executes as an ordinary call in its caller's context unless it is started
 constructs over chapter 7's view of a body (its `Program`, by function index
 and `nodeOf`); neither relation can be a conjunct of the other until both
 views are read from one resolved program, with the map between their nodes,
-which the model's reading of a body off part L2's derivation tree gives
-(#762). The places and the valuation are part L4's already.
+which the model's reading of a written program from part L13's record view
+gives (#762). The places and the valuation are part L4's already.
 
 It does not yet admit the end of an overlapped run's member [WAIT-2]. A
 member's activation ends only by a return (`Control.ret`), whether the run
@@ -566,13 +566,13 @@ judgment (`judge`) proves two paths disjoint at a node over the state's own
 answers (`Realization.states`), no place one names at a running frame there
 overlaps a place the other names. It is part L4's `OverlapSound` for chapter
 9's nodes, over the same places and valuation (`Realization.placesAt`). The
-node's whole answer is the state's with the function's row and contract
+node's whole answer is the state's with the function's row and requirements
 answering whether two different roots are apart
 (`(r.states fn i).withRow`, `rowApart`), which is true by this premise
 together with part L6's `RowApartSound`. The two views of one body
 (`BodyView` here, L4's `Body`) are read from one resolved program once the
-model reads a body off part L2's derivation tree (#762), with the map between
-their nodes, and this follows from `OverlapSound` then. -/
+model reads a written program from part L13's record view (#762), with the
+map between their nodes, and this follows from `OverlapSound` then. -/
 def ResolvedOverlapSound [DecidableEq T] [Code C P] (c : C) (env : Env) (r : Realization T P) : Prop :=
   ∀ (m : Machine P) (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (a b : CodePath),
     RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → (r.states fn i).disjoint a b = true →

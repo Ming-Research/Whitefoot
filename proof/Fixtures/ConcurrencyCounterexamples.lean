@@ -815,4 +815,65 @@ def someStuck (c : Script) (env : Env) (m : Machine Pt) : Bool :=
 -- `addCodes` has them (`addCodesLawful`).
 #guard renderOwned (addCodes Owned.unit (u8 1)) != renderOwned (addCodes (u8 1) Owned.unit)
 
+/-! ## An execution the host terminates (`PermissionKeepsInOrder` (b), `HostEffectsFollowSharedState`, `NonCompletingIteration`) -/
+
+/-- `localWrite`'s site taken, and the host's termination before any host
+effect, the orders naming its place and its end. -/
+def terminatedLocal : Env :=
+  { inputs := { termination := some (0, status 9), hostOrder := [[]], firstEnd := [[]] },
+    overlap := fun _ _ => true }
+
+-- Taken, both members complete and the host terminates before the root's
+-- join, which would drop their activations: a final whose orders name every
+-- effect it took, with no race. Executed in order each member's activation
+-- goes at its return, so no final that overlaps nothing under these orders,
+-- which no exchange of entries changes, holds that store: (b) as first written
+-- does not hold of it.
+#guard premisesHold pathJudges (oneSite ownParts) localWrite terminatedLocal
+#guard (explore localWrite terminatedLocal 80 (Machine.start localWrite)).map (fun ms =>
+    ms.any fun m =>
+      (seen m).ended == some (renderHeld (status 9)) && m.strands.all (fun st => !st.member || st.completed) &&
+        Probe.Determinism.covers terminatedLocal m && !races m.trace &&
+        match explore localWrite terminatedLocal.inOrder 80 (Machine.start localWrite) with
+        | some ns => !ns.isEmpty && ns.all fun n => (seen n).store != (seen m).store
+        | none => false) == some true
+
+/-- `twoHosts`'s site taken, the second member's host effect first, and the
+host's termination after one host effect, the orders naming its end. -/
+def terminatedHosts : Env :=
+  { inputs := { hostOutcome := outcomes, hostOrder := [[1], [0]], firstEnd := [[]],
+                termination := some (1, status 9) },
+    overlap := fun _ _ => true }
+
+-- Taken, the second member's host effect is in turn and the termination
+-- takes the next place, the first member's: every final has ended with the
+-- first member not complete, its orders naming every effect it took, and a
+-- history with the second member's host event and none of the first's.
+#guard premisesHold pathJudges (oneSite ownParts) twoHosts terminatedHosts
+#guard (explore twoHosts terminatedHosts 80 (Machine.start twoHosts)).map (fun ms =>
+    !ms.isEmpty && ms.all fun m =>
+      (seen m).ended == some (renderHeld (status 9)) && (m.strand? [0]).map (·.completed) == some false &&
+        Probe.Determinism.covers terminatedHosts m && !races m.trace &&
+        (history m.trace).any (·.origin == [1]) && !(history m.trace).any (·.origin == [0])) == some true
+-- Executed in order under either order an exchange gives, the first member
+-- executes first: its host effect is not in turn and nothing ends, or it takes
+-- the first place and the termination the next. So every execution that
+-- overlaps nothing and holds the termination's event, which ends it, holds the
+-- first member's host event; a history merged with late host events keeps it,
+-- and none comes to the taken one's: `NonCompletingIteration` and
+-- `HostEffectsFollowSharedState` as first written do not hold of it.
+#guard [[[1], [0]], [[0], [1]]].all fun (order : List StrandId) =>
+  (explore twoHosts (Env.inOrder { terminatedHosts with inputs := { terminatedHosts.inputs with hostOrder := order } })
+      80 (Machine.start twoHosts)).map (fun ns =>
+    !ns.isEmpty && ns.all fun n =>
+      !n.trace.toList.any (fun e => e.kind matches .hostTermination _) ||
+        (history n.trace).any (·.origin == [0])) == some true
+-- Corrected: the statements, and the pieces through `TakenFaithful`, speak of
+-- an execution the host has not terminated (`HostTerminated`), and the trace
+-- of every final above holds the termination's event.
+#guard (explore localWrite terminatedLocal 80 (Machine.start localWrite)).map (fun ms =>
+    !ms.isEmpty && ms.all fun m => m.trace.toList.any fun e => e.kind matches .hostTermination _) == some true
+#guard (explore twoHosts terminatedHosts 80 (Machine.start twoHosts)).map (fun ms =>
+    !ms.isEmpty && ms.all fun m => m.trace.toList.any fun e => e.kind matches .hostTermination _) == some true
+
 end Probe.ConcurrencyCounterexamples
