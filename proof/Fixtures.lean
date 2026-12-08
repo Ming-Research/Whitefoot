@@ -35,4 +35,5 @@ import Fixtures.RelationCounterexamples
 import Fixtures.ConcurrencyPremises
 import Fixtures.ConcurrencyCounterexamples
 import Fixtures.ConcurrencyLemmas
+import Fixtures.InvariantCounterexamples
 import Fixtures.OpJudgmentCases
