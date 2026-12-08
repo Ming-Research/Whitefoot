@@ -13,8 +13,9 @@
 //! placement and linear-exit repairs are pinned in `remaining_repairs`, and
 //! the rejections of a module program in `module_pairs` and
 //! `module_kind_pairs`. The repairs the draft's shared-state rules print are
-//! pinned in `draft_shared_state` and judged under those rules by a run of
-//! their own, which covers no kind for the active rules.
+//! pinned in `draft_shared_state`, and those of its relation formation in
+//! `draft_relations`; both are judged under the draft's rules by a run of
+//! their own, which covers only the kinds the draft's rules alone print.
 
 use super::{CompilationFailureKind, CompilerLimits, compile};
 use crate::SourceInput;
@@ -27,6 +28,7 @@ mod collisions_and_killed_facts;
 mod common_syntax;
 mod content_moves;
 mod derived_measures;
+mod draft_relations;
 mod draft_shared_state;
 mod effect_row_categories;
 mod enum_routed_ensures;
@@ -3803,4 +3805,18 @@ fn each_pinned_repair_is_carried_out_by_its_programs() {
 #[test]
 fn every_rejection_kind_has_a_repair_pair() {
     harness::assert_every_kind_has_a_pair();
+}
+
+/// Each draft pair is carried out by its programs under the draft's rules
+/// [DIAG-1].
+#[test]
+fn each_draft_repair_is_carried_out_by_its_programs() {
+    harness::assert_draft_pairs_carry_out_their_repairs();
+}
+
+/// Every reason a relation is not formed [REL-5] has a draft pair that
+/// prints it and carries out its repair.
+#[test]
+fn every_relation_reason_has_a_repair_pair() {
+    harness::assert_every_relation_reason_has_a_pair();
 }
