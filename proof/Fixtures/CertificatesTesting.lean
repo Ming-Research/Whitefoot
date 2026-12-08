@@ -99,7 +99,8 @@ is defined [REL-1, REL-4]". An invariant a type carries to a part is named
 with that part as the first value [PRF-2, INV-2], such as an element. -/
 
 /-- The toy's point with an array of pairs `prs`. -/
-def scPrs : Scope cs := { sc with ctx := { ctx with params := ctx.params ++ [("prs", T.arr T.pair)] } }
+def scPrs : Scope cs :=
+  { sc with ctx := { ctx with params := ctx.params ++ ([("prs", T.arr T.pair)] : List (String × cs.Ty)) } }
 
 def prsFrame (prs : List Owned) : RelFrame cs :=
   { entry := { roots := [] }, now := { roots := [] }, history := ([] : List Root),
