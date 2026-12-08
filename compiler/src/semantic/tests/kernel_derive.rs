@@ -10,6 +10,7 @@
 
 mod adversarial;
 mod probes;
+pub(crate) mod old_redundancy;
 pub(crate) mod redundancy;
 
 use std::collections::BTreeMap;
