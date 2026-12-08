@@ -108,7 +108,7 @@ the validity is the analysis's own record (`Holder.invalid`), a judgment of
 ownership and no fact of the state the derivation reads. A place that names a
 window's part is no program's to read, write or reference [TYPE-10]. A use of
 a dead binding is [OWN-17]'s. -/
-def accessRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option Rejection :=
+def accessRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option OwnRejection :=
   if namesPart p then some (c.reject "TYPE-10" "a program names a window's part") else
   match holderOf c p with
   | some r =>
@@ -152,7 +152,7 @@ def consumeEffect (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : AState Ty :=
   | none => (resolve st p).foldl (fun s l => s.invalidate c (.consume l) "a consumption of a prefix of its path") st
 
 /-- A use of an operand: a copy of a bare place, or a consumption. -/
-def useLeaf (c : Ctx Ty) (st : AState Ty) : Leaf Ty → AState Ty × List Rejection
+def useLeaf (c : Ctx Ty) (st : AState Ty) : Leaf Ty → AState Ty × List OwnRejection
   | .lit _ => (st, [])
   | .use p sp =>
     match accessRejection c st p with
@@ -167,7 +167,7 @@ def useLeaf (c : Ctx Ty) (st : AState Ty) : Leaf Ty → AState Ty × List Reject
         | none, none => (consumeEffect c st p, [])
 
 /-- The uses of every operand, in order. -/
-def useLeaves (c : Ctx Ty) (st : AState Ty) (ls : List (Leaf Ty)) : AState Ty × List Rejection :=
+def useLeaves (c : Ctx Ty) (st : AState Ty) (ls : List (Leaf Ty)) : AState Ty × List OwnRejection :=
   ls.foldl (fun (s, rs) l => let (s', rs') := useLeaf c s l; (s', rs ++ rs')) (st, [])
 
 /-- The operands of a computed value. -/
@@ -184,7 +184,7 @@ obligation. A payload step the location had before, selected by an arm or
 written at an earlier formation, remains that place and asks nothing [REF-2].
 A summarized location has no path for its enum, so a step newly written
 below it asks about the written place before the step. -/
-def payloadRejection (c : Ctx Ty) (ls : List (Loc Ty)) (p : RPlace Ty) : Option Rejection :=
+def payloadRejection (c : Ctx Ty) (ls : List (Loc Ty)) (p : RPlace Ty) : Option OwnRejection :=
   let dw : Nat × List (StepR Ty) :=
     match p.steps with
     | .deref :: rest => (1, rest)
@@ -211,7 +211,7 @@ def payloadRejection (c : Ctx Ty) (ls : List (Loc Ty)) (p : RPlace Ty) : Option 
 -- spec REF-1 57a887e1916c3e22
 /-- A reference formed to a reference variable, the variable written with no
 referent step, is the rejection: it names a path and is not storage. -/
-def refToRefRejection (c : Ctx Ty) (p : RPlace Ty) : Option Rejection :=
+def refToRefRejection (c : Ctx Ty) (p : RPlace Ty) : Option OwnRejection :=
   match p.root, p.steps with
   | .binding r, [] => if c.body.isRef r then some (c.reject "REF-1" s!"a reference formed to the reference variable {r}") else none
   | _, _ => none
@@ -223,7 +223,7 @@ and `hi <= len` are proved in the state before the step [DER-1]; a step that
 fails either is REF-4's rejection, the rule that owns them. The `len` is the
 base's: a path's, and for a summarized location, which has no path below its
 anchor, the written base's. -/
-def rangeRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option Rejection :=
+def rangeRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option OwnRejection :=
   let d : Nat := (writtenSteps c p).1
   let written : List (StepR Ty) := (writtenSteps c p).2
   (List.range written.length).findSome? fun (n : Nat) =>
@@ -247,7 +247,7 @@ no reference variable as storage, its holder is valid and its root live, each
 newly written payload step has its variant fact, and each newly written range
 step its obligations. A bare reference variable written with its referent
 step, which passes that reference, is the formation of the same path. -/
-def formationRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option Rejection :=
+def formationRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option OwnRejection :=
   match refToRefRejection c p with
   | some x => some x
   | none =>
@@ -276,7 +276,7 @@ later write of the bindings they came from changes no location. Formation
 checks that the selected place exists (`formationRejection`): its holder is
 valid, its root live, each newly written payload step has its variant fact
 and each newly written range step its obligations. -/
-def formRef (c : Ctx Ty) (st : AState Ty) (r : String) (p : RPlace Ty) : AState Ty × List Rejection :=
+def formRef (c : Ctx Ty) (st : AState Ty) (r : String) (p : RPlace Ty) : AState Ty × List OwnRejection :=
   match formationRejection c st p with
   | some x => (st, [x])
   | none => (st.bindRef r (resolve st p), [])
@@ -297,7 +297,7 @@ captures its endpoints once as symbols, and its location is the base extended
 by the range step: it is the formation of that place, checked as every
 formation is. -/
 def formRange (c : Ctx Ty) (st : AState Ty) (r : String) (b : RPlace Ty) (lo hi : Sym) :
-    AState Ty × List Rejection :=
+    AState Ty × List OwnRejection :=
   match c.body.placeTy c.tc b with
   | none => (st, [c.reject "REF-4" "a range step over a base of no known type"])
   | some t => formRef c st r (b.extend [.range t lo hi])
@@ -312,7 +312,7 @@ reference never escapes the function that formed or received it. No function
 value exists that could capture a reference [FN-5], so a body has no capture
 event to judge. A function that finds something returns owned data, such as
 an index, and its caller forms the reference. -/
-def escapeRejection (c : Ctx Ty) (r : String) (whereTo : String) : Rejection :=
+def escapeRejection (c : Ctx Ty) (r : String) (whereTo : String) : OwnRejection :=
   c.reject "REF-3" s!"the reference {r} escapes: {whereTo}"
 
 -- spec OWN-13 d26f8c32c86cf44c
@@ -425,7 +425,7 @@ the state the call leaves proves its bound, as `insert_at`'s result facts do;
 a row that only places elements at the end keeps it. The result binds
 `dest`. -/
 def callStep (c : Ctx Ty) (st : AState Ty) (args : List (Arg Ty)) (writes : List (RPlace Ty))
-    (dest : Option String) : AState Ty × List Rejection :=
+    (dest : Option String) : AState Ty × List OwnRejection :=
   let (st, rs) := args.foldl (fun (s, rs) a =>
     match a with
     | .own l => let (s', rs') := useLeaf c s l; (s', rs ++ rs')
@@ -446,7 +446,7 @@ def callStep (c : Ctx Ty) (st : AState Ty) (args : List (Arg Ty)) (writes : List
 take: every reference into the window becomes invalid, whatever bound it was
 formed under, a range or page reference like any other, while a reference to
 the window itself names the window and stays valid [OP-10]. -/
-def popStep (c : Ctx Ty) (st : AState Ty) (b : RPlace Ty) (x : String) : AState Ty × List Rejection :=
+def popStep (c : Ctx Ty) (st : AState Ty) (b : RPlace Ty) (x : String) : AState Ty × List OwnRejection :=
   match accessRejection c st b with
   | some r => (st, [r])
   | none =>
@@ -467,7 +467,7 @@ live after them, since its owner receives the result, and the commit is a
 write of the target, which ends every reference below it [OP-12]. Whether an
 argument reaches a place another argument consumes, the update's target
 included, is [EFF-5]'s comparison of the call's accesses, part L6's. -/
-def evStep (c : Ctx Ty) (st : AState Ty) : Ev Ty → AState Ty × List Rejection
+def evStep (c : Ctx Ty) (st : AState Ty) : Ev Ty → AState Ty × List OwnRejection
   | .init x s => let (st, rs) := useLeaves c st s.leaves; (st.bind x, rs)
   | .assign p s =>
     let (st, rs) := useLeaves c st s.leaves
@@ -621,7 +621,7 @@ def headerHolders (cur : List (Holder Ty)) (h : Nat) (backs : List (AState Ty)) 
 structure PassOut (Ty : Type) where
   ins : List (Option (AState Ty))
   outs : List (Option (AState Ty))
-  rejections : List Rejection
+  rejections : List OwnRejection
 
 /-- The holders a head's summary gives in place of the entering ones. -/
 def overrideHolders (enter : List (Holder Ty)) (summary : List (Holder Ty)) : List (Holder Ty) :=
@@ -638,7 +638,7 @@ def runPass (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty)
     let c : Ctx Ty := { tc, pr, body := b, node := j, counted := countedAt b j }
     let ps := (preds b j).filterMap fun i => (acc.outs[i]?).bind id
     let joined : List (Holder Ty) := ps.foldl (fun hs s => joinHolders hs s.holders) []
-    let (inSt, jr) : AState Ty × List Rejection :=
+    let (inSt, jr) : AState Ty × List OwnRejection :=
       if j == 0 then (entryState b, [])
       else if (heads b).contains j then
         let (s, rs) := joinLive c ps
@@ -654,7 +654,7 @@ def runPass (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty)
 
 /-- The loop-head agreement of every backedge. -/
 def loopRejections (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty) (po : PassOut Ty) :
-    List Rejection :=
+    List OwnRejection :=
   (List.range b.nodes.length).flatMap fun e =>
     match (b.nodes[e]?).bind (·.back) with
     | some h =>
@@ -709,7 +709,7 @@ def settle (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty) :
 summaries settled. -/
 structure Analysis (Ty : Type) where
   pass : PassOut Ty
-  rejections : List Rejection
+  rejections : List OwnRejection
   converged : Bool
 
 /-- The analysis of one body. -/
@@ -720,7 +720,7 @@ def analyzeBody (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body T
 /-- The rejections of a program's bodies, each function's derivation given
 by `pr`. -/
 def checkOwnership (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : Program Ty) :
-    List Rejection :=
+    List OwnRejection :=
   (List.range prog.length).flatMap fun f =>
     match prog[f]? with
     | some b => (analyzeBody tc (pr f) b).rejections

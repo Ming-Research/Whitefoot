@@ -139,7 +139,7 @@ abbrev Program (Ty : Type) := List (Body Ty)
 
 /-- A source rejection: the rule that forms it, the node it is at, and its
 payload. -/
-structure Rejection where
+structure OwnRejection where
   rule : String
   node : Nat
   payload : String
@@ -211,7 +211,7 @@ def Ctx.after (c : Ctx Ty) : Query Ty → Bool :=
   | none => c.proves
 
 /-- A rejection at the node judged. -/
-def Ctx.reject (c : Ctx Ty) (rule payload : String) : Rejection := ⟨rule, c.node, payload⟩
+def Ctx.reject (c : Ctx Ty) (rule payload : String) : OwnRejection := ⟨rule, c.node, payload⟩
 
 -- spec OWN-1 bc9dcaa5724e5e5a
 -- spec OWN-1 d24a69bbd5f63987
@@ -257,7 +257,7 @@ copy, and a consumption written on a value of a copy type, are each the
 rejection. A type's class is read from its two capabilities, copy and drop;
 the spelling is judged once per written body, against the cells of the type
 as written there, a type parameter's being its bound's. -/
-def spellingRejection (c : Ctx Ty) (p : RPlace Ty) (sp : Spell) : Option Rejection :=
+def spellingRejection (c : Ctx Ty) (p : RPlace Ty) (sp : Spell) : Option OwnRejection :=
   match c.body.placeTy c.tc p, sp with
   | some t, .bare => if c.tc.copy t then none else some (c.reject "OWN-16" "a bare use of a place whose type lacks copy")
   | some t, .move => if c.tc.copy t then some (c.reject "OWN-16" "a consumption written on a value of a copy type") else none
@@ -279,7 +279,7 @@ lacking drop is [PROV-7]'s, stated over the consumption so that it reaches
 every consuming use. The consumed target of an atomic update is no
 consumption here (`Ev.update`), and a window operation that moves a boundary
 moves a value out of a slot (`Ev.pop`). -/
-def consumeRejection (c : Ctx Ty) (p : RPlace Ty) : Option Rejection :=
+def consumeRejection (c : Ctx Ty) (p : RPlace Ty) : Option OwnRejection :=
   match ownRoot c p, p.root with
   | none, .state _ => none
   | none, _ => some (c.reject "OWN-1" "a consumption of a place rooted in no own-mode binding")
@@ -312,7 +312,7 @@ def AState.bind (st : AState Ty) (x : String) : AState Ty :=
 -- spec OWN-17 29bb1cd9f79cf1de
 /-- A use of a dead binding, consuming or not, is the rejection, at the use,
 with the dead binding as its payload. -/
-def deadUseRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option Rejection :=
+def deadUseRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option OwnRejection :=
   match ownRoot c p with
   | some x => if st.live.contains x then none else some (c.reject "OWN-17" s!"a use of the dead binding {x}")
   | none => none
@@ -325,7 +325,7 @@ inductive Target where
   /-- A live owned place, of a live binding or reached through a valid
   reference, whose old value takes its derived release. -/
   | displaces
-  | rejected (r : Rejection)
+  | rejected (r : OwnRejection)
 
 -- spec OWN-1 eaa97c2db9ba71d5
 -- spec WIN-4 07b4c61f33439ffb
@@ -363,7 +363,7 @@ type lacks drop and that is live there is the rejection, since such a value
 leaves its scope only consumed whole or destructured whole. Lacking drop is
 read from the type's cell alone, never from the scope; a binding whose type
 has drop takes the derived release there instead (`edgeReleases`). -/
-def scopeExitRejections (c : Ctx Ty) (st : AState Ty) (names : List String) : List Rejection :=
+def scopeExitRejections (c : Ctx Ty) (st : AState Ty) (names : List String) : List OwnRejection :=
   names.filterMap fun x =>
     match c.body.decl? x with
     | some (t, .own) =>
@@ -392,7 +392,7 @@ def AState.exit (st : AState Ty) (names : List String) : AState Ty :=
 type: each takes its derived release, and one that lacks drop refuses the
 arm or the destructuring by [PROV-7]. A copy operand is copied, its source
 staying live, and covers nothing that needs release. -/
-def coveredRejection (c : Ctx Ty) (fieldTys : List Ty) (covered : List Nat) : Option Rejection :=
+def coveredRejection (c : Ctx Ty) (fieldTys : List Ty) (covered : List Nat) : Option OwnRejection :=
   if covered.all fun i => ((fieldTys[i]?).map c.tc.drop).getD true then none
   else some (c.reject "PROV-7" "a field the final `..` covers lacks drop")
 
@@ -406,7 +406,7 @@ every binding in scope in all of them. A
 disagreement is a source rejection, judged before any capability limit could
 report the join; the joined state takes a binding as live only where every
 predecessor does. -/
-def joinLive (c : Ctx Ty) : List (AState Ty) → AState Ty × List Rejection
+def joinLive (c : Ctx Ty) : List (AState Ty) → AState Ty × List OwnRejection
   | [] => ({}, [])
   | s :: rest =>
     rest.foldl (fun (a, rs) b =>
@@ -429,7 +429,7 @@ liveness on each structural backedge, after its scope exits, as on the
 entering edge. The body's own bindings have left scope before the backedge. A
 body that consumes such a binding and reinitializes it before the backedge
 agrees; one that leaves it dead, falls through or not, does not. -/
-def loopAgreement (c : Ctx Ty) (entering back : AState Ty) : List Rejection :=
+def loopAgreement (c : Ctx Ty) (entering back : AState Ty) : List OwnRejection :=
   (entering.scope.filter fun x => entering.live.contains x != back.live.contains x).map fun x =>
     c.reject "OWN-11" s!"the binding {x} has another liveness on the backedge than on the entering edge"
 
@@ -441,7 +441,7 @@ loop that counts it is the rejection; each enclosing loop checks its own.
 `roots` are the roots of the locations the consumed and written places
 resolve to, so a write through a reference to the binder is a write of it. -/
 def countedRejection (c : Ctx Ty) (counted : List String) (roots : List SRoot) :
-    Option Rejection :=
+    Option OwnRejection :=
   let hits := roots.any fun r =>
     match r with
     | .binding x => counted.contains x

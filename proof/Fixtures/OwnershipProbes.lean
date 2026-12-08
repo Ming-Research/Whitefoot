@@ -47,7 +47,7 @@ def pcells : TypeCells T where
   word := "u64"
 
 /-- A rejection, for a failing probe's message. -/
-def showRejection (r : Rejection) : String := r.rule ++ " at node " ++ toString r.node ++ ": " ++ r.payload
+def showRejection (r : OwnRejection) : String := r.rule ++ " at node " ++ toString r.node ++ ": " ++ r.payload
 
 /-- The model accepts the program (`want = none`) or gives a rejection of the
 rule `want`. -/
