@@ -175,6 +175,13 @@ pub(crate) fn record(record: FormationRecord) {
     }
 }
 
+/// `read` over the records the check under way formed so far, where a
+/// test records on this thread.
+#[cfg(test)]
+pub(crate) fn with_records<T>(read: impl FnOnce(&[FormationRecord]) -> T) -> Option<T> {
+    Some(current()?.read(read))
+}
+
 /// Marks where one check of a unit begins: from here on, [`Sink::read`]
 /// gives only the relations this check forms, so the contracts of an
 /// earlier check, whose function ids name other functions, are not read as

@@ -342,9 +342,11 @@ fn a_certificate_names_its_first_pair_left_overlapping() {
 
 const STEPPED_APART: &str ="fn scatter_twin(order: &[u64], twin: &[u64], mirror: &[u64], pos: &[u64], out: &[u64]) -> result: unit reads(mirror), writes(out) contract {\n  requires pos^.len == out^.len;\n  requires twin^.len == order^.len;\n  requires mirror^.len == twin^.len;\n  requires forall again(k in 0_u64..mirror^.len): mirror^[k] == twin^[k];\n  requires forall same(k in 0_u64..twin^.len): twin^[k] == order^[k];\n  requires forall inv(k in 0_u64..order^.len) when order^[k] < out^.len: pos^[order^[k]] == k;\n} {\n  let count = mirror^.len;\n  for (\n    k in 0_u64..count,\n    apart(i, j) {\n      use inv(i);\n      use inv(j);\n    }\n  ) {\n    let e = mirror^[k];\n    if e < out^.len {\n      set out^[e] = k;\n    }\n  }\n  return unit;\n}\n";
 
-/// [PAR-3, PRF-1] a certificate with steps is not judged: the new checker
-/// does not check steps until #473, so it gives no verdict and the report says
-/// why. A step names a range requirement, so the function also has a fact
+/// [PAR-3, PRF-1] a certificate with steps is not judged: the permission does
+/// not hand a separation certificate's steps to the certificates' check
+/// (`certificate::judge`), so it gives no verdict and the report says why;
+/// these steps are named, and a named step's instance waits for #807 there
+/// too. A step names a range requirement, so the function also has a fact
 /// source the permission's state does not read; the steps decide first. The
 /// fixture is `range4-pos-written-instances`, whose steps the active checker
 /// needs. A certificate without steps is judged by the one derivation alone

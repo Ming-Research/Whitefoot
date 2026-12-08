@@ -9,10 +9,16 @@ use crate::SourceInput;
 /// The conformance cases `keep` selects, each a single file or a module
 /// program's directory, in name order.
 pub(super) fn conformance_cases(keep: impl Fn(&Path) -> bool) -> Vec<PathBuf> {
+    cases_in("tests/conformance/cases", keep)
+}
+
+/// The entries of `directory`, a path below the repository root, that
+/// `keep` keeps, in path order.
+pub(super) fn cases_in(directory: &str, keep: impl Fn(&Path) -> bool) -> Vec<PathBuf> {
     let cases = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .expect("the compiler package lives directly under the repository root")
-        .join("tests/conformance/cases");
+        .join(directory);
     let mut found = Vec::new();
     for entry in std::fs::read_dir(&cases).expect("the cases directory reads") {
         let path = entry.expect("a case entry reads").path();
