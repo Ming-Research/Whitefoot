@@ -1,0 +1,67 @@
+# Reds of the full check that were visible before it
+
+The question (item 850): of the five full checks of 2026-12-06 and 2026-12-07 that failed in `static` or `proof`,
+whose change caused each, and could the author have seen the red before handing the work back? The sources are the
+engine's `check` blocks of each work, git (commit dates are -0800) and the GitHub API; a "taken" or "landed" claim is
+a `git merge-base --is-ancestor` result on the ids below. Five events support no wider conclusion than these five.
+
+## The five reds
+
+Each row gives the failing job and message, the commit that caused it, the last commit by which the work took main
+before the checked commit, and the checked commit, which is a merge of main into the branch.
+
+| Work | Failing stage and message | Causing commit | Checked commit | Window |
+|---|---|---|---|---|
+| W458 | `static`, the draft's form check: `spec/next/kernel-spec.md:1271: [REL-2] names construct '^'` | PR630 (13601ed37, landed 14:17) wrote REL-2's sentence naming the referent selection `^`; W458's own e44e7827e has the construct-table row `^` that makes it a construct | c7609eb0e, 14:25 | 8 min after PR630 landed; the branch's last main merge was PR629 (cd3952767, 14:02) |
+| W489 | `proof`, `proof-coverage`: DIAG-1 to DIAG-5 and STOR-6 `has no entry` | PR635 (3d9020dc3, landed 00:01) defines `[DIAG-1]`..`[DIAG-5]` and `[STOR-6]` for the first time; the branch's own `proof/Whitefoot/coverage.txt` had no entry for them (fix d1680893d) | b6a37f407, 01:06 | about 1 h after PR635 landed |
+| W763 | `proof`, coverage: MOD-17's hash `ac8bf43f6b80f14f` marked in `Whitefoot/Modules/Composition.lean:244,301` matches no line | 0d14b06e9 (the branch's own, 03:55) changed one line of MOD-17's block (`[FN-6]` to `[FN-2]`, spec line 643); PR667 (7dd55a23e, landed 11:49) brought the marks of the old text | 8618fa833, 12:43 | 5 h after the branch's last main merge (a32ce3f74, 06:42), 1 h after PR667 landed |
+| W492 | `proof`, coverage: REF-3's hash `ce51afeccaa2e3b5` marked in `Whitefoot/References.lean:306` matches no line | the same 0d14b06e9 changed one line of REF-3's block (spec line 1363); it reached main in PR663 (2e83503dc, landed 14:32) | 0e40ec164, 14:42 | 10 min after PR663 landed (fix 0da77ab87) |
+| W490 | `proof`, `proof-syntax`: `fn8-neg-requires-partial-op` expected REL-5 and nine `waiting: prf1-... is no case of the overlay` | PR661 (1ad7131bc, landed 13:18) wrote the T3 ledger: nine `prf1-*` ids it marks `removed`, and `fn8-neg-requires-partial-op`'s target changed from REL-5 to REL-1 (fix d937baa80 edits those nine lines of `waiting.txt` and that ledger line) | cf397e3b5, 17:02 | the branch took PR661 at 9faf4352f (13:21), 3 h 41 min before the checked commit |
+
+Ancestor checks (`git merge-base --is-ancestor CAUSE COMMIT`), `^1` the branch and `^2` main: 13601ed37 is in
+c7609eb0e^2 and not in c7609eb0e^1; 3d9020dc3 is in b6a37f407^2 and not in b6a37f407^1; 7dd55a23e is in 8618fa833
+and not in a32ce3f74; 2e83503dc is in 0e40ec164^2 and not in 0e40ec164^1; 1ad7131bc is in 9faf4352f^2 and not in
+9faf4352f^1. 0d14b06e9 is in 42100f310 (W763's branch tip, the first parent of 8618fa833) and in 2e83503dc, and in
+neither 7dd55a23e nor a32ce3f74.
+
+## Two kinds of red
+
+- Four of the five (W458, W489, W763, W492) are two works writing at once. Whichever merges second meets the other's
+  change only when the full check merges main into its branch; the first could not have seen it, because the second's
+  tables were not on main. A named check on the branch before its last merge of main cannot show it; a named check
+  after the merge could, with a window from minutes to five hours in which main moved.
+- W490 is a named check that did not run the commit's own stages. W490 took the cause in at 13:21 and named `proof` on
+  17 commits after it; the last, on cf397e3b5 at 17:02, passed. Six minutes later `proof.yml` failed on the same
+  cf397e3b5. A request of `proof` on cf397e3b5 made for this record (run 48002709212) fails with the full check's
+  message. The cause: the fast workflow's `proof` job ran `proof-check.sh` as main held it, and main's at 6b04c6994
+  has no `proof-syntax` stage (`git show 6b04c6994:.github/proof-check.sh | grep -c proof-syntax` prints 0) while
+  cf397e3b5's has one (prints 1); W490 had added the stage. `proof.yml` runs the commit's own script.
+
+## What was changed
+
+1. `.github/workflows/fast.yml`, job `proof`: takes `proof-check.sh` and `proof-summary.pl` from the checked commit
+   when it has them, and from main only when it has none (a commit older than the scripts).
+2. `AGENTS.md`, Checks: a work that touches a path `proof.yml` reads names `static` and `proof` on its head after its
+   last merge of main.
+
+Together they would have caught W490. They only shorten the window of the other four. A target of fewer than 5% real
+reds needs a check on the commit the full check will run, before the six full workflows start, which the engine does
+and this repository does not: every one of the five reds was visible on its checked commit (W490's only with change 1).
+See "Proposals for the engine".
+
+## Check of change 1
+
+`fast.yml` is read from main, so a change to it takes effect for other works only after it merges. Before the merge it
+was run by a temporary workflow that holds the same steps. A probe commit adds a stage to `proof-check.sh` that exits
+1. Before the change a request of `proof` on the probe passes (the scripts are main's); with the change the steps run
+the probe's script and fail on that stage; on the work's head they pass. The result is stated in the pull request.
+
+## Proposals for the engine (outside this repository)
+
+- Before starting the six full workflows, merge main into the branch, run `static` and `proof` through the fast
+  workflow on that commit, and start the full workflows only when both pass; a red returns to the agent as a fix
+  request. It reads the commit that would be merged, costs one request of 2 to 3 minutes on GitHub's machines, and
+  saves the 8 to 9 minutes of full-check time each red used.
+- In the full check, cancel the other workflows when `static` or `proof` fails: W489's red job took 28 s while 36
+  other checks ran 8 to 9 minutes.
+- Re-checking every open work whenever main moves is only a possible later refinement of the first.

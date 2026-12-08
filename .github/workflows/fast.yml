@@ -726,9 +726,10 @@ jobs:
   # The Lean models of the specification and their proofs, by name: the six
   # stages of proof.yml, from .github/proof-check.sh, on the commit named, as
   # its `proof/` holds them (an earlier commit of a branch may be named to see
-  # what its `proof/` does). The job has the checkout's own `.github`, whose
-  # scripts the stages use, but runs the two scripts of the check as main holds
-  # them, as the other jobs run fast-state.sh. It runs on GitHub's machine, not
+  # what its `proof/` does). The job runs the two scripts of the check, as
+  # proof.yml does, as the checked commit holds them, so that a stage a commit
+  # adds to the check is run on that commit; only a commit that holds none of
+  # them, older than the scripts, runs main's. It runs on GitHub's machine, not
   # the 14900K (see above). When a stage fails, the step ends with the summary
   # of .github/proof-summary.pl, the file, line and column of each Lean error,
   # which is what the engine shows of a failed step; the result file, as for
@@ -743,13 +744,18 @@ jobs:
           ref: ${{ inputs.commit }}
           persist-credentials: false
 
-      # This workflow's own copy of the check's two scripts, main's.
-      - name: Take the workflow's own scripts
+      # A copy of the check's two scripts: the checked commit's, and main's
+      # (this workflow's commit) for a script the checked commit does not hold.
+      - name: Take the check's scripts
         run: |
-          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
           mkdir "$RUNNER_TEMP/proof-check"
           for script in proof-check.sh proof-summary.pl; do
-            git show "$GITHUB_SHA:.github/$script" > "$RUNNER_TEMP/proof-check/$script"
+            if git cat-file -e "HEAD:.github/$script" 2>/dev/null; then
+              git show "HEAD:.github/$script" > "$RUNNER_TEMP/proof-check/$script"
+            else
+              git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
+              git show "$GITHUB_SHA:.github/$script" > "$RUNNER_TEMP/proof-check/$script"
+            fi
           done
           echo "PROOF_CHECK=$RUNNER_TEMP/proof-check" >> "$GITHUB_ENV"
 

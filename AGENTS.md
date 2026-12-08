@@ -288,6 +288,15 @@ program execution.
   `tests/performance`, `measure/` or `.github/measure-build-cache.sh`, name the
   measurement `compute-regression` to `run_tests` before the merge and state
   its result in the pull request.
+- Reds of `static` and `proof` that the full check shows after the merge of
+  `main` come from a change another work landed in a path that `proof.yml`
+  reads (the `paths` of that file) while this one was written
+  (`research/investigations/premerge-reds/README.md`). A change that touches
+  such a path names the checks `static` and `proof` to `run_tests` on its head
+  after its last merge of `main`, before it hands back; when a later merge of
+  `main` brought in a change to such a path, it names them again on the merged
+  head. The check `proof` runs the commit's own `proof-check.sh`, so a stage
+  the change adds is among those it runs.
 - `make design-ready` runs in `design-readiness.yml`.
 - CI only: `io-hosts.yml` (Linux io_uring and Windows IOCP) and
   `sanitizers.yml` (the corpus target's programs and running conformance
