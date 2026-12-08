@@ -59,7 +59,9 @@ What other rules define comes through `CertSetting`, over part L7's
 `RelSetting` comes before `Relation.lean` and cannot name `TypeInvariant`.
 It is not `RelSetting.carries`: PRF-2's type lookup reads what the first
 value's type declares, and a carried invariant [INV-2] is named through its
-part as the first value.
+part as the first value, whose type declares it. Part L11, merged while this
+work was under way, fills `carries` with lifted invariants (`Lifted`) for
+REL-3's type sites; the lookup reads none of them.
 
 ### Hand-offs
 
