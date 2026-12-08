@@ -859,7 +859,8 @@ def disagreeing : List String :=
 /-! ## Runs of the accepted cases
 
 Each accepted case's lowered code realizes it at every step of its run, its
-run ends, with its status where it returns one, and the conclusions of
+run ends, with its status where it returns one, every frame agrees with the
+analysis at every step (`FramesAgree`), and the conclusions of
 `ConsumedNotReused`, `ValidReferenceExists`, `StaticValidityIsRefValid`,
 `NoHoleObserved` and `ReleasedExactlyOnce` hold at every step. -/
 
@@ -927,6 +928,24 @@ def unrealized : List String :=
     if bad.isEmpty then none else some s!"{n}: {bad.take 3}"
 
 #eval expectNone "rejected cases whose lowering does not realize them" unrealized
+
+/-- At the first step of `c`'s run at `pt`, whether the root frame agrees
+with the analysis's state on entry to its node (`frameAgrees`), in the
+machine's store with `edit` applied to it. -/
+def agreesAt (c : Case) (pt : Pt) (edit : ActId → Store → Store) : Bool :=
+  let m := (checkRunUntil c.low (· == pt)).machine
+  match rootFrame m, c.low.prog[pt.1]? with
+  | some (_, f), some b =>
+    match ((analyzeBody cells (c.low.pr pt.1) b).pass.ins[pt.2]?).bind id with
+    | some a => f.point == pt && frameAgrees cells (valOf [] f.act) (edit f.act m.store) m.trace b f.act none a
+    | none => false
+  | _, _ => false
+
+/- `FramesAgree`'s check: before `seen = view^[0]`, the frame agrees; with
+`view` rewritten to a reference to the whole of `values`, which its location
+`values[0..2]` does not select, it does not. -/
+#guard agreesAt arrayView (0, 3) fun _ s => s
+#guard !agreesAt arrayView (0, 3) fun act s => s.setRoot (.binding act "view") (some (.ref (Place.binding act "values")))
 
 /-! ## The statements' instances
 

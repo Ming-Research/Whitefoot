@@ -41,6 +41,15 @@ import Whitefoot.Interface.Deref
 import Whitefoot.Interface.Relations
 import Whitefoot.Interface.Constructs
 import Whitefoot.OwnStatements
+import Whitefoot.OwnProofs.Common
+import Whitefoot.OwnProofs.Interface
+import Whitefoot.OwnProofs.Overlap
+import Whitefoot.OwnProofs.Static
+import Whitefoot.OwnProofs.RowSteps
+import Whitefoot.OwnProofs.Joins
+import Whitefoot.OwnProofs.Calls
+import Whitefoot.OwnProofs.Consequences
+import Whitefoot.OwnProofs.Handles
 import Whitefoot.Problem
 import Whitefoot.Theory
 import Whitefoot.Derivation
@@ -67,7 +76,8 @@ model"). Part L1 is the machine of chapter 2 and its interpreter; part L3
 the types of chapter 6, the type property table, layout ceilings, value
 equality and const items; part L4 the places, ownership, releases and
 references of chapter 7, with what it gives the construct table and the
-relation language under `Interface/`; part L7 the relation language of
+relation language under `Interface/` and its proofs, one file per block, under
+`OwnProofs/`; part L7 the relation language of
 chapter 10, read on L1's values and places, with what other chapters give it
 collected in `RelSetting` and `PlaceCtx` and its proofs in `RelReads.lean` and
 `RelProofs.lean`; part L9 the one derivation of chapter 11, its ceilings and

@@ -222,6 +222,7 @@ def unitStruct : Lowered :=
       | v => v) id)] }
 
 #guard premisesHold unitStruct
+#guard ((checkRun unitStruct).of "FrameAgrees").head? == some "function 0 node 1"
 #guard firstUnrealized unitStruct == some "function 0 node 0: what it leaves"
 #guard !((checkRun unitStruct).of "ValidReferenceExists").isEmpty
 

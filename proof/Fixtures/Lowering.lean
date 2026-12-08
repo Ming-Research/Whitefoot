@@ -15,8 +15,10 @@ the control its last event gives.
 
 `checkRun` runs the lowered code on the machine and checks, at every step a
 frame is about to take, that the step realizes its node (`stepRealizes`)
-under the values the run gave the captured symbols, and that the
-conclusions of the statements with fixtures hold there. It shows less than
+under the values the run gave the captured symbols, that every frame of the
+strand agrees with the analysis (`frameAgrees`, the invariant
+`FramesAgree`), and that the conclusions of the statements with fixtures hold
+there. It shows less than
 `RealizesProgram`: only that these runs realize their programs.
 -/
 
@@ -492,9 +494,27 @@ def lostOwners (act : ActId) (here : String) : RowResult Pt → List Finding
       | _ => none
   | _ => []
 
+/-- The frames of a strand, from `g` down, that do not agree with the
+analysis's state on entry to their node (`frameAgrees`): the running frame,
+and each frame waiting on a call, the binding the frame above it returns to
+exempt (`hole`). -/
+def stackChecks (L : Lowered) (vals : Vals) (m : Machine Pt) : List (Frame Pt) → Option String → List Finding
+  | [], _ => []
+  | g :: rest, hole =>
+    let agrees : Bool :=
+      match L.prog[g.point.1]? with
+      | some b =>
+        match ((analyzeBody cells (L.pr g.point.1) b).pass.ins[g.point.2]?).bind id with
+        | some a => frameAgrees cells (valOf vals g.act) m.store m.trace b g.act hole a
+        | none => false
+      | none => false
+    (if agrees then [] else [("FrameAgrees", s!"function {g.point.1} node {g.point.2}")]) ++
+      stackChecks L vals m rest g.destName
+
 /-- The checks at a frame about to take a step: that it realizes its node
 (a step that makes its node's accesses and control and does not realize it
-is reported with what it leaves), and the conclusions of `ConsumedNotReused`, `ValidReferenceExists`,
+is reported with what it leaves), that the strand's frames agree with the
+analysis (`FramesAgree`, `stackChecks`), and the conclusions of `ConsumedNotReused`, `ValidReferenceExists`,
 `StaticValidityIsRefValid`, `NoHoleObserved` and the owners
 `ReleasedExactlyOnce` says no step loses there. -/
 def frameChecks (L : Lowered) (vals : Vals) (m : Machine Pt) (st : Strand Pt) (f : Frame Pt) : List Finding :=
@@ -513,7 +533,7 @@ def frameChecks (L : Lowered) (vals : Vals) (m : Machine Pt) (st : Strand Pt) (f
       | _, _ => false
     let r1 : List Finding :=
       (if realized then [] else [("realizes", if acts then s!"{here}: what it leaves" else here)]) ++
-        lostOwners f.act here res
+        lostOwners f.act here res ++ stackChecks L vals m st.frames none
     match (an.pass.ins[j]?).bind id with
     | none => r1
     | some a =>

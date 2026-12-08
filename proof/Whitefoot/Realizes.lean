@@ -642,11 +642,13 @@ def stepRealizes {P : Type} (tc : TypeCells Ty) (val : Valuation) (prog : Progra
         stepLeaves c val st act st0 node store evs ctl
     | .stuck _ => true
 
-/-- A frame of a strand runs a row at a point of the program. -/
+/-- A frame of a strand runs a row at a point of the program, in an
+execution that has not ended: the return that ends the execution leaves its
+strand's frame at the return's node, past the step that ran it. -/
 def RunningFrame {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) : Prop :=
-  Reaches c env (Machine.start c) m ∧ m.strand? s = some st ∧ st.pending = [] ∧ st.mode = .run ∧
-    ∃ rest, st.frames = f :: rest
+  Reaches c env (Machine.start c) m ∧ m.ended = none ∧ m.strand? s = some st ∧ st.pending = [] ∧
+    st.mode = .run ∧ ∃ rest, st.frames = f :: rest
 
 /-- Whether the entry function takes no parameter. The machine starts the
 entry with no binding (`Machine.start`), so the statements of this part speak
