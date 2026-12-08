@@ -30,11 +30,17 @@ The Lean model's relation part reads the machine's values and places, and merged
 - rejected: an agent proposed writing the relation part only after the parts for types, ownership, the operation table and calls merge, on their definitions; the owner rejected it, because the relation part, and with it the switch that needs every part's model and statements, would wait behind them.
 
 ### decision lean-part-proofs-are-pieces-joined-by-their-statements
-The proofs of parts L5 and L9 are split into pieces, each an item with its own file under `proof/Whitefoot/OpProof/` or `DerivationProof/`, and a piece reads another's statement only as a premise.
+Parts L5 and L9 are proved in pieces, items with files under `proof/Whitefoot/OpProof/` or `DerivationProof/`, joined only by concurrent ones' statements as premises and, in L9, merged ones' lemmas.
+- replaced: every L9 piece reading every other, merged or not, only through its statement as a premise was on main; the owner changed it, because a piece that starts after those it reads have merged then proves its statements now, with no new shared statement and the least code.
 - rejected: an agent proposed three larger L9 pieces: the theory step with solving and elimination, soundness with elaboration, decision and composition, and the outcome's order; the owner rejected it, because only three could be written at once and the longest, the theory piece, would set the time.
 - rejected: an agent proposed proving all of L9's statements in one item, one piece after another; the owner rejected it, because it is the slowest way and writes one piece at a time where six could be written at once.
 - rejected: an agent proposed five larger L5 pieces after the first: all rows' Result facts, float values, accumulation with windows, intervals with small theorems, and composition; the owner rejected it, because only four could run at once and all rows' Result facts, the longest, set the time.
 - rejected: an agent proposed proving all of L5's statements in one item, one piece after another; the owner rejected it, because it is the slowest way, writes on one account, and a restated statement redoes more of the work.
+
+### decision l4-proofs-are-blocks-joined-by-their-statements
+Part L4's proofs are split into blocks, each an item with its own file under `proof/Whitefoot/OwnProofs/`, and a block reads another's statement only as a premise of an implication.
+- rejected: an agent proposed four items, the static blocks together, the frame invariant's three together, and its consequences with the release once; the owner rejected it, because only three items could be in progress at once and the frame invariant's item, the longest, would set the time.
+- rejected: an agent proposed proving all 21 statements of part L4 in one item; the owner rejected it, because one long item uses none of the parallel work the three accounts allow.
 
 ### decision l12-proofs-are-blocks-joined-by-their-statements
 Part L12's proofs are split into blocks, each an item with its own file under `proof/Whitefoot/ConcurrencyProof/`, and a block reads another's statement only as a premise of an implication.
