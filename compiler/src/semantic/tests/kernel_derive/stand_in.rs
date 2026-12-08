@@ -88,7 +88,7 @@ pub(crate) fn try_walk(
         index: 0,
     };
     for requirement in function.requirements.iter().filter(|requirement| requirement.subject.is_none()) {
-        match posed(state, entry, records, Site::Requires, &requirement.clause).filter(|_| false) {
+        match posed(state, entry, records, Site::Requires, &requirement.clause) {
             Some(relation) => state.add(entry, Fact::Relation(relation)),
             None => walked.unposed += 1,
         }
@@ -132,7 +132,9 @@ pub(crate) fn try_walk(
                     }
                 }
                 IrInstruction::Analysis(IrAnalysisInstruction::Proof(IrProof::SourceProof(proof))) => {
-                    let Some(goal) = posed(state, point, records, Site::LocalInvariant, &proof.node_path) else {
+                    let Some(goal) = posed(state, point, records, Site::LocalInvariant, &proof.node_path)
+                        .filter(|_| !proof.uses.is_empty())
+                    else {
                         walked.unposed += 1;
                         continue;
                     };
