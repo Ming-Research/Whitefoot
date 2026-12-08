@@ -113,6 +113,45 @@ measurements:
   a = 100, b = 5, so no arm proves it; on a commit whose joins read carried
   forms with no domination test, it is proved.
 
+## Arm R: a kept form recorded at its constant plus its margin
+
+Written before its runs. The testing of #787 added two probes:
+
+- `q_reread_kept_k2` and `q_reread_kept_two_k2` are the two `q_reread`
+  programs with each arm moving its places so that the form keeps its
+  constant. The form's margin is then 0, where `q_reread` has 1.
+- B0 proves both, and B4 leaves both open (runs 47987254055 and 47987250475).
+- The cause is the same as for `q_reread` on B3-drop. The first join carries
+  `x <= 10` and records no bound of it. Each later join's supremum reaches
+  the first join's value only through that join's movement bound, which it
+  reads without following it (E3). So `x0 <= 10` is not connected.
+
+Arm R is B4 with one clause changed: a state form `F <= k` whose margin m is
+at most 0 is still not bounded, and is still carried at k. The join also
+records `F <= k + m`, as it records a bound, with no theory call. This is
+`equal-bound` option 1 extended to margins of at most 0.
+
+Expected, inferred from hand traces and not measured:
+
+| Probe | B4 | R |
+| --- | --- | --- |
+| `q_reread_kept_k2` | open | proved |
+| `q_reread_kept_two_k2` | open | proved |
+| every other probe | as above | as B4 |
+
+Criterion:
+
+- items 1 and 2 of the criterion above, at 16, 32 and 64;
+- the verdicts in this table;
+- the moved-place soundness test passes, and fails once on a commit that
+  records `F <= k + m - 1`.
+
+The risk is q-guarded. Its j-th join carries about j forms with the margin
+0, and R records each of them. So each later supremum that reaches the
+joined value reads about j more bounds. If a join poses O(1) suprema, the
+literals stay about four-fold per doubling. If it poses O(j), they grow
+about eight-fold, and R fails item 1.
+
 ## Expected growth
 
 Inferred, not measured. On q-guarded at join j:

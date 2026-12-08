@@ -572,9 +572,10 @@ fn a_join_reads_another_join_s_bound_without_following_it_and_reads_type_ranges(
 
 /// [STATE-4] a state form that a join's moves keep is carried, not bounded:
 /// in `down`, x only moves down at the first join, so its form `x <= 10`,
-/// from `x0 <= 10`, has the margin 0: no bound states it and the join
-/// carries it. The second join moves x up by one, reads the carried form as
-/// a state form and as a fact of each input, and records `x <= 11`.
+/// from `x0 <= 10`, has the margin 0: the join records `x <= 10`, its
+/// constant plus its margin, and carries it. The second join moves x up by
+/// one, reads the carried form as a state form and as a fact of each input,
+/// and records `x <= 11`.
 #[test]
 fn a_kept_state_form_is_carried_and_read_by_the_next_join() {
     let items = "fn down(x0: u64, flag: Bool, other: Bool) -> r: u64 pure contract {\n  requires x0 >= 1_u64;\n  requires x0 <= 10_u64;\n} {\n  let x = x0;\n  if flag {\n    set x = x - 1_u64;\n  }\n  if other {\n    set x = x + 1_u64;\n  }\n  invariant below: x <= 11_u64;\n  return x;\n}\n";
@@ -597,8 +598,8 @@ fn a_kept_state_form_is_carried_and_read_by_the_next_join() {
         "the second join records x <= 11: {facts:?}"
     );
     assert!(
-        !facts.iter().any(|fact| states(fact, &[(x1, 1)], -10)),
-        "no bound states the kept form: {facts:?}"
+        facts.iter().any(|fact| states(fact, &[(x1, 1)], -10)),
+        "the first join records the kept form at its constant plus its margin: {facts:?}"
     );
     let carried = state.carried_at(&[x1], state.fork(second));
     assert!(

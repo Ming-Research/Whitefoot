@@ -28,10 +28,10 @@
 //!
 //! A state form's margin is the sum of this join's recorded bounds of
 //! v - x0, where its place's coefficient is 1, and of x0 - v, where it is
-//! -1. A state form with a margin of at most 0 is not bounded: the join
-//! carries it at the constant it came from, with no theory call. Any other
-//! state form is bounded, its own source among each input's facts, and the
-//! join carries its bound where c is at most that constant. A truth value's
+//! -1. A state form F <= k with a margin m of at most 0 is not bounded: with
+//! no theory call, the join records F <= k + m as it records a bound, and
+//! carries F <= k. Any other state form is bounded, its own source among
+//! each input's facts, and the join carries its bound where c is at most k. A truth value's
 //! bound is over its tag, recorded as the selection of the variant it pins.
 
 use std::collections::{BTreeSet, HashSet};
@@ -168,6 +168,12 @@ pub(crate) fn bounds(state: &mut State<'_>, join: IrBlockId, inputs: &[Vec<Fact>
         }
         match (&candidate.source, margin(state, &places, &candidates, &suprema, candidate)) {
             (Some(source), Some(margin)) if !margin.is_positive() => {
+                if let Some(fact) = record(state, &places, candidate, &source.bound.plus(&margin))
+                    && !joined.facts.contains(&fact)
+                    && !kept(inputs, &fact)
+                {
+                    joined.facts.push(fact);
+                }
                 let carried = Carried {
                     form: candidate.form.clone(),
                     bound: source.bound.clone(),
