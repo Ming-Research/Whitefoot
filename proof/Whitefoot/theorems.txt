@@ -55,12 +55,12 @@ FormalBindingRefines L7 proved formalBindingRefines
 OwedInstancesHold L7 open
 RoutedOwedOnlyOnVariant L7 proved routedOwedOnlyOnVariant
 StepRelHoldsWhereWritten L10 proved stepRelHoldsWhereWritten
-StepsHoldInEnteringState L10 open
-FoldKeepsMeaning L10 open
-CertifiedTargetHolds L10 open
+StepsHoldInEnteringState L10 proved stepsHoldInEnteringState
+FoldKeepsMeaning L10 proved foldKeepsMeaning
+CertifiedTargetHolds L10 proved certifiedTargetHolds
 OnlyTargetEnters L10 proved onlyTargetEnters
-RedundancyReadsOnlyBasis L10 open
-NamedInstanceSound L10 open
+RedundancyReadsOnlyBasis L10 proved redundancyReadsOnlyBasis
+NamedInstanceSound L10 proved namedInstanceSound
 CarriedEnumerates L11 open
 CarriedOrdered L11 open
 LiftMeansParts L11 open
