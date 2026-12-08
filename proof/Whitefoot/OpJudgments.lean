@@ -341,6 +341,7 @@ def boundsObligation (s : Subscript) : Rel := rLt s.offsetTerm s.lenTerm
 -- spec OP-4 072ad8df9353bf66
 -- spec OP-4 c8813c9266860483
 -- spec OP-4 21ab60044be41602
+-- spec OP-4 445ae202521628bf
 /-- OP-4 at a subscript, in the semantic stage. The base's type, already fixed,
 names its Subscript cell [TYPE-12], a cell's content standing for the cell
 and a constant array subscripted on the same terms; a base whose cell admits
