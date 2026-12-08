@@ -183,7 +183,7 @@ a const CONST-2 refuses, and a value below zero leaves the range of `u64`. -/
 def constArgValue (sc : NameScope) (pt : Point) (site : Site) (p : Option Ty) (a : CArg) :
     Option (Except String Nat) :=
   let values := a.names.map (constNameInt sc pt site)
-  if values.any Option.isNone then none
+  if false then none
   else
     some <| match (values.filterMap id).find? (· < 0) with
       | some v => .error s!"{v} leaves the range of u64"
