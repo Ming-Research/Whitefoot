@@ -67,6 +67,13 @@ CallContinuationCovered L8 open
 ExitDerivedGivesReturn L8 open
 StepStaysCovered L8 open
 Call6RejectsContradictoryRoute L8 open
+StepRelHoldsWhereWritten L10 proved stepRelHoldsWhereWritten
+StepsHoldInEnteringState L10 open
+FoldKeepsMeaning L10 open
+CertifiedTargetHolds L10 open
+OnlyTargetEnters L10 proved onlyTargetEnters
+RedundancyReadsOnlyBasis L10 open
+NamedInstanceSound L10 open
 CarriedEnumerates L11 open
 CarriedOrdered L11 open
 LiftMeansParts L11 open
