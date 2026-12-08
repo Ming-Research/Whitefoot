@@ -789,7 +789,6 @@ impl Sources<'_, '_, '_> {
                 }
                 for candidate in self.nodes_under(source, signature)? {
                     if self.production(source, candidate)? == Production::Effect
-                        && self.function_of(source, candidate)? == signature
                         && self.bytes(source, candidate)? == spelling.as_slice()
                     {
                         edits.push((source, self.entry_edit(source, candidate)?));
