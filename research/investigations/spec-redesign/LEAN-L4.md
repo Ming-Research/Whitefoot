@@ -408,7 +408,8 @@ was reported not clean); on commit `64340fea0`, before its correction, the
 realizes its node, the analysis holds `r` valid at `f`'s return, and the
 first reference valid by the analysis and not by the trace is `r` there.
 The fifth was found by the review of the code; on commit `7ac8921cd`, before
-its correction, the `proof` check ran its section's guards green: the
+its correction, the `proof` check (run 48036917239) ran its section's guards
+green: the
 premises hold, `callsTyped` among them, the first unrealized step is `f`'s
 first, after the call's, and the first frame that does not agree is `f`'s at
 its entry.
