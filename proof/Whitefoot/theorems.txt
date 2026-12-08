@@ -284,7 +284,7 @@ AccumulationIdentitySatUnsigned L5 open
 AccumulationIdentityLaws L5 open
 
 # #861 OpProof/WindowFacts.lean
-WindowRowFactsSound L5 open
+WindowRowFactsSound L5 proved windowRowFactsSound
 
 # #862 OpProof/Windows.lean
 PagedReplacementCopiesBounded L5 open

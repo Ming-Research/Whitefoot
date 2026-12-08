@@ -216,13 +216,24 @@ ring [TYPE-12], as the machine's does (`Layouts.machine`). -/
 def Layouts.HeadsFollowShapes (lay : Layouts) : Prop :=
   ∀ (t : Ty) (L : WindowLayout), lay t = some L → L.head.isSome = isRingTy t
 
-/-- The facts of a window row hold of the windows before and after it, under a
-layout whose windows are well formed and that gives a head exactly to a
-ring [OP-10]. -/
+/-- Whether a layout reads back each window it stores into a content it reads:
+a window whose length is at most its capacity, whose head is below a positive
+capacity, and whose head is 0 where the layout has none, stored into a
+well-formed content, is the window the new content holds [WIN-1]. The
+machine's layout does (`machine_readsBack`). -/
+def Layouts.ReadsBack (lay : Layouts) : Prop :=
+  ∀ (t : Ty) (L : WindowLayout) (w w' : Owned) (v0 v : View), lay t = some L → L.view w = some v0 →
+    v.len ≤ v.cap → (v.cap = 0 ∨ v.head < v.cap) → (L.head = none → v.head = 0) →
+      L.store w v = some w' → L.view w' = some v
+
+/-- The facts of a window row hold of the windows before and after an
+application its Operand types cell admits [OP-17], under a layout that gives a
+head exactly to a ring and reads back each window it stores [OP-10]. -/
 def WindowRowFactsSound : Prop :=
   ∀ (inv : Inventory) (lay : Layouts) (row : WindowRow) (tys : List Ty) (vs : List Owned) (res : WinResult),
-    Layouts.HeadsFollowShapes lay → row ∈ windowRows → row.eval lay tys vs = some res →
-      ∀ r ∈ row.facts tys, relHolds inv [] NanRule.canonical lay (winEnv row tys vs res) r
+    Layouts.HeadsFollowShapes lay → Layouts.ReadsBack lay → row ∈ windowRows → (row.admits tys).isSome = true →
+      row.eval lay tys vs = some res →
+        ∀ r ∈ row.facts tys, relHolds inv [] NanRule.canonical lay (winEnv row tys vs res) r
 
 -- spec OP-11 dcabcda3d92b3b12
 /-- An exchange of a place with itself leaves every root's content unchanged,
