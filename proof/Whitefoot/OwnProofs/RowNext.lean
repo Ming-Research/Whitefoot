@@ -2,7 +2,7 @@ import Whitefoot.OwnProofs.Interface
 import Whitefoot.OwnProofs.Store
 
 /-!
-# Part L4, block D, part 3: a step to a node of its function, and a creation
+# Part L4, block D, part 3 (#920): a step to a node of its function, and a creation
 
 The proofs of `GotoStepAgrees` and `CreateStepAgrees`, each a theorem of
 namespace `Kernel` whose type is the statement, listed in

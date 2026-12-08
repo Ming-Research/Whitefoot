@@ -286,7 +286,10 @@ theorem locHolds_congr {tc : TypeCells Ty} {v w : Valuation} {st : Store} {act :
       simp only [locSelects, hc]
     | cover a t s =>
       have hc := concretize_congr (tc := tc) (st := st) (act := act) a h
-      simp only [locSelects, concretizesB, hc]
+      have hf : concretizesB tc v st act (.cover a t s) = concretizesB tc w st act (.cover a t s) := by
+        funext q
+        simp only [concretizesB, hc]
+      simp only [locSelects, hf, hc]
   unfold locHolds
   rw [hs, hb]
 

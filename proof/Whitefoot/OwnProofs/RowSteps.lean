@@ -2,7 +2,7 @@ import Whitefoot.OwnProofs.Interface
 import Whitefoot.OwnProofs.Store
 
 /-!
-# Part L4, block D, part 2: a row's events keep the frame invariant
+# Part L4, block D, part 2 (#924): a row's events keep the frame invariant
 
 The proof of `RowEventsAgree`, a theorem of namespace `Kernel` whose type is
 the statement, listed in `Whitefoot/theorems.txt` under this file, from the

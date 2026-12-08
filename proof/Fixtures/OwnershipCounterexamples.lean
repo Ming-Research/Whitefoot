@@ -1765,29 +1765,32 @@ def writeProbe (L : Lowered) : Bool × Bool × List String × List String :=
 
 /-! ## A self transfer that passes two references crosswise
 
-`GotoStepAgrees` and `FramesAgree`. `twoKindsTransfer`'s `f` takes `p: &Pair`
-and `q: &Box<u64>` and transfers to itself once, passing each on as itself.
+`GotoStepAgrees` and `FramesAgree`. `twoKindsTransfer`'s `f` takes `p: &u64`
+and `q: &u8` and transfers to itself once, passing each on as itself.
 `crossedTransfer`'s transfer writes into `p` and its entry target what the
 argument temporary of `q` held, and into `q` and its entry target what that of
 `p` held. Each reference it writes is one the step consumed, written unchanged
-(`refBindMatches`), and each parameter and its entry target hold one reference
-(`entryHeld`). At the entry after the transfer `p`'s target holds a box, of no
-`Pair`'s shape. What a step leaves now includes that after a transfer each
-reference parameter holds the reference its own argument temporary held
-(`transferLeaves`), so the transfer's step is the first not to realize its
-node. -/
+(`refBindMatches`), each parameter and its entry target hold one reference
+(`entryHeld`), and each entry target holds a word, which fits either type
+(`fitsIn`), so every step realizes its node. At the entry after the transfer
+`main`'s frame no longer holds what it passed (`argsHeld`): `p`'s target is
+its `u8`, which no argument of type `&u64` gives. What a step leaves now
+includes that after a transfer each reference parameter holds the reference
+its own argument temporary held (`transferLeaves`), so the transfer's step is
+the first not to realize its node. Two parameters of types of different shapes
+crossed so are refused by `fitsIn` already. -/
 
-/-- `main` passes `&x`, a `Pair`, and `&y`, a box, to `f`, which reads both
+/-- `main` passes `&x`, a `u64`, and `&y`, a `u8`, to `f`, which reads both
 and transfers to itself once with `&p^` and `&q^`. -/
 def twoKindsTransfer : Lowered :=
   { prog := [{
-      locals := [("x", "Pair", .own), ("y", "Box<u64>", .own)],
+      locals := [("x", "u64", .own), ("y", "u8", .own)],
       nodes := [
-        nd [.init "x" (.agg false 0 [lit (u 1), lit (u 2)]), .init "y" (.leaf (lit (boxed (u 3))))] [1],
+        nd [.init "x" (.leaf (lit (u 1))), .init "y" (.leaf (lit (.int 8 false 2)))] [1],
         nd [.call 1 [.own (lit (bool true)), .ref (B "x"), .ref (B "y")] [] none false] [2],
         nd [.scopeExit [["x", "y"]]] [3],
         nd [retStatus 0] []] },
-    { params := [("more", "bool", .own), ("p", "Pair", .ref), ("q", "Box<u64>", .ref)],
+    { params := [("more", "bool", .own), ("p", "u64", .ref), ("q", "u8", .ref)],
       row := [rowReads "p", rowReads "q"],
       nodes := [
         nd [.branch (B "more")] [1, 3],
@@ -1815,7 +1818,7 @@ def crossedTransfer : Lowered :=
   ((checkRun twoKindsTransfer).findings, (checkRun twoKindsTransfer).exit) ([], some 0)
 #eval expectEq "crossedTransfer's first unrealized step" (firstUnrealized crossedTransfer)
   (some "function 1 node 2: what it leaves")
-#guard ((checkRun crossedTransfer).of "FrameAgrees").contains "function 1 node 0"
+#guard ((checkRun crossedTransfer).of "FrameAgrees").contains "function 0 node 2: what it passed"
 
 /-! ## A binder that writes a binding a reference names a place under
 
