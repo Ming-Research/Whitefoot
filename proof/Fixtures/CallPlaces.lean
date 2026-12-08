@@ -306,7 +306,7 @@ theorem fill_step {m : Machine Pt} {s : StrandId} {st : Strand Pt} {fr : Frame P
     (hx : execRow st.reach (Code.rowAt loopCode (0, 1) fr.act) m.store [] = .ok store evs ctl) :
     CallControlRealized progL (realL.placesAt m fr "main" 1) fr.act (.call fillSite 1) [] ctl := by
   have hred : st.reach.redirect = [] :=
-    noCopies_of_run (n := 12) (by decide +kernel) (by decide +kernel) hrun.1 hrun.2.1
+    noCopies_of_run (n := 12) (by decide +kernel) (by decide +kernel) hrun.1 hrun.2.2.1
   obtain ⟨hb, _, hgb, hx⟩ := exec_read hred hx
   cases hb with
   | owned o => exact (exec_outside hx).elim
@@ -445,7 +445,7 @@ theorem upd_realized {m : Machine Pt} {fr : Frame Pt} {q : Place}
 theorem upd_arg (m : Machine Pt) (fr : Frame Pt) :
     RefArgsRealized progU (realU.placesAt m fr "main" 1) updSite
       [("p", .ref (v fr.act "x")), (entryName "p", .ref (v fr.act "x"))] := by
-  refine ⟨by decide, ?_⟩
+  refine ⟨by show updSite.args.length ≤ 2; decide, ?_⟩
   intro k paths h hk hh
   cases k with
   | zero =>
@@ -477,7 +477,7 @@ example : DestinationsRealized updCode {} progU realU := by
       RowEnds.read _ _ fun _ => RowEnds.finish _ (by exact trivial))
   · exact dest_site fnU_upd rfl fun m _ st fr _ _ _ hrun hx => by
       have hred : st.reach.redirect = [] :=
-        noCopies_of_run (n := 16) (by decide +kernel) (by decide +kernel) hrun.1 hrun.2.1
+        noCopies_of_run (n := 16) (by decide +kernel) (by decide +kernel) hrun.1 hrun.2.2.1
       obtain ⟨h, _, hg, hx⟩ := exec_read hred hx
       cases h with
       | owned o => exact (exec_outside hx).elim
