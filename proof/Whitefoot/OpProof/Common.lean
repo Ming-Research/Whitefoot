@@ -601,23 +601,53 @@ theorem emodNat_cast (t : IntTy) (z : Int) :
     rw [if_neg hz]
     cases t <;> simp only [IntTy.bits, Nat.reducePow] <;> omega
 
+/-- wrap_T(z) is r - 2^K where T is signed and r >= 2^(K - 1), r being z
+modulo 2^K, and r otherwise. -/
+theorem wrap_spec (t : IntTy) (z : Int) :
+    (t.signed = true ∧ 2 ^ (t.bits - 1) ≤ emodNat z (2 ^ t.bits) ∧
+        wrap t z = (emodNat z (2 ^ t.bits) : Int) - ((2 ^ t.bits : Nat) : Int)) ∨
+      (¬(t.signed = true ∧ 2 ^ (t.bits - 1) ≤ emodNat z (2 ^ t.bits)) ∧
+        wrap t z = (emodNat z (2 ^ t.bits) : Int)) := by
+  by_cases h : t.signed = true ∧ 2 ^ (t.bits - 1) ≤ emodNat z (2 ^ t.bits)
+  · refine Or.inl ⟨h.1, h.2, ?_⟩
+    have hc : (t.signed && decide (2 ^ (t.bits - 1) ≤ emodNat z (2 ^ t.bits))) = true := by
+      rw [h.1]
+      first | exact decide_eq_true h.2 | simpa using h.2
+    first | exact if_pos hc | (unfold wrap; exact if_pos hc)
+  · refine Or.inr ⟨h, ?_⟩
+    have hc : ¬(t.signed && decide (2 ^ (t.bits - 1) ≤ emodNat z (2 ^ t.bits))) = true := by
+      intro hc
+      apply h
+      cases hs : t.signed
+      · rw [hs] at hc
+        simp at hc
+      · rw [hs] at hc
+        exact ⟨rfl, by simpa using hc⟩
+    first | exact if_neg hc | (unfold wrap; exact if_neg hc)
+
 /-- wrap_T(z) is a value of T. -/
 theorem wrap_mem (t : IntTy) (z : Int) : t.mem (wrap t z) = true := by
   have e := emodNat_cast t z
   rw [IntTy.mem_iff]
-  unfold wrap
-  generalize emodNat z (2 ^ t.bits) = r at e ⊢
-  cases t <;> simp [IntTy.bits, IntTy.signed, IntTy.lo, IntTy.hi] at e ⊢ <;>
-    first | omega | (split <;> omega)
+  rcases wrap_spec t z with ⟨hs, hc, hw⟩ | ⟨hn, hw⟩
+  · rw [hw]
+    generalize emodNat z (2 ^ t.bits) = r at e hc ⊢
+    cases t <;> simp [IntTy.bits, IntTy.signed, IntTy.lo, IntTy.hi] at e hs hc ⊢ <;> omega
+  · rw [hw]
+    generalize emodNat z (2 ^ t.bits) = r at e hn ⊢
+    cases t <;> simp [IntTy.bits, IntTy.signed, IntTy.lo, IntTy.hi] at e hn ⊢ <;> omega
 
 /-- wrap_T is the identity on T's range. -/
 theorem wrap_of_mem {t : IntTy} {z : Int} (h : t.mem z = true) : wrap t z = z := by
   have e := emodNat_cast t z
   obtain ⟨h1, h2⟩ := IntTy.mem_iff.mp h
-  unfold wrap
-  generalize emodNat z (2 ^ t.bits) = r at e ⊢
-  cases t <;> simp [IntTy.bits, IntTy.signed, IntTy.lo, IntTy.hi] at e h1 h2 ⊢ <;>
-    first | omega | (split <;> omega)
+  rcases wrap_spec t z with ⟨hs, hc, hw⟩ | ⟨hn, hw⟩
+  · rw [hw]
+    generalize emodNat z (2 ^ t.bits) = r at e hc ⊢
+    cases t <;> simp [IntTy.bits, IntTy.signed, IntTy.lo, IntTy.hi] at e hs hc h1 h2 ⊢ <;> omega
+  · rw [hw]
+    generalize emodNat z (2 ^ t.bits) = r at e hn ⊢
+    cases t <;> simp [IntTy.bits, IntTy.signed, IntTy.lo, IntTy.hi] at e hn h1 h2 ⊢ <;> omega
 
 /-- wrap_T(z) is congruent to z modulo 2^K. -/
 theorem wrap_emod (t : IntTy) (z : Int) :
