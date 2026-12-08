@@ -1460,14 +1460,21 @@ def movedIn (L : Lowered) : List String := capturesMoved L 400 (Machine.start L)
 
 /-! ## Other events that write a reference variable's binding with a value
 
-`RowEventsAgree`, as `valueIntoRefVar`. An initialization names the binding it
-writes, and an exchange writes both its places; no clause asks that such a
-binding is no reference variable. `initIntoRefVar` initializes `r` after
-`r = &x`: the step writes a value into `r`'s binding and the analysis keeps
-`r` valid. `swapRefVars` exchanges `r` and `s`, written with no referent
-step, after `r = &x` and `s = &y`: each binding then holds the other's
-reference, written unchanged from what the step read, while the analysis
-keeps `r` at `x` and `s` at `y`. Every step of each realizes its node. -/
+`RowEventsAgree`, as `valueIntoRefVar`. An initialization, a removal from a
+window and a destructuring each name a binding they write with a value, and
+an exchange writes both its places; no clause asks that such a binding is no
+reference variable. `initIntoRefVar` initializes `r` after `r = &x`,
+`popIntoRefVar` removes a window's last element into `r` and
+`destructureIntoRefVar` binds `r` to a field: the step writes a value into
+`r`'s binding and the analysis keeps `r` valid at `x`. `swapRefVars`
+exchanges `r` and `s`, written with no referent step, after `r = &x` and
+`s = &y`: each binding then holds the other's reference, written unchanged
+from what the step read, while the analysis keeps `r` at `x` and `s` at `y`.
+The fixtures' lowering gives an exchange no row, and a step that is not
+defined realizes its node, so `swapRefVars` gives the exchange's node the row
+that reads both bindings and writes each with what the other held;
+`swapRefVarsUnlowered` is the program with no such row, whose run stops at
+that node. Every step of each realizes its node. -/
 
 /-- `r = &x`, then `r` initialized with `2`. -/
 def initIntoRefVar : Lowered :=
@@ -1480,8 +1487,31 @@ def initIntoRefVar : Lowered :=
         nd [.scopeExit [["x", "r"]]] [4],
         nd [retStatus 0] []] }] }
 
-/-- `r = &x`, `s = &y`, then `r` and `s` exchanged as places. -/
-def swapRefVars : Lowered :=
+/-- `r = &x`, then the last element of `s` removed into `r`. -/
+def popIntoRefVar : Lowered :=
+  { prog := [{
+      locals := [("s", "Slots<u64>", .own), ("x", "u64", .own), ("r", "u64", .ref)],
+      nodes := [
+        nd [.init "s" (.leaf (lit (full [u 1, u 2]))), .init "x" (.leaf (lit (u 3)))] [1],
+        nd [.formRef "r" (B "x")] [2],
+        nd [.pop (B "s") "r"] [3],
+        nd [.scopeExit [["s", "x", "r"]]] [4],
+        nd [retStatus 0] []] }] }
+
+/-- `r = &x`, then `t` destructured with `r` bound to its field. -/
+def destructureIntoRefVar : Lowered :=
+  { prog := [{
+      locals := [("t", "Token", .own), ("x", "u64", .own), ("r", "u64", .ref)],
+      nodes := [
+        nd [.init "t" (.agg false 0 [lit (u 1)]), .init "x" (.leaf (lit (u 3)))] [1],
+        nd [.formRef "r" (B "x")] [2],
+        nd [.destructure (mv (B "t")) [("r", 0)] []] [3],
+        nd [.scopeExit [["t", "x", "r"]]] [4],
+        nd [retStatus 0] []] }] }
+
+/-- `r = &x`, `s = &y`, then `r` and `s` exchanged as places, with no row
+for the exchange. -/
+def swapRefVarsUnlowered : Lowered :=
   { prog := [{
       locals := [("x", "u64", .own), ("y", "u64", .own), ("r", "u64", .ref), ("s", "u64", .ref)],
       nodes := [
@@ -1492,9 +1522,29 @@ def swapRefVars : Lowered :=
         nd [.scopeExit [["x", "y", "r", "s"]]] [5],
         nd [retStatus 0] []] }] }
 
+/-- `swapRefVarsUnlowered` with the exchange's row: a read of each binding,
+then a write of each with what the other held. -/
+def swapRefVars : Lowered :=
+  { swapRefVarsUnlowered with
+    patch := [((0, 3), fun _ =>
+      let r := Place.binding ([], 0) "r"
+      let s := Place.binding ([], 0) "s"
+      .read r fun hr => .read s fun hs => .write r hs (.write s hr (.finish (.goto (0, 4)))))] }
+
 #eval expectEq "initIntoRefVar's premises, unrealized steps and frames that do not agree"
   (premisesHold initIntoRefVar, (checkRun initIntoRefVar).of "realizes", (checkRun initIntoRefVar).of "FrameAgrees")
   (true, [], ["function 0 node 3"])
+#eval expectEq "popIntoRefVar's premises, unrealized steps and frames that do not agree"
+  (premisesHold popIntoRefVar, (checkRun popIntoRefVar).of "realizes", (checkRun popIntoRefVar).of "FrameAgrees")
+  (true, [], ["function 0 node 3"])
+#eval expectEq "destructureIntoRefVar's premises, unrealized steps and frames that do not agree"
+  (premisesHold destructureIntoRefVar, (checkRun destructureIntoRefVar).of "realizes",
+    (checkRun destructureIntoRefVar).of "FrameAgrees")
+  (true, [], ["function 0 node 3"])
+#eval expectEq "swapRefVarsUnlowered's run: whether it stops at the exchange, and its findings"
+  ((checkRun swapRefVarsUnlowered).stuck swapRefVarsUnlowered, (checkRun swapRefVarsUnlowered).exit,
+    (checkRun swapRefVarsUnlowered).findings)
+  (true, none, [])
 #eval expectEq "swapRefVars' premises, unrealized steps and frames that do not agree"
   (premisesHold swapRefVars, (checkRun swapRefVars).of "realizes", (checkRun swapRefVars).of "FrameAgrees")
   (true, [], ["function 0 node 4"])
