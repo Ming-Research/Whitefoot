@@ -304,6 +304,109 @@ def nodeFormed (c : Ctx Ty) (st : AState Ty) (evs : List (Ev Ty)) : Bool :=
   evs.dropLast.all (fun e => !e.endsStep) && lastReleases &&
     evs.all fun e => !(e.operands.any (namesRefAsValue c))
 
+/-- Whether every edge of a body is the structural graph's: a successor is a
+later node of the body, and a backedge returns to a node not after its own. -/
+def Body.edgesFormed (b : Body Ty) : Bool :=
+  (List.range b.nodes.length).all fun j =>
+    match b.nodes[j]? with
+    | some node =>
+      node.succ.all (fun k => decide (j < k) && decide (k < b.nodes.length)) &&
+        (match node.back with
+         | some h => decide (h ≤ j)
+         | none => true)
+    | none => true
+
+/-- Whether a written place is one a body's code names: rooted at a binding
+the body declares or a constant it names, a referent step only first and only
+below a reference variable, and steps below a binding's own storage only
+where the binding is own-mode. -/
+def Body.placeFormed (b : Body Ty) (p : RPlace Ty) : Bool :=
+  match p.root, p.steps with
+  | .binding x, [] => (b.decl? x).isSome
+  | .binding x, .deref :: rest => b.isRef x && !rest.contains .deref
+  | .binding x, steps => b.isOwn x && !steps.contains .deref
+  | .constant c, steps => b.consts.any (·.1 == c) && !steps.contains .deref
+  | _, _ => false
+
+/-- The place an operand names. -/
+def Leaf.place? : Leaf Ty → Option (RPlace Ty)
+  | .use p _ => some p
+  | .lit _ => none
+
+/-- The place an argument names. -/
+def Arg.place? : Arg Ty → Option (RPlace Ty)
+  | .ref p => some p
+  | .own l => l.place?
+
+/-- Every written place of an event. -/
+def Ev.named : Ev Ty → List (RPlace Ty)
+  | .init _ s => s.leaves.filterMap Leaf.place?
+  | .assign p s => p :: s.leaves.filterMap Leaf.place?
+  | .update p _ args ws => p :: ws ++ args.filterMap Arg.place?
+  | .swap p q => [p, q]
+  | .read p => [p]
+  | .formRef _ p => [p]
+  | .formRange _ p _ _ => [p]
+  | .test p _ => [p]
+  | .selectRef p _ _ => [p]
+  | .select l _ _ _ => l.place?.toList
+  | .destructure l _ _ => l.place?.toList
+  | .call _ args ws _ _ => ws ++ args.filterMap Arg.place?
+  | .ret s r => ((s.map Src.leaves).getD []).filterMap Leaf.place? ++ r.toList
+  | .storeRef _ into => [into]
+  | .pop p _ => [p]
+  | .share _ s _ => s.leaves.filterMap Leaf.place?
+  | .scopeExit _ => []
+  | .branch p => [p]
+  | .transfer _ _ => []
+
+/-- Whether every written place of every event of a body is formed
+(`Body.placeFormed`). -/
+def Body.placesFormed (b : Body Ty) : Bool :=
+  b.nodes.all fun node => node.evs.all fun e => e.named.all b.placeFormed
+
+/-- The symbols a step holds. -/
+def StepR.syms : StepR Ty → List Sym
+  | .index _ i | .segment _ i | .page _ i => [i]
+  | .range _ lo hi => [lo, hi]
+  | _ => []
+
+/-- The symbols a location's steps hold. -/
+def Loc.syms : Loc Ty → List Sym
+  | .path p => p.steps.flatMap StepR.syms
+  | .cover a _ suf => a.steps.flatMap StepR.syms ++ suf.flatMap StepR.syms
+
+/-- The symbols a node's step reads from their bindings: those of the steps
+of its events' written places, and a range formation's endpoints, that the
+body gives a binding (`Body.syms`). A symbol with no binding is a literal. -/
+def Body.captures (b : Body Ty) (node : Node Ty) : List Sym :=
+  (node.evs.flatMap fun e =>
+    (e.named.flatMap fun p => p.steps.flatMap StepR.syms) ++
+      (match e with
+       | .formRange _ _ lo hi => [lo, hi]
+       | _ => [])).filter fun s => b.syms.any (·.1 == s)
+
+/-- Whether no location of a reference variable a state holds valid holds a
+symbol the node's step reads again (`Body.captures`): a symbol in a location
+keeps the value its formation read [REF-1]. -/
+def capturesFresh (b : Body Ty) (st : AState Ty) (node : Node Ty) : Bool :=
+  let caps := b.captures node
+  st.holders.all fun h => h.invalid.isSome || h.targets.all fun l => l.syms.all fun s => !caps.contains s
+
+/-- Whether every reached node of every function of a program reads no symbol
+again that a valid reference variable's location holds on entry to it
+(`capturesFresh`). -/
+def programCapturesFresh (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : Program Ty) : Bool :=
+  (List.range prog.length).all fun fn =>
+    match prog[fn]? with
+    | none => true
+    | some b =>
+      let an := analyzeBody tc (pr fn) b
+      (List.range b.nodes.length).all fun j =>
+        match (an.pass.ins[j]?).bind id, b.nodes[j]? with
+        | some st, some node => capturesFresh b st node
+        | _, _ => true
+
 /-- Whether every reached node of every function of a program is formed
 (`nodeFormed`), judged in the state the analysis gives on entry to it. -/
 def programFormed (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : Program Ty) : Bool :=
@@ -639,10 +742,14 @@ def locHolds (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (l
     | some (.one q) => ts == [q] && base.isNone
     | some (.elems b es) => ts == es && base == some b
     | none => false
-  | .cover .. =>
+  | .cover a _ _ =>
     ts.all (concretizesB tc val st act l) &&
       (match base with
-       | some b => concretizesB tc val st act l b
+       | some b =>
+         concretizesB tc val st act l b ||
+           (match concretize tc val st act a with
+            | some (.elems b' _) => b' == b
+            | _ => false)
        | none => true)
 
 /-- The reference variables an event binds. -/
