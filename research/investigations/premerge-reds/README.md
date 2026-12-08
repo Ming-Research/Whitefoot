@@ -41,13 +41,14 @@ neither 7dd55a23e nor a32ce3f74.
 
 1. `.github/workflows/fast.yml`, job `proof`: takes `proof-check.sh` and `proof-summary.pl` from the checked commit
    when it has them, and from main only when it has none (a commit older than the scripts).
-2. `AGENTS.md`, Checks: a work that touches a path `proof.yml` reads names `static` and `proof` on its head after its
-   last merge of main.
+2. No repository rule. That a work names `static` and `proof` on its head after its last merge of main, and when the
+   full check starts them, is left to the engine's precheck item (see "Proposals for the engine"), not written into
+   `AGENTS.md`.
 
-Together they would have caught W490. They only shorten the window of the other four. A target of fewer than 5% real
-reds needs a check on the commit the full check will run, before the six full workflows start, which the engine does
-and this repository does not: every one of the five reds was visible on its checked commit (W490's only with change 1).
-See "Proposals for the engine".
+With change 1 the red of W490 shows in a named `proof`; who names it on which commit is the engine's item. Change 1
+does not touch the other four reds, which are windows between two works' merges: a target of fewer than 5% real reds
+needs a check on the commit the full check will run, before the six full workflows start, which the engine does and
+this repository does not. Every one of the five reds was visible on its checked commit (W490's only with change 1).
 
 ## Check of change 1
 
@@ -67,6 +68,8 @@ parts, and the second waits for the merge.
   `proof-probe`; that is the check that the job itself, not the step alone, runs the commit's script.
 
 ## Proposals for the engine (outside this repository)
+
+The architect opened an item in wf-agents for these, from this record.
 
 - Before starting the six full workflows, merge main into the branch, run `static` and `proof` through the fast
   workflow on that commit, and start the full workflows only when both pass; a red returns to the agent as a fix
