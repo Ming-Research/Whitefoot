@@ -34,4 +34,5 @@ import Fixtures.WindowVectors
 import Fixtures.RelationCounterexamples
 import Fixtures.OwnershipCounterexamples
 import Fixtures.LoweringWalks
+import Fixtures.InvariantCounterexamples
 import Fixtures.OpJudgmentCases
