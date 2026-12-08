@@ -30,8 +30,4 @@ backend::tests::deterministic_target::a_mid_stream_read_failure_stops_the_drain_
 backend::tests::cost_shape::the_output_batch_costs_one_host_write_per_full_batch	-	takes about 10 s on its own
 backend::tests::ranges::irregular_compute_matches_independent_sort_and_graph_oracles	-	takes about 10 s on its own
 receipt_coverage::every_accepted_analysis_is_taken_from_its_receipt_under_other_paths	-	takes about 40 s on its own
-programs::network::firn_answers_commands_naming_a_key_twice_as_redis_does	-	takes about 16 s on its own
-programs::network::firn_answers_config_and_echoes_client_bytes_as_redis_does	-	takes about 16 s on its own
-programs::network::firn_answers_connection_commands_as_redis_does	-	takes about 16 s on its own
-programs::network::firn_answers_string_commands_as_redis_does	-	takes about 15 s on its own
 programs::containers::indexed_memberships_match_the_model_and_release_every_owner_in_both_lowering_modes	-	takes about 12 s on its own
