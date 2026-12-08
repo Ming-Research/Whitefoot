@@ -14,6 +14,7 @@
 //! and a loop header keeps the entry value of a path no write in the loop
 //! may reach.
 
+use super::accesses::{AccessKind, Accessed};
 use super::compare::{Meet, Overlap, compare};
 use super::graph::Def;
 use super::rows::StorageRow;
@@ -26,7 +27,7 @@ use crate::ir::{
     IrRootKey, IrStep, IrType, IrValueId,
 };
 use crate::semantic::CheckedPlaceRoot;
-use crate::semantic::model::{CheckedEffectStep, CheckedMeasure, CheckedType, IntegerType};
+use crate::semantic::model::{CheckedMeasure, CheckedType, IntegerType};
 use crate::semantic::places::WindowPart;
 
 /// One step of a path before its subscripts are values of the state.
@@ -388,6 +389,14 @@ impl State<'_> {
 
     /// What `content`'s definition says of `path`.
     fn look(&mut self, content: IrValueId, path: &[Step]) -> Result<Looked, StateFailure> {
+        // A freed binder is one iteration's value, as a loop header's binder
+        // is, and not the value the entry binds [PAR-2].
+        if self.freed_binder == Some(content) {
+            return Ok(Looked::Value(self.values.intern(Node::Header {
+                content,
+                path: path.to_vec(),
+            })));
+        }
         let form = self.form;
         let root = self
             .graph
@@ -626,42 +635,22 @@ impl State<'_> {
             if !reference.written || !reference.roots.contains(&root) {
                 continue;
             }
-            let Some(targets) = self.path_targets(argument.value, &mut Vec::new())? else {
-                return Ok(None);
-            };
-            several |= targets.len() > 1;
             let entries = callee
                 .parameter_writes
                 .get(position)
                 .map_or(&[][..], Vec::as_slice);
-            let mut reached = false;
-            for (target, base) in &targets {
-                if *target != root {
-                    continue;
-                }
-                reached = true;
-                let mut paths = Vec::new();
-                if entries.is_empty() {
-                    paths.push(base.clone());
-                }
-                for entry in entries {
-                    let Some(steps) = substitute(call, &callee.parameter_declarations, entry) else {
-                        return Ok(None);
-                    };
-                    let mut full = base.clone();
-                    full.extend(steps);
-                    paths.push(full);
-                }
-                let start = self.root_named(*target)?;
-                for raw in paths {
-                    match self.convert(start, &raw, subscripts, previous)? {
-                        Some(written) => writes.push(written),
-                        None => return Ok(None),
-                    }
-                }
-            }
-            if !reached {
+            let Some(rows) = self.argument_rows(call, position, entries, Some(root), subscripts, previous)? else {
                 return Ok(None);
+            };
+            several |= rows.places > 1;
+            if rows.rows.is_empty() {
+                return Ok(None);
+            }
+            for (_, paths) in rows.rows {
+                match paths {
+                    Some(paths) => writes.extend(paths),
+                    None => return Ok(None),
+                }
             }
         }
         Ok((!writes.is_empty()).then_some((writes, several)))
@@ -946,6 +935,9 @@ impl State<'_> {
         Ok(writes)
     }
 
+    /// The write accesses of `root` in `header`'s loop [STATE-5], from each
+    /// instruction's accesses: `None` where one is not resolved, or where an
+    /// instruction gives the root a new content with no write access there.
     fn find_loop_writes(&mut self, header: usize, root: IrRootId) -> Result<Option<Vec<Path>>, StateFailure> {
         let form = self.form;
         let mut writes = Vec::new();
@@ -957,72 +949,25 @@ impl State<'_> {
                 if !instruction.new_contents().iter().any(|write| write.root == root) {
                     continue;
                 }
-                let point = Point::at(block, index)?;
-                match instruction {
-                    IrAnalysisInstruction::Write { place, .. } => {
-                        let Some(targets) = self.resolve_place(*place, point)? else {
-                            return Ok(None);
-                        };
-                        let mut reached = false;
-                        for (target, raw) in &targets {
-                            if *target != root {
-                                continue;
-                            }
+                let mut reached = false;
+                for access in self.accesses_with(Point::at(block, index)?, Subscripts::Unspecified)? {
+                    if access.kind != AccessKind::Write || !access.place.may_reach(root) {
+                        continue;
+                    }
+                    match access.place {
+                        Accessed::Path { path, .. } => {
+                            writes.push(path);
                             reached = true;
-                            let start = self.root_named(*target)?;
-                            match self.convert(start, raw, Subscripts::Unspecified, None)? {
-                                Some(path) => writes.push(path),
-                                None => return Ok(None),
-                            }
                         }
-                        if !reached {
-                            return Ok(None);
-                        }
+                        Accessed::Unresolved { .. } => return Ok(None),
                     }
-                    IrAnalysisInstruction::Call { call, .. } => {
-                        let found = if self.storage_row(call)?.is_some() {
-                            self.whole_targets(call, root)?
-                        } else {
-                            self.call_writes(call, root, Subscripts::Unspecified, None)?
-                                .map(|(paths, _)| paths)
-                        };
-                        match found {
-                            Some(paths) => writes.extend(paths),
-                            None => return Ok(None),
-                        }
-                    }
-                    _ => writes.push(Vec::new()),
+                }
+                if !reached {
+                    return Ok(None);
                 }
             }
         }
         Ok(Some(writes))
-    }
-
-    /// The whole place each written reference argument of a call names at
-    /// `root`, its subscripts unspecified.
-    fn whole_targets(&mut self, call: &IrAnalysisCall, root: IrRootId) -> Result<Option<Vec<Path>>, StateFailure> {
-        let mut writes = Vec::new();
-        for argument in &call.arguments {
-            let Some(reference) = &argument.reference else {
-                continue;
-            };
-            if !reference.written || !reference.roots.contains(&root) {
-                continue;
-            }
-            let Some(targets) = self.path_targets(argument.value, &mut Vec::new())? else {
-                return Ok(None);
-            };
-            for (target, raw) in &targets {
-                if *target == root {
-                    let start = self.root_named(*target)?;
-                    match self.convert(start, raw, Subscripts::Unspecified, None)? {
-                        Some(path) => writes.push(path),
-                        None => return Ok(None),
-                    }
-                }
-            }
-        }
-        Ok((!writes.is_empty()).then_some(writes))
     }
 
     /// The places a place may name at `point`.
@@ -1352,16 +1297,40 @@ impl State<'_> {
         }
     }
 
-    /// `then` where every condition holds, and `otherwise` elsewhere.
+    /// `then` where every condition holds, and `otherwise` elsewhere: where a
+    /// condition never holds, `otherwise`.
     pub(super) fn cond(&mut self, conditions: Vec<Condition>, then: ValueId, otherwise: ValueId) -> ValueId {
         if conditions.is_empty() || then == otherwise {
             return then;
+        }
+        if conditions.iter().any(|condition| self.never_holds(condition)) {
+            return otherwise;
         }
         self.values.intern(Node::Cond {
             conditions,
             then,
             otherwise,
         })
+    }
+
+    /// Whether `condition` holds in no state: two integer constants that
+    /// differ are equal.
+    fn never_holds(&self, condition: &Condition) -> bool {
+        let Condition::Equal(left, right) = condition else {
+            return false;
+        };
+        let constant = |value: ValueId| match self.values.node(value) {
+            Node::Operation { row, operands } if operands.is_empty() => match self.values.row_at(*row) {
+                Some(IrOperation::Constant(crate::IrConstant::Integer { ty, bits })) => Some((Some(*ty), i128::from(*bits))),
+                _ => None,
+            },
+            Node::Constant(value) => Some((None, *value)),
+            _ => None,
+        };
+        match (constant(*left), constant(*right)) {
+            (Some((left_type, left)), Some((right_type, right))) => left_type == right_type && left != right,
+            _ => false,
+        }
     }
 
     /// The value of the arm the join at `block` was reached by: the one value
@@ -1383,40 +1352,4 @@ impl State<'_> {
         self.graph
             .content_at(self.form, root, point.block.index(), point.index)
     }
-}
-
-/// A row's steps with the actual values of the callee's index parameters.
-fn substitute(
-    call: &IrAnalysisCall,
-    declarations: &[crate::DeclarationId],
-    steps: &[CheckedEffectStep],
-) -> Option<RawPath> {
-    let value = |declaration: crate::DeclarationId| {
-        declarations
-            .iter()
-            .position(|candidate| *candidate == declaration)
-            .and_then(|position| call.arguments.get(position))
-            .map(|argument| argument.value)
-    };
-    steps
-        .iter()
-        .map(|step| {
-            Some(match *step {
-                CheckedEffectStep::Field(field) => Raw::Ir(IrStep::Field(field)),
-                CheckedEffectStep::Deref => Raw::Ir(IrStep::Deref),
-                CheckedEffectStep::Payload { variant, field } => Raw::Ir(IrStep::Payload { variant, field }),
-                CheckedEffectStep::Index(declaration) => Raw::Ir(IrStep::Index {
-                    offset: value(declaration)?,
-                    target_domain: None,
-                }),
-                CheckedEffectStep::Page(declaration) => Raw::Ir(IrStep::Page(value(declaration)?)),
-                CheckedEffectStep::Range { start, end } => Raw::Ir(IrStep::Range {
-                    start: value(start)?,
-                    end: value(end)?,
-                }),
-                CheckedEffectStep::Part(part) => Raw::Part(part),
-                CheckedEffectStep::Measure(measure) => Raw::Ir(IrStep::Measure(measure)),
-            })
-        })
-        .collect()
 }

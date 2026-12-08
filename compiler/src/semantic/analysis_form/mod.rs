@@ -74,7 +74,8 @@ pub(crate) struct SourceNames<'a> {
 /// Builds `function`'s analysis phase and, in a build with debug assertions,
 /// checks it against the phase's invariants. The form is dropped here: until
 /// the analysis reads it, building and checking it is all this does, and,
-/// where a compiler test records, forming its state.
+/// where a compiler test records, forming its state and keeping it for the
+/// overlap permission.
 pub(crate) fn check_form(
     function: &CheckedFunction,
     inputs: &AnalysisInputs<'_>,
@@ -93,6 +94,8 @@ pub(crate) fn check_form(
     }
     #[cfg(test)]
     super::kernel::state::recording::observe(function, &form, inputs);
+    #[cfg(test)]
+    super::kernel::permission::recording::observe(function, &form);
     Ok(())
 }
 
