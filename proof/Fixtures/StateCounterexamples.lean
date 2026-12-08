@@ -131,22 +131,21 @@ end Order
 
 /-! ## SourceFactsHold: a content outside its type's range
 
-STATE-2's type row holds of a value of its type. `Covers` does not say that
-a root's content is a value of its version's type, and `ActTaken` asks of a
-read only that the value it makes has a content. A root of type `u8` whose
-place holds 300 is covered by its entry state; the read of it adds the fact
-that it is at most 255. The root's content fixes the valuation. -/
+STATE-2's type row holds of a value of its type. As first written, `Covers`
+did not say that a root's content is a value of its version's type, so a
+root of type `u8` whose place holds 300 was covered by its entry state, and
+the read of it added the fact that it is at most 255. `Covers` now asks
+that each root holds a value of its version's type, so the entry state does
+not cover that arrival, by the root's type. The root's content fixes the
+valuation. -/
 
 namespace IllTypedRead
 
 def st : Cx := stateAtEntry cx (sigOf [("b", u8, false)])
 def a : ArrivalAt cx := arriveCx [("b", .owned (.int 8 false 300))]
 def v : SValuation := val a [("entry b", .int 8 false 300)]
-def st' : Cx := st.perform (.read "x" "b" [])
 
-#guard covers st a v
-#guard st'.nodes.all fun n => st.has n.name || (contentIn (evalAll cx v st') n.name).isSome
-#guard factBad st' a v && !contentBad st' a v
+#guard (probs st a v).any (· == "the root b does not hold a value of its version's type")
 
 end IllTypedRead
 
@@ -447,23 +446,22 @@ end Binder
 
 /-! ## DerivationSound over `Models`: a frame with no root
 
-`Models` asks of a frame only that each root it has holds its version's
-content, so a frame with no root is one the state describes wherever any
-frame is. In it a relation over a name has no value. `DerivationSound` for
-`stateDerivation` therefore refuses every derivation that derives a
-relation over a name in a state with an arrival: here the stand-in
+As first written, `Models` asked of a frame only that each root it has holds
+its version's content, so a frame with no root was one the state describes
+wherever any frame is, and in it a relation over a name has no value.
+`DerivationSound` for `stateDerivation` then refused every derivation that
+derives a relation over a name in a state with an arrival: here the stand-in
 derivation, at the exit's view of `StateProbe.ExitView`, which derives the
-postcondition `result > x` as the rule asks. `LocalInvariantHolds`,
-`HeaderCoversEveryIteration`, `ExitDerivedGivesReturn` and
-`StepStaysCovered` take that premise, so they say nothing of a program
-whose invariants or postconditions read a name. -/
+postcondition `result > x` as the rule asks. `Models` now asks that the
+frame's roots are the names the state reads, so the view does not describe
+the bare frame. -/
 
 namespace BareFrame
 
 def view : St := exitView ExitView.fSig ExitView.atExit "ret"
 def bare : RelFrame stSetting.toRelSetting := { ExitView.retFrame with roots := [] }
 
-#guard (modelsProblems view bare ExitView.v).isEmpty
+#guard !(modelsProblems view bare ExitView.v).isEmpty
 #guard derives (exitState ExitView.fSig ExitView.atExit "ret" ExitView.owed) ExitView.owed
 #guard !decideStated stSetting.toRelSetting bare ExitView.post
 
@@ -489,23 +487,20 @@ end CarriedLaw
 
 /-! ## A reference read after a join, and a call through it
 
-The read of a version along a path is a part of an owned content, so the
-read of a joined reference root, `vr` of `StateProbe.S2`, has no content at
-the arrival the state covers. `ActTaken` asks that each value a read makes
-has one, so no symbolic run reads that reference, and `ReturnArgs` asks the
-same of a call's reference argument. A call through it adds its callee's
-postcondition over the referent as a relation over the callee's parameter
-`p`, which the caller's state has no value of: the fact has no truth value
-in any frame of the state. -/
+As first written, the read of a version along a path was a part of an owned
+content, so the read of a joined reference root, `vr` of `StateProbe.S2`, had
+no content at the arrival the state covers, and a call through it added its
+callee's postcondition over the referent as a relation over the callee's
+parameter `p`, which the caller's state has no value of. The read of a
+version along no path is now the version's content, a reference included,
+and a clause one of whose reads has no value in the state adds no fact: the
+referent of a reference of two paths is no one value. -/
 
 namespace JoinedReferent
 
 def before : St := S2.joined.applyAll [.read "vr" "r" []]
 def bump : CallInfo stSetting := { Bump.bumpInfo with refs := [("p", "vr")] }
 def after : St := callContinuation stSetting before bump
-def vAfter : SValuation :=
-  witness S2.aE [("entry x", u 5), ("entry y", u 9)]
-    [("call bump write 0#0", o 7), ("call bump write 0#1", o 1), ("br", o 0)]
 
 /-- The arrival on the edge e before the write: `s.lo` is still 1. -/
 def aB : ArrivalAt stSetting :=
@@ -514,12 +509,9 @@ def aB : ArrivalAt stSetting :=
 def vB : SValuation := witness aB [("entry x", u 5), ("entry y", u 9)]
 
 #guard covered before aB vB
-#guard before.has "vr" && (contentIn (evalAll stSetting vB before) "vr").isNone
+#guard before.has "vr" && (contentIn (evalAll stSetting vB before) "vr").isSome
 #guard (before.targetsOf before.nodes.length "vr").length == 2 && (before.singleTarget "vr").isNone
-#guard after.facts.any fun f =>
-  f.id == "call bump postcondition 0" && f.stated.names.contains "p" && !after.has "p" &&
-    !decideStated stSetting.toRelSetting
-      (frameOf stSetting after (evalAll stSetting vAfter after) S2.aE.entry S2.aE.store S2.aE.history) f.stated
+#guard !(after.facts.any fun f => f.stated.names.contains "p")
 
 end JoinedReferent
 
@@ -569,9 +561,9 @@ def probsI (st : CxI) : List String := (checkCovers cxI st a v (fun _ => "")).pr
 
 #guard (probsI fork).isEmpty
 #guard joined.has "n" && (contentIn (evalAll cxI v joined) "n").isNone
-#guard joined.facts.any fun f => f.source == .join && f.cond.isEmpty && f.stated.names.contains "n"
-#guard !(probsI joined).isEmpty
-#guard (probsI joined).all (·.startsWith "the fact J bound")
+#guard !(joined.facts.any fun f => f.source == .join && f.stated.names.contains "n")
+#guard joined.facts.any fun f => f.source == .join
+#guard (probsI joined).isEmpty
 
 end UntakenValue
 
@@ -836,7 +828,8 @@ def frame : RelFrame cx.toRelSetting :=
 
 -- `PostconditionsAtReturn`: the returned value does not hold the route's variant.
 #guard evalRel cx.toRelSetting frame (.isV (n "result") false "Branch") == some false
-#guard factBad after a (val a [] [("c", .owned (jump 4))])
+-- The valuation that gives the result the value the call returned covers the arrival.
+#guard covers after a (val a [] [("c", .owned (jump 4))])
 #guard covers after a (val a [] [("c", .owned (branch 4 6))])
 
 end RoutedElsewhere
@@ -874,8 +867,8 @@ def boundOf (st : CxI) (x : String) : Option Int :=
     | _, _ => none
 
 #guard joined.rootVer "x" == some "J x" && joined.has "J x value"
-#guard boundOf joined "J x value" == some 18446744073709551615
-#guard !IntervalTheory.derives cxI joined (.holds .localInvariant 0 (.rel (.cmp .le (n "x") (lit 7))) none)
+#guard boundOf joined "J x value" == some 7
+#guard IntervalTheory.derives cxI joined (.holds .localInvariant 0 (.rel (.cmp .le (n "x") (lit 7))) none)
 
 end LiteralBound
 
@@ -914,8 +907,8 @@ def measures (st : CxI) : List String :=
 
 #guard joined.rootVer "xs" == some "J xs"
 #guard (measures two).contains "lenA" && (measures three).contains "lenB"
-#guard (measures joined).all fun m => m == "lenA" || m == "lenB"
-#guard joined.facts.all (·.source != .join)
+#guard (measures joined).contains "J xs value.len"
+#guard joined.facts.any fun f => f.source == .join && f.stated.names.contains "J xs value.len"
 
 end MeasurePlace
 
@@ -948,8 +941,8 @@ def joined : CxI := join cxI neverI "J" base [two, three]
 #guard joined.rootVer "rows" == some "J rows"
 #guard two.has "rowA" && three.has "rowB"
 #guard (measures two).contains "lenA" && (measures three).contains "lenB"
-#guard (measures joined).all fun m => m == "lenA" || m == "lenB"
-#guard joined.facts.all (·.source != .join)
+#guard (measures joined).contains "J rows[zero] value.len"
+#guard joined.facts.any fun f => f.source == .join && f.stated.names.contains "J rows[zero] value.len"
 
 end MeasureOfPart
 
@@ -1004,9 +997,20 @@ def boundOfSum (st : CxI) (x y : String) : Option (Int × Bool) :=
 -- The second input reads the measure of the array it wrote, the first none.
 #guard (measures reset).contains "lenB" && (measures shrink).all (· == "len0")
 #guard joined.rootVer "xs" == some "J xs" && joined.rootVer "i" == some "J i" && joined.has "J i value"
--- No value is made for the joined measure.
+-- No value is made for the joined measure, no bound names the length at the
+-- fork, and the join still bounds the joined `i` alone.
 #guard (measures joined).all fun m => m == "len0" || m == "lenB"
-#guard boundOfSum joined "J i value" "len0" == some (10, true)
+#guard !(joined.facts.any fun f => f.source == .join && f.stated.names.contains "len0")
+#guard joined.facts.any fun f => f.source == .join && f.stated.names == ["J i value"]
+
+/-- The first input with the `len` of the array it wrote read too: every
+input reads the measure, so it is a place with a joined value. -/
+def shrinkRead : CxI := shrink.applyAll [.measure "lenA" "A" "len"]
+def joinedRead : CxI := join cxI neverI "J" base [shrinkRead, reset]
+
+#guard (measures joinedRead).contains "J xs value.len"
+#guard joinedRead.facts.any fun f =>
+  f.source == .join && f.stated.names.contains "J xs value.len" && f.stated.names.contains "J i value"
 
 end PartlyReadMeasure
 
