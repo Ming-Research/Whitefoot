@@ -120,7 +120,7 @@ def rangeRead (offset : String) : Except String Int :=
     "];\n  return byte;\n}\n"
   match judgeRecord .source (bytesOf src) with
   | .derived t _ =>
-    let act : ActId := (0, 0)
+    let act : ActId := ([], 0)
     let a := Place.binding act "a"
     let elems := Owned.agg false 0 (.full (.int 8 false 10) (.full (.int 8 false 20) (.full (.int 8 false 30) .nil)))
     let store := ((({} : Store).beginActivation act).setRoot (.binding act "a") (some (.owned elems))).setRoot
