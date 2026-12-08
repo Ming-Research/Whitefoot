@@ -96,7 +96,6 @@ def frameRecordsAt (c : Script) (env : Env) (m : Machine Pt) : Bool :=
   (stepsFrom c env m).all fun (s, m') =>
     let evs := stepEvents m m'
     ((m.strands ++ m'.strands).map (·.id)).all (fun t =>
-      t == s ||
         (match m.strand? t, m'.strand? t with
          | some x, some y => Probe.Determinism.strandSame x y
          | none, none => true
@@ -314,7 +313,7 @@ def sequenceAt (c : Script) (u : Env) (m : Machine Pt) : Bool :=
         match stepBy c u m₁' a with
         | some m₂' =>
           labelAlikeB (stepLabelOf m m₁' b) (stepLabelOf m₁ m₂ b) && labelAlikeB (stepLabelOf m₁' m₂' a) (stepLabelOf m m₁ a) &&
-            alikeB m₂ m₂'
+            alikeB m₂ m₂' && m₂.trace.toList == m₂'.trace.toList
         | none => false
       | none => false
 
@@ -477,7 +476,7 @@ def admitsTo (m : Machine Pt) (h : List Event) : List (StrandId × EvKind) → B
 keeps `env`'s outcomes, inputs and trusted base by construction. -/
 def reorderingB (m : Machine Pt) (env env' : Env) : Bool :=
   let ok := exchangeableB m
-  swapsTo ok env.inputs.hostOrder env'.inputs.hostOrder &&
+  env.inputs.hostOrder == env'.inputs.hostOrder &&
     swapsTo ok env.inputs.sharedOrder env'.inputs.sharedOrder &&
     swapsTo ok env.inputs.firstEnd env'.inputs.firstEnd &&
     (m.objects.map (·.1)).all fun o => swapsTo ok (env.inputs.handleEndOrder o) (env'.inputs.handleEndOrder o)
