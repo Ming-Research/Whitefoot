@@ -73,7 +73,7 @@ value mode, or the bounds obligation with its disposition. -/
 inductive SubscriptFailure where
   | noSubscript (base : Ty)
   | runSelectorUse
-  | offset (expected : List Ty)
+  | offset (expected : Ty)
   | bounds (d : Disposition)
   deriving Repr
 

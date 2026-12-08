@@ -101,20 +101,15 @@ def tM (x m : String) : Term := .measure (.name x) m
 /-- `x < y`. -/
 def rLt (x y : Term) : Rel := .cmp .lt x y
 
-/-- Each cap and, for a ring, each head unchanged: `ring` is the shape of the
-windows the pairs name, so a row over windows of two shapes gives each its
-own. -/
+/-- Each cap and, for a ring, each head unchanged. -/
 def keptFacts (ring : Bool) (pairs : List (String × String)) : List Rel :=
   pairs.flatMap fun (x, x') =>
     rEq (tM x' "cap") (tM x "cap") :: (if ring then [rEq (tM x' "head") (tM x "head")] else [])
 
-/-- Whether a window type's shape is a ring. -/
-def isRingTy (t : Ty) : Bool := ((shapeOf t).map Shape.isRing).getD false
-
 /-- Whether the shape of the first operand type is a ring. -/
 def firstIsRing (tys : List Ty) : Bool :=
-  match tys.head? with
-  | some t => isRingTy t
+  match tys.head?.bind shapeOf with
+  | some s => s.isRing
   | none => false
 
 /-- Whether a window operand type has one of a row's shapes, with element
@@ -298,9 +293,9 @@ def winAppend : WindowRow where
       else none
     | _, _ => none
   facts tys :=
-    let ringAt := fun (i : Nat) => ((tys[i]?).map isRingTy).getD false
+    let ring := tys.any fun t => ((shapeOf t).map Shape.isRing).getD false
     [rEq (tM "dst'" "len") (.add (tM "dst" "len") (tM "src" "len")), rEq (tM "src'" "len") (tK 0)] ++
-      keptFacts (ringAt 0) [("dst", "dst'")] ++ keptFacts (ringAt 1) [("src", "src'")]
+      keptFacts ring [("dst", "dst'"), ("src", "src'")]
 
 -- spec TABLE.operation 77ab120b0c8b5ae2
 -- spec OP-10 45d5a3491381bf4a
@@ -336,10 +331,10 @@ def winSplitOff : WindowRow where
       else none
     | _, _ => none
   facts tys :=
-    let ringAt := fun (i : Nat) => ((tys[i]?).map isRingTy).getD false
+    let ring := tys.any fun t => ((shapeOf t).map Shape.isRing).getD false
     [rEq (tM "src'" "len") (.name "i"),
      rEq (tM "dst'" "len") (.sub (.add (tM "dst" "len") (tM "src" "len")) (.name "i"))] ++
-      keptFacts (ringAt 0) [("src", "src'")] ++ keptFacts (ringAt 2) [("dst", "dst'")]
+      keptFacts ring [("src", "src'"), ("dst", "dst'")]
 
 /-- Growth of a cell's window content to capacity c: the same elements in
 storage of capacity c, relocated once, with its head at zero. -/

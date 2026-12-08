@@ -111,26 +111,14 @@ def opRowType (inv : Inventory) (ctx : List Bound) (r : String) (targs tys : Lis
   | some (.op o) => (o.select? inv ctx targs tys).map (·.2)
   | _ => none
 
--- spec OP-17 7f72a885b5ed60d0
-/-- Whether a family's Domain is always at its written type arguments, under
-the bounds of the type parameters in scope: the Domain of the row they
-select, and for a conversion whose endpoints include a type parameter, always
-exactly when it is always at every pair the parameters' bounds admit. -/
-def Op.totalAt (ctx : List Bound) (o : Op) (targs : List Ty) : Bool :=
-  match o, targs with
-  | .cvt, [ts, td] =>
-    let ps := convPairs ctx ts td
-    !ps.isEmpty && ps.all fun (s, d) => cvtAlways s d
-  | _, _ =>
-    match o.rows.find? (·.selects ctx o targs) with
+/-- `RelSetting.rowTotal`: whether the Domain of the row the type arguments
+select is always. -/
+def opRowTotal (r : String) (targs : List Ty) : Bool :=
+  match OpFamily.ofSpelling? r with
+  | some (.op o) =>
+    match o.rows.find? (·.selects [] o targs) with
     | some row => row.always o targs
     | none => false
-
-/-- `RelSetting.rowTotal`: whether the Domain of the row the type arguments
-select is always, under the bounds of the type parameters in scope. -/
-def opRowTotal (ctx : List Bound) (r : String) (targs : List Ty) : Bool :=
-  match OpFamily.ofSpelling? r with
-  | some (.op o) => o.totalAt ctx targs
   | _ => false
 
 /-- `RelSetting.rowQuery`: whether a spelling names a domain query. -/
