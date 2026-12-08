@@ -1074,10 +1074,10 @@ def bodyTy (cx0 : TCtx) : TM TCtx := do
       if isConstruction then emit .semantic (condRej "TYPE-5" 7 c.site [c.callee.text])
     | .ret es => for e in es do discard <| exprTy cx pt e
     | .give e =>
-      let m ← exprTy cx pt e
       -- the value initializer it delivers to: the innermost whose block holds it
       match (pending.filter fun (b, _, _) => b.isPrefixOf s.scope).getLast? with
       | some (_, x, xpt) =>
+        let m ← exprTy cx xpt e
         if (cx.locals.lookup (x, xpt)).isNone then
           match m with
           | some mt => cx := { cx with locals := cx.locals ++ [((x, xpt), { mt })] }
