@@ -2371,7 +2371,7 @@ fn sink(value: Box<u64>) -> result: u64 pure {
   return 1_u64;
 }
 
-fn settle(small: &Shared<u8>, wide: &Shared<u64>, flag: Bool) -> result: u64 reads(small, wide) waits {
+fn settle(small: &Shared<u8>, wide: &Shared<u64>, flag: Bool) -> result: u64 reads(small), reads(wide) waits {
   let first = box_new::<u64>(value: 5_u64);
   let second = box_new::<u64>(value: 6_u64);
   let parts = Parts(first: move first, second: move second);
