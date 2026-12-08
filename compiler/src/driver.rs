@@ -777,7 +777,7 @@ pub fn compile_with_overlap(
     limits: CompilerLimits,
     overlap: crate::OverlapLowering,
 ) -> Result<LlvmModule, CompilationFailure> {
-    compile_reporting(inputs, limits, overlap).map(|reported| reported.module)
+    compile_reporting(inputs, limits, overlap, false).map(|reported| reported.module)
 }
 
 /// [`check`] reusing and recording proof receipts in `cache` [MOD-8]: a
@@ -866,7 +866,7 @@ pub fn compile_with_permission_ledger(
     limits: CompilerLimits,
     overlap: crate::OverlapLowering,
 ) -> Result<(LlvmModule, Vec<String>), CompilationFailure> {
-    compile_reporting(inputs, limits, overlap).map(|reported| (reported.module, reported.ledger))
+    compile_reporting(inputs, limits, overlap, false).map(|reported| (reported.module, reported.ledger))
 }
 
 /// What one module program invocation runs [MOD-9, PROG-3].
@@ -2786,6 +2786,7 @@ fn entry_selection<'graph>(
                 public: true,
                 written: entry.written(),
                 fragments: false,
+                report_comparison: false,
             }
         }
         ModuleEntry::Function { module, function } => Selection {
@@ -2797,6 +2798,7 @@ fn entry_selection<'graph>(
             public: false,
             written: None,
             fragments: false,
+            report_comparison: false,
         },
     })
 }
@@ -2871,12 +2873,15 @@ pub fn build_module_entry_for_emission(
     cache: Option<&BuildCache>,
     fragments: bool,
 ) -> Result<(LlvmModule, Vec<String>, bool), CompilationFailure> {
-    build_module_entry_reporting(graph, inputs, entry, limits, overlap, cache, fragments)
+    build_module_entry_reporting(graph, inputs, entry, limits, overlap, cache, fragments, false)
         .map(|(reported, reused)| (reported.module, reported.ledger, reused))
 }
 
 /// [`build_module_entry_for_emission`] with everything the build reported;
-/// a reused module reports nothing.
+/// a reused module reports nothing. With `report_comparison`, the build
+/// reports how the rewrites compare with the lowering where they disagree
+/// instead of stopping there.
+#[allow(clippy::too_many_arguments)]
 fn build_module_entry_reporting(
     graph: &crate::ModuleGraph,
     inputs: &[SourceInput<'_>],
@@ -2885,6 +2890,7 @@ fn build_module_entry_reporting(
     overlap: crate::OverlapLowering,
     cache: Option<&BuildCache>,
     fragments: bool,
+    report_comparison: bool,
 ) -> Result<(Reported, bool), CompilationFailure> {
     let reused = |module| Reported {
         module,
@@ -2895,6 +2901,7 @@ fn build_module_entry_reporting(
     let inputs = &with_library_records(graph, inputs);
     let mut selection = entry_selection(graph, entry)?;
     selection.fragments = fragments;
+    selection.report_comparison = report_comparison;
     let (modules, selected) = composition_inputs(graph, inputs, selection.module);
     crate::toolchain::prepare_toolchain().map_err(CompilationFailure::toolchain)?;
     let material = entry_module_material(
@@ -3019,6 +3026,12 @@ fn entry_module_slot(
     slot
 }
 
+/// The first function the rewrites from the analysis phase do not give as
+/// the lowering does, with the place the two first differ, or the failure
+/// that stopped its rewrite (#526).
+#[derive(Debug)]
+struct RewriteDisagreement(String);
+
 /// One compilation's module and the developer-channel text it produced.
 struct Reported {
     module: LlvmModule,
@@ -3034,11 +3047,14 @@ struct Reported {
 
 /// The one compilation path, returning the module and the developer-channel
 /// permission ledger it produced. Every public entry point above is a
-/// projection of this function; there is no second pipeline.
+/// projection of this function; there is no second pipeline. With
+/// `report_comparison`, it reports how the rewrites compare with the
+/// lowering where they disagree instead of stopping there.
 fn compile_reporting(
     inputs: &[SourceInput<'_>],
     limits: CompilerLimits,
     overlap: crate::OverlapLowering,
+    report_comparison: bool,
 ) -> Result<Reported, CompilationFailure> {
     compile_selected(
         inputs,
@@ -3052,6 +3068,7 @@ fn compile_reporting(
             public: false,
             written: None,
             fragments: false,
+            report_comparison,
         },
         FrontEnd::Active(None),
     )
@@ -3070,6 +3087,10 @@ struct Selection<'a> {
     written: Option<&'a Place>,
     /// A fragment link must retain enum layouts independent of other bodies.
     fragments: bool,
+    /// The build reports how the rewrites from the analysis phase compare
+    /// with the lowering where they disagree, instead of stopping there
+    /// (#526).
+    report_comparison: bool,
 }
 
 impl<'a> Selection<'a> {
@@ -3643,6 +3664,7 @@ fn lower_selected(
             public: false,
             written: selection.written,
             fragments: selection.fragments,
+            report_comparison: selection.report_comparison,
         };
         match compile_selected(
             &with_caller,
@@ -3679,6 +3701,18 @@ fn lower_selected(
     let comparison = rewritten
         .map(|rewritten| crate::LoweringComparison::of(rewritten, &ir))
         .unwrap_or_default();
+    // A function the rewrites do not give as the lowering does, or do not
+    // give at all, is an internal lowering failure, named with the place
+    // the two first differ.
+    if !selection.report_comparison
+        && let Some(disagreement) = comparison.disagreement
+    {
+        return Err(CompilationFailure::new(
+            CompilationStage::Lowering,
+            CompilationFailureKind::Lowering,
+            RewriteDisagreement(disagreement),
+        ));
+    }
     // What this lowering did with each permission it was given, appended after
     // the judgment's own lines. The judgment reports the same verdicts with or
     // without `--par`; these lines report an actualization, which only a

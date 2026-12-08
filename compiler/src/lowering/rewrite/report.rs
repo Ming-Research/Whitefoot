@@ -14,6 +14,10 @@ pub(crate) struct LoweringComparison {
     /// A line for the program's own tables when they differ, one line for
     /// each function by position, and a last line of totals.
     pub(crate) lines: Vec<String>,
+    /// The first line that reports a difference or a function not
+    /// rewritten, which a build that does not report the comparison stops
+    /// at.
+    pub(crate) disagreement: Option<String>,
 }
 
 impl LoweringComparison {
@@ -23,21 +27,30 @@ impl LoweringComparison {
         let rewritten = match rewritten {
             Ok(rewritten) => rewritten,
             Err(failure) => {
+                let line = format!("program: not rewritten: {failure:?}");
                 return Self {
-                    lines: vec![format!("program: not rewritten: {failure:?}")],
+                    disagreement: Some(line.clone()),
+                    lines: vec![line],
                 };
             }
         };
         let comparison = compare_programs(lowered, &rewritten.program);
         let inherited: HashMap<usize, usize> = rewritten.inherited.iter().copied().collect();
         let mut lines = Vec::with_capacity(comparison.functions.len() + 2);
+        let mut disagreement = None;
         if let Some(difference) = &comparison.program {
-            lines.push(format!("program: failed: {difference}"));
+            let line = format!("program: failed: {difference}");
+            disagreement = Some(line.clone());
+            lines.push(line);
         }
         let (mut equal, mut normalized, mut failed, mut unported) =
             (0_usize, 0_usize, 0_usize, 0_usize);
         let mut needed = BTreeMap::<IrNormalization, usize>::new();
         for (position, (name, result)) in comparison.functions.iter().enumerate() {
+            let agrees = matches!(
+                (inherited.get(&position), result),
+                (None, IrFunctionComparison::Equal | IrFunctionComparison::EqualUnder(_))
+            );
             lines.push(match (inherited.get(&position), result) {
                 (Some(&stop), _) => {
                     unported += 1;
@@ -64,6 +77,9 @@ impl LoweringComparison {
                     format!("{name}: failed: {difference}")
                 }
             });
+            if !agrees && disagreement.is_none() {
+                disagreement = lines.last().cloned();
+            }
         }
         lines.push(format!(
             "totals: {} functions, {equal} equal, {normalized} equal under normalizations {needed:?}, {failed} failed, {unported} not rewritten{}",
@@ -74,6 +90,6 @@ impl LoweringComparison {
                 ""
             }
         ));
-        Self { lines }
+        Self { lines, disagreement }
     }
 }

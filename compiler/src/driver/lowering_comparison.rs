@@ -20,7 +20,7 @@ pub fn compile_with_lowering_comparison(
     limits: CompilerLimits,
     overlap: crate::OverlapLowering,
 ) -> Result<(LlvmModule, Vec<String>), CompilationFailure> {
-    compile_reporting(inputs, limits, overlap)
+    compile_reporting(inputs, limits, overlap, true)
         .map(|reported| (reported.module, reported.comparison))
 }
 
@@ -38,6 +38,6 @@ pub fn build_module_entry_with_lowering_comparison(
     limits: CompilerLimits,
     overlap: crate::OverlapLowering,
 ) -> Result<(LlvmModule, Vec<String>), CompilationFailure> {
-    build_module_entry_reporting(graph, inputs, entry, limits, overlap, None, false)
+    build_module_entry_reporting(graph, inputs, entry, limits, overlap, None, false, true)
         .map(|(reported, _)| (reported.module, reported.comparison))
 }
