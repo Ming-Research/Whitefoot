@@ -11,6 +11,7 @@
 //! Domain columns and the meaning of each fact form [OP-17]; no fact the
 //! compiler publishes is read as an expected value.
 
+use std::cmp::Ordering;
 use std::collections::HashMap;
 
 use super::super::branches::truth;
@@ -143,8 +144,8 @@ fn row_value(operation: IrIntegerOperation, ty: IntegerType, args: &[i128]) -> O
         Op::DivideExact | Op::RemainderExact => return None,
         Op::NegateExact => Integer(-a),
         Op::AbsoluteExact => Integer(a.abs()),
-        Op::ShiftLeftExact if b <= i128::from(k) - 1 => Integer(shift_left(a, u32::try_from(b).ok()?)),
-        Op::ShiftRightExact if b <= i128::from(k) - 1 => Integer(a >> b),
+        Op::ShiftLeftExact if b < i128::from(k) => Integer(shift_left(a, u32::try_from(b).ok()?)),
+        Op::ShiftRightExact if b < i128::from(k) => Integer(a >> b),
         Op::ShiftLeftExact | Op::ShiftRightExact => return None,
         Op::AddWrap => Integer(wrap(ty, a + b)),
         Op::SubtractWrap => Integer(wrap(ty, a - b)),
@@ -189,7 +190,7 @@ fn row_value(operation: IrIntegerOperation, ty: IntegerType, args: &[i128]) -> O
         Op::MultiplyDefined => Bool(product.is_some_and(in_range)),
         Op::DivideDefined | Op::RemainderDefined => Bool(divides),
         Op::NegateDefined | Op::AbsoluteDefined => Bool(a != m),
-        Op::ShiftLeftDefined | Op::ShiftRightDefined => Bool(b <= i128::from(k) - 1),
+        Op::ShiftLeftDefined | Op::ShiftRightDefined => Bool(b < i128::from(k)),
         Op::AddChecked
         | Op::SubtractChecked
         | Op::MultiplyChecked
@@ -210,6 +211,69 @@ fn integer_type(state: &State<'_>, ty: IrType) -> Result<IntegerType, String> {
     match state.checked(ty) {
         Some(CheckedType::Integer(ty)) => Ok(ty),
         other => Err(format!("{ty:?} is no integer type: {other:?}")),
+    }
+}
+
+/// A 256-bit two's complement integer, `high * 2^128 + low`, so that a sum
+/// of products of i128 values is computed exactly.
+#[derive(Clone, Copy, Debug)]
+struct Wide {
+    high: i128,
+    low: u128,
+}
+
+impl Wide {
+    fn from(x: i128) -> Self {
+        Self {
+            high: if x < 0 { -1 } else { 0 },
+            low: x as u128,
+        }
+    }
+
+    fn add(self, other: Self) -> Self {
+        let (low, carry) = self.low.overflowing_add(other.low);
+        Self {
+            high: self.high.wrapping_add(other.high).wrapping_add(i128::from(carry)),
+            low,
+        }
+    }
+
+    /// `a * b`, by 64-bit limbs of the magnitudes.
+    fn product(a: i128, b: i128) -> Self {
+        const LIMB: u128 = u64::MAX as u128;
+        let (x, y) = (a.unsigned_abs(), b.unsigned_abs());
+        let (x1, x0, y1, y0) = (x >> 64, x & LIMB, y >> 64, y & LIMB);
+        let (p00, p01, p10, p11) = (x0 * y0, x0 * y1, x1 * y0, x1 * y1);
+        let middle = (p00 >> 64) + (p01 & LIMB) + (p10 & LIMB);
+        let low = (p00 & LIMB) | (middle << 64);
+        let high = p11 + (p01 >> 64) + (p10 >> 64) + (middle >> 64);
+        let magnitude = Self { high: high as i128, low };
+        if (a < 0) != (b < 0) {
+            let (low, carry) = (!magnitude.low).overflowing_add(1);
+            Self {
+                high: (!magnitude.high).wrapping_add(i128::from(carry)),
+                low,
+            }
+        } else {
+            magnitude
+        }
+    }
+
+    fn sign(self) -> Ordering {
+        match self.high.cmp(&0) {
+            Ordering::Equal if self.low == 0 => Ordering::Equal,
+            Ordering::Equal => Ordering::Greater,
+            other => other,
+        }
+    }
+
+    fn narrow(self) -> Result<i128, String> {
+        let value = self.low as i128;
+        if self.high == if value < 0 { -1 } else { 0 } {
+            Ok(value)
+        } else {
+            Err("a domain operand leaves i128".to_owned())
+        }
     }
 }
 
@@ -277,12 +341,9 @@ impl At<'_, '_> {
     }
 
     /// `Σ c * v + constant`, over mathematical integers.
-    fn sum(&self, terms: &[(ValueId, i128)], constant: i128) -> Result<i128, String> {
-        terms.iter().try_fold(constant, |total, (value, coefficient)| {
-            coefficient
-                .checked_mul(self.integer(*value)?)
-                .and_then(|term| total.checked_add(term))
-                .ok_or_else(|| "a sum leaves i128".to_owned())
+    fn sum(&self, terms: &[(ValueId, i128)], constant: i128) -> Result<Wide, String> {
+        terms.iter().try_fold(Wide::from(constant), |total, (value, coefficient)| {
+            Ok(total.add(Wide::product(*coefficient, self.integer(*value)?)))
         })
     }
 
@@ -293,9 +354,9 @@ impl At<'_, '_> {
             Relation::Atom(Atom::Compare(atom)) => {
                 let total = self.sum(atom.terms(), atom.constant())?;
                 match atom.op() {
-                    CompareOp::Eq => total == 0,
-                    CompareOp::Ne => total != 0,
-                    CompareOp::Le => total <= 0,
+                    CompareOp::Eq => total.sign() == Ordering::Equal,
+                    CompareOp::Ne => total.sign() != Ordering::Equal,
+                    CompareOp::Le => total.sign() != Ordering::Greater,
                 }
             }
             Relation::Atom(Atom::Domain(atom)) => {
@@ -312,7 +373,7 @@ impl At<'_, '_> {
                 let args = atom
                     .operands
                     .iter()
-                    .map(|operand| self.sum(&operand.terms, operand.constant))
+                    .map(|operand| self.sum(&operand.terms, operand.constant)?.narrow())
                     .collect::<Result<Vec<_>, _>>()?;
                 match row_value(operation, *ty, &args) {
                     Some(Concrete::Bool(holds)) => holds == atom.positive,
@@ -325,7 +386,7 @@ impl At<'_, '_> {
         })
     }
 
-    fn family_sum(&self, sum: &FamilySum, j: i128) -> Result<i128, String> {
+    fn family_sum(&self, sum: &FamilySum, j: i128) -> Result<Wide, String> {
         let terms = sum
             .terms
             .iter()
@@ -348,7 +409,7 @@ impl At<'_, '_> {
                     js.extend([named - 1, named, named + 1].into_iter().filter(|j| *j >= 0));
                 }
                 for j in js {
-                    if self.family_sum(when, j)? <= 0 && self.family_sum(then, j)? > 0 {
+                    if self.family_sum(when, j)?.sign() != Ordering::Greater && self.family_sum(then, j)?.sign() == Ordering::Greater {
                         return Ok(false);
                     }
                 }
