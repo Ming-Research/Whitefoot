@@ -363,57 +363,58 @@ fn a_fact_the_body_may_change_is_not_kept_past_the_change() {
                 "  let total = 0_u64;\n  for @count (k in 0_u64..n) {\n    set total = total +wrap 1_u64;\n  }\n  at_most_u(value: total, limit: 0_u64);\n",
             ),
         ),
-        // The element is 9 at the call.
+        // The field is 9 at the call. A clause names a field of a
+        // referent, and no element value [ENT-2].
         (
-            "an-element-written-before-a-call",
-            "fn small(values: &Array<u8, 2>, index: u64) -> result: unit reads(values) contract {
-  requires index < values^.len;
-  requires values^[index] <= 5_u8;
+            "a-field-written-before-a-call",
+            "struct Cell {
+  count: u64;
+}
+
+fn small(cell: &Cell) -> result: unit reads(cell) contract {
+  requires cell^.count <= 5_u64;
 } {
   return unit;
 }
 
-fn probe(values: &Array<u8, 2>, index: u64) -> result: unit writes(values) contract {
-  requires index < values^.len;
-  requires values^[index] <= 5_u8;
+fn probe(cell: &Cell) -> result: unit writes(cell) contract {
+  requires cell^.count <= 5_u64;
 } {
-  set values^[index] = 9_u8;
-  small(values: values, index: index);
+  set cell^.count = 9_u64;
+  small(cell: cell);
   return unit;
 }
 "
             .to_owned(),
         ),
-        // `fill` writes 9 into element `other`, which its postcondition does
-        // not bound.
+        // `fill` writes 9 into `second`, which its postcondition does not
+        // bound.
         (
-            "an-element-a-callee-writes",
-            "fn fill(values: &Array<u8, 2>, index: u64, other: u64) -> result: unit writes(values) contract {
-  requires index < values^.len;
-  requires other < values^.len;
-  requires index != other;
-  ensures values^[index] <= 5_u8;
+            "a-field-a-callee-writes",
+            "struct Pair {
+  first: u64;
+  second: u64;
+}
+
+fn fill(pair: &Pair) -> result: unit writes(pair) contract {
+  ensures pair^.first <= 5_u64;
 } {
-  set values^[index] = 1_u8;
-  set values^[other] = 9_u8;
+  set pair^.first = 1_u64;
+  set pair^.second = 9_u64;
   return unit;
 }
 
-fn small(values: &Array<u8, 2>, index: u64) -> result: unit reads(values) contract {
-  requires index < values^.len;
-  requires values^[index] <= 5_u8;
+fn small(pair: &Pair) -> result: unit reads(pair) contract {
+  requires pair^.second <= 5_u64;
 } {
   return unit;
 }
 
-fn probe(values: &Array<u8, 2>, index: u64, other: u64) -> result: unit writes(values) contract {
-  requires index < values^.len;
-  requires other < values^.len;
-  requires index != other;
-  requires values^[other] <= 5_u8;
+fn probe(pair: &Pair) -> result: unit writes(pair) contract {
+  requires pair^.second <= 5_u64;
 } {
-  fill(values: values, index: index, other: other);
-  small(values: values, index: other);
+  fill(pair: pair);
+  small(pair: pair);
   return unit;
 }
 "
@@ -445,15 +446,18 @@ fn a_postcondition_false_at_an_exit_is_rejected() {
 "
             .to_owned(),
         ),
-        // The element is 8 at the exit.
+        // The field is 8 at the exit.
         (
             "a-referent-written-twice",
-            "fn probe(values: &Array<u8, 2>, index: u64) -> result: unit writes(values) contract {
-  requires index < values^.len;
-  ensures values^[index] == 7_u8;
+            "struct Cell {
+  count: u64;
+}
+
+fn probe(cell: &Cell) -> result: unit writes(cell) contract {
+  ensures cell^.count == 7_u64;
 } {
-  set values^[index] = 7_u8;
-  set values^[index] = 8_u8;
+  set cell^.count = 7_u64;
+  set cell^.count = 8_u64;
   return unit;
 }
 "
