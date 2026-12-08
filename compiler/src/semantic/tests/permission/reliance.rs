@@ -105,43 +105,45 @@ fn after_branch(v: &[u64], n: u64) -> result: u64 reads(v) contract {{
 }
 
 /// [PAR-1, RANGE-3] a call's range requirement, which the range judgment
-/// proves after the flow walk, rests on an earlier call's return: `empty`
-/// returns only when `cells^.len == 0` and spins otherwise, and only then does
-/// `first`'s requirement hold, over no element. The walk cannot attribute the
-/// range judgment's proof, so it takes it to rest on the state after the
-/// earlier member and refuses the pair; a call to a callee whose only range
-/// clause is a postcondition owes no range fact at the call and keeps its
-/// pair (`driver::tests::the_permission_ledger_reports_eligible_pairs_and_their_chains`).
+/// proves after the flow walk, rests on an earlier call's return:
+/// `zero_only` returns only when `n == 0` and spins otherwise, and only then
+/// does `first`'s requirement hold, over no element. The walk cannot
+/// attribute the range judgment's proof, so it takes it to rest on the state
+/// after the earlier member and refuses the pair; a call to a callee whose
+/// only range clause is a postcondition owes no range fact at the call and
+/// keeps its pair
+/// (`driver::tests::the_permission_ledger_reports_eligible_pairs_and_their_chains`).
 #[test]
 fn a_member_whose_range_requirement_rests_on_an_earlier_calls_return_is_not_permitted() {
-    let source = br#"fn first(cells: &[u64]) -> result: u64 reads(cells) contract {
-  requires forall zero(k in 0_u64..cells^.len): cells^[k] == 0_u64;
+    let source = br#"fn first(cells: &[u64], n: u64) -> result: u64 reads(cells) contract {
+  requires forall zero(k in 0_u64..n) when k < cells^.len: cells^[k] == 0_u64;
 } {
   if 0_u64 < cells^.len {
     let got = cells^[0_u64];
     return got;
   }
-  return 0_u64;
+  return n;
 }
 
-fn empty(cells: &[u64]) -> result: unit reads(cells) contract {
-  ensures cells^.len == 0_u64;
+fn zero_only(n: u64) -> result: u64 pure contract {
+  ensures result == n;
+  ensures result == 0_u64;
 } {
   loop @spin {
-    if cells^.len == 0_u64 {
-      return unit;
+    if n == 0_u64 {
+      return n;
     }
   }
 }
 
-fn after_empty(cells: &[u64]) -> result: u64 reads(cells) {
-  empty(cells: cells);
-  let got = first(cells: cells);
+fn after_zero(cells: &[u64], n: u64) -> result: u64 reads(cells) {
+  let m = zero_only(n: n);
+  let got = first(cells: cells, n: n);
   return got;
 }
 "#;
     let table = permission_of(source);
-    let pair = pair_of(&table, "after_empty", "empty", "first");
+    let pair = pair_of(&table, "after_zero", "zero_only", "first");
     assert!(
         matches!(
             &pair.verdict,
