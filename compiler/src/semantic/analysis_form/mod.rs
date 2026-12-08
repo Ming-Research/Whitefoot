@@ -35,40 +35,22 @@ pub(crate) struct AnalysisInputs<'a> {
     pub(crate) callees: &'a [EntailmentCallee],
     /// The relations the new formation formed for each function's contract,
     /// which the new checker's sources read.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "only the new checker's sources read it, and only compiler tests form them")
-    )]
     pub(crate) contracts: &'a super::kernel::sources::contracts::ContractTable,
+    /// The rules the unit is judged under: under the draft's, the new
+    /// checker judges each function's records [`crate::RuleSet::Draft`].
+    pub(crate) rule_set: crate::RuleSet,
     /// The program's named constants, by constant id.
     pub(crate) constants: &'a [CheckedConstant],
     /// The program's nominal declarations, by nominal id, and element types,
-    /// by element id, which the state a compiler test forms walks its paths
-    /// through.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "only the new checker's state reads them, and only compiler tests form it")
-    )]
+    /// by element id, which the new checker's state walks its paths through.
     pub(crate) nominals: &'a [CheckedNominal],
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "only the new checker's state reads them, and only compiler tests form it")
-    )]
     pub(crate) elements: &'a [CheckedType],
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "only the new checker's keys and payloads read it, and only compiler tests form them")
-    )]
     pub(crate) names: SourceNames<'a>,
 }
 
 /// The source text the new checker's obligation keys and payloads name a
 /// node, a function or a module by [DIAG-1, DIAG-2].
 #[derive(Clone, Copy)]
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "only the new checker's keys and payloads read it, and only compiler tests form them")
-)]
 pub(crate) struct SourceNames<'a> {
     /// The source text of the node at a path.
     pub(crate) node: &'a (dyn Fn(&NodePath) -> Option<String> + Sync),
@@ -78,16 +60,21 @@ pub(crate) struct SourceNames<'a> {
     pub(crate) module: &'a (dyn Fn(crate::ModuleId) -> Option<String> + Sync),
 }
 
+/// What the new checker gave of one function under the draft's rules: its
+/// fact sources judged by the one derivation, or the state failure that
+/// stopped them.
+pub(crate) type DraftRun = Result<super::kernel::sources::Sources, super::kernel::state::StateFailure>;
+
 /// Builds `function`'s analysis phase and, in a build with debug assertions,
-/// checks it against the phase's invariants. The form is dropped here: until
-/// the analysis reads it, building and checking it is all this does, and,
-/// where a compiler test records, forming its state.
+/// checks it against the phase's invariants; under the draft's rules the new
+/// checker judges its records over it, and where a compiler test records,
+/// its state is formed. The form is dropped here.
 pub(crate) fn check_form(
     function: &CheckedFunction,
     inputs: &AnalysisInputs<'_>,
-) -> Result<(), SemanticCompilerFailure> {
+) -> Result<Option<DraftRun>, SemanticCompilerFailure> {
     if function.body.is_none() {
-        return Ok(());
+        return Ok(None);
     }
     let form = build(function, inputs)?;
     if cfg!(debug_assertions) {
@@ -100,7 +87,10 @@ pub(crate) fn check_form(
     }
     #[cfg(test)]
     super::kernel::state::recording::observe(function, &form, inputs);
-    Ok(())
+    Ok((inputs.rule_set == crate::RuleSet::Draft).then(|| {
+        super::kernel::sources::judged(function, &form, inputs, super::kernel::derive::Shortcuts::On)
+            .map(|(sources, _)| sources)
+    }))
 }
 
 /// Builds the analysis phase of one checked function that has a body.

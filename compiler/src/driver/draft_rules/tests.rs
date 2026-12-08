@@ -5,6 +5,8 @@
 
 use std::ops::Range;
 
+mod sources;
+
 use super::{check_under, compile_under};
 use crate::{
     CompilationFailure, CompilationFailureKind, CompilationStage, CompilerLimits, RuleSet,

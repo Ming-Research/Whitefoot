@@ -1,0 +1,283 @@
+//! [OP-17, REL-6] under the draft's rules the new checker's answers decide a
+//! function's operation domains, subscript bounds, range formations, call
+//! requirements and postconditions, where every other record is one the
+//! active checker discharged; a function with a construct the new checker
+//! does not judge yet keeps the active verdict.
+
+use super::{MAIN, assert_accepted, judge, rejected};
+use crate::RuleSet;
+use crate::semantic::DraftKept as Kept;
+use crate::semantic::draft_decisions::{Decision, decisions};
+
+/// What the draft's acceptance did with each function of `source`, by name,
+/// with the check's result.
+fn decided(source: &str) -> (Result<(), crate::CompilationFailure>, Vec<(String, Decision)>) {
+    decisions(|| judge(source, RuleSet::Draft))
+}
+
+/// Each decision made of the function named `name`.
+fn of<'d>(decisions: &'d [(String, Decision)], name: &str) -> Vec<&'d Decision> {
+    decisions
+        .iter()
+        .filter(|(function, _)| function == name)
+        .map(|(_, decision)| decision)
+        .collect()
+}
+
+/// The ready lines of the T5 and T1 records: the active checker rejects
+/// each, and under the draft's rules the new checker decides the function
+/// that owes the obligation and accepts it. Every function that keeps the
+/// active verdict is printed with the record that kept it.
+#[test]
+fn the_new_checker_decides_the_ready_cases_under_the_draft_rules() {
+    let cases = [
+        (
+            "op17-pos-quotient-bound-from-a-later-guard",
+            include_str!(
+                "../../../../../tests/conformance/next/cases/op17-pos-quotient-bound-from-a-later-guard.wf"
+            ),
+            "probe",
+        ),
+        (
+            "op17-pos-bitwise-not-mirrors-its-operand",
+            include_str!(
+                "../../../../../tests/conformance/next/cases/op17-pos-bitwise-not-mirrors-its-operand.wf"
+            ),
+            "probe",
+        ),
+        (
+            "call6-pos-a-returned-call-is-the-callee-s-value",
+            include_str!(
+                "../../../../../tests/conformance/next/cases/call6-pos-a-returned-call-is-the-callee-s-value.wf"
+            ),
+            "forward",
+        ),
+    ];
+    for (name, source, owner) in cases {
+        assert!(judge(source, RuleSet::Active).is_err(), "{name}: the active checker rejects it");
+        let (verdict, decisions) = decided(source);
+        for (function, decision) in &decisions {
+            println!("{name}: {function}: {decision:?}");
+        }
+        if let Err(failure) = verdict {
+            panic!("{name}: expected acceptance under the draft's rules, got {failure}");
+        }
+        assert_eq!(
+            of(&decisions, owner),
+            [&Decision::Decided { accepted: true }],
+            "{name}: the new checker decides `{owner}`"
+        );
+    }
+}
+
+const AT_MOST: &str = "
+fn at_most(value: i64, limit: i64) -> result: unit pure contract {
+  requires value <= limit;
+} {
+  return unit;
+}
+";
+
+/// [REL-6] the control of the later guard: a guard of `dividend >= -1`
+/// does not give the row's clause, so the call's requirement is not derived
+/// and the new checker rejects at the call, with the instance and the
+/// disposition its payload states.
+#[test]
+fn a_guard_too_weak_for_the_quotient_s_clause_rejects_at_the_call_under_the_draft_rules() {
+    let source = include_str!(
+        "../../../../../tests/conformance/next/cases/op17-neg-quotient-bound-guard-too-weak.wf"
+    );
+    let ((failure, cited), decisions) = decisions(|| rejected(source, RuleSet::Draft));
+    assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
+    assert_eq!(failure.kind_name(), Some("UndischargedRelation"), "{failure}");
+    assert_eq!(cited, "at_most(value: quotient, limit: dividend)", "{failure}");
+    let text = format!("{failure}\n");
+    for field in ["\n  place: Requirement\n", "\n  disposition: Unproved\n"] {
+        assert!(text.contains(field), "{field:?} in {text}");
+    }
+    assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: false }]);
+}
+
+/// [OP-17] an operation's domain the new checker does not derive rejects
+/// under OP-17 at the operation: refuted where the state gives the
+/// divisor zero, unproved where it gives nothing of it.
+#[test]
+fn a_division_domain_not_derived_rejects_at_op_17_under_the_draft_rules() {
+    for (requirement, disposition) in [("divisor == 0_i64", "Refuted"), ("divisor <= 9_i64", "Unproved")] {
+        let source = format!(
+            "fn probe(dividend: i64, divisor: i64) -> result: i64 pure contract {{
+  requires {requirement};
+}} {{
+  let quotient = dividend / divisor;
+  return quotient;
+}}
+{MAIN}"
+        );
+        let ((failure, cited), decisions) = decisions(|| rejected(&source, RuleSet::Draft));
+        assert_eq!(failure.rule_id(), Some("OP-17"), "{failure}");
+        assert_eq!(failure.kind_name(), Some("UnprovedObligation"), "{failure}");
+        assert_eq!(cited, "dividend / divisor", "{failure}");
+        let text = format!("{failure}\n");
+        let field = format!("\n  disposition: {disposition}\n");
+        assert!(text.contains(&field), "{field:?} in {text}");
+        assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: false }]);
+    }
+}
+
+/// A function with a local invariant [INV-1] keeps the active verdict under
+/// the draft's rules: the new checker does not judge local invariants yet
+/// (#474), so the later guard's quotient is rejected as the active checker
+/// rejects it.
+#[test]
+fn a_function_with_a_local_invariant_keeps_the_active_verdict_under_the_draft_rules() {
+    let source = "fn probe(dividend: i64, divisor: i64) -> result: unit pure contract {
+  requires 1_i64 <= divisor;
+} {
+  invariant positive: 1_i64 <= divisor;
+  let quotient = dividend / divisor;
+  if dividend >= 0_i64 {
+    at_most(value: quotient, limit: dividend);
+  }
+  return unit;
+}
+"
+    .to_owned()
+        + AT_MOST
+        + MAIN;
+    let (active, _) = rejected(&source, RuleSet::Active);
+    let ((draft, _), decisions) = decisions(|| rejected(&source, RuleSet::Draft));
+    assert_eq!(draft.rule_id(), active.rule_id(), "{draft}");
+    assert_eq!(draft.kind_name(), active.kind_name(), "{draft}");
+    assert!(
+        matches!(of(&decisions, "probe")[..], [Decision::Kept { why: Kept::NotJudged(_), .. }]),
+        "{decisions:?}"
+    );
+}
+
+/// A generic function instantiated twice has one verdict under the draft's
+/// rules: its symbolic body and each instance the new checker decides alike.
+#[test]
+fn a_generic_function_instantiated_twice_has_one_draft_verdict() {
+    for (guard, accepted) in [("0_i64", true), ("-1_i64", false)] {
+        let source = format!(
+            "fn halve<T>(dividend: i64, divisor: i64) -> result: unit pure contract {{
+  requires 1_i64 <= divisor;
+}} {{
+  let quotient = dividend / divisor;
+  if dividend >= {guard} {{
+    at_most(value: quotient, limit: dividend);
+  }}
+  return unit;
+}}
+
+fn at_most(value: i64, limit: i64) -> result: unit pure contract {{
+  requires value <= limit;
+}} {{
+  return unit;
+}}
+
+fn main() -> status: std::process::ExitStatus pure {{
+  halve::<u8>(dividend: 4_i64, divisor: 2_i64);
+  halve::<Bool>(dividend: 4_i64, divisor: 2_i64);
+  return std::process::exit_status(code: 0_u8);
+}}
+"
+        );
+        let (verdict, decisions) = decided(&source);
+        let halves = decisions
+            .iter()
+            .filter(|(function, _)| function.starts_with("halve"))
+            .map(|(_, decision)| decision)
+            .collect::<Vec<_>>();
+        assert!(!halves.is_empty(), "{decisions:?}");
+        assert!(
+            halves.iter().all(|decision| **decision == Decision::Decided { accepted }),
+            "{decisions:?}"
+        );
+        match verdict {
+            Ok(()) => assert!(accepted, "{decisions:?}"),
+            Err(failure) => {
+                assert!(!accepted, "{failure}");
+                assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
+            }
+        }
+    }
+}
+
+/// A caller written, and judged, before its callee reads the callee's
+/// requirement from the unit's contracts, which the signatures form before
+/// any body is judged.
+#[test]
+fn a_caller_judged_before_its_callee_reads_the_callee_s_requirement() {
+    for (bound, accepted) in [("3_u64", true), ("7_u64", false)] {
+        let source = format!(
+            "fn caller(value: u64) -> result: unit pure contract {{
+  requires value <= {bound};
+}} {{
+  callee(n: value);
+  return unit;
+}}
+
+fn callee(n: u64) -> result: unit pure contract {{
+  requires n <= 5_u64;
+}} {{
+  return unit;
+}}
+{MAIN}"
+        );
+        let (verdict, decisions) = decided(&source);
+        assert_eq!(of(&decisions, "caller"), [&Decision::Decided { accepted }], "{decisions:?}");
+        match verdict {
+            Ok(()) => assert!(accepted),
+            Err(failure) => {
+                assert!(!accepted, "{failure}");
+                assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
+                assert!(format!("{failure}").contains("\n  disposition: Unproved"), "{failure}");
+            }
+        }
+    }
+}
+
+/// [REL-4, REL-6] a call owes the definedness of its requirement's reads:
+/// where the caller's state proves the requirement but not that its
+/// subscript selects an element, the draft's rules reject at the call with
+/// the subscript's bound as the instance not derived; stating the bound
+/// accepts it.
+#[test]
+fn a_requirement_s_read_not_proved_defined_rejects_at_the_call_under_the_draft_rules() {
+    let callee = "fn pick(values: &[u64], at: u64) -> result: unit reads(values) contract {
+  requires values^[at] == 0_u64;
+} {
+  return unit;
+}
+";
+    let rejected_source = format!(
+        "fn caller(values: &[u64], at: u64) -> result: unit reads(values) contract {{
+  requires values^[at] == 0_u64;
+}} {{
+  pick(values: values, at: at);
+  return unit;
+}}
+{callee}{MAIN}"
+    );
+    let ((failure, cited), decisions) = decisions(|| rejected(&rejected_source, RuleSet::Draft));
+    for (function, decision) in &decisions {
+        println!("{function}: {decision:?}");
+    }
+    assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
+    assert_eq!(failure.kind_name(), Some("UndischargedRelation"), "{failure}");
+    assert_eq!(cited, "pick(values: values, at: at)", "{failure}");
+    assert!(format!("{failure}").contains("values^.len"), "{failure}");
+    assert_eq!(of(&decisions, "caller"), [&Decision::Decided { accepted: false }]);
+    let accepted_source = format!(
+        "fn caller(values: &[u64], at: u64) -> result: unit reads(values) contract {{
+  requires at < values^.len;
+  requires values^[at] == 0_u64;
+}} {{
+  pick(values: values, at: at);
+  return unit;
+}}
+{callee}{MAIN}"
+    );
+    assert_accepted(&accepted_source, RuleSet::Draft);
+}

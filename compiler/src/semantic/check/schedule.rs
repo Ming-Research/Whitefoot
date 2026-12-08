@@ -114,6 +114,7 @@ impl Checker<'_, '_> {
                     )
                 {
                     functions[index].function.entailment = entailment;
+                    self.types.keep_draft_run(functions[index].function.id, None);
                     continue;
                 }
                 fresh.push(index);
@@ -128,6 +129,7 @@ impl Checker<'_, '_> {
                 let inputs = AnalysisInputs {
                     callees,
                     contracts: &contracts,
+                    rule_set: types.declarations.rule_set(),
                     constants: &types.checked_constants,
                     nominals: &types.nominals,
                     elements: &types.elements,
@@ -139,7 +141,7 @@ impl Checker<'_, '_> {
                 };
                 crate::in_parallel(&fresh, |index| {
                     let checked = &functions[*index];
-                    check_form(&checked.function, &inputs)?;
+                    let draft = check_form(&checked.function, &inputs)?;
                     let context = EntailmentContext {
                         source_spellings: &types.source_spellings,
                         postcondition_clauses: &types.postcondition_clauses,
@@ -161,20 +163,27 @@ impl Checker<'_, '_> {
                         component_postconditions: &[],
                         binding_names: &checked.binding_names,
                     };
-                    Ok::<_, SemanticCompilerFailure>(if optimistic_batch {
-                        analyze_function_candidate(&checked.function, &context)
-                    } else {
-                        analyze_function(&checked.function, &context)
-                    })
+                    Ok::<_, SemanticCompilerFailure>((
+                        if optimistic_batch {
+                            analyze_function_candidate(&checked.function, &context)
+                        } else {
+                            analyze_function(&checked.function, &context)
+                        },
+                        draft,
+                    ))
                 })
             };
-            for (index, entailment) in fresh.into_iter().zip(analyses) {
-                functions[index].function.entailment = entailment?;
+            for (index, analysis) in fresh.into_iter().zip(analyses) {
+                let (entailment, draft) = analysis?;
+                functions[index].function.entailment = entailment;
+                self.types.keep_draft_run(functions[index].function.id, draft);
             }
             for (index, source) in copies {
                 functions[index].function.entailment =
                     summary_entailment(&functions[source].function.entailment);
                 self.analysis.renamed_summaries[index] = true;
+                self.types
+                    .copy_draft_run(functions[index].function.id, functions[source].function.id);
             }
         } else {
             // A component reads only its callees' summaries, and its callees
@@ -327,7 +336,7 @@ impl Checker<'_, '_> {
                                 settled.push((
                                     function_index,
                                     summary_entailment(&functions[source].function.entailment),
-                                    true,
+                                    Some(source),
                                 ));
                             }
                             continue;
@@ -345,7 +354,7 @@ impl Checker<'_, '_> {
                             _ => None,
                         };
                         if let Some(entailment) = recorded {
-                            settled.push((function_index, entailment, false));
+                            settled.push((function_index, entailment, None));
                             continue;
                         }
                         let renamed = renaming_classes[function_index]
@@ -353,11 +362,14 @@ impl Checker<'_, '_> {
                             .and_then(|class| renamed_analyses.get(class))
                             .filter(|(represented, _)| *represented < level)
                             .map(|(_, representative)| {
-                                summary_entailment(&functions[*representative].function.entailment)
+                                (
+                                    summary_entailment(&functions[*representative].function.entailment),
+                                    *representative,
+                                )
                             });
                         match (renamed, renaming_classes[function_index].as_ref()) {
-                            (Some(entailment), _) => {
-                                settled.push((function_index, entailment, true));
+                            (Some((entailment, representative)), _) => {
+                                settled.push((function_index, entailment, Some(representative)));
                             }
                             (None, Some(class)) => match level_representatives.get(class) {
                                 Some(representative) => {
@@ -382,6 +394,7 @@ impl Checker<'_, '_> {
                     let inputs = AnalysisInputs {
                         callees,
                         contracts: &contracts,
+                        rule_set: types.declarations.rule_set(),
                         constants: &types.checked_constants,
                         nominals: &types.nominals,
                         elements: &types.elements,
@@ -393,7 +406,7 @@ impl Checker<'_, '_> {
                     };
                     crate::in_parallel(&fresh, |index| {
                         let checked = &functions[*index];
-                        check_form(&checked.function, &inputs)?;
+                        let draft = check_form(&checked.function, &inputs)?;
                         let context = EntailmentContext {
                             source_spellings: &types.source_spellings,
                             postcondition_clauses: &types.postcondition_clauses,
@@ -415,9 +428,9 @@ impl Checker<'_, '_> {
                             component_postconditions: &component_postconditions,
                             binding_names: &checked.binding_names,
                         };
-                        Ok::<_, SemanticCompilerFailure>(analyze_function_candidate(
-                            &checked.function,
-                            &context,
+                        Ok::<_, SemanticCompilerFailure>((
+                            analyze_function_candidate(&checked.function, &context),
+                            draft,
                         ))
                     })
                 };
@@ -425,12 +438,19 @@ impl Checker<'_, '_> {
                 drop(component_postconditions);
                 drop(verified_postconditions);
                 drop(verified_postcondition_proofs);
-                for (function_index, entailment, renamed) in settled {
+                for (function_index, entailment, source) in settled {
                     functions[function_index].function.entailment = entailment;
-                    self.analysis.renamed_summaries[function_index] = renamed;
+                    self.analysis.renamed_summaries[function_index] = source.is_some();
+                    let id = functions[function_index].function.id;
+                    match source {
+                        Some(source) => self.types.copy_draft_run(id, functions[source].function.id),
+                        None => self.types.keep_draft_run(id, None),
+                    }
                 }
-                for (function_index, entailment) in fresh.into_iter().zip(analyses) {
-                    functions[function_index].function.entailment = entailment?;
+                for (function_index, analysis) in fresh.into_iter().zip(analyses) {
+                    let (entailment, draft) = analysis?;
+                    functions[function_index].function.entailment = entailment;
+                    self.types.keep_draft_run(functions[function_index].function.id, draft);
                     if let Some(class) = renaming_classes[function_index].clone() {
                         renamed_analyses
                             .entry(class)
@@ -441,6 +461,10 @@ impl Checker<'_, '_> {
                     functions[function_index].function.entailment =
                         summary_entailment(&functions[representative].function.entailment);
                     self.analysis.renamed_summaries[function_index] = true;
+                    self.types.copy_draft_run(
+                        functions[function_index].function.id,
+                        functions[representative].function.id,
+                    );
                 }
                 for position in positions {
                     let component = &mut schedule.components[*position];

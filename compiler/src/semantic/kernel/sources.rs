@@ -84,14 +84,16 @@ impl Goal {
 }
 
 /// One goal judged: its outcome, whether it is proved only because the state
-/// at its point is contradictory [STATE-1], and, where it is not proved, the
-/// payload a rejection would carry.
+/// at its point is contradictory [STATE-1], where it is not proved the
+/// payload a rejection would carry, and its place in the order the walk
+/// judged the function's goals in.
 #[derive(Clone, Debug)]
 pub(crate) struct Answer {
     pub(crate) goal: Goal,
     pub(crate) outcome: Outcome,
     pub(crate) contradictory: bool,
     pub(crate) payload: Option<Payload>,
+    pub(crate) order: usize,
 }
 
 /// A postcondition record's answer at one exit [REL-6].
@@ -151,11 +153,14 @@ pub(crate) enum Unsupported {
     RangeClause,
 }
 
-/// A goal the walk formed with no checker record.
+/// A goal the walk formed with no checker record: the construct that poses
+/// it, and the record whose goal reached it, where one did.
 #[derive(Clone, Debug)]
 pub(crate) struct Drafted {
     pub(crate) kind: DraftKind,
     pub(crate) point: Point,
+    pub(crate) site: Option<NodePath>,
+    pub(crate) record: Option<u32>,
     pub(crate) answer: Answer,
 }
 
@@ -366,6 +371,8 @@ pub(crate) struct Walk<'c> {
     pub(crate) sources: Sources,
     /// Each judged record's outcome, by the instruction it guards.
     pub(crate) guards: HashMap<(usize, usize), Vec<(RecordKind, Outcome)>>,
+    /// How many goals the walk has judged.
+    judged: usize,
     /// The place steps a record has claimed: block, instruction, step and
     /// conjunct.
     pub(crate) claimed: HashSet<(usize, usize, usize, u8)>,
@@ -418,6 +425,7 @@ impl<'c> Walk<'c> {
                 ..Sources::default()
             },
             guards: HashMap::new(),
+            judged: 0,
             claimed: HashSet::new(),
             exits,
             stops: HashMap::new(),
@@ -554,9 +562,10 @@ impl<'c> Walk<'c> {
                     outcome,
                     contradictory,
                     payload,
+                    order: self.next_order(),
                 }));
                 for (draft, drafted) in formed.drafts {
-                    self.draft(state, derivation, point, draft, drafted)?;
+                    self.draft(state, derivation, point, draft, drafted, Some(record))?;
                 }
             }
             Err(unsupported) => {
@@ -566,7 +575,14 @@ impl<'c> Walk<'c> {
         Ok(())
     }
 
-    /// Judges a goal the walk formed with no record, and lists it.
+    /// The next place in the order the walk judges goals in.
+    fn next_order(&mut self) -> usize {
+        self.judged += 1;
+        self.judged
+    }
+
+    /// Judges a goal the walk formed with no record, which `record`'s goal
+    /// reached where one did, and lists it.
     pub(crate) fn draft(
         &mut self,
         state: &mut State<'_>,
@@ -574,6 +590,7 @@ impl<'c> Walk<'c> {
         point: Point,
         kind: DraftKind,
         drafted: obligations::Formed,
+        record: Option<u32>,
     ) -> Result<Outcome, StateFailure> {
         let judged = derivation.judge(state, point, &drafted.goal)?.ok_or_else(|| {
             StateFailure(format!("the derivation declines the drafted goal {:?}", drafted.goal))
@@ -584,11 +601,14 @@ impl<'c> Walk<'c> {
         let entry = Drafted {
             kind,
             point,
+            site: drafted.site,
+            record,
             answer: Answer {
                 goal: drafted.goal,
                 outcome: outcome.clone(),
                 contradictory,
                 payload,
+                order: self.next_order(),
             },
         };
         if obligations::DRAFT_ONLY_KINDS.contains(&entry.kind) {
@@ -627,6 +647,7 @@ impl<'c> Walk<'c> {
                         outcome: judged.outcome,
                         contradictory,
                         payload,
+                        order: self.next_order(),
                     }),
                 }
             }
@@ -870,6 +891,7 @@ impl<'c> Walk<'c> {
                 clause: None,
                 drafts: Vec::new(),
             },
+            None,
         )?;
         Ok(outcome == Outcome::Proved)
     }

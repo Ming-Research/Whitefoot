@@ -39,6 +39,8 @@ pub use check::check_semantics;
 pub(crate) use check::check_semantics_arithmetic_obligations;
 #[cfg(test)]
 pub(crate) use check::check_semantics_division_obligations;
+#[cfg(test)]
+pub(crate) use check::{DraftKept, draft_decisions};
 pub(crate) use check::{
     ProofReceipts, check_semantics_with_receipts, executable_caller_repair,
     executable_runner_repair, header_invariant_scope_repair,
@@ -256,6 +258,9 @@ pub enum SemanticRule {
     /// A relation instance owed at a site and not derived [REL-6]; cited
     /// only under the draft's rules [`crate::RuleSet::Draft`].
     Rel6,
+    /// An operation whose domain the new checker does not derive [OP-17];
+    /// cited only under the draft's rules [`crate::RuleSet::Draft`].
+    Op17,
 }
 
 impl SemanticRule {
@@ -338,6 +343,7 @@ impl SemanticRule {
             Self::Range5 => "RANGE-5",
             Self::Rel5 => "REL-5",
             Self::Rel6 => "REL-6",
+            Self::Op17 => "OP-17",
         }
     }
 
@@ -345,7 +351,7 @@ impl SemanticRule {
     /// `spec/next/` and of no active specification, outside the active
     /// definition order.
     #[cfg(test)]
-    pub(crate) const DRAFT_ONLY: [Self; 2] = [Self::Rel5, Self::Rel6];
+    pub(crate) const DRAFT_ONLY: [Self; 3] = [Self::Op17, Self::Rel5, Self::Rel6];
 
     /// The first rule in the active specification's definition order.
     #[cfg(test)]
@@ -436,7 +442,7 @@ impl SemanticRule {
             Self::Range3 => Self::Range4,
             Self::Range4 => Self::Range5,
             // The draft-only rules follow no active rule.
-            Self::Range5 | Self::Rel5 | Self::Rel6 => return None,
+            Self::Range5 | Self::Rel5 | Self::Rel6 | Self::Op17 => return None,
         })
     }
 
@@ -525,8 +531,9 @@ impl SemanticRule {
             // After every active rule, in the draft's order: a draft-only
             // rule is cited only where the draft's rules replace an active
             // outcome, never beside an active rule at one node.
-            Self::Rel5 => 71,
-            Self::Rel6 => 72,
+            Self::Op17 => 71,
+            Self::Rel5 => 72,
+            Self::Rel6 => 73,
         }
     }
 }
@@ -631,6 +638,21 @@ pub enum CallRequirementDisposition {
     Refuted,
     /// The entering state derives neither exact sign.
     Unproved,
+}
+
+/// What the one derivation found of a goal it does not derive [DER-1,
+/// DER-2], under the draft's rules [`crate::RuleSet::Draft`].
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DerivedDisposition {
+    /// The state with the goal is contradictory.
+    Refuted,
+    /// Neither the goal nor its negation is derived.
+    Unproved,
+    /// The problem has more atoms than the derivation's ceiling.
+    OverAtoms,
+    /// A family of the problem has more instances than the derivation's
+    /// ceiling.
+    OverInstances,
 }
 
 /// The deterministic [FN-8] ordinary-call rejection payload.
@@ -1290,6 +1312,16 @@ pub enum SemanticIssueKind {
         /// The repair [DIAG-5].
         mechanical_fix: String,
     },
+    /// An operation's domain [OP-17], a subscript's bounds [OP-4] or a
+    /// range formation's conjunct [REF-4] the new checker does not derive,
+    /// cited only under the draft's rules [`crate::RuleSet::Draft`].
+    UnprovedObligation {
+        /// The obligation, spelled.
+        obligation: String,
+        disposition: DerivedDisposition,
+        /// The repair [DIAG-5].
+        mechanical_fix: String,
+    },
     /// A relation instance owed at a site and not derived [REL-6], cited
     /// only under the draft's rules [`crate::RuleSet::Draft`].
     UndischargedRelation {
@@ -1301,8 +1333,9 @@ pub enum SemanticIssueKind {
         instance: String,
         /// The instance's first atom not derived.
         atom: String,
-        /// Whether the state refutes the atom or leaves it unproved.
-        disposition: CallRequirementDisposition,
+        /// Whether the state refutes the atom, leaves it unproved, or is a
+        /// problem over a ceiling of the derivation.
+        disposition: DerivedDisposition,
         /// The repair [DIAG-5].
         mechanical_fix: String,
     },

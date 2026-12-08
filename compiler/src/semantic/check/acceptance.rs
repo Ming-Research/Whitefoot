@@ -462,11 +462,32 @@ impl<'unit> TypeContext<'unit> {
     /// what a failed obligation guards. Unanswered records alone, or a
     /// judgment answering none, are the checker and the engine disagreeing,
     /// and the function is not accepted.
+    ///
+    /// This is the active checker's verdict under either rule set: a bodyless
+    /// [FN-4] query and the replay of a callee's rejection read it.
     pub(super) fn entailment_rejection(&self, function: &CheckedFunction) -> Result<(), CheckStop> {
-        self.entailment_rejection_after_range(function, &[], &[])
+        self.active_rejection(function, &[], &[])
     }
 
+    /// The verdict of a function the analysis judged, after the range walk
+    /// judged `discharged` and `inconclusive`: under the draft's rules the
+    /// new checker's where it decides the function, and otherwise the
+    /// active checker's [`Self::entailment_rejection`].
     pub(super) fn entailment_rejection_after_range(
+        &self,
+        function: &CheckedFunction,
+        discharged: &[usize],
+        inconclusive: &[usize],
+    ) -> Result<(), CheckStop> {
+        if let Some(verdict) = self.draft_verdict(function, discharged, inconclusive) {
+            return verdict;
+        }
+        self.active_rejection(function, discharged, inconclusive)
+    }
+
+    /// [`Self::entailment_rejection`], with the records the range walk judged
+    /// left out.
+    fn active_rejection(
         &self,
         function: &CheckedFunction,
         discharged: &[usize],
@@ -1014,7 +1035,10 @@ impl<'unit> TypeContext<'unit> {
                         clause: requires_clause,
                         instance: outcome.rendered_goal.clone(),
                         atom: outcome.rendered_goal.clone(),
-                        disposition,
+                        disposition: match disposition {
+                            crate::CallRequirementDisposition::Refuted => crate::DerivedDisposition::Refuted,
+                            crate::CallRequirementDisposition::Unproved => crate::DerivedDisposition::Unproved,
+                        },
                         mechanical_fix,
                     },
                     request: None,

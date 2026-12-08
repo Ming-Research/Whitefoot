@@ -524,7 +524,7 @@ pub(crate) fn call(
     if walk.guarded(point, RecordKind::CallRequirement).is_empty() {
         for contract in contracts.requirements(call.callee) {
             if let Ok(formed) = call_requirement(state, &binder_at(None), contract, None)? {
-                walk.draft(state, derivation, point, DraftKind::CallRequirement, formed)?;
+                walk.draft(state, derivation, point, DraftKind::CallRequirement, formed, None)?;
             }
         }
     }
