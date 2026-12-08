@@ -254,7 +254,7 @@ impl Checker<'_, '_> {
             origin,
             home,
             range,
-            spelling: tree.source_spelling(node).unwrap_or_default(),
+            spelling: relation_spelling(tree, node),
             node: tree.path(node).ok().cloned(),
             binder: site.binder.and_then(|(_, selected)| match selected {
                 Selected::Value(ty) | Selected::Holder { ty, .. } => Some(ty),

@@ -77,6 +77,8 @@ pub(crate) struct FormationRecord {
     pub(crate) home: Option<(String, String)>,
     /// Whether the relation is a range clause.
     pub(crate) range: bool,
+    /// The relation as written, an invariant's without its name and binder,
+    /// as a REL-6 payload's clause spells it.
     pub(crate) spelling: String,
     /// The node the relation is formed at.
     pub(crate) node: Option<NodePath>,

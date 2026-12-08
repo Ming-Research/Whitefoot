@@ -32,8 +32,8 @@ mod tests;
 
 use std::collections::{HashMap, HashSet};
 
-use super::relation::{RangeClause, Read, Relation, Root, Version};
-use super::state::facts::Fact;
+use super::relation::{RangeClause, Read, Relation};
+use super::state::facts::{ClauseRoots, Fact};
 use super::state::values::ValueId;
 use super::state::{EdgeId, Point, State, StateFailure};
 use crate::NodePath;
@@ -61,7 +61,7 @@ pub(crate) enum Claim {
     Clause {
         clause: RangeClause<Read>,
         at: Point,
-        roots: Vec<(Root, Version, ValueId)>,
+        roots: ClauseRoots,
     },
 }
 
@@ -343,15 +343,18 @@ impl<'c> Walk<'c> {
             return Ok(());
         };
         let id = IrBlockId::from_index(block).ok_or_else(|| StateFailure("too many blocks".to_owned()))?;
-        if state.order().first() == Some(&block) {
-            invariant::boundary::entry(self, state)?;
-        }
+        // The carried requirements hold after the written ones, which the
+        // walk adds as it reaches their instructions.
+        let entry = (state.order().first() == Some(&block)).then(|| invariant::boundary::entry_index(ir));
         if state.is_header(id) {
             loops::header(state, derivation, block)?;
             invariant::header::base(self, state, derivation, id)?;
         }
         for (index, instruction) in ir.instructions.iter().enumerate() {
             let point = Point::at(block, index)?;
+            if entry == Some(index) {
+                invariant::boundary::entry(self, state, point)?;
+            }
             match instruction {
                 IrInstruction::Define { result, operation, .. } => {
                     // A literal's instruction carries its enclosing node.
@@ -365,6 +368,9 @@ impl<'c> Walk<'c> {
             }
         }
         let end = Point::at(block, ir.instructions.len())?;
+        if entry == Some(ir.instructions.len()) {
+            invariant::boundary::entry(self, state, end)?;
+        }
         branches::terminator(self, state, derivation, end, &ir.terminator)?;
         invariant::header::next(self, state, derivation, id)?;
         if let IrTerminator::Return { value, .. } = &ir.terminator {

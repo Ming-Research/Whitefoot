@@ -21,7 +21,7 @@ use crate::semantic::kernel::relation::recording::{FormationRecord, Site};
 use crate::semantic::kernel::relation::{
     Formed as FormedRelation, Linear, RangeClause, Read, Relation, Root, Step as ReadStep, Version, Written,
 };
-use crate::semantic::kernel::state::facts::{Fact, Selected, relation_keys};
+use crate::semantic::kernel::state::facts::{ClauseRoots, Fact, Selected, relation_keys};
 use crate::semantic::kernel::state::values::{Node, Step, ValueId};
 use crate::semantic::kernel::state::{Point, ReadBase, State, StateFailure};
 use crate::semantic::model::{CheckedMeasure, CheckedType, FunctionId, NominalId};
@@ -704,7 +704,7 @@ pub(crate) fn clause_roots(
     state: &mut State<'_>,
     binder: &Binder<'_>,
     clause: &RangeClause<Read>,
-) -> Result<Result<Vec<(Root, Version, ValueId)>, Unsupported>, StateFailure> {
+) -> Result<Result<ClauseRoots, Unsupported>, StateFailure> {
     let mut reads = Vec::new();
     for (start, end) in &clause.binders {
         linear_reads(start, &mut reads);
@@ -717,7 +717,7 @@ pub(crate) fn clause_roots(
             read_reads(key, &mut reads);
         }
     }
-    let mut roots: Vec<(Root, Version, ValueId)> = Vec::new();
+    let mut roots: ClauseRoots = Vec::new();
     for read in reads {
         let named = matches!(
             (&read.root, binder),

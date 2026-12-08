@@ -43,7 +43,7 @@ const WIDE: &str = "enum Maybe {\n  Nothing();\n  Just(leaf: Leaf);\n}\n\nstruct
 
 /// A range invariant, one bound variable of its own, below one subscript
 /// and below two.
-const RUNS: &str = "struct Run {\n  cells: Array<u64, 4>;\n  invariant(run): forall low(k in 0_u64..run^.cells.len): run^.cells[k] <= 9_u64;\n}\n\nstruct Runs {\n  one: Array<Run, 2>;\n  two: Array<Array<Run, 2>, 2>;\n}\n\nfn hold(runs: &Runs) -> r: unit pure {\n  return unit;\n}\n";
+const RUNS: &str = "struct Strip {\n  cells: Array<u64, 4>;\n  invariant(run): forall low(k in 0_u64..run^.cells.len): run^.cells[k] <= 9_u64;\n}\n\nstruct Runs {\n  one: Array<Strip, 2>;\n  two: Array<Array<Strip, 2>, 2>;\n}\n\nfn hold(runs: &Runs) -> r: unit pure {\n  return unit;\n}\n";
 
 const TAKE: &str = "fn take(top: Top, leaf: &Leaf, n: u64) -> r: u64 reads(leaf) contract {\n  requires n <= 2_u64;\n} {\n  let got = leaf^.v;\n  return got;\n}\n";
 

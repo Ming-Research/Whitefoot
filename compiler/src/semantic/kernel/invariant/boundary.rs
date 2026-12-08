@@ -24,7 +24,7 @@ use super::super::state::facts::{Fact, Selected};
 use super::super::state::{Point, State, StateFailure};
 use super::{Carried, Subject, carried, lift};
 use crate::NodePath;
-use crate::ir::{IrAnalysisCall, IrAnalysisInstruction, IrInstruction, IrProof, IrValueId};
+use crate::ir::{IrAnalysisCall, IrAnalysisInstruction, IrBlock, IrInstruction, IrProof, IrValueId};
 use crate::semantic::model::{CheckedMode, CheckedType, NominalId};
 use crate::semantic::obligations::{ObligationRecord, ObligationSubject};
 use crate::semantic::postcondition::{
@@ -181,19 +181,10 @@ fn draft_unclaimed(
     Ok(())
 }
 
-/// [REL-3] the invariants each parameter's type, or its referent's,
-/// carries hold from the entry, after the written requirements: in
-/// parameter order, then in each carried set's order.
-pub(crate) fn entry(walk: &mut Walk<'_>, state: &mut State<'_>) -> Result<(), StateFailure> {
-    let function = walk.context.function;
-    let Some(&block) = state.order().first() else {
-        return Ok(());
-    };
-    let form = state.form();
-    let Some(ir) = form.blocks.get(block) else {
-        return Ok(());
-    };
-    let index = ir
+/// The index in the entry block after its last written requirement, where
+/// the carried requirements start to hold [REL-3].
+pub(crate) fn entry_index(entry: &IrBlock) -> usize {
+    entry
         .instructions
         .iter()
         .rposition(|instruction| {
@@ -202,8 +193,15 @@ pub(crate) fn entry(walk: &mut Walk<'_>, state: &mut State<'_>) -> Result<(), St
                 IrInstruction::Analysis(IrAnalysisInstruction::Proof(IrProof::Requirement { .. }))
             )
         })
-        .map_or(0, |last| last + 1);
-    let at = Point::at(block, index)?;
+        .map_or(0, |last| last + 1)
+}
+
+/// [REL-3] the invariants each parameter's type, or its referent's,
+/// carries hold from `at`, the point [`entry_index`] names, which the walk
+/// reaches after the written requirements: in parameter order, then in
+/// each carried set's order.
+pub(crate) fn entry(walk: &mut Walk<'_>, state: &mut State<'_>, at: Point) -> Result<(), StateFailure> {
+    let function = walk.context.function;
     let binder = Binder::Body { at, results: None };
     for (position, parameter) in function.parameters.iter().enumerate() {
         let referent = match parameter.mode {

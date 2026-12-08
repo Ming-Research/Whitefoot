@@ -20,6 +20,10 @@ use crate::ir::{IrBlockId, IrRootId, IrRootKey};
 use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::model::CheckedMeasure;
 
+/// The value each root a range clause reads stands for, by the version it
+/// is read at [CALL-6].
+pub(crate) type ClauseRoots = Vec<(Root, Version, ValueId)>;
+
 /// What a match edge selects of its scrutinee.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum Selected {
@@ -70,7 +74,7 @@ pub(crate) enum Fact {
     Clause {
         clause: RangeClause<Read>,
         at: Point,
-        roots: Vec<(Root, Version, ValueId)>,
+        roots: ClauseRoots,
     },
     /// A bound a join records, with no condition [STATE-4]. `offered` where
     /// a later join takes it as a state form: a state form's bound no weaker
