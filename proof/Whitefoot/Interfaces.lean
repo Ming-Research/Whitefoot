@@ -1,4 +1,4 @@
-import Whitefoot.Store
+import Whitefoot.Places
 
 /-!
 # What part L6 reads of the parts not built yet
@@ -8,10 +8,14 @@ values and OWN-7's judgment of whether two places overlap. The parts that own
 them are L2 (the construct table's cells), L3 (types) and L4 (places,
 ownership, liveness). L6 states here the little it reads of each, and each
 part gives it: the part that merges later makes its definitions produce
-these, and the judgments of chapter 9 do not change. L2 and L4 have not been
-built; L3 has, and an instance of `TypeSys` over its types gives what L6
-reads of it. What L6 reads of the relation language, part L7, is in
-`RelLink.lean`.
+these, and the judgments of chapter 9 do not change. L3 and L4 have been
+built. An instance of `TypeSys` over L3's types gives what L6 reads of them;
+L6 takes L4's roots of places (`SRoot`), a window's named parts (`WinPart`)
+and its overlap judgment itself (`judge`, through `OverlapAt`). L2 has not
+been built: what chapter 9 reads of a resolved body is its view here
+(`BodyView`), beside the view chapter 7 reads (L4's `Body`), and L2 gives
+both from one body when it merges. What L6 reads of the relation language,
+part L7, is in `RelLink.lean`.
 -/
 
 namespace Kernel
@@ -23,14 +27,6 @@ inductive PassMode where
   | owned
   | ref
   | rangeRef
-  deriving DecidableEq, Repr
-
-/-- The four parts of a window besides its slots [WIN-2]. -/
-inductive WinPart where
-  | next
-  | last
-  | filled
-  | free
   deriving DecidableEq, Repr
 
 -- spec EFF-1 a8ea70069f749dbb
@@ -83,17 +79,12 @@ def names : RStep → List String
 
 end RStep
 
-/-- The root of a resolved place [REF-1]: storage a parameter supplies
-(`formal`), storage the activation owns (`binding`), or a constant. -/
-inductive SRoot where
-  | formal (name : String)
-  | binding (name : String)
-  | constant (name : String)
-  deriving DecidableEq, Repr
-
 /-- A place as a function's code names it: a root and the steps below it,
-after ordinary place resolution [REF-1]. At a call, a position step holds the
-caller's value the position takes. -/
+after ordinary place resolution [REF-1], the steps as the written path reads
+them. The root is part L4's (`SRoot`): a reference parameter's target
+(`refParam`), storage the activation owns (`binding`), a named constant, or
+an object's state. At a call, a position step holds the caller's value the
+position takes. -/
 structure SPath where
   root : SRoot
   steps : List RStep
@@ -101,26 +92,32 @@ structure SPath where
 
 /-- One access a construct contributes to its function's row: a read, or a
 write, which a consumption, a move out and a free count as [EFF-1]. -/
-structure SAccess where
+structure PathAccess where
   write : Bool
   path : SPath
   deriving DecidableEq, Repr
 
-/-- The verdict of OWN-7's one judgment of two places at a program point:
-they overlap, or they are proved disjoint. -/
-inductive OverlapVerdict where
-  | overlap
-  | disjoint
-  deriving DecidableEq, Repr
-
-/-- OWN-7's judgment, which part L4 defines (work 492): whether two places at
-a program point whose state is an `S` overlap or are proved disjoint, by
-different roots, by positions the state proves apart, or by window parts.
-It is the one judgment of overlap that every access, effect, validity, fact
-and permission judgment asks; chapter 9 asks it of a call's compared pairs
+/-- What chapter 9 reads at a program point of OWN-7's one judgment of
+whether two places overlap, which part L4 defines (`judge`): the cells of the
+type property table it reads (part L3 [TYPE-12]), the state's answers to its
+questions at the point (parts L8 and L9), and the resolved place each path
+chapter 9 compares there names, which place resolution gives (parts L2 and
+L4 [REF-1]): its field, variant and measure names read by their types'
+declarations, and each position's value the symbol the state captured for
+it. A path with no resolution is compared as overlapping every place. It is
+the one judgment of overlap that every access, effect, validity, fact and
+permission judgment asks; chapter 9 asks it of a call's compared pairs
 [EFF-5] and has no overlap relation of its own. -/
-class PathOverlap (S : Type) where
-  judge : S → SPath → SPath → OverlapVerdict
+structure OverlapAt (T : Type) where
+  tc : TypeCells T
+  pr : Query T → Bool
+  resolve : SPath → Option (RPlace T)
+
+/-- Whether OWN-7's judgment proves two paths disjoint at the point. -/
+def OverlapAt.disjoint {T : Type} [DecidableEq T] (o : OverlapAt T) (p q : SPath) : Bool :=
+  match o.resolve p, o.resolve q with
+  | some p', some q' => judge o.tc o.pr p' q' == .disjoint
+  | _, _ => false
 
 /-- What chapter 9 reads of the types, which part L3 defines: the values of a
 type [TYPE-1]; the decoded range of an integer type; the variants of an enum
@@ -143,7 +140,7 @@ evaluation [REF-1, OWN-1]: a reference argument and the path set it names,
 or a by-value argument, with the place a move consumes or a copy reads (none
 for a temporary), the places its offset atoms read, and the caller's value it
 supplies, which an index name of the callee's row takes [EFF-5]. -/
-inductive Arg where
+inductive CallArg where
   | ref (paths : List SPath)
   | byValue (move : Bool) (place : Option SPath) (offsets : List SPath) (value : String)
   deriving DecidableEq, Repr
@@ -156,7 +153,7 @@ a function parameter or a member names the instantiated formal, whose
 boundary is the program's function of that name. -/
 structure CallSite where
   callee : String
-  args : List Arg
+  args : List CallArg
   starts : Bool := false
   deriving DecidableEq, Repr
 
@@ -177,7 +174,7 @@ structure TailFacts where
   deriving DecidableEq, Repr
 
 /-- A node of a resolved body that chapter 9 judges. -/
-inductive Node (T : Type) where
+inductive NodeView (T : Type) where
   /-- A call, binding `dests` results. -/
   | call (site : CallSite) (dests : Nat)
   /-- A return statement with the mode and type of each written expression. -/
@@ -210,17 +207,17 @@ one, and a call with a normal result edge keeps it, so a call never proves
 divergence or stands for a return. The graph, its nodes and their identities
 are the source's, kept even where one concrete instance is proved uninhabited
 [STATE-1], which changes only that instance's disposition and lowering. -/
-structure Body (T : Type) where
-  nodes : List (Node T)
+structure BodyView (T : Type) where
+  nodes : List (NodeView T)
   statements : List Nat
   entry : Nat
   normalExit : Nat
   returnSink : Nat
   succ : Nat → List Nat
-  contributes : Nat → List SAccess
+  contributes : Nat → List PathAccess
 
 /-- The node a body numbers `i`. -/
-def Body.node {T : Type} (b : Body T) (i : Nat) : Node T :=
+def BodyView.node {T : Type} (b : BodyView T) (i : Nat) : NodeView T :=
   b.nodes.getD i .other
 
 end Kernel

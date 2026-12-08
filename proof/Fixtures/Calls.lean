@@ -8,11 +8,10 @@ Each `#guard` transcribes a conformance case, named by its id, or a history
 of `research/investigations/spec-redesign/SKELETON.md`, or, where no case
 states it, the rule sentence it checks, and fails the build when the model
 gives another answer. The judgments run over a small fixture
-type system and over a fixture of OWN-7's judgment that follows its
-sentences: different roots are disjoint, two fields or two payload fields of
-one variant are disjoint, two positions are disjoint when the state proves
-them apart, and every other first difference overlaps. The fixture is
-rewritten over part L4's judgment when it lands. The machine probes run
+type system, and EFF-5 over part L4's judgment of two places (`judge`), the
+fixture resolving each path's names into L4's places over fixture cells of
+the type property table and giving the facts the state proves at the call.
+The machine probes run
 scripts of probe rows (`Examples.lean`), and the history probes read the
 histories those runs make.
 -/
@@ -58,24 +57,57 @@ structure Clause where
 
 instance : ContractReads Clause := ⟨Clause.reads⟩
 
-/-- The state at a call: the pairs of position values it proves apart. -/
-abbrev Facts := List (String × String)
+/-- The fixture's cells of the type property table that OWN-7's judgment
+reads: no type is a window or names an object, and every storage's
+subscript is injective. -/
+def callCells : TypeCells FTy where
+  copy _ := true
+  drop _ := true
+  fields _ := []
+  variants _ := []
+  elem _ := none
+  window _ := false
+  subscript _ := ⟨true, false, fun _ _ i => i⟩
+  rangeKind _ := none
+  pageSize _ := 1
+  segmentExtent _ _ _ := none
+  handle _ := false
+  primitive _ := false
+  releaseAction _ := false
+  word := .u64
 
-/-- The fixture of OWN-7's judgment over the steps below one root. -/
-def judgeSteps (facts : Facts) : List RStep → List RStep → OverlapVerdict
-  | a :: p, b :: q =>
-    if a = b then judgeSteps facts p q
-    else
-      match a, b with
-      | .field f, .field g => if f == g then .overlap else .disjoint
-      | .payload v f, .payload w g => if v == w && f != g then .disjoint else .overlap
-      | .index i, .index j =>
-        if facts.contains (i, j) || facts.contains (j, i) then .disjoint else .overlap
-      | _, _ => .overlap
-  | _, _ => .overlap
+/-- The names the probes' paths use for fields, variants, measures and
+position values, each resolved to its place in this list: distinct names
+resolve to distinct fields and distinct captured symbols. -/
+def pathNames : List String :=
+  ["value", "count", "items", "left", "right", "first", "x", "y", "Some", "None", "length", "a", "b",
+    "c", "i", "j", "k"]
 
-instance : PathOverlap Facts where
-  judge facts p q := if p.root != q.root then .disjoint else judgeSteps facts p.steps q.steps
+/-- A name's place in `pathNames`. -/
+def nameIx (n : String) : Nat := (pathNames.findIdx? (· == n)).getD pathNames.length
+
+/-- A step as place resolution gives it [REF-1] over the fixture's types:
+names read by their place in `pathNames`, and every position stepping from a
+`u64` storage. -/
+def stepOf : RStep → StepR FTy
+  | .field f => .field (nameIx f)
+  | .payload v f => .payload (nameIx v) (nameIx f)
+  | .measure m => .measure (nameIx m)
+  | .part p => .part .u64 p
+  | .page k => .page .u64 (nameIx k)
+  | .index i => .index .u64 (nameIx i)
+  | .range lo hi => .range .u64 (nameIx lo) (nameIx hi)
+
+/-- What OWN-7's judgment reads at a call whose state proves the pairs of
+position values `facts` distinct: part L4's `judge` over the fixture's
+cells. -/
+def overlapAt (facts : List (String × String)) : OverlapAt FTy where
+  tc := callCells
+  pr q :=
+    match q with
+    | .ne a b => facts.any fun (x, y) => nameIx x == a && nameIx y == b
+    | _ => false
+  resolve p := some ⟨p.root, p.steps.map stepOf⟩
 
 /-- A row entry. -/
 def ent (cat : Cat) (root : String) (steps : List RStep) : Entry := { cat, root, steps }
@@ -93,7 +125,7 @@ def bnd (params : List (Param FTy)) (row : EffRow) (waits : Bool := false)
 def loc (n : String) (steps : List RStep := []) : SPath := { root := .binding n, steps }
 
 /-- A body of one node that contributes `accs`. -/
-def oneNode (accs : List SAccess) : Body FTy :=
+def oneNode (accs : List PathAccess) : BodyView FTy :=
   { nodes := [.other], statements := [0], entry := 0, normalExit := 2, returnSink := 1,
     succ := fun _ => [], contributes := fun i => if i == 0 then accs else [] }
 
@@ -125,20 +157,20 @@ def oneNode (accs : List SAccess) : Body FTy :=
 -- EFF-2: eff2-pos-read-exhibited-by-write, one write exhibits writes(p.left)
 -- and the covering reads(p).
 #guard eff2Check [] (bnd [refP "p"] [ent .reads "p" [], ent .writes "p" [.field "left"]])
-  (oneNode [⟨true, ⟨.formal "p", [.field "left"]⟩⟩]) == none
+  (oneNode [⟨true, ⟨.refParam "p", [.field "left"]⟩⟩]) == none
 -- EFF-2: eff2-neg-declared-unexhibited.
 #guard eff2Check [] (bnd [refP "p"] [ent .writes "p" []]) (oneNode []) ==
   some (.unexhibited (ent .writes "p" []))
 -- EFF-2: eff2-neg-undeclared-exhibited, an append writes target.next.
-#guard eff2Check [] (bnd [refP "target"] []) (oneNode [⟨true, ⟨.formal "target", [.part .next]⟩⟩]) ==
-  some (.undeclared ⟨true, ⟨.formal "target", [.part .next]⟩⟩)
+#guard eff2Check [] (bnd [refP "target"] []) (oneNode [⟨true, ⟨.refParam "target", [.part .next]⟩⟩]) ==
+  some (.undeclared ⟨true, ⟨.refParam "target", [.part .next]⟩⟩)
 -- EFF-2, the sentence on local storage, no conformance case: an access to the
 -- activation's own storage contributes nothing.
 #guard eff2Check [] (bnd [refP "p"] []) (oneNode [⟨true, loc "x"⟩]) == none
 -- EFF-2, the sentence on dynamic elements, no conformance case: a dynamic
 -- element maps to its nearest statically nameable path.
-#guard project ["i"] ⟨false, ⟨.formal "v", [.index "k"]⟩⟩ == some ⟨false, ⟨.formal "v", []⟩⟩
-#guard project ["i"] ⟨false, ⟨.formal "v", [.index "i"]⟩⟩ == some ⟨false, ⟨.formal "v", [.index "i"]⟩⟩
+#guard project ["i"] ⟨false, ⟨.refParam "v", [.index "k"]⟩⟩ == some ⟨false, ⟨.refParam "v", []⟩⟩
+#guard project ["i"] ⟨false, ⟨.refParam "v", [.index "i"]⟩⟩ == some ⟨false, ⟨.refParam "v", [.index "i"]⟩⟩
 
 /-- `f(values, i, j)` reads element `i` and writes element `j`. -/
 def twoIndices : Boundary FTy Clause :=
@@ -150,33 +182,33 @@ def twoIndicesCall : CallSite :=
   { callee := "f", args := [.ref [loc "v"], .byValue false none [] "a", .byValue false none [] "b"] }
 
 -- EFF-5: eff5-neg-one-argument-index-positions, compared and not proved apart.
-#guard (eff5Check ([] : Facts) twoIndices twoIndicesCall).isSome
+#guard (eff5Check (overlapAt []) twoIndices twoIndicesCall).isSome
 -- EFF-5: the positive side of eff5-neg-one-argument-index-positions, the same
 -- call where the state proves the positions apart.
-#guard (eff5Check ([("a", "b")] : Facts) twoIndices twoIndicesCall).isNone
+#guard (eff5Check (overlapAt [("a", "b")]) twoIndices twoIndicesCall).isNone
 
 -- EFF-5, the sentence on variant payloads, no conformance case: a read of one
 -- variant's payload field and a write of another's are not compared, so no
 -- proof is needed.
-#guard (eff5Check ([] : Facts)
+#guard (eff5Check (overlapAt [])
   (bnd [refP "p"] [ent .reads "p" [.payload "Some" "value"], ent .writes "p" [.payload "None" "x"]])
   { callee := "g", args := [.ref [loc "o"]] }).isNone
 -- EFF-5: eff5-pos-one-argument-covering-read, reads(s) and writes(s.count)
 -- of one argument are not compared.
-#guard (eff5Check ([] : Facts) (bnd [refP "s"] [ent .reads "s" [], ent .writes "s" [.field "count"]])
+#guard (eff5Check (overlapAt []) (bnd [refP "s"] [ent .reads "s" [], ent .writes "s" [.field "count"]])
   { callee := "g", args := [.ref [loc "o"]] }).isNone
 -- EFF-5: eff5-pos-index-beside-last-not-compared.
-#guard (eff5Check ([] : Facts)
+#guard (eff5Check (overlapAt [])
   (bnd [refP "w", valP "i"] [ent .reads "w" [.index "i"], ent .writes "w" [.part .last]])
   { callee := "g", args := [.ref [loc "o"], .byValue false none [] "a"] }).isNone
 
 -- EFF-5 clause 2: eff5-neg-a-move-argument-writes-its-owner-beside-a-read, a
 -- by-value move of a place that another argument reads.
-#guard (eff5Check ([] : Facts) (bnd [refP "r", valP "x" .u8] [ent .reads "r" []])
+#guard (eff5Check (overlapAt []) (bnd [refP "r", valP "x" .u8] [ent .reads "r" []])
   { callee := "g", args := [.ref [loc "v"], .byValue true (some (loc "v")) [] "v"] }).isSome
 -- EFF-5 clause 2, its positive side with a copy, no conformance case: a read
 -- beside a read is admitted.
-#guard (eff5Check ([] : Facts) (bnd [refP "r", valP "x" .u8] [ent .reads "r" []])
+#guard (eff5Check (overlapAt []) (bnd [refP "r", valP "x" .u8] [ent .reads "r" []])
   { callee := "g", args := [.ref [loc "v"], .byValue false (some (loc "v")) [] "v"] }).isNone
 
 /-- `h(a, b)` writes `a.value` and requires a fact of `b.value`. -/
@@ -186,9 +218,9 @@ def contractAlias : Boundary FTy Clause :=
 
 -- EFF-5: eff5-neg-contract-field-alias, the contract read of `b.value` joins
 -- the comparison against the write through `a`.
-#guard (eff5Check ([] : Facts) contractAlias { callee := "h", args := [.ref [loc "x"], .ref [loc "x"]] }).isSome
+#guard (eff5Check (overlapAt []) contractAlias { callee := "h", args := [.ref [loc "x"], .ref [loc "x"]] }).isSome
 -- EFF-5: eff5-pos-contract-field-separate.
-#guard (eff5Check ([] : Facts) contractAlias { callee := "h", args := [.ref [loc "x"], .ref [loc "y"]] }).isNone
+#guard (eff5Check (overlapAt []) contractAlias { callee := "h", args := [.ref [loc "x"], .ref [loc "y"]] }).isNone
 -- EFF-5: eff5-neg-contract-bound-index-alias, a clause-bound position widens
 -- to its run.
 #guard keepOrWiden [.plain (.field "items"),
@@ -226,7 +258,7 @@ def relCallee (reqs ens : List RelClause) : Boundary FTy RelClause :=
     false⟩
 
 /-- `h(x, y, k)`. -/
-def relArgs (a b : String) : List Arg := [.ref [loc a], .ref [loc b], .byValue false none [] "k"]
+def relArgs (a b : String) : List CallArg := [.ref [loc a], .ref [loc b], .byValue false none [] "k"]
 
 -- EFF-5, the sentence on contract reads [REL-1]: the read `b.items[i]` of
 -- a requirement is a footprint read through `b`, its position kept and
@@ -237,8 +269,8 @@ def relArgs (a b : String) : List Arg := [.ref [loc a], .ref [loc b], .byValue f
   [loc "y" [.field "items", .index "k"]]
 -- EFF-5: eff5-neg-contract-field-alias and eff5-pos-contract-field-separate
 -- over the relation language's clause.
-#guard (eff5Check ([] : Facts) (relCallee [relReq] []) { callee := "h", args := relArgs "x" "x" }).isSome
-#guard (eff5Check ([] : Facts) (relCallee [relReq] []) { callee := "h", args := relArgs "x" "y" }).isNone
+#guard (eff5Check (overlapAt []) (relCallee [relReq] []) { callee := "h", args := relArgs "x" "x" }).isSome
+#guard (eff5Check (overlapAt []) (relCallee [relReq] []) { callee := "h", args := relArgs "x" "y" }).isNone
 -- EFF-5: eff5-neg-contract-bound-index-alias, a range clause's bound
 -- variable widens its position to the whole run.
 #guard (footprint (relCallee [relAll] []) (relArgs "x" "y")).map (·.access.path) ==
@@ -280,18 +312,18 @@ def goodTail : TailFacts :=
 def selfCall (r : SPath) : CallSite := { callee := "walk", args := [.ref [r], .byValue false none [] "m"] }
 
 -- FN-10: fn10-pos-self-transfer.
-#guard fn10Check walker (selfCall ⟨.formal "r", []⟩) goodTail == none
+#guard fn10Check walker (selfCall ⟨.refParam "r", []⟩) goodTail == none
 -- FN-10: fn10-neg-not-return.
-#guard fn10Check walker (selfCall ⟨.formal "r", []⟩) { goodTail with soleReturn := false } ==
+#guard fn10Check walker (selfCall ⟨.refParam "r", []⟩) { goodTail with soleReturn := false } ==
   some .notSoleSelfReturn
 -- FN-10: fn10-neg-other-callee.
-#guard fn10Check walker (selfCall ⟨.formal "r", []⟩) { goodTail with directSelf := false } ==
+#guard fn10Check walker (selfCall ⟨.refParam "r", []⟩) { goodTail with directSelf := false } ==
   some .notSoleSelfReturn
 -- FN-10: fn10-neg-local-reference.
 #guard fn10Check walker (selfCall (loc "buf")) goodTail == some (.argumentRooted 0)
 -- FN-10: fn10-neg-pending-release, a live reference to an owner whose
 -- release is nonempty.
-#guard fn10Check walker (selfCall ⟨.formal "r", []⟩)
+#guard fn10Check walker (selfCall ⟨.refParam "r", []⟩)
   { goodTail with liveRefs := [("view", ["box"])], nonemptyRelease := ["box"] } ==
   some (.ownerRelease "box")
 

@@ -13,7 +13,7 @@ payload.
 
 namespace Kernel
 
-variable {T K S : Type}
+variable {T K : Type}
 
 /-- A rejection of chapter 9, with the node it is at where it is at one. A
 call whose callee's name resolves to no function is not one this chapter
@@ -46,7 +46,7 @@ def L6Fail.stage : L6Fail T → Stage := fun _ => .semantic
 
 /-- The judgments of a call at node `i`, at a point whose state is `st`:
 WAIT-1, then EFF-5, through the callee's boundary alone. -/
-def callCheck [ContractReads K] [PathOverlap S] (prog : Prog T K) (self : Boundary T K) (st : S)
+def callCheck [DecidableEq T] [ContractReads K] (prog : Prog T K) (self : Boundary T K) (st : OverlapAt T)
     (i : Nat) (site : CallSite) : Option (L6Fail T) :=
   match boundaryOf prog site.callee with
   | none => some (.unresolved i site.callee)
@@ -59,8 +59,8 @@ def callCheck [ContractReads K] [PathOverlap S] (prog : Prog T K) (self : Bounda
 /-- The judgment of node `i` by the rule of its kind. A marked self-tail call
 is judged by FN-10 and by every ordinary call judgment; the marker supplies
 no proof and changes no result shape. -/
-def nodeCheck [DecidableEq T] [TypeSys T] [ContractReads K] [PathOverlap S] (prog : Prog T K)
-    (self : Boundary T K) (st : S) (i : Nat) : Node T → Option (L6Fail T)
+def nodeCheck [DecidableEq T] [TypeSys T] [ContractReads K] (prog : Prog T K)
+    (self : Boundary T K) (st : OverlapAt T) (i : Nat) : NodeView T → Option (L6Fail T)
   | .ret written => (returnCheck i self.results written).map L6Fail.fn1
   | .call site _ => callCheck prog self st i site
   | .tail site facts =>
@@ -76,8 +76,8 @@ def nodeCheck [DecidableEq T] [TypeSys T] [ContractReads K] [PathOverlap S] (pro
 other judgment of the function; then each node in order; then EFF-1 and
 EFF-2 of its row. A definition the build supplies has no body, and only its
 row's form is judged. -/
-def fnCheck [DecidableEq T] [TypeSys T] [ContractReads K] [PathOverlap S] (prog : Prog T K)
-    (states : Nat → S) (f : Fn T K) : Option (L6Fail T) :=
+def fnCheck [DecidableEq T] [TypeSys T] [ContractReads K] (prog : Prog T K)
+    (states : Nat → OverlapAt T) (f : Fn T K) : Option (L6Fail T) :=
   match f.body with
   | none => (eff1Check f.boundary.refParams f.boundary.row).map L6Fail.eff1
   | some b =>
@@ -93,11 +93,11 @@ def fnCheck [DecidableEq T] [TypeSys T] [ContractReads K] [PathOverlap S] (prog 
         | some x => some (.eff1 x)
         | none => (eff2Check prog f.boundary b).map L6Fail.eff2
 
-/-- A program passes chapter 9: every function passes `fnCheck`, the state
-at each point of each function's body being `states`'s, which part L8
-defines [STATE-1]. -/
-def Accepted [DecidableEq T] [TypeSys T] [ContractReads K] [PathOverlap S] (prog : Prog T K)
-    (states : String → Nat → S) : Prop :=
+/-- A program passes chapter 9: every function passes `fnCheck`, what
+OWN-7's judgment reads at each point of each function's body being
+`states`'s; the state there is part L8's [STATE-1]. -/
+def Accepted [DecidableEq T] [TypeSys T] [ContractReads K] (prog : Prog T K)
+    (states : String → Nat → OverlapAt T) : Prop :=
   ∀ f ∈ prog, fnCheck prog (states f.name) f = none
 
 end Kernel

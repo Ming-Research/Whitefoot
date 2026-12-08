@@ -21,13 +21,13 @@ verdict, whatever the callees' definitions; so strengthening a requirement
 or a postcondition, a change of the boundary, is a change every caller
 sees. -/
 def CallReadsBoundaryOnly : Prop :=
-  ∀ (T K S : Type) [ContractReads K] [PathOverlap S] (p q : Prog T K) (self : Boundary T K)
-    (st : S) (i : Nat) (site : CallSite),
+  ∀ (T K : Type) [DecidableEq T] [ContractReads K] (p q : Prog T K) (self : Boundary T K)
+    (st : OverlapAt T) (i : Nat) (site : CallSite),
     boundaryOf p site.callee = boundaryOf q site.callee →
     callCheck p self st i site = callCheck q self st i site
 
 theorem callReadsBoundaryOnly : CallReadsBoundaryOnly := by
-  intro T K S _ _ p q self st i site h
+  intro T K _ _ p q self st i site h
   unfold callCheck
   rw [h]
 
@@ -36,8 +36,8 @@ realizes an accepted program, given the premises the other parts owe, no
 strand is stuck for a reason chapter 9's judgments exclude (`L6Stuck`). This
 is the form the first safety theorem (part L14) takes it in. -/
 def CallStepsProgress : Prop :=
-  ∀ (T K S C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [PathOverlap S] [Code C P]
-    (prog : Prog T K) (states : String → Nat → S) (c : C) (r : Realization T P) (env : Env)
+  ∀ (T K C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
+    (prog : Prog T K) (states : String → Nat → OverlapAt T) (c : C) (r : Realization T P) (env : Env)
     (m : Machine P) (s : StrandId) (why : String),
     Accepted prog states → RealizesCalls c prog r → ControlCellsStructural c prog r →
     SuppliedCodeConfined c prog r →
@@ -48,9 +48,9 @@ def CallStepsProgress : Prop :=
 /-- FN-11: a function of an accepted program completes only by a return: no
 execution of code that realizes it reaches its body's normal exit. -/
 def CompletesByReturn : Prop :=
-  ∀ (T K S C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [PathOverlap S] [Code C P]
-    (prog : Prog T K) (states : String → Nat → S) (c : C) (r : Realization T P) (env : Env)
-    (m : Machine P) (st : Strand P) (fr : Frame P) (fn : String) (f : Fn T K) (b : Body T),
+  ∀ (T K C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
+    (prog : Prog T K) (states : String → Nat → OverlapAt T) (c : C) (r : Realization T P) (env : Env)
+    (m : Machine P) (st : Strand P) (fr : Frame P) (fn : String) (f : Fn T K) (b : BodyView T),
     Accepted prog states → RealizesCalls c prog r → ControlCellsStructural c prog r →
     SuppliedCodeConfined c prog r →
     Reaches c env (Machine.start c) m → st ∈ m.strands → fr ∈ st.frames →
@@ -62,29 +62,30 @@ its activation's own bindings, a callee's included, a host function's among
 them, lies under an entry of the function's declared row, a write under a
 write entry. -/
 def CallRowComposes : Prop :=
-  ∀ (T K S C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [PathOverlap S] [Code C P]
-    (prog : Prog T K) (states : String → Nat → S) (c : C) (r : Realization T P) (env : Env)
+  ∀ (T K C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
+    (prog : Prog T K) (states : String → Nat → OverlapAt T) (c : C) (r : Realization T P) (env : Env)
     (m m' : Machine P) (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat)
-    (f : Fn T K) (b : Body T) (a : Access),
+    (f : Fn T K) (b : BodyView T) (a : Access),
     Accepted prog states → RealizesCalls c prog r → RowCoverHyp c prog r env →
     Reaches c env (Machine.start c) m → stepBy c env m s = some m' →
     m.strand? s = some st → st.frames.head? = some fr → r.site fr.point = some (fn, i) →
     prog.fn? fn = some f → f.body = some b →
     EvKind.access a ∈ ((m'.trace.toList.drop m.trace.size).filter (·.strand == s)).map (·.kind) →
     (∀ x, a.place.root ≠ .binding fr.act x) →
-    ∃ e ∈ f.boundary.row, ∃ p, r.place fr.act ⟨.formal e.root, e.steps⟩ = some p ∧
+    ∃ e ∈ f.boundary.row, ∃ p, r.place fr.act ⟨.refParam e.root, e.steps⟩ = some p ∧
       p.covers a.place ∧ (a.writes → e.cat = .writes)
 
 /-- EFF-5: the arguments of a call of an accepted program do not interfere.
-Given that OWN-7's `disjoint` verdicts are true (part L4), at every call
+Given that OWN-7's `disjoint` verdicts are true (part L4,
+`ResolvedOverlapSound`), at every call
 step two compared effects of which one writes name places that do not
 overlap. -/
 def ArgumentsDoNotInterfere : Prop :=
-  ∀ (T K S C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [PathOverlap S] [Code C P]
-    (prog : Prog T K) (states : String → Nat → S) (c : C) (r : Realization T P) (env : Env)
-    (m : Machine P) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K) (b : Body T)
+  ∀ (T K C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
+    (prog : Prog T K) (states : String → Nat → OverlapAt T) (c : C) (r : Realization T P) (env : Env)
+    (m : Machine P) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K) (b : BodyView T)
     (site : CallSite) (dests : Nat) (callee : Boundary T K) (x y : CallEffect) (p q : Place),
-    Accepted prog states → RealizesCalls c prog r → OverlapSound c r env states →
+    Accepted prog states → RealizesCalls c prog r → ResolvedOverlapSound c r env states →
     Reaches c env (Machine.start c) m → st ∈ m.strands → st.frames.head? = some fr →
     r.site fr.point = some (fn, i) → prog.fn? fn = some f → f.body = some b →
     b.node i = .call site dests → boundaryOf prog site.callee = some callee →
@@ -102,7 +103,7 @@ program uses, and proves no termination. -/
 def TailTransferKeepsStack : Prop :=
   ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m m' : Machine P) (s : StrandId)
     (st st' : Strand P) (f : Frame P) (callers : List (Frame P)) (e : P)
-    (args : List (String × Held)) (rel : List Place),
+    (args : List (String × Held)) (rel : List (Place × (Owned → List ObjId))),
     m.strand? s = some st → st.frames = f :: callers → st.pending = [] → st.mode = .run →
     Code.rowAt c f.point f.act = .finish (.tail e args rel) →
     stepBy c env m s = some m' → m'.strand? s = some st' → st'.frames.length = st.frames.length
@@ -116,21 +117,22 @@ replaced activation are owed before its first row. -/
 def TailTransferAsCall : Prop :=
   ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m m' : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (e : P)
-    (args : List (String × Held)) (rel : List Place),
+    (args : List (String × Held)) (rel : List (Place × (Owned → List ObjId))),
     m.strand? s = some st → st.frames = f :: callers → st.pending = [] → st.mode = .run →
     Code.rowAt c f.point f.act = .finish (.tail e args rel) →
     stepBy c env m s = some m' →
     ∃ (st' : Strand P) (f' : Frame P), m'.strand? s = some st' ∧ st'.frames = f' :: callers ∧ f'.point = e ∧
       f'.dests = f.dests ∧ (∀ a ∈ args, m'.store.get? (Place.binding f'.act a.1) = some a.2) ∧
-      st'.pending = st.pending ++ rel.map Pending.release ++ [Pending.drop f.act]
+      st'.pending = st.pending ++ rel.map (fun (p, w) => Pending.release (st.reached p) w) ++
+        [Pending.drop f.act]
 
 /-- WAIT-1: a context that waits for a host outcome does so only under
 waiting functions: in an execution of code that realizes an accepted
 program, every activation of a strand stopped at a host wait is of a
 function that waits. -/
 def WaitingOnlyUnderWaiting : Prop :=
-  ∀ (T K S C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [PathOverlap S] [Code C P]
-    (prog : Prog T K) (states : String → Nat → S) (c : C) (r : Realization T P) (env : Env)
+  ∀ (T K C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
+    (prog : Prog T K) (states : String → Nat → OverlapAt T) (c : C) (r : Realization T P) (env : Env)
     (m : Machine P) (s : StrandId) (st : Strand P),
     Accepted prog states → RealizesCalls c prog r → ControlCellsStructural c prog r →
     SuppliedCodeConfined c prog r →
@@ -279,13 +281,16 @@ that a deduplication shifts: the host's outcomes and writes and the order of
 host effects (by an origin's count of host calls or the count of host
 effects), where the host terminates (by the count of host effects; the
 status is the same), each input value (by an origin's count of them), and
-exhaustion (by a strand's count of steps). -/
+exhaustion (by a strand's count of steps). The implementation's choice at
+each overlap site is the same: it is keyed by an origin's count of sites,
+which no deduplication shifts, since a licensed callee's code starts no
+overlapped run (`LicensedStartsNone`). -/
 def OnlyCountedInputsDiffer (env env' : Env) : Prop :=
   env'.inputs.sharedOrder = env.inputs.sharedOrder ∧
     env'.inputs.handleEndOrder = env.inputs.handleEndOrder ∧
     env'.inputs.firstEnd = env.inputs.firstEnd ∧
     env'.inputs.termination.map Prod.snd = env.inputs.termination.map Prod.snd ∧
-    env'.walk = env.walk
+    env'.overlap = env.overlap
 
 /-- The rows of a step that copies the values of `src` to `dst`, in order,
 and goes on at `next`. -/
@@ -345,7 +350,7 @@ read. Parts L4 and L8 give it from the program. -/
 def ArgsUnchangedBetween {T K C P : Type} [Code C P] (c : C) (r : Realization T P) (env : Env)
     (prog : Prog T K) (fn callee : String) (i j : Nat) : Prop :=
   ∀ (m m' : Machine P) (s s' : StrandId) (st st' : Strand P) (fr fr' : Frame P) (store store' : Store)
-    (accs accs' : List Access) (ctl ctl' : Control P) (ce ce' : CallEnd P),
+    (accs accs' : List RowEvent) (ctl ctl' : Control P) (ce ce' : CallEnd P),
     Reaches c env (Machine.start c) m → Reaches c env m m' →
     m.strand? s = some st → st.frames.head? = some fr → r.site fr.point = some (fn, i) →
     m'.strand? s' = some st' → st'.frames.head? = some fr' → r.site fr'.point = some (fn, j) →
@@ -370,7 +375,7 @@ def ResultsKeptBetween {T K C P : Type} [Code C P] (c : C) (r : Realization T P)
     Reaches c env (Machine.start c) m → m.strand? s = some st → st.frames.head? = some fr →
     r.site fr.point = some (fn, j) →
     ∃ (m₀ m₁ : Machine P) (st₀ st₁ : Strand P) (fr₀ fr₁ : Frame P) (store : Store)
-      (accs : List Access) (ctl : Control P) (ce : CallEnd P),
+      (accs : List RowEvent) (ctl : Control P) (ce : CallEnd P),
       Reaches c env (Machine.start c) m₀ ∧ Reaches c env m₀ m₁ ∧ Reaches c env m₁ m ∧
       m₀.strand? s = some st₀ ∧ st₀.frames.head? = some fr₀ ∧ r.site fr₀.point = some (fn, i) ∧
       fr₀.act = fr.act ∧
@@ -420,14 +425,14 @@ lists, so they pin the inputs `c'` runs under. The outcomes of the reached
 host calls `c'` keeps are in neither list; no event carries an input value
 or an exhaustion, so the input values, exhaustion and termination count of
 those inputs are bounded only by the later compared host events and the end
-status. What the callee's body reads reaches the rest of the execution only
+status. The overlap choice is the one `c` ran under. What the callee's body reads reaches the rest of the execution only
 through its results, which the determinism premises make equal to those `c`
 received. -/
 def PureLicenceSound : Prop :=
-  ∀ (T K S C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [PathOverlap S] [Code C P]
-    (prog : Prog T K) (states : String → Nat → S) (c c' : C) (r : Realization T P) (env : Env)
+  ∀ (T K C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
+    (prog : Prog T K) (states : String → Nat → OverlapAt T) (c c' : C) (r : Realization T P) (env : Env)
     (permits : HostPermits) (fn : String) (i j : Nat) (site : CallSite) (d d' : Nat)
-    (f : Fn T K) (b : Body T) (callee : Boundary T K),
+    (f : Fn T K) (b : BodyView T) (callee : Boundary T K),
     Accepted prog states → RealizesCalls c prog r → ControlCellsStructural c prog r →
     SuppliedCodeConfined c prog r → InputsPermitted permits c env →
     (prog.isHost site.callee = true → HostDeterministic prog permits) →

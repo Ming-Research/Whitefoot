@@ -104,7 +104,7 @@ preorder, which is the traversal order, then the normal exit, the return
 sink and the entry. A return is judged by its expression's type in the older
 model, or, where that model gives none, by the declared type, so that a
 case another part rejects is not rejected here. -/
-def bodyOf (p : Whitefoot.Program) (f : Whitefoot.FnDecl) : Body Whitefoot.Ty :=
+def bodyOf (p : Whitefoot.Program) (f : Whitefoot.FnDecl) : BodyView Whitefoot.Ty :=
   let sc0 : Whitefoot.Static.Scope := (f.params.map fun x => (x.name, x.ty)).reverse
   let stmts := preorder p 100000 sc0 [] 0 f.body
   let n := stmts.length
@@ -114,7 +114,7 @@ def bodyOf (p : Whitefoot.Program) (f : Whitefoot.FnDecl) : Body Whitefoot.Ty :=
     | .stmt q => stmts.findIdx? (·.1 == q)
     | .normalExit => some n
     | .returnSink => some (n + 1)
-  let nodes : List (Node Whitefoot.Ty) := stmts.map fun (_, s, sc) =>
+  let nodes : List (NodeView Whitefoot.Ty) := stmts.map fun (_, s, sc) =>
     match s with
     | .ret e =>
       (match Whitefoot.Static.exprTy p sc e with
@@ -146,11 +146,18 @@ instance : TypeSys Whitefoot.Ty where
 instance : ContractReads Unit where
   reads _ := []
 
-/-- No pair of the fragment's calls is compared, since no argument is a
-reference; the judgment stands in for OWN-7's and says every two places
-overlap. -/
-instance : PathOverlap Unit where
-  judge _ _ _ := .overlap
+/-- What OWN-7's judgment reads at the fragment's points. No pair of the
+fragment's calls is compared, since no argument is a reference, so it
+resolves no path, and part L4's `judge` proves no two places disjoint. -/
+def noResolution : OverlapAt Whitefoot.Ty where
+  tc :=
+    { copy := fun _ => true, drop := fun _ => true, fields := fun _ => [], variants := fun _ => [],
+      elem := fun _ => none, window := fun _ => false, subscript := fun _ => ⟨true, false, fun _ _ i => i⟩,
+      rangeKind := fun _ => none, pageSize := fun _ => 1, segmentExtent := fun _ _ _ => none,
+      handle := fun _ => false, primitive := fun _ => false, releaseAction := fun _ => false,
+      word := .int .u64 }
+  pr _ := false
+  resolve _ := none
 
 /-- A program of the fragment as a program of part L6: its own functions.
 A call reaches chapter 9 only as a call node, and this reading gives none
@@ -183,7 +190,7 @@ def verdict (p : Whitefoot.Program) : Option (String × String) :=
   let judged := (p.fns.zip prog).filterMap fun (d, f) =>
     if loopControlsResolve p d then some f else none
   (judged.filterMap fun f =>
-    (fnCheck prog (fun _ => ()) f).map fun x =>
+    (fnCheck prog (fun _ => noResolution) f).map fun x =>
       (f.name, match x with
         | .fn1 _ => "FN-1"
         | .fn11 _ => "FN-11"

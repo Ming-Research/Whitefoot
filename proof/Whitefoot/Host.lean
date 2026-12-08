@@ -79,7 +79,7 @@ the write entries of its substituted row (`substRow` in `Effects.lean`), as
 and writes only through its arguments, within its row [EFF-5], and the
 machine's host step writes only the places its `Control.host` names
 (`produce`), which a realization takes from here (`RealizesCalls`). -/
-def hostWritePlaces (place : SPath → Option Place) (effects : List SAccess) : List Place :=
+def hostWritePlaces (place : SPath → Option Place) (effects : List PathAccess) : List Place :=
   (effects.filter (·.write)).filterMap fun a => place a.path
 
 end Kernel

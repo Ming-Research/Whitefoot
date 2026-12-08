@@ -8,12 +8,13 @@ and forwarding (EFF-5, FN-10, WAIT-1, ERR-3, EFF-3)
 
 Each judgment of a call reads the callee's boundary (`boundaryOf`) and the
 call site, never the callee's definition. Whether two compared places are
-disjoint is OWN-7's judgment (`PathOverlap`), which part L4 defines.
+disjoint is OWN-7's judgment (`judge`), which part L4 defines, asked through
+`OverlapAt`.
 -/
 
 namespace Kernel
 
-variable {T K S : Type}
+variable {T K : Type}
 
 -- spec EFF-5 77a6247353fe9a68
 /-- A position on a footprint path is kept, standing for its value at the
@@ -44,13 +45,13 @@ supplied by argument `i`, each kept position standing for its value at the
 call. It serves only the comparison of the call's pairs; the row, its
 exactness, reference invalidation, the caller's facts and scheduling use the
 call's accesses (`callAccesses`). -/
-def footprint [ContractReads K] (callee : Boundary T K) (args : List Arg) : List CallEffect :=
+def footprint [ContractReads K] (callee : Boundary T K) (args : List CallArg) : List CallEffect :=
   (callee.requires ++ callee.ensures).flatMap fun k =>
     (ContractReads.reads k).flatMap fun r =>
       match callee.params.findIdx? (·.name == r.param) with
       | none => []
       | some i =>
-        match (args[i]? : Option Arg) with
+        match (args[i]? : Option CallArg) with
         | some (.ref paths) =>
           let kept := keepOrWiden (r.steps.map (FootStep.rename (substName callee args)))
           paths.map fun p =>
@@ -131,8 +132,8 @@ def comparedPairs (effects footprintReads : List CallEffect) : List (CallEffect 
 /-- An EFF-5 rejection, at the call: both substituted paths, and a repair
 [DIAG-5]. -/
 structure Eff5Fail where
-  first : SAccess
-  second : SAccess
+  first : PathAccess
+  second : PathAccess
   deriving DecidableEq, Repr
 
 -- spec EFF-5 251965fbdec39a92
@@ -145,12 +146,11 @@ positions proved distinct, or by a position proved apart from a window's
 next or free part; a read/read pair is admitted. The built-in swap [OP-11]
 is the one operation whose two arguments may name the same place: it is an
 operation and no call, so it never meets this judgment. -/
-def eff5Check [ContractReads K] [PathOverlap S] (st : S) (callee : Boundary T K) (site : CallSite) :
+def eff5Check [DecidableEq T] [ContractReads K] (st : OverlapAt T) (callee : Boundary T K) (site : CallSite) :
     Option Eff5Fail :=
   let pairs := comparedPairs (callAccesses callee site.args) (footprint callee site.args)
   match pairs.find? (fun (a, b) =>
-      (a.access.write || b.access.write) &&
-        PathOverlap.judge st a.access.path b.access.path != OverlapVerdict.disjoint) with
+      (a.access.write || b.access.write) && !st.disjoint a.access.path b.access.path) with
   | some (a, b) => some ⟨a.access, b.access⟩
   | none => none
 
@@ -183,7 +183,7 @@ def fn10Check (self : Boundary T K) (site : CallSite) (facts : TailFacts) : Opti
   else
     let rooted := fun (p : SPath) =>
       (match p.root with
-       | .formal r => self.refParams.contains r
+       | .refParam r => self.refParams.contains r
        | _ => false)
     let args := (List.range site.args.length).zip site.args
     match args.find? (fun (_, a) => match a with
@@ -284,7 +284,7 @@ def licensed (callee : Boundary T K) (reachesWord creates : Bool) : Bool :=
   callee.row.isEmpty && !reachesWord && !callee.waits && !creates
 
 /-- The functions a body's call nodes name, starting calls included. -/
-def Body.callees (b : Body T) : List String :=
+def BodyView.callees (b : BodyView T) : List String :=
   b.nodes.filterMap fun
     | .call site _ => some site.callee
     | _ => none
@@ -297,7 +297,7 @@ def fnReachFrom (prog : Prog T K) : Nat → List String → List String
   | fuel + 1, seen =>
     let next := seen.flatMap fun n =>
       match prog.fn? n with
-      | some f => (f.body.map Body.callees).getD []
+      | some f => (f.body.map BodyView.callees).getD []
       | none => []
     let seen' := next.foldl (fun acc n => if acc.contains n then acc else acc ++ [n]) seen
     if seen'.length == seen.length then seen else fnReachFrom prog fuel seen'

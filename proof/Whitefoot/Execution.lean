@@ -79,6 +79,14 @@ inductive EvKind where
       (accesses : List Access)
   /-- Allocations are freed by a release. -/
   | free (allocations : Nat)
+  /-- A step put a reference into the whole root `r`, a binding or an
+  argument: `targets` are the places it selects [REF-1], and `base` a range
+  reference's base, the place its range step applies to. A reference's
+  validity is read from the events after it [REF-2]. -/
+  | refBind (r : Root) (targets : List Place) (base : Option Place)
+  /-- The bindings `roots` leave scope, at a scope's exit or at the return of
+  their activation [REF-2, STOR-3]. -/
+  | scopeEnd (roots : List Root)
   /-- A context ends the execution: the entry's return, or a waiting host call
   whose permitted histories end with it [HOST-2]. -/
   | ended
@@ -86,6 +94,16 @@ inductive EvKind where
   where no host call is outstanding; its source is the host. -/
   | hostTermination (status : Held)
   deriving BEq
+
+/-- The event a row's record makes. -/
+def RowEvent.toEvKind : RowEvent → EvKind
+  | .access a => .access a
+  | .refBind r ts b => .refBind r ts b
+
+/-- The events of a write of `v` to `p` by an access `a`: the access, then,
+for a reference written to a whole root, the places it selects. -/
+def EvKind.ofWrite (a : Access) (p : Place) (v : Held) : List EvKind :=
+  (RowEvent.ofWrite a p v).map RowEvent.toEvKind
 
 /-- An event, with the context or strand whose step made it, or whose host
 call a host event concerns, and the origin of the activation that made it

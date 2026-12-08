@@ -223,7 +223,7 @@ def withAtom {Q : Type} (act : ActId) (scope : List (String × String)) :
       .read (Place.binding act r) fun h =>
         match h with
         | .owned v => k v
-        | .ref _ => .outside "a reference outside the fragment"
+        | _ => .outside "a reference outside the fragment"
   | .index x off, k =>
     withAtom act scope off fun i =>
       match i, List.lookup x scope with
@@ -231,7 +231,7 @@ def withAtom {Q : Type} (act : ActId) (scope : List (String × String)) :
         .read ⟨.binding act r, [n.toNat]⟩ fun h =>
           match h with
           | .owned v => k v
-          | .ref _ => .outside "a reference outside the fragment"
+          | _ => .outside "a reference outside the fragment"
       | _, none => .outside s!"the name {x} is not in scope"
       | _, _ => .outside "a subscript offset is not a u64"
 
@@ -393,7 +393,7 @@ def rowOfWith {Q : Type} (mk : Pt → List Passed → Q) (p : Whitefoot.Program)
         .consume tmp fun h =>
           match h with
           | .owned v => branch v
-          | .ref _ => .outside "an if condition that is not a Bool"
+          | _ => .outside "an if condition that is not a Bool"
       | .loop _ _ _, 0 => jump (enterWith f.body pt.pos 0)
       | .brk l, 0 =>
         match enclosingLoop f.body pt.pos l with

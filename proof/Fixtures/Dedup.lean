@@ -89,21 +89,21 @@ def exitFn : Fn FTy Clause := hostFn "exit_now" true []
 
 /-- A function with a definition, an empty row, no parameter and one `u8`
 result. -/
-def srcFn (n : String) (b : Body FTy) : Fn FTy Clause :=
+def srcFn (n : String) (b : BodyView FTy) : Fn FTy Clause :=
   { name := n, boundary := bnd [] [] (results := [.u8]), body := some b }
 
 /-- A body of the given nodes, its return sink and normal exit numbered after
 them, each node's edge going to the next; the probes read no contribution of
 it. -/
-def bodyOf (nodes : List (Node FTy)) : Body FTy :=
+def bodyOf (nodes : List (NodeView FTy)) : BodyView FTy :=
   { nodes, statements := List.range nodes.length, entry := 0, normalExit := nodes.length + 1,
     returnSink := nodes.length, succ := fun k => [k + 1], contributes := fun _ => [] }
 
 /-- A call of `callee` with no argument and one result. -/
-def callOf (callee : String) : Node FTy := .call { callee, args := [] } 1
+def callOf (callee : String) : NodeView FTy := .call { callee, args := [] } 1
 
 /-- A return of one `u8`. -/
-def retU8 : Node FTy := .ret [(.owned, .u8)]
+def retU8 : NodeView FTy := .ret [(.owned, .u8)]
 
 /-! ## Where each point is -/
 
@@ -154,7 +154,7 @@ def realOf (layout : List (Pt × String × Nat)) (entries : String → Option Pt
 lists is realized. -/
 theorem realizesCalls_of {T K C : Type} [Code C Pt] (c : C) (prog : Prog T K)
     (r : Realization T Pt) (l : List (Pt × String × Nat)) (hsite : ∀ pt, r.site pt = siteIn l pt)
-    (h : EachSite (fun pt fn i => ∀ (act : ActId) (f : Fn T K) (b : Body T),
+    (h : EachSite (fun pt fn i => ∀ (act : ActId) (f : Fn T K) (b : BodyView T),
       prog.fn? fn = some f → f.body = some b → NodeRealized c prog r f b pt act i) l) :
     RealizesCalls c prog r := by
   intro pt act fn i f b hs hf hb
@@ -164,10 +164,10 @@ theorem realizesCalls_of {T K C : Type} [Code C Pt] (c : C) (prog : Prog T K)
 /-- A point of function `fn` is realized when its node is, in the function
 and body the program gives for `fn`. -/
 theorem site_at {T K C : Type} [Code C Pt] {c : C} {prog : Prog T K} {r : Realization T Pt}
-    {pt : Pt} {fn : String} {i : Nat} {f₀ : Fn T K} {b₀ : Body T}
+    {pt : Pt} {fn : String} {i : Nat} {f₀ : Fn T K} {b₀ : BodyView T}
     (hf₀ : prog.fn? fn = some f₀) (hb₀ : f₀.body = some b₀)
     (h : ∀ act, NodeRealized c prog r f₀ b₀ pt act i) :
-    ∀ (act : ActId) (f : Fn T K) (b : Body T), prog.fn? fn = some f → f.body = some b →
+    ∀ (act : ActId) (f : Fn T K) (b : BodyView T), prog.fn? fn = some f → f.body = some b →
       NodeRealized c prog r f b pt act i := by
   intro act f b hf hb
   rw [hf₀] at hf
@@ -179,7 +179,7 @@ theorem site_at {T K C : Type} [Code C Pt] {c : C} {prog : Prog T K} {r : Realiz
 /-! ## The node a row realizes -/
 
 theorem node_host {T K C : Type} [Code C Pt] {c : C} {prog : Prog T K} {r : Realization T Pt}
-    {f : Fn T K} {b : Body T} {pt : Pt} {act : ActId} {i : Nat} {site : CallSite} {d : Nat}
+    {f : Fn T K} {b : BodyView T} {pt : Pt} {act : ActId} {i : Nat} {site : CallSite} {d : Nat}
     {g : Fn T K} (hi : i ≠ b.normalExit) (hn : b.node i = .call site d)
     (hg : prog.fn? site.callee = some g) (hh : g.host = true)
     (h : RowEnds (hostCallEnds r g site act) (fun why => ¬ L6Stuck why) (Code.rowAt c pt act)) :
@@ -196,7 +196,7 @@ theorem node_host {T K C : Type} [Code C Pt] {c : C} {prog : Prog T K} {r : Real
        exact h)
 
 theorem node_source {T K C : Type} [Code C Pt] {c : C} {prog : Prog T K} {r : Realization T Pt}
-    {f : Fn T K} {b : Body T} {pt : Pt} {act : ActId} {i : Nat} {site : CallSite} {d : Nat}
+    {f : Fn T K} {b : BodyView T} {pt : Pt} {act : ActId} {i : Nat} {site : CallSite} {d : Nat}
     {g : Fn T K} (hi : i ≠ b.normalExit) (hn : b.node i = .call site d)
     (hg : prog.fn? site.callee = some g) (hh : g.host = false)
     (h : RowEnds (sourceCallEnds r g site) (fun why => ¬ L6Stuck why) (Code.rowAt c pt act)) :
@@ -213,7 +213,7 @@ theorem node_source {T K C : Type} [Code C Pt] {c : C} {prog : Prog T K} {r : Re
        exact h)
 
 theorem node_ret {T K C : Type} [Code C Pt] {c : C} {prog : Prog T K} {r : Realization T Pt}
-    {f : Fn T K} {b : Body T} {pt : Pt} {act : ActId} {i : Nat} {w : List (PassMode × T)}
+    {f : Fn T K} {b : BodyView T} {pt : Pt} {act : ActId} {i : Nat} {w : List (PassMode × T)}
     (hi : i ≠ b.normalExit) (hn : b.node i = .ret w)
     (h : RowEnds (fun ctl => ∃ rs : List Held, ctl = .ret rs ∧ rs.length = f.boundary.results.length)
       (fun why => ¬ L6Stuck why) (Code.rowAt c pt act)) :
@@ -226,7 +226,7 @@ theorem node_ret {T K C : Type} [Code C Pt] {c : C} {prog : Prog T K} {r : Reali
        exact h)
 
 theorem node_other {T K C : Type} [Code C Pt] {c : C} {prog : Prog T K} {r : Realization T Pt}
-    {f : Fn T K} {b : Body T} {pt : Pt} {act : ActId} {i : Nat}
+    {f : Fn T K} {b : BodyView T} {pt : Pt} {act : ActId} {i : Nat}
     (hi : i ≠ b.normalExit) (hn : b.node i = .other)
     (h : RowEnds ownedByNoKind (fun why => ¬ L6Stuck why) (Code.rowAt c pt act)) :
     NodeRealized c prog r f b pt act i := by
@@ -288,13 +288,13 @@ def sameUpToDedup (prog : Prog FTy Clause) (callee : String) (o o' : Outcome Pt)
 /-- What `ControlCellsStructural` asks of a control at node `i` of `fn`'s
 body `b`: each point it goes on at is placed at a successor of `i` in `fn`,
 and each member entry of an overlapped run at a node of some function. -/
-abbrev StructuralCtl (r : Realization FTy Pt) (fn : String) (b : Body FTy) (i : Nat)
+abbrev StructuralCtl (r : Realization FTy Pt) (fn : String) (b : BodyView FTy) (i : Nat)
     (ctl : Control Pt) : Prop :=
   (∀ n ∈ ctl.continuations, ∃ j, r.site n = some (fn, j) ∧ j ∈ b.succ i) ∧
     ∀ n ∈ ctl.memberEntries, ∃ (g : String) (j : Nat), r.site n = some (g, j)
 
 /-- A control that goes on at one point, placed at a successor. -/
-theorem structural_next {r : Realization FTy Pt} {fn : String} {b : Body FTy} {i : Nat}
+theorem structural_next {r : Realization FTy Pt} {fn : String} {b : BodyView FTy} {i : Nat}
     {ctl : Control Pt} (n : Pt) (j : Nat) (hc : ctl.continuations = [n])
     (hm : ctl.memberEntries = []) (hs : r.site n = some (fn, j)) (hj : j ∈ b.succ i) :
     StructuralCtl r fn b i ctl := by
@@ -308,7 +308,7 @@ theorem structural_next {r : Realization FTy Pt} {fn : String} {b : Body FTy} {i
     cases hx
 
 /-- A control that goes on nowhere in the activation. -/
-theorem structural_end {r : Realization FTy Pt} {fn : String} {b : Body FTy} {i : Nat}
+theorem structural_end {r : Realization FTy Pt} {fn : String} {b : BodyView FTy} {i : Nat}
     {ctl : Control Pt} (hc : ctl.continuations = []) (hm : ctl.memberEntries = []) :
     StructuralCtl r fn b i ctl := by
   refine ⟨?_, ?_⟩
@@ -322,10 +322,10 @@ theorem structural_end {r : Realization FTy Pt} {fn : String} {b : Body FTy} {i 
 /-- A point of function `fn` follows the structural graph when its rows do,
 in the body the program gives for `fn`. -/
 theorem structural_at {c : Rows} {prog : Prog FTy Clause} {r : Realization FTy Pt} {pt : Pt}
-    {fn : String} {i : Nat} {f₀ : Fn FTy Clause} {b₀ : Body FTy}
+    {fn : String} {i : Nat} {f₀ : Fn FTy Clause} {b₀ : BodyView FTy}
     (hf₀ : prog.fn? fn = some f₀) (hb₀ : f₀.body = some b₀)
     (h : ∀ act, RowEnds (StructuralCtl r fn b₀ i) (fun _ => True) (Code.rowAt c pt act)) :
-    ∀ (act : ActId) (f : Fn FTy Clause) (b : Body FTy), prog.fn? fn = some f → f.body = some b →
+    ∀ (act : ActId) (f : Fn FTy Clause) (b : BodyView FTy), prog.fn? fn = some f → f.body = some b →
       RowEnds (StructuralCtl r fn b i) (fun _ => True) (Code.rowAt c pt act) := by
   intro act f b hf hb
   rw [hf₀] at hf
@@ -339,11 +339,11 @@ body's entry, each function's entry point at its body's entry, and the rows
 at each point a layout lists go on at successors. -/
 theorem structural_of (c : Rows) (prog : Prog FTy Clause) (r : Realization FTy Pt)
     (l : List (Pt × String × Nat)) (hsite : ∀ pt, r.site pt = siteIn l pt)
-    (hcode : ∃ (fn : String) (f : Fn FTy Clause) (b : Body FTy), prog.fn? fn = some f ∧
+    (hcode : ∃ (fn : String) (f : Fn FTy Clause) (b : BodyView FTy), prog.fn? fn = some f ∧
       f.body = some b ∧ r.entry fn = some (Code.entry c) ∧ r.site (Code.entry c) = some (fn, b.entry))
-    (hentry : ∀ (fn : String) (f : Fn FTy Clause) (b : Body FTy) (e : Pt),
+    (hentry : ∀ (fn : String) (f : Fn FTy Clause) (b : BodyView FTy) (e : Pt),
       prog.fn? fn = some f → f.body = some b → r.entry fn = some e → r.site e = some (fn, b.entry))
-    (h : EachSite (fun pt fn i => ∀ (act : ActId) (f : Fn FTy Clause) (b : Body FTy),
+    (h : EachSite (fun pt fn i => ∀ (act : ActId) (f : Fn FTy Clause) (b : BodyView FTy),
       prog.fn? fn = some f → f.body = some b →
       RowEnds (StructuralCtl r fn b i) (fun _ => True) (Code.rowAt c pt act)) l) :
     ControlCellsStructural c prog r := by
@@ -612,7 +612,7 @@ theorem keptAfter_sound {m : Machine Pt} {start : Nat} {dests : List Place}
 theorem keptFrom_sound {T K : Type} {c : C} {r : Realization T Pt} {prog : Prog T K}
     {fn callee : String} {i : Nat} {s : StrandId} {a : ActId} {m m₀ m₁ : Machine Pt}
     (h : keptFrom c r prog fn callee i s a m m₀ m₁ = true) :
-    ∃ (st₀ st₁ : Strand Pt) (fr₀ fr₁ : Frame Pt) (store : Store) (accs : List Access)
+    ∃ (st₀ st₁ : Strand Pt) (fr₀ fr₁ : Frame Pt) (store : Store) (accs : List RowEvent)
       (ctl : Control Pt) (ce : CallEnd Pt),
       m₀.strand? s = some st₀ ∧ st₀.frames.head? = some fr₀ ∧ r.site fr₀.point = some (fn, i) ∧
       fr₀.act = a ∧
@@ -704,9 +704,9 @@ theorem reachA : fnReach progA "h" = ["h"] := by
 
 /-- The entry points of `realA`, in a program whose `main` has a body that
 starts at node 0. -/
-theorem entriesA {prog : Prog FTy Clause} {f₀ : Fn FTy Clause} {b₀ : Body FTy}
+theorem entriesA {prog : Prog FTy Clause} {f₀ : Fn FTy Clause} {b₀ : BodyView FTy}
     (hf₀ : prog.fn? "main" = some f₀) (hb₀ : f₀.body = some b₀) (he₀ : b₀.entry = 0) :
-    ∀ (fn : String) (f : Fn FTy Clause) (b : Body FTy) (e : Pt),
+    ∀ (fn : String) (f : Fn FTy Clause) (b : BodyView FTy) (e : Pt),
       prog.fn? fn = some f → f.body = some b → realA.entry fn = some e →
       realA.site e = some (fn, b.entry) := by
   intro fn f b e hf hb he
@@ -896,10 +896,10 @@ theorem reachB : fnReach progB "h" = ["h"] := by
 
 /-- The entry points of `realB`, in a program whose `main` and `f` have
 bodies that start at node 0. -/
-theorem entriesB {prog : Prog FTy Clause} {f₀ f₁ : Fn FTy Clause} {b₀ b₁ : Body FTy}
+theorem entriesB {prog : Prog FTy Clause} {f₀ f₁ : Fn FTy Clause} {b₀ b₁ : BodyView FTy}
     (hf₀ : prog.fn? "main" = some f₀) (hb₀ : f₀.body = some b₀) (he₀ : b₀.entry = 0)
     (hf₁ : prog.fn? "f" = some f₁) (hb₁ : f₁.body = some b₁) (he₁ : b₁.entry = 0) :
-    ∀ (fn : String) (f : Fn FTy Clause) (b : Body FTy) (e : Pt),
+    ∀ (fn : String) (f : Fn FTy Clause) (b : BodyView FTy) (e : Pt),
       prog.fn? fn = some f → f.body = some b → realB.entry fn = some e →
       realB.site e = some (fn, b.entry) := by
   intro fn f b e hf hb he
@@ -1147,10 +1147,10 @@ theorem reachC : fnReach progC "g" = ["g", "h"] := by
 
 /-- The entry points of `realC`, in a program whose `main` and `g` have
 bodies that start at node 0. -/
-theorem entriesC {prog : Prog FTy Clause} {f₀ f₁ : Fn FTy Clause} {b₀ b₁ : Body FTy}
+theorem entriesC {prog : Prog FTy Clause} {f₀ f₁ : Fn FTy Clause} {b₀ b₁ : BodyView FTy}
     (hf₀ : prog.fn? "main" = some f₀) (hb₀ : f₀.body = some b₀) (he₀ : b₀.entry = 0)
     (hf₁ : prog.fn? "g" = some f₁) (hb₁ : f₁.body = some b₁) (he₁ : b₁.entry = 0) :
-    ∀ (fn : String) (f : Fn FTy Clause) (b : Body FTy) (e : Pt),
+    ∀ (fn : String) (f : Fn FTy Clause) (b : BodyView FTy) (e : Pt),
       prog.fn? fn = some f → f.body = some b → realC.entry fn = some e →
       realC.site e = some (fn, b.entry) := by
   intro fn f b e hf hb he

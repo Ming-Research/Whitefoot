@@ -85,7 +85,7 @@ where the host's outcomes are inputs of the execution (`RealizesCalls`). -/
 structure Fn (T K : Type) where
   name : String
   boundary : Boundary T K
-  body : Option (Body T)
+  body : Option (BodyView T)
   host : Bool := false
 
 /-- A program: its functions, every instance concrete [FN-2]. -/

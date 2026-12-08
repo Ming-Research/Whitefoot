@@ -25,8 +25,8 @@ theorem applyControl_open (env : Env) (m : Machine P) (st : Strand P) (f : Frame
     (applyControl env m st f callers ctl accs eff).Open := by
   cases ctl <;> simp only [applyControl] <;> (repeat' split) <;> exact True.intro
 
-theorem pendingStep_open (env : Env) (m : Machine P) (st : Strand P) (p : Pending) :
-    (pendingStep env m st p).Open := by
+theorem pendingStep_open (m : Machine P) (st : Strand P) (p : Pending) :
+    (pendingStep m st p).Open := by
   cases p <;> simp only [pendingStep] <;> (repeat' split) <;> exact True.intro
 
 theorem atomicStep_open (m : Machine P) (st : Strand P) (o : ObjId) (h : Atomic)

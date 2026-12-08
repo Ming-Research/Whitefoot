@@ -12,16 +12,17 @@ switch (C13).
 ## What L6 reads of other parts
 
 Chapter 9 judges a function's resolved body, the types of its values and
-whether two places overlap. Parts L2, L3 and L4 own them; L2 and L4 have not
-merged, and L6 reads L3 through the same small interface, so
-`Interfaces.lean` states the little L6 reads of each:
+whether two places overlap. Parts L2, L3 and L4 own them. L3 and L4 have
+merged; L2 has not. L6 reads L3 through a small interface, takes L4's
+definitions where they are the thing it reads, and states the rest in
+`Interfaces.lean`:
 
 | Interface | Owning part | What it is |
 | --- | --- | --- |
-| `Body`, `Node` | L2 (GRAM-13), L3, L4 | a body's structural graph by the Control cells, its nodes in DIAG-4's order, each node's kind and the facts the owning parts give of it, and each node's contribution by the Declared effect cells |
+| `BodyView`, `NodeView` | L2 (GRAM-13), L3, L4 | a body's structural graph by the Control cells, its nodes in DIAG-4's order, each node's kind and the facts the owning parts give of it, and each node's contribution by the Declared effect cells; chapter 9's view of a resolved body, beside chapter 7's (L4's `Body`, `Node`), both of which L2 gives from one body |
 | `TypeSys` | L3 | a type's values, an integer type's range, an enum's variants, the success-or-failure enum's two types |
-| `PathOverlap` | L4 (OWN-7) | OWN-7's one judgment of two places at a point: overlap, or proved disjoint |
-| `RStep`, `SPath`, `Arg` | L3, L4 (REF-1) | a resolved place and a resolved call argument |
+| `OverlapAt` | L4 (OWN-7), L3, L8, L9 | what OWN-7's one judgment, L4's `judge`, reads at a point: the type cells (L3's `TypeCells`), the state's answers there, and the resolved place (L4's `RPlace`) each compared path names |
+| `RStep`, `SPath`, `CallArg` | L3, L4 (REF-1) | a place as the written path reads it, with L4's roots (`SRoot`) and window parts (`WinPart`), and a resolved call argument |
 | `ContractReads` (`RelLink.lean`) | L7 (work 495) | the places a contract clause reads through reference parameters, with what EFF-5 reads of each position; part L7's clauses are its instance `RelClause` |
 
 No L6 file outside `Interfaces.lean` judges whether two places overlap:
@@ -37,7 +38,7 @@ the one the trusted base owes among the trusted base's conditions.
 
 | Premise | Owning part and rule | What it says |
 | --- | --- | --- |
-| `RealizesCalls` | L2 and L4 (work 492's `RealizesProgram`) | the code's row at each node of chapter 9 does what the rule says |
+| `RealizesCalls` | L2 and L4 (beside L4's `RealizesProgram`) | the code's row at each node of chapter 9 does what the rule says |
 | `ControlCellsStructural` | L2, GRAM-13, FN-11 | the code's entry is a function's body entry, each function's entry point is at its body's entry, every point a row goes on at (`Control.continuations`, one case for each control) is at a successor of its node, and each overlapped run's member entry is at a node |
 | `SuppliedCodeConfined` | the trusted base that supplies appendix A's definitions [PRE-1, FN-1] | the code of a function the build supplies and no host module declares stays among its own points, at no node: it calls, starts, makes a host call, ends the execution and transfers nowhere, runs no overlapped run, and returns one value per declared result |
 | `ValuesWellTyped` | L3, TYPE rules | a match or a forwarding reads a value of its operand's type |
@@ -45,15 +46,17 @@ the one the trusted base owes among the trusted base's conditions.
 | `ReturnsLeaveNoReleaseWork` | L4, STOR-3, LIV-1, FN-10, DIAG-2 | no return or self-tail transfer leaves a value whose release does work (`whyTailRelease` among them) |
 | `DestinationsExist` | L4, REF-1 | every destination a step writes exists and admits the write |
 | `ChildrenJoinedBeforeLeave` | L12, WAIT-3 | an activation joins the contexts it started before it leaves |
-| `OverlapSound` | L4, OWN-7 | a `disjoint` verdict is true of the concrete places |
-| `RowCoverHyp` | L4, the effect-cover lemma (work 492's `EffectCover`) | every access a step makes through a parameter lies under a path its node exhibits |
+| `ResolvedOverlapSound` | L4, OWN-7 (L4's `OverlapSound`, read through L6's resolution and realization) | a `disjoint` verdict of L4's `judge` is true of the places chapter 9's realization names |
+| `RowCoverHyp` | L4, the effect-cover lemma (L4's `EffectCover`, read through L6's realization) | every access a step makes through a parameter lies under a path its node exhibits |
 | `ArgsUnchangedBetween` | L4, L8 | the two calls of a deduplication receive equal argument values |
 | `ResultsKeptBetween` | L4, L8 | wherever a frame reaches the deduplicated node, the same activation earlier completed the first call, and no access since writes a place overlapping its destinations |
 | `LicensedCreatesNone` | L3, L4; EFF-3, EXEC-2 | no row at a point of a function the callee may run ends in a creation |
 | `LicensedSharesNone` | L3, L4; EFF-3, SHARE-3 | no such row reads or claims a one-word cell's word, closes a handle or begins an atomic statement |
 
-The library defines no `EffectCover`: `RowCoverHyp` is its statement over
-L6's names, replaced by L4's when both have merged.
+L6 defines no `EffectCover` and no `OverlapSound`: `RowCoverHyp` and
+`ResolvedOverlapSound` are L4's two statements read through chapter 9's view
+of a body and its realization (`Realization.place`), which follow from L4's
+once part L2 gives the one resolved program both views are read from.
 
 `PureLicenceSound` (EFF-3) takes three further premises that no rule of the
 draft gives. Each is named once and its doc comment says so:
@@ -110,7 +113,13 @@ access gives no step taken there a new object or a shared effect.
     written and the accesses of the step (HOST-1's order reads them). A
     member may make one; a waiting host call or an end of the execution by
     a call is stuck in a member strand (`whyMemberHost`), and L12's
-    `Control.waits` counts both.
+    `Control.waits` counts both. That reason is not chapter 9's: WAIT-1
+    admits a waiting call anywhere in a waiting function's body, and the
+    rules of overlap permission exclude it from every overlapped strand
+    [PAR-1, PAR-2], so it is not among the reasons `CallStepsProgress`
+    excludes (`l6Reasons`), and that statement takes no premise for it. No
+    statement of L12 yet concludes that no reachable member step is stuck
+    with it; L14 needs one beside `CallStepsProgress`.
   - `Control.start` keeps L12's binding destination; the last return of a
     context a binding statement started hands its results to that binding
     under FN-1's count (`whyResults`), and a self-tail transfer's releases
@@ -123,9 +132,26 @@ access gives no step taken there a new object or a shared effect.
     as its strand and its origin, whatever activation that context runs.
   - L12's `MemberReordering` also keeps the host's writes and termination,
     and its fixtures' explorer tries the host's steps too.
-- **L4 (work 492).** `RealizesCalls` overlaps `RealizesProgram`, and
-  `RowCoverHyp` is `EffectCover`; the part that merges later makes one a
-  conjunct of the other.
+- **L4.** L4 merged first, and L6 took its definitions where they are what
+  L6 reads: the roots of places (`SRoot`, L6's former `formal` root being
+  `refParam`), a window's named parts (`WinPart`) and OWN-7's judgment
+  itself (`judge`), which EFF-5 asks through `OverlapAt`, so the library has
+  one overlap judgment; the fixture's stand-in judgment is gone, and the
+  probes resolve their paths into L4's places. L6's names that L4 also
+  defines for another thing were renamed: chapter 9's view of a body and its
+  nodes is `BodyView` and `NodeView` beside L4's `Body` and `Node`, a call's
+  argument `CallArg` beside L4's `Arg`, and an access of a path `PathAccess`
+  beside L4's `SAccess`. `RealizesCalls` and L4's `RealizesProgram` are
+  stated over two views of a body that no part relates yet (L4's `Program`
+  of event nodes numbered from the entry, L6's `Prog` of chapter 9's node
+  kinds by function name), so neither can be a conjunct of the other until
+  part L2 gives one resolved program both are read from; `ResolvedOverlapSound`
+  and `RowCoverHyp` are L4's `OverlapSound` and `EffectCover` read through
+  L6's view for the same reason. The machine's return and call now carry
+  result lists, which L4's `RealizesProgram`, its lowering fixture and its
+  `NoReferenceInValues` read as one result or none; a self-tail transfer's
+  releases carry the walk L4 gave every release, the new activation records
+  its reference bindings and the replaced one its bindings leaving scope.
 
 ## The machine's changes
 
@@ -193,7 +219,9 @@ access gives no step taken there a new object or a shared effect.
   code runs under some inputs that differ from the original's only where
   those shifted counts key them (`OnlyCountedInputsDiffer`: the host's
   outcomes, writes and order, the count at which the host terminates, input
-  values and exhaustion), and the two histories are compared with the events
+  values and exhaustion; the implementation's choice at each overlap site
+  is the same, since it is keyed by an origin's count of sites and a
+  licensed callee's code starts no overlapped run), and the two histories are compared with the events
   of the host functions the callee reaches through call nodes left out of
   both (`hostReach`, the callee itself when it is a host function;
   `dropCalls`) and each context's remaining host calls numbered by their

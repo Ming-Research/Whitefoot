@@ -32,7 +32,7 @@ structure Realization (T P : Type) where
   okTag : Nat
   errTag : Nat
 
-variable {T K S C P : Type}
+variable {T K C P : Type}
 
 /-- Why a step at a body's normal exit is not defined: the function would
 complete with no written return, which FN-11 excludes. -/
@@ -44,16 +44,21 @@ def whyNoArm : String := "no arm of a match selects the value"
 
 /-- The reasons a step is not defined that chapter 9's judgments exclude. -/
 def l6Reasons : List String :=
-  [whyResults, whyNormalExit, whyNoArm, whyForwarded, whyMemberHost]
+  [whyResults, whyNormalExit, whyNoArm, whyForwarded]
 
 /-- A strand stuck for a reason chapter 9's judgments exclude: a return whose
 results are not one for each destination, arrival at a body's normal exit, a
-match no arm of which selects the value, a forwarded operand that is no
-success-or-failure value, or an overlapped strand at a host call. A
-self-tail transfer whose replaced activation still holds a value whose
+match no arm of which selects the value, or a forwarded operand that is no
+success-or-failure value. Two reasons the machine also has are other parts'.
+A self-tail transfer whose replaced activation still holds a value whose
 release does work part L4 excludes (`ReturnsLeaveNoReleaseWork`): FN-10 asks
 that each live owned binding admit its scope release, and the checked
-program states which releases the transfer runs [DIAG-2]. -/
+program states which releases the transfer runs [DIAG-2]. An overlapped
+member at a waiting call (`whyMemberHost`) part L12 excludes: WAIT-1 admits a
+waiting call anywhere in a waiting function's body, a member's statements
+included, and no overlapped strand contains one by the rules of overlap
+permission [PAR-1, PAR-2], a member whose step waits having a view that may
+wait (`SitesFaithful`), which has no permission (`Member.barred`). -/
 def L6Stuck (why : String) : Prop := why ∈ l6Reasons
 
 /-- Every way a row can end satisfies `ctl` at a control and `out` at a
@@ -128,7 +133,7 @@ arm selects or for a reason other parts' judgments exclude; and at the
 body's normal exit, no defined step. Every other row ends in no control
 another node kind owns (`ownedByNoKind`) and is not defined only for
 reasons other parts' judgments exclude. -/
-def NodeRealized [Code C P] (c : C) (prog : Prog T K) (r : Realization T P) (f : Fn T K) (b : Body T)
+def NodeRealized [Code C P] (c : C) (prog : Prog T K) (r : Realization T P) (f : Fn T K) (b : BodyView T)
     (pt : P) (act : ActId) (i : Nat) : Prop :=
   let row := Code.rowAt c pt act
   let notL6 := fun (why : String) => ¬ L6Stuck why
@@ -144,7 +149,7 @@ def NodeRealized [Code C P] (c : C) (prog : Prog T K) (r : Realization T P) (f :
     | .ret _ =>
       RowEnds (fun ctl => ∃ rs : List Held, ctl = .ret rs ∧ rs.length = f.boundary.results.length) notL6 row
     | .tail _ _ =>
-      RowEnds (fun ctl => ∃ (e : P) (args : List (String × Held)) (rel : List Place),
+      RowEnds (fun ctl => ∃ (e : P) (args : List (String × Held)) (rel : List (Place × (Owned → List ObjId))),
           ctl = .tail e args rel ∧ r.entry f.name = some e) notL6 row
     | .propagate _ _ =>
       ∃ (operand dest : Place) (next : P), row = propagateRow r.okTag r.errTag operand dest next
@@ -160,11 +165,12 @@ def NodeRealized [Code C P] (c : C) (prog : Prog T K) (r : Realization T P) (f :
 the layout places at a node of a function's body executes as `NodeRealized`
 says. A waiting function is an ordinary function here as in every other
 judgment, and a waiting call executes as an ordinary call in its caller's
-context unless it is started [WAIT-3]. Part L4's `RealizesProgram` (work
-492) states the same of every other construct; the part that merges later
-makes one a conjunct of the other. -/
+context unless it is started [WAIT-3]. Part L4's `RealizesProgram` states
+the same of chapter 7's constructs over chapter 7's view of a body (its
+`Program`); the two become one relation once part L2 gives the one resolved
+program both views are read from. -/
 def RealizesCalls [Code C P] (c : C) (prog : Prog T K) (r : Realization T P) : Prop :=
-  ∀ (pt : P) (act : ActId) (fn : String) (i : Nat) (f : Fn T K) (b : Body T),
+  ∀ (pt : P) (act : ActId) (fn : String) (i : Nat) (f : Fn T K) (b : BodyView T),
     r.site pt = some (fn, i) → prog.fn? fn = some f → f.body = some b →
     NodeRealized c prog r f b pt act i
 
@@ -183,10 +189,10 @@ def Control.continuations : Control P → List P
   | .join next => [next]
   | .joinOne _ next => [next]
   | .overlap _ _ next => [next]
-  | .create _ _ _ next => [next]
+  | .create _ _ _ _ next => [next]
   | .share _ _ next => [next]
   | .close _ _ next => [next]
-  | .release _ next => [next]
+  | .scopeExit _ _ next => [next]
   | .atomicBegin _ _ next => [next]
   | .atomicEnd next => [next]
   | .host _ _ _ _ _ next => [next]
@@ -207,11 +213,11 @@ overlapped run is at a node of a function of the program. With
 `SuppliedCodeConfined`, every frame an execution reaches is at a point the
 layout places or at a point of a supplied definition. -/
 def ControlCellsStructural [Code C P] (c : C) (prog : Prog T K) (r : Realization T P) : Prop :=
-  (∃ (fn : String) (f : Fn T K) (b : Body T), prog.fn? fn = some f ∧ f.body = some b ∧
+  (∃ (fn : String) (f : Fn T K) (b : BodyView T), prog.fn? fn = some f ∧ f.body = some b ∧
     r.entry fn = some (Code.entry c) ∧ r.site (Code.entry c) = some (fn, b.entry)) ∧
-  (∀ (fn : String) (f : Fn T K) (b : Body T) (e : P),
+  (∀ (fn : String) (f : Fn T K) (b : BodyView T) (e : P),
     prog.fn? fn = some f → f.body = some b → r.entry fn = some e → r.site e = some (fn, b.entry)) ∧
-  ∀ (pt : P) (act : ActId) (fn : String) (i : Nat) (f : Fn T K) (b : Body T),
+  ∀ (pt : P) (act : ActId) (fn : String) (i : Nat) (f : Fn T K) (b : BodyView T),
     r.site pt = some (fn, i) → prog.fn? fn = some f → f.body = some b →
     RowEnds (fun ctl =>
         (∀ n ∈ ctl.continuations, ∃ j, r.site n = some (fn, j) ∧ j ∈ b.succ i) ∧
@@ -242,7 +248,7 @@ def SuppliedCodeConfined [Code C P] (c : C) (prog : Prog T K) (r : Realization T
 
 /-- The type of the value a node's row reads first: a match's scrutinee or a
 forwarded operand. -/
-def operandType : Node T → Option T
+def operandType : NodeView T → Option T
   | .matchOn t _ _ => some t
   | .propagate _ t => some t
   | _ => none
@@ -257,7 +263,7 @@ def Row.firstPlace : Row P → Option Place
 the forwarding construct reads is a value of its operand's type. -/
 def ValuesWellTyped [TypeSys T] [Code C P] (c : C) (prog : Prog T K) (r : Realization T P)
     (env : Env) : Prop :=
-  ∀ (m : Machine P) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K) (b : Body T)
+  ∀ (m : Machine P) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K) (b : BodyView T)
     (t : T) (p : Place) (v : Owned),
     Reaches c env (Machine.start c) m → st ∈ m.strands → st.frames.head? = some fr →
     r.site fr.point = some (fn, i) → prog.fn? fn = some f → f.body = some b →
@@ -305,23 +311,30 @@ def ChildrenJoinedBeforeLeave [Code C P] (c : C) (env : Env) : Prop :=
     stepStrand c env m s ≠ .stop (.stuck
       "a tail transfer before the contexts its activation started are joined")
 
-/-- Owed by part L4 [OWN-7]: a `disjoint` verdict of OWN-7's judgment at a
-point is true of the places its two paths name in every activation at that
-point. -/
-def OverlapSound [PathOverlap S] [Code C P] (c : C) (r : Realization T P) (env : Env)
-    (states : String → Nat → S) : Prop :=
+/-- Owed by part L4 [OWN-7], read through chapter 9's view: where OWN-7's
+judgment (`judge`) proves two paths disjoint at a point, as `OverlapAt`
+resolves them there, the places they name in every activation at that point
+do not overlap. It is part L4's `OverlapSound` for the places chapter 9's
+realization gives its paths (`Realization.place`); the two views of one body
+(`BodyView` here, L4's `Body`) are read from one resolved program when part
+L2 gives it, and this follows from `OverlapSound` then. -/
+def ResolvedOverlapSound [DecidableEq T] [Code C P] (c : C) (r : Realization T P) (env : Env)
+    (states : String → Nat → OverlapAt T) : Prop :=
   ∀ (m : Machine P) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (a b : SPath) (p q : Place),
     Reaches c env (Machine.start c) m → st ∈ m.strands → st.frames.head? = some fr →
-    r.site fr.point = some (fn, i) → PathOverlap.judge (states fn i) a b = .disjoint →
+    r.site fr.point = some (fn, i) → (states fn i).disjoint a b = true →
     r.place fr.act a = some p → r.place fr.act b = some q → p.overlaps q = false
 
-/-- Owed by part L4, the effect-cover lemma [EFF-2] (work 492's
-`EffectCover`): every access a step at a node of a function's body makes
-through a reference parameter lies under a path that node exhibits
-(`exhibited`), as `place` resolves it in the step's activation. -/
+/-- Owed by part L4, the effect-cover lemma [EFF-2] (its `EffectCover`),
+read through chapter 9's view: every access a step at a node of a function's
+body makes through a reference parameter lies under a path that node
+exhibits (`exhibited`), as `place` resolves it in the step's activation. Part
+L4 states it over its own realization (`Realized`) and the rows chapter 9
+judges; it follows from `EffectCover` once part L2 gives one resolved program
+that both views are read from. -/
 def RowCoverHyp [Code C P] (c : C) (prog : Prog T K) (r : Realization T P) (env : Env) : Prop :=
   ∀ (m m' : Machine P) (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat)
-    (f : Fn T K) (b : Body T) (a : Access),
+    (f : Fn T K) (b : BodyView T) (a : Access),
     Reaches c env (Machine.start c) m → stepBy c env m s = some m' →
     m.strand? s = some st → st.frames.head? = some fr → r.site fr.point = some (fn, i) →
     prog.fn? fn = some f → f.body = some b →
@@ -356,7 +369,7 @@ def SourceCallDeterministic [Code C P] (c : C) (r : Realization T P) (env : Env)
     Prop :=
   ∀ (e : P) (m₁ m₂ m₁' m₂' n₁ n₂ : Machine P) (s₁ s₂ : StrandId) (a₁ a₂ b₁ b₂ : Strand P)
     (f₁ f₂ g₁ g₂ : Frame P) (k₁ k₂ : P) (args₁ args₂ : List (String × Held)) (d₁ d₂ : List Place)
-    (t₁ t₂ u₁ u₂ : Store) (x₁ x₂ y₁ y₂ : List Access) (rs₁ rs₂ : List Held),
+    (t₁ t₂ u₁ u₂ : Store) (x₁ x₂ y₁ y₂ : List RowEvent) (rs₁ rs₂ : List Held),
     r.entry callee = some e →
     Reaches c env (Machine.start c) m₁ → m₁.strand? s₁ = some a₁ → a₁.frames.head? = some f₁ →
     execRow a₁.reach (Code.rowAt c f₁.point f₁.act) m₁.store [] = .ok t₁ x₁ (.call e args₁ d₁ k₁) →

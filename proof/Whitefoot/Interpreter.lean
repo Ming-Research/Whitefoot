@@ -15,13 +15,12 @@ namespace Kernel
 -- spec LEAD.overlap-permission 067873b7dc8e1da2
 -- spec PAR-1 900d25299ffe4cf7
 /-- What a run is given besides the code: the inputs of the execution, the
-trusted base's exhaustion, the order in which a release walks the parts of a
-value, which [PROV-6] fixes, and the implementation's choice at each overlap
-site. -/
+trusted base's exhaustion, and the implementation's choice at each overlap
+site. The order in which a release walks the parts of a value is carried by
+the step that owes the release [STOR-3]. -/
 structure Env where
   inputs : Inputs := {}
   exhaust : Exhaust := Exhaust.never
-  walk : Owned → List ObjId := Owned.handles
   /-- The implementation's choice at each overlap site: whether it takes the
   site's permission, by the origin that reaches the site and how many sites
   that origin reached before. The choice is no input of the execution
@@ -63,13 +62,16 @@ a binding of it still holds a value whose release does work [FN-10]. -/
 def whyTailRelease : String := "a tail transfer leaves a value whose release does work"
 
 /-- Why an overlapped strand's waiting host call is not defined [HOST-2,
-WAIT-2]. -/
+WAIT-2]. No overlapped strand contains a waiting call [PAR-1, PAR-2]: the
+rules of overlap permission, part L12's, exclude it, and no rule of chapter 9
+does. -/
 def whyMemberHost : String := "an overlapped strand at a waiting host call"
 
 /-- Whether a held value's release does work. -/
 def Held.releaseWork : Held → Bool
   | .owned v => v.releaseWork
   | .ref _ => false
+  | .range _ _ => false
 
 /-- The store with an activation begun and its parameters bound. -/
 def bindArgs (store : Store) (act : ActId) (args : List (String × Held)) : Store :=
@@ -90,6 +92,18 @@ arguments [HOST-2, HOST-3]: the event that fixes them, then the writes. -/
 def produce (m : Machine P) (s : StrandId) (holding : List ObjId) (call : Nat) (v : Held)
     (writes : List (Place × Held)) : Except String (Machine P) :=
   writeAll (m.emit s [.hostProduce call v (writes.map Prod.snd)]) s holding writes
+
+/-- The events of binding an activation's parameters: for each reference
+argument, the places its parameter selects [REF-1]. -/
+def bindEvents (act : ActId) (args : List (String × Held)) : List EvKind :=
+  args.filterMap fun (n, v) => v.targets.map fun ts => EvKind.refBind (.binding act n) ts v.base
+
+/-- The event of an activation's bindings leaving scope at its return or its
+join [REF-2]; none when no binding holds a value. -/
+def activationEnd (store : Store) (act : ActId) : List EvKind :=
+  match store.activationRoots act with
+  | [] => []
+  | roots => [.scopeEnd roots]
 
 /-- The strand with its running frame at another point. -/
 def Strand.goto (st : Strand P) (next : P) : Strand P :=
@@ -133,7 +147,7 @@ def startMembers (m : Machine P) (s origin : StrandId) (site : Nat) (cells : Lis
     let m' : Machine P :=
       { m with store := bindArgs m.store act (args ++ initial), strands := m.strands ++ [member],
                members := m.members ++ [(child, { origin, site, index := k, taken := true })] }
-    let m' := (m'.setCounts origin { c with started := c.started + 1 }).emit s [.start child]
+    let m' := (m'.setCounts origin { c with started := c.started + 1 }).emit s (.start child :: bindEvents act args)
     let (m'', ids) := startMembers m' s origin site cells r (k + 1) rest
     (m'', child :: ids)
 
@@ -250,9 +264,10 @@ call ends the execution by a call, so no overlapped member holds one
 such a step in a member strand no meaning.
 
 A self-tail transfer (`tail`) captures its arguments, then runs the
-activation's remaining releases in their ordinary order, then ends the
-replaced activation, its bindings leaving the store (`Pending.drop`), while
-the new activation's parameters already hold the captured values and its
+activation's remaining releases in their ordinary order, each with the walk
+its control carries [STOR-3], then ends the replaced activation, its bindings
+leaving scope [REF-2] and the store (`Pending.drop`), while the new
+activation's parameters already hold the captured values and its
 frame takes the old one's place, so no caller continuation, result copy or
 release remains and the strand's frames do not grow [FN-10]. The transfer
 leaves the activation, so the contexts it started must have been joined
@@ -280,7 +295,7 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
   | .call entry args dests resume =>
     let c := m.counts o
     let act : ActId := (o, c.acts)
-    .next (((({ m with store := bindArgs m.store act args } : Machine P).setCounts o
+    .next ((((({ m with store := bindArgs m.store act args } : Machine P).emit s (bindEvents act args)).setCounts o
         { c with acts := c.acts + 1 })).setStrand
       { st with frames := { point := entry, act, dests, origin := o } :: here resume }) eff
   | .ret results =>
@@ -302,6 +317,7 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
     else
       match callers with
       | g :: rest =>
+        let m : Machine P := m.emit s (activationEnd m.store f.act)
         let m : Machine P := { m with store := m.store.dropActivation f.act }
         match writeAll m s st.writes (if received then (dests.map st.reached).zip results else []) with
         | .ok m => .next (m.setStrand { st with frames := g :: rest }) eff
@@ -309,19 +325,20 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
       | [] =>
         .next (m.setStrand { st with completed := true, frames := [],
                                      result := if received then results.head? else none }) eff
-  | .tail entry args releases =>
-    let places := releases.map st.reached
+  | .tail entry args rel =>
+    let rel := rel.map fun (p, w) => (st.reached p, w)
     if !f.children.isEmpty then
       .stop (.stuck "a tail transfer before the contexts its activation started are joined")
-    else if !(places.all fun p => ({ kind := .consume, place := p } : Access).admitted st.writes) then
+    else if !(rel.all fun (p, _) => ({ kind := .consume, place := p } : Access).admitted st.writes) then
       .stop (.stuck "a release of a place whose root does not admit its consumption")
     else
       let c := m.counts o
       let act : ActId := (o, c.acts)
-      .next (((({ m with store := bindArgs m.store act args } : Machine P).setCounts o
+      .next ((((({ m with store := bindArgs m.store act args } : Machine P).emit s (bindEvents act args)).setCounts o
           { c with acts := c.acts + 1 })).setStrand
         { st with frames := { point := entry, act, dests := f.dests, origin := o } :: callers,
-                  pending := st.pending ++ places.map Pending.release ++ [Pending.drop f.act] }) eff
+                  pending := st.pending ++ rel.map (fun (p, w) => Pending.release p w) ++
+                    [Pending.drop f.act] }) eff
   | .start entry args dest next =>
     let c := m.counts o
     let child := o ++ [c.started]
@@ -330,7 +347,8 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
       { id := child, frames := [{ point := entry, act, origin := child }], resultTo := dest }
     let m' : Machine P :=
       { m with store := bindArgs m.store act args, strands := m.strands ++ [started] }
-    .next (((m'.setCounts o { c with started := c.started + 1 }).emit s [.start child]).setStrand
+    .next (((m'.setCounts o { c with started := c.started + 1 }).emit s
+        (.start child :: bindEvents act args)).setStrand
       { st with frames := { f with point := next, children := f.children ++ [child] } :: callers }) eff
   | .join next =>
     .next (m.setStrand { st with mode := .joining f.children [] next,
@@ -354,10 +372,11 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
       .next (m'.setStrand { st with mode := .joining ids cells next }) eff
     else
       let (m', fs) := inOrderMembers m o c.sites 0 members
+      let m' := m'.emit s ((fs.zip members).flatMap fun (g, (_, args)) => bindEvents g.act args)
       .next (m'.setStrand { st with frames := fs ++ here next }) eff
-  | .create kind value dest next =>
+  | .create kind walk value dest next =>
     let c := m.counts o
-    match create m s st.writes (o, c.creations) kind value (st.reached dest) with
+    match create m s st.writes (o, c.creations) kind walk value (st.reached dest) with
     | .ok m =>
       .next ((m.setCounts o { c with creations := c.creations + 1 }).setStrand
         { st with frames := here next }) eff
@@ -374,11 +393,12 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
     | .ok (m, pend) =>
       .next (m.setStrand { st with frames := here next, pending := pend ++ st.pending }) (eff ++ ho)
     | .error e => .stop (.stuck e)
-  | .release places next =>
-    let places := places.map st.reached
-    if places.all fun p => ({ kind := .consume, place := p } : Access).admitted st.writes then
+  | .scopeExit ends rel next =>
+    let rel := rel.map fun (p, w) => (st.reached p, w)
+    if rel.all fun (p, _) => ({ kind := .consume, place := p } : Access).admitted st.writes then
+      let m := if ends.isEmpty then m else m.emit s [.scopeEnd ends]
       .next (m.setStrand { st with frames := here next,
-                                   pending := st.pending ++ places.map Pending.release }) eff
+                                   pending := st.pending ++ rel.map fun (p, w) => Pending.release p w }) eff
     else .stop (.stuck "a release of a place whose root does not admit its consumption")
   | .atomicBegin target header next =>
     if !st.reach.holding.isEmpty then .stop (.stuck "an atomic statement inside another")
@@ -437,17 +457,18 @@ def rowStep [Code C P] (c : C) (env : Env) (m : Machine P) (st : Strand P) : Str
   | f :: callers =>
     match execRow st.reach (Code.rowAt c f.point f.act) m.store [] with
     | .stuck why => .stop (.stuck why)
-    | .ok store accs ctl =>
-      let m1 := (({ m with store } : Machine P).emit st.id (accs.map EvKind.access)).noteClaims accs
+    | .ok store evs ctl =>
+      let accs := RowEvent.accesses evs
+      let m1 := (({ m with store } : Machine P).emit st.id (evs.map RowEvent.toEvKind)).noteClaims accs
       applyControl env m1 st f callers ctl accs ((accs.filter Access.shared).map fun _ => Effect.shared)
 
 /-- A step the strand owes: a release, or an end of life. -/
-def pendingStep (env : Env) (m : Machine P) (st : Strand P) : Pending → StrandStep P
-  | .release p =>
+def pendingStep (m : Machine P) (st : Strand P) : Pending → StrandStep P
+  | .release p walk =>
     let ends := match m.store.get? p with
-      | some (.owned v) => (env.walk v).map Effect.handleEnd
+      | some (.owned v) => (walk v).map Effect.handleEnd
       | _ => []
-    match release env.walk m st.id p with
+    match release walk m st.id p with
     | .ok (m, pend) => .next (m.setStrand { st with pending := pend ++ st.pending }) ends
     | .error e => .stop (.stuck e)
   | .endOfLife o r =>
@@ -458,6 +479,7 @@ def pendingStep (env : Env) (m : Machine P) (st : Strand P) : Pending → Strand
     if (m.store.activation act).any Held.releaseWork then
       .stop (.stuck whyTailRelease)
     else
+      let m : Machine P := m.emit st.id (activationEnd m.store act)
       .next (({ m with store := m.store.dropActivation act } : Machine P).setStrand st) []
 
 /-- Whether the execution has met exhaustion: the trusted base says that the
@@ -533,7 +555,7 @@ def stepStrand [Code C P] (c : C) (env : Env) (m : Machine P) (s : StrandId) : S
       else
         let st := { st with steps := st.steps + 1 }
         match st.pending with
-        | p :: rest => pendingStep env m { st with pending := rest } p
+        | p :: rest => pendingStep m { st with pending := rest } p
         | [] =>
           match st.mode with
           | .run => rowStep c env m st
@@ -550,6 +572,7 @@ def stepStrand [Code C P] (c : C) (env : Env) (m : Machine P) (s : StrandId) : S
               | .ok m' =>
                 match joinResults m' s st.reach ids with
                 | .ok m' =>
+                  let m' := m'.emit s (acts.flatMap (activationEnd m'.store))
                   let m'' : Machine P := { m' with store := acts.foldl Store.dropActivation m'.store }
                   .next (m''.setStrand (Strand.goto { st with mode := .run } next)) []
                 | .error e => .stop (.stuck e)

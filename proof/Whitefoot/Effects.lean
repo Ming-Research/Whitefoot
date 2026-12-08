@@ -83,8 +83,8 @@ residency, allocation and release carry no entry [STOR-8], the row tells no
 memory from outside state and describes no scheduling or capability, and
 `external`, `blocks`, `memory`, `world` and `capability` are ordinary
 identifiers. -/
-def Entry.states (e : Entry) (a : SAccess) : Bool :=
-  a.path.root == .formal e.root && e.steps.isPrefixOf a.path.steps &&
+def Entry.states (e : Entry) (a : PathAccess) : Bool :=
+  a.path.root == .refParam e.root && e.steps.isPrefixOf a.path.steps &&
     (e.cat == .writes || !a.write)
 
 -- spec EFF-1 df2218d6d820969e
@@ -169,9 +169,9 @@ storage, also through a local reference or after a transfer into a binding or
 a field, or in a constant, contributes nothing. No effect root follows an
 owned value, and framing an access out of the row removes neither it nor its
 footprint, which the machine still makes. -/
-def project (valueParams : List String) (a : SAccess) : Option SAccess :=
+def project (valueParams : List String) (a : PathAccess) : Option PathAccess :=
   match a.path.root with
-  | .formal r => some { a with path := { root := .formal r, steps := staticPrefix valueParams a.path.steps } }
+  | .refParam r => some { a with path := { root := .refParam r, steps := staticPrefix valueParams a.path.steps } }
   | _ => none
 
 -- spec EFF-5 b858938a0ecd698d
@@ -179,16 +179,16 @@ def project (valueParams : List String) (a : SAccess) : Option SAccess :=
 /-- A position name of the callee's row takes the value its own argument
 supplies, evaluated once at the call; the substitution reads no callee body
 and keeps no ancestry of owned results or exclusive referents. -/
-def substName {T K : Type} (callee : Boundary T K) (args : List Arg) (n : String) : String :=
+def substName {T K : Type} (callee : Boundary T K) (args : List CallArg) (n : String) : String :=
   match callee.params.findIdx? (·.name == n) with
   | some i =>
-    match (args[i]? : Option Arg) with
+    match (args[i]? : Option CallArg) with
     | some (.byValue _ _ _ v) => v
     | _ => n
   | none => n
 
 /-- A step with its position names substituted. -/
-def substStep {T K : Type} (callee : Boundary T K) (args : List Arg) : RStep → RStep
+def substStep {T K : Type} (callee : Boundary T K) (args : List CallArg) : RStep → RStep
   | .index p => .index (substName callee args p)
   | .range lo hi => .range (substName callee args lo) (substName callee args hi)
   | .page p => .page (substName callee args p)
@@ -199,7 +199,7 @@ for an effect of the callee's row, the declared steps it was substituted
 from. -/
 structure CallEffect where
   arg : Nat
-  access : SAccess
+  access : PathAccess
   declared : Option (List RStep)
   deriving DecidableEq, Repr
 
@@ -207,12 +207,12 @@ structure CallEffect where
 /-- The substituted row: each entry rooted at reference parameter `i` takes
 each path of actual argument `i`'s path set and appends its suffix, its
 position names substituted. -/
-def substRow {T K : Type} (callee : Boundary T K) (args : List Arg) : List CallEffect :=
+def substRow {T K : Type} (callee : Boundary T K) (args : List CallArg) : List CallEffect :=
   callee.row.flatMap fun e =>
     match callee.params.findIdx? (·.name == e.root) with
     | none => []
     | some i =>
-      match (args[i]? : Option Arg) with
+      match (args[i]? : Option CallArg) with
       | some (.ref paths) => paths.map fun p =>
           ({ arg := i, declared := some e.steps,
              access := { write := e.cat == .writes,
@@ -224,9 +224,9 @@ def substRow {T K : Type} (callee : Boundary T K) (args : List Arg) : List CallE
 /-- A by-value argument's effects: the consumption of its place for a move,
 or a read of it for a copy, and a read of every place its offset atoms
 read. -/
-def byValueEffects (args : List Arg) : List CallEffect :=
+def byValueEffects (args : List CallArg) : List CallEffect :=
   (List.range args.length).flatMap fun (i : Nat) =>
-    match (args[i]? : Option Arg) with
+    match (args[i]? : Option CallArg) with
     | some (.byValue move place offsets _) =>
       (place.toList.map fun p =>
           ({ arg := i, declared := none, access := { write := move, path := p } } : CallEffect)) ++
@@ -240,7 +240,7 @@ def byValueEffects (args : List Arg) : List CallEffect :=
 each by-value argument's consumption or read. Its definition, a Whitefoot
 body or one the build supplies, a host function's among them, adds none and
 is never read: the callee is read through its boundary alone. -/
-def callAccesses {T K : Type} (callee : Boundary T K) (args : List Arg) : List CallEffect :=
+def callAccesses {T K : Type} (callee : Boundary T K) (args : List CallArg) : List CallEffect :=
   substRow callee args ++ byValueEffects args
 
 -- spec EFF-2 63119f52bd545da6
@@ -250,16 +250,16 @@ def callAccesses {T K : Type} (callee : Boundary T K) (args : List Arg) : List C
 -- spec EFF-5 e254623853d6e6b8
 /-- What a body exhibits: the union over every node of the structural graph,
 reachable or not and in an uninhabited instance too, of what it contributes
-by the construct table's Declared effect cells (`Body.contributes`, which
+by the construct table's Declared effect cells (`BodyView.contributes`, which
 gives nothing for erased definitions, contracts, proofs and a counted loop's
 compiler-owned captures), and at a call of the callee's accesses with the
 actual arguments substituted, a call through a function parameter or a named
 member with the instantiated formal's written row. Each is projected
 (`project`). -/
-def exhibited {T K : Type} (prog : Prog T K) (self : Boundary T K) (b : Body T) : List SAccess :=
+def exhibited {T K : Type} (prog : Prog T K) (self : Boundary T K) (b : BodyView T) : List PathAccess :=
   (List.range b.nodes.length).flatMap fun (i : Nat) =>
     let own := b.contributes i
-    let calls : List SAccess := match b.node i with
+    let calls : List PathAccess := match b.node i with
       | .call site _ | .tail site _ =>
         (match boundaryOf prog site.callee with
          | some callee => (callAccesses callee site.args).map (·.access)
@@ -270,14 +270,14 @@ def exhibited {T K : Type} (prog : Prog T K) (self : Boundary T K) (b : Body T) 
 -- spec EFF-2 9c0798f3faa92051
 /-- Whether an access exhibits an entry: a write at or below a write entry's
 path, or a read or a write at or below a read entry's path. -/
-def Entry.exhibitedBy (e : Entry) (a : SAccess) : Bool :=
-  a.path.root == .formal e.root && e.steps.isPrefixOf a.path.steps &&
+def Entry.exhibitedBy (e : Entry) (a : PathAccess) : Bool :=
+  a.path.root == .refParam e.root && e.steps.isPrefixOf a.path.steps &&
     (e.cat == .reads || a.write)
 
 /-- Which direction of EFF-2 fails. -/
 inductive Eff2Fail where
   /-- An exhibited access no entry states. -/
-  | undeclared (a : SAccess)
+  | undeclared (a : PathAccess)
   /-- A declared entry no access exhibits: redundant [DIAG-1], repaired by
   deleting it from the row and from the row of the declaration that
   corresponds to the definition [DIAG-5, MOD-7]. -/
@@ -290,7 +290,7 @@ inductive Eff2Fail where
 /-- EFF-2's judgment: every access the body exhibits lies under a declared
 entry, and every declared entry is exhibited, so a body that exhibits
 nothing has the empty row, erased contracts or not. -/
-def eff2Check {T K : Type} (prog : Prog T K) (self : Boundary T K) (b : Body T) :
+def eff2Check {T K : Type} (prog : Prog T K) (self : Boundary T K) (b : BodyView T) :
     Option Eff2Fail :=
   let ex := exhibited prog self b
   match ex.find? (fun a => !self.row.any (·.states a)) with

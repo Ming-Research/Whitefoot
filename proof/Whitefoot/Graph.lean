@@ -13,7 +13,7 @@ variable {T : Type}
 
 /-- The nodes reachable from `frontier` within `fuel` rounds, `seen` already
 reached. -/
-def bodyReach (b : Body T) : Nat → List Nat → List Nat → List Nat
+def bodyReach (b : BodyView T) : Nat → List Nat → List Nat → List Nat
   | 0, _, seen => seen
   | _ + 1, [], seen => seen
   | fuel + 1, frontier, seen =>
@@ -28,7 +28,7 @@ sink where they are numbered apart, reach every reachable node. An unreachable s
 rejected before any invariant of the function is judged, and only a
 reachable loop header or invariant statement is judged as one [REL-6]: part
 L7 reads this set. -/
-def reachable (b : Body T) : List Nat :=
+def reachable (b : BodyView T) : List Nat :=
   bodyReach b (b.nodes.length + 3) [b.entry] [b.entry]
 
 /-- Which of FN-11's two conditions fails. -/
@@ -52,7 +52,7 @@ is reported; a statement after a value delivery in its block is [GIVE-1]'s
 judgment, and this one adds no case for it. The rejection is at the
 unreachable statement's production, or at the function's closing brace when
 the normal exit is reachable. -/
-def fn11Check (b : Body T) : Option Fn11Fail :=
+def fn11Check (b : BodyView T) : Option Fn11Fail :=
   let r := reachable b
   match b.statements.find? (fun s => !r.contains s) with
   | some s => some (.unreachable s)

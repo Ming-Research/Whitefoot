@@ -12,8 +12,8 @@ L6 takes from a contract clause the places it reads through reference
 parameters, with what EFF-5 reads of each position on them (`ContractReads`).
 Part L7's clauses (`Stated`, `Ensures`) are its instance here, as
 `RelClause`. L6 needs no derivation of its own: whether two places are
-proved apart is OWN-7's judgment of the state (`PathOverlap`), which asks
-the state itself.
+proved apart is OWN-7's judgment of the state (L4's `judge`, through
+`OverlapAt`), which asks the state itself.
 
 L6 gives to L7 what L7 calls a place context (`PlaceCtx`): a function's
 parameters with their types, the reference parameters whose declared row

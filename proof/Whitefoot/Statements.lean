@@ -61,7 +61,7 @@ def OrdersCover {P : Type} (env : Env) (m : Machine P) : Prop :=
 /-- The environment with every order of the inputs left open and a trusted
 base that reports no exhaustion: an execution under it may take any step a
 strand or the host has. The outcomes and writes the host produces, where it
-terminates, the input values and the walk of a release stay. -/
+terminates, the input values and the choices at overlap sites stay. -/
 def Env.unordered (env : Env) : Env :=
   { env with
     inputs := { env.inputs with hostOrder := [], sharedOrder := [],

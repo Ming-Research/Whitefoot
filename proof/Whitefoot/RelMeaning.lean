@@ -1,5 +1,6 @@
 import Whitefoot.Relation
 import Whitefoot.Equality
+import Whitefoot.Interface.Deref
 
 /-!
 # What a relation means (REL-1, REL-2, REL-4, MSR-3)
@@ -9,7 +10,8 @@ point it is owed, what each root holds at its version, and the values of a
 range clause's bound variables. A read follows the machine's own values and
 places: a field or a payload is a part of an `Owned` aggregate, a variant is
 its tag, and a referent selection follows the place a reference root holds
-into a store. A relation evaluates nothing: its meaning is a function of the
+into a store, or, for a range reference, the element places it holds
+(`derefStep`). A relation evaluates nothing: its meaning is a function of the
 frame, which returns no store and makes no access.
 -/
 
@@ -108,34 +110,50 @@ def Parts.same : Parts → Parts → Bool
   | _, _ => false
 end
 
-/-- Where a read has got to: a root and what it holds, a part of a value, or
-a place of a store, which a referent selection reaches. -/
+/-- Where a read has got to: a root and what it holds, a part of a value, a
+place of a store, which a referent selection reaches, or the referent of a
+range reference in a store, which only a subscript or its `len` reads
+[REF-4]. -/
 inductive Cursor where
   | held (r : Root) (h : Held)
   | value (v : Owned)
   | place (s : Store) (p : Place)
+  | through (s : Store) (h : Held)
 
 namespace Cursor
 
 /-- The value a cursor reads, when it holds one. -/
 def value? : Cursor → Option Owned
   | .held _ (.owned v) => some v
-  | .held _ (.ref _) => none
+  | .held _ _ => none
   | .value v => some v
   | .place s p =>
     match s.get? p with
     | some (.owned v) => some v
     | _ => none
+  | .through _ _ => none
 
 /-- The part `i` of what a cursor reads, when it holds a value. -/
 def part (c : Cursor) (i : Nat) : Option Cursor :=
   match c with
   | .held _ (.owned v) => (v.at? [i]).map Cursor.value
-  | .held _ (.ref _) => none
+  | .held _ _ => none
   | .value v => (v.at? [i]).map Cursor.value
   | .place s p =>
     let q : Place := ⟨p.root, p.path ++ [i]⟩
     if (s.get? q).isSome then some (.place s q) else none
+  | .through _ _ => none
+
+/-- The measure `m` of what a cursor reads, of type `ty`: a value's measure,
+or the `len` of a range reference's referent, the number of its elements
+[REF-4]. -/
+def measure (σ : RelSetting) (c : Cursor) (ty : σ.Ty) (m : String) : Option Int :=
+  match c with
+  | .through _ h =>
+    match m, derefStep h .len with
+    | "len", some (.inr k) => some (k : Int)
+    | _, _ => none
+  | c => c.value?.bind (σ.measure ty m)
 
 end Cursor
 
@@ -167,30 +185,44 @@ def stepPayload (σ : RelSetting) (v fl : String) (r : ReadSoFar σ) : Option (R
 
 -- spec MSR-3 dc1ae5fc8e19624a
 /-- A referent selection: defined only where the reference the root holds is
-valid [REF-2], and then the place it names, in the store at the function's
-entry when the entry former is on the read's spine, and otherwise in the
-store at the point. Only a root holds a reference, since no value holds one
-[EXEC-1]. -/
+valid [REF-2], and then, read by `derefStep`, the place a plain reference
+names, or the referent of a range reference, whose elements a subscript
+selects; either in the store at the function's entry when the entry former is
+on the read's spine, and otherwise in the store at the point. Only a root
+holds a reference, since no value holds one [EXEC-1]. -/
 def stepDeref (σ : RelSetting) (f : RelFrame σ) (atEntry : Bool) (r : ReadSoFar σ) :
     Option (ReadSoFar σ) :=
   let (c, ty, e) := r
+  let s := if atEntry || e then f.entry else f.now
   match c, σ.referent ty with
-  | .held root (.ref p), some ty' =>
+  | .held root h, some ty' =>
     if σ.refValid f.history root then
-      some (.place (if atEntry || e then f.entry else f.now) p, ty', e)
+      match derefStep h .whole, h with
+      | some (.inl p), _ => some (.place s p, ty', e)
+      | _, .range _ _ => some (.through s h, ty', e)
+      | _, _ => none
     else none
   | _, _ => none
 
 /-- A subscript by a value: defined only where TYPE-12's slot map gives an
-existing slot of the subscripted value [REL-4]. -/
+existing slot of the subscripted value [REL-4], or, through a range
+reference, where the offset selects one of its elements, which `derefStep`
+gives in logical order and the store holds. -/
 def stepIndex (σ : RelSetting) (z : Int) (r : ReadSoFar σ) : Option (ReadSoFar σ) :=
   let (c, ty, e) := r
-  match σ.element ty, c.value? with
-  | some ty', some w =>
-    match σ.slot ty w z with
-    | some k => (c.part k).map fun c' => (c', ty', e)
-    | none => none
-  | _, _ => none
+  match c with
+  | .through s h =>
+    match σ.element ty, derefStep h (.index z.toNat) with
+    | some ty', some (.inl p) =>
+      if decide (0 ≤ z) && (s.get? p).isSome then some (.place s p, ty', e) else none
+    | _, _ => none
+  | c =>
+    match σ.element ty, c.value? with
+    | some ty', some w =>
+      match σ.slot ty w z with
+      | some k => (c.part k).map fun c' => (c', ty', e)
+      | none => none
+    | _, _ => none
 
 /-- A read rooted at a named const: its place `Root.constant` in the store at
 the function's entry when the entry former encloses the read, and otherwise
@@ -253,7 +285,7 @@ def evalVal (σ : RelSetting) (f : RelFrame σ) : Term → Option Val
       | some e =>
         match e.held with
         | .owned v => some (Val.ofOwned v)
-        | .ref _ => none
+        | _ => none
       | none =>
         match constRead σ f false x with
         | some (c, _, _) => c.value?.map Val.ofOwned
@@ -261,10 +293,7 @@ def evalVal (σ : RelSetting) (f : RelFrame σ) : Term → Option Val
   | .entry (.entry t) => evalVal σ f (.entry t)
   | .entry (.measure t m) =>
     match readAt σ f true t with
-    | some (c, ty, _) =>
-      match c.value? with
-      | some w => (σ.measure ty m w).map Val.int
-      | none => none
+    | some (c, ty, _) => (c.measure σ ty m).map Val.int
     | none => none
   | .entry t => ((readAt σ f true t).bind fun (c, _, _) => c.value?).map Val.ofOwned
   | .field t fl =>
@@ -283,10 +312,7 @@ def evalVal (σ : RelSetting) (f : RelFrame σ) : Term → Option Val
     | none => none
   | .measure t m =>
     match readAt σ f false t with
-    | some (c, ty, _) =>
-      match c.value? with
-      | some w => (σ.measure ty m w).map Val.int
-      | none => none
+    | some (c, ty, _) => (c.measure σ ty m).map Val.int
     | none => none
   | .row r tys args =>
     match tys.mapM σ.named, evalVals σ f args with
