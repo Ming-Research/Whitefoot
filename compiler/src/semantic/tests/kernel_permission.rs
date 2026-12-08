@@ -443,7 +443,7 @@ fn a_read_whose_value_another_cell_accumulates_is_not_an_accumulation_of_its_own
     );
 }
 
-const CALLED_APART: &str = "\nfn reduce() -> result: u8 pure {\n  let filters = array_filled::<u8, 4>(value: 16_u8);\n  for (\n    row in 0_u64..4_u64,\n    apart(i, j) {\n    }\n  ) {\n    mark(flags: &filters, bits: 3_u8);\n  }\n  return filters[0_u64];\n}\n";
+const CALLED_APART: &str = "\nfn reduce(filters: &Array<u8, 4>) -> result: unit writes(filters) {\n  for (\n    row in 0_u64..4_u64,\n    apart(i, j) {\n    }\n  ) {\n    mark(flags: filters, bits: 3_u8);\n  }\n  return unit;\n}\n";
 
 /// [PAR-3, PAR-2] a certificate's obligation counts a pair as accumulating
 /// only where the reads and writes of its accumulation lie in the loop body
@@ -451,7 +451,9 @@ const CALLED_APART: &str = "\nfn reduce() -> result: u8 pure {\n  let filters = 
 /// does not bear on the verdict [PAR-3]: the two iterations' calls of `mark`
 /// write `filters` whole, which rejects the certificate with that pair as a
 /// refuted overlap. The loop's permission [PAR-2] reads the callee's body
-/// [PAR-4] and is granted, accumulating `filters` by `ior`.
+/// [PAR-4] and is granted, accumulating `filters` by `ior`. The array is a
+/// parameter, so the function calls nothing that states a postcondition and
+/// the certificate is posed.
 #[test]
 fn a_certificate_counts_no_accumulation_through_a_call() {
     let (_, groups) = judged(&format!("{MARK_HELPER}{CALLED_APART}{MAIN}"));
@@ -469,8 +471,8 @@ fn a_certificate_counts_no_accumulation_through_a_call() {
     let rejected = rejection(at, overlapping, |node| record.spell(node));
     assert_eq!(rejected.rule, "PAR-3");
     assert!(
-        record.spell(&overlapping.first.node).contains("mark(flags: &filters, bits: 3_u8)")
-            && record.spell(&overlapping.second.node).contains("mark(flags: &filters, bits: 3_u8)"),
+        record.spell(&overlapping.first.node).contains("mark(flags: filters, bits: 3_u8)")
+            && record.spell(&overlapping.second.node).contains("mark(flags: filters, bits: 3_u8)"),
         "{}",
         rejected.payload
     );
