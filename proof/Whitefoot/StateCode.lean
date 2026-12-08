@@ -175,7 +175,7 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
           (evalAll σ v (st.perform (.binder x upper inside site))) a.entry a.store a.history) fact.stated
   | .constant name k =>
     a' = a ∧ NewNodesTaken σ st v (.constant name k) ∧
-      ∃ p h, a.place (constRootName k) = some p ∧ a.store.get? p = some h ∧
+      ∃ p h, a.place (State.constRootName k) = some p ∧ a.store.get? p = some h ∧
         ∀ ty z, σ.constant k = some (ty, some z) → ∃ b s, h = .owned (.int b s z)
   | act => a' = a ∧ NewNodesTaken σ st v act
 
@@ -206,8 +206,9 @@ def InvariantsAtEntry (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ)
     ∀ ty isRef, (x, ty, isRef) ∈ sig.params →
       ∀ p h bty, a.place (if isRef then referentName x else x) = some p → a.store.get? p = some h →
         (if isRef then σ.referent ty else some ty) = some bty →
-        Holds σ.toRelSetting { entry := a.entry, now := a.store, history := a.history,
-          roots := [{ name := (σ.carriedClause c).1, root := p.root, held := h, ty := bty }] }
+        Holds σ.toRelSetting
+          { entry := a.entry, now := a.store, history := a.history,
+            roots := [{ name := (σ.carriedClause c).1, root := p.root, held := h, ty := bty }] }
           (σ.carriedClause c).2
 
 /-- An arrival at a function's entry: each parameter's place holds a value of

@@ -893,12 +893,12 @@ def st' : Cx := st.perform (.constant "x" "N")
 #guard st'.nodes.all fun n => (contentIn (evalAll cx v st') n.name).isSome
 #guard contentBad st' a v
 #guard factBad st' a (val a []) && !contentBad st' a (val a [])
-#guard (a.store.get? (pl (constRootName "N"))).isNone
+#guard (a.store.get? (pl (State.constRootName "N"))).isNone
 
 /-- The arrival whose store holds `N` at its root's place. -/
-def aN : ArrivalAt cx := arriveCx [(constRootName "N", o 8)]
+def aN : ArrivalAt cx := arriveCx [(State.constRootName "N", o 8)]
 
-#guard (aN.store.get? (pl (constRootName "N"))).isSome
+#guard (aN.store.get? (pl (State.constRootName "N"))).isSome
 #guard covers st aN (val aN [])
 #guard covers st' aN (val aN [("K N", u 8)])
 
