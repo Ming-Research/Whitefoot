@@ -80,7 +80,7 @@ find({
     wanted => sub {
         return if !-f $_ || !/\.lean$/;
         my $path = substr($File::Find::name, length('proof/'));
-        return if $path eq 'lakefile.lean';
+        
         open my $file, '<:raw', $_ or die "read $File::Find::name: $!\n";
         $sha{$path} = Digest::SHA->new(1)->addfile($file)->hexdigest;
     },
