@@ -180,10 +180,13 @@ stopped (below).
 
 ### The corpus survey
 
-The commit eca48b419 of this work's branch, whose rewrites are those of the
+The commit cfdd70be4 of this work's branch, whose rewrites are those of the
 commit the work merges, `tmp-lowering-comparison.yml`, check run
-147224716683 (2026-12-08); the commit 124858d43 gave the same numbers
-(check run 147218792701). A program is a source bundle or a graph entry;
+147245482855 (2026-12-08). It chooses each root's storage from the
+analysis phase's in-place marks; the commits eca48b419 (check run
+147224716683) and 124858d43 (check run 147218792701), which chose it by
+today's lowering's walk of the checked statements, gave the same numbers in
+every row. A program is a source bundle or a graph entry;
 every one compiled, none refused. Halo-wf is at the commit
 `measure/compiler-compare` pins; Snowghost-wf is its main (d807aa783),
 which the compiler now accepts, so its functions are compared (the question
