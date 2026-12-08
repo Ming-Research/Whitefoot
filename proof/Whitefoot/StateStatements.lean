@@ -6,10 +6,14 @@ import Whitefoot.StateCode
 The sentences of chapter 11's state that state a consequence, each a closed
 `Prop` that quantifies over every setting (`StateSetting`), every
 derivation (`derives`, part L9) and every symbolic code, so that the parts
-that define them later make each an instance. Where a statement rests on
-derived obligations, it takes as premises that the derivation is sound
-(`DerivationSound`, part L7's) and that the obligations are derived, and it
-takes `StateLaws` for what the setting's parts give. `theorems.txt` lists
+that define them later make each an instance. Where the state a statement
+is about asks the derivation, it takes as premises that the derivation is
+sound (`DerivationSound`, part L7's) and that the obligations are derived.
+The entry and a call's continuation ask none: their owed relations are
+derived in other states, the caller's at the call and the callee's at its
+exits, so `EntryCovered` and `CallContinuationCovered` take them as holding,
+which part L7's `OwedInstancesHold` and `ExitDerivedGivesReturn` give. Each
+statement takes `StateLaws` for what the setting's parts give. `theorems.txt` lists
 each with its part and whether it is proved; `lake exe theorems` checks the
 list against this library.
 -/
@@ -156,6 +160,31 @@ def CallContinuationCovered : Prop :=
     result.name = info.contract.result →
     PostconditionsAtReturn σ info (returnFrame σ params result a.store a'.store a'.history) →
     Covers σ (callContinuation σ st info) a'
+
+/-- CALL-6's postconditions at a return, for a function whose body the
+program gives, which `CallContinuationCovered` takes as holding: where a
+sound derivation derives each obligation an exit owes [REL-6] in the state
+`exitState` gives it, a routed postcondition's with the returned value on its
+route, the exit's state describes the call's return frame under a valuation
+that gives its value `r` the returned value, each route's variant number is
+its variant's in the result's type, and the returned value holds a variant
+the exit admits, every postcondition holds in the return frame; a routed one
+the exit does not select holds because the returned value does not hold its
+variant. A function whose definition the build supplies owes nothing at its
+exits (`owedAtExit`), so its postconditions are the trusted base's. -/
+def ExitDerivedGivesReturn : Prop :=
+  ∀ (σ : StateSetting) (derives : State σ → Obligation → Bool) (info : CallInfo σ) (ex : ExitInfo)
+    (variantOf : Route → Option Nat) (st : State σ) (r : String) (v : SValuation)
+    (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting) (before after : Store)
+    (history : σ.History),
+    DerivationSound σ.toRelSetting (stateDerivation σ derives) →
+    (∀ o ∈ owedAtExit info.contract ex false variantOf, derives (exitState info.contract st r o) o = true) →
+    result.name = info.contract.result →
+    ModelsUnder σ st (returnFrame σ params result before after history) v →
+    contentIn (evalAll σ v st) (st.canon r) = some result.held →
+    (∀ rt n, variantOf rt = some n → ∃ vs, σ.variants result.ty = some vs ∧ indexIn rt.variant vs = some n) →
+    (∀ ns, ex.mayHold = some ns → ∃ w n, result.held = .owned w ∧ w.tag? = some n ∧ n ∈ ns) →
+    PostconditionsAtReturn σ info (returnFrame σ params result before after history)
 
 /-- A symbolic code's obligations at its loop headers are derived: the
 judgment of each header's invariants rejects nothing. -/

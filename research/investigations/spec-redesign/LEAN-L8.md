@@ -73,8 +73,26 @@ derivation interface is defined.
   a header, a call's continuation, a local invariant), and `statesOf`
   computes every point's state from it. `Describes` states that a symbolic
   code is faithful to the machine: every arrival of every execution is a
-  `SymRun`. The parts that give the construct table's rows prove it; with
-  `StepStaysCovered` it gives every arrival covered.
+  `SymRun`. No statement of L8 takes it, and `StateLaws` has no field for
+  it. The construct table's parts give only its steps: each machine row
+  taken from an arrival is its symbolic step's acts.
+- **SAFE-2's assembly (L14 by the skeleton): `Describes` and the contract
+  premises.** A `SymRun`'s entry takes the callee's requirements as holding
+  (`EntryArrival`) and its continuation the callee's postconditions
+  (`PostconditionsAtReturn`), so `Describes` also says that they hold at
+  every real entry and return. The assembly concludes it by induction on the
+  execution, from the construct table's steps, `StepStaysCovered` at the
+  earlier arrivals, and, for the two premises:
+  - the requirements at an entry: part L7's `OwedInstancesHold` (second
+    conjunct), from the call's `owedAtCall` derived in the caller's state;
+  - the postconditions at a return from a function whose body the program
+    gives: L8's `ExitDerivedGivesReturn`, from `owedAtExit` derived at the
+    exit, a routed postcondition in the exit's state on its route
+    (`State.onRoute`, which `routeState` also uses). For a callee of the
+    caller's component this is CALL-6's induction hypothesis;
+  - the postconditions of a function whose definition the build supplies:
+    none. Its exits owe nothing (`owedAtExit` is `[]`), so they are the
+    trusted base's.
 - **Part L9: the problem of an obligation.** `toProblem` and the
   normalization are not written by this item.
 - **Part L6: effect rows and the component.** `rowPaths`, `rowWrites` and
@@ -107,19 +125,41 @@ derivation interface is defined.
 
 ## The statements
 
-`StateStatements.lean` states 12 closed `Prop`s, listed in `theorems.txt`
+`StateStatements.lean` states 13 closed `Prop`s, listed in `theorems.txt`
 with part L8: `ContradictoryHasNoArrival` (proved), and
 `UninhabitedBodyDerivesAll`, `WriteKeepsCovered`, `EntryCovered`,
 `SourceFactsHold`, `LocalInvariantHolds`, `JoinKeepsCovered`,
 `JoinBoundsHold`, `HeaderCoversEveryIteration`, `CallContinuationCovered`,
-`StepStaysCovered` and `Call6RejectsContradictoryRoute` (open). The
-skeleton's two instances of a step staying covered are
-`HeaderCoversEveryIteration`, over the inductive `HeaderArrival` of every
-iteration, and `CallContinuationCovered`, whose postcondition premise is the
-induction hypothesis on the order in which a component's calls return. Each
-statement that rests on derived obligations takes `DerivationSound` for
-`stateDerivation σ derives`, and `StepStaysCovered` also takes
-`HeadersAccepted`, that every header's batches are derived.
+`ExitDerivedGivesReturn`, `StepStaysCovered` and
+`Call6RejectsContradictoryRoute` (open). The skeleton's two instances of a
+step staying covered are `HeaderCoversEveryIteration`, over the inductive
+`HeaderArrival` of every iteration, and `CallContinuationCovered`, whose
+postcondition premise is the induction hypothesis on the order in which a
+component's calls return.
+
+Their premises on the derivation, statement by statement:
+- `DerivationSound` for `stateDerivation σ derives`:
+  `ContradictoryHasNoArrival`, `LocalInvariantHolds`, `JoinKeepsCovered`,
+  `HeaderCoversEveryIteration` and `StepStaysCovered` (these two also that
+  the header's obligations are derived, `headerRejection … = none` and
+  `HeadersAccepted`), and `ExitDerivedGivesReturn` (also that each
+  obligation of `owedAtExit c ex false variantOf` is derived in the state
+  `exitState` gives it).
+- `JoinBoundsHold`: that the input taken is not found contradictory.
+- `UninhabitedBodyDerivesAll`, `Call6RejectsContradictoryRoute`,
+  `WriteKeepsCovered`, `SourceFactsHold`: none; the first two hold for every
+  `derives`.
+- `EntryCovered`, `CallContinuationCovered`: the requirements in the entry
+  frame and the postconditions in the return frame, as holding. Their
+  obligations are derived in other states, the caller's at the call and the
+  callee's at its exits, and the hand-offs above name what gives each.
+
+`ExitDerivedGivesReturn` relates the callee's exit to the caller's return
+frame by a premise: the exit's state describes the return frame under a
+valuation that gives the state's returned value the result binder's
+content. L7's exit frame is a frame of the callee's own roots, and no
+definition yet carries an exit's frame to a call's return frame, which the
+assembly does.
 
 ## What the checks cover
 
@@ -129,8 +169,11 @@ statement that rests on derived obligations takes `DerivationSound` for
 setting of its own and checks with `#guard` that a witness valuation covers
 the arrival, contents and facts together, and that a wrong state is not
 covered: F2, F3 and F4, the exchange, #216, STATE-6's unnamed path, SKELETON.md's
-S2 (both arrivals, and the state keeping `s.count ↦ c1` on e), and a call
-whose effect row writes a path.
+S2 (both arrivals, and the state keeping `s.count ↦ c1` on e), a call
+whose effect row writes a path, and a routed postcondition's state at an
+exit (`exitState`: the returned value on its route, each binder at its
+payload field, and a state reading the binders from swapped fields not
+covered).
 
 ### The runs of the old fragment
 
@@ -242,12 +285,12 @@ comments.
 
 | Quantity | Value |
 | --- | --- |
-| Lean lines of part L8 (the seven library files) | 1,459 |
+| Lean lines of part L8 (the seven library files) | 1,493 |
 | counted lines of the seven rules | 54, of which 6 are `Rejection: none.` |
-| Lean lines per counted line | 27.0 (30.4 per line that states behavior) |
-| Lean lines per rule | 208 |
-| statements of part L8 | 12, one proved, 102 lines in `StateStatements.lean` |
-| fixture and tool lines beside the library (`States.lean`, `OldStates.lean`, `IntervalTheory.lean`, and what `Runs.lean` gained) | 982 |
+| Lean lines per counted line | 27.6 (31.1 per line that states behavior) |
+| Lean lines per rule | 213 |
+| statements of part L8 | 13, one proved, 115 lines in `StateStatements.lean` |
+| fixture and tool lines beside the library (`States.lean`, `OldStates.lean`, `IntervalTheory.lean`, and what `Runs.lean` gained) | 1,005 |
 
 Chapter 11's state is denser per counted line than chapter 10 (17.3)
 because its lines state transfers over a representation the model defines

@@ -12,8 +12,8 @@ header, a call's continuation, or a local invariant. `statesOf` computes
 every point's state by those rules, in an order the code gives, each state
 from states already computed. Which symbolic code a program's code has is
 the construct table's (parts L2 and L5); `Describes` states that a symbolic
-code is faithful to the machine, and `StateLaws` what part L8 takes from the
-parts that define the setting.
+code is faithful to the machine, which SAFE-2's assembly concludes, and
+`StateLaws` what part L8 takes from the parts that define the setting.
 -/
 
 namespace Kernel
@@ -250,9 +250,14 @@ def Execution {C P : Type} [Code C P] (c : C) (env : Env) : List (Machine P) →
 each arrival of each of its activations at a symbolic point (`arrivals`),
 is a symbolic run there: each arrival's activation, its store, the
 iteration of each enclosing loop and the edges it took are what the run
-gives. Each symbolic step then describes the machine's row at its point,
-which the parts that give the construct table's rows prove (parts L2 and
-L5). -/
+gives. A run's entry takes its requirements as holding and a run's
+continuation its callee's postconditions, so this is SAFE-2's assembly's
+conclusion, by induction on the execution: the construct table's parts
+(L2, L5) prove that each machine row taken from an arrival is its symbolic
+step's acts, `StepStaysCovered` covers the earlier arrivals, part L7's
+`OwedInstancesHold` gives the requirements at each call, and
+`ExitDerivedGivesReturn` the postconditions at each return from a function
+whose body the program gives. -/
 def Describes {C P C' P' : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] [Code C' P'] (sym : C)
     (code : C') (env : Env) (derives : State σ → Obligation → Bool)
     (arrivals : List (Machine P') → List (P × Arrival σ)) : Prop :=

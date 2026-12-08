@@ -46,6 +46,7 @@ JoinKeepsCovered L8 open
 JoinBoundsHold L8 open
 HeaderCoversEveryIteration L8 open
 CallContinuationCovered L8 open
+ExitDerivedGivesReturn L8 open
 StepStaysCovered L8 open
 Call6RejectsContradictoryRoute L8 open
 CarriedEnumerates L11 open

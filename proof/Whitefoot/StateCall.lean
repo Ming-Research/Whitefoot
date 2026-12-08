@@ -142,9 +142,48 @@ structure RejectionCall6 where
   stage : Modules.Stage := .semantic
 
 -- spec CALL-6 462ec65049a03fc7
+-- spec CALL-6 f88c91ea213986e4
+/-- The state where the value `r` holds a route's variant: that fact, named
+`site`, and each of the route's field binders a name reading a root whose
+one version holds that variant's payload field of `r`. A route's
+postconditions are judged in it: at the function's declaration
+(`routeState`), and at each exit whose returned value may hold the variant,
+where a routed postcondition is owed in the state where the result holds
+its variant [REL-6] (`exitState`). The binders' roots are those of the frame
+the postcondition is read in, which no program point holds: this is a state
+obligations are derived in, not one a point's arrivals are covered by. -/
+def State.onRoute {σ : StateSetting} (st : State σ) (r variant : String) (binds : List FieldBind)
+    (site : String) : State σ :=
+  let x := st.canon r
+  let st := st.addFact site [] (.rel (.isV (.name x) false variant)) .call
+  match binds, st.tyOf x with
+  | [], _ => st
+  | _, none => st
+  | _, some ty =>
+    let whole := s!"{site} {x}"
+    let st := st.addNode whole (.ver (.value x)) ty
+    binds.foldl (fun (st : State σ) b =>
+      let v := s!"{site} {b.bound}"
+      let st := st.readVer v whole [.payload variant b.field]
+      st.declare b.bound s!"{site} root {b.bound}" v s!"{site} version {b.bound}") st
+
+-- spec CALL-6 f88c91ea213986e4
+/-- The state an exit derives an obligation it owes in [REL-6], `r` naming
+the returned value: a routed postcondition's, the exit's state on its route
+(`State.onRoute`); every other obligation's, the exit's state. -/
+def exitState {σ : StateSetting} (c : Contract) (st : State σ) (r : String) : Obligation → State σ
+  | .routed i _ _ =>
+    match (c.ensures[i]?).bind (·.route) with
+    | some rt => st.onRoute r rt.variant rt.binds s!"exit route {i}"
+    | none => st
+  | _ => st
+
+-- spec CALL-6 462ec65049a03fc7
 /-- The state a route of a contract is judged in: the function's entry
-state, the result a value of its own holding the route's variant, and the
-route's postconditions over the parameters' values at entry and the result. -/
+state, the result a value of its own holding the route's variant
+(`State.onRoute`), and the route's postconditions over the parameters'
+values at entry and the result, each binder read as its payload field of
+the result (`Ensures.atResult`). -/
 def routeState (σ : StateSetting) (sig : EntrySig σ) (resultTy : σ.Ty) (route : Option String)
     (posts : List Ensures) : State σ :=
   let r := "result of " ++ sig.fn
@@ -152,7 +191,7 @@ def routeState (σ : StateSetting) (sig : EntrySig σ) (resultTy : σ.Ty) (route
   let (st, m) := st.valuesFor (posts.flatMap fun e => e.body.names).eraseDups
   let m := { m with name := fun y => if y == sig.contract.result then some r else m.name y }
   let st := match route with
-    | some v => st.addFact "route" [] (.rel (.isV (.name r) false v)) .call
+    | some v => st.onRoute r v [] "route"
     | none => st
   posts.zipIdx.foldl (fun (st : State σ) (e, k) =>
     st.addFact s!"postcondition {k}" [] ((e.atResult sig.contract.result).1.toValues m) .call) st

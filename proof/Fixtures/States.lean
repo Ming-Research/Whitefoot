@@ -17,11 +17,12 @@ The probes are the fragments F2, F3 and F4 of
 `research/investigations/spec-redesign/SKELETON.md`, the exchange of
 `CHAPTER-11.md` (#309), #216's write under another outer subscript,
 STATE-6's path that no relation names, SKELETON.md's S2, a write through a
-joined reference, and a call's writes through a reference parameter
-(CALL-6). The setting is `Relations.lean`'s, with the
-fields chapter 11 reads beside it: `+` with its exact result fact, `<` as a
-comparison row, `bump`, whose effect row writes `p^.lo`, and the stand-in
-theory step of `IntervalTheory.lean`.
+joined reference, a call's writes through a reference parameter
+(CALL-6), and a routed postcondition's state at an exit (REL-6, CALL-6).
+The setting is `Relations.lean`'s, with the fields chapter 11 reads
+beside it: `+` with its exact result fact, `<` as a comparison row, `bump`,
+whose effect row writes `p^.lo`, and the stand-in theory step of
+`IntervalTheory.lean`.
 -/
 
 namespace StateProbe
@@ -455,5 +456,53 @@ def wrong : St := after.setRoot "s" "s0"
 #guard contentFails wrong a v
 
 end Bump
+
+/-! ## REL-6 and CALL-6: a routed postcondition's state at an exit
+
+At an exit whose returned value `ret`, an `Insn`, may hold `Branch`, the
+postcondition `ensures result is Branch { t: bt, c: bc } => bt <= bc` is owed
+in the exit's state on its route (`exitState`, `State.onRoute`): the fact
+that `ret` holds `Branch`, and `bt` and `bc` names of roots whose versions
+hold `ret`'s payload fields. Those roots are the frame's the obligation is
+read in, so the arrival gives them their fields. Where `ret` is
+`Branch { t: 4, c: 6 }` that arrival is covered with `bt` at 4 and `bc` at
+6; where `ret` is a `Jump` the route's fact fails; a state that reads each
+binder from the other field is not covered; and every obligation but a
+routed one is derived in the exit's state itself. -/
+
+namespace OnRoute
+
+def rRoute : Route :=
+  { result := none, variant := "Branch", binds := [{ field := "t", bound := "bt" }, { field := "c", bound := "bc" }] }
+
+def rBody : Stated := .rel (.cmp .le (n "bt") (n "bc"))
+
+def rContract : Contract :=
+  { params := [], result := "result", requires := [], ensures := [{ route := some rRoute, body := rBody }] }
+
+def atExit : St := (stateAtEntry stSetting (sig [])).addValue "ret" .own T.insn
+
+def onBranch : St := exitState rContract atExit "ret" (.routed 0 1 rBody)
+
+def binderRoots (t c : Int) : List (String × Held) := [("exit route 0 root bt", o t), ("exit route 0 root bc", o c)]
+
+def a : Arrival stSetting := arrive (binderRoots 4 6)
+def v : SValuation := witness a [] [("ret", .owned (branch 4 6))]
+def vJump : SValuation := witness a [] [("ret", .owned (jump 4))]
+
+/-- The wrong state: each binder read from the other field. -/
+def wrong : St :=
+  atExit.onRoute "ret" "Branch" [{ field := "c", bound := "bt" }, { field := "t", bound := "bc" }] "exit route 0"
+
+#guard covered onBranch a v
+#guard valueOf onBranch v "exit route 0 bt" == some 4 && valueOf onBranch v "exit route 0 bc" == some 6
+#guard onBranch.names.lookup "bt" == some "exit route 0 root bt"
+#guard onBranch.facts.any fun f => f.id == "exit route 0" && f.stated.names == ["ret"]
+#guard factFails onBranch a vJump
+#guard contentFails wrong a v
+#guard (exitState rContract atExit "ret" (.holds .postcondition 0 rBody none)).facts.length == atExit.facts.length
+#guard (routeState stSetting (sig []) T.insn (some "Branch") []).facts.any fun f => f.id == "route"
+
+end OnRoute
 
 end StateProbe
