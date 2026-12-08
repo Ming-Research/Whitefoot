@@ -328,10 +328,12 @@ The three joints, open in `theorems.txt`:
 
 `proof/Whitefoot/DerivationProof/Affine.lean` holds the lemmas the pieces
 share: each operation's value (`eval_add`, `eval_bind`, `eval_substAtom`,
-`eval_divExact`, `evalScaled_one`); that `addTerm`, a sum with a normal first
-summand, `scale`, `divExact`, `tighten`, and every substitution
-(`bind_normal`, `Sol.apply_normal`, `tighten_apply_normal`) give normal
-expressions; that a normal expression is determined by its values
+`eval_divExact`, `evalScaled_one`); that `addTerm`, `scale`, `tighten`, and
+`divExact` by a divisor of every coefficient, keep an expression normal, that a
+sum or difference is normal when its left operand is (`add_normal`,
+`sub_normal`), and that `ofConst`, `var` and every substitution
+(`bind_normal`, `substAtom_normal`, `Sol.apply_normal`,
+`tighten_apply_normal`) give normal expressions; that a normal expression is determined by its values
 (`eval_ext`), so `sol.apply e == 0` and `isConst` decide facts about every
 parameter vector (`Sol.apply_beq_zero`, `Sol.apply_isConst`); and what a
 negation, a combination's ways and a substitution mean (`Lit.holds_neg`,

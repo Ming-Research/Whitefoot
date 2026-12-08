@@ -102,9 +102,10 @@ def evalScaled (x : Atom → Int) (d : Int) (p : Affine) : Int :=
   p.coeffs.foldl (fun s t => s + t.2 * x t.1) (p.const * d)
 
 /-- The form the structure's doc comment describes: terms sorted strictly by
-atom, none with a zero coefficient. Every operation above that builds terms
-through `addTerm` gives it, and the theory step hands Fourier-Motzkin
-elimination only such rows. -/
+atom, none with a zero coefficient. `ofConst`, `var`, `bind` and
+`substAtom` give it, `add` and `sub` give it when their left operand has it,
+and `scale` keeps it (`DerivationProof/Affine.lean`); the theory step hands
+Fourier-Motzkin elimination only such rows. -/
 def Normal (p : Affine) : Prop :=
   p.coeffs.Pairwise (fun a b => a.1 < b.1) ∧ ∀ t ∈ p.coeffs, t.2 ≠ 0
 

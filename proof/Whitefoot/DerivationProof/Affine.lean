@@ -4,13 +4,16 @@ import Whitefoot.Derivation
 # The algebra of part L9's expressions and literals
 
 Lemmas the proofs of the one derivation's statements share: the value of each
-operation on affine expressions; that every operation which builds its terms
-through `Affine.addTerm` gives the normal form (`Affine.Normal`: terms sorted
-strictly by atom, none with a zero coefficient), so that every expression the
-theory step writes over the parameters, and its tightening, is normal; that a
-normal expression is determined by its values, so that comparing it with `0`,
-or asking whether it is constant, decides a fact about every valuation; and
-what a literal's negation, its ways and a substitution in it mean.
+operation on affine expressions; which operations give the normal form
+(`Affine.Normal`: terms sorted strictly by atom, none with a zero
+coefficient): `ofConst`, `var`, `bind`, `substAtom` and `Sol.apply` always
+do, a sum or difference does when its left operand is normal, and `scale`,
+`tighten`, and `divExact` by a divisor of every coefficient, keep it, so that
+every expression the theory step writes over the parameters, and its
+tightening, is normal; that a normal expression is determined by its values,
+so that comparing it with `0`, or asking whether it is constant, decides a
+fact about every valuation; and what a literal's negation, its ways and a
+substitution in it mean.
 `research/investigations/spec-redesign/LEAN-L9.md` says which statements read
 them.
 -/
@@ -376,10 +379,7 @@ theorem foldl_gcd_dvd (l : List (Atom × Int)) (g0 : Nat) :
 theorem gcdCoeffs_dvd {p : Affine} {t : Atom × Int} (ht : t ∈ p.coeffs) :
     (p.gcdCoeffs : Int) ∣ t.2 := by
   have h : p.gcdCoeffs ∣ t.2.natAbs := (foldl_gcd_dvd p.coeffs 0).2 t ht
-  first
-    | exact Int.ofNat_dvd_left.mpr h
-    | exact Int.natCast_dvd.mpr h
-    | exact Int.natAbs_dvd_natAbs.mp (by simpa using h)
+  exact Int.dvd_natAbs.mp (Int.natCast_dvd_natCast.mpr h)
 
 /-! ## A normal expression is determined by its values -/
 
