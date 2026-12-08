@@ -29,6 +29,10 @@ def factSetting (inv : Inventory) (ctx : List Bound) (n : NanRule) (lay : Layout
     match t with
     | .int .. => true
     | _ => false
+  unsigned t :=
+    match t with
+    | .int _ false => true
+    | _ => false
   isEquality := decideEq inv ctx
   variants t := (inv.declOf t).map fun d => d.variants.map (·.name)
   field _ _ := none
