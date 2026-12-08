@@ -16,6 +16,9 @@ import Whitefoot.RelStatements
 import Whitefoot.StepShape
 import Whitefoot.Confluence
 import Whitefoot.Determinism
+import Whitefoot.Permission
+import Whitefoot.Sharing
+import Whitefoot.Concurrency
 import Whitefoot.Types
 import Whitefoot.PropertyTable
 import Whitefoot.Summaries
@@ -60,8 +63,9 @@ operations; part L7 the relation language of chapter 10, read
 on L1's values and places, with what other chapters give it collected in
 `RelSetting` and `PlaceCtx`; part L9 the one derivation of chapter 11, its
 ceilings and the redundancy basis (`Problem.lean`, `Theory.lean`,
-`Derivation.lean`); part L13, under `Modules/`, chapter 5's module graph,
-packages, module verdicts and composition.
+`Derivation.lean`); part L12 the judgments and statements of chapter 12,
+concurrency and overlap permission; part L13, under `Modules/`, chapter 5's
+module graph, packages, module verdicts and composition.
 `Whitefoot/coverage.txt` lists what each part covers, and
 `Whitefoot/theorems.txt` its statements and which are proved.
 -/

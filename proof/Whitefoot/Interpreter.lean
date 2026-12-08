@@ -12,13 +12,22 @@ and otherwise by strand order.
 
 namespace Kernel
 
+-- spec LEAD.overlap-permission 067873b7dc8e1da2
+-- spec PAR-1 900d25299ffe4cf7
 /-- What a run is given besides the code: the inputs of the execution, the
-trusted base's exhaustion, and the order in which a release walks the parts
-of a value, which [PROV-6] fixes. -/
+trusted base's exhaustion, the order in which a release walks the parts of a
+value, which [PROV-6] fixes, and the implementation's choice at each overlap
+site. -/
 structure Env where
   inputs : Inputs := {}
   exhaust : Exhaust := Exhaust.never
   walk : Owned → List ObjId := Owned.handles
+  /-- The implementation's choice at each overlap site: whether it takes the
+  site's permission, by the origin that reaches the site and how many sites
+  that origin reached before. The choice is no input of the execution
+  [EXEC-7]: the statements of part L12 quantify over it. The default
+  overlaps nothing, which conforms [PAR-1]. -/
+  overlap : StrandId → Nat → Bool := fun _ _ => false
 
 /-- What a step is, as far as the inputs order it: a step that is neither a
 host effect nor a shared effect nor the end of a handle nor an end of the
@@ -60,71 +69,142 @@ def Strand.goto (st : Strand P) (next : P) : Strand P :=
   | f :: rest => { st with frames := { f with point := next } :: rest }
   | [] => st
 
--- spec WAIT-2 b9f9ca221f21ee68
-/-- Start the members of an overlapped run, each a new strand in a new
-activation, with a copy of its own of each cell of `cells`, a binding of
-that activation: an operation's copy starts at its identity, a mark's copy
-starts unmarked. -/
-def startMembers (m : Machine P) (st : Strand P) (cells : List Cell) :
-    List (P × List (String × Held)) → Machine P × Strand P × List StrandId
-  | [] => (m, st, [])
-  | (entry, args) :: rest =>
-    let child := st.id ++ [st.started]
-    let act : ActId := (child, 0)
-    let copies : List (String × Held) := cells.map fun c =>
-      (c.copy, .owned (match c.family with
-        | .op identity _ => identity
-        | .mark _ => Owned.bool false))
-    let member : Strand P := { id := child, frames := [{ point := entry, act }], member := true }
-    let m' : Machine P :=
-      { m with store := bindArgs m.store act (args ++ copies), strands := m.strands ++ [member] }
-    let (m'', st'', ids) := startMembers (m'.emit st.id [.start child])
-      { st with started := st.started + 1 } cells rest
-    (m'', st'', child :: ids)
+/-- The binding of member activation `act` that holds its copy of the site's
+cell number `i` [WAIT-2]. -/
+def copyPlace (act : ActId) (i : Nat) : Place := Place.binding act s!"%copy{i}"
 
-/-- At the join of an overlapped run, combine the members' copies of one cell
-into it: an operation's copies in member order, from the cell's value; a
-mark's constant to the cell when some member marked it. -/
-def reduceCell (m : Machine P) (s : StrandId) (holding : List ObjId) (acts : List ActId)
-    (c : Cell) : Except String (Machine P) :=
-  let reads := acts.map fun a => EvKind.access { kind := .read, place := Place.binding a c.copy }
+-- spec LEAD.overlap-permission 067873b7dc8e1da2
+-- spec WAIT-2 b9f9ca221f21ee68
+/-- Start the members of an overlap site whose permission is taken, each a
+new strand in a new activation, with a copy of its own of each cell of
+`cells`, a binding of that activation: an operation's copy starts at its
+identity, a mark's copy holding no value. Each member's id is its origin,
+`origin ++ [k]`, `k` counting the strands `origin` started; every access the
+member makes under a cell reaches its copy instead (`Place.redirectBy`).
+Each member reaches what its starter reaches, `r`, as it would executed in
+order on the starter's strand: under a cell of an enclosing site that this
+site does not accumulate, the starter's copy, and the state of the object the
+starter's atomic statement holds, the member being part of that statement's
+block. -/
+def startMembers (m : Machine P) (s origin : StrandId) (site : Nat) (cells : List Cell) (r : StrandReach)
+    (k : Nat) : List (P × List (String × Held)) → Machine P × List StrandId
+  | [] => (m, [])
+  | (entry, args) :: rest =>
+    let c := m.counts origin
+    let child := origin ++ [c.started]
+    let act : ActId := (child, 0)
+    let numbered := (List.range cells.length).zip cells
+    let initial : List (String × Held) := numbered.filterMap fun (i, cl) =>
+      match cl.family with
+      | .op identity _ => some (s!"%copy{i}", .owned identity)
+      | .mark _ => none
+    let member : Strand P :=
+      { id := child, frames := [{ point := entry, act, origin := child }], member := true,
+        starter := s, redirect := (numbered.map fun (i, cl) => (cl.cell, copyPlace act i)) ++ r.redirect,
+        within := r.holding, withinReadOnly := r.readOnly }
+    let m' : Machine P :=
+      { m with store := bindArgs m.store act (args ++ initial), strands := m.strands ++ [member],
+               members := m.members ++ [(child, { origin, site, index := k, taken := true })] }
+    let m' := (m'.setCounts origin { c with started := c.started + 1 }).emit s [.start child]
+    let (m'', ids) := startMembers m' s origin site cells r (k + 1) rest
+    (m'', child :: ids)
+
+-- spec PAR-2 b4676eaf61efccad
+/-- The frames of an overlap site's members executed in order in the strand
+that reaches it, the first member on top: each a new activation of its own
+origin, as `startMembers` would give it, with its parameters bound. Its rows
+access the cells themselves. -/
+def inOrderMembers (m : Machine P) (origin : StrandId) (site : Nat) (k : Nat) :
+    List (P × List (String × Held)) → Machine P × List (Frame P)
+  | [] => (m, [])
+  | (entry, args) :: rest =>
+    let c := m.counts origin
+    let child := origin ++ [c.started]
+    let act : ActId := (child, 0)
+    let m' : Machine P :=
+      ({ m with store := bindArgs m.store act args,
+                members := m.members ++ [(child, { origin, site, index := k, taken := false })] } :
+        Machine P).setCounts origin { c with started := c.started + 1 }
+    let (m'', fs) := inOrderMembers m' origin site (k + 1) rest
+    (m'', { point := entry, act, origin := child } :: fs)
+
+-- spec WAIT-2 b9f9ca221f21ee68
+-- spec PAR-4 ce48f978ad046b8d
+/-- At the join of an overlapped site, combine the members' copies of cell
+number `i` into the cell as the joining strand, whose step reaches `r`,
+reaches it: an operation's copies in member order, from the cell's value; a
+mark's constant to the cell when some member's copy holds a value. When the
+joining strand is itself a member of a taken site that accumulates the cell,
+that is its own copy. -/
+def reduceCell (m : Machine P) (s : StrandId) (r : StrandReach) (acts : List ActId)
+    (i : Nat) (c : Cell) : Except String (Machine P) :=
+  let reads := acts.map fun a => EvKind.access { kind := .read, place := copyPlace a i }
+  let target := c.cell.redirectBy r.redirect
   match c.family with
   | .op _ combine =>
-    match m.store.get? c.cell with
+    match m.store.get? target with
     | some (.owned v0) =>
       let copies := acts.filterMap fun a =>
-        match m.store.get? (Place.binding a c.copy) with
+        match m.store.get? (copyPlace a i) with
         | some (.owned w) => some w
         | _ => none
       if copies.length != acts.length then .error "a member's copy holds no value" else
-      let m := m.emit s (EvKind.access { kind := .read, place := c.cell } :: reads)
-      lifecycleWrite m s holding c.cell (.owned (copies.foldl combine v0))
+      let m := m.emit s (EvKind.access { kind := .read, place := target } :: reads)
+      lifecycleWrite m s r.writeHolding target (.owned (copies.foldl combine v0))
     | _ => .error "a reduced cell that holds no value"
   | .mark constant =>
-    let marked := acts.any fun a =>
-      match m.store.get? (Place.binding a c.copy) with
-      | some (.owned w) => w.isTrue
-      | _ => false
+    let marked := acts.any fun a => (m.store.get? (copyPlace a i)).isSome
     let m := m.emit s reads
-    if marked then lifecycleWrite m s holding c.cell (.owned constant) else .ok m
+    if marked then lifecycleWrite m s r.writeHolding target (.owned constant) else .ok m
 
-/-- Reduce into every cell of a join, in order. -/
-def reduceCells (m : Machine P) (s : StrandId) (holding : List ObjId) (acts : List ActId) :
-    List Cell → Except String (Machine P)
-  | [] => .ok m
-  | c :: cs =>
-    match reduceCell m s holding acts c with
-    | .ok m => reduceCells m s holding acts cs
+/-- Reduce into every cell of a join, in order, from cell number `i`. -/
+def reduceCells (m : Machine P) (s : StrandId) (r : StrandReach) (acts : List ActId) :
+    Nat → List Cell → Except String (Machine P)
+  | _, [] => .ok m
+  | i, c :: cs =>
+    match reduceCell m s r acts i c with
+    | .ok m => reduceCells m s r acts (i + 1) cs
     | .error e => .error e
+
+-- spec WAIT-3 0bbc53866d785c04
+/-- At a join, write the result of each joined context that a binding
+statement started to that binding, which holds it from the join on; the
+joining strand's step reaches `r`. -/
+def joinResults (m : Machine P) (s : StrandId) (r : StrandReach) :
+    List StrandId → Except String (Machine P)
+  | [] => .ok m
+  | i :: is =>
+    match m.strand? i with
+    | some x =>
+      match x.resultTo, x.result with
+      | some d, some v =>
+        match lifecycleWrite m s r.writeHolding (d.redirectBy r.redirect) v with
+        | .ok m => joinResults m s r is
+        | .error e => .error e
+      | some _, none => .error "a joined context of a binding statement left no result"
+      | none, _ => joinResults m s r is
+    | none => joinResults m s r is
 
 -- spec WAIT-2 6bb521decb5702e9
 -- spec WAIT-2 37c1d559b090ed8b
+-- spec WAIT-3 b831ecc6b88c2509
+-- spec WAIT-3 108e59243bc084eb
+-- spec SHARE-2 2b6245bdd58350e8
 /-- Carry out the control a row ended with, for strand `st` whose running
-frame is `f`. A call pushes an activation on the caller's own strand, so it
-executes there, in order; only `start` and `overlap` begin strands, whose
-steps interleave with others' (`Reaches`). An overlapped member never
-reaches a host call: none contains a waiting call [PAR-1, PAR-2], and the
-machine gives such a step no meaning.
+frame is `f`, the row having made the accesses `accs`. A call pushes an
+activation on the caller's own strand, so it executes there, in order; only
+`start` and a site whose permission is taken begin strands, whose steps
+interleave with others' (`Reaches`). A member never reaches a waiting host
+call: none contains a waiting call [PAR-1, PAR-2], and the machine gives such
+a step in a member strand no meaning. A host call that does not wait may be
+in a member.
+
+Identities and counts are the running frame's origin's: an activation is
+`(origin, n)`, an object `(origin, n)`, a started strand `origin ++ [n]`.
+Each place a control names is reached as the strand reaches it
+(`Strand.reached`), and each write it makes is admitted as a row's is
+(`Strand.writes`), so a member reaches the same places under either choice
+and a read-only statement's block writes its state through no step.
 
 A return that leaves behind a value whose release does work, in a binding of
 its activation or as a result no destination receives, is not defined. This
@@ -136,19 +216,23 @@ chapter 2 states no step that ends it. The choice holds of every return but
 the one that ends the execution, the return of the root context's last
 activation [EXEC-8]; the last return of a started context or an overlapped
 member leaves its activation for the join, which reads the members' copies,
-and its result reaches no one. -/
+and its result reaches only the binding of a binding statement [WAIT-3]. -/
 def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
-    (callers : List (Frame P)) (ctl : Control P) (eff : List Effect) : StrandStep P :=
+    (callers : List (Frame P)) (ctl : Control P) (accs : List Access) (eff : List Effect) :
+    StrandStep P :=
   let s := st.id
+  let o := f.origin
   let here := fun (next : P) => { f with point := next } :: callers
   match ctl with
   | .goto next => .next (m.setStrand { st with frames := here next }) eff
   | .call entry args dest resume =>
-    let act : ActId := (s, st.acts)
-    .next (({ m with store := bindArgs m.store act args } : Machine P).setStrand
-      { st with frames := { point := entry, act, dest } :: here resume, acts := st.acts + 1 }) eff
+    let c := m.counts o
+    let act : ActId := (o, c.acts)
+    .next (((({ m with store := bindArgs m.store act args } : Machine P).setCounts o
+        { c with acts := c.acts + 1 })).setStrand
+      { st with frames := { point := entry, act, dest, origin := o } :: here resume }) eff
   | .ret result =>
-    let received := !callers.isEmpty && f.dest.isSome
+    let received := (!callers.isEmpty && f.dest.isSome) || (callers.isEmpty && st.resultTo.isSome)
     if !f.children.isEmpty then
       .stop (.stuck "a return before the contexts its activation started are joined")
     else if s.isEmpty && callers.isEmpty then
@@ -164,65 +248,104 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
         let m : Machine P := { m with store := m.store.dropActivation f.act }
         match f.dest, result with
         | some d, some v =>
-          match lifecycleWrite m s st.holding d v with
+          match lifecycleWrite m s st.writes (st.reached d) v with
           | .ok m => .next (m.setStrand { st with frames := g :: rest }) eff
           | .error e => .stop (.stuck e)
         | _, _ => .next (m.setStrand { st with frames := g :: rest }) eff
-      | [] => .next (m.setStrand { st with completed := true, frames := [] }) eff
-  | .start entry args next =>
-    let child := s ++ [st.started]
+      | [] =>
+        .next (m.setStrand { st with completed := true, frames := [],
+                                     result := if st.resultTo.isSome then result else none }) eff
+  | .start entry args dest next =>
+    let c := m.counts o
+    let child := o ++ [c.started]
     let act : ActId := (child, 0)
-    let started : Strand P := { id := child, frames := [{ point := entry, act }] }
+    let started : Strand P :=
+      { id := child, frames := [{ point := entry, act, origin := child }], resultTo := dest }
     let m' : Machine P :=
       { m with store := bindArgs m.store act args, strands := m.strands ++ [started] }
-    .next ((m'.emit s [.start child]).setStrand
-      { st with started := st.started + 1,
-                frames := { f with point := next, children := f.children ++ [child] } :: callers }) eff
+    .next (((m'.setCounts o { c with started := c.started + 1 }).emit s [.start child]).setStrand
+      { st with frames := { f with point := next, children := f.children ++ [child] } :: callers }) eff
   | .join next =>
     .next (m.setStrand { st with mode := .joining f.children [] next,
                                  frames := { f with children := [] } :: callers }) eff
+  | .joinOne dest next =>
+    let child := f.children.find? fun i =>
+      match m.strand? i with
+      | some x => x.resultTo == some dest
+      | none => false
+    match child with
+    | some i =>
+      .next (m.setStrand { st with mode := .joining [i] [] next,
+                                   frames := { f with children := f.children.filter (· != i) } :: callers })
+        eff
+    | none => .stop (.stuck "a join of a binding that no context this activation started writes")
   | .overlap members cells next =>
-    let (m', st', ids) := startMembers m st cells members
-    .next (m'.setStrand { st' with mode := .joining ids cells next }) eff
+    let c := m.counts o
+    let m := m.setCounts o { c with sites := c.sites + 1 }
+    if env.overlap o c.sites then
+      let (m', ids) := startMembers m s o c.sites cells st.reach 0 members
+      .next (m'.setStrand { st with mode := .joining ids cells next }) eff
+    else
+      let (m', fs) := inOrderMembers m o c.sites 0 members
+      .next (m'.setStrand { st with frames := fs ++ here next }) eff
   | .create kind value dest next =>
-    match create m s st.holding (s, st.creations) kind value dest with
-    | .ok m => .next (m.setStrand { st with frames := here next, creations := st.creations + 1 }) eff
+    let c := m.counts o
+    match create m s st.writes (o, c.creations) kind value (st.reached dest) with
+    | .ok m =>
+      .next ((m.setCounts o { c with creations := c.creations + 1 }).setStrand
+        { st with frames := here next }) eff
     | .error e => .stop (.stuck e)
-  | .share o dest next =>
-    match share m s st.holding o dest with
+  | .share obj dest next =>
+    match share m s st.writes obj (st.reached dest) with
     | .ok m => .next (m.setStrand { st with frames := here next }) eff
     | .error e => .stop (.stuck e)
   | .close handle dest next =>
-    let o := match m.store.get? handle with
-      | some (.owned (.handle o)) => [Effect.shared, Effect.handleEnd o]
+    let ho := match m.store.get? (st.reached handle) with
+      | some (.owned (.handle h)) => [Effect.shared, Effect.handleEnd h]
       | _ => []
-    match close m s st.holding handle dest with
+    match close m s st.writes (st.reached handle) (st.reached dest) with
     | .ok (m, pend) =>
-      .next (m.setStrand { st with frames := here next, pending := pend ++ st.pending }) (eff ++ o)
+      .next (m.setStrand { st with frames := here next, pending := pend ++ st.pending }) (eff ++ ho)
     | .error e => .stop (.stuck e)
   | .release places next =>
-    .next (m.setStrand { st with frames := here next,
-                                 pending := st.pending ++ places.map Pending.release }) eff
-  | .atomicBegin targets next =>
-    if !st.holding.isEmpty then .stop (.stuck "an atomic statement inside another")
+    let places := places.map st.reached
+    if places.all fun p => ({ kind := .consume, place := p } : Access).admitted st.writes then
+      .next (m.setStrand { st with frames := here next,
+                                   pending := st.pending ++ places.map Pending.release }) eff
+    else .stop (.stuck "a release of a place whose root does not admit its consumption")
+  | .atomicBegin target header next =>
+    if !st.reach.holding.isEmpty then .stop (.stuck "an atomic statement inside another")
     else
-      match beginStatement m s targets.eraseDups with
-      | .ok m => .next (m.setStrand { st with mode := .atomic targets.eraseDups next }) eff
+      match beginStatement m s target with
+      | .ok m => .next (m.setStrand { st with mode := .atomic target header [] next }) eff
       | .error e => .stop (.stuck e)
   | .atomicEnd next =>
     match completeStatement m s st.holding with
     | .ok (m, pend) =>
-      .next (m.setStrand { st with holding := [], frames := here next, pending := pend ++ st.pending })
+      .next (m.setStrand { st with holding := [], readOnly := false, frames := here next,
+                                   pending := pend ++ st.pending })
         (eff ++ st.holding.map Effect.handleEnd)
     | .error e => .stop (.stuck e)
   | .host dest next =>
-    if st.member then .stop (.stuck "an overlapped strand at a host call")
+    if st.member then .stop (.stuck "an overlapped strand at a waiting host call")
     else
-      .next ((m.emit s [.hostCall]).setStrand
-        { st with mode := .host dest next, hostCalls := st.hostCalls + 1 }) (eff ++ [.host])
+      let c := m.counts o
+      .next (((m.emit s [.hostCall]).setCounts o { c with hostCalls := c.hostCalls + 1 }).setStrand
+        { st with mode := .host dest next }) (eff ++ [.host])
+  | .hostNow dest next =>
+    let c := m.counts o
+    match lifecycleWrite (m.emit s [.hostNow accs]) s st.writes (st.reached dest)
+        (env.inputs.hostOutcome o c.hostCalls) with
+    | .ok m =>
+      .next ((m.setCounts o { c with hostCalls := c.hostCalls + 1 }).setStrand
+        { st with frames := here next }) (eff ++ [.host])
+    | .error e => .stop (.stuck e)
   | .input dest next =>
-    match lifecycleWrite m s st.holding dest (env.inputs.inputValue s st.inputs) with
-    | .ok m => .next (m.setStrand { st with frames := here next, inputs := st.inputs + 1 }) eff
+    let c := m.counts o
+    match lifecycleWrite m s st.writes (st.reached dest) (env.inputs.inputValue o c.inputs) with
+    | .ok m =>
+      .next ((m.setCounts o { c with inputs := c.inputs + 1 }).setStrand
+        { st with frames := here next }) eff
     | .error e => .stop (.stuck e)
   | .endExecution status =>
     .next (({ m with ended := some status } : Machine P).emit s [.ended]) (eff ++ [.host, .ending])
@@ -234,11 +357,11 @@ def rowStep [Code C P] (c : C) (env : Env) (m : Machine P) (st : Strand P) : Str
   match st.frames with
   | [] => .stop (.stuck "a strand with no activation")
   | f :: callers =>
-    match execRow st.holding (Code.rowAt c f.point f.act) m.store [] with
+    match execRow st.reach (Code.rowAt c f.point f.act) m.store [] with
     | .stuck why => .stop (.stuck why)
     | .ok store accs ctl =>
-      let m1 := ({ m with store } : Machine P).emit st.id (accs.map EvKind.access)
-      applyControl env m1 st f callers ctl ((accs.filter Access.shared).map fun _ => Effect.shared)
+      let m1 := (({ m with store } : Machine P).emit st.id (accs.map EvKind.access)).noteClaims accs
+      applyControl env m1 st f callers ctl accs ((accs.filter Access.shared).map fun _ => Effect.shared)
 
 /-- A step the strand owes: a release, or an end of life. -/
 def pendingStep (env : Env) (m : Machine P) (st : Strand P) : Pending → StrandStep P
@@ -259,9 +382,56 @@ next step of some strand that has not completed meets it. -/
 def Machine.exhausted (m : Machine P) (env : Env) : Bool :=
   m.strands.any fun x => !x.completed && env.exhaust x.id x.steps
 
+-- spec SHARE-3 60b70ff63f40e83f
+-- spec SHARE-3 479219d99562fc1d
+-- spec SHARE-3 8a040f393bd3b2a1
+-- spec SHARE-3 00281fad6c0fb3d0
+-- spec SHARE-3 5c4440f7a1faebb5
+/-- A step of a begun atomic statement on object `o` with header `h`, whose
+guard has read the one-word cells' values `seen` so far. Each word the guard
+reads is a read of its own, a shared effect, before the statement's point;
+the point is a step at which no other statement holds the object and the
+guard's test, on the object's state then and on the values read, is true:
+the statement takes effect there, a shared effect, and holds the object until
+it completes. Between a word's read and the point another strand may claim
+the word; a test that is false then reads the words again, and one that is
+false with every word's claims unchanged waits, the strand stopping until a
+step of another strand changes the state its test reads or claims a word. -/
+def atomicStep (m : Machine P) (st : Strand P) (o : ObjId) (h : Atomic)
+    (seen : List (Held × Nat)) (next : P) : StrandStep P :=
+  let s := st.id
+  match h.words[seen.length]? with
+  | some p =>
+    let a : Access := { kind := .read, place := p }
+    match p.root, a.defined m.store [], m.store.get? p with
+    | .word w, true, some v =>
+      let n := ((m.obj? w).map (·.claims)).getD 0
+      .next ((m.emit s [.access a]).setStrand
+        { st with mode := .atomic o h (seen ++ [(v, n)]) next }) [.shared]
+    | _, _, _ => .stop (.stuck "a guard's word read of a place that is no live one-word cell's word")
+  | none =>
+    if m.strands.any (fun x => x.id != s && x.holding.contains o) then .stop (.waits (.atomic o))
+    else
+      match evalTest [o] (h.test (seen.map (·.1))) m.store [] with
+      | .error e => .stop (.stuck e)
+      | .ok (true, reads) =>
+        .next ((m.emit s (.atomicEffect o :: reads.map EvKind.access)).setStrand
+          (Strand.goto { st with mode := .run, holding := [o], readOnly := h.readOnly } next)) [.shared]
+      | .ok (false, _) =>
+        let claimed := (h.words.zip seen).any fun (p, (_, n)) =>
+          match p.root with
+          | .word w => ((m.obj? w).map (·.claims != n)).getD true
+          | _ => true
+        if claimed then .next (m.setStrand { st with mode := .atomic o h [] next }) []
+        else .stop (.waits (.atomic o))
+
+-- spec LEAD.overlap-permission 067873b7dc8e1da2
 -- spec EXEC-8 c5792c7f782b4389
+-- spec WAIT-3 2b1e5ce64c3d94a3
 /-- The next step of strand `s`. Once the execution has ended no strand takes
-a step, so no join, release or other scope exit executes; the end is the
+a step, so no join, release or other scope exit executes, and a join of a
+started strand that has not completed stays uncompleted, which is no abort
+[WAIT-3]; the end is the
 return of the entry, which the root context `[]` executes, or a context's end
 event or the host's termination (`Control.endExecution`), and when several
 could end it the first to execute does. Exhaustion, which the trusted base
@@ -293,24 +463,21 @@ def stepStrand [Code C P] (c : C) (env : Env) (m : Machine P) (s : StrandId) : S
             | some i => .stop (.waits (.join i))
             | none =>
               let acts : List ActId := ids.map fun i => (i, 0)
-              match reduceCells (m.emit s (ids.map EvKind.join)) s st.holding acts cells with
+              match reduceCells (m.emit s (ids.map EvKind.join)) s st.reach acts 0 cells with
               | .ok m' =>
-                let m'' : Machine P := { m' with store := acts.foldl Store.dropActivation m'.store }
-                .next (m''.setStrand (Strand.goto { st with mode := .run } next)) []
+                match joinResults m' s st.reach ids with
+                | .ok m' =>
+                  let m'' : Machine P := { m' with store := acts.foldl Store.dropActivation m'.store }
+                  .next (m''.setStrand (Strand.goto { st with mode := .run } next)) []
+                | .error e => .stop (.stuck e)
               | .error e => .stop (.stuck e)
           | .host dest next =>
-            let v := env.inputs.hostOutcome s (st.hostCalls - 1)
-            match lifecycleWrite (m.emit s [.hostOutcome]) s st.holding dest v with
+            let o := st.origin
+            let v := env.inputs.hostOutcome o ((m.counts o).hostCalls - 1)
+            match lifecycleWrite (m.emit s [.hostOutcome]) s st.writes (st.reached dest) v with
             | .ok m' => .next (m'.setStrand (Strand.goto { st with mode := .run } next)) [.host]
             | .error e => .stop (.stuck e)
-          | .atomic targets next =>
-            let busy := targets.find? fun o =>
-              m.strands.any fun x => x.id != s && x.holding.contains o
-            match busy with
-            | some o => .stop (.waits (.atomic o))
-            | none =>
-              .next ((m.emit s (targets.map EvKind.atomicEffect)).setStrand
-                (Strand.goto { st with mode := .run, holding := targets } next)) [.shared]
+          | .atomic o h seen next => atomicStep m st o h seen next
 
 /-- Whether an order's place gives strand `s` its turn: it names `s`, or the
 order's list is used up. -/
@@ -320,7 +487,8 @@ def namesNext (s : StrandId) : Option StrandId → Bool
 
 -- spec EXEC-7 2a11fc496c29c216
 /-- Whether the inputs give strand `s` its turn for an effect that comes `k`
-places after the effects of its kind already taken. Host effects, the steps
+places after the effects of its kind already taken, the orders naming the
+origin of its running activation. Host effects, the steps
 that end the execution among them, follow the order of host effects; shared
 effects the one total order of shared effects; the ends of an object's
 handles that object's order; and the ends of the execution the order of
@@ -330,13 +498,13 @@ effects; a run past the end of an order is not determined by its inputs
 (`OrdersCover` in `Statements.lean`). -/
 def inTurn (env : Env) (m : Machine P) (s : StrandId) (k : Nat) : Effect → Bool
   | .inner => true
-  | .shared => namesNext s (env.inputs.sharedOrder[m.shared + k]?)
-  | .host => namesNext s (env.inputs.hostOrder[m.hostDone + k]?)
+  | .shared => namesNext (m.originOf s) (env.inputs.sharedOrder[m.shared + k]?)
+  | .host => namesNext (m.originOf s) (env.inputs.hostOrder[m.hostDone + k]?)
   | .handleEnd o =>
     match m.obj? o with
-    | some ob => namesNext s ((env.inputs.handleEndOrder o)[ob.ended + k]?)
+    | some ob => namesNext (m.originOf s) ((env.inputs.handleEndOrder o)[ob.ended + k]?)
     | none => true
-  | .ending => namesNext s (env.inputs.firstEnd[m.ends + k]?)
+  | .ending => namesNext (m.originOf s) (env.inputs.firstEnd[m.ends + k]?)
 
 /-- Whether the inputs give strand `s` its turn for every ordered effect of
 one step, taken in the machine `m` before it. A step may take several effects
@@ -357,6 +525,7 @@ def commit (m : Machine P) (e : List Effect) : Machine P :=
            hostDone := m.hostDone + e.count .host,
            ends := m.ends + e.count .ending }
 
+-- spec LEAD.overlap-permission 067873b7dc8e1da2
 -- spec EXEC-7 b51b8fe0166e0ac8
 /-- A step of strand `s` that the inputs allow. An execution may take any
 such step next (`Reaches`): the interleaving of steps the inputs do not order
@@ -371,7 +540,8 @@ def stepBy [Code C P] (c : C) (env : Env) (m : Machine P) (s : StrandId) : Optio
 context, in activation 0. -/
 def Machine.start [Code C P] (c : C) (record : Bool := true) : Machine P :=
   { store := { acts := [([], 0)] },
-    strands := [{ id := [], frames := [{ point := Code.entry c, act := ([], 0) }] }], record }
+    strands := [{ id := [], frames := [{ point := Code.entry c, act := ([], 0), origin := [] }] }],
+    record }
 
 /-- The machines an execution of code may pass through, from `m`: each a
 step of some strand the inputs allow. -/
@@ -390,8 +560,8 @@ gives the strand that tries to step, is fair when each strand that can step
 at some turn either steps or stops being able to at some later turn. This is
 the progress premise: a strand that does not wait, or whose host outcome has
 been produced or whose joined strand has completed, eventually takes its next
-step, and a begun atomic statement whose object is free eventually takes
-effect. -/
+step, and a begun atomic statement whose object is free and whose guard is
+true eventually takes effect: its strand can then step (`atomicStep`). -/
 def Fair [Code C P] (c : C) (env : Env) (ms : Nat → Machine P) (sched : Nat → StrandId) : Prop :=
   (∀ n, ms (n + 1) = (stepBy c env (ms n) (sched n)).getD (ms n)) ∧
   ∀ n s, (stepBy c env (ms n) s).isSome →
