@@ -187,6 +187,62 @@ def rangeAsValue : Lowered :=
 #guard rangeLenAfter rangeAsValue (0, 1) "view" == none
 #guard ((checkRun rangeAsValue).of "FrameAgrees").head? == some "function 0 node 2"
 
+/-! ## A range formed through a loop head's cover
+
+`RangeLenIsDifference`. `cur = &values[0..4]` before a loop whose body forms
+`view = &cur^[0..1]` and then rebinds `cur = &values[1..3]`. The two shapes
+of `cur` that reach the loop's head share the root `values` and no step, so
+the head's description of `cur` is the cover `values.**`, and `view`'s one
+location is that cover extended by the range step. The step at the formation
+writes a range of no element. A cover's location selects every place under
+its anchor and no length (`locHolds`), so the step realizes its node, as does
+every other step of the run, and `view` holds no element where `hi - lo` is
+1. The facts the derivation lists hold at the nodes that read them, the three
+formations. Not yet corrected: see `LEAN-L4.md`, block G. -/
+
+/-- `cur = &values[0..4]`, then a loop that forms `view = &cur^[0..1]` and
+rebinds `cur = &values[1..3]`; the formation of `view` writes a range of no
+element. -/
+def rangeThroughCover : Lowered :=
+  { prog := [{
+      locals := [("values", "Array<u8>", .own), ("more", "bool", .own), ("cur", "Range<u8>", .ref),
+        ("view", "Range<u8>", .ref)],
+      nodes := [
+        nd [.init "values" (.leaf (lit (full [.int 8 false 0, .int 8 false 0, .int 8 false 0,
+          .int 8 false 0])))] [1],
+        nd [.init "more" (.leaf (lit (bool true)))] [2],
+        nd [.formRange "cur" (B "values") 0 4] [3],
+        nd [.branch (B "more")] [4, 7],
+        nd [.formRange "view" (via "cur") 0 1] [5],
+        nd [.formRange "cur" (B "values") 1 3] [6],
+        nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit []] [] (some 3),
+        nd [.scopeExit [["values", "more", "cur", "view"]]] [8],
+        nd [retStatus 0] []] }],
+    facts := [(0, .le 0 4), (0, .leLen 4 (B "values")), (0, .le 0 1), (0, .leLen 1 (via "cur")),
+      (0, .le 1 3), (0, .leLen 3 (B "values"))],
+    patch := [((0, 4), patchRow (fun _ v =>
+      match v with
+      | .range b _ => .range b []
+      | v => v) id)] }
+
+/-- Whether the analysis's state on entry to node `j` of function `fn`
+describes reference variable `x` by a cover alone. -/
+def coveredAt (L : Lowered) (fn j : Nat) (x : String) : Bool :=
+  match L.prog[fn]? with
+  | some b =>
+    match ((analyzeBody cells (L.pr fn) b).pass.ins[j]?).bind id with
+    | some a =>
+      match a.holders.find? (·.name == x) with
+      | some h => !h.targets.isEmpty && h.targets.all fun | .cover .. => true | .path _ => false
+      | none => false
+    | none => false
+  | none => false
+
+#guard premisesHold rangeThroughCover
+#guard coveredAt rangeThroughCover 0 4 "cur"
+#guard realizedThroughout (checkRun rangeThroughCover)
+#guard rangeLenAfter rangeThroughCover (0, 4) "view" == some 0
+
 /-! ## A reference that leaves its function
 
 `NoReferenceInValues`. The callee's assignment through its reference

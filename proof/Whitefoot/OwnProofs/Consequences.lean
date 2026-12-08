@@ -44,6 +44,7 @@ theorem frameAgrees_running (hF : FramesAgree) {R : Realized C P Ty} {m : Machin
   subst hb' ha'
   exact hag
 
+omit [DecidableEq Ty] in
 /-- What the frame invariant says of a reference variable the state holds
 valid: it holds a reference one of its locations selects, to places that
 exist, valid by the trace, of its declared type's shape. -/
@@ -98,6 +99,7 @@ theorem staticValid_holder {R : Realized C P Ty} {fn j : Nat} {an : Analysis Ty}
             simpa using this
           · simpa using hv
 
+omit [DecidableEq Ty] in
 /-- A location that holds a reference selects each of its places. -/
 theorem locHolds_concretizesB {tc : TypeCells Ty} {val : Valuation} {store : Store} {act : ActId}
     {l : Loc Ty} {ts : List Place} {base : Option Place} (h : locHolds tc val store act l ts base = true) :
@@ -171,7 +173,7 @@ theorem nodeAt?_some {tc : TypeCells Ty} {prog : Program Ty} {pr : Nat → Nat �
         | some nd =>
           simp [hb, hs, hn] at h
           obtain ⟨rfl, rfl, rfl⟩ := h
-          exact ⟨b, rfl, rfl, rfl, rfl⟩
+          exact ⟨b, rfl, hs, hn, rfl⟩
 
 /-- A node `nodeAt?` gives is formed, in a formed program (`programFormed`). -/
 theorem nodeFormed_of_programFormed {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : Program Ty}
@@ -188,6 +190,7 @@ theorem nodeFormed_of_programFormed {tc : TypeCells Ty} {pr : Nat → Nat → Qu
   simp only [hs, hn, Option.bind_some, id] at h2
   exact h2
 
+omit [DecidableEq Ty] in
 /-- A place a frame's live own-mode binding fits, with no place exempt, holds
 a value. -/
 theorem holds_of_holdsFitExcept_nil {tc : TypeCells Ty} {store : Store} {t : Ty} {q : Place}
@@ -199,6 +202,83 @@ theorem holds_of_holdsFitExcept_nil {tc : TypeCells Ty} {store : Store} {t : Ty}
   cases store.get? q with
   | none => simp
   | some held => simp
+
+/-- The release at index `k` of a scope exit whose releases match a node's
+(`releasesMatch`) is at the node's release at that index, and walks the value
+it holds by the walk of that release's type. -/
+theorem releasesMatch_at {tc : TypeCells Ty} {val : Valuation} {store : Store} {act : ActId} :
+    ∀ {ls : List (Loc Ty × Ty)} {rs : List (Place × (Owned → List ObjId))} {k : Nat} {q : Place}
+      {w : Owned → List ObjId}, releasesMatch tc val store act ls rs = true → rs[k]? = some (q, w) →
+      ∃ l t, ls[k]? = some (l, t) ∧ ∀ v, store.get? q = some (.owned v) → w v = releaseWalk tc t v
+  | [], [], _, _, _, _, hk => by simp at hk
+  | [], _ :: _, _, _, _, h, _ => by simp [releasesMatch] at h
+  | _ :: _, [], _, _, _, h, _ => by simp [releasesMatch] at h
+  | (l, t) :: ls, (q', w') :: rs, k, q, w, h, hk => by
+    unfold releasesMatch at h
+    simp only [Bool.and_eq_true] at h
+    cases k with
+    | zero =>
+      simp only [List.getElem?_cons_zero, Option.some.injEq, Prod.mk.injEq] at hk
+      obtain ⟨rfl, rfl⟩ := hk
+      refine ⟨l, t, by simp, fun v hv => ?_⟩
+      have h2 := h.1.2
+      rw [hv] at h2
+      simpa using h2
+    | succ k =>
+      simp only [List.getElem?_cons_succ] at hk ⊢
+      exact releasesMatch_at h.2 hk
+
+/-- STOR-3, line 6, on an edge: each release a realized scope exit carries
+walks the value it releases by the derived walk of the type of the node's
+release at its index, the second conjunct of `ReleaseWalkOrder`. -/
+theorem releaseWalkOrder_edges {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f : Frame P}
+    {fn j : Nat} (hr : R.runs m st f fn j) {store : Store} {evs : List RowEvent} {ends : List Root}
+    {rel : List (Place × (Owned → List ObjId))} {n : P}
+    (hres : R.result m st f = .ok store evs (.scopeExit ends rel n)) {b : Body Ty} {node : Node Ty}
+    {a : AState Ty} (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a) :
+    ∀ (k : Nat) (q : Place) (w : Owned → List ObjId), rel[k]? = some (q, w) →
+      ∃ l t, (nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs).1[k]? = some (l, t) ∧
+        ∀ v, store.get? q = some (.owned v) → w v = releaseWalk R.tc t v := by
+  intro k q w hk
+  have hreal := realizes_of_runs hr
+  obtain ⟨_, ⟨s, hrun⟩, hnode⟩ := hr
+  obtain ⟨fn', j', hfj, hrz⟩ := realizes_at hreal hrun
+  rw [hnode] at hfj
+  simp only [Option.some.injEq, Prod.mk.injEq] at hfj
+  obtain ⟨rfl, rfl⟩ := hfj
+  unfold Realized.result at hres
+  rw [hres] at hrz
+  obtain ⟨c, st0, node', hat, hacts, _⟩ := stepRealizes_ok hrz
+  obtain ⟨b', hb', hs, hn', hcq⟩ := nodeAt?_some hat
+  have hbb : b' = b := by
+    rw [hb] at hb'
+    exact (Option.some.inj hb').symm
+  subst b'
+  have hnn : node' = node := by
+    rw [hn] at hn'
+    exact (Option.some.inj hn').symm
+  subst node'
+  have haa : st0 = a := by
+    have h := Realized.stateAt_of hb hs
+    rw [ha] at h
+    exact (Option.some.inj h).symm
+  subst st0
+  have hctx : ctxAt R.tc (R.pr fn) b j = c := by rw [hcq] <;> rfl
+  rw [hctx]
+  unfold stepActs at hacts
+  simp only [Bool.and_eq_true] at hacts
+  have hcm := hacts.2
+  unfold controlMatches at hcm
+  generalize hnr : nodeReleases c a node.evs = r at hcm
+  obtain ⟨rels, ends'⟩ := r
+  simp only [Bool.and_eq_true] at hcm
+  obtain ⟨l, t, hl, hw⟩ := releasesMatch_at hcm.1.2 hk
+  refine ⟨l, t, ?_, fun v hv => ?_⟩
+  · rw [hnr]
+    exact hl
+  · rw [hw v hv]
+    subst hcq
+    rfl
 
 /-! ## The statements -/
 
