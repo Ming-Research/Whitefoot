@@ -18,6 +18,7 @@ pub(crate) mod derive;
 pub(crate) mod invariant;
 pub(crate) mod permission;
 pub(crate) mod property;
+pub(crate) mod redundancy;
 pub(crate) mod relation;
 pub(crate) mod sources;
 #[cfg(test)]
