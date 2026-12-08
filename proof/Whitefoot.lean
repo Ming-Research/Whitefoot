@@ -13,6 +13,7 @@ import Whitefoot.Relation
 import Whitefoot.RelMeaning
 import Whitefoot.Contract
 import Whitefoot.RelStatements
+import Whitefoot.RelSubstitution
 import Whitefoot.StepShape
 import Whitefoot.Confluence
 import Whitefoot.Determinism
