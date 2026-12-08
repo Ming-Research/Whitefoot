@@ -19,6 +19,7 @@ import Fixtures.OverlapOracle
 import Fixtures.OwnershipProbes
 import Fixtures.Derivation
 import Fixtures.DerivationTesting
+import Fixtures.DerivationStatementChecks
 import Fixtures.Select
 import Fixtures.GraphReader
 import Fixtures.Modules
