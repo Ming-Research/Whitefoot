@@ -16,15 +16,17 @@
 # jobs that record performance live in `io-bench.yml` and run on demand.
 #
 # These checks run on the revisions gate.yml checks, decided the same way by
-# .github/gate-scope.sh: a push to main, a push to a branch with an open ready
-# pull request, the opening or reopening of a ready pull request, the event of
+# .github/gate-scope.sh: a push to main that is not the engine's merge of a
+# work, a push to a branch with an open ready pull request, the opening or reopening of a ready pull request, the event of
 # marking one ready, which skips when its head already has a successful manual
 # run of this workflow, and a manual run. Any other push, a draft pull
 # request's included, ends after the first job with both checks skipped; the
 # author starts this workflow by hand once, after the review has passed
 # (AGENTS.md, "Checks").
 #
-# A revision on main is checked whole: a push to main and a manual run on
+# A revision on main is checked whole: a push to main, the nightly run of
+# nightly.yml (which calls this workflow on main's head, and checks what an
+# engine merge's push, skipped by gate-scope.sh, leaves) and a manual run on
 # main. Of any other revision the checks run only where its
 # change from its merge base with main touches a path these jobs read, as
 # .github/change-scope.sh decides (AGENTS.md, "Branch and main boundary",
@@ -50,6 +52,21 @@ on:
   push:
   pull_request:
     types: [opened, reopened, ready_for_review]
+  # nightly.yml calls this workflow every night on main's head.
+  workflow_call:
+    inputs:
+      commit:
+        type: string
+        required: false
+        default: ''
+      call:
+        type: string
+        required: false
+        default: ''
+      runner:
+        type: string
+        required: false
+        default: 'github'
   workflow_dispatch:
     inputs:
       commit:
@@ -82,9 +99,12 @@ permissions:
 # would cancel the run of every merge but the last of a quick succession, and
 # the cancelled commit would show red on the main line.
 # A run the engine asked for has a group of its own, named by its `call`, and
-# is never cancelled: the engine waits for it.
+# is never cancelled: the engine waits for it. A run called by nightly.yml has
+# a group of its own too, marked by that workflow's name (`github.workflow` is
+# the caller's in a called workflow), so it neither cancels a push run of the
+# same commit nor is cancelled by one or by a person's manual run.
 concurrency:
-  group: io-hosts-${{ inputs.call && format('call-{0}-', inputs.call) || '' }}${{ github.event.action == 'ready_for_review' && 'ready-' || github.event_name == 'pull_request' && 'opened-' || github.event_name == 'workflow_dispatch' && 'manual-' || '' }}${{ github.head_ref && format('refs/heads/{0}', github.head_ref) || github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.sha) || '' }}
+  group: io-hosts-${{ inputs.call && format('call-{0}-', inputs.call) || '' }}${{ github.workflow == 'nightly' && 'nightly-' || '' }}${{ github.event.action == 'ready_for_review' && 'ready-' || github.event_name == 'pull_request' && 'opened-' || github.event_name == 'workflow_dispatch' && 'manual-' || '' }}${{ github.head_ref && format('refs/heads/{0}', github.head_ref) || github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.sha) || '' }}
   cancel-in-progress: ${{ !inputs.call }}
 
 env:

@@ -1,0 +1,57 @@
+# The check of main's head that the pushes to main no longer make for the
+# wf-agents engine's merges.
+#
+# The engine checks the commit it is about to merge, whole, by hand
+# (`ci.full` of wf-agents.toml), and merges it only where the merge commit has
+# that commit's tree. So the push to main of such a merge starts no gate, I/O
+# host or sanitizer run (.github/gate-scope.sh), and this workflow checks main
+# once a night in their place. It calls gate.yml, io-hosts.yml and
+# sanitizers.yml on main's head; each decides to check, because the event is
+# the schedule (or a manual run of this workflow), and checks main whole where
+# it narrows a change (.github/change-scope.sh: the head is on main). What a
+# change left unchecked there, the I/O hosts and the sanitizers where the
+# change touched no path they read, is checked here, and so is each stage's
+# time budget: a stage over its budget fails its job, as it does in a push to
+# main.
+#
+# The engine reads this workflow's runs on main (`ci.nightly` of
+# wf-agents.toml), says main is red while its latest run that judged anything
+# failed, and says so where the workflow has not run as often as it usually
+# does. It reads no other workflow's runs as the night's, so the runs the
+# engine asks gate.yml, io-hosts.yml and sanitizers.yml for by hand on main
+# are never taken for them.
+#
+# A called workflow's `github.workflow` is this one's name, which the three
+# workflows' concurrency groups use to keep a nightly run apart from a push
+# run of the same commit and from a person's manual run of the workflow. The
+# gate is given main's head as its `commit`, so that its static group takes
+# the repository's merge base as the review base (the same commit, so no
+# change), as in a run the engine asks for; the design tree's own script knows
+# no scheduled event. A manual run of this workflow on a branch is a check of
+# that branch's head as a manual run of each of the three would be.
+name: nightly
+
+on:
+  schedule:
+    - cron: '23 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+  pull-requests: read
+
+jobs:
+  gate:
+    name: gate
+    uses: ./.github/workflows/gate.yml
+    with:
+      commit: ${{ github.sha }}
+
+  io-hosts:
+    name: io-hosts
+    uses: ./.github/workflows/io-hosts.yml
+
+  sanitizers:
+    name: sanitizers
+    uses: ./.github/workflows/sanitizers.yml

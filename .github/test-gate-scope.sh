@@ -43,6 +43,9 @@ case "$path" in
         fi
         printf '%s\n' "$FAKE_MANUAL_RUN"
         ;;
+    */commits/*/pulls) printf '%s\n' "$FAKE_COMMIT_PULLS" ;;
+    */commits/"$FAKE_HEAD_COMMIT") printf '%s\n' "$FAKE_HEAD_ANSWER" ;;
+    */commits/*) printf '%s\n' "$FAKE_SECOND_TREE" ;;
     */pulls/[0-9]*) printf '%s\n' "$FAKE_TIP" ;;
     */pulls)
         if [ "$method" != GET ]; then
@@ -80,12 +83,27 @@ tip=$head_a
 manual_run=
 workflow=gate.yml
 
+# A push to main: its head commit, the answer for that commit (its tree, its
+# number of parents and its second parent, tab separated), the tree of the
+# second parent and the pull requests recorded for the commit. The defaults are
+# the engine's merge: two parents, the second with the commit's own tree, and
+# a merged pull request of this repository from a work's branch.
+main_head=cccccccccccccccccccccccccccccccccccccccc
+head_tree=1111111111111111111111111111111111111111
+second_parent=dddddddddddddddddddddddddddddddddddddddd
+head_answer=$(printf '%s\t2\t%s' "$head_tree" "$second_parent")
+second_tree=$head_tree
+work_pull='{"merged_at":"2026-10-12T10:00:00Z","base":{"ref":"main"},"head":{"ref":"work-12-0a1b2c3d","repo":{"full_name":"org/repo"}}}'
+commit_pulls="[$work_pull]"
+
 # scope EVENT REF EVENT-JSON PULLS [refuse-queries]
 scope() {
     printf '%s\n' "$3" > "$work/event.json"
     : > "$FAKE_GH_LOG"
     : > "$FAKE_GH_ARGV"
-    FAKE_PULLS=$4 FAKE_RUN_CREATED=$run_time FAKE_TIP=$tip FAKE_MANUAL_RUN=$manual_run \
+    FAKE_COMMIT_PULLS=$commit_pulls FAKE_HEAD_COMMIT=$main_head FAKE_HEAD_ANSWER=$head_answer \
+        FAKE_SECOND_TREE=$second_tree GITHUB_SHA=$main_head \
+        FAKE_PULLS=$4 FAKE_RUN_CREATED=$run_time FAKE_TIP=$tip FAKE_MANUAL_RUN=$manual_run \
         FAKE_GH_FAIL=${5:-} GITHUB_WORKFLOW_REF=org/repo/.github/workflows/$workflow@$2 \
         GITHUB_EVENT_NAME=$1 GITHUB_REF=$2 GITHUB_REF_NAME=${2#refs/*/} \
         GITHUB_EVENT_PATH=$work/event.json GITHUB_REPOSITORY=org/repo \
@@ -141,8 +159,6 @@ synchronize='{"action":"synchronize","pull_request":{"number":5,"draft":true}}'
 
 # Main, tags, manual runs, the nightly run, a draft's opening or reopening
 # and a fork's opening decide without a query.
-decides 'push to main' push refs/heads/main '{}' '[]' refuse
-expect 'push to main' true 'push to main'
 decides 'nightly run' schedule refs/heads/main '{}' '[]' refuse
 expect 'nightly run' true 'nightly run on main'
 decides 'push of a tag' push refs/tags/v1 '{}' '[]' refuse
@@ -226,6 +242,54 @@ decides 'earlier draft, later ready' push refs/heads/claude/topic '{}' "[$early_
 expect 'earlier draft, later ready' false 'draft pull request 11'
 decides 'second page' push refs/heads/claude/topic '{}' "[$late_draft][$early_ready]"
 expect 'second page' true 'ready pull request 12'
+
+# A push to main is checked unless it is the merge of a work of the engine:
+# two parents, the second with the commit's tree, and a merged pull request
+# onto main from a `work-*` branch of this repository. Each condition alone
+# failing leaves the push checked, as every push to main was.
+decides 'push to main of an engine merge' push refs/heads/main '{}' '[]'
+expect 'push to main of an engine merge' false 'push to main, the merge of work-12-0a1b2c3d, a work of the wf-agents engine, which checked its commit dddddddddddd'
+for line in repos/org/repo/commits/$main_head repos/org/repo/commits/$second_parent repos/org/repo/commits/$main_head/pulls; do
+    grep -qxF -- "$line" "$FAKE_GH_ARGV" || fail "push to main of an engine merge: the query lacks '$line'"
+done
+decides 'nightly run of an engine merge' schedule refs/heads/main '{}' '[]' refuse
+expect 'nightly run of an engine merge' true 'nightly run on main'
+other_tree=2222222222222222222222222222222222222222
+second_tree=$other_tree
+decides 'push to main, merge with another tree than its second parent' push refs/heads/main '{}' '[]'
+expect 'push to main, merge with another tree than its second parent' true 'push to main'
+second_tree=$head_tree
+head_answer=$(printf '%s\t1\t' "$head_tree")
+decides 'push to main, one parent' push refs/heads/main '{}' '[]'
+expect 'push to main, one parent' true 'push to main'
+head_answer=$(printf '%s\t3\t%s' "$head_tree" "$second_parent")
+decides 'push to main, three parents' push refs/heads/main '{}' '[]'
+expect 'push to main, three parents' true 'push to main'
+head_answer=$(printf '%s\t2\t%s' "$head_tree" "$second_parent")
+commit_pulls='[]'
+decides 'push to main, no pull request recorded' push refs/heads/main '{}' '[]'
+expect 'push to main, no pull request recorded' true 'push to main'
+commit_pulls="[$(printf '%s' "$work_pull" | sed 's/work-12-0a1b2c3d/claude\/topic/')]"
+decides 'push to main, pull request from another branch' push refs/heads/main '{}' '[]'
+expect 'push to main, pull request from another branch' true 'push to main'
+commit_pulls="[$(printf '%s' "$work_pull" | sed 's/"org\/repo"/"fork\/repo"/')]"
+decides 'push to main, pull request from a fork' push refs/heads/main '{}' '[]'
+expect 'push to main, pull request from a fork' true 'push to main'
+commit_pulls="[$(printf '%s' "$work_pull" | sed 's/"merged_at":"[^"]*"/"merged_at":null/')]"
+decides 'push to main, pull request not merged' push refs/heads/main '{}' '[]'
+expect 'push to main, pull request not merged' true 'push to main'
+commit_pulls="[$(printf '%s' "$work_pull" | sed 's/"base":{"ref":"main"}/"base":{"ref":"release"}/')]"
+decides 'push to main, pull request onto another branch' push refs/heads/main '{}' '[]'
+expect 'push to main, pull request onto another branch' true 'push to main'
+commit_pulls="[$(printf '%s' "$work_pull" | sed 's/work-12-0a1b2c3d/claude\/topic/'),$work_pull]"
+decides 'push to main, one of two pull requests is the engine'"'"'s' push refs/heads/main '{}' '[]'
+expect 'push to main, one of two pull requests is the engine'"'"'s' false 'the merge of work-12-0a1b2c3d'
+commit_pulls="[$work_pull]"
+refuses 'push to main, failed query' push refs/heads/main '{}' '[]' refuse
+head_answer=$(printf 'zz\t2\t%s' "$second_parent")
+refuses 'push to main, unreadable commit' push refs/heads/main '{}' '[]'
+grep -q 'unexpected commit' "$work/err" || fail 'push to main, unreadable commit: wrong refusal'
+head_answer=$(printf '%s\t2\t%s' "$head_tree" "$second_parent")
 
 # A branch name made of query separators still travels as the one field.
 odd='claude/a&b#c+d%e'
