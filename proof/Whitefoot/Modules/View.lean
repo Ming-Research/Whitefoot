@@ -743,7 +743,7 @@ def RecordView.locals (r : RecordView) : List (String × Domain) :=
   (r.items.filterMap fun
     | .decl d => some d
     | _ => none).flatMap fun d =>
-      d.localDecls.filterMap fun l => if l.sort == .result then none else l.domain.map (l.name, ·)
+      d.localDecls.filterMap fun l => l.domain.map (l.name, ·)
 
 /-- Which program the build checks: a source bundle, its records in order
 [PROG-2], or the module program whose graph record is in a directory
