@@ -3245,11 +3245,11 @@ theorem go_lengths (U : List String) : ∀ (n : Nat) (y : String), freshName.go 
     | false =>
       exfalso
       have hne : ¬(false = true) := by decide
-      rw [hc, if_neg hne] at h
+      rw [hc, ite_eq_right hne] at h
       exact contains_false hc h
     | true =>
       have ht : (true = true) := rfl
-      rw [hc, if_pos ht] at h
+      rw [hc, ite_eq_left ht] at h
       cases k with
       | zero => exact List.mem_map.2 ⟨y, contains_true hc, by simp⟩
       | succ k =>
@@ -3345,27 +3345,26 @@ theorem callerClause_binders (m : List (String × Term)) (c : RangeClause) :
   rw [renameApart_eq]
   try rfl
 
+theorem map_substR (m ren : List (String × Term)) (l : List Rel) :
+    (l.map (·.substMany ren)).map (·.substMany m) = l.map (mapR (comp m ren)) := by
+  rw [List.map_map]
+  congr 1
+  funext g
+  exact substR_substR m ren g
+
 theorem callerClause_guards (m : List (String × Term)) (c : RangeClause) :
     (callerClause m c).guards =
       c.guards.map (mapR (comp m (renameBinders (avoidOf m) [] (usedOf (avoidOf m) c) c.binders).2)) := by
   show (c.renameApart (avoidOf m)).guards.map (·.substMany m) = _
   rw [renameApart_eq]
-  show (c.guards.map (·.substMany _)).map (·.substMany m) = _
-  rw [List.map_map]
-  congr 1
-  funext g
-  exact substR_substR m _ g
+  exact map_substR m _ c.guards
 
 theorem callerClause_concl (m : List (String × Term)) (c : RangeClause) :
     (callerClause m c).concl =
       c.concl.map (mapR (comp m (renameBinders (avoidOf m) [] (usedOf (avoidOf m) c) c.binders).2)) := by
   show (c.renameApart (avoidOf m)).concl.map (·.substMany m) = _
   rw [renameApart_eq]
-  show (c.concl.map (·.substMany _)).map (·.substMany m) = _
-  rw [List.map_map]
-  congr 1
-  funext g
-  exact substR_substR m _ g
+  exact map_substR m _ c.concl
 
 theorem used_avoid {avoid : List String} {c : RangeClause} {w : String} (hw : w ∈ avoid) :
     w ∈ usedOf avoid c := by
@@ -3406,11 +3405,11 @@ theorem lookup_filter_ne {α : Type} {y x : String} (h : y ≠ x) :
   | (k, z) :: l => by
     by_cases hk : k = x
     · have hf : ((k, z) :: l).filter (·.1 != x) = l.filter (·.1 != x) := by
-        first | simp [List.filter_cons, hk] | simp [List.filter, hk]
+        simp [hk]
       have hyk : y ≠ k := by rw [hk]; exact h
       rw [hf, lookup_filter_ne h l, lookup_cons_ne hyk]
     · have hf : ((k, z) :: l).filter (·.1 != x) = (k, z) :: l.filter (·.1 != x) := by
-        first | simp [List.filter_cons, hk] | simp [List.filter, hk]
+        simp [hk]
       rw [hf]
       by_cases hyk : y = k
       · rw [hyk, lookup_cons_eq, lookup_cons_eq]
@@ -3422,11 +3421,11 @@ theorem lookup_filter_self {α : Type} (x : String) :
   | (k, z) :: l => by
     by_cases hk : k = x
     · have hf : ((k, z) :: l).filter (·.1 != x) = l.filter (·.1 != x) := by
-        first | simp [List.filter_cons, hk] | simp [List.filter, hk]
+        simp [hk]
       rw [hf]
       exact lookup_filter_self x l
     · have hf : ((k, z) :: l).filter (·.1 != x) = (k, z) :: l.filter (·.1 != x) := by
-        first | simp [List.filter_cons, hk] | simp [List.filter, hk]
+        simp [hk]
       rw [hf, lookup_cons_ne (Ne.symm hk)]
       exact lookup_filter_self x l
 
@@ -3445,13 +3444,13 @@ theorem img_rren_self (ren : List (String × Term)) (x v : String) : img (rren r
   · have hl : List.lookup x (rren ren x v) = none := by
       have hc : (v == x) = true := by simp [hvx]
       unfold rren
-      rw [if_pos hc]
+      rw [ite_eq_left hc]
       exact lookup_filter_self x ren
     rw [img_none hl, hvx]
   · have hl : List.lookup x (rren ren x v) = some (.name v) := by
       have hc : ¬(v == x) = true := by simpa using hvx
       unfold rren
-      rw [if_neg hc]
+      rw [ite_eq_right hc]
       exact lookup_cons_eq
     exact img_some hl
 
@@ -3553,10 +3552,10 @@ theorem walk (hmeas : σ.IntsHaveNoMeasure) (ctx : PlaceCtx σ) (m : List (Strin
     have hvfacts : rv (avoidOf m) used b ∉ avoidOf m ∧
         (rv (avoidOf m) used b = b.var ∨ rv (avoidOf m) used b ∉ used) := by
       by_cases hc : (avoidOf m).contains b.var = true
-      · rw [show rv (avoidOf m) used b = freshName used b.var from if_pos hc]
+      · rw [show rv (avoidOf m) used b = freshName used b.var from ite_eq_left hc]
         have hf := freshName_not_mem used b.var
         exact ⟨fun h => hf (hav _ h), Or.inr hf⟩
-      · rw [show rv (avoidOf m) used b = b.var from if_neg hc]
+      · rw [show rv (avoidOf m) used b = b.var from ite_eq_right hc]
         have hc' : (avoidOf m).contains b.var = false := by
           cases h : (avoidOf m).contains b.var with
           | false => rfl
