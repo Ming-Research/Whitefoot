@@ -167,8 +167,12 @@ def rangeLenAfter (L : Lowered) (pt : Pt) (r : String) : Option Nat :=
 `RangeLenIsDifference`, and `FramesAgree` through `RowEventsAgree`. The
 formation `view = &values[0..2]` writes the value `0` into `view` in place of
 the range. Its access is the formation's write of `view`, and a write of a
-value records no reference (`RowEvent.ofWrite`), so no clause on references
-reads it; `fitsIn` judges own-mode bindings only. -/
+value records no reference (`RowEvent.ofWrite`), so `refBindsMatch` has no
+reference to judge, and `fitsIn` judges own-mode bindings only: every step
+realized its node, `view` held no range after the formation, and the frame
+did not agree at the next node. Each reference variable a node binds now holds,
+after the step, a reference one of its locations selects (`boundRefsHeld`), so
+the formation's step is the first that does not realize its node. -/
 
 /-- `shortRange`'s formation writing a `u64` into `view`. -/
 def rangeAsValue : Lowered :=
@@ -179,7 +183,7 @@ def rangeAsValue : Lowered :=
       | v => v) id)] }
 
 #guard premisesHold rangeAsValue
-#guard realizedThroughout (checkRun rangeAsValue)
+#guard firstUnrealized rangeAsValue == some "function 0 node 1: what it leaves"
 #guard rangeLenAfter rangeAsValue (0, 1) "view" == none
 #guard ((checkRun rangeAsValue).of "FrameAgrees").head? == some "function 0 node 2"
 

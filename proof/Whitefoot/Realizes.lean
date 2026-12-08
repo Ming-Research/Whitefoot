@@ -712,6 +712,21 @@ def refBindsMatch (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (st0
     | .refBind r ts base => refBindMatches c val st act st0 evs accs r ts base
     | .access _ => true
 
+/-- Whether each reference variable an event of a node binds (`Ev.boundRefs`)
+holds, in the store `store` the step leaves, a reference that one of the
+locations it is bound to selects in the store `st` before the step, where the
+formation reads them [REF-1]. A step that writes a value in its place records
+no reference, so `refBindsMatch` alone does not judge it. -/
+def boundRefsHeld (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (st0 : AState Ty)
+    (evs : List (Ev Ty)) (store : Store) : Bool :=
+  (evs.flatMap Ev.boundRefs).all fun x =>
+    match store.root? (.binding act x), boundTargets c x st0 evs with
+    | some h, some ls =>
+      (match h.targets with
+       | some ts => ls.any fun l => locHolds c.tc val st act l ts h.base
+       | none => false)
+    | _, _ => false
+
 /-- Whether a call's argument values are the event's arguments, against the
 callee's parameter types: an owned argument's an owned value of its
 parameter's type's shape (`fitsTy`), and a reference argument's a reference
@@ -884,13 +899,15 @@ def stepActs {P : Type} (c : Ctx Ty) (fn : Nat) (prog : Program Ty) (nodeOf : P 
 
 /-- Whether what a step leaves is what its node gives: the references it
 writes and passes are those the node forms (`refBindsMatch`,
-`callArgsMatch`), a self transfer passing each reference parameter's entry
+`callArgsMatch`), each reference variable the node binds holding one
+(`boundRefsHeld`), a self transfer passing each reference parameter's entry
 target with it (`entryHeld`), and the values it leaves, passes and returns
 are of their types' shapes (`callArgsMatch`, `fitsAfter`, `retFits`), judged
 against the state after the node's events. -/
 def stepLeaves {P : Type} (c : Ctx Ty) (prog : Program Ty) (val : Valuation) (st : Store) (act : ActId)
     (st0 : AState Ty) (node : Node Ty) (store : Store) (evs : List RowEvent) (ctl : Control P) : Bool :=
   refBindsMatch c val st act st0 node.evs evs &&
+    boundRefsHeld c val st act st0 node.evs store &&
     callArgsMatch c prog val st act st0 node.evs ctl &&
     entryHeld c store act node.evs &&
     fitsAfter c store act st0 node.evs ctl.pendingDest.toList &&
