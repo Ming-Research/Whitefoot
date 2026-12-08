@@ -259,6 +259,7 @@ impl<K: Ord + Clone> Sum<K> {
 /// integers, the comparison as [DER-1] writes it, which a multiplied step
 /// scales and a repeated step is compared by [PRF-1].
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(not(test), expect(dead_code, reason = "the checker records a step's comparison as written; certificates are judged beside the active checker, and only the compiler's tests read their verdicts"))]
 pub(crate) struct WrittenComparison<K: Ord> {
     pub(crate) written: Written,
     pub(crate) bound: Option<Bound<K>>,

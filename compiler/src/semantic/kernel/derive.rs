@@ -21,6 +21,7 @@
 //! A problem's two structural ceilings [DER-2] are the only bounds; nothing
 //! counts the derivation's work to select an outcome.
 
+#[cfg_attr(not(test), expect(dead_code, reason = "a certificate's exact multiplication is judged by its domain only where certificates are judged beside the active checker, and only the compiler's tests read their verdicts"))]
 pub(crate) mod domain;
 pub(crate) mod instances;
 pub(crate) mod join;
@@ -73,6 +74,7 @@ pub(crate) struct Judgment {
 }
 
 /// Derives `goal` at `point` [DER-1], the shortcut tried first.
+#[cfg_attr(not(test), expect(dead_code, reason = "the derivation's tests and the certificate comparison judge a relation at a point; the checker judges through the fact sources' adapter"))]
 pub(crate) fn judge(state: &mut State<'_>, point: Point, goal: &Relation<ValueId>) -> Result<Judgment, StateFailure> {
     judge_with(state, point, &[], goal, Shortcuts::On)
 }
@@ -393,7 +395,7 @@ pub(crate) fn interval(
 /// finds its negation contradictory with the facts that hold there with no
 /// case and the type ranges of the values they name, no definition opened.
 /// With no relation, whether the basis finds the state contradictory.
-#[cfg_attr(not(test), expect(dead_code, reason = "the corpus recording reads the basis; the checker judges through the fact sources' adapter"))]
+#[cfg_attr(not(test), expect(dead_code, reason = "the corpus recording and the certificate comparison read the basis; the checker judges through the fact sources' adapter"))]
 pub(crate) fn basis(state: &mut State<'_>, point: Point, relation: Option<&Relation<ValueId>>) -> Result<bool, StateFailure> {
     let facts = state.facts(point)?;
     let mut former = Former::new(state, point);

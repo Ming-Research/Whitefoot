@@ -290,7 +290,8 @@ The temporary test of #796 (`tmp_w796_six_families_against_the_overlay`, deleted
 manifest case whose first cited rule is in OP or SET under the draft's rules, the new checker deciding each function whose
 records it answers, and compared the verdict with the case's target in the overlay: its ledger entry's, else the
 manifest's, a rejection compared by its rule through the rule map. It ran on commit c055500a0 (fast run
-48028597470); the later commits of #796 change the new checker's payloads and no verdict.
+48028597470); the later commits of #796 change the new checker's payloads and no verdict, and it gave the same counts
+and the same differing cases on 0c264c192, the merge of main's certificate judging (fast run 48034852435).
 
 | Family | Cases | Differ |
 | --- | --- | --- |

@@ -6,6 +6,10 @@
 //! judges a unit and the new checker's answers decide the records it
 //! answers.
 
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "certificates are judged beside the active checker, and only the compiler's tests read their verdicts; the checker records them as written")
+)]
 pub(crate) mod certificate;
 pub(crate) mod derive;
 #[cfg_attr(

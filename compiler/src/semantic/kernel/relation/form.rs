@@ -196,6 +196,7 @@ pub(crate) fn form(node: NodeId, env: &dyn Env) -> Result<Formed<Read>, Formatio
 /// sum at its integer type, or a non-integer value read through its
 /// projections.
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(not(test), expect(dead_code, reason = "the checker records a named step's values as written and reads only the first one's type; certificates are judged beside the active checker, and only the compiler's tests read their verdicts"))]
 pub(crate) enum Operand {
     Integer(Linear<Read>, CheckedType),
     Place(Read, CheckedType),
