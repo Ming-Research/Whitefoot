@@ -6,8 +6,9 @@ STATE-1, STATE-3, STATE-6, STATE-2, STATE-4 and STATE-5, and CALL-6, which
 of the library `Whitefoot`: `StateSetting.lean`, `State.lean`,
 `StateSources.lean`, `StateJoin.lean`, `StateCall.lean`, `StateCode.lean` and
 `StateStatements.lean`. Its fixtures are `proof/Fixtures/States.lean`,
-`OldStates.lean` and `IntervalTheory.lean`, and `proof/Runs.lean` decides
-STATE-1 during the runs of the old fragment's cases. This note records how
+`SourceStates.lean` and `IntervalTheory.lean`, and `proof/Runs.lean` decides
+STATE-1 during the runs of the fragment's cases on part L2's construct-table
+rows. This note records how
 the part meets the other parts, the readings it makes where the text leaves
 a choice, and what its checks cover. It serves the item that proves the
 part's statements and the parts that fill its setting. It is a design
@@ -67,15 +68,23 @@ derivation interface is defined.
 
 ### Hand-offs
 
-- **Parts L2 and L5: the symbolic code.** L1's rows are programs that go on
-  from the values they read, so L8 does not read them. `SymCode` gives how
-  each point's state arises (`Into`: an entry, a step with its acts, a join,
-  a header, a call's continuation, a local invariant), and `statesOf`
-  computes every point's state from it. `Describes` states that a symbolic
-  code is faithful to the machine: every arrival of every execution is a
-  `SymRun`. No statement of L8 takes it, and `StateLaws` has no field for
-  it. The construct table's parts give only its steps: each machine row
-  taken from an arrival is its symbolic step's acts.
+- **Parts L2 and L5: the symbolic code.** The construct table's rows (part
+  L2, `Whitefoot/Rows.lean`) are programs that go on from the values they
+  read, so L8 does not read them. `SymCode` gives how each point's state
+  arises (`Into`: an entry, a step with its acts, a join, a header, a call's
+  continuation, a local invariant), and `statesOf` computes every point's
+  state from it. `Describes` states that a symbolic code is faithful to the
+  machine: every arrival of every execution is a `SymRun`. No statement of
+  L8 takes it, and `StateLaws` has no field for it. The construct table's
+  parts give only its steps: each machine row taken from an arrival is its
+  symbolic step's acts. L2 gives the rows but no `SymCode` over its
+  `Source`. Until a part gives one, `Fixtures/SourceStates.lean` stands in
+  for it in the runs: a `SymCode` over L2's `Source` whose edges are those
+  `sourceRowWith` takes, with the provisional rows of `Provisional.lean` for
+  L5's. The part that gives the library's symbolic code over L2's `Source`,
+  with L5's operation rows, and proves its steps faithful to the rows (the
+  construct table's half of `Describes`) replaces it; no item covers that
+  part yet.
 - **SAFE-2's assembly (L14 by the skeleton): `Describes` and the contract
   premises.** A `SymRun`'s entry takes the callee's requirements as holding
   (`EntryArrival`) and its continuation the callee's postconditions
@@ -186,24 +195,36 @@ neither), and a routed postcondition's state at an exit (`exitState`: the
 returned value on its route, each binder at its payload field, and a state
 reading the binders from swapped fields not describing the frame).
 
-### The runs of the old fragment
+### The runs of the fragment over L2's rows
 
-`OldStates.lean` gives the old fragment's programs a `SymCode`, extending
-L7's `oldSetting` (`OldRelations.lean`) to a `StateSetting`, and
-`Runs.lean` decides STATE-1 at every arrival of every run and accept case of
-`proof/fragment-cases.txt`. The valuation is a witness the run gives:
-each parameter's value at its activation's entry for its entry version,
-each call's returned value and each header version's content in the current
-iteration for the values of their own, and the input each join last took.
-STATE-1 says some valuation exists, so a failure may lie in the witness and
-not in the state. An arrival whose activation's roots hold the same contents
-as the last arrival decided at that point, under the same witness, is
-decided by that decision.
+`SourceStates.lean` gives each case's source, read from its derivation tree
+(`readSource`), a `SymCode` whose points are the rows' points (`SourcePt`)
+and whose edges are those `sourceRowWith` takes, production by production,
+each edge's acts in the order the row makes its steps. Its setting extends
+L7's `fragmentSetting` (`FragmentRelations.lean`) to a `StateSetting`.
+`Runs.lean` runs every run and accept case of `proof/fragment-cases.txt` on
+the rows, whatever relations it writes, and decides STATE-1 at every arrival.
+The valuation is a witness the run gives: each parameter's value at its
+activation's entry for its entry version, each call's returned value and
+each header version's content in the current iteration for the values of
+their own, and the input each join last took. STATE-1 says some valuation
+exists, so a failure may lie in the witness and not in the state. An
+arrival whose activation's roots hold the same contents as the last arrival
+decided at that point, under the same witness, is decided by that decision.
+An arrival over a pair of points the symbolic code has no edge for fails the
+case, so a construct the rows execute and `SourceStates.lean` does not give
+(its module doc lists them: a counted loop, a match, a value initializer and
+others no case of the fragment uses) would show as a failure. The stage
+prints how many cases the monitor ran beside the run and accept cases run,
+and fails where they differ.
 
-On run 47961147824 (the fast workflow on the branch's model at d7f8d557f,
-with a timing probe added), the monitor decided 10,000,492 arrivals, 9,999,992 of them by
-an earlier decision at their point, and found no uncovered arrival. The
-roots' contents it compared, by the transfer that made the version:
+On run 47990391070 (the fast workflow at commit 006b4ae0c, a timing probe
+on the branch's model that leaves the monitor as it is), the monitor ran 91
+of the 91 run and accept cases and decided 10,000,493 arrivals, 9,999,992 of
+them by an earlier decision at their point, and found no uncovered arrival;
+run 47989785922, on the model without the probe (commit 787050f62), passed
+the same stage. The roots' contents it compared, by the transfer that made
+the version:
 
 | Transfer | Contents compared |
 | --- | --- |
@@ -232,13 +253,15 @@ The facts it evaluated, by STATE-2's row:
 | a call | 93 |
 | a local invariant | 0 |
 
+These are the counts the old fragment's monitor gave on the same cases, but
+for one arrival more, from the five `form7-*` cases main added to the list.
+
 Why each zero is zero:
 - **Write through a reference, a reference's formation.** The fragment has
   no references.
 - **A selection's arm.** The fragment has no `match`.
 - **A read of a constant.** The fragment has no named consts.
-- **A read of a measure.** The old fragment's expressions and relations
-  read no measure.
+- **A read of a measure.** No case of the fragment reads a measure.
 - **A local invariant.** Of the six run and accept cases with an invariant
   statement, five hold it in a function or at a statement no run reaches.
   The sixth, `op2-pos-runtime-division-aliases`, states
@@ -253,11 +276,13 @@ constant, a payload binder's referent or a counted binder's edge.
 ### A fault the runs catch
 
 With `State.write` keeping the old version at the written place, the runs
-fail on the content conjunct: 59 problems in run 47961136843 (commit
-0b0189188, reverted by the commit after it), each "the root … does not hold
-the content of its version …". Among them is `fn9-pos-affine-parameter-bound`, where
-`set left = left - used; return left;` writes a place no later fact reads.
-The same fault also fails six `#guard`s of `States.lean`.
+fail on the content conjunct: 59 problems in run 47990387193 (commit
+271578bfb, reverted by the commit after it), each "the root … does not hold
+the content of its version …". Among them is `fn9-pos-affine-parameter-bound`
+("account at [3], phase 0: the root left does not hold the content of its
+version entry left"), where `set left = left - used; return left;` writes a
+place no later fact reads. The same fault also fails nine `#guard`s of
+`States.lean`.
 
 ### The stand-in derivation
 
@@ -281,22 +306,27 @@ less than DER-1. That leaves unchecked:
 
 ### Time
 
-The runs stage took 42.4 s in two runs before the monitor looked each edge
-up once and compared roots without building a list (runs 47959247468 and
-47959241351), over its 25 s budget, and 22.0 s after (run 47961136843),
-on different hosted runners. Within one run, the probe of run 47961147824
-timed the long case `inv1-pos-break-free-inner-continue-outer`, 10 million
-steps, at 17.5 s with the monitor and 12.8 s without it.
-
-With main at 51fa85d2d merged, `proof.yml` of the check before the merge
-(run 47974867054) took 35.0 s in the runs stage, over its 25 s budget. A
-probe on the fast workflow (run 47976156519, commit b0eb1819a, reverted by
-the commit after it) ran every case twice in one process: 24,488 ms with the
-state monitor and 17,414 ms without it, the rest of the stage 429 ms. The
-long case accounts for all of the difference, 24,419 ms against 17,391 ms;
-no other case took more than 9 ms either way. The monitor costs about 0.7 µs
-an arrival there, beside the machine's 1.7 µs a step; that runner was about
+The owner's raise of the runs stage to 45 s rests on the old fragment's
+monitor: the check before a merge (run 47974867054) took 35.0 s in the
+stage, and a probe on the fast workflow (run 47976156519) ran the cases with
+the monitor in 24,488 ms and the rest of the stage in 429 ms, 24.9 s
+together; the same cases took 17,414 ms without it. That runner was about
 1.4 times faster than the check's.
+
+On L2's rows, the stage took 24.1 s on the fast workflow in the fault's run
+(run 47990387193), whose model differs from the branch's in one line of the
+write rule. The probe
+of run 47990391070 ran every case twice in one process: 23,608 ms with the
+state monitor and 16,750 ms without it. The long case
+`inv1-pos-break-free-inner-continue-outer`, 10 million steps, accounts for
+nearly all of the difference, 22,862 ms against 16,630 ms; the next,
+`inv1-pos-grouping-node-count`, took 282 ms against 113 ms, and no other case
+took more than 9 ms either way. On the long case the monitor costs about
+0.62 µs an arrival, against about 0.70 µs on the old fragment. The port does
+not make the stage markedly faster, so the row keeps the owner's 45 s: the
+budget file keeps a cell's value until its class has 20 runs. The rule over
+the ported run alone would give 30 s, below the about 34 s the stage would
+take on the check's slower runner at the ratio seen before.
 
 ## Density
 
@@ -306,12 +336,12 @@ comments.
 
 | Quantity | Value |
 | --- | --- |
-| Lean lines of part L8 (the seven library files) | 1,493 |
+| Lean lines of part L8 (the seven library files) | 1,508 |
 | counted lines of the seven rules | 54, of which 6 are `Rejection: none.` |
-| Lean lines per counted line | 27.6 (31.1 per line that states behavior) |
-| Lean lines per rule | 213 |
-| statements of part L8 | 13, one proved, 115 lines in `StateStatements.lean` |
-| fixture and tool lines beside the library (`States.lean`, `OldStates.lean`, `IntervalTheory.lean`, and what `Runs.lean` gained) | 1,005 |
+| Lean lines per counted line | 27.9 (31.4 per line that states behavior) |
+| Lean lines per rule | 215 |
+| statements of part L8 | 13, one proved, 122 lines in `StateStatements.lean` |
+| fixture and tool lines beside the library (`States.lean`, `SourceStates.lean`, `IntervalTheory.lean`, and what `Runs.lean` gained over main's) | 1,065 |
 
 Chapter 11's state is denser per counted line than chapter 10 (17.3)
 because its lines state transfers over a representation the model defines
