@@ -36,7 +36,7 @@ STOR-3	12-23	merge	TYPE-12	S4	each type form's release action becomes the releas
 STOR-3	24-25	keep	STOR-3	S4	
 WIN-1	all	keep	WIN-1	S4	a window is a type whose row gives len and cap; the per-shape slot formulas of its last line become the subscript cell of the type property table (research/investigations/spec-redesign/S4-HANDOFFS.md, #459)
 WIN-2	all	keep	WIN-2	S4	
-WIN-3	1-4	keep	WIN-3	S4	the residual refusal, after a consumed field and under a final `..` of an arm or a destructuring, is PROV-7's, cited, not restated (research/investigations/spec-redesign/S4-HANDOFFS.md, #484)
+WIN-3	1-4	keep	WIN-3	S4	the residual refusal, after a consumed field and under a final `..` of an arm or a destructuring, is PROV-7's, cited, not restated (the cases that moved are the PROV-7 and WIN-4 targets of tests/conformance/next/ledger/t4.jsonl and research/investigations/spec-redesign/T4-TARGETS.md)
 WIN-3	5-6	merge	WIN-4	S4	assignment over a live owned place
 WIN-3	7-7	merge	STOR-3	S4	the release of a window's slots is the one release walk
 WIN-3	8-9	merge	PROV-6	S4	the empty-window route, by the window property
