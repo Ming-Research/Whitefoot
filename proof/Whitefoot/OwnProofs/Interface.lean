@@ -58,7 +58,9 @@ shapes (`fitsIn`: live own-mode bindings, the entry targets of the reference
 parameters its row reaches, argument temporaries); its reference parameters'
 entries are apart where one writes (`rowsApartHeld`); and each reference
 variable `a` holds valid holds a reference that one of its locations selects
-(`locHolds`), to places that exist, valid by the trace (`refValid`). -/
+(`locHolds`), to places that exist, valid by the trace (`refValid`), whose
+place, or each of whose elements, holds a value of the variable's declared
+referent or element type (`selFitsExcept`). -/
 def frameAgrees (tc : TypeCells Ty) (val : Valuation) (store : Store) (trace : History) (b : Body Ty)
     (act : ActId) (holes : List Place) (a : AState Ty) : Bool :=
   fitsIn tc store b act holes a &&
@@ -70,7 +72,10 @@ def frameAgrees (tc : TypeCells Ty) (val : Valuation) (store : Store) (trace : H
          (match held.targets with
           | some ts =>
             h.targets.any (fun l => locHolds tc val store act l ts held.base) &&
-              ts.all store.placeExists && refValid trace (.binding act h.name)
+              ts.all store.placeExists && refValid trace (.binding act h.name) &&
+              (match b.decl? h.name with
+               | some (t, .ref) => selFitsExcept tc store holes t held.sel?
+               | _ => false)
           | none => false)
        | none => false))
 

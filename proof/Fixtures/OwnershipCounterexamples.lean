@@ -718,6 +718,30 @@ def paramMisfitAt (L : Lowered) (pt : Pt) (x : String) (t : T) : Bool :=
   (some "function 1 node 0")
 #guard !callsTyped cells wrongRefType.prog
 
+/-! ## A formation of another type than its reference variable's
+
+`FramesAgree`, through the conjunct that a valid reference holds a place of
+its declared type's shape. `main` declares `r: &u64` and forms `r = &x` with
+`x: Token`. Every step realizes its node, and after the formation `r` is valid
+and selects a place holding a `Token`, so the frame does not agree at the next
+node: nothing typed a formation (`evTyped` typed calls, updates, returns and
+transfers), and `wrongRefType`'s correction was for arguments. -/
+
+/-- `r = &x` with `x: Token` and `r: &u64`. -/
+def mistypedFormation : Lowered :=
+  { prog := [{
+      locals := [("x", "Token", .own), ("r", "u64", .ref)],
+      nodes := [
+        nd [.init "x" (.agg false 0 [lit (u 1)])] [1],
+        nd [.formRef "r" (B "x")] [2],
+        nd [.scopeExit [["x", "r"]]] [3],
+        nd [retStatus 0] []] }] }
+
+#guard premisesHold mistypedFormation
+#guard realizedThroughout (checkRun mistypedFormation)
+#eval expectEq "mistypedFormation's first frame that does not agree"
+  (((checkRun mistypedFormation).of "FrameAgrees").head?) (some "function 0 node 2")
+
 /-! ## A reference argument of another storage shape
 
 `FramesAgree`, through `CallEntryAgrees`. `main` holds `s: Slots<u64>` with
