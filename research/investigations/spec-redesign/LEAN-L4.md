@@ -28,7 +28,7 @@ other.
 | A | 506 | `Store.lean`, `Common.lean`, `Interface.lean` | the shared lemmas; `framesAgree_of_obligations` | none |
 | B | 815 | `Overlap.lean` | `OverlapSound`, `SameOrDisjointSound`, `CoverSound`, `ContentWriteKeepsValidity`, `WindowPartsSound` | none |
 | C | 816 | `Static.lean` | `HeaderSummaryConverges`, `ReleaseTraversalTerminates`, `NodropNeverReleased` | none |
-| D | 817 | `RowSteps.lean` | `RowEventsAgree`, `GotoStepAgrees`, `CreateStepAgrees` | B's; `GotoStepAgrees` also `RowEventsAgree`, E's `EdgeKeepsAgreement` and F's `SuspendedFramesAgree` |
+| D | 817 and five more, as "Block D's parts" below gives | `RowSteps.lean` and one file per part | `RowEventsAgree`, `GotoStepAgrees`, `CreateStepAgrees` | B's; `GotoStepAgrees` and `CreateStepAgrees` also `RowEventsAgree`, E's `EdgeKeepsAgreement` and F's `SuspendedFramesAgree` |
 | E | 818 | `Joins.lean` | `StartAgrees`, `EdgeKeepsAgreement`, `ScopeExitStepAgrees`, `OwedStepAgrees` | B's and C's; `ScopeExitStepAgrees` also D's `RowEventsAgree` and F's `SuspendedFramesAgree` |
 | F | 819 | `Calls.lean` | `SuspendedFramesAgree`, `CallEntryAgrees`, `ReturnAgrees`, `OtherStepsAgree`, `EffectCover`, `CallAliasing` | `CallEntryAgrees` and `ReturnAgrees` D's `RowEventsAgree` and E's `EdgeKeepsAgreement`; `SuspendedFramesAgree` `EffectCover`; `EffectCover` reads each function's declared row (`Body.row`) and `CallAliasing` each call's written paths, both through `RealizesProgram`'s premises `rowsCover` and `writesFromRows`, part L6's (item 494) |
 | G | 820 | `Consequences.lean` | `ConsumedNotReused`, `ValidReferenceExists`, `HeaderSummaryCovers`, `StaticValidityIsRefValid`, `ResolveAgreesWithConcretize`, `NoHoleObserved`, `RangeLenIsDifference`, `NoReferenceInValues`, `ReleaseFixedPerEdge`, `ReleaseWalkOrder` | `FramesAgree` and B's |
@@ -47,6 +47,37 @@ with the same form as the sections there, makes the smallest correction,
 records it under "Corrections before the proofs" below, and asks the owner in
 a question, since the other blocks prove against the statement it changes. A
 defect of a rule of `spec/next/` itself is amended there as a draft rule is.
+
+### Block D's parts
+
+Block D is about four thousand lines of Lean by item 817's count of its
+lemmas, an estimate: a node has twenty kinds of event, each judged against
+every conjunct of the invariant, and the three statements were false as
+written at six places ("Block D's instances" below). It is proved in six
+parts, each an item, in three rounds: part 1 first, parts 2 and 3 together
+once it has merged, and parts 4, 5 and 6 together once part 2 has merged. A
+part reads a part that has merged through its lemmas, and one written beside
+it only through its statement as a premise.
+
+| Part | File | What it does | Premises it may take |
+| --- | --- | --- | --- |
+| 1 (item 817) | `Realizes.lean`, `References.lean`, `OwnProofs/Interface.lean`, `OwnProofs/Common.lean` | the six corrections of "Block D's instances", and the shared lemma that a frame's agreement is the same under the valuations before and after a step of a realized run (`frameAgrees_of_capturesKept`) | none |
+| 2, the skeleton | `OwnProofs/RowSteps.lean` | states, in `OwnProofs/Interface.lean`, one statement per conjunct of `frameAgrees` and the statements of parts 4 to 6, and proves `RowEventsAgree` from them | the statements it states |
+| 3, the steps | `OwnProofs/RowNext.lean` | `GotoStepAgrees`, the transfer's edge to node 0 included, and `CreateStepAgrees` | `RowEventsAgree`, E's `EdgeKeepsAgreement`, F's `SuspendedFramesAgree` |
+| 4, what a node's events establish | `OwnProofs/RowEstablished.lean` | the values a step leaves fit their types (`fitsIn`, from `fitsAfter`); the reference parameters' entries are apart (`rowsApartHeld`); a reference the node binds holds a selection of one of its locations that exists, fits its declared type and is well formed | B's |
+| 5, the judgment's soundness | `OwnProofs/RowInvalidation.lean` | where the analysis keeps a reference valid across an access of a node, the machine's relation between that access and the reference's targets does not end it | B's, `OverlapSound` with its bounds read from the store |
+| 6, what a write keeps | `OwnProofs/RowKept.lean` | after an access that does not end it, a reference still valid keeps its selection (`concretize`), its targets' existence, its validity by the trace, its fit and its bounds | part 5's statement |
+
+Part 2 states parts 4 to 6 over the store after a prefix of the row's
+accesses, since a formation is judged where its row stands and a node has
+several events; its proof of `RowEventsAgree` from them is what shows the
+statements enough. What part 3 needs beside its premises: that a realized run
+has one strand, the machine after a `goto` or a creation in terms of
+`Machine.afterRow`, and the state at the next node from the step clause at
+the machine reached. A transfer's node has no successor, so
+`EdgeKeepsAgreement` does not cover its edge to node 0: part 3 proves the
+entry's agreement from what a transfer leaves (`transferLeaves`,
+`entryHeld`) and the invariant's clauses on the argument temporaries.
 
 ## The frame invariant
 
@@ -463,10 +494,10 @@ model as it stands: `heldIndex`, `staleCapture`, `recaptureLoop` and
 `reinit`, `valueIntoRefVar`, `pastLen` and `shareIntoWord` on commit
 `555b41ac2` (run 48116961867). In each, the program meets every premise that
 judges a program (`premisesHold`) and every step of the run realizes its
-node. No correction is made yet: the last column is what item 817's plan
-proposes, and the row is rewritten when one is made.
+node. No correction is made yet: the last column is the correction item 817
+makes, and the row is rewritten when it is made.
 
-| Instance | Statement it breaks | Why | Correction proposed |
+| Instance | Statement it breaks | Why | Correction to make |
 | --- | --- | --- | --- |
 | `heldIndex` under `driftVal`: `r = &a[1]`, then a node that names no symbol, where the valuation gives the symbol `1` the value 0 | `RowEventsAgree`, `SuspendedFramesAgree`, `GotoStepAgrees`, `CreateStepAgrees` and `FramesAgree`: the step at the node realizes it and the frame does not agree | `Realized.val` is any function of the machine and the frame; `RealizesProgram` and `ProvesHolds` read it only at a running frame's own node, through that node's accesses and facts, and `RowEventsAgree` and `SuspendedFramesAgree` conclude under the valuation of `Machine.afterRow`, a machine no run reaches | a conjunct of `RealizesProgram`, `CapturesKept`: across one step, a frame that waits keeps every symbol's value, and the first frame of a strand keeps each symbol a reference valid on entry to its node names in a location's known prefix [OWN-7, REF-1]; the two statements conclude under the valuation of the step's machine |
 | `staleCapture`: `r = &a[200].0` with `k` 0, `k = 1`, a read of `a[200].0`, then `a[201] = …` with `j` 0 and the fact that 200 and 201 differ | `StaticValidityIsRefValid` and `FramesAgree`, under the valuation `checkRun` keeps | one symbol read twice has two values, so the location of `r` selects another slot than `r` holds, and a fact about the symbol's second value separates a write from the first | as above: the second read moves a symbol a valid reference names, so the run no longer meets the premises |
@@ -487,7 +518,7 @@ every accepted case's run (`acceptedRuns`) and the clean runs `heldIndex`,
 and `recaptureLoop 200` move the symbol 200 at node 3, the step whose frame is
 the first that does not agree.
 
-Two other corrections of the valuation were compared and not proposed. A
+Two other corrections of the valuation were compared and not taken. A
 valuation that changes only on the symbols the next node names
 (`nodeSyms`) is what `checkRun` already keeps, and `staleCapture` meets it.
 A valuation read from the store at the bindings `Body.syms` names gives a
