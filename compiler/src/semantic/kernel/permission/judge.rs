@@ -18,7 +18,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::super::derive::{self, Outcome};
 use super::super::state::compare::{SidedOverlap, compare_sides};
-use super::super::state::loops::CountedLoop;
+use super::super::state::loops::{CountedLoop, Iterations, no_two_iterations};
 use super::super::state::values::ValueId;
 use super::super::state::{Point, State, StateFailure};
 use super::super::state::accesses::{Access, Accessed};
@@ -57,21 +57,32 @@ pub(crate) fn permissions(
         let Some(node) = tree.node(region) else {
             return Err(StateFailure(format!("the counted loop of region {} has no node", region.0)));
         };
-        // Only a loop whose test no path reaches has no counted loop: it has
-        // no access to judge.
-        let Some(counted) = state.counted_loop(region)? else {
-            continue;
+        let counted = match state.counted_loop(region)? {
+            Iterations::Unreached => continue,
+            Iterations::Once => None,
+            Iterations::Counted(counted) => Some(counted),
         };
         let points = tree.iteration(region);
         let member = mets(&mut state, &points)?;
         let own = iteration_roots(&state, &points);
         let tags = accumulating(&mut state, program.constants, &[(points.as_slice(), member.as_slice())], Some(&mut *summaries))?;
-        let verdict = match tree.exclusion(program, &body.function, &points, tree.body(region), Some(id)) {
-            Some(exclusion) => Verdict::Excluded(exclusion),
-            None => pairs(&mut state, &tree, counted.entry, Some(&counted), &own, (&member, &member), &tags)?.verdict,
+        let verdict = match (tree.exclusion(program, &body.function, &points, tree.body(region), Some(id)), &counted) {
+            (Some(exclusion), _) => Verdict::Excluded(exclusion),
+            (None, Some(counted)) => {
+                pairs(&mut state, &tree, counted.entry, Some(counted), &own, (&member, &member), &tags)?.verdict
+            }
+            (None, None) => return Err(no_two_iterations(region)),
         };
         let cells = cells(&tree, &member, &own, &tags);
-        let apart = super::apart::judge(program, body, &tree, &mut state, id, &counted, (&points, &member, &own))?;
+        let apart = super::apart::judge(
+            program,
+            body,
+            &tree,
+            &mut state,
+            (region, id),
+            counted.as_ref(),
+            (&points, &member, &own),
+        )?;
         permissions.loops.push(LoopPermission {
             node,
             verdict,

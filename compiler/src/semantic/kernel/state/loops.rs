@@ -34,14 +34,35 @@ pub(crate) struct CountedLoop {
     pub(crate) entry: Point,
 }
 
+/// How the iterations of a counted loop's region stand.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum Iterations {
+    /// Another region, or a loop whose test no path reaches: no iteration of
+    /// it runs to be judged.
+    Unreached,
+    /// A loop whose test no backedge returns to, as where its body always
+    /// leaves: the body runs at most once, and its binder is the value the
+    /// entry gives, with no value of its own in each of two iterations.
+    Once,
+    Counted(CountedLoop),
+}
+
+/// The failure of a judgment that names two iterations of a loop whose body
+/// runs at most once [`Iterations::Once`].
+pub(crate) fn no_two_iterations(region: IrRegionId) -> StateFailure {
+    StateFailure(format!(
+        "the counted loop of region {} has no backedge, so its binder has no value of its own in each of two iterations",
+        region.0
+    ))
+}
+
 impl State<'_> {
-    /// The counted loop of `region`; `None` for another region and for a loop
-    /// whose header no path reaches. The header is the block whose test is
-    /// the loop's own `<` of its binder and upper endpoint, whether or not a
-    /// backedge reaches it: a body that always leaves has none. A loop region
-    /// with no such test, or a header entered by more than one edge, is a
-    /// failure.
-    pub(crate) fn counted_loop(&mut self, region: IrRegionId) -> Result<Option<CountedLoop>, StateFailure> {
+    /// The iterations of `region`'s counted loop. The header is the block
+    /// whose test is the loop's own `<` of its binder and upper endpoint,
+    /// whether or not a backedge returns to it. A loop region with no such
+    /// test, a header entered by more than one edge, or a header a backedge
+    /// returns to that carries no binder, is a failure.
+    pub(crate) fn counted_loop(&mut self, region: IrRegionId) -> Result<Iterations, StateFailure> {
         let form = self.form;
         let ir_region = form
             .analysis
@@ -49,7 +70,7 @@ impl State<'_> {
             .get(region.index())
             .ok_or_else(|| StateFailure(format!("region {} is outside the table", region.0)))?;
         if !matches!(ir_region.kind, IrRegionKind::CountedLoop(_)) {
-            return Ok(None);
+            return Ok(Iterations::Unreached);
         }
         let tested = ir_region.blocks.clone().map(|block| block as usize).find_map(|header| {
             let block = form.blocks.get(header)?;
@@ -79,7 +100,7 @@ impl State<'_> {
         };
         // A loop whose test no path reaches has no access to judge.
         if !self.graph.reachable(header) {
-            return Ok(None);
+            return Ok(Iterations::Unreached);
         }
         let block = &form.blocks[header];
         let &[current, upper] = compared.as_slice() else {
@@ -102,6 +123,11 @@ impl State<'_> {
                 arms.len()
             )));
         };
+        // Without a backedge, the analysis phase passes the entry's contents
+        // straight to the body, and the header carries no binder.
+        if !self.graph.is_header(header) {
+            return Ok(Iterations::Once);
+        }
         let mut entered = HashMap::new();
         let mut counter = None;
         for (slot, (parameter, _)) in block.parameters.iter().enumerate() {
@@ -124,7 +150,7 @@ impl State<'_> {
         let counter = self.leaf(counter_content, Vec::new())?;
         let upper = self.class(upper)?;
         let entry = Point::at(entering.from, form.blocks[entering.from].instructions.len())?;
-        Ok(Some(CountedLoop {
+        Ok(Iterations::Counted(CountedLoop {
             region,
             header: IrBlockId(u32::try_from(header).map_err(|_| StateFailure("too many blocks".to_owned()))?),
             binder,

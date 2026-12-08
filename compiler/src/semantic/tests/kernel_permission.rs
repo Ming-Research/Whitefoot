@@ -17,6 +17,7 @@ use crate::semantic::kernel::permission::report::lines;
 use crate::semantic::kernel::permission::{
     Accumulation, Apart, Disposition, LoopPermission, Overlapping, Permissions, Verdict,
 };
+use crate::semantic::kernel::state::loops::Iterations;
 use crate::semantic::kernel::state::recording::Recording as States;
 
 use super::with_semantics;
@@ -131,8 +132,8 @@ fn a_written_root_reads_as_its_entry_content() {
 /// [PAR-1] a member that may wait, one whose call's declared boundary
 /// reaches a one-word cell, and one with an edge that leaves it have no
 /// permission; a `continue` of the loop whose iteration the member is ends
-/// it normally. A loop whose body always leaves, so that no backedge reaches
-/// its header, is judged like any other.
+/// it normally. A loop whose body always leaves, so that no backedge returns
+/// to its test, is judged too: its member leaves.
 #[test]
 fn a_waiting_a_one_word_and_a_leaving_member_are_excluded() {
     let functions = concrete(
@@ -301,7 +302,10 @@ fn a_refuted_certificate_rejects_with_its_pair_and_the_repaired_source_holds() {
         .position(|region| matches!(region.kind, IrRegionKind::CountedLoop(_)))
         .and_then(crate::ir::IrRegionId::from_index)
         .expect("paint has a counted loop");
-    let entry = state.counted_loop(region).expect("the loop reads").expect("the loop is counted").entry;
+    let Iterations::Counted(counted) = state.counted_loop(region).expect("the loop reads") else {
+        panic!("paint's loop has two iterations");
+    };
+    let entry = counted.entry;
     let (contradictory, _) = derive::contradictory(&mut state, entry).expect("the entry state derives");
     assert!(!contradictory, "the certificate holds in a state that is not contradictory");
 }
