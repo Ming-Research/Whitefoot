@@ -1002,11 +1002,11 @@ fn a_kept_branch_with_no_value_form_is_listed_and_left() {
 
 /// [DIAG-3, EFF-2, MOD-7] an unexhibited entry goes from the definition's
 /// row and its declaration's row, and not from the row of a function
-/// parameter [GRAM-2] either signature writes with the same entry.
+/// parameter [GRAM-2] that each signature writes with the same spelling.
 #[test]
 fn a_function_parameter_s_row_keeps_its_entry() {
     let signature = |row: &str| {
-        format!("fn span<fn measure(a: &Pair, b: &Pair) -> result: u64 reads(a), reads(b)>(p: &Pair, q: &Pair) -> result: u64 {row}")
+        format!("fn span<fn measure(p: &Pair, q: &Pair) -> result: u64 reads(p), reads(q)>(p: &Pair, q: &Pair) -> result: u64 {row}")
     };
     let program_with = |name: &str, row: &str| {
         let interface = format!(
@@ -1043,7 +1043,7 @@ fn a_function_parameter_s_row_keeps_its_entry() {
     for (index, source) in sources.iter().enumerate() {
         if source.logical_path.starts_with("pairs/") {
             let written = text(&outcome.sources[index]);
-            assert!(written.contains("-> result: u64 reads(a), reads(b)>(p: &Pair, q: &Pair) -> result: u64 reads(p) "), "{written}");
+            assert!(written.contains("-> result: u64 reads(p), reads(q)>(p: &Pair, q: &Pair) -> result: u64 reads(p) "), "{written}");
         }
     }
 }
