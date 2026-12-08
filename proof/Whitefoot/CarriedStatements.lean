@@ -3,8 +3,8 @@ import Whitefoot.Carried
 /-!
 # The statements of part L11
 
-Each statement is a closed `Prop` listed in `theorems.txt`; the proofs are
-item 513's.
+Each statement is a closed `Prop` listed in `theorems.txt`; the proofs are in
+`CarriedProofs.lean`.
 -/
 
 namespace Kernel
