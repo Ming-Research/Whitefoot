@@ -1,5 +1,5 @@
-import Fixtures.OldFragment
-import Fixtures.OldRelations
+import Fixtures.Provisional
+import Fixtures.FragmentRelations
 import Fixtures.Examples
 import Fixtures.Orders
 import Fixtures.Determinism
@@ -7,6 +7,9 @@ import Fixtures.Concurrency
 import Fixtures.ConcurrencyCases
 import Fixtures.Relations
 import Fixtures.RelationCorners
+import Fixtures.RelRead
+import Fixtures.Syntax
+import Fixtures.Rows
 import Fixtures.Invariants
 import Fixtures.Types
 import Fixtures.TypesTesting
@@ -17,6 +20,7 @@ import Fixtures.OverlapOracle
 import Fixtures.OwnershipProbes
 import Fixtures.Derivation
 import Fixtures.DerivationTesting
+import Fixtures.DerivationStatementChecks
 import Fixtures.Select
 import Fixtures.GraphReader
 import Fixtures.Modules
