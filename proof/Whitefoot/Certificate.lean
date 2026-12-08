@@ -298,17 +298,6 @@ def scaleTerm (C : CertSetting σ D) (st : D.State) (m : String) : Term → Exce
     | .ok a', .ok b' => .ok (.add a' b')
     | .error w, _ => .error w
     | .ok _, .error w => .error w
-  | .sub a@(.add p q) b@(.add p' r) =>
-    if p.beq p' then
-      match scaleTerm C st m q, scaleTerm C st m r with
-      | .ok q', .ok r' => .ok (.sub q' r')
-      | .error w, _ => .error w
-      | .ok _, .error w => .error w
-    else
-      match scaleTerm C st m a, scaleTerm C st m b with
-      | .ok a', .ok b' => .ok (.sub a' b')
-      | .error w, _ => .error w
-      | .ok _, .error w => .error w
   | .sub a b =>
     match scaleTerm C st m a, scaleTerm C st m b with
     | .ok a', .ok b' => .ok (.sub a' b')
