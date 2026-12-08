@@ -138,7 +138,8 @@ These are runs of a temporary workflow, not of main, and each class is short of 
 and 11 (in the table's order); the cells are kept until a class has 20 recorded runs. The computation is
 `budget_for` of `.github/recompute-time-budgets.py` over the cached seconds in hundredths.
 
-The owner raised the epyc-9v74 and epyc-9v45 cells to 70 s each on 2026-12-08: part L2's change to the syntax model's
-shared files, built over a build of main, took 59.3 to 59.6 s and 49.6 to 54.6 s on those classes, 65.7 and 65.0 s by
-the rule (`research/investigations/spec-redesign/LEAN-L2.md`, "The route for GRAM-1's analysis"). The other three cells
-are unchanged.
+The owner raised the row on 2026-12-08 to 100, 75, 75, 100 and 100 s in the table's order (epyc-7763, epyc-9v74,
+epyc-9v45, xeon-8573c, xeon-6975p): part L2's change to the syntax model's shared files, built over a build of main at
+7d2b357c2, took 87.2 to 87.4 s, 64.3 to 66.2 s, 51.0 to 62.4 s and 53.7 to 57.3 s on the four classes timed, 100, 75, 75
+and 70 s by the rule, and the two owner-added columns take the row's largest
+(`research/investigations/spec-redesign/LEAN-L2.md`, "The route for GRAM-1's analysis").

@@ -345,8 +345,8 @@ takes 24.5 s. It trusts two helper fields of each set that a proved check
 must derive or compare, and it looks a table up by walking a list, so the
 time of the check that is proved is the certificate piece's to measure.
 
-The build of the proofs has a budget of 155 to 170 s from nothing and of 70
-to 75 s by CPU model with main's cache restored (`.github/time-budgets.txt`),
+The build of the proofs has a budget of 155 to 170 s from nothing and of 75
+to 100 s by CPU model with main's cache restored (`.github/time-budgets.txt`),
 as the owner raised them on 2026-12-08 for item 504's shared change (below).
 A run with the cache builds only the modules that changed, so the 24.5 s are
 paid by a build from nothing and by a change to the grammar's model or to
@@ -355,13 +355,14 @@ piece's to measure, and, where a budget is then short, to bring to the owner
 with those times.
 
 A change to the shared files below the statements rebuilds most of the
-library with the cache restored. Item 504's change edits `Literals.lean`,
-`Analysis.lean` and `Delivery.lean`, which most of the library imports. Its
-build was timed on one machine at a time, in the stage `proof-syntax` of a
-throwaway commit's run of the fast check, 2026-12-08: main's `proof/` from
-nothing (main at e27f3c7bb), the branch's over that build, as a run that
-restores main's kept directory builds it, and the branch's from nothing
-(the branch at 2a0e01a47), twice and alternately. Seconds:
+library with the cache restored. Item 504's change edits `Analysis.lean` and
+`Delivery.lean`, which much of the library imports; its first form edited
+`Literals.lean` as well. That first form's build was timed on one machine at
+a time, in the stage `proof-syntax` of a throwaway commit's run of the fast
+check, 2026-12-08: main's `proof/` from nothing (main at e27f3c7bb), the
+branch's over that build, as a run that restores main's kept directory
+builds it, and the branch's from nothing (the branch at 2a0e01a47), twice
+and alternately. Seconds:
 
 | Run | CPU model | Main from nothing | Branch over main's build | Branch from nothing |
 | --- | --- | --- | --- | --- |
@@ -389,36 +390,87 @@ of what the change adds: main at ef43320e4 took 123.3 s on an EPYC 9V74 (run
 (run 48021009961), a model with no column of its own, held to the row's
 largest budget, 115 s.
 
-The owner raised both rows from these readings by the budget rule on
-2026-12-08. `proof-build-cached` is 70 s on the EPYC 9V74 and the EPYC 9V45
-and stays 75 s on the EPYC 7763, the Xeon 8573C and the Xeon 6975P-C.
-`proof-build` is 155 s on the EPYC 9V45 and 170 s on the other four: the
-rule gives 170 s on the EPYC 9V74, the EPYC 7763 and the Xeon 8573C have no
-reading and take the row's largest, and the Xeon 6975P-C, whose own readings
-give 145 s, is an owner-added column and takes the larger of that and the
-row's largest. Each class is far short of the rule's 20 runs, and the
-readings are of main's content at e27f3c7bb, which has grown since.
+Those runs on the Xeon 6975P-C rebuilt `Whitefoot.OpStatements` of part L5
+(8.6 to 9.6 s), because it imports `Literals.lean`, as 106 of main's 234
+modules do (at e41e8aa0b). The branch then kept `Literals.lean` as main has
+it and states the rounding interval in `SyntaxProof/FloatInterval.lean`
+(319977c48). The check before the merge at 3c429668a, the first form over
+main at f6e317858 with main's kept directory restored, took 96.5 s in
+`proof-build-cached` against the 75 s of its CPU class (run 48052458860; its
+log, which names the model, needs the repository's credentials to read; the
+classes at 75 s were the EPYC 7763, the Xeon 8573C, the Xeon 6975P-C and
+any model with no column). Over a build of main at 7d2b357c2, timed again on
+one machine at a time, the branch with main merged (a623fb243) against the
+same with `Literals.lean` changed as before (a2002144a), twice each and
+alternately:
 
-Time by module. No log gives a module's time in a build from nothing, so
-that the 12.3 to 19.0 s are the build of what the work adds (19 modules,
-199 lines of `SyntaxStatements.lean`, and the five executables' links over
-19 more modules) is a guess. Over main's kept directory, the three runs on
-the Xeon 6975P-C above print each module built in 4 s or more:
-`Whitefoot.OpStatements` of part L5, rebuilt because it imports
-`Literals.lean`, 8.6 to 9.6 s; of the 19 modules the work adds only
-`Fixtures/SyntaxStatementChecks`, 4.0 to 4.9 s; and once each
-`Whitefoot.Render` (4.1 s) and the object file of `Fixtures.Lowering`
-(4.0 s). Their builds have 254 lines of a module or object file built, the
-restored directory being main's last kept one, and the times of those of a
-second or more sum to 128.8, 128.7 and 143.2 s in that order. An earlier run of the
-branch at f989c96b1 (run 48022456621), whose log's end shows modules of 2 s
-or more but neither the stage's label nor the CPU, gives among the added
-modules `SyntaxProof/Embedded` 3.5 s and its object file 5.5 s,
-`SyntaxProof/Shared` 2.0 s and the fixture 8.4 s. A module's own seconds
-in a parallel build are not what it adds to the build's wall time; the
-largest added module, the fixture, is under half of what the work adds on
-the Xeon 6975P-C (15.6 s from nothing, about 50 s over main's build) in the
-three runs that name that model, so no guard's sample was cut.
+| Run | CPU model | Main from nothing | With `Literals.lean` changed, over main's build | Branch over main's build |
+| --- | --- | --- | --- | --- |
+| 48108905115 | EPYC 9V45 | 141.5 | 71.2, 69.6 | 62.4, 59.8 |
+| 48108896858 | EPYC 9V45 | 117.4 | 59.2, 59.3 | 51.0, 51.0 |
+| 48108887985 | Xeon 6975P-C | 137.7 | 67.0, 65.7 | 55.2, 55.8 |
+| 48108914156 | Xeon 6975P-C | 138.4 | 66.3, 65.5 | 56.4, 55.4 |
+
+The edit of `Literals.lean` built 191 jobs to the branch's 165 and cost 8.3
+to 10.9 s on the same machine, 13 to 16 % of that build (each run's means).
+Then the branch alone, twice in each run, with the seconds the build log
+gives each job summed apart for the jobs of modules the work adds
+(`SyntaxProof/`, `Embed`, the fixture) and for main's; a sum of job seconds
+in a build of four processes, not wall time:
+
+| Run | CPU model | Main from nothing | Branch over main's build | The work's 58 jobs | Main's 107 jobs |
+| --- | --- | --- | --- | --- | --- |
+| 48114631125 | EPYC 7763 | 220.9 | 87.4, 87.2 | 44.7, 43.9 | 239.6, 239.4 |
+| 48112521563 | EPYC 9V74 | 156.8 | 64.3, 64.3 | 33.2, 35.2 | 172.9, 172.8 |
+| 48114647820 | EPYC 9V74 | 160.4 | 66.2, 66.2 | 34.8, 34.6 | 178.5, 177.1 |
+| 48112534314 | EPYC 9V45 | 124.4 | 53.6, 54.1 | 29.0, 29.3 | 142.1, 148.4 |
+| 48114613124 | EPYC 9V45 | 137.3 | 58.6, 59.1 | 31.2, 31.3 | 157.9, 160.8 |
+| 48112539090 | Xeon 6975P-C | 135.8 | 54.2, 54.3 | 28.1, 28.1 | 145.9, 146.2 |
+| 48112514645 | Xeon 6975P-C | 135.6 | 53.8, 53.9 | 27.8, 28.4 | 146.3, 149.0 |
+| 48112505223 | Xeon 6975P-C | 135.5 | 53.7, 54.1 | 27.8, 27.8 | 149.6, 148.1 |
+| 48112527519 | Xeon 6975P-C | 135.2 | 54.4, 54.8 | 28.3, 28.1 | 148.5, 149.2 |
+| 48114662397 | Xeon 6975P-C | 137.0 | 54.8, 54.8 | 28.5, 28.4 | 150.1, 149.4 |
+| 48114622162 | Xeon 6975P-C | 135.7 | 53.8, 54.4 | 28.1, 28.4 | 147.1, 147.9 |
+| 48114638591 | Xeon 6975P-C | 136.5 | 54.7, 55.1 | 28.8, 28.3 | 148.5, 150.4 |
+| 48114654846 | Xeon 6975P-C | 137.6 | 56.1, 55.5 | 29.0, 28.6 | 150.5, 150.6 |
+| 48114605203 | Xeon 6975P-C | 139.4 | 56.8, 57.3 | 29.6, 30.1 | 156.5, 157.4 |
+
+The 107 jobs are of main's modules, their object files and the
+executables; main has 68 modules under `Analysis.lean` at 7d2b357c2 and at
+e41e8aa0b, the two root modules, whose imports the work extends, among them.
+In runs 48112539090, 48112514645, 48112521563, 48112534314, 48112505223 and
+48112527519, main with one comment line appended to `Analysis.lean`, built
+in the same way, built 1 job in 0.7 to 0.9 s, so an edit that leaves a
+module's compiled form as it was rebuilds none of its importers; that the
+107 jobs follow from the changed `first2?` and `follow2?`, which item 3 of
+the item's background requires, and from the definitions moved into
+`Delivery.lean`, which imports `Analysis.lean`, is inferred and was not
+timed apart.
+
+The owner raised both rows from these readings by the budget rule on
+2026-12-08. `proof-build-cached`, first raised to 70 s on the EPYC 9V74 and
+the EPYC 9V45 from the first table's readings, was set after that check from
+the second table's: 100 s on the EPYC 7763, 75 s on the EPYC 9V74 and the
+EPYC 9V45, and 100 s on the Xeon 8573C, which has no reading, and the Xeon
+6975P-C, whose own readings give 70 s: both are owner-added columns and take
+the row's largest. `proof-build` is 155 s on the EPYC 9V45 and 170 s on the
+other four: the rule gives 170 s on the EPYC 9V74, the EPYC 7763 and the
+Xeon 8573C had no reading and take the row's largest, and the Xeon 6975P-C,
+whose own readings give 145 s, is an owner-added column and takes the larger
+of that and the row's largest. Each class is short of the rule's 20 runs of
+main. That row was set from main's content at e27f3c7bb; main alone at
+7d2b357c2 took 220.9 s from nothing on the EPYC 7763 and 156.8 and 160.4 s on
+the EPYC 9V74, so a build from nothing on those models is near or over it.
+
+Time by module. No run timed a module in the branch's build from nothing, so
+that the 12.3 to 19.0 s it adds are the build of what the work adds is a
+guess. Over main's build the work's own jobs are 15 to 17 % of the summed
+job seconds (second table). The slowest jobs are main's fixtures:
+`Fixtures.DerivationOrderTesting` 8.5 to 16 s, `Fixtures.DerivationTesting`
+5.0 to 11 s and the object file of `Fixtures.Lowering` 4.0 to 8.6 s; of the
+work's, only `Fixtures/SyntaxStatementChecks` is among the eight slowest of a
+build, 4.5 to 8.7 s, under a fifth of the work's own job seconds in each
+build, so no guard's sample was cut.
 
 ### Statements and definitions the probes found wrong
 
@@ -610,8 +662,12 @@ proved by one piece and taken by others only as a premise.
 The shared files are `Grammar.lean` to `Constructs.lean` of
 `proof/Whitefoot/` along their imports (`Lexer`, `Literals`, `Terminals`,
 `Analysis`, `Derive`, `Segments`, `Front`, `Render`, `Delivery`) and
-`Example.lean`; `SyntaxStatements.lean`; `SyntaxProof/Lowered.lean`, the
-definitions the joints share; `SyntaxProof/Embedded.lean`, the literals;
+`Example.lean`; `SyntaxStatements.lean`; `SyntaxProof/FloatInterval.lean`,
+the rounding interval of a float value (`FloatBits.lower`, `upper`,
+`closed`, `holds` and `valid`), kept out of `Literals.lean` because 106 of
+main's 234 modules import that file at e41e8aa0b, part L5's operation table
+among them, and a change to it rebuilds them ("The route for GRAM-1's
+analysis"); `SyntaxProof/Lowered.lean`, the definitions the joints share; `SyntaxProof/Embedded.lean`, the literals;
 `SyntaxProof/Shared.lean`, the lemmas more than one piece needs
 (`derives_iff_shapes`, `LTree.tokens_flatten`, `satisfies_of_shape_text`,
 `shaped_of_shape_text`) and the proof of `ConditionalFormsNeverCompete`;
