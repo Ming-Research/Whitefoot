@@ -497,10 +497,13 @@ fn a_match_through_a_reference_reads_an_entry_in_place() {
 /// place, the condition, the reason and the form; under the active rules its
 /// rejection is unchanged. The cases include every one the verdict ledger
 /// targets at REL-5 from a rule whose map rows include REL-5, with the
-/// condition its line names.
+/// condition its line names, and the one it targets at REL-5 from OP-5,
+/// whose rows do not. A generic function's relation is formed at its
+/// symbolic instance, a value of a type parameter taken as an integer, so
+/// `.count` below a value of `T` is a step that value does not have [REL-3].
 #[test]
 fn draft_rules_reject_a_relation_not_formed_with_its_condition() {
-    let cases: [(&str, &str, &str, u32, &str); 13] = [
+    let cases: [(&str, &str, &str, u32, &str); 15] = [
         (
             include_str!("../../../../tests/conformance/cases/range1-neg-three-binders.wf"),
             "RANGE-1",
@@ -605,6 +608,22 @@ fn draft_rules_reject_a_relation_not_formed_with_its_condition() {
             "Requirement",
             5,
             "ConflictingVariants",
+        ),
+        (
+            include_str!("../../../../tests/conformance/cases/call4-neg-type-parameter-step.wf"),
+            "FN-9",
+            "Postcondition",
+            1,
+            "NoSuchStep",
+        ),
+        (
+            include_str!(
+                "../../../../tests/conformance/cases/op5-neg-unused-formal-formation-3.wf"
+            ),
+            "OP-5",
+            "Requirement",
+            1,
+            "NotARelation",
         ),
     ];
     for (source, active, place, condition, reason) in cases {

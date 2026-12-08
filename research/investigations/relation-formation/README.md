@@ -330,12 +330,17 @@ where `item` is a value of `T`, taken as an integer there, so REL-5
 condition 1 rejects the step `.count`; it targeted REL-6, which judges an
 instance that is formed (fast run 47931881463), and now targets REL-5.
 
-The matcher compares a target of RANGE-1's rows by the rule map, whose
-RANGE-1 rows include REL-5, so a REL-5 target of a case whose relation the
-formation forms is met by the active checker's RANGE-1 as well; the
-`range1-neg-unchanged-readonly-parameter` and three-binder rows of
+The matcher compares a target by the rule map, whose RANGE-1 and FN-9 rows
+include REL-5, so a REL-5 target is met by the active checker's RANGE-1 or
+FN-9 as well. Each of the ten lines this item targets at REL-5 therefore has
+a row of
 `driver::draft_rules::tests::draft_rules_reject_a_relation_not_formed_with_its_condition`
-show that the formation itself prints REL-5 for them.
+that asserts the active rule, then REL-5 itself under the draft's rules
+with the place, the condition and the reason its `why` names: the eight
+RANGE-1 lines of the table above, `call4-neg-type-parameter-step` (FN-9;
+postcondition, condition 1, `NoSuchStep`) and
+`op5-neg-unused-formal-formation-3` (OP-5, whose rows do not include REL-5;
+requirement, condition 1, `NotARelation`).
 
 ## What the comparison does not reach
 
