@@ -103,7 +103,7 @@ GRAMMAR_FENCE = "```wf-ebnf"
 # first choice group of each production of FORM_PRODUCTIONS, and the
 # productions of FORM_SINGLETONS.
 FORM_PRODUCTIONS = ("stmt", "let_stmt", "atom", "psuffix", "call")
-FORM_SINGLETONS = ("infix_tail", "proof_use")
+FORM_SINGLETONS = ("infix_tail", "truth_apply", "proof_use")
 # Tables whose rows may name constructs and types: the construct table, the
 # access table, the type property table, the operation table, and every table
 # keyed by production or token; and, by its whole header, the type property
@@ -912,6 +912,25 @@ def ledger_errors(root, known, routes):
     return len(entries), owed, ambiguous_owed, errors
 
 
+def rejections(expect, routes):
+    """Each rejection an EXPECT names, its rule mapped through `routes`.
+
+    A rejection gives the ids its rule maps to (several where the map splits
+    the rule), and, for an entry of the `diagnostics` form or a pinned span,
+    the source ordinal and the first byte it names; an accept or run EXPECT
+    names none. An EXPECT a ledger entry gives is in new ids already, so it is
+    read with no routes.
+    """
+    if not isinstance(expect, dict) or expect.get("kind") != "reject":
+        return []
+    named = expect.get("diagnostics") or [
+        {"rule": expect.get("rule"), "source_ordinal": 0 if "span" in expect else None,
+         "byte_start": expect["span"]["start"] if "span" in expect else None}]
+    return [{"rules": routes.get(item.get("rule"), [item.get("rule")]),
+             "source_ordinal": item.get("source_ordinal"), "byte_start": item.get("byte_start")}
+            for item in named if isinstance(item, dict)]
+
+
 def fences_of(lines):
     """Each code fence among `lines`: the index of its opening line and its text."""
     result, opening = [], None
@@ -1130,52 +1149,49 @@ def checked(root):
 
 
 def overlay(root, known, routes):
-    """Each manifest case as the redesigned language reads it (README, "A
-    case's rules"): its id, its source, the EXPECT and rules its ledger entry
-    gives or else its own EXPECT and mapped rules, whether the ledger removes
-    it, whether it still owes an entry, for each cited id with several
-    destinations those destinations, and the ids a rejection's cited rule
-    may become: its destinations, or the rule an entry's target cites. Then
-    each case a new-case entry adds, which enters the table (README, "The
-    overlay"), with its source under NEXT_CASES and its entry's target and
-    rules. The Lean model's runs (proof/Runs.lean) read this and keep no map
-    or ledger logic of their own."""
+    """The overlaid verdict table (README, "The overlay"), one line per case.
+
+    Each line gives a case's id; its source relative to the repository, a
+    `.wf` file or a module-form directory; its `expect` and `rules`, its
+    ledger entry's target and rules when it has one, else the manifest's
+    EXPECT and the mapped rules; whether it is `owed`, having no entry while
+    its overlay fails the runner's validation or cites an id with several
+    destinations; those `destinations` for each such cited id; and its
+    `rejections`. A removed case has no line, and a `new-case` entry's case
+    has one, its source under `NEXT_CASES`. The Lean model reads this table
+    through `proof/Overlay.lean` (`lake exe syntax`, `lake exe runs`) and keeps
+    no map or ledger logic of its own, so the overlay is defined only here.
+    """
     entries, _ = read_ledger(root)
     cases, _ = load_manifest(root / MANIFEST)
     sources = runner.case_source_names(root / CASES)
     lines = []
     for case in cases:
-        case_id = case["id"]
-        cited = case.get("rules") or []
-        source = (f"{CASES}/{case_id}" if f"{case_id}/" in sources else f"{CASES}/{case_id}.wf")
-        rules, ambiguous = mapped_rules(cited, routes)
-        expect = case.get("expect") or {}
-        line = {"id": case_id, "source": source, "expect": case.get("expect"), "rules": rules,
-                "removed": False, "owed": False,
-                "destinations": {rule: routes[rule] for rule in ambiguous},
-                "rejection_rules": routes.get(expect["rule"], [expect["rule"]]) if "rule" in expect else []}
-        if case_id in entries:
-            entry = entries[case_id][1]
-            if "removed" in entry:
-                line.update(expect=None, rules=[], removed=True, rejection_rules=[])
-            else:
-                target = entry["target"]
-                line.update(expect=target, rules=entry.get("rules", rules),
-                            rejection_rules=[target["rule"]] if "rule" in target else [])
-        elif ambiguous or runner.expectation_errors(case_id, case.get("expect"), rules, known,
-                                                    sources, root / CASES):
-            line["owed"] = True
-        lines.append(line)
-    listed = {case["id"] for case in cases}
-    next_sources = runner.case_source_names(root / NEXT_CASES) if (root / NEXT_CASES).is_dir() else set()
-    for case_id, (_, entry) in entries.items():
-        if entry["class"] != "new-case" or case_id in listed:
+        case_id = case.get("id")
+        entry = entries[case_id][1] if case_id in entries else None
+        if entry is not None and "removed" in entry:
             continue
-        target = entry["target"]
-        source = (f"{NEXT_CASES}/{case_id}" if f"{case_id}/" in next_sources else f"{NEXT_CASES}/{case_id}.wf")
-        lines.append({"id": case_id, "source": source, "expect": target, "rules": entry.get("rules", []),
-                      "removed": False, "owed": False, "destinations": {},
-                      "rejection_rules": [target["rule"]] if "rule" in target else []})
+        rules, ambiguous = mapped_rules(case.get("rules") or [], routes)
+        source = CASES / case_id if f"{case_id}/" in sources else CASES / f"{case_id}.wf"
+        if entry is None:
+            expect = case.get("expect")
+            owed = bool(ambiguous) or bool(runner.expectation_errors(case_id, expect, rules, known,
+                                                                     sources, root / CASES))
+            read = routes
+        else:
+            expect, rules, owed, read = entry.get("target", case.get("expect")), entry.get("rules", rules), False, {}
+        lines.append({"id": case_id, "source": str(source), "expect": expect, "rules": rules, "owed": owed,
+                      "destinations": {rule: routes[rule] for rule in ambiguous},
+                      "rejections": rejections(expect, read)})
+    next_cases = root / NEXT_CASES
+    next_sources = runner.case_source_names(next_cases) if next_cases.is_dir() else set()
+    for case_id, (_, entry) in entries.items():
+        if entry.get("class") != "new-case" or "target" not in entry:
+            continue
+        source = NEXT_CASES / case_id if f"{case_id}/" in next_sources else NEXT_CASES / f"{case_id}.wf"
+        lines.append({"id": case_id, "source": str(source), "expect": entry["target"],
+                      "rules": entry.get("rules", []), "owed": False, "destinations": {},
+                      "rejections": rejections(entry["target"], {})})
     return lines
 
 
@@ -1260,6 +1276,7 @@ atom      := literal | "move" place | place
 psuffix   := "." IDENT | "^"
 call      := ("musttail" | "spawn")? callee "(" ( atom_list | fieldinit_list )? ")"
 infix_tail := "+" atom
+truth_apply := "band" "(" atom ")"
 proof_use := "use" IDENT ";"
 ```
 
@@ -1284,6 +1301,7 @@ an example naming `swap`
 | `call: "musttail"`, written `musttail` | NEW-1 |
 | `call: "spawn"`, written `spawn` | NEW-1 |
 | `infix_tail` | NEW-1 |
+| `truth_apply` | NEW-1 |
 | `proof_use`, written `use` | NEW-1 |
 
 | Production or token | Spacing |
@@ -1693,9 +1711,14 @@ def self_test():
             failures.append("a case citing a split rule is spread over its destinations")
         if mapped_rules(["OLD-7.S1", "OLD-3"], routes) != (["NEW-1"], []):
             failures.append("a sub-id does not map by its own row, or a retired rule is kept")
-        # The overlay: without the ledger the split case is owed and names
-        # both destinations; with it, an entry's target and rules replace the
-        # case's own, and a removed case says so.
+        mapped = rejections({"kind": "reject", "diagnostics": [
+            {"rule": "OLD-7", "source_ordinal": 0, "byte_start": 4}, {"rule": "OLD-2", "source_ordinal": 1,
+                                                                       "byte_start": 9}]}, routes)
+        if mapped != [{"rules": ["OLD-7", "NEW-1"], "source_ordinal": 0, "byte_start": 4},
+                      {"rules": ["NEW-1"], "source_ordinal": 1, "byte_start": 9}]:
+            failures.append(f"a diagnostics expectation's rejections are wrong: {mapped}")
+        # The overlay without the ledger: the split case is owed and names
+        # both destinations, and a mapped case is neither.
         _, _, known, routes = checked(root)
         lines = {line["id"]: line for line in overlay(root, known, routes)}
         split = lines.get("split", {})
@@ -1704,20 +1727,33 @@ def self_test():
             failures.append(f"the overlay of an owed split case is wrong: {split}")
         if lines.get("kept", {}).get("owed") or lines.get("kept", {}).get("destinations"):
             failures.append(f"the overlay of a mapped case is wrong: {lines.get('kept')}")
+        # The overlay of the good fixture: an entry's target and rules
+        # replace the case's own, a removed case has no line, and the new
+        # case has one.
         root = Path(scratch) / "overlay"
         write_fixture(root)
         _, _, known, routes = checked(root)
-        lines = {line["id"]: line for line in overlay(root, known, routes)}
-        merged, gone = lines.get("merged", {}), lines.get("snapshot", {})
-        if (merged.get("owed") or merged.get("expect") != {"kind": "reject", "rule": "NEW-1"}
-                or merged.get("rejection_rules") != ["NEW-1"]):
-            failures.append(f"the overlay does not take a ledger entry's target: {merged}")
-        if not gone.get("removed") or gone.get("expect") is not None:
-            failures.append(f"the overlay does not mark a removed case: {gone}")
-        fresh = lines.get("fresh", {})
-        if (fresh.get("expect") != {"kind": "accept"} or fresh.get("rules") != ["OLD-6"]
-                or fresh.get("source") != f"{NEXT_CASES}/fresh.wf" or fresh.get("removed") or fresh.get("owed")):
-            failures.append(f"the overlay does not enter a new case: {fresh}")
+        rows = {row["id"]: row for row in overlay(root, known, routes)}
+        cases, fresh = str(CASES), str(NEXT_CASES)
+        accept, owes, none, mapped_none = {"kind": "accept"}, False, [], {}
+        expected = {
+            "kept": {"id": "kept", "source": f"{cases}/kept.wf", "expect": accept, "rules": ["OLD-1"],
+                     "owed": owes, "destinations": mapped_none, "rejections": none},
+            "merged": {"id": "merged", "source": f"{cases}/merged.wf",
+                       "expect": {"kind": "reject", "rule": "NEW-1"}, "rules": ["NEW-1", "OLD-1"], "owed": owes,
+                       "destinations": mapped_none,
+                       "rejections": [{"rules": ["NEW-1"], "source_ordinal": None, "byte_start": None}]},
+            "retired": {"id": "retired", "source": f"{cases}/retired.wf", "expect": accept, "rules": ["NEW-2"],
+                        "owed": owes, "destinations": mapped_none, "rejections": none},
+            "split": {"id": "split", "source": f"{cases}/split.wf", "expect": accept, "rules": ["OLD-7"],
+                      "owed": owes, "destinations": {"OLD-7": routes["OLD-7"]}, "rejections": none},
+            "subid": {"id": "subid", "source": f"{cases}/subid.wf", "expect": accept, "rules": ["NEW-1"],
+                      "owed": owes, "destinations": mapped_none, "rejections": none},
+            "fresh": {"id": "fresh", "source": f"{fresh}/fresh.wf", "expect": accept, "rules": ["OLD-6"],
+                      "owed": owes, "destinations": mapped_none, "rejections": none},
+        }
+        if rows != expected:
+            failures.append(f"the overlay is wrong: {rows} against {expected}")
         shutil.rmtree(scratch, ignore_errors=True)
     for failure in failures:
         print(f"spec-next self-test: {failure}", file=sys.stderr)

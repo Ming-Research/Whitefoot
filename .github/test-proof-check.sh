@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Exercise .github/proof-check.sh with a stand-in for `lake`: it runs the five
+# Exercise .github/proof-check.sh with a stand-in for `lake`: it runs the six
 # stages in order and all of them even after a failure, keeps each stage's
 # output and exit status, prints the summary of the failures last and exits 1
 # when any failed, and prints no summary and exits 0 when none did. The
@@ -45,16 +45,17 @@ fail() {
     exit 1
 }
 
-# Every stage passes: five stages in order, no summary, status 0.
+# Every stage passes: six stages in order, no summary, status 0.
 : > "$FAKE_LAKE_LOG"
 FAKE_LAKE_FAILS= bash "$script" "$work/logs-ok" > "$work/ok.txt" 2>&1 || fail "a check whose stages pass exited non-zero"
-[ "$(tr '\n' ',' < "$FAKE_LAKE_LOG")" = "exe coverage,build,exe theorems,exe conformance,exe runs," ] \
+[ "$(tr '\n' ',' < "$FAKE_LAKE_LOG")" = "exe coverage,build,exe theorems,exe conformance,exe runs,exe syntax," ] \
     || fail "the stages did not run in order: $(tr '\n' ',' < "$FAKE_LAKE_LOG")"
 [ "$(cat "$work/logs-ok/stages")" = "proof-coverage 0
 proof-build 0
 proof-theorems 0
 proof-conformance 0
-proof-runs 0" ] || fail "the stages file of a passing check is wrong"
+proof-runs 0
+proof-syntax 0" ] || fail "the stages file of a passing check is wrong"
 ! grep -q "proof check failed" "$work/ok.txt" || fail "a passing check printed a summary"
 
 # The workflows set WHITEFOOT_PROOF_CACHE=restored after restoring the kept
@@ -76,7 +77,8 @@ WHITEFOOT_PROOF_CACHE=restored FAKE_LAKE_FAILS= bash "$script" "$work/logs-cache
 proof-build-cached 0
 proof-theorems 0
 proof-conformance 0
-proof-runs 0" ] || fail "a restored cache did not give the build stage its own label"
+proof-runs 0
+proof-syntax 0" ] || fail "a restored cache did not give the build stage its own label"
 grep -q '^== START proof-build-cached ' "$work/cached.txt" || fail "run-check.pl did not run the build under proof-build-cached"
 [ -s "$work/logs-cached/proof-build-cached.log" ] || fail "the cached build's output was not kept"
 # A restored directory loses the built files of modules with no source and keeps the others.
@@ -105,10 +107,10 @@ rm -rf proof/.lake
 status=0
 FAKE_LAKE_FAILS="build,exe theorems" bash "$script" "$work/logs-bad" > "$work/bad.txt" 2>&1 || status=$?
 [ "$status" -eq 1 ] || fail "a failed check exited $status, not 1"
-[ "$(wc -l < "$FAKE_LAKE_LOG")" -eq 5 ] || fail "a failed stage stopped the ones after it: $(tr '\n' ',' < "$FAKE_LAKE_LOG")"
+[ "$(wc -l < "$FAKE_LAKE_LOG")" -eq 6 ] || fail "a failed stage stopped the ones after it: $(tr '\n' ',' < "$FAKE_LAKE_LOG")"
 grep -q '^proof-build 1$' "$work/logs-bad/stages" || fail "the failed build is not in the stages file"
-grep -q '^proof-runs 0$' "$work/logs-bad/stages" || fail "the stage after the failure did not run"
-last_end=$(grep -n '^== END proof-runs' "$work/bad.txt" | cut -d: -f1 || true)
+grep -q '^proof-syntax 0$' "$work/logs-bad/stages" || fail "the last stage after the failure did not run"
+last_end=$(grep -n '^== END proof-syntax' "$work/bad.txt" | cut -d: -f1 || true)
 summary=$(grep -n '^proof check failed in: proof-build (exit 1)' "$work/bad.txt" | cut -d: -f1 || true)
 [ -n "$last_end" ] && [ -n "$summary" ] && [ "$summary" -gt "$last_end" ] || fail "the summary is not after the last stage's output"
 tail -c 4000 "$work/bad.txt" | grep -q 'WhitefootProof/Sealing.lean:12:3: unsolved goals' || fail "the error is not in the last 4000 bytes of the output"

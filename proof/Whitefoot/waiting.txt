@@ -1,0 +1,51 @@
+# The cases whose verdict under the draft's text the draft front end does not
+# reach yet, one per line as `CASE RULE`, RULE being the rule the draft's text
+# cites. The verdict ledger holds an entry only where the draft front end
+# reaches its target (decision the-ledger-holds-only-targets-the-draft-reaches),
+# so each case waits in the research record its group names, and
+# `lake exe syntax` compares it with RULE here instead of its overlay's rule.
+# That comparison fails when a case's overlay already cites RULE, when the
+# case no longer fails as RULE's judgment does, or when the overlay has no such
+# case, so a line goes when its case's entry enters the ledger or its case
+# changes. Lines starting with `#` are comments.
+
+# A reserved name as a loop binder or a field: TYPE-6's inventory [OP-7]; a
+# ready line in research/investigations/spec-redesign/LEAN-L2.md.
+form3-neg-counted-operation-name TYPE-6
+form3-neg-counted-mode-name TYPE-6
+form3-neg-nearest-field TYPE-6
+
+# A relation the grammar derives that REL-2 admits no value of, or that is no
+# atom REL-1 admits: REL-5's first condition; a ready line in
+# research/investigations/spec-redesign/LEAN-L2.md.
+gram9-neg-range-binder-call REL-5
+range1-neg-bool-guard-integer REL-5
+range1-neg-bool-guard-reference REL-5
+range1-neg-bool-guard-compound REL-5
+range1-neg-bool-guard-bare-bool REL-5
+
+# A certificate step chapter 11 retires, a decimal multiplicity, a bare name
+# or a multiplied name, which `proof_use` does not derive [GRAM-4];
+# research/investigations/spec-redesign/CHAPTER-11.md lists these cases among
+# the sources that change with the switch.
+msr4-pos-shift-quotient-digit-stored-as-byte GRAM-4
+msr4-neg-shift-quotient-other-amount GRAM-4
+msr4-neg-shift-quotient-multiplier-not-one GRAM-4
+msr4-neg-wrapping-shift-quotient-bound GRAM-4
+msr4-neg-shift-quotient-amount-replaced GRAM-4
+prf1-pos-explicit-factor GRAM-4
+prf1-neg-explicit-factor-one GRAM-4
+prf1-pos-multiplied-relation-use GRAM-4
+prf1-neg-literal-factor-zero GRAM-4
+prf1-pos-write-after-certificate GRAM-4
+prf1-pos-three-weighted-premises GRAM-4
+prf1-pos-chained-weighted-certificates GRAM-4
+prf1-pos-mixed-named-and-relation GRAM-4
+prf1-pos-active-scaled-header-reference GRAM-4
+prf1-pos-scaled-certificate-after-exhaustion GRAM-4
+op5-neg-redundant-explicit-use-published GRAM-4
+op5-pos-redundant-comparison-not-l0 GRAM-4
+inv1-neg-proof-names-redundant-after-l0-header GRAM-4
+inv1-pos-scaled-operation-and-mode-proof-names GRAM-4
+inv1-neg-operation-is-not-a-proof-name GRAM-4
+mod6-pos-grow-vector-boundary GRAM-4

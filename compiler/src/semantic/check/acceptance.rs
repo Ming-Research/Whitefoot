@@ -969,6 +969,47 @@ impl<'unit> TypeContext<'unit> {
         // requirement the constructing body owes itself, and reported as
         // that invariant.
         if rule == SemanticRule::Type11 {
+            // A construction is a `call`; every other site is an edge
+            // leaving an atomic block.
+            let construction = self
+                .declarations
+                .tree
+                .node_with_path(&outcome.node_path)
+                .map(|node| self.declarations.tree.production(node))
+                .transpose()?
+                == Some(Production::Call);
+            let rebound = match &outcome.rebound_binding {
+                Some(rebound) if !construction => Some(rebound),
+                _ => None,
+            };
+            let mechanical_fix = if construction {
+                repairs::construction_invariant(&case)
+            } else if let Some(rebound) = rebound {
+                let (_, line) = self.declarations.tree.source_line(&rebound.rebinding)?;
+                repairs::atomic_exit_rebound_invariant(&case, &rebound.name, line)
+            } else {
+                repairs::atomic_exit_invariant(&case)
+            };
+            // [REL-6] under the draft's rules, the state's invariant a block
+            // that rebinds its binding leaves unproved is an instance of the
+            // type invariant's relation owed at the edge leaving the block
+            // and not derived; the relation is one comparison, so its first
+            // atom not derived is the instance.
+            if rebound.is_some() && self.declarations.rule_set() == crate::RuleSet::Draft {
+                return Ok(SemanticIssue {
+                    rule: SemanticRule::Rel6,
+                    location,
+                    kind: SemanticIssueKind::UndischargedRelation {
+                        place: crate::RelationPlace::TypeInvariant,
+                        clause: requires_clause,
+                        instance: outcome.rendered_goal.clone(),
+                        atom: outcome.rendered_goal.clone(),
+                        disposition,
+                        mechanical_fix,
+                    },
+                    request: None,
+                });
+            }
             return Ok(SemanticIssue {
                 rule,
                 location,
@@ -976,23 +1017,7 @@ impl<'unit> TypeContext<'unit> {
                     type_invariant: requires_clause,
                     instantiated_goal: outcome.rendered_goal.clone(),
                     disposition,
-                    // A construction is a `call`; every other site is an
-                    // edge leaving an atomic block.
-                    mechanical_fix: if self
-                        .declarations
-                        .tree
-                        .node_with_path(&outcome.node_path)
-                        .map(|node| self.declarations.tree.production(node))
-                        .transpose()?
-                        == Some(Production::Call)
-                    {
-                        repairs::construction_invariant(&case)
-                    } else if let Some(rebound) = &outcome.rebound_binding {
-                        let (_, line) = self.declarations.tree.source_line(&rebound.rebinding)?;
-                        repairs::atomic_exit_rebound_invariant(&case, &rebound.name, line)
-                    } else {
-                        repairs::atomic_exit_invariant(&case)
-                    },
+                    mechanical_fix,
                 },
                 request: None,
             });

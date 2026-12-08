@@ -1,4 +1,5 @@
 import Whitefoot.Realizes
+import Whitefoot.Rows
 
 /-!
 # What this part gives the construct table (part L2)
@@ -8,6 +9,18 @@ releases on each edge that leaves scopes, which a row's control carries
 (`Control.scopeExit`), and the resolution of a written place to the machine's
 places at run time. Whichever of the two parts merges second fits them here
 and only here.
+
+Part L2's rows (`Rows.lean`) take the releases as `Params.release`, whose
+type is the releases `edgeReleasesFor` gives, and `releaseParam` builds that
+parameter from this part's analysis. The roots that leave scope, the first
+of what `edgeReleasesFor` gives, are every binding of the scopes, which the
+rows name themselves from the source. The rows read through a reference
+variable by `derefStep`, a plain reference's one place or a range
+reference's element at a subscript's offset, as `resolvePlace` does, and a
+field step by `Params.step`. What reads a body and its analysis points off
+L2's derivation tree, naming each binding as the rows name its root, neither
+part has written: until it is, the rows run under the provisional
+parameters of `Fixtures/Provisional.lean`, which release nothing.
 -/
 
 namespace Kernel
@@ -41,5 +54,18 @@ def resolvePlace (tc : TypeCells Ty) (b : Body Ty) (val : Valuation) (st : Store
       rest.foldl (fun acc s => acc.bind fun sel => selStep tc val st sel s) start
     else concretize tc val st act p
   | _, _ => concretize tc val st act p
+
+/-- Part L2's release parameter from this part's analysis: on an edge from
+point `pt` that leaves the bindings `gone`, the releases `edgeReleasesFor`
+derives [STOR-3]. `edge` gives, for the point and those bindings, the body of
+the point's function, the analysis state at the point and the scopes the
+edge leaves, innermost first, each in declaration order, which is what
+reading a body off the derivation tree gives. -/
+def releaseParam (tc : TypeCells Ty)
+    (edge : SourcePt → List String → Body Ty × AState Ty × List (List String)) :
+    SourcePt → ActId → List String → List (Place × (Owned → List ObjId)) :=
+  fun pt act gone =>
+    let (b, st, scopes) := edge pt gone
+    (edgeReleasesFor tc b st scopes act).2
 
 end Kernel

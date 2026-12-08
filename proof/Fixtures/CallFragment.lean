@@ -1,28 +1,61 @@
 import Whitefoot
 import WhitefootProof.Static
-import Fixtures.OldFragment
 
 /-!
 # The old fragment as programs for chapter 9's judgments
 
 A provisional reading of a program the older model's parser reads as a
 `Prog` of part L6, so that `lake exe runs` judges the conformance cases of
-that fragment by chapter 9's judgments. It stands in for what parts L2 and
-L3 will give: the structural graph of a body by the construct table's
-Control cells, and a return expression's type, which it takes from the older
-model's `exprTy`. Every function of the fragment has value parameters only,
-one result and the row `pure`, and no statement accesses state a parameter
-supplies, so each body contributes nothing to its row. None of this is part
-of the model; it goes when parts L2 and L3 give bodies and types.
+that fragment by chapter 9's judgments. It stands in for chapter 9's view
+of a body, the structural graph by the construct table's Control cells, which
+part L2 gives its own rows as successors (`Rows.lean`) and not yet as a
+`BodyView`, and for a return expression's type, which part L3 gives no
+source and which this reading takes from the older model's `exprTy`. Every
+function of the fragment has value parameters only, one result and the row
+`pure`, and no statement accesses state a parameter supplies, so each body
+contributes nothing to its row. None of this is part
+of the model; it goes when a `BodyView` and types are read off part L2's
+derivation tree.
 -/
 
 namespace CallFragment
 
 open Kernel
 
+/-- The statement at a position of a body. -/
+def stmtAt : List Whitefoot.Stmt → Whitefoot.Pos → Option Whitefoot.Stmt
+  | ss, [i] => ss[i]?
+  | ss, i :: k :: rest =>
+    match ss[i]? with
+    | some (.if_ _ thn els _) =>
+      if k == 0 then stmtAt thn rest else if k == 1 then stmtAt els rest else none
+    | some (.loop _ _ body) => if k == 0 then stmtAt body rest else none
+    | _ => none
+  | _, [] => none
+
+/-- The block at a block position: the body at `[]`, an `if`'s blocks at its
+position followed by 0 and 1, a loop's body at its position followed by 0. -/
+def blockAt (body : List Whitefoot.Stmt) (b : Whitefoot.Pos) : Option (List Whitefoot.Stmt) :=
+  if b.isEmpty then some body
+  else
+    match b.getLast?, stmtAt body b.dropLast with
+    | some 0, some (.if_ _ thn _ _) => some thn
+    | some 1, some (.if_ _ _ els _) => some els
+    | some 0, some (.loop _ _ lb) => some lb
+    | _, _ => none
+
+/-- The innermost loop around `pos`, or the one with the label. -/
+def enclosingLoop (body : List Whitefoot.Stmt) (pos : Whitefoot.Pos) (label : Option String) :
+    Option Whitefoot.Pos :=
+  let ns := ((List.range pos.length).filter fun n => n % 2 == 1).reverse
+  (ns.map fun n => pos.take n).find? fun q =>
+    match stmtAt body q with
+    | some (.loop l _ _) => label.isNone || label == l
+    | _ => false
+
 /-- The statements of the block at `b`. -/
 def blockStmts (body : List Whitefoot.Stmt) (b : Whitefoot.Pos) : List Whitefoot.Stmt :=
-  (Fixture.blockAt body b).getD []
+  (blockAt body b).getD []
 
 /-- Where control goes: a statement, the body's normal exit or its return
 sink. -/
@@ -41,7 +74,7 @@ def blockEnd (body : List Whitefoot.Stmt) : Nat → Whitefoot.Pos → Target
     if b.isEmpty then .normalExit
     else
       let q := b.dropLast
-      match Fixture.stmtAt body q with
+      match stmtAt body q with
       | some (.loop _ _ _) => .stmt q
       | some (.if_ _ _ _ _) =>
         let i := q.getLast?.getD 0
@@ -70,11 +103,11 @@ def succTargets (body : List Whitefoot.Stmt) (pos : Whitefoot.Pos) : Whitefoot.S
   | .if_ _ _ _ _ => [enterBlock body (pos ++ [0]), enterBlock body (pos ++ [1])]
   | .loop _ _ _ => [enterBlock body (pos ++ [0])]
   | .brk l =>
-    (match Fixture.enclosingLoop body pos l with
+    (match enclosingLoop body pos l with
      | some q => [after body q]
      | none => [])
   | .cont l =>
-    (match Fixture.enclosingLoop body pos l with
+    (match enclosingLoop body pos l with
      | some q => [.stmt q]
      | none => [])
   | _ => [after body pos]
@@ -178,8 +211,8 @@ the program, and chapter 9 has no body to judge. -/
 def loopControlsResolve (p : Whitefoot.Program) (f : Whitefoot.FnDecl) : Bool :=
   (preorder p 100000 [] [] 0 f.body).all fun (pos, s, _) =>
     match s with
-    | .brk l => (Fixture.enclosingLoop f.body pos l).isSome
-    | .cont l => (Fixture.enclosingLoop f.body pos l).isSome
+    | .brk l => (enclosingLoop f.body pos l).isSome
+    | .cont l => (enclosingLoop f.body pos l).isSome
     | _ => true
 
 /-- Chapter 9's verdict on a program of the fragment: the first function a

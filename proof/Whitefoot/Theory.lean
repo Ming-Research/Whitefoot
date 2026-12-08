@@ -99,6 +99,11 @@ as well. -/
 def Sol.assign (s : Sol) (x : Atom) (r : Affine) : Sol :=
   { s with sub := (x, r) :: s.sub.map (fun t => (t.1, t.2.substAtom x r)) }
 
+/-- The valuation `v` of the atoms `atoms` is one the solution gives: it is
+what the solution writes them as, at some vector of the parameters. -/
+def Sol.gives (s : Sol) (atoms : List Atom) (v : Atom → Int) : Prop :=
+  ∃ t : Atom → Int, ∀ a ∈ atoms, v a = (s.apply (Affine.var a)).eval t
+
 /-- The parameters the solution writes the atoms `as` over. -/
 def Sol.params (s : Sol) (as : List Atom) : List Atom :=
   dedup (as.foldl (fun acc a => acc ++ (s.apply (Affine.var a)).atoms) [])

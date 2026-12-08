@@ -26,6 +26,10 @@ found every one at its target (runs 47799878682 and 47800313535); the other 59 a
 Of the 255 cases 32 have no entry. 29 cite no id the rule map splits and the draft's rules give their manifest verdict.
 Three owe an entry until the rows below move: the `release_map_reserve` cases.
 
+Item 479 then moved the two `renumbered` lines of `share1-neg-frozen-range-wrong-value` and
+`share1-neg-frozen-range-type-invariant`, whose target cited DER-1, a rule that rejects nothing, to the rows below with
+the target REL-6: the ledger has 284 entries, 146 of them `renumbered`, and those two cases owe an entry until they move.
+
 No case of the family uses `std::snapshot`, `capture_export` or a `held` clause, so the fourth class of the
 conclusion's section 6 (a retired capability) is empty here.
 
@@ -46,7 +50,8 @@ another verdict, and the permission a loop gets is not observable in a verdict.
 ## Ledger lines not yet reachable
 
 Each line is a ledger line that is correct once the block named reaches it, and the block moves it into
-`ledger/t7.jsonl`. Their sources are in `tests/conformance/next/cases/`.
+`ledger/t7.jsonl`. Their sources are in `tests/conformance/next/cases/`, but for the two `share1-` cases, which are
+manifest cases.
 
 | Case | Reached by |
 | --- | --- |
@@ -60,6 +65,8 @@ Each line is a ledger line that is correct once the block named reaches it, and 
 | `par3-neg-certificate-over-sorted-starts` | the same (C6, C9) |
 | `share-run-guard-deadline-through-a-cancel-watch-one-object` | the readable `fired` flag of a watch (part 3 of ONE-OBJECT.md; C10), which appendix B's `CancelWatch` lacks |
 | `cancel-guard-neg-disjunction-not-readiness-one-object` | the same flag (C10) |
+| `share1-neg-frozen-range-wrong-value` | the draft's rules citing REL-6 where a range relation's instance is not derived (C3, item 470), or a rule map row that sends RANGE-3's owed sites to REL-6: the active derivation cites RANGE-3, whose one row maps it to DER-1, a rule that rejects nothing |
+| `share1-neg-frozen-range-type-invariant` | the same (C3) |
 
 ```jsonl
 {"id":"share-pos-map-release-reserve","removed":true,"replaced_by":["share-pos-map-release-reserve-one-object"],"class":"tightened","why":"The old source is no longer a case of the redesigned language: it makes its map with `shared_map_new`. Its one-object form, share-pos-map-release-reserve-one-object, keeps the case's point. Outside the four accept-to-reject classes of conclusion section 6; the ground is the chapter 12 row of section 5 (atomic statements, one statement one shared object; #111, #477), the SHARE-1 and SHARE-2 rows of spec/next/rules/12.tsv (the map-making function joins the map semantics; one target) and the map as a placed value made by `map_new` in the one-object design (C10)."}
@@ -72,6 +79,8 @@ Each line is a ledger line that is correct once the block named reaches it, and 
 {"id":"par3-neg-certificate-over-sorted-starts","target":{"kind":"reject","rule":"PAR-3"},"rules":["PAR-3","PAR-1","PAR-2","OWN-7"],"class":"new-case","why":"The variant of par3-pos-certificate-over-ordered-runs whose requirement orders only the runs' starts: a run may reach into the next one, so two iterations may write one item and the certificate does not hold; PAR-3 rejects it at the certificate."}
 {"id":"share-run-guard-deadline-through-a-cancel-watch-one-object","target":{"kind":"run","exit":7},"rules":["SHARE-2","SHARE-3","PRE-2","HOST-2","WAIT-2","EXEC-7","WAIT-3"],"class":"new-case","why":"One-object form of share-run-guard-deadline-through-a-cancel-watch: the guard reads a cancellation flag through a watch without holding the cancellation state, which the stopped one-object branch's `CancelWatch.fired` field gives; the draft's appendix B has no such field, so the draft front end cannot judge it before the flag is part of the host record. The recommended rewrite of a guard that waits for a time: a spawned context waits for the deadline with sleep_until and fires a cancellation source, and the guard reads that source's flag through a watch's `fired` without holding the cancellation state [PRE-2, Rule map: PRE-2 -> PRE-2 (the host module record), HOST-2 (when a host call completes); WAIT-2 -> WAIT-2 (strands, joins and legal waits), EXEC-7 (a host outcome is an input)."}
 {"id":"cancel-guard-neg-disjunction-not-readiness-one-object","target":{"kind":"reject","rule":"REL-6"},"rules":["SHARE-2","REL-6","STATE-2","PRE-2"],"class":"new-case","why":"One-object form of cancel-guard-neg-disjunction-not-readiness: the guard reads a cancellation flag through a watch without holding the cancellation state, which the stopped one-object branch's `CancelWatch.fired` field gives; the draft's appendix B has no such field, so the draft front end cannot judge it before the flag is part of the host record. A fired cancellation makes bor(readiness, watch.fired) true while readiness is false. Rule map: FN-8 -> REL-6; PRE-2 -> PRE-2 (the host module record)."}
+{"id": "share1-neg-frozen-range-wrong-value", "target": {"kind": "reject", "rule": "REL-6"}, "rules": ["SHARE-1", "EXEC-2", "DER-1", "EFF-2", "REL-6"], "class": "renumbered", "why": "Only the cited rule ids change (conclusion section 6, the rule numbers a rejection cites change); the verdict is the manifest's and the draft rules reach it. Rule map: SHARE-1 -> SHARE-1 (the state, read-only share and frozen object), EXEC-2 (creation, share and end of handles are the machine's); EFF-2 -> EFF-2. The rejection the manifest cites as RANGE-3 is REL-6's: the range relation's instance is owed at the site its place's REL-3 row names and is not derived there. DER-1, the one derivation, rejects nothing."}
+{"id": "share1-neg-frozen-range-type-invariant", "target": {"kind": "reject", "rule": "REL-6"}, "rules": ["SHARE-1", "EXEC-2", "REL-3", "REL-6", "DER-1"], "class": "renumbered", "why": "Only the cited rule ids change (conclusion section 6, the rule numbers a rejection cites change); the verdict is the manifest's and the draft rules reach it. Rule map: SHARE-1 -> SHARE-1 (the state, read-only share and frozen object), EXEC-2 (creation, share and end of handles are the machine's); TYPE-11 -> REL-3, REL-6. The rejection the manifest cites as RANGE-3 is REL-6's: the range relation's instance is owed at the site its place's REL-3 row names and is not derived there. DER-1, the one derivation, rejects nothing."}
 ```
 
 The two `par3-` sources are the natural spelling and the overlapping variant of Snowghost's form 1 (commit `a3e80b9`

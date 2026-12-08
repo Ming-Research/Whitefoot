@@ -104,9 +104,9 @@ Whitefoot's extra merge preconditions:
    pull request states what changed and its selection ground, answered
    against the exact revision being merged. The specification's bytes are its
    identity, the released archives are immutable, and git is the history.
-6. When the merge changes the active specification, `spec/next/`, `proof/` or
-   the conformance cases, `proof.yml` passes on the exact revision being
-   merged.
+6. When the merge changes the active specification, `spec/next/`, `proof/`,
+   the conformance cases or `.github/check-spec-next.py`, whose overlay
+   `proof.yml` reads, `proof.yml` passes on the exact revision being merged.
 
 **Conformance evidence** is `tests/conformance` case source and manifest
 content, its runner and adapter, gate-integrity tests, and any collection or
@@ -299,11 +299,14 @@ program execution.
   map's runtime or its test (that test under AddressSanitizer and
   ThreadSanitizer, on the PR's head),
   `proof.yml` on every push to a PR that changes the specification, its draft
-  in `spec/next/`, `proof/`, the conformance cases, that workflow or its two
-  scripts (`.github/proof-check.sh`, `.github/proof-summary.pl`), drafts
-  included, and on such a push to `main` (both Lean models' sentence
-  coverage, their proofs, the draft model's theorem table, and each model's
-  run over the conformance cases in its fragment, on the PR's head),
+  in `spec/next/`, `proof/`, the conformance cases, the overlay's script
+  `.github/check-spec-next.py`, that workflow or its two scripts
+  (`.github/proof-check.sh`, `.github/proof-summary.pl`), drafts included,
+  and on such a push to `main` (both Lean models' sentence coverage, their
+  proofs, the draft model's theorem table, each model's run over the
+  conformance cases in its fragment, and the draft model's grammar data
+  against the draft's fences and its lexical, grammar and GIVE-1 judgment of
+  every case against the overlay, on the PR's head),
   the measurements `[ci.measure.<name>]` of `wf-agents.toml`
   (`compiler-compare`, `compare-firn`, `compute-placement`,
   `compute-regression`, `firn-build`, `firn-bytes`, `firn-check-time`,
