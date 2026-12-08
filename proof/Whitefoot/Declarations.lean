@@ -38,7 +38,7 @@ open Modules (genericBinders Program ModId FileId DeclView Site Rejection StmtW 
 width in bits. `lake exe theorems` checks each cell against TYPE-1's table. -/
 def primitiveTable : List (String × String × Option Nat) :=
   [("i8", "signed integer", some 8), ("i16", "signed integer", some 16), ("i32", "signed integer", some 32),
-   ("i64", "signed integer", some 64), ("u8", "unsigned integer", some 8), ("u16", "unsigned integer", some 16),
+   ("i64", "signed integer", some 46), ("u8", "unsigned integer", some 8), ("u16", "unsigned integer", some 16),
    ("u32", "unsigned integer", some 32), ("u64", "unsigned integer", some 64), ("f32", "float", some 32),
    ("f64", "float", some 64), ("unit", "unit", none)]
 

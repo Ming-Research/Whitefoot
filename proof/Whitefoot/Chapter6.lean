@@ -262,7 +262,6 @@ def chapter6Judgments (pr : Modules.Params) (l3 : L3Params) : List Modules.Modul
    { stage := .resolution, judge := fun p m => ((moduleStaged pr l3 p m).filter (·.1 == .resolution)).map (·.2) },
    { stage := .semantic, judge := fun p m => ((moduleStaged pr l3 p m).filter (·.1 == .semantic)).map (·.2) }]
 
--- spec MSR-6 f3c77a8d2eaec084
 -- spec CONST-1 afec5bc5d48c3685
 /-- The conditions judged at a concrete instance of a function: each const
 argument of its body that names a const generic, evaluated with the

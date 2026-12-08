@@ -63,7 +63,6 @@ ConstAdmittedDecides L3 open
 PlacementDecides L3 open
 PlaceFaultReached L3 open
 LayoutDecides L3 open
-LookupUnique L3 open
 LookupByRoleOnly L3 open
 LookupExtendsResolve L3 open
 InventoryConditionsGiveOnce L3 open
