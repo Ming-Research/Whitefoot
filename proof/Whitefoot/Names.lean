@@ -363,82 +363,53 @@ structure LocalDecl where
   site : Site
   deriving Repr, Inhabited
 
-/-- The class of a generic-list parameter of each kind. -/
-def genericClass (kind : String) : DeclClass :=
-  if kind == "const" then .constGeneric else if kind == "fn" then .fnParam else .genericType
-
-def genericSort (c : DeclClass) : DeclSort :=
-  match c with
-  | .constGeneric => .constParam
+/-- The class of a local name's declaring construct [TYPE-6]. -/
+def localClass : Modules.LocalSort → DeclClass
+  | .typeParam => .genericType
+  | .constParam => .constGeneric
   | .fnParam => .fnParam
-  | _ => .typeParam
+  | .label => .label
+  | _ => .value
+
+/-- The sort of a local name's declaring construct. -/
+def localSort : Modules.LocalSort → DeclSort
+  | .typeParam => .typeParam
+  | .constParam => .constParam
+  | .fnParam => .fnParam
+  | .sigParam => .sigParam
+  | .param => .param
+  | .result => .result
+  | .contractDef => .contractDef
+  | .binding => .localBinding
+  | .armBinder => .armBinder
+  | .loopBinder => .loopBinder
+  | .label => .label
 
 -- spec TYPE-6 2f3a20a34c97cd47
 -- spec TYPE-6 5dec13dfc54bfa4b
-/-- The declarations of a function's header: its generic list, a group
-introduction's binders taking the classes of its interface's header
-parameters (`groupClasses`); the parameters of each function parameter's
-signature, as declarations of that signature; its parameters; and its
-result binders, result reservations in one scope with the parameters. -/
-def headerLocals (groupClasses : Generic → List DeclClass) (d : DeclView) : List LocalDecl :=
-  let one (name : String) (c : DeclClass) : LocalDecl :=
-    { name, cls := c, sort := genericSort c, scope := .header, region := .generic, point := none, site := d.site }
-  let gs := d.header.generics.flatMap fun g =>
-    if g.kind == "interface" then
-      (indexed g.binders).map fun (k, b) => one b ((groupClasses g)[k]?.getD .genericType)
-    else [one g.name (genericClass g.kind)]
-  let sigs := (indexed d.header.generics).flatMap fun (k, g) =>
-    match g.fnSig with
-    | some s => s.params.map fun x =>
-        { name := x.name, cls := .value, sort := .sigParam, scope := .sig k, region := .ownSig, point := none,
-          site := d.site : LocalDecl }
-    | none => []
-  let ps := d.header.params.map fun x =>
-    { name := x.name, cls := .value, sort := .param, scope := .header, region := .body, point := none,
-      site := d.site : LocalDecl }
-  let rs := d.header.results.map fun x =>
-    { name := x.name, cls := .value, sort := .result, scope := .header, region := .postconditions, point := none,
-      site := d.site : LocalDecl }
-  gs ++ sigs ++ ps ++ rs
-
-/-- The field binders of an arm or a destructuring, each with its field and
-the binders before it. -/
-def fieldBinders (bs : List (String × String)) (sort : DeclSort) (scope : ScopeKey) (region : Region)
-    (i : Nat) (site : Site) : List LocalDecl :=
-  (indexed bs).map fun (k, (fld, b)) =>
-    { name := b, cls := .value, sort, scope, region, point := some i,
-      field := some (fld, (bs.take k).map (·.2)), site : LocalDecl }
-
-/-- The declarations a function's body makes, in written order: binders,
-binder lists, destructurings, counted-loop binders, labels and arm field
-binders, each in the scope and region its sort gives. -/
-def bodyLocals (stmts : List StmtW) : List LocalDecl :=
-  (indexed stmts).flatMap fun (i, s) =>
-    let binding (x : String) : LocalDecl :=
-      { name := x, cls := .value, sort := .localBinding, scope := .block s.scope,
-        region := DeclSort.region .localBinding i s.scope 0, point := some i, site := s.site : LocalDecl }
-    let labelOf (l : Option String) (inner : Nat) : List LocalDecl :=
-      match l with
-      | some x => [{ name := x, cls := .label, sort := .label, scope := .loopHeader i,
-                     region := DeclSort.region .label i s.scope inner, point := some i, site := s.site : LocalDecl }]
-      | none => []
-    match s.kind with
-    | .letE x _ | .letProp x _ | .letValue x _ => [binding x]
-    | .letList xs _ => xs.map binding
-    | .letDestr _ _ bs _ _ _ =>
-      fieldBinders bs .localBinding (.block s.scope) (DeclSort.region .localBinding i s.scope 0) i s.site
-    | .forLoop l x _ _ inner =>
-      { name := x, cls := .value, sort := .loopBinder, scope := .loopHeader i,
-        region := DeclSort.region .loopBinder i s.scope inner, point := some i, site := s.site : LocalDecl } ::
-        labelOf l inner
-    | .loop l inner => labelOf l inner
-    | .matchS _ arms => arms.flatMap fun a =>
-      match a.head with
-      | .variant _ bs _ =>
-        fieldBinders bs .armBinder (.block (s.scope ++ [a.inner])) (DeclSort.region .armBinder i s.scope a.inner)
-          i a.site
-      | _ => []
-    | _ => []
+/-- A local name as TYPE-6's declaration, in the scope and region its sort
+gives. In a header: its generic list, a group introduction's binders taking
+the class of the parameter each is written for; the parameters of each
+function parameter's signature, as declarations of that signature; and its
+parameters, result binders and contract definitions, the result binders
+result reservations, all in one scope. In a body: binders, binder lists and
+destructurings in their block, an arm's field binders in the arm's block,
+and a counted loop's binder and a loop's label in the loop's header. -/
+def Modules.LocalName.decl (l : Modules.LocalName) : LocalDecl :=
+  let sort := localSort l.sort
+  let base : LocalDecl :=
+    { name := l.name, cls := localClass l.sort, sort, scope := .header, region := DeclSort.region sort 0 [] 0,
+      point := none, field := l.field, site := l.site }
+  match l.pos with
+  | .header => base
+  | .sig k => { base with scope := .sig k }
+  | .stmt i sc inner =>
+    { base with
+      scope := match l.sort with
+        | .armBinder => .block (sc ++ [inner])
+        | .loopBinder | .label => .loopHeader i
+        | _ => .block sc,
+      region := DeclSort.region sort i sc inner, point := some i }
 
 /-! ## The program's declarations at module level -/
 
@@ -459,10 +430,6 @@ def targetClasses (pr : Modules.Params) (l3 : L3Params) : Target → List DeclCl
   | .prelude n _ => prelClasses pr l3 n
   | .module _ => []
 
-/-- The classes of an interface's header parameters, in order. -/
-def headerClasses (d : DeclView) : List DeclClass :=
-  d.header.generics.map (genericClass ·.kind)
-
 /-- The interface a group introduction names, read in its record. -/
 def groupInterface (pr : Modules.Params) (p : Program) (m : ModId) (f : FileId) (g : Generic) :
     Option DeclView :=
@@ -474,8 +441,8 @@ def groupInterface (pr : Modules.Params) (p : Program) (m : ModId) (f : FileId) 
   | none => none
 
 /-- Every declaration a top-level declaration writes below its own name. -/
-def localsOf (pr : Modules.Params) (p : Program) (m : ModId) (f : FileId) (d : DeclView) : List LocalDecl :=
-  headerLocals (fun g => ((groupInterface pr p m f g).map headerClasses).getD []) d ++ bodyLocals d.stmts
+def localsOf (d : DeclView) : List LocalDecl :=
+  d.localDecls.map Modules.LocalName.decl
 
 /-! ## The inventory stage: conditions 1 to 5 -/
 
@@ -656,7 +623,7 @@ def type6Inventory (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModI
   let decls := inv.map (·.2)
   let tops := (indexed decls).filterMap fun (k, d) => topCondition pr l3 (decls.take k) d
   let owned := inv.flatMap fun (f, d) =>
-    let ls := localsOf pr p m f d
+    let ls := localsOf d
     ownerConditions l3 d ++ (indexed ls).filterMap fun (k, l) => localCondition pr l3 d.stmts decls ls k l
   tops ++ owned
 
@@ -755,7 +722,7 @@ structure Scope where
 
 def Scope.of (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId) (f : FileId) (d : DeclView) :
     Scope :=
-  { pr, l3, p, m, f, d, locals := localsOf pr p m f d }
+  { pr, l3, p, m, f, d, locals := localsOf d }
 
 /-- The L13 domains a name domain reads at module level. -/
 def NameDomain.moduleDomains : NameDomain → List Domain

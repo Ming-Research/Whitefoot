@@ -1537,6 +1537,82 @@ def floatConst : Program :=
 #guard runProbe floatConst == .accept
 #guard !({ id := "float-const", kind := .accept, program := some floatConst, inManifest := false } : Probe).agrees
 
+/-! ## MOD-4: an alias beside a local name
+
+An alias collides with a local declaration that would shadow it [MOD-4], and
+a local shadows only a competing declaration: one of its spelling and
+domain [TYPE-6]. Each program below aliases `std::process::exit_status`, a
+function, and, where it says so, `std::time::limit`, a named const, beside
+one local name of the alias's spelling. -/
+
+def timeFile : FileId := (Reader.stdDir ++ ["time"], "module.wfm")
+
+/-- `std::time`'s interface with one public named const, `limit`. -/
+def timeInterface : RecordView :=
+  { items := [.decl { kind := .constDecl, name := "limit", isPublic := true, constTy := tyP "u64",
+                       cvalue := [.num 4 "u64"], site := ⟨timeFile, 0, 0⟩ }] }
+
+/-- The aliases of `ExitStatus` and `exit_status`, `alias limit =
+std::time::limit;` when `limit` holds, the declarations `ds`, and `main` with
+the statements `body` before its return. -/
+def aliasBeside (limit : Bool) (ds : List ItemView) (body : List StmtW := []) : Program :=
+  bundleProgram constructedFile
+    { items := caseAliases (cat 0 1) (cat 1 2) ++
+        (if limit then [.aliasItem { name := "limit", upper := false, path := stdP ["time", "limit"], site := cat 3 4 }]
+         else []) ++
+        ds ++ [.decl (mainView (body ++ [exitWith "0" (cat 60 90)]) (cat 50 59))] }
+    [(timeFile, timeInterface)]
+
+/-- A function `name` with the header `header` whose body returns `unit`. -/
+def unitFn (name : String) (header : Sig) : ItemView :=
+  .decl (fnView name { header with results := header.results ++ (if header.results.isEmpty then
+      [{ name := "r", ty := tyP "unit" }] else []), row := [.lit "pure"] }
+    [stmt (.ret [.atom (lit "unit" "" (cat 30 34))]) (cat 25 35)] (cat 20 24))
+
+/-- Whether MOD-4 rejects a program because a local declaration would shadow
+an alias. -/
+def localShadowsAlias (p : Program) : Bool :=
+  match runProbe p with
+  | .reject r => r.rule == "MOD-4" && r.payload.contains "a local declaration would shadow the alias"
+  | _ => false
+
+-- A function's alias beside a local value of its spelling: a callable and a
+-- value do not compete.
+#guard runProbe (aliasBeside false []
+  [stmt (.letE "exit_status" (.atom (lit "0" "u8" (cat 40 45)))) (cat 36 46)]) == .accept
+-- A named const's alias beside a generic list's function parameter of its
+-- spelling: a value and a callable.
+#guard runProbe (aliasBeside true [unitFn "apply" { generics := [{ name := "limit", kind := "fn" }] }]) == .accept
+-- A named const's alias beside a result binder of its spelling: a result
+-- binder is a reservation, which shadows nothing.
+#guard runProbe (aliasBeside true
+  [.decl (fnView "give" { results := [{ name := "limit", ty := tyP "u64" }], row := [.lit "pure"] }
+    [stmt (.ret [.atom (lit "1" "u64" (cat 30 35))]) (cat 25 36)] (cat 20 24))]) == .accept
+-- A named const's alias beside a local binding, a contract definition or a
+-- group introduction's const binder of its spelling: each is a value.
+#guard localShadowsAlias (aliasBeside true []
+  [stmt (.letE "limit" (.atom (lit "1" "u64" (cat 40 45)))) (cat 36 46)])
+#guard localShadowsAlias (aliasBeside true
+  [unitFn "check" { params := [{ name := "value", ty := tyP "u64" }], clauses := [.define "limit" [.lit "10_u64"]] }])
+#guard localShadowsAlias (aliasBeside true
+  [.decl { kind := .interface, name := "G", header := { generics := [{ name := "n", kind := "const", ty := tyP "u64" }] },
+           site := cat 10 19 },
+   unitFn "apply" { generics := [{ name := "G", kind := "interface", group := some (here "G"), binders := ["limit"] }] }])
+
+/-- A function whose generic list has a function parameter `pick` with the
+signature `fn pick(item: u64) -> r: u64`. -/
+def sigParamDecl : DeclView :=
+  fnView "apply"
+    { generics := [{ name := "pick", kind := "fn",
+                     fnSig := some { params := [{ name := "item", ty := tyP "u64" }],
+                                     results := [{ name := "r", ty := tyP "u64" }] } }],
+      results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] } [] (cat 20 24)
+
+-- A parameter of a function parameter's signature is a local name of the
+-- declaration for TYPE-6 and for MOD-4 alike.
+#guard ({ items := [.decl sigParamDecl] } : RecordView).locals.contains ("item", .value) &&
+  (Kernel.localsOf sigParamDecl).any (·.name == "item")
+
 -- The two forms of a type agree: a type read back from its prefix order is
 -- the type, primitives, prelude and program nominals, parameters and const
 -- arguments included.

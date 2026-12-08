@@ -15,8 +15,8 @@ written (part L3): each declaration's capability modifier and `opaque`, its
 written types and generic list, an interface's members, a binding's
 entries, a const's written value, and a function body's statements. Each
 fact is held once: the tokens MOD-15 compares are rendered from the written
-types (`TyW.toks`), and the local spellings MOD-4 reads are those the
-statements declare (`RecordView.locals`).
+types (`TyW.toks`), and the local names TYPE-6 and MOD-4 read are written by
+one walk (`DeclView.localDecls`).
 
 Sites are positions in the bound unit (DIAG-1, part L14): a record and a byte
 span in it. Which rejection a check reports among several is DIAG-4's choice
@@ -571,23 +571,121 @@ structure DeclView where
   site : Site
   deriving Repr, BEq, DecidableEq, Inhabited
 
-/-- The spellings a statement declares: its binders. -/
-def StmtW.binders (s : StmtW) : List String :=
-  match s.kind with
-  | .letE x _ | .letProp x _ | .letValue x _ => [x]
-  | .letList xs _ => xs
-  | .letDestr _ _ bs _ _ _ => bs.map (·.2)
-  | .forLoop _ x _ _ _ => [x]
-  | .matchS _ arms => arms.flatMap (fun a =>
-    match a.head with
-    | .variant _ bs _ => bs.map (·.2)
-    | _ => [])
-  | _ => []
+/-- The construct that declares a local name below a declaration's own name,
+by TYPE-6's sorts: a generic list's type, const or function parameter, a
+parameter of a function parameter's signature, a parameter, a result binder,
+a contract definition, a local binding of any statement form (a binder, a
+binder list's binder or a destructuring's binder), an arm's field binder, a
+counted loop's binder and a loop's label. A group introduction's binder takes
+the sort of the parameter it is written for. -/
+inductive LocalSort where
+  | typeParam
+  | constParam
+  | fnParam
+  | sigParam
+  | param
+  | result
+  | contractDef
+  | binding
+  | armBinder
+  | loopBinder
+  | label
+  deriving Repr, BEq, DecidableEq, Inhabited
 
-/-- The spellings a declaration declares below its own name: its generic
-binders, its parameters and every binder its body declares. -/
-def DeclView.localNames (d : DeclView) : List String :=
-  genericBinders d.header.generics ++ d.header.params.map (·.name) ++ d.stmts.flatMap StmtW.binders
+/-- Where a local name is declared: the declaration's header, its contract
+included; the signature of the `k`-th entry of its generic list, its contract
+included; or statement `i` of its body, in block `scope`, an arm's or a
+loop's names belonging to its block `inner`. -/
+inductive LocalPos where
+  | header
+  | sig (k : Nat)
+  | stmt (i : Nat) (scope : List Nat) (inner : Nat)
+  deriving Repr, BEq, DecidableEq, Inhabited
+
+/-- A local name a declaration declares below its own name [TYPE-6]: its
+spelling, the domain it is looked up and competes in (none for a label,
+which no domain of this part holds), the construct that declares it, where,
+for a destructuring's or an arm's binder its field and the binders before it,
+and its site. -/
+structure LocalName where
+  name : String
+  domain : Option Domain
+  sort : LocalSort
+  pos : LocalPos
+  field : Option (String × List String) := none
+  site : Site
+  deriving Repr, BEq, DecidableEq, Inhabited
+
+/-- Whether a spelling is a TYPEID, which starts with an uppercase letter
+[GRAM-1]. -/
+def isTypeId (s : String) : Bool :=
+  match s.toList.head? with
+  | some c => c.isUpper
+  | none => false
+
+/-- The sort and domain of a group introduction's binder. The binder is
+written for one header parameter of the interface: a type binder for a type
+parameter and a const binder for a const parameter [FN-3], and a type
+parameter is a TYPEID and a const parameter an IDENT [GRAM-2], so its
+spelling gives which. -/
+def groupBinder (b : String) : LocalSort × Domain :=
+  if isTypeId b then (.typeParam, .typeName) else (.constParam, .value)
+
+/-- The name a contract clause defines, if it is a definition. -/
+def Clause.defined : Clause → Option String
+  | .define n _ => some n
+  | _ => none
+
+/-- Every local name a declaration declares below its own name, in written
+order: its generic list, a group introduction's binders included; the
+parameters and contract definitions of each function parameter's signature;
+its parameters, its result binders and its contract's definitions; and the
+binders, binder lists, destructurings, counted-loop binders, labels and arm
+field binders of its body. This is the one statement of which construct
+declares which name: TYPE-6's locals (part L3) and the local names MOD-4
+reads (`RecordView.locals`) are both built from it. -/
+def DeclView.localDecls (d : DeclView) : List LocalName :=
+  let numbered {α : Type} (l : List α) : List (Nat × α) := (List.range l.length).zip l
+  let hdr (name : String) (domain : Domain) (sort : LocalSort) : LocalName :=
+    { name, domain := some domain, sort, pos := .header, site := d.site }
+  let gens := d.header.generics.flatMap fun g =>
+    if g.kind == "interface" then g.binders.map fun b => hdr b (groupBinder b).2 (groupBinder b).1
+    else if g.kind == "const" then [hdr g.name .value .constParam]
+    else if g.kind == "fn" then [hdr g.name .callable .fnParam]
+    else [hdr g.name .typeName .typeParam]
+  let sigs := (numbered d.header.generics).flatMap fun (k, g) =>
+    match g.fnSig with
+    | some s =>
+      let one (name : String) (sort : LocalSort) : LocalName :=
+        { name, domain := some .value, sort, pos := .sig k, site := d.site }
+      s.params.map (one ·.name .sigParam) ++ (s.clauses.filterMap Clause.defined).map (one · .contractDef)
+    | none => []
+  let ps := d.header.params.map fun x => hdr x.name .value .param
+  let rs := d.header.results.map fun x => hdr x.name .value .result
+  let defs := (d.header.clauses.filterMap Clause.defined).map fun n => hdr n .value .contractDef
+  let body := (numbered d.stmts).flatMap fun (i, s) =>
+    let one (x : String) (sort : LocalSort) (inner : Nat) : LocalName :=
+      { name := x, domain := some .value, sort, pos := .stmt i s.scope inner, site := s.site }
+    let fields (bs : List (String × String)) (sort : LocalSort) (inner : Nat) (site : Site) : List LocalName :=
+      (numbered bs).map fun (k, (fld, b)) =>
+        { name := b, domain := some .value, sort, pos := .stmt i s.scope inner,
+          field := some (fld, (bs.take k).map (·.2)), site }
+    let labelOf (l : Option String) (inner : Nat) : List LocalName :=
+      match l with
+      | some x => [{ name := x, domain := none, sort := .label, pos := .stmt i s.scope inner, site := s.site }]
+      | none => []
+    match s.kind with
+    | .letE x _ | .letProp x _ | .letValue x _ => [one x .binding 0]
+    | .letList xs _ => xs.map (one · .binding 0)
+    | .letDestr _ _ bs _ _ _ => fields bs .binding 0 s.site
+    | .forLoop l x _ _ inner => one x .loopBinder inner :: labelOf l inner
+    | .loop l inner => labelOf l inner
+    | .matchS _ arms => arms.flatMap fun a =>
+      match a.head with
+      | .variant _ bs _ => fields bs .armBinder a.inner a.site
+      | _ => []
+    | _ => []
+  gens ++ sigs ++ ps ++ rs ++ defs ++ body
 
 /-- An alias: its IDENT or TYPEID, whether that is a TYPEID, and its path. -/
 structure AliasView where
@@ -637,13 +735,15 @@ structure RecordView where
   frontiers : List Frontier := []
   deriving Repr, BEq, DecidableEq, Inhabited
 
-/-- The spellings of the record's local declarations that would shadow a
-name of the record's scope: those its declarations declare below their own
-names [TYPE-6]. -/
-def RecordView.locals (r : RecordView) : List String :=
+/-- The local declarations of the record's declarations that may shadow a
+name of the record's scope, each with its domain: every local name but a
+result binder, a result reservation that shadows nothing, and a label, which
+no domain of this part holds [TYPE-6]. -/
+def RecordView.locals (r : RecordView) : List (String × Domain) :=
   (r.items.filterMap fun
     | .decl d => some d
-    | _ => none).flatMap DeclView.localNames
+    | _ => none).flatMap fun d =>
+      d.localDecls.filterMap fun l => if l.sort == .result then none else l.domain.map (l.name, ·)
 
 /-- Which program the build checks: a source bundle, its records in order
 [PROG-2], or the module program whose graph record is in a directory

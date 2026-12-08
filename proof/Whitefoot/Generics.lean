@@ -238,7 +238,7 @@ def concreteArg (s : String) : Bool :=
 bound's and group use's lookup; a group introduction writes one fresh binder
 for each of its interface's header parameters, none a literal or a concrete
 type, and declares those binders and one function parameter per member,
-whose identities are hygienic (`headerLocals`); an interface's members have
+whose identities are hygienic (`DeclView.localDecls`); an interface's members have
 distinct names. -/
 def groupFaults (sc : Scope) (d : DeclView) : List Staged :=
   let gens := d.header.generics.flatMap fun g =>
