@@ -3620,7 +3620,7 @@ fn no_run_holds_a_member_and_the_earlier_member_its_obligations_rest_on() {
     let source = format!(
         "{READ_AT}
 {STUCK_UNLESS_BELOW_TEN}
-fn other(w: u64) -> result: u64 pure {{
+fn pass_on(w: u64) -> result: u64 pure {{
   return w;
 }}
 
@@ -3636,7 +3636,7 @@ fn apart(v: &[u64], n: u64, w: u64) -> result: u64 reads(v) contract {{
   requires v^.len == 10_u64;
 }} {{
   let m = check(n: n);
-  let z = other(w: w);
+  let z = pass_on(w: w);
   let x = read_at(v: v, n: n);
   return x;
 }}
@@ -3682,6 +3682,9 @@ fn two_stamps(v: &[u64], n: u64) -> result: unit writes(v) contract {{
     );
     let table = permission_of(source.as_bytes());
     let held = runs_holding(&table, "two_stamps", &["check", "stamp"]);
+    if std::env::var_os("WF_PROBE_839").is_none() {
+        panic!("probe: {:#?}", function_table(&table, "two_stamps"));
+    }
     assert!(
         held.iter().all(|run| run.matches("stamp").count() < 2),
         "{held:?}\n{:?}",
@@ -3710,6 +3713,9 @@ fn after_guard(v: &[u64], n: u64) -> result: u64 reads(v) contract {{
     );
     let table = permission_of(source.as_bytes());
     let held = runs_holding(&table, "after_guard", &["read_at"]);
+    if std::env::var_os("WF_PROBE_839").is_none() {
+        panic!("probe: {:#?}", function_table(&table, "after_guard"));
+    }
     assert!(
         held.is_empty(),
         "{held:?}\n{:?}",
