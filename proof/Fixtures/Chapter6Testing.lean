@@ -469,4 +469,36 @@ def throughTwo (xTy tTy : String) : Program :=
   | some r => r.rule == "CONST-2" && r.site == ⟨dataIface, 10, 30⟩ && r.payload.head? == some "const item"
   | none => false
 
+/-! ## CONST-1: a named const read at its value, round 2
+
+CONST-1 (spec/next/kernel-spec.md:1074-1084): a term below zero leaves u64's
+range (condition 4); the rejection's payload is the condition, the
+spelling, and for a value the value and the range it leaves. CONST-2 (line
+1096): a const on a dependency cycle defines no value and is refused. -/
+
+-- A named const below zero inside an operation is still a term whose value
+-- leaves u64's range, though `neg + 2` would be 1 [CONST-1 line 1082].
+#guard rejectsBy (namedArg [constNamed "neg" "i64" [.num (-1) "i64"] 10] "i64"
+  { left := .name "neg", op := some ("+", "", .num 2) }) "CONST-1"
+
+-- Two consts that name each other have no value: CONST-2 refuses the cycle,
+-- and the argument `a + 1` that reads one is not CONST-1's [CONST-2 line 1096].
+#guard rejectsBy (namedArg [constNamed "a" "u64" [.ident "b"] 10, constNamed "b" "u64" [.ident "a"] 30] "u64"
+  { left := .name "a", op := some ("+", "", .num 1) }) "CONST-2"
+
+-- `const b: u8 = 200_u8;` and `h::<b + 100>()` for a `u8` parameter: 300 is
+-- outside u8's range, condition 4, and the payload carries the argument's
+-- spelling `b + 100` and the value 300 [CONST-1 line 1084].
+#guard match runProbe (namedArg [constNamed "b" "u8" [.num 200 "u8"] 10] "u8"
+    { left := .name "b", op := some ("+", "", .num 100) }) with
+  | .reject r => r.rule == "CONST-1" && r.payload.head? == some "condition 4" &&
+      r.payload.contains "b + 100" && r.payload.contains "300"
+  | _ => false
+
+-- The payload of a value outside P's range also names the range it leaves,
+-- P's `u8` [CONST-1 line 1084].
+#guard match runProbe (constArg [] "u8" (cTerm (.num 256))) with
+  | .reject r => r.rule == "CONST-1" && r.payload.any (fun s => (s.splitOn "u8").length > 1)
+  | _ => false
+
 end Kernel.Modules.Fixtures.Chapter6Testing
