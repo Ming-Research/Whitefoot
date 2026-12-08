@@ -166,8 +166,9 @@ def u64v (n : Nat) : Held := .owned (.int 64 false n)
 
 /-! ## A host call in a loop that writes through `buf[lo..hi]`
 
-`main(buf)` holds a range reference to the four elements of `s` in `buf`,
-`lo` and `hi` its endpoints. Node 1 calls the host function `fill`, whose row
+`main(buf)` holds a range reference to the four elements of `s` in `buf`'s
+entry target (`entryName`), through which a path rooted at the parameter
+selects, as the invocation would pass it; `lo` and `hi` are its endpoints. Node 1 calls the host function `fill`, whose row
 writes its argument, on `buf[lo..hi]`; node 2 advances `lo` and `hi` by two
 and goes back to node 1 while `lo` is below 4; node 3 exits with `s[3]`. The
 host writes 10 and 11 at its first call and 12 and 13 at its second. -/
@@ -178,7 +179,7 @@ def elemsOf (a : ActId) : List Place := [0, 1, 2, 3].map fun k => (v a "s").belo
 /-- Node 1's row: the places of `buf[lo..hi]`, from the referent and the
 endpoints it reads at this step. -/
 def fillRow (a : ActId) : Row Pt :=
-  .read (v a "buf") fun hb =>
+  .read (v a (entryName "buf")) fun hb =>
     match hb with
     | .range _ es =>
       .read (v a "lo") fun hl => .read (v a "hi") fun hh =>
@@ -187,7 +188,7 @@ def fillRow (a : ActId) : Row Pt :=
 
 def loopCode : Rows := Rows.ofFns [[
   fun a => .write (v a "s") (.owned (Owned.agg false 0 (Parts.ofList (List.replicate 4 (some (u8 0))))))
-    (.write (v a "buf") (.range (v a "s") (elemsOf a))
+    (.write (v a (entryName "buf")) (.range (v a "s") (elemsOf a))
       (.write (v a "lo") (u64v 0) (.write (v a "hi") (u64v 2) (.finish (.goto (0, 1)))))),
   fillRow,
   fun a => .read (v a "lo") fun hl => .read (v a "hi") fun hh =>
@@ -268,11 +269,11 @@ theorem fill_subst :
 /-- The places of `buf[lo..hi]` are the referent's elements from `lo` up to
 `hi` at the step. -/
 theorem places_range (val : Valuation) (st : Store) (act : ActId) (b : Place) (es : List Place)
-    (h : st.get? (v act "buf") = some (.range b es)) :
+    (h : st.get? (v act (entryName "buf")) = some (.range b es)) :
     (overlapAt []).places val st act ⟨.refParam "buf", [.range "lo" "hi"]⟩ =
       (es.drop (val (nameIx "lo"))).take (val (nameIx "hi") - val (nameIx "lo")) := by
   have hr : rootSel st act (.refParam "buf") = some (.elems b es) := by
-    have h' : st.root? (.binding act "buf") = some (.range b es) := h
+    have h' : st.root? (.binding act (entryName "buf")) = some (.range b es) := h
     simp only [rootSel, h']
   have e : (overlapAt []).places val st act ⟨.refParam "buf", [.range "lo" "hi"]⟩ =
       (((rootSel st act (.refParam "buf")).bind fun sel =>
@@ -283,7 +284,7 @@ theorem places_range (val : Valuation) (st : Store) (act : ActId) (b : Place) (e
 
 /-- Node 1's host call writes the places of `buf[lo..hi]` at its step. -/
 theorem fill_realized {m : Machine Pt} {fr : Frame Pt} {b : Place} {es : List Place} {hl hh : Held}
-    (hgb : m.store.get? (v fr.act "buf") = some (.range b es))
+    (hgb : m.store.get? (v fr.act (entryName "buf")) = some (.range b es))
     (hgl : m.store.get? (v fr.act "lo") = some hl) (hgh : m.store.get? (v fr.act "hi") = some hh) :
     CallControlRealized progL (realL.placesAt m fr "main" 1) fr.act (.call fillSite 1) []
       (.host "fill" [] false (v fr.act "r") ((es.drop (natOf hl)).take (natOf hh - natOf hl)) (0, 2)) := by
@@ -347,13 +348,14 @@ example : RealizesCalls loopCode envL progL realL := by
 
 /-! ## An update call through a reference parameter [OP-12]
 
-`main` holds `x`, whose fields are `value` and `count`, and calls `upd(p: &x)`;
+`main` holds `x`, whose fields are `value` and `count`, and calls `upd(p: &x)`,
+which binds `p` and its entry target (`entryName`) to `x`'s place;
 `upd`'s node 0 is the update `p^.count = g()`, which contributes the write of
 `p.count`; `g` returns 7; `main` exits with `x.count`. -/
 
 /-- The update's row: the place of `p^.count` from the referent it reads. -/
 def updRow (a : ActId) : Row Pt :=
-  .read (v a "p") fun h =>
+  .read (v a (entryName "p")) fun h =>
     match h with
     | .ref q => .finish (.call (2, 0) [] [q.below [nameIx "count"]] (1, 1))
     | _ => .outside "p holds no reference"
@@ -361,10 +363,10 @@ def updRow (a : ActId) : Row Pt :=
 def updCode : Rows := Rows.ofFns [
   [ fun a => .write (v a "x") (.owned (Owned.agg false 0 (Parts.ofList [some (u8 0), some (u8 0)])))
       (.finish (.goto (0, 1))),
-    fun a => .finish (.call (1, 0) [("p", .ref (v a "x"))] [] (0, 2)),
+    fun a => .finish (.call (1, 0) [("p", .ref (v a "x")), (entryName "p", .ref (v a "x"))] [] (0, 2)),
     fun a => exitWith ((v a "x").below [nameIx "count"]) ],
   [ updRow, fun _ => .finish (.ret []) ],
-  [ fun _ => .finish (.ret [.owned (u8 7)]) ]
+  [ fun _ => .finish (.ret [u8 7]) ]
 ]
 
 def updSite : CallSite := { callee := "upd", args := [.ref [loc "x"]] }
@@ -403,10 +405,10 @@ theorem fnU_g : progU.fn? "g" = some gU := by
 
 /-- The places of `p^.count` are the `count` field of `p`'s referent. -/
 theorem places_field (val : Valuation) (st : Store) (act : ActId) (q : Place)
-    (h : st.get? (v act "p") = some (.ref q)) :
+    (h : st.get? (v act (entryName "p")) = some (.ref q)) :
     (overlapAt []).places val st act ⟨.refParam "p", [.field "count"]⟩ = [q.below [nameIx "count"]] := by
   have hr : rootSel st act (.refParam "p") = some (.one q) := by
-    have h' : st.root? (.binding act "p") = some (.ref q) := h
+    have h' : st.root? (.binding act (entryName "p")) = some (.ref q) := h
     simp only [rootSel, h']
   have e : (overlapAt []).places val st act ⟨.refParam "p", [.field "count"]⟩ =
       (((rootSel st act (.refParam "p")).bind fun sel =>
@@ -429,11 +431,11 @@ theorem resultsTo_one {places : CodePath → List Place} {act : ActId} {t : Code
 /-- The update's call sends its result to the place of `p^.count` at its
 step. -/
 theorem upd_realized {m : Machine Pt} {fr : Frame Pt} {q : Place}
-    (hg : m.store.get? (v fr.act "p") = some (.ref q)) :
+    (hg : m.store.get? (v fr.act (entryName "p")) = some (.ref q)) :
     CallControlRealized progU (realU.placesAt m fr "upd" 0) fr.act (.call gSite 1) [countOfP]
       (.call (2, 0) [] [q.below [nameIx "count"]] (1, 1)) := by
   show ResultsTo (realU.placesAt m fr "upd" 0) fr.act [countOfP] [q.below [nameIx "count"]] ∧
-    RefArgsRealized (realU.placesAt m fr "upd" 0) gSite (([] : List (String × Held)).map (·.2))
+    RefArgsRealized progU (realU.placesAt m fr "upd" 0) gSite ([] : List (String × Held))
   refine ⟨resultsTo_one ?_, refArgs_nil rfl⟩
   show _ ∈ (overlapAt []).places (fun _ => 0) m.store fr.act ⟨.refParam "p", [.field "count"]⟩
   rw [places_field _ _ _ _ hg]
@@ -441,8 +443,9 @@ theorem upd_realized {m : Machine Pt} {fr : Frame Pt} {q : Place}
 
 /-- `main`'s call passes `x`'s place to `p`. -/
 theorem upd_arg (m : Machine Pt) (fr : Frame Pt) :
-    RefArgsRealized (realU.placesAt m fr "main" 1) updSite [.ref (v fr.act "x")] := by
-  refine ⟨rfl, ?_⟩
+    RefArgsRealized progU (realU.placesAt m fr "main" 1) updSite
+      [("p", .ref (v fr.act "x")), (entryName "p", .ref (v fr.act "x"))] := by
+  refine ⟨by decide, ?_⟩
   intro k paths h hk hh
   cases k with
   | zero =>
@@ -450,7 +453,14 @@ theorem upd_arg (m : Machine Pt) (fr : Frame Pt) :
     have e2 : (some (Held.ref (v fr.act "x")) : Option Held) = some h := hh
     cases e1
     cases e2
-    exact ⟨loc "x", List.mem_singleton_self _, rfl⟩
+    refine ⟨⟨loc "x", List.mem_singleton_self _, rfl⟩, ?_⟩
+    intro g p hg hp
+    have hg' : progU.fn? "upd" = some g := hg
+    rw [fnU_upd] at hg'
+    cases hg'
+    have e3 : (some (refP "p") : Option (Param FTy)) = some p := hp
+    cases e3
+    exact List.mem_cons_of_mem _ (List.mem_singleton_self _)
   | succ k =>
     have e1 : (none : Option CallArg) = some (.ref paths) := hk
     cases e1

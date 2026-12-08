@@ -54,7 +54,7 @@ the one the trusted base owes among the trusted base's conditions.
 
 | Premise | Owning part and rule | What it says |
 | --- | --- | --- |
-| `RealizesCalls` | L2 and L4 (beside L4's `RealizesProgram`) | the code's row at each node of chapter 9 does what the rule says, and at each step of a running frame the places its call names are the node's paths' places (`DestinationsRealized`): a call's results go to bindings of the calling activation or, at an update, to the target's place; each reference argument selects its path's places; and a host call writes its substituted row's write places. A return, the forwarding construct and a match take their row as an evaluation of the operand handed to their dispatch (`Evaluates`, any first access), and a return, the forwarded failure's included, may first leave the scopes with their releases queued and return at the body's return sink (`ReturnsWith`) |
+| `RealizesCalls` | L2 and L4 (beside L4's `RealizesProgram`) | the code's row at each node of chapter 9 does what the rule says, and at each step of a running frame the places its call names are the node's paths' places (`DestinationsRealized`): a call's results go to bindings of the calling activation or, at an update, to the target's place; each reference argument selects its path's places and is bound to its parameter's entry target as well (`entryName`); and a host call writes its substituted row's write places. A return, the forwarding construct and a match take their row as an evaluation of the operand handed to their dispatch (`Evaluates`, any first access), and a return, the forwarded failure's included, may first leave the scopes with their releases queued and return at the body's return sink (`ReturnsWith`) |
 | `ControlCellsStructural` | L2, GRAM-13, FN-11 | the code's entry is a function's body entry, each function's entry point is at its body's entry, every point a row goes on at (`Control.continuations`, one case for each control) is at a successor of its node, the return sink among a return's and the forwarding construct's, each overlapped run's member entry is at a node of the same function [WAIT-2, PAR-1, PAR-2], and every body's vertices are numbered below its count (`BodyView.numbered`), so FN-11's search (`reachable`) closes within `vertices` rounds |
 | `SuppliedCodeConfined` | the trusted base that supplies appendix A's definitions [PRE-1, FN-1] | the code of a function the build supplies and no host module declares stays among its own points, at no node: it calls, starts, makes a host call, ends the execution and transfers nowhere, runs no overlapped run, and returns one value per declared result |
 | `ValuesWellTyped` | L3, TYPE rules | the value a match's or a forwarding's evaluation hands its dispatch is a value of its operand's type |
@@ -207,7 +207,10 @@ access gives no step taken there a new object or a shared effect.
   `withExpr` has, or consume a call's result at the call's second phase
   (`Evaluates`), and a return that owes releases writes its value, leaves
   the scopes with the releases queued and returns at a phase-4 point the
-  layout places at the return sink (`ReturnsWith`).
+  layout places at the return sink (`ReturnsWith`). A return of a held
+  value returns the value it is and is not defined for a reference
+  (`whyReturnRef`), since a return carries values [REF-3]; `ReturnsHeld`
+  admits that row, whose reason chapter 9 does not judge.
   `Fixtures/RowsRealized.lean` proves that L2's own rows for a small source
   meet `NodeRealized`. Two of L2's rows still do not, and this part does not
   change them: an expression statement's call of a callee with a result has
@@ -232,8 +235,16 @@ access gives no step taken there a new object or a shared effect.
   #762 reads both from one resolved program; `ResolvedOverlapSound`
   and `RowCoverHyp` are L4's `OverlapSound` and `EffectCover` read through
   L6's view for the same reason. The machine's return and call now carry
-  result lists, which L4's `RealizesProgram`, its lowering fixture and its
-  `NoReferenceInValues` read as one result or none; a self-tail transfer's
+  result lists: a return carries one value per declared result, a value and
+  never a reference as L4's correction made it [REF-3] (`Control.ret` of
+  owned values), which L4's `RealizesProgram`, `retFits` and its lowering
+  fixture read as one result or none, and `Control.pendingDest` gives a
+  call's destinations. L4 also keeps each reference parameter's entry target
+  (`entryName`), through which `rootSel` selects a path rooted at the
+  parameter; L6's `RefArgsRealized` asks that a call bind each reference
+  argument to its parameter's entry target as well, so the callee's
+  parameter selects what the argument selected. L2's rows bind no entry
+  target, which the observation to #762 records. A self-tail transfer's
   releases carry the walk L4 gave every release, the new activation records
   its reference bindings and the replaced one its bindings leaving scope.
 - **L8.** L8 merged first, and its `SPath` is a symbolic path of the state,

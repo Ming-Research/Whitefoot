@@ -20,6 +20,59 @@ namespace Probe.Calls
 
 open Kernel
 
+/-! ## Returns of held values -/
+
+/-- A return of one held value, as part L2's rows return it: of the value
+it is, or, for a reference, which no return carries [REF-3], not defined
+(`whyReturnRef`). -/
+def retOne {P : Type} (h : Held) : Row P :=
+  match h with
+  | .owned v => .finish (.ret [v])
+  | _ => .outside whyReturnRef
+
+/-- A return of held values: of the values they are, or, where one is a
+reference, not defined (`whyReturnRef`). -/
+def retAll {P : Type} (rs : List Held) : Row P :=
+  match ownedValues rs with
+  | some vs => .finish (.ret vs)
+  | none => .outside whyReturnRef
+
+theorem notL6_returnRef : ¬ L6Stuck whyReturnRef := by
+  unfold L6Stuck; decide
+
+theorem ownedValues_map (vs : List Owned) : ownedValues (vs.map Held.owned) = some vs := by
+  induction vs with
+  | nil => rfl
+  | cons v vs ih =>
+    show (ownedValues (vs.map Held.owned)).map (v :: ·) = some (v :: vs)
+    rw [ih]
+    rfl
+
+theorem retAll_owned {P : Type} (vs : List Owned) : retAll (P := P) (vs.map Held.owned) = .finish (.ret vs) := by
+  unfold retAll
+  rw [ownedValues_map]
+
+theorem returnsHeld_one {P : Type} (h : Held) : ReturnsHeld [h] (retOne (P := P) h) := by
+  cases h with
+  | owned v => exact (rfl : (Row.finish (.ret [v]) : Row P) = .finish (.ret [v]))
+  | ref p =>
+    exact (⟨whyReturnRef, rfl, notL6_returnRef⟩ :
+      ∃ why, (Row.outside whyReturnRef : Row P) = .outside why ∧ ¬ L6Stuck why)
+  | range b es =>
+    exact (⟨whyReturnRef, rfl, notL6_returnRef⟩ :
+      ∃ why, (Row.outside whyReturnRef : Row P) = .outside why ∧ ¬ L6Stuck why)
+
+theorem single_of_length : ∀ rs : List Held, rs.length = 1 → ∃ x, rs = [x]
+  | [x], _ => ⟨x, rfl⟩
+  | [], h => absurd h (by decide)
+  | _ :: _ :: _, h => absurd (Nat.succ.inj h) (Nat.succ_ne_zero _)
+
+theorem returnsHeld_retAll {P : Type} (rs : List Held) : ReturnsHeld rs (retAll (P := P) rs) := by
+  unfold ReturnsHeld
+  split
+  · next vs heq => unfold retAll; rw [heq]
+  · next heq => exact ⟨whyReturnRef, by unfold retAll; rw [heq], notL6_returnRef⟩
+
 /-- The fixture's types. `record` is a record every step of which is supplied
 and selects another such record, the type of the probes' reference
 parameters, whose rows name steps of every kind. -/
@@ -506,7 +559,7 @@ def waitsThenSteps : Script := ⟨[[
   fun a => .finish (.host "read" [] true (v a "got") [] (0, 1)),
   fun a => .read (v a "got") fun x =>
     match x with
-    | .owned (.int _ _ c) => .finish (.ret [status c])
+    | .owned (.int _ _ c) => .finish (.ret [statusOwned c])
     | _ => .outside "not a u8" ]]⟩
 
 def readGives9 : Env := { inputs := { hostOutcome := fun _ _ => .owned (u8 9) } }
@@ -534,12 +587,12 @@ def tailLoop : Script := ⟨[
   [ fun a => .finish (.call (1, 0) [("n", .owned (u8 3))] [v a "r"] (0, 1)),
     fun a => .read (v a "r") fun x =>
       match x with
-      | .owned (.int _ _ c) => .finish (.ret [status c])
+      | .owned (.int _ _ c) => .finish (.ret [statusOwned c])
       | _ => .outside "not a u8" ],
   [ fun a => .read (v a "n") fun x =>
       match x with
       | .owned (.int _ _ k) =>
-        if k == 0 then .finish (.ret [.owned (u8 7)])
+        if k == 0 then .finish (.ret [u8 7])
         else .finish (.tail (1, 0) [("n", .owned (u8 (k - 1)))] [])
       | _ => .outside "not a u8" ]
 ]⟩
@@ -549,15 +602,15 @@ def callLoop : Script := ⟨[
   [ fun a => .finish (.call (1, 0) [("n", .owned (u8 3))] [v a "r"] (0, 1)),
     fun a => .read (v a "r") fun x =>
       match x with
-      | .owned (.int _ _ c) => .finish (.ret [status c])
+      | .owned (.int _ _ c) => .finish (.ret [statusOwned c])
       | _ => .outside "not a u8" ],
   [ fun a => .read (v a "n") fun x =>
       match x with
       | .owned (.int _ _ k) =>
-        if k == 0 then .finish (.ret [.owned (u8 7)])
+        if k == 0 then .finish (.ret [u8 7])
         else .finish (.call (1, 0) [("n", .owned (u8 (k - 1)))] [v a "r"] (1, 1))
       | _ => .outside "not a u8",
-    fun a => .consume (v a "r") fun h => .finish (.ret [h]) ]
+    fun a => .consume (v a "r") retOne ]
 ]⟩
 
 /-- The root strand's frame counts along the interpreter's run. -/
@@ -668,7 +721,7 @@ def clockPermits : HostPermits := fun h => clockOk h = true
 def twoReadings : Script := ⟨[[
   fun a => .finish (.host "now" [] true (v a "t0") [] (0, 1)),
   fun a => .finish (.host "now" [] true (v a "t1") [] (0, 2)),
-  fun _ => .finish (.ret [status 0]) ]]⟩
+  fun _ => .finish (.ret [statusOwned 0]) ]]⟩
 
 def readings (first second : Int) : Env :=
   { inputs := { hostOutcome := fun _ k => .owned (.int 64 false (if k == 0 then first else second)) } }
@@ -682,7 +735,7 @@ def readings (first second : Int) : Env :=
 def sleepThenNow : Script := ⟨[[
   fun a => .finish (.host "sleep_until" [.int 64 false 10] true (v a "s") [] (0, 1)),
   fun a => .finish (.host "now" [] true (v a "t") [] (0, 2)),
-  fun _ => .finish (.ret [status 0]) ]]⟩
+  fun _ => .finish (.ret [statusOwned 0]) ]]⟩
 
 -- SKELETON H1, forbidden: a reading below a deadline already reached.
 #guard !clockOk (history (traceOf (run sleepThenNow (readings 0 4))))
@@ -707,7 +760,7 @@ def cancelAfterOutcome : Script := ⟨[
     fun _ => .finish (.join (0, 4)),
     fun a => .read (v a "out") fun x =>
       match x with
-      | .owned (.int _ _ c) => .finish (.ret [status c])
+      | .owned (.int _ _ c) => .finish (.ret [statusOwned c])
       | _ => .outside "not a u8" ],
   [ fun a => .finish (.host "read" [] true (v a "got") [] (1, 1)),
     fun a => .read (v a "got") fun g => .read (v a "r") fun r =>

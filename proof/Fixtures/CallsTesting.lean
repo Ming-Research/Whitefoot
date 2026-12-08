@@ -352,21 +352,28 @@ the starter's frame at the run's step (`coversWithin`). A reading that
 passes the member `b`'s reference for `a` fails it. -/
 
 /-- `main`: bindings `A` and `B`, references `a` to `A`'s field and `b` to
-`B`'s, then the run, passing the member its arguments as `pass` gives them
-from `a` and `b`. -/
+`B`'s, each also in its entry target (`entryName`), through which a path
+rooted at the parameter selects, as the invocation would pass them; then the
+run, passing the member its arguments as `pass` gives them from `a` and
+`b`. -/
 def runOf (pass : Held → Held → List (String × Held)) : Script := ⟨[[
   fun act => .write (v act "A") (.owned (Owned.agg false 0 (.full (u8 0) .nil)))
     (.write (v act "B") (.owned (Owned.agg false 0 (.full (u8 0) .nil)))
     (.write (v act "a") (.ref ⟨.binding act "A", [0]⟩)
-    (.write (v act "b") (.ref ⟨.binding act "B", [0]⟩) (.finish (.goto (0, 1)))))),
+    (.write (v act "b") (.ref ⟨.binding act "B", [0]⟩)
+    (.write (v act (entryName "a")) (.ref ⟨.binding act "A", [0]⟩)
+    (.write (v act (entryName "b")) (.ref ⟨.binding act "B", [0]⟩) (.finish (.goto (0, 1)))))))),
   fun act => .read (v act "a") fun ra => .read (v act "b") fun rb =>
     .finish (.overlap [((0, 2), pass ra rb)] [] (0, 3)),
   fun _ => .finish (.ret []),
-  fun _ => .finish (.ret [status 0]) ]]⟩
+  fun _ => .finish (.ret [statusOwned 0]) ]]⟩
 
-/-- The member passed the starter's references, and passed them swapped. -/
-def passSame (ra rb : Held) : List (String × Held) := [("a", ra), ("b", rb)]
-def passSwapped (ra rb : Held) : List (String × Held) := [("a", rb), ("b", ra)]
+/-- The member passed the starter's references, and passed them swapped,
+each parameter's with its entry target. -/
+def passSame (ra rb : Held) : List (String × Held) :=
+  [("a", ra), ("b", rb), (entryName "a", ra), (entryName "b", rb)]
+def passSwapped (ra rb : Held) : List (String × Held) :=
+  [("a", rb), ("b", ra), (entryName "a", rb), (entryName "b", ra)]
 
 /-- `main`'s boundary, `reads(b), writes(a)`. -/
 def runBnd : Boundary FTy Clause := bnd [refP "a", refP "b"] [ent .reads "b" [], ent .writes "a" []]

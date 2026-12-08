@@ -326,7 +326,7 @@ macro "row_auto" : tactic => `(tactic| ((repeat' row_step) <;> row_close))
 /-! ## Rows and their ends -/
 
 /-- A row with each return replaced by `k` of its values. -/
-def retTo {P : Type} (k : List Held → Row P) : Row P → Row P
+def retTo {P : Type} (k : List Owned → Row P) : Row P → Row P
   | .read p j => .read p fun h => retTo k (j h)
   | .consume p j => .consume p fun h => retTo k (j h)
   | .write p v n => .write p v (retTo k n)
@@ -343,11 +343,11 @@ theorem retTo_ret {P : Type} : ∀ row : Row P, retTo (fun rs => .finish (.ret r
   | .outside _ => rfl
   | .finish c => by cases c <;> rfl
 
-/-- A row each of whose ends is a return satisfying `ok` reaches any continuation put in place
-of its returns. -/
+/-- A row each of whose ends is a return of values satisfying `ok` reaches any continuation of
+held values put in place of its returns. -/
 theorem reaches_retTo {P : Type} {ok : List Held → Prop} {out : String → Prop} {row : Row P}
-    (h : RowEnds (fun c => ∃ rs, c = .ret rs ∧ ok rs) out row) (k : List Held → Row P) :
-    ReachesWith ok k out (retTo k row) := by
+    (h : RowEnds (fun c => ∃ vs, c = .ret vs ∧ ok (vs.map Held.owned)) out row) (k : List Held → Row P) :
+    ReachesWith ok k out (retTo (fun vs => k (vs.map Held.owned)) row) := by
   induction h with
   | read p j _ ih => exact ReachesWith.read p _ ih
   | consume p j _ ih => exact ReachesWith.consume p _ ih
@@ -355,8 +355,8 @@ theorem reaches_retTo {P : Type} {ok : List Held → Prop} {out : String → Pro
   | claim p u j _ ih => exact ReachesWith.claim p u _ ih
   | outside why hw => exact ReachesWith.outside why hw
   | finish c hc =>
-    obtain ⟨rs, rfl, hrs⟩ := hc
-    exact ReachesWith.here rs hrs
+    obtain ⟨vs, rfl, hvs⟩ := hc
+    exact ReachesWith.here (vs.map Held.owned) hvs
 
 theorem rowEnds_mono {P : Type} {ctl ctl' : Control P → Prop} {out out' : String → Prop} {row : Row P}
     (hc : ∀ c, ctl c → ctl' c) (ho : ∀ w, out w → out' w) (h : RowEnds ctl out row) :
@@ -406,25 +406,28 @@ theorem node_exit {f : Fn FTy Clause} {b : BodyView FTy} {pt : SourcePt} {act : 
 
 theorem node_sink {f : Fn FTy Clause} {b : BodyView FTy} {pt : SourcePt} {act : ActId} {i : Nat}
     {p : Place} (hi : i ≠ b.normalExit) (hs : i = b.returnSink)
-    (hrow : Code.rowAt code pt act = .consume p fun h => .finish (.ret [h]))
+    (hrow : Code.rowAt code pt act = .consume p retOne)
     (hone : f.boundary.results.length = 1) :
     NodeRealized code prog real f b pt act i := by
   have hx : ∃ qs : List Place, qs.length = f.boundary.results.length ∧
       ConsumesToReturn qs [] (Code.rowAt code pt act) :=
-    ⟨[p], hone.symm, ⟨fun h => .finish (.ret [h]), hrow, fun _ => rfl⟩⟩
+    ⟨[p], hone.symm, ⟨retOne, hrow, fun h => returnsHeld_one h⟩⟩
   unfold NodeRealized
   simp only [if_neg hi, if_pos hs]
   exact hx
 
 /-- A return node whose row ends only in returns of one value for each declared result: its
-evaluation is the row with its returns left to the continuation, and its return is at once. -/
+evaluation is the row with its returns left to the continuation, and its return is at once
+(`retAll`). -/
 theorem node_retEnds {f : Fn FTy Clause} {b : BodyView FTy} {pt : SourcePt} {act : ActId} {i : Nat}
     {w : List (PassMode × FTy)} (hi : i ≠ b.normalExit) (hr : i ≠ b.returnSink) (hn : b.node i = .ret w)
-    (h : RowEnds (fun c => ∃ rs, c = .ret rs ∧ rs.length = f.boundary.results.length)
+    (h : RowEnds (fun c => ∃ vs, c = .ret vs ∧ (vs.map Held.owned).length = f.boundary.results.length)
       (fun why => ¬ L6Stuck why) (Code.rowAt code pt act)) :
     NodeRealized code prog real f b pt act i :=
-  node_ret hi hr hn (fun k => retTo k (Code.rowAt code pt act)) (fun rs => .finish (.ret rs))
-    (retTo_ret _).symm (fun k => reaches_retTo h k) (fun _ _ => Or.inl rfl)
+  node_ret hi hr hn (fun k => retTo (fun vs => k (vs.map Held.owned)) (Code.rowAt code pt act)) retAll
+    ((congrArg (fun k => retTo k (Code.rowAt code pt act)) (funext fun vs => retAll_owned vs)).trans
+      (retTo_ret _)).symm
+    (fun k => reaches_retTo h k) (fun rs _ => Or.inl (returnsHeld_retAll rs))
 
 /-- The forwarding construct: its row consumes the call's result and dispatches on it. -/
 theorem node_propagate {f : Fn FTy Clause} {b : BodyView FTy} {pt : SourcePt} {act : ActId} {i : Nat}
@@ -526,7 +529,7 @@ theorem run_0_1 (act : ActId) : NodeRealized code prog real fnRun bodyRun ⟨"ru
   · first | intro rs hlen | (unfold ReturnsWith; intro rs hlen)
     obtain ⟨h, rfl⟩ := eq_single _ (hlen.trans rfl)
     refine Or.inr ⟨[Place.binding act "%ret"], [], [(Place.binding act "buf", fun _ => [])],
-      ⟨"run", [0], 4⟩, ⟨_, rfl, rfl⟩, ?_, by simp, rfl, ⟨_, by unmemo; rfl, fun _ => rfl⟩⟩
+      ⟨"run", [0], 4⟩, ⟨_, rfl, rfl⟩, ?_, by simp, rfl, ⟨retOne, by unmemo; rfl, fun h => returnsHeld_one h⟩⟩
     intro x hx q hq
     simp only [List.mem_singleton] at hx hq
     subst hx hq

@@ -150,14 +150,31 @@ def WritesThen : List Place → List Held → Row P → Control P → Prop
   | q :: qs, h :: hs, row, ctl => ∃ n, row = .write q h n ∧ WritesThen qs hs n ctl
   | _, _, _, _ => False
 
+/-- The values held values are, where each is an owned value; none where
+one is a reference. -/
+def ownedValues : List Held → Option (List Owned)
+  | [] => some []
+  | .owned v :: hs => (ownedValues hs).map (v :: ·)
+  | _ :: _ => none
+
+/-- A row that returns the held values `rs`: a return of the values they
+are, where each is an owned value; where one is a reference, which a return
+does not carry and no function returns [REF-3], a row not defined for a
+reason chapter 9's judgments do not exclude. -/
+def ReturnsHeld (rs : List Held) (row : Row P) : Prop :=
+  match ownedValues rs with
+  | some vs => row = .finish (.ret vs)
+  | none => ∃ why, row = .outside why ∧ ¬ L6Stuck why
+
 /-- A row that consumes the places `qs` in order and returns the values
-`got` followed by those it consumed, in order. -/
+`got` followed by those it consumed, in order (`ReturnsHeld`). -/
 def ConsumesToReturn : List Place → List Held → Row P → Prop
-  | [], got, row => row = .finish (.ret got)
+  | [], got, row => ReturnsHeld got row
   | q :: qs, got, row => ∃ j : Held → Row P, row = .consume q j ∧ ∀ h, ConsumesToReturn qs (got ++ [h]) (j h)
 
 /-- A return continuation of function `f` for activation `act` [FN-1, ERR-3,
-STOR-3]: given one value for each declared result, it returns them at once,
+STOR-3]: given one value for each declared result, it returns them at once
+(`ReturnsHeld`),
 or, where bindings in scope owe releases, it writes them to places of their
 own, leaves the scopes with those releases queued and goes on at a point the
 layout places at the body's return sink, whose row consumes those places in
@@ -167,7 +184,7 @@ the releases run before the return and leave the results alone. -/
 def ReturnsWith [Code C P] (c : C) (r : Realization T P) (f : Fn T K) (b : BodyView T) (act : ActId)
     (ret : List Held → Row P) : Prop :=
   ∀ rs : List Held, rs.length = f.boundary.results.length →
-    ret rs = .finish (.ret rs) ∨
+    ReturnsHeld rs (ret rs) ∨
     ∃ (qs : List Place) (ends : List Root) (rel : List (Place × (Owned → List ObjId))) (sink : P),
       WritesThen qs rs (ret rs) (.scopeExit ends rel sink) ∧
       (∀ x ∈ rel, ∀ q ∈ qs, x.1.overlaps q = false) ∧ (∀ q ∈ qs, q.root ∉ ends) ∧
@@ -263,14 +280,21 @@ def ResultsTo (places : CodePath → List Place) (act : ActId) (contrib : List P
   if targets = [] then ∀ d ∈ dests, ∃ x, d = Place.binding act x
   else dests.length = targets.length ∧ ∀ x ∈ dests.zip targets, x.1 ∈ places x.2.path
 
-/-- A call's arguments as the call site resolves them [REF-1, FN-1]: one
-value for each argument, and each reference argument's value selects the
-places its path names at the call (`places`), so the callee's reference
-parameter selects what the caller's argument selected. -/
-def RefArgsRealized (places : CodePath → List Place) (site : CallSite) (args : List Held) : Prop :=
-  args.length = site.args.length ∧
-  ∀ (k : Nat) (paths : List CodePath) (h : Held), site.args[k]? = some (.ref paths) → args[k]? = some h →
-    ∃ x ∈ paths, h.targets = some (places x)
+/-- A call's arguments as the call site resolves them [REF-1, FN-1]: the
+bindings it makes begin with one value for each argument, in order; each
+reference argument's value selects the places its path names at the call
+(`places`), and the call binds that value as well to the callee's reference
+parameter's entry target (`entryName`), through which a path rooted at the
+parameter selects (`rootSel`), so the callee's reference parameter selects
+what the caller's argument selected. -/
+def RefArgsRealized (prog : Prog T K) (places : CodePath → List Place) (site : CallSite)
+    (args : List (String × Held)) : Prop :=
+  site.args.length ≤ args.length ∧
+  ∀ (k : Nat) (paths : List CodePath) (h : Held), site.args[k]? = some (.ref paths) →
+    (args.map (·.2))[k]? = some h →
+    (∃ x ∈ paths, h.targets = some (places x)) ∧
+    ∀ (g : Fn T K) (p : Param T), prog.fn? site.callee = some g → g.boundary.params[k]? = some p →
+      (entryName p.name, h) ∈ args
 
 /-- What the control a node's row ends with gives through the node's paths,
 `places` naming each path's machine places at the step: at a call node, a
@@ -282,14 +306,14 @@ def CallControlRealized (prog : Prog T K) (places : CodePath → List Place) (ac
     (contrib : List PathAccess) (ctl : Control P) : Prop :=
   match node, ctl with
   | .call site _, .call _ args dests _ =>
-    ResultsTo places act contrib dests ∧ RefArgsRealized places site (args.map (·.2))
+    ResultsTo places act contrib dests ∧ RefArgsRealized prog places site args
   | .call site _, .start _ args dest _ =>
-    ResultsTo places act contrib dest.toList ∧ RefArgsRealized places site (args.map (·.2))
+    ResultsTo places act contrib dest.toList ∧ RefArgsRealized prog places site args
   | .call site _, .host _ _ _ dest writes _ =>
     ResultsTo places act contrib [dest] ∧
       ∀ g, prog.fn? site.callee = some g →
         writes = hostWritePlaces places ((substRow g.boundary site.args).map (·.access))
-  | .tail site _, .tail _ args _ => RefArgsRealized places site (args.map (·.2))
+  | .tail site _, .tail _ args _ => RefArgsRealized prog places site args
   | _, _ => True
 
 /-- The places a call node's control names are the node's paths' places at
@@ -457,7 +481,7 @@ def SuppliedCodeConfined [Code C P] (c : C) (prog : Prog T K) (r : Realization T
       RowEnds (fun ctl =>
           (ownedByNoKind ctl ∧ ctl.memberEntries = [] ∧
             ∀ n ∈ ctl.continuations, r.supplied n = some fn) ∨
-          ∃ rs : List Held, ctl = .ret rs ∧ rs.length = f.boundary.results.length)
+          ∃ rs : List Owned, ctl = .ret rs ∧ rs.length = f.boundary.results.length)
         (fun why => ¬ L6Stuck why) (Code.rowAt c pt act)
 
 /-- The type of the value a node's evaluation gives its dispatch: a match's
@@ -471,8 +495,9 @@ def operandType : NodeView T → Option T
 evaluation at a match or at the forwarding construct gives its dispatch is a
 value of its operand's type. The value is read off the evaluation the node's
 row is (`NodeRealized`), run in the frame's store with a continuation that
-returns what it is given, which no evaluation returns by itself
-(`Evaluates`); so it is the dispatched value whatever the evaluation's first
+ends in a control carrying what it is given, a held value, as the end of the
+execution carries its status; an evaluation ends in no control of its own
+(`Evaluates`), so it is the dispatched value whatever the evaluation's first
 access. -/
 def ValuesWellTyped [TypeSys T] [Code C P] (c : C) (prog : Prog T K) (r : Realization T P)
     (env : Env) : Prop :=
@@ -481,7 +506,7 @@ def ValuesWellTyped [TypeSys T] [Code C P] (c : C) (prog : Prog T K) (r : Realiz
     Reaches c env (Machine.start c) m → st ∈ m.strands → st.frames.head? = some fr →
     r.site fr.point = some (fn, i) → prog.fn? fn = some f → f.body = some b →
     operandType (b.node i) = some t → Code.rowAt c fr.point fr.act = ev k → Evaluates (fun _ => True) ev →
-    execRow st.reach (ev fun x => .finish (.ret [x])) m.store [] = .ok s evs (.ret [h]) →
+    execRow st.reach (ev fun x => .finish (.endExecution "" [] x)) m.store [] = .ok s evs (.endExecution "" [] h) →
     ∃ v, h = .owned v ∧ TypeSys.values t v
 
 /-- Owed by part L3 [TYPE rules, PRE-1]: a value of an integer type decodes
@@ -738,7 +763,7 @@ def SourceCallDeterministic [Code C P] (c : C) (r : Realization T P) (env : Env)
     Prop :=
   ∀ (e : P) (m₁ m₂ m₁' m₂' n₁ n₂ : Machine P) (s₁ s₂ : StrandId) (a₁ a₂ b₁ b₂ : Strand P)
     (f₁ f₂ g₁ g₂ : Frame P) (k₁ k₂ : P) (args₁ args₂ : List (String × Held)) (d₁ d₂ : List Place)
-    (t₁ t₂ u₁ u₂ : Store) (x₁ x₂ y₁ y₂ : List RowEvent) (rs₁ rs₂ : List Held),
+    (t₁ t₂ u₁ u₂ : Store) (x₁ x₂ y₁ y₂ : List RowEvent) (rs₁ rs₂ : List Owned),
     r.entry callee = some e →
     Reaches c env (Machine.start c) m₁ → m₁.strand? s₁ = some a₁ → a₁.frames.head? = some f₁ →
     execRow a₁.reach (Code.rowAt c f₁.point f₁.act) m₁.store [] = .ok t₁ x₁ (.call e args₁ d₁ k₁) →

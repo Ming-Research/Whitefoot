@@ -181,9 +181,9 @@ theorem resultsTo_nil {places : CodePath → List Place} {act : ActId} {dests : 
     | simpa [ResultsTo] using h
 
 /-- A call with no argument passes none. -/
-theorem refArgs_nil {places : CodePath → List Place} {site : CallSite} (ha : site.args = []) :
-    RefArgsRealized places site [] := by
-  refine ⟨by rw [ha]; rfl, ?_⟩
+theorem refArgs_nil {prog : Prog FTy Clause} {places : CodePath → List Place} {site : CallSite}
+    (ha : site.args = []) : RefArgsRealized prog places site [] := by
+  refine ⟨by rw [ha]; exact Nat.le_refl _, ?_⟩
   intro k paths h hk _
   rw [ha] at hk
   simp at hk
@@ -221,7 +221,7 @@ theorem dest_call {prog : Prog FTy Clause} {places : CodePath → List Place} {a
     {d : Nat} {e : Pt} {x : String} {resume : Pt} (ha : site.args = []) :
     CallControlRealized prog places act (.call site d) [] (.call e [] [Place.binding act x] resume) := by
   show ResultsTo places act [] [Place.binding act x] ∧
-    RefArgsRealized places site (([] : List (String × Held)).map (·.2))
+    RefArgsRealized prog places site ([] : List (String × Held))
   exact ⟨resultsTo_nil fun _ hd => ⟨x, List.eq_of_mem_singleton hd⟩, refArgs_nil ha⟩
 
 /-- A point of function `fn` names its node's places when its rows do, in
@@ -328,11 +328,14 @@ result: its evaluation consumes `p` and the return is at once. -/
 theorem node_retConsumed {T K C P : Type} [Code C P] {c : C} {prog : Prog T K} {r : Realization T P}
     {f : Fn T K} {b : BodyView T} {pt : P} {act : ActId} {i : Nat} {w : List (PassMode × T)}
     (hi : i ≠ b.normalExit) (hr : i ≠ b.returnSink) (hn : b.node i = .ret w)
-    (p : Place) (hrow : Code.rowAt c pt act = .consume p fun x => .finish (.ret [x]))
+    (p : Place) (hrow : Code.rowAt c pt act = .consume p retOne)
     (hone : f.boundary.results.length = 1) :
     NodeRealized c prog r f b pt act i :=
-  node_ret hi hr hn (fun k => .consume p fun x => k [x]) (fun rs => .finish (.ret rs)) hrow
-    (fun _ => ReachesWith.consume _ _ fun x => ReachesWith.here [x] hone.symm) (fun _ _ => Or.inl rfl)
+  node_ret hi hr hn (fun k => .consume p fun x => k [x]) (fun rs => retOne (rs.headD (.owned .unit))) hrow
+    (fun _ => ReachesWith.consume _ _ fun x => ReachesWith.here [x] hone.symm)
+    (fun rs hrs => Or.inl (by
+      obtain ⟨x, rfl⟩ := single_of_length rs (hrs.trans hone)
+      exact returnsHeld_one x))
 
 theorem node_other {T K C P : Type} [Code C P] {c : C} {prog : Prog T K} {r : Realization T P}
     {f : Fn T K} {b : BodyView T} {pt : P} {act : ActId} {i : Nat}
@@ -978,7 +981,7 @@ def fTwice : Rows := Rows.ofFns [
     fun a => exitWith (v a "y") ],
   [ fun a => .finish (.host "h" [] false (v a "x1") [] (1, 1)),
     fun a => .finish (.host "h" [] false (v a "x2") [] (1, 2)),
-    fun a => .consume (v a "x2") fun x => .finish (.ret [x]) ]
+    fun a => .consume (v a "x2") retOne ]
 ]
 
 /-- (b) deduplicated: in each activation of `f` the second call copies the
@@ -1246,7 +1249,7 @@ def gTwice : Rows := Rows.ofFns [
     fun a => .finish (.host "k" [] false (v a "y") [] (0, 3)),
     fun a => exitWith (v a "y") ],
   [ fun a => .finish (.host "h" [] false (v a "x") [] (1, 1)),
-    fun a => .consume (v a "x") fun x => .finish (.ret [x]) ]
+    fun a => .consume (v a "x") retOne ]
 ]
 
 /-- (c) deduplicated: the second call of `g` copies the first call's result,
