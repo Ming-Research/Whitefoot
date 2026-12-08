@@ -45,6 +45,10 @@ Parts L5 and L9 are proved in pieces, items with files under `proof/Whitefoot/Op
 Part L5's accumulation statements that read `Bool`'s values, `AccumulationIdentityBool` and `AccumulationIdentityLaws`, speak of a program's inventory (`Inventory.of`), as L3's do.
 - rejected: an agent proposed keeping every inventory with a premise that it declares `Bool` as the prelude does; the owner rejected it, because it needs a new definition that every proof reading the two statements carries, for a generality no program uses.
 
+### decision l5-window-facts-speak-of-admitted-applications-and-layouts-that-read-back
+Part L5's `WindowRowFactsSound` speaks of an application its row's Operand types cell admits, under any layout that gives a head exactly to a ring and reads back each window it stores.
+- rejected: an agent proposed adding only the premise that the row admits the application, and stating it of the machine's layout alone; the owner rejected it, because the rows and the statements about them take any layout, and the machine's layout's round trip has to be proved either way.
+
 ### decision l2-proofs-are-pieces-joined-by-their-statements
 Part L2's proofs are split into fourteen pieces and a composition, each an item with its own file under `proof/Whitefoot/SyntaxProof/`, and a piece reads another's statement only as a premise.
 - rejected: an agent proposed six larger pieces: lexer and segments, literals, grammar data with its tables, LL(2) theory, rendering with the example, and GIVE-1; the owner rejected it, because only six could be written at once and the two longest, of five to six thousand lines each, set the time.
