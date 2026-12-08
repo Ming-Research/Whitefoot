@@ -122,6 +122,19 @@ impl State<'_> {
             | IrAnalysisInstruction::Await { .. }
             | IrAnalysisInstruction::Discard { .. }
             | IrAnalysisInstruction::Proof(_) => {}
+            // The expansion's placeholders, which the lowering rewrites put
+            // in after the analysis phase this state is formed over.
+            IrAnalysisInstruction::ContextStart { .. }
+            | IrAnalysisInstruction::ContextAwait { .. }
+            | IrAnalysisInstruction::ContextJoin { .. }
+            | IrAnalysisInstruction::Atomic(_)
+            | IrAnalysisInstruction::ByteProbe { .. }
+            | IrAnalysisInstruction::LoopSplit { .. }
+            | IrAnalysisInstruction::GuardedCall { .. } => {
+                return Err(StateFailure(format!(
+                    "the instruction at {point:?} is of a phase after the analysis phase"
+                )));
+            }
         }
         Ok(accesses)
     }

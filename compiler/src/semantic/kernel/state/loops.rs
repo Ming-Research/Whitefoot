@@ -213,7 +213,7 @@ impl State<'_> {
             .instructions
             .iter()
             .find_map(|instruction| match instruction {
-                IrInstruction::Analysis(IrAnalysisInstruction::Read { result, place }) if *result == current => {
+                IrInstruction::Analysis(IrAnalysisInstruction::Read { result, place, .. }) if *result == current => {
                     form.analysis.places.get(place.index()).map(|place| place.base)
                 }
                 _ => None,

@@ -38,6 +38,17 @@ use super::*;
 use loops::LoopTarget;
 use split::{Synthesis, SynthesisCell};
 use storage::collect_addressed_bindings;
+pub(super) use split::{
+    accumulator_decline_detail, chunk_symbol, frame_decline_detail, frame_estimate, identity,
+    operation, payload_family_decline_detail, prune_capture_parameters, split_detail, split_line,
+    splitter,
+};
+pub(super) use atomic::{Root, block_bindings, expression_bindings, statement_bindings};
+pub(super) use contexts::{await_site, context_wrapper, join_description, permission_site};
+pub(super) use lock_ledger::AtomicLedger;
+pub(super) use probe::{Needle, recognize_byte_walk};
+pub(super) use runs::lower_measure;
+pub(super) use wake::{Condition, Operand, WakeScope, callback_captures, guard_condition};
 
 #[cfg(test)]
 pub fn lower_checked(
@@ -67,6 +78,335 @@ pub(crate) fn lower_checked_from(
     overlap: OverlapLowering,
     target: TargetLayout,
     roots: Option<&[crate::semantic::FunctionId]>,
+) -> Result<IrProgram, LoweringFailure> {
+    lower_program_with(&checked, overlap, target, roots, |setup| {
+        (0..setup.variants.len())
+            .map(|index| setup.lower_function(index))
+            .collect()
+    })
+}
+
+/// What the overlap groups of one body are selected from: what the lowering
+/// actualizes, the body's permission table, the permission sites an implicit
+/// context await precedes, the block and value of each call recorded in call
+/// position, by its call occurrence, and the bindings kept in slots.
+pub(super) struct OverlapInputs<'a> {
+    pub(super) overlap: OverlapLowering,
+    pub(super) permissions: Option<&'a FunctionPermissions>,
+    pub(super) awaited_sites: &'a HashSet<NodePath>,
+    pub(super) call_results: &'a HashMap<NodePath, (IrBlockId, IrValueId)>,
+    pub(super) addressed_bindings: &'a HashSet<BindingId>,
+    /// Where a narrowing is noted.
+    pub(super) synthesis: &'a SynthesisCell,
+    /// The source function the body belongs to, for the actualization ledger.
+    pub(super) function_name: &'a str,
+}
+
+/// The overlap groups a body can actualize, from the permitted and eligible
+/// chains the checker recorded.
+///
+/// The judgment is the checker's; this only narrows it to what the emitted
+/// shape can carry, and every narrowing drops members rather than adding
+/// any. A group keeps the calls within a contiguous part of a permitted
+/// chain. Non-call statements stay on the owning thread at their original
+/// instruction positions; those between group calls execute after earlier
+/// hand-outs and before the source-last call and join. A trailing non-call
+/// does not move that join. The group is kept only while
+///
+/// - each call site lowered to exactly one recorded call definition, so a
+///   call member whose statement lowered to something else (a `propagate`,
+///   or a discarded result's release, for instance) ends the group;
+/// - every member's definition is in one block, so the handed-out call
+///   and its join sit on one straight-line edge; and
+/// - no site after the first call has an implicit context await before
+///   it. Such a site ends the group before the await and may start
+///   another afterward: an await can suspend in the same IR block, moving
+///   the context away from the compute offers' owning lane. Other waiting
+///   calls are already refused by permission; and
+/// - no member but the last is an addressed binding, because promoting one
+///   reads the call's value at the definition site — between the hand-out
+///   and the join, where the value does not exist yet; and
+/// - no call member releases a place that overlaps a place a later site
+///   borrows at entry or loads through during argument formation. These
+///   sites include non-call statements, and the same check applies with
+///   release and borrow reversed. These places and pair-local separation
+///   answers come from the checker; a conflict ends the group before the
+///   new site's argument formation, after earlier members have joined.
+///   The new member can start another group, and disjoint written Box
+///   references remain eligible together.
+///
+/// Each contiguous part retains the chain's every-ordered-pair proof.
+/// Finally, already-proved adjacent pairs recover opportunities across a
+/// greedy run boundary. A call belongs to at most one emitted group.
+pub(super) fn select_overlaps(inputs: &OverlapInputs<'_>) -> Vec<IrOverlap> {
+    if inputs.overlap != OverlapLowering::On {
+        return Vec::new();
+    }
+    let Some(permissions) = inputs.permissions else {
+        return Vec::new();
+    };
+    let mut overlaps = Vec::new();
+    let mut claimed = HashSet::new();
+    let finish = |members: &mut Vec<(IrValueId, &PermissionSite)>,
+                  claimed: &mut HashSet<IrValueId>,
+                  overlaps: &mut Vec<IrOverlap>| {
+        let members = std::mem::take(members);
+        if members.len() >= 2 {
+            let members: Vec<_> = members.into_iter().map(|(value, _)| value).collect();
+            claimed.extend(members.iter().copied());
+            overlaps.push(IrOverlap { members });
+        }
+    };
+    let runs = permissions
+        .runs
+        .iter()
+        .map(|run| run.sites.iter().collect::<Vec<_>>());
+    let pairs = permissions
+        .pairs
+        .iter()
+        .filter(|pair| pair.verdict.is_eligible())
+        .map(|pair| vec![&pair.first, &pair.second]);
+    for sites in runs.chain(pairs) {
+        let mut members = Vec::new();
+        let mut home = None;
+        for site in sites {
+            if inputs.awaited_sites.contains(&site.statement) {
+                finish(&mut members, &mut claimed, &mut overlaps);
+                home = None;
+            }
+            // [PAR-1] judges every adjacent statement pair, so a run's
+            // members include statements that are not calls. They add no
+            // hand-out: their instructions remain in source position
+            // inside the window. Keep the pending calls across them,
+            // subject to the await and storage boundaries; the next call
+            // still has to land in the group's block.
+            let value = if let Some(call) = &site.call {
+                let Some((block, value)) = inputs.call_results.get(call).copied() else {
+                    finish(&mut members, &mut claimed, &mut overlaps);
+                    home = None;
+                    continue;
+                };
+                if claimed.contains(&value) {
+                    finish(&mut members, &mut claimed, &mut overlaps);
+                    home = None;
+                    continue;
+                }
+                if home.is_some_and(|previous| previous != block) {
+                    finish(&mut members, &mut claimed, &mut overlaps);
+                }
+                home = Some(block);
+                Some(value)
+            } else {
+                None
+            };
+            let conflict = members.iter().find_map(|(_, previous)| {
+                let pair = permissions.storage_pairs.iter().find(|pair| {
+                    pair.first == previous.statement && pair.second == site.statement
+                });
+                match pair {
+                    Some(pair) if pair.conflict.is_none() => None,
+                    Some(pair) => Some(pair.ledger.clone()),
+                    // Every call/later-site pair is recorded. If a
+                    // new producer omits one, it cannot authorize overlap.
+                    None => Some(format!(
+                        "PAR actualization  {}  pair({}, {})  narrowed: unavailable pair-local storage evidence",
+                        inputs.function_name, previous.callee_name, site.callee_name,
+                    )),
+                }
+            });
+            if let Some(line) = conflict {
+                inputs.synthesis.borrow_mut().note_narrowing(line);
+                finish(&mut members, &mut claimed, &mut overlaps);
+            }
+            let Some(value) = value else {
+                continue;
+            };
+            let addressed = site
+                .binding
+                .is_some_and(|binding| inputs.addressed_bindings.contains(&binding));
+            members.push((value, site));
+            if addressed {
+                // This member must be the group's last, so it ends it.
+                finish(&mut members, &mut claimed, &mut overlaps);
+                home = None;
+            }
+        }
+        finish(&mut members, &mut claimed, &mut overlaps);
+    }
+    overlaps
+}
+
+/// The conditional call `statement` makes, when a body that is in an atomic
+/// block or not, as `in_atomic` says, lowers it as a call of a guard
+/// function under `overlap` and `permissions`: when the shared shape check
+/// licenses evaluating its arguments before dispatch, and a permitted run or
+/// eligible pair has it adjacent to another call. The permission table still
+/// owns independence and waiting. Inside an atomic block the branch stays, so
+/// the arm's ordinary lowering takes its units and binds their entries before
+/// evaluating the call's arguments.
+pub(super) fn guarded_call<'s>(
+    statement: &'s CheckedStatement,
+    overlap: OverlapLowering,
+    in_atomic: bool,
+    permissions: Option<&FunctionPermissions>,
+) -> Option<crate::semantic::permission::ConditionalCall<'s>> {
+    if overlap != OverlapLowering::On || in_atomic {
+        return None;
+    }
+    let conditional = crate::semantic::permission::conditional_call(statement)?;
+    let permissions = permissions?;
+    let member =
+        |site: &crate::semantic::permission::PermissionSite| site.call.as_ref() == Some(conditional.site);
+    let adjacent_calls = |first: &crate::semantic::permission::PermissionSite,
+                          second: &crate::semantic::permission::PermissionSite| {
+        first.call.is_some() && second.call.is_some() && (member(first) || member(second))
+    };
+    let permitted = permissions.runs.iter().any(|run| {
+        run.sites
+            .windows(2)
+            .any(|sites| adjacent_calls(&sites[0], &sites[1]))
+    }) || permissions
+        .pairs
+        .iter()
+        .any(|pair| pair.verdict.is_eligible() && adjacent_calls(&pair.first, &pair.second));
+    permitted.then_some(conditional)
+}
+
+/// The guard function of a conditional call of physical function
+/// `function`, synthesized among `parent`'s helpers: it takes the condition
+/// and the call's arguments, of `types`, and makes the call when the
+/// condition has the tag `tag`. Gives its ordinal.
+pub(super) fn guard_function<'program>(
+    context: LoweringContext<'program>,
+    parent: &'program str,
+    overlap: OverlapLowering,
+    function: u32,
+    types: &[IrType],
+    tag: u32,
+) -> Result<u32, LoweringFailure> {
+    let result_type = *context
+        .function_results
+        .get(function as usize)
+        .ok_or(LoweringFailure::InvalidCheckedProgram)?;
+    let mut guard = IrBuilder::new(context, IrType::Unit, HashSet::new(), None, overlap, parent)?;
+    let parameters = types
+        .iter()
+        .map(|ty| guard.new_parameter(*ty))
+        .collect::<Result<Vec<_>, _>>()?;
+    let condition = *parameters.first().ok_or(LoweringFailure::InvalidCheckedProgram)?;
+    let (invoke, _) = guard.new_block(&[])?;
+    let (done, _) = guard.new_block(&[])?;
+    guard.terminate(IrTerminator::Match {
+        scrutinee: condition,
+        enum_type: IrEnumType::Bool,
+        targets: vec![
+            IrMatchTarget { tag, block: invoke },
+            IrMatchTarget {
+                tag: 1 - tag,
+                block: done,
+            },
+        ],
+    })?;
+    guard.current = Some(invoke);
+    guard.define(
+        result_type,
+        IrOperation::Call {
+            function,
+            arguments: parameters[1..].to_vec(),
+        },
+    )?;
+    guard.terminate(IrTerminator::Jump {
+        target: done,
+        arguments: Vec::new(),
+        drops: Vec::new(),
+    })?;
+    guard.current = Some(done);
+    let unit = guard.define(IrType::Unit, IrOperation::Constant(IrConstant::Unit))?;
+    guard.terminate(IrTerminator::Return {
+        value: unit,
+        drops: Vec::new(),
+    })?;
+    let (ordinal, name) = context.synthesis.borrow_mut().reserve(parent)?;
+    // Unlike a split half, this helper is an ordinary call in both worlds.
+    // Its call graph determines clones, call grain and recursive budgets.
+    let guard = guard.finish(format!("_par_cond_{name}"), Vec::new(), None)?;
+    context.synthesis.borrow_mut().file(ordinal, guard)?;
+    Ok(ordinal)
+}
+
+/// What one lowering of a checked program reads beside each function's body:
+/// its physical functions, their symbols and the program-wide tables, shared
+/// by today's lowering and the rewrites.
+pub(super) struct ProgramSetup<'program> {
+    pub(super) data: &'program CheckedProgramData,
+    pub(super) variants: &'program [specialize::PhysicalVariant],
+    pub(super) symbols: &'program [String],
+    permission: Option<&'program crate::semantic::permission::PermissionMetadata>,
+    pub(super) overlap: OverlapLowering,
+    context: LoweringContext<'program>,
+}
+
+impl<'program> ProgramSetup<'program> {
+    /// The shared half of the builders of physical function `index`.
+    pub(super) fn context(&self, index: usize) -> Result<LoweringContext<'program>, LoweringFailure> {
+        let variant = self
+            .variants
+            .get(index)
+            .ok_or(LoweringFailure::InvalidCheckedProgram)?;
+        Ok(LoweringContext {
+            physical_calls: &variant.calls,
+            ..self.context
+        })
+    }
+
+    /// The checked function physical function `index` instantiates.
+    pub(super) fn function(
+        &self,
+        index: usize,
+    ) -> Result<&'program crate::semantic::CheckedFunction, LoweringFailure> {
+        let variant = self
+            .variants
+            .get(index)
+            .ok_or(LoweringFailure::InvalidCheckedProgram)?;
+        self.data
+            .functions
+            .get(variant.source.0 as usize)
+            .ok_or(LoweringFailure::InvalidCheckedProgram)
+    }
+
+    /// The permission table of the checked function `function`, when this
+    /// lowering actualizes overlap.
+    pub(super) fn permissions(
+        &self,
+        function: &crate::semantic::CheckedFunction,
+    ) -> Option<&'program FunctionPermissions> {
+        self.permission.and_then(|table| table.of(function.id))
+    }
+
+    /// Today's lowering of physical function `index`.
+    pub(super) fn lower_function(&self, index: usize) -> Result<IrFunction, LoweringFailure> {
+        let function = self.function(index)?;
+        lower_function(
+            function,
+            index,
+            &self.symbols[index],
+            self.context(index)?,
+            self.permissions(function),
+            self.overlap,
+        )
+    }
+}
+
+/// Lowers `checked` with `lower` giving each physical function in order:
+/// prepares the program-wide tables, then completes the program from the
+/// functions and every function a split synthesized, removing unobserved and
+/// equal block parameters, estimating work and pruning the call grain.
+pub(super) fn lower_program_with(
+    checked: &CheckedProgram,
+    overlap: OverlapLowering,
+    target: TargetLayout,
+    roots: Option<&[crate::semantic::FunctionId]>,
+    lower: impl FnOnce(&ProgramSetup<'_>) -> Result<Vec<IrFunction>, LoweringFailure>,
 ) -> Result<IrProgram, LoweringFailure> {
     let sequential_compute_refusal = matches!(
         overlap,
@@ -191,36 +531,28 @@ pub(crate) fn lower_checked_from(
             }
         })
         .collect::<Result<Vec<_>, LoweringFailure>>()?;
-    let mut functions = physical
-        .variants
-        .iter()
-        .enumerate()
-        .map(|(index, variant)| {
-            let function = &checked.data.functions[variant.source.0 as usize];
-            let context = LoweringContext {
-                target,
-                erasure: types,
-                physical_calls: &variant.calls,
-                nominals: &nominals,
-                elements: &elements,
-                constants: &constants,
-                checked_functions: &checked.data.functions,
-                function_results: &function_results,
-                synthesis: &synthesis,
-                lock_ledger_sources: &checked.data.lock_ledger_sources,
-                target_ledger_sources: &checked.data.target_ledger_sources,
-                wait_report_sources: &checked.data.wait_report_sources,
-            };
-            lower_function(
-                function,
-                index,
-                &symbols[index],
-                context,
-                permission.and_then(|table| table.of(function.id)),
-                overlap,
-            )
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+    let setup = ProgramSetup {
+        data: &checked.data,
+        variants: &physical.variants,
+        symbols: &symbols,
+        permission,
+        overlap,
+        context: LoweringContext {
+            target,
+            erasure: types,
+            physical_calls: &[],
+            nominals: &nominals,
+            elements: &elements,
+            constants: &constants,
+            checked_functions: &checked.data.functions,
+            function_results: &function_results,
+            synthesis: &synthesis,
+            lock_ledger_sources: &checked.data.lock_ledger_sources,
+            target_ledger_sources: &checked.data.target_ledger_sources,
+            wait_report_sources: &checked.data.wait_report_sources,
+        },
+    };
+    let mut functions = lower(&setup)?;
     #[cfg(test)]
     let loop_candidate_constructions = synthesis.borrow().candidate_constructions;
     let (synthesized, mut actualization) = synthesis.into_inner().finish()?;
@@ -268,25 +600,25 @@ pub(crate) fn lower_checked_from(
 /// creates a third; passing the shared half by name keeps that recursion from
 /// growing an argument list at every level.
 #[derive(Clone, Copy)]
-struct LoweringContext<'program> {
-    target: TargetLayout,
+pub(super) struct LoweringContext<'program> {
+    pub(super) target: TargetLayout,
     /// The IR nominal and element each checked nominal and element lowers to.
-    erasure: TypeLowering<'program>,
-    physical_calls: &'program [(NodePath, u32)],
-    nominals: &'program [IrNominal],
-    elements: &'program [IrType],
-    constants: &'program [IrGlobalConstant],
+    pub(super) erasure: TypeLowering<'program>,
+    pub(super) physical_calls: &'program [(NodePath, u32)],
+    pub(super) nominals: &'program [IrNominal],
+    pub(super) elements: &'program [IrType],
+    pub(super) constants: &'program [IrGlobalConstant],
     /// Checked source bodies used to derive guard consequences through calls.
-    checked_functions: &'program [crate::semantic::CheckedFunction],
+    pub(super) checked_functions: &'program [crate::semantic::CheckedFunction],
     /// Every physical function's declared IR result, indexed by its IR ordinal.
-    function_results: &'program [IrType],
-    synthesis: &'program SynthesisCell,
-    lock_ledger_sources: &'program HashMap<NodePath, crate::SourceDescription>,
-    target_ledger_sources: &'program HashMap<NodePath, crate::SourceDescription>,
-    wait_report_sources: &'program HashMap<NodePath, crate::SourceDescription>,
+    pub(super) function_results: &'program [IrType],
+    pub(super) synthesis: &'program SynthesisCell,
+    pub(super) lock_ledger_sources: &'program HashMap<NodePath, crate::SourceDescription>,
+    pub(super) target_ledger_sources: &'program HashMap<NodePath, crate::SourceDescription>,
+    pub(super) wait_report_sources: &'program HashMap<NodePath, crate::SourceDescription>,
 }
 
-fn lower_scalar_constant(value: &CheckedValue) -> Result<IrConstant, LoweringFailure> {
+pub(super) fn lower_scalar_constant(value: &CheckedValue) -> Result<IrConstant, LoweringFailure> {
     match value {
         CheckedValue::Unit => Ok(IrConstant::Unit),
         CheckedValue::Bool(value) => Ok(IrConstant::Bool(*value)),
@@ -473,20 +805,21 @@ fn lower_nominals(
         .collect()
 }
 
-fn lower_function<'program>(
+/// What a body of `function`, whose symbol is `symbol`, actualizes of
+/// `overlap`, noting the narrowing in `context`'s ledger when it is less.
+///
+/// Held calls share their caller's native executor preparation and deferred
+/// activation. Keep both their ordinary forwarding bodies and atomic owners
+/// on that executor, including conditional calls and nested counted loops.
+/// The checked inventory includes calls through function-kind formals; this
+/// chooses a sequential actualization without changing PAR permission.
+pub(super) fn function_overlap(
     function: &crate::semantic::CheckedFunction,
-    physical_index: usize,
-    symbol: &'program str,
-    context: LoweringContext<'program>,
-    permissions: Option<&'program FunctionPermissions>,
+    symbol: &str,
+    context: &LoweringContext<'_>,
     overlap: OverlapLowering,
-) -> Result<IrFunction, LoweringFailure> {
-    // Held calls share their caller's native executor preparation and deferred
-    // activation. Keep both their ordinary forwarding bodies and atomic owners
-    // on that executor, including conditional calls and nested counted loops.
-    // The checked inventory includes calls through function-kind formals; this
-    // chooses a sequential actualization without changing PAR permission.
-    let overlap = if overlap == OverlapLowering::On
+) -> OverlapLowering {
+    if overlap == OverlapLowering::On
         && (!function.held_parameters.is_empty() || !function.held_calls.is_empty())
     {
         context.synthesis.borrow_mut().note_narrowing(format!(
@@ -495,7 +828,18 @@ fn lower_function<'program>(
         OverlapLowering::Off
     } else {
         overlap
-    };
+    }
+}
+
+pub(super) fn lower_function<'program>(
+    function: &crate::semantic::CheckedFunction,
+    physical_index: usize,
+    symbol: &'program str,
+    context: LoweringContext<'program>,
+    permissions: Option<&'program FunctionPermissions>,
+    overlap: OverlapLowering,
+) -> Result<IrFunction, LoweringFailure> {
+    let overlap = function_overlap(function, symbol, &context, overlap);
     // One of the compiler-owned [PRE-1] records: declared body-less exactly
     // like a host function, but with no trusted-base object behind it, so the
     // compiler emits the body here. Only a program that called the row
@@ -544,42 +888,17 @@ fn lower_function<'program>(
     for parameter in &function.parameters {
         let ty = lower_parameter_type(context.erasure, parameter, context.nominals)?;
         let value = builder.new_parameter(ty)?;
-        // Every reference kind, ranges and runs included, keeps the fact that
-        // its declared effects never write through it [CALL-1, REF-4].
-        if parameter.mode.is_reference()
-            && !function
-                .declared_state_writes
-                .iter()
-                .any(|path| path.root == parameter.declaration)
-        {
+        let facts = ParameterFacts::of(function, parameter);
+        if facts.readonly {
             builder.readonly_reference_parameters.push(value);
         }
-        // A bare effect root covers every descendant [EFF-1]. Retain this
-        // stronger fact separately from readonly: a range or measure-only
-        // row need not cover every physical descriptor access used to lower it.
-        if parameter.mode == CheckedMode::Reference {
-            if function
-                .declared_state_reads
-                .iter()
-                .any(|path| path.root == parameter.declaration && path.steps.is_empty())
-            {
-                builder.whole_read_reference_parameters.push(value);
-            }
-            if function
-                .declared_state_writes
-                .iter()
-                .any(|path| path.root == parameter.declaration && path.steps.is_empty())
-            {
-                builder.whole_write_reference_parameters.push(value);
-            }
+        if facts.whole_read {
+            builder.whole_read_reference_parameters.push(value);
         }
-        if parameter.mode == CheckedMode::Reference
-            && function
-                .declared_state_writes
-                .iter()
-                .filter(|path| path.root == parameter.declaration)
-                .all(|path| path.steps.first() == Some(&CheckedEffectStep::Deref))
-        {
+        if facts.whole_write {
+            builder.whole_write_reference_parameters.push(value);
+        }
+        if facts.box_keeping {
             builder.box_keeping_reference_parameters.push(value);
         }
         if builder.bindings.insert(parameter.binding, value).is_some() {
@@ -638,7 +957,52 @@ fn lower_function<'program>(
     Ok(lowered)
 }
 
-fn contains_tail_transfer(statements: &[CheckedStatement]) -> bool {
+/// What a function's declared effects say of one of its parameters, which
+/// its IR function lists by the parameter's value.
+pub(super) struct ParameterFacts {
+    /// A reference of any kind, ranges and runs included, that the declared
+    /// effects never write through [CALL-1, REF-4].
+    pub(super) readonly: bool,
+    /// A reference whose bare root the declared effects read: a bare effect
+    /// root covers every descendant [EFF-1]. This stronger fact is kept apart
+    /// from `readonly`: a range or measure-only row need not cover every
+    /// physical descriptor access used to lower it.
+    pub(super) whole_read: bool,
+    /// A reference whose bare root the declared effects write.
+    pub(super) whole_write: bool,
+    /// A reference every declared write of which goes below a `Box`.
+    pub(super) box_keeping: bool,
+}
+
+impl ParameterFacts {
+    pub(super) fn of(
+        function: &crate::semantic::CheckedFunction,
+        parameter: &CheckedParameter,
+    ) -> Self {
+        let writes = function
+            .declared_state_writes
+            .iter()
+            .filter(|path| path.root == parameter.declaration)
+            .collect::<Vec<_>>();
+        let reads = function
+            .declared_state_reads
+            .iter()
+            .filter(|path| path.root == parameter.declaration)
+            .collect::<Vec<_>>();
+        let reference = parameter.mode == CheckedMode::Reference;
+        Self {
+            readonly: parameter.mode.is_reference() && writes.is_empty(),
+            whole_read: reference && reads.iter().any(|path| path.steps.is_empty()),
+            whole_write: reference && writes.iter().any(|path| path.steps.is_empty()),
+            box_keeping: reference
+                && writes
+                    .iter()
+                    .all(|path| path.steps.first() == Some(&CheckedEffectStep::Deref)),
+        }
+    }
+}
+
+pub(super) fn contains_tail_transfer(statements: &[CheckedStatement]) -> bool {
     statements.iter().any(|statement| match statement {
         CheckedStatement::Return {
             value:
@@ -658,7 +1022,7 @@ fn contains_tail_transfer(statements: &[CheckedStatement]) -> bool {
     })
 }
 
-const fn lower_source_mode(mode: CheckedMode) -> IrSourceMode {
+pub(super) const fn lower_source_mode(mode: CheckedMode) -> IrSourceMode {
     match mode {
         CheckedMode::Own => IrSourceMode::Own,
         CheckedMode::Reference => IrSourceMode::Reference,
@@ -687,7 +1051,7 @@ pub(crate) fn lower_source_argument(argument: &CheckedExpression) -> IrSourceArg
     }
 }
 
-fn lower_parameter_type(
+pub(super) fn lower_parameter_type(
     erasure: TypeLowering<'_>,
     parameter: &CheckedParameter,
     nominals: &[IrNominal],
@@ -724,7 +1088,7 @@ fn lower_parameter_type(
 /// Ordinary opaque values and runtime-capacity descriptor headers use the
 /// same address path. Range and Run references retain their dedicated
 /// nonowning descriptor representations [REF-1, REF-4, TYPE-9].
-fn lower_borrow_mode_type(
+pub(super) fn lower_borrow_mode_type(
     mode: CheckedMode,
     ty: IrType,
     nominals: &[IrNominal],
@@ -1083,138 +1447,17 @@ impl<'program> IrBuilder<'program> {
         Ok(result)
     }
 
-    /// The overlap groups this body can actualize, from the permitted and
-    /// eligible chains the checker recorded.
-    ///
-    /// The judgment is the checker's; this only narrows it to what the emitted
-    /// shape can carry, and every narrowing drops members rather than adding
-    /// any. A group keeps the calls within a contiguous part of a permitted
-    /// chain. Non-call statements stay on the owning thread at their original
-    /// instruction positions; those between group calls execute after earlier
-    /// hand-outs and before the source-last call and join. A trailing non-call
-    /// does not move that join. The group is kept only while
-    ///
-    /// - each call site lowered to exactly one recorded call definition, so a
-    ///   call member whose statement lowered to something else (a `propagate`,
-    ///   or a discarded result's release, for instance) ends the group;
-    /// - every member's definition is in one block, so the handed-out call
-    ///   and its join sit on one straight-line edge; and
-    /// - no site after the first call has an implicit context await before
-    ///   it. Such a site ends the group before the await and may start
-    ///   another afterward: an await can suspend in the same IR block, moving
-    ///   the context away from the compute offers' owning lane. Other waiting
-    ///   calls are already refused by permission; and
-    /// - no member but the last is an addressed binding, because promoting one
-    ///   reads the call's value at the definition site — between the hand-out
-    ///   and the join, where the value does not exist yet; and
-    /// - no call member releases a place that overlaps a place a later site
-    ///   borrows at entry or loads through during argument formation. These
-    ///   sites include non-call statements, and the same check applies with
-    ///   release and borrow reversed. These places and pair-local separation
-    ///   answers come from the checker; a conflict ends the group before the
-    ///   new site's argument formation, after earlier members have joined.
-    ///   The new member can start another group, and disjoint written Box
-    ///   references remain eligible together.
-    ///
-    /// Each contiguous part retains the chain's every-ordered-pair proof.
-    /// Finally, already-proved adjacent pairs recover opportunities across a
-    /// greedy run boundary. A call belongs to at most one emitted group.
+    /// The overlap groups this body can actualize ([`select_overlaps`]).
     fn overlaps(&self) -> Vec<IrOverlap> {
-        if self.overlap != OverlapLowering::On {
-            return Vec::new();
-        }
-        let Some(permissions) = self.permissions else {
-            return Vec::new();
-        };
-        let mut overlaps = Vec::new();
-        let mut claimed = HashSet::new();
-        let finish = |members: &mut Vec<(IrValueId, &PermissionSite)>,
-                      claimed: &mut HashSet<IrValueId>,
-                      overlaps: &mut Vec<IrOverlap>| {
-            let members = std::mem::take(members);
-            if members.len() >= 2 {
-                let members: Vec<_> = members.into_iter().map(|(value, _)| value).collect();
-                claimed.extend(members.iter().copied());
-                overlaps.push(IrOverlap { members });
-            }
-        };
-        let runs = permissions
-            .runs
-            .iter()
-            .map(|run| run.sites.iter().collect::<Vec<_>>());
-        let pairs = permissions
-            .pairs
-            .iter()
-            .filter(|pair| pair.verdict.is_eligible())
-            .map(|pair| vec![&pair.first, &pair.second]);
-        for sites in runs.chain(pairs) {
-            let mut members = Vec::new();
-            let mut home = None;
-            for site in sites {
-                if self.awaited_sites.contains(&site.statement) {
-                    finish(&mut members, &mut claimed, &mut overlaps);
-                    home = None;
-                }
-                // [PAR-1] judges every adjacent statement pair, so a run's
-                // members include statements that are not calls. They add no
-                // hand-out: their instructions remain in source position
-                // inside the window. Keep the pending calls across them,
-                // subject to the await and storage boundaries; the next call
-                // still has to land in the group's block.
-                let value = if let Some(call) = &site.call {
-                    let Some((block, value)) = self.call_results.get(call).copied() else {
-                        finish(&mut members, &mut claimed, &mut overlaps);
-                        home = None;
-                        continue;
-                    };
-                    if claimed.contains(&value) {
-                        finish(&mut members, &mut claimed, &mut overlaps);
-                        home = None;
-                        continue;
-                    }
-                    if home.is_some_and(|previous| previous != block) {
-                        finish(&mut members, &mut claimed, &mut overlaps);
-                    }
-                    home = Some(block);
-                    Some(value)
-                } else {
-                    None
-                };
-                let conflict = members.iter().find_map(|(_, previous)| {
-                    let pair = permissions.storage_pairs.iter().find(|pair| {
-                        pair.first == previous.statement && pair.second == site.statement
-                    });
-                    match pair {
-                        Some(pair) if pair.conflict.is_none() => None,
-                        Some(pair) => Some(pair.ledger.clone()),
-                        // Every call/later-site pair is recorded. If a
-                        // new producer omits one, it cannot authorize overlap.
-                        None => Some(format!(
-                            "PAR actualization  {}  pair({}, {})  narrowed: unavailable pair-local storage evidence",
-                            self.function_name, previous.callee_name, site.callee_name,
-                        )),
-                    }
-                });
-                if let Some(line) = conflict {
-                    self.synthesis.borrow_mut().note_narrowing(line);
-                    finish(&mut members, &mut claimed, &mut overlaps);
-                }
-                let Some(value) = value else {
-                    continue;
-                };
-                let addressed = site
-                    .binding
-                    .is_some_and(|binding| self.addressed_bindings.contains(&binding));
-                members.push((value, site));
-                if addressed {
-                    // This member must be the group's last, so it ends it.
-                    finish(&mut members, &mut claimed, &mut overlaps);
-                    home = None;
-                }
-            }
-            finish(&mut members, &mut claimed, &mut overlaps);
-        }
-        overlaps
+        select_overlaps(&OverlapInputs {
+            overlap: self.overlap,
+            permissions: self.permissions,
+            awaited_sites: &self.awaited_sites,
+            call_results: &self.call_results,
+            addressed_bindings: &self.addressed_bindings,
+            synthesis: self.synthesis,
+            function_name: self.function_name,
+        })
     }
 
     /// Records where a named-function call in call position landed,
@@ -1243,46 +1486,20 @@ impl<'program> IrBuilder<'program> {
     }
 
     /// Keep a permitted conditional member's call definition in its group's
-    /// block. Only the shared shape check licenses evaluating arguments before
-    /// dispatch; the permission table still owns independence and waiting.
-    /// An adjacent call member is a conservative pre-check: `overlaps` can
-    /// still drop the group for unavailable results, different blocks,
+    /// block, as a call of its guard function, where [`guarded_call`] admits
+    /// it. An adjacent call member is a conservative pre-check: `overlaps`
+    /// can still drop the group for unavailable results, different blocks,
     /// addressed bindings, or calls already claimed by another group, leaving
-    /// the guard as an ordinary call. Inside an atomic block, keep the branch
-    /// so the arm's ordinary lowering takes its units and binds their entries
-    /// before evaluating the call's arguments.
+    /// the guard as an ordinary call.
     fn lower_conditional_call(
         &mut self,
         statement: &CheckedStatement,
     ) -> Result<bool, LoweringFailure> {
-        if self.overlap != OverlapLowering::On || !self.atomics.is_empty() {
-            return Ok(false);
-        }
-        let Some(conditional) = crate::semantic::permission::conditional_call(statement) else {
-            return Ok(false);
-        };
-        let Some(permissions) = self.permissions else {
+        let Some(conditional) =
+            guarded_call(statement, self.overlap, !self.atomics.is_empty(), self.permissions)
+        else {
             return Ok(false);
         };
-        let member = |site: &crate::semantic::permission::PermissionSite| {
-            site.call.as_ref() == Some(conditional.site)
-        };
-        let adjacent_calls =
-            |first: &crate::semantic::permission::PermissionSite,
-             second: &crate::semantic::permission::PermissionSite| {
-                first.call.is_some() && second.call.is_some() && (member(first) || member(second))
-            };
-        let permitted = permissions.runs.iter().any(|run| {
-            run.sites
-                .windows(2)
-                .any(|sites| adjacent_calls(&sites[0], &sites[1]))
-        }) || permissions
-            .pairs
-            .iter()
-            .any(|pair| pair.verdict.is_eligible() && adjacent_calls(&pair.first, &pair.second));
-        if !permitted {
-            return Ok(false);
-        }
         let CheckedExpression::UserCall { arguments, .. } = conditional.value else {
             return Err(LoweringFailure::InvalidCheckedProgram);
         };
@@ -1291,68 +1508,24 @@ impl<'program> IrBuilder<'program> {
             .iter()
             .find_map(|(site, target)| (site == conditional.site).then_some(*target))
             .ok_or(LoweringFailure::InvalidCheckedProgram)?;
-        let result_type = *self
-            .function_results
-            .get(function as usize)
-            .ok_or(LoweringFailure::InvalidCheckedProgram)?;
         let condition = self.expression(conditional.scrutinee)?;
         let mut values = vec![condition];
         for (position, argument) in arguments.iter().enumerate() {
             let value = self.expression(argument)?;
             values.push(self.indexed_call_argument(conditional.site, position, value)?);
         }
-        let mut guard = Self::new(
-            self.context(),
-            IrType::Unit,
-            HashSet::new(),
-            None,
-            self.overlap,
-            self.function_name,
-        )?;
-        let parameters = values
+        let types = values
             .iter()
-            .map(|value| guard.new_parameter(self.values[value.index()]))
-            .collect::<Result<Vec<_>, _>>()?;
-        let (invoke, _) = guard.new_block(&[])?;
-        let (done, _) = guard.new_block(&[])?;
-        guard.terminate(IrTerminator::Match {
-            scrutinee: parameters[0],
-            enum_type: IrEnumType::Bool,
-            targets: vec![
-                IrMatchTarget {
-                    tag: conditional.tag,
-                    block: invoke,
-                },
-                IrMatchTarget {
-                    tag: 1 - conditional.tag,
-                    block: done,
-                },
-            ],
-        })?;
-        guard.current = Some(invoke);
-        guard.define(
-            result_type,
-            IrOperation::Call {
-                function,
-                arguments: parameters[1..].to_vec(),
-            },
+            .map(|value| self.values[value.index()])
+            .collect::<Vec<_>>();
+        let ordinal = guard_function(
+            self.context(),
+            self.function_name,
+            self.overlap,
+            function,
+            &types,
+            conditional.tag,
         )?;
-        guard.terminate(IrTerminator::Jump {
-            target: done,
-            arguments: Vec::new(),
-            drops: Vec::new(),
-        })?;
-        guard.current = Some(done);
-        let unit = guard.define(IrType::Unit, IrOperation::Constant(IrConstant::Unit))?;
-        guard.terminate(IrTerminator::Return {
-            value: unit,
-            drops: Vec::new(),
-        })?;
-        let (ordinal, name) = self.synthesis.borrow_mut().reserve(self.function_name)?;
-        // Unlike a split half, this helper is an ordinary call in both worlds.
-        // Its call graph determines clones, call grain and recursive budgets.
-        let guard = guard.finish(format!("_par_cond_{name}"), Vec::new(), None)?;
-        self.synthesis.borrow_mut().file(ordinal, guard)?;
         let result = self.define(
             IrType::Unit,
             IrOperation::Call {

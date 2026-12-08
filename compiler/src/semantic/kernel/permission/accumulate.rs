@@ -336,7 +336,7 @@ fn read_const_item<'c>(
     let form = state.form();
     let place = form.blocks.iter().find_map(|block| {
         block.instructions.iter().find_map(|instruction| match instruction {
-            IrInstruction::Analysis(IrAnalysisInstruction::Read { result, place }) if *result == value => Some(*place),
+            IrInstruction::Analysis(IrAnalysisInstruction::Read { result, place, .. }) if *result == value => Some(*place),
             _ => None,
         })
     })?;

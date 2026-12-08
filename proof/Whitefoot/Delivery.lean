@@ -33,6 +33,35 @@ def bracedBlocks (kids : List Tree) : List (List Tree) :=
     | (none, acc), _ => (none, acc)
   (kids.foldl step (none, [])).2
 
+/-- Every node of a tree, the tree first. -/
+def Tree.all : Nat → Tree → List Tree
+  | 0, _ => []
+  | _ + 1, .leaf t => [.leaf t]
+  | fuel + 1, .node p kids => .node p kids :: kids.flatMap (Tree.all fuel)
+
+/-- Every node of a tree. -/
+def Tree.subtrees (n : Tree) : List Tree := n.all ((n.tokens.length + 1) * 128)
+
+/-- The arm or branch blocks of a conditional or match node: a conditional's
+then-block and else-block, its else-position conditional standing as a block
+of its own; each arm's block. -/
+def formBlocks (s : Tree) : List (List Tree) :=
+  match s.prod with
+  | "if_stmt" | "value_if" =>
+    let bs := bracedBlocks s.kids
+    match s.kids.find? (fun k => k.prod == "if_stmt" || k.prod == "value_if") with
+    | some c => bs ++ [[c]]
+    | none => bs
+  | "match_stmt" | "value_match" =>
+    (s.kids.filter (·.prod == "arm")).map fun a => (bracedBlocks a.kids).headD []
+  | "loop_stmt" | "for_stmt" | "atomic_stmt" => [(bracedBlocks s.kids).headD []]
+  | _ => []
+
+/-- The value form a `let_stmt` binds, if any. -/
+def valueForm? (s : Tree) : Option Tree :=
+  if s.prod == "let_stmt" then s.kids.find? fun k => k.prod == "value_if" || k.prod == "value_match"
+  else none
+
 /-- The label a node's children write, if any. -/
 def labelOf (kids : List Tree) : Option String :=
   kids.findSome? fun k =>

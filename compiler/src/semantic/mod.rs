@@ -45,6 +45,10 @@ pub(crate) use check::{
 };
 pub(crate) use entry::{EntryRejection, EntryRequest};
 
+/// Each checked function's analysis phase, built again for the rewrites
+/// that take it to the run phase.
+pub(crate) use analysis_form::ProgramAnalysis;
+
 /// The permission table the overlap lowering reads. It is the same table the
 /// ledger renders; nothing derives a second judgment from it.
 pub(crate) use permission::FunctionPermissions;
@@ -53,7 +57,7 @@ pub(crate) use permission::FunctionPermissions;
 /// eligible, the two identities actualizing it needs. Lowering reads these; it
 /// never derives a verdict of its own from them.
 pub(crate) use loop_permission::{
-    IndexedFamilyKind, IndexedReduction, LoopActualization, LoopCombine, LoopPermission,
+    IndexedCall, IndexedFamilyKind, IndexedReduction, LoopActualization, LoopCombine, LoopPermission,
 };
 
 pub(crate) use model::{

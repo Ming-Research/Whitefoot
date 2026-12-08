@@ -1,7 +1,7 @@
 //! One mutation of a valid analysis-phase function per invariant: each breaks
 //! exactly that invariant and is reported as it.
 
-use super::{IrInvariant, validate_function};
+use super::{IrInvariant, validate_function, validate_rewritten};
 use crate::semantic::model::{BindingId, CheckedType, IntegerType};
 use crate::semantic::CheckedPlaceRoot;
 use crate::{
@@ -47,6 +47,7 @@ fn write(value: u32, content: u32) -> IrInstruction {
     analysis(IrAnalysisInstruction::Write {
         place: IrPlaceId(0),
         value: IrValueId(value),
+        in_place: false,
         new_contents: vec![IrNewContent {
             root: IrRootId(0),
             content: IrValueId(content),
@@ -82,6 +83,7 @@ fn valid() -> IrFunction {
             analysis(IrAnalysisInstruction::Read {
                 result: IrValueId(2),
                 place: IrPlaceId(1),
+                in_place: false,
             }),
         ],
         IrTerminator::Match {
@@ -104,6 +106,7 @@ fn valid() -> IrFunction {
             analysis(IrAnalysisInstruction::Read {
                 result: IrValueId(8),
                 place: IrPlaceId(0),
+                in_place: false,
             }),
             analysis(IrAnalysisInstruction::Proof(crate::IrProof::Obligation {
                 record: 0,
@@ -259,6 +262,198 @@ fn a_physical_type_in_an_analysis_function_is_refused() {
         signed: false,
     };
     assert_eq!(violated(&function), Some(IrInvariant::Phase));
+}
+
+/// The fixture with its one proof instruction erased, as attaching leaves it.
+fn attached() -> IrFunction {
+    let mut function = valid();
+    function.phase = IrPhase::Attached;
+    function.blocks[3].instructions.pop();
+    function.blocks[3].origins.pop();
+    function
+}
+
+/// The first arm's constant replaced by an operation of the run phase alone.
+fn with_run_only_operation(mut function: IrFunction) -> IrFunction {
+    function.blocks[1].instructions[0] = IrInstruction::Define {
+        result: IrValueId(3),
+        ty: U64,
+        operation: IrOperation::SnapshotAtomicBegin,
+    };
+    function
+}
+
+/// The first arm writes the constant the second arm defines.
+fn with_undominated_use(mut function: IrFunction) -> IrFunction {
+    function.blocks[1].instructions[1] = write(5, 4);
+    function
+}
+
+#[test]
+fn an_attached_and_an_expanded_function_without_proof_pass() {
+    assert_eq!(validate_function(&attached()), Ok(()));
+    let mut expanded = attached();
+    expanded.phase = IrPhase::Expanded;
+    assert_eq!(validate_function(&expanded), Ok(()));
+}
+
+/// An outlined chunk takes its seed and endpoints as parameters; no other
+/// symbolic function has parameters or a synthesis mark.
+#[test]
+fn only_an_expanded_chunk_takes_parameters() {
+    let parameter = IrValueId(u32::try_from(attached().values.len()).expect("few values"));
+    let with_parameter = |phase: IrPhase, synthesis: Option<crate::IrSynthesis>| {
+        let mut function = attached();
+        function.phase = phase;
+        function.synthesis = synthesis;
+        function.values.push(U64);
+        function.parameters.push((parameter, U64));
+        function
+    };
+    let chunk = Some(crate::IrSynthesis::Chunk);
+    assert_eq!(validate_function(&with_parameter(IrPhase::Expanded, chunk)), Ok(()));
+    for (phase, synthesis) in [
+        (IrPhase::Expanded, None),
+        (IrPhase::Attached, chunk),
+        (IrPhase::Expanded, Some(crate::IrSynthesis::Splitter)),
+    ] {
+        assert_eq!(
+            violated(&with_parameter(phase, synthesis)),
+            Some(IrInvariant::Phase),
+            "{phase:?} {synthesis:?}"
+        );
+    }
+}
+
+#[test]
+fn a_proof_instruction_after_attaching_is_refused() {
+    let mut function = valid();
+    function.phase = IrPhase::Attached;
+    assert_eq!(violated(&function), Some(IrInvariant::Phase));
+    function.phase = IrPhase::Expanded;
+    assert_eq!(violated(&function), Some(IrInvariant::Phase));
+}
+
+#[test]
+fn a_run_only_operation_before_the_run_phase_is_refused() {
+    assert_eq!(
+        violated(&with_run_only_operation(valid())),
+        Some(IrInvariant::Phase)
+    );
+    let attached_function = with_run_only_operation(attached());
+    assert_eq!(violated(&attached_function), Some(IrInvariant::Phase));
+    let mut expanded = with_run_only_operation(attached());
+    expanded.phase = IrPhase::Expanded;
+    assert_eq!(violated(&expanded), Some(IrInvariant::Phase));
+}
+
+#[test]
+fn a_use_its_definition_does_not_dominate_is_refused_in_every_rewritten_phase() {
+    assert_eq!(
+        violated(&with_undominated_use(attached())),
+        Some(IrInvariant::SingleDominatingDefinition)
+    );
+    let mut expanded = with_undominated_use(attached());
+    expanded.phase = IrPhase::Expanded;
+    assert_eq!(
+        violated(&expanded),
+        Some(IrInvariant::SingleDominatingDefinition)
+    );
+}
+
+/// `x` enters as the function's parameter; each arm of a branch on it
+/// defines a constant, and the join returns the first arm's.
+fn run_function() -> IrFunction {
+    let unsigned = IrType::Integer {
+        width: 64,
+        signed: false,
+    };
+    let constant = |result: u32| IrInstruction::Define {
+        result: IrValueId(result),
+        ty: unsigned,
+        operation: IrOperation::Constant(IrConstant::Integer {
+            ty: unsigned,
+            bits: 1,
+        }),
+    };
+    let run_block = |instructions, terminator| IrBlock {
+        parameters: Vec::new(),
+        instructions,
+        terminator,
+        origins: Vec::new(),
+        parameter_roles: Vec::new(),
+    };
+    let to_join = |argument: u32| IrTerminator::Jump {
+        target: IrBlockId(3),
+        arguments: vec![IrValueId(argument)],
+        drops: Vec::new(),
+    };
+    let mut join = run_block(
+        Vec::new(),
+        IrTerminator::Return {
+            value: IrValueId(3),
+            drops: Vec::new(),
+        },
+    );
+    join.parameters = vec![(IrValueId(3), unsigned)];
+    IrFunction {
+        name: "run".to_owned(),
+        phase: IrPhase::Run,
+        analysis: IrAnalysisTables::default(),
+        parameters: vec![(IrValueId(0), IrType::Bool)],
+        readonly_reference_parameters: Vec::new(),
+        whole_read_reference_parameters: Vec::new(),
+        whole_write_reference_parameters: Vec::new(),
+        box_keeping_reference_parameters: Vec::new(),
+        source_signature: None,
+        source_calls: Vec::new(),
+        lock_ledger: Vec::new(),
+        result: unsigned,
+        values: vec![IrType::Bool, unsigned, unsigned, unsigned],
+        blocks: vec![
+            run_block(
+                Vec::new(),
+                IrTerminator::Match {
+                    scrutinee: IrValueId(0),
+                    enum_type: IrEnumType::Bool,
+                    targets: vec![
+                        IrMatchTarget {
+                            tag: 0,
+                            block: IrBlockId(1),
+                        },
+                        IrMatchTarget {
+                            tag: 1,
+                            block: IrBlockId(2),
+                        },
+                    ],
+                },
+            ),
+            run_block(vec![constant(1)], to_join(1)),
+            run_block(vec![constant(2)], to_join(2)),
+            join,
+        ],
+        counted_ranges: Vec::new(),
+        overlaps: Vec::new(),
+        synthesis: None,
+        waits: false,
+    }
+}
+
+#[test]
+fn a_rewritten_run_function_is_checked_for_dominating_definitions() {
+    let function = run_function();
+    assert_eq!(validate_rewritten(&function), Ok(()));
+    let mut undominated = function;
+    // The join returns the first arm's constant, which does not dominate it.
+    undominated.blocks[3].terminator = IrTerminator::Return {
+        value: IrValueId(1),
+        drops: Vec::new(),
+    };
+    assert_eq!(validate_function(&undominated), Ok(()));
+    assert_eq!(
+        validate_rewritten(&undominated).map_err(|violation| violation.invariant),
+        Err(IrInvariant::SingleDominatingDefinition)
+    );
 }
 
 #[test]

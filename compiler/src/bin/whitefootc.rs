@@ -43,7 +43,7 @@ use whitefoot::{
 };
 
 const USAGE: &str = "usage: whitefootc [--emit-llvm] [--par] [--par-call-grain auto|off] [--par-sequential-refusal] [--par-recursive-frontier auto|N|off] [--no-overlap] [--par-ledger] \
-[--stack-ledger] [--dispatch-ledger] [--lock-ledger] [--diagnostic-format text|json] [--check | --format] [--cache DIR [--fragments module|function] | --full-lto] [--sanitize address|thread] [--report] [-o OUTPUT] (SOURCE... | --graph modules.wfg [--entry NAME | --function pkg::module::name | --check-module pkg::module | --check-interface pkg::module | --check-modules | --render-interface pkg::module | --compare-interface pkg::module --against OTHER/modules.wfg])";
+[--stack-ledger] [--dispatch-ledger] [--lock-ledger] [--lowering-comparison] [--diagnostic-format text|json] [--check | --format] [--cache DIR [--fragments module|function] | --full-lto] [--sanitize address|thread] [--report] [-o OUTPUT] (SOURCE... | --graph modules.wfg [--entry NAME | --function pkg::module::name | --check-module pkg::module | --check-interface pkg::module | --check-modules | --render-interface pkg::module | --compare-interface pkg::module --against OTHER/modules.wfg])";
 
 // The compiler walks typed source and lowering trees recursively. Windows
 // gives the process's primary thread a 1 MiB stack by default, which is small
@@ -338,6 +338,9 @@ impl Stop {
 }
 
 fn run(arguments: &[String]) -> Result<(), Stop> {
+    if let Some(arguments) = lowering_comparison::requested(arguments) {
+        return lowering_comparison::run(&arguments);
+    }
     let options = Options::parse(arguments).map_err(Stop::invocation)?;
     let cache = options.cache.as_deref().map(open_cache).transpose()?;
     let mut report = BuildReport::default();
@@ -712,16 +715,7 @@ fn run_module_program(
         )?;
         return Ok(None);
     }
-    let entry = if let Some(name) = &options.entry {
-        Some(ModuleEntry::Named(name))
-    } else if let Some(written) = options.function.as_deref() {
-        let (module, function) = written.rsplit_once("::").ok_or_else(|| {
-            Stop::invocation(format!("--function names pkg::module::name, not {written}"))
-        })?;
-        Some(ModuleEntry::Function { module, function })
-    } else {
-        None
-    };
+    let entry = selected_entry(options)?;
     if options.check {
         // Without an entry, the check covers every registered module; with
         // one, it is that entry's composition check [MOD-8, MOD-9].
@@ -785,6 +779,20 @@ fn run_module_program(
     report.front_end = front_end.elapsed();
     report.module_reused = Some(reused);
     Ok(Some((module, program)))
+}
+
+/// The entry `--entry` or `--function` selects, if either is written [MOD-9].
+fn selected_entry(options: &Options) -> Result<Option<ModuleEntry<'_>>, Stop> {
+    if let Some(name) = &options.entry {
+        return Ok(Some(ModuleEntry::Named(name)));
+    }
+    let Some(written) = options.function.as_deref() else {
+        return Ok(None);
+    };
+    let (module, function) = written.rsplit_once("::").ok_or_else(|| {
+        Stop::invocation(format!("--function names pkg::module::name, not {written}"))
+    })?;
+    Ok(Some(ModuleEntry::Function { module, function }))
 }
 
 /// A module program's graph and every registered module's records, read
@@ -2333,6 +2341,9 @@ impl Options {
 #[path = "../../tests/support/process.rs"]
 #[allow(dead_code)]
 mod process;
+
+#[path = "whitefootc/lowering_comparison.rs"]
+mod lowering_comparison;
 
 // The runtime's frames over a page, read from the assembly the driver's own
 // compile arguments give each runtime unit.

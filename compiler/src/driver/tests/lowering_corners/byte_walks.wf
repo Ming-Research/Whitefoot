@@ -1,0 +1,123 @@
+fn find_first(data: &Box<Array<u8>>, mark: u8) -> result: u64 reads(data) {
+  doc "A byte walk over a boxed array a reference names, left at its first needle.";
+  let stop = data^.inner.len;
+  let cursor = 0_u64;
+  loop @walk {
+    let done = cursor >= stop;
+    if done {
+      break @walk;
+    }
+    let byte = data^.inner[cursor];
+    let hit = byte == mark;
+    if hit {
+      break @walk;
+    }
+    set cursor = cursor +wrap 1_u64;
+  }
+  return cursor;
+}
+
+fn moving_needle() -> result: u64 pure {
+  doc "A byte walk whose needle its own body changes.";
+  let data = box_array_filled::<u8>(count: 64_u64, value: 97_u8);
+  let mark = 88_u8;
+  let seen = 0_u64;
+  let stop = data.inner.len;
+  let cursor = 0_u64;
+  loop @walk {
+    let done = cursor >= stop;
+    if done {
+      break @walk;
+    }
+    let byte = data.inner[cursor];
+    let lead = byte == mark;
+    if lead {
+      set mark = 89_u8;
+      set seen = seen +wrap 1_u64;
+    }
+    set cursor = cursor +wrap 1_u64;
+  }
+  return seen;
+}
+
+fn rewrite_marks() -> result: u64 pure {
+  doc "A byte walk that writes the byte it found.";
+  let data = box_array_filled::<u8>(count: 64_u64, value: 97_u8);
+  let stop = data.inner.len;
+  let cursor = 0_u64;
+  loop @walk {
+    let done = cursor >= stop;
+    if done {
+      break @walk;
+    }
+    let byte = data.inner[cursor];
+    let lead = byte == 98_u8;
+    if lead {
+      set data.inner[cursor] = 99_u8;
+    }
+    set cursor = cursor +wrap 1_u64;
+  }
+  return data.inner.len;
+}
+
+fn nested_walks(rounds: u64) -> result: u64 pure {
+  doc "A byte walk over an inline array in the body of a counted loop.";
+  let row = array_filled::<u8, 32>(value: 10_u8);
+  let seen = 0_u64;
+  for (round in 0_u64..rounds) {
+    let cursor = 0_u64;
+    let stop = row.len;
+    loop @walk {
+      let done = cursor >= stop;
+      if done {
+        break @walk;
+      }
+      let byte = row[cursor];
+      let newline = byte == 10_u8;
+      if newline {
+        set seen = seen +wrap round;
+      }
+      set cursor = cursor +wrap 1_u64;
+    }
+  }
+  return seen;
+}
+
+fn tick(value: u64) -> result: u64 pure waits {
+  return value;
+}
+
+fn walk_while_waiting(limit: u64) -> result: u64 pure waits {
+  doc "A byte walk while a bound spawn is pending, its binding read after the walk.";
+  let pending = spawn tick(value: limit);
+  let data = box_array_filled::<u8>(count: 64_u64, value: 97_u8);
+  let seen = 0_u64;
+  let stop = data.inner.len;
+  let cursor = 0_u64;
+  loop @walk {
+    let done = cursor >= stop;
+    if done {
+      break @walk;
+    }
+    let byte = data.inner[cursor];
+    let newline = byte == 10_u8;
+    if newline {
+      set seen = seen +wrap 1_u64;
+    }
+    set cursor = cursor +wrap 1_u64;
+  }
+  return seen +wrap pending;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let data = box_array_filled::<u8>(count: 16_u64, value: 88_u8);
+  let first = find_first(data: &data, mark: 88_u8);
+  let moved = moving_needle();
+  let marks = rewrite_marks();
+  let nested = nested_walks(rounds: 3_u64);
+  let waited = walk_while_waiting(limit: 2_u64);
+  if first != 0_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}

@@ -10,6 +10,7 @@ mod conformance_walk;
 mod doc_edit_differential;
 mod doc_edits;
 mod kernel_corpus;
+mod lowering_corners;
 mod property_table;
 mod receipts;
 mod recursive_postconditions;

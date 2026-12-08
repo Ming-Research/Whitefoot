@@ -599,7 +599,7 @@ fn aggregate_loop_frames_fit_the_selected_target_before_outlining() {
     }
 }
 
-fn with_ir_mode<ResultValue>(
+pub(crate) fn with_ir_mode<ResultValue>(
     source: &[u8],
     overlap: OverlapLowering,
     run: impl FnOnce(&IrProgram) -> ResultValue,
@@ -626,7 +626,7 @@ fn with_ir_mode<ResultValue>(
     })
 }
 
-fn with_checked<ResultValue>(
+pub(crate) fn with_checked<ResultValue>(
     source: &[u8],
     run: impl FnOnce(crate::semantic::CheckedProgram) -> ResultValue,
 ) -> ResultValue {
@@ -1859,14 +1859,14 @@ fn a_buffer_release_retains_its_owned_storage_type() {
 
 /// The recognized byte-walk loop for the wide-probe tests, with `{MIDDLE}`
 /// and `{STEP}` varied per case.
-fn byte_walk_source(middle: &str, step: &str) -> Vec<u8> {
+pub(crate) fn byte_walk_source(middle: &str, step: &str) -> Vec<u8> {
     format!(
         "fn main() -> status: std::process::ExitStatus pure {{\n  let data = box_array_filled::<u8>(count: 64_u64, value: 97_u8);\n  let mark = 88_u8;\n  let seen = 0_u64;\n  let stop = data.inner.len;\n  let cursor = 0_u64;\n  loop @walk {{\n    let done = cursor >= stop;\n    if done {{\n      break @walk;\n    }}\n    let byte = data.inner[cursor];\n{middle}    set cursor = cursor +wrap {step};\n  }}\n  return std::process::exit_status(code: 0_u8);\n}}\n"
     )
     .into_bytes()
 }
 
-const NEUTRAL_MIDDLE: &str = "    let newline = byte == 10_u8;\n    if newline {\n      set seen = seen +wrap 1_u64;\n    }\n    let lead = byte == mark;\n    if lead {\n      set seen = seen +wrap 2_u64;\n    }\n";
+pub(crate) const NEUTRAL_MIDDLE: &str = "    let newline = byte == 10_u8;\n    if newline {\n      set seen = seen +wrap 1_u64;\n    }\n    let lead = byte == mark;\n    if lead {\n      set seen = seen +wrap 2_u64;\n    }\n";
 
 fn probe_needle_counts(program: &IrProgram) -> Vec<usize> {
     program
