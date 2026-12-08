@@ -66,7 +66,7 @@ def rangeNamed (name : String) : Stated → Option RangeClause
 /-- The range clause of a name among header invariants. -/
 def headerRangeNamed (name : String) : HeaderInvariant → Option RangeClause
   | .range c => if c.name == name then some c else none
-  | .rel n r => if n == name then some { name := n, binders := [], guards := [], concl := [r] } else none
+  | .rel _ _ => none
 
 -- spec PRF-2 269c18d359898005
 /-- The lexical lookup: the name among the range invariants of each loop
