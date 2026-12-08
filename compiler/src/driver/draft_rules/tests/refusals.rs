@@ -175,6 +175,17 @@ fn a_result_fact_is_not_given_where_its_row_s_condition_fails() {
                 "  let q = total / divisor;\n  at_most_u(value: q, limit: 9_u64);\n",
             ),
         ),
+        // total 10, divisor 1 and pick 0 give 10: the family's instance at
+        // j = 9 needs total - 10 * divisor <= -1 in the arm that divides,
+        // and total < 11 * divisor does not give it.
+        (
+            "unsigned-quotient-family-in-one-arm",
+            probe(
+                "total: u64, divisor: u64, pick: u64",
+                "  requires 1_u64 <= divisor;\n  requires divisor <= 1000_u64;\n  requires total < 11_u64 * divisor;\n",
+                "  let q = 0_u64;\n  if pick <= 5_u64 {\n    set q = total / divisor;\n  }\n  at_most_u(value: q, limit: 9_u64);\n",
+            ),
+        ),
         // ishl(2^40, 24) wraps to 0 < 2^40: the hull holds only where the
         // corner hull of a * 2^s lies in the range.
         (
