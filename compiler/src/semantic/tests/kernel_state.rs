@@ -590,10 +590,17 @@ fn the_state_is_deterministic_and_symbolic_instances_build() {
 
 /// [STATE-1] a read at another subscript than a write's is the written
 /// value where the subscripts are equal and the old value elsewhere; the
-/// table proves nothing of the two.
+/// table proves nothing of the two, but two different integer constants are
+/// never equal, so a read at one keeps its old value across a write at the
+/// other.
 #[test]
 fn a_write_at_one_subscript_reads_another_as_a_condition_on_their_equality() {
-    let items = "fn subscripts(i: u64, j: u64, x: u64) -> result: u64 pure contract {\n  requires i < 4_u64;\n  requires j < 4_u64;\n} {\n  let a = array_filled::<u64, 4>(value: 0_u64);\n  let before = a[j];\n  set a[i] = x;\n  let after = a[j];\n  return after;\n}\n";
+    let items = "fn subscripts(i: u64, j: u64, x: u64) -> result: u64 pure contract {\n  requires i < 4_u64;\n  requires j < 4_u64;\n} {\n  let a = array_filled::<u64, 4>(value: 0_u64);\n  let before = a[j];\n  set a[i] = x;\n  let after = a[j];\n  return after;\n}\n\nfn constants(x: u64) -> result: u64 pure {\n  let a = array_filled::<u64, 4>(value: 0_u64);\n  let before = a[0_u64];\n  set a[1_u64] = x;\n  let after = a[0_u64];\n  return after;\n}\n";
+    with_state_of(items, "constants", |kept, state| {
+        let before = bound(kept, state, 1);
+        let after = bound(kept, state, 3);
+        assert_eq!(after, before, "a[0] after a[1] is written: {:?}", state.node(after));
+    });
     with_state_of(items, "subscripts", |kept, state| {
         let before = bound(kept, state, 1);
         let after = bound(kept, state, 3);

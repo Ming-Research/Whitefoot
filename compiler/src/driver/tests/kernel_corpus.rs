@@ -577,13 +577,16 @@ const NOT_ACCUMULATING: &[&str] = &[
     "par2-neg-indexed-copied-cell-wrong-cell.wf",
 ];
 
+/// One counted loop of a case: its function, its verdict and its cells' rows.
+type CaseLoop = (&'static str, &'static str, &'static [&'static str]);
+
 /// Each helper case's loops, with what [PAR-4] gives them through a call:
 /// the function, the verdict and the cells. `mark`'s own loop writes the
 /// element at its binder and is granted; a caller's loop is refused where
 /// the callee writes the referent by two rows, reads it other than as an
 /// accumulation's old value (a length, a check, a value that reaches a
 /// branch), calls itself, or writes a value that is no accumulation.
-const HELPERS: &[(&str, &[(&str, &str, &[&str])])] = &[
+const HELPERS: &[(&str, &[CaseLoop])] = &[
     (
         "par2-neg-indexed-helper-aliased-operations.wf",
         &[("reduce", "refuted", &["+wrap", "*wrap"])],

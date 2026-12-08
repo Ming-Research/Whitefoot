@@ -89,11 +89,12 @@ fn kind(verdict: &Verdict) -> String {
 /// successor may be the other iteration's binder, a subscript the loop does
 /// not change is one place in both, and a subscript chosen by a join in the
 /// body is chosen in each iteration apart, so one iteration may take one arm
-/// and the other the other arm.
+/// and the other the other arm. Each loop writes its binder, which no mark
+/// writes [PAR-4], so no write accumulates.
 #[test]
 fn two_iterations_name_each_loop_value_once() {
     let functions = concrete(
-        "fn own_slot() -> result: u64 pure {\n  let cells = box_array_filled::<u64>(count: 4_u64, value: 0_u64);\n  for (i in 0_u64..4_u64) {\n    set cells.inner[i] = i;\n  }\n  return cells.inner[0_u64];\n}\n\nfn next_slot() -> result: u64 pure {\n  let cells = box_array_filled::<u64>(count: 5_u64, value: 0_u64);\n  for (i in 0_u64..4_u64) {\n    let next = i + 1_u64;\n    set cells.inner[i] = cells.inner[next];\n  }\n  return cells.inner[0_u64];\n}\n\nfn one_slot(at: u64) -> result: u64 pure {\n  let cells = box_array_filled::<u64>(count: 4_u64, value: 0_u64);\n  if at < 4_u64 {\n    for (i in 0_u64..4_u64) {\n      set cells.inner[at] = i;\n    }\n  }\n  return cells.inner[0_u64];\n}\n\nfn joined_slot(flags: &Box<Array<Bool>>) -> result: u64 reads(flags) {\n  let cells = box_array_filled::<u64>(count: 4_u64, value: 0_u64);\n  if flags^.inner.len == 4_u64 {\n    for (i in 0_u64..4_u64) {\n      let at = if flags^.inner[i] {\n        give 0_u64;\n      } else {\n        give 1_u64;\n      }\n      set cells.inner[at] = 1_u64;\n    }\n  }\n  return cells.inner[0_u64];\n}\n",
+        "fn own_slot() -> result: u64 pure {\n  let cells = box_array_filled::<u64>(count: 4_u64, value: 0_u64);\n  for (i in 0_u64..4_u64) {\n    set cells.inner[i] = i;\n  }\n  return cells.inner[0_u64];\n}\n\nfn next_slot() -> result: u64 pure {\n  let cells = box_array_filled::<u64>(count: 5_u64, value: 0_u64);\n  for (i in 0_u64..4_u64) {\n    let next = i + 1_u64;\n    set cells.inner[i] = cells.inner[next];\n  }\n  return cells.inner[0_u64];\n}\n\nfn one_slot(at: u64) -> result: u64 pure {\n  let cells = box_array_filled::<u64>(count: 4_u64, value: 0_u64);\n  if at < 4_u64 {\n    for (i in 0_u64..4_u64) {\n      set cells.inner[at] = i;\n    }\n  }\n  return cells.inner[0_u64];\n}\n\nfn joined_slot(flags: &Box<Array<Bool>>) -> result: u64 reads(flags) {\n  let cells = box_array_filled::<u64>(count: 4_u64, value: 0_u64);\n  if flags^.inner.len == 4_u64 {\n    for (i in 0_u64..4_u64) {\n      let at = if flags^.inner[i] {\n        give 0_u64;\n      } else {\n        give 1_u64;\n      }\n      set cells.inner[at] = i;\n    }\n  }\n  return cells.inner[0_u64];\n}\n",
     );
     let names = ["own_slot", "next_slot", "one_slot", "joined_slot"];
     let verdicts = names.map(|name| (name, kind(&only_loop(&functions, name).verdict)));

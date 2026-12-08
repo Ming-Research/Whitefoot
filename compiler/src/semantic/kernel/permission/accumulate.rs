@@ -40,7 +40,7 @@ use crate::ir::{
 };
 use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::model::{CheckedConstant, CheckedType, CheckedValue};
-use crate::{IrConstant, IrOperation};
+use crate::{IrConstant, IrOperation, IrType};
 
 /// One access of a member: where it stands and its place among its
 /// instruction's accesses.
@@ -287,8 +287,9 @@ fn storage_free(
             .iter()
             .all(|field| storage_free(state, constants, *field, seen)),
         Node::Offset { value, .. } => storage_free(state, constants, *value, seen),
-        Node::Opaque(defined) => literal(state, *defined).is_some(),
-        Node::Entry { root, path } => path.is_empty() && const_item(state, constants, *root).is_some(),
+        Node::Opaque(defined) => {
+            literal(state, *defined).is_some() || read_const_item(state, constants, *defined).is_some()
+        }
         _ => false,
     };
     seen.insert(value, free);
@@ -308,9 +309,26 @@ fn literal<'s>(state: &'s State<'_>, value: IrValueId) -> Option<&'s CheckedValu
     })
 }
 
-/// The value of the const item `root` names, if it names one.
-fn const_item<'c>(state: &State<'_>, constants: &'c [CheckedConstant], root: IrRootId) -> Option<&'c CheckedValue> {
-    let IrRootKey::Storage(CheckedPlaceRoot::Constant(id)) = &state.form().analysis.roots.get(root.index())?.key else {
+/// The value of the whole const item that the read defining `value` reads,
+/// if it reads one: a const item's place holds no content in the state, so
+/// its read is a value of its own.
+fn read_const_item<'c>(
+    state: &State<'_>,
+    constants: &'c [CheckedConstant],
+    value: IrValueId,
+) -> Option<&'c CheckedValue> {
+    let form = state.form();
+    let place = form.blocks.iter().find_map(|block| {
+        block.instructions.iter().find_map(|instruction| match instruction {
+            IrInstruction::Analysis(IrAnalysisInstruction::Read { result, place }) if *result == value => Some(*place),
+            _ => None,
+        })
+    })?;
+    let place = form.analysis.places.get(place.index())?;
+    if !place.steps.is_empty() {
+        return None;
+    }
+    let IrRootKey::Storage(CheckedPlaceRoot::Constant(id)) = &form.analysis.roots.get(place.base.index())?.key else {
         return None;
     };
     constants.iter().find(|constant| constant.id == *id).map(|constant| &constant.value)
@@ -321,77 +339,57 @@ fn const_item<'c>(state: &State<'_>, constants: &'c [CheckedConstant], root: IrR
 /// const item spells it; a literal of another kind by the first literal of
 /// the form with its value; any other value by itself.
 fn marked(state: &mut State<'_>, constants: &[CheckedConstant], value: ValueId) -> Result<Marked, StateFailure> {
-    let scalar = |checked: &CheckedValue| match *checked {
-        CheckedValue::Unit => Some(0),
-        CheckedValue::Bool(value) => Some(u64::from(value)),
-        CheckedValue::Integer { bits, .. } | CheckedValue::Float { bits, .. } => Some(bits),
+    let checked_scalar = |checked: &CheckedValue| match *checked {
+        CheckedValue::Unit => Some((CheckedType::Unit, 0)),
+        CheckedValue::Bool(value) => Some((CheckedType::Bool, u64::from(value))),
+        CheckedValue::Integer { ty, bits } => Some((CheckedType::Integer(ty), bits)),
+        CheckedValue::Float { ty, bits } => Some((CheckedType::Float(ty), bits)),
         _ => None,
     };
-    let bits = match state.node(value).clone() {
-        Node::Operation { row, operands } if operands.is_empty() => match state.operation_row(row) {
-            Some(IrOperation::Constant(constant)) => Some(match *constant {
-                IrConstant::Unit => 0,
-                IrConstant::Bool(value) => u64::from(value),
-                IrConstant::Integer { bits, .. } | IrConstant::Float { bits, .. } => bits,
-            }),
+    let scalar = match state.node(value).clone() {
+        Node::Operation { row, operands } if operands.is_empty() => match state.operation_row(row).cloned() {
+            Some(IrOperation::Constant(constant)) => match constant {
+                IrConstant::Unit => Some((CheckedType::Unit, 0)),
+                IrConstant::Bool(value) => Some((CheckedType::Bool, u64::from(value))),
+                IrConstant::Integer { ty, bits } | IrConstant::Float { ty, bits } => {
+                    checked_type(state, ty).map(|ty| (ty, bits))
+                }
+            },
             _ => None,
         },
-        Node::Entry { root, .. } => const_item(state, constants, root).and_then(scalar),
-        Node::Opaque(defined) => {
-            let Some(checked) = literal(state, defined).cloned() else {
-                return Ok(Marked::Value(value));
-            };
-            let first = state.form().blocks.iter().find_map(|block| {
-                block.instructions.iter().find_map(|instruction| match instruction {
-                    IrInstruction::Analysis(IrAnalysisInstruction::Literal { result, value }) if *value == checked => {
-                        Some(*result)
-                    }
-                    _ => None,
-                })
-            });
-            return Ok(Marked::Value(state.class(first.unwrap_or(defined))?));
-        }
+        Node::Opaque(defined) => match read_const_item(state, constants, defined) {
+            Some(checked) => checked_scalar(checked),
+            None => {
+                let Some(checked) = literal(state, defined).cloned() else {
+                    return Ok(Marked::Value(value));
+                };
+                if let Some(scalar) = checked_scalar(&checked) {
+                    return Ok(Marked::Scalar(scalar.0, scalar.1));
+                }
+                let first = state.form().blocks.iter().find_map(|block| {
+                    block.instructions.iter().find_map(|instruction| match instruction {
+                        IrInstruction::Analysis(IrAnalysisInstruction::Literal { result, value }) if *value == checked => {
+                            Some(*result)
+                        }
+                        _ => None,
+                    })
+                });
+                return Ok(Marked::Value(state.class(first.unwrap_or(defined))?));
+            }
+        },
         _ => None,
     };
-    Ok(bits.map_or(Marked::Value(value), |bits| Marked::Scalar(state.type_of(value), bits)))
+    Ok(scalar.map_or(Marked::Value(value), |(ty, bits)| Marked::Scalar(ty, bits)))
 }
 
-/// Whether `value` names `target`: is it, or is computed from it, or reads a
-/// place at a subscript computed from it.
-fn names(state: &State<'_>, value: ValueId, target: ValueId, seen: &mut HashMap<ValueId, bool>) -> bool {
-    if value == target {
-        return true;
+/// The checked type an analysis-phase type names, where it names one.
+fn checked_type(state: &State<'_>, ty: IrType) -> Option<CheckedType> {
+    match ty {
+        IrType::Checked(id) => state.form().analysis.types.get(id.index()).copied(),
+        IrType::Unit => Some(CheckedType::Unit),
+        IrType::Bool => Some(CheckedType::Bool),
+        _ => None,
     }
-    if let Some(named) = seen.get(&value) {
-        return *named;
-    }
-    seen.insert(value, false);
-    let mut operands = Vec::new();
-    match state.node(value) {
-        Node::Operation { operands: values, .. } => operands.extend(values.iter().copied()),
-        Node::Construct { fields, .. } => operands.extend(fields.iter().copied()),
-        Node::Entry { path, .. } | Node::Leaf { path, .. } | Node::Header { path, .. } | Node::Fresh { path, .. } => {
-            operands.extend(path.iter().flat_map(|step| step.values()));
-        }
-        Node::Sub { value, path } => {
-            operands.push(*value);
-            operands.extend(path.iter().flat_map(|step| step.values()));
-        }
-        Node::Cond {
-            conditions,
-            then,
-            otherwise,
-        } => {
-            operands.extend([*then, *otherwise]);
-            operands.extend(conditions.iter().flat_map(|condition| condition.operands()));
-        }
-        Node::Select { arms, .. } => operands.extend(arms.iter().copied()),
-        Node::Offset { value, .. } => operands.push(*value),
-        Node::Opaque(_) | Node::Constant(_) | Node::Unspecified => {}
-    }
-    let named = operands.into_iter().any(|operand| names(state, operand, target, seen));
-    seen.insert(value, named);
-    named
 }
 
 /// Whether the value `read` reaches, in the member at `points`, only foldings that take it

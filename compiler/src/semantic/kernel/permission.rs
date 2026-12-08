@@ -174,7 +174,7 @@ pub(crate) enum Accumulation {
 pub(crate) enum Marked {
     /// A scalar constant, written as a literal or as a const item: its type
     /// and its bits.
-    Scalar(Option<CheckedType>, u64),
+    Scalar(CheckedType, u64),
     /// Any other value, by its value in the state.
     Value(super::state::values::ValueId),
 }

@@ -1284,16 +1284,40 @@ impl State<'_> {
         }
     }
 
-    /// `then` where every condition holds, and `otherwise` elsewhere.
+    /// `then` where every condition holds, and `otherwise` elsewhere: where a
+    /// condition never holds, `otherwise`.
     pub(super) fn cond(&mut self, conditions: Vec<Condition>, then: ValueId, otherwise: ValueId) -> ValueId {
         if conditions.is_empty() || then == otherwise {
             return then;
+        }
+        if conditions.iter().any(|condition| self.never_holds(condition)) {
+            return otherwise;
         }
         self.values.intern(Node::Cond {
             conditions,
             then,
             otherwise,
         })
+    }
+
+    /// Whether `condition` holds in no state: two integer constants that
+    /// differ are equal.
+    fn never_holds(&self, condition: &Condition) -> bool {
+        let Condition::Equal(left, right) = condition else {
+            return false;
+        };
+        let constant = |value: ValueId| match self.values.node(value) {
+            Node::Operation { row, operands } if operands.is_empty() => match self.values.row_at(*row) {
+                Some(IrOperation::Constant(crate::IrConstant::Integer { ty, bits })) => Some((Some(*ty), i128::from(*bits))),
+                _ => None,
+            },
+            Node::Constant(value) => Some((None, *value)),
+            _ => None,
+        };
+        match (constant(*left), constant(*right)) {
+            (Some((left_type, left)), Some((right_type, right))) => left_type == right_type && left != right,
+            _ => false,
+        }
     }
 
     /// The value of the arm the join at `block` was reached by: the one value
