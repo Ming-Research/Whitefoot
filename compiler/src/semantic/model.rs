@@ -3546,6 +3546,11 @@ pub(crate) struct CheckedProgramData {
     /// Presentation-only descriptions of guard waits and planned context joins.
     /// Source coordinates are resolved while the canonical tree is retained.
     pub(crate) wait_report_sources: std::collections::HashMap<NodePath, crate::SourceDescription>,
+    /// Under the draft's rules, each goal the new checker proved only in a
+    /// contradictory state, described, by the function it decided, for a
+    /// test [STATE-1].
+    #[cfg(test)]
+    pub(crate) draft_contradictions: Vec<(FunctionId, String)>,
 }
 
 impl CheckedProgramData {
