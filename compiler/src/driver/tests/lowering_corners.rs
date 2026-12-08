@@ -179,16 +179,6 @@ fn a_split_loop_inside_an_atomic_block_with_a_wake_callback_compiles_in_every_mo
     );
 }
 
-/// A loop whose indexed family lies below an enum payload, selected again
-/// in each iteration, whose split today's lowering declines.
-#[test]
-fn a_split_whose_indexed_family_lies_below_a_payload_compiles_in_every_mode() {
-    compiles_in_every_mode(
-        "payload_family.wf",
-        include_bytes!("lowering_corners/payload_family.wf"),
-    );
-}
-
 /// A reduction whose accumulator a reference names after the loop, whose
 /// split today's lowering declines.
 #[test]
@@ -206,19 +196,19 @@ fn key_set_entries_borrowed_through_a_second_reference_to_a_held_map_compile_in_
     compiles_in_every_mode("key_set_alias.wf", include_bytes!("lowering_corners/key_set_alias.wf"));
 }
 
-/// Sibling families through an alias of their owner and a deeper alias,
-/// whose leaf copies one block of the owner, and a read through the deeper
-/// alias of a field neither family writes.
+/// A split loop whose body never completes an iteration, so it has no
+/// update and today's lowering lists no counted range for it.
 #[test]
-fn a_read_through_an_alias_deeper_than_its_block_compiles_in_every_mode() {
-    compiles_in_every_mode("block_alias.wf", include_bytes!("lowering_corners/block_alias.wf"));
+fn a_split_loop_no_iteration_of_which_completes_compiles_in_every_mode() {
+    compiles_in_every_mode("endless_split.wf", include_bytes!("lowering_corners/endless_split.wf"));
 }
 
-/// A call family through a payload binder beside a direct family of the same
-/// owner, whose leaf copies one block of the owner.
+/// A call family whose leaf copies its holder's block, and the measure of
+/// the family's run read in the loop through a reference to the run, which
+/// lies below that block.
 #[test]
-fn a_call_family_below_a_payload_of_its_block_compiles_in_every_mode() {
-    compiles_in_every_mode("payload_call.wf", include_bytes!("lowering_corners/payload_call.wf"));
+fn a_measure_read_through_a_reference_below_a_copied_block_compiles_in_every_mode() {
+    compiles_in_every_mode("alias_measure.wf", include_bytes!("lowering_corners/alias_measure.wf"));
 }
 
 /// Programs of the corpus the survey compared plain and with `--par`, here

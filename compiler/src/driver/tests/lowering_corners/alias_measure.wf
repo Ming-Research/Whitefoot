@@ -1,0 +1,39 @@
+struct Holder {
+  cells: Box<Array<u8>>;
+  pad: u64;
+}
+
+fn mark_holder(holder: &Holder, span: u64, bits: u8) -> result: unit writes(holder.cells) {
+  doc "Contributions through the holder of the run depend on inputs and measures, never on partial cells.";
+  for (i in 0_u64..span) {
+    if i < holder^.cells.inner.len {
+      let old = holder^.cells.inner[i];
+      let next = ior(old, bits);
+      set holder^.cells.inner[i] = next;
+    }
+  }
+  return unit;
+}
+
+fn measured() -> result: u8 pure {
+  doc "A call family whose leaf copies the holder's block, and the measure of the family's run read through a reference to the run, which lies below that block.";
+  let cells = box_array_filled::<u8>(count: 4_u64, value: 16_u8);
+  let holder = Holder(cells: move cells, pad: 0_u64);
+  let run = &holder.cells;
+  for (row in 0_u64..4_u64) {
+    let span = run^.inner.len;
+    mark_holder(holder: &holder, span: span, bits: 3_u8);
+  }
+  if 3_u64 < holder.cells.inner.len {
+    return holder.cells.inner[3_u64];
+  }
+  return 0_u8;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let got = measured();
+  if got != 19_u8 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
