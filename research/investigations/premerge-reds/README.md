@@ -69,7 +69,8 @@ parts, and the second waits for the merge.
 
 ## Proposals for the engine (outside this repository)
 
-The architect opened an item in wf-agents for these, from this record.
+Item 884 in wf-agents takes up the first two; it depends on item 844, which has the checks run on the commit that
+will land.
 
 - Before starting the six full workflows, merge main into the branch, run `static` and `proof` through the fast
   workflow on that commit, and start the full workflows only when both pass; a red returns to the agent as a fix
