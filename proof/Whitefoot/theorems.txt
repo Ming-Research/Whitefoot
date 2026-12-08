@@ -128,10 +128,10 @@ DerSolveEqsExact L9 open
 DerSolveExact L9 open
 
 # #799 DerivationProof/FM.lean
-DerFMDecidesRational L9 open
+DerFMDecidesRational L9 proved derFMDecidesRational
 
 # #801 DerivationProof/Elaborate.lean
-DerElaborationSound L9 open
+DerElaborationSound L9 proved derElaborationSound
 
 # #802 DerivationProof/Decide.lean
 DerDecisionSound L9 proved derDecisionSound
