@@ -3828,3 +3828,392 @@ fn main() -> status: std::process::ExitStatus pure {{
         "{judged}"
     );
 }
+
+// The tests below probe corners of the reliance walk (#839). Each verdict
+// rests on the active specification's [PAR-1] sentence "Each partial
+// operation and call requirement of the second statement is discharged by
+// its owning static Goal with no fact the first statement establishes", its
+// run sentence "each statement's Goals discharged, in the state before the
+// run's first statement", or [PAR-2]'s "Every Goal of B is discharged ...
+// with no fact another iteration establishes; L's affine
+// `header_invariant`s ... discharge none of them".
+
+/// The adjacency of `function` named `(first, second)`, asserted present.
+fn present_pair<'table>(
+    table: &'table PermissionMetadata,
+    function: &str,
+    first: &str,
+    second: &str,
+) -> &'table PermissionPair {
+    let found = pairs_of(table, function, first, second);
+    let [pair] = found.as_slice() else {
+        panic!(
+            "{function} must judge one ({first}, {second}) adjacency: {:?}",
+            function_table(table, function).pairs
+        );
+    };
+    pair
+}
+
+/// [PAR-1] a guarded call that is a member in its own right (one call, a
+/// call-free condition, total-read arguments) and never returns when its
+/// condition holds: after the `if`, `n < 10` holds only through the join of
+/// the arm's contradiction and the fall-through's condition, both facts the
+/// `if` establishes. `read_at`'s requirement rests on that join, so no run
+/// holds the guarded call and `read_at`, and the adjacency is refused.
+#[test]
+fn a_member_resting_on_a_guarded_calls_join_is_not_permitted() {
+    let source = format!(
+        "{READ_AT}
+fn stall(n: u64) -> result: unit pure contract {{
+  ensures n < 10_u64;
+}} {{
+  loop @spin {{
+    if n < 10_u64 {{
+      return unit;
+    }}
+  }}
+}}
+
+fn after_guarded_stall(v: &[u64], n: u64) -> result: u64 reads(v) contract {{
+  requires v^.len == 10_u64;
+}} {{
+  if n >= 10_u64 {{
+    stall(n: n);
+  }}
+  let x = read_at(v: v, n: n);
+  return x;
+}}
+"
+    );
+    let table = permission_of(source.as_bytes());
+    let pair = present_pair(&table, "after_guarded_stall", "a conditional call", "read_at");
+    assert!(!pair.verdict.is_eligible(), "{pair:?}");
+    let held = runs_holding(&table, "after_guarded_stall", &["a conditional call", "read_at"]);
+    assert!(held.is_empty(), "{held:?}");
+}
+
+/// [PAR-1] a local invariant between two members, proved only from the
+/// first member's `ensures`, carries that fact to the third: `read_at`'s
+/// requirement rests on `check`'s return through the invariant, so no run
+/// holds `check` and `read_at` [INV-1 erases the invariant, not the fact it
+/// was proved from].
+#[test]
+fn no_run_holds_a_member_resting_on_an_earlier_member_through_a_local_invariant() {
+    let source = format!(
+        "{READ_AT}
+{STUCK_UNLESS_BELOW_TEN}
+fn through_invariant(v: &[u64], n: u64) -> result: u64 reads(v) contract {{
+  requires v^.len == 10_u64;
+}} {{
+  let m = check(n: n);
+  invariant below: n < v^.len;
+  let x = read_at(v: v, n: n);
+  return x;
+}}
+"
+    );
+    let table = permission_of(source.as_bytes());
+    let held = runs_holding(&table, "through_invariant", &["check", "read_at"]);
+    assert!(
+        held.is_empty(),
+        "{held:?}\n{:?}",
+        function_table(&table, "through_invariant").pairs
+    );
+}
+
+/// [PAR-1] a call-rooted `match` is one member whose footprint and
+/// obligations are those of its arms too: each arm's `probe` requirement
+/// rests on `check`'s return, so the adjacency `(check, sort_n)` is refused
+/// and no run holds both.
+#[test]
+fn a_match_whose_arm_rests_on_an_earlier_calls_return_is_not_permitted() {
+    let source = format!(
+        "{STUCK_UNLESS_BELOW_TEN}
+fn sort_n(n: u64) -> result: Result<u64, u64> pure {{
+  return Ok<u64, u64>(value: n);
+}}
+
+fn probe(v: &[u64], n: u64) -> result: unit reads(v) contract {{
+  requires n < v^.len;
+}} {{
+  let seen = v^[n];
+  return unit;
+}}
+
+fn arm_after_return(v: &[u64], n: u64) -> result: u64 reads(v) contract {{
+  requires v^.len == 10_u64;
+}} {{
+  let m = check(n: n);
+  match sort_n(n: n) {{
+    Ok(value: k) => {{
+      probe(v: v, n: n);
+    }}
+    Err(error: e) => {{
+      probe(v: v, n: n);
+    }}
+  }}
+  return m;
+}}
+"
+    );
+    let table = permission_of(source.as_bytes());
+    let pair = present_pair(&table, "arm_after_return", "check", "sort_n");
+    assert!(!pair.verdict.is_eligible(), "{pair:?}");
+    let held = runs_holding(&table, "arm_after_return", &["check", "sort_n"]);
+    assert!(held.is_empty(), "{held:?}");
+}
+
+/// [PAR-1, HOST-1] a call whose `ensures` contradict each other never
+/// returns, so the state after it is unreachable and the next statement's
+/// subscript bound is discharged only by that contradiction. Overlapped,
+/// `v^[n]` runs while `never` spins, with nothing bounding `n`.
+#[test]
+fn a_member_discharged_only_by_an_earlier_calls_contradiction_is_not_permitted() {
+    let source = br#"fn never(n: u64) -> result: u64 pure contract {
+  ensures result < n;
+  ensures n < result;
+} {
+  loop @spin {
+    let idle = 0_u64;
+  }
+}
+
+fn after_never(v: &[u64], n: u64) -> result: u64 reads(v) {
+  let m = never(n: n);
+  let y = v^[n];
+  return y;
+}
+"#;
+    let table = permission_of(source);
+    let pair = present_pair(&table, "after_never", "never", "a let statement");
+    assert!(!pair.verdict.is_eligible(), "{pair:?}");
+    let held = runs_holding(&table, "after_never", &["never", "a let statement"]);
+    assert!(held.is_empty(), "{held:?}");
+}
+
+/// [PAR-1] the rule judges adjacent statements of any block, not only the
+/// body's outermost one: the same pair inside a counted loop's body and
+/// inside an `if` arm is refused.
+#[test]
+fn a_member_resting_on_an_earlier_calls_return_in_a_nested_block_is_not_permitted() {
+    let source = format!(
+        "{READ_AT}
+{STUCK_UNLESS_BELOW_TEN}
+fn in_loop_body(v: &[u64], n: u64, k: u64) -> result: u64 reads(v) contract {{
+  requires v^.len == 10_u64;
+}} {{
+  for (i in 0_u64..k) {{
+    let m = check(n: n);
+    let x = read_at(v: v, n: n);
+  }}
+  return 0_u64;
+}}
+
+fn in_arm(v: &[u64], n: u64, w: u64) -> result: u64 reads(v) contract {{
+  requires v^.len == 10_u64;
+}} {{
+  if w > 0_u64 {{
+    let m = check(n: n);
+    let x = read_at(v: v, n: n);
+  }}
+  return 0_u64;
+}}
+"
+    );
+    let table = permission_of(source.as_bytes());
+    let mut granted = Vec::new();
+    for function in ["in_loop_body", "in_arm"] {
+        let pair = present_pair(&table, function, "check", "read_at");
+        if pair.verdict.is_eligible() {
+            granted.push(format!("{function}: {pair:?}"));
+        }
+        for run in runs_holding(&table, function, &["check", "read_at"]) {
+            granted.push(format!("{function}: {run}"));
+        }
+    }
+    assert!(granted.is_empty(), "{granted:#?}");
+}
+
+/// [PAR-2] a body obligation proved from a local invariant that is itself
+/// proved from the loop's written invariant rests on another iteration as
+/// much as one proved from the loop invariant directly.
+#[test]
+fn an_iteration_resting_on_its_loop_invariant_through_a_local_invariant_is_not_permitted() {
+    let source = br#"fn guard_at(n: u64, i: u64) -> result: u64 pure contract {
+  ensures result == n;
+  ensures i <= result;
+} {
+  loop @spin {
+    if i <= n {
+      return n;
+    }
+  }
+}
+
+fn spans_through(n: u64, k: u64) -> result: u64 pure contract {
+  requires n < 1000_u64;
+} {
+  for (
+    i in 0_u64..k,
+    invariant up: i <= n + 1_u64
+  ) {
+    let base = n + 1_u64;
+    invariant inside: i <= base;
+    let left = base - i;
+    let g = guard_at(n: n, i: i);
+  }
+  return 0_u64;
+}
+"#;
+    let table = permission_of(source);
+    let loops = &function_table(&table, "spans_through").loops;
+    let [judged] = loops.as_slice() else {
+        panic!("one counted loop: {loops:?}");
+    };
+    assert!(!judged.verdict.is_permitted(), "{judged:?}");
+}
+
+/// The counted loops of `function`, outermost first.
+fn loops_outermost_first<'table>(
+    table: &'table PermissionMetadata,
+    function: &str,
+) -> Vec<&'table super::super::loop_permission::LoopPermission> {
+    let mut loops = function_table(table, function).loops.iter().collect::<Vec<_>>();
+    loops.sort_by_key(|judged| judged.statement.components().len());
+    loops
+}
+
+/// [PAR-2] an inner counted loop whose body rests on the outer loop's
+/// written invariant: the outer loop's iterations rest on one another and
+/// are refused, while the inner loop, "judged by this rule on its own"
+/// [PAR-2], rests only on what holds before it in the outer iteration and
+/// keeps its permission.
+#[test]
+fn an_outer_loops_invariant_refuses_the_outer_loop_and_not_the_inner_one() {
+    let source = br#"fn guard_at(n: u64, i: u64) -> result: u64 pure contract {
+  ensures result == n;
+  ensures i <= result;
+} {
+  loop @spin {
+    if i <= n {
+      return n;
+    }
+  }
+}
+
+fn nested_spans(n: u64, k: u64, h: u64) -> result: u64 pure contract {
+  requires n < 1000_u64;
+} {
+  for (
+    i in 0_u64..k,
+    invariant up: i <= n + 1_u64
+  ) {
+    for (j in 0_u64..h) {
+      let base = n + 1_u64;
+      let left = base - i;
+    }
+    let g = guard_at(n: n, i: i);
+  }
+  return 0_u64;
+}
+"#;
+    let table = permission_of(source);
+    let loops = loops_outermost_first(&table, "nested_spans");
+    let [outer, inner] = loops.as_slice() else {
+        panic!("two counted loops: {loops:?}");
+    };
+    assert!(!outer.verdict.is_permitted(), "outer: {outer:?}");
+    assert!(inner.verdict.is_permitted(), "inner: {inner:?}");
+}
+
+/// [PAR-2] a fact an earlier statement of the same iteration establishes is
+/// the iteration's own: `base - i` rests on `guard_at`'s return in the same
+/// iteration, which the overlapped iteration still runs first, so the loop
+/// keeps its permission.
+#[test]
+fn an_iteration_resting_on_its_own_earlier_call_is_permitted() {
+    let source = br#"fn guard_at(n: u64, i: u64) -> result: u64 pure contract {
+  ensures result == n;
+  ensures i <= result;
+} {
+  loop @spin {
+    if i <= n {
+      return n;
+    }
+  }
+}
+
+fn own_iteration(n: u64, k: u64) -> result: u64 pure contract {
+  requires n < 1000_u64;
+} {
+  for (i in 0_u64..k) {
+    let g = guard_at(n: n, i: i);
+    let base = n + 1_u64;
+    let left = base - i;
+  }
+  return 0_u64;
+}
+"#;
+    let table = permission_of(source);
+    let loops = &function_table(&table, "own_iteration").loops;
+    let [judged] = loops.as_slice() else {
+        panic!("one counted loop: {loops:?}");
+    };
+    assert!(judged.verdict.is_permitted(), "{judged:?}");
+}
+
+/// [PAR-2] a written invariant the body's obligations do not need does not
+/// refuse the loop: `i < v^.len` follows from the binder's range and the
+/// `requires`, with no fact another iteration establishes.
+#[test]
+fn an_iteration_whose_obligations_need_no_written_invariant_is_permitted() {
+    let source = br#"fn fill_prefix_kept(v: &[u64], k: u64) -> result: unit writes(v) contract {
+  requires k <= v^.len;
+} {
+  for (
+    i in 0_u64..k,
+    invariant up: i <= k
+  ) {
+    set v^[i] = 7_u64;
+  }
+  return unit;
+}
+"#;
+    let table = permission_of(source);
+    let loops = &function_table(&table, "fill_prefix_kept").loops;
+    let [judged] = loops.as_slice() else {
+        panic!("one counted loop: {loops:?}");
+    };
+    assert!(judged.verdict.is_permitted(), "{judged:?}");
+}
+
+/// [PAR-1] a pair separation proved from the function's `requires`, which
+/// holds before the run's first member, still separates the pair inside a
+/// run that begins with an independent call.
+#[test]
+fn a_separation_resting_on_the_requires_keeps_its_run() {
+    let source = format!(
+        "{PASS_ON}
+fn stamp(part: &[u64]) -> result: unit writes(part) {{
+  let count = part^.len;
+  for (k in 0_u64..count) {{
+    set part^[k] = 1_u64;
+  }}
+  return unit;
+}}
+
+fn split_stamps(v: &[u64], n: u64, w: u64) -> result: u64 writes(v) contract {{
+  requires v^.len == 11_u64;
+  requires n <= 10_u64;
+}} {{
+  let z = pass_on(w: w);
+  stamp(part: &v^[0_u64..n]);
+  stamp(part: &v^[n..11_u64]);
+  return z;
+}}
+"
+    );
+    let table = permission_of(source.as_bytes());
+    run_of(&table, "split_stamps", &["pass_on", "stamp", "stamp"]);
+}
