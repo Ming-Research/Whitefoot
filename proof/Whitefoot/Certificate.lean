@@ -390,7 +390,7 @@ its target (`basisDecides`), with the disposition redundant and a repair that
 deletes the steps; its count of steps, then a repeated step; then each step's
 derivation and its products' fold, in source order. It gives each step's
 relation, which the target's problem then holds. -/
-def judgeSteps (S : StepJudge) (basisDecides : Bool) (steps : List ProofUse) :
+def judgeProofSteps (S : StepJudge) (basisDecides : Bool) (steps : List ProofUse) :
     Except PrfRejection (List Stated) :=
   match S.form steps with
   | .error e => .error e
@@ -406,11 +406,11 @@ def judgeSteps (S : StepJudge) (basisDecides : Bool) (steps : List ProofUse) :
       | none => S.derive formed
 
 /-- The judgment of a local invariant's certificate in the entering state:
-`judgeSteps` at its place, its setting and that state, the setting's basis
+`judgeProofSteps` at its place, its setting and that state, the setting's basis
 judging its target, the invariant's relation. -/
 def checkCertificate (C : CertSetting σ D) (sc : Scope σ) (st : D.State) (steps : List ProofUse)
     (target : Stated) : Except PrfRejection (List Stated) :=
-  judgeSteps (StepJudge.at C sc st) (C.basis st target) steps
+  judgeProofSteps (StepJudge.at C sc st) (C.basis st target) steps
 
 -- spec PRF-1 465c4b7ef7a18625
 /-- The one rejection of an obligation that carries a certificate: the first
@@ -421,7 +421,7 @@ separation certificate reaches it with its own steps' judgment, basis and
 PAR-3's rejection. -/
 def rejectCertificate {R : Type} (S : StepJudge) (basisDecides : Bool)
     (placeReject : List Stated → Option R) (steps : List ProofUse) : Option (PrfRejection ⊕ R) :=
-  match judgeSteps S basisDecides steps with
+  match judgeProofSteps S basisDecides steps with
   | .error e => some (.inl e)
   | .ok rels => (placeReject rels).map Sum.inr
 

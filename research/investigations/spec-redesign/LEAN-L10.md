@@ -29,7 +29,7 @@ Everything PRF-1 and PRF-2 state themselves is computed in part L10:
 - the fold of each product of the multiplicity with a value of `e`, matched
   in either order (`foldValue`, `scaleTerm`);
 - the count of 4096 steps, redundancy, and the order of failures
-  (`judgeSteps`, over a `StepJudge`: the steps' formation and their
+  (`judgeProofSteps`, over a `StepJudge`: the steps' formation and their
   derivation and fold at an entering state, `StepJudge.at` for a local
   invariant; `checkCertificate` is it at a local invariant's place);
 - PRF-2's two lookups, their counts and the instance (`lexicalLookup`,
@@ -98,7 +98,7 @@ REL-3's type sites; the lookup reads none of them.
   both kinds of certificate have: a `StepJudge` (the steps' formation,
   derivation and fold at the entering state), whether the basis decides the
   target, and the owing place's rejection given the steps' relations
-  (`judgeSteps`, `rejectCertificate`). A local invariant reaches them through
+  (`judgeProofSteps`, `rejectCertificate`). A local invariant reaches them through
   `checkCertificate` and `certificateRejection`, which read the setting's
   `basis` and ask `D` for `.entails rels target`. This work wires L12's
   `Judges.certificate` to `rejectCertificate`:
@@ -119,7 +119,7 @@ REL-3's type sites; the lookup reads none of them.
   relations that nothing checks, L12's premise `SeparationSound` is restated
   in this work: an obligation proved with steps' relations counts only at
   the site of a certified loop (`V o n = .certified l`) and only for the
-  relations `judgeSteps (J.steps l) b l.steps` gives, which is all
+  relations `judgeProofSteps (J.steps l) b l.steps` gives, which is all
   `Judges.certificate` passes to `separateWith`. Quantified over every list
   of relations, as it was, it was met by no sound derivation, since false
   premises prove any obligation. A filling whose `steps l` is `StepJudge.at`

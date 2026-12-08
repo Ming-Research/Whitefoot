@@ -81,7 +81,7 @@ derivation sound with premises that hold meets it. -/
 def SeparationSound {Q : Type} (J : Judges Q) (V : Views Q) (den : Denotes Q) : Prop :=
   ∀ o n k k' p q x y, k ≠ k' → den o n k p x → den o n k' q y →
     (J.separate p q = .proved ∨
-      ∃ l b rels, V o n = .certified l ∧ judgeSteps (J.steps l) b l.steps = .ok rels ∧
+      ∃ l b rels, V o n = .certified l ∧ judgeProofSteps (J.steps l) b l.steps = .ok rels ∧
         J.separateWith rels p q = .proved) →
     x.overlaps y = false
 

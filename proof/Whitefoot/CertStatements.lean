@@ -64,7 +64,7 @@ def StepsHoldInEnteringState : Prop :=
   ∀ (σ : RelSetting) (D : Derivation σ) (C : CertSetting σ D) (sc : D.State → Scope σ)
     (st : D.State) (b : Bool) (steps : List ProofUse) (rels : List Stated) (f : RelFrame σ),
     BareSound σ D → FoldSound C → ValuesTyped D sc → D.models st f →
-    judgeSteps (StepJudge.at C (sc st) st) b steps = .ok rels →
+    judgeProofSteps (StepJudge.at C (sc st) st) b steps = .ok rels →
     ∀ r ∈ rels, Holds σ f r
 
 /-- Folding a scaled step's products keeps its meaning: where the
@@ -98,7 +98,7 @@ target's basis and a separation certificate's with its obligation's. -/
 def RedundancyReadsOnlyBasis : Prop :=
   ∀ (σ : RelSetting) (D : Derivation σ) (C : CertSetting σ D) (sc : Scope σ) (st : D.State)
     (b : Bool) (steps : List ProofUse),
-    (∃ r, judgeSteps (StepJudge.at C sc st) b steps = .error r ∧ r.condition = .redundant) ↔
+    (∃ r, judgeProofSteps (StepJudge.at C sc st) b steps = .error r ∧ r.condition = .redundant) ↔
       ((∃ formed, formSteps C sc steps = .ok formed) ∧ steps ≠ [] ∧ b = true)
 
 /-- A range fact that holds in a frame gives, at written values that have
