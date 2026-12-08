@@ -282,33 +282,34 @@ def FormedStep.of (i : Nat) (s : Stated) (scaled : Option (String × Term × Cmp
 -- spec PRF-1 ae736e85554c87af
 /-- A step's formation, as a local invariant's relation forms [REL-5], and
 its multiplicity. A comparison forms as that comparison. A scaled step's
-multiplicity's name is looked up, in the resolution stage, among the live
-bindings and the named consts, and its comparison forms; the multiplicity is
-written first, so of two failures in one stage its lookup's comes first,
-and a failure of an earlier stage comes first [DIAG-4]. Then the
-multiplicity's type must be an unsigned integer type, and its comparison one
-of `<`, `<=`, `==`, `>=` and `>` over integers, which DER-1 writes as a bound
-or an equality. A named step forms each written value, and then its name is
-found and its instance stated by PRF-2's lookups (`lookupNamed`). A
-formation failure keeps REL-5's stage. -/
+multiplicity names a live binding or a named const, looked up in the
+resolution stage, whose type must be an unsigned integer type; its
+comparison forms, and must be one of `<`, `<=`, `==`, `>=` and `>` over
+integers, which DER-1 writes as a bound or an equality. Of these failures a
+failure of an earlier stage comes first [DIAG-4], and within one stage they
+come in source order, as PRF-1 orders formation and multiplicity: the
+multiplicity, written first, before its comparison. A named step forms each
+written value, and then its name is found and its instance stated by PRF-2's
+lookups (`lookupNamed`). A formation failure keeps REL-5's stage. -/
 def formStep (C : CertSetting σ D) (sc : Scope σ) (i : Nat) : ProofUse → Except PrfRejection FormedStep
   | .cmp op a b =>
     match relFailure σ sc.ctx .localInvariant [] (.cmp op a b) with
     | some e => .error (.atStep i (.formation e) e.stage)
     | none => .ok (.of i (.rel (.cmp op a b)))
   | .scaled m op a b =>
-    let unknown : PrfRejection := .atStep i (.multiplicityUnknown m) .resolution
-    match multiplicityType sc m, relFailure σ sc.ctx .localInvariant [] (.cmp op a b) with
-    | none, some e =>
-      .error ((firstOfEarliestStage PrfRejection.stage [unknown, .atStep i (.formation e) e.stage]).getD unknown)
-    | none, none => .error unknown
-    | some _, some e => .error (.atStep i (.formation e) e.stage)
-    | some ty, none =>
-      if !σ.unsigned ty then .error (.atStep i (.multiplicityNotUnsigned m))
-      else if op == Cmp.ne || !integerSides sc a b then .error (.atStep i (.scaledComparison op))
-      else
-        let w := Cmp.written op a b
-        .ok (.of i (.rel (.cmp op a b)) (some (m, w.1, w.2)))
+    let multiplicity : List PrfRejection :=
+      match multiplicityType sc m with
+      | none => [.atStep i (.multiplicityUnknown m) .resolution]
+      | some ty => if σ.unsigned ty then [] else [.atStep i (.multiplicityNotUnsigned m)]
+    let comparison : List PrfRejection :=
+      match relFailure σ sc.ctx .localInvariant [] (.cmp op a b) with
+      | some e => [.atStep i (.formation e) e.stage]
+      | none => if op == Cmp.ne || !integerSides sc a b then [.atStep i (.scaledComparison op)] else []
+    match firstOfEarliestStage PrfRejection.stage (multiplicity ++ comparison) with
+    | some r => .error r
+    | none =>
+      let w := Cmp.written op a b
+      .ok (.of i (.rel (.cmp op a b)) (some (m, w.1, w.2)))
   | .named name args =>
     match args.findSome? (termFailure σ sc.ctx .localInvariant []) with
     | some e => .error (.atStep i (.formation e) e.stage)

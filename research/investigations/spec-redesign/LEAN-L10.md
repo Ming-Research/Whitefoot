@@ -184,8 +184,13 @@ REL-3's type sites; the lookup reads none of them.
   steps' formation failures L10 reports the first of the earliest stage
   (`formSteps`, `firstOfEarliestStage`). A multiplicity that names nothing
   therefore comes before an earlier step's semantic failure, and before its
-  own comparison's semantic failure; of two resolution failures in one step,
-  the multiplicity's comes first, as it is written first. At a local
+  own comparison's semantic failure. Within one stage the failures of
+  formation and multiplicity come "in source order", which PRF-1 states and
+  DIAG-4 requires of the resolution stage, ordered by event key: a scaled
+  step's multiplicity is written before its comparison, so in either stage
+  its failure comes first, a name found nowhere before a root the place does
+  not admit, and a signed multiplicity before a product with no constant
+  factor (`formStep`). At a local
   invariant, a certificate's resolution failure comes before a read's
   definedness the site owes first [REL-6] (`obligationsRejection`). Which of
   two failures in one relation REL-5 reports is part L7's `relFailure`, which
