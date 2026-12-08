@@ -773,7 +773,7 @@ def callTy (cx : TCtx) (pt : Point) (c : CallW) : TM (Option (List MT) × Bool) 
   | some (.source m f d) =>
     let ps := expandParams (NameScope.of cx.sc.pr cx.sc.l3 cx.sc.p m f d) d.header.generics
     let xs ← expandedArgs cx pt c.site c.targs
-    if !kindsAgree ps xs then
+    if !(d.header.generics.any (·.kind == "interface")) && !kindsAgree ps xs then
       emit .semantic (condRej "FN-2" 1 c.site [d.name, s!"{ps.map XParam.kind}", s!"{xs.map XArg.kind}"])
       pure (none, false)
     else
