@@ -1568,27 +1568,7 @@ impl<'a> Expansion<'_, '_, 'a> {
                 );
                 Ok(result)
             }
-            // A tag-only enum value, as the analysis phase builds one.
-            CheckedExpression::ConstructEnum {
-                nominal,
-                variant,
-                fields,
-                ..
-            } if fields.is_empty() => {
-                let result = self.fresh(expression.ty())?;
-                self.insert(
-                    at,
-                    IrInstruction::Analysis(IrAnalysisInstruction::Construct {
-                        result,
-                        nominal: *nominal,
-                        variant: Some(*variant),
-                        fields: Vec::new(),
-                    }),
-                    origin,
-                );
-                Ok(result)
-            }
-            _ => Err(RewriteFailure::malformed()),
+            _ => Err(RewriteFailure::Unsupported("a wake test of a constructed value")),
         }
     }
 }

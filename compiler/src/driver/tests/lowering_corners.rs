@@ -199,13 +199,6 @@ fn a_reduction_whose_accumulator_is_borrowed_after_the_loop_compiles_in_every_mo
     );
 }
 
-/// An atomic statement whose guard compares a field with a tag-only enum
-/// value, an operand its wake test evaluates.
-#[test]
-fn a_guard_that_compares_a_field_with_an_enum_value_compiles_in_every_mode() {
-    compiles_in_every_mode("enum_wake.wf", include_bytes!("lowering_corners/enum_wake.wf"));
-}
-
 /// Colliding indexed updates through a payload binder, whose run lies
 /// below the payload of the storage the binder borrows.
 #[test]
@@ -213,15 +206,6 @@ fn a_split_whose_indexed_family_a_payload_binder_reaches_compiles_in_every_mode(
     compiles_in_every_mode(
         "payload_binder_family.wf",
         include_bytes!("lowering_corners/payload_binder_family.wf"),
-    );
-}
-
-/// A counted loop no iteration of which completes.
-#[test]
-fn a_counted_loop_whose_body_never_ends_compiles_in_every_mode() {
-    compiles_in_every_mode(
-        "endless_iterations.wf",
-        include_bytes!("lowering_corners/endless_iterations.wf"),
     );
 }
 

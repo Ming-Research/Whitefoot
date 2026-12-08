@@ -84,6 +84,10 @@ pub(super) fn contexts(
     Ok(awaited)
 }
 
+/// Where a spawn's context is awaited: the block, the place in its body, and
+/// the statement the await is placed before, if any.
+type AwaitPoint<'a> = (IrBlockId, usize, Option<&'a NodePath>);
+
 struct Expansion<'a> {
     function: &'a mut IrFunction,
     regions: &'a Regions,
@@ -239,7 +243,7 @@ impl<'a> Expansion<'a> {
         &self,
         region: IrRegionId,
         before: Option<u32>,
-    ) -> Result<Option<(IrBlockId, usize, Option<&'a NodePath>)>, RewriteFailure> {
+    ) -> Result<Option<AwaitPoint<'a>>, RewriteFailure> {
         let parent = self.function.analysis.regions[region.index()]
             .parent
             .ok_or(RewriteFailure::malformed())?;

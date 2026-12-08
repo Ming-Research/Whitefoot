@@ -19,7 +19,8 @@ fn tally(counts: &Tally) -> result: u64 writes(counts) {
 }
 
 fn main() -> status: std::process::ExitStatus pure {
-  let counts = Tally::Counting(cells: [5_u64, 5_u64]);
+  let cells = array_filled::<u64, 2>(value: 5_u64);
+  let counts = Tally::Counting(cells: cells);
   let got = tally(counts: &counts);
   if got != 9_u64 {
     return std::process::exit_status(code: 1_u8);

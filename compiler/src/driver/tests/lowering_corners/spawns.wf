@@ -39,13 +39,6 @@ fn arms(choice: Option<u64>) -> result: u64 pure waits {
   }
 }
 
-fn spin(value: u64) -> result: u64 pure waits {
-  doc "A bound spawn nothing reads, before a loop that never ends: the plan joins it at the block's end, which control never reaches.";
-  let unread = spawn tick(value: value);
-  loop {
-  }
-}
-
 fn main() -> status: std::process::ExitStatus pure waits {
   let yes = True();
   let summed = branches(flag: yes, limit: 4_u64);

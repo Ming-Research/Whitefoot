@@ -1742,6 +1742,29 @@ fn spawns_compare_equal_with_todays_lowering() {
     assert_rewritten_equal(SPAWNS, OverlapLowering::Off, &["tick", "fire", "spawns", "main"]);
 }
 
+/// A bound spawn nothing reads, before a loop that never ends: the plan
+/// awaits it at its block's end, which control never reaches, so the
+/// context is started and never awaited.
+const UNREACHED_AWAIT: &[u8] = br#"fn tick(value: u64) -> result: u64 pure waits {
+  return value;
+}
+
+fn spin(value: u64) -> result: u64 pure waits {
+  let unread = spawn tick(value: value);
+  loop {
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+
+#[test]
+fn a_spawn_whose_block_never_reaches_its_end_compares_equal_with_todays_lowering() {
+    assert_rewritten_equal(UNREACHED_AWAIT, OverlapLowering::Off, &["spin"]);
+}
+
 /// Sibling calls a permitted run hands out together [PAR-1]: two calls
 /// around a statement that is not a call; two whose second binding is kept
 /// in a slot because it is borrowed later, which it may be only as the
