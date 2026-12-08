@@ -71,7 +71,11 @@ label                           epyc-7763  epyc-9v74  epyc-9v45  xeon-8573c  xeo
 
 # gate.yml, static group
 check/static                    120        120        105        115         120         125    -
-repository-invariants           30         30         25         30          30          30     -
+# repository-invariants: the owner raised its Linux cells of 30 s to 35 s on
+# 2026-12-07, after the stage took 30.6 s and 30.7 s on GitHub's runners in two
+# full checks of one change that left the stage's inputs as they were; the
+# epyc-9v45 cell and the report-only macos cell keep their values.
+repository-invariants           35         35         25         35          35          30     -
 # test-fast-state, the test of .github/fast-state.sh, ran inside
 # repository-invariants until 2026-11-26 and is a stage of its own since. Its
 # row follows the rule above over its measured runs, though they are fewer than
