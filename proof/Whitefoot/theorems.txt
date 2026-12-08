@@ -168,9 +168,9 @@ DerElaborationSound L9 proved derElaborationSound
 DerDecisionSound L9 proved derDecisionSound
 
 # #841 DerivationProof/Setwise.lean
-DerTheorySetMonotone L9 open
-DerSolvedSetMonotone L9 open
-DerInertLiterals L9 open
+DerTheorySetMonotone L9 proved derTheorySetMonotone
+DerSolvedSetMonotone L9 proved derSolvedSetMonotone
+DerInertLiterals L9 proved derInertLiterals
 
 # #797 DerivationProof/Compose.lean
 DerTheorySound L9 open
