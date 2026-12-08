@@ -211,8 +211,11 @@ def frontVs : List Owned := [winContent 1 2 0 [some (.int 32 false 5), none], .i
 
 theorem windowRowFactsSoundAsFirstWritten_fails : ¬ WindowRowFactsSound := by
   intro h
+  have hs : (winPlaceFront.eval Layouts.machine [winSlotsTy, .int 32 false] frontVs).isSome = true := by
+    decide +kernel
   have hf := h winInv Layouts.machine winPlaceFront [winSlotsTy, .int 32 false] frontVs _
-    machine_headsFollowShapes (by simp [windowRows]) rfl (rLe (tK 0) (tM "w'" "head")) (by simp [winPlaceFront])
+    machine_headsFollowShapes (by simp [windowRows]) (Option.some_get hs).symm (rLe (tK 0) (tM "w'" "head"))
+    (by simp [winPlaceFront])
   unfold relHolds at hf
   exact absurd hf (by decide +kernel)
 
@@ -251,8 +254,10 @@ def fullVs : List Owned := [winContent 1 1 0 [some (.int 32 false 5)]]
 
 theorem windowRowFactsSoundAdmitted_fails : ¬ WindowRowFactsSoundAdmitted := by
   intro h
+  have hs : (winTakeBack.eval oneWordLays [winSlotsTy] fullVs).isSome = true := by decide +kernel
+  have ha : (winTakeBack.admits [winSlotsTy]).isSome = true := by decide +kernel
   have hf := h winInv oneWordLays winTakeBack [winSlotsTy] fullVs _
-    oneWordLays_headsFollowShapes (by simp [windowRows]) rfl rfl
+    oneWordLays_headsFollowShapes (by simp [windowRows]) ha (Option.some_get hs).symm
     (rEq (.add (tM "w'" "len") (tK 1)) (tM "w" "len")) (by simp [winTakeBack])
   unfold relHolds at hf
   exact absurd hf (by decide +kernel)
