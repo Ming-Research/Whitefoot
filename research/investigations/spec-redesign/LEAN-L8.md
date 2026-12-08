@@ -178,6 +178,119 @@ state, is where the obligations are derived: the exit's state names no
 result binder, and a parameter the body set reads its new version there,
 while a postcondition reads it at entry (the probe `ExitView`).
 
+## The statements as first written
+
+Item 510, which proves the part's statements, first checked each of the
+twelve open ones against the model. `proof/Fixtures/StateCounterexamples.lean`
+holds 25 instances, each a section whose `#guard`s check the decidable
+hypotheses of one statement and that its conclusion fails under the
+valuations the arrival leaves open; a comment in each section gives the
+remaining hypotheses and why no other valuation helps. The `proof` check
+built them on run 48030078836 (commit b57f81248). An earlier run,
+48026243815 (commit 22fbbd115), failed at one guard of the section
+`JoinedReferent`, which checked the state before a write against the arrival
+after it; the section now has an arrival of its own.
+
+Eleven of the twelve statements do not hold as first written. No instance
+shows a defect in a rule of `spec/next/`: each lies in what the model or a
+statement leaves unsaid, or in a law the model takes from another part.
+
+| Statement | Instances | What they show |
+| --- | --- | --- |
+| `UninhabitedBodyDerivesAll` | `DanglingName`, `ContradictoryInputs` | A fact over a name that is no value has no truth value, so the state is contradictory until a step makes a value of that name. Two contradictory inputs that name two values by one name join to a state that is not. |
+| `WriteKeepsCovered` | `AliasWrite`, `SharedPlace` | `ActTaken` reads the written value's name as written and the transfer reads it through `canon`. Nothing holds apart the places of two roots. |
+| `EntryCovered` | `Referent` | `EntryArrival` does not ask that a reference parameter's referent holds a value. |
+| `SourceFactsHold` | `IllTypedRead`, `TakenVersion`, `BranchRow`, `ConstantRoot`, `DeclaredOver`, `BranchOnOther` | Nothing says that a content is a value of its type, that the names an act makes are new, that a comparison row's value is its comparison's truth, that the store holds a constant at its root's place, that a new binding's place is apart from the other roots', or that a branch's condition has the truth type. |
+| `JoinKeepsCovered` | `MixedJoin`, `UntakenValue`, `UnreadForm` | Inputs may name two values by one name. A bound may name a value that only a branch not taken makes, which has no content. `StateLaws.theory_sound` lets a theory step bound a form that no frame reads. |
+| `JoinBoundsHold` | `ForeignBound` | The conclusion asks every fact whose source is a join to hold, a bound of another input's nested join among them, whatever its condition. |
+| `HeaderCoversEveryIteration` | `Summary`, `Binder`, `OuterChoice` | The statement takes the header's summaries and its next-header inputs as given: a summary need not name the path the root holds, an input need not be a step from the header, and a later arrival need not keep the inputs the joins before the loop took. |
+| `CallContinuationCovered` | `ResultRange`, `RoutedElsewhere` | The result's entry of the return frame has any type and value. A routed postcondition enters as a disjunction, which has no truth value where the result holds another variant, and the conclusion does not name the valuation that gives the result its returned value. |
+| `ExitDerivedGivesReturn` | `RouteNumber` | `variantOf` may give a route no variant number, and then nothing is owed for a postcondition the conclusion still asks. |
+| `StepStaysCovered` | `Order` | A code's order may leave out a point that has a symbolic run. It also inherits each instance above through `SymRun`. |
+| `LocalInvariantHolds` | none | No instance refutes it. |
+| `Call6RejectsContradictoryRoute` | none | It holds as written, by reading: `call6Rejection` is a `findSome?` whose witness is the conclusion. |
+
+Three instances concern what several statements take:
+
+- **`BareFrame`.** `Models` asks of a frame only that each root it has holds
+  its version's content, so a frame with no root is one the state describes.
+  A relation over a name has no value there, so `DerivationSound` for
+  `stateDerivation` refuses every derivation that derives a relation over a
+  name, the stand-in among them. `LocalInvariantHolds`,
+  `HeaderCoversEveryIteration`, `ExitDerivedGivesReturn` and
+  `StepStaysCovered` take that premise, so as written they say nothing of a
+  real derivation.
+- **`CarriedLaw`.** `StateLaws.carried` asks that a carried clause holds of
+  every value of every type. `Pair { lo: 5, hi: 3 }` is a value of `Pair`
+  and does not meet `w.lo <= w.hi`. The six statements that take `StateLaws`
+  say nothing of a setting with such a type. INV-2's invariants are
+  requirements and postconditions, which the caller and the exit owe.
+- **`JoinedReferent`.** The read of a version along no path gives a content
+  only where the version holds an owned value, so the read of a joined
+  reference root has none, and no symbolic run reads a reference after a
+  join. A call through such a reference adds its postcondition over the
+  callee's parameter name, which is no value of the caller's state.
+
+What the instances ask of the model, which item 510 makes before any proof:
+
+1. **What a state describes.** `Models` asks that the frame's roots are the
+   names the state reads, each with its version's content and type, and that
+   the frame's stores hold the roots' contents; an exit's view reads only the
+   parameters and the result binder (`BareFrame`, REL-3).
+2. **Every value lies in its type's range.** DER-1's problem takes the range
+   of each value's type with no condition, and STATE-4 takes it for each
+   value a form names, so the valuation gives a value that no branch taken
+   makes a content in its type's range, and `Covers` asks that each value's
+   type facts hold and that each root holds a value of its version's type
+   (`IllTypedRead`, `ResultRange`, `UntakenValue`).
+3. **What a step is given.** `ActTaken` reads a written value through
+   `canon`, asks that each value an act makes is a value of its type and
+   that a branch's condition has the truth type, and asks of a write, a
+   binding and a call's return that the place written overlaps no other
+   root's place, which the ownership rules give (parts L4 and L6);
+   `SourceFactsHold` takes the freshness of the names an act makes
+   (`AliasWrite`, `SharedPlace`, `DeclaredOver`, `TakenVersion`,
+   `BranchOnOther`).
+4. **Facts name values.** A state is well formed when its nodes' names are
+   distinct and each fact reads only values of the state, and each statement
+   over a state takes that; a clause one of whose reads the state has no
+   value for adds no fact (`DanglingName`, `JoinedReferent`); the read of a
+   whole version is its content, a reference included.
+5. **A join's inputs.** Inputs extend the fork and name one value, one fact
+   and one join by one name; `JoinBoundsHold` concludes of the bounds the
+   join records (`MixedJoin`, `ContradictoryInputs`, `ForeignBound`).
+6. **The laws.** `StateLaws` gains that a recorded supremum holds in every
+   frame where the facts it was computed from hold (L9), that a comparison,
+   truth or query row's value is the truth of what it states and the truth
+   type's variants are the machine's truth values (L5, L13), that a part of
+   a value of a type is a value of the part's type and a range is not empty
+   (L3), and that a constant's value lies in its bounds (L3); it loses
+   `carried`, which `EntryArrival` and `PostconditionsAtReturn` take as
+   holding with the other requirements and postconditions (`UnreadForm`,
+   `BranchRow`, `CarriedLaw`).
+7. **The entry, the call and the exit.** `EntryArrival` asks that each
+   referent holds a value of its type and that the store holds each
+   constant; a call's result entry has the call's result type and a value of
+   it, a routed postcondition is true where the result holds another variant,
+   and the conclusion names the valuation that gives the result its value;
+   `variantOf` numbers every route of the contract (`Referent`,
+   `ConstantRoot`, `ResultRange`, `RoutedElsewhere`, `RouteNumber`).
+8. **The header.** A header arrival's summaries name the path each reference
+   root holds (L4's `HeaderSummaryCovers`), a next-header arrival is the
+   previous one's binder plus one below the upper endpoint, and it keeps the
+   inputs that the joins the entering state names took (`Summary`, `Binder`,
+   `OuterChoice`).
+9. **The code.** `StepStaysCovered` takes that the code's order lists every
+   point after the points its state is computed from (`Order`).
+
+One sentence of the draft is less exact than the rules that use it. STATE-1
+asks of the valuation that every fact whose condition holds is true, and a
+value's type fact enters under the condition of the branch that reads it
+(STATE-2), while DER-1 and STATE-4 take the range of each value's type with
+no condition. The valuation can always be chosen so, a value no branch taken
+makes being bound by nothing else, so the model reads STATE-1 with that
+choice (point 2) and the rule stands.
+
 ## What the checks cover
 
 ### The probes
