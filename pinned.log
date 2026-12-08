@@ -1,0 +1,71 @@
+== START tmp/pinned (limit 7200s): cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib -- --nocapture driver::pinned_repairs:: ==
+    Finished `gate` profile [optimized] target(s) in 0.01s
+     Running unittests src/lib.rs (compiler/target/gate/build/whitefoot/8ce2594e49a0c6ef/out/whitefoot-8ce2594e49a0c6ef)
+
+running 44 tests
+
+thread 'driver::pinned_repairs::draft_sources::a_guard_around_a_refuted_op17_goal_succeeds_only_in_a_contradictory_state_under_the_draft_rules' (18487) panicked at src/driver/pinned_repairs/draft_sources.rs:40:5:
+the operation inside the contradictory state is proved by contradiction: ["the body of `bump`", "a IntegerDomain obligation in `bump`"]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test driver::pinned_repairs::draft_sources::a_guard_around_a_refuted_op17_goal_succeeds_only_in_a_contradictory_state_under_the_draft_rules ... FAILED
+test driver::pinned_repairs::derived_measures::absent_range_measures_are_refused_at_the_complete_path ... ok
+test driver::pinned_repairs::each_draft_repair_is_carried_out_by_its_programs ... ok
+test driver::pinned_repairs::every_relation_reason_has_a_repair_pair ... ok
+test driver::pinned_repairs::harness::a_draft_only_kind_is_covered_by_the_draft_run_alone ... ok
+test driver::pinned_repairs::harness::a_complete_pair_passes_and_names_its_kind ... ok
+test driver::pinned_repairs::harness::a_kind_only_the_draft_run_reaches_is_still_missing ... ok
+test driver::pinned_repairs::harness::a_pair_that_leaves_a_printed_repair_line_unpinned_fails ... ok
+test driver::pinned_repairs::harness::a_pair_with_no_accepted_program_fails ... ok
+test driver::pinned_repairs::harness::a_reason_is_reached_only_with_its_rule_and_condition ... ok
+test driver::pinned_repairs::harness::an_allocation_count_bounded_only_by_its_type_builds ... ok
+test driver::pinned_repairs::harness::the_kind_coverage_names_what_is_missing_and_what_is_unlisted ... ok
+test driver::pinned_repairs::lost_header_relations::a_conflicting_header_relation_does_not_explain_an_unrelated_goal ... ok
+test driver::pinned_repairs::lost_header_relations::a_later_write_does_not_reuse_the_old_join_explanation ... ok
+test driver::pinned_repairs::lost_header_relations::an_unrelated_write_keeps_the_header_explanation ... ok
+test driver::pinned_repairs::lost_header_relations::exit_header_explanation_requires_a_consistent_proof_of_the_goal ... ok
+test driver::pinned_repairs::lost_header_relations::exit_header_explanation_survives_only_while_its_support_does ... ok
+test driver::pinned_repairs::lost_header_relations::unrelated_bound_does_not_blame_the_lost_header_relation ... ok
+test driver::pinned_repairs::recursive_effects::acyclic_repair_text_survives_an_unrelated_later_rejection ... ok
+test driver::pinned_repairs::recursive_effects::recursive_repairs_are_exact_substitutions_and_acyclic_text_is_unchanged ... ok
+test driver::pinned_repairs::recursive_effects::recursive_row_refused_by_call_separation_has_no_row_repair ... ok
+test driver::pinned_repairs::redundant_conditions::a_guard_around_a_refuted_goal_succeeds_only_in_a_contradictory_state ... ok
+test driver::pinned_repairs::harness::a_draft_pair_judged_under_the_active_rules_fails ... ok
+test driver::pinned_repairs::rewritten_effect_indices::conditional_index_write_does_not_supply_a_dominating_write_line ... ok
+test driver::pinned_repairs::rewritten_effect_indices::rewritten_call_index_does_not_also_suggest_widening_the_row ... ok
+test driver::pinned_repairs::rewritten_effect_indices::rewritten_index_repair_does_not_assume_an_uncertified_call_requirement ... ok
+test driver::pinned_repairs::rewritten_effect_indices::rewritten_index_repair_does_not_assume_same_reference_effects_are_separate ... ok
+test driver::pinned_repairs::rewritten_effect_indices::rewritten_index_repair_does_not_move_an_operation_before_its_local_declaration ... ok
+test driver::pinned_repairs::rewritten_effect_indices::rewritten_index_repair_does_not_move_past_a_later_invariant ... ok
+test driver::pinned_repairs::unavailable_summaries::every_recorded_consumer_names_the_failed_callee_in_the_other_file ... ok
+test driver::pinned_repairs::unavailable_summaries::overwriting_returned_call_result_does_not_blame_unavailable_summary ... ok
+test driver::pinned_repairs::unavailable_summaries::recorded_consumers_do_not_blame_an_insufficient_summary ... ok
+test driver::pinned_repairs::unavailable_summaries::recursive_component_does_not_blame_its_induction_hypothesis ... ok
+test driver::pinned_repairs::unavailable_summaries::reference_summary_must_be_unavailable_and_sufficient ... ok
+test driver::pinned_repairs::unavailable_summaries::reference_summary_tracks_the_call_occurrence_and_surviving_support ... ok
+test driver::pinned_repairs::writer_operations::float_ordering_without_two_owned_float_operands_has_no_float_repair ... ok
+test driver::pinned_repairs::writer_operations::mixed_float_contract_ordering_has_no_runtime_conversion_repair ... ok
+test driver::pinned_repairs::writer_operations::mixed_float_type_invariant_ordering_has_no_runtime_conversion_repair ... ok
+test driver::pinned_repairs::writer_ownership::a_constant_unbalanced_join_precedes_condition_redundancy ... ok
+test driver::pinned_repairs::writer_ownership::an_implicit_false_edge_is_structural_and_only_droppable_owners_get_release ... ok
+test driver::pinned_repairs::writer_ownership::contradictory_conditions_do_not_remove_structural_ownership_edges ... ok
+test driver::pinned_repairs::remaining_repairs::foreign_private_linear_fields_are_not_destructuring_repairs ... ok
+== RUNNING tmp/pinned: 30 s, child 18478, group 18478 ==
+
+thread 'driver::pinned_repairs::every_rejection_kind_has_a_repair_pair' (18496) panicked at src/driver/pinned_repairs/harness.rs:439:5:
+1 rejection kinds have no repair pair: ["UnprovedObligation"]
+test driver::pinned_repairs::each_pinned_repair_is_carried_out_by_its_programs ... ok
+test driver::pinned_repairs::every_rejection_kind_has_a_repair_pair ... FAILED
+
+failures:
+
+failures:
+    driver::pinned_repairs::draft_sources::a_guard_around_a_refuted_op17_goal_succeeds_only_in_a_contradictory_state_under_the_draft_rules
+    driver::pinned_repairs::every_rejection_kind_has_a_repair_pair
+
+test result: FAILED. 42 passed; 2 failed; 0 ignored; 0 measured; 3472 filtered out; finished in 51.73s
+
+error: test failed, to rerun pass `--lib`
+real 51.77
+user 68.97
+sys 1.32
+== END tmp/pinned: 51.77 s, exit 101 ==
