@@ -57,7 +57,9 @@ theorem pageLengthBound : PageLengthBound := by
     simp only [Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq]
     omega
   unfold pageLength
-  rw [if_neg hz]
+  first
+    | rw [ite_eq_right hz]
+    | simp only [hz, ↓reduceIte]
   have h13 : 4096 < 2 ^ 13 * (1 * stride) := by
     rw [Nat.one_mul, show (2 : Nat) ^ 13 = 8192 from rfl]
     omega
@@ -72,19 +74,41 @@ theorem pageLengthBound : PageLengthBound := by
 below a positive capacity (WIN-1). -/
 theorem view_bounds {L : WindowLayout} {w : Owned} {v : View} (hv : L.view w = some v) :
     v.len ≤ v.cap ∧ (v.cap = 0 ∨ v.head < v.cap) := by
-  simp only [WindowLayout.view, Option.bind_eq_bind, Option.bind_eq_some_iff] at hv
-  obtain ⟨n, -, c, -, h, -, ss, -, hv⟩ := hv
-  split at hv
-  · rename_i hc
+  -- The test `view` makes once its measures and slots are read, over any
+  -- elements `E` and filled count `F`.
+  have key : ∀ (n c h : Nat) (ss : List (Option Owned)) (E : List Owned) (F : Nat),
+      (if (decide (n ≤ c) && ss.length == c && (c == 0 || decide (h < c))) = true then
+        (if (E.length == n && F == n) = true then some ({ elems := E, cap := c, head := h } : View)
+        else none)
+      else none) = some v →
+      v.len ≤ v.cap ∧ (v.cap = 0 ∨ v.head < v.cap) := by
+    intro n c h ss E F hv
     split at hv
-    · rename_i he
-      simp only [Option.some.injEq] at hv
-      subst hv
-      simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq, Bool.or_eq_true] at hc he
-      simp only [View.len]
-      omega
-    · cases hv
-  · cases hv
+    · rename_i hc
+      split at hv
+      · rename_i he
+        simp only [Option.some.injEq] at hv
+        subst hv
+        simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq, Bool.or_eq_true] at hc he
+        simp only [View.len]
+        omega
+      · simp at hv
+    · simp at hv
+  unfold WindowLayout.view at hv
+  simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at hv
+  obtain ⟨n, -, c, -, hv⟩ := hv
+  -- `view` reads the head and the slots by a match each, the rest of its
+  -- block in each arm.
+  split at hv
+  all_goals
+    rw [Option.bind_eq_some_iff] at hv
+    obtain ⟨h, -, hv⟩ := hv
+    try dsimp only at hv
+    split at hv
+    all_goals
+      rw [Option.bind_eq_some_iff] at hv
+      obtain ⟨ss, -, hv⟩ := hv
+      exact key n c h ss _ _ hv
 
 /-- Slot (h + i) mod c, read back through `View.slots`' map from a slot to
 its logical index, is logical index i. -/
