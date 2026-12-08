@@ -185,7 +185,7 @@ def cvalueOf (sc : NameScope) : List Modules.CVTok → Nat → Option (CValue ×
   | tok :: rest, fuel + 1 =>
     match tok with
     | .num n suf => some (.num n ((primTy suf).getD Ty.u64), rest)
-    | .float t suf => some (.floatLit t (if suf == "f32" then 32 else 64), rest)
+    | .float t _ => some (.floatLit t 64, rest)
     | .unitLit => some (.unitLit, rest)
     | .str t => some (.str t, rest)
     | .ident x => some (.ident x, rest)
