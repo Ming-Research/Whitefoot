@@ -58,8 +58,21 @@ def rowsMissed (L : Lowered) : List String := (rowPremises L).filterMap fun (n, 
 def premisesHold (L : Lowered) : Bool :=
   programPremisesHold L && callsTyped cells L.prog && tailArgsFromParams cells L.pr L.prog && (rowsMissed L).isEmpty
 
+/-- The conjuncts of `RealizesProgram` that judge the program alone, with the
+program's form as first written, its nodes formed (`programNodesFormed`), in
+place of `programFormed`. -/
+def firstPremisesHold (L : Lowered) : Bool :=
+  accepted cells L.pr L.prog && programNodesFormed cells L.pr L.prog && programArgsApart cells L.pr L.prog &&
+    callsTyped cells L.prog && tailArgsFromParams cells L.pr L.prog && (rowsMissed L).isEmpty
+
 /-- Whether every step a run took, up to its end, realized its node. -/
 def realizedThroughout (r : Report) : Bool := (r.of "realizes").isEmpty
+
+/-- Whether every step of a run realizes its node and meets the step
+premises of `ReleasedExactlyOnce` (`RowsKeepHandles`, `ExitsWalkTheirType`). -/
+def stepPremisesHold (L : Lowered) : Bool :=
+  let r := checkRun L
+  realizedThroughout r && (r.of "RowsKeepHandles").isEmpty && (r.of "ExitsWalkTheirType").isEmpty
 
 /-- The machine at the first step at point `pt`, and what that step gives. -/
 def stepAt (L : Lowered) (pt : Pt) : Option (Machine Pt × Frame Pt × RowResult Pt) :=
@@ -1283,6 +1296,348 @@ def wholeArgsApart (L : Lowered) : Bool :=
 #guard [fieldBeside, narrowRowDelegate].all fun c => refArgsApart cells c.low.pr c.low.prog && !wholeArgsApart c.low
 #guard wholeArgsApart delegatePair.low
 
+/-! ## Owners a step or a graph loses
+
+`ReleasedExactlyOnce`. Realization judges what a step accesses and the
+shapes of the values it leaves, not which values it writes, and a return
+releases nothing: the construct table puts the scope exits before it. In
+`droppedHandle` the initialization of the ring `r` writes a ring of `len` 1
+whose one slot holds the second handle, and the first handle, which `slots`
+gave up, is in no value: the ring is of `Ring<Shared>`'s shape. In
+`returnLiveBox` and `returnLiveHandle` the entry returns with a box or a
+handle live, which no rule refuses, and the return leaves it in the
+activation. In `overwrittenHandle` the second sharing writes its handle over
+the live binding that holds the first, and in `overwrittenByCall` a callee's
+return does. Every step realizes its node and every premise holds; each run
+ends with a status that holds no handle, and the first object's handle is
+never ended, or, in `returnLiveBox`, the return's step leaves a binding that
+owns an allocation. The statement now takes premises part L2's construct
+table owes: its rows keep the handles the store holds (`RowsKeepHandles`),
+which `droppedHandle`'s ring initialization does not, and its graphs leave no
+owner to a return (`programReleasesOwners`), which `returnLiveBox` and
+`returnLiveHandle` do not. That a control's result lands on a place that owns
+nothing is now part of the program's form (`resultsLandDead` in
+`programFormed`), which the frame invariant reads too and which
+`overwrittenHandle` and `overwrittenByCall` do not have. -/
+
+/-- `ringRelease false` with the ring's initialization writing a ring of
+`len` 1 that holds only the second handle. -/
+def droppedHandle : Lowered :=
+  { (ringRelease false).low with
+    patch := [((0, 3), patchRow (fun _ v =>
+      match v with
+      | .owned _ => .owned (storage 1 2 1 [none, some (.handle ([], 1))])
+      | v => v) id)] }
+
+/-- `b: Box<u64>` initialized, then the entry returns. -/
+def returnLiveBox : Lowered :=
+  { prog := [{
+      locals := [("b", "Box<u64>", .own)],
+      nodes := [
+        nd [.init "b" (.leaf (lit (boxed (u 1))))] [1],
+        nd [retStatus 0] []] }] }
+
+/-- `x` shares an object, then the entry returns. -/
+def returnLiveHandle : Lowered :=
+  { prog := [{
+      locals := [("x", "Shared", .own)],
+      nodes := [
+        nd [.share "x" (.leaf (lit (u 0))) "u64"] [1],
+        nd [retStatus 0] []] }] }
+
+/-- `x` shares one object, then another, and leaves scope. -/
+def overwrittenHandle : Lowered :=
+  { prog := [{
+      locals := [("x", "Shared", .own)],
+      nodes := [
+        nd [.share "x" (.leaf (lit (u 0))) "u64"] [1],
+        nd [.share "x" (.leaf (lit (u 0))) "u64"] [2],
+        nd [.scopeExit [["x"]]] [3],
+        nd [retStatus 0] []] }] }
+
+/-- `x` shares an object, then `x = make()`, where `make` shares another and
+returns its handle. -/
+def overwrittenByCall : Lowered :=
+  { prog := [{
+      locals := [("x", "Shared", .own)],
+      nodes := [
+        nd [.share "x" (.leaf (lit (u 0))) "u64"] [1],
+        nd [.call 1 [] [] (some "x") false] [2],
+        nd [.scopeExit [["x"]]] [3],
+        nd [retStatus 0] []] },
+    { locals := [("y", "Shared", .own)], result := some "Shared",
+      nodes := [
+        nd [.share "y" (.leaf (lit (u 0))) "u64"] [1],
+        nd [.ret (some (.leaf (mv (B "y")))) none] []] }] }
+
+/-- Whether a run ends with status 0, a status holding no handle, with every
+step realizing its node, and the handle of object `o` given once and never
+ended: `ReleasedExactlyOnce`'s count at the end fails. -/
+def handleNeverEnded (L : Lowered) (o : ObjId) : Bool :=
+  let r := checkRun L
+  realizedThroughout r && r.exit == some 0 &&
+    (r.machine.ended.map fun h => h.handleList.isEmpty) == some true &&
+    handlesGiven r.machine.trace o == 1 && handlesEnded r.machine.trace o == 0
+
+#guard premisesHold droppedHandle
+#guard handleNeverEnded droppedHandle ([], 0)
+#guard ((checkRun droppedHandle).of "ReleasedExactlyOnce").isEmpty
+#guard premisesHold returnLiveBox
+#guard realizedThroughout (checkRun returnLiveBox) && (checkRun returnLiveBox).exit == some 0
+#eval expectEq "returnLiveBox's owners lost" ((checkRun returnLiveBox).of "ReleasedExactlyOnce")
+  ["function 0 node 1: a return leaves an owner in its activation"]
+#guard premisesHold returnLiveHandle
+#guard handleNeverEnded returnLiveHandle ([], 0)
+#guard handleNeverEnded overwrittenHandle ([], 0)
+#guard ((checkRun overwrittenHandle).of "ReleasedExactlyOnce").isEmpty
+#guard handleNeverEnded overwrittenByCall ([], 0)
+#guard ((checkRun overwrittenByCall).of "ReleasedExactlyOnce").isEmpty
+#eval expectEq "droppedHandle's steps that drop or make a handle" ((checkRun droppedHandle).of "RowsKeepHandles")
+  ["function 0 node 3"]
+#guard programReleasesOwners cells droppedHandle.pr droppedHandle.prog
+#guard !programReleasesOwners cells returnLiveBox.pr returnLiveBox.prog && stepPremisesHold returnLiveBox
+#guard !programReleasesOwners cells returnLiveHandle.pr returnLiveHandle.prog && stepPremisesHold returnLiveHandle
+#guard firstPremisesHold overwrittenHandle && scopesClosed cells overwrittenHandle.pr overwrittenHandle.prog &&
+  !resultsLandDead cells overwrittenHandle.pr overwrittenHandle.prog &&
+  programReleasesOwners cells overwrittenHandle.pr overwrittenHandle.prog && stepPremisesHold overwrittenHandle
+#guard firstPremisesHold overwrittenByCall && scopesClosed cells overwrittenByCall.pr overwrittenByCall.prog &&
+  !resultsLandDead cells overwrittenByCall.pr overwrittenByCall.prog &&
+  programReleasesOwners cells overwrittenByCall.pr overwrittenByCall.prog && stepPremisesHold overwrittenByCall
+#eval expectNone "accepted cases whose graph leaves an owner to a return"
+  (acceptedRuns.filterMap fun (n, c, _) => if programReleasesOwners cells c.low.pr c.low.prog then none else some n)
+
+/-! ## A release walk compared at one value only
+
+A check of a premise, not an instance. `r` holds a box and the handle of `h`;
+`taken = move r.0` consumes `r` and leaves its handle part and its remaining
+node, which the node's scope exit releases, the part first. The walk the exit
+carries for `r` is the derived walk of `BoxHandle` at every value that holds
+a handle, which the value `r` holds after the row does, so the step realizes
+its node (`releasesMatch` compares the walk there); at the emptied node the
+release meets, the walk ends the handle of `g`, which no value gave up. The
+later release of `g`'s binding is the end of a handle of an object that has
+none, and the run is stuck. The statement takes scope exits whose walks are
+their types' derived walks as functions (`ExitsWalkTheirType`), which this
+exit's is not. -/
+
+/-- The walk `w` where the derived walk of `BoxHandle` ends a handle, and the
+handle of object `([], 0)` where it ends none. -/
+def walkOrFirst (w : Owned → List ObjId) (v : Owned) : List ObjId :=
+  match releaseWalk cells "BoxHandle" v with
+  | [] => [([], 0)]
+  | _ => w v
+
+/-- `g` and `h` share objects, `r` holds a box and `h`'s handle, and
+`taken = move r.0`, whose exit carries `walkOrFirst` for `r`. -/
+def walkOnShell : Lowered :=
+  { prog := [{
+      locals := [("g", "Shared", .own), ("h", "Shared", .own), ("r", "BoxHandle", .own),
+        ("taken", "Box<u64>", .own)],
+      nodes := [
+        nd [.share "g" (.leaf (lit (u 0))) "u64"] [1],
+        nd [.share "h" (.leaf (lit (u 0))) "u64"] [2],
+        nd [.init "r" (.agg false 0 [lit (boxed (u 1)), mv (B "h")])] [3],
+        nd [.init "taken" (.leaf (mv (at_ "r" [.field 0]))), .scopeExit []] [4],
+        nd [.scopeExit [["g", "h", "r", "taken"]]] [5],
+        nd [retStatus 0] []] }],
+    patch := [((0, 3), patchRow (fun _ v => v) fun c =>
+      match c with
+      | .scopeExit ends rel n =>
+        .scopeExit ends (rel.map fun (q, w) => if q == Place.binding ([], 0) "r" then (q, walkOrFirst w) else (q, w)) n
+      | c => c)] }
+
+#guard premisesHold walkOnShell
+#guard realizedThroughout (checkRun walkOnShell)
+#guard (checkRun walkOnShell).stuck walkOnShell
+#eval expectEq "walkOnShell's handle ends" (checkRun walkOnShell).handleEnds [([], 1), ([], 0)]
+#eval expectEq "walkOnShell's exits whose walks are not their types'" ((checkRun walkOnShell).of "ExitsWalkTheirType")
+  ["function 0 node 3"]
+#guard ((checkRun walkOnShell).of "RowsKeepHandles").isEmpty
+
+/-! ## Owners a graph's scopes lose
+
+`ReleasedExactlyOnce` with its premises. The judgment agrees liveness at a
+join only for the bindings in scope in every predecessor (`joinLive`), at a
+loop head only for those in scope where the loop is entered
+(`loopAgreement`), and judges nothing at a transfer; the construct table
+closes a binding's scope before the edge that leaves it. In `joinScope` the
+box `x` is in scope on one arm of a branch only, so it is out of scope after
+the join and its scope exit does not release it; in `backedgeScope` the box
+`b`, bound in a loop's body, is live on the backedge and out of scope after
+the loop; in `transferLocal` the box `spare` is live at a self transfer and
+out of scope in the next iteration. In `argAtReturn` a self-tail call's
+argument temporary, which only its transfer consumes, holds a box at a
+return in the same node. Every step realizes its node and every premise
+holds; a scope exit ends a box it does not release, or a return leaves one
+in its activation. The program's form now has scopes agree where edges meet
+(`scopesClosed` in `programFormed`), which the frame invariant reads too and
+the first three graphs do not have, and `programReleasesOwners` has every
+self-tail call followed by its transfer (`tailCallsTransfer`), which
+`argAtReturn` does not. -/
+
+/-- `x` initialized on the branch's first arm only, then the arms join. -/
+def joinScope : Lowered :=
+  { prog := [{
+      locals := [("cond", "bool", .own), ("x", "Box<u64>", .own)],
+      nodes := [
+        nd [.init "cond" (.leaf (lit (bool true)))] [1],
+        nd [.branch (B "cond")] [2, 3],
+        nd [.init "x" (.leaf (lit (boxed (u 1))))] [4],
+        nd [] [4],
+        nd [.scopeExit [["cond", "x"]]] [5],
+        nd [retStatus 0] []] }] }
+
+/-- `b` initialized in a loop's body and live on its backedge; the body
+clears `more`, so the run takes one iteration. -/
+def backedgeScope : Lowered :=
+  { prog := [{
+      locals := [("more", "bool", .own), ("b", "Box<u64>", .own)],
+      nodes := [
+        nd [.init "more" (.leaf (lit (bool true)))] [1],
+        nd [.branch (B "more")] [2, 4],
+        nd [.init "b" (.leaf (lit (boxed (u 1))))] [3],
+        nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit []] [] (some 1),
+        nd [.scopeExit [["more", "b"]]] [5],
+        nd [retStatus 0] []] }] }
+
+/-- `step(true)`, whose first iteration binds the box `spare` and transfers
+to `step(false)` with `spare` live. -/
+def transferLocal : Lowered :=
+  { prog := [{
+      locals := [("seen", "u64", .own)],
+      nodes := [
+        nd [.call 1 [.own (lit (bool true))] [] (some "seen") false] [1],
+        nd [.scopeExit [["seen"]]] [2],
+        nd [retStatus 0] []] },
+    { params := [("more", "bool", .own)], locals := [("spare", "Box<u64>", .own), ("high", "u64", .own)],
+      result := some "u64",
+      nodes := [
+        nd [.branch (B "more")] [1, 4],
+        nd [.init "spare" (.leaf (lit (boxed (u 1))))] [2],
+        nd [.call 1 [.own (lit (bool false))] [] none true, .scopeExit [["more"]]] [3],
+        nd [.transfer 1 1] [],
+        nd [.init "high" (.leaf (lit (u 7)))] [5],
+        nd [.scopeExit [["more"]]] [6],
+        nd [.ret (some (.leaf (bare (B "high")))) none] []] }] }
+
+/-- `take(b)`, whose one node passes its parameter to a self-tail call and
+returns in place of the transfer. -/
+def argAtReturn : Lowered :=
+  { prog := [{
+      locals := [("b", "Box<u64>", .own), ("seen", "u64", .own)],
+      nodes := [
+        nd [.init "b" (.leaf (lit (boxed (u 1))))] [1],
+        nd [.call 1 [.own (mv (B "b"))] [] (some "seen") false] [2],
+        nd [.scopeExit [["b", "seen"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("x", "Box<u64>", .own)], result := some "u64",
+      nodes := [
+        nd [.call 1 [.own (mv (B "x"))] [] none true, .ret (some (.leaf (lit (u 7)))) none] []] }] }
+
+#guard firstPremisesHold joinScope
+#guard resultsLandDead cells joinScope.pr joinScope.prog && !scopesClosed cells joinScope.pr joinScope.prog
+#guard programReleasesOwners cells joinScope.pr joinScope.prog && stepPremisesHold joinScope
+#guard firstPremisesHold backedgeScope
+#guard resultsLandDead cells backedgeScope.pr backedgeScope.prog &&
+  !scopesClosed cells backedgeScope.pr backedgeScope.prog
+#guard programReleasesOwners cells backedgeScope.pr backedgeScope.prog && stepPremisesHold backedgeScope
+#guard firstPremisesHold transferLocal
+#guard resultsLandDead cells transferLocal.pr transferLocal.prog &&
+  !scopesClosed cells transferLocal.pr transferLocal.prog
+#guard programReleasesOwners cells transferLocal.pr transferLocal.prog && stepPremisesHold transferLocal
+#guard premisesHold argAtReturn
+#guard !programReleasesOwners cells argAtReturn.pr argAtReturn.prog && !tailCallsTransfer argAtReturn.prog
+#guard stepPremisesHold argAtReturn
+#eval expectEq "joinScope's owners lost" ((checkRun joinScope).of "ReleasedExactlyOnce")
+  ["function 0 node 4: a scope exit ends an owner it does not release",
+   "function 0 node 5: a return leaves an owner in its activation"]
+#eval expectEq "backedgeScope's owners lost" ((checkRun backedgeScope).of "ReleasedExactlyOnce")
+  ["function 0 node 4: a scope exit ends an owner it does not release",
+   "function 0 node 5: a return leaves an owner in its activation"]
+#eval expectEq "transferLocal's owners lost" ((checkRun transferLocal).of "ReleasedExactlyOnce")
+  ["function 1 node 6: a return leaves an owner in its activation"]
+#eval expectEq "argAtReturn's owners lost" ((checkRun argAtReturn).of "ReleasedExactlyOnce")
+  ["function 1 node 0: a return leaves an owner in its activation"]
+
+/-! ## Owners a scope exit ends without their handles
+
+`ReleasedExactlyOnce` with its premises as corrected for the graphs above. In
+`misfitAtExit` the node that initializes the ring `r` also ends its scope,
+and its row writes a ring whose `len` is 1 and whose slot outside the window
+holds the first handle: the binding has left scope after the node, so no
+clause judges the shape of what the row leaves there, and the walk of
+`Ring<Shared>`, which visits the window's slots, ends the second handle only.
+In `tempInScopeExit` a self-tail call's node lists its argument temporary
+`$arg1`, which holds the box the call passes, among the bindings its scope
+exit ends, and the exit, which releases only declared bindings, does not
+release it. Every step realizes its node and every premise holds; the first
+run ends with the first handle never ended, and the second ends an owner its
+scope exit does not release. The statement now takes walks that end exactly
+the handles of the values they meet (`ExitsWalkTheirType`), which the release
+of `r` does not, and scope exits that list only declared bindings
+(`scopesNameDeclared` in `programReleasesOwners`), which the second graph
+does not. -/
+
+/-- `ringRelease false`, its ring's initialization and its scope exit in one
+node, the ring written with `len` 1 and the first handle outside its window. -/
+def misfitAtExit : Lowered :=
+  { prog := [{
+      locals := [("x1", "Shared", .own), ("x2", "Shared", .own), ("slots", "RingSlots", .own),
+        ("r", "Ring<Shared>", .own)],
+      nodes := [
+        nd [.share "x1" (.leaf (lit (u 0))) "u64"] [1],
+        nd [.share "x2" (.leaf (lit (u 0))) "u64"] [2],
+        nd [.init "slots" (.agg false 0 [mv (B "x1"), mv (B "x2")])] [3],
+        nd [.init "r" (.agg false 0 [lit (u 2), lit (u 2), lit (u 1), mv (B "slots")]),
+          .scopeExit [["x1", "x2", "slots", "r"]]] [4],
+        nd [retStatus 0] []] }],
+    patch := [((0, 3), patchRow (fun _ v =>
+      match v with
+      | .owned _ => .owned (storage 1 2 1 [some (.handle ([], 0)), some (.handle ([], 1))])
+      | v => v) id)] }
+
+/-- `step(true, b)`, whose self-tail call's scope exit lists `$arg1`. -/
+def tempInScopeExit : Lowered :=
+  { prog := [{
+      locals := [("b", "Box<u64>", .own), ("seen", "u64", .own)],
+      nodes := [
+        nd [.init "b" (.leaf (lit (boxed (u 1))))] [1],
+        nd [.call 1 [.own (lit (bool true)), .own (mv (B "b"))] [] (some "seen") false] [2],
+        nd [.scopeExit [["b", "seen"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("more", "bool", .own), ("x", "Box<u64>", .own)], locals := [("high", "u64", .own)],
+      result := some "u64",
+      nodes := [
+        nd [.branch (B "more")] [1, 3],
+        nd [.call 1 [.own (lit (bool false)), .own (mv (B "x"))] [] none true,
+          .scopeExit [["more", "x", "$arg1"]]] [2],
+        nd [.transfer 1 2] [],
+        nd [.init "high" (.leaf (lit (u 7)))] [4],
+        nd [.scopeExit [["more", "x"]]] [5],
+        nd [.ret (some (.leaf (bare (B "high")))) none] []] }] }
+
+/-- `programReleasesOwners` as first corrected, before `scopesNameDeclared`. -/
+def returnsAndTransfers (L : Lowered) : Bool :=
+  (programEvsAll cells L.pr L.prog fun _ b c st e =>
+    match e with
+    | .ret .. =>
+      (evStep c st e).1.live.all fun x =>
+        match b.decl? x with
+        | some (t, .own) => cells.primitive t
+        | _ => true
+    | _ => true) && tailCallsTransfer L.prog
+
+#guard premisesHold misfitAtExit && programReleasesOwners cells misfitAtExit.pr misfitAtExit.prog
+#guard realizedThroughout (checkRun misfitAtExit) && ((checkRun misfitAtExit).of "RowsKeepHandles").isEmpty
+#guard handleNeverEnded misfitAtExit ([], 0)
+#eval expectEq "misfitAtExit's exits whose walks miss a handle" ((checkRun misfitAtExit).of "ExitsWalkTheirType")
+  ["function 0 node 3"]
+#guard premisesHold tempInScopeExit && returnsAndTransfers tempInScopeExit
+#guard !scopesNameDeclared tempInScopeExit.prog && !programReleasesOwners cells tempInScopeExit.pr tempInScopeExit.prog
+#guard stepPremisesHold tempInScopeExit && (checkRun tempInScopeExit).exit == some 0
+#eval expectEq "tempInScopeExit's owners lost" ((checkRun tempInScopeExit).of "ReleasedExactlyOnce")
+  ["function 1 node 1: a scope exit ends an owner it does not release"]
+
 /-! ## Two displacing assignments, or two covering destructurings, in one node
 
 `ReleaseFixedPerEdge`. A node assigns over the live boxes `x` and `y` and
@@ -1391,7 +1746,7 @@ def underVal (L : Lowered) (pt : Pt) (val : Valuation) : Option (Bool × Bool) :
     match ((analyzeBody cells (L.pr pt.1) b).pass.ins[pt.2]?).bind id with
     | some a =>
       some (stepRealizes cells val L.prog (fun p => some p) L.pr pt.1 pt.2 m.store f.act res,
-        frameAgrees cells val m.store m.trace b f.act [] a)
+        frameAgrees cells val m.store m.trace b f.act [] [] a)
     | none => none
   | _, _ => none
 
