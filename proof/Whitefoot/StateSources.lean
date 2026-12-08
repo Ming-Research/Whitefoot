@@ -365,12 +365,27 @@ def Stated.reads : Stated → List Term
   | .range c => (c.binders.flatMap fun b => b.lo.reads ++ b.hi.reads) ++ c.guards.flatMap Rel.reads ++
       c.concl.flatMap Rel.reads
 
+/-- The reads a read steps from: its proper prefixes. -/
+def Term.prefixes : Term → List Term
+  | .field t _ => t :: Term.prefixes t
+  | .payload t _ _ => t :: Term.prefixes t
+  | .deref t => t :: Term.prefixes t
+  | .index t _ => t :: Term.prefixes t
+  | .measure t _ => t :: Term.prefixes t
+  | _ => []
+
+/-- The reads of a clause that it names, each read it forms only as a
+prefix of a longer one left out. -/
+def Stated.namedReads (s : Stated) : List Term :=
+  let rs := s.reads
+  rs.filter fun t => !rs.any fun u => (Term.prefixes u).any (·.beq t)
+
 /-- The paths at or below a reference parameter's referent that a function's
 effect row and its relations name [STATE-6]. -/
 def knownPaths (σ : StateSetting) (sig : EntrySig σ) (x : String) : List SPath :=
   (σ.rowPaths sig.fn x ++
     (sig.contract.requires ++ sig.contract.ensures.map (·.body)).flatMap fun s =>
-      s.reads.filterMap (Term.pathBelow x)).eraseDups
+      s.namedReads.filterMap (Term.pathBelow x)).eraseDups
 
 /-- The name of a parameter's root at entry, and of its version there. -/
 def entryVerName (x : String) : String := "entry " ++ x

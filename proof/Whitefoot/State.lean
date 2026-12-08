@@ -507,14 +507,20 @@ variable {σ : StateSetting}
 -- spec STATE-3 28ff4a67a73d3d95
 -- spec STATE-3 1575058549a22603
 /-- A step that writes a place of a root gives the root a new version, named
-`ver`, whose read along a path `evalNode` gives by STATE-3's cases. A write
-removes no fact: a fact about a value of the old version stays a fact about
-that value, since facts name values and not places. -/
+`ver`, whose read along a path `evalNode` gives by STATE-3's cases; a step
+that writes a value to the whole root gives the version whose content is
+that value. A write removes no fact: a fact about a value of the old version
+stays a fact about that value, since facts name values and not places. -/
 def write (st : State σ) (root : String) (place : SPath) (w : WriteKind) (ver : String) : State σ :=
   match st.rootVer root with
   | some old =>
     match st.tyOf old with
-    | some ty => (st.addNode ver (.ver (.write old place w)) ty).setRoot root ver
+    | some ty =>
+      let k : Ver :=
+        match place, w with
+        | [], .value x => .value x
+        | _, _ => .write old place w
+      (st.addNode ver (.ver k) ty).setRoot root ver
     | none => st
   | none => st
 

@@ -29,7 +29,7 @@ theorem contradictoryHasNoArrival : ContradictoryHasNoArrival := by
   have hm : Models σ st { entry := a.entry, now := a.store, history := a.history, roots := [] } := by
     refine ⟨v, ?_⟩
     unfold ModelsUnder
-    exact ⟨hch, fun e he => by cases he, hfacts⟩
+    exact ⟨hch, fun e he => (by simp at he), hfacts⟩
   have h := hsound st Obligation.falsum _ hc hm
   simp [ObligationHolds, Obligation.falsum, Holds, falsumRel, evalRel, evalVal, Cmp.eval] at h
 

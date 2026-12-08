@@ -4,6 +4,8 @@ import Fixtures.Examples
 import Fixtures.Orders
 import Fixtures.Determinism
 import Fixtures.Relations
+import Fixtures.IntervalTheory
+import Fixtures.States
 import Fixtures.RelationCorners
 import Fixtures.Types
 import Fixtures.TypesTesting

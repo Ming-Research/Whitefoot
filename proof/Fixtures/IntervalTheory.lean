@@ -1,0 +1,172 @@
+import Whitefoot
+
+/-!
+# A stand-in for the one derivation, for part L8's fixtures
+
+Part L8's settings take DER-1's theory step as `theoryContra` and its least
+bound as `theorySup`, and its rules ask the one derivation whether a state is
+contradictory and whether an obligation is derived (`derives`, part L9's).
+Part L9's derivation reads its own literals, and the normalization from part
+L7's relations to them is an item of its own
+(`research/investigations/spec-redesign/LEAN-L9.md`), so until it exists the
+fixtures of part L8 (`States.lean`, `OldStates.lean`) use this stand-in.
+
+Its theory step writes each comparison as bounds `e <= 0` (`Rel.asBounds`),
+gives each atom the interval its one-atom bounds give, and finds a set
+contradictory when an interval is empty or when a bound of several atoms, or
+of none, cannot hold anywhere in the box those intervals make. Its least
+bound of a form is the least `c` for which `F >= c + 1` is so contradictory,
+which `TheorySup` asks of it, found by halving between the form's least and
+greatest value over the box. Its derivation derives an obligation when the
+state's facts with no condition, with the obligation's premises, are
+contradictory with the obligation's negation, or contradictory alone; it
+derives no `defined` obligation but that of a measure of a name whose type
+has that measure. It is sound and finds less than DER-1's derivation; what
+that leaves unchecked is in `research/investigations/spec-redesign/LEAN-L8.md`.
+It is removed when the fixtures run part L9's derivation.
+-/
+
+namespace IntervalTheory
+
+open Kernel
+
+/-- An atom's interval: its least and its greatest value, where a bound gives
+one. -/
+structure Interval where
+  atom : Term
+  lo : Option Int := none
+  hi : Option Int := none
+
+/-- `a / b` rounded up, for a positive `b`. -/
+def ceilDiv (a b : Int) : Int := -((-a) / b)
+
+/-- The greater of two optional lower bounds. -/
+def maxLo : Option Int → Option Int → Option Int
+  | some a, some b => some (max a b)
+  | some a, none => some a
+  | none, b => b
+
+/-- The smaller of two optional upper bounds. -/
+def minHi : Option Int → Option Int → Option Int
+  | some a, some b => some (min a b)
+  | some a, none => some a
+  | none, b => b
+
+/-- The box with an atom's interval narrowed. -/
+def narrow (box : List Interval) (t : Term) (lo hi : Option Int) : List Interval :=
+  if box.any (·.atom.beq t) then
+    box.map fun i => if i.atom.beq t then { i with lo := maxLo i.lo lo, hi := minHi i.hi hi } else i
+  else box ++ [{ atom := t, lo, hi }]
+
+/-- The box the bounds of one atom give: `c * t + k <= 0` bounds `t` above
+when `c` is positive and below when it is negative. -/
+def boxOf (ls : List Lin) : List Interval :=
+  ls.foldl (fun box l =>
+    match l.terms with
+    | [(t, c)] =>
+      if c > 0 then narrow box t none (some ((-l.k) / c))
+      else if c < 0 then narrow box t (some (ceilDiv l.k (-c))) none
+      else box
+    | _ => box) []
+
+/-- The least value of a form over a box, where every atom it needs is
+bounded on that side. -/
+def minOver (box : List Interval) (l : Lin) : Option Int :=
+  l.terms.foldl (fun acc (t, c) =>
+    acc.bind fun s =>
+      let i := box.find? (·.atom.beq t)
+      (if c > 0 then i.bind (·.lo) else i.bind (·.hi)).map fun b => s + c * b) (some l.k)
+
+/-- The greatest value of a form over a box, where every atom it needs is
+bounded on that side. -/
+def maxOver (box : List Interval) (l : Lin) : Option Int :=
+  l.terms.foldl (fun acc (t, c) =>
+    acc.bind fun s =>
+      let i := box.find? (·.atom.beq t)
+      (if c > 0 then i.bind (·.hi) else i.bind (·.lo)).map fun b => s + c * b) (some l.k)
+
+/-- Whether a list of bounds is contradictory: an atom's interval is empty,
+or a bound of other than one atom is above 0 everywhere in the box. -/
+def contraLins (ls : List Lin) : Bool :=
+  let box := boxOf ls
+  box.any (fun i =>
+    match i.lo, i.hi with
+    | some a, some b => decide (a > b)
+    | _, _ => false) ||
+  ls.any fun l =>
+    l.terms.length != 1 &&
+      match minOver box l with
+      | some m => decide (m > 0)
+      | none => false
+
+/-- The stand-in theory step over relations. -/
+def contra (σ : RelSetting) (fs : List Rel) : Bool :=
+  contraLins (fs.flatMap (Rel.asBounds σ))
+
+/-- The least `c` in `(a, b]` for which `test` holds, `test` being false at
+`a`, true at `b` and monotone. -/
+def search (test : Int → Bool) : Nat → Int → Int → Int
+  | 0, _, b => b
+  | n + 1, a, b =>
+    if b - a ≤ 1 then b
+    else
+      let m := (a + b) / 2
+      if test m then search test n a m else search test n m b
+
+/-- The stand-in's least bound of a form: none where the relations are
+contradictory alone or the form is unbounded over their box. -/
+def sup (σ : RelSetting) (fs : List Rel) (F : Term) : Option Int :=
+  let ls := fs.flatMap (Rel.asBounds σ)
+  if contraLins ls then none
+  else
+    match Term.lin σ F with
+    | none => none
+    | some l =>
+      let box := boxOf ls
+      match minOver box l, maxOver box l with
+      | some lo, some hi => some (search (fun c => contra σ (atLeastNext F c :: fs)) 256 (lo - 1) hi)
+      | _, _ => none
+
+/-- A comparison's negation, where it is one. -/
+def negation : Rel → Option Rel
+  | .cmp .lt a b => some (.cmp .ge a b)
+  | .cmp .le a b => some (.cmp .gt a b)
+  | .cmp .gt a b => some (.cmp .le a b)
+  | .cmp .ge a b => some (.cmp .lt a b)
+  | .cmp .ne a b => some (.cmp .eq a b)
+  | _ => none
+
+/-- The relations a list of clauses states, as relations over a state's
+values. -/
+def relsOf (m : ReadMap) (ss : List Stated) : List Rel :=
+  ss.filterMap fun s =>
+    match s.toValues m with
+    | .rel r => some r
+    | _ => none
+
+/-- Whether the stand-in derives a goal with premises in a state. -/
+def goal (σ : StateSetting) (st : State σ) (ps : List Stated) (g : Stated) : Bool :=
+  let names := (g.names ++ ps.flatMap Stated.names).eraseDups
+  let (st', m) := st.valuesFor names
+  let facts := st'.plainRels ++ relsOf m ps
+  σ.theoryContra facts ||
+    match g.toValues m with
+    | .rel r =>
+      match negation r with
+      | some n => σ.theoryContra (n :: facts)
+      | none => false
+    | _ => false
+
+/-- The stand-in derivation. -/
+def derives (σ : StateSetting) (st : State σ) : Obligation → Bool
+  | .holds _ _ s _ => goal σ st [] s
+  | .routed _ _ s => goal σ st [] s
+  | .entails ps g => goal σ st ps g
+  | .defined _ _ (.measure (.name x) m) =>
+    let (st', rm) := st.valuesFor [x]
+    match rm.name x with
+    | some v => ((st'.tyOf v).map fun ty => σ.hasMeasure ty m).getD false || σ.theoryContra st'.plainRels
+    | none => σ.theoryContra st.plainRels
+  | .defined _ _ _ => σ.theoryContra st.plainRels
+
+end IntervalTheory
