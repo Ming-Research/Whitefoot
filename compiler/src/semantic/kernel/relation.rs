@@ -521,8 +521,8 @@ pub(crate) enum Limit {
     /// A final coefficient or constant lies outside `i128`.
     BeyondI128,
     /// A value equality expands into more parts than one relation holds,
-    /// over a type that holds itself through a `Box` without end, or over an
-    /// array whose length is a symbolic const into no listed count.
+    /// over a type its expansion meets again inside itself, or over an array
+    /// whose length is a symbolic const into no listed count.
     EqualityParts,
     /// `!=` between two values whose value equality has a payload part,
     /// written in a range clause. The clause states each conclusion where
@@ -534,6 +534,11 @@ pub(crate) enum Limit {
     /// product of two symbolic consts, which no affine sum over the const
     /// generics states.
     DerivedConstArgument,
+    /// A product whose constant factor names a const generic this instance
+    /// does not fix, such as `n * x` at a generic function's symbolic
+    /// instance: a product [REL-2] admits, which no integer coefficient of
+    /// an affine sum states.
+    SymbolicFactor,
 }
 
 /// How a written form fails a condition of [REL-5]; [`Refusal::condition`]
@@ -541,8 +546,8 @@ pub(crate) enum Limit {
 /// prints the reason by its name.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Refusal {
-    /// A product of two factors neither of which is a constant expression
-    /// [REL-2].
+    /// A product of two factors neither of which is a constant expression,
+    /// a const generic counting as a constant [REL-2].
     Product,
     /// A form that is no value of a relation [REL-2]: a call of a function
     /// or a constructor, a borrow, a `move`, a literal of no integer or

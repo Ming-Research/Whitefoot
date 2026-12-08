@@ -195,7 +195,7 @@ are REL-5's own conditions.
 
 | Reason | Sites | REL-5 condition | The form | Rules before REL-5 that reject it |
 | --- | --- | --- | --- | --- |
-| `Product` | 2 | 1 | a product of two factors neither of which is constant [REL-2] | none |
+| `Product` | 2 | 1 | a product of two factors neither of which is a constant expression, a const generic counting as a constant [REL-2] | none |
 | `NotAValue` | 6 | 1 | a call, a constructor, a borrow, a `move`, a literal of no number type, a truth value as an operand, or a row whose domain does not hold for every operand (note 9) | TYPE-5 condition 4 (an expression of another type than its position fixes); TYPE-7 condition 2 (a borrow or use of a complete run) |
 | `NotAnInteger` | 2 | 1 | a non-integer operand of `+`, `-`, `*`, a range endpoint or an ordering | TYPE-5 condition 4 |
 | `NotARelation` | 1 | 1 | a clause whose value states no atom | none: the draft's OP-5 judges branch conditions, and REL-2 states no rejection |
@@ -203,7 +203,7 @@ are REL-5's own conditions.
 | `UnboundRoot` | 1 | 1 | a root the place's REL-3 row does not admit | TYPE-5 condition 2 (a place base whose lookup fails, which admits a result binder only where REL-3 does) |
 | `NoTwoVersions` | 6 | 2 | an entry former or `unchanged` over a read with one version [MSR-3]; an entry former is refused at the former itself | none |
 | `NotAVariant` | 1 | 2 | a variant atom whose operand has no variants or does not declare V | none |
-| `NotAnEqualityType` | 3 | 2 | a value equality whose sides are not of one equality type [OP-16] | none |
+| `NotAnEqualityType` | 3 | 2 | a value equality whose sides are not of one equality type [OP-16], as the draft's type property table gives it: `Box<T>`, a runtime-capacity `Array<T>` and a float are none, nor is a type whose declaration removes a capability or that owns one of these | none |
 | `BinderUnread` | 1 | 4 | a type invariant whose written relation reads no place below its binder, a read multiplied by zero included (new) | none |
 | `ManyBinders` | 1 | 5 | a range clause of more than two bound variables (new) | none |
 | `ConflictingVariants` | 1 | 5 | a conclusion requiring two variants at one key, or one its guards exclude (new) | none |
@@ -245,6 +245,30 @@ An equality over an array whose length is a symbolic const stops at the
 limit `EqualityParts`: OP-16 makes such an array of an equality element an
 equality type, but no finite list gives its parts
 (`range1-pos-aggregate-symbolic-array`, `fill::<Row<n>>`).
+
+Whether a value equality's type is an equality type is read from the
+draft's type property table (`Resolver::equality`), and only where the table
+cannot read a part, a type parameter's or a symbolic constant's, do the
+type's parts decide at that instance. The formation first decided it from
+the parts alone, so it expanded a `Box<u32>` through its content and a
+`nocopy` struct through its fields, and the draft printed the active OP-1
+there, not REL-5; the test
+`draft_rules_refuse_a_value_equality_of_a_type_that_has_no_equality` holds
+both to REL-5 condition 2.
+A type that holds itself through a `Box` was the case the limit
+`EqualityParts` stopped at when the expansion met the type again; it is
+now no equality type and fails condition 2 (site test
+`a_type_that_holds_itself_through_a_box_has_no_value_equality`).
+
+A product whose constant factor is a const generic the instance does not
+fix, `n * x` at a generic function's symbolic instance, is a product
+REL-2 admits [MSR-6], but no integer coefficient of an affine sum states
+`n`. It stops at the limit `SymbolicFactor`, so the active outcome stands,
+and at an instance that fixes `n` it forms scaled by that value (site test
+`a_product_with_a_const_generic_factor_forms_or_stops_at_a_limit`). It was
+refused as `Product` and printed REL-5 condition 1; the test
+`draft_rules_admit_a_product_with_a_const_generic_factor` fails on any
+REL-5 for `n * x` or `n * n`.
 
 A disequality of two non-integer values in a range clause forms where the
 values have no payload part, as the complement of their equality, and stops

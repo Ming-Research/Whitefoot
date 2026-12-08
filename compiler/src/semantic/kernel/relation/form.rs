@@ -53,7 +53,8 @@ pub(crate) trait Env {
         suffix: NodeId,
         next: Option<NodeId>,
     ) -> Result<StepForm, Unanswered>;
-    /// The parts value equality compares in a value of `ty`.
+    /// The parts value equality compares in a value of `ty`, or
+    /// [`Parts::Opaque`] where `ty` is not an equality type [OP-16].
     fn parts(&self, ty: CheckedType) -> Parts;
     /// The number of the variant `variant` names in `ty`.
     fn variant(&self, ty: CheckedType, variant: NodeId) -> Result<u32, Unanswered>;
@@ -148,7 +149,7 @@ pub(crate) enum Parts {
     /// A value of an equality type whose parts no finite list gives, such as
     /// an array whose length is a symbolic const: a compiler limit.
     Unlisted,
-    /// A value with no value equality.
+    /// A value of a type that is not an equality type [OP-16].
     Opaque,
 }
 
@@ -990,12 +991,7 @@ impl Former<'_> {
                 let (left, ty) = self.integer_value(node, left)?;
                 let right = self.factor(*right)?;
                 let (right, _) = self.integer_value(node, right)?;
-                let product = match (left.as_constant(), right.as_constant()) {
-                    (Some(scale), _) => right.scaled(scale),
-                    (_, Some(scale)) => left.scaled(scale),
-                    (None, None) => return Err(Failure::refused(node, Refusal::Product)),
-                };
-                Ok(Value::Integer(product, ty))
+                Ok(Value::Integer(product(node, &left, &right)?, ty))
             }
             _ => Err(SyntaxViewFailure::InvalidCanonicalTree.into()),
         }
@@ -1319,11 +1315,7 @@ impl Former<'_> {
                 sum.add_scaled(&right, &sign);
                 sum
             }
-            None => match (left.as_constant(), right.as_constant()) {
-                (Some(scale), _) => right.scaled(scale),
-                (_, Some(scale)) => left.scaled(scale),
-                (None, None) => return Err(Failure::refused(expression, Refusal::Product)),
-            },
+            None => product(expression, &left, &right)?,
         };
         Ok(Value::Integer(sum, ty))
     }
@@ -1420,6 +1412,33 @@ impl Former<'_> {
                 Err(Failure::preceded(place, "TYPE-7"))
             }
         }
+    }
+}
+
+/// `left * right` at `node` [REL-2]: a factor that is a constant scales the
+/// other. A constant expression that names a const generic this instance
+/// does not fix is a constant [MSR-6] whose value no integer coefficient
+/// states, so a product by it stops at a compiler limit; a product of two
+/// factors neither of which is a constant expression fails [REL-5]
+/// condition 1.
+fn product(node: NodeId, left: &Sum<Read>, right: &Sum<Read>) -> Formation<Sum<Read>> {
+    match (left.as_constant(), right.as_constant()) {
+        (Some(scale), _) => Ok(right.scaled(scale)),
+        (_, Some(scale)) => Ok(left.scaled(scale)),
+        (None, None) if left.names_only_const_generics() || right.names_only_const_generics() => {
+            Err(Failure::unsupported(node, Limit::SymbolicFactor))
+        }
+        (None, None) => Err(Failure::refused(node, Refusal::Product)),
+    }
+}
+
+impl Sum<Read> {
+    /// Whether every term of the sum is a const generic the instance does not
+    /// fix, so that the sum is a constant expression [REL-2].
+    fn names_only_const_generics(&self) -> bool {
+        self.terms
+            .keys()
+            .all(|read| matches!(read.root, Root::ConstGeneric(_)) && read.steps.is_empty())
     }
 }
 

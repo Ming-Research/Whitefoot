@@ -568,12 +568,14 @@ fn an_array_of_part_free_elements_has_no_parts() {
     );
 }
 
-/// [RANGE-1] the value equality of a type that holds itself through a `Box`
-/// expands without end, with no part on the way (`Endless`) or a part at
-/// every level (`Node`, a list), so it stops at the compiler limit as soon
-/// as the expansion meets that type inside itself.
+/// [OP-16] a type that holds itself through a `Box`, with no part on the way
+/// (`Endless`) or a part at every level (`Node`, a list), is no equality
+/// type: `Box<T>`'s `==` cell is `no` [TYPE-12], and each part of an
+/// equality type is one. So its value equality fails [REL-5] condition 2
+/// before any expansion, where it would otherwise meet the type again
+/// inside itself.
 #[test]
-fn a_type_that_holds_itself_stops_at_the_equality_limit() {
+fn a_type_that_holds_itself_through_a_box_has_no_value_equality() {
     for (items, spelling) in [
         (
             "struct Endless {\n  next: Box<Endless>;\n}\n\nfn same(a: &Endless, b: &Endless) -> r: unit pure contract {\n  requires a^ == b^;\n} {\n  return unit;\n}\n",
@@ -588,8 +590,8 @@ fn a_type_that_holds_itself_stops_at_the_equality_limit() {
         assert!(
             matches!(
                 record.new,
-                Err(FormationFailure::Unsupported {
-                    limit: Limit::EqualityParts,
+                Err(FormationFailure::Refused {
+                    reason: Refusal::NotAnEqualityType,
                     ..
                 })
             ),
@@ -597,6 +599,47 @@ fn a_type_that_holds_itself_stops_at_the_equality_limit() {
             record.new
         );
     }
+}
+
+/// [REL-2, MSR-6] a const generic is a constant, so `n * x` is a product a
+/// relation admits. At an instance that fixes `n` it forms scaled by that
+/// value: `3 * x <= 100` is `x <= 33`. At the symbolic instance no integer
+/// coefficient states `n`, so it stops at a compiler limit there, and no
+/// instance refuses it.
+#[test]
+fn a_product_with_a_const_generic_factor_forms_or_stops_at_a_limit() {
+    let (records, outcome) = records(
+        "fn scaled<const n: u64>(x: u64) -> result: u64 pure contract {\n  requires n * x <= 100_u64;\n} {\n  return x;\n}\n\nfn three() -> result: u64 pure {\n  let made = scaled::<3>(x: 5_u64);\n  return made;\n}\n",
+    );
+    let formed = records
+        .iter()
+        .filter(|record| record.spelling.contains("n * x <= 100_u64"))
+        .map(|record| &record.new)
+        .collect::<Vec<_>>();
+    let concrete = formed.iter().any(|new| {
+        matches!(
+            new,
+            Ok(Formed::Plain(Relation::Atom(Atom::Compare(atom))))
+                if atom.constant() == -33
+                    && matches!(atom.terms(), [(read, 1)] if read.root == Root::Parameter(0))
+        )
+    });
+    let symbolic = formed.iter().any(|new| {
+        matches!(
+            new,
+            Err(FormationFailure::Unsupported {
+                limit: Limit::SymbolicFactor,
+                ..
+            })
+        )
+    });
+    let refused = formed
+        .iter()
+        .any(|new| matches!(new, Err(FormationFailure::Refused { .. })));
+    assert!(
+        concrete && symbolic && !refused,
+        "the instance at n = 3 forms x - 33 <= 0 and the symbolic instance stops at the limit: {formed:?}; the check: {outcome}"
+    );
 }
 
 /// [REL-1] a generic function's relation at an instance whose const

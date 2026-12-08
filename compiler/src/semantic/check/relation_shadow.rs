@@ -1078,6 +1078,12 @@ impl Env for Environment<'_, '_> {
             CheckedType::Integer(_) | CheckedType::GenericInt(_) => Parts::Integer,
             // [REL-3] a value of a type parameter is taken as an integer.
             CheckedType::Generic(_) => Parts::Integer,
+            // [OP-16] the draft's table decides whether a type is an equality
+            // type: `Box<T>` is none whatever `T` is, and neither is a type
+            // whose declaration removes a capability. Where the table cannot
+            // read a part, a type parameter's or a symbolic constant's, the
+            // parts below decide at this instance.
+            _ if self.types.draft_equality_type(ty) == Some(false) => Parts::Opaque,
             CheckedType::Unit => Parts::Struct(Vec::new()),
             // [PRE-1] Bool is True first, False second.
             CheckedType::Bool => Parts::Enum(vec![(0, Vec::new()), (1, Vec::new())]),
