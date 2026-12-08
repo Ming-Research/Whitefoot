@@ -17,3 +17,4 @@ import Fixtures.GraphReader
 import Fixtures.Modules
 import Fixtures.ModuleLocality
 import Fixtures.Probes
+import Fixtures.RelationCounterexamples
