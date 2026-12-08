@@ -476,13 +476,17 @@ default is on job seconds as well: 1083 s and 1172 s are within it.
 
 The base of probe 1, 274a69fb2, was committed at 21:01:35 UTC and the request began
 at 21:04:55; the base of the final `firn-build` run, 2e83503dc, was committed at
-22:32:59 UTC and its run began at 22:40:27. A compiler is kept under a key that holds
-its commit (`measure_tree_key` in `.github/measure-build-cache.sh`), so a base this
-new has not been built before the request that first names it unless another
-request on the NUC built it in between; the prepare seconds agree: 309 s for the
-final `firn-build` run against 128 s with everything kept (probe 2) leave 181 s for
-two compiler builds, about 90 s each (inferred). The final `firn-bytes` run's base
-2e83503dc was the one the final `firn-build` run had built, so it built the
+22:32:59 UTC and its run began at 22:40:27. A compiler is kept under a key that
+holds its commit (`measure_tree_key` in `.github/measure-build-cache.sh`). The
+engine's records of NUC holds (`machine_holds`, read on 2026-12-07) show no hold from
+19:00 UTC on before probe 1's at 21:04:47, and between the commit of 2e83503dc and
+the final `firn-build` run's hold at 22:40:17 only work 479's `compute-regression`
+(22:33:07 to 22:40:05), whose commit is 79fd8c2b3 by the plan's reading of the
+engine's records (not read again here) and does not contain 2e83503dc
+(`git merge-base --is-ancestor`), so no earlier request built either base's
+compiler. The prepare seconds agree: 309 s for the final `firn-build` run against
+128 s with everything kept (probe 2) leave 181 s for two compiler builds, about 90 s
+each (inferred). The final `firn-bytes` run's base, 2e83503dc, was the one the final `firn-build` run had built, so it built the
 candidate's compiler only. A request after main moves builds the base's compiler
 too, about 90 s more (inferred), so the default of `firn-bytes` would then take
 about 1262 s, 21 minutes, and the 30 minutes would still be 1.4 times that.
