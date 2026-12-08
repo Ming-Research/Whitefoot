@@ -14,13 +14,14 @@ own.
 namespace Overlay
 
 /-- One case of the table: its id, its source relative to the repository, the
-kind its expectation names, whether it still owes a ledger entry, and for
-each rejection its expectation names the ids that rejection's rule may
-become. -/
+kind its expectation names, the exit status a run case's expectation names,
+whether it still owes a ledger entry, and for each rejection its expectation
+names the ids that rejection's rule may become. -/
 structure Case where
   id : String
   source : String
   kind : String
+  exit : Option Int := none
   owed : Bool
   rejections : List (List String)
 
@@ -29,13 +30,15 @@ def parseLine (line : String) : Except String Case := do
   let j ← Lean.Json.parse line
   let id ← j.getObjValAs? String "id"
   let source ← j.getObjValAs? String "source"
-  let kind := ((j.getObjVal? "expect").toOption.bind fun e => (e.getObjValAs? String "kind").toOption).getD ""
+  let expect := (j.getObjVal? "expect").toOption
+  let kind := (expect.bind fun e => (e.getObjValAs? String "kind").toOption).getD ""
+  let exit := expect.bind fun e => (e.getObjValAs? Int "exit").toOption
   let owed ← j.getObjValAs? Bool "owed"
   let named ← j.getObjValAs? (Array Lean.Json) "rejections"
   let rejections ← named.toList.mapM fun r => do
     let rules ← r.getObjValAs? (Array String) "rules"
     pure rules.toList
-  pure { id, source, kind, owed, rejections }
+  pure { id, source, kind, exit, owed, rejections }
 
 /-- The table's cases, or the first line that is not one. -/
 def parse (text : String) : Except String (List Case) :=
