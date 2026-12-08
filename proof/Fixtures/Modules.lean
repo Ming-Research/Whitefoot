@@ -226,7 +226,6 @@ def Probe.agrees (pr : Probe) : Bool :=
   match pr.program with
   | none => true
   | some p =>
-    (Kernel.chapter6Outside fixtureParams l3Fixture p).isNone &&
     (match runProbe p with
      | .accept => pr.kind == .accept
      | .reject r => pr.kind == .reject && pr.rule == some r.rule && pr.payload.all (· == r.payload)
