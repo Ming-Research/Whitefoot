@@ -89,9 +89,6 @@ def LawfulSubscripts {Ty : Type} (tc : TypeCells Ty) : Prop :=
 section
 variable {Ty : Type} [DecidableEq Ty]
 
-/-- The place a place's first `n` steps select. -/
-def RPlace.upTo (p : RPlace Ty) (n : Nat) : RPlace Ty := { p with steps := p.steps.take n }
-
 /-- Whether the state proves every subscript of a place below its base's
 `len` and every range step's end at most it, which [OP-4] and [REF-4] owe
 where the place is accessed or a reference to it formed, and the place has no
@@ -99,8 +96,8 @@ segment step, whose extent no cell bounds. -/
 def boundedIn (pr : Query Ty → Bool) (p : RPlace Ty) : Bool :=
   (List.range p.steps.length).all fun n =>
     match p.steps[n]? with
-    | some (.index _ i) => pr (.ltLen i (p.upTo n))
-    | some (.range _ _ hi) => pr (.leLen hi (p.upTo n))
+    | some (.index _ i) => pr (.ltLen i (p.take n))
+    | some (.range _ _ hi) => pr (.leLen hi (p.take n))
     | some (.segment ..) => false
     | _ => true
 
@@ -123,7 +120,7 @@ def shapedAlong (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId)
   (List.range p.steps.length).all fun n =>
     match p.steps[n]? with
     | some (.index t _) | some (.range t _ _) | some (.page t _) | some (.part t _) | some (.segAll t) =>
-      shapedAt tc val st act t (p.upTo n)
+      shapedAt tc val st act t (p.take n)
     | _ => true
 
 end

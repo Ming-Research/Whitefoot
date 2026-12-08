@@ -7,13 +7,16 @@ Each section builds an accepted program and code that departs from the
 lowering of `Lowering.lean` at one point (`Lowered.patch`), or a store the
 lowering reaches, in which every hypothesis of one statement of
 `Whitefoot/OwnStatements.lean`, as part L4 first wrote it, held at one step
-and its conclusion did not. The `#guard`s check the decidable hypotheses: the
-program is accepted, formed and keeps its consumed arguments apart, and the
-step makes its node's accesses and control (`judgedAt`'s first part, the two
-clauses `stepRealizes` first had); a comment gives each remaining hypothesis
-and why it holds. Each section then checks that the statement as corrected
-excludes the instance: `stepRealizes` refuses the step, or a premise the
-statement now takes is false of it.
+and its conclusion did not. The `#guard`s check the decidable hypotheses and
+the failing conclusion: the program is accepted, formed and keeps its
+consumed arguments apart, and a comment gives each remaining hypothesis and
+why it holds. Each section then checks that the statement as corrected
+excludes the instance. Where the correction is a clause of `stepRealizes`,
+the instance's step is the first that does not realize its node, and it makes
+its node's accesses and control (`stepActs`, the two clauses `stepRealizes`
+first had), so it is the clauses on what the step leaves (`stepLeaves`) that
+refuse it: the run's finding says so (`firstUnrealized`). Elsewhere a premise
+the statement now takes is false of the instance.
 `research/investigations/spec-redesign/LEAN-L4.md` names each correction and
 the commit at which every instance was checked against the statements as
 first written.
@@ -33,15 +36,6 @@ def premisesHold (L : Lowered) : Bool :=
 /-- Whether every step a run took, up to its end, realized its node. -/
 def realizedThroughout (r : Report) : Bool := (r.of "realizes").isEmpty
 
-/-- The root strand and its running frame. -/
-def rootFrame (m : Machine Pt) : Option (Strand Pt × Frame Pt) :=
-  match m.strands with
-  | st :: _ =>
-    match st.frames with
-    | f :: _ => some (st, f)
-    | [] => none
-  | [] => none
-
 /-- The machine at the first step at point `pt`, and what that step gives. -/
 def stepAt (L : Lowered) (pt : Pt) : Option (Machine Pt × Frame Pt × RowResult Pt) :=
   let m := (checkRunUntil L (· == pt)).machine
@@ -54,23 +48,6 @@ def endsWithRef (L : Lowered) : Bool :=
   match (checkRun L).machine.ended with
   | some (.ref _) => true
   | _ => false
-
-/-- At the first step at point `pt`, whether the step makes its node's
-accesses and control (`accessesMatch` and `controlMatches`, what
-`stepRealizes` first checked), and whether it realizes its node
-(`stepRealizes`). -/
-def judgedAt (L : Lowered) (pt : Pt) : Option (Bool × Bool) :=
-  match stepAt L pt, L.prog[pt.1]? with
-  | some (m, f, res), some b =>
-    match ((analyzeBody cells (L.pr pt.1) b).pass.ins[pt.2]?).bind id, b.nodes[pt.2]?, res with
-    | some st0, some node, .ok store evs ctl =>
-      let c : Ctx T := { tc := cells, pr := L.pr pt.1, body := b, node := pt.2, counted := countedAt b pt.2 }
-      let v := valOf [] f.act
-      some (accessesMatch cells v m.store f.act (RowEvent.accesses evs) (nodeAccesses c st0 node.evs) &&
-          controlMatches c pt.1 L.prog (fun p => some p) v st0 node.evs store f.act ctl,
-        stepRealizes cells v L.prog (fun p => some p) L.pr pt.1 pt.2 m.store f.act res)
-    | _, _, _ => none
-  | _, _ => none
 
 /-- The first node at which a run's step does not realize its node. -/
 def firstUnrealized (L : Lowered) : Option String := ((checkRun L).of "realizes").head?
@@ -118,8 +95,7 @@ def resolvesOutside (L : Lowered) (pt : Pt) (p : RPlace T) : Bool :=
   | _, _ => false
 
 #guard premisesHold wrongRef
-#guard judgedAt wrongRef (0, 2) == some (true, false)
-#guard firstUnrealized wrongRef == some "function 0 node 2"
+#guard firstUnrealized wrongRef == some "function 0 node 2: what it leaves"
 #guard !((checkRun wrongRef).of "ValidReferenceExists").isEmpty
 #guard !((checkRun wrongRef).of "StaticValidityIsRefValid").isEmpty
 #guard resolvesOutside wrongRef (0, 3) (via "r")
@@ -156,8 +132,7 @@ def rangeLenAfter (L : Lowered) (pt : Pt) (r : String) : Option Nat :=
   | _ => none
 
 #guard premisesHold shortRange
-#guard judgedAt shortRange (0, 1) == some (true, false)
-#guard firstUnrealized shortRange == some "function 0 node 1"
+#guard firstUnrealized shortRange == some "function 0 node 1: what it leaves"
 #guard rangeLenAfter shortRange (0, 1) "view" == some 1
 
 /-! ## A reference that leaves its function
@@ -195,8 +170,7 @@ def escapeThroughParam : Lowered :=
       if p == Place.binding ([], 0) "x" then .ref (Place.binding ([], 1) "r") else v) id)] }
 
 #guard premisesHold escapeThroughParam
-#guard judgedAt escapeThroughParam (1, 0) == some (true, false)
-#guard firstUnrealized escapeThroughParam == some "function 1 node 0"
+#guard firstUnrealized escapeThroughParam == some "function 1 node 0: what it leaves"
 #guard endsWithRef escapeThroughParam
 
 /-! ## An entry that takes a parameter
@@ -248,8 +222,7 @@ def unitStruct : Lowered :=
       | v => v) id)] }
 
 #guard premisesHold unitStruct
-#guard judgedAt unitStruct (0, 0) == some (true, false)
-#guard firstUnrealized unitStruct == some "function 0 node 0"
+#guard firstUnrealized unitStruct == some "function 0 node 0: what it leaves"
 #guard !((checkRun unitStruct).of "ValidReferenceExists").isEmpty
 
 /-- `o: Outer` initialized, then `i = move o.0`, which releases `o.1` and
@@ -275,8 +248,7 @@ def releasesEmptyPlace (L : Lowered) (pt : Pt) : Bool :=
   | _ => false
 
 #guard premisesHold missingField
-#guard judgedAt missingField (0, 0) == some (true, false)
-#guard firstUnrealized missingField == some "function 0 node 0"
+#guard firstUnrealized missingField == some "function 0 node 0: what it leaves"
 #guard releasesEmptyPlace missingField (0, 1)
 
 /-- `s` initialized, then `x = s[i]` with `i < s.len` stated. -/
@@ -301,13 +273,11 @@ def holeBelowLen : Owned := storage 2 2 0 [some (u 1), none]
 def lenPastCap : Owned := storage 5 2 0 [some (u 1), some (u 2)]
 
 #guard premisesHold (windowRead holeBelowLen 1)
-#guard judgedAt (windowRead holeBelowLen 1) (0, 0) == some (true, false)
-#guard firstUnrealized (windowRead holeBelowLen 1) == some "function 0 node 0"
+#guard firstUnrealized (windowRead holeBelowLen 1) == some "function 0 node 0: what it leaves"
 #guard !((checkRun (windowRead holeBelowLen 1)).of "NoHoleObserved").isEmpty
 #guard !windowShaped cells "Slots<u64>" lenPastCap
 #guard premisesHold (windowRead lenPastCap 3)
-#guard judgedAt (windowRead lenPastCap 3) (0, 0) == some (true, false)
-#guard firstUnrealized (windowRead lenPastCap 3) == some "function 0 node 0"
+#guard firstUnrealized (windowRead lenPastCap 3) == some "function 0 node 0: what it leaves"
 #guard !((checkRun (windowRead lenPastCap 3)).of "NoHoleObserved").isEmpty
 
 /-! ## Two subscripts of a ring proved apart that select one slot
@@ -438,5 +408,48 @@ def keptWalk : Option (Owned → List ObjId) :=
 #guard (keptWalk.map fun w => (w ringOne).isEmpty) == some true
 #guard (releaseWalk cells "Ring<Shared>" ringOne).length == 1
 #guard (keptWalk.map fun w => w ringOne != releaseWalk cells "Ring<Shared>" ringOne) == some true
+
+/-! ## A frame of a run that has ended
+
+`ConsumedNotReused`. The entry returns `move t`, which consumes `t`. The
+return of the root context's last activation ends the execution and leaves
+the strand as it was, its frame at the return's node, where the judgment
+holds `t` live on entry. At the machine the run ends with, the frame's row,
+which would consume `t` again, is not defined, so the step realizes its node,
+and `t` holds no value. A running frame is now one of an execution that has
+not ended (`RunningFrame`), which this machine's has. -/
+
+/-- `main` initializes `t: Token` and returns `move t`. -/
+def returnsMoved : Lowered :=
+  { prog := [{
+      locals := [("t", "Token", .own)],
+      nodes := [
+        nd [.init "t" (.agg false 0 [lit (u 7)])] [1],
+        nd [.ret (some (.leaf (mv (B "t")))) none] []] }] }
+
+/-- At the machine the run ends with, whether its root frame is at `pt`,
+about to take a row step that realizes its node, where the judgment holds
+`x` live on entry and the store holds no value at `x`. -/
+def liveButEmptyAtEnd (L : Lowered) (pt : Pt) (x : String) : Bool :=
+  let m := (checkRun L).machine
+  match rootFrame m, L.prog[pt.1]? with
+  | some (st, f), some b =>
+    f.point == pt && st.pending.isEmpty &&
+      (match st.mode with
+       | .run => true
+       | _ => false) &&
+      stepRealizes cells (valOf [] f.act) L.prog (fun p => some p) L.pr pt.1 pt.2 m.store f.act
+        (execRow st.reach (L.rowAt pt f.act) m.store []) &&
+      (match ((analyzeBody cells (L.pr pt.1) b).pass.ins[pt.2]?).bind id with
+       | some a => a.live.contains x
+       | none => false) &&
+      !m.store.holds (Place.binding f.act x)
+  | _, _ => false
+
+#guard premisesHold returnsMoved
+#guard realizedThroughout (checkRun returnsMoved)
+#guard (checkRun returnsMoved).exit == some 7
+#guard liveButEmptyAtEnd returnsMoved (0, 1) "t"
+#guard (checkRun returnsMoved).machine.ended.isSome
 
 end OwnCounter

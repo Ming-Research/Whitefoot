@@ -597,31 +597,50 @@ def fitsAfter (c : Ctx Ty) (store : Store) (act : ActId) (st0 : AState Ty) (evs 
           | none => true)
        | none => true))
 
-/-- Whether one step of a frame at node `j` of function `fn` realizes the
-node: its row's accesses and its control are the node's, the references it
+/-- The context, the analysis's state on entry and the node that a step of
+a frame at node `j` of function `fn` is judged against. -/
+def nodeAt? (tc : TypeCells Ty) (prog : Program Ty) (pr : Nat → Nat → Query Ty → Bool) (fn j : Nat) :
+    Option (Ctx Ty × AState Ty × Node Ty) :=
+  match prog[fn]? with
+  | none => none
+  | some b =>
+    match ((analyzeBody tc (pr fn) b).pass.ins[j]?).bind id, b.nodes[j]? with
+    | some st0, some node => some ({ tc, pr := pr fn, body := b, node := j, counted := countedAt b j }, st0, node)
+    | _, _ => none
+
+/-- Whether a step's own actions are its node's: its row's accesses and its
+control, judged against the state `st0` on entry to the node. -/
+def stepActs {P : Type} (c : Ctx Ty) (fn : Nat) (prog : Program Ty) (nodeOf : P → Option (Nat × Nat))
+    (val : Valuation) (st : Store) (act : ActId) (st0 : AState Ty) (node : Node Ty) (store : Store)
+    (evs : List RowEvent) (ctl : Control P) : Bool :=
+  accessesMatch c.tc val st act (RowEvent.accesses evs) (nodeAccesses c st0 node.evs) &&
+    controlMatches c fn prog nodeOf val st0 node.evs store act ctl
+
+/-- Whether what a step leaves is what its node gives: the references it
 writes and passes are those the node forms (`refBindsMatch`,
 `callArgsMatch`), and the values it leaves are of their types' shapes
-(`fitsAfter`). A step that is not defined makes no access; the statements say
-when that cannot happen. -/
+(`fitsAfter`), judged against the state after the node's events. -/
+def stepLeaves {P : Type} (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (st0 : AState Ty)
+    (node : Node Ty) (store : Store) (evs : List RowEvent) (ctl : Control P) : Bool :=
+  refBindsMatch c val st act st0 node.evs evs &&
+    callArgsMatch c val st act st0 node.evs ctl &&
+    fitsAfter c store act st0 node.evs
+
+/-- Whether one step of a frame at node `j` of function `fn` realizes the
+node: its own actions are the node's (`stepActs`), and what it leaves is
+what the node gives (`stepLeaves`). A step that is not defined makes no
+access; the statements say when that cannot happen. -/
 def stepRealizes {P : Type} (tc : TypeCells Ty) (val : Valuation) (prog : Program Ty)
     (nodeOf : P → Option (Nat × Nat)) (pr : Nat → Nat → Query Ty → Bool) (fn j : Nat) (st : Store)
     (act : ActId) (res : RowResult P) : Bool :=
-  match prog[fn]? with
+  match nodeAt? tc prog pr fn j with
   | none => false
-  | some b =>
-    let an := analyzeBody tc (pr fn) b
-    match (an.pass.ins[j]?).bind id, b.nodes[j]? with
-    | some st0, some node =>
-      let c : Ctx Ty := { tc, pr := pr fn, body := b, node := j, counted := countedAt b j }
-      match res with
-      | .ok store evs ctl =>
-        accessesMatch tc val st act (RowEvent.accesses evs) (nodeAccesses c st0 node.evs) &&
-          controlMatches c fn prog nodeOf val st0 node.evs store act ctl &&
-          refBindsMatch c val st act st0 node.evs evs &&
-          callArgsMatch c val st act st0 node.evs ctl &&
-          fitsAfter c store act st0 node.evs
-      | .stuck _ => true
-    | _, _ => false
+  | some (c, st0, node) =>
+    match res with
+    | .ok store evs ctl =>
+      stepActs c fn prog nodeOf val st act st0 node store evs ctl &&
+        stepLeaves c val st act st0 node store evs ctl
+    | .stuck _ => true
 
 /-- A frame of a strand runs a row at a point of the program. -/
 def RunningFrame {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) (s : StrandId)

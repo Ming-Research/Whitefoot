@@ -536,6 +536,39 @@ def selfTransfer : Case where
         nd [.scopeExit [["more", "left", "right"]]] [8],
         nd [.ret (some (.leaf (bare (B "high")))) none] []] }] }
 
+/-- The guaranteed self transfer of `sum`, whose reference parameter `bytes`
+is a range: the transfer passes a reference on as the same parameter
+[FN-10, REF-1]. The case's other functions are left out, its count is the
+Bool `more`, so the transfer runs once, the transfer passes `bytes` itself
+in place of the range `rest` the case forms over it, and the last call reads
+the first element in place of the sum. -/
+def selfTransferRange : Case where
+  id := some "fn10-pos-self-transfer"
+  kind := "accept"
+  oldRules := ["FN-10", "FN-6", "STOR-3", "REF-1"]
+  modelRule := none
+  low := {
+    prog := [{
+        locals := [("bytes", "Array<u8>", .own), ("total", "u8", .own)],
+        nodes := [
+          nd [.init "bytes" (.leaf (lit (full [.int 8 false 3, .int 8 false 3, .int 8 false 3,
+            .int 8 false 3])))] [1],
+          nd [.call 1 [.own (lit (bool true)), .ref (at_ "bytes" [.range "Array<u8>" 0 4])] [] (some "total")
+            false] [2],
+          nd [.scopeExit [["bytes", "total"]]] [3],
+          nd [retStatus 0] []] },
+      { params := [("more", "bool", .own), ("bytes", "Range<u8>", .ref)],
+        locals := [("first", "u8", .own)],
+        nodes := [
+          nd [.branch (B "more")] [1, 3],
+          nd [.call 1 [.own (lit (bool false)), .ref (via "bytes")] [] none true,
+            .scopeExit [["more", "bytes"]]] [2],
+          nd [.transfer 1 2] [],
+          nd [.init "first" (.leaf (bare (via "bytes" [.index "Range<u8>" 0])))] [4],
+          nd [.scopeExit [["more", "bytes"]]] [5],
+          nd [.ret (some (.leaf (bare (B "first")))) none] []] }],
+    facts := [(0, .le 0 4), (0, .leLen 4 (B "bytes"))] }
+
 /-! ## Probes -/
 
 /-- SKELETON's F5, second half: a write of a proper prefix `s.a` of a
@@ -723,7 +756,7 @@ def cases : List Case :=
   [viewMove, moveOfCopy, useAfterRelease, carriedOwner, branchesDisagree, releaseLinear, partiallyConsumed,
    slotMove, overwriteLinear, refToRef, useAfterMove, dangle, pagedRangeBound,
    releaseBox, affineCall, revives, loopRestores, setReleasesOld, fieldMove, contentWrite, arrayView,
-   twoReads, indexResult, disjointFields, disjointIndexWrite, selfTransfer,
+   twoReads, indexResult, disjointFields, disjointIndexWrite, selfTransfer, selfTransferRange,
    prefixWrite, ringRelease false, ringRelease true, liveSlot, holeRead, duplicatedHandle,
    loopEntryDisagrees, rangeArgUnproved, updateRuns, updateConsumesArg, updateCopy]
 
@@ -844,7 +877,8 @@ def acceptedRuns : List (String × Case × Option Nat) :=
    ("fieldMove", fieldMove, some 42), ("contentWrite", contentWrite, some 0), ("arrayView", arrayView, some 0),
    ("twoReads", twoReads, some 14), ("indexResult", indexResult, some 0), ("liveSlot", liveSlot, some 0),
    ("ringRelease false", ringRelease false, some 0), ("ringRelease true", ringRelease true, some 0),
-   ("selfTransfer", selfTransfer, some 0), ("disjointFields", disjointFields, none),
+   ("selfTransfer", selfTransfer, some 0), ("selfTransferRange", selfTransferRange, some 0),
+   ("disjointFields", disjointFields, none),
    ("disjointIndexWrite", disjointIndexWrite, some 0), ("updateRuns", updateRuns, some 0),
    ("updateCopy", updateCopy, some 0)]
 
@@ -863,15 +897,33 @@ def rejectedAt (c : Case) (pt : Pt) : Bool :=
   | some b => (analyzeBody cells (c.low.pr pt.1) b).rejections.any (·.node == pt.2)
   | none => false
 
+/-- The root strand and its running frame. -/
+def rootFrame (m : Machine Pt) : Option (Strand Pt × Frame Pt) :=
+  match m.strands with
+  | st :: _ =>
+    match st.frames with
+    | f :: _ => some (st, f)
+    | [] => none
+  | [] => none
+
 /-- The rejected cases whose lowered code does not realize their nodes at a
-step it takes up to the first step at a node the model rejects. Past that
-step the analysis state describes no execution: a rejected program has none,
-and the analysis goes on only to report further rejections, leaving a
-rejected formation's reference unbound, for one. -/
+step it takes up to the first step at a node the model rejects, that step
+judged by its own actions, its accesses and its control (`stepActs`). Past
+that step the analysis state describes no execution: a rejected program has
+none, and the analysis goes on only to report further rejections, leaving a
+rejected formation's reference unbound, for one. The clauses on what a step
+leaves (`stepLeaves`) read the state after the rejected event, and the step
+does what the rejection refuses: it consumes a binding the state still holds
+live, leaves a window with a vacant slot below its length, or binds a
+reference the state never bound. -/
 def unrealized : List String :=
   labeled.filterMap fun (n, c) =>
     if c.kind == "accept" then none else
-    let bad := ((checkRunUntil c.low (rejectedAt c)).findings.filter (·.1 == "realizes")).map (·.2)
+    let r := checkRunUntil c.low (rejectedAt c)
+    let leavesAtStop : Option String :=
+      (rootFrame r.machine).bind fun (_, f) =>
+        if rejectedAt c f.point then some s!"function {f.point.1} node {f.point.2}: what it leaves" else none
+    let bad := (r.of "realizes").filter fun x => some x != leavesAtStop
     if bad.isEmpty then none else some s!"{n}: {bad.take 3}"
 
 #eval expectNone "rejected cases whose lowering does not realize them" unrealized

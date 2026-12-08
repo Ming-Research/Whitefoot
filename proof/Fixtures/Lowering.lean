@@ -492,8 +492,9 @@ def lostOwners (act : ActId) (here : String) : RowResult Pt → List Finding
       | _ => none
   | _ => []
 
-/-- The checks at a frame about to take a step: that it realizes its node,
-and the conclusions of `ConsumedNotReused`, `ValidReferenceExists`,
+/-- The checks at a frame about to take a step: that it realizes its node
+(a step that makes its node's accesses and control and does not realize it
+is reported with what it leaves), and the conclusions of `ConsumedNotReused`, `ValidReferenceExists`,
 `StaticValidityIsRefValid`, `NoHoleObserved` and the owners
 `ReleasedExactlyOnce` says no step loses there. -/
 def frameChecks (L : Lowered) (vals : Vals) (m : Machine Pt) (st : Strand Pt) (f : Frame Pt) : List Finding :=
@@ -505,7 +506,14 @@ def frameChecks (L : Lowered) (vals : Vals) (m : Machine Pt) (st : Strand Pt) (f
     let res := execRow st.reach (L.rowAt (fn, j) f.act) m.store []
     let realized := stepRealizes cells (valOf vals f.act) L.prog (fun p => some p) L.pr fn j m.store f.act res
     let here := s!"function {fn} node {j}"
-    let r1 : List Finding := (if realized then [] else [("realizes", here)]) ++ lostOwners f.act here res
+    let acts : Bool :=
+      match nodeAt? cells L.prog L.pr fn j, res with
+      | some (c, st0, node), .ok store evs ctl =>
+        stepActs c fn L.prog (fun p => some p) (valOf vals f.act) m.store f.act st0 node store evs ctl
+      | _, _ => false
+    let r1 : List Finding :=
+      (if realized then [] else [("realizes", if acts then s!"{here}: what it leaves" else here)]) ++
+        lostOwners f.act here res
     match (an.pass.ins[j]?).bind id with
     | none => r1
     | some a =>
