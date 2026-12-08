@@ -420,9 +420,27 @@ STATE-1 hold. -/
 def Covers (σ : StateSetting) (st : State σ) (a : Arrival σ) : Prop :=
   ∃ v, CoversUnder σ st a v
 
-/-- Whether two machine values are the same. -/
+mutual
+/-- Whether two machine values are one value: of one width and signedness
+for an integer, the place holding exactly what the state gives it. -/
+def Owned.identical : Owned → Owned → Bool
+  | .int b s x, .int b' s' y => b == b' && s == s' && x == y
+  | .unit, .unit => true
+  | .handle o, .handle o' => o == o'
+  | .agg h t ps, .agg h' t' ps' => h == h' && t == t' && Parts.identical ps ps'
+  | _, _ => false
+
+/-- Whether two aggregates' parts are one. -/
+def Parts.identical : Parts → Parts → Bool
+  | .nil, .nil => true
+  | .vacant r, .vacant r' => Parts.identical r r'
+  | .full v r, .full v' r' => Owned.identical v v' && Parts.identical r r'
+  | _, _ => false
+end
+
+/-- Whether two machine values are one. -/
 def Held.same : Held → Held → Bool
-  | .owned a, .owned b => a.same b
+  | .owned a, .owned b => a.identical b
   | .ref p, .ref q => p == q
   | _, _ => false
 
