@@ -124,8 +124,12 @@ pub(crate) struct Layout {
     /// Each permitted loop of this body, outside its chunks, that today's
     /// lowering declines to split, with what its ledger says of it, in
     /// statement order.
-    pub(crate) declined: Vec<(NodePath, String)>,
+    pub(crate) declined: Vec<Decline>,
 }
+
+/// A permitted loop today's lowering declines to split: its statement and
+/// what its ledger line says of it.
+pub(crate) type Decline = (NodePath, String);
 
 /// The records today's lowering numbers for one borrow of the entries a key
 /// set names in a held map [SHARE-2], and the entries' type.
@@ -310,7 +314,7 @@ pub(crate) fn expand(
 
 /// Files the declined loop `decline` with the body that lowers it: the
 /// innermost chunk whose loop holds it, or `layout`'s own body.
-fn file_decline(layout: &mut Layout, decline: (NodePath, String)) {
+fn file_decline(layout: &mut Layout, decline: Decline) {
     let holder = layout
         .chunks
         .iter()

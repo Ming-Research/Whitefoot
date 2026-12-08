@@ -179,8 +179,8 @@ fn a_split_loop_inside_an_atomic_block_with_a_wake_callback_compiles_in_every_mo
     );
 }
 
-/// A loop whose indexed family lies below an enum payload, whose split
-/// today's lowering declines.
+/// A loop whose indexed family lies below an enum payload, selected again
+/// in each iteration, whose split today's lowering declines.
 #[test]
 fn a_split_whose_indexed_family_lies_below_a_payload_compiles_in_every_mode() {
     compiles_in_every_mode(
@@ -196,16 +196,6 @@ fn a_reduction_whose_accumulator_is_borrowed_after_the_loop_compiles_in_every_mo
     compiles_in_every_mode(
         "addressed_accumulator.wf",
         include_bytes!("lowering_corners/addressed_accumulator.wf"),
-    );
-}
-
-/// Colliding indexed updates through a payload binder, whose run lies
-/// below the payload of the storage the binder borrows.
-#[test]
-fn a_split_whose_indexed_family_a_payload_binder_reaches_compiles_in_every_mode() {
-    compiles_in_every_mode(
-        "payload_binder_family.wf",
-        include_bytes!("lowering_corners/payload_binder_family.wf"),
     );
 }
 

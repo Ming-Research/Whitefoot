@@ -9,7 +9,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::{CountedLoop, Layout, Regions, RewriteFailure, intern, whole_place};
+use super::{CountedLoop, Decline, Layout, Regions, RewriteFailure, intern, whole_place};
 use crate::lowering::builder::{accumulator_decline_detail, payload_family_decline_detail};
 use crate::semantic::model::IntegerType;
 use crate::semantic::{
@@ -300,7 +300,7 @@ pub(super) fn candidates<'p>(
     overlap: OverlapLowering,
     permissions: Option<&'p FunctionPermissions>,
     slots: &HashSet<BindingId>,
-) -> Result<(Vec<Candidate<'p>>, Vec<(NodePath, String)>), RewriteFailure> {
+) -> Result<(Vec<Candidate<'p>>, Vec<Decline>), RewriteFailure> {
     let mut candidates = Vec::new();
     let mut declined = Vec::new();
     if overlap != OverlapLowering::On {

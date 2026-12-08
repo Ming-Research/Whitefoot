@@ -19,7 +19,8 @@ use crate::lowering::builder::{
 use crate::semantic::model::IntegerType;
 use crate::semantic::{
     BindingId, CheckedExpression, CheckedFunction, CheckedMode, CheckedPlaceRoot,
-    CheckedStatement, CheckedTarget, CheckedTargetKind, CheckedType, CheckedValue,
+    CheckedResolvedPlace, CheckedStatement, CheckedTarget, CheckedTargetKind, CheckedType,
+    CheckedValue,
 };
 use crate::{
     IrAnalysisInstruction, IrAtomicGroup, IrAtomicStep, IrBlock, IrBlockId, IrConstant,
@@ -115,11 +116,12 @@ type KeySetBorrow = (NodePath, IrValueId, IrType, bool, IrRegionId);
 
 /// Every borrow of `function` whose last step selects a key set's entries
 /// and that `keep` keeps, by the statement that forms it, in source order;
-/// `keep` gives whether the borrow may write, from its origin, its place and
-/// whether the checked tree permits writes through it.
+/// `keep` gives whether the borrow may write, from its origin, the places a
+/// write through it may reach and whether the checked tree permits writes
+/// through it.
 fn key_set_borrows(
     function: &IrFunction,
-    keep: impl Fn(&IrOrigin, &IrPlace, Option<bool>) -> Result<Option<bool>, RewriteFailure>,
+    keep: impl Fn(&IrOrigin, &[CheckedResolvedPlace], Option<bool>) -> Result<Option<bool>, RewriteFailure>,
 ) -> Result<Vec<KeySetBorrow>, RewriteFailure> {
     let types = &function.analysis.types;
     let key_set = |value: IrValueId| {
@@ -135,6 +137,7 @@ fn key_set_borrows(
                 result,
                 place,
                 writable,
+                write_places,
                 ..
             }) = instruction
             else {
@@ -151,7 +154,7 @@ fn key_set_borrows(
             if !key_set(*offset) {
                 continue;
             }
-            let Some(write) = keep(origin, place, *writable)? else {
+            let Some(write) = keep(origin, write_places, *writable)? else {
                 continue;
             };
             let path = function
@@ -924,19 +927,30 @@ impl<'a> Expansion<'_, '_, 'a> {
 
     /// [SHARE-2] the records of each borrow in `statement`'s block of the
     /// entries a key set names in a map the statement holds whole, numbered
-    /// after the statement's own in source order ([`hold_entries`]).
+    /// after the statement's own in source order ([`hold_entries`]). The
+    /// borrow reaches the map through a target's binding or an alias of it
+    /// [REF-1]; as in today's lowering, it may write where the checked tree
+    /// permits writes and no place it may write is rooted at a target the
+    /// statement only reads.
     fn held_entries(&mut self, statement: &Statement<'_>) -> Result<(), RewriteFailure> {
         let region = statement.region;
-        let formed = key_set_borrows(self.function, |origin, place, writable| {
+        let formed = key_set_borrows(self.function, |origin, write_places, writable| {
             if !self.within(origin.statement, region) {
                 return Ok(None);
             }
-            let target = statement
-                .targets
-                .iter()
-                .find(|target| target.root == place.base)
-                .ok_or(RewriteFailure::Unsupported("the entries of a key set a map holds"))?;
-            Ok(Some(writable == Some(true) && !target.checked.reads))
+            let read_only = |root: BindingId| {
+                statement
+                    .targets
+                    .iter()
+                    .any(|target| target.checked.reads && target.checked.binding == root)
+            };
+            Ok(Some(
+                writable == Some(true)
+                    && write_places.iter().all(|place| match place.root {
+                        CheckedPlaceRoot::Binding(root) => !read_only(root),
+                        CheckedPlaceRoot::Constant(_) => true,
+                    }),
+            ))
         })?;
         for borrow in formed {
             self.hold_entries(borrow)?;

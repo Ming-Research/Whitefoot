@@ -4,15 +4,21 @@ enum Tally {
 }
 
 fn tally(counts: &Tally) -> result: u64 writes(counts) {
-  doc "Colliding indexed updates of an array below an enum payload, in a loop a --par lowering may split.";
+  doc "Colliding indexed updates of an array below an enum payload, the payload selected again in each iteration, in a loop a --par lowering may split.";
+  for (i in 0_u64..4_u64) {
+    match &counts^ {
+      Idle() => {
+      }
+      Counting(..) => {
+        set counts^.Counting.cells[0_u64] = counts^.Counting.cells[0_u64] +wrap 1_u64;
+      }
+    }
+  }
   match &counts^ {
     Idle() => {
       return 0_u64;
     }
     Counting(..) => {
-      for (i in 0_u64..4_u64) {
-        set counts^.Counting.cells[0_u64] = counts^.Counting.cells[0_u64] +wrap 1_u64;
-      }
       return counts^.Counting.cells[0_u64];
     }
   }
