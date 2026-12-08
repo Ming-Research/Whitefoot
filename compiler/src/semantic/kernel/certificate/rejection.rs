@@ -68,7 +68,7 @@ impl Rejection {
             }
         }
         for alternative in self.repair() {
-            lines.push(format!("repair: {}", certificate_repair(alternative)));
+            lines.push(format!("repair: {}", alternative.words()));
         }
         lines.join("\n")
     }
@@ -244,7 +244,7 @@ impl Rel6 {
             format!("disposition: {}", self.disposition.describe()),
         ];
         for alternative in &self.repair {
-            lines.push(format!("repair: {}", certificate_repair(alternative)));
+            lines.push(format!("repair: {}", alternative.words()));
         }
         lines.join("\n")
     }
@@ -290,6 +290,11 @@ pub(crate) enum Alternative {
 }
 
 impl Alternative {
+    /// The alternative's words, the compiler's [DIAG-5].
+    pub(crate) fn words(&self) -> String {
+        certificate_repair(self)
+    }
+
     /// The kind of an alternative, for the test that every kind is pinned.
     pub(crate) const fn kind(&self) -> &'static str {
         match self {

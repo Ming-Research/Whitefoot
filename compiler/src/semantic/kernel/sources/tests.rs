@@ -36,6 +36,7 @@ use crate::semantic::model::{BindingId, CheckedMeasure, CheckedType, FloatType, 
 use crate::semantic::obligations::ObligationSubject;
 use crate::semantic::tests::with_semantics;
 
+mod invariants;
 mod soundness;
 
 const MAIN: &str = "\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
