@@ -34,6 +34,10 @@ Part L9's proofs are split into pieces, each an item with its own file under `pr
 - rejected: an agent proposed three larger pieces: the theory step with solving and elimination, soundness with elaboration, decision and composition, and the outcome's order; the owner rejected it, because only three could be written at once and the theory piece, the longest, would set the time.
 - rejected: an agent proposed proving all of L9's statements in one item, one piece after another; the owner rejected it, because it is the slowest way and writes one piece at a time where six could be written at once.
 
+### decision l12-proofs-are-blocks-joined-by-their-statements
+Part L12's proofs are split into blocks, each an item with its own file under `proof/Whitefoot/ConcurrencyProof/`, and a block reads another's statement only as a premise of an implication.
+- rejected: an agent proposed seven larger blocks, the three frame blocks as one, the guards with holding, separation with race freedom, and the exchange with the simulation; the owner rejected it, because at most five could be written at once and the simulation block would likely be split again.
+
 ### decision draft-lines-before-a-rule-form-a-lead-block
 The draft's coverage list counts the lines under a heading before its first rule as a block of its own, except a chapter's or an appendix's opening ownership sentence.
 - rejected: an agent proposed cutting only appendix B's row of the type property table into a block of its own by its heading; the owner rejected it, because chapter 12's normative paragraph would stay in no block, and the next sentence written outside a rule would again go unseen.

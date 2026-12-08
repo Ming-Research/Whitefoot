@@ -75,6 +75,17 @@ def activationEnd (store : Store) (act : ActId) : List EvKind :=
   | [] => []
   | roots => [.scopeEnd roots]
 
+/-- The values of an activation's bindings that the program holds: every
+binding but the copies `copies`, those of the cells an overlapped member
+accumulates. A copy records the member's contributions for the join, for a
+mark whether the member marked the cell [WAIT-2]; the join reads it and
+drops it with the activation, so it is no value the member leaves behind. -/
+def Store.held (s : Store) (act : ActId) (copies : List Place) : List Held :=
+  s.roots.filterMap fun (r, h) =>
+    match r with
+    | .binding a _ => if a == act && !copies.any (·.root == r) then some h else none
+    | _ => none
+
 /-- The strand with its running frame at another point. -/
 def Strand.goto (st : Strand P) (next : P) : Strand P :=
   match st.frames with
@@ -219,7 +230,10 @@ Each place a control names is reached as the strand reaches it
 and a read-only statement's block writes its state through no step.
 
 A return that leaves behind a value whose release does work, in a binding of
-its activation or as a result no destination receives, is not defined. This
+its activation or as a result no destination receives, is not defined; a
+member's copy of a cell it accumulates is the machine's record of its
+contributions for the join [WAIT-2], not a value it leaves behind
+(`Store.held`). This
 is the model's choice until the construct table's return row [GRAM-13] gives
 a return's accesses and [STOR-3, LIV-1] the releases on its edge: a handle
 ends only when a close or a release consumes it [EXEC-2, EXEC-3], so a return
@@ -250,7 +264,7 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
     else if s.isEmpty && callers.isEmpty then
       .next (({ m with ended := some (result.getD (.owned .unit)) } : Machine P).emit s [.ended])
         (eff ++ [.host, .ending])
-    else if (m.store.activation f.act).any Held.releaseWork then
+    else if (m.store.held f.act (st.redirect.map (·.2))).any Held.releaseWork then
       .stop (.stuck "a return while a binding of the activation holds a value whose release does work")
     else if !received && (result.map Held.releaseWork).getD false then
       .stop (.stuck "a return of a value whose release does work to no destination")

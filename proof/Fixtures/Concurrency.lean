@@ -514,7 +514,7 @@ def accumulatorView : Member Path' :=
 #guard exitOf (run (accumulateInto fun a => [{ cell := v a "C", family := .op (u8 0) addCodes }]) takeAll) ==
   some 7
 -- With the code listing no cell, the members reach `C` itself and race when
--- taken: `SitesFaithful` (1) leaves this code out, its view accumulating a
+-- taken: `SitesFaithfulIn` (1) leaves this code out, its view accumulating a
 -- cell the code does not list.
 #guard !raceFree (accumulateInto fun _ => []) takeAll
 
@@ -540,7 +540,7 @@ def outcomeOne : Env := { inputs := { hostOutcome := fun _ _ => .owned (u8 1) } 
 
 -- In order the waiting call completes and the execution ends with 12; taken,
 -- the member stops at its waiting call [PAR-1]. A view that says the member
--- may wait is refused, so `SitesFaithful` (2) leaves out the view that says
+-- may wait is refused, so `SitesFaithfulIn` (2) leaves out the view that says
 -- it does not.
 #guard (finals waitingMember outcomeOne).map (·.ended) == [some (renderHeld (status 12))]
 #guard (finals waitingMember { outcomeOne with overlap := fun _ _ => true }).map (·.ended) == [none]
@@ -616,6 +616,16 @@ def apartB (m : Machine Pt) (x y : StrandId) : Bool :=
   (keys x).any fun k => (keys y).any fun k' =>
     k.taken && k'.taken && k.origin == k'.origin && k.site == k'.site && k.index != k'.index
 
+/-- Whether origin `x` executes for a member of a site `m` took and origin
+`y` outside it (`OutsideMember`). -/
+def outsideB (m : Machine Pt) (x y : StrandId) : Bool :=
+  m.members.any fun (z, k) => k.taken && z.isPrefixOf x && !z.isPrefixOf y && y != k.origin
+
+/-- Whether the places of origins `x` and `y` in an order may be exchanged
+(`Exchangeable`). -/
+def exchangeableB (m : Machine Pt) (x y : StrandId) : Bool :=
+  outsideB m x y || outsideB m y x
+
 /-- Whether two host events' accesses overlap with a write (`HostConflict`). -/
 def hostConflictB (a b : EvKind) : Bool :=
   a.hostAccesses.any fun x => b.hostAccesses.any fun y => x.overlaps y && (x.writes || y.writes)
@@ -629,7 +639,7 @@ def admitsB (m : Machine Pt) : Nat → List Event → List (StrandId × EvKind) 
       (List.range (h.length - 1)).any fun i =>
         match h[i]?, h[i + 1]? with
         | some a, some b =>
-          apartB m a.origin b.origin && !hostConflictB a.kind b.kind &&
+          exchangeableB m a.origin b.origin && !hostConflictB a.kind b.kind &&
             admitsB m fuel (h.take i ++ b :: a :: h.drop (i + 2)) target
         | _, _ => false
 
@@ -949,7 +959,7 @@ def spawnInMembers : Script := ⟨[
 -- In order the first member joins a context that waits for the second
 -- member's context, which never starts: the execution does not end. Taken,
 -- both contexts run and it ends. Each member starts and joins, a waiting step,
--- so `SitesFaithful` (2) asks views that may wait, which the judgment refuses.
+-- so `SitesFaithfulIn` (2) asks views that may wait, which the judgment refuses.
 #guard (finals spawnInMembers {}).map (·.ended) == [none]
 #guard exitOf (run spawnInMembers takeAll) == some 1
 #guard (pathJudges).runPermits [{ accesses := [] }, { accesses := [] }]

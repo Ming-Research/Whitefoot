@@ -1,0 +1,294 @@
+import Fixtures.Concurrency
+import Fixtures.Determinism
+
+/-!
+# The premises of part L12's statements, decided on the scripts
+
+`Whitefoot/Concurrency.lean` states each premise another part gives of the
+execution at hand: of its trace, or of a machine it passes through and the
+step it takes there. Each has a form here that decides it on one machine:
+`coveredInB` (`CoveredIn`), `sitesFaithfulAt` (`SitesFaithfulIn`),
+`rowsStayLocalAt` (`RowsStayLocalIn`), `handlesCountedAt` (`HandlesCountedIn`)
+and `cellsHoldAt`, the part of `CellsLawfulIn` that names no law. The laws of
+a row are shown by a theorem, `addCodesLawful`, for the fixtures' lawful row.
+
+The `#guard`s run each form on the accurate scripts of
+`Fixtures/Concurrency.lean` under the choice that overlaps nothing and the one
+that takes every site: a premise of the machine at hand on every final
+`explore` gives, a premise of the machines an execution left on every machine
+an execution passes through (`passed`), and `OrdersCover` under orders that
+name effects. A premise no accurate script meets, at a final or in the middle
+of an execution, fails the build. `ConcurrencyCounterexamples.lean` shows each
+form false on the instance it answers.
+-/
+
+namespace Probe.ConcurrencyPremises
+
+open Kernel Probe Probe.Concurrency
+
+/-! ## The forms -/
+
+/-- Every machine an execution under `env` passes through from `m` within
+`fuel` steps, one entry for each sequence of steps. -/
+def passed (c : Script) (env : Env) : Nat → Machine Pt → List (Machine Pt)
+  | 0, m => [m]
+  | n + 1, m =>
+    m :: (m.strands.filterMap fun st => stepBy c env m st.id).flatMap fun m' => passed c env n m'
+
+/-- The machines an execution of `c` under `env` passes through. -/
+def machinesOf (c : Script) (env : Env) (fuel : Nat := 40) : List (Machine Pt) :=
+  passed c env fuel (Machine.start c)
+
+/-- A script's sites as the judgment reads them: the view of each site, by
+the origin that reaches it and that origin's count of sites, and the one
+concrete place each place of a member's view stands for (`Denotes`). -/
+structure Sites where
+  view : StrandId → Nat → SiteView Path'
+  place : StrandId → Nat → Nat → Path' → Option Place
+
+/-- Whether `r` is storage member `y` owns (`OwnRoot`). -/
+def ownRootB (y : StrandId) : Root → Bool
+  | .binding (o, _) _ => y.isPrefixOf o
+  | .state (o, _) => y.isPrefixOf o
+  | .frozen (o, _) => y.isPrefixOf o
+  | .word (o, _) => y.isPrefixOf o
+  | .constant _ => false
+
+/-- `CoveredIn` decided over the events of one machine. -/
+def coveredInB (S : Sites) (m : Machine Pt) : Bool :=
+  m.trace.toList.all fun e =>
+    match e.kind with
+    | .access a =>
+      m.members.all fun (y, k) =>
+        !y.isPrefixOf e.origin || ownRootB y a.place.root ||
+          ((S.view k.origin k.site).member k.index).accesses.any fun u =>
+            (!a.writes || u.use.writes) &&
+              (match u.place with
+               | none => true
+               | some q =>
+                 match S.place k.origin k.site k.index q with
+                 | some x =>
+                   x.covers a.place &&
+                     m.members.all fun (y', k') =>
+                       !(k'.origin == k.origin && k'.site == k.site) || !ownRootB y' x.root
+                 | none => false)
+    | _ => true
+
+/-- `SitesFaithfulIn` at one machine: at each strand's site, (1) the code
+lists the cells the view accumulates, with families of the same kind, each at
+the place the view's uses of it stand for; and (2) at each waiting step, every
+member the strand executes for has a view that may wait. Members are tried by
+their place below 8, more than any script has. -/
+def sitesFaithfulAt (J : Judges Path') (S : Sites) (c : Script) (m : Machine Pt) : Bool :=
+  m.strands.all fun st =>
+    match st.mode, st.pending, st.frames with
+    | .run, [], f :: _ =>
+      match execRow st.reach (Code.rowAt c f.point f.act) m.store [] with
+      | .ok _ _ ctl =>
+        let n := (m.counts f.origin).sites
+        let sv := S.view f.origin n
+        (match ctl with
+         | .overlap _ cells _ =>
+           (List.range (cells.length + 4)).all
+               (fun i => (sv.acc J i).isSome == decide (i < cells.length)) &&
+             (List.range cells.length).all fun i =>
+               match cells[i]? with
+               | some cl =>
+                 (match sv.acc J i, cl.family with
+                  | some (.op _), .op _ _ => true
+                  | some (.mark _), .mark _ => true
+                  | _, _ => false) &&
+                   (List.range 8).all fun k =>
+                     (sv.member k).accesses.all fun u =>
+                       u.use.cell? != some i ||
+                         (match u.place with
+                          | some q =>
+                            match S.place f.origin n k q with
+                            | some x => x == cl.cell
+                            | none => true
+                          | none => false)
+               | none => true
+         | _ => true) &&
+          (!ctl.waits || m.members.all fun (y, k) =>
+            !y.isPrefixOf f.origin || ((S.view k.origin k.site).member k.index).mayWait)
+      | .stuck _ => true
+    | _, _, _ => true
+
+/-- Whether place `p` is one a frame of activation `act` may name, its
+references read in `stores` (`LocalTo`). -/
+def localB (stores : List Store) (act : ActId) (redirect : List (Place × Place)) (p : Place) : Bool :=
+  match p.root with
+  | .binding a _ =>
+    a == act || redirect.any (fun x => x.2.covers p) ||
+      stores.any fun s => s.roots.any fun (r, h) =>
+        (match r with
+         | .binding a' _ => a' == act
+         | _ => false) && h.places.any (·.covers p)
+  | _ => true
+
+/-- `RowsStayLocalIn` at one machine: each row step the inputs allow names
+only places its frame may name, and so does each guard's test where its
+strand evaluates it. -/
+def rowsStayLocalAt (c : Script) (env : Env) (m : Machine Pt) : Bool :=
+  m.strands.all fun st =>
+    match st.mode, st.pending, st.frames with
+    | .run, [], f :: _ =>
+      match execRow st.reach (Code.rowAt c f.point f.act) m.store [] with
+      | .ok s' evs ctl =>
+        !(stepBy c env m st.id).isSome ||
+          (RowEvent.places evs ++ ctl.places ++ ctl.passes.flatMap Held.places).all
+            (localB [m.store, s'] f.act st.reach.redirect)
+      | .stuck _ => true
+    | .atomic o h seen _, _, f :: _ =>
+      if seen.length == h.words.length then
+        match evalTest [o] (h.test (seen.map (·.1))) m.store [] with
+        | .ok (_, reads) => reads.all fun r => localB [m.store] f.act st.reach.redirect r.place
+        | .error _ => true
+      else true
+    | _, _, _ => true
+
+/-- `HandlesCountedIn` at one machine. -/
+def handlesCountedAt (m : Machine Pt) : Bool :=
+  m.objects.all fun (o, ob) => !ob.live || ob.handles == handlesHeld m o
+
+/-- The part of `CellsLawfulIn` that names no law: at each strand's site,
+each cell of an operation holds a value as the strand reaches it. -/
+def cellsHoldAt (c : Script) (m : Machine Pt) : Bool :=
+  m.strands.all fun st =>
+    match st.mode, st.pending, st.frames with
+    | .run, [], f :: _ =>
+      match execRow st.reach (Code.rowAt c f.point f.act) m.store [] with
+      | .ok s' _ (.overlap _ cells _) =>
+        cells.all fun cl =>
+          match cl.family, s'.get? (st.reached cl.cell) with
+          | .op _ _, some (.owned _) => true
+          | .op _ _, _ => false
+          | .mark _, _ => true
+      | _ => true
+    | _, _, _ => true
+
+/-- Each premise of the machines an execution left, at every machine an
+execution of `c` under `env` passes through, and `CoveredIn` at every final,
+of which there is one at least. -/
+def premisesHold (J : Judges Path') (S : Sites) (c : Script) (env : Env) (fuel : Nat := 40) : Bool :=
+  (machinesOf c env fuel).all (fun m =>
+      sitesFaithfulAt J S c m && rowsStayLocalAt c env m && handlesCountedAt m && cellsHoldAt c m) &&
+    ((explore c env 80 (Machine.start c)).map fun ms => !ms.isEmpty && ms.all (coveredInB S)) == some true
+
+/-- The premises that read no view, where a script has no site. -/
+def localPremisesHold (c : Script) (env : Env) (fuel : Nat := 40) : Bool :=
+  (machinesOf c env fuel).all fun m => rowsStayLocalAt c env m && handlesCountedAt m
+
+/-- The place a constant path of the root's activation stands for: a binding,
+a part of one, or a part of the first shared object's state. -/
+def rootPlace : Path' → Option Place
+  | ["S", i] => i.toNat?.map fun k => ⟨.state ([], 0), [k]⟩
+  | [n] => some (v ([], 0) n)
+  | [n, i] => i.toNat?.map (at' ([], 0) n)
+  | _ => none
+
+/-- One site, at the root's first, whose members' views are `views`, and
+whose places stand for the root's (`rootPlace`). -/
+def oneSite (views : List (Member Path')) : Sites :=
+  { view := fun o n => if o.isEmpty && n == 0 then .run views else .run [],
+    place := fun _ _ _ q => rootPlace q }
+
+/-! ## The accurate scripts -/
+
+/-- Each member's own part of `A`. -/
+def ownParts : List (Member Path') := [{ accesses := [wr ["A", "0"]] }, { accesses := [wr ["A", "1"]] }]
+
+#guard premisesHold pathJudges (oneSite ownParts) localWrite {}
+#guard premisesHold pathJudges (oneSite ownParts) localWrite takeAll
+
+#guard premisesHold pathJudges (oneSite reductionViews) reduction {}
+#guard premisesHold pathJudges (oneSite reductionViews) reduction takeAll
+
+#guard premisesHold pathJudges (oneSite [{ accesses := [] }, { accesses := [wr ["A", "1"]] }]) stuckMember {}
+#guard premisesHold pathJudges (oneSite [{ accesses := [] }, { accesses := [wr ["A", "1"]] }]) stuckMember
+  takeAll
+
+#guard premisesHold pathJudges (oneSite ownParts) twoHosts memberOrder
+#guard premisesHold pathJudges (oneSite ownParts) twoHosts { memberOrder with overlap := fun _ _ => true }
+
+/-- The views of `hostAccumulate`: each member accumulates `C` and writes its
+own part of `A`. -/
+def hostAccumulateViews : List (Member Path') :=
+  [{ accesses := accumulatorView.accesses ++ [wr ["A", "0"]] },
+   { accesses := accumulatorView.accesses ++ [wr ["A", "1"]] }]
+
+#guard premisesHold (pathJudges (identities := ["add"])) (oneSite hostAccumulateViews) hostAccumulate
+  hostsInOrder
+#guard premisesHold (pathJudges (identities := ["add"])) (oneSite hostAccumulateViews) hostAccumulate
+  { hostsInOrder with overlap := fun _ _ => true }
+
+/-- A member that accumulates `C` through `tens`. -/
+def tensView : Member Path' :=
+  { accesses := [{ use := .cellRead 0 true, place := some ["C"] },
+                 { use := .opWrite 0 "tens" true true, place := some ["C"] }] }
+
+/-- The two sites of `nestedAccumulation`: the root's, and the one its first
+member's origin reaches, each accumulating `C`. -/
+def nestedSites : Sites :=
+  { view := fun o n => if (o.isEmpty || o == [0]) && n == 0 then .run [tensView, tensView] else .run [],
+    place := fun _ _ _ q => rootPlace q }
+
+#guard premisesHold pathJudges nestedSites nestedAccumulation {}
+#guard premisesHold pathJudges nestedSites nestedAccumulation takeAll
+
+#guard premisesHold pathJudges (oneSite [{ accesses := [wr ["S", "0"]] }, { accesses := [wr ["S", "1"]] }])
+  siteInStatement {}
+#guard premisesHold pathJudges (oneSite [{ accesses := [wr ["S", "0"]] }, { accesses := [wr ["S", "1"]] }])
+  siteInStatement takeAll
+
+-- Statements, guards, a start with a binding and a close that gives a state.
+#guard localPremisesHold consumer {}
+#guard localPremisesHold (guardOnWord true) {}
+#guard localPremisesHold closeInStatement {}
+#guard localPremisesHold bindingJoin {}
+
+/-- Orders of `twoHosts`'s effects that name each one, the end of the
+execution's among them [EXEC-7]: in member order, and with the second
+member's first. -/
+def memberOrderCovered : Env :=
+  { inputs := { hostOutcome := outcomes, hostOrder := [[0], [1], []], firstEnd := [[]] } }
+def secondFirstCovered : Env :=
+  { inputs := { hostOutcome := outcomes, hostOrder := [[1], [0], []], firstEnd := [[]] } }
+
+-- `OrdersCover` holds of the finals of `twoHosts` taken under each, and not
+-- under `memberOrder`, which names the two members' host effects and not the
+-- end of the execution, itself a host effect.
+#guard (explore twoHosts { memberOrderCovered with overlap := fun _ _ => true } 80
+    (Machine.start twoHosts)).map
+  (fun ms => !ms.isEmpty && ms.all (Probe.Determinism.covers memberOrderCovered)) == some true
+#guard (explore twoHosts { secondFirstCovered with overlap := fun _ _ => true } 80
+    (Machine.start twoHosts)).map
+  (fun ms => !ms.isEmpty && ms.all (Probe.Determinism.covers secondFirstCovered)) == some true
+#guard (explore twoHosts { memberOrder with overlap := fun _ _ => true } 80 (Machine.start twoHosts)).map
+    (fun ms => ms.all fun m => !Probe.Determinism.covers memberOrder m) == some true
+
+/-! ## The laws of the fixtures' lawful row -/
+
+/-- The values of type `u8` in the fixtures: integer codes of eight bits,
+unsigned. -/
+def u8Values (x : Owned) : Prop := ∃ n, x = u8 n
+
+/-- `addCodes` is lawful at `u8`, with identity 0, as `CellsLawfulIn` asks of
+a cell it accumulates. It is not lawful over every value (`addCodes` keeps
+its first operand when the other is no code), which is why the laws are
+stated at a type. -/
+theorem addCodesLawful : (AccRow.mk addCodes (u8 0)).Lawful u8Values := by
+  refine ⟨⟨0, rfl⟩, ?_, ?_, ?_, ?_⟩
+  · rintro a b ⟨p, rfl⟩ ⟨q, rfl⟩
+    exact ⟨p + q, rfl⟩
+  · rintro a b c ⟨p, rfl⟩ ⟨q, rfl⟩ ⟨s, rfl⟩
+    show u8 (p + q + s) = u8 (p + (q + s))
+    rw [Int.add_assoc]
+  · rintro a b ⟨p, rfl⟩ ⟨q, rfl⟩
+    show u8 (p + q) = u8 (q + p)
+    rw [Int.add_comm]
+  · rintro a ⟨p, rfl⟩
+    show u8 (0 + p) = u8 p
+    rw [Int.zero_add]
+
+end Probe.ConcurrencyPremises
