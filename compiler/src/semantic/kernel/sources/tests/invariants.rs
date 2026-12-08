@@ -99,7 +99,7 @@ fn calls(form: &IrFunction) -> Vec<(Point, IrValueId, &IrAnalysisCall)> {
     instructions(form)
         .into_iter()
         .filter_map(|(at, instruction)| match instruction {
-            IrInstruction::Analysis(IrAnalysisInstruction::Call { result, call }) => Some((at, *result, call)),
+            IrInstruction::Analysis(IrAnalysisInstruction::Call { result, call }) => Some((at, *result, &**call)),
             _ => None,
         })
         .collect()

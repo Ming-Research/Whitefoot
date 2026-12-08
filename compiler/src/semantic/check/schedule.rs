@@ -51,6 +51,12 @@ impl Checker<'_, '_> {
         let const_parameter_types: HashMap<_, _> = self.types.const_generic_types().collect();
         let type_spellings = self.types.diagnostic_constant_type_spellings();
         let copy_type_parameters = self.types.copy_type_parameters();
+        let supplied_definitions = self
+            .types
+            .signatures
+            .iter()
+            .map(|signature| self.types.supplied_definition(signature))
+            .collect::<Result<Vec<_>, _>>()?;
         let renaming_classes = (0..functions.len())
             .map(|index| {
                 judged
@@ -112,7 +118,7 @@ impl Checker<'_, '_> {
             let analyses = {
                 let types = &self.types;
                 let functions = &*functions;
-                let names = CheckerNames::new(types, functions);
+                let names = CheckerNames::new(types, functions, &supplied_definitions);
                 let node = |path: &crate::NodePath| names.node(path);
                 let function = |id: crate::semantic::model::FunctionId| names.function(id);
                 let module = |id: crate::ModuleId| names.module(id);
@@ -367,7 +373,7 @@ impl Checker<'_, '_> {
                 let analyses = {
                     let types = &self.types;
                     let functions = &*functions;
-                    let names = CheckerNames::new(types, functions);
+                    let names = CheckerNames::new(types, functions, &supplied_definitions);
                     let node = |path: &crate::NodePath| names.node(path);
                     let function = |id: crate::semantic::model::FunctionId| names.function(id);
                     let module = |id: crate::ModuleId| names.module(id);
@@ -561,17 +567,23 @@ impl Checker<'_, '_> {
 
 /// The source text of a node, a function's name and a module's source, which
 /// the new checker's keys and payloads a compiler test forms name them by.
-struct CheckerNames<'t, 'u> {
-    types: &'t super::TypeContext<'u>,
+struct CheckerNames<'t> {
     tree: &'t TreeView<'t>,
     bundle: &'t crate::source::SourceBundle,
     functions: &'t [CheckedFunctionInventory],
+    /// Whether the build supplies each function instance's definition, by
+    /// its id; read before the analyses because the declaration inventory is
+    /// not shared between the threads they run on.
+    supplied: &'t [bool],
 }
 
-impl<'t, 'u> CheckerNames<'t, 'u> {
-    fn new(types: &'t super::TypeContext<'u>, functions: &'t [CheckedFunctionInventory]) -> Self {
+impl<'t> CheckerNames<'t> {
+    fn new(
+        types: &'t super::TypeContext<'_>,
+        functions: &'t [CheckedFunctionInventory],
+        supplied: &'t [bool],
+    ) -> Self {
         Self {
-            types,
             tree: &types.declarations.tree,
             bundle: types
                 .declarations
@@ -580,6 +592,7 @@ impl<'t, 'u> CheckerNames<'t, 'u> {
                 .classified_bundle()
                 .source_bundle(),
             functions,
+            supplied,
         }
     }
 
@@ -600,9 +613,6 @@ impl<'t, 'u> CheckerNames<'t, 'u> {
 
     /// Whether the build supplies the definition of `function` [SCOPE-3].
     fn supplied(&self, function: crate::semantic::model::FunctionId) -> bool {
-        self.types
-            .signatures
-            .get(function.0 as usize)
-            .is_some_and(|signature| self.types.supplied_definition(signature).unwrap_or(false))
+        self.supplied.get(function.0 as usize).copied().unwrap_or(false)
     }
 }
