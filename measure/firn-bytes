@@ -22,7 +22,12 @@
 # needs a build from nothing in the side's own scratch, which a request of `scenarios=` that names one needs too.
 #
 # What the request may say (`arguments`): `program=`, `fragments=` and `scenarios=a,b,...`, as for `firn-build`
-# (`scenarios=` takes `ten-builds` too, and not `cold-check`).
+# (`scenarios=` takes `ten-builds` too, and not `cold-check`). A request that names no scenario gets all but
+# `ten-builds`, which makes ten builds more in each side and is asked for by name. The whole of a request is its
+# preparation, and the compiler runs unpinned in it. A request whose slices together pass the declaration's `too_long`, 1
+# hour, is cancelled and leaves no reading; on the NUC the job of the default took 20 minutes with the candidate's
+# compiler built, one of `ten-builds` 46, and one of `scenarios=cold-build,edit-function-body` 13 with the compilers kept
+# (`research/experiments/measure-firn-first-run/`).
 set -euo pipefail
 export PATH="$HOME/.cargo/bin:$PATH"
 tool=$MEASURE_CANDIDATE/.github/measure-firn.py
@@ -36,7 +41,11 @@ case "$MEASURE_PHASE" in
     # shellcheck disable=SC1091
     . "$MEASURE_CANDIDATE/.github/measure-build-cache.sh"
     export MEASURE_REPO=$MEASURE_CANDIDATE
+    # The seconds of finding or building the compiler of this side: the script notes them among the steps of the call.
+    started=$SECONDS
     tree=$(measure_tree "$(git rev-parse HEAD)")
+    MEASURE_FIRN_COMPILER_SECONDS=$((SECONDS - started))
+    export MEASURE_FIRN_COMPILER_SECONDS
     measure_log_compiler "$MEASURE_SIDE" "$tree"
     echo "$tree" > "$MEASURE_SCRATCH/compiler-tree"
     python3 -B -I "$tool" prepare firn-bytes

@@ -1,0 +1,299 @@
+//! A recorder of what the overlap permission reads, for the compiler's
+//! tests, and of the active permission's verdicts beside it.
+//!
+//! Recording is off unless a test starts it on its thread. Each analysis of
+//! a function inventory then opens a group, which keeps that inventory's
+//! callee rows, types and boundaries, and every analysis phase `check_form`
+//! builds for it: function ids are unique within one inventory only. The
+//! concrete inventory's group also takes the source spelling of each node
+//! and the active checker's verdicts. When the recording finishes, every
+//! group's functions are judged, twice, and a difference between the two
+//! judgments is a failure. Nothing here changes a verdict. A worker that
+//! [`crate::in_parallel`] starts records into the group of the thread that
+//! started it.
+
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use super::super::state::{StateFailure, Types};
+use super::accumulate::Summaries;
+use super::judge::permissions;
+use super::{Body, Boundary, Permissions, Program};
+use crate::NodePath;
+use crate::ir::IrFunction;
+use crate::semantic::entailment::EntailmentCallee;
+use crate::semantic::model::{CheckedConstant, CheckedFunction, CheckedNominal, CheckedType};
+
+/// An obligation's identity across the two checkers: the README's KEY.
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub(crate) struct Key {
+    pub(crate) module: String,
+    pub(crate) function: String,
+    pub(crate) node: String,
+    pub(crate) role: &'static str,
+    pub(crate) n: u32,
+}
+
+/// The source spelling of a node: its module source and its text.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(crate) struct Spelling {
+    pub(crate) module: String,
+    pub(crate) text: String,
+}
+
+/// One verdict of the active checker: a permission granted or not, or a
+/// separation certificate that holds or rejects.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct OldVerdict {
+    pub(crate) key: Key,
+    pub(crate) granted: bool,
+}
+
+/// One inventory's inputs.
+#[derive(Default)]
+struct Group {
+    callees: Vec<EntailmentCallee>,
+    nominals: Vec<CheckedNominal>,
+    elements: Vec<CheckedType>,
+    constants: Vec<CheckedConstant>,
+    boundaries: Vec<Boundary>,
+    bodies: BTreeMap<u32, Body>,
+    spellings: HashMap<NodePath, Spelling>,
+    old: Option<Vec<OldVerdict>>,
+}
+
+/// One inventory's functions as judged.
+#[derive(Debug)]
+pub(crate) struct GroupRecord {
+    pub(crate) functions: Vec<FunctionRecord>,
+    /// The active checker's verdicts, where this is the inventory it judged.
+    pub(crate) old: Option<Vec<OldVerdict>>,
+}
+
+/// One function's permissions.
+#[derive(Debug)]
+pub(crate) struct FunctionRecord {
+    pub(crate) function: String,
+    pub(crate) permissions: Result<Permissions, StateFailure>,
+    /// Each node's spelling, where the group was spelled.
+    pub(crate) spellings: HashMap<NodePath, Spelling>,
+}
+
+impl FunctionRecord {
+    /// The KEY of an obligation at `node`.
+    pub(crate) fn key(&self, node: &NodePath, role: &'static str) -> Key {
+        Key {
+            module: self.spellings.get(node).map(|spelling| spelling.module.clone()).unwrap_or_default(),
+            function: self.function.clone(),
+            node: node_key(node),
+            role,
+            n: 0,
+        }
+    }
+
+    /// How a node is written, with its line.
+    pub(crate) fn spell(&self, node: &NodePath) -> String {
+        self.spellings
+            .get(node)
+            .map_or_else(|| node_key(node), |spelling| spelling.text.clone())
+    }
+}
+
+/// A node path as a KEY's `node`: its components joined by dots.
+pub(crate) fn node_key(node: &NodePath) -> String {
+    node.components
+        .iter()
+        .map(u32::to_string)
+        .collect::<Vec<_>>()
+        .join(".")
+}
+
+#[derive(Default)]
+struct Recorded {
+    groups: Vec<Group>,
+}
+
+/// The records of one recording, shared by the threads that record into it,
+/// with the group this thread records into.
+#[derive(Clone)]
+pub(crate) struct Sink(Arc<Mutex<Recorded>>, Option<usize>);
+
+thread_local! {
+    static SINK: RefCell<Option<Sink>> = const { RefCell::new(None) };
+}
+
+/// Recording on this thread, and on the workers it starts, from `start`
+/// until `finish`.
+pub(crate) struct Recording(Arc<Mutex<Recorded>>);
+
+impl Recording {
+    pub(crate) fn start() -> Self {
+        let recorded = Arc::new(Mutex::new(Recorded::default()));
+        join(Some(Sink(Arc::clone(&recorded), None)));
+        Self(recorded)
+    }
+
+    /// Every group's functions judged, twice.
+    pub(crate) fn finish(self) -> Vec<GroupRecord> {
+        let groups = std::mem::take(&mut self.0.lock().unwrap_or_else(PoisonError::into_inner).groups);
+        groups.into_iter().map(judge_group).collect()
+    }
+}
+
+impl Drop for Recording {
+    fn drop(&mut self) {
+        join(None);
+    }
+}
+
+/// The recording of this thread, for a worker it starts.
+pub(crate) fn current() -> Option<Sink> {
+    SINK.with(|sink| sink.borrow().clone())
+}
+
+/// Records on this thread into `sink` from now on.
+pub(crate) fn join(sink: Option<Sink>) {
+    SINK.with(|current| *current.borrow_mut() = sink);
+}
+
+/// Whether this thread records.
+pub(crate) fn active() -> bool {
+    SINK.with(|sink| sink.borrow().is_some())
+}
+
+/// Opens the group of one inventory's analysis on this thread.
+pub(crate) fn open_group(
+    callees: &[EntailmentCallee],
+    types: Types<'_>,
+    constants: &[CheckedConstant],
+    boundaries: Vec<Boundary>,
+) {
+    SINK.with(|current| {
+        let mut current = current.borrow_mut();
+        let Some(Sink(recorded, group)) = current.as_mut() else {
+            return;
+        };
+        let mut recorded = recorded.lock().unwrap_or_else(PoisonError::into_inner);
+        recorded.groups.push(Group {
+            callees: callees.to_vec(),
+            nominals: types.nominals.to_vec(),
+            elements: types.elements.to_vec(),
+            constants: constants.to_vec(),
+            boundaries,
+            ..Group::default()
+        });
+        *group = Some(recorded.groups.len() - 1);
+    });
+}
+
+/// Keeps one built function's analysis phase in this thread's group.
+pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction) {
+    let Some(Sink(recorded, Some(group))) = current() else {
+        return;
+    };
+    let mut recorded = recorded.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(group) = recorded.groups.get_mut(group) {
+        group.bodies.insert(
+            function.id.0,
+            Body {
+                function: function.clone(),
+                form: form.clone(),
+            },
+        );
+    }
+}
+
+/// Spells every node of this thread's group's kept functions: `spell`
+/// gives a node's module source and text.
+pub(crate) fn spell(spell: impl Fn(&NodePath) -> Option<Spelling>) {
+    let Some(Sink(recorded, Some(group))) = current() else {
+        return;
+    };
+    let mut recorded = recorded.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some(group) = recorded.groups.get_mut(group) else {
+        return;
+    };
+    let mut spellings = HashMap::new();
+    for body in group.bodies.values() {
+        for node in spelled(body) {
+            if spellings.contains_key(node) {
+                continue;
+            }
+            if let Some(spelling) = spell(node) {
+                spellings.insert(node.clone(), spelling);
+            }
+        }
+    }
+    group.spellings.extend(spellings);
+}
+
+/// Adds the active checker's verdicts to this thread's group.
+pub(crate) fn record_old(verdicts: Vec<OldVerdict>) {
+    let Some(Sink(recorded, Some(group))) = current() else {
+        return;
+    };
+    let mut recorded = recorded.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(group) = recorded.groups.get_mut(group) {
+        group.old.get_or_insert_with(Vec::new).extend(verdicts);
+    }
+}
+
+/// The module source of a node, as the KEY names it: its source's file name.
+pub(crate) fn module_of(display_path: &str) -> String {
+    display_path
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(display_path)
+        .to_owned()
+}
+
+/// The nodes of a function a report or a rejection names: its analysis
+/// phase's, and its separation certificates', which no instruction holds.
+fn spelled(body: &Body) -> impl Iterator<Item = &NodePath> {
+    let certificates = body
+        .function
+        .range_facts
+        .loops
+        .values()
+        .filter_map(|counted| counted.apart.as_ref())
+        .map(|apart| &apart.node);
+    body.form.analysis.nodes.iter().chain(certificates)
+}
+
+fn judge_group(group: Group) -> GroupRecord {
+    let program = Program {
+        callees: &group.callees,
+        types: Types {
+            nominals: &group.nominals,
+            elements: &group.elements,
+        },
+        constants: &group.constants,
+        bodies: &group.bodies,
+        boundaries: &group.boundaries,
+    };
+    let mut functions = Vec::new();
+    let (mut summaries, mut summaries_again) = (Summaries::new(&program), Summaries::new(&program));
+    for body in group.bodies.values() {
+        let first = permissions(&program, body, &mut summaries);
+        let again = permissions(&program, body, &mut summaries_again);
+        let permissions = match (first, again) {
+            (Ok(first), Ok(again)) if first != again => Err(StateFailure(format!(
+                "the permission judged again differs: {first:?} then {again:?}"
+            ))),
+            (first, _) => first,
+        };
+        let spellings = spelled(body)
+            .filter_map(|node| group.spellings.get(node).map(|spelling| (node.clone(), spelling.clone())))
+            .collect();
+        functions.push(FunctionRecord {
+            function: body.function.name.clone(),
+            permissions,
+            spellings,
+        });
+    }
+    GroupRecord {
+        functions,
+        old: group.old,
+    }
+}
