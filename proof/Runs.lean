@@ -420,7 +420,7 @@ def prepare (p : Whitefoot.Program) (index : Nat) (w : Fixture.Written) : Owed :
 /-- A point the state monitor decides STATE-1 at: its number among the
 case's points with a state, its state, and the roots the state gives a
 version. -/
-structure Target where
+structure StateTarget where
   index : Nat
   state : Fixture.SO
   roots : List String
@@ -430,7 +430,7 @@ the witness, each with the values of its own a header it passes gives and
 the root each is read from, and the point it arrives at. -/
 structure Hop where
   cands : List (Fixture.Arrive × List (String × String))
-  target : Option Target
+  target : Option StateTarget
 
 /-- What the monitor knows of a case before it runs: each function's
 relations, and part L8's state at each point of its symbolic code with how
@@ -440,7 +440,7 @@ structure Case where
   program : Whitefoot.Program
   rels : List (String × List Owed)
   count : Nat
-  targets : Std.HashMap Fixture.SPt Target
+  targets : Std.HashMap Fixture.SPt StateTarget
   hops : Std.HashMap (Fixture.Pt × Fixture.Pt) Hop
 
 /-- The values of its own a header an arrival passes gives, each with the
@@ -455,7 +455,7 @@ def Case.of (p : Whitefoot.Program) : Case :=
   let written := p.fns.flatMap Fixture.fnRelations
   let owed := written.zipIdx.map fun (w, i) => prepare p i w
   let code := Fixture.oldCode p
-  let targets : Std.HashMap Fixture.SPt Target :=
+  let targets : Std.HashMap Fixture.SPt StateTarget :=
     (Fixture.oldStates code).toList.zipIdx.foldl (fun m ((q, st), i) =>
       m.insert q { index := i, state := st, roots := st.roots.map (·.1) }) {}
   { program := p,
@@ -572,7 +572,7 @@ def Cover.fail (cv : Cover) (why : String) : Cover :=
 /-- Decide STATE-1 at an arrival of an activation at a point, under the
 witness valuation, unless the last arrival decided there had the same
 roots' contents and the same witness. -/
-def coverAt (c : Case) (cv : Cover) (act : ActId) (dst : Fixture.Pt) (target : Option Target) (w : Witness)
+def coverAt (c : Case) (cv : Cover) (act : ActId) (dst : Fixture.Pt) (target : Option StateTarget) (w : Witness)
     (store entry : Store) : Cover × Witness :=
   let cv := { cv with arrivals := cv.arrivals + 1 }
   match target with
@@ -612,7 +612,7 @@ def arriveAt (c : Case) (cv : Cover) (act : ActId) (src : Option Fixture.Pt) (ds
   let w : Witness := match src, prior with
     | some _, some w => w
     | _, _ => { last := dst }
-  let (cv, w, target) : Cover × Witness × Option Target :=
+  let (cv, w, target) : Cover × Witness × Option StateTarget :=
     match src with
     | none => (cv, w, c.targets[Fixture.SPt.of dst]?)
     | some p =>
