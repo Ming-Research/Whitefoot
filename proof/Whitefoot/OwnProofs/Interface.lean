@@ -56,13 +56,17 @@ def rowsApartHeld (store : Store) (b : Body Ty) (act : ActId) : Bool :=
 that steps pending above the frame write: its values are of their types'
 shapes (`fitsIn`: live own-mode bindings, the entry targets of the reference
 parameters its row reaches, argument temporaries); its reference parameters'
-entries are apart where one writes (`rowsApartHeld`); and each reference
-variable `a` holds valid holds a reference that one of its locations selects
-(`locHolds`), to places that exist, valid by the trace (`refValid`). -/
+entries are apart where one writes (`rowsApartHeld`); the targets they were
+passed lie outside its activation and every range reference holds distinct
+slots of its base (`heldWellFormed`), which the overlap judgment reads; and
+each reference variable `a` holds valid holds a reference that one of its
+locations selects (`locHolds`), to places that exist, valid by the trace
+(`refValid`). -/
 def frameAgrees (tc : TypeCells Ty) (val : Valuation) (store : Store) (trace : History) (b : Body Ty)
     (act : ActId) (holes : List Place) (a : AState Ty) : Bool :=
   fitsIn tc store b act holes a &&
   rowsApartHeld store b act &&
+  heldWellFormed store act &&
   (a.holders.all fun h =>
     h.invalid.isSome ||
       (match store.root? (.binding act h.name) with

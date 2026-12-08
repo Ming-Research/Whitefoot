@@ -271,12 +271,19 @@ answer by [WIN-2]'s fixed data, a page step being contained in `filled`.
 Every other pair overlaps. Two steps that select slots and carry different
 base types overlap (`typesDiffer`): the machine selects each step's slots by
 its own type's subscript cell, and two steps of one storage carry its one
-type in a resolved place. A measure overlaps the slots unless it names a word
-before them (`Layout.slots`), as a descriptor word does. -/
+type in a resolved place. Two steps that select slots of a type whose
+subscript cell is not injective overlap, as two index steps do, and so do two
+below a step that selected elements over such a type (`elemsDistinct`): their
+offsets do not tell their slots apart, and every row that admits a range, a
+page, a segment, `all` or a window's parts has an injective cell [TYPE-12,
+REF-4]. A measure overlaps the slots
+unless it names a word before them (`Layout.slots`), as a descriptor word
+does. -/
 def stepJudge (tc : TypeCells Ty) (pr : Query Ty → Bool) (base : RPlace Ty) (a b : StepR Ty) :
     PosV :=
   if a == b then .identical else
   if typesDiffer a b then .overlaps else
+  if a.isSlot && b.isSlot && !(a.injectiveIn tc && base.elemsDistinct tc) then .overlaps else
   match a, b with
   | .field _, .field _ => .separates
   | .measure _, .measure _ => .separates

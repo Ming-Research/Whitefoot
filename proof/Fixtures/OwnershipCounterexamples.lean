@@ -1241,7 +1241,9 @@ two subscripts proved distinct and below its `len` select different
 elements. Each store below breaks one of them, and the judgment says two
 places are disjoint that select one place. No realized run reaches either
 store: a call's activation is new, and a range's elements are the slots of
-distinct offsets of a window. -/
+distinct offsets of a window. The frame invariant now holds both facts
+(`heldWellFormed`, a conjunct of `frameAgrees`), which the statement takes,
+and neither store meets it. -/
 
 /-- The activation of the stores below. -/
 def oneAct : ActId := ([], 0)
@@ -1277,6 +1279,8 @@ def selfStore : Store :=
 
 #guard storeDisjointButOverlap dupStore (paramAt 100) (paramAt 101)
 #guard storeDisjointButOverlap selfStore ⟨.refParam "r", []⟩ (B "x")
+#guard !heldWellFormed dupStore oneAct && entryTargetsOutside dupStore oneAct
+#guard !heldWellFormed selfStore oneAct && rangesWellFormed selfStore
 
 /-! ### Ranges formed over a slot map that is not injective
 
@@ -1285,7 +1289,13 @@ map of the type it steps over is injective. `keyCells` gives `Keys<u64>` a
 range kind and a slot map that sends every offset to slot 0, so the accepted
 formation `&w[0..2]` selects slot 0 twice; and `entryCells` gives
 `Entries<u64>` no range kind and the same slot map, where the accepted
-formation `&e.all` selects slot 0 twice. -/
+formation `&e.all` selects slot 0 twice. The cells a run is realized under
+are now lawful (`LawfulCells`, a conjunct of `RealizesProgram`): a type whose
+row gives a range kind, is paged or is a run of segments has an injective
+slot map, which `keyCells` breaks; and a segment index or `all` is formed only
+over a run of segments, and a page selection only over paged storage
+(`selectorRejection`), so the formation over `Entries<u64>` is REF-4's
+rejection. -/
 
 /-- A slot map that sends every offset to slot 0. -/
 def oneSlot : Subscript := { injective := false, reads := false, slot := fun _ _ _ => 0 }
@@ -1346,7 +1356,8 @@ def selectsTwice (tc : TypeCells T) (st : Store) (p : RPlace T) : Bool :=
 
 #guard accepted keyCells keyRange.pr keyRange.prog
 #guard selectsTwice keyCells (oneSlotStore "w") (at_ "w" [.range "Keys<u64>" 100 102])
-#guard accepted entryCells entriesAll.pr entriesAll.prog
+#guard (keyCells.rangeKind "Keys<u64>").isSome && !(keyCells.subscript "Keys<u64>").injective
+#guard !accepted entryCells entriesAll.pr entriesAll.prog
 #guard selectsTwice entryCells (oneSlotStore "e") (at_ "e" [.segAll "Entries<u64>"])
 
 /-! ### Slot steps of a type whose slot map is not injective
@@ -1359,7 +1370,9 @@ injective. Under `keyCells`, whose `Keys<u64>` sends every offset to slot 0,
 `w[0..1]` and `w[1..2]` are proved apart and both select slot 0; and below
 the one range `w[0..2]`, whose two elements are slot 0, the subscripts `0`
 and `1`, carrying the injective `Slots<u64>`, are proved distinct and select
-slot 0 both. -/
+slot 0 both. Two steps that select slots now overlap unless their type's cell
+is injective and so is that of every step before them that selected elements
+(`injectiveIn`, `elemsDistinct`), so the judgment says both pairs overlap. -/
 
 /-- Whether, in a store under cells `tc`, the judgment says `p` and `q` are
 disjoint, both meet `OverlapSound`'s premises, and some machine place `p`
@@ -1374,8 +1387,8 @@ def cellsDisjointButOverlap (tc : TypeCells T) (st : Store) (p q : RPlace T) : B
 subscript. -/
 def keyElem (i : Sym) : RPlace T := at_ "w" [.range "Keys<u64>" 100 102, .index "Slots<u64>" i]
 
-#guard cellsDisjointButOverlap keyCells (oneSlotStore "w") (at_ "w" [.range "Keys<u64>" 100 101])
+#guard !cellsDisjointButOverlap keyCells (oneSlotStore "w") (at_ "w" [.range "Keys<u64>" 100 101])
   (at_ "w" [.range "Keys<u64>" 101 102])
-#guard cellsDisjointButOverlap keyCells (oneSlotStore "w") (keyElem 100) (keyElem 101)
+#guard !cellsDisjointButOverlap keyCells (oneSlotStore "w") (keyElem 100) (keyElem 101)
 
 end OwnCounter
