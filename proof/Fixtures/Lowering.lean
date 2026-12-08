@@ -669,7 +669,7 @@ def Report.releasedOnce (r : Report) : Bool :=
       | _ => true
     | none => true
   objs.all (fun o => decide (handlesEnded t o ≤ handlesGiven t o)) &&
-    (r.machine.ended.isNone || t.toList.any (fun e => e.kind matches .hostTermination _) ||
+    (r.machine.ended.isNone ||
       objs.all fun o => handlesEnded t o == handlesGiven t o) && freesReleased
 
 /-- The objects whose handles the trace ends, in order. -/
