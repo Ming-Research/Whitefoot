@@ -235,3 +235,93 @@ them, directly or not, counted from the `import` lines; `built_modules` counts t
   127.4 to 152.9 s on epyc-9v74, 116.8 to 127.8 s on epyc-9v45, 115.7 to 166.5 s on xeon-8573c, 107.9 to 123.4 s on
   xeon-6975p), and a build from nothing trips its cell only 19.9 to 70.0 s later (24.7 and 34.8 s on epyc-9v74, 19.9 s on
   epyc-9v45, 37.1 and 70.0 s on xeon-8573c, 58.0 to 59.8 s on xeon-6975p). epyc-7763 had no build from nothing.
+
+## The labels and budgets that follow the rebuild (item 912)
+
+### The design
+
+`.github/proof-check.sh` counts, before the build, how many modules it will rebuild, and gives the build stage a label
+and a budget row by that:
+
+| build | label in the log | budget row |
+|---|---|---|
+| nothing restored | `proof-build` | `proof-build` |
+| restored, with a record of the restored directory's sources, and `3k <= n` | `proof-build-cached` | `proof-build-cached` |
+| restored, and `3k > n` or no record | `proof-build-cached-wide` | `proof-build` (`run-check.pl --row proof-build`) |
+
+`n` is the number of module files (every `*.lean` under `proof/` outside `.lake`, without `lakefile.lean`). `k` counts
+the modules whose source differs from the record or is absent from it, with every module that imports one of them,
+directly or not, read from the `import` lines. The record is `proof/.lake/whitefoot-sources`, one line `SHA-1 PATH` for
+each module file, which a build stage that passed writes and one that failed deletes; it is saved with the directory.
+A wide build is a part of the work of a build from nothing, so the row of a build from nothing bounds it; it keeps its
+own label so that the row of `proof-build` is recomputed from builds from nothing only (`.github/recompute-time-budgets.py`
+groups by label). Lake's own `--no-build` cannot give the count: it exited 3 and named 5 to 13 modules whatever the edit
+(above). The threshold is a third of the modules, the owner's choice among the ways to split the row: the replayed merges and
+edits that rebuilt at most a third took 1% to 27% of their machine's build from nothing, those that rebuilt between a third
+and a half 25% to 36%, and more than half 34% to 65% (the table above), so no measured break lies at a third; the share
+rises with the modules rebuilt, and the one threshold keeps the narrow row to the changes a usual work makes (14 of the
+last 18 merges that changed `proof/`).
+
+Before the first push to main that saves a directory with a record, the directory main kept has none, so every restored run
+is wide until then; that only loosens a check.
+
+### The values
+
+No further run was made to set values (the owner's choice: the ten hosted jobs above are the sample). Each Linux cell of
+both rows is the larger of the cell it had and the table's rule over the ten jobs' runs, computed with `budget_for` of
+`.github/recompute-time-budgets.py` over the seconds in `proof-build-rebuilds-2026-12-08.tsv`: for `proof-build-cached`
+every row of a restored build that changed something and has `3 * predicted <= modules` (the replay's steps after the
+first, and the edits `fixture1`, `sealing5`, `leaf47` and `ops68`), and for `proof-build` the builds from nothing of
+e41e8aa0b. A class with 20 runs follows the rule on its own; one with fewer is set once from its runs; the two Xeon columns
+take the larger of the row's largest class value and their own, and a class with no run takes the row's largest.
+
+| row | epyc-7763 | epyc-9v74 | epyc-9v45 | xeon-8573c | xeon-6975p |
+|---|---|---|---|---|---|
+| `proof-build-cached`, runs | 7 | 11 | 7 | 11 | 22 |
+| `proof-build-cached`, the rule on the class's own runs | 75 | 60 | 45 | 70 | 60 |
+| `proof-build-cached`, computed cell | 75 | 60 | 45 | 75 | 60 |
+| `proof-build-cached`, the cell before | 100 | 75 | 75 | 100 | 100 |
+| `proof-build-cached`, the cell now | 100 | 75 | 75 | 100 | 100 |
+| `proof-build`, runs | 0 | 2 | 1 | 2 | 4 |
+| `proof-build`, the rule on the class's own runs | none | 205 | 170 | 235 | 165 |
+| `proof-build`, computed cell | 235 | 205 | 170 | 235 | 205 |
+| `proof-build`, the cell before | 170 | 170 | 155 | 170 | 170 |
+| `proof-build`, the cell now | 235 | 205 | 170 | 235 | 205 |
+
+No cell is lowered. The `proof-build-cached` cells keep the owner's raise of the same day because no change that rebuilds
+just under a third and changes compiled code was timed, and part L2's change, which did, took 39.5% to 43.5% of main's
+build from nothing (above), where the computed values are 30% to 35% of the builds from nothing of the two classes that
+have one in these jobs; whether a change of that kind takes a share like part L2's is a guess, and the larger cells keep
+`main` from going red on one until each class has 20 runs of its own. They are recomputed then. Each build the ten jobs
+timed is under the cell of its class and row: the narrow merges took 22.3 to 56.0 s against the cells' 75 to
+100 s, the wide merge e41e8aa0b 90.4 to 144.9 s and the builds from nothing 145.2 to 197.9 s against `proof-build`'s 170 to
+235 s. Part L2's change (89 of 245 modules, more than a third) is a wide build, and the 53.6 to 87.4 s it took over a build
+of main is far under the row of `proof-build`.
+
+`epyc-7763` has no build from nothing among the ten jobs (the job's time ran out), so its cell, 235 s, is the row's
+largest. Main's own build from nothing on that class at 7d2b357c2 took 220.9 s with 225 modules, and the model has 253
+modules now: a build from nothing there may exceed 235 s (a guess; no run of that class since), and the first one that
+does is a raise for the owner.
+
+### What the new test cases catch
+
+`.github/test-proof-check.sh` runs `proof-check.sh` with a stand-in for `lake` on a model of nine modules and checks the
+label, the row and the printed line for nothing restored, a leaf change, a change under a third, a change that rebuilds
+exactly a third, one more than a third, a new module, a deleted module, no change, no record, a failed build, and a missing
+CPU file; `.github/test-run-check.sh` checks `--row` in its own group; `.github/recompute-time-budgets.py --self-test`
+checks that the wide label's lines parse and recompute neither row. Each of these was seen to fail under a deliberate fault
+of the script (run on 2026-12-08 on a copy of `.github/` with one change each; each exited non-zero with the named
+message):
+
+| fault | the case that failed |
+|---|---|
+| the threshold `4k` instead of `3k` | exactly a third, which became wide |
+| the closure counted the direct importers only | the change of the module A, which became narrow |
+| the record kept after a failed build | the failed build |
+| no record labelled `proof-build-cached` | the directory with no record |
+| no CPU model line | the CPU model line |
+| `--row` ignored (the label's own row read) | `--row within other` |
+| the END line naming the row | `--row within other` |
+| the wide build not held to a row | the wide build's held-to line |
+| the record never written | the record of a build from nothing |
+| the lakefile counted as a module | the record of a build from nothing |

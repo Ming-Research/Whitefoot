@@ -192,6 +192,7 @@ runs the Lean stages of `proof/` on its commit and lists each Lean error's
 file, line and column (item 780); it writes no temporary workflow. Every
 theorem uses only Lean's three standard axioms, which the build of
 `StandardAxioms` checks. When a piece's proofs push the stages
-`proof-build` or `proof-build-cached` over their budgets in
-`.github/time-budgets.txt`, it brings the measured times to the owner in a
-question proposing the raise.
+`proof-build` or `proof-build-cached` (or `proof-build-cached-wide`, held to
+the row of `proof-build`, when more than a third of the modules rebuild) over
+their budgets in `.github/time-budgets.txt`, it brings the measured times to
+the owner in a question proposing the raise.
