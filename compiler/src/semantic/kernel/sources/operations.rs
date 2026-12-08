@@ -916,7 +916,7 @@ pub(crate) fn reinterpret_facts(
         }
     }
     out.when(
-        vec![at_least(a, range.0), relation(&term(a), Written::LessEqual, &number(range.1))],
+        vec![at_least(a, range.0), relation(&term(a), Written::LessEqual, &number(range.1 + 1))],
         vec![relation(&term(r), Written::Equal, &term(a))],
     );
     if destination.signed() {
