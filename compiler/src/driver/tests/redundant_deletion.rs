@@ -743,16 +743,29 @@ fn the_redundant_condition_repairs_are_pinned() {
     pin(
         "value.wf",
         with_main("fn choose(x: u64) -> r: u64 pure contract {\n  requires x != 0_u64;\n} {\n  let selected = if x != 0_u64 {\n    let kept = x;\n    give kept;\n  } else {\n    give 1_u64;\n  }\n  return selected;\n}\n").as_bytes(),
-        "`x != 0_u64` always holds here: delete the test and its else branch, move the then branch's statements before the first that delivers in front of the `let`, and bind the `let` to the rest: a lone `give`'s value, a lone `if` with an `else` or a lone `match` as the `let`'s value form, or an `if` chain whose then branches never continue with the statements after it moved to the end of its final `else`; delete an `else` this leaves with no statements, and write an `else` this leaves holding only an `if` statement as `else if`",
+        "`x != 0_u64` always holds here: delete the test and its else branch, move the then branch's statements before the first that delivers in front of the `let`, and bind the `let` to the rest: a lone `give`'s value, a lone `if` with an `else` or a lone `match` as the `let`'s value form, or an `if` chain whose then branches never continue with the statements after it moved to the end of its final `else`, or written as its `else` where the chain has none; delete an `else` this leaves with no statements, and write an `else` this leaves holding only an `if` statement as `else if`",
     );
     // The kept branch delivers through an `if` with an `else`, which the
     // `let` binds as its value `if`.
     let inner = pin(
         "value-inner-if.wf",
         with_main("fn choose(x: u64, y: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  let selected = if x < 9_u64 {\n    if y < 4_u64 {\n      give 1_u64;\n    } else {\n      give 2_u64;\n    }\n  } else {\n    give 3_u64;\n  }\n  return selected;\n}\n").as_bytes(),
-        "`x < 9_u64` always holds here: delete the test and its else branch, move the then branch's statements before the first that delivers in front of the `let`, and bind the `let` to the rest: a lone `give`'s value, a lone `if` with an `else` or a lone `match` as the `let`'s value form, or an `if` chain whose then branches never continue with the statements after it moved to the end of its final `else`; delete an `else` this leaves with no statements, and write an `else` this leaves holding only an `if` statement as `else if`",
+        "`x < 9_u64` always holds here: delete the test and its else branch, move the then branch's statements before the first that delivers in front of the `let`, and bind the `let` to the rest: a lone `give`'s value, a lone `if` with an `else` or a lone `match` as the `let`'s value form, or an `if` chain whose then branches never continue with the statements after it moved to the end of its final `else`, or written as its `else` where the chain has none; delete an `else` this leaves with no statements, and write an `else` this leaves holding only an `if` statement as `else if`",
     );
     assert!(text(&inner).contains("  let selected = if y < 4_u64 {\n"), "{}", text(&inner));
+    // The kept branch delivers through an `if` with no `else` whose branch
+    // never continues, then through a `give`: the chain has no final `else`,
+    // so the statements after it are written as its `else`.
+    let no_else = pin(
+        "value-no-final-else.wf",
+        with_main("fn choose(x: u64, y: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  let selected = if x < 9_u64 {\n    if y < 4_u64 {\n      give 1_u64;\n    }\n    give 2_u64;\n  } else {\n    give 3_u64;\n  }\n  return selected;\n}\n").as_bytes(),
+        "`x < 9_u64` always holds here: delete the test and its else branch, move the then branch's statements before the first that delivers in front of the `let`, and bind the `let` to the rest: a lone `give`'s value, a lone `if` with an `else` or a lone `match` as the `let`'s value form, or an `if` chain whose then branches never continue with the statements after it moved to the end of its final `else`, or written as its `else` where the chain has none; delete an `else` this leaves with no statements, and write an `else` this leaves holding only an `if` statement as `else if`",
+    );
+    assert!(
+        text(&no_else).contains("  let selected = if y < 4_u64 {\n    give 1_u64;\n  } else {\n    give 2_u64;\n  }\n"),
+        "{}",
+        text(&no_else)
+    );
 }
 
 /// [DIAG-5, PRF-1] the repair of a redundant certificate.

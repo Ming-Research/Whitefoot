@@ -2,8 +2,21 @@
 //! one unit, it carries out the deletion of each rejection whose
 //! disposition is redundant [DIAG-1], renders each changed source in its
 //! canonical form [FORM-2], judges the result again, and repeats until no
-//! redundant rejection remains. Each round deletes source and adds none, so
-//! the request ends.
+//! redundant rejection remains. Each round that changes a source deletes a
+//! test, a certificate or a row entry and adds none, so the request ends.
+//!
+//! Two of its deletions of a decided value `if` [OP-5, GIVE-1] depart from
+//! the draft's DIAG-3, which says each round adds no source and the request
+//! ends only when no redundant rejection remains. Where the kept branch
+//! delivers through an `if` with no final `else` before more statements,
+//! the request writes those statements as that `if`'s `else`, adding the
+//! `else` and its braces. Where no deletion leaves the `let` a value form,
+//! the request leaves the test in place and lists it, and ends when only
+//! such tests are left, so a redundant rejection remains. The draft does not
+//! yet say what its repair is in these cases, so both are this request's
+//! provisional reading, not settled language behaviour
+//! (`research/investigations/redundancy-on-values/RESULTS.md`, the section on
+//! value `if`s).
 //!
 //! A rejection whose disposition is not redundant stops it: before any
 //! deletion nothing is written, and after a round the rounds done are
@@ -96,7 +109,8 @@ pub(crate) enum Carried {
 /// before each round [DIAG-3].
 ///
 /// A round that leaves only decided value `if`s no deletion can resolve
-/// ends it, with them listed.
+/// ends it, with them listed, though their rejections remain: a provisional
+/// reading of DIAG-3, as the module's documentation says.
 ///
 /// # Errors
 ///
@@ -588,9 +602,12 @@ impl Sources<'_, '_, '_> {
     /// `if` with an `else`, or a lone `match`, as the binding's value form;
     /// and an `if` chain every then branch of which never continues,
     /// followed by statements, with those statements moved to the end of its
-    /// final `else`. `None` for any other: a delivery through a `loop`, an
-    /// `atomic` block, or a branch that can continue before more statements
-    /// has no value form that deleting the test leaves.
+    /// final `else`, or written as its `else` where it has none, which adds
+    /// the `else` and its braces. `None` for any other: a delivery through a
+    /// `loop`, an `atomic` block, or a branch that can continue before more
+    /// statements has no value form that deleting the test leaves. Both
+    /// departures from the draft's DIAG-3 are provisional, as the module's
+    /// documentation says.
     fn initializer(&self, source: usize, rest: &[NodeId]) -> Result<Option<Vec<u8>>, CompilationFailure> {
         let Some((&first, after)) = rest.split_first() else {
             return Ok(None);

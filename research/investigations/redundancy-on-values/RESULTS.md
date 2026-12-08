@@ -227,6 +227,67 @@ What the pairs lose, for the families that own these cases:
     in a `use` step. If their certificates are redundant too, they have the
     same conflict between PRF-1 and SHARE-2, for t7's owner.
 
+## Value `if`s the draft's deletion does not settle
+
+The deletion request met two shapes of a decided value `if` that the draft's
+OP-5 repair and DIAG-3 do not settle. In both, `requires x < 8_u64` lets the
+basis decide `x < 9_u64` true.
+
+No deletion leaves a value form (test
+`a_kept_branch_with_no_value_form_is_listed_and_left`):
+
+```
+let selected = if x < 9_u64 {
+  if y < 4_u64 {
+    if y < 2_u64 {
+      give 1_u64;
+    }
+  }
+  give 2_u64;
+} else {
+  give 3_u64;
+}
+```
+
+- The kept branch delivers on every path [GIVE-1]. A binding's initializer
+  is a value `if` or a value `match` [GRAM-7], and a value `if` has an `else`
+  [GRAM-4]. The kept statements start with an `if` with no `else` whose
+  branch can continue, so deleting the test and the dead branch leaves no
+  value form. A form that keeps the delivery, as OP-5's repair requires,
+  needs source the input does not hold: an `else` with a delivery of its own.
+- A delivery through a `loop` or an `atomic` block has the same problem.
+- The request leaves the test in place and lists it. It ends when only such
+  tests are left, so the OP-5 rejection remains. DIAG-3 says the request
+  repeats until no redundant rejection remains.
+- None of the forms the repair's words name fits this branch, so the
+  rejection does not lead the writer to an accepted form.
+
+A deletion that adds source (test
+`a_kept_branch_whose_if_delivers_before_its_give_takes_it_as_its_else`):
+
+```
+let selected = if x < 9_u64 {
+  if y < 4_u64 {
+    give 1_u64;
+  }
+  give 2_u64;
+} else {
+  give 3_u64;
+}
+```
+
+- The request writes `let selected = if y < 4_u64 { give 1_u64; } else {
+  give 2_u64; }`. That adds `else` and its braces. DIAG-3 says each round
+  deletes source and adds none.
+- The request still ends: each round that changes a source deletes a test, a
+  certificate or a row entry and adds none of these.
+
+Both are the request's provisional reading, in library code only the tests
+reach, and neither is settled language behaviour. The draft has to say which
+decided value `if`s a deletion alone repairs, what the rejection and its
+repair are for the others, and how DIAG-3's stop rule and "adds none" read
+for them.
+
 ## Rerun
 
 #471's fact sources replace the stand-in. Until they do, the missing-fact
