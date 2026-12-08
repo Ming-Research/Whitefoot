@@ -474,20 +474,20 @@ def holdsAll (s : State cx2) : Bool :=
 /-- Whether `<`'s value at 1 and 2 is the truth of the comparison its row
 states, in a frame of the state's values: `StateLaws.row_cmp` at one
 instance. -/
-def rowAgrees {s : StateSetting} (st : State s) : Bool :=
+def rowAgrees {s : StateSetting} (st : State s) (hist : s.History) : Bool :=
   match s.rowCmp "<", s.apply "<" [u 1, u 2] with
   | some op, some z =>
-    match evalRel s.toRelSetting (frameOf s st (evalAll s v st) {} {} ([] : List Root)) (.cmp op (n "a") (n "b")) with
+    match evalRel s.toRelSetting (frameOf s st (evalAll s v st) {} {} hist) (.cmp op (n "a") (n "b")) with
     | some t => decide (z = Owned.bool t)
     | none => false
   | _, _ => false
 
-#guard !rowAgrees st
+#guard !rowAgrees st ([] : List Root)
 
 /-- The same steps in `cx`, where `<`'s row states `<`. -/
 def stCx : Cx := ({} : Cx).applyAll [.lit "a" (u 1) u64, .lit "b" (u 2) u64, .row "lt" "<" ["a", "b"] T.bool]
 
-#guard rowAgrees stCx
+#guard rowAgrees stCx ([] : List Root)
 #guard (stCx.perform (.branch "lt" true "edge")).facts.all fun f =>
   decideStated cx.toRelSetting
     (frameOf cx (stCx.perform (.branch "lt" true "edge")) (evalAll cx v (stCx.perform (.branch "lt" true "edge")))

@@ -550,7 +550,7 @@ def namesJoin (st : State σ) (j : String) : Bool :=
 
 end State
 
--- spec STATE-4 442947b56ff186d9
+-- spec STATE-4 73dcbbad95f56c9a
 /-- Whether a join's inputs are formed for it: there is an input; each
 input's nodes end with the fork's; nodes, facts, joins, aliases and carried
 forms of one name in two inputs are one; two inputs give a root they share versions of one
