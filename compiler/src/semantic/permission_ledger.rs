@@ -328,14 +328,6 @@ pub(crate) fn denied_detail<Source: LedgerSource>(
             statement_name(*side),
             source.spelling(call)?
         ),
-        Denial::RestsOnFirst { obligation, fact } => format!(
-            "the proof of {} in s2 rests on {}, which holds only once s1 completes",
-            source.spelling(obligation)?,
-            match fact {
-                Some(fact) => format!("the fact {} of s1 establishes", source.spelling(fact)?),
-                None => "the state after s1".to_owned(),
-            }
-        ),
     };
     Ok(format!("condition {condition}: {reason}"))
 }
@@ -401,14 +393,6 @@ pub(crate) fn loop_denied_detail<Source: LedgerSource>(
         LoopDenial::WaitingCall { call } => format!(
             "the body contains the waiting call {}",
             source.spelling(call)?
-        ),
-        LoopDenial::RestsOnAnotherIteration { obligation, fact } => format!(
-            "the proof of {} rests on {}, which holds at an iteration only once the iterations before it complete",
-            source.spelling(obligation)?,
-            match fact {
-                Some(fact) => format!("the fact {}", source.spelling(fact)?),
-                None => "a fact carried around the loop".to_owned(),
-            }
         ),
     };
     Ok(format!("condition {condition}: {reason}"))

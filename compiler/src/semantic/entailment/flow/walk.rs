@@ -635,15 +635,26 @@ impl Analyzer<'_, '_> {
         ) {
             self.seal_frontier(state, frontier);
         }
-        // [PAR-1, PAR-2] where this statement's walk begins, so that the
-        // facts a later member's proofs use can be told apart by the
-        // statement that established them.
-        self.output.statement_marks.push(super::super::reliance::StatementMark {
-            path: statement.statement_path().clone(),
-            events: self.vocabulary.derivations.events.len(),
-            nodes: self.vocabulary.derivations.nodes.len(),
-        });
-        if let Some(site) = super::super::reliance::permission_site(statement) {
+        let permission_site = match statement {
+            CheckedStatement::Proof(proof) => Some(&proof.node_path),
+            CheckedStatement::Let { node_path, .. }
+            | CheckedStatement::Set { node_path, .. }
+            | CheckedStatement::Evaluate { node_path, .. }
+            | CheckedStatement::DropExpression { node_path, .. } => Some(node_path),
+            CheckedStatement::Match {
+                scrutinee: CheckedExpression::UserCall { call, .. },
+                ..
+            } => Some(call),
+            // A conditional member is named by its inner call, but PAR-1
+            // needs the state before the entire statement, not the arm's
+            // stronger condition. The inner Evaluate has a different site.
+            CheckedStatement::Match { .. } => {
+                crate::semantic::permission::conditional_call(statement)
+                    .map(|conditional| conditional.site)
+            }
+            _ => None,
+        };
+        if let Some(site) = permission_site {
             self.judging().judge_permission_separations(site, state);
         }
         match statement {
@@ -1088,37 +1099,24 @@ impl Analyzer<'_, '_> {
                         ProofGoal::AutomaticAffine { inequality }
                     }
                 };
-                // [PAR-1, PAR-2] the proofs a blockless target's AUTO
-                // judgment retains, which is what a later member's use of
-                // its conclusion rests on.
-                let mut auto_derivations = Vec::new();
                 let target_proved = target.as_ref().is_some_and(|target| {
-                    let result = self.reasoning().prove(
-                        ProofContext::new(&state.facts, &state.affine),
-                        target_goal(target, target_right),
-                    );
-                    auto_derivations.push(result.derivation);
-                    result.disposition == ProofDisposition::Proved
+                    self.reasoning()
+                        .prove(
+                            ProofContext::new(&state.facts, &state.affine),
+                            target_goal(target, target_right),
+                        )
+                        .disposition
+                        == ProofDisposition::Proved
                 }) && (!partner_written
                     || partner.as_ref().is_some_and(|partner| {
-                        let result = self.reasoning().prove(
-                            ProofContext::new(&state.facts, &state.affine),
-                            target_goal(partner, partner_right),
-                        );
-                        auto_derivations.push(result.derivation);
-                        result.disposition == ProofDisposition::Proved
+                        self.reasoning()
+                            .prove(
+                                ProofContext::new(&state.facts, &state.affine),
+                                target_goal(partner, partner_right),
+                            )
+                            .disposition
+                            == ProofDisposition::Proved
                     }));
-                // A written certificate, or a target only a later judgment
-                // proves, retains none, and a use of it rests on everything
-                // before this statement.
-                let auto_derivations = if !certificate_written && target_proved {
-                    auto_derivations
-                        .into_iter()
-                        .collect::<Option<Vec<_>>>()
-                        .unwrap_or_default()
-                } else {
-                    Vec::new()
-                };
                 let redundant = certificate_written && target_proved;
                 // [MSR-4] a blockless target no step discharged is refuted
                 // when the entering context derives the negation of one of
@@ -1257,17 +1255,9 @@ impl Analyzer<'_, '_> {
                         .affine
                         .published_invariants
                         .insert(proof.declaration, target);
-                    if let Some(event) = self
-                        .reasoning()
-                        .establish_invariant_l0(&proof.target, &mut state.facts)
-                    {
-                        self.vocabulary.invariant_events.push((
-                            event,
-                            super::super::reliance::InvariantSource::SourceProof(source_ordinal),
-                        ));
-                    }
+                    self.reasoning()
+                        .establish_invariant_l0(&proof.target, &mut state.facts);
                 }
-                self.output.source_proof_derivations.push(auto_derivations);
                 self.output.source_proofs.push(SourceProofOutcome {
                     node_path: proof.node_path.clone(),
                     use_node_paths: proof
