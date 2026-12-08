@@ -1382,4 +1382,80 @@ def shareIntoWord : Lowered :=
 #eval expectEq "shareIntoWord's frames that do not agree" ((checkRun shareIntoWord).of "FrameAgrees")
   ["function 0 node 1"]
 
+/-! ## The captured symbols of the references a run holds valid
+
+What the runs above with a symbol given two values have in common, checked
+on every run: across one step, a frame that waits keeps the value of every
+symbol, and the frame about to take a step keeps the value of each symbol
+that a reference valid on entry to its node names in the known prefix of a
+location (`heldSyms`). The valuation is the one `checkRun` keeps. Every
+accepted case's run and the clean runs above keep them; `staleCapture` and
+`recaptureLoop 200` do not, at the step whose frame is the first that does
+not agree; and the symbol `driftVal` moves at `heldIndex`'s node 2 is one a
+reference valid there names. -/
+
+/-- The symbols a step of a written place captures. -/
+def stepSyms : StepR T → List Sym
+  | .index _ i | .segment _ i | .page _ i => [i]
+  | .range _ lo hi => [lo, hi]
+  | _ => []
+
+/-- The symbols the references a state holds valid name in the known
+prefixes of their locations. -/
+def heldSyms (a : AState T) : List Sym :=
+  (a.holders.flatMap fun h =>
+    if h.invalid.isSome then [] else h.targets.flatMap fun l => l.known.steps.flatMap stepSyms).eraseDups
+
+/-- `heldSyms` of the analysis's state on entry to a point's node. -/
+def heldSymsAt (L : Lowered) (pt : Pt) : List Sym :=
+  match L.prog[pt.1]? with
+  | some b =>
+    match ((analyzeBody cells (L.pr pt.1) b).pass.ins[pt.2]?).bind id with
+    | some a => heldSyms a
+    | none => []
+  | none => []
+
+/-- The symbols a run moves under the valuation `checkRun` keeps: at each
+machine, for the first frame of a strand, if its activation was in the
+machine before, each symbol of `heldSymsAt` its point whose value is not the
+one it had at the machine before; and for each frame below it, each symbol
+whose value is not that one. `vals` and `before` are the values and the
+activations of the machine before. -/
+def capturesMoved (L : Lowered) : Nat → Machine Pt → Vals → List ActId → List String → List String
+  | 0, _, _, _, acc => acc
+  | n + 1, m, vals, before, acc =>
+    if m.ended.isSome then acc else
+    let now := stepVals L m vals
+    let moved := m.strands.flatMap fun st =>
+      match st.frames with
+      | [] => []
+      | f :: waiting =>
+        (if before.contains f.act then
+          (heldSymsAt L f.point).filterMap fun i =>
+            if valOf now f.act i == valOf vals f.act i then none
+            else some s!"function {f.point.1} node {f.point.2}: symbol {i}"
+        else []) ++
+        waiting.flatMap fun g =>
+          now.filterMap fun ((a, i), v) =>
+            if a == g.act && valOf vals a i != v then
+              some s!"function {g.point.1} node {g.point.2}, waiting: symbol {i}"
+            else none
+    let acts := m.strands.flatMap fun st => st.frames.map (·.act)
+    match pick L {} m with
+    | some m' => capturesMoved L n m' now acts (acc ++ moved)
+    | none => acc ++ moved
+
+/-- The symbols a run from the start moves. -/
+def movedIn (L : Lowered) : List String := capturesMoved L 400 (Machine.start L) [] [] []
+
+#eval expectEq "accepted cases whose run moves a symbol a valid reference names"
+  (acceptedRuns.filterMap fun (n, c, _) => if (movedIn c.low).isEmpty then none else some (n, movedIn c.low)) []
+#eval expectEq "clean runs above that move a symbol a valid reference names"
+  ([("heldIndex", heldIndex), ("recaptureLoop 100", recaptureLoop 100), ("releasingTransfer", releasingTransfer)].filterMap
+    fun (n, L) => if (movedIn L).isEmpty then none else some (n, movedIn L)) []
+#eval expectEq "staleCapture's moved symbols" (movedIn staleCapture) ["function 0 node 3: symbol 200"]
+#eval expectEq "recaptureLoop's moved symbols, one symbol before and in the loop" (movedIn (recaptureLoop 200))
+  ["function 0 node 3: symbol 200"]
+#eval expectEq "the symbols heldIndex's references valid at node 2 name" (heldSymsAt heldIndex (0, 2)) [1]
+
 end OwnCounter
