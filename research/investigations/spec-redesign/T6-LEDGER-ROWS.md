@@ -173,11 +173,11 @@ REF-4: REF-4, TYPE-12; EFF-2: EFF-2, GRAM-13, SCOPE-3; ERR-4: ERR-4, PAR-1. The 
 | #481 | ENT, MSR, CALL, GIVE | 57 |
 | #482 | RANGE | 14 |
 | #483 | FN, INV, PRF, HOLD | 40 |
-| #484 | TYPE, STOR, PROV, WIN, LIV, CONST | 55 |
+| #484 | TYPE, STOR, PROV, WIN, LIV, CONST | 54 |
 | #485 | OP, SET | 35 |
 | #487 | PAR, SHARE, WAIT | 25 |
 | #488 | GRAM, FORM, MOD, PROG, DIAG, PRE, SNAP, SCOPE | 36 |
-| | total | 262 |
+| | total | 261 |
 
 | Case | First rule | Cited among the four | Item |
 | --- | --- | --- | --- |
@@ -344,7 +344,6 @@ REF-4: REF-4, TYPE-12; EFF-2: EFF-2, GRAM-13, SCOPE-3; ERR-4: ERR-4, PAR-1. The 
 | `win2-pos-range-within-length-beside-append` | WIN-2 | REF-4 | #484 |
 | `win3-neg-move-out-of-window-slot` | WIN-3 | OWN-1 | #484 |
 | `win3-pos-destructuring-consume` | WIN-3 | OWN-1 | #484 |
-| `x-base64-rfc-vectors-run` | CONST-1 | OWN-1, EFF-2, REF-4 | #484 |
 | `x-borrowed-pool-tree-run` | TYPE-9 | OWN-1, EFF-2, REF-4 | #484 |
 | `x-wc-chunk-summary-run` | TYPE-9 | OWN-1, EFF-2 | #484 |
 | `liv2-pos-entry-dead-owner-initialization` | SET-1 | EFF-2 | #485 |
