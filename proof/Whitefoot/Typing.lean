@@ -553,12 +553,14 @@ def sourceSig (cx : TCtx) (m : ModId) (f : FileId) (d : DeclView) (σ : List Ty)
     results := d.header.results.map fun x => (paramMT sc x).subst σ ρ,
     row := d.header.row }
 
-/-- Whether a row writes a parameter: it names the parameter after `writes`. -/
+/-- Whether a row writes a parameter: it names the parameter after `writes`.
+A row's tokens are its effect words and, for each place it names, the
+place's base as a binder followed by each field suffix as `.f`. -/
 def rowWrites (row : List STok) (name : String) : Bool :=
   (row.foldl (fun (acc : Bool × Bool) t =>
     match t with
     | .lit "writes" => (acc.1, true)
-    | .lit _ => (acc.1, false)
+    | .lit w => if w.startsWith "." then acc else (acc.1, false)
     | .binder n => (acc.1 || (acc.2 && n == name), acc.2)
     | .path q => (acc.1 || (acc.2 && q.single? == some name), acc.2)) (false, false)).1
 

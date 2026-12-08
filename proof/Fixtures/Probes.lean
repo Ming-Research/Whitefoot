@@ -38,10 +38,6 @@ def recordProbes : List Probe :=
 
 def probes : List Probe := graphProbes ++ recordProbes ++ chapter6Probes
 
-#eval (recordProbes.filter fun p => !p.agrees).map fun p => (p.id, match p.program with
-  | some prog => reprStr (runProbe prog)
-  | none => "")
-
 #guard recordProbes.all Probe.agrees
 
 end Kernel.Modules.Fixtures

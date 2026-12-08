@@ -66,7 +66,8 @@ as the types whose own storage is on the heap, and a type's arguments as
 its parts. -/
 def fixtureParams : Params :=
   { prel := [("Box", .typeName), ("Option", .typeName), ("BoxSlots", .typeName), ("Slots", .typeName),
-      ("Bool", .typeName), ("Array", .typeName), ("Run", .typeName),
+      ("Bool", .typeName), ("Array", .typeName), ("Run", .typeName), ("Frozen", .typeName), ("Result", .typeName),
+      ("frozen_new", .callable),
       ("box_new", .callable), ("box_slots_new", .callable), ("slots_new", .callable), ("place_back", .callable)],
     ownStorageOnHeap := fun t =>
       (match t.head? with
@@ -133,7 +134,10 @@ def prelSigs : List (String × Sig) :=
     { generics := [{ name := "T" }, { name := "N", kind := "const", ty := [.prim "u64"] }],
       results := [{ name := "result", ty := .name ⟨.here, ["Slots"]⟩ 2 :: t ++ [.const { left := .name "N" }] }],
       row := [.lit "pure"] }
-  [("box_new", boxNewSig), ("slots_new", slotsNewSig)]
+  let frozenNewSig : Sig :=
+    { generics := [{ name := "T", bound := some "drop" }], params := [{ name := "value", ty := t }],
+      results := [{ name := "result", ty := .name ⟨.here, ["Frozen"]⟩ 1 :: t }], row := [.lit "pure"] }
+  [("box_new", boxNewSig), ("slots_new", slotsNewSig), ("frozen_new", frozenNewSig)]
 
 /-- What chapter 6 reads from other parts, as the probes need it: the
 operation table's dotless names they meet, the prelude's constructors and
@@ -143,11 +147,13 @@ type. -/
 def l3Fixture : Kernel.L3Params :=
   { opNames := ["iadd", "isub", "imul", "idiv", "irem", "ineg", "iand", "ior", "ixor", "ishl", "ishr", "imin",
       "imax", "cvt", "reinterpret"],
-    prelExtra := [("Box", .structCtor), ("Slots", .structCtor), ("BoxSlots", .structCtor), ("Some", .enumVariant),
+    prelExtra := [("Box", .structCtor), ("Slots", .structCtor), ("BoxSlots", .structCtor), ("Frozen", .structCtor),
+      ("Array", .structCtor), ("Some", .enumVariant), ("Ok", .enumVariant), ("Err", .enumVariant),
       ("None", .enumVariant), ("True", .enumVariant), ("False", .enumVariant), ("Int", .builtinBound),
       ("Float", .builtinBound), ("Eq", .builtinBound)],
     prelSig := fun n => prelSigs.lookup n,
     opKind := fun n => if ["box_new", "slots_new", "box_slots_new"].contains n then some .construction else none,
+    rowSubset := fun a b => (a.filter (· != .lit "pure")).all b.contains,
     opResult := fun op tys =>
       if ["==", "!=", "<", "<=", ">", ">="].contains op then some Kernel.Ty.bool else tys.head? }
 

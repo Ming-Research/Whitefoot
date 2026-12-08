@@ -360,6 +360,16 @@ scope with type and const arguments put for its parameters. -/
 def sigMTs (sc : Scope) (ps rs : List Param) (σ : List Ty) (ρ : List CArg) : List MT × List MT :=
   (ps.map fun x => (paramMT sc x).subst σ ρ, rs.map fun x => (paramMT sc x).subst σ ρ)
 
+/-- A row with each parameter it names spelled by its position, so that two
+signatures whose parameters differ only in spelling have one row. -/
+def rowByPosition (ps : List Param) (row : List STok) : List STok :=
+  let at? (n : String) : Option STok := (ps.findIdx? (·.name == n)).map fun k => .binder s!"#{k}"
+  row.map fun t =>
+    match t with
+    | .binder n => (at? n).getD t
+    | .path q => ((q.single?).bind at?).getD t
+    | _ => t
+
 -- spec FN-4 b3ff7fd79ce4bafb
 -- spec FN-4 994cf3bfe244bbc4
 -- spec FN-4 b096ac7268de6e20
@@ -418,7 +428,8 @@ def entryFaults (sc : Scope) (inv : Inventory) (d : DeclView) : List Staged :=
               let fsc := Scope.of sc.pr sc.l3 sc.p fm ff fd
               let τ := e.targs.map (elabTy! sc none)
               (refines sc.l3 e.site e.member (sigMTs isc mem.sig.params mem.sig.results σ [])
-                (sigMTs fsc fd.header.params fd.header.results τ []) mem.sig.row fd.header.row mem.sig.waits
+                (sigMTs fsc fd.header.params fd.header.results τ []) (rowByPosition mem.sig.params mem.sig.row)
+                (rowByPosition fd.header.params fd.header.row) mem.sig.waits
                 fd.header.waits).map fun r => (Modules.Stage.semantic, r)
             | none => none
           | _, _ => none
@@ -446,7 +457,8 @@ def rawArgRefinement (sc : Scope) (i : Nat) (c : CallW) : List Staged :=
             | some (fm, ff) =>
               let fsc := Scope.of sc.pr sc.l3 sc.p fm ff fd
               (refines sc.l3 c.site q.text (sigMTs csc fs.params fs.results σ [])
-                (sigMTs fsc fd.header.params fd.header.results [] []) fs.row fd.header.row fs.waits
+                (sigMTs fsc fd.header.params fd.header.results [] []) (rowByPosition fs.params fs.row)
+                (rowByPosition fd.header.params fd.header.row) fs.waits
                 fd.header.waits).map fun r => (Modules.Stage.semantic, r)
             | none => none
           | _ => none

@@ -252,6 +252,365 @@ def constEvalOverflow : Probe :=
          ⟨f, 545, 602⟩,
        exitWith "0" ⟨f, 605, 636⟩] ⟨f, 276, 312⟩)])
 
+-- tests/conformance/cases/share1-neg-frozen-write-inner.wf
+def frozenWriteInner : Probe :=
+  let f := caseFile "share1-neg-frozen-write-inner"
+  rejects "share1-neg-frozen-write-inner" "TYPE-2"
+    [.decl (fnView "denied" { results := [{ name := "result", ty := tyP "unit" }], row := [.lit "pure"] }
+      [stmt (.letE "observed" (.call (callW (here "frozen_new") ⟨f, 52, 81⟩
+         [("value", lit "7" "u8" ⟨f, 76, 80⟩)] [tyP "u8"]))) ⟨f, 37, 82⟩,
+       stmt (.assign (place "observed" ⟨f, 89, 103⟩ [.field "inner"]) (.atom (lit "1" "u8" ⟨f, 106, 110⟩)) true)
+         ⟨f, 85, 111⟩,
+       stmt (.ret [.atom (lit "unit" "" ⟨f, 114, 126⟩)]) ⟨f, 114, 126⟩]
+      ⟨f, 0, 32⟩)]
+
+/-! ## TYPE-5 -/
+
+-- tests/conformance/cases/liv2-neg-a-projected-set-target-declares-nothing.wf
+def setTargetDeclaresNothing : Probe :=
+  let f := caseFile "liv2-neg-a-projected-set-target-declares-nothing"
+  rejects "liv2-neg-a-projected-set-target-declares-nothing" "TYPE-5" (caseAliases
+      ⟨f, 0, 44⟩ ⟨f, 45, 91⟩ ++
+    [.decl { kind := .struct, name := "Frame", site := ⟨f, 93, 107⟩,
+             fields := [{ name := "count", ty := tyP "u64", site := ⟨f, 110, 121⟩ }] },
+     .decl (mainView
+      [stmt (.assign (place "absent" ⟨f, 395, 407⟩ [.field "count"]) (.atom (lit "4" "u64" ⟨f, 410, 415⟩)) true)
+         ⟨f, 391, 416⟩,
+       exitWith "0" ⟨f, 419, 450⟩] ⟨f, 125, 161⟩)])
+
+-- tests/conformance/cases/type5-neg-body-payload-on-array.wf
+def payloadOnArray : Probe :=
+  let f := caseFile "type5-neg-body-payload-on-array"
+  rejects "type5-neg-body-payload-on-array" "TYPE-5"
+    [.decl (fnView "wrong_array"
+      { params := [{ name := "cell", kind := "&", ty := tyN "Array" [tyP "u64", [.const { left := .num 1 }]] }],
+        results := [{ name := "result", ty := tyP "u64" }], row := [.lit "reads", .binder "cell"] }
+      [stmt (.letE "direct" (.atom (rd "cell" ⟨f, 189, 203⟩ [.referent, .payload "Some" "len"])))
+         ⟨f, 176, 204⟩,
+       stmt (.ret [.atom (rd "direct" ⟨f, 207, 221⟩)]) ⟨f, 207, 221⟩]
+      ⟨f, 0, 63⟩),
+     .decl (mainView [stdExitWith "0" ⟨f, 280, 325⟩]
+      ⟨f, 225, 275⟩ stdMainSig)]
+
+-- tests/conformance/cases/type5-neg-arg-mismatch.wf
+def argMismatch : Probe :=
+  let f := caseFile "type5-neg-arg-mismatch"
+  rejects "type5-neg-arg-mismatch" "TYPE-5" (caseAliases ⟨f, 0, 44⟩
+      ⟨f, 45, 91⟩ ++
+    [.decl (fnView "takes_i32"
+      { params := [{ name := "x", ty := tyP "i32" }], results := [{ name := "function_result", ty := tyP "unit" }],
+        row := [.lit "pure"] }
+      [stmt (.ret [.atom (lit "unit" "" ⟨f, 148, 160⟩)]) ⟨f, 148, 160⟩]
+      ⟨f, 93, 143⟩),
+     .decl (mainView
+      [stmt (.letE "u" (.atom (lit "unit" "" ⟨f, 301, 306⟩))) ⟨f, 293, 306⟩,
+       stmt (.letE "r" (.call (callW (here "takes_i32") ⟨f, 317, 332⟩ [("x", rd "u" ⟨f, 327, 331⟩)])))
+         ⟨f, 309, 333⟩,
+       exitWith "0" ⟨f, 336, 367⟩] ⟨f, 164, 200⟩)])
+
+-- tests/conformance/cases/type5-neg-constructor-call-boundary-6.wf
+def constructionStatement : Probe :=
+  let f := caseFile "type5-neg-constructor-call-boundary-6"
+  rejects "type5-neg-constructor-call-boundary-6" "TYPE-5" (caseAliases
+      ⟨f, 0, 44⟩ ⟨f, 45, 91⟩ ++
+    [.decl { kind := .struct, name := "Empty", site := ⟨f, 93, 107⟩ },
+     .decl (mainView
+      [stmt (.call (callW (here "Empty") ⟨f, 152, 159⟩)) ⟨f, 152, 160⟩,
+       exitWith "0" ⟨f, 163, 194⟩] ⟨f, 111, 147⟩)])
+
+/-! ## TYPE-6, the prelude -/
+
+-- tests/conformance/cases/prov1-neg-a-source-nominal-collides-with-a-container.wf
+def nominalBesidePrelude : Probe :=
+  let f := caseFile "prov1-neg-a-source-nominal-collides-with-a-container"
+  rejects "prov1-neg-a-source-nominal-collides-with-a-container" "TYPE-6" (caseAliases
+      ⟨f, 0, 44⟩ ⟨f, 45, 91⟩ ++
+    [.decl { kind := .struct, name := "Slots", site := ⟨f, 93, 107⟩,
+             fields := [{ name := "x", ty := tyP "u64", site := ⟨f, 110, 117⟩ }] },
+     .decl (mainView [exitWith "0" ⟨f, 244, 275⟩] ⟨f, 121, 157⟩)])
+
+/-! ## TYPE-7 -/
+
+-- tests/conformance/cases/type7-neg-implicit-read.wf
+def implicitRead : Probe :=
+  let f := caseFile "type7-neg-implicit-read"
+  rejects "type7-neg-implicit-read" "TYPE-7" (caseAliases ⟨f, 0, 44⟩
+      ⟨f, 45, 91⟩ ++
+    [.decl (fnView "takes"
+      { params := [{ name := "value", ty := tyP "i32" }],
+        results := [{ name := "function_result", ty := tyP "unit" }], row := [.lit "pure"] }
+      [stmt (.ret [.atom (lit "unit" "" ⟨f, 148, 160⟩)]) ⟨f, 148, 160⟩]
+      ⟨f, 93, 143⟩),
+     .decl (mainView
+      [stmt (.letE "a" (.atom (lit "1" "i32" ⟨f, 476, 481⟩))) ⟨f, 468, 482⟩,
+       stmt (.letE "p" (.atom (.borrow (place "a" ⟨f, 493, 495⟩)))) ⟨f, 485, 496⟩,
+       stmt (.call (callW (here "takes") ⟨f, 499, 514⟩ [("value", rd "p" ⟨f, 505, 513⟩)])) ⟨f, 499, 515⟩,
+       exitWith "0" ⟨f, 518, 549⟩] ⟨f, 164, 200⟩)])
+
+-- tests/conformance/cases/type7-neg-range-referent-value.wf
+def runReferentValue : Probe :=
+  let f := caseFile "type7-neg-range-referent-value"
+  rejects "type7-neg-range-referent-value" "TYPE-7"
+    [.decl (fnView "probe"
+      { params := [{ name := "r", kind := "&", ty := [.run, .prim "u64"] }],
+        results := [{ name := "result", ty := tyP "unit" }], row := [.lit "reads", .binder "r"] }
+      [stmt (.letE "x" (.atom (rd "r" ⟨f, 57, 60⟩ [.referent]))) ⟨f, 49, 60⟩,
+       stmt (.ret [.atom (lit "unit" "" ⟨f, 63, 75⟩)]) ⟨f, 63, 75⟩]
+      ⟨f, 0, 44⟩),
+     .decl (mainView [stdExitWith "0" ⟨f, 134, 179⟩]
+      ⟨f, 79, 129⟩ stdMainSig)]
+
+/-! ## TYPE-8 -/
+
+-- tests/conformance/cases/type8-neg-paged-run-field.wf
+def pagedRunField : Probe :=
+  let f := caseFile "type8-neg-paged-run-field"
+  rejects "type8-neg-paged-run-field" "TYPE-8"
+    [.decl { kind := .struct, name := "Stored", site := ⟨f, 0, 15⟩,
+             fields := [{ name := "run", ty := tyN "Run" [tyP "u64"], site := ⟨f, 18, 32⟩ }] },
+     .decl (mainView [stdExitWith "0" ⟨f, 91, 136⟩]
+      ⟨f, 36, 86⟩ stdMainSig)]
+
+/-! ## SET-1, a reference that does not write -/
+
+-- tests/conformance/cases/x-borrow-write-through-shared-borrow.wf
+def writeThroughReading : Probe :=
+  let f := caseFile "x-borrow-write-through-shared-borrow"
+  rejects "x-borrow-write-through-shared-borrow" "SET-1" (caseAliases
+      ⟨f, 0, 44⟩ ⟨f, 45, 91⟩ ++
+    [.decl (fnView "store"
+      { params := [{ name := "cell", kind := "&", ty := tyN "Box" [tyP "i32"] }],
+        results := [{ name := "function_result", ty := tyP "unit" }], row := [.lit "reads", .binder "cell"] }
+      [stmt (.assign (place "cell" ⟨f, 243, 254⟩ [.referent, .field "inner"]) (.atom (lit "9" "i32" ⟨f, 257, 262⟩)) true)
+         ⟨f, 239, 263⟩,
+       stmt (.ret [.atom (lit "unit" "" ⟨f, 266, 278⟩)]) ⟨f, 266, 278⟩]
+      ⟨f, 93, 155⟩),
+     .decl (mainView
+      [stmt (.letE "a" (.call (callW (here "box_new") ⟨f, 634, 662⟩
+         [("value", lit "1" "i32" ⟨f, 656, 661⟩)] [tyP "i32"]))) ⟨f, 626, 663⟩,
+       stmt (.call (callW (here "store") ⟨f, 666, 681⟩ [("cell", .borrow (place "a" ⟨f, 678, 680⟩))])) ⟨f, 666, 682⟩,
+       exitWith "0" ⟨f, 685, 716⟩] ⟨f, 282, 318⟩)])
+
+/-! ## CONST-1, a mode word and a name's type -/
+
+-- tests/conformance/cases/const1-neg-runtime-arithmetic-mode.wf
+def constModeWord : Probe :=
+  let f := caseFile "const1-neg-runtime-arithmetic-mode"
+  let twice : ConstW := { left := .name "n", op := some ("*", "wrap", .num 2) }
+  rejects "const1-neg-runtime-arithmetic-mode" "CONST-1" (caseAliases
+      ⟨f, 0, 44⟩ ⟨f, 45, 91⟩ ++
+    [.decl (fnView "doubled"
+      { generics := [{ name := "n", kind := "const", ty := tyP "u64" }],
+        params := [{ name := "count", ty := tyP "u64" }],
+        results := [{ name := "result", ty := tyN "Slots" [tyP "u64", [.const twice]] }], row := [.lit "pure"] }
+      [stmt (.ret [.call (callW (here "slots_new") ⟨f, 257, 286⟩ [] [tyP "u64", [.const twice]])])
+         ⟨f, 250, 287⟩]
+      ⟨f, 93, 167⟩),
+     .decl (mainView
+      [stmt (.letE "cells" (.call (callW (here "doubled") ⟨f, 626, 652⟩
+         [("count", lit "7" "u64" ⟨f, 646, 651⟩)] [[.const { left := .num 3 }]])))
+         ⟨f, 614, 653⟩,
+       exitWith "0" ⟨f, 656, 687⟩] ⟨f, 291, 327⟩)])
+
+-- tests/conformance/cases/const1-neg-noninteger.wf
+def constNonInteger : Probe :=
+  let f := caseFile "const1-neg-noninteger"
+  rejects "const1-neg-noninteger" "CONST-1" (caseAliases ⟨f, 0, 44⟩
+      ⟨f, 45, 91⟩ ++
+    [.decl { kind := .constDecl, name := "name", constTy := tyP "unit", cvalue := [.unitLit],
+             site := ⟨f, 93, 117⟩ },
+     .decl (mainView
+      [stmt (.letE "xs" (.call (callW (here "slots_new") ⟨f, 320, 344⟩ []
+         [tyP "i32", [.const { left := .name "name" }]]))) ⟨f, 311, 345⟩,
+       exitWith "0" ⟨f, 348, 379⟩] ⟨f, 119, 155⟩)])
+
+/-! ## FN-2 -/
+
+-- tests/conformance/cases/fn2-neg-trailing-type-argument.wf
+def trailingTypeArgument : Probe :=
+  let f := caseFile "fn2-neg-trailing-type-argument"
+  rejects "fn2-neg-trailing-type-argument" "FN-2" (caseAliases ⟨f, 0, 44⟩
+      ⟨f, 45, 91⟩ ++
+    [.decl (fnView "generic"
+      { generics := [{ name := "T", bound := some "Int" }], params := [{ name := "value", ty := tyN "T" }],
+        results := [{ name := "result", ty := tyN "T" }], row := [.lit "pure"],
+        clauses := [.ensures [.binder "result", .lit "==", .binder "result"]] }
+      [stmt (.ret [.atom (rd "value" ⟨f, 185, 198⟩)]) ⟨f, 185, 198⟩]
+      ⟨f, 93, 139⟩),
+     .decl (mainView
+      [stmt (.letE "bad" (.call (callW (here "generic") ⟨f, 253, 286⟩
+         [("value", lit "1" "i32" ⟨f, 280, 285⟩)] [tyP "i32", tyP "i32"]))) ⟨f, 243, 287⟩,
+       exitWith "0" ⟨f, 290, 321⟩] ⟨f, 202, 238⟩)])
+
+-- tests/conformance/cases/fn2-neg-eq-bound-float.wf
+def eqBoundFloat : Probe :=
+  let f := caseFile "fn2-neg-eq-bound-float"
+  rejects "fn2-neg-eq-bound-float" "FN-2"
+    [.decl { kind := .struct, name := "BoundFloat", site := ⟨f, 0, 19⟩,
+             fields := [{ name := "index", ty := tyP "u32", site := ⟨f, 22, 33⟩ },
+                        { name := "fraction", ty := tyP "f64", site := ⟨f, 36, 50⟩ }] },
+     .decl (fnView "same"
+      { generics := [{ name := "T", bound := some "Eq" }],
+        params := [{ name := "left", ty := tyN "T" }, { name := "right", ty := tyN "T" }],
+        results := [{ name := "result", ty := tyN "Bool" }], row := [.lit "pure"] }
+      [stmt (.ret [.infix "==" (rd "left" ⟨f, 120, 133⟩) (rd "right" ⟨f, 120, 133⟩) ⟨f, 120, 133⟩])
+         ⟨f, 113, 134⟩]
+      ⟨f, 54, 108⟩),
+     .decl (fnView "forward"
+      { params := [{ name := "value", ty := tyN "BoundFloat" }], results := [{ name := "result", ty := tyN "Bool" }],
+        row := [.lit "pure"] }
+      [stmt (.ret [.call (callW (here "same") ⟨f, 200, 245⟩
+         [("left", rd "value" ⟨f, 219, 230⟩), ("right", rd "value" ⟨f, 232, 244⟩)] [tyN "BoundFloat"])])
+         ⟨f, 193, 246⟩]
+      ⟨f, 138, 188⟩),
+     .decl (mainView [stdExitWith "0" ⟨f, 305, 350⟩]
+      ⟨f, 250, 300⟩ stdMainSig)]
+
+/-! ## FN-3 -/
+
+/-- An interface with no header parameters and the given members. -/
+def ifaceView (name : String) (members : List MemberView) (s : Site) (generics : List Generic := []) : DeclView :=
+  { kind := .interface, name, members, header := { generics }, site := s }
+
+/-- A binding of an interface application and its entries. -/
+def bindingView (name : String) (iface : String) (args : List TyW) (entries : List BindEntry) (s : Site) :
+    DeclView :=
+  { kind := .binding, name, bindsTo := some (here iface, args), entries, site := s }
+
+/-- `fn name() -> result: i32 pure { return v_i32; }`. -/
+def constantFn (name v : String) (s r : Site) : DeclView :=
+  fnView name { results := [{ name := "result", ty := tyP "i32" }], row := [.lit "pure"] }
+    [stmt (.ret [.atom (lit v "i32" r)]) r] s
+
+def i32Member (name : String) (s : Site) : MemberView :=
+  { name, sig := { results := [{ name := "result", ty := tyP "i32" }], row := [.lit "pure"] }, site := s }
+
+-- tests/conformance/cases/fn3-neg-source-contract-bound.wf
+def sourceBound : Probe :=
+  let f := caseFile "fn3-neg-source-contract-bound"
+  rejects "fn3-neg-source-contract-bound" "FN-3" (caseAliases ⟨f, 0, 44⟩
+      ⟨f, 45, 91⟩ ++
+    [.decl (ifaceView "SourceBound" [] ⟨f, 93, 116⟩),
+     .decl (fnView "identity"
+      { generics := [{ name := "T", bound := some "SourceBound" }], params := [{ name := "value", ty := tyN "T" }],
+        results := [{ name := "result", ty := tyN "T" }], row := [.lit "pure"] }
+      [stmt (.ret [.atom (rd "value" ⟨f, 180, 193⟩)]) ⟨f, 180, 193⟩]
+      ⟨f, 120, 175⟩),
+     .decl (mainView [exitWith "0" ⟨f, 238, 269⟩] ⟨f, 197, 233⟩)])
+
+-- tests/conformance/cases/fn3-neg-contract-arguments.wf
+def markerApplied : Probe :=
+  let f := caseFile "fn3-neg-contract-arguments"
+  rejects "fn3-neg-contract-arguments" "FN-3" (caseAliases ⟨f, 0, 44⟩
+      ⟨f, 45, 91⟩ ++
+    [.decl (ifaceView "Marker" [] ⟨f, 93, 111⟩),
+     .decl (bindingView "First" "Marker" [tyP "i32"] [] ⟨f, 115, 144⟩),
+     .decl (mainView [exitWith "0" ⟨f, 189, 220⟩] ⟨f, 148, 184⟩)])
+
+-- tests/conformance/cases/fn3-neg-extra-binding.wf
+def extraBinding : Probe :=
+  let f := caseFile "fn3-neg-extra-binding"
+  rejects "fn3-neg-extra-binding" "FN-3" (caseAliases ⟨f, 0, 44⟩
+      ⟨f, 45, 91⟩ ++
+    [.decl (ifaceView "Single" [i32Member "value" ⟨f, 114, 145⟩] ⟨f, 93, 111⟩),
+     .decl (bindingView "First" "Single" []
+      [{ member := "value", fn := here "make_value", site := ⟨f, 176, 195⟩ },
+       { member := "extra", fn := here "make_extra", site := ⟨f, 198, 217⟩ }] ⟨f, 149, 173⟩),
+     .decl (constantFn "make_value" "1" ⟨f, 221, 256⟩ ⟨f, 261, 274⟩),
+     .decl (constantFn "make_extra" "2" ⟨f, 278, 313⟩ ⟨f, 318, 331⟩),
+     .decl (mainView [exitWith "0" ⟨f, 376, 407⟩] ⟨f, 335, 371⟩)])
+
+-- tests/conformance/cases/fn3-neg-missing-binding.wf
+def missingBinding : Probe :=
+  let f := caseFile "fn3-neg-missing-binding"
+  rejects "fn3-neg-missing-binding" "FN-3" (caseAliases ⟨f, 0, 44⟩
+      ⟨f, 45, 91⟩ ++
+    [.decl (ifaceView "Pair" [i32Member "first" ⟨f, 112, 143⟩,
+       i32Member "second" ⟨f, 146, 178⟩] ⟨f, 93, 109⟩),
+     .decl (bindingView "First" "Pair" []
+      [{ member := "first", fn := here "make_first", site := ⟨f, 207, 226⟩ }] ⟨f, 182, 204⟩),
+     .decl (constantFn "make_first" "1" ⟨f, 230, 265⟩ ⟨f, 270, 283⟩),
+     .decl (constantFn "make_second" "2" ⟨f, 287, 323⟩ ⟨f, 328, 341⟩),
+     .decl (mainView [exitWith "0" ⟨f, 386, 417⟩] ⟨f, 345, 381⟩)])
+
+/-! ## FN-4 -/
+
+-- tests/conformance/cases/fn4-neg-function-signature-mismatch.wf
+def signatureMismatch : Probe :=
+  let f := caseFile "fn4-neg-function-signature-mismatch"
+  rejects "fn4-neg-function-signature-mismatch" "FN-4" (caseAliases
+      ⟨f, 0, 44⟩ ⟨f, 45, 91⟩ ++
+    [.decl (ifaceView "Select"
+      [{ name := "select", site := ⟨f, 114, 156⟩,
+         sig := { params := [{ name := "value", ty := tyP "u64" }], results := [{ name := "result", ty := tyP "u64" }],
+                  row := [.lit "pure"] } }] ⟨f, 93, 111⟩),
+     .decl (fnView "choose"
+      { params := [{ name := "value", ty := tyN "Bool" }], results := [{ name := "result", ty := tyN "Bool" }],
+        row := [.lit "pure"] }
+      [stmt (.ret [.atom (rd "value" ⟨f, 208, 221⟩)]) ⟨f, 208, 221⟩]
+      ⟨f, 160, 203⟩),
+     .decl (bindingView "Wrong" "Select" [] [{ member := "select", fn := here "choose", site := ⟨f, 252, 268⟩ }]
+      ⟨f, 225, 249⟩),
+     .decl (mainView [exitWith "0" ⟨f, 313, 344⟩] ⟨f, 272, 308⟩)])
+
+-- tests/conformance/cases/fn4-neg-formal-region-position.wf
+def formalRegionPosition : Probe :=
+  let f := caseFile "fn4-neg-formal-region-position"
+  let cellRef (x : String) : Param := { name := x, kind := "&", ty := tyN "Cell" }
+  rejects "fn4-neg-formal-region-position" "FN-4" (caseAliases ⟨f, 0, 44⟩
+      ⟨f, 45, 91⟩ ++
+    [.decl { kind := .struct, name := "Cell", site := ⟨f, 93, 106⟩,
+             fields := [{ name := "value", ty := tyP "u8", site := ⟨f, 109, 119⟩ }] },
+     .decl (ifaceView "FirstValue"
+      [{ name := "read", site := ⟨f, 148, 205⟩,
+         sig := { params := [cellRef "x", cellRef "y"], results := [{ name := "result", ty := tyP "u8" }],
+                  row := [.lit "reads", .binder "x", .lit ".value"] } }] ⟨f, 123, 145⟩),
+     .decl (fnView "second_value"
+      { params := [cellRef "first", cellRef "second"], results := [{ name := "result", ty := tyP "u8" }],
+        row := [.lit "reads", .binder "second", .lit ".value"] }
+      [stmt (.ret [.atom (rd "second" ⟨f, 385, 398⟩ [.referent, .field "value"])]) ⟨f, 378, 399⟩]
+      ⟨f, 209, 287⟩),
+     .decl (bindingView "Wrong" "FirstValue" []
+      [{ member := "read", fn := here "second_value", site := ⟨f, 434, 454⟩ }] ⟨f, 403, 431⟩),
+     .decl (mainView [exitWith "0" ⟨f, 499, 530⟩] ⟨f, 458, 494⟩)])
+
+/-! ## FN-5 -/
+
+-- tests/conformance/cases/fn5-neg-ambiguous-formal-member.wf
+def ambiguousMember : Probe :=
+  let f := caseFile "fn5-neg-ambiguous-formal-member"
+  rejects "fn5-neg-ambiguous-formal-member" "FN-5" (caseAliases ⟨f, 0, 44⟩
+      ⟨f, 45, 91⟩ ++
+    [.decl (ifaceView "Reader"
+      [{ name := "read", site := ⟨f, 123, 161⟩,
+         sig := { params := [{ name := "value", ty := tyN "T" }], results := [{ name := "result", ty := tyP "u64" }],
+                  row := [.lit "pure"] } }] ⟨f, 93, 120⟩ [{ name := "T", bound := some "copy" }]),
+     .decl (fnView "select"
+      { generics := [{ name := "Reader", kind := "interface", group := some (here "Reader"), binders := ["A"] },
+                     { name := "Reader", kind := "interface", group := some (here "Reader"), binders := ["B"] }],
+        params := [{ name := "first", ty := tyN "A" }, { name := "second", ty := tyN "B" }],
+        results := [{ name := "result", ty := tyP "u64" }], row := [.lit "pure"] }
+      [stmt (.ret [.call (callW (here "Reader") ⟨f, 269, 295⟩ [("value", rd "first" ⟨f, 282, 294⟩)]
+         (member := some "read"))]) ⟨f, 262, 296⟩]
+      ⟨f, 165, 257⟩),
+     .decl (mainView [exitWith "0" ⟨f, 341, 372⟩] ⟨f, 300, 336⟩)])
+
+/-! ## FN-6 -/
+
+-- tests/conformance/cases/fn6-neg-growing-function-argument.wf
+def growingFunctionArgument : Probe :=
+  let f := caseFile "fn6-neg-growing-function-argument"
+  let unitSig : FnSigW := { results := [{ name := "result", ty := tyP "unit" }], row := [.lit "pure"] }
+  rejects "fn6-neg-growing-function-argument" "FN-6" (caseAliases ⟨f, 0, 44⟩
+      ⟨f, 45, 91⟩ ++
+    [.decl (fnView "nested"
+      { generics := [{ name := "work", kind := "fn", fnSig := some unitSig }],
+        results := [{ name := "result", ty := tyP "unit" }], row := [.lit "pure"] }
+      [stmt (.ret [.call (callW (here "nested") ⟨f, 169, 201⟩ []
+         [[.fnArg (here "nested") 1, .fnArg (here "work") 0]])]) ⟨f, 162, 202⟩]
+      ⟨f, 93, 157⟩),
+     .decl (mainView [exitWith "0" ⟨f, 247, 278⟩] ⟨f, 206, 242⟩)])
+
 /-! ## Accepted cases -/
 
 -- tests/conformance/cases/fn6-pos-recursion.wf
@@ -317,16 +676,47 @@ def eqBound : Probe :=
        stdExitWith "0" ⟨f, 683, 728⟩]
       ⟨f, 126, 176⟩ stdMainSig)]
 
+-- tests/conformance/cases/fn3-pos-distinct-actual-names.wf
+def distinctActualNames : Probe :=
+  let f := caseFile "fn3-pos-distinct-actual-names"
+  accepts "fn3-pos-distinct-actual-names" (caseAliases ⟨f, 0, 44⟩
+      ⟨f, 45, 91⟩ ++
+    [.decl (ifaceView "Marker" [] ⟨f, 93, 120⟩ [{ name := "T", bound := some "copy" }]),
+     .decl (bindingView "First" "Marker" [tyP "i32"] [] ⟨f, 124, 153⟩),
+     .decl (bindingView "Second" "Marker" [tyP "i32"] [] ⟨f, 157, 187⟩),
+     .decl (mainView [exitWith "0" ⟨f, 232, 263⟩] ⟨f, 191, 227⟩)])
+
+-- tests/conformance/cases/fn3-pos-empty-marker-conformance.wf
+def emptyMarker : Probe :=
+  let f := caseFile "fn3-pos-empty-marker-conformance"
+  accepts "fn3-pos-empty-marker-conformance" (caseAliases ⟨f, 0, 44⟩
+      ⟨f, 45, 91⟩ ++
+    [.decl (ifaceView "Marker" [] ⟨f, 93, 111⟩),
+     .decl (bindingView "First" "Marker" [] [] ⟨f, 115, 139⟩),
+     .decl (mainView [exitWith "0" ⟨f, 184, 215⟩] ⟨f, 143, 179⟩)])
+
 /-! ## The probes -/
 
 def chapter6Probes : List Probe :=
   [type6Shadow, type6DupVariant, type6LocalBesideConst, continueOutsideLoop, continueUnknownLabel,
    continueNonEnclosing, matchForeignVariant, boxConstructorCall, boxDestructuring, constructorCallBoundary,
-   derefNonReference, countedBinderWrite, windowPartWrite, constEvalOverflow, recursion, eqBound]
+   derefNonReference, countedBinderWrite, windowPartWrite, constEvalOverflow, frozenWriteInner,
+   setTargetDeclaresNothing, payloadOnArray, argMismatch, constructionStatement, nominalBesidePrelude, implicitRead,
+   runReferentValue, pagedRunField, writeThroughReading, constModeWord, constNonInteger, trailingTypeArgument,
+   eqBoundFloat, sourceBound, markerApplied, extraBinding, missingBinding, signatureMismatch, formalRegionPosition,
+   ambiguousMember, growingFunctionArgument, recursion, eqBound, distinctActualNames, emptyMarker]
 
-#eval chapter6Probes.map fun p => (p.id, match p.program with
-  | some prog => reprStr (runProbe prog)
-  | none => "")
+/-- A probe's verdict as one line: its rule, site and payload. -/
+def verdictLine (pr : Probe) : String :=
+  match pr.program.map runProbe with
+  | some (.reject r) => s!"{pr.id}: {r.rule} at {r.site.start}-{r.site.stop} {r.payload}"
+  | some .accept => s!"{pr.id}: accept"
+  | some (.input _) => s!"{pr.id}: input"
+  | none => s!"{pr.id}: no program"
+
+#eval show IO Unit from do
+  let bad := (chapter6Probes.filter fun p => !p.agrees).map verdictLine
+  unless bad.isEmpty do throw (IO.userError ("disagreeing: " ++ " | ".intercalate bad))
 
 #guard chapter6Probes.all Probe.agrees
 
