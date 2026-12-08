@@ -353,13 +353,16 @@ def stmtPaths : Nat → List (Option String) → Tree → List (Nat × PathEnd)
     | _ => [(0, .through)]
 
 /-- The control paths of a statement list: each path of its first statement,
-continued by the paths of the rest when it reaches its end. -/
+continued by the paths of the rest when it reaches its end. A path is kept
+as its deliveries and its end, each once: the judgments read only which
+of them occur, and a block of `k` statements that each reach their end two
+ways has `2^k` paths. -/
 def blockPaths : Nat → List (Option String) → List Tree → List (Nat × PathEnd)
   | 0, _, _ => []
   | _ + 1, _, [] => [(0, .through)]
   | fuel + 1, loops, s :: rest =>
-    (stmtPaths fuel loops s).flatMap fun (k, e) =>
-      if e == .through then (blockPaths fuel loops rest).map fun (j, e') => (k + j, e') else [(k, e)]
+    ((stmtPaths fuel loops s).eraseDups.flatMap fun (k, e) =>
+      if e == .through then (blockPaths fuel loops rest).map fun (j, e') => (k + j, e') else [(k, e)]).eraseDups
 end
 
 /-- Whether every path of every arm or branch of a value initializer ends in
@@ -504,9 +507,9 @@ shaped tokens is the node's rule, and what follows each nonterminal child
 may follow the child; `SOURCE_END` may follow each start production. It is
 stated over lookahead sets, so what follows a node needs no token: the sets
 it admits are those of a shaped token, of the end of input and of one
-symbol. Sets whose symbols do not overlap pairwise are excluded: under the
-sets of every symbol the recognizer takes an optional's consuming arm at a
-tree of its exit arm. -/
+symbol. Of the two sets the recognizer reads, one whose symbols do not
+overlap pairwise is excluded: under the sets of every symbol the recognizer
+takes an optional's consuming arm at a tree of its exit arm. -/
 def ArmChoiceExact : Prop :=
   (∀ s ∈ startNames, admissible (ntIndex s) [] = true) ∧
   ∀ (r : Nat) (kids : List LTree) (pre las : List (List Nat)),

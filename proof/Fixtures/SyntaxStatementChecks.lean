@@ -309,6 +309,148 @@ def exDerived : Option (Tree × List Tok) :=
   | some (_, toks) => laPairwise (toks.map tokSats)
   | none => false
 
+/-! ## The joints at every node in one pass
+
+`loweredHolds` evaluates each joint at a node from the node alone, which
+costs a pass over the node's subtree and, for `ArmChoiceExact`, over the
+whole record: a record of `n` tokens whose lowered tree nests `d` deep costs
+`n·d` and more, and a conformance case of 4,096 `use` steps nests 4,096 deep.
+`walkHolds` checks the same at every node in one pass: each node's first two
+terminals, yield length and steps from its children's, and the lookahead sets
+`ArmChoiceExact` reads from the record's own, each leaf being the record's
+token at its position. -/
+
+/-- What the joints read of a lowered tree: its first two terminals
+(`terms.take 2`), its yield's length, its steps and its number of trees. -/
+structure Summary where
+  first : List Nat
+  len : Nat
+  steps : Nat
+  size : Nat
+
+/-- The first two terminals of trees one after the other, from each tree's
+first two. -/
+def firstOf (ss : List Summary) : List Nat := ss.foldr (fun s acc => (s.first ++ acc).take 2) []
+
+/-- The first two lookahead sets of a record from a position: those of
+`sats.toList.drop q` that `admissible` reads. -/
+def setsAt (sats : Array (List Nat)) (q : Nat) : List (List Nat) := (sats.extract q (q + 2)).toList
+
+/-- Whether a token is the record's token at its position. -/
+def sameTok (a b : Tok) : Bool := a.shape == b.shape && a.text == b.text && a.start == b.start && a.stop == b.stop
+
+/-- `ArmChoiceExact` and `FollowSound` at each child of a node of `a`, the
+child's first token at `p`: the sets after a nonterminal child are
+`admissible` for it, and the terminals after it, then the node's
+`FOLLOW_2`, begin with a string of its own. -/
+def kidsHold (sats : Array (List Nat)) (a : Nat) : Nat → List (LTree × Summary) → Bool
+  | _, [] => true
+  | p, (k, s) :: rest =>
+    (match k.sym with
+     | .t _ => true
+     | .n b => admissible b (setsAt sats (p + s.len)) && followHolds a b (firstOf (rest.map (·.2)))) &&
+      kidsHold sats a (p + s.len) rest
+
+/-- The summary of a node of rule `r` from its children's. -/
+def nodeSummary (r : Nat) (ss : List Summary) : Summary :=
+  { first := firstOf ss, len := ss.foldl (fun n s => n + s.len) 0,
+    steps := 1 + (if ntIsProduction.getD (ruleAt r).1 false then 1 else 0) + ss.foldl (fun n s => n + s.steps) 0,
+    size := 1 + ss.foldl (fun n s => n + s.size) 0 }
+
+/-- The joints at a node of rule `r` whose first token is at `p`, with
+summary `s` and its children's summaries `ss`: `FirstSound`,
+`DerivationStepsBounded`, `ArmChoiceExact` at the node, and `ArmChoiceExact`
+and `FollowSound` at its children. -/
+def nodeHolds (sats : Array (List Nat)) (p r : Nat) (kids : List LTree) (ss : List Summary) (s : Summary) :
+    Bool :=
+  let a := (ruleAt r).1
+  (first2.getD a F2.empty).has s.first && decide (s.steps < (s.len + 1) * 4096) &&
+    admissible a (setsAt sats (p + s.len)) && chooseArm sats a p == some (ruleAt r).2 &&
+    kidsHold sats a p (kids.zip ss)
+
+mutual
+/-- The summary of a lowered tree whose first token is at `p` of a record's
+tokens `toks`, whose lookahead sets are `sats`, and whether the joints hold
+at each of its nodes (`nodeHolds`), and `FirstSound` and the record's token
+at each leaf. -/
+def walk (toks : Array Tok) (sats : Array (List Nat)) (p : Nat) : LTree → Summary × Bool
+  | .leaf i tok =>
+    ({ first := [i], len := 1, steps := 1, size := 1 },
+      sameTok tok (toks.getD p default) && (symSet first2 (.t i)).has [i])
+  | .node r kids =>
+    let (ss, ok) := walkList toks sats p kids
+    let s := nodeSummary r ss
+    (s, ok && nodeHolds sats p r kids ss s)
+
+/-- The summaries of lowered trees one after the other from `p`, and whether
+the joints hold at each of their nodes. -/
+def walkList (toks : Array Tok) (sats : Array (List Nat)) (p : Nat) : List LTree → List Summary × Bool
+  | [] => ([], true)
+  | k :: ks =>
+    let (s, ok) := walk toks sats p k
+    let (ss, ok') := walkList toks sats (p + s.len) ks
+    (s :: ss, ok && ok')
+end
+
+/-- The one pass over a record's lowered tree: its summary, and whether
+`FirstSound`, `DerivationStepsBounded`, `ArmChoiceExact` and `FollowSound`
+hold at every node and the tree's leaves are the record's tokens. Each leaf
+being the record's token at its position, the record's lookahead sets are,
+at each node, the sets before it, those of its yield and those after it,
+which `ArmChoiceExact` reads. -/
+def walkRecord (toks : List Tok) (lt : LTree) : Summary × Bool :=
+  let arr := toks.toArray
+  let (s, ok) := walk arr (arr.map tokSats) 0 lt
+  (s, ok && s.len == arr.size)
+
+/-- The checks of the joints on a record's tokens, tree and lowered tree:
+`loweringHolds`, and the one pass of `walkRecord`. -/
+def walkHolds (start : String) (t : Tree) (toks : List Tok) (lt : LTree) : Bool :=
+  loweringHolds start t lt && (walkRecord toks lt).2
+
+/-- Whether, at each node of the lowered tree of a record's tokens, the one
+pass's summary is what the definitions give (`terms.take 2`, `yield.length`,
+`steps`) and its verdict is what `firstAt`, `stepsAt`, `armAt` and
+`followAt` give from the node alone. -/
+def walkAgrees (toks : List Tok) (lt : LTree) : Bool :=
+  let arr := toks.toArray
+  let sats := arr.map tokSats
+  (nodesFrom 0 lt).all fun (p, n) =>
+    let (s, _) := walk arr sats p n
+    let here := match n with
+      | .leaf i _ => (symSet first2 (.t i)).has [i]
+      | .node r kids => nodeHolds sats p r kids (walkList arr sats p kids).1 s
+    s.first == n.terms.take 2 && s.len == n.yield.length && s.steps == n.steps &&
+      here == (firstAt n && stepsAt n && armAt (toks.map tokSats) p n && followAt n)
+
+/-- The tokens, tree and lowered tree of the record of a source. -/
+def loweredRecord (src : Bytes) : Option (List Tok × Tree × LTree) :=
+  match judgeRecord .source src with
+  | .derived t toks => (loweredOf "program" toks).map fun lt => (toks, t, lt)
+  | _ => none
+
+-- On EX-1 the pass holds and agrees with the definitions at every node.
+#guard match loweredRecord workedExample with
+  | some (toks, t, lt) => walkHolds "program" t toks lt && walkAgrees toks lt
+  | none => false
+-- Under other lookahead sets the recognizer's choice at some node of EX-1 is
+-- not the node's rule, and the pass finds it.
+#guard match loweredRecord workedExample with
+  | some (toks, _, lt) =>
+    let arr := toks.toArray
+    !(walk arr (arr.map fun _ => [eofIndex]) 0 lt).2
+  | none => false
+-- A leaf that is not the record's token at its position fails the pass.
+#guard match loweredRecord workedExample with
+  | some (toks, _, lt) =>
+    let arr := toks.toArray
+    !(walk (arr.set! 0 (arr.getD 1 default)) (arr.map tokSats) 0 lt).2
+  | none => false
+
+-- `ArmChoiceExact`'s first part: `SOURCE_END` may follow each start
+-- production.
+#guard startNames.all fun s => admissible (ntIndex s) []
+
 /-- An optional's decision: two arms, a consuming arm that does not repeat
 the decision, then the empty exit arm. -/
 def optDecision : Option Nat :=
@@ -409,6 +551,22 @@ def deliveryFamily : List String :=
   trees.length * 10 ≥ deliveryFamily.length * 8 &&
     (trees.filter fun (t, _) => reachableAfterLeaving t).length * 3 ≥ trees.length &&
     trees.all fun (t, _) => checkDelivery t
+
+/-- A value conditional whose then-block holds 40 conditionals that each
+reach their end two ways, then a delivery. -/
+def manyWays : String :=
+  "fn f(c: Bool) -> r: u8 pure {\nlet x = if c " ++
+    blk (List.replicate 40 ("if c " ++ blk ["let z = 1_u8;"]) ++ ["give 1_u8;"]) ++ " else " ++
+    blk ["give 2_u8;"] ++ "\nreturn x;\n}\n"
+
+-- The then-block has 2^40 paths. The path judgment keeps each outcome once,
+-- so it judges the binding, and agrees with the recursion.
+#guard match derivedOf manyWays with
+  | some (t, _) =>
+    let fuel := (t.tokens.length + 1) * 128
+    (giveFailures t).isEmpty && reachableAfterLeaving t && (initializers t).all (pathsDeliver fuel) &&
+      checkDelivery t
+  | none => false
 
 /-! ## Shaped tokens -/
 
@@ -536,6 +694,12 @@ def uncanonical : List String := [
 -- A list of tokens other than the rendering's fails the comparison.
 #guard match exDerived with
   | some (t, _) => formsAgain t t.tokens && !formsAgain t t.tokens.dropLast
+  | none => false
+-- The one pass over the lowered joints holds and agrees with the definitions
+-- on these sources too.
+#guard uncanonical.all fun src =>
+  match loweredRecord (bytesOf src) with
+  | some (toks, t, lt) => walkHolds "program" t toks lt && walkAgrees toks lt
   | none => false
 
 /-! ## The construct table, float literals and the rendering's derivation -/

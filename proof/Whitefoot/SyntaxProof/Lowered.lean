@@ -120,11 +120,11 @@ end
 def laOf (las : List (List Nat)) (p : Nat) : List Nat := las.getD p [eofIndex]
 
 /-- Whether a list of lookahead sets may follow a nonterminal: the symbols
-of each set overlap pairwise, as those a token satisfies do, and some pair of
-the first two positions' symbols is a string of the nonterminal's
-`FOLLOW_2`. -/
+of each of its first two sets, the two the recognizer reads, overlap
+pairwise, as those a token satisfies do, and some pair of those two
+positions' symbols is a string of the nonterminal's `FOLLOW_2`. -/
 def admissible (a : Nat) (las : List (List Nat)) : Bool :=
-  las.all (fun l => l.all fun i => l.all fun j => laOverlap i j) &&
+  (las.take 2).all (fun l => l.all fun i => l.all fun j => laOverlap i j) &&
     (laOf las 0).any fun i => (laOf las 1).any fun j => (follow2.getD a F2.empty).has [i, j]
 
 end Kernel
