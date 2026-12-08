@@ -61,7 +61,7 @@ it only through its statement as a premise.
 
 | Part | File | What it does | Premises it may take |
 | --- | --- | --- | --- |
-| 1 (item 817) | `Realizes.lean`, `References.lean`, `OwnProofs/Interface.lean`, `OwnProofs/Common.lean` | the six corrections of "Block D's instances", and the shared lemma that a frame's agreement is the same under the valuations before and after a step of a realized run (`frameAgrees_of_capturesKept`) | none |
+| 1 (item 817) | `Realizes.lean`, `References.lean`, `OwnProofs/Interface.lean`, `OwnProofs/Common.lean` | the six corrections of "Block D's instances", and the shared lemmas: a frame's agreement is the same under the valuations before and after a step of a realized run (`frameAgrees_of_capturesKept`), and the agreement of a frame and of the frames that wait depends on a machine only through its store, its trace and the frames' valuations | none |
 | 2, the skeleton | `OwnProofs/RowSteps.lean` | states, in `OwnProofs/Interface.lean`, one statement per conjunct of `frameAgrees` and the statements of parts 4 to 6, and proves `RowEventsAgree` from them | the statements it states |
 | 3, the steps | `OwnProofs/RowNext.lean` | `GotoStepAgrees`, the transfer's edge to node 0 included, and `CreateStepAgrees` | `RowEventsAgree`, E's `EdgeKeepsAgreement`, F's `SuspendedFramesAgree` |
 | 4, what a node's events establish | `OwnProofs/RowEstablished.lean` | the values a step leaves fit their types (`fitsIn`, from `fitsAfter`); the reference parameters' entries are apart (`rowsApartHeld`); a reference the node binds holds a selection of one of its locations that exists, fits its declared type and is well formed | B's |
@@ -510,6 +510,14 @@ makes, and the row is rewritten when it is made.
 
 `reinit` also overwrites a box that no step releases, which is
 `ReleasedExactlyOnce`'s, block H's.
+
+With `pastLen`'s correction the invariant's conjunct 2 asks of each valid
+reference that the location selecting what it holds is bounded in the store
+as it stands, so blocks E and F keep the bound on their steps, an owed
+release and a callee's write below a waiting frame's reference among them,
+as block D does on a row's. The bound cannot be read back from the place a
+reference holds: a ring's slot map sends an offset past the capacity to the
+slot of an offset below it (`ringFrame`).
 
 The probe `capturesMoved` (commit `c60d2b779`, run 48118929063) checks the
 proposed premise at every step of a run under the valuation `checkRun` keeps:
