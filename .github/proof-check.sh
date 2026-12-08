@@ -60,7 +60,7 @@ logs=${1:-$(mktemp -d "${TMPDIR:-/tmp}/proof-check.XXXXXX")}
 mkdir -p "$logs"
 : > "$logs/stages"
 cpuinfo=${WHITEFOOT_CPUINFO:-/proc/cpuinfo}
-:
+[ -r "$cpuinfo" ] && grep -m 1 'model name' "$cpuinfo"
 
 # The program that writes the record of the module files' sources and counts
 # the modules a build would rebuild from it (see the header). Its two modes
