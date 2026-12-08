@@ -43,34 +43,53 @@ def grownAtoms (c : Ctx) (b : Branch) : List Atom :=
   litAtoms b.lits ++ implAtoms c.insts ++ c.defs.flatMap (fun d => d.atom :: casesAtoms d.cases) ++
     (readPairs c.reads).flatMap (fun pr => pr.1.atom :: pr.2.atom :: (pathAtoms pr.1.path ++ pathAtoms pr.2.path))
 
+/-- The reads and subscripts of the pairs of reads open at the root. -/
+def rootPairAtoms (c : Ctx) (root : Branch) : List Atom :=
+  match solve c.strat.theory c.reads (c.bounds ++ root.lits) with
+  | none => []
+  | some sol =>
+    ((readPairs c.reads).filter (fun pr => c.isOpen root sol (.pair pr.1.atom pr.2.atom))).flatMap
+      (fun pr => pr.1.atom :: pr.2.atom :: (pathAtoms pr.1.path ++ pathAtoms pr.2.path))
+
+/-- The grown values with the pairs of reads open at the root in place of
+every pair: `rp` is their reads and subscripts. -/
+def rootAtoms (c : Ctx) (rp : List Atom) (b : Branch) : List Atom :=
+  litAtoms b.lits ++ implAtoms c.insts ++ c.defs.flatMap (fun d => d.atom :: casesAtoms d.cases) ++ rp
+
+/-- A value compared by its solutions only where both values are named by
+the literals or the reads. -/
+def namedValue (c : Ctx) (b : Branch) (atoms : List Atom) (sol? : Option Sol) : Atom → Bool :=
+  let known := litAtoms (c.bounds ++ b.lits) ++ readAtoms c.reads
+  fun a => atoms.contains a || (known.contains a && (match sol? with
+    | none => false
+    | some sol => atoms.any (fun n => known.contains n && sol.apply (Affine.var a - Affine.var n) == 0)))
+
 /-- Mode 0 is the model's reading; mode 1 the grown values compared by their
 solutions; mode 4 the grown values, compared by their solutions only where
 both are named by the literals or the reads; mode 5 the grown values compared
-as atoms. -/
-def nearV (mode : Nat) (c : Ctx) (b : Branch) (sol? : Option Sol) : Atom → Bool :=
+as atoms; modes 6 and 7 are modes 5 and 4 with the pairs of reads open at the
+root in place of every pair. -/
+def nearV (mode : Nat) (c : Ctx) (rp : List Atom) (b : Branch) (sol? : Option Sol) : Atom → Bool :=
   if mode == 0 then nearValue (c.nearAtoms b sol?) sol?
   else if mode == 1 then nearValue (grownAtoms c b) sol?
-  else if mode == 4 then
-    let atoms := grownAtoms c b
-    let known := litAtoms (c.bounds ++ b.lits) ++ readAtoms c.reads
-    fun a => atoms.contains a || (known.contains a && (match sol? with
-      | none => false
-      | some sol => atoms.any (fun n => known.contains n && sol.apply (Affine.var a - Affine.var n) == 0)))
-  else fun a => (grownAtoms c b).contains a
+  else if mode == 4 then namedValue c b (grownAtoms c b) sol?
+  else if mode == 5 then fun a => (grownAtoms c b).contains a
+  else if mode == 6 then fun a => (rootAtoms c rp b).contains a
+  else namedValue c b (rootAtoms c rp b) sol?
 
-def probePassV (mode : Nat) (c : Ctx) (b : Branch) : Branch :=
+def probePassV (mode : Nat) (c : Ctx) (rp : List Atom) (b : Branch) : Branch :=
   let sol? := solve c.strat.theory c.reads (c.bounds ++ b.lits)
-  c.probeEach (nearV mode c b sol?) { b with choices := [] } b.choices
+  c.probeEach (nearV mode c rp b sol?) { b with choices := [] } b.choices
 
-def settleV (mode : Nat) (c : Ctx) (b : Branch) : Branch :=
-  let b' := c.assertPass (probePassV mode c b)
+def settleV (mode : Nat) (c : Ctx) (rp : List Atom) (b : Branch) : Branch :=
+  let b' := c.assertPass (probePassV mode c rp b)
   match below Branch.measure b' b with
-  | some ⟨b'', _⟩ => settleV mode c b''
+  | some ⟨b'', _⟩ => settleV mode c rp b''
   | none => b'
 termination_by b.measure
 
-def decideV (mode : Nat) (c : Ctx) (items : List Item) (b0 : Branch) : Bool :=
-  let b := settleV mode c b0
+def decideV (mode : Nat) (c : Ctx) (rp : List Atom) (items : List Item) (b0 : Branch) : Bool :=
+  let b := settleV mode c rp b0
   if c.closed b then true
   else
     match solve c.strat.theory c.reads (c.bounds ++ b.lits) with
@@ -82,14 +101,14 @@ def decideV (mode : Nat) (c : Ctx) (items : List Item) (b0 : Branch) : Bool :=
         match takeNthWhere (c.isOpen b sol) (c.strat.split opens % opens.length) items with
         | none => false
         | some (it, ⟨rest, _h⟩) =>
-          (c.itemCases sol it).all (fun cs => decideV mode c rest { b with lits := b.lits ++ cs })
+          (c.itemCases sol it).all (fun cs => decideV mode c rp rest { b with lits := b.lits ++ cs })
 termination_by items.length
 
 def allClosedV (mode : Nat) (e : Elab) (s : Strategy) : Bool :=
-  decideV mode (e.ctx s) (itemUniverse e.st) e.root
+  decideV mode (e.ctx s) (rootPairAtoms (e.ctx s) e.root) (itemUniverse e.st) e.root
 
 def undecidedV (mode : Nat) (e : Elab) (s : Strategy) : List Nat :=
-  (settleV mode (e.ctx s) e.root).choices.foldl (fun acc ch =>
+  (settleV mode (e.ctx s) (rootPairAtoms (e.ctx s) e.root) e.root).choices.foldl (fun acc ch =>
     if ch.cases.length ≥ 2 then insertSorted ch.join acc else acc) []
 
 def deriveV (mode : Nat) (s : Strategy) (p : Problem) : Outcome :=
@@ -145,6 +164,8 @@ def paramNear : Problem :=
 #guard deriveV 1 sSolveLast paramNear == .undecided [7]
 #guard strats.all (fun s => deriveV 4 s paramNear == .undecided [7])
 #guard strats.all (fun s => deriveV 5 s paramNear == .undecided [7])
+#guard strats.all (fun s => deriveV 6 s paramNear == .undecided [7])
+#guard strats.all (fun s => deriveV 7 s paramNear == .undecided [7])
 
 /-! ## The three problems of the first probe -/
 
@@ -179,6 +200,8 @@ def nearSubscript : Problem :=
 
 #guard [nearBounds, nearProbe, nearSubscript].all (fun p => strats.all (fun s => deriveV 4 s p == .proved))
 #guard [nearBounds, nearProbe, nearSubscript].all (fun p => strats.all (fun s => deriveV 5 s p == .proved))
+#guard [nearBounds, nearProbe, nearSubscript].all (fun p => strats.all (fun s => deriveV 6 s p == .proved))
+#guard [nearBounds, nearProbe, nearSubscript].all (fun p => strats.all (fun s => deriveV 7 s p == .proved))
 
 /-! ## The fixtures and a family under the readings -/
 
@@ -274,7 +297,7 @@ def inertTried : Nat :=
           let a := sol.apply e
           a == 0 || a.isConst)).length)).foldl (· + ·) 0
 
-def modes : List Nat := [0, 1, 4, 5]
+def modes : List Nat := [0, 1, 4, 5, 6, 7]
 
 def famTable : List (List (List Outcome)) :=
   family.map (fun p => modes.map (fun m => strats.map (fun s => deriveV m s p)))
@@ -282,12 +305,27 @@ def famTable : List (List (List Outcome)) :=
 def provedFirst (i : Nat) : Nat :=
   (famTable.filter (fun r => (r.getD i []).headD (.undecided []) == .proved)).length
 
+/-- The family's problems whose outcome the order changes under the mode at
+`i` of `modes`. -/
+def orderChanges (i : Nat) : List Nat :=
+  ((DerTesting.indexed famTable).filter (fun r =>
+    let os := r.2.getD i []
+    !(os.all (fun o => o == os.headD (.undecided []))))).map (·.1)
+
+/-- The family's problems whose first-order outcome differs between the modes
+at `i` and `j` of `modes`. -/
+def firstDiffers (i j : Nat) : List Nat :=
+  ((DerTesting.indexed famTable).filter (fun r =>
+    (r.2.getD i []).headD (.undecided []) != (r.2.getD j []).headD (.undecided []))).map (·.1)
+
 def say (text : String) : IO Unit := throw (IO.userError text)
 
-#eval say s!"proved in the first order of {family.length}: mode 0 {provedFirst 0}, mode 1 {provedFirst 1}, mode 4 {provedFirst 2}, mode 5 {provedFirst 3}"
+#eval say s!"fixtures changed: mode 6 {fixturesChanged 6}, mode 7 {fixturesChanged 7}"
 
-#eval say s!"theory sets that depend on their list: {firstFew theoryListDependent} of {DerTesting.theorySets.length}"
+#eval say s!"family of {family.length}, {strats.length} orders, order changes: mode 0 {firstFew (orderChanges 0)}, mode 6 {firstFew (orderChanges 4)}, mode 7 {firstFew (orderChanges 5)}"
 
-#eval say s!"inert additions that change a verdict: {inertChanges.take 6}/{inertChanges.length} of {inertTried} tried"
+#eval say s!"first order differs: modes 5 and 6 {firstFew (firstDiffers 3 4)}, modes 4 and 7 {firstFew (firstDiffers 2 5)}, modes 6 and 7 {firstFew (firstDiffers 4 5)}"
+
+#eval say s!"proved in the first order: mode 0 {provedFirst 0}, mode 5 {provedFirst 3}, mode 6 {provedFirst 4}, mode 7 {provedFirst 5}"
 
 end ChoiceProbe
