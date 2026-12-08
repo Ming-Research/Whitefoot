@@ -242,10 +242,11 @@ sub budget_for {
     return (undef, undef);
 }
 
-# The final verdict of a job. An overrun of a stage's budget is noise as often
-# as a slowdown, so it fails the verdict only in a push to main; in the check
-# before a merge (a manual run, a pull request, a push to another branch) it is
-# listed and the verdict passes. The line printed first names the mode, so a
+# The final verdict of a job. A single overrun of a stage's budget is often
+# runner noise (research/investigations/test-economy/time-budgets.md, "An
+# overrun no longer fails the check before a merge"), so it fails the verdict
+# only in a push to main; in the check before a merge (a manual run, a pull
+# request, a push to another branch) it is listed and the verdict passes. The line printed first names the mode, so a
 # run's log shows how it was judged whether or not a stage overran. A budget
 # that is missing or a table that cannot be read is a fault, not noise, and
 # fails everywhere, as does an entry of a kind this script does not write.
