@@ -305,23 +305,24 @@ fn a_refuted_certificate_rejects_with_its_pair_and_the_repaired_source_holds() {
     assert!(!contradictory, "the certificate holds in a state that is not contradictory");
 }
 
-const STEPPED_APART: &str = "fn paint(cells: &Box<Array<u64>>) -> result: unit writes(cells) {\n  if 4_u64 <= cells^.inner.len {\n    for (\n      k in 0_u64..4_u64,\n      apart(i, j) {\n        use (0_u64 <= i);\n      }\n    ) {\n      set cells^.inner[k] = k;\n    }\n  }\n  return unit;\n}\n";
+const STEPPED_APART: &str = "fn scatter_twin(order: &[u64], twin: &[u64], mirror: &[u64], pos: &[u64], out: &[u64]) -> result: unit reads(mirror), writes(out) contract {\n  requires pos^.len == out^.len;\n  requires twin^.len == order^.len;\n  requires mirror^.len == twin^.len;\n  requires forall again(k in 0_u64..mirror^.len): mirror^[k] == twin^[k];\n  requires forall same(k in 0_u64..twin^.len): twin^[k] == order^[k];\n  requires forall inv(k in 0_u64..order^.len) when order^[k] < out^.len: pos^[order^[k]] == k;\n} {\n  let count = mirror^.len;\n  for (\n    k in 0_u64..count,\n    apart(i, j) {\n      use inv(i);\n      use inv(j);\n    }\n  ) {\n    let e = mirror^[k];\n    if e < out^.len {\n      set out^[e] = k;\n    }\n  }\n  return unit;\n}\n";
 
-/// [PAR-3, PRF-1] a certificate with steps, in a function with no fact source
-/// the new checker does not read, is posed and not judged: the new checker
+/// [PAR-3, PRF-1] a certificate with steps is not judged: the new checker
 /// does not check steps until #473, so it gives no verdict and the report says
-/// why. The same certificate without steps is judged by the one derivation
-/// alone (`a_refuted_certificate_rejects_with_its_pair_and_the_repaired_source_holds`).
+/// why. A step names a range requirement, so the function also has a fact
+/// source the new checker does not read; the steps decide first. The fixture
+/// is `range4-pos-written-instances`, whose steps the active checker needs. A
+/// certificate without steps is judged by the one derivation alone
+/// (`a_refuted_certificate_rejects_with_its_pair_and_the_repaired_source_holds`).
 #[test]
 fn a_certificate_with_steps_is_not_yet_judged() {
-    let (_, groups) = judged(&format!("{STEPPED_APART}{MAIN}"));
-    let functions = concrete_of(groups);
-    let counted = only_loop(&functions, "paint");
-    assert_eq!(counted.apart, Some(Apart::NotYetJudgeable), "{}", report(&functions, "paint"));
+    let functions = concrete(STEPPED_APART);
+    let counted = only_loop(&functions, "scatter_twin");
+    assert_eq!(counted.apart, Some(Apart::NotYetJudgeable), "{}", report(&functions, "scatter_twin"));
     assert!(
-        report(&functions, "paint").contains("not judged: the certificate has proof steps"),
+        report(&functions, "scatter_twin").contains("not judged: the certificate has proof steps"),
         "{}",
-        report(&functions, "paint")
+        report(&functions, "scatter_twin")
     );
 }
 

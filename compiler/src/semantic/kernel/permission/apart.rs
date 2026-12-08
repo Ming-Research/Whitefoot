@@ -5,11 +5,11 @@
 //! loop body. A call's accesses are its declared row, and no other
 //! function's body bears on the verdict.
 //!
-//! A certificate without steps asks the one derivation to prove the
+//! A certificate with steps is not judged here [PRF-1]. A certificate
+//! without steps is posed only where the function has no fact source the new
+//! checker does not read yet, and asks the one derivation to prove the
 //! obligation: proved, it holds; otherwise it rejects, at the certificate,
-//! with the first pair of accesses left overlapping. A certificate with steps
-//! is not judged here [PRF-1]. The obligation is posed only where the
-//! function has no fact source the new checker does not read yet.
+//! with the first pair of accesses left overlapping.
 
 use std::collections::HashSet;
 
@@ -43,11 +43,14 @@ pub(super) fn judge(
     else {
         return Ok(None);
     };
-    if !posed(program, body) {
-        return Ok(Some(Apart::NotPosed));
-    }
+    // A step names a range requirement or a loop's range invariant, so a
+    // certificate with steps reads a fact source too; it waits for the steps'
+    // check, which comes first [PRF-1].
     if !certificate.uses.is_empty() {
         return Ok(Some(Apart::NotYetJudgeable));
+    }
+    if !posed(program, body) {
+        return Ok(Some(Apart::NotPosed));
     }
     let tags = accumulating(state, program.constants, &[(points, member)], None)?;
     Ok(Some(

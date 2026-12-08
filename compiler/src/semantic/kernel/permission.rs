@@ -187,9 +187,10 @@ pub(crate) enum Apart {
     /// The certificate rejects, at its node, with the first pair of accesses
     /// left overlapping.
     Rejects { at: NodePath, overlapping: Overlapping },
-    /// The function has a fact source the new checker does not read yet: a
-    /// requirement, a type invariant at entry, a postcondition of a call or
-    /// an invariant of the loop or one around it.
+    /// The certificate has no steps, and the function has a fact source the
+    /// new checker does not read yet: a requirement, a type invariant at
+    /// entry, a postcondition of a call or an invariant of the loop or one
+    /// around it.
     NotPosed,
     /// The certificate has proof steps, which this block does not check
     /// [PRF-1], so no verdict is given.
