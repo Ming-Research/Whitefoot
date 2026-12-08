@@ -21,7 +21,7 @@ use crate::semantic::kernel::derive::join::{bounded_places, bounds};
 use crate::semantic::kernel::derive::number::Num;
 use crate::semantic::kernel::derive::{Outcome, Shortcuts, basis, interval, judge, judge_with};
 use crate::semantic::kernel::relation::recording::{FormationRecord, Recording as Relations, Site};
-use crate::semantic::kernel::relation::{Atom, Exact, Formed, Linear, Read, Relation, Sum, Written, compare};
+use crate::semantic::kernel::relation::{Atom, CompareOp, Exact, Formed, Linear, Read, Relation, Sum, Written, compare};
 use crate::semantic::kernel::state::facts::{Fact, Selected};
 use crate::semantic::kernel::state::recording::{KeptForm, Recording};
 use crate::semantic::kernel::state::values::{Node, ValueId};
@@ -427,17 +427,32 @@ fn an_integer_selection_is_an_arm_form() {
 
 const SPREAD: &str = "fn spread(n: u64, m: u64) -> r: u64 pure {\n  let x = if m < 10_u64 {\n    give n;\n  } else {\n    give 2_u64;\n  }\n  invariant first: x <= n;\n  invariant second: m <= n;\n  return x;\n}\n";
 
-/// [STATE-4, DER-1, DER-2] a join leaves out an input contradictory to the
-/// derivation, and only such an input, the facts each input ends with given
-/// here. With one input stating `m <= 3` and `m >= 5` and the other `n <= 4`,
-/// the first is left out, and `n <= 4`, a comparison over fork values that
-/// the remaining input states and the left-out one does not, is recorded as
-/// a bound. With an exclusion of 4097 members beside the first input's
-/// facts, its problem is over the atoms' ceiling and not contradictory, so
-/// it remains, and the `n` it passes, bounded by no fact of it, leaves
+/// Whether `fact` is a bound a join records stating `terms + constant <=
+/// 0`, its terms in any order.
+fn states(fact: &Fact, terms: &[(ValueId, i128)], constant: i128) -> bool {
+    let Fact::Bound {
+        relation: Relation::Atom(Atom::Compare(atom)),
+    } = fact
+    else {
+        return false;
+    };
+    let mut held = atom.terms().to_vec();
+    held.sort_unstable();
+    let mut wanted = terms.to_vec();
+    wanted.sort_unstable();
+    held == wanted && atom.constant() == constant && atom.op() == CompareOp::Le
+}
+
+/// [STATE-4, DER-3] a join leaves out an input only where the basis finds
+/// its facts contradictory, the facts each input ends with given here. With
+/// one input stating `m <= 3` and `m >= 5`, which the theory step refutes,
+/// and the other `n <= 4`, the first is left out and `n <= 4`, an arm form,
+/// is recorded. With the first stating `m <= 4`, `m >= 4` and `m != 4`,
+/// which only the derivation's split of the disequality refutes, the first
+/// remains, and the `n` it passes, bounded by its type's range alone, leaves
 /// `n <= 4` unrecorded.
 #[test]
-fn a_join_leaves_out_an_input_only_where_the_derivation_finds_it_contradictory() {
+fn a_join_leaves_out_an_input_only_where_the_basis_finds_it_contradictory() {
     let mut first = Vec::new();
     let mut checked_join = false;
     each_invariant(SPREAD, "spread", |form, state, _, invariant, goal| {
@@ -454,29 +469,146 @@ fn a_join_leaves_out_an_input_only_where_the_derivation_finds_it_contradictory()
             panic!("x is joined: {:?}", state.node(x));
         };
         let then = arms.iter().position(|arm| *arm == n).expect("one input passes n");
-        let contradiction = vec![
+        let refuted = vec![
             Fact::Relation(at_most(&Sum::term(m), &constant(3))),
             Fact::Relation(at_most(&constant(5), &Sum::term(m))),
         ];
-        let mut over = contradiction.clone();
-        over.push(Fact::Selection {
-            value: m,
-            selected: Selected::Other((100..100 + 4097).collect()),
-        });
+        let split = vec![
+            Fact::Relation(at_most(&Sum::term(m), &constant(4))),
+            Fact::Relation(at_most(&constant(4), &Sum::term(m))),
+            Fact::Relation(compare(&Sum::term(m), Written::NotEqual, &constant(4)).expect("within i128")),
+        ];
         let four = at_most(&Sum::term(n), &constant(4));
         let records_four = |state: &mut State<'_>, left: Vec<Fact>| {
             let mut inputs = vec![vec![Fact::Relation(four.clone())]; 2];
             inputs[then] = left;
-            let (recorded, _) = bounds(state, join, &inputs).expect("bounds");
-            recorded
-                .iter()
-                .any(|fact| matches!(fact, Fact::Bound { relation, .. } if *relation == four))
+            let recorded = bounds(state, join, &inputs).expect("bounds").facts;
+            recorded.iter().any(|fact| states(fact, &[(n, 1)], -4))
         };
-        assert!(records_four(state, contradiction), "the contradictory input is left out");
-        assert!(!records_four(state, over), "the input over a ceiling remains");
+        assert!(records_four(state, refuted), "the input the basis refutes is left out");
+        assert!(!records_four(state, split), "the input only a split refutes remains");
         checked_join = true;
     });
     assert!(checked_join);
+}
+
+/// [STATE-4] an arm form is taken from each comparison an input states that
+/// the fork's state does not, though every input states it: at `spread`'s
+/// join each input newly states `n + m <= 4`, one with `n <= 0` and
+/// `m <= 2`, the other with `n <= 2` and `m <= 0`, so each gives the form
+/// `n + m` the supremum 2 and the join records `n + m <= 2`, which the
+/// one-place forms `n` and `m` give no bound as tight as.
+#[test]
+fn an_arm_form_comes_from_a_fact_the_fork_does_not_hold() {
+    let mut first = Vec::new();
+    let mut checked_join = false;
+    each_invariant(SPREAD, "spread", |form, state, _, invariant, goal| {
+        if invariant == "first" {
+            first = values_of(goal);
+            return;
+        }
+        let second = values_of(goal);
+        let n = *first.iter().find(|value| second.contains(value)).expect("n in both");
+        let m = *second.iter().find(|value| **value != n).expect("m");
+        let join = the_join(form, state);
+        let mut sum = Sum::term(n);
+        sum.add_term(m, &Exact::from(1));
+        let shared = Fact::Relation(at_most(&sum, &constant(4)));
+        let inputs = vec![
+            vec![
+                shared.clone(),
+                Fact::Relation(at_most(&Sum::term(n), &constant(0))),
+                Fact::Relation(at_most(&Sum::term(m), &constant(2))),
+            ],
+            vec![
+                shared,
+                Fact::Relation(at_most(&Sum::term(n), &constant(2))),
+                Fact::Relation(at_most(&Sum::term(m), &constant(0))),
+            ],
+        ];
+        let recorded = bounds(state, join, &inputs).expect("bounds").facts;
+        assert!(
+            recorded.iter().any(|fact| states(fact, &[(n, 1), (m, 1)], -2)),
+            "n + m <= 2 is recorded: {recorded:?}"
+        );
+        checked_join = true;
+    });
+    assert!(checked_join);
+}
+
+/// [STATE-4] a join reads another join's bound where it names a connected
+/// value and follows it no further, and reads the type ranges of the values
+/// connected. In `reach`, the first join records `x - x0 <= 1` and the fact
+/// `x0 <= 10` comes after it; the second join's supremum of `y` in the input
+/// passing `x` reaches `x` and reads that bound, but does not reach `x0`, so
+/// `y <= 11` is not recorded and the basis does not decide it. In `diff`,
+/// `x - a <= 0` needs `b >= 0`, the range of `b`'s type: it is recorded and
+/// the basis decides `x <= a`, while no bound the type ranges alone give,
+/// `-x <= 0` among them, is recorded.
+#[test]
+fn a_join_reads_another_join_s_bound_without_following_it_and_reads_type_ranges() {
+    let items = "fn reach(x0: u64, flag: Bool, other: Bool) -> r: u64 pure contract {\n  requires x0 <= 1000_u64;\n} {\n  let x = x0;\n  if flag {\n    set x = x + 1_u64;\n  }\n  if x0 <= 10_u64 {\n    let y = if other {\n      give x;\n    } else {\n      give 0_u64;\n    }\n    invariant small: y <= 11_u64;\n    return y;\n  }\n  return 0_u64;\n}\n";
+    let (kept, records) = checked(items, "reach");
+    let mut state = kept.state().expect("the state forms");
+    stand_in::walk(&kept.form, &kept.function, &records, &mut state, Shortcuts::On);
+    let (point, node) = invariant_point(&kept.form, "small");
+    let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
+    assert!(!basis(&mut state, point, Some(&goal)).expect("a basis"), "{:?}", state.facts(point));
+    let items = "fn diff(a: u64, b: u64, flag: Bool) -> r: u64 pure contract {\n  requires b <= a;\n} {\n  let x = a;\n  if flag {\n    set x = a - b;\n  }\n  invariant below: x <= a;\n  return x;\n}\n";
+    let (kept, records) = checked(items, "diff");
+    let mut state = kept.state().expect("the state forms");
+    stand_in::walk(&kept.form, &kept.function, &records, &mut state, Shortcuts::On);
+    let (point, node) = invariant_point(&kept.form, "below");
+    let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
+    let facts = state.facts(point).expect("facts");
+    assert!(basis(&mut state, point, Some(&goal)).expect("a basis"), "{facts:?}");
+    let x = *values_of(&goal)
+        .iter()
+        .find(|value| matches!(state.node(**value), Node::Select { .. }))
+        .expect("x is joined");
+    assert!(
+        !facts.iter().any(|fact| states(fact, &[(x, -1)], 0)),
+        "no bound the type range gives alone: {facts:?}"
+    );
+}
+
+/// [STATE-4] a state form that a join's moves keep is carried, not bounded:
+/// in `down`, x only moves down at the first join, so its form `x <= 10`,
+/// from `x0 <= 10`, has the margin 0: the join carries it, and records
+/// `x <= 10`, its constant plus its margin, since x is the one value it
+/// names and a value the join joins. The second join moves x up by
+/// one, reads the carried form as a state form and as a fact of each input,
+/// and records `x <= 11`.
+#[test]
+fn a_kept_state_form_is_carried_and_read_by_the_next_join() {
+    let items = "fn down(x0: u64, flag: Bool, other: Bool) -> r: u64 pure contract {\n  requires x0 >= 1_u64;\n  requires x0 <= 10_u64;\n} {\n  let x = x0;\n  if flag {\n    set x = x - 1_u64;\n  }\n  if other {\n    set x = x + 1_u64;\n  }\n  invariant below: x <= 11_u64;\n  return x;\n}\n";
+    let (kept, records) = checked(items, "down");
+    let mut state = kept.state().expect("the state forms");
+    stand_in::walk(&kept.form, &kept.function, &records, &mut state, Shortcuts::On);
+    let (point, node) = invariant_point(&kept.form, "below");
+    let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
+    let facts = state.facts(point).expect("facts");
+    let x2 = values_of(&goal)[0];
+    let Node::Select { join: second, arms } = state.node(x2).clone() else {
+        panic!("x is joined: {:?}", state.node(x2));
+    };
+    let x1 = *arms
+        .iter()
+        .find(|arm| matches!(state.node(**arm), Node::Select { .. }))
+        .expect("one input passes the first join's x");
+    assert!(
+        facts.iter().any(|fact| states(fact, &[(x2, 1)], -11)),
+        "the second join records x <= 11: {facts:?}"
+    );
+    assert!(
+        facts.iter().any(|fact| states(fact, &[(x1, 1)], -10)),
+        "the first join records the kept form at its constant plus its margin: {facts:?}"
+    );
+    let carried = state.carried_at(&[x1], state.fork(second));
+    assert!(
+        carried.iter().any(|form| form.form == [(x1, Num::ONE)] && form.bound == Num::from(10)),
+        "the first join carries x <= 10: {carried:?}"
+    );
 }
 
 const GAP: &str = "fn gap(x: u64, y: u64, z: u64) -> r: u64 pure {\n  invariant ox: x <= 100_u64;\n  invariant oy: y <= 100_u64;\n  invariant oz: z <= 7_u64;\n  invariant close: x <= y + 2_u64;\n  return x;\n}\n";

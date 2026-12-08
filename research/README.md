@@ -222,6 +222,9 @@ the work-branch and merge boundary.
   the draft's redundancy rules judged by the new checker's basis beside the
   active checker over the corpus, against the targets the redesign's works
   handed to the redundancy block.
+- [The join rule's revision and its cost on long chains](investigations/join-carry-cost/README.md):
+  [STATE-4]'s four changes from #783, measured one at a time on five chains
+  of joins, the derivation study's probes and new witnesses, and the corpus.
 - [Shortcuts of the one derivation](investigations/derivation-shortcuts/README.md):
   what the difference closure, AUTO and MSR-4 are once facts are about
   values, whether the one derivation proves what each proves, where the
