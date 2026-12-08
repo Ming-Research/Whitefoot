@@ -568,7 +568,7 @@ below the length stays below it, and a range whose end is at most the length
 stays within it. Growth ends references by its whole-cell write [REF-2], and
 `free_empty` consumes its window, which REF-2's consumption reads. -/
 def WinOp.endsRefs : WinOp → Nat → Bool
-  | .takeBack, 0 | .removeAt, 0 | .placeFront, 0 | .takeFront, 0 => true
+  | .takeBack, 0 | .removeAt, 0 | .clear, 0 | .placeFront, 0 | .takeFront, 0 => true
   | .append, 1 | .splitOff, 0 => true
   | _, _ => false
 
