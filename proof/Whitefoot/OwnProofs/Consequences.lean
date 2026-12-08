@@ -125,7 +125,114 @@ theorem locHolds_concretizesB {tc : TypeCells Ty} {val : Valuation} {store : Sto
     simp only [locHolds, Bool.and_eq_true, List.all_eq_true] at h
     exact h.1 q hq
 
+/-- The code of a realized run realizes the accepted program. -/
+theorem realizes_of_runs {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f : Frame P} {fn j : Nat}
+    (hr : R.runs m st f fn j) : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val := by
+  obtain ⟨hp, _, _⟩ := hr
+  unfold Realized.premises RunPremises at hp
+  exact hp.1
+
+/-- A running frame's step is judged against its node: the node's context,
+the analysis's state on entry to it and the node itself (`nodeAt?`), since a
+step at a node `nodeAt?` does not give realizes nothing. -/
+theorem nodeAt_running {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f : Frame P} {fn j : Nat}
+    (hr : R.runs m st f fn j) : ∃ c st0 node, nodeAt? R.tc R.prog R.pr fn j = some (c, st0, node) := by
+  have hreal := realizes_of_runs hr
+  obtain ⟨_, ⟨s, hrun⟩, hnode⟩ := hr
+  obtain ⟨fn', j', hn', hrz⟩ := realizes_at hreal hrun
+  rw [hnode] at hn'
+  simp only [Option.some.injEq, Prod.mk.injEq] at hn'
+  obtain ⟨rfl, rfl⟩ := hn'
+  unfold stepRealizes at hrz
+  cases h : nodeAt? R.tc R.prog R.pr fn j with
+  | none => simp [h] at hrz
+  | some x =>
+    obtain ⟨c, st0, node⟩ := x
+    exact ⟨c, st0, node, rfl⟩
+
+/-- What `nodeAt?` gives: the body, the analysis's state on entry to the node,
+the node, and the node's context. -/
+theorem nodeAt?_some {tc : TypeCells Ty} {prog : Program Ty} {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat}
+    {c : Ctx Ty} {st0 : AState Ty} {node : Node Ty} (h : nodeAt? tc prog pr fn j = some (c, st0, node)) :
+    ∃ b, prog[fn]? = some b ∧ (analyzeBody tc (pr fn) b).pass.ins[j]? = some (some st0) ∧
+      b.nodes[j]? = some node ∧ c = { tc, pr := pr fn, body := b, node := j, counted := countedAt b j } := by
+  unfold nodeAt? at h
+  cases hb : prog[fn]? with
+  | none => simp [hb] at h
+  | some b =>
+    cases hs : (analyzeBody tc (pr fn) b).pass.ins[j]? with
+    | none => simp [hb, hs] at h
+    | some o =>
+      cases o with
+      | none => simp [hb, hs] at h
+      | some a =>
+        cases hn : b.nodes[j]? with
+        | none => simp [hb, hs, hn] at h
+        | some nd =>
+          simp [hb, hs, hn] at h
+          obtain ⟨rfl, rfl, rfl⟩ := h
+          exact ⟨b, rfl, rfl, rfl, rfl⟩
+
+/-- A node `nodeAt?` gives is formed, in a formed program (`programFormed`). -/
+theorem nodeFormed_of_programFormed {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : Program Ty}
+    {fn j : Nat} {c : Ctx Ty} {st0 : AState Ty} {node : Node Ty} (hf : programFormed tc pr prog = true)
+    (h : nodeAt? tc prog pr fn j = some (c, st0, node)) : nodeFormed c st0 node.evs = true := by
+  obtain ⟨b, hb, hs, hn, rfl⟩ := nodeAt?_some h
+  obtain ⟨hfn, _⟩ := List.getElem?_eq_some_iff.mp hb
+  obtain ⟨hj, _⟩ := List.getElem?_eq_some_iff.mp hn
+  unfold programFormed at hf
+  simp only [List.all_eq_true, List.mem_range] at hf
+  have h1 := hf fn hfn
+  simp only [hb, List.all_eq_true, List.mem_range] at h1
+  have h2 := h1 j hj
+  simp only [hs, hn, Option.bind_some, id] at h2
+  exact h2
+
+/-- A place a frame's live own-mode binding fits, with no place exempt, holds
+a value. -/
+theorem holds_of_holdsFitExcept_nil {tc : TypeCells Ty} {store : Store} {t : Ty} {q : Place}
+    (h : holdsFitExcept tc store t q [] = true) : store.holds q = true := by
+  unfold holdsFitExcept at h
+  simp only [exemptUnder, List.filterMap_nil] at h
+  unfold Store.holds
+  revert h
+  cases store.get? q with
+  | none => simp
+  | some held => simp
+
 /-! ## The statements -/
+
+/-- OWN-1 and OWN-17: every binding the judgment holds live on entry to a
+node is an own-mode binding of the body (`nodeFormed`), which the frame
+invariant fits to its type, so it holds a value. -/
+theorem consumedNotReused_of_framesAgree (hF : FramesAgree) : ConsumedNotReused := by
+  intro C P Ty _ _ R m st f fn j hr a x ha hx
+  obtain ⟨c, st0, node, hat⟩ := nodeAt_running hr
+  have hformed := nodeFormed_of_programFormed (by
+    have h := realizes_of_runs hr
+    unfold RealizesProgram at h
+    exact h.2.1) hat
+  obtain ⟨b, hb, hs, _, rfl⟩ := nodeAt?_some hat
+  have ha' : R.stateAt fn j = some st0 := Realized.stateAt_of hb hs
+  rw [ha] at ha'
+  simp only [Option.some.injEq] at ha'
+  subst ha'
+  unfold nodeFormed at hformed
+  simp only [Bool.and_eq_true, List.all_eq_true] at hformed
+  have hown := hformed.2 x hx
+  simp only [Body.isOwn] at hown
+  cases hd : b.decl? x with
+  | none => simp [hd] at hown
+  | some d =>
+    obtain ⟨t, md⟩ := d
+    simp [hd] at hown
+    subst hown
+    have hag := frameAgrees_running hF hr hb ha
+    unfold frameAgrees fitsIn at hag
+    simp only [Bool.and_eq_true, List.all_eq_true] at hag
+    have hfit := hag.1.1.1.1 x hx
+    simp only [hd] at hfit
+    exact holds_of_holdsFitExcept_nil hfit
 
 /-- REF-2, line 3: every place a reference the judgment holds valid selects
 exists, by the frame invariant's clause on valid references. -/

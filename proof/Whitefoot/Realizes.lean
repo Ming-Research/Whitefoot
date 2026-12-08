@@ -314,14 +314,18 @@ included, is its step's (`nodeReleases`), and the construct table evaluates an
 operand whose consumption leaves parts of its owner [WIN-3], or an assignment
 that displaces a value [WIN-4], in a node before a return, a call, an update,
 a creation, a transfer or a branch. No operand is a reference variable
-(`namesRefAsValue`). -/
+(`namesRefAsValue`). Every binding the state holds live on entry to the node is
+an own-mode binding the body declares (`Body.isOwn`): the state's live
+bindings are own-mode bindings in scope [OWN-17], and a name the construct
+table binds is one the source declares. -/
 def nodeFormed (c : Ctx Ty) (st : AState Ty) (evs : List (Ev Ty)) : Bool :=
   let lastReleases : Bool :=
     match evs.getLast? with
     | some (.scopeExit _) | none => true
     | some e => !e.endsStep || (nodeReleases c st evs).1.isEmpty
   evs.dropLast.all (fun e => !e.endsStep) && lastReleases &&
-    evs.all fun e => !(e.operands.any (namesRefAsValue c))
+    (evs.all fun e => !(e.operands.any (namesRefAsValue c))) &&
+    st.live.all c.body.isOwn
 
 /-- Whether every reached node of every function of a program is formed
 (`nodeFormed`), judged in the state the analysis gives on entry to it. -/
