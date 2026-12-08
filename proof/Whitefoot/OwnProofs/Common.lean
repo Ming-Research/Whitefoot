@@ -64,7 +64,7 @@ theorem stepRealizes_ok {P : Type} {tc : TypeCells Ty} {val : Valuation} {prog :
     (h : stepRealizes tc val prog nodeOf pr fn j st act (.ok store evs ctl) = true) :
     ∃ c st0 node, nodeAt? tc prog pr fn j = some (c, st0, node) ∧
       stepActs c fn prog nodeOf val st act st0 node store evs ctl = true ∧
-      stepLeaves c val st act st0 node store evs ctl = true := by
+      stepLeaves c prog val st act st0 node store evs ctl = true := by
   unfold stepRealizes at h
   cases hn : nodeAt? tc prog pr fn j with
   | none => rw [hn] at h; simp at h
@@ -95,7 +95,7 @@ theorem realizes_at {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCells 
       stepRealizes tc (val m f) prog nodeOf pr fn j m.store f.act
         (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true := by
   unfold RealizesProgram at hreal
-  obtain ⟨_, _, _, _, _, hsteps, _⟩ := hreal
+  obtain ⟨_, _, _, _, _, _, _, hsteps, _⟩ := hreal
   exact hsteps m s st f hrun
 
 /-- The analysis's state on entry to node `j` of function `fn`, read from its

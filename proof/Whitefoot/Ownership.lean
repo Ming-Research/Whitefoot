@@ -126,13 +126,15 @@ structure Node (Ty : Type) where
 /-- A function body: its parameters and its other bindings with their types
 and modes (a reference variable's type is its referent's), the named
 constants it reads, the binding each captured symbol is read from at its
-formation, and its nodes, node 0 its entry. -/
+formation, its nodes, node 0 its entry, and the result type its signature
+declares, if it declares one. -/
 structure Body (Ty : Type) where
   params : List (String × Ty × BindMode) := []
   locals : List (String × Ty × BindMode) := []
   consts : List (String × Ty) := []
   syms : List (Sym × String) := []
   nodes : List (Node Ty) := []
+  result : Option Ty := none
 
 /-- A program: its functions, function 0 the entry. -/
 abbrev Program (Ty : Type) := List (Body Ty)

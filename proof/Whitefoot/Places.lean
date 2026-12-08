@@ -552,14 +552,15 @@ def Query.holds (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId)
 -- spec WIN-1 52d4f3ea111da7fb
 -- spec WIN-1 a8f113fb095a55e0
 -- spec WIN-1 a507234dfc3a8b6e
-/-- Whether a storage value of type `t` has the shape of [WIN-1]: of its `cap`
-logical slots, the initialized storage is exactly the `len` from `head`, so
-`len` is at most `cap`, each at the slot the subscript cell gives, and every
-other slot holds no value. A type with no window stores `cap = len`, so each
-of its `len` slots holds a value. The shape is the whole state of the window:
-no slot carries a tag, and a slot at a logical offset below `len` always
-holds a value. -/
-def windowShaped (tc : TypeCells Ty) (t : Ty) (v : Owned) : Bool :=
+/-- Whether a storage value of type `t` has the shape of [WIN-1], but at the
+slots `free` names, which may hold anything or nothing: of its `cap` logical
+slots, the initialized storage is exactly the `len` from `head`, so `len` is
+at most `cap`, each at the slot the subscript cell gives, and every other slot
+holds no value. A type with no window stores `cap = len`, so each of its `len`
+slots holds a value. The shape is the whole state of the window: no slot
+carries a tag, and a slot at a logical offset below `len` always holds a
+value. -/
+def windowShapedExcept (tc : TypeCells Ty) (t : Ty) (v : Owned) (free : Nat → Bool) : Bool :=
   match v with
   | .agg _ _ (.full (.int _ _ len) (.full (.int _ _ cap) (.full (.int _ _ head)
       (.full (.agg _ _ slots) .nil)))) =>
@@ -567,11 +568,24 @@ def windowShaped (tc : TypeCells Ty) (t : Ty) (v : Owned) : Bool :=
     let filled := (offsets 0 len.toNat).map (sub.slot head.toNat cap.toNat)
     decide (slots.length = cap.toNat) && decide (len.toNat ≤ cap.toNat) && (tc.window t || len == cap) &&
       (List.range cap.toNat).all fun j =>
+        free j ||
         match slots.get? j with
         | some (some _) => filled.contains j
         | some none => !filled.contains j
         | none => false
   | _ => false
+
+/-- Whether a storage value of type `t` has the shape of [WIN-1]
+(`windowShapedExcept`, no slot exempt). -/
+def windowShaped (tc : TypeCells Ty) (t : Ty) (v : Owned) : Bool :=
+  windowShapedExcept tc t v fun _ => false
+
+/-- The paths of `ps` under part `i`, each relative to that part. -/
+def pathsUnder (ps : List Path) (i : Nat) : List Path :=
+  ps.filterMap fun p =>
+    match p with
+    | j :: rest => if j == i then some rest else none
+    | [] => none
 
 mutual
 /-- The number of nodes of a value's tree. -/
@@ -586,53 +600,98 @@ def Parts.size : Parts → Nat
   | .full v r => Owned.size v + Parts.size r + 1
 end
 
-/-- Whether parts are exactly one value fitting each type, in order. -/
-def partsFitF (fit : Ty → Owned → Bool) : List Ty → Parts → Bool
-  | [], .nil => true
-  | t :: ts, .full w rest => fit t w && partsFitF fit ts rest
-  | _, _ => false
+/-- Whether parts, from part `i` on, are exactly one value fitting each type,
+in order; a part at a path of `ps` may hold anything or nothing, and the parts
+under it are judged with the paths of `ps` under it. -/
+def partsFitF (fit : Ty → Owned → List Path → Bool) (ps : List Path) : Nat → List Ty → Parts → Bool
+  | _, [], .nil => true
+  | i, t :: ts, .full w rest =>
+    ((pathsUnder ps i).contains [] || fit t w (pathsUnder ps i)) && partsFitF fit ps (i + 1) ts rest
+  | i, _ :: ts, .vacant rest => (pathsUnder ps i).contains [] && partsFitF fit ps (i + 1) ts rest
+  | _, _, _ => false
 
-/-- Whether every slot that holds a value holds one that fits. -/
-def slotsFitF (fit : Owned → Bool) : Parts → Bool
-  | .nil => true
-  | .vacant rest => slotsFitF fit rest
-  | .full w rest => fit w && slotsFitF fit rest
+/-- Whether every slot, from slot `j` on, that holds a value holds one that
+fits, a slot at a path of `ps` holding anything. -/
+def slotsFitF (fit : Owned → List Path → Bool) (ps : List Path) : Nat → Parts → Bool
+  | _, .nil => true
+  | j, .vacant rest => slotsFitF fit ps (j + 1) rest
+  | j, .full w rest =>
+    ((pathsUnder ps j).contains [] || fit w (pathsUnder ps j)) && slotsFitF fit ps (j + 1) rest
 
 /-- Whether a value has the shape of type `t`, over the parts the derived
-walk visits: a primitive holds a scalar, a type that names an object a
-handle, a storage a window of [WIN-1]'s shape (`windowShaped`) whose
+walk visits, but at the machine paths `ps` under it, which may hold anything
+or nothing: a primitive holds a scalar, a type that names an object a handle,
+a storage a window of [WIN-1]'s shape (`windowShapedExcept`) whose
 initialized slots fit its element type, an enum the payload fields of the
 variant its discriminant selects, and a struct its fields, each part present
 and fitting its type. The fuel is the value's size, which every step down
 consumes. -/
-def fitsF (tc : TypeCells Ty) : Nat → Ty → Owned → Bool
-  | 0, _, _ => false
-  | n + 1, t, v =>
+def fitsF (tc : TypeCells Ty) : Nat → Ty → Owned → List Path → Bool
+  | 0, _, _, _ => false
+  | n + 1, t, v, ps =>
+    if ps.contains [] then true else
     match v with
     | .int _ _ _ => tc.primitive t
     | .float _ _ => tc.primitive t
     | .unit => tc.primitive t
     | .handle _ => tc.handle t
-    | .agg _ tag ps =>
+    | .agg _ tag parts =>
       !tc.primitive t && !tc.handle t &&
       (match tc.elem t with
        | some e =>
-         windowShaped tc t v &&
-           (match ps with
-            | .full _ (.full _ (.full _ (.full (.agg _ _ slots) .nil))) => slotsFitF (fitsF tc n e) slots
+         let sl := pathsUnder ps Layout.slots
+         windowShapedExcept tc t v (fun j => (pathsUnder sl j).contains []) &&
+           (match parts with
+            | .full _ (.full _ (.full _ (.full (.agg _ _ slots) .nil))) => slotsFitF (fitsF tc n e) sl 0 slots
             | _ => false)
        | none =>
          match tc.variants t with
-         | [] => partsFitF (fitsF tc n) (tc.fields t) ps
+         | [] => partsFitF (fitsF tc n) ps 0 (tc.fields t) parts
          | vs =>
            match vs[tag]? with
-           | some fs => partsFitF (fitsF tc n) fs ps
+           | some fs => partsFitF (fitsF tc n) ps 0 fs parts
            | none => false)
 
 /-- Whether a value has the shape of type `t` (`fitsF`): no value holds a
 reference [EXEC-1], and a window's shape is its whole state [WIN-1]. -/
 def fitsTy (tc : TypeCells Ty) (t : Ty) (v : Owned) : Bool :=
-  fitsF tc (v.size + 1) t v
+  fitsF tc (v.size + 1) t v []
+
+/-- Whether a value has the shape of type `t` but at the machine paths `ps`
+under it, which may hold anything or nothing (`fitsF`): the parts of a value
+that a pending step will write. -/
+def fitsTyExcept (tc : TypeCells Ty) (t : Ty) (v : Owned) (ps : List Path) : Bool :=
+  fitsF tc (v.size + 1) t v ps
+
+/-- The paths, relative to place `q`, of the places of `holes` at or under
+`q`, and the empty path where a place of `holes` is above `q`. -/
+def exemptUnder (q : Place) (holes : List Place) : List Path :=
+  holes.filterMap fun d =>
+    if q.covers d then some (d.path.drop q.path.length) else if d.covers q then some [] else none
+
+/-- The type of the part at machine path `s` of a value `v` of type `t`: a
+field's type, a payload field's of the variant `v` holds, a storage's element
+type through its slots, and the word type at one of its measure words; none
+where `v` has no such part. -/
+def typeAtPath (tc : TypeCells Ty) : Ty → Owned → Path → Option Ty
+  | t, _, [] => some t
+  | t, v, i :: rest =>
+    match tc.elem t, rest with
+    | some e, j :: rest' =>
+      if i == Layout.slots then
+        if rest'.isEmpty then some e else (v.at? [i, j]).bind fun w => typeAtPath tc e w rest'
+      else none
+    | some _, [] => if i < Layout.slots then some tc.word else none
+    | none, _ =>
+      match v with
+      | .agg _ tag _ =>
+        let fs := match tc.variants t with
+          | [] => tc.fields t
+          | vs => (vs[tag]?).getD []
+        match fs[i]? with
+        | some ft => if rest.isEmpty then some ft else (v.at? [i]).bind fun w => typeAtPath tc ft w rest
+        | none => none
+      | _ => none
 
 /-- The type a step selects from a place of type `t`: a field's, a payload
 field's, an element's for an index or a part, the base's own for a range, a

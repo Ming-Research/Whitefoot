@@ -148,7 +148,7 @@ def branchesDisagree : Case where
         nd [.assign (B "taken") (.leaf (lit (u 7))), .scopeExit []] [7],
         nd [.scopeExit [["c", "flag", "taken", "cond"]]] [8],
         nd [retStatus 0] []] },
-    { params := [("cell", "Slots<u8>", .own)], locals := [("n", "u64", .own)],
+    { params := [("cell", "Slots<u8>", .own)], locals := [("n", "u64", .own)], result := some "u64",
       nodes := [
         nd [.init "n" (.leaf (bare (at_ "cell" [.measure Layout.len])))] [1],
         nd [.scopeExit [["cell"]]] [2],
@@ -327,7 +327,7 @@ def revives : Case where
         nd [.call 1 [.own (mv (B "token"))] [] (some "second") false] [4],
         nd [.scopeExit [["token", "first", "second"]]] [5],
         nd [retStatus 0] []] },
-    { params := [("token", "Token", .own)], locals := [("value", "u64", .own)],
+    { params := [("token", "Token", .own)], locals := [("value", "u64", .own)], result := some "u64",
       nodes := [
         nd [.destructure (mv (B "token")) [("value", 0)] []] [1],
         nd [.ret (some (.leaf (bare (B "value")))) none] []] }] }
@@ -354,7 +354,7 @@ def loopRestores : Case where
         nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit [["taken", "values"]]] [] (some 3),
         nd [.scopeExit [["c", "i", "more"]]] [9],
         nd [retStatus 0] []] },
-    { params := [("cell", "Slots<u8>", .own)], locals := [("n", "u64", .own)],
+    { params := [("cell", "Slots<u8>", .own)], locals := [("n", "u64", .own)], result := some "u64",
       nodes := [
         nd [.init "n" (.leaf (bare (at_ "cell" [.measure Layout.len])))] [1],
         nd [.scopeExit [["cell"]]] [2],
@@ -461,7 +461,7 @@ def indexResult : Case where
         nd [.call 1 [.ref (via "part")] [] (some "seen") false] [3],
         nd [.scopeExit [["a", "part", "seen"]]] [4],
         nd [retStatus 0] []] },
-    { params := [("values", "Range<u64>", .ref)], locals := [("first", "u64", .own)],
+    { params := [("values", "Range<u64>", .ref)], locals := [("first", "u64", .own)], result := some "u64",
       nodes := [
         nd [.init "first" (.leaf (bare (via "values" [.index "Range<u64>" 0])))] [1],
         nd [.ret (some (.leaf (bare (B "first")))) none] []] }],
@@ -524,6 +524,7 @@ def selfTransfer : Case where
     { params := [("more", "bool", .own), ("left", "Box<u64>", .own), ("right", "Box<u64>", .own)],
       locals := [("spare", "Box<u64>", .own), ("empty", "Token", .own), ("observed", "Token", .ref),
         ("high", "u64", .own)],
+      result := some "u64",
       nodes := [
         nd [.branch (B "more")] [1, 6],
         nd [.init "spare" (.leaf (lit (boxed (u 1))))] [2],
@@ -558,7 +559,7 @@ def selfTransferRange : Case where
           nd [.scopeExit [["bytes", "total"]]] [3],
           nd [retStatus 0] []] },
       { params := [("more", "bool", .own), ("bytes", "Range<u8>", .ref)],
-        locals := [("first", "u8", .own)],
+        locals := [("first", "u8", .own)], result := some "u8",
         nodes := [
           nd [.branch (B "more")] [1, 3],
           nd [.call 1 [.own (lit (bool false)), .ref (via "bytes")] [] none true,
@@ -695,7 +696,7 @@ def rangeArgUnproved : Case where
 /-- The callee of an atomic update: it releases its second argument and
 returns its first. -/
 def keepFirst : Body T :=
-  { params := [("old", "Box<u64>", .own), ("more", "Box<u64>", .own)],
+  { params := [("old", "Box<u64>", .own), ("more", "Box<u64>", .own)], result := some "Box<u64>",
     nodes := [
       nd [.scopeExit [["more"]]] [1],
       nd [.ret (some (.leaf (mv (B "old")))) none] []] }
@@ -748,8 +749,30 @@ def updateCopy : Case where
         nd [.init "seen" (.leaf (bare (B "n")))] [3],
         nd [.scopeExit [["n", "seen"]]] [4],
         nd [retStatus 0] []] },
-    { params := [("a", "u64", .own), ("b", "u64", .own)],
+    { params := [("a", "u64", .own), ("b", "u64", .own)], result := some "u64",
       nodes := [nd [.ret (some (.leaf (bare (B "a")))) none] []] }] }
+
+/-- `bump(&o)`, whose body is `set r^.0 = keep(move r^.0)`, an atomic update
+through a reference parameter of a part whose type has no copy [OP-12,
+REF-1]: while the update's callee runs, the caller's `o` holds no value at
+`o.0`. -/
+def updateThroughParam : Case where
+  id := none
+  kind := "accept"
+  modelRule := none
+  low := { prog := [{
+      locals := [("o", "Outer", .own)],
+      nodes := [
+        nd [.init "o" (.leaf (lit (strct [strct [u 1], u 2])))] [1],
+        nd [.call 1 [.ref (B "o")] [at_ "o" [.field 0]] none false] [2],
+        nd [.scopeExit [["o"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("r", "Outer", .ref)],
+      nodes := [
+        nd [.update (via "r" [.field 0]) 2 [] []] [1],
+        nd [retUnit] []] },
+    { params := [("old", "Inner", .own)], result := some "Inner",
+      nodes := [nd [.ret (some (.leaf (mv (B "old")))) none] []] }] }
 
 /-- Every transcribed case and probe. -/
 def cases : List Case :=
@@ -758,7 +781,7 @@ def cases : List Case :=
    releaseBox, affineCall, revives, loopRestores, setReleasesOld, fieldMove, contentWrite, arrayView,
    twoReads, indexResult, disjointFields, disjointIndexWrite, selfTransfer, selfTransferRange,
    prefixWrite, ringRelease false, ringRelease true, liveSlot, holeRead, duplicatedHandle,
-   loopEntryDisagrees, rangeArgUnproved, updateRuns, updateConsumesArg, updateCopy]
+   loopEntryDisagrees, rangeArgUnproved, updateRuns, updateConsumesArg, updateCopy, updateThroughParam]
 
 /-! ## The form of the cases' nodes -/
 
@@ -814,7 +837,7 @@ def updateReadsTarget : Lowered := { prog := [{
       nd [.init "seen" (.leaf (bare (at_ "cell" [.field 0])))] [3],
       nd [.scopeExit [["cell", "seen"]]] [4],
       nd [retStatus 0] []] },
-  { params := [("old", "Box<u64>", .own), ("more", "u64", .own)],
+  { params := [("old", "Box<u64>", .own), ("more", "u64", .own)], result := some "Box<u64>",
     nodes := [nd [.ret (some (.leaf (mv (B "old")))) none] []] }] }
 
 /-- `peek(r: &x.inner, owner: move x)`: a reference argument names a place
@@ -856,6 +879,16 @@ def disagreeing : List String :=
 
 #eval expectNone "accepted cases whose calls do not keep a consumed argument apart" unapart
 
+/-- The accepted cases whose calls are not typed as their callees' signatures
+say (`callsTyped`), or whose self-tail calls pass storage of their own
+activation (`tailArgsFromParams`), the premises part L6 discharges. -/
+def untyped : List String :=
+  (cases.filter fun c =>
+    c.kind == "accept" && !(callsTyped cells c.low.prog && tailArgsFromParams cells c.low.pr c.low.prog)).map
+    fun c => c.id.getD "probe"
+
+#eval expectNone "accepted cases whose calls are not typed" untyped
+
 /-! ## Runs of the accepted cases
 
 Each accepted case's lowered code realizes it at every step of its run, its
@@ -881,7 +914,7 @@ def acceptedRuns : List (String × Case × Option Nat) :=
    ("selfTransfer", selfTransfer, some 0), ("selfTransferRange", selfTransferRange, some 0),
    ("disjointFields", disjointFields, none),
    ("disjointIndexWrite", disjointIndexWrite, some 0), ("updateRuns", updateRuns, some 0),
-   ("updateCopy", updateCopy, some 0)]
+   ("updateCopy", updateCopy, some 0), ("updateThroughParam", updateThroughParam, some 0)]
 
 /-- The accepted cases whose run is not clean, with what the run gave. -/
 def unclean : List String :=
@@ -937,7 +970,7 @@ def agreesAt (c : Case) (pt : Pt) (edit : ActId → Store → Store) : Bool :=
   match rootFrame m, c.low.prog[pt.1]? with
   | some (_, f), some b =>
     match ((analyzeBody cells (c.low.pr pt.1) b).pass.ins[pt.2]?).bind id with
-    | some a => f.point == pt && frameAgrees cells (valOf [] f.act) (edit f.act m.store) m.trace b f.act none a
+    | some a => f.point == pt && frameAgrees cells (valOf [] f.act) (edit f.act m.store) m.trace b f.act [] a
     | none => false
   | _, _ => false
 
@@ -946,6 +979,48 @@ def agreesAt (c : Case) (pt : Pt) (edit : ActId → Store → Store) : Bool :=
 `values[0..2]` does not select, it does not. -/
 #guard agreesAt arrayView (0, 3) fun _ s => s
 #guard !agreesAt arrayView (0, 3) fun act s => s.setRoot (.binding act "view") (some (.ref (Place.binding act "values")))
+
+/- Before the transfer of `selfTransfer`, the frame agrees; with the owned
+temporary `$arg1` rewritten to a `u64`, which `right: Box<u64>` does not take,
+it does not. -/
+#guard agreesAt selfTransfer (1, 5) fun _ s => s
+#guard !agreesAt selfTransfer (1, 5) fun act s => s.setRoot (.binding act "$arg1") (some (.owned (u 5)))
+
+/- At the callee's entry in `disjointFields`, the frame agrees; with the
+caller's `object`, which its reference parameters select, rewritten to a
+`u64`, which `Pair` does not take, it does not. -/
+#guard agreesAt disjointFields (1, 0) fun _ s => s
+#guard !agreesAt disjointFields (1, 0) fun _ s => s.setRoot (.binding ([], 0) "object") (some (.owned (u 1)))
+
+/-- At the first step of `c`'s run at `pt`, the findings of the strand's
+frames (`stackChecks`), in the machine's store with `edit` applied to it. -/
+def stackAt (c : Case) (pt : Pt) (edit : Store → Store) : List Finding :=
+  let m := (checkRunUntil c.low (· == pt)).machine
+  match m.strands with
+  | st :: _ => stackChecks c.low [] { m with store := edit m.store } st.frames [] none
+  | [] => [("stackAt", "no strand")]
+
+/-- A store with the place `q` holding `v`, or the store where it cannot. -/
+def putAt (q : Place) (v : Owned) (s : Store) : Store := (s.put q (some (.owned v))).getD s
+
+/- After the self transfer of `selfTransferRange`, the frame waiting in
+`main` holds what it passed: the callee's `bytes` holds the elements its
+argument `bytes[0..4]` selects. With `bytes` rewritten to a reference to the
+whole of `main`'s `bytes`, which that argument does not select, it does not. -/
+#guard stackAt selfTransferRange (1, 3) id == []
+#guard stackAt selfTransferRange (1, 3) (fun s => s.setRoot (.binding ([], 1) "bytes")
+    (some (.ref (Place.binding ([], 0) "bytes")))) ==
+  [("FrameAgrees", "function 0 node 2: what it passed")]
+
+/- While the update's callee runs in `updateThroughParam`, `main`'s `o.0`
+holds no value, pending: the strand's frames agree, and still agree with a
+value of another shape written at `o.0`, which the update's return
+overwrites; with one written at `o.1`, the frames of `bump` and `main`, which
+reach it, do not agree. -/
+#guard stackAt updateThroughParam (2, 0) id == []
+#guard stackAt updateThroughParam (2, 0) (putAt ⟨.binding ([], 0) "o", [0]⟩ (u 9)) == []
+#guard stackAt updateThroughParam (2, 0) (putAt ⟨.binding ([], 0) "o", [1]⟩ (strct [u 9])) ==
+  [("FrameAgrees", "function 1 node 1"), ("FrameAgrees", "function 0 node 2")]
 
 /-! ## The statements' instances
 

@@ -18,9 +18,9 @@ first had), so it is the clauses on what the step leaves (`stepLeaves`) that
 refuse it: the run's finding says so (`firstUnrealized`). Elsewhere a premise
 the statement now takes is false of the instance.
 `research/investigations/spec-redesign/LEAN-L4.md` names each correction and
-the commit at which every instance was checked against the statements as
-first written. The last section checks the two clauses of `stepLeaves` that
-no instance above is refused by.
+the commits at which every instance was checked against the statements as
+first written. One section checks the two clauses of `stepLeaves` that no
+instance before it is refused by.
 
 The valuation of a run is the one `checkRun` keeps: a captured symbol's value
 the step that read it gave, a literal its own number.
@@ -30,9 +30,14 @@ namespace OwnCounter
 
 open Kernel OwnFixture
 
+/-- The conjuncts of `RealizesProgram` that judge the program alone, but the
+typing of calls and of self transfers' arguments. -/
+def programPremisesHold (L : Lowered) : Bool :=
+  accepted cells L.pr L.prog && programFormed cells L.pr L.prog && programArgsApart cells L.pr L.prog
+
 /-- The conjuncts of `RealizesProgram` that judge the program alone. -/
 def premisesHold (L : Lowered) : Bool :=
-  accepted cells L.pr L.prog && programFormed cells L.pr L.prog && programArgsApart cells L.pr L.prog
+  programPremisesHold L && callsTyped cells L.prog && tailArgsFromParams cells L.pr L.prog
 
 /-- Whether every step a run took, up to its end, realized its node. -/
 def realizedThroughout (r : Report) : Bool := (r.of "realizes").isEmpty
@@ -505,7 +510,9 @@ def misfitThroughParam : Lowered :=
 `ConsumedNotReused`. The callee's node returns a `Token`; its row returns no
 value. The caller's destination `t` is then live on entry to the node after
 the call and holds no value, and the consumption of it there is not defined,
-which realizes that node. -/
+which realizes that node. A return now carries a value exactly where its node
+returns one (`controlMatches`), so the callee's step does not make its node's
+control. -/
 
 /-- `t = make()`, then `return move t`, where `make`'s row returns nothing. -/
 def retNone : Lowered :=
@@ -514,21 +521,23 @@ def retNone : Lowered :=
       nodes := [
         nd [.call 1 [] [] (some "t") false] [1],
         nd [.ret (some (.leaf (mv (B "t")))) none] []] },
-    { nodes := [nd [.ret (some (.agg false 0 [lit (u 7)])) none] []] }],
+    { result := some "Token", nodes := [nd [.ret (some (.agg false 0 [lit (u 7)])) none] []] }],
     patch := [((1, 0), patchRow (fun _ v => v) fun c =>
       match c with
       | .ret _ => .ret none
       | c => c)] }
 
 #guard premisesHold retNone
-#guard realizedThroughout (checkRun retNone)
+#guard firstUnrealized retNone == some "function 1 node 0"
 #guard !((checkRun retNone).of "ConsumedNotReused").isEmpty
 
 /-! ## An owned argument of another shape than its parameter's type
 
 `NoHoleObserved`. The call passes a window whose slot 1 holds no value below
 its `len` for the parameter `w`; the callee reads `w[1]`, with `1 < w.len`
-stated, and the read is not defined, which realizes the node. -/
+stated, and the read is not defined, which realizes the node. An owned
+argument is now of its parameter's type's shape (`callArgsMatch`), which the
+call's step does not leave. -/
 
 /-- `y = first(move s)`, where `first(w: Slots<u64>)` reads `w[1]`. -/
 def holeArg : Lowered :=
@@ -539,7 +548,7 @@ def holeArg : Lowered :=
         nd [.call 1 [.own (mv (B "s"))] [] (some "y") false] [2],
         nd [.scopeExit [["s", "y"]]] [3],
         nd [retStatus 0] []] },
-    { params := [("w", "Slots<u64>", .own)], locals := [("x", "u64", .own)],
+    { params := [("w", "Slots<u64>", .own)], locals := [("x", "u64", .own)], result := some "u64",
       nodes := [
         nd [.init "x" (.leaf (bare (at_ "w" [.index "Slots<u64>" 1])))] [1],
         nd [.scopeExit [["w"]]] [2],
@@ -551,7 +560,7 @@ def holeArg : Lowered :=
       | c => c)] }
 
 #guard premisesHold holeArg
-#guard realizedThroughout (checkRun holeArg)
+#guard firstUnrealized holeArg == some "function 0 node 1: what it leaves"
 #guard !((checkRun holeArg).of "NoHoleObserved").isEmpty
 
 /-! ## An owned argument temporary of another shape than its parameter's type
@@ -559,7 +568,10 @@ def holeArg : Lowered :=
 `GotoStepAgrees`. The self-tail call of `selfTransfer` writes a `u64` to the
 temporary `$arg1` that the transfer moves into the parameter `left: Box<u64>`.
 Every step realizes its node, and after the transfer the frame at node 0, where
-`left` is live, does not agree with the analysis. -/
+`left` is live, does not agree with the analysis. An owned argument temporary
+is now of its parameter's type's shape (`fitsAfter`), which the tail call's
+step does not leave, and the frame at the transfer's node, before it, does not
+agree with the analysis either. -/
 
 /-- `selfTransfer` with the tail call's row writing `5` to `$arg1`. -/
 def misfitTailArg : Lowered :=
@@ -570,15 +582,17 @@ def misfitTailArg : Lowered :=
       | _ => v) id)] }
 
 #guard premisesHold misfitTailArg
-#guard realizedThroughout (checkRun misfitTailArg)
-#guard ((checkRun misfitTailArg).of "FrameAgrees").head? == some "function 1 node 0"
+#guard firstUnrealized misfitTailArg == some "function 1 node 4: what it leaves"
+#guard ((checkRun misfitTailArg).of "FrameAgrees").take 2 == ["function 1 node 5", "function 1 node 0"]
 
 /-! ## A reference argument of another type than its parameter's
 
 `CallEntryAgrees`. The caller passes `&x` with `x: Token` for the parameter
 `r: &u64`; the callee's first row is not defined, so every step realizes its
 node. At the callee's entry the place `r` selects holds a value that does not
-have `u64`'s shape. -/
+have `u64`'s shape, and the frame does not agree with the analysis.
+`RealizesProgram` now takes calls typed as their callees' signatures say
+(`callsTyped`), which this call is not. -/
 
 /-- `look(&x)` with `x: Token`, where `look(r: &u64)`'s row stops. -/
 def wrongRefType : Lowered :=
@@ -606,17 +620,24 @@ def paramMisfitAt (L : Lowered) (pt : Pt) (x : String) (t : T) : Bool :=
     | _ => false
   | none => false
 
-#guard premisesHold wrongRefType
+#guard programPremisesHold wrongRefType
 #guard realizedThroughout (checkRun wrongRefType)
 #guard paramMisfitAt wrongRefType (1, 0) "r" "u64"
+#guard ((checkRun wrongRefType).of "FrameAgrees").head? == some "function 1 node 0"
+#guard !callsTyped cells wrongRefType.prog
 
 /-! ## A self-tail call that passes a reference to its own storage
 
 `ValidReferenceExists`. `f(more, r: &Box<u64>)` passes `&x`, a local box of
 its own, through its self-tail call; the scope exit after the call releases
 `x`, and the transfer moves the reference into `r`. The code is the lowering,
-unchanged. Every step realizes its node, and after the transfer `r`, valid by
-the judgment, selects a place that does not exist. -/
+unchanged. Every step realizes its node; after the tail call the temporary
+`$arg1` holds a reference to a place that does not exist, so the frame does
+not agree with the analysis, and after the transfer `r`, valid by the
+judgment, selects that place. `RealizesProgram` now takes self-tail calls
+that pass only places under the function's reference parameters
+(`tailArgsFromParams`, FN-10's second condition), which this call does not;
+the transfer of `selfTransferRange` passes `bytes^`, which it does. -/
 
 /-- `main` passes `&y` to `f(true, &y)`, which passes `&x` to itself. -/
 def ownArgThroughTail : Lowered :=
@@ -639,17 +660,21 @@ def ownArgThroughTail : Lowered :=
         nd [.scopeExit [["more", "r"]]] [6],
         nd [retUnit] []] }] }
 
-#guard premisesHold ownArgThroughTail
+#guard programPremisesHold ownArgThroughTail && callsTyped cells ownArgThroughTail.prog
 #guard realizedThroughout (checkRun ownArgThroughTail)
 #guard !((checkRun ownArgThroughTail).of "ValidReferenceExists").isEmpty
 #guard ((checkRun ownArgThroughTail).of "FrameAgrees").head? == some "function 1 node 3"
+#guard !tailArgsFromParams cells ownArgThroughTail.pr ownArgThroughTail.prog
+#guard tailArgsFromParams cells selfTransferRange.low.pr selfTransferRange.low.prog
 
 /-! ## A loop head's summary of a reference its body ended
 
 `HeaderSummaryCovers`. `r = &w[0]` on a ring is formed before a loop whose
 body sets the whole of `w` to a ring with another `head`, which ends `r`. On
 the second arrival at the loop's head `r` still holds the slot it was formed
-with, and `w[0]`, its one location there, selects the other slot. -/
+with, and `w[0]`, its one location there, selects the other slot. The
+statement now speaks of the references the header's description holds valid,
+and it holds `r` invalid there. -/
 
 /-- `r = &w[0]`, then a loop that sets `w` to a ring whose `head` is 1. -/
 def headMovedInLoop : Lowered :=
@@ -691,5 +716,6 @@ def headerHolder (L : Lowered) (via pt : Pt) (x : String) : Option (Bool × Hold
 #guard premisesHold headMovedInLoop
 #guard realizedThroughout (checkRun headMovedInLoop)
 #guard ((headerHolder headMovedInLoop (0, 5) (0, 3) "r").map (·.1)) == some true
+#guard ((headerHolder headMovedInLoop (0, 5) (0, 3) "r").map (·.2.invalid.isSome)) == some true
 
 end OwnCounter

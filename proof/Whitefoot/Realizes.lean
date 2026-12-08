@@ -366,6 +366,97 @@ def programArgsApart (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool
           nodeArgsApart { tc, pr := pr fn, body := b, node := j, counted := countedAt b j } st node.evs
         | _, _ => true
 
+/-- Whether a place of type `tp` is one a reference parameter of type `tk`
+takes: of that type, or, for a range, a storage or range of the same element
+type. -/
+def tyAgrees (tc : TypeCells Ty) (tp tk : Ty) : Bool :=
+  tp == tk || ((tc.elem tp).isSome && tc.elem tp == tc.elem tk)
+
+/-- Whether a call's arguments are one for each parameter of the callee's
+body `cb` from parameter `off` on, each of the parameter's mode, a reference
+argument naming a place of a type the parameter takes (`tyAgrees`). -/
+def argsTyped (tc : TypeCells Ty) (b cb : Body Ty) (args : List (Arg Ty)) (off : Nat) : Bool :=
+  args.length + off == cb.params.length &&
+    (List.range args.length).all fun i =>
+      match args[i]?, cb.params[i + off]? with
+      | some (.ref p), some (_, tk, .ref) =>
+        (match b.placeTy tc p with
+         | some tp => tyAgrees tc tp tk
+         | none => false)
+      | some (.own _), some (_, _, .own) => true
+      | _, _ => false
+
+/-- Whether an event of function `fn`, whose body is `b`, is typed as its
+callee's signature says: a call's arguments (`argsTyped`), a call's
+destination of the callee's result type, a self-tail call and its transfer
+naming the function itself, a transfer moving every parameter, an update's
+target of the type of the callee's result and first parameter, and a return
+of a value wherever the function declares a result. -/
+def evTyped (tc : TypeCells Ty) (prog : Program Ty) (fn : Nat) (b : Body Ty) : Ev Ty → Bool
+  | .call f args _ dest tail =>
+    match prog[f]? with
+    | some cb =>
+      argsTyped tc b cb args 0 && (!tail || f == fn) &&
+        (match dest with
+         | some d =>
+           (match b.decl? d, cb.result with
+            | some (t, .own), some r => t == r
+            | _, _ => false)
+         | none => true)
+    | none => false
+  | .update p f args _ =>
+    match prog[f]?, b.placeTy tc p with
+    | some cb, some tp =>
+      cb.result == some tp && ((cb.params[0]?).map (·.2.1)) == some tp && argsTyped tc b cb args 1
+    | _, _ => false
+  | .ret s _ => b.result.isNone || s.isSome
+  | .transfer f n => f == fn && n == b.params.length
+  | _ => true
+
+/-- Whether every event of every function of a program is typed as its
+callee's signature says (`evTyped`): the part of the typing of calls and
+returns [FN-1, FN-6, FN-10, OP-12] a run needs, so that the value a call's
+destination receives, and the places a reference parameter selects, are of
+the types the callee and the caller declare. Part L6 judges it; here it is a
+premise of `RealizesProgram`. -/
+def callsTyped (tc : TypeCells Ty) (prog : Program Ty) : Bool :=
+  (List.range prog.length).all fun fn =>
+    match prog[fn]? with
+    | some b => b.nodes.all fun node => node.evs.all (evTyped tc prog fn b)
+    | none => true
+
+/-- Whether a location names a place under a reference parameter's target. -/
+def Loc.fromRefParam : Loc Ty → Bool
+  | .path ⟨.refParam _, _⟩ => true
+  | .cover ⟨.refParam _, _⟩ _ _ => true
+  | _ => false
+
+/-- Whether every reference argument of every self-tail call of a program
+names, in the state before the call, only places under the function's own
+reference parameters, never storage its activation owns [FN-10, condition 2]:
+the transfer that follows ends that storage. Part L6 judges FN-10; here it is
+a premise of `RealizesProgram`. -/
+def tailArgsFromParams (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : Program Ty) : Bool :=
+  (List.range prog.length).all fun fn =>
+    match prog[fn]? with
+    | none => true
+    | some b =>
+      let an := analyzeBody tc (pr fn) b
+      (List.range b.nodes.length).all fun j =>
+        match (an.pass.ins[j]?).bind id, b.nodes[j]? with
+        | some st, some node =>
+          let c : Ctx Ty := { tc, pr := pr fn, body := b, node := j, counted := countedAt b j }
+          (node.evs.foldl (fun (acc : Bool × AState Ty) e =>
+            let ok : Bool :=
+              match e with
+              | .call _ args _ _ true =>
+                args.all fun
+                  | .ref p => (resolve acc.2 p).all Loc.fromRefParam
+                  | .own _ => true
+              | _ => true
+            (acc.1 && ok, (evStep c acc.2 e).1)) (true, st)).1
+        | _, _ => true
+
 /-- The state before a node's last event. -/
 def stateBeforeLast (c : Ctx Ty) (st : AState Ty) (evs : List (Ev Ty)) : AState Ty :=
   evs.dropLast.foldl (fun s e => (evStep c s e).1) st
@@ -395,7 +486,8 @@ def releasesMatch (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActI
   | _, _ => false
 
 /-- The control a node's events end with, going on at a successor of the
-node or at the loop head its backedge returns to. -/
+node or at the loop head its backedge returns to; a return carries a value
+exactly where its node's returns one. -/
 def controlMatches {P : Type} (c : Ctx Ty) (fn : Nat) (prog : Program Ty) (nodeOf : P → Option (Nat × Nat))
     (val : Valuation) (st0 : AState Ty) (evs : List (Ev Ty)) (store : Store) (act : ActId)
     (ctl : Control P) : Bool :=
@@ -419,10 +511,10 @@ def controlMatches {P : Type} (c : Ctx Ty) (fn : Nat) (prog : Program Ty) (nodeO
           | some q => (resolve (stateBeforeLast c st0 evs) p).any fun l => concretizesB c.tc val store act l q
           | none => false)
      | _ => false)
-  | .ret _ =>
+  | .ret r =>
     rels.isEmpty &&
     (match evs.getLast? with
-     | some (.ret _ _) => true
+     | some (.ret s _) => r.isSome == s.isSome
      | _ => false)
   | .create .shared w v dest n =>
     rels.isEmpty &&
@@ -521,81 +613,124 @@ def refBindsMatch (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (st0
     | .refBind r ts base => refBindMatches c val st act st0 evs accs r ts base
     | .access _ => true
 
-/-- Whether a call's argument values are the event's arguments: an owned
-argument's an owned value, and a reference argument's a reference one of its
-locations selects, in the state `sa` before the event and the store before
-the step [REF-1]. -/
+/-- Whether a call's argument values are the event's arguments, against the
+callee's parameter types: an owned argument's an owned value of its
+parameter's type's shape (`fitsTy`), and a reference argument's a reference
+one of its locations selects, in the state `sa` before the event and the store
+before the step [REF-1]. -/
 def argsMatch (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (sa : AState Ty) :
-    List (Arg Ty) → List Held → Bool
-  | [], [] => true
-  | .own _ :: as, h :: hs =>
+    List Ty → List (Arg Ty) → List Held → Bool
+  | [], [], [] => true
+  | t :: ts, .own _ :: as, h :: hs =>
     (match h with
-     | .owned _ => true
-     | _ => false) && argsMatch c val st act sa as hs
-  | .ref p :: as, h :: hs =>
+     | .owned v => fitsTy c.tc t v
+     | _ => false) && argsMatch c val st act sa ts as hs
+  | _ :: ts, .ref p :: as, h :: hs =>
     (match h.targets with
-     | some ts => (resolve sa p).any fun l => locHolds c.tc val st act l ts h.base
-     | none => false) && argsMatch c val st act sa as hs
-  | _, _ => false
+     | some ts' => (resolve sa p).any fun l => locHolds c.tc val st act l ts' h.base
+     | none => false) && argsMatch c val st act sa ts as hs
+  | _, _, _ => false
+
+/-- The declared types of a function's parameters. -/
+def paramTys (prog : Program Ty) (f : Nat) : List Ty :=
+  ((prog[f]?).map fun b => b.params.map (·.2.1)).getD []
 
 /-- Whether the arguments a call or an update passes are its event's
-(`argsMatch`), an update's first being its target's owned value. -/
-def callArgsMatch {P : Type} (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (st0 : AState Ty)
-    (evs : List (Ev Ty)) (ctl : Control P) : Bool :=
+(`argsMatch`), an update's first being its target's owned value, of the
+callee's first parameter's type's shape. -/
+def callArgsMatch {P : Type} (c : Ctx Ty) (prog : Program Ty) (val : Valuation) (st : Store) (act : ActId)
+    (st0 : AState Ty) (evs : List (Ev Ty)) (ctl : Control P) : Bool :=
   let sa := stateBeforeLast c st0 evs
   match ctl, evs.getLast? with
-  | .call _ args _ _, some (.call _ eargs _ _ false) => argsMatch c val st act sa eargs (args.map (·.2))
-  | .call _ args _ _, some (.update _ _ eargs _) =>
-    (match args with
-     | (_, .owned _) :: rest => argsMatch c val st act sa eargs (rest.map (·.2))
-     | _ => false)
+  | .call _ args _ _, some (.call f eargs _ _ false) => argsMatch c val st act sa (paramTys prog f) eargs (args.map (·.2))
+  | .call _ args _ _, some (.update _ f eargs _) =>
+    (match paramTys prog f, args with
+     | t :: ts, (_, .owned v) :: rest => fitsTy c.tc t v && argsMatch c val st act sa ts eargs (rest.map (·.2))
+     | _, _ => false)
   | _, _ => true
 
-/-- The binding an event's step leaves to be written by a later step: a
-call's destination, which its callee's return writes, the owner of an
-update's target, which holds the target's value only once the update
-commits, and a creation's handle binding. -/
-def Ev.pendingDest (c : Ctx Ty) : Ev Ty → Option String
-  | .call _ _ _ (some d) false => some d
-  | .update p _ _ _ => ownRoot c p
-  | .share x _ _ => some x
+/-- The place a step's control leaves to be written by a later step: a
+call's destination, which its callee's return writes, an update's target,
+which holds the target's value only once the update commits, and a creation's
+handle binding. -/
+def Control.pendingDest {P : Type} : Control P → Option Place
+  | .call _ _ dest _ => dest
+  | .create _ _ _ dest _ => some dest
   | _ => none
 
-/-- Whether the values a step leaves are of their types' shapes (`fitsTy`):
-each own-mode binding of the activation live in the state after the node
-holds a value of its declared type, but the one the node's control writes
-later (`Ev.pendingDest`); and the place or the elements each reference
-parameter selects hold, where they hold a value, an owned value of the
-parameter's referent or element type, except while an update holds its
-target's value. No value holds a reference [EXEC-1], and a window's shape is
-its whole state [WIN-1]. -/
-def fitsAfter (c : Ctx Ty) (store : Store) (act : ActId) (st0 : AState Ty) (evs : List (Ev Ty)) : Bool :=
-  let out := evs.foldl (fun s e => (evStep c s e).1) st0
-  let hole : Option String := evs.getLast?.bind (Ev.pendingDest c)
-  let updating : Bool :=
-    match evs.getLast? with
-    | some (.update ..) => true
-    | _ => false
-  let holdsFit : Ty → Place → Bool := fun t q =>
-    match store.get? q with
-    | some (.owned v) => fitsTy c.tc t v
-    | some _ => false
-    | none => true
-  (out.live.all fun x =>
-    hole == some x ||
-      (match c.body.decl? x, store.get? (Place.binding act x) with
-       | some (t, .own), some (.owned v) => fitsTy c.tc t v
-       | some (_, .own), _ => false
-       | _, _ => true)) &&
-  (updating || c.body.params.all fun (x, t, m) =>
-    m == .own ||
-      (match rootSel store act (.refParam x) with
-       | some (.one q) => holdsFit t q
-       | some (.elems _ es) =>
-         (match c.tc.elem t with
-          | some e => es.all (holdsFit e)
-          | none => true)
-       | none => true))
+/-- Whether the place `q` holds an owned value of type `t`'s shape, but at
+the places of `holes` (`fitsTyExcept`, `exemptUnder`): a place at or under one
+of `holes` may hold anything or nothing. -/
+def holdsFitExcept (tc : TypeCells Ty) (store : Store) (t : Ty) (q : Place) (holes : List Place) : Bool :=
+  let ps := exemptUnder q holes
+  ps.contains [] ||
+    (match store.get? q with
+     | some (.owned v) => fitsTyExcept tc t v ps
+     | _ => false)
+
+/-- The selection a reference holds: its place, or its base and elements. -/
+def Held.sel? : Held → Option Sel
+  | .ref q => some (.one q)
+  | .range b es => some (.elems b es)
+  | _ => none
+
+/-- Whether the values of activation `act` of body `b` are of their types'
+shapes (`fitsTy`) against the analysis's state `a`, but at the places of
+`holes`, which pending steps write: each own-mode binding `a` holds live holds
+a value of its declared type; each reference parameter `a` holds valid
+selects a place, or elements, holding values of its referent or element type;
+and each argument temporary of a self-tail call holds, for parameter `i` of
+`b`, an owned value of its type or a reference to places holding values of its
+referent or element type. No value holds a reference [EXEC-1], and a window's
+shape is its whole state [WIN-1]. -/
+def fitsIn (tc : TypeCells Ty) (store : Store) (b : Body Ty) (act : ActId) (holes : List Place) (a : AState Ty) :
+    Bool :=
+  let fit := fun (t : Ty) (q : Place) => holdsFitExcept tc store t q holes
+  let selFits := fun (t : Ty) (sel : Option Sel) =>
+    match sel with
+    | some (.one q) => fit t q
+    | some (.elems _ es) =>
+      (match tc.elem t with
+       | some e => es.all (fit e)
+       | none => false)
+    | none => false
+  (a.live.all fun x =>
+    match b.decl? x with
+    | some (t, .own) => fit t (Place.binding act x)
+    | _ => true) &&
+  (b.params.all fun (x, t, m) =>
+    m == .own || !(a.holders.any fun h => h.name == x && h.invalid.isNone) ||
+      selFits t (rootSel store act (.refParam x))) &&
+  ((store.activationRoots act).all fun r =>
+    match r with
+    | .binding _ x =>
+      !x.startsWith "$arg" ||
+        (match (List.range b.params.length).find? (tempName "arg" · == x), store.root? r with
+         | _, none => true
+         | some i, some (.owned _) =>
+           (match b.params[i]? with
+            | some (_, t, .own) => fit t (Place.binding act x)
+            | _ => false)
+         | some i, some h =>
+           (match b.params[i]? with
+            | some (_, t, .ref) => selFits t h.sel?
+            | _ => false)
+         | none, some _ => false)
+    | _ => true)
+
+/-- Whether the values a step leaves are of their types' shapes (`fitsIn`),
+against the state after the node's events, but at the places `holes` the
+step's control writes later (`Control.pendingDest`). -/
+def fitsAfter (c : Ctx Ty) (store : Store) (act : ActId) (st0 : AState Ty) (evs : List (Ev Ty))
+    (holes : List Place) : Bool :=
+  fitsIn c.tc store c.body act holes (evs.foldl (fun s e => (evStep c s e).1) st0)
+
+/-- Whether a return's value is of the shape of the function's declared result
+type, where it declares one. -/
+def retFits {P : Type} (c : Ctx Ty) (ctl : Control P) : Bool :=
+  match ctl, c.body.result with
+  | .ret (some v), some t => fitsTy c.tc t v
+  | _, _ => true
 
 /-- The context, the analysis's state on entry and the node that a step of
 a frame at node `j` of function `fn` is judged against. -/
@@ -618,13 +753,15 @@ def stepActs {P : Type} (c : Ctx Ty) (fn : Nat) (prog : Program Ty) (nodeOf : P 
 
 /-- Whether what a step leaves is what its node gives: the references it
 writes and passes are those the node forms (`refBindsMatch`,
-`callArgsMatch`), and the values it leaves are of their types' shapes
-(`fitsAfter`), judged against the state after the node's events. -/
-def stepLeaves {P : Type} (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (st0 : AState Ty)
-    (node : Node Ty) (store : Store) (evs : List RowEvent) (ctl : Control P) : Bool :=
+`callArgsMatch`), and the values it leaves, passes and returns are of their
+types' shapes (`callArgsMatch`, `fitsAfter`, `retFits`), judged against the
+state after the node's events. -/
+def stepLeaves {P : Type} (c : Ctx Ty) (prog : Program Ty) (val : Valuation) (st : Store) (act : ActId)
+    (st0 : AState Ty) (node : Node Ty) (store : Store) (evs : List RowEvent) (ctl : Control P) : Bool :=
   refBindsMatch c val st act st0 node.evs evs &&
-    callArgsMatch c val st act st0 node.evs ctl &&
-    fitsAfter c store act st0 node.evs
+    callArgsMatch c prog val st act st0 node.evs ctl &&
+    fitsAfter c store act st0 node.evs ctl.pendingDest.toList &&
+    retFits c ctl
 
 /-- Whether one step of a frame at node `j` of function `fn` realizes the
 node: its own actions are the node's (`stepActs`), and what it leaves is
@@ -639,7 +776,7 @@ def stepRealizes {P : Type} (tc : TypeCells Ty) (val : Valuation) (prog : Progra
     match res with
     | .ok store evs ctl =>
       stepActs c fn prog nodeOf val st act st0 node store evs ctl &&
-        stepLeaves c val st act st0 node store evs ctl
+        stepLeaves c prog val st act st0 node store evs ctl
     | .stuck _ => true
 
 /-- A frame of a strand runs a row at a point of the program, in an
@@ -675,16 +812,19 @@ def CreationsWalkTheirType {C P : Type} [Code C P] (c : C) (env : Env) (tc : Typ
       node.evs.getLast? = some (.share x src t) ∧ w = releaseWalk tc t
 
 /-- Code `c` realizes the accepted program `prog`, whose nodes are formed
-(`programFormed`) and whose calls keep a consumed argument apart from the
-others (`programArgsApart`, part L6's): its entry is the entry function's
-node 0, an entry that takes no parameter (`entryTakesNothing`), every step of
-a running frame realizes the frame's node under the valuation `val` gives the
-run's captured symbols there, and every creation carries its type's walk
-(`CreationsWalkTheirType`). -/
+(`programFormed`), whose calls keep a consumed argument apart from the others
+(`programArgsApart`), are typed as their callees' signatures say
+(`callsTyped`) and pass a self transfer only its reference parameters'
+places (`tailArgsFromParams`), these three part L6's: its entry is the entry
+function's node 0, an entry that takes no parameter (`entryTakesNothing`),
+every step of a running frame realizes the frame's node under the valuation
+`val` gives the run's captured symbols there, and every creation carries its
+type's walk (`CreationsWalkTheirType`). -/
 def RealizesProgram {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
     (pr : Nat → Nat → Query Ty → Bool) (prog : Program Ty) (nodeOf : P → Option (Nat × Nat))
     (val : Machine P → Frame P → Valuation) : Prop :=
   accepted tc pr prog = true ∧ programFormed tc pr prog = true ∧ programArgsApart tc pr prog = true ∧
+  callsTyped tc prog = true ∧ tailArgsFromParams tc pr prog = true ∧
   nodeOf (Code.entry c) = some (0, 0) ∧ entryTakesNothing prog = true ∧
   (∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P), RunningFrame c env m s st f →
     ∃ fn j, nodeOf f.point = some (fn, j) ∧

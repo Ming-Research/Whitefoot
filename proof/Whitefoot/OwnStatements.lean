@@ -293,13 +293,15 @@ def HeaderSummaryConverges : Prop :=
     (analyzeBody tc pr b).converged = true
 
 /-- REF-1, lines 11 to 15: in a realized run, every place a reference
-variable selects at a loop header lies under a location of the header's
-settled description of it. -/
+variable the header's settled description holds valid selects at a loop
+header lies under a location of that description. A reference the loop's body
+ended still holds the place it was formed with, which its location may no
+longer select, and no use of it is accepted. -/
 def HeaderSummaryCovers : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
     (f : Frame P) (fn h : Nat), R.runs m st f fn h →
     ∀ (b : Body Ty) (a : AState Ty), R.prog[fn]? = some b → h ∈ heads b → R.stateAt fn h = some a →
-      ∀ hd ∈ a.holders, ∀ q ∈ heldTargets m.store (.binding f.act hd.name),
+      ∀ hd ∈ a.holders, hd.invalid = none → ∀ q ∈ heldTargets m.store (.binding f.act hd.name),
         ∃ l ∈ hd.targets, concretizesB R.tc (R.val m f) m.store f.act l q = true
 
 /-- REF-2, line 3: in a realized run, every place a reference the judgment

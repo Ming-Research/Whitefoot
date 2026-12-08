@@ -8,8 +8,9 @@ machine agrees with what the checker judged at the frame's node. They share
 one invariant of every machine the run reaches (`FramesAgree`): each frame of
 each strand agrees with the analysis's state on entry to its node
 (`frameAgrees`), the running frame with that state, and a frame waiting on
-a call with the state on entry to the node it resumes at, the binding the
-call's result goes to exempt.
+a call with the state on entry to the node it resumes at, but at the places
+the frames above it write on their return (`Frame.dest`); and each waiting
+frame holds what the frame above it was passed (`ArgsHeldAt`).
 
 `framesAgree_of_obligations` proves the invariant from one obligation per
 kind of step a realized run takes, each a statement of its own that a block
@@ -31,21 +32,15 @@ section
 variable {Ty : Type} [DecidableEq Ty]
 
 /-- Whether the frame of activation `act` agrees with the analysis's state
-`a` at a node of body `b`, in a store and a trace: each own-mode binding `a`
-holds live holds a value of its declared type's shape (`fitsTy`), but `hole`,
-the binding a call the frame waits on writes; each reference variable `a`
+`a` at a node of body `b`, in a store and a trace, but at the places `holes`
+that steps pending above the frame write: its values are of their types'
+shapes (`fitsIn`: live own-mode bindings, the places valid reference
+parameters select, argument temporaries); and each reference variable `a`
 holds valid holds a reference that one of its locations selects
-(`locHolds`), to places that exist, valid by the trace (`refValid`); and
-each argument temporary of a guaranteed self transfer that holds a reference
-holds one to places that exist. -/
+(`locHolds`), to places that exist, valid by the trace (`refValid`). -/
 def frameAgrees (tc : TypeCells Ty) (val : Valuation) (store : Store) (trace : History) (b : Body Ty)
-    (act : ActId) (hole : Option String) (a : AState Ty) : Bool :=
-  (a.live.all fun x =>
-    hole == some x ||
-      (match b.decl? x, store.get? (Place.binding act x) with
-       | some (t, .own), some (.owned v) => fitsTy tc t v
-       | some (_, .own), _ => false
-       | _, _ => true)) &&
+    (act : ActId) (holes : List Place) (a : AState Ty) : Bool :=
+  fitsIn tc store b act holes a &&
   (a.holders.all fun h =>
     h.invalid.isSome ||
       (match store.root? (.binding act h.name) with
@@ -55,24 +50,84 @@ def frameAgrees (tc : TypeCells Ty) (val : Valuation) (store : Store) (trace : H
             h.targets.any (fun l => locHolds tc val store act l ts held.base) &&
               ts.all store.placeExists && refValid trace (.binding act h.name)
           | none => false)
-       | none => false)) &&
-  ((store.activationRoots act).all fun r =>
-    match r with
-    | .binding _ x =>
-      !x.startsWith "$arg" ||
-        (match store.root? r with
-         | some held => (held.targets.getD []).all store.placeExists
-         | none => true)
-    | _ => true)
+       | none => false))
+
+/-- The type of the part at place `q` under place `a` of type `t`, read from
+the value `a` holds (`typeAtPath`). -/
+def typeUnder (tc : TypeCells Ty) (store : Store) (t : Ty) (a q : Place) : Option Ty :=
+  if !a.covers q then none else
+  let s := q.path.drop a.path.length
+  if s.isEmpty then some t else
+  match store.get? a with
+  | some (.owned v) => typeAtPath tc t v s
+  | _ => none
+
+/-- Whether place `q` lies under a place that location `l` of a caller's body
+`b`, of type `t`, selects, at a part of type `want`: one the parameter's type
+takes (`tyAgrees`), or, where `elems`, the element type itself. A cover's
+places are its anchor's, of the anchor's type. -/
+def locGives (tc : TypeCells Ty) (val : Valuation) (store : Store) (act : ActId) (b : Body Ty) (t : Ty)
+    (l : Loc Ty) (elems : Bool) (want : Ty) (q : Place) : Bool :=
+  let ok := fun (t0 : Ty) (a : Place) =>
+    match typeUnder tc store t0 a q with
+    | some t' => if elems then t' == want else tyAgrees tc t' want
+    | none => false
+  match l with
+  | .path p =>
+    match concretize tc val store act p with
+    | some (.one a) => ok t a
+    | some (.elems _ es) =>
+      (match tc.elem t with
+       | some e => es.any (ok e)
+       | none => false)
+    | none => false
+  | .cover anc _ _ =>
+    match b.placeTy tc anc with
+    | some ta => (((concretize tc val store act anc).map Sel.places).getD []).any (ok ta)
+    | none => false
+
+/-- Whether a frame of activation `actg` of function `fn`, waiting to resume
+at node `r`, waits on a call or an update of function `fa`, whose activation
+`acta` runs above it, that one of its nodes makes: a node whose last event
+calls `fa` and whose step goes on at `r`, where each reference that `acta`
+holds in a reference parameter at position `k`, or in its argument temporary
+`k`, lies under a place that a location of the caller's reference argument
+`k` selects now, in the state before the event, at a part of the parameter's
+type, or of its element type for a range. An update's arguments are its
+callee's parameters from the second on, its first being its target. -/
+def argsHeld (tc : TypeCells Ty) (prog : Program Ty) (pr : Nat → Nat → Query Ty → Bool) (val : Valuation)
+    (store : Store) (fn r : Nat) (actg : ActId) (fa : Nat) (acta : ActId) : Bool :=
+  match prog[fn]?, prog[fa]? with
+  | some bg, some ba =>
+    (List.range bg.nodes.length).any fun j =>
+      match nodeAt? tc prog pr fn j with
+      | some (c, st0, node) =>
+        let sa := stateBeforeLast c st0 node.evs
+        let refsHeld := fun (args : List (Arg Ty)) (off : Nat) =>
+          (List.range args.length).all fun i =>
+            match args[i]? with
+            | some (.ref p) =>
+              (match ba.params[i + off]?, bg.placeTy tc p with
+               | some (xk, tk, _), some tp =>
+                 [xk, tempName "arg" (i + off)].all fun x =>
+                   match store.root? (.binding acta x) with
+                   | some (.ref q) => (resolve sa p).any fun l => locGives tc val store actg bg tp l false tk q
+                   | some (.range _ es) =>
+                     (match tc.elem tk with
+                      | some e => es.all fun q => (resolve sa p).any fun l => locGives tc val store actg bg tp l true e q
+                      | none => false)
+                   | _ => true
+               | _, _ => false)
+            | _ => true
+        (node.succ.contains r || node.back == some r) &&
+          (match node.evs.getLast? with
+           | some (.call f args _ _ false) => f == fa && refsHeld args 0
+           | some (.update _ f args _) => f == fa && refsHeld args 1
+           | _ => false)
+      | none => false
+  | _, _ => false
 
 end
-
-/-- The binding a frame's result is written to in its caller: the root
-binding of the frame's destination. -/
-def Frame.destName {P : Type} (f : Frame P) : Option String :=
-  match f.dest with
-  | some ⟨.binding _ x, _⟩ => some x
-  | _ => none
 
 /-- The machine just after a row of strand `s` made its events, before its
 control: what `rowStep` passes on to `applyControl`. -/
@@ -97,28 +152,32 @@ theorem outAt_of {R : Realized C P Ty} {fn j : Nat} {b : Body Ty} {o : AState Ty
     R.outAt fn j = some o := by
   simp [Realized.outAt, Realized.analysis, hb, ho]
 
-/-- The binding the control of node `j` of function `fn` writes after the
-node's row: a call's destination, an update's target's owner, or a shared
-object's handle binding (`Ev.pendingDest`). -/
-def pendingAt (R : Realized C P Ty) (fn j : Nat) : Option String :=
-  (nodeAt? R.tc R.prog R.pr fn j).bind fun (c, _, node) => node.evs.getLast?.bind (Ev.pendingDest c)
-
 /-- Frame `f` of `m` agrees with the analysis's state on entry to its node
-(`frameAgrees`), `hole` exempt. -/
-def FrameAgreesAt (R : Realized C P Ty) (m : Machine P) (f : Frame P) (hole : Option String) : Prop :=
+(`frameAgrees`), but at the places `holes`. -/
+def FrameAgreesAt (R : Realized C P Ty) (m : Machine P) (f : Frame P) (holes : List Place) : Prop :=
   ∃ fn j b a, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ R.stateAt fn j = some a ∧
-    frameAgrees R.tc (R.val m f) m.store m.trace b f.act hole a = true
+    frameAgrees R.tc (R.val m f) m.store m.trace b f.act holes a = true
 
-/-- The frames below `above` wait on calls and agree, each with the binding
-the frame above it returns to exempt. -/
-def SuspendedAgree (R : Realized C P Ty) (m : Machine P) : Frame P → List (Frame P) → Prop
-  | _, [] => True
-  | above, g :: rest => R.FrameAgreesAt m g above.destName ∧ SuspendedAgree R m g rest
+/-- Frame `g` of `m` waits on the call that runs frame `above`, and the
+references `above` holds in its reference parameters and argument
+temporaries are under the places `g`'s arguments select (`argsHeld`). -/
+def ArgsHeldAt (R : Realized C P Ty) (m : Machine P) (g above : Frame P) : Prop :=
+  ∃ fn r fa ja, R.nodeOf g.point = some (fn, r) ∧ R.nodeOf above.point = some (fa, ja) ∧
+    argsHeld R.tc R.prog R.pr (R.val m g) m.store fn r g.act fa above.act = true
+
+/-- The frames below `above` wait on calls and agree, each but at the places
+`holes` the frames above it write on their return, and each holds what the
+frame above it was passed (`ArgsHeldAt`). -/
+def SuspendedAgree (R : Realized C P Ty) (m : Machine P) : List Place → Frame P → List (Frame P) → Prop
+  | _, _, [] => True
+  | holes, above, g :: rest =>
+    R.FrameAgreesAt m g (holes ++ above.dest.toList) ∧ R.ArgsHeldAt m g above ∧
+      SuspendedAgree R m (holes ++ above.dest.toList) g rest
 
 /-- A strand's frames agree: the running one, and those waiting on calls. -/
 def StackAgrees (R : Realized C P Ty) (m : Machine P) : List (Frame P) → Prop
   | [] => True
-  | f :: rest => R.FrameAgreesAt m f none ∧ R.SuspendedAgree m f rest
+  | f :: rest => R.FrameAgreesAt m f [] ∧ R.SuspendedAgree m [] f rest
 
 /-- The invariant of a machine of a realized run: it keeps its trace, and
 while the execution has not ended every strand's frames agree. -/
@@ -153,18 +212,18 @@ def FramesAgree : Prop :=
 
 /-- Block D (#817): a realized row's events take a running frame that agrees
 with the state on entry to its node to the machine after the events, where
-it agrees with the state after the node, the binding the node's control
-writes later exempt. -/
+it agrees with the state after the node, but at the place the step's control
+writes later (`Control.pendingDest`). -/
 def RowEventsAgree : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (fn j : Nat) (b : Body Ty) (a o : AState Ty) (store : Store)
     (evs : List RowEvent) (ctl : Control P),
     R.Reached m → RunningFrame R.code R.env m s st f → R.nodeOf f.point = some (fn, j) →
     R.prog[fn]? = some b → R.stateAt fn j = some a → R.outAt fn j = some o →
-    frameAgrees R.tc (R.val m f) m.store m.trace b f.act none a = true →
+    frameAgrees R.tc (R.val m f) m.store m.trace b f.act [] a = true →
     R.result m st f = .ok store evs ctl →
     frameAgrees R.tc (R.val (m.afterRow s store evs) f) store (m.afterRow s store evs).trace b f.act
-      (R.pendingAt fn j) o = true
+      ctl.pendingDest.toList o = true
 
 /-- Block E (#818): agreement with the state after a node is agreement with
 the state on entry to each node its edges reach, a successor or the loop
@@ -173,21 +232,23 @@ summary. -/
 def EdgeKeepsAgreement : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (fn j k : Nat) (b : Body Ty)
     (node : Node Ty) (o a : AState Ty) (val : Valuation) (store : Store) (trace : History) (act : ActId)
-    (hole : Option String),
+    (holes : List Place),
     accepted R.tc R.pr R.prog = true → R.prog[fn]? = some b → b.nodes[j]? = some node →
     (k ∈ node.succ ∨ node.back = some k) → R.outAt fn j = some o → R.stateAt fn k = some a →
-    frameAgrees R.tc val store trace b act hole o = true → frameAgrees R.tc val store trace b act hole a = true
+    frameAgrees R.tc val store trace b act holes o = true → frameAgrees R.tc val store trace b act holes a = true
 
 /-- Block F (#819): a realized row step keeps the frames that wait on calls
-in agreement; what it may write through a reference parameter is what the
-callee's effect rows cover (`EffectCover`). -/
+in agreement, but at the place the step's control writes later; what it may
+write through a reference parameter is what the callee's effect rows cover
+(`EffectCover`), at a part of the type the caller passed
+(`callsTyped`, `tailArgsFromParams`). -/
 def SuspendedFramesAgree : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
     (ctl : Control P),
     R.Reached m → RunningFrame R.code R.env m s st f → st.frames = f :: callers →
-    R.SuspendedAgree m f callers → R.result m st f = .ok store evs ctl →
-    R.SuspendedAgree (m.afterRow s store evs) f callers
+    R.SuspendedAgree m [] f callers → R.result m st f = .ok store evs ctl →
+    R.SuspendedAgree (m.afterRow s store evs) ctl.pendingDest.toList f callers
 
 /-! ## The obligations, one per kind of step -/
 
