@@ -553,6 +553,22 @@ unchanged under it (`6b3a9aced`, run 48128800228).
 | `entryLoop`: `walk(p, q)` branches on `p^` at node 0, and its body rebinds `p = &q^` and returns to node 0 | `FramesAgree`, at node 0 | the state on entry to node 0 was the entry state alone, whatever returned to it | the entry state's reference variables are joined with the summary of a header at node 0 as any header's entering description is |
 | `shellOfLinear`: `b = move g.0` with `g: Guard`, a type that lacks drop whose one field has it | `NodropNeverReleased` | `siblingReleases` lists the owner's remaining node last, with the owner's type, and [PROV-7] judges only the parts a consumption leaves; [WIN-3] makes the consumption out of a field the consumption of the whole owner | the statement excepts the last release of a consumption out of a field among the node's operands; `spec/next/` is unchanged, since PROV-7 and WIN-3 admit the program |
 
+The owner then chose, in item 816's question `nodrop-field-move`, to amend
+the specification: a consumption out of a field of an owner whose type is
+declared `nodrop` is to be refused, in an item of its own on main, with the
+compiler, the conformance cases and this model following. Until that lands,
+`spec/next/` admits `shellOfLinear` and `NodropNeverReleased` keeps its
+exception. The amendment does not remove the exception. `shellOfKeeper`
+(`h: Keeper`, a type that lacks drop only because its field 0, a `Ticket`,
+does; `t = move h.0`, then `t` destructured whole) meets every premise that
+judges a program, runs clean, and its node 1 releases the box and then the
+owner's remaining node, of type `Keeper` (commit `59d01483f`, run
+48135538006); that owner is not declared `nodrop`, and the amendment leaves
+the program accepted. After the amendment the exception can be narrowed to
+the remaining node of an owner whose type is not declared `nodrop`, for which
+the type cells must tell a declared `nodrop` from a type that lacks drop
+through a part; the amending item states it.
+
 What a header's summary holds, and `summaryFuel`, changed with the first
 correction; neither change has an instance among the statements.
 
@@ -647,7 +663,9 @@ binding, whose type has drop where `scopeExitRejections` gives nothing
 [PROV-7]; and for a consumed operand `useLeaf` gives no rejection only where
 `consumeRejection` gives none, so every type of `leftBehind` has drop, the
 types `siblingReleases` lists before its last are `leftBehind`'s, and its
-last is the excepted owner's node.
+last is the excepted owner's node. This is the statement as it stands: the
+specification amendment the owner chose narrows its exception, and the last
+step changes with it.
 
 `HeaderSummaryConverges`:
 Let `N`, `R` and `G` be the names, roots and steps `summaryFuel` counts, `H`
