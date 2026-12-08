@@ -252,8 +252,8 @@ def edgesOf (p : Whitefoot.Program) (f : Whitefoot.FnDecl) (pt : Pt) : List Edge
     let nm := fun (tag : String) => s!"{pt.pos}.{pt.phase} {tag}"
     let nm0 := fun (tag : String) => s!"{pt.pos}.0 {tag}"
     let next := followingWith f.body pt.pos
-    let edge := fun (k : Nat) (q : Option (Whitefoot.Pos × List Passed)) (acts : List AO)
-        (call : Option CallSite) (b : Option Bool) =>
+    let edge : Nat → Option (Whitefoot.Pos × List Passed) → List AO → Option CallSite → Option Bool →
+        List Edge := fun k q acts call b =>
       q.toList.map fun (pos, passed) =>
         ({ src := pt, k, dst := { fn := pt.fn, pos }, passed, acts, call, branch := b } : Edge)
     let again : Option (Whitefoot.Pos × List Passed) := some (pt.pos, [])
@@ -458,31 +458,33 @@ def buildFn (p : Whitefoot.Program) (f : Whitefoot.FnDecl) :
   let live := reachable e0 all
   let edges := all.filter fun e => live.contains e.src
   -- Each edge's chain: its continuation point, its invariant points, and its end.
-  let chains := edges.map fun e =>
-    let src := SPt.of e.src
-    let (pts0, start) : List (SPt × IntoO) × (SPt × List AO) :=
-      match e.call with
-      | some cs =>
-        let c : SPt := { src with tag := s!"call {e.k}" }
-        ([(c, .continuation src e.acts cs.info cs.after)], (c, []))
-      | none => ([], (src, e.acts))
-    let (vs, last, hdr) := passChain f src s!"edge {e.k}" start e.passed 0 pts0
-    (e, vs, last, hdr)
+  let chains : List (Edge × List (SPt × IntoO) × (SPt × List AO) × Option (Whitefoot.Pos × List Passed)) :=
+    edges.map fun e =>
+      let src := SPt.of e.src
+      let (pts0, start) : List (SPt × IntoO) × (SPt × List AO) :=
+        match e.call with
+        | some cs =>
+          let c : SPt := { src with tag := s!"call {e.k}" }
+          ([(c, .continuation src e.acts cs.info cs.after)], (c, []))
+        | none => ([], (src, e.acts))
+      let (vs, last, hdr) := passChain f src s!"edge {e.k}" start e.passed 0 pts0
+      (e, vs, last, hdr)
   let chainPts := chains.flatMap fun (_, vs, _, _) => vs
   -- Loop headers, each entered by its loop statement's edge; the other edges
   -- that pass it are its next-header inputs.
   let entersOwn := fun (e : Edge) (q : Whitefoot.Pos) => e.src.pos == q && e.src.phase == 0
   let loops := (chains.filterMap fun (_, _, _, hdr) => hdr.map (·.1)).eraseDups
-  let headerParts := loops.filterMap fun q =>
-    match headerOf f q, chains.find? (fun (e, _, _, hdr) => entersOwn e q && (hdr.map (·.1)) == some q) with
-    | some h, some (e, _, entering, some (_, rest)) =>
-      let H : SPt := { fn := f.name, pos := q, tag := "header" }
-      let (vs, last, _) := passChain f H "header" (H, []) rest 0 []
-      let nexts := chains.filterMap fun (e', _, last', hdr') =>
-        if (hdr'.map (·.1)) == some q && !entersOwn e' q then some last' else none
-      some ((H, (.header entering.1 entering.2 h : IntoO)) :: vs ++ [(SPt.of e.dst, (.step last.1 last.2 : IntoO))],
-        (H, nexts), (q, h))
-    | _, _ => none
+  let headerParts : List (List (SPt × IntoO) × (SPt × List (SPt × List AO)) × (Whitefoot.Pos × HeaderInfo)) :=
+    loops.filterMap fun q =>
+      match headerOf f q, chains.find? (fun (e, _, _, hdr) => entersOwn e q && (hdr.map (·.1)) == some q) with
+      | some h, some (e, _, entering, some (_, rest)) =>
+        let H : SPt := { fn := f.name, pos := q, tag := "header" }
+        let (vs, last, _) := passChain f H "header" (H, []) rest 0 []
+        let nexts := chains.filterMap fun (e', _, last', hdr') =>
+          if (hdr'.map (·.1)) == some q && !entersOwn e' q then some last' else none
+        some ((H, (.header entering.1 entering.2 h : IntoO)) :: vs ++ [(SPt.of e.dst, (.step last.1 last.2 : IntoO))],
+          (H, nexts), (q, h))
+      | _, _ => none
   let headerPts := headerParts.flatMap (·.1)
   -- The entry, with the invariant statements before its first point.
   let E : SPt := { fn := f.name, pos := [], tag := "entry" }
@@ -492,16 +494,17 @@ def buildFn (p : Whitefoot.Program) (f : Whitefoot.FnDecl) :
   -- Every other machine point: a step from its one input, or a join.
   let targets := (chains.filterMap fun (e, _, _, hdr) =>
     if hdr.isNone && e.dst != e0 then some e.dst else none).eraseDups
-  let joined := targets.filterMap fun q =>
+  let joined : List ((SPt × IntoO) × Option (Pt × String × List Edge)) := targets.filterMap fun q =>
     let ins := chains.filter fun (e, _, _, hdr) => e.dst == q && hdr.isNone
     match ins with
     | [] => none
     | [(_, _, last, _)] => some ((SPt.of q, (.step last.1 last.2 : IntoO)), none)
     | _ =>
       let j := s!"J{q.pos}.{q.phase}"
-      match forkOf p f (ins.map (·.1.src)) with
+      match forkOf p f (ins.map fun (e, _, _, _) => e.src) with
       | some fk =>
-        some ((SPt.of q, (.join j fk (ins.map fun (_, _, last, _) => last) : IntoO)), some (q, j, ins.map (·.1)))
+        some ((SPt.of q, (.join j fk (ins.map fun (_, _, last, _) => last) : IntoO)),
+          some (q, j, ins.map fun (e, _, _, _) => e))
       | none => none
   let joinOf := fun (e : Edge) =>
     (joined.filterMap (·.2)).findSome? fun (q, j, es) =>
@@ -510,7 +513,7 @@ def buildFn (p : Whitefoot.Program) (f : Whitefoot.FnDecl) :
     ((e.src, e.dst),
      ({ src := e.src, branch := e.branch, join := joinOf e,
         header := hdr.bind fun (q, _) => (headerParts.find? (·.2.2.1 == q)).map (·.2.2.2),
-        result := e.call.map (·.info.result) } : Arrive))
+        result := e.call.map fun (cs : CallSite) => cs.info.result } : Arrive))
   let grouped := (arrives.map (·.1)).eraseDups.map fun key => (key, (arrives.filter (·.1 == key)).map (·.2))
   (entryPts ++ chainPts ++ headerPts ++ joined.map (·.1), headerParts.map (·.2.1), grouped)
 
