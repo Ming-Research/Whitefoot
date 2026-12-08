@@ -101,27 +101,55 @@ ConstAdmittedDecides L3 open
 PlacementDecides L3 open
 PlaceFaultReached L3 open
 LayoutDecides L3 open
+
+# #815 OwnProofs/Overlap.lean
 OverlapSound L4 open
 SameOrDisjointSound L4 open
 CoverSound L4 open
-WindowPartsSound L4 open
-NoHoleObserved L4 open
-ConsumedNotReused L4 open
-ReleaseFixedPerEdge L4 open
-ReleasedExactlyOnce L4 open
-ReleaseWalkOrder L4 open
-NodropNeverReleased L4 open
-ReleaseTraversalTerminates L4 open
-HeaderSummaryConverges L4 open
-HeaderSummaryCovers L4 open
-ValidReferenceExists L4 open
 ContentWriteKeepsValidity L4 open
-NoReferenceInValues L4 open
-RangeLenIsDifference L4 open
+WindowPartsSound L4 open
+
+# #816 OwnProofs/Static.lean
+HeaderSummaryConverges L4 open
+ReleaseTraversalTerminates L4 open
+NodropNeverReleased L4 open
+
+# #817 OwnProofs/RowSteps.lean
+RowEventsAgree L4 open
+GotoStepAgrees L4 open
+CreateStepAgrees L4 open
+
+# #818 OwnProofs/Joins.lean
+StartAgrees L4 open
+EdgeKeepsAgreement L4 open
+ScopeExitStepAgrees L4 open
+OwedStepAgrees L4 open
+
+# #819 OwnProofs/Calls.lean
+SuspendedFramesAgree L4 open
+CallEntryAgrees L4 open
+ReturnAgrees L4 open
+OtherStepsAgree L4 open
+EffectCover L4 open
+CallAliasing L4 open
+
+# #820 OwnProofs/Consequences.lean
+ConsumedNotReused L4 open
+ValidReferenceExists L4 open
+HeaderSummaryCovers L4 open
 StaticValidityIsRefValid L4 open
 ResolveAgreesWithConcretize L4 open
-CallAliasing L4 open
-EffectCover L4 open
+NoHoleObserved L4 open
+RangeLenIsDifference L4 open
+NoReferenceInValues L4 open
+ReleaseFixedPerEdge L4 open
+ReleaseWalkOrder L4 open
+
+# #821 OwnProofs/Handles.lean
+ReleasedExactlyOnce L4 open
+
+# #814 FramesAgree from the obligations above (framesAgree_of_obligations, OwnProofs/Interface.lean)
+FramesAgree L4 open
 
 # #798 DerivationProof/Solve.lean
 DerSolveEqsExact L9 proved derSolveEqsExact
@@ -253,11 +281,11 @@ ResolutionUnique L5 proved resolutionUnique
 ExchangeSamePlaceUnchanged L5 proved exchangeSamePlaceUnchanged
 
 # #856 OpProof/Hull.lean
-CornerHullExact L5 open
-SingletonHullIsValue L5 open
-IntervalSound L5 open
-GenericConversionJudgmentSound L5 open
-DecidedTestRemovalKeepsFacts L5 open
+CornerHullExact L5 proved cornerHullExact
+SingletonHullIsValue L5 proved singletonHullIsValue
+IntervalSound L5 proved intervalSound
+GenericConversionJudgmentSound L5 proved genericConversionJudgmentSound
+DecidedTestRemovalKeepsFacts L5 proved decidedTestRemovalKeepsFacts
 
 # #857 OpProof/FactsExact.lean
 ResultFactsSoundExact L5 open
@@ -287,12 +315,12 @@ AccumulationIdentityLaws L5 open
 WindowRowFactsSound L5 open
 
 # #862 OpProof/Windows.lean
-PagedReplacementCopiesBounded L5 open
-PageLengthBound L5 open
-SubscriptInBoundsSelectsFilled L5 open
-LayoutMeasuresAgree L5 open
-ClearReleasesInOrder L5 open
-FreeEmptyReleasesNoElement L5 open
+PagedReplacementCopiesBounded L5 proved pagedReplacementCopiesBounded
+PageLengthBound L5 proved pageLengthBound
+SubscriptInBoundsSelectsFilled L5 proved subscriptInBoundsSelectsFilled
+LayoutMeasuresAgree L5 proved layoutMeasuresAgree
+ClearReleasesInOrder L5 proved clearReleasesInOrder
+FreeEmptyReleasesNoElement L5 proved freeEmptyReleasesNoElement
 
 # #855 OpProof/Compose.lean
 ResultFactsSound L5 open

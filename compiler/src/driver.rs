@@ -15,6 +15,7 @@ mod lowering_comparison;
 mod module_syntax;
 mod packages;
 mod reads;
+pub(crate) mod redundant_deletion;
 mod segments;
 
 pub(crate) mod launcher;

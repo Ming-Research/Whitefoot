@@ -1978,7 +1978,7 @@ pub(in crate::semantic) fn certificate_repair(
             "write {takes} values after `{name}`, the value whose type declares the invariant first where it is a type's, then one for each bound variable"
         ),
         Alternative::DeleteSteps => {
-            "delete the certificate's steps: the entering state decides the target without them".to_owned()
+            "delete the certificate's steps, and a local invariant's braces with them, ending the invariant with `;`: the entering state decides the target without them".to_owned()
         }
         Alternative::SplitTarget => {
             "split the target into several local invariants, each with a certificate of at most 4096 steps".to_owned()
