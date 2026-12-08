@@ -604,8 +604,33 @@ nothing of an earlier round, and nothing bounds its rounds but a product over
 the loops around a head, exponential in their depth (decision
 checking-work-never-grows-exponentially). What a summary keeps of an earlier
 round is a location a backedge delivered then.
-No program is known whose verdict that changes against settling each loop
-from its seed; that there is none is not proved.
+
+That changes a verdict against settling each loop from its seed.
+`staleKey` (`proof/Fixtures/OwnershipHeaderTesting.lean`, the testing of
+item 816): `r = &root^`; an outer loop whose body forms `k = &x` and holds
+an inner loop that replaces `r^.val`, reads `k^` and rebinds `k = &r^.key`,
+and then descends `r = &r^.next^`. In the first round the outer head holds
+`r` as the static shape `root^`, so the inner backedge delivers `k` as
+`root^.key`, and the inner summary keeps it; from the second round on the
+outer head holds the cover `root^.**`, and the inner backedge delivers the
+key of the cover's current target. The two join into a cover of the inner
+header's own, below which the write of `r^.val` may be a proper prefix of
+`k`'s target, and the read of `k^` is refused [REF-2]. With the settled
+summaries and the inner header's emptied, settling again gives a fixed point
+of the same fold that keeps only the later location and refuses nothing. On
+commit `0d8938252` the `proof` check (run 48141751382) built the guards that
+the model's rejections are exactly `REF-2 at node 5`, that the summaries
+settled again from the emptied inner header differ and give no rejection.
+The model as it was before item 816 accepted `staleKey` (main at
+`1421498f9` with the same file, commit `31c19c73c`, run 48141742634): its
+inner head took the first round's summary in place of what entered, which
+is the defect `afterLoop` shows. REF-1 says a summary "does not narrow the
+settled header" and does not say whether a location an earlier round
+delivered stays, so the draft does not decide `staleKey`. The same file's
+`chainEnd`, a validity one loop ends carried through a loop whose summary
+holds it valid, was accepted by the model as it was (same run 48141742634)
+and is refused now (run 48141751382), an instance of `afterLoop`'s
+defect.
 
 `summaryFuel` was a product of the body's declared bindings and written
 steps; an event binds a reference variable whether or not the body declares

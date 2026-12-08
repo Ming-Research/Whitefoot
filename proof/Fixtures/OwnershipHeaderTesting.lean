@@ -76,7 +76,7 @@ a path its run never takes; loop C's head reads `r^`. B's backedge delivers
 entering edge from A holds `r` invalid once A's summary has settled, and
 validity meets over the entering edge and the backedges [REF-1]: B's head,
 and the edge it leaves by for C, hold `r` invalid, and C's read is refused
-[REF-2]. The run reads the slot A emptied. -/
+[REF-2]. The run reads the slot A emptied and is stuck there. -/
 
 def chainEnd : Lowered :=
   { prog := [{
@@ -102,7 +102,7 @@ def chainEnd : Lowered :=
 
 #eval expectEq "chainEnd: the model's rejections" (rejectionsIn cells chainEnd) ["REF-2 at node 9"]
 #guard settlesIn cells chainEnd
-#eval expectEq "chainEnd: its run ends with a finding" ((checkRun chainEnd).findings.isEmpty) false
+#guard (checkRun chainEnd).stuck chainEnd
 
 /-! ## A validity ended and regained in one loop body
 
