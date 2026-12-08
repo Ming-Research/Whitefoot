@@ -378,10 +378,10 @@ def completedAt (o : Outcome Pt) (s : StrandId) : Bool :=
   | none => false
 
 #guard history (traceOf (run endCutsShort hostCallFirst)) ==
-  [Event.mk [0] (.hostCall "clock" [] 0) [0], Event.mk [] (.hostCall "exit_now" [u8 7] 0) [],
-    Event.mk [] .ended []]
+  [Event.mk [0] (.hostCall "clock" [] 0) [0] false, Event.mk [] (.hostCall "exit_now" [u8 7] 0) [] false,
+    Event.mk [] .ended [] false]
 #guard history (traceOf (run endCutsShort endFirst)) ==
-  [Event.mk [] (.hostCall "exit_now" [u8 7] 0) [], Event.mk [] .ended []]
+  [Event.mk [] (.hostCall "exit_now" [u8 7] 0) [] false, Event.mk [] .ended [] false]
 #guard exitOf (run endCutsShort hostCallFirst) == some 7
 #guard exitOf (run endCutsShort endFirst) == some 7
 #guard !completedAt (run endCutsShort hostCallFirst) [0]
