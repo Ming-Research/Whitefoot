@@ -555,10 +555,9 @@ def certified (C : CertSetting σ D) (sc : D.State → Scope σ) : Derivation σ
   derives st o :=
     match o with
     | .holds _ _ s (some steps) =>
-      D.derives st o ||
-      (match checkCertificate C (sc st) st steps s with
+      match checkCertificate C (sc st) st steps s with
       | .ok rels => D.derives st (.entails rels s)
-      | .error _ => false)
+      | .error _ => false
     | o => D.derives st o
   models := D.models
 
