@@ -37,6 +37,7 @@ end
 def renderHeld : Held → String
   | .owned x => renderOwned x
   | .ref p => s!"ref {reprStr p}"
+  | .range b es => s!"range {reprStr b} {reprStr es}"
 
 /-- What a final machine shows: its end, every root's value in one order,
 and its history as an execution that overlaps nothing gives it. -/
@@ -253,7 +254,7 @@ def memberCreate : Script := ⟨[
       | _, _ => .outside "not a handle" ],
   [ fun a => .read (v a "r") fun r =>
       match r with
-      | .ref p => .finish (.create .frozen (u8 7) p (1, 1))
+      | .ref p => .finish (.create .frozen Owned.handles (u8 7) p (1, 1))
       | _ => .outside "not a reference",
     fun _ => .finish (.ret none) ]
 ]⟩
@@ -337,7 +338,7 @@ def nestedAccumulation : Script := ⟨[
 its own element of the object's state through a reference; the members reach
 the state through the statement their starter executes [SHARE-3]. -/
 def siteInStatement : Script := ⟨[
-  [ fun a => .finish (.create .shared (pair 0 0) (v a "s") (0, 1)),
+  [ fun a => .finish (.create .shared Owned.handles (pair 0 0) (v a "s") (0, 1)),
     fun a => .read (v a "s") (handleOf fun o => .finish (.atomicBegin o {} (0, 2))),
     fun a => .read (v a "s") (handleOf fun o => .finish (.overlap
       [((1, 0), [("r", .ref ⟨.state o, [0]⟩), ("x", .owned (u8 1))]),
@@ -752,8 +753,8 @@ handle writes nothing of its state. -/
 /-- The last handle of a shared object holding 7 is closed with a frozen
 object's part as the place that receives the state. -/
 def closeIntoFrozen : Script := ⟨[[
-  fun a => .finish (.create .frozen (pair 0 0) (v a "f") (0, 1)),
-  fun a => .finish (.create .shared (u8 7) (v a "s") (0, 2)),
+  fun a => .finish (.create .frozen Owned.handles (pair 0 0) (v a "f") (0, 1)),
+  fun a => .finish (.create .shared Owned.handles (u8 7) (v a "s") (0, 2)),
   fun a => .read (v a "f") (handleOf fun fo => .finish (.close (v a "s") ⟨.frozen fo, [0]⟩ (0, 3))),
   fun a => .read (v a "f") (handleOf fun fo => exitWith ⟨.frozen fo, [0]⟩)
 ]]⟩
@@ -768,8 +769,8 @@ def closeIntoFrozen : Script := ⟨[[
 holding 7 is closed with a part of the statement's state as the place that
 receives that object's state. -/
 def closeInReadOnly : Script := ⟨[[
-  fun a => .finish (.create .shared (pair 0 0) (v a "s") (0, 1)),
-  fun a => .finish (.create .shared (u8 7) (v a "t") (0, 2)),
+  fun a => .finish (.create .shared Owned.handles (pair 0 0) (v a "s") (0, 1)),
+  fun a => .finish (.create .shared Owned.handles (u8 7) (v a "t") (0, 2)),
   fun a => .read (v a "s") (handleOf fun o => .finish (.atomicBegin o { readOnly := true } (0, 3))),
   fun a => .read (v a "s") (handleOf fun o => .finish (.close (v a "t") ⟨.state o, [0]⟩ (0, 4))),
   fun _ => .finish (.atomicEnd (0, 5)),
@@ -784,8 +785,8 @@ def closeInReadOnly : Script := ⟨[[
 /-- The same close in a statement on a handle that may write the state gives
 it the closed object's state. -/
 def closeInStatement : Script := ⟨[[
-  fun a => .finish (.create .shared (pair 0 0) (v a "s") (0, 1)),
-  fun a => .finish (.create .shared (u8 7) (v a "t") (0, 2)),
+  fun a => .finish (.create .shared Owned.handles (pair 0 0) (v a "s") (0, 1)),
+  fun a => .finish (.create .shared Owned.handles (u8 7) (v a "t") (0, 2)),
   fun a => .read (v a "s") (handleOf fun o => .finish (.atomicBegin o {} (0, 3))),
   fun a => .read (v a "s") (handleOf fun o => .finish (.close (v a "t") ⟨.state o, [0]⟩ (0, 4))),
   fun a => .read (v a "s") (handleOf fun o => .read ⟨.state o, [0]⟩ fun x =>
@@ -830,7 +831,7 @@ def nonzero (o : ObjId) : Atomic :=
 /-- The root waits in a guarded statement until context `[0]`'s statement has
 stored 9 in the shared object, then exits with what it reads. -/
 def consumer : Script := ⟨[
-  [ fun a => .finish (.create .shared (u8 0) (v a "s") (0, 1)),
+  [ fun a => .finish (.create .shared Owned.handles (u8 0) (v a "s") (0, 1)),
     fun a => .read (v a "s") (handleOf fun o => .finish (.share o (v a "s2") (0, 2))),
     fun a => .consume (v a "s2") fun h => .finish (.start (1, 0) [("h", h)] none (0, 3)),
     fun a => .read (v a "s") (handleOf fun o => .finish (.atomicBegin o (nonzero o) (0, 4))),
@@ -843,7 +844,7 @@ def consumer : Script := ⟨[
   [ fun a => .read (v a "h") (handleOf fun o => .finish (.atomicBegin o {} (1, 1))),
     fun a => .read (v a "h") (handleOf fun o =>
       .write ⟨.state o, []⟩ (.owned (u8 9)) (.finish (.atomicEnd (1, 2)))),
-    fun a => .finish (.release [v a "h"] (1, 3)),
+    fun a => .finish (.scopeExit [] [(v a "h", Owned.handles)] (1, 3)),
     fun _ => .finish (.ret none) ]
 ]⟩
 
@@ -855,8 +856,8 @@ def consumer : Script := ⟨[
 context `[0]` claims the cell from 0 to 1, or, when `claims` is false, does
 nothing with it. -/
 def guardOnWord (claims : Bool) : Script := ⟨[
-  [ fun a => .finish (.create .word (u8 0) (v a "w") (0, 1)),
-    fun a => .finish (.create .shared (u8 0) (v a "s") (0, 2)),
+  [ fun a => .finish (.create .word Owned.handles (u8 0) (v a "w") (0, 1)),
+    fun a => .finish (.create .shared Owned.handles (u8 0) (v a "s") (0, 2)),
     fun a => .read (v a "w") (handleOf fun o => .finish (.share o (v a "w2") (0, 3))),
     fun a => .consume (v a "w2") fun h => .finish (.start (1, 0) [("w", h)] none (0, 4)),
     fun a => .read (v a "s") (handleOf fun o => .read (v a "w") (handleOf fun wo =>
@@ -871,7 +872,7 @@ def guardOnWord (claims : Bool) : Script := ⟨[
   [ fun a => .read (v a "w") (handleOf fun o =>
       if claims then .claim ⟨.word o, []⟩ (claimWith 1) fun _ => .finish (.goto (1, 1))
       else .finish (.goto (1, 1))),
-    fun a => .finish (.release [v a "w"] (1, 2)),
+    fun a => .finish (.scopeExit [] [(v a "w", Owned.handles)] (1, 2)),
     fun _ => .finish (.ret none) ]
 ]⟩
 
@@ -921,7 +922,7 @@ def bindingJoin : Script := ⟨[
 joins it: the first's context waits for the state to be nonzero, the
 second's stores 1. -/
 def spawnInMembers : Script := ⟨[
-  [ fun a => .finish (.create .shared (u8 0) (v a "s") (0, 1)),
+  [ fun a => .finish (.create .shared Owned.handles (u8 0) (v a "s") (0, 1)),
     fun a => .read (v a "s") (handleOf fun o => .finish (.share o (v a "s1") (0, 2))),
     fun a => .read (v a "s") (handleOf fun o => .finish (.share o (v a "s2") (0, 3))),
     fun a => .consume (v a "s1") fun h₁ => .consume (v a "s2") fun h₂ =>
@@ -935,12 +936,12 @@ def spawnInMembers : Script := ⟨[
     fun _ => .finish (.ret none) ],
   [ fun a => .read (v a "h") (handleOf fun o => .finish (.atomicBegin o (nonzero o) (3, 1))),
     fun _ => .finish (.atomicEnd (3, 2)),
-    fun a => .finish (.release [v a "h"] (3, 3)),
+    fun a => .finish (.scopeExit [] [(v a "h", Owned.handles)] (3, 3)),
     fun _ => .finish (.ret none) ],
   [ fun a => .read (v a "h") (handleOf fun o => .finish (.atomicBegin o {} (4, 1))),
     fun a => .read (v a "h") (handleOf fun o =>
       .write ⟨.state o, []⟩ (.owned (u8 1)) (.finish (.atomicEnd (4, 2)))),
-    fun a => .finish (.release [v a "h"] (4, 3)),
+    fun a => .finish (.scopeExit [] [(v a "h", Owned.handles)] (4, 3)),
     fun _ => .finish (.ret none) ]
 ]⟩
 

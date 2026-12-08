@@ -122,7 +122,7 @@ that may wait [PAR-1, WAIT-1]. -/
 def SitesFaithful {C P Q : Type} [Code C P] (c : C) (J : Judges Q) (V : Views Q) (den : Denotes Q) :
     Prop :=
   (∀ (env : Env) (m : Machine P) (st : Strand P) (f : Frame P) (callers : List (Frame P)) (s' : Store)
-      (accs : List Access) (members : List (P × List (String × Held))) (cells : List Cell) (next : P),
+      (accs : List RowEvent) (members : List (P × List (String × Held))) (cells : List Cell) (next : P),
     Reaches c env.inOrder (Machine.start c) m → st ∈ m.strands → st.mode = .run → st.pending = [] →
     st.frames = f :: callers →
     execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok s' accs (.overlap members cells next) →
@@ -136,7 +136,7 @@ def SitesFaithful {C P Q : Type} [Code C P] (c : C) (J : Judges Q) (V : Views Q)
         u.use.cell? = some i →
         ∃ q, u.place = some q ∧ ∀ x, den f.origin (m.counts f.origin).sites k q x → x = cl.cell) ∧
   (∀ (env : Env) (m : Machine P) (st : Strand P) (f : Frame P) (callers : List (Frame P)) (s' : Store)
-      (accs : List Access) (ctl : Control P) (y : StrandId) (k : MemberKey),
+      (accs : List RowEvent) (ctl : Control P) (y : StrandId) (k : MemberKey),
     Reaches c env.inOrder (Machine.start c) m → st ∈ m.strands → st.mode = .run → st.pending = [] →
     st.frames = f :: callers →
     execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok s' accs ctl → ctl.waits = true →
@@ -181,7 +181,7 @@ the cell the same, and leaves the cell as its family says
 (`Family.Leaves`). -/
 def CellsAccumulate {C P : Type} [Code C P] (c : C) : Prop :=
   ∀ (env : Env) (m m₀ m₁ m₂ : Machine P) (st st₁ : Strand P) (f g : Frame P)
-      (callers rest : List (Frame P)) (s' : Store) (accs : List Access)
+      (callers rest : List (Frame P)) (s' : Store) (accs : List RowEvent)
       (members : List (P × List (String × Held))) (cells : List Cell) (next : P) (k i : Nat) (cl : Cell)
       (w₁ w₂ : Option Held) (store₁ store₂ : Store),
     Reaches c env.inOrder (Machine.start c) m → m.strand? st.id = some st → st.mode = .run →
@@ -287,11 +287,12 @@ def HostOrderAdmits {P : Type} (m : Machine P) (h₀ h : List Event) : Prop :=
 
 /-- An environment `env'` that differs from `env` only in the relative places,
 in its orders, of origins of different members of one site `m` took: the same
-host outcomes, input values, trusted base and release order. -/
+host outcomes, input values and trusted base; the order of a release is the
+code's, which the step that owes it carries [STOR-3]. -/
 def MemberReordering {P : Type} (m : Machine P) (env env' : Env) : Prop :=
   let swapped := Swaps (Apart m)
   env'.inputs.hostOutcome = env.inputs.hostOutcome ∧ env'.inputs.inputValue = env.inputs.inputValue ∧
-    env'.exhaust = env.exhaust ∧ env'.walk = env.walk ∧
+    env'.exhaust = env.exhaust ∧
     swapped env.inputs.hostOrder env'.inputs.hostOrder ∧
     swapped env.inputs.sharedOrder env'.inputs.sharedOrder ∧
     swapped env.inputs.firstEnd env'.inputs.firstEnd ∧
@@ -465,7 +466,7 @@ def CertificateGivesDisjointness : Prop :=
 /-- Every start of the code passes only values: no argument of a starting
 call is a reference [WAIT-3]. -/
 def StartArgsAreValues {C P : Type} [Code C P] (c : C) : Prop :=
-  ∀ (pt : P) (act : ActId) (r : StrandReach) (s s' : Store) (accs : List Access) (entry : P)
+  ∀ (pt : P) (act : ActId) (r : StrandReach) (s s' : Store) (accs : List RowEvent) (entry : P)
     (args : List (String × Held)) (dest : Option Place) (next : P),
     execRow r (Code.rowAt c pt act) s [] = .ok s' accs (.start entry args dest next) →
     ∀ a ∈ args, ∃ v, a.2 = .owned v
