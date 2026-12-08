@@ -40,7 +40,10 @@ def v (act : ActId) (name : String) : Place := Place.binding act name
 def u8 (n : Int) : Owned := .int 8 false n
 
 /-- An exit status reporting a code. -/
-def status (n : Int) : Held := .owned (Owned.agg false 0 (.full (u8 n) .nil))
+def statusOwned (n : Int) : Owned := Owned.agg false 0 (.full (u8 n) .nil)
+
+/-- An exit status reporting a code, as a held value. -/
+def status (n : Int) : Held := .owned (statusOwned n)
 
 /-- Go on from the object a handle names. -/
 def handleOf (k : ObjId → Row Pt) : Held → Row Pt
@@ -106,7 +109,7 @@ def s1 : Script := ⟨[[
   -- return std::process::exit_status(code: seen_second +wrap seen_alias);
   fun a => .read (v a "seen_second") fun x => .read (v a "seen_alias") fun y =>
     match x, y with
-    | .owned (.int _ _ p), .owned (.int _ _ q) => .finish (.ret (some (status ((p + q) % 256))))
+    | .owned (.int _ _ p), .owned (.int _ _ q) => .finish (.ret (some (statusOwned ((p + q) % 256))))
     | _, _ => .outside "not a u8"
 ]]⟩
 
@@ -121,7 +124,7 @@ def secondRelease : Script := ⟨[[
   fun a => .write (v a "x") (.owned (Owned.agg true 0 .nil)) (.finish (.goto (0, 1))),
   fun a => .finish (.scopeExit [] [(v a "x", Owned.handles)] (0, 2)),
   fun a => .finish (.scopeExit [] [(v a "x", Owned.handles)] (0, 3)),
-  fun _ => .finish (.ret (some (status 0)))
+  fun _ => .finish (.ret (some (statusOwned 0)))
 ]]⟩
 
 #guard stuckAt (run secondRelease) []
@@ -130,7 +133,7 @@ def secondRelease : Script := ⟨[[
 def oneRelease : Script := ⟨[[
   fun a => .write (v a "x") (.owned (Owned.agg true 0 .nil)) (.finish (.goto (0, 1))),
   fun a => .finish (.scopeExit [] [(v a "x", Owned.handles)] (0, 2)),
-  fun _ => .finish (.ret (some (status 0)))
+  fun _ => .finish (.ret (some (statusOwned 0)))
 ]]⟩
 
 #guard exitOf (run oneRelease) == some 0
@@ -141,7 +144,7 @@ def frozenWrite : Script := ⟨[[
   fun a => .finish (.create .frozen Owned.handles (Owned.agg false 0 (.full (u8 3) .nil)) (v a "h") (0, 1)),
   fun a => .read (v a "h") (handleOf fun o =>
     .write ⟨.frozen o, [0]⟩ (.owned (u8 4)) (.finish (.goto (0, 2)))),
-  fun _ => .finish (.ret (some (status 0)))
+  fun _ => .finish (.ret (some (statusOwned 0)))
 ]]⟩
 
 #guard stuckAt (run frozenWrite) []
@@ -151,7 +154,7 @@ def frozenRead : Script := ⟨[[
   fun a => .finish (.create .frozen Owned.handles (Owned.agg false 0 (.full (u8 3) .nil)) (v a "h") (0, 1)),
   fun a => .read (v a "h") (handleOf fun o => .read ⟨.frozen o, [0]⟩ fun x =>
     match x with
-    | .owned (.int _ _ c) => .finish (.ret (some (status c)))
+    | .owned (.int _ _ c) => .finish (.ret (some (statusOwned c)))
     | _ => .outside "not a u8")
 ]]⟩
 
@@ -168,7 +171,7 @@ def closeDuringStatement : Script := ⟨[
     fun a => .finish (.scopeExit [] [(v a "a", Owned.handles)] (0, 5)),
     fun _ => .finish (.atomicEnd (0, 6)),
     fun _ => .finish (.join (0, 7)),
-    fun _ => .finish (.ret (some (status 0))) ],
+    fun _ => .finish (.ret (some (statusOwned 0))) ],
   [ fun a => .finish (.close (v a "h") (v a "got") (1, 1)),
     fun _ => .finish (.ret none) ]
 ]⟩
@@ -201,7 +204,7 @@ def frozenLastHandle : Script := ⟨[
     fun a => .consume (v a "b") fun h => .finish (.start (1, 0) [("h", h)] none (0, 3)),
     fun a => .finish (.scopeExit [] [(v a "a", Owned.handles)] (0, 4)),
     fun _ => .finish (.join (0, 5)),
-    fun _ => .finish (.ret (some (status 0))) ],
+    fun _ => .finish (.ret (some (statusOwned 0))) ],
   [ fun a => .read (v a "h") (handleOf fun o => .read ⟨.frozen o, []⟩ fun _ => .finish (.goto (1, 1))),
     fun a => .finish (.scopeExit [] [(v a "h", Owned.handles)] (1, 2)),
     fun _ => .finish (.ret none) ]
@@ -232,7 +235,7 @@ def twoClaims : Script := ⟨[
     fun _ => .finish (.join (0, 5)),
     fun a => .read (v a "a") (handleOf fun o => .read ⟨.word o, []⟩ fun x =>
       match x with
-      | .owned (.int _ _ c) => .finish (.ret (some (status c)))
+      | .owned (.int _ _ c) => .finish (.ret (some (statusOwned c)))
       | _ => .outside "not a u8") ],
   [ fun a => .read (v a "h") (handleOf fun o =>
       .claim ⟨.word o, []⟩ (claimWith 2) fun _ => .finish (.goto (1, 1))),
@@ -255,7 +258,7 @@ def racing : Script := ⟨[
     fun a => .finish (.start (1, 0) [("r", .ref (v a "x"))] none (0, 2)),
     fun a => .write (v a "x") (.owned (u8 1)) (.finish (.goto (0, 3))),
     fun _ => .finish (.join (0, 4)),
-    fun _ => .finish (.ret (some (status 0))) ],
+    fun _ => .finish (.ret (some (statusOwned 0))) ],
   [ fun a => .read (v a "r") fun h =>
       match h with
       | .ref p => .write p (.owned (u8 2)) (.finish (.goto (1, 1)))
@@ -287,7 +290,7 @@ def reduction : Script := ⟨[
     fun a => .read ⟨.binding a "C", [0]⟩ fun x => .read ⟨.binding a "M", [0]⟩ fun y =>
       match x, y with
       | .owned (.int _ _ c), .owned m =>
-        .finish (.ret (some (status (c + (if m.isTrue then 100 else 0)))))
+        .finish (.ret (some (statusOwned (c + (if m.isTrue then 100 else 0)))))
       | _, _ => .outside "not a cell" ],
   [ fun a => .read (v a "c") fun r => .read (v a "m") fun k =>
       match r, k with
@@ -391,7 +394,7 @@ def contextKeepsHandle : Script := ⟨[
     fun a => .consume (v a "b") fun h => .finish (.start (1, 0) [("h", h)] none (0, 3)),
     fun a => .finish (.scopeExit [] [(v a "a", Owned.handles)] (0, 4)),
     fun _ => .finish (.join (0, 5)),
-    fun _ => .finish (.ret (some (status 0))) ],
+    fun _ => .finish (.ret (some (statusOwned 0))) ],
   [ fun _ => .finish (.ret none) ]
 ]⟩
 
@@ -405,8 +408,10 @@ def contextReturnsHandle : Script := ⟨[
     fun a => .consume (v a "b") fun h => .finish (.start (1, 0) [("h", h)] none (0, 3)),
     fun a => .finish (.scopeExit [] [(v a "a", Owned.handles)] (0, 4)),
     fun _ => .finish (.join (0, 5)),
-    fun _ => .finish (.ret (some (status 0))) ],
-  [ fun a => .consume (v a "h") fun h => .finish (.ret (some h)) ]
+    fun _ => .finish (.ret (some (statusOwned 0))) ],
+  [ fun a => .consume (v a "h") fun h => match h with
+    | .owned w => .finish (.ret (some w))
+    | _ => .outside "not a value" ]
 ]⟩
 
 #guard stuckAt (run contextReturnsHandle) [0]
@@ -415,8 +420,10 @@ def contextReturnsHandle : Script := ⟨[
 def callDropsHandle : Script := ⟨[
   [ fun a => .finish (.create .shared Owned.handles (u8 7) (v a "a") (0, 1)),
     fun a => .consume (v a "a") fun h => .finish (.call (1, 0) [("h", h)] none (0, 2)),
-    fun _ => .finish (.ret (some (status 0))) ],
-  [ fun a => .consume (v a "h") fun h => .finish (.ret (some h)) ]
+    fun _ => .finish (.ret (some (statusOwned 0))) ],
+  [ fun a => .consume (v a "h") fun h => match h with
+    | .owned w => .finish (.ret (some w))
+    | _ => .outside "not a value" ]
 ]⟩
 
 #guard stuckAt (run callDropsHandle) []
@@ -445,7 +452,7 @@ def twoHandlesInOne : Script := ⟨[
     fun a => .consume (v a "a") fun h => .finish (.start (1, 0) [("h", h)] none (0, 5)),
     fun a => .finish (.scopeExit [] [(v a "x", Owned.handles)] (0, 6)),
     fun _ => .finish (.join (0, 7)),
-    fun _ => .finish (.ret (some (status 0))) ],
+    fun _ => .finish (.ret (some (statusOwned 0))) ],
   [ fun a => .finish (.scopeExit [] [(v a "h", Owned.handles)] (1, 1)),
     fun _ => .finish (.ret none) ]
 ]⟩
@@ -475,7 +482,7 @@ def twoSharedInOneRow : Script := ⟨[
     fun _ => .finish (.join (0, 5)),
     fun a => .read (v a "a") (handleOf fun o => .read ⟨.word o, []⟩ fun x =>
       match x with
-      | .owned (.int _ _ c) => .finish (.ret (some (status c)))
+      | .owned (.int _ _ c) => .finish (.ret (some (statusOwned c)))
       | _ => .outside "not a u8") ],
   [ fun a => .read (v a "h") (handleOf fun o =>
       .claim ⟨.word o, []⟩ (claimWith 2) fun _ => .finish (.goto (1, 1))),
