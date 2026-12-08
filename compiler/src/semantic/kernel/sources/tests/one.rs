@@ -50,6 +50,36 @@ fn a_when_clause_holds_where_its_guard_is_entailed() {
     });
 }
 
+/// [OP-17] a positive domain atom is derived by its row's Domain cell: the
+/// `+` of two values each at most 10 is defined and publishes its sum, and
+/// with no bound it is not proved; the `*` of two values is defined where
+/// the products of their intervals' endpoints lie in the type's range.
+#[test]
+fn a_domain_atom_is_derived_by_its_row_s_domain_cell() {
+    let cases = [
+        ("a + b", "requires a <= 10_u64;\n  requires b <= 10_u64;", true),
+        ("a + b", "requires a <= b;", false),
+        ("a * b", "requires a <= 1000_u64;\n  requires b <= 1000_u64;", true),
+        ("a * b", "requires a <= 4294967296_u64;\n  requires b <= 4294967296_u64;", false),
+    ];
+    for (expression, requirements, defined) in cases {
+        let items = format!(
+            "fn row(a: u64, b: u64) -> r: u64 pure contract {{\n  {requirements}\n}} {{\n  let s = {expression};\n  return s;\n}}\n"
+        );
+        with_sources_of(&items, "row", &mut one(), |kept, _, sources| {
+            let answer = answer_of(kept, sources, RecordKind::IntegerDomain);
+            if defined {
+                assert_eq!(answer.outcome, Outcome::Proved, "{expression} under {requirements}: {answer:?}");
+            } else {
+                assert!(
+                    matches!(answer.outcome, Outcome::Open { .. }),
+                    "{expression} under {requirements}: {answer:?}"
+                );
+            }
+        });
+    }
+}
+
 const NINE: &str = "fn at_most_nine(value: u64) -> result: unit pure contract {\n  requires value <= 9_u64;\n} {\n  return unit;\n}\n\n";
 
 /// [OP-17, DER-1] the unsigned `/` row's family "r <= j where a - (j + 1) *
