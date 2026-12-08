@@ -757,33 +757,11 @@ theorem place_part {s : Store} {p : Place} {k : Nat} {c' : Cursor}
 /-- Two values a relation reads alike are one value, or both integers. -/
 theorem ofOwned_eq {v v' : Owned} (h : Val.ofOwned v = Val.ofOwned v') :
     v = v' ∨ ((∃ b s z, v = .int b s z) ∧ ∃ b s z, v' = .int b s z) := by
-  cases v with
-  | int b s z =>
-    cases v' with
-    | int b' s' z' => exact Or.inr ⟨⟨b, s, z, rfl⟩, ⟨b', s', z', rfl⟩⟩
-    | unit => simp [Val.ofOwned] at h
-    | handle o => simp [Val.ofOwned] at h
-    | agg hh t ps => simp [Val.ofOwned] at h
-  | unit =>
-    cases v' with
-    | int b' s' z' => simp [Val.ofOwned] at h
-    | unit => exact Or.inl rfl
-    | handle o => simp [Val.ofOwned] at h
-    | agg hh t ps => simp [Val.ofOwned] at h
-  | handle o =>
-    cases v' with
-    | int b' s' z' => simp [Val.ofOwned] at h
-    | unit => simp [Val.ofOwned] at h
-    | handle o' => simp [Val.ofOwned] at h; exact Or.inl (by rw [h])
-    | agg hh t ps => simp [Val.ofOwned] at h
-  | agg hh t ps =>
-    cases v' with
-    | int b' s' z' => simp [Val.ofOwned] at h
-    | unit => simp [Val.ofOwned] at h
-    | handle o => simp [Val.ofOwned] at h
-    | agg hh' t' ps' =>
-      simp only [Val.ofOwned, Val.other.injEq] at h
-      exact Or.inl h
+  cases v <;> cases v' <;> first
+    | exact Or.inr ⟨⟨_, _, _, rfl⟩, ⟨_, _, _, rfl⟩⟩
+    | exact Or.inl rfl
+    | (simp [Val.ofOwned] at h; done)
+    | (simp only [Val.ofOwned, Val.other.injEq] at h; exact Or.inl h)
 
 theorem held_value (x x' : Root) (hd : Held) : (Cursor.held x hd).value? = (Cursor.held x' hd).value? := by
   cases hd <;> rfl
@@ -1463,28 +1441,12 @@ theorem typeOf_congr {T1 T2 : String → Option σ.Ty} (t : Term)
   have := typeOf_map (T1 := T1) (T2 := T2) Term.name t (fun y hy => h y hy)
   rwa [mapT_name] at this
 
-mutual
-theorem typeOf_normAt (T : String → Option σ.Ty) :
-    ∀ (a : Bool) (t : Term), typeOf σ T (t.normAt a) = typeOf σ T t
-  | _, .lit .. => rfl
-  | false, .name _ => rfl
-  | true, .name _ => rfl
-  | _, .entry t => typeOf_normAt T true t
-  | a, .field t _ => by simp only [Term.normAt, typeOf, typeOf_normAt T a t]
-  | a, .payload t _ _ => by simp only [Term.normAt, typeOf, typeOf_normAt T a t]
-  | a, .deref t => by simp only [Term.normAt, typeOf, typeOf_normAt T a t]
-  | a, .index t _ => by simp only [Term.normAt, typeOf, typeOf_normAt T a t]
-  | a, .measure t _ => by simp only [Term.normAt, typeOf, typeOf_normAt T a t]
-  | _, .row _ _ args => by simp only [Term.normAt, typeOf, typesOf_normAt T args]
-  | a, .add x _ => typeOf_normAt T a x
-  | a, .sub x _ => typeOf_normAt T a x
-  | a, .mul x _ => typeOf_normAt T a x
-
-theorem typesOf_normAt (T : String → Option σ.Ty) :
-    ∀ ts : Terms, typesOf σ T (Terms.normAt ts) = typesOf σ T ts
-  | .nil => rfl
-  | .cons t r => by simp only [Terms.normAt, typesOf, typeOf_normAt T false t, typesOf_normAt T r]
-end
+/-- Two type maps that agree on the names operands contain give them one
+list of types. -/
+theorem typesOf_congr {T1 T2 : String → Option σ.Ty} (ts : Terms)
+    (h : ∀ y ∈ rawNamesTs ts, T1 y = T2 y) : typesOf σ T1 ts = typesOf σ T2 ts := by
+  have := typesOf_map (T1 := T1) (T2 := T2) Term.name ts (fun y hy => h y hy)
+  rwa [mapTs_name] at this
 
 theorem isRead_normAt : ∀ (a : Bool) (t : Term), t.isRead = true → (t.normAt a).isRead = true
   | false, .name _, _ => rfl
@@ -1906,10 +1868,12 @@ theorem sim (hmeas : σ.IntsHaveNoMeasure) {g1 g2 : RelFrame σ} {φ : String �
     exact ⟨weak_measure hmeas m hw, weak_none _ _, fun _ => strong_none _ _⟩
   | .row r tys args, h, hN => by
     have hargs := simTs hmeas hnow args h hN
+    have hts : typesOf σ g1.tyOf args = typesOf σ g2.tyOf (mapTs φ args) :=
+      typesOf_map φ args (fun y hy => (hN y hy).ty)
     simp only [mapT]
     rw [rel_readAt_row, rel_readAt_row]
     refine ⟨?_, weak_none _ _, fun _ => strong_none _ _⟩
-    simp only [evalVal, hargs]
+    simp only [evalVal, hargs, hts]
   | .add a b, h, hN => by
     obtain ⟨ha, -, -⟩ := sim hmeas hnow a (And.left h) (fun y hy => hN y (by simp [rawNames, hy]))
     obtain ⟨hb, -, -⟩ := sim hmeas hnow b (And.right h) (fun y hy => hN y (by simp [rawNames, hy]))
@@ -2006,7 +1970,9 @@ theorem simRel (hmeas : σ.IntsHaveNoMeasure) {g1 g2 : RelFrame σ} {φ : String
     obtain ⟨hb, -, -⟩ := sim hmeas hnow b (And.right h) (fun y hy => hN y (by simp [relNames, hy]))
     have ht : typeOf σ g1.tyOf a = typeOf σ g2.tyOf (mapT φ a) :=
       typeOf_map φ a (fun y hy => (hN y (by simp [relNames, hy])).ty)
-    simp only [mapR, evalRel, evalQuery, evalVals, ha, hb, ht]
+    have htb : typeOf σ g1.tyOf b = typeOf σ g2.tyOf (mapT φ b) :=
+      typeOf_map φ b (fun y hy => (hN y (by simp [relNames, hy])).ty)
+    simp only [mapR, evalRel, evalQuery, evalVals, typesOf, ha, hb, ht, htb]
   | .isV t neg v, h, hN => by
     obtain ⟨-, hw, -⟩ := sim hmeas hnow t h hN
     simp only [mapR]
@@ -2019,7 +1985,9 @@ theorem simRel (hmeas : σ.IntsHaveNoMeasure) {g1 g2 : RelFrame σ} {φ : String
     cases t with
     | row q tys args =>
       have hargs := simTs hmeas hnow args h hN
-      simp only [mapR, mapT, evalRel, evalQuery, hargs]
+      have hts : typesOf σ g1.tyOf args = typesOf σ g2.tyOf (mapTs φ args) :=
+        typesOf_map φ args (fun y hy => (hN y hy).ty)
+      simp only [mapR, mapT, evalRel, evalQuery, hargs, hts]
     | name y =>
       simp only [mapR, mapT]
       rw [evalRel_bare_read g1 _ rfl,
@@ -2207,8 +2175,7 @@ theorem constRead_false_eq {g1 g2 : RelFrame σ} (y : String) (hn : g1.now = g2.
       have hs1 : (g1.now.get? ⟨.constant y, []⟩).isSome = false := by rw [hn]; exact hs
       simp [constRead, hc, hs, hs1]
     | true =>
-      have hs1 : (g1.now.get? ⟨.constant y, []⟩).isSome = true := by rw [hn]; exact hs
-      simp [constRead, hc, hs, hs1, hn]
+      simp [constRead, hc, hs, hn]
 
 /-- A constant that is no root of either frame, read at the point. -/
 theorem nameRel_const {g1 g2 : RelFrame σ} {φ : String → Term} {y : String} (hφ : φ y = .name y)
@@ -2775,9 +2742,12 @@ theorem readsDef_val (g : RelFrame σ) :
     cases hts : tys.mapM σ.named with
     | none => simp [evalVal, hts] at h
     | some ts =>
-      cases hv : evalVals σ g args with
-      | none => simp [evalVal, hts, hv] at h
-      | some vs => exact readsDef_vals g args vs hv s hs
+      cases hats : typesOf σ g.tyOf args with
+      | none => simp [evalVal, hts, hats] at h
+      | some ats =>
+        cases hv : evalVals σ g args with
+        | none => simp [evalVal, hts, hats, hv] at h
+        | some vs => exact readsDef_vals g args vs hv s hs
   | .add a b, _, h, s, hs => by
     obtain ⟨⟨xa, ha⟩, ⟨xb, hb⟩⟩ := affine_operands (Or.inl h)
     simp only [Term.normAt, Term.formedReads, List.mem_append] at hs
@@ -2877,6 +2847,9 @@ end
 structure SameOn (g1 g2 : RelFrame σ) (y : String) : Prop where
   bound : List.lookup y g1.bound = List.lookup y g2.bound
   root : g1.lookup y = g2.lookup y
+
+theorem tyOf_sameOn {g1 g2 : RelFrame σ} {y : String} (h : SameOn g1 g2 y) : g1.tyOf y = g2.tyOf y := by
+  simp only [RelFrame.tyOf, h.bound, h.root]
 
 theorem stepDeref_congr {g1 g2 : RelFrame σ} (he : g1.entry = g2.entry) (hn : g1.now = g2.now)
     (hh : g1.history = g2.history) (a : Bool) : stepDeref σ g1 a = stepDeref σ g2 a := by
@@ -2996,8 +2969,10 @@ theorem congr_frame {g1 g2 : RelFrame σ} (he : g1.entry = g2.entry) (hn : g1.no
       by rw [rel_evalVal_measure σ g1 t m, rel_evalVal_measure σ g2 t m, hr false]⟩
   | .row r tys args, hN => by
     have hargs := congr_frameTs he hn hh args hN
+    have hts : typesOf σ g1.tyOf args = typesOf σ g2.tyOf args :=
+      typesOf_congr args (fun y hy => tyOf_sameOn (hN y hy))
     exact ⟨fun a => by rw [rel_readAt_row σ g1 a r tys args, rel_readAt_row σ g2 a r tys args],
-      by simp only [evalVal, hargs]⟩
+      by simp only [evalVal, hargs, hts]⟩
   | .add x y, hN => by
     obtain ⟨-, hx⟩ := congr_frame he hn hh x (fun w hw => hN w (by simp [rawNames, hw]))
     obtain ⟨-, hy⟩ := congr_frame he hn hh y (fun w hw => hN w (by simp [rawNames, hw]))
@@ -3082,7 +3057,7 @@ theorem base_argRel {c : Contract} {args : List Term} {caller callee : RelFrame 
     (hy : y ∈ c.params ∨ (σ.constant y).isSome = true) :
     ArgRel callee caller (img (c.params.zip args)) y := by
   obtain ⟨hlen, hcb, hrb, hnow, -, -, hconst, hpa⟩ := hargs
-  have hb1 : List.lookup y callee.bound = none := by simp [hcb, List.lookup]
+  have hb1 : List.lookup y callee.bound = none := by simp [hcb]
   cases hl : List.lookup y (c.params.zip args) with
   | some u =>
     have himg : img (c.params.zip args) y = u := img_some hl
@@ -3091,7 +3066,7 @@ theorem base_argRel {c : Contract} {args : List Term} {caller callee : RelFrame 
       refine ⟨nameRel_value hb1 he hev (by rw [himg]; exact hu) (by rw [himg]; exact hvv)
         (by rw [himg]; exact hty), Or.inr ?_⟩
       simp [himg, hvv]
-    · have hb2 : List.lookup y' caller.bound = none := by simp [hrb, List.lookup]
+    · have hb2 : List.lookup y' caller.bound = none := by simp [hrb]
       have hty' : e.ty = r.ty := by
         have h1 : caller.tyOf y' = some r.ty := by simp [RelFrame.tyOf, hb2, hr]
         have h3 : caller.tyOf y' = some e.ty := hty
@@ -3108,7 +3083,7 @@ theorem base_argRel {c : Contract} {args : List Term} {caller callee : RelFrame 
       · exact hy
     obtain ⟨hl1, hl2⟩ := hconst y hc
     have himg : img (c.params.zip args) y = .name y := img_none hl
-    have hb2 : List.lookup y caller.bound = none := by simp [hrb, List.lookup]
+    have hb2 : List.lookup y caller.bound = none := by simp [hrb]
     exact ⟨nameRel_const himg hb1 hb2 hl1 hl2 hnow, Or.inl ⟨y, himg⟩⟩
 
 /-! ## A conclusion's reads, defined in the caller where defined in the callee -/

@@ -32,6 +32,7 @@ mutual
 /-- Whether two values are the same tree, the widths of integers included. -/
 def ownedEq : Owned → Owned → Bool
   | .int b s z, .int b' s' z' => b == b' && s == s' && z == z'
+  | .float w x, .float w' x' => w == w' && x == x'
   | .unit, .unit => true
   | .handle o, .handle o' => o == o'
   | .agg h t ps, .agg h' t' ps' => h == h' && t == t' && partsEq ps ps'
@@ -144,7 +145,7 @@ one place, with the same validity. -/
 def refAgrees (callee : RelFrame setting) (e r : RootEntry setting) (p : Place) : Bool :=
   (match r.held with
    | .ref p' => p == p'
-   | .owned _ => false) &&
+   | _ => false) &&
     setting.refValid fr.history r.root == setting.refValid callee.history e.root
 
 /-- What the parameter holds is what the argument gives: its value, or the
@@ -160,6 +161,7 @@ def heldAgrees (callee : RelFrame setting) (e : RootEntry setting) (arg : Term) 
      | some r => refAgrees callee e r p
      | none => false)
   | .ref _, _ => false
+  | .range _ _, _ => false
 
 /-- `ArgsBind`'s conditions that the stores do not carry, decided: as many
 arguments as parameters, no bound variable, every root of the callee a
