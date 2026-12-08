@@ -29,7 +29,7 @@ other.
 | B | 815 | `Overlap.lean` | `OverlapSound`, `SameOrDisjointSound`, `CoverSound`, `ContentWriteKeepsValidity`, `WindowPartsSound` | none |
 | C | 816 | `Static.lean` | `HeaderSummaryConverges`, `ReleaseTraversalTerminates`, `NodropNeverReleased` | none |
 | D | 817 | `RowSteps.lean` | `RowEventsAgree`, `GotoStepAgrees`, `CreateStepAgrees` | B's; `GotoStepAgrees` also `RowEventsAgree`, E's `EdgeKeepsAgreement` and F's `SuspendedFramesAgree` |
-| E | 818 | `Joins.lean` | `StartAgrees`, `EdgeKeepsAgreement`, `ScopeExitStepAgrees`, `OwedStepAgrees` | B's and C's; `ScopeExitStepAgrees` also D's `RowEventsAgree` and F's `SuspendedFramesAgree` |
+| E | 818 corrected its statements; 926 and 927 prove them | `Joins.lean` (926), `Exits.lean` (927) | `StartAgrees`, `EdgeKeepsAgreement` (926); `ScopeExitStepAgrees`, `OwedStepAgrees` (927) | B's and C's; `ScopeExitStepAgrees` also D's `RowEventsAgree` and F's `SuspendedFramesAgree` |
 | F | 819 | `Calls.lean` | `SuspendedFramesAgree`, `CallEntryAgrees`, `ReturnAgrees`, `OtherStepsAgree`, `EffectCover`, `CallAliasing` | `CallEntryAgrees` and `ReturnAgrees` D's `RowEventsAgree` and E's `EdgeKeepsAgreement`; `SuspendedFramesAgree` `EffectCover`; `EffectCover` reads each function's declared row (`Body.row`) and `CallAliasing` each call's written paths, both through `RealizesProgram`'s premises `rowsCover` and `writesFromRows`, part L6's (item 494) |
 | G | 820 | `Consequences.lean` | `ConsumedNotReused`, `ValidReferenceExists`, `HeaderSummaryCovers`, `StaticValidityIsRefValid`, `ResolveAgreesWithConcretize`, `NoHoleObserved`, `RangeLenIsDifference`, `NoReferenceInValues`, `ReleaseFixedPerEdge`, `ReleaseWalkOrder` | `FramesAgree` and B's |
 | H | 821 | `Handles.lean` | `ReleasedExactlyOnce` | `FramesAgree` and E's |
@@ -554,90 +554,109 @@ formation. Their correction follows the recommendation of item 820's question
 | `twoDisplacements`, `twoCovers`: two displacing assignments, or two destructurings each covering field 0, in one node | `ReleaseFixedPerEdge`: the scope exit released one place twice, and `ReleasedExactlyOnce` a value no release reached | the temporaries were named by their kind and field alone, so the second event's overwrote the first's | each temporary is named by its event's index in the node as well (`tempName "old" k`, `coverName k i`) [WIN-4, OWN-13] |
 | `rangeThroughCover`, `rangeOutsideCover`: `view = &cur^[0..1]` in a loop where `cur`'s description at the head is the cover `values.**`, writing a range of no element, or of a place under `values` that does not exist | `RangeLenIsDifference`; `RowEventsAgree`, and through it `FramesAgree` and `ValidReferenceExists`: the frame did not agree after the formation | a cover selects every place under its anchor and no length, and `boundRefsHeld` and `refBindMatches` judged a formation by its location alone (`locHolds`) | a reference variable a formation or a selection through a reference binds holds exactly what the run-time resolution of the formed place selects in the store before the step (`boundRefsHeld`, `resolvePlace`, `formedAt`) [REF-1] |
 
-### Block E's instances (#818)
+### Block E's corrections (#818)
 
-`proof/Fixtures/OwnershipJoinProbes.lean` holds twelve programs the model
-accepts, each run through its transcribed lowering with no patch. They were
-found before block E's proofs, by its research. The `proof` check confirmed
-every value below on commit `dc20f3718` (GitHub Actions run 48121938001; the
-first ten also on `bee6b1e7d`, run 48120528145). In each run every premise
-that judges the program alone holds (`premisesHold`), and every step realizes
-its node unless the row says otherwise.
+Block E's research found twelve programs the model accepts, each run through
+its transcribed lowering with no patch, before block E's proofs. The `proof`
+check confirmed every value below on commit `dc20f3718` (GitHub Actions run
+48121938001; the first ten also on `bee6b1e7d`, run 48120528145), where every
+premise that judges the program alone held (`premisesHold`) and every step
+realized its node unless the row says otherwise. On the model with block G's
+corrections (commit `fba131ac4`, main at `d45058f04` and none of block E's
+edits; run 48133154205) the checks of `backSucc`, `oneSided`, `exitedInLoop`,
+`resliced`, `entryHead`, `recaptured`, `capturedThenOwed`, `staleAlias` and
+`leftInArm` held as first written, while `stateOutlives`, `tempRef` and
+`twoLoops` no longer met `premisesHold`: block G's typing refuses their
+formations (`callsTyped`), the last because its formation `r = &r^.0.0` binds
+a `u64` place to `r: &Outer`, a slip of the probe.
 
-| Instance | What its run shows | Statement it bears on | Why |
-| --- | --- | --- | --- |
-| `backSucc`: `y = move x` in a node that names itself as its successor | on the edge from the node to itself the frame agrees with the state after the node and not with the state on entry; `ConsumedNotReused` finds `x` at the node | `EdgeKeepsAgreement`, `ConsumedNotReused` | `preds` reads earlier nodes only, and neither `accepted` nor `programFormed` judges where an edge goes |
-| `oneSided`: `r = &x` on one edge of a branch, the run taking the other | the edge into the join agrees with the state after its node and not with the join's; `r` is valid by the analysis there and not by the trace | `EdgeKeepsAgreement`, `StaticValidityIsRefValid` | `joinHolders` keeps, valid, a holder that one input lacks |
-| `exitedInLoop`: `r` in scope at a loop's head, its scope ended in the body | the head's frames agree until the body's scope exit and not after; `r` valid by the analysis and not by the trace at the head and after the loop | `ScopeExitStepAgrees`, `EdgeKeepsAgreement`, `StaticValidityIsRefValid` | `headerHolders` leaves a head's holder that a backedge's state lacks as it is |
-| `twoLoops`: `r = &o`, a loop that sets `r = &r^.0.0`, a second loop, then `o.0` assigned | the edge into the second head does not keep agreement; after the write `r` is valid by the analysis and not by the trace | `EdgeKeepsAgreement`, `StaticValidityIsRefValid` | from the second round a head's summary stands in place of what its entering edges give (`overrideHolders`), so the first loop's cover never reaches the second head [REF-1] |
-| `entryHead`: a loop whose head is node 0 and that rebinds a reference parameter | the backedge to node 0 does not keep agreement; the parameter is valid by the analysis and not by the trace at the return | `EdgeKeepsAgreement`, `StaticValidityIsRefValid`, `StartAgrees`' comment | `runPass` gives node 0 the entry state whatever its summary |
-| `resliced`: `part = &a[0..4]`, then a loop that sets `part = &part^[1..3]` | the edge into the head does not keep agreement, and the rebinding's step is the first not realized (what it leaves) | `EdgeKeepsAgreement`; the step relation refuses a faithful lowering | the head's cover is anchored at `a[0..4]`, whose places are the elements, and `locHolds` asks that one of them cover the reference's base `a` |
-| `stateOutlives`: `r = &h.state` outside an atomic statement, then `h` leaves scope | the frame agrees after the scope exit and not from the first owed step on; `r` valid by the analysis and not by the trace | `OwedStepAgrees`, `StaticValidityIsRefValid` | `staticRel.rootIs` reads binding roots only, so no event ends a reference rooted at an object's state |
-| `tempRef`: `r = &$old0`, the temporary an assignment displaces its old value into | the frame agrees at the machine that owes the temporary's release and not after it | `OwedStepAgrees`, `StaticValidityIsRefValid` | no judgment ends a reference to a binding the body does not declare |
-| `leftInArm`: a branch whose true edge initializes `x: Box<u64>` and reaches the join with no scope exit | the return leaves `x`'s allocation in its activation (`ReleasedExactlyOnce`'s finding); the frames agree as the invariant stands | `ReleasedExactlyOnce`; `EdgeKeepsAgreement` once the invariant says a dead binding owns nothing (#821) | `joinLive` keeps the bindings in scope on every edge and judges only their liveness, so a binding live on one edge is silently neither in scope nor live at the join |
-| `recaptured`: `r = &y`, then a loop that forms `r = &x[i]` twice | at the formation's second step the frame does not agree | `FramesAgree` | the head's summary holds the formation's own symbol, which the formation reads again while `r` holds the element the last iteration selected; one valuation of a machine and a frame cannot give both values |
-| `capturedThenOwed`: `r = &x[i]`, then `i = 1`, whose step owes a release | at the machine that owes the release the frame agrees under the run's valuation and not under one that gives the symbol `i`'s value there | every statement that concludes agreement at a machine that owes a step | `RealizesProgram` and `ProvesHolds` read the valuation at running frames only, whose strand owes nothing |
-| `staleAlias`: `r` carries `&x[i].0` around a loop; in the body `q = &r^`, then `r = &x[i].0` again, a write of `x[j]` with `i != j` true and proved there, and a read of `q^` | the analysis accepts the read; the trace has ended `q`; the frame does not agree from the write's node on, and the read's step does not realize its node, so no statement's premises hold of the run | the valuation premise; REF-1's opaque identity of a rebound index | the judgment separates `x[j]` from `q`'s `x[s].0` by a fact about the index read in the body, while `q` holds the element the last iteration selected |
+| Instance | What its run showed | Statement it bears on | Why | Correction |
+| --- | --- | --- | --- | --- |
+| `backSucc`: `y = move x` in a node that names itself as its successor | on the edge from the node to itself the frame agrees with the state after the node and not with the state on entry; `ConsumedNotReused` finds `x` at the node | `EdgeKeepsAgreement`, `ConsumedNotReused` | `preds` reads earlier nodes only, and neither `accepted` nor `programFormed` judged where an edge goes | `programFormed` is the judgment it was, now `programNodesFormed`, and the edge condition `Body.edgesFormed`: a successor is a later node, a backedge returns to a node not after its own; `EdgeKeepsAgreement` takes `programFormed` |
+| `oneSided`: `r = &x` on one edge of a branch, the run taking the other | the edge into the join agrees with the state after its node and not with the join's; `r` is valid by the analysis there and not by the trace | `EdgeKeepsAgreement`, `StaticValidityIsRefValid` | `joinHolders` kept, valid, a holder that one input lacks | a holder that an edge into a join does not bind is not valid there (`unboundOnEdge` in `joinHolders`, joined over the edges by `joinEdges`) [REF-1] |
+| `exitedInLoop`: `r` in scope at a loop's head, its scope ended in the body | the head's frames agree until the body's scope exit and not after; `r` valid by the analysis and not by the trace at the head and after the loop | `ScopeExitStepAgrees`, `EdgeKeepsAgreement`, `StaticValidityIsRefValid` | `headerHolders` left a head's holder that a backedge's state lacks as it was | in `headerHolders` a backedge's state that lacks the variable stands as a holder with no location that is not valid (`unboundOnEdge`), and the fold's rule for a backedge's holder applies to it [REF-1] |
+| `resliced`: `part = &a[0..4]`, then a loop that sets `part = &part^[1..3]` | the edge into the head does not keep agreement, and the rebinding's step is the first not realized (what it leaves) | `EdgeKeepsAgreement`; the step relation refuses a faithful lowering | the head's cover is anchored at `a[0..4]`, whose places are the elements, and `locHolds` asked that one of them cover the reference's base `a`, which a range selected below them keeps (`selStep`) | `locHolds` holds a cover's range whose base is the base of the anchor's own range |
+| `stateOutlives`: `r = &h.state` outside an atomic statement, then `h` leaves scope | the frame agrees after the scope exit and not from the first owed step on; `r` valid by the analysis and not by the trace | `OwedStepAgrees`, `StaticValidityIsRefValid` | `staticRel.rootIs` reads binding roots only, so no event ends a reference rooted at an object's state | block G's typing of formations (`evTyped` in `callsTyped`): an object's state has no type (`Body.placeTy`); a model that gives it one, as atomic statements will need, meets the program again, and its section's last guard then fails |
+| `tempRef`: `r = &$old0`, the temporary an assignment displaces its old value into | the frame agrees at the machine that owes the temporary's release and not after it | `OwedStepAgrees`, `StaticValidityIsRefValid` | no judgment ends a reference to a binding the body does not declare | block G's typing of formations: a binding the body does not declare has no type |
+| `twoLoops`: `r = &o`, a loop that sets `r = &r^.0.0`, a second loop, then `o.0` assigned | the edge into the second head does not keep agreement; after the write `r` is valid by the analysis and not by the trace | `EdgeKeepsAgreement`, `StaticValidityIsRefValid` | from the second round a head's summary stands in place of what its entering edges give (`overrideHolders`), so the first loop's cover never reaches the second head [REF-1] | block C's (#816) |
+| `entryHead`: a loop whose head is node 0 and that rebinds a reference parameter | the backedge to node 0 does not keep agreement; the parameter is valid by the analysis and not by the trace at the return | `EdgeKeepsAgreement`, `StaticValidityIsRefValid`, `StartAgrees`' comment | `runPass` gives node 0 the entry state whatever its summary | block C's (#816) |
+| `leftInArm`: a branch whose true edge initializes `x: Box<u64>` and reaches the join with no scope exit | the return leaves `x`'s allocation in its activation (`ReleasedExactlyOnce`'s finding); the frames agree as the invariant stands | `ReleasedExactlyOnce`; `EdgeKeepsAgreement` once the invariant says a dead binding owns nothing (#821) | `joinLive` keeps the bindings in scope on every edge and judges only their liveness, so a binding live on one edge is silently neither in scope nor live at the join | block H's (#821) |
+| `recaptured`: `r = &y`, then a loop that forms `r = &x[i]` twice | at the formation's second step the frame does not agree | `FramesAgree` | the head's summary holds the formation's own symbol, which the formation reads again while `r` holds the element the last iteration selected; one valuation of a machine and a frame cannot give both values | block D's (#817) `CapturesKept`; the check that it refuses the run is owed by the work that adds it |
+| `capturedThenOwed`: `r = &x[i]`, then `i = 1`, whose step owes a release | at the machine that owes the release the frame agrees under the run's valuation and not under one that gives the symbol `i`'s value there | every statement that concludes agreement at a machine that owes a step | `RealizesProgram` and `ProvesHolds` read the valuation at running frames only, whose strand owes nothing | block D's `CapturesKept`; the check that it refuses the run, under the valuation that moves the symbol at the machine owing the release, is owed by the work that adds it |
+| `staleAlias`: `r` carries `&x[i].0` around a loop; in the body `q = &r^`, then `r = &x[i].0` again, a write of `x[j]` with `i != j` true and proved there, and a read of `q^` | the analysis accepts the read; the trace has ended `q`; the frame does not agree from the write's node on, and the read's step does not realize its node, so no statement's premises hold of the run | the valuation premise; REF-1's opaque identity of a rebound index | the judgment separates `x[j]` from `q`'s `x[s].0` by a fact about the index read in the body, while `q` holds the element the last iteration selected | block D's `CapturesKept`; the check that it refuses the run is owed by the work that adds it |
 
-The last three rows are instances of the defect block D's research (#817)
-found in `Realized.val`, and their correction is block D's. `recaptured` and
-`staleAlias` add that a loop head carries a formation's own symbol in its
-summary: REF-1 gives a rebound index at a header "a finite opaque identity
-distinguished by loop, holder, path and endpoint", which the model does not
-have, so a premise that a symbol in a valid reference's location keeps its
-value leaves out every run of a loop that forms an indexed reference again
-while carrying it past the head. `twoLoops` and `entryHead` are the defects
-block C's corrections (#816) make to the header fold and to node 0.
-`leftInArm` is block H's (#821): its run breaks none of block E's four
-statements as the invariant stands, and block H's branch holds the same
-defect as `joinScope`, with a backedge and a self transfer that lose an owner
-the same way (`backedgeScope`, `transferLocal`). Block H's plan corrects them
-with a scope condition in `programFormed` (`scopesClosed`: the forward
-predecessors of a join have equal scopes, a backedge delivers the head's
-entering scope, and a transfer leaves only parameters in scope), and adds it
-together with the invariant's conjunct that needs it, so block E adds no
-condition of its own for this row.
+`proof/Fixtures/OwnershipCounterexamples.lean` holds a section for each of
+`backSucc`, `oneSided`, `exitedInLoop`, `resliced`, `stateOutlives` and
+`tempRef`, and for the three of block D's defect, whose sections keep the
+probes' checks; the file of probes is deleted. `twoLoops`, `entryHead` and
+`leftInArm` have no section here: block C's and block H's sections hold the
+same defects, and their rows above keep the commit and run.
 
-The corrections block E's plan proposes for the other rows were tried once,
-on commit `bd369b423` (run 48120535550), and taken back (`fdf06f8fc`); none is
-on main until a work makes it. As tried: a holder that an edge into a join or
-a backedge does not bind is not valid there; the entering description joins a
-head's summary in every round, node 0 included; a cover accepts the base of
-its anchor's own range; and three conditions on a program were defined beside
-`programFormed`: its successor edges go to later nodes of the body and its
-backedges to nodes not after their own, its events' written places are rooted
-at a declared binding or a named constant with a referent step only first
-and only below a reference variable, and no node reads again a symbol that a
-valid reference's location holds on entry to it. In that run the edges of
-`oneSided`, `exitedInLoop`, `twoLoops`, `entryHead` and `resliced` kept
-agreement on both sides, their runs reported no `StaticValidityIsRefValid` and
-no `FrameAgrees` finding, and `resliced` realized every step. Every other
-`#guard` and `expectEq` of `proof/Fixtures/` passed unchanged, the transcribed
-cases' verdicts and runs among them. No program of the transcribed cases, of
-`OwnershipCounterexamples.lean` or of `OwnershipProbes.lean` broke the edge
-condition or the written-place condition, and no accepted one broke the third.
-The run's two failures were expectations of `staleAlias` written wrongly: the
-facts were asked at nodes before `x` exists, and the read's step was expected
-to realize its node.
+The corrections' runs. On commit `24b5d973b` (run 48133163029) the edge
+condition alone refused `backSucc`, `resliced` with the base clause ran clean
+(every step realized, no `FrameAgrees` finding, both sides of the edge into
+the head agreeing), and no other `#guard` or expectation under
+`proof/Fixtures/` changed, the transcribed cases' among them. On commit
+`b64677bf1` (run 48135880585), with the edits to `joinHolders` and
+`headerHolders` on the fold main has, every section's guards held: `oneSided`
+and `exitedInLoop` run clean, the analysis holds `r` not valid at the join and
+at the head, and no other `#guard` or expectation changed.
 
-The plan differs from the trial in three things. The loop-head correction is
-stated so that it holds on either form of the header fold, main's and the one
-block C's branch has (`headerHolders old cur h backs`, a summary that holds
-only what the backedges add, `50a773263`): a backedge's state that lacks a
-variable stands in the fold as a holder with no location that is not valid,
-and the fold's one rule applies to it. The trial ran its own form of block
-C's corrections, so this edit is first run by the implementation, on the fold
-main has then. The third condition is block D's premise on captured symbols
-and is not block E's to add. And no written-place condition is added: block
-G's typing of formations, merged since the trial (`evTyped`, a conjunct of
-`callsTyped`), asks that a formation's place, a range formation's base and a
-selection's place have a type (`Body.placeTy`), which a place rooted at an
-object's state or at a binding the body does not declare has not, and only
-those three events and a reference parameter bind a holder (`Ev.boundRefs`).
-So `stateOutlives` and `tempRef` do not meet the premises as they now are
-(implementation's run 48133154205 on `fba131ac4`: each misses `callsTyped`),
-and their correction is block G's. A model that gives an object's state a
-type, as atomic statements will need, meets `stateOutlives` again.
+`recaptured`, `capturedThenOwed` and `staleAlias` are instances of the defect
+block D's research (#817) found in `Realized.val`, and their correction is
+block D's. `recaptured` and `staleAlias` add that a loop head carries a
+formation's own symbol in its summary: REF-1 gives a rebound index at a
+header "a finite opaque identity distinguished by loop, holder, path and
+endpoint", which the model does not have, so a premise that a symbol in a
+valid reference's location keeps its value leaves out every run of a loop
+that forms an indexed reference again while carrying it past the head.
+`leftInArm` breaks none of block E's four statements as the invariant stands.
+Block H's branch holds the same defect as `joinScope`, with a backedge and a
+self transfer that lose an owner the same way (`backedgeScope`,
+`transferLocal`), and block H corrects them with a scope condition in
+`programFormed` (`scopesClosed`), together with the invariant's conjunct that
+needs it, so block E adds no condition of its own for this row.
+
+The loop-head correction is written so that it reads the same on main's fold
+and on block C's (`headerHolders old cur h backs` on its branch, `50a773263`,
+a summary that holds only what the backedges add): the backedge's holder is
+`(s.holders.find? (·.name == g.name)).getD (unboundOnEdge { name := g.name,
+targets := [] })`, and the fold's rule for a backedge's holder applies to it,
+in place of the case that leaves the description as it is where the state
+lacks the variable (`| none => acc` there). On main's fold it leaves the
+head's locations and ends their validity; on block C's it contributes no
+location to the summary and ends the summary's validity where the head holds
+the variable valid. Whichever of #816 and #818 merges second carries that line
+onto the fold it finds, and `exitedInLoop`'s section, which asserts a clean
+run, fails the `proof` check of a merge that drops it. `StartAgrees`' sentence
+that node 0's state is its head's summary where node 0 is a loop head holds
+once block C's node-0 correction is on main.
+
+The corrections were tried once before, on commit `bd369b423` (run
+48120535550), and taken back (`fdf06f8fc`). As tried: a holder that an edge
+into a join or a backedge does not bind is not valid there; the entering
+description joins a head's summary in every round, node 0 included (block
+C's part); a cover accepts the base of its anchor's own range; and three
+conditions on a program beside `programFormed`: the edge condition above, a
+condition that an event's written places are rooted at a declared binding or
+a named constant with a referent step only first and only below a reference
+variable, and one that no node reads again a symbol a valid reference's
+location holds on entry to it. In that run the edges of `oneSided`,
+`exitedInLoop`, `twoLoops`, `entryHead` and `resliced` kept agreement on both
+sides, their runs reported no `StaticValidityIsRefValid` and no `FrameAgrees`
+finding, and `resliced` realized every step. Every other `#guard` and
+`expectEq` of `proof/Fixtures/` passed unchanged, and no program of the
+transcribed cases, of `OwnershipCounterexamples.lean` or of
+`OwnershipProbes.lean` broke the first two conditions. The run's two failures
+were expectations of `staleAlias` written wrongly: the facts were asked at
+nodes before `x` exists, and the read's step was expected to realize its
+node. Of the three conditions only the first is added. The third is block D's
+premise on captured symbols. The second is not needed: block G's typing of
+formations, merged since the trial (`evTyped`, a conjunct of `callsTyped`),
+asks that a formation's place, a range formation's base and a selection's
+place have a type (`Body.placeTy`), which a place rooted at an object's state
+or at a binding the body does not declare has not, and only those three
+events and a reference parameter bind a holder (`Ev.boundRefs`).
 
 Not tried in a run by block E: that every edge keeps liveness (a binding live
 after a node is live on entry to each node its edges reach), which `leftInArm`
@@ -689,9 +708,9 @@ Each statement left open needs a lemma none of the blocks has yet:
 By the owner's answer to item 818's question `split`, item 818 merges the
 corrections only, and block E's four statements are proved by two items
 after it, each in a file of its own and each reading the other's statement
-only as a premise: `EdgeKeepsAgreement` and `StartAgrees` in
-`OwnProofs/Joins.lean`, and `ScopeExitStepAgrees` and `OwedStepAgrees` in a
-new `OwnProofs/Exits.lean`. What follows is the argument item 818's research
+only as a premise: item 926 proves `EdgeKeepsAgreement` and `StartAgrees` in
+`OwnProofs/Joins.lean`, and item 927 `ScopeExitStepAgrees` and
+`OwedStepAgrees` in a new `OwnProofs/Exits.lean`. What follows is the argument item 818's research
 reached for each. It is reasoned from the definitions and is no theorem; the
 proofs confirm it or correct it.
 
