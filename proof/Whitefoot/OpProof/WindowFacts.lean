@@ -325,9 +325,22 @@ def slotsAt (L : WindowLayout) (w : Owned) : Option (List (Option Owned)) :=
   | some (.agg _ _ ps) => some ps.toList
   | _ => none
 
+/-- `view` binds the head and the slots it reads by a `match` each, whose arms
+its `do` block continues with the rest of the block, so the two sides agree
+once both matches are decided. -/
 theorem view_split (L : WindowLayout) (w : Owned) :
     L.view w = (natAt? w L.len).bind fun n => (L.capOf w).bind fun c => (headAt L w).bind fun h =>
-      (slotsAt L w).bind fun ss => viewCore n c h ss := rfl
+      (slotsAt L w).bind fun ss => viewCore n c h ss := by
+  unfold WindowLayout.view headAt slotsAt viewCore
+  cases hh : L.head with
+  | none =>
+    cases hs : w.at? L.slots with
+    | none => first | rfl | (dsimp only; rfl)
+    | some x => cases x <;> first | rfl | (dsimp only; rfl)
+  | some p =>
+    cases hs : w.at? L.slots with
+    | none => first | rfl | (dsimp only; rfl)
+    | some x => cases x <;> first | rfl | (dsimp only; rfl)
 
 theorem viewCore_wf {n c h : Nat} {ss : List (Option Owned)} {v : View} (hv : viewCore n c h ss = some v) :
     v.len ≤ v.cap ∧ (v.cap = 0 ∨ v.head < v.cap) ∧ v.head = h := by
@@ -437,9 +450,26 @@ def slotsSet (L : WindowLayout) (w : Owned) (v : View) : Option Owned :=
     else w.setAt L.slots (some (.agg heap tag (Parts.ofList v.slots)))
   | _ => none
 
+/-- `store` binds the capacity and the head it writes by a `match` each, as
+`view_split` says of `view`; a constant capacity's arm also tests the
+capacity. -/
 theorem store_split (L : WindowLayout) (w : Owned) (v : View) :
     L.store w v = (w.setAt L.len (some (u64V v.len))).bind fun w1 => (capSet L w1 v).bind fun w2 =>
-      (headSet L w2 v).bind fun w3 => slotsSet L w3 v := rfl
+      (headSet L w2 v).bind fun w3 => slotsSet L w3 v := by
+  unfold WindowLayout.store capSet headSet slotsSet
+  cases hc : L.cap with
+  | path p =>
+    cases hh : L.head with
+    | none => first | rfl | (dsimp only; rfl)
+    | some q => first | rfl | (dsimp only; rfl)
+  | const k =>
+    cases hh : L.head with
+    | none =>
+      try dsimp only
+      cases hk : (k == v.cap) <;> rfl
+    | some q =>
+      try dsimp only
+      cases hk : (k == v.cap) <;> rfl
 
 /-- What the machine's layout stores: the length, the capacity and a ring's
 head in their words, and the slots in the slot part. -/
@@ -550,9 +580,16 @@ theorem readAt_name_of {env : FactEnv} {x : String} {w : Owned} {t : Ty}
     readAt (factSetting inv ctx n lay) (factFrame inv ctx n lay env) b (.name x) =
       some (.held (.binding ([], 0) x) (.owned w), t, false) := by
   have hl := factFrame_lookup (inv := inv) (ctx := ctx) (n := n) (lay := lay) x env
-  have hb := factFrame_bound (inv := inv) (ctx := ctx) (n := n) (lay := lay) env
   rw [hx] at hl
-  simp [readAt, hb, hl, List.lookup]
+  have hb : List.lookup x (factFrame inv ctx n lay env).bound = none := by
+    first | rfl | simp [factFrame_bound]
+  have hl' : (factFrame inv ctx n lay env).lookup x =
+      some ({ name := x, root := .binding ([], 0) x, held := .owned w, ty := t } :
+        RootEntry (factSetting inv ctx n lay)) := hl
+  first
+  | (simp only [readAt, hb, hl']; done)
+  | (simp [readAt, hb, hl']; done)
+  | (rw [readAt]; simp [hb, hl'])
 
 /-- A measure of a named window is the one its layout reads. -/
 theorem evalVal_tM {env : FactEnv} {x m : String} {w : Owned} {t : Ty} {L : WindowLayout} {z : Int}
@@ -562,6 +599,19 @@ theorem evalVal_tM {env : FactEnv} {x m : String} {w : Owned} {t : Ty} {L : Wind
   have hc : Cursor.measure (factSetting inv ctx n lay) (.held (.binding ([], 0) x) (.owned w)) t m =
       some z := by
     show (lay t).bind (fun L => L.measure w m) = some z
+    rw [hL]
+    exact hm
+  simp only [tM, evalVal, hr, hc]
+  all_goals rfl
+
+/-- A measure the layout reads no value of has none. -/
+theorem evalVal_tM_none {env : FactEnv} {x m : String} {w : Owned} {t : Ty} {L : WindowLayout}
+    (hx : List.lookup x env = some (w, t)) (hL : lay t = some L) (hm : L.measure w m = none) :
+    evalVal (factSetting inv ctx n lay) (factFrame inv ctx n lay env) (tM x m) = none := by
+  have hr := readAt_name_of (inv := inv) (ctx := ctx) (n := n) (lay := lay) hx false
+  have hc : Cursor.measure (factSetting inv ctx n lay) (.held (.binding ([], 0) x) (.owned w)) t m =
+      none := by
+    show (lay t).bind (fun L => L.measure w m) = none
     rw [hL]
     exact hm
   simp only [tM, evalVal, hr, hc]
@@ -625,6 +675,45 @@ theorem measure_head {L : WindowLayout} {w : Owned} {v : View} (h : L.view w = s
   | (simp [WindowLayout.measure, h, hh]; done)
   | (unfold WindowLayout.measure; rw [h]; simp [hh])
   | (unfold WindowLayout.measure; rw [h]; split <;> simp_all)
+
+/-- A content a layout reads no window from has no measure. -/
+theorem measure_none_of_view {L : WindowLayout} {w : Owned} (h : L.view w = none) (m : String) :
+    L.measure w m = none := by
+  first
+  | (simp [WindowLayout.measure, h]; done)
+  | (unfold WindowLayout.measure; rw [h])
+  | (unfold WindowLayout.measure; rw [h]; rfl)
+
+/-- A layout with no head reads no `head`. -/
+theorem measure_head_none {L : WindowLayout} {w : Owned} (hh : L.head = none) :
+    L.measure w "head" = none := by
+  cases hv : L.view w with
+  | none => exact measure_none_of_view hv "head"
+  | some v =>
+    first
+    | (simp [WindowLayout.measure, hv, hh]; done)
+    | (unfold WindowLayout.measure; rw [hv]; simp [hh])
+
+/-- A comparison whose left side has no value has none. -/
+theorem evalRel_cmp_none_left {σ : RelSetting} {f : RelFrame σ} {op : Cmp} {a b : Term}
+    (ha : evalVal σ f a = none) : evalRel σ f (.cmp op a b) = none := by
+  cases hb : evalVal σ f b with
+  | none => simp [evalRel, ha, hb]
+  | some y => simp [evalRel, ha, hb]
+
+/-- A comparison whose right side has no value has none. -/
+theorem evalRel_cmp_none_right {σ : RelSetting} {f : RelFrame σ} {op : Cmp} {a b : Term}
+    (hb : evalVal σ f b = none) : evalRel σ f (.cmp op a b) = none := by
+  cases ha : evalVal σ f a with
+  | none => simp [evalRel, ha, hb]
+  | some x => cases x <;> simp [evalRel, ha, hb]
+
+/-- A sum whose left side has no value has none. -/
+theorem evalVal_add_none_left {σ : RelSetting} {f : RelFrame σ} {a b : Term}
+    (ha : evalVal σ f a = none) : evalVal σ f (.add a b) = none := by
+  first
+  | (simp [evalVal, ha]; done)
+  | (cases hb : evalVal σ f b <;> simp [evalVal, ha, hb])
 
 theorem lookup_self (x : String) (p : Owned × Ty) (env : FactEnv) :
     List.lookup x ((x, p) :: env) = some p := by
@@ -800,7 +889,7 @@ theorem placeBack_eval {lay : Layouts} {t e : Ty} {vs : List Owned} {res : WinRe
     ∃ w x L v w', vs = [w, x] ∧ viewOf lay t w = some (L, v) ∧ v.len < v.cap ∧
       L.store w { v with elems := v.elems ++ [x] } = some w' ∧ res.windows = [w'] := by
   rcases vs with _ | ⟨w, _ | ⟨x, _ | ⟨x2, vs⟩⟩⟩
-  all_goals first | exact absurd h (by simp [winPlaceBack]) | skip
+  all_goals first | (simp [winPlaceBack] at h; done) | skip
   simp only [winPlaceBack] at h
   try simp only [Option.bind_eq_bind] at h
   obtain ⟨⟨L, v⟩, hv, h⟩ := bind_some h
@@ -834,7 +923,7 @@ theorem takeBack_eval {lay : Layouts} {t : Ty} {vs : List Owned} {res : WinResul
     ∃ w L v x w', vs = [w] ∧ viewOf lay t w = some (L, v) ∧ v.elems.getLast? = some x ∧
       L.store w { v with elems := v.elems.dropLast } = some w' ∧ res.windows = [w'] := by
   rcases vs with _ | ⟨w, _ | ⟨w2, vs⟩⟩
-  all_goals first | exact absurd h (by simp [winTakeBack]) | skip
+  all_goals first | (simp [winTakeBack] at h; done) | skip
   simp only [winTakeBack] at h
   try simp only [Option.bind_eq_bind] at h
   obtain ⟨⟨L, v⟩, hv, h⟩ := bind_some h
@@ -868,7 +957,7 @@ theorem insertAt_eval {lay : Layouts} {t u e : Ty} {vs : List Owned} {res : WinR
       L.store w { v with elems := v.elems.take k ++ [x] ++ v.elems.drop k } = some w' ∧
       res.windows = [w'] := by
   rcases vs with _ | ⟨w, _ | ⟨i, _ | ⟨x, _ | ⟨x2, vs⟩⟩⟩⟩
-  all_goals first | exact absurd h (by simp [winInsertAt]) | skip
+  all_goals first | (simp [winInsertAt] at h; done) | skip
   simp only [winInsertAt] at h
   try simp only [Option.bind_eq_bind] at h
   obtain ⟨⟨L, v⟩, hv, h⟩ := bind_some h
@@ -907,7 +996,7 @@ theorem removeAt_eval {lay : Layouts} {t u : Ty} {vs : List Owned} {res : WinRes
       v.elems[k]? = some x ∧ L.store w { v with elems := v.elems.take k ++ v.elems.drop (k + 1) } = some w' ∧
       res.windows = [w'] := by
   rcases vs with _ | ⟨w, _ | ⟨i, _ | ⟨i2, vs⟩⟩⟩
-  all_goals first | exact absurd h (by simp [winRemoveAt]) | skip
+  all_goals first | (simp [winRemoveAt] at h; done) | skip
   simp only [winRemoveAt] at h
   try simp only [Option.bind_eq_bind] at h
   obtain ⟨⟨L, v⟩, hv, h⟩ := bind_some h
@@ -940,7 +1029,7 @@ theorem append_eval {lay : Layouts} {td ts : Ty} {vs : List Owned} {res : WinRes
       Ld.store d { vd with elems := vd.elems ++ vsrc.elems } = some d' ∧
       Ls.store s { vsrc with elems := [] } = some s' ∧ res.windows = [d', s'] := by
   rcases vs with _ | ⟨d, _ | ⟨s, _ | ⟨s2, vs⟩⟩⟩
-  all_goals first | exact absurd h (by simp [winAppend]) | skip
+  all_goals first | (simp [winAppend] at h; done) | skip
   simp only [winAppend] at h
   try simp only [Option.bind_eq_bind] at h
   obtain ⟨⟨Ld, vd⟩, hvd, h⟩ := bind_some h
@@ -981,7 +1070,7 @@ theorem splitOff_eval {lay : Layouts} {ts td : Ty} {vs : List Owned} {res : WinR
       vsrc.len - k + vd.len ≤ vd.cap ∧ Ls.store s { vsrc with elems := vsrc.elems.take k } = some s' ∧
       Ld.store d { vd with elems := vd.elems ++ vsrc.elems.drop k } = some d' ∧ res.windows = [s', d'] := by
   rcases vs with _ | ⟨s, _ | ⟨i, _ | ⟨d, _ | ⟨d2, vs⟩⟩⟩⟩
-  all_goals first | exact absurd h (by simp [winSplitOff]) | skip
+  all_goals first | (simp [winSplitOff] at h; done) | skip
   simp only [winSplitOff] at h
   try simp only [Option.bind_eq_bind] at h
   obtain ⟨⟨Ls, vsrc⟩, hvs, h⟩ := bind_some h
@@ -1004,7 +1093,7 @@ theorem grow_eval {lay : Layouts} {tys : List Ty} {vs : List Owned} {res : WinRe
     (h : winGrow.eval lay tys vs = some res) :
     ∃ t u b c k, tys = [t, u] ∧ vs = [b, c] ∧ u64Of? c = some k ∧ growTo lay t b k = some res := by
   rcases tys with _ | ⟨t, _ | ⟨u, _ | ⟨u2, tys⟩⟩⟩ <;> rcases vs with _ | ⟨b, _ | ⟨c, _ | ⟨c2, vs⟩⟩⟩
-  all_goals first | exact absurd h (by simp [winGrow]) | skip
+  all_goals first | (simp [winGrow] at h; done) | skip
   simp only [winGrow] at h
   try simp only [Option.bind_eq_bind] at h
   obtain ⟨k, hk, h⟩ := bind_some h
@@ -1049,7 +1138,7 @@ theorem placeFront_eval {lay : Layouts} {t e : Ty} {vs : List Owned} {res : WinR
       L.store w { v with elems := x :: v.elems, head := (v.head + v.cap - 1) % v.cap } = some w' ∧
       res.windows = [w'] := by
   rcases vs with _ | ⟨w, _ | ⟨x, _ | ⟨x2, vs⟩⟩⟩
-  all_goals first | exact absurd h (by simp [winPlaceFront]) | skip
+  all_goals first | (simp [winPlaceFront] at h; done) | skip
   simp only [winPlaceFront] at h
   try simp only [Option.bind_eq_bind] at h
   obtain ⟨⟨L, v⟩, hv, h⟩ := bind_some h
@@ -1084,7 +1173,7 @@ theorem takeFront_eval {lay : Layouts} {t : Ty} {vs : List Owned} {res : WinResu
       L.store w { v with elems := v.elems.tail, head := (v.head + 1) % v.cap } = some w' ∧
       res.windows = [w'] := by
   rcases vs with _ | ⟨w, _ | ⟨w2, vs⟩⟩
-  all_goals first | exact absurd h (by simp [winTakeFront]) | skip
+  all_goals first | (simp [winTakeFront] at h; done) | skip
   simp only [winTakeFront] at h
   try simp only [Option.bind_eq_bind] at h
   obtain ⟨⟨L, v⟩, hv, h⟩ := bind_some h
@@ -1116,7 +1205,7 @@ theorem clear_eval {lay : Layouts} {t : Ty} {vs : List Owned} {res : WinResult}
     ∃ w L v w', vs = [w] ∧ viewOf lay t w = some (L, v) ∧
       L.store w { v with elems := [] } = some w' ∧ res.windows = [w'] := by
   rcases vs with _ | ⟨w, _ | ⟨w2, vs⟩⟩
-  all_goals first | exact absurd h (by simp [winClear]) | skip
+  all_goals first | (simp [winClear] at h; done) | skip
   simp only [winClear] at h
   try simp only [Option.bind_eq_bind] at h
   obtain ⟨⟨L, v⟩, hv, h⟩ := bind_some h
@@ -1175,16 +1264,22 @@ theorem placeBack_facts (hh : Layouts.HeadsFollowShapes lay) (hrb : Layouts.Read
   obtain ⟨hL, hview⟩ := viewOf_some hv
   obtain ⟨_, hcap, _⟩ := view_wf hview
   have hlt' : v.elems.length < v.cap := hlt
+  have hz : isRingTy t = false → v.head = 0 := fun hr => head_zero hh hL hview hr
+  have hlen : (v.elems ++ [x]).length = v.elems.length + 1 := by
+    first
+    | (simp; done)
+    | (rw [List.length_append]; rfl)
   have hview' : L.view w' = some { v with elems := v.elems ++ [x] } :=
-    stored_view hh hrb hL hview
-      (by show (v.elems ++ [x]).length ≤ v.cap; first | omega | (simp <;> omega)) hcap
-      (fun hr => head_zero hh hL hview hr) hst
+    stored_view hh hrb hL hview (by show (v.elems ++ [x]).length ≤ v.cap; omega) hcap hz hst
   have henv := env_wv winPlaceBack t e w x w' res rfl rfl hs hres
   have lw : List.lookup "w" (winEnv winPlaceBack [t, e] [w, x] res) = some (w, t) := by
     rw [henv, lookup_self]
   have lw' : List.lookup "w'" (winEnv winPlaceBack [t, e] [w, x] res) = some (w', t) := by
     rw [henv, lookup_ne (x := "w'") (y := "w") _ _ (by first | decide | simp),
       lookup_ne (x := "w'") (y := "v") _ _ (by first | decide | simp), lookup_self]
+  have e1 : ((({ v with elems := v.elems ++ [x] } : View).len : Nat) : Int) = ((v.len : Nat) : Int) + 1 := by
+    show (((v.elems ++ [x]).length : Nat) : Int) = ((v.elems.length : Nat) : Int) + 1
+    omega
   intro r hr
   have hr' : r ∈ [rEq (tM "w'" "len") (.add (tM "w" "len") (tK 1))] ++
       keptFacts (isRingTy t) [("w", "w'")] := hr
@@ -1192,10 +1287,9 @@ theorem placeBack_facts (hh : Layouts.HeadsFollowShapes lay) (hrb : Layouts.Read
   · rw [List.mem_singleton] at hr'
     subst hr'
     exact relHolds_eq_vals (evalVal_tM lw' hL (measure_len hview'))
-      (evalVal_add_of (evalVal_tM lw hL (measure_len hview)) (evalVal_tK 1))
-      (by show (((v.elems ++ [x]).length : Nat) : Int) = (v.elems.length : Int) + 1
-          first | omega | (simp <;> omega))
-  · exact kept_holds lw lw' hL hview hview' rfl (fun hring => ⟨(hh t L hL).trans hring, rfl⟩) r hr'
+      (evalVal_add_of (evalVal_tM lw hL (measure_len hview)) (evalVal_tK 1)) e1
+  · exact kept_holds (ring := isRingTy t) lw lw' hL hview hview' rfl
+      (fun hring => ⟨(hh t L hL).trans hring, rfl⟩) r hr'
 
 theorem takeBack_facts (hh : Layouts.HeadsFollowShapes lay) (hrb : Layouts.ReadsBack lay)
     (hadm : (winTakeBack.admits tys).isSome = true) (hev : winTakeBack.eval lay tys vs = some res) :
@@ -1207,16 +1301,22 @@ theorem takeBack_facts (hh : Layouts.HeadsFollowShapes lay) (hrb : Layouts.Reads
   obtain ⟨hle, hcap, _⟩ := view_wf hview
   have hle' : v.elems.length ≤ v.cap := hle
   have hpos : 0 < v.elems.length := length_pos_of_getLast? hx
-  have hlen : v.elems.dropLast.length + 1 = v.elems.length := by
-    first | omega | (simp <;> omega)
+  have hz : isRingTy t = false → v.head = 0 := fun hr => head_zero hh hL hview hr
+  have hlen : v.elems.dropLast.length = v.elems.length - 1 := by
+    first
+    | (simp; done)
+    | exact List.length_dropLast _
+    | exact List.length_dropLast
   have hview' : L.view w' = some { v with elems := v.elems.dropLast } :=
-    stored_view hh hrb hL hview (by show v.elems.dropLast.length ≤ v.cap; omega) hcap
-      (fun hr => head_zero hh hL hview hr) hst
+    stored_view hh hrb hL hview (by show v.elems.dropLast.length ≤ v.cap; omega) hcap hz hst
   have henv := env_w winTakeBack t w w' res rfl rfl hs hres
   have lw : List.lookup "w" (winEnv winTakeBack [t] [w] res) = some (w, t) := by
     rw [henv, lookup_self]
   have lw' : List.lookup "w'" (winEnv winTakeBack [t] [w] res) = some (w', t) := by
     rw [henv, lookup_ne (x := "w'") (y := "w") _ _ (by first | decide | simp), lookup_self]
+  have e1 : ((({ v with elems := v.elems.dropLast } : View).len : Nat) : Int) + 1 = ((v.len : Nat) : Int) := by
+    show ((v.elems.dropLast.length : Nat) : Int) + 1 = ((v.elems.length : Nat) : Int)
+    omega
   intro r hr
   have hr' : r ∈ [rEq (.add (tM "w'" "len") (tK 1)) (tM "w" "len")] ++
       keptFacts (isRingTy t) [("w", "w'")] := hr
@@ -1224,9 +1324,9 @@ theorem takeBack_facts (hh : Layouts.HeadsFollowShapes lay) (hrb : Layouts.Reads
   · rw [List.mem_singleton] at hr'
     subst hr'
     exact relHolds_eq_vals (evalVal_add_of (evalVal_tM lw' hL (measure_len hview')) (evalVal_tK 1))
-      (evalVal_tM lw hL (measure_len hview))
-      (by show ((v.elems.dropLast.length : Nat) : Int) + 1 = (v.elems.length : Int); omega)
-  · exact kept_holds lw lw' hL hview hview' rfl (fun hring => ⟨(hh t L hL).trans hring, rfl⟩) r hr'
+      (evalVal_tM lw hL (measure_len hview)) e1
+  · exact kept_holds (ring := isRingTy t) lw lw' hL hview hview' rfl
+      (fun hring => ⟨(hh t L hL).trans hring, rfl⟩) r hr'
 
 theorem insertAt_facts (hh : Layouts.HeadsFollowShapes lay) (hrb : Layouts.ReadsBack lay)
     (hadm : (winInsertAt.admits tys).isSome = true) (hev : winInsertAt.eval lay tys vs = some res) :
@@ -1238,12 +1338,16 @@ theorem insertAt_facts (hh : Layouts.HeadsFollowShapes lay) (hrb : Layouts.Reads
   obtain ⟨_, hcap, _⟩ := view_wf hview
   have hk' : k ≤ v.elems.length := hk
   have hlt' : v.elems.length < v.cap := hlt
+  have hz : isRingTy t = false → v.head = 0 := fun hr => head_zero hh hL hview hr
   have hlen : (v.elems.take k ++ [x] ++ v.elems.drop k).length = v.elems.length + 1 := by
-    first | omega | (simp <;> omega)
+    first
+    | (simp; done)
+    | (simp; omega)
+    | (rw [List.length_append, List.length_append, List.length_take, List.length_drop,
+        List.length_singleton]; omega)
   have hview' : L.view w' = some { v with elems := v.elems.take k ++ [x] ++ v.elems.drop k } :=
     stored_view hh hrb hL hview
-      (by show (v.elems.take k ++ [x] ++ v.elems.drop k).length ≤ v.cap; omega) hcap
-      (fun hr => head_zero hh hL hview hr) hst
+      (by show (v.elems.take k ++ [x] ++ v.elems.drop k).length ≤ v.cap; omega) hcap hz hst
   have henv := env_wiv winInsertAt t u e w i x w' res rfl rfl hs hres
   have lw : List.lookup "w" (winEnv winInsertAt [t, u, e] [w, i, x] res) = some (w, t) := by
     rw [henv, lookup_self]
@@ -1251,6 +1355,10 @@ theorem insertAt_facts (hh : Layouts.HeadsFollowShapes lay) (hrb : Layouts.Reads
     rw [henv, lookup_ne (x := "w'") (y := "w") _ _ (by first | decide | simp),
       lookup_ne (x := "w'") (y := "i") _ _ (by first | decide | simp),
       lookup_ne (x := "w'") (y := "v") _ _ (by first | decide | simp), lookup_self]
+  have e1 : ((({ v with elems := v.elems.take k ++ [x] ++ v.elems.drop k } : View).len : Nat) : Int) =
+      ((v.len : Nat) : Int) + 1 := by
+    show (((v.elems.take k ++ [x] ++ v.elems.drop k).length : Nat) : Int) = ((v.elems.length : Nat) : Int) + 1
+    omega
   intro r hr
   have hr' : r ∈ [rEq (tM "w'" "len") (.add (tM "w" "len") (tK 1))] ++
       keptFacts (isRingTy t) [("w", "w'")] := hr
@@ -1258,11 +1366,9 @@ theorem insertAt_facts (hh : Layouts.HeadsFollowShapes lay) (hrb : Layouts.Reads
   · rw [List.mem_singleton] at hr'
     subst hr'
     exact relHolds_eq_vals (evalVal_tM lw' hL (measure_len hview'))
-      (evalVal_add_of (evalVal_tM lw hL (measure_len hview)) (evalVal_tK 1))
-      (by show (((v.elems.take k ++ [x] ++ v.elems.drop k).length : Nat) : Int) =
-            (v.elems.length : Int) + 1
-          omega)
-  · exact kept_holds lw lw' hL hview hview' rfl (fun hring => ⟨(hh t L hL).trans hring, rfl⟩) r hr'
+      (evalVal_add_of (evalVal_tM lw hL (measure_len hview)) (evalVal_tK 1)) e1
+  · exact kept_holds (ring := isRingTy t) lw lw' hL hview hview' rfl
+      (fun hring => ⟨(hh t L hL).trans hring, rfl⟩) r hr'
 
 theorem removeAt_facts (hh : Layouts.HeadsFollowShapes lay) (hrb : Layouts.ReadsBack lay)
     (hadm : (winRemoveAt.admits tys).isSome = true) (hev : winRemoveAt.eval lay tys vs = some res) :
@@ -1274,18 +1380,25 @@ theorem removeAt_facts (hh : Layouts.HeadsFollowShapes lay) (hrb : Layouts.Reads
   obtain ⟨hle, hcap, _⟩ := view_wf hview
   have hle' : v.elems.length ≤ v.cap := hle
   have hk : k < v.elems.length := lt_of_getElem?_some hx
+  have hz : isRingTy t = false → v.head = 0 := fun hr => head_zero hh hL hview hr
   have hlen : (v.elems.take k ++ v.elems.drop (k + 1)).length + 1 = v.elems.length := by
-    first | omega | (simp <;> omega)
+    first
+    | (simp; omega)
+    | (simp; done)
+    | (rw [List.length_append, List.length_take, List.length_drop]; omega)
   have hview' : L.view w' = some { v with elems := v.elems.take k ++ v.elems.drop (k + 1) } :=
     stored_view hh hrb hL hview
-      (by show (v.elems.take k ++ v.elems.drop (k + 1)).length ≤ v.cap; omega) hcap
-      (fun hr => head_zero hh hL hview hr) hst
+      (by show (v.elems.take k ++ v.elems.drop (k + 1)).length ≤ v.cap; omega) hcap hz hst
   have henv := env_wi winRemoveAt t u w i w' res rfl rfl hs hres
   have lw : List.lookup "w" (winEnv winRemoveAt [t, u] [w, i] res) = some (w, t) := by
     rw [henv, lookup_self]
   have lw' : List.lookup "w'" (winEnv winRemoveAt [t, u] [w, i] res) = some (w', t) := by
     rw [henv, lookup_ne (x := "w'") (y := "w") _ _ (by first | decide | simp),
       lookup_ne (x := "w'") (y := "i") _ _ (by first | decide | simp), lookup_self]
+  have e1 : ((({ v with elems := v.elems.take k ++ v.elems.drop (k + 1) } : View).len : Nat) : Int) + 1 =
+      ((v.len : Nat) : Int) := by
+    show (((v.elems.take k ++ v.elems.drop (k + 1)).length : Nat) : Int) + 1 = ((v.elems.length : Nat) : Int)
+    omega
   intro r hr
   have hr' : r ∈ [rEq (.add (tM "w'" "len") (tK 1)) (tM "w" "len")] ++
       keptFacts (isRingTy t) [("w", "w'")] := hr
@@ -1293,11 +1406,9 @@ theorem removeAt_facts (hh : Layouts.HeadsFollowShapes lay) (hrb : Layouts.Reads
   · rw [List.mem_singleton] at hr'
     subst hr'
     exact relHolds_eq_vals (evalVal_add_of (evalVal_tM lw' hL (measure_len hview')) (evalVal_tK 1))
-      (evalVal_tM lw hL (measure_len hview))
-      (by show (((v.elems.take k ++ v.elems.drop (k + 1)).length : Nat) : Int) + 1 =
-            (v.elems.length : Int)
-          omega)
-  · exact kept_holds lw lw' hL hview hview' rfl (fun hring => ⟨(hh t L hL).trans hring, rfl⟩) r hr'
+      (evalVal_tM lw hL (measure_len hview)) e1
+  · exact kept_holds (ring := isRingTy t) lw lw' hL hview hview' rfl
+      (fun hring => ⟨(hh t L hL).trans hring, rfl⟩) r hr'
 
 theorem append_facts (hh : Layouts.HeadsFollowShapes lay) (hrb : Layouts.ReadsBack lay)
     (hadm : (winAppend.admits tys).isSome = true) (hev : winAppend.eval lay tys vs = some res) :
@@ -1310,13 +1421,18 @@ theorem append_facts (hh : Layouts.HeadsFollowShapes lay) (hrb : Layouts.ReadsBa
   obtain ⟨_, hcapd, _⟩ := view_wf hviewd
   obtain ⟨_, hcaps, _⟩ := view_wf hviews
   have hc' : vsrc.elems.length + vd.elems.length ≤ vd.cap := hc
+  have hzd : isRingTy td = false → vd.head = 0 := fun hr => head_zero hh hLd hviewd hr
+  have hzs : isRingTy ts = false → vsrc.head = 0 := fun hr => head_zero hh hLs hviews hr
+  have hlen : (vd.elems ++ vsrc.elems).length = vd.elems.length + vsrc.elems.length := by
+    first
+    | (simp; done)
+    | exact List.length_append _ _
+    | exact List.length_append
   have hviewd' : Ld.view d' = some { vd with elems := vd.elems ++ vsrc.elems } :=
-    stored_view hh hrb hLd hviewd
-      (by show (vd.elems ++ vsrc.elems).length ≤ vd.cap; first | omega | (simp <;> omega)) hcapd
-      (fun hr => head_zero hh hLd hviewd hr) hd
+    stored_view hh hrb hLd hviewd (by show (vd.elems ++ vsrc.elems).length ≤ vd.cap; omega) hcapd hzd hd
   have hviews' : Ls.view s' = some { vsrc with elems := [] } :=
-    stored_view hh hrb hLs hviews (by show ([] : List Owned).length ≤ vsrc.cap; simp) hcaps
-      (fun hr => head_zero hh hLs hviews hr) hs
+    stored_view hh hrb hLs hviews (by show ([] : List Owned).length ≤ vsrc.cap; exact Nat.zero_le _)
+      hcaps hzs hs
   have henv := env_append winAppend td ts d s d' s' res rfl rfl hsd hss hres
   have ld : List.lookup "dst" (winEnv winAppend [td, ts] [d, s] res) = some (d, td) := by
     rw [henv, lookup_self]
@@ -1329,23 +1445,31 @@ theorem append_facts (hh : Layouts.HeadsFollowShapes lay) (hrb : Layouts.ReadsBa
     rw [henv, lookup_ne (x := "src'") (y := "dst") _ _ (by first | decide | simp),
       lookup_ne (x := "src'") (y := "src") _ _ (by first | decide | simp),
       lookup_ne (x := "src'") (y := "dst'") _ _ (by first | decide | simp), lookup_self]
+  have e1 : ((({ vd with elems := vd.elems ++ vsrc.elems } : View).len : Nat) : Int) =
+      ((vd.len : Nat) : Int) + ((vsrc.len : Nat) : Int) := by
+    show (((vd.elems ++ vsrc.elems).length : Nat) : Int) =
+      ((vd.elems.length : Nat) : Int) + ((vsrc.elems.length : Nat) : Int)
+    omega
+  have e2 : ((({ vsrc with elems := [] } : View).len : Nat) : Int) = 0 := by
+    first
+    | rfl
+    | (show ((([] : List Owned).length : Nat) : Int) = 0; simp)
   intro r hr
   have hr' : r ∈ [rEq (tM "dst'" "len") (.add (tM "dst" "len") (tM "src" "len")),
       rEq (tM "src'" "len") (tK 0)] ++ keptFacts (isRingTy td) [("dst", "dst'")] ++
       keptFacts (isRingTy ts) [("src", "src'")] := hr
   rcases List.mem_append.mp hr' with hr' | hr'
   · rcases List.mem_append.mp hr' with hr' | hr'
-    · simp only [List.mem_cons, List.not_mem_nil, or_false] at hr'
-      rcases hr' with rfl | rfl
+    · rcases List.mem_cons.mp hr' with rfl | hr'
       · exact relHolds_eq_vals (evalVal_tM ld' hLd (measure_len hviewd'))
-          (evalVal_add_of (evalVal_tM ld hLd (measure_len hviewd)) (evalVal_tM ls hLs (measure_len hviews)))
-          (by show (((vd.elems ++ vsrc.elems).length : Nat) : Int) =
-                (vd.elems.length : Int) + (vsrc.elems.length : Int)
-              first | omega | (simp <;> omega))
-      · exact relHolds_eq_vals (evalVal_tM ls' hLs (measure_len hviews')) (evalVal_tK 0)
-          (by show ((([] : List Owned).length : Nat) : Int) = 0; simp)
-    · exact kept_holds ld ld' hLd hviewd hviewd' rfl (fun hring => ⟨(hh td Ld hLd).trans hring, rfl⟩) r hr'
-  · exact kept_holds ls ls' hLs hviews hviews' rfl (fun hring => ⟨(hh ts Ls hLs).trans hring, rfl⟩) r hr'
+          (evalVal_add_of (evalVal_tM ld hLd (measure_len hviewd)) (evalVal_tM ls hLs (measure_len hviews))) e1
+      · rw [List.mem_singleton] at hr'
+        subst hr'
+        exact relHolds_eq_vals (evalVal_tM ls' hLs (measure_len hviews')) (evalVal_tK 0) e2
+    · exact kept_holds (ring := isRingTy td) ld ld' hLd hviewd hviewd' rfl
+        (fun hring => ⟨(hh td Ld hLd).trans hring, rfl⟩) r hr'
+  · exact kept_holds (ring := isRingTy ts) ls ls' hLs hviews hviews' rfl
+      (fun hring => ⟨(hh ts Ls hLs).trans hring, rfl⟩) r hr'
 
 theorem splitOff_facts (hh : Layouts.HeadsFollowShapes lay) (hrb : Layouts.ReadsBack lay)
     (hadm : (winSplitOff.admits tys).isSome = true) (hev : winSplitOff.eval lay tys vs = some res) :
@@ -1361,18 +1485,24 @@ theorem splitOff_facts (hh : Layouts.HeadsFollowShapes lay) (hrb : Layouts.Reads
   have hles' : vsrc.elems.length ≤ vsrc.cap := hles
   have hk1' : k ≤ vsrc.elems.length := hk1
   have hk2' : vsrc.elems.length - k + vd.elems.length ≤ vd.cap := hk2
+  have hzs : isRingTy ts = false → vsrc.head = 0 := fun hr => head_zero hh hLs hviews hr
+  have hzd : isRingTy td = false → vd.head = 0 := fun hr => head_zero hh hLd hviewd hr
   have hi : i = u64V k := u64Of?_some hk
   subst hi
   have hlens : (vsrc.elems.take k).length = k := by
-    first | omega | (simp <;> omega)
+    first
+    | (simp; omega)
+    | (simp; done)
+    | (rw [List.length_take]; omega)
   have hlend : (vd.elems ++ vsrc.elems.drop k).length = vd.elems.length + (vsrc.elems.length - k) := by
-    first | omega | (simp <;> omega)
+    first
+    | (simp; done)
+    | (simp; omega)
+    | (rw [List.length_append, List.length_drop])
   have hviews' : Ls.view s' = some { vsrc with elems := vsrc.elems.take k } :=
-    stored_view hh hrb hLs hviews (by show (vsrc.elems.take k).length ≤ vsrc.cap; omega) hcaps
-      (fun hr => head_zero hh hLs hviews hr) hs
+    stored_view hh hrb hLs hviews (by show (vsrc.elems.take k).length ≤ vsrc.cap; omega) hcaps hzs hs
   have hviewd' : Ld.view d' = some { vd with elems := vd.elems ++ vsrc.elems.drop k } :=
-    stored_view hh hrb hLd hviewd (by show (vd.elems ++ vsrc.elems.drop k).length ≤ vd.cap; omega) hcapd
-      (fun hr => head_zero hh hLd hviewd hr) hd
+    stored_view hh hrb hLd hviewd (by show (vd.elems ++ vsrc.elems.drop k).length ≤ vd.cap; omega) hcapd hzd hd
   have henv := env_split winSplitOff ts td s (u64V k) d s' d' res rfl rfl hss hsd hres
   have ls : List.lookup "src" (winEnv winSplitOff [ts, Ty.u64, td] [s, u64V k, d] res) = some (s, ts) := by
     rw [henv, lookup_self]
@@ -1398,24 +1528,34 @@ theorem splitOff_facts (hh : Layouts.HeadsFollowShapes lay) (hrb : Layouts.Reads
     first
     | rfl
     | simp [Val.ofOwned, Val.asInt, u64V]
+  have e1 : ((({ vsrc with elems := vsrc.elems.take k } : View).len : Nat) : Int) = (k : Int) := by
+    show (((vsrc.elems.take k).length : Nat) : Int) = (k : Int)
+    omega
+  have e2 : ((({ vd with elems := vd.elems ++ vsrc.elems.drop k } : View).len : Nat) : Int) =
+      ((vd.len : Nat) : Int) + ((vsrc.len : Nat) : Int) - (k : Int) := by
+    show (((vd.elems ++ vsrc.elems.drop k).length : Nat) : Int) =
+      ((vd.elems.length : Nat) : Int) + ((vsrc.elems.length : Nat) : Int) - (k : Int)
+    omega
   intro r hr
   have hr' : r ∈ [rEq (tM "src'" "len") (.name "i"),
       rEq (tM "dst'" "len") (.sub (.add (tM "dst" "len") (tM "src" "len")) (.name "i"))] ++
-      keptFacts (isRingTy ts) [("src", "src'")] ++ keptFacts (isRingTy td) [("dst", "dst'")] := hr
+      keptFacts (isRingTy ts) [("src", "src'")] ++ keptFacts (isRingTy td) [("dst", "dst'")] := by
+    first
+    | exact hr
+    | simpa [winSplitOff] using hr
   rcases List.mem_append.mp hr' with hr' | hr'
   · rcases List.mem_append.mp hr' with hr' | hr'
-    · simp only [List.mem_cons, List.not_mem_nil, or_false] at hr'
-      rcases hr' with rfl | rfl
-      · exact relHolds_eq_vals (evalVal_tM ls' hLs (measure_len hviews')) (evalVal_name_int hiInt)
-          (by show (((vsrc.elems.take k).length : Nat) : Int) = (k : Int); omega)
-      · exact relHolds_eq_vals (evalVal_tM ld' hLd (measure_len hviewd'))
+    · rcases List.mem_cons.mp hr' with rfl | hr'
+      · exact relHolds_eq_vals (evalVal_tM ls' hLs (measure_len hviews')) (evalVal_name_int hiInt) e1
+      · rw [List.mem_singleton] at hr'
+        subst hr'
+        exact relHolds_eq_vals (evalVal_tM ld' hLd (measure_len hviewd'))
           (evalVal_sub_of (evalVal_add_of (evalVal_tM ld hLd (measure_len hviewd))
-            (evalVal_tM ls hLs (measure_len hviews))) (evalVal_name_int hiInt))
-          (by show (((vd.elems ++ vsrc.elems.drop k).length : Nat) : Int) =
-                (vd.elems.length : Int) + (vsrc.elems.length : Int) - (k : Int)
-              omega)
-    · exact kept_holds ls ls' hLs hviews hviews' rfl (fun hring => ⟨(hh ts Ls hLs).trans hring, rfl⟩) r hr'
-  · exact kept_holds ld ld' hLd hviewd hviewd' rfl (fun hring => ⟨(hh td Ld hLd).trans hring, rfl⟩) r hr'
+            (evalVal_tM ls hLs (measure_len hviews))) (evalVal_name_int hiInt)) e2
+    · exact kept_holds (ring := isRingTy ts) ls ls' hLs hviews hviews' rfl
+        (fun hring => ⟨(hh ts Ls hLs).trans hring, rfl⟩) r hr'
+  · exact kept_holds (ring := isRingTy td) ld ld' hLd hviewd hviewd' rfl
+      (fun hring => ⟨(hh td Ld hLd).trans hring, rfl⟩) r hr'
 
 /-- `grow` and `grow_paged`, whose applications and facts are one. -/
 theorem grow_facts {row : WindowRow} (he : row.eval = winGrow.eval) (hf : row.facts = winGrow.facts)
@@ -1448,13 +1588,17 @@ theorem grow_facts {row : WindowRow} (he : row.eval = winGrow.eval) (hf : row.fa
     first
     | rfl
     | simp [Val.ofOwned, Val.asInt, u64V]
+  have e1 : ((({ elems := v.elems, cap := k, head := 0 } : View).cap : Nat) : Int) = (k : Int) := rfl
+  have e2 : ((({ elems := v.elems, cap := k, head := 0 } : View).len : Nat) : Int) = ((v.len : Nat) : Int) :=
+    rfl
   rw [hf]
   intro r hr
   have hr' : r ∈ [rEq (tM "w'" "cap") (.name "c"), rEq (tM "w'" "len") (tM "w" "len")] := hr
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at hr'
-  rcases hr' with rfl | rfl
-  · exact relHolds_eq_vals (evalVal_tM lw' hL (measure_cap hview')) (evalVal_name_int hcInt) rfl
-  · exact relHolds_eq_vals (evalVal_tM lw' hL (measure_len hview')) (evalVal_tM lw hL (measure_len hview)) rfl
+  rcases List.mem_cons.mp hr' with rfl | hr'
+  · exact relHolds_eq_vals (evalVal_tM lw' hL (measure_cap hview')) (evalVal_name_int hcInt) e1
+  · rw [List.mem_singleton] at hr'
+    subst hr'
+    exact relHolds_eq_vals (evalVal_tM lw' hL (measure_len hview')) (evalVal_tM lw hL (measure_len hview)) e2
 
 theorem placeFront_facts (hh : Layouts.HeadsFollowShapes lay) (hrb : Layouts.ReadsBack lay)
     (hadm : (winPlaceFront.admits tys).isSome = true) (hev : winPlaceFront.eval lay tys vs = some res) :
@@ -1468,31 +1612,54 @@ theorem placeFront_facts (hh : Layouts.HeadsFollowShapes lay) (hrb : Layouts.Rea
   have hrt : isRingTy t = true := isRingTy_of hs hring
   have hhs : L.head.isSome = true := (hh t L hL).trans hrt
   have hq : (v.head + v.cap - 1) % v.cap < v.cap := Nat.mod_lt _ hpos
+  have hzf : isRingTy t = false → (v.head + v.cap - 1) % v.cap = 0 :=
+    fun hr => absurd (hrt.symm.trans hr) (by decide)
   have hview' : L.view w' =
       some { v with elems := x :: v.elems, head := (v.head + v.cap - 1) % v.cap } :=
     stored_view hh hrb hL hview
-      (by show (x :: v.elems).length ≤ v.cap; first | omega | (simp <;> omega)) (Or.inr hq)
-      (fun hr => absurd (hrt.symm.trans hr) (by decide)) hst
+      (by
+        show (x :: v.elems).length ≤ v.cap
+        first
+        | exact hlt'
+        | (simp; omega))
+      (Or.inr hq) hzf hst
   have henv := env_wv winPlaceFront t e w x w' res rfl rfl hs hres
   have lw : List.lookup "w" (winEnv winPlaceFront [t, e] [w, x] res) = some (w, t) := by
     rw [henv, lookup_self]
   have lw' : List.lookup "w'" (winEnv winPlaceFront [t, e] [w, x] res) = some (w', t) := by
     rw [henv, lookup_ne (x := "w'") (y := "w") _ _ (by first | decide | simp),
       lookup_ne (x := "w'") (y := "v") _ _ (by first | decide | simp), lookup_self]
+  have e1 : ((({ v with elems := x :: v.elems, head := (v.head + v.cap - 1) % v.cap } : View).len : Nat) :
+      Int) = ((v.len : Nat) : Int) + 1 := by
+    show ((v.elems.length + 1 : Nat) : Int) = ((v.elems.length : Nat) : Int) + 1
+    omega
+  have e2 : ((({ v with elems := x :: v.elems, head := (v.head + v.cap - 1) % v.cap } : View).cap : Nat) :
+      Int) = ((v.cap : Nat) : Int) := rfl
+  have e3 : (0 : Int) ≤
+      ((({ v with elems := x :: v.elems, head := (v.head + v.cap - 1) % v.cap } : View).head : Nat) : Int) := by
+    show (0 : Int) ≤ (((v.head + v.cap - 1) % v.cap : Nat) : Int)
+    omega
+  have e4 : ((({ v with elems := x :: v.elems, head := (v.head + v.cap - 1) % v.cap } : View).head : Nat) :
+      Int) ≤ ((({ v with elems := x :: v.elems, head := (v.head + v.cap - 1) % v.cap } : View).cap : Nat) :
+        Int) := by
+    show (((v.head + v.cap - 1) % v.cap : Nat) : Int) ≤ ((v.cap : Nat) : Int)
+    first
+    | omega
+    | exact_mod_cast Nat.le_of_lt hq
   intro r hr
   have hr' : r ∈ [rEq (tM "w'" "len") (.add (tM "w" "len") (tK 1)), rEq (tM "w'" "cap") (tM "w" "cap"),
       rLe (tK 0) (tM "w'" "head"), rLe (tM "w'" "head") (tM "w'" "cap")] := hr
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at hr'
-  rcases hr' with rfl | rfl | rfl | rfl
+  rcases List.mem_cons.mp hr' with rfl | hr'
   · exact relHolds_eq_vals (evalVal_tM lw' hL (measure_len hview'))
-      (evalVal_add_of (evalVal_tM lw hL (measure_len hview)) (evalVal_tK 1))
-      (by show (((x :: v.elems).length : Nat) : Int) = (v.elems.length : Int) + 1
-          first | omega | (simp <;> omega))
-  · exact relHolds_eq_vals (evalVal_tM lw' hL (measure_cap hview')) (evalVal_tM lw hL (measure_cap hview)) rfl
-  · exact relHolds_le_vals (evalVal_tK 0) (evalVal_tM lw' hL (measure_head hview' hhs))
-      (by show (0 : Int) ≤ (((v.head + v.cap - 1) % v.cap : Nat) : Int); omega)
-  · exact relHolds_le_vals (evalVal_tM lw' hL (measure_head hview' hhs)) (evalVal_tM lw' hL (measure_cap hview'))
-      (by show (((v.head + v.cap - 1) % v.cap : Nat) : Int) ≤ (v.cap : Int); omega)
+      (evalVal_add_of (evalVal_tM lw hL (measure_len hview)) (evalVal_tK 1)) e1
+  rcases List.mem_cons.mp hr' with rfl | hr'
+  · exact relHolds_eq_vals (evalVal_tM lw' hL (measure_cap hview')) (evalVal_tM lw hL (measure_cap hview)) e2
+  rcases List.mem_cons.mp hr' with rfl | hr'
+  · exact relHolds_le_vals (evalVal_tK 0) (evalVal_tM lw' hL (measure_head hview' hhs)) e3
+  rw [List.mem_singleton] at hr'
+  subst hr'
+  exact relHolds_le_vals (evalVal_tM lw' hL (measure_head hview' hhs)) (evalVal_tM lw' hL (measure_cap hview'))
+    e4
 
 theorem takeFront_facts (hh : Layouts.HeadsFollowShapes lay) (hrb : Layouts.ReadsBack lay)
     (hadm : (winTakeFront.admits tys).isSome = true) (hev : winTakeFront.eval lay tys vs = some res) :
@@ -1508,29 +1675,50 @@ theorem takeFront_facts (hh : Layouts.HeadsFollowShapes lay) (hrb : Layouts.Read
   have hrt : isRingTy t = true := isRingTy_of hs hring
   have hhs : L.head.isSome = true := (hh t L hL).trans hrt
   have hq : (v.head + 1) % v.cap < v.cap := Nat.mod_lt _ hpos
-  have hlen : v.elems.tail.length + 1 = v.elems.length := by
-    first | omega | (simp <;> omega)
+  have hzf : isRingTy t = false → (v.head + 1) % v.cap = 0 :=
+    fun hr => absurd (hrt.symm.trans hr) (by decide)
+  have hlen : v.elems.tail.length = v.elems.length - 1 := by
+    first
+    | (simp; done)
+    | exact List.length_tail _
+    | exact List.length_tail
   have hview' : L.view w' = some { v with elems := v.elems.tail, head := (v.head + 1) % v.cap } :=
-    stored_view hh hrb hL hview (by show v.elems.tail.length ≤ v.cap; omega) (Or.inr hq)
-      (fun hr => absurd (hrt.symm.trans hr) (by decide)) hst
+    stored_view hh hrb hL hview (by show v.elems.tail.length ≤ v.cap; omega) (Or.inr hq) hzf hst
   have henv := env_w winTakeFront t w w' res rfl rfl hs hres
   have lw : List.lookup "w" (winEnv winTakeFront [t] [w] res) = some (w, t) := by
     rw [henv, lookup_self]
   have lw' : List.lookup "w'" (winEnv winTakeFront [t] [w] res) = some (w', t) := by
     rw [henv, lookup_ne (x := "w'") (y := "w") _ _ (by first | decide | simp), lookup_self]
+  have e1 : ((({ v with elems := v.elems.tail, head := (v.head + 1) % v.cap } : View).len : Nat) : Int) + 1 =
+      ((v.len : Nat) : Int) := by
+    show ((v.elems.tail.length : Nat) : Int) + 1 = ((v.elems.length : Nat) : Int)
+    omega
+  have e2 : ((({ v with elems := v.elems.tail, head := (v.head + 1) % v.cap } : View).cap : Nat) : Int) =
+      ((v.cap : Nat) : Int) := rfl
+  have e3 : (0 : Int) ≤
+      ((({ v with elems := v.elems.tail, head := (v.head + 1) % v.cap } : View).head : Nat) : Int) := by
+    show (0 : Int) ≤ (((v.head + 1) % v.cap : Nat) : Int)
+    omega
+  have e4 : ((({ v with elems := v.elems.tail, head := (v.head + 1) % v.cap } : View).head : Nat) : Int) ≤
+      ((({ v with elems := v.elems.tail, head := (v.head + 1) % v.cap } : View).cap : Nat) : Int) := by
+    show (((v.head + 1) % v.cap : Nat) : Int) ≤ ((v.cap : Nat) : Int)
+    first
+    | omega
+    | exact_mod_cast Nat.le_of_lt hq
   intro r hr
   have hr' : r ∈ [rEq (.add (tM "w'" "len") (tK 1)) (tM "w" "len"), rEq (tM "w'" "cap") (tM "w" "cap"),
       rLe (tK 0) (tM "w'" "head"), rLe (tM "w'" "head") (tM "w'" "cap")] := hr
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at hr'
-  rcases hr' with rfl | rfl | rfl | rfl
+  rcases List.mem_cons.mp hr' with rfl | hr'
   · exact relHolds_eq_vals (evalVal_add_of (evalVal_tM lw' hL (measure_len hview')) (evalVal_tK 1))
-      (evalVal_tM lw hL (measure_len hview))
-      (by show ((v.elems.tail.length : Nat) : Int) + 1 = (v.elems.length : Int); omega)
-  · exact relHolds_eq_vals (evalVal_tM lw' hL (measure_cap hview')) (evalVal_tM lw hL (measure_cap hview)) rfl
-  · exact relHolds_le_vals (evalVal_tK 0) (evalVal_tM lw' hL (measure_head hview' hhs))
-      (by show (0 : Int) ≤ (((v.head + 1) % v.cap : Nat) : Int); omega)
-  · exact relHolds_le_vals (evalVal_tM lw' hL (measure_head hview' hhs)) (evalVal_tM lw' hL (measure_cap hview'))
-      (by show (((v.head + 1) % v.cap : Nat) : Int) ≤ (v.cap : Int); omega)
+      (evalVal_tM lw hL (measure_len hview)) e1
+  rcases List.mem_cons.mp hr' with rfl | hr'
+  · exact relHolds_eq_vals (evalVal_tM lw' hL (measure_cap hview')) (evalVal_tM lw hL (measure_cap hview)) e2
+  rcases List.mem_cons.mp hr' with rfl | hr'
+  · exact relHolds_le_vals (evalVal_tK 0) (evalVal_tM lw' hL (measure_head hview' hhs)) e3
+  rw [List.mem_singleton] at hr'
+  subst hr'
+  exact relHolds_le_vals (evalVal_tM lw' hL (measure_head hview' hhs)) (evalVal_tM lw' hL (measure_cap hview'))
+    e4
 
 theorem clear_facts (hh : Layouts.HeadsFollowShapes lay) (hrb : Layouts.ReadsBack lay)
     (hadm : (winClear.admits tys).isSome = true) (hev : winClear.eval lay tys vs = some res) :
@@ -1540,22 +1728,26 @@ theorem clear_facts (hh : Layouts.HeadsFollowShapes lay) (hrb : Layouts.ReadsBac
   obtain ⟨w, L, v, w', rfl, hv, hst, hres⟩ := clear_eval hev
   obtain ⟨hL, hview⟩ := viewOf_some hv
   obtain ⟨_, hcap, _⟩ := view_wf hview
+  have hz : isRingTy t = false → v.head = 0 := fun hr => head_zero hh hL hview hr
   have hview' : L.view w' = some { v with elems := [] } :=
-    stored_view hh hrb hL hview (by show ([] : List Owned).length ≤ v.cap; simp) hcap
-      (fun hr => head_zero hh hL hview hr) hst
+    stored_view hh hrb hL hview (by show ([] : List Owned).length ≤ v.cap; exact Nat.zero_le _) hcap hz hst
   have henv := env_w winClear t w w' res rfl rfl hs hres
   have lw : List.lookup "w" (winEnv winClear [t] [w] res) = some (w, t) := by
     rw [henv, lookup_self]
   have lw' : List.lookup "w'" (winEnv winClear [t] [w] res) = some (w', t) := by
     rw [henv, lookup_ne (x := "w'") (y := "w") _ _ (by first | decide | simp), lookup_self]
+  have e1 : ((({ v with elems := [] } : View).len : Nat) : Int) = 0 := by
+    first
+    | rfl
+    | (show ((([] : List Owned).length : Nat) : Int) = 0; simp)
   intro r hr
   have hr' : r ∈ [rEq (tM "w'" "len") (tK 0)] ++ keptFacts (isRingTy t) [("w", "w'")] := hr
   rcases List.mem_append.mp hr' with hr' | hr'
   · rw [List.mem_singleton] at hr'
     subst hr'
-    exact relHolds_eq_vals (evalVal_tM lw' hL (measure_len hview')) (evalVal_tK 0)
-      (by show ((([] : List Owned).length : Nat) : Int) = 0; simp)
-  · exact kept_holds lw lw' hL hview hview' rfl (fun hring => ⟨(hh t L hL).trans hring, rfl⟩) r hr'
+    exact relHolds_eq_vals (evalVal_tM lw' hL (measure_len hview')) (evalVal_tK 0) e1
+  · exact kept_holds (ring := isRingTy t) lw lw' hL hview hview' rfl
+      (fun hring => ⟨(hh t L hL).trans hring, rfl⟩) r hr'
 
 end Rows
 

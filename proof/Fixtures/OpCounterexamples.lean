@@ -193,6 +193,21 @@ def winInv : Inventory := Inventory.of []
 
 def winSlotsTy : Ty := Ty.prelude "Slots" [.int 32 false]
 
+theorem winSlotsTy_shape : shapeOf winSlotsTy = some .slots := by
+  first
+  | decide +kernel
+  | rfl
+
+theorem machine_slots : Layouts.machine winSlotsTy = some (WindowLayout.machine false) := by
+  show (shapeOf winSlotsTy).map (fun s => WindowLayout.machine s.isRing) = _
+  rw [winSlotsTy_shape]
+  all_goals rfl
+
+theorem machine_false_head : (WindowLayout.machine false).head = none := by
+  first
+  | rfl
+  | (simp [WindowLayout.machine]; done)
+
 /-- A content in the machine's layout: `len`, `cap` and `head`, then the
 slots. -/
 def winContent (len cap head : Nat) (slots : List (Option Owned)) : Owned :=
@@ -215,52 +230,40 @@ theorem placeFront_eval_of {lay : Layouts} {t e : Ty} {w x w' : Owned} {L : Wind
     (hv : viewOf lay t w = some (L, v)) (hlt : v.len < v.cap)
     (hs : L.store w { v with elems := x :: v.elems, head := (v.head + v.cap - 1) % v.cap } = some w') :
     winPlaceFront.eval lay [t, e] [w, x] = some { windows := [w'], result := .unit } := by
-  simp only [winPlaceFront]
-  rw [hv]
+  simp only [winPlaceFront, Option.bind_eq_bind]
+  refine WinFacts.bind_of hv ?_
+  try dsimp only
   first
-  | (show (if v.len < v.cap then
-        L.store w { v with elems := x :: v.elems, head := (v.head + v.cap - 1) % v.cap } >>= fun w' =>
-          pure { windows := [w'], result := .unit } else none) = _
-     rw [if_pos hlt, hs]
-     rfl)
-  | (simp [hlt, hs] <;> rfl)
+  | (rw [if_pos hlt]; exact WinFacts.bind_of hs rfl)
+  | (simp only [hlt, ↓reduceIte]; exact WinFacts.bind_of hs rfl)
+  | (simp [hlt, hs]; done)
 
 /-- `place_back` stores the view it computes and gives the unit. -/
 theorem placeBack_eval_of {lay : Layouts} {t e : Ty} {w x w' : Owned} {L : WindowLayout} {v : View}
     (hv : viewOf lay t w = some (L, v)) (hlt : v.len < v.cap)
     (hs : L.store w { v with elems := v.elems ++ [x] } = some w') :
     winPlaceBack.eval lay [t, e] [w, x] = some { windows := [w'], result := .unit } := by
-  simp only [winPlaceBack]
-  rw [hv]
+  simp only [winPlaceBack, Option.bind_eq_bind]
+  refine WinFacts.bind_of hv ?_
+  try dsimp only
   first
-  | (show (if v.len < v.cap then
-        L.store w { v with elems := v.elems ++ [x] } >>= fun w' =>
-          pure { windows := [w'], result := .unit } else none) = _
-     rw [if_pos hlt, hs]
-     rfl)
-  | (simp [hlt, hs] <;> rfl)
+  | (rw [if_pos hlt]; exact WinFacts.bind_of hs rfl)
+  | (simp only [hlt, ↓reduceIte]; exact WinFacts.bind_of hs rfl)
+  | (simp [hlt, hs]; done)
 
 /-- `take_back` stores the view it computes and hands over the last element. -/
 theorem takeBack_eval_of {lay : Layouts} {t : Ty} {w x w' : Owned} {L : WindowLayout} {v : View}
     (hv : viewOf lay t w = some (L, v)) (hx : v.elems.getLast? = some x)
     (hs : L.store w { v with elems := v.elems.dropLast } = some w') :
     winTakeBack.eval lay [t] [w] = some { windows := [w'], result := x } := by
-  simp only [winTakeBack]
-  rw [hv]
-  first
-  | (show (v.elems.getLast? >>= fun x => L.store w { v with elems := v.elems.dropLast } >>= fun w' =>
-        pure { windows := [w'], result := x }) = _
-     rw [hx]
-     show (L.store w { v with elems := v.elems.dropLast } >>= fun w' => pure { windows := [w'], result := x }) = _
-     rw [hs]
-     rfl)
-  | (simp [hx, hs] <;> rfl)
+  simp only [winTakeBack, Option.bind_eq_bind]
+  refine WinFacts.bind_of hv ?_
+  try dsimp only
+  refine WinFacts.bind_of hx ?_
+  exact WinFacts.bind_of hs rfl
 
 /-- A `Slots` window of length 1 and capacity 2. -/
 def frontW : Owned := winContent 1 2 0 [some (.int 32 false 5), none]
-
-/-- `place_front` and `place_back` of 7 at it. -/
-def frontVs : List Owned := [frontW, .int 32 false 7]
 
 /-- The window of 5 and then 7 at capacity 2, its head word 0. -/
 def twoContent : Owned := winContent 2 2 0 [some (.int 32 false 5), some (.int 32 false 7)]
@@ -276,7 +279,9 @@ theorem front_store :
   rw [frontW, winContent, machine_store_content]
   decide +kernel
 
-theorem front_eval : winPlaceFront.eval Layouts.machine [winSlotsTy, .int 32 false] frontVs =
+/-- `place_front` of 7 at the `Slots` window gives a value, though its
+Operand types cell admits only a ring. -/
+theorem front_eval : winPlaceFront.eval Layouts.machine [winSlotsTy, .int 32 false] [frontW, .int 32 false 7] =
     some { windows := [twoContent], result := .unit } :=
   placeFront_eval_of frontW_view (by decide) front_store
 
@@ -284,9 +289,18 @@ theorem front_eval : winPlaceFront.eval Layouts.machine [winSlotsTy, .int 32 fal
 theorem front_head_none :
     evalRel (factSetting winInv [] .canonical Layouts.machine)
       (factFrame winInv [] .canonical Layouts.machine
-        (winEnv winPlaceFront [winSlotsTy, .int 32 false] frontVs { windows := [twoContent], result := .unit }))
+        (winEnv winPlaceFront [winSlotsTy, .int 32 false] [frontW, .int 32 false 7]
+          { windows := [twoContent], result := .unit }))
       (rLe (tK 0) (tM "w'" "head")) = none := by
-  decide +kernel
+  have henv := WinFacts.env_wv winPlaceFront winSlotsTy (.int 32 false) frontW (.int 32 false 7) twoContent
+    { windows := [twoContent], result := .unit } rfl rfl winSlotsTy_shape rfl
+  have lw' : List.lookup "w'" (winEnv winPlaceFront [winSlotsTy, .int 32 false] [frontW, .int 32 false 7]
+      { windows := [twoContent], result := .unit }) = some (twoContent, winSlotsTy) := by
+    rw [henv, WinFacts.lookup_ne (x := "w'") (y := "w") _ _ (by first | decide | simp),
+      WinFacts.lookup_ne (x := "w'") (y := "v") _ _ (by first | decide | simp), WinFacts.lookup_self]
+  have hv := WinFacts.evalVal_tM_none (inv := winInv) (ctx := []) (n := NanRule.canonical) lw' machine_slots
+    (WinFacts.measure_head_none machine_false_head)
+  exact WinFacts.evalRel_cmp_none_right hv
 
 /-- `WindowRowFactsSound` as first written. -/
 def WindowRowFactsSoundAsFirstWritten : Prop :=
@@ -296,9 +310,9 @@ def WindowRowFactsSoundAsFirstWritten : Prop :=
 
 theorem windowRowFactsSoundAsFirstWritten_fails : ¬ WindowRowFactsSoundAsFirstWritten := by
   intro h
-  have hr := h winInv Layouts.machine winPlaceFront [winSlotsTy, .int 32 false] frontVs _
+  have hr := h winInv Layouts.machine winPlaceFront [winSlotsTy, .int 32 false] [frontW, .int 32 false 7] _
     machine_headsFollowShapes (by simp [windowRows]) front_eval (rLe (tK 0) (tM "w'" "head"))
-    (by simp [winPlaceFront])
+    (by first | (simp [winPlaceFront]; done) | exact List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _)))
   unfold relHolds at hr
   rw [front_head_none] at hr
   exact absurd hr (by simp)
@@ -306,7 +320,9 @@ theorem windowRowFactsSoundAsFirstWritten_fails : ¬ WindowRowFactsSoundAsFirstW
 /-- `place_front`'s Operand types cell admits only a ring, so the restated
 statement does not speak of this application. -/
 theorem front_not_admitted : (winPlaceFront.admits [winSlotsTy, .int 32 false]).isSome = false := by
-  decide +kernel
+  first
+  | decide +kernel
+  | (simp [winPlaceFront, winAdmits, winSlotsTy_shape, winElem, winSlotsTy, Ty.prelude, ringShapes]; done)
 
 /-- `WindowRowFactsSound` with the application admitted by its row's Operand
 types cell, and nothing asked of reading back. -/
@@ -332,6 +348,11 @@ theorem oneWordLays_headsFollowShapes : Layouts.HeadsFollowShapes oneWordLays :=
     subst h
     cases s <;> simp [WindowLayout.machine, oneWord, isRingTy, hs, WinShape.isRing]
 
+theorem oneWord_slots : oneWordLays winSlotsTy = some oneWord := by
+  show (shapeOf winSlotsTy).map (fun s => if s.isRing then WindowLayout.machine true else oneWord) = _
+  rw [winSlotsTy_shape]
+  all_goals rfl
+
 /-- What `oneWord` stores in a content of four parts whose last is an
 aggregate: the capacity, written after the length, over it. -/
 theorem oneWord_store (a b c : Owned) (heap : Bool) (tag : Nat) (ss : Parts) (v : View) :
@@ -354,8 +375,13 @@ theorem full_store : oneWord.store fullW ⟨[], 1, 0⟩ = some emptiedW := by
   rw [fullW, winContent, oneWord_store]
   decide +kernel
 
-theorem full_admitted : (winTakeBack.admits [winSlotsTy]).isSome = true := by
+theorem emptiedW_view : oneWord.view emptiedW = none := by
   decide +kernel
+
+theorem full_admitted : (winTakeBack.admits [winSlotsTy]).isSome = true := by
+  first
+  | decide +kernel
+  | (simp [winTakeBack, winAdmits, winSlotsTy_shape, winElem, winSlotsTy, Ty.prelude, backShapes, Ty.beq]; done)
 
 theorem full_eval :
     winTakeBack.eval oneWordLays [winSlotsTy] [fullW] = some { windows := [emptiedW], result := .int 32 false 5 } :=
@@ -368,13 +394,20 @@ theorem full_len_none :
       (factFrame winInv [] .canonical oneWordLays
         (winEnv winTakeBack [winSlotsTy] [fullW] { windows := [emptiedW], result := .int 32 false 5 }))
       (rEq (.add (tM "w'" "len") (tK 1)) (tM "w" "len")) = none := by
-  decide +kernel
+  have henv := WinFacts.env_w winTakeBack winSlotsTy fullW emptiedW
+    { windows := [emptiedW], result := .int 32 false 5 } rfl rfl winSlotsTy_shape rfl
+  have lw' : List.lookup "w'" (winEnv winTakeBack [winSlotsTy] [fullW]
+      { windows := [emptiedW], result := .int 32 false 5 }) = some (emptiedW, winSlotsTy) := by
+    rw [henv, WinFacts.lookup_ne (x := "w'") (y := "w") _ _ (by first | decide | simp), WinFacts.lookup_self]
+  have hv := WinFacts.evalVal_tM_none (inv := winInv) (ctx := []) (n := NanRule.canonical) lw' oneWord_slots
+    (WinFacts.measure_none_of_view emptiedW_view "len")
+  exact WinFacts.evalRel_cmp_none_left (WinFacts.evalVal_add_none_left hv)
 
 theorem windowRowFactsSoundAdmitted_fails : ¬ WindowRowFactsSoundAdmitted := by
   intro h
   have hr := h winInv oneWordLays winTakeBack [winSlotsTy] [fullW] _ oneWordLays_headsFollowShapes
     (by simp [windowRows]) full_admitted full_eval (rEq (.add (tM "w'" "len") (tK 1)) (tM "w" "len"))
-    (by simp [winTakeBack])
+    (by first | (simp [winTakeBack]; done) | exact List.mem_append_left _ (List.mem_singleton_self _))
   unfold relHolds at hr
   rw [full_len_none] at hr
   exact absurd hr (by simp)
@@ -386,8 +419,7 @@ theorem oneWordLays_not_readsBack : ¬ Layouts.ReadsBack oneWordLays := by
   have hv := h winSlotsTy oneWord fullW emptiedW ⟨[.int 32 false 5], 1, 0⟩ ⟨[], 1, 0⟩
     (WinFacts.viewOf_some fullW_view).1 (WinFacts.viewOf_some fullW_view).2 (by decide) (by decide)
     (fun _ => rfl) full_store
-  have hn : oneWord.view emptiedW = none := by decide +kernel
-  rw [hn] at hv
+  rw [emptiedW_view] at hv
   exact absurd hv (by simp)
 
 theorem back_store :
@@ -395,12 +427,14 @@ theorem back_store :
   rw [frontW, winContent, machine_store_content]
   decide +kernel
 
-theorem back_eval : winPlaceBack.eval Layouts.machine [winSlotsTy, .int 32 false] frontVs =
+theorem back_eval : winPlaceBack.eval Layouts.machine [winSlotsTy, .int 32 false] [frontW, .int 32 false 7] =
     some { windows := [twoContent], result := .unit } :=
   placeBack_eval_of frontW_view (by decide) back_store
 
 theorem back_admitted : (winPlaceBack.admits [winSlotsTy, .int 32 false]).isSome = true := by
-  decide +kernel
+  first
+  | decide +kernel
+  | (simp [winPlaceBack, winAdmits, winSlotsTy_shape, winElem, winSlotsTy, Ty.prelude, backShapes, Ty.beq]; done)
 
 /-- `place_back` of 7 at the same window meets every premise of the restated
 statement: the machine's layout gives a head exactly to a ring and reads back
@@ -408,25 +442,25 @@ each window it stores, and the row admits the application. -/
 theorem back_premises :
     Layouts.HeadsFollowShapes Layouts.machine ∧ Layouts.ReadsBack Layouts.machine ∧
       winPlaceBack ∈ windowRows ∧ (winPlaceBack.admits [winSlotsTy, .int 32 false]).isSome = true ∧
-      winPlaceBack.eval Layouts.machine [winSlotsTy, .int 32 false] frontVs =
+      winPlaceBack.eval Layouts.machine [winSlotsTy, .int 32 false] [frontW, .int 32 false 7] =
         some { windows := [twoContent], result := .unit } :=
   ⟨machine_headsFollowShapes, machine_readsBack, by simp [windowRows], back_admitted, back_eval⟩
 
-/-- There the restated statement gives every fact, and evaluating the length
-fact agrees. -/
+/-- There the restated statement gives every fact. -/
 theorem back_facts :
     ∀ r ∈ winPlaceBack.facts [winSlotsTy, .int 32 false],
       relHolds winInv [] NanRule.canonical Layouts.machine
-        (winEnv winPlaceBack [winSlotsTy, .int 32 false] frontVs { windows := [twoContent], result := .unit }) r :=
+        (winEnv winPlaceBack [winSlotsTy, .int 32 false] [frontW, .int 32 false 7]
+          { windows := [twoContent], result := .unit }) r :=
   windowRowFactsSound winInv Layouts.machine winPlaceBack _ _ _ machine_headsFollowShapes machine_readsBack
     (by simp [windowRows]) back_admitted back_eval
 
-theorem back_len_holds :
-    evalRel (factSetting winInv [] .canonical Layouts.machine)
-      (factFrame winInv [] .canonical Layouts.machine
-        (winEnv winPlaceBack [winSlotsTy, .int 32 false] frontVs { windows := [twoContent], result := .unit }))
-      (rEq (tM "w'" "len") (.add (tM "w" "len") (tK 1))) = some true := by
-  decide +kernel
+-- Evaluating the length fact there agrees with `back_facts`.
+#guard evalRel (factSetting winInv [] .canonical Layouts.machine)
+    (factFrame winInv [] .canonical Layouts.machine
+      (winEnv winPlaceBack [winSlotsTy, .int 32 false] [frontW, .int 32 false 7]
+        { windows := [twoContent], result := .unit }))
+    (rEq (tM "w'" "len") (.add (tM "w" "len") (tK 1))) == some true
 
 /-! ## The accumulation identity of `band`: no value of `Bool` at every inventory
 
