@@ -363,10 +363,10 @@ rebuilds everything costs what a build from nothing costs and the row of `proof-
 code that rebuilds just under a third took a smaller share of a build from nothing than part L2's change did (39.5% to
 43.5%), and the cell of 100 s leaves 45 s over it. The values, the threshold and the bound stand. The jobs also show:
 
-- The record of a directory restored from main's entry at the start did not exist, and case `setup` (a build with nothing
-  restored label, up to date) wrote it; the cases then counted from it. The count, 48 for `CarriedProofs.lean` and 83 for
-  `Segments.lean`, is the one this record's earlier table gives for those modules at 3912e4cc6 (48 and 83); Lake's own
-  `Built` lines also print the steps it replays, so their counts (216 and 266) do not say how many it rebuilt.
+- The job restored main's kept directory, which has no record of its sources; a plain `lake build` brought it up to date
+  and case `setup`, run with nothing restored, wrote the record (0.4 s). The cases then counted from it: 48 modules for
+  `CarriedProofs.lean` and 83 for `Segments.lean`, the numbers the two modules were chosen by. Lake's own `Built` lines also
+  print the steps it replays, so their counts (216 and 266) do not say how many it rebuilt.
 - Case v built one more `c.o` than case i (1 against 0) and 50 more steps, as a def with code appended is expected to
   (fact 4 of the plan).
 - A build from nothing of the same 253 modules took 184.3 s and 222.8 s on two hosted machines of one CPU model, 21% apart,
