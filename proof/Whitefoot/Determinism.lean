@@ -32,7 +32,7 @@ variable {C P : Type}
 /-! ## The steps, the equivalence and the good machines -/
 
 /-- The environment with a trusted base that reports no exhaustion; the
-inputs and the walk of a release stay. -/
+inputs and the choices at overlap sites stay. -/
 def Env.noExhaustion (env : Env) : Env := { env with exhaust := Exhaust.never }
 
 open Classical in
