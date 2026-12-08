@@ -20,6 +20,9 @@ import Whitefoot.CertSetting
 import Whitefoot.NamedStep
 import Whitefoot.Certificate
 import Whitefoot.CertStatements
+import Whitefoot.Permission
+import Whitefoot.Sharing
+import Whitefoot.Concurrency
 import Whitefoot.Types
 import Whitefoot.PropertyTable
 import Whitefoot.Summaries
@@ -51,8 +54,9 @@ on L1's values and places, with what other chapters give it collected in
 ceilings and the redundancy basis (`Problem.lean`, `Theory.lean`,
 `Derivation.lean`); part L10 chapter 11's certificates, with what the state,
 the derivation and the types give them collected in `CertSetting` and
-`Scope`; part L13, under `Modules/`, chapter 5's module graph, packages,
-module verdicts and composition.
+`Scope`; part L12 the judgments and statements of chapter 12, concurrency
+and overlap permission; part L13, under `Modules/`, chapter 5's module graph,
+packages, module verdicts and composition.
 `Whitefoot/coverage.txt` lists what each part covers, and
 `Whitefoot/theorems.txt` its statements and which are proved.
 -/
