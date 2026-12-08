@@ -223,6 +223,18 @@ def indexPair (tc : TypeCells Ty) (pr : Query Ty → Bool) (t : Ty) (i j : Sym) 
     if provedNe pr i j then .separates else .transparent
   else .overlaps
 
+/-- The base type a step that selects slots carries: an index, segment,
+range, selector `all`, page or window part step's. -/
+def StepR.baseTy? : StepR Ty → Option Ty
+  | .index t _ | .segment t _ | .range t _ _ | .segAll t | .page t _ | .part t _ => some t
+  | _ => none
+
+/-- Whether two steps both select slots and carry different base types. -/
+def typesDiffer (a b : StepR Ty) : Bool :=
+  match a.baseTy?, b.baseTy? with
+  | some t, some u => t != u
+  | _, _ => false
+
 -- spec OWN-7 18ea38e63dd9d22d
 -- spec OWN-7 ce6ae9bf7178ddf2
 -- spec OWN-7 a69d9d94e47beae4
@@ -235,10 +247,15 @@ different variants select the same storage and overlap; two index steps follow
 ranges and an index beside a range separate where proved apart. A window's
 named parts and a measure, a word of the descriptor that overlaps no slot,
 answer by [WIN-2]'s fixed data, a page step being contained in `filled`.
-Every other pair overlaps. -/
+Every other pair overlaps. Two steps that select slots and carry different
+base types overlap (`typesDiffer`): the machine selects each step's slots by
+its own type's subscript cell, and two steps of one storage carry its one
+type in a resolved place. A measure overlaps the slots unless it names a word
+before them (`Layout.slots`), as a descriptor word does. -/
 def stepJudge (tc : TypeCells Ty) (pr : Query Ty → Bool) (base : RPlace Ty) (a b : StepR Ty) :
     PosV :=
   if a == b then .identical else
+  if typesDiffer a b then .overlaps else
   match a, b with
   | .field _, .field _ => .separates
   | .measure _, .measure _ => .separates
@@ -256,8 +273,8 @@ def stepJudge (tc : TypeCells Ty) (pr : Query Ty → Bool) (base : RPlace Ty) (a
   | .range _ lo hi, .part _ w => partRange pr base w lo hi
   | .part _ w, .page .. => partPage w
   | .page .., .part _ w => partPage w
-  | .measure _, b => if b.isSlot then .separates else .overlaps
-  | a, .measure _ => if a.isSlot then .separates else .overlaps
+  | .measure m, b => if b.isSlot && decide (m < Layout.slots) then .separates else .overlaps
+  | a, .measure m => if a.isSlot && decide (m < Layout.slots) then .separates else .overlaps
   | _, _ => .overlaps
 
 -- spec OWN-7 8a925236ab203f69
@@ -296,6 +313,17 @@ def rootsApart : SRoot → SRoot → Bool
   | .state _, .state _ => false
   | a, b => a != b
 
+/-- Whether a place holds a referent step. A resolved place holds none
+[OWN-7]: each referent step through a reference variable is replaced by the
+path the variable names. -/
+def RPlace.hasDeref (p : RPlace Ty) : Bool := p.steps.contains .deref
+
+/-- Whether two places of different roots are separated by their roots:
+`rootsApart` separates the roots and neither place holds a referent step,
+through which a binding that holds a reference selects another root's
+storage. -/
+def rootsApartFor (p q : RPlace Ty) : Bool := rootsApart p.root q.root && !p.hasDeref && !q.hasDeref
+
 -- spec OWN-7 ac82a01eafe85cfe
 -- spec OWN-7 02d878ace106abd6
 /-- The judgment of two resolved places. It is over complete paths: with
@@ -308,10 +336,11 @@ with different roots that `rootsApart` does not separate, such as the
 referents of two reference parameters, are disjoint where the state answers
 that they are apart (`Query.apart`): each reference parameter's referent is a
 root of its own, known only along the paths its function's row names
-[STATE-6], which is the ground "different roots" of [EFF-5]. -/
+[STATE-6], which is the ground "different roots" of [EFF-5]. Roots separate
+only places that hold no referent step (`rootsApartFor`). -/
 def judge (tc : TypeCells Ty) (pr : Query Ty → Bool) (p q : RPlace Ty) : PathVerdict :=
   if p.root == q.root then judgeSteps tc pr ⟨p.root, []⟩ p.steps q.steps true
-  else if rootsApart p.root q.root then .disjoint
+  else if rootsApartFor p q then .disjoint
   else if pr (.apart p q) then .disjoint else .overlap
 
 -- spec OWN-7 4d1793a1f2b84dd6
@@ -322,10 +351,12 @@ def overlapsR (tc : TypeCells Ty) (pr : Query Ty → Bool) (p q : RPlace Ty) : B
   judge tc pr p q != .disjoint
 
 /-- Whether two places are separated before either ends: their common-length
-prefixes are judged disjoint. -/
+prefixes are judged disjoint. Two places of different roots one of which
+holds a referent step are not: the step may select another root's storage,
+which the cut places do not show. -/
 def separatedBefore (tc : TypeCells Ty) (pr : Query Ty → Bool) (p q : RPlace Ty) : Bool :=
   let n := min p.steps.length q.steps.length
-  judge tc pr (p.take n) (q.take n) == .disjoint
+  (p.root == q.root || (!p.hasDeref && !q.hasDeref)) && judge tc pr (p.take n) (q.take n) == .disjoint
 
 -- spec OWN-7 8eaea7123ba0057d
 /-- The judgment of two locations. A cover `R.**` overlaps R, every ancestor

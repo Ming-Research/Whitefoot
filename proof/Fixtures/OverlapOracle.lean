@@ -125,7 +125,7 @@ def verdictCounts : List Nat :=
 
 #guard oraclePlaces.length == 43
 #guard oracleVals.all fun v => (unsoundPairs oraclePlaces v).isEmpty
-#guard oracleVals.any fun v => !(unsoundPairs (oraclePlaces ++ extraPlaces) v).isEmpty
-#guard oracleVals.any fun v => !(unsoundCovers (oraclePlaces ++ extraPlaces) v).isEmpty
+#guard oracleVals.all fun v => (unsoundPairs (oraclePlaces ++ extraPlaces) v).isEmpty
+#guard oracleVals.all fun v => (unsoundCovers (oraclePlaces ++ extraPlaces) v).isEmpty
 
 end OwnFixture

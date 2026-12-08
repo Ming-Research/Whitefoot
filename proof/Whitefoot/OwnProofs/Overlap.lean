@@ -61,8 +61,9 @@ theorem separatedBefore_of_prefix (tc : TypeCells Ty) (pr : Query Ty → Bool) {
   have hplace : a.take (min a.steps.length q.steps.length) = q.take (min a.steps.length q.steps.length) := by
     unfold RPlace.take
     rw [hsteps, hroot]
-  show (judge tc pr (a.take (min a.steps.length q.steps.length))
-    (q.take (min a.steps.length q.steps.length)) == .disjoint) = false
+  show ((a.root == q.root || (!a.hasDeref && !q.hasDeref)) &&
+    judge tc pr (a.take (min a.steps.length q.steps.length))
+      (q.take (min a.steps.length q.steps.length)) == .disjoint) = false
   simp [hplace, judge_self]
 
 /-! ## CoverSound -/

@@ -1165,7 +1165,9 @@ referent steps, two different bindings are separated by their roots
 the judgment take any place. `r^` beside a cover anchored at `x` is the same
 instance one function up: `separatedBefore` judges the two places cut before
 the referent step, the bindings `r` and `x`, and the cover selects every
-place under `x`. -/
+place under `x`. Roots now separate only places that hold no referent step
+(`rootsApartFor`), in `judge` and in `separatedBefore`, which reads the
+whole places, so the judgment says both pairs overlap. -/
 
 /-- A box `x`, then `r = &x` and `s = &x`, at node 3 on. -/
 def aliasFrame : Lowered :=
@@ -1181,14 +1183,16 @@ def aliasFrame : Lowered :=
 #guard premisesHold aliasFrame
 #guard realizedThroughout (checkRunUntil aliasFrame (· == (0, 3)))
 #guard placePremisesAt aliasFrame (0, 3) (via "r") (via "s")
-#guard disjointButOverlapAt aliasFrame (0, 3) (via "r") (via "s")
-#guard coverDisjointButOverlapAt aliasFrame (0, 3) (via "r") (B "x")
+#guard !disjointButOverlapAt aliasFrame (0, 3) (via "r") (via "s")
+#guard !coverDisjointButOverlapAt aliasFrame (0, 3) (via "r") (B "x")
 
 /-! ### A descriptor word that is the slots
 
 `OverlapSound`. A measure step is separated from every step that selects
 slots, but `.measure m` takes any word, and the word `Layout.slots` is the
-part every slot lies under: `w.slots` and `w[0]` overlap. -/
+part every slot lies under: `w.slots` and `w[0]` overlap. A measure now
+separates from a step that selects slots only when it names a word before
+them, `m < Layout.slots`. -/
 
 /-- The measure at the slots' word. -/
 def slotsWord : RPlace T := at_ "w" [.measure Layout.slots]
@@ -1196,7 +1200,7 @@ def slotsWord : RPlace T := at_ "w" [.measure Layout.slots]
 #guard premisesHold (ringFrame ringTwo [.ltLen 100 (B "w")])
 #guard realizedThroughout (checkRunUntil (ringFrame ringTwo [.ltLen 100 (B "w")]) (· == (0, 2)))
 #guard placePremisesAt (ringFrame ringTwo [.ltLen 100 (B "w")]) (0, 2) slotsWord (ringAt 100)
-#guard disjointButOverlapAt (ringFrame ringTwo [.ltLen 100 (B "w")]) (0, 2) slotsWord (ringAt 100)
+#guard !disjointButOverlapAt (ringFrame ringTwo [.ltLen 100 (B "w")]) (0, 2) slotsWord (ringAt 100)
 
 /-! ### Two subscripts of one storage that carry different types
 
@@ -1208,7 +1212,8 @@ whose `head` is 1, `w[0]` read as a ring's subscript selects slot 1, and
 separates the two by the proved `0 != 1`. Two `filled` parts of the two types
 are identical by `partPart`, so the judgment says they are one place, while
 the ring's selects the slots in the order 1, 0 and the `Slots`' in the order
-0, 1. -/
+0, 1. Two steps that select slots and carry different base types now overlap
+(`typesDiffer`). -/
 
 /-- A full ring of capacity 2 whose `head` is 1. -/
 def ringHeadOne : Owned := storage 2 2 1 [some (u 1), some (u 2)]
@@ -1222,8 +1227,8 @@ def slotsSub (i : Sym) : RPlace T := at_ "w" [.index "Slots<u64>" i]
 #guard premisesHold (ringFrame ringHeadOne mixedFacts)
 #guard realizedThroughout (checkRunUntil (ringFrame ringHeadOne mixedFacts) (· == (0, 2)))
 #guard placePremisesAt (ringFrame ringHeadOne mixedFacts) (0, 2) (ringAt 100) (slotsSub 101)
-#guard disjointButOverlapAt (ringFrame ringHeadOne mixedFacts) (0, 2) (ringAt 100) (slotsSub 101)
-#guard sameButDifferAt (ringFrame ringHeadOne []) (0, 2) (at_ "w" [.part "Ring<u64>" .filled])
+#guard !disjointButOverlapAt (ringFrame ringHeadOne mixedFacts) (0, 2) (ringAt 100) (slotsSub 101)
+#guard !sameButDifferAt (ringFrame ringHeadOne []) (0, 2) (at_ "w" [.part "Ring<u64>" .filled])
   (at_ "w" [.part "Slots<u64>" .filled])
 
 /-! ### What the statement needs of the references a frame holds
