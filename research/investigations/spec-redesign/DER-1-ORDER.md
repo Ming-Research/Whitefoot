@@ -521,10 +521,20 @@ decide (below).
   its inputs, which STATE-4 computes them from; a bound that excludes every
   case, as in `nearBounds`, comes from a state with no valuation.
 - The compiler's derivation was read, not run, on the five problems.
-- The family with joins of three cases has no read and no written version,
-  and the family with them has no join of three cases; no problem run has
-  both. `contradictoryState` of `nearDropped` with the names fixed is true
-  under the seven strategies (the fixture's guard).
+- The research's family with joins of three cases has no read and no
+  written version, and the family with them has no join of three cases.
+  The amendment's fixture `proof/Fixtures/DerivationOrderTesting.lean` has
+  both: 336 well-formed problems with a version joined by a join of three
+  cases and read, a written version, a second join of three cases in half of
+  them, and facts drawn singly and in pairs from a pool of ten. On main's
+  model at `c6053e0fd` some of them have outcomes the order changes (its
+  check failed there, run
+  [48019492191](https://github.com/Ming-Research/Whitefoot/actions/runs/48019492191));
+  with the amendment and the fix every one has one outcome and one verdict on
+  its state under the seven strategies, and the first proves some and not all
+  (run [48019498489](https://github.com/Ming-Research/Whitefoot/actions/runs/48019498489)).
+  `contradictoryState` of `nearDropped` with the names fixed is true under
+  the seven strategies (the fixture's guard).
 - Where two reads of one version have equal solved subscripts at the root
   and a third read makes an open pair with them, the compiler counts the
   first of the two and the rule each, so it may leave unprobed a join the
