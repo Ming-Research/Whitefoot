@@ -162,8 +162,8 @@ theorem find?_append_of_some {α : Type} {p : α → Bool} {a : α} :
 /-- A prelude declaration is the one a program's inventory finds. -/
 theorem Inventory.of_find?_prelude (own : List (String × Decl)) {n : String} {decl : Decl}
     (h : Prelude.decls.find? (fun x => x.1 == DeclId.prelude n) = some (DeclId.prelude n, decl)) :
-    (Inventory.of own).find? (.prelude n) = some decl :=
-  (congrArg (Option.map (·.2)) (find?_append_of_some _ _ (find?_append_of_some _ _ h))).trans rfl
+    (Inventory.of own).find? (.prelude n) = some decl := by
+  exact (congrArg (Option.map (·.2)) (find?_append_of_some _ _ (find?_append_of_some _ _ h))).trans rfl
 
 /-- A declaration identity no row of the property table names. -/
 theorem namedRow_none {d : DeclId} {cs : List CArg} (h : (namedRow d cs).isNone = true) :
