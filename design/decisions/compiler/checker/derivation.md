@@ -20,7 +20,7 @@ The new derivation first runs its own decision on the given literals connected t
 
 ### decision near-values-only-grow
 A join's choice is near through values that only grow along a branch, compared by name, in the draft's DER-1 step 4, its Lean model and the new derivation's search alike.
-- replaced: near through the items still open in the branch was on main in the draft and its model; the owner changed it, because a value stopped being near once its item was split or decided, so the outcome depended on the order (data: `research/investigations/spec-redesign/DER-1-ORDER.md`).
-- replaced: comparing a value by the theory step's solutions was on main in the model; the owner changed it, because a parameter numbered as an unnamed value made the outcome depend on the theory step's order (data: `research/investigations/spec-redesign/DER-1-ORDER.md`).
+- replaced: near through the items still open in the branch, in the draft and its model, was on main; the owner changed it, because a value stopped being near once its item was split or decided, so the outcome depended on the order (data: `research/investigations/spec-redesign/DER-1-ORDER.md`).
+- replaced: comparing a value by the theory step's solutions, in the model, was on main; the owner changed it, because a parameter numbered as an unnamed value made the outcome depend on the theory step's order (data: `research/investigations/spec-redesign/DER-1-ORDER.md`).
 - rejected: an agent proposed probing every undecided join in every round; the owner rejected it, because probes on join chains are inferred to grow 8 times per doubling, past the 5 allowed (data: `research/investigations/spec-redesign/DER-1-ORDER.md`).
 - rejected: an agent proposed counting every pair of reads; the owner rejected it, because a join whose inputs' facts name two reads held apart would be near whatever the obligation is about, and no measurement ran that rule (data: `research/investigations/spec-redesign/DER-1-ORDER.md`).
