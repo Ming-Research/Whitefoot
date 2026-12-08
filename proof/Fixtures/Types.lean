@@ -298,6 +298,11 @@ def window (w h : Int) : CValue := .construct (prog "Window") none ["width", "he
 #guard match evalConsts (Inventory.of []) [] [{ name := "f", ty := f64, value := .floatLit "6.022e23" 64 }] with
   | [(_, _, .float 64 0x44DFE154F457EA13)] => true
   | _ => false
+-- `16777217.0_f32`, 2^24 + 1, lies halfway between 2^24 and 2^24 + 2 and takes
+-- the even one, 2^24, 0x4B800000; ties away from zero would give 0x4B800001.
+#guard match evalConsts (Inventory.of []) [] [{ name := "f", ty := .float 32, value := .floatLit "16777217.0" 32 }] with
+  | [(_, _, .float 32 0x4B800000)] => true
+  | _ => false
 #guard match judgeConst2 (Inventory.of []) { items := [{ name := "f", ty := f64, value := .floatLit "1.5" 32 }] } with
   | .reject "CONST-2" .semantic "cvalue" (.constCondition (.noValue (.floatLit "1.5" 32) _)) _ => true
   | _ => false
