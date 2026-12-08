@@ -54,6 +54,19 @@ RangeDecided L7 proved rangeDecided
 FormalBindingRefines L7 proved formalBindingRefines
 OwedInstancesHold L7 open
 RoutedOwedOnlyOnVariant L7 proved routedOwedOnlyOnVariant
+ContradictoryHasNoArrival L8 proved contradictoryHasNoArrival
+UninhabitedBodyDerivesAll L8 open
+WriteKeepsCovered L8 open
+EntryCovered L8 open
+SourceFactsHold L8 open
+LocalInvariantHolds L8 open
+JoinKeepsCovered L8 open
+JoinBoundsHold L8 open
+HeaderCoversEveryIteration L8 open
+CallContinuationCovered L8 open
+ExitDerivedGivesReturn L8 open
+StepStaysCovered L8 open
+Call6RejectsContradictoryRoute L8 open
 StepRelHoldsWhereWritten L10 proved stepRelHoldsWhereWritten
 StepsHoldInEnteringState L10 open
 FoldKeepsMeaning L10 open
@@ -111,8 +124,8 @@ CallAliasing L4 open
 EffectCover L4 open
 
 # #798 DerivationProof/Solve.lean
-DerSolveEqsExact L9 open
-DerSolveExact L9 open
+DerSolveEqsExact L9 proved derSolveEqsExact
+DerSolveExact L9 proved derSolveExact
 
 # #799 DerivationProof/FM.lean
 DerFMDecidesRational L9 proved derFMDecidesRational
@@ -141,14 +154,14 @@ NonCompletingIteration L12 open
 AccumulationRecombines L12 proved accumulationRecombines
 AccumulationAnyTree L12 open
 MarkRecombines L12 proved markRecombines
-CertificateGivesDisjointness L12 open
+CertificateGivesDisjointness L12 proved certificateGivesDisjointness
 StartedStrandIsolated L12 open
 AtomicExclusive L12 open
 GuardHoldsAtEffect L12 open
 GuardChangesOnlyByWrites L12 open
 ReadOnlyNeverWrites L12 open
 FrozenNeverChanges L12 open
-NoLinearSelfHandle L12 open
+NoLinearSelfHandle L12 proved noLinearSelfHandle
 ChapterTwelveRaceFree L12 open
 Modules.ModuleVerdictReadsOnlyInterfaces L13 open
 Modules.Ch5JudgmentsReadNamedInterfaces L13 open
