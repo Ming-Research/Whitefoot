@@ -120,7 +120,8 @@ def genericConvOpen (bounds : List Bound) (ts td : Ty) (hasFact : Bool)
 written endpoint stands for: an integer at each integer type whose range holds
 it, and a float at the format of its width. -/
 def constAtOf (occ : Occurrence) : NumTy → Option Owned := fun s =>
-  match occ.consts[0]?.join, s with
+  let c : Option Owned := occ.consts[0]?.join
+  match c, s with
   | some (.int _ _ z), .int t => if t.mem z then some (t.val z) else none
   | some (.float w b), .float f => if f.width == w then some (f.val b) else none
   | _, _ => none

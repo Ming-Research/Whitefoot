@@ -519,6 +519,7 @@ theorem rel_at?_append : ∀ (v : Owned) (l₁ l₂ : Path),
         | none => simp
         | some w => exact rel_at?_append w l₁ l₂
     | int b s z => simp [Owned.at?]
+    | float w x => simp [Owned.at?]
     | unit => simp [Owned.at?]
     | handle o => simp [Owned.at?]
 
@@ -622,6 +623,7 @@ theorem rel_placeExists_of_get {s : Store} {p : Place} {v : Owned}
           rw [(rel_snoc_last q i).1, (rel_snoc_last q i).2]
           simp [hw', hlt]
       | int b s z => simp [Owned.at?] at hv2
+      | float w x => simp [Owned.at?] at hv2
       | unit => simp [Owned.at?] at hv2
       | handle o => simp [Owned.at?] at hv2
 
