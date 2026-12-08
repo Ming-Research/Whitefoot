@@ -559,6 +559,9 @@ fn at_close(facts: impl Fn(ValueId, ValueId, ValueId) -> Vec<Fact>, run: impl Fn
     assert!(ran);
 }
 
+/// The facts a case adds at `close`, over the values x, y and z.
+type FactsAtClose = dyn Fn(ValueId, ValueId, ValueId) -> Vec<Fact>;
+
 /// `x - y` over the values x and y.
 fn difference(x: ValueId, y: ValueId) -> Sum<ValueId> {
     let mut difference = Sum::term(x);
@@ -584,7 +587,7 @@ fn an_obligation_has_one_outcome_with_the_shortcut_on_and_off() {
     };
     let far = |x: ValueId, y: ValueId, _: ValueId| vec![Fact::Relation(at_most(&constant(5), &difference(x, y)))];
     let nothing = |_: ValueId, _: ValueId, _: ValueId| Vec::new();
-    let cases: [(&str, &dyn Fn(ValueId, ValueId, ValueId) -> Vec<Fact>, fn(&Outcome) -> bool); 3] = [
+    let cases: [(&str, &FactsAtClose, fn(&Outcome) -> bool); 3] = [
         ("either", &either, |outcome| *outcome == Outcome::Proved),
         ("far", &far, |outcome| *outcome == Outcome::Refuted),
         ("nothing", &nothing, |outcome| matches!(outcome, Outcome::Open { .. })),
