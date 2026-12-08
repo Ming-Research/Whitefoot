@@ -612,7 +612,7 @@ impl Sources<'_, '_, '_> {
                 let (thens_end, last) = self.chain(source, inner)?;
                 match (after.is_empty(), last) {
                     (true, Some(_)) => Ok(Some(bytes.to_vec())),
-                    (false, None) if thens_end => {
+                    (false, None) => {
                         let mut text = bytes.to_vec();
                         text.extend_from_slice(b" else ");
                         text.extend(self.braced(source, after)?);
@@ -789,6 +789,7 @@ impl Sources<'_, '_, '_> {
                 }
                 for candidate in self.nodes_under(source, signature)? {
                     if self.production(source, candidate)? == Production::Effect
+                        && self.function_of(source, candidate)? == signature
                         && self.bytes(source, candidate)? == spelling.as_slice()
                     {
                         edits.push((source, self.entry_edit(source, candidate)?));
