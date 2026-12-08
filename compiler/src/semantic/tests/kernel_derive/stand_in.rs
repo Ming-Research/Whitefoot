@@ -1,6 +1,7 @@
 //! A stand-in, for the compiler's tests alone, for the fact sources the
-//! derivation's probes need. #471's fact sources and #474's local invariant
-//! facts replace it, and it is deleted when they merge.
+//! derivation's probes need. The fact sources, once #796 answers them by
+//! the one derivation, and #474's local invariant facts replace it, and it
+//! is deleted when both have merged.
 //!
 //! It walks one function in program order and gives four kinds of fact:
 //! each requirement of the function at its entry, over the parameters'
@@ -9,13 +10,15 @@
 //! whose domain the derivation proves at the point before it, its result as
 //! the sum or difference of its operands; and after each local invariant
 //! the derivation proves at its point, its relation. Nothing else is a fact.
+//! Each obligation is judged with the shortcut on or off, as the walk is
+//! asked.
 
 use crate::ir::{
     IrAnalysisInstruction, IrFunction, IrInstruction, IrIntegerOperation, IrOperation, IrProof, IrTerminator, IrValueId,
 };
 use crate::semantic::kernel::derive::problem::integer_range;
 use crate::semantic::kernel::derive::search::Work;
-use crate::semantic::kernel::derive::{Outcome, add, judge};
+use crate::semantic::kernel::derive::{Outcome, Shortcuts, add, judge_with};
 use crate::semantic::kernel::relation::recording::{FormationRecord, Site};
 use crate::semantic::kernel::relation::{Exact, Relation, Sum, Written, compare};
 use crate::semantic::kernel::state::facts::Fact;
@@ -36,12 +39,14 @@ pub(super) struct Walked {
 }
 
 /// Walks `form`, the analysis phase of `function`, adding the stand-in's
-/// facts in program order and judging each local invariant at its point.
+/// facts in program order and judging each local invariant at its point,
+/// with the shortcut as `shortcuts` says.
 pub(super) fn walk(
     form: &IrFunction,
     function: &CheckedFunction,
     records: &[FormationRecord],
     state: &mut State<'_>,
+    shortcuts: Shortcuts,
 ) -> Walked {
     let mut blocks = (0..form.blocks.len())
         .map(block_id)
@@ -92,7 +97,7 @@ pub(super) fn walk(
                         relation(&sum, Written::LessEqual, &Sum::constant(high.exact())),
                         relation(&sum, Written::GreaterEqual, &Sum::constant(low.exact())),
                     ]);
-                    let judgment = judge(state, point, &domain).expect("judged");
+                    let judgment = judge_with(state, point, &domain, shortcuts).expect("judged");
                     walked.work = add(walked.work, judgment.work);
                     if judgment.outcome == Outcome::Proved {
                         let fact = relation(&Sum::term(result), Written::Equal, &sum);
@@ -101,7 +106,7 @@ pub(super) fn walk(
                 }
                 IrInstruction::Analysis(IrAnalysisInstruction::Proof(IrProof::SourceProof(proof))) => {
                     let goal = over_values(state, point, formed(records, Site::LocalInvariant, &proof.node_path));
-                    let judgment = judge(state, point, &goal).expect("judged");
+                    let judgment = judge_with(state, point, &goal, shortcuts).expect("judged");
                     walked.work = add(walked.work, judgment.work);
                     if judgment.outcome == Outcome::Proved {
                         state.add(after, Fact::Relation(goal));

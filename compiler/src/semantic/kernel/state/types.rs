@@ -140,10 +140,17 @@ impl Types<'_> {
                 }
                 Named::Value(CheckedType::Integer(IntegerType::U64))
             }
+            // [REL-1] a variant's number, read as an integer.
+            (Named::Value(_), Step::Tag) => Named::Value(CheckedType::Integer(IntegerType::U32)),
             (Named::Value(_), Step::All)
             | (
                 Named::Run(_),
-                Step::Field(_) | Step::Payload { .. } | Step::Deref | Step::All | Step::Key(_),
+                Step::Field(_)
+                | Step::Payload { .. }
+                | Step::Deref
+                | Step::All
+                | Step::Key(_)
+                | Step::Tag,
             ) => {
                 return Err(none());
             }

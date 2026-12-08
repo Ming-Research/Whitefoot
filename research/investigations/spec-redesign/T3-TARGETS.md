@@ -94,7 +94,9 @@ Each line is a ledger line; the block named moves it into `ledger/t3.jsonl`. The
 `research/investigations/spec-redesign/T3-READY-LINES.jsonl`, one per line in the ledger's own form, sorted by case.
 `cat T3-READY-LINES.jsonl >> tests/conformance/next/ledger/t3.jsonl` moves all of them; a block moves the lines it
 reaches. Their sources are in `tests/conformance/next/cases/` (the cases new to the redesigned language) or in
-`tests/conformance/cases/` (the cases of the manifest).
+`tests/conformance/cases/` (the cases of the manifest). A line reached by C4 fact sources is reached once #796 answers
+those sources (C4, #471) by the one derivation (C3, #470), and #796 moves it: C2, C3 and C4 are on main without that,
+and the draft front end reaches none of these lines.
 
 ### 4.1 Cases of the manifest (59)
 
@@ -345,6 +347,10 @@ answer is not in this branch's record, so this item follows the recommendation. 
 an empty `replaced_by` and the class `capability-retired`: each source writes `requires held(...)`, which chapter 10's
 `requires_clause` does not derive, and the first rule HOLD-1 retires whole. If the owner's answer differs from the
 recommendation, only those 19 rows change, and the four rows here with them.
+
+#490 wrote its 19 rows in that form (the owner chose it in that work's question retired-syntax-ledger), and its merge
+of this item adds them to `t3.jsonl` beside the four rows here, which it had also written and drops in favour of this
+item's: the file then has 498 entries, and the 12 `hold-*` rejects are no longer owed.
 
 ## 9. The retired step spellings: a finding of this item
 
