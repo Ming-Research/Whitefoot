@@ -564,26 +564,72 @@ the bound over `n` is not below that greatest value, so none is recorded.
 suprema 7 and 3 with `n`'s range, below the ranges' greatest value, so the
 join records `x - n <= 7` with no condition, and at an arrival that took the
 other branch of the earlier join `n` has no content and the bound has no
-truth value. On the model as it stands, `JoinBoundsHold` and
-`JoinKeepsCovered` do not hold at that instance, and pieces 6 and 7 cannot
-prove them as stated. The two ways out are the model's valuation giving a
-value with no content at an arrival a value of its type, as STATE-1's
-valuation of the symbolic values may and as DER-1's unconditional ranges
-need of part L9's soundness proof, or a rule that keeps such a value's range
-out of the supremum. It is open: item 510 reported it to its plan's writer,
-and the choice is to be recorded here.
+truth value. On the model as it stood on commit 5de014da6, `JoinBoundsHold`
+and `JoinKeepsCovered` did not hold at that instance.
 
-The other correction tried on paper, a valuation that gives every value a
-content in its type's range, was first set aside because a value of an input
-not taken may have a content, a literal for one, and nothing in a state said
-that content is a value of the node's type. `NewNodesTaken` now gives that
-of every node an arrival's path made, but not of a node only another branch
-made.
+Three more instances were built on that commit (run 48135795218), each
+asserting what the model then gave:
 
-DER-1's problem takes the range of each value's type beside the facts. That
-adds nothing false where each type's range has a value and every value has
-one in its range; it belongs to the proof that part L9's derivation is
-sound for `Models`, which is not part L8's.
+- **`ArmOverUntaken`.** The bound over `n` needs no state form. No fact of
+  the fork with no condition names `n` and no root is written before the
+  join, and one input branches on `x < n`: the comparison is an arm form
+  over values the fork has, each input has the supremum 3 with `n`'s range,
+  and the join records `x - n <= 3` with no condition. The new checker's
+  join does the same: its arm forms are over the values the fork's facts
+  name, a fact under a join's condition among them
+  (`compiler/src/semantic/kernel/derive/join.rs`, `at_fork`).
+- **`ConditionalFact`.** The model's join took a state form from every fact
+  of the fork, whatever its condition. The fork holds `x < y` under an
+  input of an earlier join; the join's first input sets `x` no higher and
+  `y` no lower, so the form's margin is 0 and the join records `x < y` of
+  the joined values with no condition, and carries it. At an arrival that
+  took the earlier join's other input every value the bound names has a
+  content and the bound is false, whatever a valuation gives a value with no
+  content. The new checker's join takes no form from such a fact (`stated`
+  gives none for `Fact::Guarded`). STATE-4's sentence says "each fact of the
+  state at the fork" and does not say that the fact has no condition.
+- **`UnheldRoot`.** `valuesFor` gives each read it makes its type's facts
+  with no condition. A consumed root holds no value, so the state covers
+  the arrival and, after `valuesFor` reads the root's name, the read's type
+  fact has no truth value.
+
+The choice for a value with no content at an arrival: the valuation gives
+every value a value in its type's range. STATE-1 asks for a valuation of the
+symbolic values consistent with the arrival's activation and the edges it
+took, which leaves free a value whose definition gives it nothing there;
+STATE-2's type row and DER-1's problem take each value's range with no
+condition, and so does STATE-4's supremum, so a bound computed with a
+value's range holds for every value in that range. The model does this in
+two places, neither of which changes a content an arrival's own path
+computes:
+
+- a value's definition gives it a content only where that content lies in
+  the range of the value's type (`evalNode`), so every content a frame binds
+  is in its range, whatever the valuation gives a value of its own on a
+  branch not taken;
+- a value with no content, of a type with a range or variants, is read in
+  the frame of the state's values as the least value of its range, or as
+  holding its first variant (`frameEntry`).
+
+With `StateLaws.range_ordered` (a range's least value is at most its
+greatest, part L3) every type fact of every value then holds in the frame,
+which is what DER-1's unconditional ranges ask of the proof that part L9's
+derivation is sound for `Models`. No statement gains a premise and no
+valuation changes at a join. The other form weighed, in which every content
+is a value of its type by the transfers' formation, needs the setting to
+give each row's result type, a law for each row, measure and written part,
+and a statement that the transfers keep every node typed, versions of
+branches not taken and header versions among them; and a valuation chosen
+at each join needs a conjunct of `CoversUnder` that every piece keeps. A
+rule that keeps a value's range out of the supremum would reverse the
+owner's answer on a join's reach and leave DER-1's and DER-3's ranges as
+they are.
+
+A join's state forms come from the fork's facts with no condition, as the
+new checker's do. A clause's transfer (`localInvariant`, `header`) is given
+that each name the clause reads has a root that holds a value at the
+arrival, which the ownership rules give (a consumed place is read nowhere,
+OWN-17).
 
 ## The table of conjuncts
 
