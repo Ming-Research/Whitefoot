@@ -1,4 +1,5 @@
 import Whitefoot.Effects
+import Whitefoot.Forward
 import Whitefoot.RelLink
 import Whitefoot.Step
 
@@ -11,6 +12,8 @@ call site, never the callee's definition. Whether two compared places are
 disjoint is OWN-7's judgment (`judge`), which part L4 defines, asked through
 `OverlapAt`; at a node of a function its answer to whether two places with
 different roots are apart is the function's row and contract (`rowApart`).
+The forwarding construct's reading of its operand and its dispatch are in
+`Forward.lean`, which part L2's rows share.
 -/
 
 namespace Kernel
@@ -314,49 +317,6 @@ def err3Check [DecidableEq T] [TypeSys T] (self : Boundary T K) (mode : PassMode
        | none => false)
     | _, _, _ => false
   if ok then none else some ⟨operand, self.results⟩
-
-/-- Why a step of the forwarding construct is not defined: its operand is no
-value of the success-or-failure enum, which ERR-3's judgment excludes. -/
-def whyForwarded : String := "a forwarded operand that is no success-or-failure value"
-
-/-- How the forwarding construct reads its operand's owned value, given the
-success-or-failure enum's success variant `okTag` and failure variant
-`errTag`: a success with its payload, or a failure, kept whole to be
-returned. A value of neither variant is excluded by ERR-3's judgment. Part
-L2's construct rows take this reading as their parameter `Params.outcome`.
-`Fixtures/Provisional.lean` gives it the prelude's tags until parts L3 and
-L13 resolve the enum. -/
-def forwardOutcome (okTag errTag : Nat) : Owned → Except String (Bool × Owned)
-  | .agg h t (.full x .nil) =>
-    if t = okTag then .ok (true, x)
-    else if t = errTag then .ok (false, .agg h t (.full x .nil))
-    else .error whyForwarded
-  | _ => .error whyForwarded
-
--- spec ERR-3 c6863e18232d8dbd
--- spec ERR-3 3bef8647628a6787
--- spec ERR-3 5a65ef68c252b0be
-/-- What the forwarding construct does with its operand's value, read by
-`forwardOutcome`: on success the payload is written to the binding `dest` and
-control goes on at `next`; on failure the function returns the failure, an
-ordinary return and so an exit of the function, where its postconditions are
-owed as at every exit [REL-6]. The derived context record the checked
-program attaches to that edge, the function and the node path, is written at
-no site and is no part of the external history, so the model's return does
-not carry it: it is a reading of the sentence. Forwarding is no exception
-construct: it is an ordinary dispatch and an ordinary return. -/
-def propagateCont {P : Type} (okTag errTag : Nat) (dest : Place) (next : P) : Held → Row P
-  | .owned v =>
-    match forwardOutcome okTag errTag v with
-    | .ok (true, x) => .write dest (.owned x) (.finish (.goto next))
-    | .ok (false, failure) => .finish (.ret [.owned failure])
-    | .error why => .outside why
-  | _ => .outside whyForwarded
-
-/-- The forwarding construct's row: the operand, evaluated once, is consumed,
-and its variant dispatched (`propagateCont`). -/
-def propagateRow {P : Type} (okTag errTag : Nat) (operand dest : Place) (next : P) : Row P :=
-  .consume operand (propagateCont okTag errTag dest next)
 
 -- spec EFF-3 38210c689a08019b
 -- spec EFF-3 602dc1a382a60d3d

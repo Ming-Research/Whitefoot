@@ -57,6 +57,18 @@ variable {C P : Type}
 its caller's destinations [FN-1]. -/
 def whyResults : String := "a return whose results are not one for each destination"
 
+/-- Why a step at a body's normal exit is not defined: the function would
+complete with no written return, which FN-11 excludes. -/
+def whyNormalExit : String := "arrival at a body's normal exit"
+
+/-- Why a match's step is not defined: no arm selects the scrutinee's value,
+which ERR-2 excludes. -/
+def whyNoArm : String := "no arm of a match selects the value"
+
+/-- Why a step of the forwarding construct is not defined: its operand is no
+value of the success-or-failure enum, which ERR-3's judgment excludes. -/
+def whyForwarded : String := "a forwarded operand that is no success-or-failure value"
+
 /-- Why a self-tail transfer's end of the replaced activation is not defined:
 a binding of it still holds a value whose release does work [FN-10]. -/
 def whyTailRelease : String := "a tail transfer leaves a value whose release does work"

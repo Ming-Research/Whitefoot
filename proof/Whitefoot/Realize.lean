@@ -54,15 +54,10 @@ def Realization.placesAt [DecidableEq T] (r : Realization T P) (m : Machine P) (
     (i : Nat) (a : SPath) : List Place :=
   (r.states fn i).places (r.val m fr) m.store fr.act a
 
-/-- Why a step at a body's normal exit is not defined: the function would
-complete with no written return, which FN-11 excludes. -/
-def whyNormalExit : String := "arrival at a body's normal exit"
-
-/-- Why a match's step is not defined: no arm selects the scrutinee's value,
-which ERR-2 excludes. -/
-def whyNoArm : String := "no arm of a match selects the value"
-
-/-- The reasons a step is not defined that chapter 9's judgments exclude. -/
+/-- The reasons a step is not defined that chapter 9's judgments exclude,
+each defined once beside the machine's other reasons (`Interpreter.lean`) and
+spelled nowhere else, so that part L2's rows and this realization name the
+same reason. -/
 def l6Reasons : List String :=
   [whyResults, whyNormalExit, whyNoArm, whyForwarded]
 
@@ -106,11 +101,12 @@ def armSelects (variant : Option String) (int : Option Int) (arms : List (List L
 
 /-- The controls a node kind of its own owns: a call, a start, a host call
 and the end of the execution by a host call, which a call node owns; a
-return, which a return node and the forwarding construct own; and a
-self-tail transfer, which a tail node owns. `NodeRealized` admits each only
-at a node of its kind, so the call nodes of the bodies a call reaches bound
-every call, start and host call it makes, and a return or a transfer stands
-only where FN-1, ERR-3 or FN-10 judges it. -/
+return, which a return node, the forwarding construct's failure continuation
+and the return sink own; and a self-tail transfer, which a tail node owns.
+`NodeRealized` admits each only at a node of its kind, so the call nodes of
+the bodies a call reaches bound every call, start and host call it makes,
+and a return or a transfer stands only where FN-1, ERR-3 or FN-10 judges
+it. -/
 def ownedByNoKind : Control P → Prop
   | .call .. => False
   | .start .. => False
@@ -119,6 +115,63 @@ def ownedByNoKind : Control P → Prop
   | .ret .. => False
   | .tail .. => False
   | _ => True
+
+/-- An evaluation that reaches its continuation `k`: every way the row goes,
+whatever values its reads give, either reaches `k a` for a value `a` that
+satisfies `ok`, or is not defined for a reason `out` admits. On the way it
+reads, consumes, writes and claims; it has no case for a control, so it ends
+in no control of its own. -/
+inductive ReachesWith {α : Type} (ok : α → Prop) (k : α → Row P) (out : String → Prop) : Row P → Prop where
+  | here (a : α) : ok a → ReachesWith ok k out (k a)
+  | read (p : Place) (j : Held → Row P) :
+      (∀ h, ReachesWith ok k out (j h)) → ReachesWith ok k out (.read p j)
+  | consume (p : Place) (j : Held → Row P) :
+      (∀ h, ReachesWith ok k out (j h)) → ReachesWith ok k out (.consume p j)
+  | write (p : Place) (v : Held) (n : Row P) : ReachesWith ok k out n → ReachesWith ok k out (.write p v n)
+  | claim (p : Place) (u : Held → Option Held) (j : Held → Row P) :
+      (∀ h, ReachesWith ok k out (j h)) → ReachesWith ok k out (.claim p u j)
+  | outside (why : String) : out why → ReachesWith ok k out (.outside why)
+
+/-- The evaluation of an operand, a scrutinee or a returned expression, as a
+row built around whatever continuation it is given: for every continuation
+`k` it reaches `k` with a value `ok` admits, or is not defined for a reason
+chapter 9's judgments do not exclude. Because it is said of every
+continuation, an evaluation whose row ends in a control of its own meets it
+for none. It fixes no first access: a literal, a read, a consumption, a
+referent or subscript step, an operator row over its operands and the
+consumption of a call's result each meet it. -/
+def Evaluates {α : Type} (ok : α → Prop) (ev : (α → Row P) → Row P) : Prop :=
+  ∀ k, ReachesWith ok k (fun why => ¬ L6Stuck why) (ev k)
+
+/-- A row that writes the values `rs` to the places `qs`, one each in order,
+and then ends in `ctl`. -/
+def WritesThen : List Place → List Held → Row P → Control P → Prop
+  | [], [], row, ctl => row = .finish ctl
+  | q :: qs, h :: hs, row, ctl => ∃ n, row = .write q h n ∧ WritesThen qs hs n ctl
+  | _, _, _, _ => False
+
+/-- A row that consumes the places `qs` in order and returns the values
+`got` followed by those it consumed, in order. -/
+def ConsumesToReturn : List Place → List Held → Row P → Prop
+  | [], got, row => row = .finish (.ret got)
+  | q :: qs, got, row => ∃ j : Held → Row P, row = .consume q j ∧ ∀ h, ConsumesToReturn qs (got ++ [h]) (j h)
+
+/-- A return continuation of function `f` for activation `act` [FN-1, ERR-3,
+STOR-3]: given one value for each declared result, it returns them at once,
+or, where bindings in scope owe releases, it writes them to places of their
+own, leaves the scopes with those releases queued and goes on at a point the
+layout places at the body's return sink, whose row consumes those places in
+order and returns what it consumed. No release of the scope exit is of a
+place that overlaps a result's, and no result's root leaves scope there, so
+the releases run before the return and leave the results alone. -/
+def ReturnsWith [Code C P] (c : C) (r : Realization T P) (f : Fn T K) (b : BodyView T) (act : ActId)
+    (ret : List Held → Row P) : Prop :=
+  ∀ rs : List Held, rs.length = f.boundary.results.length →
+    ret rs = .finish (.ret rs) ∨
+    ∃ (qs : List Place) (ends : List Root) (rel : List (Place × (Owned → List ObjId))) (sink : P),
+      WritesThen qs rs (ret rs) (.scopeExit ends rel sink) ∧
+      (∀ x ∈ rel, ∀ q ∈ qs, x.1.overlaps q = false) ∧ (∀ q ∈ qs, q.root ∉ ends) ∧
+      r.site sink = some (f.name, b.returnSink) ∧ ConsumesToReturn qs [] (Code.rowAt c sink act)
 
 /-- How a call node of `callee`, a function a host module declares, ends: a
 host call of it, waiting as its boundary says; or, only when its boundary
@@ -142,20 +195,33 @@ def sourceCallEnds (r : Realization T P) (callee : Fn T K) (site : CallSite) (ct
      (site.starts = true ∧ ∃ (dest : Option Place) (next : P), ctl = .start e args dest next))
 
 /-- What the row at node `i` of function `f`'s body does, for an activation
-`act`: at a call, what `hostCallEnds` or `sourceCallEnds` says for its
-callee; at a return, a return of one value for each declared result; at a
-marked self-tail call, a transfer to the function's own entry; at the
-forwarding construct, `propagateRow`; at a match, a step to an arm that
-ends in no control another node kind owns, not defined only at a value no
-arm selects or for a reason other parts' judgments exclude; and at the
+`act`. At a call, what `hostCallEnds` or `sourceCallEnds` says for its
+callee. At a return, an evaluation of the returned values (`Evaluates`), one
+for each declared result, handed to a return continuation (`ReturnsWith`).
+At the forwarding construct, an evaluation of its operand handed to the
+construct's one dispatch (`propagateCont`) over `forwardOutcome` with the
+enum's tags, whose success continuation writes the payload to a binding and
+goes on in a row that ends in no control another node kind owns, and whose
+failure continuation returns the failure through a return continuation. At
+the body's return sink, the consumption of the places a return continuation
+wrote, one for each declared result, and their return. At a match, an
+evaluation of its scrutinee handed to a selection that is not defined at a
+value no arm selects, and otherwise steps to an arm in no control another
+node kind owns, not defined only for reasons other parts' judgments exclude.
+At a marked self-tail call, a transfer to the function's own entry. At the
 body's normal exit, no defined step. Every other row ends in no control
-another node kind owns (`ownedByNoKind`) and is not defined only for
-reasons other parts' judgments exclude. -/
+another node kind owns (`ownedByNoKind`) and is not defined only for reasons
+other parts' judgments exclude. No case fixes the first access of an
+operand, a scrutinee or a returned expression: any evaluation `Evaluates`
+admits is taken. A forwarding function has one declared result [ERR-3], so
+its failure is a list of the declared length. -/
 def NodeRealized [Code C P] (c : C) (prog : Prog T K) (r : Realization T P) (f : Fn T K) (b : BodyView T)
     (pt : P) (act : ActId) (i : Nat) : Prop :=
   let row := Code.rowAt c pt act
   let notL6 := fun (why : String) => ¬ L6Stuck why
   if i = b.normalExit then row = .outside whyNormalExit
+  else if i = b.returnSink then
+    ∃ qs : List Place, qs.length = f.boundary.results.length ∧ ConsumesToReturn qs [] row
   else
     match b.node i with
     | .call site _ =>
@@ -165,17 +231,23 @@ def NodeRealized [Code C P] (c : C) (prog : Prog T K) (r : Realization T P) (f :
          else RowEnds (sourceCallEnds r callee site) notL6 row
        | none => False)
     | .ret _ =>
-      RowEnds (fun ctl => ∃ rs : List Held, ctl = .ret rs ∧ rs.length = f.boundary.results.length) notL6 row
+      ∃ (ev : (List Held → Row P) → Row P) (ret : List Held → Row P), row = ev ret ∧
+        Evaluates (fun rs => rs.length = f.boundary.results.length) ev ∧ ReturnsWith c r f b act ret
     | .tail _ _ =>
       RowEnds (fun ctl => ∃ (e : P) (args : List (String × Held)) (rel : List (Place × (Owned → List ObjId))),
           ctl = .tail e args rel ∧ r.entry f.name = some e) notL6 row
     | .propagate _ _ =>
-      ∃ (operand dest : Place) (next : P), row = propagateRow r.okTag r.errTag operand dest next
+      ∃ (ev : (Held → Row P) → Row P) (onOk : Owned → Row P) (onErr : Held → Row P),
+        row = ev (propagateCont (forwardOutcome r.okTag r.errTag) onOk onErr) ∧
+        Evaluates (fun _ => True) ev ∧
+        (∃ (dest : Place) (rest : Row P), (∀ x, onOk x = .write dest (.owned x) rest) ∧
+          RowEnds ownedByNoKind notL6 rest) ∧
+        ∃ ret : List Held → Row P, (∀ h, onErr h = ret [h]) ∧ ReturnsWith c r f b act ret
     | .matchOn t arms hasElse =>
-      (∃ (p : Place) (k : Held → Row P), row = .read p k ∧
-        ∀ v : Owned, k (.owned v) = .outside whyNoArm →
+      ∃ (ev : (Held → Row P) → Row P) (sel : Held → Row P), row = ev sel ∧ Evaluates (fun _ => True) ev ∧
+        (∀ v : Owned, sel (.owned v) = .outside whyNoArm →
           armSelects (r.variantOf t v) v.intValue arms hasElse = false) ∧
-      RowEnds ownedByNoKind (fun why => why = whyNoArm ∨ ¬ L6Stuck why) row
+        ∀ h, RowEnds ownedByNoKind (fun why => why = whyNoArm ∨ ¬ L6Stuck why) (sel h)
     | .other => RowEnds ownedByNoKind notL6 row
 
 /-- Where a call's results go [FN-1, OP-12, WAIT-3]: at a node that
@@ -244,9 +316,10 @@ ordinary function here as in every other judgment, and a waiting call
 executes as an ordinary call in its caller's context unless it is started
 [WAIT-3]. Part L4's `RealizesProgram` states the same of chapter 7's
 constructs over chapter 7's view of a body (its `Program`, by function index
-and `nodeOf`); neither relation can be a conjunct of the other until part L2
-gives the one resolved program both views are read from, with the map
-between their nodes. The places and the valuation are part L4's already. -/
+and `nodeOf`); neither relation can be a conjunct of the other until both
+views are read from one resolved program, with the map between their nodes,
+which the model's reading of a body off part L2's derivation tree gives
+(#762). The places and the valuation are part L4's already. -/
 def RealizesCalls [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P) :
     Prop :=
   (∀ (pt : P) (act : ActId) (fn : String) (i : Nat) (f : Fn T K) (b : BodyView T),
@@ -340,7 +413,10 @@ structural graph. The code's entry is the entry point of a function of the
 program with a body; each such function's entry point is at its body's
 entry; every point a row at a node's point goes on at is at one of that
 node's successors in the same function; and every member entry of an
-overlapped run is at a node of a function of the program. With
+overlapped run is at a node of a function of the program. A return
+continuation that queues releases goes on at a point placed at the body's
+return sink (`ReturnsWith`), so the return sink is a successor of a return
+node and of the forwarding node, the construct table's failure edge. With
 `SuppliedCodeConfined`, every frame an execution reaches is at a point the
 layout places or at a point of a supplied definition. -/
 def ControlCellsStructural [Code C P] (c : C) (prog : Prog T K) (r : Realization T P) : Prop :=
@@ -377,29 +453,29 @@ def SuppliedCodeConfined [Code C P] (c : C) (prog : Prog T K) (r : Realization T
           ∃ rs : List Held, ctl = .ret rs ∧ rs.length = f.boundary.results.length)
         (fun why => ¬ L6Stuck why) (Code.rowAt c pt act)
 
-/-- The type of the value a node's row reads first: a match's scrutinee or a
-forwarded operand. -/
+/-- The type of the value a node's evaluation gives its dispatch: a match's
+scrutinee or a forwarded operand. -/
 def operandType : NodeView T → Option T
   | .matchOn t _ _ => some t
   | .propagate _ t => some t
   | _ => none
 
-/-- The place a row reads or consumes first. -/
-def Row.firstPlace : Row P → Option Place
-  | .read p _ => some p
-  | .consume p _ => some p
-  | _ => none
-
-/-- Owed by part L3 [TYPE rules]: in every execution, the value a match or
-the forwarding construct reads is a value of its operand's type. -/
+/-- Owed by part L3 [TYPE rules]: in every execution, the value the
+evaluation at a match or at the forwarding construct gives its dispatch is a
+value of its operand's type. The value is read off the evaluation the node's
+row is (`NodeRealized`), run in the frame's store with a continuation that
+returns what it is given, which no evaluation returns by itself
+(`Evaluates`); so it is the dispatched value whatever the evaluation's first
+access. -/
 def ValuesWellTyped [TypeSys T] [Code C P] (c : C) (prog : Prog T K) (r : Realization T P)
     (env : Env) : Prop :=
   ∀ (m : Machine P) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K) (b : BodyView T)
-    (t : T) (p : Place) (v : Owned),
+    (t : T) (ev : (Held → Row P) → Row P) (k : Held → Row P) (s : Store) (evs : List RowEvent) (h : Held),
     Reaches c env (Machine.start c) m → st ∈ m.strands → st.frames.head? = some fr →
     r.site fr.point = some (fn, i) → prog.fn? fn = some f → f.body = some b →
-    operandType (b.node i) = some t → (Code.rowAt c fr.point fr.act).firstPlace = some p →
-    m.store.get? p = some (.owned v) → TypeSys.values t v
+    operandType (b.node i) = some t → Code.rowAt c fr.point fr.act = ev k → Evaluates (fun _ => True) ev →
+    execRow st.reach (ev fun x => .finish (.ret [x])) m.store [] = .ok s evs (.ret [h]) →
+    ∃ v, h = .owned v ∧ TypeSys.values t v
 
 /-- Owed by part L3 [TYPE rules, PRE-1]: a value of an integer type decodes
 to an integer in its range, a value of an enum type is one of its variants,
@@ -451,9 +527,9 @@ node's whole answer is the state's with the function's row and contract
 answering whether two different roots are apart
 (`(r.states fn i).withRow`, `rowApart`), which is true by this premise
 together with part L6's `RowApartSound`. The two views of one body
-(`BodyView` here, L4's `Body`) are read from one resolved program when part
-L2 gives it, with the map between their nodes, and this follows from
-`OverlapSound` then. -/
+(`BodyView` here, L4's `Body`) are read from one resolved program once the
+model reads a body off part L2's derivation tree (#762), with the map between
+their nodes, and this follows from `OverlapSound` then. -/
 def ResolvedOverlapSound [DecidableEq T] [Code C P] (c : C) (env : Env) (r : Realization T P) : Prop :=
   ∀ (m : Machine P) (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (a b : SPath),
     RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → (r.states fn i).disjoint a b = true →
@@ -465,8 +541,8 @@ access of the row a running frame at a node of a function's body executes
 (`RowEvent.accesses` of `execRow`), at a place of another activation
 (`OutsideActivation`), lies under a machine place of a path the body
 exhibits (`exhibited`) at the step, a write under a written path. Part L4's
-`EffectCover` gives the write half once part L2 gives one resolved program
-that both views are read from, with the map between their nodes; no
+`EffectCover` gives the write half once both views are read from one
+resolved program (#762), with the map between their nodes; no
 statement of part L4 gives the read half. A control's writes are in neither
 half: the host's are `HostCallWithinRow`'s, and a return's write into an
 update's target is `CallRowComposes`'s. -/
@@ -517,7 +593,7 @@ callee's row writes. It is not a judgment of part L6: CONST-2 owns the
 rejection ("no declared row may write a path rooted at one", rejected at the
 argument that writes a const item), and part L3's judgment of it takes the
 const items an argument writes as its input (`ConstProgram.writes`), which
-part L2 fills from these call nodes. -/
+the model's reading of a body (#762) fills from these call nodes. -/
 def constArgsUnwritten (prog : Prog T K) : Bool :=
   prog.all fun f =>
     match f.body with

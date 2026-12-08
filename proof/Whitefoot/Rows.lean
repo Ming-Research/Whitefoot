@@ -1,4 +1,5 @@
 import Whitefoot.Constructs
+import Whitefoot.Forward
 import Whitefoot.Interpreter
 import Whitefoot.Interface.Deref
 import Whitefoot.Float
@@ -160,7 +161,8 @@ structure Params where
   step : Source → FieldStep → Option Nat
   /-- Part L6, `propagate` [ERR-3]: whether an operand's value is a success,
   and its payload on success or the failure to return; part L6's
-  `forwardOutcome` with the enum's two tags. -/
+  `forwardOutcome` with the enum's two tags, on which the forwarding row
+  dispatches by part L6's `propagateCont`. -/
   outcome : Source → Owned → Except String (Bool × Owned)
 
 /-- What a transfer passes on its way to the point it reaches, neither of
@@ -757,7 +759,7 @@ and what the walk to it passes [STOR-3, GRAM-13]. -/
 def edge {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params) (memo : Memo) (f : SourceFn) (act : ActId)
     (fromPos : SPos) (fromPhase : Nat) (target : Option Arrival) : Row Q :=
   match target with
-  | none => .outside "a function body falls through"
+  | none => .outside whyNormalExit
   | some ((q, ph), passed) =>
     let there := memo.pointScope f q ph
     let gone := (memo.pointScope f fromPos fromPhase).filter fun b => !there.contains b
@@ -791,7 +793,7 @@ def selectArm (prm : Params) (src : Source) (arms : List Tree) (v : Owned) : Exc
   | none =>
     match headed.find? (fun (_, a) => (firstLeaf? a.kids).map (·.text) == some "else") with
     | some (i, _) => .ok i
-    | none => .error "no arm selects the scrutinee's value"
+    | none => .error whyNoArm
 
 -- spec TABLE.construct efd0262c18734a43
 -- spec TABLE.construct a352fcfec15a8da6
@@ -839,7 +841,7 @@ def sourceRowWith {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params
   | none => .outside s!"no function {pt.fn}"
   | some f =>
     match memo.info f pt.pos with
-    | none => .outside "a function body falls through"
+    | none => .outside whyNormalExit
     | some info =>
       let s := info.stmt
       let scope := info.scope
@@ -857,7 +859,7 @@ def sourceRowWith {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params
           | some r =>
             let (e, passed) := entryWith g
             .finish (.call (mk e passed) args dest.toList r)
-          | none => .outside "a function body falls through"
+          | none => .outside whyNormalExit
       -- Evaluate an expression, entering a function through phase 1.
       let evalThen : Tree → (Held → Row Q) → Row Q := fun e k =>
         match callOf prm src e with
@@ -959,14 +961,8 @@ def sourceRowWith {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params
               | none => withExpr prm src act scope fuel e fun h => .write place h (jump next)
             | none => .outside "a binding with no expression"
           | none, some rhs =>
-            let settle : Held → Row Q := fun h =>
-              match h with
-              | .owned v =>
-                match prm.outcome src v with
-                | .ok (true, payload) => .write place (.owned payload) (jump next)
-                | .ok (false, failure) => returnWith (.owned failure)
-                | .error why => .outside why
-              | _ => .outside "a propagated reference"
+            let settle : Held → Row Q :=
+              propagateCont (prm.outcome src) (fun x => .write place (.owned x) (jump next)) returnWith
             if ph == 0 then
               match expr? rhs with
               | some e => evalThen e settle

@@ -206,23 +206,24 @@ def MatchSelectsExactlyOne : Prop :=
     TypeValuesExact r → err2Check t arms hasElse = none → TypeSys.values t v →
     armsSelecting (r.variantOf t v) v.intValue arms hasElse = 1
 
-/-- ERR-3: the forwarding construct consumes its operand once and dispatches
-its variant: on success it writes the payload to its binding and goes on, on
-failure it returns the failure, unchanged. -/
+/-- ERR-3: the forwarding construct dispatches its operand's variant. Read by
+`forwardOutcome` with the enum's two tags, a success goes on by the success
+continuation with its payload, which writes the binding and goes on, and a
+failure by the failure continuation with the failure unchanged, which
+returns it. It is said of `propagateCont`, the one dispatch both part L2's
+rows and the forwarding node's row run (`NodeRealized`), whatever the two
+continuations; the operand is evaluated once before it (`Evaluates`). -/
 def PropagateForwards : Prop :=
-  ∀ (P : Type) (okTag errTag : Nat) (operand dest : Place) (next : P) (h : Bool) (x : Owned),
+  ∀ (P : Type) (okTag errTag : Nat) (onOk : Owned → Row P) (onErr : Held → Row P) (h : Bool) (x : Owned),
     okTag ≠ errTag →
-    propagateRow okTag errTag operand dest next =
-        .consume operand (propagateCont okTag errTag dest next) ∧
-      propagateCont okTag errTag dest next (.owned (.agg h okTag (.full x .nil))) =
-        .write dest (.owned x) (.finish (.goto next)) ∧
-      propagateCont okTag errTag dest next (.owned (.agg h errTag (.full x .nil))) =
-        .finish (.ret [.owned (.agg h errTag (.full x .nil))])
+    propagateCont (forwardOutcome okTag errTag) onOk onErr (.owned (.agg h okTag (.full x .nil))) = onOk x ∧
+      propagateCont (forwardOutcome okTag errTag) onOk onErr (.owned (.agg h errTag (.full x .nil))) =
+        onErr (.owned (.agg h errTag (.full x .nil)))
 
 theorem propagateForwards : PropagateForwards := by
-  intro P okTag errTag operand dest next h x hne
+  intro P okTag errTag onOk onErr h x hne
   have hne' : errTag ≠ okTag := fun e => hne e.symm
-  refine ⟨rfl, ?_, ?_⟩
+  refine ⟨?_, ?_⟩
   · simp [propagateCont, forwardOutcome]
   · simp [propagateCont, forwardOutcome, hne']
 

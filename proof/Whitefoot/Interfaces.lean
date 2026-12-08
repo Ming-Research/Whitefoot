@@ -14,8 +14,9 @@ them; L6 takes L4's roots of places (`SRoot`), a window's named parts
 (`WinPart`), its overlap judgment itself (`judge`, through `OverlapAt`) and
 the machine places of a resolved place (`selPlaces`). L2 gives the construct
 table's rows, not chapter 9's view of a resolved body: that view is here
-(`BodyView`), beside the view chapter 7 reads (L4's `Body`), and L2 gives
-both from one body, with the map between their nodes. What L6 reads of the
+(`BodyView`), beside the view chapter 7 reads (L4's `Body`), and the model's
+reading of a body off L2's derivation tree (#762) gives both from one body,
+with the map between their nodes. What L6 reads of the
 relation language, part L7, is in `RelLink.lean`.
 -/
 

@@ -19,6 +19,7 @@ import Whitefoot.Front
 import Whitefoot.Render
 import Whitefoot.Delivery
 import Whitefoot.Constructs
+import Whitefoot.Forward
 import Whitefoot.Rows
 import Whitefoot.Forms
 import Whitefoot.Example

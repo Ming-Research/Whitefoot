@@ -320,10 +320,10 @@ example : RealizesCalls loopCode envL progL realL := by
   refine realizesCalls_of loopCode envL progL realL layoutL (fun _ => rfl)
     ⟨?_, ?_, ?_, ?_, trivial⟩
     (destinations_by_site loopCode envL progL realL layoutL (fun _ => rfl) ⟨?_, ?_, ?_, ?_, trivial⟩)
-  · exact site_at fnL_main rfl fun _ => node_other (by decide) rfl
+  · exact site_at fnL_main rfl fun _ => node_other (by decide) (by decide) rfl
       (RowEnds.write _ _ _ (RowEnds.write _ _ _ (RowEnds.write _ _ _ (RowEnds.write _ _ _
         (RowEnds.finish _ trivial)))))
-  · exact site_at fnL_main rfl fun _ => node_host (by decide) rfl fnL_fill rfl
+  · exact site_at fnL_main rfl fun _ => node_host (by decide) (by decide) rfl fnL_fill rfl
       (RowEnds.read _ _ fun hb => by
         cases hb with
         | range b es =>
@@ -331,10 +331,10 @@ example : RealizesCalls loopCode envL progL realL := by
             RowEnds.finish _ (Or.inl ⟨_, _, _, _, rfl⟩)
         | owned o => exact RowEnds.outside _ (by unfold L6Stuck; decide)
         | ref q => exact RowEnds.outside _ (by unfold L6Stuck; decide))
-  · exact site_at fnL_main rfl fun _ => node_other (by decide) rfl
+  · exact site_at fnL_main rfl fun _ => node_other (by decide) (by decide) rfl
       (RowEnds.read _ _ fun _ => RowEnds.read _ _ fun _ => RowEnds.write _ _ _ (RowEnds.write _ _ _
         (RowEnds.finish _ trivial)))
-  · exact site_at fnL_main rfl fun _ => node_host (by decide) rfl fnL_exit rfl (exitWith_ends _)
+  · exact site_at fnL_main rfl fun _ => node_host (by decide) (by decide) rfl fnL_exit rfl (exitWith_ends _)
   · exact dest_site fnL_main rfl (dest_rows fun _ _ =>
       RowEnds.write _ _ _ (RowEnds.write _ _ _ (RowEnds.write _ _ _ (RowEnds.write _ _ _
         (RowEnds.finish _ (by exact trivial))))))

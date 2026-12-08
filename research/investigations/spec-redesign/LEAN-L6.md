@@ -16,17 +16,26 @@ whether two places overlap. Parts L2, L3 and L4 own them, and all three have
 merged. L2 gives the construct table's rows and runs them on the machine
 (`Rows.lean`); it gives no view of a body by chapter 9's node kinds, and no
 map between such a view's nodes and chapter 7's (L4's `Program`, by function
-index and `nodeOf`), so L6 states that view itself. L2's rows take the
-outcome of a `propagate` operand as a parameter of part L6's; it is L6's
-reading `forwardOutcome`, which the forwarding row of chapter 9's realization
-(`propagateCont`) also reads, given the prelude's `Result` tags until parts
-L3 and L13 resolve the enum (`Fixtures/Provisional.lean`). L6 reads L3 through a
+index and `nodeOf`), so L6 states that view itself. Reading both views off
+L2's derivation tree from one resolved body, with the map between their
+nodes, is item #762's, which gives the model its direct reading of every
+conformance case; every sentence below that waits for "one resolved
+program" waits for that reading. L2's rows take the outcome of a
+`propagate` operand as a parameter of part L6's: it is L6's reading
+`forwardOutcome`, given the prelude's `Result` tags until parts L3 and L13
+resolve the enum (`Fixtures/Provisional.lean`). The forwarding construct's
+one dispatch on it, `propagateCont` (`Forward.lean`), is what both L2's
+forwarding row and chapter 9's realization of the forwarding node run, and
+the reasons a step is not defined that chapter 9 excludes (`whyResults`,
+`whyNormalExit`, `whyNoArm`, `whyForwarded`) are defined once beside the
+machine's other reasons (`Interpreter.lean`), so L2's rows name the same
+reasons. L6 reads L3 through a
 small interface, takes L4's definitions where they are the thing it reads,
 and states the rest in `Interfaces.lean`:
 
 | Interface | Owning part | What it is |
 | --- | --- | --- |
-| `BodyView`, `NodeView` | L2 (GRAM-13), L3, L4 | a body's structural graph by the Control cells, its nodes in DIAG-4's order, each node's kind and the facts the owning parts give of it, and each node's contribution by the Declared effect cells; chapter 9's view of a resolved body, beside chapter 7's (L4's `Body`, `Node`), both of which L2 gives from one body |
+| `BodyView`, `NodeView` | L2 (GRAM-13), L3, L4 | a body's structural graph by the Control cells, its nodes in DIAG-4's order, each node's kind and the facts the owning parts give of it, and each node's contribution by the Declared effect cells; chapter 9's view of a resolved body, beside chapter 7's (L4's `Body`, `Node`), both of which #762 reads from one body off L2's derivation tree |
 | `TypeSys` | L3 | a type's values, an integer type's range, an enum's variants, the success-or-failure enum's two types |
 | `OverlapAt` | L4 (OWN-7), L3, L8, L9 | what OWN-7's one judgment, L4's `judge`, reads at a point: the type cells (L3's `TypeCells`), the state's answers there, and the resolved place (L4's `RPlace`) each compared path names |
 | `RStep`, `SPath`, `CallArg` | L3, L4 (REF-1) | a place as the written path reads it, with L4's roots (`SRoot`) and window parts (`WinPart`), and a resolved call argument |
@@ -45,17 +54,17 @@ the one the trusted base owes among the trusted base's conditions.
 
 | Premise | Owning part and rule | What it says |
 | --- | --- | --- |
-| `RealizesCalls` | L2 and L4 (beside L4's `RealizesProgram`) | the code's row at each node of chapter 9 does what the rule says, and at each step of a running frame the places its call names are the node's paths' places (`DestinationsRealized`): a call's results go to bindings of the calling activation or, at an update, to the target's place; each reference argument selects its path's places; and a host call writes its substituted row's write places |
-| `ControlCellsStructural` | L2, GRAM-13, FN-11 | the code's entry is a function's body entry, each function's entry point is at its body's entry, every point a row goes on at (`Control.continuations`, one case for each control) is at a successor of its node, and each overlapped run's member entry is at a node |
+| `RealizesCalls` | L2 and L4 (beside L4's `RealizesProgram`) | the code's row at each node of chapter 9 does what the rule says, and at each step of a running frame the places its call names are the node's paths' places (`DestinationsRealized`): a call's results go to bindings of the calling activation or, at an update, to the target's place; each reference argument selects its path's places; and a host call writes its substituted row's write places. A return, the forwarding construct and a match take their row as an evaluation of the operand handed to their dispatch (`Evaluates`, any first access), and a return, the forwarded failure's included, may first leave the scopes with their releases queued and return at the body's return sink (`ReturnsWith`) |
+| `ControlCellsStructural` | L2, GRAM-13, FN-11 | the code's entry is a function's body entry, each function's entry point is at its body's entry, every point a row goes on at (`Control.continuations`, one case for each control) is at a successor of its node, the return sink among a return's and the forwarding construct's, and each overlapped run's member entry is at a node |
 | `SuppliedCodeConfined` | the trusted base that supplies appendix A's definitions [PRE-1, FN-1] | the code of a function the build supplies and no host module declares stays among its own points, at no node: it calls, starts, makes a host call, ends the execution and transfers nowhere, runs no overlapped run, and returns one value per declared result |
-| `ValuesWellTyped` | L3, TYPE rules | a match or a forwarding reads a value of its operand's type |
+| `ValuesWellTyped` | L3, TYPE rules | the value a match's or a forwarding's evaluation hands its dispatch is a value of its operand's type |
 | `TypeValuesExact` | L3, TYPE rules, PRE-1 | an integer type's values are its range, an enum's its variants |
 | `ReturnsLeaveNoReleaseWork` | L4, STOR-3, LIV-1, FN-10, DIAG-2 | no return or self-tail transfer leaves a value whose release does work (`whyTailRelease` among them) |
 | `DestinationsExist` | L4, REF-1 | every destination a step writes exists and admits the write |
 | `ChildrenJoinedBeforeLeave` | L12, WAIT-3 | an activation joins the contexts it started before it leaves |
 | `ResolvedOverlapSound` | L4, OWN-7 (L4's `OverlapSound`, read through chapter 9's nodes) | a `disjoint` verdict of L4's `judge` over the state's own answers is true of the places the two paths name at a running frame |
 | `RowCoverHyp` | L4, the effect-cover lemma (L4's `EffectCover`, read through chapter 9's nodes) | every access of the row a running frame executes, at a place of another activation, lies under a place of a path its body exhibits, a write under a written path; L4's `EffectCover` gives the write half and no statement of L4 gives the read half |
-| `ConstArgsUnwritten` | L3, CONST-2 | no call passes a named constant to a reference parameter its callee's row writes (`constArgsUnwritten`, which part L2 fills L3's `ConstProgram.writes` from) |
+| `ConstArgsUnwritten` | L3, CONST-2 | no call passes a named constant to a reference parameter its callee's row writes (`constArgsUnwritten`, from whose call nodes #762's reading fills L3's `ConstProgram.writes`) |
 | `EntryReferentsApart` | the trusted base that starts the entry with its invocation inputs [PROG-3] | in the entry's first activation, two places the entry's row and contract hold apart select no overlapping places |
 | `ArgsUnchangedBetween` | L4, L8 | the two calls of a deduplication receive equal argument values |
 | `ResultsKeptBetween` | L4, L8 | wherever a frame reaches the deduplicated node, the same activation earlier completed the first call, and no access since writes a place overlapping its destinations |
@@ -65,8 +74,8 @@ the one the trusted base owes among the trusted base's conditions.
 L6 defines no `EffectCover` and no `OverlapSound`: `RowCoverHyp` and
 `ResolvedOverlapSound` are L4's two statements read through chapter 9's view
 of a body, over L4's own places (`OverlapAt.places`, under the realization's
-valuation, L4's form), which follow from L4's once part L2 gives the one
-resolved program both views are read from, with the map between their nodes.
+valuation, L4's form), which follow from L4's once #762 reads both views
+from one resolved program, with the map between their nodes.
 A path's places are read at each step, so a range whose endpoints change in
 a loop names each iteration's places.
 
@@ -89,8 +98,9 @@ constant, since no call passes a constant to a written parameter (CONST-2).
 An object's state may be a referent [SET-1], so it is not apart. Chapter 9's
 judgments read this answer through `OverlapAt.withRow`; L4's validity
 relations and L12's permission judgment take their answers as a parameter,
-with no boundary in reach, and read this answer once part L2 gives the one
-resolved program from which a node's answers are built. Until then they
+with no boundary in reach, and read this answer once #762 builds a node's
+answers from the one resolved program: a node's answers are then
+`(r.states fn i).withRow` of its function. Until then they
 answer that such places overlap, which refuses more. The answer is true by
 `RowApartSound`, an induction over activations whose base is
 `EntryReferentsApart`.
@@ -169,6 +179,23 @@ access gives no step taken there a new object or a shared effect.
     as its strand and its origin, whatever activation that context runs.
   - L12's `MemberReordering` also keeps the host's writes and termination,
     and its fixtures' explorer tries the host's steps too.
+- **L2.** L2 merged first, and L6 aligned with its rows: L2's forwarding
+  row is `propagateCont` over its parameter `Params.outcome`, L6's
+  `forwardOutcome`; its rows name the stuck reasons `Interpreter.lean`
+  defines; and `NodeRealized` takes the forms L2's rows have. A return, the
+  forwarding construct and a match evaluate their operand by any form
+  `withExpr` has, or consume a call's result at the call's second phase
+  (`Evaluates`), and a return that owes releases writes its value, leaves
+  the scopes with the releases queued and returns at a phase-4 point the
+  layout places at the return sink (`ReturnsWith`).
+  `Fixtures/RowsRealized.lean` proves that L2's own rows for a small source
+  meet `NodeRealized`. Two of L2's rows still do not, and this part does not
+  change them: an expression statement's call of a callee with a result has
+  no destination, where the construct table releases the result (draft line
+  497), so its callee's return is stuck with `whyResults`; and a return of
+  several values packs them into one value, where `Control.ret` takes one
+  value per declared result. Each needs the result destinations and the
+  releases a body's reading gives, and both are recorded for #762.
 - **L4.** L4 merged first, and L6 took its definitions where they are what
   L6 reads: the roots of places (`SRoot`, L6's former `formal` root being
   `refParam`), a window's named parts (`WinPart`) and OWN-7's judgment
@@ -182,7 +209,7 @@ access gives no step taken there a new object or a shared effect.
   stated over two views of a body that no part relates yet (L4's `Program`
   of event nodes numbered from the entry, L6's `Prog` of chapter 9's node
   kinds by function name), so neither can be a conjunct of the other until
-  part L2 gives one resolved program both are read from; `ResolvedOverlapSound`
+  #762 reads both from one resolved program; `ResolvedOverlapSound`
   and `RowCoverHyp` are L4's `OverlapSound` and `EffectCover` read through
   L6's view for the same reason. The machine's return and call now carry
   result lists, which L4's `RealizesProgram`, its lowering fixture and its
@@ -221,8 +248,9 @@ access gives no step taken there a new object or a shared effect.
 - The rows that call: `RealizesCalls` admits a call, a start, a host call or
   an end of the execution by a host call only at a call node of the function
   it names, a start only where the call site starts a strand, and an end
-  only where the host function waits; a return only at a return node or in
-  the forwarding construct, and a self-tail transfer only at a tail node. A
+  only where the host function waits; a return only at a return node, in
+  the forwarding construct's failure continuation or at the return sink, and
+  a self-tail transfer only at a tail node. A
   match row and every other row end in none of these (`ownedByNoKind`). With
   `ControlCellsStructural` and `SuppliedCodeConfined`, every frame an
   execution reaches is at a point the layout places or a point of a
@@ -242,7 +270,12 @@ access gives no step taken there a new object or a shared effect.
   checked program attaches it to the failure edge and writes it at no site.
   The model's forwarding returns the failure unchanged and does not carry the
   record, since the record is in no host execution event and so in no
-  observable behavior.
+  observable behavior. `PropagateForwards` says the dispatch hands a
+  success's payload to the success continuation and the failure, unchanged,
+  to the failure continuation. The statement that the failure then reaches
+  the caller unchanged, after the releases the exit queues, is handed to
+  item #882, which writes it over `ReturnsWith`, `Evaluates` and
+  `NodeRealized` after this part merges.
 - **`exit_now`.** HOST-2's context end by a waiting host call is a call event
   followed by the context end event in one step (`Control.endExecution`),
   as SKELETON's S3 lists them.

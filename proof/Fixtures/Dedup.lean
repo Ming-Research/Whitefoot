@@ -274,15 +274,15 @@ theorem site_at {T K C : Type} [Code C Pt] {c : C} {prog : Prog T K} {r : Realiz
 
 theorem node_host {T K C : Type} [Code C Pt] {c : C} {prog : Prog T K} {r : Realization T Pt}
     {f : Fn T K} {b : BodyView T} {pt : Pt} {act : ActId} {i : Nat} {site : CallSite} {d : Nat}
-    {g : Fn T K} (hi : i ≠ b.normalExit) (hn : b.node i = .call site d)
+    {g : Fn T K} (hi : i ≠ b.normalExit) (hr : i ≠ b.returnSink) (hn : b.node i = .call site d)
     (hg : prog.fn? site.callee = some g) (hh : g.host = true)
     (h : RowEnds (hostCallEnds g) (fun why => ¬ L6Stuck why) (Code.rowAt c pt act)) :
     NodeRealized c prog r f b pt act i := by
   first
-    | simpa [NodeRealized, hi, hn, hg, hh] using h
+    | simpa [NodeRealized, hi, hr, hn, hg, hh] using h
     | (unfold NodeRealized
        try dsimp only
-       rw [ite_eq_right hi, hn]
+       rw [ite_eq_right hi, ite_eq_right hr, hn]
        try dsimp only
        rw [hg]
        try dsimp only
@@ -291,44 +291,58 @@ theorem node_host {T K C : Type} [Code C Pt] {c : C} {prog : Prog T K} {r : Real
 
 theorem node_source {T K C : Type} [Code C Pt] {c : C} {prog : Prog T K} {r : Realization T Pt}
     {f : Fn T K} {b : BodyView T} {pt : Pt} {act : ActId} {i : Nat} {site : CallSite} {d : Nat}
-    {g : Fn T K} (hi : i ≠ b.normalExit) (hn : b.node i = .call site d)
+    {g : Fn T K} (hi : i ≠ b.normalExit) (hr : i ≠ b.returnSink) (hn : b.node i = .call site d)
     (hg : prog.fn? site.callee = some g) (hh : g.host = false)
     (h : RowEnds (sourceCallEnds r g site) (fun why => ¬ L6Stuck why) (Code.rowAt c pt act)) :
     NodeRealized c prog r f b pt act i := by
   first
-    | simpa [NodeRealized, hi, hn, hg, hh] using h
+    | simpa [NodeRealized, hi, hr, hn, hg, hh] using h
     | (unfold NodeRealized
        try dsimp only
-       rw [ite_eq_right hi, hn]
+       rw [ite_eq_right hi, ite_eq_right hr, hn]
        try dsimp only
        rw [hg]
        try dsimp only
        rw [ite_eq_right (by rw [hh]; decide)]
        exact h)
 
+/-- A return node whose row is an evaluation `ev` of the returned values
+handed to a return continuation `ret`. -/
 theorem node_ret {T K C : Type} [Code C Pt] {c : C} {prog : Prog T K} {r : Realization T Pt}
     {f : Fn T K} {b : BodyView T} {pt : Pt} {act : ActId} {i : Nat} {w : List (PassMode × T)}
-    (hi : i ≠ b.normalExit) (hn : b.node i = .ret w)
-    (h : RowEnds (fun ctl => ∃ rs : List Held, ctl = .ret rs ∧ rs.length = f.boundary.results.length)
-      (fun why => ¬ L6Stuck why) (Code.rowAt c pt act)) :
+    (hi : i ≠ b.normalExit) (hr : i ≠ b.returnSink) (hn : b.node i = .ret w)
+    (ev : (List Held → Row Pt) → Row Pt) (ret : List Held → Row Pt) (hrow : Code.rowAt c pt act = ev ret)
+    (hev : Evaluates (fun rs => rs.length = f.boundary.results.length) ev)
+    (hret : ReturnsWith c r f b act ret) :
     NodeRealized c prog r f b pt act i := by
-  first
-    | simpa [NodeRealized, hi, hn] using h
-    | (unfold NodeRealized
-       try dsimp only
-       rw [ite_eq_right hi, hn]
-       exact h)
+  have hx : ∃ (ev' : (List Held → Row Pt) → Row Pt) (ret' : List Held → Row Pt),
+      Code.rowAt c pt act = ev' ret' ∧ Evaluates (fun rs => rs.length = f.boundary.results.length) ev' ∧
+        ReturnsWith c r f b act ret' := ⟨ev, ret, hrow, hev, hret⟩
+  unfold NodeRealized
+  simp only [if_neg hi, if_neg hr, hn]
+  exact hx
+
+/-- A return of the value a row consumes from `p`, in a function with one
+result: its evaluation consumes `p` and the return is at once. -/
+theorem node_retConsumed {T K C : Type} [Code C Pt] {c : C} {prog : Prog T K} {r : Realization T Pt}
+    {f : Fn T K} {b : BodyView T} {pt : Pt} {act : ActId} {i : Nat} {w : List (PassMode × T)}
+    (hi : i ≠ b.normalExit) (hr : i ≠ b.returnSink) (hn : b.node i = .ret w)
+    (p : Place) (hrow : Code.rowAt c pt act = .consume p fun x => .finish (.ret [x]))
+    (hone : f.boundary.results.length = 1) :
+    NodeRealized c prog r f b pt act i :=
+  node_ret hi hr hn (fun k => .consume p fun x => k [x]) (fun rs => .finish (.ret rs)) hrow
+    (fun _ => ReachesWith.consume _ _ fun x => ReachesWith.here [x] hone.symm) (fun _ _ => Or.inl rfl)
 
 theorem node_other {T K C : Type} [Code C Pt] {c : C} {prog : Prog T K} {r : Realization T Pt}
     {f : Fn T K} {b : BodyView T} {pt : Pt} {act : ActId} {i : Nat}
-    (hi : i ≠ b.normalExit) (hn : b.node i = .other)
+    (hi : i ≠ b.normalExit) (hr : i ≠ b.returnSink) (hn : b.node i = .other)
     (h : RowEnds ownedByNoKind (fun why => ¬ L6Stuck why) (Code.rowAt c pt act)) :
     NodeRealized c prog r f b pt act i := by
   first
-    | simpa [NodeRealized, hi, hn] using h
+    | simpa [NodeRealized, hi, hr, hn] using h
     | (unfold NodeRealized
        try dsimp only
-       rw [ite_eq_right hi, hn]
+       rw [ite_eq_right hi, ite_eq_right hr, hn]
        exact h)
 
 /-- A host call of `fn`, which does not wait, ends a call node of it. -/
@@ -845,11 +859,11 @@ example (env : Env) : RealizesCalls twoH env progA realA := by
   refine realizesCalls_of twoH env progA realA layoutA (fun _ => rfl)
     ⟨?_, ?_, ?_, trivial⟩
     (destinations_of twoH env progA realA layoutA (fun _ => rfl) ⟨?_, ?_, ?_, trivial⟩)
-  · exact site_at fnA_main rfl fun _ => node_host (by decide) rfl fnA_h rfl
+  · exact site_at fnA_main rfl fun _ => node_host (by decide) (by decide) rfl fnA_h rfl
       (RowEnds.finish _ (hostCallEnds_host "h" [] _ _ _))
-  · exact site_at fnA_main rfl fun _ => node_host (by decide) rfl fnA_h rfl
+  · exact site_at fnA_main rfl fun _ => node_host (by decide) (by decide) rfl fnA_h rfl
       (RowEnds.finish _ (hostCallEnds_host "h" [] _ _ _))
-  · exact site_at fnA_main rfl fun act => node_host (by decide) rfl fnA_exit rfl
+  · exact site_at fnA_main rfl fun act => node_host (by decide) (by decide) rfl fnA_exit rfl
       (exitWith_ends (v act "x2"))
   · exact dest_at fnA_main rfl fun _ _ => RowEnds.finish _ (dest_host rowsA)
   · exact dest_at fnA_main rfl fun _ _ => RowEnds.finish _ (dest_host rowsA)
@@ -859,11 +873,11 @@ example (env : Env) : RealizesCalls twoHDeduped env progA' realA := by
   refine realizesCalls_of twoHDeduped env progA' realA layoutA (fun _ => rfl)
     ⟨?_, ?_, ?_, trivial⟩
     (destinations_of twoHDeduped env progA' realA layoutA (fun _ => rfl) ⟨?_, ?_, ?_, trivial⟩)
-  · exact site_at fnA'_main rfl fun _ => node_host (by decide) rfl fnA'_h rfl
+  · exact site_at fnA'_main rfl fun _ => node_host (by decide) (by decide) rfl fnA'_h rfl
       (RowEnds.finish _ (hostCallEnds_host "h" [] _ _ _))
-  · exact site_at fnA'_main rfl fun act => node_other (by decide) rfl
+  · exact site_at fnA'_main rfl fun act => node_other (by decide) (by decide) rfl
       (rowEnds_copyRow (ctl := ownedByNoKind) (0, 2) trivial [v act "x1"] [v act "x2"])
-  · exact site_at fnA'_main rfl fun act => node_host (by decide) rfl fnA'_exit rfl
+  · exact site_at fnA'_main rfl fun act => node_host (by decide) (by decide) rfl fnA'_exit rfl
       (exitWith_ends (v act "x2"))
   · exact dest_at fnA'_main rfl fun _ _ => RowEnds.finish _ (dest_host rowsA')
   · exact dest_at fnA'_main rfl fun act _ => rowEnds_copyRow (0, 2) (by exact trivial) [v act "x1"] [v act "x2"]
@@ -1075,20 +1089,19 @@ example (env : Env) : RealizesCalls fTwice env progB realB := by
   refine realizesCalls_of fTwice env progB realB layoutB (fun _ => rfl)
     ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
     (destinations_of fTwice env progB realB layoutB (fun _ => rfl) ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩)
-  · exact site_at fnB_main rfl fun act => node_source (by decide) rfl fnB_f rfl
+  · exact site_at fnB_main rfl fun act => node_source (by decide) (by decide) rfl fnB_f rfl
       (RowEnds.finish _ (sourceCallEnds_call realB _ _ (1, 0) [] [v act "r1"] (0, 1) entryB_f rfl rfl))
-  · exact site_at fnB_main rfl fun act => node_source (by decide) rfl fnB_f rfl
+  · exact site_at fnB_main rfl fun act => node_source (by decide) (by decide) rfl fnB_f rfl
       (RowEnds.finish _ (sourceCallEnds_call realB _ _ (1, 0) [] [v act "r2"] (0, 2) entryB_f rfl rfl))
-  · exact site_at fnB_main rfl fun _ => node_host (by decide) rfl fnB_g rfl
+  · exact site_at fnB_main rfl fun _ => node_host (by decide) (by decide) rfl fnB_g rfl
       (RowEnds.finish _ (hostCallEnds_host "g" [] _ _ _))
-  · exact site_at fnB_main rfl fun act => node_host (by decide) rfl fnB_exit rfl
+  · exact site_at fnB_main rfl fun act => node_host (by decide) (by decide) rfl fnB_exit rfl
       (exitWith_ends (v act "y"))
-  · exact site_at fnB_f rfl fun _ => node_host (by decide) rfl fnB_h rfl
+  · exact site_at fnB_f rfl fun _ => node_host (by decide) (by decide) rfl fnB_h rfl
       (RowEnds.finish _ (hostCallEnds_host "h" [] _ _ _))
-  · exact site_at fnB_f rfl fun _ => node_host (by decide) rfl fnB_h rfl
+  · exact site_at fnB_f rfl fun _ => node_host (by decide) (by decide) rfl fnB_h rfl
       (RowEnds.finish _ (hostCallEnds_host "h" [] _ _ _))
-  · exact site_at fnB_f rfl fun act => node_ret (by decide) rfl
-      (RowEnds.consume _ _ fun x => RowEnds.finish _ ⟨[x], rfl, rfl⟩)
+  · exact site_at fnB_f rfl fun act => node_retConsumed (by decide) (by decide) rfl _ rfl rfl
   · exact dest_at fnB_main rfl fun _ _ => RowEnds.finish _ (dest_call (by rfl))
   · exact dest_at fnB_main rfl fun _ _ => RowEnds.finish _ (dest_call (by rfl))
   · exact dest_at fnB_main rfl fun _ _ => RowEnds.finish _ (dest_host rowsB)
@@ -1101,20 +1114,19 @@ example (env : Env) : RealizesCalls fTwiceDeduped env progB' realB := by
   refine realizesCalls_of fTwiceDeduped env progB' realB layoutB (fun _ => rfl)
     ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
     (destinations_of fTwiceDeduped env progB' realB layoutB (fun _ => rfl) ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩)
-  · exact site_at fnB'_main rfl fun act => node_source (by decide) rfl fnB'_f rfl
+  · exact site_at fnB'_main rfl fun act => node_source (by decide) (by decide) rfl fnB'_f rfl
       (RowEnds.finish _ (sourceCallEnds_call realB _ _ (1, 0) [] [v act "r1"] (0, 1) entryB_f rfl rfl))
-  · exact site_at fnB'_main rfl fun act => node_source (by decide) rfl fnB'_f rfl
+  · exact site_at fnB'_main rfl fun act => node_source (by decide) (by decide) rfl fnB'_f rfl
       (RowEnds.finish _ (sourceCallEnds_call realB _ _ (1, 0) [] [v act "r2"] (0, 2) entryB_f rfl rfl))
-  · exact site_at fnB'_main rfl fun _ => node_host (by decide) rfl fnB'_g rfl
+  · exact site_at fnB'_main rfl fun _ => node_host (by decide) (by decide) rfl fnB'_g rfl
       (RowEnds.finish _ (hostCallEnds_host "g" [] _ _ _))
-  · exact site_at fnB'_main rfl fun act => node_host (by decide) rfl fnB'_exit rfl
+  · exact site_at fnB'_main rfl fun act => node_host (by decide) (by decide) rfl fnB'_exit rfl
       (exitWith_ends (v act "y"))
-  · exact site_at fnB'_f rfl fun _ => node_host (by decide) rfl fnB'_h rfl
+  · exact site_at fnB'_f rfl fun _ => node_host (by decide) (by decide) rfl fnB'_h rfl
       (RowEnds.finish _ (hostCallEnds_host "h" [] _ _ _))
-  · exact site_at fnB'_f rfl fun act => node_other (by decide) rfl
+  · exact site_at fnB'_f rfl fun act => node_other (by decide) (by decide) rfl
       (rowEnds_copyRow (ctl := ownedByNoKind) (1, 2) trivial [v act "x1"] [v act "x2"])
-  · exact site_at fnB'_f rfl fun act => node_ret (by decide) rfl
-      (RowEnds.consume _ _ fun x => RowEnds.finish _ ⟨[x], rfl, rfl⟩)
+  · exact site_at fnB'_f rfl fun act => node_retConsumed (by decide) (by decide) rfl _ rfl rfl
   · exact dest_at fnB'_main rfl fun _ _ => RowEnds.finish _ (dest_call (by rfl))
   · exact dest_at fnB'_main rfl fun _ _ => RowEnds.finish _ (dest_call (by rfl))
   · exact dest_at fnB'_main rfl fun _ _ => RowEnds.finish _ (dest_host rowsB')
@@ -1353,18 +1365,17 @@ example (env : Env) : RealizesCalls gTwice env progC realC := by
   refine realizesCalls_of gTwice env progC realC layoutC (fun _ => rfl)
     ⟨?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
     (destinations_of gTwice env progC realC layoutC (fun _ => rfl) ⟨?_, ?_, ?_, ?_, ?_, ?_, trivial⟩)
-  · exact site_at fnC_main rfl fun act => node_source (by decide) rfl fnC_g rfl
+  · exact site_at fnC_main rfl fun act => node_source (by decide) (by decide) rfl fnC_g rfl
       (RowEnds.finish _ (sourceCallEnds_call realC _ _ (1, 0) [] [v act "r1"] (0, 1) entryC_g rfl rfl))
-  · exact site_at fnC_main rfl fun act => node_source (by decide) rfl fnC_g rfl
+  · exact site_at fnC_main rfl fun act => node_source (by decide) (by decide) rfl fnC_g rfl
       (RowEnds.finish _ (sourceCallEnds_call realC _ _ (1, 0) [] [v act "r2"] (0, 2) entryC_g rfl rfl))
-  · exact site_at fnC_main rfl fun _ => node_host (by decide) rfl fnC_k rfl
+  · exact site_at fnC_main rfl fun _ => node_host (by decide) (by decide) rfl fnC_k rfl
       (RowEnds.finish _ (hostCallEnds_host "k" [] _ _ _))
-  · exact site_at fnC_main rfl fun act => node_host (by decide) rfl fnC_exit rfl
+  · exact site_at fnC_main rfl fun act => node_host (by decide) (by decide) rfl fnC_exit rfl
       (exitWith_ends (v act "y"))
-  · exact site_at fnC_g rfl fun _ => node_host (by decide) rfl fnC_h rfl
+  · exact site_at fnC_g rfl fun _ => node_host (by decide) (by decide) rfl fnC_h rfl
       (RowEnds.finish _ (hostCallEnds_host "h" [] _ _ _))
-  · exact site_at fnC_g rfl fun act => node_ret (by decide) rfl
-      (RowEnds.consume _ _ fun x => RowEnds.finish _ ⟨[x], rfl, rfl⟩)
+  · exact site_at fnC_g rfl fun act => node_retConsumed (by decide) (by decide) rfl _ rfl rfl
   · exact dest_at fnC_main rfl fun _ _ => RowEnds.finish _ (dest_call (by rfl))
   · exact dest_at fnC_main rfl fun _ _ => RowEnds.finish _ (dest_call (by rfl))
   · exact dest_at fnC_main rfl fun _ _ => RowEnds.finish _ (dest_host rowsC)
@@ -1376,18 +1387,17 @@ example (env : Env) : RealizesCalls gTwiceDeduped env progC' realC := by
   refine realizesCalls_of gTwiceDeduped env progC' realC layoutC (fun _ => rfl)
     ⟨?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
     (destinations_of gTwiceDeduped env progC' realC layoutC (fun _ => rfl) ⟨?_, ?_, ?_, ?_, ?_, ?_, trivial⟩)
-  · exact site_at fnC'_main rfl fun act => node_source (by decide) rfl fnC'_g rfl
+  · exact site_at fnC'_main rfl fun act => node_source (by decide) (by decide) rfl fnC'_g rfl
       (RowEnds.finish _ (sourceCallEnds_call realC _ _ (1, 0) [] [v act "r1"] (0, 1) entryC_g rfl rfl))
-  · exact site_at fnC'_main rfl fun act => node_other (by decide) rfl
+  · exact site_at fnC'_main rfl fun act => node_other (by decide) (by decide) rfl
       (rowEnds_copyRow (ctl := ownedByNoKind) (0, 2) trivial [v act "r1"] [v act "r2"])
-  · exact site_at fnC'_main rfl fun _ => node_host (by decide) rfl fnC'_k rfl
+  · exact site_at fnC'_main rfl fun _ => node_host (by decide) (by decide) rfl fnC'_k rfl
       (RowEnds.finish _ (hostCallEnds_host "k" [] _ _ _))
-  · exact site_at fnC'_main rfl fun act => node_host (by decide) rfl fnC'_exit rfl
+  · exact site_at fnC'_main rfl fun act => node_host (by decide) (by decide) rfl fnC'_exit rfl
       (exitWith_ends (v act "y"))
-  · exact site_at fnC'_g rfl fun _ => node_host (by decide) rfl fnC'_h rfl
+  · exact site_at fnC'_g rfl fun _ => node_host (by decide) (by decide) rfl fnC'_h rfl
       (RowEnds.finish _ (hostCallEnds_host "h" [] _ _ _))
-  · exact site_at fnC'_g rfl fun act => node_ret (by decide) rfl
-      (RowEnds.consume _ _ fun x => RowEnds.finish _ ⟨[x], rfl, rfl⟩)
+  · exact site_at fnC'_g rfl fun act => node_retConsumed (by decide) (by decide) rfl _ rfl rfl
   · exact dest_at fnC'_main rfl fun _ _ => RowEnds.finish _ (dest_call (by rfl))
   · exact dest_at fnC'_main rfl fun act _ => rowEnds_copyRow (0, 2) (by exact trivial) [v act "r1"] [v act "r2"]
   · exact dest_at fnC'_main rfl fun _ _ => RowEnds.finish _ (dest_host rowsC')
