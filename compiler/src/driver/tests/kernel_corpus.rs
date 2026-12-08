@@ -1,10 +1,12 @@
 //! One check of every conformance case with the new checker's recordings on,
 //! shared by the tests that read them: the type properties (C11), the
-//! relation formation (C5), the state (C2), the fact sources over it (C4)
-//! and the overlap permission (C9), each beside the active checker, which
-//! stays the acceptance path.
-//! These tests read what the recordings saw, and the property test also each
-//! case's first refusal.
+//! relation formation (C5), the state (C2), the fact sources over it (C4),
+//! the derivation over it with each certificate it records (C3, C6), the
+//! overlap permission (C9) and the redundancy judgments over the forms it
+//! keeps (C8), each beside the active checker, which stays the acceptance
+//! path.
+//! These tests read what the recordings saw, and the property and
+//! redundancy tests also each case's first refusal.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -20,6 +22,7 @@ use crate::semantic::kernel::relation::recording::{FormationRecord, Recording as
 use crate::semantic::kernel::permission::recording::{GroupRecord, Key, Recording as Permissions};
 use crate::semantic::kernel::permission::{Accumulation, Apart, Disposition, Overlapping, Verdict};
 use crate::semantic::kernel::state::recording::{Recording as States, StateRecord};
+use crate::semantic::tests::kernel_derive::redundancy::{Judged, judge_forms};
 
 /// What one case's check recorded, and its first refusal, if any.
 pub(super) struct CaseRecords {
@@ -29,6 +32,9 @@ pub(super) struct CaseRecords {
     pub(super) relations: Vec<FormationRecord>,
     pub(super) states: Vec<StateRecord>,
     pub(super) permissions: Vec<GroupRecord>,
+    /// The redundancy judgments of the forms the check kept, each judged
+    /// twice on a state formed again, or why they stopped.
+    pub(super) redundancy: Result<Judged, String>,
 }
 
 /// Every conformance case, each a single file or a module program's
@@ -42,20 +48,27 @@ pub(super) fn corpus() -> &'static [CaseRecords] {
         over_cases(&cases, |path| {
             let properties = Properties::start();
             let relations = Relations::start();
-            let states = States::with_sources();
+            let states = States::with_sources_and_forms();
             let permissions = Permissions::start();
+            let certificates = Certificates::start();
             let refusal = check_case(path);
-            let (states, _) = states.finish();
-            (refusal, properties.finish(), relations.finish(), states, permissions.finish())
+            let (properties, relations, permissions) = (properties.finish(), relations.finish(), permissions.finish());
+            let certificates = certificates.finish();
+            let (states, kept) = states.finish();
+            // Judged once every recording has finished, so that forming the
+            // kept forms' states again records nothing.
+            let redundancy = judge_forms(&kept, &relations, &certificates, 2).map_err(|failure| failure.0);
+            (refusal, properties, relations, states, permissions, redundancy)
         })
         .into_iter()
-        .map(|(case, (refusal, properties, relations, states, permissions))| CaseRecords {
+        .map(|(case, (refusal, properties, relations, states, permissions, redundancy))| CaseRecords {
             case,
             refusal,
             properties,
             relations,
             states,
             permissions,
+            redundancy,
         })
         .collect()
     })
@@ -573,14 +586,19 @@ fn every_certificate_is_judged_beside_the_old_checker_and_its_target() {
 /// type's range and judges every goal proved, and again under one that
 /// judges every goal open, the walk forms with no state failure; every
 /// record of the kinds it answers is answered, a postcondition's once per
-/// exit, or listed as an unsupported stop with why; it forms no goal with no
-/// record outside the draft-only table; no two obligations share a key; and
-/// every fact names only interned values and compares only integers.
+/// exit and a loop header invariant's at its base input, or listed as an
+/// unsupported stop with why; it forms no goal with no record outside the
+/// draft-only table; no two obligations share a key; and every fact names
+/// only interned values and compares only integers. Invariant records are
+/// among those answered, and carried invariants among the draft-only goals
+/// [INV-2].
 #[test]
 fn the_sources_answer_every_record_of_the_corpus() {
     let mut runs = 0_usize;
     let mut answered = 0_usize;
+    let mut invariants = 0_usize;
     let mut draft_only = 0_usize;
+    let mut carried = 0_usize;
     let mut unformed = 0_usize;
     let mut unsupported = std::collections::BTreeMap::<String, usize>::new();
     let mut defects = Vec::new();
@@ -592,7 +610,9 @@ fn the_sources_answer_every_record_of_the_corpus() {
                 match &run.audit {
                     Ok(audit) => {
                         answered += audit.answered;
+                        invariants += audit.invariants;
                         draft_only += audit.draft_only;
+                        carried += audit.carried;
                         unformed += audit.unformed;
                         for why in &audit.unsupported {
                             let kind = format!("{why:?}");
@@ -625,7 +645,7 @@ fn the_sources_answer_every_record_of_the_corpus() {
     }
     assert!(
         defects.is_empty(),
-        "{} defects in {runs} runs ({answered} records answered, unsupported stops {unsupported:?}, {unformed} facts not formed), in {} kinds, the first 40 each with its count and first case:\n{}",
+        "{} defects in {runs} runs ({answered} records answered, unsupported stops {unsupported:?}, {unformed} facts and unrecorded goals not formed), in {} kinds, the first 40 each with its count and first case:\n{}",
         defects.len(),
         kinds.len(),
         kinds
@@ -637,6 +657,10 @@ fn the_sources_answer_every_record_of_the_corpus() {
     );
     assert!(runs > 6000, "the corpus reaches functions: {runs} runs");
     assert!(answered > 0 && draft_only > 0, "{answered} records answered, {draft_only} draft-only goals");
+    assert!(
+        invariants > 0 && carried > 0,
+        "{invariants} invariant records answered, {carried} carried invariants owed with no record"
+    );
 }
 
 /// The kind of a permission's verdict, for counting.

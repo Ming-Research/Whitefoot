@@ -218,6 +218,10 @@ the work-branch and merge boundary.
   the draft's derivation as the new checker's block on values, run beside the
   active checker over the corpus, the study's probes and chains of joins, and
   the T2 record's derivation problems.
+- [Redundancy judged on values](investigations/redundancy-on-values/README.md):
+  the draft's redundancy rules judged by the new checker's basis beside the
+  active checker over the corpus, against the targets the redesign's works
+  handed to the redundancy block.
 - [The join rule's revision and its cost on long chains](investigations/join-carry-cost/README.md):
   [STATE-4]'s four changes from #783, measured one at a time on five chains
   of joins, the derivation study's probes and new witnesses, and the corpus.
