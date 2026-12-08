@@ -137,12 +137,12 @@ impl State<'_> {
     }
 
     /// Whether `block` lies in `counted`: its header dominates it.
-    pub(crate) fn in_loop(&self, counted: &CountedLoop, block: IrBlockId) -> bool {
+    pub(crate) fn in_counted(&self, counted: &CountedLoop, block: IrBlockId) -> bool {
         self.dominates(counted.header, block)
     }
 
     fn defined_in(&self, counted: &CountedLoop, value: IrValueId) -> bool {
-        self.definition_block(value).is_some_and(|block| self.in_loop(counted, block))
+        self.definition_block(value).is_some_and(|block| self.in_counted(counted, block))
     }
 
     /// Whether `value` may differ between two iterations of `counted`: it
@@ -176,7 +176,7 @@ impl State<'_> {
                         .any(|operand| self.varies(counted, operand, seen))
             }
             Node::Select { join, arms } => {
-                self.in_loop(counted, *join) || arms.iter().any(|arm| self.varies(counted, *arm, seen))
+                self.in_counted(counted, *join) || arms.iter().any(|arm| self.varies(counted, *arm, seen))
             }
             Node::Offset { value, .. } => self.varies(counted, *value, seen),
             Node::Constant(_) | Node::Unspecified => false,

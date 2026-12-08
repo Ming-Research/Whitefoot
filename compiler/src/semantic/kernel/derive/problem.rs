@@ -183,7 +183,7 @@ impl<'s, 'f> Former<'s, 'f> {
     fn in_loop(&self, block: IrBlockId) -> bool {
         self.iterations
             .as_ref()
-            .is_some_and(|iterations| self.state.in_loop(iterations, block))
+            .is_some_and(|iterations| self.state.in_counted(iterations, block))
     }
 
     fn defined_in_loop(&self, value: IrValueId) -> bool {

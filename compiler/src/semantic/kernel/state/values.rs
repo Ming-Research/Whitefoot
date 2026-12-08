@@ -54,7 +54,7 @@ impl Step {
             Self::Index(value) | Self::Key(value) | Self::Page(value) => vec![value],
             Self::Range { start, end } => vec![start, end],
             Self::Part { length, .. } => length.into_iter().collect(),
-            Self::Field(_) | Self::Payload { .. } | Self::Deref | Self::All | Self::Measure(_) => Vec::new(),
+            Self::Field(_) | Self::Payload { .. } | Self::Deref | Self::All | Self::Measure(_) | Self::Tag => Vec::new(),
         }
     }
 }
