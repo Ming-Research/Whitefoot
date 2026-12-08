@@ -910,7 +910,7 @@ pub(crate) fn reinterpret_facts(
         if a0 >= range.0 && a1 <= range.1 {
             out.hull(r, Some((a0, a1)), range);
         } else if a1 <= -1 && !destination.signed() {
-            out.hull(r, Some((a0 + modulus, a1 + modulus)), range);
+            out.hull(r, Some((a0 + modulus + 1, a1 + modulus)), range);
         } else if destination.signed() && a0 >= half {
             out.hull(r, Some((a0 - modulus, a1 - modulus)), range);
         }
