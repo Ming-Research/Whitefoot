@@ -516,7 +516,7 @@ fn the_shortcut_proves_with_a_split_what_the_search_proves_and_the_basis_does_no
     at_the_gap(seven, |state, point, goal| {
         let on = judge(state, point, goal).expect("judged");
         assert_eq!((on.outcome, on.work.shortcut), (Outcome::Proved, 1));
-        let off = judge_with(state, point, goal, Shortcuts::Off).expect("judged");
+        let off = judge_with(state, point, &[], goal, Shortcuts::Off).expect("judged");
         assert_eq!((off.outcome, off.work.shortcut), (Outcome::Proved, 0));
         assert!(!basis(state, point, Some(goal)).expect("a basis"));
     });
@@ -534,7 +534,7 @@ fn a_problem_over_a_ceiling_is_over_it_with_the_shortcut_on_and_off() {
     };
     at_the_gap(wide, |state, point, goal| {
         for shortcuts in [Shortcuts::On, Shortcuts::Off] {
-            let judged = judge_with(state, point, goal, shortcuts).expect("judged");
+            let judged = judge_with(state, point, &[], goal, shortcuts).expect("judged");
             assert_eq!(judged.outcome, Outcome::OverCeiling(Ceiling::Atoms), "{shortcuts:?}");
         }
     });
@@ -596,13 +596,13 @@ fn an_obligation_has_one_outcome_with_the_shortcut_on_and_off() {
         };
         at_close(facts, |state, point, goal| {
             let on = judge(state, point, goal).expect("judged");
-            let off = judge_with(state, point, goal, Shortcuts::Off).expect("judged");
+            let off = judge_with(state, point, &[], goal, Shortcuts::Off).expect("judged");
             assert!(expected(&off.outcome), "{name}: {:?}", off.outcome);
             assert_eq!((&on.outcome, &on.residual), (&off.outcome, &off.residual), "{name}");
             assert_eq!(on.work.shortcut, 0, "{name}: the shortcut proves only what it answers");
             for (fixed, outcome) in [(Relation::True, Outcome::Proved), (Relation::False, Outcome::Refuted)] {
                 for shortcuts in [Shortcuts::On, Shortcuts::Off] {
-                    let judged = judge_with(state, point, &fixed, shortcuts).expect("judged");
+                    let judged = judge_with(state, point, &[], &fixed, shortcuts).expect("judged");
                     assert_eq!(judged.outcome, outcome, "{name}: {fixed:?} with {shortcuts:?}");
                 }
             }

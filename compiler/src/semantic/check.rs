@@ -947,6 +947,10 @@ fn check_semantics_attempt(
     receipts: Option<&dyn receipts::ProofReceipts>,
     repair_mode: effect_repairs::RepairMode,
 ) -> Result<CheckedProgramData, CheckStop> {
+    // The certificate comparison a compiler test runs reads only the
+    // relations this attempt forms: its node paths are this unit's.
+    #[cfg(test)]
+    super::kernel::relation::recording::begin_check();
     DeclarationInventory::new(resolved).and_then(|declarations| {
         declarations.check_entry_positions()?;
         let mut types = TypeContext::new(&declarations);

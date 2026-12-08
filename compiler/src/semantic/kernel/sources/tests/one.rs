@@ -201,7 +201,7 @@ fn a_family_with_257_instances_is_over_the_instances_ceiling() {
             assert_eq!(formed_over, over, "{compared} compared values");
             let goal = atom(&[(a, 1)], Written::GreaterEqual, &[], 0);
             let entry = Point::at(0, 0).expect("a point");
-            let judged = derive::judge_assuming(state, entry, &facts, &goal, Shortcuts::On).expect("judged");
+            let judged = derive::judge_with(state, entry, &facts, &goal, Shortcuts::On).expect("judged");
             assert_eq!(
                 judged.outcome == Outcome::OverCeiling(derive::instances::Ceiling::Instances),
                 over,
@@ -237,7 +237,7 @@ fn a_routed_postcondition_is_judged_under_its_variant() {
         let Claim::Relation(goal) = &answer.goal.claim else {
             panic!("a relation: {answer:?}");
         };
-        let alone = derive::judge_with(state, *point, goal, Shortcuts::On).expect("judged");
+        let alone = derive::judge_with(state, *point, &[], goal, Shortcuts::On).expect("judged");
         assert_ne!(alone.outcome, Outcome::Proved, "nothing assumed: {alone:?}");
     });
 }

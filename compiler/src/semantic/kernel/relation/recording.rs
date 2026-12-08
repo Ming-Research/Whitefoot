@@ -66,15 +66,27 @@ pub(crate) struct FormationRecord {
     pub(crate) elsewhere: Vec<(Site, Result<Formed<Read>, FormationFailure>)>,
 }
 
-/// The records of one recording.
+/// The records of one recording, and where the check under way began
+/// among them.
 #[derive(Default)]
 pub(crate) struct Records {
     all: Vec<FormationRecord>,
+    check: usize,
 }
 
 /// The records of one recording, shared by the threads that record into it.
 #[derive(Clone)]
 pub(crate) struct Sink(Arc<Mutex<Records>>);
+
+impl Sink {
+    /// What `read` gives of the records the check under way formed so far: a
+    /// node path names a node of one check's unit only.
+    #[cfg(test)]
+    pub(crate) fn read<T>(&self, read: impl FnOnce(&[FormationRecord]) -> T) -> T {
+        let records = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        read(records.all.get(records.check..).unwrap_or_default())
+    }
+}
 
 thread_local! {
     static SINK: RefCell<Option<Sink>> = const { RefCell::new(None) };
@@ -93,6 +105,7 @@ impl Recording {
 
     pub(crate) fn finish(self) -> Vec<FormationRecord> {
         let mut records = (self.0).0.lock().unwrap_or_else(PoisonError::into_inner);
+        records.check = 0;
         std::mem::take(&mut records.all)
     }
 }
@@ -133,6 +146,25 @@ pub(crate) fn record(record: FormationRecord) {
             .unwrap_or_else(PoisonError::into_inner)
             .all
             .push(record);
+    }
+}
+
+/// `read` over the records the check under way formed so far, where a
+/// test records on this thread.
+#[cfg(test)]
+pub(crate) fn with_records<T>(read: impl FnOnce(&[FormationRecord]) -> T) -> Option<T> {
+    Some(current()?.read(read))
+}
+
+/// Marks where one check of a unit begins: from here on, [`Sink::read`]
+/// gives only the relations this check forms, so the relations of an
+/// earlier check, whose node paths name another unit's nodes, are not read
+/// as this check's.
+#[cfg(test)]
+pub(crate) fn begin_check() {
+    if let Some(Sink(records)) = current() {
+        let mut records = records.lock().unwrap_or_else(PoisonError::into_inner);
+        records.check = records.all.len();
     }
 }
 

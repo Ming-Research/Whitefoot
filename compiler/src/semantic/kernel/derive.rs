@@ -21,6 +21,7 @@
 //! A problem's two structural ceilings [DER-2] are the only bounds; nothing
 //! counts the derivation's work to select an outcome.
 
+pub(crate) mod domain;
 pub(crate) mod instances;
 pub(crate) mod join;
 pub(crate) mod literal;
@@ -72,36 +73,25 @@ pub(crate) struct Judgment {
 }
 
 /// Derives `goal` at `point` [DER-1], the shortcut tried first.
-#[cfg_attr(not(test), expect(dead_code, reason = "the derivation's tests judge a relation at a point; the checker judges through the fact sources' adapter"))]
 pub(crate) fn judge(state: &mut State<'_>, point: Point, goal: &Relation<ValueId>) -> Result<Judgment, StateFailure> {
-    judge_with(state, point, goal, Shortcuts::On)
+    judge_with(state, point, &[], goal, Shortcuts::On)
 }
 
-/// Derives `goal` at `point` [DER-1], the shortcut tried first where
-/// `shortcuts` is on.
-#[cfg_attr(not(test), expect(dead_code, reason = "the derivation's tests and recording judge a relation at a point; the checker judges through the fact sources' adapter"))]
+/// Derives `goal` at `point` with every fact of `extra` holding as well as
+/// the state's [DER-1], the shortcut tried first where `shortcuts` is on: a
+/// certificate adds its steps to its target's problem this way [PRF-1], and
+/// a routed postcondition is judged where its result holds its variant
+/// [REL-6]. The extra facts enter this problem alone, the state keeps none of
+/// them, and the residual's conjuncts are judged over the same facts.
 pub(crate) fn judge_with(
     state: &mut State<'_>,
     point: Point,
-    goal: &Relation<ValueId>,
-    shortcuts: Shortcuts,
-) -> Result<Judgment, StateFailure> {
-    judge_assuming(state, point, &[], goal, shortcuts)
-}
-
-/// Derives `goal` at `point` where every fact of `assuming` holds as well
-/// as the state's [DER-1], as a routed postcondition is judged where its
-/// result holds its variant [REL-6]; the residual's conjuncts are judged the
-/// same way.
-pub(crate) fn judge_assuming(
-    state: &mut State<'_>,
-    point: Point,
-    assuming: &[Fact],
+    extra: &[Fact],
     goal: &Relation<ValueId>,
     shortcuts: Shortcuts,
 ) -> Result<Judgment, StateFailure> {
     let mut facts = state.facts(point)?;
-    for fact in assuming {
+    for fact in extra {
         if !facts.contains(fact) {
             facts.push(fact.clone());
         }
@@ -219,9 +209,9 @@ fn close(mut former: Former<'_, '_>, sides: Option<Sides>) -> Result<Formed, Sta
     })))
 }
 
-/// The problem of `goal` at `point` over the given facts of the state
-/// there, or of none, decided: proved where the problem with the goal's
-/// negation is contradictory, refuted where the one with the goal is. Within the
+/// The problem of `goal`, or of none, over the given facts of the state at
+/// `point`, decided: proved where the problem with the goal's negation is
+/// contradictory, refuted where the one with the goal is. Within the
 /// ceilings, with a goal and the shortcut on, the part of the negation's
 /// problem connected to the goal is decided first, and proved where it is
 /// contradictory; a build with debug assertions then decides the whole

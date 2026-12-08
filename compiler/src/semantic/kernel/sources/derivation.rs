@@ -187,7 +187,7 @@ impl Derivation for One {
             Relation::And(_) => Relation::And(derived.clone()),
             _ => derived[0].clone(),
         };
-        let judgment = derive::judge_assuming(state, point, &goal.assuming, &posed, self.shortcuts)?;
+        let judgment = derive::judge_with(state, point, &goal.assuming, &posed, self.shortcuts)?;
         self.work = derive::add(self.work, judgment.work);
         let residual = judgment
             .residual

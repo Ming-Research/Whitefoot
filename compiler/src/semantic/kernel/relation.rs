@@ -39,7 +39,8 @@ use super::super::model::{BindingId, CheckedMeasure, CheckedType, FloatType};
 
 pub(crate) use exact::Exact;
 pub(crate) use form::{
-    CallForm, Connective, Env, Literal, Name, Parts, Selected, StepForm, Unanswered, form,
+    CallForm, Connective, Env, Literal, Name, Operand, Parts, Selected, StepForm, Unanswered, form,
+    form_atoms, written_comparison,
 };
 
 /// A formed relation: one plain relation, or a range clause.
@@ -254,11 +255,28 @@ impl<K: Ord + Clone> Sum<K> {
     }
 }
 
+/// A comparison step as written: its operator and, where both sides are
+/// integers, the comparison as [DER-1] writes it, which a multiplied step
+/// scales and a repeated step is compared by [PRF-1].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct WrittenComparison<K: Ord> {
+    pub(crate) written: Written,
+    pub(crate) bound: Option<Bound<K>>,
+}
+
+/// `sum op 0` as [DER-1] writes a comparison: its sides moved and its terms
+/// merged, before any division by a common divisor, which only the theory
+/// step does.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Bound<K: Ord> {
+    pub(crate) sum: Sum<K>,
+    pub(crate) op: CompareOp,
+}
+
 /// The one constructor of a comparison atom: `left written right`, in its
 /// canonical form, or the constant relation it reduces to.
 ///
-/// Over exact integers it moves both sides to `sum op 0` (`a < b` as
-/// `a - b + 1 <= 0`, `a >= b` as `b - a <= 0`, `>`/`<=` alike), merges terms,
+/// Over exact integers it moves both sides to `sum op 0` as [`bound`] does,
 /// decides a sum with no term, divides by the coefficients' greatest common
 /// divisor g (`sum + c <= 0` keeps `ceil(c / g)`; an equality whose constant
 /// g does not divide is false and such a disequality true), orients an
@@ -269,6 +287,15 @@ pub(crate) fn compare<K: Ord + Clone>(
     written: Written,
     right: &Sum<K>,
 ) -> Result<Relation<K>, OverI128> {
+    let Bound { sum, op } = bound(left, written, right);
+    canonical(sum, op)
+}
+
+/// `left written right` as [DER-1] writes it: `a < b` as `a - b + 1 <= 0`,
+/// `a <= b` as `a - b <= 0`, `a > b` as `b - a + 1 <= 0`, `a >= b` as
+/// `b - a <= 0`, `a == b` as `a - b == 0` and `a != b` as `a - b != 0`, its
+/// terms merged.
+pub(crate) fn bound<K: Ord + Clone>(left: &Sum<K>, written: Written, right: &Sum<K>) -> Bound<K> {
     let mut sum = Sum::constant(Exact::default());
     let op = match written {
         Written::Equal | Written::NotEqual | Written::LessEqual => {
@@ -298,7 +325,7 @@ pub(crate) fn compare<K: Ord + Clone>(
             CompareOp::Le
         }
     };
-    canonical(sum, op)
+    Bound { sum, op }
 }
 
 fn canonical<K: Ord + Clone>(sum: Sum<K>, op: CompareOp) -> Result<Relation<K>, OverI128> {
