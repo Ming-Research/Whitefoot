@@ -373,30 +373,23 @@ jobs:
             }'
 
       # A budget holds only while somebody can see it slipping. This prints the
-      # ten largest gaps between one case reporting and the next, so the case
-      # that grew is named in the run that grew it.
-      #
-      # It is a ranking of gaps, not a table of durations: cargo runs the cases
-      # of one target on as many threads as the host has cores, so a gap is a
-      # lower bound on the wall of the case that closed it, and a case that ran
-      # entirely beside a slower one can be invisible. That is enough for the
-      # job it has — a case that goes from milliseconds to minutes closes a
-      # minutes-long gap on any host — and it costs no test time, which a real
-      # per-case measurement on stable Rust would.
-      - name: Ten largest gaps in ${{ matrix.name }}
+      # ten slowest tests of the job by the seconds libtest reported for each
+      # (`--report-time`, asked for in compiler/Makefile and
+      # .github/shard-tests.pl), so the test that grew is named in the run that
+      # grew it. A test's seconds are those of the thread that ran it, on a host
+      # that runs the tests of one target on as many threads as it has cores.
+      - name: Ten slowest tests in ${{ matrix.name }}
         if: always()
         run: |
           test -s "$RUNNER_TEMP/stage.log" || exit 0
           {
-            echo "### ${{ matrix.name }} (${{ matrix.os }}) — ten largest completion gaps"
+            echo "### ${{ matrix.name }} (${{ matrix.os }}) — ten slowest tests"
             echo
-            echo 'Seconds between one case reporting and the previous one, so a lower'
-            echo 'bound on the wall of the case that closed the gap.'
+            echo 'Seconds libtest reported for each test.'
             echo
             echo '```text'
-            awk '{ moment = $1; $1 = ""; if (previous != "") printf "%8.1f%s\n", moment - previous, $0; previous = moment }' \
+            sed -nE 's/^[0-9.]+ +(test .* \.\.\. .*) <([0-9.]+)s>$/\2 \1/p' \
               "$RUNNER_TEMP/stage.log" \
-              | grep -E '\.\.\. (ok|FAILED|ignored)$' \
               | sort -rn | head -10
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
