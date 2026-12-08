@@ -581,15 +581,12 @@ impl<'a> Walk<'a> {
                 continue;
             }
             if let IrInstruction::Define {
-                operation: IrOperation::Integer { operation, arguments, .. },
+                operation: IrOperation::Integer { operation, .. },
                 ..
             } = instruction
                 && *operation == IrIntegerOperation::AddWrap
             {
                 *operation = IrIntegerOperation::AddExact;
-                // Control (#526): the operands swapped, which the comparison
-                // must report.
-                arguments.swap(0, 1);
                 found += 1;
             }
         }
