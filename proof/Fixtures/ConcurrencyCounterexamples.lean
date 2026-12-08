@@ -431,6 +431,60 @@ def lateRelease : Script := ⟨[
         m.strands.all (fun st => st.reach.holding.isEmpty) &&
         (m.strand? [0]).map (·.completed) == some false) == some true
 
+/-! ## An order shorter than the effects taken (`PermissionKeepsInOrder` (b)) -/
+
+/-- The site of `twoHosts` taken, under an order of host effects that names
+the second member's alone. -/
+def shortOrder : Env :=
+  { inputs := { hostOutcome := outcomes, hostOrder := [[1]] }, overlap := fun _ _ => true }
+
+-- Taken, the second member's host effect is in turn and then the first's,
+-- the order having no entry left: every final has ended with every member
+-- complete, after more host effects than the order names. An exchange of
+-- entries leaves a one-entry order as it is, and under it no execution that
+-- overlaps nothing ends or shows a host event: the first member executes
+-- first and its host effect is not in turn.
+#guard (explore twoHosts shortOrder 80 (Machine.start twoHosts)).map (fun ms =>
+    !ms.isEmpty && ms.all fun m =>
+      m.ended.isSome && decide (shortOrder.inputs.hostOrder.length < m.hostDone) &&
+        m.strands.all (fun st => !st.member || st.completed)) == some true
+#guard (explore twoHosts shortOrder.inOrder 80 (Machine.start twoHosts)).map (fun ms =>
+    !ms.isEmpty && ms.all fun m => m.ended.isNone && (history m.trace).isEmpty) == some true
+
+/-! ## A later member's step that is not defined (`TakenMemberStepsDefined`) -/
+
+/-- The first member never returns; the second member's first step is not
+defined. -/
+def lateStuck : Script := ⟨[
+  [ fun _ => .finish (.overlap [((1, 0), []), ((2, 0), [])] [] (0, 1)),
+    fun _ => .finish (.ret (some (status 0))) ],
+  [ fun _ => .finish (.goto (1, 0)) ],
+  [ fun a => .read (v a "missing") fun _ => .finish (.goto (2, 1)),
+    fun _ => .finish (.ret none) ]
+]⟩
+
+/-- Whether some strand of a machine is stuck. -/
+def someStuck (c : Script) (env : Env) (m : Machine Pt) : Bool :=
+  m.strands.any fun st =>
+    match stepStrand c env m st.id with
+    | .stop (.stuck _) => true
+    | _ => false
+
+/-- Every machine an execution passes through within `fuel` steps. -/
+def passed (c : Script) (env : Env) : Nat → Machine Pt → List (Machine Pt)
+  | 0, m => [m]
+  | n + 1, m =>
+    m :: (m.strands.filterMap fun st => stepBy c env m st.id).flatMap fun m' => passed c env n m'
+
+-- The views permit the site. In order the second member never executes, and
+-- no machine within twelve steps has a stuck strand; taken, its step is not
+-- defined while the first member runs on. No premise of the statements of
+-- part L12 excludes it: a step that is not defined makes no event.
+#guard (pathJudges).runPermits
+  [{ accesses := [] }, { accesses := [{ use := .read, place := some ["own", "missing"], own := true }] }]
+#guard (passed lateStuck {} 12 (Machine.start lateStuck)).all fun m => !someStuck lateStuck {} m
+#guard (passed lateStuck takeAll 4 (Machine.start lateStuck)).any fun m => someStuck lateStuck takeAll m
+
 /-! ## The rows of the fixtures are not lawful over every value (`AccRow.Lawful`) -/
 
 -- `addCodes` adds two integer codes and keeps its first operand otherwise,
