@@ -915,10 +915,11 @@ theorem tuples_complete
     | some rd =>
       obtain ⟨cur, ty', e⟩ := rd
       rw [hr] at hq
+      have hq' : (stepIndex σ z (cur, ty', e)).isSome = true := hq
       cases hst : stepIndex σ z (cur, ty', e) with
       | none =>
-        rw [hst] at hq
-        simp at hq
+        rw [hst] at hq'
+        simp at hq'
       | some rs =>
         rw [tuples_index_some hr]
         exact List.mem_flatMap.2 ⟨z, index_present hsl hst, List.mem_map.2 ⟨subs,
@@ -1039,17 +1040,15 @@ theorem liftMeansParts : LiftMeansParts := by
           rw [hst] at hlen
           exact List.eq_nil_of_length_eq_zero hlen
         subst hs0
-        show [] ∈ tuplesAlong inp.setting inp.present f t (c.names t) c.steps
-        rw [hst, Carry.tuples_nil]
+        show [] ∈ tuplesAlong inp.setting inp.present f t (c.names t) (c.path.map (·.2))
+        rw [hnil]
         exact List.mem_singleton.2 rfl
       · have hst : c.steps ≠ [] := fun h => hnil (by simpa [Lifted.steps] using h)
         exact Carry.tuples_complete (σ := inp.setting) (present := inp.present) hsl c.steps f t
           (c.names t) subs hn hlen (Carry.subscriptNames_nodup _ _)
           (fun x hx hocc => Carry.subscriptNames_fresh hx (Frames.occ_names hocc))
-          (fun _ => by
-            have hd := hdef hnil
-            rwa [show c.partTerm t = pathTerm t (c.names t) c.steps from rfl,
-              Carry.definedIn_pathTerm (σ := inp.setting) _ t hst hn] at hd)
+          (fun _ => (Carry.definedIn_pathTerm (σ := inp.setting) (f.bindAll ((c.names t).zip subs)) t
+            hst hn).symm.trans (hdef hnil))
 
 /-- A value holds every invariant its type carries when the part stored at a
 path holds every invariant the part's type carries and every other carried
@@ -1075,7 +1074,8 @@ theorem storedPartKeepsCarried : StoredPartKeepsCarried := by
       have h1 : c.subscripts = subscriptsOf p + subscriptsOf r := by
         show subscriptsOf c.path = _
         rw [hpath, Carry.subscriptsOf_append]
-      rw [List.length_append, h1, hs] at hsubs
+      have h2 : (s ++ subs'').length = subscriptsOf p + subscriptsOf r := hsubs.trans h1
+      rw [List.length_append, hs] at h2
       omega
     exact Carry.holdsAt_split (σ := inp.setting) f t c
       ({ path := r, owner := c.owner, rank := c.rank, inv := c.inv } : Lifted base.Ty) p r s subs''
