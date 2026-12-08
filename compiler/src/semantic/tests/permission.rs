@@ -3672,8 +3672,8 @@ fn two_stamps(v: &[u64], n: u64) -> result: unit writes(v) contract {{
   requires v^.len == 11_u64;
   requires n <= 10_u64;
 }} {{
-  let m = check(n: n);
   let after = n + 1_u64;
+  let m = check(n: n);
   stamp(part: &v^[n..after]);
   stamp(part: &v^[10_u64..11_u64]);
   return unit;
