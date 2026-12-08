@@ -30,6 +30,9 @@ def bitsSetting : RelSetting where
   named := tNamed
   int := T.int
   isInteger := isInt
+  unsigned
+    | .int _ false => true
+    | _ => false
   isEquality := tEquality
   variants := tVariants
   field := tField
@@ -275,6 +278,9 @@ def lenSetting : RelSetting where
   named := tNamed
   int := T.int
   isInteger := isInt
+  unsigned
+    | .int _ false => true
+    | _ => false
   isEquality := tEquality
   variants := tVariants
   field := tField

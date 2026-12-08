@@ -7,6 +7,8 @@ import Fixtures.Concurrency
 import Fixtures.ConcurrencyCases
 import Fixtures.Relations
 import Fixtures.RelationCorners
+import Fixtures.Certificates
+import Fixtures.CertificatesTesting
 import Fixtures.RelRead
 import Fixtures.Syntax
 import Fixtures.Rows
