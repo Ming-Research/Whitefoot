@@ -215,7 +215,7 @@ library at eb2fa8316, LEAN-L1.md's figure.
 | counted lines of PRF-1 and PRF-2 | 17, none `Rejection: none.` |
 | Lean lines of definitions per counted line | 20.6 (29.2 with statements and proofs) |
 | statements of part L10 | 7, of which 2 proved |
-| fixture lines (`Fixtures/Certificates.lean`) | 468 |
+| fixture lines (`Fixtures/Certificates.lean`) | 471 |
 
 Per counted line the definitions fall near chapter 10's 17.3 (LEAN-L7.md):
 PRF-1's lines are long, and its multiplicity bullet alone carries the fold,
