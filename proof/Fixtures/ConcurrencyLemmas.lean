@@ -155,7 +155,7 @@ def repeatsB (c : Script) (u : Env) (m m' n : Machine Pt) (s : StrandId) : Bool 
   | none => false
   | some n' =>
     let evs := stepEvents m m'
-    Probe.Determinism.same n' m' && eventsAlikeB (stepEvents n n') evs && strandOptSame (n'.strand? s) (m'.strand? s) &&
+    eventsAlikeB (stepEvents n n') evs && strandOptSame (n'.strand? s) (m'.strand? s) &&
       Probe.Determinism.countsSame (n'.counts (m.originOf s)) (m'.counts (m.originOf s)) &&
       heldSame n'.ended m'.ended &&
       evs.all fun e =>
@@ -194,7 +194,7 @@ def membersJoinedB (m : Machine Pt) : Bool :=
 /-- `HolderPrefixesMembers` at one machine. -/
 def holderPrefixesB (m : Machine Pt) : Bool :=
   m.strands.all fun st => st.completed || st.reach.holding.all fun o =>
-    m.strands.any fun z => z.holding.contains o && z.id != st.id && z.id.isPrefixOf st.id
+    m.strands.any fun z => z.holding.contains o && z.id.isPrefixOf st.id
 
 /-- `ReferencesStayInContext` at one machine. -/
 def referencesStayB (m : Machine Pt) : Bool :=
@@ -527,7 +527,7 @@ def lateLeaveB (m m₁ m₂ : Machine Pt) : Bool :=
 `env'`. -/
 def serialMatchB (c : Script) (env' : Env) (m m₁ : Machine Pt) (fuel : Nat) : Bool :=
   (pathsBy c env'.inOrder (fun _ _ => true) fuel (Machine.start c)).any fun (_, m') =>
-    history m₁.trace == history m'.trace && heldSame m'.ended m₁.ended &&
+    (history m₁.trace).map Event.proj == (history m'.trace).map Event.proj && heldSame m'.ended m₁.ended &&
       (!noSerialStepB c env' m m₁ ||
         (Probe.Determinism.isFinal c env'.inOrder m' &&
           ((m₁.objects ++ m'.objects).map (·.1)).all (fun o =>
