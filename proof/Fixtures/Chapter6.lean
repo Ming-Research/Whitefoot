@@ -1973,10 +1973,11 @@ def constNamed (name ty : String) (cv : List CVTok) (a : Nat) : ItemView :=
 /-- `consts`, `fn h<const k: kTy>() -> r: unit` and `main`, whose statement 0
 calls `h::<arg>()` at 820. -/
 def namedArg (consts : List ItemView) (kTy : String) (arg : ConstW) : Program :=
+  let sig : Sig :=
+    { generics := [{ name := "k", kind := "const", ty := tyP kTy }],
+      results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] }
   constructed (consts ++
-    [.decl (fnView "h" { generics := [{ name := "k", kind := "const", ty := tyP kTy }],
-        results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] }
-      [stmt (.ret [.atom (lit "unit" "" (cat 102 106))]) (cat 101 107)] (cat 100 101)),
+    [.decl (fnView "h" sig [stmt (.ret [.atom (lit "unit" "" (cat 102 106))]) (cat 101 107)] (cat 100 101)),
      .decl (mainView [stmt (.call (callW (here "h") (cat 820 826) [] [[.const arg]])) (cat 819 827),
        exitWith "0" (cat 900 930)] (cat 780 790))])
 
