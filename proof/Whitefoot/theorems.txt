@@ -122,8 +122,8 @@ TypingFillsView L3 open
 Chapter6ReadsOnlyInterfaces L3 open
 
 # #815 OwnProofs/Overlap.lean
-OverlapSound L4 open
-SameOrDisjointSound L4 open
+OverlapSound L4 proved overlapSound
+SameOrDisjointSound L4 proved sameOrDisjointSound
 CoverSound L4 proved coverSound
 ContentWriteKeepsValidity L4 proved contentWriteKeepsValidity
 WindowPartsSound L4 proved windowPartsSound

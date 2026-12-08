@@ -83,34 +83,43 @@ def OutsideActivation (act : ActId) (q : Place) : Prop :=
 reference parameter was passed on entry (`entryName`). -/
 def isEntryName (n : String) : Bool := n.toList.take "$in".toList.length == "$in".toList
 
+/-- Whether a place lies outside activation `act`: its root is no binding of
+`act`. -/
+def outsideAct (act : ActId) (q : Place) : Bool :=
+  match q.root with
+  | .binding a _ => a != act
+  | _ => true
+
+/-- Whether a root's entry is no binding of activation `act` that holds the
+target a reference parameter was passed on entry, or holds targets outside
+`act`. -/
+def entryOutside (act : ActId) : Root × Held → Bool
+  | (.binding a n, h) => a != act || !isEntryName n || (h.targets.getD []).all (outsideAct act)
+  | _ => true
+
 /-- Whether each binding of activation `act` that holds the target a
 reference parameter was passed on entry holds targets outside `act`: a
 caller passes places of its own storage, a constant's or an object's state,
 never a binding of the activation it begins [REF-1]. -/
 def entryTargetsOutside (store : Store) (act : ActId) : Bool :=
-  store.roots.all fun (r, h) =>
-    match r with
-    | .binding a n =>
-      a != act || !isEntryName n ||
-        ((h.targets.getD []).all fun q =>
-          match q.root with
-          | .binding a' _ => a' != act
-          | _ => true)
-    | _ => true
+  store.roots.all (entryOutside act)
 
 /-- Whether places are pairwise distinct. -/
 def distinctPlaces : List Place → Bool
   | [] => true
   | e :: es => !es.contains e && distinctPlaces es
 
+/-- Whether a root's entry holds no range reference, or one whose elements
+are distinct slots of its base. -/
+def rangeHeldOk : Root × Held → Bool
+  | (_, .range b es) => es.all (fun e => e == b.below [Layout.slots, e.path.getLastD 0]) && distinctPlaces es
+  | _ => true
+
 /-- Whether every range reference the store holds holds distinct slots of its
 base: each element is a slot under the base's slots part, as a range, a page,
 a segment and `all` select them [REF-4], and no two are one slot. -/
 def rangesWellFormed (store : Store) : Bool :=
-  store.roots.all fun (_, h) =>
-    match h with
-    | .range b es => es.all (fun e => e == b.below [Layout.slots, e.path.getLastD 0]) && distinctPlaces es
-    | _ => true
+  store.roots.all rangeHeldOk
 
 /-- What the references a store holds give the overlap judgment of a frame of
 activation `act`, which no judgment at a node states: the targets its
