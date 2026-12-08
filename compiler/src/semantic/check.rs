@@ -1027,7 +1027,8 @@ impl<'unit> DeclarationInventory<'unit> {
             .is_some_and(|file| file.prelude().is_some()))
     }
     /// The rules the unit is judged under: the active specification's, or
-    /// the draft's shared-state rules beside them [`crate::RuleSet`].
+    /// the draft's shared-state and relation-formation rules beside them
+    /// [`crate::RuleSet`].
     pub(in crate::semantic::check) fn rule_set(&self) -> crate::RuleSet {
         self.resolved
             .syntax()

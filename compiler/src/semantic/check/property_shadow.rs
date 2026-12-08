@@ -3,9 +3,11 @@
 //!
 //! While a test records, the active checker answers each type property it
 //! decides as it always does, and the property block answers the same
-//! question from the table; both are recorded. Nothing here runs otherwise,
-//! and nothing here changes a verdict. It is deleted with the active checker
-//! when the new checker becomes active.
+//! question from the table; both are recorded. Otherwise only the relation
+//! formation reads the view, for OP-16 where it runs under the draft's rules
+//! (`relation_shadow`), and nothing here changes a verdict of the active
+//! rules. It is deleted with the active checker when the new checker becomes
+//! active.
 
 use std::collections::BTreeSet;
 
@@ -213,6 +215,18 @@ impl TypeContext<'_> {
             types: &view,
         };
         resolver.all_reached(ty).is_some()
+    }
+
+    /// Whether `ty` is an equality type [OP-16], as the draft's table gives
+    /// it; `None` where the table cannot read a part the answer needs: a type
+    /// parameter, a symbolic constant or a nominal not yet complete.
+    pub(super) fn draft_equality_type(&self, ty: CheckedType) -> Option<bool> {
+        let view = PropertyView(self);
+        Resolver {
+            table: &super::super::kernel::property::TABLE,
+            types: &view,
+        }
+        .equality(ty)
     }
 
     /// Records one property the active checker decided, `old`, beside what
