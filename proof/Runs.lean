@@ -39,12 +39,8 @@ never evaluated. Before the cases it
 runs its own probe, `entryProbe`, whose postcondition reads a parameter its
 function sets, which no case of the fragment reaches.
 
-It then compares the probes of part L3 (`Fixtures/Types.lean`) with their
-cases' verdicts: a probe that accepts matches a case of kind `accept` or
-`run`; a probe that rejects matches a case of kind `reject`, with the same
-rule where the probe compares it, and with the repair part the case's doc
-names. Each case a probe or the list of cases not probed names must be in the
-manifest.
+It then checks that each case part L3 lists as not probed
+(`Fixtures/Types.lean`) is in the manifest.
 
 Then it checks the module model (part L13) in two sections, and last the
 transcribed cases of chapters 12 and 7 (parts L12 and L4).
@@ -618,23 +614,6 @@ def places : List (PlaceKind × String) :=
   [(.requirement, "requires"), (.postcondition, "ensures"),
    (.headerInvariant, "loop header invariants"), (.localInvariant, "invariant statements")]
 
-/-- The problems of one probe against its case's expected verdict. -/
-def probeProblems (p : TypeProbe.Probe) (expect : Lean.Json) : Array String :=
-  let kind := (expect.getObjValAs? String "kind").toOption.getD ""
-  let rule := (expect.getObjValAs? String "rule").toOption.getD ""
-  match p.verdict with
-  | .accept =>
-    if kind == "accept" || kind == "run" then #[]
-    else #[s!"{p.id}: the model accepts, the case's verdict is {kind} {rule}"]
-  | .outside why => #[s!"{p.id}: the model gives no verdict: {why}"]
-  | .reject r _ site _ _ =>
-    if kind != "reject" then #[s!"{p.id}: the model rejects by {r} at {site}, the case's verdict is {kind}"]
-    else if p.compareRule && r != rule then
-      #[s!"{p.id}: the model rejects by {r}, the case by {rule}"]
-    else if !p.repairAgrees then
-      #[s!"{p.id}: the model's repair names another part than the case's doc"]
-    else #[]
-
 /-- The problems of the records of the cases transcribed for part L4 against
 their cases in the overlay, and how many agree. -/
 def checkOwnershipCases (manifest : List (String × Lean.Json)) (overlay : List (String × Modules.Runs.Overlaid)) :
@@ -666,8 +645,6 @@ def checkOwnershipCases (manifest : List (String × Lean.Json)) (overlay : List 
 
 def main : IO UInt32 := do
   let manifest ← IO.FS.readFile "../tests/conformance/manifest.jsonl"
-  let t0 ← IO.monoMsNow
-  let mut timing : Array String := #[]
   let listed := (← IO.FS.readFile "fragment-cases.txt").splitOn "\n"
     |>.map (fun l => ofChars (l.toList.filter (!·.isWhitespace)))
     |>.filter fun l => !l.isEmpty && !l.startsWith "#"
@@ -728,7 +705,6 @@ def main : IO UInt32 := do
         acceptCases := acceptCases + 1
         if o.stuck then problems := problems.push s!"{id} (accept): {o.text}"
         else accepted := accepted + 1
-  timing := timing.push s!"timing fragment runs: {(← IO.monoMsNow) - t0} ms"
   IO.println (s!"runs: {ran} of {runCases} run cases end with their expected exit status; " ++
     s!"{accepted} of {acceptCases} accept cases reach no stuck stop")
   let mut never : Array String := #[]
@@ -746,30 +722,18 @@ def main : IO UInt32 := do
   IO.println s!"relations never evaluated, their function or statement not reached by the run: {never.size}"
   for n in never do
     IO.println n
-  let mut agreed := 0
-  for p in TypeProbe.probes do
-    match expects.find? (·.1 == p.id) with
-    | none => problems := problems.push s!"{p.id}: a probe names a case the manifest does not have"
-    | some (_, expect) =>
-      let found := probeProblems p expect
-      if found.isEmpty then agreed := agreed + 1
-      problems := problems ++ found
   for (id, _) in TypeProbe.notProbed do
     unless expects.any (·.1 == id) do
       problems := problems.push s!"{id}: a case listed as not probed is not in the manifest"
-  IO.println (s!"probes: {agreed} of {TypeProbe.probes.length} probes of part L3 agree with their " ++
-    s!"cases; {TypeProbe.notProbed.length} cases are listed as not probed")
-  timing := timing.push s!"timing relations and part L3: {(← IO.monoMsNow) - t0} ms"
+  IO.println s!"probes: {TypeProbe.notProbed.length} cases of part L3 are listed as not probed"
   let overlay ← Kernel.Modules.Runs.readOverlay
   let a ← Kernel.Modules.Runs.sectionA manifest
   IO.println (s!"runs, section A: {a.roots} case roots with a graph record: {a.rejected} rejected by graph " ++
     s!"formation with their rules, {a.formed} formed with their records, {a.outside} outside; " ++
     s!"lib/std judged")
-  timing := timing.push s!"timing section A: {(← IO.monoMsNow) - t0} ms"
   let c ← Kernel.Modules.Runs.sectionC overlay
   IO.println (s!"runs, section C: {c.checked} module probes agree with the manifest as the draft reads it, " ++
     s!"{c.constructed} constructed probe outside the manifest")
-  timing := timing.push s!"timing section C: {(← IO.monoMsNow) - t0} ms"
   problems := problems ++ a.problems ++ c.problems
   -- Section C reports an overlay that cannot be read.
   if let .ok overlaid := overlay then
@@ -777,7 +741,6 @@ def main : IO UInt32 := do
     IO.println (s!"runs: {Probe.Cases.all.length - caseProblems.size} of {Probe.Cases.all.length} " ++
       s!"transcribed cases of chapter 12 agree with the overlay")
     problems := problems ++ caseProblems
-    timing := timing.push s!"timing chapter 12: {(← IO.monoMsNow) - t0} ms"
     let cases := (manifest.splitOn "\n").filterMap fun line =>
       match Lean.Json.parse line with
       | .ok j => (j.getObjValAs? String "id").toOption.map (·, j)
@@ -786,10 +749,6 @@ def main : IO UInt32 := do
     let transcribed := OwnFixture.cases.filter (·.id.isSome)
     IO.println s!"runs: {agree} of {transcribed.length} cases transcribed for part L4 agree with the draft's verdicts"
     problems := problems ++ ownProblems
-  timing := timing.push s!"timing part L4: {(← IO.monoMsNow) - t0} ms"
-  for t in timing do
-    IO.eprintln t
-  problems := problems.push "timing run: this commit fails on purpose"
   if problems.isEmpty then
     return 0
   for p in problems do

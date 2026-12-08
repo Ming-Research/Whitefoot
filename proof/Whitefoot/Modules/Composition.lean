@@ -46,7 +46,8 @@ def SelectsByContent (sel : Select) : Prop :=
 def tyText (t : TyRef) : String :=
   " ".intercalate (t.map fun
     | .param k => s!"T{k}"
-    | .head n _ => n)
+    | .head n _ => n
+    | .const n => toString n)
 
 -- spec PROG-5 25dd7a40886c1091
 /-- A heap-allocating operation: a construction record whose declared
