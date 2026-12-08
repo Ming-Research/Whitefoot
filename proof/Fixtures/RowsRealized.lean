@@ -449,19 +449,50 @@ theorem node_propagate {f : Fn FTy Clause} {b : BodyView FTy} {pt : SourcePt} {a
   simp only [if_neg hi, if_neg hr, hn]
   exact hx
 
-/-- A match under the form before the alignment: its row reads a place first, and the arm
-condition is on what follows that read. -/
-theorem node_matchRead {f : Fn FTy Clause} {b : BodyView FTy} {pt : SourcePt} {act : ActId} {i : Nat}
-    {t : FTy} {arms : List (List Label)} {hasElse : Bool} {p : Place} {k : Held → Row SourcePt}
+/-- A match whose scrutinee is a call's result: its row consumes the result and selects. -/
+theorem node_matchConsume {f : Fn FTy Clause} {b : BodyView FTy} {pt : SourcePt} {act : ActId} {i : Nat}
+    {t : FTy} {arms : List (List Label)} {hasElse : Bool} {tmp : Place} {sel : Held → Row SourcePt}
     (hi : i ≠ b.normalExit) (hr : i ≠ b.returnSink) (hn : b.node i = .matchOn t arms hasElse)
-    (hrow : Code.rowAt code pt act = .read p k)
-    (harm : ∀ v : Owned, k (.owned v) = .outside whyNoArm →
+    (hrow : Code.rowAt code pt act = .consume tmp sel)
+    (harm : ∀ v : Owned, sel (.owned v) = .outside whyNoArm →
       armSelects (real.variantOf t v) v.intValue arms hasElse = false)
-    (hends : RowEnds ownedByNoKind (fun why => why = whyNoArm ∨ ¬ L6Stuck why) (Code.rowAt code pt act)) :
+    (hends : ∀ h, RowEnds ownedByNoKind (fun why => why = whyNoArm ∨ ¬ L6Stuck why) (sel h)) :
     NodeRealized code prog real f b pt act i := by
+  have hx : ∃ (ev : (Held → Row SourcePt) → Row SourcePt) (sel' : Held → Row SourcePt),
+      Code.rowAt code pt act = ev sel' ∧ Evaluates (fun _ => True) ev ∧
+      (∀ v : Owned, sel' (.owned v) = .outside whyNoArm →
+        armSelects (real.variantOf t v) v.intValue arms hasElse = false) ∧
+      ∀ h, RowEnds ownedByNoKind (fun why => why = whyNoArm ∨ ¬ L6Stuck why) (sel' h) :=
+    ⟨fun k => .consume tmp k, sel, hrow, fun _ => ReachesWith.consume _ _ fun h => ReachesWith.here h trivial,
+      harm, hends⟩
   unfold NodeRealized
   simp only [if_neg hi, if_neg hr, hn]
-  exact ⟨⟨p, k, hrow, harm⟩, hends⟩
+  exact hx
+
+/-- A match whose scrutinee enters no function: its row is the scrutinee's evaluation by
+`withExpr`, handed to the selection, each of whose ends no judgment of chapter 9 excludes. -/
+theorem node_matchExpr {f : Fn FTy Clause} {b : BodyView FTy} {pt : SourcePt} {act : ActId} {i : Nat}
+    {t : FTy} {arms : List (List Label)} {hasElse : Bool} {scope : List (String × String)} {fuel : Nat}
+    {e : Tree} {sel : Held → Row SourcePt}
+    (hi : i ≠ b.normalExit) (hr : i ≠ b.returnSink) (hn : b.node i = .matchOn t arms hasElse)
+    (hrow : Code.rowAt code pt act = withExpr prm src act scope fuel e sel)
+    (hev : ∀ k : Held → Row SourcePt,
+      ReachesWith (fun _ => True) k (fun why => ¬ L6Stuck why) (withExpr prm src act scope fuel e k))
+    (hall : ∀ h, RowEnds ownedByNoKind (fun why => ¬ L6Stuck why) (sel h)) :
+    NodeRealized code prog real f b pt act i := by
+  have harm : ∀ v : Owned, sel (.owned v) = .outside whyNoArm →
+      armSelects (real.variantOf t v) v.intValue arms hasElse = false := fun v hv =>
+    absurd (show L6Stuck whyNoArm by unfold L6Stuck; decide) (rowEnds_outside (hall (.owned v)) hv)
+  have hx : ∃ (ev : (Held → Row SourcePt) → Row SourcePt) (sel' : Held → Row SourcePt),
+      Code.rowAt code pt act = ev sel' ∧ Evaluates (fun _ => True) ev ∧
+      (∀ v : Owned, sel' (.owned v) = .outside whyNoArm →
+        armSelects (real.variantOf t v) v.intValue arms hasElse = false) ∧
+      ∀ h, RowEnds ownedByNoKind (fun why => why = whyNoArm ∨ ¬ L6Stuck why) (sel' h) :=
+    ⟨fun k => withExpr prm src act scope fuel e k, sel, hrow, hev, harm,
+      fun h => rowEnds_mono (fun _ hc => hc) (fun _ hw => Or.inr hw) (hall h)⟩
+  unfold NodeRealized
+  simp only [if_neg hi, if_neg hr, hn]
+  exact hx
 
 /-! ## Each point -/
 
@@ -516,23 +547,39 @@ theorem main_0 (act : ActId) : NodeRealized code prog real fnMain bodyMain ⟨"m
 theorem main_1 (act : ActId) : NodeRealized code prog real fnMain bodyMain ⟨"main", [1], 0⟩ act 1 :=
   node_source (by decide) (by decide) rfl rfl rfl (by unmemo; row_auto)
 
-/-- The match on `run`'s result: its row consumes the call's result, so it begins with no read. -/
+/-- The match on `run`'s result: a value of neither variant selects no arm, and the value of
+each variant goes on in its arm. -/
 theorem main_1_1 (act : ActId) : NodeRealized code prog real fnMain bodyMain ⟨"main", [1], 1⟩ act 2 := by
-  apply node_matchRead (by decide) (by decide) rfl
+  apply node_matchConsume (by decide) (by decide) rfl
   · unmemo; rfl
+  · intro v hv
+    cases v
+    case agg hp t ps =>
+      rcases t with _ | _ | t
+      · exact (rowEnds_never (ctl := ownedByNoKind) (by row_auto) hv).elim
+      · exact (rowEnds_never (ctl := ownedByNoKind) (by row_auto) hv).elim
+      · rfl
+    all_goals rfl
+  · intro h
+    cases h
+    case owned v =>
+      cases v
+      case agg hp t ps => rcases t with _ | _ | t <;> row_auto
+      all_goals row_auto
+    all_goals row_auto
 
 theorem main_1_0_0 (act : ActId) : NodeRealized code prog real fnMain bodyMain ⟨"main", [1, 0, 0], 0⟩ act 3 :=
   node_retEnds (by decide) (by decide) rfl (by unmemo; row_auto)
 
-/-- The match on `k +wrap 1_u8`: its row reads `k` first, and what follows selects no arm for
-no value, since the inner match's one arm is `else`. -/
+/-- The match on `k +wrap 1_u8`: its evaluation reads `k`, reads the literal and computes, over
+every continuation. -/
 theorem main_1_1_0 (act : ActId) : NodeRealized code prog real fnMain bodyMain ⟨"main", [1, 1, 0], 0⟩ act 4 := by
-  apply node_matchRead (by decide) (by decide) rfl
+  apply node_matchExpr (scope := innerScope) (fuel := innerFuel) (e := innerExpr) (by decide) (by decide) rfl
   · unmemo; rfl
-  · intro v hv
-    exact absurd (show L6Stuck whyNoArm by unfold L6Stuck; decide)
-      (rowEnds_outside (ctl := ownedByNoKind) (out := fun why => ¬ L6Stuck why) (by row_auto) hv)
-  · unmemo; row_auto
+  · intro k
+    row_auto
+  · intro h
+    row_auto
 
 theorem main_1_1_0_0_0 (act : ActId) :
     NodeRealized code prog real fnMain bodyMain ⟨"main", [1, 1, 0, 0, 0], 0⟩ act 5 :=

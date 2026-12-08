@@ -244,10 +244,10 @@ def NodeRealized [Code C P] (c : C) (prog : Prog T K) (r : Realization T P) (f :
           RowEnds ownedByNoKind notL6 rest) ∧
         ∃ ret : List Held → Row P, (∀ h, onErr h = ret [h]) ∧ ReturnsWith c r f b act ret
     | .matchOn t arms hasElse =>
-      (∃ (p : Place) (k : Held → Row P), row = .read p k ∧
-        ∀ v : Owned, k (.owned v) = .outside whyNoArm →
+      ∃ (ev : (Held → Row P) → Row P) (sel : Held → Row P), row = ev sel ∧ Evaluates (fun _ => True) ev ∧
+        (∀ v : Owned, sel (.owned v) = .outside whyNoArm →
           armSelects (r.variantOf t v) v.intValue arms hasElse = false) ∧
-      RowEnds ownedByNoKind (fun why => why = whyNoArm ∨ ¬ L6Stuck why) row
+        ∀ h, RowEnds ownedByNoKind (fun why => why = whyNoArm ∨ ¬ L6Stuck why) (sel h)
     | .other => RowEnds ownedByNoKind notL6 row
 
 /-- Where a call's results go [FN-1, OP-12, WAIT-3]: at a node that
