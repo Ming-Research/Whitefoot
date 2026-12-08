@@ -9,10 +9,14 @@ is evaluated as native code when the file is elaborated, and its value is
 inserted in its place as a literal. The kernel then checks whatever a proof
 needs of the literal, so the evaluation is trusted for nothing.
 
-This library is outside `Whitefoot` because `StandardAxioms` walks every
-declaration of that library, and the declarations here are tools of
-elaboration, not part of the model: the literals the elaborators insert are
-plain data and refer to none of them.
+The declarations here are tools of elaboration, not part of the model: the
+literals the elaborators insert are plain data and refer to none of them.
+They are in the library `Whitefoot`, whose modules are precompiled, so that
+the elaborators run as native code, and `StandardAxioms` checks them as it
+checks every declaration of the library. A library of their own would change
+`proof/lakefile.lean`, which names the kept Lake build directory a run of
+the proofs restores (`.github/workflows/proof.yml`), so that the next run
+would build every module from nothing.
 -/
 
 open Lean Elab Term Meta

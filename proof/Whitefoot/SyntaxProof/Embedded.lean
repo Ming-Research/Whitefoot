@@ -1,4 +1,4 @@
-import Embed
+import Whitefoot.Embed
 import Whitefoot.SyntaxProof.Lowered
 
 /-!

@@ -304,11 +304,13 @@ in `l2-proof-probes/L2Ms.lean`) evaluates a term of type `List Nat` natively
 as the file is elaborated and inserts its value as a literal; the kernel then
 checks every property the proof needs of the literal, so the evaluation is
 trusted for nothing. It adds no axiom to a theorem. The elaborators `nats%`
-and `strs%` are `proof/Embed.lean`, a library of its own outside
-`Whitefoot`, whose every declaration `StandardAxioms` walks;
+and `strs%` are `proof/Whitefoot/Embed.lean`, in the library `Whitefoot`,
+whose every declaration `StandardAxioms` checks: a library of their own, as
+commit 29ce32ffb first had it, changes `proof/lakefile.lean`, which is part of
+the name of the Lake build directory a run of the proofs restores, so that
+the next run builds every module from nothing.
 `SyntaxProof/Embedded.lean` embeds the lowered grammar and its tables with
-them, and `StandardAxioms` built with it (run 48006004956, commit
-29ce32ffb).
+them.
 
 ### The route for GRAM-1's analysis
 
@@ -546,7 +548,7 @@ definitions the joints share; `SyntaxProof/Embedded.lean`, the literals;
 `SyntaxProof/Shared.lean`, the lemmas more than one piece needs
 (`derives_iff_shapes`, `LTree.tokens_flatten`, `satisfies_of_shape_text`,
 `shaped_of_shape_text`) and the proof of `ConditionalFormsNeverCompete`;
-`proof/Embed.lean`, the elaborators; and
+`Embed.lean`, the elaborators; and
 `proof/Fixtures/SyntaxStatementChecks.lean`, the checks. A piece file imports
 `SyntaxProof/Shared.lean` and nothing of the machine (`Rows`, `Forms`, the
 interpreter): `Tree.all`, `Tree.subtrees`, `formBlocks` and `valueForm?`,
