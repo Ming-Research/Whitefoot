@@ -29,7 +29,7 @@ pub(crate) mod rejection;
 use super::derive::domain::{Domain, row_domain};
 use super::derive::number::Num;
 use super::derive::problem::integer_constant;
-use super::derive::{Judgment, Outcome as Derived, basis, judge as derive_one, judge_with};
+use super::derive::{Judgment, Outcome as Derived, Shortcuts, basis, judge as derive_one, judge_with};
 use super::relation::{
     Atom, CompareOp, Exact, Formed, FormationFailure, Linear, Operand, OverI128, Read, Relation, Sum, Written,
     compare,
@@ -303,7 +303,7 @@ pub(crate) fn judge(state: &mut State<'_>, point: Point, target: &Target, steps:
         added.push(Fact::Relation(relation));
     }
     // 5. The target, with every step's relation added to its problem.
-    let judgment = judge_with(state, point, &added, &target.goal)?;
+    let judgment = judge_with(state, point, &added, &target.goal, Shortcuts::On)?;
     Ok(if judgment.outcome == Derived::Proved {
         Outcome::Holds
     } else {

@@ -119,7 +119,10 @@ fn case_name(case: &CaseRecords) -> &str {
 /// integer operand of each operation row at its instruction, each local
 /// invariant's outcome and each postcondition's outcome at each return are
 /// computed with no internal failure, and a second judgment on a state formed
-/// again gives the same.
+/// again gives the same. Each obligation is judged with the shortcut on, and
+/// the whole problem's search judges each of its answers again, so a
+/// shortcut proving what the derivation does not is an internal failure; the
+/// count of its answers is printed.
 #[test]
 fn the_derivation_runs_over_every_function_of_the_corpus() {
     let mut failures = Vec::new();
@@ -127,7 +130,7 @@ fn the_derivation_runs_over_every_function_of_the_corpus() {
     let (mut intervals, mut bounded) = (0_usize, 0_usize);
     let mut outcomes = std::collections::BTreeMap::<&str, usize>::new();
     let mut ensured = std::collections::BTreeMap::<&str, usize>::new();
-    let (mut clauses, mut posed_clauses) = (0_usize, 0_usize);
+    let (mut clauses, mut posed_clauses, mut shortcut) = (0_usize, 0_usize, 0_usize);
     for case in corpus() {
         for record in &case.states {
             if record.outcome.is_err() {
@@ -139,6 +142,7 @@ fn the_derivation_runs_over_every_function_of_the_corpus() {
                     joins += summary.joins;
                     bounds += summary.bounds;
                     contradictory += summary.contradictory;
+                    shortcut += summary.shortcut;
                     intervals += summary.intervals.len();
                     bounded += summary
                         .intervals
@@ -165,7 +169,7 @@ fn the_derivation_runs_over_every_function_of_the_corpus() {
     }
     failures.sort();
     eprintln!(
-        "derivation over the corpus: {functions} functions, {joins} joins, {bounds} bounds at block entries, {contradictory} contradictory blocks, {intervals} operand intervals ({bounded} bounded on both sides), local invariants {outcomes:?}, {posed_clauses} of {clauses} postconditions posed, at the returns {ensured:?}"
+        "derivation over the corpus: {functions} functions, {joins} joins, {bounds} bounds at block entries, {contradictory} contradictory blocks, {intervals} operand intervals ({bounded} bounded on both sides), local invariants {outcomes:?}, {posed_clauses} of {clauses} postconditions posed, at the returns {ensured:?}, {shortcut} judgments proved by the shortcut"
     );
     assert!(
         failures.is_empty(),

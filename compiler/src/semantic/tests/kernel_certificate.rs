@@ -17,7 +17,7 @@ use crate::semantic::kernel::certificate::{
     self, Multiplicity, Named, Outcome, Premise, STEPS, Step, Target, over_values,
 };
 use crate::semantic::kernel::derive::domain::{Domain, row_domain};
-use crate::semantic::kernel::derive::{Outcome as Derived, contradictory};
+use crate::semantic::kernel::derive::{Outcome as Derived, Shortcuts, contradictory};
 use crate::semantic::kernel::relation::recording::{FormationRecord, Recording as Relations, Site};
 use crate::semantic::kernel::relation::{
     DomainSide, Formed, FormationFailure, Linear, Operand, Read, Refusal, Root, Version,
@@ -84,7 +84,14 @@ impl Fixture {
     /// The state after the stand-in's walk, which judges every invariant.
     fn walked(&self) -> (State<'_>, Vec<certificate::Outcome>) {
         let mut state = self.kept.state().expect("the state forms");
-        let walked = walk_with(&self.kept.form, &self.kept.function, self.sources(), &mut state, Mode::Strict);
+        let walked = walk_with(
+            &self.kept.form,
+            &self.kept.function,
+            self.sources(),
+            &mut state,
+            Mode::Strict,
+            Shortcuts::On,
+        );
         let outcomes = walked
             .certified
             .into_iter()
@@ -196,7 +203,14 @@ fn a_redundant_certificate_rejects_before_a_repeated_step() {
         "inner",
     );
     let mut state = applied.kept.state().expect("the state forms");
-    let walked = walk_with(&applied.kept.form, &applied.kept.function, applied.sources(), &mut state, Mode::Strict);
+    let walked = walk_with(
+        &applied.kept.form,
+        &applied.kept.function,
+        applied.sources(),
+        &mut state,
+        Mode::Strict,
+        Shortcuts::On,
+    );
     assert_eq!(walked.invariants, vec![("fits".to_owned(), Derived::Proved)]);
     let (point, _) = invariant_point(&applied.kept.form, "fits");
     assert!(!contradictory(&mut state, point).expect("decided").0);
@@ -504,7 +518,14 @@ fn the_exact_multiplication_s_domain_is_its_four_corners() {
     let items = "fn inner(a: i64, b: i64, c: i64, u: u64) -> r: i64 pure contract {\n  requires a >= -10_i64;\n  requires a <= 10_i64;\n  requires b >= -1000_i64;\n  requires b <= 1000_i64;\n  requires c >= -1000000000000000000_i64;\n  requires c <= 1000000000000000000_i64;\n  requires u <= 1000_u64;\n} {\n  let small = a * b;\n  let large = a * c;\n  let rb = r0(x: b);\n  let free = a * rb;\n  let scaled = 3_u64 * u;\n  return small;\n}\n\nfn r0(x: i64) -> r: i64 pure {\n  return x;\n}\n";
     let fixture = fixture(items, "inner");
     let mut state = fixture.kept.state().expect("the state forms");
-    walk_with(&fixture.kept.form, &fixture.kept.function, fixture.sources(), &mut state, Mode::Strict);
+    walk_with(
+        &fixture.kept.form,
+        &fixture.kept.function,
+        fixture.sources(),
+        &mut state,
+        Mode::Strict,
+        Shortcuts::On,
+    );
     let mut domains = Vec::new();
     for (block, body) in fixture.kept.form.blocks.iter().enumerate() {
         for (index, instruction) in body.instructions.iter().enumerate() {

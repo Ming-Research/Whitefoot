@@ -13,6 +13,10 @@
 //! certificate holds where the derivation proves it, and one with a
 //! certificate where the certificate holds [PRF-1]. Nothing else is a fact.
 //!
+//! Each obligation the walk poses itself is judged with the shortcut on or
+//! off, as the walk is asked; a certificate is judged as the certificate
+//! block judges it, with the shortcut on, which changes no outcome.
+//!
 //! In its strict mode, for a fixture, a relation the new formation did not
 //! form or a read the state names no value for is a test failure. In its
 //! lenient mode, for the corpus, it skips that fact and counts it.
@@ -21,7 +25,7 @@ use super::certificate::recording::{NotPosed, Records};
 use super::certificate::{self, Target};
 use super::derive::problem::integer_range;
 use super::derive::search::Work;
-use super::derive::{Outcome, add, judge};
+use super::derive::{Outcome, Shortcuts, add, judge_with};
 use super::relation::recording::{FormationRecord, Site};
 use super::relation::{Exact, Formed, Read, Relation, Sum, Written, compare};
 use super::state::facts::Fact;
@@ -72,8 +76,14 @@ pub(crate) struct Walked {
 }
 
 /// Walks `form`, the analysis phase of `function`, in the strict mode with
-/// no certificate.
-pub(crate) fn walk(form: &IrFunction, function: &CheckedFunction, records: &[FormationRecord], state: &mut State<'_>) -> Walked {
+/// no certificate, with the shortcut as `shortcuts` says.
+pub(crate) fn walk(
+    form: &IrFunction,
+    function: &CheckedFunction,
+    records: &[FormationRecord],
+    state: &mut State<'_>,
+    shortcuts: Shortcuts,
+) -> Walked {
     walk_with(
         form,
         function,
@@ -83,17 +93,20 @@ pub(crate) fn walk(form: &IrFunction, function: &CheckedFunction, records: &[For
         },
         state,
         Mode::Strict,
+        shortcuts,
     )
 }
 
 /// Walks `form`, the analysis phase of `function`, adding the stand-in's
-/// facts in program order and judging each local invariant at its point.
+/// facts in program order and judging each local invariant at its point,
+/// with the shortcut as `shortcuts` says.
 pub(crate) fn walk_with(
     form: &IrFunction,
     function: &CheckedFunction,
     sources: Sources<'_>,
     state: &mut State<'_>,
     mode: Mode,
+    shortcuts: Shortcuts,
 ) -> Walked {
     let mut blocks = (0..form.blocks.len())
         .map(block_id)
@@ -148,7 +161,7 @@ pub(crate) fn walk_with(
                         relation(&sum, Written::LessEqual, &Sum::constant(high.exact())),
                         relation(&sum, Written::GreaterEqual, &Sum::constant(low.exact())),
                     ]);
-                    let judgment = judge(state, point, &domain).expect("judged");
+                    let judgment = judge_with(state, point, &[], &domain, shortcuts).expect("judged");
                     walked.work = add(walked.work, judgment.work);
                     if judgment.outcome == Outcome::Proved {
                         let fact = relation(&Sum::term(result), Written::Equal, &sum);
@@ -163,7 +176,7 @@ pub(crate) fn walk_with(
                     };
                     let steps = sources.certificates.steps(&proof.node_path, sources.relations);
                     if matches!(&steps, Ok(steps) if steps.is_empty()) {
-                        let judgment = judge(state, point, &goal).expect("judged");
+                        let judgment = judge_with(state, point, &[], &goal, shortcuts).expect("judged");
                         walked.work = add(walked.work, judgment.work);
                         if judgment.outcome == Outcome::Proved {
                             state.add(after, Fact::Relation(goal));

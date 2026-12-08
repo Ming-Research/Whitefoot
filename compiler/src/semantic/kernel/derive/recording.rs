@@ -5,7 +5,9 @@
 //! each local invariant at its point, and the outcome of each postcondition
 //! at each return, with the relation the new formation formed. Each is
 //! computed twice, the second time on a state formed again, and a
-//! difference is a failure.
+//! difference is a failure. Each obligation is judged with the shortcut on,
+//! so each answer the shortcut gives is judged again by the whole problem's
+//! search in a build with debug assertions (`derive::decide_with`).
 //!
 //! A local invariant with a certificate is judged with its certificate
 //! [PRF-1] on the facts the stand-in gives, for every function with one;
@@ -25,7 +27,7 @@ use super::super::stand_in::{self, Certified, Mode, Sources};
 use super::super::state::facts::Fact;
 use super::super::state::values::ValueId;
 use super::super::state::{Point, State, StateFailure, Types};
-use super::{Interval, Outcome, contradictory, interval, judge};
+use super::{Interval, Outcome, Shortcuts, contradictory, interval, judge};
 use crate::ir::{IrAnalysisInstruction, IrBlockId, IrFunction, IrInstruction, IrProof, IrTerminator};
 use crate::semantic::entailment::EntailmentCallee;
 use crate::semantic::model::{CheckedFunction, CheckedSourceProof, CheckedType};
@@ -50,6 +52,8 @@ pub(crate) struct Summary {
     pub(crate) certified: Vec<Certified>,
     /// The stand-in's facts the certificates' walk skipped.
     pub(crate) skipped: usize,
+    /// The judgments the shortcut proved, of every obligation judged.
+    pub(crate) shortcut: usize,
 }
 
 /// One local invariant posed at its point.
@@ -137,7 +141,8 @@ fn summarize(
                     }
                 }
                 IrInstruction::Analysis(IrAnalysisInstruction::Proof(IrProof::SourceProof(proof))) => {
-                    summary.invariants.push(pose(&mut state, point, proof)?);
+                    let posed = pose(&mut state, point, proof, &mut summary.shortcut)?;
+                    summary.invariants.push(posed);
                 }
                 _ => {}
             }
@@ -152,7 +157,7 @@ fn summarize(
                 if !posed.posed {
                     continue;
                 }
-                match ensure(&mut state, point, clause, returned)? {
+                match ensure(&mut state, point, clause, returned, &mut summary.shortcut)? {
                     Some(outcome) => posed.outcomes.push(outcome),
                     None => {
                         posed.posed = false;
@@ -184,7 +189,7 @@ fn certified(form: &IrFunction, function: &CheckedFunction, state: &mut State<'_
             relations,
             certificates,
         };
-        let walked = stand_in::walk_with(form, function, sources, state, Mode::Lenient);
+        let walked = stand_in::walk_with(form, function, sources, state, Mode::Lenient, Shortcuts::On);
         (walked.certified, walked.skipped)
     };
     relations::with_records(|relations| certificates::with_records(|certificates| walk(relations, certificates)))
@@ -201,9 +206,27 @@ fn formable(clause: &CheckedPostcondition) -> bool {
         && clause.selected_returns.iter().all(|selected| selected.values.len() == 1)
 }
 
+/// The outcome of `goal` at `point`, counting it in `shortcut` where the
+/// shortcut proved it.
+fn judged(
+    state: &mut State<'_>,
+    point: Point,
+    goal: &Relation<ValueId>,
+    shortcut: &mut usize,
+) -> Result<Outcome, StateFailure> {
+    let judgment = judge(state, point, goal)?;
+    *shortcut += judgment.work.shortcut;
+    Ok(judgment.outcome)
+}
+
 /// A local invariant's relation, as the new formation formed it, judged at
 /// its point.
-fn pose(state: &mut State<'_>, point: Point, proof: &CheckedSourceProof) -> Result<Posed, StateFailure> {
+fn pose(
+    state: &mut State<'_>,
+    point: Point,
+    proof: &CheckedSourceProof,
+    shortcut: &mut usize,
+) -> Result<Posed, StateFailure> {
     let name = proof.name.clone();
     let node = proof.node_path.clone();
     let certificate =
@@ -222,7 +245,7 @@ fn pose(state: &mut State<'_>, point: Point, proof: &CheckedSourceProof) -> Resu
         node,
         certificate,
         outcome: match goal {
-            Some(goal) => Some(judge(state, point, &goal)?.outcome),
+            Some(goal) => Some(judged(state, point, &goal, shortcut)?),
             None => None,
         },
     })
@@ -236,6 +259,7 @@ fn ensure(
     point: Point,
     clause: &CheckedPostcondition,
     returned: ValueId,
+    shortcut: &mut usize,
 ) -> Result<Option<Outcome>, StateFailure> {
     let Some(Formed::Plain(relation)) = formed_below(Site::Ensures, &clause.selector.block) else {
         return Ok(None);
@@ -246,7 +270,7 @@ fn ensure(
         _ => state.value_of(point, read),
     })?;
     match goal {
-        Some(goal) => Ok(Some(judge(state, point, &goal)?.outcome)),
+        Some(goal) => Ok(Some(judged(state, point, &goal, shortcut)?)),
         None => Ok(None),
     }
 }

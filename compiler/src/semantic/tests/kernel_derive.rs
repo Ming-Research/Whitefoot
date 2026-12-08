@@ -15,9 +15,10 @@ use std::collections::BTreeMap;
 
 use crate::NodePath;
 use crate::ir::{IrAnalysisInstruction, IrBlockId, IrConstant, IrFunction, IrInstruction, IrOperation, IrProof};
-use crate::semantic::kernel::derive::number::Num;
+use crate::semantic::kernel::derive::instances::Ceiling;
 use crate::semantic::kernel::derive::join::{bounded_places, bounds};
-use crate::semantic::kernel::derive::{Outcome, basis, interval, judge};
+use crate::semantic::kernel::derive::number::Num;
+use crate::semantic::kernel::derive::{Outcome, Shortcuts, basis, interval, judge, judge_with};
 use crate::semantic::kernel::relation::recording::{FormationRecord, Recording as Relations, Site};
 use crate::semantic::kernel::relation::{Atom, Exact, Formed, Linear, Read, Relation, Sum, Written, compare};
 use crate::semantic::kernel::state::facts::{Fact, Selected};
@@ -325,7 +326,7 @@ fn a_join_bounds_a_binding_by_each_input_s_affine_value() {
     let items = "fn step(x: u64, y: u64, flag: Bool) -> r: u64 pure contract {\n  requires x <= 100_u64;\n  requires y >= 1_u64;\n  requires y <= 10_u64;\n} {\n  let v = x;\n  if flag {\n    let t = v + y;\n    set v = t + 1_u64;\n  }\n  invariant sum: v - y <= x + 1_u64;\n  return v;\n}\n";
     let (kept, records) = checked(items, "step");
     let mut state = kept.state().expect("the state forms");
-    stand_in::walk(&kept.form, &kept.function, &records, &mut state);
+    stand_in::walk(&kept.form, &kept.function, &records, &mut state, Shortcuts::On);
     let (point, node) = invariant_point(&kept.form, "sum");
     let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
     assert!(basis(&mut state, point, Some(&goal)).expect("a basis"), "{:?}", state.facts(point));
@@ -341,7 +342,7 @@ fn a_join_bounds_a_measure_its_inputs_change() {
     let items = "fn trade(flag: Bool) -> r: u64 pure {\n  let first = ring_new::<u64, 4>();\n  let second = ring_new::<u64, 4>();\n  let a = first.len;\n  let b = second.len;\n  if a <= 3_u64 {\n  } else {\n    return 0_u64;\n  }\n  if b <= 3_u64 {\n  } else {\n    return 0_u64;\n  }\n  if flag {\n    swap(first: &first, second: &second);\n  }\n  invariant small: first.len <= 3_u64;\n  return a;\n}\n";
     let (kept, records) = checked(items, "trade");
     let mut state = kept.state().expect("the state forms");
-    stand_in::walk(&kept.form, &kept.function, &records, &mut state);
+    stand_in::walk(&kept.form, &kept.function, &records, &mut state, Shortcuts::On);
     let (point, node) = invariant_point(&kept.form, "small");
     let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
     assert!(basis(&mut state, point, Some(&goal)).expect("a basis"), "{:?}", state.facts(point));
@@ -403,7 +404,7 @@ fn an_arm_form_is_over_fork_values_as_the_input_states_it() {
     let items = "fn chosen(m: u64, n: u64, flag: Bool) -> r: u64 pure {\n  let x = 0_u64;\n  if flag {\n    if m <= n {\n      set x = m;\n    } else {\n      return 0_u64;\n    }\n  } else {\n    set x = n;\n  }\n  invariant below: x <= n;\n  return x;\n}\n";
     let (kept, records) = checked(items, "chosen");
     let mut state = kept.state().expect("the state forms");
-    stand_in::walk(&kept.form, &kept.function, &records, &mut state);
+    stand_in::walk(&kept.form, &kept.function, &records, &mut state, Shortcuts::On);
     let (point, node) = invariant_point(&kept.form, "below");
     let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
     assert!(!basis(&mut state, point, Some(&goal)).expect("a basis"), "{:?}", state.facts(point));
@@ -475,4 +476,136 @@ fn a_join_leaves_out_an_input_only_where_the_derivation_finds_it_contradictory()
         checked_join = true;
     });
     assert!(checked_join);
+}
+
+const GAP: &str = "fn gap(x: u64, y: u64, z: u64) -> r: u64 pure {\n  invariant ox: x <= 100_u64;\n  invariant oy: y <= 100_u64;\n  invariant oz: z <= 7_u64;\n  invariant close: x <= y + 2_u64;\n  return x;\n}\n";
+
+/// Runs `run` at the point of `gap`'s invariant `close`, `x <= y + 2`, with
+/// the values x, y and z and the facts `x - y <= 3` and `x - y != 3` added
+/// there, beside `beside`'s fact over z.
+fn at_the_gap(beside: impl Fn(ValueId) -> Fact, run: impl Fn(&mut State<'_>, Point, &Relation<ValueId>)) {
+    let mut values = BTreeMap::new();
+    let mut ran = false;
+    each_invariant(GAP, "gap", |_, state, point, invariant, goal| {
+        if invariant != "close" {
+            values.insert(invariant.to_owned(), only_value(goal));
+            return;
+        }
+        let (x, y, z) = (values["ox"], values["oy"], values["oz"]);
+        let mut difference = Sum::term(x);
+        difference.add_term(y, &Exact::from(-1_i128));
+        state.add(point, Fact::Relation(at_most(&difference, &constant(3))));
+        let apart = compare(&difference, Written::NotEqual, &constant(3)).expect("within i128");
+        state.add(point, Fact::Relation(apart));
+        state.add(point, beside(z));
+        run(state, point, goal);
+        ran = true;
+    });
+    assert!(ran);
+}
+
+/// [DER-1, DER-3] the shortcut decides the part of a problem connected to
+/// its goal by the derivation's own decision, splits included, and answers
+/// no question of the basis. With `x - y <= 3` and `x - y != 3`, and
+/// `z <= 7` on a value nothing connects to them, `x <= y + 2` is proved
+/// with the shortcut on, by the shortcut, and with it off, by the search;
+/// the basis, which splits no disequality, does not decide it.
+#[test]
+fn the_shortcut_proves_with_a_split_what_the_search_proves_and_the_basis_does_not() {
+    let seven = |z| Fact::Relation(at_most(&Sum::term(z), &constant(7)));
+    at_the_gap(seven, |state, point, goal| {
+        let on = judge(state, point, goal).expect("judged");
+        assert_eq!((on.outcome, on.work.shortcut), (Outcome::Proved, 1));
+        let off = judge_with(state, point, &[], goal, Shortcuts::Off).expect("judged");
+        assert_eq!((off.outcome, off.work.shortcut), (Outcome::Proved, 0));
+        assert!(!basis(state, point, Some(goal)).expect("a basis"));
+    });
+}
+
+/// [DER-2] an obligation whose problem is over a ceiling has that outcome
+/// with the shortcut on and off, even where the literals connected to its
+/// goal prove it: with an exclusion of 4097 members on z beside the facts
+/// that prove `x <= y + 2`, both settings answer over the atoms' ceiling.
+#[test]
+fn a_problem_over_a_ceiling_is_over_it_with_the_shortcut_on_and_off() {
+    let wide = |z| Fact::Selection {
+        value: z,
+        selected: Selected::Other((100..100 + 4097).collect()),
+    };
+    at_the_gap(wide, |state, point, goal| {
+        for shortcuts in [Shortcuts::On, Shortcuts::Off] {
+            let judged = judge_with(state, point, &[], goal, shortcuts).expect("judged");
+            assert_eq!(judged.outcome, Outcome::OverCeiling(Ceiling::Atoms), "{shortcuts:?}");
+        }
+    });
+}
+
+/// Runs `run` at the point of `gap`'s invariant `close`, `x <= y + 2`, with
+/// the facts `facts` gives over the values x, y and z added there.
+fn at_close(facts: impl Fn(ValueId, ValueId, ValueId) -> Vec<Fact>, run: impl Fn(&mut State<'_>, Point, &Relation<ValueId>)) {
+    let mut values = BTreeMap::new();
+    let mut ran = false;
+    each_invariant(GAP, "gap", |_, state, point, invariant, goal| {
+        if invariant != "close" {
+            values.insert(invariant.to_owned(), only_value(goal));
+            return;
+        }
+        for fact in facts(values["ox"], values["oy"], values["oz"]) {
+            state.add(point, fact);
+        }
+        run(state, point, goal);
+        ran = true;
+    });
+    assert!(ran);
+}
+
+/// The facts a case adds at `close`, over the values x, y and z.
+type FactsAtClose = dyn Fn(ValueId, ValueId, ValueId) -> Vec<Fact>;
+
+/// `x - y` over the values x and y.
+fn difference(x: ValueId, y: ValueId) -> Sum<ValueId> {
+    let mut difference = Sum::term(x);
+    difference.add_term(y, &Exact::from(-1_i128));
+    difference
+}
+
+/// [DER-1] an obligation is proved where the problem with its goal's
+/// negation is contradictory, refuted where the problem with its goal is,
+/// and otherwise open; the shortcut answers only proved, so with it on and
+/// off an obligation has one outcome and one residual. At `close`,
+/// `x <= y + 2`: with the fact `x - y <= 1 || x - y == 2`, a choice whose
+/// two cases the search refutes and the part, holding no choice, leaves out,
+/// the search proves it after the shortcut's part is not refuted; with
+/// `x - y >= 5` it is refuted; with no fact it is open. The goals `true`
+/// and `false` are proved and refuted.
+#[test]
+fn an_obligation_has_one_outcome_with_the_shortcut_on_and_off() {
+    let either = |x: ValueId, y: ValueId, _: ValueId| {
+        let low = at_most(&difference(x, y), &constant(1));
+        let two = compare(&difference(x, y), Written::Equal, &constant(2)).expect("within i128");
+        vec![Fact::Relation(Relation::Or(vec![low, two]))]
+    };
+    let far = |x: ValueId, y: ValueId, _: ValueId| vec![Fact::Relation(at_most(&constant(5), &difference(x, y)))];
+    let nothing = |_: ValueId, _: ValueId, _: ValueId| Vec::new();
+    let cases: [(&str, &FactsAtClose); 3] = [("either", &either), ("far", &far), ("nothing", &nothing)];
+    for (name, facts) in cases {
+        let expected = |outcome: &Outcome| match name {
+            "either" => *outcome == Outcome::Proved,
+            "far" => *outcome == Outcome::Refuted,
+            _ => matches!(outcome, Outcome::Open { .. }),
+        };
+        at_close(facts, |state, point, goal| {
+            let on = judge(state, point, goal).expect("judged");
+            let off = judge_with(state, point, &[], goal, Shortcuts::Off).expect("judged");
+            assert!(expected(&off.outcome), "{name}: {:?}", off.outcome);
+            assert_eq!((&on.outcome, &on.residual), (&off.outcome, &off.residual), "{name}");
+            assert_eq!(on.work.shortcut, 0, "{name}: the shortcut proves only what it answers");
+            for (fixed, outcome) in [(Relation::True, Outcome::Proved), (Relation::False, Outcome::Refuted)] {
+                for shortcuts in [Shortcuts::On, Shortcuts::Off] {
+                    let judged = judge_with(state, point, &[], &fixed, shortcuts).expect("judged");
+                    assert_eq!(judged.outcome, outcome, "{name}: {fixed:?} with {shortcuts:?}");
+                }
+            }
+        });
+    }
 }
