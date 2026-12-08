@@ -309,7 +309,7 @@ theorem Op.apply_cvt (n : NanRule) (targs : List Ty) (vs : List Owned) :
   rw [rows_cvt]
   cases h : decodeConv targs vs with
   | none =>
-    simp [List.find?, ScalarRow.eval, rowCvtSame, rowCvtIntInt, rowCvtIntFloat, rowCvtFloatInt,
+    simp [List.find?, rowCvtSame, rowCvtIntInt, rowCvtIntFloat, rowCvtFloatInt,
       rowCvtF32F64, rowCvtF64F32, cvtRow, h]
   | some x =>
     obtain ⟨s, d, a⟩ := x
@@ -324,7 +324,7 @@ theorem Op.domainAt_cvt (targs : List Ty) (vs : List Owned) :
   rw [rows_cvt]
   cases h : decodeConv targs vs with
   | none =>
-    simp [List.find?, ScalarRow.domainAt, rowCvtSame, rowCvtIntInt, rowCvtIntFloat, rowCvtFloatInt,
+    simp [List.find?, rowCvtSame, rowCvtIntInt, rowCvtIntFloat, rowCvtFloatInt,
       rowCvtF32F64, rowCvtF64F32, cvtRow, h]
   | some x =>
     obtain ⟨s, d, a⟩ := x
@@ -469,7 +469,9 @@ theorem checkedRowsAgree : CheckedRowsAgree := by
           intro hb
           simp [exactDomain, divDomain, hb] at h
         simp [Op.exactOf, h, hb, okValue]
-      · by_cases hb : d.2.2 = 0 <;> simp [Op.exactOf, h, hb, isErrValue, errValue]
+      · by_cases hb : d.2.2 = 0
+        · simp [Op.exactOf, hb, isErrValue, errValue, exactDomain, divDomain]
+        · simp [Op.exactOf, h, hb, isErrValue, errValue]
   case remChecked =>
     show (∀ z, Op.apply n .rem targs vs = some z → Op.apply n .remChecked targs vs = some (okValue z)) ∧
       (Op.domainAt .rem targs vs = some false → (Op.apply n .remChecked targs vs).map isErrValue = some true)
@@ -483,7 +485,9 @@ theorem checkedRowsAgree : CheckedRowsAgree := by
           intro hb
           simp [exactDomain, divDomain, hb] at h
         simp [Op.exactOf, h, hb, okValue]
-      · by_cases hb : d.2.2 = 0 <;> simp [Op.exactOf, h, hb, isErrValue, errValue]
+      · by_cases hb : d.2.2 = 0
+        · simp [Op.exactOf, hb, isErrValue, errValue, exactDomain, divDomain]
+        · simp [Op.exactOf, h, hb, isErrValue, errValue]
   case inegChecked =>
     show (∀ z, Op.apply n .ineg targs vs = some z → Op.apply n .inegChecked targs vs = some (okValue z)) ∧
       (Op.domainAt .ineg targs vs = some false → (Op.apply n .inegChecked targs vs).map isErrValue = some true)

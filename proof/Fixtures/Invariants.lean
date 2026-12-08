@@ -96,7 +96,7 @@ def base : RelSetting where
   rowType _ _ _ := none
   rowTotal _ _ := false
   rowQuery _ := false
-  rowValue _ _ _ := none
+  rowValue _ _ _ _ := none
   constant _ := none
   Carried := Unit
   carries _ := []
