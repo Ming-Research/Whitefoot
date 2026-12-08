@@ -287,9 +287,11 @@ def srcEdgesOf (src : Source) (fis : List FnInfo) (fi : FnInfo) (pt : SourcePt) 
     let expr? := fun (n : Tree) => n.kids.find? (·.prod == "expr")
     -- The call of `g` with its named arguments: the acts that evaluate
     -- them, and the call site, whose result is named at phase 0.
-    let callSite := fun (g : SourceFn) (as : List (String × Tree)) (after : List SrcAct) =>
-      (as.mapM fun (n, a) => (atomActs scope (nm s!"argument {n}") fuel a).map fun (acts, v) => (n, acts, v)).bind
-        fun parts =>
+    let callSite : SourceFn → List (String × Tree) → List SrcAct → Option (List SrcAct × SrcCallSite) :=
+      fun g as after =>
+        let parts? : Option (List (String × List SrcAct × String)) :=
+          as.mapM fun (n, a) => (atomActs scope (nm s!"argument {n}") fuel a).map fun (acts, v) => (n, acts, v)
+        parts?.bind fun parts =>
           (fis.find? (·.fn.name == g.name)).bind fun gi =>
             (gi.results.head?).map fun (_, rty) =>
               (parts.flatMap (·.2.1),
@@ -401,7 +403,7 @@ def srcSetsIn (f : SourceFn) (b : SPos) : List (String × SPath) :=
         let s := s0.stmt
         if s.prod != "set_stmt" then none
         else
-          match (s.kids.find? (·.prod == "place")).map (·.kids) with
+          match (s.kids.find? (·.prod == "place")).map Tree.kids with
           | some (.node "pbase" [.leaf x] :: steps) =>
             (List.lookup x.text (scopeAt f pos)).map fun r => (r, steps.map fun _ => SStep.index "*")
           | _ => none
