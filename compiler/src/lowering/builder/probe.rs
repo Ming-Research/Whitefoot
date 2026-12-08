@@ -25,7 +25,7 @@ const U8: IrType = IrType::Integer {
 
 /// One byte value a recognized walk tests the loaded byte against.
 #[derive(Clone, Copy, Eq, PartialEq)]
-enum Needle {
+pub(in crate::lowering) enum Needle {
     Literal(u8),
     Binding(BindingId),
 }
@@ -42,7 +42,7 @@ enum Needle {
 /// `len` slots beginning at `head` modulo `cap` [WIN-1], so its first logical
 /// element is not its base and its extent can wrap.
 #[derive(Clone)]
-enum WalkedRun {
+pub(in crate::lowering) enum WalkedRun {
     /// `b.inner[i]` over a boxed runtime-capacity `Array<u8>`.
     Boxed(crate::semantic::CheckedBufferRoot),
     /// `a[i]` over an inline `Array<u8, N>` a binding names directly.
@@ -53,17 +53,17 @@ enum WalkedRun {
 /// induction binding, one guarded `u8` load at the induction binding, a
 /// neutral middle whose only observable exits are dominated by equality
 /// tests of the loaded byte, and the trailing single-step increment.
-struct ByteWalk {
-    induction: BindingId,
-    bound: BindingId,
-    run: WalkedRun,
-    needles: Vec<Needle>,
+pub(in crate::lowering) struct ByteWalk {
+    pub(in crate::lowering) induction: BindingId,
+    pub(in crate::lowering) bound: BindingId,
+    pub(in crate::lowering) run: WalkedRun,
+    pub(in crate::lowering) needles: Vec<Needle>,
 }
 
 /// Recognizes the byte-walk form on the checked statements of one loop
 /// body. Only grammar and semantic structure participate: no name, source
 /// file, or calling context is consulted.
-fn recognize_byte_walk(
+pub(in crate::lowering) fn recognize_byte_walk(
     loop_id: CheckedLoopId,
     body: &[CheckedStatement],
     declared_outside: &HashSet<BindingId>,

@@ -9,7 +9,7 @@ store, under every valuation of two captured symbols over 0 to 2 (below
 true in that store and valuation. The judgment is monotone in the proved
 queries, so the true ones are the strongest state. Where the judgment says
 disjoint, and the two places meet the premises `OverlapSound` takes of them
-(`boundedIn`, `shapedAlong`), no machine place one selects overlaps one the
+(`boundsHold`, `shapedAlong`), no machine place one selects overlaps one the
 other selects; where it says equal or disjoint, each pair is equal or does
 not overlap; where it says one place, they select the same places. How many
 pairs of the first places it gives each verdict is fixed (`verdictCounts`):
@@ -96,7 +96,7 @@ def pairSound (val : Valuation) (p : RPlace T) (ps : List Place) (q : RPlace T) 
   let pr := oraclePr val
   match judge cells pr p q with
   | .disjoint =>
-    !(boundedIn cells val oracleStore oracleAct p && boundedIn cells val oracleStore oracleAct q &&
+    !(boundsHold cells val oracleStore oracleAct p && boundsHold cells val oracleStore oracleAct q &&
         shapedAlong cells val oracleStore oracleAct p &&
         shapedAlong cells val oracleStore oracleAct q) ||
       ps.all fun a => qs.all fun b => !a.overlaps b

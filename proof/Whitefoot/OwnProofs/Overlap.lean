@@ -12,7 +12,7 @@ of concretization at one machine, and read no other block's statement.
 `OverlapSound` reads lawful subscript cells from `RealizesProgram`
 (`LawfulCells`), the state's answers from `ProvesHolds`, the references the
 frame holds from `heldWellFormed`, and places whose subscripts and ranges are
-within `len` through storage of window shape (`boundedIn`, `shapedAlong`).
+within `len` through storage of window shape (`boundsHold`, `shapedAlong`).
 The two judgment statements are proved by walking the two step lists as
 `judgeSteps` does beside the selections `concretize` makes: below a run of
 identical steps the two selections are one; a transparent pair of subscripts
@@ -768,7 +768,7 @@ def ovOffs (tc : TypeCells Ty) (val : Valuation) (n c : Nat) : StepR Ty → List
   | .part _ w => partOffsets w n c
   | _ => []
 
-/-- What `boundedIn` and `shapedAlong` give a step from a selection: a
+/-- What `boundsHold` and `shapedAlong` give a step from a selection: a
 subscript below the selection's `len`, a range's end at most it, no segment
 step, and, for a step that selects slots from one place, storage whose `len`
 is at most its capacity. -/
@@ -2084,8 +2084,8 @@ theorem ov_shapedAt {t : Ty} {b : RPlace Ty} (h : shapedAt tc val st act t b = t
     | ref p => simp [hg] at h
     | range b' es => simp [hg] at h
 
-/-- What `boundedIn` and `shapedAlong` give each step of a place. -/
-theorem ov_stepOk {p : RPlace Ty} (hb : boundedIn tc val st act p = true)
+/-- What `boundsHold` and `shapedAlong` give each step of a place. -/
+theorem ov_stepOk {p : RPlace Ty} (hb : boundsHold tc val st act p = true)
     (hs : shapedAlong tc val st act p = true) (n : Nat) (hn : n < p.steps.length) :
     OkO tc val st (concretize tc val st act (p.take n)) p.steps[n] := by
   have h₁ := List.all_eq_true.mp hb n (List.mem_range.mpr hn)
@@ -2121,7 +2121,7 @@ theorem ov_okAlong (r : SRoot) : ∀ (l pa : List (StepR Ty)),
     · have h₁ := h (n + 1) (Nat.succ_lt_succ hn)
       simpa [List.take_succ_cons, List.append_assoc] using h₁
 
-theorem ov_okAlong_of {p : RPlace Ty} (hb : boundedIn tc val st act p = true)
+theorem ov_okAlong_of {p : RPlace Ty} (hb : boundsHold tc val st act p = true)
     (hs : shapedAlong tc val st act p = true) (r : SRoot) (hr : r = p.root) :
     OkAlong tc val st act r [] p.steps := by
   subst hr

@@ -51,6 +51,15 @@ def rowsApartHeld (store : Store) (b : Body Ty) (act : ActId) : Bool :=
           ((roots e.path.param).zip (roots e'.path.param)).all fun (r, r') =>
             (sel r e).all fun q => (sel r' e').all fun q' => !q.overlaps q'
 
+/-- Whether the reference `held` that reference variable `x` of body `b` holds
+selects places of `x`'s declared referent type's shape, or elements of its
+element type's, but at the places of `holes` (`selFitsExcept`). -/
+def heldFits (tc : TypeCells Ty) (store : Store) (holes : List Place) (b : Body Ty) (x : String) (held : Held) :
+    Bool :=
+  match b.decl? x with
+  | some (t, .ref) => selFitsExcept tc store holes t held.sel?
+  | _ => false
+
 /-- Whether the frame of activation `act` agrees with the analysis's state
 `a` at a node of body `b`, in a store and a trace, but at the places `holes`
 that steps pending above the frame write: its values are of their types'
@@ -61,7 +70,8 @@ passed lie outside its activation and every range reference holds distinct
 slots of its base (`heldWellFormed`), which the overlap judgment reads; and
 each reference variable `a` holds valid holds a reference that one of its
 locations selects (`locHolds`), to places that exist, valid by the trace
-(`refValid`). -/
+(`refValid`), whose place, or each of whose elements, holds a value of the
+variable's declared referent or element type (`heldFits`). -/
 def frameAgrees (tc : TypeCells Ty) (val : Valuation) (store : Store) (trace : History) (b : Body Ty)
     (act : ActId) (holes : List Place) (a : AState Ty) : Bool :=
   fitsIn tc store b act holes a &&
@@ -74,7 +84,8 @@ def frameAgrees (tc : TypeCells Ty) (val : Valuation) (store : Store) (trace : H
          (match held.targets with
           | some ts =>
             h.targets.any (fun l => locHolds tc val store act l ts held.base) &&
-              ts.all store.placeExists && refValid trace (.binding act h.name)
+              ts.all store.placeExists && refValid trace (.binding act h.name) &&
+              heldFits tc store holes b h.name held
           | none => false)
        | none => false))
 

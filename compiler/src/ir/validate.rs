@@ -2,13 +2,16 @@
 //!
 //! A run-phase function is checked only for what its phase admits
 //! ([`IrInvariant::Phase`]): no analysis instruction, checked type, source
-//! enum or analysis table. An analysis-phase function is checked for all six
-//! invariants of the analysis phase, each reported as its own violation:
-//! single dominating definitions, contents only as proof and jump operands,
-//! one new content for every possibly written root, an origin for every
-//! instruction and a role for every block parameter, no block parameter
-//! whose incoming arguments other than itself are one definition, and kinds,
-//! types and tables that agree with the phase.
+//! enum or analysis table. An analysis-phase or attached function is checked
+//! for all six invariants of the analysis phase, each reported as its own
+//! violation: single dominating definitions, contents only as proof and jump
+//! operands, one new content for every possibly written root, an origin for
+//! every instruction and a role for every block parameter, no block
+//! parameter whose incoming arguments other than itself are one definition,
+//! and kinds, types and tables that agree with the phase. An expanded
+//! function is checked for its phase, its origins and single dominating
+//! definitions; it may be a synthesized chunk, which alone has parameters. [`validate_rewritten`] checks a run-phase function the
+//! rewrites produced for its phase and single dominating definitions.
 
 use std::collections::{HashMap, HashSet};
 
@@ -67,9 +70,24 @@ pub(crate) fn validate_function(function: &IrFunction) -> Result<(), IrViolation
     origins(function)?;
     let definitions = definitions(function)?;
     dominance(function, &definitions)?;
+    if function.phase == IrPhase::Expanded {
+        return Ok(());
+    }
     contents(function)?;
     new_contents(function)?;
     trivial_parameters(function)
+}
+
+/// Checks a run-phase function the rewrites produced: what its phase admits,
+/// and single dominating definitions, which the run phase the lowering
+/// builds is not checked for.
+pub(crate) fn validate_rewritten(function: &IrFunction) -> Result<(), IrViolation> {
+    if function.phase != IrPhase::Run {
+        return Err(violation(IrInvariant::Phase, None, None));
+    }
+    phase(function)?;
+    let definitions = definitions(function)?;
+    dominance(function, &definitions)
 }
 
 fn instruction_operands(function: &IrFunction, instruction: &IrInstruction) -> Vec<IrValueId> {
@@ -111,7 +129,7 @@ fn successors(terminator: &IrTerminator) -> Vec<IrBlockId> {
 
 /// [`IrInvariant::Phase`]: kinds, types and tables against the marker.
 fn phase(function: &IrFunction) -> Result<(), IrViolation> {
-    let analysis = function.phase == IrPhase::Analysis;
+    let analysis = function.phase.is_symbolic();
     let fail = |block: Option<usize>, value: Option<IrValueId>| {
         Err(violation(IrInvariant::Phase, block, value))
     };
@@ -129,7 +147,11 @@ fn phase(function: &IrFunction) -> Result<(), IrViolation> {
     if analysis {
         let tables = &function.analysis;
         let roots = tables.roots.len();
-        let run_tables_empty = function.parameters.is_empty()
+        // A chunk the expanding step outlines takes its seed and endpoints as
+        // parameters, typed by checked types like its values.
+        let chunk = function.phase == IrPhase::Expanded
+            && function.synthesis == Some(super::IrSynthesis::Chunk);
+        let run_tables_empty = (chunk || function.parameters.is_empty())
             && function.readonly_reference_parameters.is_empty()
             && function.whole_read_reference_parameters.is_empty()
             && function.whole_write_reference_parameters.is_empty()
@@ -139,7 +161,7 @@ fn phase(function: &IrFunction) -> Result<(), IrViolation> {
             && function.lock_ledger.is_empty()
             && function.counted_ranges.is_empty()
             && function.overlaps.is_empty()
-            && function.synthesis.is_none();
+            && (chunk || function.synthesis.is_none());
         let roots_typed = tables.roots.iter().all(|root| {
             root.ty.index() < types && root.node.is_none_or(|node| node.index() < tables.nodes.len())
         });
@@ -171,7 +193,7 @@ fn phase(function: &IrFunction) -> Result<(), IrViolation> {
                         && (!analysis || operation.shared_types().into_iter().all(admitted))
                 }
                 IrInstruction::Analysis(instruction) => {
-                    analysis
+                    instruction.admitted_in(function.phase)
                         && instruction
                             .place()
                             .is_none_or(|place| place.index() < function.analysis.places.len())
@@ -259,6 +281,17 @@ fn definitions(function: &IrFunction) -> Result<Vec<Option<Definition>>, IrViola
             )),
         }
     };
+    // A function parameter stands at the entry, before its block parameters;
+    // only the run phase has them.
+    for (value, _) in &function.parameters {
+        define(
+            *value,
+            Definition {
+                block: 0,
+                position: None,
+            },
+        )?;
+    }
     for (block_index, block) in function.blocks.iter().enumerate() {
         for (value, _) in &block.parameters {
             define(
