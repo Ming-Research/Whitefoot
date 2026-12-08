@@ -259,10 +259,10 @@ fn a_refuted_certificate_rejects_with_its_pair_and_the_repaired_source_holds() {
     let functions = concrete_of(groups);
     let (record, _) = function(&functions, "paint");
     let counted = only_loop(&functions, "paint");
-    let Some(Apart::Rejects { at, overlapping }) = &counted.apart else {
+    let Some(Apart::Rejects { at, overlapping, refuted }) = &counted.apart else {
         panic!("the certificate rejects: {counted:?}");
     };
-    assert_eq!(overlapping.disposition, Disposition::Refuted);
+    assert_eq!((overlapping.disposition, *refuted), (Disposition::Refuted, true));
     let rejected = rejection(at, overlapping, |node| record.spell(node));
     assert_eq!(rejected.rule, "PAR-3");
     assert_eq!(
@@ -320,7 +320,7 @@ fn a_certificate_names_its_first_pair_left_overlapping() {
     let functions = concrete_of(groups);
     let (record, _) = function(&functions, "paint");
     let counted = only_loop(&functions, "paint");
-    let Some(Apart::Rejects { at, overlapping }) = &counted.apart else {
+    let Some(Apart::Rejects { at, overlapping, refuted }) = &counted.apart else {
         panic!("the certificate rejects: {counted:?}");
     };
     let rejected = rejection(at, overlapping, |node| record.spell(node));
@@ -331,6 +331,7 @@ fn a_certificate_names_its_first_pair_left_overlapping() {
         rejected.payload,
         report(&functions, "paint")
     );
+    assert!(*refuted, "the certificate records that a later pair is refuted");
     assert_eq!(kind(&counted.verdict), "Refuted", "{}", report(&functions, "paint"));
 }
 

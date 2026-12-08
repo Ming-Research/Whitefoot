@@ -496,16 +496,7 @@ fn apart_certificates_keep_their_verdict() {
                         *counts.entry("posed, no old verdict").or_default() += 1;
                         continue;
                     };
-                    let refuted = matches!(
-                        apart,
-                        Apart::Rejects {
-                            overlapping: Overlapping {
-                                disposition: Disposition::Refuted,
-                                ..
-                            },
-                            ..
-                        }
-                    );
+                    let refuted = matches!(apart, Apart::Rejects { refuted: true, .. });
                     let differs = (holds && !old_holds) || (*old_holds && refuted);
                     if differs && !ledger.contains(&key) {
                         differing.push(format!("{}\t{key:?}\told holds {old_holds}\t{apart:?}", case_name(case)));

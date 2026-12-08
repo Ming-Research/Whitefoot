@@ -20,7 +20,7 @@ use super::super::state::{Point, State, StateFailure};
 use super::accumulate::{Met, accumulating};
 use super::judge::pairs;
 use super::members::Tree;
-use super::{AccessSite, Apart, Body, Disposition, Overlapping, Program};
+use super::{AccessSite, Apart, Body, Disposition, Overlapping, Program, Verdict};
 use crate::NodePath;
 use crate::ir::{IrAnalysisInstruction, IrInstruction, IrRootId};
 use crate::semantic::model::{CheckedLoopId, CheckedNominalKind, CheckedStatement, CheckedType};
@@ -57,15 +57,22 @@ pub(super) fn judge(
     // The payload is the first pair left overlapping in the order the pairs
     // are judged, refuted or not [PAR-3]; its own disposition selects the
     // repair.
-    Ok(Some(
-        match pairs(state, tree, counted.entry, Some(counted), own, (member, member), &tags)?.first {
-            Some(overlapping) => Apart::Rejects {
-                at: certificate.node.clone(),
-                overlapping,
-            },
-            None => Apart::Holds,
+    let judged = pairs(state, tree, counted.entry, Some(counted), own, (member, member), &tags)?;
+    let refuted = matches!(
+        judged.verdict,
+        Verdict::NotGranted(Overlapping {
+            disposition: Disposition::Refuted,
+            ..
+        })
+    );
+    Ok(Some(match judged.first {
+        Some(overlapping) => Apart::Rejects {
+            at: certificate.node.clone(),
+            overlapping,
+            refuted,
         },
-    ))
+        None => Apart::Holds,
+    }))
 }
 
 /// Whether the function reads no fact source the new checker does not read

@@ -185,8 +185,14 @@ pub(crate) enum Apart {
     /// The obligation is proved: the certificate holds.
     Holds,
     /// The certificate rejects, at its node, with the first pair of accesses
-    /// left overlapping in the order the pairs are judged, refuted or not.
-    Rejects { at: NodePath, overlapping: Overlapping },
+    /// left overlapping in the order the pairs are judged, refuted or not,
+    /// and whether any pair is refuted, which the comparison with the active
+    /// checker reads.
+    Rejects {
+        at: NodePath,
+        overlapping: Overlapping,
+        refuted: bool,
+    },
     /// The certificate has no steps, and the function has a fact source the
     /// new checker does not read yet: a requirement, a type invariant at
     /// entry, a postcondition of a call or an invariant of the loop or one
