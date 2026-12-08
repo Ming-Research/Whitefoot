@@ -1464,6 +1464,28 @@ def dropOrOwner (L : Lowered) (pt : Pt) : Bool :=
 
 #guard dropOrOwner shellOfLinear (0, 1)
 
+/-- `h: Holder`, a type that lacks drop because its field 0 does, then
+`t = move h.0` and `t` destructured whole. The consumption leaves the box,
+which has drop, and the owner's remaining node is of type `Holder`: the
+excepted release is not only that of an owner whose own declaration lacks
+drop. -/
+def shellOfHolder : Lowered :=
+  { prog := [{
+      locals := [("h", "Holder", .own), ("t", "Ticket", .own), ("n", "u64", .own)],
+      nodes := [
+        nd [.init "h" (.agg false 0 [lit (strct [u 7]), lit (boxed (u 1))])] [1],
+        nd [.init "t" (.leaf (mv (at_ "h" [.field 0]))), .scopeExit []] [2],
+        nd [.destructure (mv (B "t")) [("n", 0)] [], .scopeExit []] [3],
+        nd [.scopeExit [["h", "t", "n"]]] [4],
+        nd [retStatus 0] []] }] }
+
+#guard premisesHold shellOfHolder
+#eval expectEq "shellOfHolder: its run's exit and findings"
+  (let r := checkRun shellOfHolder; (r.exit, r.findings.take 3, r.releasedOnce)) (some 0, [], true)
+#eval expectEq "shellOfHolder: the types node 1 releases" (releaseTypes shellOfHolder (0, 1)) ["Box<u64>", "Holder"]
+#guard !cells.drop "Holder"
+#guard dropOrOwner shellOfHolder (0, 1)
+
 /-! ## Two displacing assignments, or two covering destructurings, in one node
 
 `ReleaseFixedPerEdge`. A node assigns over the live boxes `x` and `y` and
