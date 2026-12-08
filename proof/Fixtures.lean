@@ -6,6 +6,9 @@ import Fixtures.Determinism
 import Fixtures.Concurrency
 import Fixtures.ConcurrencyCases
 import Fixtures.Relations
+import Fixtures.IntervalTheory
+import Fixtures.States
+import Fixtures.SourceStates
 import Fixtures.RelationCorners
 import Fixtures.Certificates
 import Fixtures.CertificatesTesting
