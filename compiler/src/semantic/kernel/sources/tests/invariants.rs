@@ -1,0 +1,980 @@
+//! [INV-2, REL-3, STATE-5, PRF-1, CALL-6, REL-6] the invariants' sources
+//! under scripted derivations: the carried set and its lifting, the carried
+//! set as the contract a boundary and a formation owe, range clauses at
+//! calls, a loop's header batches, a local invariant, and what an unproved
+//! invariant's payload carries. Every outcome is a double's, so these tests
+//! check what is posed, published and carried, never a verdict.
+
+use super::{
+    Scripted, atom, entry_of, forms_of, holds, holds_somehow, instructions, kept, next, proved, return_point, root,
+    storage_root, with_sources_of,
+};
+use crate::diagnostic_repairs::sources as words;
+use crate::ir::{
+    IrAnalysisCall, IrAnalysisInstruction, IrBlockId, IrFunction, IrInstruction, IrIntegerOperation, IrOperation,
+    IrPlaceId, IrProof, IrRootId, IrRootKey, IrTerminator, IrValueId,
+};
+use crate::semantic::CheckedPlaceRoot;
+use crate::semantic::kernel::derive::Outcome;
+use crate::semantic::kernel::derive::instances::Ceiling;
+use crate::semantic::kernel::invariant::{Subject, carried, lift};
+use crate::semantic::kernel::relation::{
+    DomainSide, Formed, Linear, Read, Root, Step as ReadStep, Version, Written,
+};
+use crate::semantic::kernel::sources::audit::audit;
+use crate::semantic::kernel::sources::derivation::{Derivation, Judged, type_interval};
+use crate::semantic::kernel::sources::obligations::{self, DraftKind, RecordKind};
+use crate::semantic::kernel::sources::payloads::{Disposition, Place, TypeSite};
+use crate::semantic::kernel::sources::{Answer, Claim, ExitAnswer, Goal, Slot, Sources, Unsupported};
+use crate::semantic::kernel::state::facts::{Fact, relation_keys};
+use crate::semantic::kernel::state::recording::KeptForm;
+use crate::semantic::kernel::state::values::{Step, ValueId};
+use crate::semantic::kernel::state::{Point, State, StateFailure};
+use crate::semantic::model::{CheckedStatement, CheckedType};
+
+/// `Leaf` declares an invariant, `Mid` one of its own over a `Leaf` part,
+/// and `Top` none, over a `Mid` and a `Leaf`.
+const LEAVES: &str = "struct Leaf {\n  v: u64;\n  invariant small(leaf): leaf.v <= 9_u64;\n}\n\nstruct Mid {\n  pad: u64;\n  leaf: Leaf;\n  invariant padded(mid): mid.pad <= 4_u64;\n}\n\nstruct Top {\n  mid: Mid;\n  leaf: Leaf;\n}\n\n";
+
+/// A part of each kind below `Wide`, each over a `Leaf`: a `Box`'s content,
+/// a payload, an array's elements, two subscripts deep and three, and a type
+/// whose part is itself.
+const WIDE: &str = "enum Maybe {\n  Nothing();\n  Just(leaf: Leaf);\n}\n\nstruct Node {\n  v: u64;\n  next: Option<Box<Node>>;\n  invariant capped(node): node.v <= 7_u64;\n}\n\nstruct Wide {\n  boxed: Box<Leaf>;\n  maybe: Maybe;\n  row: Array<Leaf, 4>;\n  grid: Array<Array<Leaf, 2>, 2>;\n  cube: Array<Array<Array<Leaf, 2>, 2>, 2>;\n  node: Node;\n}\n\nfn hold(wide: &Wide) -> r: unit pure {\n  return unit;\n}\n";
+
+/// A range invariant, one bound variable of its own, below one subscript
+/// and below two.
+const RUNS: &str = "struct Run {\n  cells: Array<u64, 4>;\n  invariant(run): forall low(k in 0_u64..run^.cells.len): run^.cells[k] <= 9_u64;\n}\n\nstruct Runs {\n  one: Array<Run, 2>;\n  two: Array<Array<Run, 2>, 2>;\n}\n\nfn hold(runs: &Runs) -> r: unit pure {\n  return unit;\n}\n";
+
+const TAKE: &str = "fn take(top: Top, leaf: &Leaf, n: u64) -> r: u64 reads(leaf) contract {\n  requires n <= 2_u64;\n} {\n  let got = leaf^.v;\n  return got;\n}\n";
+
+const NEED: &str = "fn need(top: &Top, leaf: &Leaf) -> r: u64 reads(top), reads(leaf) {\n  let a = top^.mid.pad;\n  let b = leaf^.v;\n  let s = a + b;\n  return s;\n}\n\nfn caller(top: Top, leaf: Leaf) -> r: u64 pure {\n  let got = need(top: &top, leaf: &leaf);\n  return got;\n}\n";
+
+const FRESH: &str = "fn fresh(seed: u64) -> made: Leaf pure contract {\n  requires seed <= 9_u64;\n} {\n  let made = Leaf(v: seed);\n  return made;\n}\n\nfn user(seed: u64) -> r: u64 pure contract {\n  requires seed <= 9_u64;\n} {\n  let got = fresh(seed: seed);\n  return got.v;\n}\n";
+
+/// `place_back` and `take_back` are prelude functions, whose definitions
+/// the build supplies [SCOPE-3].
+const CYCLE: &str = "fn cycle(row: &Slots<Leaf, 4>, x: Leaf) -> r: u64 writes(row) contract {\n  requires row^.len < 4_u64;\n} {\n  place_back(window: row, value: x);\n  let t = take_back(window: row);\n  return t.v;\n}\n";
+
+const SAME: &str = "fn same<T: drop>(item: T) -> result: T pure {\n  return move item;\n}\n\nfn user(seed: u64) -> r: u64 pure contract {\n  requires seed <= 9_u64;\n} {\n  let leaf = Leaf(v: seed);\n  let back = same::<Leaf>(item: leaf);\n  return back.v;\n}\n";
+
+/// `keep_items` writes `keep^.marker`, so its range postcondition reads
+/// `keep^` at two versions.
+const FRAMES: &str = "struct Frame {\n  marker: u64;\n  items: Array<u64, 2>;\n}\n\nfn keep_items(keep: &Frame, other: &Frame) -> result: unit writes(keep.marker), writes(other.items) contract {\n  ensures forall kept(k in 0_u64..2_u64): keep^.items[k] unchanged;\n} {\n  set keep^.marker = 1_u64;\n  set other^.items[0_u64] = 9_u64;\n  return unit;\n}\n\nfn caller() -> result: unit pure {\n  let zeros = array_filled::<u64, 2>(value: 0_u64);\n  let first = Frame(marker: 0_u64, items: zeros);\n  let second = Frame(marker: 0_u64, items: zeros);\n  keep_items(keep: &first, other: &second);\n  return unit;\n}\n";
+
+const CELLS: &str = "fn need(cells: &Array<u64, 4>) -> r: u64 reads(cells) contract {\n  requires forall valid(j in 0_u64..4_u64): cells^[j] < 4_u64;\n} {\n  let got = cells^[0_u64];\n  return got;\n}\n\nfn ask(cells: &Array<u64, 4>) -> r: u64 reads(cells) contract {\n  requires forall valid(j in 0_u64..4_u64): cells^[j] < 4_u64;\n} {\n  let got = need(cells: cells);\n  return got;\n}\n";
+
+const LOCAL: &str = "fn local(a: u64) -> r: u64 pure contract {\n  requires a <= 3_u64;\n} {\n  let t = a + 1_u64;\n  invariant bounded: t <= 4_u64;\n  return t;\n}\n";
+
+/// A local invariant with a written certificate [PRF-1].
+const PROBE: &str = "fn probe(targets: &Array<u64, 4>, table: &Array<u64, 4>, i: u64) -> result: unit reads(targets), reads(table) contract {\n  requires i < 4_u64;\n  requires forall valid(j in 0_u64..4_u64): targets^[j] < 4_u64;\n} {\n  let t = targets^[i];\n  invariant bounded: t < 4_u64 {\n    use valid(i);\n  }\n  let v = table^[t];\n  return unit;\n}\n";
+
+/// Two header invariants whose instances at each input are not facts there
+/// before the batch is judged.
+const COUNT: &str = "fn count(lo: u64, hi: u64, a: u64, b: u64) -> total: u64 pure contract {\n  requires lo <= hi;\n  requires a < lo;\n  requires b < lo;\n} {\n  let x = a;\n  let y = b;\n  for (\n    i in lo..hi,\n    invariant first: x <= i,\n    invariant second: y <= i\n  ) {\n    set x = i;\n    set y = lo;\n  }\n  return x;\n}\n";
+
+/// A struct's invariant owed where an atomic block ends [SHARE-2].
+const RESET: &str = "struct Tally {\n  n: u64;\n  invariant few(tally): tally.n <= 9_u64;\n}\n\nfn reset(tally: Shared<Tally>) -> result: u64 pure waits {\n  atomic c = &tally {\n    set c^.n = 0_u64;\n  }\n  return 0_u64;\n}\n";
+
+/// The nominal type the program declares as `name`.
+fn nominal(kept: &KeptForm, name: &str) -> CheckedType {
+    kept.nominals
+        .iter()
+        .find(|nominal| nominal.name == name)
+        .map(|nominal| CheckedType::Nominal(nominal.id))
+        .unwrap_or_else(|| panic!("{name} is declared"))
+}
+
+/// `value <= bound`, as a fact.
+fn at_most(value: ValueId, bound: i128) -> Fact {
+    holds(&[(value, 1)], Written::LessEqual, &[], bound)
+}
+
+/// `value <= bound`, as a goal's claim.
+fn at_most_claim(value: ValueId, bound: i128) -> Claim {
+    Claim::Relation(atom(&[(value, 1)], Written::LessEqual, &[], bound))
+}
+
+/// Each call of the function with its point and result.
+fn calls(form: &IrFunction) -> Vec<(Point, IrValueId, &IrAnalysisCall)> {
+    instructions(form)
+        .into_iter()
+        .filter_map(|(at, instruction)| match instruction {
+            IrInstruction::Analysis(IrAnalysisInstruction::Call { result, call }) => Some((at, *result, call)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The call of the function `callee` names.
+fn call_of<'f>(kept: &'f KeptForm, callee: &str) -> (Point, IrValueId, &'f IrAnalysisCall) {
+    calls(&kept.form)
+        .into_iter()
+        .find(|(_, _, call)| kept.names.functions.get(&call.callee).map(String::as_str) == Some(callee))
+        .unwrap_or_else(|| panic!("{} calls {callee}", kept.function.name))
+}
+
+/// The records of `kind`, by number.
+fn records_of(kept: &KeptForm, kind: RecordKind) -> Vec<u32> {
+    kept.function
+        .obligations
+        .iter()
+        .enumerate()
+        .filter(|(_, record)| obligations::kind(&kept.function, record) == kind)
+        .map(|(index, _)| u32::try_from(index).expect("a record number"))
+        .collect()
+}
+
+/// The answer of the only record of `kind`.
+fn one_answer<'s>(kept: &KeptForm, sources: &'s Sources, kind: RecordKind) -> &'s Answer {
+    let records = records_of(kept, kind);
+    let [record] = records.as_slice() else {
+        panic!("one record of kind {kind:?}: {records:?}");
+    };
+    match &sources.answers[*record as usize] {
+        Slot::One(answer) => answer,
+        other => panic!("record {record} answered: {other:?}"),
+    }
+}
+
+/// The point of the proof instruction of the only record of `kind`.
+fn record_point(kept: &KeptForm, kind: RecordKind) -> Point {
+    let records = records_of(kept, kind);
+    let [record] = records.as_slice() else {
+        panic!("one record of kind {kind:?}: {records:?}");
+    };
+    instructions(&kept.form)
+        .into_iter()
+        .find_map(|(at, instruction)| match instruction {
+            IrInstruction::Analysis(IrAnalysisInstruction::Proof(IrProof::Obligation { record: placed }))
+                if placed == record =>
+            {
+                Some(at)
+            }
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("record {record} has a proof instruction"))
+}
+
+/// The value the first return returns.
+fn returned(kept: &KeptForm, state: &mut State<'_>) -> ValueId {
+    let value = kept
+        .form
+        .blocks
+        .iter()
+        .find_map(|block| match &block.terminator {
+            IrTerminator::Return { value, .. } => Some(*value),
+            _ => None,
+        })
+        .expect("a return");
+    state.class(value).expect("a class")
+}
+
+/// The storage of the binding the `statement`-th statement of the body
+/// declares.
+fn local_root(kept: &KeptForm, statement: usize) -> IrRootId {
+    let body = kept.function.body.as_ref().expect("a body");
+    let CheckedStatement::Let { binding, .. } = &body[statement] else {
+        panic!("statement {statement} is a let: {:?}", body[statement]);
+    };
+    root(&kept.form, IrRootKey::Storage(CheckedPlaceRoot::Binding(*binding)))
+}
+
+/// The goals the walk drafted at `at` as carried invariants no record owes.
+fn carried_drafts(sources: &Sources, at: Point) -> Vec<Claim> {
+    sources
+        .draft_only
+        .iter()
+        .filter(|drafted| drafted.kind == DraftKind::CarriedInvariant && drafted.point == at)
+        .map(|drafted| drafted.answer.goal.claim.clone())
+        .collect()
+}
+
+/// The reads of a formed relation, its conclusions' in a clause.
+fn reads_of(formed: &Formed<Read>) -> Vec<Read> {
+    let mut reads = Vec::new();
+    match formed {
+        Formed::Plain(relation) => relation_keys(relation, &mut reads),
+        Formed::Forall(clause) => {
+            for relation in &clause.conclusions {
+                relation_keys(relation, &mut reads);
+            }
+        }
+    }
+    reads
+}
+
+/// The read of the bound variable `position`, as a lifted path names its
+/// subscript.
+fn subscript(position: u32) -> ReadStep {
+    ReadStep::Index(Linear {
+        terms: vec![(
+            Read {
+                root: Root::Bound(position),
+                steps: Vec::new(),
+                version: Version::AtPoint,
+                domain: DomainSide::HoldsWhereDefined,
+            },
+            1,
+        )],
+        constant: 0,
+    })
+}
+
+/// [INV-2] the carried set is ordered by path length first: `Top`'s
+/// `leaf.v` is one step deep and `mid.leaf.v` two, so `Mid`'s own invariant
+/// and `Top.leaf`'s come before `Top.mid.leaf`'s, which a depth-first walk
+/// puts between them.
+#[test]
+fn the_carried_set_is_ordered_by_path_length_then_declaration() {
+    let items = format!("{LEAVES}{TAKE}");
+    let forms = forms_of(&items, &["take"]);
+    let form = kept(&forms, "take");
+    let found = carried(nominal(form, "Top"), form.types(), &form.contracts)
+        .into_iter()
+        .map(|carried| {
+            let declaring = form
+                .nominals
+                .iter()
+                .find(|nominal| nominal.id == carried.declaring)
+                .map(|nominal| nominal.name.clone());
+            (carried.path, declaring)
+        })
+        .collect::<Vec<_>>();
+    let named = |name: &str| Some(name.to_owned());
+    assert_eq!(
+        found,
+        vec![
+            (vec![ReadStep::Field(0)], named("Mid")),
+            (vec![ReadStep::Field(1)], named("Leaf")),
+            (vec![ReadStep::Field(0), ReadStep::Field(1)], named("Leaf")),
+        ],
+        "by path length, then by the steps' declaration order"
+    );
+    assert_eq!(
+        carried(nominal(form, "Leaf"), form.types(), &form.contracts).len(),
+        1,
+        "a type carries its own invariants"
+    );
+}
+
+/// [INV-2] a part's invariant is lifted to its path: through a `Box`'s
+/// content as written, through a payload as a clause with no bound
+/// variable, its reads defined only where the value holds the variant, and
+/// through each subscript with one bound variable over the subscript's
+/// values. A path stops before a type already on it and past two bound
+/// variables, so `cube`'s elements and `Node`'s `next` carry nothing.
+#[test]
+fn a_part_invariant_is_lifted_through_its_path() {
+    let items = format!("{LEAVES}{WIDE}");
+    let forms = forms_of(&items, &["hold"]);
+    let form = kept(&forms, "hold");
+    let state = form.state().expect("the state forms");
+    let just = state.variant_tag(nominal(form, "Maybe"), "Just").expect("a Just variant");
+    drop(state);
+    let subject = Subject {
+        root: Root::Parameter(0),
+        version: Version::Entry,
+        referent: true,
+    };
+    let found = carried(nominal(form, "Wide"), form.types(), &form.contracts);
+    let shapes = found
+        .iter()
+        .map(|carried| {
+            let lifted = lift(carried, &subject).expect("the lift fits i128").expect("the invariant is formed");
+            let binders = match &lifted {
+                Formed::Plain(_) => None,
+                Formed::Forall(clause) => Some(clause.binders.len()),
+            };
+            (carried.path.clone(), binders)
+        })
+        .collect::<Vec<_>>();
+    let payload = ReadStep::Payload { variant: just, field: 0 };
+    assert_eq!(
+        shapes,
+        vec![
+            (vec![ReadStep::Field(5)], None),
+            (vec![ReadStep::Field(0), ReadStep::Field(0)], None),
+            (vec![ReadStep::Field(1), payload.clone()], Some(0)),
+            (vec![ReadStep::Field(2), subscript(0)], Some(1)),
+            (vec![ReadStep::Field(3), subscript(0), subscript(1)], Some(2)),
+        ],
+        "each part's invariant, in INV-2's order"
+    );
+    let reads = |index: usize| reads_of(&lift(&found[index], &subject).expect("fits").expect("formed"));
+    for (index, steps, defined) in [
+        (1, vec![ReadStep::Field(0), ReadStep::Field(0)], false),
+        (2, vec![ReadStep::Field(1), payload], true),
+        (3, vec![ReadStep::Field(2), subscript(0)], true),
+    ] {
+        let read = reads(index).into_iter().next().expect("the invariant reads its part");
+        let mut expected = vec![ReadStep::Referent];
+        expected.extend(steps);
+        expected.push(ReadStep::Field(0));
+        assert_eq!(read.root, Root::Parameter(0), "re-rooted at the subject");
+        assert_eq!(read.version, Version::Entry, "at the subject's version");
+        assert_eq!(read.steps, expected, "through the subject's referent and the path");
+        if defined {
+            assert_eq!(read.domain, DomainSide::HoldsWhereDefined, "a clause's read holds where defined");
+        }
+    }
+    // The payload's clause binds nothing: only its reads' definedness
+    // carries the variant.
+    match lift(&found[2], &subject).expect("fits").expect("formed") {
+        Formed::Forall(clause) => {
+            assert!(clause.binders.is_empty() && clause.guards.is_empty(), "{clause:?}");
+        }
+        Formed::Plain(relation) => panic!("a payload's invariant is a clause: {relation:?}"),
+    }
+    assert_eq!(
+        carried(nominal(form, "Node"), form.types(), &form.contracts).len(),
+        1,
+        "Node's next holds a Node, which carries nothing again"
+    );
+}
+
+/// [INV-2] a range invariant's own bound variable counts with the path's
+/// subscripts: below one subscript it is lifted after the path's bound
+/// variable, below two it is not.
+#[test]
+fn a_range_invariant_is_lifted_within_two_bound_variables() {
+    let forms = forms_of(RUNS, &["hold"]);
+    let form = kept(&forms, "hold");
+    let found = carried(nominal(form, "Runs"), form.types(), &form.contracts);
+    let [one] = found.as_slice() else {
+        panic!("only `one`'s elements carry the invariant: {found:?}");
+    };
+    assert_eq!(one.path, vec![ReadStep::Field(0), subscript(0)]);
+    let subject = Subject {
+        root: Root::Parameter(0),
+        version: Version::Entry,
+        referent: true,
+    };
+    let Formed::Forall(clause) = lift(one, &subject).expect("fits").expect("formed") else {
+        panic!("a clause");
+    };
+    assert_eq!(clause.binders.len(), 2, "the path's, then the invariant's own");
+    assert_eq!(clause.binders[0], (Linear::constant(0), Linear::constant(1 << 64)), "over the subscript's values");
+    let read = reads_of(&Formed::Forall(clause))
+        .into_iter()
+        .find(|read| read.root == Root::Parameter(0))
+        .expect("the element read");
+    assert_eq!(&read.steps[..3], &[ReadStep::Referent, ReadStep::Field(0), subscript(0)], "{read:?}");
+    assert_eq!(read.steps.get(3), Some(&ReadStep::Field(0)), "{read:?}");
+    let Some(ReadStep::Index(own)) = read.steps.get(4) else {
+        panic!("the invariant's own subscript: {read:?}");
+    };
+    assert_eq!(
+        own.terms.iter().map(|(read, _)| read.root.clone()).collect::<Vec<_>>(),
+        vec![Root::Bound(1)],
+        "the invariant's own bound variable comes after the path's"
+    );
+}
+
+/// [REL-3] each parameter's carried invariants, and its referent's, hold
+/// from the entry after the written requirements: in parameter order, then
+/// in the carried set's order.
+#[test]
+fn carried_invariants_hold_from_the_entry_after_the_written_requirements() {
+    let items = format!("{LEAVES}{TAKE}");
+    with_sources_of(&items, "take", &mut proved(), |kept, state, _| {
+        let top = storage_root(kept, "top");
+        let mut part = |path: &[Step]| {
+            state
+                .entry_value(top, path)
+                .expect("a value")
+                .expect("top's part holds a value")
+        };
+        let pad = part(&[Step::Field(0), Step::Field(0)]);
+        let leaf_v = part(&[Step::Field(1), Step::Field(0)]);
+        let mid_leaf_v = part(&[Step::Field(0), Step::Field(1), Step::Field(0)]);
+        let n = entry_of(kept, state, "n");
+        let got = returned(kept, state);
+        let facts = state.facts(return_point(&kept.form)).expect("facts");
+        let order = [
+            at_most(n, 2),
+            at_most(pad, 4),
+            at_most(leaf_v, 9),
+            at_most(mid_leaf_v, 9),
+            at_most(got, 9),
+        ]
+        .iter()
+        .map(|fact| {
+            facts
+                .iter()
+                .position(|held| held == fact)
+                .unwrap_or_else(|| panic!("{fact:?} holds: {facts:?}"))
+        })
+        .collect::<Vec<_>>();
+        assert!(order.windows(2).all(|pair| pair[0] < pair[1]), "in REL-3's order: {order:?}");
+    });
+}
+
+/// [REL-3] a call owes its callee's carried requirements: the record the
+/// active checker forms for a struct's own invariant is answered over the
+/// argument's referent before the call, and each part's invariant, which
+/// no record owes, is drafted in the carried set's order.
+#[test]
+fn a_call_owes_its_callees_carried_requirements() {
+    let items = format!("{LEAVES}{NEED}");
+    with_sources_of(&items, "caller", &mut proved(), |kept, state, sources| {
+        let (at, _, _) = call_of(kept, "need");
+        let top = storage_root(kept, "top");
+        let mut part = |root: IrRootId, path: &[Step]| {
+            state
+                .entry_value(root, path)
+                .expect("a value")
+                .expect("the part holds a value")
+        };
+        let leaf_v = part(storage_root(kept, "leaf"), &[Step::Field(0)]);
+        let pad = part(top, &[Step::Field(0), Step::Field(0)]);
+        let top_leaf_v = part(top, &[Step::Field(1), Step::Field(0)]);
+        let mid_leaf_v = part(top, &[Step::Field(0), Step::Field(1), Step::Field(0)]);
+        let answer = one_answer(kept, sources, RecordKind::CarriedRequirement);
+        assert_eq!(answer.goal.claim, at_most_claim(leaf_v, 9), "the record's invariant over leaf");
+        assert_eq!(
+            carried_drafts(sources, at),
+            vec![at_most_claim(pad, 4), at_most_claim(top_leaf_v, 9), at_most_claim(mid_leaf_v, 9)],
+            "top's parts' invariants, in the carried set's order"
+        );
+    });
+}
+
+/// [REL-3, CALL-6] a formation owes its type's invariants over the formed
+/// value, an exit owes the result's, and after a call of a function whose
+/// body the build checks the result's hold.
+#[test]
+fn a_formation_and_an_exit_owe_the_carried_set_and_a_call_gives_it() {
+    let items = format!("{LEAVES}{FRESH}");
+    let forms = forms_of(&items, &["fresh", "user"]);
+    let form = kept(&forms, "fresh");
+    let mut state = form.state().expect("the state forms");
+    let sources = form.sources(&mut state, &mut proved()).expect("the sources form");
+    let built = instructions(&form.form)
+        .into_iter()
+        .find_map(|(_, instruction)| match instruction {
+            IrInstruction::Analysis(IrAnalysisInstruction::Construct { result, .. }) => Some(*result),
+            _ => None,
+        })
+        .expect("a formation");
+    let built = state.class(built).expect("a class");
+    let field = state.sub(built, vec![Step::Field(0)]).expect("its field");
+    let formation = one_answer(form, &sources, RecordKind::Construction);
+    assert_eq!(formation.goal.claim, at_most_claim(field, 9), "over the formed value");
+    let records = records_of(form, RecordKind::CarriedPostcondition);
+    let [record] = records.as_slice() else {
+        panic!("one generated postcondition: {records:?}");
+    };
+    let Slot::Exits(exits) = &sources.answers[*record as usize] else {
+        panic!("exits: {:?}", sources.answers[*record as usize]);
+    };
+    let [ExitAnswer::Judged { answer, .. }] = exits.as_slice() else {
+        panic!("one judged exit: {exits:?}");
+    };
+    let result = returned(form, &mut state);
+    let field = state.sub(result, vec![Step::Field(0)]).expect("its field");
+    assert_eq!(answer.goal.claim, at_most_claim(field, 9), "over the returned value");
+    assert!(
+        carried_drafts(&sources, return_point(&form.form)).is_empty()
+            && sources.draft_only.iter().all(|drafted| drafted.kind != DraftKind::CarriedInvariant),
+        "a record owes each: {:?}",
+        sources.draft_only
+    );
+
+    let form = kept(&forms, "user");
+    let mut state = form.state().expect("the state forms");
+    form.sources(&mut state, &mut proved()).expect("the sources form");
+    let (at, result, _) = call_of(form, "fresh");
+    let result = state.class(result).expect("a class");
+    let field = state.sub(result, vec![Step::Field(0)]).expect("its field");
+    let facts = state.facts(next(at)).expect("facts");
+    assert!(facts.contains(&at_most(field, 9)), "the result's invariant after the call: {facts:?}");
+}
+
+/// [REL-3, CALL-6] a callee whose definition the build supplies owes its
+/// parameters' carried invariants, the window's elements' as a clause, and
+/// gives no carried postcondition: neither the written window's elements'
+/// nor the result's.
+#[test]
+fn a_supplied_callee_owes_requirements_and_gives_no_carried_postcondition() {
+    let items = format!("{LEAVES}{CYCLE}");
+    with_sources_of(&items, "cycle", &mut proved(), |kept, state, sources| {
+        let calls = calls(&kept.form);
+        let [(placed_at, _, _), (taken_at, taken, _)] = calls.as_slice() else {
+            panic!("two calls: {calls:?}");
+        };
+        for at in [*placed_at, *taken_at] {
+            let drafted = carried_drafts(sources, at);
+            assert!(
+                drafted.iter().any(|claim| matches!(
+                    claim,
+                    Claim::Clause { roots, .. } if roots.iter().any(|(root, version, _)| *root == Root::Parameter(0) && *version == Version::Entry)
+                )),
+                "the window's elements' invariant before the call: {drafted:?}"
+            );
+            let after = next(at);
+            let facts = state.facts(after).expect("facts");
+            assert!(
+                !facts
+                    .iter()
+                    .any(|fact| matches!(fact, Fact::Clause { at: from, .. } if *from == after)),
+                "no clause holds from the call: {facts:?}"
+            );
+        }
+        let taken = state.class(*taken).expect("a class");
+        let field = state.sub(taken, vec![Step::Field(0)]).expect("its field");
+        let before = state.facts(*taken_at).expect("facts");
+        let after = state.facts(next(*taken_at)).expect("facts");
+        let fact = at_most(field, 9);
+        assert!(
+            !after.contains(&fact) || before.contains(&fact),
+            "take_back gives no carried postcondition: {after:?}"
+        );
+        assert!(
+            !records_of(kept, RecordKind::CarriedRequirement).is_empty(),
+            "place_back's value owes Leaf's invariant"
+        );
+    });
+}
+
+/// [FN-2, REL-3] a generic function's parameter of a type parameter
+/// carries nothing in its symbolic instance, and a call of its instance at
+/// `Leaf` owes and gives `Leaf`'s invariant.
+#[test]
+fn a_generic_instance_carries_its_types_invariants() {
+    let items = format!("{LEAVES}{SAME}");
+    let forms = forms_of(&items, &["same", "user"]);
+    for form in forms.iter().filter(|form| form.function.name == "same") {
+        let ty = form.function.parameters[0].ty;
+        let owed = carried(ty, form.types(), &form.contracts).len();
+        let mut state = form.state().expect("the state forms");
+        let sources = form.sources(&mut state, &mut proved()).expect("the sources form");
+        match ty {
+            CheckedType::Nominal(_) => assert_eq!(owed, 1, "the instance at Leaf carries Leaf's"),
+            _ => {
+                assert_eq!(owed, 0, "a type parameter carries nothing");
+                assert!(
+                    sources.draft_only.iter().all(|drafted| drafted.kind != DraftKind::CarriedInvariant),
+                    "{:?}",
+                    sources.draft_only
+                );
+            }
+        }
+    }
+    let form = kept(&forms, "user");
+    let mut state = form.state().expect("the state forms");
+    let sources = form.sources(&mut state, &mut proved()).expect("the sources form");
+    let (at, result, call) = call_of(form, "same");
+    let argument = state.class(call.arguments[0].value).expect("a class");
+    let field = state.sub(argument, vec![Step::Field(0)]).expect("its field");
+    let answer = one_answer(form, &sources, RecordKind::CarriedRequirement);
+    assert_eq!(answer.goal.claim, at_most_claim(field, 9), "owed over the argument");
+    let result = state.class(result).expect("a class");
+    let field = state.sub(result, vec![Step::Field(0)]).expect("its field");
+    let facts = state.facts(next(at)).expect("facts");
+    assert!(facts.contains(&at_most(field, 9)), "given of the result: {facts:?}");
+}
+
+/// [CALL-6] a range postcondition that reads a written referent at its
+/// entry and at its exit holds after the call with the entry read standing
+/// for the referent's value before the call and the exit read for its new
+/// version: the two are two values.
+#[test]
+fn a_range_postcondition_reads_each_version_of_a_written_referent() {
+    with_sources_of(FRAMES, "caller", &mut proved(), |kept, state, _| {
+        let (at, _, call) = call_of(kept, "keep_items");
+        let after = next(at);
+        let (window, path) = state.window(call, 0).expect("a window").expect("one place");
+        let before = state.value_at(at, window, &path).expect("a value").expect("keep holds a value");
+        let exited = state.value_at(after, window, &path).expect("a value").expect("keep holds a value");
+        assert_ne!(before, exited, "the call writes keep's marker");
+        let facts = state.facts(after).expect("facts");
+        let roots = facts
+            .iter()
+            .find_map(|fact| match fact {
+                Fact::Clause { at: from, roots, .. } if *from == after => Some(roots.clone()),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("the postcondition holds after the call: {facts:?}"));
+        assert!(roots.contains(&(Root::Parameter(0), Version::Entry, before)), "{roots:?}");
+        assert!(roots.contains(&(Root::Parameter(0), Version::Exit, exited)), "{roots:?}");
+    });
+}
+
+/// [REL-3] a callee's range requirement is owed at the call as a clause
+/// whose parameter root stands for the argument's referent before the
+/// call; the active checker forms no record for it.
+#[test]
+fn a_range_requirement_is_a_clause_at_the_call() {
+    with_sources_of(CELLS, "ask", &mut proved(), |kept, state, sources| {
+        let (at, _, call) = call_of(kept, "need");
+        let (window, path) = state.window(call, 0).expect("a window").expect("one place");
+        let before = state.value_at(at, window, &path).expect("a value").expect("cells holds a value");
+        let drafted = sources
+            .draft_only
+            .iter()
+            .filter(|drafted| drafted.kind == DraftKind::RangeRequirement && drafted.point == at)
+            .collect::<Vec<_>>();
+        let [drafted] = drafted.as_slice() else {
+            panic!("one range requirement at the call: {:?}", sources.draft_only);
+        };
+        let Claim::Clause { roots, at: read_at, .. } = &drafted.answer.goal.claim else {
+            panic!("a clause: {:?}", drafted.answer.goal);
+        };
+        assert_eq!(*read_at, at, "read before the call");
+        assert_eq!(
+            roots.iter().map(|(root, _, value)| (root.clone(), *value)).collect::<Vec<_>>(),
+            vec![(Root::Parameter(0), before)],
+            "the parameter stands for the referent before the call"
+        );
+        assert!(sources.unrecorded.is_empty(), "{:?}", sources.unrecorded);
+    });
+}
+
+/// [REL-3] a local invariant is owed at its point, and is a fact from the
+/// next point on only where it is derived.
+#[test]
+fn a_local_invariant_is_a_fact_only_once_derived() {
+    for (outcome, derived) in [
+        (Outcome::Proved, true),
+        (Outcome::Open { undecided: Vec::new() }, false),
+        (Outcome::Refuted, false),
+    ] {
+        with_sources_of(LOCAL, "local", &mut Scripted::all(outcome), |kept, state, sources| {
+            let t = returned(kept, state);
+            let at = record_point(kept, RecordKind::LocalInvariant);
+            let answer = one_answer(kept, sources, RecordKind::LocalInvariant);
+            assert_eq!(answer.goal.claim, at_most_claim(t, 4), "over t's value at the point");
+            let fact = at_most(t, 4);
+            assert!(!state.facts(at).expect("facts").contains(&fact), "not before its point");
+            assert_eq!(state.facts(next(at)).expect("facts").contains(&fact), derived, "from the next point");
+            assert_eq!(
+                state.facts(return_point(&kept.form)).expect("facts").contains(&fact),
+                derived,
+                "on to the return"
+            );
+        });
+    }
+}
+
+/// [PRF-1] a local invariant with a written certificate that is not
+/// derived without it is listed, the certificate's check being item
+/// #473's; derived without it, it is answered and a fact.
+#[test]
+fn a_certificate_not_needed_is_answered_and_one_needed_is_listed() {
+    for (outcome, derived) in [(Outcome::Proved, true), (Outcome::Open { undecided: Vec::new() }, false)] {
+        with_sources_of(PROBE, "probe", &mut Scripted::all(outcome), |kept, _, sources| {
+            let records = records_of(kept, RecordKind::LocalInvariant);
+            let [record] = records.as_slice() else {
+                panic!("one local invariant: {records:?}");
+            };
+            let listed = sources.unanswered.contains(&(*record, Unsupported::Certificate));
+            assert_eq!(listed, !derived, "{:?}", sources.unanswered);
+            assert_eq!(
+                matches!(sources.answers[*record as usize], Slot::One(_)),
+                derived,
+                "{:?}",
+                sources.answers[*record as usize]
+            );
+        });
+    }
+}
+
+/// A derivation that keeps, with each goal it judges, the point and the
+/// facts the state holds there, and leaves every goal at `open_at` open.
+struct Watching {
+    open_at: Option<Point>,
+    seen: Vec<(Point, Goal, Vec<Fact>)>,
+}
+
+impl Derivation for Watching {
+    fn interval(&mut self, state: &mut State<'_>, _: Point, value: ValueId) -> Result<Option<(i128, i128)>, StateFailure> {
+        Ok(type_interval(state, value))
+    }
+
+    fn judge(&mut self, state: &mut State<'_>, point: Point, goal: &Goal) -> Result<Judged, StateFailure> {
+        let facts = state.facts(point)?;
+        self.seen.push((point, goal.clone(), facts));
+        let outcome = if self.open_at == Some(point) {
+            Outcome::Open { undecided: Vec::new() }
+        } else {
+            Outcome::Proved
+        };
+        Ok(Judged::whole(outcome, goal))
+    }
+
+    fn contradictory(&mut self, _: &mut State<'_>, _: Point) -> Result<bool, StateFailure> {
+        Ok(false)
+    }
+}
+
+/// The value the loop's binder holds at its header and the place it is
+/// read from.
+fn binder_of(kept: &KeptForm, state: &mut State<'_>, header: IrBlockId) -> (ValueId, IrPlaceId) {
+    let block = &kept.form.blocks[header.index()];
+    let current = block
+        .instructions
+        .iter()
+        .find_map(|instruction| match instruction {
+            IrInstruction::Define {
+                operation:
+                    IrOperation::Integer {
+                        operation: IrIntegerOperation::Less,
+                        arguments,
+                        ..
+                    },
+                ..
+            } => arguments.first().copied(),
+            _ => None,
+        })
+        .expect("the loop's test");
+    let place = block
+        .instructions
+        .iter()
+        .find_map(|instruction| match instruction {
+            IrInstruction::Analysis(IrAnalysisInstruction::Read { result, place }) if *result == current => Some(*place),
+            _ => None,
+        })
+        .expect("the binder's read");
+    (state.class(current).expect("a class"), place)
+}
+
+/// [STATE-5] a loop's header invariants are judged as one batch at the
+/// base input, with the binder at its lower endpoint, and as one at the
+/// next-header input, with the binder at b + 1; no member is judged with
+/// another member's instance at its input. They are facts of the header's
+/// values only once the base batch is derived, and no next-header
+/// instance is a fact of the header.
+#[test]
+fn header_invariants_are_judged_as_one_batch_at_each_input() {
+    let forms = forms_of(COUNT, &["count"]);
+    let form = kept(&forms, "count");
+    let state = form.state().expect("the state forms");
+    let header = (0..form.form.blocks.len())
+        .map(|block| IrBlockId(u32::try_from(block).expect("a block id")))
+        .find(|block| state.is_header(*block))
+        .expect("a loop header");
+    let (arms, backs) = (state.arm_edges(header), state.back_edges(header));
+    let ([arm], [back]) = (arms.as_slice(), backs.as_slice()) else {
+        panic!("one input of each kind: {arms:?} {backs:?}");
+    };
+    let (base_at, next_at) = (state.end(arm.from), state.end(back.from));
+    drop(state);
+    let at_header = Point { block: header, index: 0 };
+    for base_open in [false, true] {
+        let mut state = form.state().expect("the state forms");
+        let mut watching = Watching {
+            open_at: base_open.then_some(base_at),
+            seen: Vec::new(),
+        };
+        let sources = form.sources(&mut state, &mut watching).expect("the sources form");
+        let (binder, place) = binder_of(form, &mut state, header);
+        let stepped = state.place_value(next_at, place).expect("a value").expect("the binder holds a value");
+        assert_ne!(stepped, binder, "the binder is stepped on the next-header input");
+        let [lo, a, b] = ["lo", "a", "b"].map(|name| entry_of(form, &mut state, name));
+        let [x, y] = [0, 1].map(|statement| {
+            state
+                .value_at(at_header, local_root(form, statement), &[])
+                .expect("a value")
+                .expect("the local holds a value")
+        });
+        let below = |left: ValueId, right: ValueId| atom(&[(left, 1)], Written::LessEqual, &[(right, 1)], 0);
+        let base = [below(a, lo), below(b, lo)];
+        let stepped = [below(binder, stepped), below(lo, stepped)];
+        for (at, batch) in [(base_at, &base), (next_at, &stepped)] {
+            for (member, instance) in batch.iter().enumerate() {
+                let (_, goal, facts) = watching
+                    .seen
+                    .iter()
+                    .find(|(point, goal, _)| *point == at && goal.claim == Claim::Relation(instance.clone()))
+                    .unwrap_or_else(|| panic!("member {member} is judged at {at:?}: {:?}", watching.seen));
+                for (mate, other) in batch.iter().enumerate() {
+                    let other = Fact::Relation(other.clone());
+                    assert!(
+                        mate == member || !(facts.contains(&other) || goal.assuming.contains(&other)),
+                        "member {member} is judged without member {mate}"
+                    );
+                }
+            }
+        }
+        let facts = state.facts(at_header).expect("facts");
+        for instance in &stepped {
+            assert!(
+                !holds_somehow(&facts, &Fact::Relation(instance.clone())),
+                "no next-header instance enters the header: {facts:?}"
+            );
+        }
+        for instance in [below(x, binder), below(y, binder)] {
+            assert_eq!(
+                facts.contains(&Fact::Relation(instance)),
+                !base_open,
+                "header facts once the base batch is derived: {facts:?}"
+            );
+        }
+        for record in records_of(form, RecordKind::HeaderInvariant) {
+            let Slot::Inputs(inputs) = &sources.answers[record as usize] else {
+                panic!("inputs: {:?}", sources.answers[record as usize]);
+            };
+            assert_eq!(
+                inputs.iter().map(|(point, _)| *point).collect::<Vec<_>>(),
+                vec![base_at, next_at],
+                "answered at the base input, then at the next-header one"
+            );
+        }
+    }
+}
+
+/// The texts of a payload that must spell no internal identity.
+fn spelled_as_written(construct: &str, obligation: &str, repairs: &[String]) {
+    for text in [construct, obligation].into_iter().chain(repairs.iter().map(String::as_str)) {
+        assert!(
+            !text.contains('?') && !text.contains("ValueId") && !text.contains("Node"),
+            "spelled as written: {text}"
+        );
+    }
+}
+
+/// [REL-6, DIAG-5] an unproved invariant's payload names its place, its
+/// clause as written, the instance it is judged of and its first atom not
+/// derived, and its repair follows its disposition.
+#[test]
+fn an_invariant_payload_names_its_place_and_its_repair_follows_the_disposition() {
+    for outcome in [
+        Outcome::Refuted,
+        Outcome::Open { undecided: Vec::new() },
+        Outcome::OverCeiling(Ceiling::Atoms),
+    ] {
+        with_sources_of(LOCAL, "local", &mut Scripted::all(outcome.clone()), |kept, _, sources| {
+            let payload = one_answer(kept, sources, RecordKind::LocalInvariant)
+                .payload
+                .clone()
+                .expect("an unproved goal has a payload");
+            assert_eq!(payload.rule, "REL-6");
+            assert_eq!(payload.place, Some(Place::LocalInvariant));
+            assert_eq!(payload.clause.as_deref(), Some("t <= 4_u64"));
+            assert_eq!(payload.instance.as_deref(), Some("local"));
+            assert_eq!(payload.first_not_derived.as_deref(), Some(payload.obligation.as_str()));
+            match outcome {
+                Outcome::Refuted => {
+                    assert_eq!(payload.disposition, Disposition::Refuted);
+                    assert_eq!(
+                        payload.repairs,
+                        vec![words::change_what_reaches(&payload.construct, &payload.obligation)]
+                    );
+                }
+                Outcome::OverCeiling(ceiling) => {
+                    assert_eq!(payload.disposition, Disposition::OverCeiling(ceiling));
+                    assert_eq!(payload.repairs, Vec::<String>::new(), "no unproved route over a ceiling");
+                }
+                _ => {
+                    assert_eq!(payload.disposition, Disposition::Unproved);
+                    let guard = words::add_guard(&payload.construct, &payload.obligation);
+                    let requirement = words::add_requirement(&payload.obligation);
+                    assert!(payload.repairs.contains(&guard), "{:?}", payload.repairs);
+                    assert!(payload.repairs.contains(&requirement), "t is computed from entry values");
+                }
+            }
+            spelled_as_written(&payload.construct, &payload.obligation, &payload.repairs);
+        });
+    }
+
+    let open = || Scripted::all(Outcome::Open { undecided: Vec::new() });
+    let items = format!("{LEAVES}{NEED}{FRESH}");
+    let forms = forms_of(&items, &["caller", "fresh"]);
+    let payload_of = |answer: &Answer| answer.payload.clone().expect("an open goal has a payload");
+    let form = kept(&forms, "caller");
+    let mut state = form.state().expect("the state forms");
+    let sources = form.sources(&mut state, &mut open()).expect("the sources form");
+    let payload = payload_of(one_answer(form, &sources, RecordKind::CarriedRequirement));
+    assert_eq!(payload.place, Some(Place::TypeInvariant(TypeSite::Call)));
+    assert_eq!(payload.clause.as_deref(), Some("leaf.v <= 9_u64"));
+    assert_eq!(payload.instance.as_deref(), Some("need"), "a requirement is judged of its callee");
+    spelled_as_written(&payload.construct, &payload.obligation, &payload.repairs);
+
+    let form = kept(&forms, "fresh");
+    let mut state = form.state().expect("the state forms");
+    let sources = form.sources(&mut state, &mut open()).expect("the sources form");
+    let payload = payload_of(one_answer(form, &sources, RecordKind::Construction));
+    assert_eq!(payload.place, Some(Place::TypeInvariant(TypeSite::Formation)));
+    assert_eq!(payload.instance.as_deref(), Some("fresh"));
+    let records = records_of(form, RecordKind::CarriedPostcondition);
+    let exit = records
+        .iter()
+        .find_map(|record| match &sources.answers[*record as usize] {
+            Slot::Exits(exits) => exits.iter().find_map(|exit| match exit {
+                ExitAnswer::Judged { answer, .. } => Some(payload_of(answer)),
+                ExitAnswer::NotSelected { .. } => None,
+            }),
+            _ => None,
+        })
+        .expect("a judged exit");
+    assert_eq!(exit.place, Some(Place::TypeInvariant(TypeSite::Exit)));
+    spelled_as_written(&exit.construct, &exit.obligation, &exit.repairs);
+
+    let forms = forms_of(COUNT, &["count"]);
+    let form = kept(&forms, "count");
+    let mut state = form.state().expect("the state forms");
+    let sources = form.sources(&mut state, &mut open()).expect("the sources form");
+    for record in records_of(form, RecordKind::HeaderInvariant) {
+        let Slot::Inputs(inputs) = &sources.answers[record as usize] else {
+            panic!("inputs: {:?}", sources.answers[record as usize]);
+        };
+        for (_, answer) in inputs {
+            assert_eq!(payload_of(answer).place, Some(Place::LoopHeaderInvariant));
+        }
+    }
+}
+
+/// [REL-3, SHARE-2] a type invariant owed at an edge that leaves an atomic
+/// block is listed, the state modelling no such edge yet (item #477).
+#[test]
+fn an_atomic_exit_is_listed_unsupported() {
+    with_sources_of(RESET, "reset", &mut proved(), |kept, _, sources| {
+        let records = records_of(kept, RecordKind::Construction);
+        assert!(!records.is_empty(), "the atomic block's end owes Tally's invariant");
+        for record in records {
+            assert!(
+                sources.unanswered.contains(&(record, Unsupported::AtomicExit)),
+                "{:?}",
+                sources.unanswered
+            );
+        }
+    });
+}
+
+/// The corpus test's audit over this module's fixtures, under both
+/// outcomes: every invariant record answered or listed, and every carried
+/// invariant no record owes a draft-only goal.
+#[test]
+fn the_invariant_fixtures_pass_the_audit() {
+    let programs = [
+        (format!("{LEAVES}{TAKE}"), vec!["take"]),
+        (format!("{LEAVES}{NEED}"), vec!["need", "caller"]),
+        (format!("{LEAVES}{FRESH}"), vec!["fresh", "user"]),
+        (format!("{LEAVES}{CYCLE}"), vec!["cycle"]),
+        (format!("{LEAVES}{SAME}"), vec!["user"]),
+        (FRAMES.to_owned(), vec!["caller"]),
+        (CELLS.to_owned(), vec!["ask"]),
+        (LOCAL.to_owned(), vec!["local"]),
+        (COUNT.to_owned(), vec!["count"]),
+        (RESET.to_owned(), vec!["reset"]),
+    ];
+    let (mut invariants, mut drafted) = (0, 0);
+    for (items, names) in &programs {
+        let forms = forms_of(items, names);
+        for name in names {
+            let form = kept(&forms, name);
+            for outcome in [Outcome::Proved, Outcome::Open { undecided: Vec::new() }] {
+                let mut state = form.state().expect("the state forms");
+                let sources = form
+                    .sources(&mut state, &mut Scripted::all(outcome))
+                    .expect("the sources form");
+                let audit = audit(&mut state, &form.function, &sources).expect("the audit runs");
+                assert!(audit.defects.is_empty(), "{name}: {:?}", audit.defects);
+                invariants += audit.invariants;
+                drafted += audit.carried;
+            }
+        }
+    }
+    assert!(invariants > 0, "invariant records are answered");
+    assert!(drafted > 0, "carried invariants are drafted");
+}

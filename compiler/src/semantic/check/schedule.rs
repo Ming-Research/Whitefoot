@@ -116,6 +116,7 @@ impl Checker<'_, '_> {
                 let node = |path: &crate::NodePath| names.node(path);
                 let function = |id: crate::semantic::model::FunctionId| names.function(id);
                 let module = |id: crate::ModuleId| names.module(id);
+                let supplied = |id: crate::semantic::model::FunctionId| names.supplied(id);
                 let inputs = AnalysisInputs {
                     callees,
                     constants: &types.checked_constants,
@@ -125,6 +126,7 @@ impl Checker<'_, '_> {
                         node: &node,
                         function: &function,
                         module: &module,
+                        supplied: &supplied,
                     },
                 };
                 crate::in_parallel(&fresh, |index| {
@@ -369,6 +371,7 @@ impl Checker<'_, '_> {
                     let node = |path: &crate::NodePath| names.node(path);
                     let function = |id: crate::semantic::model::FunctionId| names.function(id);
                     let module = |id: crate::ModuleId| names.module(id);
+                    let supplied = |id: crate::semantic::model::FunctionId| names.supplied(id);
                     let inputs = AnalysisInputs {
                         callees,
                         constants: &types.checked_constants,
@@ -378,6 +381,7 @@ impl Checker<'_, '_> {
                             node: &node,
                             function: &function,
                             module: &module,
+                            supplied: &supplied,
                         },
                     };
                     crate::in_parallel(&fresh, |index| {
@@ -557,15 +561,17 @@ impl Checker<'_, '_> {
 
 /// The source text of a node, a function's name and a module's source, which
 /// the new checker's keys and payloads a compiler test forms name them by.
-struct CheckerNames<'t> {
+struct CheckerNames<'t, 'u> {
+    types: &'t super::TypeContext<'u>,
     tree: &'t TreeView<'t>,
     bundle: &'t crate::source::SourceBundle,
     functions: &'t [CheckedFunctionInventory],
 }
 
-impl<'t> CheckerNames<'t> {
-    fn new(types: &'t super::TypeContext<'_>, functions: &'t [CheckedFunctionInventory]) -> Self {
+impl<'t, 'u> CheckerNames<'t, 'u> {
+    fn new(types: &'t super::TypeContext<'u>, functions: &'t [CheckedFunctionInventory]) -> Self {
         Self {
+            types,
             tree: &types.declarations.tree,
             bundle: types
                 .declarations
@@ -590,5 +596,13 @@ impl<'t> CheckerNames<'t> {
     fn module(&self, module: crate::ModuleId) -> Option<String> {
         let record = self.bundle.module(module)?;
         Some(format!("{}{}", record.record_prefix(), record.path().join("/")))
+    }
+
+    /// Whether the build supplies the definition of `function` [SCOPE-3].
+    fn supplied(&self, function: crate::semantic::model::FunctionId) -> bool {
+        self.types
+            .signatures
+            .get(function.0 as usize)
+            .is_some_and(|signature| self.types.supplied_definition(signature).unwrap_or(false))
     }
 }

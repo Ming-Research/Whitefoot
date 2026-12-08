@@ -256,14 +256,19 @@ fn no_obligation_the_old_checker_refutes_is_proved_by_the_new() {
 /// type's range and judges every goal proved, and again under one that
 /// judges every goal open, the walk forms with no state failure; every
 /// record of the kinds it answers is answered, a postcondition's once per
-/// exit, or listed as an unsupported stop with why; it forms no goal with no
-/// record outside the draft-only table; no two obligations share a key; and
-/// every fact names only interned values and compares only integers.
+/// exit and a loop header invariant's at its base input, or listed as an
+/// unsupported stop with why; it forms no goal with no record outside the
+/// draft-only table; no two obligations share a key; and every fact names
+/// only interned values and compares only integers. Invariant records are
+/// among those answered, and carried invariants among the draft-only goals
+/// [INV-2].
 #[test]
 fn the_sources_answer_every_record_of_the_corpus() {
     let mut runs = 0_usize;
     let mut answered = 0_usize;
+    let mut invariants = 0_usize;
     let mut draft_only = 0_usize;
+    let mut carried = 0_usize;
     let mut unformed = 0_usize;
     let mut unsupported = std::collections::BTreeMap::<String, usize>::new();
     let mut defects = Vec::new();
@@ -275,7 +280,9 @@ fn the_sources_answer_every_record_of_the_corpus() {
                 match &run.audit {
                     Ok(audit) => {
                         answered += audit.answered;
+                        invariants += audit.invariants;
                         draft_only += audit.draft_only;
+                        carried += audit.carried;
                         unformed += audit.unformed;
                         for why in &audit.unsupported {
                             let kind = format!("{why:?}");
@@ -320,4 +327,8 @@ fn the_sources_answer_every_record_of_the_corpus() {
     );
     assert!(runs > 6000, "the corpus reaches functions: {runs} runs");
     assert!(answered > 0 && draft_only > 0, "{answered} records answered, {draft_only} draft-only goals");
+    assert!(
+        invariants > 0 && carried > 0,
+        "{invariants} invariant records answered, {carried} carried invariants owed with no record"
+    );
 }

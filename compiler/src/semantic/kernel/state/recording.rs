@@ -246,6 +246,12 @@ fn source_inputs(function: &CheckedFunction, form: &IrFunction, inputs: &Analysi
                 _ => None,
             }),
     );
+    let supplied = callees
+        .iter()
+        .copied()
+        .chain(std::iter::once(function.id))
+        .filter(|callee| (inputs.names.supplied)(*callee))
+        .collect();
     let names = Names {
         module: (inputs.names.module)(function.module).unwrap_or_default(),
         function: function.name.clone(),
@@ -254,6 +260,7 @@ fn source_inputs(function: &CheckedFunction, form: &IrFunction, inputs: &Analysi
             .filter_map(|callee| Some((callee, (inputs.names.function)(callee)?)))
             .collect(),
         nodes: form.analysis.nodes.iter().map(inputs.names.node).collect(),
+        supplied,
     };
     (contracts, names)
 }

@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use super::{FormationFailure, Formed, Read};
 use crate::NodePath;
-use crate::semantic::model::FunctionId;
+use crate::semantic::model::{CheckedType, FunctionId};
 use crate::semantic::postcondition::PayloadRoute;
 
 /// The place a relation is written.
@@ -80,6 +80,9 @@ pub(crate) struct FormationRecord {
     pub(crate) spelling: String,
     /// The node the relation is formed at.
     pub(crate) node: Option<NodePath>,
+    /// The type a type invariant's binder is a value of: the type that
+    /// declares it [REL-3].
+    pub(crate) binder: Option<CheckedType>,
     pub(crate) old: OldOutcome,
     pub(crate) new: Result<Formed<Read>, FormationFailure>,
     /// The same relation, in the same scope, under each other site's
