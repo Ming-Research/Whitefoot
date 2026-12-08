@@ -1,5 +1,6 @@
-# The downstream programs the measurements `firn-build` and `firn-bytes` build: the program, its repository and the
-# 40 hex digits of the commit whose source every side builds (`.github/measure-firn.py`).
+# The downstream programs the measurements `firn-build`, `firn-bytes`, `compare-firn` and `firn-check-time` build or
+# check, and the manual workflow `io-bench.yml` builds: the program, its repository and the 40 hex digits of the commit
+# whose source every side builds (`.github/measure-firn.py`).
 #
 # Raise a commit here when a compiler change makes the source of the commit no longer compile: the measurement then
 # stops with the compiler's refusal, naming the side, the program and the scenario.
