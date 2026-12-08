@@ -275,7 +275,7 @@ def namedConstValue (sc : NameScope) : Nat → DeclRef → DeclView → Option O
         match lookup dsc (cvalueIdentUse x d.site) with
         | .ok (.target (.decl r' d') _) =>
           (writtenIntTy d'.constTy).bind fun t' => (namedConstValue sc fuel r' d').bind fun v =>
-            if fuel < 0 then (evalCV ⟨[]⟩ [(x, t', v)] (.ident x) t).toOption else none
+            (evalCV ⟨[]⟩ [(x, t', v)] (.ident x) t).toOption
         | _ => none
       | _ => none
     | _, _, _ => none
