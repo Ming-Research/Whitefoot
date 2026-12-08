@@ -400,4 +400,14 @@ def dupRead : Problem :=
 #guard decide dupRead.WellFormed
 #guard orders.all (fun s => derive s dupRead == .undecided [7])
 
+-- Temporary: each order's outcome under the pair item of before the fix.
+def outcomeText : Outcome → String
+  | .proved => "proved"
+  | .refuted => "refuted"
+  | .undecided js => "undecided " ++ toString js
+  | .over _ => "over"
+
+#eval (throw (IO.userError ("dupRead outcomes: " ++
+  String.intercalate "; " (orders.map (fun s => outcomeText (derive s dupRead))))) : IO Unit)
+
 end DerStatementCheck

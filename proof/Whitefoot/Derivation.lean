@@ -470,7 +470,7 @@ inductive Item where
   | excl (e : Affine) (s : List Int)
   | ne (e : Affine)
   | defn (a : Atom)
-  | pair (r r' : Read)
+  | pair (a b : Atom)
   deriving DecidableEq
 
 /-- The orders the derivation may take: the theory step's, which open item a
@@ -525,6 +525,8 @@ def Ctx.assertPass (c : Ctx) (b : Branch) : Branch :=
 def sameUpToSign (sol : Sol) (e d : Affine) : Bool :=
   sol.apply e == sol.apply d || sol.apply e == sol.apply (0 - d)
 
+def Ctx.read? (c : Ctx) (a : Atom) : Option Read := c.reads.find? (fun r => r.atom == a)
+
 /-- A position's subscripts, differing by `d`, are held apart when `d` is
 constant over the solutions, or agrees up to sign with the difference of the
 two sides of a disequality or of a strict comparison among the literals,
@@ -537,8 +539,10 @@ def heldApart (sol : Sol) (ls : List Lit) (d : Affine) : Bool :=
 
 /-- The subscript differences of a pair of reads that do not agree at every
 solution. -/
-def pairDiffs (sol : Sol) (r r' : Read) : List Affine :=
-  (subDiffs r r').filter (fun d => !(sol.apply d == 0))
+def Ctx.pairDiffs (c : Ctx) (sol : Sol) (a b : Atom) : List Affine :=
+  match c.read? a, c.read? b with
+  | some ra, some rb => (subDiffs ra rb).filter (fun d => !(sol.apply d == 0))
+  | _, _ => []
 
 -- spec DER-1 cd8afe9772bcbf1b
 /-- Whether an item of the universe is open in a branch. -/
@@ -549,8 +553,8 @@ def Ctx.isOpen (c : Ctx) (b : Branch) (sol : Sol) : Item → Bool
   | .defn a => (match c.defs.find? (fun d => d.atom == a) with
     | some d => !(d.cases.any (fun cs => cs.all (fun l => b.lits.contains l)))
     | none => false)
-  | .pair r r' =>
-    let ds := pairDiffs sol r r'
+  | .pair a a' =>
+    let ds := c.pairDiffs sol a a'
     !ds.isEmpty && !(ds.any (heldApart sol b.lits))
 
 -- spec DER-1 cd8afe9772bcbf1b
@@ -560,7 +564,7 @@ def Ctx.openPairAtoms (c : Ctx) (b : Branch) : List Atom :=
   match solve c.strat.theory c.reads (c.bounds ++ b.lits) with
   | none => []
   | some sol =>
-    ((readPairs c.reads).filter (fun pr => c.isOpen b sol (.pair pr.1 pr.2))).flatMap
+    ((readPairs c.reads).filter (fun pr => c.isOpen b sol (.pair pr.1.atom pr.2.atom))).flatMap
       (fun pr => pr.1.atom :: pr.2.atom :: (pathAtoms pr.1.path ++ pathAtoms pr.2.path))
 
 -- spec DER-1 cd8afe9772bcbf1b
@@ -648,8 +652,8 @@ def Ctx.itemCases (c : Ctx) (sol : Sol) : Item → List (List Lit)
   | .defn a => (match c.defs.find? (fun d => d.atom == a) with
     | some d => d.cases
     | none => [])
-  | .pair r r' =>
-    let ds := pairDiffs sol r r'
+  | .pair a a' =>
+    let ds := c.pairDiffs sol a a'
     ds.map Lit.eq :: ds.map (fun d => [Lit.ne d])
 
 /-- The items of a literal: a combination, an exclusion or a disequality. -/
@@ -677,7 +681,7 @@ def itemUniverse (st : St) : List Item :=
   dedup (lits.filterMap itemOf ++
     pairs.flatMap (fun pr => (subDiffs pr.1 pr.2).map Item.ne) ++
     st.defs.map (fun d => Item.defn d.atom) ++
-    pairs.map (fun pr => Item.pair pr.1 pr.2))
+    pairs.map (fun pr => Item.pair pr.1.atom pr.2.atom))
 
 -- spec DER-1 cd8afe9772bcbf1b
 /-- Decides a branch: settled, it is closed when contradictory, open when it
