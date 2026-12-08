@@ -27,13 +27,18 @@ other.
 | --- | --- | --- | --- | --- |
 | A | 506 | `Store.lean`, `Common.lean`, `Interface.lean` | the shared lemmas; `framesAgree_of_obligations` | none |
 | B | 815 | `Overlap.lean` | `OverlapSound`, `SameOrDisjointSound`, `CoverSound`, `ContentWriteKeepsValidity`, `WindowPartsSound` | none |
-| C | 816 | `Static.lean` | `HeaderSummaryConverges`, `ReleaseTraversalTerminates`, `NodropNeverReleased` | none |
+| C | 916 | `Static.lean` | `HeaderSummaryConverges`, `ReleaseTraversalTerminates`, `NodropNeverReleased` | none |
 | D | 817 | `RowSteps.lean` | `RowEventsAgree`, `GotoStepAgrees`, `CreateStepAgrees` | B's; `GotoStepAgrees` also `RowEventsAgree`, E's `EdgeKeepsAgreement` and F's `SuspendedFramesAgree` |
 | E | 818 | `Joins.lean` | `StartAgrees`, `EdgeKeepsAgreement`, `ScopeExitStepAgrees`, `OwedStepAgrees` | B's and C's; `ScopeExitStepAgrees` also D's `RowEventsAgree` and F's `SuspendedFramesAgree` |
 | F | 819 | `Calls.lean` | `SuspendedFramesAgree`, `CallEntryAgrees`, `ReturnAgrees`, `OtherStepsAgree`, `EffectCover`, `CallAliasing` | `CallEntryAgrees` and `ReturnAgrees` D's `RowEventsAgree` and E's `EdgeKeepsAgreement`; `SuspendedFramesAgree` `EffectCover`; `EffectCover` reads each function's declared row (`Body.row`) and `CallAliasing` each call's written paths, both through `RealizesProgram`'s premises `rowsCover` and `writesFromRows`, part L6's (item 494) |
 | G | 820 | `Consequences.lean` | `ConsumedNotReused`, `ValidReferenceExists`, `HeaderSummaryCovers`, `StaticValidityIsRefValid`, `ResolveAgreesWithConcretize`, `NoHoleObserved`, `RangeLenIsDifference`, `NoReferenceInValues`, `ReleaseFixedPerEdge`, `ReleaseWalkOrder` | `FramesAgree` and B's |
 | H | 821 | `Handles.lean` | `ReleasedExactlyOnce` | `FramesAgree` and E's |
 | Z | 814 | a closing file of its own | `FramesAgree`, then every statement above unconditionally | all of the above |
+
+Item 816 first held block C. Its research found the pass over a body and
+`NodropNeverReleased` wrong, corrected them ("Block C's corrections" below)
+and merged the corrections alone, so that the other blocks prove against
+them; item 916 proves the block's three statements.
 
 The premises have no cycle. The three statements other blocks take from D, E
 and F (`RowEventsAgree`, `EdgeKeepsAgreement`, `SuspendedFramesAgree`) take
@@ -509,7 +514,31 @@ description as it is: its location is in the description, or the
 description's one location of its root is the header's cover whose prefix is
 a prefix of the location's known steps (`contribute`).
 
-The argument `HeaderSummaryConverges`' proof is to make, not yet a theorem.
+What item 916 is to prove, as item 816's research left it; none of it is a
+theorem yet.
+
+`ReleaseTraversalTerminates`: for every fuel, worklist and list of types
+read, where the list has no duplicate, both lie in `univ`, each owned part
+type of a type read is read or on the worklist, and the fuel is at least the
+worklist's length plus the owned part types of the types of `univ` not yet
+read, `typeTraversal` gives a list with no duplicate that holds the types
+read and the worklist's and is closed under owned part types. A step that
+reads a type of `univ` lowers the second sum by at least what it adds to the
+worklist. `traversalFuel` meets the premise at the worklist `[t]`.
+
+`NodropNeverReleased`: `settle`'s pass is `runPass` of some summaries, and
+the rejections of the events of a node, run from the state the pass gives on
+entry to it, are among the pass's, so an accepted program has none. Then, one
+event at a time along `nodeReleases`: an edge's release is of a live own-mode
+binding, whose type has drop where `scopeExitRejections` gives nothing
+[PROV-6]; a displaced value's type has drop wherever `targetJudgment` says
+`displaces` [WIN-4]; a covered field's where `coveredRejection` gives nothing
+[PROV-7]; and for a consumed operand `useLeaf` gives no rejection only where
+`consumeRejection` gives none, so every type of `leftBehind` has drop, the
+types `siblingReleases` lists before its last are `leftBehind`'s, and its
+last is the excepted owner's node.
+
+`HeaderSummaryConverges`:
 Let `N`, `R` and `G` be the names, roots and steps `summaryFuel` counts, `H`
 the nodes, `T = H * N * R` and `K = G * (T + 1)`. Every state of every pass
 holds reference variables with distinct names among the `N`, locations with

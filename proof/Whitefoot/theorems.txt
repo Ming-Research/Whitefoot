@@ -128,7 +128,7 @@ CoverSound L4 open
 ContentWriteKeepsValidity L4 open
 WindowPartsSound L4 open
 
-# #816 OwnProofs/Static.lean
+# #916 OwnProofs/Static.lean
 HeaderSummaryConverges L4 open
 ReleaseTraversalTerminates L4 open
 NodropNeverReleased L4 open
