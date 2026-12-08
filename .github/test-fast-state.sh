@@ -23,8 +23,9 @@
 # with `flock -n` for a lock given back and /proc/locks for a run blocked on
 # one, so that it takes about as long as the script's own runs.
 set -euo pipefail
-# A command that fails stops the test; this says which one, as the stage's output would otherwise show only that it stopped.
-trap 'echo "test-fast-state: line $LINENO stopped the test: $BASH_COMMAND" >&2' ERR
+# A command that exits non-zero is named, with its line, because a stopped test would otherwise show only that it stopped;
+# some commands of the test are meant to fail, and the test goes on after them.
+trap 'echo "test-fast-state: line $LINENO exited non-zero: $BASH_COMMAND" >&2' ERR
 set -o errtrace
 if [ "$(uname -s)" != Linux ] || ! command -v flock > /dev/null; then
     echo "test-fast-state: not Linux with flock, nothing checked"
