@@ -732,7 +732,7 @@ def returned (c : Case) (st : Kernel.Strand WPt) (f : Kernel.Frame WPt) (store :
   | .ok atExit _ (.ret (some h)) =>
     let result : List (RootEntry Fixture.fragmentSetting) :=
       match (c.fns.find? (·.fn.name == fn)).map (·.results) with
-      | some [(x, ty)] => [{ name := x, root := .binding f.act "%exit", held := h, ty }]
+      | some [(x, ty)] => [{ name := x, root := .binding f.act "%exit", held := .owned h, ty }]
       | _ => []
     judgeAll c w fn .postcondition [] f.act (entry.getD atExit) atExit result
   | _ => w
@@ -741,7 +741,7 @@ def returned (c : Case) (st : Kernel.Strand WPt) (f : Kernel.Frame WPt) (store :
 def returnValue (c : Case) (st : Kernel.Strand WPt) (f : Kernel.Frame WPt) (store : Store) : Option Held :=
   match execRow st.reach (sourceRowWith Prod.mk c.code.params c.code.source c.code.memo f.point.1 f.act)
       store [] with
-  | .ok _ _ (.ret h) => h
+  | .ok _ _ (.ret h) => h.map .owned
   | _ => none
 
 /-- The state monitor's record after an arrival. -/
