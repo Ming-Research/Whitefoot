@@ -7,6 +7,7 @@
 #   fast-state.sh names GIVEN WALKS OUTDIR
 #   fast-state.sh select NAMES CASES [LEDGER]
 #   fast-state.sh build [SELECTION...]
+#   fast-state.sh cargo-args
 #   fast-state.sh box COMMAND...
 #   fast-state.sh refresh CHECKOUT
 #   fast-state.sh clear
@@ -31,13 +32,14 @@
 # throw away main's cache without a word.
 #
 # In the box the build keeps rustc's incremental cache (CARGO_INCREMENTAL=1,
-# which GitHub's CI=true would turn off) and leaves out the crate's own
-# ThinLTO (CARGO_PROFILE_GATE_LTO=off). The cache makes a one-line change
-# compile again only what it reaches; without the crate's own ThinLTO, a change
-# of two units of code generation stays two units, where ThinLTO made rustc
-# optimise and generate 169 of 256 units again. Both settings belong to the
-# fast workflow alone: the gate and every other check build the `gate` profile
-# as its file says. The measurements are in
+# which GitHub's CI=true would turn off). The cache makes a one-line change
+# compile again only what it reaches. The profile and every other setting of
+# the fast builds' crate are in one file beside this script, fast-cargo.toml,
+# which `cargo-args` gives to cargo; the fast workflow on either machine and
+# the measurement `fast-check` read the settings only from it, so a change to
+# that file is the whole change to what the fast check builds. Both the cache
+# and the file belong to the fast workflow alone: the gate and every other
+# check build the `gate` profile as its file says. The measurements are in
 # research/investigations/test-economy/fast-check.md.
 #
 # `take` holds the lock <dir>.lock until `release` or the end of the job (the
@@ -88,15 +90,31 @@ in_box() {
     *) here=$PWD ;;
     esac
     mkdir -p "$box"
-    CARGO_TARGET_DIR="$box/target" CARGO_INCREMENTAL=1 CARGO_PROFILE_GATE_LTO=off \
+    CARGO_TARGET_DIR="$box/target" CARGO_INCREMENTAL=1 \
         bwrap --dev-bind / / --bind "$dir" "$box" --chdir "$here" -- "$@"
+}
+
+# The cargo arguments of the fast builds, one to a line: the profile and the
+# settings file beside this script, by its absolute path. A script with no such
+# file stops, saying where it looked.
+cargo_args() {
+    local file
+    file=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/fast-cargo.toml
+    if [ ! -f "$file" ]; then
+        echo "::error::The fast builds' cargo settings file $file does not exist, so no build is made: it is" \
+            "copied beside the script wherever the script is copied" >&2
+        return 1
+    fi
+    printf '%s\n' --profile gate --config "$file"
 }
 
 # The build of test programs in the box of the directory $1, from its `src`.
 build_tests() {
-    local dir=$1
+    local dir=$1 args
     shift
-    (cd "$dir/src" && in_box "$dir" cargo test --manifest-path compiler/Cargo.toml --profile gate "$@" \
+    mapfile -t args < <(cargo_args)
+    [ ${#args[@]} -gt 0 ] || return 1
+    (cd "$dir/src" && in_box "$dir" cargo test --manifest-path compiler/Cargo.toml "${args[@]}" "$@" \
         --no-run --locked --offline)
 }
 
@@ -281,6 +299,9 @@ select)
     fi
     [ ${#want[@]} -eq 0 ] || printf '%s\n' "${want[@]}" | sort -u
     ;;
+cargo-args)
+    cargo_args
+    ;;
 build)
     shift
     if [ $# -eq 0 ]; then
@@ -345,7 +366,7 @@ clean)
     ;;
 *)
     echo "usage: fast-state.sh take WORK CHECKOUT | release | names GIVEN WALKS OUTDIR | select NAMES CASES [LEDGER] | build [SELECTION...]" \
-        "| box COMMAND... | refresh CHECKOUT | clear | clean" >&2
+        "| cargo-args | box COMMAND... | refresh CHECKOUT | clear | clean" >&2
     exit 2
     ;;
 esac
