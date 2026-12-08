@@ -63,7 +63,7 @@ pub(crate) fn permissions(
         let tags = accumulating(&mut state, program.constants, &[(points.as_slice(), member.as_slice())], Some(&mut *summaries))?;
         let verdict = match tree.exclusion(program, &body.function, &points, tree.body(region), Some(id)) {
             Some(exclusion) => Verdict::Excluded(exclusion),
-            None => pairs(&mut state, &tree, counted.entry, Some(&counted), &own, (&member, &member), &tags)?,
+            None => pairs(&mut state, &tree, counted.entry, Some(&counted), &own, (&member, &member), &tags)?.verdict,
         };
         let cells = cells(&tree, &member, &own, &tags);
         let apart = super::apart::judge(program, body, &tree, &mut state, id, &counted, (&points, &member, &own))?;
@@ -106,7 +106,7 @@ fn statements(
         ],
         Some(summaries),
     )?;
-    pairs(state, tree, at, None, &HashSet::new(), (&members[0], &members[1]), &tags)
+    Ok(pairs(state, tree, at, None, &HashSet::new(), (&members[0], &members[1]), &tags)?.verdict)
 }
 
 /// Each access of each instruction at `points`, in order.
@@ -145,10 +145,23 @@ pub(super) fn iteration_roots(state: &State<'_>, points: &[Point]) -> HashSet<Ir
     roots
 }
 
-/// The verdict of two members' accesses, judged at `at`, or over two
+/// What the pairs of two members' accesses give.
+pub(super) struct Judged {
+    /// The permission: not granted with the first refuted pair, or with the
+    /// first pair left overlapping where none is refuted, so a refuted pair is
+    /// never hidden behind an earlier open one.
+    pub(super) verdict: Verdict,
+    /// The first pair left overlapping in the order the pairs are judged,
+    /// which a separation certificate's rejection names [PAR-3].
+    pub(super) first: Option<Overlapping>,
+}
+
+/// The pairs of two members' accesses, judged at `at`, or over two
 /// iterations of `counted`: the members are then one iteration's accesses
 /// twice, and each unordered pair is judged once, each access with itself
-/// included. A pair of accumulating accesses of one cell is not judged.
+/// included. The pairs are judged in the members' order, each access with
+/// every access after it. A pair of accumulating accesses of one cell is not
+/// judged.
 pub(super) fn pairs(
     state: &mut State<'_>,
     tree: &Tree<'_>,
@@ -157,8 +170,8 @@ pub(super) fn pairs(
     own: &HashSet<IrRootId>,
     (first, second): (&[Met], &[Met]),
     tags: &Tags,
-) -> Result<Verdict, StateFailure> {
-    let mut found: Option<Overlapping> = None;
+) -> Result<Judged, StateFailure> {
+    let (mut first_found, mut refuted): (Option<Overlapping>, Option<Overlapping>) = (None, None);
     let mut seen = HashMap::new();
     for (position, one) in first.iter().enumerate() {
         let others = if counted.is_some() { &second[position..] } else { second };
@@ -182,18 +195,20 @@ pub(super) fn pairs(
                 second: site(tree, other),
                 disposition,
             };
-            let replaces = match &found {
-                None => true,
-                Some(previous) => {
-                    previous.disposition != Disposition::Refuted && disposition == Disposition::Refuted
-                }
-            };
-            if replaces {
-                found = Some(overlapping);
+            if refuted.is_none() && disposition == Disposition::Refuted {
+                refuted = Some(overlapping.clone());
+            }
+            if first_found.is_none() {
+                first_found = Some(overlapping);
             }
         }
     }
-    Ok(found.map_or(Verdict::Granted, Verdict::NotGranted))
+    Ok(Judged {
+        verdict: refuted
+            .or_else(|| first_found.clone())
+            .map_or(Verdict::Granted, Verdict::NotGranted),
+        first: first_found,
+    })
 }
 
 fn site(tree: &Tree<'_>, met: &Met) -> AccessSite {

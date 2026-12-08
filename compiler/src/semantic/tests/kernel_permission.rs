@@ -305,7 +305,36 @@ fn a_refuted_certificate_rejects_with_its_pair_and_the_repaired_source_holds() {
     assert!(!contradictory, "the certificate holds in a state that is not contradictory");
 }
 
-const STEPPED_APART: &str = "fn scatter_twin(order: &[u64], twin: &[u64], mirror: &[u64], pos: &[u64], out: &[u64]) -> result: unit reads(mirror), writes(out) contract {\n  requires pos^.len == out^.len;\n  requires twin^.len == order^.len;\n  requires mirror^.len == twin^.len;\n  requires forall again(k in 0_u64..mirror^.len): mirror^[k] == twin^[k];\n  requires forall same(k in 0_u64..twin^.len): twin^[k] == order^[k];\n  requires forall inv(k in 0_u64..order^.len) when order^[k] < out^.len: pos^[order^[k]] == k;\n} {\n  let count = mirror^.len;\n  for (\n    k in 0_u64..count,\n    apart(i, j) {\n      use inv(i);\n      use inv(j);\n    }\n  ) {\n    let e = mirror^[k];\n    if e < out^.len {\n      set out^[e] = k;\n    }\n  }\n  return unit;\n}\n";
+const OPEN_BEFORE_REFUTED_APART: &str = "fn paint(cells: &Box<Array<u64>>) -> result: unit writes(cells) {\n  if 4_u64 <= cells^.inner.len {\n    for (\n      k in 0_u64..4_u64,\n      apart(i, j) {\n      }\n    ) {\n      set cells^.inner[k] = cells^.inner[0_u64];\n      set cells^.inner[0_u64] = k;\n    }\n  }\n  return unit;\n}\n";
+
+/// [PAR-3, PAR-2] a certificate names the first pair of accesses left
+/// overlapping in the order the pairs are judged, refuted or not, and that
+/// pair's own disposition selects the repair: the first statement's element
+/// at `k` may be the other iteration's element 0, which is not proved apart
+/// and carries no repair, though the second statement's writes of element 0
+/// meet. The loop's permission names the refuted pair, which an earlier open
+/// pair does not hide.
+#[test]
+fn a_certificate_names_its_first_pair_left_overlapping() {
+    let (_, groups) = judged(&format!("{OPEN_BEFORE_REFUTED_APART}{MAIN}"));
+    let functions = concrete_of(groups);
+    let (record, _) = function(&functions, "paint");
+    let counted = only_loop(&functions, "paint");
+    let Some(Apart::Rejects { at, overlapping }) = &counted.apart else {
+        panic!("the certificate rejects: {counted:?}");
+    };
+    let rejected = rejection(at, overlapping, |node| record.spell(node));
+    assert_eq!(
+        (overlapping.disposition, rejected.repair.as_deref()),
+        (Disposition::Open, None),
+        "the first pair is open and carries no repair: {}\n{}",
+        rejected.payload,
+        report(&functions, "paint")
+    );
+    assert_eq!(kind(&counted.verdict), "Refuted", "{}", report(&functions, "paint"));
+}
+
+const STEPPED_APART: &str ="fn scatter_twin(order: &[u64], twin: &[u64], mirror: &[u64], pos: &[u64], out: &[u64]) -> result: unit reads(mirror), writes(out) contract {\n  requires pos^.len == out^.len;\n  requires twin^.len == order^.len;\n  requires mirror^.len == twin^.len;\n  requires forall again(k in 0_u64..mirror^.len): mirror^[k] == twin^[k];\n  requires forall same(k in 0_u64..twin^.len): twin^[k] == order^[k];\n  requires forall inv(k in 0_u64..order^.len) when order^[k] < out^.len: pos^[order^[k]] == k;\n} {\n  let count = mirror^.len;\n  for (\n    k in 0_u64..count,\n    apart(i, j) {\n      use inv(i);\n      use inv(j);\n    }\n  ) {\n    let e = mirror^[k];\n    if e < out^.len {\n      set out^[e] = k;\n    }\n  }\n  return unit;\n}\n";
 
 /// [PAR-3, PRF-1] a certificate with steps is not judged: the new checker
 /// does not check steps until #473, so it gives no verdict and the report says
