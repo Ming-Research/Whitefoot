@@ -170,11 +170,16 @@ fn active(inputs: &[SourceInput<'_>], check: Check<'_>) -> Judgment {
 }
 
 fn redundant_repairs(inputs: &[SourceInput<'_>], check: Check<'_>, failure: &CompilationFailure) -> Vec<Repair<Span>> {
-    let Some(coordinate) = failure.source_coordinate() else {
+    let (Some(coordinate), Some(location)) = (failure.source_coordinate(), failure.location()) else {
+        return Vec::new();
+    };
+    // A module program's check numbers the sources of each module's check on
+    // their own, so the rejected source is found by its path.
+    let Some(source) = inputs.iter().position(|input| input.display_path() == location.path()) else {
         return Vec::new();
     };
     let site = Span {
-        source: coordinate.source().ordinal() as usize,
+        source,
         start: coordinate.start().value() as usize,
         end: coordinate.end().value() as usize,
     };
