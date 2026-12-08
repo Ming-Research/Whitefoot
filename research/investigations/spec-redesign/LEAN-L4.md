@@ -621,21 +621,23 @@ facts were asked at nodes before `x` exists, and the read's step was expected
 to realize its node.
 
 The plan differs from the trial in three things. The loop-head correction is
-stated on block C's fold as its branch now has it (`headerHolders old cur h
-backs`, a summary that holds only what the backedges add, `50a773263`): a
-backedge's state that lacks a variable contributes no location and ends the
-summary's validity where the head holds the variable valid, which is the rule
-a backedge's holder that is not valid follows there. The trial ran its own
-form of block C's corrections, so this edit has not been run; its first run
-is on block C's merged form. The third condition is block
-D's premise on captured symbols and is not block E's to add. The
-written-place condition reads `Ev.places`, the places the analysis already
-lists for an event, and not a second list: `Ev.places` leaves out a return's
-value operands, a sharing's operands and the target of `storeRef`, an event
-`evStep` always rejects, and neither instance the condition is for
-(`stateOutlives`, `tempRef`, each a `formRef` place) nor the source of any
-holder's target is among them. The trial judged more places than that and
-found no fixture breaking the condition, so none breaks the narrower one.
+stated so that it holds on either form of the header fold, main's and the one
+block C's branch has (`headerHolders old cur h backs`, a summary that holds
+only what the backedges add, `50a773263`): a backedge's state that lacks a
+variable stands in the fold as a holder with no location that is not valid,
+and the fold's one rule applies to it. The trial ran its own form of block
+C's corrections, so this edit is first run by the implementation, on the fold
+main has then. The third condition is block D's premise on captured symbols
+and is not block E's to add. And no written-place condition is added: block
+G's typing of formations, merged since the trial (`evTyped`, a conjunct of
+`callsTyped`), asks that a formation's place, a range formation's base and a
+selection's place have a type (`Body.placeTy`), which a place rooted at an
+object's state or at a binding the body does not declare has not, and only
+those three events and a reference parameter bind a holder (`Ev.boundRefs`).
+So `stateOutlives` and `tempRef` do not meet the premises as they now are
+(implementation's run 48133154205 on `fba131ac4`: each misses `callsTyped`),
+and their correction is block G's. A model that gives an object's state a
+type, as atomic statements will need, meets `stateOutlives` again.
 
 Not tried in a run by block E: that every edge keeps liveness (a binding live
 after a node is live on entry to each node its edges reach), which `leftInArm`
@@ -702,9 +704,12 @@ proofs confirm it or correct it.
    primitive actions (`bind`, `kill`, `exit`, `invalidate`, `bindRef`,
    `joinLive`, the holders' joins) and then for each case of `evStep` as a
    composition of them, so that a change of which events invalidate needs no
-   new argument: `live ⊆ scope`; and every holder target is free of `.deref`
-   and rooted at a declared binding, a reference parameter's target or a
-   constant (from the written-place condition of `programFormed`).
+   new argument: `live ⊆ scope`; and every holder target is rooted at a
+   declared binding, a reference parameter's target or a constant (from
+   `callsTyped`: a formation's place has a type). Where the proof needs a
+   target free of `.deref`, no premise gives it: `stepTy` types a referent
+   step below any place. The proof finds whether it needs that, and a
+   condition for it comes with an instance.
 3. On an edge, the state on entry holds live only what the state after the
    node does (`joinLive`; on a backedge `loopAgreement` with `live ⊆ scope`).
    The converse is needed only by the conjunct block H adds to the invariant
@@ -739,8 +744,8 @@ proofs confirm it or correct it.
    scope-exit step establishes it (`releasesMatch`, `nodeReleases`: the
    analysis ended every reference rooted at a binding that leaves scope or
    was consumed) and each owed step keeps it. The ends of handles reach
-   object roots only, which no holder target has under the written-place
-   condition.
+   object roots only, which no holder target has, a formation's place having
+   a type (`callsTyped`).
 3. `refValid` survives the events the step adds to the trace, a `scopeEnd` of
    the top activation's roots and each release's consumption, for the holders
    the state keeps valid.
