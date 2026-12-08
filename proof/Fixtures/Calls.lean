@@ -572,5 +572,37 @@ def terminatesAtOnce : Env := { inputs := { termination := some (0, status 2) } 
 #guard exitOf (run waitsThenSteps terminatesAtOnce) == some 2
 #guard history (traceOf (run waitsThenSteps terminatesAtOnce)) == [Event.mk [] (.hostTermination (status 2))]
 #guard wellFormedFrom [] [] [] false (history (traceOf (run waitsThenSteps terminatesAtOnce)))
+-- HOST-2 and EXEC-7: the termination takes the first place of the order of
+-- host effects, so the root's host call, which would take that place, is no
+-- step the inputs allow, and the host's termination is.
+#guard (stepAt waitsThenSteps terminatesAtOnce (Machine.start waitsThenSteps) (.strand [])).isNone
+#guard (stepAt waitsThenSteps terminatesAtOnce (Machine.start waitsThenSteps) .terminate).isSome
+
+/-- The root context starts context `[0]`, and each makes a waiting host
+call whose outcome is outstanding. -/
+def twoWaiting : Script := ⟨[
+  [ fun _ => .finish (.start (1, 0) [] (0, 1)),
+    fun a => .finish (.host "read" [] true (v a "a") [] (0, 2)),
+    fun _ => .finish (.join (0, 3)),
+    fun _ => .finish (.ret []) ],
+  [ fun a => .finish (.host "read" [] true (v a "b") [] (1, 1)),
+    fun _ => .finish (.ret []) ]
+]⟩
+
+/-- The two calls take the first two places of the order of host effects,
+and `[0]`'s outcome the third. -/
+def producesSecond : Env := { inputs := { hostOrder := [[], [0], [0], []] } }
+
+/-- The machine once both calls are outstanding. -/
+def bothWaiting : Option (Machine Pt) :=
+  [Source.strand [], Source.strand [], Source.strand [0]].foldlM
+    (fun m a => stepAt twoWaiting producesSecond m a) (Machine.start twoWaiting)
+
+-- HOST-2 and EXEC-7: the order of host effects decides which outstanding
+-- call's outcome the host produces next: `[0]`'s, not the root's. With every
+-- order open the host may produce either.
+#guard (bothWaiting.bind fun m => stepAt twoWaiting producesSecond m (.host [0])).isSome
+#guard (bothWaiting.bind fun m => stepAt twoWaiting producesSecond m (.host [])).isNone
+#guard (bothWaiting.bind fun m => stepAt twoWaiting producesSecond.unordered m (.host [])).isSome
 
 end Probe.Calls
