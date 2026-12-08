@@ -17,7 +17,9 @@ The sections that need `StateLaws` use the setting `cx`, in which each law
 holds: its rows have no result fact and its measures none, its theory step
 finds nothing contradictory and gives no supremum, its one carried clause is
 `0 == 0`, and a value of an integer type lies in its range and a value of a
-type with variants holds one of them.
+type with variants holds one of them. `UntakenValue` and `UnreadForm` give
+that setting a theory step of their own, and say why the two theory laws
+hold of it.
 -/
 
 namespace StateCounter
