@@ -3,8 +3,13 @@
 # note added: the engine's convention for a project's measurements, which names
 # no project. Its paths, `measure/<name>` for a measurement's script and
 # `ci/measure.py` for the harness, and its inputs are the engine's, so a change
-# follows the engine's file and is made there first. Whitefoot's measurements are
+# to them follows the engine's file and is made there first. Whitefoot's measurements are
 # declared in wf-agents.toml (`[ci.measure.<name>]`) and written under `measure/`.
+# It differs from the engine's file in one step, which was changed here first and
+# which the engine's repository follows: the step that makes the scratch directory
+# names it by the runner (`whitefoot-measure-<runner>`) and removes only that
+# path, where the engine's copy removes every `wf-agents-measure-*` directory of
+# the machine, which deletes the directory of a job that is running.
 name: measure
 
 # The project's measure workflow, which every measurement `[ci.measure.<name>]` of wf-agents.toml names: what an
@@ -116,9 +121,10 @@ jobs:
           sparse-checkout: ci/measure.py
           sparse-checkout-cone-mode: false
           persist-credentials: false
-      # The two checkouts of the base, and the scratch directory the measurement keeps its files under. A scratch
-      # directory an earlier run left, when it was stopped before it could remove it, is removed: the engine runs one
-      # measurement at a time on the machine, so none is in use.
+      # The two checkouts of the base, and the scratch directory the measurement keeps its files under. The directory
+      # is named by the runner, and a runner runs one job at a time, so what this runner's directory holds when a job
+      # begins was left by a job that has ended (one stopped before it could remove it) and is removed. Another
+      # runner's directory, which a job of the same machine may be using, is never touched, whatever else runs there.
       - name: Make the checkouts of the base and the scratch directory
         working-directory: candidate
         run: |
@@ -126,12 +132,9 @@ jobs:
           git rev-parse --verify --quiet "$BASE^{commit}" > /dev/null || { echo "::error::$BASE is no commit of this repository"; exit 1; }
           git worktree add --detach -q "$RUNNER_TEMP/base" "$BASE"
           git worktree add --detach -q "$RUNNER_TEMP/twin" "$BASE"
-          for left in "$SCRATCH_ROOT"/wf-agents-measure-*; do
-            [ -e "$left" ] || continue
-            echo "Removing $left, which an earlier run left."
-            rm -rf "$left"
-          done
-          scratch="$SCRATCH_ROOT/wf-agents-measure-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          scratch="$SCRATCH_ROOT/whitefoot-measure-$RUNNER_NAME"
+          if [ -e "$scratch" ]; then echo "Removing $scratch, which an earlier job of this runner left."; fi
+          rm -rf "${scratch:?}"
           mkdir -p "$scratch"
           echo "SCRATCH=$scratch" >> "$GITHUB_ENV"
           printf 'base %s\ncandidate %s\nrounds %s to %s\npieces %s\nrunner %s, %s processors\n' "$BASE" "$COMMIT" "$FIRST" "$((FIRST + ROUNDS - 1))" "${PIECES:-all}" "$(uname -srm)" "$(nproc)"
