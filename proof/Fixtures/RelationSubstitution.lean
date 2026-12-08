@@ -31,9 +31,6 @@ def xInt : RootEntry setting :=
 
 def loOfX : Rel := .cmp .eq (.field (n "x") "lo") (lit 1)
 
-/-- Whether a type of the setting is `i64`. -/
-def isI64 (t : T) : Bool := t == .int 64 true
-
 -- The hypotheses: `y` is a read whose value is x's value and whose type is
 -- x's; no read of the relation has an entry former; x is no bound variable.
 #guard (n "y").isRead
@@ -41,7 +38,7 @@ def isI64 (t : T) : Bool := t == .int 64 true
   | some (.int 0) => true
   | _ => false
 #guard match typeOf setting shadowFrame.tyOf (n "y") with
-  | some t => isI64 t
+  | some t => t == .int 64 true
   | none => false
 #guard loOfX.reads.all (·.hasEntry == false)
 #guard (List.lookup "x" shadowFrame.bound).isNone
