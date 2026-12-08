@@ -1,0 +1,116 @@
+//! Accepted programs whose forms the corpus combines rarely or not at all,
+//! compiled under every overlap lowering the command line can select.
+//!
+//! Every program here is accepted, and a compiler limitation is never a
+//! source verdict, so each must compile in every mode. A compiler with debug
+//! assertions also rewrites each lowered function from its analysis phase
+//! and stops where the rewrites disagree with the lowering (#526): these
+//! tests show that stop is never reached on an accepted program outside the
+//! surveyed corpus and modes.
+
+use crate::{
+    CallGrain, CompilerLimits, OverlapLowering, RecursionBudget, SourceInput, compile_with_overlap,
+};
+
+/// Each overlap lowering `whitefootc` selects: plain, `--par` with and
+/// without the call grain, and the recursion-budget and sequential-refusal
+/// controls.
+const MODES: [OverlapLowering; 6] = [
+    OverlapLowering::Off,
+    OverlapLowering::On,
+    OverlapLowering::OnWithCallGrain,
+    OverlapLowering::OnWithSequentialRefusal {
+        call_grain: CallGrain::WorkUnit,
+    },
+    OverlapLowering::OnWithRecursionBudget {
+        budget: RecursionBudget::Off,
+        call_grain: CallGrain::Every,
+        sequential_refusal: true,
+    },
+    OverlapLowering::OnWithRecursionBudget {
+        budget: RecursionBudget::RuntimeDerived,
+        call_grain: CallGrain::WorkUnit,
+        sequential_refusal: false,
+    },
+];
+
+fn compiles_in_every_mode(name: &str, source: &[u8]) {
+    let failures: Vec<String> = MODES
+        .iter()
+        .filter_map(|overlap| {
+            compile_with_overlap(
+                &[SourceInput::new(name, source)],
+                CompilerLimits::default(),
+                *overlap,
+            )
+            .err()
+            .map(|failure| format!("{overlap:?}: {failure}"))
+        })
+        .collect();
+    assert!(failures.is_empty(), "{name} does not compile:\n{}", failures.join("\n"));
+}
+
+#[test]
+fn labeled_exits_from_match_arms_and_loops_that_only_return_compile_in_every_mode() {
+    compiles_in_every_mode("loops.wf", include_bytes!("lowering_corners/loops.wf"));
+}
+
+#[test]
+fn byte_walks_by_reference_with_moving_needles_writes_nesting_and_pending_spawns_compile_in_every_mode() {
+    compiles_in_every_mode("byte_walks.wf", include_bytes!("lowering_corners/byte_walks.wf"));
+}
+
+#[test]
+fn atomic_blocks_left_by_loop_exits_and_returns_compile_in_every_mode() {
+    compiles_in_every_mode("atomics.wf", include_bytes!("lowering_corners/atomics.wf"));
+}
+
+#[test]
+fn spawns_in_branches_loops_and_match_arms_compile_in_every_mode() {
+    compiles_in_every_mode("spawns.wf", include_bytes!("lowering_corners/spawns.wf"));
+}
+
+#[test]
+fn element_writes_generic_instances_and_segment_reslices_compile_in_every_mode() {
+    compiles_in_every_mode("places.wf", include_bytes!("lowering_corners/places.wf"));
+}
+
+#[test]
+fn recursion_over_borrowed_subtrees_and_beside_guarded_calls_compiles_in_every_mode() {
+    compiles_in_every_mode("recursion.wf", include_bytes!("lowering_corners/recursion.wf"));
+}
+
+/// Programs of the corpus the survey compared plain and with `--par`, here
+/// also under the recursion-budget and sequential-refusal controls, which
+/// only the parallel program tests select.
+#[test]
+fn corpus_programs_compile_under_the_budget_and_refusal_controls() {
+    for (name, source) in [
+        (
+            "recursive_tree.wf",
+            &include_bytes!("../../../../tests/programs/recursive_tree.wf")[..],
+        ),
+        (
+            "adaptive_quadrature.wf",
+            &include_bytes!("../../../../tests/programs/adaptive_quadrature.wf")[..],
+        ),
+        (
+            "bound_context_block_end.wf",
+            &include_bytes!("../../../../tests/programs/bound_context_block_end.wf")[..],
+        ),
+        (
+            "helper_guard_false_wakes.wf",
+            &include_bytes!("../../../../tests/programs/helper_guard_false_wakes.wf")[..],
+        ),
+        (
+            "unit_set.wf",
+            &include_bytes!("../../../../tests/programs/unit_set.wf")[..],
+        ),
+        (
+            "par_layout.wf",
+            &include_bytes!("../../../../tests/programs/par_layout.wf")[..],
+        ),
+    ] {
+        compiles_in_every_mode(name, source);
+    }
+}
