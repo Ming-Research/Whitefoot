@@ -1080,16 +1080,17 @@ fn a_kept_branch_whose_loop_breaks_only_an_inner_loop_takes_its_give_as_its_else
 }
 
 /// [DIAG-3, OP-5, GIVE-1, TYPE-6] as above, with the inner `loop` left by a
-/// labeled `break` that resolves past it to a loop outside the value
-/// initializer: that `loop` has no edge to its normal successor [FN-1], so
-/// the branch never continues and the `give` after it becomes its `else`.
+/// `give` or by a labeled `break` that resolves past it to a loop outside
+/// the value initializer: that `loop` has no edge to its normal successor
+/// [FN-1], so the branch never continues and the `give` after it becomes its
+/// `else`.
 #[test]
 fn a_kept_branch_whose_loop_breaks_an_outer_loop_takes_its_give_as_its_else() {
     let outcome = deletes_to(
         "outer-break.wf",
-        "fn choose(x: u64, y: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  loop @outer {\n    let selected = if x < 9_u64 {\n      if y < 4_u64 {\n        loop {\n          break @outer;\n        }\n      }\n      give 2_u64;\n    } else {\n      give 3_u64;\n    }\n    return selected;\n  }\n  return 0_u64;\n}\n",
+        "fn choose(x: u64, y: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  loop @outer {\n    let selected = if x < 9_u64 {\n      if y < 4_u64 {\n        loop {\n          if y < 2_u64 {\n            break @outer;\n          }\n          give 1_u64;\n        }\n      }\n      give 2_u64;\n    } else {\n      give 3_u64;\n    }\n    return selected;\n  }\n  return 0_u64;\n}\n",
         "OP-5",
-        "fn choose(x: u64, y: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  loop @outer {\n    let selected = if y < 4_u64 {\n      loop {\n        break @outer;\n      }\n    } else {\n      give 2_u64;\n    }\n    return selected;\n  }\n  return 0_u64;\n}\n",
+        "fn choose(x: u64, y: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  loop @outer {\n    let selected = if y < 4_u64 {\n      loop {\n        if y < 2_u64 {\n          break @outer;\n        }\n        give 1_u64;\n      }\n    } else {\n      give 2_u64;\n    }\n    return selected;\n  }\n  return 0_u64;\n}\n",
     );
     assert!(outcome.undeleted.is_empty(), "{:?}", outcome.undeleted);
 }
