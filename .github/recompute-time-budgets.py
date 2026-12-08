@@ -1004,17 +1004,23 @@ def self_test():
     # The rows are recomputed from their own labels' runs, so the wide runs,
     # which are slower than a build from nothing's share of them, change
     # neither row and get none.
-    wide = "\n".join([
+    # The two kinds of line are read apart: a stage's budget is taken from its
+    # label's last line of either kind, so a log with both for one label would
+    # not show a kind that failed to parse.
+    wide_within = "\n".join([
         stamp % 0 + " model name\t: Big CPU",
         stamp % 1 + " == END proof-build-cached-wide: 91.50 s, exit 0 ==",
         stamp % 1 + " == BUDGET proof-build-cached-wide: 91.5 s of 235 s (linux, held to row proof-build) ==",
+    ])
+    wide_over = "\n".join([
+        stamp % 0 + " model name\t: Big CPU",
         stamp % 2 + " == END proof-build-cached-wide: 250.00 s, exit 0 ==",
         stamp % 2 + " == OVER BUDGET: enforced: proof-build-cached-wide took 250.0 s, over its 235 s linux budget, held to row proof-build ==",
     ])
-    model, found = parse_log(wide)
-    assert model == "Big CPU", model
-    assert [(r["label"], r["cs"], r["budget"]) for r in found] == [
-        ("proof-build-cached-wide", 9150, 235), ("proof-build-cached-wide", 25000, 235)], found
+    for text, cs in ((wide_within, 9150), (wide_over, 25000)):
+        model, found = parse_log(text)
+        assert model == "Big CPU", model
+        assert [(r["label"], r["cs"], r["budget"]) for r in found] == [("proof-build-cached-wide", cs, 235)], found
     proof_table = Table("\n".join([
         "cpu big-1  Big CPU", "", "label             big-1  macos  windows",
         "proof-build        60     200    -", "proof-build-cached 30     200    -", ""]))
