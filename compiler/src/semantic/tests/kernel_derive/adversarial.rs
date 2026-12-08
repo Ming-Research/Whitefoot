@@ -8,7 +8,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::semantic::kernel::derive::Outcome;
+use crate::semantic::kernel::derive::{Outcome, Shortcuts};
 use crate::semantic::kernel::derive::join::bounds;
 use crate::semantic::kernel::relation::{Atom, CompareOp, Exact, Relation, Sum, Written, compare};
 use crate::semantic::kernel::state::facts::{Fact, Selected};
@@ -247,7 +247,7 @@ fn a_remaining_input_with_no_supremum_leaves_its_forms_unbounded() {
 fn outcomes(items: &str) -> BTreeMap<String, Outcome> {
     let (kept, records) = checked(items, "probe");
     let mut state = kept.state().expect("the state forms");
-    walk(&kept.form, &kept.function, &records, &mut state)
+    walk(&kept.form, &kept.function, &records, &mut state, Shortcuts::On)
         .invariants
         .into_iter()
         .collect()
