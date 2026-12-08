@@ -410,6 +410,47 @@ fn a_decided_later_link_is_deleted_from_its_chain() {
     );
 }
 
+/// [DIAG-3, OP-5, GRAM-7] a later link of a value `if` chain is deleted as
+/// a statement chain's later link is, not as an `if` statement its branch
+/// holds: decided true it becomes the chain's final `else`, decided false
+/// it leaves the chain.
+#[test]
+fn a_decided_later_link_of_a_value_chain_is_deleted_from_its_chain() {
+    let held = with_main(
+        "fn choose(x: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  let selected = if x < 2_u64 {\n    give 1_u64;\n  } else if x < 9_u64 {\n    if x == 3_u64 {\n      return 7_u64;\n    }\n    give 2_u64;\n  } else {\n    give 3_u64;\n  }\n  return selected;\n}\n",
+    );
+    let outcome = one("held.wf", held.as_bytes());
+    assert_eq!(outcome.rounds, 1);
+    assert!(outcome.rejection.is_none(), "{:?}", outcome.rejection.map(|failure| failure.to_string()));
+    assert_eq!(
+        text(&outcome.sources[0]),
+        with_main("fn choose(x: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  let selected = if x < 2_u64 {\n    give 1_u64;\n  } else {\n    if x == 3_u64 {\n      return 7_u64;\n    }\n    give 2_u64;\n  }\n  return selected;\n}\n")
+    );
+    let refuted = with_main(
+        "fn choose(x: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  let selected = if x < 2_u64 {\n    give 1_u64;\n  } else if x >= 9_u64 {\n    if x == 3_u64 {\n      return 7_u64;\n    }\n    give 2_u64;\n  } else {\n    give 3_u64;\n  }\n  return selected;\n}\n",
+    );
+    let outcome = one("refuted.wf", refuted.as_bytes());
+    assert_eq!(outcome.rounds, 1);
+    assert!(outcome.rejection.is_none(), "{:?}", outcome.rejection.map(|failure| failure.to_string()));
+    assert_eq!(
+        text(&outcome.sources[0]),
+        with_main("fn choose(x: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  let selected = if x < 2_u64 {\n    give 1_u64;\n  } else {\n    give 3_u64;\n  }\n  return selected;\n}\n")
+    );
+}
+
+/// [FN-11, GIVE-1] a later link of a value `if` chain whose kept branch and
+/// every earlier selected branch return stands for the whole `let`, so the
+/// statement after the `let` is listed as left unreachable.
+#[test]
+fn a_returning_later_link_of_a_value_chain_lists_the_statement_after_its_let() {
+    let source = with_main(
+        "fn choose(x: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  let selected = if x < 2_u64 {\n    return 1_u64;\n  } else if x < 9_u64 {\n    return 2_u64;\n  } else {\n    give 3_u64;\n  }\n  return selected;\n}\n",
+    );
+    let outcome = one("chain.wf", source.as_bytes());
+    assert_eq!(outcome.rounds, 1);
+    assert_eq!(outcome.unreachable, vec!["chain.wf: return selected;".to_owned()]);
+}
+
 /// [DIAG-3, OP-5, GIVE-1] a decided value `if`: the kept branch's
 /// statements before its `give` go before the `let`, which binds the
 /// delivered value.
@@ -443,17 +484,56 @@ fn module_program(name: &str, files: &[(&str, &str)]) -> (crate::ModuleGraph, Ve
 }
 
 /// [DIAG-3, EFF-2, MOD-7] an entry no access exhibits goes from the
-/// definition's row and from the row of its interface declaration.
+/// definition's row and from the row of its interface declaration, and from
+/// no row of another module's function of the same name.
 #[test]
 fn an_unexhibited_entry_goes_from_both_rows() {
     let (graph, sources) = module_program(
         "unexhibited",
         &[
+            ("modules.wfg", "pkg::others: [];\npkg::pairs: [];\npkg: [pkg::others, pkg::pairs, std::process];\n\nentry main = pkg::main;\n"),
+            ("module.wfm", "alias ExitStatus = std::process::ExitStatus;\n\npublic fn main() -> status: ExitStatus pure doc \"Runs the program.\";\n"),
+            ("main.wf", "alias ExitStatus = std::process::ExitStatus;\nalias exit_status = std::process::exit_status;\n\nfn main() -> status: ExitStatus pure {\n  return exit_status(code: 0_u8);\n}\n"),
+            ("others/module.wfm", "public struct Pair {\n  public readonly first: u64;\n  public readonly second: u64;\n}\n\npublic fn span(p: &Pair, q: &Pair) -> result: u64 reads(p), reads(q) doc \"The distance from one pair's first to the other's second.\";\n"),
+            ("others/others.wf", "fn span(p: &Pair, q: &Pair) -> result: u64 reads(p), reads(q) {\n  let a = p^.first;\n  let b = q^.second;\n  let d = b +wrap a;\n  return d;\n}\n"),
+            ("pairs/module.wfm", "public struct Pair {\n  public readonly first: u64;\n  public readonly second: u64;\n}\n\npublic fn span(p: &Pair, q: &Pair) -> result: u64 reads(p), reads(q) doc \"The distance from first to second.\";\n"),
+            ("pairs/pairs.wf", "fn span(p: &Pair, q: &Pair) -> result: u64 reads(p), reads(q) {\n  let a = p^.first;\n  let b = p^.second;\n  let d = b +wrap a;\n  return d;\n}\n"),
+        ],
+    );
+    let inputs = sources
+        .iter()
+        .map(|source| SourceInput::new(&source.logical_path, &source.bytes).in_module(source.module, source.role))
+        .collect::<Vec<_>>();
+    let check = |inputs: &[SourceInput<'_>]| crate::check_module_program(&graph, inputs, limits());
+    let outcome = request(&inputs, &check);
+    assert_eq!(outcome.rounds, 1);
+    assert!(outcome.rejection.is_none(), "{:?}", outcome.rejection.map(|failure| failure.to_string()));
+    for (index, source) in sources.iter().enumerate() {
+        let path = &source.logical_path;
+        let written = text(&outcome.sources[index]);
+        if path.ends_with("pairs/module.wfm") {
+            assert!(written.contains("-> result: u64 reads(p) doc"), "{written}");
+        } else if path.ends_with("pairs/pairs.wf") {
+            assert!(written.contains("-> result: u64 reads(p) {"), "{written}");
+        } else {
+            assert_eq!(written.as_bytes(), source.bytes.as_slice(), "{path}");
+        }
+    }
+}
+
+/// [DIAG-3, EFF-1, MOD-7] a covered entry goes from the row it is judged in
+/// and from the row of the corresponding declaration, as its repair's words
+/// direct, and the module program is then accepted.
+#[test]
+fn a_covered_entry_goes_from_both_rows() {
+    let (graph, sources) = module_program(
+        "covered",
+        &[
             ("modules.wfg", "pkg::pairs: [];\npkg: [pkg::pairs, std::process];\n\nentry main = pkg::main;\n"),
             ("module.wfm", "alias ExitStatus = std::process::ExitStatus;\n\npublic fn main() -> status: ExitStatus pure doc \"Runs the program.\";\n"),
             ("main.wf", "alias ExitStatus = std::process::ExitStatus;\nalias exit_status = std::process::exit_status;\n\nfn main() -> status: ExitStatus pure {\n  return exit_status(code: 0_u8);\n}\n"),
-            ("pairs/module.wfm", "public struct Pair {\n  public readonly first: u64;\n  public readonly second: u64;\n}\n\npublic fn span(p: &Pair, q: &Pair) -> result: u64 reads(p), reads(q) doc \"The distance from first to second.\";\n"),
-            ("pairs/pairs.wf", "fn span(p: &Pair, q: &Pair) -> result: u64 reads(p), reads(q) {\n  let a = p^.first;\n  let b = p^.second;\n  let d = b +wrap a;\n  return d;\n}\n"),
+            ("pairs/module.wfm", "public struct Pair {\n  public readonly first: u64;\n  public readonly second: u64;\n}\n\npublic fn total(p: &Pair) -> result: u64 reads(p), reads(p.first) doc \"The sum of both fields.\";\n"),
+            ("pairs/pairs.wf", "fn total(p: &Pair) -> result: u64 reads(p), reads(p.first) {\n  let a = p^.first;\n  let b = p^.second;\n  let d = b +wrap a;\n  return d;\n}\n"),
         ],
     );
     let inputs = sources
@@ -670,7 +750,7 @@ fn the_redundant_row_entry_repairs_are_pinned() {
             "eff1-neg-read-below-read-path",
             "reads(stats.count)",
             Some("reads(stats)"),
-            "`reads(stats)` covers `reads(stats.count)`: delete `reads(stats.count)` from the row",
+            "`reads(stats)` covers `reads(stats.count)`: delete `reads(stats.count)` from the row and from the row of the declaration that corresponds to this one in its module, if there is one",
             "-> result: u64 reads(stats) {",
         ),
         (

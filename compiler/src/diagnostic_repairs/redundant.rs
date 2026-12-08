@@ -68,7 +68,9 @@ pub(crate) fn redundant_fix(words: RedundantWords<'_>, unreachable: &[String]) -
         RedundantWords::RowEntry {
             entry,
             covering: Some(covering),
-        } => format!("`{covering}` covers `{entry}`: delete `{entry}` from the row"),
+        } => format!(
+            "`{covering}` covers `{entry}`: delete `{entry}` from the row and from the row of the declaration that corresponds to this one in its module, if there is one"
+        ),
         RedundantWords::RowEntry { entry, covering: None } => format!(
             "no access of the body exhibits `{entry}`: delete it from the row and from the row of the declaration that corresponds to the definition"
         ),

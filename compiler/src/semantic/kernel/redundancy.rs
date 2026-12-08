@@ -80,7 +80,9 @@ pub(crate) struct Condition {
     pub(crate) block: IrBlockId,
     /// The link: the `if` statement or value `if` the condition opens.
     pub(crate) link: NodePath,
-    /// Whether the link delivers a value [GIVE-1].
+    /// Whether the link is the first link of a value `if` chain, which binds
+    /// its delivery [GIVE-1]; a later link of a value chain belongs to the
+    /// chain [GRAM-7] and is deleted as a statement chain's later link is.
     pub(crate) value: bool,
     /// The region of the link.
     region: usize,
@@ -123,15 +125,15 @@ pub(crate) struct Repair<S> {
 /// The one deletion a redundant rejection's repair makes.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum Deletion<S> {
-    /// Deletes the test of an `if` link and its dead branch, keeping the
-    /// branch `keep` selects. A first link is replaced by the kept
-    /// statements, or by the chain's next link; a later link decided true
-    /// becomes its chain's final `else` with its branch, and one decided
-    /// false leaves the chain.
+    /// Deletes the test of an `if` link, or of a later link of a value `if`
+    /// chain, and its dead branch, keeping the branch `keep` selects. A
+    /// first link is replaced by the kept statements, or by the chain's next
+    /// link; a later link decided true becomes its chain's final `else` with
+    /// its branch, and one decided false leaves the chain.
     RemoveTest { link: S, keep: bool },
-    /// Deletes the test of a value `if` link and its dead branch: the kept
-    /// branch's statements before its delivery go before the binding, which
-    /// takes the delivered datum [GIVE-1].
+    /// Deletes the test of a value `if` chain's first link and its dead
+    /// branch: the kept branch's statements before its delivery go before
+    /// the binding, which takes the delivered datum [GIVE-1].
     ResolveValueIf { link: S, keep: bool },
     /// Deletes a local invariant's certificate, its steps and braces
     /// [PRF-1].
@@ -213,8 +215,8 @@ fn arm(form: &IrFunction, block: IrBlockId) -> Option<usize> {
 
 /// [OP-5] the judgment of one branch condition at its query point, after
 /// its own evaluation and before its edges' facts: `None` where it is
-/// admitted, either because the basis finds the state contradictory or
-/// because neither edge's relation is decided.
+/// admitted, either because the basis finds the state contradictory, which
+/// is asked first, or because neither edge's relation is decided.
 pub(crate) fn condition(
     state: &mut State<'_>,
     form: &IrFunction,
@@ -227,12 +229,12 @@ pub(crate) fn condition(
         return Ok(Posed::NotPosed(NotPosed::ConcreteInstance));
     }
     let point = state.end(at.block);
-    let (Some(true_edge), Some(false_edge)) = (edges.edge(state, at.block, 1)?, edges.edge(state, at.block, 0)?) else {
-        return Ok(Posed::NotPosed(NotPosed::NoEdgeRelation));
-    };
     if basis(state, point, None)? {
         return Ok(Posed::Judged(None));
     }
+    let (Some(true_edge), Some(false_edge)) = (edges.edge(state, at.block, 1)?, edges.edge(state, at.block, 0)?) else {
+        return Ok(Posed::NotPosed(NotPosed::NoEdgeRelation));
+    };
     for (truth, relation) in [(true, &true_edge), (false, &false_edge)] {
         if basis(state, point, Some(relation))? {
             let deciding = deciding(state, point, relation)?;
@@ -334,7 +336,8 @@ fn deciding(state: &mut State<'_>, point: Point, relation: &Relation<ValueId>) -
 /// condition leaves unreachable: where the kept arm never completes
 /// normally, each later statement of the block the whole statement stands
 /// in. A later link of a chain stands for the whole chain where every
-/// earlier link's selected branch never completes either.
+/// earlier link's selected branch never completes either; the whole chain
+/// of a value `if` is its `let` statement.
 pub(crate) fn then_unreachable(form: &IrFunction, at: &Condition, keep: bool) -> Vec<NodePath> {
     let regions = &form.analysis.regions;
     let Some(kept) = arm_of(form, at.block, u32::from(keep)) else {
@@ -347,8 +350,15 @@ pub(crate) fn then_unreachable(form: &IrFunction, at: &Condition, keep: bool) ->
     while let Some(arm) = regions[statement].parent.map(|parent| parent.index())
         && regions[arm].kind == IrRegionKind::Arm
         && let Some(outer) = regions[arm].parent.map(|outer| outer.index())
-        && regions[outer].kind == IrRegionKind::Branch
+        && matches!(regions[outer].kind, IrRegionKind::Branch | IrRegionKind::Initializer(_))
         && let Some(fork) = fork_of(form, regions[arm].entry)
+        && matches!(
+            &form.blocks[fork.index()].terminator,
+            IrTerminator::Match {
+                enum_type: IrEnumType::Bool,
+                ..
+            }
+        )
         && arm_of(form, fork, 0) == Some(arm)
         && regions
             .iter()
@@ -423,38 +433,72 @@ fn completes(form: &IrFunction, link: usize, arm: usize) -> bool {
 }
 
 /// One fact spelled as the writer would write it [DIAG-1]: a relation over
-/// the values its terms name.
+/// the values its terms name, combined by the truth rows [OP-17]; a
+/// selection as the comparison with the selected variant or integer; and a
+/// guarded fact with the condition it holds under described in words.
 pub(crate) fn spell_fact(state: &State<'_>, form: &IrFunction, function: &CheckedFunction, fact: &Fact) -> String {
     match fact {
         Fact::Relation(relation) | Fact::Bound { relation, .. } => spell_relation(state, form, function, relation),
         Fact::Selection { value, selected } => {
-            let value = spell_value(state, form, function, *value);
+            let ty = state.type_of(*value);
+            let spelled = spell_value(state, form, function, *value);
+            let suffix = integer_suffix(ty).unwrap_or_default();
             match selected {
-                Selected::Tag(tag) => format!("{value} is {}", crate::diagnostic_repairs::described(&format!("variant {tag}"))),
-                Selected::Integer(integer) => format!("{value} == {integer}"),
-                Selected::Other(excluded) => format!(
-                    "{value} is none of {}",
-                    excluded.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ")
+                Selected::Tag(tag) => match ty.and_then(|ty| state.variant(ty, *tag)) {
+                    Some((name, true)) => format!("{spelled} == {name}()"),
+                    Some((name, false)) => format!(
+                        "{spelled} is {}",
+                        crate::diagnostic_repairs::described(&format!("a {name} value"))
+                    ),
+                    None => format!(
+                        "{spelled} is {}",
+                        crate::diagnostic_repairs::described("the variant an earlier match selected")
+                    ),
+                },
+                Selected::Integer(integer) => format!("{spelled} == {integer}{suffix}"),
+                Selected::Other(excluded) => truth_row(
+                    "band",
+                    excluded
+                        .iter()
+                        .map(|integer| format!("{spelled} != {integer}{suffix}"))
+                        .collect(),
                 ),
             }
         }
-        Fact::Guarded { fact, .. } => spell_fact(state, form, function, fact),
+        // The basis holds a guarded fact only on the arms of its join that
+        // keep it, so the spelling says so.
+        Fact::Guarded { fact, .. } => format!(
+            "{} {}",
+            spell_fact(state, form, function, fact),
+            crate::diagnostic_repairs::described("on the paths through an earlier join that keep it")
+        ),
     }
+}
+
+/// The parts combined by the two-place truth row `row` [OP-17], nested to
+/// the right: `True()` for no part of `band`, `False()` for none of `bor`.
+fn truth_row(row: &str, mut parts: Vec<String>) -> String {
+    let Some(mut joined) = parts.pop() else {
+        return (if row == "band" { "True()" } else { "False()" }).to_owned();
+    };
+    while let Some(part) = parts.pop() {
+        joined = format!("{row}({part}, {joined})");
+    }
+    joined
 }
 
 fn spell_relation(state: &State<'_>, form: &IrFunction, function: &CheckedFunction, relation: &Relation<ValueId>) -> String {
     match relation {
-        Relation::True => "true".to_owned(),
-        Relation::False => "false".to_owned(),
-        Relation::Not(inner) => format!("!({})", spell_relation(state, form, function, inner)),
-        Relation::And(parts) | Relation::Or(parts) => {
-            let joint = if matches!(relation, Relation::And(_)) { " && " } else { " || " };
+        Relation::True => "True()".to_owned(),
+        Relation::False => "False()".to_owned(),
+        Relation::Not(inner) => format!("bnot({})", spell_relation(state, form, function, inner)),
+        Relation::And(parts) | Relation::Or(parts) => truth_row(
+            if matches!(relation, Relation::And(_)) { "band" } else { "bor" },
             parts
                 .iter()
                 .map(|part| spell_relation(state, form, function, part))
-                .collect::<Vec<_>>()
-                .join(joint)
-        }
+                .collect(),
+        ),
         Relation::Atom(Atom::Compare(atom)) => {
             // terms + constant OP 0, written as left OP right with every
             // coefficient positive and the constant on the right.

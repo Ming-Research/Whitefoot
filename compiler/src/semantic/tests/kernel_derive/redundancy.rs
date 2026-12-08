@@ -15,8 +15,10 @@ use crate::semantic::kernel::redundancy::{
     self, Decided, Deletion, Instance, NotPosed, Posed, Redundant, entry_deletion,
 };
 use crate::semantic::kernel::relation::recording::{FormationRecord, Recording as Relations, Site};
+use crate::semantic::kernel::relation::{Exact, Relation, Sum, Written, compare};
+use crate::semantic::kernel::state::facts::{Fact, Selected};
 use crate::semantic::kernel::state::recording::{KeptForm, Recording};
-use crate::semantic::kernel::state::{Point, StateFailure};
+use crate::semantic::kernel::state::{Point, State, StateFailure};
 use crate::semantic::model::CheckedType;
 
 use super::stand_in::{Edges, posed, try_walk, walk};
@@ -255,6 +257,86 @@ fn a_contradictory_state_admits_its_condition() {
     );
     assert!(found.redundant.is_empty(), "{found:?}");
     assert_eq!(found.admitted, 1, "{found:?}");
+}
+
+/// [OP-5, DER-3] a contradictory entering state admits its condition before
+/// the condition's edges are asked for: a condition with no edge relation
+/// is admitted there, not left unposed.
+#[test]
+fn a_contradictory_state_admits_a_condition_with_no_edge_relation() {
+    let found = judged(
+        "fn choose(flag: Bool, x: u64) -> r: u64 pure contract {\n  requires x < 4_u64;\n  requires x > 8_u64;\n} {\n  let y = x;\n  if flag {\n    set y = 1_u64;\n  }\n  return y;\n}\n",
+    );
+    assert!(found.redundant.is_empty(), "{found:?}");
+    assert!(found.not_posed.is_empty(), "{found:?}");
+    assert_eq!(found.admitted, 1, "{found:?}");
+}
+
+/// [DIAG-1, OP-17] deciding facts are spelled as source: a selection as the
+/// comparison with its variant by name, `Bool`'s as `True()` or `False()`,
+/// and a variant with fields described by its name; an integer selection
+/// with its type's suffix; a combination by the truth rows `band`, `bor`
+/// and `bnot`, which keep their grouping; and a guarded fact with the
+/// condition it holds under in words.
+#[test]
+fn deciding_facts_are_spelled_as_source() {
+    let items = "enum Sign {\n  Neg();\n  Pos(magnitude: u64);\n}\n\nfn probe(flag: Bool, sign: Sign, x: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  let y = x;\n  if flag {\n    set y = 1_u64;\n  }\n  match sign {\n    Neg() => {\n      set y = 2_u64;\n    }\n    Pos(magnitude: m) => {\n      set y = m;\n    }\n  }\n  return y;\n}\n";
+    let (kept, records) = checked(items, "probe");
+    let mut state = kept.state().expect("the state forms");
+    walk(&kept.form, &kept.function, &records, &mut state);
+    let spell = |state: &State<'_>, fact: &Fact| redundancy::spell_fact(state, &kept.form, &kept.function, fact);
+    let mut selections = std::collections::BTreeSet::new();
+    let mut requirement = None;
+    for block in 0..kept.form.blocks.len() {
+        let block = block_id(block);
+        if !state.reachable(block) {
+            continue;
+        }
+        for fact in state.facts(Point { block, index: 0 }).expect("the facts") {
+            match &fact {
+                Fact::Selection { .. } => {
+                    selections.insert(spell(&state, &fact));
+                }
+                Fact::Relation(_) if spell(&state, &fact) == "x <= 7_u64" => requirement = Some(fact.values()[0]),
+                _ => {}
+            }
+        }
+    }
+    for expected in ["flag == True()", "flag == False()", "sign == Neg()", "sign is \u{2039}a Pos value\u{203a}"] {
+        assert!(selections.contains(expected), "{expected} in {selections:?}");
+    }
+    let x = requirement.expect("the requirement over x");
+    let at_most = |bound: i128| {
+        compare(&Sum::term(x), Written::LessEqual, &Sum::constant(Exact::from(bound))).expect("a comparison")
+    };
+    let at_least = compare(&Sum::term(x), Written::GreaterEqual, &Sum::constant(Exact::from(2_i128))).expect("a comparison");
+    let combined = Relation::And(vec![
+        Relation::Or(vec![at_most(1), at_least]),
+        Relation::Not(Box::new(at_most(6))),
+    ]);
+    assert_eq!(
+        spell(&state, &Fact::Relation(combined)),
+        "band(bor(x <= 1_u64, 2_u64 <= x), bnot(x <= 6_u64))"
+    );
+    assert_eq!(
+        spell(&state, &Fact::Selection { value: x, selected: Selected::Integer(3) }),
+        "x == 3_u64"
+    );
+    assert_eq!(
+        spell(&state, &Fact::Selection { value: x, selected: Selected::Other(vec![1, 2]) }),
+        "band(x != 1_u64, x != 2_u64)"
+    );
+    assert_eq!(
+        spell(
+            &state,
+            &Fact::Guarded {
+                join: block_id(0),
+                excluded: vec![0],
+                fact: Box::new(Fact::Relation(at_most(7))),
+            }
+        ),
+        "x <= 7_u64 \u{2039}on the paths through an earlier join that keep it\u{203a}"
+    );
 }
 
 /// [PRF-1, DER-3] a certificate whose target the basis decides in its
