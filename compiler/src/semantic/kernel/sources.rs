@@ -140,6 +140,9 @@ pub(crate) enum Unsupported {
     /// A call through a function-kind formal, whose contract is the
     /// formal's, which the contract table does not hold.
     FormalContract,
+    /// A range clause's goal, which the one derivation declines: it forms no
+    /// instance of a range fact yet (C6).
+    RangeClause,
 }
 
 /// A goal the walk formed with no checker record.
@@ -414,7 +417,10 @@ impl<'c> Walk<'c> {
         }
         match obligations::record_goal(self, state, point, record)? {
             Ok(formed) => {
-                let judged = derivation.judge(state, point, &formed.goal)?;
+                let Some(judged) = derivation.judge(state, point, &formed.goal)? else {
+                    self.stops.insert(record, Unsupported::RangeClause);
+                    return Ok(());
+                };
                 let payload = payloads::payload(self, state, point, &formed, &judged)?;
                 let outcome = judged.outcome;
                 if let Some(guarded) = formed.guarded {
@@ -448,7 +454,9 @@ impl<'c> Walk<'c> {
         kind: DraftKind,
         drafted: obligations::Formed,
     ) -> Result<Outcome, StateFailure> {
-        let judged = derivation.judge(state, point, &drafted.goal)?;
+        let judged = derivation.judge(state, point, &drafted.goal)?.ok_or_else(|| {
+            StateFailure(format!("the derivation declines the drafted goal {:?}", drafted.goal))
+        })?;
         let payload = payloads::payload(self, state, point, &drafted, &judged)?;
         let outcome = judged.outcome;
         let entry = Drafted {
@@ -483,7 +491,10 @@ impl<'c> Walk<'c> {
         let answer = match contracts::exit_goal(self, state, point, record, value)? {
             Ok(None) => ExitAnswer::NotSelected { point },
             Ok(Some(formed)) => {
-                let judged = derivation.judge(state, point, &formed.goal)?;
+                let Some(judged) = derivation.judge(state, point, &formed.goal)? else {
+                    self.stops.insert(record, Unsupported::RangeClause);
+                    return Ok(());
+                };
                 let payload = payloads::payload(self, state, point, &formed, &judged)?;
                 ExitAnswer::Judged {
                     point,

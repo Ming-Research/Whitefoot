@@ -83,13 +83,35 @@ pub(crate) fn judge_with(
     goal: &Relation<ValueId>,
     shortcuts: Shortcuts,
 ) -> Result<Judgment, StateFailure> {
-    let (outcome, work) = decide(state, point, Some(goal), shortcuts)?;
+    judge_assuming(state, point, &[], goal, shortcuts)
+}
+
+/// Derives `goal` at `point` where every fact of `assuming` holds as well
+/// as the state's [DER-1], as a routed postcondition is judged where its
+/// result holds its variant [REL-6]; the residual's conjuncts are judged the
+/// same way.
+pub(crate) fn judge_assuming(
+    state: &mut State<'_>,
+    point: Point,
+    assuming: &[Fact],
+    goal: &Relation<ValueId>,
+    shortcuts: Shortcuts,
+) -> Result<Judgment, StateFailure> {
+    let mut facts = state.facts(point)?;
+    for fact in assuming {
+        if !facts.contains(fact) {
+            facts.push(fact.clone());
+        }
+    }
+    let (outcome, mut work) = decide_with(state, point, &facts, Some(goal), shortcuts)?;
     let residual = match (&outcome, goal) {
         (Outcome::Proved, _) => Vec::new(),
         (_, Relation::And(parts)) if parts.len() > 1 => {
             let mut left = Vec::new();
             for part in parts {
-                if decide(state, point, Some(part), shortcuts)?.0 != Outcome::Proved {
+                let (part_outcome, more) = decide_with(state, point, &facts, Some(part), shortcuts)?;
+                work = add(work, more);
+                if part_outcome != Outcome::Proved {
                     left.push(part.clone());
                 }
             }
@@ -153,14 +175,21 @@ fn form(
         Some(goal) => (former.alternatives(goal, false)?, Some(former.alternatives(goal, true)?)),
         None => (vec![Vec::new()], None),
     };
-    former.open()?;
+    // Step 1's families are instantiated at the values the goal's literals
+    // compare too, its negation's and its own alike; the state's clauses
+    // "when G:" are rules already (`Former::fact`), and its range clauses
+    // form no instance (C6).
+    let mut compared = negated.clone();
+    compared.extend(held.iter().flatten().cloned());
+    former.open_with(&compared)?;
+    let over_instances = former.over_instances;
     let base = former.problem;
     let mut negation = base.clone();
     hold(&mut negation, negated.clone(), true);
-    // Step 1 forms no instance of the state's clauses "when G:", families
-    // or range clauses yet (`Former::fact`), so it has none to instantiate.
-    if let Some(ceiling) = negation.ceiling(&[]) {
-        return Ok(Formed::Over(ceiling));
+    match negation.ceiling(&[]) {
+        Some(ceiling) => return Ok(Formed::Over(ceiling)),
+        None if over_instances => return Ok(Formed::Over(Ceiling::Instances)),
+        None => {}
     }
     let affirmed = held.map(|held| {
         let mut affirmed = base;
@@ -174,20 +203,9 @@ fn form(
     })))
 }
 
-/// The problem of `goal` at `point`, or of none, decided: proved where the
-/// problem with the goal's negation is contradictory, refuted where the one
-/// with the goal is.
-fn decide(
-    state: &mut State<'_>,
-    point: Point,
-    goal: Option<&Relation<ValueId>>,
-    shortcuts: Shortcuts,
-) -> Result<(Outcome, Work), StateFailure> {
-    let facts = state.facts(point)?;
-    decide_with(state, point, &facts, goal, shortcuts)
-}
-
-/// `decide` over the given facts of the state at `point`. Within the
+/// The problem of `goal` at `point` over the given facts of the state
+/// there, or of none, decided: proved where the problem with the goal's
+/// negation is contradictory, refuted where the one with the goal is. Within the
 /// ceilings, with a goal and the shortcut on, the part of the negation's
 /// problem connected to the goal is decided first, and proved where it is
 /// contradictory; a build with debug assertions then decides the whole

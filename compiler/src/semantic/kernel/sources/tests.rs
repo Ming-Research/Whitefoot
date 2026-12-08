@@ -36,6 +36,7 @@ use crate::semantic::model::{BindingId, CheckedMeasure, CheckedType, FloatType, 
 use crate::semantic::obligations::ObligationSubject;
 use crate::semantic::tests::with_semantics;
 
+mod one;
 mod soundness;
 
 const MAIN: &str = "\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
@@ -128,13 +129,13 @@ impl Derivation for Scripted {
         _: &mut State<'_>,
         point: Point,
         goal: &Goal,
-    ) -> Result<Judged, crate::semantic::kernel::state::StateFailure> {
+    ) -> Result<Option<Judged>, crate::semantic::kernel::state::StateFailure> {
         self.judged.push((point, goal.clone()));
         let mut judged = Judged::whole((self.outcome)(goal), goal);
         if let Some(residual) = (self.residual)(goal) {
             judged.residual = residual;
         }
-        Ok(judged)
+        Ok(Some(judged))
     }
 
     fn contradictory(
@@ -182,8 +183,8 @@ impl Derivation for Narrowing {
         _: &mut State<'_>,
         _: Point,
         goal: &Goal,
-    ) -> Result<Judged, crate::semantic::kernel::state::StateFailure> {
-        Ok(Judged::whole(Outcome::Proved, goal))
+    ) -> Result<Option<Judged>, crate::semantic::kernel::state::StateFailure> {
+        Ok(Some(Judged::whole(Outcome::Proved, goal)))
     }
 
     fn contradictory(
@@ -217,9 +218,9 @@ impl Derivation for Reading {
         state: &mut State<'_>,
         point: Point,
         goal: &Goal,
-    ) -> Result<Judged, crate::semantic::kernel::state::StateFailure> {
+    ) -> Result<Option<Judged>, crate::semantic::kernel::state::StateFailure> {
         state.facts(point)?;
-        Ok(Judged::whole(Outcome::Proved, goal))
+        Ok(Some(Judged::whole(Outcome::Proved, goal)))
     }
 
     fn contradictory(
