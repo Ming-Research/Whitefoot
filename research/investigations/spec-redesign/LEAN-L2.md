@@ -702,28 +702,30 @@ machine rebuilds no piece.
 
 Item 504 evaluated natively, over every conformance case of the overlay,
 each statement that a case's tokens or derivation trees can evaluate, on the
-joints' definitions as they merge: a throwaway commit, 055667f71, over the
-branch at 13f0b0b29 (part L2's files as at ddef24355, main merged), has
-`proof/Syntax.lean` import the fixture and call its checks on every record
-of every case. Run 48019300829, 2026-12-08, stage `proof-syntax`, 47.7 s;
-the run prints its counts last as problems, so that the end of its output
-shows them, and so exits 1. The same run without those last lines passed
-(run 48018489407, commit 03ebee357 over ddef24355): no statement failed
-and the run did not stop early. A case counts for a statement when it has
-something to evaluate it on.
+joints' definitions as they merge: a throwaway commit, 34a04544c, over the
+branch at 43482cda5 (main at e41e8aa0b merged), has `proof/Syntax.lean`
+import the fixture and call its checks on every record of every case, as
+055667f71 did over the branch at 13f0b0b29. Run 48118064966, 2026-12-08,
+stage `proof-syntax`, 64.6 s; the run prints its counts last as problems, so
+that the end of its output shows them, and so exits 1. A case counts for a
+statement when it has something to evaluate it on.
 
 | Statement | Evaluated on | Cases | Items | Failing |
 | --- | --- | --- | --- | --- |
-| `LexShaped` | every token of every segment that forms | 3,359 | 714,502 tokens | 0 |
-| a token's symbols overlap pairwise (inside `ArmChoiceExact`) | the same tokens | 3,359 | 714,502 tokens | 0 |
-| `LoweringExact` | each derived record: the recognizer's lowered tree is well formed, of its start production, and flattens to the derivation tree | 3,240 | 3,722 trees | 0 |
-| `FirstSound`, `DerivationStepsBounded`, `ArmChoiceExact`, `FollowSound` | every node of those lowered trees, in one pass (`walkRecord`) | 3,240 | 2,316,865 nodes | 0 |
-| the same, each node on its own (`loweredHolds`) | the lowered trees of records of at most 2,000 tokens | 3,222 | 3,704 trees | 0 |
-| `DeliveryRecursionExact`, its two sides | each derived source record | 3,240 | 3,573 trees | 0 |
-| `ConstructTableTotal` | each derived record | 3,240 | 3,722 trees | 0 |
-| `RenderLexes` | each derived record that names no field by a mode word, which is every one | 3,240 | 3,722 trees | 0 |
-| the first half of `RenderParseInverse` | the same records | 3,240 | 3,722 trees | 0 |
+| `LexShaped` | every token of every segment that forms | 3,360 | 714,596 tokens | 0 |
+| a token's symbols overlap pairwise (inside `ArmChoiceExact`) | the same tokens | 3,360 | 714,596 tokens | 0 |
+| `LoweringExact` | each derived record: the recognizer's lowered tree is well formed, of its start production, and flattens to the derivation tree | 3,241 | 3,723 trees | 0 |
+| `FirstSound`, `DerivationStepsBounded`, `ArmChoiceExact`, `FollowSound` | every node of those lowered trees, in one pass (`walkRecord`) | 3,241 | 2,317,162 nodes | 0 |
+| the same, each node on its own (`loweredHolds`) | the lowered trees of records of at most 2,000 tokens | 3,223 | 3,705 trees | 0 |
+| `DeliveryRecursionExact`, its two sides | each derived source record | 3,241 | 3,574 trees | 0 |
+| `ConstructTableTotal` | each derived record | 3,241 | 3,723 trees | 0 |
+| `RenderLexes` | each derived record that names no field by a mode word, which is every one | 3,241 | 3,723 trees | 0 |
+| the first half of `RenderParseInverse` | the same records | 3,241 | 3,723 trees | 0 |
 | `RoundBinaryExact` | each float literal of nonzero value, at the bits `roundBinary` gives it, the bits beside them, the least subnormal and the largest finite value | 24 | 61 literals | 0 |
+
+The same checks on part L2's files as at ddef24355, over 3,359 cases, found
+no failing case either (run 48019300829, commit 055667f71, 47.7 s; and run
+48018489407, commit 03ebee357, which leaves out the counts and passed).
 
 The first such run (run 48005999477, over 29ce32ffb) was stopped at 900 s
 with nothing printed. It evaluated each joint at a node from the node
@@ -732,11 +734,12 @@ alone, which costs a pass over the node's subtree and, for
 `prf1-pos-full-use-capacity` (124,106 bytes, 4,096 `use` steps) nests its
 lowered tree 4,096 deep; `admissible` read every lookahead set that follows;
 and `blockPaths` listed every path of a block. With the one pass, the two
-sets and each outcome kept once ("Fixes to the shared statements"), the run
-above took 47.7 s; which of the three changes it needed was not measured.
-On EX-1 and on the sources that are not canonical the one pass agrees at
-every node with the evaluation from the node alone. In the run above that
-case began at 13 s, and no case took 5 s.
+sets and each outcome kept once ("Fixes to the shared statements"), the runs
+above took 47.7 and 64.6 s; which of the three changes it needed was not
+measured. On EX-1 and on the sources that are not canonical the one pass
+agrees at every node with the evaluation from the node alone. That case
+began at 13 s in run 48019300829 and at 18 s in run 48118064966, and in
+neither run did a case take more than 5 s.
 
 ### Fixes to the shared statements
 
