@@ -243,30 +243,27 @@ def walkPath (σ : StateSetting) (idx : String → Option Int) : Owned → σ.Ty
   | w, ty, .field f :: rest =>
     match σ.field ty f with
     | some (i, ty') =>
-      match w.at? [i], rest with
-      | some w', _ => (walkPath σ idx w' ty' rest).map fun (p, t) => (i :: p, t)
-      | none, [] => if i < w.partCount then some ([i], ty') else none
-      | none, _ :: _ => none
+      match w.at? [i] with
+      | some w' => (walkPath σ idx w' ty' rest).map fun (p, t) => (i :: p, t)
+      | none => if rest.isEmpty && decide (i < w.partCount) then some ([i], ty') else none
     | none => none
   | w, ty, .payload vn f :: rest =>
-    match σ.variants ty, σ.payloadField ty vn f, w with
-    | some vs, some (i, ty'), .agg _ tag _ =>
-      if indexIn vn vs == some tag then
-        match w.at? [i], rest with
-        | some w', _ => (walkPath σ idx w' ty' rest).map fun (p, t) => (i :: p, t)
-        | none, [] => if i < w.partCount then some ([i], ty') else none
-        | none, _ :: _ => none
+    match σ.variants ty, σ.payloadField ty vn f with
+    | some vs, some (i, ty') =>
+      if w.tag?.isSome && indexIn vn vs == w.tag? then
+        match w.at? [i] with
+        | some w' => (walkPath σ idx w' ty' rest).map fun (p, t) => (i :: p, t)
+        | none => if rest.isEmpty && decide (i < w.partCount) then some ([i], ty') else none
       else none
-    | _, _, _ => none
+    | _, _ => none
   | w, ty, .index x :: rest =>
     match σ.element ty, idx x with
     | some ty', some z =>
       match σ.slot ty w z with
       | some k =>
-        match w.at? [k], rest with
-        | some w', _ => (walkPath σ idx w' ty' rest).map fun (p, t) => (k :: p, t)
-        | none, [] => if k < w.partCount then some ([k], ty') else none
-        | none, _ :: _ => none
+        match w.at? [k] with
+        | some w' => (walkPath σ idx w' ty' rest).map fun (p, t) => (k :: p, t)
+        | none => if rest.isEmpty && decide (k < w.partCount) then some ([k], ty') else none
       | none => none
     | _, _ => none
 
@@ -308,6 +305,23 @@ def overlay (σ : StateSetting) : Owned → Owned → σ.Ty → SPath → Owned
       .agg hp t (Parts.overlayWith (fun a b => overlay σ a b ty' rest) ps qs)
     | _, _, _ => h
 
+/-- A node's content in the contents `evalAll` gives. -/
+def contentIn (memo : List (String × Option Held)) (x : String) : Option Held :=
+  (memo.lookup x).join
+
+/-- The owned value a name's content is, where it is one. -/
+def contentValue (memo : List (String × Option Held)) (x : String) : Option Owned :=
+  match contentIn memo x with
+  | some (.owned w) => some w
+  | _ => none
+
+/-- The integer a name's content is, where it is one: the value a subscript
+reads. -/
+def contentIndex (memo : List (String × Option Held)) (x : String) : Option Int :=
+  match contentValue memo x with
+  | some (.int _ _ z) => some z
+  | _ => none
+
 -- spec STATE-3 18d539ec46601c5f
 -- spec STATE-3 28ff4a67a73d3d95
 -- spec STATE-3 079f469e2396537b
@@ -329,69 +343,60 @@ entering content with each place the body may write holding the header's
 own content. -/
 def evalNode (σ : StateSetting) (v : SValuation) (memo : List (String × Option Held))
     (tyOf : String → Option σ.Ty) (n : SNode σ) : Option Held :=
-  let get : String → Option Held := fun x => (memo.lookup x).join
-  let owned : String → Option Owned := fun x =>
-    match get x with
-    | some (.owned w) => some w
-    | _ => none
-  let idx : String → Option Int := fun x =>
-    match owned x with
-    | some (.int _ _ z) => some z
-    | _ => none
   match n.kind with
   | .val .own => v.own n.name
   | .val (.lit w) => some (.owned w)
-  | .val (.row r args) => ((args.mapM owned).bind (σ.apply r)).map Held.owned
+  | .val (.row r args) => ((args.mapM (contentValue memo)).bind (σ.apply r)).map Held.owned
   | .val (.read ver path) =>
-    if path.isEmpty then get ver
+    if path.isEmpty then contentIn memo ver
     else
-      match owned ver, tyOf ver with
+      match contentValue memo ver, tyOf ver with
       | some w, some ty =>
-        match walkPath σ idx w ty path with
+        match walkPath σ (contentIndex memo) w ty path with
         | some (p, _) => (w.at? p).map Held.owned
         | none => none
       | _, _ => none
   | .val (.measure x m) =>
-    match owned x, tyOf x with
+    match contentValue memo x, tyOf x with
     | some w, some ty => (σ.measure ty m w).map fun z => Held.owned (.int 64 false z)
     | _, _ => none
   | .val (.ref ts) =>
     match ts.find? (fun t => v.holds t.cond) with
     | some t =>
-      match v.place t.root, owned t.ver, tyOf t.ver with
+      match v.place t.root, contentValue memo t.ver, tyOf t.ver with
       | some p, some w, some ty =>
-        (walkPath σ idx w ty t.path).map fun (q, _) => Held.ref ⟨p.root, p.path ++ q⟩
+        (walkPath σ (contentIndex memo) w ty t.path).map fun (q, _) => Held.ref ⟨p.root, p.path ++ q⟩
       | _, _, _ => none
     | none => none
   | .ver .base => (v.base n.name).map Held.owned
-  | .ver (.value x) => get x
+  | .ver (.value x) => contentIn memo x
   | .ver (.write old place w) =>
     let put : Option Held :=
       match w with
-      | .value x => get x
+      | .value x => contentIn memo x
       | .effect => v.own n.name
       | .consumed => none
     if place.isEmpty then put
     else
-      match owned old, tyOf old with
+      match contentValue memo old, tyOf old with
       | some o, some ty =>
-        match walkPath σ idx o ty place, put with
+        match walkPath σ (contentIndex memo) o ty place, put with
         | some (p, _), some (.owned y) => (o.setAt p (some y)).map Held.owned
         | some (p, _), none => (o.setAt p none).map Held.owned
         | _, _ => none
       | _, _ => none
-  | .ver (.cond c chosen other) => if v.holds c then get chosen else get other
+  | .ver (.cond c chosen other) => if v.holds c then contentIn memo chosen else contentIn memo other
   | .ver (.joined j ins) =>
     match v.took j with
     | some i =>
       match ins[i]? with
-      | some x => get x
+      | some x => contentIn memo x
       | none => none
     | none => none
   | .ver (.header entering pats) =>
     if pats.any (·.isEmpty) then v.own n.name
     else
-      match owned entering, tyOf entering, v.own n.name with
+      match contentValue memo entering, tyOf entering, v.own n.name with
       | some o, some ty, some (.owned h) =>
         some (.owned (pats.foldl (fun acc pat => overlay σ acc h ty pat) o))
       | _, _, _ => none
@@ -401,23 +406,23 @@ node after the older ones it names. -/
 def evalAll (σ : StateSetting) (v : SValuation) (st : State σ) : List (String × Option Held) :=
   st.nodes.foldr (fun n memo => (n.name, evalNode σ v memo st.tyOf n) :: memo) []
 
-/-- A node's content in the contents `evalAll` gives. -/
-def contentIn (memo : List (String × Option Held)) (x : String) : Option Held :=
-  (memo.lookup x).join
+/-- The root of the frame of a state's values a node gives: a value with a
+content, bound to it by its name, with its type. A value is no storage, so
+its root is a binding of its own name, which only a reference value's
+validity reads. -/
+def frameEntry (σ : StateSetting) (memo : List (String × Option Held)) (n : SNode σ) :
+    Option (RootEntry σ.toRelSetting) :=
+  match n.kind, contentIn memo n.name with
+  | .val _, some h => some { name := n.name, root := .binding ([], 0) n.name, held := h, ty := n.ty }
+  | _, _ => none
 
 -- spec STATE-1 6b86ef172e8ca499
 /-- The frame a state's facts are read in under a valuation: each value the
-state names, bound to its content, with its type. A value is no storage, so
-its entry's root is a binding of its own name, which only a reference
-value's validity reads; the stores are the arrival's, which only a referent
-selection reads. -/
+state names, bound to its content, with its type (`frameEntry`); the stores
+are the arrival's, which only a referent selection reads. -/
 def frameOf (σ : StateSetting) (st : State σ) (memo : List (String × Option Held)) (entry now : Store)
     (history : σ.History) : RelFrame σ.toRelSetting :=
-  { entry, now, history,
-    roots := st.nodes.filterMap fun n =>
-      match n.kind, contentIn memo n.name with
-      | .val _, some h => some { name := n.name, root := .binding ([], 0) n.name, held := h, ty := n.ty }
-      | _, _ => none }
+  { entry, now, history, roots := st.nodes.filterMap (frameEntry σ memo) }
 
 /-- A valuation chooses, for each join a state names whose condition holds,
 an input that was not left out. -/

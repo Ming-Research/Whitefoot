@@ -290,6 +290,22 @@ def Stated.names : Stated → List String
     ((c.binders.flatMap fun b => b.lo.names ++ b.hi.names) ++ c.guards.flatMap Rel.names ++
       c.concl.flatMap Rel.names).eraseDups.filter (!bound.contains ·)
 
+/-- Whether each binder's range reads, of a range clause's bound variables
+`vars`, only those bound by the binders before it (`bound`), which hold
+values when it is read. -/
+def scopedFrom (vars : List String) : List String → List Binder → Bool
+  | _, [] => true
+  | bound, b :: bs =>
+    (b.lo.names ++ b.hi.names).all (fun y => !vars.contains y || bound.contains y) &&
+      scopedFrom vars (b.var :: bound) bs
+
+/-- Whether a clause reads each of its bound variables only where a binder
+before the read binds it: a range clause's binder reads no bound variable of
+its own binder or of a later one. -/
+def Stated.scoped : Stated → Bool
+  | .rel _ => true
+  | .range c => scopedFrom (c.binders.map (·.var)) [] c.binders
+
 namespace State
 
 variable {σ : StateSetting}
@@ -551,10 +567,11 @@ or version of an exit's view. -/
 def madeByTransfer (x : String) : Bool :=
   x.startsWith "entry " || x.startsWith "v " || x.startsWith "&" || x.startsWith "K " || x.startsWith "exit "
 
-/-- Whether a name is new to a state and of no form a transfer gives what it
-makes by. -/
+/-- Whether a name is new to a state, of no form a transfer gives what it
+makes by, and not the name of a named const, which a fact reads by that
+name (`State.WellFormed`). -/
 def fresh (st : State σ) (x : String) : Bool :=
-  !st.has x && !madeByTransfer x
+  !st.has x && !madeByTransfer x && (σ.constant x).isNone
 
 /-- Whether a name stands for a value of the state. -/
 def readsVal (st : State σ) (x : String) : Bool :=
@@ -642,13 +659,18 @@ variable {σ : StateSetting}
 
 -- spec STATE-1 6b86ef172e8ca499
 /-- A state is well formed when its nodes' names are distinct, each node
-reads only older nodes, each fact reads only values of the state, named
-consts that name no node and its own bound variables, and a node whose name
-has the form `valuesFor` gives a read is that read. Every statement of part
-L8 over a state takes it. -/
+reads only older nodes, no node has the name of a named const, each fact
+reads only values of the state, named consts and its own bound variables,
+each bound variable where a binder before the read binds it
+(`Stated.scoped`), and a node whose name has the form `valuesFor` gives a
+read is that read. Every statement of part L8 over a state takes it. A fact
+reads a named const by its name, so a node of that name, in this state or
+in a later one, would make the fact read the node instead; and a range read
+of a bound variable no binder has bound yet reads the root of its name. -/
 def WellFormed (st : State σ) : Bool :=
   noRepeat (st.nodes.map (·.name)) && readsOlder st.nodes &&
-    st.facts.all (fun f => st.readsValues f.stated) &&
+    st.nodes.all (fun n => (σ.constant n.name).isNone) &&
+    st.facts.all (fun f => st.readsValues f.stated && f.stated.scoped) &&
     st.nodes.all readNamed
 
 end State

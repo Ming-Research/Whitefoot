@@ -532,6 +532,19 @@ def Fact.same (f g : Fact) : Bool :=
 def SNode.same {σ : StateSetting} (n m : SNode σ) : Bool :=
   n.name == m.name && n.kind == m.kind && σ.sameTy n.ty m.ty
 
+/-- Whether a condition names a join. -/
+def condNamesJoin (c : Cond) (j : String) : Bool :=
+  c.any (·.join == j)
+
+/-- Whether a node names a join: as a joined version's join, or in the
+condition of a conditional version or of a reference's path. -/
+def SNode.namesJoin {σ : StateSetting} (n : SNode σ) (j : String) : Bool :=
+  match n.kind with
+  | .ver (.joined j' _) => j' == j
+  | .ver (.cond c _ _) => condNamesJoin c j
+  | .val (.ref ts) => ts.any fun t => condNamesJoin t.cond j
+  | _ => false
+
 namespace State
 
 variable {σ : StateSetting}
@@ -539,14 +552,8 @@ variable {σ : StateSetting}
 /-- Whether a state names a join: in a join it records, in a condition of a
 join, a fact or a node, or as a joined version's join. -/
 def namesJoin (st : State σ) (j : String) : Bool :=
-  let inCond := fun (c : Cond) => c.any (·.join == j)
-  st.joins.any (fun e => e.2.1 == j || inCond e.1) || st.facts.any (fun f => inCond f.cond) ||
-    st.nodes.any fun n =>
-      match n.kind with
-      | .ver (.joined j' _) => j' == j
-      | .ver (.cond c _ _) => inCond c
-      | .val (.ref ts) => ts.any fun t => inCond t.cond
-      | _ => false
+  st.joins.any (fun e => e.2.1 == j || condNamesJoin e.1 j) || st.facts.any (fun f => condNamesJoin f.cond j) ||
+    st.nodes.any fun n => n.namesJoin j
 
 end State
 

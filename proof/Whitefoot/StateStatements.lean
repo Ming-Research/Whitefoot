@@ -300,7 +300,7 @@ well formed, where what it is applied to is formed in it: an act, the reads
 invariant; and a join extends each of its inputs that the basis does not
 leave out for the valuations that took that input, the forms it carries
 being only those every input carries. Proved by piece 3 (#896) from the
-formation premises and the two naming laws of `StateLaws`. -/
+formation premises and the three naming laws of `StateLaws`. -/
 def TransfersExtend : Prop :=
   ∀ (σ : StateSetting) (derives : State σ → Obligation → Bool), StateLaws σ →
     (∀ (st : State σ) (act : Act σ), st.WellFormed = true → act.formedIn st = true →

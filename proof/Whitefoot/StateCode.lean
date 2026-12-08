@@ -417,8 +417,10 @@ only its operands and its result (L5, L3); the truth type's variants are
 `False` and `True`, numbered as the machine's truth values (L13); a value of
 a type lies in its range and holds one of its variants, a part of it is a
 value of the part's type, a measure's facts hold of the value it measures,
-and a named const's bounds hold its folded value (L3); and `sameTy` is
-equality (L3). -/
+and a named const's bounds hold its folded value (L3); `sameTy` is
+equality (L3); and a named const's name is a name the program writes, which
+holds none of the characters a transfer puts in each name it makes, a space,
+`#`, `?`, `^` or `&`, so no node a transfer makes has a const's name (L3). -/
 structure StateLaws (σ : StateSetting) : Prop where
   theory_sound : ∀ (fs : List Rel) (f : RelFrame σ.toRelSetting),
     σ.theoryContra fs = true → ¬ ∀ r ∈ fs, evalRel σ.toRelSetting f r = some true
@@ -460,6 +462,7 @@ structure StateLaws (σ : StateSetting) : Prop where
   const_bounds : ∀ (k : String) (lo hi : Int), σ.constBounds k = some (lo, hi) →
     ∃ ty z, σ.constant k = some (ty, some z) ∧ lo ≤ z ∧ z ≤ hi
   same_ty : ∀ a b : σ.Ty, σ.sameTy a b = true → a = b
+  const_names : ∀ x, (σ.constant x).isSome = true → ∀ c ∈ x.toList, c ∉ [' ', '#', '?', '^', '&']
 
 /-- A symbolic code's order lists no point twice, lists each point after the
 points its state is computed from, and lists every point whose state is

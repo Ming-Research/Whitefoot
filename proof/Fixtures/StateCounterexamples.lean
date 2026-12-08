@@ -30,7 +30,9 @@ the converse, a bound the first join recorded and STATE-4 does not.
 account: a step's transfer keeps what the step reads unchecked, and an exit
 owes nothing for an invariant postcondition. The sections from `ParamType`
 on are the premises no first instance showed, each built before the premise
-was added.
+was added. `ConstNamedNode` and `UnscopedBinder` are two premises of
+`State.WellFormed` that the shared lemmas of `StateProof/Basics.lean` needed:
+each shows a state and a larger one in which a fact means different things.
 -/
 
 namespace StateCounter
@@ -1706,5 +1708,102 @@ def joined : CxI := join cxI "J" fork [wrote, fork]
 #guard (probsI joined).any (·.startsWith "the fact J bound")
 
 end UntakenRange
+
+/-! ## State.WellFormed: a node with a named const's name
+
+A fact reads a named const by its name. A state with no node of that name
+reads the const there, and a state that extends it with a value of that name
+reads the value instead: under one valuation and one pair of stores the
+facts of the larger state hold and a fact of the smaller does not. So the
+facts of a state that extends another do not give the other's
+(`factsHold_of_extends`), which `UninhabitedBodyDerivesAll` reads of the
+entry state's facts in every state of the body. `State.WellFormed` now asks
+that no node have the name of a named const, `State.fresh` keeps an act from
+making one, and `StateLaws.const_names` keeps every transfer from making one.
+-/
+
+namespace ConstNamedNode
+
+/-- A fact over the named const `N`, which folds to 8. -/
+def st : Cx := ({} : Cx).addFact "claim" [] (.rel (.cmp .eq (n "N") (lit 5))) .entry
+/-- `st` with a value named `N`. -/
+def st' : Cx := st.applyAll [.lit "N" (u 5) u64]
+def v : SValuation :=
+  { base := fun _ => none, own := fun _ => none, took := fun _ => none, place := fun _ => none }
+
+def holdsAll (s : Cx) : Bool :=
+  s.facts.all fun f =>
+    decideStated cx.toRelSetting (frameOf cx s (evalAll cx v s) {} {} ([] : List Root)) f.stated
+
+-- `st` extends to `st'`: `st` has no node and no join, and its one fact,
+-- which has no condition, is a fact of `st'`. With no store holding `N`,
+-- the fact reads 8 in `st` and the value 5 in `st'`.
+#guard st.nodes.isEmpty && st'.facts.any (·.id == "claim") && (cx.constant "N").isSome
+#guard holdsAll st' && !holdsAll st
+#guard st.WellFormed && !st'.WellFormed
+#guard !(st'.nodes.all fun m => (cx.constant m.name).isNone)
+#guard !(Act.lit "N" (u 5) u64 : Act cx).formedIn st
+
+/-- The value under a name no const has: the fact reads the const in both
+states. -/
+def stGood : Cx := st.applyAll [.lit "k" (u 5) u64]
+
+#guard (Act.lit "k" (u 5) u64 : Act cx).formedIn st && stGood.WellFormed
+#guard holdsAll stGood == holdsAll st
+
+end ConstNamedNode
+
+/-! ## State.WellFormed: a range that reads a later binder's variable
+
+A range clause reads each binder's range with the binders before it bound.
+A read in a range of the variable of its own binder or of a later one reads
+the root of that name, and `Stated.names` leaves that name out with the
+bound variables, so nothing asks it to be a value of the state. A state with
+no node of that name gives the range no end, and a state that extends it
+with a value of that name gives it one: the facts of the larger state hold
+and the fact of the smaller does not, under one valuation and one pair of
+stores (`factsHold_of_extends`). `State.WellFormed` now asks each fact's
+binders to read only the variables of the binders before them
+(`Stated.scoped`). -/
+
+namespace UnscopedBinder
+
+/-- For every `j` from 0 below `i` and every `i` from 0 below 1, `j < 0`:
+the range of `j` reads `i`, which the binder after it binds. -/
+def clause : Stated :=
+  .range { name := "late",
+           binders := [{ var := "j", lo := lit 0, hi := n "i" }, { var := "i", lo := lit 0, hi := lit 1 }],
+           guards := [], concl := [.cmp .lt (n "j") (lit 0)] }
+def st : Cx := ({} : Cx).addFact "claim" [] clause .entry
+/-- `st` with a value named `i`, 0. -/
+def st' : Cx := st.applyAll [.lit "i" (u 0) u64]
+def v : SValuation :=
+  { base := fun _ => none, own := fun _ => none, took := fun _ => none, place := fun _ => none }
+
+def holdsAll (s : Cx) : Bool :=
+  s.facts.all fun f =>
+    decideStated cx.toRelSetting (frameOf cx s (evalAll cx v s) {} {} ([] : List Root)) f.stated
+
+-- `st` extends to `st'` as in `ConstNamedNode`. In `st` the range of `j`
+-- reads `i` with no binder, node or const of that name, so it has no end;
+-- in `st'` it reads the value 0, so it is empty.
+#guard st.nodes.isEmpty && st'.facts.any (·.id == "claim")
+#guard holdsAll st' && !holdsAll st
+#guard clause.names.isEmpty && !clause.scoped
+#guard !st.WellFormed && !st'.WellFormed
+
+/-- The binders in the other order: the range of `j` reads `i`, which the
+binder before it binds, in both states. -/
+def good : Stated :=
+  .range { name := "late",
+           binders := [{ var := "i", lo := lit 0, hi := lit 1 }, { var := "j", lo := lit 0, hi := n "i" }],
+           guards := [], concl := [.cmp .lt (n "j") (lit 0)] }
+def stGood : Cx := ({} : Cx).addFact "claim" [] good .entry
+def stGood' : Cx := stGood.applyAll [.lit "i" (u 0) u64]
+
+#guard good.scoped && stGood.WellFormed && stGood'.WellFormed
+#guard holdsAll stGood && holdsAll stGood'
+
+end UnscopedBinder
 
 end StateCounter

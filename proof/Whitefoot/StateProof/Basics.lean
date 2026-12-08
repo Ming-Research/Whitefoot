@@ -1,4 +1,5 @@
 import Whitefoot.StateStatements
+import Whitefoot.RelSubstitution
 
 /-!
 # What part L8's proof pieces share
@@ -9,12 +10,29 @@ statements proved before the pieces: `ContradictoryHasNoArrival` and
 another are in `research/investigations/spec-redesign/LEAN-L8.md`, "The
 pieces of the proofs".
 
+- Contents under a larger state (`content_sub`): where two states are well
+  formed and every node of the first is a node of the second, each node of
+  the first has one content in both under one valuation. A node's content
+  reads only the contents and types of the nodes it reads
+  (`evalNode_congr`), and a well-formed state's nodes read only older ones.
+- Frames that agree on the roots of the names a clause reads give it one
+  truth value (`holds_roots`), part L7's reads lemma for frames that differ
+  in their roots; so a fact of a well-formed state means the same in the
+  frame of a larger well-formed state (`holds_sub`).
+- `State.Extends` is reflexive and transitive; under it the facts of the
+  larger state hold where those of the smaller do (`factsHold_of_extends`),
+  and a contradictory state stays contradictory
+  (`contradictory_of_extends`).
+- A state that does not name a join has the same contents, conditions and
+  choices under two valuations that differ only in what that join took, so
+  it covers an arrival exactly where it covers the arrival with that join's
+  choice changed (`covers_retook`).
 - The point frame of a covered arrival (`pointFrame`): the names a state
   reads, each holding its root's content, between the arrival's stores; the
   state describes it (`coversUnder_models`), so a state that covers an
   arrival describes a frame.
-- What the state's small transfers do to its nodes, roots and facts
-  (`setRoot`, `addFact`, `addNode`, `alias`).
+- What the state's small transfers do to its nodes, roots, names and facts
+  (`setRoot`, `addFact`, `addNode`, `addValue`, `alias`).
 -/
 
 namespace Kernel
@@ -56,11 +74,352 @@ theorem findSome?_witness {α β : Type} {f : α → Option β} {b : β} :
       subst hb
       exact ⟨a, List.mem_cons.mpr (Or.inl rfl), ha⟩
 
+/-- An element a list's `l[k]?` gives is in the list. -/
+theorem mem_of_getElem? {α : Type} : ∀ (l : List α) (k : Nat) (a : α), l[k]? = some a → a ∈ l
+  | [], _, _, h => by simp at h
+  | b :: l, 0, a, h => by
+    simp at h
+    subst h
+    exact List.mem_cons_self
+  | _ :: l, k + 1, a, h => by
+    simp at h
+    exact List.mem_cons_of_mem _ (mem_of_getElem? l k a h)
+
+theorem listMapM_congr {α β : Type} {f g : α → Option β} :
+    ∀ (l : List α), (∀ y ∈ l, f y = g y) → l.mapM f = l.mapM g
+  | [], _ => rfl
+  | y :: l, h => by
+    rw [List.mapM_cons, List.mapM_cons, h y List.mem_cons_self,
+      listMapM_congr l (fun z hz => h z (List.mem_cons_of_mem _ hz))]
+
+theorem listFind?_congr {α : Type} {p q : α → Bool} :
+    ∀ (l : List α), (∀ a ∈ l, p a = q a) → l.find? p = l.find? q
+  | [], _ => rfl
+  | a :: l, h => by
+    have ha := h a List.mem_cons_self
+    have ih := listFind?_congr l (fun b hb => h b (List.mem_cons_of_mem _ hb))
+    simp only [List.find?_cons, ha, ih]
+
+theorem listAll_congr {α : Type} {p q : α → Bool} :
+    ∀ (l : List α), (∀ a ∈ l, p a = q a) → l.all p = l.all q
+  | [], _ => rfl
+  | a :: l, h => by
+    have ha := h a List.mem_cons_self
+    have ih := listAll_congr l (fun b hb => h b (List.mem_cons_of_mem _ hb))
+    simp only [List.all_cons, ha, ih]
+
+/-- A list with no element twice: its head is not in its tail, which has no
+element twice. -/
+theorem noRepeat_cons {x : String} {xs : List String} (h : noRepeat (x :: xs) = true) :
+    x ∉ xs ∧ noRepeat xs = true := by
+  have h' : (!xs.contains x && noRepeat xs) = true := h
+  cases hc : xs.contains x
+  · rw [hc] at h'
+    refine ⟨fun hx => ?_, by simpa using h'⟩
+    rw [List.contains_iff_mem.mpr hx] at hc
+    cases hc
+  · rw [hc] at h'
+    simp at h'
+
 /-! ## Contents -/
 
 variable {σ : StateSetting}
 
-/-- Each name `evalAll` gives a content is a node's. -/
+/-- The parts of `State.WellFormed`. -/
+theorem wf_parts {st : State σ} (h : st.WellFormed = true) :
+    noRepeat (st.nodes.map (·.name)) = true ∧ readsOlder st.nodes = true ∧
+      (∀ n ∈ st.nodes, (σ.constant n.name).isNone = true) ∧
+      (∀ f ∈ st.facts, st.readsValues f.stated = true ∧ f.stated.scoped = true) := by
+  simp only [State.WellFormed, Bool.and_eq_true, List.all_eq_true] at h
+  exact ⟨h.1.1.1.1, h.1.1.1.2, h.1.1.2, h.1.2⟩
+
+theorem ne_of_noRepeat {m k : SNode σ} {rest : List (SNode σ)} (h : m.name ∉ rest.map (·.name))
+    (hk : k ∈ rest) : k.name ≠ m.name :=
+  fun he => h (List.mem_map.2 ⟨k, hk, he⟩)
+
+theorem readsOlder_cons {n : SNode σ} {older : List (SNode σ)} (h : readsOlder (n :: older) = true) :
+    (∀ y ∈ n.reads, ∃ m ∈ older, m.name = y) ∧ readsOlder older = true := by
+  have h' : (n.reads.all (fun y => older.any (·.name == y)) && readsOlder older) = true := h
+  rw [Bool.and_eq_true] at h'
+  refine ⟨fun y hy => ?_, h'.2⟩
+  have hy' := List.all_eq_true.1 h'.1 y hy
+  obtain ⟨m, hm, he⟩ := List.any_eq_true.1 hy'
+  exact ⟨m, hm, beq_iff_eq.1 he⟩
+
+theorem readsOlder_mem : ∀ (ns : List (SNode σ)), readsOlder ns = true →
+    ∀ n ∈ ns, ∀ y ∈ n.reads, ∃ m ∈ ns, m.name = y
+  | [], _, n, hn, _, _ => by cases hn
+  | k :: ns, h, n, hn, y, hy => by
+    obtain ⟨hk, hrest⟩ := readsOlder_cons h
+    rcases List.mem_cons.1 hn with he | hn'
+    · rw [he] at hy
+      obtain ⟨m, hm, hme⟩ := hk y hy
+      exact ⟨m, List.mem_cons_of_mem _ hm, hme⟩
+    · obtain ⟨m, hm, hme⟩ := readsOlder_mem ns hrest n hn' y hy
+      exact ⟨m, List.mem_cons_of_mem _ hm, hme⟩
+
+theorem contentIn_cons_self (k : String) (e : Option Held) (memo : List (String × Option Held)) :
+    contentIn ((k, e) :: memo) k = e := by
+  unfold contentIn
+  rw [List.lookup_cons, beq_iff_eq.2 (rfl : k = k)]
+  all_goals rfl
+
+theorem contentIn_cons_ne {k y : String} (e : Option Held) (memo : List (String × Option Held))
+    (h : y ≠ k) : contentIn ((k, e) :: memo) y = contentIn memo y := by
+  have hb : (y == k) = false := by simpa using h
+  unfold contentIn
+  simp only [List.lookup_cons, hb]
+
+/-- A path's machine path and type read only the integers of its subscripts. -/
+theorem walkPath_congr {idx idx' : String → Option Int} :
+    ∀ (w : Owned) (ty : σ.Ty) (path : SPath), (∀ x ∈ path.subscripts, idx x = idx' x) →
+      walkPath σ idx w ty path = walkPath σ idx' w ty path
+  | _, _, [], _ => rfl
+  | w, ty, .field f :: rest, h => by
+    have hs : SPath.subscripts (SStep.field f :: rest) = rest.subscripts := rfl
+    rw [hs] at h
+    have ih : ∀ w' ty', walkPath σ idx w' ty' rest = walkPath σ idx' w' ty' rest :=
+      fun w' ty' => walkPath_congr w' ty' rest h
+    simp only [walkPath, ih]
+  | w, ty, .payload vn f :: rest, h => by
+    have hs : SPath.subscripts (SStep.payload vn f :: rest) = rest.subscripts := rfl
+    rw [hs] at h
+    have ih : ∀ w' ty', walkPath σ idx w' ty' rest = walkPath σ idx' w' ty' rest :=
+      fun w' ty' => walkPath_congr w' ty' rest h
+    simp only [walkPath, ih]
+  | w, ty, .index x :: rest, h => by
+    have hs : SPath.subscripts (SStep.index x :: rest) = x :: rest.subscripts := rfl
+    rw [hs] at h
+    have hx : idx x = idx' x := h x List.mem_cons_self
+    have ih : ∀ w' ty', walkPath σ idx w' ty' rest = walkPath σ idx' w' ty' rest :=
+      fun w' ty' => walkPath_congr w' ty' rest (fun y hy => h y (List.mem_cons_of_mem _ hy))
+    simp only [walkPath, hx, ih]
+
+/-- A node's content reads only the contents and the types of the nodes it
+reads. -/
+theorem evalNode_congr (v : SValuation) {memo memo' : List (String × Option Held)}
+    {tyOf tyOf' : String → Option σ.Ty} (n : SNode σ)
+    (hm : ∀ y ∈ n.reads, contentIn memo y = contentIn memo' y)
+    (ht : ∀ y ∈ n.reads, tyOf y = tyOf' y) :
+    evalNode σ v memo tyOf n = evalNode σ v memo' tyOf' n := by
+  have hv : ∀ y ∈ n.reads, contentValue memo y = contentValue memo' y := fun y hy => by
+    unfold contentValue
+    rw [hm y hy]
+  have hi : ∀ y ∈ n.reads, contentIndex memo y = contentIndex memo' y := fun y hy => by
+    unfold contentIndex
+    rw [hv y hy]
+  obtain ⟨nm, kind, ty⟩ := n
+  cases kind with
+  | val sv =>
+    cases sv with
+    | own => rfl
+    | lit w => rfl
+    | row r args =>
+      have hr : (⟨nm, .val (.row r args), ty⟩ : SNode σ).reads = args := rfl
+      rw [hr] at hv
+      have hargs : args.mapM (contentValue memo) = args.mapM (contentValue memo') := listMapM_congr args hv
+      simp only [evalNode, hargs]
+    | read ver path =>
+      have hr : (⟨nm, .val (.read ver path), ty⟩ : SNode σ).reads = ver :: path.subscripts := rfl
+      rw [hr] at hm ht hv hi
+      have h1 := hm ver List.mem_cons_self
+      have h2 := ht ver List.mem_cons_self
+      have h3 := hv ver List.mem_cons_self
+      have hw : ∀ w ty, walkPath σ (contentIndex memo) w ty path = walkPath σ (contentIndex memo') w ty path :=
+        fun w ty => walkPath_congr w ty path (fun x hx => hi x (List.mem_cons_of_mem _ hx))
+      simp only [evalNode, h1, h2, h3, hw]
+    | measure x m =>
+      have hr : (⟨nm, .val (.measure x m), ty⟩ : SNode σ).reads = [x] := rfl
+      rw [hr] at ht hv
+      have h2 := ht x List.mem_cons_self
+      have h3 := hv x List.mem_cons_self
+      simp only [evalNode, h2, h3]
+    | ref ts =>
+      have hr : (⟨nm, .val (.ref ts), ty⟩ : SNode σ).reads = ts.flatMap fun t => t.ver :: t.path.subscripts :=
+        rfl
+      rw [hr] at ht hv hi
+      cases hf : ts.find? (fun t => v.holds t.cond) with
+      | none => simp only [evalNode, hf]
+      | some t =>
+        have htm : t ∈ ts := List.mem_of_find?_eq_some hf
+        have hrd : ∀ y ∈ t.ver :: t.path.subscripts, y ∈ ts.flatMap fun t => t.ver :: t.path.subscripts :=
+          fun y hy => List.mem_flatMap.2 ⟨t, htm, hy⟩
+        have h2 := ht t.ver (hrd _ List.mem_cons_self)
+        have h3 := hv t.ver (hrd _ List.mem_cons_self)
+        have hw : ∀ w ty, walkPath σ (contentIndex memo) w ty t.path =
+            walkPath σ (contentIndex memo') w ty t.path :=
+          fun w ty => walkPath_congr w ty t.path (fun x hx => hi x (hrd x (List.mem_cons_of_mem _ hx)))
+        simp only [evalNode, hf, h2, h3, hw]
+  | ver vr =>
+    cases vr with
+    | base => rfl
+    | value x =>
+      have hr : (⟨nm, .ver (.value x), ty⟩ : SNode σ).reads = [x] := rfl
+      rw [hr] at hm
+      have h1 := hm x List.mem_cons_self
+      simp only [evalNode, h1]
+    | write old place wk =>
+      have hw : (∀ x ∈ place.subscripts, contentIndex memo x = contentIndex memo' x) →
+          ∀ w ty, walkPath σ (contentIndex memo) w ty place = walkPath σ (contentIndex memo') w ty place :=
+        fun h w ty => walkPath_congr w ty place h
+      cases wk with
+      | value x =>
+        have hr : (⟨nm, .ver (.write old place (.value x)), ty⟩ : SNode σ).reads =
+            old :: (place.subscripts ++ [x]) := rfl
+        rw [hr] at hm ht hv hi
+        have h1 := hm x (List.mem_cons_of_mem _ (List.mem_append_right _ List.mem_cons_self))
+        have h2 := ht old List.mem_cons_self
+        have h3 := hv old List.mem_cons_self
+        have hw' := hw fun x hx => hi x (List.mem_cons_of_mem _ (List.mem_append_left _ hx))
+        simp only [evalNode, h1, h2, h3, hw']
+      | effect =>
+        have hr : (⟨nm, .ver (.write old place .effect), ty⟩ : SNode σ).reads =
+            old :: (place.subscripts ++ []) := rfl
+        rw [hr] at ht hv hi
+        have h2 := ht old List.mem_cons_self
+        have h3 := hv old List.mem_cons_self
+        have hw' := hw fun x hx => hi x (List.mem_cons_of_mem _ (List.mem_append_left _ hx))
+        simp only [evalNode, h2, h3, hw']
+      | consumed =>
+        have hr : (⟨nm, .ver (.write old place .consumed), ty⟩ : SNode σ).reads =
+            old :: (place.subscripts ++ []) := rfl
+        rw [hr] at ht hv hi
+        have h2 := ht old List.mem_cons_self
+        have h3 := hv old List.mem_cons_self
+        have hw' := hw fun x hx => hi x (List.mem_cons_of_mem _ (List.mem_append_left _ hx))
+        simp only [evalNode, h2, h3, hw']
+    | cond c chosen other =>
+      have hr : (⟨nm, .ver (.cond c chosen other), ty⟩ : SNode σ).reads = [chosen, other] := rfl
+      rw [hr] at hm
+      have h1 := hm chosen List.mem_cons_self
+      have h2 := hm other (List.mem_cons_of_mem _ List.mem_cons_self)
+      simp only [evalNode, h1, h2]
+    | joined j ins =>
+      have hr : (⟨nm, .ver (.joined j ins), ty⟩ : SNode σ).reads = ins := rfl
+      rw [hr] at hm
+      cases hj : v.took j with
+      | none => simp only [evalNode, hj]
+      | some i =>
+        cases hx : ins[i]? with
+        | none => simp only [evalNode, hj, hx]
+        | some x =>
+          have h1 := hm x (mem_of_getElem? ins i x hx)
+          simp only [evalNode, hj, hx, h1]
+    | header entering pats =>
+      have hr : (⟨nm, .ver (.header entering pats), ty⟩ : SNode σ).reads = [entering] := rfl
+      rw [hr] at ht hv
+      have h2 := ht entering List.mem_cons_self
+      have h3 := hv entering List.mem_cons_self
+      simp only [evalNode, h2, h3]
+
+/-- The contents `evalAll` folds over a list of nodes. -/
+def foldMemo (σ : StateSetting) (v : SValuation) (tyOf : String → Option σ.Ty) (ns : List (SNode σ)) :
+    List (String × Option Held) :=
+  ns.foldr (fun n memo => (n.name, evalNode σ v memo tyOf n) :: memo) []
+
+theorem evalAll_eq (v : SValuation) (st : State σ) : evalAll σ v st = foldMemo σ v st.tyOf st.nodes := rfl
+
+theorem foldMemo_cons (v : SValuation) (tyOf : String → Option σ.Ty) (n : SNode σ) (ns : List (SNode σ)) :
+    foldMemo σ v tyOf (n :: ns) = (n.name, evalNode σ v (foldMemo σ v tyOf ns) tyOf n) :: foldMemo σ v tyOf ns :=
+  rfl
+
+/-- In a list of nodes with distinct names, each reading only older ones, a
+node's content in the fold is its content over the whole fold. -/
+theorem fold_content (v : SValuation) (tyOf : String → Option σ.Ty) :
+    ∀ (ns : List (SNode σ)), noRepeat (ns.map (·.name)) = true → readsOlder ns = true →
+      ∀ n ∈ ns, contentIn (foldMemo σ v tyOf ns) n.name = evalNode σ v (foldMemo σ v tyOf ns) tyOf n
+  | [], _, _, n, hn => by cases hn
+  | m :: rest, hnr, hro, n, hn => by
+    obtain ⟨hm, hnr'⟩ := noRepeat_cons hnr
+    obtain ⟨hreads, hro'⟩ := readsOlder_cons hro
+    have ih := fold_content v tyOf rest hnr' hro'
+    have hrest : ∀ y, (∃ k ∈ rest, k.name = y) →
+        contentIn (foldMemo σ v tyOf (m :: rest)) y = contentIn (foldMemo σ v tyOf rest) y := by
+      intro y hy
+      obtain ⟨k, hk, he⟩ := hy
+      rw [foldMemo_cons]
+      apply contentIn_cons_ne
+      rw [← he]
+      exact ne_of_noRepeat hm hk
+    rcases List.mem_cons.1 hn with he | hn'
+    · rw [he]
+      calc contentIn (foldMemo σ v tyOf (m :: rest)) m.name
+          = evalNode σ v (foldMemo σ v tyOf rest) tyOf m := by rw [foldMemo_cons, contentIn_cons_self]
+        _ = evalNode σ v (foldMemo σ v tyOf (m :: rest)) tyOf m :=
+          evalNode_congr v m (fun y hy => (hrest y (hreads y hy)).symm) (fun _ _ => rfl)
+    · calc contentIn (foldMemo σ v tyOf (m :: rest)) n.name
+          = contentIn (foldMemo σ v tyOf rest) n.name := hrest n.name ⟨n, hn', rfl⟩
+        _ = evalNode σ v (foldMemo σ v tyOf rest) tyOf n := ih n hn'
+        _ = evalNode σ v (foldMemo σ v tyOf (m :: rest)) tyOf n :=
+          evalNode_congr v n (fun y hy => (hrest y (readsOlder_mem rest hro' n hn' y hy)).symm)
+            (fun _ _ => rfl)
+
+/-- Two contents that each node of a list of nodes reading only older ones
+takes as its own, over node types that agree, agree on the list's names. -/
+theorem contents_agree (v : SValuation) (M M' : List (String × Option Held))
+    (tyOf tyOf' : String → Option σ.Ty) :
+    ∀ (ns : List (SNode σ)), readsOlder ns = true →
+      (∀ n ∈ ns, contentIn M n.name = evalNode σ v M tyOf n) →
+      (∀ n ∈ ns, contentIn M' n.name = evalNode σ v M' tyOf' n) →
+      (∀ n ∈ ns, tyOf n.name = tyOf' n.name) →
+      ∀ n ∈ ns, contentIn M' n.name = contentIn M n.name
+  | [], _, _, _, _, n, hn => by cases hn
+  | m :: rest, hro, hM, hM', ht, n, hn => by
+    obtain ⟨hreads, hro'⟩ := readsOlder_cons hro
+    have ih := contents_agree v M M' tyOf tyOf' rest hro'
+      (fun k hk => hM k (List.mem_cons_of_mem _ hk)) (fun k hk => hM' k (List.mem_cons_of_mem _ hk))
+      (fun k hk => ht k (List.mem_cons_of_mem _ hk))
+    rcases List.mem_cons.1 hn with he | hn'
+    · rw [he, hM' m List.mem_cons_self, hM m List.mem_cons_self]
+      refine evalNode_congr v m (fun y hy => ?_) (fun y hy => ?_)
+      · obtain ⟨k, hk, hke⟩ := hreads y hy
+        rw [← hke]
+        exact ih k hk
+      · obtain ⟨k, hk, hke⟩ := hreads y hy
+        rw [← hke]
+        exact (ht k (List.mem_cons_of_mem _ hk)).symm
+    · exact ih n hn'
+
+/-- Among nodes with distinct names, a node is the one `find?` finds by its
+name. -/
+theorem find?_name_of_mem : ∀ (ns : List (SNode σ)), noRepeat (ns.map (·.name)) = true →
+    ∀ n ∈ ns, ns.find? (·.name == n.name) = some n
+  | [], _, n, hn => by cases hn
+  | m :: rest, hnr, n, hn => by
+    obtain ⟨hm, hnr'⟩ := noRepeat_cons hnr
+    rcases List.mem_cons.1 hn with he | hn'
+    · rw [he]
+      simp [List.find?_cons]
+    · have hne : n.name ≠ m.name := ne_of_noRepeat hm hn'
+      have hb : (m.name == n.name) = false := by simpa using hne.symm
+      rw [List.find?_cons, hb]
+      exact find?_name_of_mem rest hnr' n hn'
+
+theorem node?_of_mem {st : State σ} (hnr : noRepeat (st.nodes.map (·.name)) = true) {n : SNode σ}
+    (hn : n ∈ st.nodes) : st.node? n.name = some n :=
+  find?_name_of_mem st.nodes hnr n hn
+
+theorem tyOf_of_mem {st : State σ} (hnr : noRepeat (st.nodes.map (·.name)) = true) {n : SNode σ}
+    (hn : n ∈ st.nodes) : st.tyOf n.name = some n.ty := by
+  simp [State.tyOf, node?_of_mem hnr hn]
+
+/-- Contents under a larger state: where two states are well formed and every
+node of the first is a node of the second, each node of the first has the
+same content in both under one valuation. It is over the nodes the states
+share, in whatever order each lists them. -/
+theorem content_sub (v : SValuation) {st st' : State σ} (hw : st.WellFormed = true)
+    (hw' : st'.WellFormed = true) (hsub : ∀ n ∈ st.nodes, n ∈ st'.nodes) :
+    ∀ n ∈ st.nodes, contentIn (evalAll σ v st') n.name = contentIn (evalAll σ v st) n.name := by
+  obtain ⟨hnr, hro, _, _⟩ := wf_parts hw
+  obtain ⟨hnr', hro', _, _⟩ := wf_parts hw'
+  exact contents_agree v (evalAll σ v st) (evalAll σ v st') st.tyOf st'.tyOf st.nodes hro
+    (fun k hk => fold_content v st.tyOf st.nodes hnr hro k hk)
+    (fun k hk => fold_content v st'.tyOf st'.nodes hnr' hro' k (hsub k hk))
+    (fun k hk => by rw [tyOf_of_mem hnr hk, tyOf_of_mem hnr' (hsub k hk)])
+
+/-! ## The point frame -/
+
+/-- A name with a content under a valuation is a node of the state. -/
 theorem mem_evalFold (v : SValuation) (tyOf : String → Option σ.Ty) :
     ∀ (ns : List (SNode σ)) (p : String × Option Held),
       p ∈ ns.foldr (fun n memo => (n.name, evalNode σ v memo tyOf n) :: memo) [] → ∃ n ∈ ns, n.name = p.1
@@ -73,7 +432,6 @@ theorem mem_evalFold (v : SValuation) (tyOf : String → Option σ.Ty) :
     · obtain ⟨m, hm, he⟩ := mem_evalFold v tyOf ns p h
       exact ⟨m, List.mem_cons_of_mem _ hm, he⟩
 
-/-- A name with a content under a valuation is a node of the state. -/
 theorem node_of_content {v : SValuation} {st : State σ} {x : String} {h : Held}
     (hc : contentIn (evalAll σ v st) x = some h) : ∃ n ∈ st.nodes, n.name = x := by
   unfold contentIn at hc
@@ -93,8 +451,6 @@ theorem tyOf_of_node {st : State σ} {x : String} (h : ∃ n ∈ st.nodes, n.nam
     have hno := List.find?_eq_none.1 hf n hn
     simp [he] at hno
   | some m => exact ⟨m.ty, rfl⟩
-
-/-! ## The point frame -/
 
 /-- The root of the point frame a name in scope gives: where its root's
 version has a content, the name holding it, with the version's type. -/
@@ -170,6 +526,877 @@ theorem covers_models {st : State σ} {a : ArrivalAt σ} (h : Covers σ st a) :
   obtain ⟨v, hv⟩ := h
   exact ⟨pointFrame σ st v a, v, coversUnder_models hv⟩
 
+/-! ## Frames that agree on the roots of the names a clause reads
+
+Part L7's `Frames` lemmas compare frames that differ in their bound
+variables; these compare a frame with the same frame over other roots, where
+the two agree at each name a clause reads that no bound variable hides. -/
+
+section Roots
+
+variable {τ : RelSetting}
+
+/-- A frame's root of a name is the one another list of roots gives it,
+unless a bound variable of the frame hides the name. -/
+def RootsAgree (f : RelFrame τ) (rs : List (RootEntry τ)) (y : String) : Prop :=
+  List.lookup y f.bound = none → f.lookup y = ({ f with roots := rs } : RelFrame τ).lookup y
+
+theorem tyOf_roots (f : RelFrame τ) (rs : List (RootEntry τ)) (x : String) (hx : RootsAgree f rs x) :
+    f.tyOf x = ({ f with roots := rs } : RelFrame τ).tyOf x := by
+  cases hb : List.lookup x f.bound with
+  | some z => simp only [RelFrame.tyOf, hb]
+  | none => simp only [RelFrame.tyOf, hb, hx hb]
+
+theorem readAt_name_roots (f : RelFrame τ) (rs : List (RootEntry τ)) (x : String) (a : Bool)
+    (hx : RootsAgree f rs x) :
+    readAt τ f a (.name x) = readAt τ { f with roots := rs } a (.name x) := by
+  cases hb : List.lookup x f.bound with
+  | some z => simp only [readAt, hb]
+  | none => simp only [readAt, hb, hx hb] <;> rfl
+
+mutual
+/-- Two frames that differ only in their roots, and agree at the names a term
+holds, give it one type. -/
+theorem typeOf_roots (f : RelFrame τ) (rs : List (RootEntry τ)) :
+    ∀ (t : Term), (∀ y ∈ Frames.occ t, RootsAgree f rs y) →
+      typeOf τ f.tyOf t = typeOf τ ({ f with roots := rs } : RelFrame τ).tyOf t
+  | .lit .., _ => by simp only [typeOf]
+  | .name x, h => by
+    simp only [typeOf]
+    exact tyOf_roots f rs x (h x (by simp [Frames.occ]))
+  | .entry t, h => by simp only [typeOf, typeOf_roots f rs t h]
+  | .field t _, h => by simp only [typeOf, typeOf_roots f rs t h]
+  | .payload t _ _, h => by simp only [typeOf, typeOf_roots f rs t h]
+  | .deref t, h => by simp only [typeOf, typeOf_roots f rs t h]
+  | .index t _, h => by
+    simp only [typeOf, typeOf_roots f rs t fun y hy => h y (by simp [Frames.occ, hy])]
+  | .measure t _, h => by simp only [typeOf, typeOf_roots f rs t h]
+  | .row _ _ args, h => by simp only [typeOf, typesOf_roots f rs args h]
+  | .add x _, h => by
+    simp only [typeOf, typeOf_roots f rs x fun y hy => h y (by simp [Frames.occ, hy])]
+  | .sub x _, h => by
+    simp only [typeOf, typeOf_roots f rs x fun y hy => h y (by simp [Frames.occ, hy])]
+  | .mul x _, h => by
+    simp only [typeOf, typeOf_roots f rs x fun y hy => h y (by simp [Frames.occ, hy])]
+
+/-- The same, for operands' types. -/
+theorem typesOf_roots (f : RelFrame τ) (rs : List (RootEntry τ)) :
+    ∀ (ts : Terms), (∀ y ∈ Frames.occs ts, RootsAgree f rs y) →
+      typesOf τ f.tyOf ts = typesOf τ ({ f with roots := rs } : RelFrame τ).tyOf ts
+  | .nil, _ => by simp only [typesOf]
+  | .cons t r, h => by
+    simp only [typesOf, typeOf_roots f rs t fun y hy => h y (by simp [Frames.occs, hy]),
+      typesOf_roots f rs r fun y hy => h y (by simp [Frames.occs, hy])]
+end
+
+mutual
+/-- Two frames that differ only in their roots, and agree at the names a term
+holds, give it one read. -/
+theorem readAt_roots (f : RelFrame τ) (rs : List (RootEntry τ)) :
+    ∀ (t : Term) (a : Bool), (∀ y ∈ Frames.occ t, RootsAgree f rs y) →
+      readAt τ f a t = readAt τ { f with roots := rs } a t
+  | .name x, a, h => readAt_name_roots f rs x a (h x (by simp [Frames.occ]))
+  | .entry t, _, h => by
+    rw [rel_readAt_entry, rel_readAt_entry, readAt_roots f rs t true h]
+  | .field t fl, a, h => by
+    rw [rel_readAt_field, rel_readAt_field, readAt_roots f rs t a h]
+  | .payload t v fl, a, h => by
+    rw [rel_readAt_payload, rel_readAt_payload, readAt_roots f rs t a h]
+  | .deref t, a, h => by
+    rw [rel_readAt_deref, rel_readAt_deref, readAt_roots f rs t a h] <;> rfl
+  | .index t i, a, h => by
+    have ht : ∀ y ∈ Frames.occ t, RootsAgree f rs y := fun y hy => h y (by simp [Frames.occ, hy])
+    have hi : ∀ y ∈ Frames.occ i, RootsAgree f rs y := fun y hy => h y (by simp [Frames.occ, hy])
+    exact Frames.readAt_index_agree (evalVal_roots f rs i hi) (readAt_roots f rs t a ht)
+  | .lit .., _, _ => by simp only [rel_readAt_lit]
+  | .measure .., _, _ => by simp only [rel_readAt_measure]
+  | .row .., _, _ => by simp only [rel_readAt_row]
+  | .add .., _, _ => by simp only [rel_readAt_add]
+  | .sub .., _, _ => by simp only [rel_readAt_sub]
+  | .mul .., _, _ => by simp only [rel_readAt_mul]
+
+/-- The same, for a term's value. -/
+theorem evalVal_roots (f : RelFrame τ) (rs : List (RootEntry τ)) :
+    ∀ (t : Term), (∀ y ∈ Frames.occ t, RootsAgree f rs y) →
+      evalVal τ f t = evalVal τ { f with roots := rs } t
+  | .lit .., _ => rfl
+  | .name x, h => by
+    have hx := h x (by simp [Frames.occ])
+    cases hb : List.lookup x f.bound with
+    | some z => simp only [evalVal, hb]
+    | none => simp only [evalVal, hb, hx hb] <;> rfl
+  | .entry t, h => evalVal_entry_roots f rs t h
+  | .field t fl, h => by
+    rw [rel_evalVal_field, rel_evalVal_field, rel_readAt_field, rel_readAt_field,
+      readAt_roots f rs t false h]
+  | .payload t v fl, h => by
+    rw [rel_evalVal_payload, rel_evalVal_payload, rel_readAt_payload, rel_readAt_payload,
+      readAt_roots f rs t false h]
+  | .deref t, h => by
+    rw [rel_evalVal_deref, rel_evalVal_deref, rel_readAt_deref, rel_readAt_deref,
+      readAt_roots f rs t false h] <;> rfl
+  | .index t i, h => by
+    have ht : ∀ y ∈ Frames.occ t, RootsAgree f rs y := fun y hy => h y (by simp [Frames.occ, hy])
+    have hi : ∀ y ∈ Frames.occ i, RootsAgree f rs y := fun y hy => h y (by simp [Frames.occ, hy])
+    rw [rel_evalVal_index, rel_evalVal_index,
+      Frames.readAt_index_agree (evalVal_roots f rs i hi) (readAt_roots f rs t false ht)]
+  | .measure t m, h => by
+    rw [rel_evalVal_measure, rel_evalVal_measure, readAt_roots f rs t false h]
+  | .row r tys args, h => by
+    have hv := evalVals_roots f rs args h
+    have ht := typesOf_roots f rs args h
+    simp only [evalVal, hv, ht]
+  | .add x y, h => by
+    have hx := evalVal_roots f rs x fun z hz => h z (by simp [Frames.occ, hz])
+    have hy := evalVal_roots f rs y fun z hz => h z (by simp [Frames.occ, hz])
+    simp only [evalVal, hx, hy]
+  | .sub x y, h => by
+    have hx := evalVal_roots f rs x fun z hz => h z (by simp [Frames.occ, hz])
+    have hy := evalVal_roots f rs y fun z hz => h z (by simp [Frames.occ, hz])
+    simp only [evalVal, hx, hy]
+  | .mul x y, h => by
+    have hx := evalVal_roots f rs x fun z hz => h z (by simp [Frames.occ, hz])
+    have hy := evalVal_roots f rs y fun z hz => h z (by simp [Frames.occ, hz])
+    simp only [evalVal, hx, hy]
+
+/-- The same, for a value under the entry former. -/
+theorem evalVal_entry_roots (f : RelFrame τ) (rs : List (RootEntry τ)) :
+    ∀ (t : Term), (∀ y ∈ Frames.occ t, RootsAgree f rs y) →
+      evalVal τ f (.entry t) = evalVal τ { f with roots := rs } (.entry t)
+  | .entry t, h => by
+    rw [rel_evalVal_entry_entry, rel_evalVal_entry_entry]
+    exact evalVal_entry_roots f rs t h
+  | .measure t m, h => by
+    rw [rel_evalVal_entry_measure, rel_evalVal_entry_measure, readAt_roots f rs t true h]
+  | .name x, h => by
+    rw [Frames.evalVal_entry_name, Frames.evalVal_entry_name,
+      readAt_name_roots f rs x true (h x (by simp [Frames.occ]))]
+  | .field t fl, h => by
+    rw [rel_evalVal_entry_field, rel_evalVal_entry_field, rel_readAt_field, rel_readAt_field,
+      readAt_roots f rs t true h]
+  | .payload t v fl, h => by
+    rw [rel_evalVal_entry_payload, rel_evalVal_entry_payload, rel_readAt_payload,
+      rel_readAt_payload, readAt_roots f rs t true h]
+  | .deref t, h => by
+    rw [rel_evalVal_entry_deref, rel_evalVal_entry_deref, rel_readAt_deref, rel_readAt_deref,
+      readAt_roots f rs t true h] <;> rfl
+  | .index t i, h => by
+    have ht : ∀ y ∈ Frames.occ t, RootsAgree f rs y := fun y hy => h y (by simp [Frames.occ, hy])
+    have hi : ∀ y ∈ Frames.occ i, RootsAgree f rs y := fun y hy => h y (by simp [Frames.occ, hy])
+    rw [rel_evalVal_entry_index, rel_evalVal_entry_index,
+      Frames.readAt_index_agree (evalVal_roots f rs i hi) (readAt_roots f rs t true ht)]
+  | .lit .., _ => by simp only [rel_evalVal_entry_lit]
+  | .row .., _ => by simp only [rel_evalVal_entry_row]
+  | .add .., _ => by simp only [rel_evalVal_entry_add]
+  | .sub .., _ => by simp only [rel_evalVal_entry_sub]
+  | .mul .., _ => by simp only [rel_evalVal_entry_mul]
+
+/-- The same, for operands. -/
+theorem evalVals_roots (f : RelFrame τ) (rs : List (RootEntry τ)) :
+    ∀ (ts : Terms), (∀ y ∈ Frames.occs ts, RootsAgree f rs y) →
+      evalVals τ f ts = evalVals τ { f with roots := rs } ts
+  | .nil, _ => rfl
+  | .cons t rest, h => by
+    have ht := evalVal_roots f rs t fun z hz => h z (by simp [Frames.occs, hz])
+    have hr := evalVals_roots f rs rest fun z hz => h z (by simp [Frames.occs, hz])
+    simp only [evalVals, ht, hr]
+end
+
+/-- The same, for a relation's truth value. -/
+theorem evalRel_roots (f : RelFrame τ) (rs : List (RootEntry τ)) :
+    ∀ (r : Rel), (∀ y ∈ RelSubst.relNames r, RootsAgree f rs y) →
+      evalRel τ f r = evalRel τ { f with roots := rs } r
+  | .truth1 k a, h => by
+    have ih := evalRel_roots f rs a h
+    cases k with
+    | bnot => simp only [evalRel, ih]
+    | _ => rfl
+  | .truth2 k a b, h => by
+    have iha := evalRel_roots f rs a fun y hy => h y (by simp [RelSubst.relNames, hy])
+    have ihb := evalRel_roots f rs b fun y hy => h y (by simp [RelSubst.relNames, hy])
+    cases k with
+    | bnot => rfl
+    | _ => simp only [evalRel, iha, ihb]
+  | .cmp op a b, h => by
+    have ha := evalVal_roots f rs a fun y hy => h y (by simp [RelSubst.relNames, hy])
+    have hb := evalVal_roots f rs b fun y hy => h y (by simp [RelSubst.relNames, hy])
+    simp only [evalRel, ha, hb]
+  | .defined q a b, h => by
+    have ha : ∀ y ∈ Frames.occ a, RootsAgree f rs y := fun y hy => h y (by simp [RelSubst.relNames, hy])
+    have hb : ∀ y ∈ Frames.occ b, RootsAgree f rs y := fun y hy => h y (by simp [RelSubst.relNames, hy])
+    have hab : ∀ y ∈ Frames.occs (.cons a (.cons b .nil)), RootsAgree f rs y := by
+      intro y hy
+      simp only [Frames.occs, List.mem_append] at hy
+      rcases hy with hy | hy | hy
+      · exact ha y hy
+      · exact hb y hy
+      · simp at hy
+    have hta := typeOf_roots f rs a ha
+    have hts := typesOf_roots f rs _ hab
+    have hvs := evalVals_roots f rs _ hab
+    simp only [evalRel, evalQuery, hta, hts, hvs]
+  | .isV t neg v, h => by
+    have ht := readAt_roots f rs t false h
+    simp only [evalRel, ht]
+  | .unchanged t, h => by
+    have h1 := readAt_roots f rs t false h
+    have h2 := readAt_roots f rs t true h
+    have h3 := evalVal_roots f rs t h
+    have h4 := evalVal_roots f rs (.entry t) h
+    simp only [evalRel, evalInt, h1, h2, h3, h4]
+  | .bare t, h => by
+    cases t with
+    | row q tys args =>
+      have hs := evalVals_roots f rs args h
+      have ht := typesOf_roots f rs args h
+      simp only [evalRel, evalQuery, hs, ht]
+    | _ => rfl
+
+mutual
+/-- A name a term in formation's form holds is one the term holds. -/
+theorem occ_normAt : ∀ (t : Term) (e : Bool) (y : String), y ∈ Frames.occ (t.normAt e) → y ∈ Frames.occ t
+  | .lit .., _, _, h => by simp [Term.normAt, Frames.occ] at h
+  | .name x, e, y, h => by
+    cases e <;> simpa [Term.normAt, Frames.occ] using h
+  | .entry t, _, y, h => occ_normAt t true y h
+  | .field t _, e, y, h => occ_normAt t e y h
+  | .payload t _ _, e, y, h => occ_normAt t e y h
+  | .deref t, e, y, h => occ_normAt t e y h
+  | .index t i, e, y, h => by
+    simp only [Term.normAt, Frames.occ, List.mem_append] at h ⊢
+    rcases h with h | h
+    · exact Or.inl (occ_normAt t e y h)
+    · exact Or.inr (occ_normAt i false y h)
+  | .measure t _, e, y, h => occ_normAt t e y h
+  | .row _ _ args, _, y, h => occs_normAt args y h
+  | .add a b, e, y, h => by
+    simp only [Term.normAt, Frames.occ, List.mem_append] at h ⊢
+    rcases h with h | h
+    · exact Or.inl (occ_normAt a e y h)
+    · exact Or.inr (occ_normAt b e y h)
+  | .sub a b, e, y, h => by
+    simp only [Term.normAt, Frames.occ, List.mem_append] at h ⊢
+    rcases h with h | h
+    · exact Or.inl (occ_normAt a e y h)
+    · exact Or.inr (occ_normAt b e y h)
+  | .mul a b, e, y, h => by
+    simp only [Term.normAt, Frames.occ, List.mem_append] at h ⊢
+    rcases h with h | h
+    · exact Or.inl (occ_normAt a e y h)
+    · exact Or.inr (occ_normAt b e y h)
+
+theorem occs_normAt : ∀ (ts : Terms) (y : String), y ∈ Frames.occs (Terms.normAt ts) → y ∈ Frames.occs ts
+  | .nil, _, h => h
+  | .cons t r, y, h => by
+    simp only [Terms.normAt, Frames.occs, List.mem_append] at h ⊢
+    rcases h with h | h
+    · exact Or.inl (occ_normAt t false y h)
+    · exact Or.inr (occs_normAt r y h)
+end
+
+mutual
+/-- A name a read a term forms holds is one the term holds. -/
+theorem occ_formedReads : ∀ (t s : Term), s ∈ t.formedReads → ∀ y ∈ Frames.occ s, y ∈ Frames.occ t
+  | .lit .., s, hs, _, _ => by simp [Term.formedReads] at hs
+  | .name x, s, hs, y, hy => by
+    have hsx : s = .name x := by simpa [Term.formedReads] using hs
+    rw [hsx] at hy
+    exact hy
+  | .entry t, s, hs, y, hy => by
+    have hsx : s = .entry t := by simpa [Term.formedReads] using hs
+    rw [hsx] at hy
+    exact hy
+  | .field t fl, s, hs, y, hy => by
+    simp only [Term.formedReads, List.mem_append, List.mem_singleton] at hs
+    rcases hs with hs | hs
+    · exact occ_formedReads t s hs y hy
+    · rw [hs] at hy
+      exact hy
+  | .payload t v fl, s, hs, y, hy => by
+    simp only [Term.formedReads, List.mem_append, List.mem_singleton] at hs
+    rcases hs with hs | hs
+    · exact occ_formedReads t s hs y hy
+    · rw [hs] at hy
+      exact hy
+  | .deref t, s, hs, y, hy => by
+    simp only [Term.formedReads, List.mem_append, List.mem_singleton] at hs
+    rcases hs with hs | hs
+    · exact occ_formedReads t s hs y hy
+    · rw [hs] at hy
+      exact hy
+  | .index t i, s, hs, y, hy => by
+    simp only [Term.formedReads, List.mem_append, List.mem_singleton] at hs
+    rcases hs with (hs | hs) | hs
+    · exact List.mem_append_left _ (occ_formedReads t s hs y hy)
+    · exact List.mem_append_right _ (occ_formedReads i s hs y hy)
+    · rw [hs] at hy
+      exact hy
+  | .measure t m, s, hs, y, hy => by
+    simp only [Term.formedReads, List.mem_append, List.mem_singleton] at hs
+    rcases hs with hs | hs
+    · exact occ_formedReads t s hs y hy
+    · rw [hs] at hy
+      exact hy
+  | .row _ _ args, s, hs, y, hy => occs_formedReads args s hs y hy
+  | .add a b, s, hs, y, hy => by
+    simp only [Term.formedReads, List.mem_append] at hs
+    rcases hs with hs | hs
+    · exact List.mem_append_left _ (occ_formedReads a s hs y hy)
+    · exact List.mem_append_right _ (occ_formedReads b s hs y hy)
+  | .sub a b, s, hs, y, hy => by
+    simp only [Term.formedReads, List.mem_append] at hs
+    rcases hs with hs | hs
+    · exact List.mem_append_left _ (occ_formedReads a s hs y hy)
+    · exact List.mem_append_right _ (occ_formedReads b s hs y hy)
+  | .mul a b, s, hs, y, hy => by
+    simp only [Term.formedReads, List.mem_append] at hs
+    rcases hs with hs | hs
+    · exact List.mem_append_left _ (occ_formedReads a s hs y hy)
+    · exact List.mem_append_right _ (occ_formedReads b s hs y hy)
+
+theorem occs_formedReads : ∀ (ts : Terms) (s : Term), s ∈ Terms.formedReads ts →
+    ∀ y ∈ Frames.occ s, y ∈ Frames.occs ts
+  | .nil, s, hs, _, _ => by simp [Terms.formedReads] at hs
+  | .cons t r, s, hs, y, hy => by
+    simp only [Terms.formedReads, List.mem_append] at hs
+    rcases hs with hs | hs
+    · exact List.mem_append_left _ (occ_formedReads t s hs y hy)
+    · exact List.mem_append_right _ (occs_formedReads r s hs y hy)
+end
+
+/-- A name a read of a relation holds is one the relation holds. -/
+theorem rel_reads_occ : ∀ (r : Rel) (s : Term), s ∈ r.reads → ∀ y ∈ Frames.occ s, y ∈ RelSubst.relNames r
+  | .truth1 _ a, s, hs, y, hy => rel_reads_occ a s hs y hy
+  | .truth2 _ a b, s, hs, y, hy => by
+    simp only [Rel.reads, List.mem_append] at hs
+    simp only [RelSubst.relNames, List.mem_append]
+    rcases hs with hs | hs
+    · exact Or.inl (rel_reads_occ a s hs y hy)
+    · exact Or.inr (rel_reads_occ b s hs y hy)
+  | .cmp _ a b, s, hs, y, hy => by
+    simp only [Rel.reads, Term.reads, Term.norm, List.mem_append] at hs
+    simp only [RelSubst.relNames, List.mem_append]
+    rcases hs with hs | hs
+    · exact Or.inl (occ_normAt a false y (occ_formedReads _ s hs y hy))
+    · exact Or.inr (occ_normAt b false y (occ_formedReads _ s hs y hy))
+  | .defined _ a b, s, hs, y, hy => by
+    simp only [Rel.reads, Term.reads, Term.norm, List.mem_append] at hs
+    simp only [RelSubst.relNames, List.mem_append]
+    rcases hs with hs | hs
+    · exact Or.inl (occ_normAt a false y (occ_formedReads _ s hs y hy))
+    · exact Or.inr (occ_normAt b false y (occ_formedReads _ s hs y hy))
+  | .isV t _ _, s, hs, y, hy => by
+    simp only [Rel.reads, Term.reads, Term.norm] at hs
+    exact occ_normAt t false y (occ_formedReads _ s hs y hy)
+  | .unchanged t, s, hs, y, hy => by
+    simp only [Rel.reads, Term.reads, Term.norm, List.mem_append] at hs
+    rcases hs with hs | hs
+    · exact occ_normAt t false y (occ_formedReads _ s hs y hy)
+    · exact occ_normAt (.entry t) false y (occ_formedReads _ s hs y hy)
+  | .bare t, s, hs, y, hy => by
+    simp only [Rel.reads, Term.reads, Term.norm] at hs
+    exact occ_normAt t false y (occ_formedReads _ s hs y hy)
+
+theorem definedIn_roots (f : RelFrame τ) (rs : List (RootEntry τ)) (t : Term)
+    (h : ∀ y ∈ Frames.occ t, RootsAgree f rs y) :
+    t.definedIn τ f = t.definedIn τ { f with roots := rs } := by
+  unfold Term.definedIn
+  rw [evalVal_roots f rs t h, readAt_roots f rs t false h]
+
+theorem concludes_roots (f : RelFrame τ) (rs : List (RootEntry τ)) (gs : List Rel) (r : Rel)
+    (hg : ∀ g ∈ gs, ∀ y ∈ RelSubst.relNames g, RootsAgree f rs y)
+    (hr : ∀ y ∈ RelSubst.relNames r, RootsAgree f rs y) :
+    concludes τ f gs r ↔ concludes τ { f with roots := rs } gs r := by
+  have hdef : ∀ t ∈ gs.flatMap Rel.reads ++ r.reads,
+      t.definedIn τ f = t.definedIn τ { f with roots := rs } := by
+    intro t ht
+    apply definedIn_roots
+    intro y hy
+    rcases List.mem_append.1 ht with ht | ht
+    · obtain ⟨g, hgm, htg⟩ := List.mem_flatMap.1 ht
+      exact hg g hgm y (rel_reads_occ g t htg y hy)
+    · exact hr y (rel_reads_occ r t ht y hy)
+  have hgs : ∀ g ∈ gs, evalRel τ f g = evalRel τ { f with roots := rs } g :=
+    fun g hgm => evalRel_roots f rs g (hg g hgm)
+  have hrr := evalRel_roots f rs r hr
+  unfold concludes
+  constructor
+  · intro H hd hgt
+    rw [← hrr]
+    exact H (fun t ht => (hdef t ht).trans (hd t ht)) (fun g hgm => (hgs g hgm).trans (hgt g hgm))
+  · intro H hd hgt
+    rw [hrr]
+    exact H (fun t ht => (hdef t ht).symm.trans (hd t ht)) (fun g hgm => (hgs g hgm).symm.trans (hgt g hgm))
+
+/-- The roots of a range clause's reads agree: at each binder, those its
+range reads, with the binders before it bound; then those its guards and
+conclusions read, with every binder bound. -/
+def ScopedAgree (rs : List (RootEntry τ)) (c : RangeClause) : RelFrame τ → List Binder → Prop
+  | f, [] => ∀ r ∈ c.guards ++ c.concl, ∀ y ∈ RelSubst.relNames r, RootsAgree f rs y
+  | f, b :: bs => (∀ y ∈ Frames.occ b.lo ++ Frames.occ b.hi, RootsAgree f rs y) ∧
+      ∀ z, ScopedAgree rs c (f.bind b.var z) bs
+
+theorem holdsFrom_roots (rs : List (RootEntry τ)) (c : RangeClause) :
+    ∀ (bs : List Binder) (f : RelFrame τ), ScopedAgree rs c f bs →
+      (holdsFrom τ c f bs ↔ holdsFrom τ c { f with roots := rs } bs)
+  | [], f, h => by
+    have hg : ∀ g ∈ c.guards, ∀ y ∈ RelSubst.relNames g, RootsAgree f rs y :=
+      fun g hgm => h g (List.mem_append_left _ hgm)
+    simp only [holdsFrom]
+    constructor
+    · intro H r hr
+      exact (concludes_roots f rs c.guards r hg (h r (List.mem_append_right _ hr))).1 (H r hr)
+    · intro H r hr
+      exact (concludes_roots f rs c.guards r hg (h r (List.mem_append_right _ hr))).2 (H r hr)
+  | b :: bs, f, h => by
+    obtain ⟨hb, hrest⟩ := h
+    have hlo := evalVal_roots f rs b.lo fun y hy => hb y (List.mem_append_left _ hy)
+    have hhi := evalVal_roots f rs b.hi fun y hy => hb y (List.mem_append_right _ hy)
+    have ih : ∀ z, holdsFrom τ c (f.bind b.var z) bs ↔
+        holdsFrom τ c (({ f with roots := rs } : RelFrame τ).bind b.var z) bs :=
+      fun z => holdsFrom_roots rs c bs (f.bind b.var z) (hrest z)
+    simp only [holdsFrom, evalInt, hlo, hhi]
+    constructor
+    · rintro ⟨lo, hi, h1, h2, h3⟩
+      exact ⟨lo, hi, h1, h2, fun z hz1 hz2 => (ih z).1 (h3 z hz1 hz2)⟩
+    · rintro ⟨lo, hi, h1, h2, h3⟩
+      exact ⟨lo, hi, h1, h2, fun z hz1 hz2 => (ih z).2 (h3 z hz1 hz2)⟩
+
+/-- The roots a clause reads agree: a relation's at each name it holds, a
+range clause's as `ScopedAgree` says. -/
+def StatedAgree (rs : List (RootEntry τ)) (f : RelFrame τ) : Stated → Prop
+  | .rel r => ∀ y ∈ RelSubst.relNames r, RootsAgree f rs y
+  | .range c => ScopedAgree rs c f c.binders
+
+/-- Frames that agree on the roots of the names a clause reads give it one
+truth value. -/
+theorem holds_roots (f : RelFrame τ) (rs : List (RootEntry τ)) :
+    ∀ (s : Stated), StatedAgree rs f s → (Holds τ f s ↔ Holds τ { f with roots := rs } s)
+  | .rel r, h => Iff.of_eq (congrArg (· = some true) (evalRel_roots f rs r h))
+  | .range c, h => holdsFrom_roots rs c c.binders f h
+
+theorem rootsAgree_of_bound {f : RelFrame τ} {rs : List (RootEntry τ)} {y : String}
+    (h : (List.lookup y f.bound).isSome = true) : RootsAgree f rs y := by
+  intro hn
+  rw [hn] at h
+  simp at h
+
+theorem lookup_bind_isSome {f : RelFrame τ} {x y : String} {z : Int}
+    (h : y = x ∨ (List.lookup y f.bound).isSome = true) : (List.lookup y (f.bind x z).bound).isSome = true := by
+  show (List.lookup y ((x, z) :: f.bound)).isSome = true
+  rw [List.lookup_cons]
+  cases hb : y == x
+  · rcases h with h | h
+    · rw [beq_iff_eq.2 h] at hb
+      cases hb
+    · exact h
+  · rfl
+
+/-- The roots of a range clause's reads agree, at each binder and then at its
+guards and conclusions, where each binder's range reads only the bound
+variables of the binders before it, and the frames agree at every other name
+the clause reads. -/
+theorem scopedAgree_of (rs : List (RootEntry τ)) (c : RangeClause) (N : List String)
+    (hgc : ∀ r ∈ c.guards ++ c.concl, ∀ y ∈ RelSubst.relNames r, y ∈ N ∨ y ∈ c.binders.map (·.var)) :
+    ∀ (bs : List Binder) (bound : List String) (f : RelFrame τ),
+      scopedFrom (c.binders.map (·.var)) bound bs = true →
+      (∀ b ∈ bs, ∀ y ∈ Frames.occ b.lo ++ Frames.occ b.hi, y ∈ N ∨ y ∈ c.binders.map (·.var)) →
+      (∀ x ∈ c.binders.map (·.var), x ∈ bound ∨ x ∈ bs.map (·.var)) →
+      (∀ x ∈ bound, (List.lookup x f.bound).isSome = true) →
+      (∀ y ∈ N, y ∉ c.binders.map (·.var) → f.lookup y = ({ f with roots := rs } : RelFrame τ).lookup y) →
+      ScopedAgree rs c f bs
+  | [], bound, f, _, _, hall, hbd, hN => by
+    intro r hr y hy
+    by_cases hyv : y ∈ c.binders.map (·.var)
+    · rcases hall y hyv with hb | hb
+      · exact rootsAgree_of_bound (hbd y hb)
+      · simp at hb
+    · rcases hgc r hr y hy with hyN | hyv'
+      · exact fun _ => hN y hyN hyv
+      · exact absurd hyv' hyv
+  | b :: bs, bound, f, hs, hocc, hall, hbd, hN => by
+    simp only [scopedFrom, Bool.and_eq_true, List.all_eq_true] at hs
+    obtain ⟨hb1, hs'⟩ := hs
+    refine ⟨fun y hy => ?_, fun z => ?_⟩
+    · by_cases hyv : y ∈ c.binders.map (·.var)
+      · have hyn : y ∈ b.lo.names ++ b.hi.names := by
+          rcases List.mem_append.1 hy with h | h
+          · exact List.mem_append_left _ (Frames.occ_names h)
+          · exact List.mem_append_right _ (Frames.occ_names h)
+        have h1 := hb1 y hyn
+        have hc : (c.binders.map (·.var)).contains y = true := List.contains_iff_mem.2 hyv
+        have hyb : y ∈ bound := by
+          cases hbc : bound.contains y
+          · rw [hc, hbc] at h1
+            simp at h1
+          · exact List.contains_iff_mem.1 hbc
+        exact rootsAgree_of_bound (hbd y hyb)
+      · rcases hocc b List.mem_cons_self y hy with hyN | hyv'
+        · exact fun _ => hN y hyN hyv
+        · exact absurd hyv' hyv
+    · apply scopedAgree_of rs c N hgc bs (b.var :: bound) (f.bind b.var z) hs'
+      · exact fun b' hb' => hocc b' (List.mem_cons_of_mem _ hb')
+      · intro x hx
+        rcases hall x hx with h | h
+        · exact Or.inl (List.mem_cons_of_mem _ h)
+        · simp only [List.map_cons, List.mem_cons] at h
+          rcases h with h | h
+          · rw [h]
+            exact Or.inl List.mem_cons_self
+          · exact Or.inr h
+      · intro x hx
+        rcases List.mem_cons.1 hx with h | h
+        · exact lookup_bind_isSome (Or.inl h)
+        · exact lookup_bind_isSome (Or.inr (hbd x h))
+      · intro y hy hyv
+        exact hN y hy hyv
+
+/-- A scoped clause's roots agree where the frames agree at each name it
+reads. -/
+theorem statedAgree_of_names (rs : List (RootEntry τ)) (f : RelFrame τ) (s : Stated) (hs : s.scoped = true)
+    (hn : ∀ y ∈ s.names, f.lookup y = ({ f with roots := rs } : RelFrame τ).lookup y) :
+    StatedAgree rs f s := by
+  cases s with
+  | rel r =>
+    intro y hy
+    exact fun _ => hn y (RelSubst.relNames_names r y hy)
+  | range c =>
+    have hmem : ∀ y, y ∈ (c.binders.flatMap fun b => b.lo.names ++ b.hi.names) ++
+        c.guards.flatMap Rel.names ++ c.concl.flatMap Rel.names →
+        y ∉ c.binders.map (·.var) → y ∈ Stated.names (.range c) := by
+      intro y hy hyv
+      simp only [Stated.names, List.mem_filter, List.mem_eraseDups]
+      refine ⟨hy, ?_⟩
+      cases hcy : (c.binders.map (·.var)).contains y
+      · rfl
+      · exact absurd (List.contains_iff_mem.1 hcy) hyv
+    refine scopedAgree_of rs c (Stated.names (.range c)) ?_ c.binders [] f hs ?_ ?_ ?_ ?_
+    · intro r hr y hy
+      by_cases hyv : y ∈ c.binders.map (·.var)
+      · exact Or.inr hyv
+      · refine Or.inl (hmem y ?_ hyv)
+        have hy' : y ∈ r.names := RelSubst.relNames_names r y hy
+        rcases List.mem_append.1 hr with hr | hr
+        · exact List.mem_append_left _ (List.mem_append_right _ (List.mem_flatMap.2 ⟨r, hr, hy'⟩))
+        · exact List.mem_append_right _ (List.mem_flatMap.2 ⟨r, hr, hy'⟩)
+    · intro b hb y hy
+      by_cases hyv : y ∈ c.binders.map (·.var)
+      · exact Or.inr hyv
+      · refine Or.inl (hmem y ?_ hyv)
+        have hy' : y ∈ b.lo.names ++ b.hi.names := by
+          rcases List.mem_append.1 hy with h | h
+          · exact List.mem_append_left _ (Frames.occ_names h)
+          · exact List.mem_append_right _ (Frames.occ_names h)
+        exact List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.2 ⟨b, hb, hy'⟩))
+    · exact fun x hx => Or.inr hx
+    · intro x hx
+      simp at hx
+    · exact fun y hy _ => hn y hy
+
+end Roots
+
+/-! ## Facts in a larger state -/
+
+theorem frameEntry_name {memo : List (String × Option Held)} {n : SNode σ} {e : RootEntry σ.toRelSetting}
+    (h : frameEntry σ memo n = some e) : e.name = n.name := by
+  unfold frameEntry at h
+  split at h
+  · cases h
+    rfl
+  · cases h
+
+theorem frameEntry_eq {memo memo' : List (String × Option Held)} (n : SNode σ)
+    (h : contentIn memo n.name = contentIn memo' n.name) : frameEntry σ memo n = frameEntry σ memo' n := by
+  unfold frameEntry
+  rw [h]
+
+theorem find?_filterMap_none (memo : List (String × Option Held)) (y : String) :
+    ∀ (ns : List (SNode σ)), (∀ k ∈ ns, k.name ≠ y) →
+      (ns.filterMap (frameEntry σ memo)).find? (·.name == y) = none
+  | [], _ => rfl
+  | k :: ks, h => by
+    have ih := find?_filterMap_none memo y ks (fun k' hk' => h k' (List.mem_cons_of_mem _ hk'))
+    have hk : (k.name == y) = false := by simpa using h k List.mem_cons_self
+    cases he : frameEntry σ memo k with
+    | none => simp only [List.filterMap_cons, he, ih]
+    | some e =>
+      have hen : e.name = k.name := frameEntry_name he
+      simp only [List.filterMap_cons, he, List.find?_cons, hen, hk, ih]
+
+/-- Among nodes with distinct names, a name's root in the frame of the
+nodes' values is the one the node of that name gives. -/
+theorem find?_filterMap_name (memo : List (String × Option Held)) :
+    ∀ (ns : List (SNode σ)), noRepeat (ns.map (·.name)) = true → ∀ y : String,
+      (ns.filterMap (frameEntry σ memo)).find? (·.name == y) = (ns.find? (·.name == y)).bind (frameEntry σ memo)
+  | [], _, _ => rfl
+  | m :: rest, hnr, y => by
+    obtain ⟨hm, hnr'⟩ := noRepeat_cons hnr
+    have ih := find?_filterMap_name memo rest hnr' y
+    cases hmy : m.name == y
+    · cases he : frameEntry σ memo m with
+      | none => simp only [List.filterMap_cons, he, List.find?_cons, hmy, ih]
+      | some e =>
+        have hen : e.name = m.name := frameEntry_name he
+        simp only [List.filterMap_cons, he, List.find?_cons, hen, hmy, ih]
+    · have hmy' : m.name = y := beq_iff_eq.1 hmy
+      have hnone := find?_filterMap_none memo y rest
+        (fun k hk hky => ne_of_noRepeat hm hk (hky.trans hmy'.symm))
+      cases he : frameEntry σ memo m with
+      | none => simp only [List.filterMap_cons, he, List.find?_cons, hmy, hnone, Option.bind]
+      | some e =>
+        have hen : e.name = m.name := frameEntry_name he
+        simp only [List.filterMap_cons, he, List.find?_cons, hen, hmy, Option.bind]
+
+theorem frame_lookup {st : State σ} (memo : List (String × Option Held)) (entry now : Store)
+    (history : σ.History) (hnr : noRepeat (st.nodes.map (·.name)) = true) (y : String) :
+    (frameOf σ st memo entry now history).lookup y = (st.node? y).bind (frameEntry σ memo) :=
+  find?_filterMap_name memo st.nodes hnr y
+
+theorem has_of_isVal {st : State σ} {x : String} (h : st.isVal x = true) : st.has x = true := by
+  unfold State.isVal at h
+  unfold State.has
+  cases hn : st.node? x with
+  | none => rw [hn] at h; simp at h
+  | some n => rfl
+
+theorem node_of_has {st : State σ} {x : String} (h : st.has x = true) : ∃ n ∈ st.nodes, n.name = x := by
+  unfold State.has State.node? at h
+  cases hf : st.nodes.find? (·.name == x) with
+  | none => rw [hf] at h; simp at h
+  | some n => exact ⟨n, List.mem_of_find?_eq_some hf, by simpa using List.find?_some hf⟩
+
+theorem node?_none_of_has {st : State σ} {x : String} (h : st.has x = false) : st.node? x = none := by
+  unfold State.has at h
+  cases hn : st.node? x with
+  | none => rfl
+  | some n => rw [hn] at h; simp at h
+
+/-- The frames of two well-formed states' values, the first's nodes nodes of
+the second, agree at a name that is a node of the first or of neither. -/
+theorem lookup_sub (v : SValuation) {st st' : State σ} (hw : st.WellFormed = true)
+    (hw' : st'.WellFormed = true) (hsub : ∀ n ∈ st.nodes, n ∈ st'.nodes) (entry now : Store)
+    (history : σ.History) (y : String) (hy : st.has y = true ∨ st'.has y = false) :
+    (frameOf σ st (evalAll σ v st) entry now history).lookup y =
+      (frameOf σ st' (evalAll σ v st') entry now history).lookup y := by
+  obtain ⟨hnr, _, _, _⟩ := wf_parts hw
+  obtain ⟨hnr', _, _, _⟩ := wf_parts hw'
+  rw [frame_lookup _ _ _ _ hnr, frame_lookup _ _ _ _ hnr']
+  rcases hy with hy | hy
+  · obtain ⟨n, hn, hne⟩ := node_of_has hy
+    rw [← hne, node?_of_mem hnr hn, node?_of_mem hnr' (hsub n hn)]
+    exact (frameEntry_eq n (content_sub v hw hw' hsub n hn).symm)
+  · have hy0 : st.has y = false := by
+      cases hh : st.has y
+      · rfl
+      · obtain ⟨n, hn, hne⟩ := node_of_has hh
+        have h' : st'.has y = true := by
+          unfold State.has
+          rw [← hne, node?_of_mem hnr' (hsub n hn)]
+          all_goals rfl
+        rw [h'] at hy
+        cases hy
+    rw [node?_none_of_has hy0, node?_none_of_has hy]
+
+/-- A name a fact of a well-formed state reads is a node of it, or a named
+const no node of a well-formed state has. -/
+theorem fact_name_cases {st st' : State σ} (hw' : st'.WellFormed = true) {s : Stated}
+    (hrv : st.readsValues s = true) : ∀ y ∈ s.names, st.has y = true ∨ st'.has y = false := by
+  intro y hy
+  have h := List.all_eq_true.1 hrv y hy
+  simp only [Bool.or_eq_true, Bool.and_eq_true] at h
+  rcases h with h | ⟨hc, _⟩
+  · exact Or.inl (has_of_isVal h)
+  · refine Or.inr ?_
+    cases hh : st'.has y
+    · rfl
+    · obtain ⟨n, hn, hne⟩ := node_of_has hh
+      have hnone := (wf_parts hw').2.2.1 n hn
+      rw [hne] at hnone
+      rw [Option.isNone_iff_eq_none.1 hnone] at hc
+      simp at hc
+
+/-- A fact of a well-formed state means the same in the frame of its values
+and in that of a larger well-formed state's values. -/
+theorem holds_sub (v : SValuation) {st st' : State σ} (hw : st.WellFormed = true)
+    (hw' : st'.WellFormed = true) (hsub : ∀ n ∈ st.nodes, n ∈ st'.nodes) (entry now : Store)
+    (history : σ.History) (s : Stated) (hrv : st.readsValues s = true) (hsc : s.scoped = true) :
+    Holds σ.toRelSetting (frameOf σ st (evalAll σ v st) entry now history) s ↔
+      Holds σ.toRelSetting (frameOf σ st' (evalAll σ v st') entry now history) s := by
+  have hn : ∀ y ∈ s.names, (frameOf σ st (evalAll σ v st) entry now history).lookup y =
+      ({ frameOf σ st (evalAll σ v st) entry now history with
+          roots := (frameOf σ st' (evalAll σ v st') entry now history).roots } :
+        RelFrame σ.toRelSetting).lookup y :=
+    fun y hy => lookup_sub v hw hw' hsub entry now history y (fact_name_cases hw' hrv y hy)
+  exact holds_roots (frameOf σ st (evalAll σ v st) entry now history)
+    (frameOf σ st' (evalAll σ v st') entry now history).roots s (statedAgree_of_names _ _ s hsc hn)
+
+/-! ## Extending a state -/
+
+theorem extendsWhere_refl (P : SValuation → Prop) (st : State σ) : State.ExtendsWhere P st st :=
+  ⟨fun _ h => h, fun f hf => ⟨f, hf, rfl, fun _ _ h => h⟩, fun e he => ⟨e, he, rfl, fun _ _ h => h⟩⟩
+
+theorem extendsWhere_trans {P : SValuation → Prop} {a b c : State σ} (h1 : State.ExtendsWhere P a b)
+    (h2 : State.ExtendsWhere P b c) : State.ExtendsWhere P a c := by
+  refine ⟨fun n hn => h2.1 n (h1.1 n hn), fun f hf => ?_, fun e he => ?_⟩
+  · obtain ⟨f1, hf1, hs1, hc1⟩ := h1.2.1 f hf
+    obtain ⟨f2, hf2, hs2, hc2⟩ := h2.2.1 f1 hf1
+    exact ⟨f2, hf2, hs2.trans hs1, fun v hv hc => hc2 v hv (hc1 v hv hc)⟩
+  · obtain ⟨e1, he1, hs1, hc1⟩ := h1.2.2 e he
+    obtain ⟨e2, he2, hs2, hc2⟩ := h2.2.2 e1 he1
+    exact ⟨e2, he2, hs2.trans hs1, fun v hv hc => hc2 v hv (hc1 v hv hc)⟩
+
+theorem extends_refl (st : State σ) : st.Extends st :=
+  ⟨extendsWhere_refl _ st, by intro a ha; exact ha⟩
+
+theorem extends_trans {a b c : State σ} (h1 : a.Extends b) (h2 : b.Extends c) : a.Extends c :=
+  ⟨extendsWhere_trans h1.1 h2.1, by intro x hx; exact h2.2 (h1.2 hx)⟩
+
+/-- Under `State.ExtendsWhere`, the facts of the larger well-formed state hold
+where those of the smaller do, for a valuation it is about. -/
+theorem factsHold_of_extends {P : SValuation → Prop} {st st' : State σ} (hw : st.WellFormed = true)
+    (hw' : st'.WellFormed = true) (hx : State.ExtendsWhere P st st') {v : SValuation} (hP : P v)
+    {entry now : Store} {history : σ.History} (h : FactsHold σ st' v entry now history) :
+    FactsHold σ st v entry now history := by
+  intro fact hf hc
+  obtain ⟨f', hf', hst, hcond⟩ := hx.2.1 fact hf
+  have h' := h f' hf' (hcond v hP hc)
+  rw [hst] at h'
+  have hfs := (wf_parts hw).2.2.2 fact hf
+  exact (holds_sub v hw hw' hx.1 entry now history fact.stated hfs.1 hfs.2).2 h'
+
+/-- A valuation that chooses among a larger state's joins chooses among those
+of a state it extends. -/
+theorem choosesIn_of_extends {P : SValuation → Prop} {st st' : State σ} (hx : State.ExtendsWhere P st st')
+    {v : SValuation} (hP : P v) (h : v.choosesIn st') : v.choosesIn st := by
+  intro e he hc
+  obtain ⟨e', he', heq, hcond⟩ := hx.2.2 e he
+  obtain ⟨i, hi, ht⟩ := h e' he' (hcond v hP hc)
+  refine ⟨i, ?_, ?_⟩
+  · rw [← heq]
+    exact hi
+  · rw [← heq]
+    exact ht
+
+/-- A contradictory state stays contradictory in every well-formed state that
+extends it. -/
+theorem contradictory_of_extends {st st' : State σ} (hw : st.WellFormed = true) (hw' : st'.WellFormed = true)
+    (hx : st.Extends st') (h : Contradictory σ st) : Contradictory σ st' := by
+  intro v entry now history hch hfacts
+  exact h v entry now history (choosesIn_of_extends hx.1 trivial hch)
+    (factsHold_of_extends hw hw' hx.1 trivial hfacts)
+
+/-! ## A join's choice a state does not name -/
+
+/-- A valuation with the input a join took changed. -/
+def retookV (v : SValuation) (j : String) (k : Option Nat) : SValuation :=
+  { v with took := fun x => if x == j then k else v.took x }
+
+theorem took_retook (v : SValuation) {j x : String} (k : Option Nat) (h : (x == j) = false) :
+    (retookV v j k).took x = v.took x := by
+  simp [retookV, h]
+
+theorem holds_retook (v : SValuation) (j : String) (k : Option Nat) (c : Cond)
+    (hc : condNamesJoin c j = false) : (retookV v j k).holds c = v.holds c := by
+  unfold SValuation.holds
+  apply listAll_congr c
+  intro t ht
+  have htj : (t.join == j) = false := by
+    have h' := List.any_eq_false.1 hc t ht
+    simpa using h'
+  simp only [took_retook v k htj]
+
+/-- A node that does not name a join has one content under two valuations
+that differ only in what that join took. -/
+theorem evalNode_retook (v : SValuation) (j : String) (k : Option Nat) (memo : List (String × Option Held))
+    (tyOf : String → Option σ.Ty) (n : SNode σ) (hn : n.namesJoin j = false) :
+    evalNode σ (retookV v j k) memo tyOf n = evalNode σ v memo tyOf n := by
+  obtain ⟨nm, kind, ty⟩ := n
+  cases kind with
+  | val sv =>
+    cases sv with
+    | ref ts =>
+      have hf : ts.find? (fun t => (retookV v j k).holds t.cond) = ts.find? (fun t => v.holds t.cond) := by
+        apply listFind?_congr ts
+        intro t ht
+        apply holds_retook
+        have h' := List.any_eq_false.1 hn t ht
+        simpa using h'
+      simp only [evalNode, hf] <;> rfl
+    | _ => rfl
+  | ver vr =>
+    cases vr with
+    | cond c chosen other =>
+      have hc : (retookV v j k).holds c = v.holds c := holds_retook v j k c hn
+      simp only [evalNode, hc]
+    | joined j' ins =>
+      have hj : (retookV v j k).took j' = v.took j' := took_retook v k hn
+      simp only [evalNode, hj]
+    | _ => rfl
+
+theorem foldMemo_retook (v : SValuation) (j : String) (k : Option Nat) (tyOf : String → Option σ.Ty) :
+    ∀ (ns : List (SNode σ)), (∀ n ∈ ns, n.namesJoin j = false) →
+      foldMemo σ (retookV v j k) tyOf ns = foldMemo σ v tyOf ns
+  | [], _ => rfl
+  | n :: ns, h => by
+    have ih := foldMemo_retook v j k tyOf ns (fun m hm => h m (List.mem_cons_of_mem _ hm))
+    rw [foldMemo_cons, foldMemo_cons, ih, evalNode_retook v j k _ tyOf n (h n List.mem_cons_self)]
+
+/-- The parts of a state's not naming a join. -/
+theorem namesJoin_parts {st : State σ} {j : String} (h : st.namesJoin j = false) :
+    (∀ e ∈ st.joins, (e.2.1 == j) = false ∧ condNamesJoin e.1 j = false) ∧
+      (∀ f ∈ st.facts, condNamesJoin f.cond j = false) ∧ (∀ n ∈ st.nodes, n.namesJoin j = false) := by
+  simp only [State.namesJoin, Bool.or_eq_false_iff, List.any_eq_false, Bool.not_eq_true] at h
+  exact ⟨h.1.1, h.1.2, h.2⟩
+
+/-- A state that does not name a join covers an arrival under a valuation
+exactly where it covers an arrival that differs from it only in what that
+join took, under the valuation with that choice. -/
+theorem coversUnder_retook {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} (j : String)
+    (hj : st.namesJoin j = false) (hs : a'.store = a.store) (he : a'.entry = a.entry)
+    (hh : a'.history = a.history) (hp : a'.place = a.place) (ht : ∀ x, x ≠ j → a'.took x = a.took x)
+    (h : CoversUnder σ st a v) : CoversUnder σ st a' (retookV v j (a'.took j)) := by
+  obtain ⟨hjn, hfn, hnn⟩ := namesJoin_parts hj
+  obtain ⟨htook, hplace, hch, hroots, hfacts⟩ := h
+  have hev : evalAll σ (retookV v j (a'.took j)) st = evalAll σ v st :=
+    foldMemo_retook v j (a'.took j) st.tyOf st.nodes hnn
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  · funext x
+    show (if x == j then a'.took j else v.took x) = a'.took x
+    cases hx : x == j
+    · rw [if_neg Bool.false_ne_true, htook, ht x (by simpa using hx)]
+    · rw [if_pos rfl, beq_iff_eq.1 hx]
+  · show v.place = a'.place
+    rw [hplace, hp]
+  · intro e hem hc
+    rw [holds_retook v j _ e.1 (hjn e hem).2] at hc
+    obtain ⟨i, hi, hti⟩ := hch e hem hc
+    exact ⟨i, hi, by rw [took_retook v _ (hjn e hem).1]; exact hti⟩
+  · intro r hr
+    obtain ⟨p, hpa, hst, hty, hen⟩ := hroots r hr
+    refine ⟨p, by rw [hp]; exact hpa, ?_, ?_, ?_⟩
+    · rw [hs, hev]
+      exact hst
+    · rw [hs]
+      exact hty
+    · intro hh'
+      rw [he, hev]
+      exact hen hh'
+  · rw [he, hs, hh]
+    intro fact hf hc
+    rw [holds_retook v j _ fact.cond (hfn fact hf)] at hc
+    rw [hev]
+    exact hfacts fact hf hc
+
+/-- A state that does not name a join covers an arrival exactly where it
+covers an arrival that differs from it only in what that join took. -/
+theorem covers_retook {st : State σ} {a a' : ArrivalAt σ} (j : String) (hj : st.namesJoin j = false)
+    (hs : a'.store = a.store) (he : a'.entry = a.entry) (hh : a'.history = a.history)
+    (hp : a'.place = a.place) (ht : ∀ x, x ≠ j → a'.took x = a.took x) :
+    Covers σ st a ↔ Covers σ st a' :=
+  ⟨fun ⟨_, hv⟩ => ⟨_, coversUnder_retook j hj hs he hh hp ht hv⟩,
+   fun ⟨_, hv⟩ => ⟨_, coversUnder_retook j hj hs.symm he.symm hh.symm hp.symm
+     (fun x hx => (ht x hx).symm) hv⟩⟩
+
 /-! ## The small transfers -/
 
 theorem setRoot_nodes (st : State σ) (r ver : String) : (st.setRoot r ver).nodes = st.nodes := rfl
@@ -177,6 +1404,12 @@ theorem setRoot_nodes (st : State σ) (r ver : String) : (st.setRoot r ver).node
 theorem setRoot_facts (st : State σ) (r ver : String) : (st.setRoot r ver).facts = st.facts := rfl
 
 theorem setRoot_joins (st : State σ) (r ver : String) : (st.setRoot r ver).joins = st.joins := rfl
+
+theorem setRoot_node? (st : State σ) (r ver x : String) : (st.setRoot r ver).node? x = st.node? x := rfl
+
+theorem setRoot_tyOf (st : State σ) (r ver x : String) : (st.setRoot r ver).tyOf x = st.tyOf x := rfl
+
+theorem setRoot_canon (st : State σ) (r ver x : String) : (st.setRoot r ver).canon x = st.canon x := rfl
 
 theorem setRoot_rootVer_self (st : State σ) (r ver : String) : (st.setRoot r ver).rootVer r = some ver := by
   show (((r, ver) :: st.roots.filter (·.1 != r)).lookup r) = some ver
@@ -216,10 +1449,35 @@ theorem addFact_roots (st : State σ) (id : String) (c : Cond) (s : Stated) (src
   unfold State.addFact
   split <;> rfl
 
+theorem addFact_aliases (st : State σ) (id : String) (c : Cond) (s : Stated) (src : FactSource) :
+    (st.addFact id c s src).aliases = st.aliases := by
+  unfold State.addFact
+  split <;> rfl
+
 theorem addFact_joins (st : State σ) (id : String) (c : Cond) (s : Stated) (src : FactSource) :
     (st.addFact id c s src).joins = st.joins := by
   unfold State.addFact
   split <;> rfl
+
+theorem addFact_node? (st : State σ) (id : String) (c : Cond) (s : Stated) (src : FactSource) (x : String) :
+    (st.addFact id c s src).node? x = st.node? x := by
+  unfold State.node?
+  rw [addFact_nodes]
+
+theorem addFact_tyOf (st : State σ) (id : String) (c : Cond) (s : Stated) (src : FactSource) (x : String) :
+    (st.addFact id c s src).tyOf x = st.tyOf x := by
+  unfold State.tyOf
+  rw [addFact_node?]
+
+theorem addFact_rootVer (st : State σ) (id : String) (c : Cond) (s : Stated) (src : FactSource) (r : String) :
+    (st.addFact id c s src).rootVer r = st.rootVer r := by
+  unfold State.rootVer
+  rw [addFact_roots]
+
+theorem addFact_canon (st : State σ) (id : String) (c : Cond) (s : Stated) (src : FactSource) (x : String) :
+    (st.addFact id c s src).canon x = st.canon x := by
+  unfold State.canon
+  rw [addFact_aliases]
 
 /-- A fact is kept by adding another. -/
 theorem addFact_keeps (st : State σ) (id : String) (c : Cond) (s : Stated) (src : FactSource) :
@@ -229,6 +1487,12 @@ theorem addFact_keeps (st : State σ) (id : String) (c : Cond) (s : Stated) (src
   split
   · exact hf
   · exact List.mem_append_left _ hf
+
+/-- A fact of a name the state has none of is added. -/
+theorem addFact_facts_new (st : State σ) (id : String) (c : Cond) (s : Stated) (src : FactSource)
+    (h : st.facts.any (·.id == id) = false) :
+    (st.addFact id c s src).facts = st.facts ++ [{ id, cond := c, stated := s, source := src }] := by
+  simp [State.addFact, h]
 
 theorem addNode_of_has (st : State σ) (name : String) (k : NodeKind) (ty : σ.Ty) (h : st.has name = true) :
     st.addNode name k ty = st := by
@@ -256,10 +1520,121 @@ theorem addNode_roots (st : State σ) (name : String) (k : NodeKind) (ty : σ.Ty
   unfold State.addNode
   split <;> rfl
 
-theorem addNode_canon (st : State σ) (name : String) (k : NodeKind) (ty : σ.Ty) (x : String) :
-    (st.addNode name k ty).canon x = st.canon x := by
+theorem addNode_aliases (st : State σ) (name : String) (k : NodeKind) (ty : σ.Ty) :
+    (st.addNode name k ty).aliases = st.aliases := by
   unfold State.addNode
   split <;> rfl
+
+theorem addNode_joins (st : State σ) (name : String) (k : NodeKind) (ty : σ.Ty) :
+    (st.addNode name k ty).joins = st.joins := by
+  unfold State.addNode
+  split <;> rfl
+
+theorem addNode_canon (st : State σ) (name : String) (k : NodeKind) (ty : σ.Ty) (x : String) :
+    (st.addNode name k ty).canon x = st.canon x := by
+  unfold State.canon
+  rw [addNode_aliases]
+
+theorem addNode_rootVer (st : State σ) (name : String) (k : NodeKind) (ty : σ.Ty) (r : String) :
+    (st.addNode name k ty).rootVer r = st.rootVer r := by
+  unfold State.rootVer
+  rw [addNode_roots]
+
+theorem addNode_node?_ne (st : State σ) (name : String) (k : NodeKind) (ty : σ.Ty) {x : String}
+    (hx : x ≠ name) : (st.addNode name k ty).node? x = st.node? x := by
+  unfold State.addNode
+  split
+  · rfl
+  · have hb : (name == x) = false := by simpa using hx.symm
+    unfold State.node?
+    simp only [List.find?_cons, hb]
+
+theorem addNode_node?_self (st : State σ) (name : String) (k : NodeKind) (ty : σ.Ty) (h : st.has name = false) :
+    (st.addNode name k ty).node? name = some { name, kind := k, ty } := by
+  unfold State.node?
+  rw [addNode_nodes st name k ty h]
+  simp [List.find?_cons]
+
+theorem addNode_tyOf_ne (st : State σ) (name : String) (k : NodeKind) (ty : σ.Ty) {x : String}
+    (hx : x ≠ name) : (st.addNode name k ty).tyOf x = st.tyOf x := by
+  unfold State.tyOf
+  rw [addNode_node?_ne st name k ty hx]
+
+/-- A fold that keeps a part of a state keeps it. -/
+theorem foldl_preserves {α β : Type} (P : State σ → β) {g : State σ → α → State σ}
+    (hg : ∀ st a, P (g st a) = P st) : ∀ (l : List α) (st : State σ), P (l.foldl g st) = P st
+  | [], _ => rfl
+  | a :: l, st => by rw [List.foldl_cons, foldl_preserves P hg l (g st a), hg]
+
+/-- A fold of `addFact` keeps each fact. -/
+theorem foldl_addFact_keeps {α : Type} {g : State σ → α → State σ}
+    (hg : ∀ st a, ∀ f ∈ st.facts, f ∈ (g st a).facts) :
+    ∀ (l : List α) (st : State σ), ∀ f ∈ st.facts, f ∈ (l.foldl g st).facts
+  | [], _, _, hf => hf
+  | a :: l, st, f, hf => by
+    rw [List.foldl_cons]
+    exact foldl_addFact_keeps hg l (g st a) f (hg st a f hf)
+
+theorem addValue_roots (st : State σ) (name : String) (v : SVal) (ty : σ.Ty) :
+    (st.addValue name v ty).roots = st.roots := by
+  simp only [State.addValue]
+  split
+  · rfl
+  · rw [foldl_preserves State.roots, addNode_roots]
+    intro st' a
+    obtain ⟨s, i⟩ := a
+    exact addFact_roots _ _ _ _ _
+
+theorem addValue_aliases (st : State σ) (name : String) (v : SVal) (ty : σ.Ty) :
+    (st.addValue name v ty).aliases = st.aliases := by
+  simp only [State.addValue]
+  split
+  · rfl
+  · rw [foldl_preserves State.aliases, addNode_aliases]
+    intro st' a
+    obtain ⟨s, i⟩ := a
+    exact addFact_aliases _ _ _ _ _
+
+theorem addValue_nodes (st : State σ) (name : String) (v : SVal) (ty : σ.Ty) :
+    (st.addValue name v ty).nodes = (st.addNode name (.val v) ty).nodes := by
+  simp only [State.addValue]
+  split
+  · rename_i h
+    rw [addNode_of_has st name _ ty h]
+  · rw [foldl_preserves State.nodes]
+    intro st' a
+    obtain ⟨s, i⟩ := a
+    exact addFact_nodes _ _ _ _ _
+
+theorem addValue_canon (st : State σ) (name : String) (v : SVal) (ty : σ.Ty) (x : String) :
+    (st.addValue name v ty).canon x = st.canon x := by
+  unfold State.canon
+  rw [addValue_aliases]
+
+theorem addValue_rootVer (st : State σ) (name : String) (v : SVal) (ty : σ.Ty) (r : String) :
+    (st.addValue name v ty).rootVer r = st.rootVer r := by
+  unfold State.rootVer
+  rw [addValue_roots]
+
+theorem addValue_node?_ne (st : State σ) (name : String) (v : SVal) (ty : σ.Ty) {x : String}
+    (hx : x ≠ name) : (st.addValue name v ty).node? x = st.node? x := by
+  unfold State.node?
+  rw [addValue_nodes]
+  exact addNode_node?_ne st name _ ty hx
+
+theorem addValue_keeps (st : State σ) (name : String) (v : SVal) (ty : σ.Ty) :
+    (∀ n ∈ st.nodes, n ∈ (st.addValue name v ty).nodes) ∧
+      ∀ f ∈ st.facts, f ∈ (st.addValue name v ty).facts := by
+  refine ⟨fun n hn => by rw [addValue_nodes]; exact addNode_keeps st name _ ty n hn, fun f hf => ?_⟩
+  simp only [State.addValue]
+  split
+  · exact hf
+  · apply foldl_addFact_keeps
+    · intro st' a
+      obtain ⟨s, i⟩ := a
+      exact addFact_keeps _ _ _ _ _
+    · rw [addNode_facts]
+      exact hf
 
 theorem alias_nodes (st : State σ) (name x : String) : (st.alias name x).nodes = st.nodes := by
   unfold State.alias
@@ -268,6 +1643,30 @@ theorem alias_nodes (st : State σ) (name x : String) : (st.alias name x).nodes 
 theorem alias_facts (st : State σ) (name x : String) : (st.alias name x).facts = st.facts := by
   unfold State.alias
   split <;> rfl
+
+theorem alias_roots (st : State σ) (name x : String) : (st.alias name x).roots = st.roots := by
+  unfold State.alias
+  split <;> rfl
+
+theorem alias_node? (st : State σ) (name x y : String) : (st.alias name x).node? y = st.node? y := by
+  unfold State.node?
+  rw [alias_nodes]
+
+theorem alias_tyOf (st : State σ) (name x y : String) : (st.alias name x).tyOf y = st.tyOf y := by
+  unfold State.tyOf
+  rw [alias_node?]
+
+theorem alias_rootVer (st : State σ) (name x r : String) : (st.alias name x).rootVer r = st.rootVer r := by
+  unfold State.rootVer
+  rw [alias_roots]
+
+theorem alias_canon_ne (st : State σ) (name x : String) {y : String} (hy : y ≠ name) :
+    (st.alias name x).canon y = st.canon y := by
+  unfold State.alias
+  split
+  · rfl
+  · have hb : (y == name) = false := by simpa using hy
+    simp only [State.canon, List.lookup_cons, hb]
 
 /-! ## The two statements proved before the pieces -/
 
