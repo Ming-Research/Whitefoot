@@ -113,6 +113,9 @@ at e2c0ddea3, which added `RelProofs.lean` and `RelReads.lean` and restored the 
 where the engine's records of that job before the change hold 192 runs from 84 s to 207 s. The paired runs from nothing show
 that the cold row of `proof-build` (115 s) is too low for some hosted machines: 119.46 to 127.84 s on epyc-7763 in the 8
 jobs that ran to the end, 116.78 s at most on epyc-9v74 and 115.13 s on the Platinum 8370C, against 115 s; whether to raise it is the owner's decision.
+The owner raised it on 2026-12-08 to 155 s on epyc-9v45 and 170 s on the other Linux classes, from paired readings of
+part L2's shared change built from nothing (`research/investigations/spec-redesign/LEAN-L2.md`, "The route for
+GRAM-1's analysis").
 
 ## The budget of `proof-build-cached`
 
@@ -134,3 +137,8 @@ has no column and has no value.
 These are runs of a temporary workflow, not of main, and each class is short of the 20 runs of the rule by 14, 14, 18, 20
 and 11 (in the table's order); the cells are kept until a class has 20 recorded runs. The computation is
 `budget_for` of `.github/recompute-time-budgets.py` over the cached seconds in hundredths.
+
+The owner raised the epyc-9v74 and epyc-9v45 cells to 70 s each on 2026-12-08: part L2's change to the syntax model's
+shared files, built over a build of main, took 59.3 to 59.6 s and 49.6 to 54.6 s on those classes, 65.7 and 65.0 s by
+the rule (`research/investigations/spec-redesign/LEAN-L2.md`, "The route for GRAM-1's analysis"). The other three cells
+are unchanged.

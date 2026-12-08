@@ -345,13 +345,14 @@ takes 24.5 s. It trusts two helper fields of each set that a proved check
 must derive or compare, and it looks a table up by walking a list, so the
 time of the check that is proved is the certificate piece's to measure.
 
-The build of the proofs has a budget of 115 s from nothing and of 35 to 75 s
-by CPU model with main's cache restored (`.github/time-budgets.txt`). A run
-with the cache builds only the modules that changed, so the 24.5 s are paid
-by a build from nothing and by a change to the grammar's model or to the
-certificate; from nothing, three hosted CPU models already took 115 to 128 s
-(`research/investigations/test-economy/proof-build-cache.md`). The raise is
-the owner's, brought with the certificate piece's own times.
+The build of the proofs has a budget of 155 to 170 s from nothing and of 70
+to 75 s by CPU model with main's cache restored (`.github/time-budgets.txt`),
+as the owner raised them on 2026-12-08 for item 504's shared change (below).
+A run with the cache builds only the modules that changed, so the 24.5 s are
+paid by a build from nothing and by a change to the grammar's model or to
+the certificate. What the certificate's own check adds is the certificate
+piece's to measure, and, where a budget is then short, to bring to the owner
+with those times.
 
 A change to the shared files below the statements rebuilds most of the
 library with the cache restored. Item 504's change edits `Literals.lean`,
@@ -377,16 +378,47 @@ the table). Main alone takes 102 to 131 s, so the 115 s of a build from
 nothing is already short on the EPYC 9V74, and the branch is over it on
 every model timed. Over main's build the branch rebuilds 161 modules and
 object files, in 49.6 to 54.6 s on the EPYC 9V45 and 59.3 to 59.6 s on the
-EPYC 9V74, over those classes' 35 and 45 s; on the Xeon 6975P-C the same
-change, timed in the stage itself with main's kept directory, took 49.9,
-50.5 and 53.6 s of its 75 s (runs 48023713675, 48023725017 and 48023719622,
-the branch at b6298f01c). The cause is the change, and a later piece that
-edits a shared file pays the same; raising the budgets is the owner's
-decision. Two earlier builds from nothing in the stage, on different models,
-say nothing of what the change adds: main at ef43320e4 took 123.3 s on an
-EPYC 9V74 (run 48021003167), and the branch at 7dd2a9fc7 167.1 s on a Xeon
-Platinum 8370C (run 48021009961), a model with no column of its own, held to
-the row's largest budget, 115 s.
+EPYC 9V74, over the 35 and 45 s those classes had that day; on the Xeon
+6975P-C the same change, timed in the stage itself with main's kept
+directory, took 49.9, 50.5 and 53.6 s of its 75 s (runs 48023713675,
+48023725017 and 48023719622, the branch at b6298f01c). The cause is the
+change, and a later piece that edits a shared file pays the same. Two
+earlier builds from nothing in the stage, on different models, say nothing
+of what the change adds: main at ef43320e4 took 123.3 s on an EPYC 9V74 (run
+48021003167), and the branch at 7dd2a9fc7 167.1 s on a Xeon Platinum 8370C
+(run 48021009961), a model with no column of its own, held to the row's
+largest budget, 115 s.
+
+The owner raised both rows from these readings by the budget rule on
+2026-12-08. `proof-build-cached` is 70 s on the EPYC 9V74 and the EPYC 9V45
+and stays 75 s on the EPYC 7763, the Xeon 8573C and the Xeon 6975P-C.
+`proof-build` is 155 s on the EPYC 9V45 and 170 s on the other four: the
+rule gives 170 s on the EPYC 9V74, the EPYC 7763 and the Xeon 8573C have no
+reading and take the row's largest, and the Xeon 6975P-C, whose own readings
+give 145 s, is an owner-added column and takes the larger of that and the
+row's largest. Each class is far short of the rule's 20 runs, and the
+readings are of main's content at e27f3c7bb, which has grown since.
+
+Time by module. No log gives a module's time in a build from nothing, so
+that the 12.3 to 19.0 s are the build of what the work adds (19 modules,
+199 lines of `SyntaxStatements.lean`, and the five executables' links over
+19 more modules) is a guess. Over main's kept directory, the three runs on
+the Xeon 6975P-C above print each module built in 4 s or more:
+`Whitefoot.OpStatements` of part L5, rebuilt because it imports
+`Literals.lean`, 8.6 to 9.6 s; of the 19 modules the work adds only
+`Fixtures/SyntaxStatementChecks`, 4.0 to 4.9 s; and once each
+`Whitefoot.Render` (4.1 s) and the object file of `Fixtures.Lowering`
+(4.0 s). Their builds have 254 lines of a module or object file built, the
+restored directory being main's last kept one, and the times of those of a
+second or more sum to 128.8, 128.7 and 143.2 s in that order. An earlier run of the
+branch at f989c96b1 (run 48022456621), whose log's end shows modules of 2 s
+or more but neither the stage's label nor the CPU, gives among the added
+modules `SyntaxProof/Embedded` 3.5 s and its object file 5.5 s,
+`SyntaxProof/Shared` 2.0 s and the fixture 8.4 s. A module's own seconds
+in a parallel build are not what it adds to the build's wall time; the
+largest added module, the fixture, is under half of what the work adds on
+the Xeon 6975P-C (15.6 s from nothing, about 50 s over main's build) in the
+three runs that name that model, so no guard's sample was cut.
 
 ### Statements and definitions the probes found wrong
 
