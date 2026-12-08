@@ -125,6 +125,10 @@ table names the block whose merge makes the draft compiler reach the line.
 | C4 | `new-case` | none | `state3-pos-a-write-under-another-outer-subscript-keeps-the-fact`<br>`state3-pos-a-swap-of-two-boxed-windows-carries-the-length-bound`<br>`call6-pos-a-returned-call-is-the-callee-s-value`<br>`msr3-pos-a-rebound-parameter-keeps-its-entry-value`<br>`state3-pos-a-result-held-in-a-field-keeps-its-routed-fact`<br>`state3-pos-a-result-held-in-an-element-keeps-its-routed-fact` |
 | C3, C4 | `new-case` | none | `ent5-pos-header-frozen-flat-certificate-deleted`<br>`ent5-pos-header-frozen-nested-certificate-deleted`<br>`ent5-pos-header-frozen-nested-release-certificate-deleted`<br>`ent5-pos-header-real-boundary-certificate-deleted`<br>`msr4-pos-shift-quotient-digit-stored-as-byte-certificate-deleted` |
 
+A row whose block names C4 is reached once item #796 answers the fact sources (C4, #471) by the one derivation
+(C3, #470): both blocks are on main without that, and the draft compiler reaches none of these lines, so #796 moves
+the rows of `C4` and of `C3, C4` into the ledger.
+
 What each block gives: C4 states that a value keeps its facts when it moves ([STATE-3], [STATE-4]) and the
 state's fact sources ([STATE-2], [STATE-5], [STATE-6]); C3 is the one derivation ([DER-1]); C5 is the relation
 language ([REL-2], [REL-4], [REL-6]), which also moves the eight existing rejections whose rule changes to REL-6
@@ -216,7 +220,8 @@ about these programs, and its three `inv1-*` and `range1-*` cases would be judge
 
 The conclusion's section 6 lists seven forms that go from reject to accept because a value no longer loses its facts
 when it moves. Each has cases that pin it; a control is a case that stays rejected because its program uses the fact
-after a write to a place that overlaps its support, or reads a value that has no fact.
+after a write to a place that overlaps its support, or reads a value that has no fact. A line marked (ready, C4) is a
+ready line of a `C4` row of section 4, which #796 moves into the ledger.
 
 | Example | Accept side | Control that stays rejected |
 | --- | --- | --- |
@@ -534,7 +539,7 @@ mechanism sentence of their `why`.
 ## 9. What this record does not settle
 
 - Whether C3 and C4 accept the 21 reject-to-accept existing cases and the 6 new accept cases of the transfer
-  examples (section 4): they are readings of the draft text until those blocks merge.
+  examples (section 4): they are readings of the draft text until #796 answers C4's sources by C3's derivation.
 - Which `if` tests of the accept cases [OP-5] rejects under the new derivation (section 3).
 - Whether `ent1-neg-generic-transitive-callee-postconditions` is reported at the subscript or at `relay`'s return: both
   are semantic-stage rejections, and [DIAG-4] orders them; its target is [REL-6].

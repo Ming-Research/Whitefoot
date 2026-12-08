@@ -11,7 +11,7 @@ use std::collections::HashMap;
 
 use super::super::derive::Outcome;
 use super::super::derive::instances::Ceiling;
-use super::derivation::{Derivation, TypeRanges, type_interval};
+use super::derivation::{Derivation, Judged, TypeRanges, type_interval};
 use super::obligations::{RecordKind, path_text};
 use super::operations::{
     Family, INTEGER_OPERATIONS, IntegerStep, Mode, conjunction, domain_atom, float_constant_converts, integer_facts,
@@ -82,10 +82,14 @@ fn with_sources_of(
     run(form, &mut state, &sources);
 }
 
-/// A derivation whose intervals, outcomes and contradictions a test
-/// writes, keeping each goal it judged.
+/// A residual a test writes for a goal, or `None` for the whole goal.
+type Residual = Box<dyn FnMut(&Goal) -> Option<Vec<Relation<ValueId>>>>;
+
+/// A derivation whose intervals, outcomes, residuals and contradictions a
+/// test writes, keeping each goal it judged.
 struct Scripted {
     outcome: Box<dyn FnMut(&Goal) -> Outcome>,
+    residual: Residual,
     intervals: HashMap<ValueId, (i128, i128)>,
     contradictory: bool,
     judged: Vec<(Point, Goal)>,
@@ -95,6 +99,7 @@ impl Scripted {
     fn all(outcome: Outcome) -> Self {
         Self {
             outcome: Box::new(move |_: &Goal| outcome.clone()),
+            residual: Box::new(|_: &Goal| None),
             intervals: HashMap::new(),
             contradictory: false,
             judged: Vec::new(),
@@ -121,9 +126,13 @@ impl Derivation for Scripted {
         _: &mut State<'_>,
         point: Point,
         goal: &Goal,
-    ) -> Result<Outcome, crate::semantic::kernel::state::StateFailure> {
+    ) -> Result<Judged, crate::semantic::kernel::state::StateFailure> {
         self.judged.push((point, goal.clone()));
-        Ok((self.outcome)(goal))
+        let mut judged = Judged::whole((self.outcome)(goal), goal);
+        if let Some(residual) = (self.residual)(goal) {
+            judged.residual = residual;
+        }
+        Ok(judged)
     }
 
     fn contradictory(
@@ -168,10 +177,10 @@ impl Derivation for Reading {
         &mut self,
         state: &mut State<'_>,
         point: Point,
-        _: &Goal,
-    ) -> Result<Outcome, crate::semantic::kernel::state::StateFailure> {
+        goal: &Goal,
+    ) -> Result<Judged, crate::semantic::kernel::state::StateFailure> {
         state.facts(point)?;
-        Ok(Outcome::Proved)
+        Ok(Judged::whole(Outcome::Proved, goal))
     }
 
     fn contradictory(
@@ -1133,6 +1142,51 @@ fn a_result_lists_clauses_read_each_ordinal() {
     assert!(facts.contains(&routed), "the routed clause, on the tail: {facts:?}");
 }
 
+/// [STATE-2, REL-6] Halo's `exchange`: the requirement on `saved`'s length
+/// is a fact on the length's entry value, and the exit goal on `active`'s
+/// length names that same value, which `swap` moved there; the length fact
+/// follows the value.
+#[test]
+fn an_exchange_exit_goal_names_the_value_the_entry_fact_bounds() {
+    let items = "fn exchange(active: &Box<Slots<u64>>, saved: &Box<Slots<u64>>) -> r: unit writes(active), writes(saved) contract {\n  requires saved^.inner.len >= 256_u64;\n  ensures active^.inner.len >= 256_u64;\n} {\n  swap(first: active, second: saved);\n  return unit;\n}\n";
+    with_sources_of(items, "exchange", &mut proved(), |kept, state, sources| {
+        let swap = instructions(&kept.form)
+            .into_iter()
+            .find_map(|(at, instruction)| {
+                matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::Call { .. })).then_some(at)
+            })
+            .expect("the swap");
+        let length = [Step::Deref, Step::Measure(CheckedMeasure::Length)];
+        let saved = state
+            .value_at(swap, storage_root(kept, "saved"), &length)
+            .expect("a value")
+            .expect("saved's length holds a value");
+        let record = kept
+            .function
+            .obligations
+            .iter()
+            .position(|record| matches!(record.subject, ObligationSubject::Postcondition { .. }))
+            .expect("a postcondition record");
+        let Slot::Exits(exits) = &sources.answers[record] else {
+            panic!("exits: {:?}", sources.answers[record]);
+        };
+        let [ExitAnswer::Judged { point: exit, answer }] = exits.as_slice() else {
+            panic!("one judged exit: {exits:?}");
+        };
+        let Claim::Relation(goal) = &answer.goal.claim else {
+            panic!("a relation: {:?}", answer.goal);
+        };
+        let mut named = Vec::new();
+        crate::semantic::kernel::state::facts::relation_keys(goal, &mut named);
+        assert_eq!(named, vec![saved], "the exit goal names saved's entry length: {goal:?}");
+        let facts = state.facts(*exit).expect("facts");
+        assert!(
+            facts.contains(&Fact::Relation(goal.clone())),
+            "the entry requirement is that fact on that value: {facts:?}"
+        );
+    });
+}
+
 /// [STATE-1, OP-11] `place_back` then `take_back` hands over the placed
 /// value, and the window's length returns to what it was.
 #[test]
@@ -1328,19 +1382,24 @@ fn keys_follow_the_draft_key() {
     }
 }
 
-/// [DIAG-5] payloads spell values as written: an operation by its source
-/// text, an overwritten binding's earlier value described in words, a
-/// call's new content by the read that names it; repairs follow the
-/// disposition.
+const PAIR: &str = "fn need2(x: u64, y: u64) -> r: u64 pure contract {\n  define low = x < 10_u64;\n  define high = y < 10_u64;\n  requires band(low, high);\n} {\n  return x;\n}\n\nfn pair(a: u64, b: u64) -> r: u64 pure contract {\n  requires a < 5_u64;\n  requires b < 5_u64;\n} {\n  let z = need2(x: a, y: b);\n  return z;\n}\n";
+
+/// [DIAG-1, DIAG-5, DER-2, REL-6] payloads spell values as written: an
+/// operation by its source text, an overwritten binding's earlier value
+/// described in words, a call's new content by the read that names it, a
+/// constant as a literal of its type; the disposition is refuted, unproved
+/// or over the ceiling the derivation names, and repairs follow it; a
+/// contract's payload names its clause, its instance and its first atom not
+/// derived.
 #[test]
 fn payloads_spell_values_as_written() {
-    for (outcome, refuted) in [
-        (Outcome::Open { undecided: Vec::new() }, false),
-        (Outcome::OverCeiling(Ceiling::Atoms), false),
-        (Outcome::OverCeiling(Ceiling::Instances), false),
-        (Outcome::Refuted, true),
+    for outcome in [
+        Outcome::Open { undecided: Vec::new() },
+        Outcome::OverCeiling(Ceiling::Atoms),
+        Outcome::OverCeiling(Ceiling::Instances),
+        Outcome::Refuted,
     ] {
-        with_sources_of(SUM, "sum", &mut Scripted::all(outcome), |kept, _, sources| {
+        with_sources_of(SUM, "sum", &mut Scripted::all(outcome.clone()), |kept, _, sources| {
             let payload = answer_of(kept, sources, RecordKind::IntegerDomain)
                 .payload
                 .clone()
@@ -1349,13 +1408,23 @@ fn payloads_spell_values_as_written() {
             assert_eq!(payload.construct, "a + b");
             assert_eq!(payload.obligation, "a +defined b");
             assert_eq!(payload.clause, None, "a row's goal is no contract's clause");
-            if refuted {
-                assert_eq!(payload.disposition, Disposition::Refuted);
-                assert_eq!(payload.repairs, vec![words::change_what_reaches("a + b", "a +defined b")]);
-            } else {
-                assert_eq!(payload.disposition, Disposition::Unproved);
-                assert!(payload.repairs.contains(&words::add_requirement("a +defined b")), "{:?}", payload.repairs);
-                assert!(payload.repairs.contains(&words::add_guard("a + b", "a +defined b")), "{:?}", payload.repairs);
+            assert_eq!((payload.instance.clone(), payload.first_not_derived.clone()), (None, None), "OP-17 names neither");
+            match outcome {
+                Outcome::Refuted => {
+                    assert_eq!(payload.disposition, Disposition::Refuted);
+                    assert_eq!(payload.repairs, vec![words::change_what_reaches("a + b", "a +defined b")]);
+                }
+                Outcome::OverCeiling(ceiling) => {
+                    assert_eq!(payload.disposition, Disposition::OverCeiling(ceiling));
+                    // Every unproved route adds a fact, which keeps the
+                    // problem over the ceiling.
+                    assert_eq!(payload.repairs, Vec::<String>::new(), "no unproved route over a ceiling");
+                }
+                _ => {
+                    assert_eq!(payload.disposition, Disposition::Unproved);
+                    assert!(payload.repairs.contains(&words::add_requirement("a +defined b")), "{:?}", payload.repairs);
+                    assert!(payload.repairs.contains(&words::add_guard("a + b", "a +defined b")), "{:?}", payload.repairs);
+                }
             }
             for text in std::iter::once(&payload.obligation).chain(&payload.repairs) {
                 assert!(
@@ -1401,6 +1470,33 @@ fn payloads_spell_values_as_written() {
         let text = super::spelling(&mut state, &mut proved(), &context, at, value).expect("a spelling");
         assert_eq!(text, spelled, "{name}");
     }
+
+    // The call's requirement is a conjunction the derivation leaves open,
+    // with only its second atom in the residual.
+    let mut derivation = Scripted {
+        outcome: Box::new(|goal: &Goal| match &goal.claim {
+            Claim::Relation(Relation::And(_)) => Outcome::Open { undecided: Vec::new() },
+            _ => Outcome::Proved,
+        }),
+        residual: Box::new(|goal: &Goal| match &goal.claim {
+            Claim::Relation(Relation::And(parts)) => Some(parts.iter().skip(1).take(1).cloned().collect::<Vec<_>>()),
+            _ => None,
+        }),
+        ..Scripted::all(Outcome::Proved)
+    };
+    with_sources_of(PAIR, "pair", &mut derivation, |kept, _, sources| {
+        let payload = answer_of(kept, sources, RecordKind::CallRequirement)
+            .payload
+            .clone()
+            .expect("an open goal has a payload");
+        assert_eq!(payload.rule, "REL-6");
+        assert_eq!(payload.construct, "need2(x: a, y: b)");
+        assert_eq!(payload.clause.as_deref(), Some("band(low, high)"));
+        assert_eq!(payload.instance.as_deref(), Some("need2"));
+        assert_eq!(payload.obligation, "band(a <= 9_u64, b <= 9_u64)");
+        assert_eq!(payload.first_not_derived.as_deref(), Some("b <= 9_u64"));
+        assert_eq!(payload.disposition, Disposition::Unproved);
+    });
 }
 
 /// [STATE-2] a source fact crosses a join guarded by the arms that lack it

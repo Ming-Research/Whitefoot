@@ -83,7 +83,7 @@ pub(crate) fn header(state: &mut State<'_>, derivation: &mut dyn Derivation, blo
     let mut facts = Vec::new();
     facts.extend(relation(&sum(&[(lower, 1)], 0), Written::LessEqual, &sum(&[(binder, 1)], 0)).map(Fact::Relation));
     if let Some(ordered) = relation(&sum(&[(lower, 1)], 0), Written::LessEqual, &sum(&[(upper, 1)], 0))
-        && derivation.judge(state, entry, &Goal::relation(ordered))? == Outcome::Proved
+        && derivation.judge(state, entry, &Goal::relation(ordered))?.outcome == Outcome::Proved
     {
         facts.extend(relation(&sum(&[(binder, 1)], 0), Written::LessEqual, &sum(&[(upper, 1)], 0)).map(Fact::Relation));
     }

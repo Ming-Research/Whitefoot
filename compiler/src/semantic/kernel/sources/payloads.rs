@@ -6,9 +6,16 @@
 //! `unwritable-values-are-described-in-words`); the repair's routes follow
 //! the goal's disposition (decision `repair-routes-follow-the-goal`), in the
 //! one module of repair words.
+//!
+//! A goal over a ceiling of the derivation has the disposition over a
+//! ceiling [DER-2, DIAG-1] and no repair: each route an unproved goal offers
+//! adds a fact, which leaves the problem over the ceiling, and the draft
+//! gives no ground for another (item #796 chooses one).
 
 use super::Walk;
 use super::super::derive::Outcome;
+use super::super::derive::instances::Ceiling;
+use super::derivation::Judged;
 use super::obligations::{Formed, RecordKind};
 use super::Claim;
 use crate::NodePath;
@@ -18,7 +25,7 @@ use crate::semantic::entailment::integer_value;
 use crate::semantic::kernel::relation::{Atom, CompareOp, DomainAtom, Linear, Relation};
 use crate::semantic::kernel::state::facts::relation_keys;
 use crate::semantic::kernel::state::values::{Node, ValueId};
-use crate::semantic::kernel::state::{Point, State, StateFailure};
+use crate::semantic::kernel::state::{Point, State, StateFailure, integer_range};
 use crate::semantic::model::{CheckedType, IntegerType};
 
 /// Where a value a read or an operation gave comes from.
@@ -36,6 +43,8 @@ pub(crate) struct Origin {
 pub(crate) enum Disposition {
     Refuted,
     Unproved,
+    /// The problem exceeds this ceiling of the derivation [DER-2].
+    OverCeiling(Ceiling),
 }
 
 /// What a rejection of a goal carries.
@@ -49,28 +58,36 @@ pub(crate) struct Payload {
     pub(crate) disposition: Disposition,
     /// The clause, as written, for a contract's goal [REL-6].
     pub(crate) clause: Option<String>,
+    /// The instance a contract's goal is judged of [REL-6, DIAG-1]: the
+    /// callee of a call's requirement, the function itself at its exits.
+    pub(crate) instance: Option<String>,
+    /// A contract's first atom not derived, spelled [REL-6]: the first
+    /// relation of the judgment's residual, or the obligation where the
+    /// residual names none.
+    pub(crate) first_not_derived: Option<String>,
     /// The repair's alternatives [DIAG-5].
     pub(crate) repairs: Vec<String>,
 }
 
-/// The payload of `formed`'s rejection, where `outcome` does not prove it.
+/// The payload of `formed`'s rejection, where `judged` does not prove it.
 pub(crate) fn payload(
     walk: &Walk<'_>,
     state: &mut State<'_>,
     point: Point,
     formed: &Formed,
-    outcome: &Outcome,
+    judged: &Judged,
 ) -> Result<Option<Payload>, StateFailure> {
-    let disposition = match outcome {
+    let disposition = match &judged.outcome {
         Outcome::Proved => return Ok(None),
         Outcome::Refuted => Disposition::Refuted,
-        Outcome::Open { .. } | Outcome::OverCeiling(_) => Disposition::Unproved,
+        Outcome::Open { .. } => Disposition::Unproved,
+        Outcome::OverCeiling(ceiling) => Disposition::OverCeiling(*ceiling),
     };
-    let rule = match formed.kind {
-        RecordKind::Bounds => "OP-4",
-        RecordKind::IntegerDomain | RecordKind::ConversionDomain => "OP-17",
-        RecordKind::RangeFormation(_) => "REF-4",
-        RecordKind::CallRequirement | RecordKind::Postcondition | RecordKind::Other => "REL-6",
+    let (rule, contract) = match formed.kind {
+        RecordKind::Bounds => ("OP-4", false),
+        RecordKind::IntegerDomain | RecordKind::ConversionDomain => ("OP-17", false),
+        RecordKind::RangeFormation(_) => ("REF-4", false),
+        RecordKind::CallRequirement | RecordKind::Postcondition | RecordKind::Other => ("REL-6", true),
     };
     let construct = formed
         .site
@@ -84,9 +101,15 @@ pub(crate) fn payload(
             .clone()
             .unwrap_or_else(|| described("the range clause of the contract")),
     };
+    let first_not_derived = match (contract, judged.residual.first()) {
+        (false, _) => None,
+        (true, Some(first)) => Some(spell_relation(walk, state, point, first)?),
+        (true, None) => Some(obligation.clone()),
+    };
     let repairs = match disposition {
         Disposition::Refuted => vec![words::change_what_reaches(&construct, &obligation)],
         Disposition::Unproved => routes(walk, state, point, formed, &construct, &obligation),
+        Disposition::OverCeiling(_) => Vec::new(),
     };
     Ok(Some(Payload {
         rule,
@@ -94,8 +117,29 @@ pub(crate) fn payload(
         obligation,
         disposition,
         clause: formed.clause.clone(),
+        instance: instance(walk, state, formed),
+        first_not_derived,
         repairs,
     }))
+}
+
+/// The instance a contract's goal is judged of [REL-6, DIAG-1]: the callee
+/// of the call a requirement guards, or the function whose exit owes a
+/// postcondition.
+fn instance(walk: &Walk<'_>, state: &State<'_>, formed: &Formed) -> Option<String> {
+    match formed.kind {
+        RecordKind::Postcondition => Some(walk.context.names.function.clone()),
+        RecordKind::CallRequirement => {
+            let (block, index) = formed.guarded?;
+            match state.form().blocks.get(block)?.instructions.get(index)? {
+                IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }) => {
+                    walk.context.names.functions.get(&call.callee).cloned()
+                }
+                _ => None,
+            }
+        }
+        _ => None,
+    }
 }
 
 /// The routes an unproved goal's repair offers: a guard always; a
@@ -185,6 +229,23 @@ pub(crate) fn has_own_node(state: &State<'_>, place: IrPlaceId) -> bool {
         )
     });
     !constant && !matches!(place.steps.last(), Some(crate::ir::IrStep::Measure(_)))
+}
+
+/// The integer type of the first of `values` the state types as an integer.
+fn integer_type_of(state: &State<'_>, values: impl IntoIterator<Item = ValueId>) -> Option<IntegerType> {
+    values.into_iter().find_map(|value| match state.type_of(value) {
+        Some(CheckedType::Integer(ty)) => Some(ty),
+        _ => None,
+    })
+}
+
+/// `value` as a literal of `ty`, where `ty` holds it, and otherwise
+/// described in words (decision `normalized-constants-are-source-literals`).
+fn literal(ty: Option<IntegerType>, value: i128) -> String {
+    match ty.map(|ty| (ty, integer_range(ty))) {
+        Some((ty, (least, greatest))) if (least..=greatest).contains(&value) => format!("{value}_{}", suffix(ty)),
+        _ => described(&format!("the integer {value}")),
+    }
 }
 
 /// The spelling of an integer type in a literal's suffix [TYPE-12].
@@ -349,23 +410,26 @@ pub(crate) fn spell_relation(
                 CompareOp::Eq => ("==", constant),
                 CompareOp::Ne => ("!=", constant),
             };
+            let ty = integer_type_of(state, atom.terms().iter().map(|(value, _)| *value));
             let left_constant = if constant > 0 { constant.unsigned_abs() } else { 0 };
             let right_constant = if constant < 0 { constant.unsigned_abs() } else { 0 };
-            let left = spell_side(walk, state, point, &left, left_constant)?;
-            let right = spell_side(walk, state, point, &right, right_constant)?;
+            let left = spell_side(walk, state, point, &left, left_constant, ty)?;
+            let right = spell_side(walk, state, point, &right, right_constant, ty)?;
             format!("{left} {op} {right}")
         }
         Relation::Atom(Atom::Domain(atom)) => spell_domain(walk, state, point, atom)?,
     })
 }
 
-/// One side of a comparison: its terms, then its constant, `0` if empty.
+/// One side of a comparison of values of `ty`: its terms, then its
+/// constant, zero if empty.
 fn spell_side(
     walk: &Walk<'_>,
     state: &mut State<'_>,
     point: Point,
     terms: &[(ValueId, u128)],
     constant: u128,
+    ty: Option<IntegerType>,
 ) -> Result<String, StateFailure> {
     let mut parts = Vec::new();
     for (value, coefficient) in terms {
@@ -377,17 +441,22 @@ fn spell_side(
         });
     }
     if constant != 0 || parts.is_empty() {
-        parts.push(constant.to_string());
+        parts.push(i128::try_from(constant).map_or_else(
+            |_| described(&format!("the integer {constant}")),
+            |constant| literal(ty, constant),
+        ));
     }
     Ok(parts.join(" + "))
 }
 
-/// An affine operand of a domain atom.
+/// An affine operand of a domain atom, its constant a literal of the type
+/// of its terms, or of `row_type` where it has none.
 fn spell_linear(
     walk: &Walk<'_>,
     state: &mut State<'_>,
     point: Point,
     linear: &Linear<ValueId>,
+    row_type: Option<IntegerType>,
 ) -> Result<String, StateFailure> {
     let mut text = String::new();
     for (value, coefficient) in &linear.terms {
@@ -405,12 +474,13 @@ fn spell_linear(
             (false, true) => format!("{text} - {term}"),
         };
     }
+    let ty = integer_type_of(state, linear.terms.iter().map(|(value, _)| *value)).or(row_type);
     let constant = linear.constant;
     Ok(match (text.is_empty(), constant) {
-        (true, _) => constant.to_string(),
+        (true, _) => literal(ty, constant),
         (false, 0) => text,
-        (false, constant) if constant > 0 => format!("{text} + {constant}"),
-        (false, constant) => format!("{text} - {}", constant.unsigned_abs()),
+        (false, constant) if constant > 0 => format!("{text} + {}", literal(ty, constant)),
+        (false, constant) => format!("{text} - {}", literal(ty, constant.saturating_neg())),
     })
 }
 
@@ -422,9 +492,13 @@ fn spell_domain(
     point: Point,
     atom: &DomainAtom<ValueId>,
 ) -> Result<String, StateFailure> {
+    let row_type = match atom.row.types.first() {
+        Some(CheckedType::Integer(ty)) => Some(*ty),
+        _ => None,
+    };
     let mut operands = Vec::with_capacity(atom.operands.len());
     for operand in &atom.operands {
-        operands.push(spell_linear(walk, state, point, operand)?);
+        operands.push(spell_linear(walk, state, point, operand, row_type)?);
     }
     let family = atom.row.family;
     let infix = family.starts_with(['+', '-', '*', '/', '%']);

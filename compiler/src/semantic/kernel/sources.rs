@@ -375,8 +375,9 @@ impl<'c> Walk<'c> {
         }
         match obligations::record_goal(self, state, point, record)? {
             Ok(formed) => {
-                let outcome = derivation.judge(state, point, &formed.goal)?;
-                let payload = payloads::payload(self, state, point, &formed, &outcome)?;
+                let judged = derivation.judge(state, point, &formed.goal)?;
+                let payload = payloads::payload(self, state, point, &formed, &judged)?;
+                let outcome = judged.outcome;
                 if let Some(guarded) = formed.guarded {
                     self.guards
                         .entry(guarded)
@@ -408,8 +409,9 @@ impl<'c> Walk<'c> {
         kind: DraftKind,
         drafted: obligations::Formed,
     ) -> Result<Outcome, StateFailure> {
-        let outcome = derivation.judge(state, point, &drafted.goal)?;
-        let payload = payloads::payload(self, state, point, &drafted, &outcome)?;
+        let judged = derivation.judge(state, point, &drafted.goal)?;
+        let payload = payloads::payload(self, state, point, &drafted, &judged)?;
+        let outcome = judged.outcome;
         let entry = Drafted {
             kind,
             point,
@@ -442,13 +444,13 @@ impl<'c> Walk<'c> {
         let answer = match contracts::exit_goal(self, state, point, record, value)? {
             Ok(None) => ExitAnswer::NotSelected { point },
             Ok(Some(formed)) => {
-                let outcome = derivation.judge(state, point, &formed.goal)?;
-                let payload = payloads::payload(self, state, point, &formed, &outcome)?;
+                let judged = derivation.judge(state, point, &formed.goal)?;
+                let payload = payloads::payload(self, state, point, &formed, &judged)?;
                 ExitAnswer::Judged {
                     point,
                     answer: Box::new(Answer {
                         goal: formed.goal,
-                        outcome,
+                        outcome: judged.outcome,
                         payload,
                     }),
                 }
