@@ -1284,4 +1284,102 @@ def misfitTransfer : Lowered :=
 #eval expectEq "misfitTransfer's frames that do not agree" ((checkRun misfitTransfer).of "FrameAgrees")
   ["function 1 node 0"]
 
+/-! ## A binding initialized while a reference names a place under it
+
+`RowEventsAgree` and `StaticValidityIsRefValid`. `reinit` initializes `x`,
+forms `r = &x.0` and initializes `x` again. An initialization ends no
+reference in the analysis (`evStep`), and the second one writes the whole of
+`x`, a proper prefix of the place `r` holds, which ends `r` by the trace.
+Every step realizes its node: the second initialization makes its node's one
+access and leaves `x` holding a box. -/
+
+/-- `x` initialized, `r = &x.0`, `x` initialized again. -/
+def reinit : Lowered :=
+  { prog := [{
+      locals := [("x", "Box<u64>", .own), ("r", "u64", .ref)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (boxed (u 1))))] [1],
+        nd [.formRef "r" (at_ "x" [.field 0])] [2],
+        nd [.init "x" (.leaf (lit (boxed (u 2))))] [3],
+        nd [.scopeExit [["x", "r"]]] [4],
+        nd [retStatus 0] []] }] }
+
+#guard premisesHold reinit
+#eval expectEq "reinit's unrealized steps" ((checkRun reinit).of "realizes") []
+#eval expectEq "reinit's frames that do not agree" ((checkRun reinit).of "FrameAgrees") ["function 0 node 3"]
+#eval expectEq "reinit's reference valid by the analysis and not by the trace"
+  ((checkRun reinit).of "StaticValidityIsRefValid") ["function 0 node 3: r"]
+
+/-! ## A value assigned to a reference variable
+
+`RowEventsAgree`. `valueIntoRefVar` forms `r = &x` and then assigns a value
+to `r` written with no referent step. The analysis judges the assignment as
+a store to a place of `r`'s referent type and keeps `r` valid; the step
+writes the value into `r`'s binding, which then holds no reference. Every
+step realizes its node. -/
+
+/-- `r = &x`, then `set r = 2` with `r` written as a place. -/
+def valueIntoRefVar : Lowered :=
+  { prog := [{
+      locals := [("x", "u64", .own), ("r", "u64", .ref)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (u 1)))] [1],
+        nd [.formRef "r" (B "x")] [2],
+        nd [.assign (B "r") (.leaf (lit (u 2))), .scopeExit []] [3],
+        nd [.scopeExit [["x", "r"]]] [4],
+        nd [retStatus 0] []] }] }
+
+#guard premisesHold valueIntoRefVar
+#eval expectEq "valueIntoRefVar's unrealized steps" ((checkRun valueIntoRefVar).of "realizes") []
+#eval expectEq "valueIntoRefVar's frames that do not agree" ((checkRun valueIntoRefVar).of "FrameAgrees")
+  ["function 0 node 3"]
+
+/-! ## A reference formed to a slot past the storage's length
+
+`RowEventsAgree` and `ValidReferenceExists`. `pastLen` forms `r = &a[5]` on an
+array of three. Chapter 7's judgments ask no bound of a subscript, which
+[OP-4] owes, and no premise states it. The formation makes its node's accesses
+and binds `r` to the place its location selects, `a`'s slot 5, which does not
+exist. Every step realizes its node. -/
+
+/-- `r = &a[5]` with `a` an array of three. -/
+def pastLen : Lowered :=
+  { prog := [{
+      locals := [("a", "Array<u64>", .own), ("r", "u64", .ref)],
+      nodes := [
+        nd [.init "a" (.leaf (lit (full [u 5, u 6, u 7])))] [1],
+        nd [.formRef "r" (at_ "a" [.index "Array<u64>" 5])] [2],
+        nd [.scopeExit [["a", "r"]]] [3],
+        nd [retStatus 0] []] }] }
+
+#guard premisesHold pastLen
+#eval expectEq "pastLen's unrealized steps" ((checkRun pastLen).of "realizes") []
+#eval expectEq "pastLen's frames that do not agree" ((checkRun pastLen).of "FrameAgrees") ["function 0 node 2"]
+#eval expectEq "pastLen's reference to a place that does not exist"
+  ((checkRun pastLen).of "ValidReferenceExists") ["function 0 node 2: r"]
+
+/-! ## A shared object's handle written to a binding of another type
+
+`CreateStepAgrees`. `shareIntoWord` creates a shared object and binds its
+handle to `x: u64`. The creation's step realizes its node: the state it
+creates has its type's shape, and the place its control writes later is
+exempt from what the step leaves. The next node's step releases `x` whatever
+it holds, so it realizes its node too. On entry to that node `x` is live and
+holds a handle, which `u64` does not take. -/
+
+/-- A shared object created with its handle bound to `x: u64`, which the next
+node releases. -/
+def shareIntoWord : Lowered :=
+  { prog := [{
+      locals := [("x", "u64", .own)],
+      nodes := [
+        nd [.share "x" (.leaf (lit (u 1))) "u64"] [1],
+        nd [.scopeExit [["x"]]] [2],
+        nd [retStatus 0] []] }] }
+
+#guard premisesHold shareIntoWord
+#eval expectEq "shareIntoWord's unrealized steps" ((checkRun shareIntoWord).of "realizes") []
+#eval expectEq "shareIntoWord's frames that do not agree" ((checkRun shareIntoWord).of "FrameAgrees")
+  ["function 0 node 1"]
+
 end OwnCounter
