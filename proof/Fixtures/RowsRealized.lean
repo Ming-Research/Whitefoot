@@ -32,7 +32,7 @@ namespace Probe.RowsRealized
 
 open Kernel Probe.Calls
 open Probe.Dedup (siteIn siteIn_mem EachSite eachSite_mem site_at node_source node_ret node_other
-  StructuralCtl structural_next structural_end structural_at)
+  StructuralCtl structural_next structural_end structural_at numbered_of)
 
 /-! ## A source as a term -/
 

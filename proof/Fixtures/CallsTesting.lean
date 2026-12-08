@@ -87,9 +87,12 @@ def afterReturn : BodyView FTy :=
 -- The vertex bound: a view is numbered (`BodyView.numbered`) when its entry
 -- and every target of `succ` of a vertex below its count are below the
 -- count; a target past the count is refused, the entry being below it.
-#guard !BodyView.numbered ({ nodes := [.other], statements := [0], entry := 0, normalExit := 0,
-    returnSink := 0, vertices := 1, succ := fun i => if i == 0 then [2] else [],
-    contributes := fun _ => [] } : BodyView FTy)
+def pastCount : BodyView FTy :=
+  { nodes := [.other], statements := [0], entry := 0, normalExit := 0, returnSink := 0, vertices := 1,
+    succ := fun i => if i == 0 then [2] else [],
+    contributes := fun _ => [] }
+
+#guard !pastCount.numbered
 -- Every view of these tests and of `Calls.lean` is numbered.
 #guard [nestedBlocks, nestedReturn, endlessLoop, afterReturn, oneNode [],
   callBody { callee := "f", args := [] }].all BodyView.numbered
