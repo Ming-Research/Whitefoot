@@ -25,16 +25,35 @@ use crate::semantic::model::{
     CheckedSourceProof, CheckedTargetDomainObligation, CheckedType, CheckedValue, FunctionId,
     NominalId,
 };
-use crate::semantic::CheckedPlaceRoot;
+use crate::semantic::{CheckedPlaceRoot, CheckedResolvedPlace};
 
 /// Which stage of the one IR a function is in [`super::IrFunction::phase`].
+///
+/// The rewrites take a function from each stage to the next, in place:
+/// attaching erases the proof instructions, expanding replaces the
+/// statement-structure lowerings with their placeholders, and representing
+/// gives every root its storage and every type its target form.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum IrPhase {
     /// Built from a checked function and proved; never given to the backend.
     Analysis,
+    /// The analysis phase with its proof instructions erased.
+    Attached,
+    /// The attached phase with the expansions that read statement structure
+    /// done; regions are not read after it.
+    Expanded,
     /// The shape the backend reads.
     #[default]
     Run,
+}
+
+impl IrPhase {
+    /// Whether a function of this phase has roots, places, regions and
+    /// checked types in place of storage and target types.
+    #[must_use]
+    pub const fn is_symbolic(self) -> bool {
+        !matches!(self, Self::Run)
+    }
 }
 
 /// The phases one [`super::IrOperation`] may appear in.
@@ -312,6 +331,8 @@ pub struct IrReference {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct IrAnalysisCall {
     pub(crate) callee: FunctionId,
+    /// The call occurrence, which names the physical callee it selects.
+    pub(crate) site: IrNodeId,
     pub(crate) arguments: Vec<IrAnalysisArgument>,
     /// One new content for each root a written reference actual may name.
     pub(crate) new_contents: Vec<IrNewContent>,
@@ -342,18 +363,40 @@ pub enum IrProof {
     Obligation { record: u32 },
 }
 
+/// The cells of one indexed family a range split keeps private to each leaf
+/// [PAR-2]: the place of the run they are in, and the place of the `Box`'s
+/// block or the binding that owns the run where calls update the cells,
+/// whose copy each leaf is given.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct IrIndexedRun {
+    pub(crate) run: IrPlaceId,
+    pub(crate) owner: Option<IrPlaceId>,
+}
+
 /// The analysis-only instruction kinds.
+///
+/// A read, a move, a write and a borrow each say whether the checked tree
+/// reaches the place `in_place`: in the base root's own storage, as a
+/// checked storage path or a borrow of one names it, rather than through a
+/// value read out of the root, such as a range's descriptor or a `Box`
+/// pointer. A root such an access reaches keeps its contents where an
+/// address names them.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum IrAnalysisInstruction {
     /// The content a root holds when the body is entered.
     EntryContent { result: IrValueId, root: IrRootId },
     /// A copy of the value at a place.
-    Read { result: IrValueId, place: IrPlaceId },
+    Read {
+        result: IrValueId,
+        place: IrPlaceId,
+        in_place: bool,
+    },
     /// A move of the value at a place: a consuming binding or projection, or
     /// a move out of `Box` content with the releases it leaves [WIN-3].
     Take {
         result: IrValueId,
         place: IrPlaceId,
+        in_place: bool,
         /// The projected owner's other parts, released by the move.
         residual_drops: Vec<CheckedProjectedDrop>,
         /// The cells and parts a `Box` move leaves to release.
@@ -365,6 +408,7 @@ pub enum IrAnalysisInstruction {
     Write {
         place: IrPlaceId,
         value: IrValueId,
+        in_place: bool,
         new_contents: Vec<IrNewContent>,
         /// The statement declares the binding it writes.
         declares: bool,
@@ -376,10 +420,14 @@ pub enum IrAnalysisInstruction {
     Borrow {
         result: IrValueId,
         place: IrPlaceId,
+        in_place: bool,
         mode: CheckedMode,
         /// Whether writes through the path are permitted, where the checked
         /// tree records it at the formation [SET-1, EFF-2].
         writable: Option<bool>,
+        /// The places a write through the path may reach, where the checked
+        /// tree resolves them at the formation [OWN-7]; empty elsewhere.
+        write_places: Vec<CheckedResolvedPlace>,
     },
     /// A reference variable takes a new path [REF-1].
     Rebind {
@@ -437,8 +485,230 @@ pub enum IrAnalysisInstruction {
         value: IrValueId,
         drops: Vec<CheckedProjectedDrop>,
     },
+    /// The start of a context that makes the call `call` [WAIT-3], in place
+    /// of the call. `start` names the start. A bound start's result is
+    /// awaited by a [`Self::ContextAwait`]; an unbound one's context releases
+    /// it by `drops`. Only the expanded phase holds it.
+    ContextStart {
+        start: IrValueId,
+        call: Box<IrAnalysisCall>,
+        bound: bool,
+        drops: Vec<CheckedProjectedDrop>,
+    },
+    /// The result of the bound context `start`, awaited where the checker's
+    /// plan joins the spawn statement `statement` [WAIT-3]. Only the expanded
+    /// phase holds it.
+    ContextAwait {
+        result: IrValueId,
+        start: IrValueId,
+        statement: IrNodeId,
+    },
+    /// The join of every context the activation started, before its exit
+    /// `exit` [WAIT-3]. Only the expanded phase holds it.
+    ContextJoin { result: IrValueId, exit: IrNodeId },
+    /// One run-time step of an atomic statement [SHARE-2, SHARE-3]. Only the
+    /// expanded phase holds it.
+    Atomic(IrAtomicStep),
+    /// The wide probe at the header of a byte-walk loop: how many of the
+    /// next iterations from `index` below `limit` read a byte of the run at
+    /// `run` that is none of `needles`, and so do nothing but step `index`.
+    /// Only the expanded phase holds it.
+    ByteProbe {
+        result: IrValueId,
+        run: IrPlaceId,
+        index: IrValueId,
+        limit: IrValueId,
+        needles: Vec<IrProbeNeedle>,
+    },
+    /// A range split of a counted loop [PAR-2] in place of the loop, whose
+    /// blocks are the synthesized chunk `chunk` of the expanded function: the
+    /// chunk runs from `lower` to `upper` over the contents of `captures` and,
+    /// for a reduction, the content of `accumulator`, and keeps the cells of
+    /// the run each of `indexed` names private to each leaf. `result` is the
+    /// reduction's value or the map's token; each root the loop carries gets
+    /// a new content. Only the expanded phase holds it.
+    LoopSplit {
+        result: IrValueId,
+        chunk: u32,
+        lower: IrValueId,
+        upper: IrValueId,
+        captures: Vec<IrRootId>,
+        accumulator: Option<IrRootId>,
+        new_contents: Vec<IrNewContent>,
+        indexed: Vec<IrIndexedRun>,
+    },
+    /// A call that a conditional statement makes only where `condition` has
+    /// the tag `tag`, handed beside its group's other calls as a call of a
+    /// synthesized guard function, which takes the condition and the call's
+    /// arguments [PAR-1]. `result` is the guard's unit result; each root the
+    /// call may write gets a new content. Only the expanded phase holds it.
+    GuardedCall {
+        result: IrValueId,
+        condition: IrValueId,
+        tag: u32,
+        call: Box<IrAnalysisCall>,
+    },
     /// One proof instruction.
     Proof(IrProof),
+}
+
+/// One byte a [`IrAnalysisInstruction::ByteProbe`] compares each read byte
+/// with: a literal, or a value read before the probe.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum IrProbeNeedle {
+    Byte(u8),
+    Value(IrValueId),
+}
+
+/// One run-time step of an atomic statement, placed by expanding its
+/// region. A target is named by its holder root, whose hold the
+/// representing step turns into the object and its state.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum IrAtomicStep {
+    /// The statement's snapshot begins, or begins again on a retry.
+    Begin,
+    /// The statement's snapshot ends.
+    End,
+    /// A lazily taken group's taken word, cleared. The result stands for
+    /// the word, typed by its content until the word is given its address.
+    Flag { result: IrValueId },
+    /// Whether the group whose taken word is `flag` is not taken.
+    Untaken { result: IrValueId, flag: IrValueId },
+    /// The taken word `flag` set to `taken`.
+    Mark { flag: IrValueId, taken: bool },
+    /// One group taken; `first` when the statement holds nothing before it.
+    Take { group: IrAtomicGroup, first: bool },
+    /// One group given up. After a false guard, `watched`, the statement
+    /// wrote nothing.
+    Release { group: IrAtomicGroup, watched: bool },
+    /// The watch of one object target, with the wake test a write of its
+    /// state checks: a statement's only target, which parks at once, or one
+    /// of several entered in the watch `record`.
+    Watch {
+        target: IrRootId,
+        test: Option<super::IrWakeTest>,
+        site: crate::SourceDescription,
+        record: Option<crate::IrRecord>,
+    },
+    /// The watch of a statement with several targets begins.
+    WatchBegin { record: crate::IrRecord },
+    /// With every group given up, the statement waits until a target its
+    /// watch entered is written.
+    WatchPark {
+        record: crate::IrRecord,
+        site: crate::SourceDescription,
+    },
+    /// The release of each target object the statement counted a handle of.
+    Drops { targets: Vec<IrRootId> },
+    /// A map target's table, read from the state its hold gave `root`, and
+    /// how the statement takes it.
+    Table { root: IrRootId, take: IrTableTake },
+    /// The address of the entry the map target `root` names, its binding's
+    /// content from here on: given before each statement of the block, and
+    /// the guard, that reaches the binding.
+    Entry { root: IrRootId, result: IrValueId },
+}
+
+/// How an atomic statement takes a map target [SHARE-2].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum IrTableTake {
+    /// The one entry of `key`, locked directly: a statement's map entry
+    /// target alone in its group. `read` when the statement only reads it,
+    /// `inserts` when it may add the key, and `stable_absence` when an
+    /// absent key must stay absent while the statement takes other targets.
+    Entry {
+        record: crate::IrRecord,
+        key: IrValueId,
+        read: bool,
+        inserts: bool,
+        stable_absence: bool,
+    },
+    /// A hold of the table: `whole`, the entry of `key`, or the entries of
+    /// the key set `set`, filled into the entries record beside it.
+    Hold {
+        record: crate::IrRecord,
+        whole: bool,
+        key: Option<IrValueId>,
+        set: Option<(IrValueId, crate::IrRecord)>,
+        read: bool,
+    },
+}
+
+/// The targets of one lock group, in order, each with whether the
+/// statement's block or guard may write its state, and the record a group
+/// of several targets is taken and given up through.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct IrAtomicGroup {
+    pub(crate) targets: Vec<(IrRootId, bool)>,
+    pub(crate) record: Option<crate::IrRecord>,
+}
+
+impl IrAtomicStep {
+    fn results(&self) -> Vec<IrValueId> {
+        match self {
+            Self::Flag { result } | Self::Untaken { result, .. } | Self::Entry { result, .. } => {
+                vec![*result]
+            }
+            Self::Begin
+            | Self::Table { .. }
+            | Self::End
+            | Self::Mark { .. }
+            | Self::Take { .. }
+            | Self::Release { .. }
+            | Self::Watch { .. }
+            | Self::WatchBegin { .. }
+            | Self::WatchPark { .. }
+            | Self::Drops { .. } => Vec::new(),
+        }
+    }
+
+    fn operand_refs(&self) -> Vec<&IrValueId> {
+        match self {
+            Self::Untaken { flag, .. } | Self::Mark { flag, .. } => vec![flag],
+            Self::Watch { test, .. } => test.iter().flat_map(|test| &test.values).collect(),
+            Self::Table {
+                take: IrTableTake::Entry { key, .. },
+                ..
+            } => vec![key],
+            Self::Table {
+                take: IrTableTake::Hold { key, set, .. },
+                ..
+            } => key.iter().chain(set.iter().map(|(set, _)| set)).collect(),
+            Self::Begin
+            | Self::End
+            | Self::Flag { .. }
+            | Self::Entry { .. }
+            | Self::Take { .. }
+            | Self::Release { .. }
+            | Self::WatchBegin { .. }
+            | Self::WatchPark { .. }
+            | Self::Drops { .. } => Vec::new(),
+        }
+    }
+
+    fn operands_mut(&mut self) -> Vec<&mut IrValueId> {
+        match self {
+            Self::Untaken { flag, .. } | Self::Mark { flag, .. } => vec![flag],
+            Self::Watch { test, .. } => test.iter_mut().flat_map(|test| &mut test.values).collect(),
+            Self::Table {
+                take: IrTableTake::Entry { key, .. },
+                ..
+            } => vec![key],
+            Self::Table {
+                take: IrTableTake::Hold { key, set, .. },
+                ..
+            } => key.iter_mut().chain(set.iter_mut().map(|(set, _)| set)).collect(),
+            Self::Begin
+            | Self::End
+            | Self::Flag { .. }
+            | Self::Entry { .. }
+            | Self::Take { .. }
+            | Self::Release { .. }
+            | Self::WatchBegin { .. }
+            | Self::WatchPark { .. }
+            | Self::Drops { .. } => Vec::new(),
+        }
+    }
 }
 
 impl IrAnalysisInstruction {
@@ -451,17 +721,31 @@ impl IrAnalysisInstruction {
             | Self::Literal { result, .. }
             | Self::Borrow { result, .. }
             | Self::Construct { result, .. }
-            | Self::Project { result, .. } => vec![*result],
+            | Self::Project { result, .. }
+            | Self::ContextStart { start: result, .. }
+            | Self::ContextAwait { result, .. }
+            | Self::ContextJoin { result, .. }
+            | Self::ByteProbe { result, .. } => vec![*result],
             Self::Write { new_contents, .. } => {
                 new_contents.iter().map(|write| write.content).collect()
             }
             Self::Rebind { new_content, .. } | Self::Hold { new_content, .. } => {
                 vec![*new_content]
             }
-            Self::Call { result, call } => std::iter::once(*result)
-                .chain(call.new_contents.iter().map(|write| write.content))
-                .collect(),
+            Self::Call { result, call } | Self::GuardedCall { result, call, .. } => {
+                std::iter::once(*result)
+                    .chain(call.new_contents.iter().map(|write| write.content))
+                    .collect()
+            }
             Self::Destructure { fields, .. } => fields.iter().map(|(_, value)| *value).collect(),
+            Self::LoopSplit {
+                result,
+                new_contents,
+                ..
+            } => std::iter::once(*result)
+                .chain(new_contents.iter().map(|write| write.content))
+                .collect(),
+            Self::Atomic(step) => step.results(),
             Self::Await { .. } | Self::Release { .. } | Self::Discard { .. } | Self::Proof(_) => {
                 Vec::new()
             }
@@ -475,14 +759,20 @@ impl IrAnalysisInstruction {
                 root: *root,
                 content: *result,
             }],
-            Self::Write { new_contents, .. } => new_contents.clone(),
-            Self::Call { call, .. } => call.new_contents.clone(),
+            Self::Write { new_contents, .. } | Self::LoopSplit { new_contents, .. } => {
+                new_contents.clone()
+            }
+            Self::Call { call, .. } | Self::GuardedCall { call, .. } => call.new_contents.clone(),
             Self::Rebind {
                 root, new_content, ..
             }
             | Self::Hold {
                 root, new_content, ..
-            } => vec![IrNewContent {
+            }
+            | Self::Atomic(IrAtomicStep::Entry {
+                root,
+                result: new_content,
+            }) => vec![IrNewContent {
                 root: *root,
                 content: *new_content,
             }],
@@ -496,6 +786,11 @@ impl IrAnalysisInstruction {
             | Self::Await { .. }
             | Self::Release { .. }
             | Self::Discard { .. }
+            | Self::ContextStart { .. }
+            | Self::ContextAwait { .. }
+            | Self::ContextJoin { .. }
+            | Self::Atomic(_)
+            | Self::ByteProbe { .. }
             | Self::Proof(_) => Vec::new(),
         }
     }
@@ -507,7 +802,8 @@ impl IrAnalysisInstruction {
             | Self::Take { place, .. }
             | Self::Write { place, .. }
             | Self::Borrow { place, .. }
-            | Self::Release { place } => Some(*place),
+            | Self::Release { place }
+            | Self::ByteProbe { run: place, .. } => Some(*place),
             Self::EntryContent { .. }
             | Self::Literal { .. }
             | Self::Rebind { .. }
@@ -518,7 +814,40 @@ impl IrAnalysisInstruction {
             | Self::Hold { .. }
             | Self::Await { .. }
             | Self::Discard { .. }
+            | Self::ContextStart { .. }
+            | Self::ContextAwait { .. }
+            | Self::ContextJoin { .. }
+            | Self::Atomic(_)
+            | Self::LoopSplit { .. }
+            | Self::GuardedCall { .. }
             | Self::Proof(_) => None,
+        }
+    }
+
+    /// The place the instruction reaches in its base root's own storage.
+    pub(crate) const fn place_in_place(&self) -> Option<IrPlaceId> {
+        match self {
+            Self::Read {
+                place,
+                in_place: true,
+                ..
+            }
+            | Self::Take {
+                place,
+                in_place: true,
+                ..
+            }
+            | Self::Write {
+                place,
+                in_place: true,
+                ..
+            }
+            | Self::Borrow {
+                place,
+                in_place: true,
+                ..
+            } => Some(*place),
+            _ => None,
         }
     }
 
@@ -526,6 +855,24 @@ impl IrAnalysisInstruction {
     /// value may be an operand of.
     pub(crate) const fn is_proof(&self) -> bool {
         matches!(self, Self::Proof(_))
+    }
+
+    /// Whether a function of `phase` may hold the instruction: a proof
+    /// instruction only before it is attached, a placeholder of the
+    /// expanding step only once expanded, the other kinds in every phase
+    /// that keeps roots and places.
+    pub(crate) const fn admitted_in(&self, phase: IrPhase) -> bool {
+        match self {
+            Self::Proof(_) => matches!(phase, IrPhase::Analysis),
+            Self::ContextStart { .. }
+            | Self::ContextAwait { .. }
+            | Self::ContextJoin { .. }
+            | Self::Atomic(_)
+            | Self::ByteProbe { .. }
+            | Self::LoopSplit { .. }
+            | Self::GuardedCall { .. } => matches!(phase, IrPhase::Expanded),
+            _ => phase.is_symbolic(),
+        }
     }
 
     /// Every value read directly, apart from the place's step values.
@@ -541,6 +888,7 @@ impl IrAnalysisInstruction {
             | Self::Literal { .. }
             | Self::Borrow { .. }
             | Self::Release { .. }
+            | Self::ContextJoin { .. }
             | Self::Proof(
                 IrProof::Requirement { .. }
                 | IrProof::LoopInvariant { .. }
@@ -548,13 +896,33 @@ impl IrAnalysisInstruction {
                 | IrProof::Obligation { .. },
             ) => Vec::new(),
             Self::Write { value, .. } | Self::Rebind { value, .. } => vec![value],
-            Self::Call { call, .. } => call.arguments.iter().map(|argument| &argument.value).collect(),
+            Self::Call { call, .. } | Self::ContextStart { call, .. } => {
+                call.arguments.iter().map(|argument| &argument.value).collect()
+            }
+            Self::GuardedCall { condition, call, .. } => std::iter::once(condition)
+                .chain(call.arguments.iter().map(|argument| &argument.value))
+                .collect(),
+            Self::ContextAwait { start, .. } => vec![start],
+            Self::LoopSplit { lower, upper, .. } => vec![lower, upper],
+            Self::Atomic(step) => step.operand_refs(),
             Self::Construct { fields, .. } => fields.iter().collect(),
             Self::Destructure { value, .. }
             | Self::Project { value, .. }
             | Self::Discard { value, .. } => vec![value],
             Self::Hold { handle, key, .. } => std::iter::once(handle).chain(key.as_ref()).collect(),
             Self::Await { guard } => vec![guard],
+            Self::ByteProbe {
+                index,
+                limit,
+                needles,
+                ..
+            } => [index, limit]
+                .into_iter()
+                .chain(needles.iter().filter_map(|needle| match needle {
+                    IrProbeNeedle::Value(value) => Some(value),
+                    IrProbeNeedle::Byte(_) => None,
+                }))
+                .collect(),
             Self::Proof(IrProof::Postcondition { value, .. }) => vec![value],
         }
     }
@@ -567,6 +935,7 @@ impl IrAnalysisInstruction {
             | Self::Literal { .. }
             | Self::Borrow { .. }
             | Self::Release { .. }
+            | Self::ContextJoin { .. }
             | Self::Proof(
                 IrProof::Requirement { .. }
                 | IrProof::LoopInvariant { .. }
@@ -574,17 +943,35 @@ impl IrAnalysisInstruction {
                 | IrProof::Obligation { .. },
             ) => Vec::new(),
             Self::Write { value, .. } | Self::Rebind { value, .. } => vec![value],
-            Self::Call { call, .. } => call
+            Self::Call { call, .. } | Self::ContextStart { call, .. } => call
                 .arguments
                 .iter_mut()
                 .map(|argument| &mut argument.value)
                 .collect(),
+            Self::GuardedCall { condition, call, .. } => std::iter::once(condition)
+                .chain(call.arguments.iter_mut().map(|argument| &mut argument.value))
+                .collect(),
+            Self::ContextAwait { start, .. } => vec![start],
+            Self::LoopSplit { lower, upper, .. } => vec![lower, upper],
+            Self::Atomic(step) => step.operands_mut(),
             Self::Construct { fields, .. } => fields.iter_mut().collect(),
             Self::Destructure { value, .. }
             | Self::Project { value, .. }
             | Self::Discard { value, .. } => vec![value],
             Self::Hold { handle, key, .. } => std::iter::once(handle).chain(key.as_mut()).collect(),
             Self::Await { guard } => vec![guard],
+            Self::ByteProbe {
+                index,
+                limit,
+                needles,
+                ..
+            } => [index, limit]
+                .into_iter()
+                .chain(needles.iter_mut().filter_map(|needle| match needle {
+                    IrProbeNeedle::Value(value) => Some(value),
+                    IrProbeNeedle::Byte(_) => None,
+                }))
+                .collect(),
             Self::Proof(IrProof::Postcondition { value, .. }) => vec![value],
         }
     }
