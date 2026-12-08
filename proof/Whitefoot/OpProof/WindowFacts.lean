@@ -71,8 +71,8 @@ theorem filterMap_range_take {α : Type} (l : List α) :
   | n + 1 => by
     rw [List.range_succ, List.filterMap_append, filterMap_range_take l n]
     first
-    | rw [List.take_succ]
     | rw [List.take_add_one]
+    | rw [List.take_succ]
     cases h : l[n]? <;> simp [h]
 
 theorem filterMap_range_getElem? {α : Type} (l : List α) :
@@ -288,12 +288,16 @@ theorem count_rot {c h n : Nat} (hh : h < c) (hn : n ≤ c) :
     show decide ((j + c - h) % c < n) = decide ((h ≤ j ∧ j < h + n) ∨ j + c < h + n)
     rw [mod_back hh hj']
     by_cases hhj : h ≤ j
-    · rw [if_pos hhj]
+    · first
+      | rw [ite_eq_left hhj]
+      | rw [if_pos hhj]
       have e : (j - h < n) ↔ ((h ≤ j ∧ j < h + n) ∨ j + c < h + n) := by omega
       first
       | exact decide_eq_decide.mpr e
       | simp only [e]
-    · rw [if_neg hhj]
+    · first
+      | rw [ite_eq_right hhj]
+      | rw [if_neg hhj]
       have e : (j + c - h < n) ↔ ((h ≤ j ∧ j < h + n) ∨ j + c < h + n) := by omega
       first
       | exact decide_eq_decide.mpr e
@@ -425,7 +429,9 @@ theorem viewCore_slots {v : View} (hle : v.len ≤ v.cap) (hcap : v.cap = 0 ∨ 
     rw [helems, hfilled]
     simp [View.len]
   unfold viewCore
-  rw [if_pos hc1, if_pos hc2, helems]
+  first
+  | rw [ite_eq_left hc1, ite_eq_left hc2, helems]
+  | rw [if_pos hc1, if_pos hc2, helems]
   all_goals rfl
 
 /-! ## Storing a window -/
