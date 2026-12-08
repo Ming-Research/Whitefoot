@@ -313,3 +313,45 @@ get slots; the commit 6de188dd0 reverts it. On the control, fast run
   instruction 3: ...`.
 
 On the revert, fast run 47997853561, all three passed.
+
+### The compile time of a build with debug assertions
+
+Every compiler with debug assertions, the gate-profile compilers the
+measurements build and downstream projects use included, now rewrites and
+compares each program it lowers. When the owner chose that (the question
+`comparison-in-debug-builds`), its cost was an estimate, not measured: of the
+order of today's lowering, a few in a hundred of the front end. No criterion
+was fixed before the run below, so it is a measurement on a given day, not
+a test of a prediction.
+
+The measurement `firn-build`, `scenarios=edit-function-body cpus=4`, on the
+commit 975714f48 against its base 5d8c5eb7b, six rounds a side (run
+48016114906, 2026-12-08). The build is Firn-wf's firn-test rebuilt from the
+cache of a build from nothing, after an edit of the body of a function many
+others call. Medians in seconds, and the interval the engine gives for the
+ratio to the base, in hundredths off 1:
+
+| Metric | Base | Twin | Candidate | Candidate over base | Twin over base |
+| --- | ---: | ---: | ---: | --- | --- |
+| `wall` | 82.58 | 82.75 | 84.46 | +1.98 to +2.57, higher | -0.22 to +0.51 |
+| `front_end` | 28.44 | 28.55 | 30.39 | +5.71 to +7.23 | -0.27 to +1.17 |
+| `clang` | 53.85 | 53.87 | 53.71 | -0.51 to +0.26 | -0.30 to +0.33 |
+| `link` | 0.077 | 0.077 | 0.077 | -1.42 to +2.23 | -0.91 to +1.18 |
+
+So the rewrites and the comparison add about 1.9 s to this build, all of it
+in the front end: 6.8 in a hundred of the front end and 2.3 of the whole
+build, at the medians. The generated code is the same (the fragments clang
+compiles take the same time).
+
+That the added work is the same in a build from nothing is read from the
+code, not measured: `lower_selected` (`compiler/src/driver.rs`) gives
+`rewrite_checked` the same checked program and roots in every build whose
+module is not reused, and the rewrites build each function's analysis phase
+again (`ProgramAnalysis`, `compiler/src/lowering/rewrite/mod.rs`), reading
+no cache. Its share of a build from nothing is smaller, since that build
+checks every function, but was not measured: the first request,
+`scenarios=cold-build,edit-function-body` on one CPU (run 48000632393), did
+not finish its six rounds within the slice's hour and was cancelled.
+
+The rewrites and the comparison run until #527, which makes the rewrites the
+one path and removes today's lowering and the comparator.
