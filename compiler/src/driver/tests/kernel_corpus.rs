@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use super::conformance_walk::{cases_in, check_case, conformance_cases, over_cases};
-use crate::semantic::kernel::certificate::Outcome as Certified;
+use crate::semantic::kernel::certificate::{Outcome as Certified, form};
 use crate::semantic::kernel::certificate::recording::{NotPosed, Records as CertificateRecords, Recording as Certificates};
 use crate::semantic::kernel::derive::Outcome;
 use crate::semantic::kernel::property::recording::{Record as PropertyRecord, Recording as Properties};
@@ -264,6 +264,7 @@ struct CertificateCase {
     case: PathBuf,
     refusal: Option<String>,
     states: Vec<StateRecord>,
+    relations: Vec<FormationRecord>,
     certificates: CertificateRecords,
 }
 
@@ -283,14 +284,14 @@ fn certificate_corpus() -> &'static [CertificateCase] {
             let refusal = check_case(path);
             let (states, _) = states.finish();
             let certificates = certificates.finish();
-            relations.finish();
-            (refusal, states, certificates)
+            (refusal, states, relations.finish(), certificates)
         })
         .into_iter()
-        .map(|(case, (refusal, states, certificates))| CertificateCase {
+        .map(|(case, (refusal, states, relations, certificates))| CertificateCase {
             case,
             refusal,
             states,
+            relations,
             certificates,
         })
         .collect()
@@ -389,7 +390,8 @@ fn verdict_words(verdict: &Result<Certified, NotPosed>) -> String {
 /// beside the active checker and against its target: each local
 /// invariant's certificate is judged on the stand-in's facts twice, the
 /// second time on a state formed again, with no internal failure and the
-/// same verdict; no case whose ledger target rejects citing PRF-1 or PRF-2
+/// same verdict, and one whose function has no state by its formation
+/// alone; no case whose ledger target rejects citing PRF-1 or PRF-2
 /// has every certificate it judges holding; and no local invariant the
 /// active checker refuses as refuted has its certificate holding. A row per
 /// certificate gives its case, function, invariant, the active checker's
@@ -452,13 +454,29 @@ fn every_certificate_is_judged_beside_the_old_checker_and_its_target() {
                 rows.insert(format!("{id}\t{}\t{}\t{old}\t{target_words}\t{words}", record.function, row.name));
             }
         }
+        // A certificate whose function has no state is judged as far as it
+        // needs none: its steps' formation, multiplicities and lookups.
         for certificate in &case.certificates.certificates {
-            if !reached.contains(&certificate.invariant) {
-                rows.insert(format!(
-                    "{id}\t-\t{}\t{old}\t{target_words}\tnot reached: no state of its function is judged",
-                    certificate.name
-                ));
+            if reached.contains(&certificate.invariant) {
+                continue;
             }
+            let formed = case
+                .certificates
+                .steps(&certificate.invariant, &case.relations)
+                .map(|steps| form(&steps));
+            let words = match &formed {
+                Ok(None) => "formed; not reached: no state of its function is judged".to_owned(),
+                Ok(Some(verdict)) => format!("{} (with no state)", verdict_words(&Ok(verdict.clone()))),
+                Err(not_posed) => verdict_words(&Err(not_posed.clone())),
+            };
+            *tally
+                .entry(words.split(':').next().unwrap_or_default().to_owned())
+                .or_default() += 1;
+            if let Ok(Some(verdict @ Certified::Rejected(_))) = formed {
+                judged += 1;
+                verdicts.push(verdict);
+            }
+            rows.insert(format!("{id}\t-\t{}\t{old}\t{target_words}\t{words}", certificate.name));
         }
         if let Some((kind, Some(rule))) = target
             && kind == "reject"

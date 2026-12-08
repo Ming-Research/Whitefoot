@@ -19,7 +19,9 @@ use crate::semantic::kernel::certificate::{
 use crate::semantic::kernel::derive::domain::{Domain, row_domain};
 use crate::semantic::kernel::derive::{Outcome as Derived, contradictory};
 use crate::semantic::kernel::relation::recording::{FormationRecord, Recording as Relations, Site};
-use crate::semantic::kernel::relation::{Formed, Linear, Operand};
+use crate::semantic::kernel::relation::{
+    DomainSide, Formed, FormationFailure, Linear, Operand, Read, Refusal, Root, Version,
+};
 use crate::semantic::kernel::stand_in::{Mode, Sources, walk_with};
 use crate::semantic::kernel::state::recording::{KeptForm, Recording};
 use crate::semantic::kernel::state::values::ValueId;
@@ -39,6 +41,10 @@ fn scaled(steps: &str) -> String {
         "fn inner(p: u64, k: u64, j: u64, n: u64) -> at: u64 pure contract {{\n  requires n <= 1000_u64;\n  requires k <= 1000_u64;\n  requires p < k;\n  requires j < n;\n}} {{\n  let span = n * k;\n  let base = n * p;\n  let at = base + j;\n  invariant fits: base + j < span {{\n{steps}  }}\n  return at;\n}}\n"
     )
 }
+
+/// The certificate of `fits` with the multiplication its product folds to
+/// in one arm of a branch only, so that its fold fails [PRF-1].
+const ONE_ARM: &str = "fn inner(p: u64, k: u64, n: u64, flag: Bool) -> at: u64 pure contract {\n  requires n <= 1000_u64;\n  requires k <= 1000_u64;\n  requires p < k;\n} {\n  let span = n * k;\n  if flag {\n    let base = n * p;\n  }\n  invariant fits: n <= span {\n    use n times (p < k);\n  }\n  return span;\n}\n";
 
 /// One function's form and what the recordings saw in checking it.
 struct Fixture {
@@ -196,47 +202,59 @@ fn a_redundant_certificate_rejects_before_a_repeated_step() {
     assert!(!contradictory(&mut state, point).expect("decided").0);
 }
 
+/// The certificate of `fits` with one step whose target the basis decides
+/// from the requirement, so that it is redundant [DER-3].
+const REDUNDANT: &str = "fn inner(j: u64, n: u64) -> r: u64 pure contract {\n  requires j < n;\n} {\n  invariant fits: j < n {\n    use (j < n);\n  }\n  return j;\n}\n";
+
+/// A plain fact the new formation formed in `fixture`: one of its
+/// requirements, as a found name's fact.
+fn requirement(fixture: &Fixture) -> Formed<Read> {
+    fixture
+        .relations
+        .iter()
+        .find_map(|record| match (&record.site, &record.new) {
+            (Site::Requires, Ok(formed @ Formed::Plain(_))) => Some(formed.clone()),
+            _ => None,
+        })
+        .expect("a requirement is formed")
+}
+
+/// A named step `use fact(..);` at the node 9, at `count` values, whose
+/// name each lookup set finds as `found`.
+fn named_step(found: &Formed<Read>, lexical: bool, by_type: bool, count: usize) -> Step {
+    Step {
+        node: NodePath { components: vec![9] },
+        spelling: "use fact(j);".to_owned(),
+        premise: Premise::Named(Named {
+            name: "fact".to_owned(),
+            values: Ok(vec![
+                Operand::Integer(Linear::constant(0), CheckedType::Integer(IntegerType::U64));
+                count
+            ]),
+            lexical: lexical.then(|| Ok(found.clone())),
+            by_type: by_type.then(|| Ok(found.clone())),
+        }),
+    }
+}
+
 /// [PRF-2] a named step whose name neither lookup finds rejects as it
 /// forms, before the certificate's redundancy (F8, F9).
 #[test]
 fn an_unknown_name_rejects_before_redundancy() {
-    let items = "fn inner(j: u64, n: u64) -> r: u64 pure contract {\n  requires j < n;\n} {\n  invariant fits: j < n {\n    use (j < n);\n  }\n  return j;\n}\n";
-    let fixture = fixture(items, "inner");
-    let named = |lexical: bool, by_type: bool, count: usize| {
-        let template = fixture
-            .relations
-            .iter()
-            .find_map(|record| match (&record.site, &record.new) {
-                (Site::Requires, Ok(formed @ Formed::Plain(_))) => Some(formed.clone()),
-                _ => None,
-            })
-            .expect("a requirement is formed");
-        Step {
-            node: NodePath { components: vec![9] },
-            spelling: "use fact(j);".to_owned(),
-            premise: Premise::Named(Named {
-                name: "fact".to_owned(),
-                values: Ok(vec![
-                    Operand::Integer(Linear::constant(0), CheckedType::Integer(IntegerType::U64));
-                    count
-                ]),
-                lexical: lexical.then(|| Ok(template.clone())),
-                by_type: by_type.then(|| Ok(template.clone())),
-            }),
-        }
-    };
-    for (lexical, by_type, found) in [(false, false, 0), (true, true, 2)] {
-        let (outcome, _) = fixture.judge("fits", |steps| steps.push(named(lexical, by_type, 0)));
+    let fixture = fixture(REDUNDANT, "inner");
+    let found = requirement(&fixture);
+    for (lexical, by_type, found_by) in [(false, false, 0), (true, true, 2)] {
+        let (outcome, _) = fixture.judge("fits", |steps| steps.push(named_step(&found, lexical, by_type, 0)));
         let Outcome::Rejected(Rejection::Prf2(payload)) = &outcome else {
             panic!("PRF-2 before redundancy: {outcome:?}");
         };
-        assert_eq!(payload.found_by.len(), found);
+        assert_eq!(payload.found_by.len(), found_by);
         assert_eq!(payload.takes, None);
         assert_eq!(payload.node, NodePath { components: vec![9] });
     }
     // One lookup finds a plain fact, which takes no value: one written
     // value is a wrong count.
-    let (outcome, _) = fixture.judge("fits", |steps| steps.push(named(true, false, 1)));
+    let (outcome, _) = fixture.judge("fits", |steps| steps.push(named_step(&found, true, false, 1)));
     let Outcome::Rejected(Rejection::Prf2(payload)) = &outcome else {
         panic!("PRF-2 for a wrong count: {outcome:?}");
     };
@@ -245,13 +263,101 @@ fn an_unknown_name_rejects_before_redundancy() {
     // A name the lexical lookup finds whose range fact the new formation
     // did not form is the compiler's gap, not a lookup's failure.
     let (outcome, _) = fixture.judge("fits", |steps| {
-        let mut step = named(true, false, 0);
+        let mut step = named_step(&found, true, false, 0);
         if let Premise::Named(named) = &mut step.premise {
             named.lexical = Some(Err("not formed".to_owned()));
         }
         steps.push(step);
     });
     assert!(matches!(outcome, Outcome::Unsupported(_)), "{outcome:?}");
+}
+
+/// [PRF-1, REL-5] a step that does not form rejects at the node the
+/// formation refuses, before the certificate's redundancy, and is found with
+/// no state (the formation case).
+#[test]
+fn a_step_that_does_not_form_rejects_before_redundancy() {
+    let fixture = fixture(REDUNDANT, "inner");
+    let unformed = Step {
+        node: NodePath { components: vec![8] },
+        spelling: "use (j * n < n);".to_owned(),
+        premise: Premise::Comparison {
+            relation: Err(FormationFailure::Refused {
+                node: NodePath { components: vec![8, 1] },
+                reason: Refusal::NonAffine,
+            }),
+            multiplicity: None,
+        },
+    };
+    let (_, node) = invariant_point(&fixture.kept.form, "fits");
+    let mut steps = fixture.certificates.steps(&node, &fixture.relations).expect("the steps are posed");
+    assert_eq!(certificate::form(&steps), None, "the written steps form");
+    steps.push(unformed.clone());
+    let stateless = certificate::form(&steps).expect("a formation failure needs no state");
+    let (outcome, _) = fixture.judge("fits", |steps| steps.push(unformed));
+    assert_eq!(outcome, stateless);
+    let payload = prf1(&outcome);
+    assert_eq!(payload.condition, Condition::Formation);
+    assert_eq!(payload.node, NodePath { components: vec![8, 1] });
+    assert_eq!(
+        payload.repair.iter().map(Alternative::kind).collect::<Vec<_>>(),
+        vec!["use-live-spelling", "delete-step"]
+    );
+}
+
+/// [PRF-1, PRF-2] a named step whose name one lookup finds at the count its
+/// instance takes forms; its certificate is judged for redundancy and its
+/// count of steps, and then stops as unsupported, since its instance needs
+/// a fact the new state does not hold yet.
+#[test]
+fn a_named_step_whose_lookups_pass_stops_after_the_count() {
+    let redundant = fixture(REDUNDANT, "inner");
+    let found = requirement(&redundant);
+    let (outcome, _) = redundant.judge("fits", |steps| steps.push(named_step(&found, true, false, 0)));
+    assert_eq!(prf1(&outcome).condition, Condition::Redundant);
+    let open = fixture(&scaled("    use n times (p < k);\n    use (j < n);\n"), "inner");
+    let found = requirement(&open);
+    let (outcome, _) = open.judge("fits", |steps| steps.push(named_step(&found, true, false, 0)));
+    assert!(matches!(outcome, Outcome::Unsupported(_)), "{outcome:?}");
+    let (outcome, _) = open.judge("fits", |steps| steps.resize(STEPS + 1, named_step(&found, true, false, 0)));
+    assert_eq!(prf1(&outcome).condition, Condition::Count { steps: STEPS + 1 });
+}
+
+/// [PRF-2, INV-2] the type lookup finds a name only among the invariants the
+/// first written value's type declares: a part's invariant is not found on
+/// the whole, nor the whole's on the part, and a first value that is no
+/// place finds none.
+#[test]
+fn the_type_lookup_reads_the_first_value_s_type() {
+    let items = "struct Part {\n  value: u64;\n  invariant part_ok(part): part.value <= 10_u64;\n}\n\nstruct Whole {\n  part: Part;\n  count: u64;\n  invariant whole_ok(whole): whole.count <= 5_u64;\n}\n\nfn inner(whole: Whole) -> r: u64 pure {\n  return whole.count;\n}\n\nfn other(part: Part) -> r: u64 pure {\n  return part.value;\n}\n";
+    let fixture = fixture(items, "inner");
+    let nominal = |name: &str| {
+        fixture
+            .certificates
+            .type_invariants
+            .iter()
+            .find(|declared| declared.name == name)
+            .map(|declared| declared.nominal)
+            .unwrap_or_else(|| panic!("{name} is recorded"))
+    };
+    let place = |name: &str| {
+        Operand::Place(
+            Read {
+                root: Root::Parameter(0),
+                steps: Vec::new(),
+                version: Version::Entry,
+                domain: DomainSide::ProvedBefore,
+            },
+            CheckedType::Nominal(nominal(name)),
+        )
+    };
+    let lookup = |name: &str, first: Operand| fixture.certificates.type_lookup(name, Some(&vec![first]), &fixture.relations);
+    assert!(matches!(lookup("part_ok", place("part_ok")), Some(Ok(_))), "{:?}", lookup("part_ok", place("part_ok")));
+    assert!(matches!(lookup("whole_ok", place("whole_ok")), Some(Ok(_))), "{:?}", lookup("whole_ok", place("whole_ok")));
+    assert_eq!(lookup("part_ok", place("whole_ok")), None, "a part's invariant on the whole");
+    assert_eq!(lookup("whole_ok", place("part_ok")), None, "the whole's invariant on its part");
+    let integer = Operand::Integer(Linear::constant(0), CheckedType::Integer(IntegerType::U64));
+    assert_eq!(lookup("part_ok", integer), None, "a first value that is no place");
 }
 
 /// [PRF-1] two steps that state one comparison as DER-1 writes it reject at
@@ -290,8 +396,7 @@ fn a_product_folds_only_to_a_multiplication_on_every_path() {
     assert_eq!(prf1(&outcome).condition, Condition::Fold { term: 1 });
     assert_eq!(prf1(&outcome).repair.first().map(Alternative::kind), Some("bind-product"));
     // The multiplication of n by p in one arm only.
-    let one_arm = "fn inner(p: u64, k: u64, n: u64, flag: Bool) -> at: u64 pure contract {\n  requires n <= 1000_u64;\n  requires k <= 1000_u64;\n  requires p < k;\n} {\n  let span = n * k;\n  if flag {\n    let base = n * p;\n  }\n  invariant fits: n <= span {\n    use n times (p < k);\n  }\n  return span;\n}\n";
-    assert!(matches!(prf1(&verdict(one_arm)).condition, Condition::Fold { .. }));
+    assert!(matches!(prf1(&verdict(ONE_ARM)).condition, Condition::Fold { .. }));
     // Corner products past the operand type's range: no domain.
     let wide = "fn inner(p: u8, k: u8, n: u8) -> at: u8 pure contract {\n  requires n <= 100_u8;\n  requires k <= 100_u8;\n  requires p < k;\n} {\n  let span = n * k;\n  let base = n * p;\n  invariant fits: base < span {\n    use n times (p < k);\n  }\n  return base;\n}\n";
     assert!(matches!(prf1(&verdict(wide)).condition, Condition::Fold { .. }));
@@ -432,21 +537,35 @@ fn the_exact_multiplication_s_domain_is_its_four_corners() {
     );
 }
 
-/// [DIAG-5] every rejection of a certificate carries a repair, and every
-/// alternative has its words.
+/// [DIAG-5] every rejection of a certificate carries a repair, and each
+/// repair that rewrites a step is pinned by its applied source: carried out
+/// as written, the certificate holds in a state that is not contradictory.
+/// `DeleteSteps` and `ProveStepFirst` are pinned with F2 and F6.
 #[test]
 fn every_certificate_rejection_carries_a_repair() {
-    for items in [
-        scaled("    use n times (j < n);\n    use n times (p < k);\n"),
-        scaled("    use n times (k < p);\n    use (j < n);\n"),
-        scaled("    use n times (p < k);\n    use (j < n);\n    use (n > j);\n"),
-    ] {
-        let outcome = verdict(&items);
-        let Outcome::Rejected(rejection) = &outcome else {
-            panic!("a rejection: {outcome:?}");
+    let held = scaled("    use n times (p < k);\n    use (j < n);\n");
+    let pairs = [
+        (ONE_ARM.to_owned(), "bind-product", ONE_ARM.replace("  if flag {\n    let base = n * p;\n  }\n", "  let base = n * p;\n")),
+        (scaled("    use n times (k < p);\n    use (j < n);\n"), "replace-or-delete-step", held.clone()),
+        (scaled("    use n times (p < k);\n    use (j < n);\n    use (n > j);\n"), "delete-step", held.clone()),
+        (scaled("    use (j < n);\n"), "add-step", held),
+    ];
+    for (rejected, kind, applied) in pairs {
+        let (outcome, target) = fixture(&rejected, "inner").judge("fits", |_| ());
+        let (repair, rendered) = match &outcome {
+            Outcome::Rejected(rejection) => (rejection.repair().to_vec(), rejection.render()),
+            Outcome::TargetNotDerived(judgment) => {
+                let rejection = Rel6::of(&target, "fits", judgment);
+                (rejection.repair.clone(), rejection.render())
+            }
+            other => panic!("a rejection: {other:?}"),
         };
-        assert!(!rejection.repair().is_empty(), "{rejection:?}");
-        let rendered = rejection.render();
+        assert_eq!(repair.first().map(Alternative::kind), Some(kind), "{rendered}");
         assert!(rendered.contains("repair: ") && !rendered.contains('?'), "{rendered}");
+        let applied = fixture(&applied, "inner");
+        let (mut state, outcomes) = applied.walked();
+        assert_eq!(outcomes, vec![Outcome::Holds], "the {kind} repair carried out holds");
+        let (point, _) = invariant_point(&applied.kept.form, "fits");
+        assert!(!contradictory(&mut state, point).expect("decided").0, "{kind}");
     }
 }

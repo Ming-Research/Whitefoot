@@ -214,8 +214,8 @@ impl Records {
     }
 
     /// The invariant named `name` that the type of the first written value
-    /// declares [PRF-2].
-    fn type_lookup(
+    /// declares [PRF-2]; `None` where that type declares none of that name.
+    pub(crate) fn type_lookup(
         &self,
         name: &str,
         values: Option<&Vec<Operand>>,

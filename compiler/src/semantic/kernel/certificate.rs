@@ -7,9 +7,16 @@
 //! formed by the relation formation (C5) and their reads named by the state
 //! (C2). It returns whether the certificate holds, the first rejection in
 //! PRF-1's order, or the target not derived with the steps, which the place
-//! that owes the target rejects with its own rule [REL-6, PAR-3]. A
-//! separation certificate's pair obligation [PAR-3] is judged through the
-//! same entry by the parallel permission's block.
+//! that owes the target rejects with its own rule [REL-6, PAR-3]. [`form`]
+//! judges, with no state, what comes first in that order: each step's
+//! formation and multiplicity and a named step's lookups. A separation
+//! certificate's pair obligation [PAR-3] is judged through the same entries
+//! by the parallel permission's block.
+//!
+//! A named step's instance is not formed: it is derived over the range fact
+//! or type invariant it names as a fact of the state, which the new state
+//! does not hold yet (#471, #474), so a certificate with a named step whose
+//! lookups pass stops as unsupported after its count of steps.
 //!
 //! - [`recording`] keeps each certificate the active checker meets, as
 //!   written, for the compiler's tests.
@@ -24,15 +31,15 @@ use super::derive::number::Num;
 use super::derive::problem::integer_constant;
 use super::derive::{Judgment, Outcome as Derived, basis, judge as derive_one, judge_with};
 use super::relation::{
-    Atom, CompareOp, Exact, Formed, FormationFailure, Linear, Operand, OverI128, RangeClause, Read, Relation,
-    Root, Step as ReadStep, Sum, Written, compare,
+    Atom, CompareOp, Exact, Formed, FormationFailure, Linear, Operand, OverI128, Read, Relation, Sum, Written,
+    compare,
 };
 use super::state::facts::Fact;
 use super::state::values::ValueId;
 use super::state::{Point, State, StateFailure};
 use crate::NodePath;
 use crate::ir::{IrBlockId, IrInstruction, IrIntegerOperation, IrOperation};
-use crate::semantic::model::{CheckedMeasure, CheckedType};
+use crate::semantic::model::CheckedType;
 use rejection::{Alternative, Condition, Derivation, Disposition, Lookup, Prf1, Prf2, Rejection};
 
 /// The most steps one certificate holds [PRF-1].
@@ -122,9 +129,20 @@ pub(crate) enum Outcome {
     Unsupported(String),
 }
 
-/// A step formed over the values of the entering state.
+/// A step as it forms with no state [PRF-1, PRF-2].
+enum Shape<'s> {
+    Comparison {
+        relation: &'s Relation<Read>,
+        multiplicity: Option<&'s Multiplicity>,
+    },
+    /// A named step whose name one lookup found, at as many values as its
+    /// instance takes; its instance is not formed.
+    Named,
+}
+
+/// A comparison step formed over the values of the entering state.
 struct FormedStep {
-    /// The relation the step derives: its comparison, or its instance.
+    /// The comparison the step derives.
     derived: Relation<ValueId>,
     /// The multiplicity's value and spelling, where one is written.
     multiplied: Option<(Factor, String)>,
@@ -149,18 +167,63 @@ impl From<StateFailure> for Fault {
     }
 }
 
+impl Fault {
+    fn outcome(self) -> Outcome {
+        match self {
+            Self::Rejected(rejection) => Outcome::Rejected(*rejection),
+            Self::Unsupported(why) => Outcome::Unsupported(why),
+        }
+    }
+}
+
+/// The first failure of `steps` that needs no state, in source order: each
+/// step's formation and its multiplicity, and a named step's lookups and
+/// count of values [PRF-1, PRF-2]. `None` where every step forms; the rest
+/// of the certificate is judged in a state by [`judge`].
+pub(crate) fn form(steps: &[Step]) -> Option<Outcome> {
+    shapes(steps).err().map(Fault::outcome)
+}
+
+fn shapes(steps: &[Step]) -> Result<Vec<Shape<'_>>, Fault> {
+    steps
+        .iter()
+        .map(|step| match &step.premise {
+            Premise::Comparison { relation, multiplicity } => {
+                let relation = formation(step, relation.as_ref())?;
+                if let Some(multiplicity) = multiplicity {
+                    admitted(step, relation, multiplicity)?;
+                }
+                Ok(Shape::Comparison {
+                    relation,
+                    multiplicity: multiplicity.as_ref(),
+                })
+            }
+            Premise::Named(named) => {
+                lookup(step, named)?;
+                Ok(Shape::Named)
+            }
+        })
+        .collect()
+}
+
 /// Judges the certificate `steps` written for `target` at `point`, the
 /// entering state [PRF-1].
 pub(crate) fn judge(state: &mut State<'_>, point: Point, target: &Target, steps: &[Step]) -> Result<Outcome, StateFailure> {
     // 1. Each step's formation and its multiplicity, in source order; a
     // named step's lookups and count are judged as it forms [PRF-2].
+    let shapes = match shapes(steps) {
+        Ok(shapes) => shapes,
+        Err(fault) => return Ok(fault.outcome()),
+    };
     let mut formed = Vec::with_capacity(steps.len());
-    for step in steps {
-        match form_step(state, point, step) {
-            Ok(step) => formed.push(step),
-            Err(Fault::Rejected(rejection)) => return Ok(Outcome::Rejected(*rejection)),
-            Err(Fault::Unsupported(why)) => return Ok(Outcome::Unsupported(why)),
-        }
+    for shape in &shapes {
+        formed.push(match shape {
+            Shape::Comparison { relation, multiplicity } => match on_values(state, point, relation, *multiplicity) {
+                Ok(formed) => Some(formed),
+                Err(fault) => return Ok(fault.outcome()),
+            },
+            Shape::Named => None,
+        });
     }
     // 2. Redundancy: the basis decides the target with no step [DER-3].
     if !steps.is_empty() && basis(state, point, Some(&target.goal))? {
@@ -187,6 +250,13 @@ pub(crate) fn judge(state: &mut State<'_>, point: Point, target: &Target, steps:
             repair: vec![Alternative::SplitTarget],
         }));
     }
+    // A named step's instance is neither compared nor derived (see the
+    // module's documentation).
+    let Some(formed) = formed.into_iter().collect::<Option<Vec<_>>>() else {
+        return Ok(Outcome::Unsupported(
+            "a named step's instance needs its range fact or type invariant as a fact of the state, and the new state holds neither yet".to_owned(),
+        ));
+    };
     for (later, step) in formed.iter().enumerate() {
         if let Some(earlier) = formed[..later].iter().position(|other| other.derived == step.derived) {
             return Ok(rejected(Prf1 {
@@ -286,26 +356,19 @@ fn step_not_derived(step: &Step, judgment: &Judgment) -> Prf1 {
     }
 }
 
-/// Forms one step over the values of the entering state.
-fn form_step(state: &mut State<'_>, point: Point, step: &Step) -> Result<FormedStep, Fault> {
-    match &step.premise {
-        Premise::Comparison { relation, multiplicity } => {
-            let relation = formation(step, relation.as_ref())?;
-            let derived = named_values(state, point, relation)?;
-            let multiplied = match multiplicity {
-                None => None,
-                Some(multiplicity) => Some((factor(state, point, step, relation, multiplicity)?, multiplicity.spelling().to_owned())),
-            };
-            Ok(FormedStep { derived, multiplied })
-        }
-        Premise::Named(named) => {
-            let instance = instance(step, named)?;
-            Ok(FormedStep {
-                derived: named_values(state, point, &instance)?,
-                multiplied: None,
-            })
-        }
-    }
+/// Forms one comparison step over the values of the entering state.
+fn on_values(
+    state: &mut State<'_>,
+    point: Point,
+    relation: &Relation<Read>,
+    multiplicity: Option<&Multiplicity>,
+) -> Result<FormedStep, Fault> {
+    let derived = named_values(state, point, relation)?;
+    let multiplied = match multiplicity {
+        None => None,
+        Some(multiplicity) => Some((factor(state, point, multiplicity)?, multiplicity.spelling().to_owned())),
+    };
+    Ok(FormedStep { derived, multiplied })
 }
 
 /// A formation's outcome as a step's: a refused form rejects at its node,
@@ -338,16 +401,10 @@ fn named_values(state: &mut State<'_>, point: Point, relation: &Relation<Read>) 
         .ok_or_else(|| Fault::Unsupported("the state names no value for a read of a step".to_owned()))
 }
 
-/// The value a multiplied step's multiplicity names: a live binding or a
-/// named const of an unsigned integer type, before a comparison other than
-/// `!=` [PRF-1].
-fn factor(
-    state: &mut State<'_>,
-    point: Point,
-    step: &Step,
-    relation: &Relation<Read>,
-    multiplicity: &Multiplicity,
-) -> Result<Factor, Fault> {
+/// Whether a multiplied step's multiplicity is admitted: a live binding or
+/// a named const of an unsigned integer type, before a comparison other
+/// than `!=` [PRF-1].
+fn admitted(step: &Step, relation: &Relation<Read>, multiplicity: &Multiplicity) -> Result<(), Fault> {
     let refuse = |reason: &'static str| {
         Fault::Rejected(Box::new(Rejection::Prf1(Prf1 {
             node: step.node.clone(),
@@ -368,25 +425,24 @@ fn factor(
         return Err(refuse("a multiplied step's comparison is not one of `<`, `<=`, `==`, `>=` and `>`"));
     }
     match multiplicity {
-        Multiplicity::Binding { read, ty, live, .. } => {
-            if !*live {
-                return Err(refuse("the multiplicity names no live binding"));
-            }
-            if !unsigned(*ty) {
-                return Err(refuse("the multiplicity's type is not an unsigned integer type"));
-            }
-            match state.value_of(point, read)? {
-                Some(value) => Ok(Factor::Value(value)),
-                None => Err(Fault::Unsupported("the state names no value for a multiplicity".to_owned())),
-            }
+        Multiplicity::Binding { live: false, .. } => Err(refuse("the multiplicity names no live binding")),
+        Multiplicity::Binding { ty, .. } | Multiplicity::Const { ty, .. } if !unsigned(*ty) => {
+            Err(refuse("the multiplicity's type is not an unsigned integer type"))
         }
-        Multiplicity::Const { value, ty, .. } => {
-            if !unsigned(*ty) {
-                return Err(refuse("the multiplicity's type is not an unsigned integer type"));
-            }
-            Ok(Factor::Const(Num::from(*value)))
-        }
+        Multiplicity::Binding { .. } | Multiplicity::Const { .. } => Ok(()),
         Multiplicity::NotInteger { .. } => Err(refuse("the multiplicity names a const of no integer type")),
+    }
+}
+
+/// The value an admitted multiplicity names in the entering state.
+fn factor(state: &mut State<'_>, point: Point, multiplicity: &Multiplicity) -> Result<Factor, Fault> {
+    match multiplicity {
+        Multiplicity::Binding { read, .. } => match state.value_of(point, read)? {
+            Some(value) => Ok(Factor::Value(value)),
+            None => Err(Fault::Unsupported("the state names no value for a multiplicity".to_owned())),
+        },
+        Multiplicity::Const { value, .. } => Ok(Factor::Const(Num::from(*value))),
+        Multiplicity::NotInteger { .. } => Err(Fault::Unsupported("a multiplicity of no integer type was admitted".to_owned())),
     }
 }
 
@@ -522,9 +578,9 @@ fn covers(state: &State<'_>, applications: &[Point], point: Point) -> bool {
     true
 }
 
-/// A named step's instance [PRF-2]: its name found by exactly one lookup,
-/// at as many values as the instance takes.
-fn instance(step: &Step, named: &Named) -> Result<Relation<Read>, Fault> {
+/// A named step's lookups [PRF-2]: its name found by exactly one lookup, at
+/// as many values as the instance takes.
+fn lookup(step: &Step, named: &Named) -> Result<(), Fault> {
     let mut found_by = Vec::new();
     if named.lexical.is_some() {
         found_by.push(Lookup::Lexical);
@@ -532,7 +588,7 @@ fn instance(step: &Step, named: &Named) -> Result<Relation<Read>, Fault> {
     if named.by_type.is_some() {
         found_by.push(Lookup::Type);
     }
-    let lookup = |takes: Option<usize>, found_by: Vec<Lookup>, repair: Alternative| {
+    let rejected = |takes: Option<usize>, found_by: Vec<Lookup>, repair: Alternative| {
         Fault::Rejected(Box::new(Rejection::Prf2(Prf2 {
             node: step.node.clone(),
             name: named.name.clone(),
@@ -545,7 +601,7 @@ fn instance(step: &Step, named: &Named) -> Result<Relation<Read>, Fault> {
         (Some(found), None) => (found, false),
         (None, Some(found)) => (found, true),
         (None, None) => {
-            return Err(lookup(
+            return Err(rejected(
                 None,
                 found_by,
                 Alternative::NameFound {
@@ -554,7 +610,7 @@ fn instance(step: &Step, named: &Named) -> Result<Relation<Read>, Fault> {
             ));
         }
         (Some(_), Some(_)) => {
-            return Err(lookup(
+            return Err(rejected(
                 None,
                 found_by,
                 Alternative::NameOneFact {
@@ -573,7 +629,7 @@ fn instance(step: &Step, named: &Named) -> Result<Relation<Read>, Fault> {
     let takes = bound + usize::from(by_type);
     let values = formation(step, named.values.as_ref())?;
     if values.len() != takes {
-        return Err(lookup(
+        return Err(rejected(
             Some(takes),
             found_by,
             Alternative::WriteValues {
@@ -582,191 +638,7 @@ fn instance(step: &Step, named: &Named) -> Result<Relation<Read>, Fault> {
             },
         ));
     }
-    let (first, rest) = if by_type {
-        match values.split_first() {
-            Some((Operand::Place(read, _), rest)) => (Some(read.clone()), rest),
-            // The first value of a type invariant's instance is the value
-            // whose type declares it: a place, never an integer sum.
-            _ => {
-                return Err(lookup(
-                    Some(takes),
-                    found_by,
-                    Alternative::NameFound {
-                        name: named.name.clone(),
-                    },
-                ));
-            }
-        }
-    } else {
-        (None, values.as_slice())
-    };
-    let substitution = Substitution {
-        first,
-        bound: rest
-            .iter()
-            .map(|value| match value {
-                Operand::Integer(linear, _) => linear.clone(),
-                Operand::Place(read, _) => Linear {
-                    terms: vec![(read.clone(), 1)],
-                    constant: 0,
-                },
-            })
-            .collect(),
-    };
-    let instance = match found {
-        Formed::Plain(relation) => substitution.relation(relation),
-        Formed::Forall(clause) => substitution.clause(clause),
-    };
-    instance.map_err(|OverI128| Fault::Unsupported(format!("the instance of {} leaves i128", named.name)))
-}
-
-/// The written values a named step puts for a fact's binder and bound
-/// variables.
-struct Substitution {
-    /// The value whose type declares the invariant, for its binder.
-    first: Option<Read>,
-    /// The value of each bound variable, in order.
-    bound: Vec<Linear<Read>>,
-}
-
-impl Substitution {
-    fn read(&self, read: &Read) -> Result<Linear<Read>, OverI128> {
-        let mut steps = Vec::with_capacity(read.steps.len());
-        for step in &read.steps {
-            steps.push(match step {
-                ReadStep::Index(offset) => ReadStep::Index(self.linear(offset)?),
-                other => other.clone(),
-            });
-        }
-        let single = |read: Read| Linear {
-            terms: vec![(read, 1)],
-            constant: 0,
-        };
-        Ok(match (&read.root, &self.first) {
-            (Root::Bound(position), _) if steps.is_empty() => self
-                .bound
-                .get(*position as usize)
-                .cloned()
-                .unwrap_or_else(|| Linear::constant(0)),
-            (Root::Parameter(0), Some(first)) => {
-                let mut whole = first.steps.clone();
-                whole.extend(steps);
-                single(Read {
-                    root: first.root.clone(),
-                    steps: whole,
-                    version: first.version,
-                    domain: read.domain,
-                })
-            }
-            _ => single(Read { steps, ..read.clone() }),
-        })
-    }
-
-    fn linear(&self, linear: &Linear<Read>) -> Result<Linear<Read>, OverI128> {
-        let mut sum = Sum::constant(Exact::from(linear.constant));
-        for (read, coefficient) in &linear.terms {
-            sum.add_scaled(&self.read(read)?.sum(), &Exact::from(*coefficient));
-        }
-        sum.linear()
-    }
-
-    fn relation(&self, relation: &Relation<Read>) -> Result<Relation<Read>, OverI128> {
-        let mut failed = false;
-        let substituted = relation.map_keys(&mut |read| {
-            self.read(read).unwrap_or_else(|_| {
-                failed = true;
-                Linear::constant(0)
-            })
-        })?;
-        if failed { Err(OverI128) } else { Ok(substituted) }
-    }
-
-    /// The instance of a range fact at the written values: each conclusion
-    /// where the ranges and guards hold at them and every read it depends on
-    /// is defined [PRF-2, REL-4].
-    fn clause(&self, clause: &RangeClause<Read>) -> Result<Relation<Read>, OverI128> {
-        let mut premises = Vec::new();
-        for (position, (lower, upper)) in clause.binders.iter().enumerate() {
-            let value = self.bound.get(position).cloned().unwrap_or_else(|| Linear::constant(0));
-            let (value, lower, upper) = (value.sum(), self.linear(lower)?.sum(), self.linear(upper)?.sum());
-            premises.push(compare(&lower, Written::LessEqual, &value)?);
-            premises.push(compare(&value, Written::Less, &upper)?);
-        }
-        for guard in &clause.guards {
-            premises.push(self.relation(guard)?);
-        }
-        let mut conclusions = Vec::with_capacity(clause.conclusions.len());
-        for conclusion in &clause.conclusions {
-            let conclusion = self.relation(conclusion)?;
-            let mut alternatives = premises
-                .iter()
-                .chain(&defined(&conclusion)?)
-                .map(|premise| Relation::Not(Box::new(premise.clone())))
-                .collect::<Vec<_>>();
-            alternatives.push(conclusion);
-            conclusions.push(Relation::Or(alternatives));
-        }
-        Ok(match conclusions.len() {
-            1 => conclusions.pop().unwrap_or(Relation::True),
-            _ => Relation::And(conclusions),
-        })
-    }
-}
-
-/// Where the reads of `relation` that hold only where defined are defined:
-/// each element subscript within its run's length [REL-4].
-fn defined(relation: &Relation<Read>) -> Result<Vec<Relation<Read>>, OverI128> {
-    let mut reads = Vec::new();
-    collect_reads(relation, &mut reads);
-    let mut premises = Vec::new();
-    for read in reads {
-        if read.domain != super::relation::DomainSide::HoldsWhereDefined {
-            continue;
-        }
-        for (position, step) in read.steps.iter().enumerate() {
-            let ReadStep::Index(offset) = step else {
-                continue;
-            };
-            let mut length = Read {
-                steps: read.steps[..position].to_vec(),
-                ..read.clone()
-            };
-            length.steps.push(ReadStep::Measure(CheckedMeasure::Length));
-            let offset = offset.sum();
-            premises.push(compare(&offset, Written::GreaterEqual, &Sum::constant(Exact::default()))?);
-            premises.push(compare(&offset, Written::Less, &Sum::term(length))?);
-        }
-    }
-    premises.dedup();
-    Ok(premises)
-}
-
-fn collect_reads(relation: &Relation<Read>, out: &mut Vec<Read>) {
-    match relation {
-        Relation::True | Relation::False => {}
-        Relation::Not(inner) => collect_reads(inner, out),
-        Relation::And(parts) | Relation::Or(parts) => {
-            for part in parts {
-                collect_reads(part, out);
-            }
-        }
-        Relation::Atom(Atom::Compare(atom)) => {
-            for (read, _) in atom.terms() {
-                if !out.contains(read) {
-                    out.push(read.clone());
-                }
-            }
-        }
-        Relation::Atom(Atom::Domain(atom)) => {
-            for operand in &atom.operands {
-                for (read, _) in &operand.terms {
-                    if !out.contains(read) {
-                        out.push(read.clone());
-                    }
-                }
-            }
-        }
-    }
+    Ok(())
 }
 
 /// A relation over the values `value` names for its reads; `None` where a
