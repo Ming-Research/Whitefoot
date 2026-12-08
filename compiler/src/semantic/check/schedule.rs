@@ -81,12 +81,15 @@ impl Checker<'_, '_> {
         let const_parameter_types: HashMap<_, _> = self.types.const_generic_types().collect();
         let type_spellings = self.types.diagnostic_constant_type_spellings();
         let copy_type_parameters = self.types.copy_type_parameters();
-        let supplied_definitions = self
-            .types
-            .signatures
-            .iter()
-            .map(|signature| self.types.supplied_definition(signature))
-            .collect::<Result<Vec<_>, _>>()?;
+        let supplied_definitions = if records_states() {
+            self.types
+                .signatures
+                .iter()
+                .map(|signature| self.types.supplied_definition(signature))
+                .collect::<Result<Vec<_>, _>>()?
+        } else {
+            Vec::new()
+        };
         let renaming_classes = (0..functions.len())
             .map(|index| {
                 judged
@@ -595,6 +598,19 @@ impl Checker<'_, '_> {
     }
 }
 
+/// Whether a compiler test records the new checker's states on this thread,
+/// whose fact sources alone read which definitions the build supplies.
+#[cfg(test)]
+fn records_states() -> bool {
+    super::super::kernel::state::recording::current().is_some()
+}
+
+/// Never outside the compiler's own tests.
+#[cfg(not(test))]
+const fn records_states() -> bool {
+    false
+}
+
 /// The source text of a node, a function's name and a module's source, which
 /// the new checker's keys and payloads a compiler test forms name them by.
 struct CheckerNames<'t> {
@@ -602,8 +618,9 @@ struct CheckerNames<'t> {
     bundle: &'t crate::source::SourceBundle,
     functions: &'t [CheckedFunctionInventory],
     /// Whether the build supplies each function instance's definition, by
-    /// its id; read before the analyses because the declaration inventory is
-    /// not shared between the threads they run on.
+    /// its id, where a test records states and empty elsewhere; read before
+    /// the analyses because the declaration inventory is not shared between
+    /// the threads they run on.
     supplied: &'t [bool],
 }
 
