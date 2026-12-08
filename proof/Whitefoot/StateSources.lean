@@ -318,11 +318,13 @@ def readsValues (st : State σ) (s : Stated) : Bool :=
   s.names.all fun x => st.isVal x || ((σ.constant x).isSome && !st.has x)
 
 /-- The state with a clause over its values as a fact, where each name the
-clause reads is one a fact may read: a clause one of whose reads has no value
-in the state, such as the referent of a reference of several paths, adds no
-fact. -/
+clause reads is one a fact may read and each range reads only the variables
+of the binders before it: a clause one of whose reads has no value in the
+state, such as the referent of a reference of several paths, adds no fact.
+REL-1 puts a bound variable in scope only in the ranges after its own, so
+no written clause reads one before (`Stated.scoped`). -/
 def addRead (st : State σ) (id : String) (c : Cond) (s : Stated) (src : FactSource) : State σ :=
-  if st.readsValues s then st.addFact id c s src else st
+  if st.readsValues s && s.scoped then st.addFact id c s src else st
 
 /-- A reference value's one path, where it has one. -/
 def singleTarget (st : State σ) (x : String) : Option RefTarget :=
