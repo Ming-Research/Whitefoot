@@ -36,8 +36,8 @@ def after (c : Script) (env : Env) (sched : List StrandId) : Option (Machine Pt)
 production of each one's outcome, and the host's termination. A strand the
 machine does not have takes no step (`StrandStep.absent`), and the host
 produces no outcome for it, so these are all the sources `Final` asks of. -/
-def sources (m : Machine Pt) : List Source :=
-  m.strands.flatMap (fun st => [Source.strand st.id, Source.host st.id]) ++ [Source.terminate]
+def sources (m : Machine Pt) : List StepSource :=
+  m.strands.flatMap (fun st => [StepSource.strand st.id, StepSource.host st.id]) ++ [StepSource.terminate]
 
 /-- Tests `Final`: no source has a step the inputs allow. -/
 def isFinal (c : Script) (env : Env) (m : Machine Pt) : Bool :=
@@ -409,7 +409,7 @@ def levels (c : Script) (env : Env) : Nat → List (Machine Pt) → List (List (
 /-- `innerStep` of `Determinism.lean`: a step of a source that the inputs
 allow, after which the execution has not ended and the orders still cover the
 machine. -/
-def inner (c : Script) (env : Env) (m : Machine Pt) (s : Source) : Option (Machine Pt) :=
+def inner (c : Script) (env : Env) (m : Machine Pt) (s : StepSource) : Option (Machine Pt) :=
   match stepAt c env m s with
   | some m' => if m'.ended.isNone && covers env m' then some m' else none
   | none => none
@@ -417,7 +417,7 @@ def inner (c : Script) (env : Env) (m : Machine Pt) (s : Source) : Option (Machi
 /-- `endStep` of `Determinism.lean`: a step of a source that the inputs allow,
 that ends the execution, and after which the orders still cover the
 machine. -/
-def endingStep (c : Script) (env : Env) (m : Machine Pt) (s : Source) : Option (Machine Pt) :=
+def endingStep (c : Script) (env : Env) (m : Machine Pt) (s : StepSource) : Option (Machine Pt) :=
   match stepAt c env m s with
   | some m' => if m'.ended.isSome && covers env m' then some m' else none
   | none => none

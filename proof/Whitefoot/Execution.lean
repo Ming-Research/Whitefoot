@@ -120,7 +120,7 @@ but the host's two is a strand's [HOST-2]. A production names the strand
 whose call it concerns, so that the order of host effects, which names that
 strand's origin, decides which production may come next, as it decides a
 strand's own host effects [EXEC-7]. -/
-inductive Source where
+inductive StepSource where
   | strand (s : StrandId)
   | host (s : StrandId)
   | terminate
@@ -131,7 +131,7 @@ namespace Event
 /-- The source of an event: for a produced outcome, the host producing for
 the event's strand; for a termination, the host terminating; the strand
 otherwise. -/
-def source (e : Event) : Source :=
+def source (e : Event) : StepSource :=
   match e.kind with
   | .hostProduce .. => .host e.strand
   | .hostTermination _ => .terminate

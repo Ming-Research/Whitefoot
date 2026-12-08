@@ -73,7 +73,7 @@ steps. -/
 def explore (c : Script) (env : Env) : Nat → Machine Pt → Option (List (Machine Pt))
   | 0, _ => none
   | fuel + 1, m =>
-    let sources := m.strands.flatMap (fun st => [Source.strand st.id, Source.host st.id]) ++ [Source.terminate]
+    let sources := m.strands.flatMap (fun st => [StepSource.strand st.id, StepSource.host st.id]) ++ [StepSource.terminate]
     let next := sources.filterMap fun a => stepAt c env m a
     if next.isEmpty then some [m]
     else

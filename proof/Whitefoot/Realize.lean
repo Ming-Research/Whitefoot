@@ -542,7 +542,7 @@ return of that call, a self-tail transfer keeping the depth. -/
 inductive ReachesAbove [Code C P] (c : C) (env : Env) (s : StrandId) (d : Nat) :
     Machine P → Machine P → Prop where
   | refl (m : Machine P) : ReachesAbove c env s d m m
-  | step (m m' n : Machine P) (src : Source) :
+  | step (m m' n : Machine P) (src : StepSource) :
       stepAt c env m src = some m' → (∀ st, m'.strand? s = some st → d < st.frames.length) →
       ReachesAbove c env s d m' n → ReachesAbove c env s d m n
 

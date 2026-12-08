@@ -240,7 +240,7 @@ everything before it: the trace so far is kept, a place no access of the
 ending step writes holds what it held, so an outcome the host produced and
 what it wrote stay, and no step follows. It holds for every input. -/
 def EndKeepsProducedEffects : Prop :=
-  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m m' : Machine P) (src : Source) (p : Place),
+  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m m' : Machine P) (src : StepSource) (p : Place),
     Reaches c env (Machine.start c) m → m.ended = none → stepAt c env m src = some m' →
     m'.ended.isSome = true →
     m.trace.toList <+: m'.trace.toList ∧ (∀ src', stepAt c env m' src' = none) ∧

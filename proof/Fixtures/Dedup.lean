@@ -556,7 +556,7 @@ theorem stepBy_absent (c : C) (env : Env) (m : Machine Pt) (s : StrandId)
   | none => simp [stepBy, stepStrand, hm, hn]
 
 /-- Where only the root context can step, a step is the root context's. -/
-theorem rootStep {c : C} {env : Env} {m m₁ : Machine Pt} {src : Source}
+theorem rootStep {c : C} {env : Env} {m m₁ : Machine Pt} {src : StepSource}
     (hr : rootOnly c env m = true) (hs : stepAt c env m src = some m₁) : stepBy c env m [] = some m₁ := by
   unfold rootOnly at hr
   rw [Bool.and_eq_true, Bool.and_eq_true] at hr

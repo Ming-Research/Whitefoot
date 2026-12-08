@@ -78,12 +78,12 @@ def bindArgs (store : Store) (act : ActId) (args : List (String × Held)) : Stor
   args.foldl (fun s (n, v) => s.setRoot (.binding act n) (some v)) (store.beginActivation act)
 
 /-- Write each place its value, in order, as a row's writes are. -/
-def writeAll (m : Machine P) (s : StrandId) (holding : List ObjId) :
+def writePairs (m : Machine P) (s : StrandId) (holding : List ObjId) :
     List (Place × Held) → Except String (Machine P)
   | [] => .ok m
   | (p, v) :: rest =>
     match lifecycleWrite m s holding p v with
-    | .ok m => writeAll m s holding rest
+    | .ok m => writePairs m s holding rest
     | .error e => .error e
 
 /-- The host produces the outcome `v` of a host call of strand `s`, its
@@ -91,7 +91,7 @@ running activation's origin's `call`-th, and writes `writes` through its
 arguments [HOST-2, HOST-3]: the event that fixes them, then the writes. -/
 def produce (m : Machine P) (s : StrandId) (holding : List ObjId) (call : Nat) (v : Held)
     (writes : List (Place × Held)) : Except String (Machine P) :=
-  writeAll (m.emit s [.hostProduce call v (writes.map Prod.snd)]) s holding writes
+  writePairs (m.emit s [.hostProduce call v (writes.map Prod.snd)]) s holding writes
 
 /-- The events of binding an activation's parameters: for each reference
 argument, the places its parameter selects [REF-1]. -/
@@ -319,7 +319,7 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
       | g :: rest =>
         let m : Machine P := m.emit s (activationEnd m.store f.act)
         let m : Machine P := { m with store := m.store.dropActivation f.act }
-        match writeAll m s st.writes (if received then (dests.map st.reached).zip results else []) with
+        match writePairs m s st.writes (if received then (dests.map st.reached).zip results else []) with
         | .ok m => .next (m.setStrand { st with frames := g :: rest }) eff
         | .error e => .stop (.stuck e)
       | [] =>
@@ -427,7 +427,7 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
       -- produces its outcome and the context resumes with it at once.
       let v := env.inputs.hostOutcome o k
       let ws := (writes.map st.reached).zip (env.inputs.hostWrites o k)
-      match writeAll (m.emit s [.hostNow fn args k v (ws.map Prod.snd) accs]) s st.writes ws with
+      match writePairs (m.emit s [.hostNow fn args k v (ws.map Prod.snd) accs]) s st.writes ws with
       | .error e => .stop (.stuck e)
       | .ok m' =>
         match lifecycleWrite m' s st.writes (st.reached dest) v with
@@ -702,7 +702,7 @@ def terminateStep (env : Env) (m : Machine P) : Option (Machine P) :=
 host's production of a strand's outcome or termination of the execution,
 which it takes only while the execution has not ended and has met no
 exhaustion. -/
-def stepAt [Code C P] (c : C) (env : Env) (m : Machine P) : Source → Option (Machine P)
+def stepAt [Code C P] (c : C) (env : Env) (m : Machine P) : StepSource → Option (Machine P)
   | .strand s => stepBy c env m s
   | .host s => if m.hostMay env then produceStep env m s else none
   | .terminate => if m.hostMay env then terminateStep env m else none
@@ -718,7 +718,7 @@ def Machine.start [Code C P] (c : C) (record : Bool := true) : Machine P :=
 step of some strand or of the host that the inputs allow. -/
 inductive Reaches [Code C P] (c : C) (env : Env) : Machine P → Machine P → Prop where
   | refl (m : Machine P) : Reaches c env m m
-  | step (m m' m'' : Machine P) (src : Source) :
+  | step (m m' m'' : Machine P) (src : StepSource) :
       stepAt c env m src = some m' → Reaches c env m' m'' → Reaches c env m m''
 
 /-- A machine at which neither a strand nor the host takes a further step. -/
@@ -733,7 +733,7 @@ the progress premise: a strand that does not wait, or whose host outcome has
 been produced or whose joined strand has completed, eventually takes its next
 step, and a begun atomic statement whose object is free and whose guard is
 true eventually takes effect: its strand can then step (`atomicStep`). -/
-def Fair [Code C P] (c : C) (env : Env) (ms : Nat → Machine P) (sched : Nat → Source) : Prop :=
+def Fair [Code C P] (c : C) (env : Env) (ms : Nat → Machine P) (sched : Nat → StepSource) : Prop :=
   (∀ n, ms (n + 1) = (stepAt c env (ms n) (sched n)).getD (ms n)) ∧
   ∀ n s, (stepAt c env (ms n) s).isSome →
     ∃ k, n ≤ k ∧ ((sched k = s ∧ (stepAt c env (ms k) s).isSome) ∨ (stepAt c env (ms k) s).isNone)

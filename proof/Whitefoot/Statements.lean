@@ -132,7 +132,7 @@ def EndOfLifeOnce : Prop :=
 /-- EXEC-8, line 2: once the execution has ended no strand takes a step,
 and neither does the host. -/
 def EndedTakesNoStep : Prop :=
-  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m : Machine P) (src : Source),
+  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m : Machine P) (src : StepSource),
     m.ended.isSome = true → stepAt c env m src = none
 
 -- spec STOR-8 f44375a8a146a933

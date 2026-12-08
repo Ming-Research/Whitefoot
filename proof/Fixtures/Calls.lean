@@ -706,7 +706,7 @@ def producesSecond : Env := { inputs := { hostOrder := [[], [0], [0], []] } }
 
 /-- The machine once both calls are outstanding. -/
 def bothWaiting : Option (Machine Pt) :=
-  [Source.strand [], Source.strand [], Source.strand [0]].foldlM
+  [StepSource.strand [], StepSource.strand [], StepSource.strand [0]].foldlM
     (fun m a => stepAt twoWaiting producesSecond m a) (Machine.start twoWaiting)
 
 -- HOST-2 and EXEC-7: the order of host effects decides which outstanding

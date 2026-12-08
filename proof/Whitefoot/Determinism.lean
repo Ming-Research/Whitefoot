@@ -7,7 +7,7 @@ import Whitefoot.Confluence
 The determinism statement of part L1 follows from local properties of the
 machine's steps by the argument of `Confluence.lean`, which knows nothing of
 the machine. This file instantiates that argument: a state is a machine; a
-label is a source, a strand or one of the host's steps (`Source`); a step is
+label is a source, a strand or one of the host's steps (`StepSource`); a step is
 a step of that source that the inputs allow, that leaves the execution not
 ended and after which the orders of the inputs still cover the machine
 (`innerStep`); a step that ends the execution is one that ends it within the
@@ -42,7 +42,7 @@ def Env.noExhaustion (env : Env) : Env := { env with exhaust := Exhaust.never }
 open Classical in
 /-- A step of source `s` that the inputs allow, after which the execution has
 not ended and the orders of the inputs still cover the machine. -/
-noncomputable def innerStep [Code C P] (c : C) (env : Env) (m : Machine P) (s : Source) :
+noncomputable def innerStep [Code C P] (c : C) (env : Env) (m : Machine P) (s : StepSource) :
     Option (Machine P) :=
   match stepAt c env m s with
   | some n => if n.ended = none ∧ OrdersCover env n then some n else none
@@ -51,7 +51,7 @@ noncomputable def innerStep [Code C P] (c : C) (env : Env) (m : Machine P) (s : 
 open Classical in
 /-- A step of source `s` that the inputs allow, that ends the execution, and
 after which the orders of the inputs still cover the machine. -/
-noncomputable def endStep [Code C P] (c : C) (env : Env) (m : Machine P) (s : Source) :
+noncomputable def endStep [Code C P] (c : C) (env : Env) (m : Machine P) (s : StepSource) :
     Option (Machine P) :=
   match stepAt c env m s with
   | some n => if n.ended ≠ none ∧ OrdersCover env n then some n else none
@@ -82,12 +82,12 @@ structure Machine.Same (m n : Machine P) : Prop where
 strand's (`strandEvents`). The host's steps make only the events whose source
 is the host, which the external history holds, so they are compared through
 `observable`. -/
-def sourceEvents (t : Array Event) : Source → List Event
+def sourceEvents (t : Array Event) : StepSource → List Event
   | .strand s => strandEvents t s
   | _ => []
 
 /-- Whether a source has completed: a strand that has; the host never does. -/
-def SourceCompleted (m : Machine P) : Source → Prop
+def SourceCompleted (m : Machine P) : StepSource → Prop
   | .strand s => CompletedIn m s
   | _ => False
 
@@ -125,7 +125,7 @@ def ReachableWellFormed : Prop :=
 step of the same source from every good machine that holds the same state,
 and the two machines after it hold the same state. -/
 def SameRespectsSteps : Prop :=
-  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m m' n : Machine P) (a : Source),
+  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m m' n : Machine P) (a : StepSource),
     Good c env m → Good c env m' → Machine.Same m m' → stepAt c env m a = some n →
       ∃ n', stepAt c env m' a = some n' ∧ Machine.Same n n'
 
@@ -133,15 +133,15 @@ def SameRespectsSteps : Prop :=
 strand's events grow, every other strand's staying as they were, and a step
 of the host changes no strand's. -/
 def EventsStayWithTheirStrand : Prop :=
-  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m n : Machine P) (a : Source) (b : StrandId),
+  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m n : Machine P) (a : StepSource) (b : StrandId),
     stepAt c env m a = some n →
       strandEvents m.trace b <+: strandEvents n.trace b ∧
-        (Source.strand b ≠ a → strandEvents n.trace b = strandEvents m.trace b)
+        (StepSource.strand b ≠ a → strandEvents n.trace b = strandEvents m.trace b)
 
 /-- A strand that has completed stays completed after every step, and a step
 that ends the execution completes no strand. -/
 def CompletedStays : Prop :=
-  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m n : Machine P) (a : Source) (b : StrandId),
+  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m n : Machine P) (a : StepSource) (b : StrandId),
     stepAt c env m a = some n →
       (CompletedIn m b → CompletedIn n b) ∧
         (n.ended ≠ none → CompletedIn n b → CompletedIn m b)
@@ -151,19 +151,19 @@ orders are steps of one source: each takes the same place of the order of
 host effects, a place the host's termination takes from `termination` and no
 strand's host effect then takes. -/
 def OneEndInTurn : Prop :=
-  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m na nb : Machine P) (a b : Source),
+  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m na nb : Machine P) (a b : StepSource),
     Good c env m → endStep c env m a = some na → endStep c env m b = some nb → a = b
 
 /-- Where the orders cover the machine after a step from a good machine, they
 cover it before: a step only adds to the counts of ordered effects. -/
 def OrdersStayCovered : Prop :=
-  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m n : Machine P) (s : Source),
+  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m n : Machine P) (s : StepSource),
     Good c env m → stepAt c env m s = some n → OrdersCover env n → OrdersCover env m
 
 /-- A step the inputs allow is allowed, to the same machine, with every order
 of the inputs left open. -/
 def OpenOrdersAllowEveryStep : Prop :=
-  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m n : Machine P) (s : Source),
+  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m n : Machine P) (s : StepSource),
     stepAt c env m s = some n → stepAt c env.unordered m s = some n
 
 /-- Under a trusted base that reports no exhaustion, two steps of different
@@ -171,7 +171,7 @@ sources from a good machine, each allowed by the inputs, leaving the execution
 not ended and within the orders, can be taken in either order, to machines
 that hold the same state. -/
 def StepsCommute : Prop :=
-  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m ma mb : Machine P) (a b : Source),
+  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m ma mb : Machine P) (a b : StepSource),
     env.exhaust = Exhaust.never → Good c env m → a ≠ b →
     innerStep c env m a = some ma → innerStep c env m b = some mb →
       ∃ mab mba, innerStep c env ma b = some mab ∧ innerStep c env mb a = some mba ∧
@@ -182,7 +182,7 @@ machine that ends the execution within the orders is, after a step of another
 source that does not, still such a step, with the same observable behavior
 and the same events of its source. -/
 def EndIsKept : Prop :=
-  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m n mb : Machine P) (a b : Source),
+  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m n mb : Machine P) (a b : StepSource),
     env.exhaust = Exhaust.never → Good c env m → a ≠ b →
     endStep c env m a = some n → innerStep c env m b = some mb →
       ∃ n', endStep c env mb a = some n' ∧ observable n' = observable n ∧
@@ -190,7 +190,7 @@ def EndIsKept : Prop :=
 
 /-! ## Facts of the definitions -/
 
-theorem innerStep_some [Code C P] {c : C} {env : Env} {m n : Machine P} {s : Source} :
+theorem innerStep_some [Code C P] {c : C} {env : Env} {m n : Machine P} {s : StepSource} :
     innerStep c env m s = some n ↔
       stepAt c env m s = some n ∧ n.ended = none ∧ OrdersCover env n := by
   cases h : stepAt c env m s with
@@ -214,7 +214,7 @@ theorem innerStep_some [Code C P] {c : C} {env : Env} {m n : Machine P} {s : Sou
         cases e
         exact absurd q' q
 
-theorem endStep_some [Code C P] {c : C} {env : Env} {m n : Machine P} {s : Source} :
+theorem endStep_some [Code C P] {c : C} {env : Env} {m n : Machine P} {s : StepSource} :
     endStep c env m s = some n ↔
       stepAt c env m s = some n ∧ n.ended ≠ none ∧ OrdersCover env n := by
   cases h : stepAt c env m s with
@@ -238,15 +238,15 @@ theorem endStep_some [Code C P] {c : C} {env : Env} {m n : Machine P} {s : Sourc
         cases e
         exact absurd q' q
 
-theorem innerStep_none_of [Code C P] {c : C} {env : Env} {m : Machine P} {s : Source}
+theorem innerStep_none_of [Code C P] {c : C} {env : Env} {m : Machine P} {s : StepSource}
     (h : stepAt c env m s = none) : innerStep c env m s = none := by
   simp [innerStep, h]
 
-theorem endStep_none_of [Code C P] {c : C} {env : Env} {m : Machine P} {s : Source}
+theorem endStep_none_of [Code C P] {c : C} {env : Env} {m : Machine P} {s : StepSource}
     (h : stepAt c env m s = none) : endStep c env m s = none := by
   simp [endStep, h]
 
-theorem innerStep_of_endStep [Code C P] {c : C} {env : Env} {m n : Machine P} {s : Source}
+theorem innerStep_of_endStep [Code C P] {c : C} {env : Env} {m n : Machine P} {s : StepSource}
     (h : endStep c env m s = some n) : innerStep c env m s = none := by
   obtain ⟨hb, hend, _⟩ := endStep_some.mp h
   cases hi : innerStep c env m s with
@@ -296,14 +296,14 @@ theorem Machine.Same.cover {env : Env} {m n : Machine P} (h : Machine.Same m n)
   · rw [← h.hostDone]; exact h2
   · rw [← h.ends]; exact h3
 
-theorem Reaches.tail [Code C P] {c : C} {env : Env} {m m' m'' : Machine P} {s : Source}
+theorem Reaches.tail [Code C P] {c : C} {env : Env} {m m' m'' : Machine P} {s : StepSource}
     (r : Reaches c env m m') : stepAt c env m' s = some m'' → Reaches c env m m'' := by
   induction r with
   | refl m => intro h; exact Reaches.step m m'' m'' s h (Reaches.refl m'')
   | step m m₁ m₂ t h₁ _ ih => intro h; exact Reaches.step m m₁ m'' t h₁ (ih h)
 
 theorem good_step (hOpen : OpenOrdersAllowEveryStep) [Code C P] {c : C} {env : Env}
-    {m n : Machine P} {s : Source} (g : Good c env m) (h : stepAt c env m s = some n) :
+    {m n : Machine P} {s : StepSource} (g : Good c env m) (h : stepAt c env m s = some n) :
     Good c env n :=
   ⟨g.safe, g.reached.tail (hOpen C P c env m n s h)⟩
 
@@ -356,7 +356,7 @@ theorem stepBy_noExhaustion [Code C P] (c : C) (env : Env) (m : Machine P) (s : 
 
 /-- Where the execution has met no exhaustion, the trusted base's exhaustion
 changes no step of a strand or of the host. -/
-theorem stepAt_noExhaustion [Code C P] (c : C) (env : Env) (m : Machine P) (a : Source)
+theorem stepAt_noExhaustion [Code C P] (c : C) (env : Env) (m : Machine P) (a : StepSource)
     (hx : m.exhausted env = false) :
     stepAt c env.noExhaustion m a = stepAt c env m a := by
   have hx' : m.exhausted env.noExhaustion = false := by
@@ -378,7 +378,7 @@ theorem stepAt_noExhaustion [Code C P] (c : C) (env : Env) (m : Machine P) (a : 
 
 /-- A step of a strand or of the host is one of a machine that has met no
 exhaustion. -/
-theorem stepAt_unexhausted [Code C P] {c : C} {env : Env} {m n : Machine P} {a : Source}
+theorem stepAt_unexhausted [Code C P] {c : C} {env : Env} {m n : Machine P} {a : StepSource}
     (h : stepAt c env m a = some n) : m.exhausted env = false := by
   cases a with
   | strand s =>
@@ -394,7 +394,7 @@ theorem stepAt_unexhausted [Code C P] {c : C} {env : Env} {m n : Machine P} {a :
     | false => rfl
     | true => simp [stepAt, Machine.hostMay, hx] at h
 
-theorem stepAt_noExhaustion_of [Code C P] {c : C} {env : Env} {m n : Machine P} {a : Source}
+theorem stepAt_noExhaustion_of [Code C P] {c : C} {env : Env} {m n : Machine P} {a : StepSource}
     (h : stepAt c env m a = some n) : stepAt c env.noExhaustion m a = some n := by
   rw [stepAt_noExhaustion c env m a (stepAt_unexhausted h)]
   exact h
@@ -410,7 +410,7 @@ theorem reaches_noExhaustion [Code C P] {c : C} {env : Env} {m m' : Machine P}
 /-- A machine at which neither a strand nor the host takes a step and that
 meets no exhaustion takes no step under a trusted base that reports none. -/
 theorem final_noExhaustion [Code C P] {c : C} {env : Env} {m : Machine P}
-    (f : Final c env m) (x : ¬ MeetsExhaustion env m) (a : Source) :
+    (f : Final c env m) (x : ¬ MeetsExhaustion env m) (a : StepSource) :
     stepAt c env.noExhaustion m a = none := by
   cases hend : m.ended with
   | some v => exact endedTakesNoStep C P c env.noExhaustion m a (by simp [hend])
@@ -429,7 +429,7 @@ theorem stepBy_completed [Code C P] (c : C) (env : Env) (m : Machine P) (s : Str
   | none => simp [stepBy, stepStrand, hend, hs, hc]
 
 /-- A source that has completed takes no step. -/
-theorem stepAt_completed [Code C P] (c : C) (env : Env) (m : Machine P) (a : Source)
+theorem stepAt_completed [Code C P] (c : C) (env : Env) (m : Machine P) (a : StepSource)
     (h : SourceCompleted m a) : stepAt c env m a = none := by
   cases a with
   | strand s => exact stepBy_completed c env m s h
@@ -438,7 +438,7 @@ theorem stepAt_completed [Code C P] (c : C) (env : Env) (m : Machine P) (a : Sou
 
 /-- A step adds events to its own source only. -/
 theorem sourceEvents_step (hEvents : EventsStayWithTheirStrand) [Code C P] {c : C} {env : Env}
-    {m n : Machine P} {a : Source} (h : stepAt c env m a = some n) :
+    {m n : Machine P} {a : StepSource} (h : stepAt c env m a = some n) :
     ∀ b, Confluence.Pre (sourceEvents m.trace b) (sourceEvents n.trace b) ∧
       (b ≠ a → sourceEvents n.trace b = sourceEvents m.trace b)
   | .strand t => hEvents C P c env m n a t h
@@ -448,7 +448,7 @@ theorem sourceEvents_step (hEvents : EventsStayWithTheirStrand) [Code C P] {c : 
 /-- A source that has completed stays completed after every step, and a step
 that ends the execution completes none. -/
 theorem sourceCompleted_step (hCompleted : CompletedStays) [Code C P] {c : C} {env : Env}
-    {m n : Machine P} {a : Source} (h : stepAt c env m a = some n) :
+    {m n : Machine P} {a : StepSource} (h : stepAt c env m a = some n) :
     ∀ b, (SourceCompleted m b → SourceCompleted n b) ∧
       (n.ended ≠ none → SourceCompleted n b → SourceCompleted m b)
   | .strand t => hCompleted C P c env m n a t h

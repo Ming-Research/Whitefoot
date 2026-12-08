@@ -235,7 +235,7 @@ passing on each (results 3 and 7), and merge with it.
 
 `executionsAgree` is instantiated with a machine for a state and a source for
 a label: a strand, or one of the host's steps, the production of a strand's
-outcome or the termination, which part L6 added to the machine (`Source`). A
+outcome or the termination, which part L6 added to the machine (`StepSource`). A
 step (`step`) is a step of the source that the inputs allow, that
 leaves the execution not ended and that the orders still cover; a step that
 ends the execution (`halt`) is one that the orders still cover; two machines

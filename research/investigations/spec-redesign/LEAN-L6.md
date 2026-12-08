@@ -188,7 +188,7 @@ access gives no step taken there a new object or a shared effect.
 
 ## The machine's changes
 
-- The host's own steps: `Source` is a strand, the host's production of a
+- The host's own steps: `StepSource` is a strand, the host's production of a
   strand's outcome, or the host's termination, and `stepAt`, `Reaches`,
   `Final`, `Fair` and `pick` range over all three. The host produces the
   outcome of an outstanding waiting call, with what it writes through the
