@@ -1,4 +1,5 @@
 import Whitefoot.OwnProofs.Interface
+import Whitefoot.OwnProofs.Store
 
 /-!
 # Part L4, block G (#820): the statements the frame invariant gives

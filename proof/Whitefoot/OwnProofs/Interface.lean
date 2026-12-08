@@ -89,6 +89,13 @@ namespace Realized
 def outAt (R : Realized C P Ty) (fn j : Nat) : Option (AState Ty) :=
   (R.analysis fn).bind fun an => (an.pass.outs[j]?).bind id
 
+/-- The analysis's state after the events of node `j` of function `fn`, read
+from its pass. -/
+theorem outAt_of {R : Realized C P Ty} {fn j : Nat} {b : Body Ty} {o : AState Ty}
+    (hb : R.prog[fn]? = some b) (ho : (analyzeBody R.tc (R.pr fn) b).pass.outs[j]? = some (some o)) :
+    R.outAt fn j = some o := by
+  simp [Realized.outAt, Realized.analysis, hb, ho]
+
 /-- The binding the control of node `j` of function `fn` writes after the
 node's row: a call's destination, an update's target's owner, or a shared
 object's handle binding (`Ev.pendingDest`). -/

@@ -1,4 +1,5 @@
 import Whitefoot.OwnProofs.Interface
+import Whitefoot.OwnProofs.Store
 
 /-!
 # Part L4, block E (#818): joins, loop heads and scope exits keep the frame invariant

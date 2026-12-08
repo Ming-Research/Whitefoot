@@ -57,6 +57,7 @@ import Whitefoot.Interface.Deref
 import Whitefoot.Interface.Relations
 import Whitefoot.Interface.Constructs
 import Whitefoot.OwnStatements
+import Whitefoot.OwnProofs.Store
 import Whitefoot.OwnProofs.Common
 import Whitefoot.OwnProofs.Interface
 import Whitefoot.OwnProofs.Overlap

@@ -1,4 +1,5 @@
 import Whitefoot.OwnProofs.Interface
+import Whitefoot.OwnProofs.Store
 
 /-!
 # Part L4, block C (#816): the static procedures terminate

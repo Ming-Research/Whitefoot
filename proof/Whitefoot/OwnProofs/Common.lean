@@ -10,7 +10,7 @@ the controls a realized step ends with (`Control.realizable`), the only ones
 `controlMatches` admits; the parts of a realized step (`stepRealizes_ok`);
 the step clause `RealizesProgram` gives at a running frame
 (`realizes_at`); and the analysis's state at a node (`Realized.stateAt_of`).
-The store's own lemmas are part L7's (`RelProofs.lean`).
+The store's and a row's lemmas are in `Store.lean`.
 -/
 
 namespace Kernel
@@ -72,7 +72,7 @@ theorem stepRealizes_ok {P : Type} {tc : TypeCells Ty} {val : Valuation} {prog :
     obtain ⟨c, st0, node⟩ := x
     rw [hn] at h
     simp only [Bool.and_eq_true] at h
-    exact ⟨c, st0, node, hn, h.1, h.2⟩
+    exact ⟨c, st0, node, rfl, h.1, h.2⟩
 
 /-- A defined step that realizes its node ends with a control a realized step
 ends with. -/

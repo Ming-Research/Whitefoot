@@ -1,4 +1,5 @@
 import Whitefoot.OwnProofs.Interface
+import Whitefoot.OwnProofs.Store
 
 /-!
 # Part L4, block F (#819): calls, returns and other steps keep the frame invariant
