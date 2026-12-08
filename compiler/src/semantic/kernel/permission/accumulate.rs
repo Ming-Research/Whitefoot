@@ -392,6 +392,44 @@ fn checked_type(state: &State<'_>, ty: IrType) -> Option<CheckedType> {
     }
 }
 
+/// Whether `value` names `target`: is it, or is computed from it, or reads a
+/// place at a subscript computed from it.
+fn names(state: &State<'_>, value: ValueId, target: ValueId, seen: &mut HashMap<ValueId, bool>) -> bool {
+    if value == target {
+        return true;
+    }
+    if let Some(named) = seen.get(&value) {
+        return *named;
+    }
+    seen.insert(value, false);
+    let mut operands = Vec::new();
+    match state.node(value) {
+        Node::Operation { operands: values, .. } => operands.extend(values.iter().copied()),
+        Node::Construct { fields, .. } => operands.extend(fields.iter().copied()),
+        Node::Entry { path, .. } | Node::Leaf { path, .. } | Node::Header { path, .. } | Node::Fresh { path, .. } => {
+            operands.extend(path.iter().flat_map(|step| step.values()));
+        }
+        Node::Sub { value, path } => {
+            operands.push(*value);
+            operands.extend(path.iter().flat_map(|step| step.values()));
+        }
+        Node::Cond {
+            conditions,
+            then,
+            otherwise,
+        } => {
+            operands.extend([*then, *otherwise]);
+            operands.extend(conditions.iter().flat_map(|condition| condition.operands()));
+        }
+        Node::Select { arms, .. } => operands.extend(arms.iter().copied()),
+        Node::Offset { value, .. } => operands.push(*value),
+        Node::Opaque(_) | Node::Constant(_) | Node::Unspecified => {}
+    }
+    let named = operands.into_iter().any(|operand| names(state, operand, target, seen));
+    seen.insert(value, named);
+    named
+}
+
 /// Whether the value `read` reaches, in the member at `points`, only foldings that take it
 /// as their old value. The values it reaches are `read` and each folding's
 /// result whose old value is one of them; the only uses that name `read` are
