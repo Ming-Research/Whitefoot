@@ -312,9 +312,9 @@ pub(crate) fn entry_deletion<S: Clone>(entry: S, covering: Option<String>) -> Re
     }
 }
 
-/// A smallest set of the facts at `point` with which the basis still
-/// decides `relation`: each fact in turn is left out where the rest still
-/// decide it.
+/// A set of the facts at `point` with which the basis still decides
+/// `relation` and from which no one fact can be left out: each fact in turn
+/// is left out where the rest still decide it.
 fn deciding(state: &mut State<'_>, point: Point, relation: &Relation<ValueId>) -> Result<Vec<Fact>, StateFailure> {
     let mut kept = state.facts(point)?;
     let mut index = 0;

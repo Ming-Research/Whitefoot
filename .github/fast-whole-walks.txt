@@ -12,6 +12,7 @@ driver::tests::kernel_corpus::the_state_builds_for_every_form_of_the_corpus	-	ch
 driver::tests::kernel_corpus::the_derivation_runs_over_every_function_of_the_corpus	-	checks every conformance case with the new checker's recordings
 driver::tests::kernel_corpus::no_obligation_the_old_checker_refutes_is_proved_by_the_new	-	checks every conformance case with the new checker's recordings
 driver::tests::relation_formation::every_relation_the_active_checker_forms_the_new_formation_forms	-	checks every conformance case with the new checker's recordings
+driver::tests::redundancy_corpus::the_redundancy_judgments_repeat_over_the_corpus	-	checks every conformance case with the new checker's recordings
 driver::tests::property_table::every_type_property_the_active_checker_decides_the_table_gives_or_the_redesign_changed	-	checks every conformance case with the new checker's recordings
 driver::pinned_repairs::each_pinned_repair_is_carried_out_by_its_programs	-	takes about 147 s on its own
 driver::pinned_repairs::every_rejection_kind_has_a_repair_pair	-	takes about 87 s on its own
