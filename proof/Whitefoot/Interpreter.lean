@@ -358,7 +358,7 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
     else if s.isEmpty && callers.isEmpty then
       .next (({ m with ended := some (.owned (results.head?.getD .unit)) } : Machine P).emit s
         [.ended]) (eff ++ [.host, .ending])
-    else if received && results.length > dests.length then
+    else if received && results.length != dests.length then
       .stop (.stuck whyResults)
     else if (m.store.held f.act (st.redirect.map (·.2))).any Held.releaseWork then
       .stop (.stuck whyReturnReleaseWork)
