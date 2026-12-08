@@ -1169,7 +1169,6 @@ def shadowedEntry : Lowered :=
       nodes := [
         nd [.init "loc" (.agg false 0 [lit (u 5), lit (u 6)])] [1],
         nd [.formRef (entryName "p") (B "loc")] [2],
-        nd [.scopeExit [["loc", entryName "p"]]] [3],
         nd [retUnit] []] }] }
 
 #guard premisesHold shadowedEntry
@@ -1318,5 +1317,154 @@ def unreachedBelow : Lowered :=
 #guard realizedThroughout (checkRun unreachedBelow)
 #eval expectEq "unreachedBelow's frames that do not agree" ((checkRun unreachedBelow).of "FrameAgrees")
   ["function 0 node 2: what it passed"]
+
+/-! ### An atomic update of a place a reference names
+
+`s = &x`, then `set x = f(move x)`. The analysis judges the update's commit a
+write of `x`, which ends the references below `x` and keeps `s` [OP-12]; the
+machine's step consumes `x`, and a consumption of a reference's place ends it
+by the trace (`refValid`) [REF-2]. While `f` runs, and after it returns, `s`
+is valid by the analysis and not by the trace. -/
+
+/-- `s = &x`, `set x = f(move x)`, then a read of `s^.0`. -/
+def updateUnderRef : Lowered :=
+  { prog := [{
+      locals := [("x", "Inner", .own), ("s", "Inner", .ref)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (strct [u 1])))] [1],
+        nd [.formRef "s" (B "x")] [2],
+        nd [.update (B "x") 1 [] []] [3],
+        nd [.read (via "s" [.field 0])] [4],
+        nd [.scopeExit [["x", "s"]]] [5],
+        nd [retStatus 0] []] },
+    { params := [("old", "Inner", .own)], result := some "Inner",
+      nodes := [nd [.ret (some (.leaf (mv (B "old")))) none] []] }] }
+
+#guard premisesHold updateUnderRef
+#guard realizedThroughout (checkRun updateUnderRef)
+#eval expectEq "updateUnderRef's frames that do not agree" (((checkRun updateUnderRef).of "FrameAgrees").take 1)
+  ["function 0 node 3"]
+#guard !((checkRun updateUnderRef).of "StaticValidityIsRefValid").isEmpty
+
+/-! ### A successor that is no later node
+
+Node 5 goes on at node 2, an earlier node, by its `succ` and not by a
+backedge. The pass joins into a node's state only its predecessors before it
+(`preds`), so node 2's state holds `p` valid, as node 1 leaves it, while the
+assignment of `a` at node 4 ended it. -/
+
+/-- `p = &a[1]`, then a body that assigns `a` and goes on at an earlier
+node. -/
+def backwardSucc : Lowered :=
+  { prog := [{
+      locals := [("a", "Array<u64>", .own), ("flag", "bool", .own), ("p", "u64", .ref)],
+      nodes := [
+        nd [.init "a" (.leaf (lit (full [u 0, u 0]))), .init "flag" (.leaf (lit (bool true)))] [1],
+        nd [.formRef "p" (at_ "a" [.index "Array<u64>" 1])] [2],
+        nd [.read (B "flag")] [3],
+        nd [.branch (B "flag")] [4, 6],
+        nd [.assign (B "a") (.leaf (lit (full [u 1, u 1]))), .scopeExit []] [5],
+        nd [.assign (B "flag") (.leaf (lit (bool false))), .scopeExit []] [2],
+        nd [.scopeExit [["a", "flag", "p"]]] [7],
+        nd [retStatus 0] []] }] }
+
+#guard premisesHold backwardSucc
+#guard realizedThroughout (checkRun backwardSucc)
+#eval expectEq "backwardSucc's frames that do not agree" (((checkRun backwardSucc).of "FrameAgrees").take 1)
+  ["function 0 node 2"]
+
+/-! ## A clause for waiting frames read from the references the frames hold
+
+`argsHeld` reads a waiting frame's arguments in the store as it is now. The
+two checks below read only the references the frames hold: each place a
+`writes` entry of the frame above selects, below its entry targets and its
+argument temporaries, is a place of the waiting frame's own activation or
+lies under such a place of the waiting frame's own row (`coverHeld`), and is
+no proper prefix of a place a reference the waiting frame holds valid selects
+(`protectHeld`). They hold at every machine of every accepted run. -/
+
+/-- The places the `writes` entries of `b`'s row select below the targets
+activation `act`'s entry bindings and argument temporaries hold. -/
+def writeEntryPlaces (store : Store) (b : Body T) (act : ActId) : List Place :=
+  b.row.flatMap fun e =>
+    if e.cat == .writes then
+      let names := entryName e.path.param ::
+        ((b.params.findIdx? (·.1 == e.path.param)).map (tempName "arg")).toList
+      names.flatMap fun x => (heldTargets store (.binding act x)).map (·.below e.path.below)
+    else []
+
+/-- Whether each `writes` entry's place of the frame above, of body `ba` and
+activation `acta`, is a place of the waiting activation `actg`, has no
+binding for its root, or lies under a `writes` entry's place of the waiting
+frame's own body `bg`. -/
+def coverHeld (store : Store) (bg : Body T) (actg : ActId) (ba : Body T) (acta : ActId) : Bool :=
+  (writeEntryPlaces store ba acta).all fun e =>
+    (match e.root with
+     | .binding a _ => a == actg
+     | _ => true) ||
+      (writeEntryPlaces store bg actg).any (·.covers e)
+
+/-- Whether no `writes` entry's place of the frame above is a proper prefix
+of a place a reference the waiting frame holds valid in `a` selects, or
+covers such a range reference's base. -/
+def protectHeld (store : Store) (a : AState T) (actg : ActId) (ba : Body T) (acta : ActId) : Bool :=
+  (writeEntryPlaces store ba acta).all fun e =>
+    a.holders.all fun h =>
+      h.invalid.isSome ||
+        (match store.root? (.binding actg h.name) with
+         | some held =>
+           ((held.targets.getD []).all fun t => !(machineRel.properPrefix e t)) &&
+             (match held.base with
+              | some b => !(e.covers b)
+              | none => true)
+         | none => true)
+
+/-- The waiting frames of a machine that `coverHeld` or `protectHeld` does
+not hold of, each against the frame above it. -/
+def waitingChecks (L : Lowered) (m : Machine Pt) : List String :=
+  m.strands.flatMap fun st =>
+    (st.frames.zip (st.frames.drop 1)).flatMap fun (above, g) =>
+      let here := s!"function {g.point.1} node {g.point.2} under function {above.point.1}"
+      match L.prog[g.point.1]?, L.prog[above.point.1]? with
+      | some bg, some ba =>
+        (if coverHeld m.store bg g.act ba above.act then [] else [s!"cover: {here}"]) ++
+          (match ((analyzeBody cells (L.pr g.point.1) bg).pass.ins[g.point.2]?).bind id with
+           | some a => if protectHeld m.store a g.act ba above.act then [] else [s!"protect: {here}"]
+           | none => [s!"no state: {here}"])
+      | _, _ => [s!"no body: {here}"]
+
+/-- The findings of `waitingChecks` at each machine of a run of at most
+`fuel` steps. -/
+def waitingRun (L : Lowered) : Nat → Machine Pt → List String → List String
+  | 0, _, acc => acc
+  | n + 1, m, acc =>
+    if m.ended.isSome then acc else
+    let acc := acc ++ waitingChecks L m
+    match pick L {} m with
+    | some m' => waitingRun L n m' acc
+    | none => acc
+
+/-- The accepted runs with a waiting frame the two checks do not hold of. -/
+def waitingUnclean : List String :=
+  acceptedRuns.flatMap fun (n, c, _) =>
+    ((waitingRun c.low 400 (Machine.start c.low) []).take 2).map fun x => s!"{n}: {x}"
+
+#eval expectNone "accepted runs with a waiting frame not covered or not protected" waitingUnclean
+
+/- The checks refuse a store that breaks them: in `delegatePair`, while `g`
+runs, `g`'s entry target for `q` rewritten to `main`'s `y`, which `f`'s row
+only reads. -/
+#guard (match stepAt delegatePair.low (2, 0) with
+  | some (m, f, _) =>
+    match m.strands.head?, delegatePair.low.prog[1]?, delegatePair.low.prog[2]? with
+    | some st, some bf, some bg =>
+      (match st.frames with
+       | _ :: g :: _ =>
+         coverHeld m.store bf g.act bg f.act &&
+           !coverHeld (m.store.setRoot (.binding f.act (entryName "q")) (some (.ref (Place.binding ([], 0) "y"))))
+             bf g.act bg f.act
+       | _ => false)
+    | _, _, _ => false
+  | none => false)
 
 end OwnCounter
