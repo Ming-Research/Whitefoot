@@ -410,21 +410,6 @@ pub fn compile_sources_with_cli_parallel_defaults(
     }))
 }
 
-/// Compiles integration sources with the overlap lowering named.
-pub fn compile_sources_with_overlap_lowering(
-    sources: &[(&str, &[u8])],
-    overlap: OverlapLowering,
-) -> whitefoot::LlvmModule {
-    let inputs = sources
-        .iter()
-        .map(|(name, source)| SourceInput::new(name, source))
-        .collect::<Vec<_>>();
-    sanitized(crate::support::timed("whitefoot-compile-par", || {
-        compile_with_overlap(&inputs, CompilerLimits::default(), overlap)
-            .expect("integration sources must compile")
-    }))
-}
-
 /// Compiles one corpus program and returns its permission ledger lines.
 ///
 /// The ledger is the developer-channel rendering of the permission judgment,

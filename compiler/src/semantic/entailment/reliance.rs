@@ -10,9 +10,15 @@
 //! the AUTO proof of its target. What the walk cannot look into rests on
 //! everything walked before it: a written certificate, a proof the range
 //! judgment gives later, an undischarged outcome, and a loop's written
-//! invariant, which holds at an iteration only because the iterations before
-//! it completed, so a body obligation that uses it also rests on another
-//! iteration.
+//! invariant.
+//!
+//! The walk visits a loop's body once and keeps at its header only what holds
+//! before the loop, the binder's range and the loop's written invariants, so
+//! a written invariant is the one fact an iteration's state holds because the
+//! iterations before it completed. A body obligation rests on another
+//! iteration when its proof uses the loop's written invariant, or when the
+//! loop has one and the proof uses what may rest on it: the invariant of a
+//! loop inside, or a proof inside the loop the walk cannot look into.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -102,7 +108,21 @@ struct Body<'f> {
     index: HashMap<&'f [u32], (usize, usize)>,
     /// The statement each permission site names.
     sites: HashMap<&'f NodePath, &'f CheckedStatement>,
-    loops: Vec<(CheckedLoopId, &'f NodePath)>,
+    loops: Vec<LoopEntry<'f>>,
+}
+
+/// One loop of the body.
+#[derive(Clone, Copy)]
+struct LoopEntry<'f> {
+    id: CheckedLoopId,
+    path: &'f NodePath,
+    /// A counted loop, whose iterations [PAR-2] judges.
+    counted: bool,
+    /// The loop has a written invariant: the only fact the walk carries from
+    /// one iteration to the next, since it walks the body once and keeps at
+    /// its header only what holds before the loop, the binder's range and
+    /// the written invariants.
+    carries: bool,
 }
 
 impl<'f> Body<'f> {
@@ -122,8 +142,30 @@ impl<'f> Body<'f> {
                 if let Some(site) = permission_site(statement) {
                     body.sites.insert(site, statement);
                 }
-                if let CheckedStatement::CountedRange { id, node_path, .. } = statement {
-                    body.loops.push((*id, node_path));
+                match statement {
+                    CheckedStatement::CountedRange {
+                        id,
+                        node_path,
+                        invariants,
+                        ..
+                    } => body.loops.push(LoopEntry {
+                        id: *id,
+                        path: node_path,
+                        counted: true,
+                        carries: !invariants.is_empty(),
+                    }),
+                    CheckedStatement::Loop {
+                        id,
+                        node_path,
+                        invariants,
+                        ..
+                    } => body.loops.push(LoopEntry {
+                        id: *id,
+                        path: node_path,
+                        counted: false,
+                        carries: !invariants.is_empty(),
+                    }),
+                    _ => {}
                 }
                 nested_blocks(statement, &mut pending);
             }
@@ -165,11 +207,12 @@ impl<'f> Body<'f> {
         let iterations = self
             .loops
             .iter()
-            .map(|(_, path)| {
+            .filter(|entry| entry.counted)
+            .map(|entry| {
                 (
-                    (*path).clone(),
+                    entry.path.clone(),
                     IterationReliance {
-                        obligation: (*path).clone(),
+                        obligation: entry.path.clone(),
                         fact: None,
                     },
                 )
@@ -217,6 +260,15 @@ fn nested_blocks<'f>(statement: &'f CheckedStatement, pending: &mut Vec<&'f [Che
 /// A place in walk order: 0 before every statement, and the ordinal of a
 /// statement's walk plus one for everything that walk created.
 type Position = u32;
+
+/// One counted loop whose iterations [PAR-2] judges.
+#[derive(Clone, Copy)]
+struct Iterated {
+    id: CheckedLoopId,
+    position: Position,
+    /// See [`LoopEntry::carries`].
+    carries: bool,
+}
 
 /// Where a fact the walk reached stands.
 #[derive(Clone, Copy, Debug)]
@@ -360,7 +412,7 @@ impl<'a> Judgment<'a> {
         let loops = body
             .loops
             .iter()
-            .filter_map(|(id, path)| Some((*id, *positions.get(path.components())?)))
+            .filter_map(|entry| Some((entry.id, *positions.get(entry.path.components())?)))
             .collect();
         Some(Self {
             body,
@@ -596,11 +648,19 @@ impl<'a> Judgment<'a> {
     /// uses a fact another iteration establishes.
     fn iterations(&mut self, roots: &[Root<'a>]) -> Iterations {
         let mut iterations = Iterations::new();
-        let loops = self.body.loops.clone();
-        for (id, path) in loops {
-            let Some(&position) = self.loops.get(&id) else {
+        let body = self.body;
+        for entry in body.loops.iter().filter(|entry| entry.counted) {
+            // A loop the walk never reached follows a statement that does
+            // not continue, and no iteration of it runs.
+            let Some(&position) = self.loops.get(&entry.id) else {
                 continue;
             };
+            let judged = Iterated {
+                id: entry.id,
+                position,
+                carries: entry.carries,
+            };
+            let path = entry.path;
             let floor = self.marks[position as usize - 1].nodes;
             let mut memo = HashMap::new();
             let mut sorted = roots
@@ -610,10 +670,13 @@ impl<'a> Judgment<'a> {
             sorted.sort_by(|left, right| left.site.components().cmp(right.site.components()));
             for root in sorted {
                 let fact = match &root.proofs {
-                    None => Some(None),
-                    Some(proofs) => proofs.iter().find_map(|proof| {
-                        self.another_iteration(*proof, id, position, floor, &mut memo)
-                    }),
+                    // A proof the walk cannot look into may use anything the
+                    // state holds at its site, which holds a fact of another
+                    // iteration only through the loop's written invariant.
+                    None => judged.carries.then_some(None),
+                    Some(proofs) => proofs
+                        .iter()
+                        .find_map(|proof| self.another_iteration(*proof, judged, floor, &mut memo)),
                 };
                 if let Some(fact) = fact {
                     iterations.insert(
@@ -631,15 +694,14 @@ impl<'a> Judgment<'a> {
         iterations
     }
 
-    /// Whether the proof `root` of an obligation in loop `id`'s body uses a
-    /// fact only another iteration establishes: an invariant of the loop, or
-    /// a proof inside it the walk cannot look into, which may use one. The
-    /// answer names the fact's node where it lies inside the loop.
+    /// Whether the proof `root` of an obligation in the body of the loop
+    /// `judged` uses a fact only another iteration establishes: a written
+    /// invariant of the loop, or what may rest on one. The answer names the
+    /// fact's node where it lies inside the loop.
     fn another_iteration(
         &self,
         root: DerivationId,
-        id: CheckedLoopId,
-        position: Position,
+        judged: Iterated,
         floor: usize,
         memo: &mut HashMap<u32, Option<Option<NodePath>>>,
     ) -> Option<Option<NodePath>> {
@@ -652,7 +714,7 @@ impl<'a> Judgment<'a> {
             let mut found: Option<Option<NodePath>> = None;
             for item in items {
                 if found.is_none() {
-                    found = self.carried(item, id, position, &mut references);
+                    found = self.carried(item, judged, &mut references);
                 }
             }
             if found.is_none() && !expanded {
@@ -681,16 +743,15 @@ impl<'a> Judgment<'a> {
         memo.get(&root.0).cloned().flatten()
     }
 
-    /// [PAR-2] what one item of a node in loop `id`'s body carries from
-    /// another iteration, adding the proofs it stands for to `references`.
+    /// [PAR-2] what one item of a node in the body of the loop `judged`
+    /// carries from another iteration, adding the proofs it stands for to
+    /// `references`.
     fn carried(
         &self,
         item: Item<'_>,
-        id: CheckedLoopId,
-        position: Position,
+        judged: Iterated,
         references: &mut Vec<DerivationId>,
     ) -> Option<Option<NodePath>> {
-        let inside = |at: Position| at >= position;
         let event_path = |event: FlowEventId| {
             self.ledger
                 .events
@@ -699,64 +760,74 @@ impl<'a> Judgment<'a> {
         };
         match item {
             Item::Event(_) | Item::Path(_) => None,
-            Item::Invariant(Some(InvariantSource::Loop(invariant)), event) => {
-                let at = self.loops.get(&invariant).copied().unwrap_or(Position::MAX);
-                (invariant == id || inside(at)).then(|| event_path(event))
+            Item::Invariant(Some(InvariantSource::Loop(invariant)), event) => self
+                .loop_carried(invariant, judged)
+                .then(|| event_path(event)),
+            Item::Invariant(Some(InvariantSource::SourceProof(ordinal)), event) => self
+                .source_proof_carried(ordinal, judged, references)
+                .then(|| event_path(event)),
+            Item::Invariant(None, event) => (judged.carries
+                && self.event_position(event) >= judged.position)
+                .then(|| event_path(event)),
+            Item::Premise(source) => self
+                .premise_carried(source, judged, references)
+                .then_some(None),
+        }
+    }
+
+    /// Whether the written invariant of the loop `invariant` holds at an
+    /// iteration of `judged` only because another iteration completed: it is
+    /// `judged`'s own, or that of a loop inside it, which may rest on
+    /// `judged`'s own.
+    fn loop_carried(&self, invariant: CheckedLoopId, judged: Iterated) -> bool {
+        invariant == judged.id
+            || (judged.carries
+                && self
+                    .loops
+                    .get(&invariant)
+                    .is_none_or(|at| *at >= judged.position))
+    }
+
+    /// Whether a local invariant's conclusion carries a fact of another
+    /// iteration of `judged`. One with AUTO proofs adds them to `references`
+    /// and carries what they carry; one the walk cannot look into, inside the
+    /// loop, may use anything the state there holds.
+    fn source_proof_carried(
+        &self,
+        ordinal: u32,
+        judged: Iterated,
+        references: &mut Vec<DerivationId>,
+    ) -> bool {
+        match self.source_proofs.get(ordinal as usize) {
+            Some((_, proofs)) if !proofs.is_empty() => {
+                references.extend_from_slice(proofs);
+                false
             }
-            Item::Invariant(Some(InvariantSource::SourceProof(ordinal)), event) => {
-                match self.source_proofs.get(ordinal as usize) {
-                    Some((_, proofs)) if !proofs.is_empty() => {
-                        references.extend_from_slice(proofs);
-                        None
-                    }
-                    Some((at, _)) => inside(*at).then(|| event_path(event)),
-                    None => Some(event_path(event)),
-                }
-            }
-            Item::Invariant(None, event) => {
-                inside(self.event_position(event)).then(|| event_path(event))
-            }
-            Item::Premise(source) => self.premise_carried(source, id, position, references),
+            Some((at, _)) => judged.carries && *at >= judged.position,
+            None => judged.carries,
         }
     }
 
     fn premise_carried(
         &self,
         source: SourceAffineFactRef,
-        id: CheckedLoopId,
-        position: Position,
+        judged: Iterated,
         references: &mut Vec<DerivationId>,
-    ) -> Option<Option<NodePath>> {
+    ) -> bool {
         match source {
             SourceAffineFactRef::LoopInvariant(invariant) => {
-                let at = self
-                    .loops
-                    .get(&invariant.loop_id)
-                    .copied()
-                    .unwrap_or(Position::MAX);
-                (invariant.loop_id == id || at >= position).then_some(None)
+                self.loop_carried(invariant.loop_id, judged)
             }
             SourceAffineFactRef::SourceProof { source_ordinal } => {
-                match self.source_proofs.get(source_ordinal as usize) {
-                    Some((_, proofs)) if !proofs.is_empty() => {
-                        references.extend_from_slice(proofs);
-                        None
-                    }
-                    Some((at, _)) => (*at >= position).then_some(None),
-                    None => Some(None),
-                }
+                self.source_proof_carried(source_ordinal, judged, references)
             }
             SourceAffineFactRef::JoinedSourceProof { join_ordinal } => {
-                let Some(joined) = self
-                    .entailment
-                    .joined_source_proofs
-                    .get(join_ordinal as usize)
-                else {
-                    return Some(None);
-                };
-                joined.predecessors.iter().find_map(|predecessor| {
-                    self.premise_carried(*predecessor, id, position, references)
-                })
+                match self.entailment.joined_source_proofs.get(join_ordinal as usize) {
+                    Some(joined) => joined.predecessors.iter().any(|predecessor| {
+                        self.premise_carried(*predecessor, judged, references)
+                    }),
+                    None => judged.carries,
+                }
             }
         }
     }

@@ -3459,91 +3459,6 @@ fn after_branch(v: &[u64], n: u64) -> result: u64 reads(v) contract {{
     assert!(eligible.is_empty(), "{eligible:#?}");
 }
 
-/// [PAR-1] the retained derivation of the second member's requirement names
-/// the event that made `check`'s postcondition a fact, at a node inside the
-/// first member: the record a permission can read to tell a fact the first
-/// member established from one it found (#839).
-#[test]
-fn the_requirement_after_a_return_derives_from_an_event_inside_the_first_member() {
-    let source = format!(
-        "{READ_AT}
-fn check(n: u64) -> result: u64 pure contract {{
-  ensures result == n;
-  ensures result < 10_u64;
-}} {{
-  loop @spin {{
-    if n < 10_u64 {{
-      return n;
-    }}
-  }}
-}}
-
-fn after_return(v: &[u64], n: u64) -> result: u64 reads(v) contract {{
-  requires v^.len == 10_u64;
-}} {{
-  let m = check(n: n);
-  let x = read_at(v: v, n: n);
-  return x;
-}}
-"
-    );
-    let combined = [source.as_bytes(), b"\n", MARKER.trim_end().as_bytes(), b"\n"].concat();
-    with_semantics(&combined, |outcome| {
-        let SemanticOutcome::Complete(program) = outcome else {
-            panic!("fixture must check: {outcome:?}");
-        };
-        let function = program
-            .data
-            .executable_functions()
-            .find(|function| function.name == "after_return")
-            .expect("after_return is checked");
-        let ledger = &function.entailment.derivations;
-        let statements = function_table(&program.data.permission, "after_return")
-            .pairs
-            .iter()
-            .find(|pair| pair.first.callee_name == "check")
-            .map(|pair| (pair.first.statement.clone(), pair.second.statement.clone()))
-            .expect("the (check, read_at) pair");
-        let within = |path: &crate::NodePath, statement: &crate::NodePath| {
-            path.components().starts_with(statement.components())
-        };
-        let mut dump = String::new();
-        let mut found = false;
-        for goal in &function.entailment.call_goals {
-            dump.push_str(&format!("{goal:?}\n"));
-        }
-        for root in ledger.roots.iter().filter(|root| {
-            matches!(root.kind, super::super::entailment::DerivationRootKind::CallGoal(_))
-        }) {
-            dump.push_str(&format!("root {root:?}\n"));
-            let mut stack = vec![root.node.0 as usize];
-            let mut seen = std::collections::BTreeSet::new();
-            while let Some(index) = stack.pop() {
-                if !seen.insert(index) {
-                    continue;
-                }
-                let node = &ledger.nodes[index];
-                let text = format!("{node:?}");
-                dump.push_str(&format!("  node {index}: {text}\n"));
-                for (event_index, event) in ledger.events.iter().enumerate() {
-                    if text.contains(&format!("event: FlowEventId({event_index})"))
-                        && event.node_path.as_ref().is_some_and(|path| within(path, &statements.0))
-                    {
-                        found = true;
-                    }
-                }
-                for parent in 0..index {
-                    if text.contains(&format!("DerivationId({parent})")) {
-                        stack.push(parent);
-                    }
-                }
-            }
-        }
-        dump.push_str(&format!("events: {:?}\n", ledger.events));
-        assert!(found, "{statements:?}\n{dump}");
-    });
-}
-
 /// [PAR-2, HOST-1] an iteration's obligation rests on a header invariant
 /// that holds only because the iteration before it returned: `guard_at`
 /// returns only when `i <= n` and spins otherwise, so the invariant
@@ -3752,5 +3667,163 @@ fn after_join(v: &[u64], n: u64) -> result: u64 reads(v) contract {{
         held.is_empty(),
         "{held:?}\n{:?}",
         function_table(&table, "after_join").pairs
+    );
+}
+
+const PASS_ON: &str = r#"fn pass_on(w: u64) -> result: u64 pure {
+  return w;
+}
+"#;
+
+/// [PAR-1] members whose obligations rest on no earlier member keep their
+/// runs: a guarded call whose requirement rests on its own condition, a call
+/// whose requirement rests on the function's `requires`, and a call after a
+/// local invariant proved from the entry facts. Each follows an independent
+/// call the attribution must not name (#839).
+#[test]
+fn members_resting_on_their_own_condition_the_requires_or_an_entry_invariant_keep_their_runs() {
+    let source = format!(
+        "{READ_AT}
+{PASS_ON}
+fn probe(v: &[u64], n: u64) -> result: unit reads(v) contract {{
+  requires n < v^.len;
+}} {{
+  return unit;
+}}
+
+fn own_condition(v: &[u64], n: u64, w: u64) -> result: u64 reads(v) {{
+  let z = pass_on(w: w);
+  if n < v^.len {{
+    probe(v: v, n: n);
+  }}
+  return z;
+}}
+
+fn from_requires(v: &[u64], n: u64, w: u64) -> result: u64 reads(v) contract {{
+  requires n < v^.len;
+}} {{
+  let z = pass_on(w: w);
+  let x = read_at(v: v, n: n);
+  return x;
+}}
+
+fn after_invariant(v: &[u64], n: u64, w: u64) -> result: u64 reads(v) contract {{
+  requires n < v^.len;
+}} {{
+  let z = pass_on(w: w);
+  invariant inside: n < v^.len;
+  let x = read_at(v: v, n: n);
+  return x;
+}}
+"
+    );
+    let table = permission_of(source.as_bytes());
+    for (function, members) in [
+        ("own_condition", &["pass_on", "a conditional call"][..]),
+        ("from_requires", &["pass_on", "read_at"][..]),
+        (
+            "after_invariant",
+            &["pass_on", "a proof statement", "read_at"][..],
+        ),
+    ] {
+        run_of(&table, function, members);
+    }
+}
+
+/// [PAR-2] a counted loop whose body obligations rest only on the binder's
+/// range and the function's `requires` keeps its permission (#839).
+#[test]
+fn an_iteration_resting_on_its_binder_and_the_entry_facts_is_permitted() {
+    let source = br#"fn fill_prefix(v: &[u64], k: u64) -> result: unit writes(v) contract {
+  requires k <= v^.len;
+} {
+  for (i in 0_u64..k) {
+    set v^[i] = 7_u64;
+  }
+  return unit;
+}
+"#;
+    let table = permission_of(source);
+    let loops = &function_table(&table, "fill_prefix").loops;
+    let [judged] = loops.as_slice() else {
+        panic!("one counted loop: {loops:?}");
+    };
+    assert!(judged.verdict.is_permitted(), "{judged:?}");
+}
+
+/// [PAR-1, PAR-2] the permission ledger names, for a pair and a loop refused
+/// because a proof rests on another member or iteration, the obligation and
+/// the fact it rests on (#839).
+#[test]
+fn the_ledger_names_the_obligation_and_the_fact_a_refused_permission_rests_on() {
+    let source = format!(
+        "{READ_AT}
+{STUCK_UNLESS_BELOW_TEN}
+fn after_return(v: &[u64], n: u64) -> result: u64 reads(v) contract {{
+  requires v^.len == 10_u64;
+}} {{
+  let m = check(n: n);
+  let x = read_at(v: v, n: n);
+  return x;
+}}
+
+fn guard_at(n: u64, i: u64) -> result: u64 pure contract {{
+  ensures result == n;
+  ensures i <= result;
+}} {{
+  loop @spin {{
+    if i <= n {{
+      return n;
+    }}
+  }}
+}}
+
+fn spans(n: u64, k: u64) -> result: u64 pure contract {{
+  requires n < 1000_u64;
+}} {{
+  for (
+    i in 0_u64..k,
+    invariant up: i <= n + 1_u64
+  ) {{
+    let base = n + 1_u64;
+    let left = base - i;
+    let g = guard_at(n: n, i: i);
+  }}
+  return 0_u64;
+}}
+
+fn main() -> status: std::process::ExitStatus pure {{
+  return std::process::exit_status(code: 0_u8);
+}}
+"
+    );
+    let (_, ledger) = crate::compile_with_permission_ledger(
+        &[crate::SourceInput::new("test.wf", source.as_bytes())],
+        crate::CompilerLimits::default(),
+        crate::OverlapLowering::On,
+    )
+    .expect("the witnesses compile");
+    let pair = ledger
+        .iter()
+        .find(|line| line.starts_with("PAR denied") && line.contains("pair(check, read_at)"))
+        .unwrap_or_else(|| panic!("the pair is refused: {ledger:#?}"));
+    assert!(
+        pair.contains("condition 4: the proof of ")
+            && pair.contains(" in s2 rests on the fact ")
+            && pair.contains("check(n: n)")
+            && pair.ends_with(" of s1 establishes, which holds only once s1 completes"),
+        "{pair}"
+    );
+    let judged = ledger
+        .iter()
+        .find(|line| line.starts_with("PAR loop") && line.contains("denied"))
+        .unwrap_or_else(|| panic!("the loop is refused: {ledger:#?}"));
+    assert!(
+        judged.contains("condition 6: the proof of base - i rests on the fact ")
+            && judged.contains("i <= n + 1_u64")
+            && judged.ends_with(
+                ", which holds at an iteration only once the iterations before it complete"
+            ),
+        "{judged}"
     );
 }

@@ -249,8 +249,8 @@ set y = A[n];      // A has 10 elements; the bound is proved from the ensures
 executes when `n >= 10`. Overlapped, PAR-2 line 5 and HOST-1 line 3 let it
 execute while the first never completes, with `n` out of bounds. The same
 holds across iterations through a loop invariant such as `i > 0 -> n < 10`.
-The witness is independent of the compiler; whether the implemented checker
-grants this permission has not been run. Chapter 12's statements do not say
+The witness is independent of the compiler, and the implemented checker
+granted it until item 839 (below). Chapter 12's statements do not say
 that a taken member takes no step that is not defined; part L14's SAFE-1
 needs it, and it is false until the rule asks that each member's obligations
 hold in the state before the first member without the earlier members'
@@ -283,6 +283,28 @@ earlier independent statement has not completed or never completes". With two
 calls, `call check(n); call use(A, n);`, where `use` requires `n < 10` and
 that requirement is proved from `check`'s postcondition, the second call
 would run with its requirement false.
+
+Item 839 ran the witness on the active checker before amending it. The
+permission tests it added are in `compiler/src/semantic/tests/permission.rs`;
+two runs it made and then deleted are recorded here.
+
+- `check(n)` ensures `result == n` and `result < 10` and spins otherwise, and
+  `read_at(v, n)` requires `n < v^.len` for a `v` of ten elements. The checker
+  permitted `(check, read_at)` and `(check, let y = v^[n])` as eligible pairs
+  (fast run 48045245805, commit e3b8e2a84), and `runs` held `check` with
+  `read_at` (run 48050281945, commit 3bdc5b426).
+- A program test built that pair with every offer taken (`--par
+  --par-call-grain off`) and `n` at least 2^40 - 1: at two and four workers the
+  process ended with SIGSEGV while `check` should spin, and under the `--par`
+  default it kept spinning only because the call grain did not offer the call
+  (run 48046179945, commit deb26f45a).
+- A probe walked the retained derivation of `read_at`'s requirement: its
+  `CallGoal` root reaches a node whose event is the `S13` at `check`'s call,
+  a node inside the first member (run 48047385698, commit 55c69d513). This is
+  the record the amended permission reads.
+- The loop form, `i <= n + 1` as a header invariant that holds at iteration j
+  because `guard_at` returned at j - 1, was `PermittedEligible` (run
+  48047135988, commit 576ce8181).
 
 The gap and `coverGap` are one fact seen twice: a premise or a proof that
 holds of a member only after the members before it returned says nothing of
