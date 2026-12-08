@@ -476,32 +476,65 @@ the check (run 48116604179) ran `entryLoop`'s green: its premises hold, the
 state on entry to `walk`'s node 0 gives `p` the one root `^p`, and the first
 frame that does not agree is there. The corrected model's guards ran green on
 `f342e1883` (run 48115149298) and `7e073cb07` (run 48116611854), with every
-transcribed case's verdict and run unchanged.
+transcribed case's verdict and run unchanged. The plan's review then showed
+that the header fold of those commits refused an ordinary program, and the
+fold was corrected again ("What a header's summary holds" below); the guards
+of the four instances and every transcribed case's verdict and run are
+unchanged under it (`6b3a9aced`, run 48128800228).
 
 | Instance | Statement it broke | Why | Correction |
 | --- | --- | --- | --- |
-| `afterLoop`: `r = &w[1]`, a loop that takes `w`'s last element, then a loop whose head reads `r^` | `StaticValidityIsRefValid` and `FramesAgree`; the read is not defined | from the second round on, a loop head's state held the first round's summary in place of its entering edges' description (`overrideHolders`), so the validity the first loop's summary ended never reached the second loop | `enterHolders`: a head's state joins its entering edges' description into its summary in every round, each location a contribution and validity meeting [REF-1] |
+| `afterLoop`: `r = &w[1]`, a loop that takes `w`'s last element, then a loop whose head reads `r^` | `StaticValidityIsRefValid` and `FramesAgree`; the read is not defined | from the second round on, a loop head's state held the first round's summary in place of its entering edges' description (`overrideHolders`), so the validity the first loop's summary ended never reached the second loop | `enterHolders`: a head's state reads its entering edges' description in every round, validity meeting over them and the backedges, and joins with it what the header's backedges added [REF-1] |
 | `insideLoop`: `r = &a`, an outer loop holding an inner loop that reads `r^`, then `r = &b` | `FramesAgree` and `HeaderSummaryCovers`, at the inner head | as above: the root `b` the outer summary gained never reached the inner head | as above |
-| `entryLoop`: `walk(p, q)` branches on `p^` at node 0, and its body rebinds `p = &q^` and returns to node 0 | `FramesAgree`, at node 0 | the state on entry to node 0 was the entry state alone, whatever returned to it | the entry state's reference variables join the summary of a header at node 0 as any header's entering description does |
+| `entryLoop`: `walk(p, q)` branches on `p^` at node 0, and its body rebinds `p = &q^` and returns to node 0 | `FramesAgree`, at node 0 | the state on entry to node 0 was the entry state alone, whatever returned to it | the entry state's reference variables are joined with the summary of a header at node 0 as any header's entering description is |
 | `shellOfLinear`: `b = move g.0` with `g: Guard`, a type that lacks drop whose one field has it | `NodropNeverReleased` | `siblingReleases` lists the owner's remaining node last, with the owner's type, and [PROV-7] judges only the parts a consumption leaves; [WIN-3] makes the consumption out of a field the consumption of the whole owner | the statement excepts the last release of a consumption out of a field among the node's operands; `spec/next/` is unchanged, since PROV-7 and WIN-3 admit the program |
 
-`keepHolders` and `summaryFuel` changed with the first correction and have no
-instance. Joining the entering description every round makes a header's
-description depend on the names its entering edges hold in each round, which
-a rejection in an earlier loop can change from round to round; a description
-dropped and seeded again would start from its entering shapes, and nothing
-would bound the rounds but a product over the headers. `keepHolders` keeps
-every description a header held, so a round only adds to a summary, as REF-1's
-"a reset can add a root or shorten an anchor, and does not narrow the settled
-header" says. `summaryFuel` was a product of the body's declared bindings and
-written steps; an event binds a reference variable whether or not the body
-declares it, and a formation's steps are counted once though a location
-carried through a summary is extended again, so the product bounds neither
-the names nor the lengths for an arbitrary `Body`, which
-`HeaderSummaryConverges` speaks of. It is now computed from the events
-(`Ev.refBounds`): the names they can bind, the roots their locations can
-have, and the steps they can add. Whether some body exceeds the bound as
-first written was not examined.
+What a header's summary holds, and `summaryFuel`, changed with the first
+correction; neither change has an instance among the statements.
+
+What a header's summary holds. The first form of the correction kept a head's
+whole description as its summary and joined into it what entered the head in
+every later round. A reference variable the loop does not rebind was then
+seeded with what entered in the first round, and took a cover of that head
+once an earlier or an enclosing loop's summary changed what entered. Two
+covers of different headers may be each other's proper prefix
+(`mayProperPrefix`), so a write beside a reference derived from the same
+cursor ended it. The plan's review traced this on a program REF-1 accepts,
+and two probes of `proof/Fixtures/OwnershipProbes.lean` hold it:
+`probeInnerKeeps` (`r = &root^`; an outer loop that forms `k = &r^.key`, holds
+an inner loop that replaces `r^.val` and reads `k^`, and then descends
+`r = &r^.next^`) and `probeLaterKeeps` (the descending loop, then
+`k = &r^.key`, then the loop that writes and reads). On commit `5a0433fb7`
+(run 48128794453) the model refused each at the read, with REF-2 alone.
+REF-1 gives a header a description only of a holder a continuing path of its
+body may rebind, and seeds it with the entering paths. So a summary now holds
+only what the backedges add: `headerHolders` joins into it the locations a
+backedge delivers that the head's description of that round does not hold,
+and the validity a backedge ends of a variable the head holds valid, and
+`enterHolders` reads the entering description anew in every round and joins
+the summary's locations into it. A variable the loop does not rebind is
+delivered as the head holds it, adds nothing, and holds at the head what
+enters; both probes are accepted (`6b3a9aced`, run 48128800228). A summary
+still only grows (`keepHolders` keeps what it held of a variable the round's
+head did not hold), as REF-1's "a reset can add a root or shorten an anchor,
+and does not narrow the settled header" says. The rounds are therefore
+bounded by the summaries' growth. A fold that settles each loop again from
+its seed whenever an earlier or an enclosing loop's summary changes holds
+nothing of an earlier round, and nothing bounds its rounds but a product over
+the loops around a head, exponential in their depth (decision
+checking-work-never-grows-exponentially). What a summary keeps of an earlier
+round is a location a backedge delivered then.
+No program is known whose verdict that changes against settling each loop
+from its seed; that there is none is not proved.
+
+`summaryFuel` was a product of the body's declared bindings and written
+steps; an event binds a reference variable whether or not the body declares
+it, and a formation's steps are counted once though a location carried
+through a summary is extended again, so the product bounds neither the names
+nor the lengths for an arbitrary `Body`, which `HeaderSummaryConverges`
+speaks of. It is now computed from the events (`Ev.refBounds`): the names
+they can bind, the roots their locations can have, and the steps they can
+add. Whether some body exceeds the bound as first written was not examined.
 
 No theorem says yet that the rounds settle within `summaryFuel`, and a case's
 verdict reads the rejections alone, so the fixtures check it of the bodies
@@ -517,13 +550,16 @@ with loops, `3 continue-neg-carried-owner` the first (run 48122730283); on
 What the other blocks read of the pass after the corrections: the state on
 entry to a loop head `h`, node 0 included, has for its reference variables
 `enterHolders h enter summary`, where `enter` is the joined description of
-the forward predecessors (the entry state's at node 0) and `summary` what
-`settle`'s rounds gave `h`; where the summaries settled, `headerHolders` of
-that state over the backedges' states, kept by `keepHolders`, is `summary`
-again, so every contribution of an entering edge and of a backedge leaves the
-description as it is: its location is in the description, or the
-description's one location of its root is the header's cover whose prefix is
-a prefix of the location's known steps (`contribute`).
+the forward predecessors in that pass (the entry state's at node 0) and
+`summary` what `settle`'s rounds gave `h`. Where the summaries settled,
+`headerHolders` of the summary, that state and the backedges' states is the
+summary again. So each location an entering edge or a backedge delivers is in
+the head's description, or the description's one location of its root is a
+cover of `h` whose prefix is a prefix of the location's known steps
+(`contribute`): an entering location is joined into the description, and a
+backedge's location the description does not hold leaves the summary as it
+is, whose location of that root is joined into the description. A variable
+the head holds valid is valid on every entering edge and every backedge.
 
 What item 916 is to prove, as item 816's research left it; none of it is a
 theorem yet.
@@ -558,16 +594,18 @@ locations of at most `m` known steps, locations of at most `m + G`: only a
 formation, a range formation and an arm through a reference bind a variable
 (`evStep`), each to locations `resolve` gives. A header's summary holds at
 most `N` descriptions and each at most `R` roots; call a description's
-locations of one root a slot. A slot is absent, static, or the header's one
-cover; `contribute` leaves a description as it is, fills an absent slot with
-the contributed location, turns a slot into the cover of a common prefix, or
-shortens the cover's prefix, and changes no other slot. The summaries'
+locations of one root a slot. A slot is absent, holds one location a backedge
+delivered, or is the header's one cover; `contribute` leaves a description as
+it is, fills an absent slot with the contributed location, turns a slot into
+the cover of a common prefix, or shortens the cover's prefix, and changes no
+other slot. The summaries'
 locations have at most `G` times the number of filled slots known steps: a
 longer location than before fills a slot that was absent, and a cover's
 prefix is a prefix of a location its slot held. So every prefix is at most
 `K`, and the sum over the headers of `2` for an absent description, `1` for
-a valid one, and for each slot `K + 2` absent, `K + 1` static or the cover's
-prefix length, falls with every round that changes a summary. It starts at
+a valid one, and for each slot `K + 2` absent, `K + 1` holding a delivered
+location or the cover's prefix length, falls with every round that changes a
+summary. It starts at
 most `2 * H * N + T * (K + 2)`, which with the first round and the round
 that finds no change is the bound.
 
