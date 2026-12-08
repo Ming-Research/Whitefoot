@@ -13,6 +13,8 @@ import Whitefoot.Relation
 import Whitefoot.RelMeaning
 import Whitefoot.Contract
 import Whitefoot.RelStatements
+import Whitefoot.Carried
+import Whitefoot.CarriedStatements
 import Whitefoot.StepShape
 import Whitefoot.Confluence
 import Whitefoot.Determinism
@@ -56,7 +58,8 @@ on L1's values and places, with what other chapters give it collected in
 `RelSetting` and `PlaceCtx`; part L9 the one derivation of chapter 11, its
 ceilings and the redundancy basis (`Problem.lean`, `Theory.lean`,
 `Derivation.lean`), with the proofs of its statements under
-`DerivationProof/`; part L12 the judgments and statements of chapter 12,
+`DerivationProof/`; part L11 the invariants a type carries, which fill L7's
+`Carried` and `carries`; part L12 the judgments and statements of chapter 12,
 concurrency and overlap permission; part L13, under `Modules/`, chapter 5's
 module graph, packages, module verdicts and composition.
 `Whitefoot/coverage.txt` lists what each part covers, and
