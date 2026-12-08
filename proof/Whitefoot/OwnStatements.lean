@@ -254,12 +254,20 @@ def RowsKeepHandles (R : Realized C P Ty) : Prop :=
       ∀ (x : String) (t : Ty), ((bindingLoc x : Loc Ty), t) ∈ (nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs).1 →
         b.decl? x = none → ∀ v, store.root? (.binding f.act x) = some (.owned v) → fitsTy R.tc t v = true
 
+/-- The store a scope exit's `k`th release meets: the row's, each place an
+earlier release of the exit names consumed. -/
+def Store.releasedBefore (store : Store) (rel : List (Place × (Owned → List ObjId))) (k : Nat) : Store :=
+  (rel.take k).foldl (fun s qw => (s.put qw.1 none).getD s) store
+
 /-- Every scope exit a step of a running frame ends with carries, as its
 `k`th release's walk, the derived walk of the type of its node's `k`th
-release, as a function, which part L2's construct table owes: the walk is
-applied to the value the place holds when the release runs, after the
-releases before it, as a creation's is (`CreationsWalkTheirType`), and
-`releasesMatch` compares it at the value the row leaves only. -/
+release, as a function, and that walk ends exactly the handles the value it
+meets holds, the value its place holds after the releases before it, which
+part L2's construct table owes: the walk is applied to the value the place
+holds when the release runs, as a creation's is (`CreationsWalkTheirType`),
+and `releasesMatch` compares it at the value the row leaves only; and a value
+the row leaves at a place it releases is of no type's shape that realization
+judges, the binding having left scope. -/
 def ExitsWalkTheirType (R : Realized C P Ty) : Prop :=
   ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (b : Body Ty) (node : Node Ty)
     (a : AState Ty) (store : Store) (evs : List RowEvent) (ends : List Root)
@@ -268,7 +276,8 @@ def ExitsWalkTheirType (R : Realized C P Ty) : Prop :=
     b.nodes[j]? = some node → R.stateAt fn j = some a →
     R.result m st f = .ok store evs (.scopeExit ends rel n) →
     ∀ (k : Nat) (q : Place) (w : Owned → List ObjId), rel[k]? = some (q, w) →
-      ∃ l t, (nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs).1[k]? = some (l, t) ∧ w = releaseWalk R.tc t
+      (∃ l t, (nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs).1[k]? = some (l, t) ∧ w = releaseWalk R.tc t) ∧
+      ∀ v, (store.releasedBefore rel k).get? q = some (.owned v) → (w v).Perm v.handles
 
 end
 
@@ -299,14 +308,27 @@ def tailCallsTransfer {Ty : Type} (prog : Program Ty) : Bool :=
                | _ => false)
             | none => false
 
-/-- Whether a program's graph leaves no owner to a return, which part L2's
-construct table owes, putting the scope exits before the return: after a
-return's events every own-mode binding the judgment holds live is of a
-primitive type, whose values own no allocation and no handle; and every
-self-tail call is followed by its transfer (`tailCallsTransfer`), so that no
-argument temporary holds a value at a return. That a control's result lands
-on a place that owns nothing is the program's form (`resultsLandDead`), which
-the frame invariant reads too. -/
+/-- Whether every binding a scope exit of a program's bodies lists is one its
+body declares, so that no scope exit ends a temporary, which a release, a
+transfer or no step consumes. -/
+def scopesNameDeclared {Ty : Type} (prog : Program Ty) : Bool :=
+  prog.all fun b =>
+    b.nodes.all fun node =>
+      node.evs.all fun e =>
+        match e with
+        | .scopeExit scopes => scopes.flatten.all fun x => (b.decl? x).isSome
+        | _ => true
+
+/-- Whether a program's graph leaves no owner to a return or to a scope
+exit's end, which part L2's construct table owes, putting the scope exits
+before the return: after a return's events every own-mode binding the
+judgment holds live is of a primitive type, whose values own no allocation
+and no handle; every self-tail call is followed by its transfer
+(`tailCallsTransfer`), so that no argument temporary holds a value at a
+return; and a scope exit lists only declared bindings
+(`scopesNameDeclared`). That a control's result lands on a place that owns
+nothing is the program's form (`resultsLandDead`), which the frame invariant
+reads too. -/
 def programReleasesOwners {Ty : Type} [DecidableEq Ty] (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool)
     (prog : Program Ty) : Bool :=
   (programEvsAll tc pr prog fun _ b c st e =>
@@ -317,7 +339,7 @@ def programReleasesOwners {Ty : Type} [DecidableEq Ty] (tc : TypeCells Ty) (pr :
         | some (t, .own) => tc.primitive t
         | _ => true
     | _ => true) &&
-  tailCallsTransfer prog
+  tailCallsTransfer prog && scopesNameDeclared prog
 
 /-- STOR-3, line 1, and OWN-1: in a realized run each handle and each
 allocation an owned value holds is ended or freed once.
@@ -336,8 +358,9 @@ once is read from the values that own it. Realization does not say which
 values a step writes, where a walk is applied after the row, or that a return
 leaves no owner behind, so the statement takes three premises part L2's
 construct table owes: its rows keep the handles the store holds
-(`RowsKeepHandles`), its scope exits carry their types' walks
-(`ExitsWalkTheirType`), and its graphs leave no owner to a return
+(`RowsKeepHandles`), its scope exits carry their types' walks, which end
+exactly the handles of the values they meet (`ExitsWalkTheirType`), and its
+graphs leave no owner to a return or a scope exit's end
 (`programReleasesOwners`). That no edge drops an owner and no control's write
 overwrites one is the program's form (`scopesClosed`, `resultsLandDead`), which
 `R.premises` carries. -/

@@ -514,9 +514,9 @@ def sameHandles (a b : List ObjId) : Bool :=
 /-- The step premises of `ReleasedExactlyOnce` a step at a frame breaks: its
 row drops or makes a handle, or leaves a temporary its node releases of
 another shape than the release's type (`RowsKeepHandles`); or a walk its scope
-exit carries ends other handles than its type's derived walk at the value the
-release meets, each release consuming its place before the next
-(`ExitsWalkTheirType`). -/
+exit carries ends other handles than its type's derived walk, or than the
+handles the value holds, at the value the release meets, each release
+consuming its place before the next (`ExitsWalkTheirType`). -/
 def premiseFindings (L : Lowered) (m : Machine Pt) (f : Frame Pt) (here : String) (res : RowResult Pt) :
     List Finding :=
   match nodeAt? cells L.prog L.pr f.point.1 f.point.2, res with
@@ -539,7 +539,7 @@ def premiseFindings (L : Lowered) (m : Machine Pt) (f : Frame Pt) (here : String
           ((rel.zip tys).foldl (fun (acc : Bool × Store) x =>
             let ((q, w), t) := x
             let ok := match acc.2.get? q with
-              | some (.owned v) => w v == releaseWalk cells t v
+              | some (.owned v) => w v == releaseWalk cells t v && sameHandles (w v) v.handles
               | _ => true
             (acc.1 && ok, (acc.2.put q none).getD acc.2)) (true, store)).1
       | _ => true

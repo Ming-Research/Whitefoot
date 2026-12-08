@@ -1381,4 +1381,83 @@ def argAtReturn : Lowered :=
 #eval expectEq "argAtReturn's owners lost" ((checkRun argAtReturn).of "ReleasedExactlyOnce")
   ["function 1 node 0: a return leaves an owner in its activation"]
 
+/-! ## Owners a scope exit ends without their handles
+
+`ReleasedExactlyOnce` with its premises as corrected for the graphs above. In
+`misfitAtExit` the node that initializes the ring `r` also ends its scope,
+and its row writes a ring whose `len` is 1 and whose slot outside the window
+holds the first handle: the binding has left scope after the node, so no
+clause judges the shape of what the row leaves there, and the walk of
+`Ring<Shared>`, which visits the window's slots, ends the second handle only.
+In `tempInScopeExit` a self-tail call's node lists its argument temporary
+`$arg1`, which holds the box the call passes, among the bindings its scope
+exit ends, and the exit, which releases only declared bindings, does not
+release it. Every step realizes its node and every premise holds; the first
+run ends with the first handle never ended, and the second ends an owner its
+scope exit does not release. The statement now takes walks that end exactly
+the handles of the values they meet (`ExitsWalkTheirType`), which the release
+of `r` does not, and scope exits that list only declared bindings
+(`scopesNameDeclared` in `programReleasesOwners`), which the second graph
+does not. -/
+
+/-- `ringRelease false`, its ring's initialization and its scope exit in one
+node, the ring written with `len` 1 and the first handle outside its window. -/
+def misfitAtExit : Lowered :=
+  { prog := [{
+      locals := [("x1", "Shared", .own), ("x2", "Shared", .own), ("slots", "RingSlots", .own),
+        ("r", "Ring<Shared>", .own)],
+      nodes := [
+        nd [.share "x1" (.leaf (lit (u 0))) "u64"] [1],
+        nd [.share "x2" (.leaf (lit (u 0))) "u64"] [2],
+        nd [.init "slots" (.agg false 0 [mv (B "x1"), mv (B "x2")])] [3],
+        nd [.init "r" (.agg false 0 [lit (u 2), lit (u 2), lit (u 1), mv (B "slots")]),
+          .scopeExit [["x1", "x2", "slots", "r"]]] [4],
+        nd [retStatus 0] []] }],
+    patch := [((0, 3), patchRow (fun _ v =>
+      match v with
+      | .owned _ => .owned (storage 1 2 1 [some (.handle ([], 0)), some (.handle ([], 1))])
+      | v => v) id)] }
+
+/-- `step(true, b)`, whose self-tail call's scope exit lists `$arg1`. -/
+def tempInScopeExit : Lowered :=
+  { prog := [{
+      locals := [("b", "Box<u64>", .own), ("seen", "u64", .own)],
+      nodes := [
+        nd [.init "b" (.leaf (lit (boxed (u 1))))] [1],
+        nd [.call 1 [.own (lit (bool true)), .own (mv (B "b"))] [] (some "seen") false] [2],
+        nd [.scopeExit [["b", "seen"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("more", "bool", .own), ("x", "Box<u64>", .own)], locals := [("high", "u64", .own)],
+      result := some "u64",
+      nodes := [
+        nd [.branch (B "more")] [1, 3],
+        nd [.call 1 [.own (lit (bool false)), .own (mv (B "x"))] [] none true,
+          .scopeExit [["more", "x", "$arg1"]]] [2],
+        nd [.transfer 1 2] [],
+        nd [.init "high" (.leaf (lit (u 7)))] [4],
+        nd [.scopeExit [["more", "x"]]] [5],
+        nd [.ret (some (.leaf (bare (B "high")))) none] []] }] }
+
+/-- `programReleasesOwners` as first corrected, before `scopesNameDeclared`. -/
+def returnsAndTransfers (L : Lowered) : Bool :=
+  (programEvsAll cells L.pr L.prog fun _ b c st e =>
+    match e with
+    | .ret .. =>
+      (evStep c st e).1.live.all fun x =>
+        match b.decl? x with
+        | some (t, .own) => cells.primitive t
+        | _ => true
+    | _ => true) && tailCallsTransfer L.prog
+
+#guard premisesHold misfitAtExit && programReleasesOwners cells misfitAtExit.pr misfitAtExit.prog
+#guard realizedThroughout (checkRun misfitAtExit) && ((checkRun misfitAtExit).of "RowsKeepHandles").isEmpty
+#guard handleNeverEnded misfitAtExit ([], 0)
+#eval expectEq "misfitAtExit's exits whose walks miss a handle" ((checkRun misfitAtExit).of "ExitsWalkTheirType")
+  ["function 0 node 3"]
+#guard premisesHold tempInScopeExit && returnsAndTransfers tempInScopeExit
+#guard !scopesNameDeclared tempInScopeExit.prog && !programReleasesOwners cells tempInScopeExit.pr tempInScopeExit.prog
+#guard stepPremisesHold tempInScopeExit && (checkRun tempInScopeExit).exit == some 0
+#eval expectEq "tempInScopeExit's owners lost" ((checkRun tempInScopeExit).of "ReleasedExactlyOnce")
+  ["function 1 node 1: a scope exit ends an owner it does not release"]
+
 end OwnCounter

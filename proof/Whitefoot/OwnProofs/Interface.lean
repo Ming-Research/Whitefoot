@@ -55,7 +55,8 @@ def rowsApartHeld (store : Store) (b : Body Ty) (act : ActId) : Bool :=
 /-- Whether, in activation `act` of body `b`, a value whose release does work
 (`Held.releaseWork`) is held only where the frame owns it: by an own-mode
 binding live in `a`, by an argument temporary of a self-tail call
-(`tempName "arg" i`), which its transfer consumes, or at the root of a place
+(`tempName "arg" i`, a name the body does not declare), which its transfer
+consumes, or at the root of a place
 of `releasing`, whose release the strand owes; and whether no place of
 `holes` in the activation, which a control writes later, holds one. A binding
 the analysis holds dead thus owns nothing: the program's form keeps that
@@ -71,7 +72,7 @@ def ownersLive (store : Store) (b : Body Ty) (act : ActId) (holes releasing : Li
         (match b.decl? x with
          | some (_, .own) => a.live.contains x
          | _ => false) ||
-        (List.range b.params.length).any (tempName "arg" · == x) ||
+        ((b.decl? x).isNone && (List.range b.params.length).any (tempName "arg" · == x)) ||
         releasing.any (·.root == r)
     | _, _ => true) &&
   holes.all fun q =>
