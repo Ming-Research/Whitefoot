@@ -164,10 +164,23 @@ def nd (evs : List (Ev T)) (succ : List Nat) (back : Option Nat := none) (counte
 /-- A point: a function and a node. -/
 abbrev Pt := Nat × Nat
 
-/-- A program with the derivation's answers, which the lowering reads. -/
+/-- A program with the derivation's answers, which the lowering reads, and the
+changes `patch` makes to the lowering's rows at some points: the code of a
+counterexample, which departs from the lowering there. -/
 structure Lowered where
   prog : Program T
   facts : List (Nat × Query T) := []
+  patch : List (Pt × (Row Pt → Row Pt)) := []
+
+/-- A row with each value it writes changed by `f`, given the place it
+writes, and the control it ends with changed by `g`. -/
+def patchRow (f : Place → Held → Held) (g : Control Pt → Control Pt) : Row Pt → Row Pt
+  | .read p k => .read p fun h => patchRow f g (k h)
+  | .consume p k => .consume p fun h => patchRow f g (k h)
+  | .write p v next => .write p (f p v) (patchRow f g next)
+  | .claim p u k => .claim p u fun h => patchRow f g (k h)
+  | .outside why => .outside why
+  | .finish c => .finish (g c)
 
 /-- The derivation at node `j` of function `fn`: the facts listed for `fn`. -/
 def Lowered.pr (L : Lowered) (fn : Nat) (_ : Nat) (q : Query T) : Bool := L.facts.contains (fn, q)
@@ -410,9 +423,16 @@ def nodeRow (L : Lowered) (fn j : Nat) (act : ActId) : Row Pt :=
       evsRow L c b fn act node rel ends st0 node.evs
     | _, _ => .outside "no node"
 
+/-- The row of the code at a point for an activation: the lowering's, as
+`patch` changes it there. -/
+def Lowered.rowAt (L : Lowered) (pt : Pt) (act : ActId) : Row Pt :=
+  match L.patch.find? (·.1 == pt) with
+  | some (_, g) => g (nodeRow L pt.1 pt.2 act)
+  | none => nodeRow L pt.1 pt.2 act
+
 instance : Code Lowered Pt where
   entry _ := (0, 0)
-  rowAt L pt act := nodeRow L pt.1 pt.2 act
+  rowAt L pt act := L.rowAt pt act
 
 /-! ## Runs and their checks -/
 
@@ -479,7 +499,7 @@ def frameChecks (L : Lowered) (vals : Vals) (m : Machine Pt) (st : Strand Pt) (f
   | none => [("realizes", s!"no function {fn}")]
   | some b =>
     let an := analyzeBody cells (L.pr fn) b
-    let res := execRow st.reach (nodeRow L fn j f.act) m.store []
+    let res := execRow st.reach (L.rowAt (fn, j) f.act) m.store []
     let realized := stepRealizes cells (valOf vals f.act) L.prog (fun p => some p) L.pr fn j m.store f.act res
     let here := s!"function {fn} node {j}"
     let r1 : List Finding := (if realized then [] else [("realizes", here)]) ++ lostOwners f.act here res
