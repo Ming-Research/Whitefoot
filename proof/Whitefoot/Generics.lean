@@ -172,7 +172,7 @@ or names a const with no value, and `const-reject`'s fault where a term or an
 operation's value leaves `u64` or a divisor is zero. -/
 def CArg.value (named : String → Option Int) : CArg → Option (Except ConstFault Nat)
   | .lit n => some (inU64 n)
-  | .named s => (named s).map inU64
+  | .named s => (named s).bind fun v => if v < 0 then none else some (inU64 v)
   | .param _ => none
   | .op o a b =>
     (CArg.value named a).bind fun x => (CArg.value named b).map fun y =>
