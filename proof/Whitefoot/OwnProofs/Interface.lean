@@ -85,15 +85,13 @@ def typeUnder (tc : TypeCells Ty) (store : Store) (t : Ty) (a q : Place) : Optio
   | _ => none
 
 /-- Whether place `q` lies under a place that location `l` of a caller's body
-`b`, of type `t`, selects, at a part of type `want`: one the parameter's type
-takes (`tyAgrees`), or, where `elems`, the element type itself. A cover's
-places are its anchor's, of the anchor's type. -/
+`b`, of type `t`, selects, at a part of type `want`: the parameter's type, or
+the element type of a range parameter for each element a range holds. A range
+location selects its elements, each of the element type. A cover's places are
+its anchor's, of the anchor's type. -/
 def locGives (tc : TypeCells Ty) (val : Valuation) (store : Store) (act : ActId) (b : Body Ty) (t : Ty)
-    (l : Loc Ty) (elems : Bool) (want : Ty) (q : Place) : Bool :=
-  let ok := fun (t0 : Ty) (a : Place) =>
-    match typeUnder tc store t0 a q with
-    | some t' => if elems then t' == want else tyAgrees tc t' want
-    | none => false
+    (l : Loc Ty) (want : Ty) (q : Place) : Bool :=
+  let ok := fun (t0 : Ty) (a : Place) => typeUnder tc store t0 a q == some want
   match l with
   | .path p =>
     match concretize tc val store act p with
@@ -128,17 +126,17 @@ def argsHeld (tc : TypeCells Ty) (prog : Program Ty) (pr : Nat → Nat → Query
       let refArgs := args.filterMap fun
         | .ref p => (bg.placeTy tc p).map fun tp => (p, tp)
         | .own _ => none
-      let under := fun (elems : Bool) (want : Ty) (q : Place) =>
-        refArgs.any fun (p, tp) => (resolve sa p).any fun l => locGives tc val store actg bg tp l elems want q
+      let under := fun (want : Ty) (q : Place) =>
+        refArgs.any fun (p, tp) => (resolve sa p).any fun l => locGives tc val store actg bg tp l want q
       (List.range ba.params.length).all fun k =>
         match ba.params[k]? with
         | some (xk, tk, .ref) =>
           [entryName xk, tempName "arg" k].all fun x =>
             match store.root? (.binding acta x) with
-            | some (.ref q) => under false tk q
+            | some (.ref q) => under tk q
             | some (.range _ es) =>
               (match tc.elem tk with
-               | some e => es.all (under true e)
+               | some e => es.all (under e)
                | none => false)
             | _ => true
         | _ => true

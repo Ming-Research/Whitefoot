@@ -289,7 +289,8 @@ calls:
 
 - `callsTyped`: each call passes one argument per parameter, of the
   parameter's mode, a reference argument naming a place of the parameter's
-  type or, for a range, of its element type (`tyAgrees`); a call's destination
+  type or, where the argument forms a range (`RPlace.formsRange`), of its
+  element type (`tyAgrees`, TYPE-8); a call's destination
   has the callee's result type; an update's target has the callee's result
   type and first parameter's type, and its other arguments are the callee's
   parameters from the second on; a self-tail call and its transfer name the
@@ -406,6 +407,11 @@ was reported not clean); on commit `64340fea0`, before its correction, the
 `proof` check (run 48028038239) ran its section's guards green: the premises hold, every step
 realizes its node, the analysis holds `r` valid at `f`'s return, and the
 first reference valid by the analysis and not by the trace is `r` there.
+The fifth was found by the review of the code; on commit `7ac8921cd`, before
+its correction, the `proof` check ran its section's guards green: the
+premises hold, `callsTyped` among them, the first unrealized step is `f`'s
+first, after the call's, and the first frame that does not agree is `f`'s at
+its entry.
 
 | Instance | Statement it broke | Why | Correction |
 | --- | --- | --- | --- |
@@ -413,6 +419,7 @@ first reference valid by the analysis and not by the trace is `r` there.
 | `paramUnderParam`: `f(&w, &w[1])`, where `f` writes `p^` and never reaches `r` | `FramesAgree`, by `fitsAfter`: the assignment's step was not realized, since `r`'s target held no value | the parameter conjunct spoke of every valid reference parameter, while EFF-5 compares only the paths the row names | the conjunct speaks of the parameters the row reaches (`Body.row`, `Body.inRow`); `rowsCover`, `writesFromRows` and `refArgsApart` are premises |
 | `exchangeTransfer`: `step(more, src, dst)` transfers to `step(false, &dst^, &src^)` | `FramesAgree`, by `argsHeld`: `main`'s frame did not hold what it passed after the transfer | the clause asked for parameter `k`'s reference under argument `k` | the reference is under some reference argument of the call |
 | `paramUnderParam`, after the row's correction | `StaticValidityIsRefValid` and `FramesAgree`: after the assignment the analysis held `r` valid, which the trace had ended | `mayProperPrefix` compared the depths of `p^` and `r^` below their own roots, which say nothing of where a caller's two targets lie | below two different roots one of which is a reference parameter, a write may be a proper prefix of every place it is not judged disjoint from (`depthsUnknown`) [REF-2]; `ContentWriteKeepsValidity` takes one root |
+| `slotsAsArray`: `f(&s)` with `s: Slots<u64>` of length 1 and capacity 2, and `f(a: &Array<u64>)` | `FramesAgree`, through `CallEntryAgrees`: the call's step realized its node, and at `f`'s entry `a` selected a window `Array<u64>` does not take | `callsTyped` (`tyAgrees`) compared element types for every reference argument | element types are compared only for an argument that forms a range [TYPE-8] |
 
 Checks of the new clauses and premises, not instances: `crossedEntry`
 (`delegatePair`'s call binding `f`'s `$in r` to `x` beside `r` bound to `y`,

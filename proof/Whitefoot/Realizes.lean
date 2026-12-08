@@ -369,11 +369,20 @@ def programArgsApart (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool
           nodeArgsApart { tc, pr := pr fn, body := b, node := j, counted := countedAt b j } st node.evs
         | _, _ => true
 
-/-- Whether a place of type `tp` is one a reference parameter of type `tk`
-takes: of that type, or, for a range, a storage or range of the same element
-type. -/
-def tyAgrees (tc : TypeCells Ty) (tp tk : Ty) : Bool :=
-  tp == tk || ((tc.elem tp).isSome && tc.elem tp == tc.elem tk)
+/-- Whether a place's last step forms a range reference [REF-4]: a range, a
+page, a segment or the selector `all`. -/
+def RPlace.formsRange (p : RPlace Ty) : Bool :=
+  match p.steps.getLast? with
+  | some (.range ..) | some (.page ..) | some (.segment ..) | some (.segAll _) => true
+  | _ => false
+
+/-- Whether a reference argument naming the place `p`, of type `tp`, is one a
+reference parameter of type `tk` takes: two references agree in kind exactly
+when they are of one kind with one referent or element type [TYPE-8], so the
+place is of the parameter's type, or the argument forms a range
+(`RPlace.formsRange`) of the parameter's element type. -/
+def tyAgrees (tc : TypeCells Ty) (p : RPlace Ty) (tp tk : Ty) : Bool :=
+  tp == tk || (p.formsRange && (tc.elem tp).isSome && tc.elem tp == tc.elem tk)
 
 /-- Whether a call's arguments are one for each parameter of the callee's
 body `cb` from parameter `off` on, each of the parameter's mode, a reference
@@ -384,7 +393,7 @@ def argsTyped (tc : TypeCells Ty) (b cb : Body Ty) (args : List (Arg Ty)) (off :
       match args[i]?, cb.params[i + off]? with
       | some (.ref p), some (_, tk, .ref) =>
         (match b.placeTy tc p with
-         | some tp => tyAgrees tc tp tk
+         | some tp => tyAgrees tc p tp tk
          | none => false)
       | some (.own _), some (_, _, .own) => true
       | _, _ => false
@@ -434,32 +443,6 @@ def Loc.fromRefParam : Loc Ty → Bool
   | .cover ⟨.refParam _, _⟩ _ _ => true
   | _ => false
 
-/-- Whether every reference argument of every self-tail call of a program
-names, in the state before the call, only places under the function's own
-reference parameters, never storage its activation owns [FN-10, condition 2]:
-the transfer that follows ends that storage. Part L6 judges FN-10; here it is
-a premise of `RealizesProgram`. -/
-def tailArgsFromParams (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : Program Ty) : Bool :=
-  (List.range prog.length).all fun fn =>
-    match prog[fn]? with
-    | none => true
-    | some b =>
-      let an := analyzeBody tc (pr fn) b
-      (List.range b.nodes.length).all fun j =>
-        match (an.pass.ins[j]?).bind id, b.nodes[j]? with
-        | some st, some node =>
-          let c : Ctx Ty := { tc, pr := pr fn, body := b, node := j, counted := countedAt b j }
-          (node.evs.foldl (fun (acc : Bool × AState Ty) e =>
-            let ok : Bool :=
-              match e with
-              | .call _ args _ _ true =>
-                args.all fun
-                  | .ref p => (resolve acc.2 p).all Loc.fromRefParam
-                  | .own _ => true
-              | _ => true
-            (acc.1 && ok, (evStep c acc.2 e).1)) (true, st)).1
-        | _, _ => true
-
 /-- Whether `ok` holds of every event of every reached node of every function
 of a program, given the function, its body, the node's context and the
 analysis's state just before the event. -/
@@ -477,6 +460,20 @@ def programEvsAll (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (
           (node.evs.foldl (fun (acc : Bool × AState Ty) e => (acc.1 && ok fn b c acc.2 e, (evStep c acc.2 e).1))
             (true, st)).1
         | _, _ => true
+
+/-- Whether every reference argument of every self-tail call of a program
+names, in the state before the call, only places under the function's own
+reference parameters, never storage its activation owns [FN-10, condition 2]:
+the transfer that follows ends that storage. Part L6 judges FN-10; here it is
+a premise of `RealizesProgram`. -/
+def tailArgsFromParams (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : Program Ty) : Bool :=
+  programEvsAll tc pr prog fun _ _ _ st e =>
+    match e with
+    | .call _ args _ _ true =>
+      args.all fun
+        | .ref p => (resolve st p).all Loc.fromRefParam
+        | .own _ => true
+    | _ => true
 
 /-- The entries of callee `cb`'s effect row at a call whose arguments `args`
 are its parameters from `off` on: each with its argument's position, its

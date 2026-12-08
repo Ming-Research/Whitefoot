@@ -671,7 +671,9 @@ two are of one kind with one referent or element type [TYPE-8]; only a range
 argument agrees by its element type. `callsTyped` as first written compared
 element types for every argument, so it admitted the call; the call's step
 realizes its node, and at `f`'s entry the place `a` selects holds a window
-whose length is not its capacity, which `Array<u64>` does not take. -/
+whose length is not its capacity, which `Array<u64>` does not take (at the
+commit `LEAN-L4.md` names). It now compares element types only for an argument
+that forms a range (`RPlace.formsRange`), and refuses the call. -/
 
 /-- `main` passes `&s`, a `Slots<u64>` of length 1 and capacity 2, to
 `f(a: &Array<u64>)`. -/
@@ -692,7 +694,7 @@ def slotsAsArray : Lowered :=
   (some "function 1 node 0")
 #eval expectEq "slotsAsArray's first unrealized step" (firstUnrealized slotsAsArray)
   (some "function 1 node 0: what it leaves")
-#guard callsTyped cells slotsAsArray.prog
+#guard !callsTyped cells slotsAsArray.prog
 
 /-! ## A self-tail call that passes a reference to its own storage
 
