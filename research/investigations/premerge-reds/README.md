@@ -51,10 +51,20 @@ See "Proposals for the engine".
 
 ## Check of change 1
 
-`fast.yml` is read from main, so a change to it takes effect for other works only after it merges. Before the merge it
-was run by a temporary workflow that holds the same steps. A probe commit adds a stage to `proof-check.sh` that exits
-1. Before the change a request of `proof` on the probe passes (the scripts are main's); with the change the steps run
-the probe's script and fail on that stage; on the work's head they pass. The result is stated in the pull request.
+`fast.yml` is read from main, so a change to it takes effect for other works only after it merges. The check has two
+parts, and the second waits for the merge.
+
+- Before the change. The commit 466e9ab4c, a child of the work's base a1a6f7afd, adds one stage `"proof-probe false"`
+  to `proof-check.sh`, which exits 1. A request of `proof` on it, made while main's `fast.yml` took main's scripts,
+  passed (run 48016833599): the red was missing, as it was for W490.
+- The changed step. The step's text from `fast.yml` at a1a6f7afd and from this head was run in a scratch repository
+  whose main commit holds the check's two scripts and whose head is a commit that adds `proof-probe`: the old step
+  leaves the probe's stage out of the copy (0 matches of `proof-probe`), the new step copies the probe's script (1
+  match), and a head that holds neither script gets main's two scripts (`cmp` equal). That a stage which exits 1 makes
+  the script exit 1 and list `proof-probe 1` in `stages` is `proof-check.sh`'s own behaviour, which this work does not
+  change; it was not run again.
+- After the merge. A request of `proof` on 466e9ab4c, with the merged `fast.yml`, is expected to fail on
+  `proof-probe`; that is the check that the job itself, not the step alone, runs the commit's script.
 
 ## Proposals for the engine (outside this repository)
 
