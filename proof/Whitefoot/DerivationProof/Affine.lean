@@ -253,9 +253,7 @@ theorem addTerm_normal (l : List (Atom × Int)) (a : Atom) (c : Int) (h : Normal
         · intro t ht
           rcases List.mem_cons.mp ht with h | h
           · subst h; exact hab
-          · have : b < t.1 := hbrest t h
-            show a < t.1
-            omega
+          · exact Nat.lt_trans hab (hbrest t h)
         · intro t ht
           rcases List.mem_cons.mp ht with h | h
           · subst h; exact hc
@@ -274,7 +272,7 @@ theorem addTerm_normal (l : List (Atom × Int)) (a : Atom) (c : Int) (h : Normal
           rcases List.mem_cons.mp ht with h | h
           · subst h; exact hdc
           · exact hzrest t h
-      · have hba : b < a := by omega
+      · have hba : b < a := (Nat.lt_or_gt_of_ne he).resolve_left hab
         have e : addTerm ((b, d) :: rest) a c = (b, d) :: addTerm rest a c := by
           simp [addTerm, hab, he]
         rw [e]
@@ -419,9 +417,7 @@ theorem normal_ext (l m : List (Atom × Int)) (hl : NormalTerms l) (hm : NormalT
       obtain ⟨hmp, hmz⟩ := hm
       rw [List.pairwise_cons] at hmp
       have hd : d ≠ 0 := hmz (b, d) List.mem_cons_self
-      have hsb : cf s b = 0 := cf_of_not_key s b (fun u hu => by
-        have : b < u.1 := hmp.1 u hu
-        omega)
+      have hsb : cf s b = 0 := cf_of_not_key s b (fun u hu => (Nat.ne_of_lt (hmp.1 u hu)).symm)
       have := h b
       rw [cf_nil, cf_cons, hsb] at this
       simp at this
@@ -433,9 +429,7 @@ theorem normal_ext (l m : List (Atom × Int)) (hl : NormalTerms l) (hm : NormalT
     have hc : c ≠ 0 := hlz (a, c) List.mem_cons_self
     have hr : NormalTerms r := ⟨hlp.2, fun t ht => hlz t (List.mem_cons_of_mem _ ht)⟩
     have hra : ∀ x, x ≤ a → cf r x = 0 := fun x hx =>
-      cf_of_not_key r x (fun u hu => by
-        have : a < u.1 := hlp.1 u hu
-        omega)
+      cf_of_not_key r x (fun u hu => (Nat.ne_of_lt (Nat.lt_of_le_of_lt hx (hlp.1 u hu))).symm)
     cases m with
     | nil =>
       exfalso
@@ -450,25 +444,23 @@ theorem normal_ext (l m : List (Atom × Int)) (hl : NormalTerms l) (hm : NormalT
       have hd : d ≠ 0 := hmz (b, d) List.mem_cons_self
       have hs : NormalTerms s := ⟨hmp.2, fun t ht => hmz t (List.mem_cons_of_mem _ ht)⟩
       have hsb : ∀ x, x ≤ b → cf s x = 0 := fun x hx =>
-        cf_of_not_key s x (fun u hu => by
-          have : b < u.1 := hmp.1 u hu
-          omega)
+        cf_of_not_key s x (fun u hu => (Nat.ne_of_lt (Nat.lt_of_le_of_lt hx (hmp.1 u hu))).symm)
       have hab : a = b := by
         by_cases hlt : a < b
         · exfalso
           have := h a
           rw [cf_cons, cf_cons, hra a (Nat.le_refl a), hsb a (Nat.le_of_lt hlt)] at this
-          have hne : ¬ b = a := by omega
+          have hne : ¬ b = a := (Nat.ne_of_lt hlt).symm
           simp [hne] at this
           omega
         · by_cases hgt : b < a
           · exfalso
             have := h b
             rw [cf_cons, cf_cons, hra b (Nat.le_of_lt hgt), hsb b (Nat.le_refl b)] at this
-            have hne : ¬ a = b := by omega
+            have hne : ¬ a = b := (Nat.ne_of_lt hgt).symm
             simp [hne] at this
             omega
-          · omega
+          · exact Nat.le_antisymm (Nat.not_lt.mp hgt) (Nat.not_lt.mp hlt)
       subst b
       have hcd : c = d := by
         have := h a
