@@ -4,7 +4,7 @@
 //! active checker discharged; a function with a construct the new checker
 //! does not judge yet keeps the active verdict.
 
-use super::{MAIN, assert_accepted, judge, rejected};
+use super::{MAIN, judge, rejected};
 use crate::RuleSet;
 use crate::semantic::DraftKept as Kept;
 use crate::semantic::draft_decisions::{Decision, decisions};
@@ -281,50 +281,4 @@ fn callee(n: u64) -> result: unit pure contract {{
             }
         }
     }
-}
-
-/// [REL-4, REL-6] a call owes the definedness of its requirement's reads:
-/// where the caller's state proves the requirement but not that its
-/// subscript selects an element, the draft's rules reject at the call with
-/// the subscript's bound as the instance not derived; stating the bound
-/// accepts it.
-#[test]
-fn a_requirement_s_read_not_proved_defined_rejects_at_the_call_under_the_draft_rules() {
-    let callee = "fn pick(values: &[Slots<u8, 8>], at: u64) -> result: unit pure contract {
-  requires values^[at].len >= 1_u64;
-} {
-  return unit;
-}
-";
-    let rejected_source = format!(
-        "fn caller(values: &[Slots<u8, 8>], at: u64) -> result: unit pure contract {{
-  requires values^[at].len >= 1_u64;
-}} {{
-  pick(values: values, at: at);
-  return unit;
-}}
-
-{callee}{MAIN}"
-    );
-    let ((failure, cited), decisions) = decisions(|| rejected(&rejected_source, RuleSet::Draft));
-    for (function, decision) in &decisions {
-        println!("{function}: {decision:?}");
-    }
-    assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
-    assert_eq!(failure.kind_name(), Some("UndischargedRelation"), "{failure}");
-    assert_eq!(cited, "pick(values: values, at: at)", "{failure}");
-    assert!(format!("{failure}").contains("values^.len"), "{failure}");
-    assert_eq!(of(&decisions, "caller"), [&Decision::Decided { accepted: false }]);
-    let accepted_source = format!(
-        "fn caller(values: &[Slots<u8, 8>], at: u64) -> result: unit pure contract {{
-  requires at < values^.len;
-  requires values^[at].len >= 1_u64;
-}} {{
-  pick(values: values, at: at);
-  return unit;
-}}
-
-{callee}{MAIN}"
-    );
-    assert_accepted(&accepted_source, RuleSet::Draft);
 }

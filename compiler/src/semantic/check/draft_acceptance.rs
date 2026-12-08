@@ -1,9 +1,12 @@
 //! [OP-4, OP-17, REF-4, REL-6] under the draft's rules
 //! [`crate::RuleSet::Draft`], the new checker's answers decide the records
 //! it answers: an operation's domain, a subscript's bounds, a range
-//! formation, a call's requirements, the definedness of their reads, and
-//! each postcondition at the exits. Every other record keeps the active
-//! checker's answer.
+//! formation, a call's requirements, and each postcondition at the exits.
+//! Every other record keeps the active checker's answer. A requirement's
+//! reads are defined in the callee's entry state after its earlier
+//! requirements [REL-3, REL-4], which the callee's own records answer, so
+//! the walk's draft-only goal that a call's requirement reads are defined
+//! decides nothing.
 //!
 //! A function takes the new answers only where every record of its kinds is
 //! answered, every fact source its walk reads is formed, and every other
@@ -32,16 +35,11 @@ use crate::semantic::{
     SemanticRule,
 };
 
-/// One goal the new checker does not prove, with what reports it.
+/// One goal the new checker does not prove, with the record it answers.
 struct Failure<'s> {
     answer: &'s Answer,
-    /// The record it answers; none for a draft-only goal.
-    record: Option<&'s ObligationRecord>,
+    record: &'s ObligationRecord,
     kind: RecordKind,
-    /// The construct a draft-only goal is posed at.
-    site: Option<&'s crate::NodePath>,
-    /// The record whose goal reached a draft-only goal.
-    reached_from: Option<&'s ObligationRecord>,
 }
 
 /// Why a function keeps the active verdict under the draft's rules.
@@ -129,7 +127,7 @@ impl TypeContext<'_> {
                         ExitAnswer::NotSelected { .. } => None,
                     })
                     .collect(),
-                Slot::Unanswered | Slot::Other | Slot::AtCalls => Vec::new(),
+                Slot::Unanswered | Slot::Other => Vec::new(),
             };
             let kind = obligations::kind(function, record);
             found.extend(
@@ -232,12 +230,7 @@ impl TypeContext<'_> {
             .payload
             .as_ref()
             .ok_or(SemanticCompilerFailure::ObligationContract)?;
-        let site = failure
-            .record
-            .map(|record| &record.site)
-            .or(failure.site)
-            .ok_or(SemanticCompilerFailure::ObligationContract)?;
-        let location = self.declarations.node_location(site)?;
+        let location = self.declarations.node_location(&failure.record.site)?;
         let disposition = derived(payload);
         let mechanical_fix = payload.repairs.join("; or ");
         let rule = match failure.kind {
@@ -261,8 +254,7 @@ impl TypeContext<'_> {
     }
 
     /// [REL-6] a contract's instance not derived: at a call, a requirement
-    /// of the callee or the definedness of its reads [REL-4]; at an exit, a
-    /// postcondition of the function.
+    /// of the callee; at an exit, a postcondition of the function.
     fn undischarged_relation(
         &self,
         function: &CheckedFunction,
@@ -272,12 +264,11 @@ impl TypeContext<'_> {
         disposition: DerivedDisposition,
         mechanical_fix: String,
     ) -> Result<SemanticIssue, CheckStop> {
-        let owner = failure.record.or(failure.reached_from);
-        let (place, clause) = match owner.map(|record| &record.subject) {
-            Some(ObligationSubject::CallRequirement { requires_clause, .. }) => {
+        let (place, clause) = match &failure.record.subject {
+            ObligationSubject::CallRequirement { requires_clause, .. } => {
                 (RelationPlace::Requirement, requires_clause.clone())
             }
-            Some(ObligationSubject::Postcondition { relation_ordinal }) => (
+            ObligationSubject::Postcondition { relation_ordinal } => (
                 RelationPlace::Postcondition,
                 function
                     .postconditions
@@ -338,38 +329,17 @@ fn first_failure<'s>(function: &'s CheckedFunction, sources: &'s Sources) -> Opt
                 ExitAnswer::Judged { answer, .. } if answer.outcome != Outcome::Proved => Some(answer.as_ref()),
                 ExitAnswer::Judged { .. } | ExitAnswer::NotSelected { .. } => None,
             }),
-            Slot::AtCalls => None,
             Slot::Unanswered | Slot::Other => return None,
         };
         let Some(answer) = failed else {
             continue;
         };
-        let failure = Failure {
-            answer,
-            record: Some(record),
-            kind,
-            site: None,
-            reached_from: None,
-        };
+        let failure = Failure { answer, record, kind };
         if kind == RecordKind::Postcondition {
             exits.push(failure);
         } else {
             body.push(failure);
         }
-    }
-    for drafted in &sources.draft_only {
-        if drafted.answer.outcome == Outcome::Proved {
-            continue;
-        }
-        body.push(Failure {
-            answer: &drafted.answer,
-            record: None,
-            kind: RecordKind::CallRequirement,
-            site: drafted.site.as_ref(),
-            reached_from: drafted
-                .record
-                .and_then(|record| function.obligations.get(record as usize)),
-        });
     }
     body.sort_by_key(|failure| failure.answer.order);
     Some(body.into_iter().next().or_else(|| exits.into_iter().next()))

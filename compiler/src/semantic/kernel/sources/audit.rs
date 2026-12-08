@@ -58,12 +58,11 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
         let number = u32::try_from(index).map_err(|_| StateFailure("too many records".to_owned()))?;
         let kind = obligations::kind(function, record);
         let answered = match (kind, sources.answers.get(index)) {
-            (RecordKind::Other, Some(Slot::Other)) | (RecordKind::Bounds, Some(Slot::AtCalls)) => continue,
+            (RecordKind::Other, Some(Slot::Other)) => continue,
             (RecordKind::Postcondition, Some(Slot::Exits(exits))) => {
                 exits.len() == owed.get(&number).copied().unwrap_or(0)
             }
-            (RecordKind::Other | RecordKind::Postcondition, _)
-            | (_, Some(Slot::Other | Slot::AtCalls | Slot::Exits(_)) | None) => {
+            (RecordKind::Other | RecordKind::Postcondition, _) | (_, Some(Slot::Other | Slot::Exits(_)) | None) => {
                 audit
                     .defects
                     .push(format!("record {index} of kind {kind:?} has a slot of another kind"));
@@ -106,7 +105,7 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
                     }
                 }
             }
-            Slot::Unanswered | Slot::Other | Slot::AtCalls => {}
+            Slot::Unanswered | Slot::Other => {}
         }
     }
     if sources.keys.len() != function.obligations.len() {
