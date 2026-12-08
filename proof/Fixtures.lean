@@ -10,6 +10,7 @@ import Fixtures.RelationCorners
 import Fixtures.RelRead
 import Fixtures.Syntax
 import Fixtures.Rows
+import Fixtures.Invariants
 import Fixtures.Types
 import Fixtures.TypesTesting
 import Fixtures.Derivation
