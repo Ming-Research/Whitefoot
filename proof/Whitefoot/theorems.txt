@@ -167,3 +167,35 @@ Modules.NoHeapReportUsesHeap L13 open
 Modules.EntriesIndependent L13 open
 Modules.ClosedWorld L13 open
 Modules.GraphMeaningOrderFree L13 open
+RowsDefinedOnDomain L5 proved rowsDefinedOnDomain
+ResultsInResultType L5 open
+ResultFactsSound L5 open
+CornerHullExact L5 open
+SingletonHullIsValue L5 open
+ShiftPowerBounds L5 proved shiftPowerBounds
+DomainQueriesAgree L5 proved domainQueriesAgree
+CheckedRowsAgree L5 proved checkedRowsAgree
+NearestAgreesWithExact L5 proved nearestAgreesWithExact
+RoundIsRounding L5 open
+IntToFloatDerivedDomainSound L5 open
+FloatConversionOutsideDomainFinite L5 open
+NanRuleAffectsOnlyNanBits L5 open
+TableFixedNanBits L5 proved tableFixedNanBits
+GenericConversionJudgmentSound L5 open
+IntervalSound L5 open
+ResolutionUnique L5 proved resolutionUnique
+AccumulationIdentityBool L5 open
+AccumulationIdentityMinMax L5 open
+AccumulationIdentityWrap L5 open
+AccumulationIdentityBitwise L5 open
+AccumulationIdentitySatUnsigned L5 open
+AccumulationIdentityLaws L5 open
+WindowRowFactsSound L5 open
+ExchangeSamePlaceUnchanged L5 proved exchangeSamePlaceUnchanged
+PagedReplacementCopiesBounded L5 open
+PageLengthBound L5 open
+SubscriptInBoundsSelectsFilled L5 open
+LayoutMeasuresAgree L5 open
+ClearReleasesInOrder L5 open
+FreeEmptyReleasesNoElement L5 open
+DecidedTestRemovalKeepsFacts L5 open

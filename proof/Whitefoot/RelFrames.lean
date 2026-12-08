@@ -3,12 +3,13 @@ import Whitefoot.RelReads
 /-!
 # Frames that agree on the names a term holds (part L7)
 
-A read and a term's value look a frame's bound variables up only at the
-names the term holds (`occ`): its roots, its subscripts' names and its
+A read, a term's type and its value look a frame's bound variables up only
+at the names the term holds (`occ`): its roots, its subscripts' names and its
 operands'. Each such name is one the term reads (`occ_names`). So two frames
 that differ only in their bound variables, and agree on those names, give
-the term one read and one value (`readAt_agree`, `evalVal_agree`), and
-binding a name the term does not hold changes neither (`readAt_bind`).
+the term one read, one type and one value (`readAt_agree`, `typeOf_agree`,
+`evalVal_agree`), and binding a name the term does not hold leaves its read
+as it was (`readAt_bind`).
 Part L11's proofs read a carried invariant's part this way; the helpers are
 in namespace `Kernel.Frames`.
 -/
@@ -145,6 +146,49 @@ theorem readAt_name_agree (f : RelFrame σ) (b : List (String × Int)) (x : Stri
     readAt σ f a (.name x) = readAt σ { f with bound := b } a (.name x) := by
   simp only [readAt, hx] <;> rfl
 
+/-- A name's type reads the bound variables only at that name. -/
+theorem tyOf_agree (f : RelFrame σ) (b : List (String × Int)) (x : String)
+    (hx : List.lookup x f.bound = List.lookup x b) :
+    f.tyOf x = ({ f with bound := b } : RelFrame σ).tyOf x := by
+  first
+  | (simp only [RelFrame.tyOf, hx] <;> rfl)
+  | (unfold RelFrame.tyOf; rw [hx]; rfl)
+
+mutual
+/-- Two frames that differ only in their bound variables, and agree on the
+names a term holds, give it one type. -/
+theorem typeOf_agree (f : RelFrame σ) (b : List (String × Int)) :
+    ∀ (t : Term), (∀ y ∈ occ t, List.lookup y f.bound = List.lookup y b) →
+      typeOf σ f.tyOf t = typeOf σ ({ f with bound := b } : RelFrame σ).tyOf t
+  | .lit .., _ => by simp only [typeOf]
+  | .name x, h => by
+    simp only [typeOf]
+    exact tyOf_agree f b x (h x (by simp [occ]))
+  | .entry t, h => by simp only [typeOf, typeOf_agree f b t h]
+  | .field t _, h => by simp only [typeOf, typeOf_agree f b t h]
+  | .payload t _ _, h => by simp only [typeOf, typeOf_agree f b t h]
+  | .deref t, h => by simp only [typeOf, typeOf_agree f b t h]
+  | .index t _, h => by
+    simp only [typeOf, typeOf_agree f b t fun y hy => h y (by simp [occ, hy])]
+  | .measure t _, h => by simp only [typeOf, typeOf_agree f b t h]
+  | .row _ _ args, h => by simp only [typeOf, typesOf_agree f b args h]
+  | .add x _, h => by
+    simp only [typeOf, typeOf_agree f b x fun y hy => h y (by simp [occ, hy])]
+  | .sub x _, h => by
+    simp only [typeOf, typeOf_agree f b x fun y hy => h y (by simp [occ, hy])]
+  | .mul x _, h => by
+    simp only [typeOf, typeOf_agree f b x fun y hy => h y (by simp [occ, hy])]
+
+/-- The same, for operands' types. -/
+theorem typesOf_agree (f : RelFrame σ) (b : List (String × Int)) :
+    ∀ (ts : Terms), (∀ y ∈ occs ts, List.lookup y f.bound = List.lookup y b) →
+      typesOf σ f.tyOf ts = typesOf σ ({ f with bound := b } : RelFrame σ).tyOf ts
+  | .nil, _ => by simp only [typesOf]
+  | .cons t r, h => by
+    simp only [typesOf, typeOf_agree f b t fun y hy => h y (by simp [occs, hy]),
+      typesOf_agree f b r fun y hy => h y (by simp [occs, hy])]
+end
+
 mutual
 /-- Two frames that differ only in their bound variables, and agree on the
 names a term holds, give it one read. -/
@@ -202,7 +246,8 @@ theorem evalVal_agree (f : RelFrame σ) (b : List (String × Int)) :
     rw [rel_evalVal_measure, rel_evalVal_measure, readAt_agree f b t false h]
   | .row r tys args, h => by
     have hv := evalVals_agree f b args h
-    simp only [evalVal, hv]
+    have ht := typesOf_agree f b args h
+    simp only [evalVal, hv, ht]
   | .add x y, h => by
     have hx := evalVal_agree f b x fun z hz => h z (by simp [occ, hz])
     have hy := evalVal_agree f b y fun z hz => h z (by simp [occ, hz])

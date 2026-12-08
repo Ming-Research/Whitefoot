@@ -125,9 +125,10 @@ lemmas (`RelReads.lean`, `RelProofs.lean`).
   (`subscriptNames_extend`), since the read of the part reads exactly the
   term's names and the shorter path's.
 - **The frames.** `proof/Whitefoot/RelFrames.lean` (namespace
-  `Kernel.Frames`, part L7's side) states that a read and a term's value
-  look bound variables up only at the names the term holds, each a name it
-  reads, so frames agreeing on those names give one read and one value.
+  `Kernel.Frames`, part L7's side) states that a read, a term's type and
+  its value look bound variables up only at the names the term holds, each a
+  name it reads, so frames agreeing on those names give one read, one type
+  and one value.
   Parts L8 and L10, which bind a carried invariant's subscripts in a frame,
   can use them.
 - **`LiftMeansParts`.** Each tuple the walk visits has one value per
