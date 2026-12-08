@@ -144,7 +144,12 @@ output against the phase it produces
    split, its chunk and its splitter, and one that does not puts the
    chunk's blocks back where the loop was. Representing leaves the loop
    split's placeholder for this step, so the validator checks the two
-   steps' output together, a chunk's as well as its function's.
+   steps' output together, a chunk's as well as its function's. It also
+   leaves every other helper a statement needs, a guarded call's guard
+   function, a spawn's context wrapper and a helper guard's wake callback,
+   for this step, which files them in statement order among the splits'
+   splitters and chunks, as today's lowering reserves each helper where it
+   lowers its statement; their ordinals and names follow from that order.
 5. Ordering (`order.rs`): the blocks are put in the written order, which
    the loop-depth and work estimates read by position.
 6. The block-parameter, weight and call-grain passes of today's lowering,
@@ -320,6 +325,60 @@ get slots; the commit 6de188dd0 reverts it. On the control, fast run
   instruction 3: ...`.
 
 On the revert, fast run 47997853561, all three passed.
+
+### Defects outside the surveyed corpus
+
+The tests of `compiler/src/driver/tests/lowering_corners.rs` compile
+accepted programs whose forms the corpus combines rarely or not at all,
+under each of the six overlap lowerings `whitefootc` selects, with the stop
+on. Two defects of the rewrites showed only there: no surveyed program has
+either combination, since the survey found no failed function.
+
+1. A bound spawn still pending at a split loop. Today's lowering puts a
+   bound spawn's binding among the bound ones only where the checker's plan
+   awaits its context (`await_context`,
+   `compiler/src/lowering/builder/contexts.rs`), and a range split captures
+   from those. The expanding step took every binding in scope as a capture,
+   the pending one included, which has no content at the split, so the
+   representing step stopped. On the commit 4242f5e78, fast run
+   48037559221, `a_counted_reduction_while_a_bound_spawn_is_pending_compiles_in_every_mode`
+   and `reductions_beside_pending_spawns_and_atomic_statements_and_stepped_byte_walks_compile_in_every_mode`
+   failed in the five `--par` lowerings: `summed: not rewritten: a step met
+   a shape its phase does not have`. The commit 93770fb5d has the binding
+   enter a split's scope from the statement before which the plan awaits it
+   (`scope_at`, `compiler/src/lowering/rewrite/expand/chunks.rs`); both
+   passed (fast run 48037551601).
+2. The order the helpers are filed in. Today's lowering reserves each
+   helper it synthesizes, a split's splitter and chunk, a guard function, a
+   context wrapper and a wake callback, where it lowers the statement that
+   needs it, so their ordinals and names follow statement order. The
+   representing step reserved a context wrapper and a wake callback as it
+   met them, before the completing step reserved the guard functions and
+   the splitters and chunks of earlier statements. On the commit 5b779218e,
+   fast run 48043337682, in the five `--par` lowerings:
+   - `a_split_loop_followed_by_a_spawn_compiles_in_every_mode` failed at
+     `split_then_spawn: block 0 instruction 3`: today's lowering gives
+     `LoopSplit { splitter: 72, chunk: 73, .. }`, the rewrites `splitter:
+     73, chunk: 74`, and `two_split_loops_each_beside_a_pending_spawn_in_sequence_compile_in_every_mode`
+     at `in_sequence: block 0 instruction 5` in the same way;
+   - `a_wake_callback_after_a_split_and_a_wrapper_after_a_guard_function_compile_in_every_mode`
+     failed under `On` and the budget-off control at `split_then_watch:
+     block 0 instruction 4` (`splitter: 77` against `78`: the wake callback
+     was filed before the split's helpers), and under the three other
+     lowerings at the program's actualization lines
+     (`_par_cond_guard_then_spawn.0` against `.1`: the context wrapper was
+     filed before the guard function).
+
+   The commit 80d3e5962 holds every such helper until the completing step
+   and files them in statement order among the splits' helpers
+   (`PendingHelper`, `compiler/src/lowering/rewrite/represent.rs`). The
+   control 8af52ab83 undoes it and keeps only `guard_then_spawn` in the
+   last test's program, and the commit 86f111757 reverts it. On the control,
+   fast run 48043342157, the test failed at `guard_then_spawn: block 0
+   instruction 0` (`Call { function: 72, .. }` against `73`) under `On` and
+   the budget-off control and at the actualization lines under the other
+   three, so each of the test's two parts fails on its own. The three tests
+   passed on 80d3e5962 (fast run 48041821061) and on every later head.
 
 ### The compile time of a build with debug assertions
 
