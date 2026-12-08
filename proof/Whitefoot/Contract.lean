@@ -832,7 +832,11 @@ same exits, or, for a postcondition that an integer read ends equal to its
 entry value, from the actual's row writing nothing that overlaps that read
 [OWN-7], which `keeps` says: such a postcondition, routed or not, is an
 equality of a read and the same read under the entry former, or `P unchanged`
-[MSR-3]. `keeps` is true of a read exactly where it is an integer read and
+of a read of a referent, the only `unchanged` formation admits [MSR-3, REL-5
+condition 2]. A postcondition is judged such as the goal reads it, its
+route's field binders read through the result, so a written read of a field
+binder is never taken for a read the actual leaves unwritten. `keeps` is
+true of a read exactly where it is an integer read and
 the actual's row writes nothing that overlaps it; the read's type and the
 overlap are parts L3's, L4's and L6's, and `KeepsUnwritten` states what a
 caller may take from them. The actual's parameters and result binder are
@@ -852,11 +856,11 @@ def bindingOwed (formal actual : Contract) (keeps : Term → Bool) : List Obliga
   let routed := fun (variant : String) =>
     actualPosts.filterMap fun (s, v) => if v == some variant then some s else none
   let framed := fun (e : Ensures) =>
-    match e.body with
+    match (e.atResult formal.result).1 with
     | .rel (.cmp .eq a b) =>
       (a.hasEntry != b.hasEntry) && (a.dropEntry).beq (b.dropEntry) &&
         keeps (if a.hasEntry then b else a)
-    | .rel (.unchanged t) => keeps t
+    | .rel (.unchanged t) => t.selectsReferent && keeps t
     | _ => false
   actualReqs.map (Obligation.entails formal.requires ·) ++
     (formal.ensures.filter (fun e => !framed e)).map fun e =>
