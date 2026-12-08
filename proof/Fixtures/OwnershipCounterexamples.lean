@@ -1105,4 +1105,218 @@ def wholeArgsApart (L : Lowered) : Bool :=
 #guard [fieldBeside, narrowRowDelegate].all fun c => refArgsApart cells c.low.pr c.low.prog && !wholeArgsApart c.low
 #guard wholeArgsApart delegatePair.low
 
+/-! ## Instances of `FramesAgree` found before block F's proofs (#819)
+
+Each run below meets the premises of `RealizesProgram` that judge the
+program, every step it takes realizes its node, and a frame of a machine it
+reaches does not agree (`frameAgrees`, `argsHeld`), so the invariant as
+written does not hold of it. `research/investigations/spec-redesign/LEAN-L4.md`
+records each with the premise it shows missing. -/
+
+/-- At the first step at `pt`, whether the running frame agrees with the
+analysis's state on entry to its node under the valuation `val`. -/
+def agreesUnder (L : Lowered) (pt : Pt) (val : Valuation) : Bool :=
+  match stepAt L pt, L.prog[pt.1]? with
+  | some (m, f, _), some b =>
+    match ((analyzeBody cells (L.pr pt.1) b).pass.ins[pt.2]?).bind id with
+    | some a => frameAgrees cells val m.store m.trace b f.act [] a
+    | none => false
+  | _, _ => false
+
+/-- Whether the first step at `pt` realizes its node under the valuation
+`val`. -/
+def realizesUnder (L : Lowered) (pt : Pt) (val : Valuation) : Bool :=
+  match stepAt L pt with
+  | some (m, f, res) => stepRealizes cells val L.prog (fun p => some p) L.pr pt.1 pt.2 m.store f.act res
+  | none => false
+
+/-! ### A valuation that changes between two steps
+
+`Realized.val` gives each machine and frame a valuation, and no premise
+relates the valuations of two machines. `contentWrite` forms `p = &a[1]` at
+node 1 and leaves its scope at node 4, whose step reads no captured symbol:
+it realizes its node under every valuation. Under the valuation that gives
+every symbol 0 at that machine, and the run's own at every other, every step
+realizes its node, the derivation proves nothing, and the frame at node 4
+does not agree: `p` holds `a`'s slot 1 and its location `a[1]` selects
+slot 0. -/
+
+#guard premisesHold contentWrite.low
+#guard realizedThroughout (checkRun contentWrite.low)
+#guard realizesUnder contentWrite.low (0, 4) (fun _ => 0)
+#guard agreesUnder contentWrite.low (0, 4) (valOf [] ([], 0))
+#guard !agreesUnder contentWrite.low (0, 4) (fun _ => 0)
+
+/-! ### A local named as a parameter's entry binding
+
+`f(p)` declares a reference variable named `entryName "p"`, the binding a
+call gives `p`'s entry target, and binds it to its own local. No premise
+keeps a body's names apart from the names the machine's bindings take. -/
+
+/-- `f(&x)`, whose body binds its local reference variable `$inp` to its
+local `loc`. -/
+def shadowedEntry : Lowered :=
+  { prog := [{
+      locals := [("x", "Pair", .own)],
+      nodes := [
+        nd [.init "x" (.agg false 0 [lit (u 1), lit (u 2)])] [1],
+        nd [.call 1 [.ref (B "x")] [] none false] [2],
+        nd [.scopeExit [["x"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("p", "Pair", .ref)],
+      locals := [("loc", "Pair", .own), (entryName "p", "Pair", .ref)],
+      row := [rowReads "p"],
+      nodes := [
+        nd [.init "loc" (.agg false 0 [lit (u 5), lit (u 6)])] [1],
+        nd [.formRef (entryName "p") (B "loc")] [2],
+        nd [.scopeExit [["loc", entryName "p"]]] [3],
+        nd [retUnit] []] }] }
+
+#guard premisesHold shadowedEntry
+#guard realizedThroughout (checkRun shadowedEntry)
+#eval expectEq "shadowedEntry's frames that do not agree" (((checkRun shadowedEntry).of "FrameAgrees").take 2)
+  ["function 1 node 2", "function 0 node 2: what it passed"]
+
+/-! ### A reference variable bound to a place of another type
+
+`r: &Box<u64>` is bound to `&x` with `x: u64`, and `f(r^)` takes it for
+`p: &Box<u64>`, which `callsTyped` judges by `r`'s declared type. No premise
+types a formation. `f`'s first step writes a box through `p^`, so every step
+realizes its node; `f`'s frame does not agree at its entry, nor `main`'s
+after the write. -/
+
+/-- `r = &x`, `f(r^)`, with `x: u64` and `r: &Box<u64>`; `f` assigns a box
+through its parameter. -/
+def wrongRefVar : Lowered :=
+  { prog := [{
+      locals := [("x", "u64", .own), ("r", "Box<u64>", .ref)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (u 1)))] [1],
+        nd [.formRef "r" (B "x")] [2],
+        nd [.call 1 [.ref (via "r")] [via "r"] none false] [3],
+        nd [.scopeExit [["x", "r"]]] [4],
+        nd [retStatus 0] []] },
+    { params := [("p", "Box<u64>", .ref)], row := [rowWrites "p"],
+      nodes := [
+        nd [.assign (via "p") (.leaf (lit (boxed (u 5)))), .scopeExit []] [1],
+        nd [retUnit] []] }] }
+
+#guard premisesHold wrongRefVar
+#guard realizedThroughout (checkRun wrongRefVar)
+#eval expectEq "wrongRefVar's frames that do not agree" (((checkRun wrongRefVar).of "FrameAgrees").take 2)
+  ["function 1 node 0", "function 0 node 3"]
+
+/-! ### A descriptor word named as a place
+
+`f(&w.len)` passes a reference to the `len` word of a window of two, and `f`
+writes 1 through it: `main`'s `w` then has two full slots and `len` 1. The
+analysis judges a write of a word as a store to a primitive leaf, and `f`'s
+frame fits, since its parameter's target is a `u64`. In `headWrite`, one
+frame forms `r = &w[0]` on a full ring and assigns its `head` word: the ring
+still has [WIN-1]'s shape, and `r`'s location `w[0]` selects another slot
+than `r` holds. -/
+
+/-- `f(&w.len)` on a window of two; `f` assigns 1 through its parameter. -/
+def lenRef : Lowered :=
+  { prog := [{
+      locals := [("w", "Slots<u64>", .own)],
+      nodes := [
+        nd [.init "w" (.leaf (lit (full [u 1, u 2])))] [1],
+        nd [.call 1 [.ref (at_ "w" [.measure Layout.len])] [at_ "w" [.measure Layout.len]] none false] [2],
+        nd [.scopeExit [["w"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("p", "u64", .ref)], row := [rowWrites "p"],
+      nodes := [
+        nd [.assign (via "p") (.leaf (lit (u 1))), .scopeExit []] [1],
+        nd [retUnit] []] }] }
+
+#guard premisesHold lenRef
+#guard realizedThroughout (checkRun lenRef)
+#eval expectEq "lenRef's frames that do not agree" (((checkRun lenRef).of "FrameAgrees").take 1)
+  ["function 0 node 2"]
+
+/-- `r = &w[0]` on a full ring of two, then `w.head = 1`. -/
+def headWrite : Lowered :=
+  { prog := [{
+      locals := [("w", "Ring<u64>", .own), ("r", "u64", .ref)],
+      nodes := [
+        nd [.init "w" (.leaf (lit (storage 2 2 0 [some (u 1), some (u 2)])))] [1],
+        nd [.formRef "r" (at_ "w" [.index "Ring<u64>" 0])] [2],
+        nd [.assign (at_ "w" [.measure Layout.head]) (.leaf (lit (u 1))), .scopeExit []] [3],
+        nd [.scopeExit [["w", "r"]]] [4],
+        nd [retStatus 0] []] }] }
+
+#guard premisesHold headWrite
+#guard realizedThroughout (checkRun headWrite)
+#eval expectEq "headWrite's frames that do not agree" (((checkRun headWrite).of "FrameAgrees").take 1)
+  ["function 0 node 3"]
+
+/-! ### A reference to a slot past `len`
+
+`f(&w[1])` on a window of length 1 and capacity 2 passes a reference to a
+vacant slot for a parameter `f`'s row reaches. Chapter 7's judgments ask no
+bound of a subscript, which [OP-4] owes. `f`'s frame does not agree at its
+entry; its first step reads the slot and is not defined, and a step that is
+not defined realizes its node. -/
+
+/-- `f(&w[1])` with `w` of length 1 and capacity 2; `f` reads its parameter. -/
+def vacantArg : Lowered :=
+  { prog := [{
+      locals := [("w", "Slots<u64>", .own)],
+      nodes := [
+        nd [.init "w" (.leaf (lit (storage 1 2 0 [some (u 1), none])))] [1],
+        nd [.call 1 [.ref (at_ "w" [.index "Slots<u64>" 1])] [] none false] [2],
+        nd [.scopeExit [["w"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("p", "u64", .ref)], row := [rowReads "p"],
+      nodes := [
+        nd [.read (via "p")] [1],
+        nd [retUnit] []] }] }
+
+#guard premisesHold vacantArg
+#guard realizedThroughout (checkRun vacantArg)
+#guard (checkRun vacantArg).stuck vacantArg
+#eval expectEq "vacantArg's frames that do not agree" ((checkRun vacantArg).of "FrameAgrees")
+  ["function 1 node 0"]
+
+/-! ### A parameter the row does not reach, below one it writes
+
+`f(&e, &e.0[1])` with `e` holding its first variant, a window; `f`'s row
+writes `p^` and has no entry for `r`. `f` assigns `e`'s other variant, a word,
+through `p^`, and then the first again. Between the two, the target `r` was
+passed lies under no place an argument of the call selects at `r`'s type:
+`e.0[1]` selects nothing, `e.0` holding no window, and the part of `e` at that
+path has no type. `argsHeld` speaks of every reference parameter, and
+`fitsIn` of those the row reaches. The fixtures' derivation proves
+`e`'s variant at every node of `main`; the instance's proves it at the call's
+node only, where it holds and where the formation reads it. -/
+
+/-- `Either`'s first variant, holding a window of two. -/
+def eitherWindow : Owned := .agg false 0 (Parts.ofList [some (full [.int 8 false 1, .int 8 false 2])])
+
+/-- `Either`'s second variant, holding a word. -/
+def eitherWord : Owned := .agg false 1 (Parts.ofList [some (u 7)])
+
+/-- `f(&e, &e.0[1])`; `f` assigns the second variant through `p^`, then the
+first. -/
+def unreachedBelow : Lowered :=
+  { prog := [{
+      locals := [("e", "Either", .own)],
+      nodes := [
+        nd [.init "e" (.leaf (lit eitherWindow))] [1],
+        nd [.call 1 [.ref (B "e"), .ref (at_ "e" [.payload 0 0, .index "Slots<u8>" 1])] [B "e"] none false] [2],
+        nd [.scopeExit [["e"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("p", "Either", .ref), ("r", "u8", .ref)], row := [rowWrites "p"],
+      nodes := [
+        nd [.assign (via "p") (.leaf (lit eitherWord)), .scopeExit []] [1],
+        nd [.assign (via "p") (.leaf (lit eitherWindow)), .scopeExit []] [2],
+        nd [retUnit] []] }],
+    facts := [(0, .variant (B "e") 0)] }
+
+#guard premisesHold unreachedBelow
+#guard realizedThroughout (checkRun unreachedBelow)
+#eval expectEq "unreachedBelow's frames that do not agree" ((checkRun unreachedBelow).of "FrameAgrees")
+  ["function 0 node 2: what it passed"]
+
 end OwnCounter
