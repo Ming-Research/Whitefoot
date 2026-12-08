@@ -485,7 +485,7 @@ impl<'a> Judgment<'a> {
                 });
             }
         }
-        for call in walk.range_calls.iter().take(0) {
+        for call in &walk.range_calls {
             roots.push(Root {
                 site: call,
                 proofs: None,
