@@ -45,6 +45,7 @@ import Whitefoot.CarriedNames
 import Whitefoot.CarriedProofs
 import Whitefoot.StepShape
 import Whitefoot.Confluence
+import Whitefoot.Rearrange
 import Whitefoot.Determinism
 import Whitefoot.CertSetting
 import Whitefoot.NamedStep
@@ -54,7 +55,21 @@ import Whitefoot.CertProofs
 import Whitefoot.Permission
 import Whitefoot.Sharing
 import Whitefoot.Concurrency
+import Whitefoot.ConcurrencyLemmas
 import Whitefoot.ConcurrencyProof.Judgments
+import Whitefoot.ConcurrencyProof.FrameRows
+import Whitefoot.ConcurrencyProof.FrameObjects
+import Whitefoot.ConcurrencyProof.FrameSites
+import Whitefoot.ConcurrencyProof.Invariants
+import Whitefoot.ConcurrencyProof.Guards
+import Whitefoot.ConcurrencyProof.Holding
+import Whitefoot.ConcurrencyProof.Separation
+import Whitefoot.ConcurrencyProof.RaceFree
+import Whitefoot.ConcurrencyProof.Exchange
+import Whitefoot.ConcurrencyProof.Serial
+import Whitefoot.ConcurrencyProof.Reorder
+import Whitefoot.ConcurrencyProof.Observables
+import Whitefoot.ConcurrencyProof.Theorems
 import Whitefoot.Types
 import Whitefoot.PropertyTable
 import Whitefoot.Summaries
@@ -85,6 +100,17 @@ import Whitefoot.OpTable
 import Whitefoot.OpMeaning
 import Whitefoot.OpJudgments
 import Whitefoot.OpStatements
+import Whitefoot.OpProof.Common
+import Whitefoot.OpProof.Groups
+import Whitefoot.OpProof.Hull
+import Whitefoot.OpProof.FactsExact
+import Whitefoot.OpProof.FactsOther
+import Whitefoot.OpProof.Values
+import Whitefoot.OpProof.Rounding
+import Whitefoot.OpProof.Accumulate
+import Whitefoot.OpProof.WindowFacts
+import Whitefoot.OpProof.Windows
+import Whitefoot.OpProof.Compose
 import Whitefoot.Problem
 import Whitefoot.Theory
 import Whitefoot.Derivation
@@ -116,7 +142,8 @@ releases and references of chapter 7, with what it gives the construct table
 and the relation language under `Interface/`; part L5 the operation table of
 chapter 8, its rows as functions of L1's values, their result facts read in
 L7's relations, and the judgments of operations, subscripts, conditions,
-measures and window operations; part L7 the relation language of chapter 10,
+measures and window operations, with the proofs of its statements under
+`OpProof/`; part L7 the relation language of chapter 10,
 read on L1's values and places, with what other chapters give it collected
 in `RelSetting` and `PlaceCtx`, its proofs in `RelReads.lean`,
 `RelFrames.lean` and `RelProofs.lean`, and `RelRead` reading it off L2's
@@ -131,7 +158,8 @@ what the state, the derivation and the types give them collected in
 `CertSetting` and `Scope`; part L11 the invariants a type carries, which fill
 L7's `Carried` and `carries`, with its proofs in `CarriedNames.lean` and
 `CarriedProofs.lean`; part L12 the judgments and statements of chapter 12,
-concurrency and overlap permission, and proofs of its statements under
+concurrency and overlap permission, with the statements its proofs share in
+`ConcurrencyLemmas.lean` and one file for each block of those proofs under
 `ConcurrencyProof/`; part L13, under `Modules/`, chapter 5's module graph,
 packages, module verdicts and composition.
 `Whitefoot/coverage.txt` lists what each part covers, and
