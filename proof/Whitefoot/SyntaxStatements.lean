@@ -1,6 +1,7 @@
 import Whitefoot.Constructs
 import Whitefoot.Example
 import Whitefoot.SyntaxProof.Embedded
+import Whitefoot.SyntaxProof.FloatInterval
 
 /-!
 # The statements of part L2

@@ -251,35 +251,6 @@ structure FloatBits where
 subnormal value. -/
 def FloatFmt.qmin (f : FloatFmt) : Int := f.emin - (f.prec - 1 : Nat)
 
-/-- The low end of the rounding interval of a nonzero finite value of a
-format: halfway to the next value below, which is a quarter of the value's
-spacing below it at the least significand of a binade above the subnormals,
-where the values below are spaced half as far, and half of it elsewhere. -/
-def FloatBits.lower (b : FloatBits) (f : FloatFmt) : Ratio :=
-  if b.m == pow2 (f.prec - 1) && b.q > f.qmin then Ratio.ofBinary (4 * b.m - 1) (b.q - 2)
-  else Ratio.ofBinary (2 * b.m - 1) (b.q - 1)
-
-/-- The high end of the rounding interval of a nonzero finite value: halfway
-to the next value above, or to the infinity past the largest. -/
-def FloatBits.upper (b : FloatBits) : Ratio := Ratio.ofBinary (2 * b.m + 1) (b.q - 1)
-
-/-- Whether the rounding interval holds its ends: a tie rounds to the even
-significand. -/
-def FloatBits.closed (b : FloatBits) : Bool := b.m % 2 == 0
-
-/-- Whether a positive rational lies in the rounding interval of a nonzero
-finite value of a format, its ends included where it is closed. -/
-def FloatBits.holds (b : FloatBits) (f : FloatFmt) (x : Ratio) : Bool :=
-  if b.closed then Ratio.le (b.lower f) x && Ratio.le x b.upper
-  else Ratio.lt (b.lower f) x && Ratio.lt x b.upper
-
-/-- Whether bits are a nonzero finite value of a format: a significand below
-`2 ^ p` and an exponent of the last bit between the least and the largest,
-the significand at least `2 ^ (p - 1)` unless the value is subnormal. -/
-def FloatBits.valid (b : FloatBits) (f : FloatFmt) : Bool :=
-  0 < b.m && b.m < pow2 f.prec && f.qmin ≤ b.q && b.q ≤ f.emax - (f.prec - 1 : Nat) &&
-    (pow2 (f.prec - 1) ≤ b.m || b.q == f.qmin)
-
 -- spec FORM-5 29930012a4d0a6f2
 -- spec FORM-7 24f0613ad10aaab1
 /-- The value of a format that a positive rational rounds to under IEEE 754
@@ -380,9 +351,10 @@ def canonicalFloat (f : FloatFmt) (b : FloatBits) : List Char :=
   let sign := if b.neg then ['-'] else []
   if b.m == 0 then sign ++ ['0', '.', '0']
   else
-    let lo := b.lower f
-    let hi := b.upper
-    let closed := b.closed
+    let boundary := b.m == pow2 (f.prec - 1) && b.q > f.qmin
+    let lo := if boundary then Ratio.ofBinary (4 * b.m - 1) (b.q - 2) else Ratio.ofBinary (2 * b.m - 1) (b.q - 1)
+    let hi := Ratio.ofBinary (2 * b.m + 1) (b.q - 1)
+    let closed := b.m % 2 == 0
     let v := Ratio.ofBinary b.m b.q
     let g0 : Int := ((decimalDigits v.num).length : Int) - ((decimalDigits v.den).length : Int)
     let d := floorLog (fun g => Ratio.ofDecimal 1 g) v g0

@@ -25,6 +25,7 @@ import Whitefoot.Example
 import Whitefoot.Embed
 import Whitefoot.SyntaxProof.Lowered
 import Whitefoot.SyntaxProof.Embedded
+import Whitefoot.SyntaxProof.FloatInterval
 import Whitefoot.SyntaxStatements
 import Whitefoot.SyntaxProof.Shared
 import Whitefoot.SyntaxProof.Lexer
