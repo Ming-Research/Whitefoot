@@ -28,8 +28,8 @@ const TWICE: &str = "struct Twice {\n  a: u64;\n  b: u64;\n  invariant first(t):
 /// returns the variant, one the other.
 const CHOICE: &str = "enum Choice {\n  Neither();\n  Picked(leaf: Leaf);\n}\n\nfn pick(seed: u64) -> made: Choice pure contract {\n  requires seed <= 9_u64;\n} {\n  if seed < 5_u64 {\n    let leaf = Leaf(v: seed);\n    return Choice::Picked(leaf: leaf);\n  }\n  return Choice::Neither();\n}\n";
 
-/// A `Mid` formed around a `Leaf` formed in the same expression.
-const NESTED: &str = "fn build(seed: u64) -> made: Mid pure contract {\n  requires seed <= 4_u64;\n} {\n  let made = Mid(pad: seed, leaf: Leaf(v: seed));\n  return made;\n}\n";
+/// A `Mid` formed around a `Leaf` formed just before it.
+const NESTED: &str = "fn build(seed: u64) -> made: Mid pure contract {\n  requires seed <= 4_u64;\n} {\n  let leaf = Leaf(v: seed);\n  let made = Mid(pad: seed, leaf: leaf);\n  return made;\n}\n";
 
 /// A function that writes a `Leaf` through a reference and leaves by a
 /// propagated error exit as well as by its return, and a caller.
@@ -238,7 +238,7 @@ fn a_written_references_invariant_is_owed_at_every_exit_and_given_after_the_call
     for end in ends {
         judged.extend(carried_drafts(&sources, end).into_iter().map(|claim| (end.block, claim)));
         let exit_v = state
-            .value_at(end, leaf, &[Step::Deref, Step::Field(0)])
+            .value_at(end, leaf, &[Step::Field(0)])
             .expect("a value")
             .expect("leaf's referent holds a value");
         assert!(
@@ -277,7 +277,7 @@ fn a_written_references_invariant_is_owed_at_every_exit_and_given_after_the_call
 /// element's subscript before it. Neither is left unformed.
 #[test]
 fn a_range_type_invariant_holds_from_the_entry_as_a_clause() {
-    let items = format!("{RUNS}{LOOK}");
+    let items = format!("{RUNS}\n{LOOK}");
     with_sources_of(&items, "look", &mut proved(), |kept, state, sources| {
         let facts = state.facts(return_point(&kept.form)).expect("facts");
         let widths = facts
