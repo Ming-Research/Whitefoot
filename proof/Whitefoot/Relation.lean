@@ -175,14 +175,23 @@ inductive HeaderInvariant where
   | rel (name : String) (r : Rel)
   | range (c : RangeClause)
 
+/-- A `proof_use`, one step of a certificate [PRF-1]: a comparison in
+parentheses, a name applied to values, or a multiplicity, a name, and then a
+comparison in parentheses. Which token sequences derive it is chapter 4's
+production, which part L2 marks; what each step states is part L10's
+(`Certificate.lean`, `NamedStep.lean`). -/
+inductive ProofUse where
+  | cmp (op : Cmp) (a b : Term)
+  | named (name : String) (args : List Term)
+  | scaled (mult : String) (op : Cmp) (a b : Term)
+
 -- spec REL-1 8621e662be5e551e
 /-- An `invariant_stmt`: a named relation, with the `proof_use` steps of its
-certificate when it writes one. The steps are chapter 4's productions, which
-part L10 models; here they are kept as written. -/
+certificate when it writes one, in source order. -/
 structure LocalInvariant where
   name : String
   rel : Rel
-  certificate : Option (List String)
+  certificate : Option (List ProofUse)
 
 -- spec REL-1 a894097c7581c3d4
 /-- A domain atom: the domain predicate of one row of the operation table,

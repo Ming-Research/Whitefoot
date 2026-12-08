@@ -1,15 +1,20 @@
 //! Wording of diagnostic repairs; owning stages select the repair and its instance.
 
 mod reserved_names;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "only the new checker's payloads read them, and only compiler tests form them")
+)]
+pub(crate) mod sources;
 
 pub(crate) use reserved_names::{reserved_name_fix, source_word};
 
 use crate::syntax::LayoutDifference;
 
 /// The mark that opens a described value.
-const DESCRIBED_OPEN: char = '\u{2039}';
+pub(crate) const DESCRIBED_OPEN: char = '\u{2039}';
 /// The mark that closes a described value.
-const DESCRIBED_CLOSE: char = '\u{203a}';
+pub(crate) const DESCRIBED_CLOSE: char = '\u{203a}';
 
 /// What a rendering writes where a value has no source spelling [DIAG-1]: the
 /// value described in words between two marks no source text contains, never

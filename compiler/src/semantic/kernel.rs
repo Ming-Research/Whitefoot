@@ -16,6 +16,7 @@
 pub(crate) mod derive;
 pub(crate) mod property;
 pub(crate) mod relation;
+pub(crate) mod sources;
 pub(crate) mod state;
 
 /// The recordings a test started on this thread, for a worker it starts.

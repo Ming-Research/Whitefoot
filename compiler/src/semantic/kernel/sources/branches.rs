@@ -1,0 +1,213 @@
+//! Branch conditions [STATE-2]: on the edge a `Bool` test takes when it is
+//! true, the relation a comparison, domain-query or truth row states holds,
+//! and its negation on the edge it takes when it is false; on the edge a
+//! checked row's `Ok` takes, the exact row's domain, the payload's equality
+//! with the exact row's value and that row's result facts hold [OP-17]. A
+//! plain `Bool` and an integer match select their scrutinee's value, which
+//! the state already holds of the edge.
+
+use super::Walk;
+use super::derivation::Derivation;
+use super::operations::{self, Family, IntegerStep, Mode, domain_atom, relation, sum, with_mode};
+use crate::ir::{IrBooleanOperation, IrConversionMode, IrEnumType, IrOperation, IrTerminator};
+use crate::semantic::kernel::relation::Written;
+use crate::semantic::kernel::state::facts::Fact;
+use crate::semantic::kernel::state::values::{Step, ValueId};
+use crate::semantic::kernel::state::{EdgeId, Point, State, StateFailure};
+use crate::semantic::model::CheckedType;
+
+/// The comparison that holds where `written` does not.
+pub(crate) const fn negated(written: Written) -> Written {
+    match written {
+        Written::Equal => Written::NotEqual,
+        Written::NotEqual => Written::Equal,
+        Written::Less => Written::GreaterEqual,
+        Written::LessEqual => Written::Greater,
+        Written::Greater => Written::LessEqual,
+        Written::GreaterEqual => Written::Less,
+    }
+}
+
+/// The facts each edge of the terminator ending at `end` holds, added on
+/// the edges unless the state at `end` is contradictory.
+pub(crate) fn terminator(
+    walk: &Walk<'_>,
+    state: &mut State<'_>,
+    derivation: &mut dyn Derivation,
+    end: Point,
+    terminator: &IrTerminator,
+) -> Result<(), StateFailure> {
+    let IrTerminator::Match {
+        scrutinee,
+        enum_type,
+        targets,
+    } = terminator
+    else {
+        return Ok(());
+    };
+    let value = state.class(*scrutinee)?;
+    let mut edges = Vec::new();
+    for (slot, target) in targets.iter().enumerate() {
+        let facts = match enum_type {
+            IrEnumType::Bool => truth(state, value, target.tag == 1)?,
+            IrEnumType::Nominal(_) | IrEnumType::Source(_) => checked_ok(walk, state, value, target.tag)?,
+        };
+        if !facts.is_empty() {
+            edges.push((slot, facts));
+        }
+    }
+    for (slot, facts) in edges {
+        Walk::publish_on_edge(state, derivation, end, EdgeId { from: end.block, slot }, facts)?;
+    }
+    Ok(())
+}
+
+/// What holds where the `Bool` value `value` is `holds`.
+pub(crate) fn truth(state: &mut State<'_>, value: ValueId, holds: bool) -> Result<Vec<Fact>, StateFailure> {
+    let Some(row) = state.row(value).cloned() else {
+        return Ok(Vec::new());
+    };
+    let operands = state.operands(value).to_vec();
+    Ok(match (row, operands.as_slice()) {
+        (
+            IrOperation::Integer {
+                operation,
+                operand_type,
+                ..
+            },
+            operands,
+        ) => match (operations::integer_row(operation), operands) {
+            ((Family::Compare(written), _), [left, right]) => {
+                let written = if holds { written } else { negated(written) };
+                relation(&sum(&[(*left, 1)], 0), written, &sum(&[(*right, 1)], 0))
+                    .into_iter()
+                    .map(Fact::Relation)
+                    .collect()
+            }
+            ((_, Mode::Defined), operands) => match state.checked(operand_type) {
+                Some(ty) => vec![Fact::Relation(domain_atom(
+                    operations::spelling(operation),
+                    vec![ty],
+                    operands,
+                    holds,
+                ))],
+                None => Vec::new(),
+            },
+            _ => Vec::new(),
+        },
+        (
+            IrOperation::NumericConversion {
+                mode: IrConversionMode::Defined,
+                source_type,
+                destination_type,
+                ..
+            },
+            [operand],
+        ) => match (state.checked(source_type), state.checked(destination_type)) {
+            (Some(source), Some(destination)) => vec![Fact::Relation(domain_atom(
+                "cvt.defined",
+                vec![source, destination],
+                &[*operand],
+                holds,
+            ))],
+            _ => Vec::new(),
+        },
+        (
+            IrOperation::Boolean {
+                operation: IrBooleanOperation::Not,
+                ..
+            },
+            [inner],
+        ) => truth(state, *inner, !holds)?,
+        (
+            IrOperation::Boolean {
+                operation: IrBooleanOperation::And,
+                ..
+            },
+            [left, right],
+        ) if holds => {
+            let mut facts = truth(state, *left, true)?;
+            facts.extend(truth(state, *right, true)?);
+            facts
+        }
+        (
+            IrOperation::Boolean {
+                operation: IrBooleanOperation::Or,
+                ..
+            },
+            [left, right],
+        ) if !holds => {
+            let mut facts = truth(state, *left, false)?;
+            facts.extend(truth(state, *right, false)?);
+            facts
+        }
+        _ => Vec::new(),
+    })
+}
+
+/// [OP-17] what holds on the edge selecting `tag` of a checked row's result
+/// `value`, where `tag` is its `Ok`: the exact row's domain, the payload's
+/// equality with the exact row's value, and that row's result facts over
+/// the operands' intervals before the checked step.
+fn checked_ok(walk: &Walk<'_>, state: &mut State<'_>, value: ValueId, tag: u32) -> Result<Vec<Fact>, StateFailure> {
+    let Some(IrOperation::Integer {
+        operation,
+        operand_type,
+        ..
+    }) = state.row(value).cloned()
+    else {
+        return Ok(Vec::new());
+    };
+    let (family, Mode::Checked) = operations::integer_row(operation) else {
+        return Ok(Vec::new());
+    };
+    let (Some(CheckedType::Integer(ty)), Some(result)) = (state.checked(operand_type), state.type_of(value)) else {
+        return Ok(Vec::new());
+    };
+    if state.variant_tag(result, "Ok") != Some(tag) {
+        return Ok(Vec::new());
+    }
+    let (Some(exact), Some(query)) = (with_mode(family, Mode::Exact), with_mode(family, Mode::Defined)) else {
+        return Ok(Vec::new());
+    };
+    let operands = state.operands(value).to_vec();
+    let intervals = walk
+        .checked
+        .get(&value)
+        .cloned()
+        .unwrap_or_else(|| vec![None; operands.len()]);
+    let exact_value = state.apply_row(
+        &IrOperation::Integer {
+            operation: exact,
+            operand_type,
+            arguments: vec![crate::ir::IrValueId(0); operands.len()],
+        },
+        operands.clone(),
+    );
+    state.note_type(exact_value, CheckedType::Integer(ty))?;
+    let payload = state.sub(value, vec![Step::Payload { variant: tag, field: 0 }])?;
+    let mut facts = vec![Fact::Relation(domain_atom(
+        operations::spelling(query),
+        vec![CheckedType::Integer(ty)],
+        &operands,
+        true,
+    ))];
+    facts.extend(
+        relation(&sum(&[(payload, 1)], 0), Written::Equal, &sum(&[(exact_value, 1)], 0))
+            .into_iter()
+            .map(Fact::Relation),
+    );
+    facts.extend(operations::integer_facts(
+        state,
+        &IntegerStep {
+            operation: exact,
+            ty,
+            operand_type,
+            operands: &operands,
+            result: exact_value,
+            intervals: &intervals,
+        },
+    )?);
+    Ok(facts)
+}
+

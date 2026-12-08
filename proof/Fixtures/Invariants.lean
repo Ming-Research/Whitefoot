@@ -81,6 +81,7 @@ def base : RelSetting where
   named _ := none
   int := T.int
   isInteger t := match t with | .int _ _ => true | _ => false
+  unsigned t := match t with | .int _ false => true | _ => false
   isEquality _ := true
   variants := tVariants
   field := tField

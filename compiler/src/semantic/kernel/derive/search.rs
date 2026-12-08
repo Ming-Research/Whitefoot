@@ -93,6 +93,8 @@ pub(crate) struct Work {
     pub(crate) probes_below: usize,
     pub(crate) decided_by_probes: usize,
     pub(crate) splits: usize,
+    /// Decisions the shortcut proved [`super::shortcut`].
+    pub(crate) shortcut: usize,
     pub(crate) theory: TheoryWork,
 }
 

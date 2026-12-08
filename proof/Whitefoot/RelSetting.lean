@@ -54,6 +54,9 @@ structure RelSetting where
   int : Nat → Bool → Ty
   /-- Whether a type is an integer type (L3). -/
   isInteger : Ty → Bool
+  /-- Whether a type is an unsigned integer type, which a certificate's
+  multiplicity must have [PRF-1] (L3). -/
+  unsigned : Ty → Bool
   /-- Whether a type is an equality type [OP-16] (L3). -/
   isEquality : Ty → Bool
   /-- The variants of a type that has them, in declaration order; a value

@@ -26,7 +26,7 @@ use crate::{
 
 use super::super::entailment::integer_value;
 use super::super::goal::{GoalOperation, widening_integer_conversion};
-use super::super::kernel::relation::recording::{self, FormationRecord, OldOutcome, Site};
+use super::super::kernel::relation::recording::{self, ContractOrigin, FormationRecord, OldOutcome, Site};
 use super::super::kernel::relation::{
     CallForm, Connective, DomainSide, Env, Exact, FormationFailure, Formed, Limit, Literal, Name,
     Parts, Read, Refusal, Root, Selected, SelectedRow, StepForm, Sum, Unanswered, Version, form,
@@ -87,6 +87,7 @@ impl DraftStop {
 /// One relation as a test's recording keeps it, but the active outcome.
 struct Recorded {
     site: Site,
+    origin: Option<ContractOrigin>,
     home: Option<(String, String)>,
     range: bool,
     spelling: String,
@@ -104,6 +105,7 @@ impl Shadow {
         if let Some(recorded) = self.record {
             recording::record(FormationRecord {
                 site: recorded.site,
+                origin: recorded.origin,
                 home: recorded.home,
                 range: recorded.range,
                 spelling: recorded.spelling,
@@ -235,8 +237,19 @@ impl Checker<'_, '_> {
                 _ => None,
             }
         });
+        let origin = match (site.function, tree.path(node)) {
+            (Some(function), Ok(path)) => Some(ContractOrigin {
+                function: function.id,
+                node: path.clone(),
+                route: None,
+                ordinal: 0,
+                result_list: function.result_list.is_some(),
+            }),
+            _ => None,
+        };
         Recorded {
             site: site.site,
+            origin,
             home,
             range,
             spelling: tree.source_spelling(node).unwrap_or_default(),
@@ -395,7 +408,7 @@ impl Checker<'_, '_> {
         let tree = &self.types.declarations.tree;
         let clause = tree.node_with_path(&selector.block)?;
         let expression = tree.first_child_with(clause, Production::ClauseExpr).ok()??;
-        self.shadow_relation(
+        let mut shadow = self.shadow_relation(
             RelationSite {
                 site: Site::Ensures,
                 check_context: &check_context,
@@ -404,7 +417,18 @@ impl Checker<'_, '_> {
                 binder: None,
             },
             expression,
-        )
+        )?;
+        // A postcondition is keyed by its block and carries its route.
+        if let Some(recorded) = shadow.record.as_mut() {
+            recorded.origin = Some(ContractOrigin {
+                function: selector.function,
+                node: selector.block.clone(),
+                route: selector.route,
+                ordinal: selector.ordinal,
+                result_list: context.function.result_list.is_some(),
+            });
+        }
+        Some(shadow)
     }
 }
 

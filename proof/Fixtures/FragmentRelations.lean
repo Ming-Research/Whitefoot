@@ -49,6 +49,9 @@ def fragmentSetting : RelSetting where
   isInteger
     | .int _ => true
     | _ => false
+  unsigned
+    | .int t => !t.signed
+    | _ => false
   isEquality
     | .int _ | .bool | .unit => true
     | _ => false

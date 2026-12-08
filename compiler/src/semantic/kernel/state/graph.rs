@@ -26,6 +26,8 @@ pub(super) struct Edge {
     pub(super) selects: Option<(IrValueId, Selected)>,
     /// The target dominates the edge's source: a loop's backedge.
     pub(super) back: bool,
+    /// The edge's position among its source's terminator targets.
+    pub(super) slot: usize,
 }
 
 pub(super) struct Graph {
@@ -112,12 +114,13 @@ impl Graph {
                         arguments: arguments.clone(),
                         selects: None,
                         back: false,
+                        slot: 0,
                     },
                 )?,
                 IrTerminator::Match {
                     scrutinee, targets, ..
                 } => {
-                    for target in targets {
+                    for (slot, target) in targets.iter().enumerate() {
                         add(
                             target.block.index(),
                             Edge {
@@ -125,6 +128,7 @@ impl Graph {
                                 arguments: Vec::new(),
                                 selects: Some((*scrutinee, Selected::Tag(target.tag))),
                                 back: false,
+                                slot,
                             },
                         )?;
                     }
@@ -134,7 +138,7 @@ impl Graph {
                     targets,
                     default,
                 } => {
-                    for target in targets {
+                    for (slot, target) in targets.iter().enumerate() {
                         add(
                             target.block.index(),
                             Edge {
@@ -142,6 +146,7 @@ impl Graph {
                                 arguments: Vec::new(),
                                 selects: Some((*scrutinee, Selected::Integer(target.value))),
                                 back: false,
+                                slot,
                             },
                         )?;
                     }
@@ -154,6 +159,7 @@ impl Graph {
                                 arguments: Vec::new(),
                                 selects: Some((*scrutinee, Selected::Other(others))),
                                 back: false,
+                                slot: targets.len(),
                             },
                         )?;
                     }
@@ -204,11 +210,6 @@ impl Graph {
         }
     }
 
-    /// A block's place in reverse postorder, `usize::MAX` when unreachable.
-    pub(super) fn rank_of(&self, block: usize) -> usize {
-        self.rank.get(block).copied().unwrap_or(usize::MAX)
-    }
-
     /// A reachable block's immediate dominator; none for the entry.
     pub(super) fn idom_of(&self, block: usize) -> Option<usize> {
         self.idom
@@ -220,6 +221,21 @@ impl Graph {
 
     pub(super) fn is_header(&self, block: usize) -> bool {
         self.incoming[block].iter().any(|edge| edge.back)
+    }
+
+    /// A reachable block's position in the reverse postorder.
+    pub(super) fn rank(&self, block: usize) -> Option<usize> {
+        self.rank.get(block).copied().filter(|rank| *rank != usize::MAX)
+    }
+
+    /// The block the edge at `slot` of `from`'s terminator enters.
+    pub(super) fn edge_target(form: &IrFunction, from: usize, slot: usize) -> Option<usize> {
+        successors(&form.blocks.get(from)?.terminator).get(slot).copied()
+    }
+
+    /// Whether `block` lies in the natural loop of some header.
+    pub(super) fn in_loop(&self, block: usize) -> bool {
+        self.bodies.iter().any(|body| body.contains(&block))
     }
 
     /// The edges into `block` that are not backedges, from reachable blocks,
