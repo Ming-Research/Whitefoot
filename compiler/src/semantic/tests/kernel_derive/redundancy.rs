@@ -53,18 +53,12 @@ pub(crate) fn judge_unit(check: impl FnOnce()) -> Result<Judged, StateFailure> {
 
 /// [`judge_unit`] with each function judged `times` times, each on a state
 /// formed again: a judgment that differs is a failure.
-pub(crate) static PHASES: [std::sync::atomic::AtomicU64; 6] = [const { std::sync::atomic::AtomicU64::new(0) }; 6];
-fn phase(index: usize, started: std::time::Instant) {
-    PHASES[index].fetch_add(started.elapsed().as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
-}
 pub(crate) fn judge_unit_times(check: impl FnOnce(), times: usize) -> Result<Judged, StateFailure> {
-    let started = std::time::Instant::now();
     let states = Recording::keeping_all();
     let relations = Relations::start();
     check();
     let records = relations.finish();
     let (_, kept) = states.finish();
-    phase(0, started);
     let mut forms: Vec<&KeptForm> = Vec::new();
     for form in &kept {
         if !forms.iter().any(|known| known.function.id == form.function.id) {
@@ -116,13 +110,8 @@ fn judge_form(
     judged: &mut Judged,
 ) -> Result<(), StateFailure> {
     let name = &kept.function.name;
-    let started = std::time::Instant::now();
     let mut state = kept.state()?;
-    phase(1, started);
-    let started = std::time::Instant::now();
     let walked = try_walk(&kept.form, &kept.function, records, &mut state, Shortcuts::On)?;
-    phase(2, started);
-    let started = std::time::Instant::now();
     judged.unposed += walked.unposed;
     for (invariant, outcome) in &walked.invariants {
         if *outcome != Outcome::Proved {
@@ -140,8 +129,6 @@ fn judge_form(
             Posed::Judged(Some(found)) => judged.redundant.push((name.clone(), found)),
         }
     }
-    phase(3, started);
-    let started = std::time::Instant::now();
     for (block, body) in kept.form.blocks.iter().enumerate() {
         let block = block_id(block);
         if !state.reachable(block) {
@@ -177,7 +164,6 @@ fn judge_form(
             }
         }
     }
-    phase(4, started);
     Ok(())
 }
 

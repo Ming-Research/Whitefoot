@@ -317,16 +317,7 @@ pub(crate) fn entry_deletion<S: Clone>(entry: S, covering: Option<String>) -> Re
 /// A set of the facts at `point` with which the basis still decides
 /// `relation` and from which no one fact can be left out: each fact in turn
 /// is left out where the rest still decide it.
-pub(crate) static DECIDING_NANOS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-pub(crate) static DECIDING_CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 fn deciding(state: &mut State<'_>, point: Point, relation: &Relation<ValueId>) -> Result<Vec<Fact>, StateFailure> {
-    let started = std::time::Instant::now();
-    let found = deciding_timed(state, point, relation);
-    DECIDING_NANOS.fetch_add(started.elapsed().as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
-    DECIDING_CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    found
-}
-fn deciding_timed(state: &mut State<'_>, point: Point, relation: &Relation<ValueId>) -> Result<Vec<Fact>, StateFailure> {
     let mut kept = state.facts(point)?;
     let mut index = 0;
     while index < kept.len() {
