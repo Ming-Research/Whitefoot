@@ -95,6 +95,7 @@ A work's fast-check directory is made only by the file system's clone of main's 
 
 ### decision fast-checks-never-run-a-whole-walk
 The fast workflow refuses, before any build, a named whole-corpus or whole-ledger walk or test over 10 s, and runs a part named `conformance/<id>` or `ledger/<id>`; the full check runs them whole.
+- rejected: an agent proposed only writing in the tests' naming text that the whole walks are not named; the owner rejected it, because they were still named 132 times in 1,712 requests though it said the corpus walk takes some minutes (data: `research/investigations/test-economy/fast-check.md`).
 - rejected: an agent proposed no list, only reported test times, the engine's one-test limit and the naming text; the owner rejected it, because a long test could still be named and seen only afterwards, as the whole walks were (data: `research/investigations/test-economy/fast-check.md`).
 
 ### decision one-make-inventory-drives-local-and-ci
