@@ -19,9 +19,10 @@ step and records no certificate has one row that says why: the active checker re
 certificate, or its steps are a separation certificate's, which this work does not record.
 
 The test prints one row per certificate. A passing test's output is not shown, so the rows below come from the fast
-workflow's run 47999203915 on the commit `9b264d94d`, which is the branch's `4abb4fa1a` with one line that stops the test
-after it prints; after `4abb4fa1a` the work changed only this record. Its 123 rows are those of the earlier run
-47996122624 on `899b13f89`'s code, all six columns compared by script; its 80 certificate rows are those of run
+workflow's run 48002185410 on the commit `2e216a270`, which is the branch's `9985e6bc1` with one line that stops the test
+after it prints; after `9985e6bc1` the work changed only this record, and main's merge changed only `proof/`. Its 123
+rows are those of the earlier runs 47999203915 on `4abb4fa1a`'s code and 47996122624 on `899b13f89`'s, all six columns
+compared by script; its 80 certificate rows are those of run
 47991855750, compared by script on case, function, invariant, active verdict and new verdict, and the 43 rows of cases
 that record no certificate are new since that run. The test reads its target from the
 ledger (`tests/conformance/next/ledger/`) alone, since a formal test never reads `research/`; where the ledger has none,
