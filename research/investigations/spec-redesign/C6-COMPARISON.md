@@ -19,10 +19,11 @@ step and records no certificate has one row that says why: the active checker re
 certificate, or its steps are a separation certificate's, which this work does not record.
 
 The test prints one row per certificate. A passing test's output is not shown, so the rows below come from the fast
-workflow's run 47996122624 on the commit `aad9034d4`, which is the branch's `899b13f89` with one line that stops the test
-after it prints; after `899b13f89` the work changed only the tests of `semantic::tests::kernel_certificate` and this
-record, and main's merges since changed no source under `compiler/src`. Its 80 certificate rows are those of the earlier run 47991855750, row for row (compared by script on case,
-function, invariant, active verdict and new verdict); the other 43 rows are new. The test reads its target from the
+workflow's run 47999203915 on the commit `9b264d94d`, which is the branch's `4abb4fa1a` with one line that stops the test
+after it prints; after `4abb4fa1a` the work changed only this record. Its 123 rows are those of the earlier run
+47996122624 on `899b13f89`'s code, all six columns compared by script; its 80 certificate rows are those of run
+47991855750, compared by script on case, function, invariant, active verdict and new verdict, and the 43 rows of cases
+that record no certificate are new since that run. The test reads its target from the
 ledger (`tests/conformance/next/ledger/`) alone, since a formal test never reads `research/`; where the ledger has none,
 the target below is the ready line's, from the record named beside it (`T1-TARGETS.md`, `T2-TARGETS.md`,
 `T7-TARGETS.md`, `T3-READY-LINES.jsonl`, `T4-READY-LINES.jsonl`), and a ready line that removes a case is shown with
