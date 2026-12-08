@@ -121,7 +121,7 @@ DerFMDecidesRational L9 open
 DerElaborationSound L9 open
 
 # #802 DerivationProof/Decide.lean
-DerDecisionSound L9 open
+DerDecisionSound L9 proved derDecisionSound
 
 # #797 DerivationProof/Compose.lean
 DerTheorySound L9 open
