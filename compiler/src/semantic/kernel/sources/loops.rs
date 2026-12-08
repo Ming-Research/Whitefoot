@@ -51,7 +51,7 @@ pub(crate) fn header(state: &mut State<'_>, derivation: &mut dyn Derivation, blo
         return Ok(());
     }
     let Some((read, place)) = ir.instructions.iter().enumerate().find_map(|(index, instruction)| match instruction {
-        IrInstruction::Analysis(IrAnalysisInstruction::Read { result, place }) if *result == current => {
+        IrInstruction::Analysis(IrAnalysisInstruction::Read { result, place, .. }) if *result == current => {
             Some((index, *place))
         }
         _ => None,

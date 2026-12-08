@@ -865,7 +865,7 @@ fn measure_reads_state_their_cells() {
         let (at, result) = instructions(&form.form)
             .into_iter()
             .find_map(|(at, instruction)| match instruction {
-                IrInstruction::Analysis(IrAnalysisInstruction::Read { result, place })
+                IrInstruction::Analysis(IrAnalysisInstruction::Read { result, place, .. })
                     if matches!(
                         form.form.analysis.places[place.index()].steps.last(),
                         Some(crate::ir::IrStep::Measure(CheckedMeasure::Length))
@@ -934,7 +934,7 @@ fn constant_reads_lie_in_the_declarations_range() {
         let (at, result) = instructions(&kept.form)
             .into_iter()
             .find_map(|(at, instruction)| match instruction {
-                IrInstruction::Analysis(IrAnalysisInstruction::Read { result, place })
+                IrInstruction::Analysis(IrAnalysisInstruction::Read { result, place, .. })
                     if matches!(
                         kept.form.analysis.roots[kept.form.analysis.places[place.index()].base.index()].key,
                         IrRootKey::Storage(CheckedPlaceRoot::Constant(_))

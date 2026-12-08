@@ -390,7 +390,7 @@ pub(crate) fn exercise(
         .iter()
         .flat_map(|block| &block.instructions)
         .filter_map(|instruction| match instruction {
-            IrInstruction::Analysis(IrAnalysisInstruction::Read { result, place }) => Some((*result, *place)),
+            IrInstruction::Analysis(IrAnalysisInstruction::Read { result, place, .. }) => Some((*result, *place)),
             _ => None,
         })
         .collect::<HashMap<_, _>>();

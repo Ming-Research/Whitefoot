@@ -525,7 +525,7 @@ impl<'c> Walk<'c> {
             IrAnalysisInstruction::Proof(IrProof::Postcondition { record, value }) => {
                 self.exit(state, derivation, point, *record, *value)
             }
-            IrAnalysisInstruction::Read { result, place } => {
+            IrAnalysisInstruction::Read { result, place, .. } => {
                 if payloads::has_own_node(state, *place) {
                     self.note_origin(state, point, *result, Some(*place))?;
                 }

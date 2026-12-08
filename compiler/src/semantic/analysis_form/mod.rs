@@ -108,6 +108,67 @@ const DRAFT_VACUITY: super::kernel::sources::Vacuity = super::kernel::sources::V
 #[cfg(not(test))]
 const DRAFT_VACUITY: super::kernel::sources::Vacuity = super::kernel::sources::Vacuity::Unasked;
 
+/// The program tables a build reads, made once from a checked program for
+/// the rewrites that take each function's analysis phase to the run phase.
+pub(crate) struct ProgramAnalysis<'a> {
+    callees: Vec<EntailmentCallee>,
+    constants: &'a [CheckedConstant],
+    nominals: &'a [CheckedNominal],
+    elements: &'a [CheckedType],
+}
+
+impl<'a> ProgramAnalysis<'a> {
+    /// Each function's callee row from its own checked signature: its
+    /// parameters' declarations, modes and types and its declared writes,
+    /// which are all a build reads of a row.
+    pub(crate) fn of(data: &'a super::model::CheckedProgramData) -> Self {
+        let callees = data
+            .functions
+            .iter()
+            .map(|function| {
+                EntailmentCallee::from_signature(
+                    function
+                        .parameters
+                        .iter()
+                        .map(|parameter| (parameter.declaration, parameter.mode, parameter.ty)),
+                    &function.declared_state_writes,
+                    None,
+                )
+            })
+            .collect();
+        Self {
+            callees,
+            constants: &data.constants,
+            nominals: &data.nominals,
+            elements: &data.elements,
+        }
+    }
+
+    /// Builds `function`'s analysis phase, as the checker built it before
+    /// its proof analysis. The build names no source text, no supplied
+    /// definition, no contract and no rule set: only the new checker's keys,
+    /// payloads, recorded states and judgments read them, so none is given.
+    pub(crate) fn build(&self, function: &CheckedFunction) -> Result<IrFunction, SemanticCompilerFailure> {
+        build(
+            function,
+            &AnalysisInputs {
+                callees: &self.callees,
+                contracts: &super::kernel::sources::contracts::ContractTable::default(),
+                rule_set: crate::RuleSet::Active,
+                constants: self.constants,
+                nominals: self.nominals,
+                elements: self.elements,
+                names: SourceNames {
+                    node: &|_: &NodePath| -> Option<String> { None },
+                    function: &|_: super::model::FunctionId| -> Option<String> { None },
+                    module: &|_: crate::ModuleId| -> Option<String> { None },
+                    supplied: &|_: super::model::FunctionId| false,
+                },
+            },
+        )
+    }
+}
+
 /// Builds the analysis phase of one checked function that has a body.
 pub(crate) fn build(
     function: &CheckedFunction,

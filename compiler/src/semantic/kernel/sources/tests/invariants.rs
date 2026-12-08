@@ -751,7 +751,7 @@ fn binder_of(kept: &KeptForm, state: &mut State<'_>, header: IrBlockId) -> (Valu
         .instructions
         .iter()
         .find_map(|instruction| match instruction {
-            IrInstruction::Analysis(IrAnalysisInstruction::Read { result, place }) if *result == current => Some(*place),
+            IrInstruction::Analysis(IrAnalysisInstruction::Read { result, place, .. }) if *result == current => Some(*place),
             _ => None,
         })
         .expect("the binder's read");
