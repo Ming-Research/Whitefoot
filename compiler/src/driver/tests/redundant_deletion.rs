@@ -548,19 +548,26 @@ fn spelled(inputs: &[SourceInput<'_>], span: Span) -> String {
 }
 
 /// One pin of a repair kind [DIAG-5]: the new checker's one redundant
-/// rejection of `rejected`, whose words are `words`, carried out as they
+/// rejection of `rejected`, which the active checker rejects under the same
+/// rule, and whose words are `words`, carried out as they
 /// direct, gives a source the active checker accepts and in which the new
 /// checker finds nothing redundant, every local invariant derived, and no
 /// invariant derived only in a contradictory state.
 fn pin(name: &str, rejected: &[u8], words: &str) -> Vec<u8> {
     let inputs = [SourceInput::new(name, rejected)];
+    let mut active = None;
     let judged = judge_unit(|| {
-        let _ = program(&inputs);
+        active = program(&inputs).err();
     })
     .expect("the states form");
     let [(_, found)] = judged.redundant.as_slice() else {
         panic!("{name}: one redundant rejection: {judged:?}");
     };
+    assert_eq!(
+        active.as_ref().and_then(CompilationFailure::rule_id),
+        Some(found.rule),
+        "{name}: the active checker rejects the pinned source under the new checker's rule"
+    );
     let unit = checker_unit(&inputs);
     let view = SyntaxView::new(&unit).expect("a view");
     let repair = found.repair.clone().map(|path| span_of(&view, &path));
