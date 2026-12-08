@@ -21,9 +21,12 @@ type with variants holds one of them. `UntakenValue` and `UnreadForm` give
 that setting a theory step of their own, and say why the two theory laws
 hold of it.
 
-`LiteralBound` and `MeasurePlace` are of another kind: each shows a bound that
-STATE-4 names and the model's join does not record, so the statements about
-the join's bounds would be proved of less than the rule states.
+`LiteralBound`, `MeasurePlace` and `MeasureOfPart` are of another kind: each
+shows a bound that STATE-4 names and the model's join does not record, so the
+statements about the join's bounds would be proved of less than the rule
+states. `UnreadOperand` and `InvariantAtExit` show what two corrections must
+take into account: a step's transfer keeps what the step reads unchecked, and
+an exit owes nothing for an invariant postcondition.
 -/
 
 namespace StateCounter
@@ -913,5 +916,101 @@ def measures (st : CxI) : List String :=
 #guard joined.facts.all (·.source != .join)
 
 end MeasurePlace
+
+/-! ## STATE-4 against the model: a measure of a part of a joined value
+
+The value whose measure STATE-4 bounds need not be a binding's whole value.
+Two inputs write arrays of two and of three elements to `rows[0]` and each
+reads `rows[0].len`: the measure is read of a read of the root's version
+along a path, which the join does not look at, whatever the binding's type.
+It makes no value for the joined `rows[0].len` and records no bound. -/
+
+namespace MeasureOfPart
+
+open UntakenValue (cxI CxI neverI)
+open MeasurePlace (measures)
+
+def sigP : EntrySig cxI :=
+  { fn := "f", params := ([("rows", T.arr (T.arr u64), false)] : List (String × T × Bool)),
+    contract := { params := ["rows"], result := "result", requires := [], ensures := [] }, ctx := {} }
+
+def base : CxI := (stateAtEntry cxI sigP).applyAll [.lit "zero" (u 0) u64]
+def two : CxI :=
+  base.applyAll [.lit "A" (arrV [1, 2]) (T.arr u64), .write "rows" [.index "zero"] (.value "A") "rows1",
+    .read "rowA" "rows" [.index "zero"], .measure "lenA" "rowA" "len"]
+def three : CxI :=
+  base.applyAll [.lit "B" (arrV [1, 2, 3]) (T.arr u64), .write "rows" [.index "zero"] (.value "B") "rows2",
+    .read "rowB" "rows" [.index "zero"], .measure "lenB" "rowB" "len"]
+def joined : CxI := join cxI neverI "J" base [two, three]
+
+#guard joined.rootVer "rows" == some "J rows"
+#guard two.has "rowA" && three.has "rowB"
+#guard (measures two).contains "lenA" && (measures three).contains "lenB"
+#guard (measures joined).all fun m => m == "lenA" || m == "lenB"
+#guard joined.facts.all (·.source != .join)
+
+end MeasureOfPart
+
+/-! ## UninhabitedBodyDerivesAll: a join of no inputs
+
+The statement's join clause takes that every input is contradictory, which
+holds of no inputs, and concludes that the join is. The join of no inputs is
+the state at the fork, and a fork that covers an arrival is not
+contradictory. STATE-4's join is a point that two or more edges reach. -/
+
+namespace EmptyJoin
+
+def st : Cx := (stateAtEntry cx (sigOf [("x", u64, false)])).applyAll [.read "vx" "x" []]
+def joined : Cx := join cx never "J" st []
+def a : ArrivalAt cx := arriveCx [("x", o 3)]
+def v : SValuation := val a [("entry x", u 3)]
+
+#guard joined.nodes.length == st.nodes.length && joined.facts.length == st.facts.length &&
+  joined.joins.length == st.joins.length && joined.roots.length == st.roots.length
+-- The valuation chooses among no joins and makes every fact true.
+#guard joined.joins.isEmpty
+#guard covers joined a v
+
+end EmptyJoin
+
+/-! ## A step's transfer keeps what the step reads unchecked
+
+A branch on a name the state has no value of adds a fact over that name, and
+a row applied to such names adds a value that reads them: the transfer makes
+nothing of a name in use, and still leaves a state whose fact and whose
+value read no value of the state. So a statement that a step's transfer
+keeps a state well formed has to take that the step reads values of the
+state, beside the freshness of what it makes. -/
+
+namespace UnreadOperand
+
+def branched : Cx := ({} : Cx).applyAll [.branch "k" true "s"]
+def applied : Cx := ({} : Cx).applyAll [.row "r" "<" ["p", "q"] T.bool]
+
+#guard !branched.has "k" && branched.facts.any fun f => f.stated.names.contains "k"
+#guard applied.has "r" && !applied.has "p" && !applied.has "q"
+
+end UnreadOperand
+
+/-! ## What an exit owes of an invariant postcondition
+
+REL-3's type invariant row gives a result whose type carries an invariant
+that invariant as a postcondition, after the written ones. The obligations
+of an exit and of a call are the written postconditions' and the written
+requirements' alone: a contract with none owes nothing, for a result of the
+type `Pair`, whose `ordered` `CarriedLaw` shows false of a value of the
+type. So a statement that derives the postconditions at a return from an
+exit's obligations concludes of the written ones only. -/
+
+namespace InvariantAtExit
+
+def c : Contract := { params := [], result := "result", requires := [], ensures := [] }
+def ctx : PlaceCtx RelProbe.setting := { results := [("result", .pair)] }
+
+#guard (owedAtExit c { mayHold := none } false (fun _ => none)).isEmpty
+#guard (owedAtCall c []).isEmpty
+#guard (invariantPositions RelProbe.setting ctx).any fun p => p.1 == "result" && p.2.2 == .postcondition
+
+end InvariantAtExit
 
 end StateCounter
