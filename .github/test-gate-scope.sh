@@ -9,9 +9,11 @@
 # of a list, and fields given with -f reach a list only under --method GET, so
 # a script that drops either gets the wrong answer. Every call's arguments are
 # logged one per line, to check that a branch name travels as one field. A push
-# to main is answered from the fixtures of its head commit (its tree, its
-# parents, the second parent's tree and the pull requests recorded for it), so
-# each condition of an engine merge is made to fail alone.
+# to main is answered from the fixtures of its head commit (its tree and its
+# parents as the commit's JSON, which the stand-in filters with the `--jq`
+# expression it is given, as gh does, the second parent's tree and the pull
+# requests recorded for it), so each condition of an engine merge is made to
+# fail alone and a wrong expression changes an answer.
 set -eu
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 script=$here/gate-scope.sh
@@ -33,9 +35,11 @@ fi
 paginate=
 method=
 path=
+filter=.
 previous=
 for arg in "$@"; do
     [ "$previous" != --method ] || method=$arg
+    [ "$previous" != --jq ] || filter=$arg
     case "$arg" in
         --paginate) paginate=1 ;;
         repos/*) path=$arg ;;
@@ -52,8 +56,8 @@ case "$path" in
         printf '%s\n' "$FAKE_MANUAL_RUN"
         ;;
     */commits/*/pulls) printf '%s\n' "$FAKE_COMMIT_PULLS" ;;
-    */commits/"$FAKE_HEAD_COMMIT") printf '%s\n' "$FAKE_HEAD_ANSWER" ;;
-    */commits/*) printf '%s\n' "$FAKE_SECOND_TREE" ;;
+    */commits/"$FAKE_HEAD_COMMIT") printf '%s\n' "$FAKE_HEAD_JSON" | jq -r "$filter" ;;
+    */commits/"$FAKE_SECOND_COMMIT") printf '%s\n' "$FAKE_SECOND_JSON" | jq -r "$filter" ;;
     */pulls/[0-9]*) printf '%s\n' "$FAKE_TIP" ;;
     */pulls)
         if [ "$method" != GET ]; then
@@ -91,15 +95,22 @@ tip=$head_a
 manual_run=
 workflow=gate.yml
 
-# A push to main: its head commit, the answer for that commit (its tree, its
-# number of parents and its second parent, tab separated), the tree of the
-# second parent and the pull requests recorded for the commit. The defaults are
-# the engine's merge: two parents, the second with the commit's own tree, and
-# a merged pull request of this repository from a work's branch.
+# A push to main: its head commit, the commit's tree and parents, the tree of
+# the second parent and the pull requests recorded for the commit. The
+# defaults are the engine's merge: two parents, the second with the commit's
+# own tree, and a merged pull request of this repository from a work's branch.
+# commit_json TREE [PARENT...] is what GitHub answers for a commit.
+commit_json() {
+    tree=$1
+    shift
+    jq -n -c --arg tree "$tree" '{commit: {tree: {sha: $tree}}, parents: ($ARGS.positional | map({sha: .}))}' --args "$@"
+}
 main_head=cccccccccccccccccccccccccccccccccccccccc
 head_tree=1111111111111111111111111111111111111111
+first_parent=eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
 second_parent=dddddddddddddddddddddddddddddddddddddddd
-head_answer=$(printf '%s\t2\t%s' "$head_tree" "$second_parent")
+third_parent=ffffffffffffffffffffffffffffffffffffffff
+head_parents="$first_parent $second_parent"
 second_tree=$head_tree
 work_pull='{"merged_at":"2026-10-12T10:00:00Z","base":{"ref":"main"},"head":{"ref":"work-12-0a1b2c3d","repo":{"full_name":"org/repo"}}}'
 commit_pulls="[$work_pull]"
@@ -109,8 +120,9 @@ scope() {
     printf '%s\n' "$3" > "$work/event.json"
     : > "$FAKE_GH_LOG"
     : > "$FAKE_GH_ARGV"
-    FAKE_COMMIT_PULLS=$commit_pulls FAKE_HEAD_COMMIT=$main_head FAKE_HEAD_ANSWER=$head_answer \
-        FAKE_SECOND_TREE=$second_tree GITHUB_SHA=$main_head \
+    FAKE_COMMIT_PULLS=$commit_pulls FAKE_HEAD_COMMIT=$main_head GITHUB_SHA=$main_head \
+        FAKE_HEAD_JSON=$(commit_json "$head_tree" $head_parents) \
+        FAKE_SECOND_COMMIT=$second_parent FAKE_SECOND_JSON=$(commit_json "$second_tree") \
         FAKE_PULLS=$4 FAKE_RUN_CREATED=$run_time FAKE_TIP=$tip FAKE_MANUAL_RUN=$manual_run \
         FAKE_GH_FAIL=${5:-} GITHUB_WORKFLOW_REF=org/repo/.github/workflows/$workflow@$2 \
         GITHUB_EVENT_NAME=$1 GITHUB_REF=$2 GITHUB_REF_NAME=${2#refs/*/} \
@@ -267,13 +279,13 @@ second_tree=$other_tree
 decides 'push to main, merge with another tree than its second parent' push refs/heads/main '{}' '[]'
 expect 'push to main, merge with another tree than its second parent' true 'push to main'
 second_tree=$head_tree
-head_answer=$(printf '%s\t1\t' "$head_tree")
+head_parents=$first_parent
 decides 'push to main, one parent' push refs/heads/main '{}' '[]'
 expect 'push to main, one parent' true 'push to main'
-head_answer=$(printf '%s\t3\t%s' "$head_tree" "$second_parent")
+head_parents="$first_parent $second_parent $third_parent"
 decides 'push to main, three parents' push refs/heads/main '{}' '[]'
 expect 'push to main, three parents' true 'push to main'
-head_answer=$(printf '%s\t2\t%s' "$head_tree" "$second_parent")
+head_parents="$first_parent $second_parent"
 commit_pulls='[]'
 decides 'push to main, no pull request recorded' push refs/heads/main '{}' '[]'
 expect 'push to main, no pull request recorded' true 'push to main'
@@ -297,10 +309,13 @@ refuses 'push to main, failed query' push refs/heads/main '{}' '[]' refuse
 refuses 'push to main, failed query of the commit' push refs/heads/main '{}' '[]' "commits/$main_head --jq"
 refuses 'push to main, failed query of the second parent' push refs/heads/main '{}' '[]' "commits/$second_parent"
 refuses 'push to main, failed query of the pull requests' push refs/heads/main '{}' '[]' "/pulls"
-head_answer=$(printf 'zz\t2\t%s' "$second_parent")
+head_tree=zz
 refuses 'push to main, unreadable commit' push refs/heads/main '{}' '[]'
 grep -q 'unexpected commit' "$work/err" || fail 'push to main, unreadable commit: wrong refusal'
-head_answer=$(printf '%s\t2\t%s' "$head_tree" "$second_parent")
+head_tree=
+refuses 'push to main, commit without a tree' push refs/heads/main '{}' '[]'
+grep -q 'unexpected commit' "$work/err" || fail 'push to main, commit without a tree: wrong refusal'
+head_tree=1111111111111111111111111111111111111111
 
 # A branch name made of query separators still travels as the one field.
 odd='claude/a&b#c+d%e'

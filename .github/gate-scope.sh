@@ -83,16 +83,17 @@ decide() {
 # Prints `<branch> <second parent>` when the push to main is the merge of a
 # work of the engine (the three conditions in the header), and nothing when it
 # is not. It is called only as the value of an assignment, so a failed query
-# stops the script instead of reading as no merge.
+# stops the script instead of reading as no merge. The filter of the first
+# query is the one place that counts parents: it answers nothing for a commit
+# with other than two, and its tree and its second parent for one with two.
 engine_merge() {
     commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" \
-        --jq '[.commit.tree.sha, (.parents | length), (.parents[1].sha // "")] | @tsv') || exit 1
+        --jq 'if (.parents | length) == 2 then [.commit.tree.sha, .parents[1].sha] | @tsv else empty end') || exit 1
+    [ -n "$commit" ] || return 0
     set -- $commit
-    [ "$#" = 3 ] || return 0
+    [ "$#" = 2 ] || { echo "unexpected commit $GITHUB_SHA: $commit" >&2; exit 1; }
     tree=$1
-    parents=$2
-    second=$3
-    [ "$parents" = 2 ] || return 0
+    second=$2
     case "$tree$second" in
         *[!0-9a-f]*) echo "unexpected commit $GITHUB_SHA: $commit" >&2; exit 1 ;;
     esac
