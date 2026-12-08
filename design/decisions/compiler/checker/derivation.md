@@ -25,7 +25,8 @@ The new derivation's join takes an arm form from each comparison over fork value
 
 ### decision a-row-asks-the-theory-step-whether-its-point-is-contradictory
 Only an operation row asks whether its point is contradictory before it publishes, by the theory step with no split; no verdict asks whether a proved goal's state is.
-- replaced: asking whether the whole state is contradictory before every source publishes was on main; the owner changed it, because q-guarded-goals' and q-steps' literals then grew 6.6 to 7.7 times per doubling (data: `research/investigations/one-derivation-on-values/RESULTS.md`).
+- replaced: asking the whole state for a contradiction before each source publishes and at each proved goal was on main; the owner changed it, because q-guarded-goals' and q-steps' literals grew 7.35 to 7.73 times per doubling (data: `research/investigations/one-derivation-on-values/RESULTS.md`).
+- rejected: an agent proposed keeping OP-17's row asking the whole state for a contradiction; the owner rejected it, because q-guarded-goals' and q-steps' literals still grew 6.61 to 7.39 times per doubling, past the 5 allowed (data: `research/investigations/one-derivation-on-values/RESULTS.md`).
 
 ### decision the-derivation-first-decides-what-connects-to-the-goal
 The new derivation first runs its own decision on the given literals connected to the goal, within the ceilings, and answers only proved from it; a setting turns it off.
