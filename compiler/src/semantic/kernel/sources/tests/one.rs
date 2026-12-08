@@ -1,7 +1,8 @@
 //! [DER-1, STATE-2] the fact sources answered by the one derivation: a
 //! clause "when G:" judged where it is read, a family instantiated at the
 //! values the problem compares its value with, a routed postcondition
-//! judged under its variant, and a range clause's goal declined.
+//! judged under its variant, a range clause's goal declined, and a row
+//! silent where the theory step refutes its point with no split.
 
 use super::super::super::derive::literal::{Lin, Literal};
 use super::super::super::derive::number::Num;
@@ -11,7 +12,7 @@ use super::super::contracts::{ClauseKind, Contract, ContractTable};
 use super::super::derivation::One;
 use super::super::obligations::RecordKind;
 use super::super::{Claim, ExitAnswer, Slot, Unsupported};
-use super::{answer_of, atom, forms_of, kept, with_row_state, with_sources_of};
+use super::{answer_of, atom, define_of, entry_of, forms_of, holds, kept, next, with_row_state, with_sources_of};
 use crate::ir::{IrIntegerOperation, IrOperation, IrType, IrValueId};
 use crate::semantic::kernel::relation::{Formed as FormedRelation, Relation, Written};
 use crate::semantic::kernel::state::facts::{Fact, FamilySum};
@@ -335,4 +336,39 @@ fn a_range_clause_goal_is_an_unsupported_stop() {
         "{:?}",
         sources.unanswered
     );
+}
+
+/// [OP-17, OP-18] under the one derivation a row publishes nothing at a
+/// point whose facts the theory step refutes with no split, and publishes
+/// at a point contradictory only through a case split [STATE-1].
+#[test]
+fn a_row_publishes_nothing_where_the_theory_step_refutes_its_point_with_no_split() {
+    let cases = [
+        ("requires a <= 3_u64;\n  requires a >= 5_u64;", false),
+        (
+            "define low = a <= 3_u64;\n  define high = a >= 7_u64;\n  requires a >= 4_u64;\n  requires a <= 6_u64;\n  requires bor(low, high);",
+            true,
+        ),
+    ];
+    for (requirements, published) in cases {
+        let items = format!(
+            "fn summed(a: u64, b: u64) -> r: u64 pure contract {{\n  {requirements}\n  requires b <= 10_u64;\n}} {{\n  let s = a + b;\n  return s;\n}}\n"
+        );
+        with_sources_of(&items, "summed", &mut one(), |kept, state, sources| {
+            assert_eq!(answer_of(kept, sources, RecordKind::IntegerDomain).outcome, Outcome::Proved);
+            let (at, result, _) = define_of(&kept.form, IrIntegerOperation::AddExact);
+            let (whole, _) = derive::contradictory(state, at).expect("the state forms");
+            let (no_split, _) = derive::contradictory_with_no_split(state, at).expect("the state forms");
+            assert_eq!(
+                (whole, no_split),
+                (true, !published),
+                "under {requirements}: the whole state, then the theory step with no split"
+            );
+            let result = state.class(result).expect("a class");
+            let (a, b) = (entry_of(kept, state, "a"), entry_of(kept, state, "b"));
+            let facts = state.facts(next(at)).expect("facts");
+            let sum = holds(&[(result, 1)], Written::Equal, &[(a, 1), (b, 1)], 0);
+            assert_eq!(facts.contains(&sum), published, "under {requirements}: {facts:?}");
+        });
+    }
 }
