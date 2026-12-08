@@ -38,9 +38,12 @@ type is `Ty.named d targs cargs`.
   `(name, σ.Carried, kind)`; for a setting built by `CarryInputs.setting`,
   a `σ.Carried` is a `Lifted`, whose meaning over the root `name` is
   `Lifted.holds σ f (.name name) c`, and whose instance at one tuple of its
-  subscripts' values is `Lifted.holdsAt`. STATE-2's entry row (L8), PRF-2's
-  type lookup (L10, "named with that part as the first value", the read
-  `Lifted.partTerm` at the tuple) and SHARE-2 (L12) read these.
+  subscripts' values is `Lifted.holdsAt`. STATE-2's entry row (L8) and
+  PRF-2's type lookup (L10, "named with that part as the first value", the
+  read `Lifted.partTerm` at the tuple) read these, and so does REL-3's row at
+  each edge leaving a block that holds a shared object's state, the site it
+  names by SHARE-2. Part L12's `Sharing.lean` judges that block and reads no
+  invariant, so that site is formed with REL-3's other sites.
 - **Part L9.** DER-1's first step takes an invariant carried to a part as a
   `Schema` of `Problem.lean`: its bound variables are the path's subscripts
   and the declared clause's own, and its reads are those of
