@@ -306,6 +306,81 @@ def claimedWhileHeld : List StrandId := List.replicate 8 [] ++ [[1], [1], [0]]
         m'.ended.isNone && !waitsAtomic guardClaimed {} m' [] && (stepBy guardClaimed {} m' []).isSome
     | none => false) == some true
 
+/-! ## The end of life of a read-only statement's object (`ReadOnlyNeverWrites`) -/
+
+/-- In a statement on a read-only handle, the strand writes the handle it
+read to a second binding and releases both bindings, which no share
+counted. -/
+def readOnlyRelease : Script := ⟨[[
+  fun a => .finish (.create .shared (pair 0 0) (v a "s") (0, 1)),
+  fun a => .read (v a "s") (handleOf fun o => .finish (.atomicBegin o { readOnly := true } (0, 2))),
+  fun a => .read (v a "s") fun h =>
+    .write (v a "d") h (.finish (.release [v a "s", v a "d"] (0, 3))),
+  fun _ => .finish (.atomicEnd (0, 4)),
+  fun _ => .finish (.ret (some (status 0)))
+]]⟩
+
+/-- The machine after the creation, the statement's beginning and point, the
+row that copies the handle, the two releases and the object's end of life. -/
+def beforeStateRelease : Option (Machine Pt) := afterSteps readOnlyRelease {} (List.replicate 7 [])
+
+-- The strand still holds the object for reads only, and its next step, the
+-- release the end of life owes, consumes the object's state.
+#guard beforeStateRelease.map (fun m =>
+    (m.strand? []).map fun st => st.reach.readOnly && st.reach.holding == [([], 0)]) == some (some true)
+#guard beforeStateRelease.map (fun m =>
+    match stepBy readOnlyRelease {} m [] with
+    | some m' =>
+      (stepEvents m m').any fun e =>
+        e.kind == .access { kind := .consume, place := ⟨.state ([], 0), []⟩ }
+    | none => false) == some true
+
+/-! ## Two sites with a member that does not complete (`NonCompletingIteration`) -/
+
+/-- The root and a context it starts each reach a site whose first member's
+first step is not defined and whose second makes a host call that does not
+wait. -/
+def twoStuckSites : Script := ⟨[
+  [ fun a => .write (v a "A") (.owned (pair 0 0)) (.finish (.goto (0, 1))),
+    fun _ => .finish (.start (3, 0) [] none (0, 2)),
+    fun a => .finish (.overlap [((2, 0), []), ((1, 0), [("r", .ref (at' a "A" 0))])] [] (0, 3)),
+    fun _ => .finish (.join (0, 4)),
+    exitTens ],
+  [ fun a => .read (v a "r") fun r =>
+      match r with
+      | .ref p => .finish (.hostNow p (1, 1))
+      | _ => .outside "not a reference",
+    fun _ => .finish (.ret none) ],
+  [ fun a => .read (v a "missing") fun _ => .finish (.goto (2, 1)),
+    fun _ => .finish (.ret none) ],
+  [ fun a => .write (v a "B") (.owned (pair 0 0)) (.finish (.goto (3, 1))),
+    fun a => .finish (.overlap [((2, 0), []), ((1, 0), [("r", .ref (at' a "B" 0))])] [] (3, 2)),
+    fun _ => .finish (.ret none) ]
+]⟩
+
+/-- Whether origin `x` executes for a member of the site of member `k` that
+comes after it (`LaterMember`). -/
+def laterMemberB (m : Machine Pt) (x : StrandId) (k : MemberKey) : Bool :=
+  m.members.any fun (y, k') =>
+    y.isPrefixOf x && k'.origin == k.origin && k'.site == k.site && decide (k.index < k'.index)
+
+/-- The first member of the root's site, taken. -/
+def rootFirst : MemberKey := { origin := [], site := 0, index := 0, taken := true }
+
+-- Taken, every final has a host effect of the second member of each site
+-- while the first member of the root's site has not completed. The effect of
+-- origin `[0, 1]` is of no later member of the root's site, and no execution
+-- that overlaps nothing has a host effect, so no `late` the statement allows
+-- holds it.
+#guard (explore twoStuckSites takeAll 80 (Machine.start twoStuckSites)).map (fun ms =>
+    ms.all fun m =>
+      m.members.contains ([1], rootFirst) && (m.strand? [1]).map (·.completed) == some false &&
+        (history m.trace).any (fun e => e.origin == [2]) &&
+        (history m.trace).any (fun e => e.origin == [0, 1]) &&
+        !laterMemberB m [0, 1] rootFirst) == some true
+#guard (explore twoStuckSites {} 80 (Machine.start twoStuckSites)).map
+    (fun ms => ms.all fun m => (history m.trace).isEmpty) == some true
+
 /-! ## The rows of the fixtures are not lawful over every value (`AccRow.Lawful`) -/
 
 -- `addCodes` adds two integer codes and keeps its first operand otherwise,
