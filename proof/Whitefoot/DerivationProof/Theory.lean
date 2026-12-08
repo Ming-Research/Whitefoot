@@ -20,7 +20,10 @@ parameter vector is an integer point of every tightened inequality, and
 Monotonicity and freedom of choice rest on one lemma, `theory_lift`: where
 solving more equalities and reads, in any order, gives only valuations solving
 fewer gives (`DerSolveExact`, its last part), each test that holds of the
-fewer holds of the more. The first four tests ask only whether an expression
+fewer holds of the more. Its core, `tests_lift`, asks only that every
+valuation of the one solution be one of the other's and that every literal of
+the one list be one of the other's, so it serves lists that hold the same
+literals in another order too. The first four tests ask only whether an expression
 written over the parameters is zero, or constant, at every parameter vector,
 and every vector of the larger solution is one of the smaller's. For the
 inequalities, a rational point `x / d` of the larger rows gives the rational
@@ -644,26 +647,26 @@ theorem theory_eq_true (hfm : DerFMDecidesRational) {ch : TheoryChoice} {reads :
 /-! ## Each test holds of more literals and reads -/
 
 theorem domClash_lift {sol sol' : Sol} {A A' : List Atom} (R : ∀ v, sol'.gives A' v → sol.gives A v)
-    {ls ms : List Lit} (hA : ∀ l ∈ ls, ∀ a ∈ l.atoms, a ∈ A) (h : domClash sol ls = true) :
-    domClash sol' (ls ++ ms) = true := by
+    {ls ls' : List Lit} (hA : ∀ l ∈ ls, ∀ a ∈ l.atoms, a ∈ A) (hsub : ∀ l ∈ ls, l ∈ ls')
+    (h : domClash sol ls = true) : domClash sol' ls' = true := by
   obtain ⟨p, c, c', h1, h2, hlen, hz⟩ := domClash_iff.mp h
-  refine domClash_iff.mpr ⟨p, c, c', List.mem_append_left _ h1, List.mem_append_left _ h2, hlen, ?_⟩
+  refine domClash_iff.mpr ⟨p, c, c', hsub _ h1, hsub _ h2, hlen, ?_⟩
   rintro ⟨a, b⟩ hab
   exact pair_lift R (fun x hx => hA _ h1 x (atoms_dom (List.of_mem_zip hab).1 hx))
     (fun x hx => hA _ h2 x (atoms_dom (List.of_mem_zip hab).2 hx)) (hz (a, b) hab)
 
 theorem sameClash_lift {sol sol' : Sol} {A A' : List Atom} (R : ∀ v, sol'.gives A' v → sol.gives A v)
-    {ls ms : List Lit} (hA : ∀ l ∈ ls, ∀ a ∈ l.atoms, a ∈ A) (h : sameClash sol ls = true) :
-    sameClash sol' (ls ++ ms) = true := by
+    {ls ls' : List Lit} (hA : ∀ l ∈ ls, ∀ a ∈ l.atoms, a ∈ A) (hsub : ∀ l ∈ ls, l ∈ ls')
+    (h : sameClash sol ls = true) : sameClash sol' ls' = true := by
   obtain ⟨v, p, v', p', h1, hcase⟩ := sameClash_iff.mp h
   have hP : ∀ x ∈ pathAtoms p, x ∈ A := fun x hx => hA _ h1 x (atoms_same_left hx)
   have hP' : ∀ x ∈ pathAtoms p', x ∈ A := fun x hx => hA _ h1 x (atoms_same_right hx)
-  refine sameClash_iff.mpr ⟨v, p, v', p', List.mem_append_left _ h1, ?_⟩
+  refine sameClash_iff.mpr ⟨v, p, v', p', hsub _ h1, ?_⟩
   rcases hcase with hr | ⟨w, q, w', q', h2, hr⟩
   · exact Or.inl (sameRead_lift R hP hP' hr)
   · have hQ : ∀ x ∈ pathAtoms q, x ∈ A := fun x hx => hA _ h2 x (atoms_same_left hx)
     have hQ' : ∀ x ∈ pathAtoms q', x ∈ A := fun x hx => hA _ h2 x (atoms_same_right hx)
-    refine Or.inr ⟨w, q, w', q', List.mem_append_left _ h2, ?_⟩
+    refine Or.inr ⟨w, q, w', q', hsub _ h2, ?_⟩
     rcases hr with ⟨ha, hb⟩ | ⟨ha, hb⟩
     · exact Or.inl ⟨sameRead_lift R hP hQ ha, sameRead_lift R hP' hQ' hb⟩
     · exact Or.inr ⟨sameRead_lift R hP hQ' ha, sameRead_lift R hP' hQ hb⟩
@@ -671,11 +674,11 @@ theorem sameClash_lift {sol sol' : Sol} {A A' : List Atom} (R : ∀ v, sol'.give
 /-- A rational point of the larger problem's tightened inequalities gives one
 of the smaller's. -/
 theorem fm_lift {sol sol' : Sol} {A A' : List Atom} (R : ∀ v, sol'.gives A' v → sol.gives A v)
-    {ls ms : List Lit} (hA : ∀ l ∈ ls, ∀ a ∈ l.atoms, a ∈ A)
+    {ls ls' : List Lit} (hA : ∀ l ∈ ls, ∀ a ∈ l.atoms, a ∈ A) (hsub : ∀ l ∈ ls, l ∈ ls')
     (h : ¬ ∃ (x : Atom → Int) (d : Int), 0 < d ∧
       ∀ e, Lit.le e ∈ ls → (tighten (sol.apply e)).evalScaled x d ≤ 0) :
     ¬ ∃ (x : Atom → Int) (d : Int), 0 < d ∧
-      ∀ e, Lit.le e ∈ ls ++ ms → (tighten (sol'.apply e)).evalScaled x d ≤ 0 := by
+      ∀ e, Lit.le e ∈ ls' → (tighten (sol'.apply e)).evalScaled x d ≤ 0 := by
   rintro ⟨x, d, hd, hall⟩
   apply h
   obtain ⟨t0, ht0⟩ := gives_eval (R _ (gives_solVal sol' A' (fun _ => 0)))
@@ -691,7 +694,33 @@ theorem fm_lift {sol sol' : Sol} {A A' : List Atom} (R : ∀ v, sol'.gives A' v 
   have h1 : (sol.apply e).eval t1 = (sol'.apply e).eval x := by
     rw [eval_apply_solVal sol' e x, ← ht1 e hea]
   exact row_transfer (Sol.apply_normal sol e) (Sol.apply_normal sol' e) hval hd
-    (evalScaled_comb _ _ t0 t1 x d h0 h1) (hall e (List.mem_append_left _ he))
+    (evalScaled_comb _ _ t0 t1 x d h0 h1) (hall e (hsub _ he))
+
+/-- The five tests of the theory step, of a solution and a list of literals,
+as `theory_eq_true` states them; the inequalities' test reads no choice of
+the theory step. -/
+def Tests (sol : Sol) (ls : List Lit) : Prop :=
+  domClash sol ls = true ∨ sameClash sol ls = true ∨
+    (∃ e, Lit.ne e ∈ ls ∧ (sol.apply e == 0) = true) ∨
+    (∃ e s, Lit.excl e s ∈ ls ∧ (sol.apply e).isConst = true ∧
+      s.contains (sol.apply e).const = true) ∨
+    ¬ ∃ (x : Atom → Int) (d : Int), 0 < d ∧
+      ∀ e, Lit.le e ∈ ls → (tighten (sol.apply e)).evalScaled x d ≤ 0
+
+/-- A test that holds of a solution and a list of literals holds of another
+solution, every valuation of which the first gives, and of any list that
+holds every literal of the first. -/
+theorem tests_lift {sol sol' : Sol} {A A' : List Atom} (R : ∀ v, sol'.gives A' v → sol.gives A v)
+    {ls ls' : List Lit} (hA : ∀ l ∈ ls, ∀ a ∈ l.atoms, a ∈ A) (hsub : ∀ l ∈ ls, l ∈ ls')
+    (h : Tests sol ls) : Tests sol' ls' := by
+  unfold Tests at h ⊢
+  rcases h with hd | hc | ⟨e, he, h0⟩ | ⟨e, s, he, hk, hm⟩ | hf
+  · exact Or.inl (domClash_lift R hA hsub hd)
+  · exact Or.inr (Or.inl (sameClash_lift R hA hsub hc))
+  · exact Or.inr (Or.inr (Or.inl ⟨e, hsub _ he, zero_lift R (fun a ha => hA _ he a ha) h0⟩))
+  · obtain ⟨hk', hc'⟩ := const_lift R (fun a ha => hA _ he a ha) hk
+    exact Or.inr (Or.inr (Or.inr (Or.inl ⟨e, s, hsub _ he, hk', by rw [hc']; exact hm⟩)))
+  · exact Or.inr (Or.inr (Or.inr (Or.inr (fm_lift R hA hsub hf))))
 
 /-! ## Soundness -/
 
@@ -779,15 +808,9 @@ theorem theory_lift (hS : DerSolveExact) (hfm : DerFMDecidesRational) (ch ch' : 
       have R := hS4 ch ch' reads rs ls ms sol sol' hs hs'
       have hA : ∀ l ∈ ls, ∀ a ∈ l.atoms, a ∈ litAtoms ls ++ readAtoms reads :=
         fun l hl a ha => mem_A_of_lit reads hl ha
-      rcases (theory_eq_true hfm hs).mp h with hd | hc | ⟨e, he, h0⟩ | ⟨e, s, he, hk, hm⟩ | hf
-      · exact (theory_eq_true hfm hs').mpr (Or.inl (domClash_lift R hA hd))
-      · exact (theory_eq_true hfm hs').mpr (Or.inr (Or.inl (sameClash_lift R hA hc)))
-      · exact (theory_eq_true hfm hs').mpr (Or.inr (Or.inr (Or.inl
-          ⟨e, List.mem_append_left _ he, zero_lift R (fun a ha => hA _ he a ha) h0⟩)))
-      · obtain ⟨hk', hc'⟩ := const_lift R (fun a ha => hA _ he a ha) hk
-        exact (theory_eq_true hfm hs').mpr (Or.inr (Or.inr (Or.inr (Or.inl
-          ⟨e, s, List.mem_append_left _ he, hk', by rw [hc']; exact hm⟩))))
-      · exact (theory_eq_true hfm hs').mpr (Or.inr (Or.inr (Or.inr (Or.inr (fm_lift R hA hf)))))
+      exact (theory_eq_true hfm hs').mpr
+        (tests_lift (ls' := ls ++ ms) R hA (fun l hl => List.mem_append_left _ hl)
+          ((theory_eq_true hfm hs).mp h))
 
 end Kernel.Der.TheoryProof
 

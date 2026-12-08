@@ -225,7 +225,7 @@ transfer, a start and a site's members, and a return's results. A host call's
 arguments are values, which select no place. -/
 def Control.passes {P : Type} : Control P → List Held
   | .call _ args _ _ => args.map (·.2)
-  | .ret results => results
+  | .ret results => results.map Held.owned
   | .tail _ args _ => args.map (·.2)
   | .start _ args _ _ => args.map (·.2)
   | .overlap members _ _ => members.flatMap fun x => x.2.map (·.2)

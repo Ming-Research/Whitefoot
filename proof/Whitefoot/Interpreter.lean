@@ -96,6 +96,11 @@ def whyReturnUnjoined : String := "a return before the contexts its activation s
 the contexts it started [WAIT-3, FN-10]. -/
 def whyTailUnjoined : String := "a tail transfer before the contexts its activation started are joined"
 
+/-- Why a row's return of a held value is not defined where the value is a
+reference: a return carries values, and a reference never escapes the
+function that formed or received it [REF-3], which parts L3 and L4 judge. -/
+def whyReturnRef : String := "a return of a reference"
+
 /-- Whether a held value's release does work. -/
 def Held.releaseWork : Held → Bool
   | .owned v => v.releaseWork
@@ -351,25 +356,25 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
     if !f.children.isEmpty then
       .stop (.stuck whyReturnUnjoined)
     else if s.isEmpty && callers.isEmpty then
-      .next (({ m with ended := some (results.head?.getD (.owned .unit)) } : Machine P).emit s
+      .next (({ m with ended := some (.owned (results.head?.getD .unit)) } : Machine P).emit s
         [.ended]) (eff ++ [.host, .ending])
     else if received && results.length != dests.length then
       .stop (.stuck whyResults)
     else if (m.store.held f.act (st.redirect.map (·.2))).any Held.releaseWork then
       .stop (.stuck whyReturnReleaseWork)
-    else if !received && results.any Held.releaseWork then
+    else if !received && results.any Owned.releaseWork then
       .stop (.stuck whyResultReleaseWork)
     else
       match callers with
       | g :: rest =>
         let m : Machine P := m.emit s (activationEnd m.store f.act)
         let m : Machine P := { m with store := m.store.dropActivation f.act }
-        match writePairs m s st.writes (if received then (dests.map st.reached).zip results else []) with
+        match writePairs m s st.writes (if received then (dests.map st.reached).zip (results.map Held.owned) else []) with
         | .ok m => .next (m.setStrand { st with frames := g :: rest }) eff
         | .error e => .stop (.stuck e)
       | [] =>
         .next (m.setStrand { st with completed := true, frames := [],
-                                     result := if received then results.head? else none }) eff
+                                     result := if received then results.head?.map Held.owned else none }) eff
   | .tail entry args rel =>
     let rel := rel.map fun (p, w) => (st.reached p, w)
     if !f.children.isEmpty then

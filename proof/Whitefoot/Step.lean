@@ -68,8 +68,9 @@ inductive Control (P : Type) where
   `resume` [FN-1]. -/
   | call (entry : P) (args : List (String × Held)) (dests : List Place) (resume : P)
   /-- Return from the activation with its results, one for each declared
-  result, handed back together [FN-1]. -/
-  | ret (results : List Held)
+  result, handed back together [FN-1], each a value: a reference never
+  escapes the function that formed or received it [REF-3]. -/
+  | ret (results : List Owned)
   /-- A guaranteed self-tail transfer [FN-10]: the actual values `args` are
   captured, the activation's remaining releases `rel` run in their order,
   each with the derived walk of its place's type [STOR-3], then the
