@@ -409,14 +409,17 @@ def srcSetsIn (f : SourceFn) (b : SPos) : List (String × SPath) :=
           | _ => none
       | none => none
 
-/-- What a loop's header is given: the places its body's `set`s write, and
-its invariants with their measures read. -/
+/-- What a loop's header is given: the places its body's `set`s write of
+the roots in scope at the loop, and its invariants with their measures read.
+A binding the body declares is no root at the header, so a `set` of it in a
+loop nested in the body is no place the header lists [STATE-5]. -/
 def srcHeaderOf (fi : FnInfo) (rels : List Written) (q : SPos) : Option HeaderInfo :=
   match stmtAt fi.fn.body q with
   | some s0 =>
     if s0.stmt.prod != "loop_stmt" then none
     else
-      some { name := s!"L{q}", writes := srcSetsIn fi.fn (q ++ [0]),
+      some { name := s!"L{q}",
+             writes := (srcSetsIn fi.fn (q ++ [0])).filter fun (r, _) => (scopeAt fi.fn q).any (·.2 == r),
              invariants := (rels.filter fun w => w.place == PlaceKind.headerInvariant && w.pos == q).filterMap fun w =>
                w.resolved.map fun st =>
                  match st with
