@@ -4,11 +4,11 @@ import Whitefoot.OpJudgments
 # The statements of part L5
 
 What the operation table's model claims of itself, each a closed `Prop`
-listed in `theorems.txt` with part L5. A statement with a proof here is
-proved; the others are open, each to be proved in a file under `OpProof/` by
-one item, which `research/investigations/spec-redesign/LEAN-L5.md` names with
-the statements it may take as premises. The lemmas before the proofs compute
-which rows a family has (`Op.rows`), by evaluation.
+listed in `theorems.txt` with part L5, which marks each statement proved or
+open. A statement with no proof here belongs to a file under `OpProof/`, of
+the item `research/investigations/spec-redesign/LEAN-L5.md` names with the
+statements that item may take as premises. The lemmas before the proofs
+compute which rows a family has (`Op.rows`), by evaluation.
 -/
 
 namespace Kernel
