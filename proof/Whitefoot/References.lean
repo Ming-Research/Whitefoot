@@ -623,37 +623,15 @@ structure PassOut (Ty : Type) where
   outs : List (Option (AState Ty))
   rejections : List OwnRejection
 
-/-- The description on entry to loop head `h` of each reference variable in
-scope on its entering edges: the header's description so far, `summary`'s,
-joined with what the entering edges deliver, each location a contribution
-(`contribute`) and validity meeting over them; a variable the summary does not
-hold yet is seeded with the entering description. The entering edges
-contribute in every round, so what an earlier or an enclosing loop's summary
-adds to them later reaches the header [REF-1]. -/
-def enterHolders (h : Nat) (enter : List (Holder Ty)) (summary : List (Holder Ty)) : List (Holder Ty) :=
-  enter.map fun e =>
-    match summary.find? (·.name == e.name) with
-    | some g =>
-      { g with targets := e.targets.foldl (contribute (h, g.name)) g.targets,
-               invalid := match g.invalid with
-                 | some w => some w
-                 | none => e.invalid }
-    | none => e
-
-/-- A header's descriptions after a round: each one it held, as the round
-leaves it where the round has one of its name, then the round's of new names.
-None is dropped, so a round adds a description, adds a root to one, turns a
-root's shapes into a cover, shortens a cover or ends a validity, and does not
-narrow the header [REF-1]. -/
-def keepHolders (old new : List (Holder Ty)) : List (Holder Ty) :=
-  old.map (fun g => (new.find? (·.name == g.name)).getD g) ++ new.filter fun n => !old.any (·.name == n.name)
+/-- The holders a head's summary gives in place of the entering ones. -/
+def overrideHolders (enter : List (Holder Ty)) (summary : List (Holder Ty)) : List (Holder Ty) :=
+  enter.map fun h => (summary.find? (·.name == h.name)).getD h
 
 /-- One forward pass in source order. A node's state joins its forward
 predecessors' (`joinLive`, `joinHolders`), whose disagreement is LIV-1's
 rejection at every join, a loop head included; a loop head takes its entering
 edges' joined liveness, judged against the backedges by `loopAgreement`, and
-for its reference variables the summary `extra` gives joined with the
-entering edges' descriptions (`enterHolders`). -/
+the summary `extra` gives for its reference variables. -/
 def runPass (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty)
     (extra : List (Nat × List (Holder Ty))) : PassOut Ty :=
   (List.range b.nodes.length).foldl (fun acc j =>
@@ -664,7 +642,7 @@ def runPass (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty)
       if j == 0 then (entryState b, [])
       else if (heads b).contains j then
         let (s, rs) := joinLive c ps
-        ({ s with holders := enterHolders j joined (((extra.find? (·.1 == j)).map (·.2)).getD []) }, rs)
+        ({ s with holders := overrideHolders joined (((extra.find? (·.1 == j)).map (·.2)).getD []) }, rs)
       else
         let (s, rs) := joinLive c ps
         ({ s with holders := joined }, rs)
@@ -704,43 +682,19 @@ def Ev.places : Ev Ty → List (RPlace Ty)
   | .branch p => [p]
   | _ => []
 
-/-- The reference variables an event can bind, the root its locations can
-have besides those of the variables it reads through, and the most steps by
-which a location it binds is longer than the longest the state held. Only a
-formation, a range formation and an arm through a reference bind one. -/
-def Ev.refBounds : Ev Ty → List String × List SRoot × Nat
-  | .formRef r p => ([r], [p.root], p.steps.length)
-  | .formRange r p _ _ => ([r], [p.root], p.steps.length + 1)
-  | .selectRef p _ bs => (bs.map (·.1), [p.root], bs.length * (p.steps.length + 1))
-  | _ => ([], [], 0)
-
 -- spec REF-1 5a0bc9d191aa9ec4
-/-- A bound on the rounds the header summaries need, from the body as
-written. A header holds a description for each of at most `names` reference
-variables, the reference parameters and the names the events bind, with
-locations of at most `roots` roots, the reference parameters' targets and the
-roots the binding events write: `slots` descriptions of one root in all. A
-round that changes a summary adds a description, ends a validity, adds a root
-to a description, turns a root's static shapes into a cover once, or shortens
-a cover's prefix. A location is at most `grow` steps longer than the longest
-location of the summaries its pass started from, a new root's shape is that
-of a root added in a round before, and a cover's prefix is a prefix of a
-shape it replaces, so no prefix is longer than `grow * (slots + 1)`. The
-procedure therefore ends without a pass count, timeout or budget that could
-decide a verdict. -/
+/-- A bound on the rounds the header summaries need: each round that changes
+a description adds one of finitely many roots, turns a root's static shapes
+into a cover once, or shortens a cover's prefix, whose length is bounded by
+the steps the body writes. The procedure therefore ends without a pass count,
+timeout or budget that could decide a verdict. -/
 def summaryFuel (b : Body Ty) : Nat :=
-  let evs := b.nodes.flatMap (·.evs)
-  let names := (b.params.filter (·.2.2 == .ref)).length + (evs.map fun e => e.refBounds.1.length).foldl (· + ·) 0
-  let roots := (b.params.filter (·.2.2 == .ref)).length + (evs.map fun e => e.refBounds.2.1.length).foldl (· + ·) 0
-  let grow := (evs.map fun e => e.refBounds.2.2).foldl (· + ·) 0
-  let slots := b.nodes.length * names * roots
-  2 * b.nodes.length * names + slots * (grow * (slots + 1) + 2) + 2
+  let bindings := b.params.length + b.locals.length + 1
+  let steps := (b.nodes.flatMap fun n => n.evs.flatMap Ev.places).foldl (fun a p => a + p.steps.length) 0
+  bindings * bindings * (steps + 2) * (b.nodes.length + 1) + 2
 
 /-- Passes until every header's summary settles: the last pass, the settled
-summaries, and whether they settled within `fuel` rounds. Each round joins,
-into the description each header held, what the pass delivers on its entering
-edges (`enterHolders`) and on its backedges (`headerHolders`), and keeps
-every description (`keepHolders`). -/
+summaries, and whether they settled within `fuel` rounds. -/
 def settle (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty) :
     Nat → List (Nat × List (Holder Ty)) → PassOut Ty × List (Nat × List (Holder Ty)) × Bool
   | 0, extra => (runPass tc pr b extra, extra, false)
@@ -748,8 +702,7 @@ def settle (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty) :
     let po := runPass tc pr b extra
     let extra' := (heads b).map fun h =>
       let cur := (((po.ins[h]?).bind id).map (·.holders)).getD []
-      (h, keepHolders (((extra.find? (·.1 == h)).map (·.2)).getD [])
-        (headerHolders cur h ((backPreds b h).filterMap fun e => (po.outs[e]?).bind id)))
+      (h, headerHolders cur h ((backPreds b h).filterMap fun e => (po.outs[e]?).bind id))
     if extra' == extra then (po, extra, true) else settle tc pr b n extra'
 
 /-- The analysis of a body: its settled pass, its rejections and whether the
