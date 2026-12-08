@@ -3688,6 +3688,7 @@ fn members_resting_on_their_own_condition_the_requires_or_an_entry_invariant_kee
 fn probe(v: &[u64], n: u64) -> result: unit reads(v) contract {{
   requires n < v^.len;
 }} {{
+  let seen = v^[n];
   return unit;
 }}
 

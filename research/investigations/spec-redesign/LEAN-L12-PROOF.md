@@ -254,7 +254,7 @@ granted it until item 839 (below). Chapter 12's statements do not say
 that a taken member takes no step that is not defined; part L14's SAFE-1
 needs it, and it is false until the rule asks that each member's obligations
 hold in the state before the first member without the earlier members'
-postconditions. Item 839 amends the rule; block A adds the statement
+postconditions. Item 839 amended the rule; block A added the statement
 (`TakenMemberStepsDefined`, open) with its premise named, so the gap stays
 visible in the table.
 
@@ -265,15 +265,39 @@ overlaps nothing passes through has a stuck strand, and taken the second
 member is stuck (`proof` check of 7028e835a). No premise of part L12's
 statements excludes it, and a cover over the trace cannot: a step that is
 not defined makes no event. So `TakenMemberStepsDefined` takes a premise of
-its own, proposed here as: each member of a taken site, run alone from the
-machine at the site (as `CellsAccumulate` runs one, `StepsAlone`), takes no
-step that is not defined, and the accesses it makes there are covered by its
-view. It is a fact of the code, not of the execution at hand, and it is what
-the corrected PAR-1 would give of a later member; no sentence of PAR-1 gives
-it today. No block of section 7 proves the statement: its premise's final
-form follows the amendment of PAR-1, and it stays `open` until item 839,
-which amends the rule. Item 822's condition, every row of the chapter
-filled, therefore leaves this row out.
+its own. Block A first wrote it as `MembersRunAlone`: each member of a taken
+site, run alone under the execution's own choice from the machine at the
+site, takes no step that is not defined and makes only accesses its view
+covers. Item 839 replaced it, since that form says nothing of a member's
+steps after a site inside it: run alone under a choice that takes that site,
+the member waits at the site's join, its own members never running. In the
+fixture `nestedLateStuck` the first member overlaps two members of its own
+and then takes a step that is not defined; the premise as first written held,
+the permission and the premises `premisesHold` decides held, and taken the
+member was stuck after its join (`proof/Fixtures/ConcurrencyLemmas.lean`).
+
+The amended PAR-1 derives each obligation of a member with no fact a member
+before it establishes, and PAR-2 each obligation of an iteration with none
+another iteration establishes. The model's judgment reads that verdict
+(`Judges.obligations`, which `Member.barred` reads), and the premise is
+`ObligationsSound` (`Concurrency.lean`): a member whose obligations the
+derivation proves, run alone and overlapping nothing from the machine its
+site's step started it in, takes no step that is not defined and makes only
+accesses its view covers. It is a fact of the code and the derivation, as
+`CellsAccumulate` is, which parts L4 and L9 give. Both `lateStuck` and
+`nestedLateStuck` fail it under judges that prove their stuck member's
+obligations; under judges that do not, it holds and the amended judgment
+permits neither site.
+
+A proof of the statement follows a taken member's steps in the overlapped
+execution by its steps run alone and in order. Where a site inside the
+member is taken, that is a simulation of the inner site by its in-order
+execution, which the three pieces of section 6 state only of whole
+executions; and the places the member reads must be shown unwritten by
+strands outside its site, which race freedom gives only of the accesses a
+trace holds, while a step that is not defined holds none. No block of section
+7 proves it, and item 822's condition, every row of the chapter filled,
+leaves this row out.
 
 The active specification reads the same way (read on 2026-12-07, not run).
 Its PAR-1 permits two adjacent statements by their paths alone and then says
@@ -541,8 +565,10 @@ names and leaves `X` open (section 8).
 | M2 | 834 | `ConcurrencyProof/Reorder.lean` | `TakenReordersToSerial` (piece 2), through `Confluence.Exchanges.rearrange` and `exchanges_of`, and `LateStepsLeave` (piece 3) | `StepsExchange`, `AlikeRespectsSteps`, `OrdersReadBack`, the frame statements, `SerialMatchesInOrder`, `PermissionSeparates`, `ChapterTwelveRaceFree`, the invariants | no (inferred) |
 | Z | 822 | `ConcurrencyProof/Theorems.lean` | each statement's theorem from the blocks' theorems, the whole frame statements by `frameWrites_of`, `frameRecords_of` and `frameRepeats_of`, the three simulation statements by block A's theorems, and the table's rows but `TakenMemberStepsDefined`'s | every statement above, each proved by then | no |
 
-`TakenMemberStepsDefined` (section 4) is no block's: it stays open until
-item 839 amends PAR-1, under its own comment line in `theorems.txt`.
+`TakenMemberStepsDefined` (section 4) is no block's: item 839 amended PAR-1
+and gave it its premise, `ObligationsSound`, and it stays open under its own
+comment line in `theorems.txt` until a block whose simulation follows a
+taken member's steps by the member run alone and in order proves it.
 
 **How the frame lemmas divide.** A strand's step is not only a row's
 control: `stepStrand` also steps by an owed release or end of life and by
