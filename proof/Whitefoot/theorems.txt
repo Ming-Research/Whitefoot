@@ -78,12 +78,12 @@ WorkedExampleCanonical L2 open
 
 ReadsDetermineMeaning L7 proved readsDetermineMeaning
 DefinedReadIsMachineRead L7 proved definedReadIsMachineRead
-InstanceIsSubstitution L7 open
+InstanceIsSubstitution L7 proved instanceIsSubstitution
 ConstantsFoldExactly L7 proved constantsFoldExactly
 EntryFormerOneRead L7 proved entryFormerOneRead
 RangeDecided L7 proved rangeDecided
 FormalBindingRefines L7 proved formalBindingRefines
-OwedInstancesHold L7 open
+OwedInstancesHold L7 proved owedInstancesHold
 RoutedOwedOnlyOnVariant L7 proved routedOwedOnlyOnVariant
 ContradictoryHasNoArrival L8 proved contradictoryHasNoArrival
 UninhabitedBodyDerivesAll L8 open
@@ -272,35 +272,58 @@ Modules.NoHeapReportUsesHeap L13 open
 Modules.EntriesIndependent L13 open
 Modules.ClosedWorld L13 open
 Modules.GraphMeaningOrderFree L13 open
+
+# #507 OpStatements.lean
 RowsDefinedOnDomain L5 proved rowsDefinedOnDomain
-ResultsInResultType L5 open
-ResultFactsSound L5 open
-CornerHullExact L5 open
-SingletonHullIsValue L5 open
 ShiftPowerBounds L5 proved shiftPowerBounds
 DomainQueriesAgree L5 proved domainQueriesAgree
 CheckedRowsAgree L5 proved checkedRowsAgree
 NearestAgreesWithExact L5 proved nearestAgreesWithExact
+TableFixedNanBits L5 proved tableFixedNanBits
+ResolutionUnique L5 proved resolutionUnique
+ExchangeSamePlaceUnchanged L5 proved exchangeSamePlaceUnchanged
+
+# #856 OpProof/Hull.lean
+CornerHullExact L5 open
+SingletonHullIsValue L5 open
+IntervalSound L5 open
+GenericConversionJudgmentSound L5 open
+DecidedTestRemovalKeepsFacts L5 open
+
+# #857 OpProof/FactsExact.lean
+ResultFactsSoundExact L5 open
+
+# #858 OpProof/FactsOther.lean
+ResultFactsSoundIntOther L5 open
+ResultFactsSoundRest L5 open
+
+# #863 OpProof/Values.lean
+ResultsInResultType L5 open
+NanRuleAffectsOnlyNanBits L5 open
+
+# #859 OpProof/Rounding.lean
 RoundIsRounding L5 open
 IntToFloatDerivedDomainSound L5 open
 FloatConversionOutsideDomainFinite L5 open
-NanRuleAffectsOnlyNanBits L5 open
-TableFixedNanBits L5 proved tableFixedNanBits
-GenericConversionJudgmentSound L5 open
-IntervalSound L5 open
-ResolutionUnique L5 proved resolutionUnique
+
+# #860 OpProof/Accumulate.lean
 AccumulationIdentityBool L5 open
 AccumulationIdentityMinMax L5 open
 AccumulationIdentityWrap L5 open
 AccumulationIdentityBitwise L5 open
 AccumulationIdentitySatUnsigned L5 open
 AccumulationIdentityLaws L5 open
+
+# #861 OpProof/WindowFacts.lean
 WindowRowFactsSound L5 open
-ExchangeSamePlaceUnchanged L5 proved exchangeSamePlaceUnchanged
+
+# #862 OpProof/Windows.lean
 PagedReplacementCopiesBounded L5 open
 PageLengthBound L5 open
 SubscriptInBoundsSelectsFilled L5 open
 LayoutMeasuresAgree L5 open
 ClearReleasesInOrder L5 open
 FreeEmptyReleasesNoElement L5 open
-DecidedTestRemovalKeepsFacts L5 open
+
+# #855 OpProof/Compose.lean
+ResultFactsSound L5 open
