@@ -480,12 +480,9 @@ def judgeProofSteps (S : StepJudge) (basisDecides : Bool) (steps : List ProofUse
     else if steps.length > maxSteps then
       .error (.atStep maxSteps (.overCount steps.length))
     else
-      match S.derive formed with
-      | .error e => .error e
-      | .ok rels =>
-        match repeatedStep formed with
-        | some (i, j) => .error (.atStep j (.repeated i))
-        | none => .ok rels
+      match repeatedStep formed with
+      | some (i, j) => .error (.atStep j (.repeated i))
+      | none => S.derive formed
 
 /-- The judgment of a local invariant's certificate in the entering state:
 `judgeProofSteps` at its place, its setting and that state, the setting's basis
