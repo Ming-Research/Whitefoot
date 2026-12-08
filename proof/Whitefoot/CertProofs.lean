@@ -375,7 +375,7 @@ theorem cert_scaledFails_nil {sc : Scope σ} {i : Nat} {m : String} {op : Cmp} {
     | some ty =>
       cases hu : σ.unsigned ty with
       | false => simp [certScaledFails, hmt, hu] at h
-      | true => exact ⟨ty, rfl, rfl⟩
+      | true => exact ⟨ty, rfl, hu⟩
   · intro hop
     subst hop
     cases hr : relFailure σ sc.ctx .localInvariant [] (.cmp .ne a b) <;>
@@ -1474,7 +1474,9 @@ variable {σ : RelSetting} {ctx : PlaceCtx σ} {k : PlaceKind} {B : List String}
 theorem cert_bound_ty {x : String} (hx : x ∈ B) :
     typeOf σ (ctx.rootTy k B) (.name x) = some (σ.int 64 true) := by
   have hc : B.contains x = true := cert_contains_iff.mpr hx
-  simp [typeOf, PlaceCtx.rootTy, hc]
+  show ctx.rootTy k B x = some (σ.int 64 true)
+  unfold PlaceCtx.rootTy
+  rw [if_pos hc]
 
 theorem cert_entry_fails (hk : k ≠ .postcondition) (t : Term) : termFailure σ ctx k B (.entry t) ≠ none := by
   intro h
@@ -1926,13 +1928,19 @@ theorem cert_agree_cons {B : List String} {pre : List (String × Int)} {m : List
       rw [cert_lookup_append_none hm]
       simp [List.lookup]
     exact ⟨fun h => absurd (List.mem_cons.2 (Or.inl rfl)) h, fun _ => ⟨z, v, e1, e2, hv⟩⟩
-  · have e1 : List.lookup y ((x, z) :: pre) = List.lookup y pre := by simp [List.lookup, hyx]
+  · have e1 : List.lookup y ((x, z) :: pre) = List.lookup y pre := by
+      rw [List.lookup_cons]
+      cases hb : y == x
+      · rfl
+      · exact absurd (beq_iff_eq.1 hb) hyx
     refine ⟨fun hy => ?_, fun hy => ?_⟩
     · have hyB : y ∉ B := fun h => hy (List.mem_cons.2 (Or.inr h))
       obtain ⟨h1, h2⟩ := (hA y).1 hyB
       refine ⟨by rw [e1, h1], ?_⟩
-      rw [cert_lookup_append_none h2]
-      simp [List.lookup, hyx]
+      rw [cert_lookup_append_none h2, List.lookup_cons]
+      cases hb : y == x
+      · rfl
+      · exact absurd (beq_iff_eq.1 hb) hyx
     · have hyB : y ∈ B := by
         rcases List.mem_cons.1 hy with h | h
         · exact absurd h hyx

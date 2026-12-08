@@ -300,4 +300,26 @@ def wrapFrame : RelFrame cs :=
 #guard formedAt .headerInvariant (stepFact (.cmp .lt (.add (.mul (l64 2) (v "x")) (l64 1)) (v "n")))
 #guard formedAt .requirement (stepFact (.defined "+defined" (.index (v "values") (v "x")) (l64 1)))
 
+/-! ## `NamedInstanceSound` applied
+
+The proved statement at a range requirement of the toy's point, `bounded`,
+and the live binding `i` as its written value. Every premise the rules give
+is discharged here, so none of them excludes every clause: the place is a
+requirement, the clause forms there, the toy's integer types have no parts
+and the bound variables' names are distinct. What is left to the frame is
+what the statement asks of any frame: the clause holds and `i` has an
+integer value. -/
+
+/-- The toy gives no integer type a field, a payload field, variants, a
+referent, an element or a measure [TYPE-12]. -/
+theorem csIntsHaveNoParts : cs.IntsHaveNoParts := by
+  intro _ _
+  exact ⟨fun _ => rfl, fun _ _ => rfl, rfl, rfl, rfl, fun _ => rfl⟩
+
+example (f : RelFrame cs) (z : Int) (hi : evalInt cs f (v "i") = some z)
+    (h : holdsRange cs f boundedFact) : Holds cs f (rangeInstance boundedFact [] [v "i"]) :=
+  namedInstanceSound cs f ctx .requirement boundedFact [v "i"] (Or.inl rfl)
+    (Option.isNone_iff_eq_none.1 (by decide +kernel)) csIntsHaveNoParts (by decide +kernel) rfl
+    (fun w hw => ⟨z, by rw [List.mem_singleton.1 hw]; exact hi⟩) h
+
 end CertTesting

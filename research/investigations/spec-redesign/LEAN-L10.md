@@ -6,9 +6,9 @@ of the library `Whitefoot` (`proof/Whitefoot/CertSetting.lean`,
 `NamedStep.lean`, `Certificate.lean` and `CertStatements.lean`), with one
 step type and one setting field added to part L7's files. This note records
 how the part meets the other parts, the readings it makes where the text
-leaves a choice, which conformance cases its probes transcribe, and how large
-it came out. It serves item 512, which proves the part's open statements,
-item 762, which runs the cases in the model, and the parts that
+leaves a choice, which conformance cases its probes transcribe, how its
+statements are proved and what the proof changed, and how large it came out.
+It serves item 762, which runs the cases in the model, and the parts that
 fill its interface. It is a design record and a measurement on the day it
 names; it is deleted with `spec/next/` at the switch (C13).
 
@@ -79,7 +79,8 @@ REL-3's type sites; the lookup reads none of them.
   key, a scaled step's term (`FormedStep.scaled`), `scaleTerm` and
   `scaledRel` move to L9's writing together, `Cmp.written` and its mark are
   deleted, and `StepRelHoldsWhereWritten` and `FoldKeepsMeaning` are restated
-  over the new form with the same meaning. `CertSetting.basis` and `outcome`
+  over the new form with the same meaning, their proofs and the scaled case of
+  `StepsHoldInEnteringState`'s with them. `CertSetting.basis` and `outcome`
   are L9's `Der.basis` and `Der.derive` at the problem that map forms.
 - **Parts L8 and L9 and the derivation.** Part L7's `Derivation.derives`
   answers every obligation. In this part a derivation `D` is asked only
@@ -279,6 +280,82 @@ forms have no T3 line: `prf1-neg-redundant-use-block`,
 `prf1-pos-term-multiplicity`, `-term-multiplicity-shared-product` and
 `-derived-multiplicity`.
 
+## The proofs
+
+Item 512 proves the five statements #498 left open, in
+`proof/Whitefoot/CertProofs.lean`, so all seven of the part are proved
+(`proof/Whitefoot/theorems.txt`). Four hold as #498 stated them:
+
+- `FoldKeepsMeaning`, by recursion along `scaleTerm`: each product the fold
+  matches, in either order, is an application whose value `FoldSound` gives.
+- `StepsHoldInEnteringState`: `BareSound` gives each step's derived relation,
+  and a scaled step's `n * e <= 0` or `n * e == 0` follows from its comparison,
+  the fold, and a multiplicity of at least 0 (`ValuesTyped`).
+- `CertifiedTargetHolds`: an obligation with steps holds by `BareSound` at
+  `.entails` with the steps' relations, which hold by the statement above;
+  every other obligation is `BareSound`'s.
+- `RedundancyReadsOnlyBasis`, over the branches of `judgeProofSteps` in both
+  directions.
+
+### NamedInstanceSound
+
+As #498 stated it, `NamedInstanceSound` is false: in each of four range
+clauses the fact holds in a frame and its instance at a written value fails
+there. `proof/Fixtures/CertificatesTesting.lean` probes each.
+
+| Clause | Why the instance fails | What removes it |
+| --- | --- | --- |
+| a range end reads a root that a bound variable's name, its own or a later one's, also names: `x in x..10` | the instance substituted every bound variable into every range end, so the end read the written value where the clause reads the root | the model: `rangeInstance` substitutes into each range's ends only `pre` and the bound variables before it (`rangeGuards`), as REL-3 scopes them. TYPE-6 rejects the program anyway: a bound variable that shares a live parameter's name redeclares or shadows it |
+| a read with a step from a bound variable, or a variant atom of one | the clause's read has no value, since a bound variable is an integer, while the written value's may | the premise `σ.IntsHaveNoParts`: an integer type has no field, payload field, variants, referent, element or measure [TYPE-12], so REL-5's conditions 1 and 2 reject such a step or atom |
+| `entry(x)` of a bound variable that shares a written reference parameter's name | the former reads the parameter at entry, not the bound variable | the premise that the place is a requirement or a loop header invariant, the places PRF-2's lexical lookup reads; the entry former appears only in a postcondition [MSR-3, REL-5 condition 2] |
+| a row over a bound variable: `forall F(x in 0..256): x +defined 1`, at a `u8` of 255 | the clause reads the row at the bound variable's type, the instance at the written value's | a defect of the draft, fixed in REL-3 (below): a bound variable is no operand of a row, so REL-5's condition 1 rejects the row, and the model's formation does (`Term.boundAffine`) |
+
+The statement gained premises and nothing else, each one a rule gives: the
+place is a requirement or a header invariant [PRF-2]; the clause forms there
+[REL-5]; the setting's integer types have no parts [TYPE-12]; and the bound
+variables' names are distinct [TYPE-6], since with two of one name the clause
+binds the later and the instance substitutes the earlier. A fixture `example`
+applies the proved theorem to the range requirement `bounded` of the toy's
+point at the live binding `i`, discharging every premise, so no premise
+excludes every clause.
+
+The proof binds the bound variables one range at a time, as `holdsFrom`
+does, each written value lying in its range by the instance's range guards
+(`cert_descend`), and then substitutes: for a term formation admits at a
+lexical place (`cert_formed_rel`), binding the variables to the values'
+integers gives each read and each relation the meaning of the term with the
+values in their place (`cert_subst_term`, `cert_subst_rel`), and keeps each
+read the conclusion depends on defined. A row's value reads its operands'
+types, so the substitution keeps a term's type where the type reads no bound
+variable (`CertTyOk`), which formation gives once no row takes a bound
+variable as an operand.
+
+### REL-3: a bound variable is an integer with no integer type
+
+The draft gave a range clause's bound variable no type, while a row of the
+operation table takes its types from its operands or from its written type
+arguments [TYPE-5]: a row over a bound variable has no meaning, and the
+instance at a written value of one type can disagree with the fact. REL-3
+now states once that a bound variable is an integer with no integer type,
+appearing only where REL-2 reads a mathematical value, a comparison's side,
+an affine term or a subscript, and no operand of a row, whether its types
+are written or come from its operands. REL-5's condition 1 then rejects such
+a row with no condition added. The draft case
+`rel5-neg-range-bound-variable-conversion-operand`, a conversion
+`cvt::<u8, u64>(k)` of a bound variable, is its witness in the T3 ledger.
+
+The other repair gives the bound variable a type. It would widen range facts
+beyond what decision range-fact-two-binders states, guarded affine relations
+over constants, bound variables, live integers, measures and element reads,
+to facts such as an element equal to a wrapping operation of its index; it
+would need three rules: which type a bound variable has, how an instance at
+a value of another type is judged, and how a domain atom carries the type
+formation chose through the substitution; and since TYPE-5 takes no type
+from a use, the type would be fixed by rule, not by what the clause needs.
+The rejection keeps the decision's scope and adds one sentence. Its impact,
+which selected nothing: no case of the manifest changes verdict, and the
+active RANGE-1 admits no row in a range term.
+
 ## Density
 
 Measured on 2026-12-07 over the part as this work's head has it, counted as
@@ -289,17 +366,21 @@ library at eb2fa8316, LEAN-L1.md's figure.
 
 | Quantity | Value |
 | --- | --- |
-| Lean lines of part L10's definitions (`CertSetting`, `NamedStep`, `Certificate`) | 421 |
-| Lean lines of its statements and proofs (`CertStatements`) | 146 |
-| Lean lines added to part L7's files (`ProofUse`, `RelSetting.unsigned`) | 5 |
+| Lean lines of part L10's definitions (`CertSetting`, `NamedStep`, `Certificate`) | 424 |
+| Lean lines of its statements (`CertStatements`) | 152 |
+| Lean lines of its proofs (`CertProofs`) | 1867 |
+| Lean lines added to part L7's files (`ProofUse`, `RelSetting.unsigned`; by item 512, `Term.boundAffine`, `rangesFailure`, `RelSetting.IntsHaveNoParts`) | 5 + 17 |
 | Lean lines added to part L12's `Permission.lean` by the wiring (net) | 2 |
 | Lean lines added to part L12's `Concurrency.lean` by the restated `SeparationSound` (net) | 4 |
 | counted lines of PRF-1 and PRF-2 | 17, none `Rejection: none.` |
-| Lean lines of definitions per counted line | 24.8 (33.4 with statements and proofs) |
-| statements of part L10 | 7, of which 2 proved |
-| fixture lines (`Fixtures/Certificates.lean`, `Fixtures/CertificatesTesting.lean`) | 495 + 103 |
+| Lean lines of definitions per counted line | 24.9 (33.9 with statements, 143.7 with proofs) |
+| statements of part L10 | 7, all proved |
+| fixture lines (`Fixtures/Certificates.lean`, `Fixtures/CertificatesTesting.lean`) | 495 + 160 |
 
 Per counted line the definitions are above chapter 10's 17.3 (LEAN-L7.md):
 PRF-1's lines are long, its multiplicity bullet alone carries the fold, the
 multiplicity's lookup and DER-1's writing, and the payload's text and the
-ranking of failures by stage are written here for want of part L14.
+ranking of failures by stage are written here for want of part L14. Of the
+proofs, about two thirds are `NamedInstanceSound`'s (from line 711 of
+`CertProofs.lean`): its substitution lemma is a walk of every form of a term
+and a relation, as formation, evaluation and definedness each walk them.

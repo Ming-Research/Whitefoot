@@ -1,0 +1,13 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn inspect(cells: &[u64]) -> result: unit pure contract {
+  requires forall small(k in 0_u64..cells^.len): cells^[k] <= cvt::<u8, u64>(k);
+} {
+  doc "A range clause's bound variable is an integer with no integer type, so it is no operand of an operation table row, whose written types it would have to have [REL-3]: the conversion of k from u8 is a form REL-5's first condition does not admit.";
+  return unit;
+}
+
+fn main() -> status: ExitStatus pure {
+  return exit_status(code: 0_u8);
+}
