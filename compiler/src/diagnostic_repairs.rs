@@ -1,5 +1,6 @@
 //! Wording of diagnostic repairs; owning stages select the repair and its instance.
 
+pub(crate) mod redundant;
 mod reserved_names;
 #[cfg_attr(
     not(test),
