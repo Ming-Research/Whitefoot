@@ -131,11 +131,12 @@ fn a_written_root_reads_as_its_entry_content() {
 /// [PAR-1] a member that may wait, one whose call's declared boundary
 /// reaches a one-word cell, and one with an edge that leaves it have no
 /// permission; a `continue` of the loop whose iteration the member is ends
-/// it normally.
+/// it normally. A loop whose body always leaves, so that no backedge reaches
+/// its header, is judged like any other.
 #[test]
 fn a_waiting_a_one_word_and_a_leaving_member_are_excluded() {
     let functions = concrete(
-        "fn pause() -> result: u8 pure waits {\n  let target = shared_new::<u8>(value: 9_u8);\n  let seen = 0_u8;\n  atomic byte = &target {\n    set seen = byte^;\n  }\n  return seen;\n}\n\nfn waiting() -> result: u8 pure waits {\n  let first = pause();\n  let second = 1_u8;\n  return first;\n}\n\nfn peek(cell: &DecisionCell) -> result: DecisionState reads(cell) {\n  return decision_cell_read(cell: cell);\n}\n\nfn twice() -> result: u8 pure {\n  let cell = decision_cell_new();\n  let first = peek(cell: &cell);\n  let second = peek(cell: &cell);\n  if first == second {\n    return 1_u8;\n  }\n  return 0_u8;\n}\n\nfn early(limit: u64) -> result: u64 pure {\n  let cells = box_array_filled::<u64>(count: 4_u64, value: 0_u64);\n  for (i in 0_u64..4_u64) {\n    if i == limit {\n      return i;\n    }\n    set cells.inner[i] = i;\n  }\n  return cells.inner[0_u64];\n}\n\nfn skip(limit: u64) -> result: u64 pure {\n  let cells = box_array_filled::<u64>(count: 4_u64, value: 0_u64);\n  for (i in 0_u64..4_u64) {\n    if i == limit {\n      continue;\n    }\n    set cells.inner[i] = i;\n  }\n  return cells.inner[0_u64];\n}\n",
+        "fn pause() -> result: u8 pure waits {\n  let target = shared_new::<u8>(value: 9_u8);\n  let seen = 0_u8;\n  atomic byte = &target {\n    set seen = byte^;\n  }\n  return seen;\n}\n\nfn waiting() -> result: u8 pure waits {\n  let first = pause();\n  let second = 1_u8;\n  return first;\n}\n\nfn peek(cell: &DecisionCell) -> result: DecisionState reads(cell) {\n  return decision_cell_read(cell: cell);\n}\n\nfn twice() -> result: u8 pure {\n  let cell = decision_cell_new();\n  let first = peek(cell: &cell);\n  let second = peek(cell: &cell);\n  if first == second {\n    return 1_u8;\n  }\n  return 0_u8;\n}\n\nfn early(limit: u64) -> result: u64 pure {\n  let cells = box_array_filled::<u64>(count: 4_u64, value: 0_u64);\n  for (i in 0_u64..4_u64) {\n    if i == limit {\n      return i;\n    }\n    set cells.inner[i] = i;\n  }\n  return cells.inner[0_u64];\n}\n\nfn once() -> result: u64 pure {\n  let cells = box_array_filled::<u64>(count: 4_u64, value: 0_u64);\n  for (i in 0_u64..4_u64) {\n    set cells.inner[i] = i;\n    break;\n  }\n  return cells.inner[0_u64];\n}\n\nfn skip(limit: u64) -> result: u64 pure {\n  let cells = box_array_filled::<u64>(count: 4_u64, value: 0_u64);\n  for (i in 0_u64..4_u64) {\n    if i == limit {\n      continue;\n    }\n    set cells.inner[i] = i;\n  }\n  return cells.inner[0_u64];\n}\n",
     );
     let first_pair = |name: &str| {
         let (_, permissions) = function(&functions, name);
@@ -146,7 +147,7 @@ fn a_waiting_a_one_word_and_a_leaving_member_are_excluded() {
     assert_eq!(waiting.as_deref(), Some("MayWait"), "{waiting_report}");
     let (twice, twice_report) = first_pair("twice");
     assert_eq!(twice.as_deref(), Some("OneWordCell"), "{twice_report}");
-    for (name, expected) in [("early", "Leaves"), ("skip", "granted")] {
+    for (name, expected) in [("early", "Leaves"), ("once", "Leaves"), ("skip", "granted")] {
         assert_eq!(kind(&only_loop(&functions, name).verdict), expected, "{}", report(&functions, name));
     }
 }
