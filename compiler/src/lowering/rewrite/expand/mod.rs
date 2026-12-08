@@ -121,6 +121,10 @@ pub(crate) struct Layout {
     /// it gives up the statement's groups, and releases them on the exit's
     /// edge.
     pub(crate) exits: HashMap<IrBlockId, IrBlockId>,
+    /// Each permitted loop of this body, outside its chunks, that today's
+    /// lowering declines to split, with what its ledger says of it, in
+    /// statement order.
+    pub(crate) declined: Vec<(NodePath, String)>,
 }
 
 /// The records today's lowering numbers for one borrow of the entries a key
@@ -240,7 +244,7 @@ pub(crate) fn expand(
     let statements = statements(checked);
     let awaited = contexts::contexts(function, checked, &regions, &statements)?;
     let guards = guards::guards(function, &regions, &statements, overlap, permissions)?;
-    let candidates = chunks::candidates(function, overlap, permissions)?;
+    let (candidates, declined) = chunks::candidates(function, overlap, permissions, storages.slots())?;
     let split = candidates.iter().map(|candidate| candidate.region).collect::<Vec<_>>();
     let mut placement = Placement::default();
     let atomic::Atomics {
@@ -272,6 +276,7 @@ pub(crate) fn expand(
             held_entries,
             added,
             exits,
+            declined: Vec::new(),
         },
         updates: Vec::new(),
     };
@@ -297,7 +302,23 @@ pub(crate) fn expand(
     let mut removed = chunks::outline(function, checked, &regions, &statements, &mut layout, candidates)?;
     removed.extend(guards.removed);
     chunks::remove_blocks(function, &mut layout, &removed)?;
+    for decline in declined {
+        file_decline(&mut layout, decline);
+    }
     Ok(layout)
+}
+
+/// Files the declined loop `decline` with the body that lowers it: the
+/// innermost chunk whose loop holds it, or `layout`'s own body.
+fn file_decline(layout: &mut Layout, decline: (NodePath, String)) {
+    let holder = layout
+        .chunks
+        .iter()
+        .position(|chunk| decline.0.components().starts_with(chunk.statement.components()));
+    match holder {
+        Some(chunk) => file_decline(&mut layout.chunks[chunk].layout, decline),
+        None => layout.declined.push(decline),
+    }
 }
 
 /// Moves what the entry block of `function` holds into a new block, the

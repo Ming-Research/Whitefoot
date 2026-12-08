@@ -350,10 +350,7 @@ impl<'program> IrBuilder<'program> {
                     .any(|step| matches!(step, crate::semantic::CheckedPlaceStep::Payload { .. }))
             })
         {
-            self.note(
-                node_path,
-                "declined: indexed private blocks require a struct-field root path",
-            );
+            self.note(node_path, &payload_family_decline_detail());
             return Ok(false);
         }
         let accumulator = match actualization {
@@ -361,10 +358,7 @@ impl<'program> IrBuilder<'program> {
             LoopActualization::Reduction { accumulator, .. } => Some(accumulator),
         };
         if accumulator.is_some_and(|binding| self.addressed_bindings.contains(&binding)) {
-            self.note(
-                node_path,
-                &format!("declined: {}", Decline::AccumulatorAddressed.reason()),
-            );
+            self.note(node_path, &accumulator_decline_detail());
             return Ok(false);
         }
         let reduction_seed = accumulator
@@ -1704,6 +1698,18 @@ pub(in crate::lowering) fn split_line(function_name: &str, node_path: &NodePath,
 /// `bytes` over `captures` captured bindings, does not fit the lane.
 pub(in crate::lowering) fn frame_decline_detail(bytes: u64, captures: usize) -> String {
     format!("declined: {}", Decline::FrameTooWide { bytes, captures }.reason())
+}
+
+/// What the ledger says of a loop not split because an indexed family's
+/// root path steps below an enum payload.
+pub(in crate::lowering) fn payload_family_decline_detail() -> String {
+    "declined: indexed private blocks require a struct-field root path".to_owned()
+}
+
+/// What the ledger says of a reduction not split because its accumulator is
+/// kept in a slot of the frame.
+pub(in crate::lowering) fn accumulator_decline_detail() -> String {
+    format!("declined: {}", Decline::AccumulatorAddressed.reason())
 }
 
 /// What the ledger says of a loop split over `captures` captured bindings.

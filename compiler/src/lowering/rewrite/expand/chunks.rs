@@ -10,6 +10,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::{CountedLoop, Layout, Regions, RewriteFailure, intern, whole_place};
+use crate::lowering::builder::{accumulator_decline_detail, payload_family_decline_detail};
 use crate::semantic::model::IntegerType;
 use crate::semantic::{
     BindingId, CheckedFunction, CheckedPlaceMap, CheckedPlaceRoot, CheckedPlaceStep, CheckedResolvedPlace,
@@ -291,18 +292,22 @@ fn results(instruction: &IrInstruction) -> Vec<IrValueId> {
 
 /// Each counted loop of `function` that today's lowering would split under
 /// `overlap`, as `permissions` permit, with its actualization, in statement
-/// order.
+/// order; and each permitted loop it declines to split, with what its ledger
+/// says of it, in statement order. `slots` are the bindings kept in a slot
+/// of the frame.
 pub(super) fn candidates<'p>(
     function: &IrFunction,
     overlap: OverlapLowering,
     permissions: Option<&'p FunctionPermissions>,
-) -> Result<Vec<Candidate<'p>>, RewriteFailure> {
+    slots: &HashSet<BindingId>,
+) -> Result<(Vec<Candidate<'p>>, Vec<(NodePath, String)>), RewriteFailure> {
     let mut candidates = Vec::new();
+    let mut declined = Vec::new();
     if overlap != OverlapLowering::On {
-        return Ok(candidates);
+        return Ok((candidates, declined));
     }
     let Some(permissions) = permissions else {
-        return Ok(candidates);
+        return Ok((candidates, declined));
     };
     for (index, region) in function.analysis.regions.iter().enumerate() {
         let IrRegionKind::CountedLoop(_) = region.kind else {
@@ -324,11 +329,22 @@ pub(super) fn candidates<'p>(
         let Some(actualization) = permission.actualization else {
             continue;
         };
-        // A family below an enum payload today's lowering declines to split.
-        for family in &permission.indexed {
-            if family.root.path.iter().any(|step| matches!(step, CheckedPlaceStep::Payload { .. })) {
-                return Err(RewriteFailure::Unsupported("a split with an indexed family below a payload"));
-            }
+        // Today's lowering declines a loop whose indexed family's root path
+        // steps below an enum payload, and a reduction whose accumulator is
+        // kept in a slot, and lowers it in place.
+        if permission
+            .indexed
+            .iter()
+            .any(|family| family.root.path.iter().any(|step| matches!(step, CheckedPlaceStep::Payload { .. })))
+        {
+            declined.push((path.clone(), payload_family_decline_detail()));
+            continue;
+        }
+        if let LoopActualization::Reduction { accumulator, .. } = actualization
+            && slots.contains(&accumulator)
+        {
+            declined.push((path.clone(), accumulator_decline_detail()));
+            continue;
         }
         candidates.push(Candidate {
             region: IrRegionId::from_index(index).ok_or(RewriteFailure::malformed())?,
@@ -349,7 +365,7 @@ pub(super) fn candidates<'p>(
             parent = function.analysis.regions[region.index()].parent;
         }
     }
-    Ok(candidates)
+    Ok((candidates, declined))
 }
 
 /// Outlines each of `candidates` ([`candidates`]) into a chunk in `layout`,

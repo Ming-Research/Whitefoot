@@ -95,7 +95,8 @@ struct Placed {
 /// `splits` are the placeholders the representing step met and `chunks` the
 /// chunks the expanding step outlined, by the chunk numbers the placeholders
 /// name. Each of `helpers`, in statement order, is filed where today's
-/// lowering meets it among the splits.
+/// lowering meets it among the splits, and each loop `layout` says today's
+/// lowering declines to split is noted in the ledger there too.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn complete<'c>(
     function: &mut IrFunction,
@@ -117,8 +118,13 @@ pub(crate) fn complete<'c>(
     let mut splits = splits.into_iter().map(Some).collect::<Vec<_>>();
     let mut completions = Vec::with_capacity(chunks.len());
     let mut helpers = helpers.into_iter().peekable();
-    // In statement order, as today's lowering reserves the helpers.
+    let mut declined = std::mem::take(&mut layout.declined).into_iter().peekable();
+    // In statement order, as today's lowering reserves the helpers and notes
+    // the loops it declines.
     for (number, outlined) in chunks.into_iter().enumerate() {
+        while let Some((statement, detail)) = declined.next_if(|(statement, _)| *statement < outlined.statement) {
+            context.synthesis.borrow_mut().note(split_line(symbol, &statement, &detail));
+        }
         while let Some(helper) = helpers.next_if(|helper| helper.site < outlined.statement) {
             helper.file(function, context, symbol, overlap)?;
         }
@@ -370,6 +376,9 @@ pub(crate) fn complete<'c>(
             &split_detail(actualization, captures.len()),
         ));
         completions.push((split, Completion::Kept(out)));
+    }
+    for (statement, detail) in declined {
+        context.synthesis.borrow_mut().note(split_line(symbol, &statement, &detail));
     }
     for helper in helpers {
         helper.file(function, context, symbol, overlap)?;
