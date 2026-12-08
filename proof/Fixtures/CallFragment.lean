@@ -15,7 +15,7 @@ function of the fragment has value parameters only, one result and the row
 `pure`, and no statement accesses state a parameter supplies, so each body
 contributes nothing to its row. None of this is part
 of the model; it goes when a `BodyView` and types are read off part L2's
-derivation tree.
+derivation tree (#762).
 -/
 
 namespace CallFragment

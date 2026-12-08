@@ -205,7 +205,8 @@ inductive NodeView (T : Type) where
 -- spec FN-11 75ae4118c91fcb74
 -- spec FN-11 f2326bf41c82611e
 -- spec FN-11 a6ebd20dcfd77e88
-/-- A function's resolved body as part L2 gives it: its nodes, numbered; its
+/-- A function's resolved body, as the reading of a body off part L2's derivation
+tree (#762) gives it: its nodes, numbered; its
 statements in the deterministic traversal order of [DIAG-4]; its entry, its
 normal exit and its return sink; the structural normal-control edges, those
 the Control cells of the construct table give [GRAM-13] (a statement's
