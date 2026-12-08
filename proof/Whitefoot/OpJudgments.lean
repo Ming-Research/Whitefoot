@@ -303,7 +303,7 @@ inductive RunUse where
 mode is exact, whether it selects a run, how a run selector is used, the
 offset's and the base length's terms for the bounds obligation, and whether it
 is an assignment target, whose place it forms without reading its value. -/
-structure Subscript where
+structure SubscriptSite where
   base : Ty
   offset : Ty
   exact : Bool := true
@@ -330,7 +330,7 @@ injectivity carries it to storage (`SubscriptInBoundsSelectsFilled`), so
 there is no other, and a chain owes one per subscript. A derived bound is a
 fact about the offset's value and changes neither its type, `u64`, nor any
 offset derived from it; how an address is formed is STOR-6's (part L14). -/
-def boundsObligation (s : Subscript) : Rel := rLt s.offsetTerm s.lenTerm
+def boundsObligation (s : SubscriptSite) : Rel := rLt s.offsetTerm s.lenTerm
 
 -- spec OP-4 8a25a4d6f250f9db
 -- spec OP-4 1dc188f6a7405639
@@ -355,7 +355,7 @@ length owes the bounds obligation, derived by the one derivation alone and
 the same in an assignment target; one not derived is refused with its
 disposition. Every rejection carries a repair. The selected place has the
 cell's element type. -/
-def judgeOp4 (inv : Inventory) (derive : Rel → DerivedAs) (s : Subscript) : Verdict :=
+def judgeOp4 (inv : Inventory) (derive : Rel → DerivedAs) (s : SubscriptSite) : Verdict :=
   let base := subscriptBase inv s.base
   let cells := (rowOf inv base).subscript
   let reject (at_ : String) (f : SubscriptFailure) : Verdict :=

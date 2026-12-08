@@ -169,7 +169,7 @@ def crossing (mine other : String) (next : Pt) : Row Pt :=
 def blockedByOrder : Script := ⟨[
   [ fun a => .write (v a "p") (.owned (u8 0)) (.finish (.goto (0, 1))),
     fun a => .write (v a "q") (.owned (u8 0)) (.finish (.goto (0, 2))),
-    fun a => .finish (.create .word (u8 0) (v a "w") (0, 3)),
+    fun a => .finish (.create .word Owned.handles (u8 0) (v a "w") (0, 3)),
     fun _ => .finish (.start (1, 0) [] none (0, 4)),
     fun _ => .finish (.start (2, 0) [] none (0, 5)),
     fun _ => .finish (.join (0, 6)),
@@ -278,6 +278,7 @@ end
 def heldSame : Held → Held → Bool
   | .owned v, .owned w => ownedKey v == ownedKey w
   | .ref p, .ref q => p == q
+  | .range b ps, .range c qs => b == c && ps == qs
   | _, _ => false
 
 def listSame {α : Type} (p : α → α → Bool) : List α → List α → Bool
@@ -304,8 +305,11 @@ def modeSame : Mode Pt → Mode Pt → Bool
       listSame (fun (a, k) (b, l) => heldSame a b && k == l) seen seen' && next == next'
   | _, _ => false
 
+/-- Whether two pending actions are the same: a release by its place, since
+its walk is a function the code fixes, and an end of life by its object and
+receiver. -/
 def pendingSame : Pending → Pending → Bool
-  | .release p, .release q => p == q
+  | .release p _, .release q _ => p == q
   | .endOfLife o r, .endOfLife o' r' => o == o' && r == r'
   | _, _ => false
 
@@ -562,9 +566,9 @@ the handle; it is defined only while the object has a handle that has not
 ended. -/
 
 def shareBesideLastEnd : Script := ⟨[
-  [ fun a => .finish (.create .frozen (u8 3) (v a "a") (0, 1)),
+  [ fun a => .finish (.create .frozen Owned.handles (u8 3) (v a "a") (0, 1)),
     fun _ => .finish (.start (1, 0) [] none (0, 2)),
-    fun a => .finish (.release [v a "a"] (0, 3)),
+    fun a => .finish (.scopeExit [] [(v a "a", Owned.handles)] (0, 3)),
     fun _ => .finish (.join (0, 4)),
     fun _ => .finish (.ret (some (status 0))) ],
   [ fun a => .finish (.share firstObject (v a "g") (1, 1)),

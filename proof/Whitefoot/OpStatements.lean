@@ -629,6 +629,7 @@ theorem Store.put_same (s : Store) (p : Place) (a : Held) (s' : Store) (hg : s.g
     | some held =>
       cases held with
       | ref q => simp [Store.get?, hroot] at hg
+      | range b es => simp [Store.get?, hroot] at hg
       | owned v =>
         cases hat : v.at? (i :: rest) with
         | none => simp [Store.get?, hroot, hat] at hg
