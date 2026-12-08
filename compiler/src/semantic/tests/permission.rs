@@ -3632,7 +3632,7 @@ fn adjacent(v: &[u64], n: u64) -> result: u64 reads(v) contract {{
   return x;
 }}
 
-fn apart(v: &[u64], n: u64, w: u64) -> result: u64 reads(v) contract {{
+fn in_between(v: &[u64], n: u64, w: u64) -> result: u64 reads(v) contract {{
   requires v^.len == 10_u64;
 }} {{
   let m = check(n: n);
@@ -3644,7 +3644,7 @@ fn apart(v: &[u64], n: u64, w: u64) -> result: u64 reads(v) contract {{
     );
     let table = permission_of(source.as_bytes());
     let mut held = Vec::new();
-    for function in ["adjacent", "apart"] {
+    for function in ["adjacent", "in_between"] {
         for run in runs_holding(&table, function, &["check", "read_at"]) {
             held.push(format!("{function}: {run}"));
         }
@@ -3668,11 +3668,11 @@ fn stamp(part: &[u64]) -> result: unit writes(part) {{
   return unit;
 }}
 
-fn two_stamps(v: &[u64], n: u64) -> result: unit writes(v) contract {{
+fn two_stamps(v: &[u64], n: u64, after: u64) -> result: unit writes(v) contract {{
   requires v^.len == 11_u64;
   requires n <= 10_u64;
+  requires after == n + 1_u64;
 }} {{
-  let after = n + 1_u64;
   let m = check(n: n);
   stamp(part: &v^[n..after]);
   stamp(part: &v^[10_u64..11_u64]);
@@ -3682,9 +3682,6 @@ fn two_stamps(v: &[u64], n: u64) -> result: unit writes(v) contract {{
     );
     let table = permission_of(source.as_bytes());
     let held = runs_holding(&table, "two_stamps", &["check", "stamp"]);
-    if std::env::var_os("WF_PROBE_839").is_none() {
-        panic!("probe: {:#?}", function_table(&table, "two_stamps"));
-    }
     assert!(
         held.iter().all(|run| run.matches("stamp").count() < 2),
         "{held:?}\n{:?}",
@@ -3713,9 +3710,6 @@ fn after_guard(v: &[u64], n: u64) -> result: u64 reads(v) contract {{
     );
     let table = permission_of(source.as_bytes());
     let held = runs_holding(&table, "after_guard", &["read_at"]);
-    if std::env::var_os("WF_PROBE_839").is_none() {
-        panic!("probe: {:#?}", function_table(&table, "after_guard"));
-    }
     assert!(
         held.is_empty(),
         "{held:?}\n{:?}",
