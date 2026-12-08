@@ -10,6 +10,7 @@ question and the rejection criterion are in [README.md](README.md).
 | the pairs: each case of the last section carried out as its repairs direct until nothing redundant is left, then judged by both checkers | `efbf9f001` | fast run 47945686925 |
 | the facts that decide each judgment of the last section | `bb18eae09` | fast run 47947473440 |
 | the conditions that move when the contradiction is asked before the edges [OP-5] | `47ffe85b9` | fast run 47978323064 |
+| the judgments that move when a certificate's redundancy is read from the certificate check, after the merge of main at `95d111a64` | `de7426493` | fast run 48032451154 |
 
 The first three runs asked for a condition's edges before asking whether its
 state is contradictory, so a condition with no edge relation in a
@@ -19,6 +20,20 @@ condition of the corpus both ways: 1 of 3382 moved, the condition of `choose`
 in `op5-pos-redundant-uninhabited`, from not posed to admitted. The table
 below counts it as admitted.
 
+The first four runs judged a certificate redundant where the basis decided
+its target in its entering state. Main's certificate check (#473, merged
+with main at `95d111a64`) judges a certificate in PRF-1's order: each step's
+formation and multiplicity, then its redundancy by the same basis, and so
+on. Since that merge the redundancy module reads a certificate's redundancy
+from that check's verdict and judges it no second time. The fifth run
+judged the corpus both ways over one check. 32 cases moved, and every
+judgment that moved is a certificate's: 14 redundant and 23 admitted
+certificates are no longer posed. 34 of them write a step spelled as the
+draft retires, a decimal multiplicity or a bare name (`use 3 times
+sum_bound;`, `use pair_bound;`), which the certificate check does not pose,
+and the check stops on 3 as unsupported. No condition's judgment moved. The
+table below counts the judgments after the merge.
+
 The corpus test `the_redundancy_judgments_repeat_over_the_corpus` judged
 every case twice, and the second judgment equalled the first (fast run
 47943727889).
@@ -26,8 +41,11 @@ every case twice, and the second judgment equalled the first (fast run
 A judgment is posed when the new checker asks the basis [DER-3] about it.
 *Redundant* means that the basis decides it. *Admitted* means that it was
 posed and the basis decides neither truth or target. *Not posed* means that the
-stand-in gives no edge relation for the condition, or that the body is a
-concrete instance of a generic declaration.
+stand-in gives no edge relation for the condition, that the body is a
+concrete instance of a generic declaration, or that the certificate check
+gives no verdict on a certificate's redundancy: a step spelled as the draft
+retires, a rejection PRF-1 orders before redundancy, or a stop as
+unsupported.
 
 ## Against the targets handed to the redundancy block
 
@@ -35,11 +53,11 @@ concrete instance of a generic declaration.
 | --- | --- | --- | --- | --- | --- |
 | T5's ready line `op5-pos-redundant-explicit-use-needed` (reject OP-5) | 1 | 0 | 1 | 0 | 0 |
 | T3's 7 `now-redundant` lines that reject at PRF-1, and t3's `prf1-neg-box-content-field-factor` | 8 | 8 | 0 | 0 | 7 |
-| T3's 8 removed `now-redundant` sources (retired spellings) | 8 | 7 | 4 | 0 | 6 |
+| T3's 8 removed `now-redundant` sources (retired spellings) | 8 | 0 | 2 | 9 | 0 |
 | their 8 replacements (`*-without-certificate` and the two `*-scaled-invariant-*`), target accept | 8 | 0 | 2 | 0 | 8 |
-| T1's five originals of the `*-certificate-deleted` ready lines | 5 | 4 | 14 | 6 | 4 |
-| T2's 42 cases with a condition and 3 with a `use` (43 distinct) | 43 | 0 | 100 | 9 | 43 |
-| t5's `op5` lines | 20 | 5 | 11 | 10 | 14 |
+| T1's five originals of the `*-certificate-deleted` ready lines | 5 | 4 | 13 | 7 | 4 |
+| T2's 42 cases with a condition and 3 with a `use` (43 distinct) | 43 | 0 | 99 | 10 | 43 |
+| t5's `op5` lines | 20 | 5 | 10 | 11 | 14 |
 
 The counts are judgments, not cases. One case can hold several.
 
@@ -52,18 +70,30 @@ Missing fact sources. The stand-in has no result facts for the `*`, `cvt` or
   `op5-neg-redundant-explicit-use-published` (t5, reject OP-5): `abc <=
   capabc` needs `aa == a * 2` and its siblings from the `*` rows. The stand-in
   also leaves the invariants over `cvt` results unposed. The condition is
-  admitted.
-- `msr4-pos-shift-quotient-digit-stored-as-byte` (T1): `scaled == 10 *
-  remainder` is a `*` row result fact [OP-17]. The certificate is admitted.
+  admitted. The second case's certificate writes `use 2 times ap;`, a
+  spelling the draft retires, and is not posed.
 - `op5-neg-redundant-origin-transport` (t5, reject OP-5): needs the hull of
   `iand` at constant operands [OP-17, OP-18] and the range reference's constant
   length. The condition is admitted.
-- `prf1-pos-active-scaled-header-reference` and
-  `prf1-pos-scaled-certificate-after-exhaustion` (T3's removed sources), and
-  `inv1-neg-proof-names-redundant-after-l0-header` (t5, reject PRF-1): their
-  targets rest on a loop header's invariant. The certificates are admitted.
 
 Not posed:
+
+- `msr4-pos-shift-quotient-digit-stored-as-byte` (T1): its certificate writes
+  `use 10 times remainder_bound;`, a spelling the draft retires. Before the
+  merge of main it was admitted, because `scaled == 10 * remainder` is a `*`
+  row result fact [OP-17] the stand-in does not state.
+- `prf1-pos-active-scaled-header-reference` and
+  `prf1-pos-scaled-certificate-after-exhaustion` (T3's removed sources), and
+  `inv1-neg-proof-names-redundant-after-l0-header` (t5, reject PRF-1): each
+  certificate writes a decimal multiplicity (`use 3 times sum_bound;`), a
+  spelling the draft retires. Before the merge of main they were admitted,
+  because their targets rest on a loop header's invariant.
+- The six other removed T3 sources: each certificate writes a step the draft
+  retires. Before the merge of main the new checker found each redundant,
+  as T3's target says. T3 removes these sources for their spellings, and
+  their replacements, the next row, carry the targets and are met.
+- `range4-pos-use-in-local-invariant` (T2): the certificate check stops on
+  its certificate as unsupported. Before the merge of main it was admitted.
 
 - `op5-neg-redundant-boolean-origin`, `op5-neg-redundant-literal` and
   `op5-neg-redundant-refuted-domain-guard` (t5, reject OP-5): the stand-in
@@ -206,12 +236,25 @@ What the pairs lose, for the families that own these cases:
 - `prf1-neg-duplicate-use`, `-duplicate-scaled-use`,
   `-duplicate-named-and-relation`, `-mismatched-coefficient-vector` and
   `-certified-image-after-replacement`: the active checker rejects each at
-  PRF-1 for its steps, and the new checker finds the certificate redundant.
-  t3 removes each source and replaces it with a case whose target the basis
-  does not decide, so these agree.
+  PRF-1 for its steps. Before the merge of main the new checker found the
+  certificate redundant; it now poses none of them, each writing a step the
+  draft retires. t3 removes each source and replaces it with a case whose
+  target the basis does not decide.
 - `prf1-neg-certificate-redundant-after-l0-exhaustion` and
   `-after-l0-header`: the active checker finds the certificate redundant. The
-  new checker admits it, for lack of loop-header facts.
+  new checker poses neither, each writing a step the draft retires. Before
+  the merge of main it admitted both, for lack of loop-header facts.
+- The fifth run's other moved cases are outside the targets:
+  `prf1-neg-redundant-mixed-bound`, which both checkers found redundant
+  before the merge, and `fn8-neg-grow-vector-free-after-push`,
+  `inv1-pos-scaled-operation-and-mode-proof-names`,
+  `mod10-pos-library-module-with-bodies`, `mod6-pos-grow-vector-boundary`,
+  the four `msr4-neg-*shift-quotient*` cases,
+  `op5-pos-redundant-comparison-not-l0` and `prf1-pos-binder-multiplicity`,
+  whose certificates were admitted. Each certificate writes a step the draft
+  retires and is not posed. The certificate check stops on
+  `inv1-neg-false-target-with-range-fact`'s as unsupported, which was
+  admitted.
 - `fn8-neg-guard-through-rebound-parameter` and
   `fn8-neg-value-through-holder-of-rebound-parameter` (t3 target reject
   REL-6): the new checker also decides a condition in `probe`. The draft then
@@ -219,10 +262,13 @@ What the pairs lose, for the families that own these cases:
   question of chapter 13's order, for t3's owner.
 - `share2-pos-binding-named-only-in-use-step` and
   `share2-pos-binding-named-only-in-inactive-range-use`:
-  - The new checker finds the certificate in `certify` redundant.
-  - Deleting it leaves the atomic binding unused, and the active checker then
-    rejects at SHARE-2 (`AtomicBindingUnused`), so these cases have no
-    accepting pair.
+  - The new checker finds the certificate in the first case's `certify`
+    redundant. It found the second's redundant too before the merge of
+    main; the certificate check now stops on it as unsupported, so it is not
+    posed.
+  - Deleting the certificate leaves the atomic binding unused, and the
+    active checker then rejects at SHARE-2 (`AtomicBindingUnused`), so these
+    cases have no accepting pair.
   - t7 replaces both with one-object forms, which keep a binding named only
     in a `use` step. If their certificates are redundant too, they have the
     same conflict between PRF-1 and SHARE-2, for t7's owner.
