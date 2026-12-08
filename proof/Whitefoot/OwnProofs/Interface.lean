@@ -367,7 +367,9 @@ def OwedStepAgrees : Prop :=
 
 /-- Block D (#817): a realized row step that goes on at a node of its
 function keeps the invariant (`RowEventsAgree`, `EdgeKeepsAgreement`,
-`SuspendedFramesAgree`). -/
+`SuspendedFramesAgree`). A self transfer's step, which `RowEventsAgree` leaves
+out, goes on at the body's first node with the state on entry to the body
+(`entryState`), against which it is judged directly. -/
 def GotoStepAgrees : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent) (n : P),

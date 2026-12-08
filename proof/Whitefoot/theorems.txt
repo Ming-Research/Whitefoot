@@ -195,7 +195,7 @@ NoReferenceInValues L4 proved noReferenceInValues
 ReleaseFixedPerEdge L4 open
 ReleaseWalkOrder L4 open
 
-# #821 OwnProofs/Handles.lean
+# #821 corrected the statement; its proofs are the item that continues #821, OwnProofs/Handles.lean
 ReleasedExactlyOnce L4 open
 
 # #814 FramesAgree from the obligations above (framesAgree_of_obligations, OwnProofs/Interface.lean)
