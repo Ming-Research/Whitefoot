@@ -258,9 +258,9 @@ def moduleStaged (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId)
 conditions 1 to 5 in the inventory stage; every failed lookup in the
 resolution stage; every other condition in the semantic stage. -/
 def chapter6Judgments (pr : Modules.Params) (l3 : L3Params) : List Modules.ModuleJudgment :=
-  [{ stage := .inventory, judge := type6Inventory pr l3 },
+  [{ stage := .semantic, judge := type6Inventory pr l3 },
    { stage := .resolution, judge := fun p m => ((moduleStaged pr l3 p m).filter (·.1 == .resolution)).map (·.2) },
-   { stage := .semantic, judge := fun p m => ((moduleStaged pr l3 p m).filter (·.1 == .semantic)).map (·.2) }]
+   { stage := .inventory, judge := fun p m => ((moduleStaged pr l3 p m).filter (·.1 == .semantic)).map (·.2) }]
 
 -- spec MSR-6 f3c77a8d2eaec084
 -- spec CONST-1 afec5bc5d48c3685
