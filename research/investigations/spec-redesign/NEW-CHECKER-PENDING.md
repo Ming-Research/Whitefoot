@@ -3,7 +3,7 @@
 Item 796 put the new checker's answers behind the draft's rules: under
 `RuleSet::Draft` a function whose records the new checker answers takes its
 verdict from them (`compiler/src/semantic/check/draft_acceptance.rs`). The
-ledger entries below, 84 at first and 81 now, then missed their target in the ledger test
+ledger entries below, 84 at first and 79 now, then missed their target in the ledger test
 (`conformance::adapter::ledger::the_ledger_reaches_its_target_under_the_draft_rules`),
 each because the new checker does not derive a fact the active checker gives;
 none because it accepts what its target rejects. The owner chose to merge #796
@@ -45,7 +45,17 @@ The three reach their targets on aa40dddf0 too, the commit before that change
 with only their lines back (fast run 48119944058), so the change of the
 contradiction questions did not bring them; what did was merged between
 50dade8b6 and 226cc71ea, main's invariant walk by a guess, since two of them are
-type invariants' cases.
+type invariants' cases. They were judged a fifth time on commit 0c7c9f03d,
+which is 6b3557697 with the 82 lines back, after a range's `len` stopped
+being renewed by a write through the range [REF-4, OWN-7]: 79 missed again
+with the message the fourth judgment printed (fast run 48140916108), and
+`call3-pos-a-fill-through-an-exclusive-view-keeps-both-lengths` and
+`own6-pos-a-helper-re-lends-its-view-destination` reached their targets, so
+their lines are back in `t1.jsonl` and `t6.jsonl` and their rows are gone
+from here. Neither reaches its target on 9d4e5c46f, the commit before that
+change with only their two lines back (fast run RUN_C), so the change brought
+them: the conversion `cvt.defined::<u64, u8>(seen)` each missed reads a
+range's length after a call writes through the range.
 
 ## What the new checker does not derive
 
@@ -159,18 +169,16 @@ A variant or payload fact of a value joined from branches or taken from a callee
 | `fn9-pos-routed-ok-struct-payload-propagate` | `t3.jsonl` | Run(24) | reject [OP-17] UnprovedObligation: `columns *defined 4_u32` |
 | `op6-pos-checked-integer-evidence` | `t5.jsonl` | Run(0) | reject [REL-6] UndischargedRelation: `the value the branch taken gives <= 7_u8` |
 
-### A conversion's domain (6)
+### A conversion's domain (4)
 
-A conversion's domain [OP-17]: the interval of a count or a shifted value converted to a narrower integer, a float conversion's row, or a conversion between type parameters is not derived.
+A conversion's domain [OP-17]: the interval of a shifted value converted to a narrower integer, a float conversion's row, or a conversion between type parameters is not derived.
 
 | Case | Ledger file | Target | Under the draft's rules now |
 | --- | --- | --- | --- |
-| `call3-pos-a-fill-through-an-exclusive-view-keeps-both-lengths` | `t1.jsonl` | Run(2) | reject [OP-17] UnprovedObligation: `cvt.defined::<u64, u8>(seen)` |
 | `op1-pos-integer-width-sign-run` | `t5.jsonl` | Run(42) | reject [OP-17] UnprovedObligation: `cvt.defined::<i64, u8>(shifted)` |
 | `op6-pos-exact-domain-proofs` | `t5.jsonl` | Run(0) | reject [OP-17] UnprovedObligation: `cvt.defined::<u32, f32>(a value the program computes)` |
 | `op6-pos-generic-conversions` | `t5.jsonl` | Run(0) | reject [OP-17] UnprovedObligation: `cvt.defined::<a numeric type parameter, a numeric type parameter>(a value the program computes)` |
 | `op6-pos-nearest-rounding` | `t5.jsonl` | Run(0) | reject [OP-17] UnprovedObligation: `cvt.defined::<f64, f32>(the result of an operation the program applies)` |
-| `own6-pos-a-helper-re-lends-its-view-destination` | `t6.jsonl` | Run(2) | reject [OP-17] UnprovedObligation: `cvt.defined::<u64, u8>(seen)` |
 
 ### A wrapping, shifting or rotating row's result (5)
 
@@ -225,7 +233,6 @@ Each line as its ledger file held it, by file.
 `t1.jsonl`:
 
 ```jsonl
-{"id": "call3-pos-a-fill-through-an-exclusive-view-keeps-both-lengths", "target": {"exit": 2, "kind": "run"}, "rules": ["REF-4", "SET-1"], "class": "renumbered", "why": "Only the cited rule ids change and the verdict stays (REF-4 -> REF-4)."}
 {"id": "call4-pos-result-field-measure-reaches-the-caller", "target": {"exit": 7, "kind": "run"}, "rules": ["REL-3", "REL-1", "REL-6", "MSR-3"], "class": "renumbered", "why": "Only the cited rule ids change and the verdict stays (CALL-4 -> REL-3; FN-9 -> REL-1, REL-6, REL-3)."}
 {"id": "ent2-pos-borrowed-page-length-after-append", "target": {"kind": "accept"}, "rules": ["STATE-1", "STATE-2", "REF-4", "TYPE-12", "REL-6"], "class": "renumbered", "why": "Only the cited rule ids change and the verdict stays (REF-4 -> REF-4, TYPE-12; FN-8 -> REL-6)."}
 {"id": "ent4-pos-origin-affine-child", "target": {"kind": "accept"}, "rules": ["DER-1", "OP-17", "REL-6"], "class": "renumbered", "why": "Only the cited rule ids change and the verdict stays (FN-8 -> REL-6)."}
@@ -286,7 +293,6 @@ Each line as its ledger file held it, by file.
 
 ```jsonl
 {"id":"x-child-reborrow-run","target":{"exit":0,"kind":"run"},"rules":["REF-1","REF-2","TYPE-7","OWN-7","EFF-2","EFF-5","SET-1","OP-4","OP-9","STOR-3"],"class":"renumbered","why":"The verdict is unchanged and only cited ids change (conclusion section 6: a rejection's cited id changes at dedup, merge or rename). EFF-2 stays: EFF-2 keeps the two-direction exactness of a row and its attribution; STOR-3 stays: STOR-3 keeps the derived release and its edges."}
-{"id":"own6-pos-a-helper-re-lends-its-view-destination","target":{"exit":2,"kind":"run"},"rules":["REF-4","EFF-5","SET-1"],"class":"renumbered","why":"The verdict is unchanged and only cited ids change (conclusion section 6: a rejection's cited id changes at dedup, merge or rename). REF-4 stays: REF-4 keeps the formation obligation and the refusal of a base with no range kind."}
 {"id":"systcp-connection-two-halves","target":{"kind":"accept"},"rules":["EFF-5","OWN-7","PAR-1","PRE-2","HOST-3"],"class":"renumbered","why":"The verdict is unchanged and only cited ids change (conclusion section 6: a rejection's cited id changes at dedup, merge or rename). PRE-2 becomes PRE-2, HOST-3: PRE-2 keeps the host module records; a host function is an ordinary callable boundary under HOST-3."}
 {"id":"ref2-pos-slot-reference-after-user-length-ensures","target":{"kind":"accept"},"rules":["REF-2","OP-10","REL-1","REL-6","CALL-6","EFF-5","OP-17"],"class":"renumbered","why":"The verdict is unchanged and only cited ids change (conclusion section 6: a rejection's cited id changes at dedup, merge or rename). FN-9 becomes REL-1, REL-6: an ensures clause states one relation; a body owes it at its exits and a caller derives it at a call, REL-6's instance."}
 {"id":"ref2-pos-slot-reference-after-result-length-ensures","target":{"kind":"accept"},"rules":["REF-2","OP-10","REL-1","REL-6","CALL-6","OP-17"],"class":"renumbered","why":"The verdict is unchanged and only cited ids change (conclusion section 6: a rejection's cited id changes at dedup, merge or rename). FN-9 becomes REL-1, REL-6: an ensures clause states one relation; a body owes it at its exits and a caller derives it at a call, REL-6's instance."}
