@@ -101,6 +101,17 @@ most zero. -/
 def evalScaled (x : Atom → Int) (d : Int) (p : Affine) : Int :=
   p.coeffs.foldl (fun s t => s + t.2 * x t.1) (p.const * d)
 
+/-- The form the structure's doc comment describes: terms sorted strictly by
+atom, none with a zero coefficient. Every operation above that builds terms
+through `addTerm` gives it, and the theory step hands Fourier-Motzkin
+elimination only such rows. -/
+def Normal (p : Affine) : Prop :=
+  p.coeffs.Pairwise (fun a b => a.1 < b.1) ∧ ∀ t ∈ p.coeffs, t.2 ≠ 0
+
+instance (p : Affine) : Decidable p.Normal := by
+  unfold Normal
+  exact inferInstance
+
 end Affine
 
 /-- A step of a read's path: a field, payload or measure selection, by the
@@ -521,14 +532,23 @@ def Lit.selectsOnly (s : Atom) (n : Nat) : Lit → Bool
       (e.coeffs == [(s, -1)] && 0 ≤ e.const && e.const < n)
   | l => !(l.atoms.contains s)
 
+/-- The range facts of a problem with the goal's clause, if it is one. -/
+def Problem.allSchemas (p : Problem) : List Schema :=
+  p.schemas ++ (match p.goal with
+    | .clause s => [s]
+    | .rel _ => [])
+
 /-- The problem's atoms are all below `next`, so the atoms the derivation
-introduces are fresh; a range fact's placeholders are named by nothing
-outside it; and a join's selector, which is no value but the form of a
-condition over the branches taken (reading (b)), is named only in the
-conditions of facts and of other joins' cases, each time as a selector
-equality that selects one of its join's cases. -/
+introduces are fresh; a range fact's placeholders, the goal clause's
+included, are distinct, since its meaning gives a placeholder the first read
+that has it and its instance the last, and are named by nothing outside it;
+and a join's selector, which is no value but the form of a condition over the
+branches taken (reading (b)), is named only in the conditions of facts and of
+other joins' cases, each time as a selector equality that selects one of its
+join's cases. -/
 def Problem.WellFormed (p : Problem) : Prop :=
   (∀ a ∈ p.atoms, a < p.next) ∧
+  (∀ s ∈ p.allSchemas, (s.vars.map (·.atom) ++ s.reads.map (·.atom)).Nodup) ∧
   (∀ s ∈ p.schemas, ∀ a ∈ s.vars.map (·.atom) ++ s.reads.map (·.atom),
     a ∉ p.facts.foldl (fun acc f => acc ++ f.2.atoms) [] ∧ a ∉ p.reads.foldl (fun acc r => acc ++ r.atoms) []) ∧
   ∀ j ∈ p.joins, j.sel ∉ p.valueAtoms ∧

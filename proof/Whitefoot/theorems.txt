@@ -58,10 +58,23 @@ ConstAdmittedDecides L3 open
 PlacementDecides L3 open
 PlaceFaultReached L3 open
 LayoutDecides L3 open
+
+# #798 DerivationProof/Solve.lean
+DerSolveEqsExact L9 open
+DerSolveExact L9 open
+
+# #799 DerivationProof/FM.lean
+DerFMDecidesRational L9 open
+
+# #801 DerivationProof/Elaborate.lean
+DerElaborationSound L9 open
+
+# #802 DerivationProof/Decide.lean
+DerDecisionSound L9 open
+
+# #797 DerivationProof/Compose.lean
 DerTheorySound L9 open
 DerTheoryChoiceFree L9 open
-DerSolveEqsExact L9 open
-DerFMDecidesRational L9 open
 DerContradictionMonotone L9 open
 DerChoiceFree L9 open
 DerOutcomesHold L9 open
@@ -69,6 +82,7 @@ DerContradictoryStateSound L9 open
 DerCeilingIsProblemSize L9 proved derCeilingIsProblemSize
 DerBasisSound L9 open
 DerBasisWithinDerivation L9 open
+
 PermissionSeparates L12 open
 PermissionKeepsInOrder L12 open
 HostEffectsFollowSharedState L12 open
