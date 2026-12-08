@@ -218,6 +218,18 @@ impl State<'_> {
                 "value {} is defined by an instruction that defines none",
                 value.0
             ))),
+            // The expansion's placeholders, which the lowering rewrites put
+            // in after the analysis phase this state is formed over.
+            IrAnalysisInstruction::ContextStart { .. }
+            | IrAnalysisInstruction::ContextAwait { .. }
+            | IrAnalysisInstruction::ContextJoin { .. }
+            | IrAnalysisInstruction::Atomic(_)
+            | IrAnalysisInstruction::ByteProbe { .. }
+            | IrAnalysisInstruction::LoopSplit { .. }
+            | IrAnalysisInstruction::GuardedCall { .. } => Err(StateFailure(format!(
+                "value {} is defined by an instruction of a later phase",
+                value.0
+            ))),
         }
     }
 
