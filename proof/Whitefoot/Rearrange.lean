@@ -30,26 +30,6 @@ namespace Confluence
 
 variable {M L : Type}
 
-/-- Two paths one after the other are one path. -/
-theorem Path.append {step : M → L → Option M} {m k n : M} {u v : List L} (h₁ : Path step m u k) :
-    Path step k v n → Path step m (u ++ v) n := by
-  induction h₁ with
-  | nil _ => exact id
-  | cons m m' _ a w hs _ ih => exact fun h₂ => Path.cons m m' n a (w ++ v) hs (ih h₂)
-
-/-- A path for the labels of `u` and then `v` passes a state after `u`. -/
-theorem Path.split {step : M → L → Option M} (u : List L) :
-    ∀ {m n : M} {v : List L}, Path step m (u ++ v) n → ∃ k, Path step m u k ∧ Path step k v n := by
-  induction u with
-  | nil => intro m n v h; exact ⟨m, Path.nil m, h⟩
-  | cons a u ih =>
-    intro m n v h
-    have h' : Path step m (a :: (u ++ v)) n := h
-    cases h' with
-    | cons _ m' _ _ _ hs hp =>
-      obtain ⟨k, h₁, h₂⟩ := ih hp
-      exact ⟨k, Path.cons m m' k a u hs h₁, h₂⟩
-
 /-- What rearranging a path needs of its steps. A step from a good state
 gives a good state, and only steps between good states need respect the
 equivalence. Where `indep a b` holds, a step of `a` and then one of `b` from a
@@ -89,7 +69,7 @@ theorem Exchanges.pathEqv (E : Exchanges step eqv good indep) {m n m' : M} {w : 
 theorem Exchanges.swapOne (E : Exchanges step eqv good indep) {m n : M} (pre post : List L)
     (a b : L) (hab : indep a b) (h : Path step m (pre ++ a :: b :: post) n) (hg : good m) :
     ∃ n', Path step m (pre ++ b :: a :: post) n' ∧ eqv n n' := by
-  obtain ⟨k, hpre, hrest⟩ := Path.split pre h
+  obtain ⟨k, hpre, hrest⟩ := Path.split pre m n (a :: b :: post) h
   have hk : good k := E.goodPath hpre hg
   cases hrest with
   | cons _ k₁ _ _ _ hs₁ hrest₁ =>

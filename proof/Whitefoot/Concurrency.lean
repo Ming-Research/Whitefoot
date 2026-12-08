@@ -52,9 +52,11 @@ def Apart {P : Type} (m : Machine P) (x y : StrandId) : Prop :=
   ∃ k k', MemberOf m x k ∧ MemberOf m y k' ∧ k.taken = true ∧ k'.taken = true ∧
     k.origin = k'.origin ∧ k.site = k'.site ∧ k.index ≠ k'.index
 
-/-- Every member strand of a machine has completed. -/
+/-- Every member of a site whose permission was taken has completed: each is
+a strand of the machine, which has completed. -/
 def MembersComplete {P : Type} (m : Machine P) : Prop :=
-  ∀ st ∈ m.strands, st.member = true → st.completed = true
+  ∀ (y : StrandId) (k : MemberKey), (y, k) ∈ m.members → k.taken = true →
+    ∃ st, m.strand? y = some st ∧ st.completed = true
 
 /-- Every member an execution that overlaps nothing reached has returned: no
 frame of any strand executes for one. -/
@@ -117,24 +119,30 @@ def OwnRoot (y : StrandId) : Root → Prop
   | .word (o, _) => y <+: o
   | .constant _ => False
 
+/-- The view of member `y` of key `k` covers access `a`: it is to storage the
+member owns, or is under a place that an access of the member's view stands
+for, or that view access's place is not resolved, and a write or consumption
+is covered by an access that writes. A place a view's place stands for is no
+member's own storage: the judgment compares places in the state before the
+first member [PAR-1], where storage a member begins or creates does not
+exist. -/
+def AccessCovered {P Q : Type} (V : Views Q) (den : Denotes Q) (m : Machine P) (y : StrandId)
+    (k : MemberKey) (a : Access) : Prop :=
+  OwnRoot y a.place.root ∨
+    ∃ u ∈ ((V k.origin k.site).member k.index).accesses,
+      (a.writes = true → u.use.writes = true) ∧
+      (u.place = none ∨ ∃ q x, u.place = some q ∧ den k.origin k.site k.index q x ∧
+        x.covers a.place = true ∧
+        ∀ (y' : StrandId) (k' : MemberKey), (y', k') ∈ m.members → k'.origin = k.origin →
+          k'.site = k.site → ¬ OwnRoot y' x.root)
+
 /-- A view covers the accesses its member made in the execution that reached
 `m` (the effect cover, parts L4 and L6): each access an origin under a
-member made is to storage the member owns, or is under a place that an access
-of the member's view stands for, or its view's place is not resolved, and a
-write or consumption is covered by an access that writes. A place a view's
-place stands for is no member's own storage: the judgment compares places in
-the state before the first member [PAR-1], where storage a member begins or
-creates does not exist. -/
+member made is one the member's view covers (`AccessCovered`). -/
 def CoveredIn {P Q : Type} (V : Views Q) (den : Denotes Q) (m : Machine P) : Prop :=
   ∀ (e : Event) (a : Access) (y : StrandId) (k : MemberKey),
     e ∈ m.trace.toList → e.kind = .access a → (y, k) ∈ m.members → y <+: e.origin →
-    OwnRoot y a.place.root ∨
-      ∃ u ∈ ((V k.origin k.site).member k.index).accesses,
-        (a.writes = true → u.use.writes = true) ∧
-        (u.place = none ∨ ∃ q x, u.place = some q ∧ den k.origin k.site k.index q x ∧
-          x.covers a.place = true ∧
-          ∀ (y' : StrandId) (k' : MemberKey), (y', k') ∈ m.members → k'.origin = k.origin →
-            k'.site = k.site → ¬ OwnRoot y' x.root)
+    AccessCovered V den m y k a
 
 /-- Whether a control is a waiting step: a waiting host call, the beginning
 of an atomic statement, a close, `shared_close` being a waiting call, a
@@ -564,8 +572,9 @@ def LaterMember {P : Type} (m : Machine P) (x : StrandId) (k : MemberKey) : Prop
 which has not completed. -/
 def AfterIncomplete {P : Type} (m : Machine P) (x : StrandId) : Prop :=
   ∃ k, MemberOf m x k ∧ k.taken = true ∧
-    ∃ (y : StrandId) (k' : MemberKey) (st : Strand P), (y, k') ∈ m.members ∧ k'.origin = k.origin ∧ k'.site = k.site ∧
-      k'.index < k.index ∧ m.strand? y = some st ∧ st.completed = false
+    ∃ (y : StrandId) (k' : MemberKey) (st : Strand P), (y, k') ∈ m.members ∧ k'.taken = true ∧
+      k'.origin = k.origin ∧ k'.site = k.site ∧ k'.index < k.index ∧ m.strand? y = some st ∧
+      st.completed = false
 
 -- spec HOST-1 3f317845584bc85e
 -- spec HOST-1 d37c71d1e88fc3e3

@@ -44,6 +44,21 @@ import Whitefoot.CertStatements
 import Whitefoot.Permission
 import Whitefoot.Sharing
 import Whitefoot.Concurrency
+import Whitefoot.ConcurrencyLemmas
+import Whitefoot.ConcurrencyProof.Static
+import Whitefoot.ConcurrencyProof.FrameRows
+import Whitefoot.ConcurrencyProof.FrameObjects
+import Whitefoot.ConcurrencyProof.FrameSites
+import Whitefoot.ConcurrencyProof.Invariants
+import Whitefoot.ConcurrencyProof.Guards
+import Whitefoot.ConcurrencyProof.Holding
+import Whitefoot.ConcurrencyProof.Separation
+import Whitefoot.ConcurrencyProof.RaceFree
+import Whitefoot.ConcurrencyProof.Exchange
+import Whitefoot.ConcurrencyProof.Serial
+import Whitefoot.ConcurrencyProof.Reorder
+import Whitefoot.ConcurrencyProof.Observables
+import Whitefoot.ConcurrencyProof.Theorems
 import Whitefoot.Types
 import Whitefoot.PropertyTable
 import Whitefoot.Summaries
@@ -114,7 +129,9 @@ statements under `DerivationProof/`; part L10 chapter 11's certificates, with
 what the state, the derivation and the types give them collected in
 `CertSetting` and `Scope`; part L11 the invariants a type carries, which fill
 L7's `Carried` and `carries`; part L12 the judgments and statements of
-chapter 12, concurrency and overlap permission; part L13, under `Modules/`,
+chapter 12, concurrency and overlap permission, with the statements its
+proofs share in `ConcurrencyLemmas.lean` and one file for each block of those
+proofs under `ConcurrencyProof/`; part L13, under `Modules/`,
 chapter 5's module graph, packages, module verdicts and composition.
 `Whitefoot/coverage.txt` lists what each part covers, and
 `Whitefoot/theorems.txt` its statements and which are proved.

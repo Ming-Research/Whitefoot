@@ -49,7 +49,7 @@ def afterIncompleteB (m : Machine Pt) (x : StrandId) : Bool :=
   m.members.any fun (y, k) =>
     y.isPrefixOf x && k.taken &&
       m.members.any fun (y', k') =>
-        k'.origin == k.origin && k'.site == k.site && decide (k'.index < k.index) &&
+        k'.taken && k'.origin == k.origin && k'.site == k.site && decide (k'.index < k.index) &&
           (m.strand? y').map (·.completed) == some false
 
 /-- Whether `target` is reached from `l` by at most `fuel` exchanges of
