@@ -9,6 +9,15 @@ question and the rejection criterion are in [README.md](README.md).
 | each target's judgments, and every case where the new checker's redundancy verdict differs from the active checker's | `12ae5cfb8` | fast run 47943727889 |
 | the pairs: each case of the last section carried out as its repairs direct until nothing redundant is left, then judged by both checkers | `efbf9f001` | fast run 47945686925 |
 | the facts that decide each judgment of the last section | `bb18eae09` | fast run 47947473440 |
+| the conditions that move when the contradiction is asked before the edges [OP-5] | `47ffe85b9` | fast run 47978323064 |
+
+The first three runs asked for a condition's edges before asking whether its
+state is contradictory, so a condition with no edge relation in a
+contradictory state was counted not posed. The draft asks for the
+contradiction first [OP-5], and the fourth run, with that order, judged every
+condition of the corpus both ways: 1 of 3382 moved, the condition of `choose`
+in `op5-pos-redundant-uninhabited`, from not posed to admitted. The table
+below counts it as admitted.
 
 The corpus test `the_redundancy_judgments_repeat_over_the_corpus` judged
 every case twice, and the second judgment equalled the first (fast run
@@ -30,7 +39,7 @@ concrete instance of a generic declaration.
 | their 8 replacements (`*-without-certificate` and the two `*-scaled-invariant-*`), target accept | 8 | 0 | 2 | 0 | 8 |
 | T1's five originals of the `*-certificate-deleted` ready lines | 5 | 4 | 14 | 6 | 4 |
 | T2's 42 cases with a condition and 3 with a `use` (43 distinct) | 43 | 0 | 100 | 9 | 43 |
-| t5's `op5` lines | 20 | 5 | 10 | 11 | 14 |
+| t5's `op5` lines | 20 | 5 | 11 | 10 | 14 |
 
 The counts are judgments, not cases. One case can hold several.
 
