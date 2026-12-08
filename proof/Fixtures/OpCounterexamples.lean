@@ -214,10 +214,15 @@ theorem lt_u8_eval :
 
 theorem bool_untyped_without_decl : ¬ HasType emptyInventory Ty.bool (Owned.bool true) := by
   intro h
-  change HasType emptyInventory (.named (.prelude "Bool") [] []) (.agg false 1 .nil) at h
-  cases h with
-  | enum_ _ _ _ _ _ _ _ hf => simp [emptyInventory, Inventory.find?] at hf
-  | handle _ _ hr => exact absurd hr (by decide)
+  generalize ht : Ty.bool = t at h
+  generalize hv : Owned.bool true = v at h
+  cases h <;> first
+    | (simp [Ty.bool, Ty.prelude] at ht; done)
+    | (simp [Owned.bool] at hv; done)
+    | (simp [emptyInventory, Inventory.find?] at *; done)
+    | (subst ht; revert ‹(rowOf _ _).release = _›; decide)
+    | (subst ht
+       simp [rowOf, namedRow, classRow, emptyInventory, Inventory.find?, Rows.struct_] at *)
 
 theorem resultsInResultTypeAsFirstWritten_fails : ¬ ResultsInResultTypeAsFirstWritten := fun h =>
   bool_untyped_without_decl
