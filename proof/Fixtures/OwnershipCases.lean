@@ -18,8 +18,8 @@ puts one conclusion of a statement to the machine.
 `lake exe runs` checks each case's record, its kind and the rule the model
 gives, against its case in the overlay `check-spec-next.py --overlay` writes
 (`Runs.lean`); the `#guard`s here check that the model gives each case the
-verdict its record states, and that the lowered code of each runs as the
-record says.
+verdict its record states, that the header summaries of each case's bodies
+settle, and that the lowered code of each runs as the record says.
 -/
 
 namespace OwnFixture
@@ -1066,6 +1066,24 @@ def disagreeing : List String :=
   (labeled.filter (!·.2.agrees)).map fun (n, c) => s!"{n}: {c.verdict}"
 
 #eval expectNone "cases whose verdict the model does not give as recorded" disagreeing
+
+/-- The functions of a program whose header summaries do not settle within
+`summaryFuel`, read against the cells `tc`: bodies `HeaderSummaryConverges`
+would not hold of. -/
+def unsettledIn (tc : TypeCells T) (L : Lowered) : List Nat :=
+  (List.range L.prog.length).filter fun f =>
+    match L.prog[f]? with
+    | some b => !(analyzeBody tc (L.pr f) b).converged
+    | none => false
+
+/-- The cases, accepted and rejected, with a body whose header summaries do
+not settle; a case's verdict reads its rejections alone. -/
+def unsettled : List String :=
+  labeled.filterMap fun (n, c) =>
+    let fs := unsettledIn cells c.low
+    if fs.isEmpty then none else some s!"{n}: functions {fs}"
+
+#eval expectNone "cases with a body whose header summaries do not settle" unsettled
 
 #eval expectNone "cases whose nodes are not formed" unformed
 

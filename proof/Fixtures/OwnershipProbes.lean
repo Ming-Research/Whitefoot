@@ -49,8 +49,14 @@ def pcells : TypeCells T where
 /-- A rejection, for a failing probe's message. -/
 def showRejection (r : OwnRejection) : String := r.rule ++ " at node " ++ toString r.node ++ ": " ++ r.payload
 
+/-- The header summaries of every body of the program settle. -/
+def expectSettled (name : String) (L : Lowered) : IO Unit :=
+  let fs := unsettledIn pcells L
+  if fs.isEmpty then pure ()
+  else throw (IO.userError s!"probe fails: {name}, the header summaries of functions {fs} do not settle")
+
 /-- The model accepts the program (`want = none`) or gives a rejection of the
-rule `want`. -/
+rule `want`, and the header summaries of its bodies settle. -/
 def expectVerdict (name : String) (L : Lowered) (want : Option String) : IO Unit := do
   let got := checkOwnership pcells L.pr L.prog
   let ok : Bool := match want with
@@ -59,11 +65,14 @@ def expectVerdict (name : String) (L : Lowered) (want : Option String) : IO Unit
   if !ok then
     throw (IO.userError ("probe fails: " ++ name ++ ", want " ++ want.getD "acceptance" ++ ", got " ++
       toString (got.map showRejection)))
+  expectSettled name L
 
-/-- Whether the program's nodes are formed is `want`. -/
-def expectFormed (name : String) (L : Lowered) (want : Bool) : IO Unit :=
-  if programFormed pcells L.pr L.prog == want then pure ()
-  else throw (IO.userError s!"probe fails: {name}, formed {!want}, want {want}")
+/-- Whether the program's nodes are formed is `want`, and the header
+summaries of its bodies settle. -/
+def expectFormed (name : String) (L : Lowered) (want : Bool) : IO Unit := do
+  if programFormed pcells L.pr L.prog != want then
+    throw (IO.userError s!"probe fails: {name}, formed {!want}, want {want}")
+  expectSettled name L
 
 /-! ## A payload selected before, carried around a loop [REF-1, REF-2] -/
 

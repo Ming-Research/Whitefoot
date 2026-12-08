@@ -1190,6 +1190,7 @@ def rejectionsOf (L : Lowered) : List String :=
 
 #guard !validAt afterLoop 0 2 "r" && !validAt afterLoop 0 4 "r"
 #eval expectEq "afterLoop: the model's rejections" (rejectionsOf afterLoop) ["REF-2 at node 4"]
+#guard (unsettledIn cells afterLoop).isEmpty
 
 #guard premisesHold insideLoop
 #eval expectEq "insideLoop: the roots of r at the outer head" (rootsAt insideLoop (0, 2) "r") ["a", "b"]
