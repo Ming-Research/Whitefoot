@@ -27,7 +27,9 @@ open Kernel.Modules
 def ruleOrder : List String :=
   ["GRAM-8", "PROG-1", "PROG-2", "PROG-3", "PROG-4", "PROG-5", "MOD-1", "MOD-2", "MOD-3", "MOD-12",
     "MOD-4", "MOD-5", "MOD-13", "MOD-6", "MOD-14", "MOD-7", "MOD-15", "MOD-8", "MOD-9", "MOD-17",
-    "MOD-10", "MOD-11", "MOD-16"]
+    "MOD-10", "MOD-11", "MOD-16", "TYPE-1", "TYPE-2", "TYPE-3", "TYPE-4", "TYPE-8", "TYPE-12", "TYPE-9",
+    "MSR-1", "TYPE-10", "TYPE-7", "TYPE-5", "SET-1", "TYPE-6", "MSR-6", "CONST-1", "CONST-2", "FN-2", "FN-3", "FN-4",
+    "FN-5", "FN-6", "OP-7"]
 
 def ltNats : List Nat → List Nat → Bool
   | [], [] => false

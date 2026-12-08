@@ -310,7 +310,7 @@ def judgeOp7 (inv : Inventory) (bounds : List Bound) (kind : SpellingKind) (spel
   | .ok _ => .accept
   | .error (at_, f) =>
     let stage := match f with
-      | .noFamily => Stage.resolution
+      | .noFamily => Modules.Stage.resolution
       | _ => .semantic
     let site := match at_ with
       | some i => s!"operand {i}"

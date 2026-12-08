@@ -582,7 +582,7 @@ def IsEqType (inv : Inventory) (ctx : List Bound) (t : Ty) : Prop :=
   ∀ u, OwnedPart inv t u → eqLocal inv ctx u = true
 
 /-- The places of TYPE-9. -/
-inductive Site where
+inductive ValuePlace where
   | binding
   | valueParam
   | result
@@ -606,7 +606,7 @@ inductive Site where
 const item` every place but a const item, `cell content` only the content of
 a cell, `by argument` the places its argument's row admits, judged at each
 instance, and `none` no place. -/
-def PlacementCell.admits : PlacementCell → Site → Bool
+def PlacementCell.admits : PlacementCell → ValuePlace → Bool
   | .any, _ => true
   | .anyButConst, s => s != .constItem
   | .cellContent, s => s == .cellContent
