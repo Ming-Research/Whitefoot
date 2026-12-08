@@ -535,6 +535,33 @@ def formalRegionPosition : Probe :=
       [{ member := "read", fn := here "second_value", site := ⟨f, 434, 454⟩ }] ⟨f, 403, 431⟩),
      .decl (mainView [exitWith "0" ⟨f, 499, 530⟩] ⟨f, 458, 494⟩)])
 
+-- tests/conformance/cases/fn4-neg-waiting-actual-for-plain-formal.wf
+def waitingActual : Probe :=
+  let f := caseFile "fn4-neg-waiting-actual-for-plain-formal"
+  let factory : Param := { name := "factory", kind := "&", ty := [.name (stdP ["io", "HandleFactory"]) 0] }
+  let directory : Param := { name := "directory", ty := [.name (stdP ["fs", "DirectoryRead"]) 0] }
+  let unitResult : Param := { name := "result", ty := tyP "unit" }
+  let row : List STok := [.lit "writes", .binder "factory"]
+  { id := "fn4-neg-waiting-actual-for-plain-formal", kind := .reject, rule := some "FN-4",
+    program := some (bundleProgram f
+      { items := [
+          .decl (ifaceView "Closer"
+            [{ name := "close", sig := { params := [factory, directory], results := [unitResult], row },
+               site := ⟨f, 21, 131⟩ }]
+            ⟨f, 0, 18⟩),
+          .decl (bindingView "Direct" "Closer" [] [{ member := "close", fn := here "close_it", site := ⟨f, 163, 180⟩ }]
+            ⟨f, 135, 160⟩),
+          .decl (fnView "close_it" { params := [factory, directory], results := [unitResult], row, waits := true }
+            [stmt (.call (callW (stdP ["fs", "close_directory"])
+               ⟨f, 307, 376⟩
+               [("factory", rd "factory" ⟨f, 332, 348⟩), ("directory", mv "directory" ⟨f, 361, 375⟩)]))
+               ⟨f, 307, 377⟩,
+             stmt (.ret [.atom (lit "unit" "" ⟨f, 380, 392⟩)]) ⟨f, 380, 392⟩]
+            ⟨f, 184, 302⟩),
+          .decl (mainView [stdExitWith "0" ⟨f, 451, 496⟩]
+            ⟨f, 396, 446⟩ stdMainSig)] }
+      [(ioFile, ioInterface), (fsFile, fsInterface)]) }
+
 /-! ## FN-5 -/
 
 -- tests/conformance/cases/fn5-neg-ambiguous-formal-member.wf
@@ -664,13 +691,13 @@ def chapter6Probes : List Probe :=
    derefNonReference, countedBinderWrite, windowPartWrite, constEvalOverflow, frozenWriteInner,
    setTargetDeclaresNothing, payloadOnArray, argMismatch, constructionStatement, nominalBesidePrelude, implicitRead,
    runReferentValue, pagedRunField, writeThroughReading, constModeWord, constNonInteger, trailingTypeArgument,
-   eqBoundFloat, sourceBound, markerApplied, extraBinding, missingBinding, signatureMismatch, formalRegionPosition,
+   eqBoundFloat, sourceBound, markerApplied, extraBinding, missingBinding, signatureMismatch, formalRegionPosition, waitingActual,
    ambiguousMember, growingFunctionArgument, recursion, eqBound, distinctActualNames, emptyMarker]
 
 /-- A probe's verdict as one line: its rule, site and payload. -/
 def verdictLine (pr : Probe) : String :=
   match pr.program.map runProbe with
-  | some (.reject r) => s!"{pr.id}: {r.rule} at {r.site.start}-{r.site.stop} {r.payload}"
+  | some (.reject r) => s!"{pr.id}: {r.rule} at {r.site.start}-{r.site.stop} {r.payload} {r.repair}"
   | some .accept => s!"{pr.id}: accept"
   | some (.input _) => s!"{pr.id}: input"
   | none => s!"{pr.id}: no program"
@@ -680,6 +707,96 @@ def verdictLine (pr : Probe) : String :=
   unless bad.isEmpty do throw (IO.userError ("disagreeing: " ++ " | ".intercalate bad))
 
 #guard chapter6Probes.all Probe.agrees
+
+/-! ## Whole rejections
+
+For one probe of each rejecting rule, the whole rejection the model gives:
+its rule, its site and its payload. -/
+
+-- tests/conformance/cases/type2-neg-box-constructor-call.wf
+def type2Whole : Rejection :=
+  let f := caseFile "type2-neg-box-constructor-call"
+  { rule := "TYPE-2", site := ⟨f, 526, 550⟩, payload := ["condition 1", "Box"] }
+
+-- tests/conformance/cases/type5-neg-constructor-call-boundary-1.wf
+def type5Whole : Rejection :=
+  let f := caseFile "type5-neg-constructor-call-boundary-1"
+  { rule := "TYPE-5", site := ⟨f, 164, 178⟩,
+    payload := ["condition 6", (Kernel.DeclId.program Kernel.bundleModule "Empty").text, "0 arguments after the name",
+      "1 after `::`"] }
+
+-- tests/conformance/cases/type6-neg-shadow.wf
+def type6Whole : Rejection :=
+  let f := caseFile "type6-neg-shadow"
+  { rule := "TYPE-6", site := ⟨f, 218, 232⟩, payload := ["condition 4", "a"] }
+
+-- tests/conformance/cases/type7-neg-deref-nonref.wf
+def type7Whole : Rejection :=
+  let f := caseFile "type7-neg-deref-nonref"
+  { rule := "TYPE-7", site := ⟨f, 399, 401⟩, payload := ["condition 3", "i32", "no reference"] }
+
+-- tests/conformance/cases/type8-neg-paged-run-field.wf
+def type8Whole : Rejection :=
+  let f := caseFile "type8-neg-paged-run-field"
+  { rule := "TYPE-8", site := ⟨f, 18, 32⟩, payload := ["Run<u64>", "field"] }
+
+-- tests/conformance/cases/win2-neg-window-part-write-target.wf
+def type10Whole : Rejection :=
+  let f := caseFile "win2-neg-window-part-write-target"
+  { rule := "TYPE-10", site := ⟨f, 364, 370⟩, payload := ["next", "a use other than its length or a page subscript"] }
+
+-- tests/conformance/cases/set1-neg-counted-binder-write.wf
+def set1Whole : Rejection :=
+  let f := caseFile "set1-neg-counted-binder-write"
+  { rule := "SET-1", site := ⟨f, 273, 278⟩, payload := ["condition 1", "i"] }
+
+-- tests/conformance/cases/const1-neg-eval-overflow.wf
+def const1Whole : Rejection :=
+  let f := caseFile "const1-neg-eval-overflow"
+  { rule := "CONST-1", site := ⟨f, 557, 601⟩,
+    payload := ["condition 4", "9223372036854775808 * 2", "outside u64"] }
+
+-- tests/conformance/cases/fn2-neg-trailing-type-argument.wf
+def fn2Whole : Rejection :=
+  let f := caseFile "fn2-neg-trailing-type-argument"
+  { rule := "FN-2", site := ⟨f, 253, 286⟩, payload := ["condition 1", "generic"] }
+
+-- tests/conformance/cases/fn3-neg-missing-binding.wf
+def fn3Whole : Rejection :=
+  let f := caseFile "fn3-neg-missing-binding"
+  { rule := "FN-3", site := ⟨f, 182, 204⟩, payload := ["condition 5", "second"] }
+
+-- tests/conformance/cases/fn4-neg-function-signature-mismatch.wf
+def fn4Whole : Rejection :=
+  let f := caseFile "fn4-neg-function-signature-mismatch"
+  { rule := "FN-4", site := ⟨f, 252, 268⟩, payload := ["condition 1", "select", "parameter 0"] }
+
+-- tests/conformance/cases/fn5-neg-ambiguous-formal-member.wf
+def fn5Whole : Rejection :=
+  let f := caseFile "fn5-neg-ambiguous-formal-member"
+  { rule := "FN-5", site := ⟨f, 269, 295⟩, payload := ["condition 2", "Reader", "read"] }
+
+-- tests/conformance/cases/fn6-neg-growing-function-argument.wf
+def fn6Whole : Rejection :=
+  let f := caseFile "fn6-neg-growing-function-argument"
+  let nested := (DeclRef.decl Kernel.bundleModule "nested").text
+  { rule := "FN-6", site := ⟨f, 169, 201⟩, payload := [nested, nested, "fn nested"] }
+
+def wholeRejections : List (Probe × Rejection) :=
+  [(boxConstructorCall, type2Whole), (constructorCallBoundary, type5Whole), (type6Shadow, type6Whole),
+   (derefNonReference, type7Whole), (pagedRunField, type8Whole), (windowPartWrite, type10Whole),
+   (countedBinderWrite, set1Whole), (constEvalOverflow, const1Whole), (trailingTypeArgument, fn2Whole),
+   (missingBinding, fn3Whole), (signatureMismatch, fn4Whole), (ambiguousMember, fn5Whole),
+   (growingFunctionArgument, fn6Whole)]
+
+#eval show IO Unit from do
+  let bad := wholeRejections.filterMap fun (pr, r) =>
+    match pr.program.map runProbe with
+    | some (.reject r') => if r' == r then none else some (verdictLine pr)
+    | _ => some (verdictLine pr)
+  unless bad.isEmpty do throw (IO.userError ("whole rejections differ: " ++ " | ".intercalate bad))
+
+#guard wholeRejections.all fun (pr, r) => pr.program.map runProbe == some (.reject r)
 
 /-! ## Conditions no case rejects for
 

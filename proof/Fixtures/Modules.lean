@@ -108,6 +108,30 @@ def processInterface : RecordView :=
                           results := [{ name := "result", ty := [.name ⟨.here, ["ExitStatus"]⟩ 0] }],
                           row := [.lit "pure"] } }] }
 
+def ioFile : FileId := (stdDir ++ ["io"], "module.wfm")
+def fsFile : FileId := (stdDir ++ ["fs"], "module.wfm")
+
+/-- The part of `std::io`'s interface the cases name. -/
+def ioInterface : RecordView :=
+  { items := [
+      .decl { kind := .struct, name := "HandleFactory", isPublic := true, isOpaque := true, modifier := .nocopy,
+              site := ⟨ioFile, 0, 0⟩ },
+      .decl { kind := .enum, name := "IoError", isPublic := true, site := ⟨ioFile, 0, 0⟩ }] }
+
+/-- The part of `std::fs`'s interface the cases name. -/
+def fsInterface : RecordView :=
+  { items := [
+      .aliasItem { name := "HandleFactory", upper := true, path := ⟨.pkg, ["io", "HandleFactory"]⟩,
+                   site := ⟨fsFile, 0, 0⟩ },
+      .decl { kind := .struct, name := "DirectoryRead", isPublic := true, isOpaque := true, modifier := .nodrop,
+              site := ⟨fsFile, 0, 0⟩ },
+      .decl { kind := .func, name := "close_directory", isPublic := true, doc := true, site := ⟨fsFile, 0, 0⟩,
+              header := { params := [{ name := "factory", kind := "&", ty := [.name ⟨.here, ["HandleFactory"]⟩ 0] },
+                                     { name := "directory", ty := [.name ⟨.here, ["DirectoryRead"]⟩ 0] }],
+                          results := [{ name := "result", ty := [.name ⟨.here, ["Result"]⟩ 2, .prim "unit",
+                                                                 .name ⟨.pkg, ["io", "IoError"]⟩ 0] }],
+                          row := [.lit "writes", .binder "factory"], waits := true } }] }
+
 /-- The build supplies the definitions of the standard library's host
 functions. -/
 def fixtureSupplied (r : DeclRef) : Bool :=
@@ -326,10 +350,11 @@ def moduleProgram (dirs : List DirId) (files : List FileId) (g : GraphRecord)
     graphs := [([], g), (stdDir, stdGraph)], records := records ++ [(processFile, processInterface)],
     main := .graph [] }
 
-/-- A case's source bundle, the standard library fixture beside it. -/
-def bundleProgram (file : FileId) (record : RecordView) : Program :=
+/-- A case's source bundle, the standard library fixture beside it, with the
+interfaces `std` of the other standard library modules it names. -/
+def bundleProgram (file : FileId) (record : RecordView) (std : List (FileId × RecordView) := []) : Program :=
   { host := stdHost, stdRoot := stdDir, graphs := [(stdDir, stdGraph)],
-    records := [(file, record), (processFile, processInterface)], main := .bundle [file] }
+    records := [(file, record), (processFile, processInterface)] ++ std, main := .bundle [file] }
 
 def rootMod : ModId := ⟨[], []⟩
 def dataMod : ModId := ⟨[], ["data"]⟩

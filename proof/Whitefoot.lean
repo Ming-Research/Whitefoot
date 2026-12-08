@@ -45,6 +45,7 @@ import Whitefoot.Declarations
 import Whitefoot.Typing
 import Whitefoot.Generics
 import Whitefoot.Chapter6
+import Whitefoot.Chapter6Statements
 
 /-!
 The model of the redesigned specification in `spec/next/`, one part per

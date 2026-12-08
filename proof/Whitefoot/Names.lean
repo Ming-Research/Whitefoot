@@ -771,6 +771,18 @@ def moduleCandidates (sc : Scope) (dom : NameDomain) (name : String) : List Foun
   (ts ++ extras).foldl (fun (acc : List Found) (x : Found) => if acc.any (·.key == x.key) then acc else acc ++ [x])
     []
 
+/-- The candidates of a use of a name written alone: the locals of its
+spelling in its domain visible at its point, and the module's, the
+compilation root's and the prelude's declarations of that spelling in that
+domain, each of a class the use admits. -/
+def Scope.candidates (sc : Scope) (u : NameUse) : List Found :=
+  match u.path.single? with
+  | none => []
+  | some name =>
+    let visible := sc.locals.filter fun l =>
+      l.name == name && l.cls.domain == u.domain && l.region.covers sc.d.stmts u.point
+    (visible.map Found.local ++ moduleCandidates sc u.domain name).filter (u.admits.contains ·.cls)
+
 -- spec TYPE-6 5e29061b1586fb44
 -- spec TYPE-6 15d0e04d52391c1f
 -- spec TYPE-6 c0351a0e97dd8dcc
@@ -804,7 +816,7 @@ def lookup (sc : Scope) (u : NameUse) : Except Miss Found :=
         if mine.isEmpty then .error (.absent []) else .error (.notEnclosing (mine.map (·.name)))
     else
       let cands := (visible.map Found.local ++ moduleCandidates sc u.domain name)
-      match cands.filter (u.admits.contains ·.cls) with
+      match sc.candidates u with
       | [x] => .ok x
       | _ =>
         let hidden := mine.filter fun l => u.admits.contains l.cls && !l.region.covers sc.d.stmts u.point

@@ -944,11 +944,35 @@ def destrTy (cx : TCtx) (i : Nat) (site : Site) (q : Modules.Path) (bare : List 
     | none => pure []
   | .ok _ => pure []
 
--- spec TYPE-5 60482e857a13aa07
--- spec TYPE-5 e4b2cbb5e82c8450
+/-- A step of an assignment's evaluation [SET-1]: its right side; the target's
+base or the `k`-th step of its target, from its base outward, a subscript's
+or a range step's base before its offset atoms; and the store. -/
+inductive AssignStep where
+  | rhs
+  | base
+  | offset (k : Nat)
+  | referent (k : Nat)
+  | store
+  deriving DecidableEq, Repr
+
 -- spec SET-1 b55346bba20a5f5d
 -- spec SET-1 466af58b8031b2ad
 -- spec SET-1 2b8f3f9199495f19
+/-- An assignment's evaluation at run time, in order: its right side once,
+then each target component once from its base outward, a field step
+evaluating nothing, then the one store, which writes the value once into the
+target. The checked program keeps exactly these steps. -/
+def assignSteps (target : PlaceW) : List AssignStep :=
+  [.rhs, .base] ++
+    (indexed target.steps).flatMap (fun (k, st) =>
+      match st with
+      | .index _ | .range _ _ => [AssignStep.offset k]
+      | .referent => [AssignStep.referent k]
+      | _ => []) ++
+    [.store]
+
+-- spec TYPE-5 60482e857a13aa07
+-- spec TYPE-5 e4b2cbb5e82c8450
 /-- A body's typing, statement by statement in written order: each binder
 takes its initializer's mode and type and nothing later, a forwarding
 initializer the owned success payload, a value initializer what its
