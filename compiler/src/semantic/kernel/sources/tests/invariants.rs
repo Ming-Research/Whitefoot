@@ -657,8 +657,9 @@ fn a_local_invariant_is_a_fact_only_once_derived() {
 }
 
 /// [PRF-1] a local invariant with a written certificate that is not
-/// derived without it is listed, the certificate's check being item
-/// #473's; derived without it, it is answered and a fact.
+/// derived without it is listed, the walk's derivation reaching the
+/// certificate block's check only once item #796 answers it by the one
+/// derivation; derived without it, it is answered and a fact.
 #[test]
 fn a_certificate_not_needed_is_answered_and_one_needed_is_listed() {
     for (outcome, derived) in [(Outcome::Proved, true), (Outcome::Open { undecided: Vec::new() }, false)] {

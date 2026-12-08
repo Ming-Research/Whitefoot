@@ -1,7 +1,9 @@
 //! [REL-3, PRF-1] a local invariant: owed at its point, its instance over
 //! the current values derived in the entering state, and a fact from the
 //! next point on once derived. One with a written certificate that is not
-//! derived without it stops, the certificate's check being item #473's.
+//! derived without it stops: the certificate block judges its steps over
+//! the one derivation (`certificate::judge`), which the walk's derivation
+//! reaches once #796 answers it by that derivation.
 
 use super::super::derive::Outcome;
 use super::super::relation::Formed as FormedRelation;

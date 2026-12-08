@@ -146,7 +146,9 @@ pub(crate) enum Unsupported {
     /// formal's, which the contract table does not hold.
     FormalContract,
     /// A local invariant not derived without its written certificate,
-    /// which item #473 checks [PRF-1].
+    /// whose steps the certificate block judges over the one derivation,
+    /// which the walk's derivation reaches once item #796 answers it by
+    /// that derivation [PRF-1].
     Certificate,
     /// A type invariant owed at an edge that leaves an atomic block, which
     /// item #477 models [SHARE-2].
