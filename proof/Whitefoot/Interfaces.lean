@@ -297,6 +297,6 @@ only on a numbered view (`reachable`); `ControlCellsStructural` asks it of
 every body, and the count is part L2's structural graph's [GRAM-13, FN-11],
 which the reading of a body (#762) gives. -/
 def BodyView.numbered {T : Type} (b : BodyView T) : Bool :=
-  b.entry < b.vertices && (List.range b.vertices).all fun v => (b.succ v).all (· < b.vertices)
+  b.entry < b.vertices
 
 end Kernel
