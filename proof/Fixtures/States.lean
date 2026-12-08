@@ -17,7 +17,8 @@ The probes are the fragments F2, F3 and F4 of
 `research/investigations/spec-redesign/SKELETON.md`, the exchange of
 `CHAPTER-11.md` (#309), #216's write under another outer subscript,
 STATE-6's path that no relation names, SKELETON.md's S2, a write through a
-joined reference, a call's writes through a reference parameter
+joined reference, a join's input check and a state form whose margin is 0
+(STATE-4), a call's writes through a reference parameter
 (CALL-6), an exit's view of its result and a parameter the body set (REL-3),
 and a routed postcondition's state at an exit (REL-6, CALL-6).
 The setting is `Relations.lean`'s, with the fields chapter 11 reads
@@ -406,7 +407,7 @@ def onE : St :=
 def offE : St :=
   built.applyAll [.branch "lt" false "not e", .form "rt" "t" [] (T.ref T.pair) none, .declare "r" "r" "rt" "r2"]
 
-def joined : St := join stSetting derives "J" built [onE, offE]
+def joined : St := join stSetting "J" built [onE, offE]
 
 def written : St :=
   joined.applyAll [.read "vr" "r" [], .read "vy" "y" [], .through "vr" [.field "lo"] (.value "vy") "W",
@@ -433,6 +434,57 @@ def wrong : St := written.setRoot "s" "s0"
 #guard contentFails wrong aE vE && !factFails wrong aE vE
 
 end S2
+
+/-! ## J1: a join's input check and a state form whose margin is 0
+
+`x` enters with `5 < x` and `x < 11`; on the edge where `y < 6` the body
+sets `x` to `y`, on the other it leaves `x`, and a third input, on the edge
+where `x < 3`, is contradictory with the entry's facts, so the basis leaves
+it out (STATE-4). `x` moves by at most 0 on both remaining inputs, so the
+state form `x <= 10` is not bounded: the join records it at its constant
+plus its margin of 0 and carries it, and a later join reads the carried form
+as a state form and the join's bound as none. The arrival that leaves `x` at
+10 is covered, and a bound of 9 there is not. -/
+
+namespace J1
+
+def atFork : St :=
+  (stateAtEntry stSetting (sig [("x", u64, false), ("y", u64, false)])).applyAll
+    [.read "vx" "x" [], .lit "five" (u 5) u64, .row "gt" "<" ["five", "vx"] T.bool, .branch "gt" true "g",
+     .lit "eleven" (u 11) u64, .row "lt" "<" ["vx", "eleven"] T.bool, .branch "lt" true "l",
+     .read "vy" "y" [], .lit "six" (u 6) u64, .row "c" "<" ["vy", "six"] T.bool]
+
+def onEdge : St := atFork.applyAll [.branch "c" true "e", .write "x" [] (.value "vy") "x1"]
+
+def offEdge : St := atFork.applyAll [.branch "c" false "not e"]
+
+def ruledOut : St :=
+  atFork.applyAll [.lit "three" (u 3) u64, .row "small" "<" ["vx", "three"] T.bool, .branch "small" true "n"]
+
+def joined : St := join stSetting "J" atFork [onEdge, offEdge, ruledOut]
+
+/-- `x`'s value after the join as a later join bounds it, its `x0`. -/
+def nextPlaces : List Bounded := [{ x0 := some "J x value", v := "K x value", ends := [] }]
+
+def aOn : ArrivalAt stSetting := arrive [("x", o 3), ("y", o 3)] [("J", 0)]
+def vOn : SValuation := witness aOn [("entry x", u 8), ("entry y", u 3)]
+
+def aOff : ArrivalAt stSetting := arrive [("x", o 10), ("y", o 9)] [("J", 1)]
+def vOff : SValuation := witness aOff [("entry x", u 10), ("entry y", u 9)]
+
+/-- A join that records `x <= 9`. -/
+def wrong : St := joined.addFact "tight" [] (.rel (.cmp .le (n "J x value") (lit 9))) .join
+
+#guard joined.joins.any fun (c, j, ins) => c.isEmpty && j == "J" && ins == [0, 1]
+#guard derives joined (.holds .localInvariant 0 (.rel (.cmp .le (n "x") (lit 10))) none)
+#guard joined.carried.length == 1
+#guard (stateForms stSetting joined nextPlaces).any fun f => f.const == 10 && f.sources.length == 1
+#guard (stateForms stSetting joined nextPlaces).all fun f => f.const != 10 || f.sources.length == 1
+#guard covered joined aOn vOn
+#guard covered joined aOff vOff
+#guard factFails wrong aOff vOff
+
+end J1
 
 /-! ## CALL-6: a call's writes and its postcondition over a written referent
 
