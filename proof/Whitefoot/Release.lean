@@ -44,19 +44,6 @@ def edgeReleases (b : Body Ty) (st : AState Ty) (scopes : List (List String)) : 
       | some (t, .own) => if st.live.contains x then some (x, t) else none
       | _ => none
 
-mutual
-/-- The number of nodes of a value's tree. -/
-def Owned.size : Owned → Nat
-  | .agg _ _ ps => Parts.size ps + 1
-  | _ => 1
-
-/-- The number of nodes of the trees parts hold. -/
-def Parts.size : Parts → Nat
-  | .nil => 0
-  | .vacant r => Parts.size r + 1
-  | .full v r => Owned.size v + Parts.size r + 1
-end
-
 /-- The handles of parts in order, each walked at its type. -/
 def walkParts (walk : Ty → Owned → List ObjId) (tys : List Ty) (ps : Parts) : List ObjId :=
   (List.range tys.length).flatMap fun i =>

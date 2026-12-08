@@ -293,7 +293,9 @@ piece's statement only as a premise, written as an implication
 for another to merge. A statement whose proof takes a premise stays `open` in
 `Whitefoot/theorems.txt` until item 797 composes the implications, so its row
 sits in item 797's group there; each group of rows is under a comment line
-naming its item and file, and only that item edits it.
+naming its item and file, and only that item edits it. A piece that starts
+after the pieces it reads have merged, as item 841 does, reads their lemmas
+directly and proves its statements with no premise.
 
 ```mermaid
 graph LR
@@ -323,7 +325,7 @@ graph LR
 | 802 | `Decide.lean` | `DerDecisionSound`; `DerBasisWithinDerivation` as an implication | `DerTheorySound` (in `DerDecisionSound` itself), `DerContradictionMonotone` | the exclusion's gaps cover every value outside its set, sorted or not, by the first member above it |
 | 803 | `DerivationStatements.lean` and the fixtures | no statement: it found five problems whose outcome the order changed, amended DER-1 step 4 and fixed the model ("Fixes to the shared statements"), and wrote the three joints of the theory step over sets with their checks | | [DER-1-ORDER.md](DER-1-ORDER.md) |
 | 840 | `Choice.lean` | `DerChoiceFree` as an implication | `DerTheoryChoiceFree`, `DerContradictionMonotone`, `DerTheorySetMonotone`, `DerSolvedSetMonotone`, `DerInertLiterals`, and what it proves of `Lit.clos`; it may use `Decide.lean`'s lemmas, which are on main | DER-1-ORDER.md, "What a proof of `DerChoiceFree` needs under mode 6": the near atoms are the branch's literals' and a set fixed for the problem, settling reaches one fixed point, and an open leaf of one order is walked to an open leaf of the other |
-| 841 | `Setwise.lean` | `DerTheorySetMonotone`, `DerSolvedSetMonotone`, `DerInertLiterals` | none: `DerFMDecidesRational` is proved on main | from item 798's comparison of two runs of `solveWork` and item 800's `row_transfer` in `Theory.lean`, on main, which it reads as lemmas, so it starts once item 798 merges: solving reaches the greatest set of solutions closed under its links, and the tightened rows of two parameterizations of one set of solutions have the same rational solutions |
+| 841 | `Setwise.lean` | `DerTheorySetMonotone`, `DerSolvedSetMonotone`, `DerInertLiterals` | none: items 798, 799 and 800 are proved on main, and it reads their lemmas | `Solve.lean`'s `solve_mono_sub` and `Theory.lean`'s `tests_lift` take any list that holds the smaller's literals, in any order; for literals the solutions already decide, `run_complete` over the valuations the smaller solution gives shows the larger gives them all, and `inert_tests` drops the decided literals from each test |
 | 797 | `Compose.lean`, which it creates | `DerOutcomesHold`, `DerContradictoryStateSound`, `DerBasisSound`; every implication above composed; every L9 row `proved` | every statement above | `derive`'s outcome from `DerElaborationSound`, `DerDecisionSound` and `DerTheorySound` |
 
 The three joints:

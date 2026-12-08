@@ -287,6 +287,23 @@ impl<'f> State<'f> {
         }
     }
 
+    /// The name of the variant `tag` selects of a value of `ty`, and whether
+    /// it has no fields: `True` and `False` for `Bool`, an enum's declared
+    /// variant; none for any other type.
+    pub(crate) fn variant(&self, ty: CheckedType, tag: u32) -> Option<(String, bool)> {
+        match ty {
+            CheckedType::Bool => Some(((if tag == 1 { "True" } else { "False" }).to_owned(), true)),
+            CheckedType::Nominal(nominal) => match &self.types.nominals.get(nominal.0 as usize)?.kind {
+                CheckedNominalKind::Enum { variants } => variants
+                    .iter()
+                    .find(|variant| variant.tag == tag)
+                    .map(|variant| (variant.name.clone(), variant.fields.is_empty())),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
     /// The value of `row` applied to `operands` [OP-17]: a row applied to
     /// equal operands gives one value [EXEC-1], so it is the value of the
     /// program's own application of the row to those operands, wherever the
