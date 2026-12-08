@@ -11,7 +11,12 @@
 # to the stage times in CI logs; the gate.yml rows were last recomputed on
 # 2026-11-25 over the newest 50 runs of each stage and class (a class that
 # follows the rule had 20 to 50 of them; research/investigations/test-economy/
-# time-budgets.md, "The margin of the budget rule"). The rows of the other
+# time-budgets.md, "The margin of the budget rule"), except the Linux cells of
+# compiler/test-build-unit, compiler/test-unit-shard and check/unit-shard,
+# recomputed on 2026-12-07 over the runs of gate.yml from 2026-11-26 (same
+# file, "Unit part budgets recomputed on 2026-12-07"; the epyc-9v45 cells of
+# those three rows follow the rule on 19 runs, one short of the 20 it asks for,
+# by the owner's ruling of that day). The rows of the other
 # workflows (io-hosts, proof, sanitizers, map-sanitizers) were not recomputed:
 # the newest runs collected of them on 2026-11-26 give no class 20 samples of a
 # stage, and the logs of all but sanitizers name no CPU model, so a run cannot be
@@ -94,7 +99,7 @@ compiler/lint                   80         85         75         80          85 
 
 # gate.yml, unit group: the library in test mode, then its cases
 check/unit                      440        475        295        435         475         425    -
-compiler/test-build-unit        230        240        170        250         250         300    -
+compiler/test-build-unit        295        305        195        305         220         300    -
 compiler/test-unit              220        235        140        205         235         175    -
 
 # gate.yml, corpus group: the ordinary library, the CLI and corpus harnesses,
@@ -105,11 +110,13 @@ compiler/test-corpus            315        360        215        305         360
 
 # gate.yml, Linux parts of the unit and corpus groups (shard-tests.pl): each
 # part builds for itself and runs a share of the group's tests, so a part
-# cannot take longer than the whole group, and each CPU column starts at the
+# cannot take longer than the whole group, and each CPU column started at the
 # whole group's row above. Once a class has 20 runs of a part, the rule above
-# recomputes its row. macOS runs each group whole, under the rows above.
-check/unit-shard                440        475        295        435         475         -      -
-compiler/test-unit-shard        220        235        140        205         235         -      -
+# recomputes its row: the unit part's rows were recomputed on 2026-12-07 (below)
+# and differ from the whole group's. macOS runs each group whole, under the
+# rows above.
+check/unit-shard                470        565        435        565         385         -      -
+compiler/test-unit-shard        245        265        235        285         200         -      -
 check/corpus-walk               460        515        315        480         515         -      -
 compiler/test-corpus-walk       315        360        215        305         360         -      -
 check/corpus-receipts           460        515        315        480         515         -      -
@@ -186,12 +193,15 @@ compiler/build                  130        130        100        130         130
 # conformance rows are provisional until 20 runs are recorded: 1.5 times the
 # longest run of the stage's content when they were set, rounded up to 5 s,
 # under the 10 s floor (coverage 2.7 s, build 55.5 s, conformance run 5.2 s).
-# The theorems and runs rows are new: each was set once by the rule above from
+# The build row is the owner's raise of 2026-12-07 to 115 s: with the draft
+# model's part L9 the build took 96.5 s on one hosted runner, while the same
+# content took 55.1 s and 88.6 s on two others; it stays provisional until 20
+# runs are recorded. The theorems and runs rows are new: each was set once by the rule above from
 # the runs of item 489's temporary workflow, whose logs name no CPU model, so
 # every Linux class has that value: of its four runs, theorems took 0.7 s at
 # the slowest, and runs 15.7 s at the slowest and 10.5 s at the median.
 proof-coverage                  10         10         10         10          10          -      -
-proof-build                     95         95         95         95          95          -      -
+proof-build                     115        115        115        115         115         -      -
 proof-theorems                  10         10         10         10          10          -      -
 proof-conformance               10         10         10         10          10          -      -
 proof-runs                      25         25         25         25          25          -      -
