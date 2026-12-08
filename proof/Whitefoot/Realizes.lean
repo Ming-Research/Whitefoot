@@ -534,33 +534,11 @@ def Body.edgesFormed (b : Body Ty) : Bool :=
          | none => true)
     | none => true
 
-/-- Whether a written place is one a body's source can name: rooted at a
-binding the body declares or a constant it names, with a referent step only
-first and only below a reference variable, and steps below a binding's own
-storage only where the binding is own-mode. A reference variable with no step
-is formed, so that REF-1's rejection of a reference to it stays a case. A
-place rooted at an object's state, or at a binding the body does not declare
-such as a temporary a step fills, is no source place: no judgment of the
-analysis ends a reference to it. -/
-def Body.placeFormed (b : Body Ty) (p : RPlace Ty) : Bool :=
-  match p.root, p.steps with
-  | .binding x, [] => (b.decl? x).isSome
-  | .binding x, .deref :: rest => b.isRef x && !rest.contains .deref
-  | .binding x, steps => b.isOwn x && !steps.contains .deref
-  | .constant c, steps => b.consts.any (·.1 == c) && !steps.contains .deref
-  | _, _ => false
-
-/-- Whether every place the analysis lists for every event of a body
-(`Ev.places`) is formed (`Body.placeFormed`). -/
-def Body.placesFormed (b : Body Ty) : Bool :=
-  b.nodes.all fun node => node.evs.all fun e => e.places.all b.placeFormed
-
 /-- Whether a program has the form part L2's construct table gives it: every
-reached node is formed (`programNodesFormed`), every edge of every body is the
-structural graph's (`Body.edgesFormed`), and every place every event writes is
-a source place (`Body.placesFormed`). -/
+reached node is formed (`programNodesFormed`), and every edge of every body is
+the structural graph's (`Body.edgesFormed`). -/
 def programFormed (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : Program Ty) : Bool :=
-  programNodesFormed tc pr prog && prog.all (·.edgesFormed) && prog.all (·.placesFormed)
+  programNodesFormed tc pr prog && prog.all (·.edgesFormed)
 
 /-- The entries of callee `cb`'s effect row at a call whose arguments `args`
 are its parameters from `off` on: each with its argument's position, its
@@ -1107,9 +1085,9 @@ def CreationsWalkTheirType {C P : Type} [Code C P] (c : C) (env : Env) (tc : Typ
       nodeOf f.point = some (fn, j) ∧ prog[fn]? = some b ∧ b.nodes[j]? = some node ∧
       node.evs.getLast? = some (.share x src t) ∧ w = releaseWalk tc t
 
-/-- Code `c` realizes the accepted program `prog`, whose nodes are formed,
-whose edges are the structural graph's and whose events write only source
-places (`programFormed`), whose calls keep a consumed argument apart from the others
+/-- Code `c` realizes the accepted program `prog`, whose nodes are formed
+and whose edges are the structural graph's (`programFormed`), whose calls keep
+a consumed argument apart from the others
 (`programArgsApart`), are typed as their callees' signatures say
 (`callsTyped`), pass a self transfer only its reference parameters' places
 (`tailArgsFromParams`), stay within their effect rows (`rowsCover`), record
