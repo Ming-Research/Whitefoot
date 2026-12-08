@@ -59,15 +59,13 @@ theorem holder_of_frameAgrees {tc : TypeCells Ty} {val : Valuation} {store : Sto
   have hx := hag.2 h hm
   rw [hv] at hx
   simp only [Option.isSome_none, Bool.false_or] at hx
-  revert hx
   cases hr : store.root? (.binding act h.name) with
-  | none => simp
+  | none => simp [hr] at hx
   | some held =>
     cases ht : held.targets with
-    | none => simp
+    | none => simp [hr, ht] at hx
     | some ts =>
-      intro hx
-      simp only [Bool.and_eq_true] at hx
+      simp only [hr, ht, Bool.and_eq_true] at hx
       exact ⟨held, ts, rfl, ht, hx.1.1.1, hx.1.1.2, hx.1.2, hx.2⟩
 
 /-- A reference variable the static judgment holds valid on entry to a node
@@ -107,26 +105,24 @@ theorem locHolds_concretizesB {tc : TypeCells Ty} {val : Valuation} {store : Sto
   intro q hq
   cases l with
   | path p =>
-    unfold locHolds at h
-    unfold concretizesB
+    simp only [locHolds] at h
+    simp only [concretizesB]
     cases hc : concretize tc val store act p with
-    | none => rw [hc] at h; simp at h
+    | none => simp [hc] at h
     | some sel =>
-      rw [hc] at h
       cases sel with
       | one q' =>
-        simp only [Bool.and_eq_true, beq_iff_eq] at h
+        simp only [hc, Bool.and_eq_true, beq_iff_eq] at h
         rw [h.1] at hq
         simp only [List.mem_singleton] at hq
         subst hq
         simp [Sel.places]
       | elems b es =>
-        simp only [Bool.and_eq_true, beq_iff_eq] at h
+        simp only [hc, Bool.and_eq_true, beq_iff_eq] at h
         rw [h.1] at hq
         simp [Sel.places, hq]
   | cover a t s =>
-    unfold locHolds at h
-    simp only [Bool.and_eq_true, List.all_eq_true] at h
+    simp only [locHolds, Bool.and_eq_true, List.all_eq_true] at h
     exact h.1 q hq
 
 /-! ## The statements -/
