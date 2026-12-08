@@ -414,7 +414,9 @@ first reference valid by the analysis and not by the trace is `r` there.
 | `exchangeTransfer`: `step(more, src, dst)` transfers to `step(false, &dst^, &src^)` | `FramesAgree`, by `argsHeld`: `main`'s frame did not hold what it passed after the transfer | the clause asked for parameter `k`'s reference under argument `k` | the reference is under some reference argument of the call |
 | `paramUnderParam`, after the row's correction | `StaticValidityIsRefValid` and `FramesAgree`: after the assignment the analysis held `r` valid, which the trace had ended | `mayProperPrefix` compared the depths of `p^` and `r^` below their own roots, which say nothing of where a caller's two targets lie | below two different roots one of which is a reference parameter, a write may be a proper prefix of every place it is not judged disjoint from (`depthsUnknown`) [REF-2]; `ContentWriteKeepsValidity` takes one root |
 
-Checks of the new clause and premises, not instances: `swappedEntry`
+Checks of the new clauses and premises, not instances: `crossedEntry`
+(`delegatePair`'s call binding `f`'s `$in r` to `x` beside `r` bound to `y`,
+whose step is the first not realized, `callArgsMatch`), `swappedEntry`
 (`exchangeTransfer`'s transfer writing `dst`'s reference into `$in src`, whose
 step is the first not realized, `entryHeld`), `writeThroughCall`
 (`!refArgsApart`, and `f`'s frame does not agree from its entry on; with

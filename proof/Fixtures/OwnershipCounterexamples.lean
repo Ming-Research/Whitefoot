@@ -24,8 +24,8 @@ first written. Other sections check clauses and premises that no statement
 as first written needed, but the frame invariant does: the clauses on call
 arguments and on what a reference parameter selects, the clause on argument
 temporaries (`misfitTailArg`), the premise on what a self transfer passes
-(`ownArgThroughTail`), the clause on the entry targets a self transfer passes
-(`swappedEntry`), and the premises on effect rows (`writeThroughCall`,
+(`ownArgThroughTail`), the clauses on the entry targets a call binds and a
+self transfer passes (`crossedEntry`, `swappedEntry`), and the premises on effect rows (`writeThroughCall`,
 `unlistedWrites`, `passedOnRead`, `paramUnderParamRead`).
 
 The valuation of a run is the one `checkRun` keeps: a captured symbol's value
@@ -809,6 +809,23 @@ does not, so its step is the first not to realize its node. -/
 #guard entryHeldAt swappedEntry (1, 4) == some false
 #eval expectEq "swappedEntry's first unrealized step" (firstUnrealized swappedEntry)
   (some "function 1 node 4: what it leaves")
+
+/-- `delegatePair` with `main`'s call binding the entry target of `f`'s `r`
+to `x`, which its argument `&y` does not select, while `r` is bound to `y`. -/
+def crossedEntry : Lowered :=
+  { delegatePair.low with
+    patch := [((0, 2), patchRow (fun _ v => v) (fun ctl =>
+      match ctl with
+      | .call e args d r =>
+        .call e (args.map fun (n, h) => if n == entryName "r" then (n, .ref (Place.binding ([], 0) "x")) else (n, h)) d r
+      | c => c))] }
+
+/- A check of the clause on a call: the call binds each reference parameter's
+entry target with the parameter's argument (`callArgsMatch`), and
+`crossedEntry`'s call step, whose accesses and control names are its node's,
+is the first not to realize its node. -/
+#eval expectEq "crossedEntry's first unrealized step" (firstUnrealized crossedEntry)
+  (some "function 0 node 2: what it leaves")
 
 /-! ## A reference parameter under another, unreached
 
