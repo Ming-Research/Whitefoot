@@ -125,6 +125,22 @@ L4 statement that OWN-7's judgment stays sound over the stores of a call,
 and the induction over the call's span, are asked of an item of their own,
 as the forwarded failure is of #882.
 
+No execution statement of this part yet speaks of a program in which an
+overlapped run's member completes. A member's activation ends only by a
+return, whether the run is overlapped or executed in order, and
+`RealizesCalls` admits a return only at a return node, at the return sink
+and in the forwarding construct's failure continuation; the body's view
+marks no node where a member ends. So `CallStepsProgress`,
+`CompletesByReturn`, `WaitingOnlyUnderWaiting`, `CallRowComposes`,
+`ArgumentsDoNotInterfere`, `RowApartSound` and `PureLicenceSound` say
+nothing of such a program, and `RowApartSound`'s member step speaks only of
+members that have not returned. Where a member ends is read off the
+construct table's rows for runs and counted loops [WAIT-2, GRAM-13], which
+no part realizes on the machine yet, so writing it here would fix #762's
+reading of those rows ahead of it. An observation asks #762 and part L12 to
+mark that node in the view, admit a member's return there and nowhere else,
+and prove that the overlapped-run fixture's code realizes the program.
+
 `PureLicenceSound` (EFF-3) takes three further premises that no rule of the
 draft gives. Each is named once and its doc comment says so:
 

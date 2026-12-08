@@ -343,7 +343,20 @@ constructs over chapter 7's view of a body (its `Program`, by function index
 and `nodeOf`); neither relation can be a conjunct of the other until both
 views are read from one resolved program, with the map between their nodes,
 which the model's reading of a body off part L2's derivation tree gives
-(#762). The places and the valuation are part L4's already. -/
+(#762). The places and the valuation are part L4's already.
+
+It does not yet admit the end of an overlapped run's member [WAIT-2]. A
+member's activation ends only by a return (`Control.ret`), whether the run
+is overlapped or executed in order, and `NodeRealized` admits a return only
+at a return node, at the return sink and in the forwarding construct's
+failure continuation: the body's view marks no node where a member ends, and
+a member's last statement is no return node. So no faithful code of a
+program in which a member completes meets this relation, and no statement
+that takes it speaks of such a program. Where a member ends is read off the
+construct table's rows for runs and counted loops [WAIT-2, GRAM-13], which
+no part realizes on the machine yet; the reading of a body (#762) and part
+L12 mark that node, and this relation then admits a member's return there
+and nowhere else. -/
 def RealizesCalls [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P) :
     Prop :=
   (∀ (pt : P) (act : ActId) (fn : String) (i : Nat) (f : Fn T K) (b : BodyView T),

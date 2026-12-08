@@ -133,7 +133,10 @@ third clause excludes a reading that passes a member another reference than
 the starter's for one parameter, as `Fixtures/CallsTesting.lean`'s
 overlapped run shows. The statement does not yet speak of an
 activation that writes what a cover's step reads, the limit
-`CoversSelectCallPlaces` states with its example. -/
+`CoversSelectCallPlaces` states with its example. Nor does it yet speak of
+a program in which an overlapped run's member completes: `RealizesCalls`
+admits no member's return, as its doc comment says, so the member step
+speaks only of members that have not returned. -/
 def RowApartSound : Prop :=
   ∀ (T K C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
     (prog : Prog T K) (c : C) (r : Realization T P) (env : Env),
