@@ -34,7 +34,7 @@ pub(super) fn contradictory_successes(name: &str, source: &[u8]) -> Result<Vec<S
 
 /// [`contradictory_successes`] with `source` formed and judged under
 /// `rule_set`.
-fn contradictory_successes_under(
+pub(super) fn contradictory_successes_under(
     name: &str,
     source: &[u8],
     rule_set: RuleSet,

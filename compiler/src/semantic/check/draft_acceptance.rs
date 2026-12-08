@@ -12,7 +12,10 @@
 //! invariant, a type invariant's record, a range clause, a certified loop or
 //! a contract it forms no fact of, keeps the whole active verdict, as does
 //! one the active checker stopped in (decision
-//! `draft-shared-state-rules-run-beside-the-active-ones`).
+//! `draft-shared-state-rules-run-beside-the-active-ones`). A return the
+//! active rules admit no postcondition datum for [FN-9] is the new
+//! checker's to judge [REL-6]; a function it does not decide is rejected
+//! there as the active rules reject it.
 
 use super::{CheckStop, TypeContext};
 use crate::semantic::kernel::derive::Outcome;
@@ -82,7 +85,7 @@ impl TypeContext<'_> {
             log::kept(function, kept);
         }
         let Ok(sources) = deciding else {
-            return None;
+            return self.unadmitted_return(function).map(Err);
         };
         if !sources.unrecorded.is_empty() || sources.answers.len() != function.obligations.len() {
             return Some(Err(SemanticCompilerFailure::ObligationContract.into()));
@@ -99,6 +102,20 @@ impl TypeContext<'_> {
                 Err(stop) => Err(stop),
             },
         })
+    }
+
+    /// [FN-9] the active rejection of the first return, in source order,
+    /// that gives a result a postcondition names no datum the active rules
+    /// admit, which the active rules met before acceptance and the draft's
+    /// leave to the new checker (`CheckedPostcondition::unadmitted`): a
+    /// function the new checker does not decide keeps it.
+    fn unadmitted_return(&self, function: &CheckedFunction) -> Option<CheckStop> {
+        function
+            .postconditions
+            .iter()
+            .flat_map(|postcondition| &postcondition.unadmitted)
+            .min_by(|left, right| left.components().cmp(right.components()))
+            .map(|path| self.declarations.invalid_postcondition_return_stop(path))
     }
 
     /// The new checker's sources of `function` where they decide it, and

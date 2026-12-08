@@ -406,6 +406,13 @@ pub(crate) struct CheckedPostcondition {
     /// The [ENT-2] clause (b) places the clause forms, each owing its
     /// subscripts' [OP-4] obligations at every selected return [FN-9].
     pub(crate) places: Vec<PostconditionFormedPlace>,
+    /// Under the draft's rules [`crate::RuleSet::Draft`], each selected
+    /// return, in source order, that gives a result the clause names no
+    /// datum the active rules admit [FN-9]: the new checker judges the
+    /// clause at the value the exit returns [REL-6], and a function it does
+    /// not decide is rejected at the first. Empty under the active rules,
+    /// which reject such a return where they meet it.
+    pub(crate) unadmitted: Vec<crate::NodePath>,
 }
 
 /// One [ENT-2] clause (b) place a postcondition forms at each of its

@@ -99,16 +99,23 @@ fn a_guard_too_weak_for_the_quotient_s_clause_rejects_at_the_call_under_the_draf
 }
 
 /// [OP-17] an operation's domain the new checker does not derive rejects
-/// under OP-17 at the operation: refuted where the state gives the
-/// divisor zero, unproved where it gives nothing of it.
+/// under OP-17 at the operation: refuted where its operands are constants
+/// at which the Domain fails, and unproved where the state does not give
+/// the Domain. Over values the domain atom is derived by its Domain cell
+/// and refuted only by its negative atom [OP-17, DER-1], so a requirement
+/// that the divisor is zero leaves it unproved too.
 #[test]
 fn a_division_domain_not_derived_rejects_at_op_17_under_the_draft_rules() {
-    for (requirement, disposition) in [("divisor == 0_i64", "Refuted"), ("divisor <= 9_i64", "Unproved")] {
+    for (requirement, dividend, divisor, disposition) in [
+        ("dividend <= 9_i64", "7_i64", "0_i64", "Refuted"),
+        ("divisor <= 9_i64", "dividend", "divisor", "Unproved"),
+        ("divisor == 0_i64", "dividend", "divisor", "Unproved"),
+    ] {
         let source = format!(
             "fn probe(dividend: i64, divisor: i64) -> result: i64 pure contract {{
   requires {requirement};
 }} {{
-  let quotient = dividend / divisor;
+  let quotient = {dividend} / {divisor};
   return quotient;
 }}
 {MAIN}"
@@ -116,7 +123,7 @@ fn a_division_domain_not_derived_rejects_at_op_17_under_the_draft_rules() {
         let ((failure, cited), decisions) = decisions(|| rejected(&source, RuleSet::Draft));
         assert_eq!(failure.rule_id(), Some("OP-17"), "{failure}");
         assert_eq!(failure.kind_name(), Some("UnprovedObligation"), "{failure}");
-        assert_eq!(cited, "dividend / divisor", "{failure}");
+        assert_eq!(cited, format!("{dividend} / {divisor}"), "{failure}");
         let text = format!("{failure}\n");
         let field = format!("\n  disposition: {disposition}\n");
         assert!(text.contains(&field), "{field:?} in {text}");
@@ -150,6 +157,44 @@ fn a_function_with_a_local_invariant_keeps_the_active_verdict_under_the_draft_ru
     assert_eq!(draft.kind_name(), active.kind_name(), "{draft}");
     assert!(
         matches!(of(&decisions, "probe")[..], [Decision::Kept { why: Kept::NotJudged(_), .. }]),
+        "{decisions:?}"
+    );
+}
+
+/// [FN-9, REL-6] under the draft's rules a returned call is the value the
+/// exit returns, which the new checker judges the postcondition at; a
+/// function it does not decide, here for a local invariant (#474), is
+/// rejected at the return as the active rules reject it, so no postcondition
+/// the active checker has no datum for is accepted unjudged.
+#[test]
+fn a_returned_call_the_new_checker_does_not_judge_keeps_the_active_rejection() {
+    let source = "fn bounded(n: u64) -> r: u64 pure contract {
+  ensures r <= 5_u64;
+} {
+  if n <= 5_u64 {
+    return n;
+  }
+  return 5_u64;
+}
+
+fn forward(n: u64) -> r: u64 pure contract {
+  requires n <= 9_u64;
+  ensures r <= 5_u64;
+} {
+  invariant small: n <= 9_u64;
+  return bounded(n: n);
+}
+"
+    .to_owned()
+        + MAIN;
+    let (active, active_cited) = rejected(&source, RuleSet::Active);
+    assert_eq!(active.kind_name(), Some("InvalidPostconditionReturn"), "{active}");
+    let ((draft, cited), decisions) = decisions(|| rejected(&source, RuleSet::Draft));
+    assert_eq!(draft.rule_id(), Some("FN-9"), "{draft}");
+    assert_eq!(draft.kind_name(), Some("InvalidPostconditionReturn"), "{draft}");
+    assert_eq!(cited, active_cited, "{draft}");
+    assert!(
+        matches!(of(&decisions, "forward")[..], [Decision::Kept { why: Kept::NotJudged(_), .. }]),
         "{decisions:?}"
     );
 }
@@ -258,6 +303,7 @@ fn a_requirement_s_read_not_proved_defined_rejects_at_the_call_under_the_draft_r
   pick(values: values, at: at);
   return unit;
 }}
+
 {callee}{MAIN}"
     );
     let ((failure, cited), decisions) = decisions(|| rejected(&rejected_source, RuleSet::Draft));
@@ -277,6 +323,7 @@ fn a_requirement_s_read_not_proved_defined_rejects_at_the_call_under_the_draft_r
   pick(values: values, at: at);
   return unit;
 }}
+
 {callee}{MAIN}"
     );
     assert_accepted(&accepted_source, RuleSet::Draft);
