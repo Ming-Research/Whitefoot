@@ -33,7 +33,8 @@ pub(crate) struct Audit {
     pub(crate) carried: usize,
     /// How many draft-only goals the walk formed.
     pub(crate) draft_only: usize,
-    /// How many facts a source could not form.
+    /// How many facts a source could not form, and goals owed with no
+    /// record that the walk could not form or does not judge yet.
     pub(crate) unformed: usize,
 }
 

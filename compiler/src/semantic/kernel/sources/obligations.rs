@@ -72,15 +72,20 @@ pub(crate) enum DraftKind {
     /// [REL-3] a callee's range requirement, owed at the call, which the
     /// active checker's range judgment judges with no record.
     RangeRequirement,
+    /// [REL-3, STATE-5] a loop header invariant written as a range clause,
+    /// owed at each input of its header in its loop's batch, which the
+    /// active checker's range judgment judges with no record.
+    RangeHeaderInvariant,
 }
 
 /// The draft obligations the active checker forms no record for, which the
 /// walk forms as it reaches them until the switch to the new checker
 /// records them.
-pub(crate) const DRAFT_ONLY_KINDS: [DraftKind; 3] = [
+pub(crate) const DRAFT_ONLY_KINDS: [DraftKind; 4] = [
     DraftKind::RequirementReads,
     DraftKind::CarriedInvariant,
     DraftKind::RangeRequirement,
+    DraftKind::RangeHeaderInvariant,
 ];
 
 /// One record's key in the draft's ledger: DIAG-2's terminal-root identity

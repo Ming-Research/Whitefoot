@@ -179,8 +179,9 @@ pub(crate) struct Sources {
     pub(crate) draft_only: Vec<Drafted>,
     /// Each postcondition record no exit selects [REL-5].
     pub(crate) unselected: Vec<u32>,
-    /// Each fact a source could not form, with why: a weaker state, never
-    /// an obligation passed over.
+    /// Each fact a source could not form, a weaker state, and each goal
+    /// owed with no record that the walk could not form or does not judge
+    /// yet, with why.
     pub(crate) unformed: Vec<Unsupported>,
 }
 
@@ -410,6 +411,10 @@ impl<'c> Walk<'c> {
             }
             IrAnalysisInstruction::Construct { result, nominal, .. } => {
                 invariant::boundary::construction(self, state, derivation, point, *result, *nominal)
+            }
+            IrAnalysisInstruction::Hold { new_content, .. } => {
+                invariant::boundary::hold(self, state, *new_content);
+                Ok(())
             }
             _ => Ok(()),
         }
@@ -788,6 +793,7 @@ impl<'c> Walk<'c> {
 
     /// The sources, each record of this block's kinds answered or listed.
     fn finish(mut self, state: &State<'_>) -> Result<Sources, StateFailure> {
+        invariant::header::order_answers(&mut self);
         let form = state.form();
         let origin_of = |point: Point| -> Option<&NodePath> {
             let node = form

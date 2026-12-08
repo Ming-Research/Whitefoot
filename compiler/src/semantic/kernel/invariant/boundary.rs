@@ -24,7 +24,7 @@ use super::super::state::facts::{Fact, Selected};
 use super::super::state::{Point, State, StateFailure};
 use super::{Carried, Subject, carried, lift};
 use crate::NodePath;
-use crate::ir::{IrAnalysisCall, IrAnalysisInstruction, IrBlock, IrInstruction, IrProof, IrValueId};
+use crate::ir::{IrAnalysisCall, IrAnalysisInstruction, IrBlock, IrInstruction, IrProof, IrRegionKind, IrValueId};
 use crate::semantic::model::{CheckedMode, CheckedType, NominalId};
 use crate::semantic::obligations::{ObligationRecord, ObligationSubject};
 use crate::semantic::postcondition::{
@@ -610,11 +610,41 @@ fn formed_value(walk: &Walk<'_>, state: &State<'_>, nominal: NominalId) -> Vec<O
     owed_of(walk, state, CheckedType::Nominal(nominal), &subject)
 }
 
+/// Whether the record whose instruction is at `point`, owed at `site`, is
+/// owed at an edge that leaves an atomic block [TYPE-11, SHARE-2]: its site
+/// is the atomic statement, whose block's end it is placed at, or a
+/// statement within the block that leaves it, in whose region it is placed.
+/// A formation's site is an expression, which is no region's node.
+fn at_atomic_exit(state: &State<'_>, point: Point, site: &NodePath) -> bool {
+    let form = state.form();
+    let Some(origin) = form
+        .blocks
+        .get(point.block.index())
+        .and_then(|block| block.origins.get(point.index))
+    else {
+        return false;
+    };
+    let mut at_site = false;
+    let mut current = Some(origin.statement);
+    while let Some(region) = current.and_then(|id| form.analysis.regions.get(id.index())) {
+        at_site |= region
+            .node
+            .and_then(|node| form.analysis.nodes.get(node.index()))
+            .is_some_and(|node| node == site);
+        if region.kind == IrRegionKind::Atomic {
+            return at_site;
+        }
+        current = region.parent;
+    }
+    false
+}
+
 /// [REL-3] the goal of a record of a struct's invariant at a formation of
 /// one of its values: the invariant of the record's clause over the value
 /// the first formation of the record's construct after `point` in its block
-/// builds. A record no formation there answers is owed at an edge that
-/// leaves an atomic block, which the state does not model yet.
+/// builds. A record owed at an edge that leaves an atomic block is listed,
+/// the state modelling no such edge yet (#477); one that neither is nor
+/// finds its formation has no instruction to be judged at.
 pub(crate) fn construction_goal(
     walk: &mut Walk<'_>,
     state: &mut State<'_>,
@@ -624,6 +654,9 @@ pub(crate) fn construction_goal(
     let ObligationSubject::CallRequirement { requires_clause, .. } = &record.subject else {
         return Ok(Err(Unsupported::NoInstruction));
     };
+    if at_atomic_exit(state, point, &record.site) {
+        return Ok(Err(Unsupported::AtomicExit));
+    }
     let form = state.form();
     let block = point.block.index();
     let Some(ir) = form.blocks.get(block) else {
@@ -667,7 +700,26 @@ pub(crate) fn construction_goal(
             Some((block, index)),
         );
     }
-    Ok(Err(Unsupported::AtomicExit))
+    Ok(Err(Unsupported::NoInstruction))
+}
+
+/// [REL-3, SHARE-2] an atomic statement's hold of a shared object's state,
+/// `content`: each edge that leaves the block owes the invariants the
+/// state's type carries, at edges the state does not model yet (#477). The
+/// active checker records the type's own affine invariants at each such
+/// edge, listed by [`construction_goal`]; the analysis phase marks the
+/// edges only by those records, so the invariants it records none for, a
+/// part's or a range one, are listed once for the hold.
+pub(crate) fn hold(walk: &mut Walk<'_>, state: &State<'_>, content: IrValueId) {
+    let Some(ty) = value_type(state, content) else {
+        return;
+    };
+    let unrecorded = carried(ty, state.types(), walk.context.contracts)
+        .iter()
+        .any(|entry| !entry.path.is_empty() || matches!(entry.invariant.formed, Ok(FormedRelation::Forall(_))));
+    if unrecorded {
+        walk.sources.unformed.push(Unsupported::AtomicExit);
+    }
 }
 
 /// [REL-3, INV-2] at a formation of a value of `nominal`, each invariant

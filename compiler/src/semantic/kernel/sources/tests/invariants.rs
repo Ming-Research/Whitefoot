@@ -11,8 +11,8 @@ use super::{
 };
 use crate::diagnostic_repairs::sources as words;
 use crate::ir::{
-    IrAnalysisCall, IrAnalysisInstruction, IrBlockId, IrFunction, IrInstruction, IrIntegerOperation, IrOperation,
-    IrPlaceId, IrProof, IrRootId, IrRootKey, IrTerminator, IrValueId,
+    IrAnalysisCall, IrAnalysisInstruction, IrBlockId, IrConstant, IrFunction, IrInstruction, IrIntegerOperation,
+    IrOperation, IrPlaceId, IrProof, IrRootId, IrRootKey, IrTerminator, IrValueId,
 };
 use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::kernel::derive::Outcome;
@@ -74,6 +74,20 @@ const COUNT: &str = "fn count(lo: u64, hi: u64, a: u64, b: u64) -> total: u64 pu
 
 /// A struct's invariant owed where an atomic block ends [SHARE-2].
 const RESET: &str = "struct Tally {\n  n: u64;\n  invariant few(tally): tally.n <= 9_u64;\n}\n\nfn reset(tally: Shared<Tally>) -> result: u64 pure waits {\n  atomic c = &tally {\n    set c^.n = 0_u64;\n  }\n  return 0_u64;\n}\n";
+
+/// A shared object's state that declares no invariant of its own and
+/// carries `Leaf`'s through a part [SHARE-2, INV-2].
+const SHELF: &str = "struct Shelf {\n  leaf: Leaf;\n}\n\nfn clear(shelf: Shared<Shelf>) -> result: u64 pure waits {\n  atomic c = &shelf {\n    set c^.leaf.v = 0_u64;\n  }\n  return 0_u64;\n}\n";
+
+/// A range header invariant written before an affine one: the active
+/// checker records only the affine one [RANGE-1].
+const BUILT: &str = "fn fill(cells: &Array<u64, 4>) -> r: unit writes(cells) {\n  for (\n    i in 0_u64..4_u64,\n    invariant forall built(q in 0_u64..i): cells^[q] == q,\n    invariant capped: i <= 4_u64\n  ) {\n    set cells^[i] = i;\n  }\n  return unit;\n}\n";
+
+/// An ordinary loop with three next-header inputs, in source order: a
+/// `continue` in a then-arm, which sets `n` to 1, one in an else-arm, which
+/// sets it to 2, and the end of the body. Whichever arm the walk reaches
+/// first, it reaches one pair of them out of source order.
+const SPIN: &str = "fn spin(limit: u64) -> r: u64 pure {\n  let n = 0_u64;\n  loop @l (\n    invariant capped: n <= 9_u64\n  ) {\n    if limit < 3_u64 {\n      set n = 1_u64;\n      continue @l;\n    } else {\n    }\n    if limit < 5_u64 {\n    } else {\n      set n = 2_u64;\n      continue @l;\n    }\n    if n < 7_u64 {\n      set n = 3_u64;\n    } else {\n      break @l;\n    }\n  }\n  return n;\n}\n";
 
 /// The nominal type the program declares as `name`.
 fn nominal(kept: &KeptForm, name: &str) -> CheckedType {
@@ -926,7 +940,10 @@ fn an_invariant_payload_names_its_place_and_its_repair_follows_the_disposition()
 }
 
 /// [REL-3, SHARE-2] a type invariant owed at an edge that leaves an atomic
-/// block is listed, the state modelling no such edge yet (item #477).
+/// block is listed, the state modelling no such edge yet (item #477): each
+/// record the active checker forms there, which the record's place in the
+/// atomic statement identifies, and, for a state that carries an invariant
+/// no record owes, its hold once.
 #[test]
 fn an_atomic_exit_is_listed_unsupported() {
     with_sources_of(RESET, "reset", &mut proved(), |kept, _, sources| {
@@ -939,6 +956,151 @@ fn an_atomic_exit_is_listed_unsupported() {
                 sources.unanswered
             );
         }
+        assert!(
+            !sources.unformed.contains(&Unsupported::AtomicExit),
+            "Tally's own invariant is the record's: {:?}",
+            sources.unformed
+        );
+    });
+    with_sources_of(&format!("{LEAVES}{SHELF}"), "clear", &mut proved(), |kept, _, sources| {
+        assert!(
+            records_of(kept, RecordKind::Construction).is_empty(),
+            "no record owes Leaf's invariant through Shelf's part"
+        );
+        assert_eq!(
+            sources
+                .unformed
+                .iter()
+                .filter(|why| **why == Unsupported::AtomicExit)
+                .count(),
+            1,
+            "the hold lists its exits once: {:?}",
+            sources.unformed
+        );
+    });
+}
+
+/// [STATE-5, REL-3] a range header invariant, which no record owes, is a
+/// member of its loop's batch in written order: drafted at each input,
+/// judged with no other member's instance there, and a clause of the
+/// header's values only once the base batch is derived.
+#[test]
+fn a_range_header_invariant_is_a_member_of_its_loops_batch() {
+    let forms = forms_of(BUILT, &["fill"]);
+    let form = kept(&forms, "fill");
+    let state = form.state().expect("the state forms");
+    let header = (0..form.form.blocks.len())
+        .map(|block| IrBlockId(u32::try_from(block).expect("a block id")))
+        .find(|block| state.is_header(*block))
+        .expect("a loop header");
+    let (arms, backs) = (state.arm_edges(header), state.back_edges(header));
+    let ([arm], [back]) = (arms.as_slice(), backs.as_slice()) else {
+        panic!("one input of each kind: {arms:?} {backs:?}");
+    };
+    let (base_at, next_at) = (state.end(arm.from), state.end(back.from));
+    drop(state);
+    let at_header = Point { block: header, index: 0 };
+    for base_open in [false, true] {
+        let mut state = form.state().expect("the state forms");
+        let mut watching = Watching {
+            open_at: base_open.then_some(base_at),
+            seen: Vec::new(),
+        };
+        let sources = form.sources(&mut state, &mut watching).expect("the sources form");
+        let drafted = sources
+            .draft_only
+            .iter()
+            .filter(|drafted| drafted.kind == DraftKind::RangeHeaderInvariant)
+            .map(|drafted| drafted.point)
+            .collect::<Vec<_>>();
+        assert_eq!(drafted, vec![base_at, next_at], "drafted at the base input, then at the next-header one");
+        let mut built = None;
+        for at in [base_at, next_at] {
+            let judged = watching
+                .seen
+                .iter()
+                .filter(|(point, _, _)| *point == at)
+                .collect::<Vec<_>>();
+            let [(_, range, range_facts), (_, affine, affine_facts)] = judged.as_slice() else {
+                panic!("two members judged at {at:?}: {judged:?}");
+            };
+            let (Claim::Clause { clause, at: posed, .. }, Claim::Relation(capped)) = (&range.claim, &affine.claim) else {
+                panic!("the range member, then `capped`, in written order: {range:?} {affine:?}");
+            };
+            assert_eq!(*posed, at, "the range member is read at its input");
+            built.get_or_insert_with(|| clause.clone());
+            let is_range_instance = |fact: &Fact| matches!(fact, Fact::Clause { at: held, .. } if *held == at);
+            assert!(
+                !affine_facts.iter().chain(&affine.assuming).any(is_range_instance),
+                "`capped` is judged without the range member's instance at {at:?}"
+            );
+            let capped = Fact::Relation(capped.clone());
+            assert!(
+                !range_facts.contains(&capped) && !range.assuming.contains(&capped),
+                "the range member is judged without `capped`'s instance at {at:?}"
+            );
+        }
+        let built = built.expect("the range member is judged");
+        let facts = state.facts(at_header).expect("facts");
+        assert!(
+            !facts
+                .iter()
+                .any(|fact| matches!(fact, Fact::Clause { at, .. } if *at == next_at)),
+            "no next-header instance enters the header: {facts:?}"
+        );
+        assert_eq!(
+            facts.iter().any(|fact| matches!(
+                fact,
+                Fact::Clause { clause, at, roots } if *clause == built && *at == at_header && roots.is_empty()
+            )),
+            !base_open,
+            "the range member is a clause of the header's values once the base batch is derived: {facts:?}"
+        );
+    }
+}
+
+/// [STATE-5] a header invariant's answers are in its header's input order:
+/// the base input, then each next-header input in source order, each
+/// `continue` to the loop as written and the end of its body last.
+#[test]
+fn next_header_answers_are_in_source_order() {
+    with_sources_of(SPIN, "spin", &mut proved(), |kept, _, sources| {
+        let records = records_of(kept, RecordKind::HeaderInvariant);
+        let [record] = records.as_slice() else {
+            panic!("one header invariant: {records:?}");
+        };
+        let Slot::Inputs(inputs) = &sources.answers[*record as usize] else {
+            panic!("inputs: {:?}", sources.answers[*record as usize]);
+        };
+        let sets = |block: IrBlockId, bits: u64| {
+            kept.form.blocks[block.index()].instructions.iter().any(|instruction| {
+                matches!(
+                    instruction,
+                    IrInstruction::Define {
+                        operation: IrOperation::Constant(IrConstant::Integer { bits: set, .. }),
+                        ..
+                    } if *set == bits
+                )
+            })
+        };
+        let order = inputs
+            .iter()
+            .skip(1)
+            .map(|(point, _)| {
+                if sets(point.block, 1) {
+                    "the first continue"
+                } else if sets(point.block, 2) {
+                    "the second continue"
+                } else {
+                    "the body's end"
+                }
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            order,
+            vec!["the first continue", "the second continue", "the body's end"],
+            "the next-header inputs in source order"
+        );
     });
 }
 
@@ -958,6 +1120,9 @@ fn the_invariant_fixtures_pass_the_audit() {
         (LOCAL.to_owned(), vec!["local"]),
         (COUNT.to_owned(), vec!["count"]),
         (RESET.to_owned(), vec!["reset"]),
+        (format!("{LEAVES}{SHELF}"), vec!["clear"]),
+        (BUILT.to_owned(), vec!["fill"]),
+        (SPIN.to_owned(), vec!["spin"]),
     ];
     let (mut invariants, mut drafted) = (0, 0);
     for (items, names) in &programs {

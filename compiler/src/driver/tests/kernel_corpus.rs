@@ -632,7 +632,7 @@ fn the_sources_answer_every_record_of_the_corpus() {
     }
     assert!(
         defects.is_empty(),
-        "{} defects in {runs} runs ({answered} records answered, unsupported stops {unsupported:?}, {unformed} facts not formed), in {} kinds, the first 40 each with its count and first case:\n{}",
+        "{} defects in {runs} runs ({answered} records answered, unsupported stops {unsupported:?}, {unformed} facts and unrecorded goals not formed), in {} kinds, the first 40 each with its count and first case:\n{}",
         defects.len(),
         kinds.len(),
         kinds
