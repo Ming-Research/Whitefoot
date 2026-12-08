@@ -131,6 +131,19 @@ fn a_split_loop_followed_by_a_spawn_compiles_in_every_mode() {
     );
 }
 
+/// The other helpers today's lowering synthesizes where it meets their
+/// statement, after another statement's helpers: a wake callback of an
+/// atomic statement whose guard calls a helper, after a split loop's
+/// splitter and chunk, and a context wrapper after a guarded call's guard
+/// function.
+#[test]
+fn a_wake_callback_after_a_split_and_a_wrapper_after_a_guard_function_compile_in_every_mode() {
+    compiles_in_every_mode(
+        "helpers_in_order.wf",
+        include_bytes!("lowering_corners/helpers_in_order.wf"),
+    );
+}
+
 /// Programs of the corpus the survey compared plain and with `--par`, here
 /// also under the recursion-budget and sequential-refusal controls, which
 /// only the parallel program tests select.
