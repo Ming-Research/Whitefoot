@@ -32,17 +32,19 @@ mod tests;
 
 use std::collections::{HashMap, HashSet};
 
-use super::relation::{RangeClause, Read, Relation, Root};
-use super::state::facts::Fact;
+use super::relation::{RangeClause, Read, Relation};
+use super::state::facts::{ClauseRoots, Fact};
 use super::state::values::ValueId;
 use super::state::{EdgeId, Point, State, StateFailure};
 use crate::NodePath;
 use crate::ir::{
-    IrAnalysisInstruction, IrBlockId, IrConversionMode, IrInstruction, IrOperation, IrProof, IrValueId,
+    IrAnalysisInstruction, IrBlockId, IrConversionMode, IrInstruction, IrOperation, IrProof, IrTerminator,
+    IrValueId,
 };
 use crate::semantic::model::{CheckedConstant, CheckedFunction, CheckedType, FunctionId};
 use contracts::ContractTable;
 use super::derive::Outcome;
+use super::invariant;
 use derivation::Derivation;
 use obligations::{DraftKind, ObligationKey, RecordKind};
 use operations::{IntegerStep, Mode};
@@ -53,12 +55,13 @@ use payloads::{Origin, Payload};
 pub(crate) enum Claim {
     /// A relation over values [REL-1].
     Relation(Relation<ValueId>),
-    /// A range clause whose reads are read at `at`, a root in `roots`
-    /// standing for its value there.
+    /// A range clause whose reads are read at `at`, a root in `roots` read
+    /// at a version standing for its value at that version, as
+    /// [`Fact::Clause`] reads one.
     Clause {
         clause: RangeClause<Read>,
         at: Point,
-        roots: Vec<(Root, ValueId)>,
+        roots: ClauseRoots,
     },
 }
 
@@ -115,6 +118,10 @@ pub(crate) enum Slot {
     One(Box<Answer>),
     /// A postcondition record's answers, one per exit, in source order.
     Exits(Vec<ExitAnswer>),
+    /// A loop header invariant's answers, one per input of its header: the
+    /// base input's first, then each next-header input's as the walk
+    /// reaches it [STATE-5].
+    Inputs(Vec<(Point, Answer)>),
 }
 
 /// Why a record of this block's kinds is not answered: a compiler limit,
@@ -131,8 +138,6 @@ pub(crate) enum Unsupported {
     NoContract,
     /// The clause's relation was not formed: why.
     Unformed(String),
-    /// A range clause owed at a call.
-    ClauseAtCall,
     /// The goal's relation does not fit i128.
     OverI128,
     /// No reachable block holds the record's instruction.
@@ -140,6 +145,14 @@ pub(crate) enum Unsupported {
     /// A call through a function-kind formal, whose contract is the
     /// formal's, which the contract table does not hold.
     FormalContract,
+    /// A local invariant not derived without its written certificate,
+    /// whose steps the certificate block judges over the one derivation,
+    /// which the walk's derivation reaches once item #796 answers it by
+    /// that derivation [PRF-1].
+    Certificate,
+    /// A type invariant owed at an edge that leaves an atomic block, which
+    /// item #477 models [SHARE-2].
+    AtomicExit,
 }
 
 /// A goal the walk formed with no checker record.
@@ -166,12 +179,14 @@ pub(crate) struct Sources {
     pub(crate) draft_only: Vec<Drafted>,
     /// Each postcondition record no exit selects [REL-5].
     pub(crate) unselected: Vec<u32>,
-    /// Each fact a source could not form, with why: a weaker state, never
-    /// an obligation passed over.
+    /// Each fact a source could not form, a weaker state, and each goal
+    /// owed with no record that the walk could not form or does not judge
+    /// yet, with why.
     pub(crate) unformed: Vec<Unsupported>,
 }
 
-/// The source text keys and payloads name things by.
+/// The source text keys and payloads name things by, and what the walk
+/// reads of the callees beside their rows.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Names {
     /// The module source of the function.
@@ -182,6 +197,9 @@ pub(crate) struct Names {
     pub(crate) functions: HashMap<FunctionId, String>,
     /// The source text of each node of the analysis phase, by node id.
     pub(crate) nodes: Vec<Option<String>>,
+    /// The callees whose definitions the build supplies [SCOPE-3], which
+    /// give no postcondition a body proves [REL-3].
+    pub(crate) supplied: HashSet<FunctionId>,
 }
 
 /// What the walk reads beside the state.
@@ -267,6 +285,13 @@ pub(crate) struct Walk<'c> {
     /// state before its step [OP-17], whose `Ok` edge reads them; the hull
     /// of each step's where several steps give the one value.
     pub(crate) checked: HashMap<ValueId, Vec<Option<(i128, i128)>>>,
+    /// The carried invariants a record answered at a site: the site's block
+    /// and index, and the invariant's position in the site's list
+    /// [`invariant::boundary`].
+    pub(crate) carried: HashSet<(usize, usize, usize)>,
+    /// Each loop header's invariants, by header block, once its base batch
+    /// is judged [STATE-5].
+    pub(crate) batches: HashMap<usize, invariant::header::Batch>,
 }
 
 impl<'c> Walk<'c> {
@@ -293,7 +318,7 @@ impl<'c> Walk<'c> {
             .iter()
             .map(|record| match obligations::kind(function, record) {
                 RecordKind::Other => Slot::Other,
-                RecordKind::Postcondition => Slot::Exits(Vec::new()),
+                RecordKind::Postcondition | RecordKind::CarriedPostcondition => Slot::Exits(Vec::new()),
                 _ => Slot::Unanswered,
             })
             .collect();
@@ -310,6 +335,8 @@ impl<'c> Walk<'c> {
             stops: HashMap::new(),
             origins: HashMap::new(),
             checked: HashMap::new(),
+            carried: HashSet::new(),
+            batches: HashMap::new(),
         })
     }
 
@@ -319,11 +346,18 @@ impl<'c> Walk<'c> {
             return Ok(());
         };
         let id = IrBlockId::from_index(block).ok_or_else(|| StateFailure("too many blocks".to_owned()))?;
+        // The carried requirements hold after the written ones, which the
+        // walk adds as it reaches their instructions.
+        let entry = (state.order().first() == Some(&block)).then(|| invariant::boundary::entry_index(ir));
         if state.is_header(id) {
             loops::header(state, derivation, block)?;
+            invariant::header::base(self, state, derivation, id)?;
         }
         for (index, instruction) in ir.instructions.iter().enumerate() {
             let point = Point::at(block, index)?;
+            if entry == Some(index) {
+                invariant::boundary::entry(self, state, point)?;
+            }
             match instruction {
                 IrInstruction::Define { result, operation, .. } => {
                     // A literal's instruction carries its enclosing node.
@@ -337,7 +371,15 @@ impl<'c> Walk<'c> {
             }
         }
         let end = Point::at(block, ir.instructions.len())?;
-        branches::terminator(self, state, derivation, end, &ir.terminator)
+        if entry == Some(ir.instructions.len()) {
+            invariant::boundary::entry(self, state, end)?;
+        }
+        branches::terminator(self, state, derivation, end, &ir.terminator)?;
+        invariant::header::next(self, state, derivation, id)?;
+        if let IrTerminator::Return { value, .. } = &ir.terminator {
+            invariant::boundary::exit(self, state, derivation, end, *value)?;
+        }
+        Ok(())
     }
 
     fn instruction(
@@ -366,6 +408,13 @@ impl<'c> Walk<'c> {
             IrAnalysisInstruction::Borrow { place, .. } => measures::borrow(self, state, derivation, point, *place),
             IrAnalysisInstruction::Call { result, call } => {
                 contracts::call(self, state, derivation, point, *result, call)
+            }
+            IrAnalysisInstruction::Construct { result, nominal, .. } => {
+                invariant::boundary::construction(self, state, derivation, point, *result, *nominal)
+            }
+            IrAnalysisInstruction::Hold { new_content, .. } => {
+                invariant::boundary::hold(self, state, *new_content);
+                Ok(())
             }
             _ => Ok(()),
         }
@@ -411,6 +460,17 @@ impl<'c> Walk<'c> {
         };
         if matches!(slot, Slot::Other) {
             return Ok(());
+        }
+        let function = self.context.function;
+        match function
+            .obligations
+            .get(record as usize)
+            .map(|entry| obligations::kind(function, entry))
+        {
+            // The header's batch answers it as the walk enters the header.
+            Some(RecordKind::HeaderInvariant) => return Ok(()),
+            Some(RecordKind::LocalInvariant) => return invariant::local::record(self, state, derivation, point, record),
+            _ => {}
         }
         match obligations::record_goal(self, state, point, record)? {
             Ok(formed) => {
@@ -503,6 +563,11 @@ impl<'c> Walk<'c> {
             exits.push(answer);
         }
         Ok(())
+    }
+
+    /// Lists `record` as unanswered for `why`.
+    pub(crate) fn stop(&mut self, record: u32, why: Unsupported) {
+        self.stops.insert(record, why);
     }
 
     /// The outcomes of the records of `kind` that guard the instruction at
@@ -728,6 +793,7 @@ impl<'c> Walk<'c> {
 
     /// The sources, each record of this block's kinds answered or listed.
     fn finish(mut self, state: &State<'_>) -> Result<Sources, StateFailure> {
+        invariant::header::order_answers(&mut self);
         let form = state.form();
         let origin_of = |point: Point| -> Option<&NodePath> {
             let node = form
@@ -759,7 +825,7 @@ impl<'c> Walk<'c> {
                         self.sources.unselected.push(record);
                     }
                 }
-                Slot::Other | Slot::One(_) => {}
+                Slot::Other | Slot::One(_) | Slot::Inputs(_) => {}
             }
         }
         Ok(self.sources)

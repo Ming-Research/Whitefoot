@@ -16,6 +16,7 @@ use crate::semantic::kernel::relation::Written;
 use crate::semantic::kernel::state::values::Step;
 use crate::semantic::kernel::state::{Point, State, StateFailure};
 use crate::semantic::model::{CheckedFunction, CheckedMeasure, CheckedType};
+use crate::semantic::SemanticRule;
 use crate::semantic::obligations::{ObligationRecord, ObligationSubject};
 
 /// What one record asks, as this block answers it.
@@ -34,9 +35,22 @@ pub(crate) enum RecordKind {
     CallRequirement,
     /// [REL-6] one postcondition, owed at each exit.
     Postcondition,
-    /// A kind another block answers: a condition, a separation, a loop or
-    /// local invariant, or a type invariant's routed requirement or
-    /// generated postcondition.
+    /// [REL-3, INV-2] a type invariant a callee's parameter carries, owed at
+    /// the call as a requirement after the written ones.
+    CarriedRequirement,
+    /// [REL-3, INV-2] a type invariant a result or a written reference's
+    /// exit version carries, owed at each exit as a postcondition after the
+    /// written ones.
+    CarriedPostcondition,
+    /// [REL-3] a type invariant owed at a formation of a value of its type,
+    /// or at an edge that leaves an atomic block.
+    Construction,
+    /// [REL-3, STATE-5] a loop header invariant, owed at each input of its
+    /// header.
+    HeaderInvariant,
+    /// [REL-3, PRF-1] a local invariant, owed at its point.
+    LocalInvariant,
+    /// A kind another block answers: a condition or a separation.
     Other,
 }
 
@@ -51,12 +65,28 @@ pub(crate) enum DraftKind {
     IntegerDomain,
     ConversionDomain,
     CallRequirement,
+    /// [REL-3, INV-2] a type invariant a site owes where the checker forms
+    /// no record for it: a part's invariant lifted to its path, or one a
+    /// type carries at a site the active checker does not owe it at.
+    CarriedInvariant,
+    /// [REL-3] a callee's range requirement, owed at the call, which the
+    /// active checker's range judgment judges with no record.
+    RangeRequirement,
+    /// [REL-3, STATE-5] a loop header invariant written as a range clause,
+    /// owed at each input of its header in its loop's batch, which the
+    /// active checker's range judgment judges with no record.
+    RangeHeaderInvariant,
 }
 
 /// The draft obligations the active checker forms no record for, which the
 /// walk forms as it reaches them until the switch to the new checker
 /// records them.
-pub(crate) const DRAFT_ONLY_KINDS: [DraftKind; 1] = [DraftKind::RequirementReads];
+pub(crate) const DRAFT_ONLY_KINDS: [DraftKind; 4] = [
+    DraftKind::RequirementReads,
+    DraftKind::CarriedInvariant,
+    DraftKind::RangeRequirement,
+    DraftKind::RangeHeaderInvariant,
+];
 
 /// One record's key in the draft's ledger: DIAG-2's terminal-root identity
 /// (`spec/next/README.md`).
@@ -94,18 +124,24 @@ pub(crate) fn kind(function: &CheckedFunction, record: &ObligationRecord) -> Rec
             ObligationFamily::RangeFormation => RecordKind::RangeFormation(*conjunct),
             _ => RecordKind::Other,
         },
+        // [TYPE-11] a construction's and an atomic exit's type invariants
+        // are requirements the function owes itself.
+        ObligationSubject::CallRequirement {
+            callee, subject: None, ..
+        } if record.rule == SemanticRule::Type11 && *callee == function.id => RecordKind::Construction,
         ObligationSubject::CallRequirement { subject: None, .. } => RecordKind::CallRequirement,
+        ObligationSubject::CallRequirement { subject: Some(_), .. } => RecordKind::CarriedRequirement,
         ObligationSubject::Postcondition { relation_ordinal } => match function
             .postconditions
             .get(*relation_ordinal as usize)
         {
-            Some(postcondition) if !postcondition.selector.generated => RecordKind::Postcondition,
-            _ => RecordKind::Other,
+            Some(postcondition) if postcondition.selector.generated => RecordKind::CarriedPostcondition,
+            Some(_) => RecordKind::Postcondition,
+            None => RecordKind::Other,
         },
-        ObligationSubject::Condition
-        | ObligationSubject::CallRequirement { .. }
-        | ObligationSubject::LoopInvariant { .. }
-        | ObligationSubject::SourceProof => RecordKind::Other,
+        ObligationSubject::LoopInvariant { .. } => RecordKind::HeaderInvariant,
+        ObligationSubject::SourceProof => RecordKind::LocalInvariant,
+        ObligationSubject::Condition => RecordKind::Other,
     }
 }
 
@@ -221,7 +257,13 @@ pub(crate) fn record_goal(
         RecordKind::Bounds => bounds_goal(walk, state, point, site),
         RecordKind::RangeFormation(conjunct) => range_goal(walk, state, point, site, conjunct),
         RecordKind::CallRequirement => super::contracts::requirement_goal(walk, state, point, entry),
-        RecordKind::Postcondition | RecordKind::Other => Ok(Err(Unsupported::NoInstruction)),
+        RecordKind::CarriedRequirement => crate::semantic::kernel::invariant::boundary::requirement_goal(walk, state, point, entry),
+        RecordKind::Construction => crate::semantic::kernel::invariant::boundary::construction_goal(walk, state, point, entry),
+        RecordKind::Postcondition
+        | RecordKind::CarriedPostcondition
+        | RecordKind::HeaderInvariant
+        | RecordKind::LocalInvariant
+        | RecordKind::Other => Ok(Err(Unsupported::NoInstruction)),
     }
 }
 

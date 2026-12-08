@@ -93,6 +93,7 @@ struct Recorded {
     range: bool,
     spelling: String,
     node: Option<crate::NodePath>,
+    binder: Option<CheckedType>,
     new: Result<Formed<Read>, FormationFailure>,
     elsewhere: Vec<(Site, Result<Formed<Read>, FormationFailure>)>,
 }
@@ -111,6 +112,7 @@ impl Shadow {
                 range: recorded.range,
                 spelling: recorded.spelling,
                 node: recorded.node,
+                binder: recorded.binder,
                 old,
                 new: recorded.new,
                 elsewhere: recorded.elsewhere,
@@ -253,8 +255,12 @@ impl Checker<'_, '_> {
             origin,
             home,
             range,
-            spelling: tree.source_spelling(node).unwrap_or_default(),
+            spelling: relation_spelling(tree, node),
             node: tree.path(node).ok().cloned(),
+            binder: site.binder.and_then(|(_, selected)| match selected {
+                Selected::Value(ty) | Selected::Holder { ty, .. } => Some(ty),
+                Selected::Run(_) | Selected::Pages(_) => None,
+            }),
             new,
             elsewhere,
         }

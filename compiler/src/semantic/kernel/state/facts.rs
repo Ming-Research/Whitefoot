@@ -14,12 +14,16 @@ use std::collections::{HashMap, HashSet};
 
 use super::super::derive::number::Num;
 use super::super::derive::{self, search::Work};
-use super::super::relation::{Atom, RangeClause, Read, Relation, Root};
+use super::super::relation::{Atom, RangeClause, Read, Relation, Root, Version};
 use super::values::{Step, ValueId};
 use super::{EdgeId, Point, State, StateFailure};
 use crate::ir::{IrBlockId, IrRootId, IrRootKey};
 use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::model::CheckedMeasure;
+
+/// The value each root a range clause reads stands for, by the version it
+/// is read at [CALL-6].
+pub(crate) type ClauseRoots = Vec<(Root, Version, ValueId)>;
 
 /// What a match edge selects of its scrutinee.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -64,11 +68,14 @@ pub(crate) enum Fact {
     /// instantiates at each `j` a literal of the problem compares it with.
     Family { when: FamilySum, then: FamilySum },
     /// A range clause [REL-1] that holds from `at` on: its reads are read at
-    /// `at`, a root in `roots` standing for its value there.
+    /// `at`, a root in `roots` read at a version standing for its value at
+    /// that version, as a call's entry and exit versions of an argument are
+    /// two values [CALL-6]. A reference parameter's root stands for the
+    /// value its referent holds, which a read's leading `^` selects.
     Clause {
         clause: RangeClause<Read>,
         at: Point,
-        roots: Vec<(Root, ValueId)>,
+        roots: ClauseRoots,
     },
     /// A bound a join records, with no condition [STATE-4]. It gives a later
     /// join no state form; a bound the join also carries does, as a
@@ -107,7 +114,7 @@ impl Fact {
                 .chain(&then.terms)
                 .map(|(value, _, _)| *value)
                 .collect(),
-            Self::Clause { roots, .. } => roots.iter().map(|(_, value)| *value).collect(),
+            Self::Clause { roots, .. } => roots.iter().map(|(_, _, value)| *value).collect(),
         }
     }
 }
@@ -237,6 +244,30 @@ impl State<'_> {
             self.cache.entries.truncate(position);
         }
         Ok(())
+    }
+
+    /// The facts that hold on `edge` beyond those its source ends with: the
+    /// selection a match edge makes and each fact a source added on it.
+    pub(crate) fn edge_facts(&mut self, edge: EdgeId) -> Result<Vec<Fact>, StateFailure> {
+        let target = super::graph::Graph::edge_target(self.form, edge.from.index(), edge.slot)
+            .ok_or_else(|| StateFailure(format!("block {} has no edge {}", edge.from.0, edge.slot)))?;
+        let mut facts = Vec::new();
+        let selects = self
+            .graph
+            .incoming
+            .get(target)
+            .and_then(|incoming| {
+                incoming
+                    .iter()
+                    .find(|candidate| candidate.from == edge.from.index() && candidate.slot == edge.slot)
+            })
+            .and_then(|candidate| candidate.selects.clone());
+        if let Some((scrutinee, selected)) = selects {
+            let value = self.class(scrutinee)?;
+            facts.push(Fact::Selection { value, selected });
+        }
+        facts.extend(self.edge_added.get(&edge).into_iter().flatten().cloned());
+        Ok(facts)
     }
 
     /// How many block entries the state has formed, counting each forming
