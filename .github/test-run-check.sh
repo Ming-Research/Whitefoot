@@ -669,14 +669,16 @@ group_verdict_mode() {
     verdict_premerge "$dir/legacy-record" > "$dir/legacy-verdict.log" 2>&1 || status=$?
     test "$status" -eq 1
 
-    # The mode line comes first whether or not a stage overran or ran at all.
+    # The mode line is the verdict's first line whether or not a stage overran
+    # or ran at all. The group runs under set -x, whose trace lines (they begin
+    # with "+") share the captured stream, so the first line is read past them.
     : > "$dir/empty-record"
     for record in "$dir/empty-record" "$dir/absent-record"; do
         verdict_premerge "$record" > "$dir/mode-clean.log" 2>&1
-        test "$(sed -n 1p "$dir/mode-clean.log")" = 'time budgets judged as: report only (event workflow_dispatch, ref refs/heads/work-1)'
+        test "$(grep -v '^+' "$dir/mode-clean.log" | sed -n 1p)" = 'time budgets judged as: report only (event workflow_dispatch, ref refs/heads/work-1)'
         grep -q 'every recorded stage finished within its budget' "$dir/mode-clean.log"
         verdict_main "$record" > "$dir/mode-clean.log" 2>&1
-        test "$(sed -n 1p "$dir/mode-clean.log")" = 'time budgets judged as: push to main (event push, ref refs/heads/main)'
+        test "$(grep -v '^+' "$dir/mode-clean.log" | sed -n 1p)" = 'time budgets judged as: push to main (event push, ref refs/heads/main)'
     done
 }
 
