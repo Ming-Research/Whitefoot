@@ -1,5 +1,6 @@
 import Fixtures.Select
 import Fixtures.GraphReader
+import Whitefoot.Chapter6
 
 /-!
 # Probes of chapter 5's judgments on conformance cases
@@ -65,6 +66,7 @@ as the types whose own storage is on the heap, and a type's arguments as
 its parts. -/
 def fixtureParams : Params :=
   { prel := [("Box", .typeName), ("Option", .typeName), ("BoxSlots", .typeName), ("Slots", .typeName),
+      ("Bool", .typeName), ("Array", .typeName), ("Run", .typeName),
       ("box_new", .callable), ("box_slots_new", .callable), ("slots_new", .callable), ("place_back", .callable)],
     ownStorageOnHeap := fun t =>
       (match t.head? with
@@ -121,8 +123,36 @@ def ordinalsOf (p : Program) : FileId → Nat :=
 
 def selectFor (p : Program) : Select := fixtureSelect (ordinalsOf p)
 
+/-- The prelude's function signatures the probes call [PRE-1]. -/
+def prelSigs : List (String × Sig) :=
+  let t : TyW := [.name ⟨.here, ["T"]⟩ 0]
+  [("box_new", { generics := [{ name := "T" }], params := [{ name := "value", ty := t }],
+      results := [{ name := "result", ty := .name ⟨.here, ["Box"]⟩ 1 :: t }], row := [.lit "pure"] }),
+   ("slots_new", { generics := [{ name := "T" }, { name := "N", kind := "const", ty := [.prim "u64"] }],
+      results := [{ name := "result", ty := .name ⟨.here, ["Slots"]⟩ 2 :: t ++ [.const { left := .name "N" }] }],
+      row := [.lit "pure"] })]
+
+/-- What chapter 6 reads from other parts, as the probes need it: the
+operation table's dotless names they meet, the prelude's constructors and
+built-in bounds, its function signatures, and the result of an operation
+row: a comparison gives `Bool`, and every other row its first operand's
+type. -/
+def l3Fixture : Kernel.L3Params :=
+  { opNames := ["iadd", "isub", "imul", "idiv", "irem", "ineg", "iand", "ior", "ixor", "ishl", "ishr", "imin",
+      "imax", "cvt", "reinterpret"],
+    prelExtra := [("Box", .structCtor), ("Slots", .structCtor), ("BoxSlots", .structCtor), ("Some", .enumVariant),
+      ("None", .enumVariant), ("True", .enumVariant), ("False", .enumVariant), ("Int", .builtinBound),
+      ("Float", .builtinBound), ("Eq", .builtinBound)],
+    prelSig := fun n => prelSigs.lookup n,
+    opResult := fun op tys =>
+      if ["==", "!=", "<", "<=", ">", ">="].contains op then some Kernel.Ty.bool else tys.head? }
+
+/-- A program's verdict: part L13's check with chapter 6's judgments and
+instance check, on the program whose typing-given view fields chapter 6
+fills. -/
 def runProbe (p : Program) : Verdict :=
-  check fixtureParams (selectFor p) [] (fun _ _ => []) fixtureSupplied p
+  check fixtureParams (selectFor p) (Kernel.chapter6Judgments fixtureParams l3Fixture)
+    (Kernel.chapter6InstanceCheck fixtureParams l3Fixture) fixtureSupplied (p.typed fixtureParams l3Fixture)
 
 inductive ProbeKind where
   | accept

@@ -194,6 +194,10 @@ structure L3Params where
   /-- The result type of an operation row that an operation spelling's
   operands select, its operand types given (OP-7, OP-17, part L5). -/
   opResult : String → List Ty → Option Ty := fun _ _ => none
+  /-- The kind of the operation a prelude callable's spelling names, when it
+  is a construction record [OP-13] or a row that grows a window [OP-10]
+  (part L5): its calls are operations to part L13's heap judgment. -/
+  opKind : String → Option Modules.OpKind := fun _ => none
   /-- Whether an actual's declared effect row is a subset of a formal's,
   after normalization (EFF-1, EFF-2, part L6). -/
   rowSubset : List STok → List STok → Bool := fun a b => a.all b.contains
@@ -757,15 +761,14 @@ def NameDomain.moduleDomains : NameDomain → List Domain
 -- spec TYPE-6 15d0e04d52391c1f
 /-- The module-level candidates of a name written alone in a domain: what
 part L13's `resolveName` finds in each of the domain's L13 domains, with
-its classes in that domain, and the prelude's built-in bounds. -/
+its classes in that domain, and the prelude's constructors and built-in
+bounds of that spelling. -/
 def moduleCandidates (sc : Scope) (dom : NameDomain) (name : String) : List Found :=
   let ts := (dom.moduleDomains.filterMap fun md => Modules.resolveName sc.pr sc.p sc.m sc.f md name).flatMap
     fun t => ((targetClasses sc.pr sc.l3 t).filter (·.domain == dom)).map fun c => Found.target t c
-  let bounds := if dom == .builtinBound then
-      ((sc.l3.prelExtra.filter fun x => x.1 == name && x.2 == .builtinBound).map fun x =>
-        Found.target (.prelude x.1 .typeName) x.2)
-    else []
-  (ts ++ bounds).foldl (fun (acc : List Found) (x : Found) => if acc.any (·.key == x.key) then acc else acc ++ [x])
+  let extras := (sc.l3.prelExtra.filter fun x => x.1 == name && x.2.domain == dom).map fun x =>
+    Found.target (.prelude x.1 .typeName) x.2
+  (ts ++ extras).foldl (fun (acc : List Found) (x : Found) => if acc.any (·.key == x.key) then acc else acc ++ [x])
     []
 
 -- spec TYPE-6 5e29061b1586fb44

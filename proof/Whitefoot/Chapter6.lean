@@ -289,6 +289,21 @@ def chapter6InstanceCheck (pr : Modules.Params) (l3 : L3Params) (p : Program) (i
 
 /-! ## The view fields typing fills -/
 
+/-- A prelude signature's written type as an operation's declared result
+type: a generic binder of `gens` by its position, a primitive or a named type
+by its spelling, and a decimal const argument by its value. -/
+def declaredRef (gens : List String) (t : TyW) : TyRef :=
+  t.filterMap fun
+    | .prim kw => some (.head kw 0)
+    | .name q k =>
+      match q.single? with
+      | some n =>
+        if k == 0 && gens.contains n then (gens.findIdx? (· == n)).map TyTok.param else some (.head n k)
+      | none => some (.head ((q.comps.getLast?).getD "") k)
+    | .const ⟨.name n, none⟩ => (gens.findIdx? (· == n)).map TyTok.param
+    | .const ⟨.num v, none⟩ => some (.const v)
+    | _ => none
+
 -- spec FN-5 0bd8ed50fedcde08
 /-- The callee a call names, as part L13's view holds it: a function path
 with its type arguments, type arguments then const arguments, and its
@@ -299,6 +314,11 @@ def calleeView (sc : Scope) (nt : Nat) (i : Nat) (c : CallW) : Option Callee :=
   let name := (c.callee.comps.getLast?).getD ""
   if c.callee.single?.isSome && fnParams.contains name then (fnParams.findIdx? (· == name)).map Callee.formal
   else if isTypeSpelling name || c.member.isSome then none
+  else if let (some n, some k) := (c.callee.single?, c.callee.single?.bind sc.l3.opKind) then
+    let declared := match sc.l3.prelSig n with
+      | some s => (s.results.head?.map fun x => declaredRef (genericBinders s.generics) x.ty).getD []
+      | none => []
+    some (.op k declared)
   else
     let tys := c.targs.filterMap fun t =>
       match t with
