@@ -86,6 +86,7 @@ inductive Held where
   | owned (v : Owned)
   | ref (p : Place)
   | range (base : Place) (elems : List Place)
+  deriving DecidableEq
 
 /-- The places a reference selects: its one target, or its elements; `none`
 for an owned value. -/
@@ -99,14 +100,6 @@ def Held.targets : Held → Option (List Place)
 def Held.base : Held → Option Place
   | .range b _ => some b
   | _ => none
-
-/-- Whether two held values are the same value or the same place. -/
-def Held.beq : Held → Held → Bool
-  | .owned v, .owned w => v == w
-  | .ref p, .ref q => p == q
-  | _, _ => false
-
-instance : BEq Held := ⟨Held.beq⟩
 
 -- spec EXEC-3 1799a0a2f8272729
 /-- The three kinds of access: a read gives the value a place holds, a write
