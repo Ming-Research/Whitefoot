@@ -98,8 +98,8 @@ arguments, each read whole with as much fuel as it has tokens: none when
 one does not read back, which then names no type or value of this program,
 so no argument is dropped and every argument keeps its position. -/
 def instanceArgs (inv : Inventory) (nt : Nat) (tys : List TyRef) : Option (List Ty × List CArg) :=
-  some ((tys.take nt).filterMap fun r => (Ty.ofTyRef inv 0 (r.length + 1) r).map (·.1),
-    (tys.drop nt).filterMap fun r => (CArg.ofTyRef 0 (r.length + 1) r).map (·.1))
+  ((tys.take nt).mapM fun r => (Ty.ofTyRef inv 0 (r.length + 1) r).map (·.1)).bind fun σ =>
+    ((tys.drop nt).mapM fun r => (CArg.ofTyRef 0 (r.length + 1) r).map (·.1)).map fun ρ => (σ, ρ)
 
 /-- Whether a const argument is a value: a literal, or an operation over
 values, which `const-reject` evaluates. -/
