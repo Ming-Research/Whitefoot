@@ -167,6 +167,205 @@ No row of "Active checker formed, new formation stopped at a compiler limit" is 
 checker forms and the new formation refuses are the three of that list and the range clause of note 6, which the
 active checker refuses too.
 
+## Rejections under the draft's rules (item 479)
+
+Item 479 gives every refusal of the formation a rule, a condition and a
+reason, and prints it under the draft's rules (the owner's answer to
+`rel5-under-draft-rules`, option 1). The active rules are untouched: under
+them the formation still runs only while a test records.
+
+### What each refusal is
+
+Each of the 32 `Failure::refused` sites of `compiler/src/semantic/kernel/relation/form.rs`
+returns one of twelve reasons (`Refusal`), and every reason cites [REL-5]
+with the condition below, read against `spec/next/kernel-spec.md`. The three
+reasons of 2026-12-06 split: `NonAffine` is `Product`, `Unbound` is
+`UnboundRoot` or `NoTwoVersions`, and each `NoSiteAdmits` site was read
+again and became the reason of the condition the draft fails, or a formed
+relation, or a limit, or the one form an earlier rule rejects (below).
+
+The last column, `Refusal::earlier_rules`, names the rules the draft defines
+before REL-5 whose own rejected conditions take some form of the reason;
+TYPE-7, TYPE-5, REF-4 and OP-4 were read for each. Where it names none, no
+rule before REL-5 rejects the form outside a relation: an ordinary
+expression may multiply two variables, any value may be compared, a variant
+test, an entry version and an equality type are relation forms alone
+[REL-2, MSR-3, OP-16, which state no rejection], and the last three reasons
+are REL-5's own conditions.
+
+| Reason | Sites | REL-5 condition | The form | Rules before REL-5 that reject it |
+| --- | --- | --- | --- | --- |
+| `Product` | 1 | 1 | a product of two factors neither of which is a constant expression, a const generic counting as a constant [REL-2] | none |
+| `NotAValue` | 6 | 1 | a call, a constructor, a borrow, a `move`, a literal of no number type, a truth value as an operand, or a row whose domain does not hold for every operand (note 9) | TYPE-5 condition 4 (an expression of another type than its position fixes); TYPE-7 condition 2 (a borrow or use of a complete run) |
+| `NotAnInteger` | 2 | 1 | a non-integer operand of `+`, `-`, `*`, a range endpoint or an ordering | TYPE-5 condition 4 |
+| `NotARelation` | 1 | 1 | a clause whose value states no atom | none: the draft's OP-5 judges branch conditions, and REL-2 states no rejection |
+| `NoSuchStep` | 8 | 1 | a step the selected value does not have, a range step among them | TYPE-5 condition 3 (a field or measure its base's type lacks); TYPE-7 condition 3 (a referent step after no reference); REF-4 (a range step over a base with no range kind); OP-4 (a subscript of a base whose cell admits none) |
+| `UnboundRoot` | 1 | 1 | a root the place's REL-3 row does not admit | TYPE-5 condition 2 (a place base whose lookup fails, which admits a result binder only where REL-3 does) |
+| `NoTwoVersions` | 6 | 2 | an entry former or `unchanged` over a read with one version [MSR-3]; an entry former is refused at the former itself | none |
+| `NotAVariant` | 1 | 2 | a variant atom whose operand has no variants or does not declare V | none |
+| `NotAnEqualityType` | 3 | 2 | a value equality whose sides are not of one equality type [OP-16], as the draft's type property table gives it: `Box<T>`, a runtime-capacity `Array<T>` and a float are none, nor is a type whose declaration removes a capability or that owns one of these | none |
+| `BinderUnread` | 1 | 4 | a type invariant whose written relation reads no place below its binder, a read multiplied by zero included (new) | none |
+| `ManyBinders` | 1 | 5 | a range clause of more than two bound variables (new) | none |
+| `ConflictingVariants` | 1 | 5 | a conclusion requiring two variants at one key, or one its guards exclude (new) | none |
+
+A reference not followed by `^`, or a run or a window's pages read whole,
+was the thirteenth reason, `Unselected`. TYPE-7's conditions 1 and 2 reject
+every such form at the complete place, the node the formation refused, so
+the formation now stops there with `FormationFailure::Preceded` naming
+TYPE-7 and prints nothing of its own; its pair and repair are gone.
+
+`UnboundRoot` and `NoTwoVersions` share the two version lookups of a place,
+counted under `NoTwoVersions` above. The three conditions marked new refuse
+only relations the active checker refuses too, so
+`every_relation_the_active_checker_forms_the_new_formation_forms` loses none.
+A generic function's relation is formed at its symbolic instance, a value
+of a type parameter taken as an integer, and again at each concrete
+instance, where a form its use does not admit makes that instance inactive,
+owed nowhere and holding nowhere (`spec/next/kernel-spec.md`, REL-3's
+bullet on generic functions). The draft's rules therefore print a refusal
+only at a nongeneric function or at a template's symbolic instance, where no
+type parameter has an argument other than a type parameter, read from the
+function's template, and the formation takes every value of a type
+parameter as an integer. Two earlier readings failed the ledger test:
+printing at every instance stopped the prelude's `array_filled`, whose
+`result[k] == value` over `T: copy` is no equality at the template
+(fast run 47923278304), and printing only at concrete instances refused
+`value <= value` at `probe::<Bool>` in the three
+`share2-pos-binding-named-only-in-inactive-*-one-object` cases (fast runs
+47925865369 and 47930431663). A type invariant of a type with type
+parameters is still judged at every instance, where REL-3 makes a refused
+concrete instance inactive too; the formation does not yet tell its
+instances apart, and the ledger test meets no such case. Where a concrete instance is judged
+before its template's symbolic instance and the active checker refuses it
+there, the unit stops at the active rule before the draft's rules reach
+the symbolic instance: `probe::<Bool>` over a three-binder clause stops at
+RANGE-1 (fast run 47931881463), whose rule map rows include REL-5.
+
+An equality over an array whose length is a symbolic const stops at the
+limit `EqualityParts`: OP-16 makes such an array of an equality element an
+equality type, but no finite list gives its parts
+(`range1-pos-aggregate-symbolic-array`, `fill::<Row<n>>`).
+
+Whether a value equality's type is an equality type is read from the
+draft's type property table (`Resolver::equality`), and only where the table
+cannot read a part, a type parameter's or a symbolic constant's, do the
+type's parts decide at that instance. The formation first decided it from
+the parts alone, so it expanded a `Box<u32>` through its content and a
+`nocopy` struct through its fields, and the draft printed the active OP-1
+there, not REL-5; the test
+`draft_rules_refuse_a_value_equality_of_a_type_that_has_no_equality` holds
+both to REL-5 condition 2.
+A type that holds itself through a `Box` was the case the limit
+`EqualityParts` stopped at when the expansion met the type again; it is
+now no equality type and fails condition 2 (site test
+`a_type_that_holds_itself_through_a_box_has_no_value_equality`).
+
+A product whose constant factor is a const generic the instance does not
+fix, `n * x` at a generic function's symbolic instance, is a product
+REL-2 admits [MSR-6], but no integer coefficient of an affine sum states
+`n`. It stops at the limit `SymbolicFactor`, so the active outcome stands,
+and at an instance that fixes `n` it forms scaled by that value (site test
+`a_product_with_a_const_generic_factor_forms_or_stops_at_a_limit`). It was
+refused as `Product` and printed REL-5 condition 1; the test
+`draft_rules_admit_a_product_with_a_const_generic_factor` fails on any
+REL-5 for `n * x` or `n * n`.
+
+A disequality of two non-integer values in a range clause forms where the
+values have no payload part, as the complement of their equality, and stops
+at the limit `RangePayloadDisequality` where they have one (note 6).
+
+Left to other stages, which the active checker judges today and the rule map
+maps: condition 1's field accessibility [MOD-5], the lookup of an
+invariant's root name, condition 3 (a route), condition 4's opaque type,
+field visibility and distinct names, condition 6 (a contract block holds a
+clause) and condition 7 (a postcondition no exit selects).
+
+### One node, two rules
+
+DIAG-4 makes rejections established at one node one rejection, citing the
+established rule the draft defines first. Under the draft's rules a refused
+relation therefore yields to the active checker's rejection where that
+rejection is at the refused node or a node containing it, and the rule map
+gives its rule to one of the reason's earlier rules, a rule the draft
+defines before REL-5 whose `Rejection:` line is not `none`
+(`relation_shadow.rs`, `DraftStop::yields_to`). `compiler/build.rs` reads
+the draft's rule order, each rule's `Rejection:` line and the map's
+destinations from `spec/next/`, and `spec::draft` answers from them. A map
+destination alone does not precede REL-5: OP-5 maps to OP-5 and REL-2, the
+draft's OP-5 judges branch conditions, and REL-2 rejects nothing, so a
+requirement that states no atom cites REL-5.
+
+`driver::draft_rules::tests::draft_rules_cite_an_earlier_rule_at_the_same_node`
+holds the nine cases of "Both refused" that the active checker rejects by
+TYPE-7 or TYPE-5:
+
+| Case | Under the draft's rules |
+| --- | --- |
+| `type7-neg-range-referent-contract`, `-contract-indexed-field`, `-invariant`, `-range-clause` | TYPE-7 at the active checker's node |
+| `type7-neg-atomic-entries-implicit-header-measure` | OP-1 at `shared_map_new`, which the draft's prelude does not have (`spec-redesign/T4-TARGETS.md`, C10); respelled with `map_new` and `shared_new`, its entries held by `let es = &t^[keys];`, TYPE-7 at `es.len`, where the active checker rejects the case |
+| `type5-neg-absent-array-measure-in-factor`, `type5-neg-absent-runtime-array-measure-in-factor` | TYPE-5 at the active checker's node |
+| `type7-neg-range-referent-range-borrow`, `-range-move` | REL-5 condition 1 (`NotAValue`) at `&r^` and `move r^`, which hold TYPE-7's `r^` inside them: two nodes, so two rejections, and the order of rejections at distinct nodes is the implementation's [DIAG-4] |
+
+`fn8-neg-requires-non-bool-check` and `op5-neg-unused-formal-formation-3`
+still cite REL-5 there. On the code before the change
+(side commit `bd5d2431e`, fast run 47957191557) the test failed at
+`type7-neg-range-referent-contract`, printed as REL-5 `Unselected` at `r^`;
+on `0084d8981` (fast run 47957196056) it failed at `-range-move`, which the
+first version of the test held to TYPE-7, printed as REL-5 `NotAValue` at
+`move r^`; on `58dde8f54` (fast run 47958794919) it failed at
+`type7-neg-atomic-entries-implicit-header-measure`, OP-1 at `shared_map_new`.
+On side commit `321414d41` (fast run 47958788061), the tests on the code
+before the change, the six cases now held to TYPE-7 or TYPE-5 at the active
+checker's node printed REL-5 at `r^`, `.field`, `.cap` and `.head`.
+`spec::draft::tests::each_earlier_rule_of_a_refusal_rejects_before_rel_5`
+failed on side commit `3a29a8473`, where `NotAValue` also named OP-16
+(fast run 47954665610).
+
+A range step in a read is `NoSuchStep`; where the base's type has no range
+kind, REF-4 rejects the same `psuffix`, and the draft's rules cite REF-4
+where the active checker rejects that node by REF-4. No case or test writes
+such a step inside a relation, so that line is a reading, not a run.
+
+### The ledger's targets
+
+Before this item 36 ledger targets cited a rule whose `Rejection:` line is
+`none`: REL-1 (13), REL-3 (4) and DER-1 (16) in `t8.jsonl`, DER-1 (2) in
+`t7.jsonl` and MSR-3 (3) in `t1.jsonl`. Each now cites the rule the draft
+gives:
+
+| Cases | Target | Where the line is |
+| --- | --- | --- |
+| `range1-neg-unchanged-loop-invariant`, `-requirement`, `-type-invariant`, `-result-rooted`, `-readonly-parameter` | REL-5, condition 2 | ledger |
+| `msr3-neg-entry-bare-type-invariant`, `-ordinary-type-invariant`, `-range-type-invariant` | REL-5, condition 2, at the entry former | `research/investigations/spec-redesign/T1-TARGETS.md`, section 4: the active checker's MSR-3 judgment of a type invariant stops the unit before the formation forms it |
+| `range1-neg-variant-integer-operand`, `range1-neg-variant-undeclared` | REL-5, condition 2 | ledger |
+| `range2-neg-bool-guard-undefined-payload` | REL-5, condition 5 | ledger |
+| `ent3-neg-integer-earlier-arm-equality`, `ent3-neg-integer-value-fact-in-else`, `range3-neg-integer-selection-after-write`, `range3-neg-variant-wrong-variant` | REL-6 (the active checker cites INV-1, whose rows include REL-6) | ledger |
+| the 14 `range3-neg-*` of DER-1 and the two `share1-neg-frozen-range-*` | REL-6 | `research/investigations/spec-redesign/T8-LEDGER-PENDING.md` and `T7-TARGETS.md`: the active derivation cites RANGE-3, whose one row maps it to DER-1 |
+| `range1-neg-unchanged-guard`, `-ordinary-relation`, `-whole-window` | REL-6 | `T8-LEDGER-PENDING.md`: REL-5 forms them, the instance is not derived, and the active checker's RANGE-1 still stops them |
+| `range1-neg-unchanged-entry-rooted`, `-measure` | accept | `T8-LEDGER-PENDING.md`: REL-5 forms them and the instance is derived |
+
+Printing REL-5 under the draft's rules met one more target whose rule judges
+no requirement: `op5-neg-unused-formal-formation-3` (`t5.jsonl`) writes
+`requires value;` over a `u64`, which states no atom, and targeted OP-5,
+which judges branch conditions; it now targets REL-5, condition 1.
+Forming a generic function's relation at its symbolic instance met another:
+`call4-neg-type-parameter-step` (`t1.jsonl`) writes `result.item.count`
+where `item` is a value of `T`, taken as an integer there, so REL-5
+condition 1 rejects the step `.count`; it targeted REL-6, which judges an
+instance that is formed (fast run 47931881463), and now targets REL-5.
+
+The matcher compares a target by the rule map, whose RANGE-1 and FN-9 rows
+include REL-5, so a REL-5 target is met by the active checker's RANGE-1 or
+FN-9 as well. Each of the ten lines this item targets at REL-5 therefore has
+a row of
+`driver::draft_rules::tests::draft_rules_reject_a_relation_not_formed_with_its_condition`
+that asserts the active rule, then REL-5 itself under the draft's rules
+with the place, the condition and the reason its `why` names: the eight
+RANGE-1 lines of the table above, `call4-neg-type-parameter-step` (FN-9;
+postcondition, condition 1, `NoSuchStep`) and
+`op5-neg-unused-formal-formation-3` (OP-5, whose rows do not include REL-5;
+requirement, condition 1, `NotARelation`).
+
 ## What the comparison does not reach
 
 - The active checker stops at a case's first rejection, so a relation after
@@ -195,9 +394,9 @@ None of these commits but `4b711f185` is on the branch.
 Each note is an observation of what the formation does; whether the language
 keeps it is the chapter's decision.
 
-1. REL-1 says "Rejection: none". The formation refuses with a reason and no
-   rule id: `NonAffine`, `Unbound`, `NoSiteAdmits`. Chapter 10 owes the
-   sentence that rejects each.
+1. REL-1 says "Rejection: none"; REL-5 states the rejection, and each reason
+   of the formation now cites it with its condition (section "Rejections
+   under the draft's rules").
 2. Every comparison is built by one constructor that merges terms, divides by
    the coefficients' greatest common divisor (rounding a bound toward the
    stronger integer bound) and orients `==` and `!=`, so `a == b` and
@@ -224,14 +423,15 @@ keeps it is the chapter's decision.
    A requirement forms it today, an enum's, a Bool's and a struct's alike
    (site test `a_non_integer_disequality_the_active_checker_forms_is_formed`),
    so every site forms it. In a range clause's guard or conclusion it is
-   `NoSiteAdmits`, as RANGE-1 refuses it today
-   (`range1-neg-equality-bool-disequality`): each conclusion holds where its
-   own reads are defined, so the payload reads under a negated equality
+   formed where the values have no payload part, a Bool's included, which
+   RANGE-1 refuses today (`range1-neg-equality-bool-disequality`, site test
+   `a_range_disequality_of_two_bools_is_formed`). Where they have one it
+   stops at the limit `RangePayloadDisequality`: each conclusion holds where
+   its own reads are defined, so the payload reads under a negated equality
    would narrow where it is claimed, and over `Option<u32>` it would not hold
    where one side is `None` and the other `Some` (site test
-   `a_range_disequality_of_payload_values_is_not_formed`). Chapter 10 owes a
-   reading of a negated value equality under per-part definedness before a
-   range relation can state it.
+   `a_range_disequality_of_payload_values_stops_at_a_limit`). [REL-1] admits
+   the form, so it is no rejection.
 7. A plain relation forms `==` of two non-integer values as the conjunction of
    their parts, each payload part required only where both sides hold its
    variant. No conformance relation depends on it. A Bool formed as a
@@ -248,7 +448,7 @@ keeps it is the chapter's decision.
    (`inv1-neg-an-affine-factor-is-not-a-measure-former`) forms this way. C2
    maps both kinds of term to values.
 9. Partial and impure rows, such as `/`, `%`, the exact `iabs`, `ineg` and
-   shifts, and a narrowing bare `cvt`, are `NoSiteAdmits`. The judgment is
+   shifts, and a narrowing bare `cvt`, are `NotAValue` (REL-5 condition 1). The judgment is
    the active checker's own FN-8 admission, `Checker::clause_admits_row`.
    A range binder takes its endpoints' integer type, so a pure, total row
    over it selects its row there: `d^[k] == iand(k, 1_u64)` forms over the
