@@ -1305,6 +1305,15 @@ it. -/
 #guard !agreesAt delegatePair (1, 0) rToX
 #guard agreesAt (withoutRow delegatePair 1) (1, 0) rToX
 
+/- At `f`'s entry in `paramUnderParam` with `f`'s row removed, so that no
+reference parameter is reached and no conjunct on values reads `main`'s `w`,
+the frame agrees. With `w`'s slot 1, the target of the valid reference
+parameter `r: &u64`, rewritten to a struct, which `u64` does not take, it does
+not: a valid reference holds a place of its type's shape. -/
+#guard agreesAt (withoutRow paramUnderParam 1) (1, 0) fun _ s => s
+#guard !agreesAt (withoutRow paramUnderParam 1) (1, 0) fun _ s =>
+  putAt ⟨.binding ([], 0) "w", [Layout.slots, 1]⟩ (strct [u 9]) s
+
 /-- The number of `.apart` answers of a program's derivation that name places
 not under entries of two different reference parameters of the function's
 row, one of them a `writes` entry: only such a pair has every caller compared

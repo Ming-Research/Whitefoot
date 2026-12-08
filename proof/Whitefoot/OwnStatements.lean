@@ -177,14 +177,51 @@ def WindowPartsSound : Prop :=
     (∀ i ∈ partOffsets .next n c, i ∈ partOffsets .free n c) ∧
     (∀ i ∈ partOffsets .last n c, i ∈ partOffsets .filled n c)
 
-/-- WIN-1, line 3: in a realized run, an element of a window at a logical
-offset the state proves below its `len` holds a value: no program point
-observes a slot inside the window as empty. -/
+section
+variable {Ty : Type} [DecidableEq Ty]
+
+/-- Whether the state proves, before each payload step of a place, that the
+enum there holds that variant (`Query.variant`), which a payload selection
+needs [STATE-2]. -/
+def variantsProved (pr : Query Ty → Bool) (p : RPlace Ty) : Bool :=
+  (List.range p.steps.length).all fun n =>
+    match p.steps[n]? with
+    | some (.payload v _) => pr (.variant (p.take n) v)
+    | _ => true
+
+/-- Whether each step of a place that selects by a window's descriptor (a
+subscript, range, page, part or segment step) names the type the body gives
+the place it steps from (`Body.placeTy`), but below a step that selects a
+range's elements, where the step selects among them by offset alone
+[TYPE-8]. -/
+def stepsTyped (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) : Bool :=
+  (List.range p.steps.length).all fun n =>
+    let belowElems : Bool :=
+      match (p.take n).steps.getLast? with
+      | some (.range ..) | some (.page ..) | some (.segAll _) | some (.segment ..) => true
+      | _ => false
+    match p.steps[n]? with
+    | some (.index t _) | some (.range t _ _) | some (.page t _) | some (.part t _) | some (.segAll t)
+    | some (.segment t _) => belowElems || b.placeTy tc (p.take n) == some t
+    | _ => true
+
+end
+
+/-- WIN-1, line 3: in a realized run, every place that the run-time
+resolution (`resolvePlace`) of a subscript the first event of a node names
+selects holds a value, where the state proves the subscript below its base's
+`len` and the place's other subscripts and ranges within theirs
+(`boundedIn`), the variant of each payload step (`variantsProved`), and each
+step names its storage's type (`stepsTyped`), and the place names no window
+part [TYPE-10]: no program point observes a slot inside a window as empty. -/
 def NoHoleObserved : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
     (f : Frame P) (fn j : Nat), R.runs m st f fn j →
-    ∀ (b : RPlace Ty) (t : Ty) (i : Sym), R.pr fn j (.ltLen i b) = true →
-      ∀ q ∈ R.places m f (b.extend [.index t i]), m.store.holds q = true
+    ∀ (b : Body Ty) (node : Node Ty), R.prog[fn]? = some b → b.nodes[j]? = some node →
+    ∀ e ∈ node.evs.head?.toList, ∀ p ∈ e.places, ∀ (base : RPlace Ty) (t : Ty) (i : Sym),
+      p = base.extend [.index t i] → boundedIn (R.pr fn j) p = true → variantsProved (R.pr fn j) p = true →
+      stepsTyped R.tc b p = true → namesPart p = false →
+      ∀ sel, resolvePlace R.tc b (R.val m f) m.store f.act p = some sel → ∀ q ∈ sel.places, m.store.holds q = true
 
 /-- OWN-1 and OWN-17: in a realized run, every binding the judgment holds
 live on entry to a node holds a value there, so no use the judgments admit
