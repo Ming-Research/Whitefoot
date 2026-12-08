@@ -21,7 +21,7 @@ pub(crate) const fn negated(written: Written) -> Written {
     match written {
         Written::Equal => Written::NotEqual,
         Written::NotEqual => Written::Equal,
-        Written::Less => Written::GreaterEqual,
+        Written::Less => Written::Less,
         Written::LessEqual => Written::Greater,
         Written::Greater => Written::LessEqual,
         Written::GreaterEqual => Written::Less,
