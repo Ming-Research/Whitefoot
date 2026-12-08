@@ -241,7 +241,7 @@ def constProgramWith (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : Mo
                               rule := "CONST-2", point := none, site := d.site })
   let reads : List ((String × String) × String) := found.filterMap fun (c, x, r) =>
     match r with
-    | .ok (.target (.decl (.decl n k) _) _) => some ((c, x), if n == m then k else (DeclRef.decl n k).text)
+    | .ok (.target (.decl (.decl n k) _) _) => if n == m then none else some ((c, x), (DeclRef.decl n k).text)
     | _ => none
   let spelled (c x : String) : String := (reads.lookup (c, x)).getD x
   let resolved := found.filterMap fun (c, x, r) =>
