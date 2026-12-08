@@ -30,7 +30,7 @@ rejected before any invariant of the function is judged, and only a
 reachable loop header or invariant statement is judged as one [REL-6]: part
 L7 reads this set. -/
 def reachable (b : BodyView T) : List Nat :=
-  bodyReach b b.vertices [b.entry] [b.entry]
+  bodyReach b (b.nodes.length + 3) [b.entry] [b.entry]
 
 /-- Which of FN-11's two conditions fails. -/
 inductive Fn11Fail where
