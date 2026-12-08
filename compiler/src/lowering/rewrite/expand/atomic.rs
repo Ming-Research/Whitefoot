@@ -985,10 +985,9 @@ impl<'a> Expansion<'_, '_, 'a> {
     }
 
     /// Gives up every group before the exit `inner` leaves the statement: a
-    /// return, a loop exit or a value initializer's `give`, after its value,
-    /// ahead of its releases and a return's join; or, for a propagation,
-    /// after the releases of its `Err` block, ahead of its join, as today's
-    /// lowering leaves there.
+    /// return, a loop exit, a value initializer's `give` or a propagation's
+    /// `Err` block, after its value and the places of its releases, ahead
+    /// of a return's join, as today's lowering leaves there.
     fn leave_at_exit(
         &mut self,
         statement: &mut Statement<'_>,
@@ -1018,11 +1017,10 @@ impl<'a> Expansion<'_, '_, 'a> {
             .zip(&body.origins)
             .position(|(instruction, origin)| {
                 origin.statement == inner
-                    && match instruction {
-                        IrInstruction::Analysis(IrAnalysisInstruction::Release { .. }) => !propagates,
-                        IrInstruction::Analysis(IrAnalysisInstruction::ContextJoin { .. }) => true,
-                        _ => false,
-                    }
+                    && matches!(
+                        instruction,
+                        IrInstruction::Analysis(IrAnalysisInstruction::ContextJoin { .. })
+                    )
             })
             .unwrap_or(body.instructions.len());
         let mut cursor = Cursor { block, at };
