@@ -658,7 +658,7 @@ def DeclView.localDecls (d : DeclView) : List LocalName :=
     | some s =>
       let one (name : String) (sort : LocalSort) : LocalName :=
         { name, domain := some .value, sort, pos := .sig k, site := d.site }
-      (s.clauses.filterMap Clause.defined).map (one · .contractDef)
+      s.params.map (one ·.name .sigParam) ++ (s.clauses.filterMap Clause.defined).map (one · .contractDef)
     | none => []
   let ps := d.header.params.map fun x => hdr x.name .value .param
   let rs := d.header.results.map fun x => hdr x.name .value .result
