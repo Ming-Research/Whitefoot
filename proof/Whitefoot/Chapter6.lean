@@ -226,9 +226,7 @@ def constProgramWith (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : Mo
     match r with
     | .ok (.target (.decl (.decl n _) cd) _) =>
       if n == m then none
-      else ((other n).find? (·.1 == cd.name)).bind fun (_, t, v) => match t with
-        | .int .. => some (x, t, v)
-        | _ => none
+      else ((other n).find? (·.1 == cd.name)).map fun (_, t, v) => (x, t, v)
     | _ => none
   let declared := found.flatMap fun (_, x, r) =>
     match r with
