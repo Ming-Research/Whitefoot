@@ -8,6 +8,10 @@ The workflows that time a change against its base are measurements declared in `
 - rejected: the owner proposed holding a few cores of a machine back for the timing workflows while its other jobs ran; the owner rejected it, because the engine empties the whole NUC for a measurement.
 - rejected: an agent proposed declaring the scaling workflows (par-suite, par-default-accept, scale-echo) as measurements too; the owner rejected it, because an agent could then name them itself, and they need more threads than the NUC and the owner's nod each time.
 
+### decision the-nuc-takes-only-the-engines-jobs
+The NUC's runners take only the measurement workflows the engine dispatches: a runner group admits them on main, and a static check fails a workflow of this repository that names the machine.
+- rejected: an agent proposed leaving the runners open to every workflow and only clearing scratch directories that no run uses; the owner rejected it, because a temporary workflow on the machine still takes processors and memory and disturbs the readings.
+
 ### decision owner-started-timing-runs-take-the-machine-gate
 A timing workflow the owner starts on the whole 14900K sources the machine's gate in the step that times, so the machine's other jobs wait until the step ends.
 - rejected: an agent proposed no gate, with the owner confirming the machine is idle before each start; the owner rejected it, because a busy machine gives numbers that are not clean, and neither the engine nor the workflow would see it.
