@@ -342,20 +342,28 @@ outside REL-4 53e87809fe712882 Rejection: none. states no behavior of the machin
 # Chapter 11, proof: the state, its sources, joins, loop headers and calls,
 # part L8; the one derivation, its ceilings and the redundancy basis, part L9;
 # certificates, part L10; invariants, part L11.
-pending STATE-1 L8
-pending STATE-3 L8
-pending STATE-6 L8
-pending STATE-2 L8
-pending STATE-4 L8
-pending STATE-5 L8
+rule STATE-1
+rule STATE-3
+rule STATE-6
+rule STATE-2
+rule STATE-4
+rule STATE-5
 rule DER-1
 rule DER-2
 rule DER-3
-pending CALL-6 L8
+rule CALL-6
 rule PRF-1
 rule PRF-2
 rule INV-2
 outside INV-2 53e87809fe712882 Rejection: none. states no behavior of the machine
+
+# Lines of chapter 11 that state nothing of the machine's behavior.
+outside STATE-1 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside STATE-3 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside STATE-6 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside STATE-2 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside STATE-4 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside STATE-5 53e87809fe712882 Rejection: none. states no behavior of the machine
 
 # Lines of DER-1, DER-2 and DER-3 that state nothing of the derivation's
 # behavior.
