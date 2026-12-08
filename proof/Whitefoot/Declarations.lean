@@ -440,9 +440,8 @@ def boundsOf (sc : NameScope) (d : DeclView) : List Bound :=
 /-- The integer type of a declaration's const parameter or const binder of a
 spelling, an introduction's const binder taking its header parameter's. -/
 def constParamTy (sc : NameScope) (name : String) : Option Ty :=
-  (expandParams sc sc.d.header.generics).findSome? fun
-    | .c n t => if n == name then some t else none
-    | _ => none
+  sc.d.header.generics.findSome? fun g =>
+    if g.kind == "const" && g.name == name then some (elabTy! sc none g.ty) else none
 
 /-- A declaration's function parameters after FN-3's expansion, in order, by
 their identities: a function parameter of an introduction is its function
