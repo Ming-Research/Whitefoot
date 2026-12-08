@@ -595,10 +595,10 @@ theorem emodNat_cast (t : IntTy) (z : Int) :
   unfold emodNat
   by_cases hz : 0 ≤ z
   · have e : ((z.toNat : Nat) : Int) = z := Int.toNat_of_nonneg hz
-    rw [if_pos hz]
+    rw [ite_eq_left hz]
     cases t <;> simp only [IntTy.bits, Nat.reducePow] <;> omega
   · have e : (((-z).toNat : Nat) : Int) = -z := Int.toNat_of_nonneg (by omega)
-    rw [if_neg hz]
+    rw [ite_eq_right hz]
     cases t <;> simp only [IntTy.bits, Nat.reducePow] <;> omega
 
 /-- wrap_T(z) is r - 2^K where T is signed and r >= 2^(K - 1), r being z
@@ -613,7 +613,7 @@ theorem wrap_spec (t : IntTy) (z : Int) :
     have hc : (t.signed && decide (2 ^ (t.bits - 1) ≤ emodNat z (2 ^ t.bits))) = true := by
       rw [h.1]
       first | exact decide_eq_true h.2 | simpa using h.2
-    first | exact if_pos hc | (unfold wrap; exact if_pos hc)
+    first | exact ite_eq_left hc | (unfold wrap; exact ite_eq_left hc)
   · refine Or.inr ⟨h, ?_⟩
     have hc : ¬(t.signed && decide (2 ^ (t.bits - 1) ≤ emodNat z (2 ^ t.bits))) = true := by
       intro hc
@@ -623,7 +623,7 @@ theorem wrap_spec (t : IntTy) (z : Int) :
         simp at hc
       · rw [hs] at hc
         exact ⟨rfl, by simpa using hc⟩
-    first | exact if_neg hc | (unfold wrap; exact if_neg hc)
+    first | exact ite_eq_right hc | (unfold wrap; exact ite_eq_right hc)
 
 /-- wrap_T(z) is a value of T. -/
 theorem wrap_mem (t : IntTy) (z : Int) : t.mem (wrap t z) = true := by
