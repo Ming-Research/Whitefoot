@@ -144,6 +144,30 @@ fn a_wake_callback_after_a_split_and_a_wrapper_after_a_guard_function_compile_in
     );
 }
 
+/// The helper orders the test above leaves out: a wake callback before a
+/// split loop, a context wrapper before a guard function, a wake callback and
+/// a context wrapper in either order, a guard function and a wake callback in
+/// either order, and all four kinds in one function in the reverse of the
+/// order the tests above put them in.
+#[test]
+fn helpers_of_every_kind_in_the_orders_no_other_test_puts_them_compile_in_every_mode() {
+    compiles_in_every_mode(
+        "helpers_reversed.wf",
+        include_bytes!("lowering_corners/helpers_reversed.wf"),
+    );
+}
+
+/// A split loop inside the block of an atomic statement whose watch has a
+/// wake callback: today's lowering reserves the callback while it lowers the
+/// guard and the split's helpers while it lowers the block.
+#[test]
+fn a_split_loop_inside_an_atomic_block_with_a_wake_callback_compiles_in_every_mode() {
+    compiles_in_every_mode(
+        "split_in_atomic.wf",
+        include_bytes!("lowering_corners/split_in_atomic.wf"),
+    );
+}
+
 /// Programs of the corpus the survey compared plain and with `--par`, here
 /// also under the recursion-budget and sequential-refusal controls, which
 /// only the parallel program tests select.
