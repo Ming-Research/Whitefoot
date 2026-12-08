@@ -457,8 +457,8 @@ out. If it is so decided, `narrowRowRead`'s guard becomes an accepted run.
 
 ## Instances found before block F's proofs
 
-The research for block F (#819) ran ten more programs against the invariant
-as it is written. Each meets every premise of `RealizesProgram` that judges
+The research for block F (#819) ran eleven more programs against the
+invariant as it is written. Each meets every premise of `RealizesProgram` that judges
 the program (`premisesHold`), every step of its run realizes its node
 (`realizedThroughout`), and a frame of a machine it reaches does not agree.
 On commit `18132635b`, with no correction made, the `proof` check (GitHub
@@ -466,7 +466,7 @@ Actions run 48117262315) ran their guards green; a first form of
 `shadowedEntry` (commit `553856f44`, run 48114503415) released the local its
 entry binding named, so its return was not realized, and was rewritten.
 `updateWhole` was added after them and ran on commit `8d27cf225` (run
-48128547331). They
+48128547331), and `constRef` on commit `c650b831b` (run 48131201904). They
 are the section "Instances of `FramesAgree` found before block F's proofs" of
 `proof/Fixtures/OwnershipCounterexamples.lean`. No correction is made yet:
 the last column says what each needs and which block's statement it is.
@@ -482,6 +482,7 @@ the last column says what each needs and which block's statement it is.
 | `unreachedBelow`: `f(&e, &e.0[1])`, `f`'s row writes `p^` only, and `f` assigns `e`'s other variant | `FramesAgree`, by `argsHeld`, at `main`'s frame while `f` runs | `argsHeld` speaks of every reference parameter, and `fitsIn` of those the row reaches | the clause on what a waiting frame passed speaks of the parameters the row reaches (below) |
 | `updateUnderRef`: `s = &x`, then `set x = f(move x)` | `FramesAgree` and `StaticValidityIsRefValid`, by block D's `RowEventsAgree` at the update's node | the analysis keeps a reference at an update's target [OP-12], and the machine's step consumes the target, which ends the reference by the trace [REF-2] | OP-12 says the update's effect is a write of its target, with no program point between the old value's entry and the commit, and `programArgsApart` keeps every other argument apart from the target; so the reference is kept, and what departs is the record of a consumption of the target, or `refValid`'s reading of it |
 | `updateWhole`: `bump(&o)` with body `set r^ = keep(move r^)` | `FramesAgree`, at `bump`'s frame while `keep` runs and after it returns | as `updateUnderRef`: the reference ended by the trace is the parameter `r` itself, whose target is the update's target | as `updateUnderRef`; the analysis cannot be what changes, since ending `r` at an update of `r^` would refuse every use of the parameter after it |
+| `constRef`: `f(&C)` with `C` a named constant and `f`'s row `reads(p^)` | `FramesAgree` at `f`'s entry, by `CallEntryAgrees` | the machine's start binds no constant (`Machine.start`), so the place `p` was passed holds no value, and no premise of a step obligation says the store holds the constants | a premise that no formation and no reference argument names a place rooted at a constant, until the start binds the program's constants, as `entryTakesNothing` does for the entry's parameters; a constant admits no write (`Access.admitted`), so no premise is needed for a write of one |
 | `backwardSucc`: node 5 goes on at node 2 by its `succ` | `FramesAgree` at node 2, by block E's `EdgeKeepsAgreement` | `preds` joins only the predecessors before a node | block E's correction, whose branch probes the same defect |
 
 ### What block F's statements need beyond the instances
@@ -514,8 +515,11 @@ the current store:
 
 1. Cover. Each place a `writes` entry of the frame above selects, below its
    entry targets and argument temporaries, is a place of the waiting frame's
-   activation or lies under such a place of the waiting frame's own row
-   (`coverHeld`). A call gives it from `callArgsMatch`, `writesFromRows` and
+   activation, is rooted at no binding, or lies under such a place of the
+   waiting frame's own row (`coverHeld`). A place rooted at no binding is
+   never written in a realized run: a constant admits reads only, and an
+   object's state a write only within an atomic statement on it
+   (`Access.admitted`). A call gives it from `callArgsMatch`, `writesFromRows` and
    `rowsCover`; a self transfer keeps it by `rowsCover` and
    `tailArgsFromParams`.
 2. Protection. No such place is a proper prefix of a place a reference the
@@ -560,7 +564,7 @@ written paths; block B's `ContentWriteKeepsValidity` is the other direction.
 ### Block F's parts
 
 Block F is several thousand lines of Lean by item 819's count of its lemmas,
-an estimate, and its statements were false as written at four places (the
+an estimate, and its statements were false as written at five places (the
 table above). It is proved in four parts, each an item: part 1 first; part 2
 once part 1 has merged; parts 3 and 4, together, once part 1 and the other
 blocks' corrections of the shared definitions have merged (the invariant's
@@ -572,7 +576,7 @@ and one written beside it only through its statement as a premise.
 
 | Part | File | What it does | Premises it may take |
 | --- | --- | --- | --- |
-| 1 (item 819) | `Realizes.lean`, `OwnStatements.lean`, `OwnProofs/Interface.lean`, `OwnProofs/Calls.lean` | the four corrections: a premise on a body's names, a premise that no program writes a measure or a constant [TYPE-2, CONST-2], the clause for waiting frames (cover, protection, liveness) in place of `argsHeld`, and the typed-position conjunct of `frameAgrees`; the running frame's agreement as a hypothesis of `SuspendedFramesAgree`; `FramesAgree` as a premise of `EffectCover` and `CallAliasing`; the statement `WritesUnderRow`; and `OtherStepsAgree` | none |
+| 1 (item 819) | `Realizes.lean`, `OwnStatements.lean`, `OwnProofs/Interface.lean`, `OwnProofs/Calls.lean` | the five corrections: a premise on a body's names, a premise that no program writes a measure [TYPE-2], a premise that no reference names a constant, the clause for waiting frames (cover, protection, liveness) in place of `argsHeld`, and the typed-position conjunct of `frameAgrees`; the running frame's agreement as a hypothesis of `SuspendedFramesAgree`; `FramesAgree` as a premise of `EffectCover` and `CallAliasing`; the statement `WritesUnderRow`; and `OtherStepsAgree` | none |
 | 2, the cover | `OwnProofs/Cover.lean` | `WritesUnderRow`: at a machine whose running frame agrees, each write of its step outside its activation lies under a place a `writes` entry of its row selects below an entry target; and `EffectCover` from it | `EffectCover` takes `FramesAgree` |
 | 3, calls and returns | `OwnProofs/CallSteps.lean` | `CallEntryAgrees` and `ReturnAgrees` | D's `RowEventsAgree`, E's `EdgeKeepsAgreement`, `SuspendedFramesAgree`, B's `OverlapSound`, and the soundness of `mayProperPrefix` for a call's written paths |
 | 4, the waiting frames | `OwnProofs/Waiting.lean` | `SuspendedFramesAgree` and `CallAliasing` | `WritesUnderRow`, D's `RowEventsAgree`, B's; `CallAliasing` takes `FramesAgree` |
