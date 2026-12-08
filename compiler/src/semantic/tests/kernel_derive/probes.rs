@@ -15,7 +15,7 @@ use crate::semantic::kernel::derive::search::Work;
 use crate::semantic::kernel::derive::{Outcome, Shortcuts};
 
 use super::checked;
-use super::stand_in::{Walked, walk};
+use crate::semantic::kernel::stand_in::{Walked, walk};
 
 const CALLEES: &str = "fn at_most(value: u64, limit: u64) -> result: unit pure contract {\n  requires value <= limit;\n} {\n  return unit;\n}\n\nfn at_least(value: u64, limit: u64) -> result: unit pure contract {\n  requires value >= limit;\n} {\n  return unit;\n}\n\nfn below(value: u64, limit: u64) -> result: unit pure contract {\n  requires value < limit;\n} {\n  return unit;\n}\n\nfn coin(seed: u64) -> result: Bool pure {\n  return True();\n}\n\n";
 

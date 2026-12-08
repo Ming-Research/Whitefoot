@@ -14,7 +14,7 @@ use crate::semantic::kernel::relation::{Atom, CompareOp, Exact, Relation, Sum, W
 use crate::semantic::kernel::state::facts::{Carried, Fact, Selected};
 use crate::semantic::kernel::state::values::{Node, ValueId};
 
-use super::stand_in::walk;
+use crate::semantic::kernel::stand_in::walk;
 use super::{SPREAD, checked, each_invariant, formed, invariant_point, over_values, the_join, values_of};
 use crate::semantic::kernel::relation::recording::Site;
 
