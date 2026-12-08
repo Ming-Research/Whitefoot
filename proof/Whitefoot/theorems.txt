@@ -56,8 +56,8 @@ OwedInstancesHold L7 open
 RoutedOwedOnlyOnVariant L7 proved routedOwedOnlyOnVariant
 CarriedEnumerates L11 proved carriedEnumerates
 CarriedOrdered L11 proved carriedOrdered
-LiftMeansParts L11 open
-StoredPartKeepsCarried L11 open
+LiftMeansParts L11 proved liftMeansParts
+StoredPartKeepsCarried L11 proved storedPartKeepsCarried
 StepsOfAreOwnedParts L11 proved stepsOfAreOwnedParts
 TableNamesDistinct L3 open
 EveryTypeOneRow L3 open

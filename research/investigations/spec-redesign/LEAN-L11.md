@@ -79,9 +79,68 @@ type is `Ty.named d targs cargs`.
 - **No third subscript.** A path takes no third subscript: no invariant is
   lifted to it or below it, so the model does not build it.
 - **The walk.** `walkHolds` takes the instance at the tuples whose
-  subscripts `present` lists for the value each subscript selects in;
-  `LiftMeansParts` states that it agrees with `Lifted.holds` where
-  `present` lists exactly the slots that hold a part.
+  subscripts `present` lists for the value each subscript selects in, and,
+  where the subscript selects in a range reference's referent (part L4's
+  `Cursor.through`, which holds no value), at each offset of the referent
+  (`subscriptsAt`) [REF-4]. An offset whose element the store does not hold
+  is visited too, and the instance holds there as it does wherever the read
+  of the part is undefined. `LiftMeansParts` states that the walk agrees
+  with `Lifted.holds` where `present` lists exactly the slots that hold a
+  part.
+
+## A correction to the walk
+
+As item 499 wrote it, the walk followed a subscript only into a cursor that
+holds a value. Part L4 later gave a subscript a second place to select in,
+the referent of a range reference, so the walk visited no element of a
+range referent and `LiftMeansParts` was false: in the setting of
+`proof/Fixtures/InvariantCounterexamples.lean`, a root holding a range
+reference to one element whose type declares `never(e): 1 < 0`, the walk
+held while the instance at subscript 0 was false. REL-3's type invariant
+row owes the invariants a parameter's referent's type carries, so a monitor
+calling the walk at such a site would have missed the element. Item 513
+corrected `tuplesAlong` to take a range referent's offsets and kept the
+instance as that fixture, whose checks fail on the first walk and pass on the
+corrected one. No rule of the draft changed: INV-2 does not define the walk.
+
+## The proofs
+
+Item 513 proves the five statements in `proof/Whitefoot/CarriedProofs.lean`;
+each uses only Lean's three standard axioms and no other part's open
+statement, only the definitions of parts L3, L4 and L7 and L7's proved read
+lemmas (`RelReads.lean`, `RelProofs.lean`).
+
+- **The carried set.** Level `d` of `reachLevels` holds exactly the paths of
+  length `d` that `PathReaches` lets a type reach with at most two
+  subscripts, in the order of their steps' places; so `carried` holds
+  exactly INV-2's invariants on paths no longer than the program's
+  instances, in the carried set's order (`CarriedOrdered`), and a path on
+  which no type repeats is no longer than that, so the bound cuts no path
+  (`CarriedEnumerates`). `StepsOfAreOwnedParts` follows the Parts cell's
+  arms.
+- **The names.** `proof/Whitefoot/CarriedNames.lean` states what the proofs
+  read of `subscriptNames`: as many names as asked, distinct, none a name
+  the carrying term reads; the names of a longer path begin with a shorter
+  one's and continue as the names of the part's own invariants below it
+  (`subscriptNames_extend`), since the read of the part reads exactly the
+  term's names and the shorter path's.
+- **The frames.** `proof/Whitefoot/RelFrames.lean` (namespace
+  `Kernel.Frames`, part L7's side) states that a read and a term's value
+  look bound variables up only at the names the term holds, each a name it
+  reads, so frames agreeing on those names give one read and one value.
+  Parts L8 and L10, which bind a carried invariant's subscripts in a frame,
+  can use them.
+- **`LiftMeansParts`.** Each tuple the walk visits has one value per
+  subscript; at a tuple where the read of the part is defined, each
+  subscript selects a slot holding a part or an offset of a range referent,
+  which the walk visits, because the reads it makes in the frame of the
+  earlier subscripts are the whole tuple's reads, the later names being
+  fresh. At any other tuple the instance holds as it stands.
+- **`StoredPartKeepsCarried`.** A path is fixed by its steps' places, so an
+  invariant carried on a path extending the stored part's path is the
+  invariant the part's type carries, lifted from below the part, and its
+  instance at a tuple extending the part's tuple is literally that
+  invariant's instance over the read of the part.
 
 ## A gap the draft leaves
 

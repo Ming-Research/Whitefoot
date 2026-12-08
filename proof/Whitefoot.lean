@@ -30,9 +30,11 @@ import Whitefoot.Contract
 import Whitefoot.RelStatements
 import Whitefoot.RelReads
 import Whitefoot.RelProofs
+import Whitefoot.RelFrames
 import Whitefoot.RelRead
 import Whitefoot.Carried
 import Whitefoot.CarriedStatements
+import Whitefoot.CarriedNames
 import Whitefoot.CarriedProofs
 import Whitefoot.StepShape
 import Whitefoot.Confluence
@@ -87,12 +89,14 @@ ceilings, value equality and const items; part L4 the places, ownership,
 releases and references of chapter 7, with what it gives the construct table
 and the relation language under `Interface/`; part L7 the relation language
 of chapter 10, read on L1's values and places, with what other chapters give
-it collected in `RelSetting` and `PlaceCtx`, its proofs in `RelReads.lean`
-and `RelProofs.lean`, and `RelRead` reading it off L2's derivation tree;
+it collected in `RelSetting` and `PlaceCtx`, its proofs in `RelReads.lean`,
+`RelFrames.lean` and `RelProofs.lean`, and `RelRead` reading it off L2's
+derivation tree;
 part L9 the one derivation of chapter 11, its ceilings and the redundancy
 basis (`Problem.lean`, `Theory.lean`, `Derivation.lean`), with the proofs of
 its statements under `DerivationProof/`; part L11 the invariants a type
-carries, which fill L7's `Carried` and `carries`; part L12 the judgments and
+carries, which fill L7's `Carried` and `carries`, with its proofs in
+`CarriedNames.lean` and `CarriedProofs.lean`; part L12 the judgments and
 statements of chapter 12, concurrency and overlap permission; part L13, under
 `Modules/`, chapter 5's module graph, packages, module verdicts and
 composition.
