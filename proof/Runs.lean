@@ -7,6 +7,7 @@ import Fixtures.Types
 import Fixtures.OwnershipCases
 import Fixtures.Probes
 import Fixtures.CallFragment
+import WhitefootProof.Parser
 import Fixtures.ConcurrencyCases
 
 /-!
@@ -285,8 +286,9 @@ def l6Rules : List String :=
 
 /-- Judge every case of the fragment by chapter 9 against its verdict in the
 overlay; the problems found, and a line of counts. -/
-def l6Pass (listed : List String) : IO (Array String × String) := do
-  let cases ← match ← Kernel.Modules.Runs.readOverlay with
+def l6Pass (listed : List String) (overlay : Except String (List Overlay.Case)) :
+    IO (Array String × String) := do
+  let cases ← match overlay with
     | .ok cs => pure cs
     | .error why => return (#[why], "runs (chapter 9): no overlay")
   let mut problems : Array String := #[]
@@ -295,11 +297,11 @@ def l6Pass (listed : List String) : IO (Array String × String) := do
   let mut rejectedByL6 := 0
   let mut leftToOthers := 0
   let mut unread := 0
-  for (id, o) in cases do
+  for o in cases do
+    let id := o.id
     unless listed.contains id do continue
-    if o.removed then continue
     let kind := o.kind
-    let src ← IO.FS.readFile s!"../tests/conformance/cases/{id}.wf"
+    let src ← IO.FS.readFile s!"../{o.source}"
     match Whitefoot.parseProgram src with
     | .error _ => unread := unread + 1
     | .ok p =>
@@ -310,7 +312,7 @@ def l6Pass (listed : List String) : IO (Array String × String) := do
         | none => passed := passed + 1
         | some (f, r) => problems := problems.push s!"{id} ({kind}): chapter 9 rejects {f} by {r}"
       else if kind == "reject" then
-        let dests := o.rejectionRules
+        let dests := o.rejections.flatMap fun rs => rs
         if dests.any l6Rules.contains then
           match v with
           | some (_, r) =>
@@ -820,7 +822,7 @@ def main : IO UInt32 := do
   let c ← Kernel.Modules.Runs.sectionC overlay
   IO.println (s!"runs, section C: {c.checked} module probes agree with the manifest as the draft reads it, " ++
     s!"{c.constructed} constructed probe outside the manifest")
-  let (l6Problems, l6Counts) ← Kernel.CallRuns.l6Pass listed
+  let (l6Problems, l6Counts) ← Kernel.CallRuns.l6Pass listed overlay
   IO.println l6Counts
   problems := problems ++ a.problems ++ c.problems ++ l6Problems
   -- Section C reports an overlay that cannot be read.
