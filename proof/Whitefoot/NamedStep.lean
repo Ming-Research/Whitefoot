@@ -38,7 +38,7 @@ its binder, a range clause or a relation. -/
 inductive NamedFact where
   | range (c : RangeClause)
   | typeRange (binder : String) (c : RangeClause)
-  | typeRel (binder : String) (r : Rel)
+  | typeRel (name binder : String) (r : Rel)
 
 namespace NamedFact
 
@@ -54,7 +54,7 @@ and for a type invariant the first value before them. -/
 def arity : NamedFact → Nat
   | .range c => c.binders.length
   | .typeRange _ c => c.binders.length + 1
-  | .typeRel _ _ => 1
+  | .typeRel _ _ _ => 1
 
 end NamedFact
 
@@ -80,7 +80,7 @@ def lexicalLookup (sc : Scope σ) (name : String) : Option NamedFact :=
 
 /-- The declared invariant of a name, as a fact. -/
 def declaredNamed (name : String) : TypeInvariant → Option NamedFact
-  | .rel n b r => if n == name then some (.typeRel b r) else none
+  | .rel n b r => if n == name then some (.typeRel n b r) else none
   | .range b c => if c.name == name then some (.typeRange b c) else none
 
 -- spec PRF-2 5a48e2fa67e1eb82
@@ -119,13 +119,16 @@ def rangeInstance (c : RangeClause) (pre : List (String × Term)) (vals : List T
 /-- The instance a fact states at the written values, when they are as many
 as it takes: a lexical range fact's values one for each bound variable, in
 order; a type invariant over the first value, with the further values one
-for each bound variable. -/
+for each bound variable. A type's relation invariant is stated as a clause
+with no bound variable and no guard whose one conclusion is that relation, so
+its instance, like a range fact's, asserts its conclusion where every read
+the conclusion depends on is defined. -/
 def NamedFact.instanceAt? : NamedFact → List Term → Option Stated
   | .range c, vals =>
     if vals.length == c.binders.length then some (rangeInstance c [] vals) else none
   | .typeRange b c, v :: vals =>
     if vals.length == c.binders.length then some (rangeInstance c [(b, v)] vals) else none
-  | .typeRel b r, [v] => some (.rel (r.substMany [(b, v)]))
+  | .typeRel n b r, [v] => some (rangeInstance { name := n, binders := [], guards := [], concl := [r] } [(b, v)] [])
   | _, _ => none
 
 -- spec PRF-2 5882e69a8c0a21b8

@@ -100,6 +100,10 @@ def leftBeforeFact : RangeClause :=
 /-- The relation `ordered` a pair declares over its binder `w`. -/
 def orderedRel : Rel := .cmp .le (.field (v "w") "lo") (.field (v "w") "hi")
 
+/-- `ordered` as its instance states it: a clause with no bound variable and
+no guard, so the relation is asserted where its reads are defined [PRF-2]. -/
+def orderedClause : RangeClause := { name := "ordered", binders := [], guards := [], concl := [orderedRel] }
+
 def declaredOf : T → List TypeInvariant
   | .arr (.int 64 false) => [.range "w" smallFact, .range "w" leftBeforeFact]
   | .pair => [.rel "ordered" "w" orderedRel]
@@ -739,7 +743,7 @@ def namedGives (r : Except NamedFailure Stated) (s : Stated) : Bool :=
 -- Found by type: a range invariant over the first value, and a relation.
 #guard namedGives (lookupNamed toyC sc "small" [v "values", v "i"])
   (rangeInstance smallFact [("w", v "values")] [v "i"])
-#guard namedGives (lookupNamed toyC sc "ordered" [v "pr"]) (.rel (orderedRel.substMany [("w", v "pr")]))
+#guard namedGives (lookupNamed toyC sc "ordered" [v "pr"]) (rangeInstance orderedClause [("w", v "pr")] [])
 -- Found by both, by neither, and with a count of values other than the
 -- instance takes, lexically and by type.
 #guard namedFails (lookupNamed toyC scBoth "small" [v "values", v "i"]) [.lexical, .type] none
@@ -762,8 +766,8 @@ def valuesFrame : RelFrame cs :=
 #guard decideStated cs valuesFrame (rangeInstance boundedFact [] [v "i"])
 #guard !decideStated cs valuesFrame (rangeInstance boundedFact [] [v "j"])
 #guard decideStated cs valuesFrame (rangeInstance smallFact [("w", v "values")] [v "j"])
-#guard decideStated cs valuesFrame (.rel (orderedRel.substMany [("w", v "pr")]))
-#guard !decideStated cs valuesFrame (.rel (orderedRel.substMany [("w", v "bad")]))
+#guard decideStated cs valuesFrame (rangeInstance orderedClause [("w", v "pr")] [])
+#guard !decideStated cs valuesFrame (rangeInstance orderedClause [("w", v "bad")] [])
 -- An instance holds where its ranges do not hold: its conclusion is
 -- asserted only where they do. `kept` ranges over `0..3`; at `i = 4`, where
 -- `values[4] = 50` is defined and not below 20, the instance holds, and at

@@ -112,8 +112,11 @@ REL-3's type sites; the lookup reads none of them.
   - its basis decides the obligation when no pair is left overlapping under
     `Judges.basis`, and its place's rejection is PAR-3's first pair left
     overlapping under `separateWith` with the steps' relations;
-  - a PRF-1 or PRF-2 rejection keeps its rule, with its node and condition
-    as the payload (`PrfRejection.describe`).
+  - a PRF-1 or PRF-2 rejection keeps its rule, with the payload its
+    Rejection line gives as text (`PrfRejection.describe`): the step, the
+    condition with what it names, PRF-2's name, the lookups that found it
+    and the number of values, and for a derivation its goal, disposition
+    and residual.
 
   L12 keeps no copy of PRF-1's redundancy. Because `separateWith` now takes
   relations that nothing checks, L12's premise `SeparationSound` is restated
@@ -175,9 +178,27 @@ REL-3's type sites; the lookup reads none of them.
   beyond the count.
 - **The stages.** The lookup of a multiplicity's name is in the resolution
   stage and every other PRF-1 condition in the semantic stage; a formation
-  failure keeps the stage REL-5 gives it. DIAG-4's ranking of a resolution
-  failure over an earlier semantic one belongs to the diagnostics part, not
-  to L10, which reports the first failure in PRF-1's order with its stage.
+  failure keeps the stage REL-5 gives it. PRF-1's order ranks failures within
+  a stage: DIAG-4 ranks "a rejection of an earlier stage" over "every
+  rejection of a later one, whatever their source positions", so of the
+  steps' formation failures L10 reports the first of the earliest stage
+  (`formSteps`, `firstOfEarliestStage`). A multiplicity that names nothing
+  therefore comes before an earlier step's semantic failure, and before its
+  own comparison's semantic failure; of two resolution failures in one step,
+  the multiplicity's comes first, as it is written first. At a local
+  invariant, a certificate's resolution failure comes before a read's
+  definedness the site owes first [REL-6] (`obligationsRejection`). Which of
+  two failures in one relation REL-5 reports is part L7's `relFailure`, which
+  takes the first in its walk of the relation.
+- **A type's relation invariant is asserted where its reads are defined.**
+  PRF-2's instance "asserts each conclusion where ... every read the
+  conclusion depends on is defined", and a type's relation invariant has no
+  range and no guard, so its instance is a clause with no bound variable
+  whose one conclusion is the relation (`NamedFact.instanceAt?`), as a range
+  fact's is: `ordered(prs[i])` holds where `prs[i]` is not defined. A
+  comparison step and a named step over the same relation therefore state
+  different things and do not repeat, as a comparison and a range fact's
+  instance never did.
 
 ## The transcribed cases
 
@@ -258,16 +279,17 @@ library at eb2fa8316, LEAN-L1.md's figure.
 
 | Quantity | Value |
 | --- | --- |
-| Lean lines of part L10's definitions (`CertSetting`, `NamedStep`, `Certificate`) | 368 |
+| Lean lines of part L10's definitions (`CertSetting`, `NamedStep`, `Certificate`) | 420 |
 | Lean lines of its statements and proofs (`CertStatements`) | 146 |
 | Lean lines added to part L7's files (`ProofUse`, `RelSetting.unsigned`) | 5 |
 | Lean lines added to part L12's `Permission.lean` by the wiring (net) | 2 |
 | Lean lines added to part L12's `Concurrency.lean` by the restated `SeparationSound` (net) | 4 |
 | counted lines of PRF-1 and PRF-2 | 17, none `Rejection: none.` |
-| Lean lines of definitions per counted line | 21.6 (30.2 with statements and proofs) |
+| Lean lines of definitions per counted line | 24.7 (33.3 with statements and proofs) |
 | statements of part L10 | 7, of which 2 proved |
-| fixture lines (`Fixtures/Certificates.lean`) | 494 |
+| fixture lines (`Fixtures/Certificates.lean`, `Fixtures/CertificatesTesting.lean`) | 495 + 98 |
 
-Per counted line the definitions fall near chapter 10's 17.3 (LEAN-L7.md):
-PRF-1's lines are long, and its multiplicity bullet alone carries the fold,
-the multiplicity's lookup and DER-1's writing.
+Per counted line the definitions are above chapter 10's 17.3 (LEAN-L7.md):
+PRF-1's lines are long, its multiplicity bullet alone carries the fold, the
+multiplicity's lookup and DER-1's writing, and the payload's text and the
+ranking of failures by stage are written here for want of part L14.

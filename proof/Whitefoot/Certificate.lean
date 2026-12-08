@@ -174,13 +174,76 @@ def PrfCondition.tag : PrfCondition → String
   | .notDerived => "not derived"
   | .noFold _ => "no fold"
 
-/-- A rejection's node and condition as text, for a rule whose payload is
-text (part L12's `Rejection`). -/
+/-- A lookup's name. -/
+def Lookup.tag : Lookup → String
+  | .lexical => "lexical"
+  | .type => "type"
+
+/-- A condition as text: its name and what it names, PRF-2's name, the
+lookups that found it and the number of values its instance takes among
+them. -/
+def PrfCondition.text : PrfCondition → String
+  | .formation e => s!"formation: REL-5 condition {e.condition}, {e.form}"
+  | .multiplicityUnknown m => s!"multiplicity unknown: {m}"
+  | .multiplicityNotUnsigned m => s!"multiplicity not unsigned: {m}"
+  | .scaledComparison op => s!"scaled comparison: {op.tag}"
+  | .named e =>
+    let takes := match e.takes with
+      | some n => s!"{n}"
+      | none => "none"
+    s!"named: {e.name}, found by {e.found.map Lookup.tag}, takes {takes}"
+  | .redundant => "redundant"
+  | .overCount n => s!"count: {n} steps"
+  | .repeated i => s!"repeated: step {i}"
+  | .notDerived => "not derived"
+  | .noFold w => s!"no fold: {w.key}"
+
+/-- What an obligation's goal states, as text. -/
+def Obligation.goalText : Obligation → String
+  | .defined _ _ t => s!"(defined {t.key})"
+  | .holds _ _ s _ => s.writtenKey
+  | .routed _ _ s => s.writtenKey
+  | .entails ps g => s!"(entails {ps.map Stated.writtenKey} {g.writtenKey})"
+
+/-- A disposition's name. -/
+def Disposition.tag : Disposition → String
+  | .refuted => "refuted"
+  | .unproved => "unproved"
+  | .overCeiling => "over ceiling"
+  | .redundant => "redundant"
+
+-- spec PRF-1 38142ad43ba2bef6
+-- spec PRF-2 5882e69a8c0a21b8
+/-- A rejection's payload as text, for a rule whose payload is text (part
+L12's `Rejection`): the step or the certificate, the condition it fails with
+what that names, and for a derivation its goal, disposition and residual,
+and the repair that deletes the steps. -/
 def PrfRejection.describe (r : PrfRejection) : String :=
   let node := match r.node with
     | .step i => s!"step {i}"
     | .certificate => "the certificate"
-  s!"{node}: {r.condition.tag}" ++ (if r.deletesSteps then "; delete its steps" else "")
+  let goal := match r.goal with
+    | some o => s!"; goal {o.goalText}"
+    | none => ""
+  let disposition := match r.disposition with
+    | some d => s!"; disposition {d.tag}"
+    | none => ""
+  let residual := match r.residual with
+    | some s => s!"; residual {s}"
+    | none => ""
+  s!"{node}: {r.condition.text}{goal}{disposition}{residual}" ++
+    (if r.deletesSteps then "; delete its steps" else "")
+
+/-- Of rejections listed in the order that ranks them within one stage, the
+one reported: the first of the earliest stage, since a rejection of an
+earlier stage outranks every rejection of a later one, whatever their source
+positions [DIAG-4]. -/
+def firstOfEarliestStage {α : Type} (stage : α → Modules.Stage) : List α → Option α
+  | [] => none
+  | a :: rest =>
+    match firstOfEarliestStage stage rest with
+    | some b => if (stage b).index < (stage a).index then some b else some a
+    | none => some a
 
 -- spec PRF-1 716bbbdba59ddb7a
 -- spec PRF-1 ae736e85554c87af
@@ -218,31 +281,34 @@ def FormedStep.of (i : Nat) (s : Stated) (scaled : Option (String × Term × Cmp
 -- spec PRF-1 716bbbdba59ddb7a
 -- spec PRF-1 ae736e85554c87af
 /-- A step's formation, as a local invariant's relation forms [REL-5], and
-its multiplicity. A comparison forms as that comparison. A scaled step forms
-its comparison; then its multiplicity's name is looked up, in the resolution
-stage, among the live bindings and the named consts, whose type must be an
-unsigned integer type; and its comparison must be one of `<`, `<=`, `==`,
-`>=` and `>` over integers, which DER-1 writes as a bound or an equality. A
-named step forms each written value, and then its name is found and its
-instance stated by PRF-2's lookups (`lookupNamed`). A formation failure
-keeps REL-5's stage. -/
+its multiplicity. A comparison forms as that comparison. A scaled step's
+multiplicity's name is looked up, in the resolution stage, among the live
+bindings and the named consts, and its comparison forms; the multiplicity is
+written first, so of two failures in one stage its lookup's comes first,
+and a failure of an earlier stage comes first [DIAG-4]. Then the
+multiplicity's type must be an unsigned integer type, and its comparison one
+of `<`, `<=`, `==`, `>=` and `>` over integers, which DER-1 writes as a bound
+or an equality. A named step forms each written value, and then its name is
+found and its instance stated by PRF-2's lookups (`lookupNamed`). A
+formation failure keeps REL-5's stage. -/
 def formStep (C : CertSetting σ D) (sc : Scope σ) (i : Nat) : ProofUse → Except PrfRejection FormedStep
   | .cmp op a b =>
     match relFailure σ sc.ctx .localInvariant [] (.cmp op a b) with
     | some e => .error (.atStep i (.formation e) e.stage)
     | none => .ok (.of i (.rel (.cmp op a b)))
   | .scaled m op a b =>
-    match relFailure σ sc.ctx .localInvariant [] (.cmp op a b) with
-    | some e => .error (.atStep i (.formation e) e.stage)
-    | none =>
-      match multiplicityType sc m with
-      | none => .error (.atStep i (.multiplicityUnknown m) .resolution)
-      | some ty =>
-        if !σ.unsigned ty then .error (.atStep i (.multiplicityNotUnsigned m))
-        else if op == Cmp.ne || !integerSides sc a b then .error (.atStep i (.scaledComparison op))
-        else
-          let w := Cmp.written op a b
-          .ok (.of i (.rel (.cmp op a b)) (some (m, w.1, w.2)))
+    let unknown : PrfRejection := .atStep i (.multiplicityUnknown m) .resolution
+    match multiplicityType sc m, relFailure σ sc.ctx .localInvariant [] (.cmp op a b) with
+    | none, some e =>
+      .error ((firstOfEarliestStage PrfRejection.stage [unknown, .atStep i (.formation e) e.stage]).getD unknown)
+    | none, none => .error unknown
+    | some _, some e => .error (.atStep i (.formation e) e.stage)
+    | some ty, none =>
+      if !σ.unsigned ty then .error (.atStep i (.multiplicityNotUnsigned m))
+      else if op == Cmp.ne || !integerSides sc a b then .error (.atStep i (.scaledComparison op))
+      else
+        let w := Cmp.written op a b
+        .ok (.of i (.rel (.cmp op a b)) (some (m, w.1, w.2)))
   | .named name args =>
     match args.findSome? (termFailure σ sc.ctx .localInvariant []) with
     | some e => .error (.atStep i (.formation e) e.stage)
@@ -251,10 +317,23 @@ def formStep (C : CertSetting σ D) (sc : Scope σ) (i : Nat) : ProofUse → Exc
       | .error nf => .error { rule := "PRF-2", node := .step i, condition := .named nf, stage := nf.stage }
       | .ok s => .ok (.of i s)
 
-/-- Each step formed, in source order, up to the first that fails. -/
+-- spec PRF-1 ae736e85554c87af
+/-- Each step formed. The failure reported is the first, in source order, of
+the earliest stage among the steps' failures, since a rejection of an
+earlier stage outranks every rejection of a later one [DIAG-4]: a
+multiplicity's lookup, judged in the resolution stage, comes before an
+earlier step's failure in the semantic stage. -/
 def formSteps (C : CertSetting σ D) (sc : Scope σ) (steps : List ProofUse) :
     Except PrfRejection (List FormedStep) :=
-  steps.zipIdx.mapM fun (u, i) => formStep C sc i u
+  let results := steps.zipIdx.map fun (u, i) => formStep C sc i u
+  let failures := results.filterMap fun
+    | .error e => some e
+    | .ok _ => none
+  match firstOfEarliestStage PrfRejection.stage failures with
+  | some e => .error e
+  | none => .ok (results.filterMap fun
+    | .ok s => some s
+    | .error _ => none)
 
 -- spec PRF-1 d19ad4ecc0bce3b5
 /-- The first step that states a comparison or instance an earlier step
@@ -435,23 +514,29 @@ def certificateRejection {R : Type} (C : CertSetting σ D) (sc : Scope σ) (st :
   rejectCertificate (StepJudge.at C sc st) (C.basis st target)
     (fun rels => if D.derives st (.entails rels target) then none else some place) steps
 
-/-- The rejection of a site that owes these obligations: in order, an
-obligation with a certificate through `certificateRejection`, with REL-6's
-rejection for its target, and any other through the derivation, REL-6's
-rejection when it is not derived. -/
-def obligationsRejection (C : CertSetting σ D) (sc : Scope σ) (st : D.State) (site : String) :
-    List Obligation → Option (PrfRejection ⊕ Rejection6)
-  | [] => none
-  | o :: rest =>
-    match o with
-    | .holds _ _ s (some steps) =>
-      match certificateRejection C sc st steps s
-          ({ site, obligation := o } : Rejection6) with
-      | some r => some r
-      | none => obligationsRejection C sc st site rest
-    | _ =>
-      if D.derives st o then obligationsRejection C sc st site rest
-      else some (.inr { site, obligation := o })
+/-- The rejection of one obligation a site owes: an obligation with a
+certificate through `certificateRejection`, with REL-6's rejection for its
+target, and any other through the derivation, REL-6's rejection when it is
+not derived. -/
+def obligationRejection (C : CertSetting σ D) (sc : Scope σ) (st : D.State) (site : String)
+    (o : Obligation) : Option (PrfRejection ⊕ Rejection6) :=
+  match o with
+  | .holds _ _ s (some steps) =>
+    certificateRejection C sc st steps s ({ site, obligation := o } : Rejection6)
+  | _ => if D.derives st o then none else some (.inr { site, obligation := o })
+
+/-- The stage that judges a rejection of a site. -/
+def siteRejectionStage : PrfRejection ⊕ Rejection6 → Modules.Stage
+  | .inl r => r.stage
+  | .inr r => r.stage
+
+/-- The rejection of a site that owes these obligations: of their
+rejections, in the order the obligations are owed, the first of the
+earliest stage [DIAG-4], so a certificate's failure judged in the resolution
+stage comes before a read's definedness the site owes first. -/
+def obligationsRejection (C : CertSetting σ D) (sc : Scope σ) (st : D.State) (site : String)
+    (os : List Obligation) : Option (PrfRejection ⊕ Rejection6) :=
+  firstOfEarliestStage siteRejectionStage (os.filterMap (obligationRejection C sc st site))
 
 -- spec PRF-1 37ae6876c79a9c58
 /-- The rejection a local invariant gives, judged in the state before it: the
