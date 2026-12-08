@@ -250,7 +250,7 @@ def interfaceConstEnv (pr : Modules.Params) (l3 : L3Params) (p : Program) (inv :
     Nat → ModId → ConstEnv
   | 0, _ => []
   | depth + 1, n =>
-    let cp := constProgramWith pr l3 p n (interfaceDecls p n) (interfaceConstEnv pr l3 p inv depth)
+    let cp := constProgramWith pr l3 p n (Modules.inventory p n) (interfaceConstEnv pr l3 p inv depth)
     evalConsts inv cp.visible cp.items
 
 /-- A module's const program for CONST-2: the consts of its inventory, other
