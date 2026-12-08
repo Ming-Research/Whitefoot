@@ -203,9 +203,9 @@ fn a_split_loop_no_iteration_of_which_completes_compiles_in_every_mode() {
     compiles_in_every_mode("endless_split.wf", include_bytes!("lowering_corners/endless_split.wf"));
 }
 
-/// A call family whose leaf copies its holder's block, and the measure of
-/// the family's run read in the loop through a reference to the run, which
-/// lies below that block.
+/// A call family whose leaf copies the block of the owner that holds its
+/// inline run, and the run's measure read in the loop through a reference
+/// to the run, which lies below that block.
 #[test]
 fn a_measure_read_through_a_reference_below_a_copied_block_compiles_in_every_mode() {
     compiles_in_every_mode("alias_measure.wf", include_bytes!("lowering_corners/alias_measure.wf"));
