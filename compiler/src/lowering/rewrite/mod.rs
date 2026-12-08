@@ -153,6 +153,9 @@ fn rewrite_function(
         index,
         symbol,
     )?;
+    // Representing and completing are one step: the loop split the first
+    // leaves is resolved by the second.
+    validated(&function)?;
     order(&mut function, &layout)?;
     function.overlaps = groups.select(&function, &layout.guards, &context, symbol);
     validated(&function)?;
