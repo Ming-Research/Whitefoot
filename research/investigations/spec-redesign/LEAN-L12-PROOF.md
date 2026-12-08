@@ -359,9 +359,9 @@ Block A is item 514. The blocks after it take block A's statements as
 premises, as items 798 to 803 take item 511's. Each block is an item and
 writes one file under `proof/Whitefoot/ConcurrencyProof/`, which block A
 creates with its module comment and its import line, so that blocks
-written at once edit no adjacent lines. A block proves `x_of (h₁ : S₁) … : X` from
-the statements the column "May take as premises" names and leaves `X` open
-(section 8).
+written at once edit no adjacent lines. A block proves
+`x_of (h₁ : S₁) … : X` from the statements the column "May take as premises"
+names and leaves `X` open (section 8).
 
 | Block | Item | File | Proves | May take as premises |
 | --- | --- | --- | --- | --- |
@@ -388,10 +388,11 @@ G2 and M1, by the routes of section 5. X, R1, R2 and M2 prove from the
 shared statements alone by those routes (inferred: no proof of them is
 written), so they need only A; part L6's two host steps then come to them as
 added cases of an induction over `Reaches`. Block A says of each block which
-it is when the shared statements exist, in this paragraph. The exact names of the frame lemmas, the invariants and
-the exchange lemma are those block A gives them in `ConcurrencyLemmas.lean`;
-this table is brought to those names in the same change. Until item 514
-merges, this record is on its branch only, where block S reads it.
+it is when the shared statements exist, in this paragraph. The exact names
+of the frame lemmas, the invariants and the exchange lemma are those block A
+gives them in `ConcurrencyLemmas.lean`; this table is brought to those names
+in the same change. Until item 514 merges, this record is on its branch
+only, where block S reads it.
 
 **Part L6's model.** Item 494 (part L6, calls and effects) has not merged on
 2026-12-07: `theorems.txt` on main has no row of part L6. Its branch was read
