@@ -701,7 +701,6 @@ impl<'s, 'f> Former<'s, 'f> {
     }
 
     /// The type range of every atom, with no definition opened [DER-3].
-    #[cfg_attr(not(test), expect(dead_code, reason = "the derivation's recording forms a problem of type ranges alone"))]
     pub(crate) fn ranges(&mut self) -> Result<(), StateFailure> {
         self.walk(Opening::Ranges)
     }
