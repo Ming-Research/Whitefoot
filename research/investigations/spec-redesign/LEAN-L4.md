@@ -30,16 +30,17 @@ other.
 | C | 816 | `Static.lean` | `HeaderSummaryConverges`, `ReleaseTraversalTerminates`, `NodropNeverReleased` | none |
 | D | 817 | `RowSteps.lean` | `RowEventsAgree`, `GotoStepAgrees`, `CreateStepAgrees` | B's; `GotoStepAgrees` also `RowEventsAgree`, E's `EdgeKeepsAgreement` and F's `SuspendedFramesAgree` |
 | E | 818 | `Joins.lean` | `StartAgrees`, `EdgeKeepsAgreement`, `ScopeExitStepAgrees`, `OwedStepAgrees` | B's and C's; `ScopeExitStepAgrees` also D's `RowEventsAgree` and F's `SuspendedFramesAgree` |
-| F | 819 | `Calls.lean` | `SuspendedFramesAgree`, `CallEntryAgrees`, `ReturnAgrees`, `OtherStepsAgree`, `EffectCover`, `CallAliasing` | `CallEntryAgrees` and `ReturnAgrees` D's `RowEventsAgree` and E's `EdgeKeepsAgreement`; `SuspendedFramesAgree` `EffectCover`; `EffectCover` reads each function's declared row (`Body.row`) and `CallAliasing` each call's written paths, both through `RealizesProgram`'s premises `rowsCover` and `writesFromRows`, part L6's (item 494) |
+| F | 819 and three more, as "Block F's parts" below gives | `Calls.lean` and one file per part | `SuspendedFramesAgree`, `CallEntryAgrees`, `ReturnAgrees`, `OtherStepsAgree`, `WritesUnderRow`, `EffectCover`, `CallAliasing` | as "Block F's parts" gives; `EffectCover` reads each function's declared row (`Body.row`) and `CallAliasing` each call's written paths, both through `RealizesProgram`'s premises `rowsCover` and `writesFromRows`, part L6's (item 494) |
 | G | 820 | `Consequences.lean` | `ConsumedNotReused`, `ValidReferenceExists`, `HeaderSummaryCovers`, `StaticValidityIsRefValid`, `ResolveAgreesWithConcretize`, `NoHoleObserved`, `RangeLenIsDifference`, `NoReferenceInValues`, `ReleaseFixedPerEdge`, `ReleaseWalkOrder` | `FramesAgree` and B's |
 | H | 821 | `Handles.lean` | `ReleasedExactlyOnce` | `FramesAgree` and E's |
 | Z | 814 | a closing file of its own | `FramesAgree`, then every statement above unconditionally | all of the above |
 
 The premises have no cycle. The three statements other blocks take from D, E
 and F (`RowEventsAgree`, `EdgeKeepsAgreement`, `SuspendedFramesAgree`) take
-nothing from D, E or F but `EffectCover`, which takes nothing from them. Item
-814 proves B, C, `EffectCover` and those three first, then the step
-obligations, then `FramesAgree` by `framesAgree_of_obligations`, then G and H.
+nothing from D, E or F but `WritesUnderRow`, which takes nothing from them.
+Item 814 proves B, C, `WritesUnderRow` and those three first, then the step
+obligations, then `FramesAgree` by `framesAgree_of_obligations`, then G, H,
+`EffectCover` and `CallAliasing`, which take `FramesAgree`.
 
 A block that finds a statement it shares with another block wrong commits, in
 its own work, the instance in `proof/Fixtures/OwnershipCounterexamples.lean`
@@ -548,6 +549,80 @@ The judgment that a write may be a proper prefix of a reference's place
 no, no place the write selects is a proper prefix of a place the reference
 selects. Block D needs it for a row's own writes and block F for a call's
 written paths; block B's `ContentWriteKeepsValidity` is the other direction.
+
+### Block F's parts
+
+Block F is several thousand lines of Lean by item 819's count of its lemmas,
+an estimate, and its statements were false as written at four places (the
+table above). It is proved in four parts, each an item: part 1 first; part 2
+once part 1 has merged; parts 3 and 4, together, once part 1 and the other
+blocks' corrections of the shared definitions have merged (the invariant's
+clauses of items 815, 820 and 821; item 817's `CapturesKept`, its clause on
+what a transfer writes, its bound in `locHolds` and its ending of the
+references below a binding an event initializes; and a correction of
+`updateUnderRef`). A part reads a part that has merged through its lemmas,
+and one written beside it only through its statement as a premise.
+
+| Part | File | What it does | Premises it may take |
+| --- | --- | --- | --- |
+| 1 (item 819) | `Realizes.lean`, `OwnStatements.lean`, `OwnProofs/Interface.lean`, `OwnProofs/Calls.lean` | the four corrections: a premise on a body's names, a premise that no program writes a measure or a constant [TYPE-2, CONST-2], the clause for waiting frames (cover, protection, liveness) in place of `argsHeld`, and the typed-position conjunct of `frameAgrees`; the running frame's agreement as a hypothesis of `SuspendedFramesAgree`; `FramesAgree` as a premise of `EffectCover` and `CallAliasing`; the statement `WritesUnderRow`; and `OtherStepsAgree` | none |
+| 2, the cover | `OwnProofs/Cover.lean` | `WritesUnderRow`: at a machine whose running frame agrees, each write of its step outside its activation lies under a place a `writes` entry of its row selects below an entry target; and `EffectCover` from it | `EffectCover` takes `FramesAgree` |
+| 3, calls and returns | `OwnProofs/CallSteps.lean` | `CallEntryAgrees` and `ReturnAgrees` | D's `RowEventsAgree`, E's `EdgeKeepsAgreement`, `SuspendedFramesAgree`, B's `OverlapSound`, and the soundness of `mayProperPrefix` for a call's written paths |
+| 4, the waiting frames | `OwnProofs/Waiting.lean` | `SuspendedFramesAgree` and `CallAliasing` | `WritesUnderRow`, D's `RowEventsAgree`, B's; `CallAliasing` takes `FramesAgree` |
+
+Part 2. A write access of a realized step is at a place one of its node's
+locations selects (`accessesMatch`), every such location rooted at a
+reference parameter lies under a `writes` entry of the row (`rowsCover`,
+`underRow`), and a location rooted at a reference parameter is selected from
+the parameter's entry binding (`rootSel`), which the premise on names keeps
+the body from binding again. What it needs: that the places an extended place
+selects lie under those its prefix selects, where the entry target holds an
+owned value, which the frame's agreement gives for a parameter the row
+reaches; and that two paths of fields, payloads and descriptor words judged
+one place are the same steps, so that it takes no statement of block B. The
+second is read from `stepJudge` and has no proof yet: if it fails, part 2
+takes `SameOrDisjointSound`.
+
+Part 3. At a call, the caller's frame after its row's events agrees with the
+state after its node but at the destination (`RowEventsAgree`), and so with
+the state at the node it resumes at (`EdgeKeepsAgreement`); the frames below
+it stay in agreement (`SuspendedFramesAgree`). The callee's frame agrees with
+its entry state: its activation is new, so it has no binding but its
+parameters and their entry bindings (a lemma that a strand's activation
+counter is above every activation the store holds); an owned argument fits
+its parameter's type (`callArgsMatch`); a reference argument selects, within
+its bounds (`locHolds`), a place that holds a value of the parameter's type
+at a typed position, from the caller's fit, `callsTyped` and the typed
+positions of the caller's own references; the entries are apart
+(`refArgsApart`, `OverlapSound`). The clause for the caller as a waiting
+frame: cover from `callArgsMatch`, `writesFromRows` and `rowsCover`;
+liveness from the analysis refusing an argument rooted at a binding it holds
+dead, and `programArgsApart` keeping a consumed argument apart from the
+others; protection from `callStep` having ended every reference a written
+path may be a proper prefix of, which needs that judgment's soundness. A
+return ends the callee's activation, whose scope end ends no reference of a
+lower frame (their targets are not rooted in it), and writes the result,
+which fits the destination's type (`retFits`, `callsTyped`), into the
+destination the waiting frame agreed but at.
+
+Part 4. A write of the running frame outside its activation lies under one of
+its `writes` entries' places (`WritesUnderRow`), which lies, frame by frame
+down the stack, in a waiting frame's activation or under one of that frame's
+own `writes` entries' places (cover). So for each waiting frame: no reference
+it holds valid has the write as a proper prefix of its place, and its trace
+keeps it valid (protection); the write is into no binding it holds dead
+(liveness); and each of its values that contains the written place keeps its
+type's shape, since the place is the part of the writer's parameter's type in
+that value (typed positions) and the writer's entry target holds a value of
+that type after the step (`RowEventsAgree`), which needs a lemma that
+replacing a typed part of a value of a type's shape by a value of the part's
+type's shape keeps the shape (over `fitsF`). A self transfer of the running
+frame gives its entry bindings the references of its argument temporaries,
+which the clause already speaks of. `CallAliasing` then reads the cover at
+the first waiting frame against the call's written paths, selected in the
+current store, which the frame's unchanged bindings and valuation
+(`CapturesKept`) and the premise on measures keep selecting the places they
+selected at the call.
 
 ## The shared lemmas
 
