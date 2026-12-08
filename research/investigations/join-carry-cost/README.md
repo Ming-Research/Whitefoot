@@ -25,8 +25,12 @@ numbers.
   bounds of the places it names, each in the direction that raises the form
   (#783 `carry-rule` option 1).
   - A form whose margin is at most 0 is not bounded. The join carries it, at
-    the constant it came from, to later joins. It is no fact, and only a later
-    join whose fork the carrying join dominates reads it.
+    the constant it came from, to later joins. A carried form is no fact, and
+    only a later join whose fork the carrying join dominates reads it.
+  - Where such a form names only the join's joined values, the join also
+    records it at its constant plus its margin. This came from arm R-own
+    below, added after the testing of #787; the four changes as first
+    written recorded none.
   - Any other state form is bounded and recorded, including where its bound
     is its constant plus its margin (#787 `equal-bound` option 1). Its bound
     is carried where it is at most that constant.

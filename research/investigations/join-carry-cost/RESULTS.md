@@ -196,6 +196,27 @@ What the runs show:
   - The moved-place soundness test and `a_form_carried_through_a_join_that_moves_its_bound_proves_only_what_every_path_holds` pass on R.
   - Both fail on the red commit (run 47988667732): a recorded bound fails at a = 5, b = 0, and `order`, which is false, is proved.
 
+## Arm R-own
+
+R-own is `92d3e8a65`, reporting through `0ceae0691` (runs 47989452189 and
+47989455533).
+
+- Counts: on every chain and length, the counts equal B4's in the table of
+  arm R above. No chain has a kept form over its join's own values alone, as
+  README.md expected.
+- Wall times at 64:
+  - q-chainsym 5.56 s, q-flagchain 4.83 s, q-guarded 7.37 s,
+    q-guarded-goals 15.07 s, q-steps 14.37 s;
+  - B4's run gave 5.71, 5.92, 9.96, 15.67 and 14.44 s.
+- Probes and soundness:
+  - All 28 probes pass, `q_reread_kept_k2` and `q_reread_kept_two_k2` proved.
+  - The moved-place soundness test passes, and so does the testing's
+    carried-form test.
+
+R-own meets the criterion, and it is what the branch takes, pending the
+owner's answer to `kept-own-values`. R records every kept form and fails
+item 1. B4 records none and leaves the two probes open.
+
 ## Against the criterion
 
 1. On the change every chain's three counts grow at most 3.99 times per
@@ -207,3 +228,9 @@ What the runs show:
    47942920797).
 
 E1, E4 and E3 each pass the criterion. E2 changes no count.
+
+After the testing of #787, the four changes as first written (B4) leave
+`q_reread_kept_k2` and `q_reread_kept_two_k2` open, though the draft proves
+them. R-own proves both and keeps every count (arm R-own). The corpus counts
+above are B4's; on R-own the corpus test and the tripwire test run in the
+full check before the merge, and its counts were not read again.

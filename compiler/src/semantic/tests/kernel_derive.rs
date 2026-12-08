@@ -573,8 +573,9 @@ fn a_join_reads_another_join_s_bound_without_following_it_and_reads_type_ranges(
 
 /// [STATE-4] a state form that a join's moves keep is carried, not bounded:
 /// in `down`, x only moves down at the first join, so its form `x <= 10`,
-/// from `x0 <= 10`, has the margin 0: the join records `x <= 10`, its
-/// constant plus its margin, and carries it. The second join moves x up by
+/// from `x0 <= 10`, has the margin 0: the join carries it, and records
+/// `x <= 10`, its constant plus its margin, since x is the one value it
+/// names and a value the join joins. The second join moves x up by
 /// one, reads the carried form as a state form and as a fact of each input,
 /// and records `x <= 11`.
 #[test]

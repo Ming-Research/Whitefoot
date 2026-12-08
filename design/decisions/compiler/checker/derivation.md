@@ -7,13 +7,15 @@ The new derivation runs only in the compiler's tests, judging local invariants a
 - rejected: an agent proposed merging the derivation only after its fact sources, then comparing every obligation and writing the verdict ledger's entries case by case; the owner rejected it, because the derivation and the four blocks that wait for it would wait for the fact sources too.
 
 ### decision join-bounds-check-inputs-by-the-basis-and-carry-by-margin
-The new derivation's join leaves out an input its basis refutes, reads another join's bound without following it, and carries a state form its margin keeps to joins it dominates.
+The new derivation's join leaves out inputs its basis refutes, reads other joins' bounds without following them, and carries kept state forms, recording those naming only its joined values.
 - replaced: leaving out an input whose whole problem is contradictory was on main; the owner changed it, because q-flagchain's and q-steps' literals then grew 7.51 to 7.88 times per doubling, and the basis alone brings both under 5 times (data: `research/investigations/join-carry-cost/RESULTS.md`).
 - replaced: connecting a form's facts by their full closure, through other joins' bounds, was on main; the owner changed it, because the owner's answer on a join's reach reads only the facts near the form, and the closure read the whole chain behind it.
 - replaced: offering a state form again at its constant at each join was on main; the owner changed it, because forms saying only that a value moved one way reached every later join, and q-guarded's literals grew 11.4 times per doubling (data: `research/investigations/join-carry-cost/RESULTS.md`).
 - rejected: an agent proposed giving no state form from any join's bound; the owner rejected it, because q_tie_k4, a program the owner's join remedies must prove, is then open (data: `research/investigations/join-carry-cost/RESULTS.md`).
 - rejected: an agent proposed carrying no form its margin keeps, neither bounded nor carried; the owner rejected it, because a harmless branch before two paired updates would then turn an accepted program into a rejected one.
 - rejected: an agent proposed leaving unrecorded a state form's bound at its constant plus its margin; the owner rejected it, because q_reread_k2 and q_reread_two_k2, which the draft proves, are then open (data: `research/investigations/join-carry-cost/RESULTS.md`).
+- rejected: an agent proposed leaving every state form its margin keeps unrecorded; the owner rejected it, because q_reread_kept_k2 and q_reread_kept_two_k2, which the draft proves, are then open (data: `research/investigations/join-carry-cost/RESULTS.md`).
+- rejected: an agent proposed recording every state form its margin keeps; the owner rejected it, because q-guarded-goals' literals then grew 5.04 and 5.69 times per doubling, past the 5 allowed (data: `research/investigations/join-carry-cost/RESULTS.md`).
 
 ### decision join-arm-forms-skip-facts-the-fork-holds
 The new derivation's join takes an arm form from each comparison over fork values that a remaining input states and the fork's state does not hold.
