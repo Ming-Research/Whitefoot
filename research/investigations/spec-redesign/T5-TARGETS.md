@@ -34,7 +34,10 @@ rules); the other 127 map without ambiguity and keep their verdict, so
 
 Every entry's target is reached by the draft compiler: the test
 `the_ledger_reaches_its_target_under_the_draft_rules` runs each entry's source
-under the draft rules and prints `entry <id> ok`. The owner's rule (question
+under the draft rules and prints `entry <id> ok`. Since #796 the file also holds
+the eight ready lines of section 4 that its new checker reaches, and the 15
+entries the new checker does not reach yet are in `NEW-CHECKER-PENDING.md`
+(section 7). The owner's rule (question
 words of the item) puts a target that today's compiler does not reach, which
 the test would fail, in section 4 as a ready ledger line and not in the file.
 
@@ -280,3 +283,33 @@ The lists have 27, 8, 4 and 3 cases: 42 in all, matching section 3's count.
 - The prototype's `e1_analyze.py` change is on the derived commit only; it
   lives nowhere on this branch, and the numbers of section 3 are what that run
   printed.
+
+## 7. The family under the new checker (#796)
+
+The temporary test of #796 (`tmp_w796_six_families_against_the_overlay`, deleted before its merge) checked every
+manifest case whose first cited rule is in OP or SET under the draft's rules, the new checker deciding each function whose
+records it answers, and compared the verdict with the case's target in the overlay: its ledger entry's, else the
+manifest's, a rejection compared by its rule through the rule map. It ran on commit c055500a0 (fast run
+48028597470); the later commits of #796 change the new checker's payloads and no verdict.
+
+| Family | Cases | Differ |
+| --- | --- | --- |
+| OP | 300 | 22 |
+| SET | 37 | 0 |
+
+No difference accepts what its target rejects.
+
+- In `NEW-CHECKER-PENDING.md`, with the fact the new checker does not derive (14):
+  `x-arith-iadd-wrap-overflow-to-negative`, `x-arith-wrapping-overflow-observed`, `x-arith-isub-wrap-min-roundtrip-runs`,
+  `op1-pos-infix-rows-run`, `op1-pos-integer-width-sign-run`, `op8-pos-integer-width-edges-run`,
+  `op10-pos-insert-remove-append-split`, `op14-neg-free-empty-nonempty-window`,
+  `prov6-neg-an-empty-run-release-needs-a-proof`, `op6-pos-exact-domain-proofs`, `op6-pos-generic-conversions`,
+  `op6-pos-checked-integer-evidence`, `op6-pos-nearest-rounding` and `op16-pos-requires-struct`.
+- With no ledger entry, its target the manifest's run: `op2-pos-ineg-modes`, which the new checker rejects at [OP-17],
+  `cvt.defined::<i16, u8>(difference)` not derived. It waits for the same fact as the conversions of
+  `NEW-CHECKER-PENDING.md`: the interval of the converted value is not narrow enough for the narrower type.
+- Not the new checker's (7): `share-neg-map-entries-past-the-set`, `share-neg-map-subscript-offset-not-a-key`,
+  `share-neg-map-entries-place-not-borrowed`, `share-neg-map-moved-key-set-offset`,
+  `share-neg-map-reference-key-set-offset`, `share-neg-map-key-set-holder-offset` and `share-pos-map-entry-swapped`
+  call `shared_map_new`, which the draft's rules do not resolve [OP-1]; they are T7's hand-off to this item
+  (`T7-TARGETS.md`), and their verdict waits for it.

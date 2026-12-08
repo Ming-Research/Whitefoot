@@ -21,11 +21,14 @@ first: 228 reject, 156 accept and 104 run cases; none cites a SNAP or HOLD rule.
 | Place | Cases | What |
 | --- | --- | --- |
 | `tests/conformance/next/ledger/t1.jsonl`, class `renumbered` | 317 | the cases that cite an id with several destinations, or reject at an id the rule map merges into another, whose verdict is unchanged: 151 reject, 97 accept, 69 run |
-| section 4, ready lines of existing cases | 35 | the cases whose target differs from the manifest's verdict or rule and which the draft compiler cannot reach: 33 reject, 2 accept |
+| section 4, ready lines of existing cases | 35 | the cases whose target differs from the manifest's verdict or rule and which the draft compiler could not reach when this record was written: 33 reject, 2 accept; #796 moved 10 of them into `t1.jsonl` (section 4) |
 | section 7, read and unchanged | 136 | the cases that cite only ids with one destination and keep their verdict, so the ledger holds no entry: 44 reject, 58 accept, 34 run |
 
-317 + 35 + 136 = 488. `t1.jsonl` also holds 16 `new-case` entries whose verdict the draft compiler reaches, and
-section 4 holds 15 new-case lines it does not reach (their sources are in `tests/conformance/next/cases/`).
+317 + 35 + 136 = 488, as this item wrote them. `t1.jsonl` also held 16 `new-case` entries whose verdict the draft
+compiler reaches, and section 4 held 15 new-case lines it did not reach (their sources are in
+`tests/conformance/next/cases/`). Since #796, `t1.jsonl` also holds the 16 ready lines its new checker reaches (10
+existing cases, 6 new cases), and 12 of its entries the new checker does not reach yet are in
+`NEW-CHECKER-PENDING.md` until a later work brings them back.
 
 ### The section 6 kinds
 
@@ -107,7 +110,8 @@ this reading and not by a run.
 
 A ready line is written as the ledger would hold it. It moves into `tests/conformance/next/ledger/t1.jsonl` when the
 block named in the table merges and its change makes the ledger test judge it; the new cases' sources are already in
-`tests/conformance/next/cases/`. The ledger test is not changed.
+`tests/conformance/next/cases/`. The ledger test is not changed. The lines #796 moved are no longer listed here, and
+what it found for the others of C3 and C4 is in "What #796 found" below.
 
 The draft compiler rejects each existing case below where the manifest says, for the old reason, and rejects the
 new accept cases at the old rule: the output of the ledger test (fast run 47820208747) shows
@@ -116,19 +120,46 @@ table names the block whose merge makes the draft compiler reach the line.
 
 | Block | Class | Existing cases | New cases |
 | --- | --- | --- | --- |
-| C4 | `transfer-keeps-facts` | `msr3-neg-a-rebind-carries-the-run-and-not-its-elements`<br>`msr3-neg-a-boundary-row-carries-no-measure-through-the-slot`<br>`call4-neg-result-field-stored-in-array-element`<br>`ent1-neg-generic-transitive-callee-postconditions`<br>`ent5-neg-grow-rebound-reference-origin`<br>`call4-neg-indexed-writable-set-result`<br>`ent2-neg-placement-indexed-writable-field`<br>`ent2-neg-placement-range-writable-field`<br>`ent2-neg-placement-page-writable-field`<br>`ent2-neg-placement-segment-writable-field`<br>`ent2-neg-placement-entries-writable-payload-field`<br>`ent2-neg-placement-moved-owned-integer-field`<br>`ent2-neg-indexed-writable-goal-datum`<br>`ent2-neg-indexed-aggregate-goal-datum`<br>`ent2-neg-range-alias-rebound-before-read`<br>`ent6-neg-field-image-element-field` | none |
+| C4 | `transfer-keeps-facts` | `call4-neg-result-field-stored-in-array-element`<br>`ent1-neg-generic-transitive-callee-postconditions`<br>`call4-neg-indexed-writable-set-result`<br>`ent2-neg-placement-page-writable-field`<br>`ent2-neg-placement-segment-writable-field`<br>`ent2-neg-placement-entries-writable-payload-field`<br>`ent2-neg-indexed-aggregate-goal-datum` | none |
 | C4 | `relation-shape-widened` | `ent2-neg-counted-subscript-endpoint`<br>`ent2-neg-writable-field-below-subscript-endpoint`<br>`ent2-neg-element-offset-readonly-field-endpoint` | none |
-| C3 | `derivation-stronger` | `ent3-neg-s4-scaled-requirement-chain`<br>`ent5-neg-offset-derived-only`<br>`ent5-neg-offset-delivery-derived-only` | none |
+| C3 | `derivation-stronger` | `ent5-neg-offset-derived-only`<br>`ent5-neg-offset-delivery-derived-only` | none |
 | C5 | `renumbered` | `ent2-neg-requirement-names-append-slot-element`<br>`ent2-neg-requirement-readonly-field-unbounded-subscript`<br>`ent2-neg-requirement-measure-unbounded-subscript`<br>`ent2-neg-definition-expanded-before-bound`<br>`ent2-neg-requirement-place-offset-through-definition-unbounded`<br>`ent5-neg-grow-then-element-write-invariant`<br>`ent5-neg-grow-nested-old-capacity-range`<br>`ent5-neg-grow-capacity-dependent-range` | none |
 | C8 | `now-redundant` | `msr4-pos-shift-quotient-digit-stored-as-byte`<br>`ent5-neg-header-frozen-flat`<br>`ent5-neg-header-frozen-nested`<br>`ent5-pos-header-real-boundary`<br>`ent5-neg-header-frozen-nested-release` | none |
 | C5 | `new-case` | none | `rel2-pos-cancelling-products-fold-exactly`<br>`rel2-pos-an-ensures-side-beyond-i128-is-exact`<br>`rel2-pos-a-side-below-the-i128-minimum-is-exact`<br>`rel2-pos-a-strict-bound-below-the-i128-minimum-is-exact` |
-| C4 | `new-case` | none | `state3-pos-a-write-under-another-outer-subscript-keeps-the-fact`<br>`state3-pos-a-swap-of-two-boxed-windows-carries-the-length-bound`<br>`call6-pos-a-returned-call-is-the-callee-s-value`<br>`msr3-pos-a-rebound-parameter-keeps-its-entry-value`<br>`state3-pos-a-result-held-in-a-field-keeps-its-routed-fact`<br>`state3-pos-a-result-held-in-an-element-keeps-its-routed-fact` |
 | C3, C4 | `new-case` | none | `ent5-pos-header-frozen-flat-certificate-deleted`<br>`ent5-pos-header-frozen-nested-certificate-deleted`<br>`ent5-pos-header-frozen-nested-release-certificate-deleted`<br>`ent5-pos-header-real-boundary-certificate-deleted`<br>`msr4-pos-shift-quotient-digit-stored-as-byte-certificate-deleted` |
 | C13 (item 480), or the draft's rules forming a type invariant before the active checker's MSR-3 judgment | `renumbered` | `msr3-neg-entry-bare-type-invariant`<br>`msr3-neg-entry-ordinary-type-invariant`<br>`msr3-neg-entry-range-type-invariant` | none |
 
-A row whose block names C4 is reached once item #796 answers the fact sources (C4, #471) by the one derivation
-(C3, #470): both blocks are on main without that, and the draft compiler reaches none of these lines, so #796 moves
-the rows of `C4` and of `C3, C4` into the ledger.
+#796 answered the fact sources (C4, #471) by the one derivation (C3, #470) and let the new checker decide, under the
+draft's rules, each function whose records it answers. Its temporary ready-line walk (fast run 48028590890, commit
+c055500a0) reached 16 lines, which moved into `t1.jsonl`: from the `C4` rows, `msr3-neg-a-rebind-carries-the-run-and-not-its-elements`,
+`msr3-neg-a-boundary-row-carries-no-measure-through-the-slot`, `ent5-neg-grow-rebound-reference-origin`,
+`ent2-neg-placement-indexed-writable-field`, `-range-writable-field`, `-moved-owned-integer-field`,
+`ent2-neg-indexed-writable-goal-datum`, `ent2-neg-range-alias-rebound-before-read`, `ent6-neg-field-image-element-field`
+and the six new cases of the `C4` new-case row; from the `C3` row, `ent3-neg-s4-scaled-requirement-chain`.
+
+### What #796 found
+
+The verdicts below are the draft's rules' on commit c055500a0. A rejection whose kind is the active checker's is the
+active verdict a function keeps where the new checker does not decide it (`compiler/src/semantic/check/draft_acceptance.rs`).
+
+| Case | Under the draft's rules now | What it waits for |
+| --- | --- | --- |
+| `call4-neg-result-field-stored-in-array-element` | reject [OP-4], the active verdict: `main` keeps it because a fact source of its body is not formed | C4: forming the fact of a call's result stored into an element |
+| `call4-neg-indexed-writable-set-result` | reject [FN-8], the active verdict, for the same reason | C4, as above |
+| `ent1-neg-generic-transitive-callee-postconditions` | reject [OP-4] at `lookup[bounded]`, the active verdict: `select` keeps it because the walk does not answer its subscript's record | C4: the record's goal at that subscript; the target is [REL-6] |
+| `ent2-neg-placement-page-writable-field`, `ent2-neg-placement-segment-writable-field` | reject [OP-2], the active verdict: `probe` keeps it because the subscript of its own requirement, owed in its entry state [REL-3, REL-4], is a record the new checker does not answer | C5 |
+| `ent2-neg-placement-entries-writable-payload-field` | the new checker rejects at [OP-17]: the payload field read through `cell` is a value from before a later write | C4: a write through a reference read back at the written path |
+| `ent2-neg-indexed-aggregate-goal-datum` | the new checker rejects at [OP-17]: `ref^.len.value +defined 254_u8` is not derived | C4, as above |
+| `ent2-neg-counted-subscript-endpoint`, `ent2-neg-writable-field-below-subscript-endpoint`, `ent2-neg-element-offset-readonly-field-endpoint` | reject [ENT-2] `InvalidCountedEndpoint`, before any checker | the draft's front end dropping the active endpoint restriction [STATE-5] |
+| `ent5-neg-offset-derived-only`, `ent5-neg-offset-delivery-derived-only` (C3) | reject [INV-1] at the local invariant `tightened`, the active verdict: a function with a local invariant keeps it | C7 (#474), the local invariants |
+| the five `*-certificate-deleted` new cases (C3, C4) | reject [INV-1] at the local invariant `third` or `total_bound`, the active verdict, for the same reason | C7 (#474) |
+
+The `C5` rows' requirement cases stay where they are: under REL-3 a requirement's read is proved defined in the
+function's entry state after its earlier requirements, a record the new checker does not answer yet, so each keeps the
+active [OP-4] rejection at the same site (`ent2-neg-requirement-names-append-slot-element`,
+`ent2-neg-definition-expanded-before-bound`, `ent2-neg-requirement-measure-unbounded-subscript`,
+`ent2-neg-requirement-place-offset-through-definition-unbounded`, and `-readonly-field-unbounded-subscript`, a
+module-form case the probe did not read, by the same kind); the three `ent5-neg-grow-*` cases keep RANGE-3 (C6).
 
 What each block gives: C4 states that a value keeps its facts when it moves ([STATE-3], [STATE-4]) and the
 state's fact sources ([STATE-2], [STATE-5], [STATE-6]); C3 is the one derivation ([DER-1]); C5 is the relation
@@ -137,7 +168,7 @@ and the new `rel2-pos-*` cases; C8 is the redundancy rule ([PRF-1], [DER-3]). Th
 accepting pairs wait for C3 and C4: they are accepted only when the state derives the consumer invariant from the
 joined values.
 
-The existing-case lines (35):
+The existing-case lines that wait (25):
 
 ```jsonl
 {"id": "msr4-pos-shift-quotient-digit-stored-as-byte", "target": {"kind": "reject", "rule": "PRF-1"}, "rules": ["PRF-1", "DER-3", "OP-17", "STATE-2", "REL-3", "REL-6", "STATE-5"], "class": "now-redundant", "why": "The certificate `use 10 times remainder_bound` is a weighted premise of the target `total <= 10 * mask + 9`; the `*` row with a constant operand states `scaled == 10 * remainder` [OP-17], so the facts of the state decide the target by the basis alone [DER-3] and PRF-1 rejects the certificate as redundant. Pair: the same program with the certificate deleted, which keeps the run."}
@@ -170,7 +201,7 @@ The existing-case lines (35):
 {"id": "msr3-neg-entry-range-type-invariant", "target": {"kind": "reject", "rule": "REL-5", "span": {"start": 125, "end": 133}}, "rules": ["MSR-3", "REL-3", "REL-1", "REL-5"], "class": "renumbered", "why": "Only the cited rule ids change and the verdict stays (TYPE-11 -> REL-3; RANGE-1 -> REL-1); the construct or declaration is refused by its own admission condition, which no fact decides. The rejection the manifest cites as MSR-3 is REL-5's, condition 2: the entry former reads a referent with two versions [MSR-3], which only a postcondition gives, and a type invariant reads its binder at one version; the former is the smallest node whose condition fails, the span the target keeps. MSR-3 states the two versions and rejects nothing."}
 ```
 
-The new-case lines (15) that the draft compiler did not reach:
+The new-case lines (9) that the draft compiler does not reach:
 
 ```jsonl
 {"id": "ent5-pos-header-frozen-flat-certificate-deleted", "target": {"kind": "accept"}, "rules": ["STATE-2", "STATE-3", "STATE-5", "REL-6"], "class": "new-case", "why": "The program of ent5-neg-header-frozen-flat with the redundant certificate deleted, which PRF-1 rejects there [DER-3]: each arm's `set` gives a value equal to the parameter, the requirements decide the local invariant by the basis alone, and the consumer invariant is derived at the header [STATE-5]."}
@@ -189,7 +220,8 @@ The controls of the new accept cases are in `t1.jsonl` and are reached today: `s
 `rel2-neg-a-folded-bound-is-no-stronger-than-it-states`, and `state6-neg-*`. The accepting pairs
 `state4-pos-the-addition-inside-the-arm` and the five `rel2-pos-*` cases that the draft compiler reaches (the
 branch's four accept cases and the coefficient case, `rel2-pos-a-coefficient-beyond-i128-is-exact`) are in the
-ledger as well; the other four `rel2-pos-*` cases are the ready lines above.
+ledger as well; the other four `rel2-pos-*` cases are the ready lines above. The new accept cases of the `C4` row moved
+into the ledger in #796.
 
 ### The witnesses the item collected
 
@@ -208,8 +240,9 @@ about these programs, and its three `inv1-*` and `range1-*` cases would be judge
 
 The conclusion's section 6 lists seven forms that go from reject to accept because a value no longer loses its facts
 when it moves. Each has cases that pin it; a control is a case that stays rejected because its program uses the fact
-after a write to a place that overlaps its support, or reads a value that has no fact. A line marked (ready, C4) is a
-ready line of a `C4` row of section 4, which #796 moves into the ledger.
+after a write to a place that overlaps its support, or reads a value that has no fact. A line marked (ready, C4) was a
+ready line of a `C4` row of section 4; #796 moved those its new checker reaches into the ledger, and section 4 says
+what the others wait for.
 
 | Example | Accept side | Control that stays rejected |
 | --- | --- | --- |
@@ -526,8 +559,36 @@ mechanism sentence of their `why`.
 
 ## 9. What this record does not settle
 
-- Whether C3 and C4 accept the 21 reject-to-accept existing cases and the 6 new accept cases of the transfer
-  examples (section 4): they are readings of the draft text until #796 answers C4's sources by C3's derivation.
+- Whether C3 and C4 accept the transfer examples #796's new checker does not reach yet (section 4, "What #796
+  found"): they are readings of the draft text until the blocks named there give the facts.
 - Which `if` tests of the accept cases [OP-5] rejects under the new derivation (section 3).
 - Whether `ent1-neg-generic-transitive-callee-postconditions` is reported at the subscript or at `relay`'s return: both
   are semantic-stage rejections, and [DIAG-4] orders them; its target is [REL-6].
+
+## 10. The family under the new checker (#796)
+
+The temporary test of #796 (`tmp_w796_six_families_against_the_overlay`, deleted before its merge) checked every
+manifest case whose first cited rule is in ENT, MSR, CALL or GIVE under the draft's rules, the new checker deciding each function whose
+records it answers, and compared the verdict with the case's target in the overlay: its ledger entry's, else the
+manifest's, a rejection compared by its rule through the rule map. It ran on commit c055500a0 (fast run
+48028597470); the later commits of #796 change the new checker's payloads and no verdict.
+
+| Family | Cases | Differ |
+| --- | --- | --- |
+| ENT | 355 | 6 |
+| MSR | 70 | 5 |
+| CALL | 52 | 2 |
+| GIVE | 11 | 0 |
+
+Every difference rejects a case whose target accepts or runs; none accepts what its target rejects.
+
+- In `NEW-CHECKER-PENDING.md`, with the fact the new checker does not derive: `ent4-pos-origin-boolean`,
+  `ent4-pos-origin-nested`, `ent4-pos-origin-affine-child`, `ent2-pos-borrowed-page-length-after-append`,
+  `ent6-pos-field-image-call-result`, `msr4-pos-shift-quotient-product-bound`,
+  `msr4-pos-narrow-shift-quotient-product-bound`, `msr5-pos-two-measure-clause`,
+  `msr5-pos-measures-through-owned-transfers`, `msr3-pos-entry-written-reference-ensures`,
+  `call4-pos-result-field-measure-reaches-the-caller` and `call3-pos-a-fill-through-an-exclusive-view-keeps-both-lengths`.
+- With no ledger entry, its target the manifest's accept: `ent2-pos-indexed-readonly-aggregate-goal-datum`, which the
+  new checker rejects at [OP-17], `cells^[0_u64].len.value +defined 254_u8` not derived. It waits for C4, as the ready
+  line `ent2-pos-indexed-aggregate-goal-datum` does (section 4): the field of an aggregate read through a subscript is
+  not given the value its type bounds it by.
