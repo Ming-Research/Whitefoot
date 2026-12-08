@@ -1,0 +1,22 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+enum Outcome {
+  Exit(code: u8);
+  Quiet();
+}
+
+const preset: Outcome = Outcome::Exit(code: 7_u8);
+
+fn main() -> status: ExitStatus pure {
+  doc "CONST-2 admits an enum const whose payload fields have no Placement cell that excludes a const item: the variant construction with its named field is a cvalue, the const is read as a whole copy value, and a match over the copy selects the payload. The exit status is the payload, 7.";
+  let chosen = preset;
+  match chosen {
+    Exit(code: c) => {
+      return exit_status(code: c);
+    }
+    Quiet() => {
+      return exit_status(code: 0_u8);
+    }
+  }
+}
