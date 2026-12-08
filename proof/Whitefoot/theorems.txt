@@ -36,8 +36,8 @@ RangeDecided L7 proved rangeDecided
 FormalBindingRefines L7 proved formalBindingRefines
 OwedInstancesHold L7 open
 RoutedOwedOnlyOnVariant L7 proved routedOwedOnlyOnVariant
-CarriedEnumerates L11 open
-CarriedOrdered L11 open
+CarriedEnumerates L11 proved carriedEnumerates
+CarriedOrdered L11 proved carriedOrdered
 LiftMeansParts L11 open
 StoredPartKeepsCarried L11 open
 StepsOfAreOwnedParts L11 proved stepsOfAreOwnedParts
