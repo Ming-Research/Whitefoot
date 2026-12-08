@@ -441,9 +441,21 @@ theorem structural_at {T K C P : Type} [Code C P] {c : C} {prog : Prog T K} {r :
   cases hb
   exact h act
 
+/-- Every body of a program is numbered (`BodyView.numbered`) when the
+program's check of each function's body says so. -/
+theorem numbered_of {T K : Type} (prog : Prog T K)
+    (h : prog.all (fun f => f.body.all BodyView.numbered) = true) :
+    ∀ (fn : String) (f : Fn T K) (b : BodyView T), prog.fn? fn = some f → f.body = some b →
+      b.numbered = true := by
+  intro fn f b hf hb
+  have hall : f.body.all BodyView.numbered = true := List.all_eq_true.mp h f (List.mem_of_find?_eq_some hf)
+  rw [hb] at hall
+  simpa using hall
+
 /-- Code follows a program's structural graph when its entry is placed at a
-body's entry, each function's entry point at its body's entry, and the rows
-at each point a layout lists go on at successors. -/
+body's entry, each function's entry point at its body's entry, the rows at
+each point a layout lists go on at successors, and every body is
+numbered. -/
 theorem structural_of (c : Rows) (prog : Prog FTy Clause) (r : Realization FTy Pt)
     (l : List (Pt × String × Nat)) (hsite : ∀ pt, r.site pt = siteIn l pt)
     (hcode : ∃ (fn : String) (f : Fn FTy Clause) (b : BodyView FTy), prog.fn? fn = some f ∧
@@ -452,9 +464,10 @@ theorem structural_of (c : Rows) (prog : Prog FTy Clause) (r : Realization FTy P
       prog.fn? fn = some f → f.body = some b → r.entry fn = some e → r.site e = some (fn, b.entry))
     (h : EachSite (fun pt fn i => ∀ (act : ActId) (f : Fn FTy Clause) (b : BodyView FTy),
       prog.fn? fn = some f → f.body = some b →
-      RowEnds (StructuralCtl r fn b i) (fun _ => True) (Code.rowAt c pt act)) l) :
+      RowEnds (StructuralCtl r fn b i) (fun _ => True) (Code.rowAt c pt act)) l)
+    (hnum : prog.all (fun f => f.body.all BodyView.numbered) = true) :
     ControlCellsStructural c prog r := by
-  refine ⟨hcode, hentry, ?_⟩
+  refine ⟨hcode, hentry, ?_, numbered_of prog hnum⟩
   intro pt act fn i f b hs hf hb
   rw [hsite] at hs
   exact eachSite_mem _ pt fn i l h (siteIn_mem l pt (fn, i) hs) act f b hf hb
@@ -912,7 +925,7 @@ example : ArgsUnchangedBetween twoH realA hGives7 progA "main" "h" 0 1 := by
 example : ControlCellsStructural twoH progA realA := by
   refine structural_of twoH progA realA layoutA (fun _ => rfl)
     ⟨"main", mainA, _, fnA_main, rfl, entryA_main, by first | rfl | decide⟩ (entriesA fnA_main rfl rfl)
-    ⟨?_, ?_, ?_, trivial⟩
+    ⟨?_, ?_, ?_, trivial⟩ (by decide)
   · exact structural_at fnA_main rfl fun _ => RowEnds.finish _
       (structural_next (0, 1) 1 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
   · exact structural_at fnA_main rfl fun _ => RowEnds.finish _
@@ -923,7 +936,7 @@ example : ControlCellsStructural twoH progA realA := by
 example : ControlCellsStructural twoHDeduped progA' realA := by
   refine structural_of twoHDeduped progA' realA layoutA (fun _ => rfl)
     ⟨"main", mainA', _, fnA'_main, rfl, entryA_main, by first | rfl | decide⟩
-    (entriesA fnA'_main rfl rfl) ⟨?_, ?_, ?_, trivial⟩
+    (entriesA fnA'_main rfl rfl) ⟨?_, ?_, ?_, trivial⟩ (by decide)
   · exact structural_at fnA'_main rfl fun _ => RowEnds.finish _
       (structural_next (0, 1) 1 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
   · exact structural_at fnA'_main rfl fun act =>
@@ -1164,7 +1177,7 @@ example : ArgsUnchangedBetween fTwice realB gAtFour progB "f" "h" 0 1 := by
 example : ControlCellsStructural fTwice progB realB := by
   refine structural_of fTwice progB realB layoutB (fun _ => rfl)
     ⟨"main", mainB, _, fnB_main, rfl, entryB_main, by first | rfl | decide⟩
-    (entriesB fnB_main rfl rfl fnB_f rfl rfl) ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
+    (entriesB fnB_main rfl rfl fnB_f rfl rfl) ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩ (by decide)
   · exact structural_at fnB_main rfl fun _ => RowEnds.finish _
       (structural_next (0, 1) 1 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
   · exact structural_at fnB_main rfl fun _ => RowEnds.finish _
@@ -1183,7 +1196,7 @@ example : ControlCellsStructural fTwice progB realB := by
 example : ControlCellsStructural fTwiceDeduped progB' realB := by
   refine structural_of fTwiceDeduped progB' realB layoutB (fun _ => rfl)
     ⟨"main", mainB, _, fnB'_main, rfl, entryB_main, by first | rfl | decide⟩
-    (entriesB fnB'_main rfl rfl fnB'_f rfl rfl) ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
+    (entriesB fnB'_main rfl rfl fnB'_f rfl rfl) ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩ (by decide)
   · exact structural_at fnB'_main rfl fun _ => RowEnds.finish _
       (structural_next (0, 1) 1 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
   · exact structural_at fnB'_main rfl fun _ => RowEnds.finish _
@@ -1434,7 +1447,7 @@ example : ArgsUnchangedBetween gTwice realC envC progC "main" "g" 0 1 := by
 example : ControlCellsStructural gTwice progC realC := by
   refine structural_of gTwice progC realC layoutC (fun _ => rfl)
     ⟨"main", mainC, _, fnC_main, rfl, entryC_main, by first | rfl | decide⟩
-    (entriesC fnC_main rfl rfl fnC_g rfl rfl) ⟨?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
+    (entriesC fnC_main rfl rfl fnC_g rfl rfl) ⟨?_, ?_, ?_, ?_, ?_, ?_, trivial⟩ (by decide)
   · exact structural_at fnC_main rfl fun _ => RowEnds.finish _
       (structural_next (0, 1) 1 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
   · exact structural_at fnC_main rfl fun _ => RowEnds.finish _
@@ -1451,7 +1464,7 @@ example : ControlCellsStructural gTwice progC realC := by
 example : ControlCellsStructural gTwiceDeduped progC' realC := by
   refine structural_of gTwiceDeduped progC' realC layoutC (fun _ => rfl)
     ⟨"main", mainC', _, fnC'_main, rfl, entryC_main, by first | rfl | decide⟩
-    (entriesC fnC'_main rfl rfl fnC'_g rfl rfl) ⟨?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
+    (entriesC fnC'_main rfl rfl fnC'_g rfl rfl) ⟨?_, ?_, ?_, ?_, ?_, ?_, trivial⟩ (by decide)
   · exact structural_at fnC'_main rfl fun _ => RowEnds.finish _
       (structural_next (0, 1) 1 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
   · exact structural_at fnC'_main rfl fun act =>

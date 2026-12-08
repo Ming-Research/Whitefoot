@@ -36,7 +36,7 @@ and states the rest in `Interfaces.lean`:
 | Interface | Owning part | What it is |
 | --- | --- | --- |
 | `BodyView`, `NodeView` | L2 (GRAM-13), L3, L4 | a body's structural graph by the Control cells, its nodes in DIAG-4's order, each node's kind and the facts the owning parts give of it, and each node's contribution by the Declared effect cells; chapter 9's view of a resolved body, beside chapter 7's (L4's `Body`, `Node`), both of which #762 reads from one body off L2's derivation tree |
-| `TypeSys` | L3 | a type's values, an integer type's range, an enum's variants, the success-or-failure enum's two types |
+| `TypeSys` | L3 | a type's values, an integer type's range, an enum's variants, the success-or-failure enum's two types, and the type a step selects from a place of a type (`step`), which `l3Step` gives over L3's types from their cells and #762's instance over a program's own declarations |
 | `OverlapAt` | L4 (OWN-7), L3, L8, L9 | what OWN-7's one judgment, L4's `judge`, reads at a point: the type cells (L3's `TypeCells`), the state's answers there, and the resolved place (L4's `RPlace`) each compared path names |
 | `RStep`, `CodePath`, `CallArg` | L3, L4 (REF-1) | a place as the written path reads it, with L4's roots (`SRoot`) and window parts (`WinPart`), and a resolved call argument |
 | `ContractReads` (`RelLink.lean`) | L7 (work 495) | the places a contract clause reads through reference parameters, with what EFF-5 reads of each position; part L7's clauses are its instance `RelClause` |
@@ -55,7 +55,7 @@ the one the trusted base owes among the trusted base's conditions.
 | Premise | Owning part and rule | What it says |
 | --- | --- | --- |
 | `RealizesCalls` | L2 and L4 (beside L4's `RealizesProgram`) | the code's row at each node of chapter 9 does what the rule says, and at each step of a running frame the places its call names are the node's paths' places (`DestinationsRealized`): a call's results go to bindings of the calling activation or, at an update, to the target's place; each reference argument selects its path's places; and a host call writes its substituted row's write places. A return, the forwarding construct and a match take their row as an evaluation of the operand handed to their dispatch (`Evaluates`, any first access), and a return, the forwarded failure's included, may first leave the scopes with their releases queued and return at the body's return sink (`ReturnsWith`) |
-| `ControlCellsStructural` | L2, GRAM-13, FN-11 | the code's entry is a function's body entry, each function's entry point is at its body's entry, every point a row goes on at (`Control.continuations`, one case for each control) is at a successor of its node, the return sink among a return's and the forwarding construct's, and each overlapped run's member entry is at a node |
+| `ControlCellsStructural` | L2, GRAM-13, FN-11 | the code's entry is a function's body entry, each function's entry point is at its body's entry, every point a row goes on at (`Control.continuations`, one case for each control) is at a successor of its node, the return sink among a return's and the forwarding construct's, each overlapped run's member entry is at a node, and every body's vertices are numbered below its count (`BodyView.numbered`), so FN-11's search (`reachable`) closes within `vertices` rounds |
 | `SuppliedCodeConfined` | the trusted base that supplies appendix A's definitions [PRE-1, FN-1] | the code of a function the build supplies and no host module declares stays among its own points, at no node: it calls, starts, makes a host call, ends the execution and transfers nowhere, runs no overlapped run, and returns one value per declared result |
 | `ValuesWellTyped` | L3, TYPE rules | the value a match's or a forwarding's evaluation hands its dispatch is a value of its operand's type |
 | `TypeValuesExact` | L3, TYPE rules, PRE-1 | an integer type's values are its range, an enum's its variants |
@@ -65,7 +65,8 @@ the one the trusted base owes among the trusted base's conditions.
 | `ResolvedOverlapSound` | L4, OWN-7 (L4's `OverlapSound`, read through chapter 9's nodes) | a `disjoint` verdict of L4's `judge` over the state's own answers is true of the places the two paths name at a running frame |
 | `RowCoverHyp` | L4, the effect-cover lemma (L4's `EffectCover`, read through chapter 9's nodes) | every access of the row a running frame executes, at a place of another activation, lies under a place of a path its body exhibits, a write under a written path; L4's `EffectCover` gives the write half and no statement of L4 gives the read half |
 | `ConstArgsUnwritten` | L3, CONST-2 | no call passes a named constant to a reference parameter its callee's row writes (`constArgsUnwritten`, from whose call nodes #762's reading fills L3's `ConstProgram.writes`) |
-| `EntryReferentsApart` | the trusted base that starts the entry with its invocation inputs [PROG-3] | in the entry's first activation, two places the entry's row and contract hold apart select no overlapping places |
+| `CoversSelectCallPlaces` | #762's reading and L4's valuation; EFF-1, REF-1, STATE-6 | a cover of a function's own paths (`comparedCovers`) selects, at every running frame of an activation a call, a start or a self-tail transfer began, within the places of the paths EFF-5 compared for it at the call (`coverCompared`), and in the entry's first activation within the places it selected at the body's entry node |
+| `EntryReferentsApart` | the trusted base that starts the entry with its invocation inputs [PROG-3] | in the entry's first activation, at its body's entry node, two places the entry's row and contract hold apart select no overlapping places |
 | `ArgsUnchangedBetween` | L4, L8 | the two calls of a deduplication receive equal argument values |
 | `ResultsKeptBetween` | L4, L8 | wherever a frame reaches the deduplicated node, the same activation earlier completed the first call, and no access since writes a place overlapping its destinations |
 | `LicensedCreatesNone` | L3, L4; EFF-3, EXEC-2 | no row at a point of a function the callee may run ends in a creation |
@@ -105,7 +106,22 @@ answers from the one resolved program: a node's answers are then
 `(r.states fn i).withRow` of its function. Until then they
 answer that such places overlap, which refuses more. The answer is true by
 `RowApartSound`, an induction over activations whose base is
-`EntryReferentsApart`.
+`EntryReferentsApart` at the entry node, carried to the entry's other nodes
+and to every begun activation by `CoversSelectCallPlaces`.
+
+`RowApartSound` does not yet speak of an activation that writes what a
+cover's step reads: a step that reads the store (an index or a range from the
+stored `head` and `cap`, a page, `all` and a window part from the stored
+`len`, a segment from the stored value, a referent step from a stored
+reference) selects other places later than at the call, so
+`CoversSelectCallPlaces` is false of such correct code, `two(v: &Slots<u8,
+4>)` with the row `writes(v.next), writes(v.len)` calling `place_back` twice
+among it, and the statement says nothing of a program that reaches one. The
+restated premise and statement, the compared side read as the argument's
+referent fixed at the call with the cover's steps in the later store, an
+L4 statement that OWN-7's judgment stays sound over the stores of a call,
+and the induction over the call's span, are asked of an item of their own,
+as the forwarded failure is of #882.
 
 `PureLicenceSound` (EFF-3) takes three further premises that no rule of the
 draft gives. Each is named once and its doc comment says so:
@@ -346,6 +362,18 @@ access gives no step taken there a new object or a shared effect.
   row's entry at that place; the rejection line gives this condition no site
   or payload, and that site is the model's choice. The rejection line is the
   text to change.
+- **EFF-1's steps by type.** Each field named below an effect path's root is
+  a deferred use EFF-1 judges by its owner's type (draft line 1038), and a
+  path continues only through the steps its root's type supplies (lines 1723
+  and 1724), so a row naming `values.cap` of an `Array` or `values.head` of a
+  `Slots` is rejected by EFF-1, as the manifest's three cases say. The model's
+  judgment checks it right after the root, at the entry, with the first step
+  not supplied (`Eff1Why.stepNotSupplied`), reading each step's type by
+  `TypeSys.step`; the rejection line names no condition or payload for it,
+  and that site is the model's choice. A source generic supplies no window
+  part; PRE-1's window parameter is the compiler's, and the rows over it are
+  the operation table's window rows, judged at each call at the operand's
+  type (OP-10), which `eff1Check` does not judge.
 
 ## Appendix B
 

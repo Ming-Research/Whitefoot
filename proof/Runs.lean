@@ -112,7 +112,9 @@ draft reads it, the overlay `check-spec-next.py --overlay` writes. A `run`
 or `accept` case must pass chapter 9; a `reject` case whose rule becomes a
 rule of chapter 9 must be rejected by one of the rules it may become; and any
 other `reject` case must not be rejected by chapter 9, since another part's
-rule rejects it. A case the ledger removes is not judged.
+rule rejects it. A case the ledger removes is not judged. Every body view the
+reading gives a judged case must be numbered (`BodyView.numbered`), so the
+search of FN-11 closes within its count of vertices on each.
 -/
 
 namespace Kernel.Modules.Runs
@@ -325,6 +327,8 @@ def l6Pass (listed : List String) (overlay : Except String (List Overlay.Case)) 
     | .error _ => unread := unread + 1
     | .ok p =>
       judged := judged + 1
+      unless CallFragment.viewsNumbered p do
+        problems := problems.push s!"{id}: a body view the fragment's reading gives is not numbered"
       let v := CallFragment.verdict p
       if kind == "run" || kind == "accept" then
         match v with

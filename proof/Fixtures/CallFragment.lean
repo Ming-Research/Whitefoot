@@ -164,8 +164,17 @@ def bodyOf (p : Whitefoot.Program) (f : Whitefoot.FnDecl) : BodyView Whitefoot.T
         | some (pos, s, _) => (succTargets f.body pos s).filterMap idOf
         | none => [] }
 
+/-- Whether every body view the reading gives a program is numbered
+(`BodyView.numbered`): its count of vertices `n + 3` is above its entry and
+every target of its edges. The runs pass checks it of every case it judges. -/
+def viewsNumbered (p : Whitefoot.Program) : Bool :=
+  p.fns.all fun f => (bodyOf p f).numbered
+
 /-- What chapter 9 reads of the fragment's types: an integer type's range,
-and no enum or success-or-failure type. -/
+and no enum or success-or-failure type. They are the older model's types,
+not part L3's, so no step below a place of one is read: the fragment's rows
+are pure, and the reading of a program (#762) reads its rows' steps over
+part L3's types (`l3Step`), with the program's own declarations. -/
 instance : TypeSys Whitefoot.Ty where
   values t v := match t, v with
     | .int it, .int _ _ i => it.minVal ≤ i ∧ i ≤ it.maxVal
@@ -175,6 +184,7 @@ instance : TypeSys Whitefoot.Ty where
     | _ => none
   variants _ := none
   resultParts _ := none
+  step _ _ := none
 
 /-- The fragment has no contract that reads through a reference. -/
 instance : ContractReads Unit where

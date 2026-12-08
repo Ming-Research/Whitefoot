@@ -100,6 +100,13 @@ def Entry.coveredBy (e o : Entry) : Bool :=
 /-- Which EFF-1 condition an entry fails. -/
 inductive Eff1Why where
   | rootNotReference
+  /-- Its `step`-th step below the root, numbered from 0, is not one the type
+  it is taken from supplies: each field named below an effect path's root is
+  a deferred use that EFF-1 judges by its owner's type (draft line 1038), and
+  a path continues only through the steps its type supplies (lines 1723 and
+  1724). EFF-1's rejection line names no payload for this condition; the
+  model takes the entry as the site. -/
+  | stepNotSupplied (step : Nat)
   | repeated
   /-- Covered by the entry of this place in written order, redundant
   [DIAG-1], repaired by deleting the covered entry [DIAG-5]. -/
@@ -118,20 +125,35 @@ structure Eff1Fail where
   why : Eff1Why
   deriving DecidableEq, Repr
 
+/-- The first of `steps`, numbered from `k`, that the type it is taken
+from does not supply, starting from a place of type `t` and reading each
+step's type by `TypeSys.step`; none when each is supplied. -/
+def firstUnsupplied {T : Type} [TypeSys T] : T → List RStep → Nat → Option Nat
+  | _, [], _ => none
+  | t, s :: rest, k =>
+    match TypeSys.step t s with
+    | some t' => firstUnsupplied t' rest (k + 1)
+    | none => some k
+
 -- spec EFF-1 faadb09654cc7c89
-/-- EFF-1's judgment of a row: each entry names a path rooted at a reference
-parameter of the same callable, appears once in its category, and is covered
-by no other entry of the row; the first entry in written order that fails,
-with the first covering entry in written order. A row whose entries meet
-these three conditions is then judged by its order: it is the one spelling of
-its entries, their canonical order (`Eff1Why.notCanonical`). -/
-def eff1Check (refParams : List String) (row : EffRow) : Option Eff1Fail :=
+/-- EFF-1's judgment of a row over the callable's parameters `params`: each
+entry names a path rooted at a reference parameter of the same callable,
+continues only through steps its type supplies (`firstUnsupplied`), appears
+once in its category, and is covered by no other entry of the row; the first
+entry in written order that fails, with the first covering entry in written
+order. A row whose entries meet these four conditions is then judged by its
+order: it is the one spelling of its entries, their canonical order
+(`Eff1Why.notCanonical`). -/
+def eff1Check {T : Type} [TypeSys T] (params : List (Param T)) (row : EffRow) : Option Eff1Fail :=
+  let refParams := (params.filter fun p => p.mode != .owned).map (·.name)
   let idx := List.range row.length
   let fails : List Eff1Fail := idx.filterMap fun (i : Nat) =>
     match (row[i]? : Option Entry) with
     | none => none
     | some e =>
       if !refParams.contains e.root then some ⟨i, .rootNotReference⟩
+      else if let some k := (params.find? (·.name == e.root)).bind (fun p => firstUnsupplied p.type e.steps 0) then
+        some ⟨i, .stepNotSupplied k⟩
       else if (idx.filter fun (j : Nat) => decide (j < i) && (row[j]? : Option Entry) == some e).length > 0 then
         some ⟨i, .repeated⟩
       else

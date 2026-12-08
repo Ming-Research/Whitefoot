@@ -81,7 +81,7 @@ row's form is judged. -/
 def fnCheck [DecidableEq T] [TypeSys T] [ContractReads K] (prog : Prog T K)
     (states : Nat → OverlapAt T) (f : Fn T K) : Option (L6Fail T) :=
   match f.body with
-  | none => (eff1Check f.boundary.refParams f.boundary.row).map L6Fail.eff1
+  | none => (eff1Check f.boundary.params f.boundary.row).map L6Fail.eff1
   | some b =>
     match fn11Check b with
     | some x => some (.fn11 x)
@@ -91,7 +91,7 @@ def fnCheck [DecidableEq T] [TypeSys T] [ContractReads K] (prog : Prog T K)
       match fails.head? with
       | some x => some x
       | none =>
-        match eff1Check f.boundary.refParams f.boundary.row with
+        match eff1Check f.boundary.params f.boundary.row with
         | some x => some (.eff1 x)
         | none => (eff2Check prog f.boundary b).map L6Fail.eff2
 

@@ -20,7 +20,9 @@ namespace Probe.Calls
 
 open Kernel
 
-/-- The fixture's types. -/
+/-- The fixture's types. `rec` is a record every step of which is supplied
+and selects another such record, the type of the probes' reference
+parameters, whose rows name steps of every kind. -/
 inductive FTy where
   | u8
   | u64
@@ -28,6 +30,7 @@ inductive FTy where
   | errA
   | errB
   | result (ok err : FTy)
+  | rec
   deriving DecidableEq, Repr
 
 instance : TypeSys FTy where
@@ -48,6 +51,10 @@ instance : TypeSys FTy where
   resultParts t :=
     match t with
     | .result o e => some (o, e)
+    | _ => none
+  step t _ :=
+    match t with
+    | .rec => some .rec
     | _ => none
 
 /-- A fixture contract clause: the places it reads through reference
@@ -113,7 +120,7 @@ def overlapAt (facts : List (String × String)) : OverlapAt FTy where
 def ent (cat : Cat) (root : String) (steps : List RStep) : Entry := { cat, root, steps }
 
 /-- A reference parameter and a value parameter. -/
-def refP (n : String) : Param FTy := { name := n, mode := .ref, type := .u8 }
+def refP (n : String) (t : FTy := .rec) : Param FTy := { name := n, mode := .ref, type := t }
 def valP (n : String) (t : FTy := .u64) : Param FTy := { name := n, mode := .owned, type := t }
 
 /-- A boundary. -/
@@ -131,28 +138,75 @@ def oneNode (accs : List PathAccess) : BodyView FTy :=
 
 -- EFF-1: eff1-neg-read-subsumed-by-write, a read entry covered by a write of
 -- its own path.
-#guard eff1Check ["p"] [ent .reads "p" [], ent .writes "p" []] == some ⟨0, .covered 1⟩
+#guard eff1Check [refP "p"] [ent .reads "p" [], ent .writes "p" []] == some ⟨0, .covered 1⟩
 -- EFF-1: eff1-neg-read-below-read-path.
-#guard eff1Check ["stats"] [ent .reads "stats" [], ent .reads "stats" [.field "count"]] ==
+#guard eff1Check [refP "stats"] [ent .reads "stats" [], ent .reads "stats" [.field "count"]] ==
   some ⟨1, .covered 0⟩
 -- EFF-1: eff1-neg-write-below-written-path.
-#guard eff1Check ["pair"] [ent .writes "pair" [], ent .writes "pair" [.field "first"]] ==
+#guard eff1Check [refP "pair"] [ent .writes "pair" [], ent .writes "pair" [.field "first"]] ==
   some ⟨1, .covered 0⟩
 -- EFF-1, the rejection line's first two conditions, which no conformance case
 -- states: a root that is no reference parameter, and a repeated path.
-#guard eff1Check ["p"] [ent .reads "q" []] == some ⟨0, .rootNotReference⟩
-#guard eff1Check ["p"] [ent .reads "p" [.field "x"], ent .reads "p" [.field "x"]] == some ⟨1, .repeated⟩
+#guard eff1Check [refP "p"] [ent .reads "q" []] == some ⟨0, .rootNotReference⟩
+#guard eff1Check [refP "p"] [ent .reads "p" [.field "x"], ent .reads "p" [.field "x"]] == some ⟨1, .repeated⟩
 -- EFF-1, the covering sentence, no conformance case: a read of one field
 -- beside a write of another is well formed.
-#guard eff1Check ["p"] [ent .reads "p" [.field "x"], ent .writes "p" [.field "y"]] == none
+#guard eff1Check [refP "p"] [ent .reads "p" [.field "x"], ent .writes "p" [.field "y"]] == none
 -- EFF-1: eff1-neg-wrong-order-row, `writes(y), reads(x)` against the canonical
 -- order, rejected at its first entry.
-#guard eff1Check ["y", "x"] [ent .writes "y" [], ent .reads "x" []] == some ⟨0, .notCanonical⟩
+#guard eff1Check [refP "y", refP "x"] [ent .writes "y" [], ent .reads "x" []] == some ⟨0, .notCanonical⟩
 -- EFF-1, the canonical order, no conformance case: the same entries as
 -- `reads(x), writes(y)` are well formed, and reads follow argument order.
-#guard eff1Check ["y", "x"] [ent .reads "x" [], ent .writes "y" []] == none
-#guard eff1Check ["y", "x"] [ent .reads "x" [], ent .reads "y" []] == some ⟨0, .notCanonical⟩
-#guard eff1Check ["y", "x"] [ent .reads "y" [], ent .reads "x" []] == none
+#guard eff1Check [refP "y", refP "x"] [ent .reads "x" [], ent .writes "y" []] == none
+#guard eff1Check [refP "y", refP "x"] [ent .reads "x" [], ent .reads "y" []] == some ⟨0, .notCanonical⟩
+#guard eff1Check [refP "y", refP "x"] [ent .reads "y" [], ent .reads "x" []] == none
+
+/-! ## EFF-1 over part L3's types -/
+
+/-- What the probes below read of part L3's types: each step by `l3Step`
+over the prelude's and the host modules' declarations; the decoded range of
+`u8`. They read no value, enum or success-or-failure type of these types. -/
+instance l3Types : TypeSys Kernel.Ty where
+  values _ _ := True
+  intRange t := if t == Ty.u8 then some (0, 255) else none
+  variants _ := none
+  resultParts _ := none
+  step := l3Step (Inventory.of [])
+
+/-- A parameter of part L3's type `t`, a reference unless `mode` says
+otherwise. -/
+def l3Param (n : String) (t : Kernel.Ty) (mode : PassMode := .ref) : Param Kernel.Ty :=
+  { name := n, mode, type := t }
+
+/-- `Array<u8, 4>` and `Slots<u8, 4>`. -/
+def arrayU8x4 : Kernel.Ty := .named (.prelude "Array") [Ty.u8] [.lit 4]
+def slotsU8x4 : Kernel.Ty := .named (.prelude "Slots") [Ty.u8] [.lit 4]
+
+-- EFF-1: eff1-neg-absent-array-capacity, `reads(values.cap)` over
+-- `Array<u8, 4>`, whose Measures cell names `len` and no capacity [MSR-1];
+-- `reads(values.len)` is a path.
+#guard eff1Check [l3Param "values" arrayU8x4] [ent .reads "values" [.measure "cap"]] ==
+  some ⟨0, .stepNotSupplied 0⟩
+#guard eff1Check [l3Param "values" arrayU8x4] [ent .reads "values" [.measure "len"]] == none
+-- EFF-1: eff1-neg-absent-slots-head, `reads(values.head)` over
+-- `Slots<u8, 4>`, which has `len` and `cap` and no head; `reads(values.cap)`
+-- is a path.
+#guard eff1Check [l3Param "values" slotsU8x4] [ent .reads "values" [.measure "head"]] ==
+  some ⟨0, .stepNotSupplied 0⟩
+#guard eff1Check [l3Param "values" slotsU8x4] [ent .reads "values" [.measure "cap"]] == none
+-- EFF-1: eff1-neg-source-generic-is-not-a-window-parameter,
+-- `writes(window.next)` over a source generic `W`, which supplies no window
+-- part.
+#guard eff1Check [l3Param "window" (.param 0)] [ent .writes "window" [.part .next]] ==
+  some ⟨0, .stepNotSupplied 0⟩
+-- EFF-1, the sentence on a range-reference parameter (draft line 1724), no
+-- conformance case: its run supplies its length measure and a subscript, and
+-- no capacity.
+#guard eff1Check [l3Param "r" (.run false Ty.u8) .rangeRef] [ent .reads "r" [.measure "cap"]] ==
+  some ⟨0, .stepNotSupplied 0⟩
+#guard eff1Check [l3Param "r" (.run false Ty.u8) .rangeRef] [ent .reads "r" [.measure "len"]] == none
+#guard eff1Check [l3Param "r" (.run false Ty.u8) .rangeRef, l3Param "i" Ty.u64 .owned]
+  [ent .reads "r" [.index "i"]] == none
 
 -- EFF-2: eff2-pos-read-exhibited-by-write, one write exhibits writes(p.left)
 -- and the covering reads(p).
@@ -278,6 +332,12 @@ def calleesOf (fs : List (String × Boundary FTy Clause)) : Prog FTy Clause :=
 #guard (callCheck (calleesOf [("helper", bnd [refP "x", refP "y"] [ent .reads "y" [], ent .writes "x" []])])
   (bnd [refP "a", refP "b"] [ent .reads "a" [], ent .reads "b" []]) (overlapAt []) 0
   { callee := "helper", args := [par "a", par "b"] }).isSome
+-- `RowApartSound`'s base, at the entry node (`EntryReferentsApart`): each
+-- cover covers itself, OWN-7's judgment finding its resolution one place with
+-- itself, so `rowApart` holds of the bare paths of a `writes` entry and of a
+-- read at another parameter.
+example : rowApart (bnd [refP "a", refP "b"] [ent .reads "b" [], ent .writes "a" []]) (overlapAt [])
+    ⟨.refParam "a", []⟩ ⟨.refParam "b", []⟩ = true := by decide
 -- EFF-5 clause 1 and CONST-2 (draft line 1090), no conformance case: a
 -- reference parameter the enclosing row writes beside a named constant, which
 -- no call passes to a written parameter, is apart from it.
@@ -333,7 +393,7 @@ def relEns : RelClause :=
 
 /-- `h(a, b, i)` writes `a.items` and has the contract clauses given. -/
 def relCallee (reqs ens : List RelClause) : Boundary FTy RelClause :=
-  ⟨[refP "a", refP "b", valP "i"], [.u64], [ent .writes "a" [.field "items"]], false, reqs, ens,
+  ⟨[refP "a" .u8, refP "b" .u8, valP "i"], [.u64], [ent .writes "a" [.field "items"]], false, reqs, ens,
     false⟩
 
 /-- `h(x, y, k)`. -/

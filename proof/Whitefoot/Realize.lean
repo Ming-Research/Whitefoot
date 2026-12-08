@@ -418,7 +418,10 @@ continuation that queues releases goes on at a point placed at the body's
 return sink (`ReturnsWith`), so the return sink is a successor of a return
 node and of the forwarding node, the construct table's failure edge. With
 `SuppliedCodeConfined`, every frame an execution reaches is at a point the
-layout places or at a point of a supplied definition. -/
+layout places or at a point of a supplied definition. Every body's vertices
+are numbered below its count (`BodyView.numbered`), so the search for the
+vertices its entry reaches closes within `vertices` rounds (`reachable`): the
+count is the structural graph's, which the reading of a body (#762) gives. -/
 def ControlCellsStructural [Code C P] (c : C) (prog : Prog T K) (r : Realization T P) : Prop :=
   (∃ (fn : String) (f : Fn T K) (b : BodyView T), prog.fn? fn = some f ∧ f.body = some b ∧
     r.entry fn = some (Code.entry c) ∧ r.site (Code.entry c) = some (fn, b.entry)) ∧
@@ -429,7 +432,9 @@ def ControlCellsStructural [Code C P] (c : C) (prog : Prog T K) (r : Realization
     RowEnds (fun ctl =>
         (∀ n ∈ ctl.continuations, ∃ j, r.site n = some (fn, j) ∧ j ∈ b.succ i) ∧
         ∀ n ∈ ctl.memberEntries, ∃ (g : String) (j : Nat), r.site n = some (g, j))
-      (fun _ => True) (Code.rowAt c pt act)
+      (fun _ => True) (Code.rowAt c pt act) ∧
+  ∀ (fn : String) (f : Fn T K) (b : BodyView T), prog.fn? fn = some f → f.body = some b →
+    b.numbered = true
 
 /-- A condition on the trusted base that supplies appendix A's definitions
 [PRE-1, FN-1]; no part from L1 to L13 models a supplied definition, and part
@@ -561,7 +566,10 @@ its body's entry node, two places the entry's row and contract hold apart
 (`rowApart`) select no overlapping places. It is the base of
 `RowApartSound`'s induction over activations: every other activation is
 begun by a call, a start or a self-tail transfer, whose node judged its
-arguments [EFF-5]. -/
+arguments [EFF-5]. It is stated at the entry node only, since the inputs are
+all the trusted base gives; the second clause of `CoversSelectCallPlaces`,
+which the reading of a body (#762) owes, carries it to the activation's other
+nodes. -/
 def EntryReferentsApart [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T P) : Prop :=
   ∀ (m : Machine P) (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (f : Fn T K)
@@ -569,6 +577,70 @@ def EntryReferentsApart [DecidableEq T] [ContractReads K] [Code C P] (c : C) (en
     RunningFrame c env m s st fr → fr.act = ([], 0) → r.site fr.point = some (fn, b.entry) →
     prog.fn? fn = some f → f.body = some b → rowApart f.boundary (r.states fn b.entry) p q = true →
     ∀ x ∈ r.selAt m fr fn b.entry p, ∀ y ∈ r.selAt m fr fn b.entry q, x.overlaps y = false
+
+/-- The paths of a call's arguments that EFF-5 compared for the callee's
+cover `cv` (`comparedCovers`): the effects the call's substituted row and
+footprint give at the argument of the cover's parameter (`substRow`,
+`footprint`), writes only where the cover is a write. Every two of these at
+different arguments, one of them a write, are a compared pair
+(`comparedPairs`). -/
+def coverCompared [ContractReads K] (cb : Boundary T K) (args : List CallArg) (cv : Bool × CodePath) :
+    List CodePath :=
+  match cv.2.root with
+  | .refParam x =>
+    match cb.params.findIdx? (·.name == x) with
+    | some i =>
+      ((substRow cb args ++ footprint cb args).filter fun e => e.arg == i && (!cv.1 || e.access.write)).map
+        (·.access.path)
+    | none => []
+  | _ => []
+
+/-- Owed by the reading of a body (#762) and part L4's valuation of a frame's
+captured symbols [EFF-1, REF-1, STATE-6]: a cover of a function's own paths
+(`comparedCovers`) selects, at every running frame of an activation, within
+the places its caller compared for it. (1) Where a step of a running frame at
+a call node, a call, a start or a self-tail transfer, begins an activation, at
+every later running frame of that activation each place a cover gives is a
+place, at the step, of a path EFF-5 compared for that cover at the call
+(`coverCompared`). (2) In the entry's first activation, which no step begins,
+at every running frame each place a cover gives is a place the same cover
+gave at a running frame at the body's entry node. A position name of a row or
+a requirement stands for the value parameter's value at the call, so where
+the body assigns that parameter the reading names the assigned value apart
+[STATE-6]. `RowApartSound` takes it, with `EntryReferentsApart` as the base
+of (2).
+
+Its limit: both clauses read a cover's places at the later machine against
+the compared places at the call or the entry node, each in its own machine's
+store, and a step that reads the store selects from what it reads (part L4's
+`selStep`): an index or a range from the stored `head` and `cap`, a page,
+`all` and a window part from the stored `len`, a segment from the stored
+value, a referent step from a stored reference. Where an activation writes
+what a cover's step reads, the cover selects other places later than at the
+call, and the premise is false of correct code: `two(v: &Slots<u8, 4>)`,
+whose row is `writes(v.next), writes(v.len)`, calls `place_back(window: v, …)`
+twice, and at the second call node `v.next` selects slot n + 1 where the
+caller's `a.next` selected slot n at the call. The premise is stated over
+every reachable machine, so `RowApartSound` says nothing of a program in
+which such an activation is reachable. -/
+def CoversSelectCallPlaces [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env : Env)
+    (prog : Prog T K) (r : Realization T P) : Prop :=
+  (∀ (m₀ m₁ m : Machine P) (s₀ s : StrandId) (st₀ st : Strand P) (g fr : Frame P) (gn : String)
+      (k i : Nat) (gf : Fn T K) (gb : BodyView T) (site : CallSite) (cb : Boundary T K),
+    RunningFrame c env m₀ s₀ st₀ g → r.site g.point = some (gn, k) → prog.fn? gn = some gf →
+    gf.body = some gb → (gb.node k).callSite? = some site → boundaryOf prog site.callee = some cb →
+    stepBy c env m₀ s₀ = some m₁ → (∀ y ∈ m₀.strands, ∀ h ∈ y.frames, h.act ≠ fr.act) →
+    (∃ y ∈ m₁.strands, ∃ h ∈ y.frames, h.act = fr.act) → Reaches c env m₁ m →
+    RunningFrame c env m s st fr → r.site fr.point = some (site.callee, i) →
+    ∀ cv ∈ comparedCovers cb, ∀ x ∈ r.placesAt m fr site.callee i cv.2,
+      ∃ p ∈ coverCompared cb site.args cv, x ∈ r.placesAt m₀ g gn k p) ∧
+  ∀ (m₀ m : Machine P) (s₀ s : StrandId) (st₀ st : Strand P) (g fr : Frame P) (fn : String) (i : Nat)
+    (f : Fn T K) (b : BodyView T),
+    RunningFrame c env m₀ s₀ st₀ g → g.act = ([], 0) → r.site g.point = some (fn, b.entry) →
+    prog.fn? fn = some f → f.body = some b → Reaches c env m₀ m → RunningFrame c env m s st fr →
+    fr.act = ([], 0) → r.site fr.point = some (fn, i) →
+    ∀ cv ∈ comparedCovers f.boundary, ∀ x ∈ r.placesAt m fr fn i cv.2,
+      x ∈ r.placesAt m₀ g fn b.entry cv.2
 
 /-- Whether a call passes a named constant to no reference parameter its
 callee's row writes. -/

@@ -25,7 +25,10 @@ def bodyReach (b : BodyView T) : Nat → List Nat → List Nat → List Nat
 round adds at least one new vertex or ends the search, so as many rounds as
 the graph has vertices (`vertices`: the nodes, and the body's entry, normal
 exit and return sink and each block's entry and normal exit where they are
-numbered apart) reach every reachable vertex. An unreachable statement is
+numbered apart) reach every reachable vertex, where every vertex is numbered
+below that count (`BodyView.numbered`, which `ControlCellsStructural` asks of
+every body); on a view that is not numbered the search may stop short. An
+unreachable statement is
 rejected before any invariant of the function is judged, and only a
 reachable loop header or invariant statement is judged as one [REL-6]: part
 L7 reads this set. -/

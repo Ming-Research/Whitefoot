@@ -84,30 +84,40 @@ def afterReturn : BodyView FTy :=
 
 #guard fn11Check afterReturn == some (.unreachable 1)
 
+-- The vertex bound: a view is numbered (`BodyView.numbered`) when its entry
+-- and every target of `succ` of a vertex below its count are below the
+-- count; a target past the count is refused, the entry being below it.
+#guard !BodyView.numbered ({ nodes := [.other], statements := [0], entry := 0, normalExit := 0,
+    returnSink := 0, vertices := 1, succ := fun i => if i == 0 then [2] else [],
+    contributes := fun _ => [] } : BodyView FTy)
+-- Every view of these tests and of `Calls.lean` is numbered.
+#guard [nestedBlocks, nestedReturn, endlessLoop, afterReturn, oneNode [],
+  callBody { callee := "f", args := [] }].all BodyView.numbered
+
 /-! ## EFF-1: the canonical order and coverage -/
 
 -- EFF-1, "the canonical order is every read entry before every write entry,
 -- each in written argument order": the reads of `p` precede the read of `q`,
 -- so a read of `q` between two reads of `p` is out of order, at its place.
-#guard eff1Check ["p", "q"]
+#guard eff1Check [refP "p", refP "q"]
     [ent .reads "p" [.field "x"], ent .reads "q" [], ent .reads "p" [.field "y"]] ==
   some ⟨1, .notCanonical⟩
 -- The order says nothing of two entries of one parameter: either order is
 -- canonical.
-#guard eff1Check ["p"] [ent .reads "p" [.field "y"], ent .reads "p" [.field "x"]] == none
-#guard eff1Check ["p"] [ent .reads "p" [.field "x"], ent .reads "p" [.field "y"]] == none
+#guard eff1Check [refP "p"] [ent .reads "p" [.field "y"], ent .reads "p" [.field "x"]] == none
+#guard eff1Check [refP "p"] [ent .reads "p" [.field "x"], ent .reads "p" [.field "y"]] == none
 -- EFF-1's covering sentence: a read entry below a payload step is covered by
 -- a write of the whole parameter, followed by its suffixes.
-#guard eff1Check ["p"] [ent .reads "p" [.payload "Some" "value"], ent .writes "p" []] ==
+#guard eff1Check [refP "p"] [ent .reads "p" [.payload "Some" "value"], ent .writes "p" []] ==
   some ⟨0, .covered 1⟩
 -- A write of an element is covered by the write of the whole parameter.
-#guard eff1Check ["v"] [ent .writes "v" [], ent .writes "v" [.index "i"]] == some ⟨1, .covered 0⟩
+#guard eff1Check [refP "v"] [ent .writes "v" [], ent .writes "v" [.index "i"]] == some ⟨1, .covered 0⟩
 -- A read of one element beside a write of another is no cover: neither path
 -- is the other followed by suffixes.
-#guard eff1Check ["v"] [ent .reads "v" [.index "i"], ent .writes "v" [.index "j"]] == none
+#guard eff1Check [refP "v"] [ent .reads "v" [.index "i"], ent .writes "v" [.index "j"]] == none
 -- The rejection names the first covering entry in written order: `reads(p.x.y)`
 -- is covered by `writes(p.x)` (1) and by `writes(p)` (2).
-#guard eff1Check ["p"]
+#guard eff1Check [refP "p"]
     [ent .reads "p" [.field "x", .field "y"], ent .writes "p" [.field "x"], ent .writes "p" []] ==
   some ⟨0, .covered 1⟩
 
@@ -249,6 +259,7 @@ instance : TypeSys SignedTy where
   intRange _ := some (-128, 127)
   variants _ := none
   resultParts _ := none
+  step _ _ := none
 
 /-- One arm for each value of `i8`. -/
 def allI8 : List (List Label) := (List.range 256).map fun (k : Nat) => [Label.int ((k : Int) - 128)]
@@ -306,6 +317,7 @@ def tailConstProg (row : EffRow) : Prog FTy Clause :=
 -- among them.
 #guard !constArgsUnwritten (tailConstProg [ent .writes "a" []])
 #guard constArgsUnwritten (tailConstProg [ent .reads "a" []])
+#guard (tailConstProg []).all fun f => f.body.all BodyView.numbered
 
 /-! ## HOST-2: one outcome for each outstanding call -/
 

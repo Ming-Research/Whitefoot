@@ -700,7 +700,7 @@ theorem structuralSites : EachSite (fun pt fn i => ∀ (act : ActId) (f : Fn FTy
     structural_at rfl rfl main_1_1_0_0_0_s, structural_at rfl rfl main_2_s, trivial⟩
 
 example : ControlCellsStructural code prog real := by
-  refine ⟨⟨"main", fnMain, bodyMain, rfl, rfl, rfl, rfl⟩, entries_placed, ?_⟩
+  refine ⟨⟨"main", fnMain, bodyMain, rfl, rfl, rfl, rfl⟩, entries_placed, ?_, numbered_of prog (by decide)⟩
   intro pt act fn i f b hs hf hb
   exact eachSite_mem _ pt fn i layout structuralSites (siteIn_mem layout pt (fn, i) hs) act f b hf hb
 

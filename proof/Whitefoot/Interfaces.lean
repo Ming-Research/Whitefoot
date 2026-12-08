@@ -120,13 +120,70 @@ def OverlapAt.places {T : Type} [DecidableEq T] (o : OverlapAt T) (val : Valuati
 
 /-- What chapter 9 reads of the types, which part L3 defines: the values of a
 type [TYPE-1]; the decoded range of an integer type; the variants of an enum
-type; and, for the prelude's success-or-failure enum [PRE-1], its success and
-failure types. Types are compared by equality, with no conversion [TYPE-4]. -/
+type; for the prelude's success-or-failure enum [PRE-1], its success and
+failure types; and the type a step selects from a place of a type, none where
+the type does not supply the step [EFF-1, MSR-1, TYPE-10, WIN-2, REF-4], the
+reading of a path's steps by its root's type. Types are compared by equality,
+with no conversion [TYPE-4]. `l3Step` gives `step` over part L3's types; an
+instance over a program's types reads that program's own declarations, which
+the reading of a program (#762) gives. -/
 class TypeSys (T : Type) where
   values : T → Owned → Prop
   intRange : T → Option (Int × Int)
   variants : T → Option (List String)
   resultParts : T → Option (T × T)
+  step : T → RStep → Option T
+
+/-- The type a step selects from a place of part L3's type `t`, the
+declarations being those of `inv`, read from L3's cells only; none where `t`
+does not supply the step [EFF-1, MSR-1, TYPE-10, WIN-2, REF-4]. A field is
+one of its struct's declared fields, and a payload field one of its
+variant's, each at the type's arguments; a measure is one the type's Measures
+cell names; an index selects the element type where the Subscript cell gives
+a subscript, and a range the range reference the type forms; a page, where
+the Subscript cell gives pages, selects a run of the elements; and a window
+part, where the Measures cell gives both `len` and `cap` [WIN-1], selects an
+element slot (`next`, `last`) or the run of the filled or free slots. A type
+parameter supplies no step, so a source generic is no window parameter.
+PRE-1's window parameter is the compiler's: the rows written over it, such as
+`place_back`'s `writes(window.next), writes(window.len)`, are the operation
+table's window rows (part L5's `WindowRow`), judged at each call at the
+operand's concrete type [OP-10], so a reading that judges appendix A's
+declarations reads that parameter at the operand's type and not as a type
+parameter. A run, the referent of a parameter of either range-reference kind
+[TYPE-8], supplies its length measure, an index and a range, and no capacity,
+head, window part or page. -/
+def l3Step (inv : Inventory) : Ty → RStep → Option Ty
+  | .param _, _ => none
+  -- spec EFF-1 f9aab5ae9061f59f
+  | .run p e, s =>
+    match s with
+    | .measure "len" => some Ty.u64
+    | .index _ => some e
+    | .range _ _ => rangeReference inv (.run p e)
+    | _ => none
+  | t, .field n =>
+    match t, inv.declOf t with
+    | .named _ ts cs, some d => (d.fields.find? (·.name == n)).map (·.ty.subst ts cs)
+    | _, _ => none
+  | t, .payload v n =>
+    match t, inv.declOf t with
+    | .named _ ts cs, some d =>
+      ((d.variants.find? (·.name == v)).bind fun x => x.fields.find? (·.name == n)).map
+        (·.ty.subst ts cs)
+    | _, _ => none
+  | t, .measure n => if (measuresOf inv t).any (·.name == n) then some Ty.u64 else none
+  | t, .index _ => if (rowOf inv t).subscript.any (· != .noSubscript) then elementType inv t else none
+  | t, .range _ _ => rangeReference inv t
+  | t, .page _ =>
+    if (rowOf inv t).subscript.contains .page then (elementType inv t).map (Ty.run false) else none
+  | t, .part w =>
+    let names := (measuresOf inv t).map MeasureCell.name
+    if names.contains "len" && names.contains "cap" then
+      (match w with
+       | .next | .last => elementType inv t
+       | .filled | .free => (elementType inv t).map (Ty.run false))
+    else none
 
 /-- A label of a match arm [GRAM-12]: a variant, or an integer value. -/
 inductive Label where
@@ -217,7 +274,8 @@ are the source's, kept even where one concrete instance is proved uninhabited
 `vertices` is the number of the graph's vertices: the nodes, and every vertex
 numbered apart from them (the body's entry, normal exit and return sink where
 they are not nodes, and each block's entry and normal exit [FN-11]). Every
-vertex, and so every target of `succ`, is numbered below it. -/
+vertex, and so every target of `succ`, is numbered below it
+(`BodyView.numbered`). -/
 structure BodyView (T : Type) where
   nodes : List (NodeView T)
   statements : List Nat
@@ -231,5 +289,14 @@ structure BodyView (T : Type) where
 /-- The node a body numbers `i`. -/
 def BodyView.node {T : Type} (b : BodyView T) (i : Nat) : NodeView T :=
   b.nodes.getD i .other
+
+/-- Whether a body's vertices are numbered below its count (`vertices`): its
+entry is, and so is every target of `succ` of a vertex below the count. The
+search for the vertices the entry reaches closes within `vertices` rounds
+only on a numbered view (`reachable`); `ControlCellsStructural` asks it of
+every body, and the count is part L2's structural graph's [GRAM-13, FN-11],
+which the reading of a body (#762) gives. -/
+def BodyView.numbered {T : Type} (b : BodyView T) : Bool :=
+  b.entry < b.vertices && (List.range b.vertices).all fun v => (b.succ v).all (· < b.vertices)
 
 end Kernel

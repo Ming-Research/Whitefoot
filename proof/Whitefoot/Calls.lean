@@ -221,7 +221,10 @@ and admits no pair this answer refuses. Two cases are apart.
 
 A reference parameter's referent beside an object's state is not apart: the
 referent may be that state, which is writable-rooted [SET-1]. Part L6's
-statement `RowApartSound` says this answer is true. -/
+statement `RowApartSound` says this answer is true where each cover selects
+within the places its caller compared for it (`CoversSelectCallPlaces`), with
+that premise's limit: it says nothing of a program that reaches an activation
+writing what a cover's step reads. -/
 def rowApart [DecidableEq T] [ContractReads K] (self : Boundary T K) (o : OverlapAt T)
     (p q : RPlace T) : Bool :=
   let covers := comparedCovers self
