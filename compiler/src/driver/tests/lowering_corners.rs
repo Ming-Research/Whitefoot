@@ -199,6 +199,13 @@ fn a_reduction_whose_accumulator_is_borrowed_after_the_loop_compiles_in_every_mo
     );
 }
 
+/// An atomic statement whose guard compares a field with a tag-only enum
+/// value, an operand its wake test evaluates.
+#[test]
+fn a_guard_that_compares_a_field_with_an_enum_value_compiles_in_every_mode() {
+    compiles_in_every_mode("enum_wake.wf", include_bytes!("lowering_corners/enum_wake.wf"));
+}
+
 /// Programs of the corpus the survey compared plain and with `--par`, here
 /// also under the recursion-budget and sequential-refusal controls, which
 /// only the parallel program tests select.
