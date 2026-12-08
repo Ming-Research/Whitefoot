@@ -142,7 +142,8 @@ if [ "${WHITEFOOT_PROOF_CACHE:-}" = restored ]; then
     echo "proof-check: deleted $removed built files of modules with no source"
     counted=$(perl -e "$sources_tool" count) || { echo "proof-check: counting the modules to rebuild failed" >&2; exit 1; }
     if [ "$counted" = unknown ]; then
-        build_label=proof-build-cached
+        build_label=proof-build-cached-wide
+        build_row=proof-build
         echo "proof-check: the kept directory has no record of its sources; the build runs as $build_label, held to $build_row"
     else
         read -r rebuilt changed modules <<< "$counted"
