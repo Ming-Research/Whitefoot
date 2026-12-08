@@ -78,18 +78,23 @@ inductive Control (P : Type) where
   executes them in order, or starts them as strands joined before `next`. -/
   | overlap (members : List (P × List (String × Held))) (cells : List Cell) (next : P)
   /-- Create an object of a kind holding `value`, its one handle written to
-  `dest` [EXEC-2]. -/
-  | create (kind : ObjKind) (value : Owned) (dest : Place) (next : P)
+  `dest` [EXEC-2]. `walk` is the order in which the release of its state or
+  value at its end of life ends the handles that value holds, the derived
+  walk of the value's type [STOR-3]. -/
+  | create (kind : ObjKind) (walk : Owned → List ObjId) (value : Owned) (dest : Place) (next : P)
   /-- A further handle to object `o`, written to `dest` [EXEC-2]. -/
   | share (o : ObjId) (dest : Place) (next : P)
   /-- Close the handle `handle` holds, consuming it; if it is the last end of
   a shared object's handles, `dest` receives the state [EXEC-2]. -/
   | close (handle : Place) (dest : Place) (next : P)
-  /-- Release the values of `places`, one step each, then go on [EXEC-6]; the
-  root of each place admits its consumption [EXEC-2], so a read-only statement
-  releases nothing of its state [SHARE-2] and nothing releases a frozen value
+  /-- Bindings leave scope: the step records that the roots `ends` leave
+  scope, then releases the values of the places of `rel`, one step each, each
+  ending the handles its value holds in the order its walk gives, the derived
+  walk of the place's type [STOR-3, EXEC-6], then goes on. The root of each
+  place admits its consumption [EXEC-2], so a read-only statement releases
+  nothing of its state [SHARE-2] and nothing releases a frozen value
   [SHARE-1] but its end of life. -/
-  | release (places : List Place) (next : P)
+  | scopeExit (ends : List Root) (rel : List (Place × (Owned → List ObjId))) (next : P)
   /-- Begin an atomic statement on the object `target`, whose handle the row
   read: from this step the statement counts as one handle of the object
   until it completes [EXEC-2]; its guard's reads of one-word cells are steps
@@ -144,10 +149,31 @@ when a step is defined. -/
 def Access.defined (a : Access) (s : Store) (holding : List ObjId) : Bool :=
   s.placeExists a.place && (a.kind == .write || s.holds a.place) && a.admitted holding
 
-/-- What executing a row gives: the new store, the accesses the step made in
-order, and where control goes; or why the step is not defined. -/
+/-- What a row's execution records, in order: each access it makes, and,
+after a write that puts a reference into a whole root, the places that
+reference selects [REF-1] and a range's base, which the trace keeps so that a
+reference's validity is read from it [REF-2]. -/
+inductive RowEvent where
+  | access (a : Access)
+  | refBind (r : Root) (targets : List Place) (base : Option Place)
+
+/-- The record of a write of `v` to place `p`: the access, then the places a
+reference written to a whole root selects, with a range's base. -/
+def RowEvent.ofWrite (a : Access) (p : Place) (v : Held) : List RowEvent :=
+  match p.path, v.targets with
+  | [], some ts => [.access a, .refBind p.root ts v.base]
+  | _, _ => [.access a]
+
+/-- The accesses among a row's records. -/
+def RowEvent.accesses (es : List RowEvent) : List Access :=
+  es.filterMap fun
+    | .access a => some a
+    | .refBind _ _ _ => none
+
+/-- What executing a row gives: the new store, what the step made in order,
+and where control goes; or why the step is not defined. -/
 inductive RowResult (P : Type) where
-  | ok (s : Store) (accesses : List Access) (c : Control P)
+  | ok (s : Store) (events : List RowEvent) (c : Control P)
   | stuck (why : String)
 
 /-- What a strand's step reaches besides its own bindings: the object its
@@ -171,31 +197,31 @@ admitted accesses are checked here, for the steps of rows only; the creation
 and the end of life of an object are steps of EXEC-2 (`Objects.lean`), which
 this does not judge. Each access's place is first taken through the
 member's copies (`Place.redirectBy`). -/
-def execRow {P : Type} (r : StrandReach) : Row P → Store → List Access → RowResult P
+def execRow {P : Type} (r : StrandReach) : Row P → Store → List RowEvent → RowResult P
   | .read p k, s, acc =>
     let a : Access := { kind := .read, place := p.redirectBy r.redirect }
     match a.defined s r.holding, s.get? a.place with
-    | true, some h => execRow r (k h) s (acc ++ [a])
+    | true, some h => execRow r (k h) s (acc ++ [.access a])
     | _, _ => .stuck "a read of a place that does not exist, holds no value or does not admit it"
   | .consume p k, s, acc =>
     let a : Access := { kind := .consume, place := p.redirectBy r.redirect }
     match a.defined s r.writeHolding, s.get? a.place, s.put a.place none with
-    | true, some h, some s' => execRow r (k h) s' (acc ++ [a])
+    | true, some h, some s' => execRow r (k h) s' (acc ++ [.access a])
     | _, _, _ => .stuck "a consumption of a place that does not exist, holds no value or does not admit it"
   | .write p v next, s, acc =>
     let a : Access := { kind := .write, place := p.redirectBy r.redirect }
     match a.defined s r.writeHolding, s.put a.place (some v) with
-    | true, some s' => execRow r next s' (acc ++ [a])
+    | true, some s' => execRow r next s' (acc ++ RowEvent.ofWrite a a.place v)
     | _, _ => .stuck "a write of a place that does not exist or does not admit it"
   | .claim p update k, s, acc =>
     let a : Access := { kind := .write, place := p.redirectBy r.redirect, claim := true }
     match a.defined s r.writeHolding, s.get? a.place with
     | true, some old =>
       match update old with
-      | none => execRow r (k old) s (acc ++ [a])
+      | none => execRow r (k old) s (acc ++ [.access a])
       | some new =>
         match s.put a.place (some new) with
-        | some s' => execRow r (k old) s' (acc ++ [a])
+        | some s' => execRow r (k old) s' (acc ++ [.access a])
         | none => .stuck "a claim of a place that names no part"
     | _, _ => .stuck "a claim of a place that does not exist, holds no value or does not admit it"
   | .outside why, _, _ => .stuck why

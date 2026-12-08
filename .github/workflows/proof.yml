@@ -9,15 +9,28 @@
 # machine fails; the theorem table check fails when the draft model's
 # statements and `proof/Whitefoot/theorems.txt` disagree; the conformance
 # comparison fails when the active model disagrees with a conformance case
-# written in its fragment; and the run of the draft's machine fails when it
-# does not take a case of that fragment to its expected exit or takes an
-# accepted one to a stuck stop. The stages are in .github/proof-check.sh, which
-# the fast workflow's check `proof` runs too (an agent names it to `run_tests`
-# while it writes). A pull request that changes the
-# specification, its draft, the models, the conformance cases, this
-# workflow or its two scripts runs it on every push, drafts included, so a covered rule or a
-# compared case cannot change without the model changing in the same work; a
-# push to main with such a change runs it again.
+# written in its fragment; the run of the draft's machine fails when it does
+# not take a case of that fragment to its expected exit or takes an accepted
+# one to a stuck stop; and the draft's syntax check fails when the draft
+# model's grammar data differs from the draft's fences or is not strong
+# LL(2), or when its judgment of a conformance case by the lexical and
+# grammar rules and GIVE-1 disagrees with the case's verdict in the overlay
+# that .github/check-spec-next.py writes. The stages are in
+# .github/proof-check.sh, which the fast workflow's check `proof` runs too (an
+# agent names it to `run_tests` while it writes). A pull request that changes
+# the specification, its draft, the models, the conformance cases, the script
+# that writes the overlay, this workflow or its two scripts runs it on every
+# push, drafts included, so a covered rule or a compared case cannot change
+# without the model changing in the same work; a push to main with such a
+# change runs it again.
+#
+# The Lake build directory, `proof/.lake`, is kept between runs: a run restores
+# the newest one that a run of this workflow on main saved for the same Lean
+# toolchain and lakefile, and the build then compiles only the modules whose
+# source or imports changed, and the whole model when none is restored. Only a
+# run on main that no engine request started saves one, and the build stage of a
+# run that restored one is held to the budget row `proof-build-cached` instead
+# of `proof-build` (.github/proof-check.sh).
 #
 # The wf-agents engine runs this workflow as one of its full workflows
 # (`ci.full` of wf-agents.toml), by hand on main's file, giving the commit to
@@ -42,6 +55,7 @@ on:
       - spec/next/**
       - proof/**
       - tests/conformance/**
+      - .github/check-spec-next.py
       - .github/workflows/proof.yml
       - .github/proof-check.sh
       - .github/proof-summary.pl
@@ -52,6 +66,7 @@ on:
       - spec/next/**
       - proof/**
       - tests/conformance/**
+      - .github/check-spec-next.py
       - .github/workflows/proof.yml
       - .github/proof-check.sh
       - .github/proof-summary.pl
@@ -100,7 +115,7 @@ jobs:
         id: scope
         run: |
           base=$(git merge-base refs/remotes/origin/main HEAD)
-          if git diff --quiet "$base" HEAD -- spec/kernel-spec.md spec/kernel-appendix.md spec/next proof tests/conformance .github/workflows/proof.yml .github/proof-check.sh .github/proof-summary.pl; then
+          if git diff --quiet "$base" HEAD -- spec/kernel-spec.md spec/kernel-appendix.md spec/next proof tests/conformance .github/check-spec-next.py .github/workflows/proof.yml .github/proof-check.sh .github/proof-summary.pl; then
             echo "The change from $base touches none of the model's paths."
             echo "run=false" >> "$GITHUB_OUTPUT"
           else
@@ -135,14 +150,46 @@ jobs:
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           "$HOME/.elan/bin/lake" --version
 
-      # The five stages, in .github/proof-check.sh: the sentence coverage check,
-      # the proofs, the draft model's theorem table, the conformance comparison
-      # and the run of the draft's machine. Each runs under run-check.pl with
-      # its own label, a failed one does not stop the others, and the step ends
-      # with a summary of the failures. The fast workflow's check `proof` runs
-      # the same script.
+      # The Lake build directory that the runs of proof.yml on main kept: the
+      # newest one of this toolchain and lakefile restores by the prefix of
+      # the key, and the build then compiles only the modules whose source,
+      # or whose imports, changed since (Lake compares content hashes). With
+      # none restored the build starts from nothing, as it did before, and
+      # its stage keeps the row `proof-build`; with one it runs as
+      # `proof-build-cached` (.github/proof-check.sh).
+      - name: Restore the kept Lake build directory
+        id: lake-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: proof/.lake
+          key: proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
+          restore-keys: |
+            proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
+
+      - name: Name the kept build directory
+        if: ${{ steps.lake-cache.outputs.cache-matched-key != '' }}
+        run: echo "WHITEFOOT_PROOF_CACHE=restored" >> "$GITHUB_ENV"
+
+      # The six stages, in .github/proof-check.sh: the sentence coverage check,
+      # the proofs, the draft model's theorem table, the conformance comparison,
+      # the run of the draft's machine and the draft's syntax check. Each runs
+      # under run-check.pl with its own label, a failed one does not stop the
+      # others, and the step ends with a summary of the failures. The fast
+      # workflow's check `proof` runs the same script.
       - name: Lean models and proofs
         run: bash .github/proof-check.sh "$RUNNER_TEMP/proof-logs"
+
+      # Only a run on main that no engine request started keeps the build
+      # directory (a push to main, or a run started by hand on main), so that
+      # the runs of works and pull requests, which differ from main in their
+      # own files only, restore main's and never fill the repository's cache
+      # with an entry of their own each. An exact hit has nothing new to keep.
+      - name: Keep the Lake build directory
+        if: ${{ !cancelled() && steps.lake-cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' && !inputs.call }}
+        uses: actions/cache/save@v4
+        with:
+          path: proof/.lake
+          key: ${{ steps.lake-cache.outputs.cache-primary-key }}
 
       # run-check.pl appended every stage over its budget in
       # .github/time-budgets.txt, or without one, to this record.

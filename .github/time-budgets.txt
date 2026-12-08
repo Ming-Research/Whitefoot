@@ -188,23 +188,49 @@ compiler/build                  130        130        100        130         130
 # models or the conformance cases: both Lean models' sentence coverage
 # (building and running its checker), the build of both models, their proofs,
 # the scripts that drive the draft's machine and the harnesses, the draft
-# model's theorem table, the older model's run over the conformance cases, and
-# the draft's machine on the cases of that fragment. The coverage, build and
+# model's theorem table, the older model's run over the conformance cases, the
+# draft's machine on the cases of that fragment, and the draft model's
+# judgment of the syntax of every case. The coverage, build and
 # conformance rows are provisional until 20 runs are recorded: 1.5 times the
 # longest run of the stage's content when they were set, rounded up to 5 s,
 # under the 10 s floor (coverage 2.7 s, build 55.5 s, conformance run 5.2 s).
 # The build row is the owner's raise of 2026-12-07 to 115 s: with the draft
 # model's part L9 the build took 96.5 s on one hosted runner, while the same
 # content took 55.1 s and 88.6 s on two others; it stays provisional until 20
-# runs are recorded. The theorems and runs rows are new: each was set once by the rule above from
-# the runs of item 489's temporary workflow, whose logs name no CPU model, so
-# every Linux class has that value: of its four runs, theorems took 0.7 s at
-# the slowest, and runs 15.7 s at the slowest and 10.5 s at the median.
+# runs are recorded. A build that restored the Lake build directory a run on
+# main kept runs as `proof-build-cached` (.github/proof-check.sh, proof.yml).
+# Its row was set once on 2026-12-08 by the rule above from 24 runs of a
+# temporary workflow of item 806, not from runs on main: in each hosted job the
+# stage ran with main's kept directory after one leaf file (Fixtures/Derivation)
+# or the module most others import (Whitefoot/Value, whose change rebuilt 70
+# modules) had a theorem appended, beside a build from nothing of the same
+# content (research/investigations/test-economy/proof-build-cache.md). Each class
+# took the rule's value over its own runs of both changes: epyc-7763 6 runs,
+# epyc-9v74 6, epyc-9v45 2 and xeon-6975p 9 (its own runs give 50 s); xeon-8573c
+# had no run, and the two owner-added columns take the row's largest, as the
+# rule for those columns says. Each value is above the class's slowest
+# foundation-change run (35.19, 33.90, 20.46 and 24.06 s), and since both
+# changes are in every sample the rule's distance above the median is mostly the
+# distance between them, so a leaf change that takes 2 to 3 s trips none of
+# them. A class is short of 20 runs by 14 (epyc-7763), 14 (epyc-9v74), 18
+# (epyc-9v45), 11 (xeon-6975p) and 20 (xeon-8573c); each value is kept until its
+# class has 20 runs of main, and `proof-build` stays
+# the row of a build with nothing restored. The theorems and runs rows are new:
+# each was set once by the rule above from the runs of item 489's temporary
+# workflow, whose logs name no CPU model, so every Linux class has that value:
+# of its four runs, theorems took 0.7 s at the slowest, and runs 15.7 s at the
+# slowest and 10.5 s at the median. The syntax row, the draft model's judgment
+# of the overlaid cases by the lexical and grammar rules, is new: it was set
+# once by the rule above from the runs of item 490's temporary workflow that
+# judged every case, whose logs name no CPU model; they took 2.9 s at the
+# slowest, so every Linux class has the 10 s floor.
 proof-coverage                  10         10         10         10          10          -      -
 proof-build                     115        115        115        115         115         -      -
+proof-build-cached              75         45         35         75          75          -      -
 proof-theorems                  10         10         10         10          10          -      -
 proof-conformance               10         10         10         10          10          -      -
 proof-runs                      25         25         25         25          25          -      -
+proof-syntax                    10         10         10         10          10          -      -
 
 # sanitizers.yml: the corpus target under one sanitizer, building its test
 # binary, as one conformance shard of three or the rest of the target.
