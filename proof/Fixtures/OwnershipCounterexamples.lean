@@ -534,6 +534,20 @@ def retNone : Lowered :=
 #eval expectEq "retNone's first unrealized step" (firstUnrealized retNone) (some "function 1 node 0")
 #guard !((checkRun retNone).of "ConsumedNotReused").isEmpty
 
+/-- The program of `retNone`, the callee's row returning a `u64` where its
+result type is `Token`: the return carries a value, as its node's does, and the
+clause on the returned value's type (`retFits`) refuses it. -/
+def retMisfit : Lowered :=
+  { retNone with
+    patch := [((1, 0), patchRow (fun _ v => v) fun c =>
+      match c with
+      | .ret _ => .ret (some (u 7))
+      | c => c)] }
+
+#guard premisesHold retMisfit
+#eval expectEq "retMisfit's first unrealized step" (firstUnrealized retMisfit)
+  (some "function 1 node 0: what it leaves")
+
 /-! ## An owned argument of another shape than its parameter's type
 
 `NoHoleObserved`. The call passes a window whose slot 1 holds no value below
