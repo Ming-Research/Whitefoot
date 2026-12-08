@@ -1492,8 +1492,8 @@ def typedAt (L : Lowered) (m : Machine Pt) (frames : List (Frame Pt)) (want : T)
   | .binding a x =>
     (match frames.find? (·.act == a) with
      | some h =>
-       (match (L.prog[h.point.1]?).bind (·.decl? x), m.store.get? ⟨q.root, []⟩ with
-        | some (t, .own), some (.owned v) => typeAtPath cells t v q.path == some want
+       (match ((L.prog[h.point.1]?).bind fun (b : Body T) => b.decl? x), m.store.get? ⟨q.root, []⟩ with
+        | some (t, BindMode.own), some (.owned v) => typeAtPath cells t v q.path == some want
         | _, _ => false)
      | none => false)
   | _ => false
@@ -1514,9 +1514,10 @@ def selectedTyped (L : Lowered) (m : Machine Pt) (h : Frame Pt) : List (T × Pla
          | some e => es.map fun q => (e, q)
          | none => [])
       | _ => []
-    let params := (List.range b.params.length).flatMap fun k =>
-      match b.params[k]? with
-      | some (x, t, .ref) => (if b.inRow x then of t (entryName x) else []) ++ of t (tempName "arg" k)
+    let params := (List.range b.params.length).flatMap fun (k : Nat) =>
+      match (b.params[k]? : Option (String × T × BindMode)) with
+      | some (x, t, BindMode.ref) =>
+        (if b.inRow x then of t (entryName x) else []) ++ of t (tempName "arg" k)
       | _ => []
     let holders :=
       match ((analyzeBody cells (L.pr h.point.1) b).pass.ins[h.point.2]?).bind id with
@@ -1524,7 +1525,7 @@ def selectedTyped (L : Lowered) (m : Machine Pt) (h : Frame Pt) : List (T × Pla
         a.holders.flatMap fun hd =>
           if hd.invalid.isSome then [] else
             match b.decl? hd.name with
-            | some (t, .ref) => of t hd.name
+            | some (t, BindMode.ref) => of t hd.name
             | _ => []
       | none => []
     params ++ holders
@@ -1535,7 +1536,7 @@ reference's type in the binding it is rooted at. -/
 def typedChecks (L : Lowered) (m : Machine Pt) : List String :=
   m.strands.flatMap fun st =>
     st.frames.flatMap fun h =>
-      if (selectedTyped L m h).all fun (t, q) => typedAt L m st.frames t q then []
+      if (selectedTyped L m h).all (fun (t, q) => typedAt L m st.frames t q) then []
       else [s!"typed: function {h.point.1} node {h.point.2}"]
 
 #eval expectNone "accepted runs with a frame a clause on the references frames hold refuses"
@@ -1546,9 +1547,9 @@ runs, `g`'s entry target for `q` rewritten to a path `main`'s `y` has no part
 at. -/
 #guard (match stepAt delegatePair.low (2, 0) with
   | some (m, f, _) =>
+    let target : Place := ⟨.binding ([], 0) "y", [9, 9]⟩
     let broken : Machine Pt :=
-      { m with store := m.store.setRoot (.binding f.act (entryName "q"))
-          (some (.ref ⟨.binding ([], 0) "y", [9, 9]⟩)) }
+      { m with store := m.store.setRoot (.binding f.act (entryName "q")) (some (.ref target)) }
     (typedChecks delegatePair.low m).isEmpty && !(typedChecks delegatePair.low broken).isEmpty
   | none => false)
 
