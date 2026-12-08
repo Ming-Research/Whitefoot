@@ -46,7 +46,8 @@ def SelectsByContent (sel : Select) : Prop :=
 def tyText (t : TyRef) : String :=
   " ".intercalate (t.map fun
     | .param k => s!"T{k}"
-    | .head n _ => n)
+    | .head n _ => n
+    | .const n => toString n)
 
 -- spec PROG-5 25dd7a40886c1091
 /-- A heap-allocating operation: a construction record whose declared
@@ -240,6 +241,7 @@ inductive CallStep where
 def fnActual (pr : Params) (p : Program) (m : ModId) (f : FileId) (i : Inst) : FnArg → Option FnRef
   | .path q tys => (resolveFn pr p m f q).map fun r => ⟨r, tys.map (substTy i.tys)⟩
   | .formal k => i.fns[k]?
+  | .ref r tys => some ⟨r, tys.map (substTy i.tys)⟩
 
 -- spec MOD-17 2665853b0618d6fb
 /-- What an instance's checked body calls, in every branch: each call of a
