@@ -521,9 +521,9 @@ fn a_multiplicity_is_unsigned() {
     let (outcome, _) = fixture.judge("fits", |steps| comparison(steps, refused()));
     assert_eq!(prf1(&outcome).condition, Condition::Formation);
     // A scaled `!=` is judged as written, though its comparison forms as a
-    // constant, as `p != p` forms `false`; so is a comparison of sides that
-    // are not integers. Today's front end refuses `==` and `!=` in any step
-    // before an analysis phase, so both are built on a recorded step.
+    // constant, as `p != p` forms `false`. Today's front end refuses `==`
+    // and `!=` in any step before an analysis phase, so it is built on a
+    // recorded step.
     let (outcome, _) = fixture.judge("fits", |steps| {
         if let Premise::Comparison { relation, shape, .. } = &mut steps[0].premise {
             *relation = Ok(Relation::False);
@@ -543,18 +543,42 @@ fn a_multiplicity_is_unsigned() {
         payload.repair.iter().map(Alternative::kind).collect::<Vec<_>>(),
         vec!["delete-step"]
     );
-    let (outcome, _) = fixture.judge("fits", |steps| {
+}
+
+/// [PRF-1] a multiplied step comparing values that are not integers, such
+/// as two Bools' `==`, writes one of the five operators, and fails at its
+/// fold: no exact multiplication takes the multiplicity and a value of
+/// another type. So a redundant certificate with such a step rejects as
+/// redundant, and otherwise the step rejects at the fold, after its own
+/// derivation, with the repair that deletes it, since no binding gives such
+/// a product. Today's front end refuses `==` in any step before an analysis
+/// phase, so the comparison's sides are set on a recorded step.
+#[test]
+fn a_multiplied_comparison_of_non_integers_fails_at_its_fold() {
+    let non_integers = |steps: &mut Vec<Step>| {
         if let Premise::Comparison { shape, .. } = &mut steps[0].premise {
             *shape = Some((Written::Equal, false));
         }
-    });
+    };
+    let redundant = fixture(SCALED_REDUNDANT, "inner");
+    let (outcome, _) = redundant.judge("fits", non_integers);
+    assert_eq!(prf1(&outcome).condition, Condition::Redundant, "{outcome:?}");
+    let open = fixture(&scaled("    use n times (p < k);\n    use (j < n);\n"), "inner");
+    let (outcome, _) = open.judge("fits", non_integers);
+    let payload = prf1(&outcome);
+    assert_eq!(payload.condition, Condition::Fold { term: 1 }, "{outcome:?}");
+    assert_eq!(payload.step.as_deref(), Some("use n times (p < k);"));
     assert_eq!(
-        prf1(&outcome).condition,
-        Condition::Multiplicity {
-            reason: "a multiplied step compares values that are not integers"
-        }
+        payload.repair,
+        vec![Alternative::DeleteStep {
+            step: "use n times (p < k);".to_owned()
+        }]
     );
 }
+
+/// A certificate with one multiplied step whose target the requirement
+/// already gives.
+const SCALED_REDUNDANT: &str = "fn inner(j: u64, n: u64) -> r: u64 pure contract {\n  requires j < n;\n} {\n  invariant fits: j < n {\n    use n times (j < n);\n  }\n  return j;\n}\n";
 
 /// [PRF-1] a certificate holds at most 4096 steps: one more rejects at the
 /// count, at the first step beyond it, before a repeated step, and 4096 do

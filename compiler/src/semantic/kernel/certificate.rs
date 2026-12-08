@@ -144,7 +144,9 @@ pub(crate) enum Outcome {
 enum Shape<'s> {
     Comparison {
         relation: &'s Relation<Read>,
-        multiplicity: Option<&'s Multiplicity>,
+        /// The multiplicity, where one is written, and whether both sides
+        /// of its comparison are integers, which its fold needs.
+        multiplicity: Option<(&'s Multiplicity, bool)>,
     },
     /// A named step whose name one lookup found, at as many values as its
     /// instance takes; its instance is not formed.
@@ -156,7 +158,16 @@ struct FormedStep {
     /// The comparison the step derives.
     derived: Relation<ValueId>,
     /// The multiplicity's value and spelling, where one is written.
-    multiplied: Option<(Factor, String)>,
+    multiplied: Option<Multiplied>,
+}
+
+/// A multiplied step's multiplicity over the values of the entering state.
+struct Multiplied {
+    factor: Factor,
+    spelling: String,
+    /// Whether both sides of the comparison are integers: a product with a
+    /// value of another type folds to no exact multiplication [PRF-1].
+    integers: bool,
 }
 
 /// A multiplicity's value: a binding's value, or a const's integer.
@@ -210,13 +221,11 @@ fn shapes(steps: &[Step]) -> Result<Vec<Shape<'_>>, Fault> {
                     admitted(step, multiplicity)?;
                 }
                 let relation = formation(step, relation.as_ref())?;
-                if multiplicity.is_some() {
-                    scalable(step, *shape)?;
-                }
-                Ok(Shape::Comparison {
-                    relation,
-                    multiplicity: multiplicity.as_ref(),
-                })
+                let multiplicity = match multiplicity {
+                    Some(multiplicity) => Some((multiplicity, scalable(step, *shape)?)),
+                    None => None,
+                };
+                Ok(Shape::Comparison { relation, multiplicity })
             }
             Premise::Named(named) => {
                 lookup(step, named)?;
@@ -304,23 +313,40 @@ pub(crate) fn judge(state: &mut State<'_>, point: Point, target: &Target, steps:
         }
         let relation = match &step.multiplied {
             None => step.derived.clone(),
-            Some((factor, multiplicity)) => match fold(state, point, &step.derived, factor)? {
-                Folded::Relation(relation) => relation,
-                Folded::Unfolded { term } => {
-                    return Ok(rejected(Prf1 {
-                        node: written.node.clone(),
-                        step: Some(written.spelling.clone()),
-                        condition: Condition::Fold { term },
-                        derivation: None,
-                        repair: vec![Alternative::BindProduct {
-                            multiplicity: multiplicity.clone(),
-                            term,
-                            step: written.spelling.clone(),
-                        }],
-                    }));
+            Some(multiplied) => {
+                // A side that is no integer has no exact multiplication with
+                // the multiplicity: the product with its first value folds
+                // to nothing, and no binding can give one.
+                let folded = if multiplied.integers {
+                    fold(state, point, &step.derived, &multiplied.factor)?
+                } else {
+                    Folded::Unfolded { term: 1 }
+                };
+                match folded {
+                    Folded::Relation(relation) => relation,
+                    Folded::Unfolded { term } => {
+                        let repair = if multiplied.integers {
+                            Alternative::BindProduct {
+                                multiplicity: multiplied.spelling.clone(),
+                                term,
+                                step: written.spelling.clone(),
+                            }
+                        } else {
+                            Alternative::DeleteStep {
+                                step: written.spelling.clone(),
+                            }
+                        };
+                        return Ok(rejected(Prf1 {
+                            node: written.node.clone(),
+                            step: Some(written.spelling.clone()),
+                            condition: Condition::Fold { term },
+                            derivation: None,
+                            repair: vec![repair],
+                        }));
+                    }
+                    Folded::Unsupported(why) => return Ok(Outcome::Unsupported(why)),
                 }
-                Folded::Unsupported(why) => return Ok(Outcome::Unsupported(why)),
-            },
+            }
         };
         added.push(Fact::Relation(relation));
     }
@@ -401,12 +427,16 @@ fn on_values(
     state: &mut State<'_>,
     point: Point,
     relation: &Relation<Read>,
-    multiplicity: Option<&Multiplicity>,
+    multiplicity: Option<(&Multiplicity, bool)>,
 ) -> Result<FormedStep, Fault> {
     let derived = named_values(state, point, relation)?;
     let multiplied = match multiplicity {
         None => None,
-        Some(multiplicity) => Some((factor(state, point, multiplicity)?, multiplicity.spelling().to_owned())),
+        Some((multiplicity, integers)) => Some(Multiplied {
+            factor: factor(state, point, multiplicity)?,
+            spelling: multiplicity.spelling().to_owned(),
+            integers,
+        }),
     };
     Ok(FormedStep { derived, multiplied })
 }
@@ -467,24 +497,26 @@ fn admitted(step: &Step, multiplicity: &Multiplicity) -> Result<(), Fault> {
 }
 
 /// Whether a multiplied step's comparison, as written, is one of `<`,
-/// `<=`, `==`, `>=` and `>` between integers [PRF-1]; the multiplicity's
-/// group of conditions, judged once the comparison forms.
-fn scalable(step: &Step, shape: Option<(Written, bool)>) -> Result<(), Fault> {
-    let reason = match shape {
-        Some((written, true)) if written != Written::NotEqual => return Ok(()),
-        Some((Written::NotEqual, _)) => "a multiplied step's comparison is not one of `<`, `<=`, `==`, `>=` and `>`",
-        Some(_) => "a multiplied step compares values that are not integers",
+/// `<=`, `==`, `>=` and `>` [PRF-1], the multiplicity's group of
+/// conditions, judged once the comparison forms; and, where it is, whether
+/// both its sides are integers, which only its fold judges.
+fn scalable(step: &Step, shape: Option<(Written, bool)>) -> Result<bool, Fault> {
+    match shape {
+        Some((Written::NotEqual, _)) => {}
+        Some((_, integers)) => return Ok(integers),
         None => {
             return Err(Fault::Unsupported(format!(
                 "the sides of the step {} do not form",
                 step.spelling
             )));
         }
-    };
+    }
     Err(Fault::Rejected(Box::new(Rejection::Prf1(Prf1 {
         node: step.node.clone(),
         step: Some(step.spelling.clone()),
-        condition: Condition::Multiplicity { reason },
+        condition: Condition::Multiplicity {
+            reason: "a multiplied step's comparison is not one of `<`, `<=`, `==`, `>=` and `>`",
+        },
         derivation: None,
         repair: vec![Alternative::DeleteStep {
             step: step.spelling.clone(),
