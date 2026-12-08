@@ -35,9 +35,9 @@ const NESTED: &str = "fn build(seed: u64) -> made: Mid pure contract {\n  requir
 /// propagated error exit as well as by its return, and a caller.
 const MEND: &str = "fn mend(leaf: &Leaf, outcome: Result<u8, unit>) -> result: Result<u8, unit> writes(leaf.v) {\n  set leaf^.v = 99_u64;\n  let inner = propagate outcome;\n  set leaf^.v = 0_u64;\n  return Ok<u8, unit>(value: inner);\n}\n\nfn user(seed: u64) -> r: u64 pure contract {\n  requires seed <= 9_u64;\n} {\n  let l = Leaf(v: seed);\n  let good = Ok<u8, unit>(value: 1_u8);\n  let got = mend(leaf: &l, outcome: good);\n  return l.v;\n}\n";
 
-/// A function that reads a type with a range invariant and one that carries
-/// it to its elements.
-const LOOK: &str = "fn look(strip: &Strip, runs: &Runs) -> r: u64 reads(strip), reads(runs) {\n  let x = strip^.cells[0_u64];\n  return x;\n}\n";
+/// A function given a type with a range invariant and one that carries it
+/// to its elements.
+const LOOK: &str = "fn look(strip: &Strip, runs: &Runs) -> r: unit pure {\n  return unit;\n}\n";
 
 /// The spelling of each invariant `ty` carries, with its path.
 fn spelled(form: &KeptForm, ty: &str) -> Vec<(Vec<ReadStep>, String)> {
