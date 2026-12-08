@@ -32,6 +32,7 @@ import Whitefoot.RelReads
 import Whitefoot.RelProofs
 import Whitefoot.RelFrames
 import Whitefoot.RelRead
+import Whitefoot.RelSubstitution
 import Whitefoot.StateSetting
 import Whitefoot.State
 import Whitefoot.StateSources
@@ -110,6 +111,17 @@ import Whitefoot.OpTable
 import Whitefoot.OpMeaning
 import Whitefoot.OpJudgments
 import Whitefoot.OpStatements
+import Whitefoot.OpProof.Common
+import Whitefoot.OpProof.Groups
+import Whitefoot.OpProof.Hull
+import Whitefoot.OpProof.FactsExact
+import Whitefoot.OpProof.FactsOther
+import Whitefoot.OpProof.Values
+import Whitefoot.OpProof.Rounding
+import Whitefoot.OpProof.Accumulate
+import Whitefoot.OpProof.WindowFacts
+import Whitefoot.OpProof.Windows
+import Whitefoot.OpProof.Compose
 import Whitefoot.Problem
 import Whitefoot.Theory
 import Whitefoot.Derivation
@@ -142,7 +154,8 @@ and the relation language under `Interface/` and its proofs, one file per
 block, under `OwnProofs/`; part L5 the operation table of
 chapter 8, its rows as functions of L1's values, their result facts read in
 L7's relations, and the judgments of operations, subscripts, conditions,
-measures and window operations; part L7 the relation language of chapter 10,
+measures and window operations, with the proofs of its statements under
+`OpProof/`; part L7 the relation language of chapter 10,
 read on L1's values and places, with what other chapters give it collected
 in `RelSetting` and `PlaceCtx`, its proofs in `RelReads.lean`,
 `RelFrames.lean` and `RelProofs.lean`, and `RelRead` reading it off L2's

@@ -39,8 +39,11 @@ import Fixtures.RelationCounterexamples
 import Fixtures.OwnershipCounterexamples
 import Fixtures.OwnershipTesting
 import Fixtures.LoweringWalks
+import Fixtures.RelationSubstitution
 import Fixtures.ConcurrencyPremises
 import Fixtures.ConcurrencyCounterexamples
 import Fixtures.ConcurrencyLemmas
 import Fixtures.InvariantCounterexamples
 import Fixtures.OpJudgmentCases
+import Fixtures.OpCounterexamples
+import Fixtures.OpFactTesting
