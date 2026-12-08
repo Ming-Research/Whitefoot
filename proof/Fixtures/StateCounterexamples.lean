@@ -24,9 +24,11 @@ hold of it.
 `LiteralBound`, `MeasurePlace` and `MeasureOfPart` are of another kind: each
 shows a bound that STATE-4 names and the model's join does not record, so the
 statements about the join's bounds would be proved of less than the rule
-states. `UnreadOperand` and `InvariantAtExit` show what two corrections must
-take into account: a step's transfer keeps what the step reads unchecked, and
-an exit owes nothing for an invariant postcondition.
+states. `PartlyReadMeasure` shows the converse, a bound the model's join
+records and STATE-4 does not. `UnreadOperand` and `InvariantAtExit` show what
+two corrections must take into account: a step's transfer keeps what the
+step reads unchecked, and an exit owes nothing for an invariant
+postcondition.
 -/
 
 namespace StateCounter
@@ -950,6 +952,63 @@ def joined : CxI := join cxI neverI "J" base [two, three]
 #guard joined.facts.all (·.source != .join)
 
 end MeasureOfPart
+
+/-! ## STATE-4 against the model: a measure that only one input reads
+
+A measure that some input reads of a value whose inputs pass different
+values of it is a bounded place of STATE-4, whether or not the other inputs
+read it, and a state form has the joined value in place of `x0` for every
+bounded place. The fork reads `xs.len` as `len0` and holds `i + len0 <= 10`.
+The first input writes `xs` and reads no `len`; the second writes `xs`, reads
+its `len` and writes `i`. The rule's one state form of that fact is over the
+joined `i` and the joined `len`; the first input holds no fact of its `len`,
+so it has no supremum of the form, and the rule records no bound from the
+fact. The model forms no place for the measure, so its state form keeps
+`len0`, each input has a supremum, and the join records `i + len0 <= 10`
+over the joined `i` and the length `xs` had at the fork, as a bound that
+gives a state form at a later join. A join that forms a measure place only
+where every remaining input reads the measure records the same bound. -/
+
+namespace PartlyReadMeasure
+
+open UntakenValue (cxI CxI neverI)
+open MeasurePlace (measures)
+
+def sigQ : EntrySig cxI :=
+  { fn := "f", params := ([("xs", T.arr u64, false), ("i", u64, false)] : List (String × T × Bool)),
+    contract := { params := ["xs", "i"], result := "result", requires := [], ensures := [] }, ctx := {} }
+
+def atFork : CxI :=
+  (stateAtEntry cxI sigQ).applyAll [.read "vi" "i" [], .read "vxs" "xs" [], .measure "len0" "vxs" "len"]
+def base : CxI :=
+  ((atFork.addFact "low" [] (.rel (.cmp .le (n "vi") (lit 4))) .branch).addFact
+    "cap" [] (.rel (.cmp .le (n "len0") (lit 6))) .branch).addFact
+    "room" [] (.rel (.cmp .le (.add (n "vi") (n "len0")) (lit 10))) .branch
+def shrink : CxI :=
+  base.applyAll [.lit "A" (arrV [1, 2]) (T.arr u64), .write "xs" [] (.value "A") "xs1"]
+def reset : CxI :=
+  (base.applyAll [.lit "B" (arrV [1, 2, 3]) (T.arr u64), .write "xs" [] (.value "B") "xs2",
+    .measure "lenB" "B" "len", .own "z" u64, .write "i" [] (.value "z") "i1"]).addFact
+    "small" [] (.rel (.cmp .le (n "z") (lit 2))) .branch
+def joined : CxI := join cxI neverI "J" base [shrink, reset]
+
+/-- The constant of the bound with no condition that a join records of the
+sum of two values, and whether the bound gives a state form later. -/
+def boundOfSum (st : CxI) (x y : String) : Option (Int × Bool) :=
+  st.facts.findSome? fun f =>
+    match f.source, f.stated with
+    | .join, .rel (.cmp .le (.add (.add (.lit _ _ k) (.name a)) (.name b)) (.lit _ _ c)) =>
+      if k == 0 && a == x && b == y && f.cond.isEmpty then some (c, f.formsLater) else none
+    | _, _ => none
+
+-- The second input reads the measure of the array it wrote, the first none.
+#guard (measures reset).contains "lenB" && (measures shrink).all (· == "len0")
+#guard joined.rootVer "xs" == some "J xs" && joined.rootVer "i" == some "J i" && joined.has "J i value"
+-- No value is made for the joined measure.
+#guard (measures joined).all fun m => m == "len0" || m == "lenB"
+#guard boundOfSum joined "J i value" "len0" == some (10, true)
+
+end PartlyReadMeasure
 
 /-! ## UninhabitedBodyDerivesAll: a join of no inputs
 
