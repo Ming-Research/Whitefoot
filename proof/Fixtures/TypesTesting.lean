@@ -6,10 +6,10 @@ import Whitefoot
 Each `#guard` states what a sentence of `spec/next/kernel-spec.md` gives, or
 the verdict that the conformance case it names has in
 `tests/conformance/manifest.jsonl`, and the build fails where the model gives
-another answer. A case is written out as `Fixtures/Types.lean` writes its
-probes: the facts the rules not modeled yet would give, a function's
-places [FN-2] and the declarations' modifiers [TYPE-2], as the case states
-them. These cases are not among the probes `lake exe runs` compares.
+another answer. A case is written out as the facts the judgment reads, a
+function's places [FN-2] and the inventory's declarations [TYPE-2], which a
+program's typing and elaboration give (`Fixtures/Chapter6.lean`). These cases
+are not among the probes `lake exe runs` compares.
 -/
 
 namespace TypeTesting
@@ -22,7 +22,7 @@ def i32 : Ty := .int 32 true
 def f64 : Ty := .float 64
 
 /-- A program's own nominal type. -/
-def prog (n : String) (ts : List Ty := []) (cs : List CArg := []) : Ty := .named (.program n) ts cs
+def prog (n : String) (ts : List Ty := []) (cs : List CArg := []) : Ty := .named (.program bundleModule n) ts cs
 
 /-- A prelude type written with a constant capacity. -/
 def sized (n : String) (t : Ty) (k : Nat) : Ty := Ty.prelude n [t] [.lit k]
