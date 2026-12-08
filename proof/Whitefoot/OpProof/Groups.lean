@@ -4,9 +4,10 @@ import Whitefoot.OpProof.Common
 # `ResultFactsSound` in three groups of rows
 
 `ResultFactsSound` split by the rows it speaks of, so that the exact integer
-rows, the other integer rows and the rows of `OpRowsFloat.lean` are proved
-in three files at once: items 857 and 858 prove the three statements here,
-and `resultFactsSound_of_groups` gives `ResultFactsSound` from them.
+rows, the other integer rows and the rows of `OpRowsFloat.lean` can be
+proved in separate files at once. The three statements here are open, each
+to be proved by item 857 or 858, and `resultFactsSound_of_groups` gives
+`ResultFactsSound` from them.
 `RowFactsSound`, `ResultFactsSound` at one row, is in `Common.lean`.
 `research/investigations/spec-redesign/LEAN-L5.md`, "The pieces of the
 proofs", names each group's item.

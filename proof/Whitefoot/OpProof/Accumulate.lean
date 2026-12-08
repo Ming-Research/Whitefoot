@@ -3,8 +3,8 @@ import Whitefoot.OpProof.Common
 /-!
 # The proofs of part L5: the accumulation identities
 
-Item 860 proves here the five `AccumulationIdentity…` statements and
-`AccumulationIdentityLaws`.
+The file of item 860, for the proofs of the five `AccumulationIdentity…`
+statements and `AccumulationIdentityLaws`, which are open.
 `research/investigations/spec-redesign/LEAN-L5.md`, "The pieces of the
 proofs", names the statements this file may take as premises.
 -/

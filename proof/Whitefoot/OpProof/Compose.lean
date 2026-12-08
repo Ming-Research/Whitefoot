@@ -10,9 +10,9 @@ import Whitefoot.OpProof.Windows
 /-!
 # The proofs of part L5 composed
 
-Item 855, after the eight others, proves here `ResultFactsSound` from the
-three groups (`resultFactsSound_of_groups`) and composes every implication
-the other files prove, so that each statement of part L5 is proved.
+The file of item 855, for the proof of `ResultFactsSound` from the three
+groups (`resultFactsSound_of_groups`) and of each statement of part L5 by
+composing the implications the other files prove; these are open.
 `research/investigations/spec-redesign/LEAN-L5.md`, "The pieces of the
 proofs", lists them.
 -/
