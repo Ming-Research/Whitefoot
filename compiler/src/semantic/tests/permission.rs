@@ -3487,7 +3487,7 @@ fn after_return(v: &[u64], n: u64) -> result: u64 reads(v) contract {{
 }}
 "
     );
-    let combined = [source.as_bytes(), b"\n", MARKER.as_bytes()].concat();
+    let combined = [source.as_bytes(), b"\n", MARKER.trim_end().as_bytes(), b"\n"].concat();
     with_semantics(&combined, |outcome| {
         let SemanticOutcome::Complete(program) = outcome else {
             panic!("fixture must check: {outcome:?}");
@@ -3564,9 +3564,12 @@ fn an_iteration_whose_obligations_rest_on_an_earlier_iterations_return_is_not_pe
   }
 }
 
-fn spans(n: u64, k: u64) -> result: u64 pure {
+fn spans(n: u64, k: u64) -> result: u64 pure contract {
+  requires n < 1000_u64;
+} {
   for (i in 0_u64..k, invariant up: i <= n + 1_u64) {
-    let left = n + 1_u64 - i;
+    let base = n + 1_u64;
+    let left = base - i;
     let g = guard_at(n: n, i: i);
   }
   return 0_u64;
