@@ -509,10 +509,11 @@ def buildFn (p : Whitefoot.Program) (f : Whitefoot.FnDecl) :
   let joinOf := fun (e : Edge) =>
     (joined.filterMap (·.2)).findSome? fun (q, j, es) =>
       if q == e.dst then (es.findIdx? fun e' => e'.src == e.src && e'.k == e.k).map fun i => (j, i) else none
+  let headers : List (Whitefoot.Pos × HeaderInfo) := headerParts.map fun (_, _, qh) => qh
   let arrives := chains.map fun (e, _, _, hdr) =>
     ((e.src, e.dst),
      ({ src := e.src, branch := e.branch, join := joinOf e,
-        header := hdr.bind fun (q, _) => (headerParts.find? (·.2.2.1 == q)).map (·.2.2.2),
+        header := hdr.bind fun (q, _) => headers.lookup q,
         result := e.call.map fun (cs : CallSite) => cs.info.result } : Arrive))
   let grouped := (arrives.map (·.1)).eraseDups.map fun key => (key, (arrives.filter (·.1 == key)).map (·.2))
   (entryPts ++ chainPts ++ headerPts ++ joined.map (·.1), headerParts.map (·.2.1), grouped)
