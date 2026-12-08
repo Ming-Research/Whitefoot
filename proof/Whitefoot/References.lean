@@ -739,7 +739,7 @@ def summaryFuel (b : Body Ty) : Nat :=
   let roots := (b.params.filter (·.2.2 == .ref)).length + (evs.map fun e => e.refBounds.2.1.length).foldl (· + ·) 0
   let grow := (evs.map fun e => e.refBounds.2.2).foldl (· + ·) 0
   let slots := b.nodes.length * names * roots
-  (2 * b.nodes.length * names + slots * (grow * (slots + 1) + 2) + 2) * 0 + 1
+  2 * b.nodes.length * names + slots * (grow * (slots + 1) + 2) + 2
 
 /-- Passes until every header's summary settles: the last pass, the settled
 summaries, and whether they settled within `fuel` rounds. Each round joins,
