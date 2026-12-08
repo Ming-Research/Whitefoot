@@ -30,6 +30,7 @@ import Whitefoot.Contract
 import Whitefoot.RelStatements
 import Whitefoot.RelReads
 import Whitefoot.RelProofs
+import Whitefoot.RelFrames
 import Whitefoot.RelRead
 import Whitefoot.StateSetting
 import Whitefoot.State
@@ -40,6 +41,8 @@ import Whitefoot.StateCode
 import Whitefoot.StateStatements
 import Whitefoot.Carried
 import Whitefoot.CarriedStatements
+import Whitefoot.CarriedNames
+import Whitefoot.CarriedProofs
 import Whitefoot.StepShape
 import Whitefoot.Confluence
 import Whitefoot.Determinism
@@ -112,20 +115,21 @@ chapter 8, its rows as functions of L1's values, their result facts read in
 L7's relations, and the judgments of operations, subscripts, conditions,
 measures and window operations; part L7 the relation language of chapter 10,
 read on L1's values and places, with what other chapters give it collected
-in `RelSetting` and `PlaceCtx`, its proofs in `RelReads.lean` and
-`RelProofs.lean`, and `RelRead` reading it off L2's derivation tree; part L8
-the checker's state of chapter 11, its fact sources, joins, loop headers and
-call continuations, whose facts are L7's relations and which fills L7's
-`Derivation` with its states and what they describe, with what other parts
-give it collected in `StateSetting`; part L9 the one derivation of chapter
-11, its ceilings and the redundancy basis (`Problem.lean`, `Theory.lean`,
-`Derivation.lean`), with the proofs of its statements under
-`DerivationProof/`; part L10 chapter 11's certificates, with what the state,
-the derivation and the types give them collected in
+in `RelSetting` and `PlaceCtx`, its proofs in `RelReads.lean`,
+`RelFrames.lean` and `RelProofs.lean`, and `RelRead` reading it off L2's
+derivation tree; part L8 the checker's state of chapter 11, its fact sources,
+joins, loop headers and call continuations, whose facts are L7's relations and
+which fills L7's `Derivation` with its states and what they describe, with
+what other parts give it collected in `StateSetting`; part L9 the one
+derivation of chapter 11, its ceilings and the redundancy basis
+(`Problem.lean`, `Theory.lean`, `Derivation.lean`), with the proofs of its
+statements under `DerivationProof/`; part L10 chapter 11's certificates, with
+what the state, the derivation and the types give them collected in
 `CertSetting` and `Scope`; part L11 the invariants a type carries, which fill
-L7's `Carried` and `carries`; part L12 the judgments and statements of
-chapter 12, concurrency and overlap permission; part L13, under `Modules/`,
-chapter 5's module graph, packages, module verdicts and composition.
+L7's `Carried` and `carries`, with its proofs in `CarriedNames.lean` and
+`CarriedProofs.lean`; part L12 the judgments and statements of chapter 12,
+concurrency and overlap permission; part L13, under `Modules/`, chapter 5's
+module graph, packages, module verdicts and composition.
 `Whitefoot/coverage.txt` lists what each part covers, and
 `Whitefoot/theorems.txt` its statements and which are proved.
 -/
