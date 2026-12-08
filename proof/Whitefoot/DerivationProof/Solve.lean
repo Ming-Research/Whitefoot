@@ -170,9 +170,8 @@ theorem foldl_max_ge : ∀ (l : List Atom) (m : Nat),
   | [], m => ⟨Nat.le_refl m, fun a h => by simp at h⟩
   | b :: rest, m => by
     obtain ⟨h1, h2⟩ := foldl_max_ge rest (Nat.max m (b + 1))
-    have hm : m ≤ Nat.max m (b + 1) ∧ b + 1 ≤ Nat.max m (b + 1) := by
-      show m ≤ max m (b + 1) ∧ b + 1 ≤ max m (b + 1)
-      omega
+    have hm : m ≤ Nat.max m (b + 1) ∧ b + 1 ≤ Nat.max m (b + 1) :=
+      ⟨Nat.le_max_left m (b + 1), Nat.le_max_right m (b + 1)⟩
     refine ⟨Nat.le_trans hm.1 h1, fun a ha => ?_⟩
     rcases List.mem_cons.mp ha with h | h
     · rw [h]
@@ -333,7 +332,7 @@ theorem terms_upd (v : Atom → Int) (x : Atom) (z : Int) (l : List (Atom × Int
     (h : ∀ u ∈ l, u.1 ≠ x) : Affine.terms (upd v x z) l = Affine.terms v l :=
   terms_congr _ _ l (fun u hu => upd_ne v x z (h u hu))
 
-theorem ediv_emod_id (a c : Int) : c * Int.ediv a c + Int.emod a c = a := Int.ediv_add_emod a c
+theorem ediv_emod_id (a c : Int) : c * Int.ediv a c + Int.emod a c = a := Int.mul_ediv_add_emod a c
 
 /-- Each coefficient is `c` times its quotient by `c` plus its remainder. -/
 theorem terms_divmod (v : Atom → Int) (c : Int) : ∀ l : List (Atom × Int),
@@ -1042,7 +1041,8 @@ theorem single_of_filter {l : List (Atom × Int)} (hp : l.Pairwise (fun a b => a
       have h1 := hp.1 w List.mem_cons_self
       have h2 := hall u List.mem_cons_self
       have h3 := hall w (List.mem_cons_of_mem _ List.mem_cons_self)
-      omega
+      rw [h2, h3] at h1
+      exact absurd h1 (Nat.lt_irrefl x)
 
 /-! ### The step that solves an atom of coefficient `±1` -/
 
@@ -1081,8 +1081,9 @@ theorem unitRhs_atoms {e1 : Affine} (hn : e1.Normal) {x : Atom} {c : Int}
   intro u hu
   have hne : u.1 ≠ x := not_atom_of_indep hnr hind u hu
   have hk := scale_keys (fun a => a = x ∨ ∃ w ∈ e1.coeffs, w.1 = a) (-c) (e1 - Affine.term x c)
-    (sub_keys _ e1 (Affine.term x c) (fun w hw => Or.inr ⟨w, hw, rfl⟩)
-      (term_keys _ x c (Or.inl rfl))) u hu
+    (sub_keys (fun a => a = x ∨ ∃ w ∈ e1.coeffs, w.1 = a) e1 (Affine.term x c)
+      (fun w hw => Or.inr ⟨w, hw, rfl⟩)
+      (term_keys (fun a => a = x ∨ ∃ w ∈ e1.coeffs, w.1 = a) x c (Or.inl rfl))) u hu
   rcases hk with h | h
   · exact absurd h hne
   · exact ⟨hne, h⟩
@@ -1119,7 +1120,7 @@ of the equality. -/
 theorem rhsOf_atoms (e1 : Affine) (x : Atom) (c : Int) (T : Atom) :
     ∀ u ∈ (rhsOf e1 x c T).coeffs, u.1 = T ∨ (u.1 ≠ x ∧ ∃ w ∈ e1.coeffs, w.1 = u.1) :=
   rhs_fold_keys (fun a => a = T ∨ (a ≠ x ∧ ∃ w ∈ e1.coeffs, w.1 = a)) c _ _
-    (var_keys _ T (Or.inl rfl))
+    (var_keys (fun a => a = T ∨ (a ≠ x ∧ ∃ w ∈ e1.coeffs, w.1 = a)) T (Or.inl rfl))
     (fun u hu => Or.inr ⟨(filter_ne hu).1, u, (filter_ne hu).2, rfl⟩)
 
 theorem quots_mem {e1 : Affine} {x : Atom} {c : Int} :
@@ -1381,25 +1382,26 @@ theorem more_core (A : List Atom) (sol : Sol) (p e1 : Affine) (x : Atom) (c : In
   have hxk : x ∉ keysOf sol := (he1 _ hx).1
   have hxn : x < sol.next := (he1 _ hx).2
   have hTk : sol.next ∉ keysOf sol := fun h => Nat.lt_irrefl _ (keys_lt sol hwf h)
-  have hTx : sol.next ≠ x := fun h => by omega
+  have hTx : sol.next ≠ x := Nat.ne_of_gt hxn
   have hv : ∀ t, vals (assignN sol x r (sol.next + 1)) t = vals sol (upd t x (r.eval t)) :=
     vals_assignN sol x r (sol.next + 1) hxk
   have hrlt : ∀ u ∈ r.coeffs, u.1 < sol.next + 1 := fun u hu => by
     rcases hra u hu with h | ⟨_, w, hw, h⟩
-    · omega
-    · have := (he1 w hw).2
-      omega
+    · rw [h]
+      exact Nat.lt_add_one _
+    · rw [← h]
+      exact Nat.lt_add_one_of_lt (he1 w hw).2
   have hQlt : ∀ v ∈ Q, v.1 < sol.next := fun v hv => by
     obtain ⟨_, w, hw, h⟩ := hQ v hv
-    have := (he1 w hw).2
-    omega
+    rw [← h]
+    exact (he1 w hw).2
   have hpre1 : Pre (assignN sol x r (sol.next + 1)) (e1.substAtom x r) := by
-    refine ⟨wf_assign sol x r (sol.next + 1) hwf (by omega) (by omega) ?_,
-      Affine.substAtom_normal _ _ _, ?_⟩
+    refine ⟨wf_assign sol x r (sol.next + 1) hwf (Nat.lt_add_one_of_lt hxn)
+      (Nat.le_add_right _ 1) ?_, Affine.substAtom_normal _ _ _, ?_⟩
     · intro u hu
       rcases hra u hu with h | ⟨hne, w, hw, h⟩
       · rw [h]
-        exact ⟨by omega, hTk, hTx⟩
+        exact ⟨Nat.lt_add_one _, hTk, hTx⟩
       · refine ⟨hrlt u hu, ?_, hne⟩
         rw [← h]
         exact (he1 w hw).1
@@ -1407,7 +1409,7 @@ theorem more_core (A : List Atom) (sol : Sol) (p e1 : Affine) (x : Atom) (c : In
       intro u hu
       refine substAtom_atoms (fun a => a ∉ x :: keysOf sol ∧ a < sol.next + 1) e1 x r ?_ ?_ u hu
       · intro w hw hne
-        refine ⟨?_, by have := (he1 w hw).2; omega⟩
+        refine ⟨?_, Nat.lt_add_one_of_lt (he1 w hw).2⟩
         rw [List.mem_cons, not_or]
         exact ⟨hne, (he1 w hw).1⟩
       · intro w hw
@@ -1437,7 +1439,8 @@ theorem more_core (A : List Atom) (sol : Sol) (p e1 : Affine) (x : Atom) (c : In
     have hcr' : ∀ t, (e1.substAtom x r).eval t = 0 →
         ∃ t', ∀ a, a < sol.next + 1 → σr t' a = t a := hcr
     apply redOK_some
-    refine ⟨hwf2, by omega, ⟨fun t => upd (σr t) x (r.eval (σr t)), ?_, ?_, ?_⟩, ?_⟩
+    refine ⟨hwf2, Nat.le_trans (Nat.le_add_right _ 1) hnext2',
+      ⟨fun t => upd (σr t) x (r.eval (σr t)), ?_, ?_, ?_⟩, ?_⟩
     · intro t
       show vals sol2 t = vals sol (upd (σr t) x (r.eval (σr t)))
       rw [hvr t, hv (σr t)]
@@ -1451,7 +1454,7 @@ theorem more_core (A : List Atom) (sol : Sol) (p e1 : Affine) (x : Atom) (c : In
       show upd (σr t') x (r.eval (σr t')) a = t a
       by_cases hax : a = x
       · rw [hax, upd_same, hre, hu1]
-      · rw [upd_ne _ _ _ hax, ht' a (by omega), hu2 a ha]
+      · rw [upd_ne _ _ _ hax, ht' a (Nat.lt_add_one_of_lt ha), hu2 a ha]
     · intro hall hdet
       have tr : ∀ q, q ≠ x → Det A sol q → Det A (assignN sol x r (sol.next + 1)) q :=
         fun q hq h => det_transfer (fun t => upd t x (r.eval t)) hv (fun t => upd_ne t x _ hq) h
@@ -1484,17 +1487,28 @@ theorem more_core (A : List Atom) (sol : Sol) (p e1 : Affine) (x : Atom) (c : In
       exact substAtom_atoms (Det A (assignN sol x r (sol.next + 1))) e1 x r
         (fun w hw hne => tr w.1 hne (hdp w hw)) hdr u hu
 
+/-- `more_core` with the pivot written over the new parameter as `rhsOf`
+writes it. -/
+theorem more_rhs (A : List Atom) (sol : Sol) (p e1 : Affine) (x : Atom) (c : Int)
+    (hpre : Pre sol p) (hpe : ∀ v, p.eval v = 0 ↔ e1.eval v = 0) (hn1 : e1.Normal)
+    (hat1 : ∀ w ∈ e1.coeffs, ∃ w' ∈ p.coeffs, w'.1 = w.1) (hx : (x, c) ∈ e1.coeffs)
+    (res : Option Sol)
+    (ih : Pre (assignN sol x (rhsOf e1 x c sol.next) (sol.next + 1))
+        (e1.substAtom x (rhsOf e1 x c sol.next)) →
+      RedOK A (assignN sol x (rhsOf e1 x c sol.next) (sol.next + 1))
+        (e1.substAtom x (rhsOf e1 x c sol.next)) res) :
+    RedOK A sol p res := by
+  have hQ := quots_mem (e1 := e1) (x := x) (c := c)
+  have hr := eval_rhsOf e1 x c sol.next
+  have hra := rhsOf_atoms e1 x c sol.next
+  exact more_core A sol p e1 x c (rhsOf e1 x c sol.next) _ hpre hpe hn1 hat1 hx hQ hr hra res ih
+
 theorem more_inst (A : List Atom) (ch : TheoryChoice) (sol : Sol) (p : Affine) (hpre : Pre sol p)
     (h0 : p.coeffs ≠ []) (hg : Int.emod p.const (p.gcdCoeffs : Int) = 0) (res : Option Sol)
     (ih : Pre (solN ch sol p) (eqN ch sol p) → RedOK A (solN ch sol p) (eqN ch sol p) res) :
     RedOK A sol p res :=
-  more_core A sol p (red p) (pv ch p) (pcf ch p) (rhsN ch sol p)
-    (((red p).coeffs.filter (fun u => u.1 != pv ch p)).map
-      (fun u => (u.1, Int.ediv u.2 (pcf ch p))))
-    hpre (red_iff hpre.2.1 h0 hg) (red_normal hpre.2.1) (red_atoms p)
-    (pivot_facts ch hpre.2.1 h0).1 quots_mem
-    (eval_rhsOf (red p) (pv ch p) (pcf ch p) sol.next)
-    (rhsOf_atoms (red p) (pv ch p) (pcf ch p) sol.next) res ih
+  more_rhs A sol p (red p) (pv ch p) (pcf ch p) hpre (red_iff hpre.2.1 h0 hg)
+    (red_normal hpre.2.1) (red_atoms p) (pivot_facts ch hpre.2.1 h0).1 res ih
 
 /-- `reduceEq` gives what `RedOK` says, by induction on the sum of the
 absolute values of the coefficients. -/
