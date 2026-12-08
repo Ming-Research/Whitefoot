@@ -990,3 +990,5 @@ def wholeArgsApart (L : Lowered) : Bool :=
 
 #guard [fieldBeside, narrowRowDelegate].all fun c => refArgsApart cells c.low.pr c.low.prog && !wholeArgsApart c.low
 #guard wholeArgsApart delegatePair.low
+
+end OwnCounter

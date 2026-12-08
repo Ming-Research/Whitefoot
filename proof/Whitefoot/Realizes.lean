@@ -483,9 +483,10 @@ are its parameters from `off` on: each with its argument's position, its
 kind, and its path substituted with the argument's place [EFF-5]. An owned
 parameter has no entry [EFF-1]. -/
 def substRow (cb : Body Ty) (args : List (Arg Ty)) (off : Nat) : List (Nat × RowCat × RPlace Ty) :=
-  (List.range args.length).flatMap fun i =>
-    match args[i]?, cb.params[i + off]? with
-    | some (.ref p), some (x, _, _) => (cb.row.filter (·.path.param == x)).map fun e => (i, e.cat, e.path.subst p)
+  (List.range args.length).flatMap fun (i : Nat) =>
+    match (args[i]? : Option (Arg Ty)), cb.params[i + off]? with
+    | some (Arg.ref p), some (x, _, _) =>
+      (cb.row.filter (·.path.param == x)).map fun e => (i, e.cat, e.path.subst p)
     | _, _ => []
 
 /-- The callee's substituted effect row and the written paths an event that
