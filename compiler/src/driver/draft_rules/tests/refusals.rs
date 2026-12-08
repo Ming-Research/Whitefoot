@@ -69,11 +69,16 @@ fn assert_refused(cases: &[(&str, String)]) {
     );
 }
 
-/// `probe` with `requirements` and a body of `body`.
+/// `probe` with `requirements` and a body of `body`; with no requirement,
+/// no contract block, which needs a clause [FN-8].
 fn probe(parameters: &str, requirements: &str, body: &str) -> String {
+    let contract = if requirements.is_empty() {
+        String::new()
+    } else {
+        format!("contract {{\n{requirements}}} ")
+    };
     format!(
-        "fn probe({parameters}) -> result: unit pure contract {{
-{requirements}}} {{
+        "fn probe({parameters}) -> result: unit pure {contract}{{
 {body}  return unit;
 }}
 "
@@ -361,45 +366,54 @@ fn a_fact_the_body_may_change_is_not_kept_past_the_change() {
         // The element is 9 at the call.
         (
             "an-element-written-before-a-call",
-            "fn small(values: &Array<u64, 2>) -> result: unit reads(values) contract {
-  requires values^[0_u64] <= 5_u64;
+            "fn small(values: &Array<u8, 2>, index: u64) -> result: unit reads(values) contract {
+  requires index < values^.len;
+  requires values^[index] <= 5_u8;
 } {
   return unit;
 }
 
-fn probe(values: &Array<u64, 2>) -> result: unit writes(values) contract {
-  requires values^[0_u64] <= 5_u64;
+fn probe(values: &Array<u8, 2>, index: u64) -> result: unit writes(values) contract {
+  requires index < values^.len;
+  requires values^[index] <= 5_u8;
 } {
-  set values^[0_u64] = 9_u64;
-  small(values: values);
+  set values^[index] = 9_u8;
+  small(values: values, index: index);
   return unit;
 }
 "
             .to_owned(),
         ),
-        // `fill` may write 9 into element 1, which its postcondition does
+        // `fill` writes 9 into element `other`, which its postcondition does
         // not bound.
         (
             "an-element-a-callee-writes",
-            "fn fill(values: &Array<u64, 2>) -> result: unit writes(values) contract {
-  ensures values^[0_u64] <= 5_u64;
+            "fn fill(values: &Array<u8, 2>, index: u64, other: u64) -> result: unit writes(values) contract {
+  requires index < values^.len;
+  requires other < values^.len;
+  requires index != other;
+  ensures values^[index] <= 5_u8;
 } {
-  set values^[0_u64] = 1_u64;
-  set values^[1_u64] = 9_u64;
+  set values^[index] = 1_u8;
+  set values^[other] = 9_u8;
   return unit;
 }
 
-fn small(values: &Array<u64, 2>) -> result: unit reads(values) contract {
-  requires values^[1_u64] <= 5_u64;
+fn small(values: &Array<u8, 2>, index: u64) -> result: unit reads(values) contract {
+  requires index < values^.len;
+  requires values^[index] <= 5_u8;
 } {
   return unit;
 }
 
-fn probe(values: &Array<u64, 2>) -> result: unit writes(values) contract {
-  requires values^[1_u64] <= 5_u64;
+fn probe(values: &Array<u8, 2>, index: u64, other: u64) -> result: unit writes(values) contract {
+  requires index < values^.len;
+  requires other < values^.len;
+  requires index != other;
+  requires values^[other] <= 5_u8;
 } {
-  fill(values: values);
-  small(values: values);
+  fill(values: values, index: index, other: other);
+  small(values: values, index: other);
   return unit;
 }
 "
@@ -434,11 +448,12 @@ fn a_postcondition_false_at_an_exit_is_rejected() {
         // The element is 8 at the exit.
         (
             "a-referent-written-twice",
-            "fn probe(values: &Array<u64, 2>) -> result: unit writes(values) contract {
-  ensures values^[0_u64] == 7_u64;
+            "fn probe(values: &Array<u8, 2>, index: u64) -> result: unit writes(values) contract {
+  requires index < values^.len;
+  ensures values^[index] == 7_u8;
 } {
-  set values^[0_u64] = 7_u64;
-  set values^[0_u64] = 8_u64;
+  set values^[index] = 7_u8;
+  set values^[index] = 8_u8;
   return unit;
 }
 "
