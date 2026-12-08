@@ -1,5 +1,6 @@
-import Whitefoot.Forms
+import Whitefoot.Constructs
 import Whitefoot.Example
+import Whitefoot.SyntaxProof.Embedded
 
 /-!
 # The statements of part L2

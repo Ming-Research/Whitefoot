@@ -20,6 +20,13 @@ lean_lib WhitefootProof
 lean_lib Whitefoot where
   precompileModules := true
 
+-- The term elaborators `nats%` and `strs%` (`Embed.lean`), which part L2's
+-- statements use to embed the lowered grammar and its tables as literal data
+-- computed as the file is elaborated. It is a library of its own, outside
+-- `Whitefoot`, whose every declaration `StandardAxioms` walks: the literals
+-- are plain data, and the elaborators are not part of the model.
+lean_lib Embed
+
 -- Code that drives the model of `spec/next/`: the provisional parameters of
 -- the construct rows that parts L4, L6 and L13 will give, scripts that drive
 -- the machine and the construct rows, and probes of the lexical structure,

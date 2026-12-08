@@ -22,6 +22,8 @@ import Whitefoot.Constructs
 import Whitefoot.Rows
 import Whitefoot.Forms
 import Whitefoot.Example
+import Whitefoot.SyntaxProof.Lowered
+import Whitefoot.SyntaxProof.Embedded
 import Whitefoot.SyntaxStatements
 import Whitefoot.RelSetting
 import Whitefoot.Relation
