@@ -113,6 +113,9 @@ at e2c0ddea3, which added `RelProofs.lean` and `RelReads.lean` and restored the 
 where the engine's records of that job before the change hold 192 runs from 84 s to 207 s. The paired runs from nothing show
 that the cold row of `proof-build` (115 s) is too low for some hosted machines: 119.46 to 127.84 s on epyc-7763 in the 8
 jobs that ran to the end, 116.78 s at most on epyc-9v74 and 115.13 s on the Platinum 8370C, against 115 s; whether to raise it is the owner's decision.
+The owner raised it on 2026-12-08 to 155 s on epyc-9v45 and 170 s on the other Linux classes, from paired readings of
+part L2's shared change built from nothing (`research/investigations/spec-redesign/LEAN-L2.md`, "The route for
+GRAM-1's analysis").
 
 ## The budget of `proof-build-cached`
 
@@ -134,6 +137,12 @@ has no column and has no value.
 These are runs of a temporary workflow, not of main, and each class is short of the 20 runs of the rule by 14, 14, 18, 20
 and 11 (in the table's order); the cells are kept until a class has 20 recorded runs. The computation is
 `budget_for` of `.github/recompute-time-budgets.py` over the cached seconds in hundredths.
+
+The owner raised the row on 2026-12-08 to 100, 75, 75, 100 and 100 s in the table's order (epyc-7763, epyc-9v74,
+epyc-9v45, xeon-8573c, xeon-6975p): part L2's change to the syntax model's shared files, built over a build of main at
+7d2b357c2, took 87.2 to 87.4 s, 64.3 to 66.2 s, 51.0 to 62.4 s and 53.7 to 57.3 s on the four classes timed, 100, 75, 75
+and 70 s by the rule, and the two owner-added columns take the row's largest
+(`research/investigations/spec-redesign/LEAN-L2.md`, "The route for GRAM-1's analysis").
 
 ## The build's time by how much a change rebuilds (2026-12-08, item 912)
 
@@ -202,7 +211,7 @@ them, directly or not, counted from the `import` lines; `built_modules` counts t
 | xeon-8573c | 2 | 31.4 to 49.3 | 53.3 to 125.3 | 125.3 | 165.0 and 197.9 |
 | xeon-6975p | 4 | 23.6 to 37.3 | 39.5 to 92.8 | 92.4 and 92.8 | 145.2 to 147.0 |
 
-- The rows of `.github/time-budgets.txt` on 2026-12-08 hold neither. `proof-build-cached` (75, 45, 35, 75 and 75 s for
+- The rows of `.github/time-budgets.txt` before the owner's raise of the same day (above) hold neither. `proof-build-cached` (75, 45, 35, 75 and 75 s for
   epyc-7763, epyc-9v74, epyc-9v45, xeon-8573c and xeon-6975p) is under the merge of e41e8aa0b on every class, and on
   epyc-9v74 within 2.2 s of the slowest merge that rebuilt a third or less (42.8 s against 45 s). `proof-build` (115 s on
   every class) is under every build from nothing measured, 145.2 to 197.9 s.
@@ -211,3 +220,10 @@ them, directly or not, counted from the `import` lines; `built_modules` counts t
   75, 60, 45, 65 and 50 s (7, 7, 7, 7 and 14 runs), more than a third 220, 170, 140, 190 and 140 s (3, 3, 3, 3 and 6
   runs), in the order of the columns; the builds from nothing give 205, 170, 235 and 165 s for epyc-9v74, epyc-9v45,
   xeon-8573c and xeon-6975p (2, 1, 2 and 4 runs).
+- Part L2's changes, whose readings set the owner's raise above, rebuild more than a third of the model by the same
+  count from the import lines: a623fb243 over 7d2b357c2, 89 of 245 modules (36%); its merge 3912e4cc6 over acfda61dd, 89
+  of 253 (35%); the earlier forms 2a0e01a47 over e27f3c7bb, 86 of 195 (44%), and 3c429668a over f6e317858, 104 of 231
+  (45%). Built over main's build, a623fb243 took 39.5% to 43.5% of the same run's build of main from nothing (LEAN-L2.md's
+  third table: 39.5% to 39.6% on epyc-7763, 41.0% to 41.3% on epyc-9v74, 42.7% to 43.5% on epyc-9v45, 39.6% to 41.1% on
+  xeon-6975p), more than 7d682ca08 above with a larger share of the modules. No change rebuilding just under a third and
+  changing compiled code was timed; that one would take a share near part L2's is a guess.
