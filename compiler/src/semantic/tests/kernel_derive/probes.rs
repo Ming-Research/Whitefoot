@@ -271,6 +271,35 @@ fn reread(two: bool) -> (String, usize) {
     probe.finish()
 }
 
+/// A kept form over a value no join joins, read after `keeping` joins that
+/// each take `x` down by one or keep it (#787's plan review): `x0 + 3 <= w`
+/// gives `w - x >= 3` at every join, and each of two later joins gives
+/// `w - x` or 3. The draft before #787 records the kept form at each join
+/// and each later join reads the last one; the goal needs both later joins'
+/// bounds.
+fn reread_far(keeping: usize) -> (String, usize) {
+    let mut probe = Probe::new(
+        "x0: u64, w: u64",
+        &["x0 >= 3_u64".to_owned(), "x0 + 3_u64 <= w".to_owned(), "w <= 1000_u64".to_owned()],
+    );
+    probe.line(1, "let x = x0;");
+    for seed in 1..=keeping {
+        probe.line(1, &format!("if coin(seed: {seed}_u64) {{"));
+        probe.line(2, "set x = x - 1_u64;");
+        probe.line(1, "}");
+    }
+    for (name, seed) in [("y", keeping + 1), ("z", keeping + 2)] {
+        probe.line(1, &format!("let {name} = if coin(seed: {seed}_u64) {{"));
+        probe.line(2, &format!("let d{seed} = w - x;"));
+        probe.line(2, &format!("give d{seed};"));
+        probe.line(1, "} else {");
+        probe.line(2, "give 3_u64;");
+        probe.line(1, "}");
+    }
+    probe.goal(1, "y + z >= 6_u64");
+    probe.finish()
+}
+
 /// `reread`'s programs with each arm moving its places so that the form
 /// keeps its constant, its margin 0, where `reread` has the margin 1: with
 /// one place, `x` taken down by one; with two, `lo` down and `hi` up. The
@@ -595,6 +624,10 @@ probes! {
     // proved what the draft proves.
     q_reread_kept_k2: reread_kept(false) => true;
     q_reread_kept_two_k2: reread_kept(true) => true;
+    // #787's plan review: a kept form over a value no join joins, which
+    // the draft before #787 proves after two and after three keeping joins.
+    q_reread_far_k2: reread_far(2) => true;
+    q_reread_far_k3: reread_far(3) => true;
 }
 
 /// [DER-1] the shortcut answers some of the probes' obligations: walked
