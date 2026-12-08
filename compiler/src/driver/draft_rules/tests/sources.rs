@@ -4,7 +4,7 @@
 //! active checker discharged; a function with a construct the new checker
 //! does not judge yet keeps the active verdict.
 
-use super::{MAIN, judge, rejected};
+use super::{MAIN, assert_accepted, cited_span, judge, rejected};
 use crate::RuleSet;
 use crate::semantic::DraftKept as Kept;
 use crate::semantic::draft_decisions::{Decision, decisions};
@@ -281,4 +281,43 @@ fn callee(n: u64) -> result: unit pure contract {{
             }
         }
     }
+}
+
+/// [REL-3, REL-4] a requirement's reads are defined in the function's entry
+/// state after its earlier requirements, and a call owes only the
+/// requirement: under the draft's rules a callee whose requirement subscripts
+/// past any bound it states is rejected at that subscript though every
+/// caller bounds it, a caller that owes such a requirement is rejected at its
+/// own requirement and not at the call, and stating the bound first in each
+/// function accepts them.
+#[test]
+fn a_requirement_s_read_is_owed_in_the_entry_state_and_not_at_its_calls_under_the_draft_rules() {
+    let program = |caller_bound: &str, callee_bound: &str| {
+        format!(
+            "fn caller(values: &[Slots<u8, 8>], at: u64) -> result: unit pure contract {{
+{caller_bound}  requires values^[at].len >= 1_u64;
+}} {{
+  pick(values: values, at: at);
+  return unit;
+}}
+
+fn pick(values: &[Slots<u8, 8>], at: u64) -> result: unit pure contract {{
+{callee_bound}  requires values^[at].len >= 1_u64;
+}} {{
+  return unit;
+}}
+{MAIN}"
+        )
+    };
+    let bound = "  requires at < values^.len;\n";
+    let unbounded_callee = program(bound, "");
+    let (_, cited) = cited_span(&unbounded_callee, RuleSet::Draft);
+    let pick = unbounded_callee.find("fn pick").expect("the callee is in the source");
+    assert!(cited.start > pick, "{cited:?} is not in `pick`");
+    assert_eq!(&unbounded_callee[cited.start..cited.start + 4], "[at]", "{cited:?}");
+    let unbounded = program("", "");
+    let (failure, cited) = rejected(&unbounded, RuleSet::Draft);
+    assert_ne!(cited, "pick(values: values, at: at)", "{failure}");
+    assert!(cited.starts_with("[at]"), "{failure}");
+    assert_accepted(&program(bound, bound), RuleSet::Draft);
 }
