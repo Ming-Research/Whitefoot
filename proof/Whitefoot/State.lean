@@ -538,7 +538,7 @@ def write (st : State σ) (root : String) (place : SPath) (w : WriteKind) (ver :
         match place, w with
         | [], .value x => .value x
         | _, _ => .write old place w
-      st.addNode ver (.ver k) ty
+      (st.addNode ver (.ver k) ty).setRoot root ver
     | none => st
   | none => st
 
