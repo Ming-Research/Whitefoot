@@ -19,7 +19,8 @@ refuse it: the run's finding says so (`firstUnrealized`). Elsewhere a premise
 the statement now takes is false of the instance.
 `research/investigations/spec-redesign/LEAN-L4.md` names each correction and
 the commit at which every instance was checked against the statements as
-first written.
+first written. The last section checks the two clauses of `stepLeaves` that
+no instance above is refused by.
 
 The valuation of a run is the one `checkRun` keeps: a captured symbol's value
 the step that read it gave, a literal its own number.
@@ -462,5 +463,41 @@ def liveButEmptyAtEnd (L : Lowered) (pt : Pt) (x : String) : Bool :=
 #guard (checkRun returnsMoved).exit == some 7
 #guard liveButEmptyAtEnd returnsMoved (0, 1) "t"
 #guard (checkRun returnsMoved).machine.ended.isSome
+
+/-! ## The clauses on call arguments and on what a reference parameter selects
+
+The program of `escapeThroughParam`, with code that departs from the
+lowering elsewhere. In `wrongArg` the call passes a reference to `y` where its
+argument `&x` selects `x`; the step makes the call's accesses and control,
+whose argument names are the callee's parameters, and the clause on call
+arguments (`callArgsMatch`) refuses it. In `misfitThroughParam` the callee
+writes, through its reference parameter, a struct into the caller's `u64`
+binding `x`; the step makes the assignment's accesses, writes no reference
+and passes no argument, and the clause that the place a reference parameter
+selects holds a value of the parameter's referent type (`fitsAfter`) refuses
+it. -/
+
+/-- The call of `escapeThroughParam` passing a reference to `y` for `&x`. -/
+def wrongArg : Lowered :=
+  { escapeThroughParam with
+    patch := [((0, 1), patchRow (fun _ v => v) fun c =>
+      match c with
+      | .call e args d r =>
+        .call e (args.map fun (n, h) =>
+          match h with
+          | .ref ⟨.binding a _, _⟩ => (n, .ref (Place.binding a "y"))
+          | h => (n, h)) d r
+      | c => c)] }
+
+/-- The callee of `escapeThroughParam` writing a struct through `r`. -/
+def misfitThroughParam : Lowered :=
+  { escapeThroughParam with
+    patch := [((1, 0), patchRow (fun p v =>
+      if p == Place.binding ([], 0) "x" then .owned (strct [u 1]) else v) id)] }
+
+#guard premisesHold wrongArg
+#guard firstUnrealized wrongArg == some "function 0 node 1: what it leaves"
+#guard premisesHold misfitThroughParam
+#guard firstUnrealized misfitThroughParam == some "function 1 node 0: what it leaves"
 
 end OwnCounter
