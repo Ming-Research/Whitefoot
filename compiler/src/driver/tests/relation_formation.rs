@@ -658,6 +658,7 @@ fn outcome(formed: &Result<Formed<Read>, FormationFailure>) -> String {
     match formed {
         Ok(_) => "formed".to_owned(),
         Err(FormationFailure::Refused { reason, .. }) => format!("{reason:?}"),
+        Err(FormationFailure::Preceded { rule, .. }) => format!("preceded by {rule}"),
         Err(FormationFailure::Unsupported { limit, .. }) => format!("unsupported {limit:?}"),
         Err(FormationFailure::Malformed { .. }) => "malformed".to_owned(),
     }
@@ -1205,7 +1206,6 @@ fn each_refusal_names_the_condition_it_fails() {
             | Refusal::NotAValue
             | Refusal::NotAnInteger
             | Refusal::NotARelation
-            | Refusal::Unselected
             | Refusal::NoSuchStep
             | Refusal::UnboundRoot => 1,
             Refusal::NoTwoVersions | Refusal::NotAVariant | Refusal::NotAnEqualityType => 2,

@@ -1161,7 +1161,7 @@ variant_names! {
         Requirement, Postcondition, TypeInvariant, LoopHeaderInvariant, LocalInvariant,
     }
     RelationRefusal {
-        Product, NotAValue, NotAnInteger, NotARelation, Unselected, NoSuchStep, UnboundRoot,
+        Product, NotAValue, NotAnInteger, NotARelation, NoSuchStep, UnboundRoot,
         NoTwoVersions, NotAVariant, NotAnEqualityType, BinderUnread, ManyBinders,
         ConflictingVariants,
     }

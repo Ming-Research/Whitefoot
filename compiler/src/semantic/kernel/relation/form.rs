@@ -70,6 +70,9 @@ pub(crate) trait Env {
 pub(crate) enum Unanswered {
     /// The written form fails a condition of [REL-5].
     Refused(Refusal),
+    /// A rule the draft defines before REL-5 rejects the form at this node
+    /// [DIAG-4].
+    Preceded(&'static str),
     /// A compiler limit, never a source verdict.
     Unsupported(Limit),
     /// The environment's own state broke an invariant: a compiler failure,
@@ -203,6 +206,7 @@ struct Failure {
 
 enum FailureKind {
     Refused(Refusal),
+    Preceded(&'static str),
     Unsupported(Limit),
     Malformed,
 }
@@ -212,6 +216,12 @@ impl Failure {
         Self {
             node: Some(node),
             kind: FailureKind::Refused(reason),
+        }
+    }
+    fn preceded(node: NodeId, rule: &'static str) -> Self {
+        Self {
+            node: Some(node),
+            kind: FailureKind::Preceded(rule),
         }
     }
     fn unsupported(node: NodeId, limit: Limit) -> Self {
@@ -232,6 +242,7 @@ impl Failure {
             node: Some(node),
             kind: match answer {
                 Unanswered::Refused(reason) => FailureKind::Refused(reason),
+                Unanswered::Preceded(rule) => FailureKind::Preceded(rule),
                 Unanswered::Unsupported(limit) => FailureKind::Unsupported(limit),
                 Unanswered::Malformed => FailureKind::Malformed,
             },
@@ -247,6 +258,7 @@ impl Failure {
             });
         match self.kind {
             FailureKind::Refused(reason) => FormationFailure::Refused { node, reason },
+            FailureKind::Preceded(rule) => FormationFailure::Preceded { node, rule },
             FailureKind::Unsupported(limit) => FormationFailure::Unsupported { node, limit },
             FailureKind::Malformed => FormationFailure::Malformed { node },
         }
@@ -1403,8 +1415,9 @@ impl Former<'_> {
                 Parts::Integer => Ok(Value::Integer(Sum::term(read), ty)),
                 _ => Ok(Value::Place(read, ty)),
             },
+            // [TYPE-7] a reference not followed by `^`, or a run read whole.
             Selected::Holder { .. } | Selected::Run(_) | Selected::Pages(_) => {
-                Err(Failure::refused(place, Refusal::Unselected))
+                Err(Failure::preceded(place, "TYPE-7"))
             }
         }
     }

@@ -501,6 +501,13 @@ pub(crate) enum FormationFailure {
     /// The written form fails a condition of [REL-5]: the smallest node
     /// whose condition fails, and how it fails it.
     Refused { node: NodePath, reason: Refusal },
+    /// The written form is one a rule the draft defines before [REL-5]
+    /// rejects at the node REL-5 would cite, so that rule is the one
+    /// rejection there [DIAG-4] and REL-5 cites nothing: a reference not
+    /// followed by `^`, or a run or a window's pages read whole rather than
+    /// by an element or a measure, which TYPE-7 rejects at the complete
+    /// place.
+    Preceded { node: NodePath, rule: &'static str },
     /// A compiler limit, never a source verdict.
     Unsupported { node: NodePath, limit: Limit },
     /// The canonical tree or the environment broke an invariant: a compiler
@@ -549,10 +556,6 @@ pub enum Refusal {
     /// A clause whose value states no atom, such as an integer written
     /// alone [REL-1].
     NotARelation,
-    /// A read that selects no value: a reference not followed by `^`, or a
-    /// run or a window's pages read whole rather than by an element or a
-    /// measure [REL-2].
-    Unselected,
     /// A step the selected value does not have: a field or payload its
     /// type does not declare, a subscript of a value with no elements, a
     /// range step, a step after a measure, or a step on a range binder, a
@@ -584,12 +587,11 @@ pub enum Refusal {
 impl Refusal {
     /// Every reason, in declaration order.
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 13] = [
+    pub(crate) const ALL: [Self; 12] = [
         Self::Product,
         Self::NotAValue,
         Self::NotAnInteger,
         Self::NotARelation,
-        Self::Unselected,
         Self::NoSuchStep,
         Self::UnboundRoot,
         Self::NoTwoVersions,
@@ -608,12 +610,37 @@ impl Refusal {
             | Self::NotAValue
             | Self::NotAnInteger
             | Self::NotARelation
-            | Self::Unselected
             | Self::NoSuchStep
             | Self::UnboundRoot => 1,
             Self::NoTwoVersions | Self::NotAVariant | Self::NotAnEqualityType => 2,
             Self::BinderUnread => 4,
             Self::ManyBinders | Self::ConflictingVariants => 5,
+        }
+    }
+
+    /// The rules the draft defines before [REL-5] whose own text rejects
+    /// some form of this reason at the node REL-5 would cite: where the
+    /// active checker rejects that node, or one containing it, by one of
+    /// them, that rejection is the one there [DIAG-4]. TYPE-5 rejects a field
+    /// or measure its base's type lacks, an operand whose type its position
+    /// does not fix and a place base whose lookup fails; TYPE-7 a borrow or
+    /// move of a run referent and a referent step after no reference; REF-4
+    /// a range step over a base with no range kind; OP-4 a subscript of a
+    /// base whose cell admits none.
+    #[must_use]
+    pub const fn earlier_rules(self) -> &'static [&'static str] {
+        match self {
+            Self::NotAValue => &["TYPE-5", "TYPE-7"],
+            Self::NotAnInteger | Self::UnboundRoot => &["TYPE-5"],
+            Self::NoSuchStep => &["TYPE-5", "TYPE-7", "REF-4", "OP-4"],
+            Self::Product
+            | Self::NotARelation
+            | Self::NoTwoVersions
+            | Self::NotAVariant
+            | Self::NotAnEqualityType
+            | Self::BinderUnread
+            | Self::ManyBinders
+            | Self::ConflictingVariants => &[],
         }
     }
 

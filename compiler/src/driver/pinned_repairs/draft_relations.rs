@@ -161,29 +161,6 @@ fn main() -> status: ExitStatus pure {
 "#],
     },
     RepairPair {
-        name: "draft-relation-unselected.wf",
-        rejected: include_bytes!(
-            "../../../../tests/conformance/cases/type7-neg-range-referent-contract.wf"
-        ),
-        rule: "REL-5",
-        sentences: &[
-            "]: RelationNotFormed\n",
-            "\n  condition: 1\n",
-            "\n  reason: Unselected\n",
-            "\n  mechanical_fix: read one value: follow a reference with `^`, and read one element of a run by a subscript or its measure `len`\n",
-        ],
-        repaired: &[br#"fn probe(r: &[u64]) -> result: unit pure contract {
-  requires r^.len == 0_u64;
-} {
-  return unit;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
-"#],
-    },
-    RepairPair {
         name: "draft-relation-no-such-step.wf",
         rejected: include_bytes!(
             "../../../../tests/conformance/cases/range1-neg-index-below-element.wf"

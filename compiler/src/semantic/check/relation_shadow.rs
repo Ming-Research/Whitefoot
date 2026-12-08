@@ -7,9 +7,13 @@
 //! relation a second time through [`kernel::relation::form`] just before its
 //! own formation. A test's recording keeps both outcomes. Under the draft's
 //! rules a refused form stops the site with the draft's [REL-5] rejection in
-//! place of the active outcome; a formed relation, or one that stops at a
-//! compiler limit, leaves the active outcome as it is. Under the active rules
-//! with no recording nothing here runs, so no verdict of theirs changes.
+//! place of the active outcome, unless the active checker rejects the same
+//! node, or one containing it, by a rule the draft defines before REL-5 that
+//! itself rejects that form: at one node that earlier rule's rejection is
+//! the one [DIAG-4]. A formed relation, or one that stops at a compiler
+//! limit or at an earlier rule, leaves the active outcome as it is. Under the
+//! active rules with no recording nothing here runs, so no verdict of theirs
+//! changes.
 
 use std::collections::HashMap;
 
@@ -27,7 +31,7 @@ use super::super::kernel::relation::{
     CallForm, Connective, DomainSide, Env, Exact, FormationFailure, Formed, Limit, Literal, Name,
     Parts, Read, Refusal, Root, Selected, SelectedRow, StepForm, Sum, Unanswered, Version, form,
 };
-use super::super::{RelationPlace, SemanticIssueKind, SemanticRule};
+use super::super::{RelationPlace, SemanticIssueKind, SemanticLocation, SemanticRule};
 use super::super::model::{
     CheckedBooleanOperation, CheckedConst, CheckedConversionMode, CheckedIntegerErrorClass,
     CheckedMeasure, CheckedMode, CheckedNominalKind, CheckedNumericType, CheckedType, CheckedValue,
@@ -47,7 +51,37 @@ pub(super) struct Shadow {
     /// What a test's recording keeps, where a test records.
     record: Option<Recorded>,
     /// The draft's rejection of a refused form, under the draft's rules.
-    draft: Option<CheckStop>,
+    draft: Option<DraftStop>,
+}
+
+/// The draft's [REL-5] rejection of a refused form, with what lets an
+/// active rejection at the same node stand in its place.
+struct DraftStop {
+    stop: CheckStop,
+    /// The refused node.
+    node: crate::NodePath,
+    /// The rules the draft defines before REL-5 that reject some form of the
+    /// refusal's reason [`Refusal::earlier_rules`].
+    earlier: &'static [&'static str],
+}
+
+impl DraftStop {
+    /// Whether `active` rejects the refused node, or a node containing it,
+    /// under a rule the rule map gives to one of the earlier rules. Then that
+    /// rule and REL-5 are established at one node, and [DIAG-4] cites the
+    /// one the draft defines first.
+    fn yields_to<T>(&self, active: &Result<T, CheckStop>) -> bool {
+        let Err(CheckStop::Issue(issue)) = active else {
+            return false;
+        };
+        let SemanticLocation::SourceNode(path, _) = &issue.location;
+        self.node.components().starts_with(path.components())
+            && crate::spec::draft::destinations(issue.rule.id())
+                .iter()
+                .any(|rule| {
+                    self.earlier.contains(rule) && crate::spec::draft::rejects_before(rule, "REL-5")
+                })
+    }
 }
 
 /// One relation as a test's recording keeps it, but the active outcome.
@@ -64,7 +98,8 @@ struct Recorded {
 impl Shadow {
     /// Records this relation with the active formation's outcome `old`, and
     /// gives the outcome of the rules the unit is judged under: the draft's
-    /// rejection where it has one, else `active`.
+    /// rejection where it has one and `active` is no rejection it yields to,
+    /// else `active`.
     fn settled<T>(self, old: OldOutcome, active: Result<T, CheckStop>) -> Result<T, CheckStop> {
         if let Some(recorded) = self.record {
             recording::record(FormationRecord {
@@ -79,8 +114,8 @@ impl Shadow {
             });
         }
         match self.draft {
-            Some(stop) => Err(stop),
-            None => active,
+            Some(draft) if !draft.yields_to(&active) => Err(draft.stop),
+            _ => active,
         }
     }
 }
@@ -251,21 +286,23 @@ impl Checker<'_, '_> {
 
     /// The draft's [REL-5] rejection of a relation `new` refuses, located at
     /// the smallest node that fails its condition. A formed relation, or one
-    /// that stops at a compiler limit or a compiler failure, has none: the
-    /// active outcome stands for it.
+    /// that stops at a compiler limit, a compiler failure or an earlier rule,
+    /// has none: the active outcome stands for it.
     fn draft_rejection(
         &self,
         site: Site,
         new: &Result<Formed<Read>, FormationFailure>,
-    ) -> Option<CheckStop> {
+    ) -> Option<DraftStop> {
         let Err(FormationFailure::Refused { node, reason }) = new else {
             return None;
         };
         let tree = &self.types.declarations.tree;
         let Some(refused) = tree.node_with_path(node) else {
-            return Some(CheckStop::Compiler(
-                super::super::SemanticCompilerFailure::InvalidCanonicalTree,
-            ));
+            return Some(DraftStop {
+                stop: CheckStop::Compiler(super::super::SemanticCompilerFailure::InvalidCanonicalTree),
+                node: node.clone(),
+                earlier: &[],
+            });
         };
         let place = match site {
             Site::Requires => RelationPlace::Requirement,
@@ -274,7 +311,7 @@ impl Checker<'_, '_> {
             Site::HeaderInvariant => RelationPlace::LoopHeaderInvariant,
             Site::LocalInvariant => RelationPlace::LocalInvariant,
         };
-        Some(self.types.declarations.issue_value(
+        let stop = self.types.declarations.issue_value(
             SemanticRule::Rel5,
             refused,
             SemanticIssueKind::RelationNotFormed {
@@ -284,7 +321,12 @@ impl Checker<'_, '_> {
                 form: relation_spelling(tree, refused),
                 mechanical_fix: super::repairs::relation_not_formed(*reason).to_owned(),
             },
-        ))
+        );
+        Some(DraftStop {
+            stop,
+            node: node.clone(),
+            earlier: reason.earlier_rules(),
+        })
     }
 }
 
@@ -939,8 +981,8 @@ impl Env for Environment<'_, '_> {
         let tree = self.tree_view();
         let no_step = Unanswered::Refused(Refusal::NoSuchStep);
         // A reference not yet followed by `^` selects no value to step
-        // below.
-        let unselected = Unanswered::Refused(Refusal::Unselected);
+        // below, which [TYPE-7] rejects.
+        let unselected = Unanswered::Preceded("TYPE-7");
         match tree.place_suffix(suffix).map_err(|_| Unanswered::Malformed)? {
             PlaceSuffix::Dereference => match selected {
                 Selected::Holder { ty, range: true } => Ok(StepForm::Referent(Selected::Run(ty))),

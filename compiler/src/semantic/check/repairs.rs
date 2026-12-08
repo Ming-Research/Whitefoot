@@ -73,9 +73,6 @@ pub(super) const fn relation_not_formed(reason: super::super::RelationRefusal) -
         RelationRefusal::NotARelation => {
             "state a comparison of the value in its place, such as with `<=` against a bound or with `!=` against zero"
         }
-        RelationRefusal::Unselected => {
-            "read one value: follow a reference with `^`, and read one element of a run by a subscript or its measure `len`"
-        }
         RelationRefusal::NoSuchStep => {
             "write only the steps the value's type has: a field it declares, a payload field of one of its variants, a subscript of a value with elements, and a measure its type has as the last step"
         }

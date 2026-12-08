@@ -4,6 +4,9 @@ use core::fmt;
 /// also addresses the build cache's records.
 pub(crate) mod sha256;
 
+/// The redesigned specification's rule order, rejection lines and rule map.
+pub(crate) mod draft;
+
 /// The SHA-256 identity of one exact kernel specification.
 #[derive(Clone, Copy, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct SpecHash([u8; 32]);

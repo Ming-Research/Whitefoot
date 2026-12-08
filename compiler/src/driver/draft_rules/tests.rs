@@ -493,10 +493,12 @@ fn a_match_through_a_reference_reads_an_entry_in_place() {
 /// relation alone, and the active checker refuses it at the same relation.
 /// Under the draft's rules it is rejected at the refused node with the
 /// place, the condition, the reason and the form; under the active rules its
-/// rejection is unchanged.
+/// rejection is unchanged. The cases include every one the verdict ledger
+/// targets at REL-5 from a rule whose map rows include REL-5, with the
+/// condition its line names.
 #[test]
 fn draft_rules_reject_a_relation_not_formed_with_its_condition() {
-    let cases: [(&str, &str, &str, u32, &str); 6] = [
+    let cases: [(&str, &str, &str, u32, &str); 13] = [
         (
             include_str!("../../../../tests/conformance/cases/range1-neg-three-binders.wf"),
             "RANGE-1",
@@ -542,6 +544,65 @@ fn draft_rules_reject_a_relation_not_formed_with_its_condition() {
             "Postcondition",
             2,
             "NoTwoVersions",
+        ),
+        (
+            include_str!(
+                "../../../../tests/conformance/cases/range1-neg-unchanged-loop-invariant.wf"
+            ),
+            "RANGE-1",
+            "LoopHeaderInvariant",
+            2,
+            "NoTwoVersions",
+        ),
+        (
+            include_str!("../../../../tests/conformance/cases/range1-neg-unchanged-requirement.wf"),
+            "RANGE-1",
+            "Requirement",
+            2,
+            "NoTwoVersions",
+        ),
+        (
+            include_str!(
+                "../../../../tests/conformance/cases/range1-neg-unchanged-type-invariant.wf"
+            ),
+            "RANGE-1",
+            "TypeInvariant",
+            2,
+            "NoTwoVersions",
+        ),
+        (
+            include_str!(
+                "../../../../tests/conformance/cases/range1-neg-unchanged-result-rooted.wf"
+            ),
+            "RANGE-1",
+            "Postcondition",
+            2,
+            "NoTwoVersions",
+        ),
+        (
+            include_str!(
+                "../../../../tests/conformance/cases/range1-neg-variant-integer-operand.wf"
+            ),
+            "RANGE-1",
+            "Requirement",
+            2,
+            "NotAVariant",
+        ),
+        (
+            include_str!("../../../../tests/conformance/cases/range1-neg-variant-undeclared.wf"),
+            "RANGE-1",
+            "Requirement",
+            2,
+            "NotAVariant",
+        ),
+        (
+            include_str!(
+                "../../../../tests/conformance/cases/range2-neg-bool-guard-undefined-payload.wf"
+            ),
+            "RANGE-1",
+            "Requirement",
+            5,
+            "ConflictingVariants",
         ),
     ];
     for (source, active, place, condition, reason) in cases {
@@ -591,4 +652,100 @@ fn draft_rules_judge_a_generic_relation_at_its_symbolic_instance() {
     let (failure, cited) = rejected(&source, RuleSet::Draft);
     assert_eq!(failure.rule_id(), Some("REL-5"), "{failure}");
     assert_eq!(cited, ".count", "{failure}");
+}
+
+/// [DIAG-4] where the active checker rejects a relation at the node the
+/// draft's formation refuses, or at a node containing it, by a rule the
+/// draft defines before REL-5 that itself rejects that form, the one
+/// rejection there is that earlier rule's: a run referent read whole, or a
+/// reference not followed by `^`, is TYPE-7's, and a measure the type lacks
+/// is TYPE-5's. Where the two rejections are at distinct nodes, neither
+/// containing the other, REL-5 stands at its own. A rule that rejects
+/// nothing precedes nothing: the active OP-5's requirement of a Bool is the
+/// draft's REL-2, which states no rejection, so its relations cite REL-5.
+#[test]
+fn draft_rules_cite_an_earlier_rule_at_the_same_node() {
+    let earlier: [(&str, &str); 8] = [
+        (
+            include_str!(
+                "../../../../tests/conformance/cases/type7-neg-range-referent-contract.wf"
+            ),
+            "TYPE-7",
+        ),
+        (
+            include_str!(
+                "../../../../tests/conformance/cases/type7-neg-range-referent-contract-indexed-field.wf"
+            ),
+            "TYPE-7",
+        ),
+        (
+            include_str!(
+                "../../../../tests/conformance/cases/type7-neg-range-referent-invariant.wf"
+            ),
+            "TYPE-7",
+        ),
+        (
+            include_str!(
+                "../../../../tests/conformance/cases/type7-neg-range-referent-range-clause.wf"
+            ),
+            "TYPE-7",
+        ),
+        (
+            include_str!(
+                "../../../../tests/conformance/cases/type7-neg-range-referent-range-move.wf"
+            ),
+            "TYPE-7",
+        ),
+        (
+            include_str!(
+                "../../../../tests/conformance/cases/type7-neg-atomic-entries-implicit-header-measure.wf"
+            ),
+            "TYPE-7",
+        ),
+        (
+            include_str!(
+                "../../../../tests/conformance/cases/type5-neg-absent-array-measure-in-factor.wf"
+            ),
+            "TYPE-5",
+        ),
+        (
+            include_str!(
+                "../../../../tests/conformance/cases/type5-neg-absent-runtime-array-measure-in-factor.wf"
+            ),
+            "TYPE-5",
+        ),
+    ];
+    for (source, rule) in earlier {
+        let (active, active_cited) = rejected(source, RuleSet::Active);
+        assert_eq!(active.rule_id(), Some(rule), "{active}");
+        let (draft, draft_cited) = rejected(source, RuleSet::Draft);
+        assert_eq!(draft.rule_id(), Some(rule), "{draft}");
+        assert_eq!(draft_cited, active_cited, "{draft}");
+    }
+    // The borrow `&r^` is no value a relation reads, refused at the borrow;
+    // TYPE-7 rejects the place `r^` inside it.
+    let source = include_str!(
+        "../../../../tests/conformance/cases/type7-neg-range-referent-range-borrow.wf"
+    );
+    let (active, active_cited) = rejected(source, RuleSet::Active);
+    assert_eq!(
+        (active.rule_id(), active_cited),
+        (Some("TYPE-7"), "r^"),
+        "{active}"
+    );
+    let (draft, draft_cited) = rejected(source, RuleSet::Draft);
+    assert_eq!(
+        (draft.rule_id(), draft_cited),
+        (Some("REL-5"), "&r^"),
+        "{draft}"
+    );
+    for source in [
+        include_str!("../../../../tests/conformance/cases/fn8-neg-requires-non-bool-check.wf"),
+        include_str!("../../../../tests/conformance/cases/op5-neg-unused-formal-formation-3.wf"),
+    ] {
+        let (active, _) = rejected(source, RuleSet::Active);
+        assert_eq!(active.rule_id(), Some("OP-5"), "{active}");
+        let (draft, _) = rejected(source, RuleSet::Draft);
+        assert_eq!(draft.rule_id(), Some("REL-5"), "{draft}");
+    }
 }
