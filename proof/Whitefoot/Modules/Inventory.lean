@@ -268,8 +268,6 @@ def aliasCollision (pr : Params) (p : Program) (m : ModId) (f : FileId) (earlier
     some "the alias collides with a declaration of its module"
   else if pr.prel.any (fun x => x.1 == a.name && doms.contains x.2) then
     some "the alias collides with a prelude declaration"
-  else if (p.view f).locals.any (fun (n, dom) => n == a.name && doms.contains dom) then
-    some "a local declaration would shadow the alias"
   else if !a.upper && ((p.graphAt m.pkg).bindings.any (·.name == a.name)) then
     some "the alias's spelling is a name its package's graph binds"
   else none
