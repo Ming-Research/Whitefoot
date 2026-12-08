@@ -35,6 +35,7 @@ import Whitefoot.Carried
 import Whitefoot.CarriedStatements
 import Whitefoot.StepShape
 import Whitefoot.Confluence
+import Whitefoot.Rearrange
 import Whitefoot.Determinism
 import Whitefoot.CertSetting
 import Whitefoot.NamedStep

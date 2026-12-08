@@ -247,12 +247,25 @@ def nestedSites : Sites :=
 #guard localPremisesHold closeInStatement {}
 #guard localPremisesHold bindingJoin {}
 
--- `OrdersCover` holds of the finals of `twoHosts` taken under orders that name
--- each host effect, in member order and in the order with the second first.
+/-- Orders of `twoHosts`'s effects that name each one, the end of the
+execution's among them [EXEC-7]: in member order, and with the second
+member's first. -/
+def memberOrderCovered : Env :=
+  { inputs := { hostOutcome := outcomes, hostOrder := [[0], [1], []], firstEnd := [[]] } }
+def secondFirstCovered : Env :=
+  { inputs := { hostOutcome := outcomes, hostOrder := [[1], [0], []], firstEnd := [[]] } }
+
+-- `OrdersCover` holds of the finals of `twoHosts` taken under each, and not
+-- under `memberOrder`, which names the two members' host effects and not the
+-- end of the execution, itself a host effect.
+#guard (explore twoHosts { memberOrderCovered with overlap := fun _ _ => true } 80
+    (Machine.start twoHosts)).map
+  (fun ms => !ms.isEmpty && ms.all (Probe.Determinism.covers memberOrderCovered)) == some true
+#guard (explore twoHosts { secondFirstCovered with overlap := fun _ _ => true } 80
+    (Machine.start twoHosts)).map
+  (fun ms => !ms.isEmpty && ms.all (Probe.Determinism.covers secondFirstCovered)) == some true
 #guard (explore twoHosts { memberOrder with overlap := fun _ _ => true } 80 (Machine.start twoHosts)).map
-    (fun ms => !ms.isEmpty && ms.all (Probe.Determinism.covers memberOrder)) == some true
-#guard (explore twoHosts { secondFirst with overlap := fun _ _ => true } 80 (Machine.start twoHosts)).map
-    (fun ms => !ms.isEmpty && ms.all (Probe.Determinism.covers secondFirst)) == some true
+    (fun ms => ms.all fun m => !Probe.Determinism.covers memberOrder m) == some true
 
 /-! ## The laws of the fixtures' lawful row -/
 

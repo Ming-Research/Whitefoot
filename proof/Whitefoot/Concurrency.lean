@@ -1,5 +1,6 @@
 import Whitefoot.Sharing
 import Whitefoot.Statements
+import Whitefoot.Rearrange
 
 /-!
 # The statements of part L12
@@ -430,13 +431,6 @@ def CellsLawfulIn {C P : Type} [Code C P] (c : C) (T : Place → Owned → Prop)
     st.frames = f :: callers →
     execRow st.reach (Code.rowAt c f.point f.act) m₀.store [] = .ok s' accs (.overlap members cells next) →
     cl ∈ cells → cl.family.Lawful (T cl.cell) ∧ cl.family.Holds (T cl.cell) (s'.get? (st.reached cl.cell))
-
-/-- A list reached from another by exchanging adjacent entries `a`, `b` for
-which `ok a b` holds, any number of times. -/
-inductive Swaps {α : Type} (ok : α → α → Prop) : List α → List α → Prop where
-  | refl (l : List α) : Swaps ok l l
-  | swap (pre post l : List α) (a b : α) :
-      ok a b → Swaps ok (pre ++ b :: a :: post) l → Swaps ok (pre ++ a :: b :: post) l
 
 /-- A list that interleaves two lists, keeping the order of each. -/
 inductive Merge {α : Type} : List α → List α → List α → Prop where
