@@ -4,12 +4,14 @@
 # $GITHUB_OUTPUT, after .github/gate-scope.sh has decided by the event that
 # the run checks.
 #
-# A revision on main is checked whole: a push to main and a manual run on
-# main. Any other revision is a change: what differs between its merge base
-# with origin/main and itself. The workflow checks a change only where the
-# change touches a path that the workflow's jobs read, and says so where it
-# does not (AGENTS.md, "Branch and main boundary", item 4). What a change left
-# unchecked, the push that merges it to main checks.
+# A revision on main is checked whole: a push to main, a nightly run of
+# nightly.yml and a manual run on main. Any other revision is a change: what
+# differs between its merge base with origin/main and itself. The workflow
+# checks a change only where the change touches a path that the workflow's
+# jobs read, and says so where it does not (AGENTS.md, "Branch and main
+# boundary", item 4). What a change left unchecked, the nightly run on main
+# checks, and so does the push to main of a change that is not an engine merge
+# (.github/gate-scope.sh).
 #
 # The table below names what each workflow's jobs read. An entry names a file
 # or a directory and everything under it. A changed path takes the row of the
@@ -54,7 +56,6 @@ spec/next/rules                           read        read
 tests/conformance                         read        read
 tests/programs                            read        read
 tests/package-fixtures                    read        read
-apps                                      read        read
 docs/guide                                read        read
 docs/manual                               read        read
 README.md                                 read        read

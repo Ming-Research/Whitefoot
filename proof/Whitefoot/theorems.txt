@@ -68,12 +68,12 @@ ExitDerivedGivesReturn L8 open
 StepStaysCovered L8 open
 Call6RejectsContradictoryRoute L8 open
 StepRelHoldsWhereWritten L10 proved stepRelHoldsWhereWritten
-StepsHoldInEnteringState L10 open
-FoldKeepsMeaning L10 open
-CertifiedTargetHolds L10 open
+StepsHoldInEnteringState L10 proved stepsHoldInEnteringState
+FoldKeepsMeaning L10 proved foldKeepsMeaning
+CertifiedTargetHolds L10 proved certifiedTargetHolds
 OnlyTargetEnters L10 proved onlyTargetEnters
-RedundancyReadsOnlyBasis L10 open
-NamedInstanceSound L10 open
+RedundancyReadsOnlyBasis L10 proved redundancyReadsOnlyBasis
+NamedInstanceSound L10 proved namedInstanceSound
 CarriedEnumerates L11 proved carriedEnumerates
 CarriedOrdered L11 proved carriedOrdered
 LiftMeansParts L11 proved liftMeansParts
@@ -124,8 +124,8 @@ CallAliasing L4 open
 EffectCover L4 open
 
 # #798 DerivationProof/Solve.lean
-DerSolveEqsExact L9 open
-DerSolveExact L9 open
+DerSolveEqsExact L9 proved derSolveEqsExact
+DerSolveExact L9 proved derSolveExact
 
 # #799 DerivationProof/FM.lean
 DerFMDecidesRational L9 proved derFMDecidesRational
@@ -135,6 +135,11 @@ DerElaborationSound L9 proved derElaborationSound
 
 # #802 DerivationProof/Decide.lean
 DerDecisionSound L9 proved derDecisionSound
+
+# #841 DerivationProof/Setwise.lean
+DerTheorySetMonotone L9 open
+DerSolvedSetMonotone L9 open
+DerInertLiterals L9 open
 
 # #797 DerivationProof/Compose.lean
 DerTheorySound L9 open
@@ -154,14 +159,14 @@ NonCompletingIteration L12 open
 AccumulationRecombines L12 proved accumulationRecombines
 AccumulationAnyTree L12 open
 MarkRecombines L12 proved markRecombines
-CertificateGivesDisjointness L12 open
+CertificateGivesDisjointness L12 proved certificateGivesDisjointness
 StartedStrandIsolated L12 open
 AtomicExclusive L12 open
 GuardHoldsAtEffect L12 open
 GuardChangesOnlyByWrites L12 open
 ReadOnlyNeverWrites L12 open
 FrozenNeverChanges L12 open
-NoLinearSelfHandle L12 open
+NoLinearSelfHandle L12 proved noLinearSelfHandle
 ChapterTwelveRaceFree L12 open
 Modules.ModuleVerdictReadsOnlyInterfaces L13 open
 Modules.Ch5JudgmentsReadNamedInterfaces L13 open
