@@ -38,6 +38,15 @@ def runSteps (steps : List ProofUse) : Except PrfRejection (List Stated) :=
 -- Within one step, the same over its own comparison.
 #guard failsAt (runSteps [.scaled "zz" .lt (.mul (v "x") (v "y")) (v "k")])
   "PRF-1" (.step 0) "multiplicity unknown" .resolution
+-- Within one step and one stage, the failure written first comes first: the
+-- multiplicity, before its comparison. In the resolution stage a
+-- multiplicity that names nothing comes before a root of the comparison the
+-- place does not admit, and in the semantic stage a multiplicity of a signed
+-- type before a product with no constant factor.
+#guard failsAt (runSteps [.scaled "zz" .lt (v "zz2") (v "k")])
+  "PRF-1" (.step 0) "multiplicity unknown" .resolution
+#guard failsAt (runSteps [.scaled "NEG" .lt (.mul (v "x") (v "y")) (v "k")])
+  "PRF-1" (.step 0) "multiplicity not unsigned"
 -- A later step's read of a root the place does not admit, in the
 -- resolution stage, comes first.
 #guard failsAt (runSteps [semanticStep, .cmp .lt (v "zz") (v "k")])
