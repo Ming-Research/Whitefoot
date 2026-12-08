@@ -454,6 +454,52 @@ write is a rule of the draft, handed to item 494, which owns `rowApart` and
 its reading by part L4, and to part L6, beside the calls the cut rows leave
 out. If it is so decided, `narrowRowRead`'s guard becomes an accepted run.
 
+### Block D's instances: captured symbols, the self transfer and what a node's events write
+
+Found by item 817's research into `RowEventsAgree`, `GotoStepAgrees` and
+`CreateStepAgrees`. The `proof` check ran each section's guards green on the
+model as it stands: `heldIndex`, `staleCapture`, `recaptureLoop` and
+`misfitTransfer` on commit `d0207aee7` (GitHub Actions run 48113710053);
+`reinit`, `valueIntoRefVar`, `pastLen` and `shareIntoWord` on commit
+`555b41ac2` (run 48116961867). In each, the program meets every premise that
+judges a program (`premisesHold`) and every step of the run realizes its
+node. No correction is made yet: the last column is what item 817's plan
+proposes, and the row is rewritten when one is made.
+
+| Instance | Statement it breaks | Why | Correction proposed |
+| --- | --- | --- | --- |
+| `heldIndex` under `driftVal`: `r = &a[1]`, then a node that names no symbol, where the valuation gives the symbol `1` the value 0 | `RowEventsAgree`, `SuspendedFramesAgree`, `GotoStepAgrees`, `CreateStepAgrees` and `FramesAgree`: the step at the node realizes it and the frame does not agree | `Realized.val` is any function of the machine and the frame; `RealizesProgram` and `ProvesHolds` read it only at a running frame's own node, through that node's accesses and facts, and `RowEventsAgree` and `SuspendedFramesAgree` conclude under the valuation of `Machine.afterRow`, a machine no run reaches | a conjunct of `RealizesProgram`, `CapturesKept`: across one step, a frame that waits keeps every symbol's value, and the first frame of a strand keeps each symbol a reference valid on entry to its node names in a location's known prefix [OWN-7, REF-1]; the two statements conclude under the valuation of the step's machine |
+| `staleCapture`: `r = &a[200].0` with `k` 0, `k = 1`, a read of `a[200].0`, then `a[201] = …` with `j` 0 and the fact that 200 and 201 differ | `StaticValidityIsRefValid` and `FramesAgree`, under the valuation `checkRun` keeps | one symbol read twice has two values, so the location of `r` selects another slot than `r` holds, and a fact about the symbol's second value separates a write from the first | as above: the second read moves a symbol a valid reference names, so the run no longer meets the premises |
+| `recaptureLoop 200`: `r = &a[200]` before a loop whose body forms `r = &a[200]` and writes the binding 200 is read from | `FramesAgree`, at the body's formation on its second arrival | the head keeps the shape `a[200]` [REF-1], and the symbol is read again while `r` is valid | as above. With two symbols (`recaptureLoop 100`) the head's description is the cover `a.**`, which names no symbol, and the run is clean: a lowering gives each formation its own symbols |
+| `misfitTransfer`: a self transfer writes a `u64` into the parameter `left: Box<u64>` | `GotoStepAgrees` and `FramesAgree`, at the entry after the transfer | the state after a transfer's node holds no parameter live, so `fitsAfter` reads none, and no clause says what a transfer writes into a value parameter | a clause of `stepLeaves`: after a transfer's step each parameter holds what its argument temporary held before it, as `entryHeld` says of the entry targets [FN-10] |
+| `reinit`: `init x`, `r = &x.0`, `init x` again | `RowEventsAgree` and `StaticValidityIsRefValid` | an event that initializes a binding (`init`, a binder, a call's destination, `pop`'s result, `share`) ends no reference in `evStep`, and its write of the whole binding ends by the trace every reference below it | the write of the binding an event initializes ends the references below it, as REF-2 says of a structural write of a proper ancestor; the transcribed cases' verdicts are to stay as they are, since a binding a lowering initializes is not live |
+| `valueIntoRefVar`: `r = &x`, then `.assign (B "r") …` | `RowEventsAgree` | the model has no rejection of an assignment whose target is a reference variable and whose right side forms no reference [TYPE-7], so the step writes a value into `r`'s binding and the analysis holds `r` valid | the rejection, at the assignment |
+| `pastLen`: `r = &a[5]` on an array of three | `RowEventsAgree` and `ValidReferenceExists` | chapter 7's judgments ask no bound of a subscript, which [OP-4] and [REF-4] owe, and no premise states it | a premise of `RealizesProgram` beside `callsTyped`: each place an event names is bounded where it is named (`boundedIn`); the part that models OP-4 discharges it |
+| `shareIntoWord`: a shared object's handle bound to `x: u64` | `CreateStepAgrees` | `evTyped` says nothing of a creation, and the place a creation's control writes is exempt from what its step leaves | `evTyped` of `.share x _ t`: `x` is an own-mode binding whose declared type holds a handle (`TypeCells.handle`) |
+
+`reinit` also overwrites a box that no step releases, which is
+`ReleasedExactlyOnce`'s, block H's.
+
+The probe `capturesMoved` (commit `c60d2b779`, run 48118929063) checks the
+proposed premise at every step of a run under the valuation `checkRun` keeps:
+every accepted case's run (`acceptedRuns`) and the clean runs `heldIndex`,
+`recaptureLoop 100` and `releasingTransfer` keep the symbols; `staleCapture`
+and `recaptureLoop 200` move the symbol 200 at node 3, the step whose frame is
+the first that does not agree.
+
+Two other corrections of the valuation were compared and not proposed. A
+valuation that changes only on the symbols the next node names
+(`nodeSyms`) is what `checkRun` already keeps, and `staleCapture` meets it.
+A valuation read from the store at the bindings `Body.syms` names gives a
+reference another slot when its index binding is written, which REF-1 says it
+keeps (`capturedBody`, `proof/Fixtures/Interface.lean`), and the trace
+records no value. Ending a reference when the binding its index was read
+from is written would change REF-1.
+
+Item 819's research committed, on its own branch, instances of the same two
+defects of the valuation and the bound (a valuation that changes between two
+steps, a slot past `len` passed to a call).
+
 ## The shared lemmas
 
 `OwnProofs/Store.lean`: what a whole-root write (`Store.setRoot`), the
