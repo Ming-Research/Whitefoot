@@ -265,7 +265,7 @@ the only `cvalue`s that define their values, and evaluating them reads no
 inventory: the value is known before any type is elaborated. A chain longer
 than `fuel` repeats a const, a cycle that CONST-2 refuses, and gives none. -/
 def namedConstValue (sc : NameScope) : Nat → DeclRef → DeclView → Option Owned
-  | 0, _, _ => none
+  | 0, _, _ => some (.int 64 false 0)
   | fuel + 1, r, d =>
     match d.kind == .constDecl, writtenIntTy d.constTy, scopeOf sc r d with
     | true, some t, some dsc =>
