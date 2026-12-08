@@ -162,6 +162,27 @@ def rangeLenAfter (L : Lowered) (pt : Pt) (r : String) : Option Nat :=
 #guard firstUnrealized shortRange == some "function 0 node 1: what it leaves"
 #guard rangeLenAfter shortRange (0, 1) "view" == some 1
 
+/-! ## A formation that writes a value in place of its reference
+
+`RangeLenIsDifference`, and `FramesAgree` through `RowEventsAgree`. The
+formation `view = &values[0..2]` writes the value `0` into `view` in place of
+the range. Its access is the formation's write of `view`, and a write of a
+value records no reference (`RowEvent.ofWrite`), so no clause on references
+reads it; `fitsIn` judges own-mode bindings only. -/
+
+/-- `shortRange`'s formation writing a `u64` into `view`. -/
+def rangeAsValue : Lowered :=
+  { shortRange with
+    patch := [((0, 1), patchRow (fun _ v =>
+      match v with
+      | .range _ _ => .owned (u 0)
+      | v => v) id)] }
+
+#guard premisesHold rangeAsValue
+#guard realizedThroughout (checkRun rangeAsValue)
+#guard rangeLenAfter rangeAsValue (0, 1) "view" == none
+#guard ((checkRun rangeAsValue).of "FrameAgrees").head? == some "function 0 node 2"
+
 /-! ## A reference that leaves its function
 
 `NoReferenceInValues`. The callee's assignment through its reference
@@ -396,6 +417,37 @@ def ringTwo : Owned := storage 2 2 0 [some (u 1), some (u 2)]
   (ringAt 100) (ringAt 101) == .disjoint
 #guard !overlapAtFrame (ringFrame ringTwo [.ne 100 101, .ltLen 100 (B "w"), .ltLen 101 (B "w")])
   (ringAt 100) (ringAt 101)
+
+/-! ## A subscript whose step names another type than its storage's
+
+`NoHoleObserved`. The ring `w` has capacity 2, `head` 1 and `len` 1, so its
+one element is at slot 1 and slot 0 is free, the shape of [WIN-1] for
+`Ring<u64>`. At node 2 the derivation proves `a < w.len` with `a` 0, which
+holds in the store. The statement quantifies over the type an index step
+names, and `w[a]` stepped as a `Slots<u64>` subscript selects slot `a`, slot 0,
+by the identity slot map, where the ring's own map `(head + i) mod cap` selects
+slot 1. The fixtures' derivation proves its facts at every node of the
+function (`Lowered.pr`); the instance's derivation proves `a < w.len` at node 2
+only, where it holds and where every step before realized its node, and no
+judgment of the program reads the fact, so the program is accepted under
+either. -/
+
+/-- A ring of capacity 2 whose one element is at slot 1. -/
+def ringHeadOne : Owned := storage 1 2 1 [none, some (u 1)]
+
+/-- Whether, at the frame at node 2, every fact the derivation states holds,
+and some machine place `p` selects holds no value. -/
+def holeAtFrame (L : Lowered) (p : RPlace T) : Bool :=
+  match stepAt L (0, 2) with
+  | some (m, f, _) =>
+    L.facts.all (fun (_, x) => x.holds cells ringVal m.store f.act) &&
+      (selPlaces cells ringVal m.store f.act p).any fun q => !m.store.holds q
+  | none => false
+
+#guard premisesHold (ringFrame ringHeadOne [.ltLen 100 (B "w")])
+#guard realizedThroughout (checkRunUntil (ringFrame ringHeadOne [.ltLen 100 (B "w")]) (· == (0, 2)))
+#guard holeAtFrame (ringFrame ringHeadOne [.ltLen 100 (B "w")]) (at_ "w" [.index "Slots<u64>" 100])
+#guard !holeAtFrame (ringFrame ringHeadOne [.ltLen 100 (B "w")]) (ringAt 100)
 
 /-! ## A creation's walk that is the derived walk at one value only
 
