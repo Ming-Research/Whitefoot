@@ -220,15 +220,17 @@ structure Probe where
   program : Option Program := none
   inManifest : Bool := true
 
-/-- Whether the model gives a probe's expected verdict. -/
+/-- Whether the model gives a probe's expected verdict: a program chapter 6
+gives no verdict (`Kernel.chapter6Outside`) agrees with no probe. -/
 def Probe.agrees (pr : Probe) : Bool :=
   match pr.program with
   | none => true
   | some p =>
-    match runProbe p with
-    | .accept => pr.kind == .accept
-    | .reject r => pr.kind == .reject && pr.rule == some r.rule && pr.payload.all (· == r.payload)
-    | .input _ => false
+    (Kernel.chapter6Outside fixtureParams l3Fixture p).isNone &&
+    (match runProbe p with
+     | .accept => pr.kind == .accept
+     | .reject r => pr.kind == .reject && pr.rule == some r.rule && pr.payload.all (· == r.payload)
+     | .input _ => false)
 
 /-! ## Building transcriptions -/
 

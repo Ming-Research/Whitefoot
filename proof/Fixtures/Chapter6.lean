@@ -694,13 +694,17 @@ def chapter6Probes : List Probe :=
    eqBoundFloat, sourceBound, markerApplied, extraBinding, missingBinding, signatureMismatch, formalRegionPosition, waitingActual,
    ambiguousMember, growingFunctionArgument, recursion, eqBound, distinctActualNames, emptyMarker]
 
-/-- A probe's verdict as one line: its rule, site and payload. -/
+/-- A probe's verdict as one line: its rule, site and payload, or why chapter
+6 gives its program none. -/
 def verdictLine (pr : Probe) : String :=
-  match pr.program.map runProbe with
-  | some (.reject r) => s!"{pr.id}: {r.rule} at {r.site.start}-{r.site.stop} {r.payload} {r.repair}"
-  | some .accept => s!"{pr.id}: accept"
-  | some (.input _) => s!"{pr.id}: input"
-  | none => s!"{pr.id}: no program"
+  match pr.program.bind (Kernel.chapter6Outside fixtureParams l3Fixture) with
+  | some why => s!"{pr.id}: no verdict: {why}"
+  | none =>
+    match pr.program.map runProbe with
+    | some (.reject r) => s!"{pr.id}: {r.rule} at {r.site.start}-{r.site.stop} {r.payload} {r.repair}"
+    | some .accept => s!"{pr.id}: accept"
+    | some (.input _) => s!"{pr.id}: input"
+    | none => s!"{pr.id}: no program"
 
 #eval show IO Unit from do
   let bad := (chapter6Probes.filter fun p => !p.agrees).map verdictLine
@@ -1518,6 +1522,20 @@ def shadowLookup (j : Nat) : Option (Except Miss Found) :=
 #guard match shadowLookup 2 with
   | some (.error (.absent _)) => true
   | _ => false
+
+/-- `const f: f64 = 1.5_f64;` beside `main`: CONST-2 cannot judge the
+const, as the machine holds no float value. -/
+def floatConst : Program :=
+  constructed
+    [.decl { kind := .constDecl, name := "f", constTy := tyP "f64", cvalue := [.float "1.5" "f64"],
+             site := cat 10 30 },
+     .decl (mainView [exitWith "0" (cat 60 90)] (cat 50 59))]
+
+-- A program chapter 6 gives no verdict agrees with no probe, though part
+-- L13's check with chapter 6's judgments accepts it.
+#guard Kernel.chapter6Outside fixtureParams l3Fixture floatConst |>.isSome
+#guard runProbe floatConst == .accept
+#guard !({ id := "float-const", kind := .accept, program := some floatConst, inManifest := false } : Probe).agrees
 
 -- The two forms of a type agree: a type read back from its prefix order is
 -- the type, primitives, prelude and program nominals, parameters and const
