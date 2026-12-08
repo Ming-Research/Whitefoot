@@ -60,18 +60,6 @@ def isPosition : RStep → Bool
   | .page _ => true
   | _ => false
 
--- spec EFF-1 f9aab5ae9061f59f
-/-- Whether a parameter of either range-reference kind [TYPE-8] supplies the
-step: its bare root names its element storage, its length measure the
-captured length, and subscript and range steps select within that run; it
-supplies no capacity, head, window part or page. A measure path names the
-descriptor word that supports it [OP-15]. -/
-def rangeRefAdmits : RStep → Bool
-  | .part _ => false
-  | .page _ => false
-  | .measure n => n == "length"
-  | _ => true
-
 /-- The value names a position step names. -/
 def names : RStep → List String
   | .index p => [p]
@@ -225,13 +213,18 @@ structural: no constant evaluation, proof or backend reachability removes
 one, and a call with a normal result edge keeps it, so a call never proves
 divergence or stands for a return. The graph, its nodes and their identities
 are the source's, kept even where one concrete instance is proved uninhabited
-[STATE-1], which changes only that instance's disposition and lowering. -/
+[STATE-1], which changes only that instance's disposition and lowering.
+`vertices` is the number of the graph's vertices: the nodes, and every vertex
+numbered apart from them (the body's entry, normal exit and return sink where
+they are not nodes, and each block's entry and normal exit [FN-11]). Every
+vertex, and so every target of `succ`, is numbered below it. -/
 structure BodyView (T : Type) where
   nodes : List (NodeView T)
   statements : List Nat
   entry : Nat
   normalExit : Nat
   returnSink : Nat
+  vertices : Nat
   succ : Nat → List Nat
   contributes : Nat → List PathAccess
 

@@ -1,0 +1,326 @@
+import Fixtures.Calls
+
+/-!
+# Tests of part L6 against chapter 9 of the draft
+
+Each `#guard` states what a sentence of `spec/next/kernel-spec.md` gives,
+named beside it, and the build fails where the model gives another answer.
+They test what `Fixtures/Calls.lean` leaves out: corners of EFF-1's canonical
+order and coverage, the call's pairs that one argument's window parts supply,
+the contract-read footprint's absence from the row, the answer of a
+function's row and requirements to whether two reference parameters are apart
+(`rowApart`) where both covers are contract reads, one is a postcondition's
+or a kept position names another value, FN-11 over a body whose block entries and exits are vertices
+of their own (each body giving its count of vertices), ERR-2 over a signed
+type, EFF-3's four conditions, and the host's production of an outcome. They
+reuse the fixture types, boundaries and scripts of `Fixtures/Calls.lean`.
+-/
+
+namespace CallTesting
+
+open Kernel Probe Probe.Calls
+
+/-! ## FN-11: a body whose blocks have entries and exits of their own
+
+FN-11 gives the graph's vertices as the statements and each block's entry and
+normal exit: "a statement's normal successor is the entry of its next sibling
+statement in its block when one exists, and otherwise that block's normal
+exit; a block's entry reaches its first statement". `{ { { f(); } } }` has
+three statements, the two block statements `B1` (0) and `B2` (1) and the call
+(2), and, numbered apart from them, the entries of the inner blocks `E1` (3)
+and `E2` (4), their normal exits `X2` (5) and `X1` (6), the body's normal exit
+(7), its entry (8) and its return sink (9). The call keeps its normal result
+edge [FN-11], so the path `8 → 0 → 3 → 1 → 4 → 2 → 5 → 6 → 7` reaches the
+body's normal exit. -/
+
+/-- The body `{ { { f(); } } }`, its block entries and exits numbered apart
+from its three statements. -/
+def nestedBlocks : BodyView FTy :=
+  { nodes := [.other, .other, .call { callee := "f", args := [] } 0],
+    statements := [0, 1, 2], entry := 8, normalExit := 7, returnSink := 9, vertices := 10,
+    succ := fun i =>
+      match i with
+      | 8 => [0] | 0 => [3] | 3 => [1] | 1 => [4] | 4 => [2] | 2 => [5] | 5 => [6] | 6 => [7]
+      | _ => [],
+    contributes := fun _ => [] }
+
+-- FN-11: the normal exit is reachable, so the function is rejected for that
+-- condition; every statement is reachable.
+#guard fn11Check nestedBlocks == some .normalExitReachable
+
+-- FN-11, the same nesting with a written return after the call: the call's
+-- normal successor is the return, whose edge goes to the return sink, and
+-- the normal exit is unreachable.
+def nestedReturn : BodyView FTy :=
+  { nodes := [.other, .other, .call { callee := "f", args := [] } 0, .ret []],
+    statements := [0, 1, 2, 3], entry := 9, normalExit := 7, returnSink := 10, vertices := 11,
+    succ := fun i =>
+      match i with
+      | 9 => [0] | 0 => [4] | 4 => [1] | 1 => [5] | 5 => [2] | 2 => [3] | 3 => [10]
+      | _ => [],
+    contributes := fun _ => [] }
+
+#guard fn11Check nestedReturn == none
+
+-- FN-11 and the construct table's `loop_stmt` row [GRAM-13]: a loop has "an
+-- edge to its normal successor exactly when some break resolves to it", so a
+-- body that is a loop with no break never reaches its normal exit; the loop
+-- header (0) reaches its body's call (1), which goes back to the header.
+def endlessLoop : BodyView FTy :=
+  { nodes := [.other, .call { callee := "f", args := [] } 0], statements := [0, 1],
+    entry := 2, normalExit := 3, returnSink := 4, vertices := 5,
+    succ := fun i => match i with | 2 => [0] | 0 => [1] | 1 => [0] | _ => [],
+    contributes := fun _ => [] }
+
+#guard fn11Check endlessLoop == none
+
+-- FN-11: a statement after a return in the same block is unreachable, and the
+-- first unreachable statement in the traversal order is the one rejected.
+def afterReturn : BodyView FTy :=
+  { nodes := [.ret [], .other, .other], statements := [0, 1, 2],
+    entry := 3, normalExit := 4, returnSink := 5, vertices := 6,
+    succ := fun i => match i with | 3 => [0] | 0 => [5] | 1 => [2] | 2 => [4] | _ => [],
+    contributes := fun _ => [] }
+
+#guard fn11Check afterReturn == some (.unreachable 1)
+
+/-! ## EFF-1: the canonical order and coverage -/
+
+-- EFF-1, "the canonical order is every read entry before every write entry,
+-- each in written argument order": the reads of `p` precede the read of `q`,
+-- so a read of `q` between two reads of `p` is out of order, at its place.
+#guard eff1Check ["p", "q"]
+    [ent .reads "p" [.field "x"], ent .reads "q" [], ent .reads "p" [.field "y"]] ==
+  some ⟨1, .notCanonical⟩
+-- The order says nothing of two entries of one parameter: either order is
+-- canonical.
+#guard eff1Check ["p"] [ent .reads "p" [.field "y"], ent .reads "p" [.field "x"]] == none
+#guard eff1Check ["p"] [ent .reads "p" [.field "x"], ent .reads "p" [.field "y"]] == none
+-- EFF-1's covering sentence: a read entry below a payload step is covered by
+-- a write of the whole parameter, followed by its suffixes.
+#guard eff1Check ["p"] [ent .reads "p" [.payload "Some" "value"], ent .writes "p" []] ==
+  some ⟨0, .covered 1⟩
+-- A write of an element is covered by the write of the whole parameter.
+#guard eff1Check ["v"] [ent .writes "v" [], ent .writes "v" [.index "i"]] == some ⟨1, .covered 0⟩
+-- A read of one element beside a write of another is no cover: neither path
+-- is the other followed by suffixes.
+#guard eff1Check ["v"] [ent .reads "v" [.index "i"], ent .writes "v" [.index "j"]] == none
+-- The rejection names the first covering entry in written order: `reads(p.x.y)`
+-- is covered by `writes(p.x)` (1) and by `writes(p)` (2).
+#guard eff1Check ["p"]
+    [ent .reads "p" [.field "x", .field "y"], ent .writes "p" [.field "x"], ent .writes "p" []] ==
+  some ⟨0, .covered 1⟩
+
+/-! ## EFF-2: the contract-read footprint is no part of the row -/
+
+/-- `helper(b)` has an empty row and requires a fact of `b^.value`. -/
+def requiresOnly : Boundary FTy Clause :=
+  bnd [refP "b"] [] (reqs := [⟨[⟨"b", [.plain (.field "value")]⟩]⟩])
+
+-- EFF-2, "The separation of a callee's contract reads at a call is [EFF-5]'s",
+-- and EFF-5, "the declared row and its exactness [EFF-2] ... use the call's
+-- accesses": a caller passing its reference parameter to `helper` exhibits
+-- nothing through it, so its empty row is exact.
+#guard eff2Check (calleesOf [("helper", requiresOnly)]) (bnd [refP "p"] [])
+    (callBody { callee := "helper", args := [par "p"] }) == none
+-- The callee's row with the argument substituted is exhibited: a callee that
+-- writes `b.value` makes its caller exhibit a write of `p.value`.
+#guard eff2Check (calleesOf [("helper", bnd [refP "b"] [ent .writes "b" [.field "value"]])])
+    (bnd [refP "p"] []) (callBody { callee := "helper", args := [par "p"] }) ==
+  some (.undeclared ⟨true, ⟨.refParam "p", [.field "value"]⟩⟩)
+
+/-! ## EFF-5: the pairs one argument's window parts supply
+
+EFF-5: two declared paths of one parameter overlap at every position when the
+first pair of steps at which they differ is "an index, range or page position
+and a window's last or filled part, ..., a window's next and free parts, or
+its last and filled parts", and such a pair is not compared; every other pair
+of one argument is compared, and with no fact at the call it is refused. -/
+
+def onWindow (row : EffRow) : Boundary FTy Clause := bnd [refP "w", valP "i"] row
+
+def windowCall : CallSite := { callee := "g", args := [.ref [loc "o"], .byValue false none [] "a"] }
+
+-- A window's next and free parts: not compared.
+#guard (eff5Check (overlapAt []) (onWindow [ent .writes "w" [.part .next], ent .writes "w" [.part .free]])
+  windowCall).isNone
+-- Its last and filled parts: not compared.
+#guard (eff5Check (overlapAt []) (onWindow [ent .reads "w" [.part .filled], ent .writes "w" [.part .last]])
+  windowCall).isNone
+-- Its next part and an element: compared, and with no fact refused; WIN-2's
+-- proof of the position apart from the next part is what would admit it.
+#guard (eff5Check (overlapAt []) (onWindow [ent .reads "w" [.index "i"], ent .writes "w" [.part .next]])
+  windowCall).isSome
+
+/-! ## EFF-5 clause 1 and STATE-6: two reference parameters of the caller
+
+STATE-6: "the referent of each reference parameter is a root of its own whose
+version is known only along the paths that the function's effect row [EFF-1]
+and its relations [REL-3] name at or below it", and "The interference
+judgment of a call's arguments [EFF-5] holds apart each pair of those paths
+of which one is written". EFF-5: a footprint read is "compared only with
+effects other arguments supply", so two contract reads are never compared,
+and "A position is kept ... standing for its value at the call". -/
+
+/-- `helper(p, q)` writes `p` and reads `q`. -/
+def writesFirst : Boundary FTy Clause := bnd [refP "p", refP "q"] [ent .reads "q" [], ent .writes "p" []]
+
+def helperProg : Prog FTy Clause := calleesOf [("helper", writesFirst)]
+
+/-- A path of a reference parameter of the caller. -/
+def refArg (n : String) (steps : List RStep := []) : CallArg := .ref [⟨.refParam n, steps⟩]
+
+/-- `caller(a, b)` with an empty row, requiring facts of `a^.x` and `b^.x`. -/
+def readsBothX : Boundary FTy Clause :=
+  bnd [refP "a", refP "b"] [] (reqs := [⟨[⟨"a", [.plain (.field "x")]⟩, ⟨"b", [.plain (.field "x")]⟩]⟩])
+
+-- Two contract reads of the caller: no caller of `caller` compared `a.x` with
+-- `b.x`, which may be one place, so `helper(p: a.x, q: b.x)`, which writes
+-- the first beside a read of the second, is refused.
+#guard (callCheck helperProg readsBothX (overlapAt []) 0
+  { callee := "helper", args := [refArg "a" [.field "x"], refArg "b" [.field "x"]] }).isSome
+
+/-- `caller(v, w, i)` writes `w` and requires a fact of `v^.items[i]`, the
+position kept since it lies in a requirement. -/
+def keptItemRead (k : PosFacts) : Boundary FTy Clause :=
+  bnd [refP "v", refP "w", valP "i"] [ent .writes "w" []]
+    (reqs := [⟨[⟨"v", [.plain (.field "items"), .position (.index "i") k]⟩]⟩])
+
+def keptPos : PosFacts := ⟨["i"], false, true, false⟩
+def boundPos : PosFacts := ⟨["k"], true, false, false⟩
+
+-- Every caller compared `w` (written) with `v.items[i]` at the value `i`
+-- had at the call, so `helper(p: w, q: v.items[i])` is admitted.
+#guard (callCheck helperProg (keptItemRead keptPos) (overlapAt []) 0
+  { callee := "helper", args := [refArg "w", refArg "v" [.field "items", .index "i"]] }).isNone
+-- No caller compared `w` with `v.items[j]`, a position not proved equal to
+-- `i`: refused.
+#guard (callCheck helperProg (keptItemRead keptPos) (overlapAt []) 0
+  { callee := "helper", args := [refArg "w", refArg "v" [.field "items", .index "j"]] }).isSome
+-- A position bound by its clause widens to the whole field [EFF-5], which
+-- every caller compared with `w`, so any element of it is apart from `w`.
+#guard (callCheck helperProg (keptItemRead boundPos) (overlapAt []) 0
+  { callee := "helper", args := [refArg "w", refArg "v" [.field "items", .index "j"]] }).isNone
+
+/-- `caller(a, b)` writes `b`, and a clause of its contract reads `a^.x`. -/
+def clauseOnAX (asRequirement : Bool) : Boundary FTy Clause :=
+  let clause : Clause := ⟨[⟨"a", [.plain (.field "x")]⟩]⟩
+  if asRequirement then bnd [refP "a", refP "b"] [ent .writes "b" []] (reqs := [clause])
+  else { bnd [refP "a", refP "b"] [ent .writes "b" []] with ensures := [clause] }
+
+-- FN-4: "A call through the formal compares only the formal's row and its
+-- contract-read footprint [EFF-5]", and an actual's requirements "are derived
+-- from the formal's alone". Every caller compared `b` (written) with a
+-- requirement's read of `a.x`, so `helper(p: b, q: a.x)` is admitted; a
+-- postcondition's read of `a.x` may be one only an actual makes, which no
+-- caller through a formal compared, so the same call is refused.
+#guard (callCheck helperProg (clauseOnAX true) (overlapAt []) 0
+  { callee := "helper", args := [refArg "b", refArg "a" [.field "x"]] }).isNone
+#guard (callCheck helperProg (clauseOnAX false) (overlapAt []) 0
+  { callee := "helper", args := [refArg "b", refArg "a" [.field "x"]] }).isSome
+
+/-- `caller(x, y)` writes `x.a` and reads `y`. -/
+def writesField : Boundary FTy Clause :=
+  bnd [refP "x", refP "y"] [ent .reads "y" [], ent .writes "x" [.field "a"]]
+
+-- `x.b` lies under no path the row names, so its version is a value of its
+-- own [STATE-6] and no caller compared it with `y`: `helper(p: x.b, q: y)` is
+-- refused, while `helper(p: x.a, q: y)` is admitted.
+#guard (callCheck helperProg writesField (overlapAt []) 0
+  { callee := "helper", args := [refArg "x" [.field "b"], refArg "y"] }).isSome
+#guard (callCheck helperProg writesField (overlapAt []) 0
+  { callee := "helper", args := [refArg "x" [.field "a"], refArg "y"] }).isNone
+
+-- CONST-2 lets a named constant be passed to a parameter its callee only
+-- reads, so a parameter the caller only reads may be that constant: a write
+-- through it beside a read of the constant is refused.
+#guard (callCheck helperProg (bnd [refP "r"] [ent .reads "r" []]) (overlapAt []) 0
+  { callee := "helper", args := [refArg "r", .ref [⟨.constant "K", []⟩]] }).isSome
+
+/-! ## ERR-2 over a signed type -/
+
+/-- A signed 8-bit type. -/
+inductive SignedTy where
+  | i8
+  deriving DecidableEq
+
+instance : TypeSys SignedTy where
+  values _ _ := True
+  intRange _ := some (-128, 127)
+  variants _ := none
+  resultParts _ := none
+
+/-- One arm for each value of `i8`. -/
+def allI8 : List (List Label) := (List.range 256).map fun (k : Nat) => [Label.int ((k : Int) - 128)]
+
+-- ERR-2, "The values of an integer type are its decoded values, max(T) -
+-- min(T) + 1 of them": a match naming each of the 256 values of `i8` is
+-- exhaustive, one missing `-128` leaves it unselected, and an else arm after
+-- all of them selects nothing.
+#guard err2Check SignedTy.i8 allI8 false == none
+#guard err2Check SignedTy.i8 (allI8.drop 1) false == some ⟨.unselectedInt (-128)⟩
+#guard err2Check SignedTy.i8 (allI8.filter (· != [Label.int 0])) false == some ⟨.unselectedInt 0⟩
+#guard err2Check SignedTy.i8 allI8 true == some ⟨.uselessElse⟩
+#guard err2Check SignedTy.i8 (allI8.drop 1) true == none
+-- An enum's else arm after every variant selects nothing; after all but one it
+-- selects that one.
+#guard err2Check FTy.color [[.variant "Red"], [.variant "Green"], [.variant "Blue"]] true ==
+  some ⟨.uselessElse⟩
+#guard err2Check FTy.color [[.variant "Red"], [.variant "Green"]] true == none
+
+/-! ## EFF-3: each of the licence's four conditions -/
+
+-- EFF-3: "when its row is empty, its boundary reaches no one-word cell
+-- [SHARE-3], it is not a waiting call [WAIT-1], and it creates no new storage
+-- identity"; each condition alone withholds the licence.
+#guard licensed (bnd [refP "p"] []) false false
+#guard !licensed (bnd [refP "p"] [ent .reads "p" []]) false false
+#guard !licensed (bnd [refP "p"] []) true false
+#guard !licensed (bnd [refP "p"] [] (waits := true)) false false
+#guard !licensed (bnd [refP "p"] []) false true
+
+/-! ## FN-10: a reference argument rooted at no reference parameter -/
+
+-- FN-10 condition 2: "every path in every reference argument's path set is
+-- rooted at a reference parameter of the current function": a named
+-- constant is none, and one path of a set rooted at the activation's own
+-- storage fails the condition though the other is a parameter's.
+#guard fn10Check walker (selfCall ⟨.constant "K", []⟩) goodTail == some (.argumentRooted 0)
+#guard fn10Check walker
+    { callee := "walk", args := [.ref [⟨.refParam "r", []⟩, loc "buf"], .byValue false none [] "m"] }
+    goodTail == some (.argumentRooted 0)
+
+/-! ## CONST-2 through a self-tail transfer -/
+
+/-- `g` passes a named constant to its own written parameter by a self-tail
+transfer. -/
+def tailConstProg (row : EffRow) : Prog FTy Clause :=
+  [ { name := "g", boundary := bnd [refP "a"] row,
+      body := some { nodes := [.tail { callee := "g", args := [.ref [⟨.constant "K", []⟩]] } goodTail],
+                     statements := [0], entry := 2, normalExit := 3, returnSink := 1, vertices := 4,
+                     succ := fun i => if i == 2 then [0] else if i == 0 then [1] else [],
+                     contributes := fun _ => [] } } ]
+
+-- CONST-2 ("no declared row may write a path rooted at one"), which
+-- `ConstArgsUnwritten` states over every call node, a self-tail transfer
+-- among them.
+#guard !constArgsUnwritten (tailConstProg [ent .writes "a" []])
+#guard constArgsUnwritten (tailConstProg [ent .reads "a" []])
+
+/-! ## HOST-2: one outcome for each outstanding call -/
+
+/-- The machine once the host has produced the outcome of the root context's
+waiting `read`. -/
+def afterProduce : Option (Machine Pt) :=
+  afterCall.bind fun m => stepAt waitsThenSteps readGives9 m (.host [])
+
+-- HOST-2, produce: "an outcome once produced does not change": the host
+-- produces the outstanding call's outcome once, and no second production
+-- follows before the context resumes.
+#guard afterProduce.isSome
+#guard (afterProduce.bind fun m => stepAt waitsThenSteps readGives9 m (.host [])).isNone
+-- A production concerns an outstanding call: before the context calls, the
+-- host produces nothing for it.
+#guard (stepAt waitsThenSteps readGives9 (Machine.start waitsThenSteps) (.host [])).isNone
+
+end CallTesting

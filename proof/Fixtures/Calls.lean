@@ -126,7 +126,7 @@ def loc (n : String) (steps : List RStep := []) : CodePath := { root := .binding
 
 /-- A body of one node that contributes `accs`. -/
 def oneNode (accs : List PathAccess) : BodyView FTy :=
-  { nodes := [.other], statements := [0], entry := 0, normalExit := 2, returnSink := 1,
+  { nodes := [.other], statements := [0], entry := 0, normalExit := 2, returnSink := 1, vertices := 3,
     succ := fun _ => [], contributes := fun i => if i == 0 then accs else [] }
 
 -- EFF-1: eff1-neg-read-subsumed-by-write, a read entry covered by a write of
@@ -293,7 +293,7 @@ def calleesOf (fs : List (String × Boundary FTy Clause)) : Prog FTy Clause :=
 
 /-- A body whose one node is a call. -/
 def callBody (site : CallSite) : BodyView FTy :=
-  { nodes := [.call site 0], statements := [0], entry := 0, normalExit := 2, returnSink := 1,
+  { nodes := [.call site 0], statements := [0], entry := 0, normalExit := 2, returnSink := 1, vertices := 3,
     succ := fun _ => [], contributes := fun _ => [] }
 
 /-- `main` calls `g(a: &K)`, `K` a named constant, `g`'s row being `row`. -/

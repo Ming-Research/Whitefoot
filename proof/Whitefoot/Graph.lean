@@ -21,15 +21,16 @@ def bodyReach (b : BodyView T) : Nat → List Nat → List Nat → List Nat
     bodyReach b fuel next.eraseDups (seen ++ next.eraseDups)
 
 -- spec FN-11 b01bfb65b97c903a
-/-- The nodes reachable from the body's entry on its structural graph. A
-round adds at least one new node or ends the search, so as many rounds as
-the graph has nodes, the body's nodes with its entry, normal exit and return
-sink where they are numbered apart, reach every reachable node. An unreachable statement is
+/-- The vertices reachable from the body's entry on its structural graph. A
+round adds at least one new vertex or ends the search, so as many rounds as
+the graph has vertices (`vertices`: the nodes, and the body's entry, normal
+exit and return sink and each block's entry and normal exit where they are
+numbered apart) reach every reachable vertex. An unreachable statement is
 rejected before any invariant of the function is judged, and only a
 reachable loop header or invariant statement is judged as one [REL-6]: part
 L7 reads this set. -/
 def reachable (b : BodyView T) : List Nat :=
-  bodyReach b (b.nodes.length + 3) [b.entry] [b.entry]
+  bodyReach b b.vertices [b.entry] [b.entry]
 
 /-- Which of FN-11's two conditions fails. -/
 inductive Fn11Fail where

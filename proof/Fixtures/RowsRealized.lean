@@ -165,7 +165,7 @@ def runSite : CallSite :=
 
 /-- `read`'s body: its return, its return sink and its normal exit. -/
 def bodyRead : BodyView FTy :=
-  { nodes := [.ret [(.owned, resT)]], statements := [0], entry := 0, normalExit := 2, returnSink := 1,
+  { nodes := [.ret [(.owned, resT)]], statements := [0], entry := 0, normalExit := 2, returnSink := 1, vertices := 3,
     succ := fun i => match i with
       | 0 => [1]
       | _ => [],
@@ -175,7 +175,7 @@ def bodyRead : BodyView FTy :=
 the normal exit. -/
 def bodyRun : BodyView FTy :=
   { nodes := [.call readSite 1, .propagate .owned resT, .ret [(.owned, resT)]], statements := [0, 2],
-    entry := 0, normalExit := 4, returnSink := 3,
+    entry := 0, normalExit := 4, returnSink := 3, vertices := 5,
     succ := fun i => match i with
       | 0 => [1]
       | 1 => [2, 3]
@@ -188,7 +188,7 @@ arm's return, the inner match, its arm's return, the return sink and the normal 
 def bodyMain : BodyView FTy :=
   { nodes := [.other, .call runSite 1, .matchOn resT [[.variant "Ok"], [.variant "Err"]] false,
       .ret [(.owned, .u8)], .matchOn .u8 [] true, .ret [(.owned, .u8)]],
-    statements := [0, 1, 3, 4, 5], entry := 0, normalExit := 7, returnSink := 6,
+    statements := [0, 1, 3, 4, 5], entry := 0, normalExit := 7, returnSink := 6, vertices := 8,
     succ := fun i => match i with
       | 0 => [1]
       | 1 => [2]

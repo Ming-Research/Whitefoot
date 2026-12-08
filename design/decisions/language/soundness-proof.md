@@ -19,7 +19,7 @@ The model of `spec/next/` models the host call layer once; appendix B's host dec
 - rejected: an agent proposed the host declarations hand-copied into Lean as instance data; the owner rejected it, because the copy duplicates the appendix's interface text, drift shows only through line hashes, and the grammar part reads the same text.
 
 ### decision reference-parameters-apart-by-the-enclosing-row
-The Lean model's chapter 9 judgments take paths under two reference parameters as apart where the enclosing row or contract covers both, one by a write; the trusted base keeps the entry's apart.
+The Lean model's chapter 9 judgments take paths under two reference parameters as apart where the enclosing row or requirements cover both, one by a write; the trusted base keeps the entry's apart.
 - rejected: an agent proposed keeping part L4's judgment, which overlaps any two reference parameters, until the draft states the rule; the owner rejected it, because the model would refuse every call passing two reference parameters to a helper that writes both, against the verdict table.
 
 ### decision syntax-attribution-is-outside-the-lean-model

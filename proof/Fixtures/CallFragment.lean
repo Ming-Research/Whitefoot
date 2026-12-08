@@ -155,6 +155,7 @@ def bodyOf (p : Whitefoot.Program) (f : Whitefoot.FnDecl) : BodyView Whitefoot.T
        | .error _ => .ret [(.owned, declared)])
     | _ => .other
   { nodes, statements := List.range n, entry := n + 2, normalExit := n, returnSink := n + 1,
+    vertices := n + 3,
     contributes := fun _ => [],
     succ := fun i =>
       if i == n + 2 then (idOf (enterBlock f.body [])).toList

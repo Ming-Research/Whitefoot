@@ -93,11 +93,12 @@ def srcFn (n : String) (b : BodyView FTy) : Fn FTy Clause :=
   { name := n, boundary := bnd [] [] (results := [.u8]), body := some b }
 
 /-- A body of the given nodes, its return sink and normal exit numbered after
-them, each node's edge going to the next; the probes read no contribution of
-it. -/
+them, each node's edge going to the next, the last node's to the return sink;
+the probes read no contribution of it. -/
 def bodyOf (nodes : List (NodeView FTy)) : BodyView FTy :=
   { nodes, statements := List.range nodes.length, entry := 0, normalExit := nodes.length + 1,
-    returnSink := nodes.length, succ := fun k => [k + 1], contributes := fun _ => [] }
+    returnSink := nodes.length, vertices := nodes.length + 2,
+    succ := fun k => if k < nodes.length then [k + 1] else [], contributes := fun _ => [] }
 
 /-- A call of `callee` with no argument and one result. -/
 def callOf (callee : String) : NodeView FTy := .call { callee, args := [] } 1

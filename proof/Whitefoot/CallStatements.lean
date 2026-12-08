@@ -107,7 +107,7 @@ row effects, and a footprint read of one argument against a row effect of
 another (`comparedPairs`). The callee's parameters select the places the
 arguments named there (`RefArgsRealized`), so two of the callee's paths
 covered at different parameters, one by a `writes` entry and the other by an
-entry or a footprint read (`selfFootprint`), lie inside a pair the caller
+entry or a read of its requirements (`selfFootprint`), lie inside a pair the caller
 proved disjoint: by `ResolvedOverlapSound` for the state's answers, by this
 statement at the caller for the caller's own row. A kept position of a
 footprint read is `.same` at the node only where the state proves it equal
