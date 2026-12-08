@@ -223,7 +223,17 @@ compiler/build                  130        130        100        130         130
 # each was set once by the rule above from the runs of item 489's temporary
 # workflow, whose logs name no CPU model, so every Linux class has that value:
 # of its four runs, theorems took 0.7 s at the slowest, and runs 15.7 s at the
-# slowest and 10.5 s at the median. The syntax row, the draft model's judgment
+# slowest and 10.5 s at the median. The runs row is the owner's raise of
+# 2026-12-07 to 45 s (item 496): with part L8's state monitor on the old
+# fragment the stage took 35.0 s on the hosted runner of one check before a
+# merge and 24.9 s on another, where the same cases took 17.8 s without the
+# monitor; the rule above over those two runs gives 45 s. With the monitor
+# on part L2's construct-table rows the stage took 24.1 s on a runner of the
+# fast workflow (run 47990387193), and in one process the cases took 23.6 s
+# with the monitor and 16.8 s without it (run 47990391070), so the port does
+# not make the stage markedly faster and the row keeps 45 s, provisional
+# until 20 runs are recorded (research/investigations/spec-redesign/LEAN-L8.md,
+# "Time"). The syntax row, the draft model's judgment
 # of the overlaid cases by the lexical and grammar rules, is new: it was set
 # once by the rule above from the runs of item 490's temporary workflow that
 # judged every case, whose logs name no CPU model; they took 2.9 s at the
@@ -233,7 +243,7 @@ proof-build                     115        115        115        115         115
 proof-build-cached              75         45         35         75          75          -      -
 proof-theorems                  10         10         10         10          10          -      -
 proof-conformance               10         10         10         10          10          -      -
-proof-runs                      25         25         25         25          25          -      -
+proof-runs                      45         45         45         45          45          -      -
 proof-syntax                    10         10         10         10          10          -      -
 
 # sanitizers.yml: the corpus target under one sanitizer, building its test

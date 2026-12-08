@@ -5,7 +5,7 @@ import Whitefoot.Contract
 
 Chapter 11's certificates (PRF-1, PRF-2) read the state at a point, the
 derivation's basis and outcome, and the invariants a type declares. The
-state is part L8's, which is not modeled yet; the derivation is part L9's,
+state is part L8's, which gives none of these fields yet; the derivation is part L9's,
 which runs on a problem that only L8's map forms from a state and an
 obligation; and a type's declarations are part L3's, whose declarations no
 relation setting is built from yet. So `CertSetting` collects what part L10
