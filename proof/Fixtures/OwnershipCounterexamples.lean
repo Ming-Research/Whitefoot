@@ -1458,4 +1458,45 @@ def movedIn (L : Lowered) : List String := capturesMoved L 400 (Machine.start L)
   ["function 0 node 3: symbol 200"]
 #eval expectEq "the symbols heldIndex's references valid at node 2 name" (heldSymsAt heldIndex (0, 2)) [1]
 
+/-! ## Other events that write a reference variable's binding with a value
+
+`RowEventsAgree`, as `valueIntoRefVar`. An initialization names the binding it
+writes, and an exchange writes both its places; no clause asks that such a
+binding is no reference variable. `initIntoRefVar` initializes `r` after
+`r = &x`: the step writes a value into `r`'s binding and the analysis keeps
+`r` valid. `swapRefVars` exchanges `r` and `s`, written with no referent
+step, after `r = &x` and `s = &y`: each binding then holds the other's
+reference, written unchanged from what the step read, while the analysis
+keeps `r` at `x` and `s` at `y`. Every step of each realizes its node. -/
+
+/-- `r = &x`, then `r` initialized with `2`. -/
+def initIntoRefVar : Lowered :=
+  { prog := [{
+      locals := [("x", "u64", .own), ("r", "u64", .ref)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (u 1)))] [1],
+        nd [.formRef "r" (B "x")] [2],
+        nd [.init "r" (.leaf (lit (u 2)))] [3],
+        nd [.scopeExit [["x", "r"]]] [4],
+        nd [retStatus 0] []] }] }
+
+/-- `r = &x`, `s = &y`, then `r` and `s` exchanged as places. -/
+def swapRefVars : Lowered :=
+  { prog := [{
+      locals := [("x", "u64", .own), ("y", "u64", .own), ("r", "u64", .ref), ("s", "u64", .ref)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (u 1))), .init "y" (.leaf (lit (u 2)))] [1],
+        nd [.formRef "r" (B "x")] [2],
+        nd [.formRef "s" (B "y")] [3],
+        nd [.swap (B "r") (B "s")] [4],
+        nd [.scopeExit [["x", "y", "r", "s"]]] [5],
+        nd [retStatus 0] []] }] }
+
+#eval expectEq "initIntoRefVar's premises, unrealized steps and frames that do not agree"
+  (premisesHold initIntoRefVar, (checkRun initIntoRefVar).of "realizes", (checkRun initIntoRefVar).of "FrameAgrees")
+  (true, [], ["function 0 node 3"])
+#eval expectEq "swapRefVars' premises, unrealized steps and frames that do not agree"
+  (premisesHold swapRefVars, (checkRun swapRefVars).of "realizes", (checkRun swapRefVars).of "FrameAgrees")
+  (true, [], ["function 0 node 4"])
+
 end OwnCounter
