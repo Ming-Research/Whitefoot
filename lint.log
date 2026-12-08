@@ -1,0 +1,35 @@
+== START tmp/lint (limit 1800s): cargo clippy --all-targets --locked --offline -- -D warnings ==
+    Checking typenum v1.20.1
+    Checking cfg-if v1.0.4
+    Checking cpufeatures v0.3.0
+   Compiling whitefoot v0.1.0 (/home/runner/work/Whitefoot/Whitefoot/compiler)
+    Checking hybrid-array v0.4.14
+    Checking block-buffer v0.12.1
+    Checking crypto-common v0.2.2
+    Checking digest v0.11.3
+    Checking sha2 v0.11.0
+error: this lint expectation is unfulfilled
+   --> src/semantic/kernel/relation/form.rs:199:30
+    |
+199 | #[cfg_attr(not(test), expect(dead_code, reason = "the checker records a named step's values as written and reads only the first one...
+    |                              ^^^^^^^^^
+    |
+    = note: the checker records a named step's values as written and reads only the first one's type; certificates are judged beside the active checker, and only the compiler's tests read their verdicts
+    = note: `-D unfulfilled-lint-expectations` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(unfulfilled_lint_expectations)]`
+
+error: this lint expectation is unfulfilled
+   --> src/semantic/kernel/relation.rs:262:30
+    |
+262 | #[cfg_attr(not(test), expect(dead_code, reason = "the checker records a step's comparison as written; certificates are judged besid...
+    |                              ^^^^^^^^^
+    |
+    = note: the checker records a step's comparison as written; certificates are judged beside the active checker, and only the compiler's tests read their verdicts
+
+error: could not compile `whitefoot` (lib) due to 2 previous errors
+warning: build failed, waiting for other jobs to finish...
+== RUNNING tmp/lint: 30 s, child 2802, group 2802 ==
+real 42.05
+user 54.04
+sys 3.17
+== END tmp/lint: 42.05 s, exit 101 ==
