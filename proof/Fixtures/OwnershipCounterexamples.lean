@@ -1516,16 +1516,19 @@ reference's type names (`typeAtPath`). It holds at every machine of every
 accepted run. -/
 
 /-- Whether place `q` is a part of type `want` of the binding it is rooted at:
-a binding of a frame of the stack, declared own-mode there, whose value's part
-at `q`'s path has type `want`. -/
+a binding of a frame of the stack, declared own-mode there, of type `want`
+where `q` is the binding itself, and otherwise holding a value whose part at
+`q`'s path has type `want` (`typeUnder`). The binding itself is read for no
+value: an atomic update through a reference parameter leaves it holding none
+while its callee runs. -/
 def typedAt (L : Lowered) (m : Machine Pt) (frames : List (Frame Pt)) (want : T) (q : Place) : Bool :=
   match q.root with
   | .binding a x =>
     (match frames.find? (·.act == a) with
      | some h =>
-       (match ((L.prog[h.point.1]?).bind fun (b : Body T) => b.decl? x), m.store.get? ⟨q.root, []⟩ with
-        | some (t, BindMode.own), some (.owned v) => typeAtPath cells t v q.path == some want
-        | _, _ => false)
+       (match ((L.prog[h.point.1]?).bind fun (b : Body T) => b.decl? x) with
+        | some (t, BindMode.own) => typeUnder cells m.store t ⟨q.root, []⟩ q == some want
+        | _ => false)
      | none => false)
   | _ => false
 
@@ -1582,6 +1585,47 @@ at. -/
     let broken : Machine Pt :=
       { m with store := m.store.setRoot (.binding f.act (entryName "q")) (some (.ref target)) }
     (typedChecks delegatePair.low m).isEmpty && !(typedChecks delegatePair.low broken).isEmpty
+  | none => false)
+
+/-! ### An atomic update of a whole binding through a reference parameter
+
+`bump(&o)`, whose body is `set r^ = keep(move r^)` [OP-12]. While `keep`
+runs, `main`'s `o` holds no value and `bump`'s entry target is `o` itself.
+The run is clean, and the clauses above hold at each of its machines: the
+place a reference selects is read for a value only below its root. -/
+
+/-- `main` calls `bump(&o)`; `bump` updates `r^` through `keep`, which
+returns what it was passed. -/
+def updateWhole : Lowered :=
+  { prog := [{
+      locals := [("o", "Inner", .own)],
+      nodes := [
+        nd [.init "o" (.leaf (lit (strct [u 1])))] [1],
+        nd [.call 1 [.ref (B "o")] [B "o"] none false] [2],
+        nd [.scopeExit [["o"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("r", "Inner", .ref)], row := [rowWrites "r"],
+      nodes := [
+        nd [.update (via "r") 2 [] []] [1],
+        nd [retUnit] []] },
+    { params := [("old", "Inner", .own)], result := some "Inner",
+      nodes := [nd [.ret (some (.leaf (mv (B "old")))) none] []] }] }
+
+#guard premisesHold updateWhole
+#guard realizedThroughout (checkRun updateWhole)
+#eval expectEq "updateWhole's frames that do not agree" ((checkRun updateWhole).of "FrameAgrees") []
+#eval expectEq "updateWhole's machines a clause on the references frames hold refuses"
+  (findingsRun (fun L m => waitingChecks L m ++ typedChecks L m) updateWhole 400 (Machine.start updateWhole) []) []
+#guard (match stepAt updateWhole (2, 0) with
+  | some (m, _, _) =>
+    match m.strands.head? with
+    | some st =>
+      (match st.frames with
+       | _ :: bump :: _ =>
+         heldTargets m.store (.binding bump.act (entryName "r")) == [Place.binding ([], 0) "o"] &&
+           (m.store.get? (Place.binding ([], 0) "o")).isNone
+       | _ => false)
+    | none => false
   | none => false)
 
 end OwnCounter
