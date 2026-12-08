@@ -295,7 +295,7 @@ def nominalBesidePrelude : Probe :=
 -- tests/conformance/cases/type7-neg-implicit-read.wf
 def implicitRead : Probe :=
   let f := caseFile "type7-neg-implicit-read"
-  accepts "type7-neg-implicit-read" (caseAliases ⟨f, 0, 44⟩
+  rejects "type7-neg-implicit-read" "TYPE-7" (caseAliases ⟨f, 0, 44⟩
       ⟨f, 45, 91⟩ ++
     [.decl (fnView "takes"
       { params := [{ name := "value", ty := tyP "i32" }],
@@ -305,14 +305,14 @@ def implicitRead : Probe :=
      .decl (mainView
       [stmt (.letE "a" (.atom (lit "1" "i32" ⟨f, 476, 481⟩))) ⟨f, 468, 482⟩,
        stmt (.letE "p" (.atom (.borrow (place "a" ⟨f, 493, 495⟩)))) ⟨f, 485, 496⟩,
+       stmt (.call (callW (here "takes") ⟨f, 499, 514⟩ [("value", rd "p" ⟨f, 505, 513⟩)])) ⟨f, 499, 515⟩,
        exitWith "0" ⟨f, 518, 549⟩] ⟨f, 164, 200⟩)])
 
 -- tests/conformance/cases/type7-neg-range-referent-value.wf
 def runReferentValue : Probe :=
   let f := caseFile "type7-neg-range-referent-value"
-  rejects "type7-neg-range-referent-value" "TYPE-6"
-    [.decl { kind := .enum, name := "A", variants := ["Dup", "Dup"], site := ⟨f, 180, 186⟩ },
-     .decl (fnView "probe"
+  rejects "type7-neg-range-referent-value" "TYPE-7"
+    [.decl (fnView "probe"
       { params := [{ name := "r", kind := "&", ty := [.run, .prim "u64"] }],
         results := [{ name := "result", ty := tyP "unit" }], row := [.lit "reads", .binder "r"] }
       [stmt (.letE "x" (.atom (rd "r" ⟨f, 57, 60⟩ [.referent]))) ⟨f, 49, 60⟩,
