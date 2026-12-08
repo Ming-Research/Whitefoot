@@ -1809,4 +1809,121 @@ def stGood' : Cx := stGood.applyAll [.lit "i" (u 0) u64]
 
 end UnscopedBinder
 
+/-! ## JoinBoundsHold: a state form from a fact under a condition
+
+The join takes a state form from every fact of the state at its fork,
+whatever the fact's condition. The fork holds `x < y` under the first input
+of an earlier join `K`, and with no condition `x >= 2` and `y <= 9`. The
+first input of the join `J` sets `x` to a value at most 2 and `y` to a value
+at least 9, so `J` records that the joined `x` is at most the old and the
+joined `y` at least the old: the state form of `x < y` has the margin 0, and
+`J` records it over the joined values with no condition, and carries it. At
+an arrival that took `K`'s other input, with `x` at 5 and `y` at 3, and `J`'s
+second input, every value the bound names has a content and the bound is
+false. The new checker's join takes no form from a fact under a join's
+condition (`stated` of `derive/join.rs` gives none for `Fact::Guarded`). -/
+
+namespace ConditionalFact
+
+open UntakenValue (cxI CxI)
+
+def sigC : EntrySig cxI :=
+  { fn := "f", params := ([("x", u64, false), ("y", u64, false)] : List (String × T × Bool)),
+    contract := { params := ["x", "y"], result := "result", requires := [], ensures := [] }, ctx := {} }
+
+def fork : CxI :=
+  ((((stateAtEntry cxI sigC).applyAll [.read "vx" "x" [], .read "vy" "y" []]).addFact
+    "xLow" [] (.rel (.cmp .ge (n "vx") (lit 2))) .branch).addFact
+    "yHigh" [] (.rel (.cmp .le (n "vy") (lit 9))) .branch).addFact
+    "ordered" [{ join := "K", input := 0 }] (.rel (.cmp .lt (n "vx") (n "vy"))) .branch
+def moved : CxI :=
+  ((fork.applyAll [.own "a" u64, .write "x" [] (.value "a") "x1", .own "b" u64,
+    .write "y" [] (.value "b") "y1"]).addFact
+    "aLow" [] (.rel (.cmp .le (n "a") (lit 2))) .branch).addFact
+    "bHigh" [] (.rel (.cmp .ge (n "b") (lit 9))) .branch
+def joined : CxI := join cxI "J" fork [moved, fork]
+
+/-- An arrival that took the second input of both joins, `x` at 5 and `y` at 3. -/
+def a : ArrivalAt cxI :=
+  { store := storeOf [("x", o 5), ("y", o 3)], entry := storeOf [("x", o 5), ("y", o 3)],
+    history := ([] : List Root), place := fun r => some (pl r),
+    took := fun j => if j == "K" || j == "J" then some 1 else none }
+def v : SValuation :=
+  { base := fun x => [("entry x", u 5), ("entry y", u 3)].lookup x, own := fun _ => none, took := a.took,
+    place := a.place }
+
+def probsC (st : CxI) : List String := (checkCovers cxI st a v (fun _ => "")).problems
+
+/-- Whether a list of names holds both joined values. -/
+def both (xs : List String) : Bool := xs.contains "J x value" && xs.contains "J y value"
+
+#guard (probsC fork).isEmpty
+#guard joinFormed "J" fork [moved, fork] && fork.WellFormed && moved.WellFormed
+#guard !basisContradictory cxI fork
+#guard ["J x value", "J y value"].all fun x => (contentIn (evalAll cxI v joined) x).isSome
+#guard joined.facts.any fun f => f.source == .join && f.cond.isEmpty && both f.stated.names
+#guard joined.carried.any fun c => both c.rel.names
+#guard !(probsC joined).isEmpty
+#guard (probsC joined).all (·.startsWith "the fact J bound")
+
+end ConditionalFact
+
+/-! ## JoinKeepsCovered: an arm form over a value of a branch not taken
+
+`n` is, as in `UntakenValue`, the read of a payload that only the first input
+of the join `K` makes. No fact of the fork with no condition names it, and no
+root is written between the fork and the join `J`, so `J` has no state form.
+The first input of `J` branches on `x < n`: the comparison is an arm form
+over values the fork has. With `n`'s type range each input has the supremum
+3 of `x - n`, so `J` records `x - n <= 3` with no condition, and at an
+arrival that took `K`'s other input `n` has no content. -/
+
+namespace ArmOverUntaken
+
+open UntakenValue (cxI CxI sigI a v probsI)
+
+def base : CxI := (stateAtEntry cxI sigI).applyAll [.read "vx" "x" []]
+def onBranch : CxI :=
+  base.applyAll [.read "n" "s" [.payload "Branch" "t"], .row "lt" "<" ["vx", "n"] T.bool, .branch "lt" true "below"]
+def fork : CxI := (join cxI "K" base [onBranch, base]).addFact "small" [] (.rel (.cmp .le (n "vx") (lit 3))) .branch
+def compared : CxI := fork.applyAll [.row "lt2" "<" ["vx", "n"] T.bool, .branch "lt2" true "again"]
+def joined : CxI := join cxI "J" fork [compared, fork]
+
+#guard (probsI fork).isEmpty
+#guard joinFormed "J" fork [compared, fork] && fork.WellFormed && compared.WellFormed
+#guard fork.actsFormed [.row "lt2" "<" ["vx", "n"] T.bool, .branch "lt2" true "again"]
+#guard !(fork.facts.any fun f => f.cond.isEmpty && f.stated.names.contains "n")
+#guard compared.facts.any fun f => f.id == "again" && f.cond.isEmpty
+#guard (contentIn (evalAll cxI v joined) "n").isNone
+#guard joined.facts.any fun f => f.source == .join && f.cond.isEmpty && f.stated.names.contains "n"
+#guard (probsI joined).any (·.startsWith "the fact J bound")
+
+end ArmOverUntaken
+
+/-! ## ValuesForCovered: a name whose root holds no value
+
+`valuesFor` reads each name whole from its root's version and gives the read
+its type's facts with no condition. `s` was consumed, so its root holds no
+value and its version has no content: the state covers the arrival, and
+after `valuesFor` reads `s` the read's type fact has no truth value. -/
+
+namespace UnheldRoot
+
+def st : Cx := (stateAtEntry cx (sigOf [("s", T.insn, false)])).applyAll [.write "s" [] .consumed "s1"]
+
+/-- An arrival whose store holds nothing at `s`, which held a `Jump` at the
+activation's entry. -/
+def a : ArrivalAt cx :=
+  { store := storeOf [], entry := storeOf [("s", .owned (jump 4))], history := ([] : List Root),
+    place := fun r => some (pl r), took := fun _ => none }
+def v : SValuation := val a [("entry s", jump 4)]
+
+#guard st.WellFormed
+#guard covers st a v
+#guard (st.valuesFor ["s"]).1.has "v s1"
+#guard !(covers (st.valuesFor ["s"]).1 a v)
+#guard (probs (st.valuesFor ["s"]).1 a v).all (·.startsWith "the fact v s1:type")
+
+end UnheldRoot
+
 end StateCounter
