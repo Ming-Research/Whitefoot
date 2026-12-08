@@ -31,14 +31,17 @@ The route, in the sections below:
   instance is pending or asserted. Settling ends where a round changes
   nothing (`Settled`): each near choice has every case consistent and not
   one case, and no pending premise is entailed.
-- Reflection (`Ref`): a branch of another strategy whose literals are among
-  those of a settled branch `L` that is not closed, and of literals `L`'s
-  solutions already decide, stays so as it settles, and is not closed. At
-  the root this makes both strategies settle to one set of literals and one
-  set of undecided joins.
-- The walk: an open leaf `L` of one strategy's tree gives an open leaf of the
-  other's, taking at each split the case `L` took or the case `L`'s solutions
-  select, so neither strategy closes every branch unless the other does.
+- Reflection (`reflect_settle`): a branch of another strategy whose literals
+  are among those of a settled branch `L` that is not closed (`Base`), and of
+  literals `L`'s solutions already decide (`Fixed`), stays so as it settles,
+  and is not closed. At the root this makes both strategies settle to one set
+  of literals and one set of undecided joins (`undecided_same`).
+- The walk (`walk`): an open leaf `L` of one strategy's tree (`open_leaf`,
+  `Leaf`) gives an open leaf of the other's, taking at each split the case `L`
+  took or a case `L`'s solutions decide (`pick`), so neither strategy closes
+  every branch unless the other does (`allClosed_imp`). A pair of reads open
+  at a branch is open at the root (`pair_open_root`), so its cases name only
+  near values, and the disequalities of `L`'s literals are items (`NO`).
 -/
 
 namespace Kernel.Der.Order
