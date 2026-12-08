@@ -766,10 +766,6 @@ theorem ofOwned_eq {v v' : Owned} (h : Val.ofOwned v = Val.ofOwned v') :
 theorem held_value (x x' : Root) (hd : Held) : (Cursor.held x hd).value? = (Cursor.held x' hd).value? := by
   cases hd <;> rfl
 
-theorem held_part (x x' : Root) (hd : Held) (i : Nat) :
-    (Cursor.held x hd).part i = (Cursor.held x' hd).part i := by
-  cases hd <;> rfl
-
 theorem noThrough_of_value {c : Cursor} {w : Owned} (h : c.value? = some w) :
     ∀ s hd, c ≠ .through s hd := by
   intro s hd hc
