@@ -203,4 +203,101 @@ def le2At (vals : List Term) : Bool :=
 def scHeaderRel : Scope cs := { ctx, headers := [.rel "hrel" (.cmp .lt (v "i") (v "n"))] }
 #guard namedFails (lookupNamed toyC scHeaderRel "hrel" [v "i"]) [] none
 
+/-! ## What `NamedInstanceSound` needs of a range fact
+
+Four clauses whose instance at written values could fail where the clause
+holds (`research/investigations/spec-redesign/LEAN-L10.md`,
+"NamedInstanceSound"). Each is either rejected by formation at the places
+PRF-2's lexical lookup reads, a range requirement or a loop header's range
+invariant [REL-5], or is no longer a counterexample once each range's ends
+substitute only the bound variables before it [REL-3]. -/
+
+/-- Whether a range clause forms at a place of the toy's point. -/
+def formedAt (k : PlaceKind) (c : RangeClause) : Bool := (rangeFailure cs ctx k [] c).isNone
+
+/-- An instance of a lexical range fact at written values, decided. -/
+def instanceHolds (f : RelFrame cs) (c : RangeClause) (vals : List Term) : Bool :=
+  decideStated cs f (rangeInstance c [] vals)
+
+-- A range end reads a root that its own bound variable's name hides in the
+-- clause [REL-3]: `x in x..10` ranges from the root `x`, 5. At the written
+-- value 0, outside that range, the instance asserts nothing: the end is not
+-- the written value. TYPE-6 rejects the program, whose bound variable
+-- shadows a parameter; the model forms the clause.
+def ownNameFact : RangeClause :=
+  { name := "own", binders := [{ var := "x", lo := v "x", hi := l64 10 }], guards := [],
+    concl := [.cmp .lt (.index (v "values") (v "x")) (l64 20)] }
+
+def ownFrame : RelFrame cs :=
+  { entry := { roots := [] }, now := { roots := [] }, history := ([] : List Root),
+    roots := [entryOf "x" u64 (.owned (.int 64 false 5)),
+              entryOf "values" (T.arr u64) (.owned (RelProbe.arrV [50, 50, 50, 50, 50, 3, 3, 3, 3, 3]))] }
+
+#guard formedAt .requirement ownNameFact
+#guard decideRange cs ownFrame ownNameFact
+#guard instanceHolds ownFrame ownNameFact [l64 0]
+
+-- The same through a later bound variable's name: `x in 0..y, y in 0..10`,
+-- where `y` in the first range is the root `y`, 2. At `x = 2, y = 5` the
+-- first range is `0..2`, which 2 is outside.
+def laterNameFact : RangeClause :=
+  { name := "later", binders := [{ var := "x", lo := l64 0, hi := v "y" }, { var := "y", lo := l64 0, hi := l64 10 }],
+    guards := [], concl := [.cmp .lt (.index (v "values") (v "x")) (l64 20)] }
+
+def laterFrame : RelFrame cs :=
+  { entry := { roots := [] }, now := { roots := [] }, history := ([] : List Root),
+    roots := [entryOf "y" u64 (.owned (.int 64 false 2)),
+              entryOf "values" (T.arr u64) (.owned (RelProbe.arrV [3, 10, 30]))] }
+
+#guard formedAt .requirement laterNameFact
+#guard decideRange cs laterFrame laterNameFact
+#guard instanceHolds laterFrame laterNameFact [l64 2, l64 5]
+
+-- A read with a step from a bound variable, and a variant atom of one: the
+-- clause has no value there, while a written value may. The toy's integer
+-- types have no parts [TYPE-12], so formation rejects both at a lexical place.
+def stepFact (concl : Rel) : RangeClause :=
+  { name := "step", binders := [{ var := "x", lo := l64 0, hi := l64 3 }], guards := [], concl := [concl] }
+
+#guard !formedAt .requirement (stepFact (.cmp .le (.field (v "x") "lo") (l64 1)))
+#guard !formedAt .headerInvariant (stepFact (.cmp .le (len (v "x")) (l64 1)))
+#guard !formedAt .requirement (stepFact (.cmp .le (.index (v "x") (l64 0)) (l64 1)))
+#guard !formedAt .requirement (stepFact (.isV (v "x") false "Jump"))
+
+-- The entry former of a bound variable, which shadows a written reference
+-- parameter: no read in the clause. A postcondition forms it; the places the
+-- lexical lookup reads do not [REL-5 condition 2].
+def ctxWritten : PlaceCtx cs := { params := [("x", T.ref (T.arr u64))], written := ["x"] }
+
+def entryFact : RangeClause := stepFact (.cmp .le (.entry (v "x")) (l64 5))
+
+#guard (rangeFailure cs ctxWritten .postcondition [] entryFact).isNone
+#guard (rangeFailure cs ctxWritten .requirement [] entryFact).isSome
+#guard (rangeFailure cs ctxWritten .headerInvariant [] entryFact).isSome
+
+-- A row over a bound variable: `x +defined 1` takes the bound variable's type
+-- in the clause and the written value's in the instance, so the clause holds
+-- over `0..256` while its instance at a `u8` of 255 does not. A bound variable
+-- is no operand of a row, nor is an affine expression over one [REL-3], so
+-- REL-5's condition 1 rejects the domain atom and a conversion.
+def wrapFact : RangeClause := stepFact (.defined "+defined" (v "x") (.lit 64 true 1))
+
+def wrapFrame : RelFrame cs :=
+  { entry := { roots := [] }, now := { roots := [] }, history := ([] : List Root),
+    roots := [entryOf "b" u8T (.owned (.int 8 false 255))] }
+
+#guard decideRange cs wrapFrame { wrapFact with binders := [{ var := "x", lo := l64 0, hi := l64 256 }] }
+#guard !instanceHolds wrapFrame { wrapFact with binders := [{ var := "x", lo := l64 0, hi := l64 256 }] } [v "b"]
+#guard !formedAt .requirement wrapFact
+#guard (rangeFailure cs ctx .requirement [] wrapFact).any (·.condition == 1)
+#guard !formedAt .requirement (stepFact (.cmp .le (.row "widen" ["u64"] (.cons (v "x") .nil)) (l64 100)))
+#guard !formedAt .headerInvariant
+  (stepFact (.cmp .le (.row "widen" ["u64"] (.cons (.add (v "x") (l64 1)) .nil)) (l64 100)))
+-- A bound variable stays a value where REL-2 reads its mathematical value:
+-- a side of a comparison, a term of an affine expression, a subscript.
+#guard formedAt .requirement boundedFact
+#guard formedAt .requirement (stepFact (.cmp .le (.index (v "values") (.add (v "x") (l64 1))) (l64 10)))
+#guard formedAt .headerInvariant (stepFact (.cmp .lt (.add (.mul (l64 2) (v "x")) (l64 1)) (v "n")))
+#guard formedAt .requirement (stepFact (.defined "+defined" (.index (v "values") (v "x")) (l64 1)))
+
 end CertTesting
