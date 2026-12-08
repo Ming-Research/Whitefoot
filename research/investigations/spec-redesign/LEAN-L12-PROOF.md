@@ -2,7 +2,7 @@
 
 Item 514 (P12) proves the statements part L12 wrote in
 `proof/Whitefoot/Concurrency.lean` (`LEAN-L12.md` describes the part). This
-note records what a reading of the model and ten machine-checked instances
+note records what a reading of the model and twelve machine-checked instances
 showed before any proof was written: which statements are false as written
 and why, the corrected premises proposed, the route of each proof, and how
 the work divides. It is a research record on the day it names (2026-12-07);
@@ -22,7 +22,9 @@ changed the machine (a creation carries the walk of its release,
 `Control.scopeExit` replaces `Control.release`, a range reference is a value
 of its own, and the trace records reference bindings and scope ends); the
 instances were brought to that machine and all ten hold of it as before
-(`proof` check of 460e887d1, run 47978249874).
+(`proof` check of 460e887d1, run 47978249874). The last two rows,
+`memberEnds` and `lateRelease`, were added after that and checked by the
+`proof` check of d787d6c6f (run 47988113190).
 
 | Instance | Statement | What is at fault | Correction proposed |
 | --- | --- | --- | --- |
@@ -36,11 +38,13 @@ instances were brought to that machine and all ten hold of it as before
 | the rows of the fixtures | `CellsLawful` and every statement that takes it | `AccRow.Lawful` asks the laws over every value of `Owned`; a row of the operation table has them at one type [OP-17], so no fixture row is lawful and the premise is not the rule's | `AccRow.Lawful` over a carrier, the values of the cell's type, closed under the row |
 | `readOnlyRelease` | `ReadOnlyNeverWrites` | A row may copy a handle with no share, so releasing both copies ends the object's life inside the statement, and the release that end of life owes consumes the state | A premise that the object lives after the step; with part L4's count of handles the object lives while a statement holds it |
 | `twoStuckSites` | `NonCompletingIteration` | `late` admits only later members of the one site the statement names; a second site with a member that does not complete has late host effects too | `late` admits `AfterIncomplete`, as `HostEffectsFollowSharedState` does |
+| `memberEnds` | `NonCompletingIteration` | `Control.waits` does not list the step that ends the execution, so `SitesFaithful` lets a permitted member take it; after a member that does not complete it ends an execution that in order never ends | `Control.waits` lists `Control.endExecution`, the end being a waiting host call [HOST-2]; item 494's branch makes the same edit |
+| `lateRelease` | `NonCompletingIteration` as this table proposes to correct it at `laterMemberState` | A later member that received an object's one handle ends it, and the object's state is released, though no strand holds the object and no late member created it | The states compared are those of objects no strand holds, that no late origin created and none of whose handles a late origin ended |
 
 No instance is a fault of chapter 12's text: each is a premise the model's
 statement left out, or, for `markRelease`, a place where the machine holds
 more than WAIT-2 line 4 says (the copy "records whether the member marked the
-cell").
+cell"), or, for `memberEnds`, a waiting step the model's list left out.
 
 ## 2. Faults read from the definitions, with no instance yet
 
@@ -146,6 +150,12 @@ accesses and control with its node's, not the values it writes (inferred).
 Block A states the count on the store as the premise and, where no statement
 on main gives it, reports the missing statement for part L4's items.
 
+**Separation at a certified loop.** Part L10 merged after this note was
+first written (PR693): `SeparationSound` now takes the views and admits the
+relations of a certificate's steps only at the site of the loop that carries
+the certificate, and `CertificateGivesDisjointness` reads it so. The
+corrected statements take it in that form.
+
 **Orders and histories.** `MemberReordering` and `HostOrderAdmits` exchange
 adjacent entries `a`, `b` when one executes for a member of a taken site and
 the other's origin is neither under that member nor a prefix of the member's
@@ -229,7 +239,7 @@ function) and `Determinism.lean`; they are guesses.
 | `ChapterTwelveRaceFree` | false (the same, `foreignBinding`, handles) | by the root of the two accesses: bindings by isolation, `PermissionSeparates` and the start and join orders; states by `AtomicExclusive` and the order from a statement's completion to the next statement's point; frozen values and words by the count of handles and the order from a handle's end to the end of life | `HappensBeforeStrict` (proved), `ReachableWellFormed`, L4's two premises | 1,500 |
 | `PermissionKeepsInOrder` | (a) false (`markRelease`), (b) false (`hostBetween`) | section 6 | `ReachableWellFormed`; the commuting lemma, which `StepsCommute` also needs | 5,000 with the two below |
 | `HostEffectsFollowSharedState` | true as far as read | the same simulation, on every prefix | the same | |
-| `NonCompletingIteration` | false (`laterMemberState`, `twoStuckSites`) | the same simulation, at a final execution | the same | |
+| `NonCompletingIteration` | false (`laterMemberState`, `twoStuckSites`, `memberEnds`) | the same simulation, at a final execution | the same | |
 
 `AccumulationRecombines` and `MarkRecombines` are proved; their statements
 change with the carrier.
@@ -241,7 +251,7 @@ that overlaps nothing. The difference between the two machines is at a taken
 site: the members are strands with copies of the listed cells, where in
 order they are frames on the starter's strand that access the cells
 themselves. Origins, counts, activation and object identities are the same
-by construction (`Frame.origin`). The proof has two halves.
+by construction (`Frame.origin`). The proof has three pieces.
 
 1. **Serial.** An execution of the taken choice in which, at every taken
    site, a member takes its first step only after the member before it
@@ -250,21 +260,73 @@ by construction (`Frame.origin`). The proof has two halves.
    cells and the members' activations kept until the join; a listed cell's
    in-order value is the row applied to its value at the site and the copies
    of the members so far (`CellsAccumulate` for the member's steps,
-   `accumulationRecombines` and `markRecombines` at the join); traces agree
-   by origin and kind. Direction (a) is this half alone: it needs no cover,
-   only `SitesFaithful`, `CellsAccumulate`, `CellsLawful` and that a listed
-   operation cell holds a value at the site.
-2. **Reordering.** An execution of the taken choice whose trace is covered
-   and has no race is reordered into a serial one by exchanging adjacent
-   steps of different strands, at least one a member of a taken site, that
-   do not depend on each other: no conflicting accesses
-   (`PermissionSeparates`, race freedom), neither started or joined by the
-   other, and their ordered effects exchanged in the inputs
-   (`MemberReordering`). The exchange is one lemma on the machine, proved
-   from the frame lemmas: two such steps taken in one order can be taken in
-   the other, to machines that hold the same state (`Machine.Same`). Part
-   L1's `StepsCommute` is the same lemma for two steps both allowed at one
-   machine, so the frame lemmas serve both parts.
+   `accumulationRecombines` and `markRecombines` at the join). Direction (a)
+   is this piece alone: it needs no cover, only `SitesFaithful`,
+   `CellsAccumulate`, `CellsLawful` and that a listed operation cell holds a
+   value at the site.
+2. **Reordering, to a serial execution and then the late steps.** An
+   execution of the taken choice whose trace is covered and has no race is
+   rearranged, by exchanging adjacent steps that do not depend on each
+   other, into a serial execution followed by steps only of origins after a
+   member that has not completed (`AfterIncomplete`, read at the
+   execution's last machine): the late steps. Two steps do not depend on
+   each other when they make no conflicting accesses (`PermissionSeparates`,
+   race freedom) and neither is started or joined by the other.
+3. **Late steps.** The late steps change nothing the three conclusions
+   compare: they do not end the execution, they add to the history only
+   host events of late origins, and they change the state of no object that
+   no strand holds, that no late origin created and none of whose handles a
+   late origin ended. Proved from the frame lemmas, the cover and the
+   invariants.
+
+This note first gave two halves, the second saying that a taken execution is
+reordered into a serial one that holds the same state. That is false where a
+member does not complete: in the accurate fixture `stuckMember` the first
+member is stuck and the second writes its part
+(`proof/Fixtures/Concurrency.lean`, the guards after it), and no serial
+execution holds that write, the second member taking no step in one. Reading
+"serial" as "each member's steps together" instead moves the fault into the
+first piece, since in order the second member never executes. With every
+member complete there is no late step, so direction (b) of
+`PermissionKeepsInOrder` is pieces 1 and 2; `HostEffectsFollowSharedState`
+and `NonCompletingIteration` take `late` to be the host events of the late
+steps, and piece 3 gives their other clauses. `memberEnds` and `lateRelease`
+(section 1) are the instances for piece 3's first and third clause.
+
+**The exchange.** Under one environment two steps that each make an effect
+the inputs order are never both in turn, and `Machine.Same` holds the two
+external histories equal, so the exchange of two members' host effects is
+neither a pair of steps of one environment nor an equality of
+`Machine.Same`. The exchange lemma is therefore stated under the environment
+with every order open (`Env.unordered`, which part L1's `Good` uses; an
+order with no entry left gives every strand its turn, `namesNext`), with an
+equivalence that holds the same state and relates the two histories by the
+one exchange `HostOrderAdmits` allows. It has two forms: two steps of
+different strands that do not depend on each other, both allowed at one
+machine, reach equivalent machines in either order; and the second of two
+such steps taken one after the other is allowed before the first, to an
+equivalent machine. Two more statements go with it: steps respect that
+equivalence, as `SameRespectsSteps` says of `Machine.Same`; and the converse
+of part L1's `OpenOrdersAllowEveryStep`, that an execution with every order
+open is one under the inputs whose orders list its ordered effects as it
+made them, from which the reordered environment of `MemberReordering` is
+read. `StepsCommute` still follows from the first form: two steps both
+allowed within one environment's orders make at most one ordered effect of a
+kind, so their histories agree.
+
+**The rearrangement apart from the machine.** `proof/Whitefoot/Confluence.lean`
+proves determinism from a diamond over a step function, a path and an
+equivalence, and knows nothing of the machine; `Determinism.lean`
+instantiates it (`commuting`). The rearrangement is an argument of the same
+kind: where the second of two adjacent steps of independent labels may be
+taken first, to an equivalent state, and steps respect the equivalence, a
+path is rearranged into any order reached by exchanging adjacent independent
+labels, to an equivalent state. Block A proves it beside `Confluence.lean`
+and states the machine's exchange lemma as what instantiates it. It names no
+control, so it does not wait for part L6's model, and the exchange lemma's
+form is then fixed by a proof that uses it. Block M2 instantiates it and
+shows that every exchange the serial order needs is of steps that do not
+depend on each other.
 
 Since part L4's merge the trace also records reference bindings
 (`refBind`) and scope ends (`scopeEnd`), and the two choices differ in them:
@@ -273,21 +335,23 @@ member's origin; taken, they leave at the join, in an event of the starter's
 strand that also names the member's copies of the listed cells
 (`activationEnd` at the join of `stepStrand`). The statements compare
 histories, which hold host events only, and are not affected; the serial
-half compares the two traces by their accesses and host events, not by every
-event.
+piece compares the two traces by their accesses and host events, not by
+every event.
 
 The ends of two handles of one object by two strands do not exchange as
 steps: the strand that ends the last one owes the end of life. Part L1 met
 this (`research/investigations/l1-determinism/README.md`, question 5). The
-serial half therefore compares machines up to which strand owes an end of
+serial piece therefore compares machines up to which strand owes an end of
 life, or the reordering keeps the relative order of handle ends of one
 object and `MemberReordering` does not exchange them; block A decides which
 on the fixtures.
 
-Before a proof of either half is written, block A states each lemma the
-halves exchange as a closed `Prop` and tests it over every interleaving of
+Before a proof of any piece is written, block A states each lemma the
+pieces exchange as a closed `Prop` and tests it over every interleaving of
 the fixture scripts, as item 503 did for the local properties of
 determinism: a false lemma fails a `#guard` before anyone proves from it.
+It also proves the three simulation statements from the three pieces, so
+that the pieces are known to fit before a block proves one.
 
 ## 7. How the work divides
 
@@ -301,7 +365,7 @@ the statements the column "May take as premises" names and leaves `X` open
 
 | Block | Item | File | Proves | May take as premises |
 | --- | --- | --- | --- | --- |
-| A | 514 | `Concurrency.lean`, `ConcurrencyLemmas.lean`, `ConcurrencyProof/Observables.lean` | the corrected statements of sections 1 and 2, each with its instance first; `AccumulationRecombines`, `MarkRecombines` and `AccumulationAnyTree` over a carrier; the statements of the frame lemmas, the invariants, the exchange lemma and the two halves of section 6, each tested on the fixtures; the three simulation statements from the two halves | the two halves and `ChapterTwelveRaceFree`, for the three simulation statements |
+| A | 514 | `Concurrency.lean`, `ConcurrencyLemmas.lean`, `Rearrange.lean`, `ConcurrencyProof/Observables.lean` | the corrected statements of sections 1 and 2, each with its instance first; `AccumulationRecombines`, `MarkRecombines` and `AccumulationAnyTree` over a carrier; the statements of the frame lemmas, the invariants, the exchange lemma and the three pieces of section 6, each tested on the fixtures; the rearrangement apart from the machine; the three simulation statements from the three pieces | the three pieces and `ChapterTwelveRaceFree`, for the three simulation statements |
 | S | 823 | `ConcurrencyProof/Static.lean` | `CertificateGivesDisjointness`, `NoLinearSelfHandle` | nothing |
 | F1 | 824 | `ConcurrencyProof/FrameRows.lean` | the frame lemmas for a row's accesses and for the controls that go on, call, return and make a host call | nothing |
 | F2 | 825 | `ConcurrencyProof/FrameObjects.lean` | the frame lemmas for creation, share, close, scope exit, the owed release and end of life, and the steps of an atomic statement | nothing |
@@ -311,15 +375,20 @@ the statements the column "May take as premises" names and leaves `X` open
 | G2 | 829 | `ConcurrencyProof/Holding.lean` | `ReadOnlyNeverWrites`, `FrozenNeverChanges`, `AtomicExclusive` | the frame lemmas, the invariants, `ReachableWellFormed` |
 | R1 | 830 | `ConcurrencyProof/Separation.lean` | `StartedStrandIsolated`, `PermissionSeparates` | the frame lemmas, the invariants, `ReachableWellFormed` |
 | R2 | 831 | `ConcurrencyProof/RaceFree.lean` | `ChapterTwelveRaceFree` | `StartedStrandIsolated`, `PermissionSeparates`, `AtomicExclusive`, `FrozenNeverChanges`, the invariants, `ReachableWellFormed`; `HappensBeforeStrict` is proved |
-| X | 832 | `ConcurrencyProof/Exchange.lean` | the exchange lemma, both forms | the frame lemmas, the invariants |
-| M1 | 833 | `ConcurrencyProof/Serial.lean` | `SerialMatchesInOrder` | the frame lemmas, the invariants, `ReachableWellFormed` |
-| M2 | 834 | `ConcurrencyProof/Reorder.lean` | `TakenReordersToSerial`; then the three simulation statements by block A's theorems | the exchange lemma, `SerialMatchesInOrder`, `PermissionSeparates`, `ChapterTwelveRaceFree`, the invariants |
+| X | 832 | `ConcurrencyProof/Exchange.lean` | the exchange lemma, both forms, that steps respect its equivalence, and the converse of `OpenOrdersAllowEveryStep` | the frame lemmas, the invariants |
+| M1 | 833 | `ConcurrencyProof/Serial.lean` | `SerialMatchesInOrder` (piece 1) | the frame lemmas, the invariants, `ReachableWellFormed` |
+| M2 | 834 | `ConcurrencyProof/Reorder.lean` | pieces 2 and 3: the reordering to a serial execution and then the late steps, by block A's rearrangement, and what the late steps leave; then the three simulation statements by block A's theorems | the exchange lemma and the two statements that go with it, the frame lemmas, `SerialMatchesInOrder`, `PermissionSeparates`, `ChapterTwelveRaceFree`, the invariants |
 | Z | 822 | `ConcurrencyProof/Theorems.lean` | each statement's theorem from the blocks' theorems, and the table's rows | every statement above, each proved by then |
 
 Item 835 is the delivery of F1 to F3 and proves nothing of its own. A, S
 start now; Z starts when the other blocks have merged and item 777 has
-proved `ReachableWellFormed`; every other block starts after A and part L6's
-model have merged. The exact names of the frame lemmas, the invariants and
+proved `ReachableWellFormed`. A block whose proof splits the step function
+by cases starts after A and part L6's model have merged: F1, F2, F3, I, G1,
+G2 and M1, by the routes of section 5. X, R1, R2 and M2 prove from the
+shared statements alone by those routes (inferred: no proof of them is
+written), so they need only A; part L6's two host steps then come to them as
+added cases of an induction over `Reaches`. Block A says of each block which
+it is when the shared statements exist, in this paragraph. The exact names of the frame lemmas, the invariants and
 the exchange lemma are those block A gives them in `ConcurrencyLemmas.lean`;
 this table is brought to those names in the same change. Until item 514
 merges, this record is on its branch only, where block S reads it.
@@ -327,8 +396,8 @@ merges, this record is on its branch only, where block S reads it.
 **Part L6's model.** Item 494 (part L6, calls and effects) has not merged on
 2026-12-07: `theorems.txt` on main has no row of part L6. Its branch was read
 at c27cba897, and it changes the step relation, so a proof that splits the
-step function by cases would be redone by it, which is why every block but A
-and S waits for it, as items 777 to 779 of part L1 do:
+step function by cases would be redone by it, which is why the blocks that
+do so wait for it, as items 777 to 779 of part L1 do:
 
 - `Reaches` takes steps of a source, which is a strand or one of two steps of
   the host (`stepAt`): the host produces the outcome of an outstanding host
@@ -360,12 +429,9 @@ strand and its objects. F1 to F3 prove them by cases over the controls.
 2026-12-07 and each splits the step function by cases. The frame lemmas are
 the ones `StepsCommute` (item 779) needs, and `StepsCommute` follows from the
 exchange lemma of block X once `SafeRuns` gives that the two steps do not
-conflict. A states the exchange lemma so that it does: two steps of different
-strands, whose footprints are independent, both allowed at one machine, can
-be taken in either order to machines that hold the same state; and the second
-of two such steps taken one after the other is allowed before the first. The
-items of part L1 then take these statements as premises instead of proving
-their own.
+conflict. A states the exchange lemma so that it does (section 6, "The
+exchange"). The items of part L1 then take these statements as premises
+instead of proving their own.
 
 **What part L2 does not give yet.** Part L2 merged on 2026-12-07 (PR684) with
 the construct table's rows running on the machine. No row gives an overlap
