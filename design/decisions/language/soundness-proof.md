@@ -34,7 +34,8 @@ The Lean model's parts read a written program through part L13's one record view
 - rejected: an agent proposed a record view of chapter 6's own beside part L13's; the owner rejected it, because a declaration's fields, readonly marks and generic lists would be written twice and could disagree, the grammar part would project twice, and L13's typed data would stay hand-written.
 
 ### decision lean-part-proofs-are-pieces-joined-by-their-statements
-The proofs of parts L5 and L9 are split into pieces, each an item with its own file under `proof/Whitefoot/OpProof/` or `DerivationProof/`, and a piece reads another's statement only as a premise.
+Parts L5 and L9 are proved in pieces, items with files under `proof/Whitefoot/OpProof/` or `DerivationProof/`, joined only by concurrent ones' statements as premises and, in L9, merged ones' lemmas.
+- replaced: every L9 piece reading every other, merged or not, only through its statement as a premise was on main; the owner changed it, because a piece that starts after those it reads have merged then proves its statements now, with no new shared statement and the least code.
 - rejected: an agent proposed three larger L9 pieces: the theory step with solving and elimination, soundness with elaboration, decision and composition, and the outcome's order; the owner rejected it, because only three could be written at once and the longest, the theory piece, would set the time.
 - rejected: an agent proposed proving all of L9's statements in one item, one piece after another; the owner rejected it, because it is the slowest way and writes one piece at a time where six could be written at once.
 - rejected: an agent proposed five larger L5 pieces after the first: all rows' Result facts, float values, accumulation with windows, intervals with small theorems, and composition; the owner rejected it, because only four could run at once and all rows' Result facts, the longest, set the time.

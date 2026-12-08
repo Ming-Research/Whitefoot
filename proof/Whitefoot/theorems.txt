@@ -47,12 +47,12 @@ ConstructTableTotal L2 open
 WorkedExampleCanonical L2 open
 ReadsDetermineMeaning L7 proved readsDetermineMeaning
 DefinedReadIsMachineRead L7 proved definedReadIsMachineRead
-InstanceIsSubstitution L7 open
+InstanceIsSubstitution L7 proved instanceIsSubstitution
 ConstantsFoldExactly L7 proved constantsFoldExactly
 EntryFormerOneRead L7 proved entryFormerOneRead
 RangeDecided L7 proved rangeDecided
 FormalBindingRefines L7 proved formalBindingRefines
-OwedInstancesHold L7 open
+OwedInstancesHold L7 proved owedInstancesHold
 RoutedOwedOnlyOnVariant L7 proved routedOwedOnlyOnVariant
 ContradictoryHasNoArrival L8 proved contradictoryHasNoArrival
 UninhabitedBodyDerivesAll L8 open
@@ -156,9 +156,9 @@ DerElaborationSound L9 proved derElaborationSound
 DerDecisionSound L9 proved derDecisionSound
 
 # #841 DerivationProof/Setwise.lean
-DerTheorySetMonotone L9 open
-DerSolvedSetMonotone L9 open
-DerInertLiterals L9 open
+DerTheorySetMonotone L9 proved derTheorySetMonotone
+DerSolvedSetMonotone L9 proved derSolvedSetMonotone
+DerInertLiterals L9 proved derInertLiterals
 
 # #797 DerivationProof/Compose.lean
 DerTheorySound L9 open
