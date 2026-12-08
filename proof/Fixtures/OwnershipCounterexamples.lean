@@ -500,4 +500,196 @@ def misfitThroughParam : Lowered :=
 #guard premisesHold misfitThroughParam
 #guard firstUnrealized misfitThroughParam == some "function 1 node 0: what it leaves"
 
+/-! ## A return with no value where its node returns one
+
+`ConsumedNotReused`. The callee's node returns a `Token`; its row returns no
+value. The caller's destination `t` is then live on entry to the node after
+the call and holds no value, and the consumption of it there is not defined,
+which realizes that node. -/
+
+/-- `t = make()`, then `return move t`, where `make`'s row returns nothing. -/
+def retNone : Lowered :=
+  { prog := [{
+      locals := [("t", "Token", .own)],
+      nodes := [
+        nd [.call 1 [] [] (some "t") false] [1],
+        nd [.ret (some (.leaf (mv (B "t")))) none] []] },
+    { nodes := [nd [.ret (some (.agg false 0 [lit (u 7)])) none] []] }],
+    patch := [((1, 0), patchRow (fun _ v => v) fun c =>
+      match c with
+      | .ret _ => .ret none
+      | c => c)] }
+
+#guard premisesHold retNone
+#guard realizedThroughout (checkRun retNone)
+#guard !((checkRun retNone).of "ConsumedNotReused").isEmpty
+
+/-! ## An owned argument of another shape than its parameter's type
+
+`NoHoleObserved`. The call passes a window whose slot 1 holds no value below
+its `len` for the parameter `w`; the callee reads `w[1]`, with `1 < w.len`
+stated, and the read is not defined, which realizes the node. -/
+
+/-- `y = first(move s)`, where `first(w: Slots<u64>)` reads `w[1]`. -/
+def holeArg : Lowered :=
+  { prog := [{
+      locals := [("s", "Slots<u64>", .own), ("y", "u64", .own)],
+      nodes := [
+        nd [.init "s" (.leaf (lit (full [u 1, u 2])))] [1],
+        nd [.call 1 [.own (mv (B "s"))] [] (some "y") false] [2],
+        nd [.scopeExit [["s", "y"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("w", "Slots<u64>", .own)], locals := [("x", "u64", .own)],
+      nodes := [
+        nd [.init "x" (.leaf (bare (at_ "w" [.index "Slots<u64>" 1])))] [1],
+        nd [.scopeExit [["w"]]] [2],
+        nd [.ret (some (.leaf (bare (B "x")))) none] []] }],
+    facts := [(1, .ltLen 1 (B "w"))],
+    patch := [((0, 1), patchRow (fun _ v => v) fun c =>
+      match c with
+      | .call e args d r => .call e (args.map fun (n, _) => (n, .owned holeBelowLen)) d r
+      | c => c)] }
+
+#guard premisesHold holeArg
+#guard realizedThroughout (checkRun holeArg)
+#guard !((checkRun holeArg).of "NoHoleObserved").isEmpty
+
+/-! ## An owned argument temporary of another shape than its parameter's type
+
+`GotoStepAgrees`. The self-tail call of `selfTransfer` writes a `u64` to the
+temporary `$arg1` that the transfer moves into the parameter `left: Box<u64>`.
+Every step realizes its node, and after the transfer the frame at node 0, where
+`left` is live, does not agree with the analysis. -/
+
+/-- `selfTransfer` with the tail call's row writing `5` to `$arg1`. -/
+def misfitTailArg : Lowered :=
+  { selfTransfer.low with
+    patch := [((1, 4), patchRow (fun p v =>
+      match p with
+      | ⟨.binding _ "$arg1", []⟩ => .owned (u 5)
+      | _ => v) id)] }
+
+#guard premisesHold misfitTailArg
+#guard realizedThroughout (checkRun misfitTailArg)
+#guard ((checkRun misfitTailArg).of "FrameAgrees").head? == some "function 1 node 0"
+
+/-! ## A reference argument of another type than its parameter's
+
+`CallEntryAgrees`. The caller passes `&x` with `x: Token` for the parameter
+`r: &u64`; the callee's first row is not defined, so every step realizes its
+node. At the callee's entry the place `r` selects holds a value that does not
+have `u64`'s shape. -/
+
+/-- `look(&x)` with `x: Token`, where `look(r: &u64)`'s row stops. -/
+def wrongRefType : Lowered :=
+  { prog := [{
+      locals := [("x", "Token", .own)],
+      nodes := [
+        nd [.init "x" (.agg false 0 [lit (u 1)])] [1],
+        nd [.call 1 [.ref (B "x")] [] none false] [2],
+        nd [.scopeExit [["x"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("r", "u64", .ref)], nodes := [nd [retUnit] []] }],
+    patch := [((1, 0), fun _ => .outside "a row that stops")] }
+
+/-- Whether, at the first step at `pt`, the reference parameter `x` of the
+running frame holds a reference to a place whose value does not have the shape
+of type `t`. -/
+def paramMisfitAt (L : Lowered) (pt : Pt) (x : String) (t : T) : Bool :=
+  match stepAt L pt with
+  | some (m, f, _) =>
+    match m.store.root? (.binding f.act x) with
+    | some (.ref q) =>
+      match m.store.get? q with
+      | some (.owned v) => !fitsTy cells t v
+      | _ => false
+    | _ => false
+  | none => false
+
+#guard premisesHold wrongRefType
+#guard realizedThroughout (checkRun wrongRefType)
+#guard paramMisfitAt wrongRefType (1, 0) "r" "u64"
+
+/-! ## A self-tail call that passes a reference to its own storage
+
+`ValidReferenceExists`. `f(more, r: &Box<u64>)` passes `&x`, a local box of
+its own, through its self-tail call; the scope exit after the call releases
+`x`, and the transfer moves the reference into `r`. The code is the lowering,
+unchanged. Every step realizes its node, and after the transfer `r`, valid by
+the judgment, selects a place that does not exist. -/
+
+/-- `main` passes `&y` to `f(true, &y)`, which passes `&x` to itself. -/
+def ownArgThroughTail : Lowered :=
+  { prog := [{
+      locals := [("y", "Box<u64>", .own)],
+      nodes := [
+        nd [.init "y" (.leaf (lit (boxed (u 1))))] [1],
+        nd [.call 1 [.own (lit (bool true)), .ref (B "y")] [] none false] [2],
+        nd [.scopeExit [["y"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("more", "bool", .own), ("r", "Box<u64>", .ref)],
+      locals := [("x", "Box<u64>", .own)],
+      nodes := [
+        nd [.branch (B "more")] [1, 4],
+        nd [.init "x" (.leaf (lit (boxed (u 5))))] [2],
+        nd [.call 1 [.own (lit (bool false)), .ref (B "x")] [] none true,
+          .scopeExit [["x"], ["more", "r"]]] [3],
+        nd [.transfer 1 2] [],
+        nd [.read (via "r")] [5],
+        nd [.scopeExit [["more", "r"]]] [6],
+        nd [retUnit] []] }] }
+
+#guard premisesHold ownArgThroughTail
+#guard realizedThroughout (checkRun ownArgThroughTail)
+#guard !((checkRun ownArgThroughTail).of "ValidReferenceExists").isEmpty
+#guard ((checkRun ownArgThroughTail).of "FrameAgrees").head? == some "function 1 node 3"
+
+/-! ## A loop head's summary of a reference its body ended
+
+`HeaderSummaryCovers`. `r = &w[0]` on a ring is formed before a loop whose
+body sets the whole of `w` to a ring with another `head`, which ends `r`. On
+the second arrival at the loop's head `r` still holds the slot it was formed
+with, and `w[0]`, its one location there, selects the other slot. -/
+
+/-- `r = &w[0]`, then a loop that sets `w` to a ring whose `head` is 1. -/
+def headMovedInLoop : Lowered :=
+  { prog := [{
+      locals := [("w", "Ring<u64>", .own), ("more", "bool", .own), ("r", "u64", .ref)],
+      nodes := [
+        nd [.init "w" (.leaf (lit (storage 2 2 0 [some (u 1), some (u 2)])))] [1],
+        nd [.init "more" (.leaf (lit (bool true)))] [2],
+        nd [.formRef "r" (at_ "w" [.index "Ring<u64>" 0])] [3],
+        nd [.branch (B "more")] [4, 6],
+        nd [.assign (B "w") (.leaf (lit (storage 2 2 1 [some (u 3), some (u 4)]))), .scopeExit []] [5],
+        nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit []] [] (some 3),
+        nd [.scopeExit [["w", "more", "r"]]] [7],
+        nd [retStatus 0] []] }],
+    facts := [(0, .ltLen 0 (B "w"))] }
+
+/-- The machine and the root frame one step after the first step at `via`. -/
+def stepAfter (L : Lowered) (via : Pt) : Option (Machine Pt × Frame Pt) :=
+  match pick L {} (checkRunUntil L (· == via)).machine with
+  | some m => (rootFrame m).map fun (_, f) => (m, f)
+  | none => none
+
+/-- Whether, one step after the first step at `via`, the root frame is at
+`pt` and the reference variable `x` holds a place that none of the locations
+the analysis's state on entry to `pt` gives it selects; and the holder there
+with its validity. -/
+def headerHolder (L : Lowered) (via pt : Pt) (x : String) : Option (Bool × Holder T) :=
+  match stepAfter L via, L.prog[pt.1]? with
+  | some (m, f), some b =>
+    match ((analyzeBody cells (L.pr pt.1) b).pass.ins[pt.2]?).bind id with
+    | some a =>
+      if f.point != pt then none else
+      (a.holders.find? (·.name == x)).map fun hd =>
+        ((heldTargets m.store (.binding f.act x)).any fun q =>
+          !hd.targets.any fun l => concretizesB cells (valOf [] f.act) m.store f.act l q, hd)
+    | none => none
+  | _, _ => none
+
+#guard premisesHold headMovedInLoop
+#guard realizedThroughout (checkRun headMovedInLoop)
+#guard ((headerHolder headMovedInLoop (0, 5) (0, 3) "r").map (·.1)) == some true
+
 end OwnCounter
