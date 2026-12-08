@@ -66,7 +66,7 @@ theorem Rows.put_other (c : Rows) (pt : Pt) (row : ActId → Row Pt) (p : Pt) (a
 /-- The argument of `exit_now` a held value gives. -/
 def exitArgs : Held → List Owned
   | .owned o => [o]
-  | .ref _ => []
+  | .ref _ | .range _ _ => []
 
 /-- The status that carries a held value, as `status` carries a code. -/
 def exitStatus : Held → Held
