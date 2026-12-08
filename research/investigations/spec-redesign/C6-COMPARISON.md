@@ -10,15 +10,14 @@ The corpus test `driver::tests::kernel_corpus::every_certificate_is_judged_besid
 checks every source of `tests/conformance/cases` and `tests/conformance/next/cases` that writes a `use` step or an
 `apart` certificate (275 cases) with the recordings on, and judges each local invariant's certificate with the new
 checker (`compiler/src/semantic/kernel/certificate.rs`) on the facts the stand-in gives
-(`compiler/src/semantic/kernel/stand_in.rs`: each requirement at entry, each comparison branch's arm and each exact `+`
-or `-` row's result). A certificate whose function the active checker refuses before its analysis phase has no state,
-and is judged as far as it needs none: its steps' formation, multiplicities and names' lookups (`certificate::form`),
-shown "(with no state)". It prints one row per certificate. A passing test's output is not shown, so the rows below
-come from the fast workflow's run 47960594959 on the commit `cc917e539`, which is the branch's `b0347c5c0` with one
-line that stops the test after it prints; PRF-2 and REL-6 rows are written as the test now prints them, with a PRF-2
-rejection's lookups and count and a REL-6 rejection's disposition. The target is the
-ledger's (`tests/conformance/next/ledger/`), or the ready line's
-(`research/investigations/spec-redesign/T3-READY-LINES.jsonl`) where the ledger has none.
+(`compiler/src/semantic/kernel/stand_in.rs`: each requirement at entry, each comparison branch's arm and each exact
+`+` or `-` row's result). A certificate whose function the active checker refuses before its analysis phase has no
+state, and is judged as far as it needs none: its steps' formation, multiplicities and names' lookups
+(`certificate::form`), shown "(with no state)". It prints one row per certificate. A passing test's output is not
+shown, so the rows below come from the fast workflow's run 47975918776 on the commit `d85a7bb51`, which is the
+branch's `39f033ccd` with one line that stops the test after it prints. The target is the ledger's
+(`tests/conformance/next/ledger/`), or the ready line's (`research/investigations/spec-redesign/T3-READY-LINES.jsonl`)
+where the ledger has none.
 
 ## What it found
 
