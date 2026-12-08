@@ -114,7 +114,7 @@ mutual
 /-- Two frames that agree on the reads a term forms, in the form formation
 gives it under the former `a`, give it the same read so far, and the same
 value at the point or under the former. -/
-theorem rel_reads_agree_term {σ : RelSetting} (f g : RelFrame σ) :
+theorem rel_reads_agree_term {σ : RelSetting} (f g : RelFrame σ) (hty : ∀ x, f.tyOf x = g.tyOf x) :
     ∀ (t : Term) (a : Bool), RelAgree σ f g (t.normAt a).formedReads →
       readAt σ f a t = readAt σ g a t ∧
       (a = false → evalVal σ f t = evalVal σ g t) ∧
@@ -129,14 +129,14 @@ theorem rel_reads_agree_term {σ : RelSetting} (f g : RelFrame σ) :
     have hx := h (.entry (.name x)) (by simp [Term.normAt, Term.formedReads])
     exact ⟨rel_readAt_name_inj f g x hx.2, (fun hf => by cases hf), fun _ => hx.1⟩
   | .entry t, a, h => by
-    have ih := rel_reads_agree_term f g t true h
+    have ih := rel_reads_agree_term f g hty t true h
     refine ⟨?_, fun _ => ih.2.2 rfl, fun _ => ?_⟩
     · rw [rel_readAt_entry, rel_readAt_entry, ih.1]
     · rw [rel_evalVal_entry_entry, rel_evalVal_entry_entry]
       exact ih.2.2 rfl
   | .field t fl, a, h => by
     have h' : RelAgree σ f g ((t.normAt a).formedReads ++ [.field (t.normAt a) fl]) := h
-    have ih := (rel_reads_agree_term f g t a (RelAgree.left h')).1
+    have ih := (rel_reads_agree_term f g hty t a (RelAgree.left h')).1
     have h1 : readAt σ f a (.field t fl) = readAt σ g a (.field t fl) := by
       rw [rel_readAt_field, rel_readAt_field, ih]
     refine ⟨h1, fun ha => ?_, fun ha => ?_⟩
@@ -146,7 +146,7 @@ theorem rel_reads_agree_term {σ : RelSetting} (f g : RelFrame σ) :
       rw [rel_evalVal_entry_field, rel_evalVal_entry_field, h1]
   | .payload t v fl, a, h => by
     have h' : RelAgree σ f g ((t.normAt a).formedReads ++ [.payload (t.normAt a) v fl]) := h
-    have ih := (rel_reads_agree_term f g t a (RelAgree.left h')).1
+    have ih := (rel_reads_agree_term f g hty t a (RelAgree.left h')).1
     have h1 : readAt σ f a (.payload t v fl) = readAt σ g a (.payload t v fl) := by
       rw [rel_readAt_payload, rel_readAt_payload, ih]
     refine ⟨h1, fun ha => ?_, fun ha => ?_⟩
@@ -156,7 +156,7 @@ theorem rel_reads_agree_term {σ : RelSetting} (f g : RelFrame σ) :
       rw [rel_evalVal_entry_payload, rel_evalVal_entry_payload, h1]
   | .deref t, a, h => by
     have h' : RelAgree σ f g ((t.normAt a).formedReads ++ [.deref (t.normAt a)]) := h
-    have ih := (rel_reads_agree_term f g t a (RelAgree.left h')).1
+    have ih := (rel_reads_agree_term f g hty t a (RelAgree.left h')).1
     have hu := (RelAgree.last h').2
     have h1 : readAt σ f a (.deref t) = readAt σ g a (.deref t) := by
       rw [rel_readAt_deref, rel_readAt_deref, ← ih]
@@ -176,8 +176,8 @@ theorem rel_reads_agree_term {σ : RelSetting} (f g : RelFrame σ) :
   | .index t i, a, h => by
     have h' : RelAgree σ f g ((t.normAt a).formedReads ++ (i.normAt false).formedReads ++
         [.index (t.normAt a) (i.normAt false)]) := h
-    have ih := (rel_reads_agree_term f g t a (RelAgree.left (RelAgree.left h'))).1
-    have hi := (rel_reads_agree_term f g i false (RelAgree.right (RelAgree.left h'))).2.1 rfl
+    have ih := (rel_reads_agree_term f g hty t a (RelAgree.left (RelAgree.left h'))).1
+    have hi := (rel_reads_agree_term f g hty i false (RelAgree.right (RelAgree.left h'))).2.1 rfl
     have h1 : readAt σ f a (.index t i) = readAt σ g a (.index t i) := by
       cases hz : (evalVal σ f i).bind Val.asInt with
       | none =>
@@ -197,50 +197,51 @@ theorem rel_reads_agree_term {σ : RelSetting} (f g : RelFrame σ) :
       rw [rel_evalVal_entry_index, rel_evalVal_entry_index, h1]
   | .measure t m, a, h => by
     have h' : RelAgree σ f g ((t.normAt a).formedReads ++ [.measure (t.normAt a) m]) := h
-    have ih := (rel_reads_agree_term f g t a (RelAgree.left h')).1
+    have ih := (rel_reads_agree_term f g hty t a (RelAgree.left h')).1
     refine ⟨by rw [rel_readAt_measure, rel_readAt_measure], fun ha => ?_, fun ha => ?_⟩
     · subst ha
       rw [rel_evalVal_measure, rel_evalVal_measure, ih]
     · subst ha
       rw [rel_evalVal_entry_measure, rel_evalVal_entry_measure, ih]
   | .row r tys args, a, h => by
-    have hs := rel_reads_agree_terms f g args h
-    exact ⟨by rw [rel_readAt_row, rel_readAt_row], fun _ => by simp only [evalVal, hs],
+    have hs := rel_reads_agree_terms f g hty args h
+    have ht : f.tyOf = g.tyOf := funext hty
+    exact ⟨by rw [rel_readAt_row, rel_readAt_row], fun _ => by simp only [evalVal, hs, ht],
       fun _ => by rw [rel_evalVal_entry_row, rel_evalVal_entry_row]⟩
   | .add x y, a, h => by
     have h' : RelAgree σ f g ((x.normAt a).formedReads ++ (y.normAt a).formedReads) := h
     refine ⟨by rw [rel_readAt_add, rel_readAt_add], fun ha => ?_,
       fun _ => by rw [rel_evalVal_entry_add, rel_evalVal_entry_add]⟩
     subst ha
-    have hx := (rel_reads_agree_term f g x false (RelAgree.left h')).2.1 rfl
-    have hy := (rel_reads_agree_term f g y false (RelAgree.right h')).2.1 rfl
+    have hx := (rel_reads_agree_term f g hty x false (RelAgree.left h')).2.1 rfl
+    have hy := (rel_reads_agree_term f g hty y false (RelAgree.right h')).2.1 rfl
     simp only [evalVal, hx, hy]
   | .sub x y, a, h => by
     have h' : RelAgree σ f g ((x.normAt a).formedReads ++ (y.normAt a).formedReads) := h
     refine ⟨by rw [rel_readAt_sub, rel_readAt_sub], fun ha => ?_,
       fun _ => by rw [rel_evalVal_entry_sub, rel_evalVal_entry_sub]⟩
     subst ha
-    have hx := (rel_reads_agree_term f g x false (RelAgree.left h')).2.1 rfl
-    have hy := (rel_reads_agree_term f g y false (RelAgree.right h')).2.1 rfl
+    have hx := (rel_reads_agree_term f g hty x false (RelAgree.left h')).2.1 rfl
+    have hy := (rel_reads_agree_term f g hty y false (RelAgree.right h')).2.1 rfl
     simp only [evalVal, hx, hy]
   | .mul x y, a, h => by
     have h' : RelAgree σ f g ((x.normAt a).formedReads ++ (y.normAt a).formedReads) := h
     refine ⟨by rw [rel_readAt_mul, rel_readAt_mul], fun ha => ?_,
       fun _ => by rw [rel_evalVal_entry_mul, rel_evalVal_entry_mul]⟩
     subst ha
-    have hx := (rel_reads_agree_term f g x false (RelAgree.left h')).2.1 rfl
-    have hy := (rel_reads_agree_term f g y false (RelAgree.right h')).2.1 rfl
+    have hx := (rel_reads_agree_term f g hty x false (RelAgree.left h')).2.1 rfl
+    have hy := (rel_reads_agree_term f g hty y false (RelAgree.right h')).2.1 rfl
     simp only [evalVal, hx, hy]
 
 /-- Two frames that agree on the reads operands form give them the same
 values. -/
-theorem rel_reads_agree_terms {σ : RelSetting} (f g : RelFrame σ) :
+theorem rel_reads_agree_terms {σ : RelSetting} (f g : RelFrame σ) (hty : ∀ x, f.tyOf x = g.tyOf x) :
     ∀ (ts : Terms), RelAgree σ f g (Terms.normAt ts).formedReads → evalVals σ f ts = evalVals σ g ts
   | .nil, _ => rfl
   | .cons t r, h => by
     have h' : RelAgree σ f g ((t.normAt false).formedReads ++ (Terms.normAt r).formedReads) := h
-    have ht := (rel_reads_agree_term f g t false (RelAgree.left h')).2.1 rfl
-    have hr := rel_reads_agree_terms f g r (RelAgree.right h')
+    have ht := (rel_reads_agree_term f g hty t false (RelAgree.left h')).2.1 rfl
+    have hr := rel_reads_agree_terms f g hty r (RelAgree.right h')
     simp only [evalVals, ht, hr]
 end
 
@@ -262,28 +263,29 @@ theorem rel_evalRel_agree {σ : RelSetting} (f g : RelFrame σ) (hty : ∀ x, f.
     | _ => simp only [evalRel, iha, ihb]
   | .cmp op a b, h => by
     have h' : RelAgree σ f g ((a.normAt false).formedReads ++ (b.normAt false).formedReads) := h
-    have ha := (rel_reads_agree_term f g a false (RelAgree.left h')).2.1 rfl
-    have hb := (rel_reads_agree_term f g b false (RelAgree.right h')).2.1 rfl
+    have ha := (rel_reads_agree_term f g hty a false (RelAgree.left h')).2.1 rfl
+    have hb := (rel_reads_agree_term f g hty b false (RelAgree.right h')).2.1 rfl
     simp only [evalRel, ha, hb]
   | .defined q a b, h => by
     have h' : RelAgree σ f g ((a.normAt false).formedReads ++ (b.normAt false).formedReads) := h
-    have ha := (rel_reads_agree_term f g a false (RelAgree.left h')).2.1 rfl
-    have hb := (rel_reads_agree_term f g b false (RelAgree.right h')).2.1 rfl
+    have ha := (rel_reads_agree_term f g hty a false (RelAgree.left h')).2.1 rfl
+    have hb := (rel_reads_agree_term f g hty b false (RelAgree.right h')).2.1 rfl
     have ht : f.tyOf = g.tyOf := funext hty
     simp only [evalRel, evalQuery, evalVals, ha, hb, ht]
   | .isV t neg v, h => by
-    have ht := (rel_reads_agree_term f g t false h).1
+    have ht := (rel_reads_agree_term f g hty t false h).1
     simp only [evalRel, ht]
   | .unchanged t, h => by
     have h' : RelAgree σ f g ((t.normAt false).formedReads ++ (t.normAt true).formedReads) := h
-    have h1 := rel_reads_agree_term f g t false (RelAgree.left h')
-    have h2 := rel_reads_agree_term f g t true (RelAgree.right h')
+    have h1 := rel_reads_agree_term f g hty t false (RelAgree.left h')
+    have h2 := rel_reads_agree_term f g hty t true (RelAgree.right h')
     simp only [evalRel, evalInt, h1.1, h1.2.1 rfl, h2.1, h2.2.2 rfl]
   | .bare t, h => by
     cases t with
     | row q tys args =>
-      have hs := rel_reads_agree_terms f g args h
-      simp only [evalRel, evalQuery, hs]
+      have hs := rel_reads_agree_terms f g hty args h
+      have ht : f.tyOf = g.tyOf := funext hty
+      simp only [evalRel, evalQuery, hs, ht]
     | _ => rfl
 
 /-- REL-2, last bullet. -/
@@ -517,6 +519,7 @@ theorem rel_at?_append : ∀ (v : Owned) (l₁ l₂ : Path),
         | none => simp
         | some w => exact rel_at?_append w l₁ l₂
     | int b s z => simp [Owned.at?]
+    | float w x => simp [Owned.at?]
     | unit => simp [Owned.at?]
     | handle o => simp [Owned.at?]
 
@@ -620,6 +623,7 @@ theorem rel_placeExists_of_get {s : Store} {p : Place} {v : Owned}
           rw [(rel_snoc_last q i).1, (rel_snoc_last q i).2]
           simp [hw', hlt]
       | int b s z => simp [Owned.at?] at hv2
+      | float w x => simp [Owned.at?] at hv2
       | unit => simp [Owned.at?] at hv2
       | handle o => simp [Owned.at?] at hv2
 
