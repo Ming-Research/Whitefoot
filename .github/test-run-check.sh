@@ -573,6 +573,25 @@ group_windows_shell() {
     test ! -e "$dir/lock"
 }
 
+# The nightly run on main judges a stage over its budget. The push to main of
+# an engine merge starts no gate (.github/gate-scope.sh), so the time budgets of
+# main are judged in nightly.yml's run, whose called workflows read the
+# caller's event (`schedule`, or `workflow_dispatch` of nightly.yml) and its
+# name in GITHUB_WORKFLOW, however the verdict fails the check before a merge.
+group_nightly_verdict() {
+    printf '  ENFORCED: over took 99.0 s, over its 10 s linux budget\n' > "$dir/over-record"
+    : > "$dir/clean-record"
+    for event in schedule workflow_dispatch; do
+        status=0
+        env GITHUB_EVENT_NAME=$event GITHUB_WORKFLOW=nightly GITHUB_REF=refs/heads/main \
+            perl "$runner" --budget-verdict "$dir/over-record" > "$dir/$event-over.log" 2>&1 || status=$?
+        test "$status" -eq 1
+        grep -q 'TIME BUDGETS EXCEEDED' "$dir/$event-over.log"
+        env GITHUB_EVENT_NAME=$event GITHUB_WORKFLOW=nightly GITHUB_REF=refs/heads/main \
+            perl "$runner" --budget-verdict "$dir/clean-record" > "$dir/$event-clean.log" 2>&1
+    done
+}
+
 # The job's last step, as the workflow writes it: a record that no stage
 # created, because no step ran under the wrapper, fails it, and says why; an
 # empty record passes; an enforcing entry fails with the verdict.
@@ -685,7 +704,7 @@ group_verdict_mode() {
 # Each group runs in a subshell of its own in the background, with its trace
 # kept, so that a failure names the group and the commands it ran last.
 running=
-for group in timeout grace cancelled signal orphan status exclusion parallelism \
+for group in timeout grace cancelled signal orphan status exclusion parallelism nightly_verdict \
     record classes macos hosts report_only record_file cpu cygwin missing_command \
     windows_form windows_shell windows_verdict verdict_mode; do
     mkdir "$work/$group"

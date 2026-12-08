@@ -79,8 +79,11 @@ check/static                    120        120        105        115         120
 # repository-invariants: the owner raised its Linux cells of 30 s to 35 s on
 # 2026-12-07, after the stage took 30.6 s and 30.7 s on GitHub's runners in two
 # full checks of one change that left the stage's inputs as they were; the
-# epyc-9v45 cell and the report-only macos cell keep their values.
-repository-invariants           35         35         25         35          35          30     -
+# report-only macos cell keeps its value. The owner raised the epyc-9v45 cell
+# from 25 s to 30 s on 2026-12-07, after the stage took 25.8 s on that class in
+# the full check of a change that touched none of its inputs, and 25.7 s in a
+# run of main on 2026-11-26.
+repository-invariants           35         35         30         35          35          30     -
 # test-fast-state, the test of .github/fast-state.sh, ran inside
 # repository-invariants until 2026-11-26 and is a stage of its own since. Its
 # row follows the rule above over its measured runs, though they are fewer than
