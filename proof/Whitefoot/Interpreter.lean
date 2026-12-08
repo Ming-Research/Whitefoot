@@ -425,7 +425,7 @@ that the host's termination takes, and every later one, is no strand's turn
 def inTurn (env : Env) (m : Machine P) (s : StrandId) (k : Nat) : Effect → Bool
   | .inner => true
   | .shared => namesNext s (env.inputs.sharedOrder[m.shared + k]?)
-  | .host => namesNext s (env.inputs.hostOrder[m.hostDone + k]?) && !terminatesBy env (m.hostDone + k)
+  | .host => namesNext s (env.inputs.hostOrder[m.hostDone + k]?)
   | .handleEnd o =>
     match m.obj? o with
     | some ob => namesNext s ((env.inputs.handleEndOrder o)[ob.ended + k]?)
