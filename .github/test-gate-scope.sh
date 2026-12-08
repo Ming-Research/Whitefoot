@@ -2,8 +2,10 @@
 # Feed .github/gate-scope.sh the events gate.yml, io-hosts.yml and
 # sanitizers.yml receive, with a stand-in `gh` that answers from fixtures, and
 # check each decision.
-# A stand-in that fails marks the events that must decide without a query. The
-# stand-in reads its arguments as gh does: only --paginate returns every page
+# A stand-in that fails marks the events that must decide without a query
+# (`refuse` fails every query; any other text fails the queries whose arguments
+# contain it, so that each query of a push to main fails alone). The stand-in
+# reads its arguments as gh does: only --paginate returns every page
 # of a list, and fields given with -f reach a list only under --method GET, so
 # a script that drops either gets the wrong answer. Every call's arguments are
 # logged one per line, to check that a branch name travels as one field. A push
@@ -21,7 +23,10 @@ cat > "$work/bin/gh" <<'EOF'
 #!/bin/sh
 echo "$*" >> "$FAKE_GH_LOG"
 { for arg in "$@"; do printf '%s\n' "$arg"; done; echo '--'; } >> "$FAKE_GH_ARGV"
-if [ -n "$FAKE_GH_FAIL" ]; then
+fails=
+[ "$FAKE_GH_FAIL" != refuse ] || fails=1
+[ -z "$FAKE_GH_FAIL" ] || case "$*" in *"$FAKE_GH_FAIL"*) fails=1 ;; esac
+if [ -n "$fails" ]; then
     echo "gh: stand-in refused: $*" >&2
     exit 1
 fi
@@ -99,7 +104,7 @@ second_tree=$head_tree
 work_pull='{"merged_at":"2026-10-12T10:00:00Z","base":{"ref":"main"},"head":{"ref":"work-12-0a1b2c3d","repo":{"full_name":"org/repo"}}}'
 commit_pulls="[$work_pull]"
 
-# scope EVENT REF EVENT-JSON PULLS [refuse-queries]
+# scope EVENT REF EVENT-JSON PULLS [refuse | text of the queries to fail]
 scope() {
     printf '%s\n' "$3" > "$work/event.json"
     : > "$FAKE_GH_LOG"
@@ -289,6 +294,9 @@ decides 'push to main, one of two pull requests is the engine'"'"'s' push refs/h
 expect 'push to main, one of two pull requests is the engine'"'"'s' false 'the merge of work-12-0a1b2c3d'
 commit_pulls="[$work_pull]"
 refuses 'push to main, failed query' push refs/heads/main '{}' '[]' refuse
+refuses 'push to main, failed query of the commit' push refs/heads/main '{}' '[]' "commits/$main_head --jq"
+refuses 'push to main, failed query of the second parent' push refs/heads/main '{}' '[]' "commits/$second_parent"
+refuses 'push to main, failed query of the pull requests' push refs/heads/main '{}' '[]' "/pulls"
 head_answer=$(printf 'zz\t2\t%s' "$second_parent")
 refuses 'push to main, unreadable commit' push refs/heads/main '{}' '[]'
 grep -q 'unexpected commit' "$work/err" || fail 'push to main, unreadable commit: wrong refusal'
