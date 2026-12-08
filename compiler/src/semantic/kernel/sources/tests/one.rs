@@ -242,23 +242,23 @@ fn a_routed_postcondition_is_judged_under_its_variant() {
     });
 }
 
-/// The postcondition of `relay` reached through `bounded`'s, each a
-/// disjunction over the `Full` payload; `bounded` gives `v <= low`.
-fn relayed_disjunction(low: u64) -> String {
+/// The postcondition of `relay` reached through `made`'s, each a
+/// disjunction over the `Kept` payload's flags; `made` gives `low` or the
+/// flag `second`.
+fn relayed_disjunction(second: &str) -> String {
     format!(
-        "fn bounded() -> s: Slot pure contract {{\n  ensures when Full(value: v): bor(v <= {low}_u64, v >= 8_u64);\n}} {{\n  return Slot::Full(value: 1_u64);\n}}\n\nfn relay() -> s: Slot pure contract {{\n  ensures when Full(value: v): bor(v <= 2_u64, v >= 8_u64);\n}} {{\n  let o = bounded();\n  return o;\n}}\n"
+        "struct Marks {{\n  low: Bool;\n  high: Bool;\n  other: Bool;\n}}\n\nenum Marked {{\n  Nothing();\n  Kept(marks: Marks);\n}}\n\nfn made() -> m: Marked pure contract {{\n  ensures when Kept(marks: f): bor(f.low, f.{second});\n}} {{\n  let yes = True();\n  let no = False();\n  return Marked::Kept(marks: Marks(low: yes, high: no, other: no));\n}}\n\nfn relay() -> m: Marked pure contract {{\n  ensures when Kept(marks: f): bor(f.low, f.high);\n}} {{\n  let o = made();\n  return o;\n}}\n"
     )
 }
 
 /// [DER-1, CALL-6] a callee's routed postcondition whose relation is a
 /// disjunction is asserted at the call where its variant is selected: some
 /// alternative holds there. `relay`'s exit, judged under its variant, is
-/// proved from `bounded`'s `v <= 2 or v >= 8`, and not from `v <= 3 or
-/// v >= 8`.
+/// proved from `made`'s `low or high`, and not from `low or other`.
 #[test]
 fn a_routed_disjunction_holds_where_its_variant_is_selected() {
-    for (low, proved) in [(2, true), (3, false)] {
-        with_sources_of(&relayed_disjunction(low), "relay", &mut one(), |kept, _, sources| {
+    for (second, proved) in [("high", true), ("other", false)] {
+        with_sources_of(&relayed_disjunction(second), "relay", &mut one(), |kept, _, sources| {
             let record = kept
                 .function
                 .obligations
@@ -271,7 +271,7 @@ fn a_routed_disjunction_holds_where_its_variant_is_selected() {
             let [ExitAnswer::Judged { answer, .. }] = exits.as_slice() else {
                 panic!("one judged exit: {exits:?}");
             };
-            assert_eq!(answer.outcome == Outcome::Proved, proved, "bounded gives v <= {low}: {answer:?}");
+            assert_eq!(answer.outcome == Outcome::Proved, proved, "made gives low or {second}: {answer:?}");
         });
     }
 }
