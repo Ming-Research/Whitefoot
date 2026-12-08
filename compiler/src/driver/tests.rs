@@ -13,6 +13,8 @@ mod kernel_corpus;
 mod property_table;
 mod receipts;
 mod recursive_postconditions;
+mod redundancy_corpus;
+mod redundant_deletion;
 mod relation_formation;
 mod split_advice;
 mod split_advice_corners;

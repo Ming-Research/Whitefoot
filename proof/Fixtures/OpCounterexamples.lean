@@ -3,17 +3,19 @@ import Whitefoot.OpProof.Common
 /-!
 # Statements of part L5 as first written, and as restated
 
-`CornerHullExact` and `IntervalSound` as part L5 first wrote them did not
-hold: each section gives an instance at which every hypothesis of the first
-form holds and its conclusion does not. The statements in
-`Whitefoot/OpStatements.lean` now carry the premises OP-17 and OP-18 state;
-each section shows that its counterexample fails a new premise, and gives an
-instance at which every premise of the restated statement holds, so the
-premises do not make the statement empty.
-`research/investigations/spec-redesign/LEAN-L5.md`, "Two statements
-restated", records both. The last section gives an instance at which
-`ResultsInResultType` as first written fails; "Fixes to the shared
-statements" there records it.
+`CornerHullExact`, `IntervalSound`, `AccumulationIdentityBool`,
+`AccumulationIdentityLaws` and `ResultsInResultType` as part L5 first wrote
+them did not hold: each of the four sections gives an instance at which every
+hypothesis of the first form holds and its conclusion does not. The statements in
+`Whitefoot/OpStatements.lean` are restated: the first two carry the premises
+OP-17 and OP-18 state, and each of their sections shows that its
+counterexample fails a new premise and gives an instance at which every
+premise of the restated statement holds, so the premises do not make the
+statement empty. The two accumulation statements now speak of a program's
+inventory (`Inventory.of`), which their counterexample is not; their
+section gives a family at such an inventory, and `Whitefoot/OpProof/Accumulate.lean`
+proves both. `research/investigations/spec-redesign/LEAN-L5.md`, "Two
+statements restated" and "Fixes to the shared statements", records them.
 -/
 
 namespace OpCounter
@@ -171,13 +173,75 @@ theorem refutesOutside_interval :
     simp only [decide_eq_false_iff_not]
     omega
 
+/-! ## The accumulation identity of `band`: no value of `Bool` at every inventory
+
+`AccumulationIdentityBool` and `AccumulationIdentityLaws` as first written
+quantify over every inventory, and `IdentityLaws` asks that the identity be a
+value of the cell's type. A value of the prelude's `Bool` has that type only
+where the inventory declares `Bool` (`HasType.enum_`), while `band`'s row
+admits `Bool` operands at every inventory (`admitsBool`). At the inventory
+that declares nothing, no value has type `Bool`, so `band`'s identity `true`
+is not one, though `Family.ofRow` gives `band` a family there. -/
+
+/-- `AccumulationIdentityBool` as first written. -/
+def AccumulationIdentityBoolAsFirstWritten : Prop :=
+  ∀ inv, ∀ o ∈ [Op.band, .bor, .bxor], IdentityLaws inv o Ty.bool
+
+/-- `AccumulationIdentityLaws` as first written. -/
+def AccumulationIdentityLawsAsFirstWritten : Prop :=
+  ∀ inv o t fam, Family.ofRow inv o t = some fam → IdentityLaws inv o t
+
+/-- The inventory that declares nothing. -/
+def emptyInv : Inventory := ⟨[]⟩
+
+/-- At the inventory that declares nothing, `Bool` takes the struct row. -/
+theorem emptyInv_bool_row : rowOf emptyInv Ty.bool = Rows.struct_ := by
+  first | rfl | simp [rowOf, namedRow, emptyInv, Inventory.find?, Ty.bool, Ty.prelude]
+
+/-- At the inventory that declares nothing, no value has type `Bool`. -/
+theorem emptyInv_no_bool {t : Ty} {v : Owned} (h : HasType emptyInv t v) : t ≠ Ty.bool := by
+  intro ht
+  have hr := emptyInv_bool_row
+  rw [← ht] at hr
+  cases h with
+  | int => simp [Ty.bool, Ty.prelude] at ht
+  | float => simp [Ty.bool, Ty.prelude] at ht
+  | unit => simp [Ty.bool, Ty.prelude] at ht
+  | struct_ _ _ _ _ _ hf _ _ => simp [emptyInv, Inventory.find?] at hf
+  | fieldless _ _ _ hp _ => rw [hr] at hp; simp [Rows.struct_] at hp
+  | enum_ _ _ _ _ _ _ _ hf _ _ _ => simp [emptyInv, Inventory.find?] at hf
+  | array => simp [Ty.bool, Ty.prelude] at ht
+  | box => simp [Ty.bool, Ty.prelude] at ht
+  | handle _ _ hrel => rw [hr] at hrel; simp [Rows.struct_] at hrel
+
+/-- `band` has a family at the inventory that declares nothing. -/
+theorem emptyInv_band_family : (Family.ofRow emptyInv .band Ty.bool).isSome = true := by
+  decide +kernel
+
+theorem accumulationIdentityBoolAsFirstWritten_fails : ¬ AccumulationIdentityBoolAsFirstWritten := by
+  intro h
+  obtain ⟨e, _, _, he, _⟩ := h emptyInv .band (by simp)
+  exact emptyInv_no_bool he rfl
+
+theorem accumulationIdentityLawsAsFirstWritten_fails : ¬ AccumulationIdentityLawsAsFirstWritten := by
+  intro h
+  obtain ⟨fam, hf⟩ := Option.isSome_iff_exists.mp emptyInv_band_family
+  obtain ⟨e, _, _, he, _⟩ := h emptyInv .band Ty.bool fam hf
+  exact emptyInv_no_bool he rfl
+
+/-- At a program's inventory, `band` has a family too, so the restated
+`AccumulationIdentityLaws`, which speaks only of such inventories, is not
+empty there. -/
+theorem programInv_band_family : (Family.ofRow (Inventory.of []) .band Ty.bool).isSome = true := by
+  decide +kernel
+
 /-! ## ResultsInResultType: a `Bool` has no type where the inventory lacks it
 
 `ResultsInResultType` as first written quantified over every inventory. The
 rows that give a `Bool` or a `Result` admit their operand types at any
 inventory, while a value of a prelude enum has a type only where the
 inventory holds the prelude's declaration (`HasType.enum_`). So `<` on two
-`u8` operands at an inventory that declares nothing gives `True()`, which has
+`u8` operands at the inventory that declares nothing gives `True()`, which has
 no type there. -/
 
 /-- `ResultsInResultType` as first written. -/
@@ -187,17 +251,16 @@ def ResultsInResultTypeAsFirstWritten : Prop :=
     o.select? inv [] targs tys = some (row, rt) → OperandsTyped inv tys vs →
       row.eval n o targs vs = some v → HasType inv rt v
 
-/-- An inventory that declares nothing. -/
-def emptyInventory : Inventory := ⟨[]⟩
-
-theorem lt_u8_selects :
-    Op.lt.select? emptyInventory [] [] [Ty.u8, Ty.u8] = some (rowOrder, Ty.bool) := by
+/-- `<` on two `u8` selects `rowOrder` with the Result type `Bool` at every
+inventory: its Operand types cell does not read the inventory. -/
+theorem lt_u8_selects (inv : Inventory) :
+    Op.lt.select? inv [] [] [Ty.u8, Ty.u8] = some (rowOrder, Ty.bool) := by
   unfold Op.select?
   rw [show Op.rows .lt = [rowOrder] from rfl]
   rfl
 
-theorem lt_u8_operands :
-    OperandsTyped emptyInventory [Ty.u8, Ty.u8] [.int 8 false 0, .int 8 false 1] := by
+theorem lt_u8_operands (inv : Inventory) :
+    OperandsTyped inv [Ty.u8, Ty.u8] [.int 8 false 0, .int 8 false 1] := by
   refine ⟨rfl, ?_⟩
   intro p hp
   have hz : List.zip [Ty.u8, Ty.u8] [Owned.int 8 false 0, .int 8 false 1] =
@@ -212,21 +275,10 @@ theorem lt_u8_eval :
     rowOrder.eval NanRule.canonical .lt [] [.int 8 false 0, .int 8 false 1] = some (Owned.bool true) :=
   rfl
 
-theorem bool_untyped_without_decl : ¬ HasType emptyInventory Ty.bool (Owned.bool true) := by
-  intro h
-  generalize ht : Ty.bool = t at h
-  generalize hv : Owned.bool true = v at h
-  cases h <;> first
-    | (simp [Ty.bool, Ty.prelude] at ht; done)
-    | (simp [Owned.bool] at hv; done)
-    | (simp [emptyInventory, Inventory.find?] at *; done)
-    | (subst ht; revert ‹(rowOf _ _).release = _›; decide)
-    | (subst ht
-       simp [rowOf, namedRow, classRow, emptyInventory, Inventory.find?, Rows.struct_] at *)
-
 theorem resultsInResultTypeAsFirstWritten_fails : ¬ ResultsInResultTypeAsFirstWritten := fun h =>
-  bool_untyped_without_decl
-    (h emptyInventory .lt [] [Ty.u8, Ty.u8] rowOrder Ty.bool NanRule.canonical
-      [.int 8 false 0, .int 8 false 1] (Owned.bool true) lt_u8_selects lt_u8_operands lt_u8_eval)
+  emptyInv_no_bool
+    (h emptyInv .lt [] [Ty.u8, Ty.u8] rowOrder Ty.bool NanRule.canonical
+      [.int 8 false 0, .int 8 false 1] (Owned.bool true) (lt_u8_selects _) (lt_u8_operands _) lt_u8_eval)
+    rfl
 
 end OpCounter
