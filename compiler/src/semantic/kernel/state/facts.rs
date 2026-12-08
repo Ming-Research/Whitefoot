@@ -10,9 +10,8 @@
 //! on, so a walk in program order that adds facts as it goes forms each
 //! entry about once.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
-use super::super::derive::number::Num;
 use super::super::derive::{self, search::Work};
 use super::super::relation::{Atom, RangeClause, Read, Relation, Root};
 use super::values::{Step, ValueId};
@@ -70,19 +69,10 @@ pub(crate) enum Fact {
         at: Point,
         roots: Vec<(Root, ValueId)>,
     },
-    /// A bound a join records, with no condition [STATE-4]. It gives a later
-    /// join no state form; a bound the join also carries does, as a
-    /// [`Carried`] form.
-    Bound { relation: Relation<ValueId> },
-}
-
-/// A form a join carries [STATE-4]: `form <= bound`, over values that exist
-/// after the join. It is no fact: no derivation reads it, and only a later
-/// join whose fork the carrying join dominates reads it, as a state form.
-#[derive(Clone, Debug, Eq, Hash, PartialEq)]
-pub(crate) struct Carried {
-    pub(crate) form: Vec<(ValueId, Num)>,
-    pub(crate) bound: Num,
+    /// A bound a join records, with no condition [STATE-4]. `offered` where
+    /// a later join takes it as a state form: a state form's bound no weaker
+    /// than the fact it came from.
+    Bound { relation: Relation<ValueId>, offered: bool },
 }
 
 impl Fact {
@@ -90,7 +80,7 @@ impl Fact {
     pub(crate) fn values(&self) -> Vec<ValueId> {
         match self {
             Self::Selection { value, .. } => vec![*value],
-            Self::Relation(relation) | Self::Bound { relation } => {
+            Self::Relation(relation) | Self::Bound { relation, .. } => {
                 let mut values = Vec::new();
                 relation_keys(relation, &mut values);
                 values
@@ -170,28 +160,16 @@ fn block_id(block: usize) -> Result<IrBlockId, StateFailure> {
 }
 
 /// The facts at the start of each block formed so far, in reverse
-/// postorder; the bounds each join recorded, with what they were computed
-/// from; and the forms each join carries, by join and by each value they
-/// name.
+/// postorder, and the bounds each join recorded with the facts of the
+/// inputs they were computed from.
 #[derive(Default)]
 pub(crate) struct Cache {
     entries: Vec<Vec<Fact>>,
-    bounds: HashMap<usize, Computed>,
-    carried: HashMap<usize, Vec<Carried>>,
-    naming: HashMap<ValueId, Vec<usize>>,
+    bounds: HashMap<usize, (Vec<Vec<Fact>>, Vec<Fact>)>,
     /// The derivation's work on every join's bounds so far.
     pub(crate) work: Work,
     /// How many block entries were formed, each forming again counted.
     builds: usize,
-}
-
-/// A join's bounds and what they were computed from: the facts its inputs
-/// end with, the values whose carried forms it read, and those forms.
-struct Computed {
-    inputs: Vec<Vec<Fact>>,
-    read_for: Vec<ValueId>,
-    read: Vec<Carried>,
-    bounds: Vec<Fact>,
 }
 
 impl State<'_> {
@@ -330,75 +308,18 @@ impl State<'_> {
     }
 
     /// The bounds the join at `block` records [STATE-4], computed again only
-    /// where its inputs' facts or the carried forms it read changed; the
-    /// forms it carries replace those it carried before.
+    /// where its inputs' facts changed.
     fn bounds_of(&mut self, block: usize, arms: Vec<Vec<Fact>>) -> Result<Vec<Fact>, StateFailure> {
-        let join = block_id(block)?;
-        if let Some(computed) = self.cache.bounds.get(&block)
-            && computed.inputs == arms
-            && self.carried_at(&computed.read_for, self.fork(join)) == computed.read
+        if let Some((inputs, bounds)) = self.cache.bounds.get(&block)
+            && *inputs == arms
         {
-            return Ok(computed.bounds.clone());
+            return Ok(bounds.clone());
         }
-        let joined = derive::join::bounds(self, join, &arms)?;
-        self.cache.work = derive::add(self.cache.work, joined.work);
-        self.carry(block, joined.carried);
-        self.cache.bounds.insert(
-            block,
-            Computed {
-                inputs: arms,
-                read_for: joined.read_for,
-                read: joined.read,
-                bounds: joined.facts.clone(),
-            },
-        );
-        Ok(joined.facts)
-    }
-
-    /// Makes `forms` the forms the join at `block` carries.
-    fn carry(&mut self, block: usize, forms: Vec<Carried>) {
-        if let Some(before) = self.cache.carried.remove(&block) {
-            for value in before.iter().flat_map(|form| form.form.iter().map(|(value, _)| *value)) {
-                if let Some(joins) = self.cache.naming.get_mut(&value) {
-                    joins.retain(|join| *join != block);
-                }
-            }
-        }
-        for value in forms.iter().flat_map(|form| form.form.iter().map(|(value, _)| *value)) {
-            let joins = self.cache.naming.entry(value).or_default();
-            if !joins.contains(&block) {
-                joins.push(block);
-            }
-        }
-        self.cache.carried.insert(block, forms);
-    }
-
-    /// The forms carried by the joins that dominate `fork` that name one of
-    /// `values`, each once, in the order of the joins and of their forms
-    /// [STATE-4]; none where there is no fork.
-    pub(crate) fn carried_at(&self, values: &[ValueId], fork: Option<IrBlockId>) -> Vec<Carried> {
-        let Some(fork) = fork else {
-            return Vec::new();
-        };
-        let mut joins = values
-            .iter()
-            .flat_map(|value| self.cache.naming.get(value).into_iter().flatten().copied())
-            .collect::<Vec<_>>();
-        joins.sort_by_key(|join| self.graph.rank(*join));
-        joins.dedup();
-        let mut seen = HashSet::new();
-        let mut out = Vec::new();
-        for join in joins {
-            if !self.graph.dominates(join, fork.index()) {
-                continue;
-            }
-            for form in self.cache.carried.get(&join).into_iter().flatten() {
-                if form.form.iter().any(|(value, _)| values.contains(value)) && seen.insert(form) {
-                    out.push(form.clone());
-                }
-            }
-        }
-        out
+        let join = block_id(block)?;
+        let (bounds, work) = derive::join::bounds(self, join, &arms)?;
+        self.cache.work = derive::add(self.cache.work, work);
+        self.cache.bounds.insert(block, (arms, bounds.clone()));
+        Ok(bounds)
     }
 
     /// The point before the terminator of `block`.

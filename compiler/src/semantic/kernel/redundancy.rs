@@ -349,7 +349,7 @@ fn deciding(state: &mut State<'_>, point: Point, relation: &Relation<ValueId>) -
     while index < kept.len() {
         let mut fewer = kept.clone();
         fewer.remove(index);
-        if basis_with(state, point, &fewer, Some(relation))?.0 {
+        if basis_with(state, point, &fewer, Some(relation))? {
             kept = fewer;
         } else {
             index += 1;
@@ -467,7 +467,7 @@ fn completes(form: &IrFunction, link: usize, arm: usize) -> bool {
 /// the stand-in whose states this judges forms neither.
 pub(crate) fn spell_fact(state: &State<'_>, form: &IrFunction, function: &CheckedFunction, fact: &Fact) -> String {
     match fact {
-        Fact::Relation(relation) | Fact::Bound { relation } => spell_relation(state, form, function, relation),
+        Fact::Relation(relation) | Fact::Bound { relation, .. } => spell_relation(state, form, function, relation),
         Fact::Selection { value, selected } => {
             let ty = state.type_of(*value);
             let spelled = spell_value(state, form, function, *value);

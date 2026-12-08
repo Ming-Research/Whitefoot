@@ -133,8 +133,7 @@ struct JoinCases {
 enum Opening {
     All,
     Ranges,
-    /// The type ranges and the definitions that are equalities.
-    RangesAndEqualities,
+    Equalities,
 }
 
 /// A problem being formed at one point of one state.
@@ -472,7 +471,7 @@ impl<'s, 'f> Former<'s, 'f> {
                 (vec![vec![literal]], true)
             }
             Fact::Relation(relation) => (self.alternatives(relation, true)?, true),
-            Fact::Bound { relation } => (self.alternatives(relation, true)?, false),
+            Fact::Bound { relation, .. } => (self.alternatives(relation, true)?, false),
             // A clause "when G:", a family and a range clause are facts step
             // 1 instantiates [DER-1]; it forms no instance of them, so they
             // add no literal and no rule.
@@ -539,10 +538,10 @@ impl<'s, 'f> Former<'s, 'f> {
         self.walk(Opening::Ranges)
     }
 
-    /// The type range of every atom and the definitions that are
-    /// equalities, a constant's or an offset's, with no case [STATE-4].
-    pub(crate) fn ranges_and_equalities(&mut self) -> Result<(), StateFailure> {
-        self.walk(Opening::RangesAndEqualities)
+    /// The definitions that are equalities, a constant's or an offset's,
+    /// with no type range and no case [STATE-4].
+    pub(crate) fn equalities(&mut self) -> Result<(), StateFailure> {
+        self.walk(Opening::Equalities)
     }
 
     fn walk(&mut self, opening: Opening) -> Result<(), StateFailure> {
@@ -550,7 +549,9 @@ impl<'s, 'f> Former<'s, 'f> {
             let atom = AtomId::try_from(self.opened).unwrap_or(AtomId::MAX);
             let key = self.atom_keys[self.opened];
             self.opened += 1;
-            self.range(atom, key)?;
+            if opening != Opening::Equalities {
+                self.range(atom, key)?;
+            }
             if opening != Opening::Ranges {
                 self.define(atom, key, opening == Opening::All)?;
             }

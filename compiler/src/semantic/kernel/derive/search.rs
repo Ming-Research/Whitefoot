@@ -7,22 +7,16 @@
 //! alternative the theory leaves consistent asserts it. A join's choice is
 //! probed this way only while it is near, newest join first, and is never
 //! split: it is near when a value it names, the one it defines or one its
-//! inputs' facts name, is reached. A branch reaches the values named by a
-//! literal that is no join's bound and no type's range, by an instance, by
-//! every alternative of a choice that is no join's, by a case probing or a
-//! fired rule has added, and by the two reads of each pair of reads open in
-//! it or in a branch it was split from, with their subscripts' values; of
-//! the reads of one version at equal solved subscripts, one is paired and
-//! counted. Values are compared as atoms, and the reached values only grow
-//! along a branch. Probing repeats until nothing changes. A branch
-//! saturation leaves open is split on an open item into all of its cases: a
-//! choice that is no join's (a definition of a written version, a truth
-//! combination), two reads of one version whose subscripts neither agree nor
-//! are held apart, an exclusion over its gaps, an inclusion over its
-//! members, a disequality as `<` and `>`. Every split covers its item's
-//! cases, the theory only grows with the literals and the reached values
-//! only grow, so the verdict does not depend on the order of splits and
-//! probes.
+//! inputs' facts name, is named by a literal that is no join's bound and no
+//! type's range, by an instance, by an open item, or by a case probing has
+//! added. Probing repeats until nothing changes. A branch saturation leaves
+//! open is split on an open item into all of its cases: a choice that is no
+//! join's (a definition of a written version, a truth combination), two
+//! reads of one version whose subscripts neither agree nor are held apart,
+//! an exclusion over its gaps, an inclusion over its members, a disequality
+//! as `<` and `>`. Every split covers its item's cases and the theory only
+//! grows with the literals, so the verdict does not depend on the order of
+//! splits and probes.
 //!
 //! A branch refuted without its own split's case refutes the split's other
 //! branches too, which are not tried (backjumping, as the range judgment's
