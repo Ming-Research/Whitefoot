@@ -163,6 +163,39 @@ entries, 616 more. The 924 obligations not proved are the same obligations
 with the same outcomes, listed case, function and obligation by obligation,
 so no obligation's outcome differs between B0 and the change.
 
+## Arm R
+
+Measurements of 2026-12-08, through the fast workflow, for README.md's arm R.
+
+- Commits:
+  - B4 and R are on main as merged at `054ac2b69`, which brought the derivation's shortcut (PR691). The chains are judged with the shortcut off, as main's chain test judges them.
+  - B4 is `93c53ee23`; R is `0c8ca10ad`, reporting through `1dd4f60f8`.
+- The red commit `2fac17af2` records `F <= k + m - 1`.
+
+| Chain | Arm | 16 | 32 | 64 | Literal factors |
+| --- | --- | --- | --- | --- | --- |
+| q-chainsym | B4, R | 34 / 214 / 8914 | 66 / 422 / 31850 | 130 / 838 / 119962 | 3.57, 3.77 |
+| q-flagchain | B4, R | 48 / 224 / 14332 | 96 / 448 / 55804 | 192 / 896 / 220156 | 3.89, 3.95 |
+| q-steps | B4, R | 32 / 256 / 18224 | 64 / 512 / 70752 | 128 / 1024 / 278720 | 3.88, 3.94 |
+| q-guarded | B4 | 32 / 337 / 19419, 0.46 s | 64 / 673 / 69491, 1.36 s | 128 / 1345 / 261027, 9.96 s | 3.58, 3.76 |
+| | R | 32 / 337 / 25880, 0.19 s | 64 / 673 / 109792, 1.19 s | 128 / 1345 / 533104, 12.39 s | 4.24, 4.86 |
+| q-guarded-goals | B4 | 32 / 352 / 35448, 0.76 s | 64 / 704 / 140272, 2.12 s | 128 / 1408 / 558048, 15.67 s | 3.96, 3.98 |
+| | R | 32 / 352 / 48504, 0.29 s | 64 / 704 / 244464, 1.98 s | 128 / 1408 / 1390048, 20.87 s | **5.04, 5.69** |
+
+Runs: B4 47988682723; R 47988672480, and again in the chain test on `0c8ca10ad`, run 47988677552, with the same counts.
+
+What the runs show:
+
+- B4's counts on this base equal those of B4 before the merge (the table above), so the shortcut, which is off in the chains, moves none of them.
+- R records every kept form. Each later supremum that reaches the joined value then reads q-guarded's `next_k - i <= 1` forms, about j of them at the j-th join.
+- On q-guarded-goals the joins' literals grow 5.08 and 5.74 times per doubling (36864, 187136, 1073664), so R fails item 1 of the criterion there.
+- R's probes:
+  - `q_reread_kept_k2` and `q_reread_kept_two_k2` are proved on R (run 47988677552) and open on B4 (run 47988682723);
+  - the other 26 probes keep their verdicts on R.
+- Soundness:
+  - The moved-place soundness test and `a_form_carried_through_a_join_that_moves_its_bound_proves_only_what_every_path_holds` pass on R.
+  - Both fail on the red commit (run 47988667732): a recorded bound fails at a = 5, b = 0, and `order`, which is false, is proved.
+
 ## Against the criterion
 
 1. On the change every chain's three counts grow at most 3.99 times per

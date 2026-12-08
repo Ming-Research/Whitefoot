@@ -152,6 +152,25 @@ joined value reads about j more bounds. If a join poses O(1) suprema, the
 literals stay about four-fold per doubling. If it poses O(j), they grow
 about eight-fold, and R fails item 1.
 
+## Arm R-own: only a kept form over the join's own values recorded
+
+Written after R's runs, before R-own's. R failed item 1 on q-guarded-goals
+([RESULTS.md](RESULTS.md#arm-r)).
+
+R-own is R with the recording narrowed. A kept form is recorded only where
+every value it names is a value this join joins.
+
+- Both new probes need only such forms: `x <= 10`, and `lo - hi <= -3`.
+- q-guarded's carried forms `next_k - i <= 1` name `next_k`, which is a value
+  from before the fork, so R-own does not record them.
+
+Expected, inferred and not measured:
+
+- the two probes proved, as on R;
+- every count of every chain equal to B4's, since none of the five chains
+  has a kept form over its join's own values alone;
+- the criterion as for R.
+
 ## Expected growth
 
 Inferred, not measured. On q-guarded at join j:
