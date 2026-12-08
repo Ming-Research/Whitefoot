@@ -105,7 +105,7 @@ def FrameAgreesAt (R : Realized C P Ty) (m : Machine P) (f : Frame P) (hole : Op
 the frame above it returns to exempt. -/
 def SuspendedAgree (R : Realized C P Ty) (m : Machine P) : Frame P → List (Frame P) → Prop
   | _, [] => True
-  | above, g :: rest => R.FrameAgreesAt m g above.destName ∧ R.SuspendedAgree m g rest
+  | above, g :: rest => R.FrameAgreesAt m g above.destName ∧ SuspendedAgree R m g rest
 
 /-- A strand's frames agree: the running one, and those waiting on calls. -/
 def StackAgrees (R : Realized C P Ty) (m : Machine P) : List (Frame P) → Prop
