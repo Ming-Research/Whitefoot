@@ -1,0 +1,68 @@
+struct Counter {
+  value: u64;
+}
+
+fn drain(cell: Shared<Counter>, limit: u64) -> result: u64 pure waits {
+  doc "A guarded atomic statement in a counted loop whose block leaves the loop.";
+  let taken = 0_u64;
+  for @rounds (i in 0_u64..limit) {
+    atomic state = &cell when state^.value > 0_u64 {
+      if state^.value == 3_u64 {
+        break @rounds;
+      }
+      set state^.value = state^.value -wrap 1_u64;
+      set taken = taken +wrap 1_u64;
+    }
+  }
+  return taken;
+}
+
+fn sweep(cell: Shared<Counter>, rounds: u64) -> result: u64 pure waits {
+  doc "An atomic block holding a counted loop, left by a continue of the enclosing loop.";
+  let total = 0_u64;
+  for @outer (r in 0_u64..rounds) {
+    atomic state = &cell {
+      for (k in 0_u64..4_u64) {
+        set total = total +wrap state^.value;
+      }
+      if total > 50_u64 {
+        continue @outer;
+      }
+      set state^.value = state^.value +wrap 1_u64;
+    }
+  }
+  return total;
+}
+
+fn pick(first: Shared<u64>, second: Shared<u64>, flag: Bool) -> result: u64 pure waits {
+  doc "Two objects of one type, the second reached only past a return from the block.";
+  let seen = 0_u64;
+  atomic one = &first, two = &second {
+    if flag {
+      set seen = one^;
+      return seen;
+    }
+    set seen = two^;
+    set two^ = seen +wrap 1_u64;
+  }
+  return seen;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let initial = Counter(value: 2_u64);
+  let cell = shared_new::<Counter>(value: initial);
+  let one = shared_share::<Counter>(shared: &cell);
+  let got = drain(cell: move one, limit: 2_u64);
+  let two = shared_share::<Counter>(shared: &cell);
+  let swept = sweep(cell: move two, rounds: 3_u64);
+  let first = shared_new::<u64>(value: 1_u64);
+  let second = shared_new::<u64>(value: 2_u64);
+  let a = shared_share::<u64>(shared: &first);
+  let b = shared_share::<u64>(shared: &second);
+  let yes = True();
+  let picked = pick(first: move a, second: move b, flag: yes);
+  if picked != 1_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}

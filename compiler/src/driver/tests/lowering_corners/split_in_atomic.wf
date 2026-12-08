@@ -1,0 +1,45 @@
+struct Progress {
+  written: u64;
+  notice: Option<u64>;
+}
+
+fn ready(progress: &Progress, sequence: u64) -> ready: Bool reads(progress.written), reads(progress.notice) {
+  let reached = progress^.written >= sequence;
+  if reached {
+    return True();
+  }
+  match progress^.notice {
+    None() => {
+      return False();
+    }
+    Some(..) => {
+      return True();
+    }
+  }
+}
+
+fn split_in_atomic(state: Shared<Progress>, values: &[u64]) -> result: u64 reads(values) waits {
+  doc "An atomic statement whose guard calls a helper, so its watch has a wake callback, and whose block runs a counted reduction over a parameter's range and publishes it.";
+  let sum = 0_u64;
+  atomic progress = &state when ready(progress: progress, sequence: 1_u64) {
+    let n = values^.len;
+    for (i in 0_u64..n) {
+      set sum = sum +wrap values^[i];
+    }
+    set progress^.written = sum;
+  }
+  return sum;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let data = box_array_filled::<u64>(count: 8_u64, value: 1_u64);
+  let clear = None<u64>();
+  let initial = Progress(written: 8_u64, notice: clear);
+  let state = shared_new::<Progress>(value: initial);
+  let first = shared_share::<Progress>(shared: &state);
+  let sum = split_in_atomic(state: move first, values: &data.inner[0_u64..8_u64]);
+  if sum != 8_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
