@@ -25,7 +25,7 @@ has no arrival. -/
 def ContradictoryHasNoArrival : Prop :=
   ∀ (σ : StateSetting) (derives : State σ → Obligation → Bool) (st : State σ),
     DerivationSound σ.toRelSetting (stateDerivation σ derives) →
-    contradictoryIn derives st = true → ∀ a : Arrival σ, ¬ Covers σ st a
+    contradictoryIn derives st = true → ∀ a : ArrivalAt σ, ¬ Covers σ st a
 
 theorem contradictoryHasNoArrival : ContradictoryHasNoArrival := by
   intro σ derives st hsound hc a hcov
@@ -57,7 +57,7 @@ the place its root's version names what the write leaves, and the state's
 new version gives that content there and the old content elsewhere; a write
 through a reference does so at the path whose condition holds. -/
 def WriteKeepsCovered : Prop :=
-  ∀ (σ : StateSetting) (st : State σ) (a a' : Arrival σ) (v : SValuation) (root : String)
+  ∀ (σ : StateSetting) (st : State σ) (a a' : ArrivalAt σ) (v : SValuation) (root : String)
     (place : SPath) (w : WriteKind) (ver : String),
     CoversUnder σ st a v →
     (st.has ver = false ∧ ∀ i : Nat, st.has (ver ++ "#" ++ toString i) = false ∧
@@ -69,7 +69,7 @@ def WriteKeepsCovered : Prop :=
 a function's entry whose parameters hold values of their types and whose
 requirements hold, as the call's derived obligations give them. -/
 def EntryCovered : Prop :=
-  ∀ (σ : StateSetting) (sig : EntrySig σ) (a : Arrival σ),
+  ∀ (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ),
     StateLaws σ → EntryArrival σ sig a → Covers σ (stateAtEntry σ sig) a
 
 /-- STATE-2: each fact a source row admits holds at every arrival where the
@@ -78,7 +78,7 @@ a branch's condition on the edge it takes, a selection's arm on its edge, a
 reference's formation, a constant's read and a counted binder's edge. Every
 act but a write keeps the arrival covered. -/
 def SourceFactsHold : Prop :=
-  ∀ (σ : StateSetting) (st : State σ) (a a' : Arrival σ) (v : SValuation) (act : Act σ),
+  ∀ (σ : StateSetting) (st : State σ) (a a' : ArrivalAt σ) (v : SValuation) (act : Act σ),
     StateLaws σ → CoversUnder σ st a v →
     (∀ root place w ver, act ≠ .write root place w ver) → (∀ r place w ver, act ≠ .through r place w ver) →
     ActTaken σ st v a a' act → Covers σ (st.perform act) a'
@@ -87,7 +87,7 @@ def SourceFactsHold : Prop :=
 derived by a sound derivation, holds at its point. -/
 def LocalInvariantHolds : Prop :=
   ∀ (σ : StateSetting) (derives : State σ → Obligation → Bool) (st : State σ) (inv : LocalInvariant)
-    (site : String) (a : Arrival σ),
+    (site : String) (a : ArrivalAt σ),
     DerivationSound σ.toRelSetting (stateDerivation σ derives) → Covers σ st a →
     Covers σ (st.localInvariant derives inv site) a
 
@@ -96,7 +96,7 @@ that the input's state covered: the input is not left out, each root holds
 the content of the version that input passes, and every bound holds. -/
 def JoinKeepsCovered : Prop :=
   ∀ (σ : StateSetting) (derives : State σ → Obligation → Bool) (j : String) (fork : State σ)
-    (inputs : List (State σ)) (i : Nat) (st : State σ) (a : Arrival σ),
+    (inputs : List (State σ)) (i : Nat) (st : State σ) (a : ArrivalAt σ),
     DerivationSound σ.toRelSetting (stateDerivation σ derives) → StateLaws σ →
     inputs[i]? = some st → a.took j = some i → Covers σ st a → Covers σ (join σ derives j fork inputs) a
 
@@ -105,7 +105,7 @@ the input taken, whose state is not contradictory: the theory step's
 supremum of each form bounds it in every remaining input. -/
 def JoinBoundsHold : Prop :=
   ∀ (σ : StateSetting) (derives : State σ → Obligation → Bool) (j : String) (fork : State σ)
-    (inputs : List (State σ)) (i : Nat) (st : State σ) (a : Arrival σ) (v : SValuation),
+    (inputs : List (State σ)) (i : Nat) (st : State σ) (a : ArrivalAt σ) (v : SValuation),
     StateLaws σ → inputs[i]? = some st → a.took j = some i → CoversUnder σ st a v →
     contradictoryIn derives st = false →
     ∀ fact ∈ (join σ derives j fork inputs).facts, fact.source = .join →
@@ -119,10 +119,10 @@ next-header input whose state covers it and which differs from an earlier
 header arrival only at the places the header lists as written, with the
 counted binder at the lower endpoint's value and then at `b + 1`. -/
 inductive HeaderArrival (σ : StateSetting) (entering : State σ) (h : HeaderInfo) (nexts : List (State σ)) :
-    Arrival σ → Prop
-  | base (a : Arrival σ) : Covers σ entering a → BinderHolds σ h entering a false →
+    ArrivalAt σ → Prop
+  | base (a : ArrivalAt σ) : Covers σ entering a → BinderHolds σ h entering a false →
       HeaderArrival σ entering h nexts a
-  | next (prev a : Arrival σ) (st : State σ) : HeaderArrival σ entering h nexts prev → st ∈ nexts →
+  | next (prev a : ArrivalAt σ) (st : State σ) : HeaderArrival σ entering h nexts prev → st ∈ nexts →
       Covers σ st a → UnwrittenKept σ entering h prev a → BinderHolds σ h entering a true →
       HeaderArrival σ entering h nexts a
 
@@ -132,7 +132,7 @@ and every next-header batch are derived by a sound derivation, the header's
 state covers the arrival at the header in every iteration. -/
 def HeaderCoversEveryIteration : Prop :=
   ∀ (σ : StateSetting) (derives : State σ → Obligation → Bool) (entering : State σ) (h : HeaderInfo)
-    (formed : Option Failure) (nexts : List (State σ)) (a : Arrival σ),
+    (formed : Option Failure) (nexts : List (State σ)) (a : ArrivalAt σ),
     DerivationSound σ.toRelSetting (stateDerivation σ derives) → StateLaws σ →
     headerRejection derives h formed entering nexts = none →
     HeaderArrival σ entering h nexts a → Covers σ (header σ derives entering h) a
@@ -154,7 +154,7 @@ component's calls return, the continuation's state covers the caller's
 arrival after the return: the caller's values that the call does not write
 are its activation's own, whatever the callee's activation held. -/
 def CallContinuationCovered : Prop :=
-  ∀ (σ : StateSetting) (st : State σ) (info : CallInfo σ) (a a' : Arrival σ) (v : SValuation)
+  ∀ (σ : StateSetting) (st : State σ) (info : CallInfo σ) (a a' : ArrivalAt σ) (v : SValuation)
     (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting),
     StateLaws σ → CoversUnder σ st a v → CallReturned σ st info v a a' → ReturnArgs σ st info v params →
     result.name = info.contract.result →
@@ -165,7 +165,7 @@ def CallContinuationCovered : Prop :=
 version at the function's entry has the content the activation's entry
 store holds at the parameter's place, its value there or, for a reference
 parameter, its reference. -/
-def EntryKept (σ : StateSetting) (sig : EntrySig σ) (st : State σ) (a : Arrival σ) (v : SValuation) : Prop :=
+def EntryKept (σ : StateSetting) (sig : EntrySig σ) (st : State σ) (a : ArrivalAt σ) (v : SValuation) : Prop :=
   ∀ x ty isRef, (x, ty, isRef) ∈ sig.params →
     ∃ p, a.place x = some p ∧ a.entry.get? p = contentIn (evalAll σ v st) (entryVerName x)
 
@@ -173,7 +173,7 @@ def EntryKept (σ : StateSetting) (sig : EntrySig σ) (st : State σ) (a : Arriv
 function's, in order, each holding what the activation's entry store holds
 at the parameter's place, and its result binder is the contract's, holding
 the content of the returned value `r`. -/
-def ExitReturnFrame (σ : StateSetting) (sig : EntrySig σ) (st : State σ) (r : String) (a : Arrival σ)
+def ExitReturnFrame (σ : StateSetting) (sig : EntrySig σ) (st : State σ) (r : String) (a : ArrivalAt σ)
     (v : SValuation) (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting) : Prop :=
   params.map (·.name) = sig.params.map (·.1) ∧
   (∀ e ∈ params, ∃ p, a.place e.name = some p ∧ a.entry.get? p = some e.held) ∧
@@ -197,7 +197,7 @@ owes nothing at its exits (`owedAtExit`), so its postconditions are the
 trusted base's. -/
 def ExitDerivedGivesReturn : Prop :=
   ∀ (σ : StateSetting) (derives : State σ → Obligation → Bool) (sig : EntrySig σ) (info : CallInfo σ)
-    (ex : ExitInfo) (variantOf : Route → Option Nat) (st : State σ) (r : String) (a : Arrival σ)
+    (ex : ExitInfo) (variantOf : Route → Option Nat) (st : State σ) (r : String) (a : ArrivalAt σ)
     (v : SValuation) (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting),
     DerivationSound σ.toRelSetting (stateDerivation σ derives) →
     info.contract = sig.contract →
@@ -224,7 +224,7 @@ two instances are `HeaderCoversEveryIteration` and
 execution is covered, part L8's share of SAFE-2. -/
 def StepStaysCovered : Prop :=
   ∀ {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c : C) (derives : State σ → Obligation → Bool)
-    (p : P) (a : Arrival σ),
+    (p : P) (a : ArrivalAt σ),
     StateLaws σ → DerivationSound σ.toRelSetting (stateDerivation σ derives) → HeadersAccepted σ c derives →
     SymRun σ c derives p a → ∃ st, stateAt c derives p = some st ∧ Covers σ st a
 

@@ -9,7 +9,7 @@ contradictory and whether an obligation is derived (`derives`, part L9's).
 Part L9's derivation reads its own literals, and the normalization from part
 L7's relations to them is an item of its own
 (`research/investigations/spec-redesign/LEAN-L9.md`), so until it exists the
-fixtures of part L8 (`States.lean`, `OldStates.lean`) use this stand-in.
+fixtures of part L8 (`States.lean`, `SourceStates.lean`) use this stand-in.
 
 Its theory step writes each comparison as bounds `e <= 0` (`Rel.asBounds`),
 gives each atom the interval its one-atom bounds give, and finds a set

@@ -103,7 +103,7 @@ def WriteGives (memo : List (String × Option Held)) (h : Option Held) : WriteKi
   | .consumed => h = none
 
 /-- An arrival with nothing changed but the store. -/
-def Arrival.sameBut {σ : StateSetting} (a a' : Arrival σ) : Prop :=
+def ArrivalAt.sameBut {σ : StateSetting} (a a' : ArrivalAt σ) : Prop :=
   a'.entry = a.entry ∧ a'.place = a.place ∧ a'.took = a.took
 
 /-- The concrete effect of one act on an arrival, under the valuation of the
@@ -114,7 +114,7 @@ edge is taken where the condition's value is that truth; a selection's arm
 where its facts hold, and a counted binder's edge likewise; every other act
 changes nothing, and each value it makes has a content, the step's row
 being defined there. -/
-def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arrival σ) : Act σ → Prop
+def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : ArrivalAt σ) : Act σ → Prop
   | .write root place w _ =>
     ∃ p h, placeUnder σ st v root place = some p ∧ WriteGives (evalAll σ v st) h w ∧
       a.store.put p h = some a'.store ∧ a.sameBut a'
@@ -141,15 +141,15 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
 
 /-- The concrete effect of a list of acts: each in turn, from the state the
 acts before it leave, under a valuation that covers the arrival before it. -/
-inductive ActsTaken (σ : StateSetting) : State σ → List (Act σ) → Arrival σ → Arrival σ → Prop
-  | nil (st : State σ) (a : Arrival σ) : ActsTaken σ st [] a a
-  | cons (st : State σ) (act : Act σ) (acts : List (Act σ)) (a a' a'' : Arrival σ) (v : SValuation) :
+inductive ActsTaken (σ : StateSetting) : State σ → List (Act σ) → ArrivalAt σ → ArrivalAt σ → Prop
+  | nil (st : State σ) (a : ArrivalAt σ) : ActsTaken σ st [] a a
+  | cons (st : State σ) (act : Act σ) (acts : List (Act σ)) (a a' a'' : ArrivalAt σ) (v : SValuation) :
       CoversUnder σ st a v → ActTaken σ st v a a' act → ActsTaken σ (st.perform act) acts a' a'' →
       ActsTaken σ st (act :: acts) a a''
 
 /-- The frame of a function's entry arrival: each parameter by its name,
 holding what the arrival's store holds at its place. -/
-def entryFrame (σ : StateSetting) (sig : EntrySig σ) (a : Arrival σ) : RelFrame σ.toRelSetting :=
+def entryFrame (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ) : RelFrame σ.toRelSetting :=
   { entry := a.entry, now := a.store, history := a.history,
     roots := sig.params.filterMap fun (x, ty, _) =>
       match a.place x with
@@ -160,7 +160,7 @@ def entryFrame (σ : StateSetting) (sig : EntrySig σ) (a : Arrival σ) : RelFra
 its type, each reference parameter's referent root is placed where the
 reference's path names, and the requirements hold in the entry frame, as a
 caller whose call's obligations were derived gives them [REL-6]. -/
-def EntryArrival (σ : StateSetting) (sig : EntrySig σ) (a : Arrival σ) : Prop :=
+def EntryArrival (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ) : Prop :=
   a.entry = a.store ∧
   (∀ x ty isRef, (x, ty, isRef) ∈ sig.params → ∃ p h, a.place x = some p ∧ a.store.get? p = some h ∧
     (isRef = false → ∃ w, h = .owned w ∧ σ.typed w ty = true) ∧
@@ -171,7 +171,7 @@ def EntryArrival (σ : StateSetting) (sig : EntrySig σ) (a : Arrival σ) : Prop
 call's writes name under the valuation change, and the result is the value
 a valuation may give the call's result; the callee's postconditions hold in
 the frame of the return (`PostconditionsAtReturn`). -/
-def CallReturned (σ : StateSetting) (st : State σ) (info : CallInfo σ) (v : SValuation) (a a' : Arrival σ) : Prop :=
+def CallReturned (σ : StateSetting) (st : State σ) (info : CallInfo σ) (v : SValuation) (a a' : ArrivalAt σ) : Prop :=
   a.sameBut a' ∧
   ∀ p, (∀ w ∈ callWrites σ info, ∀ t ∈ st.targetsOf st.nodes.length w.1, v.holds t.cond = true →
       ∀ q, placeUnder σ st v t.root (t.path ++ w.2) = some q → ¬ q.overlaps p) →
@@ -182,7 +182,7 @@ def CallReturned (σ : StateSetting) (st : State σ) (info : CallInfo σ) (v : S
 one at every place of a root of the entering state but those the header
 lists as written: its content is the earlier content with the written
 places, each subscript standing for any value, taken from the later. -/
-def UnwrittenKept (σ : StateSetting) (entering : State σ) (h : HeaderInfo) (a a' : Arrival σ) : Prop :=
+def UnwrittenKept (σ : StateSetting) (entering : State σ) (h : HeaderInfo) (a a' : ArrivalAt σ) : Prop :=
   a'.place = a.place ∧ a'.entry = a.entry ∧
   ∀ r ∈ entering.roots, ∀ p, a.place r.1 = some p →
     match a.store.get? p, a'.store.get? p, entering.tyOf r.2 with
@@ -194,7 +194,7 @@ def UnwrittenKept (σ : StateSetting) (entering : State σ) (h : HeaderInfo) (a 
 /-- A counted loop's binder at its header holds the lower endpoint's value on
 entering the loop, and `b + 1`, the next root's value, on a next-header
 input. -/
-def BinderHolds (σ : StateSetting) (h : HeaderInfo) (entering : State σ) (a : Arrival σ) (next : Bool) : Prop :=
+def BinderHolds (σ : StateSetting) (h : HeaderInfo) (entering : State σ) (a : ArrivalAt σ) (next : Bool) : Prop :=
   ∀ b ∈ h.counted, ∃ p q, a.place b.root = some p ∧
     (if next then a.place b.next else (entering.names.lookup b.lower).bind a.place) = some q ∧
     a.store.get? p = a.store.get? q
@@ -205,28 +205,28 @@ a step's edge; a join's input `i`, which records that the join took it; the
 header's entering edge and each next-header input; a call's return; and a
 local invariant's point, which makes no step. -/
 inductive SymRun {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c : C)
-    (derives : State σ → Obligation → Bool) : P → Arrival σ → Prop
-  | entry (p : P) (sig : EntrySig σ) (a : Arrival σ) :
+    (derives : State σ → Obligation → Bool) : P → ArrivalAt σ → Prop
+  | entry (p : P) (sig : EntrySig σ) (a : ArrivalAt σ) :
       SymCode.into c p = .entry sig → EntryArrival σ sig a → SymRun σ c derives p a
-  | step (p q : P) (acts : List (Act σ)) (st : State σ) (a a' : Arrival σ) :
+  | step (p q : P) (acts : List (Act σ)) (st : State σ) (a a' : ArrivalAt σ) :
       SymCode.into c q = .step p acts → stateAt c derives p = some st → SymRun σ c derives p a →
       ActsTaken σ st acts a a' → SymRun σ c derives q a'
   | join (q : P) (j : String) (fork : P) (inputs : List (P × List (Act σ))) (i : Nat) (p : P)
-      (acts : List (Act σ)) (st : State σ) (a a' : Arrival σ) :
+      (acts : List (Act σ)) (st : State σ) (a a' : ArrivalAt σ) :
       SymCode.into c q = .join j fork inputs → inputs[i]? = some (p, acts) → stateAt c derives p = some st →
       SymRun σ c derives p a → ActsTaken σ st acts a a' →
       SymRun σ c derives q { a' with took := fun x => if x == j then some i else a'.took x }
-  | headerEnter (q p : P) (acts : List (Act σ)) (h : HeaderInfo) (st : State σ) (a a' : Arrival σ) :
+  | headerEnter (q p : P) (acts : List (Act σ)) (h : HeaderInfo) (st : State σ) (a a' : ArrivalAt σ) :
       SymCode.into c q = .header p acts h → stateAt c derives p = some st → SymRun σ c derives p a →
       ActsTaken σ st acts a a' → BinderHolds σ h (st.applyAll acts) a' false → SymRun σ c derives q a'
   | headerNext (q p e : P) (acts eacts : List (Act σ)) (h : HeaderInfo) (st est : State σ)
-      (prev a a' : Arrival σ) :
+      (prev a a' : ArrivalAt σ) :
       SymCode.into c q = .header e eacts h → (p, acts) ∈ SymCode.nextInputs c q →
       stateAt c derives e = some est → stateAt c derives p = some st → SymRun σ c derives q prev →
       SymRun σ c derives p a → ActsTaken σ st acts a a' → UnwrittenKept σ (est.applyAll eacts) h prev a' →
       BinderHolds σ h (est.applyAll eacts) a' true → SymRun σ c derives q a'
   | continuation (q p : P) (before after : List (Act σ)) (info : CallInfo σ) (st : State σ)
-      (a a1 a2 a' : Arrival σ) (v : SValuation) (params : List (RootEntry σ.toRelSetting))
+      (a a1 a2 a' : ArrivalAt σ) (v : SValuation) (params : List (RootEntry σ.toRelSetting))
       (result : RootEntry σ.toRelSetting) :
       SymCode.into c q = .continuation p before info after → stateAt c derives p = some st →
       SymRun σ c derives p a → ActsTaken σ st before a a1 →
@@ -234,7 +234,7 @@ inductive SymRun {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c : 
       PostconditionsAtReturn σ info (returnFrame σ params result a1.store a2.store a2.history) →
       ActsTaken σ (callContinuation σ (st.applyAll before) info) after a2 a' → SymRun σ c derives q a'
   | invariant (q p : P) (acts : List (Act σ)) (inv : LocalInvariant) (site : String) (st : State σ)
-      (a a' : Arrival σ) :
+      (a a' : ArrivalAt σ) :
       SymCode.into c q = .invariant p acts inv site → stateAt c derives p = some st →
       SymRun σ c derives p a → ActsTaken σ st acts a a' → SymRun σ c derives q a'
 
@@ -262,7 +262,7 @@ whose body the program gives, from the callee's exit arrival that
 to the caller's. -/
 def Describes {C P C' P' : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] [Code C' P'] (sym : C)
     (code : C') (env : Env) (derives : State σ → Obligation → Bool)
-    (arrivals : List (Machine P') → List (P × Arrival σ)) : Prop :=
+    (arrivals : List (Machine P') → List (P × ArrivalAt σ)) : Prop :=
   ∀ ms, Execution code env ms → ∀ x ∈ arrivals ms, SymRun σ sym derives x.1 x.2
 
 /-- What part L8 takes from the parts that define its setting: the theory

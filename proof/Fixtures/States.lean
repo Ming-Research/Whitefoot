@@ -105,27 +105,27 @@ def storeOf (xs : List (String × Held)) : Store :=
 the state is, a root at the binding of its own name unless `places` says
 otherwise. -/
 def arrive (xs : List (String × Held)) (took : List (String × Nat) := [])
-    (places : List (String × String) := []) : Arrival stSetting :=
+    (places : List (String × String) := []) : ArrivalAt stSetting :=
   { store := storeOf xs, entry := storeOf xs, history := ([] : List Root),
     place := fun r => some (pl ((places.lookup r).getD r)), took := fun j => took.lookup j }
 
 /-- The witness valuation of an arrival: the content of each version with no
 cases, each value of its own, and the arrival's join choices and places. -/
-def witness (a : Arrival stSetting) (base : List (String × Owned)) (own : List (String × Held) := []) :
+def witness (a : ArrivalAt stSetting) (base : List (String × Owned)) (own : List (String × Held) := []) :
     SValuation :=
   { base := fun x => base.lookup x, own := fun x => own.lookup x, took := a.took, place := a.place }
 
-def problems (st : St) (a : Arrival stSetting) (v : SValuation) : List String :=
+def problems (st : St) (a : ArrivalAt stSetting) (v : SValuation) : List String :=
   (checkCovers stSetting st a v (fun _ => "")).problems
 
-def covered (st : St) (a : Arrival stSetting) (v : SValuation) : Bool := (problems st a v).isEmpty
+def covered (st : St) (a : ArrivalAt stSetting) (v : SValuation) : Bool := (problems st a v).isEmpty
 
 /-- Whether STATE-1 fails for a root's content, the first conjunct. -/
-def contentFails (st : St) (a : Arrival stSetting) (v : SValuation) : Bool :=
+def contentFails (st : St) (a : ArrivalAt stSetting) (v : SValuation) : Bool :=
   (problems st a v).any (·.startsWith "the root")
 
 /-- Whether STATE-1 fails for a fact, the second conjunct. -/
-def factFails (st : St) (a : Arrival stSetting) (v : SValuation) : Bool :=
+def factFails (st : St) (a : ArrivalAt stSetting) (v : SValuation) : Bool :=
   (problems st a v).any (·.startsWith "the fact")
 
 /-- What fails of STATE-1's meaning for a frame (`ModelsUnder`): a root of
@@ -171,7 +171,7 @@ def st : St :=
   let s1 := (callContinuation stSetting {} (k "c1" "call 1")).applyAll [.declare "x" "x" "c1" "x1"]
   (callContinuation stSetting s1 (k "c2" "call 2")).applyAll [.declare "y" "y" "c2" "y1"]
 
-def a : Arrival stSetting := arrive [("x", o 7), ("y", o 7)]
+def a : ArrivalAt stSetting := arrive [("x", o 7), ("y", o 7)]
 def v : SValuation := witness a [] [("c1", o 7), ("c2", o 7)]
 
 /-- The wrong checker's state: the two results differ. -/
@@ -217,11 +217,11 @@ def taken : St :=
 
 /-- The second iteration, just after `g` returned 15: `i` is 2 and `prev` the
 first iteration's 5. -/
-def a2 : Arrival stSetting := arrive [("i", o 2), ("prev", o 5), ("v", o 15)]
+def a2 : ArrivalAt stSetting := arrive [("i", o 2), ("prev", o 5), ("v", o 15)]
 def v2 : SValuation := witness a2 [("entry i", u 1)] [("L prev", o 5), ("L i", o 2), ("gv", o 15)]
 
 /-- The first iteration, on the true edge after `prev` was set to 5. -/
-def a1 : Arrival stSetting := arrive [("i", o 1), ("prev", o 5), ("v", o 5)]
+def a1 : ArrivalAt stSetting := arrive [("i", o 1), ("prev", o 5), ("v", o 5)]
 def v1 : SValuation := witness a1 [("entry i", u 1)] [("L prev", o 0), ("L i", o 1), ("gv", o 5)]
 
 /-- The wrong state: the first iteration's branch fact read as a fact of the
@@ -263,7 +263,7 @@ def afterH : St := (callContinuation stSetting (entry.applyAll [.read "vn" "n" [
 
 def afterF : St := (callContinuation stSetting afterH fInfo).applyAll [.read "vx" "x" []]
 
-def a : Arrival stSetting := arrive [("n", o 3), ("x", o 3)]
+def a : ArrivalAt stSetting := arrive [("n", o 3), ("x", o 3)]
 def v : SValuation := witness a [("entry n", u 3)] [("hx", o 3), ("fr", o 0)]
 
 /-- The wrong state: the callee's instance of `h`'s fact taken as the caller's. -/
@@ -293,7 +293,7 @@ def swapped : St :=
   entry.applyAll [.read "va" "a" [], .read "vs" "s" [], .write "a" [] (.value "vs") "a1",
     .write "s" [] (.value "va") "s1"]
 
-def a : Arrival stSetting := arrive [("a", .owned (arrV [1, 2, 3])), ("s", .owned (arrV [1, 2]))]
+def a : ArrivalAt stSetting := arrive [("a", .owned (arrV [1, 2, 3])), ("s", .owned (arrV [1, 2]))]
 def v : SValuation := witness a [("entry a", arrV [1, 2]), ("entry s", arrV [1, 2, 3])]
 
 def wrong : St := swapped.setRoot "a" "entry a"
@@ -336,11 +336,11 @@ def store (rows : List Int) (k l : Int) : List (String × Held) :=
   [("rows", .owned (rowsV rows)), ("a", o 0), ("b", o 0), ("k", o k), ("l", o l)]
 
 /-- `k < l`: the row read at `[0][1]` keeps 4. -/
-def aApart : Arrival stSetting := arrive (store [0, 4] 0 1)
+def aApart : ArrivalAt stSetting := arrive (store [0, 4] 0 1)
 def vApart : SValuation := witness aApart (base [3, 4] 0 1)
 
 /-- `k == l`: the write reaches the read. -/
-def aSame : Arrival stSetting := arrive (store [3, 0] 1 1)
+def aSame : ArrivalAt stSetting := arrive (store [3, 0] 1 1)
 def vSame : SValuation := witness aSame (base [3, 4] 1 1)
 
 def wrong : St := before.applyAll [.write "rows" [.index "vb", .index "vl"] (.value "zero") "rows1",
@@ -369,7 +369,7 @@ def entry : St :=
 
 def read : St := entry.applyAll [.read "h" "p^" [.field "hi"]]
 
-def a : Arrival stSetting :=
+def a : ArrivalAt stSetting :=
   arrive [("p", .ref (pl "obj")), ("obj", .owned (pairV 1 9 0))] [] [("p^", "obj")]
 def v : SValuation := witness a [("entry p^", pairV 1 9 0)]
 
@@ -412,12 +412,12 @@ def written : St :=
   joined.applyAll [.read "vr" "r" [], .read "vy" "y" [], .through "vr" [.field "lo"] (.value "vy") "W",
     .read "v" "s" [.field "lo"], .read "tc" "t" [.field "lo"]]
 
-def aE : Arrival stSetting :=
+def aE : ArrivalAt stSetting :=
   arrive [("x", o 5), ("y", o 9), ("s", .owned (pairV 9 0 0)), ("t", .owned (pairV 1 0 0)), ("r", .ref (pl "s"))]
     [("J", 0)]
 def vE : SValuation := witness aE [("entry x", u 5), ("entry y", u 9)]
 
-def aNotE : Arrival stSetting :=
+def aNotE : ArrivalAt stSetting :=
   arrive [("x", o 12), ("y", o 9), ("s", .owned (pairV 1 0 0)), ("t", .owned (pairV 9 0 0)), ("r", .ref (pl "t"))]
     [("J", 1)]
 def vNotE : SValuation := witness aNotE [("entry x", u 12), ("entry y", u 9)]
@@ -458,10 +458,10 @@ def before : St :=
 
 def after : St := callContinuation stSetting before bumpInfo
 
-def a : Arrival stSetting := arrive [("s", .owned (pairV 7 2 0)), ("r", .ref (pl "s"))]
+def a : ArrivalAt stSetting := arrive [("s", .owned (pairV 7 2 0)), ("r", .ref (pl "s"))]
 def v : SValuation := witness a [] [("call bump write 0#0", o 7), ("br", o 0)]
 
-def aHi : Arrival stSetting := arrive [("s", .owned (pairV 7 9 0)), ("r", .ref (pl "s"))]
+def aHi : ArrivalAt stSetting := arrive [("s", .owned (pairV 7 9 0)), ("r", .ref (pl "s"))]
 def vHi : SValuation := witness aHi [] [("call bump write 0#0", o 7), ("br", o 0)]
 
 def wrong : St := after.setRoot "s" "s0"
@@ -498,7 +498,7 @@ def fSig : EntrySig stSetting :=
 def atExit : St :=
   (stateAtEntry stSetting fSig).applyAll [.lit "ten" (u 10) u64, .write "x" [] (.value "ten") "x1", .lit "ret" (u 5) u64]
 
-def a : Arrival stSetting := { arrive [("x", o 10)] with entry := storeOf [("x", o 3)] }
+def a : ArrivalAt stSetting := { arrive [("x", o 10)] with entry := storeOf [("x", o 3)] }
 def v : SValuation := witness a [("entry x", u 3)] []
 
 def retFrame : RelFrame stSetting.toRelSetting :=

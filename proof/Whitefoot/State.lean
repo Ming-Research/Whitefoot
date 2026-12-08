@@ -22,7 +22,7 @@ namespace Kernel
 /-- The rows of STATE-2's table, the sources of facts. Each fact carries the
 row it entered by; the definition that forms a row's fact admits it at the
 point or on the edge the row's second column names, and nowhere else. -/
-inductive Source where
+inductive FactSource where
   | type
   | measure
   | row
@@ -38,12 +38,12 @@ inductive Source where
   deriving DecidableEq, Repr
 
 /-- Every source, in the table's order. -/
-def Source.all : List Source :=
+def FactSource.all : List FactSource :=
   [.type, .measure, .row, .branch, .arm, .entry, .formation, .constant, .join, .header, .call,
    .invariant]
 
 /-- A source as a report names it. -/
-def Source.text : Source → String
+def FactSource.text : FactSource → String
   | .type => "a value's type"
   | .measure => "a read of a measure"
   | .row => "an application of an operation table row"
@@ -68,7 +68,7 @@ structure Fact where
   id : String
   cond : Cond
   stated : Stated
-  source : Source
+  source : FactSource
   formsLater : Bool := true
 
 /-- What a node is: a value or a version. -/
@@ -141,7 +141,7 @@ def setRoot (st : State σ) (r ver : String) : State σ :=
   { st with roots := (r, ver) :: st.roots.filter (·.1 != r) }
 
 /-- The state with a fact, unless a fact of that name is in it already. -/
-def addFact (st : State σ) (id : String) (c : Cond) (s : Stated) (src : Source)
+def addFact (st : State σ) (id : String) (c : Cond) (s : Stated) (src : FactSource)
     (later : Bool := true) : State σ :=
   if st.facts.any (·.id == id) then st
   else { st with facts := st.facts ++ [{ id, cond := c, stated := s, source := src, formsLater := later }] }
@@ -398,7 +398,7 @@ def Models (σ : StateSetting) (st : State σ) (f : RelFrame σ.toRelSetting) : 
 the execution's history, the place of each root of the activation, and the
 input each join of the activation took most recently, which is the edge its
 activation took in the current iteration of each enclosing loop. -/
-structure Arrival (σ : StateSetting) where
+structure ArrivalAt (σ : StateSetting) where
   store : Store
   entry : Store
   history : σ.History
@@ -410,14 +410,14 @@ structure Arrival (σ : StateSetting) where
 valuation's places and join choices are the arrival's, every root of the
 state holds in the arrival's store the content the state gives its
 version, and every fact whose condition holds is true. -/
-def CoversUnder (σ : StateSetting) (st : State σ) (a : Arrival σ) (v : SValuation) : Prop :=
+def CoversUnder (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (v : SValuation) : Prop :=
   v.took = a.took ∧ v.place = a.place ∧ v.choosesIn st ∧
   (∀ r ∈ st.roots, ∃ p, a.place r.1 = some p ∧ a.store.get? p = contentIn (evalAll σ v st) r.2) ∧
   FactsHold σ st v a.entry a.store a.history
 
 /-- A state covers an arrival when some valuation consistent with it makes
 STATE-1 hold. -/
-def Covers (σ : StateSetting) (st : State σ) (a : Arrival σ) : Prop :=
+def Covers (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) : Prop :=
   ∃ v, CoversUnder σ st a v
 
 mutual
@@ -456,14 +456,14 @@ roots' contents it compared, how many facts it evaluated, each by its
 source, and each content or fact that failed. -/
 structure CoverReport where
   contents : List String := []
-  facts : List Source := []
+  facts : List FactSource := []
   problems : List String := []
 
 /-- Decide STATE-1 for an arrival under a valuation whose places and join
 choices are the arrival's: each root's content, each join's choice, and
 each fact whose condition holds, decided over its finite ranges. `kind`
 names the transfer that made each version, for the report. -/
-def checkCovers (σ : StateSetting) (st : State σ) (a : Arrival σ) (v : SValuation)
+def checkCovers (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (v : SValuation)
     (kind : String → String) : CoverReport :=
   let memo := evalAll σ v st
   let fr := frameOf σ st memo a.entry a.store a.history

@@ -208,7 +208,7 @@ Parts L2, L5 and L8 are not on main. What joins them:
   setting `theoryContra` over a list of relations. In its `StateLaws`, it
   assumes that a contradictory set has no frame. L9's `theory` takes
   `List Lit` and the reads. Through the normalization above,
-  `DerTheorySound` gives L8's premise. L8's fixture `OldStates` runs a
+  `DerTheorySound` gives L8's premise. L8's fixture `SourceStates` runs a
   stand-in interval theory until then; it is where the fragment's cases
   first run through this theory end to end.
 - **The problem of an obligation.** No item's plan maps L8's state to an L9
