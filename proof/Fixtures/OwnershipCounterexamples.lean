@@ -1204,7 +1204,9 @@ the entry state alone, whatever returned to it: a backedge to node 0
 delivered its description of a reference variable to no state. `walk(p, q)`
 branches on `p^` at its entry node, and its body rebinds `p = &q^` and
 continues. On the second arrival `p` holds `q`'s target, and the state there
-gives `p` its own entry target alone. -/
+gave `p` its own entry target alone. The entry state now joins the summary
+of a header at node 0 as any header's entering description does
+(`enterHolders`): the state gives `p` both targets, and the run is clean. -/
 
 /-- `walk(&x, &y)`, where `walk(p, q)`'s entry node branches on `p^` and its
 body rebinds `p = &q^` and returns to it. -/
@@ -1224,9 +1226,9 @@ def entryLoop : Lowered :=
         nd [retUnit] []] }] }
 
 #guard premisesHold entryLoop
-#eval expectEq "entryLoop: the roots of p at walk's entry node" (rootsAt entryLoop (1, 0) "p") ["^p"]
-#eval expectEq "entryLoop: the first frame that does not agree"
-  (((checkRun entryLoop).of "FrameAgrees").head?) (some "function 1 node 0")
+#eval expectEq "entryLoop: the roots of p at walk's entry node" (rootsAt entryLoop (1, 0) "p") ["^p", "^q"]
+#eval expectEq "entryLoop: its run's exit and findings"
+  (let r := checkRun entryLoop; (r.exit, r.findings.take 3, r.releasedOnce)) (some 0, [], true)
 
 /-! ## The remaining node of an owner whose type lacks drop
 

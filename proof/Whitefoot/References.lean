@@ -653,18 +653,23 @@ predecessors' (`joinLive`, `joinHolders`), whose disagreement is LIV-1's
 rejection at every join, a loop head included; a loop head takes its entering
 edges' joined liveness, judged against the backedges by `loopAgreement`, and
 for its reference variables the summary `extra` gives joined with the
-entering edges' descriptions (`enterHolders`). -/
+entering edges' descriptions (`enterHolders`). The entry node's state is the
+entry state, which is what enters a loop whose head it is: its reference
+variables' descriptions join that header's summary in the same way. -/
 def runPass (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty)
     (extra : List (Nat × List (Holder Ty))) : PassOut Ty :=
   (List.range b.nodes.length).foldl (fun acc j =>
     let c : Ctx Ty := { tc, pr, body := b, node := j, counted := countedAt b j }
     let ps := (preds b j).filterMap fun i => (acc.outs[i]?).bind id
     let joined : List (Holder Ty) := ps.foldl (fun hs s => joinHolders hs s.holders) []
+    let summary : List (Holder Ty) := ((extra.find? (·.1 == j)).map (·.2)).getD []
     let (inSt, jr) : AState Ty × List OwnRejection :=
-      if j == 0 then (entryState b, [])
+      if j == 0 then
+        let s := entryState b
+        ({ s with holders := enterHolders j s.holders summary }, [])
       else if (heads b).contains j then
         let (s, rs) := joinLive c ps
-        ({ s with holders := enterHolders j joined (((extra.find? (·.1 == j)).map (·.2)).getD []) }, rs)
+        ({ s with holders := enterHolders j joined summary }, rs)
       else
         let (s, rs) := joinLive c ps
         ({ s with holders := joined }, rs)
