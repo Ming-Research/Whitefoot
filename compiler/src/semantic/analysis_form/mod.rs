@@ -133,7 +133,8 @@ impl<'a> ProgramAnalysis<'a> {
     }
 
     /// Builds `function`'s analysis phase, as the checker built it before
-    /// its proof analysis.
+    /// its proof analysis. The build names no source text: only the new
+    /// checker's keys and payloads read the names, so none is given.
     pub(crate) fn build(&self, function: &CheckedFunction) -> Result<IrFunction, SemanticCompilerFailure> {
         build(
             function,
@@ -142,6 +143,11 @@ impl<'a> ProgramAnalysis<'a> {
                 constants: self.constants,
                 nominals: self.nominals,
                 elements: self.elements,
+                names: SourceNames {
+                    node: &|_: &NodePath| -> Option<String> { None },
+                    function: &|_: super::model::FunctionId| -> Option<String> { None },
+                    module: &|_: crate::ModuleId| -> Option<String> { None },
+                },
             },
         )
     }
