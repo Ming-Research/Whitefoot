@@ -264,7 +264,7 @@ ResultFactsSoundExact L5 open
 
 # #858 OpProof/FactsOther.lean
 ResultFactsSoundIntOther L5 open
-ResultFactsSoundRest L5 open
+ResultFactsSoundRest L5 proved resultFactsSoundRest
 
 # #863 OpProof/Values.lean
 ResultsInResultType L5 open
