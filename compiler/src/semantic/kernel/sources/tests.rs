@@ -90,12 +90,15 @@ fn with_sources_of(
 type Residual = Box<dyn FnMut(&Goal) -> Option<Vec<Relation<ValueId>>>>;
 
 /// A derivation whose intervals, outcomes, residuals and contradictions a
-/// test writes, keeping each goal it judged.
+/// test writes, keeping each goal it judged: `contradictory` answers both
+/// questions of contradiction, and `no_split`, where it is given, the
+/// theory step's with no split alone.
 struct Scripted {
     outcome: Box<dyn FnMut(&Goal) -> Outcome>,
     residual: Residual,
     intervals: HashMap<ValueId, (i128, i128)>,
     contradictory: bool,
+    no_split: Option<bool>,
     judged: Vec<(Point, Goal)>,
 }
 
@@ -106,6 +109,7 @@ impl Scripted {
             residual: Box::new(|_: &Goal| None),
             intervals: HashMap::new(),
             contradictory: false,
+            no_split: None,
             judged: Vec::new(),
         }
     }
@@ -137,6 +141,14 @@ impl Derivation for Scripted {
             judged.residual = residual;
         }
         Ok(Some(judged))
+    }
+
+    fn contradictory_with_no_split(
+        &mut self,
+        _: &mut State<'_>,
+        _: Point,
+    ) -> Result<bool, crate::semantic::kernel::state::StateFailure> {
+        Ok(self.no_split.unwrap_or(self.contradictory))
     }
 
     fn contradictory(
@@ -188,6 +200,14 @@ impl Derivation for Narrowing {
         Ok(Some(Judged::whole(Outcome::Proved, goal)))
     }
 
+    fn contradictory_with_no_split(
+        &mut self,
+        _: &mut State<'_>,
+        _: Point,
+    ) -> Result<bool, crate::semantic::kernel::state::StateFailure> {
+        Ok(false)
+    }
+
     fn contradictory(
         &mut self,
         _: &mut State<'_>,
@@ -222,6 +242,15 @@ impl Derivation for Reading {
     ) -> Result<Option<Judged>, crate::semantic::kernel::state::StateFailure> {
         state.facts(point)?;
         Ok(Some(Judged::whole(Outcome::Proved, goal)))
+    }
+
+    fn contradictory_with_no_split(
+        &mut self,
+        state: &mut State<'_>,
+        point: Point,
+    ) -> Result<bool, crate::semantic::kernel::state::StateFailure> {
+        state.facts(point)?;
+        Ok(false)
     }
 
     fn contradictory(
@@ -655,7 +684,10 @@ fn remainder_by_a_constant_and_reinterpret_publish_exact_relations() {
 }
 
 /// [OP-17] a fact whose computation does not fit i128 is not published, and
-/// nothing is published at a point whose state is contradictory.
+/// a row publishes nothing at a point whose facts the theory step finds
+/// contradictory with no split, and publishes where only the whole state is
+/// contradictory [STATE-1]; a branch's facts, which are no row's, are
+/// published on its edges at a point contradictory either way [STATE-2].
 #[test]
 fn a_row_publishes_nothing_over_i128_or_at_a_contradictory_point() {
     with_row_state(|state, [a, b, _, _, _, _], [unsigned, _]| {
@@ -663,18 +695,29 @@ fn a_row_publishes_nothing_over_i128_or_at_a_contradictory_point() {
         let (_, facts) = applied(state, IrIntegerOperation::MultiplyExact, IntegerType::U64, unsigned, &[a, b], &[big, big]);
         assert!(facts.is_empty(), "a product hull beyond i128 publishes nothing: {facts:?}");
     });
-    let items = "fn wrapped(a: u64, b: u64) -> r: u64 pure {\n  let s = a +wrap b;\n  return s;\n}\n";
-    let mut derivation = Scripted::all(Outcome::Proved);
-    derivation.contradictory = true;
-    with_sources_of(items, "wrapped", &mut derivation, |kept, state, _| {
-        let (at, result, _) = define_of(&kept.form, IrIntegerOperation::AddWrap);
-        let result = state.class(result).expect("a class");
-        let facts = state.facts(next(at)).expect("facts");
-        assert!(
-            !facts.iter().any(|fact| fact.values().contains(&result)),
-            "a contradictory point publishes nothing: {facts:?}"
-        );
-    });
+    let items = "fn wrapped(a: u64, b: u64) -> r: u64 pure {\n  let s = a +wrap b;\n  if a < b {\n    return s;\n  }\n  return a;\n}\n";
+    for (whole, no_split, published) in [(true, true, false), (true, false, true), (false, false, true)] {
+        let mut derivation = Scripted::all(Outcome::Proved);
+        derivation.contradictory = whole;
+        derivation.no_split = Some(no_split);
+        with_sources_of(items, "wrapped", &mut derivation, |kept, state, _| {
+            let (at, result, _) = define_of(&kept.form, IrIntegerOperation::AddWrap);
+            let result = state.class(result).expect("a class");
+            let facts = state.facts(next(at)).expect("facts");
+            assert_eq!(
+                facts.iter().any(|fact| fact.values().contains(&result)),
+                published,
+                "whole {whole}, with no split {no_split}: {facts:?}"
+            );
+            let (yes, _) = bool_targets(&kept.form, None);
+            let (a, b) = (entry_of(kept, state, "a"), entry_of(kept, state, "b"));
+            let taken = state.facts(point(yes, 0)).expect("facts");
+            assert!(
+                taken.contains(&holds(&[(a, 1)], Written::Less, &[(b, 1)], 0)),
+                "the branch's edge holds its fact: {taken:?}"
+            );
+        });
+    }
 }
 
 const SUM: &str = "fn sum(a: u64, b: u64) -> r: u64 pure contract {\n  requires a <= 10_u64;\n  requires b <= 10_u64;\n} {\n  let s = a + b;\n  return s;\n}\n";
@@ -1508,6 +1551,7 @@ fn payloads_spell_values_as_written() {
             contracts: &form.contracts,
             constants: &form.constants,
             names: &form.names,
+            vacuity: super::Vacuity::Unasked,
         };
         let text = super::spelling(&mut state, &mut proved(), &context, at, value).expect("a spelling");
         assert_eq!(text, spelled, "{name}");
@@ -1572,6 +1616,7 @@ fn payloads_spell_values_as_written() {
         contracts: &form.contracts,
         constants: &form.constants,
         names: &form.names,
+        vacuity: super::Vacuity::Unasked,
     };
     for (relation, spelled) in [
         (atom(&[(s, 2)], Written::LessEqual, &[(x, 1)], 0), "2_u64 * (x + 1_u64) <= x"),

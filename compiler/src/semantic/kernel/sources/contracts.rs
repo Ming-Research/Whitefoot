@@ -673,7 +673,7 @@ pub(crate) fn call(
             None => fact,
         });
     }
-    Walk::publish(state, derivation, point, after, facts)?;
+    Walk::publish(state, after, facts);
     crate::semantic::kernel::invariant::boundary::call(walk, state, derivation, point, result, call)
 }
 

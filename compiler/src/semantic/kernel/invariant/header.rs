@@ -296,7 +296,7 @@ pub(crate) fn base(
                 }),
             }
         }
-        Walk::publish(state, derivation, at, at, facts)?;
+        Walk::publish(state, at, facts);
     }
     walk.batches.insert(header.index(), batch);
     Ok(())

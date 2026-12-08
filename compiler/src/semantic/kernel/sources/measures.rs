@@ -7,7 +7,6 @@
 
 use super::Walk;
 use super::super::derive::Outcome;
-use super::derivation::Derivation;
 use super::obligations::RecordKind;
 use super::operations::{relation, sum};
 use crate::ir::{IrPlaceId, IrRootKey, IrStep, IrValueId};
@@ -27,7 +26,6 @@ fn holds(left: &[(ValueId, i128)], written: Written, right: &[(ValueId, i128)], 
 pub(crate) fn read(
     walk: &mut Walk<'_>,
     state: &mut State<'_>,
-    derivation: &mut dyn Derivation,
     point: Point,
     result: IrValueId,
     place: IrPlaceId,
@@ -51,7 +49,8 @@ pub(crate) fn read(
         block: point.block,
         index: point.index + 1,
     };
-    Walk::publish(state, derivation, point, after, facts)
+    Walk::publish(state, after, facts);
+    Ok(())
 }
 
 /// [CONST-2] a read of a named constant at `steps` lies between the least
@@ -137,7 +136,6 @@ fn measure_facts(
 pub(crate) fn borrow(
     walk: &mut Walk<'_>,
     state: &mut State<'_>,
-    derivation: &mut dyn Derivation,
     point: Point,
     place: IrPlaceId,
 ) -> Result<(), StateFailure> {
@@ -170,5 +168,6 @@ pub(crate) fn borrow(
     let facts = holds(&[(length, 1)], Written::Equal, &[(end, 1), (start, -1)], 0)
         .into_iter()
         .collect();
-    Walk::publish(state, derivation, point, after, facts)
+    Walk::publish(state, after, facts);
+    Ok(())
 }

@@ -7,7 +7,6 @@
 //! the state already holds of the edge.
 
 use super::Walk;
-use super::derivation::Derivation;
 use super::operations::{self, Family, IntegerStep, Mode, domain_atom, relation, sum, with_mode};
 use crate::ir::{IrBooleanOperation, IrConversionMode, IrEnumType, IrOperation, IrTerminator};
 use crate::semantic::kernel::relation::Written;
@@ -29,11 +28,10 @@ pub(crate) const fn negated(written: Written) -> Written {
 }
 
 /// The facts each edge of the terminator ending at `end` holds, added on
-/// the edges unless the state at `end` is contradictory.
+/// the edges.
 pub(crate) fn terminator(
     walk: &Walk<'_>,
     state: &mut State<'_>,
-    derivation: &mut dyn Derivation,
     end: Point,
     terminator: &IrTerminator,
 ) -> Result<(), StateFailure> {
@@ -57,7 +55,7 @@ pub(crate) fn terminator(
         }
     }
     for (slot, facts) in edges {
-        Walk::publish_on_edge(state, derivation, end, EdgeId { from: end.block, slot }, facts)?;
+        Walk::publish_on_edge(state, EdgeId { from: end.block, slot }, facts)?;
     }
     Ok(())
 }
@@ -171,11 +169,13 @@ fn checked_ok(walk: &Walk<'_>, state: &mut State<'_>, value: ValueId, tag: u32) 
         return Ok(Vec::new());
     };
     let operands = state.operands(value).to_vec();
-    let intervals = walk
-        .checked
-        .get(&value)
-        .cloned()
-        .unwrap_or_else(|| vec![None; operands.len()]);
+    let intervals = match walk.checked.get(&value) {
+        Some(Some(intervals)) => intervals.clone(),
+        // Each step that gives the value was at a point whose row
+        // publishes nothing [OP-17].
+        Some(None) => return Ok(Vec::new()),
+        None => vec![None; operands.len()],
+    };
     let exact_value = state.apply_row(
         &IrOperation::Integer {
             operation: exact,

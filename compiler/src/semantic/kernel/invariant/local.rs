@@ -89,7 +89,7 @@ pub(crate) fn record(
             block: point.block,
             index: point.index + 1,
         };
-        Walk::publish(state, derivation, point, after, vec![fact])?;
+        Walk::publish(state, after, vec![fact]);
     }
     Ok(())
 }

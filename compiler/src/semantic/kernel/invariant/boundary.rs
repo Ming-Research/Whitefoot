@@ -411,7 +411,8 @@ pub(crate) fn call(
             Err(unsupported) => walk.sources.unformed.push(unsupported),
         }
     }
-    Walk::publish(state, derivation, point, after, facts)
+    Walk::publish(state, after, facts);
+    Ok(())
 }
 
 /// The invariants the function's exits owe as postconditions: each its

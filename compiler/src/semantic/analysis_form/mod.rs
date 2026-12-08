@@ -94,10 +94,19 @@ pub(crate) fn check_form(
     #[cfg(test)]
     super::kernel::permission::recording::observe(function, &form);
     Ok((inputs.rule_set == crate::RuleSet::Draft).then(|| {
-        super::kernel::sources::judged(function, &form, inputs, super::kernel::derive::Shortcuts::On)
+        super::kernel::sources::judged(function, &form, inputs, super::kernel::derive::Shortcuts::On, DRAFT_VACUITY)
             .map(|(sources, _)| sources)
     }))
 }
+
+/// Whether the draft check asks, of each goal the new checker proves,
+/// whether its state is contradictory: only a test build keeps the report
+/// of goals that succeed only there, which the pinned repairs are checked
+/// against.
+#[cfg(test)]
+const DRAFT_VACUITY: super::kernel::sources::Vacuity = super::kernel::sources::Vacuity::Asked;
+#[cfg(not(test))]
+const DRAFT_VACUITY: super::kernel::sources::Vacuity = super::kernel::sources::Vacuity::Unasked;
 
 /// Builds the analysis phase of one checked function that has a body.
 pub(crate) fn build(

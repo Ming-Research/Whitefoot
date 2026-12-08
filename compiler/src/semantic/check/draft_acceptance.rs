@@ -134,7 +134,7 @@ impl TypeContext<'_> {
             found.extend(
                 answers
                     .into_iter()
-                    .filter(|answer| answer.outcome == Outcome::Proved && answer.contradictory)
+                    .filter(|answer| answer.outcome == Outcome::Proved && answer.contradictory == Some(true))
                     .map(|_| format!("a {kind:?} goal of the {} record", record.rule.id())),
             );
         }
@@ -142,7 +142,7 @@ impl TypeContext<'_> {
             sources
                 .draft_only
                 .iter()
-                .filter(|drafted| drafted.answer.outcome == Outcome::Proved && drafted.answer.contradictory)
+                .filter(|drafted| drafted.answer.outcome == Outcome::Proved && drafted.answer.contradictory == Some(true))
                 .map(|drafted| format!("a {:?} goal", drafted.kind)),
         );
         if let Ok(mut kept) = self.draft_contradictions.lock() {

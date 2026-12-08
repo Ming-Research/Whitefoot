@@ -1,6 +1,8 @@
 //! What the fact sources ask of the one derivation (C3) [DER-1]: the
 //! interval of a value [OP-18], the outcome of a goal with what remains of
-//! it, and whether a point's state is contradictory [STATE-1].
+//! it, whether a point's facts are contradictory with no split, which an
+//! operation row asks before it publishes [OP-17], and whether a point's
+//! state is contradictory [STATE-1].
 //!
 //! An outcome and a residual are those of the one derivation's own
 //! [`Judgment`](super::super::derive::Judgment): [`One`] gives them over the
@@ -59,6 +61,11 @@ pub(crate) trait Derivation {
     /// derivation declines a range clause's, whose instances it does not
     /// form yet (C6).
     fn judge(&mut self, state: &mut State<'_>, point: Point, goal: &Goal) -> Result<Option<Judged>, StateFailure>;
+
+    /// Whether the facts at `point` are contradictory by the theory step
+    /// with no branch split [OP-18], where an operation row publishes
+    /// nothing [OP-17].
+    fn contradictory_with_no_split(&mut self, state: &mut State<'_>, point: Point) -> Result<bool, StateFailure>;
 
     /// Whether the state at `point` is contradictory [STATE-1].
     fn contradictory(&mut self, state: &mut State<'_>, point: Point) -> Result<bool, StateFailure>;
@@ -204,6 +211,12 @@ impl Derivation for One {
         }))
     }
 
+    fn contradictory_with_no_split(&mut self, state: &mut State<'_>, point: Point) -> Result<bool, StateFailure> {
+        let (contradictory, theory) = derive::contradictory_with_no_split(state, point)?;
+        self.work = derive::add(self.work, Work { theory, ..Work::default() });
+        Ok(contradictory)
+    }
+
     fn contradictory(&mut self, state: &mut State<'_>, point: Point) -> Result<bool, StateFailure> {
         let (contradictory, work) = derive::contradictory(state, point)?;
         self.work = derive::add(self.work, work);
@@ -232,6 +245,10 @@ impl Derivation for TypeRanges {
 
     fn judge(&mut self, _: &mut State<'_>, _: Point, goal: &Goal) -> Result<Option<Judged>, StateFailure> {
         Ok(Some(Judged::whole(self.outcome.clone(), goal)))
+    }
+
+    fn contradictory_with_no_split(&mut self, _: &mut State<'_>, _: Point) -> Result<bool, StateFailure> {
+        Ok(false)
     }
 
     fn contradictory(&mut self, _: &mut State<'_>, _: Point) -> Result<bool, StateFailure> {

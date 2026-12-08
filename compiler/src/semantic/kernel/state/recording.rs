@@ -23,7 +23,7 @@ use super::super::derive::search::Work;
 use super::super::derive::{Outcome, Shortcuts};
 use super::super::sources::derivation::{Derivation, TypeRanges};
 use super::super::sources::obligations::{self, RecordKind};
-use super::super::sources::{self, Context, Names, Sources};
+use super::super::sources::{self, Context, Names, Sources, Vacuity};
 use super::{Point, State, StateFailure, Types};
 use crate::ir::{
     IrAnalysisInstruction, IrFunction, IrInstruction, IrPlaceId, IrRootId, IrRootKey, IrStep, IrValueId,
@@ -101,6 +101,7 @@ impl KeptForm {
             contracts: &self.contracts,
             constants: &self.constants,
             names: &self.names,
+            vacuity: Vacuity::Unasked,
         }
     }
 
@@ -288,8 +289,8 @@ fn judge_twice(
     form: &IrFunction,
     inputs: &AnalysisInputs<'_>,
 ) -> Result<(JudgedSources, Audit), StateFailure> {
-    let (first, mut state) = sources::judged(function, form, inputs, Shortcuts::On)?;
-    let (second, _) = sources::judged(function, form, inputs, Shortcuts::On)?;
+    let (first, mut state) = sources::judged(function, form, inputs, Shortcuts::On, Vacuity::Asked)?;
+    let (second, _) = sources::judged(function, form, inputs, Shortcuts::On, Vacuity::Asked)?;
     let differs = |left: &dyn std::fmt::Debug, right: &dyn std::fmt::Debug| format!("{left:?}") != format!("{right:?}");
     if let Some(record) = (0..first.answers.len().max(second.answers.len()))
         .find(|index| differs(&first.answers.get(*index), &second.answers.get(*index)))
@@ -361,6 +362,7 @@ fn audit_sources(
         contracts: inputs.contracts,
         constants: inputs.constants,
         names,
+        vacuity: Vacuity::Unasked,
     };
     let formed = sources::form(&mut state, &mut TypeRanges { outcome }, &context)?;
     sources::audit::audit(&mut state, function, &formed)

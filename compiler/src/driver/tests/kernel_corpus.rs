@@ -260,7 +260,7 @@ fn refuted_records(case: &CaseRecords) -> Vec<RefutedRecord> {
 /// it did not answer.
 fn proved_by_the_new(slot: &Slot) -> Option<bool> {
     match slot {
-        Slot::One(answer) => Some(answer.outcome == Outcome::Proved && !answer.contradictory),
+        Slot::One(answer) => Some(answer.outcome == Outcome::Proved && answer.contradictory == Some(false)),
         Slot::Exits(exits) => {
             let judged = exits
                 .iter()
@@ -269,13 +269,13 @@ fn proved_by_the_new(slot: &Slot) -> Option<bool> {
                     ExitAnswer::NotSelected { .. } => None,
                 })
                 .collect::<Vec<_>>();
-            Some(!judged.is_empty() && judged.iter().all(|answer| answer.outcome == Outcome::Proved && !answer.contradictory))
+            Some(!judged.is_empty() && judged.iter().all(|answer| answer.outcome == Outcome::Proved && answer.contradictory == Some(false)))
         }
         Slot::Inputs(inputs) => Some(
             !inputs.is_empty()
                 && inputs
                     .iter()
-                    .all(|(_, answer)| answer.outcome == Outcome::Proved && !answer.contradictory),
+                    .all(|(_, answer)| answer.outcome == Outcome::Proved && answer.contradictory == Some(false)),
         ),
         Slot::Unanswered | Slot::Other => None,
     }
@@ -756,7 +756,7 @@ fn the_sources_answer_every_record_of_the_corpus() {
                         Slot::Unanswered | Slot::Other => Vec::new(),
                     };
                     for answer in answers {
-                        let outcome = if answer.contradictory {
+                        let outcome = if answer.contradictory == Some(true) {
                             "proved in a contradictory state"
                         } else {
                             outcome_name(&answer.outcome)

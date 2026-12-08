@@ -382,6 +382,26 @@ pub(crate) fn interval(
     Ok(theory.bounds(&units, &Lin::atom(atom), &mut TheoryWork::default()))
 }
 
+/// Whether the facts that hold at `point` are contradictory by the theory
+/// step with no branch split [OP-18], over the problem an interval is read
+/// from, with the theory step's work: where they are, no interval is read
+/// and an operation row publishes nothing [OP-17].
+pub(crate) fn contradictory_with_no_split(state: &mut State<'_>, point: Point) -> Result<(bool, TheoryWork), StateFailure> {
+    let facts = state.facts(point)?;
+    let mut former = Former::new(state, point);
+    for fact in &facts {
+        former.fact(fact)?;
+    }
+    former.open()?;
+    let units = units(&former.problem);
+    let theory = Theory {
+        atoms: &former.problem.atoms,
+    };
+    let mut work = TheoryWork::default();
+    let contradictory = theory.contradiction(&units, &mut work).is_some();
+    Ok((contradictory, work))
+}
+
 /// Whether the basis at `point` decides `relation` [DER-3]: the theory step
 /// finds its negation contradictory with the facts that hold there with no
 /// case and the type ranges of the values they name, no definition opened.

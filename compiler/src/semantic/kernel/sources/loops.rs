@@ -89,5 +89,6 @@ pub(crate) fn header(state: &mut State<'_>, derivation: &mut dyn Derivation, blo
     {
         facts.extend(relation(&sum(&[(binder, 1)], 0), Written::LessEqual, &sum(&[(upper, 1)], 0)).map(Fact::Relation));
     }
-    Walk::publish(state, derivation, at, at, facts)
+    Walk::publish(state, at, facts);
+    Ok(())
 }
