@@ -94,7 +94,7 @@ A work's fast-check directory is made only by the file system's clone of main's 
 - replaced: Cloning where the file system can and copying every file where it cannot (`cp --reflink=auto`) was on main; the owner changed it, because where it cannot clone the run silently wrote main's 1.8 GB, slower and on more disk (data: `research/investigations/test-economy/fast-check.md`).
 
 ### decision fast-checks-never-run-a-whole-walk
-The fast workflow refuses a named whole-corpus or whole-ledger test before any build and runs the part named as `conformance/<id>` or `ledger/<id>`; the full check runs the whole walk.
+The fast workflow refuses, before any build, a named whole-corpus or whole-ledger walk or test over 10 s, and runs a part named `conformance/<id>` or `ledger/<id>`; the full check runs them whole.
 - rejected: an agent proposed only writing in the tests' naming text that the whole walks are not to be named; the owner rejected it, because the whole walks were still named in the engine's records of recent requests though that text said the corpus walk takes some minutes.
 
 ### decision one-make-inventory-drives-local-and-ci
