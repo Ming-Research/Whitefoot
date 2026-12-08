@@ -1,0 +1,102 @@
+import Whitefoot.Statements
+
+/-!
+# The cells of the type property table that chapter 7 reads (TYPE-12)
+
+Chapter 7 reads a type only through its row of the type property table: its
+two capabilities, the types of its owned parts, whether it is a window, its
+subscript cell, its reference-origin column and its release cell. Part L3
+models the table; this part takes the cells it reads as a parameter,
+`TypeCells`, over any description of types, so that every judgment here holds
+for every table L3 gives.
+
+The model lays out a storage value in one way, `Layout`: the descriptor words
+`len`, `cap` and `head` as parts 0, 1 and 2, and the slots as part 3, a node of
+`cap` parts. A storage type with no window stores `cap = len` and `head = 0`.
+The operation table (part L5) states how its operations change these words;
+whichever of the two parts merges second follows the other's layout.
+-/
+
+namespace Kernel
+
+/-- What the reference-origin column of a type's row gives a range step over
+it [REF-4]: a contiguous range, or the run kind of paged storage. -/
+inductive RangeKind where
+  | contiguous
+  | run
+  deriving DecidableEq, Repr
+
+/-- The subscript cell of a type's row [TYPE-12]: whether distinct logical
+offsets select distinct slots (`injective`), whether the slot an offset selects
+depends on the stored `head` and `cap` (`reads`), and the slot itself, from
+`head`, `cap` and the logical offset. -/
+structure Subscript where
+  injective : Bool
+  reads : Bool
+  slot : Nat → Nat → Nat → Nat
+
+/-- The cells of a type's row that chapter 7 reads, over a description of
+types `Ty`. `fields` are a struct's field types in declaration order and
+`variants` an enum's payload field types for each variant; `elem` is a
+storage shape's element type; `window` says whether the row gives both `len`
+and `cap` [WIN-1]; `handle` says whether a value of the type names an object,
+whose state is a root of its own [OWN-15]; `primitive` says whether a place of
+the type has no place under it [TYPE-1]; `releaseAction` says whether the
+type's own release action does work, apart from its owned parts: ending a
+handle or freeing an allocation [STOR-3]. `word` is the type of a descriptor
+word. `segmentExtent` gives, from a run of segments' value, the logical offsets
+from boundary `i` to boundary `i + 1` [OP-4]. -/
+structure TypeCells (Ty : Type) where
+  copy : Ty → Bool
+  drop : Ty → Bool
+  fields : Ty → List Ty
+  variants : Ty → List (List Ty)
+  elem : Ty → Option Ty
+  window : Ty → Bool
+  subscript : Ty → Subscript
+  rangeKind : Ty → Option RangeKind
+  pageSize : Ty → Nat
+  segmentExtent : Ty → Owned → Nat → Option (Nat × Nat)
+  handle : Ty → Bool
+  primitive : Ty → Bool
+  releaseAction : Ty → Bool
+  word : Ty
+
+-- spec WIN-1 a625e3ddc04d3723
+/-- The model's layout of a storage value: `len` is a runtime number stored
+as the value's part 0, beside `cap` and `head`, and the slots are its part 3
+[WIN-1]. Only the operations of the operation table change these words
+[OP-10, OP-13], which part L5 models. -/
+def Layout.len : Nat := 0
+
+/-- The stored capacity: a window's `cap`, or `len` for a type with no window. -/
+def Layout.cap : Nat := 1
+
+/-- The stored `head`, zero for a type whose row gives no `head` [WIN-1]. -/
+def Layout.head : Nat := 2
+
+/-- The part that holds the slots, one part per slot. -/
+def Layout.slots : Nat := 3
+
+variable {Ty : Type}
+
+-- spec OWN-15 658d358f0d396390
+-- spec OWN-15 30bfaafc3b80d927
+/-- The types the steps below a place of type `t` select, one step down: a
+struct's fields, every variant's payload fields, and a storage shape's element
+type. A handle's type selects none: the step to the object's state reaches a
+root of its own [EXEC-2], so no handle owns the value its object holds. A
+reference variable holds no storage, so no type here is a reference's. The
+owned parts of a type are it and, at any depth, these. -/
+def ownedPartTypes (tc : TypeCells Ty) (t : Ty) : List Ty :=
+  if tc.handle t then []
+  else tc.fields t ++ (tc.variants t).flatten ++ (tc.elem t).toList
+
+-- spec OWN-15 f4e549bd2ffe55c5
+/-- Whether `u` is a proper owned part type of `t`, reached within `n` steps
+down: an owned part other than `t` itself. -/
+def properPartWithin (tc : TypeCells Ty) [DecidableEq Ty] : Nat → Ty → Ty → Bool
+  | 0, _, _ => false
+  | n + 1, t, u => (ownedPartTypes tc t).any fun v => v == u || properPartWithin tc n v u
+
+end Kernel

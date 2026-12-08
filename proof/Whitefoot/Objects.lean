@@ -42,6 +42,10 @@ structure Machine (P : Type) where
   hostDone : Nat := 0
   /-- The ends of the execution so far. -/
   ends : Nat := 0
+  /-- For each object created so far, the order in which the release of its
+  state or value at its end of life ends the handles that value holds, the
+  derived walk of the value's type [STOR-3]; given by its creation. -/
+  walks : List (ObjId × (Owned → List ObjId)) := []
   /-- What each origin has used so far; an origin with no entry has used
   nothing but its first activation. -/
   origins : List (StrandId × Counts) := []
@@ -63,6 +67,10 @@ def setStrand (m : Machine P) (st : Strand P) : Machine P :=
 /-- An object. -/
 def obj? (m : Machine P) (o : ObjId) : Option Obj :=
   (m.objects.find? (·.1 == o)).map (·.2)
+
+/-- The walk an object's creation gave. -/
+def walk? (m : Machine P) (o : ObjId) : Option (Owned → List ObjId) :=
+  (m.walks.find? (·.1 == o)).map (·.2)
 
 /-- The machine with an object replaced. -/
 def setObj (m : Machine P) (o : ObjId) (ob : Obj) : Machine P :=
@@ -111,7 +119,7 @@ def lifecycleWrite (m : Machine P) (s : StrandId) (holding : List ObjId) (dest :
     (v : Held) : Except String (Machine P) :=
   let a : Access := { kind := .write, place := dest }
   match a.defined m.store holding, m.store.put dest (some v) with
-  | true, some store => .ok (({ m with store } : Machine P).emit s [.access a])
+  | true, some store => .ok (({ m with store } : Machine P).emit s (EvKind.ofWrite a dest v))
   | _, _ => .error "a write of a place that does not exist or does not admit it"
 
 -- spec EXEC-2 90d389c0876859d6
@@ -119,13 +127,15 @@ def lifecycleWrite (m : Machine P) (s : StrandId) (holding : List ObjId) (dest :
 from every object that exists, its identity `o` being the creating origin and
 the count of the objects that origin created before (`applyControl`); moves
 the value it receives into the object's root; and gives one handle to the
-object, written to `dest`. -/
+object, written to `dest`. `walk` is the order in which the release at its
+end of life ends the handles its state or value holds [STOR-3]. -/
 def create (m : Machine P) (s : StrandId) (holding : List ObjId) (o : ObjId) (kind : ObjKind)
-    (value : Owned) (dest : Place) : Except String (Machine P) :=
+    (walk : Owned → List ObjId) (value : Owned) (dest : Place) : Except String (Machine P) :=
   let root : Place := ⟨kind.root o, []⟩
   let m : Machine P :=
     { m with store := m.store.setRoot root.root (some (.owned value)),
-             objects := m.objects ++ [(o, { kind, handles := 1 })] }
+             objects := m.objects ++ [(o, { kind, handles := 1 })],
+             walks := m.walks ++ [(o, walk)] }
   let m := m.emit s [.create o, .access { kind := .write, place := root }]
   lifecycleWrite m s holding dest (.owned (.handle o))
 
@@ -178,7 +188,8 @@ def endHandles (m : Machine P) (s : StrandId) : List ObjId → Except String (Ma
 /-- An object's end of life, a step of its own after the end of its last
 handle: when that end was a close of a shared object, the close receives the
 state, which moves to the close's place and belongs to its caller; otherwise
-the object's state or value is released once, by the release step it owes.
+the object's state or value is released once, by the release step it owes,
+which walks it as its creation said.
 -/
 def endOfLife (m : Machine P) (s : StrandId) (o : ObjId) (receiver : Option Place) :
     Except String (Machine P × List Pending) :=
@@ -189,7 +200,10 @@ def endOfLife (m : Machine P) (s : StrandId) (o : ObjId) (receiver : Option Plac
     let root : Place := ⟨ob.kind.root o, []⟩
     let m := (m.setObj o { ob with live := false }).emit s [.endOfLife o receiver.isSome]
     match receiver with
-    | none => .ok (m, [.release root])
+    | none =>
+      match m.walk? o with
+      | some walk => .ok (m, [.release root walk])
+      | none => .error "the end of life of an object whose creation gave no walk"
     | some r =>
       if !m.store.placeExists r then .error "a close whose place does not exist" else
       match m.store.get? root with
@@ -207,7 +221,8 @@ def endOfLife (m : Machine P) (s : StrandId) (o : ObjId) (receiver : Option Plac
 -- spec EXEC-6 1ae0d0b0e733a13f
 /-- A release of the value a place holds, a step that consumes the place: it
 is defined exactly when the place holds a value; it releases the parts the
-value owns, in the order `walk` gives them [PROV-6], frees each allocation
+value owns, in the order `walk` gives them, the derived walk of the place's
+type, which the step that owes the release carries [STOR-3]; frees each allocation
 the value owns, and ends each handle the value is or holds. A value whose
 release does no work is consumed with no other effect. It executes no row,
 so no release executes code a program wrote; where releases are is decided
@@ -219,6 +234,7 @@ def release (walk : Owned → List ObjId) (m : Machine P) (s : StrandId) (p : Pl
     let m := ({ m with store } : Machine P).emit s [.access { kind := .consume, place := p }]
     match h with
     | .ref _ => .ok (m, [])
+    | .range _ _ => .ok (m, [])
     | .owned v =>
       let m := if v.allocations == 0 then m else m.emit s [.free v.allocations]
       endHandles m s (walk v)
