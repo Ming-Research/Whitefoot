@@ -115,6 +115,12 @@ def bias : FloatFmt → Nat
   | .f32 => 127
   | .f64 => 1023
 
+/-- The least normal exponent: -126 and -1022. -/
+def emin (f : FloatFmt) : Int := 1 - (f.bias : Int)
+
+/-- The greatest normal exponent, the bias: 127 and 1023. -/
+def emax (f : FloatFmt) : Int := f.bias
+
 /-- The format of an encoding width. -/
 def ofWidth? : Nat → Option FloatFmt
   | 32 => some .f32

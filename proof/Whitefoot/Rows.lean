@@ -18,7 +18,7 @@ What the later parts own enters as parameters (`Params`): the value of an
 operation table row (part L5), what a callee resolves to (part L13), the
 places an edge releases with the walk of each (part L4), the path step of a
 field selection (part L4) and the outcome a `propagate` operand gives (part
-L5). A row reads through a reference by `derefStep`, which part L4 gives
+L6, [ERR-3]). A row reads through a reference by `derefStep`, which part L4 gives
 (`Interface/Deref.lean`), and an edge that leaves scopes names the bindings
 that leave them, which the machine records [REF-2]. Every row that
 cannot go on without one of them, and every construct whose execution waits
@@ -158,7 +158,7 @@ structure Params where
   release : SourcePt → ActId → List String → List (Place × (Owned → List ObjId))
   /-- Part L4, places: the path step of a field or payload selection. -/
   step : Source → FieldStep → Option Nat
-  /-- Part L5, `propagate` [ERR-3]: whether an operand's value is a success,
+  /-- Part L6, `propagate` [ERR-3]: whether an operand's value is a success,
   and its payload on success or the failure to return. -/
   outcome : Source → Owned → Except String (Bool × Owned)
 
@@ -481,9 +481,9 @@ def Memo.pointScope (memo : Memo) (f : SourceFn) (pos : SPos) (phase : Nat) : Li
 /-- The value of a literal [FORM-5]: an integer of its suffix's type, a
 character's scalar value as its `u8` or `u32`, or the unit value, which the
 spelling `unit` names in an expression position [FORM-6]. A float's
-value is its exact decimal rounded once to its format, to nearest with ties
-to even (`decimalBits`, part L5), and `0_T` and `1_T` take their type from
-part L3. -/
+value is the float it denotes, FORM-5's `floatDenotes`, encoded in its
+format (`floatLiteralValue?`, part L5), and `0_T` and `1_T` take their type
+from part L3. -/
 def literalValue (t : Tok) : Except String Owned :=
   match literalShape? t with
   | some (.int neg digits suffix) =>
@@ -495,15 +495,9 @@ def literalValue (t : Tok) : Except String Owned :=
   | some (.char item suffix) => .ok (.int (if suffix == "u8" then 8 else 32) false item.value)
   | some .unit => .ok .unit
   | some (.float neg whole frac exp suffix) =>
-    let num : List Char → Nat := fun ds => ds.foldl (fun n c => n * 10 + (c.toNat - '0'.toNat)) 0
-    let e : Int :=
-      match exp with
-      | some (true, ds) => -(num ds : Int)
-      | some (false, ds) => (num ds : Int)
-      | none => 0
-    match (if suffix == "f32" then some FloatFmt.f32 else if suffix == "f64" then some FloatFmt.f64 else none) with
-    | some f => .ok (.float f.width (decimalBits f neg (num (whole ++ frac)) frac.length e))
-    | none => .error "a float literal with no float suffix"
+    match floatLiteralValue? (.float neg whole frac exp suffix) with
+    | some v => .ok v
+    | none => .error "a float literal that denotes no float of its format"
   | some (.generic ..) => .error "a generic identity waits for part L3"
   | none => .error "a token that is no literal"
 

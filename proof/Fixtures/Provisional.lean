@@ -3,15 +3,16 @@ import Whitefoot
 /-!
 # Provisional parameters for the construct table's rows
 
-`Whitefoot/Rows.lean` runs the construct table's rows with what parts L4, L5
-and L13 give as parameters (`Kernel.Params`). Part L5 gives its operations
-(`tableOperation`); until parts L4 and L13 give theirs, `params` here stands
-in for them, so that the machine runs the conformance cases of the older
+`Whitefoot/Rows.lean` runs the construct table's rows with what parts L4, L5,
+L6 and L13 give as parameters (`Kernel.Params`). Part L5 gives its operations
+(`tableOperation`); until parts L4, L6 and L13 give theirs, `params` here
+stands in for them, so that the machine runs the conformance cases of the older
 model's fragment through the front end and the rows of part L2 (`Runs.lean`).
 It computes every operation of the table by part L5's rows, resolves a callee
-by the aliases and functions of
-the source, the prelude's `Bool` and the few host and prelude functions those
-cases call, releases nothing and gives no field a path step. None of this is
+by the aliases and functions of the source, the prelude's `Bool` and the few
+host and prelude functions those cases call, releases nothing, gives no field
+a path step and reads a propagated `Result`'s variant `Ok` as its success
+[ERR-3]. None of this is
 a definition of the specification; it lives outside the library `Whitefoot`
 and goes when those parts give the parameters.
 -/

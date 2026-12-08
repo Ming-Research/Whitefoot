@@ -1,4 +1,5 @@
 import Whitefoot.Numeric
+import Whitefoot.Literals
 
 /-!
 # IEEE 754 binary32 and binary64 (OP-17)
@@ -6,9 +7,12 @@ import Whitefoot.Numeric
 The float rows' arithmetic, written over the encodings themselves: decoding a
 bit pattern into a NaN, an infinity or an exact dyadic value, computing each
 operation's exact result, and rounding it once to nearest with ties to even
-(`roundBits`), as the specification defines the rounding. Nothing here calls
-a host's floating point, so the model's results are its own, and the scripts
-of `Fixtures/FloatVectors.lean` compare them with Lean's native operations.
+(`roundBits`), as the specification defines the rounding. The rounding itself
+is part L2's `roundBinary`, which a float literal's value [FORM-5] takes too,
+so the model has one; this file encodes what it selects, and gives a float
+literal its value (`floatLiteralValue?`). Nothing here calls a host's
+floating point, so the model's results are its own, and the scripts of
+`Fixtures/FloatVectors.lean` compare them with Lean's native operations.
 
 Where the specification gives a NaN's bits (the canonical quiet NaN, and the
 rows that change or keep an operand's bits) the model gives them. Where it
@@ -37,7 +41,7 @@ def decode (f : FloatFmt) (b : Nat) : FVal :=
   let ex := b / 2 ^ f.mbits % 2 ^ f.ebits
   let fr := b % 2 ^ f.mbits
   if ex == 2 ^ f.ebits - 1 then (if fr == 0 then .inf neg else .nan)
-  else if ex == 0 then .fin neg fr (1 - (f.bias : Int) - f.mbits)
+  else if ex == 0 then .fin neg fr f.qmin
   else .fin neg (2 ^ f.mbits + fr) ((ex : Int) - f.bias - f.mbits)
 
 def isNaNBits (f : FloatFmt) (b : Nat) : Bool :=
@@ -72,17 +76,7 @@ def flog2 (n d : Nat) : Int :=
 /-- The exponent of the last significand bit of a value in [2^E, 2^(E+1)),
 never below the subnormal one. -/
 def quantum (f : FloatFmt) (E : Int) : Int :=
-  max (E - f.mbits) (1 - (f.bias : Int) - f.mbits)
-
-/-- n/d * 2^e scaled to quantum q, rounded to the nearest integer, ties to
-even. -/
-def roundAt (n d : Nat) (e q : Int) : Nat :=
-  let s := e - q
-  let num := if 0 ≤ s then n * 2 ^ s.toNat else n
-  let den := if 0 ≤ s then d else d * 2 ^ (-s).toNat
-  let N := num / den
-  let r := num % den
-  if 2 * r > den then N + 1 else if 2 * r == den then N + N % 2 else N
+  max (E - f.mbits) f.qmin
 
 /-- The encoding of (-1)^neg * N * 2^q, N having at most p + 1 bits and q at
 least the subnormal quantum: an infinity when it is at least 2^(E + 1). -/
@@ -101,18 +95,24 @@ def encodeFin (f : FloatFmt) (neg : Bool) (N : Nat) (q : Int) : Nat :=
 -- spec OP-17 b3e603d2bbc5cdbc
 -- spec OP-17 3d62be3aadcacb08
 -- spec OP-17 72835ea9aded5feb
+/-- The encoding of a finite value the rounding selects (`roundBinary`): the
+zero with its sign, or (-1)^neg * m * 2^q. -/
+def finBits (f : FloatFmt) (b : FloatBits) : Nat :=
+  if b.m == 0 then zeroBits f b.neg else encodeFin f b.neg b.m b.q
+
 /-- The rounding of the finite nonzero value (-1)^neg * n/d * 2^e, n and d
 positive, to a float format: the candidate nearest it among the format's
 finite values and ±2^(E + 1), of two equally near the even one, with gradual
 underflow; a selected ±2^(E + 1) gives the infinity with the value's sign and
-a selected zero the zero with its sign. This computes it from the binade of
-the value: the quantum of its last significand bit, the significand rounded
-to nearest even at that quantum, and the encoding, which gives the infinity
-once the rounded value reaches 2^(E + 1). `OpStatements.lean` states that it
-is the rounding (`RoundIsRounding`). -/
+a selected zero the zero with its sign. The model's one rounding,
+`roundBinary`, selects the value, or none where it reaches 2^(E + 1), and
+this encodes it. `OpStatements.lean` states that it is the rounding
+(`RoundIsRounding`). -/
 def roundBits (f : FloatFmt) (neg : Bool) (n d : Nat) (e : Int) : Nat :=
-  let q := quantum f (flog2 n d + e)
-  encodeFin f neg (roundAt n d e q) q
+  let x : Ratio := if 0 ≤ e then ⟨n * 2 ^ e.toNat, d⟩ else ⟨n, d * 2 ^ (-e).toNat⟩
+  match roundBinary f neg x with
+  | some b => finBits f b
+  | none => infBits f neg
 
 /-- The floor of the square root of n. -/
 def isqrtAux : Nat → Nat → Nat → Nat
@@ -124,22 +124,21 @@ def isqrtAux : Nat → Nat → Nat → Nat
 def isqrt (n : Nat) : Nat :=
   if n == 0 then 0 else isqrtAux (Nat.log2 n + 8) n (2 ^ (Nat.log2 n / 2 + 1))
 
-/-- The square root of the positive value m * 2^e, rounded once. Two guard
-bits and a sticky bit beyond the quantum decide the rounding exactly. -/
+/-- The square root of the positive value m * 2^e, rounded once. With
+y = m * 2^(e - 2t), the root is sqrt(y) * 2^t, and t is chosen at least two
+bits below the root's quantum q. Where y is no square, R = floor(sqrt(y)) is
+at least 1, so no power of two lies strictly between R and R + 1, and every
+value of the format and every midpoint between two of them in that binade is
+a whole multiple of 2^(q - t - 1) >= 2 units of 2^t: the root and R + 1/2 lie
+strictly between the same two integers, so the rounding (`roundBits`) selects
+the same value for both. -/
 def sqrtBits (f : FloatFmt) (m : Nat) (e : Int) : Nat :=
   let E := fdivNat (flog2 m 1 + e) 2
   let q := quantum f E
   let t := min (q - 2) (fdivNat e 2)
   let y := m * 2 ^ (e - 2 * t).toNat
   let R := isqrt y
-  let sticky := R * R != y
-  let k := (q - t).toNat
-  let N := R / 2 ^ k
-  let rem := R % 2 ^ k
-  let half := 2 ^ (k - 1)
-  let N' := if decide (rem > half) || (rem == half && sticky) then N + 1
-    else if rem == half then N + N % 2 else N
-  encodeFin f false N' q
+  if R * R == y then roundBits f false R 1 t else roundBits f false (2 * R + 1) 2 t
 
 /-- What a float operation gives: an encoding, or a NaN whose bits the
 specification does not state. -/
@@ -342,44 +341,45 @@ def floatToFloatBits (src dst : FloatFmt) (b : Nat) : Nat :=
   | .inf s => infBits dst s
   | .fin s m e => if m == 0 then zeroBits dst s else roundBits dst s m 1 e
 
-/-- The value a float literal denotes in a format [FORM-5]: with C the integer
-of its integer and fraction digits, F the number of fraction digits and E its
-exponent, signed zero when C is zero, the leading `-` selecting negative zero,
-and otherwise C × 10^(E − F) with the sign applied, rounded once to nearest
-with ties to even. A literal that rounds to an infinity is not legal [FORM-7,
-part L2], so this never meets one in an accepted program. -/
-def decimalBits (f : FloatFmt) (neg : Bool) (c fracDigits : Nat) (e : Int) : Nat :=
-  if c == 0 then zeroBits f neg
-  else
-    let x := e - fracDigits
-    if 0 ≤ x then roundBits f neg (c * 10 ^ x.toNat) 1 0
-    else roundBits f neg c (10 ^ (-x).toNat) 0
+/-- The value of a float literal: the float it denotes [FORM-5]
+(`floatDenotes`), encoded in its suffix's format. None where it denotes no
+float, as for one whose value rounds to an infinity, which is not legal
+[FORM-7], so an accepted program never has one. -/
+def floatLiteralValue? (s : LiteralShape) : Option Owned :=
+  match s with
+  | .float _ _ _ _ suffix =>
+    match floatFormat? suffix, floatDenotes s with
+    | some f, some (_, neg, none) => some (f.val (zeroBits f neg))
+    | some f, some (_, _, some b) => some (f.val (finBits f b))
+    | _, _ => none
+  | _ => none
 
 /-! ## The rounding, stated -/
 
-/-- An exact rational `num / den`, `den` positive. -/
-structure FRatio where
+/-- An exact rational `num / den` with its sign, `den` positive, for the
+distances the rounding's statement compares; part L2's `Ratio` is positive. -/
+structure SignedRatio where
   num : Int
   den : Nat
   deriving Repr
 
-namespace FRatio
+namespace SignedRatio
 
 /-- (-1)^neg * n / d * 2^e. -/
-def ofScaled (neg : Bool) (n d : Nat) (e : Int) : FRatio :=
+def ofScaled (neg : Bool) (n d : Nat) (e : Int) : SignedRatio :=
   if 0 ≤ e then ⟨signed neg (n * 2 ^ e.toNat), d⟩ else ⟨signed neg n, d * 2 ^ (-e).toNat⟩
 
 /-- |x - y|, as a ratio. -/
-def dist (x y : FRatio) : FRatio :=
+def dist (x y : SignedRatio) : SignedRatio :=
   ⟨(x.num * y.den - y.num * x.den).natAbs, x.den * y.den⟩
 
 /-- x <= y. -/
-def le (x y : FRatio) : Prop := x.num * y.den ≤ y.num * x.den
+def le (x y : SignedRatio) : Prop := x.num * y.den ≤ y.num * x.den
 
 /-- x = y as rationals. -/
-def same (x y : FRatio) : Prop := x.num * y.den = y.num * x.den
+def same (x y : SignedRatio) : Prop := x.num * y.den = y.num * x.den
 
-end FRatio
+end SignedRatio
 
 /-- A candidate of the rounding of a finite value to a format: a finite
 encoding, or -2^(E + 1) or 2^(E + 1). -/
@@ -395,12 +395,12 @@ def Valid (f : FloatFmt) : Candidate → Prop
   | .big _ => True
 
 /-- A candidate's value. -/
-def value (f : FloatFmt) : Candidate → FRatio
+def value (f : FloatFmt) : Candidate → SignedRatio
   | .enc b =>
     match decode f b with
-    | .fin s m e => FRatio.ofScaled s m 1 e
+    | .fin s m e => SignedRatio.ofScaled s m 1 e
     | _ => ⟨0, 1⟩
-  | .big neg => FRatio.ofScaled neg 1 1 ((f.bias : Int) + 1)
+  | .big neg => SignedRatio.ofScaled neg 1 1 ((f.bias : Int) + 1)
 
 -- spec OP-17 3d62be3aadcacb08
 /-- A candidate is even when the least significant bit of its encoding is
@@ -429,10 +429,10 @@ of different values equally near, the selected one is even
 (roundTiesToEven, with gradual underflow, since the subnormal encodings are
 candidates). `RoundIsRounding` states that `roundBits` computes it. -/
 def IsRounding (f : FloatFmt) (neg : Bool) (n d : Nat) (e : Int) (b : Nat) : Prop :=
-  let v := FRatio.ofScaled neg n d e
+  let v := SignedRatio.ofScaled neg n d e
   ∃ c : Candidate, c.Valid f ∧ c.result f neg = b ∧
-    (∀ c' : Candidate, c'.Valid f → (FRatio.dist v (c.value f)).le (FRatio.dist v (c'.value f))) ∧
-    (∀ c' : Candidate, c'.Valid f → (FRatio.dist v (c'.value f)).same (FRatio.dist v (c.value f)) →
+    (∀ c' : Candidate, c'.Valid f → (SignedRatio.dist v (c.value f)).le (SignedRatio.dist v (c'.value f))) ∧
+    (∀ c' : Candidate, c'.Valid f → (SignedRatio.dist v (c'.value f)).same (SignedRatio.dist v (c.value f)) →
       ¬ (c'.value f).same (c.value f) → c.even = true)
 
 /-- The rule that picks the bits of a NaN the specification leaves unstated:
