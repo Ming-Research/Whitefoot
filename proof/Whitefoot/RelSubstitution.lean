@@ -2767,7 +2767,7 @@ theorem argRel_bind {F1 F2 : RelFrame σ} {φ : String → Term} {y x v : String
   obtain ⟨⟨hty, hval, hread, hisRead⟩, himg⟩ := h
   have hne : ∀ w ∈ Frames.occ (φ y), w ≠ v := fun w hw e => hv (by rw [← e]; exact hw)
   have R1 : ∀ a, readAt σ (F1.bind x z) a (.name y) = readAt σ F1 a (.name y) := fun a =>
-    Frames.readAt_bind F1 x z (.name y) a (fun hx => hyx (by simpa [Frames.occ] using hx).symm)
+    Frames.readAt_bind F1 x z (.name y) a (fun hx => hyx (Eq.symm (by simpa [Frames.occ] using hx)))
   have R2 : ∀ a, readAt σ (F2.bind v z) a (φ y) = readAt σ F2 a (φ y) := fun a =>
     Frames.readAt_bind F2 v z (φ y) a hv
   have E1 : evalVal σ (F1.bind x z) (.name y) = evalVal σ F1 (.name y) :=
