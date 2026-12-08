@@ -1785,4 +1785,159 @@ def writeProbe (L : Lowered) : Bool × Bool × List String × List String :=
   (premisesHold swapRefVars, (checkRun swapRefVars).of "realizes", (checkRun swapRefVars).of "FrameAgrees")
   (true, [], ["function 0 node 4"])
 
+/-! ## A self transfer that passes two references crosswise
+
+`GotoStepAgrees` and `FramesAgree`. `twoKindsTransfer`'s `f` takes `p: &Pair`
+and `q: &Box<u64>` and transfers to itself once, passing each on as itself.
+`crossedTransfer`'s transfer writes into `p` and its entry target what the
+argument temporary of `q` held, and into `q` and its entry target what that of
+`p` held. Each reference it writes is one the step consumed, written unchanged
+(`refBindMatches`), and each parameter and its entry target hold one reference
+(`entryHeld`). At the entry after the transfer `p`'s target holds a box, of no
+`Pair`'s shape. -/
+
+/-- `main` passes `&x`, a `Pair`, and `&y`, a box, to `f`, which reads both
+and transfers to itself once with `&p^` and `&q^`. -/
+def twoKindsTransfer : Lowered :=
+  { prog := [{
+      locals := [("x", "Pair", .own), ("y", "Box<u64>", .own)],
+      nodes := [
+        nd [.init "x" (.agg false 0 [lit (u 1), lit (u 2)]), .init "y" (.leaf (lit (boxed (u 3))))] [1],
+        nd [.call 1 [.own (lit (bool true)), .ref (B "x"), .ref (B "y")] [] none false] [2],
+        nd [.scopeExit [["x", "y"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("more", "bool", .own), ("p", "Pair", .ref), ("q", "Box<u64>", .ref)],
+      row := [rowReads "p", rowReads "q"],
+      nodes := [
+        nd [.branch (B "more")] [1, 3],
+        nd [.call 1 [.own (lit (bool false)), .ref (via "p"), .ref (via "q")] [] none true,
+          .scopeExit [["more", "p", "q"]]] [2],
+        nd [.transfer 1 3] [],
+        nd [.scopeExit [["more", "p", "q"]]] [4],
+        nd [retUnit] []] }] }
+
+/-- `twoKindsTransfer` with its transfer passing `p` the reference `q`'s
+argument temporary held, `main`'s `y`, and `q` the one `p`'s held, `main`'s
+`x`. -/
+def crossedTransfer : Lowered :=
+  { twoKindsTransfer with
+    patch := [((1, 2), patchRow (fun p v =>
+      match p with
+      | ⟨.binding _ x, []⟩ =>
+        if x == "p" || x == entryName "p" then .ref (Place.binding ([], 0) "y")
+        else if x == "q" || x == entryName "q" then .ref (Place.binding ([], 0) "x")
+        else v
+      | _ => v) id)] }
+
+#guard premisesHold twoKindsTransfer
+#eval expectEq "twoKindsTransfer's run"
+  ((checkRun twoKindsTransfer).findings, (checkRun twoKindsTransfer).exit) ([], some 0)
+#eval expectEq "crossedTransfer's first unrealized step" (firstUnrealized crossedTransfer) none
+#guard ((checkRun crossedTransfer).of "FrameAgrees").contains "function 1 node 0"
+
+/-! ## A binder that writes a binding a reference names a place under
+
+`RowEventsAgree` and `StaticValidityIsRefValid`, as `reinit`.
+`destructureReinit` initializes `x`, forms `r = &x.0` and destructures `h` with
+its field bound to `x` again. The binder writes the whole of `x`, a proper
+prefix of the place `r` holds, which ends `r` by the trace, and the analysis
+gives a binder `bind` alone and keeps `r` valid. Every step realizes its
+node. -/
+
+/-- `x` initialized, `r = &x.0`, then `h` destructured with `x` bound to its
+field. -/
+def destructureReinit : Lowered :=
+  { prog := [{
+      locals := [("x", "Box<u64>", .own), ("h", "Holder", .own), ("r", "u64", .ref)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (boxed (u 1)))), .init "h" (.agg false 0 [lit (boxed (u 2))])] [1],
+        nd [.formRef "r" (at_ "x" [.field 0])] [2],
+        nd [.destructure (mv (B "h")) [("x", 0)] []] [3],
+        nd [.scopeExit [["x", "h", "r"]]] [4],
+        nd [retStatus 0] []] }] }
+
+#guard premisesHold destructureReinit
+#eval expectEq "destructureReinit's unrealized steps" ((checkRun destructureReinit).of "realizes") []
+#eval expectEq "destructureReinit: r valid on entry to node 3" (validAt destructureReinit 0 3 "r") true
+#eval expectEq "destructureReinit's frames that do not agree" ((checkRun destructureReinit).of "FrameAgrees")
+  ["function 0 node 3"]
+#eval expectEq "destructureReinit's reference valid by the analysis and not by the trace"
+  ((checkRun destructureReinit).of "StaticValidityIsRefValid") ["function 0 node 3: r"]
+
+/-! ## The nodes a program's formedness refuses, for each event that writes a
+reference variable's binding with a value
+
+`unformedNodes` lists the reached nodes `nodeFormed` refuses. Beside the four
+programs above that write a value into `r`, `selectIntoRefVar` binds `r` to a
+payload field of an own-place selection, `updateIntoRefVar` commits an atomic
+update to `r` written with no step, and `shareIntoRefVar` binds a shared
+object's handle to `r`, declared a reference variable of the handle's type.
+The mirror form, a formation bound to an own-mode binding, is refused by the
+typing of formations (`evTyped`): `formIntoOwn`. -/
+
+/-- The reached nodes, as points, whose events `nodeFormed` refuses in the
+state the analysis gives on entry to them. -/
+def unformedNodes (L : Lowered) : List Pt :=
+  (List.range L.prog.length).flatMap fun fn =>
+    match L.prog[fn]? with
+    | none => []
+    | some b =>
+      let an := analyzeBody cells (L.pr fn) b
+      (List.range b.nodes.length).filterMap fun j =>
+        match (an.pass.ins[j]?).bind id, b.nodes[j]? with
+        | some st, some node => if nodeFormed (ctxAt cells (L.pr fn) b j) st node.evs then none else some (fn, j)
+        | _, _ => none
+
+/-- `r = &x`, then `e` selected on its variant 0 with `r` bound to field 0. -/
+def selectIntoRefVar : Lowered :=
+  { prog := [{
+      locals := [("e", "E", .own), ("x", "u64", .own), ("r", "u64", .ref)],
+      nodes := [
+        nd [.init "e" (.agg false 0 [lit (u 1), lit (u 2)]), .init "x" (.leaf (lit (u 3)))] [1],
+        nd [.formRef "r" (B "x")] [2],
+        nd [.select (mv (B "e")) 0 [("r", 0)] []] [3],
+        nd [.scopeExit [["e", "x", "r"]]] [4],
+        nd [retStatus 0] []] }] }
+
+/-- `r = &x`, then an atomic update of `r`, written with no step, by `f`, which
+returns its `u64` argument. -/
+def updateIntoRefVar : Lowered :=
+  { prog := [{
+      locals := [("x", "u64", .own), ("r", "u64", .ref)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (u 1)))] [1],
+        nd [.formRef "r" (B "x")] [2],
+        nd [.update (B "r") 1 [] []] [3],
+        nd [.scopeExit [["x", "r"]]] [4],
+        nd [retStatus 0] []] },
+    { params := [("v", "u64", .own)], result := some "u64",
+      nodes := [nd [.ret (some (.leaf (bare (B "v")))) none] []] }] }
+
+/-- A shared object's handle bound to `r`, a reference variable of type
+`Shared`. -/
+def shareIntoRefVar : Lowered :=
+  { prog := [{
+      locals := [("r", "Shared", .ref)],
+      nodes := [
+        nd [.share "r" (.leaf (lit (u 1))) "u64"] [1],
+        nd [.scopeExit [["r"]]] [2],
+        nd [retStatus 0] []] }] }
+
+/-- `y = &x` with `y` an own-mode binding. -/
+def formIntoOwn : Lowered :=
+  { prog := [{
+      locals := [("x", "u64", .own), ("y", "u64", .own)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (u 1)))] [1],
+        nd [.formRef "y" (B "x")] [2],
+        nd [.scopeExit [["x", "y"]]] [3],
+        nd [retStatus 0] []] }] }
+
+#eval expectEq "the nodes formedness refuses, of each program that writes a value into a reference variable"
+  ([valueIntoRefVar, swapRefVars, initIntoRefVar, popIntoRefVar, destructureIntoRefVar, selectIntoRefVar,
+    updateIntoRefVar, shareIntoRefVar].map unformedNodes)
+  [[], [], [(0, 3)], [(0, 3)], [(0, 3)], [(0, 3)], [], [(0, 1)]]
+#guard callsTyped cells updateIntoRefVar.prog && callsTyped cells shareIntoRefVar.prog
+#guard !callsTyped cells formIntoOwn.prog
+
 end OwnCounter
