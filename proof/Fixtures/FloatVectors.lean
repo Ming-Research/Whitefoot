@@ -55,7 +55,7 @@ def agrees (f : FloatFmt) (model : Option Nat) (ref : Nat) : Bool :=
   | some b => b == ref || (isNaNBits f b && isNaNBits f ref)
   | none => false
 
-def hex (n : Nat) : String := "0x" ++ String.mk (Nat.toDigits 16 n)
+def hex (n : Nat) : String := (Nat.toDigits 16 n).foldl String.push "0x"
 
 /-- Zeros, the extreme subnormals and normals, ones, values near 2^p, a tie
 of 2^p + 1, the largest finite values, the infinities, quiet and signalling

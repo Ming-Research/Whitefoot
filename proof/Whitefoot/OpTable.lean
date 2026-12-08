@@ -61,14 +61,14 @@ have, applied with no test of its domain, so that outside the Domain there is
 no value and a step that applies it is not defined (`Op.step`): no runtime
 test, trap or fallback is added. -/
 def Op.apply (n : NanRule) (o : Op) (targs : List Ty) (vs : List Owned) : Option Owned :=
-  match o.rows.find? fun row => (row.decode o targs vs).isSome with
+  match o.rows.find? (fun row => (row.decode o targs vs).isSome) with
   | some row => row.eval n o targs vs
   | none => none
 
 /-- Whether the Domain of a family's row holds at operand values: the row whose
 Operand types the values have, and `none` where no row takes them. -/
 def Op.domainAt (o : Op) (targs : List Ty) (vs : List Owned) : Option Bool :=
-  match o.rows.find? fun row => (row.decode o targs vs).isSome with
+  match o.rows.find? (fun row => (row.decode o targs vs).isSome) with
   | some row => row.domainAt o targs vs
   | none => none
 

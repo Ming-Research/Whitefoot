@@ -225,7 +225,7 @@ def resolveOp (inv : Inventory) (bounds : List Bound) (kind : SpellingKind) (spe
   | none, .callee => .ok .function
   | none, _ => .error (none, .noFamily)
   | some (.win w), _ =>
-    match (WinOp.row w).bind fun row => row.admits tys with
+    match (WinOp.row w).bind (fun row => row.admits tys) with
     | some rt => if targs.isEmpty then .ok (.window w rt) else .error (none, .writtenArg)
     | none => .error (none, .noRow tys targs)
   | some (.op o), _ =>
@@ -239,7 +239,7 @@ def resolveOp (inv : Inventory) (bounds : List Bound) (kind : SpellingKind) (spe
       | none =>
         let takes := fun (t : Ty) => o.rows.any fun row =>
           (List.range tys.length).any fun i => (row.admits inv bounds o targs (tys.set i t)).isSome
-        match (List.range tys.length).find? fun i => !(takes (tys.getD i .unit)) with
+        match (List.range tys.length).find? (fun i => !(takes (tys.getD i .unit))) with
         | some i => .error (some i, .noRow tys targs)
         | none => .error (none, .noRow tys targs)
 
@@ -316,11 +316,9 @@ structure Subscript where
 /-- The base a subscript selects in: a cell's content, which the field step
 selecting it names, subscripted as every base is. -/
 def subscriptBase (inv : Inventory) (t : Ty) : Ty :=
-  if isCell inv t then
-    match t with
-    | .named _ (c :: _) _ => c
-    | _ => t
-  else t
+  match isCell inv t, t with
+  | true, .named _ (c :: _) _ => c
+  | _, _ => t
 
 -- spec OP-4 1c0cac0e07344a56
 -- spec OP-4 98885602a15b9de6
@@ -444,7 +442,7 @@ def measureRead (lay : Layouts) (t : Ty) (w : Owned) (m : String) : Option Owned
 binding rooted in a local. -/
 inductive MeasureRoot where
   | referenceParam (path : List String)
-  | local
+  | localBinding
   deriving DecidableEq, Repr
 
 -- spec OP-15 c89087e402fab5e5
@@ -454,7 +452,7 @@ a read of the length word, and nothing for a read rooted in a local. -/
 def measureEffect (root : MeasureRoot) (m : String) : List (List String) :=
   match root with
   | .referenceParam path => [path ++ [if m == "pages.len" then "len" else m]]
-  | .local => []
+  | .localBinding => []
 
 /-! ## OP-10 and OP-14: window rows at a call -/
 

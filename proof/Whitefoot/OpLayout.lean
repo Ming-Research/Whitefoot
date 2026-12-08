@@ -43,7 +43,7 @@ structure View where
   elems : List Owned
   cap : Nat
   head : Nat
-  deriving DecidableEq, Repr
+  deriving DecidableEq
 
 namespace View
 

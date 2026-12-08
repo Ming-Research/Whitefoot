@@ -430,9 +430,9 @@ of different values equally near, the selected one is even
 candidates). `RoundIsRounding` states that `roundBits` computes it. -/
 def IsRounding (f : FloatFmt) (neg : Bool) (n d : Nat) (e : Int) (b : Nat) : Prop :=
   let v := Ratio.ofScaled neg n d e
-  ∃ c, c.Valid f ∧ c.result f neg = b ∧
-    (∀ c', c'.Valid f → (Ratio.dist v (c.value f)).le (Ratio.dist v (c'.value f))) ∧
-    (∀ c', c'.Valid f → (Ratio.dist v (c'.value f)).same (Ratio.dist v (c.value f)) →
+  ∃ c : Candidate, c.Valid f ∧ c.result f neg = b ∧
+    (∀ c' : Candidate, c'.Valid f → (Ratio.dist v (c.value f)).le (Ratio.dist v (c'.value f))) ∧
+    (∀ c' : Candidate, c'.Valid f → (Ratio.dist v (c'.value f)).same (Ratio.dist v (c.value f)) →
       ¬ (c'.value f).same (c.value f) → c.even = true)
 
 /-- The rule that picks the bits of a NaN the specification leaves unstated:

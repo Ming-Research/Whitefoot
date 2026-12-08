@@ -1,5 +1,6 @@
 import Whitefoot.OpFacts
 import Whitefoot.Summaries
+import Whitefoot.Equality
 
 /-!
 # The operation table's value rows (OP-17): their shape and the integer rows
@@ -252,9 +253,9 @@ namespace ResultFact
 
 /-- A fact with each name the list maps replaced by its term. -/
 def substMany (m : List (String × Term)) : ResultFact → ResultFact
-  | .plain r => .plain (r.substMany m)
+  | .plain r => .plain (Rel.substMany m r)
   | .whenC c f => .whenC c (substMany m f)
-  | .whenG g f => .whenG (g.substMany m) (substMany m f)
+  | .whenG g f => .whenG (Rel.substMany m g) (substMany m f)
   | .family f => .family fun j => substMany m (f j)
   | .onOk f => .onOk (substMany m f)
 
@@ -784,7 +785,7 @@ def exactFacts (c : FactCtx) : Op → List ResultFact
 exact row's positive domain atom at the operands, and z, the exact row's value
 there, with that row's result facts. -/
 def checkedFacts (o : Op) (c : FactCtx) : List ResultFact :=
-  .onOk (.plain (exactAtom o.exactOf)) :: (exactFacts c o.exactOf).map .onOk
+  .onOk (.plain (exactAtom o.exactOf)) :: (exactFacts c o.exactOf).map ResultFact.onOk
 
 /-- `Overflow`. -/
 def Ty.overflow : Ty := Ty.prelude "Overflow"

@@ -342,7 +342,7 @@ theorem rowsDefinedOnDomain : RowsDefinedOnDomain := by
   · simp [ScalarRow.eval, hd]
 
 theorem tableFixedNanBits : TableFixedNanBits := by
-  refine ⟨by decide +kernel, ?_⟩
+  refine ⟨by first | decide +kernel | rfl, ?_⟩
   intro row _ h n n' o targs vs
   unfold ScalarRow.eval ScalarRow.valueAt
   cases hv : row.value with
@@ -351,13 +351,23 @@ theorem tableFixedNanBits : TableFixedNanBits := by
 
 theorem shiftPowerBounds : ShiftPowerBounds := by
   intro t
-  cases t <;> decide +kernel
+  cases t <;> first | decide +kernel | decide
 
 theorem resolutionUnique : ResolutionUnique := by
   intro x
   cases x with
-  | op o => cases o <;> decide +kernel
-  | win w => cases w <;> decide +kernel
+  | op o =>
+    cases o <;> first
+      | decide +kernel
+      | decide
+      | simp [OpFamily.ofSpelling?, OpFamily.all, Op.all, WinOp.all, OpFamily.spelling, Op.spelling,
+          Op.mode, Op.base, Op.symbolic, ModeWord.text, WinOp.spelling]
+  | win w =>
+    cases w <;> first
+      | decide +kernel
+      | decide
+      | simp [OpFamily.ofSpelling?, OpFamily.all, Op.all, WinOp.all, OpFamily.spelling, Op.spelling,
+          Op.mode, Op.base, Op.symbolic, ModeWord.text, WinOp.spelling]
 
 theorem domainQueriesAgree : DomainQueriesAgree := by
   intro n q targs vs hq
@@ -557,29 +567,34 @@ theorem Owned.setAt_of_at? : ∀ (rest : Path) (v : Owned) (i : Nat) (x : Owned)
           simp [Owned.setAt, hg, ih c j x hx, Parts.set?_of_get? ps i c hg]
     all_goals simp [Owned.at?] at hx
 
-theorem List.find?_filter_of {β : Type} (l : List β) (p q : β → Bool) (hpq : ∀ b, q b = true → p b = true) :
+/-- Filtering by a predicate every sought element meets leaves the first
+sought element where it was. -/
+theorem find?_filter_of_imp {β : Type} (l : List β) (p q : β → Bool) (hpq : ∀ b, q b = true → p b = true) :
     (l.filter p).find? q = l.find? q := by
   induction l with
   | nil => rfl
   | cons a l ih =>
     cases hq : q a with
-    | false =>
-      cases hp : p a <;> simp only [List.filter_cons, List.find?_cons, hp, hq, ih]
     | true =>
-      simp only [List.filter_cons, List.find?_cons, hpq a hq, hq]
+      have hp := hpq a hq
+      simp only [List.filter, List.find?, hp, hq]
+    | false =>
+      cases hp : p a with
+      | true => simp only [List.filter, List.find?, hp, hq, ih]
+      | false => simp only [List.filter, List.find?, hp, hq, ih]
 
 theorem Store.root?_setRoot_ne (s : Store) (r r' : Root) (w : Option Held) (hr : r' ≠ r) :
     (s.setRoot r w).root? r' = s.root? r' := by
   have key : (s.roots.filter fun e => e.1 != r).find? (fun e => e.1 == r') =
       s.roots.find? fun e => e.1 == r' := by
-    apply List.find?_filter_of
+    apply find?_filter_of_imp
     intro e he
     simp at he
     simp [he, hr]
   have hne : (r == r') = false := by simpa using Ne.symm hr
   cases w with
   | none => simp only [Store.setRoot, Store.root?, key]
-  | some h => simp only [Store.setRoot, Store.root?, List.find?_cons, hne, key]
+  | some h => simp only [Store.setRoot, Store.root?, List.find?, hne, key]
 
 theorem Store.root?_setRoot_same (s : Store) (r : Root) (h : Held) :
     (s.setRoot r (some h)).root? r = some h := by
