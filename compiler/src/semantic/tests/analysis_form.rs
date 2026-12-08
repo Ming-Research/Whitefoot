@@ -131,8 +131,11 @@ fn with_forms_of(
                 )
             })
             .collect::<Vec<_>>();
+        let contracts = crate::semantic::kernel::sources::contracts::ContractTable::default();
         let inputs = AnalysisInputs {
             callees: &callees,
+            contracts: &contracts,
+            rule_set: crate::RuleSet::Active,
             constants: &program.data.constants,
             nominals: &program.data.nominals,
             elements: &program.data.elements,

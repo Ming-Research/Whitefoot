@@ -272,6 +272,7 @@ impl State<'_> {
 
     /// How many block entries the state has formed, counting each forming
     /// again.
+    #[cfg_attr(not(test), expect(dead_code, reason = "the corpus recording counts block entries formed"))]
     pub(crate) const fn entry_builds(&self) -> usize {
         self.cache.builds
     }
@@ -282,6 +283,7 @@ impl State<'_> {
     }
 
     /// The facts at the start of every reachable block, by block.
+    #[cfg_attr(not(test), expect(dead_code, reason = "the state's validation, which only tests run, reads every block's entry facts"))]
     pub(super) fn entry_facts(&mut self) -> Result<Vec<Vec<Fact>>, StateFailure> {
         self.facts_through(usize::MAX)?;
         let mut entries = vec![Vec::new(); self.form.blocks.len()];

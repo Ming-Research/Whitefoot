@@ -37,6 +37,7 @@ use super::theory::AtomKind;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Shortcuts {
     On,
+    #[cfg_attr(not(test), expect(dead_code, reason = "the derivation's tests and recording turn the shortcut off; the checker runs with it on"))]
     Off,
 }
 

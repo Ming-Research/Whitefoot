@@ -34,7 +34,10 @@ rules); the other 127 map without ambiguity and keep their verdict, so
 
 Every entry's target is reached by the draft compiler: the test
 `the_ledger_reaches_its_target_under_the_draft_rules` runs each entry's source
-under the draft rules and prints `entry <id> ok`. The owner's rule (question
+under the draft rules and prints `entry <id> ok`. Since #796 the file also holds
+the eight ready lines of section 4 that its new checker reaches, and the 15
+entries the new checker does not reach yet are in `NEW-CHECKER-PENDING.md`
+(section 7). The owner's rule (question
 words of the item) puts a target that today's compiler does not reach, which
 the test would fail, in section 4 as a ready ledger line and not in the file.
 
@@ -153,50 +156,33 @@ in `tests/conformance/next/cases/`. The ledger test is not changed.
 
 ### Ready lines
 
-The draft compiler (the active rules plus the shared-state part) reaches
-`Reject(FN-8)` on the new accept cases below, except the last, which is the old
-table's verdict at their call requirement: the ledger test's output of fast
-run 47798420000 shows `want Accept reached Reject([... FN-8 ...])` for six of
-them, and fast run 47803829279 for `op17-pos-quotient-bound-from-a-later-guard`
-and `op17-pos-reinterpret-wraps-by-a-constant`; the run of the commit that
-removed the six (47799559720) passes. The line of
-`op5-pos-redundant-explicit-use-needed` is a target the draft compiler cannot
-reach because it accepts the case, as the manifest does (run 47798420000
-printed `entry op5-pos-redundant-explicit-use-needed ok` for the target accept
-this line replaces).
+The eight lines of C3 and C4 that stood here (`op11-pos-swap-carries-the-length-bound`
+and the seven `op17-pos-*` new accept cases) moved into `t5.jsonl` in #796,
+which answers C4's sources by C3's one derivation and lets the new checker
+decide the functions whose records it answers under the draft's rules; its
+temporary ready-line walk reached each of them (fast run 48026192807, commit
+fa5dc1339). The line of `op5-pos-redundant-explicit-use-needed` is a target the
+draft compiler cannot reach because it accepts the case, as the manifest does
+(run 47798420000 printed `entry op5-pos-redundant-explicit-use-needed ok` for
+the target accept this line replaces).
 
 Ground of every derivation-class line: the owner's 2026-12-06 rule (obligations
 by the full derivation; conditions by the bounds alone), and [OP-17]'s row for
 the table-class lines. The first column names the block whose merge makes the
-draft compiler reach the line. The facts of a C4 line are sources the
-derivation reads, and its verdict is the derivation's, so a C4 line is
-reached when #796 answers the fact sources (C4, #471) by the one derivation
-(C3, #470), and #796 moves it into the ledger.
+draft compiler reach the line.
 
 ```jsonl
-{"id": "op11-pos-swap-carries-the-length-bound", "target": {"kind": "accept"}, "rules": ["OP-11", "REL-6"], "class": "new-case", "why": "Conclusion section 5, chapter 11 example (Halo exchange): swap is one table row, and the facts follow the values, so the length bound of the window saved held is active's after it. Today the fact stays on the name saved^.len."}
-{"id": "op17-pos-bitwise-not-mirrors-its-operand", "target": {"kind": "accept"}, "rules": ["OP-17", "REL-6"], "class": "new-case", "why": "OP-17's inot row publishes r == M + m - a as an exact relation; S7 publishes only the corner hull of M + m - a."}
-{"id": "op17-pos-disequality-scales-through-a-product", "target": {"kind": "accept"}, "rules": ["OP-17", "REL-6"], "class": "new-case", "why": "Conclusion section 5, chapter 11 example: today atomic facts have only coefficient-one shapes, so 2 * x != 4 is not proved from x != 2; the one derivation solves the equation over the integers. Ground: the owner's 2026-12-06 rule for obligations (full derivation)."}
-{"id": "op17-pos-negation-mirrors-its-operand", "target": {"kind": "accept"}, "rules": ["OP-17", "REL-6"], "class": "new-case", "why": "OP-17's ineg row publishes r == -a; S7 publishes only the corner hull of -a."}
-{"id": "op17-pos-remainder-by-constant-rebuilds-its-operand", "target": {"kind": "accept"}, "rules": ["OP-17", "REL-6"], "class": "new-case", "why": "OP-17's % row: for an unsigned type and a constant divisor k, r == a - k * q with q the division row's value; S7 publishes only r <= a and r < b."}
-{"id": "op17-pos-saturating-product-not-below-operand", "target": {"kind": "accept"}, "rules": ["OP-17", "REL-6"], "class": "new-case", "why": "Item #195: `cap *sat 2_u64` is not below `cap`; today the *sat row publishes only the corner hull, so it is not proved while `cap +sat cap` is. Ground: OP-17's *sat row, result facts a <= r when a >= 0 and b >= 1."}
-{"id": "op17-pos-quotient-bound-from-a-later-guard", "target": {"kind": "accept"}, "rules": ["OP-17", "REL-6"], "class": "new-case", "why": "OP-17's / row publishes r <= a under the clause when a >= 0 and b >= 0, which the derivation judges where the clause is read, so a guard written after the division supplies a >= 0. S7 reads a0 >= 0 at the binding, where the dividend's interval is the type's. Ground: the row's clause form (when G), no derivation rule beyond it."}
-{"id": "op17-pos-reinterpret-wraps-by-a-constant", "target": {"kind": "accept"}, "rules": ["OP-17", "REL-6"], "class": "new-case", "why": "OP-17's reinterpret row publishes the exact relation r == a + 2^K for a negative operand and an unsigned destination; S7 publishes only the interval [a0 + 2^K, a1 + 2^K]."}
 {"id": "op5-pos-redundant-explicit-use-needed", "target": {"kind": "reject", "rule": "OP-5"}, "rules": ["OP-5", "PRF-1", "OP-17"], "class": "now-redundant", "why": "The condition abc <= capabc needs three weighted premises, which AUTO's two-premise family did not reach and the one derivation does: the bounds alone decide it true (prototype run 47801360433, condition decided-true, reference decided-true), so OP-5 rejects it as decided, and deleting the test removes no fact a later obligation could use (OP-5 line 1252). Ground: the owner's 2026-12-06 rule (conditions by the bounds alone). Pair: op5-pos-redundant-explicit-use-needed-test-deleted."}
 ```
 
 | Line | Block that moves it | Section 6 kind |
 | --- | --- | --- |
-| `op11-pos-swap-carries-the-length-bound` | #796, which answers C4's sources (facts follow values at the exchange) by C3 | reject to accept: facts follow values |
-| the five `op17-pos-*` lines of the table's new relations (`inot`, `ineg`, `%`, `*sat`, `reinterpret`) | #796, which answers C4's sources (the table's result facts) by C3 | reject to accept: table row |
-| `op17-pos-quotient-bound-from-a-later-guard` | #796, which answers C4's sources (the `/` row's `when G` clause) by C3, which judges G where the clause is read | reject to accept: table row, clause over operand values |
-| `op17-pos-disequality-scales-through-a-product` | C3 (equations over the integers) | reject to accept: stronger derivation |
 | `op5-pos-redundant-explicit-use-needed` | C8 (redundancy), on C3's derivation | accept to reject: now redundant |
 
-The controls of the pairs of `op17-pos-quotient-bound-from-a-later-guard` and
-`op17-pos-reinterpret-wraps-by-a-constant` (`op17-neg-quotient-bound-guard-too-weak`
-and `op17-neg-reinterpret-wrong-offset`) are in the ledger, rejecting at
-[REL-6] as today's compiler does.
+The pairs `op17-pos-quotient-bound-from-a-later-guard` and
+`op17-pos-reinterpret-wraps-by-a-constant` are in the ledger with their controls
+(`op17-neg-quotient-bound-guard-too-weak` and `op17-neg-reinterpret-wrong-offset`),
+each rejecting at [REL-6].
 
 Cases whose pair program keeps an accept after the repair: for
 `op5-pos-redundant-explicit-use-needed` the pair is
@@ -297,3 +283,34 @@ The lists have 27, 8, 4 and 3 cases: 42 in all, matching section 3's count.
 - The prototype's `e1_analyze.py` change is on the derived commit only; it
   lives nowhere on this branch, and the numbers of section 3 are what that run
   printed.
+
+## 7. The family under the new checker (#796)
+
+The temporary test of #796 (`tmp_w796_six_families_against_the_overlay`, deleted before its merge) checked every
+manifest case whose first cited rule is in OP or SET under the draft's rules, the new checker deciding each function whose
+records it answers, and compared the verdict with the case's target in the overlay: its ledger entry's, else the
+manifest's, a rejection compared by its rule through the rule map. It ran on commit c055500a0 (fast run
+48028597470); the later commits of #796 change the new checker's payloads and no verdict, and it gave the same counts
+and the same differing cases on 0c264c192, the merge of main's certificate judging (fast run 48034852435).
+
+| Family | Cases | Differ |
+| --- | --- | --- |
+| OP | 300 | 22 |
+| SET | 37 | 0 |
+
+No difference accepts what its target rejects.
+
+- In `NEW-CHECKER-PENDING.md`, with the fact the new checker does not derive (14):
+  `x-arith-iadd-wrap-overflow-to-negative`, `x-arith-wrapping-overflow-observed`, `x-arith-isub-wrap-min-roundtrip-runs`,
+  `op1-pos-infix-rows-run`, `op1-pos-integer-width-sign-run`, `op8-pos-integer-width-edges-run`,
+  `op10-pos-insert-remove-append-split`, `op14-neg-free-empty-nonempty-window`,
+  `prov6-neg-an-empty-run-release-needs-a-proof`, `op6-pos-exact-domain-proofs`, `op6-pos-generic-conversions`,
+  `op6-pos-checked-integer-evidence`, `op6-pos-nearest-rounding` and `op16-pos-requires-struct`.
+- With no ledger entry, its target the manifest's run: `op2-pos-ineg-modes`, which the new checker rejects at [OP-17],
+  `cvt.defined::<i16, u8>(difference)` not derived. It waits for the same fact as the conversions of
+  `NEW-CHECKER-PENDING.md`: the interval of the converted value is not narrow enough for the narrower type.
+- Not the new checker's (7): `share-neg-map-entries-past-the-set`, `share-neg-map-subscript-offset-not-a-key`,
+  `share-neg-map-entries-place-not-borrowed`, `share-neg-map-moved-key-set-offset`,
+  `share-neg-map-reference-key-set-offset`, `share-neg-map-key-set-holder-offset` and `share-pos-map-entry-swapped`
+  call `shared_map_new`, which the draft's rules do not resolve [OP-1]; they are T7's hand-off to this item
+  (`T7-TARGETS.md`), and their verdict waits for it.

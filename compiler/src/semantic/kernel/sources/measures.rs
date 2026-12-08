@@ -7,7 +7,6 @@
 
 use super::Walk;
 use super::super::derive::Outcome;
-use super::derivation::Derivation;
 use super::obligations::RecordKind;
 use super::operations::{relation, sum};
 use crate::ir::{IrPlaceId, IrRootKey, IrStep, IrValueId};
@@ -16,7 +15,7 @@ use crate::semantic::entailment::integer_value;
 use crate::semantic::kernel::relation::Written;
 use crate::semantic::kernel::state::facts::Fact;
 use crate::semantic::kernel::state::values::{Step, ValueId};
-use crate::semantic::kernel::state::{Point, State, StateFailure};
+use crate::semantic::kernel::state::{Point, State, StateFailure, fixed_measure};
 use crate::semantic::model::{CheckedConstant, CheckedMeasure, CheckedType, CheckedValue, MeasureCell};
 
 fn holds(left: &[(ValueId, i128)], written: Written, right: &[(ValueId, i128)], constant: i128) -> Option<Fact> {
@@ -27,7 +26,6 @@ fn holds(left: &[(ValueId, i128)], written: Written, right: &[(ValueId, i128)], 
 pub(crate) fn read(
     walk: &mut Walk<'_>,
     state: &mut State<'_>,
-    derivation: &mut dyn Derivation,
     point: Point,
     result: IrValueId,
     place: IrPlaceId,
@@ -51,7 +49,8 @@ pub(crate) fn read(
         block: point.block,
         index: point.index + 1,
     };
-    Walk::publish(state, derivation, point, after, facts)
+    Walk::publish(state, after, facts);
+    Ok(())
 }
 
 /// [CONST-2] a read of a named constant at `steps` lies between the least
@@ -116,20 +115,7 @@ fn measure_facts(
         return Ok(Vec::new());
     };
     let mut facts = Vec::new();
-    let constant = match (measure.cell(measured), ty, measure) {
-        (MeasureCell::ExactConstant(constant), _, _) => Some(constant),
-        (MeasureCell::ExactTypeConstant, CheckedType::Array { length, .. }, CheckedMeasure::Length) => length.value(),
-        (
-            MeasureCell::ExactTypeConstant,
-            CheckedType::Window {
-                capacity: Some(capacity),
-                ..
-            },
-            CheckedMeasure::Capacity,
-        ) => capacity.value(),
-        _ => None,
-    };
-    if let Some(constant) = constant {
+    if let Some(constant) = fixed_measure(ty, measure) {
         facts.extend(holds(&[(value, 1)], Written::Equal, &[], i128::from(constant)));
     }
     if measure == CheckedMeasure::Length
@@ -150,7 +136,6 @@ fn measure_facts(
 pub(crate) fn borrow(
     walk: &mut Walk<'_>,
     state: &mut State<'_>,
-    derivation: &mut dyn Derivation,
     point: Point,
     place: IrPlaceId,
 ) -> Result<(), StateFailure> {
@@ -183,5 +168,6 @@ pub(crate) fn borrow(
     let facts = holds(&[(length, 1)], Written::Equal, &[(end, 1), (start, -1)], 0)
         .into_iter()
         .collect();
-    Walk::publish(state, derivation, point, after, facts)
+    Walk::publish(state, after, facts);
+    Ok(())
 }

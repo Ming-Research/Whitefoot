@@ -8,9 +8,11 @@
 //! one module of repair words.
 //!
 //! A goal over a ceiling of the derivation has the disposition over a
-//! ceiling [DER-2, DIAG-1] and no repair: each route an unproved goal offers
-//! adds a fact, which leaves the problem over the ceiling, and the draft
-//! gives no ground for another (item #796 chooses one).
+//! ceiling [DER-2, DIAG-1], and its repair moves the computation that
+//! reaches the construct into a function whose `ensures` gives only what
+//! the goal reads, so that fewer facts reach it (decision
+//! `over-ceiling-goal-moves-its-computation-out`): each route an unproved
+//! goal offers adds a fact, which leaves the problem over the ceiling.
 
 use super::Walk;
 use super::super::derive::Outcome;
@@ -142,7 +144,7 @@ pub(crate) fn payload(
     let repairs = match disposition {
         Disposition::Refuted => vec![words::change_what_reaches(&construct, &obligation)],
         Disposition::Unproved => routes(walk, state, point, formed, &construct, &obligation),
-        Disposition::OverCeiling(_) => Vec::new(),
+        Disposition::OverCeiling(_) => vec![words::move_computation_out(&construct, &obligation)],
     };
     Ok(Some(Payload {
         rule,
@@ -305,6 +307,9 @@ const fn suffix(ty: IntegerType) -> &'static str {
 /// holds what it held there; a nonnegative integer constant as its literal;
 /// any other value described in words.
 pub(crate) fn spell(walk: &Walk<'_>, state: &mut State<'_>, point: Point, value: ValueId) -> Result<String, StateFailure> {
+    if let Some(text) = walk.spelled.get(&(value, point)) {
+        return Ok(text.clone());
+    }
     if let Some(text) = current_text(walk, state, point, value, 0)? {
         return Ok(text);
     }

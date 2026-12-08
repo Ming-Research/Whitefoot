@@ -32,6 +32,7 @@ pub(crate) enum Ceiling {
 
 /// A term of a clause.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[cfg_attr(not(test), expect(dead_code, reason = "the derivation's tests form templates by key"))]
 pub(crate) enum Key {
     Atom(AtomId),
     /// A bound variable, by position.
@@ -47,6 +48,7 @@ pub(crate) struct Template {
     pub(crate) constant: Num,
 }
 
+#[cfg_attr(not(test), expect(dead_code, reason = "the derivation's tests form templates by key"))]
 impl Template {
     pub(crate) fn key(key: Key) -> Self {
         Self {

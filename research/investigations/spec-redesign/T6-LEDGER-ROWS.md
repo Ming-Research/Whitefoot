@@ -10,7 +10,8 @@ The family is the manifest cases whose first cited rule is OWN, REF, EFF or ERR:
 destinations and 2 reject by OP-2, which the redesign renames OP-17, so 308 are owed an entry. The ledger holds
 306 entries for them, one for each case but the two of the table below, and 13 `new-case` entries. The
 other 129 cases of the family cite only ids with one destination, whose verdicts the manifest and the rule map already give,
-so they have no entry.
+so they have no entry. Sixteen of the entries, which #796's new checker does not reach yet, are in `NEW-CHECKER-PENDING.md`
+until a later work brings them back.
 
 Every entry of an existing case has class `renumbered` except four of class `tightened` (below). Its `why` names
 each id it splits and the sentence of the redesigned rule the case exercises. The family follows the owner's

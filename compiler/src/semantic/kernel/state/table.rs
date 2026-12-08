@@ -293,8 +293,15 @@ impl State<'_> {
         })
     }
 
-    /// The value a content holds at a path.
+    /// The value a content holds at a path: at a measure its type's cell
+    /// fixes, that constant [MSR-1, TYPE-12].
     pub(crate) fn leaf(&mut self, content: IrValueId, path: Path) -> Result<ValueId, StateFailure> {
+        if let Some((Step::Measure(measure), prefix)) = path.split_last()
+            && let Some(ty) = self.place_type(content, prefix)?
+            && let Some(fixed) = fixed_measure(ty, *measure)
+        {
+            return Ok(self.values.intern(Node::Constant(i128::from(fixed))));
+        }
         let mut passed = Vec::new();
         let mut current = content;
         let value = loop {
@@ -1351,5 +1358,27 @@ impl State<'_> {
     pub(crate) fn content_at(&self, root: IrRootId, point: Point) -> Option<IrValueId> {
         self.graph
             .content_at(self.form, root, point.block.index(), point.index)
+    }
+}
+
+/// The constant a measure of a value of `ty` is, where the type's Measures
+/// cell fixes it [MSR-1, TYPE-12]: an exact constant, a fixed array's
+/// length or a fixed window's capacity.
+pub(crate) fn fixed_measure(ty: CheckedType, measure: CheckedMeasure) -> Option<u64> {
+    let measured = ty.measured()?;
+    match (measure.cell(measured), ty, measure) {
+        (crate::semantic::model::MeasureCell::ExactConstant(constant), _, _) => Some(constant),
+        (crate::semantic::model::MeasureCell::ExactTypeConstant, CheckedType::Array { length, .. }, CheckedMeasure::Length) => {
+            length.value()
+        }
+        (
+            crate::semantic::model::MeasureCell::ExactTypeConstant,
+            CheckedType::Window {
+                capacity: Some(capacity),
+                ..
+            },
+            CheckedMeasure::Capacity,
+        ) => capacity.value(),
+        _ => None,
     }
 }

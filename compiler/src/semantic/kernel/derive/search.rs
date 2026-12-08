@@ -84,6 +84,7 @@ pub(crate) struct Problem {
 
 /// What the decision found of a problem.
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(not(test), expect(dead_code, reason = "the derivation's tests decide a problem with no goal"))]
 pub(crate) enum Verdict {
     /// Every branch is contradictory.
     Contradictory,
@@ -138,6 +139,7 @@ struct Run<'p> {
 impl Problem {
     /// Decides the problem: contradictory in every branch, or open, naming
     /// each join whose choice is undecided once the root is probed [DER-1].
+    #[cfg_attr(not(test), expect(dead_code, reason = "the derivation's tests decide a problem with no goal"))]
     pub(crate) fn decide(&self) -> (Verdict, Work) {
         let (contradictory, mut work) = self.contradictory();
         if contradictory {

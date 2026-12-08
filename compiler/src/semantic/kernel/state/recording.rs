@@ -19,9 +19,11 @@ use super::super::relation::{DomainSide, Linear, Read, Root, Step as ReadStep, V
 use super::accesses::{AccessKind, Accessed};
 use super::super::sources::audit::Audit;
 use super::super::sources::contracts::ContractTable;
-use super::super::derive::Outcome;
+use super::super::derive::search::Work;
+use super::super::derive::{Outcome, Shortcuts};
 use super::super::sources::derivation::{Derivation, TypeRanges};
-use super::super::sources::{self, Context, Names, Sources};
+use super::super::sources::obligations::{self, RecordKind};
+use super::super::sources::{self, Context, Names, Sources, Vacuity};
 use super::{Point, State, StateFailure, Types};
 use crate::ir::{
     IrAnalysisInstruction, IrFunction, IrInstruction, IrPlaceId, IrRootId, IrRootKey, IrStep, IrValueId,
@@ -30,7 +32,6 @@ use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::analysis_form::AnalysisInputs;
 use crate::semantic::entailment::EntailmentCallee;
 use crate::semantic::model::{BindingId, CheckedConstant, CheckedFunction, CheckedNominal, CheckedType, FunctionId};
-use crate::semantic::obligations::ObligationSubject;
 
 /// One function's state as the hook formed and checked it.
 #[derive(Clone, Debug)]
@@ -40,16 +41,41 @@ pub(crate) struct StateRecord {
     /// What the one derivation found over the state [DER-1].
     pub(crate) derivation: Result<Summary, StateFailure>,
     /// The fact sources formed over the state, once under each corpus
-    /// derivation, where the recording forms them.
+    /// derivation and once judged by the one derivation, where the
+    /// recording forms them.
     pub(crate) sources: Vec<SourcesRun>,
+    /// The sources judged by the one derivation through the new checker's
+    /// one path, where the recording forms them.
+    pub(crate) judged: Option<Result<JudgedSources, StateFailure>>,
+    /// What the active checker answered for each record, once its
+    /// acceptance judged the function.
+    pub(crate) active: Option<ActiveAnswers>,
 }
 
-/// One forming of a function's fact sources under the corpus derivation
-/// whose goals all have `outcome`, and its audit.
+/// One forming of a function's fact sources, the derivation it ran under
+/// named, and its audit.
 #[derive(Clone, Debug)]
 pub(crate) struct SourcesRun {
-    pub(crate) outcome: Outcome,
+    pub(crate) under: &'static str,
     pub(crate) audit: Result<Audit, StateFailure>,
+}
+
+/// The sources the one derivation judged, with each record's kind.
+#[derive(Clone, Debug)]
+pub(crate) struct JudgedSources {
+    pub(crate) sources: Sources,
+    pub(crate) kinds: Vec<RecordKind>,
+}
+
+/// The active checker's answer to each record of one function.
+#[derive(Clone, Debug)]
+pub(crate) struct ActiveAnswers {
+    /// For each record, whether the engine discharged it; `None` where it
+    /// gave the record no answer.
+    pub(crate) discharged: Vec<Option<bool>>,
+    /// The record whose rejection the active checker reports for the
+    /// function, with the rejection's kind as it reads.
+    pub(crate) refused: Option<(usize, String)>,
 }
 
 /// One function a test asked to keep, with what its state is formed from.
@@ -61,29 +87,38 @@ pub(crate) struct KeptForm {
     pub(crate) nominals: Vec<CheckedNominal>,
     pub(crate) elements: Vec<CheckedType>,
     pub(crate) constants: Vec<CheckedConstant>,
-    /// The program's contracts, as the relation formation recorded them
+    /// The program's contracts, as the relation formation formed them
     /// before this function was built.
     pub(crate) contracts: ContractTable,
     pub(crate) names: Names,
 }
 
 impl KeptForm {
+    /// What the function's fact sources read beside its state.
+    pub(crate) fn context(&self) -> Context<'_> {
+        Context {
+            function: &self.function,
+            contracts: &self.contracts,
+            constants: &self.constants,
+            names: &self.names,
+            vacuity: Vacuity::Unasked,
+        }
+    }
+
     /// The function's fact sources over `state` under `derivation`.
     pub(crate) fn sources(
         &self,
         state: &mut State<'_>,
         derivation: &mut dyn Derivation,
     ) -> Result<Sources, StateFailure> {
-        sources::form(
-            state,
-            derivation,
-            &Context {
-                function: &self.function,
-                contracts: &self.contracts,
-                constants: &self.constants,
-                names: &self.names,
-            },
-        )
+        sources::form(state, derivation, &self.context())
+    }
+
+    /// The function's fact sources over `state`, judged by the one
+    /// derivation with the shortcut as `shortcuts` says, and the
+    /// derivation's work.
+    pub(crate) fn judged(&self, state: &mut State<'_>, shortcuts: Shortcuts) -> Result<(Sources, Work), StateFailure> {
+        sources::judge_state(state, &self.context(), shortcuts)
     }
 
     /// The function's state.
@@ -198,24 +233,30 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
     };
     let outcome = exercise(form, function.id, inputs.callees, types);
     let derivation = derivation_of(form, function, inputs.callees, types);
-    let (contracts, names) = if keep || with_sources {
-        source_inputs(function, form, inputs)
+    let names = if keep || with_sources {
+        Names::of(function, form, inputs)
     } else {
-        (ContractTable::default(), Names::default())
+        Names::default()
     };
-    let runs = if with_sources {
-        [
-            Outcome::Proved,
-            Outcome::Open { undecided: Vec::new() },
+    let (runs, judged) = if with_sources {
+        let mut runs = [
+            ("the types' ranges, every goal proved", Outcome::Proved),
+            ("the types' ranges, every goal open", Outcome::Open { undecided: Vec::new() }),
         ]
         .into_iter()
-        .map(|outcome| SourcesRun {
-            audit: audit_sources(function, form, inputs, &contracts, &names, outcome.clone()),
-            outcome,
+        .map(|(under, outcome)| SourcesRun {
+            audit: audit_sources(function, form, inputs, &names, outcome),
+            under,
         })
-        .collect()
+        .collect::<Vec<_>>();
+        let judged = judge_twice(function, form, inputs);
+        runs.push(SourcesRun {
+            under: "the one derivation",
+            audit: judged.as_ref().map(|(_, audit)| audit.clone()).map_err(Clone::clone),
+        });
+        (runs, Some(judged.map(|(judged, _)| judged)))
     } else {
-        Vec::new()
+        (Vec::new(), None)
     };
     let mut recorded = recorded.lock().unwrap_or_else(PoisonError::into_inner);
     if keep {
@@ -226,7 +267,7 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
             nominals: types.nominals.to_vec(),
             elements: types.elements.to_vec(),
             constants: inputs.constants.to_vec(),
-            contracts,
+            contracts: inputs.contracts.clone(),
             names,
         });
     }
@@ -235,49 +276,71 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
         outcome,
         derivation,
         sources: runs,
+        judged,
+        active: None,
     });
 }
 
-/// The contracts the relation formation recorded so far, and the source
-/// text the function's keys and payloads name things by.
-fn source_inputs(function: &CheckedFunction, form: &IrFunction, inputs: &AnalysisInputs<'_>) -> (ContractTable, Names) {
-    let contracts = super::super::relation::recording::current()
-        .map(|sink| sink.read(ContractTable::from_records))
-        .unwrap_or_default();
-    let mut callees = function
+/// The sources of the function judged by the one derivation through
+/// [`sources::judged`], twice, the second time on a state formed again, and
+/// audited: a difference between the two is a failure.
+fn judge_twice(
+    function: &CheckedFunction,
+    form: &IrFunction,
+    inputs: &AnalysisInputs<'_>,
+) -> Result<(JudgedSources, Audit), StateFailure> {
+    let (first, mut state) = sources::judged(function, form, inputs, Shortcuts::On, Vacuity::Asked)?;
+    let (second, _) = sources::judged(function, form, inputs, Shortcuts::On, Vacuity::Asked)?;
+    let differs = |left: &dyn std::fmt::Debug, right: &dyn std::fmt::Debug| format!("{left:?}") != format!("{right:?}");
+    if let Some(record) = (0..first.answers.len().max(second.answers.len()))
+        .find(|index| differs(&first.answers.get(*index), &second.answers.get(*index)))
+    {
+        return Err(StateFailure(format!(
+            "a second judgment of record {record} differs: {:?} against {:?}",
+            first.answers.get(record),
+            second.answers.get(record)
+        )));
+    }
+    if differs(&first, &second) {
+        return Err(StateFailure(format!(
+            "a second judgment of the sources differs: {first:?} against {second:?}"
+        )));
+    }
+    let audit = sources::audit::audit(&mut state, function, &first)?;
+    let kinds = function
         .obligations
         .iter()
-        .filter_map(|record| match record.subject {
-            ObligationSubject::CallRequirement { callee, .. } => Some(callee),
-            _ => None,
-        })
-        .collect::<Vec<_>>();
-    callees.extend(
-        form.blocks
-            .iter()
-            .flat_map(|block| &block.instructions)
-            .filter_map(|instruction| match instruction {
-                IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }) => Some(call.callee),
-                _ => None,
-            }),
-    );
-    let supplied = callees
-        .iter()
-        .copied()
-        .chain(std::iter::once(function.id))
-        .filter(|callee| (inputs.names.supplied)(*callee))
+        .map(|record| obligations::kind(function, record))
         .collect();
-    let names = Names {
-        module: (inputs.names.module)(function.module).unwrap_or_default(),
-        function: function.name.clone(),
-        functions: callees
-            .into_iter()
-            .filter_map(|callee| Some((callee, (inputs.names.function)(callee)?)))
-            .collect(),
-        nodes: form.analysis.nodes.iter().map(inputs.names.node).collect(),
-        supplied,
+    Ok((JudgedSources { sources: first, kinds }, audit))
+}
+
+/// Records what the active checker answered for each record of `function`
+/// once its acceptance judged it, where a test records with the fact
+/// sources, and the record whose rejection it reports, with that
+/// rejection's kind as it reads.
+pub(crate) fn answered(function: &CheckedFunction, refused: Option<(usize, String)>) {
+    let Some(Sink(recorded)) = current() else {
+        return;
     };
-    (contracts, names)
+    let mut recorded = recorded.lock().unwrap_or_else(PoisonError::into_inner);
+    if !recorded.sources {
+        return;
+    }
+    let entailment = &function.entailment;
+    let discharged = entailment
+        .answers
+        .iter()
+        .map(|answer| answer.map(|answer| answer.discharged(entailment)))
+        .collect();
+    if let Some(record) = recorded
+        .records
+        .iter_mut()
+        .rev()
+        .find(|record| record.function == function.name)
+    {
+        record.active = Some(ActiveAnswers { discharged, refused });
+    }
 }
 
 /// Forms the function's fact sources under the corpus derivation whose
@@ -286,7 +349,6 @@ fn audit_sources(
     function: &CheckedFunction,
     form: &IrFunction,
     inputs: &AnalysisInputs<'_>,
-    contracts: &ContractTable,
     names: &Names,
     outcome: Outcome,
 ) -> Result<Audit, StateFailure> {
@@ -297,9 +359,10 @@ fn audit_sources(
     let mut state = State::new(form, function.id, inputs.callees, types)?;
     let context = Context {
         function,
-        contracts,
+        contracts: inputs.contracts,
         constants: inputs.constants,
         names,
+        vacuity: Vacuity::Unasked,
     };
     let formed = sources::form(&mut state, &mut TypeRanges { outcome }, &context)?;
     sources::audit::audit(&mut state, function, &formed)

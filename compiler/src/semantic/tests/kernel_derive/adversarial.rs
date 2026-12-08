@@ -14,7 +14,7 @@ use crate::semantic::kernel::relation::{Atom, CompareOp, Exact, Relation, Sum, W
 use crate::semantic::kernel::state::facts::{Carried, Fact, Selected};
 use crate::semantic::kernel::state::values::{Node, ValueId};
 
-use crate::semantic::kernel::stand_in::walk;
+use super::invariants::walk;
 use super::{SPREAD, checked, each_invariant, formed, invariant_point, over_values, the_join, values_of};
 use crate::semantic::kernel::relation::recording::Site;
 
@@ -234,7 +234,7 @@ fn a_join_s_bounds_and_carried_forms_hold_where_its_place_moves() {
     let (mut checked_forms, mut carried_seen) = (0, 0);
     for _ in 0..300 {
         let mut state = kept.state().expect("the state forms");
-        let (point, node) = invariant_point(&kept.form, "first");
+        let (point, node) = invariant_point(&kept, "first");
         let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
         let first = values_of(&goal);
         let join = the_join(&kept.form, &state);
@@ -308,11 +308,11 @@ fn a_join_s_bounds_and_carried_forms_hold_where_its_place_moves() {
     assert!(checked_forms > 5_000 && carried_seen > 50, "{checked_forms} checked, {carried_seen} carried");
 }
 
-/// Each local invariant's outcome in `probe`, the stand-in's facts given.
+/// Each local invariant's outcome in `probe`, the fact sources' facts given.
 fn outcomes(items: &str) -> BTreeMap<String, Outcome> {
-    let (kept, records) = checked(items, "probe");
+    let (kept, _) = checked(items, "probe");
     let mut state = kept.state().expect("the state forms");
-    walk(&kept.form, &kept.function, &records, &mut state, Shortcuts::On)
+    walk(&kept, &mut state, Shortcuts::On)
         .invariants
         .into_iter()
         .collect()

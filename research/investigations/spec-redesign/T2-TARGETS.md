@@ -668,9 +668,11 @@ written, because its source is a relation of that shape, not a RANGE case.
 
 ## 9. What each block owes when it merges
 
-The row of C2 state and C4 fact sources is owed by #796, which answers the fact sources (C4, #471) by the
-one derivation (C3, #470): C2, C3 and C4 are on main without that, and the draft compiler reaches none of the
-row's lines.
+#796 answered the fact sources (C4, #471) by the one derivation (C3, #470) and let the new checker decide, under
+the draft's rules, each function whose records it answers. It does not reach the line of the row of C2 state and C4
+fact sources: on commit c055500a0 (fast run 48028590890) the draft's rules reject `range2-neg-exposed-binding-atomic`
+at [RANGE-3], `xs^[k] < 4_u64` missing at the return, the active verdict a function with a range clause keeps; the
+line waits for C6, which forms the instances of a range fact.
 
 | Block | Owes |
 | --- | --- |

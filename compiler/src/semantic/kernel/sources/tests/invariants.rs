@@ -673,9 +673,8 @@ fn a_local_invariant_is_a_fact_only_once_derived() {
 }
 
 /// [PRF-1] a local invariant with a written certificate that is not
-/// derived without it is listed, the walk's derivation reaching the
-/// certificate block's check only once item #796 answers it by the one
-/// derivation; derived without it, it is answered and a fact.
+/// derived without it is listed, the walk handing the certificate block
+/// no certificate; derived without it, it is answered and a fact.
 #[test]
 fn a_certificate_not_needed_is_answered_and_one_needed_is_listed() {
     for (outcome, derived) in [(Outcome::Proved, true), (Outcome::Open { undecided: Vec::new() }, false)] {
@@ -708,7 +707,7 @@ impl Derivation for Watching {
         Ok(type_interval(state, value))
     }
 
-    fn judge(&mut self, state: &mut State<'_>, point: Point, goal: &Goal) -> Result<Judged, StateFailure> {
+    fn judge(&mut self, state: &mut State<'_>, point: Point, goal: &Goal) -> Result<Option<Judged>, StateFailure> {
         let facts = state.facts(point)?;
         self.seen.push((point, goal.clone(), facts));
         let outcome = if self.open_at == Some(point) {
@@ -716,7 +715,11 @@ impl Derivation for Watching {
         } else {
             Outcome::Proved
         };
-        Ok(Judged::whole(outcome, goal))
+        Ok(Some(Judged::whole(outcome, goal)))
+    }
+
+    fn contradictory_with_no_split(&mut self, _: &mut State<'_>, _: Point) -> Result<bool, StateFailure> {
+        Ok(false)
     }
 
     fn contradictory(&mut self, _: &mut State<'_>, _: Point) -> Result<bool, StateFailure> {
@@ -880,7 +883,13 @@ fn an_invariant_payload_names_its_place_and_its_repair_follows_the_disposition()
                 }
                 Outcome::OverCeiling(ceiling) => {
                     assert_eq!(payload.disposition, Disposition::OverCeiling(ceiling));
-                    assert_eq!(payload.repairs, Vec::<String>::new(), "no unproved route over a ceiling");
+                    // Every unproved route adds a fact, which keeps the
+                    // problem over the ceiling; the one route moves the
+                    // computation out.
+                    assert_eq!(
+                        payload.repairs,
+                        vec![words::move_computation_out(&payload.construct, &payload.obligation)]
+                    );
                 }
                 _ => {
                     assert_eq!(payload.disposition, Disposition::Unproved);

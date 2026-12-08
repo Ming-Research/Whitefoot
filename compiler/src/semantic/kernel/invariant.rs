@@ -33,6 +33,8 @@ pub(crate) struct Carried {
     /// the invariant; the offset of the path's `k`-th subscript is the bound
     /// variable `k`.
     pub(crate) path: Vec<Step>,
+    /// The type that declares the invariant.
+    #[cfg_attr(not(test), expect(dead_code, reason = "the invariants' tests find the declaring type's name by it"))]
     pub(crate) declaring: NominalId,
     /// The declared invariant, formed over its binder.
     pub(crate) invariant: Contract,
