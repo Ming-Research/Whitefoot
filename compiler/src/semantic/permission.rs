@@ -794,15 +794,14 @@ impl<'check> Program<'check> {
             .iter()
             .zip(&evidence.separations)
             .enumerate()
-            .filter_map(|(index, (query, proved))| {
-                proved.then(|| ProvedSeparation {
-                    query,
-                    rests_on: match evidence.separation_reliance.get(index) {
-                        Some(Some(reliance)) => Rests::On(reliance),
-                        Some(None) => Rests::Nothing,
-                        None => Rests::Unknown,
-                    },
-                })
+            .filter(|(_, (_, proved))| **proved)
+            .map(|(index, (query, _))| ProvedSeparation {
+                query,
+                rests_on: match evidence.separation_reliance.get(index) {
+                    Some(Some(reliance)) => Rests::On(reliance),
+                    Some(None) => Rests::Nothing,
+                    None => Rests::Unknown,
+                },
             })
             .collect::<Vec<_>>();
         let mut blocks = vec![function.body.as_deref().unwrap_or_default()];

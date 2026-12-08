@@ -392,9 +392,7 @@ impl Reasoning<'_, '_, '_> {
         };
         let projected = if relation.equality {
             // Both directions must be representable before either is added.
-            if bound.checked_neg().is_none() {
-                return None;
-            }
+            bound.checked_neg()?;
             Relation::Equal {
                 left,
                 right,
