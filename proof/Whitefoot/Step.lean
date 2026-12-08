@@ -25,13 +25,35 @@ inductive Family where
   | op (identity : Owned) (combine : Owned → Owned → Owned)
   | mark (constant : Owned)
 
-/-- One cell an overlapped run reduces into: the cell, the name of each
-member's copy of it, and its family. -/
+/-- One cell the members of an overlap site accumulate, and its family. The
+members' rows access the cell itself; when the site's permission is taken,
+the machine gives each member a copy of its own (`copyPlace`) [WAIT-2]. -/
 structure Cell where
   cell : Place
-  copy : String
   family : Family
 
+-- spec SHARE-2 fbd7ae6ad7287e61
+/-- A guard's test at an atomic statement's point: reads of places, then a
+`Bool`. It has no write, claim or consumption, so a guard writes nothing
+[SHARE-2]. -/
+inductive Test where
+  | read (p : Place) (k : Held → Test)
+  | result (b : Bool)
+  | outside (why : String)
+
+-- spec SHARE-1 00eb04b496506146
+-- spec SHARE-3 8a040f393bd3b2a1
+/-- What an atomic statement's header gives the machine: whether its handle
+is read-only [SHARE-1], the one-word cells its guard reads, each read a step
+of its own before the statement's point [SHARE-3], and the test the point
+evaluates with the values those reads observed. A statement with no guard
+reads no word and tests `true`. -/
+structure Atomic where
+  readOnly : Bool := false
+  words : List Place := []
+  test : List Held → Test := fun _ => .result true
+
+-- spec LEAD.overlap-permission 067873b7dc8e1da2
 /-- Where control goes after a step, over the program's points `P`. -/
 inductive Control (P : Type) where
   /-- Go on at a point of the same activation. -/
@@ -42,12 +64,18 @@ inductive Control (P : Type) where
   | call (entry : P) (args : List (String × Held)) (dest : Option Place) (resume : P)
   /-- Return from the activation with its result. -/
   | ret (result : Option Held)
-  /-- Start a context executing the call at `entry` [WAIT-3]. -/
-  | start (entry : P) (args : List (String × Held)) (next : P)
+  /-- Start a context executing the call at `entry` [WAIT-3]; `dest` is the
+  binding of a binding statement, which holds the call's result from the
+  join on, and `none` for a whole statement. -/
+  | start (entry : P) (args : List (String × Held)) (dest : Option Place) (next : P)
   /-- Wait for every context this activation started, then go on. -/
   | join (next : P)
-  /-- Start the members of an overlapped run, each at its entry with its
-  arguments, reducing into `cells`; they are joined before `next`. -/
+  /-- Wait for the context this activation started whose result goes to the
+  binding `dest`, write the result there, then go on [WAIT-3]. -/
+  | joinOne (dest : Place) (next : P)
+  /-- An overlap site: its members, each at its entry with its arguments,
+  and the cells they accumulate. The implementation's choice (`Env.overlap`)
+  executes them in order, or starts them as strands joined before `next`. -/
   | overlap (members : List (P × List (String × Held))) (cells : List Cell) (next : P)
   /-- Create an object of a kind holding `value`, its one handle written to
   `dest` [EXEC-2]. -/
@@ -57,17 +85,25 @@ inductive Control (P : Type) where
   /-- Close the handle `handle` holds, consuming it; if it is the last end of
   a shared object's handles, `dest` receives the state [EXEC-2]. -/
   | close (handle : Place) (dest : Place) (next : P)
-  /-- Release the values of `places`, one step each, then go on [EXEC-6]. -/
+  /-- Release the values of `places`, one step each, then go on [EXEC-6]; the
+  root of each place admits its consumption [EXEC-2], so a read-only statement
+  releases nothing of its state [SHARE-2] and nothing releases a frozen value
+  [SHARE-1] but its end of life. -/
   | release (places : List Place) (next : P)
-  /-- Begin an atomic statement on `targets`, whose handles the row read: from
-  this step the statement counts as one handle of each object until it
-  completes [EXEC-2], and it takes effect at a later step, when no other
-  statement holds them [SHARE-3]. -/
-  | atomicBegin (targets : List ObjId) (next : P)
+  /-- Begin an atomic statement on the object `target`, whose handle the row
+  read: from this step the statement counts as one handle of the object
+  until it completes [EXEC-2]; its guard's reads of one-word cells are steps
+  of their own, and it takes effect at a later step, when no other statement
+  holds the object and its guard is true [SHARE-3]. -/
+  | atomicBegin (target : ObjId) (header : Atomic) (next : P)
   /-- Complete the executing atomic statement. -/
   | atomicEnd (next : P)
-  /-- Start a host call whose outcome goes to `dest` [HOST-2]. -/
+  /-- Start a waiting host call whose outcome goes to `dest` [HOST-2]. -/
   | host (dest : Place) (next : P)
+  /-- A host call that does not wait: one step, one host effect, its outcome
+  written to `dest` [HOST-2]. Its accesses are those of the row that ends
+  with it. -/
+  | hostNow (dest : Place) (next : P)
   /-- Write to `dest` a value a row or a declaration of appendix A or B states
   to be an input of the execution [EXEC-7]. -/
   | input (dest : Place) (next : P)
@@ -114,39 +150,71 @@ inductive RowResult (P : Type) where
   | ok (s : Store) (accesses : List Access) (c : Control P)
   | stuck (why : String)
 
+/-- What a strand's step reaches besides its own bindings: the object its
+executing atomic statement holds, whether that statement's handle is
+read-only, and, for an overlapped member, each cell it accumulates with the
+copy that stands for it [WAIT-2]. -/
+structure StrandReach where
+  holding : List ObjId := []
+  readOnly : Bool := false
+  redirect : List (Place × Place) := []
+
+-- spec SHARE-2 0949f363800acf0b
+/-- The objects a write, consumption or claim is admitted under: a statement
+whose handle is read-only holds its object's state for reads only. -/
+def StrandReach.writeHolding (r : StrandReach) : List ObjId :=
+  if r.readOnly then [] else r.holding
+
 -- spec EXEC-2 e6ba3ed17929c4ce
-/-- Execute a row from a store, for a strand whose executing atomic statement
-holds `holding`. The admitted accesses are checked here, for the steps of
-rows only; the creation and the end of life of an object are steps of
-EXEC-2 (`Objects.lean`), which this does not judge. -/
-def execRow {P : Type} (holding : List ObjId) : Row P → Store → List Access → RowResult P
+/-- Execute a row from a store, for a strand whose step reaches `r`. The
+admitted accesses are checked here, for the steps of rows only; the creation
+and the end of life of an object are steps of EXEC-2 (`Objects.lean`), which
+this does not judge. Each access's place is first taken through the
+member's copies (`Place.redirectBy`). -/
+def execRow {P : Type} (r : StrandReach) : Row P → Store → List Access → RowResult P
   | .read p k, s, acc =>
-    let a : Access := { kind := .read, place := p }
-    match a.defined s holding, s.get? p with
-    | true, some h => execRow holding (k h) s (acc ++ [a])
+    let a : Access := { kind := .read, place := p.redirectBy r.redirect }
+    match a.defined s r.holding, s.get? a.place with
+    | true, some h => execRow r (k h) s (acc ++ [a])
     | _, _ => .stuck "a read of a place that does not exist, holds no value or does not admit it"
   | .consume p k, s, acc =>
-    let a : Access := { kind := .consume, place := p }
-    match a.defined s holding, s.get? p, s.put p none with
-    | true, some h, some s' => execRow holding (k h) s' (acc ++ [a])
+    let a : Access := { kind := .consume, place := p.redirectBy r.redirect }
+    match a.defined s r.writeHolding, s.get? a.place, s.put a.place none with
+    | true, some h, some s' => execRow r (k h) s' (acc ++ [a])
     | _, _, _ => .stuck "a consumption of a place that does not exist, holds no value or does not admit it"
   | .write p v next, s, acc =>
-    let a : Access := { kind := .write, place := p }
-    match a.defined s holding, s.put p (some v) with
-    | true, some s' => execRow holding next s' (acc ++ [a])
+    let a : Access := { kind := .write, place := p.redirectBy r.redirect }
+    match a.defined s r.writeHolding, s.put a.place (some v) with
+    | true, some s' => execRow r next s' (acc ++ [a])
     | _, _ => .stuck "a write of a place that does not exist or does not admit it"
   | .claim p update k, s, acc =>
-    let a : Access := { kind := .write, place := p, claim := true }
-    match a.defined s holding, s.get? p with
+    let a : Access := { kind := .write, place := p.redirectBy r.redirect, claim := true }
+    match a.defined s r.writeHolding, s.get? a.place with
     | true, some old =>
       match update old with
-      | none => execRow holding (k old) s (acc ++ [a])
+      | none => execRow r (k old) s (acc ++ [a])
       | some new =>
-        match s.put p (some new) with
-        | some s' => execRow holding (k old) s' (acc ++ [a])
+        match s.put a.place (some new) with
+        | some s' => execRow r (k old) s' (acc ++ [a])
         | none => .stuck "a claim of a place that names no part"
     | _, _ => .stuck "a claim of a place that does not exist, holds no value or does not admit it"
   | .outside why, _, _ => .stuck why
   | .finish c, s, acc => .ok s acc c
+
+-- spec SHARE-3 479219d99562fc1d
+/-- Evaluate a guard's test at an atomic statement's point, on the store as
+it is then, for a statement that holds `holding`: its reads, each defined as
+a row's read is, and the value it gives. A one-word cell's word is read only
+by a read of its own before the point, so a test that reads one is not
+defined. -/
+def evalTest (holding : List ObjId) : Test → Store → List Access → Except String (Bool × List Access)
+  | .read p k, s, acc =>
+    let a : Access := { kind := .read, place := p }
+    match p.root, a.defined s holding, s.get? p with
+    | .word _, _, _ => .error "a guard's test reads a one-word cell at the point"
+    | _, true, some h => evalTest holding (k h) s (acc ++ [a])
+    | _, _, _ => .error "a guard reads a place that does not exist, holds no value or does not admit it"
+  | .result b, _, acc => .ok (b, acc)
+  | .outside why, _, _ => .error why
 
 end Kernel
