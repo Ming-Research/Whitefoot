@@ -20,8 +20,8 @@ certificate, or its steps are a separation certificate's, which this work does n
 
 The test prints one row per certificate. A passing test's output is not shown, so the rows below come from the fast
 workflow's run 47996122624 on the commit `aad9034d4`, which is the branch's `899b13f89` with one line that stops the test
-after it prints; after `899b13f89` the branch changed only the tests of `semantic::tests::kernel_certificate` and this
-record. Its 80 certificate rows are those of the earlier run 47991855750, row for row (compared by script on case,
+after it prints; after `899b13f89` the work changed only the tests of `semantic::tests::kernel_certificate` and this
+record, and main's merges since changed no source under `compiler/src`. Its 80 certificate rows are those of the earlier run 47991855750, row for row (compared by script on case,
 function, invariant, active verdict and new verdict); the other 43 rows are new. The test reads its target from the
 ledger (`tests/conformance/next/ledger/`) alone, since a formal test never reads `research/`; where the ledger has none,
 the target below is the ready line's, from the record named beside it (`T1-TARGETS.md`, `T2-TARGETS.md`,
