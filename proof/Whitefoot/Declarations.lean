@@ -108,7 +108,7 @@ def DeclId.ofRef (r : DeclRef) : DeclId :=
   | .prel n => .prelude n
   | .decl m n =>
     let path := "std::" ++ "::".intercalate (m.path ++ [n])
-    if (Host.decls.map (·.1)).contains (.host path) then .host path else .program m n
+    if (Host.decls.map (·.1)).contains (.host path) then .host path else .program bundleModule n
 
 /-! ## Elaboration of written types -/
 
