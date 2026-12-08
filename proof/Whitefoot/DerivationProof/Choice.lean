@@ -2055,4 +2055,1058 @@ theorem reflect_settle (H : Prem) {c c' : Ctx} (hA : Alike c c') {Q : Lit → Pr
   | nil => rw [h1] at hx; exact absurd hx List.not_mem_nil
   | cons _ _ => rfl
 
+/-! ## Pairs of reads -/
+
+theorem any_congr' {α : Type} {p q : α → Bool} : ∀ {l : List α}, (∀ x ∈ l, p x = q x) →
+    l.any p = l.any q
+  | [], _ => rfl
+  | x :: l, h => by
+    rw [List.any_cons, List.any_cons, h x List.mem_cons_self,
+      any_congr' (fun y hy => h y (List.mem_cons_of_mem _ hy))]
+
+/-- The atoms of a difference of two reads' subscripts are their paths'. -/
+theorem subDiffs_atoms {r r' : Read} {d : Affine} (hd : d ∈ subDiffs r r') :
+    ∀ a ∈ d.atoms, a ∈ pathAtoms r.path ++ pathAtoms r'.path := by
+  obtain ⟨a, b, hab, rfl⟩ := TheoryProof.mem_stepDiffs (p := r.path) (q := r'.path) hd
+  have hz := List.of_mem_zip hab
+  exact atoms_sub_in (fun x hx => List.mem_append_left _ (TheoryProof.mem_pathAtoms hz.1 hx))
+    (fun x hx => List.mem_append_right _ (TheoryProof.mem_pathAtoms hz.2 hx))
+
+theorem pair_paths_in {reads : List Read} {r r' : Read} (hr : r ∈ reads) (hr' : r' ∈ reads) :
+    ∀ a ∈ pathAtoms r.path ++ pathAtoms r'.path, a ∈ readAtoms reads := by
+  intro a ha
+  rcases List.mem_append.1 ha with h | h
+  · exact List.mem_flatMap.2 ⟨r, hr, List.mem_cons_of_mem _ h⟩
+  · exact List.mem_flatMap.2 ⟨r', hr', List.mem_cons_of_mem _ h⟩
+
+/-- Whether a pair of reads is open at the literals `ls` (`Ctx.isOpen`). -/
+def pairOpen (sol : Sol) (ls : List Lit) (r r' : Read) : Bool :=
+  !(pairDiffs sol r r').isEmpty && !((pairDiffs sol r r').any (heldApart sol ls))
+
+theorem isOpen_pair (c : Ctx) (b : Branch) (sol : Sol) (r r' : Read) :
+    c.isOpen b sol (.pair r r') = pairOpen sol b.lits r r' := rfl
+
+theorem mem_pairDiffs {sol : Sol} {r r' : Read} {d : Affine} :
+    d ∈ pairDiffs sol r r' ↔ d ∈ subDiffs r r' ∧ sol.apply d ≠ 0 := by
+  unfold pairDiffs
+  rw [List.mem_filter]
+  constructor
+  · rintro ⟨h1, h2⟩
+    exact ⟨h1, by simpa using h2⟩
+  · rintro ⟨h1, h2⟩
+    exact ⟨h1, by simpa using h2⟩
+
+theorem pairOpen_iff {sol : Sol} {ls : List Lit} {r r' : Read} :
+    pairOpen sol ls r r' = true ↔
+      (∃ d ∈ subDiffs r r', sol.apply d ≠ 0) ∧
+        ∀ d ∈ subDiffs r r', sol.apply d ≠ 0 → heldApart sol ls d = false := by
+  unfold pairOpen
+  rw [Bool.and_eq_true]
+  constructor
+  · rintro ⟨h1, h2⟩
+    refine ⟨?_, fun d hd hne => ?_⟩
+    · cases h3 : pairDiffs sol r r' with
+      | nil => rw [h3] at h1; simp at h1
+      | cons d ds =>
+        have hm : d ∈ pairDiffs sol r r' := by rw [h3]; exact List.mem_cons_self
+        exact ⟨d, (mem_pairDiffs.1 hm).1, (mem_pairDiffs.1 hm).2⟩
+    · cases h4 : heldApart sol ls d
+      · rfl
+      · have h5 : (pairDiffs sol r r').any (heldApart sol ls) = true :=
+          List.any_eq_true.2 ⟨d, mem_pairDiffs.2 ⟨hd, hne⟩, h4⟩
+        rw [h5] at h2
+        cases h2
+  · rintro ⟨⟨d, hd, hne⟩, h2⟩
+    refine ⟨?_, ?_⟩
+    · cases h3 : pairDiffs sol r r' with
+      | nil =>
+        have hm := mem_pairDiffs.2 ⟨hd, hne⟩
+        rw [h3] at hm
+        exact absurd hm List.not_mem_nil
+      | cons _ _ => rfl
+    · cases h5 : (pairDiffs sol r r').any (heldApart sol ls)
+      · rfl
+      · obtain ⟨x, hx, hh⟩ := List.any_eq_true.1 h5
+        rw [h2 x (mem_pairDiffs.1 hx).1 (mem_pairDiffs.1 hx).2] at hh
+        cases hh
+
+theorem heldApart_eq {sol sol' : Sol} {A : List Atom} (hF : Finer sol sol' A) (hF' : Finer sol' sol A)
+    {ls : List Lit} (hA : ∀ a ∈ litAtoms ls, a ∈ A) {d : Affine} (hd : ∀ a ∈ d.atoms, a ∈ A) :
+    heldApart sol ls d = heldApart sol' ls d := by
+  cases h1 : heldApart sol ls d
+  · cases h2 : heldApart sol' ls d
+    · rfl
+    · have h3 := heldApart_lift hF' (fun l hl => hl) hA hd h2
+      rw [h1] at h3
+      cases h3
+  · exact (heldApart_lift hF (fun l hl => hl) hA hd h1).symm
+
+/-- Solutions that fix the same expressions open the same pairs of reads. -/
+theorem pairOpen_eq {sol sol' : Sol} {A : List Atom} (hF : Finer sol sol' A) (hF' : Finer sol' sol A)
+    {ls : List Lit} (hA : ∀ a ∈ litAtoms ls, a ∈ A) {r r' : Read}
+    (hd : ∀ d ∈ subDiffs r r', ∀ a ∈ d.atoms, a ∈ A) :
+    pairOpen sol ls r r' = pairOpen sol' ls r r' := by
+  have hds : pairDiffs sol r r' = pairDiffs sol' r r' := by
+    unfold pairDiffs
+    apply List.filter_congr
+    intro d hdm
+    by_cases h0 : sol.apply d = 0
+    · rw [h0, hF.zero (hd d hdm) h0]
+    · have h1 : ¬ sol'.apply d = 0 := fun h => h0 (hF'.zero (hd d hdm) h)
+      simp [h0, h1]
+  unfold pairOpen
+  rw [hds, any_congr' (l := pairDiffs sol' r r')
+    (fun d hdm => heldApart_eq hF hF' hA (hd d (mem_pairDiffs.1 hdm).1))]
+
+/-- The pairs of reads open at a branch do not depend on the theory step's
+choices. -/
+theorem openPairAtoms_eq (H : Prem) {c c' : Ctx} (hr : c'.reads = c.reads) (hb : c'.bounds = c.bounds)
+    (b : Branch) : c'.openPairAtoms b = c.openPairAtoms b := by
+  unfold Ctx.openPairAtoms
+  rw [hr, hb]
+  rcases h1 : solve c.strat.theory c.reads (c.bounds ++ b.lits) with _ | sol
+  · rw [(H.sol c.strat.theory c'.strat.theory c.reads _ _ (fun l hl => hl)).1 h1]
+  · rcases h2 : solve c'.strat.theory c.reads (c.bounds ++ b.lits) with _ | sol'
+    · have h3 := (H.sol c'.strat.theory c.strat.theory c.reads _ _ (fun l hl => hl)).1 h2
+      rw [h1] at h3
+      cases h3
+    · have hF := finer_of H h2 h1 (fun l hl => hl)
+      have hF' := finer_of H h1 h2 (fun l hl => hl)
+      dsimp only
+      congr 1
+      apply List.filter_congr
+      intro pr hpr
+      obtain ⟨r, r'⟩ := pr
+      obtain ⟨hr1, hr2⟩ := readPairs_mem hpr
+      show c'.isOpen b sol' (Item.pair r r') = c.isOpen b sol (Item.pair r r')
+      rw [isOpen_pair, isOpen_pair]
+      exact pairOpen_eq hF hF' litAtoms_bounds
+        (fun d hd a ha => List.mem_append_right _ (pair_paths_in hr1 hr2 a (subDiffs_atoms hd a ha)))
+
+theorem ctx_rootPairs (H : Prem) (e : Elab) (s s' : Strategy) :
+    (e.ctx s').rootPairs = (e.ctx s).rootPairs :=
+  openPairAtoms_eq H (c := ⟨s, e.st.reads, e.st.bounds, e.st.insts, e.st.defs, []⟩)
+    (c' := ⟨s', e.st.reads, e.st.bounds, e.st.insts, e.st.defs, []⟩) rfl rfl e.root
+
+theorem ctx_alike (H : Prem) (e : Elab) (s s' : Strategy) : Alike (e.ctx s) (e.ctx s') :=
+  ⟨rfl, rfl, rfl, rfl, fun a h => by rw [ctx_rootPairs H e s s'] at h; exact h⟩
+
+theorem mem_openPairAtoms {c : Ctx} {b : Branch} {sol : Sol}
+    (hs : solve c.strat.theory c.reads (c.bounds ++ b.lits) = some sol) {r r' : Read}
+    (hpr : (r, r') ∈ readPairs c.reads) (hop : pairOpen sol b.lits r r' = true) :
+    ∀ a ∈ pathAtoms r.path ++ pathAtoms r'.path, a ∈ c.openPairAtoms b := by
+  intro a ha
+  unfold Ctx.openPairAtoms
+  rw [hs]
+  exact List.mem_flatMap.2 ⟨(r, r'), List.mem_filter.2 ⟨hpr, hop⟩,
+    List.mem_cons_of_mem _ (List.mem_cons_of_mem _ ha)⟩
+
+/-- A pair of reads open at a branch that is not contradictory and holds the
+root's literals is open at the root. -/
+theorem pair_open_root (H : Prem) {c : Ctx} {R B : Branch} (hRB : ∀ l ∈ R.lits, l ∈ B.lits)
+    (hlive : c.contra B.lits = false) {solB : Sol}
+    (hB : solve c.strat.theory c.reads (c.bounds ++ B.lits) = some solB) {r r' : Read}
+    (hd : ∀ d ∈ subDiffs r r', ∀ a ∈ d.atoms, a ∈ readAtoms c.reads)
+    (hopen : pairOpen solB B.lits r r' = true) :
+    ∃ solR, solve c.strat.theory c.reads (c.bounds ++ R.lits) = some solR ∧
+      pairOpen solR R.lits r r' = true := by
+  have hsub : ∀ l ∈ c.bounds ++ R.lits, l ∈ c.bounds ++ B.lits := append_sub hRB
+  rcases hR : solve c.strat.theory c.reads (c.bounds ++ R.lits) with _ | solR
+  · have h1 := (H.sol c.strat.theory c.strat.theory c.reads _ _ hsub).1 hR
+    rw [hB] at h1
+    cases h1
+  · refine ⟨solR, rfl, ?_⟩
+    have hF := finer_of H hR hB hsub
+    have hdA : ∀ d ∈ subDiffs r r', ∀ a ∈ d.atoms,
+        a ∈ litAtoms (c.bounds ++ R.lits) ++ readAtoms c.reads :=
+      fun d hd' a ha => List.mem_append_right _ (hd d hd' a ha)
+    have hlA : ∀ a ∈ litAtoms R.lits, a ∈ litAtoms (c.bounds ++ R.lits) ++ readAtoms c.reads :=
+      litAtoms_bounds
+    obtain ⟨⟨d0, hd0, hne0⟩, hfree⟩ := pairOpen_iff.1 hopen
+    refine pairOpen_iff.2 ⟨⟨d0, hd0, hF.nonzero (hdA d0 hd0) hne0⟩, fun d hdm hne => ?_⟩
+    cases hh : heldApart solR R.lits d
+    · rfl
+    · exfalso
+      have hneB : solB.apply d ≠ 0 := by
+        intro h0
+        have h1 : c.contra B.lits = true :=
+          heldApart_zero hF (fun l hl => List.mem_append_right _ (hRB l hl)) hlA hB (hdA d hdm) hne hh h0
+        rw [hlive] at h1
+        cases h1
+      have h2 := heldApart_lift hF hRB hlA (hdA d hdm) hh
+      rw [hfree d hdm hneB] at h2
+      cases h2
+
+/-! ## Definitions -/
+
+theorem itemCases_defn {c : Ctx} {sol : Sol} {a : Atom} {cs : List Lit}
+    (h : cs ∈ c.itemCases sol (.defn a)) :
+    ∃ d, c.defs.find? (fun d => d.atom == a) = some d ∧ cs ∈ d.cases := by
+  simp only [Ctx.itemCases] at h
+  split at h
+  · rename_i d hd
+    exact ⟨d, hd, h⟩
+  · exact absurd h List.not_mem_nil
+
+theorem itemCases_defn_of {c : Ctx} {sol : Sol} {a : Atom} {d : Def}
+    (hf : c.defs.find? (fun d => d.atom == a) = some d) {cs : List Lit} (h : cs ∈ d.cases) :
+    cs ∈ c.itemCases sol (.defn a) := by
+  simp only [Ctx.itemCases, hf]
+  exact h
+
+theorem isOpen_defn_eq {c : Ctx} {b : Branch} {sol : Sol} {a : Atom} {d : Def}
+    (hf : c.defs.find? (fun d => d.atom == a) = some d) :
+    c.isOpen b sol (.defn a) = !(d.cases.any (fun cs => cs.all (fun l => b.lits.contains l))) := by
+  simp only [Ctx.isOpen, hf]
+
+theorem defn_open {c : Ctx} {b : Branch} {sol : Sol} {a : Atom}
+    (h : c.isOpen b sol (.defn a) = true) : ∃ d, c.defs.find? (fun d => d.atom == a) = some d := by
+  cases hf : c.defs.find? (fun d => d.atom == a) with
+  | none =>
+    have h1 : c.isOpen b sol (.defn a) = false := by simp only [Ctx.isOpen, hf]
+    rw [h1] at h
+    cases h
+  | some d => exact ⟨d, rfl⟩
+
+theorem defn_closed {c : Ctx} {b : Branch} {sol : Sol} {a : Atom} {d : Def}
+    (hf : c.defs.find? (fun d => d.atom == a) = some d) (h : c.isOpen b sol (.defn a) = false) :
+    ∃ cs ∈ d.cases, ∀ l ∈ cs, l ∈ b.lits := by
+  rw [isOpen_defn_eq hf] at h
+  cases h1 : d.cases.any (fun cs => cs.all (fun l => b.lits.contains l))
+  · rw [h1] at h
+    cases h
+  · obtain ⟨cs, hcs, hall⟩ := List.any_eq_true.1 h1
+    exact ⟨cs, hcs, fun l hl => List.contains_iff_mem.1 (List.all_eq_true.1 hall l hl)⟩
+
+/-! ## An open leaf -/
+
+/-- The leaf split the item on its way: at some of its literals, with their
+solutions, it took a case of the item that is among its literals. -/
+def Split (c : Ctx) (L : Branch) (it : Item) : Prop :=
+  ∃ (ls : List Lit) (sol : Sol) (cs : List Lit), (∀ l ∈ ls, l ∈ L.lits) ∧
+    solve c.strat.theory c.reads (c.bounds ++ ls) = some sol ∧ cs ∈ c.itemCases sol it ∧
+      ∀ l ∈ cs, l ∈ L.lits
+
+/-- A decision that is `false` reaches a settled leaf that is not closed, at
+which each item is closed or was split on the way. -/
+theorem open_leaf (H : Prem) {c : Ctx} {Q : Lit → Prop} {R : Branch} (hR : RootGood Q R)
+    {U : List Item}
+    (hQ : ∀ (b : Branch) (sol : Sol) (it : Item), it ∈ U → TB c Q R b → c.isOpen b sol it = true →
+      ∀ cs ∈ c.itemCases sol it, ∀ l ∈ cs, Q l) :
+    ∀ (n : Nat) (items : List Item) (b0 : Branch), items.length < n → (∀ x ∈ items, x ∈ U) →
+      TB c Q R b0 → c.decideBranch items b0 = false →
+      ∃ L solL, Base c Q R L solL ∧ (∀ l ∈ b0.lits, l ∈ L.lits) ∧
+        ∀ x ∈ items, c.isOpen L solL x = false ∨ Split c L x
+  | 0, _, _, hn, _, _, _ => absurd hn (Nat.not_lt_zero _)
+  | n + 1, items, b0, hn, hU, hb0, hd => by
+    obtain ⟨hcl, sol, hsol, hcase⟩ := decide_false_cases hd
+    have ht := settle_tracks H hR hb0
+    obtain ⟨hlive, hne⟩ := not_closed hcl
+    rcases hcase with hno | ⟨it, rest, hmem, hlen, hopen, cs, hcs, hd'⟩
+    · exact ⟨c.settle b0, sol, ⟨ht, settle_settled c b0, hlive, hne, hsol⟩, settle_sub c b0,
+        fun x hx => Or.inl (hno x hx)⟩
+    · have hitU : it ∈ U := hU it ((hmem it).2 (Or.inl rfl))
+      have hcsQ := hQ _ sol it hitU ht hopen cs hcs
+      have hb1 : TB c Q R { c.settle b0 with lits := (c.settle b0).lits ++ cs } :=
+        Tracks.addLits ht (fun l hl => List.mem_append_left _ hl) (fun l hl => by
+          rcases List.mem_append.1 hl with h1 | h1
+          · exact Or.inl h1
+          · exact Or.inr (hcsQ l h1))
+      obtain ⟨L, solL, hL, hsub, hx⟩ := open_leaf H hR hQ n rest _ (by omega)
+        (fun x hx => hU x ((hmem x).2 (Or.inr hx))) hb1 hd'
+      refine ⟨L, solL, hL, fun l hl => hsub l (List.mem_append_left _ (settle_sub c b0 l hl)),
+        fun x hx => ?_⟩
+      rcases (hmem x).1 hx with rfl | hx'
+      · exact Or.inr ⟨(c.settle b0).lits, sol, cs, fun l hl => hsub l (List.mem_append_left _ hl),
+          hsol, hcs, fun l hl => hsub l (List.mem_append_right _ hl)⟩
+      · exact hx x hx'
+
+theorem src_lits {st : St} {l : Lit} (h : l ∈ st.lits) : l ∈ srcLits st := by
+  unfold srcLits
+  exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+    (List.mem_append_left _ h)))
+
+theorem src_concl {st : St} {i : Impl} (h : i ∈ st.facts ++ st.insts) : i.concl ∈ srcLits st := by
+  unfold srcLits
+  rcases List.mem_append.1 h with h1 | h1
+  · exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+      (List.mem_append_right _ (List.mem_map.2 ⟨i, h1, rfl⟩))))
+  · exact List.mem_append_left _ (List.mem_append_left _
+      (List.mem_append_right _ (List.mem_map.2 ⟨i, h1, rfl⟩)))
+
+theorem src_choice {st : St} {ch : Choice} (hch : ch ∈ st.choices) {cs : List Lit}
+    (hcs : cs ∈ ch.cases) {l : Lit} (hl : l ∈ cs) : l ∈ srcLits st := by
+  unfold srcLits
+  exact List.mem_append_right _ (List.mem_flatMap.2 ⟨ch, hch, List.mem_flatMap.2 ⟨cs, hcs, hl⟩⟩)
+
+theorem src_defn {st : St} {d : Def} (hd : d ∈ st.defs) {cs : List Lit} (hcs : cs ∈ d.cases)
+    {l : Lit} (hl : l ∈ cs) : l ∈ srcLits st := by
+  unfold srcLits
+  exact List.mem_append_left _ (List.mem_append_right _
+    (List.mem_flatMap.2 ⟨d, hd, List.mem_flatMap.2 ⟨cs, hcs, hl⟩⟩))
+
+/-- Every literal settling can add to a branch of the completed problem's
+root reaches only disequalities that are items. -/
+theorem root_NO (st : St) :
+    RootGood (fun l => NO (itemUniverse st) l true) ⟨st.lits, st.choices, st.facts ++ st.insts⟩ :=
+  ⟨fun _ hch _ hcs l hl => src_NO st l (src_choice hch hcs hl),
+    fun i hi => src_NO st _ (src_concl hi)⟩
+
+/-- A case of an item of the problem open at a branch whose literals reach
+only items reaches only items. -/
+theorem items_NO {c : Ctx} {st : St} (hdefs : c.defs = st.defs) {R : Branch} :
+    ∀ (b : Branch) (sol : Sol) (it : Item), it ∈ itemUniverse st →
+      TB c (fun l => NO (itemUniverse st) l true) R b → c.isOpen b sol it = true →
+      ∀ cs ∈ c.itemCases sol it, ∀ l ∈ cs, NO (itemUniverse st) l true
+  | b, _, .comb l, _, ht, hopen, cs, hcs, m, hm => by
+    have h1 : b.lits.contains l = true := hopen
+    exact NO_ways l (ht.good l (List.contains_iff_mem.1 h1)) cs hcs m hm
+  | _, _, .excl e s, _, _, _, cs, hcs, m, hm => by
+    obtain ⟨k, rfl | rfl⟩ := gap_lits e s cs hcs m hm <;> trivial
+  | _, _, .ne e, _, _, _, cs, hcs, m, hm => by
+    have h1 : cs ∈ [[Lit.le (e + 1)], [Lit.le (1 - e)]] := hcs
+    simp only [List.mem_cons, List.mem_nil_iff, or_false] at h1
+    rcases h1 with rfl | rfl <;> (rw [List.mem_singleton] at hm; subst hm; trivial)
+  | _, _, .defn a, _, _, _, cs, hcs, m, hm => by
+    obtain ⟨d, hf, hcs'⟩ := itemCases_defn hcs
+    have hd : d ∈ st.defs := by rw [← hdefs]; exact List.mem_of_find?_eq_some hf
+    exact src_NO st m (src_defn hd hcs' hm)
+  | _, sol, .pair r r', hU, _, _, cs, hcs, m, hm => by
+    have hpr := pair_of_universe hU
+    have h1 : cs ∈ (pairDiffs sol r r').map Lit.eq :: (pairDiffs sol r r').map (fun d => [Lit.ne d]) :=
+      hcs
+    rcases List.mem_cons.1 h1 with rfl | h2
+    · obtain ⟨d, _, rfl⟩ := List.mem_map.1 hm
+      intro h
+      cases h
+    · obtain ⟨d, hd, rfl⟩ := List.mem_map.1 h2
+      rw [List.mem_singleton] at hm
+      subst hm
+      intro _
+      exact ne_of_pair hpr (mem_pairDiffs.1 hd).1
+
+/-- An open leaf of one strategy's tree: settled, not closed, its literals
+reaching only items, and each item closed at it or split on its way. -/
+structure Leaf (c : Ctx) (U : List Item) (R L : Branch) (solL : Sol) : Prop where
+  base : Base c (fun l => NO U l true) R L solL
+  items : ∀ x ∈ U, c.isOpen L solL x = false ∨ Split c L x
+
+/-! ## The walk -/
+
+/-- The valuation of the parameters at zero, through a solution. -/
+def solInterp (sol : Sol) : Interp := ⟨TheoryProof.solVal sol (fun _ => 0), fun _ _ => true, fun _ _ => 0⟩
+
+/-- An exclusion whose expression the solutions fix outside its set has a gap
+each of whose bounds the solutions fix at or below zero. -/
+theorem gaps_const {sol : Sol} {e : Affine} {s : List Int} (hk : (sol.apply e).isConst = true)
+    (hm : (sol.apply e).const ∉ s) :
+    ∃ cs ∈ gaps e s, ∀ l ∈ cs, ∃ f, l = Lit.le f ∧ (∀ a ∈ f.atoms, a ∈ e.atoms) ∧
+      (sol.apply f).isConst = true ∧ (sol.apply f).const ≤ 0 := by
+  have hv : e.eval (solInterp sol).val ∉ s := by
+    show e.eval (TheoryProof.solVal sol (fun _ => 0)) ∉ s
+    rw [← TheoryProof.eval_apply_solVal, eval_of_const hk]
+    exact hm
+  obtain ⟨cs, hcs, hall⟩ := Decide.gaps_cover (solInterp sol) e s hv
+  refine ⟨cs, hcs, fun l hl => ?_⟩
+  have hh : l.holds (solInterp sol) := hall l hl
+  obtain ⟨k, rfl | rfl⟩ := gap_lits e s cs hcs l hl
+  · have hval : ∀ t, (sol.apply (e - Affine.ofConst k + 1)).eval t = (sol.apply e).const - k + 1 := by
+      intro t
+      rw [apply_eval_add, apply_eval_sub, apply_eval_const, apply_eval_one, eval_of_const hk]
+    obtain ⟨h1, h2⟩ := const_of_eval hval
+    have h3 : (sol.apply (e - Affine.ofConst k + 1)).eval (fun _ => 0) ≤ 0 := by
+      rw [TheoryProof.eval_apply_solVal]
+      exact hh
+    rw [hval] at h3
+    exact ⟨_, rfl, atoms_add_in (atoms_sub_in (fun a h => h) (atoms_const_in k)) atoms_one_in, h1,
+      by rw [h2]; exact h3⟩
+  · have hval : ∀ t, (sol.apply (Affine.ofConst k - e + 1)).eval t = k - (sol.apply e).const + 1 := by
+      intro t
+      rw [apply_eval_add, apply_eval_sub, apply_eval_const, apply_eval_one, eval_of_const hk]
+    obtain ⟨h1, h2⟩ := const_of_eval hval
+    have h3 : (sol.apply (Affine.ofConst k - e + 1)).eval (fun _ => 0) ≤ 0 := by
+      rw [TheoryProof.eval_apply_solVal]
+      exact hh
+    rw [hval] at h3
+    exact ⟨_, rfl, atoms_add_in (atoms_sub_in (atoms_const_in k) (fun a h => h)) atoms_one_in, h1,
+      by rw [h2]; exact h3⟩
+
+theorem fixed_le_const {c : Ctx} {L : Branch} {solL : Sol} {f : Affine}
+    (hk : (solL.apply f).isConst = true) (hle : (solL.apply f).const ≤ 0)
+    (hat : ∀ a ∈ f.atoms, a ∈ litAtoms (c.bounds ++ L.lits) ++ readAtoms c.reads)
+    (hn : ∀ a ∈ f.atoms, a ∈ nearSet c L.lits) : Fixed c L solL (Lit.le f) :=
+  ⟨Or.inl ⟨hk, hle⟩, hat, hn, fun _ h => by cases h⟩
+
+theorem fixed_le_same {c : Ctx} {L : Branch} {solL : Sol} {f g : Affine}
+    (hg : Lit.le g ∈ L.lits) (hfg : solL.apply f = solL.apply g)
+    (hat : ∀ a ∈ f.atoms, a ∈ litAtoms (c.bounds ++ L.lits) ++ readAtoms c.reads)
+    (hn : ∀ a ∈ f.atoms, a ∈ nearSet c L.lits) : Fixed c L solL (Lit.le f) :=
+  ⟨Or.inr ⟨g, List.mem_append_right _ hg, hfg⟩, hat, hn, fun _ h => by cases h⟩
+
+theorem fixed_eq {c : Ctx} {L : Branch} {solL : Sol} {d : Affine} (h0 : solL.apply d = 0)
+    (hat : ∀ a ∈ d.atoms, a ∈ litAtoms (c.bounds ++ L.lits) ++ readAtoms c.reads)
+    (hn : ∀ a ∈ d.atoms, a ∈ nearSet c L.lits) : Fixed c L solL (Lit.eq d) :=
+  ⟨h0, hat, hn, fun _ h => by cases h⟩
+
+theorem fixed_ne {c : Ctx} {L : Branch} {solL : Sol} {d : Affine} (hne : solL.apply d ≠ 0)
+    (hh : heldApart solL L.lits d = true)
+    (hat : ∀ a ∈ d.atoms, a ∈ litAtoms (c.bounds ++ L.lits) ++ readAtoms c.reads)
+    (hn : ∀ a ∈ d.atoms, a ∈ nearSet c L.lits) : Fixed c L solL (Lit.ne d) :=
+  ⟨hne, hat, hn, fun _ h => by cases h; exact hh⟩
+
+theorem one_fixed {c : Ctx} {L : Branch} {solL : Sol} {m : Lit}
+    (h : m ∈ L.lits ∨ Fixed c L solL m) : ∀ x ∈ [m], x ∈ L.lits ∨ Fixed c L solL x := by
+  intro x hx
+  rw [List.mem_singleton] at hx
+  subst hx
+  exact h
+
+/-- A combination open at the other strategy's branch is the leaf's, or a
+literal its solutions decide, which holds in its one way. -/
+theorem pick_comb {c c' : Ctx} {U : List Item} {R L : Branch} {solL : Sol} (hL : Leaf c U R L solL)
+    {B : Branch} (hB : ∀ l ∈ B.lits, l ∈ L.lits ∨ Fixed c L solL l) {solB : Sol} {l : Lit}
+    (hU : Item.comb l ∈ U) (hopen : c'.isOpen B solB (.comb l) = true) :
+    ∃ cs ∈ c'.itemCases solB (.comb l), ∀ m ∈ cs, m ∈ L.lits ∨ Fixed c L solL m := by
+  have h0 : B.lits.contains l = true := hopen
+  rcases hB l (List.contains_iff_mem.1 h0) with hlL | hfx
+  · rcases hL.items _ hU with hcl | ⟨_, _, cs, _, _, hcs, hcsL⟩
+    · have h1 : c.isOpen L solL (.comb l) = true := List.contains_iff_mem.2 hlL
+      rw [h1] at hcl
+      cases hcl
+    · exact ⟨cs, hcs, fun m hm => Or.inl (hcsL m hm)⟩
+  · refine ⟨[l], ?_, one_fixed (Or.inr hfx)⟩
+    rcases fixed_shape hfx with ⟨d, rfl⟩ | ⟨d, rfl⟩ | ⟨f, rfl⟩ <;> exact List.mem_singleton_self _
+
+/-- An exclusion open at the other strategy's branch is the leaf's: split on
+the way, or fixed by its solutions outside its set, in a gap. -/
+theorem pick_excl {c c' : Ctx} {U : List Item} {R L : Branch} {solL : Sol} (hL : Leaf c U R L solL)
+    {B : Branch} (hB : ∀ l ∈ B.lits, l ∈ L.lits ∨ Fixed c L solL l) {solB : Sol} {e : Affine}
+    {s : List Int} (hU : Item.excl e s ∈ U) (hopen : c'.isOpen B solB (.excl e s) = true) :
+    ∃ cs ∈ c'.itemCases solB (.excl e s), ∀ m ∈ cs, m ∈ L.lits ∨ Fixed c L solL m := by
+  have h0 : (B.lits.contains (Lit.excl e s) && !(solB.apply e).isConst) = true := hopen
+  have hxB : Lit.excl e s ∈ B.lits := List.contains_iff_mem.1 (Bool.and_eq_true_iff.1 h0).1
+  have hxL : Lit.excl e s ∈ L.lits := by
+    rcases hB _ hxB with h | h
+    · exact h
+    · rcases fixed_shape h with ⟨d, hd⟩ | ⟨d, hd⟩ | ⟨f, hd⟩ <;> cases hd
+  rcases hL.items _ hU with hcl | ⟨_, _, cs, _, _, hcs, hcsL⟩
+  · have hcl' : (L.lits.contains (Lit.excl e s) && !(solL.apply e).isConst) = false := hcl
+    have hk : (solL.apply e).isConst = true := by
+      rw [List.contains_iff_mem.2 hxL] at hcl'
+      cases h2 : (solL.apply e).isConst
+      · rw [h2] at hcl'
+        cases hcl'
+      · rfl
+    have hm : (solL.apply e).const ∉ s := by
+      intro hm
+      have h1 : c.contra L.lits = true :=
+        theory_of_excl hL.base.sol (List.mem_append_right _ hxL) hk hm
+      rw [hL.base.live] at h1
+      cases h1
+    obtain ⟨cs, hcs, hall⟩ := gaps_const hk hm
+    refine ⟨cs, hcs, fun m hm' => Or.inr ?_⟩
+    obtain ⟨f, rfl, hf, hfk, hfle⟩ := hall m hm'
+    exact fixed_le_const hfk hfle
+      (fun a ha => litAtoms_bounds a (mem_litAtoms hxL (hf a ha)))
+      (fun a ha => litAtoms_near c a (mem_litAtoms hxL (hf a ha)))
+  · exact ⟨cs, hcs, fun m hm => Or.inl (hcsL m hm)⟩
+
+/-- A disequality open at the other strategy's branch has a side the leaf
+took or its solutions decide. -/
+theorem pick_ne {c c' : Ctx} {U : List Item} {R L : Branch} {solL : Sol} (hL : Leaf c U R L solL)
+    {B : Branch} (hB : ∀ l ∈ B.lits, l ∈ L.lits ∨ Fixed c L solL l) {solB : Sol} {e : Affine}
+    (hU : Item.ne e ∈ U) (hopen : c'.isOpen B solB (.ne e) = true) :
+    ∃ cs ∈ c'.itemCases solB (.ne e), ∀ m ∈ cs, m ∈ L.lits ∨ Fixed c L solL m := by
+  have h0 : (B.lits.contains (Lit.ne e) && !(solB.apply e).isConst) = true := hopen
+  have hxB : Lit.ne e ∈ B.lits := List.contains_iff_mem.1 (Bool.and_eq_true_iff.1 h0).1
+  have hlo : [Lit.le (e + 1)] ∈ c'.itemCases solB (.ne e) := List.mem_cons_self
+  have hhi : [Lit.le (1 - e)] ∈ c'.itemCases solB (.ne e) :=
+    List.mem_cons_of_mem _ List.mem_cons_self
+  have heA : ∀ a ∈ e.atoms, (a ∈ litAtoms (c.bounds ++ L.lits) ++ readAtoms c.reads) ∧
+      a ∈ nearSet c L.lits := by
+    rcases hB _ hxB with h | h
+    · exact fun a ha => ⟨litAtoms_bounds a (mem_litAtoms h ha), litAtoms_near c a (mem_litAtoms h ha)⟩
+    · exact fun a ha => ⟨h.2.1 a ha, h.2.2.1 a ha⟩
+  have hatlo : ∀ a ∈ (e + 1).atoms, a ∈ e.atoms := atoms_add_in (fun a h => h) atoms_one_in
+  have hathi : ∀ a ∈ (1 - e).atoms, a ∈ e.atoms := atoms_sub_in atoms_one_in (fun a h => h)
+  have hconst : ∀ f, (∀ a ∈ f.atoms, a ∈ e.atoms) → (solL.apply f).isConst = true →
+      (solL.apply f).const ≤ 0 → Fixed c L solL (Lit.le f) := fun f hf hk hle =>
+    fixed_le_const hk hle (fun a ha => (heA a (hf a ha)).1) (fun a ha => (heA a (hf a ha)).2)
+  have hlit : ∀ g, Lit.le g ∈ L.lits → ∀ f, (∀ a ∈ f.atoms, a ∈ e.atoms) →
+      (∀ t, (solL.apply f).eval t = (solL.apply g).eval t) → Fixed c L solL (Lit.le f) :=
+    fun g hg f hf hv => fixed_le_same hg ((apply_eq_iff solL f g).2 hv)
+      (fun a ha => (heA a (hf a ha)).1) (fun a ha => (heA a (hf a ha)).2)
+  rcases hL.items _ hU with hcl | ⟨_, _, cs, _, _, hcs, hcsL⟩
+  · have hcl' : (L.lits.contains (Lit.ne e) && !(solL.apply e).isConst) = false := hcl
+    have hne : solL.apply e ≠ 0 := by
+      rcases hB _ hxB with h | h
+      · intro h0
+        have h1 : c.contra L.lits = true := theory_of_ne hL.base.sol (List.mem_append_right _ h) h0
+        rw [hL.base.live] at h1
+        cases h1
+      · exact h.1
+    by_cases hk : (solL.apply e).isConst = true
+    · have hk0 : (solL.apply e).const ≠ 0 := fun h => hne (eq_zero_of_const hk h)
+      by_cases hneg : (solL.apply e).const < 0
+      · have hval : ∀ t, (solL.apply (e + 1)).eval t = (solL.apply e).const + 1 := fun t => by
+          rw [apply_eval_add, apply_eval_one, eval_of_const hk]
+        obtain ⟨h1, h2⟩ := const_of_eval hval
+        exact ⟨_, hlo, one_fixed (Or.inr (hconst _ hatlo h1 (by rw [h2]; omega)))⟩
+      · have hval : ∀ t, (solL.apply (1 - e)).eval t = 1 - (solL.apply e).const := fun t => by
+          rw [apply_eval_sub, apply_eval_one, eval_of_const hk]
+        obtain ⟨h1, h2⟩ := const_of_eval hval
+        exact ⟨_, hhi, one_fixed (Or.inr (hconst _ hathi h1 (by rw [h2]; omega)))⟩
+    · have hkf : (solL.apply e).isConst = false := Bool.eq_false_iff.2 hk
+      have hxL : Lit.ne e ∉ L.lits := by
+        intro h
+        rw [List.contains_iff_mem.2 h, hkf] at hcl'
+        cases hcl'
+      have hfx : Fixed c L solL (Lit.ne e) := by
+        rcases hB _ hxB with h | h
+        · exact absurd h hxL
+        · exact h
+      have hh : heldApart solL L.lits e = true := hfx.2.2.2 e rfl
+      unfold heldApart at hh
+      rw [hkf, Bool.false_or] at hh
+      obtain ⟨l, hl, hm⟩ := List.any_eq_true.1 hh
+      cases l with
+      | ne e' =>
+        have hs : solL.apply e' = solL.apply e ∨ solL.apply e' = solL.apply (0 - e) :=
+          (sameUpToSign_iff solL e' e).1 hm
+        have hk' : (solL.apply e').isConst = false := by
+          cases h3 : (solL.apply e').isConst
+          · rfl
+          · exfalso
+            apply hk
+            refine (Sol.apply_isConst solL e).2 (fun t t' => ?_)
+            have h5 : (solL.apply e').eval t = (solL.apply e').const := eval_of_const h3 t
+            have h6 : (solL.apply e').eval t' = (solL.apply e').const := eval_of_const h3 t'
+            rcases sign_eval hs with h4 | h4
+            · have h7 := h4 t
+              have h8 := h4 t'
+              omega
+            · have h7 := h4 t
+              have h8 := h4 t'
+              omega
+        have hopenL : c.isOpen L solL (.ne e') = true := by
+          show (L.lits.contains (Lit.ne e') && !(solL.apply e').isConst) = true
+          rw [List.contains_iff_mem.2 hl, hk'] <;> rfl
+        have hU' : Item.ne e' ∈ U := hL.base.tracks.good _ hl rfl
+        rcases hL.items _ hU' with hcl2 | ⟨_, _, cs', _, _, hcs', hcsL'⟩
+        · rw [hopenL] at hcl2
+          cases hcl2
+        · have hcs2 : cs' ∈ [[Lit.le (e' + 1)], [Lit.le (1 - e')]] := hcs'
+          simp only [List.mem_cons, List.mem_nil_iff, or_false] at hcs2
+          rcases sign_eval hs with h4 | h4 <;> rcases hcs2 with rfl | rfl
+          · refine ⟨_, hlo, one_fixed (Or.inr
+              (hlit _ (hcsL' _ List.mem_cons_self) _ hatlo (fun t => ?_)))⟩
+            have h7 := h4 t
+            rw [apply_eval_add, apply_eval_add, apply_eval_one]
+            omega
+          · refine ⟨_, hhi, one_fixed (Or.inr
+              (hlit _ (hcsL' _ List.mem_cons_self) _ hathi (fun t => ?_)))⟩
+            have h7 := h4 t
+            rw [apply_eval_sub, apply_eval_sub, apply_eval_one]
+            omega
+          · refine ⟨_, hhi, one_fixed (Or.inr
+              (hlit _ (hcsL' _ List.mem_cons_self) _ hathi (fun t => ?_)))⟩
+            have h7 := h4 t
+            rw [apply_eval_sub, apply_eval_add, apply_eval_one]
+            omega
+          · refine ⟨_, hlo, one_fixed (Or.inr
+              (hlit _ (hcsL' _ List.mem_cons_self) _ hatlo (fun t => ?_)))⟩
+            have h7 := h4 t
+            rw [apply_eval_add, apply_eval_sub, apply_eval_one]
+            omega
+      | le f =>
+        have hs : solL.apply (f - 1) = solL.apply e ∨ solL.apply (f - 1) = solL.apply (0 - e) :=
+          (sameUpToSign_iff solL (f - 1) e).1 hm
+        rcases sign_eval hs with h4 | h4
+        · refine ⟨_, hlo, one_fixed (Or.inr (hlit f hl _ hatlo (fun t => ?_)))⟩
+          have h5 := h4 t
+          rw [apply_eval_sub, apply_eval_one] at h5
+          rw [apply_eval_add, apply_eval_one]
+          omega
+        · refine ⟨_, hhi, one_fixed (Or.inr (hlit f hl _ hathi (fun t => ?_)))⟩
+          have h5 := h4 t
+          rw [apply_eval_sub, apply_eval_one] at h5
+          rw [apply_eval_sub, apply_eval_one]
+          omega
+      | _ => simp at hm
+  · exact ⟨cs, hcs, fun m hm => Or.inl (hcsL m hm)⟩
+
+/-- A definition open at the other strategy's branch has a case among the
+leaf's literals. -/
+theorem pick_defn {c c' : Ctx} (hA : Alike c c') {U : List Item} {R L : Branch} {solL : Sol}
+    (hL : Leaf c U R L solL) {B : Branch} {solB : Sol} {a : Atom} (hU : Item.defn a ∈ U)
+    (hopen : c'.isOpen B solB (.defn a) = true) :
+    ∃ cs ∈ c'.itemCases solB (.defn a), ∀ m ∈ cs, m ∈ L.lits ∨ Fixed c L solL m := by
+  obtain ⟨d, hf⟩ := defn_open hopen
+  have hf' : c.defs.find? (fun d => d.atom == a) = some d := by rw [← hA.defs]; exact hf
+  rcases hL.items _ hU with hcl | ⟨_, _, cs, _, _, hcs, hcsL⟩
+  · obtain ⟨cs, hcs, hall⟩ := defn_closed hf' hcl
+    exact ⟨cs, itemCases_defn_of hf hcs, fun m hm => Or.inl (hall m hm)⟩
+  · obtain ⟨d', hf2, hcs2⟩ := itemCases_defn hcs
+    rw [hf'] at hf2
+    cases hf2
+    exact ⟨cs, itemCases_defn_of hf hcs2, fun m hm => Or.inl (hcsL m hm)⟩
+
+/-- A pair of reads open at the other strategy's branch has a case the leaf
+took or its solutions decide: every difference zero, or one apart. -/
+theorem pick_pair (H : Prem) {c c' : Ctx} (hA : Alike c c') {U : List Item} {R L : Branch}
+    {solL : Sol} (hL : Leaf c U R L solL) {B : Branch} (hRB : ∀ l ∈ R.lits, l ∈ B.lits)
+    (hlive : c'.contra B.lits = false) {solB : Sol}
+    (hsB : solve c'.strat.theory c'.reads (c'.bounds ++ B.lits) = some solB)
+    (hzero : ∀ d : Affine, (∀ a ∈ d.atoms, a ∈ readAtoms c.reads) → solB.apply d = 0 →
+      solL.apply d = 0)
+    (hroot : ∀ r r' solR, (r, r') ∈ readPairs c'.reads →
+      solve c'.strat.theory c'.reads (c'.bounds ++ R.lits) = some solR →
+      pairOpen solR R.lits r r' = true → ∀ a ∈ pathAtoms r.path ++ pathAtoms r'.path, a ∈ c'.rootPairs)
+    {r r' : Read} (hpr : (r, r') ∈ readPairs c'.reads) (hU : Item.pair r r' ∈ U)
+    (hopen : c'.isOpen B solB (.pair r r') = true) :
+    ∃ cs ∈ c'.itemCases solB (.pair r r'), ∀ m ∈ cs, m ∈ L.lits ∨ Fixed c L solL m := by
+  obtain ⟨hr, hr'⟩ := readPairs_mem hpr
+  have hr1 : r ∈ c.reads := by rw [← hA.reads]; exact hr
+  have hr2 : r' ∈ c.reads := by rw [← hA.reads]; exact hr'
+  have hdR : ∀ d ∈ subDiffs r r', ∀ a ∈ d.atoms, a ∈ readAtoms c.reads :=
+    fun d hd a ha => pair_paths_in hr1 hr2 a (subDiffs_atoms hd a ha)
+  have hdR' : ∀ d ∈ subDiffs r r', ∀ a ∈ d.atoms, a ∈ readAtoms c'.reads := by
+    rw [hA.reads]
+    exact hdR
+  have hopen' : pairOpen solB B.lits r r' = true := hopen
+  obtain ⟨solR, hsR, hopR⟩ := pair_open_root H hRB hlive hsB hdR' hopen'
+  have hnear : ∀ d ∈ subDiffs r r', ∀ a ∈ d.atoms, a ∈ nearSet c L.lits := by
+    intro d hd a ha
+    have h1 := hroot r r' solR hpr hsR hopR a (subDiffs_atoms hd a ha)
+    unfold nearSet
+    exact List.mem_append_right _ (hA.pairs a h1)
+  have hat : ∀ d ∈ subDiffs r r', ∀ a ∈ d.atoms,
+      a ∈ litAtoms (c.bounds ++ L.lits) ++ readAtoms c.reads :=
+    fun d hd a ha => List.mem_append_right _ (hdR d hd a ha)
+  have hcases : c'.itemCases solB (.pair r r') =
+      (pairDiffs solB r r').map Lit.eq :: (pairDiffs solB r r').map (fun d => [Lit.ne d]) := rfl
+  rw [hcases]
+  have heq : (∀ d ∈ subDiffs r r', solB.apply d ≠ 0 → solL.apply d = 0) →
+      ∃ cs ∈ (pairDiffs solB r r').map Lit.eq :: (pairDiffs solB r r').map (fun d => [Lit.ne d]),
+        ∀ m ∈ cs, m ∈ L.lits ∨ Fixed c L solL m := by
+    intro h0
+    refine ⟨_, List.mem_cons_self, fun m hm => Or.inr ?_⟩
+    obtain ⟨d, hd, rfl⟩ := List.mem_map.1 hm
+    obtain ⟨hd1, hd2⟩ := mem_pairDiffs.1 hd
+    exact fixed_eq (h0 d hd1 hd2) (hat d hd1) (hnear d hd1)
+  have hne : ∀ d ∈ subDiffs r r', solL.apply d ≠ 0 →
+      (Lit.ne d ∈ L.lits ∨ Fixed c L solL (Lit.ne d)) →
+      ∃ cs ∈ (pairDiffs solB r r').map Lit.eq :: (pairDiffs solB r r').map (fun d => [Lit.ne d]),
+        ∀ m ∈ cs, m ∈ L.lits ∨ Fixed c L solL m := by
+    intro d hd hd0 hm
+    have hB0 : solB.apply d ≠ 0 := fun h => hd0 (hzero d (hdR d hd) h)
+    exact ⟨[Lit.ne d], List.mem_cons_of_mem _ (List.mem_map.2 ⟨d, mem_pairDiffs.2 ⟨hd, hB0⟩, rfl⟩),
+      one_fixed hm⟩
+  rcases hL.items _ hU with hcl | ⟨ls, sol, cs, hls, hs, hcs, hcsL⟩
+  · have hcl' : pairOpen solL L.lits r r' = false := hcl
+    by_cases hall : ∀ d ∈ subDiffs r r', solL.apply d = 0
+    · exact heq (fun d hd _ => hall d hd)
+    · have hex : ∃ d ∈ subDiffs r r', solL.apply d ≠ 0 := by
+        apply Classical.byContradiction
+        intro hno
+        exact hall (fun d hd => Classical.byContradiction (fun h => hno ⟨d, hd, h⟩))
+      have hh : ∃ d ∈ subDiffs r r', solL.apply d ≠ 0 ∧ heldApart solL L.lits d = true := by
+        apply Classical.byContradiction
+        intro hno
+        have h1 : pairOpen solL L.lits r r' = true := pairOpen_iff.2 ⟨hex, fun d hd hd0 => by
+          cases h2 : heldApart solL L.lits d
+          · rfl
+          · exact absurd ⟨d, hd, hd0, h2⟩ hno⟩
+        rw [hcl'] at h1
+        cases h1
+      obtain ⟨d, hd, hd0, hhd⟩ := hh
+      exact hne d hd hd0 (Or.inr (fixed_ne hd0 hhd (hat d hd) (hnear d hd)))
+  · have hcs' : cs ∈ (pairDiffs sol r r').map Lit.eq :: (pairDiffs sol r r').map (fun d => [Lit.ne d]) :=
+      hcs
+    have hFs := finer_of H hs hL.base.sol (append_sub hls)
+    rcases List.mem_cons.1 hcs' with rfl | hcs2
+    · apply heq
+      intro d hd _
+      by_cases h0 : sol.apply d = 0
+      · exact hFs.zero (fun a ha => List.mem_append_right _ (hdR d hd a ha)) h0
+      · exact zero_of_eq hL.base.sol (List.mem_append_right _
+          (hcsL _ (List.mem_map.2 ⟨d, mem_pairDiffs.2 ⟨hd, h0⟩, rfl⟩)))
+    · obtain ⟨d, hd, rfl⟩ := List.mem_map.1 hcs2
+      have hdL : Lit.ne d ∈ L.lits := hcsL _ List.mem_cons_self
+      obtain ⟨hd1, _⟩ := mem_pairDiffs.1 hd
+      have hd0 : solL.apply d ≠ 0 := by
+        intro h0
+        have h1 : c.contra L.lits = true := theory_of_ne hL.base.sol (List.mem_append_right _ hdL) h0
+        rw [hL.base.live] at h1
+        cases h1
+      exact hne d hd1 hd0 (Or.inl hdL)
+
+/-- Every item open at the other strategy's settled branch has a case whose
+literals are the leaf's or decided by its solutions. -/
+theorem pick (H : Prem) {c c' : Ctx} (hA : Alike c c') {U : List Item} {R L : Branch} {solL : Sol}
+    (hL : Leaf c U R L solL)
+    (hpairs : ∀ r r', Item.pair r r' ∈ U → (r, r') ∈ readPairs c'.reads)
+    (hroot : ∀ r r' solR, (r, r') ∈ readPairs c'.reads →
+      solve c'.strat.theory c'.reads (c'.bounds ++ R.lits) = some solR →
+      pairOpen solR R.lits r r' = true → ∀ a ∈ pathAtoms r.path ++ pathAtoms r'.path, a ∈ c'.rootPairs)
+    {B : Branch} (hB : ∀ l ∈ B.lits, l ∈ L.lits ∨ Fixed c L solL l) (hRB : ∀ l ∈ R.lits, l ∈ B.lits)
+    (hlive : c'.contra B.lits = false) {solB : Sol}
+    (hsB : solve c'.strat.theory c'.reads (c'.bounds ++ B.lits) = some solB)
+    (hzero : ∀ d : Affine, (∀ a ∈ d.atoms, a ∈ readAtoms c.reads) → solB.apply d = 0 →
+      solL.apply d = 0) :
+    ∀ (it : Item), it ∈ U → c'.isOpen B solB it = true →
+      ∃ cs ∈ c'.itemCases solB it, ∀ m ∈ cs, m ∈ L.lits ∨ Fixed c L solL m
+  | .comb _, hU, hopen => pick_comb hL hB hU hopen
+  | .excl _ _, hU, hopen => pick_excl hL hB hU hopen
+  | .ne _, hU, hopen => pick_ne hL hB hU hopen
+  | .defn _, hU, hopen => pick_defn hA hL hU hopen
+  | .pair r r', hU, hopen => pick_pair H hA hL hRB hlive hsB hzero hroot (hpairs r r' hU) hU hopen
+
+/-- The walk: a branch of the other strategy whose literals are the leaf's or
+decided by its solutions is decided `false`, taking at each split a case of
+the same kind. -/
+theorem walk (H : Prem) {c c' : Ctx} (hA : Alike c c') {U : List Item} {R L : Branch} {solL : Sol}
+    (hL : Leaf c U R L solL)
+    (hpairs : ∀ r r', Item.pair r r' ∈ U → (r, r') ∈ readPairs c'.reads)
+    (hroot : ∀ r r' solR, (r, r') ∈ readPairs c'.reads →
+      solve c'.strat.theory c'.reads (c'.bounds ++ R.lits) = some solR →
+      pairOpen solR R.lits r r' = true → ∀ a ∈ pathAtoms r.path ++ pathAtoms r'.path, a ∈ c'.rootPairs) :
+    ∀ (n : Nat) (items : List Item) (B0 : Branch), items.length < n → (∀ x ∈ items, x ∈ U) →
+      (∀ l ∈ B0.lits, l ∈ L.lits ∨ Fixed c L solL l) → TB c' (fun _ => True) R B0 →
+      c'.decideBranch items B0 = false
+  | 0, _, _, hn, _, _, _ => absurd hn (Nat.not_lt_zero _)
+  | n + 1, items, B0, hn, hU, hB0, ht0 => by
+    obtain ⟨hlits, ht, hcl⟩ := reflect_settle H hA hL.base hB0 ht0
+    have hB : ∀ l ∈ (c'.settle B0).lits, l ∈ L.lits ∨ Fixed c L solL l := by
+      intro l hl
+      rcases hlits l hl with h1 | h1
+      · exact hB0 l h1
+      · exact Or.inl h1
+    obtain ⟨solB, hsB, hzero⟩ := solve_transfer H hA hL.base.sol hB
+    have hlive := (not_closed hcl).1
+    apply decide_false_of hcl hsB
+    intro it rest hit hrest hlen hopen
+    obtain ⟨cs, hcs, hcsL⟩ := pick H hA hL hpairs hroot hB ht.lits hlive hsB hzero it (hU it hit) hopen
+    refine ⟨cs, hcs, walk H hA hL hpairs hroot n rest _ (by omega) (fun x hx => hU x (hrest x hx)) ?_ ?_⟩
+    · intro l hl
+      rcases List.mem_append.1 hl with h1 | h1
+      · exact hB l h1
+      · exact hcsL l h1
+    · exact Tracks.addLits ht (fun l hl => List.mem_append_left _ hl) (fun _ _ => Or.inr trivial)
+
+/-- Neither strategy leaves a branch of the completed problem open unless the
+other does. -/
+theorem allClosed_imp (H : Prem) (e : Elab) (s s' : Strategy) (h : e.allClosed s = false) :
+    e.allClosed s' = false := by
+  have hA := ctx_alike H e s s'
+  have hR : RootGood (fun l => NO (itemUniverse e.st) l true) e.root := root_NO e.st
+  have hT : TB (e.ctx s) (fun l => NO (itemUniverse e.st) l true) e.root e.root :=
+    tracks_root _ (fun l hl => src_NO e.st l (src_lits hl))
+  have h' : (e.ctx s).decideBranch (itemUniverse e.st) e.root = false := h
+  obtain ⟨L, solL, hbase, hsub, hitems⟩ := open_leaf H hR (items_NO (c := e.ctx s) (st := e.st) rfl)
+    ((itemUniverse e.st).length + 1) (itemUniverse e.st) e.root (by omega) (fun x hx => hx) hT h'
+  exact walk H hA ⟨hbase, hitems⟩ (fun r r' hU => pair_of_universe hU)
+    (fun r r' solR hpr hsR hop =>
+      mem_openPairAtoms (c := ⟨s', e.st.reads, e.st.bounds, e.st.insts, e.st.defs, []⟩) (b := e.root)
+        hsR hpr hop)
+    ((itemUniverse e.st).length + 1) (itemUniverse e.st) e.root (by omega) (fun x hx => hx)
+    (fun l hl => Or.inl (hsub l hl)) (tracks_root _ (fun _ _ => trivial))
+
+/-! ## The joins left undecided -/
+
+/-- One step of `Elab.undecided`. -/
+def undecStep (acc : List Nat) (ch : Choice) : List Nat :=
+  if ch.cases.length ≥ 2 then insertSorted ch.join acc else acc
+
+theorem mem_insertSorted (n x : Nat) : ∀ l : List Nat, x ∈ insertSorted n l ↔ x = n ∨ x ∈ l
+  | [] => by simp [insertSorted]
+  | m :: rest => by
+    by_cases h1 : n < m
+    · have e1 : insertSorted n (m :: rest) = n :: m :: rest := by simp [insertSorted, h1]
+      rw [e1, List.mem_cons]
+    · by_cases h2 : n = m
+      · subst h2
+        have e1 : insertSorted n (n :: rest) = n :: rest := by simp [insertSorted]
+        rw [e1, List.mem_cons]
+        constructor
+        · rintro (h | h)
+          · exact Or.inl h
+          · exact Or.inr (List.mem_cons_of_mem _ h)
+        · rintro (h | h)
+          · exact Or.inl h
+          · exact List.mem_cons.1 h
+      · have e1 : insertSorted n (m :: rest) = m :: insertSorted n rest := by
+          simp [insertSorted, h1, h2]
+        rw [e1, List.mem_cons, mem_insertSorted n x rest, List.mem_cons]
+        constructor
+        · rintro (h | h | h)
+          · exact Or.inr (Or.inl h)
+          · exact Or.inl h
+          · exact Or.inr (Or.inr h)
+        · rintro (h | h | h)
+          · exact Or.inr (Or.inl h)
+          · exact Or.inl h
+          · exact Or.inr (Or.inr h)
+
+theorem sorted_insertSorted (n : Nat) :
+    ∀ l : List Nat, l.Pairwise (· < ·) → (insertSorted n l).Pairwise (· < ·)
+  | [], _ => by simp [insertSorted]
+  | m :: rest, h => by
+    rw [List.pairwise_cons] at h
+    by_cases h1 : n < m
+    · have e1 : insertSorted n (m :: rest) = n :: m :: rest := by simp [insertSorted, h1]
+      rw [e1, List.pairwise_cons, List.pairwise_cons]
+      refine ⟨fun y hy => ?_, h.1, h.2⟩
+      rcases List.mem_cons.1 hy with rfl | hy
+      · exact h1
+      · exact Nat.lt_trans h1 (h.1 y hy)
+    · by_cases h2 : n = m
+      · subst h2
+        have e1 : insertSorted n (n :: rest) = n :: rest := by simp [insertSorted]
+        rw [e1, List.pairwise_cons]
+        exact h
+      · have e1 : insertSorted n (m :: rest) = m :: insertSorted n rest := by
+          simp [insertSorted, h1, h2]
+        rw [e1, List.pairwise_cons]
+        refine ⟨fun y hy => ?_, sorted_insertSorted n rest h.2⟩
+        rcases (mem_insertSorted n y rest).1 hy with rfl | hy
+        · omega
+        · exact h.1 y hy
+
+theorem undecStep_spec (acc : List Nat) (ch : Choice) (h : acc.Pairwise (· < ·)) :
+    (undecStep acc ch).Pairwise (· < ·) ∧
+      ∀ x, x ∈ undecStep acc ch ↔ x ∈ acc ∨ (ch.join = x ∧ 2 ≤ ch.cases.length) := by
+  unfold undecStep
+  by_cases hc : ch.cases.length ≥ 2
+  · rw [ite_eq_left hc]
+    refine ⟨sorted_insertSorted _ _ h, fun x => ?_⟩
+    rw [mem_insertSorted]
+    constructor
+    · rintro (h1 | h1)
+      · exact Or.inr ⟨h1.symm, hc⟩
+      · exact Or.inl h1
+    · rintro (h1 | ⟨h1, _⟩)
+      · exact Or.inr h1
+      · exact Or.inl h1.symm
+  · rw [ite_eq_right hc]
+    refine ⟨h, fun x => ⟨Or.inl, fun h1 => ?_⟩⟩
+    rcases h1 with h1 | ⟨_, h2⟩
+    · exact h1
+    · exact absurd h2 hc
+
+theorem undec_fold : ∀ (chs : List Choice) (acc : List Nat), acc.Pairwise (· < ·) →
+    (chs.foldl undecStep acc).Pairwise (· < ·) ∧
+    ∀ x, x ∈ chs.foldl undecStep acc ↔ x ∈ acc ∨ ∃ ch ∈ chs, ch.join = x ∧ 2 ≤ ch.cases.length
+  | [], acc, h => ⟨h, fun x => by simp⟩
+  | ch :: chs, acc, h => by
+    rw [List.foldl_cons]
+    obtain ⟨h1, h2⟩ := undecStep_spec acc ch h
+    obtain ⟨ih1, ih2⟩ := undec_fold chs (undecStep acc ch) h1
+    refine ⟨ih1, fun x => ?_⟩
+    rw [ih2 x, h2 x]
+    constructor
+    · rintro ((h3 | ⟨h3, h4⟩) | ⟨y, hy, h5⟩)
+      · exact Or.inl h3
+      · exact Or.inr ⟨ch, List.mem_cons_self, h3, h4⟩
+      · exact Or.inr ⟨y, List.mem_cons_of_mem _ hy, h5⟩
+    · rintro (h3 | ⟨y, hy, h5⟩)
+      · exact Or.inl (Or.inl h3)
+      · rcases List.mem_cons.1 hy with rfl | hy
+        · exact Or.inl (Or.inr h5)
+        · exact Or.inr ⟨y, hy, h5⟩
+
+theorem eq_of_sorted (l : List Nat) : ∀ (l' : List Nat), l.Pairwise (· < ·) →
+    l'.Pairwise (· < ·) → (∀ x, x ∈ l ↔ x ∈ l') → l = l' := by
+  induction l with
+  | nil =>
+    intro l' _ _ h
+    cases l' with
+    | nil => rfl
+    | cons b _ => exact absurd ((h b).2 List.mem_cons_self) List.not_mem_nil
+  | cons a l ih =>
+    intro l' h1 h2 h
+    cases l' with
+    | nil => exact absurd ((h a).1 List.mem_cons_self) List.not_mem_nil
+    | cons b l' =>
+      rw [List.pairwise_cons] at h1 h2
+      have hab : a = b := by
+        rcases List.mem_cons.1 ((h a).1 List.mem_cons_self) with h3 | h3
+        · exact h3
+        · rcases List.mem_cons.1 ((h b).2 List.mem_cons_self) with h4 | h4
+          · exact h4.symm
+          · have h5 := h2.1 a h3
+            have h6 := h1.1 b h4
+            omega
+      subst hab
+      have hl : l = l' := by
+        apply ih l' h1.2 h2.2
+        intro x
+        constructor
+        · intro hx
+          rcases List.mem_cons.1 ((h x).1 (List.mem_cons_of_mem _ hx)) with h3 | h3
+          · have h4 := h1.1 x hx
+            omega
+          · exact h3
+        · intro hx
+          rcases List.mem_cons.1 ((h x).2 (List.mem_cons_of_mem _ hx)) with h3 | h3
+          · have h4 := h2.1 x hx
+            omega
+          · exact h3
+      rw [hl]
+
+/-- The undecided joins depend only on which joins have a choice with two
+cases or more. -/
+theorem undecided_eq {chs chs' : List Choice}
+    (h : ∀ j, (∃ ch ∈ chs, ch.join = j ∧ 2 ≤ ch.cases.length) ↔
+      (∃ ch ∈ chs', ch.join = j ∧ 2 ≤ ch.cases.length)) :
+    chs.foldl undecStep [] = chs'.foldl undecStep [] := by
+  obtain ⟨p1, m1⟩ := undec_fold chs [] List.Pairwise.nil
+  obtain ⟨p2, m2⟩ := undec_fold chs' [] List.Pairwise.nil
+  apply eq_of_sorted _ _ p1 p2
+  intro x
+  rw [m1, m2]
+  constructor
+  · rintro (h1 | h1)
+    · exact absurd h1 List.not_mem_nil
+    · exact Or.inr ((h x).1 h1)
+  · rintro (h1 | h1)
+    · exact absurd h1 List.not_mem_nil
+    · exact Or.inr ((h x).2 h1)
+
+theorem contra_eq (H : Prem) {c c' : Ctx} (hA : Alike c c') (hA' : Alike c' c) {ls ls' : List Lit}
+    (h1 : ∀ l ∈ ls, l ∈ ls') (h2 : ∀ l ∈ ls', l ∈ ls) : c.contra ls = c'.contra ls' := by
+  cases hc : c.contra ls
+  · cases hc' : c'.contra ls'
+    · rfl
+    · have h3 := contra_sub H hA h2 hc'
+      rw [hc] at h3
+      cases h3
+  · exact (contra_sub H hA' h1 hc).symm
+
+/-- A root choice that settling leaves with two cases or more: probed, its
+cases consistent with the literals; not probed, all of them. -/
+def TwoLeft (c : Ctx) (ls : List Lit) (ch0 : Choice) : Prop :=
+  (IsNear c ls ch0 → 2 ≤ (ch0.cases.filter (fun cs => !c.contra (ls ++ cs))).length) ∧
+    (¬ IsNear c ls ch0 → 2 ≤ ch0.cases.length)
+
+theorem twoLeft_iff (H : Prem) {c c' : Ctx} (hA : Alike c c') (hA' : Alike c' c) {ls ls' : List Lit}
+    (h1 : ∀ l ∈ ls, l ∈ ls') (h2 : ∀ l ∈ ls', l ∈ ls) (ch0 : Choice) :
+    TwoLeft c ls ch0 ↔ TwoLeft c' ls' ch0 := by
+  have hn : IsNear c ls ch0 ↔ IsNear c' ls' ch0 :=
+    ⟨isNear_mono hA' (fun a ha => litAtoms_near c' a (litAtoms_sub h1 a ha)),
+     isNear_mono hA (fun a ha => litAtoms_near c a (litAtoms_sub h2 a ha))⟩
+  have hf : ch0.cases.filter (fun cs => !c.contra (ls ++ cs)) =
+      ch0.cases.filter (fun cs => !c'.contra (ls' ++ cs)) := by
+    apply List.filter_congr
+    intro cs _
+    rw [contra_eq H hA hA' (sub_append_left h1) (sub_append_left h2)]
+  unfold TwoLeft
+  rw [hf]
+  constructor
+  · rintro ⟨g1, g2⟩
+    exact ⟨fun h => g1 (hn.2 h), fun h => g2 (fun h' => h (hn.1 h'))⟩
+  · rintro ⟨g1, g2⟩
+    exact ⟨fun h => g1 (hn.1 h), fun h => g2 (fun h' => h (hn.2 h'))⟩
+
+/-- At a settled branch that is not closed, a join has a choice with two
+cases or more exactly where a root choice of it is left with two or more. -/
+theorem undec_iff (H : Prem) {c : Ctx} {Q : Lit → Prop} {R L : Branch} {solL : Sol}
+    (hL : Base c Q R L solL) (j : Nat) :
+    (∃ ch ∈ L.choices, ch.join = j ∧ 2 ≤ ch.cases.length) ↔
+      ∃ ch0 ∈ R.choices, ch0.join = j ∧ TwoLeft c L.lits ch0 := by
+  constructor
+  · rintro ⟨ch, hch, hj, hlen⟩
+    obtain ⟨ch0, hch0, hl⟩ := hL.tracks.choices ch hch
+    refine ⟨ch0, hch0, by rw [← hl.join]; exact hj, fun hn => ?_, fun hn => ?_⟩
+    · rw [← settled_left H hL.settled hch hl (hl.near_iff.2 hn)]
+      exact hlen
+    · rcases hl.cases with h1 | ⟨h1, _⟩
+      · rw [← h1]
+        exact hlen
+      · exact absurd h1 hn
+  · rintro ⟨ch0, hch0, hj, hG1, hG2⟩
+    rcases hL.tracks.roots ch0 hch0 with ⟨ch, hch, hl⟩ | ⟨hn, S, cs, hS, hf, _⟩
+    · refine ⟨ch, hch, by rw [hl.join]; exact hj, ?_⟩
+      by_cases hn : IsNear c L.lits ch0
+      · rw [settled_left H hL.settled hch hl (hl.near_iff.2 hn)]
+        exact hG1 hn
+      · rcases hl.cases with h1 | ⟨h1, _⟩
+        · rw [h1]
+          exact hG2 hn
+        · exact absurd h1 hn
+    · exfalso
+      have h1 := hG1 hn
+      have h2 := filter_length_mono (p := fun cs => !c.contra (L.lits ++ cs))
+        (q := fun x => !c.contra (S ++ x)) ch0.cases (fun x _ hx => by
+          show (!c.contra (S ++ x)) = true
+          have hx' : (!c.contra (L.lits ++ x)) = true := hx
+          cases h3 : c.contra (S ++ x)
+          · rfl
+          · have h4 := contra_sub H (alike_refl c) (sub_append_left hS) h3
+            rw [h4] at hx'
+            cases hx')
+      rw [hf, List.length_singleton] at h2
+      omega
+
+/-- Where one strategy leaves a branch open, both leave the same joins
+undecided at the root. -/
+theorem undecided_same (H : Prem) (e : Elab) (s s' : Strategy) (h : e.allClosed s = false) :
+    e.undecided s = e.undecided s' := by
+  have hA := ctx_alike H e s s'
+  have hA' := ctx_alike H e s' s
+  have h' : (e.ctx s).decideBranch (itemUniverse e.st) e.root = false := h
+  obtain ⟨hcl, sol, hsol, _⟩ := decide_false_cases h'
+  have hbase : Base (e.ctx s) (fun _ => True) e.root ((e.ctx s).settle e.root) sol :=
+    ⟨settle_tracks H (rootGood_true _) (tracks_root _ (fun _ _ => trivial)), settle_settled _ _,
+      (not_closed hcl).1, (not_closed hcl).2, hsol⟩
+  obtain ⟨hl1, ht1, hcl1⟩ := reflect_settle H hA hbase (b := e.root)
+    (fun l hl => Or.inl (settle_sub _ _ l hl)) (tracks_root _ (fun _ _ => trivial))
+  have hsub1 : ∀ l ∈ ((e.ctx s').settle e.root).lits, l ∈ ((e.ctx s).settle e.root).lits :=
+    fun l hl => (hl1 l hl).elim (fun h2 => settle_sub _ _ l h2) id
+  obtain ⟨sol', hsol', _⟩ := solve_transfer H hA hsol (S := ((e.ctx s').settle e.root).lits)
+    (fun l hl => Or.inl (hsub1 l hl))
+  have hbase' : Base (e.ctx s') (fun _ => True) e.root ((e.ctx s').settle e.root) sol' :=
+    ⟨ht1, settle_settled _ _, (not_closed hcl1).1, (not_closed hcl1).2, hsol'⟩
+  obtain ⟨hl2, _, _⟩ := reflect_settle H hA' hbase' (b := e.root)
+    (fun l hl => Or.inl (settle_sub _ _ l hl)) (tracks_root _ (fun _ _ => trivial))
+  have hsub2 : ∀ l ∈ ((e.ctx s).settle e.root).lits, l ∈ ((e.ctx s').settle e.root).lits :=
+    fun l hl => (hl2 l hl).elim (fun h2 => settle_sub _ _ l h2) id
+  show ((e.ctx s).settle e.root).choices.foldl undecStep [] =
+    ((e.ctx s').settle e.root).choices.foldl undecStep []
+  apply undecided_eq
+  intro j
+  rw [undec_iff H hbase j, undec_iff H hbase' j]
+  constructor
+  · rintro ⟨ch0, hch0, hj, hG⟩
+    exact ⟨ch0, hch0, hj, (twoLeft_iff H hA hA' hsub2 hsub1 ch0).1 hG⟩
+  · rintro ⟨ch0, hch0, hj, hG⟩
+    exact ⟨ch0, hch0, hj, (twoLeft_iff H hA hA' hsub2 hsub1 ch0).2 hG⟩
+
+/-! ## The theorem -/
+
+/-- `DerChoiceFree` from the theory step's three statements over sets of
+literals. -/
+theorem derChoiceFree_of (hSet : DerTheorySetMonotone) (hSol : DerSolvedSetMonotone)
+    (hIn : DerInertLiterals) : DerChoiceFree := by
+  intro s s' p _
+  have H : Prem := ⟨hSet, hSol, hIn⟩
+  have hAC : ∀ e : Elab, e.allClosed s = e.allClosed s' := fun e => by
+    cases h1 : e.allClosed s
+    · exact (allClosed_imp H e s s' h1).symm
+    · cases h2 : e.allClosed s'
+      · rw [allClosed_imp H e s' s h2] at h1
+        cases h1
+      · rfl
+  unfold derive
+  dsimp only
+  generalize elaborate p .negated = e
+  generalize elaborate p .asserted = e'
+  rw [hAC e, hAC e']
+  cases e.ceiling with
+  | some w => rfl
+  | none =>
+    by_cases hc : e.allClosed s' = true
+    · simp [hc]
+    · rw [undecided_same H e s s' (by rw [hAC e]; exact Bool.eq_false_iff.2 hc)]
+
 end Kernel.Der.Order
