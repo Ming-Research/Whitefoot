@@ -172,7 +172,7 @@ exit $code;
 # stage has run. Without a record, print only.
 sub check_budget {
     my ($label, $elapsed) = @_;
-    my ($budget, $problem, $note) = budget_for($row // $label);
+    my ($budget, $problem, $note) = budget_for($label);
     my $held = defined $row ? ", held to row $row" : '';
     if (defined $note) {
         print "== BUDGET NOTE: $note ==\n";
