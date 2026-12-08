@@ -290,15 +290,15 @@ fn callee(n: u64) -> result: unit pure contract {{
 /// accepts it.
 #[test]
 fn a_requirement_s_read_not_proved_defined_rejects_at_the_call_under_the_draft_rules() {
-    let callee = "fn pick(values: &[u64], at: u64) -> result: unit reads(values) contract {
-  requires values^[at] == 0_u64;
+    let callee = "fn pick(values: &[Slots<u8, 8>], at: u64) -> result: unit reads(values) contract {
+  requires values^[at].len >= 1_u64;
 } {
   return unit;
 }
 ";
     let rejected_source = format!(
-        "fn caller(values: &[u64], at: u64) -> result: unit reads(values) contract {{
-  requires values^[at] == 0_u64;
+        "fn caller(values: &[Slots<u8, 8>], at: u64) -> result: unit reads(values) contract {{
+  requires values^[at].len >= 1_u64;
 }} {{
   pick(values: values, at: at);
   return unit;
@@ -316,9 +316,9 @@ fn a_requirement_s_read_not_proved_defined_rejects_at_the_call_under_the_draft_r
     assert!(format!("{failure}").contains("values^.len"), "{failure}");
     assert_eq!(of(&decisions, "caller"), [&Decision::Decided { accepted: false }]);
     let accepted_source = format!(
-        "fn caller(values: &[u64], at: u64) -> result: unit reads(values) contract {{
+        "fn caller(values: &[Slots<u8, 8>], at: u64) -> result: unit reads(values) contract {{
   requires at < values^.len;
-  requires values^[at] == 0_u64;
+  requires values^[at].len >= 1_u64;
 }} {{
   pick(values: values, at: at);
   return unit;

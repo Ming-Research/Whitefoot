@@ -23,6 +23,10 @@
 
 mod exact;
 mod form;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the recording serves the corpus test, and the checker records only while a test records")
+)]
 pub(crate) mod recording;
 #[cfg(test)]
 mod tests;
@@ -350,6 +354,7 @@ fn canonical<K: Ord + Clone>(sum: Sum<K>, op: CompareOp) -> Result<Relation<K>, 
 impl<K: Ord + Clone> Formed<K> {
     /// The formed relation over other keys, as [`Relation::map_keys`] maps
     /// each relation and [`Linear::map_keys`] each bound.
+    #[cfg_attr(not(test), expect(dead_code, reason = "the formation's recording compares formed relations over other keys"))]
     pub(crate) fn map_keys<L: Ord + Clone>(
         &self,
         map: &mut impl FnMut(&K) -> Linear<L>,

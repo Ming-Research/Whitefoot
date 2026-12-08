@@ -311,27 +311,7 @@ impl<'s, 'f> Former<'s, 'f> {
     /// The integer a constant key stands for: an integer literal's value at
     /// its type, a storage row's constant, or a truth literal's tag.
     fn constant_of(&self, key: AtomKey) -> Option<Num> {
-        let (AtomKey::Value(value) | AtomKey::Tag(value)) = key else {
-            return None;
-        };
-        match (self.state.node(value), key) {
-            (Node::Constant(constant), AtomKey::Value(_)) => Some(Num::from(*constant)),
-            (Node::Operation { row, operands }, _) if operands.is_empty() => {
-                // The row's type is the checked type the value is read at.
-                match (self.state.operation_row(*row), key, self.state.type_of(value)) {
-                    (
-                        Some(IrOperation::Constant(IrConstant::Integer { bits, .. })),
-                        AtomKey::Value(_),
-                        Some(CheckedType::Integer(ty)),
-                    ) => Some(constant_value(ty, *bits)),
-                    (Some(IrOperation::Constant(IrConstant::Bool(truth))), AtomKey::Tag(_), _) => {
-                        Some(Num::from(i128::from(*truth)))
-                    }
-                    _ => None,
-                }
-            }
-            _ => None,
-        }
+        constant_of(&*self.state, key)
     }
 
     /// What a key stands for in a literal: a constant's integer, since a
@@ -693,6 +673,7 @@ impl<'s, 'f> Former<'s, 'f> {
     }
 
     /// The type range of every atom, with no definition opened [DER-3].
+    #[cfg_attr(not(test), expect(dead_code, reason = "the derivation's recording forms a problem of type ranges alone"))]
     pub(crate) fn ranges(&mut self) -> Result<(), StateFailure> {
         self.walk(Opening::Ranges)
     }
@@ -989,6 +970,32 @@ impl<'s, 'f> Former<'s, 'f> {
             }
         }
         Ok(())
+    }
+}
+
+/// The integer a constant key stands for in `state`: an integer literal's
+/// value at its type, a storage row's constant, or a truth literal's tag.
+pub(crate) fn constant_of(state: &State<'_>, key: AtomKey) -> Option<Num> {
+    let (AtomKey::Value(value) | AtomKey::Tag(value)) = key else {
+        return None;
+    };
+    match (state.node(value), key) {
+        (Node::Constant(constant), AtomKey::Value(_)) => Some(Num::from(*constant)),
+        (Node::Operation { row, operands }, _) if operands.is_empty() => {
+            // The row's type is the checked type the value is read at.
+            match (state.operation_row(*row), key, state.type_of(value)) {
+                (
+                    Some(IrOperation::Constant(IrConstant::Integer { bits, .. })),
+                    AtomKey::Value(_),
+                    Some(CheckedType::Integer(ty)),
+                ) => Some(constant_value(ty, *bits)),
+                (Some(IrOperation::Constant(IrConstant::Bool(truth))), AtomKey::Tag(_), _) => {
+                    Some(Num::from(i128::from(*truth)))
+                }
+                _ => None,
+            }
+        }
+        _ => None,
     }
 }
 

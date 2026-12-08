@@ -10,8 +10,9 @@
 //! record is one the active checker answered and discharged; a function with
 //! a construct the new checker does not judge yet, a loop or local
 //! invariant, a type invariant's record, a range clause, a certified loop or
-//! a contract it forms no fact of, keeps the whole active verdict, as do one
-//! with a postcondition no exit selects [REL-5] and one the active checker
+//! a contract it forms no fact of, or a parameter whose type invariant it
+//! requires at entry [INV-2], keeps the whole active verdict, as do one with
+//! a postcondition no exit selects [REL-5] and one the active checker
 //! stopped in (decision
 //! `draft-shared-state-rules-run-beside-the-active-ones`). A return the
 //! active rules admit no postcondition datum for [FN-9] is the new
@@ -58,6 +59,9 @@ pub(crate) enum Kept {
     /// A postcondition no exit of the body selects, which the active rules
     /// reject [REL-5].
     Unselected(u32),
+    /// A requirement a parameter's type invariant gives at entry [INV-2],
+    /// whose facts are the invariants' block's (#474): its ordinal.
+    TypeInvariant(usize),
     /// A record the range walk left inconclusive, a range clause, or a
     /// certified loop.
     Range,
@@ -180,6 +184,13 @@ impl TypeContext<'_> {
         }
         if let Some(record) = sources.unselected.first() {
             return Err(Kept::Unselected(*record));
+        }
+        if let Some(ordinal) = function
+            .requirements
+            .iter()
+            .position(|requirement| requirement.subject.is_some())
+        {
+            return Err(Kept::TypeInvariant(ordinal));
         }
         if !inconclusive.is_empty()
             || !function.range_facts.is_empty()
@@ -407,7 +418,7 @@ pub(crate) mod log {
         let index = match why {
             Kept::Unanswered(record) | Kept::Unselected(record) => Some(*record as usize),
             Kept::NotJudged(record) | Kept::Active(record) => Some(*record),
-            Kept::NoRun | Kept::StateFailure | Kept::Unformed | Kept::Range => None,
+            Kept::NoRun | Kept::StateFailure | Kept::Unformed | Kept::Range | Kept::TypeInvariant(_) => None,
         };
         let record = index.and_then(|index| function.obligations.get(index)).map(|record| {
             format!(

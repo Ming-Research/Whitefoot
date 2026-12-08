@@ -10,6 +10,7 @@
 
 use super::super::derive::number::Num;
 use super::super::derive::search::Work;
+use super::super::derive::problem::{AtomKey, constant_of};
 use super::super::derive::{self, Outcome, Shortcuts};
 use super::super::relation::{Atom, Relation};
 use super::super::state::values::ValueId;
@@ -32,6 +33,7 @@ pub(crate) struct Judged {
 impl Judged {
     /// `outcome` of `goal`, whose residual is the whole goal where it is not
     /// proved.
+    #[cfg_attr(not(test), expect(dead_code, reason = "the exhaustive audit runs answer a goal as a whole"))]
     pub(crate) fn whole(outcome: Outcome, goal: &Goal) -> Self {
         let residual = match (&outcome, &goal.claim) {
             (Outcome::Proved, _) | (_, Claim::Clause { .. }) => Vec::new(),
@@ -94,7 +96,14 @@ impl One {
     ) -> Result<Relation<ValueId>, StateFailure> {
         Ok(match relation {
             Relation::Atom(Atom::Domain(atom)) if atom.positive => {
-                let constant = atom.operands.iter().all(|operand| operand.terms.is_empty());
+                // An operand is constant where each value it names is a
+                // literal's, as the problem folds it [REL-2].
+                let constant = atom.operands.iter().all(|operand| {
+                    operand
+                        .terms
+                        .iter()
+                        .all(|(value, _)| constant_of(state, AtomKey::Value(*value)).is_some())
+                });
                 let cell = match domain_cell(atom) {
                     DomainCell::Relation(cell) => Some(cell),
                     DomainCell::Products { a, b, range } => {

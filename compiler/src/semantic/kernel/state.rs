@@ -28,6 +28,7 @@ pub(crate) mod recording;
 pub(crate) mod rows;
 mod table;
 pub(crate) mod types;
+#[cfg(test)]
 mod validate;
 pub(crate) mod values;
 
@@ -35,6 +36,7 @@ use std::collections::{HashMap, HashSet};
 
 pub(crate) use rows::StorageRow;
 pub(crate) use point::ReadBase;
+pub(crate) use table::fixed_measure;
 pub(crate) use types::Types;
 
 use facts::Fact;
@@ -167,6 +169,7 @@ impl<'f> State<'f> {
     }
 
     /// Whether the state interned `value`.
+    #[cfg_attr(not(test), expect(dead_code, reason = "the state's tests ask whether a value is interned"))]
     pub(crate) fn interned(&self, value: ValueId) -> bool {
         value.index() < self.values.nodes().len()
     }

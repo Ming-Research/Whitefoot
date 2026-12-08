@@ -81,6 +81,7 @@ impl State<'_> {
 
     /// The roots a place may name at `point`, through the references it
     /// reads there; `None` where they are not known.
+    #[cfg_attr(not(test), expect(dead_code, reason = "the state's tests and recording read a place's roots"))]
     pub(crate) fn place_roots(&mut self, point: Point, place: IrPlaceId) -> Result<Option<Vec<IrRootId>>, StateFailure> {
         Ok(self
             .resolve_place(place, point)?

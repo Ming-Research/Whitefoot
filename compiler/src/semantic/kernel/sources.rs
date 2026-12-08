@@ -88,6 +88,7 @@ impl Goal {
 /// payload a rejection would carry, and its place in the order the walk
 /// judged the function's goals in.
 #[derive(Clone, Debug)]
+#[cfg_attr(not(test), expect(dead_code, reason = "the corpus recording and a test's report of contradictory successes read the goal and whether its state is contradictory"))]
 pub(crate) struct Answer {
     pub(crate) goal: Goal,
     pub(crate) outcome: Outcome,
@@ -158,6 +159,7 @@ pub(crate) enum Unsupported {
 #[derive(Clone, Debug)]
 pub(crate) struct Drafted {
     pub(crate) kind: DraftKind,
+    #[cfg_attr(not(test), expect(dead_code, reason = "the corpus recording and the sources' tests read where a draft goal is posed"))]
     pub(crate) point: Point,
     pub(crate) site: Option<NodePath>,
     pub(crate) record: Option<u32>,
@@ -170,6 +172,7 @@ pub(crate) struct Sources {
     /// One slot per record of the function, in record order.
     pub(crate) answers: Vec<Slot>,
     /// One key per record, in record order.
+    #[cfg_attr(not(test), expect(dead_code, reason = "the corpus recording matches records by key"))]
     pub(crate) keys: Vec<ObligationKey>,
     /// Each record of this block's kinds left unanswered, or with an exit
     /// unanswered, with why.

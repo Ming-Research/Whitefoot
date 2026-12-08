@@ -65,7 +65,10 @@ fn tmp_w796_six_families_against_the_overlay() {
     let manifest = std::fs::read_to_string(corpus::corpus_directory().join("manifest.jsonl"))
         .expect("the manifest reads");
     let mut counts: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
-    for line in manifest.lines().filter(|line| !line.trim().is_empty()) {
+    for line in manifest
+        .lines()
+        .filter(|line| !line.trim().is_empty() && !line.trim_start().starts_with('#'))
+    {
         let value = json::parse(line).expect("a manifest line parses");
         let id = value.get("id").and_then(Value::string).expect("an id").to_owned();
         let Some(first) = value

@@ -72,12 +72,14 @@ pub(crate) struct Judgment {
 }
 
 /// Derives `goal` at `point` [DER-1], the shortcut tried first.
+#[cfg_attr(not(test), expect(dead_code, reason = "the derivation's tests judge a relation at a point; the checker judges through the fact sources' adapter"))]
 pub(crate) fn judge(state: &mut State<'_>, point: Point, goal: &Relation<ValueId>) -> Result<Judgment, StateFailure> {
     judge_with(state, point, goal, Shortcuts::On)
 }
 
 /// Derives `goal` at `point` [DER-1], the shortcut tried first where
 /// `shortcuts` is on.
+#[cfg_attr(not(test), expect(dead_code, reason = "the derivation's tests and recording judge a relation at a point; the checker judges through the fact sources' adapter"))]
 pub(crate) fn judge_with(
     state: &mut State<'_>,
     point: Point,
@@ -401,6 +403,7 @@ pub(crate) fn interval(
 /// finds its negation contradictory with the facts that hold there with no
 /// case and the type ranges of the values they name, no definition opened.
 /// With no relation, whether the basis finds the state contradictory.
+#[cfg_attr(not(test), expect(dead_code, reason = "the corpus recording reads the basis; the checker judges through the fact sources' adapter"))]
 pub(crate) fn basis(state: &mut State<'_>, point: Point, relation: Option<&Relation<ValueId>>) -> Result<bool, StateFailure> {
     let facts = state.facts(point)?;
     let mut former = Former::new(state, point);
