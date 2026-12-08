@@ -304,7 +304,7 @@ def proofUse (n : Tree) : Option ProofUse :=
     if al.prod == "atom_list" then
       (atoms fuel (al.kids.filter (·.prod == "atom"))).map (ProofUse.named x.text)
     else none
-  | [_, _, e, op, f, _, _] => (comparison e op f).map fun (c, a, b) => ProofUse.cmp c b a
+  | [_, _, e, op, f, _, _] => (comparison e op f).map fun (c, a, b) => ProofUse.cmp c a b
   | [_, .leaf m, .leaf t, _, e, op, f, _, _] =>
     if t.text == "times" then (comparison e op f).map fun (c, a, b) => ProofUse.scaled m.text c a b
     else none
