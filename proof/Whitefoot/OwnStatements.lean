@@ -267,13 +267,20 @@ def ReleaseWalkOrder : Prop :=
               ∀ v, store.get? q = some (.owned v) → w v = releaseWalk R.tc t v
 
 /-- PROV-6, line 4: no release an accepted program derives, on an edge or for
-a displaced, covered or left-behind value, is of a type that lacks drop. -/
+a displaced, covered or left-behind value, is of a type that lacks drop. The
+one other release a node owes is of the remaining node of an owner that a
+consumption out of a field consumes whole [WIN-3], which `siblingReleases`
+lists last: the consumption the program wrote ends that owner, whatever its
+type, and [PROV-7] judges the parts it leaves. -/
 def NodropNeverReleased : Prop :=
   ∀ (Ty : Type) [DecidableEq Ty] (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : Program Ty),
     accepted tc pr prog = true → ∀ fn b, prog[fn]? = some b →
     ∀ j (node : Node Ty) (a : AState Ty), b.nodes[j]? = some node →
       ((analyzeBody tc (pr fn) b).pass.ins[j]?).bind id = some a →
-      ∀ lt ∈ (nodeReleases (ctxAt tc (pr fn) b j) a node.evs).1, tc.drop lt.2 = true
+      ∀ lt ∈ (nodeReleases (ctxAt tc (pr fn) b j) a node.evs).1,
+        tc.drop lt.2 = true ∨
+          ∃ e ∈ node.evs, ∃ p, Leaf.use p .move ∈ e.operands ∧
+            (siblingReleases (ctxAt tc (pr fn) b j) p).getLast? = some lt
 
 /-- STOR-3, line 9: over a finite description of types closed under owned
 parts, the traversal of the derived release reads each type once and reads
