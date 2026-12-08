@@ -19,7 +19,7 @@ namespace Kernel
 /-- What the one derivation [DER-1, part L9] gives a relation in a state: it
 derives it, refutes it, or leaves it unproved. A parameter of the judgments
 here, which never read how it decides. -/
-inductive Derived where
+inductive DerivedAs where
   | derived
   | refuted
   | unproved
@@ -60,8 +60,8 @@ otherwise a positive domain atom is derived from a positive fact with the
 same components [REL-1] (`hasFact`), or by deriving the row's Domain cell
 over the operand values, a cell that is no relation being derived by the
 relation or the products it names (`route`). -/
-def obligationStands (derive : Rel → Derived) (hasFact : Bool) (route : DomRoute) (constValue : Option Bool) :
-    Derived :=
+def obligationStands (derive : Rel → DerivedAs) (hasFact : Bool) (route : DomRoute) (constValue : Option Bool) :
+    DerivedAs :=
   match constValue with
   | some true => .derived
   | some false => .refuted
@@ -92,7 +92,7 @@ in the state before the step by the one derivation, never from the row's own
 result facts, which `derive` and `hasFact` read; one refuted or unproved is
 rejected at the occurrence's node, payload the obligation and its
 disposition, with a repair. -/
-def judgeOp17 (inv : Inventory) (bounds : List Bound) (derive : Rel → Derived) (hasFact : Bool)
+def judgeOp17 (inv : Inventory) (bounds : List Bound) (derive : Rel → DerivedAs) (hasFact : Bool)
     (occ : Occurrence) : Verdict :=
   match occ.op.select? inv bounds occ.targs occ.tys with
   | none => .accept
@@ -119,7 +119,7 @@ when it is always at every pair, and a domain atom over a constant operand,
 whose value at each source type `constAt` gives, is derived when it holds at
 every pair, refuted when it fails at every pair, and otherwise unproved. The
 judgment inspects at most the 100 ordered pairs. -/
-def genericConv (bounds : List Bound) (ts td : Ty) (constAt : NumTy → Option Owned) : Derived :=
+def genericConv (bounds : List Bound) (ts td : Ty) (constAt : NumTy → Option Owned) : DerivedAs :=
   let ps := convPairs bounds ts td
   if ps.all fun (s, d) => cvtAlways s d then .derived
   else
@@ -355,7 +355,7 @@ length owes the bounds obligation, derived by the one derivation alone and
 the same in an assignment target; one not derived is refused with its
 disposition. Every rejection carries a repair. The selected place has the
 cell's element type. -/
-def judgeOp4 (inv : Inventory) (derive : Rel → Derived) (s : Subscript) : Verdict :=
+def judgeOp4 (inv : Inventory) (derive : Rel → DerivedAs) (s : Subscript) : Verdict :=
   let base := subscriptBase inv s.base
   let cells := (rowOf inv base).subscript
   let reject (at_ : String) (f : SubscriptFailure) : Verdict :=

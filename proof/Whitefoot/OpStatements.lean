@@ -470,7 +470,7 @@ theorem checkedRowsAgree : CheckedRowsAgree := by
           simp [exactDomain, divDomain, hb] at h
         simp [Op.exactOf, h, hb, okValue]
       · by_cases hb : d.2.2 = 0
-        · simp [Op.exactOf, hb, isErrValue, errValue, exactDomain, divDomain]
+        · simp [hb, isErrValue, errValue, exactDomain, divDomain]
         · simp [Op.exactOf, h, hb, isErrValue, errValue]
   case remChecked =>
     show (∀ z, Op.apply n .rem targs vs = some z → Op.apply n .remChecked targs vs = some (okValue z)) ∧
@@ -486,7 +486,7 @@ theorem checkedRowsAgree : CheckedRowsAgree := by
           simp [exactDomain, divDomain, hb] at h
         simp [Op.exactOf, h, hb, okValue]
       · by_cases hb : d.2.2 = 0
-        · simp [Op.exactOf, hb, isErrValue, errValue, exactDomain, divDomain]
+        · simp [hb, isErrValue, errValue, exactDomain, divDomain]
         · simp [Op.exactOf, h, hb, isErrValue, errValue]
   case inegChecked =>
     show (∀ z, Op.apply n .ineg targs vs = some z → Op.apply n .inegChecked targs vs = some (okValue z)) ∧
