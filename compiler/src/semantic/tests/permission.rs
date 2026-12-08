@@ -3509,10 +3509,14 @@ fn after_return(v: &[u64], n: u64) -> result: u64 reads(v) contract {{
         };
         let mut dump = String::new();
         let mut found = false;
-        for outcome in function.entailment.obligations.iter() {
-            dump.push_str(&format!("{outcome:?}\n"));
-            let Some(root) = outcome.derivation else { continue };
-            let mut stack = vec![root.0 as usize];
+        for goal in &function.entailment.call_goals {
+            dump.push_str(&format!("{goal:?}\n"));
+        }
+        for root in ledger.roots.iter().filter(|root| {
+            matches!(root.kind, super::super::entailment::DerivationRootKind::CallGoal(_))
+        }) {
+            dump.push_str(&format!("root {root:?}\n"));
+            let mut stack = vec![root.node.0 as usize];
             let mut seen = std::collections::BTreeSet::new();
             while let Some(index) = stack.pop() {
                 if !seen.insert(index) {
