@@ -11,12 +11,15 @@ conformance::adapter::a_shared_proof_receipt_cache_reaches_every_declared_source
 driver::tests::kernel_corpus::the_state_builds_for_every_form_of_the_corpus	-	checks every conformance case with the new checker's recordings
 driver::tests::kernel_corpus::the_derivation_runs_over_every_function_of_the_corpus	-	checks every conformance case with the new checker's recordings
 driver::tests::kernel_corpus::no_obligation_the_old_checker_refutes_is_proved_by_the_new	-	checks every conformance case with the new checker's recordings
+driver::tests::kernel_corpus::the_permission_judgment_runs_over_every_function_of_the_corpus	-	checks every conformance case with the new checker's recordings
+driver::tests::kernel_corpus::no_permission_the_old_checker_grants_is_refused_by_the_new	-	checks every conformance case with the new checker's recordings
+driver::tests::kernel_corpus::apart_certificates_keep_their_verdict	-	checks every conformance case with the new checker's recordings
+driver::tests::kernel_corpus::the_named_cases_accumulate_as_par4_reads_them	-	checks every conformance case with the new checker's recordings
 driver::tests::kernel_corpus::the_sources_answer_every_record_of_the_corpus	-	checks every conformance case with the new checker's recordings
 driver::tests::relation_formation::every_relation_the_active_checker_forms_the_new_formation_forms	-	checks every conformance case with the new checker's recordings
 driver::tests::property_table::every_type_property_the_active_checker_decides_the_table_gives_or_the_redesign_changed	-	checks every conformance case with the new checker's recordings
 driver::pinned_repairs::each_pinned_repair_is_carried_out_by_its_programs	-	takes about 147 s on its own
 driver::pinned_repairs::every_rejection_kind_has_a_repair_pair	-	takes about 87 s on its own
-driver::tests::receipts::a_one_line_edit_of_firn_reanalyzes_one_function	-	takes about 53 s on its own
 driver::tests::doc_edit_differential::every_doc_text_gets_the_verdict_a_fresh_build_gives	-	takes about 41 s on its own
 driver::tests::doc_edit_differential::a_walk_of_doc_and_code_edits_agrees_with_fresh_builds_and_reuses_over_docs_alone	-	takes about 37 s on its own
 semantic::entailment::state::tests::generated_flows_close_incrementally_like_the_complete_closure	-	takes about 37 s on its own
@@ -31,8 +34,4 @@ backend::tests::deterministic_target::a_mid_stream_read_failure_stops_the_drain_
 backend::tests::cost_shape::the_output_batch_costs_one_host_write_per_full_batch	-	takes about 10 s on its own
 backend::tests::ranges::irregular_compute_matches_independent_sort_and_graph_oracles	-	takes about 10 s on its own
 receipt_coverage::every_accepted_analysis_is_taken_from_its_receipt_under_other_paths	-	takes about 40 s on its own
-programs::network::firn_answers_commands_naming_a_key_twice_as_redis_does	-	takes about 16 s on its own
-programs::network::firn_answers_config_and_echoes_client_bytes_as_redis_does	-	takes about 16 s on its own
-programs::network::firn_answers_connection_commands_as_redis_does	-	takes about 16 s on its own
-programs::network::firn_answers_string_commands_as_redis_does	-	takes about 15 s on its own
 programs::containers::indexed_memberships_match_the_model_and_release_every_owner_in_both_lowering_modes	-	takes about 12 s on its own

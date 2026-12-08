@@ -18,11 +18,6 @@ Tests reuse immutable native objects and dependency-tracked example executables,
 - replaced: Rebuilding every support unit for each case was on main; the owner changed it, because repeated compilation of identical support code checks no new behavior.
 - rejected: an agent proposed caching test verdicts, shared between the unit tests and the native conformance adapter; the owner rejected it, because the adapter must still reach each verdict through its own ordinary compilation path.
 
-### decision local-app-cases-use-a-persistent-cache
-Outside CI a program case builds an app under `apps/` with the compiler executable and a persistent incremental cache; under CI it compiles the app in-process like every other program case.
-- rejected: an agent proposed one build route everywhere; the owner rejected it, because alternating the routes keeps both the shipped cached build and the in-process build under test, while local reruns get faster.
-- rejected: an agent proposed the persistent cache on CI as well; the owner rejected it, because CI runners start empty, so the cache would save nothing there.
-
 ### decision verification-builds-the-gate-profile
 Compiler-backed verification uses the optimized `gate` Cargo profile with debug assertions and overflow checks kept; dev builds of the compiler are only for debugging its Rust code.
 - rejected: an agent proposed building and running an extra unoptimized compiler for verification; the owner rejected it, because unoptimized proof analysis makes real-source tests much slower and adds no assertion coverage over this profile.
@@ -139,7 +134,7 @@ A compiler test checks every accepted conformance case twice, the second time un
 - rejected: an agent proposed only targeted tests of key spelling and path independence, keeping the gate's time; the owner rejected it, because they cover only the shapes written into them, so another function with no key or a moving key stays unseen until a downstream is measured.
 
 ### decision paired-timing-builds-each-revisions-workload
-Each side of a paired measurement compiles its own commit's version of the workload with its own compiler, after its kernels, oracle interface and oracle names are checked to match the candidate's.
+Each side of a paired measurement compiles its own commit's version of this repository's workload with its own compiler, after its kernels, oracle interface and oracle names match the candidate's.
 - rejected: an agent proposed compiling the current sources with both revisions' compilers; the owner rejected it, because a syntax or ABI change can leave the merge-base compiler unable to build an equivalent workload, giving no comparison at all.
 - rejected: an agent proposed silently skipping a mismatched or unbuildable workload; the owner rejected it, because the absence of comparable evidence is not a passing regression result.
 - rejected: an agent proposed running the code-placement control on every measured comparison; the owner rejected it, because that adds a campaign to each run, while the emitter's own test already fails on a definition without the alignment (data: `research/investigations/code-placement/DESIGN.md`).
@@ -157,6 +152,11 @@ Conformance has only the `runnable` manifest status and pass or fail outcomes; a
 ### decision the-ledger-holds-only-targets-the-draft-reaches
 The verdict ledger holds an entry only where the draft front end reaches its target; a target it cannot yet reach waits as a ready line in a research record.
 - rejected: an agent proposed holding every target in the ledger and listing, not failing, each entry whose draft verdict differs from its target, as unsupported stops are listed; the owner rejected it, because that adds a pending state beside decision conformance-cases-are-only-runnable.
+
+### decision a-reached-target-keeps-its-entry-beside-a-ready-line
+Where the draft front end reaches a verdict the redesigned rules do not give, the ledger keeps the reached target with an obligation pair, and the redesigned target waits as a ready line.
+- rejected: an agent proposed having the draft front end judge that case by the new checker, so that the ledger holds the redesigned target; the owner rejected it, because it does part of the new checker's wiring early for one case.
+- rejected: an agent proposed deleting the entry and listing the known difference in the comparison test; the owner rejected it, because a list of known exceptions in a test is not allowed, and the difference would leave the ledger.
 
 ### decision conformance-verdicts-come-from-the-front-end
 Accept and reject conformance cases take their verdict from the same front-end continuation that full compilation uses; run cases go on through lowering and target compilation.

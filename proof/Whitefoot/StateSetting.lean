@@ -1,0 +1,171 @@
+import Whitefoot.Contract
+
+/-!
+# What the state is made of, and what it reads from other chapters (part L8)
+
+Chapter 11's state maps each root to a version and holds facts about values,
+each value and version a node the state names. This file gives the nodes'
+forms, which no other chapter reads, and `StateSetting`: what the state reads
+from other chapters beyond what the relation language reads (`RelSetting`,
+part L7). Each field names the rule that states it and the part of the model
+that defines it. Until a setting is built from those parts' definitions,
+every statement of part L8 quantifies over all settings, and a fixture gives
+a setting of its own; `research/investigations/spec-redesign/LEAN-L8.md`
+names the part that fills each field.
+-/
+
+namespace Kernel
+
+/-- A literal of a condition over the branches taken: the join `join` took
+its input `input` [STATE-4]. -/
+structure Took where
+  join : String
+  input : Nat
+  deriving DecidableEq, Repr
+
+/-- A condition over the branches taken: every literal holds. The empty
+condition always holds. -/
+abbrev Cond := List Took
+
+/-- A step of a symbolic path: a field, a payload field of a variant, or a
+subscript by a value the state names. In a place a step may write
+[STATE-5], a subscript stands for any of its values. -/
+inductive SStep where
+  | field (f : String)
+  | payload (v f : String)
+  | index (i : String)
+  deriving DecidableEq, Repr
+
+/-- A symbolic path: the steps from a root. -/
+abbrev SPath := List SStep
+
+/-- The text of a step, for the names of nodes. -/
+def SStep.key : SStep → String
+  | .field f => "." ++ f
+  | .payload v f => "." ++ v ++ "." ++ f
+  | .index i => "[" ++ i ++ "]"
+
+/-- The text of a path. -/
+def SPath.key (p : SPath) : String := String.join (p.map SStep.key)
+
+/-- One path of a reference's symbolic value [REF-1]: under its condition, a
+root of the state, the version that root had where the reference was formed,
+whose content the path's steps select their parts in, and the path. -/
+structure RefTarget where
+  cond : Cond
+  root : String
+  ver : String
+  path : SPath
+  deriving DecidableEq, Repr
+
+/-- A symbolic value. Its operands and the versions it reads are named: each
+is a node of the state. -/
+inductive SVal where
+  /-- A value of its own, which only the facts of its source bound: a call's
+  result [CALL-6], a counted loop's binder at its header [STATE-5]. -/
+  | own
+  /-- A literal value. -/
+  | lit (v : Owned)
+  /-- The result of one row of the operation table at its operands [OP-17],
+  the row named with its selected type arguments. -/
+  | row (r : String) (args : List String)
+  /-- The read of a version along a path [STATE-3]. -/
+  | read (ver : String) (path : SPath)
+  /-- A measure of a value [MSR-1]. -/
+  | measure (of : String) (m : String)
+  /-- A reference's value: a finite set of paths, each with its condition
+  [REF-1]. -/
+  | ref (targets : List RefTarget)
+
+/-- What a write leaves at and below the place it writes [STATE-3]: a written
+value, read along the rest of each path; a value of its own, which a write of
+a call's substituted effect row leaves [EFF-5]; or no value, which a
+consumption leaves [OWN-17]. -/
+inductive WriteKind where
+  | value (v : String)
+  | effect
+  | consumed
+
+/-- A version: the content a root holds at a point [STATE-3]. -/
+inductive Ver where
+  /-- A version with no cases, whose content is the valuation's: a
+  parameter's value at its function's entry, a reference parameter's
+  referent there [STATE-6], a constant's one version [STATE-3]. -/
+  | base
+  /-- A version whose content is a value, which a step that writes the whole
+  root gives. -/
+  | value (v : String)
+  /-- The new version a step that writes a place of an old version gives. -/
+  | write (old : String) (place : SPath) (w : WriteKind)
+  /-- The new version under a condition, and the old one under the others
+  [STATE-3]. -/
+  | cond (c : Cond) (chosen other : String)
+  /-- A joined version: the version the input taken passes, under that
+  input's conditions [STATE-4]. -/
+  | joined (join : String) (inputs : List String)
+  /-- A loop's header version, one for every iteration: a value of its own
+  along each path at or below a place the body may write, and the entering
+  version's read along every other path [STATE-5]. -/
+  | header (entering : String) (writes : List SPath)
+
+/-- What chapter 11's state reads from other chapters beyond what the
+relation language reads. -/
+structure StateSetting extends RelSetting where
+  /-- The prelude's `Bool`, the type of a truth value (appendix A, L13). -/
+  truth : Ty
+  /-- Whether a value is a value of a type [TYPE-12] (L3). -/
+  typed : Owned → Ty → Bool
+  /-- An integer type's range: its least and its greatest value [TYPE-12]
+  (L3). -/
+  range : Ty → Option (Int × Int)
+  /-- The comparison a comparison row states of its two operands [OP-17]
+  (L5). -/
+  rowCmp : String → Option Cmp
+  /-- The truth row a row is, which combines the relations its operands
+  state [OP-17] (L5). -/
+  rowTruth : String → Option TruthRow
+  /-- A row's result facts at its operands, relations over the operands and
+  the result [OP-17] (L5). -/
+  rowFacts : String → List Term → Term → List Rel
+  /-- A row's Result value at machine operand values, where its Domain
+  admits them [OP-17] (L5). -/
+  apply : String → List Owned → Option Owned
+  /-- What a measure's Measures cell states of it in every state, over the
+  value and the measure's value [TYPE-12] (L3). -/
+  measureFacts : Ty → String → Term → Term → List Rel
+  /-- The least and the greatest integer a constant's declaration gives at
+  the positions a read of it may select [CONST-2] (L3). -/
+  constBounds : String → Option (Int × Int)
+  /-- The paths at or below a reference parameter's referent that its
+  function's effect row names, by function and parameter [EFF-1] (L6). -/
+  rowPaths : String → String → List SPath
+  /-- The entries a function's effect row writes: each reference parameter,
+  and the path below its referent [EFF-1] (L6). -/
+  rowWrites : String → List (String × SPath)
+  /-- The functions of a function's component of the call graph [CALL-6]
+  (L6). -/
+  component : String → List String
+  /-- An invariant a type carries, as a clause over its binder [INV-2]
+  (L11). -/
+  carriedClause : Carried → String × Stated
+  /-- The theory step of the one derivation: whether a set of relations is
+  contradictory, with no instance formed, no definition opened and no case
+  split [DER-1] (L9). -/
+  theoryContra : List Rel → Bool
+  /-- The least integer `c` for which the theory step finds `F >= c + 1`
+  contradictory with a set of relations, where one exists [DER-1] (L9).
+  `TheorySup` states that it is that least integer. -/
+  theorySup : List Rel → Term → Option Int
+
+/-- The relation `F >= c + 1`. -/
+def atLeastNext (F : Term) (c : Int) : Rel :=
+  .cmp .ge F (.lit 128 true (c + 1))
+
+/-- `theorySup` gives the least integer for which the theory step finds the
+form above it contradictory. -/
+def TheorySup (σ : StateSetting) : Prop :=
+  ∀ fs F c, σ.theorySup fs F = some c →
+    σ.theoryContra (atLeastNext F c :: fs) = true ∧
+      ∀ d, d < c → σ.theoryContra (atLeastNext F d :: fs) = false
+
+end Kernel

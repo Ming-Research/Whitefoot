@@ -2,8 +2,8 @@
 
 The new checker's one derivation over the state's values: the obligations it judges beside the active checker, the bounds it records at joins, and its shortcut.
 
-### decision new-derivation-judges-what-needs-no-fact-source
-The new derivation runs only in the compiler's tests, judging local invariants and postconditions at returns beside the active checker; call requirements are not posed.
+### decision new-derivation-runs-beside-the-active-checker
+The new derivation runs only in the compiler's tests beside the active checker, judging local invariants, postconditions at returns, the fact sources' records and the permission's overlaps.
 - rejected: an agent proposed merging the derivation only after its fact sources, then comparing every obligation and writing the verdict ledger's entries case by case; the owner rejected it, because the derivation and the four blocks that wait for it would wait for the fact sources too.
 
 ### decision join-bounds-check-inputs-by-the-basis-and-carry-by-margin
