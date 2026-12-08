@@ -607,7 +607,7 @@ at its entry node. -/
 def Realization.coversWithin [DecidableEq T] (r : Realization T P) (covers : List (Bool × CodePath))
     (fn : String) (m : Machine P) (fr : Frame P) (i : Nat) (m₀ : Machine P) (g : Frame P) (k : Nat) :
     Bool :=
-  covers.all fun cv => (r.placesAt m fr fn i cv.2).all fun x => (r.placesAt m fr fn i cv.2).contains x
+  covers.all fun cv => (r.placesAt m fr fn i cv.2).all fun x => (r.placesAt m₀ g fn k cv.2).contains x
 
 /-- Owed by the reading of a body (#762) and part L4's valuation of a frame's
 captured symbols [EFF-1, REF-1, STATE-6]: a cover of a function's own paths
