@@ -1,5 +1,6 @@
 import Whitefoot.Interface.Relations
 import Whitefoot.Interface.Constructs
+import Whitefoot.Concurrency
 
 /-!
 # The statements of part L4
@@ -218,6 +219,86 @@ def handlesEnded (t : Array Event) (o : ObjId) : Nat :=
     | .handleEnd o' => o' == o
     | _ => false).length
 
+/-- The handles of objects the values of a store's roots are or hold, each as
+often as a value holds it, as `handlesHeld` counts the store. -/
+def storeHandles (s : Store) : List ObjId := s.roots.flatMap fun x => x.2.handleList
+
+/-- The handles of objects the values a step's control carries out of its
+row are or hold: a call's arguments, a return's value and a creation's value. -/
+def Control.carriedHandles {P : Type} : Control P → List ObjId
+  | .call _ args _ _ => args.flatMap fun a => a.2.handleList
+  | .ret r => (r.map Owned.handles).getD []
+  | .create _ _ v _ _ => v.handles
+  | _ => []
+
+section
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
+
+/-- What a row step of a running frame does with the handles and the
+temporaries its node releases, which part L2's construct table owes, since
+realization judges a step's accesses and the shapes of the values it leaves,
+not which values it writes: the handles the store holds after the row, with
+those its control carries, are, as a multiset, those it held before, so a row
+neither makes nor drops a handle; and each owned value it leaves in a
+temporary that a release of its node takes, a binding the body does not
+declare (an assignment's displaced value, a `..`'s covered field), is of the
+shape of that release's type. -/
+def RowsKeepHandles (R : Realized C P Ty) : Prop :=
+  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (store : Store)
+    (evs : List RowEvent) (ctl : Control P),
+    RunningFrame R.code R.env m s st f → R.nodeOf f.point = some (fn, j) →
+    R.result m st f = .ok store evs ctl →
+    (storeHandles store ++ ctl.carriedHandles).Perm (storeHandles m.store) ∧
+    ∀ (b : Body Ty) (node : Node Ty) (a : AState Ty), R.prog[fn]? = some b → b.nodes[j]? = some node →
+      R.stateAt fn j = some a →
+      ∀ (x : String) (t : Ty), ((bindingLoc x : Loc Ty), t) ∈ (nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs).1 →
+        b.decl? x = none → ∀ v, store.root? (.binding f.act x) = some (.owned v) → fitsTy R.tc t v = true
+
+/-- Every scope exit a step of a running frame ends with carries, as its
+`k`th release's walk, the derived walk of the type of its node's `k`th
+release, as a function, which part L2's construct table owes: the walk is
+applied to the value the place holds when the release runs, after the
+releases before it, as a creation's is (`CreationsWalkTheirType`), and
+`releasesMatch` compares it at the value the row leaves only. -/
+def ExitsWalkTheirType (R : Realized C P Ty) : Prop :=
+  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (b : Body Ty) (node : Node Ty)
+    (a : AState Ty) (store : Store) (evs : List RowEvent) (ends : List Root)
+    (rel : List (Place × (Owned → List ObjId))) (n : P),
+    RunningFrame R.code R.env m s st f → R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b →
+    b.nodes[j]? = some node → R.stateAt fn j = some a →
+    R.result m st f = .ok store evs (.scopeExit ends rel n) →
+    ∀ (k : Nat) (q : Place) (w : Owned → List ObjId), rel[k]? = some (q, w) →
+      ∃ l t, (nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs).1[k]? = some (l, t) ∧ w = releaseWalk R.tc t
+
+end
+
+/-- Whether a program's graph leaves no owner to a return or to a control's
+write, which part L2's construct table owes: after a return's events every
+own-mode binding the judgment holds live is of a primitive type, whose values
+own no allocation and no handle, the construct table putting the scope exits
+before the return; and the binding a sharing writes its handle to, a call's
+destination and an update's target hold no owner when the control writes
+them: the binder is not live before the event or is of a primitive type, and
+an update's target is consumed by its first argument or is of a primitive
+type. -/
+def programReleasesOwners {Ty : Type} [DecidableEq Ty] (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool)
+    (prog : Program Ty) : Bool :=
+  programEvsAll tc pr prog fun _ b c st e =>
+    let primitive := fun (x : String) =>
+      match b.decl? x with
+      | some (t, _) => tc.primitive t
+      | none => false
+    match e with
+    | .ret .. =>
+      (evStep c st e).1.live.all fun x =>
+        match b.decl? x with
+        | some (t, .own) => tc.primitive t
+        | _ => true
+    | .share x _ _ => !st.live.contains x || primitive x
+    | .call _ _ _ (some d) false => !st.live.contains d || primitive d
+    | .update p .. => targetConsumed c p || ((b.placeTy tc p).map tc.primitive).getD false
+    | _ => true
+
 /-- STOR-3, line 1, and OWN-1: in a realized run each handle and each
 allocation an owned value holds is ended or freed once.
 
@@ -231,10 +312,16 @@ allocation an owned value holds is ended or freed once.
   binding of an activation that returns holds such a value.
 
 Allocations have no identity in the machine, so that an allocation is freed
-once is read from the values that own it. -/
+once is read from the values that own it. Realization does not say which
+values a step writes, where a walk is applied after the row, or that a return
+or a control's write leaves no owner behind, so the statement takes three
+premises part L2's construct table owes: its rows keep the handles the store
+holds (`RowsKeepHandles`), its scope exits carry their types' walks
+(`ExitsWalkTheirType`), and its graphs leave no owner to a return or to a
+control's write (`programReleasesOwners`). -/
 def ReleasedExactlyOnce : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P),
-    R.premises m →
+    R.premises m → RowsKeepHandles R → ExitsWalkTheirType R → programReleasesOwners R.tc R.pr R.prog = true →
     (∀ o, handlesEnded m.trace o ≤ handlesGiven m.trace o) ∧
     (m.ended.isSome = true → (∀ v, m.ended = some (.owned v) → v.handles = []) →
       ∀ o, handlesEnded m.trace o = handlesGiven m.trace o) ∧

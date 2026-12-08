@@ -1120,7 +1120,11 @@ the live binding that holds the first, and in `overwrittenByCall` a callee's
 return does. Every step realizes its node and every premise holds; each run
 ends with a status that holds no handle, and the first object's handle is
 never ended, or, in `returnLiveBox`, the return's step leaves a binding that
-owns an allocation. -/
+owns an allocation. The statement now takes premises part L2's construct
+table owes: its rows keep the handles the store holds (`RowsKeepHandles`),
+which `droppedHandle`'s ring initialization does not, and its graphs leave no
+owner to a return or to a control's write (`programReleasesOwners`), which
+the other four do not. -/
 
 /-- `ringRelease false` with the ring's initialization writing a ring of
 `len` 1 that holds only the second handle. -/
@@ -1196,6 +1200,14 @@ def handleNeverEnded (L : Lowered) (o : ObjId) : Bool :=
 #guard premisesHold overwrittenByCall
 #guard handleNeverEnded overwrittenByCall ([], 0)
 #guard ((checkRun overwrittenByCall).of "ReleasedExactlyOnce").isEmpty
+#eval expectEq "droppedHandle's steps that drop or make a handle" ((checkRun droppedHandle).of "RowsKeepHandles")
+  ["function 0 node 3"]
+#guard programReleasesOwners cells droppedHandle.pr droppedHandle.prog
+#guard [returnLiveBox, returnLiveHandle, overwrittenHandle, overwrittenByCall].all fun L =>
+  !programReleasesOwners cells L.pr L.prog && ((checkRun L).of "RowsKeepHandles").isEmpty &&
+    ((checkRun L).of "ExitsWalkTheirType").isEmpty
+#eval expectNone "accepted cases whose graph leaves an owner to a return or a control's write"
+  (acceptedRuns.filterMap fun (n, c, _) => if programReleasesOwners cells c.low.pr c.low.prog then none else some n)
 
 /-! ## A release walk compared at one value only
 
@@ -1207,7 +1219,9 @@ a handle, which the value `r` holds after the row does, so the step realizes
 its node (`releasesMatch` compares the walk there); at the emptied node the
 release meets, the walk ends the handle of `g`, which no value gave up. The
 later release of `g`'s binding is the end of a handle of an object that has
-none, and the run is stuck. -/
+none, and the run is stuck. The statement takes scope exits whose walks are
+their types' derived walks as functions (`ExitsWalkTheirType`), which this
+exit's is not. -/
 
 /-- The walk `w` where the derived walk of `BoxHandle` ends a handle, and the
 handle of object `([], 0)` where it ends none. -/
@@ -1239,5 +1253,8 @@ def walkOnShell : Lowered :=
 #guard realizedThroughout (checkRun walkOnShell)
 #guard (checkRun walkOnShell).stuck walkOnShell
 #eval expectEq "walkOnShell's handle ends" (checkRun walkOnShell).handleEnds [([], 1), ([], 0)]
+#eval expectEq "walkOnShell's exits whose walks are not their types'" ((checkRun walkOnShell).of "ExitsWalkTheirType")
+  ["function 0 node 3"]
+#guard ((checkRun walkOnShell).of "RowsKeepHandles").isEmpty
 
 end OwnCounter

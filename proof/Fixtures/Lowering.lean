@@ -507,6 +507,46 @@ def lostOwners (act : ActId) (here : String) : RowResult Pt → List Finding
       | _ => none
   | _ => []
 
+/-- Whether two lists of handles are one multiset. -/
+def sameHandles (a b : List ObjId) : Bool :=
+  (a ++ b).all fun o => a.count o == b.count o
+
+/-- The step premises of `ReleasedExactlyOnce` a step at a frame breaks: its
+row drops or makes a handle, or leaves a temporary its node releases of
+another shape than the release's type (`RowsKeepHandles`); or a walk its scope
+exit carries ends other handles than its type's derived walk at the value the
+release meets, each release consuming its place before the next
+(`ExitsWalkTheirType`). -/
+def premiseFindings (L : Lowered) (m : Machine Pt) (f : Frame Pt) (here : String) (res : RowResult Pt) :
+    List Finding :=
+  match nodeAt? cells L.prog L.pr f.point.1 f.point.2, res with
+  | some (c, st0, node), .ok store _ ctl =>
+    let rels := (nodeReleases c st0 node.evs).1
+    let kept := sameHandles (storeHandles m.store) (storeHandles store ++ ctl.carriedHandles)
+    let tempsFit := rels.all fun (l, t) =>
+      match l with
+      | .path ⟨.binding x, []⟩ =>
+        (c.body.decl? x).isSome ||
+          (match store.root? (.binding f.act x) with
+           | some (.owned v) => fitsTy cells t v
+           | _ => true)
+      | _ => true
+    let walks : Bool :=
+      match ctl with
+      | .scopeExit _ rel _ =>
+        let tys := rels.filterMap fun (l, t) => (releasePlace f.act l).map fun _ => t
+        rel.length == tys.length &&
+          ((rel.zip tys).foldl (fun (acc : Bool × Store) x =>
+            let ((q, w), t) := x
+            let ok := match acc.2.get? q with
+              | some (.owned v) => w v == releaseWalk cells t v
+              | _ => true
+            (acc.1 && ok, (acc.2.put q none).getD acc.2)) (true, store)).1
+      | _ => true
+    (if kept && tempsFit then [] else [("RowsKeepHandles", here)]) ++
+      (if walks then [] else [("ExitsWalkTheirType", here)])
+  | _, _ => []
+
 /-- The frames of a strand, from `g` down, that do not agree with the
 analysis's state on entry to their node (`frameAgrees`): the running frame,
 and each frame waiting on a call, but at the places `holes` the frames above
@@ -534,7 +574,8 @@ def stackChecks (L : Lowered) (vals : Vals) (m : Machine Pt) : List (Frame Pt) �
 
 /-- The checks at a frame about to take a step: that it realizes its node
 (a step that makes its node's accesses and control and does not realize it
-is reported with what it leaves), that the strand's frames agree with the
+is reported with what it leaves), that it meets the step premises of
+`ReleasedExactlyOnce` (`premiseFindings`), that the strand's frames agree with the
 analysis (`FramesAgree`, `stackChecks`), and the conclusions of `ConsumedNotReused`, `ValidReferenceExists`,
 `StaticValidityIsRefValid`, `NoHoleObserved` and the owners
 `ReleasedExactlyOnce` says no step loses there. -/
@@ -554,7 +595,7 @@ def frameChecks (L : Lowered) (vals : Vals) (m : Machine Pt) (st : Strand Pt) (f
       | _, _ => false
     let r1 : List Finding :=
       (if realized then [] else [("realizes", if acts then s!"{here}: what it leaves" else here)]) ++
-        lostOwners f.act here res ++ stackChecks L vals m st.frames [] none
+        lostOwners f.act here res ++ premiseFindings L m f here res ++ stackChecks L vals m st.frames [] none
     match (an.pass.ins[j]?).bind id with
     | none => r1
     | some a =>
