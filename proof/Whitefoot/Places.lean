@@ -610,6 +610,7 @@ def fitsF (tc : TypeCells Ty) : Nat → Ty → Owned → Bool
   | n + 1, t, v =>
     match v with
     | .int _ _ _ => tc.primitive t
+    | .float _ _ => tc.primitive t
     | .unit => tc.primitive t
     | .handle _ => tc.handle t
     | .agg _ tag ps =>
