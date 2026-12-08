@@ -454,6 +454,67 @@ write is a rule of the draft, handed to item 494, which owns `rowApart` and
 its reading by part L4, and to part L6, beside the calls the cut rows leave
 out. If it is so decided, `narrowRowRead`'s guard becomes an accepted run.
 
+### Block E's instances (#818)
+
+`proof/Fixtures/OwnershipJoinProbes.lean` holds twelve programs the model
+accepts, each run through its transcribed lowering with no patch. They were
+found before block E's proofs, by its research. The `proof` check confirmed
+every value below on commit `dc20f3718` (GitHub Actions run 48121938001; the
+first ten also on `bee6b1e7d`, run 48120528145). In each run every premise
+that judges the program alone holds (`premisesHold`), and every step realizes
+its node unless the row says otherwise.
+
+| Instance | What its run shows | Statement it bears on | Why |
+| --- | --- | --- | --- |
+| `backSucc`: `y = move x` in a node that names itself as its successor | on the edge from the node to itself the frame agrees with the state after the node and not with the state on entry; `ConsumedNotReused` finds `x` at the node | `EdgeKeepsAgreement`, `ConsumedNotReused` | `preds` reads earlier nodes only, and neither `accepted` nor `programFormed` judges where an edge goes |
+| `oneSided`: `r = &x` on one edge of a branch, the run taking the other | the edge into the join agrees with the state after its node and not with the join's; `r` is valid by the analysis there and not by the trace | `EdgeKeepsAgreement`, `StaticValidityIsRefValid` | `joinHolders` keeps, valid, a holder that one input lacks |
+| `exitedInLoop`: `r` in scope at a loop's head, its scope ended in the body | the head's frames agree until the body's scope exit and not after; `r` valid by the analysis and not by the trace at the head and after the loop | `ScopeExitStepAgrees`, `EdgeKeepsAgreement`, `StaticValidityIsRefValid` | `headerHolders` leaves a head's holder that a backedge's state lacks as it is |
+| `twoLoops`: `r = &o`, a loop that sets `r = &r^.0.0`, a second loop, then `o.0` assigned | the edge into the second head does not keep agreement; after the write `r` is valid by the analysis and not by the trace | `EdgeKeepsAgreement`, `StaticValidityIsRefValid` | from the second round a head's summary stands in place of what its entering edges give (`overrideHolders`), so the first loop's cover never reaches the second head [REF-1] |
+| `entryHead`: a loop whose head is node 0 and that rebinds a reference parameter | the backedge to node 0 does not keep agreement; the parameter is valid by the analysis and not by the trace at the return | `EdgeKeepsAgreement`, `StaticValidityIsRefValid`, `StartAgrees`' comment | `runPass` gives node 0 the entry state whatever its summary |
+| `resliced`: `part = &a[0..4]`, then a loop that sets `part = &part^[1..3]` | the edge into the head does not keep agreement, and the rebinding's step is the first not realized (what it leaves) | `EdgeKeepsAgreement`; the step relation refuses a faithful lowering | the head's cover is anchored at `a[0..4]`, whose places are the elements, and `locHolds` asks that one of them cover the reference's base `a` |
+| `stateOutlives`: `r = &h.state` outside an atomic statement, then `h` leaves scope | the frame agrees after the scope exit and not from the first owed step on; `r` valid by the analysis and not by the trace | `OwedStepAgrees`, `StaticValidityIsRefValid` | `staticRel.rootIs` reads binding roots only, so no event ends a reference rooted at an object's state |
+| `tempRef`: `r = &$old0`, the temporary an assignment displaces its old value into | the frame agrees at the machine that owes the temporary's release and not after it | `OwedStepAgrees`, `StaticValidityIsRefValid` | no judgment ends a reference to a binding the body does not declare |
+| `leftInArm`: a branch whose true edge initializes `x: Box<u64>` and reaches the join with no scope exit | the return leaves `x`'s allocation in its activation (`ReleasedExactlyOnce`'s finding); the frames agree as the invariant stands | `ReleasedExactlyOnce`; `EdgeKeepsAgreement` once the invariant says a dead binding owns nothing (#821) | `joinLive` keeps the bindings in scope on every edge and judges only their liveness, so a binding live on one edge is silently neither in scope nor live at the join |
+| `recaptured`: `r = &y`, then a loop that forms `r = &x[i]` twice | at the formation's second step the frame does not agree | `FramesAgree` | the head's summary holds the formation's own symbol, which the formation reads again while `r` holds the element the last iteration selected; one valuation of a machine and a frame cannot give both values |
+| `capturedThenOwed`: `r = &x[i]`, then `i = 1`, whose step owes a release | at the machine that owes the release the frame agrees under the run's valuation and not under one that gives the symbol `i`'s value there | every statement that concludes agreement at a machine that owes a step | `RealizesProgram` and `ProvesHolds` read the valuation at running frames only, whose strand owes nothing |
+| `staleAlias`: `r` carries `&x[i].0` around a loop; in the body `q = &r^`, then `r = &x[i].0` again, a write of `x[j]` with `i != j` true and proved there, and a read of `q^` | the analysis accepts the read; the trace has ended `q`; the frame does not agree from the write's node on, and the read's step does not realize its node, so no statement's premises hold of the run | the valuation premise; REF-1's opaque identity of a rebound index | the judgment separates `x[j]` from `q`'s `x[s].0` by a fact about the index read in the body, while `q` holds the element the last iteration selected |
+
+The last three rows are instances of the defect block D's research (#817)
+found in `Realized.val`, and their correction is block D's. `recaptured` and
+`staleAlias` add that a loop head carries a formation's own symbol in its
+summary: REF-1 gives a rebound index at a header "a finite opaque identity
+distinguished by loop, holder, path and endpoint", which the model does not
+have, so a premise that a symbol in a valid reference's location keeps its
+value leaves out every run of a loop that forms an indexed reference again
+while carrying it past the head. `twoLoops` and `entryHead` are the defects
+block C's corrections (#816) make to the header fold and to node 0.
+
+The corrections block E's plan proposes for the other rows were tried once,
+on commit `bd369b423` (run 48120535550), and taken back (`fdf06f8fc`); none is
+on main until a work makes it. As tried: a holder that an edge into a join or
+a backedge does not bind is not valid there; the entering description joins a
+head's summary in every round, node 0 included; a cover accepts the base of
+its anchor's own range; and three conditions on a program were defined beside
+`programFormed`: its successor edges go to later nodes of the body and its
+backedges to nodes not after their own, its events' written places are rooted
+at a declared binding or a named constant with a referent step only first
+and only below a reference variable, and no node reads again a symbol that a
+valid reference's location holds on entry to it. In that run the edges of
+`oneSided`, `exitedInLoop`, `twoLoops`, `entryHead` and `resliced` kept
+agreement on both sides, their runs reported no `StaticValidityIsRefValid` and
+no `FrameAgrees` finding, and `resliced` realized every step. Every other
+`#guard` and `expectEq` of `proof/Fixtures/` passed unchanged, the transcribed
+cases' verdicts and runs among them. No program of the transcribed cases, of
+`OwnershipCounterexamples.lean` or of `OwnershipProbes.lean` broke the edge
+condition or the written-place condition, and no accepted one broke the third.
+The run's two failures were expectations of `staleAlias` written wrongly: the
+facts were asked at nodes before `x` exists, and the read's step was expected
+to realize its node.
+
+Not tried in a run: that every edge keeps liveness (a binding live after a
+node is live on entry to each node its edges reach), the condition
+`leftInArm` breaks, on the other fixtures.
+
 ## The shared lemmas
 
 `OwnProofs/Store.lean`: what a whole-root write (`Store.setRoot`), the
