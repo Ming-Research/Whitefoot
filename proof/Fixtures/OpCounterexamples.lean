@@ -1,7 +1,7 @@
 import Whitefoot.OpProof.Common
 
 /-!
-# Two statements of part L5 as first written, and as restated
+# Statements of part L5 as first written, and as restated
 
 `CornerHullExact` and `IntervalSound` as part L5 first wrote them did not
 hold: each section gives an instance at which every hypothesis of the first
@@ -11,7 +11,9 @@ each section shows that its counterexample fails a new premise, and gives an
 instance at which every premise of the restated statement holds, so the
 premises do not make the statement empty.
 `research/investigations/spec-redesign/LEAN-L5.md`, "Two statements
-restated", records both.
+restated", records both. The last section gives an instance at which
+`ResultsInResultType` as first written fails; "Fixes to the shared
+statements" there records it.
 -/
 
 namespace OpCounter
@@ -168,5 +170,58 @@ theorem refutesOutside_interval :
   · rw [refutesOutside_lower]
     simp only [decide_eq_false_iff_not]
     omega
+
+/-! ## ResultsInResultType: a `Bool` has no type where the inventory lacks it
+
+`ResultsInResultType` as first written quantified over every inventory. The
+rows that give a `Bool` or a `Result` admit their operand types at any
+inventory, while a value of a prelude enum has a type only where the
+inventory holds the prelude's declaration (`HasType.enum_`). So `<` on two
+`u8` operands at an inventory that declares nothing gives `True()`, which has
+no type there. -/
+
+/-- `ResultsInResultType` as first written. -/
+def ResultsInResultTypeAsFirstWritten : Prop :=
+  ∀ (inv : Inventory) (o : Op) (targs tys : List Ty) (row : ScalarRow) (rt : Ty) (n : NanRule)
+    (vs : List Owned) (v : Owned),
+    o.select? inv [] targs tys = some (row, rt) → OperandsTyped inv tys vs →
+      row.eval n o targs vs = some v → HasType inv rt v
+
+/-- An inventory that declares nothing. -/
+def emptyInventory : Inventory := ⟨[]⟩
+
+theorem lt_u8_selects :
+    Op.lt.select? emptyInventory [] [] [Ty.u8, Ty.u8] = some (rowOrder, Ty.bool) := by
+  unfold Op.select?
+  rw [show Op.rows .lt = [rowOrder] from rfl]
+  rfl
+
+theorem lt_u8_operands :
+    OperandsTyped emptyInventory [Ty.u8, Ty.u8] [.int 8 false 0, .int 8 false 1] := by
+  refine ⟨rfl, ?_⟩
+  intro p hp
+  have hz : List.zip [Ty.u8, Ty.u8] [Owned.int 8 false 0, .int 8 false 1] =
+      [(Ty.u8, .int 8 false 0), (Ty.u8, .int 8 false 1)] := rfl
+  rw [hz] at hp
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
+  rcases hp with rfl | rfl
+  · exact HasType.int 8 false 0 (by decide)
+  · exact HasType.int 8 false 1 (by decide)
+
+theorem lt_u8_eval :
+    rowOrder.eval NanRule.canonical .lt [] [.int 8 false 0, .int 8 false 1] = some (Owned.bool true) :=
+  rfl
+
+theorem bool_untyped_without_decl : ¬ HasType emptyInventory Ty.bool (Owned.bool true) := by
+  intro h
+  change HasType emptyInventory (.named (.prelude "Bool") [] []) (.agg false 1 .nil) at h
+  cases h with
+  | enum_ _ _ _ _ _ _ _ hf => simp [emptyInventory, Inventory.find?] at hf
+  | handle _ _ hr => exact absurd hr (by decide)
+
+theorem resultsInResultTypeAsFirstWritten_fails : ¬ ResultsInResultTypeAsFirstWritten := fun h =>
+  bool_untyped_without_decl
+    (h emptyInventory .lt [] [Ty.u8, Ty.u8] rowOrder Ty.bool NanRule.canonical
+      [.int 8 false 0, .int 8 false 1] (Owned.bool true) lt_u8_selects lt_u8_operands lt_u8_eval)
 
 end OpCounter

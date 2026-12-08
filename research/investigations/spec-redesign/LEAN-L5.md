@@ -170,6 +170,13 @@ ordinary specification amendment.
 
 - `CornerHullExact` and `IntervalSound`, restated by item 507 ("Two
   statements restated").
+- `ResultsInResultType` quantified over every inventory, while a `Bool` or
+  a `Result` value has a type only where the inventory holds the prelude's
+  declaration (`HasType.enum_`), and the rows that give one admit their
+  operand types at any inventory: `<` on two `u8` at an inventory that
+  declares nothing gives `True()`, which has no type there
+  (`resultsInResultTypeAsFirstWritten_fails`). Item 863 restates it over a
+  program's inventory, `Inventory.of own`, as part L3's statements are.
 
 ## Checking a piece
 
