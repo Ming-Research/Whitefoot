@@ -3716,3 +3716,41 @@ fn after_guard(v: &[u64], n: u64) -> result: u64 reads(v) contract {{
         function_table(&table, "after_guard").pairs
     );
 }
+
+/// [PAR-1] a call-rooted match whose two arms each return from `check`:
+/// after the match `n < 10` holds only through the join of the two arms'
+/// facts, both inside the earlier member, and the next member's requirement
+/// rests on it (#839).
+#[test]
+fn no_run_holds_a_member_resting_on_an_earlier_members_join() {
+    let source = format!(
+        "{READ_AT}
+{STUCK_UNLESS_BELOW_TEN}
+fn sort_n(n: u64) -> result: Result<u64, u64> pure {{
+  return Ok<u64, u64>(value: n);
+}}
+
+fn after_join(v: &[u64], n: u64) -> result: u64 reads(v) contract {{
+  requires v^.len == 10_u64;
+}} {{
+  match sort_n(n: n) {{
+    Ok(value: k) => {{
+      let a = check(n: n);
+    }}
+    Err(error: e) => {{
+      let b = check(n: n);
+    }}
+  }}
+  let x = read_at(v: v, n: n);
+  return x;
+}}
+"
+    );
+    let table = permission_of(source.as_bytes());
+    let held = runs_holding(&table, "after_join", &["read_at"]);
+    assert!(
+        held.is_empty(),
+        "{held:?}\n{:?}",
+        function_table(&table, "after_join").pairs
+    );
+}
