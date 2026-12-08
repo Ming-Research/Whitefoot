@@ -14,6 +14,9 @@
 //! - [`number`] holds the exact integers every step computes with, so no
 //!   problem stops on the size of a number.
 //! - [`join`] records each join's bounds [STATE-4].
+//! - [`shortcut`] is the decision on the part of a problem connected to its
+//!   goal, tried before the search of the whole problem; it changes which
+//!   work answers proved, never the outcome.
 //!
 //! A problem's two structural ceilings [DER-2] are the only bounds; nothing
 //! counts the derivation's work to select an outcome.
@@ -26,6 +29,7 @@ pub(crate) mod problem;
 #[cfg(test)]
 pub(crate) mod recording;
 pub(crate) mod search;
+pub(crate) mod shortcut;
 pub(crate) mod theory;
 
 #[cfg(test)]
@@ -42,6 +46,7 @@ use literal::{Lin, Literal};
 use number::Num;
 use problem::{AtomKey, Former, hold};
 use search::{Problem, Work};
+pub(crate) use shortcut::Shortcuts;
 use theory::{Theory, TheoryWork, Unit};
 
 /// What the derivation found of one obligation [DER-1].
@@ -66,15 +71,26 @@ pub(crate) struct Judgment {
     pub(crate) work: Work,
 }
 
-/// Derives `goal` at `point` [DER-1].
+/// Derives `goal` at `point` [DER-1], the shortcut tried first.
 pub(crate) fn judge(state: &mut State<'_>, point: Point, goal: &Relation<ValueId>) -> Result<Judgment, StateFailure> {
-    let (outcome, work) = decide(state, point, Some(goal))?;
+    judge_with(state, point, goal, Shortcuts::On)
+}
+
+/// Derives `goal` at `point` [DER-1], the shortcut tried first where
+/// `shortcuts` is on.
+pub(crate) fn judge_with(
+    state: &mut State<'_>,
+    point: Point,
+    goal: &Relation<ValueId>,
+    shortcuts: Shortcuts,
+) -> Result<Judgment, StateFailure> {
+    let (outcome, work) = decide(state, point, Some(goal), shortcuts)?;
     let residual = match (&outcome, goal) {
         (Outcome::Proved, _) => Vec::new(),
         (_, Relation::And(parts)) if parts.len() > 1 => {
             let mut left = Vec::new();
             for part in parts {
-                if decide(state, point, Some(part))?.0 != Outcome::Proved {
+                if decide(state, point, Some(part), shortcuts)?.0 != Outcome::Proved {
                     left.push(part.clone());
                 }
             }
@@ -105,16 +121,22 @@ pub(crate) fn contradictory_with(
 ) -> Result<(bool, Work), StateFailure> {
     match form(state, point, facts, None)? {
         Formed::Over(_) => Ok((false, Work::default())),
-        Formed::Problems { negation, .. } => Ok(negation.contradictory()),
+        Formed::Problems(problems) => Ok(problems.negation.contradictory()),
     }
 }
 
 /// An obligation's problems at a point, or the ceiling they are over.
 enum Formed {
     Over(Ceiling),
-    /// The problem with the goal's negation, and with the goal held where
-    /// there is a goal.
-    Problems { negation: Problem, affirmed: Option<Problem> },
+    Problems(Box<Problems>),
+}
+
+/// The problem with the goal's negation, and with the goal held where there
+/// is a goal; and the negation's alternatives.
+struct Problems {
+    negation: Problem,
+    affirmed: Option<Problem>,
+    negated: Vec<Vec<Literal>>,
 }
 
 /// The problems of `goal`, or of none, over these facts at `point`.
@@ -148,7 +170,7 @@ fn close(mut former: Former<'_, '_>, sides: Option<Sides>) -> Result<Formed, Sta
     former.open()?;
     let base = former.problem;
     let mut negation = base.clone();
-    hold(&mut negation, negated, true);
+    hold(&mut negation, negated.clone(), true);
     // The state holds no range clause, so step 1 has none to instantiate.
     if let Some(ceiling) = negation.ceiling(&[]) {
         return Ok(Formed::Over(ceiling));
@@ -158,53 +180,99 @@ fn close(mut former: Former<'_, '_>, sides: Option<Sides>) -> Result<Formed, Sta
         hold(&mut affirmed, held, true);
         affirmed
     });
-    Ok(Formed::Problems { negation, affirmed })
+    Ok(Formed::Problems(Box::new(Problems {
+        negation,
+        affirmed,
+        negated,
+    })))
 }
 
 /// The problem of `goal` at `point`, or of none, decided: proved where the
 /// problem with the goal's negation is contradictory, refuted where the one
 /// with the goal is.
-fn decide(state: &mut State<'_>, point: Point, goal: Option<&Relation<ValueId>>) -> Result<(Outcome, Work), StateFailure> {
+fn decide(
+    state: &mut State<'_>,
+    point: Point,
+    goal: Option<&Relation<ValueId>>,
+    shortcuts: Shortcuts,
+) -> Result<(Outcome, Work), StateFailure> {
     let facts = state.facts(point)?;
-    decide_with(state, point, &facts, goal)
+    decide_with(state, point, &facts, goal, shortcuts)
 }
 
-/// `decide` over the given facts of the state at `point`.
+/// `decide` over the given facts of the state at `point`. Within the
+/// ceilings, with a goal and the shortcut on, the part of the negation's
+/// problem connected to the goal is decided first, and proved where it is
+/// contradictory; a build with debug assertions then decides the whole
+/// problem too, and a whole problem that is not contradictory is an internal
+/// failure, never an outcome. Otherwise the whole problem is decided as with
+/// the shortcut off, so the two settings can differ only where the shortcut
+/// answers proved.
 fn decide_with(
     state: &mut State<'_>,
     point: Point,
     facts: &[Fact],
     goal: Option<&Relation<ValueId>>,
+    shortcuts: Shortcuts,
 ) -> Result<(Outcome, Work), StateFailure> {
-    Ok(decide_formed(form(state, point, facts, goal)?))
+    let formed = form(state, point, facts, goal)?;
+    decide_formed(formed, shortcuts == Shortcuts::On && goal.is_some(), || {
+        format!("{goal:?} at {point:?}")
+    })
 }
 
 /// A formed problem decided: proved where the problem with the goal's
-/// negation is contradictory, refuted where the one with the goal is.
-fn decide_formed(formed: Formed) -> (Outcome, Work) {
-    let (negation, affirmed) = match formed {
-        Formed::Over(ceiling) => return (Outcome::OverCeiling(ceiling), Work::default()),
-        Formed::Problems { negation, affirmed } => (negation, affirmed),
+/// negation is contradictory, refuted where the one with the goal is. Where
+/// `try_shortcut`, the shortcut is tried first, as `decide_with` says; `goal`
+/// names the goal in the internal failure a build with debug assertions
+/// reports.
+fn decide_formed(
+    formed: Formed,
+    try_shortcut: bool,
+    goal: impl Fn() -> String,
+) -> Result<(Outcome, Work), StateFailure> {
+    let Problems {
+        negation,
+        affirmed,
+        negated,
+    } = match formed {
+        Formed::Over(ceiling) => return Ok((Outcome::OverCeiling(ceiling), Work::default())),
+        Formed::Problems(problems) => *problems,
     };
-    let (proved, mut work) = negation.contradictory();
+    let mut work = Work::default();
+    if try_shortcut && let Some((proved, more)) = shortcut::decide(&negation, &negated) {
+        work = add(work, more);
+        if proved {
+            work.shortcut += 1;
+            if cfg!(debug_assertions) && !negation.contradictory().0 {
+                return Err(StateFailure(format!(
+                    "the shortcut proves {}, and the whole problem is not contradictory",
+                    goal()
+                )));
+            }
+            return Ok((Outcome::Proved, work));
+        }
+    }
+    let (proved, more) = negation.contradictory();
+    work = add(work, more);
     if proved {
-        return (Outcome::Proved, work);
+        return Ok((Outcome::Proved, work));
     }
     if let Some(affirmed) = affirmed {
         let (refuted, more) = affirmed.contradictory();
         work = add(work, more);
         if refuted {
-            return (Outcome::Refuted, work);
+            return Ok((Outcome::Refuted, work));
         }
     }
     let (undecided, more) = negation.undecided();
     work = add(work, more);
-    (
+    Ok((
         Outcome::Open {
             undecided: undecided.into_iter().map(IrBlockId).collect(),
         },
         work,
-    )
+    ))
 }
 
 /// Whether two paths that meet where `conditions` all hold are apart
@@ -263,7 +331,8 @@ pub(crate) fn meeting(
             .collect();
         failing.extend(former.condition(*copies, condition, false)?);
     }
-    Ok(decide_formed(close(former, Some((all, failing)))?))
+    let goal = || format!("the meeting of {conditions:?} at {point:?}");
+    decide_formed(close(former, Some((all, failing)))?, true, goal)
 }
 
 /// The work of two decisions together.
@@ -273,6 +342,7 @@ pub(crate) fn add(left: Work, right: Work) -> Work {
         probes_below: left.probes_below + right.probes_below,
         decided_by_probes: left.decided_by_probes + right.decided_by_probes,
         splits: left.splits + right.splits,
+        shortcut: left.shortcut + right.shortcut,
         theory: TheoryWork {
             calls: left.theory.calls + right.theory.calls,
             literals: left.theory.literals + right.theory.literals,
