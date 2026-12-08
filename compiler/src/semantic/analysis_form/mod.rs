@@ -85,8 +85,6 @@ pub(crate) fn check_form(
 
 /// The program tables a build reads, made once from a checked program for
 /// the rewrites that take each function's analysis phase to the run phase.
-/// Only tests read it until the driver runs the rewrites.
-#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) struct ProgramAnalysis<'a> {
     callees: Vec<EntailmentCallee>,
     constants: &'a [CheckedConstant],
@@ -94,7 +92,6 @@ pub(crate) struct ProgramAnalysis<'a> {
     elements: &'a [CheckedType],
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
 impl<'a> ProgramAnalysis<'a> {
     /// Each function's callee row from its own checked signature: its
     /// parameters' declarations, modes and types and its declared writes,

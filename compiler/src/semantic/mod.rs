@@ -46,9 +46,7 @@ pub(crate) use check::{
 pub(crate) use entry::{EntryRejection, EntryRequest};
 
 /// Each checked function's analysis phase, built again for the rewrites
-/// that take it to the run phase. Only tests read it until the driver runs
-/// the rewrites.
-#[cfg_attr(not(test), allow(unused_imports))]
+/// that take it to the run phase.
 pub(crate) use analysis_form::ProgramAnalysis;
 
 /// The permission table the overlap lowering reads. It is the same table the
