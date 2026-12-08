@@ -3,8 +3,8 @@
 # ledger, checks every conformance case, or takes more than 10 s on its own (the 25 s a light request
 # may take less the 15 s of its build), and the full check before a merge runs them whole. A line is
 # the test's full name, the part to name instead (- where it has no part), and what it walks or how
-# long it takes (on a hosted 4-core machine, 2026-12-07), apart by tabs. A name here must be a test
-# of the sources, which .github/test-fast-state.sh checks.
+# long it takes (on a hosted 4-core machine, 2026-12-07, where the line names no other machine),
+# apart by tabs. A name here must be a test of the sources, which .github/test-fast-state.sh checks.
 conformance::adapter::the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path	conformance/<id>	walks every conformance case
 conformance::adapter::ledger::the_ledger_reaches_its_target_under_the_draft_rules	ledger/<id>	walks every entry of the verdict ledger
 conformance::adapter::a_shared_proof_receipt_cache_reaches_every_declared_source_verdict	conformance/<id>	checks every conformance case twice
@@ -24,9 +24,8 @@ driver::tests::doc_edit_differential::every_doc_text_gets_the_verdict_a_fresh_bu
 driver::tests::doc_edit_differential::a_walk_of_doc_and_code_edits_agrees_with_fresh_builds_and_reuses_over_docs_alone	-	takes about 37 s on its own
 semantic::entailment::state::tests::generated_flows_close_incrementally_like_the_complete_closure	-	takes about 37 s on its own
 semantic::entailment::state::tests::seeded_closures_match_complete_closures_on_real_programs	-	takes about 35 s on its own
-semantic::tests::kernel_derive::probes::a_guarded_chain_s_work_grows_at_most_five_fold_when_it_doubles	-	takes about 25 s on its own
-semantic::tests::kernel_derive::probes::a_flag_chain_s_work_grows_at_most_five_fold_when_it_doubles	-	takes about 19 s on its own
-semantic::tests::kernel_derive::probes::a_symmetric_chain_s_work_grows_at_most_five_fold_when_it_doubles	-	takes about 15 s on its own
+semantic::tests::kernel_derive::probes::a_guarded_chain_with_a_goal_at_each_join_grows_at_most_five_fold_when_it_doubles	-	takes about 12 s on its own on the 14900K, 2026-12-07
+semantic::tests::kernel_derive::probes::a_chain_with_an_invariant_at_each_step_grows_at_most_five_fold_when_it_doubles	-	takes about 11 s on its own on the 14900K, 2026-12-07
 backend::tests::ranges::blocked_compute_matches_independent_oracles_at_runtime_dimensions	-	takes about 22 s on its own
 backend::tests::enumeration_records::a_record_that_contradicts_its_family_layout_ends_the_walk	-	takes about 20 s on its own
 backend::tests::enumeration_records::a_batch_of_only_self_and_parent_entries_asks_the_host_again	-	takes about 14 s on its own
