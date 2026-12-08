@@ -172,7 +172,7 @@ whose row is empty, writes nothing (`CallControlRealized`). -/
 
 /-- At a node that contributes nothing, destinations that are bindings of
 the activation are where the results go. -/
-theorem resultsTo_nil {places : SPath → List Place} {act : ActId} {dests : List Place}
+theorem resultsTo_nil {places : CodePath → List Place} {act : ActId} {dests : List Place}
     (h : ∀ d ∈ dests, ∃ x, d = Place.binding act x) : ResultsTo places act [] dests := by
   first
     | exact h
@@ -180,7 +180,7 @@ theorem resultsTo_nil {places : SPath → List Place} {act : ActId} {dests : Lis
     | simpa [ResultsTo] using h
 
 /-- A call with no argument passes none. -/
-theorem refArgs_nil {places : SPath → List Place} {site : CallSite} (ha : site.args = []) :
+theorem refArgs_nil {places : CodePath → List Place} {site : CallSite} (ha : site.args = []) :
     RefArgsRealized places site [] := by
   refine ⟨by rw [ha]; rfl, ?_⟩
   intro k paths h hk _
@@ -188,7 +188,7 @@ theorem refArgs_nil {places : SPath → List Place} {site : CallSite} (ha : site
   simp at hk
 
 /-- A host function with an empty row writes nothing. -/
-theorem hostWrites_nil {places : SPath → List Place} {g : Fn FTy Clause} {args : List CallArg}
+theorem hostWrites_nil {places : CodePath → List Place} {g : Fn FTy Clause} {args : List CallArg}
     (h : g.boundary.row = []) :
     ([] : List Place) = hostWritePlaces places ((substRow g.boundary args).map (·.access)) := by
   first
@@ -206,7 +206,7 @@ theorem rows_empty {prog : Prog FTy Clause} (hp : prog.all (fun g => g.boundary.
 
 /-- A host call of a host function with an empty row, at a call node that
 contributes nothing, its outcome to a binding. -/
-theorem dest_host {prog : Prog FTy Clause} {places : SPath → List Place} {act : ActId} {site : CallSite}
+theorem dest_host {prog : Prog FTy Clause} {places : CodePath → List Place} {act : ActId} {site : CallSite}
     {d : Nat} {fn : String} {args : List Owned} {w : Bool} {x : String} {next : Pt}
     (hrow : ∀ n g, prog.fn? n = some g → g.boundary.row = []) :
     CallControlRealized prog places act (.call site d) [] (.host fn args w (Place.binding act x) [] next) := by
@@ -216,7 +216,7 @@ theorem dest_host {prog : Prog FTy Clause} {places : SPath → List Place} {act 
 
 /-- A call with no argument, at a call node that contributes nothing, its
 result to a binding. -/
-theorem dest_call {prog : Prog FTy Clause} {places : SPath → List Place} {act : ActId} {site : CallSite}
+theorem dest_call {prog : Prog FTy Clause} {places : CodePath → List Place} {act : ActId} {site : CallSite}
     {d : Nat} {e : Pt} {x : String} {resume : Pt} (ha : site.args = []) :
     CallControlRealized prog places act (.call site d) [] (.call e [] [Place.binding act x] resume) := by
   show ResultsTo places act [] [Place.binding act x] ∧
@@ -227,11 +227,11 @@ theorem dest_call {prog : Prog FTy Clause} {places : SPath → List Place} {act 
 the body the program gives for `fn`. -/
 theorem dest_at {prog : Prog FTy Clause} {c : Rows} {pt : Pt} {fn : String} {i : Nat}
     {f₀ : Fn FTy Clause} {b₀ : BodyView FTy} (hf₀ : prog.fn? fn = some f₀) (hb₀ : f₀.body = some b₀)
-    (h : ∀ (act : ActId) (places : SPath → List Place),
+    (h : ∀ (act : ActId) (places : CodePath → List Place),
       RowEnds (CallControlRealized prog places act (b₀.node i) (b₀.contributes i)) (fun _ => True)
         (Code.rowAt c pt act)) :
     ∀ (act : ActId) (f : Fn FTy Clause) (b : BodyView FTy), prog.fn? fn = some f → f.body = some b →
-      ∀ places : SPath → List Place,
+      ∀ places : CodePath → List Place,
         RowEnds (CallControlRealized prog places act (b.node i) (b.contributes i)) (fun _ => True)
           (Code.rowAt c pt act) := by
   intro act f b hf hb places
@@ -246,7 +246,7 @@ layout lists does, whatever the places. -/
 theorem destinations_of (c : Rows) (env : Env) (prog : Prog FTy Clause) (r : Realization FTy Pt)
     (l : List (Pt × String × Nat)) (hsite : ∀ pt, r.site pt = siteIn l pt)
     (h : EachSite (fun pt fn i => ∀ (act : ActId) (f : Fn FTy Clause) (b : BodyView FTy),
-      prog.fn? fn = some f → f.body = some b → ∀ places : SPath → List Place,
+      prog.fn? fn = some f → f.body = some b → ∀ places : CodePath → List Place,
         RowEnds (CallControlRealized prog places act (b.node i) (b.contributes i)) (fun _ => True)
           (Code.rowAt c pt act)) l) :
     DestinationsRealized c env prog r := by

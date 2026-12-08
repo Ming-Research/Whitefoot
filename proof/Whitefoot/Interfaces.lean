@@ -87,7 +87,7 @@ them. The root is part L4's (`SRoot`): a reference parameter's target
 (`refParam`), storage the activation owns (`binding`), a named constant, or
 an object's state. At a call, a position step holds the caller's value the
 position takes. -/
-structure SPath where
+structure CodePath where
   root : SRoot
   steps : List RStep
   deriving DecidableEq, Repr
@@ -96,7 +96,7 @@ structure SPath where
 write, which a consumption, a move out and a free count as [EFF-1]. -/
 structure PathAccess where
   write : Bool
-  path : SPath
+  path : CodePath
   deriving DecidableEq, Repr
 
 /-- What chapter 9 reads at a program point of OWN-7's one judgment of
@@ -113,10 +113,10 @@ permission judgment asks; chapter 9 asks it of a call's compared pairs
 structure OverlapAt (T : Type) where
   tc : TypeCells T
   pr : Query T → Bool
-  resolve : SPath → Option (RPlace T)
+  resolve : CodePath → Option (RPlace T)
 
 /-- Whether OWN-7's judgment proves two paths disjoint at the point. -/
-def OverlapAt.disjoint {T : Type} [DecidableEq T] (o : OverlapAt T) (p q : SPath) : Bool :=
+def OverlapAt.disjoint {T : Type} [DecidableEq T] (o : OverlapAt T) (p q : CodePath) : Bool :=
   match o.resolve p, o.resolve q with
   | some p', some q' => judge o.tc o.pr p' q' == .disjoint
   | _, _ => false
@@ -127,7 +127,7 @@ resolution (`selPlaces`), several for a range, a page or a window part, and
 none for a path with no resolution. No other definition of part L6 gives a
 path's machine places. -/
 def OverlapAt.places {T : Type} [DecidableEq T] (o : OverlapAt T) (val : Valuation) (st : Store) (act : ActId)
-    (a : SPath) : List Place :=
+    (a : CodePath) : List Place :=
   ((o.resolve a).map (selPlaces o.tc val st act)).getD []
 
 /-- What chapter 9 reads of the types, which part L3 defines: the values of a
@@ -152,8 +152,8 @@ or a by-value argument, with the place a move consumes or a copy reads (none
 for a temporary), the places its offset atoms read, and the caller's value it
 supplies, which an index name of the callee's row takes [EFF-5]. -/
 inductive CallArg where
-  | ref (paths : List SPath)
-  | byValue (move : Bool) (place : Option SPath) (offsets : List SPath) (value : String)
+  | ref (paths : List CodePath)
+  | byValue (move : Bool) (place : Option CodePath) (offsets : List CodePath) (value : String)
   deriving DecidableEq, Repr
 
 /-- A call site: the callee its name resolves to, directly, through a named

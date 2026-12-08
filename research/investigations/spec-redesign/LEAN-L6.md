@@ -38,7 +38,7 @@ and states the rest in `Interfaces.lean`:
 | `BodyView`, `NodeView` | L2 (GRAM-13), L3, L4 | a body's structural graph by the Control cells, its nodes in DIAG-4's order, each node's kind and the facts the owning parts give of it, and each node's contribution by the Declared effect cells; chapter 9's view of a resolved body, beside chapter 7's (L4's `Body`, `Node`), both of which #762 reads from one body off L2's derivation tree |
 | `TypeSys` | L3 | a type's values, an integer type's range, an enum's variants, the success-or-failure enum's two types |
 | `OverlapAt` | L4 (OWN-7), L3, L8, L9 | what OWN-7's one judgment, L4's `judge`, reads at a point: the type cells (L3's `TypeCells`), the state's answers there, and the resolved place (L4's `RPlace`) each compared path names |
-| `RStep`, `SPath`, `CallArg` | L3, L4 (REF-1) | a place as the written path reads it, with L4's roots (`SRoot`) and window parts (`WinPart`), and a resolved call argument |
+| `RStep`, `CodePath`, `CallArg` | L3, L4 (REF-1) | a place as the written path reads it, with L4's roots (`SRoot`) and window parts (`WinPart`), and a resolved call argument |
 | `ContractReads` (`RelLink.lean`) | L7 (work 495) | the places a contract clause reads through reference parameters, with what EFF-5 reads of each position; part L7's clauses are its instance `RelClause` |
 
 No L6 file outside `Interfaces.lean` judges whether two places overlap:
@@ -216,6 +216,9 @@ access gives no step taken there a new object or a shared effect.
   `NoReferenceInValues` read as one result or none; a self-tail transfer's
   releases carry the walk L4 gave every release, the new activation records
   its reference bindings and the replaced one its bindings leaving scope.
+- **L8.** L8 merged first, and its `SPath` is a symbolic path of the state,
+  a list of steps from a root of the state. L6's path, a place as a
+  function's code names it with L4's root, is `CodePath`.
 
 ## The machine's changes
 

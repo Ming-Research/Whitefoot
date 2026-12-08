@@ -51,7 +51,7 @@ def Realization.selAt [DecidableEq T] (r : Realization T P) (m : Machine P) (fr 
 step, so a path whose positions or referent change between two steps of one
 activation names each step's places. -/
 def Realization.placesAt [DecidableEq T] (r : Realization T P) (m : Machine P) (fr : Frame P) (fn : String)
-    (i : Nat) (a : SPath) : List Place :=
+    (i : Nat) (a : CodePath) : List Place :=
   (r.states fn i).places (r.val m fr) m.store fr.act a
 
 /-- The reasons a step is not defined that chapter 9's judgments exclude,
@@ -257,7 +257,7 @@ of its resolved target, the destinations are one place of each target, in
 order, so a result a callee returns into an update's target is written where
 the target's path names, which may be under a reference parameter of the
 caller. -/
-def ResultsTo (places : SPath → List Place) (act : ActId) (contrib : List PathAccess)
+def ResultsTo (places : CodePath → List Place) (act : ActId) (contrib : List PathAccess)
     (dests : List Place) : Prop :=
   let targets := contrib.filter (·.write)
   if targets = [] then ∀ d ∈ dests, ∃ x, d = Place.binding act x
@@ -267,9 +267,9 @@ def ResultsTo (places : SPath → List Place) (act : ActId) (contrib : List Path
 value for each argument, and each reference argument's value selects the
 places its path names at the call (`places`), so the callee's reference
 parameter selects what the caller's argument selected. -/
-def RefArgsRealized (places : SPath → List Place) (site : CallSite) (args : List Held) : Prop :=
+def RefArgsRealized (places : CodePath → List Place) (site : CallSite) (args : List Held) : Prop :=
   args.length = site.args.length ∧
-  ∀ (k : Nat) (paths : List SPath) (h : Held), site.args[k]? = some (.ref paths) → args[k]? = some h →
+  ∀ (k : Nat) (paths : List CodePath) (h : Held), site.args[k]? = some (.ref paths) → args[k]? = some h →
     ∃ x ∈ paths, h.targets = some (places x)
 
 /-- What the control a node's row ends with gives through the node's paths,
@@ -278,7 +278,7 @@ call's or a start's destinations and reference arguments, and a host call's
 destination and the places the host may write, those of its substituted
 row's write entries (`hostWritePlaces`) [HOST-3]; at a self-tail transfer,
 its reference arguments. -/
-def CallControlRealized (prog : Prog T K) (places : SPath → List Place) (act : ActId) (node : NodeView T)
+def CallControlRealized (prog : Prog T K) (places : CodePath → List Place) (act : ActId) (node : NodeView T)
     (contrib : List PathAccess) (ctl : Control P) : Prop :=
   match node, ctl with
   | .call site _, .call _ args dests _ =>
@@ -371,7 +371,7 @@ theorem destinationsRealized_of [DecidableEq T] [Code C P] {c : C} {env : Env} {
     {r : Realization T P}
     (h : ∀ (pt : P) (act : ActId) (fn : String) (i : Nat) (f : Fn T K) (b : BodyView T),
       r.site pt = some (fn, i) → prog.fn? fn = some f → f.body = some b →
-      ∀ places : SPath → List Place,
+      ∀ places : CodePath → List Place,
         RowEnds (CallControlRealized prog places act (b.node i) (b.contributes i)) (fun _ => True)
           (Code.rowAt c pt act)) :
     DestinationsRealized c env prog r := by
@@ -529,7 +529,7 @@ together with part L6's `RowApartSound`. The two views of one body
 model reads a body off part L2's derivation tree (#762), with the map between
 their nodes, and this follows from `OverlapSound` then. -/
 def ResolvedOverlapSound [DecidableEq T] [Code C P] (c : C) (env : Env) (r : Realization T P) : Prop :=
-  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (a b : SPath),
+  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (a b : CodePath),
     RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → (r.states fn i).disjoint a b = true →
     ∀ p ∈ r.placesAt m fr fn i a, ∀ q ∈ r.placesAt m fr fn i b, p.overlaps q = false
 

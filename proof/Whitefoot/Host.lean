@@ -80,7 +80,7 @@ path's machine places at the calling step (`places`, part L4's through
 only through its arguments, within its row [EFF-5], and the machine's host
 step writes only the places its `Control.host` names (`produce`), which a
 realization takes from here at each step (`DestinationsRealized`). -/
-def hostWritePlaces (places : SPath → List Place) (effects : List PathAccess) : List Place :=
+def hostWritePlaces (places : CodePath → List Place) (effects : List PathAccess) : List Place :=
   (effects.filter (·.write)).flatMap fun a => places a.path
 
 end Kernel

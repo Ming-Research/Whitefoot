@@ -171,15 +171,15 @@ def selfFootprint [ContractReads K] (self : Boundary T K) : List CallEffect :=
 /-- The paths at `self`'s reference parameters that a caller of `self`
 compares across two arguments, each with whether it is a write: the entries
 of `self`'s row, and the reads of its own contract (`selfFootprint`). -/
-def comparedCovers [ContractReads K] (self : Boundary T K) : List (Bool × SPath) :=
-  self.row.map (fun e => (e.cat == .writes, ({ root := .refParam e.root, steps := e.steps } : SPath))) ++
+def comparedCovers [ContractReads K] (self : Boundary T K) : List (Bool × CodePath) :=
+  self.row.map (fun e => (e.cat == .writes, ({ root := .refParam e.root, steps := e.steps } : CodePath))) ++
     (selfFootprint self).map fun f => (false, f.access.path)
 
 /-- Whether a path `c` of a function's code covers a resolved place at the
 point: its resolution is at most as long, and OWN-7's judgment, with the
 state's own answers, finds it one place with the place's prefix of its
 length, the form of part L4's `RowCovers`. -/
-def OverlapAt.covers [DecidableEq T] (o : OverlapAt T) (c : SPath) (p : RPlace T) : Bool :=
+def OverlapAt.covers [DecidableEq T] (o : OverlapAt T) (c : CodePath) (p : RPlace T) : Bool :=
   match o.resolve c with
   | some w => decide (w.steps.length ≤ p.steps.length) && judge o.tc o.pr w (p.take w.steps.length) == .same
   | none => false
@@ -261,7 +261,7 @@ call, names the failed condition and the offending argument or owner. -/
 def fn10Check (self : Boundary T K) (site : CallSite) (facts : TailFacts) : Option Fn10Fail :=
   if !(facts.soleReturn && facts.directSelf) then some .notSoleSelfReturn
   else
-    let rooted := fun (p : SPath) =>
+    let rooted := fun (p : CodePath) =>
       (match p.root with
        | .refParam r => self.refParams.contains r
        | _ => false)

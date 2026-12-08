@@ -130,7 +130,7 @@ theorem dest_site {c : Rows} {env : Env} {prog : Prog FTy Clause} {r : Realizati
 whatever the places. -/
 theorem dest_rows {c : Rows} {env : Env} {prog : Prog FTy Clause} {r : Realization FTy Pt} {pt : Pt}
     {fn : String} {i : Nat} {b₀ : BodyView FTy}
-    (h : ∀ (act : ActId) (places : SPath → List Place),
+    (h : ∀ (act : ActId) (places : CodePath → List Place),
       RowEnds (CallControlRealized prog places act (b₀.node i) (b₀.contributes i)) (fun _ => True)
         (Code.rowAt c pt act)) :
     ∀ (m : Machine Pt) (s : StrandId) (st : Strand Pt) (fr : Frame Pt) (store : Store)
@@ -140,7 +140,7 @@ theorem dest_rows {c : Rows} {env : Env} {prog : Prog FTy Clause} {r : Realizati
   fun _ _ _ fr _ _ _ _ hx => RowEnds.exec (h fr.act _) hx
 
 /-- A host call whose row has one write entry writes that entry's places. -/
-theorem hostWritePlaces_one (places : SPath → List Place) (p : SPath) :
+theorem hostWritePlaces_one (places : CodePath → List Place) (p : CodePath) :
     hostWritePlaces places [⟨true, p⟩] = places p := by
   first
     | simp [hostWritePlaces]
@@ -417,7 +417,7 @@ theorem places_field (val : Valuation) (st : Store) (act : ActId) (q : Place)
 
 /-- `ResultsTo` at a node that contributes one target: the one destination is
 a place of it. -/
-theorem resultsTo_one {places : SPath → List Place} {act : ActId} {t : SPath} {d : Place}
+theorem resultsTo_one {places : CodePath → List Place} {act : ActId} {t : CodePath} {d : Place}
     (h : d ∈ places t) : ResultsTo places act [⟨true, t⟩] [d] := by
   show [d].length = [(⟨true, t⟩ : PathAccess)].length ∧
     ∀ x ∈ [d].zip [(⟨true, t⟩ : PathAccess)], x.1 ∈ places x.2.path

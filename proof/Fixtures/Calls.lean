@@ -122,7 +122,7 @@ def bnd (params : List (Param FTy)) (row : EffRow) (waits : Bool := false)
   ⟨params, results, row, waits, reqs, [], false⟩
 
 /-- A place of the caller's own storage. -/
-def loc (n : String) (steps : List RStep := []) : SPath := { root := .binding n, steps }
+def loc (n : String) (steps : List RStep := []) : CodePath := { root := .binding n, steps }
 
 /-- A body of one node that contributes `accs`. -/
 def oneNode (accs : List PathAccess) : BodyView FTy :=
@@ -388,7 +388,7 @@ def goodTail : TailFacts :=
   { soleReturn := true, directSelf := true, liveOwned := [("n", true)], liveRefs := [],
     nonemptyRelease := [] }
 
-def selfCall (r : SPath) : CallSite := { callee := "walk", args := [.ref [r], .byValue false none [] "m"] }
+def selfCall (r : CodePath) : CallSite := { callee := "walk", args := [.ref [r], .byValue false none [] "m"] }
 
 -- FN-10: fn10-pos-self-transfer.
 #guard fn10Check walker (selfCall ⟨.refParam "r", []⟩) goodTail == none
