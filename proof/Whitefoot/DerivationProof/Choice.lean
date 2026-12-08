@@ -679,6 +679,9 @@ structure RootGood (Q : Lit → Prop) (R : Branch) : Prop where
   choices : ∀ ch0 ∈ R.choices, ∀ cs ∈ ch0.cases, ∀ l ∈ cs, Q l
   pending : ∀ i ∈ R.pending, Q i.concl
 
+theorem rootGood_true (R : Branch) : RootGood (fun _ => True) R :=
+  ⟨fun _ _ _ _ _ _ => trivial, fun _ _ => trivial⟩
+
 theorem tracks_root (c : Ctx) {Q : Lit → Prop} {R : Branch} (hQ : ∀ l ∈ R.lits, Q l) :
     TB c Q R R :=
   ⟨hQ, fun _ h => h, fun ch h => ⟨ch, h, left_refl c _ ch⟩,
@@ -1878,8 +1881,7 @@ theorem reflect_probeEach (H : Prem) {c c' : Ctx} (hA : Alike c c') {Q : Lit →
         rcases hlits l hl with h3 | h3
         · exact hbase l h3
         · exact Or.inl h3
-      have hstep := probeOne_tracks (Q := fun _ => True) H ⟨fun _ _ _ _ _ => trivial, fun _ _ => trivial⟩
-        hnear h'
+      have hstep := probeOne_tracks H (rootGood_true R) hnear h'
       have hlits' := reflect_probeOne H hA hL hnear hacc h'
       refine reflect_probeEach H hA hL near hbase n _ rest (by omega) ?_ ?_ hstep
       · intro a ha
@@ -1915,7 +1917,6 @@ theorem reflect_assertFold (H : Prem) {c c' : Ctx} (hA : Alike c c') {Q : Lit �
       · exact hbase l h3
       · exact Or.inl h3
     have hiR : i ∈ R.pending := h.pending i (List.mem_append_right _ List.mem_cons_self)
-    have htr := assertFold_tracks (Q := fun _ => True) H ⟨fun _ _ _ _ _ => trivial, fun _ _ => trivial⟩
     rcases assertStep_cases c' acc i with ⟨hent, he⟩ | ⟨_, he⟩
     · rw [he]
       have hconcl : i.concl ∈ L.lits := by
@@ -1969,7 +1970,7 @@ theorem reflect_settle_lt (H : Prem) {c c' : Ctx} (hA : Alike c c') {Q : Lit →
       TB c' (fun _ => True) R b → ∀ l ∈ (c'.settle b).lits, l ∈ b.lits ∨ l ∈ L.lits
   | 0, _, hn, _, _ => absurd hn (Nat.not_lt_zero _)
   | n + 1, b, hn, hb, h => by
-    have hR0 : RootGood (fun _ => True) R := ⟨fun _ _ _ _ _ => trivial, fun _ _ => trivial⟩
+    have hR0 := rootGood_true R
     have hp := reflect_probePass H hA hL hb h
     have hpb : ∀ l ∈ (c'.probePass b).lits, l ∈ L.lits ∨ Fixed c L solL l := by
       intro l hl
@@ -2024,7 +2025,7 @@ theorem reflect_settle (H : Prem) {c c' : Ctx} (hA : Alike c c') {Q : Lit → Pr
     (hb : ∀ l ∈ b.lits, l ∈ L.lits ∨ Fixed c L solL l) (h : TB c' (fun _ => True) R b) :
     (∀ l ∈ (c'.settle b).lits, l ∈ b.lits ∨ l ∈ L.lits) ∧ TB c' (fun _ => True) R (c'.settle b) ∧
       c'.closed (c'.settle b) = false := by
-  have hR0 : RootGood (fun _ => True) R := ⟨fun _ _ _ _ _ => trivial, fun _ _ => trivial⟩
+  have hR0 := rootGood_true R
   have hl := reflect_settle_lt H hA hL (b.measure + 1) b (by omega) hb h
   have ht := settle_tracks H hR0 h
   have hB : ∀ l ∈ (c'.settle b).lits, l ∈ L.lits ∨ Fixed c L solL l := by
