@@ -353,6 +353,15 @@ certificate; from nothing, three hosted CPU models already took 115 to 128 s
 (`research/investigations/test-economy/proof-build-cache.md`). The raise is
 the owner's, brought with the certificate piece's own times.
 
+A change to the shared files below the statements rebuilds most of the
+library with the cache restored. Item 504's, which edits `Literals.lean`,
+`Analysis.lean` and `Delivery.lean`, rebuilt 254 modules and object files
+and took 49.9, 50.5 and 53.6 s of the 75 s of its class on three Xeon
+6975P-C runners of the fast check (runs 48023713675, 48023725017 and
+48023719622, 2026-12-08, the branch at b6298f01c); none ran on the classes
+whose budget is 35 s or 45 s. Main from nothing took 123.3 s on an EPYC 9V74
+(run 48021003167, main at ef43320e4), over its 115 s.
+
 ### Statements and definitions the probes found wrong
 
 Each is a statement or a definition of the model, not a rule of the draft,
