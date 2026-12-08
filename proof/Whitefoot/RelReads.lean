@@ -247,7 +247,7 @@ theorem rel_stepPayload_flagFree (σ : RelSetting) (v fl : String) :
             | some c' =>
               by_cases h7 : tag = n
               · simp [stepPayload, h1, h2, h3, h4, h5, h6, h7, relFlag]
-              · simp [stepPayload, h1, h2, h3, h4, h5, h6, h7]
+              · simp [stepPayload, h1, h2, h3, h4, h5, h7]
 
 /-- Where a step that keeps the entry flag gives a read, it gives the same
 read with any other flag. -/

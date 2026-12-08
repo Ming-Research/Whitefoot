@@ -127,7 +127,7 @@ theorem rel_reads_agree_term {σ : RelSetting} (f g : RelFrame σ) :
     exact ⟨hx.2, fun _ => hx.1, fun hf => by cases hf⟩
   | .name x, true, h => by
     have hx := h (.entry (.name x)) (by simp [Term.normAt, Term.formedReads])
-    exact ⟨rel_readAt_name_inj f g x hx.2, fun hf => by cases hf, fun _ => hx.1⟩
+    exact ⟨rel_readAt_name_inj f g x hx.2, (fun hf => by cases hf), fun _ => hx.1⟩
   | .entry t, a, h => by
     have ih := rel_reads_agree_term f g t true h
     refine ⟨?_, fun _ => ih.2.2 rfl, fun _ => ?_⟩
@@ -378,7 +378,7 @@ theorem rel_stepPayload_part {σ : RelSetting} {v fl : String} :
               · simp [stepPayload, h1, h2, h3, h4, h5, h6, h7] at h
                 subst h
                 exact ⟨i, h6⟩
-              · simp [stepPayload, h1, h2, h3, h4, h5, h6, h7] at h
+              · simp [stepPayload, h1, h2, h3, h4, h5, h7] at h
 
 theorem rel_stepDeref_ok {σ : RelSetting} {f : RelFrame σ} {a : Bool} {r r' : ReadSoFar σ}
     (h : stepDeref σ f a r = some r') : RelCursorOK f r'.1 := by
@@ -417,7 +417,7 @@ theorem rel_readAt_store {σ : RelSetting} (f : RelFrame σ) :
     rw [rel_readAt_entry] at h
     obtain ⟨⟨c, ty, e⟩, h0, h1⟩ := rel_map_some h
     subst h1
-    exact rel_readAt_store f t true _ h0
+    exact rel_readAt_store f t true (c, ty, e) h0
   | .field t fl, a, r, h => by
     rw [rel_readAt_field] at h
     obtain ⟨r0, h0, h1⟩ := rel_bind_some h
