@@ -18,6 +18,7 @@ use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::kernel::relation::{
     DomainSide, Exact, Read, Root, Step as ReadStep, Sum, Version, Written, compare as relate,
 };
+use crate::semantic::kernel::state::accesses::{Access, AccessKind, Accessed};
 use crate::semantic::kernel::state::compare::{Meet, Overlap, compare};
 use crate::semantic::kernel::state::facts::{Fact, Selected};
 use crate::semantic::kernel::state::recording::{KeptForm, Recording, exercise};
@@ -366,6 +367,45 @@ fn a_call_keeps_the_paths_its_row_does_not_write() {
     });
 }
 
+/// [EFF-5, PAR-1] a call's accesses are its callee's declared row with the
+/// actual paths substituted: the read entries as well as the write entries,
+/// each at the place its reference argument names.
+#[test]
+fn a_call_reads_and_writes_the_substituted_paths_of_its_row() {
+    let items = "fn carry(from: &Outer, to: &Outer) -> result: unit reads(from.b), writes(to.a) {\n  let b = from^.b;\n  set to^.a = Inner(x: b);\n  return unit;\n}\n\nfn calls(start: u64) -> result: u64 pure {\n  let first = Inner(x: 1_u64);\n  let second = Inner(x: 2_u64);\n  let s = Outer(a: first, b: start);\n  let t = Outer(a: second, b: start);\n  carry(from: &s, to: &t);\n  return start;\n}\n";
+    with_state_of(items, "calls", |kept, state| {
+        let s = root(&kept.form, storage(let_binding(&kept.function, 2)));
+        let t = root(&kept.form, storage(let_binding(&kept.function, 3)));
+        let (point, _) = instructions(&kept.form)
+            .into_iter()
+            .find(|(_, instruction)| matches!(instruction, IrAnalysisInstruction::Call { .. }))
+            .expect("the call of carry");
+        let accesses = state.accesses(point).expect("the call's accesses");
+        assert_eq!(
+            accesses,
+            vec![
+                Access {
+                    kind: AccessKind::Read,
+                    place: Accessed::Path {
+                        root: s,
+                        path: vec![Step::Field(1)],
+                    },
+                    argument: Some(0),
+                },
+                Access {
+                    kind: AccessKind::Write,
+                    place: Accessed::Path {
+                        root: t,
+                        path: vec![Step::Field(0)],
+                    },
+                    argument: Some(1),
+                },
+            ],
+            "carry(from: &s, to: &t) reads s.b and writes t.a"
+        );
+    });
+}
+
 /// [STATE-1] two reference parameters are two roots: a write through one
 /// leaves what the other reads.
 #[test]
@@ -550,10 +590,17 @@ fn the_state_is_deterministic_and_symbolic_instances_build() {
 
 /// [STATE-1] a read at another subscript than a write's is the written
 /// value where the subscripts are equal and the old value elsewhere; the
-/// table proves nothing of the two.
+/// table proves nothing of the two, but two different integer constants are
+/// never equal, so a read at one keeps its old value across a write at the
+/// other.
 #[test]
 fn a_write_at_one_subscript_reads_another_as_a_condition_on_their_equality() {
-    let items = "fn subscripts(i: u64, j: u64, x: u64) -> result: u64 pure contract {\n  requires i < 4_u64;\n  requires j < 4_u64;\n} {\n  let a = array_filled::<u64, 4>(value: 0_u64);\n  let before = a[j];\n  set a[i] = x;\n  let after = a[j];\n  return after;\n}\n";
+    let items = "fn subscripts(i: u64, j: u64, x: u64) -> result: u64 pure contract {\n  requires i < 4_u64;\n  requires j < 4_u64;\n} {\n  let a = array_filled::<u64, 4>(value: 0_u64);\n  let before = a[j];\n  set a[i] = x;\n  let after = a[j];\n  return after;\n}\n\nfn constants(x: u64) -> result: u64 pure {\n  let a = array_filled::<u64, 4>(value: 0_u64);\n  let before = a[0_u64];\n  set a[1_u64] = x;\n  let after = a[0_u64];\n  return after;\n}\n";
+    with_state_of(items, "constants", |kept, state| {
+        let before = bound(kept, state, 1);
+        let after = bound(kept, state, 3);
+        assert_eq!(after, before, "a[0] after a[1] is written: {:?}", state.node(after));
+    });
     with_state_of(items, "subscripts", |kept, state| {
         let before = bound(kept, state, 1);
         let after = bound(kept, state, 3);
@@ -782,6 +829,7 @@ fn active_step(step: Step) -> PlaceStep {
         Step::Part { part, .. } => PlaceStep::Part(part),
         Step::Measure(measure) => PlaceStep::Measure(measure),
         Step::All => panic!("the active judgment has no `all` step"),
+        Step::Tag => panic!("the active judgment has no tag step"),
     }
 }
 
@@ -1049,6 +1097,67 @@ fn an_arms_fact_holds_after_the_join_once_guarded_by_the_arms_that_lack_it() {
                 .all(|fact| matches!(fact, Fact::Guarded { excluded, .. } if excluded.len() == 2)),
             "{facts:?}"
         );
+    });
+}
+
+/// [STATE-2] a fact a source adds after the state formed the facts past its
+/// block reaches every later block: one added in an arm, or on an arm's
+/// edge, enters the join guarded by the other arm. One added in the join
+/// leaves the join's own entry as it was formed.
+#[test]
+fn a_fact_added_after_the_facts_were_formed_reaches_the_later_blocks() {
+    let items = "fn split(c: Bool, a: u64) -> result: u64 pure {\n  let s = 0_u64;\n  if c {\n    set s = 1_u64;\n  }\n  return s + a;\n}\n";
+    with_state_of(items, "split", |kept, state| {
+        let a = parameter_value(kept, state, "a");
+        let join = (0..kept.form.blocks.len())
+            .map(|block| IrBlockId(u32::try_from(block).expect("a block id")))
+            .find(|block| state.arm_sources(*block).len() == 2)
+            .expect("the if's join");
+        let entry = Point { block: join, index: 0 };
+        state.facts(entry).expect("facts");
+        let (in_arm, on_edge) = (
+            Fact::Selection {
+                value: a,
+                selected: Selected::Integer(3),
+            },
+            Fact::Selection {
+                value: a,
+                selected: Selected::Integer(4),
+            },
+        );
+        // The arm through the `if`'s body, whose block the other arm does
+        // not pass through.
+        let fork = state.fork(join);
+        let sources = state.arm_sources(join);
+        let body = sources
+            .iter()
+            .position(|source| Some(*source) != fork)
+            .expect("an arm through the body");
+        let other = 1 - body;
+        state.add(state.end(sources[body]), in_arm.clone());
+        let edge = state.arm_edges(join)[other];
+        state.add_on_edge(edge, on_edge.clone()).expect("an edge of the join");
+        let facts = state.facts(entry).expect("facts");
+        for (fact, lacking) in [(&in_arm, other), (&on_edge, body)] {
+            assert!(
+                facts.iter().any(|held| matches!(
+                    held,
+                    Fact::Guarded { join: at, excluded, fact: guarded } if *at == join && *excluded == [lacking] && **guarded == *fact
+                )),
+                "{fact:?} enters guarded by arm {lacking}: {facts:?}"
+            );
+        }
+        let builds = state.entry_builds();
+        let later = Point { block: join, index: 1 };
+        state.add(
+            later,
+            Fact::Selection {
+                value: a,
+                selected: Selected::Integer(5),
+            },
+        );
+        assert_eq!(state.facts(entry).expect("facts"), facts);
+        assert_eq!(state.entry_builds(), builds, "the join's entry is not formed again");
     });
 }
 

@@ -24,6 +24,10 @@ Every repair is pinned by its rejected source and a source for each alternative 
 - rejected: an agent proposed pinning only the repair sentence; the owner rejected it, because the EFF-2 add-and-remove repair stayed pinned while applying it produced a row every call rejects [EFF-5].
 - rejected: an agent proposed running each repaired program for an exit status; the owner rejected it, because the contradiction check catches the dead code a guard around a refuted goal compiles to without running the program.
 
+### decision separation-repairs-only-for-refuted-pairs
+The new checker's rejection of a separation certificate carries a repair, to change one of the two accesses, only where the derivation refutes the pair; an unproved pair carries its payload alone.
+- rejected: an agent proposed giving an unproved pair the requirement, invariant and certificate-step routes now and pinning them later; the owner rejected it, because until the new checker reads those sources no applied source can show the routes work.
+
 ### decision every-rejection-kind-has-a-repair-pair
 The compiler lists each rejection kind it can print, and a gate test fails for a listed kind no pair reaches, an unlisted kind a pair reaches, or a printed repair line no pair pins.
 - replaced: A note in the pairs' header asking each new repair to add a pair was on main; the owner changed it, because nothing failed when a kind came with no pair or a pair pinned other fields and left the repair line unchecked.

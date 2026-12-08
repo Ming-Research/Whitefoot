@@ -38,7 +38,9 @@
 # test: the library's tests, the CLI's or the corpus harness, each chosen by
 # the module its tests' names begin with, and the corpus harness for named
 # cases (`fast-state.sh select`). It builds them with the `gate` profile's
-# optimisation and checks, and runs in each exactly the tests that have one of
+# optimisation and checks and the settings of .github/fast-cargo.toml, which
+# `fast-state.sh cargo-args` gives to every cargo command of the job, and runs
+# in each exactly the tests that have one of
 # the names (`--exact`), ignored ones too, since a test named is a test asked
 # for.
 # Every binary runs to its end (`--no-fail-fast`). A name that no test has
@@ -93,9 +95,9 @@
 # for a day is removed (.github/fast-state.sh). The job builds and runs the
 # tests in a box (bubblewrap) in which every work's directory, and main's, is
 # seen at one path, with rustc's incremental cache on (GitHub sets CI=true,
-# which turns it off unless CARGO_INCREMENTAL=1 is set) and without the crate's
-# own ThinLTO; the gate and the other checks build the `gate` profile as
-# before. A machine where bubblewrap cannot make the box fails the job and says
+# which turns it off unless CARGO_INCREMENTAL=1 is set) and with the settings
+# of .github/fast-cargo.toml, which leave out the crate's own ThinLTO; the gate
+# and the other checks build the `gate` profile as before. A machine where bubblewrap cannot make the box fails the job and says
 # why. A build takes at most CARGO_BUILD_JOBS jobs where the runner's service
 # sets it. The jobs `static` and `runtime` keep the runner's own checkout and
 # its `compiler/target` and `compiler/.scratch` (the runtime's test programs)
@@ -112,8 +114,8 @@
 # its checkout, with no box: the box exists to show every work's build at one
 # path, and on a GitHub machine there is one build and no other work. It turns
 # rustc's incremental cache off, as the gate does on a fresh checkout
-# (CARGO_INCREMENTAL=0), and builds without the crate's own ThinLTO, as the
-# 14900K builds the tests. The work's number is not read there.
+# (CARGO_INCREMENTAL=0), and builds with the same settings file as the 14900K
+# builds the tests. The work's number is not read there.
 #
 # Every job on the 14900K, and the job `tests` on a GitHub machine, runs
 # .github/fast-state.sh as this workflow's own commit holds it (main's), not as
@@ -262,19 +264,20 @@ jobs:
           (cd compiler && rustc --version && cargo --version)
           echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
           echo "CARGO_INCREMENTAL=0" >> "$GITHUB_ENV"
-          echo "CARGO_PROFILE_GATE_LTO=off" >> "$GITHUB_ENV"
           sudo sysctl -w kernel.core_pattern=core
           nproc
           grep -m 1 'model name' /proc/cpuinfo
 
       # This workflow's own copy of .github/fast-state.sh, main's (FAST_SCRIPT),
-      # of .github/junit.py (FAST_JUNIT), which reads the results, and of the
-      # list of whole walks the names are held to (FAST_WHOLE_WALKS): a commit
-      # older than a change to any of them is run, read and held as main has them.
+      # with the cargo settings file it reads beside it, of .github/junit.py
+      # (FAST_JUNIT), which reads the results, and of the list of whole walks
+      # the names are held to (FAST_WHOLE_WALKS): a commit older than a change
+      # to any of them is run, read and held as main has them.
       - name: Take the workflow's own script
         run: |
           git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags origin "$GITHUB_SHA"
           git show "$GITHUB_SHA:.github/fast-state.sh" > "$RUNNER_TEMP/fast-state.sh"
+          git show "$GITHUB_SHA:.github/fast-cargo.toml" > "$RUNNER_TEMP/fast-cargo.toml"
           git show "$GITHUB_SHA:.github/junit.py" > "$RUNNER_TEMP/junit.py"
           git show "$GITHUB_SHA:.github/fast-whole-walks.txt" > "$RUNNER_TEMP/fast-whole-walks.txt"
           echo "FAST_SCRIPT=$RUNNER_TEMP/fast-state.sh" >> "$GITHUB_ENV"
@@ -380,7 +383,9 @@ jobs:
           # With no program to build, fast-state.sh says so on either machine.
           build=(bash "$FAST_SCRIPT" build "${selection[@]}")
           if [ "$MACHINE" = github ] && [ ${#selection[@]} -gt 0 ]; then
-            build=(cargo test --manifest-path compiler/Cargo.toml --profile gate "${selection[@]}" --no-run --locked --offline)
+            mapfile -t cargo_args < <(bash "$FAST_SCRIPT" cargo-args)
+            [ ${#cargo_args[@]} -gt 0 ] || exit 1
+            build=(cargo test --manifest-path compiler/Cargo.toml "${cargo_args[@]}" "${selection[@]}" --no-run --locked --offline)
           fi
           perl .github/run-check.pl fast/test-build "${build[@]}" \
             2>&1 | tee "$RUNNER_TEMP/tests.log"
@@ -424,9 +429,11 @@ jobs:
           # Each test's seconds, with RUSTC_BOOTSTRAP for the test binary alone.
           runner=(--config "target.'cfg(unix)'.runner=['env','RUSTC_BOOTSTRAP=1']")
           times=(-Z unstable-options --report-time)
-          tests=(bash "$FAST_SCRIPT" box cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline "${runner[@]}")
+          mapfile -t cargo_args < <(bash "$FAST_SCRIPT" cargo-args)
+          [ ${#cargo_args[@]} -gt 0 ] || exit 1
+          tests=(bash "$FAST_SCRIPT" box cargo test --manifest-path compiler/Cargo.toml "${cargo_args[@]}" --locked --offline "${runner[@]}")
           if [ "$MACHINE" = github ]; then
-            tests=(cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline "${runner[@]}")
+            tests=(cargo test --manifest-path compiler/Cargo.toml "${cargo_args[@]}" --locked --offline "${runner[@]}")
           fi
           : > "$RUNNER_TEMP/list.log"
           if [ ${#names[@]} -gt 0 ]; then

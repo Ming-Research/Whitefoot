@@ -36,21 +36,28 @@ the case's reject rule is not among its mapped rules. The other 24 map
 without ambiguity and keep their verdict, so `spec/next/README.md` gives them
 no entry (section 1.1).
 
-The 227 cases divide into four disjoint sets, and the sets total 227:
+The 227 cases divide into four sets, which total 228: one id,
+`range5-neg-nested-access-outer-element`, is in two. Its ledger entry holds the
+rejection the draft compiler reaches, since the draft front end still judges
+`apart` by the active rules, and its ready line (section 5, group F) holds the
+acceptance the redesigned rules give; the ledger holds only targets the draft
+compiler reaches (decision the-ledger-holds-only-targets-the-draft-reaches), so
+the line waits until the new checker's permission is wired into the front end
+and then replaces the entry. Every other id is in exactly one set:
 
 | Set | Cases | Where |
 | --- | --- | --- |
 | entry in `tests/conformance/next/ledger/t2.jsonl`, reached by the draft compiler | 128 | the ledger |
-| ready line in section 5, a target the draft compiler does not reach | 74 | this record |
+| ready line in section 5, a target the draft compiler does not reach | 75 | this record |
 | pending line in section 6, no target yet | 1 | this record |
 | not owed, unchanged | 24 | neither |
 
 `t2.jsonl` also holds 8 new cases whose verdict the draft compiler
 reaches, and section 5 holds 8 new cases whose verdict it does not:
-136 entries in the file and 82 ready lines in all. A
+136 entries in the file and 83 ready lines in all. A
 one-off script over the manifest, `t2.jsonl` and this record (not kept) checked
-the partition: an id is in at most one of the three places, and the 227 family
-ids are all in exactly one set.
+the partition before group F was added: an id was in at most one of the three
+places, and the 227 family ids were all in exactly one set.
 
 Every entry's target is reached by the draft compiler: the test
 `the_ledger_reaches_its_target_under_the_draft_rules` runs each entry's source
@@ -283,6 +290,7 @@ changed. Ground of every line: the line's `why`.
 | C, verdict changes | 9 | C5 for the shapes (signature, consumed parameter, Bool `!=`, payload referent), C3 for the derivation, C2 for the facts that a write no longer removes | admits what the old rules refused |
 | D, over a ceiling | 4 | C3 (the ceilings of [DER-2]) with C12 (the disposition over a ceiling) | rejects at [REL-6] naming the ceiling |
 | E, new cases | 5 | C5 for #213's exact folding of constant expressions and #148's guard read, C3 for #218's constant factor | |
+| F, a certificate the new rules hold | 1 | the wiring of C9 (the overlap permission) into the draft front end | judges [PAR-3]'s obligation over complete paths [OWN-7]; its ledger entry is replaced, not added |
 
 ### Group A: reject at [REL-6] (58)
 
@@ -389,6 +397,16 @@ changed. Ground of every line: the line's `why`.
 {"id": "rel2-pos-term-product-beyond-i128", "target": {"kind": "accept"}, "rules": ["REL-2", "REL-3", "REL-6"], "class": "new-case", "why": "Conclusion section 5 and item 213: a constant expression folds to one mathematical integer exactly, with no bound on its size [REL-2]. The bound (2^64-1)*((2^64-1)*1) - (2^64-1)*(2^63*1) is (2^64-1)(2^63-1), about 1.7e38, although the intermediate product leaves i128, and every u64 result is at most that bound, so the postcondition is derived at the return [REL-6]. Main saturates the bound to 2^63-1 and rejects it."}
 {"id": "rel6-neg-guard-reads-a-struct-field-digit-zero", "target": {"kind": "reject", "rule": "REL-6"}, "rules": ["REL-1", "REL-3", "REL-6"], "class": "new-case", "why": "The control of rel6-pos-guard-reads-a-struct-field: the same postcondition, the body stores the digit 0, so the conclusion fails wherever the guard holds, the instance is not derived at the exit and REL-6 rejects."}
 {"id": "rel6-pos-guard-reads-a-struct-field", "target": {"kind": "accept"}, "rules": ["REL-1", "REL-3", "REL-6"], "class": "new-case", "why": "Item 148: a guard reads the struct's integer field count through the written reference, a read like any other [REL-2], so the postcondition `forall leading(k in 0..1) when 0 < decimal^.count: 1 <= decimal^.digits[k]` is formed and derived at the exit, where the body stores the digit 1 [REL-6]. The active rule refuses the guard at decimal^.count."}
+```
+
+### Group F: a certificate the new rules hold (1)
+
+The case's ledger entry stays until the wiring, with the reached rejection and a
+[PAR-3] obligation pair that records the two checkers' verdicts; this line then
+replaces it.
+
+```jsonl
+{"id": "range5-neg-nested-access-outer-element", "target": {"kind": "accept"}, "rules": ["PAR-3", "OWN-7", "REL-1", "REL-3", "REL-2"], "class": "derivation-stronger", "why": "Two iterations write rows^[0].entries[i] and rows^[0].entries[j]: complete paths that differ in their last subscript [OWN-7], so the places are disjoint wherever i != j, and the one derivation proves PAR-3's obligation with no step, so the certificate holds. The active rule records only the outermost element, rows^[0], which both iterations reach, and rejects. Conclusion section 6: a reject-to-accept change, the one derivation proves what the old steps did not."}
 ```
 
 ## 6. Pending lines (no target yet)
@@ -649,6 +667,10 @@ written, because its source is a relation of that shape, not a RANGE case.
 | `gram9-neg-range-binder-call` | GRAM-9 | RANGE-1 | reject |
 
 ## 9. What each block owes when it merges
+
+The row of C2 state and C4 fact sources is owed by #796, which answers the fact sources (C4, #471) by the
+one derivation (C3, #470): C2, C3 and C4 are on main without that, and the draft compiler reaches none of the
+row's lines.
 
 | Block | Owes |
 | --- | --- |

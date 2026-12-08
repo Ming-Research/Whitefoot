@@ -48,12 +48,34 @@ pub(crate) struct AnalysisInputs<'a> {
         expect(dead_code, reason = "only the new checker's state reads them, and only compiler tests form it")
     )]
     pub(crate) elements: &'a [CheckedType],
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "only the new checker's keys and payloads read it, and only compiler tests form them")
+    )]
+    pub(crate) names: SourceNames<'a>,
+}
+
+/// The source text the new checker's obligation keys and payloads name a
+/// node, a function or a module by [DIAG-1, DIAG-2].
+#[derive(Clone, Copy)]
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "only the new checker's keys and payloads read it, and only compiler tests form them")
+)]
+pub(crate) struct SourceNames<'a> {
+    /// The source text of the node at a path.
+    pub(crate) node: &'a (dyn Fn(&NodePath) -> Option<String> + Sync),
+    /// A function instance's name.
+    pub(crate) function: &'a (dyn Fn(super::model::FunctionId) -> Option<String> + Sync),
+    /// A module's source, as its package and path name it.
+    pub(crate) module: &'a (dyn Fn(crate::ModuleId) -> Option<String> + Sync),
 }
 
 /// Builds `function`'s analysis phase and, in a build with debug assertions,
 /// checks it against the phase's invariants. The form is dropped here: until
 /// the analysis reads it, building and checking it is all this does, and,
-/// where a compiler test records, forming its state.
+/// where a compiler test records, forming its state and keeping it for the
+/// overlap permission.
 pub(crate) fn check_form(
     function: &CheckedFunction,
     inputs: &AnalysisInputs<'_>,
@@ -71,15 +93,9 @@ pub(crate) fn check_form(
         })?;
     }
     #[cfg(test)]
-    super::kernel::state::recording::observe(
-        function,
-        &form,
-        inputs.callees,
-        super::kernel::state::Types {
-            nominals: inputs.nominals,
-            elements: inputs.elements,
-        },
-    );
+    super::kernel::state::recording::observe(function, &form, inputs);
+    #[cfg(test)]
+    super::kernel::permission::recording::observe(function, &form);
     Ok(())
 }
 

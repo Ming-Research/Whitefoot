@@ -16,6 +16,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use super::super::relation::{Atom, CompareOp, DomainAtom, Linear, Relation, SelectedRow};
 use super::super::state::facts::{Fact, Selected};
+use super::super::state::loops::CountedLoop;
 use super::super::state::values::{Condition, Node, Step, ValueId};
 use super::super::state::{Point, State, StateFailure};
 use super::literal::{AtomId, Lin, Literal};
@@ -23,7 +24,7 @@ use super::number::Num;
 use super::search::{Choice, Given, JoinChoice, Problem, Rule};
 use super::theory::AtomKind;
 use crate::IrOperation;
-use crate::ir::{IrBlockId, IrConstant};
+use crate::ir::{IrBlockId, IrConstant, IrValueId};
 use crate::semantic::model::{CheckedType, IntegerType};
 
 /// What one atom of a formed problem stands for.
@@ -37,9 +38,16 @@ pub(crate) enum AtomKey {
     Selector(IrBlockId),
 }
 
-/// A read's version and path, its subscripts left out.
+/// An atom's key with the iteration it belongs to [PAR-2]: 1 or 2 for a
+/// value that differs between two iterations of the loop a problem judges,
+/// and 0 for every other.
+type Key = (u8, AtomKey);
+
+/// A read's version and path, its subscripts left out, and the iteration of
+/// a version or step value that differs between iterations.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 struct Base {
+    copy: u8,
     tag: bool,
     version: Version,
     path: Vec<Step>,
@@ -57,13 +65,8 @@ const HOLE: ValueId = ValueId(u32::MAX);
 
 /// The integer range of an integer type [TYPE-12].
 pub(crate) fn integer_range(ty: IntegerType) -> (Num, Num) {
-    let width = u32::from(ty.width());
-    if ty.signed() {
-        let half = 1_i128 << (width - 1);
-        (Num::from(-half), Num::from(half - 1))
-    } else {
-        (Num::ZERO, Num::from((1_i128 << width) - 1))
-    }
+    let (least, greatest) = super::super::state::integer_range(ty);
+    (Num::from(least), Num::from(greatest))
 }
 
 /// The integer an integer constant's bits denote at its type: the low
@@ -120,17 +123,23 @@ pub(crate) struct Former<'s, 'f> {
     pub(crate) state: &'s mut State<'f>,
     point: Point,
     pub(crate) problem: Problem,
-    keys: HashMap<AtomKey, AtomId>,
-    pub(crate) atom_keys: Vec<AtomKey>,
+    keys: HashMap<Key, AtomId>,
+    atom_keys: Vec<Key>,
     bases: HashMap<Base, u32>,
     domains: HashMap<(SelectedRow, Vec<Lin>), u32>,
     /// The atoms each join's guarded facts name, and the atom of each value
-    /// it defines.
-    join_names: HashMap<IrBlockId, Vec<AtomId>>,
-    /// The cases of each join's choice, gathered as its values are defined
-    /// and its guarded facts are read.
-    joins: BTreeMap<u32, JoinCases>,
+    /// it defines, by iteration.
+    join_names: HashMap<(u8, IrBlockId), Vec<AtomId>>,
+    /// The cases of each join's choice, by iteration, gathered as its values
+    /// are defined and its guarded facts are read.
+    joins: BTreeMap<(u8, u32), JoinCases>,
     opened: usize,
+    /// The counted loop two of whose iterations the problem judges.
+    iterations: Option<CountedLoop>,
+    /// The iteration the values a caller names belong to.
+    copy: u8,
+    /// Whether each value differs between two iterations.
+    varies: HashMap<ValueId, bool>,
 }
 
 impl<'s, 'f> Former<'s, 'f> {
@@ -146,23 +155,88 @@ impl<'s, 'f> Former<'s, 'f> {
             join_names: HashMap::new(),
             joins: BTreeMap::new(),
             opened: 0,
+            iterations: None,
+            copy: 0,
+            varies: HashMap::new(),
         }
     }
 
-    /// The atom of `key`, added where the problem has none.
+    /// A problem over two iterations of `iterations` [PAR-2], formed at the
+    /// point after its endpoints: the values its blocks define, its joins'
+    /// selectors and the reads of its versions are one atom per iteration,
+    /// the binder's header value is each iteration's own binder, and every
+    /// other header value is the value its root entered the loop with.
+    pub(crate) fn over_iterations(state: &'s mut State<'f>, iterations: CountedLoop) -> Self {
+        let point = iterations.entry;
+        let mut former = Self::new(state, point);
+        former.iterations = Some(iterations);
+        former
+    }
+
+    /// The iteration the values named from now on belong to: 1 or 2, or 0
+    /// outside a problem over two iterations.
+    pub(crate) fn set_copy(&mut self, copy: u8) {
+        self.copy = if self.iterations.is_some() { copy } else { 0 };
+    }
+
+    /// Whether `block` lies in the judged loop.
+    fn in_loop(&self, block: IrBlockId) -> bool {
+        self.iterations
+            .as_ref()
+            .is_some_and(|iterations| self.state.in_counted(iterations, block))
+    }
+
+    fn defined_in_loop(&self, value: IrValueId) -> bool {
+        self.state.definition_block(value).is_some_and(|block| self.in_loop(block))
+    }
+
+    /// Whether `value` may differ between the two iterations.
+    fn varies(&mut self, value: ValueId) -> bool {
+        match &self.iterations {
+            Some(iterations) => self.state.varies(iterations, value, &mut self.varies),
+            None => false,
+        }
+    }
+
+    fn path_varies(&mut self, path: &[Step]) -> bool {
+        match &self.iterations {
+            Some(iterations) => self.state.path_varies(iterations, path, &mut self.varies),
+            None => false,
+        }
+    }
+
+    /// The iteration `key` belongs to when named in iteration `copy`.
+    fn copy_of(&mut self, copy: u8, key: AtomKey) -> u8 {
+        if copy == 0 {
+            return 0;
+        }
+        let varies = match key {
+            AtomKey::Value(value) | AtomKey::Tag(value) => self.varies(value),
+            AtomKey::Selector(join) => self.in_loop(join),
+        };
+        if varies { copy } else { 0 }
+    }
+
+    /// The atom of `key` in the iteration the caller names values in, added
+    /// where the problem has none.
     pub(crate) fn atom(&mut self, key: AtomKey) -> Result<AtomId, StateFailure> {
-        if let Some(atom) = self.keys.get(&key) {
+        self.atom_at(self.copy, key)
+    }
+
+    fn atom_at(&mut self, copy: u8, key: AtomKey) -> Result<AtomId, StateFailure> {
+        let keyed = (self.copy_of(copy, key), key);
+        if let Some(atom) = self.keys.get(&keyed) {
             return Ok(*atom);
         }
-        let kind = self.kind(key)?;
+        let kind = self.kind(keyed)?;
         let atom = AtomId::try_from(self.problem.atoms.len()).map_err(|_| StateFailure("too many atoms".to_owned()))?;
         self.problem.atoms.push(kind);
-        self.atom_keys.push(key);
-        self.keys.insert(key, atom);
+        self.atom_keys.push(keyed);
+        self.keys.insert(keyed, atom);
         Ok(atom)
     }
 
-    fn kind(&mut self, key: AtomKey) -> Result<AtomKind, StateFailure> {
+    fn kind(&mut self, (copy, key): Key) -> Result<AtomKind, StateFailure> {
         let (tag, value) = match key {
             AtomKey::Value(value) => (false, value),
             AtomKey::Tag(value) => (true, value),
@@ -183,13 +257,31 @@ impl<'s, 'f> Former<'s, 'f> {
         let mut holed = Vec::with_capacity(path.len());
         for step in &path {
             if let Step::Index(index) = step {
-                subscripts.push(self.lin(AtomKey::Value(*index))?);
+                subscripts.push(self.lin_at(copy, AtomKey::Value(*index))?);
                 holed.push(Step::Index(HOLE));
             } else {
                 holed.push(*step);
             }
         }
+        // The subscripts are atoms of their own, so only the other steps'
+        // values decide whether the base differs between iterations.
+        let unsubscripted = path
+            .iter()
+            .filter(|step| !matches!(step, Step::Index(_)))
+            .copied()
+            .collect::<Vec<_>>();
+        let varies = copy != 0
+            && (match version {
+                Version::Content(_, content) => self.defined_in_loop(content),
+                Version::Entry(_) => false,
+                Version::Below(value) => self.varies(value),
+            } || self.path_varies(&unsubscripted));
         let base = Base {
+            copy: if varies {
+                copy
+            } else {
+                0
+            },
             tag,
             version,
             path: holed,
@@ -228,9 +320,13 @@ impl<'s, 'f> Former<'s, 'f> {
     /// What a key stands for in a literal: a constant's integer, since a
     /// literal is its mathematical value [REL-2], and otherwise its atom.
     pub(crate) fn lin(&mut self, key: AtomKey) -> Result<Lin, StateFailure> {
+        self.lin_at(self.copy, key)
+    }
+
+    fn lin_at(&mut self, copy: u8, key: AtomKey) -> Result<Lin, StateFailure> {
         match self.constant_of(key) {
             Some(constant) => Ok(Lin::constant(constant)),
-            None => Ok(Lin::atom(self.atom(key)?)),
+            None => Ok(Lin::atom(self.atom_at(copy, key)?)),
         }
     }
 
@@ -324,7 +420,16 @@ impl<'s, 'f> Former<'s, 'f> {
     }
 
     fn selector_is(&mut self, join: IrBlockId, arms: impl IntoIterator<Item = usize>) -> Result<Literal, StateFailure> {
-        let selector = self.atom(AtomKey::Selector(join))?;
+        self.selector_at(self.copy, join, arms)
+    }
+
+    fn selector_at(
+        &mut self,
+        copy: u8,
+        join: IrBlockId,
+        arms: impl IntoIterator<Item = usize>,
+    ) -> Result<Literal, StateFailure> {
+        let selector = self.atom_at(copy, AtomKey::Selector(join))?;
         Ok(Literal::included(
             Lin::atom(selector),
             arms.into_iter().map(|arm| Num::from(arm as i128)),
@@ -359,7 +464,10 @@ impl<'s, 'f> Former<'s, 'f> {
             }
             Fact::Relation(relation) => (self.alternatives(relation, true)?, true),
             Fact::Bound { relation, .. } => (self.alternatives(relation, true)?, false),
-            Fact::Guarded { .. } => return Ok(()),
+            // A clause "when G:", a family and a range clause are facts step
+            // 1 instantiates [DER-1]; it forms no instance of them, so they
+            // add no literal and no rule.
+            Fact::Guarded { .. } | Fact::When { .. } | Fact::Family { .. } | Fact::Clause { .. } => return Ok(()),
         };
         if guards.is_empty() {
             self.hold(alternatives, reaches);
@@ -372,14 +480,16 @@ impl<'s, 'f> Former<'s, 'f> {
         }
         let named = alternatives.iter().flatten().flat_map(Literal::atoms).collect::<Vec<_>>();
         for (join, _) in &guards {
-            self.join_names.entry(*join).or_default().extend(named.iter().copied());
+            let copy = self.copy_of(self.copy, AtomKey::Selector(*join));
+            self.join_names.entry((copy, *join)).or_default().extend(named.iter().copied());
         }
         // A fact under one join's condition is a case of that join's choice
         // [DER-1]; under several, or with several alternatives, it is
         // asserted where its conditions are entailed.
         if let ([(join, excluded)], [conclusions]) = (guards.as_slice(), alternatives.as_slice()) {
+            let copy = self.copy_of(self.copy, AtomKey::Selector(*join));
             self.joins
-                .entry(join.0)
+                .entry((copy, join.0))
                 .or_default()
                 .facts
                 .push((excluded.clone(), conclusions.clone()));
@@ -445,7 +555,7 @@ impl<'s, 'f> Former<'s, 'f> {
         self.problem.given.push(Given { literal, reaches });
     }
 
-    fn range(&mut self, atom: AtomId, key: AtomKey) -> Result<(), StateFailure> {
+    fn range(&mut self, atom: AtomId, (_, key): Key) -> Result<(), StateFailure> {
         let (low, high) = match key {
             AtomKey::Value(value) => match self.state.type_of(value) {
                 Some(CheckedType::Integer(ty)) => integer_range(ty),
@@ -475,11 +585,20 @@ impl<'s, 'f> Former<'s, 'f> {
         }
     }
 
-    fn condition(&mut self, condition: &Condition, holds: bool) -> Result<Vec<Vec<Literal>>, StateFailure> {
-        let value = |former: &mut Self, value: ValueId| former.lin(AtomKey::Value(value));
+    /// A condition's alternatives where it holds, or where it fails: its
+    /// first operand group named in iteration `first` and the other in
+    /// `second`, the groups [`Condition::operands`] orders.
+    pub(crate) fn condition(
+        &mut self,
+        (first, second): (u8, u8),
+        condition: &Condition,
+        holds: bool,
+    ) -> Result<Vec<Vec<Literal>>, StateFailure> {
+        let one = |former: &mut Self, value: ValueId| former.lin_at(first, AtomKey::Value(value));
+        let other = |former: &mut Self, value: ValueId| former.lin_at(second, AtomKey::Value(value));
         Ok(match *condition {
             Condition::Equal(left, right) => {
-                let (left, right) = (value(self, left)?, value(self, right)?);
+                let (left, right) = (one(self, left)?, other(self, right)?);
                 if holds {
                     vec![vec![Literal::equal(&left, &right)]]
                 } else {
@@ -487,7 +606,7 @@ impl<'s, 'f> Former<'s, 'f> {
                 }
             }
             Condition::Less(left, right) => {
-                let (left, right) = (value(self, left)?, value(self, right)?);
+                let (left, right) = (one(self, left)?, other(self, right)?);
                 if holds {
                     vec![vec![Literal::below(&left, &right)]]
                 } else {
@@ -495,7 +614,7 @@ impl<'s, 'f> Former<'s, 'f> {
                 }
             }
             Condition::Within { index, start, end } => {
-                let (index, start, end) = (value(self, index)?, value(self, start)?, value(self, end)?);
+                let (index, start, end) = (one(self, index)?, other(self, start)?, other(self, end)?);
                 if holds {
                     vec![vec![Literal::at_most(&start, &index), Literal::below(&index, &end)]]
                 } else {
@@ -503,8 +622,8 @@ impl<'s, 'f> Former<'s, 'f> {
                 }
             }
             Condition::RangesMeet { left, right } => {
-                let (a, b) = (value(self, left.0)?, value(self, left.1)?);
-                let (c, d) = (value(self, right.0)?, value(self, right.1)?);
+                let (a, b) = (one(self, left.0)?, one(self, left.1)?);
+                let (c, d) = (other(self, right.0)?, other(self, right.1)?);
                 if holds {
                     vec![vec![
                         Literal::below(&a, &d),
@@ -522,7 +641,7 @@ impl<'s, 'f> Former<'s, 'f> {
                 }
             }
             Condition::AtOrPast { index, length } => {
-                let (index, length) = (value(self, index)?, value(self, length)?);
+                let (index, length) = (one(self, index)?, other(self, length)?);
                 if holds {
                     vec![vec![Literal::at_most(&length, &index)]]
                 } else {
@@ -530,7 +649,7 @@ impl<'s, 'f> Former<'s, 'f> {
                 }
             }
             Condition::RangePast { start, end, length } => {
-                let (start, end, length) = (value(self, start)?, value(self, end)?, value(self, length)?);
+                let (start, end, length) = (one(self, start)?, one(self, end)?, other(self, length)?);
                 if holds {
                     vec![vec![Literal::below(&length, &end), Literal::below(&start, &end)]]
                 } else {
@@ -542,7 +661,7 @@ impl<'s, 'f> Former<'s, 'f> {
 
     /// Step 2 for one atom: the definition of the value it stands for; a
     /// definition by cases only where `cases`.
-    fn define(&mut self, atom: AtomId, key: AtomKey, cases: bool) -> Result<(), StateFailure> {
+    fn define(&mut self, atom: AtomId, (copy, key): Key, cases: bool) -> Result<(), StateFailure> {
         let value = match key {
             AtomKey::Value(value) | AtomKey::Tag(value) => value,
             AtomKey::Selector(_) => return Ok(()),
@@ -554,12 +673,12 @@ impl<'s, 'f> Former<'s, 'f> {
                 then,
                 otherwise,
             } if cases => {
-                let then = self.lin(Self::sub_key(key, then))?;
-                let otherwise = self.lin(Self::sub_key(key, otherwise))?;
+                let then = self.lin_at(copy, Self::sub_key(key, then))?;
+                let otherwise = self.lin_at(copy, Self::sub_key(key, otherwise))?;
                 let mut held = vec![vec![Literal::equal(&this, &then)]];
                 let mut alternatives = Vec::new();
                 for condition in &conditions {
-                    let holds = self.condition(condition, true)?;
+                    let holds = self.condition((copy, copy), condition, true)?;
                     held = held
                         .iter()
                         .flat_map(|left| {
@@ -570,7 +689,7 @@ impl<'s, 'f> Former<'s, 'f> {
                             })
                         })
                         .collect();
-                    for mut failed in self.condition(condition, false)? {
+                    for mut failed in self.condition((copy, copy), condition, false)? {
                         failed.push(Literal::equal(&this, &otherwise));
                         alternatives.push(failed);
                     }
@@ -582,17 +701,31 @@ impl<'s, 'f> Former<'s, 'f> {
                 });
             }
             Node::Select { join, arms } if cases => {
-                self.atom(AtomKey::Selector(join))?;
+                self.atom_at(copy, AtomKey::Selector(join))?;
                 let mut inputs = Vec::with_capacity(arms.len());
                 for input in &arms {
-                    inputs.push(self.lin(Self::sub_key(key, *input))?);
+                    inputs.push(self.lin_at(copy, Self::sub_key(key, *input))?);
                 }
-                self.join_names.entry(join).or_default().push(atom);
-                self.joins.entry(join.0).or_default().values.push((this, inputs));
+                let selected = self.copy_of(copy, AtomKey::Selector(join));
+                self.join_names.entry((selected, join)).or_default().push(atom);
+                self.joins.entry((selected, join.0)).or_default().values.push((this, inputs));
+            }
+            // In a problem over two iterations, every header value but the
+            // binder's is the value its root entered the loop with [PAR-2].
+            Node::Header { content, path } if copy != 0 => {
+                let entered = self
+                    .iterations
+                    .as_ref()
+                    .and_then(|iterations| iterations.entered.get(&content).copied());
+                if let Some(entered) = entered {
+                    let before = self.state.leaf(entered, path)?;
+                    let before = self.lin_at(copy, Self::sub_key(key, before))?;
+                    self.give(Literal::equal(&this, &before), true);
+                }
             }
             Node::Offset { value: base, by } => {
                 if matches!(key, AtomKey::Value(_)) {
-                    let base = self.lin(AtomKey::Value(base))?;
+                    let base = self.lin_at(copy, AtomKey::Value(base))?;
                     self.give(Literal::equal(&this, &base.plus_constant(&Num::from(i128::from(by)))), true);
                 }
             }
@@ -618,10 +751,10 @@ impl<'s, 'f> Former<'s, 'f> {
     /// did not pass an earlier join, taking one of those inputs or itself
     /// bypassed, bypassed that earlier join.
     fn bypasses(&mut self) -> Result<(), StateFailure> {
-        for (join, cases) in std::mem::take(&mut self.joins) {
+        for ((copy, join), cases) in std::mem::take(&mut self.joins) {
             let join = IrBlockId(join);
             let arms = self.state.arm_sources(join).len();
-            let selector = Lin::atom(self.atom(AtomKey::Selector(join))?);
+            let selector = Lin::atom(self.atom_at(copy, AtomKey::Selector(join))?);
             let mut alternatives = Vec::with_capacity(arms + 1);
             for arm in 0..=arms {
                 let mut case = vec![Literal::equal(&selector, &Lin::constant(Num::from(arm as i128)))];
@@ -644,7 +777,7 @@ impl<'s, 'f> Former<'s, 'f> {
                 join: Some(JoinChoice {
                     join: join.0,
                     order: self.state.rank(join),
-                    names: self.join_names.get(&join).cloned().unwrap_or_default(),
+                    names: self.join_names.get(&(copy, join)).cloned().unwrap_or_default(),
                 }),
             });
         }
@@ -652,14 +785,16 @@ impl<'s, 'f> Former<'s, 'f> {
             .atom_keys
             .iter()
             .filter_map(|key| match key {
-                AtomKey::Selector(join) => Some(*join),
+                (copy, AtomKey::Selector(join)) => Some((*copy, *join)),
                 _ => None,
             })
             .collect::<Vec<_>>();
-        for later in &selectors {
+        for (later_copy, later) in &selectors {
             let sources = self.state.arm_sources(*later);
-            for earlier in &selectors {
-                if earlier == later {
+            for (earlier_copy, earlier) in &selectors {
+                // One iteration's join bypasses an earlier join of its own
+                // iteration or one before the loop.
+                if (earlier_copy, earlier) == (later_copy, later) || (earlier_copy != later_copy && *earlier_copy != 0) {
                     continue;
                 }
                 let passed = sources
@@ -676,9 +811,9 @@ impl<'s, 'f> Former<'s, 'f> {
                     .map(|(arm, _)| arm)
                     .collect::<Vec<_>>();
                 bypassing.push(sources.len());
-                let guard = self.selector_is(*later, bypassing)?;
+                let guard = self.selector_at(*later_copy, *later, bypassing)?;
                 let earlier_arms = self.state.arm_sources(*earlier).len();
-                let conclusion = self.selector_is(*earlier, [earlier_arms])?;
+                let conclusion = self.selector_at(*earlier_copy, *earlier, [earlier_arms])?;
                 self.problem.rules.push(Rule {
                     guards: vec![guard],
                     conclusions: vec![conclusion],
@@ -689,3 +824,4 @@ impl<'s, 'f> Former<'s, 'f> {
         Ok(())
     }
 }
+

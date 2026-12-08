@@ -42,6 +42,21 @@ pub(crate) enum Step {
         part: WindowPart,
         length: Option<ValueId>,
     },
+    /// The number of the variant a value of a type with variants holds, as
+    /// a relation's variant atom reads it [REL-1].
+    Tag,
+}
+
+impl Step {
+    /// The values the step names.
+    pub(crate) fn values(&self) -> Vec<ValueId> {
+        match *self {
+            Self::Index(value) | Self::Key(value) | Self::Page(value) => vec![value],
+            Self::Range { start, end } => vec![start, end],
+            Self::Part { length, .. } => length.into_iter().collect(),
+            Self::Field(_) | Self::Payload { .. } | Self::Deref | Self::All | Self::Measure(_) | Self::Tag => Vec::new(),
+        }
+    }
 }
 
 pub(crate) type Path = Vec<Step>;

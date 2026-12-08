@@ -20,6 +20,8 @@ mod match_diagnostics;
 mod nominal_instances;
 mod nominals;
 mod obligations;
+#[cfg(test)]
+mod permission_shadow;
 mod property_shadow;
 pub(crate) mod publication;
 mod range_clauses;
@@ -928,6 +930,10 @@ fn check_semantics_attempt(
     receipts: Option<&dyn receipts::ProofReceipts>,
     repair_mode: effect_repairs::RepairMode,
 ) -> Result<CheckedProgramData, CheckStop> {
+    // The new checker's contract table a compiler test forms reads only the
+    // relations this attempt forms: its function ids are this unit's.
+    #[cfg(test)]
+    super::kernel::relation::recording::begin_check();
     DeclarationInventory::new(resolved).and_then(|declarations| {
         declarations.check_entry_positions()?;
         let mut types = TypeContext::new(&declarations);
@@ -1457,6 +1463,8 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             super::range_judgment::JudgmentScope::Concrete,
             self.types.declarations.resolved,
         );
+        #[cfg(test)]
+        self.record_apart_verdicts(&functions, &ranges);
         if self.reject_entailment {
             let mut rejections = Vec::new();
             let mut rejected = vec![false; baseline_functions.len()];
@@ -1571,6 +1579,8 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             function.range_facts.certified = judged.certified;
         }
         let mut permission = analyze_permission(&functions, &permission_signatures, &ordinary);
+        #[cfg(test)]
+        self.record_permission_verdicts(&functions, &permission);
         prepare_storage_ledger(
             &mut permission,
             &PermissionLedgerSource {
@@ -3018,7 +3028,8 @@ impl<'unit> TypeContext<'unit> {
                 self.exhibited_writes.get(&signature.id).map(Vec::as_slice),
                 &signature.name,
                 || self.declarations.tree.is_prelude_node(signature.node),
-            )?);
+            )?
+            .with_reads(&signature.declared_effects.reads));
         }
         for (callee, checked) in callees.iter_mut().zip(functions) {
             callee.range_boundary = checked.function.range_facts.has_boundary();
