@@ -1,0 +1,41 @@
+# Temporary, for work 490 only, removed before its full check: the fast
+# check `proof` runs main's .github/proof-check.sh, which has no
+# `proof-syntax` stage, so this runs the branch's own script, all six stages,
+# on each push of the work's branch or of a branch the wf-agents engine
+# pushes for it, and reports each stage's end as check annotations.
+name: tmp-l2s
+
+on:
+  push:
+    branches:
+      - work-490-26e0fade
+      - 'wf-try/work-490-26e0fade/**'
+
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: The branch's six proof stages
+        run: |
+          status=0
+          bash .github/proof-check.sh "$RUNNER_TEMP/logs" > "$RUNNER_TEMP/all.txt" 2>&1 || status=$?
+          for log in "$RUNNER_TEMP"/logs/*.log; do
+            label=$(basename "$log" .log)
+            body=$(grep -v -E '^(✔|info:|trace:|⣿)' "$log" | tail -c 3500 | sed -e 's/%/%25/g' | awk 'BEGIN { ORS = "%0A" } { print }')
+            echo "::notice title=$label::$body"
+          done
+          body=$(tail -c 3500 "$RUNNER_TEMP/all.txt" | sed -e 's/%/%25/g' | awk 'BEGIN { ORS = "%0A" } { print }')
+          if [ "$status" -ne 0 ]; then echo "::error title=summary::$body"; fi
+          exit $status
