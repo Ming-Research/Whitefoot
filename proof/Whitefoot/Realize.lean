@@ -427,12 +427,12 @@ def ControlCellsStructural [Code C P] (c : C) (prog : Prog T K) (r : Realization
     r.entry fn = some (Code.entry c) ∧ r.site (Code.entry c) = some (fn, b.entry)) ∧
   (∀ (fn : String) (f : Fn T K) (b : BodyView T) (e : P),
     prog.fn? fn = some f → f.body = some b → r.entry fn = some e → r.site e = some (fn, b.entry)) ∧
-  ∀ (pt : P) (act : ActId) (fn : String) (i : Nat) (f : Fn T K) (b : BodyView T),
+  (∀ (pt : P) (act : ActId) (fn : String) (i : Nat) (f : Fn T K) (b : BodyView T),
     r.site pt = some (fn, i) → prog.fn? fn = some f → f.body = some b →
     RowEnds (fun ctl =>
         (∀ n ∈ ctl.continuations, ∃ j, r.site n = some (fn, j) ∧ j ∈ b.succ i) ∧
         ∀ n ∈ ctl.memberEntries, ∃ (g : String) (j : Nat), r.site n = some (g, j))
-      (fun _ => True) (Code.rowAt c pt act) ∧
+      (fun _ => True) (Code.rowAt c pt act)) ∧
   ∀ (fn : String) (f : Fn T K) (b : BodyView T), prog.fn? fn = some f → f.body = some b →
     b.numbered = true
 

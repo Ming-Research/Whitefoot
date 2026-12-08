@@ -450,7 +450,7 @@ theorem numbered_of {T K : Type} (prog : Prog T K)
   intro fn f b hf hb
   have hall : f.body.all BodyView.numbered = true := List.all_eq_true.mp h f (List.mem_of_find?_eq_some hf)
   rw [hb] at hall
-  simpa using hall
+  exact hall
 
 /-- Code follows a program's structural graph when its entry is placed at a
 body's entry, each function's entry point at its body's entry, the rows at

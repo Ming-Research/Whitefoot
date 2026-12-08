@@ -20,7 +20,7 @@ namespace Probe.Calls
 
 open Kernel
 
-/-- The fixture's types. `rec` is a record every step of which is supplied
+/-- The fixture's types. `record` is a record every step of which is supplied
 and selects another such record, the type of the probes' reference
 parameters, whose rows name steps of every kind. -/
 inductive FTy where
@@ -30,7 +30,7 @@ inductive FTy where
   | errA
   | errB
   | result (ok err : FTy)
-  | rec
+  | record
   deriving DecidableEq, Repr
 
 instance : TypeSys FTy where
@@ -54,7 +54,7 @@ instance : TypeSys FTy where
     | _ => none
   step t _ :=
     match t with
-    | .rec => some .rec
+    | .record => some .record
     | _ => none
 
 /-- A fixture contract clause: the places it reads through reference
@@ -120,7 +120,7 @@ def overlapAt (facts : List (String × String)) : OverlapAt FTy where
 def ent (cat : Cat) (root : String) (steps : List RStep) : Entry := { cat, root, steps }
 
 /-- A reference parameter and a value parameter. -/
-def refP (n : String) (t : FTy := .rec) : Param FTy := { name := n, mode := .ref, type := t }
+def refP (n : String) (t : FTy := .record) : Param FTy := { name := n, mode := .ref, type := t }
 def valP (n : String) (t : FTy := .u64) : Param FTy := { name := n, mode := .owned, type := t }
 
 /-- A boundary. -/
