@@ -122,7 +122,7 @@ span of its first cell. The forms are read from the `wf-ebnf` fences of
   nonterminals; else the key `production: <the alternative's text>`, its
   whitespace collapsed to single spaces. When that first group is optional,
   the production itself is a form too.
-- `infix_tail` and `proof_use` are forms whole.
+- `infix_tail`, `truth_apply` and `proof_use` are forms whole.
 
 Each form has a row whose key is that form, and each row's key is a form. A
 form with several rows, which a condition such as the callee's resolution
@@ -349,6 +349,9 @@ language, and the switch writes it into the manifest:
 - A removed case leaves the manifest, and its replacements enter it.
 - A coverage annotation's `rule` maps the same way; an annotation of a retired
   rule is dropped.
+
+`.github/check-spec-next.py --overlay FILE` writes this table, one JSON line
+per case, and the Lean model reads it through `proof/Overlay.lean` alone.
 
 The check validates each entry's overlaid case with the runner's own
 `expectation_errors`, over the ids defined in the two files or reserved in the
