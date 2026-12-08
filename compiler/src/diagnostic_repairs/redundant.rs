@@ -58,7 +58,7 @@ pub(crate) fn redundant_fix(words: RedundantWords<'_>, unreachable: &[String]) -
         RedundantWords::ValueIf { condition, keep } => {
             let (kept, dead) = if keep { ("then", "else") } else { ("else", "then") };
             format!(
-                "`{condition}` {} here: delete the test and its {dead} branch, move the {kept} branch's statements before the first that delivers in front of the `let`, and bind the `let` to the rest: a lone `give`'s value, a lone `if` with an `else` or a lone `match` as the `let`'s value form, or an `if` chain whose then branches never continue with the statements after it moved to the end of its final `else`, or written as its `else` where the chain has none",
+                "`{condition}` {} here: delete the test and its {dead} branch, move the {kept} branch's statements before the first that delivers in front of the `let`, and bind the `let` to the rest: a lone `give`'s value, a lone `if` with an `else` or a lone `match` as the `let`'s value form, or an `if` chain whose then branches never continue with the statements after it moved to the end of its final `else`",
                 if keep { "always holds" } else { "never holds" }
             )
         }
