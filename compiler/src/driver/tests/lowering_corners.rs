@@ -206,6 +206,21 @@ fn key_set_entries_borrowed_through_a_second_reference_to_a_held_map_compile_in_
     compiles_in_every_mode("key_set_alias.wf", include_bytes!("lowering_corners/key_set_alias.wf"));
 }
 
+/// Sibling families through an alias of their owner and a deeper alias,
+/// whose leaf copies one block of the owner, and a read through the deeper
+/// alias of a field neither family writes.
+#[test]
+fn a_read_through_an_alias_deeper_than_its_block_compiles_in_every_mode() {
+    compiles_in_every_mode("block_alias.wf", include_bytes!("lowering_corners/block_alias.wf"));
+}
+
+/// A call family through a payload binder beside a direct family of the same
+/// owner, whose leaf copies one block of the owner.
+#[test]
+fn a_call_family_below_a_payload_of_its_block_compiles_in_every_mode() {
+    compiles_in_every_mode("payload_call.wf", include_bytes!("lowering_corners/payload_call.wf"));
+}
+
 /// Programs of the corpus the survey compared plain and with `--par`, here
 /// also under the recursion-budget and sequential-refusal controls, which
 /// only the parallel program tests select.
