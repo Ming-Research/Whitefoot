@@ -42,6 +42,7 @@ def base : RelSetting where
   named _ := none
   int _ _ := T.elem
   isInteger _ := false
+  unsigned _ := false
   isEquality _ := true
   variants _ := none
   field _ _ := none
