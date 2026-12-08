@@ -41,7 +41,10 @@ pub(crate) fn permissions(
     let mut permissions = Permissions::default();
     for (first, second) in tree.adjacent() {
         let (Some(first_node), Some(second_node)) = (tree.node(first), tree.node(second)) else {
-            continue;
+            return Err(StateFailure(format!(
+                "the statements of regions {} and {} have no node",
+                first.0, second.0
+            )));
         };
         let verdict = statements(program, body, &tree, &mut state, (first, second), summaries)?;
         permissions.pairs.push(PairPermission {
@@ -52,8 +55,10 @@ pub(crate) fn permissions(
     }
     for (region, id) in tree.counted_loops() {
         let Some(node) = tree.node(region) else {
-            continue;
+            return Err(StateFailure(format!("the counted loop of region {} has no node", region.0)));
         };
+        // Only a loop no path reaches has no counted loop: it has no access
+        // to judge.
         let Some(counted) = state.counted_loop(region)? else {
             continue;
         };

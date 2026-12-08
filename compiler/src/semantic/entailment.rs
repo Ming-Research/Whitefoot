@@ -145,7 +145,7 @@ pub(crate) struct EntailmentCallee {
     /// under-approximate the write.
     pub(crate) parameter_writes: Vec<Vec<Vec<super::model::CheckedEffectStep>>>,
     /// Per parameter, the `epsuffix*` of every declared `reads` entry rooted
-    /// at it [EFF-1], which a call's accesses substitute as its writes
+    /// at it [EFF-1], which a call's accesses substitute as its reads
     /// [EFF-5]; `None` where the row was formed without its reads.
     pub(crate) parameter_reads: Option<Vec<Vec<Vec<super::model::CheckedEffectStep>>>>,
     /// Per parameter, the `epsuffix*` of every write the body exhibits

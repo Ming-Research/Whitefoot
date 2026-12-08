@@ -35,9 +35,9 @@ pub(crate) struct CountedLoop {
 }
 
 impl State<'_> {
-    /// The counted loop of `region`; `None` for another region, for a loop
-    /// whose header is not reached, and for a header entered by more than one
-    /// edge.
+    /// The counted loop of `region`; `None` for another region and for a loop
+    /// no path reaches. A reached loop with no header, or a header entered by
+    /// more than one edge, is a failure.
     pub(crate) fn counted_loop(&mut self, region: IrRegionId) -> Result<Option<CountedLoop>, StateFailure> {
         let form = self.form;
         let ir_region = form
@@ -48,13 +48,21 @@ impl State<'_> {
         if !matches!(ir_region.kind, IrRegionKind::CountedLoop(_)) {
             return Ok(None);
         }
-        let Some(header) = ir_region
+        let mut reached = ir_region
             .blocks
             .clone()
             .map(|block| block as usize)
-            .find(|block| self.graph.reachable(*block) && self.graph.is_header(*block))
-        else {
+            .filter(|block| self.graph.reachable(*block))
+            .peekable();
+        // A loop no path reaches has no access to judge.
+        if reached.peek().is_none() {
             return Ok(None);
+        }
+        let Some(header) = reached.find(|block| self.graph.is_header(*block)) else {
+            return Err(StateFailure(format!(
+                "the counted loop of region {} is reached and has no header",
+                region.0
+            )));
         };
         let block = &form.blocks[header];
         let IrTerminator::Match { scrutinee, .. } = &block.terminator else {
@@ -88,7 +96,10 @@ impl State<'_> {
             .ok_or_else(|| StateFailure(format!("the counted loop's header {header} reads no binder")))?;
         let arms = self.graph.arms(header);
         let [entering] = arms.as_slice() else {
-            return Ok(None);
+            return Err(StateFailure(format!(
+                "the counted loop's header {header} has {} entering edges",
+                arms.len()
+            )));
         };
         let mut entered = HashMap::new();
         let mut counter = None;
