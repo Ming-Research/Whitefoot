@@ -35,8 +35,6 @@ pub(super) struct CaseRecords {
     /// The redundancy judgments of the forms the check kept, each judged
     /// twice on a state formed again, or why they stopped.
     pub(super) redundancy: Result<Judged, String>,
-    /// Temporary: the branch's judgment before the merge of main.
-    pub(super) old_redundancy: Judged,
 }
 
 /// Every conformance case, each a single file or a module program's
@@ -60,11 +58,10 @@ pub(super) fn corpus() -> &'static [CaseRecords] {
             // Judged once every recording has finished, so that forming the
             // kept forms' states again records nothing.
             let redundancy = judge_forms(&kept, &relations, &certificates, 2).map_err(|failure| failure.0);
-            let old_redundancy = crate::semantic::tests::kernel_derive::old_redundancy::old_judge_forms(&kept, &relations);
-            (refusal, properties, relations, states, permissions, (redundancy, old_redundancy))
+            (refusal, properties, relations, states, permissions, redundancy)
         })
         .into_iter()
-        .map(|(case, (refusal, properties, relations, states, permissions, (redundancy, old_redundancy)))| CaseRecords {
+        .map(|(case, (refusal, properties, relations, states, permissions, redundancy))| CaseRecords {
             case,
             refusal,
             properties,
@@ -72,7 +69,6 @@ pub(super) fn corpus() -> &'static [CaseRecords] {
             states,
             permissions,
             redundancy,
-            old_redundancy,
         })
         .collect()
     })
