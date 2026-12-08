@@ -148,52 +148,74 @@ def Ty.intRange? : Ty → Option (Nat × Bool)
   | .int b s => some (b, s)
   | _ => none
 
+/-- Why `const-reject` refuses a const argument [CONST-1 condition 4]: a
+value outside a type's range, with that type, or a zero divisor, which
+gives no value. -/
+inductive ConstFault where
+  | outside (v : Int) (range : Ty)
+  | zeroDivisor
+
+-- spec CONST-1 642e304bb7b7a78d
+/-- What a fault adds to its rejection's payload after the spelling: for a
+value, the value and the range it leaves. -/
+def ConstFault.payload : ConstFault → List String
+  | .outside v t => [toString v, t.text]
+  | .zeroDivisor => []
+
+/-- A value of `u64`, or the fault of one outside its range. -/
+def inU64 (v : Int) : Except ConstFault Nat :=
+  if decide (0 ≤ v) && decide (v < 2 ^ 64) then .ok v.toNat else .error (.outside v Ty.u64)
+
+/-- A const argument's mathematical value, exactly over the integers, each
+named const it holds by name at `named`'s value: none where it is symbolic
+or names a const with no value, and `const-reject`'s fault where a term or an
+operation's value leaves `u64` or a divisor is zero. -/
+def CArg.value (named : String → Option Int) : CArg → Option (Except ConstFault Nat)
+  | .lit n => some (inU64 n)
+  | .named s => (named s).map inU64
+  | .param _ => none
+  | .op o a b =>
+    (CArg.value named a).bind fun x => (CArg.value named b).map fun y =>
+      x.bind fun x => y.bind fun y =>
+        match CArg.evalOp o x y with
+        | some v => inU64 v
+        | none => .error .zeroDivisor
+
 -- spec CONST-1 582884225570e6d2
 -- spec CONST-1 ee9cb88fda8f6cf5
-/-- A const argument's value under `const-reject`, exactly over `u64`: a term
-or an operation whose value leaves that range, or whose divisor is zero, is
-rejected, and so is a value outside the closed range of its parameter's
-type. The policy creates no obligation and executes no check. -/
-def evalConstArg (p : Option Ty) : CArg → Except String Nat
-  | .lit n => if n < 2 ^ 64 then .ok n else .error s!"{n} leaves the range of u64"
-  | .op o a b => do
-    let x ← evalConstArg none a
-    let y ← evalConstArg none b
-    match CArg.evalOp o x y with
-    | some v =>
-      if decide (0 ≤ v) && decide (v < 2 ^ 64) then
-        match p.bind Ty.intRange? with
-        | some (bits, signed) => if inRange bits signed v then .ok v.toNat else .error s!"{v} leaves the range of P"
-        | none => .ok v.toNat
-      else .error s!"{v} leaves the range of u64"
-    | none => .error "a zero divisor"
-  | .param _ => .error "a symbolic argument"
-  | .named s => .error s!"the named const {s}"
+/-- A const argument's value under `const-reject`, exactly over `u64`, each
+named const it holds by name read at `named`'s value: a term or an
+operation whose value leaves that range, or whose divisor is zero, is
+rejected, and so is a value outside the closed range of its parameter's type
+P. None where the argument is symbolic or a named const has no value, which
+CONST-2 refuses. The policy creates no obligation and executes no check. -/
+def evalConstArg (p : Option Ty) (named : String → Option Int) (a : CArg) : Option (Except ConstFault Nat) :=
+  (a.value named).map fun r => r.bind fun n =>
+    match p with
+    | some t =>
+      match t.intRange? with
+      | some (bits, signed) => if inRange bits signed n then .ok n else .error (.outside n t)
+      | none => .ok n
+    | none => .ok n
 
-/-- The named consts a const argument holds by name: those whose value no
-literal argument holds. -/
-def CArg.names : CArg → List String
-  | .named s => [s]
-  | .op _ a b => a.names ++ b.names
-  | _ => []
+/-- A const argument's spelling, as CONST-1's fence writes it. -/
+def Modules.ConstW.spelling (c : ConstW) : String :=
+  let term : CTerm → String := fun
+    | .num n => toString n
+    | .name s => s
+  match c.op with
+  | none => term c.left
+  | some (o, mode, r) => s!"{term c.left} {o}{mode} {term r}"
 
-/-- A const argument's value under `const-reject`, each named const it holds
-by name read at the value CONST-2 gives it: none where one has no value,
-a const CONST-2 refuses, and a value below zero leaves the range of `u64`. -/
-def constArgValue (sc : NameScope) (pt : Point) (site : Site) (p : Option Ty) (a : CArg) :
-    Option (Except String Nat) :=
-  let values := a.names.map (constNameInt sc pt site)
-  if values.any Option.isNone then none
-  else
-    some <| match (values.filterMap id).find? (· < 0) with
-      | some v => .error s!"{v} leaves the range of u64"
-      | none => evalConstArg p a
-
-/-- The range check of a value against its parameter's type. -/
-def inParamRange (p : Option Ty) (n : Nat) : Bool :=
-  match p.bind Ty.intRange? with
-  | some (bits, signed) => inRange bits signed n
-  | none => true
+/-- CONST-1's condition 4 on the const argument `c`, elaborated as `a`: its
+value under `const-reject`, each named const read at the value CONST-2
+gives it; the payload is the written spelling and, for a value, the value
+and the range it leaves. -/
+def const4Fault (sc : NameScope) (pt : Point) (site : Site) (p : Option Ty) (c : ConstW) (a : CArg) :
+    Option Rejection :=
+  match evalConstArg p (constNameInt sc pt site) a with
+  | some (.error f) => some (condRej "CONST-1" 4 site (c.spelling :: f.payload))
+  | _ => none
 
 -- spec CONST-1 440fdcd6e81af5d7
 -- spec CONST-1 94aa0298f20adc55
@@ -224,11 +246,7 @@ def const1Faults (sc : NameScope) (c : ConstW) (p : Option Ty) (pt : Point) (sit
     else if terms.any (ctermSymbolic sc pt site) then []
     else
       match elabConst sc pt site c with
-      | .ok a =>
-        match constArgValue sc pt site p a with
-        | none => []
-        | some (.ok n) => if inParamRange p n then [] else [(Modules.Stage.semantic, condRej "CONST-1" 4 site [a.text, toString n])]
-        | some (.error why) => [(Modules.Stage.semantic, condRej "CONST-1" 4 site [a.text, why])]
+      | .ok a => (const4Fault sc pt site p c a).toList.map fun r => (Modules.Stage.semantic, r)
       | .error _ => []
 
 /-! ## FN-3: groups -/
