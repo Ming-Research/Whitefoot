@@ -63,7 +63,7 @@ def twoStatements : Script := ⟨[
       .write (v a "seen") x (.finish (.atomicEnd (0, 8)))),
     fun a => .read (v a "seen") fun x =>
       match x with
-      | .owned (.int _ _ c) => .finish (.ret (some (status c)))
+      | .owned (.int _ _ c) => .finish (.ret (some (statusOwned c)))
       | _ => .outside "not a u8" ],
   [ fun a => .read (v a "h") (handleOf fun o => .finish (.atomicBegin o {} (1, 1))),
     fun a => .read (v a "h") (handleOf fun o => .read ⟨.state o, []⟩ fun x =>
@@ -106,7 +106,7 @@ def claimInsideStatement : Script := ⟨[
     fun _ => .finish (.atomicEnd (0, 8)),
     fun a => .read (v a "x") fun _ => .finish (.goto (0, 9)),
     fun _ => .finish (.join (0, 10)),
-    fun _ => .finish (.ret (some (status 0))) ],
+    fun _ => .finish (.ret (some (statusOwned 0))) ],
   [ fun a => .read (v a "r") fun r =>
       match r with
       | .ref p => .write p (.owned (u8 2)) (.finish (.goto (1, 1)))
@@ -149,7 +149,7 @@ def statementFromItsBegin : Script := ⟨[
     fun a => .read (v a "a") (handleOf fun o => .finish (.atomicBegin o {} (0, 5))),
     fun _ => .finish (.atomicEnd (0, 6)),
     fun _ => .finish (.join (0, 7)),
-    fun _ => .finish (.ret (some (status 0))) ],
+    fun _ => .finish (.ret (some (statusOwned 0))) ],
   [ fun a => .read (v a "w") (handleOf fun o =>
       .claim ⟨.word o, []⟩ (claimWith 1) fun _ => .finish (.goto (1, 1))),
     fun a => .read (v a "r") fun r =>
@@ -182,7 +182,7 @@ def closeIsShared : Script := ⟨[
     fun a => .write (v a "x") (.owned (u8 1)) (.finish (.goto (0, 6))),
     fun a => .finish (.close (v a "o") (v a "got") (0, 7)),
     fun _ => .finish (.join (0, 8)),
-    fun _ => .finish (.ret (some (status 0))) ],
+    fun _ => .finish (.ret (some (statusOwned 0))) ],
   [ fun a => .read (v a "w") (handleOf fun o =>
       .claim ⟨.word o, []⟩ (claimWith 2) fun _ => .finish (.goto (1, 1))),
     fun a => .read (v a "r") fun r =>
@@ -213,7 +213,7 @@ def createIsNotShared : Script := ⟨[
     fun a => .write (v a "x") (.owned (u8 1)) (.finish (.goto (0, 3))),
     fun a => .finish (.create .word Owned.handles (u8 0) (v a "w") (0, 4)),
     fun _ => .finish (.join (0, 5)),
-    fun _ => .finish (.ret (some (status 0))) ],
+    fun _ => .finish (.ret (some (statusOwned 0))) ],
   [ fun a => .finish (.create .word Owned.handles (u8 0) (v a "c") (1, 1)),
     fun a => .read (v a "r") fun r =>
       match r with
@@ -248,7 +248,7 @@ def writeIntoConsumed : Script := ⟨[[
   fun a => .write (v a "x") (.owned (Owned.agg true 0 (.full (u8 1) .nil))) (.finish (.goto (0, 1))),
   fun a => .finish (.scopeExit [] [(v a "x", Owned.handles)] (0, 2)),
   fun a => .write ⟨.binding a "x", [0]⟩ (.owned (u8 2)) (.finish (.goto (0, 3))),
-  fun _ => .finish (.ret (some (status 0)))
+  fun _ => .finish (.ret (some (statusOwned 0)))
 ]]⟩
 
 /-- The same write with no release before it. -/
@@ -256,7 +256,7 @@ def writeIntoOwned : Script := ⟨[[
   fun a => .write (v a "x") (.owned (Owned.agg true 0 (.full (u8 1) .nil))) (.finish (.goto (0, 1))),
   fun a => .write ⟨.binding a "x", [0]⟩ (.owned (u8 2)) (.finish (.goto (0, 2))),
   fun a => .finish (.scopeExit [] [(v a "x", Owned.handles)] (0, 3)),
-  fun _ => .finish (.ret (some (status 0)))
+  fun _ => .finish (.ret (some (statusOwned 0)))
 ]]⟩
 
 -- CHAPTERS-1-2.md, "A second release is stuck": a write into the content of a

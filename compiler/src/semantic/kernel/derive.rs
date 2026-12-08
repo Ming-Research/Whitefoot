@@ -394,7 +394,8 @@ pub(crate) fn basis(state: &mut State<'_>, point: Point, relation: Option<&Relat
 
 /// Whether the basis at `point`, these facts holding there, decides
 /// `relation` [DER-3], or with none finds the facts contradictory, with the
-/// theory step's work.
+/// theory step's work. The facts that decide a redundant judgment are a part
+/// of those at its point [DIAG-1].
 pub(crate) fn basis_with(
     state: &mut State<'_>,
     point: Point,

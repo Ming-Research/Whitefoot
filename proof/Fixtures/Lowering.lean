@@ -15,8 +15,10 @@ the control its last event gives.
 
 `checkRun` runs the lowered code on the machine and checks, at every step a
 frame is about to take, that the step realizes its node (`stepRealizes`)
-under the values the run gave the captured symbols, and that the
-conclusions of the statements with fixtures hold there. It shows less than
+under the values the run gave the captured symbols, that every frame of the
+strand agrees with the analysis (`frameAgrees`, the invariant
+`FramesAgree`), and that the conclusions of the statements with fixtures hold
+there. It shows less than
 `RealizesProgram`: only that these runs realize their programs.
 -/
 
@@ -164,10 +166,23 @@ def nd (evs : List (Ev T)) (succ : List Nat) (back : Option Nat := none) (counte
 /-- A point: a function and a node. -/
 abbrev Pt := Nat × Nat
 
-/-- A program with the derivation's answers, which the lowering reads. -/
+/-- A program with the derivation's answers, which the lowering reads, and the
+changes `patch` makes to the lowering's rows at some points: the code of a
+counterexample, which departs from the lowering there. -/
 structure Lowered where
   prog : Program T
   facts : List (Nat × Query T) := []
+  patch : List (Pt × (Row Pt → Row Pt)) := []
+
+/-- A row with each value it writes changed by `f`, given the place it
+writes, and the control it ends with changed by `g`. -/
+def patchRow (f : Place → Held → Held) (g : Control Pt → Control Pt) : Row Pt → Row Pt
+  | .read p k => .read p fun h => patchRow f g (k h)
+  | .consume p k => .consume p fun h => patchRow f g (k h)
+  | .write p v next => .write p (f p v) (patchRow f g next)
+  | .claim p u k => .claim p u fun h => patchRow f g (k h)
+  | .outside why => .outside why
+  | .finish c => .finish (g c)
 
 /-- The derivation at node `j` of function `fn`: the facts listed for `fn`. -/
 def Lowered.pr (L : Lowered) (fn : Nat) (_ : Nat) (q : Query T) : Bool := L.facts.contains (fn, q)
@@ -290,6 +305,23 @@ def writesRow (act : ActId) : List (String × Held) → Row Pt → Row Pt
   | [], next => next
   | (x, v) :: rest, next => .write (Place.binding act x) v (writesRow act rest next)
 
+/-- The bindings a call makes in its callee `cb`'s activation of the values
+`hs` it passes: each parameter's, then each reference parameter's entry target
+(`Body.boundNames`). -/
+def bindingsOf (cb : Option (Body T)) (hs : List Held) : List (String × Held) :=
+  match cb with
+  | none => []
+  | some cb =>
+    let ps := cb.params.zip hs
+    ps.map (fun (p, h) => (p.1, h)) ++ (ps.filter (·.1.2.2 == .ref)).map fun (p, h) => (entryName p.1, h)
+
+/-- The bindings a self transfer writes the value `h` it moves into, for its
+parameter `p`: the parameter's, and a reference parameter's entry target. -/
+def paramBinds : Option (String × T × BindMode) → Held → List (String × Held)
+  | some (x, _, .ref), h => [(x, h), (entryName x, h)]
+  | some (x, _, _), h => [(x, h)]
+  | none, h => [("", h)]
+
 /-- The machine path of a static path of fields and payload fields. -/
 def stepsPath : List (StepR T) → Option Path
   | [] => some []
@@ -355,25 +387,23 @@ def lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (nod
   match e with
   | .scopeExit _ => .finish (.scopeExit (ends.map (Root.binding act)) rel next)
   | .call f args _ dest false =>
-    argsRow b act args fun hs =>
-      let params := ((L.prog[f]?).map fun cb => cb.params.map (·.1)).getD []
-      .finish (.call (f, 0) (params.zip hs) (dest.map (Place.binding act)) next)
+    argsRow b act args fun hs => .finish (.call (f, 0) (bindingsOf L.prog[f]? hs) (dest.map (Place.binding act)) next)
   | .update p f args _ =>
     resolveRow b act p fun sel => onePlace sel fun q =>
       let rest := fun (h : Held) => argsRow b act args fun hs =>
-        let params := ((L.prog[f]?).map fun cb => cb.params.map (·.1)).getD []
-        .finish (.call (f, 0) (params.zip (h :: hs)) (some q) next)
+        .finish (.call (f, 0) (bindingsOf L.prog[f]? (h :: hs)) (some q) next)
       if targetConsumed c p then .consume q rest else .read q rest
   | .ret s _ =>
     leavesRow b act ((s.map Src.leaves).getD []) fun hs =>
-      .finish (.ret (s.map fun s => srcValue s hs))
+      match s.map fun s => srcValue s hs with
+      | some (.owned v) => .finish (.ret (some v))
+      | none => .finish (.ret none)
+      | some _ => .outside "a return of a reference"
   | .transfer f n =>
-    let params := ((L.prog[f]?).map fun cb => cb.params.map (·.1)).getD []
+    let params := ((L.prog[f]?).map (·.params)).getD []
     let rec moves : List Nat → Row Pt
       | [] => .finish (.goto (f, 0))
-      | i :: is =>
-        .consume (Place.binding act (tempName "arg" i)) fun h =>
-          .write (Place.binding act (params.getD i "")) h (moves is)
+      | i :: is => .consume (Place.binding act (tempName "arg" i)) fun h => writesRow act (paramBinds params[i]? h) (moves is)
     moves (List.range n)
   | .share x s t =>
     leavesRow b act s.leaves fun hs =>
@@ -410,9 +440,16 @@ def nodeRow (L : Lowered) (fn j : Nat) (act : ActId) : Row Pt :=
       evsRow L c b fn act node rel ends st0 node.evs
     | _, _ => .outside "no node"
 
+/-- The row of the code at a point for an activation: the lowering's, as
+`patch` changes it there. -/
+def Lowered.rowAt (L : Lowered) (pt : Pt) (act : ActId) : Row Pt :=
+  match L.patch.find? (·.1 == pt) with
+  | some (_, g) => g (nodeRow L pt.1 pt.2 act)
+  | none => nodeRow L pt.1 pt.2 act
+
 instance : Code Lowered Pt where
   entry _ := (0, 0)
-  rowAt L pt act := nodeRow L pt.1 pt.2 act
+  rowAt L pt act := L.rowAt pt act
 
 /-! ## Runs and their checks -/
 
@@ -469,8 +506,35 @@ def lostOwners (act : ActId) (here : String) : RowResult Pt → List Finding
       | _ => none
   | _ => []
 
-/-- The checks at a frame about to take a step: that it realizes its node,
-and the conclusions of `ConsumedNotReused`, `ValidReferenceExists`,
+/-- The frames of a strand, from `g` down, that do not agree with the
+analysis's state on entry to their node (`frameAgrees`): the running frame,
+and each frame waiting on a call, but at the places `holes` the frames above
+it write on their return; and each waiting frame that does not hold what the
+frame `above` it was passed (`argsHeld`). -/
+def stackChecks (L : Lowered) (vals : Vals) (m : Machine Pt) : List (Frame Pt) → List Place → Option (Frame Pt) →
+    List Finding
+  | [], _, _ => []
+  | g :: rest, holes, above =>
+    let here := s!"function {g.point.1} node {g.point.2}"
+    let agrees : Bool :=
+      match L.prog[g.point.1]? with
+      | some b =>
+        match ((analyzeBody cells (L.pr g.point.1) b).pass.ins[g.point.2]?).bind id with
+        | some a => frameAgrees cells (valOf vals g.act) m.store m.trace b g.act holes a
+        | none => false
+      | none => false
+    let held : Bool :=
+      match above with
+      | some ab => argsHeld cells L.prog L.pr (valOf vals g.act) m.store g.point.1 g.point.2 g.act ab.point.1 ab.act
+      | none => true
+    (if agrees then [] else [("FrameAgrees", here)]) ++
+      (if held then [] else [("FrameAgrees", s!"{here}: what it passed")]) ++
+      stackChecks L vals m rest (holes ++ g.dest.toList) (some g)
+
+/-- The checks at a frame about to take a step: that it realizes its node
+(a step that makes its node's accesses and control and does not realize it
+is reported with what it leaves), that the strand's frames agree with the
+analysis (`FramesAgree`, `stackChecks`), and the conclusions of `ConsumedNotReused`, `ValidReferenceExists`,
 `StaticValidityIsRefValid`, `NoHoleObserved` and the owners
 `ReleasedExactlyOnce` says no step loses there. -/
 def frameChecks (L : Lowered) (vals : Vals) (m : Machine Pt) (st : Strand Pt) (f : Frame Pt) : List Finding :=
@@ -479,10 +543,17 @@ def frameChecks (L : Lowered) (vals : Vals) (m : Machine Pt) (st : Strand Pt) (f
   | none => [("realizes", s!"no function {fn}")]
   | some b =>
     let an := analyzeBody cells (L.pr fn) b
-    let res := execRow st.reach (nodeRow L fn j f.act) m.store []
+    let res := execRow st.reach (L.rowAt (fn, j) f.act) m.store []
     let realized := stepRealizes cells (valOf vals f.act) L.prog (fun p => some p) L.pr fn j m.store f.act res
     let here := s!"function {fn} node {j}"
-    let r1 : List Finding := (if realized then [] else [("realizes", here)]) ++ lostOwners f.act here res
+    let acts : Bool :=
+      match nodeAt? cells L.prog L.pr fn j, res with
+      | some (c, st0, node), .ok store evs ctl =>
+        stepActs c fn L.prog (fun p => some p) (valOf vals f.act) m.store f.act st0 node store evs ctl
+      | _, _ => false
+    let r1 : List Finding :=
+      (if realized then [] else [("realizes", if acts then s!"{here}: what it leaves" else here)]) ++
+        lostOwners f.act here res ++ stackChecks L vals m st.frames [] none
     match (an.pass.ins[j]?).bind id with
     | none => r1
     | some a =>

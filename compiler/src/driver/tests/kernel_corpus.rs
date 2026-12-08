@@ -1,10 +1,12 @@
 //! One check of every conformance case with the new checker's recordings on,
 //! shared by the tests that read them: the type properties (C11), the
-//! relation formation (C5), the state (C2), the fact sources over it (C4)
-//! and the overlap permission (C9), each beside the active checker, which
-//! stays the acceptance path.
-//! These tests read what the recordings saw, and the property test also each
-//! case's first refusal.
+//! relation formation (C5), the state (C2), the fact sources over it (C4),
+//! the derivation over it with each certificate it records (C3, C6), the
+//! overlap permission (C9) and the redundancy judgments over the forms it
+//! keeps (C8), each beside the active checker, which stays the acceptance
+//! path.
+//! These tests read what the recordings saw, and the property and
+//! redundancy tests also each case's first refusal.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -22,6 +24,7 @@ use crate::semantic::kernel::permission::{Accumulation, Apart, Disposition, Over
 use crate::semantic::kernel::sources::obligations::RecordKind;
 use crate::semantic::kernel::sources::{ExitAnswer, Slot};
 use crate::semantic::kernel::state::recording::{Recording as States, StateRecord};
+use crate::semantic::tests::kernel_derive::redundancy::{Judged, judge_forms};
 
 /// What one case's check recorded, and its first refusal, if any.
 pub(super) struct CaseRecords {
@@ -31,6 +34,9 @@ pub(super) struct CaseRecords {
     pub(super) relations: Vec<FormationRecord>,
     pub(super) states: Vec<StateRecord>,
     pub(super) permissions: Vec<GroupRecord>,
+    /// The redundancy judgments of the forms the check kept, each judged
+    /// twice on a state formed again, or why they stopped.
+    pub(super) redundancy: Result<Judged, String>,
 }
 
 /// Every conformance case, each a single file or a module program's
@@ -52,17 +58,24 @@ pub(super) fn corpus() -> &'static [CaseRecords] {
 fn case_records(path: &Path) -> CaseRecords {
     let properties = Properties::start();
     let relations = Relations::start();
-    let states = States::with_sources();
+    let states = States::with_sources_and_forms();
     let permissions = Permissions::start();
+    let certificates = Certificates::start();
     let refusal = check_case(path);
-    let (states, _) = states.finish();
+    let (properties, relations, permissions) = (properties.finish(), relations.finish(), permissions.finish());
+    let certificates = certificates.finish();
+    let (states, kept) = states.finish();
+    // Judged once every recording has finished, so that forming the kept
+    // forms' states again records nothing.
+    let redundancy = judge_forms(&kept, &relations, &certificates, 2).map_err(|failure| failure.0);
     CaseRecords {
         case: path.to_path_buf(),
         refusal,
-        properties: properties.finish(),
-        relations: relations.finish(),
+        properties,
+        relations,
         states,
-        permissions: permissions.finish(),
+        permissions,
+        redundancy,
     }
 }
 

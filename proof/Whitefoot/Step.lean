@@ -62,8 +62,9 @@ inductive Control (P : Type) where
   caller's strand, its parameters bound to `args`; its result is written to
   `dest`, and the caller goes on at `resume`. -/
   | call (entry : P) (args : List (String × Held)) (dest : Option Place) (resume : P)
-  /-- Return from the activation with its result. -/
-  | ret (result : Option Held)
+  /-- Return from the activation with its result, a value: a reference never
+  escapes the function that formed or received it [REF-3]. -/
+  | ret (result : Option Owned)
   /-- Start a context executing the call at `entry` [WAIT-3]; `dest` is the
   binding of a binding statement, which holds the call's result from the
   join on, and `none` for a whole statement. -/

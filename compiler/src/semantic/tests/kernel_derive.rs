@@ -11,6 +11,7 @@
 mod adversarial;
 mod invariants;
 mod probes;
+pub(crate) mod redundancy;
 
 use std::collections::BTreeMap;
 

@@ -30,7 +30,7 @@ mod range_judgment;
 mod tree;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use crate::{NodePath, ResolutionIssue, SyntaxCoordinate};
 
