@@ -407,3 +407,90 @@ fn the_drafts_permission_cases_get_their_stated_permissions() {
         );
     }
 }
+
+/// [PAR-1, PAR-4] a read is part of a pair of accumulating accesses of one
+/// cell only where its value reaches that cell's accumulating writes: the
+/// first statement reads `y` and writes `x`, and the second accumulates `y`.
+/// Both bindings hold `seed`, so by value equality the first statement's
+/// write accumulates `x` from the value it read from `y`; but its read of `y`
+/// reaches no write of `y`, so `y` is no cell the first member accumulates
+/// [PAR-4, "every other access of a member to an accumulated cell"], and the
+/// read and the second statement's write of `y` are one path, not disjoint
+/// [PAR-1]. In order `x` ends at `seed + 1`; with the second statement first
+/// it would end at `seed + 6`. The function returns a constant so that no
+/// later use names the two statements' values.
+#[test]
+fn a_read_whose_value_another_cell_accumulates_is_not_an_accumulation_of_its_own_cell() {
+    let functions = concrete(
+        "fn crossed(seed: u64) -> result: u64 pure {\n  let x = seed;\n  let y = seed;\n  set x = y +wrap 1_u64;\n  set y = y +wrap 5_u64;\n  return 0_u64;\n}\n",
+    );
+    let (record, permissions) = function(&functions, "crossed");
+    let pair = permissions
+        .pairs
+        .iter()
+        .find(|pair| record.spell(&pair.first).contains("set x = y +wrap 1_u64;"))
+        .unwrap_or_else(|| panic!("the pair of the two `set` statements is judged:\n{}", report(&functions, "crossed")));
+    assert!(
+        record.spell(&pair.second).contains("set y = y +wrap 5_u64;"),
+        "{}",
+        report(&functions, "crossed")
+    );
+    assert_ne!(
+        kind(&pair.verdict),
+        "granted",
+        "the read of `y` and the write of `y` overlap:\n{}",
+        report(&functions, "crossed")
+    );
+}
+
+const CALLED_APART: &str = "fn reduce() -> result: u8 pure {\n  let filters = array_filled::<u8, 4>(value: 16_u8);\n  for (\n    row in 0_u64..4_u64,\n    apart(i, j) {\n    }\n  ) {\n    mark(flags: &filters, bits: 3_u8);\n  }\n  return filters[0_u64];\n}\n";
+
+/// [PAR-3, PAR-2] a certificate's obligation counts a pair as accumulating
+/// only where the reads and writes of its accumulation lie in the loop body
+/// itself, so a call's accesses are its declared row and the callee's body
+/// does not bear on the verdict [PAR-3]: the two iterations' calls of `mark`
+/// write `filters` whole, which rejects the certificate with that pair as a
+/// refuted overlap. The loop's permission [PAR-2] reads the callee's body
+/// [PAR-4] and is granted, accumulating `filters` by `ior`.
+#[test]
+fn a_certificate_counts_no_accumulation_through_a_call() {
+    let (_, groups) = judged(&format!("{MARK_HELPER}{CALLED_APART}{MAIN}"));
+    let functions = concrete_of(groups);
+    let (record, _) = function(&functions, "reduce");
+    let counted = only_loop(&functions, "reduce");
+    assert_eq!(kind(&counted.verdict), "granted", "{}", report(&functions, "reduce"));
+    assert!(
+        counted.cells.iter().any(|cell| cell.accumulation == Accumulation::Row("ior")),
+        "{counted:?}"
+    );
+    let Some(Apart::Rejects { at, overlapping, refuted }) = &counted.apart else {
+        panic!("the certificate rejects: {}", report(&functions, "reduce"));
+    };
+    let rejected = rejection(at, overlapping, |node| record.spell(node));
+    assert_eq!(rejected.rule, "PAR-3");
+    assert!(
+        record.spell(&overlapping.first.node).contains("mark(flags: &filters, bits: 3_u8)")
+            && record.spell(&overlapping.second.node).contains("mark(flags: &filters, bits: 3_u8)"),
+        "{}",
+        rejected.payload
+    );
+    assert_eq!((overlapping.disposition, *refuted), (Disposition::Refuted, true), "{}", rejected.payload);
+}
+
+const ENDLESS_APART: &str = "fn spin(cells: &Box<Array<u64>>) -> result: unit writes(cells) {\n  if 4_u64 <= cells^.inner.len {\n    for (\n      k in 0_u64..4_u64,\n      apart(i, j) {\n      }\n    ) {\n      set cells^.inner[k] = k;\n      loop {\n        continue;\n      }\n    }\n  }\n  return unit;\n}\n";
+
+/// [PAR-3, PAR-2] a certificate is a required obligation that holds or
+/// rejects for any two distinct values of the binder within the range,
+/// whether or not an iteration reaches its continuation [PAR-2: "when one
+/// iteration does not reach its continuation"]: this loop's body writes the
+/// element at its own index and then never completes, so no backedge returns
+/// to the loop's test, and its two iterations' writes `cells^.inner[i]` and
+/// `cells^.inner[j]` are disjoint. The certificate holds; the function's
+/// judgment does not fail.
+#[test]
+fn a_certificate_on_a_loop_whose_body_never_completes_holds() {
+    let (_, groups) = judged(&format!("{ENDLESS_APART}{MAIN}"));
+    let functions = concrete_of(groups);
+    let counted = only_loop(&functions, "spin");
+    assert_eq!(counted.apart, Some(Apart::Holds), "{}", report(&functions, "spin"));
+}
