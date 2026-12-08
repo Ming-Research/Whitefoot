@@ -403,7 +403,10 @@ callee's signature says: a call's arguments (`argsTyped`), a call's
 destination of the callee's result type, a self-tail call and its transfer
 naming the function itself, a transfer moving every parameter, an update's
 target of the type of the callee's result and first parameter, and a return
-of a value wherever the function declares a result. -/
+of a value wherever the function declares a result; and as the reference
+variables it binds are declared: a formation's place of the variable's type,
+or a range of its element type (`tyAgrees`), and each binder of a selection
+through a reference of its payload field's type [TYPE-8]. -/
 def evTyped (tc : TypeCells Ty) (prog : Program Ty) (fn : Nat) (b : Body Ty) : Ev Ty → Bool
   | .call f args _ dest tail =>
     match prog[f]? with
@@ -423,14 +426,31 @@ def evTyped (tc : TypeCells Ty) (prog : Program Ty) (fn : Nat) (b : Body Ty) : E
     | _, _ => false
   | .ret s _ => b.result.isNone || s.isSome
   | .transfer f n => f == fn && n == b.params.length
+  | .formRef r p =>
+    match b.decl? r, b.placeTy tc p with
+    | some (t, .ref), some tp => tyAgrees tc p tp t
+    | _, _ => false
+  | .formRange r base lo hi =>
+    match b.decl? r, b.placeTy tc base with
+    | some (t, .ref), some tb => tyAgrees tc (base.extend [.range tb lo hi]) tb t
+    | _, _ => false
+  | .selectRef p v bs =>
+    match b.placeTy tc p with
+    | some tp =>
+      bs.all fun (x, i) =>
+        match b.decl? x with
+        | some (t, .ref) => stepTy tc tp (.payload v i) == some t
+        | _ => false
+    | none => false
   | _ => true
 
 /-- Whether every event of every function of a program is typed as its
-callee's signature says (`evTyped`): the part of the typing of calls and
-returns [FN-1, FN-6, FN-10, OP-12] a run needs, so that the value a call's
-destination receives, and the places a reference parameter selects, are of
-the types the callee and the caller declare. Part L6 judges it; here it is a
-premise of `RealizesProgram`. -/
+callee's signature says and as the reference variables it binds are declared
+(`evTyped`): the part of the typing of calls, returns and formations [FN-1,
+FN-6, FN-10, OP-12, TYPE-8] a run needs, so that the value a call's
+destination receives, and the places a reference parameter or variable
+selects, are of the types the callee and the body declare. Part L6 judges it;
+here it is a premise of `RealizesProgram`. -/
 def callsTyped (tc : TypeCells Ty) (prog : Program Ty) : Bool :=
   (List.range prog.length).all fun fn =>
     match prog[fn]? with

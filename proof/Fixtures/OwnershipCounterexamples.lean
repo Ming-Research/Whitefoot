@@ -725,7 +725,9 @@ its declared type's shape. `main` declares `r: &u64` and forms `r = &x` with
 `x: Token`. Every step realizes its node, and after the formation `r` is valid
 and selects a place holding a `Token`, so the frame does not agree at the next
 node: nothing typed a formation (`evTyped` typed calls, updates, returns and
-transfers), and `wrongRefType`'s correction was for arguments. -/
+transfers), and `wrongRefType`'s correction was for arguments. `callsTyped`
+now types each formation and each binder of a selection through a reference
+as its reference variable is declared, which this formation is not. -/
 
 /-- `r = &x` with `x: Token` and `r: &u64`. -/
 def mistypedFormation : Lowered :=
@@ -737,10 +739,12 @@ def mistypedFormation : Lowered :=
         nd [.scopeExit [["x", "r"]]] [3],
         nd [retStatus 0] []] }] }
 
-#guard premisesHold mistypedFormation
+#guard programPremisesHold mistypedFormation
 #guard realizedThroughout (checkRun mistypedFormation)
 #eval expectEq "mistypedFormation's first frame that does not agree"
   (((checkRun mistypedFormation).of "FrameAgrees").head?) (some "function 0 node 2")
+#guard !callsTyped cells mistypedFormation.prog
+#guard !premisesHold mistypedFormation
 
 /-! ## A reference argument of another storage shape
 
