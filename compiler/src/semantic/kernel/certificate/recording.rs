@@ -16,7 +16,7 @@ use std::cell::RefCell;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use super::super::relation::recording::{FormationRecord, Site};
-use super::super::relation::{FormationFailure, Formed, Operand, Read, Written};
+use super::super::relation::{FormationFailure, Formed, Operand, Read, WrittenComparison};
 use super::{Multiplicity, Named, Premise, Step};
 use crate::{DeclarationId, NodePath};
 
@@ -45,8 +45,9 @@ pub(crate) struct WrittenStep {
 pub(crate) enum WrittenPremise {
     Comparison {
         formed: Result<Formed<Read>, FormationFailure>,
-        /// The operator as written and whether both sides are integers.
-        shape: Result<(Written, bool), FormationFailure>,
+        /// The operator as written and, for integer sides, the comparison
+        /// as DER-1 writes it.
+        shape: Result<WrittenComparison<Read>, FormationFailure>,
     },
     Named {
         name: String,
@@ -202,7 +203,7 @@ impl Records {
                             }),
                             Err(failure) => Err(failure.clone()),
                         },
-                        shape: shape.as_ref().ok().copied(),
+                        shape: shape.as_ref().ok().cloned(),
                         multiplicity: step.multiplicity.clone(),
                     },
                     WrittenPremise::Named {

@@ -31,8 +31,8 @@ use super::derive::number::Num;
 use super::derive::problem::integer_constant;
 use super::derive::{Judgment, Outcome as Derived, Shortcuts, basis, judge as derive_one, judge_with};
 use super::relation::{
-    Atom, CompareOp, Exact, Formed, FormationFailure, Linear, Operand, OverI128, Read, Relation, Sum, Written,
-    compare,
+    Bound, CompareOp, Exact, Formed, FormationFailure, Linear, Operand, OverI128, Read, Relation, Sum, Written,
+    WrittenComparison, compare,
 };
 use super::state::facts::Fact;
 use super::state::values::ValueId;
@@ -75,9 +75,9 @@ pub(crate) enum Premise {
     /// A comparison in parentheses, with the multiplicity written before it.
     Comparison {
         relation: Result<Relation<Read>, FormationFailure>,
-        /// The operator as written and whether both sides are integers;
-        /// none where the sides do not form.
-        shape: Option<(Written, bool)>,
+        /// The operator as written and, for integer sides, the comparison
+        /// as DER-1 writes it; none where the sides do not form.
+        shape: Option<WrittenComparison<Read>>,
         multiplicity: Option<Multiplicity>,
     },
     /// A name applied to values [PRF-2].
@@ -144,9 +144,10 @@ pub(crate) enum Outcome {
 enum Shape<'s> {
     Comparison {
         relation: &'s Relation<Read>,
-        /// The multiplicity, where one is written, and whether both sides
-        /// of its comparison are integers, which its fold needs.
-        multiplicity: Option<(&'s Multiplicity, bool)>,
+        /// The comparison as DER-1 writes it, where both sides are
+        /// integers.
+        bound: Option<&'s Bound<Read>>,
+        multiplicity: Option<&'s Multiplicity>,
     },
     /// A named step whose name one lookup found, at as many values as its
     /// instance takes; its instance is not formed.
@@ -157,17 +158,25 @@ enum Shape<'s> {
 struct FormedStep {
     /// The comparison the step derives.
     derived: Relation<ValueId>,
+    /// The comparison as DER-1 writes it over the entering values, where
+    /// both sides are integers: what a multiplied step scales, and what a
+    /// repeated step is compared by [PRF-1].
+    bound: Option<Bound<ValueId>>,
     /// The multiplicity's value and spelling, where one is written.
-    multiplied: Option<Multiplied>,
+    multiplied: Option<(Factor, String)>,
 }
 
-/// A multiplied step's multiplicity over the values of the entering state.
-struct Multiplied {
-    factor: Factor,
-    spelling: String,
-    /// Whether both sides of the comparison are integers: a product with a
-    /// value of another type folds to no exact multiplication [PRF-1].
-    integers: bool,
+impl FormedStep {
+    /// Whether two steps state one comparison once each is written as
+    /// DER-1 writes it, whatever their multiplicities [PRF-1]: a comparison
+    /// of integers by its bound, any other by its formed relation.
+    fn repeats(&self, earlier: &Self) -> bool {
+        match (&self.bound, &earlier.bound) {
+            (Some(bound), Some(other)) => bound == other,
+            (None, None) => self.derived == earlier.derived,
+            _ => false,
+        }
+    }
 }
 
 /// A multiplicity's value: a binding's value, or a const's integer.
@@ -221,11 +230,14 @@ fn shapes(steps: &[Step]) -> Result<Vec<Shape<'_>>, Fault> {
                     admitted(step, multiplicity)?;
                 }
                 let relation = formation(step, relation.as_ref())?;
-                let multiplicity = match multiplicity {
-                    Some(multiplicity) => Some((multiplicity, scalable(step, *shape)?)),
-                    None => None,
-                };
-                Ok(Shape::Comparison { relation, multiplicity })
+                if multiplicity.is_some() {
+                    scalable(step, shape.as_ref())?;
+                }
+                Ok(Shape::Comparison {
+                    relation,
+                    bound: shape.as_ref().and_then(|shape| shape.bound.as_ref()),
+                    multiplicity: multiplicity.as_ref(),
+                })
             }
             Premise::Named(named) => {
                 lookup(step, named)?;
@@ -248,7 +260,11 @@ pub(crate) fn judge(state: &mut State<'_>, point: Point, target: &Target, steps:
     let mut formed = Vec::with_capacity(steps.len());
     for shape in &shapes {
         formed.push(match shape {
-            Shape::Comparison { relation, multiplicity } => match on_values(state, point, relation, *multiplicity) {
+            Shape::Comparison {
+                relation,
+                bound,
+                multiplicity,
+            } => match on_values(state, point, relation, *bound, *multiplicity) {
                 Ok(formed) => Some(formed),
                 Err(fault) => return Ok(fault.outcome()),
             },
@@ -289,7 +305,7 @@ pub(crate) fn judge(state: &mut State<'_>, point: Point, target: &Target, steps:
         ));
     };
     for (later, step) in formed.iter().enumerate() {
-        if let Some(earlier) = formed[..later].iter().position(|other| other.derived == step.derived) {
+        if let Some(earlier) = formed[..later].iter().position(|other| step.repeats(other)) {
             return Ok(rejected(Prf1 {
                 node: steps[later].node.clone(),
                 step: Some(steps[later].spelling.clone()),
@@ -313,21 +329,20 @@ pub(crate) fn judge(state: &mut State<'_>, point: Point, target: &Target, steps:
         }
         let relation = match &step.multiplied {
             None => step.derived.clone(),
-            Some(multiplied) => {
+            Some((factor, multiplicity)) => {
                 // A side that is no integer has no exact multiplication with
                 // the multiplicity: the product with its first value folds
                 // to nothing, and no binding can give one.
-                let folded = if multiplied.integers {
-                    fold(state, point, &step.derived, &multiplied.factor)?
-                } else {
-                    Folded::Unfolded { term: 1 }
+                let folded = match &step.bound {
+                    Some(bound) => fold(state, point, bound, factor)?,
+                    None => Folded::Unfolded { term: 1 },
                 };
                 match folded {
                     Folded::Relation(relation) => relation,
                     Folded::Unfolded { term } => {
-                        let repair = if multiplied.integers {
+                        let repair = if step.bound.is_some() {
                             Alternative::BindProduct {
-                                multiplicity: multiplied.spelling.clone(),
+                                multiplicity: multiplicity.clone(),
                                 term,
                                 step: written.spelling.clone(),
                             }
@@ -427,18 +442,40 @@ fn on_values(
     state: &mut State<'_>,
     point: Point,
     relation: &Relation<Read>,
-    multiplicity: Option<(&Multiplicity, bool)>,
+    bound: Option<&Bound<Read>>,
+    multiplicity: Option<&Multiplicity>,
 ) -> Result<FormedStep, Fault> {
     let derived = named_values(state, point, relation)?;
+    let bound = match bound {
+        None => None,
+        Some(bound) => Some(bound_values(state, point, bound)?),
+    };
     let multiplied = match multiplicity {
         None => None,
-        Some((multiplicity, integers)) => Some(Multiplied {
-            factor: factor(state, point, multiplicity)?,
-            spelling: multiplicity.spelling().to_owned(),
-            integers,
-        }),
+        Some(multiplicity) => Some((factor(state, point, multiplicity)?, multiplicity.spelling().to_owned())),
     };
-    Ok(FormedStep { derived, multiplied })
+    Ok(FormedStep {
+        derived,
+        bound,
+        multiplied,
+    })
+}
+
+/// `bound` over the values its reads name at `point`, terms that name one
+/// value merged.
+fn bound_values(state: &mut State<'_>, point: Point, bound: &Bound<Read>) -> Result<Bound<ValueId>, Fault> {
+    let written = bound
+        .sum
+        .linear()
+        .map_err(|OverI128| Fault::Unsupported("a step's comparison leaves i128".to_owned()))?;
+    let mut sum = Sum::constant(Exact::from(written.constant));
+    for (read, coefficient) in &written.terms {
+        let value = state
+            .value_of(point, read)?
+            .ok_or_else(|| Fault::Unsupported("the state names no value for a read of a step".to_owned()))?;
+        sum.add_term(value, &Exact::from(*coefficient));
+    }
+    Ok(Bound { sum, op: bound.op })
 }
 
 /// A formation's outcome as a step's: a refused form rejects at its node,
@@ -498,12 +535,12 @@ fn admitted(step: &Step, multiplicity: &Multiplicity) -> Result<(), Fault> {
 
 /// Whether a multiplied step's comparison, as written, is one of `<`,
 /// `<=`, `==`, `>=` and `>` [PRF-1], the multiplicity's group of
-/// conditions, judged once the comparison forms; and, where it is, whether
-/// both its sides are integers, which only its fold judges.
-fn scalable(step: &Step, shape: Option<(Written, bool)>) -> Result<bool, Fault> {
+/// conditions, judged once the comparison forms; whether its sides are
+/// integers only its fold judges.
+fn scalable(step: &Step, shape: Option<&WrittenComparison<Read>>) -> Result<(), Fault> {
     match shape {
-        Some((Written::NotEqual, _)) => {}
-        Some((_, integers)) => return Ok(integers),
+        Some(shape) if shape.written == Written::NotEqual => {}
+        Some(_) => return Ok(()),
         None => {
             return Err(Fault::Unsupported(format!(
                 "the sides of the step {} do not form",
@@ -551,45 +588,63 @@ enum Folded {
     Unsupported(String),
 }
 
-/// Folds n * e for a step whose comparison over values is `derived`
-/// [PRF-1]: each product of n with a value w of e is the result of an exact
-/// multiplication of n and w, in either order, applied on every path to the
-/// step [STATE-3] where its domain is derived [OP-17].
-fn fold(state: &mut State<'_>, point: Point, derived: &Relation<ValueId>, factor: &Factor) -> Result<Folded, StateFailure> {
-    let atom = match derived {
-        // A comparison of constants: n * e is a constant of e's sign.
-        Relation::True | Relation::False => return Ok(Folded::Relation(derived.clone())),
-        Relation::Atom(Atom::Compare(atom)) => atom,
-        _ => return Ok(Folded::Unsupported("a multiplied step is not one comparison".to_owned())),
-    };
-    let mut sum = Sum::<ValueId>::constant(Exact::default());
-    match factor {
-        Factor::Value(value) => sum.add_term(*value, &Exact::from(atom.constant())),
-        Factor::Const(value) => sum.add_scaled(&Sum::constant(Exact::from(atom.constant())), &value.exact()),
-    }
-    for (term, (value, coefficient)) in atom.terms().iter().enumerate() {
-        match product(state, point, factor, *value)? {
-            Some(result) => sum.add_term(result, &Exact::from(*coefficient)),
-            None => return Ok(Folded::Unfolded { term: term + 1 }),
-        }
-    }
-    let written = match atom.op() {
+/// Folds n * e for a step whose comparison, as DER-1 writes it over values,
+/// is `bound`, `e <= 0` or `e == 0` [PRF-1]: e is scaled as written, before
+/// any division by a common divisor, and each product of n with a value w
+/// of e is the result of an exact multiplication of n and w, in either
+/// order, applied on every path to the step [STATE-3] where its domain is
+/// derived [OP-17].
+fn fold(state: &mut State<'_>, point: Point, bound: &Bound<ValueId>, factor: &Factor) -> Result<Folded, StateFailure> {
+    let written = match bound.op {
         CompareOp::Eq => Written::Equal,
         CompareOp::Le => Written::LessEqual,
         CompareOp::Ne => return Ok(Folded::Unsupported("a multiplied step's comparison is `!=`".to_owned())),
     };
+    let Ok(e) = bound.sum.linear() else {
+        return Ok(Folded::Unsupported("a step's comparison leaves i128".to_owned()));
+    };
+    let mut sum = Sum::<ValueId>::constant(Exact::default());
+    match factor {
+        Factor::Value(value) => sum.add_term(*value, &Exact::from(e.constant)),
+        Factor::Const(value) => sum.add_scaled(&Sum::constant(Exact::from(e.constant)), &value.exact()),
+    }
+    for (term, (value, coefficient)) in e.terms.iter().enumerate() {
+        match product(state, point, factor, *value)? {
+            Product::Result(result) => sum.add_term(result, &Exact::from(*coefficient)),
+            Product::Missing => return Ok(Folded::Unfolded { term: term + 1 }),
+            Product::Two => {
+                return Ok(Folded::Unsupported(
+                    "two applications of the exact multiplication on every path to the step, one in each order, give two values, and PRF-1 does not say which the product folds to".to_owned(),
+                ));
+            }
+        }
+    }
     Ok(match compare(&sum, written, &Sum::constant(Exact::default())) {
         Ok(relation) => Folded::Relation(relation),
         Err(OverI128) => Folded::Unsupported("a folded step leaves i128".to_owned()),
     })
 }
 
+/// What a product of the multiplicity and a value folds to.
+enum Product {
+    /// The one result of the exact multiplication applied on every path to
+    /// the step.
+    Result(ValueId),
+    /// No application on every path to the step.
+    Missing,
+    /// Two results, `n * w` and `w * n`, each applied on every path to the
+    /// step: the state holds them apart [STATE-3].
+    Two,
+}
+
 /// The result of an exact multiplication of the multiplicity and `value`
 /// applied on every path to `point` with its domain derived, where there is
-/// one.
-fn product(state: &mut State<'_>, point: Point, factor: &Factor, value: ValueId) -> Result<Option<ValueId>, StateFailure> {
+/// one. Applications are grouped by their result, which their operands'
+/// order selects [STATE-3], and each group covers the paths or not on its
+/// own; an application that lies on no path to the point covers nothing.
+fn product(state: &mut State<'_>, point: Point, factor: &Factor, value: ValueId) -> Result<Product, StateFailure> {
     let form = state.form();
-    let mut applied = Vec::new();
+    let mut applied = std::collections::BTreeMap::<ValueId, Vec<Point>>::new();
     for (block, body) in form.blocks.iter().enumerate() {
         let block = IrBlockId(u32::try_from(block).map_err(|_| StateFailure("too many blocks".to_owned()))?);
         if !state.reachable(block) {
@@ -624,20 +679,21 @@ fn product(state: &mut State<'_>, point: Point, factor: &Factor, value: ValueId)
             }
             let at = Point { block, index };
             if row_domain(state, at, operation, &operands)? == Domain::Derived {
-                applied.push((at, state.class(*result)?));
+                applied.entry(state.class(*result)?).or_default().push(at);
             }
         }
     }
-    let Some((_, result)) = applied.first().copied() else {
-        return Ok(None);
-    };
-    // Equal rows on equal operand values are one value [STATE-3]; a second
-    // result would be a defect of the state.
-    if applied.iter().any(|(_, other)| *other != result) {
-        return Err(StateFailure("two applications of one row on one operand pair name two values".to_owned()));
+    let mut covering = Vec::new();
+    for (result, points) in &applied {
+        if covers(state, points, point) {
+            covering.push(*result);
+        }
     }
-    let points = applied.iter().map(|(at, _)| *at).collect::<Vec<_>>();
-    Ok(covers(state, &points, point).then_some(result))
+    Ok(match covering.as_slice() {
+        [] => Product::Missing,
+        [result] => Product::Result(*result),
+        _ => Product::Two,
+    })
 }
 
 /// Whether every path from the function's entry to `point` passes one of

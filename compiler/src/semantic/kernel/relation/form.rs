@@ -19,7 +19,8 @@ use crate::{DeclarationId, NodePath, Production};
 use super::super::super::model::{CheckedMeasure, CheckedType, FloatType, IntegerType};
 use super::{
     Application, Atom, DomainAtom, DomainSide, Exact, Formed, FormationFailure, Limit, Linear,
-    RangeClause, Read, Refusal, Relation, Root, SelectedRow, Step, Sum, Version, Written, compare,
+    RangeClause, Read, Refusal, Relation, Root, SelectedRow, Step, Sum, Version, Written, WrittenComparison,
+    bound, compare,
 };
 
 /// The most parts one value equality expands into; a larger equality is a
@@ -215,9 +216,10 @@ pub(crate) fn form_atoms(atoms: &[NodeId], env: &dyn Env) -> Result<Vec<Operand>
 }
 
 /// The comparison a step writes at `node`, `affine_expr compare_op
-/// affine_expr`: its operator as written and whether both sides form as
-/// integers, which a multiplied step's comparison needs [PRF-1].
-pub(crate) fn written_comparison(node: NodeId, env: &dyn Env) -> Result<(Written, bool), FormationFailure> {
+/// affine_expr`: its operator as written and, where both sides form as
+/// integers, the comparison as DER-1 writes it, which a multiplied step
+/// scales and a repeat is judged by [PRF-1].
+pub(crate) fn written_comparison(node: NodeId, env: &dyn Env) -> Result<WrittenComparison<Read>, FormationFailure> {
     Former::new(env)
         .written_comparison(node)
         .map_err(|failure| failure.at(env.tree(), node))
@@ -421,9 +423,9 @@ impl<'env> Former<'env> {
         }
     }
 
-    /// A step's comparison, its operator and whether both sides are
-    /// integers.
-    fn written_comparison(&mut self, node: NodeId) -> Formation<(Written, bool)> {
+    /// A step's comparison: its operator, and for two integer sides the
+    /// comparison as DER-1 writes it.
+    fn written_comparison(&mut self, node: NodeId) -> Formation<WrittenComparison<Read>> {
         let expressions = self.tree().children_with(node, Production::AffineExpr)?;
         let [left, right] = expressions.as_slice() else {
             return Err(SyntaxViewFailure::InvalidCanonicalTree.into());
@@ -435,7 +437,11 @@ impl<'env> Former<'env> {
         let written = self.written(operator)?;
         let left = self.expression(*left)?;
         let right = self.expression(*right)?;
-        Ok((written, matches!((left, right), (Value::Integer(..), Value::Integer(..)))))
+        let bound = match (left, right) {
+            (Value::Integer(left, _), Value::Integer(right, _)) => Some(bound(&left, written, &right)),
+            _ => None,
+        };
+        Ok(WrittenComparison { written, bound })
     }
 }
 

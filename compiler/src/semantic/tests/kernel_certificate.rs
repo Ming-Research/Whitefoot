@@ -22,7 +22,7 @@ use crate::semantic::kernel::derive::search::Work;
 use crate::semantic::kernel::derive::{Judgment, Outcome as Derived, Shortcuts, contradictory};
 use crate::semantic::kernel::relation::recording::{FormationRecord, Recording as Relations, Site};
 use crate::semantic::kernel::relation::{
-    Formed, FormationFailure, Linear, Operand, Read, Refusal, Relation, Sum, Written, compare,
+    Formed, FormationFailure, Linear, Operand, Read, Refusal, Relation, Sum, Written, WrittenComparison, compare,
 };
 use crate::semantic::kernel::stand_in::{self, Mode, Sources, walk_with};
 use crate::semantic::kernel::state::recording::{KeptForm, Recording};
@@ -467,6 +467,21 @@ fn a_product_folds_only_to_a_multiplication_on_every_path() {
     assert_eq!(payload.repair.first().map(Alternative::kind), Some("replace-or-delete-step"));
 }
 
+/// [PRF-1, STATE-3] `n * p` and `p * n`, both applied on every path to the
+/// step, are two values to the state, their operands being in two orders,
+/// and PRF-1 folds a product to an application in either order without
+/// saying which of two: the certificate stops as unsupported, never as an
+/// internal failure or a verdict the rules do not give.
+#[test]
+fn a_product_applied_in_both_orders_is_not_folded() {
+    let items = "fn inner(p: u64, k: u64, j: u64, n: u64) -> at: u64 pure contract {\n  requires n <= 1000_u64;\n  requires k <= 1000_u64;\n  requires p < k;\n  requires j < n;\n} {\n  let span = n * k;\n  let base = n * p;\n  let other = p * n;\n  invariant fits: base + j < span {\n    use n times (p < k);\n    use (j < n);\n  }\n  return other;\n}\n";
+    let outcome = verdict(items);
+    assert!(
+        matches!(&outcome, Outcome::Unsupported(why) if why.contains("one in each order")),
+        "{outcome:?}"
+    );
+}
+
 /// [PRF-1] an unproved step rejects with the repair that establishes it
 /// first; carried out as a requirement, the certificate holds (F6).
 #[test]
@@ -527,9 +542,14 @@ fn a_multiplicity_is_unsigned() {
     // and `!=` in any step before an analysis phase, so it is built on a
     // recorded step.
     let (outcome, _) = fixture.judge("fits", |steps| {
-        if let Premise::Comparison { relation, shape, .. } = &mut steps[0].premise {
+        if let Premise::Comparison {
+            relation,
+            shape: Some(shape),
+            ..
+        } = &mut steps[0].premise
+        {
             *relation = Ok(Relation::False);
-            *shape = Some((Written::NotEqual, true));
+            shape.written = Written::NotEqual;
         }
     });
     let payload = prf1(&outcome);
@@ -559,7 +579,10 @@ fn a_multiplicity_is_unsigned() {
 fn a_multiplied_comparison_of_non_integers_fails_at_its_fold() {
     let non_integers = |steps: &mut Vec<Step>| {
         if let Premise::Comparison { shape, .. } = &mut steps[0].premise {
-            *shape = Some((Written::Equal, false));
+            *shape = Some(WrittenComparison {
+                written: Written::Equal,
+                bound: None,
+            });
         }
     };
     let redundant = fixture(SCALED_REDUNDANT, "inner");
