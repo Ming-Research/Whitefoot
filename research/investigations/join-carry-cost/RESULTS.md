@@ -163,6 +163,23 @@ entries, 616 more. The 924 obligations not proved are the same obligations
 with the same outcomes, listed case, function and obligation by obligation,
 so no obligation's outcome differs between B0 and the change.
 
+The final compiler code, with R-own as the owner kept it in `far-kept-form`,
+against main's compiler at `3425a2fd3`, whose join is B0's: the temporary
+workflow `tmp-corpus-report.yml` at `06b163d4b`, run 47994800947, listed
+each obligation's outcome on both sides over the same corpus and posted the
+comparison as annotations. Since then the branch has taken only main's
+`818e18ac9`, which changes no compiler source.
+
+- Both sides: 8997 functions, 1402 joins, 25 contradictory blocks, 1080
+  obligations (local invariants and postcondition clauses).
+- Bounds at block entries: 7074 on main's compiler, 7690 on the change, 616
+  more, as at B4.
+- The two sorted listings have the same sha256 (`9151fbfeb1bafba4`, its first
+  16 digits), and 0 lines differ: no obligation's outcome differs.
+- Each side's outcomes, by an obligation's outcome at each of its returns:
+  334 not posed, 434 open, 119 proved, 7 refuted, and 186 with several
+  returns, the same counts of each combination on both sides.
+
 ## Arm R
 
 Measurements of 2026-12-08, through the fast workflow, for README.md's arm R.
@@ -250,6 +267,7 @@ E1, E4 and E3 each pass the criterion. E2 changes no count.
 
 After the testing of #787, the four changes as first written (B4) leave
 `q_reread_kept_k2` and `q_reread_kept_two_k2` open, though the draft proves
-them. R-own proves both and keeps every count (arm R-own). The corpus counts
-above are B4's; on R-own the corpus test and the tripwire test run in the
-full check before the merge, and its counts were not read again.
+them. R-own proves both and keeps every count (arm R-own). On the final
+code, R-own included, the corpus gives every obligation the outcome main's
+compiler gives (run 47994800947, above); the corpus test and the tripwire
+test run in the full check before the merge.
