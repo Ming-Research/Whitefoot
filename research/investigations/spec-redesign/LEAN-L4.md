@@ -520,7 +520,14 @@ The run's two failures were expectations of `staleAlias` written wrongly: the
 facts were asked at nodes before `x` exists, and the read's step was expected
 to realize its node.
 
-The plan differs from the trial in two things. The third condition is block
+The plan differs from the trial in three things. The loop-head correction is
+stated on block C's fold as its branch now has it (`headerHolders old cur h
+backs`, a summary that holds only what the backedges add, `50a773263`): a
+backedge's state that lacks a variable contributes no location and ends the
+summary's validity where the head holds the variable valid, which is the rule
+a backedge's holder that is not valid follows there. The trial ran its own
+form of block C's corrections, so this edit has not been run; its first run
+is on block C's merged form. The third condition is block
 D's premise on captured symbols and is not block E's to add. The
 written-place condition reads `Ev.places`, the places the analysis already
 lists for an event, and not a second list: `Ev.places` leaves out a return's
