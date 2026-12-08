@@ -479,7 +479,7 @@ def rawArgRefinement (sc : Scope) (i : Nat) (c : CallW) : List Staged :=
 /-! ## FN-6: finite instantiation -/
 
 /-- A node of the dependency graph: a source function or nominal template. -/
-abbrev Node := DeclRef
+abbrev InstNode := DeclRef
 
 /-- An argument an edge supplies, by its kind and position. -/
 inductive EdgeArg where
@@ -490,7 +490,7 @@ inductive EdgeArg where
 /-- An edge: the template it reaches, its arguments, and the site of the call
 or type that writes it. -/
 structure Edge where
-  dst : Node
+  dst : InstNode
   args : List EdgeArg
   site : Site
 
@@ -593,7 +593,7 @@ def EdgeArg.text : EdgeArg → String
   | .fn q _ _ => s!"fn {q.text}"
 
 /-- The templates a template reaches through edges within `fuel` steps. -/
-def reachNodes (edges : Node → List Edge) : Nat → List Node → List Node
+def reachNodes (edges : InstNode → List Edge) : Nat → List InstNode → List InstNode
   | 0, seen => seen
   | fuel + 1, seen =>
     let new := (seen.flatMap fun n => (edges n).map (·.dst)).filter (!seen.contains ·)
@@ -609,8 +609,8 @@ def reachNodes (edges : Node → List Edge) : Nat → List Node → List Node
 argument an edge supplies is admitted at its position, so no recursion
 forms ever more instances; another is rejected at the call or the type that
 supplies it, payload the cycle and the changed argument. -/
-def fn6Faults (nodes : List (Node × List Edge)) : List Staged :=
-  let edges (n : Node) : List Edge := ((nodes.lookup n)).getD []
+def fn6Faults (nodes : List (InstNode × List Edge)) : List Staged :=
+  let edges (n : InstNode) : List Edge := ((nodes.lookup n)).getD []
   let fuel := nodes.length + 1
   nodes.flatMap fun (n, es) =>
     es.flatMap fun e =>

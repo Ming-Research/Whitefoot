@@ -6,6 +6,13 @@ CHECK_RUN := perl $(abspath ../.github/run-check.pl)
 # label and so its own time budget.
 SHARD ?= all
 SHARD_RUN := perl $(abspath ../.github/shard-tests.pl)
+# A run of the tests asks libtest for each test's seconds, which stable
+# libtest allows only under `-Z unstable-options` and where RUSTC_BOOTSTRAP is
+# set. The variable goes to the process that runs a test binary alone, through
+# cargo's target runner, so rustc never sees it and the build stays stable and
+# cached; shard-tests.pl asks the same.
+TEST_RUNNER := --config "target.'cfg(unix)'.runner=['env','RUSTC_BOOTSTRAP=1']"
+TEST_TIMES := -Z unstable-options --report-time
 CC ?= cc
 LLVM_CC ?= clang
 WINDOWS_CC ?= x86_64-w64-mingw32-gcc
@@ -190,7 +197,7 @@ _test: test-build test-unit test-corpus
 # Private compiler obligations in the library's own test modules.
 test-unit:
 ifeq ($(SHARD),all)
-	$(NO_CORE_DUMPS) $(CHECK_RUN) compiler/test-unit $(CARGO) test --profile gate --lib --locked --offline
+	$(NO_CORE_DUMPS) $(CHECK_RUN) compiler/test-unit $(CARGO) test --profile gate --lib --locked --offline $(TEST_RUNNER) -- $(TEST_TIMES)
 else
 	$(NO_CORE_DUMPS) $(CHECK_RUN) compiler/test-unit-shard $(SHARD_RUN) unit "$(SHARD)" "$(CARGO)"
 endif
@@ -201,7 +208,7 @@ endif
 # comparison is involved.
 test-corpus:
 ifeq ($(SHARD),all)
-	$(NO_CORE_DUMPS) $(CHECK_RUN) compiler/test-corpus $(CARGO) test --profile gate --bins --test '*' --locked --offline
+	$(NO_CORE_DUMPS) $(CHECK_RUN) compiler/test-corpus $(CARGO) test --profile gate --bins --test '*' --locked --offline $(TEST_RUNNER) -- $(TEST_TIMES)
 else
 	$(NO_CORE_DUMPS) $(CHECK_RUN) compiler/test-corpus-$(firstword $(subst -, ,$(SHARD))) $(SHARD_RUN) corpus "$(SHARD)" "$(CARGO)"
 endif
