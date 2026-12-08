@@ -3585,3 +3585,134 @@ fn spans(n: u64, k: u64) -> result: u64 pure contract {
         permissions.loops
     );
 }
+
+/// The runs of `function` that hold a member named by each of `names`.
+fn runs_holding(table: &PermissionMetadata, function: &str, names: &[&str]) -> Vec<String> {
+    function_table(table, function)
+        .runs
+        .iter()
+        .filter(|run| {
+            names
+                .iter()
+                .all(|name| run.sites.iter().any(|site| site.callee_name == *name))
+        })
+        .map(|run| format!("{:?}", run.sites.iter().map(|site| &site.callee_name).collect::<Vec<_>>()))
+        .collect()
+}
+
+const STUCK_UNLESS_BELOW_TEN: &str = r#"fn check(n: u64) -> result: u64 pure contract {
+  ensures result == n;
+  ensures result < 10_u64;
+} {
+  loop @spin {
+    if n < 10_u64 {
+      return n;
+    }
+  }
+}
+"#;
+
+/// [PAR-1] the run lowering reads, not only the adjacent pair: `read_at`'s
+/// requirement rests on `check`'s postcondition, and an independent call
+/// between them makes the two members non-adjacent (#839).
+#[test]
+fn no_run_holds_a_member_and_the_earlier_member_its_obligations_rest_on() {
+    let source = format!(
+        "{READ_AT}
+{STUCK_UNLESS_BELOW_TEN}
+fn other(w: u64) -> result: u64 pure {{
+  return w;
+}}
+
+fn adjacent(v: &[u64], n: u64) -> result: u64 reads(v) contract {{
+  requires v^.len == 10_u64;
+}} {{
+  let m = check(n: n);
+  let x = read_at(v: v, n: n);
+  return x;
+}}
+
+fn apart(v: &[u64], n: u64, w: u64) -> result: u64 reads(v) contract {{
+  requires v^.len == 10_u64;
+}} {{
+  let m = check(n: n);
+  let z = other(w: w);
+  let x = read_at(v: v, n: n);
+  return x;
+}}
+"
+    );
+    let table = permission_of(source.as_bytes());
+    let mut held = Vec::new();
+    for function in ["adjacent", "apart"] {
+        for run in runs_holding(&table, function, &["check", "read_at"]) {
+            held.push(format!("{function}: {run}"));
+        }
+    }
+    assert!(held.is_empty(), "{held:?}");
+}
+
+/// [PAR-1] a pair's separation in a run, proved in the state after an
+/// earlier member of the run: `[n..n+1)` and `[10..11)` are apart only
+/// because `check` returned with `n < 10`. Overlapped with `check` spinning
+/// at `n == 10`, both calls write `v^[10]` (#839).
+#[test]
+fn no_run_holds_a_pair_separated_only_by_an_earlier_members_return() {
+    let source = format!(
+        "{STUCK_UNLESS_BELOW_TEN}
+fn stamp(part: &[u64]) -> result: unit writes(part) {{
+  let count = part^.len;
+  for (k in 0_u64..count) {{
+    set part^[k] = 1_u64;
+  }}
+  return unit;
+}}
+
+fn two_stamps(v: &[u64], n: u64) -> result: unit writes(v) contract {{
+  requires v^.len == 11_u64;
+  requires n <= 10_u64;
+}} {{
+  let m = check(n: n);
+  let after = n + 1_u64;
+  stamp(part: &v^[n..after]);
+  stamp(part: &v^[10_u64..11_u64]);
+  return unit;
+}}
+"
+    );
+    let table = permission_of(source.as_bytes());
+    let held = runs_holding(&table, "two_stamps", &["check", "stamp"]);
+    assert!(
+        held.iter().all(|run| run.matches("stamp").count() < 2),
+        "{held:?}\n{:?}",
+        function_table(&table, "two_stamps").runs
+    );
+}
+
+/// [PAR-1] a guarded call whose arm never falls through: after the `if`,
+/// `n < 10` holds only because the arm's call never returns, and the next
+/// member's requirement rests on it (#839).
+#[test]
+fn no_run_holds_a_member_resting_on_a_guarded_members_join() {
+    let source = format!(
+        "{READ_AT}
+{STUCK_UNLESS_BELOW_TEN}
+fn after_guard(v: &[u64], n: u64) -> result: u64 reads(v) contract {{
+  requires v^.len == 10_u64;
+}} {{
+  if n >= 10_u64 {{
+    let z = check(n: n);
+  }}
+  let x = read_at(v: v, n: n);
+  return x;
+}}
+"
+    );
+    let table = permission_of(source.as_bytes());
+    let held = runs_holding(&table, "after_guard", &["read_at"]);
+    assert!(
+        held.is_empty(),
+        "{held:?}\n{:?}",
+        function_table(&table, "after_guard").pairs
+    );
+}
