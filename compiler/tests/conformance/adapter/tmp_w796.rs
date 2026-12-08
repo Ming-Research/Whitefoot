@@ -7,14 +7,6 @@
 
 use super::*;
 
-/// What the draft's rules give the case, in full.
-fn said(result: &Result<(), CompilationFailure>) -> String {
-    match result {
-        Ok(()) => "accepted".to_owned(),
-        Err(failure) => failure.to_string(),
-    }
-}
-
 fn directory(new_case: bool) -> PathBuf {
     if new_case {
         corpus::corpus_directory().join("next").join("cases")
@@ -164,6 +156,7 @@ fn tmp_w796_each_ledger_miss_in_full() {
     let entries = ledger();
     let map = rule_map();
     let mut missed = 0;
+    let mut lines = Vec::new();
     for entry in &entries {
         let Some((target, span)) = &entry.target else {
             continue;
@@ -177,9 +170,9 @@ fn tmp_w796_each_ledger_miss_in_full() {
             continue;
         }
         missed += 1;
-        println!("=== MISS {} want {target:?}\n{}\n", entry.id, said(&result));
+        lines.push(format!("## {} want {target:?}\n{}", entry.id, brief(&result)));
     }
-    println!("=== {missed} ledger entries miss their target");
+    panic!("{missed} ledger entries miss their target\n{}", lines.join("\n"));
 }
 
 /// Whether a rejection citing `reached` is one citing `wanted`, either id
@@ -309,6 +302,18 @@ fn tmp_w796_ready_lines_under_the_draft_rules() {
         "ent5-pos-header-frozen-nested-release-certificate-deleted",
         "ent5-pos-header-real-boundary-certificate-deleted",
         "msr4-pos-shift-quotient-digit-stored-as-byte-certificate-deleted",
+        // T1, section 4, the rows of C3 and of C5's renumbered cases.
+        "ent3-neg-s4-scaled-requirement-chain",
+        "ent5-neg-offset-derived-only",
+        "ent5-neg-offset-delivery-derived-only",
+        "ent2-neg-requirement-names-append-slot-element",
+        "ent2-neg-requirement-readonly-field-unbounded-subscript",
+        "ent2-neg-requirement-measure-unbounded-subscript",
+        "ent2-neg-definition-expanded-before-bound",
+        "ent2-neg-requirement-place-offset-through-definition-unbounded",
+        "ent5-neg-grow-then-element-write-invariant",
+        "ent5-neg-grow-nested-old-capacity-range",
+        "ent5-neg-grow-capacity-dependent-range",
         // T2, section 9.
         "range2-neg-exposed-binding-atomic",
         // T5, section 4.

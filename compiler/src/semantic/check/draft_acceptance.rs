@@ -129,7 +129,7 @@ impl TypeContext<'_> {
                         ExitAnswer::NotSelected { .. } => None,
                     })
                     .collect(),
-                Slot::Unanswered | Slot::Other => Vec::new(),
+                Slot::Unanswered | Slot::Other | Slot::AtCalls => Vec::new(),
             };
             let kind = obligations::kind(function, record);
             found.extend(
@@ -338,6 +338,7 @@ fn first_failure<'s>(function: &'s CheckedFunction, sources: &'s Sources) -> Opt
                 ExitAnswer::Judged { answer, .. } if answer.outcome != Outcome::Proved => Some(answer.as_ref()),
                 ExitAnswer::Judged { .. } | ExitAnswer::NotSelected { .. } => None,
             }),
+            Slot::AtCalls => None,
             Slot::Unanswered | Slot::Other => return None,
         };
         let Some(answer) = failed else {

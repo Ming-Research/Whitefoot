@@ -121,6 +121,11 @@ pub(crate) enum Slot {
     Unanswered,
     /// A record of a kind another block answers.
     Other,
+    /// A subscript's bound in one of the function's own written
+    /// requirements, which the draft owes at each call that owes the
+    /// requirement, as the definedness of its read, and not in the function
+    /// [REL-4]: the walk poses it at those calls as a draft-only goal.
+    AtCalls,
     One(Box<Answer>),
     /// A postcondition record's answers, one per exit, in source order.
     Exits(Vec<ExitAnswer>),
@@ -417,6 +422,7 @@ impl<'c> Walk<'c> {
             .map(|record| match obligations::kind(function, record) {
                 RecordKind::Other => Slot::Other,
                 RecordKind::Postcondition => Slot::Exits(Vec::new()),
+                RecordKind::Bounds if obligations::in_own_requirement(function, record) => Slot::AtCalls,
                 _ => Slot::Unanswered,
             })
             .collect();
@@ -542,7 +548,7 @@ impl<'c> Walk<'c> {
         let Some(slot) = self.sources.answers.get(record as usize) else {
             return Err(StateFailure(format!("record {record} is not the function's")));
         };
-        if matches!(slot, Slot::Other) {
+        if matches!(slot, Slot::Other | Slot::AtCalls) {
             return Ok(());
         }
         match obligations::record_goal(self, state, point, record)? {
@@ -932,7 +938,7 @@ impl<'c> Walk<'c> {
                         self.sources.unselected.push(record);
                     }
                 }
-                Slot::Other | Slot::One(_) => {}
+                Slot::Other | Slot::AtCalls | Slot::One(_) => {}
             }
         }
         Ok(self.sources)

@@ -109,6 +109,17 @@ pub(crate) fn kind(function: &CheckedFunction, record: &ObligationRecord) -> Rec
     }
 }
 
+/// Whether `record` is posed inside one of `function`'s own written
+/// requirements, whose reads' definedness the draft owes at each call that
+/// owes the requirement and not in the function [REL-4].
+pub(crate) fn in_own_requirement(function: &CheckedFunction, record: &ObligationRecord) -> bool {
+    function
+        .requirements
+        .iter()
+        .filter(|requirement| requirement.subject.is_none())
+        .any(|requirement| record.site.components().starts_with(requirement.clause.components()))
+}
+
 /// A node path as the key writes it: its child ordinals, joined by dots.
 pub(crate) fn path_text(path: &NodePath) -> String {
     path.components()

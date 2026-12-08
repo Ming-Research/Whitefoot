@@ -210,7 +210,7 @@ fn proved_by_the_new(slot: &Slot) -> Option<bool> {
                 .collect::<Vec<_>>();
             Some(!judged.is_empty() && judged.iter().all(|answer| answer.outcome == Outcome::Proved && !answer.contradictory))
         }
-        Slot::Unanswered | Slot::Other => None,
+        Slot::Unanswered | Slot::Other | Slot::AtCalls => None,
     }
 }
 
@@ -351,7 +351,7 @@ fn the_sources_answer_every_record_of_the_corpus() {
                                 ExitAnswer::NotSelected { .. } => None,
                             })
                             .collect(),
-                        Slot::Unanswered | Slot::Other => Vec::new(),
+                        Slot::Unanswered | Slot::Other | Slot::AtCalls => Vec::new(),
                     };
                     for answer in answers {
                         let outcome = if answer.contradictory {
