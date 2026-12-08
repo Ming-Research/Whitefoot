@@ -488,6 +488,15 @@ have, so a premise that a symbol in a valid reference's location keeps its
 value leaves out every run of a loop that forms an indexed reference again
 while carrying it past the head. `twoLoops` and `entryHead` are the defects
 block C's corrections (#816) make to the header fold and to node 0.
+`leftInArm` is block H's (#821): its run breaks none of block E's four
+statements as the invariant stands, and block H's branch holds the same
+defect as `joinScope`, with a backedge and a self transfer that lose an owner
+the same way (`backedgeScope`, `transferLocal`). Block H's plan corrects them
+with a scope condition in `programFormed` (`scopesClosed`: the forward
+predecessors of a join have equal scopes, a backedge delivers the head's
+entering scope, and a transfer leaves only parameters in scope), and adds it
+together with the invariant's conjunct that needs it, so block E adds no
+condition of its own for this row.
 
 The corrections block E's plan proposes for the other rows were tried once,
 on commit `bd369b423` (run 48120535550), and taken back (`fdf06f8fc`); none is
@@ -511,9 +520,21 @@ The run's two failures were expectations of `staleAlias` written wrongly: the
 facts were asked at nodes before `x` exists, and the read's step was expected
 to realize its node.
 
-Not tried in a run: that every edge keeps liveness (a binding live after a
-node is live on entry to each node its edges reach), the condition
-`leftInArm` breaks, on the other fixtures.
+The plan differs from the trial in two things. The third condition is block
+D's premise on captured symbols and is not block E's to add. The
+written-place condition reads `Ev.places`, the places the analysis already
+lists for an event, and not a second list: `Ev.places` leaves out a return's
+value operands, a sharing's operands and the target of `storeRef`, an event
+`evStep` always rejects, and neither instance the condition is for
+(`stateOutlives`, `tempRef`, each a `formRef` place) nor the source of any
+holder's target is among them. The trial judged more places than that and
+found no fixture breaking the condition, so none breaks the narrower one.
+
+Not tried in a run by block E: that every edge keeps liveness (a binding live
+after a node is live on entry to each node its edges reach), which `leftInArm`
+breaks. Block H's `scopesClosed` gives it for an accepted program, since
+`joinLive` and `loopAgreement` refuse a binding in scope on both sides whose
+liveness differs (reasoned from the two definitions, not run).
 
 ### Block E's proofs, left to two items
 
@@ -539,8 +560,10 @@ proofs confirm it or correct it.
    and rooted at a declared binding, a reference parameter's target or a
    constant (from the written-place condition of `programFormed`).
 3. On an edge, the state on entry holds live only what the state after the
-   node does (`joinLive`; on a backedge `loopAgreement` with `live ⊆ scope`),
-   and the liveness condition of `programFormed` gives the converse.
+   node does (`joinLive`; on a backedge `loopAgreement` with `live ⊆ scope`).
+   The converse is needed only by the conjunct block H adds to the invariant
+   (a dead binding owns nothing) and comes from the scope condition block H
+   adds to `programFormed` with it (`scopesClosed`).
 4. A holder valid on entry has, after each node whose edge arrives, a valid
    holder of its name whose every target is absorbed by its own: in its
    target list, or under a cover of the same root whose anchor's steps are a
