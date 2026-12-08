@@ -714,13 +714,14 @@ def Instance.owes {Ty : Type} {α : Type} (i : Instance Ty) (os : List α) : Lis
 /-- An obligation: a relation that must be derived at one program point
 [DER-1]. `defined` is the definedness of a read an instance owes; `holds` an
 instance with its row's substitution made, with the certificate an
-invariant writes, which chapter 11 checks with the same derivation;
+invariant writes, which part L10 checks with the same derivation
+(`certified` in `Certificate.lean`);
 `routed` a routed postcondition's instance, derived in the state where the
 returned value holds the variant; `entails` what a function formal's
 contract owes at a binding, a goal derived from premises. -/
 inductive Obligation where
   | defined (place : PlaceKind) (clause : Nat) (read : Term)
-  | holds (place : PlaceKind) (clause : Nat) (stated : Stated) (certificate : Option (List String))
+  | holds (place : PlaceKind) (clause : Nat) (stated : Stated) (certificate : Option (List ProofUse))
   | routed (clause : Nat) (variant : Nat) (stated : Stated)
   | entails (premises : List Stated) (goal : Stated)
 
@@ -877,7 +878,10 @@ def owedAtInvariant (inv : LocalInvariant) : List Obligation :=
 
 /-- The derivation of chapter 11, which parts L8 and L9 define: whether an
 obligation is derived in a state, and STATE-1's meaning of a state, the
-frames of the arrivals it describes. -/
+frames of the arrivals it describes. An obligation that carries a
+certificate is judged by part L10's `certified`, built from a derivation
+that is asked only obligations with none, and its rejection is L10's
+`invariantRejection`. -/
 structure Derivation (σ : RelSetting) where
   State : Type
   derives : State → Obligation → Bool
