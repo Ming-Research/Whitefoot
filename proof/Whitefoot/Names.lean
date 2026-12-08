@@ -822,7 +822,7 @@ def lookup (sc : Scope) (u : NameUse) : Except Miss Found :=
     else
       let cands := (visible.map Found.local ++ moduleCandidates sc u.domain name)
       match sc.candidates u with
-      | x :: _ => .ok x
+      | [x] => .ok x
       | _ =>
         let hidden := mine.filter fun l => u.admits.contains l.cls && !l.region.covers sc.d.stmts u.point
         if !hidden.isEmpty then .error (.invisible (hidden.map (·.sort.text)))
