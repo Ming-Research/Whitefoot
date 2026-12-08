@@ -209,6 +209,19 @@ def frontVs : List Owned := [winContent 1 2 0 [some (.int 32 false 5), none], .i
       (factFrame winInv [] .canonical Layouts.machine (winEnv winPlaceFront [winSlotsTy, .int 32 false] frontVs res))
       (rLe (tK 0) (tM "w'" "head"))) == some none
 
+-- diagnostics: which part of a window row the kernel reduces
+example : "Slots" = "Slots" := by decide +kernel
+example : shapeOf winSlotsTy = some .slots := by decide +kernel
+example : shapeOf winSlotsTy = some .slots := by simp [shapeOf, winSlotsTy, Ty.prelude]
+example : ((-3 : Int) ≤ 0) := by decide +kernel
+example : (List.range 3).length = 3 := by decide +kernel
+example : (natAt? (winContent 1 2 0 []) [0]) = some 1 := by decide +kernel
+example : (Owned.setAt (winContent 1 2 0 []) [0] (some (u64V 2))).isSome = true := by decide +kernel
+example : ((WindowLayout.machine false).view (winContent 1 2 0 [some (.int 32 false 5), none])).isSome = true := by
+  decide +kernel
+example : (viewOf Layouts.machine winSlotsTy (winContent 1 2 0 [some (.int 32 false 5), none])).isSome = true := by
+  decide +kernel
+
 theorem windowRowFactsSoundAsFirstWritten_fails : ¬ WindowRowFactsSound := by
   intro h
   have hs : (winPlaceFront.eval Layouts.machine [winSlotsTy, .int 32 false] frontVs).isSome = true := by
