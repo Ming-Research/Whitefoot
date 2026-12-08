@@ -1633,4 +1633,31 @@ def updateWhole : Lowered :=
     | none => false
   | none => false)
 
+/-! ### A reference to a named constant
+
+`f(&C)` passes a reference to the named constant `C` [REF-1], and `f`'s row
+reads `p^`. The machine's start binds no constant (`Machine.start`), so the
+place `p` was passed holds no value: `f`'s frame does not agree at its entry
+(`fitsIn`), and its read is not defined, which realizes its node. Every
+program premise holds and the call's step realizes its node. -/
+
+/-- `main` calls `f(&C)`; `f` reads `p^.0`. -/
+def constRef : Lowered :=
+  { prog := [{
+      consts := [("C", "Pair")],
+      nodes := [
+        nd [.call 1 [.ref ⟨.constant "C", []⟩] [] none false] [1],
+        nd [retStatus 0] []] },
+    { params := [("p", "Pair", .ref)], locals := [("v", "u64", .own)], row := [rowReads "p"],
+      nodes := [
+        nd [.init "v" (.leaf (bare (via "p" [.field 0])))] [1],
+        nd [.scopeExit [["v"]]] [2],
+        nd [retUnit] []] }] }
+
+#guard premisesHold constRef
+#guard realizedThroughout (checkRun constRef)
+#guard (checkRun constRef).stuck constRef
+#eval expectEq "constRef's frames that do not agree" (((checkRun constRef).of "FrameAgrees").take 1)
+  ["function 1 node 0"]
+
 end OwnCounter
