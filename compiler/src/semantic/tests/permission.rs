@@ -3509,12 +3509,7 @@ fn after_return(v: &[u64], n: u64) -> result: u64 reads(v) contract {{
         };
         let mut dump = String::new();
         let mut found = false;
-        for outcome in function
-            .entailment
-            .obligations
-            .iter()
-            .filter(|outcome| within(&outcome.node_path, &statements.1))
-        {
+        for outcome in function.entailment.obligations.iter() {
             dump.push_str(&format!("{outcome:?}\n"));
             let Some(root) = outcome.derivation else { continue };
             let mut stack = vec![root.0 as usize];
@@ -3567,7 +3562,10 @@ fn an_iteration_whose_obligations_rest_on_an_earlier_iterations_return_is_not_pe
 fn spans(n: u64, k: u64) -> result: u64 pure contract {
   requires n < 1000_u64;
 } {
-  for (i in 0_u64..k, invariant up: i <= n + 1_u64) {
+  for (
+    i in 0_u64..k,
+    invariant up: i <= n + 1_u64
+  ) {
     let base = n + 1_u64;
     let left = base - i;
     let g = guard_at(n: n, i: i);
