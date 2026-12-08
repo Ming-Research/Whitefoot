@@ -9,9 +9,9 @@
 use std::collections::{HashMap, HashSet};
 
 use super::{Placement, RewriteFailure, intern, whole_place};
-use crate::lowering::builder::{Needle, collect_addressed_bindings, recognize_byte_walk};
+use crate::lowering::builder::{Needle, recognize_byte_walk};
 use crate::semantic::model::IntegerType;
-use crate::semantic::{BindingId, CheckedFunction, CheckedPlaceRoot, CheckedStatement, CheckedType};
+use crate::semantic::{BindingId, CheckedPlaceRoot, CheckedStatement, CheckedType};
 use crate::{
     IrAnalysisInstruction, IrBlock, IrBlockId, IrConstant, IrEnumType, IrFunction, IrInstruction,
     IrIntegerOperation, IrMatchTarget, IrNewContent, IrOperation, IrOrigin, IrParameterOf, IrPlace,
@@ -19,15 +19,15 @@ use crate::{
     IrType, IrValueId, NodePath,
 };
 
-/// Gives the header of every byte-walk loop of `function`, which `checked`
-/// built, its probe, recording the two blocks it adds in `placement`.
+/// Gives the header of every byte-walk loop of `function`, which keeps the
+/// bindings `slots` in slots, its probe, recording the two blocks it adds in
+/// `placement`.
 pub(super) fn probes(
     function: &mut IrFunction,
-    checked: &CheckedFunction,
+    slots: &HashSet<BindingId>,
     statements: &HashMap<&NodePath, &CheckedStatement>,
     placement: &mut Placement,
 ) -> Result<(), RewriteFailure> {
-    let addressed = collect_addressed_bindings(checked);
     let loops = function
         .analysis
         .regions
@@ -37,7 +37,7 @@ pub(super) fn probes(
         .map(|(index, _)| IrRegionId::from_index(index).ok_or(RewriteFailure::malformed()))
         .collect::<Result<Vec<_>, _>>()?;
     for region in loops {
-        if let Some(heads) = probe(function, statements, &addressed, region)? {
+        if let Some(heads) = probe(function, statements, slots, region)? {
             placement.heads.insert(region, heads);
         }
     }
@@ -163,7 +163,7 @@ fn run_place(function: &mut IrFunction, load: &NodePath) -> Result<IrPlaceId, Re
 fn probe(
     function: &mut IrFunction,
     statements: &HashMap<&NodePath, &CheckedStatement>,
-    addressed: &HashSet<BindingId>,
+    slots: &HashSet<BindingId>,
     region: IrRegionId,
 ) -> Result<Option<Vec<IrBlockId>>, RewriteFailure> {
     let node = function.analysis.regions[region.index()]
@@ -219,7 +219,7 @@ fn probe(
         .collect::<Vec<_>>();
     let mut roots = HashMap::new();
     for binding in [walk.induction, walk.bound].into_iter().chain(needle_bindings) {
-        if addressed.contains(&binding) {
+        if slots.contains(&binding) {
             return Ok(None);
         }
         let Some(root) = value_root(function, binding)? else {
@@ -248,7 +248,11 @@ fn probe(
         let ty = IrType::Checked(function.analysis.roots[root.index()].ty);
         let result = fresh(function, ty)?;
         let place = whole_place(function, root)?;
-        prefix.push(IrInstruction::Analysis(IrAnalysisInstruction::Read { result, place }));
+        prefix.push(IrInstruction::Analysis(IrAnalysisInstruction::Read {
+            result,
+            place,
+            in_place: false,
+        }));
         Ok(result)
     };
     let index = read(function, walk.induction)?;
@@ -361,6 +365,7 @@ fn probe(
         IrInstruction::Analysis(IrAnalysisInstruction::Write {
             place,
             value: next,
+            in_place: false,
             new_contents: vec![IrNewContent {
                 root: induction,
                 content,

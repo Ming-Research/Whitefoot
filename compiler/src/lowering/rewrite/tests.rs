@@ -3,7 +3,7 @@
 //! only as the step says.
 
 use super::expand::Layout;
-use super::{RewriteFailure, attach, expand, rewrite_checked, validated};
+use super::{RewriteFailure, Storages, attach, expand, rewrite_checked, validated};
 use crate::ir::compare::{IrFunctionComparison, compare_programs};
 use crate::lowering::tests::{NEUTRAL_MIDDLE, byte_walk_source, with_checked};
 use crate::semantic::ProgramAnalysis;
@@ -985,6 +985,55 @@ fn writes_and_moves_below_a_root_compare_equal_with_todays_lowering() {
     );
 }
 
+/// The roots kept in a slot are read from the attached phase's marks, not
+/// from the checked statements, so the comparison with today's lowering,
+/// which reads the statements, judges the choice: the root a function
+/// writes at an element, or borrows, keeps a slot, one written only at its
+/// fields does not, and with the marks cleared no root keeps one.
+#[test]
+fn a_root_keeps_a_slot_only_where_an_access_reaches_it_in_place() {
+    with_checked(PLACES, |checked| {
+        let analysis = ProgramAnalysis::of(&checked.data);
+        let slots = |name: &str, clear: bool| {
+            let function = checked
+                .data
+                .functions
+                .iter()
+                .find(|function| function.name == name)
+                .unwrap_or_else(|| panic!("{name} is checked"));
+            let mut built = analysis.build(function).expect("builds");
+            attach(&mut built).expect("attaches");
+            let mut marked = 0;
+            for instruction in built.blocks.iter_mut().flat_map(|block| &mut block.instructions) {
+                if let IrInstruction::Analysis(
+                    IrAnalysisInstruction::Read { in_place, .. }
+                    | IrAnalysisInstruction::Take { in_place, .. }
+                    | IrAnalysisInstruction::Write { in_place, .. }
+                    | IrAnalysisInstruction::Borrow { in_place, .. },
+                ) = instruction
+                    && *in_place
+                {
+                    marked += 1;
+                    *in_place = !clear;
+                }
+            }
+            let first = match function.body.as_deref().and_then(<[_]>::first) {
+                Some(crate::semantic::CheckedStatement::Let { binding, .. }) => *binding,
+                other => panic!("{name} starts with a let: {other:?}"),
+            };
+            let slots = Storages::of(&built, function).slots().clone();
+            (marked, slots.into_iter().map(|binding| binding == first).collect::<Vec<_>>())
+        };
+        assert_eq!(slots("written", false).1, vec![], "written writes only fields");
+        for name in ["stored", "element", "boxed_reads"] {
+            let (marked, kept) = slots(name, false);
+            assert!(marked > 0, "{name} reaches a root in place");
+            assert_eq!(kept, vec![true], "{name} keeps its first binding in a slot");
+            assert_eq!(slots(name, true), (marked, vec![]), "{name} keeps no slot unmarked");
+        }
+    });
+}
+
 /// Measures read at run time and fixed by the measure table, of a window
 /// kept in a slot and of an inline array held as a value; the whole referent
 /// of a reference parameter; a scalar and an array constant, read whole,
@@ -1842,10 +1891,12 @@ fn expanded_with(source: &[u8], name: &str, overlap: OverlapLowering) -> (IrFunc
                     .build(checked_function)
                     .unwrap_or_else(|failure| panic!("{name}'s analysis phase builds: {failure:?}"));
                 attach(&mut function).expect("attaches");
+                let storages = Storages::of(&function, checked_function);
                 let context = setup.context(index)?;
                 let layout = expand(
                     &mut function,
                     checked_function,
+                    &storages,
                     &context,
                     overlap,
                     setup.permissions(checked_function),

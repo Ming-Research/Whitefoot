@@ -37,6 +37,7 @@ use crate::semantic::{
 use super::*;
 use loops::LoopTarget;
 use split::{Synthesis, SynthesisCell};
+use storage::collect_addressed_bindings;
 pub(super) use split::{
     chunk_symbol, frame_decline_detail, frame_estimate, identity, operation,
     prune_capture_parameters, split_detail, split_line, splitter,
@@ -47,7 +48,6 @@ pub(super) use lock_ledger::AtomicLedger;
 pub(super) use probe::{Needle, recognize_byte_walk};
 pub(super) use runs::lower_measure;
 pub(super) use wake::{Condition, Operand, WakeScope, callback_captures, guard_condition};
-pub(super) use storage::collect_addressed_bindings;
 
 #[cfg(test)]
 pub fn lower_checked(

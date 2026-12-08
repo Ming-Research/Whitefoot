@@ -374,17 +374,29 @@ pub struct IrIndexedRun {
 }
 
 /// The analysis-only instruction kinds.
+///
+/// A read, a move, a write and a borrow each say whether the checked tree
+/// reaches the place `in_place`: in the base root's own storage, as a
+/// checked storage path or a borrow of one names it, rather than through a
+/// value read out of the root, such as a range's descriptor or a `Box`
+/// pointer. A root such an access reaches keeps its contents where an
+/// address names them.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum IrAnalysisInstruction {
     /// The content a root holds when the body is entered.
     EntryContent { result: IrValueId, root: IrRootId },
     /// A copy of the value at a place.
-    Read { result: IrValueId, place: IrPlaceId },
+    Read {
+        result: IrValueId,
+        place: IrPlaceId,
+        in_place: bool,
+    },
     /// A move of the value at a place: a consuming binding or projection, or
     /// a move out of `Box` content with the releases it leaves [WIN-3].
     Take {
         result: IrValueId,
         place: IrPlaceId,
+        in_place: bool,
         /// The projected owner's other parts, released by the move.
         residual_drops: Vec<CheckedProjectedDrop>,
         /// The cells and parts a `Box` move leaves to release.
@@ -396,6 +408,7 @@ pub enum IrAnalysisInstruction {
     Write {
         place: IrPlaceId,
         value: IrValueId,
+        in_place: bool,
         new_contents: Vec<IrNewContent>,
         /// The statement declares the binding it writes.
         declares: bool,
@@ -407,6 +420,7 @@ pub enum IrAnalysisInstruction {
     Borrow {
         result: IrValueId,
         place: IrPlaceId,
+        in_place: bool,
         mode: CheckedMode,
         /// Whether writes through the path are permitted, where the checked
         /// tree records it at the formation [SET-1, EFF-2].
@@ -807,6 +821,33 @@ impl IrAnalysisInstruction {
             | Self::LoopSplit { .. }
             | Self::GuardedCall { .. }
             | Self::Proof(_) => None,
+        }
+    }
+
+    /// The place the instruction reaches in its base root's own storage.
+    pub(crate) const fn place_in_place(&self) -> Option<IrPlaceId> {
+        match self {
+            Self::Read {
+                place,
+                in_place: true,
+                ..
+            }
+            | Self::Take {
+                place,
+                in_place: true,
+                ..
+            }
+            | Self::Write {
+                place,
+                in_place: true,
+                ..
+            }
+            | Self::Borrow {
+                place,
+                in_place: true,
+                ..
+            } => Some(*place),
+            _ => None,
         }
     }
 

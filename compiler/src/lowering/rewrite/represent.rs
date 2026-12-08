@@ -1,6 +1,7 @@
 //! Representing: from the expanded phase to the run phase.
 //!
-//! Every root gets its storage and every type its target form, in one step,
+//! Every root gets the storage chosen for it from the attached phase
+//! ([`super::storage`]) and every type its target form, in one step,
 //! because an address type names only a target type. A root held as a value
 //! is its contents: a write of the whole root makes the written value its
 //! content, and a read of it is the content that reaches the read, so both
@@ -21,12 +22,13 @@ use self::atomic::{MapState, Table};
 use self::indexed::{Block, BlockCall, Family};
 pub(crate) use self::indexed::{Built, ChunkBlock, ChunkFamily, FamilyCaptures};
 use super::super::builder::{
-    LoweringContext, ParameterFacts, await_site, collect_addressed_bindings, context_wrapper,
-    guard_function, join_description, lower_borrow_mode_type, lower_measure, lower_parameter_type, lower_source_mode,
+    LoweringContext, ParameterFacts, await_site, context_wrapper, guard_function, join_description,
+    lower_borrow_mode_type, lower_measure, lower_parameter_type, lower_source_mode,
 };
 use super::super::lower_type;
 use super::RewriteFailure;
 use super::expand::{Callback, HeldEntries, Layout, OutlinedFamily};
+use super::storage::{Storage, Storages};
 use crate::semantic::{CheckedFunction, CheckedMode, CheckedPlaceMap, CheckedPlaceRoot, MeasureCell, MeasuredKind};
 use crate::{
     IrAddressed, IrAnalysisInstruction, IrAnalysisTables, IrBlockId, IrConstant,
@@ -45,18 +47,6 @@ const U64: IrType = IrType::Integer {
     width: 64,
     signed: false,
 };
-
-/// How a root's contents are held.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Storage {
-    /// As SSA values: each content is the value last committed.
-    Value,
-    /// In a slot of the frame whose address the binding carries, because
-    /// the checked body borrows or reaches into it in place.
-    Address,
-    /// In storage the function does not own as values.
-    Memory,
-}
 
 /// Where storage the function does not own as values begins.
 #[derive(Clone, Copy, Debug)]
@@ -159,15 +149,17 @@ pub(crate) struct PendingSplit {
 }
 
 /// Represents `function`, the physical function `index` of `checked`, whose
-/// symbol is `symbol`, as today's lowering lowers it under `overlap`; or,
-/// with `chunk`, a chunk outlined from it. Gives the range splits whose
-/// placeholders it met, and the guarded calls whose guard functions the
-/// completing step files among the splits' helpers in statement order.
+/// symbol is `symbol` and whose roots keep their contents as `storages`
+/// says, as today's lowering lowers it under `overlap`; or, with `chunk`, a
+/// chunk outlined from it. Gives the range splits whose placeholders it met,
+/// and the guarded calls whose guard functions the completing step files
+/// among the splits' helpers in statement order.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn represent<'c>(
     function: &mut IrFunction,
     layout: &mut Layout,
     checked: &CheckedFunction,
+    storages: &Storages,
     context: &LoweringContext<'c>,
     overlap: OverlapLowering,
     index: usize,
@@ -175,42 +167,10 @@ pub(crate) fn represent<'c>(
     chunk: Option<&ChunkSignature>,
 ) -> Result<(Vec<PendingSplit>, Vec<PendingGuard>), RewriteFailure> {
     super::expect_phase(function, IrPhase::Expanded)?;
-    let addressed = collect_addressed_bindings(checked);
-    let reference_parameters = checked
-        .parameters
-        .iter()
-        .filter(|parameter| parameter.mode.is_reference())
-        .map(|parameter| parameter.binding)
-        .collect::<Vec<_>>();
-    let holders = function
-        .analysis
-        .roots
-        .iter()
-        .filter_map(|root| match root.key {
-            IrRootKey::Holder(binding) => Some(binding),
-            IrRootKey::Storage(_) => None,
-        })
-        .collect::<Vec<_>>();
-    // A holder's own storage root stands for what its paths name, which the
-    // function does not own.
-    let mut storage = function
-        .analysis
-        .roots
-        .iter()
-        .map(|root| match root.key {
-            IrRootKey::Holder(_) => Storage::Value,
-            IrRootKey::Storage(CheckedPlaceRoot::Binding(binding))
-                if reference_parameters.contains(&binding) || holders.contains(&binding) =>
-            {
-                Storage::Memory
-            }
-            IrRootKey::Storage(CheckedPlaceRoot::Binding(binding)) if addressed.contains(&binding) => {
-                Storage::Address
-            }
-            IrRootKey::Storage(CheckedPlaceRoot::Binding(_)) => Storage::Value,
-            IrRootKey::Storage(_) => Storage::Memory,
-        })
-        .collect::<Vec<_>>();
+    let mut storage = storages.by_root();
+    if storage.len() != function.analysis.roots.len() {
+        return Err(RewriteFailure::malformed());
+    }
     // Each addressed root's slot address, which its declaration defines.
     let mut addresses = HashMap::new();
     for (index, (root, storage)) in function.analysis.roots.iter().zip(&storage).enumerate() {
@@ -319,6 +279,7 @@ pub(crate) fn represent<'c>(
         function,
         context,
         checked,
+        storages,
         overlap,
         index,
         symbol,
@@ -508,6 +469,9 @@ struct Representation<'f, 'c> {
     function: &'f mut IrFunction,
     context: &'f LoweringContext<'c>,
     checked: &'f CheckedFunction,
+    /// The storage of each root of the function the body is outlined from,
+    /// which a wake callback outlined from it keeps too.
+    storages: &'f Storages,
     overlap: OverlapLowering,
     /// The physical function's index, and its symbol.
     index: usize,
@@ -1522,7 +1486,7 @@ impl Representation<'_, '_> {
             }
             let new_contents = analysis.new_contents();
             let borrowing = match &analysis {
-                IrAnalysisInstruction::Read { result, place } => self.borrowing_match(block, at, *result, *place)?,
+                IrAnalysisInstruction::Read { result, place, .. } => self.borrowing_match(block, at, *result, *place)?,
                 _ => None,
             };
             if !self.block_calls.is_empty() {
@@ -1802,7 +1766,7 @@ impl Representation<'_, '_> {
                 // scrutinee from the address of its place, and its arms
                 // project each payload they borrow from that address, as
                 // today's lowering does.
-                IrAnalysisInstruction::Read { result, place } if borrowing.is_some() => {
+                IrAnalysisInstruction::Read { result, place, .. } if borrowing.is_some() => {
                     let region = borrowing.ok_or(RewriteFailure::malformed())?;
                     let read = self.place(place)?.clone();
                     let address = self.fresh(IrType::Unit)?;
@@ -1819,7 +1783,7 @@ impl Representation<'_, '_> {
                     self.scrutinees.insert(region, (read, address));
                     self.scrutinee_addresses.insert(result, address);
                 }
-                IrAnalysisInstruction::Read { result, place } => {
+                IrAnalysisInstruction::Read { result, place, .. } => {
                     let read = self.place(place)?.clone();
                     match read.steps.as_slice() {
                         [] => match self.storage(read.base)? {
@@ -1900,6 +1864,7 @@ impl Representation<'_, '_> {
                     place,
                     residual_drops,
                     cleanup,
+                    ..
                 } => {
                     let taken = self.place(place)?.clone();
                     if !cleanup.is_empty() {

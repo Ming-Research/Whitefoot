@@ -1374,7 +1374,11 @@ impl<'a> Expansion<'_, '_, 'a> {
             self.function.values.push(IrType::Checked(checked));
             self.insert(
                 at,
-                IrInstruction::Analysis(IrAnalysisInstruction::Read { result, place }),
+                IrInstruction::Analysis(IrAnalysisInstruction::Read {
+                    result,
+                    place,
+                    in_place: false,
+                }),
                 statement.origin,
             );
             values.push(result);
@@ -1501,6 +1505,7 @@ impl<'a> Expansion<'_, '_, 'a> {
             IrInstruction::Analysis(IrAnalysisInstruction::Borrow {
                 result,
                 place,
+                in_place: false,
                 mode: CheckedMode::Reference,
                 writable: Some(false),
                 write_places: Vec::new(),
@@ -1554,7 +1559,11 @@ impl<'a> Expansion<'_, '_, 'a> {
                 let result = self.fresh(*ty)?;
                 self.insert(
                     at,
-                    IrInstruction::Analysis(IrAnalysisInstruction::Read { result, place }),
+                    IrInstruction::Analysis(IrAnalysisInstruction::Read {
+                    result,
+                    place,
+                    in_place: false,
+                }),
                     origin,
                 );
                 Ok(result)

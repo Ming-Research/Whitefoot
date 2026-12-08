@@ -5,9 +5,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::lowering::builder::{
-    LoweringContext, OverlapInputs, collect_addressed_bindings, select_overlaps,
-};
+use super::Storages;
+use crate::lowering::builder::{LoweringContext, OverlapInputs, select_overlaps};
 use crate::semantic::{BindingId, CheckedExpression, CheckedFunction, CheckedStatement, FunctionPermissions};
 use crate::{IrBlockId, IrFunction, IrInstruction, IrOperation, IrOverlap, IrValueId, NodePath, OverlapLowering};
 
@@ -20,14 +19,17 @@ pub(crate) struct Groups<'a> {
     recorded: HashSet<&'a NodePath>,
     /// The permission sites an implicit context await precedes.
     awaited: &'a HashSet<NodePath>,
-    addressed: HashSet<BindingId>,
+    /// The bindings kept in slots, which end a group at their call.
+    slots: &'a HashSet<BindingId>,
 }
 
 impl<'a> Groups<'a> {
     /// The groups of `checked`'s bodies under `overlap` and `permissions`,
-    /// with `awaited` the permission sites an await precedes.
+    /// whose roots keep their contents as `storages` says, with `awaited` the
+    /// permission sites an await precedes.
     pub(crate) fn of(
         checked: &'a CheckedFunction,
+        storages: &'a Storages,
         overlap: OverlapLowering,
         permissions: Option<&'a FunctionPermissions>,
         awaited: &'a HashSet<NodePath>,
@@ -41,7 +43,7 @@ impl<'a> Groups<'a> {
             permissions,
             recorded,
             awaited,
-            addressed: collect_addressed_bindings(checked),
+            slots: storages.slots(),
         }
     }
 
@@ -87,7 +89,7 @@ impl<'a> Groups<'a> {
             permissions: self.permissions,
             awaited_sites: self.awaited,
             call_results: &call_results,
-            addressed_bindings: &self.addressed,
+            addressed_bindings: self.slots,
             synthesis: context.synthesis,
             function_name: symbol,
         })

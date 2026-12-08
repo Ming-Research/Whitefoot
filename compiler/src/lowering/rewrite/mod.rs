@@ -1,9 +1,11 @@
 //! The rewrites that take one function's analysis phase to the run phase the
 //! backend reads, in place, one phase at a time (#451, conclusion 4.5).
 //!
-//! Attaching erases the proof instructions ([`attach`]). The later steps
-//! expand the lowerings that read statement structure into placeholders,
-//! give every root its storage and every type its target form, complete the
+//! Attaching erases the proof instructions ([`attach`]). Each root's storage
+//! is then chosen from the attached phase ([`storage`]), once for the
+//! function and everything outlined from it. The later steps expand the
+//! lowerings that read statement structure into placeholders, give every
+//! root that storage and every type its target form, complete the
 //! range splits, splitting each loop whose frame fits and putting the others
 //! back, and put the blocks in the order the backend's estimates read. The validator checks
 //! each step's output against its phase. Today's lowering stays the path
@@ -17,6 +19,7 @@ mod order;
 mod overlaps;
 mod report;
 mod represent;
+mod storage;
 
 pub(crate) use attach::attach;
 pub(crate) use complete::complete;
@@ -25,10 +28,13 @@ pub(crate) use order::order;
 pub(crate) use overlaps::Groups;
 pub(crate) use report::LoweringComparison;
 pub(crate) use represent::represent;
+pub(crate) use storage::Storages;
 
 use super::builder::{ProgramSetup, function_overlap, lower_program_with};
 use crate::ir::validate::{IrViolation, validate_function, validate_rewritten};
-use crate::semantic::{CheckedBodyDisposition, CheckedProgram, FunctionId, ProgramAnalysis};
+use crate::semantic::{
+    CheckedBodyDisposition, CheckedProgram, FunctionId, ProgramAnalysis, SemanticCompilerFailure,
+};
 use crate::target::TargetLayout;
 use crate::{IrFunction, IrPhase, IrProgram, LoweringFailure, OverlapLowering};
 
@@ -116,22 +122,24 @@ fn rewrite_function(
     let symbol = &setup.symbols[index];
     let overlap = function_overlap(checked, symbol, &context, setup.overlap);
     let permissions = setup.permissions(checked);
-    let mut function = analysis.build(checked).map_err(|_| RewriteFailure::Build)?;
+    let mut function = analysis.build(checked).map_err(RewriteFailure::Build)?;
     validated(&function)?;
     attach(&mut function)?;
     validated(&function)?;
-    let mut layout = expand(&mut function, checked, &context, overlap, permissions)?;
+    let storages = Storages::of(&function, checked);
+    let mut layout = expand(&mut function, checked, &storages, &context, overlap, permissions)?;
     validated(&function)?;
     validated_chunks(&layout.chunks)?;
     for callback in &layout.callbacks {
         validated(&callback.function)?;
     }
     let awaited = std::mem::take(&mut layout.awaited);
-    let groups = Groups::of(checked, overlap, permissions, &awaited);
+    let groups = Groups::of(checked, &storages, overlap, permissions, &awaited);
     let (splits, guards) = represent(
         &mut function,
         &mut layout,
         checked,
+        &storages,
         &context,
         overlap,
         index,
@@ -146,6 +154,7 @@ fn rewrite_function(
         splits,
         guards,
         checked,
+        &storages,
         &context,
         overlap,
         &groups,
@@ -188,8 +197,9 @@ pub(crate) enum RewriteFailure {
         /// The invariant broken and where.
         violation: IrViolation,
     },
-    /// A function's analysis phase could not be built.
-    Build,
+    /// A function's analysis phase could not be built, for the reason the
+    /// builder gave.
+    Build(SemanticCompilerFailure),
     /// A step met a shape its input phase does not have, at the place in
     /// the rewrites that met it.
     Malformed(&'static std::panic::Location<'static>),
@@ -217,7 +227,7 @@ impl std::fmt::Display for RewriteFailure {
             Self::Invalid { phase, violation } => {
                 write!(formatter, "the {phase:?} phase breaks {violation:?}")
             }
-            Self::Build => formatter.write_str("the analysis phase was not built"),
+            Self::Build(failure) => write!(formatter, "the analysis phase was not built: {failure:?}"),
             Self::Malformed(at) => write!(
                 formatter,
                 "a step met a shape its phase does not have at {}:{}",

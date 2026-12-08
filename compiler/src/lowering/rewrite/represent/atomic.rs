@@ -555,6 +555,7 @@ impl Representation<'_, '_> {
             &mut function,
             &mut Layout::default(),
             self.checked,
+            self.storages,
             self.context,
             crate::OverlapLowering::Off,
             self.index,

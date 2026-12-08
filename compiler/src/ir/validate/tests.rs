@@ -47,6 +47,7 @@ fn write(value: u32, content: u32) -> IrInstruction {
     analysis(IrAnalysisInstruction::Write {
         place: IrPlaceId(0),
         value: IrValueId(value),
+        in_place: false,
         new_contents: vec![IrNewContent {
             root: IrRootId(0),
             content: IrValueId(content),
@@ -82,6 +83,7 @@ fn valid() -> IrFunction {
             analysis(IrAnalysisInstruction::Read {
                 result: IrValueId(2),
                 place: IrPlaceId(1),
+                in_place: false,
             }),
         ],
         IrTerminator::Match {
@@ -104,6 +106,7 @@ fn valid() -> IrFunction {
             analysis(IrAnalysisInstruction::Read {
                 result: IrValueId(8),
                 place: IrPlaceId(0),
+                in_place: false,
             }),
             analysis(IrAnalysisInstruction::Proof(crate::IrProof::Obligation {
                 record: 0,

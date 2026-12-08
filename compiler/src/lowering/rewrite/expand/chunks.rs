@@ -717,6 +717,7 @@ fn outline_one(
     entry_instructions.push(IrInstruction::Analysis(IrAnalysisInstruction::Write {
         place: binder_place,
         value: lower_parameter,
+        in_place: false,
         new_contents: vec![IrNewContent {
             root: binder,
             content: binder_content,
@@ -770,7 +771,11 @@ fn outline_one(
                     let place = whole_place(&mut outlined, root)?;
                     let value = fresh_content(&mut outlined, root)?;
                     copy.instructions
-                        .push(IrInstruction::Analysis(IrAnalysisInstruction::Read { result: value, place }));
+                        .push(IrInstruction::Analysis(IrAnalysisInstruction::Read {
+                            result: value,
+                            place,
+                            in_place: false,
+                        }));
                     copy.origins.push(origin);
                     IrTerminator::Return {
                         value,

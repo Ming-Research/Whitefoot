@@ -106,7 +106,14 @@ output against the phase it produces
 (`compiler/src/lowering/rewrite/mod.rs`).
 
 1. Attaching (`attach.rs`): the proof instructions are erased. Phase
-   `Attached`.
+   `Attached`. Each root's storage is then chosen from the attached phase
+   (`storage.rs`), once for the function and every chunk and wake callback
+   outlined from it, which share its roots: an owned root is kept in a slot
+   of the frame when a read, move, write or borrow anywhere in the function
+   reaches it in place, as the analysis phase marks each one from its
+   checked form (`in_place`, `compiler/src/ir/analysis.rs`), and is held as
+   values otherwise. The byte probe, the representing step and the overlap
+   groups all read that choice.
 2. Expanding (`expand/`): each lowering that reads statement structure is
    done while the regions are still there, and writes placeholders, which
    only the phase `Expanded` admits: a spawn's context start, await and
@@ -119,8 +126,12 @@ output against the phase it produces
    its target form in one step, because the IR's address type names only a
    target type (`IrAddressed`, `compiler/src/ir.rs`). The placeholders
    become run-time operations, but the loop split, which needs its chunk
-   represented first. Phase `Run`. The step reads no checked statement. Of
-   the regions the expanding step leaves, it reads the kind, parent and
+   represented first. Phase `Run`. Of the checked function it reads the
+   parameters and the declared reads and writes, and, for a chunk whose
+   split keeps indexed families, the checker's place map
+   (`CheckedPlaceMap::for_function`), which walks the checked statements to
+   resolve a cell's run through references [OWN-7]. Of the regions the
+   expanding step leaves, it reads the kind, parent and
    entry block of an instruction's origin region, where the statement form
    decides a representation: whether a match reads its scrutinee through an
    address, because an arm borrows or holds a payload below it; the address

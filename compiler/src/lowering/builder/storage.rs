@@ -14,7 +14,7 @@ use crate::semantic::{
 
 use super::*;
 
-pub(in crate::lowering) fn collect_addressed_bindings(function: &CheckedFunction) -> HashSet<BindingId> {
+pub(super) fn collect_addressed_bindings(function: &CheckedFunction) -> HashSet<BindingId> {
     let mut bindings = HashSet::new();
     collect_statements(function.body.as_deref().unwrap_or_default(), &mut bindings);
     bindings

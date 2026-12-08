@@ -19,6 +19,8 @@ type Built<T> = Result<T, SemanticCompilerFailure>;
 /// What a `set` or binding commit records beside its place and value.
 #[derive(Clone, Copy, Default)]
 struct Commit {
+    /// The commit reaches its place in the root's own storage.
+    in_place: bool,
     declares: bool,
     displaces_live_value: bool,
     releases_displaced_storage: bool,
@@ -120,7 +122,16 @@ impl Builder<'_> {
                 // [SET-1] the right-hand side first, then the target, then
                 // the commit.
                 let value = self.expression(value, node)?;
+                // A storage path is written in place, and so is an element of a
+                // run a segment selection formed over one; a binding's fields,
+                // and a range a reference holds, are not.
+                let in_place = match target {
+                    CheckedSetTarget::Place(_) => false,
+                    CheckedSetTarget::RangeIndex(element) => element.root.formation.is_some(),
+                    CheckedSetTarget::Storage(_) => true,
+                };
                 let commit = Commit {
+                    in_place,
                     declares: matches!(target, CheckedSetTarget::Place(place) if place.declares),
                     displaces_live_value: *displaces_live_value,
                     releases_displaced_storage: *releases_displaced_storage,
@@ -389,6 +400,7 @@ impl Builder<'_> {
             IrAnalysisInstruction::Write {
                 place,
                 value,
+                in_place: commit.in_place,
                 new_contents: new_contents.clone(),
                 declares: commit.declares,
                 displaces_live_value: commit.displaces_live_value,
@@ -502,10 +514,12 @@ impl Builder<'_> {
         } else {
             None
         };
+        // A match whose binders borrow its scrutinee reads the scrutinee in
+        // place, where the binders' paths start.
         let scrutinee = match &place {
             Some(parts) => {
                 let ty = branch.scrutinee.ty();
-                self.read(parts.clone(), ty, node)?
+                self.read(parts.clone(), ty, node, true)?
             }
             None => self.expression(branch.scrutinee, node)?,
         };
@@ -593,7 +607,7 @@ impl Builder<'_> {
                             variant: tag,
                             field: binder.field,
                         });
-                        let path = self.borrow(parts, binder.ty, binder_node, mode, None, Vec::new())?;
+                        let path = self.borrow(parts, binder.ty, binder_node, true, mode, None, Vec::new())?;
                         self.bind(binder.binding, path, binder_node)?;
                     }
                     _ => {
@@ -701,7 +715,7 @@ impl Builder<'_> {
         let (header, carried) = self.loop_header(body)?;
         self.loop_invariants(id, invariants)?;
         let binder_place = self.binding_parts(binder, None)?;
-        let current = self.read(binder_place.clone(), counter, node)?;
+        let current = self.read(binder_place.clone(), counter, node, false)?;
         let operand_type = IrType::Checked(self.checked_type(counter)?);
         let test = self.value(CheckedType::Bool)?;
         self.define(
@@ -748,7 +762,7 @@ impl Builder<'_> {
         updates.extend(frame.continues.ok_or(self.failure)?);
         self.join(updates, None)?;
         if self.current.is_some() {
-            let current = self.read(binder_place.clone(), counter, node)?;
+            let current = self.read(binder_place.clone(), counter, node, false)?;
             let one = self.value(counter)?;
             let bits = 1;
             let ty = operand_type;

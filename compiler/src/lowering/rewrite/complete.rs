@@ -12,6 +12,7 @@ use super::expand::{CountedLoop, Layout, Outlined, OutlinedFamily, retarget};
 use super::represent::{
     Capture, CaptureSource, ChunkBlock, ChunkFamily, FamilyCaptures, PendingGuard, PendingSplit, represent,
 };
+use super::storage::Storages;
 use super::{Groups, RewriteFailure, order, validated};
 use crate::ir::{IrIndexedFamilyKind, IrIndexedProjection, IrIndexedReduction, IrIndexedRoot};
 use crate::lowering::builder::{
@@ -88,8 +89,9 @@ struct Placed {
 }
 
 /// Completes every range split of `function`, the physical function `index`
-/// of `checked` whose symbol is `symbol`, whose block order is `layout` and
-/// whose bodies' overlap groups `groups` selects:
+/// of `checked` whose symbol is `symbol`, whose roots keep their contents as
+/// `storages` says, whose block order is `layout` and whose bodies' overlap
+/// groups `groups` selects:
 /// `splits` are the placeholders the representing step met and `chunks` the
 /// chunks the expanding step outlined, by the chunk numbers the placeholders
 /// name. Each of `guards`, in statement order, is filed where today's
@@ -102,6 +104,7 @@ pub(crate) fn complete<'c>(
     splits: Vec<PendingSplit>,
     guards: Vec<PendingGuard>,
     checked: &CheckedFunction,
+    storages: &Storages,
     context: &LoweringContext<'c>,
     overlap: OverlapLowering,
     groups: &Groups<'_>,
@@ -165,6 +168,7 @@ pub(crate) fn complete<'c>(
             &mut chunk,
             &mut chunk_layout,
             checked,
+            storages,
             context,
             overlap,
             index,
@@ -181,6 +185,7 @@ pub(crate) fn complete<'c>(
             nested,
             chunk_guards,
             checked,
+            storages,
             context,
             overlap,
             groups,

@@ -213,12 +213,14 @@ fn statements(function: &CheckedFunction) -> HashMap<&NodePath, &CheckedStatemen
     found
 }
 
-/// Expands `function`, which `checked` built, as today's lowering lowers it
-/// under `overlap` with the loop permissions `permissions`, and gives the
-/// order of its blocks today's lowering allocates.
+/// Expands `function`, which `checked` built and whose roots keep their
+/// contents as `storages` says, as today's lowering lowers it under
+/// `overlap` with the loop permissions `permissions`, and gives the order of
+/// its blocks today's lowering allocates.
 pub(crate) fn expand(
     function: &mut IrFunction,
     checked: &CheckedFunction,
+    storages: &super::Storages,
     context: &LoweringContext<'_>,
     overlap: OverlapLowering,
     permissions: Option<&FunctionPermissions>,
@@ -256,7 +258,7 @@ pub(crate) fn expand(
         held_entries,
         exits,
     } = atomic::atomics(function, context, &regions, &statements, &mut placement, &split)?;
-    probe::probes(function, checked, &statements, &mut placement)?;
+    probe::probes(function, storages.slots(), &statements, &mut placement)?;
     let added = (original..function.blocks.len())
         .filter_map(IrBlockId::from_index)
         .collect();
