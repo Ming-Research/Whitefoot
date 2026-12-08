@@ -147,15 +147,16 @@ fn at_one_version(formed: &Formed<Read>) -> Formed<Read> {
 }
 
 /// Whether `elsewhere`, the formation of a relation under another site's
-/// environment, is the formation `here` up to versions, or a refusal for a
-/// name or version that environment does not bind.
+/// environment, is the formation `here` up to versions, or a refusal that
+/// follows from the place: a root, a version or a binder that environment
+/// does not give.
 fn alike_or_unbound(
     here: &Formed<Read>,
     elsewhere: &Result<Formed<Read>, FormationFailure>,
 ) -> bool {
     match elsewhere {
         Ok(formed) => at_one_version(formed) == at_one_version(here),
-        Err(FormationFailure::Refused { reason, .. }) => *reason == Refusal::Unbound,
+        Err(FormationFailure::Refused { reason, .. }) => reason.follows_from_place(),
         Err(_) => false,
     }
 }
@@ -296,10 +297,13 @@ fn a_domain_atom_keeps_its_row_selected_types_and_operand_order() {
     assert_ne!(forward.operands, backward.operands, "operand order is kept");
 }
 
-/// [REL-1] a form whose name or version an environment does not bind is
-/// refused there as unbound: an entry version or a result under a
-/// requirement's environment, `unchanged` under a local invariant's. A
-/// product of two non-constant factors is refused as not affine.
+/// [REL-5] a form whose root or version an environment does not give is
+/// refused there: an entry version under a requirement's or a local
+/// invariant's environment, and `unchanged` under a local invariant's or
+/// over a parameter whose row writes nothing, have no two versions
+/// (condition 2); a result under a requirement's environment is a root the
+/// place does not bind (condition 1). A product of two non-constant factors
+/// is refused as a product (condition 1).
 #[test]
 fn a_form_the_environment_lacks_or_a_product_is_refused_with_its_reason() {
     let entry = record_in(
@@ -307,25 +311,30 @@ fn a_form_the_environment_lacks_or_a_product_is_refused_with_its_reason() {
         "cell^.inner.len >= entry(cell)^.inner.len",
     );
     assert!(entry.new.is_ok(), "{:?}", entry.new);
-    assert_eq!(refusal(at_site(&entry, Site::Requires)), Refusal::Unbound);
-    assert_eq!(refusal(at_site(&entry, Site::LocalInvariant)), Refusal::Unbound);
+    assert_eq!(refusal(at_site(&entry, Site::Requires)), Refusal::NoTwoVersions);
+    assert_eq!(refusal(at_site(&entry, Site::LocalInvariant)), Refusal::NoTwoVersions);
     let result = record_in(
         "fn same(x: u64) -> r: u64 pure contract {\n  ensures r == x;\n} {\n  return x;\n}\n",
         "r == x",
     );
     assert!(result.new.is_ok(), "{:?}", result.new);
-    assert_eq!(refusal(at_site(&result, Site::Requires)), Refusal::Unbound);
+    assert_eq!(refusal(at_site(&result, Site::Requires)), Refusal::UnboundRoot);
     let unchanged = record_in(
         "fn keep(cell: &Box<Slots<u64>>) -> pushed: Bool writes(cell) contract {\n  ensures forall preserved(k in 0_u64..cell^.inner.len): cell^.inner[k] unchanged;\n} {\n  return False();\n}\n",
         "cell^.inner[k] unchanged",
     );
     assert!(unchanged.new.is_ok(), "{:?}", unchanged.new);
-    assert_eq!(refusal(at_site(&unchanged, Site::LocalInvariant)), Refusal::Unbound);
+    assert_eq!(refusal(at_site(&unchanged, Site::LocalInvariant)), Refusal::NoTwoVersions);
+    let readonly = record_in(
+        "fn keep(cell: &Array<u64, 1>) -> result: u64 pure contract {\n  ensures forall preserved(k in 0_u64..cell^.len): cell^[k] unchanged;\n} {\n  return 0_u64;\n}\n",
+        "cell^[k] unchanged",
+    );
+    assert_eq!(refusal(&readonly.new), Refusal::NoTwoVersions);
     let product = record_in(
         "fn square(x: u64, y: u64) -> r: unit pure contract {\n  requires x * y <= x;\n} {\n  return unit;\n}\n",
         "x * y <= x",
     );
-    assert_eq!(refusal(&product.new), Refusal::NonAffine);
+    assert_eq!(refusal(&product.new), Refusal::Product);
 }
 
 /// A function of `parameters` whose contract writes `contract`.
@@ -449,21 +458,21 @@ fn a_domain_row_is_selected_at_its_operands_types() {
     assert_ne!(small, large, "iabs.defined at i8 and at i64 are two atoms");
 }
 
-/// [FN-8, REL-1] a row that is not total at its selected types, such as the
-/// exact `iabs`, is no relation term at any site, and a product of two
-/// non-constant factors through a `define` is not affine, as it is inline.
+/// [REL-2, REL-5] a row that is not total at its selected types, such as the
+/// exact `iabs`, is no value of a relation at any site, and a product of two
+/// non-constant factors through a `define` is refused as it is inline.
 #[test]
 fn a_partial_row_or_a_defined_product_is_refused() {
     let partial = record_in(&contract("x: i64", "  requires iabs(x) <= 5_i64;\n"), "iabs(x) <= 5_i64");
-    assert_eq!(refusal(&partial.new), Refusal::NoSiteAdmits);
+    assert_eq!(refusal(&partial.new), Refusal::NotAValue);
     for (_, elsewhere) in &partial.elsewhere {
-        assert_eq!(refusal(elsewhere), Refusal::NoSiteAdmits);
+        assert_eq!(refusal(elsewhere), Refusal::NotAValue);
     }
     let product = record_in(
         &contract("a: u64, b: u64, c: u64", "  define p = a * b;\n  requires p <= c;\n"),
         "p <= c",
     );
-    assert_eq!(refusal(&product.new), Refusal::NonAffine);
+    assert_eq!(refusal(&product.new), Refusal::Product);
 }
 
 const PAIRS: &str = "struct Pair {\n  x: u64;\n  y: u64;\n}\n";
@@ -473,8 +482,9 @@ const SHAPES: &str = "enum Shape {\n  Dot();\n  Line(length: u64);\n  Rect(width
 /// [RANGE-1] value equality in a range conclusion is one conclusion per
 /// integer part and per tag pair; a payload part reads through its variant's
 /// payload step, so no conclusion needs two variants of one element. Its
-/// reads hold where defined. Disequality of two aggregates is no range
-/// relation (see `a_range_disequality_of_payload_values_is_not_formed`). At
+/// reads hold where defined. Disequality of two values with no payload part
+/// is one conclusion, the complement of their equality (see
+/// `a_range_disequality_of_payload_values_stops_at_a_limit`). At
 /// a generic function's symbolic instance a type parameter's value is one
 /// integer.
 #[test]
@@ -513,7 +523,11 @@ fn value_equality_forms_one_conclusion_per_part() {
         &format!("{PAIRS}\nfn keep(d: &Slots<Pair, 4>) -> r: unit writes(d) contract {{\n  ensures forall other(k in 0_u64..d^.len): d^[k] != entry(d)^[k];\n}} {{\n  return unit;\n}}\n"),
         "forall other(k in 0_u64..d^.len)",
     );
-    assert_eq!(refusal(&unequal.new), Refusal::NoSiteAdmits);
+    assert!(
+        matches!(conclusions(&unequal.new), [Relation::Not(_)]),
+        "the complement of the equality: {:?}",
+        unequal.new
+    );
     let (records, outcome) = records(
         "fn keep_any<T: copy>(d: &Slots<T, 4>, value: T) -> r: unit reads(d) contract {\n  requires forall live(k in 0_u64..d^.len): d^[k] == value;\n} {\n  return unit;\n}\n",
     );
@@ -554,12 +568,14 @@ fn an_array_of_part_free_elements_has_no_parts() {
     );
 }
 
-/// [RANGE-1] the value equality of a type that holds itself through a `Box`
-/// expands without end, with no part on the way (`Endless`) or a part at
-/// every level (`Node`, a list), so it stops at the compiler limit as soon
-/// as the expansion meets that type inside itself.
+/// [OP-16] a type that holds itself through a `Box`, with no part on the way
+/// (`Endless`) or a part at every level (`Node`, a list), is no equality
+/// type: `Box<T>`'s `==` cell is `no` [TYPE-12], and each part of an
+/// equality type is one. So its value equality fails [REL-5] condition 2
+/// before any expansion, where it would otherwise meet the type again
+/// inside itself.
 #[test]
-fn a_type_that_holds_itself_stops_at_the_equality_limit() {
+fn a_type_that_holds_itself_through_a_box_has_no_value_equality() {
     for (items, spelling) in [
         (
             "struct Endless {\n  next: Box<Endless>;\n}\n\nfn same(a: &Endless, b: &Endless) -> r: unit pure contract {\n  requires a^ == b^;\n} {\n  return unit;\n}\n",
@@ -574,8 +590,8 @@ fn a_type_that_holds_itself_stops_at_the_equality_limit() {
         assert!(
             matches!(
                 record.new,
-                Err(FormationFailure::Unsupported {
-                    limit: Limit::EqualityParts,
+                Err(FormationFailure::Refused {
+                    reason: Refusal::NotAnEqualityType,
                     ..
                 })
             ),
@@ -583,6 +599,47 @@ fn a_type_that_holds_itself_stops_at_the_equality_limit() {
             record.new
         );
     }
+}
+
+/// [REL-2, MSR-6] a const generic is a constant, so `n * x` is a product a
+/// relation admits. At an instance that fixes `n` it forms scaled by that
+/// value: `3 * x <= 100` is `x <= 33`. At the symbolic instance no integer
+/// coefficient states `n`, so it stops at a compiler limit there, and no
+/// instance refuses it.
+#[test]
+fn a_product_with_a_const_generic_factor_forms_or_stops_at_a_limit() {
+    let (records, outcome) = records(
+        "fn scaled<const n: u64>(x: u64) -> result: u64 pure contract {\n  requires n * x <= 100_u64;\n} {\n  return x;\n}\n\nfn three() -> result: u64 pure {\n  let made = scaled::<3>(x: 5_u64);\n  return made;\n}\n",
+    );
+    let formed = records
+        .iter()
+        .filter(|record| record.spelling.contains("n * x <= 100_u64"))
+        .map(|record| &record.new)
+        .collect::<Vec<_>>();
+    let concrete = formed.iter().any(|new| {
+        matches!(
+            new,
+            Ok(Formed::Plain(Relation::Atom(Atom::Compare(atom))))
+                if atom.constant() == -33
+                    && matches!(atom.terms(), [(read, 1)] if read.root == Root::Parameter(0))
+        )
+    });
+    let symbolic = formed.iter().any(|new| {
+        matches!(
+            new,
+            Err(FormationFailure::Unsupported {
+                limit: Limit::SymbolicFactor,
+                ..
+            })
+        )
+    });
+    let refused = formed
+        .iter()
+        .any(|new| matches!(new, Err(FormationFailure::Refused { .. })));
+    assert!(
+        concrete && symbolic && !refused,
+        "the instance at n = 3 forms x - 33 <= 0 and the symbolic instance stops at the limit: {formed:?}; the check: {outcome}"
+    );
 }
 
 /// [REL-1] a generic function's relation at an instance whose const
@@ -644,6 +701,7 @@ fn outcome(formed: &Result<Formed<Read>, FormationFailure>) -> String {
     match formed {
         Ok(_) => "formed".to_owned(),
         Err(FormationFailure::Refused { reason, .. }) => format!("{reason:?}"),
+        Err(FormationFailure::Preceded { rule, .. }) => format!("preceded by {rule}"),
         Err(FormationFailure::Unsupported { limit, .. }) => format!("unsupported {limit:?}"),
         Err(FormationFailure::Malformed { .. }) => "malformed".to_owned(),
     }
@@ -955,22 +1013,32 @@ fn a_range_binder_has_its_endpoints_type() {
     assert_eq!(parity.operands[1], Linear::constant(1));
 }
 
-/// [RANGE-1, OP-16] a range clause's guard or conclusion holds where its own
-/// reads are defined, so a negated value equality of `Option<u32>` values,
-/// whose payload reads are defined only where a side is `Some`, would not be
-/// claimed where one side is `None` and the other `Some`. No site writes a
-/// non-integer `!=` in a range relation today, and it is not formed there,
-/// as a conclusion or as a guard. The same `!=` in a requirement is the
-/// complement of the equality, and forms.
+/// [REL-4, OP-16] a range clause's guard or conclusion holds where its own
+/// reads are defined, while the draft defines `!=` of two values as the
+/// complement of their equality [REL-1]. A negated value equality of
+/// `Option<u32>` values, whose payload reads are defined only where a side is
+/// `Some`, cannot be stated as one such conclusion, so it stops at a
+/// compiler limit, as a conclusion and as a guard. The same `!=` in a
+/// requirement is the complement of the equality, and forms.
 #[test]
-fn a_range_disequality_of_payload_values_is_not_formed() {
+fn a_range_disequality_of_payload_values_stops_at_a_limit() {
     let slots = "a: &Slots<Option<u32>, 4>, b: &Slots<Option<u32>, 4>";
     for clause in [
         "forall unlike(k in 0_u64..a^.len): a^[k] != b^[k]",
         "forall unlike(k in 0_u64..a^.len) when a^[k] != b^[k]: a^.len <= 4_u64",
     ] {
         let record = record_in(&contract(slots, &format!("  requires {clause};\n")), "forall unlike(k in 0_u64..a^.len)");
-        assert_eq!(refusal(&record.new), Refusal::NoSiteAdmits, "{clause}");
+        assert!(
+            matches!(
+                record.new,
+                Err(FormationFailure::Unsupported {
+                    limit: Limit::RangePayloadDisequality,
+                    ..
+                })
+            ),
+            "{clause}: {:?}",
+            record.new
+        );
     }
     let plain = record_in(&contract("a: Option<u32>, b: Option<u32>", "  requires a != b;\n"), "a != b");
     assert!(
@@ -1093,4 +1161,100 @@ fn every_host_contract_forms_under_the_new_relation_language() {
         "contract-bearing host functions with no formed relation: {missing:?}\nhost relations the new formation does not form:\n{}",
         refused.join("\n")
     );
+}
+
+/// [REL-1, OP-16] `!=` of two Bools in a range conclusion is the complement
+/// of their equality, one conclusion, since a Bool has no payload part. The
+/// active checker refuses it (`range1-neg-equality-bool-disequality`).
+#[test]
+fn a_range_disequality_of_two_bools_is_formed() {
+    let record = record_in(
+        "struct Entry {\n  first: Bool;\n  second: Bool;\n}\n\nfn inspect(rows: &[Entry]) -> result: unit pure contract {\n  requires forall observed(k in 0_u64..rows^.len): rows^[k].first != rows^[k].second;\n} {\n  return unit;\n}\n",
+        "forall observed(k in 0_u64..rows^.len)",
+    );
+    assert!(matches!(record.old, OldOutcome::Refused(_)), "{:?}", record.old);
+    assert!(
+        matches!(conclusions(&record.new), [Relation::Not(_)]),
+        "the complement of the equality: {:?}",
+        record.new
+    );
+}
+
+const INSTRUCTIONS: &str = "enum Instr {\n  Jump(t: u64);\n  Branch(t: u64, c: u64);\n  Halt();\n}\n";
+
+/// [REL-5] the conditions the formation judges on the relation alone: a
+/// range clause binds at most two variables and no conclusion reads two
+/// variants of one element, or one its guards exclude (condition 5); a type
+/// invariant reads its binder (condition 4). The active checker refuses each
+/// at the same relation; before these conditions the formation formed them.
+#[test]
+fn a_relation_failing_a_condition_of_its_own_is_refused() {
+    let follow = |clause: &str| {
+        format!("{INSTRUCTIONS}\nfn follow(code: &Box<Slots<Instr>>, pc: u64) -> r: u64 reads(code) contract {{\n  requires pc < code^.inner.len;\n  requires {clause};\n}} {{\n  return pc;\n}}\n")
+    };
+    let cases = [
+        (
+            "fn cube(cells: &[u64]) -> result: unit reads(cells) contract {\n  requires forall all(a in 0_u64..cells^.len, b in 0_u64..cells^.len, c in 0_u64..cells^.len): cells^[a] + cells^[b] >= cells^[c];\n} {\n  return unit;\n}\n".to_owned(),
+            "forall all(",
+            "ManyBinders",
+        ),
+        (
+            follow("forall order(j in 0_u64..code^.inner.len): code^.inner[j].Jump.t < code^.inner[j].Branch.t"),
+            "forall order(",
+            "ConflictingVariants",
+        ),
+        (
+            follow("forall targets(j in 0_u64..code^.inner.len) when code^.inner[j] is Jump: code^.inner[j].Branch.t < code^.inner.len"),
+            "forall targets(",
+            "ConflictingVariants",
+        ),
+        (
+            follow("forall targets(j in 0_u64..code^.inner.len) when code^.inner[j] is not Jump: code^.inner[j].Jump.t < code^.inner.len"),
+            "forall targets(",
+            "ConflictingVariants",
+        ),
+        (
+            "struct Pair {\n  first: u64;\n  second: u64;\n  invariant trivial(pair): 1_u64 <= 2_u64;\n}\n".to_owned(),
+            "1_u64 <= 2_u64",
+            "BinderUnread",
+        ),
+    ];
+    for (items, spelling, reason) in &cases {
+        let record = record_in(items, spelling);
+        assert!(matches!(record.old, OldOutcome::Refused(_)), "{items}: {:?}", record.old);
+        assert_eq!(outcome(&record.new), *reason, "{items}");
+    }
+    // The same clauses with one variant per conclusion, and guards that
+    // admit the variant read, form.
+    for clause in [
+        "forall order(j in 0_u64..code^.inner.len): code^.inner[j].Jump.t < code^.inner.len, code^.inner[j].Branch.t < code^.inner.len",
+        "forall targets(j in 0_u64..code^.inner.len) when code^.inner[j] is Jump: code^.inner[j].Jump.t < code^.inner.len",
+        "forall targets(j in 0_u64..code^.inner.len) when code^.inner[j] is not Jump: code^.inner[j].Branch.t < code^.inner.len",
+    ] {
+        let record = record_in(&follow(clause), "forall ");
+        assert!(record.new.is_ok(), "{clause}: {:?}", record.new);
+    }
+}
+
+/// Each reason a relation is not formed fails the condition of [REL-5] it
+/// names in the payload: 1 for a value or step the relation language does
+/// not have, 2 for a version, variant or equality the value's type does not
+/// give, 4 for a type invariant that does not read its binder, and 5 for the
+/// shape of a range clause.
+#[test]
+fn each_refusal_names_the_condition_it_fails() {
+    for reason in Refusal::ALL {
+        let condition = match reason {
+            Refusal::Product
+            | Refusal::NotAValue
+            | Refusal::NotAnInteger
+            | Refusal::NotARelation
+            | Refusal::NoSuchStep
+            | Refusal::UnboundRoot => 1,
+            Refusal::NoTwoVersions | Refusal::NotAVariant | Refusal::NotAnEqualityType => 2,
+            Refusal::BinderUnread => 4,
+            Refusal::ManyBinders | Refusal::ConflictingVariants => 5,
+        };
+        assert_eq!(reason.condition(), condition, "{reason:?}");
+    }
 }

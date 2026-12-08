@@ -1,6 +1,9 @@
 #![allow(clippy::panic)]
-//! The draft's shared-state rules beside the active ones: each source is
-//! judged under both, and the draft's verdict is the one its rules give.
+//! The draft's shared-state and relation-formation rules beside the active
+//! ones: each source is judged under both, and the draft's verdict is the one
+//! its rules give.
+
+use std::ops::Range;
 
 use super::{check_under, compile_under};
 use crate::{
@@ -240,31 +243,48 @@ fn update(state: Shared<Zeroes>) -> result: unit pure waits {
 }
 ";
 
-/// [TYPE-11, ENT-2] under the draft's rules a block that rebinds its binding
+/// [REL-6, ENT-2] under the draft's rules a block that rebinds its binding
 /// leaves the state's invariant unproved where it leaves the block: the
 /// affine witness, which the active rules accept, and the range witness are
-/// both refused at the statement, and the affine repair names the rebinding.
+/// both refused at the statement. The affine witness's instance is not
+/// derived [REL-6], whose payload names the place, the clause, the instance,
+/// its first atom not derived and its disposition, and its repair names the
+/// rebinding; the range witness is judged by the range path, which cites
+/// [TYPE-11] under both rule sets.
 #[test]
 fn draft_rules_owe_the_state_its_invariant_after_a_rebinding() {
-    for witness in [REBOUND_AFFINE, REBOUND_RANGE] {
+    for (witness, rule) in [(REBOUND_AFFINE, "REL-6"), (REBOUND_RANGE, "TYPE-11")] {
         let source = format!("{witness}{MAIN}");
         let (failure, at) = rejected(&source, RuleSet::Draft);
-        assert_eq!(failure.rule_id(), Some("TYPE-11"), "{failure}");
+        assert_eq!(failure.rule_id(), Some(rule), "{failure}");
         assert!(at.starts_with("atomic a = &state {"), "{failure}");
     }
     let affine = format!("{REBOUND_AFFINE}{MAIN}");
     let (failure, _) = rejected(&affine, RuleSet::Draft);
+    assert_eq!(failure.kind_name(), Some("UndischargedRelation"), "{failure}");
     let text = failure.to_string();
+    for field in [
+        "\n  place: TypeInvariant\n",
+        "\n  instance: a^.low < a^.high\n",
+        "\n  atom: a^.low < a^.high\n",
+        "\n  disposition: Unproved\n",
+    ] {
+        assert!(text.contains(field), "{field:?} in {text}");
+    }
+    assert!(text.contains("\n  clause: "), "{text}");
     assert!(
         text.contains("because the `set` on line 12 rebinds `a`"),
         "{text}"
     );
+    // The active rules accept the affine witness, and cite [TYPE-11] for the
+    // same block when it breaks the state through a copy (below).
+    assert_accepted(&affine, RuleSet::Active);
     // The control: the same block over a state with no type invariant.
     let control = REBOUND_AFFINE.replace("  invariant ordered(pair): pair.low < pair.high;\n", "");
     assert_accepted(&format!("{control}{MAIN}"), RuleSet::Draft);
 }
 
-/// [TYPE-11] under the draft's rules the state's invariant is owed where the
+/// [REL-6] under the draft's rules the state's invariant is owed where the
 /// block leaves it once the binding is rebound, and [REF-1] makes a reference
 /// variable's target at a join the union of what its incoming edges name, so
 /// a block that breaks the state and then rebinds on both arms of an `if`
@@ -298,7 +318,7 @@ fn update(state: Shared<Ordered>, flag: Bool) -> result: unit pure waits {
 "
     );
     let (failure, at) = rejected(&source, RuleSet::Draft);
-    assert_eq!(failure.rule_id(), Some("TYPE-11"), "{failure}");
+    assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
     assert!(at.starts_with("atomic a = &state {"), "{failure}");
 }
 
@@ -357,7 +377,7 @@ fn a_draft_check_leaves_the_active_cache_alone() {
     crate::check_with_cache(&inputs, CompilerLimits::default(), &cache)
         .expect("the active rules accept the affine witness");
     let (failure, _) = rejected(&source, RuleSet::Draft);
-    assert_eq!(failure.rule_id(), Some("TYPE-11"), "{failure}");
+    assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
     crate::check_with_cache(&inputs, CompilerLimits::default(), &cache)
         .expect("the active verdict is unchanged after the draft check");
 }
@@ -469,4 +489,460 @@ fn a_match_through_a_reference_reads_an_entry_in_place() {
     let (failure, at) = rejected(ENTRY_MATCHED_AS_AN_OWN_PLACE, RuleSet::Draft);
     assert_eq!(failure.rule_id(), Some("OWN-1"), "{failure}");
     assert!(at.starts_with("table[a]"), "{failure}");
+}
+
+/// [REL-5] each relation below fails a condition the formation judges on the
+/// relation alone, and the active checker refuses it at the same relation.
+/// Under the draft's rules it is rejected at the refused node with the
+/// place, the condition, the reason and the form; under the active rules its
+/// rejection is unchanged. The cases include every one the verdict ledger
+/// targets at REL-5 from a rule whose map rows include REL-5, with the
+/// condition its line names, and the one it targets at REL-5 from OP-5,
+/// whose rows do not. A generic function's relation is formed at its
+/// symbolic instance, a value of a type parameter taken as an integer, so
+/// `.count` below a value of `T` is a step that value does not have [REL-3].
+#[test]
+fn draft_rules_reject_a_relation_not_formed_with_its_condition() {
+    let cases: [(&str, &str, &str, u32, &str); 15] = [
+        (
+            include_str!("../../../../tests/conformance/cases/range1-neg-three-binders.wf"),
+            "RANGE-1",
+            "Requirement",
+            5,
+            "ManyBinders",
+        ),
+        (
+            include_str!("../../../../tests/conformance/cases/range1-neg-vacuous-guard-variant.wf"),
+            "RANGE-1",
+            "Requirement",
+            5,
+            "ConflictingVariants",
+        ),
+        (
+            include_str!(
+                "../../../../tests/conformance/cases/range1-neg-vacuous-not-guard-variant.wf"
+            ),
+            "RANGE-1",
+            "Requirement",
+            5,
+            "ConflictingVariants",
+        ),
+        (
+            include_str!("../../../../tests/conformance/cases/range1-neg-vacuous-two-variants.wf"),
+            "RANGE-1",
+            "Requirement",
+            5,
+            "ConflictingVariants",
+        ),
+        (
+            include_str!("../../../../tests/conformance/cases/type11-neg-no-binder-datum.wf"),
+            "TYPE-11",
+            "TypeInvariant",
+            4,
+            "BinderUnread",
+        ),
+        (
+            include_str!(
+                "../../../../tests/conformance/cases/range1-neg-unchanged-readonly-parameter.wf"
+            ),
+            "RANGE-1",
+            "Postcondition",
+            2,
+            "NoTwoVersions",
+        ),
+        (
+            include_str!(
+                "../../../../tests/conformance/cases/range1-neg-unchanged-loop-invariant.wf"
+            ),
+            "RANGE-1",
+            "LoopHeaderInvariant",
+            2,
+            "NoTwoVersions",
+        ),
+        (
+            include_str!("../../../../tests/conformance/cases/range1-neg-unchanged-requirement.wf"),
+            "RANGE-1",
+            "Requirement",
+            2,
+            "NoTwoVersions",
+        ),
+        (
+            include_str!(
+                "../../../../tests/conformance/cases/range1-neg-unchanged-type-invariant.wf"
+            ),
+            "RANGE-1",
+            "TypeInvariant",
+            2,
+            "NoTwoVersions",
+        ),
+        (
+            include_str!(
+                "../../../../tests/conformance/cases/range1-neg-unchanged-result-rooted.wf"
+            ),
+            "RANGE-1",
+            "Postcondition",
+            2,
+            "NoTwoVersions",
+        ),
+        (
+            include_str!(
+                "../../../../tests/conformance/cases/range1-neg-variant-integer-operand.wf"
+            ),
+            "RANGE-1",
+            "Requirement",
+            2,
+            "NotAVariant",
+        ),
+        (
+            include_str!("../../../../tests/conformance/cases/range1-neg-variant-undeclared.wf"),
+            "RANGE-1",
+            "Requirement",
+            2,
+            "NotAVariant",
+        ),
+        (
+            include_str!(
+                "../../../../tests/conformance/cases/range2-neg-bool-guard-undefined-payload.wf"
+            ),
+            "RANGE-1",
+            "Requirement",
+            5,
+            "ConflictingVariants",
+        ),
+        (
+            include_str!("../../../../tests/conformance/cases/call4-neg-type-parameter-step.wf"),
+            "FN-9",
+            "Postcondition",
+            1,
+            "NoSuchStep",
+        ),
+        (
+            include_str!(
+                "../../../../tests/conformance/cases/op5-neg-unused-formal-formation-3.wf"
+            ),
+            "OP-5",
+            "Requirement",
+            1,
+            "NotARelation",
+        ),
+    ];
+    for (source, active, place, condition, reason) in cases {
+        let (failure, _) = rejected(source, RuleSet::Active);
+        assert_eq!(failure.rule_id(), Some(active), "{failure}");
+        let (failure, cited) = rejected(source, RuleSet::Draft);
+        assert_eq!(failure.rule_id(), Some("REL-5"), "{failure}");
+        assert_eq!(failure.kind_name(), Some("RelationNotFormed"), "{failure}");
+        let text = format!("{failure}\n");
+        for field in [
+            format!("\n  place: {place}\n"),
+            format!("\n  condition: {condition}\n"),
+            format!("\n  reason: {reason}\n"),
+        ] {
+            assert!(text.contains(&field), "{field:?} in {text}");
+        }
+        assert!(!cited.is_empty(), "{text}");
+    }
+}
+
+/// [REL-1, OP-16] the draft reads `!=` of two Bools in a range relation as
+/// the complement of their equality, so the relation forms and the draft's
+/// rules give the active checker's rejection of it.
+#[test]
+fn draft_rules_form_a_range_disequality_of_two_bools() {
+    let source =
+        include_str!("../../../../tests/conformance/cases/range1-neg-equality-bool-disequality.wf");
+    let (failure, _) = rejected(source, RuleSet::Draft);
+    assert_eq!(failure.rule_id(), Some("RANGE-1"), "{failure}");
+}
+
+/// [REL-3] a generic function's relation is formed at its symbolic instance,
+/// a value of a type parameter taken as an integer, and again at each
+/// concrete instance, where a form its use does not admit makes that
+/// instance inactive: `value <= value` over `T: copy` forms, and its
+/// instance at `Bool` is no rejection. A form the symbolic instance refuses
+/// is one: `.count` below a value of `T` selects nothing an integer has.
+/// The template is called at no instance, whose active judgment could stop
+/// the unit before the symbolic instance is judged.
+#[test]
+fn draft_rules_judge_a_generic_relation_at_its_symbolic_instance() {
+    let source = "fn probe<T: copy>(value: T) -> result: u8 pure contract {\n  requires forall reflexive(q in 0_u64..1_u64): value <= value;\n} {\n  return 0_u8;\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n  let value = True();\n  let code = probe::<Bool>(value: value);\n  return std::process::exit_status(code: code);\n}\n";
+    assert_accepted(source, RuleSet::Draft);
+    let source = format!(
+        "struct Holder<T> {{\n  item: T;\n  serial: u64;\n}}\n\nfn hold<T>(item: T) -> result: Holder<T> pure contract {{\n  ensures result.item.count == 0_u64;\n}} {{\n  let made = Holder<T>(item: move item, serial: 0_u64);\n  return move made;\n}}\n{MAIN}"
+    );
+    let (failure, cited) = rejected(&source, RuleSet::Draft);
+    assert_eq!(failure.rule_id(), Some("REL-5"), "{failure}");
+    assert_eq!(cited, ".count", "{failure}");
+}
+
+/// A conformance case by name, with its source.
+macro_rules! case {
+    ($name:literal) => {
+        (
+            $name,
+            include_str!(concat!("../../../../tests/conformance/cases/", $name, ".wf")),
+        )
+    };
+}
+
+/// The rule `source`'s rejection under `rule_set` cites, and the bytes it
+/// marks.
+fn cited_span(source: &str, rule_set: RuleSet) -> (Option<&'static str>, Range<usize>) {
+    let failure = judge(source, rule_set)
+        .expect_err("the source is rejected under the rule set the test names");
+    let coordinate = failure
+        .source_coordinate()
+        .expect("a source rejection cites the source");
+    let start = usize::try_from(coordinate.start().value()).expect("offset fits");
+    let end = usize::try_from(coordinate.end().value()).expect("offset fits");
+    (failure.rule_id(), start..end)
+}
+
+/// [DIAG-4] where the active checker rejects a relation at the node the
+/// draft's formation refuses, or at a node containing it, by a rule the
+/// draft defines before REL-5 that itself rejects that form, the one
+/// rejection there is that earlier rule's: a run referent read whole, or a
+/// reference not followed by `^`, is TYPE-7's, and a measure the type lacks
+/// is TYPE-5's. A borrow or move of such a referent is refused as no value at
+/// the borrow or move itself, a node distinct from the place TYPE-7 rejects
+/// inside it, so REL-5 stands at its own node there. A rule that rejects
+/// nothing precedes nothing: the active OP-5's requirement of a Bool is the
+/// draft's REL-2, which states no rejection, so its relations cite REL-5.
+/// Every case's outcome is compared before any is reported.
+///
+/// `type7-neg-atomic-entries-implicit-header-measure` makes its map with
+/// `shared_map_new`, which the draft's prelude does not have, so under the
+/// draft's rules it stops at OP-1 before its relation. Its entries are read
+/// under the draft's rules in the draft's spelling, a map made by `map_new`
+/// and shared by `shared_new`, whose entries a reference holds.
+#[test]
+fn draft_rules_cite_an_earlier_rule_at_the_same_node() {
+    // The case, the active rule and the draft's: an earlier rule at the
+    // same node, or REL-5 at a node holding the earlier rule's node inside.
+    let cases = [
+        (case!("type7-neg-range-referent-contract"), "TYPE-7", "TYPE-7"),
+        (case!("type7-neg-range-referent-contract-indexed-field"), "TYPE-7", "TYPE-7"),
+        (case!("type7-neg-range-referent-invariant"), "TYPE-7", "TYPE-7"),
+        (case!("type7-neg-range-referent-range-clause"), "TYPE-7", "TYPE-7"),
+        (case!("type5-neg-absent-array-measure-in-factor"), "TYPE-5", "TYPE-5"),
+        (case!("type5-neg-absent-runtime-array-measure-in-factor"), "TYPE-5", "TYPE-5"),
+        (case!("type7-neg-range-referent-range-borrow"), "TYPE-7", "REL-5"),
+        (case!("type7-neg-range-referent-range-move"), "TYPE-7", "REL-5"),
+        (case!("fn8-neg-requires-non-bool-check"), "OP-5", "REL-5"),
+        (case!("op5-neg-unused-formal-formation-3"), "OP-5", "REL-5"),
+    ];
+    let mut wrong = Vec::new();
+    for ((name, source), active_rule, draft_rule) in cases {
+        let (active, at) = cited_span(source, RuleSet::Active);
+        let (draft, draft_at) = cited_span(source, RuleSet::Draft);
+        let placed = match draft_rule {
+            "REL-5" if active_rule == "TYPE-7" => {
+                draft_at != at && draft_at.start <= at.start && at.end <= draft_at.end
+            }
+            "REL-5" => true,
+            _ => draft_at == at,
+        };
+        if active != Some(active_rule) || draft != Some(draft_rule) || !placed {
+            wrong.push(format!(
+                "{name}: active {active:?} at `{}`, draft {draft:?} at `{}`",
+                &source[at],
+                &source[draft_at]
+            ));
+        }
+    }
+    let (name, source) = case!("type7-neg-atomic-entries-implicit-header-measure");
+    let (active, at) = cited_span(source, RuleSet::Active);
+    if active != Some("TYPE-7") || &source[at.clone()] != "es.len" {
+        wrong.push(format!("{name}: active {active:?} at `{}`", &source[at]));
+    }
+    let respelled = "fn main() -> status: std::process::ExitStatus pure waits {
+  let store_map = map_new::<u8>(capacity: 1_u64);
+  let store = shared_new::<ConcurrentHashMap<u8>>(value: move store_map);
+  let keys = key_set_new(capacity: 1_u64);
+  atomic t = &store {
+    let es = &t^[keys];
+    for (
+      i in 0_u64..1_u64,
+      invariant nonnegative: 0_u64 <= es.len
+    ) {
+      let count = i;
+    }
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+";
+    let (draft, draft_at) = cited_span(respelled, RuleSet::Draft);
+    if draft != Some("TYPE-7") || &respelled[draft_at.clone()] != "es.len" {
+        wrong.push(format!(
+            "{name} in the draft's spelling: draft {draft:?} at `{}`",
+            &respelled[draft_at]
+        ));
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Why a relation's outcome under the draft's rules is not a REL-5
+/// rejection with `condition` and `reason`, or `None` where it is one.
+fn not_rel5(source: &str, condition: u32, reason: &str) -> Option<String> {
+    let failure = match judge(source, RuleSet::Draft) {
+        Ok(()) => return Some("accepted".to_owned()),
+        Err(failure) => failure,
+    };
+    let text = format!("{failure}\n");
+    let fields_present = [
+        format!("\n  condition: {condition}\n"),
+        format!("\n  reason: {reason}\n"),
+    ]
+    .iter()
+    .all(|field| text.contains(field));
+    if failure.rule_id() == Some("REL-5")
+        && failure.kind_name() == Some("RelationNotFormed")
+        && fields_present
+    {
+        None
+    } else {
+        Some(text)
+    }
+}
+
+/// [REL-5] condition 2: a value equality's two sides are of one equality
+/// type [OP-16]. The draft's type property table [TYPE-12] gives `Box<T>`,
+/// `Array<T>` with no constant length and `f64` the `==` cell `no`, and OP-16
+/// makes a struct whose declaration removes a capability no equality type
+/// even where each field is one, so each relation below fails condition 2.
+/// No rule the draft defines before REL-5 rejects a value equality, so the
+/// rejection is REL-5's [DIAG-4].
+#[test]
+fn draft_rules_refuse_a_value_equality_of_a_type_that_has_no_equality() {
+    let cases = [
+        (
+            "a Box",
+            format!(
+                "fn same(left: Box<u32>, right: Box<u32>) -> result: unit pure contract {{\n  requires left == right;\n}} {{\n  return unit;\n}}\n{MAIN}"
+            ),
+        ),
+        (
+            "a struct that removes copy",
+            format!(
+                "nocopy struct Owned {{\n  value: u32;\n}}\n\nfn same(left: Owned, right: Owned) -> result: unit pure contract {{\n  requires left == right;\n}} {{\n  return unit;\n}}\n{MAIN}"
+            ),
+        ),
+        (
+            "a struct with an f64 field",
+            format!(
+                "struct Measured {{\n  count: u32;\n  value: f64;\n}}\n\nfn same(left: Measured, right: Measured) -> result: unit pure contract {{\n  requires left == right;\n}} {{\n  return unit;\n}}\n{MAIN}"
+            ),
+        ),
+        (
+            "an Array with no constant length",
+            format!(
+                "fn same(left: &Box<Array<u64>>, right: &Box<Array<u64>>) -> result: unit reads(left), reads(right) contract {{\n  requires left^.inner == right^.inner;\n}} {{\n  return unit;\n}}\n{MAIN}"
+            ),
+        ),
+    ];
+    let wrong = cases
+        .iter()
+        .filter_map(|(name, source)| {
+            not_rel5(source, 2, "NotAnEqualityType").map(|got| format!("{name}: {got}"))
+        })
+        .collect::<Vec<_>>();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// [REL-2] a constant is a typed integer literal, a named const or an
+/// integer const generic, and `*` is admitted where at least one of its two
+/// factors is a constant expression; [MSR-6] a relation admits a const
+/// generic as a constant, symbolic at the symbolic instance. So `n * x` and
+/// `n * n` over a const generic `n` are forms REL-5 condition 1 admits, and
+/// the draft's rules print no REL-5 for them.
+#[test]
+fn draft_rules_admit_a_product_with_a_const_generic_factor() {
+    let cases = [
+        (
+            "n * x",
+            format!(
+                "fn scaled<const n: u64>(x: u64) -> result: u64 pure contract {{\n  requires n * x <= 100_u64;\n}} {{\n  return x;\n}}\n{MAIN}"
+            ),
+        ),
+        (
+            "n * n",
+            format!(
+                "fn squared<const n: u64>(x: u64) -> result: u64 pure contract {{\n  requires n * n <= x;\n}} {{\n  return x;\n}}\n{MAIN}"
+            ),
+        ),
+    ];
+    let wrong = cases
+        .iter()
+        .filter_map(|(name, source)| match judge(source, RuleSet::Draft) {
+            Err(failure) if failure.rule_id() == Some("REL-5") => Some(format!("{name}: {failure}")),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+const INSTRUCTIONS: &str = "enum Instr {
+  Jump(t: u64);
+  Branch(t: u64, c: u64);
+  Halt();
+}
+";
+
+/// [REL-5] condition 5 keys each required or excluded variant by its read
+/// up to the value with variants, and judges each conclusion on its own: a
+/// conclusion requires the variants of its own payload selections and its
+/// guards', and of each guard `e is V`, and excludes each guard
+/// `e is not V`. None of these clauses requires two variants at one key or
+/// one its guards exclude, so each forms, and [REL-4] states each
+/// conclusion where its own reads are defined:
+/// - a guard excluding `Jump` beside a conclusion reading a `Branch`;
+/// - a guard on the element at `i` beside a conclusion reading the element
+///   at `k`, another key;
+/// - a guard excluding `Halt` beside two conclusions reading a `Jump` and a
+///   `Branch` of one element, each requiring one variant.
+#[test]
+fn draft_rules_form_range_relations_whose_variants_do_not_conflict() {
+    let clauses = [
+        "requires forall targets(j in 0_u64..code^.inner.len) when code^.inner[j] is not Jump: code^.inner[j].Branch.t < code^.inner.len;",
+        "requires forall pairs(i in 0_u64..code^.inner.len, k in 0_u64..code^.inner.len) when code^.inner[i] is Jump: code^.inner[k].Branch.t < code^.inner.len;",
+        "requires forall targets(j in 0_u64..code^.inner.len) when code^.inner[j] is not Halt: code^.inner[j].Jump.t < code^.inner.len, code^.inner[j].Branch.t < code^.inner.len;",
+    ];
+    let mut wrong = Vec::new();
+    for clause in clauses {
+        let source = format!(
+            "{INSTRUCTIONS}\nfn follow(code: &Box<Slots<Instr>>) -> r: u64 reads(code) contract {{\n  {clause}\n}} {{\n  let n = code^.inner.len;\n  return n;\n}}\n{MAIN}"
+        );
+        for rule_set in [RuleSet::Active, RuleSet::Draft] {
+            if let Err(failure) = judge(&source, rule_set) {
+                wrong.push(format!("{clause}\n  under {rule_set:?}: {failure}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// [REL-5] condition 4: a type invariant's relation reads its binder. A
+/// range clause's ranges and guards are part of its relation, so an
+/// invariant whose binder is read only in a range or only in a guard reads
+/// it and forms; one whose range clause reads no binder anywhere fails the
+/// condition at the invariant.
+#[test]
+fn draft_rules_judge_a_range_invariant_by_every_read_of_its_binder() {
+    let declared = |invariant: &str| {
+        format!("struct Cells {{\n  cells: Array<u64, 4>;\n  {invariant}\n}}\n{MAIN}")
+    };
+    let mut wrong = Vec::new();
+    for invariant in [
+        "invariant(c): forall bounded(k in 0_u64..c^.cells.len): k < 4_u64;",
+        "invariant(c): forall zeroes(k in 0_u64..4_u64) when c^.cells[k] == 0_u64: k < 4_u64;",
+    ] {
+        if let Err(failure) = judge(&declared(invariant), RuleSet::Draft) {
+            wrong.push(format!("{invariant}: {failure}"));
+        }
+    }
+    let unread = "invariant(c): forall bounded(k in 0_u64..4_u64): k < 4_u64;";
+    if let Some(got) = not_rel5(&declared(unread), 4, "BinderUnread") {
+        wrong.push(format!("{unread}: {got}"));
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

@@ -1,0 +1,103 @@
+fn f64_largest() -> x: f64 pure {
+  return 1.7976931348623157e308_f64;
+}
+
+fn f64_least_normal() -> x: f64 pure {
+  return 2.2250738585072012e-308_f64;
+}
+
+fn f64_least_subnormal() -> x: f64 pure {
+  return 2.5e-324_f64;
+}
+
+fn f64_third_subnormal() -> x: f64 pure {
+  return 1.3e-323_f64;
+}
+
+fn f64_sum_of_tenths() -> x: f64 pure {
+  return 0.30000000000000002_f64;
+}
+
+fn f64_third() -> x: f64 pure {
+  return 0.3333333333333333_f64;
+}
+
+fn f64_thousandth() -> x: f64 pure {
+  return 0.001_f64;
+}
+
+fn f64_ten_thousandth() -> x: f64 pure {
+  return 0.0001_f64;
+}
+
+fn f64_hundred_thousandth() -> x: f64 pure {
+  return 1.0e-5_f64;
+}
+
+fn f64_hundred_twenty() -> x: f64 pure {
+  return 1.2e2_f64;
+}
+
+fn f64_ten_to_23() -> x: f64 pure {
+  return 1.0e23_f64;
+}
+
+fn f64_two_to_53() -> x: f64 pure {
+  return 9007199254740991.5_f64;
+}
+
+fn f64_negative_small() -> x: f64 pure {
+  return -1.5e-7_f64;
+}
+
+fn f64_plain_fraction() -> x: f64 pure {
+  return 123456.789_f64;
+}
+
+fn f64_negative_zero() -> x: f64 pure {
+  return -0.0_f64;
+}
+
+fn f32_largest() -> x: f32 pure {
+  return 3.4028234e38_f32;
+}
+
+fn f32_least_subnormal() -> x: f32 pure {
+  return 1.0e-45_f32;
+}
+
+fn f32_least_normal() -> x: f32 pure {
+  return 1.1754943e-38_f32;
+}
+
+fn f32_two_to_24() -> x: f32 pure {
+  return 16777215.5_f32;
+}
+
+fn f32_tenth() -> x: f32 pure {
+  return 0.1_f32;
+}
+
+fn f32_third() -> x: f32 pure {
+  return 0.33333333_f32;
+}
+
+fn f32_negative() -> x: f32 pure {
+  return -2.5_f32;
+}
+
+fn f32_ten_to_10() -> x: f32 pure {
+  return 1.0e10_f32;
+}
+
+fn f32_two_to_31() -> x: f32 pure {
+  return 2.1474836e9_f32;
+}
+
+fn f32_negative_zero() -> x: f32 pure {
+  return -0.0_f32;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
