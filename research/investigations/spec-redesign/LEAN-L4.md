@@ -140,7 +140,13 @@ conjunct 4 speaks of the reached parameters only. `paramUnderParam` shows
 why: `f(&w, &w[1])`, where `f`'s row writes `p^` and has no entry for `r`,
 assigns a window of length 1 through `p^`, leaving `r`'s target holding no
 value. EFF-5 compares only the paths the row names, so the call is accepted,
-and nothing reaches `r` afterwards.
+and nothing reaches `r` afterwards. The analysis ends `r` at the assignment:
+two reference parameters' targets lie at depths of a caller's storage the
+body does not know, so below two different roots one of which is a reference
+parameter a write may be a proper prefix of every place it is not judged
+disjoint from (`depthsUnknown`, `mayProperPrefix`, `mayPrefixOrSelf`), the
+conservative judgment [REF-2] asks for. `ContentWriteKeepsValidity` speaks of
+a write and a reference on one root.
 
 The overlap judgment's question `Query.apart p q`, `judge`'s case for two
 different roots that `rootsApart` does not separate, and `Query.holds`' case
@@ -153,7 +159,10 @@ case is true by item 494's `RowApartSound`. That statement's premise
 parameter (`entryTakesNothing`). The fixtures' `pr` answers `.apart` from a
 finite list per function, and `apartOffRow` checks each listed pair names
 places under entries of two different parameters of the function's row, one
-of them a `writes` entry, the only pairs every caller compared.
+of them a `writes` entry, the only pairs every caller compared. The same
+answer keeps a reference valid across a write below another reference
+parameter: `writeThenRead`'s read of `r^.0` after its call writes `p^` needs
+the pair its row gives, and is refused [REF-2] without it.
 
 `rootsApart` beside EFF-5's clause 1: the clause counts "different roots" as
 proof of disjointness. `rootsApart` separates a reference parameter's target
@@ -389,31 +398,40 @@ sends to one slot select one place, so the wrapping instance meets it.
 
 The third table's instances were found by the plan's review after the second
 table's corrections. On commit `12c7d6ad5`, before their corrections, the
-`proof` check ran them as each row's "statement it broke" says.
+`proof` check ran the first three as each row's "statement it broke" says.
+The fourth was found by the run of `paramUnderParam` after the row's
+correction (commit `78d7af67b`, GitHub Actions run 48025562662, where the run
+was reported not clean); on commit `64340fea0`, before its correction, the
+`proof` check ran its section's guards: the premises hold, every step
+realizes its node, the analysis holds `r` valid at `f`'s return, and the
+first reference valid by the analysis and not by the trace is `r` there.
 
 | Instance | Statement it broke | Why | Correction |
 | --- | --- | --- | --- |
 | `rebindParam`: a callee forms `s = &r^.0`, then rebinds `r = &local` | `FramesAgree`: every step realized its node, and the frames that did not agree were the callee's after the rebinding and, by the argument clause, the caller's | `rootSel` read `.refParam r` from `r`'s current binding | each reference parameter keeps its entry target in `$in r` (`entryName`), which `rootSel` reads; a call binds it, a self transfer writes it, and `entryHeld` checks the transfer |
 | `paramUnderParam`: `f(&w, &w[1])`, where `f` writes `p^` and never reaches `r` | `FramesAgree`, by `fitsAfter`: the assignment's step was not realized, since `r`'s target held no value | the parameter conjunct spoke of every valid reference parameter, while EFF-5 compares only the paths the row names | the conjunct speaks of the parameters the row reaches (`Body.row`, `Body.inRow`); `rowsCover`, `writesFromRows` and `refArgsApart` are premises |
 | `exchangeTransfer`: `step(more, src, dst)` transfers to `step(false, &dst^, &src^)` | `FramesAgree`, by `argsHeld`: `main`'s frame did not hold what it passed after the transfer | the clause asked for parameter `k`'s reference under argument `k` | the reference is under some reference argument of the call |
+| `paramUnderParam`, after the row's correction | `StaticValidityIsRefValid` and `FramesAgree`: after the assignment the analysis held `r` valid, which the trace had ended | `mayProperPrefix` compared the depths of `p^` and `r^` below their own roots, which say nothing of where a caller's two targets lie | below two different roots one of which is a reference parameter, a write may be a proper prefix of every place it is not judged disjoint from (`depthsUnknown`) [REF-2]; `ContentWriteKeepsValidity` takes one root |
 
 Checks of the new clause and premises, not instances: `swappedEntry`
 (`exchangeTransfer`'s transfer writing `dst`'s reference into `$in src`, whose
 step is the first not realized, `entryHeld`), `writeThroughCall`
-(`!refArgsApart`; with `f`'s row reading `p^`, `!rowsCover`),
-`unlistedWrites` (a call recording no written path: `!writesFromRows`, and the
-run reads a reference the analysis kept valid and the trace did not),
-`passedOnRead` (`!rowsCover`; with `f`'s row reading `r^` too,
-`!refArgsApart`) and `paramUnderParamRead` (`!refArgsApart`).
+(`!refArgsApart`, and `f`'s frame does not agree from its entry on; with
+`f`'s row reading `p^`, `!rowsCover`), `unlistedWrites` (a call recording no
+written path: `!writesFromRows`, and the run reads a reference the analysis
+kept valid and the trace did not), `passedOnRead` (`!rowsCover`; with `f`'s
+row reading `r^` too, `!refArgsApart`) and `paramUnderParamRead`
+(`!refArgsApart`). Where such a check's `f` reads `r^` after a write below
+`p^`, its nodes answer that the two are apart, as its row does; `passedOnRead`
+passes `&r^` on before its assignment, which would otherwise end `r`.
 
-An open question for part L6 and REF-2: the analysis ends a reference where a
-write may be at a proper prefix of its target, judged by depth
-(`mayProperPrefix`, fewer levels), so `f`'s write of `p^` in `paramUnderParam`
-does not end `r`, whose target is at depth 0 of another root, though the
-caller passed `&w` and `&w[1]`. The model needs no ending there: `r` has no
-entry in `f`'s row, so nothing reaches it, and a reach through it fails
-`rowsCover`. Whether REF-2's conservative prefix judgment should end such an
-unreached parameter is left open; `mayProperPrefix` is unchanged.
+With item 494's `rowApart` answering `.apart`, the conservative judgment
+across two reference parameters refuses no read of a reached parameter after
+a write below another: every write and read through a parameter, a callee's
+substituted entries included, lies under an entry of the row (`rowsCover`),
+the write's under a `writes` entry, so the two places are apart. It ends only
+references under parameters the row does not reach, which no access of a
+program that meets `rowsCover` reads.
 
 ## The shared lemmas
 

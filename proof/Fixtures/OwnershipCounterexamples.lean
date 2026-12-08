@@ -15,8 +15,9 @@ excludes the instance. Where the correction is a clause of `stepRealizes`,
 the instance's step is the first that does not realize its node, and it makes
 its node's accesses and control (`stepActs`, the two clauses `stepRealizes`
 first had), so it is the clauses on what the step leaves (`stepLeaves`) that
-refuse it: the run's finding says so (`firstUnrealized`). Elsewhere a premise
-the statement now takes is false of the instance.
+refuse it: the run's finding says so (`firstUnrealized`). Where the correction
+is to the analysis, the analysis now ends the reference the instance held
+valid. Elsewhere a premise the statement now takes is false of the instance.
 `research/investigations/spec-redesign/LEAN-L4.md` names each correction and
 the commits at which every instance was checked against the statements as
 first written. Other sections check clauses and premises that no statement
@@ -812,16 +813,25 @@ does not, so its step is the first not to realize its node. -/
 
 /-! ## A reference parameter under another, unreached
 
-`FramesAgree`. `paramUnderParam`'s `main` calls `f(&w, &w[1])` on a window of
-two, and `f`, whose row writes `p^` and has no entry for `r`, assigns a
-window of length 1 through `p^`, which leaves `r`'s target, the slot at
-offset 1, holding no value. EFF-5 compares only the paths the callee's row
-names, so the call is accepted. On the model as first written the clause that
-each valid reference parameter's target holds a value of its type
-(`fitsAfter`) refused the assignment's step (`function 1 node 0: what it
-leaves`, at the commit `LEAN-L4.md` names). That clause now speaks of the
-reference parameters the body's row reaches (`Body.inRow`), and the run is
-clean (`acceptedRuns`). Where `f` also reads `r^`, its row reads it, and the
+`FramesAgree` and `StaticValidityIsRefValid`. `paramUnderParam`'s `main`
+calls `f(&w, &w[1])` on a window of two, and `f`, whose row writes `p^` and
+has no entry for `r`, assigns a window of length 1 through `p^`, which leaves
+`r`'s target, the slot at offset 1, holding no value. EFF-5 compares only the
+paths the callee's row names, so the call is accepted. On the model as first
+written the clause that each valid reference parameter's target holds a
+value of its type (`fitsAfter`) refused the assignment's step (`function 1
+node 0: what it leaves`, at the first commit `LEAN-L4.md` names for this
+case). That clause now speaks of the reference parameters the body's row
+reaches (`Body.inRow`). The analysis then still held `r` valid after the
+assignment, which the trace had ended as a write of a proper prefix of
+`w[1]` (`function 1 node 1: r`, at the second commit): its prefix judgment
+compared the depths of `p^` and `r^` below their own roots, which say nothing
+of where the caller's two targets lie. Below two different roots one of
+which is a reference parameter the judgment is now conservative
+(`depthsUnknown`): a write may be a proper prefix of every place it is not
+judged disjoint from [REF-2]. The analysis ends `r` at the assignment, and the
+run is clean (`acceptedRuns`). Where `f` also reads `r^`, its row reads it,
+its nodes answer that `p^` and `r^` are apart, as the row does, and the
 call's written entry `w` is not apart from the read entry `w[1]`
 (`refArgsApart`). -/
 
@@ -835,12 +845,20 @@ def validAt (L : Lowered) (fn j : Nat) (r : String) : Bool :=
   | some b => staticValid (analyzeBody cells (L.pr fn) b) j r
   | none => false
 
-#guard validAt paramUnderParam.low 1 1 "r"
-#eval expectEq "paramUnderParam's first reference valid by the analysis and not by the trace"
-  ((checkRun paramUnderParam.low).of "StaticValidityIsRefValid").head? (some "function 1 node 1: r")
-#guard accepted cells (fun _ _ _ => false) writeThenRead.low.prog
+#guard !validAt paramUnderParam.low 1 1 "r"
+#guard ((checkRun paramUnderParam.low).of "StaticValidityIsRefValid").isEmpty
 
-/-- `paramUnderParam` whose `f` reads `r^` after the assignment. -/
+/- A write of `p^.0` may be a proper prefix of `r^`, so `ContentWriteKeepsValidity`
+speaks of a write and a reference on one root; where the derivation answers
+that the two are apart, it is not. `writeThenRead`'s read of `r^.0` after its
+call writes `p^` is refused [REF-2] where `f`'s nodes answer nothing. -/
+#guard mayProperPrefix cells (fun _ => false) (.path ⟨.refParam "p", [.field 0]⟩) (.path ⟨.refParam "r", []⟩)
+#guard !mayProperPrefix cells (fun q => q == .apart ⟨.refParam "p", [.field 0]⟩ ⟨.refParam "r", []⟩)
+  (.path ⟨.refParam "p", [.field 0]⟩) (.path ⟨.refParam "r", []⟩)
+#guard !accepted cells (fun _ _ _ => false) writeThenRead.low.prog
+
+/-- `paramUnderParam` whose `f` reads `r^` after the assignment, its nodes
+answering that `p^` and `r^` are apart, as its row does. -/
 def paramUnderParamRead : Lowered :=
   { paramUnderParam.low with
     prog := paramUnderParam.low.prog.set 1
@@ -848,7 +866,8 @@ def paramUnderParamRead : Lowered :=
         nodes := [
           nd [.assign (via "p") (.leaf (lit (storage 1 2 0 [some (u 1), none]))), .scopeExit []] [1],
           nd [.read (via "r")] [2],
-          nd [retUnit] []] } }
+          nd [retUnit] []] },
+    facts := apartBoth 1 ⟨.refParam "p", []⟩ ⟨.refParam "r", []⟩ }
 
 #guard programPremisesHold paramUnderParamRead && callsTyped cells paramUnderParamRead.prog
 #eval expectEq "paramUnderParamRead's row premises it misses" (rowsMissed paramUnderParamRead) ["refArgsApart"]
@@ -867,19 +886,26 @@ some reference argument of the call, and the run is clean (`acceptedRuns`). -/
 
 /-! ## Calls whose rows are not what their bodies and callers do
 
-Checks of the row premises part L6 discharges, each with code its run shows
-going wrong. In `writeThroughCall`, `main` calls `f(&w, &w[1])`, whose row
-writes `p^` and reads `r^`; `f` passes `&p^` to `g`, which assigns a window of
-length 1 through it, then reads `r^`: the written entry `w` is not apart from
-the read entry `w[1]` (`refArgsApart`). With `f`'s row reading `p^` in place
-of writing it, `g`'s written entry is under no written entry of `f`
-(`rowsCover`). In `unlistedWrites`, `main` forms `r = &w[1]` and calls `g(&w)`,
-whose row writes `q^`, recording no written path: the analysis keeps `r`
-valid, which the call's written paths, `g`'s substituted `writes` entry, would
-end (`writesFromRows`). In `passedOnRead`, `f`, whose row writes only `p^`,
-passes `&r^` to `g`, whose row reads `s^`: `g`'s read entry is under no entry
-of `f`'s (`rowsCover`); with `f`'s row reading `r^` too, the call of `f` is
-refused as `writeThroughCall`'s is (`refArgsApart`). -/
+Checks of the row premises part L6 discharges. In `writeThroughCall`, `main`
+calls `f(&w, &w[1])`, whose row writes `p^` and reads `r^`, and whose nodes
+answer that the two are apart, as the row does; `f` passes `&p^` to `g`, which
+assigns a window of length 1 through it, then reads `r^`: the written entry
+`w` is not apart from the read entry `w[1]` (`refArgsApart`), and `f`'s frame
+does not agree from its entry on (`rowsApartHeld`). With `f`'s row reading
+`p^` in place of writing it, and `f` returning after its call, `g`'s written
+entry is under no written entry of `f` (`rowsCover`); two `reads` entries are
+not apart, so a read of `r^` after the call would be refused [REF-2]. In
+`unlistedWrites`, `main` forms `r = &w[1]` and calls `g(&w)`, whose row writes
+`q^`, recording no written path: the analysis keeps `r` valid, which the
+call's written paths, `g`'s substituted `writes` entry, would end
+(`writesFromRows`). In `passedOnRead`, `f`, whose row writes only `p^`, passes
+`&r^` to `g`, whose row reads `s^`, then assigns a window of length 1 through
+`p^`: `g`'s read entry is under no entry of `f`'s (`rowsCover`); with `f`'s
+row reading `r^` too, the call of `f` is refused as `writeThroughCall`'s is
+(`refArgsApart`). With the assignment before the call, the analysis would end
+`r` there and refuse to pass it [REF-2]: the premise is what keeps a
+callee's reached parameter reached in its caller, the step of the frame
+invariant's argument at a call (`LEAN-L4.md`). -/
 
 /-- `main` calls `f(&w, &w[1])`, and `f` passes `&p^` to a `g` that writes
 it, then reads `r^`. -/
@@ -899,21 +925,24 @@ def writeThroughCall : Lowered :=
     { params := [("q", "Slots<u64>", .ref)], row := [rowWrites "q"],
       nodes := [
         nd [.assign (via "q") (.leaf (lit (storage 1 2 0 [some (u 1), none]))), .scopeExit []] [1],
-        nd [retUnit] []] }] }
+        nd [retUnit] []] }],
+    facts := apartBoth 1 ⟨.refParam "p", []⟩ ⟨.refParam "r", []⟩ }
 
 /-- `writeThroughCall` with `f`'s row reading `p^` in place of writing it,
-and `main`'s call recording no written path. -/
+`main`'s call recording no written path, and `f` returning after its call. -/
 def writeThroughCallUnlisted : Lowered :=
-  { writeThroughCall with
-    prog := (writeThroughCall.prog.set 0 { (writeThroughCall.prog.getD 0 {}) with
+  { prog := (writeThroughCall.prog.set 0 { (writeThroughCall.prog.getD 0 {}) with
         nodes := ((writeThroughCall.prog.getD 0 {}).nodes.set 1
           (nd [.call 1 [.ref (B "w"), .ref (at_ "w" [.index "Slots<u64>" 1])] [] none false] [2])) }).set 1
-      { (writeThroughCall.prog.getD 1 {}) with row := [rowReads "p", rowReads "r"] } }
+      { params := [("p", "Slots<u64>", .ref), ("r", "u64", .ref)], row := [rowReads "p", rowReads "r"],
+        nodes := [
+          nd [.call 2 [.ref (via "p")] [via "p"] none false] [1],
+          nd [retUnit] []] } }
 
 #guard programPremisesHold writeThroughCall && callsTyped cells writeThroughCall.prog
 #eval expectEq "writeThroughCall's row premises it misses" (rowsMissed writeThroughCall) ["refArgsApart"]
 #eval expectEq "writeThroughCall's first frame that does not agree"
-  (((checkRun writeThroughCall).of "FrameAgrees").head?) (some "function 1 node 1")
+  (((checkRun writeThroughCall).of "FrameAgrees").head?) (some "function 1 node 0")
 #guard programPremisesHold writeThroughCallUnlisted && callsTyped cells writeThroughCallUnlisted.prog
 #eval expectEq "writeThroughCallUnlisted's row premises it misses" (rowsMissed writeThroughCallUnlisted)
   ["rowsCover"]
@@ -941,8 +970,8 @@ def unlistedWrites : Lowered :=
   (let r := checkRun unlistedWrites; (r.stuck unlistedWrites, (r.of "StaticValidityIsRefValid").head?))
   (true, some "function 0 node 3: r")
 
-/-- `main` calls `f(&w, &w[1])`; `f`, whose row writes `p^`, assigns a window
-of length 1 through `p^`, then passes `&r^` to `g`, whose row reads `s^`. -/
+/-- `main` calls `f(&w, &w[1])`; `f`, whose row writes `p^`, passes `&r^` to
+`g`, whose row reads `s^`, then assigns a window of length 1 through `p^`. -/
 def passedOnRead : Lowered :=
   { prog := [{
       locals := [("w", "Slots<u64>", .own)],
@@ -953,8 +982,8 @@ def passedOnRead : Lowered :=
         nd [retStatus 0] []] },
     { params := [("p", "Slots<u64>", .ref), ("r", "u64", .ref)], row := [rowWrites "p"],
       nodes := [
-        nd [.assign (via "p") (.leaf (lit (storage 1 2 0 [some (u 1), none]))), .scopeExit []] [1],
-        nd [.call 2 [.ref (via "r")] [] none false] [2],
+        nd [.call 2 [.ref (via "r")] [] none false] [1],
+        nd [.assign (via "p") (.leaf (lit (storage 1 2 0 [some (u 1), none]))), .scopeExit []] [2],
         nd [retUnit] []] },
     { params := [("s", "u64", .ref)], row := [rowReads "s"],
       nodes := [

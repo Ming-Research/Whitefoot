@@ -312,11 +312,12 @@ def ValidReferenceExists : Prop :=
     ∀ (an : Analysis Ty) (r : String), R.analysis fn = some an → staticValid an j r = true →
       ∀ q ∈ heldTargets m.store (.binding f.act r), m.store.placeExists q = true
 
-/-- REF-2, line 4: a write at a reference's path or below it ends nothing,
-judged over the static paths and over the machine's places alike. -/
+/-- REF-2, line 4: a write at a reference's path or below it, on the same
+root, ends nothing, judged over the static paths and over the machine's
+places alike. -/
 def ContentWriteKeepsValidity : Prop :=
   (∀ (Ty : Type) [DecidableEq Ty] (tc : TypeCells Ty) (pr : Query Ty → Bool) (w t : RPlace Ty),
-    t.steps <+: w.steps → mayProperPrefix tc pr (.path w) (.path t) = false) ∧
+    w.root = t.root → t.steps <+: w.steps → mayProperPrefix tc pr (.path w) (.path t) = false) ∧
   (∀ w t : Place, t.covers w = true → invalidates machineRel (.write w) t = false)
 
 /-- REF-3, and the machine's values [EXEC-1]: no value holds a reference, an

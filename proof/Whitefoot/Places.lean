@@ -374,15 +374,29 @@ place at that depth, or the elements it selects there. -/
 def takeLevels (s : List (StepR Ty)) (n : Nat) : List (StepR Ty) :=
   (((List.range (s.length + 1)).reverse.find? fun k => decide (levelsOf (s.take k) ≤ n)).map s.take).getD []
 
+/-- Whether the depth of a place below one root says nothing of its depth
+below the other: two different roots, one of them a reference parameter,
+whose target is a caller's place at a depth the body does not know [REF-1].
+A caller may pass `&w` and `&w[1]`, so a place below the one may be a proper
+ancestor of a place below the other at any depths. -/
+def depthsUnknown : SRoot → SRoot → Bool
+  | .refParam x, .refParam y => x != y
+  | .refParam _, _ | _, .refParam _ => true
+  | _, _ => false
+
 /-- Whether `w` may be a proper prefix of `t`, a destructive write's question
 [REF-2]: possible proper ancestry, a judgment distinct from overlap. Ancestry
 is depth in storage, not the count of written steps: `x[lo..hi][i]` is the
 element `x[lo + i]`, one level below `x`, so `w` is compared with `t`'s place
-at `w`'s own depth (`levelsOf`, `takeLevels`). -/
+at `w`'s own depth (`levelsOf`, `takeLevels`). Below roots whose depths are
+unknown to each other (`depthsUnknown`) the judgment is conservative, as
+[REF-2] asks: `w` may be a proper prefix of `t` unless the two are disjoint. -/
 def mayProperPrefix (tc : TypeCells Ty) (pr : Query Ty → Bool) : Loc Ty → Loc Ty → Bool
   | .path w, .path t =>
-    decide (levelsOf w.steps < levelsOf t.steps) &&
-      judge tc pr w { t with steps := takeLevels t.steps (levelsOf w.steps) } != .disjoint
+    if depthsUnknown w.root t.root then judge tc pr w t != .disjoint
+    else
+      decide (levelsOf w.steps < levelsOf t.steps) &&
+        judge tc pr w { t with steps := takeLevels t.steps (levelsOf w.steps) } != .disjoint
   | .cover _ t s, .cover _ u s' =>
     if t == u then
       decide (levelsOf s < levelsOf s') &&
@@ -394,8 +408,10 @@ def mayProperPrefix (tc : TypeCells Ty) (pr : Query Ty → Bool) : Loc Ty → Lo
 question [REF-2], depth compared as `mayProperPrefix` compares it. -/
 def mayPrefixOrSelf (tc : TypeCells Ty) (pr : Query Ty → Bool) : Loc Ty → Loc Ty → Bool
   | .path c, .path t =>
-    decide (levelsOf c.steps ≤ levelsOf t.steps) &&
-      judge tc pr c { t with steps := takeLevels t.steps (levelsOf c.steps) } != .disjoint
+    if depthsUnknown c.root t.root then judge tc pr c t != .disjoint
+    else
+      decide (levelsOf c.steps ≤ levelsOf t.steps) &&
+        judge tc pr c { t with steps := takeLevels t.steps (levelsOf c.steps) } != .disjoint
   | .cover _ t s, .cover _ u s' =>
     if t == u then
       decide (levelsOf s ≤ levelsOf s') &&

@@ -890,12 +890,15 @@ def delegatePair : Case where
     facts := apartBoth 1 ⟨.refParam "p", []⟩ ⟨.refParam "r", []⟩ }
 
 /-- `f(&x, &y)`, whose row is `writes(p^), reads(r^)`, calls `g(&p^)`, which
-writes through its parameter, then reads `r^.0` [EFF-5]. -/
+writes through its parameter, then reads `r^.0` [EFF-5]. The call's write of
+`p^` ends `r` unless `f`'s nodes answer that `p^` and `r^` are apart [REF-2],
+as its row does. -/
 def writeThenRead : Case where
   id := none
   kind := "accept"
   modelRule := none
-  low := { prog := [{
+  low := {
+    prog := [{
       locals := [("x", "Pair", .own), ("y", "Pair", .own)],
       nodes := [
         nd [.init "x" (.agg false 0 [lit (u 1), lit (u 2)])] [1],
@@ -911,7 +914,8 @@ def writeThenRead : Case where
     { params := [("q", "Pair", .ref)], row := [rowWrites "q"],
       nodes := [
         nd [.assign (via "q" [.field 0]) (.leaf (lit (u 5))), .scopeExit []] [1],
-        nd [retUnit] []] }] }
+        nd [retUnit] []] }],
+    facts := apartBoth 1 ⟨.refParam "p", []⟩ ⟨.refParam "r", []⟩ }
 
 /-- `f(&x, &x.1)`, whose row is `writes(p^.0), reads(r^)`: `f` writes `p^.0`
 from `r^`, beside the field its other argument selects [EFF-5]. -/
@@ -1110,7 +1114,7 @@ def acceptedRuns : List (String × Case × Option Nat) :=
    ("disjointFields", disjointFields, none),
    ("disjointIndexWrite", disjointIndexWrite, some 0), ("updateRuns", updateRuns, some 0),
    ("updateCopy", updateCopy, some 0), ("updateThroughParam", updateThroughParam, some 0),
-   ("rebindParam", rebindParam, some 0),
+   ("rebindParam", rebindParam, some 0), ("paramUnderParam", paramUnderParam, some 0),
    ("exchangeTransfer", exchangeTransfer, some 0), ("delegatePair", delegatePair, some 0),
    ("writeThenRead", writeThenRead, some 0), ("fieldBeside", fieldBeside, some 0),
    ("narrowRowDelegate", narrowRowDelegate, some 0)]
