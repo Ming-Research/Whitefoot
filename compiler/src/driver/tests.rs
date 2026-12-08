@@ -17,7 +17,6 @@ mod redundancy_corpus;
 mod redundant_deletion;
 mod relation_formation;
 mod split_advice;
-mod tmp_contradictory_unposed;
 mod split_advice_corners;
 mod wait_sites;
 #[cfg(unix)]
