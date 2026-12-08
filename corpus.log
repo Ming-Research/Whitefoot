@@ -1,0 +1,289 @@
+== START tmp/corpus (limit 7200s): cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib -- --nocapture driver::tests::kernel_corpus:: driver::tests::relation_formation::every_relation_the_active_checker_forms_the_new_formation_forms driver::tests::property_table::every_type_property_the_active_checker_decides_the_table_gives_or_the_redesign_changed ==
+    Finished `gate` profile [optimized] target(s) in 0.01s
+     Running unittests src/lib.rs (compiler/target/gate/build/whitefoot/8ce2594e49a0c6ef/out/whitefoot-8ce2594e49a0c6ef)
+
+running 10 tests
+== RUNNING tmp/corpus: 30 s, child 3275, group 3275 ==
+test driver::tests::kernel_corpus::apart_certificates_keep_their_verdict has been running for over 60 seconds
+test driver::tests::kernel_corpus::no_obligation_the_old_checker_refutes_is_proved_by_the_new has been running for over 60 seconds
+test driver::tests::kernel_corpus::no_permission_the_old_checker_grants_is_refused_by_the_new has been running for over 60 seconds
+test driver::tests::kernel_corpus::the_derivation_runs_over_every_function_of_the_corpus has been running for over 60 seconds
+== RUNNING tmp/corpus: 60 s, child 3275, group 3275 ==
+== RUNNING tmp/corpus: 90 s, child 3275, group 3275 ==
+derivation over the corpus: 8997 functions, 1402 joins, 7074 bounds at block entries, 25 contradictory blocks, 13836 operand intervals (13833 bounded on both sides), local invariants {"not posed": 7, "open": 236, "proved": 18, "refuted": 5}, 2 judgments proved by the shortcut
+test driver::tests::kernel_corpus::the_derivation_runs_over_every_function_of_the_corpus ... ok
+test driver::tests::kernel_corpus::the_named_cases_accumulate_as_par4_reads_them ... ok
+Bounds: 122 records discharged by the active checker and not proved by the new, the first 20:
+  const2-pos-constant-nested-field-bound-1.wf	main	Some(ObligationKey { module: "", function: "main", node: "5.0.6.0.0.0.0.0.1", role: "OP-4", n: 0 })
+  eff1-pos-segments-indexed-field-row.wf	main	Some(ObligationKey { module: "", function: "main", node: "3.0.4.0.0.1.1.0.2", role: "OP-4", n: 0 })
+  eff1-pos-segments-indexed-field-row.wf	main	Some(ObligationKey { module: "", function: "main", node: "3.0.4.0.1.0.0.2", role: "OP-4", n: 0 })
+  ent2-neg-placement-page-writable-field.wf	probe	Some(ObligationKey { module: "", function: "probe", node: "1.0.4.0.0.4", role: "OP-4", n: 0 })
+  ent2-neg-placement-page-writable-field.wf	probe	Some(ObligationKey { module: "", function: "probe", node: "1.0.5.0.0.0.0.0.0.4", role: "OP-4", n: 0 })
+  ent2-neg-placement-segment-writable-field.wf	probe	Some(ObligationKey { module: "", function: "probe", node: "1.0.4.0.0.4", role: "OP-4", n: 0 })
+  ent2-neg-placement-segment-writable-field.wf	probe	Some(ObligationKey { module: "", function: "probe", node: "1.0.5.0.0.0.0.0.0.4", role: "OP-4", n: 0 })
+  ent2-pos-range-alias-element-measure.wf	probe	Some(ObligationKey { module: "", function: "probe", node: "0.0.6.0.0.0.0.0.3", role: "OP-4", n: 0 })
+  ent5-neg-readonly-field-offset-reassigned-in-loop	main	Some(ObligationKey { module: "", function: "main", node: "8.0.9.0.1.0.2.0.0.1.0.1", role: "OP-4", n: 0 })
+  ent5-neg-readonly-field-offset-reassigned-in-loop	main	Some(ObligationKey { module: "", function: "main", node: "8.0.9.0.1.0.2.0.0.1.0.1", role: "OP-4", n: 0 })
+  ent5-pos-disjoint-bound-range-call.wf	probe	Some(ObligationKey { module: "", function: "probe", node: "1.0.7.0.0.0.0.0.3", role: "OP-4", n: 0 })
+  ent5-pos-disjoint-inline-range-call.wf	probe	Some(ObligationKey { module: "", function: "probe", node: "1.0.6.0.0.0.0.0.3", role: "OP-4", n: 0 })
+  ent5-pos-disjoint-literal-symbolic-index-write.wf	probe	Some(ObligationKey { module: "", function: "probe", node: "0.0.6.0.0.0.0.0.3", role: "OP-4", n: 0 })
+  ent5-pos-disjoint-nested-symbolic-index-write.wf	probe	Some(ObligationKey { module: "", function: "probe", node: "0.0.5.0.0.3", role: "OP-4", n: 0 })
+separation certificates: {"both hold": 1, "differs, paired in the ledger": 1, "not posed": 21, "with steps, not yet judgeable": 3}
+posed:
+range5-neg-nested-access-outer-element.wf	paint	Holds
+range5-pos-unaccessed-reference-argument.wf	fill	Holds
+permission over the corpus: 8997 functions, adjacent pairs {"excluded": 9754, "granted": 4210, "open": 295, "refuted": 5197}, counted loops {"excluded": 137, "granted": 231, "open": 70, "refuted": 223} with 280 accumulated cells, separation certificates {"holds": 2, "not posed": 21, "not yet judgeable": 5}
+test driver::tests::kernel_corpus::apart_certificates_keep_their_verdict ... ok
+test driver::tests::kernel_corpus::the_permission_judgment_runs_over_every_function_of_the_corpus ...   okent5-pos-disjoint-nested-symbolic-index-write.wf	probe	Some(ObligationKey { module: "", function: "probe", node: "0.0.6.0.0.0.0.0.3", role: "OP-4", n: 0 })
+
+  ent5-pos-disjoint-nested-symbolic-index-write.wf	probe	Some(ObligationKey { module: "", function: "probe", node: "0.0.6.0.0.0.0.0.4", role: "OP-4", n: 0 })
+  ent5-pos-header-helper-suffix.wf	run	Some(ObligationKey { module: "", function: "run", node: "1.0.5.0.2.0.0.3", role: "OP-4", n: 0 })
+  ent6-pos-field-image-front-shift.wf	digest	Some(ObligationKey { module: "", function: "digest", node: "5.0.6.0.1.0.0.0.0.0.3", role: "OP-4", n: 0 })
+  ent6-pos-field-image-front-shift.wf	shift_front	Some(ObligationKey { module: "", function: "shift_front", node: "6.0.8.0.4.0.0.0.0.0.3", role: "OP-4", n: 0 })
+  ent6-pos-field-image-front-shift.wf	shift_front	Some(ObligationKey { module: "", function: "shift_front", node: "6.0.8.0.6.0.0.3", role: "OP-4", n: 0 })
+CallRequirement: 227 records discharged by the active checker and not proved by the new, the first 20:
+  accept-par3-staged-denied-carried-scratch-byte.wf	component	Some(ObligationKey { module: "", function: "component", node: "10.0.5.0.3.0.0", role: "requires:place_back:162.0.4.0", n: 0 })
+  accept-par3-staged-denied-carried-scratch-byte.wf	exercise	Some(ObligationKey { module: "", function: "exercise", node: "13.0.5.0.3.0.0", role: "requires:place_back:162.0.4.0", n: 0 })
+  accept-par3-staged-denied-exit-in-remainder.wf	component	Some(ObligationKey { module: "", function: "component", node: "10.0.5.0.3.0.0", role: "requires:place_back:160.0.4.0", n: 0 })
+  accept-par3-staged-denied-hoisted-scratch.wf	component	Some(ObligationKey { module: "", function: "component", node: "11.0.5.0.3.0.0", role: "requires:place_back:162.0.4.0", n: 0 })
+  accept-par3-staged-denied-hoisted-scratch.wf	exercise	Some(ObligationKey { module: "", function: "exercise", node: "13.0.5.0.3.0.0", role: "requires:place_back:162.0.4.0", n: 0 })
+  accept-par3-staged-denied-hoisted-scratch.wf	exercise	Some(ObligationKey { module: "", function: "exercise", node: "13.0.8.0.2.0.1.2.0.0.0", role: "requires:read_at:87.0.3.1", n: 0 })
+  accept-par3-staged-denied-opaque-cursor.wf	exercise	Some(ObligationKey { module: "", function: "exercise", node: "11.0.5.0.1.1.0.2.0.3.0.0", role: "requires:place_back:160.0.4.0", n: 0 })
+  accept-par3-staged-denied-opaque-cursor.wf	exercise	Some(ObligationKey { module: "", function: "exercise", node: "11.0.5.0.1.1.0.4.0.0", role: "requires:directory_next:89.0.5.1", n: 0 })
+  accept-par3-staged-denied-read-before-write.wf	component	Some(ObligationKey { module: "", function: "component", node: "11.0.5.0.3.0.0", role: "requires:place_back:162.0.4.0", n: 0 })
+  accept-par3-staged-denied-read-before-write.wf	exercise	Some(ObligationKey { module: "", function: "exercise", node: "13.0.5.0.3.0.0", role: "requires:place_back:162.0.4.0", n: 0 })
+  accept-par3-staged-denied-read-before-write.wf	exercise	Some(ObligationKey { module: "", function: "exercise", node: "13.0.8.0.2.0.1.5.0.0.0", role: "requires:read_at:87.0.3.1", n: 0 })
+  accept-par3-staged-iteration-own-scratch.wf	component	Some(ObligationKey { module: "", function: "component", node: "11.0.5.0.3.0.0", role: "requires:place_back:161.0.4.0", n: 0 })
+  accept-par3-staged-iteration-own-scratch.wf	exercise	Some(ObligationKey { module: "", function: "exercise", node: "12.0.5.0.3.0.3.0.0", role: "requires:place_back:161.0.4.0", n: 0 })
+  accept-par3-staged-iteration-own-scratch.wf	exercise	Some(ObligationKey { module: "", function: "exercise", node: "12.0.5.0.5.0.1.2.0.0.0", role: "requires:read_at:86.0.3.1", n: 0 })
+  accept-par3-staged-loop-with-prologue-break.wf	component	Some(ObligationKey { module: "", function: "component", node: "10.0.5.0.3.0.0", role: "requires:place_back:160.0.4.0", n: 0 })
+  blk0-neg-a-proved-take-without-the-room-it-requires.wf	main	Some(ObligationKey { module: "", function: "main", node: "2.0.4.0.2.0.0", role: "requires:place_back:150.0.4.0", n: 0 })
+  blk0-neg-a-row-does-not-discharge-its-caller-s-obligations.wf	main	Some(ObligationKey { module: "", function: "main", node: "2.0.4.0.2.0.0", role: "requires:place_back:150.0.4.0", n: 0 })
+  blk0-neg-the-refusing-formation-row-discharges-nothing-either.wf	main	Some(ObligationKey { module: "", function: "main", node: "2.0.4.0.2.0.0", role: "requires:place_back:150.0.4.0", n: 0 })
+  blk0-neg-the-some-arm-s-advance-bounds-the-next-take.wf	main	Some(ObligationKey { module: "", function: "main", node: "2.0.4.0.2.0.0", role: "requires:place_back:150.0.4.0", n: 0 })
+  blk0-neg-the-some-arm-s-advance-bounds-the-next-take.wf	main	Some(ObligationKey { module: "", function: "main", node: "2.0.6.0.0", role: "requires:split_off:155.0.4.1", n: 0 })
+ConversionDomain: 28 records discharged by the active checker and not proved by the new, the first 20:
+  blk3-pos-a-deque-moves-both-boundaries.wf	main	Some(ObligationKey { module: "", function: "main", node: "2.0.24.0.0.0.0", role: "OP-17", n: 0 })
+  call3-pos-a-fill-through-an-exclusive-view-keeps-both-lengths.wf	main	Some(ObligationKey { module: "", function: "main", node: "3.0.13.0.0.0.0", role: "OP-17", n: 0 })
+  const2-pos-struct-const.wf	main	Some(ObligationKey { module: "", function: "main", node: "4.0.7.0.0.0.0", role: "OP-17", n: 0 })
+  const2-pos-whole-struct-copy.wf	main	Some(ObligationKey { module: "", function: "main", node: "4.0.11.0.0.0.0", role: "OP-17", n: 0 })
+  ent5-pos-enum-move-value-delivery.wf	delivered	Some(ObligationKey { module: "", function: "delivered", node: "2.0.6.0.1.1.0.0.0.0", role: "OP-17", n: 0 })
+  fn1-pos-returned-slice-const-run.wf	main	Some(ObligationKey { module: "", function: "main", node: "4.0.7.0.0.0.0", role: "OP-17", n: 0 })
+  fn9-pos-enum-interface-member-route.wf	through	Some(ObligationKey { module: "", function: "through", node: "4.0.6.0.1.1.0.0.0", role: "OP-17", n: 0 })
+  fn9-pos-enum-interface-member-route.wf	through	Some(ObligationKey { module: "", function: "through", node: "4.0.6.0.1.1.0.0.0", role: "OP-17", n: 0 })
+  fn9-pos-result-value-transport.wf	main	Some(ObligationKey { module: "", function: "main", node: "8.0.11.0.0.0.0", role: "OP-17", n: 0 })
+  msr1-pos-the-four-measure-readers.wf	main	Some(ObligationKey { module: "", function: "main", node: "2.0.32.0.0.0.0", role: "OP-17", n: 0 })
+  msr4-pos-shift-quotient-digit-stored-as-byte.wf	shift_right_digits	Some(ObligationKey { module: "", function: "shift_right_digits", node: "2.0.8.0.10.0.0.0.0", role: "OP-17", n: 0 })
+  op1-pos-infix-rows-run.wf	main	Some(ObligationKey { module: "", function: "main", node: "3.0.17.0.0.0.0", role: "OP-17", n: 0 })
+  op1-pos-integer-width-sign-run.wf	main	Some(ObligationKey { module: "", function: "main", node: "3.0.29.0.0.0.0", role: "OP-17", n: 0 })
+  op2-pos-ineg-modes.wf	main	Some(ObligationKey { module: "", function: "main", node: "2.0.10.0.0.0.0", role: "OP-17", n: 0 })
+  op6-pos-exact-domain-proofs.wf	main	Some(ObligationKey { module: "", function: "main", node: "9.0.6.0.0.0.0", role: "OP-17", n: 0 })
+  op6-pos-exact-domain-proofs.wf	main	Some(ObligationKey { module: "", function: "main", node: "9.0.9.0.0.0.0", role: "OP-17", n: 0 })
+  op6-pos-generic-conversions.wf	one	Some(ObligationKey { module: "", function: "one", node: "7.0.3.0.0.0", role: "OP-17", n: 0 })
+  op6-pos-generic-conversions.wf	zero	Some(ObligationKey { module: "", function: "zero", node: "6.0.3.0.0.0", role: "OP-17", n: 0 })
+  op6-pos-generic-conversions.wf	small_integer	Some(ObligationKey { module: "", function: "small_integer", node: "8.0.3.0.0.0", role: "OP-17", n: 0 })
+  op6-pos-nearest-rounding.wf	main	Some(ObligationKey { module: "", function: "main", node: "8.0.39.0.0.0.0", role: "OP-17", n: 0 })
+IntegerDomain: 156 records discharged by the active checker and not proved by the new, the first 20:
+  blk3-pos-a-deque-moves-both-boundaries.wf	main	Some(ObligationKey { module: "", function: "main", node: "2.0.20.0.0.0", role: "OP-17", n: 0 })
+  blk3-pos-a-deque-moves-both-boundaries.wf	main	Some(ObligationKey { module: "", function: "main", node: "2.0.21.0.0.0", role: "OP-17", n: 0 })
+  blk3-pos-a-deque-moves-both-boundaries.wf	main	Some(ObligationKey { module: "", function: "main", node: "2.0.22.0.0.0", role: "OP-17", n: 0 })
+  blk3-pos-a-deque-moves-both-boundaries.wf	main	Some(ObligationKey { module: "", function: "main", node: "2.0.23.0.0.0", role: "OP-17", n: 0 })
+  const2-pos-constant-nested-field-bound-1.wf	main	Some(ObligationKey { module: "", function: "main", node: "5.0.5.0.0.0", role: "OP-17", n: 0 })
+  const2-pos-generic-struct-const.wf	main	Some(ObligationKey { module: "", function: "main", node: "8.0.13.0.0.0", role: "OP-17", n: 0 })
+  const2-pos-struct-const.wf	main	Some(ObligationKey { module: "", function: "main", node: "4.0.5.0.0.0", role: "OP-17", n: 0 })
+  const2-pos-struct-const.wf	main	Some(ObligationKey { module: "", function: "main", node: "4.0.6.0.0.0", role: "OP-17", n: 0 })
+  const2-pos-whole-struct-copy.wf	main	Some(ObligationKey { module: "", function: "main", node: "4.0.10.0.0.0", role: "OP-17", n: 0 })
+  ent2-pos-indexed-readonly-aggregate-goal-datum	probe	Some(ObligationKey { module: "", function: "probe", node: "3.0.4.0.1.0.0.0", role: "OP-17", n: 0 })
+  ent2-pos-indexed-readonly-aggregate-goal-datum	probe	Some(ObligationKey { module: "", function: "probe", node: "3.0.4.0.1.0.0.0", role: "OP-17", n: 0 })
+  ent2-pos-indexed-readonly-aggregate-goal-datum	probe	Some(ObligationKey { module: "", function: "probe", node: "3.0.4.0.1.0.0.0", role: "OP-17", n: 0 })
+  ent4-neg-offset-loop-wrong-guard.wf	probe	Some(ObligationKey { module: "", function: "probe", node: "0.0.4.0.2.0.1", role: "OP-17", n: 0 })
+  ent4-pos-offset-loop.wf	probe	Some(ObligationKey { module: "", function: "probe", node: "0.0.4.0.2.0.1", role: "OP-17", n: 0 })
+  ent6-neg-field-image-discarded-judgment.wf	probe	Some(ObligationKey { module: "", function: "probe", node: "4.0.7.0.1.0.0.0", role: "OP-17", n: 0 })
+  ent6-neg-nested-join-does-not-invent-a-bound.wf	drift	Some(ObligationKey { module: "", function: "drift", node: "2.0.6.0.4.0.1.0.1", role: "OP-17", n: 0 })
+  ent6-neg-nested-join-does-not-invent-a-bound.wf	drift	Some(ObligationKey { module: "", function: "drift", node: "2.0.6.0.4.0.3.0.1.0.1", role: "OP-17", n: 0 })
+  ent6-neg-nested-join-does-not-invent-a-bound.wf	drift	Some(ObligationKey { module: "", function: "drift", node: "2.0.6.0.4.0.3.0.2.0.1", role: "OP-17", n: 0 })
+  ent6-pos-common-byte-image-constant-delta.wf	checked_sum	Some(ObligationKey { module: "", function: "checked_sum", node: "2.0.7.0.6.0.1.0.1", role: "OP-17", n: 0 })
+  ent6-pos-common-byte-image-constant-delta.wf	checked_sum	Some(ObligationKey { module: "", function: "checked_sum", node: "2.0.7.0.6.0.3.0.1", role: "OP-17", n: 0 })
+Postcondition: 128 records discharged by the active checker and not proved by the new, the first 20:
+  accept-par3-staged-denied-carried-scratch-byte.wf	component	Some(ObligationKey { module: "", function: "component", node: "10.0.2.0", role: "ensures", n: 0 })
+  accept-par3-staged-denied-carried-scratch-byte.wf	component	Some(ObligationKey { module: "", function: "component", node: "10.0.2.1", role: "ensures", n: 1 })
+  accept-par3-staged-denied-exit-in-remainder.wf	component	Some(ObligationKey { module: "", function: "component", node: "10.0.2.0", role: "ensures", n: 0 })
+  accept-par3-staged-denied-exit-in-remainder.wf	component	Some(ObligationKey { module: "", function: "component", node: "10.0.2.1", role: "ensures", n: 1 })
+  accept-par3-staged-denied-hoisted-scratch.wf	component	Some(ObligationKey { module: "", function: "component", node: "11.0.2.0", role: "ensures", n: 0 })
+  accept-par3-staged-denied-hoisted-scratch.wf	component	Some(ObligationKey { module: "", function: "component", node: "11.0.2.1", role: "ensures", n: 1 })
+  accept-par3-staged-denied-read-before-write.wf	component	Some(ObligationKey { module: "", function: "component", node: "11.0.2.0", role: "ensures", n: 0 })
+  accept-par3-staged-denied-read-before-write.wf	component	Some(ObligationKey { module: "", function: "component", node: "11.0.2.1", role: "ensures", n: 1 })
+  accept-par3-staged-iteration-own-scratch.wf	component	Some(ObligationKey { module: "", function: "component", node: "11.0.2.0", role: "ensures", n: 0 })
+  accept-par3-staged-iteration-own-scratch.wf	component	Some(ObligationKey { module: "", function: "component", node: "11.0.2.1", role: "ensures", n: 1 })
+  accept-par3-staged-loop-with-prologue-break.wf	component	Some(ObligationKey { module: "", function: "component", node: "10.0.2.0", role: "ensures", n: 0 })
+  accept-par3-staged-loop-with-prologue-break.wf	component	Some(ObligationKey { module: "", function: "component", node: "10.0.2.1", role: "ensures", n: 1 })
+  blk3-pos-full-array-owning-round-trip.wf	open	Some(ObligationKey { module: "", function: "open", node: "5.0.4.0", role: "ensures", n: 0 })
+  call4-pos-omitted-route-binder-with-one-enum-ordinal.wf	filled	Some(ObligationKey { module: "", function: "filled", node: "2.0.4.0", role: "ensures", n: 0 })
+  call4-pos-result-field-measure-reaches-the-caller.wf	pass_block	Some(ObligationKey { module: "", function: "pass_block", node: "3.0.3.0", role: "ensures", n: 0 })
+  call4-pos-route-names-a-result-ordinal.wf	filled	Some(ObligationKey { module: "", function: "filled", node: "2.0.4.0", role: "ensures", n: 0 })
+  call6-pos-routed-relation-over-a-call-datum.wf	filled	Some(ObligationKey { module: "", function: "filled", node: "2.0.4.0", role: "ensures", n: 0 })
+  const1-pos-forwarded-arithmetic.wf	filled	Some(ObligationKey { module: "", function: "filled", node: "2.0.4.0", role: "ensures", n: 0 })
+  ent2-pos-a-run-capacity-survives-a-root-replace.wf	filled_four	Some(ObligationKey { module: "", function: "filled_four", node: "2.0.3.0", role: "ensures", n: 0 })
+  ent2-pos-a-run-capacity-survives-a-root-replace.wf	filled_four	Some(ObligationKey { module: "", function: "filled_four", node: "2.0.3.1", role: "ensures", n: 1 })
+RangeFormation: 92 records discharged by the active checker and not proved by the new, the first 20:
+  accept-par3-staged-denied-carried-scratch-byte.wf	exercise	Some(ObligationKey { module: "", function: "exercise", node: "13.0.8.0.1.0.0.0.0.0.0.1", role: "REF-4", n: 1 })
+  accept-par3-staged-denied-carried-scratch-byte.wf	exercise	Some(ObligationKey { module: "", function: "exercise", node: "13.0.8.0.4.0.1.1.0.0.0.0.0.0.1", role: "REF-4", n: 1 })
+  accept-par3-staged-denied-hoisted-scratch.wf	exercise	Some(ObligationKey { module: "", function: "exercise", node: "13.0.8.0.2.0.1.1.0.0.0.0.0.0.1", role: "REF-4", n: 1 })
+  accept-par3-staged-denied-hoisted-scratch.wf	exercise	Some(ObligationKey { module: "", function: "exercise", node: "13.0.8.0.2.0.1.3.0.0.0.0.0.0.1", role: "REF-4", n: 1 })
+  accept-par3-staged-denied-opaque-cursor.wf	exercise	Some(ObligationKey { module: "", function: "exercise", node: "11.0.5.0.1.1.0.3.0.0.0.0.0.0.1", role: "REF-4", n: 1 })
+  accept-par3-staged-denied-read-before-write.wf	exercise	Some(ObligationKey { module: "", function: "exercise", node: "13.0.8.0.2.0.1.1.0.0.0.0.0.0.1", role: "REF-4", n: 1 })
+  accept-par3-staged-denied-read-before-write.wf	exercise	Some(ObligationKey { module: "", function: "exercise", node: "13.0.8.0.2.0.1.4.0.0.0.0.0.0.1", role: "REF-4", n: 1 })
+  accept-par3-staged-iteration-own-scratch.wf	exercise	Some(ObligationKey { module: "", function: "exercise", node: "12.0.5.0.5.0.1.1.0.0.0.0.0.0.1", role: "REF-4", n: 1 })
+  call5-pos-view-write-measure-transport-1.wf	main	Some(ObligationKey { module: "", function: "main", node: "4.0.6.0.0.0.0.0.0.1", role: "REF-4", n: 1 })
+  call5-pos-view-write-measure-transport-1.wf	main	Some(ObligationKey { module: "", function: "main", node: "4.0.9.0.1.0.0.0.0.0.0.1", role: "REF-4", n: 1 })
+  par2-pos-runtime-stride-range-helper.wf	rows	Some(ObligationKey { module: "", function: "rows", node: "3.0.7.0.4.0.0.0.0.0.0.2", role: "REF-4", n: 1 })
+  range2-pos-call-nested-slice-keeps-sibling-field.wf	probe	Some(ObligationKey { module: "", function: "probe", node: "3.0.5.0.0.1.0.0.0.0.4", role: "REF-4", n: 1 })
+  range3-pos-reads-apart-at-two-positions.wf	probe	Some(ObligationKey { module: "", function: "probe", node: "1.0.8.0.1.0.3.0.1.0.3.0.1.0.1.0.1.0.1.0.1.0.0.1.0.0.0.0.2", role: "REF-4", n: 0 })
+  range3-pos-reads-apart-at-two-positions.wf	probe	Some(ObligationKey { module: "", function: "probe", node: "1.0.8.0.1.0.3.0.1.0.3.0.1.0.1.0.1.0.1.0.1.0.0.1.0.0.0.0.2", role: "REF-4", n: 1 })
+  range5-pos-paged-certified-scatter.wf	main	Some(ObligationKey { module: "", function: "main", node: "1.0.8.0.0.1.0.0.0.0.2", role: "REF-4", n: 1 })
+  range5-pos-paged-certified-scatter.wf	main	Some(ObligationKey { module: "", function: "main", node: "1.0.8.0.0.1.1.0.0.0.2", role: "REF-4", n: 1 })
+  range5-pos-paged-certified-scatter.wf	main	Some(ObligationKey { module: "", function: "main", node: "1.0.8.0.0.1.2.0.0.0.2", role: "REF-4", n: 1 })
+  range5-pos-slots-window-scatter.wf	main	Some(ObligationKey { module: "", function: "main", node: "1.0.8.0.0.1.0.0.0.0.2", role: "REF-4", n: 1 })
+  range5-pos-slots-window-scatter.wf	main	Some(ObligationKey { module: "", function: "main", node: "1.0.8.0.0.1.1.0.0.0.2", role: "REF-4", n: 1 })
+  range5-pos-slots-window-scatter.wf	main	Some(ObligationKey { module: "", function: "main", node: "1.0.8.0.0.1.2.0.0.0.2", role: "REF-4", n: 1 })
+Bounds: 8 records proved by the new checker and not discharged by the active, the first 20:
+  call4-neg-result-field-stored-in-array-element.wf	main	Some(ObligationKey { module: "", function: "main", node: "5.0.9.0.0.0.0.0.3", role: "OP-4", n: 0 })
+  call4-neg-set-result-rhs-writes-page-index.wf	probe	Some(ObligationKey { module: "", function: "probe", node: "1.0.5.0.2.0.1.0.0.0.0.0.5", role: "OP-4", n: 0 })
+  ent2-neg-range-alias-rebound-before-read.wf	probe	Some(ObligationKey { module: "", function: "probe", node: "0.0.6.0.0.0.0.0.2", role: "OP-4", n: 0 })
+  fn9-neg-enum-halo-return-out-of-bounds.wf	store	Some(ObligationKey { module: "", function: "store", node: "4.0.4.0.1.1.0.0.3", role: "OP-4", n: 0 })
+  fn9-neg-enum-halo-return-out-of-bounds.wf	store	Some(ObligationKey { module: "", function: "store", node: "4.0.4.0.2.1.0.0.3", role: "OP-4", n: 0 })
+  msr1-neg-a-subscript-inside-a-measure-place-owes-its-obligation.wf	main	Some(ObligationKey { module: "", function: "main", node: "2.0.9.0.1.0.0.0.0.0.2", role: "OP-4", n: 0 })
+  msr3-neg-a-boundary-row-carries-no-measure-through-the-slot.wf	main	Some(ObligationKey { module: "", function: "main", node: "2.0.8.0.0.0.0.0.2", role: "OP-4", n: 0 })
+  msr3-neg-a-rebind-carries-the-run-and-not-its-elements.wf	main	Some(ObligationKey { module: "", function: "main", node: "2.0.12.0.0.0.0.0.2", role: "OP-4", n: 0 })
+CallRequirement: 6 records proved by the new checker and not discharged by the active, the first 20:
+  call4-neg-indexed-writable-set-result.wf	main	Some(ObligationKey { module: "", function: "main", node: "3.0.6.0.0.0.0", role: "requires:consume:2.0.3.0", n: 0 })
+  fn8-neg-guard-through-rebound-local-holder.wf	pick	Some(ObligationKey { module: "", function: "pick", node: "1.0.6.0.1.0.0.0.0", role: "requires:need:0.0.3.0", n: 0 })
+  fn8-neg-old-holder-guard-through-original-target.wf	pick	Some(ObligationKey { module: "", function: "pick", node: "1.0.4.0.2.0.0.0.0", role: "requires:need:0.0.3.0", n: 0 })
+  fn9-neg-propagated-exit-state.wf	main	Some(ObligationKey { module: "", function: "main", node: "3.0.5.0.0.0.0", role: "requires:needs:1.0.3.0", n: 0 })
+  msr3-neg-a-boundary-row-carries-no-measure-through-the-slot.wf	main	Some(ObligationKey { module: "", function: "main", node: "2.0.7.0.0", role: "requires:place_back:150.0.4.0", n: 0 })
+  msr3-neg-a-rebind-carries-the-run-and-not-its-elements.wf	main	Some(ObligationKey { module: "", function: "main", node: "2.0.11.0.0", role: "requires:place_back:150.0.4.0", n: 0 })
+ConversionDomain: 2 records proved by the new checker and not discharged by the active, the first 20:
+  fn9-neg-enum-forwarded-without-context.wf	main	Some(ObligationKey { module: "", function: "main", node: "3.0.3.0.1.1.0.0.0.0", role: "OP-17", n: 0 })
+  fn9-neg-written-err-propagated-route.wf	main	Some(ObligationKey { module: "", function: "main", node: "2.0.3.0.2.1.0.0.0.0", role: "OP-17", n: 0 })
+IntegerDomain: 10 records proved by the new checker and not discharged by the active, the first 20:
+  ent2-neg-indexed-writable-goal-datum.wf	probe	Some(ObligationKey { module: "", function: "probe", node: "1.0.4.0.2.0.0.0", role: "OP-17", n: 0 })
+  ent2-neg-placement-indexed-writable-field.wf	probe	Some(ObligationKey { module: "", function: "probe", node: "1.0.5.0.0.0", role: "OP-17", n: 0 })
+  ent2-neg-placement-moved-owned-integer-field.wf	probe	Some(ObligationKey { module: "", function: "probe", node: "1.0.6.0.0.0", role: "OP-17", n: 0 })
+  ent2-neg-placement-page-writable-field.wf	probe	Some(ObligationKey { module: "", function: "probe", node: "1.0.6.0.0.0", role: "OP-17", n: 0 })
+  ent2-neg-placement-range-writable-field.wf	probe	Some(ObligationKey { module: "", function: "probe", node: "1.0.6.0.0.0", role: "OP-17", n: 0 })
+  ent2-neg-placement-segment-writable-field.wf	probe	Some(ObligationKey { module: "", function: "probe", node: "1.0.6.0.0.0", role: "OP-17", n: 0 })
+  ent3-neg-s4-scaled-requirement-chain.wf	pick_two	Some(ObligationKey { module: "", function: "pick_two", node: "0.0.7.0.0.0", role: "OP-17", n: 0 })
+  ent5-neg-grow-rebound-reference-origin.wf	reserve	Some(ObligationKey { module: "", function: "reserve", node: "0.0.8.0.1.0.0.0", role: "OP-17", n: 0 })
+  fn9-neg-postcondition-after-parameter-rebinding.wf	main	Some(ObligationKey { module: "", function: "main", node: "1.0.4.0.0.0", role: "OP-17", n: 0 })
+  fn9-neg-postcondition-after-rebinding-then-write.wf	main	Some(ObligationKey { module: "", function: "main", node: "1.0.5.0.0.0", role: "OP-17", n: 0 })
+Postcondition: 5 records proved by the new checker and not discharged by the active, the first 20:
+  ent6-neg-field-image-element-field.wf	store_sum	Some(ObligationKey { module: "", function: "store_sum", node: "3.0.3.1", role: "ensures", n: 0 })
+  fn9-neg-formal-subscript-offset-rebound.wf	width	Some(ObligationKey { module: "", function: "width", node: "2.0.3.1", role: "ensures", n: 0 })
+  fn9-neg-nested-subscript-below-rebound-offset.wf	claim	Some(ObligationKey { module: "", function: "claim", node: "2.0.3.4", role: "ensures", n: 0 })
+  fn9-neg-range-formal-subscript-offset-rebound.wf	span	Some(ObligationKey { module: "", function: "span", node: "2.0.3.1", role: "ensures", n: 0 })
+  msr4-neg-signed-shift-quotient-bound.wf	leading_digit	Some(ObligationKey { module: "", function: "leading_digit", node: "2.0.3.3", role: "ensures", n: 0 })
+refuted records by kind: {"Bounds": 27, "CallRequirement": 40, "ConversionDomain": 2, "IntegerDomain": 4, "Postcondition": 15, "RangeFormation": 4}; cases refused at a refuted local invariant: 11
+test driver::tests::kernel_corpus::no_obligation_the_old_checker_refutes_is_proved_by_the_new ... ok
+test driver::tests::kernel_corpus::the_state_builds_for_every_form_of_the_corpus ... ok
+the one derivation's outcomes over the corpus, by kind: {("Bounds", "open"): 249, ("Bounds", "proved"): 2400, ("Bounds", "proved in a contradictory state"): 7, ("Bounds", "refuted"): 26, ("CallRequirement", "open"): 343, ("CallRequirement", "proved"): 2772, ("CallRequirement", "proved in a contradictory state"): 4, ("CallRequirement", "refuted"): 39, ("ConversionDomain", "open"): 45, ("ConversionDomain", "proved"): 315, ("ConversionDomain", "proved in a contradictory state"): 1, ("ConversionDomain", "refuted"): 2, ("IntegerDomain", "open"): 253, ("IntegerDomain", "proved"): 868, ("IntegerDomain", "proved in a contradictory state"): 5, ("IntegerDomain", "refuted"): 5, ("Postcondition", "open"): 152, ("Postcondition", "proved"): 846, ("Postcondition", "proved in a contradictory state"): 1, ("Postcondition", "refuted"): 16, ("RangeFormation", "open"): 93, ("RangeFormation", "proved"): 1338, ("RangeFormation", "proved in a contradictory state"): 2, ("RangeFormation", "refuted"): 4}
+test driver::tests::kernel_corpus::the_sources_answer_every_record_of_the_corpus ... ok
+the old and the new permission: {"PAR-1 old granted new granted": 1323, "PAR-1 old granted new refuted": 1, "PAR-1 old refused new excluded": 1761, "PAR-1 old refused new granted": 110, "PAR-1 old refused new open": 91, "PAR-1 old refused new refuted": 2167, "PAR-2 old granted new granted": 146, "PAR-2 old granted new open": 21, "PAR-2 old granted new refuted": 6, "PAR-2 old refused new excluded": 76, "PAR-2 old refused new granted": 27, "PAR-2 old refused new open": 32, "PAR-2 old refused new refuted": 169}
+test driver::tests::kernel_corpus::no_permission_the_old_checker_grants_is_refused_by_the_new ... ok
+## records compared, and those the table answers otherwise, by question
+ConstItem	246586	90645
+Copy	246586	164
+Drop	246586	0
+Equality	246586	0
+FrozenContent	31	0
+Guard	22	0
+HeapStorage	5474	0
+OneWordCell	126948	0
+OwnHandle	17	0
+Placement	1277062	5
+ReleaseDoesWork	249642	0
+## differences excused, by entry
+an enum's Placement	90645	CONST-2 reads the enum row's Placement `any`; the active rules exclude a const item of an enum type (DESIGN.md section 7 row 1, the owner's decision)
+a map's places	5	TYPE-9 reads `ConcurrentHashMap<V>`'s Placement `any but const item`; the active rules admit a map only as a shared object's state, a reference's referent and an exchange (DESIGN.md section 7 row 3, item 111)
+a runtime-capacity Array's copy	164	OWN-1 and the draft's `Array<T>` row give a runtime-capacity Array its element's copy; the active copy walk answers no copy, which keeps a copy of a cell's content out of a binding, where the active checker judges no TYPE-9 home (DESIGN.md section 15, the owner's decision)
+## cases whose rejection a difference decides: 6
+const2-neg-enum-not-const-eligible	an enum's Placement	const2-neg-enum-not-const-eligible	ConstItem	Mode	old false new Some(true)
+type9-neg-map-box-content	a map's places	type9-neg-map-box-content	Placement	Box<ConcurrentHashMap<u8>>	at NodePath { components: [0, 0, 0, 0, 0] } Reference	old false new Some(true)	refused ConcurrentHashMap<u8> at CellContent
+type9-neg-map-entry-value	a map's places	type9-neg-map-entry-value	Placement	Shared<ConcurrentHashMap<ConcurrentHashMap<u8>>>	at NodePath { components: [0, 0, 2, 0, 0, 0, 0] } Value	old false new Some(true)	refused ConcurrentHashMap<u8> at Value
+type9-neg-map-entry-value	a map's places	type9-neg-map-entry-value	Placement	Shared<ConcurrentHashMap<ConcurrentHashMap<u8>>>	at NodePath { components: [162, 0, 2, 0, 0] } Value	old false new Some(true)	refused ConcurrentHashMap<u8> at Value
+type9-neg-map-field	a map's places	type9-neg-map-field	Placement	ConcurrentHashMap<u8>	at NodePath { components: [0, 0, 0, 0] } Value	old false new Some(true)	refused ConcurrentHashMap<u8> at Value
+type9-neg-map-type-argument-in-a-result	a map's places	type9-neg-map-type-argument-in-a-result	Placement	Option<ConcurrentHashMap<u8>>	at NodePath { components: [0, 0, 2, 0, 0] } Value	old false new Some(true)	refused ConcurrentHashMap<u8> at Value
+test driver::tests::property_table::every_type_property_the_active_checker_decides_the_table_gives_or_the_redesign_changed ... ok
+## old refused, new formed: 24
+ent5-neg-grow-page-reference-supported-fact.wf	LocalInvariant	old Refused("REF-2")	new formed	invariant stale: page^.len == 1_u64;
+ent5-neg-grow-reference-supported-fact.wf	LocalInvariant	old Refused("REF-2")	new formed	invariant stale: selected^.len == 1_u64;
+fn8-neg-element-offset-in-clause-place.wf	Requires	old Refused("FN-8")	new formed	k < table^[idx^[0_u64]].len
+fn8-neg-writable-field-below-subscript-requirement	Requires	old Refused("FN-8")	new formed	entries^[i].head <= n
+fn9-neg-affine-composite-unit-coefficient.wf	Ensures	old Refused("FN-9")	new formed	after <= base +(1_u64 + 0_u64) * limit
+fn9-neg-affine-parameter-coefficient.wf	Ensures	old Refused("FN-9")	new formed	after <= base + 2_u64 * limit
+fn9-neg-affine-two-parameter-terms.wf	Ensures	old Refused("FN-9")	new formed	after <= base + limit + spare
+fn9-neg-readonly-field-below-subscript-relation	Ensures	old Refused("FN-9")	new formed	result <= entries^[i].width
+fn9-neg-scaled-result-field-relation.wf	Ensures	old Refused("FN-9")	new formed	result.stride == 4_u64 * result.width
+inv1-neg-an-affine-factor-is-not-a-measure-former.wf	HeaderInvariant	old Refused("INV-1")	new formed	invariant bounded: seen <= imin(limit, limit)
+inv1-neg-box-content-field-factor.wf	LocalInvariant	old Refused("INV-1")	new formed	invariant bounded: 0_u32 <= made.inner.count;
+inv1-neg-head-field-factor.wf	LocalInvariant	old Refused("INV-1")	new formed	invariant bounded: limits[1_u64].head <= 255_u8;
+inv1-neg-len-field-factor.wf	HeaderInvariant	old Refused("INV-1")	new formed	invariant bounded: 0_u64 <= limits.len
+mod5-neg-private-field-in-contract	Requires	old Refused("MOD-5")	new formed	pair.right > 0_u8
+mod6-neg-private-field-in-public-contract	Requires	old Refused("MOD-6")	new formed	counter^.limit > counter^.count
+range1-neg-equality-bool-disequality.wf	Requires range clause	old Refused("RANGE-1")	new formed	forall observed(k in 0_u64..rows^.len): rows^[k].first != rows^[k].second
+range1-neg-payload-binder-written-clause.wf	HeaderInvariant range clause	old Refused("RANGE-1")	new formed	forall below(k in 0_u64..1_u64): jump_to^ < n
+range1-neg-postcondition-consumed-parameter.wf	Ensures range clause	old Refused("RANGE-1")	new formed	forall same(k in 0_u64..result.inner.len): result.inner[k] == cells.inner[k]
+range1-neg-unchanged-entry-rooted.wf	Ensures range clause	old Refused("RANGE-1")	new formed	forall preserved(k in 0_u64..cell^.len): entry(cell)^[k] unchanged
+range1-neg-unchanged-guard.wf	Ensures range clause	old Refused("RANGE-1")	new formed	forall preserved(k in 0_u64..cell^.len) when cell^[k] unchanged: cell^[k] == 0_u64
+range1-neg-unchanged-measure.wf	Ensures range clause	old Refused("RANGE-1")	new formed	forall preserved(k in 0_u64..cell^.len): cell^.len unchanged
+range1-neg-unchanged-whole-window.wf	Ensures range clause	old Refused("RANGE-1")	new formed	forall preserved(k in 0_u64..cell^.len): cell^ unchanged
+type11-neg-not-a-comparison.wf	TypeInvariant	old Refused("TYPE-11")	new formed	invariant sums(pair): pair.first +defined pair.second;
+type11-neg-two-datums-on-a-side.wf	TypeInvariant	old Refused("TYPE-11")	new formed	invariant bounded(pair): pair.first + pair.second <= 10_u64;
+## both refused: 33
+call4-neg-type-parameter-step.wf	Ensures	old Refused("FN-9")	new NoSuchStep	result.item.count == 0_u64
+fn8-neg-requires-non-bool-check.wf	Requires	old Refused("OP-5")	new NotARelation	x
+fn9-neg-range-routed-whole-result.wf	Ensures range clause	old Refused("FN-9")	new UnboundRoot	forall up(k in 0_u64..result.inner.len): cells.inner[k] == k
+op5-neg-unused-formal-formation-3.wf	Requires	old Refused("OP-5")	new NotARelation	value
+range1-neg-call-in-term.wf	Requires range clause	old Refused("RANGE-1")	new NotAValue	forall small(k in 0_u64..cells^.len): cells^[k] < twice(value: k)
+range1-neg-define-nonlinear-postcondition-index.wf	Ensures range clause	old Refused("RANGE-1")	new Product	forall small(k in 0_u64..1_u64): source^[next] <= 7_u64
+range1-neg-define-nonlinear-requirement-index.wf	Requires range clause	old Refused("RANGE-1")	new Product	forall small(k in 0_u64..1_u64): source^[next] <= 7_u64
+range1-neg-equality-float-struct.wf	Requires range clause	old Refused("RANGE-1")	new NotAnEqualityType	forall same(k in 0_u64..xs^.len): xs^[k] == v
+range1-neg-index-below-element.wf	Requires range clause	old Refused("RANGE-1")	new NoSuchStep	forall observed(k in 0_u64..rows^.len): rows^[k][0_u64] == 0_u64
+range1-neg-noninteger-field.wf	Requires range clause	old Refused("RANGE-1")	new NotAnEqualityType	forall observed(k in 0_u64..rows^.len): rows^[k].flag == rows^[k].flag
+range1-neg-three-binders.wf	Requires range clause	old Refused("RANGE-1")	new ManyBinders	forall all(a in 0_u64..cells^.len, b in 0_u64..cells^.len, c in 0_u64..cells^.len): cells^[a] + cells^[b] >= cells^[c]
+range1-neg-unchanged-loop-invariant.wf	HeaderInvariant range clause	old Refused("RANGE-1")	new NoTwoVersions	forall preserved(k in 0_u64..cell^.len): cell^[k] unchanged
+range1-neg-unchanged-readonly-parameter.wf	Ensures range clause	old Refused("RANGE-1")	new NoTwoVersions	forall preserved(k in 0_u64..cell^.len): cell^[k] unchanged
+range1-neg-unchanged-requirement.wf	Requires range clause	old Refused("RANGE-1")	new NoTwoVersions	forall preserved(k in 0_u64..cell^.len): cell^[k] unchanged
+range1-neg-unchanged-result-rooted.wf	Ensures range clause	old Refused("RANGE-1")	new NoTwoVersions	forall preserved(k in 0_u64..1_u64): result[k] unchanged
+range1-neg-unchanged-type-invariant.wf	TypeInvariant range clause	old Refused("RANGE-1")	new NoTwoVersions	invariant(h): forall preserved(k in 0_u64..h^.cells.len): h^.cells[k] unchanged;
+range1-neg-vacuous-guard-variant.wf	Requires range clause	old Refused("RANGE-1")	new ConflictingVariants	forall targets(j in 0_u64..code^.inner.len) when code^.inner[j] is Jump: code^.inner[j].Branch.t < code^.inner.len
+range1-neg-vacuous-not-guard-variant.wf	Requires range clause	old Refused("RANGE-1")	new ConflictingVariants	forall targets(j in 0_u64..code^.inner.len) when code^.inner[j] is not Jump: code^.inner[j].Jump.t < code^.inner.len
+range1-neg-vacuous-two-variants.wf	Requires range clause	old Refused("RANGE-1")	new ConflictingVariants	forall order(j in 0_u64..code^.inner.len): code^.inner[j].Jump.t < code^.inner[j].Branch.t
+range1-neg-variant-integer-operand.wf	Requires range clause	old Refused("RANGE-1")	new NotAVariant	forall ends(j in 0_u64..values^.len): values^[j] is Stop
+range1-neg-variant-undeclared.wf	Requires range clause	old Refused("RANGE-1")	new NotAVariant	forall ends(j in 0_u64..steps^.len): steps^[j] is Halt
+range2-neg-bool-guard-undefined-payload.wf	Requires range clause	old Refused("RANGE-1")	new ConflictingVariants	forall observed(k in 0_u64..nodes^.len) when nodes^[k].Open.live is True: nodes^[k].Closed.slot == 0_u64
+type11-neg-clause-judged-as-requirement.wf	TypeInvariant	old Refused("FN-8")	new malformed	invariant i(p): p.flag == True();
+type11-neg-no-binder-datum.wf	TypeInvariant	old Refused("TYPE-11")	new BinderUnread	invariant trivial(pair): 1_u64 <= 2_u64;
+type5-neg-absent-array-measure-in-factor.wf	LocalInvariant	old Refused("TYPE-5")	new NoSuchStep	invariant same: values.cap == values.cap;
+type5-neg-absent-runtime-array-measure-in-factor.wf	LocalInvariant	old Refused("TYPE-5")	new NoSuchStep	invariant same: values^.inner.head == values^.inner.head;
+type7-neg-atomic-entries-implicit-header-measure.wf	HeaderInvariant	old Refused("TYPE-7")	new preceded by TYPE-7	invariant nonnegative: 0_u64 <= es.len
+type7-neg-range-referent-contract-indexed-field.wf	Requires	old Refused("TYPE-7")	new NoSuchStep	r^.field[0_u64] == 0_u64
+type7-neg-range-referent-contract.wf	Requires	old Refused("TYPE-7")	new preceded by TYPE-7	r^ == 0_u32
+type7-neg-range-referent-invariant.wf	LocalInvariant	old Refused("TYPE-7")	new preceded by TYPE-7	invariant same: r^ == 0_u64;
+type7-neg-range-referent-range-borrow.wf	Requires range clause	old Refused("TYPE-7")	new NotAValue	forall same(k in 0_u64..r^.len): &r^ == 0_u64
+type7-neg-range-referent-range-clause.wf	Requires range clause	old Refused("TYPE-7")	new preceded by TYPE-7	forall same(k in 0_u64..r^.len): r^ == 0_u64
+type7-neg-range-referent-range-move.wf	Requires range clause	old Refused("TYPE-7")	new NotAValue	forall same(k in 0_u64..r^.len): move r^ == 0_u64
+## new unsupported: 2
+range1-pos-aggregate-symbolic-array.wf	Ensures range clause	old Unformed	new unsupported EqualityParts	forall filled(k in 0_u64..result.len): result[k] == value
+range1-pos-aggregate-symbolic-array.wf	Ensures range clause	old Unformed	new unsupported EqualityParts	forall same(k in 0_u64..result.len): result[k] == value
+## old formed, new unsupported: 3
+ent4-pos-offset-mathematical-minimum.wf	Requires	old Formed	new unsupported BeyondI128	x != offset_limit_low * offset_limit_high + offset_limit_low * offset_limit_high + offset_limit_low + offset_limit_low
+range3-neg-aggregate-atom-ceiling.wf	Requires range clause	old Formed	new unsupported EqualityParts	forall same(k in 0_u64..targets^.len): targets^[k] == value
+range3-pos-vacuous-aggregate-expansion.wf	Requires range clause	old Formed	new unsupported EqualityParts	forall same(k in 0_u64..0_u64): targets^[k] == value
+test driver::tests::relation_formation::every_relation_the_active_checker_forms_the_new_formation_forms ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 3506 filtered out; finished in 118.56s
+
+real 118.78
+user 355.97
+sys 4.00
+== END tmp/corpus: 118.78 s, exit 0 ==
