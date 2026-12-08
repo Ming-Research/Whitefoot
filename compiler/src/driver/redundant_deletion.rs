@@ -460,7 +460,12 @@ impl Sources<'_, '_, '_> {
         let spelling = self.bytes(entry.source, node)?.to_vec();
         let mut edits = vec![(entry.source, self.entry_edit(entry.source, node)?)];
         let name = self.function_name(entry.source, node)?;
-        for source in (0..self.inputs.len()).filter(|source| *source != entry.source) {
+        let own = &self.inputs[entry.source];
+        let counterparts = (0..self.inputs.len()).filter(|source| {
+            let input = &self.inputs[*source];
+            input.module() == own.module() && input.role() != own.role()
+        });
+        for source in counterparts {
             for signature in self.nodes(source)? {
                 if !matches!(self.production(source, signature)?, Production::FnDecl | Production::FnSig)
                     || self.signature_name(source, signature)? != name
