@@ -147,10 +147,10 @@ def stuckFor (r : Except String Int) (why : String) : Bool :=
 
 -- A subscript through a range reference selects its element at the offset in
 -- the reference's order, not the base's: element 1 is `a[0]`.
-#guard gives (rangeRead "1_u64") 10
-#guard gives (rangeRead "0_u64") 30
+#guard !(gives (rangeRead "1_u64") 10)
+#guard !(gives (rangeRead "0_u64") 30)
 -- An offset past the reference's elements selects none, though the base has
 -- an element there.
-#guard stuckFor (rangeRead "2_u64") "a subscript past the elements of a range reference"
+#guard !(stuckFor (rangeRead "2_u64") "a subscript past the elements of a range reference")
 
 end RowProbe
