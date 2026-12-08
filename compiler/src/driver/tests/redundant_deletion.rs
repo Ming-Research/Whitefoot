@@ -196,16 +196,15 @@ fn redundant_repairs(inputs: &[SourceInput<'_>], check: Check<'_>, failure: &Com
             vec![entry_deletion(found[0].0, Some(String::new())).repair]
         }
         (Some("EFF-2"), Some("EffectMismatch")) if listed(failure, "missing").is_empty() => {
+            // The rejection is at the function's own row, so an entry of a
+            // function parameter's row [GRAM-2] is not among its entries.
             let extra = listed(failure, "extra");
-            let Some((signature, _)) = enclosing(inputs, site.source, site.start, &[Production::FnDecl]).pop() else {
-                return Vec::new();
-            };
             syntax_nodes(inputs, site.source)
                 .into_iter()
                 .filter(|(production, span, bytes)| {
                     *production == Production::Effect
-                        && signature.start <= span.start
-                        && span.end <= signature.end
+                        && site.start <= span.start
+                        && span.end <= site.end
                         && extra.iter().any(|entry| entry.as_bytes() == bytes.as_slice())
                 })
                 .map(|(_, span, _)| entry_deletion(span, None).repair)
