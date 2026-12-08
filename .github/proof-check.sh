@@ -119,6 +119,7 @@ my @queue = keys %rebuilt;
 while (defined(my $name = shift @queue)) {
     for my $importer (keys %{ $importers{$name} // {} }) {
         next if $rebuilt{$importer}++;
+        push @queue, $importer;
     }
 }
 printf "%d %d %d\n", scalar(keys %rebuilt), scalar(@changed), scalar(keys %sha);
