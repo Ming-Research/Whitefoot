@@ -48,7 +48,7 @@ def handleEndBy (s : StrandId) (o : ObjId) (e : Event) : Bool :=
 shared object, each multiplying the state by ten and adding its own digit; the
 root reads the state in a third statement after the join. -/
 def twoStatements : Script := ⟨[
-  [ fun a => .finish (.create .shared (u8 0) (v a "a") (0, 1)),
+  [ fun a => .finish (.create .shared Owned.handles (u8 0) (v a "a") (0, 1)),
     fun a => .read (v a "a") (handleOf fun o => .finish (.share o (v a "b") (0, 2))),
     fun a => .consume (v a "b") fun h => .finish (.start (1, 0) [("h", h)] none (0, 3)),
     fun a => .read (v a "a") (handleOf fun o => .finish (.atomicBegin o {} (0, 4))),
@@ -71,7 +71,7 @@ def twoStatements : Script := ⟨[
       | .owned (.int _ _ c) =>
         .write ⟨.state o, []⟩ (.owned (u8 (c * 10 + 2))) (.finish (.atomicEnd (1, 2)))
       | _ => .outside "not a u8"),
-    fun a => .finish (.release [v a "h"] (1, 3)),
+    fun a => .finish (.scopeExit [] [(v a "h", Owned.handles)] (1, 3)),
     fun _ => .finish (.ret none) ]
 ]⟩
 
@@ -95,8 +95,8 @@ writes the root's `x` through a reference, claims a one-word cell after the
 statement's point, and ends its handle of O before the statement completes;
 the root reads `x` after its statement. -/
 def claimInsideStatement : Script := ⟨[
-  [ fun a => .finish (.create .shared (u8 0) (v a "a") (0, 1)),
-    fun a => .finish (.create .word (u8 0) (v a "w") (0, 2)),
+  [ fun a => .finish (.create .shared Owned.handles (u8 0) (v a "a") (0, 1)),
+    fun a => .finish (.create .word Owned.handles (u8 0) (v a "w") (0, 2)),
     fun a => .read (v a "a") (handleOf fun o => .finish (.share o (v a "b") (0, 3))),
     fun a => .read (v a "w") (handleOf fun o => .finish (.share o (v a "w2") (0, 4))),
     fun a => .write (v a "x") (.owned (u8 0)) (.finish (.goto (0, 5))),
@@ -113,8 +113,8 @@ def claimInsideStatement : Script := ⟨[
       | _ => .outside "not a reference",
     fun a => .read (v a "w") (handleOf fun o =>
       .claim ⟨.word o, []⟩ (claimWith 1) fun _ => .finish (.goto (1, 2))),
-    fun a => .finish (.release [v a "h"] (1, 3)),
-    fun a => .finish (.release [v a "w"] (1, 4)),
+    fun a => .finish (.scopeExit [] [(v a "h", Owned.handles)] (1, 3)),
+    fun a => .finish (.scopeExit [] [(v a "w", Owned.handles)] (1, 4)),
     fun _ => .finish (.ret none) ]
 ]⟩
 
@@ -141,8 +141,8 @@ through a reference. A claim and a read of a one-word cell by `[0]` take the
 first two places of the shared order, so `[0]`'s release comes between the
 statement's begin and the point where it takes effect. -/
 def statementFromItsBegin : Script := ⟨[
-  [ fun a => .finish (.create .word (u8 0) (v a "w") (0, 1)),
-    fun a => .finish (.create .shared (u8 7) (v a "a") (0, 2)),
+  [ fun a => .finish (.create .word Owned.handles (u8 0) (v a "w") (0, 1)),
+    fun a => .finish (.create .shared Owned.handles (u8 7) (v a "a") (0, 2)),
     fun a => .read (v a "w") (handleOf fun o => .finish (.share o (v a "w2") (0, 3))),
     fun a => .consume (v a "w2") fun h =>
       .finish (.start (1, 0) [("w", h), ("r", .ref (v a "a"))] none (0, 4)),
@@ -154,10 +154,10 @@ def statementFromItsBegin : Script := ⟨[
       .claim ⟨.word o, []⟩ (claimWith 1) fun _ => .finish (.goto (1, 1))),
     fun a => .read (v a "r") fun r =>
       match r with
-      | .ref p => .finish (.release [p] (1, 2))
+      | .ref p => .finish (.scopeExit [] [(p, Owned.handles)] (1, 2))
       | _ => .outside "not a reference",
     fun a => .read (v a "w") (handleOf fun o => .read ⟨.word o, []⟩ fun _ => .finish (.goto (1, 3))),
-    fun a => .finish (.release [v a "w"] (1, 4)),
+    fun a => .finish (.scopeExit [] [(v a "w", Owned.handles)] (1, 4)),
     fun _ => .finish (.ret none) ]
 ]⟩
 
@@ -173,8 +173,8 @@ def statementFromItsBegin : Script := ⟨[
 its only handle of O; `[0]` claims a one-word cell and then writes the root's
 `x` through a reference. -/
 def closeIsShared : Script := ⟨[
-  [ fun a => .finish (.create .shared (u8 7) (v a "o") (0, 1)),
-    fun a => .finish (.create .word (u8 0) (v a "w") (0, 2)),
+  [ fun a => .finish (.create .shared Owned.handles (u8 7) (v a "o") (0, 1)),
+    fun a => .finish (.create .word Owned.handles (u8 0) (v a "w") (0, 2)),
     fun a => .read (v a "w") (handleOf fun o => .finish (.share o (v a "w2") (0, 3))),
     fun a => .write (v a "x") (.owned (u8 0)) (.finish (.goto (0, 4))),
     fun a => .consume (v a "w2") fun h =>
@@ -189,7 +189,7 @@ def closeIsShared : Script := ⟨[
       match r with
       | .ref p => .write p (.owned (u8 2)) (.finish (.goto (1, 2)))
       | _ => .outside "not a reference",
-    fun a => .finish (.release [v a "w"] (1, 3)),
+    fun a => .finish (.scopeExit [] [(v a "w", Owned.handles)] (1, 3)),
     fun _ => .finish (.ret none) ]
 ]⟩
 
@@ -211,15 +211,15 @@ def createIsNotShared : Script := ⟨[
   [ fun a => .write (v a "x") (.owned (u8 0)) (.finish (.goto (0, 1))),
     fun a => .finish (.start (1, 0) [("r", .ref (v a "x"))] none (0, 2)),
     fun a => .write (v a "x") (.owned (u8 1)) (.finish (.goto (0, 3))),
-    fun a => .finish (.create .word (u8 0) (v a "w") (0, 4)),
+    fun a => .finish (.create .word Owned.handles (u8 0) (v a "w") (0, 4)),
     fun _ => .finish (.join (0, 5)),
     fun _ => .finish (.ret (some (status 0))) ],
-  [ fun a => .finish (.create .word (u8 0) (v a "c") (1, 1)),
+  [ fun a => .finish (.create .word Owned.handles (u8 0) (v a "c") (1, 1)),
     fun a => .read (v a "r") fun r =>
       match r with
       | .ref p => .write p (.owned (u8 2)) (.finish (.goto (1, 2)))
       | _ => .outside "not a reference",
-    fun a => .finish (.release [v a "c"] (1, 3)),
+    fun a => .finish (.scopeExit [] [(v a "c", Owned.handles)] (1, 3)),
     fun _ => .finish (.ret none) ]
 ]⟩
 
@@ -246,7 +246,7 @@ def twoEnds : Script := ⟨[
 /-- A write into the content of an owner whose value a release consumed. -/
 def writeIntoConsumed : Script := ⟨[[
   fun a => .write (v a "x") (.owned (Owned.agg true 0 (.full (u8 1) .nil))) (.finish (.goto (0, 1))),
-  fun a => .finish (.release [v a "x"] (0, 2)),
+  fun a => .finish (.scopeExit [] [(v a "x", Owned.handles)] (0, 2)),
   fun a => .write ⟨.binding a "x", [0]⟩ (.owned (u8 2)) (.finish (.goto (0, 3))),
   fun _ => .finish (.ret (some (status 0)))
 ]]⟩
@@ -255,7 +255,7 @@ def writeIntoConsumed : Script := ⟨[[
 def writeIntoOwned : Script := ⟨[[
   fun a => .write (v a "x") (.owned (Owned.agg true 0 (.full (u8 1) .nil))) (.finish (.goto (0, 1))),
   fun a => .write ⟨.binding a "x", [0]⟩ (.owned (u8 2)) (.finish (.goto (0, 2))),
-  fun a => .finish (.release [v a "x"] (0, 3)),
+  fun a => .finish (.scopeExit [] [(v a "x", Owned.handles)] (0, 3)),
   fun _ => .finish (.ret (some (status 0)))
 ]]⟩
 

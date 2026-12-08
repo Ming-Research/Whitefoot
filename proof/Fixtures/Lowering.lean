@@ -1,0 +1,612 @@
+import Whitefoot
+
+/-!
+# A lowering of checked bodies to the machine, for the fixtures of part L4
+
+The statements of part L4 speak of any code that realizes a checked program
+(`RealizesProgram`). The construct table (part L2) will give the real code;
+until then the fixtures run their bodies through this lowering, built from
+what part L4 gives the construct table: the releases of each edge that
+leaves scopes (`nodeReleases`, `edgeReleasesFor`) and the run-time
+resolution of a written place (`resolvePlace`'s reads). A node of function
+`fn` is the point `(fn, j)`, and its row makes, in order, the reads and
+consumptions resolving its places takes, the accesses its events make, and
+the control its last event gives.
+
+`checkRun` runs the lowered code on the machine and checks, at every step a
+frame is about to take, that the step realizes its node (`stepRealizes`)
+under the values the run gave the captured symbols, and that the
+conclusions of the statements with fixtures hold there. It shows less than
+`RealizesProgram`: only that these runs realize their programs.
+-/
+
+namespace OwnFixture
+
+open Kernel
+
+/-- The fixtures' types, named. -/
+abbrev T := String
+
+/-- A row of the fixtures' type property table: the cells chapter 7 reads. -/
+structure TRow where
+  name : String
+  copy : Bool := false
+  drop : Bool := true
+  fields : List String := []
+  variants : List (List String) := []
+  elem : Option String := none
+  window : Bool := false
+  ring : Bool := false
+  rangeKind : Option RangeKind := none
+  pageSize : Nat := 0
+  handle : Bool := false
+  primitive : Bool := false
+  releaseAction : Bool := false
+
+/-- The types the fixtures name, each the type of a case it transcribes. -/
+def rows : List TRow := [
+  { name := "u64", copy := true, primitive := true },
+  { name := "u8", copy := true, primitive := true },
+  { name := "unit", copy := true, primitive := true },
+  { name := "bool", copy := true, variants := [[], []] },
+  { name := "Status", copy := true, fields := ["u8"] },
+  { name := "Shared", handle := true, releaseAction := true },
+  { name := "Box<u64>", fields := ["u64"], releaseAction := true },
+  { name := "Slots<u8>", elem := some "u8", window := true, rangeKind := some .contiguous },
+  { name := "Box<Slots<u8>>", fields := ["Slots<u8>"], releaseAction := true },
+  { name := "Slots<Box<u64>>", elem := some "Box<u64>", window := true,
+    rangeKind := some .contiguous },
+  { name := "Array<u64>", copy := true, elem := some "u64", rangeKind := some .contiguous },
+  { name := "Array<u8>", copy := true, elem := some "u8", rangeKind := some .contiguous },
+  { name := "Range<u8>", copy := true, elem := some "u8", rangeKind := some .contiguous },
+  { name := "Range<u64>", copy := true, elem := some "u64", rangeKind := some .contiguous },
+  { name := "Range<Slots<u8>>", elem := some "Slots<u8>", rangeKind := some .contiguous },
+  { name := "Paged<u64>", elem := some "u64", window := true, rangeKind := some .run, pageSize := 4 },
+  { name := "Ring<u64>", elem := some "u64", window := true, ring := true },
+  { name := "Ring<Shared>", elem := some "Shared", window := true, ring := true },
+  { name := "RingSlots", fields := ["Shared", "Shared"] },
+  { name := "Ticket", drop := false, fields := ["u64"] },
+  { name := "Token", fields := ["u64"] },
+  { name := "Cell", fields := ["u64"] },
+  { name := "Owner", fields := ["Array<u64>"] },
+  { name := "Holder", fields := ["Box<u64>"] },
+  { name := "Slots<u64>", elem := some "u64", window := true, rangeKind := some .contiguous },
+  { name := "Pair", copy := true, fields := ["u64", "u64"] },
+  { name := "Slots<Ticket>", drop := false, elem := some "Ticket", window := true,
+    rangeKind := some .contiguous },
+  { name := "Chunk", drop := false, fields := ["Slots<u8>", "Slots<Ticket>"] },
+  { name := "Inner", fields := ["u64"] },
+  { name := "Outer", fields := ["Inner", "u64"] },
+  { name := "E", variants := [["u64", "u64"], ["u64", "u64"]] },
+  { name := "Slots<E>", elem := some "E", window := true, rangeKind := some .contiguous },
+  { name := "Top", fields := ["Slots<E>", "Slots<E>"] }]
+
+/-- The row of a type, or the default row. -/
+def row (t : T) : TRow := (rows.find? (·.name == t)).getD { name := t }
+
+/-- The subscript cell: a ring's slot is `(head + i) mod cap`, read from its
+descriptor; every other subscript selects slot `i`. -/
+def subscriptOf (t : T) : Subscript :=
+  if (row t).ring then
+    { injective := true, reads := true, slot := fun h c i => if c == 0 then 0 else (h + i) % c }
+  else { injective := true, reads := false, slot := fun _ _ i => i }
+
+/-- The cells chapter 7 reads, from `rows`. -/
+def cells : TypeCells T where
+  copy t := (row t).copy
+  drop t := (row t).drop
+  fields t := (row t).fields
+  variants t := (row t).variants
+  elem t := (row t).elem
+  window t := (row t).window
+  subscript := subscriptOf
+  rangeKind t := (row t).rangeKind
+  pageSize t := (row t).pageSize
+  segmentExtent _ _ _ := none
+  handle t := (row t).handle
+  primitive t := (row t).primitive
+  releaseAction t := (row t).releaseAction
+  word := "u64"
+
+/-! ## Values -/
+
+/-- A `u64`. -/
+def u (n : Nat) : Owned := .int 64 false n
+
+/-- A `Bool`. -/
+def bool (b : Bool) : Owned := Owned.bool b
+
+/-- An exit status reporting a code. -/
+def status (n : Nat) : Owned := .agg false 0 (.full (.int 8 false n) .nil)
+
+/-- A storage value in the model's layout: `len`, `cap`, `head` and the slots. -/
+def storage (len cap head : Nat) (slots : List (Option Owned)) : Owned :=
+  .agg false 0 (.full (u len) (.full (u cap) (.full (u head) (.full (.agg false 0 (Parts.ofList slots)) .nil))))
+
+/-- A struct of parts. -/
+def strct (ps : List Owned) : Owned := .agg false 0 (Parts.ofList (ps.map some))
+
+/-- A heap cell holding a value. -/
+def boxed (v : Owned) : Owned := .agg true 0 (.full v .nil)
+
+/-- The number an integer value holds. -/
+def natOf : Held → Nat
+  | .owned (.int _ _ n) => n.toNat
+  | _ => 0
+
+/-! ## Places of a body -/
+
+/-- The whole binding. -/
+def B (x : String) : RPlace T := ⟨.binding x, []⟩
+
+/-- A place rooted in a binding. -/
+def at_ (x : String) (s : List (StepR T)) : RPlace T := ⟨.binding x, s⟩
+
+/-- A place through a reference variable. -/
+def via (r : String) (s : List (StepR T) := []) : RPlace T := ⟨.binding r, .deref :: s⟩
+
+/-- A consumption. -/
+def mv (p : RPlace T) : Leaf T := .use p .move
+
+/-- A bare use. -/
+def bare (p : RPlace T) : Leaf T := .use p .bare
+
+/-- A literal. -/
+def lit (v : Owned) : Leaf T := .lit v
+
+/-- A node. -/
+def nd (evs : List (Ev T)) (succ : List Nat) (back : Option Nat := none) (counted : Option String := none) :
+    Node T :=
+  { evs, succ, back, counted }
+
+/-! ## The lowering -/
+
+/-- A point: a function and a node. -/
+abbrev Pt := Nat × Nat
+
+/-- A program with the derivation's answers, which the lowering reads. -/
+structure Lowered where
+  prog : Program T
+  facts : List (Nat × Query T) := []
+
+/-- The derivation at node `j` of function `fn`: the facts listed for `fn`. -/
+def Lowered.pr (L : Lowered) (fn : Nat) (_ : Nat) (q : Query T) : Bool := L.facts.contains (fn, q)
+
+/-- Go on from the value of a captured symbol: the binding it is read from,
+or, for a literal, its own number. -/
+def withSym (b : Body T) (act : ActId) (i : Sym) (k : Nat → Row Pt) : Row Pt :=
+  match b.syms.find? (·.1 == i) with
+  | some (_, x) => .read (Place.binding act x) fun h => k (natOf h)
+  | none => k i
+
+/-- Go on from descriptor words of the storage at `q`, read in order. -/
+def withWords (q : Place) : List Nat → (List Nat → Row Pt) → Row Pt
+  | [], k => k []
+  | w :: rest, k => .read (q.below [w]) fun h => withWords q rest fun vs => k (natOf h :: vs)
+
+/-- The slots of offsets of the storage at `q`. -/
+def slotsAt (t : T) (q : Place) (h c : Nat) (offs : List Nat) : List Place :=
+  offs.map fun j => q.below [Layout.slots, (subscriptOf t).slot h c j]
+
+/-- Go on from the head and capacity a subscript reads, or zeros. -/
+def withShape (t : T) (q : Place) (k : Nat → Nat → Row Pt) : Row Pt :=
+  if (subscriptOf t).reads then withWords q [Layout.head, Layout.cap] fun vs => k (vs.getD 0 0) (vs.getD 1 0)
+  else k 0 0
+
+/-- One step of a place resolved at run time, with the reads it takes, in
+the order `resolveAccesses` gives them. -/
+def stepRow (b : Body T) (act : ActId) (sel : Sel) (s : StepR T) (k : Sel → Row Pt) : Row Pt :=
+  match sel, s with
+  | sel, .deref => k sel
+  | .one q, .field i => k (.one (q.below [i]))
+  | .one q, .payload _ i => k (.one (q.below [i]))
+  | .one q, .measure m => k (.one (q.below [m]))
+  | .one q, .index t i =>
+    withSym b act i fun n => withShape t q fun h c => k (.one (q.below [Layout.slots, (subscriptOf t).slot h c n]))
+  | .elems _ es, .index _ i =>
+    withSym b act i fun n =>
+      match es[n]? with
+      | some q => k (.one q)
+      | none => .outside "a subscript past the elements of a range"
+  | .one q, .range t lo hi =>
+    withSym b act lo fun l => withSym b act hi fun h' =>
+      withShape t q fun h c => k (.elems q (slotsAt t q h c (offsets l h')))
+  | .elems base es, .range _ lo hi =>
+    withSym b act lo fun l => withSym b act hi fun h' => k (.elems base ((es.drop l).take (h' - l)))
+  | .one q, .page t p =>
+    withSym b act p fun n => withWords q [Layout.len] fun lens =>
+      let bsz := cells.pageSize t
+      withShape t q fun h c => k (.elems q (slotsAt t q h c (offsets (n * bsz) (min ((n + 1) * bsz) (lens.getD 0 0)))))
+  | _, _ => .outside "a step this lowering does not resolve"
+
+/-- The steps of a place resolved at run time. -/
+def stepsRow (b : Body T) (act : ActId) : Sel → List (StepR T) → (Sel → Row Pt) → Row Pt
+  | sel, [], k => k sel
+  | sel, s :: rest, k => stepRow b act sel s fun sel' => stepsRow b act sel' rest k
+
+/-- A written place resolved at run time [REF-1]: through a reference
+variable, the place or the elements it holds, captured when it was formed. -/
+def resolveRow (b : Body T) (act : ActId) (p : RPlace T) (k : Sel → Row Pt) : Row Pt :=
+  match p.root, p.steps with
+  | .binding r, .deref :: rest =>
+    if b.isRef r then
+      .read (Place.binding act r) fun h =>
+        match h with
+        | .ref q => stepsRow b act (.one q) rest k
+        | .range base es => stepsRow b act (.elems base es) rest k
+        | _ => .outside "a reference variable that holds no reference"
+    else stepsRow b act (.one (Place.binding act r)) p.steps k
+  | .binding x, steps => stepsRow b act (.one (Place.binding act x)) steps k
+  | .constant c, steps => stepsRow b act (.one ⟨.constant c, []⟩) steps k
+  | .state h, steps =>
+    .read (Place.binding act h) fun hv =>
+      match hv with
+      | .owned (.handle o) => stepsRow b act (.one ⟨.state o, []⟩) steps k
+      | _ => .outside "a handle binding that holds no handle"
+  | .refParam _, _ => .outside "a written place is never rooted in a parameter's target"
+
+/-- What a reference to a selection holds. -/
+def heldOf : Sel → Held
+  | .one q => .ref q
+  | .elems base es => .range base es
+
+/-- Go on from one place a resolution selects. -/
+def onePlace (sel : Sel) (k : Place → Row Pt) : Row Pt :=
+  match sel with
+  | .one q => k q
+  | .elems _ _ => .outside "a range used as one place"
+
+/-- An operand: its resolution, then a read of a bare place or a consumption. -/
+def leafRow (b : Body T) (act : ActId) : Leaf T → (Held → Row Pt) → Row Pt
+  | .lit v, k => k (.owned v)
+  | .use p .bare, k => resolveRow b act p fun sel => onePlace sel fun q => .read q k
+  | .use p .move, k => resolveRow b act p fun sel => onePlace sel fun q => .consume q k
+
+/-- Operands in order. -/
+def leavesRow (b : Body T) (act : ActId) : List (Leaf T) → (List Held → Row Pt) → Row Pt
+  | [], k => k []
+  | l :: ls, k => leafRow b act l fun h => leavesRow b act ls fun hs => k (h :: hs)
+
+/-- The owned value a held value is, or unit. -/
+def ownedOf : Held → Owned
+  | .owned v => v
+  | _ => .unit
+
+/-- The value a computed source gives from its operands' values. -/
+def srcValue : Src T → List Held → Held
+  | .leaf _, h :: _ => h
+  | .agg heap tag _, hs => .owned (.agg heap tag (Parts.ofList (hs.map fun h => some (ownedOf h))))
+  | _, _ => .owned .unit
+
+/-- A call's arguments: an owned operand's value, or the reference a place
+forms. -/
+def argsRow (b : Body T) (act : ActId) : List (Arg T) → (List Held → Row Pt) → Row Pt
+  | [], k => k []
+  | .own l :: as, k => leafRow b act l fun h => argsRow b act as fun hs => k (h :: hs)
+  | .ref p :: as, k => resolveRow b act p fun sel => argsRow b act as fun hs => k (heldOf sel :: hs)
+
+/-- Writes of values to bindings, in order. -/
+def writesRow (act : ActId) : List (String × Held) → Row Pt → Row Pt
+  | [], next => next
+  | (x, v) :: rest, next => .write (Place.binding act x) v (writesRow act rest next)
+
+/-- The machine path of a static path of fields and payload fields. -/
+def stepsPath : List (StepR T) → Option Path
+  | [] => some []
+  | .field i :: rest => (stepsPath rest).map (i :: ·)
+  | .payload _ i :: rest => (stepsPath rest).map (i :: ·)
+  | _ => none
+
+/-- The machine place of a release location. -/
+def releasePlace (act : ActId) : Loc T → Option Place
+  | .path ⟨.binding x, s⟩ => (stepsPath s).map fun p => ⟨.binding act x, p⟩
+  | _ => none
+
+/-- The successor `k` of a node; with none, the loop head its backedge
+returns to. -/
+def succAt (node : Node T) (k : Nat) : Nat := node.succ.getD k (node.back.getD 0)
+
+/-- The step of an event that is not its node's last. -/
+def evRow (c : Ctx T) (b : Body T) (act : ActId) (st : AState T) (e : Ev T) (next : Row Pt) :
+    Row Pt :=
+  match e with
+  | .init x s => leavesRow b act s.leaves fun hs => .write (Place.binding act x) (srcValue s hs) next
+  | .assign p s =>
+    leavesRow b act s.leaves fun hs =>
+      let st' := (useLeaves c st s.leaves).1
+      resolveRow b act p fun sel => onePlace sel fun q =>
+        match targetJudgment c st' p with
+        | .displaces =>
+          .read q fun old => .write (Place.binding act (tempName "old" 0)) old (.write q (srcValue s hs) next)
+        | _ => .write q (srcValue s hs) next
+  | .read p => resolveRow b act p fun sel => onePlace sel fun q => .read q fun _ => next
+  | .formRef r p => resolveRow b act p fun sel => .write (Place.binding act r) (heldOf sel) next
+  | .formRange r base lo hi =>
+    match b.placeTy cells base with
+    | some t => resolveRow b act (base.extend [.range t lo hi]) fun sel => .write (Place.binding act r) (heldOf sel) next
+    | none => .outside "a range over a base of no known type"
+  | .destructure l bs cov =>
+    leafRow b act l fun h =>
+      let part := fun (i : Nat) => Held.owned (((ownedOf h).at? [i]).getD .unit)
+      writesRow act ((bs.map fun (x, i) => (x, part i)) ++ cov.map fun i => (tempName "cov" i, part i)) next
+  | .select l _ bs cov =>
+    leafRow b act l fun h =>
+      let part := fun (i : Nat) => Held.owned (((ownedOf h).at? [i]).getD .unit)
+      writesRow act ((bs.map fun (x, i) => (x, part i)) ++ cov.map fun i => (tempName "cov" i, part i)) next
+  | .call _ args _ _ true =>
+    argsRow b act args fun hs =>
+      writesRow act ((List.range hs.length).zip hs |>.map fun (i, h) => (tempName "arg" i, h)) next
+  | .pop base x =>
+    match b.placeTy cells base with
+    | some t =>
+      resolveRow b act base fun sel => onePlace sel fun q =>
+        withWords q [Layout.len, Layout.head, Layout.cap] fun vs =>
+          let n := vs.getD 0 0
+          let slot := q.below [Layout.slots, (subscriptOf t).slot (vs.getD 1 0) (vs.getD 2 0) (n - 1)]
+          .consume slot fun v => .write (Place.binding act x) v (.write (q.below [Layout.len]) (.owned (u (n - 1))) next)
+    | none => .outside "a window operation on a base of no known type"
+  | _ => .outside "an event this lowering does not lower"
+
+/-- The step of the last event of a node, which ends with its control;
+`rel` and `ends` are the node's releases and the bindings that leave scope. -/
+def lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (node : Node T) (st : AState T)
+    (rel : List (Place × (Owned → List ObjId))) (ends : List String) (e : Ev T) : Row Pt :=
+  let next := (fn, succAt node 0)
+  match e with
+  | .scopeExit _ => .finish (.scopeExit (ends.map (Root.binding act)) rel next)
+  | .call f args _ dest false =>
+    argsRow b act args fun hs =>
+      let params := ((L.prog[f]?).map fun cb => cb.params.map (·.1)).getD []
+      .finish (.call (f, 0) (params.zip hs) (dest.map (Place.binding act)) next)
+  | .update p f args _ =>
+    resolveRow b act p fun sel => onePlace sel fun q =>
+      let rest := fun (h : Held) => argsRow b act args fun hs =>
+        let params := ((L.prog[f]?).map fun cb => cb.params.map (·.1)).getD []
+        .finish (.call (f, 0) (params.zip (h :: hs)) (some q) next)
+      if targetConsumed c p then .consume q rest else .read q rest
+  | .ret s _ =>
+    leavesRow b act ((s.map Src.leaves).getD []) fun hs =>
+      .finish (.ret (s.map fun s => srcValue s hs))
+  | .transfer f n =>
+    let params := ((L.prog[f]?).map fun cb => cb.params.map (·.1)).getD []
+    let rec moves : List Nat → Row Pt
+      | [] => .finish (.goto (f, 0))
+      | i :: is =>
+        .consume (Place.binding act (tempName "arg" i)) fun h =>
+          .write (Place.binding act (params.getD i "")) h (moves is)
+    moves (List.range n)
+  | .share x s t =>
+    leavesRow b act s.leaves fun hs =>
+      .finish (.create .shared (releaseWalk cells t) (ownedOf (srcValue s hs)) (Place.binding act x) next)
+  | .branch p =>
+    resolveRow b act p fun sel => onePlace sel fun q =>
+      .read q fun h => .finish (.goto (fn, succAt node (if (ownedOf h).isTrue then 0 else 1)))
+  | .test p v =>
+    resolveRow b act p fun sel => onePlace sel fun q =>
+      .read q fun h =>
+        let tag := match ownedOf h with
+          | .agg _ t _ => t
+          | _ => v + 1
+        .finish (.goto (fn, succAt node (if tag == v then 0 else 1)))
+  | e => evRow c b act st e (.finish (.goto next))
+
+/-- The events of a node in order, the last ending with its control. -/
+def evsRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (node : Node T)
+    (rel : List (Place × (Owned → List ObjId))) (ends : List String) : AState T → List (Ev T) → Row Pt
+  | _, [] => .finish (.goto (fn, succAt node 0))
+  | st, [e] => lastRow L c b fn act node st rel ends e
+  | st, e :: es => evRow c b act st e (evsRow L c b fn act node rel ends (evStep c st e).1 es)
+
+/-- The row of node `j` of function `fn` for an activation. -/
+def nodeRow (L : Lowered) (fn j : Nat) (act : ActId) : Row Pt :=
+  match L.prog[fn]? with
+  | none => .outside "no function"
+  | some b =>
+    match ((analyzeBody cells (L.pr fn) b).pass.ins[j]?).bind id, b.nodes[j]? with
+    | some st0, some node =>
+      let c := ctxAt cells (L.pr fn) b j
+      let (rels, ends) := nodeReleases c st0 node.evs
+      let rel := rels.filterMap fun (l, t) => (releasePlace act l).map fun q => (q, releaseWalk cells t)
+      evsRow L c b fn act node rel ends st0 node.evs
+    | _, _ => .outside "no node"
+
+instance : Code Lowered Pt where
+  entry _ := (0, 0)
+  rowAt L pt act := nodeRow L pt.1 pt.2 act
+
+/-! ## Runs and their checks -/
+
+/-- The values the run gave the captured symbols, by activation. -/
+abbrev Vals := List ((ActId × Sym) × Nat)
+
+/-- The valuation of a frame's symbols: a symbol a step read, its value; a
+literal, its own number. -/
+def valOf (vals : Vals) (act : ActId) (s : Sym) : Nat :=
+  ((vals.find? (·.1 == (act, s))).map (·.2)).getD s
+
+/-- The symbols the written places of a node's events capture. -/
+def nodeSyms (node : Node T) : List Sym :=
+  (node.evs.flatMap Ev.places).flatMap fun p =>
+    p.steps.flatMap fun
+      | .index _ i | .segment _ i | .page _ i => [i]
+      | .range _ lo hi => [lo, hi]
+      | _ => []
+
+/-- The values of the symbols the step of a frame at node `j` reads now. -/
+def readSyms (L : Lowered) (m : Machine Pt) (vals : Vals) (act : ActId) (fn j : Nat) : Vals :=
+  match L.prog[fn]?, (L.prog[fn]?).bind (·.nodes[j]?) with
+  | some b, some node =>
+    (nodeSyms node).foldl (fun vs s =>
+      match b.syms.find? (·.1 == s) with
+      | some (_, x) =>
+        match m.store.get? (Place.binding act x) with
+        | some h => ((act, s), natOf h) :: vs.filter (·.1 != (act, s))
+        | none => vs
+      | none => vs) vals
+  | _, _ => vals
+
+/-- What a check found: the statement or relation, and where. -/
+abbrev Finding := String × String
+
+/-- The owners `ReleasedExactlyOnce` says a step does not lose: each root a
+scope exit ends that holds a value owning an allocation or a handle is one it
+releases, and no binding of a returning activation holds such a value. -/
+def lostOwners (act : ActId) (here : String) : RowResult Pt → List Finding
+  | .ok store _ (.scopeExit ends rel _) =>
+    ends.filterMap fun r =>
+      match store.root? r with
+      | some (.owned v) =>
+        if v.releaseWork && !(rel.map (·.1)).contains (⟨r, []⟩ : Place) then
+          some ("ReleasedExactlyOnce", s!"{here}: a scope exit ends an owner it does not release")
+        else none
+      | _ => none
+  | .ok store _ (.ret _) =>
+    (store.activationRoots act).filterMap fun r =>
+      match store.root? r with
+      | some (.owned v) =>
+        if v.releaseWork then some ("ReleasedExactlyOnce", s!"{here}: a return leaves an owner in its activation")
+        else none
+      | _ => none
+  | _ => []
+
+/-- The checks at a frame about to take a step: that it realizes its node,
+and the conclusions of `ConsumedNotReused`, `ValidReferenceExists`,
+`StaticValidityIsRefValid`, `NoHoleObserved` and the owners
+`ReleasedExactlyOnce` says no step loses there. -/
+def frameChecks (L : Lowered) (vals : Vals) (m : Machine Pt) (st : Strand Pt) (f : Frame Pt) : List Finding :=
+  let (fn, j) := f.point
+  match L.prog[fn]? with
+  | none => [("realizes", s!"no function {fn}")]
+  | some b =>
+    let an := analyzeBody cells (L.pr fn) b
+    let res := execRow st.reach (nodeRow L fn j f.act) m.store []
+    let realized := stepRealizes cells (valOf vals f.act) L.prog (fun p => some p) L.pr fn j m.store f.act res
+    let here := s!"function {fn} node {j}"
+    let r1 : List Finding := (if realized then [] else [("realizes", here)]) ++ lostOwners f.act here res
+    match (an.pass.ins[j]?).bind id with
+    | none => r1
+    | some a =>
+      let live := a.live.filterMap fun x =>
+        if m.store.holds (Place.binding f.act x) then none else some ("ConsumedNotReused", s!"{here}: {x}")
+      let refs := a.holders.flatMap fun h =>
+        if staticValid an j h.name then
+          (if refValid m.trace (.binding f.act h.name) then [] else
+            [("StaticValidityIsRefValid", s!"{here}: {h.name}")]) ++
+          (if (heldTargets m.store (.binding f.act h.name)).all m.store.placeExists then [] else
+            [("ValidReferenceExists", s!"{here}: {h.name}")])
+        else []
+      let holes := L.facts.flatMap fun (g, q) =>
+        match q with
+        | .ltLen i base =>
+          if g != fn then [] else
+          match b.placeTy cells base with
+          | some t =>
+            if (selPlaces cells (valOf vals f.act) m.store f.act (base.extend [.index t i])).all m.store.holds then []
+            else [("NoHoleObserved", here)]
+          | none => []
+        | _ => []
+      r1 ++ live ++ refs ++ holes
+
+/-- The checks of every frame of a machine about to take a row step. -/
+def machineChecks (L : Lowered) (vals : Vals) (m : Machine Pt) : List Finding :=
+  m.strands.flatMap fun st =>
+    match st.mode, st.pending, st.frames with
+    | .run, [], f :: _ => if st.completed then [] else frameChecks L vals m st f
+    | _, _, _ => []
+
+/-- The symbols every frame about to take a row step reads now. -/
+def stepVals (L : Lowered) (m : Machine Pt) (vals : Vals) : Vals :=
+  m.strands.foldl (fun vs st =>
+    match st.mode, st.pending, st.frames with
+    | .run, [], f :: _ => readSyms L m vs f.act f.point.1 f.point.2
+    | _, _, _ => vs) vals
+
+/-- A run of lowered code with the checks at each machine it passes. -/
+structure Report where
+  machine : Machine Pt
+  findings : List Finding
+
+/-- Whether a frame of the machine is about to take a row step at a point
+`stop` names. -/
+def stepsAt (m : Machine Pt) (stop : Pt → Bool) : Bool :=
+  m.strands.any fun st =>
+    match st.mode, st.pending, st.frames with
+    | .run, [], f :: _ => !st.completed && stop f.point
+    | _, _, _ => false
+
+/-- Run for at most `fuel` steps, checking each machine, and end once the
+checks of a step at a point `stop` names are made. -/
+def checkFrom (L : Lowered) (stop : Pt → Bool) : Nat → Machine Pt → Vals → List Finding → Report
+  | 0, m, _, acc => ⟨m, acc⟩
+  | n + 1, m, vals, acc =>
+    if m.ended.isSome then ⟨m, acc⟩ else
+    let vals := stepVals L m vals
+    let acc := acc ++ machineChecks L vals m
+    if stepsAt m stop then ⟨m, acc⟩ else
+    match pick L {} m with
+    | some m' => checkFrom L stop n m' vals acc
+    | none => ⟨m, acc⟩
+
+/-- Run lowered code from its start with its checks. -/
+def checkRun (L : Lowered) (fuel : Nat := 400) : Report :=
+  checkFrom L (fun _ => false) fuel (Machine.start L) [] []
+
+/-- Run lowered code from its start with its checks, up to and including the
+checks of the first step at a point `stop` names. -/
+def checkRunUntil (L : Lowered) (stop : Pt → Bool) (fuel : Nat := 400) : Report :=
+  checkFrom L stop fuel (Machine.start L) [] []
+
+/-- The code a run ended with, if it ended. -/
+def Report.exit (r : Report) : Option Nat :=
+  match r.machine.ended with
+  | some (.owned (.agg _ _ (.full (.int _ _ n) .nil))) => some n.toNat
+  | _ => none
+
+/-- Whether some strand is stuck at the run's end. -/
+def Report.stuck (L : Lowered) (r : Report) : Bool :=
+  (stopsOf L {} r.machine).any fun (_, x) =>
+    match x with
+    | .stuck _ => true
+    | _ => false
+
+/-- The findings of one kind. -/
+def Report.of (r : Report) (kind : String) : List String :=
+  (r.findings.filter (·.1 == kind)).map (·.2)
+
+/-- `ReleasedExactlyOnce`'s conclusions over the run's trace: no handle ended
+twice; when the execution ended with a status holding no handle, every handle
+ended; and every free comes just after a consumption by the same strand, the
+release whose value owned what it frees. -/
+def Report.releasedOnce (r : Report) : Bool :=
+  let t := r.machine.trace
+  let objs := r.machine.objects.map (·.1)
+  let freesReleased := (List.range t.size).all fun i =>
+    match t[i]? with
+    | some e =>
+      match e.kind with
+      | .free _ =>
+        match t[i - 1]? with
+        | some d =>
+          decide (0 < i) && d.strand == e.strand &&
+            (match d.kind with
+             | .access a => a.kind == .consume
+             | _ => false)
+        | none => false
+      | _ => true
+    | none => true
+  objs.all (fun o => decide (handlesEnded t o ≤ handlesGiven t o)) &&
+    (r.machine.ended.isNone || objs.all fun o => handlesEnded t o == handlesGiven t o) && freesReleased
+
+/-- The objects whose handles the trace ends, in order. -/
+def Report.handleEnds (r : Report) : List ObjId :=
+  r.machine.trace.toList.filterMap fun e =>
+    match e.kind with
+    | .handleEnd o => some o
+    | _ => none
+
+/-- Whether the reference a root of an activation holds is valid by the
+trace at the run's end. -/
+def Report.refValidAt (r : Report) (act : ActId) (x : String) : Bool :=
+  refValid r.machine.trace (.binding act x)
+
+end OwnFixture
