@@ -44,11 +44,39 @@ theorem mem_one (t : IntTy) : t.mem 1 = true := by
 theorem lo_of_unsigned {t : IntTy} (h : t.signed = false) : t.lo = 0 := by
   simp [IntTy.lo, h]
 
-/-- An integer's range is its type's. -/
+/-- The natural 2^n, as an integer, is the integer 2^n. -/
+theorem natCast_two_pow : ∀ n : Nat, ((2 ^ n : Nat) : Int) = (2 : Int) ^ n
+  | 0 => by first | rfl | decide
+  | n + 1 => by
+    have ih := natCast_two_pow n
+    first
+      | exact Int.natCast_pow 2 (n + 1)
+      | (rw [Nat.pow_succ, Int.pow_succ, ← ih]; omega)
+      | (push_cast; try rfl; done)
+
+/-- An integer's range is its type's: `inRange` bounds it above strictly by
+2^(K - 1) or 2^K, where the type's M is that power less one. -/
 theorem inRange_iff (t : IntTy) (z : Int) : inRange t.bits t.signed z = true ↔ t.mem z = true := by
   rw [IntTy.mem_iff]
-  cases t <;> simp [inRange, IntTy.lo, IntTy.hi, IntTy.bits, IntTy.signed] <;>
-    first | omega | (constructor <;> intro h <;> omega)
+  have e1 := natCast_two_pow (t.bits - 1)
+  have e2 := natCast_two_pow t.bits
+  unfold inRange IntTy.lo IntTy.hi
+  cases t.signed
+  · show decide (0 ≤ z ∧ z < (2 : Int) ^ t.bits) = true ↔ 0 ≤ z ∧ z ≤ ((2 ^ t.bits : Nat) : Int) - 1
+    constructor
+    · intro h
+      have h' := of_decide_eq_true h
+      exact ⟨by omega, by omega⟩
+    · intro h
+      exact decide_eq_true ⟨by omega, by omega⟩
+  · show decide (-((2 : Int) ^ (t.bits - 1)) ≤ z ∧ z < (2 : Int) ^ (t.bits - 1)) = true ↔
+      -((2 ^ (t.bits - 1) : Nat) : Int) ≤ z ∧ z ≤ ((2 ^ (t.bits - 1) : Nat) : Int) - 1
+    constructor
+    · intro h
+      have h' := of_decide_eq_true h
+      exact ⟨by omega, by omega⟩
+    · intro h
+      exact decide_eq_true ⟨by omega, by omega⟩
 
 /-- An integer type's row releases no handle. -/
 theorem int_release_ne (inv : Inventory) (t : IntTy) : (rowOf inv t.ty).release ≠ .handle := by
@@ -367,7 +395,7 @@ theorem bitwiseK_div_two (op : Bool → Bool → Bool) (k x y : Nat) :
   rw [bitwiseK_succ]
   split <;> omega
 
-theorem ite_bit_beq (c : Bool) : ((if c then 1 else 0 : Nat) % 2 == 1) = c := by
+theorem ite_bit_beq (c : Bool) : ((if c then 1 else 0 : Nat) == 1) = c := by
   cases c <;> decide
 
 theorem ite_mod_two (x : Nat) : (if x % 2 == 1 then 1 else 0 : Nat) = x % 2 := by
