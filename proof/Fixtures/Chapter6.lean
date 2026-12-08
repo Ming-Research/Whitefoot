@@ -1534,6 +1534,79 @@ def floatConst (suffix : String) : Program :=
   | .reject r => r.rule == "CONST-2" && r.site == cat 10 30
   | _ => false
 
+/-! ## CONST-2: another module's const
+
+An IDENT resolves when its lookup finds a const, whatever that const's value,
+and another module's const has the type and value CONST-2 gives it in its
+module's interface record, which no implementation record of that module
+changes [MOD-8]. -/
+
+def dataConsts : FileId := (["data"], "consts.wf")
+
+/-- `const name: ty = cvalue;` in record `f`, public when `pub`. -/
+def constIn (f : FileId) (pub : Bool) (name : String) (ty : TyW) (cv : List CVTok) (a : Nat) : ItemView :=
+  .decl { kind := .constDecl, name, isPublic := pub, constTy := ty, cvalue := cv, site := ⟨f, a, a + 20⟩ }
+
+/-- A module `data` whose interface declares `iface` and whose implementation
+record `consts.wf`, written when `impl` is not empty, declares `impl`, and a
+root module whose `main.wf` writes `alias x = data::x;` and
+`const t: tTy = x;` beside `main`. -/
+def otherConst (iface impl : List ItemView) (x : String) (tTy : TyW) : Program :=
+  let implFiles := if impl.isEmpty then [] else [dataConsts]
+  moduleProgram [[], ["data"]] ([rootMain, rootIface, graphFile, dataIface] ++ implFiles)
+    (dataGraph [pkgP ["data"], stdP ["process"]])
+    ([(dataIface, { items := iface })] ++ implFiles.map (fun f => (f, { items := impl })) ++
+     [(rootMain, { items := caseAliases ⟨rootMain, 0, 1⟩ ⟨rootMain, 1, 2⟩ ++
+        [pathAlias x false ["data", x] rootMain 2 3,
+         .decl { kind := .constDecl, name := "t", constTy := tTy, cvalue := [.ident x], site := ⟨rootMain, 10, 30⟩ },
+         .decl (mainView [exitWith "0" ⟨rootMain, 60, 90⟩] ⟨rootMain, 50, 59⟩)] }),
+      (rootIface, rootInterface rootIface)])
+
+/-- `public const pi: f64 = 3.0_f64;` in `data`'s interface. -/
+def piConst : ItemView := constIn dataIface true "pi" (tyP "f64") [.float "3.0" "f64"] 0
+
+-- Another module's float const read through an alias defines a value of its
+-- type, and so does one defined by an IDENT naming a const of its interface.
+#guard runProbe (otherConst [piConst] [] "pi" (tyP "f64")) == .accept
+#guard runProbe (otherConst [constIn dataIface true "pi" (tyP "f64") [.ident "q"] 0,
+    constIn dataIface true "q" (tyP "f64") [.float "3.0" "f64"] 30] [] "pi" (tyP "f64")) == .accept
+-- A `u8` const naming another module's `f64` const defines no value: CONST-2
+-- refuses it in the semantic stage at the const, its lookup having resolved.
+#guard match runProbe (otherConst [piConst] [] "pi" (tyP "u8")) with
+  | .reject r => r.rule == "CONST-2" && r.site == ⟨rootMain, 10, 30⟩ && r.payload.head? == some "cvalue"
+  | _ => false
+-- An IDENT naming another module's const that has no value there resolves:
+-- the program is refused for no value, in the semantic stage, never as an
+-- unresolved IDENT, which the resolution stage would report first.
+#guard match runProbe (otherConst [constIn dataIface true "c" (tyP "u8") [.num 1 "u16"] 0] [] "c" (tyP "u8")) with
+  | .reject r => r.rule == "CONST-2" && r.payload.head? == some "cvalue"
+  | _ => false
+
+/-- `data`'s interface writes `public const pi: f64 = q;` and declares no `q`;
+its implementation record declares `const q: f64 = 3.0_f64;` when `withQ`. -/
+def interfaceOnly (withQ : Bool) : Program :=
+  otherConst [constIn dataIface true "pi" (tyP "f64") [.ident "q"] 0]
+    (if withQ then [constIn dataConsts false "q" (tyP "f64") [.float "3.0" "f64"] 0] else []) "pi" (tyP "f64")
+
+/-- A module's verdict with chapter 6's judgments and the fixture choice. -/
+def verdict6Of (p : Program) (m : ModId) : Option Rejection :=
+  moduleVerdict fixtureParams (selectFor p) (Kernel.chapter6Judgments fixtureParams l3Fixture)
+    (p.typed fixtureParams l3Fixture) m
+
+-- The root module's verdict reads no implementation record of `data`: with
+-- `q` or without it, `pi` has no value in `data`'s interface, and `t` is
+-- refused for no value.
+#guard verdict6Of (interfaceOnly true) rootMod == verdict6Of (interfaceOnly false) rootMod
+#guard match verdict6Of (interfaceOnly false) rootMod with
+  | some r => r.rule == "CONST-2" && r.payload.head? == some "cvalue"
+  | none => false
+-- The interface record sees none of its module's implementation records
+-- [MOD-3]: `pi`'s IDENT `q` resolves to nothing there, which CONST-2 refuses
+-- in the resolution stage, though `q` is a const of the module's inventory.
+#guard match verdict6Of (interfaceOnly true) dataMod with
+  | some r => r.rule == "CONST-2" && r.payload.head? == some "IDENT"
+  | none => false
+
 /-! ## MOD-4: an alias beside a local name
 
 An alias collides with a local declaration that would shadow it [MOD-4], and

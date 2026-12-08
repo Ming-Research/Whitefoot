@@ -55,20 +55,22 @@ def window (w h : Int) : CValue := .construct (prog "Window") none ["width", "he
 -- const takes its construction, so `const b: Window = a;` defines no value.
 #guard match judgeConst2 (Inventory.of windowDecls)
     { items := [{ name := "a", ty := prog "Window", value := window 3 2 },
-      { name := "b", ty := prog "Window", value := .ident "a" }] } with
+      { name := "b", ty := prog "Window", value := .ident "a" }], resolved := [("b", "a")] } with
   | .reject "CONST-2" .semantic "cvalue" (.constCondition (.noValue (.ident "a") _)) _ => true
   | _ => false
 -- An IDENT at an integer type names a const of exactly that type.
 #guard (judgeConst2 (Inventory.of [])
-    { items := [{ name := "a", ty := u8, value := .num 4 u8 }, { name := "b", ty := u8, value := .ident "a" }] }).accepts
+    { items := [{ name := "a", ty := u8, value := .num 4 u8 }, { name := "b", ty := u8, value := .ident "a" }],
+      resolved := [("b", "a")] }).accepts
 #guard match judgeConst2 (Inventory.of [])
-    { items := [{ name := "a", ty := u32, value := .num 4 u32 }, { name := "b", ty := u8, value := .ident "a" }] } with
+    { items := [{ name := "a", ty := u32, value := .num 4 u32 }, { name := "b", ty := u8, value := .ident "a" }],
+      resolved := [("b", "a")] } with
   | .reject "CONST-2" .semantic "cvalue" _ _ => true
   | _ => false
 -- A const of another module that the lookup sees has its value, so a const
 -- naming it is defined.
 #guard (judgeConst2 (Inventory.of [])
-    { items := [{ name := "x", ty := u8, value := .ident "limit" }],
+    { items := [{ name := "x", ty := u8, value := .ident "limit" }], resolved := [("x", "limit")],
       visible := [("limit", u8, .int 8 false 4)] }).accepts
 -- An IDENT no lookup resolves is refused in the resolution stage, its payload
 -- naming the origins of the consts of its spelling not visible there, or,
@@ -111,7 +113,8 @@ def window (w h : Int) : CValue := .construct (prog "Window") none ["width", "he
   | _ => false
 -- The first const in item order on a dependency cycle.
 #guard match judgeConst2 (Inventory.of [])
-    { items := [{ name := "a", ty := u8, value := .ident "b" }, { name := "b", ty := u8, value := .ident "a" }] } with
+    { items := [{ name := "a", ty := u8, value := .ident "b" }, { name := "b", ty := u8, value := .ident "a" }],
+      resolved := [("a", "b"), ("b", "a")] } with
   | .reject "CONST-2" .semantic "const item" (.constCondition (.cycle "a")) _ => true
   | _ => false
 
@@ -193,7 +196,8 @@ def nestValueDecls : List (String × Decl) :=
 -- `const n: u8 = f;` names an `f64` const, which a `u8` const's IDENT may not,
 -- whatever its value.
 #guard match judgeConst2 (Inventory.of [])
-    { items := [{ name := "f", ty := f64, value := .floatLit "1.5" 64 }, { name := "n", ty := u8, value := .ident "f" }] } with
+    { items := [{ name := "f", ty := f64, value := .floatLit "1.5" 64 }, { name := "n", ty := u8, value := .ident "f" }],
+      resolved := [("n", "f")] } with
   | .reject "CONST-2" .semantic "cvalue" (.constCondition (.noValue (.ident "f") _)) _ => true
   | _ => false
 -- An IDENT naming a float const of its own type takes its value.

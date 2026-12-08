@@ -229,16 +229,18 @@ def pairValue (a b : Int) : Owned := .agg false 0 (Parts.ofList [some (Owned.int
 -- A const naming a cycle that it is not on is not the first on the cycle.
 #guard match judgeConst2 (Inventory.of [])
     { items := [{ name := "x", ty := u8, value := .ident "a" }, { name := "a", ty := u8, value := .ident "b" },
-      { name := "b", ty := u8, value := .ident "a" }] } with
+      { name := "b", ty := u8, value := .ident "a" }], resolved := [("x", "a"), ("a", "b"), ("b", "a")] } with
   | .reject "CONST-2" .semantic "const item" (.constCondition (.cycle "a")) _ => true
   | _ => false
-#guard match judgeConst2 (Inventory.of []) { items := [{ name := "a", ty := u8, value := .ident "a" }] } with
+#guard match judgeConst2 (Inventory.of []) { items := [{ name := "a", ty := u8, value := .ident "a" }],
+    resolved := [("a", "a")] } with
   | .reject "CONST-2" .semantic "const item" (.constCondition (.cycle "a")) _ => true
   | _ => false
 -- Consts are visible throughout their module [MOD-3]: a const may name a
 -- later one, and takes its value.
 #guard (judgeConst2 (Inventory.of [])
-    { items := [{ name := "b", ty := u8, value := .ident "a" }, { name := "a", ty := u8, value := .num 4 u8 }] }).accepts
+    { items := [{ name := "b", ty := u8, value := .ident "a" }, { name := "a", ty := u8, value := .num 4 u8 }],
+      resolved := [("b", "a")] }).accepts
 #guard match (evalConsts (Inventory.of [])  []
     [{ name := "b", ty := u8, value := .ident "a" }, { name := "a", ty := u8, value := .num 4 u8 }]).find? (·.1 == "b") with
   | some (_, _, v) => eqValue v (.int 8 false 4)

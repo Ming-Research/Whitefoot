@@ -175,10 +175,9 @@ def type9Questions (sc : NameScope) (cx : TCtx) : List (PlaceQuestion × Site) :
   sc.d.fields.flatMap (fun f => ask (elabTy! sc none f.ty) (if f.payload then .payloadField else .field) f.site) ++
     (fnPlaces cx).flatMap fun (t, s) => ask t s sc.d.site
 
-/-- The const program of a module for CONST-2: its const items, each written
-value read as a `cvalue`, and what TYPE-6's lookup finds of the IDENTs they
-name: another module's const it sees, or the classes of what it sees of
-that spelling. -/
+/-- A written `cvalue` read as CONST-2's value form, with the tokens after
+it: a literal with its suffix's type, a float literal at its suffix's width,
+an IDENT, a list or a construction of the values that follow. -/
 def cvalueOf (sc : NameScope) : List Modules.CVTok → Nat → Option (CValue × List Modules.CVTok)
   | [], _ => none
   | _, 0 => none
@@ -200,41 +199,69 @@ def cvalueOf (sc : NameScope) : List Modules.CVTok → Nat → Option (CValue ×
         fun (vs, r) => (CValue.construct t variant fields vs, r)
 
 -- spec CONST-2 4a03f5b2de71108a
-/-- A module's const program for CONST-2, with the const items that typing
-found written (`TState.constWrites`): an assignment's target or an argument
-at a reference parameter whose row writes it, rooted at a const item, each
-with its site. -/
-def constProgramOf (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId) (written : List (String × Site)) :
-    ConstProgram :=
-  let decls := (Modules.inventory p m).filter (·.2.kind == .constDecl)
-  let items := decls.filterMap fun (f, d) =>
+/-- The const program of the const declarations `decls` of module `m`, each
+with the record that declares it, for CONST-2: each written value read as a
+`cvalue`, and what TYPE-6's lookup, in the declaring record's scope, finds of
+each IDENT they name. An IDENT whose lookup finds a const resolves, whatever
+that const's value. Another module's const it finds takes the type and value
+`other` gives it, its module's interface's (`interfaceConstEnv`), and none
+where it has none there. -/
+def constProgramWith (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId)
+    (decls : List (FileId × DeclView)) (other : ModId → ConstEnv) : ConstProgram :=
+  let consts := decls.filter (·.2.kind == .constDecl)
+  let items := consts.filterMap fun (f, d) =>
     let sc := NameScope.of pr l3 p m f d
     (cvalueOf sc d.cvalue (d.cvalue.length + 1)).map fun (v, _) =>
       ({ name := d.name, ty := elabTy! sc none d.constTy, value := v } : ConstItem)
-  let idents := decls.flatMap fun (f, d) => (d.cvalue.filterMap fun | .ident x => some x | _ => none).map (f, d, ·)
-  let found := idents.map fun (f, d, x) =>
+  let found := consts.flatMap fun (f, d) =>
     let sc := NameScope.of pr l3 p m f d
-    (x, lookup sc { path := ⟨.here, [x]⟩, domain := .lexical, admits := [.namedConst], role := "value",
-                    rule := "CONST-2", point := none, site := d.site })
-  let visible : ConstEnv := found.filterMap fun (x, r) =>
+    (d.cvalue.filterMap fun | .ident x => some x | _ => none).map fun x =>
+      (d.name, x, lookup sc { path := ⟨.here, [x]⟩, domain := .lexical, admits := [.namedConst], role := "value",
+                              rule := "CONST-2", point := none, site := d.site })
+  let resolved := found.filterMap fun (c, x, r) =>
+    match r with
+    | .ok _ => some (c, x)
+    | .error _ => none
+  let visible : ConstEnv := found.filterMap fun (_, x, r) =>
     match r with
     | .ok (.target (.decl (.decl n _) cd) _) =>
       if n == m then none
-      else
-        let sc := NameScope.of pr l3 p n (n.interfaceFile) cd
-        match cvalueOf sc cd.cvalue (cd.cvalue.length + 1) with
-        | some (.num v _, _) =>
-          let t := elabTy! sc none cd.constTy
-          match t with
-          | .int b sg => some (x, t, Owned.int b sg v)
-          | _ => none
-        | _ => none
+      else ((other n).find? (·.1 == cd.name)).map fun (_, t, v) => (x, t, v)
     | _ => none
-  let declared := found.flatMap fun (x, r) =>
+  let declared := found.flatMap fun (_, x, r) =>
     match r with
     | .error (.absent cs) => cs.map fun c => (x, c.text)
     | _ => []
-  { items, visible, declared, writes := written.map (·.1) }
+  { items, resolved, visible, declared }
+
+/-- The declarations of a module's interface record, each with that record:
+what another module's lookups read of it [MOD-8]. -/
+def interfaceDecls (p : Program) (n : ModId) : List (FileId × DeclView) :=
+  (Modules.inventory p n).filter fun (f, _) => Modules.isInterface f || p.isBundleModule n
+
+/-- The values of module `n`'s interface consts, each with its type: CONST-2's
+evaluation of the consts its interface record declares, their IDENTs looked
+up in that record, which sees no implementation record [MOD-3], and the
+consts of the modules it names taken from their interfaces in turn. A lookup
+into another module follows a row of the graph, whose dependencies are
+earlier rows [MOD-1], so the chain is shorter than the program's records,
+`depth`'s bound. -/
+def interfaceConstEnv (pr : Modules.Params) (l3 : L3Params) (p : Program) (inv : Inventory) :
+    Nat → ModId → ConstEnv
+  | 0, _ => []
+  | depth + 1, n =>
+    let cp := constProgramWith pr l3 p n (interfaceDecls p n) (interfaceConstEnv pr l3 p inv depth)
+    evalConsts inv cp.visible cp.items
+
+/-- A module's const program for CONST-2: the consts of its inventory, other
+modules' consts taken from their interfaces alone, and the const items that
+typing found written (`TState.constWrites`): an assignment's target or an
+argument at a reference parameter whose row writes it, rooted at a const
+item, each with its site. -/
+def constProgramOf (pr : Modules.Params) (l3 : L3Params) (p : Program) (inv : Inventory) (m : ModId)
+    (written : List (String × Site)) : ConstProgram :=
+  { constProgramWith pr l3 p m (Modules.inventory p m) (interfaceConstEnv pr l3 p inv (p.records.length + 1)) with
+    writes := written.map (·.1) }
 
 /-! ## The judgments of a module -/
 
@@ -290,7 +317,7 @@ def moduleStaged (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId)
       rawArgsOf sc d ++ consts ++ t9
   let cycles := (layoutCycleFaults inv m (ds.map (·.2))).map fun r => (Modules.Stage.semantic, r)
   let written := typedAll.flatMap fun (_, _, st, _) => st.constWrites
-  let cp := constProgramOf pr l3 p m written
+  let cp := constProgramOf pr l3 p inv m written
   let constSite (name : String) : Site :=
     ((ds.find? fun (_, d) => d.kind == .constDecl && d.name == name).map (·.2.site)).getD default
   let const2 : List Staged := match judgeConst2 inv cp with

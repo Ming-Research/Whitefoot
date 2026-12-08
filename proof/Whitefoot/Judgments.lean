@@ -381,14 +381,17 @@ def judgeMsr1Borrow (inv : Inventory) (t : Ty) (name : String) : Verdict :=
 /-! ## CONST-2 -/
 
 /-- What CONST-2 judges of a module: its const items in item order, what its
-lookups find beyond them, and the const items a target or an argument writes.
-What a lookup finds is TYPE-6's (`constProgramOf` in `Chapter6.lean`): the
-consts of other modules visible to the module's lookups, each with its type
-and value; the consts not visible there, each with its spelling and origin;
+lookups find, and the const items a target or an argument writes. What a
+lookup finds is TYPE-6's (`constProgramWith` in `Chapter6.lean`): each const
+item with each IDENT of its `cvalue` whose lookup found a visible const,
+whatever that const's value; the consts of other modules those lookups find,
+each with the type and value it has in its own module's interface, where it
+has one; the consts not visible there, each with its spelling and origin;
 and the visible declarations of other classes, each with its spelling and
 class. -/
 structure ConstProgram where
   items : List ConstItem
+  resolved : List (String × String) := []
   visible : ConstEnv := []
   hidden : List (String × String) := []
   declared : List (String × String) := []
@@ -396,14 +399,13 @@ structure ConstProgram where
 
 -- spec CONST-2 4a03f5b2de71108a
 /-- The first IDENT `cvalue`, in item order, whose lookup finds no visible
-const of its spelling, the module's consts being visible throughout it
-[MOD-3], with its lookup payload: its spelling, its role, which a `cvalue`
-gives as a value, the const class, and the origins of the consts of that
-spelling not visible there or, where there is none, the classes of the
-visible declarations of that spelling. -/
+const of its spelling, with its lookup payload: its spelling, its role, which
+a `cvalue` gives as a value, the const class, and the origins of the consts
+of that spelling not visible there or, where there is none, the classes of
+the visible declarations of that spelling. Whether an IDENT resolves is its
+lookup's alone, never whether the const it finds has a value. -/
 def unresolvedIdent (p : ConstProgram) : Option Payload :=
-  let seen := p.items.map (·.name) ++ p.visible.map (·.1)
-  ((p.items.flatMap (·.value.idents)).find? (!seen.contains ·)).map fun x =>
+  (p.items.findSome? fun c => c.value.idents.find? fun x => !p.resolved.contains (c.name, x)).map fun x =>
     let origins := (p.hidden.filter (·.1 == x)).map (·.2)
     .lookup x "value" "const"
       (if origins.isEmpty then .classes ((p.declared.filter (·.1 == x)).map (·.2)) else .origins origins)

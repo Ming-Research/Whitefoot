@@ -106,6 +106,7 @@ ConstArgSymbolicIdentity L3 open
 BinderTypeFunctional L3 open
 AssignStoresOnce L3 open
 TypingFillsView L3 open
+Chapter6ReadsOnlyInterfaces L3 open
 OverlapSound L4 open
 SameOrDisjointSound L4 open
 CoverSound L4 open

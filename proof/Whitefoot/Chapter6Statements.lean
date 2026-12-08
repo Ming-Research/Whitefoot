@@ -152,4 +152,14 @@ def TypingFillsView : Prop :=
   ∀ (pr : Modules.Params) (l3 : L3Params) (inv : Inventory) (p : Program) (m : ModId) (f : FileId) (d : DeclView),
     ∀ c ∈ (typedDecl pr l3 inv p m f d).1.calls, c ∈ d.calls ∨ ∃ i cw, (i, cw) ∈ d.writtenCalls ∧ cw.site = c.site
 
+/-! ## What a module's verdict reads -/
+
+/-- MOD-8 for chapter 6: each of its judgments reads of a module only its own
+records, the graph, the prelude and the interfaces reachable along its rows,
+another module's const included, whose value is its interface's. This is the
+premise part L13's `ModuleVerdictReadsOnlyInterfaces` takes of the other
+chapters' judgments. -/
+def Chapter6ReadsOnlyInterfaces : Prop :=
+  ∀ (pr : Modules.Params) (l3 : L3Params), ∀ j ∈ chapter6Judgments pr l3, Modules.ReadsOnly Modules.closureScope j
+
 end Kernel
