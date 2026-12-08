@@ -700,3 +700,11 @@ fn the_redundant_row_entry_repairs_are_pinned() {
         assert!(text(&written).contains(row), "{id}: {}", text(&written));
     }
 }
+
+/// Temporary: the pin's check of the active checker's rejection fails on a
+/// source the active checker accepts and the new checker finds redundant.
+#[test]
+#[should_panic(expected = "the active checker rejects the pinned source under the new checker's rule")]
+fn temporary_a_pin_of_a_source_the_active_checker_accepts_fails() {
+    pin("ref2.wf", &case("ref2-pos-content-write-keeps-validity"), "");
+}
