@@ -524,11 +524,14 @@ def misfitThroughParam : Lowered :=
 /-! ## A return with no value where its node returns one
 
 `ConsumedNotReused`. The callee's node returns a `Token`; its row returns no
-value. The caller's destination `t` is then live on entry to the node after
+value. On a machine whose return of no value leaves the caller's destination
+empty, the caller's destination `t` is then live on entry to the node after
 the call and holds no value, and the consumption of it there is not defined,
 which realizes that node. A return now carries a value exactly where its node
 returns one (`controlMatches`), so the callee's step does not make its node's
-control. -/
+control. The machine also hands back one value for each of the caller's
+destinations and does not define a return of fewer [FN-1] (`whyResults`), so
+this run stops at the callee's return and never reads `t`. -/
 
 /-- `t = make()`, then `return move t`, where `make`'s row returns nothing. -/
 def retNone : Lowered :=
@@ -545,7 +548,9 @@ def retNone : Lowered :=
 
 #guard premisesHold retNone
 #eval expectEq "retNone's first unrealized step" (firstUnrealized retNone) (some "function 1 node 0")
-#guard !((checkRun retNone).of "ConsumedNotReused").isEmpty
+#guard (match stepStrand retNone {} (checkRun retNone).machine [] with
+        | .stop (.stuck why) => why == whyResults
+        | _ => false)
 
 /-- The program of `retNone`, the callee's row returning a `u64` where its
 result type is `Token`: the return carries a value, as its node's does, and the

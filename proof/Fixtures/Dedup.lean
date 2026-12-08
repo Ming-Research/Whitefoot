@@ -1125,7 +1125,8 @@ example (env : Env) : RealizesCalls fTwice env progB realB := by
   · exact dest_at fnB_main rfl fun _ _ => RowEnds.read _ _ fun _ => RowEnds.finish _ (by exact trivial)
   · exact dest_at fnB_f rfl fun _ _ => RowEnds.finish _ (dest_host rowsB)
   · exact dest_at fnB_f rfl fun _ _ => RowEnds.finish _ (dest_host rowsB)
-  · exact dest_at fnB_f rfl fun _ _ => RowEnds.consume _ _ fun _ => RowEnds.finish _ (by exact trivial)
+  · exact dest_at fnB_f rfl fun _ _ => RowEnds.consume _ _ fun h =>
+      rowEnds_retOne h (fun _ => by exact trivial) (by exact trivial)
 
 example (env : Env) : RealizesCalls fTwiceDeduped env progB' realB := by
   refine realizesCalls_of fTwiceDeduped env progB' realB layoutB (fun _ => rfl)
@@ -1150,7 +1151,8 @@ example (env : Env) : RealizesCalls fTwiceDeduped env progB' realB := by
   · exact dest_at fnB'_main rfl fun _ _ => RowEnds.read _ _ fun _ => RowEnds.finish _ (by exact trivial)
   · exact dest_at fnB'_f rfl fun _ _ => RowEnds.finish _ (dest_host rowsB')
   · exact dest_at fnB'_f rfl fun act _ => rowEnds_copyRow (1, 2) (by exact trivial) [v act "x1"] [v act "x2"]
-  · exact dest_at fnB'_f rfl fun _ _ => RowEnds.consume _ _ fun _ => RowEnds.finish _ (by exact trivial)
+  · exact dest_at fnB'_f rfl fun _ _ => RowEnds.consume _ _ fun h =>
+      rowEnds_retOne h (fun _ => by exact trivial) (by exact trivial)
 
 example : DedupedAt fTwice fTwiceDeduped realB progB "f" "h" 0 1 := by
   refine ⟨fun pt act hne => Rows.put_other _ _ _ _ _ fun heq => hne (by subst heq; first | rfl | decide), ?_⟩
@@ -1194,7 +1196,8 @@ example : ControlCellsStructural fTwice progB realB := by
   · exact structural_at fnB_f rfl fun _ => RowEnds.finish _
       (structural_next (1, 2) 2 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
   · exact structural_at fnB_f rfl fun _ =>
-      RowEnds.consume _ _ fun _ => RowEnds.finish _ (structural_end rfl rfl)
+      RowEnds.consume _ _ fun h =>
+        rowEnds_retOne h (fun _ => by exact structural_end rfl rfl) (by exact trivial)
 
 example : ControlCellsStructural fTwiceDeduped progB' realB := by
   refine structural_of fTwiceDeduped progB' realB layoutB (fun _ => rfl)
@@ -1215,7 +1218,8 @@ example : ControlCellsStructural fTwiceDeduped progB' realB := by
         (structural_next (1, 2) 2 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
         [v act "x1"] [v act "x2"]
   · exact structural_at fnB'_f rfl fun _ =>
-      RowEnds.consume _ _ fun _ => RowEnds.finish _ (structural_end rfl rfl)
+      RowEnds.consume _ _ fun h =>
+        rowEnds_retOne h (fun _ => by exact structural_end rfl rfl) (by exact trivial)
 
 example : SuppliedCodeConfined fTwice progB realB :=
   noSupplied fTwice progB layoutB _ (by first | rfl | decide)
@@ -1398,7 +1402,8 @@ example (env : Env) : RealizesCalls gTwice env progC realC := by
   · exact dest_at fnC_main rfl fun _ _ => RowEnds.finish _ (dest_host rowsC)
   · exact dest_at fnC_main rfl fun _ _ => RowEnds.read _ _ fun _ => RowEnds.finish _ (by exact trivial)
   · exact dest_at fnC_g rfl fun _ _ => RowEnds.finish _ (dest_host rowsC)
-  · exact dest_at fnC_g rfl fun _ _ => RowEnds.consume _ _ fun _ => RowEnds.finish _ (by exact trivial)
+  · exact dest_at fnC_g rfl fun _ _ => RowEnds.consume _ _ fun h =>
+      rowEnds_retOne h (fun _ => by exact trivial) (by exact trivial)
 
 example (env : Env) : RealizesCalls gTwiceDeduped env progC' realC := by
   refine realizesCalls_of gTwiceDeduped env progC' realC layoutC (fun _ => rfl)
@@ -1420,7 +1425,8 @@ example (env : Env) : RealizesCalls gTwiceDeduped env progC' realC := by
   · exact dest_at fnC'_main rfl fun _ _ => RowEnds.finish _ (dest_host rowsC')
   · exact dest_at fnC'_main rfl fun _ _ => RowEnds.read _ _ fun _ => RowEnds.finish _ (by exact trivial)
   · exact dest_at fnC'_g rfl fun _ _ => RowEnds.finish _ (dest_host rowsC')
-  · exact dest_at fnC'_g rfl fun _ _ => RowEnds.consume _ _ fun _ => RowEnds.finish _ (by exact trivial)
+  · exact dest_at fnC'_g rfl fun _ _ => RowEnds.consume _ _ fun h =>
+      rowEnds_retOne h (fun _ => by exact trivial) (by exact trivial)
 
 example : DedupedAt gTwice gTwiceDeduped realC progC "main" "g" 0 1 := by
   refine ⟨fun pt act hne => Rows.put_other _ _ _ _ _ fun heq => hne (by subst heq; first | rfl | decide), ?_⟩
@@ -1462,7 +1468,8 @@ example : ControlCellsStructural gTwice progC realC := by
   · exact structural_at fnC_g rfl fun _ => RowEnds.finish _
       (structural_next (1, 1) 1 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
   · exact structural_at fnC_g rfl fun _ =>
-      RowEnds.consume _ _ fun _ => RowEnds.finish _ (structural_end rfl rfl)
+      RowEnds.consume _ _ fun h =>
+        rowEnds_retOne h (fun _ => by exact structural_end rfl rfl) (by exact trivial)
 
 example : ControlCellsStructural gTwiceDeduped progC' realC := by
   refine structural_of gTwiceDeduped progC' realC layoutC (fun _ => rfl)
@@ -1481,7 +1488,8 @@ example : ControlCellsStructural gTwiceDeduped progC' realC := by
   · exact structural_at fnC'_g rfl fun _ => RowEnds.finish _
       (structural_next (1, 1) 1 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
   · exact structural_at fnC'_g rfl fun _ =>
-      RowEnds.consume _ _ fun _ => RowEnds.finish _ (structural_end rfl rfl)
+      RowEnds.consume _ _ fun h =>
+        rowEnds_retOne h (fun _ => by exact structural_end rfl rfl) (by exact trivial)
 
 example : SuppliedCodeConfined gTwice progC realC :=
   noSupplied gTwice progC layoutC _ (by first | rfl | decide)
@@ -1504,7 +1512,8 @@ example : LicensedCreatesNone gTwice progC realC "g" := by
   · exact fun hg => absurd hg (by rw [reachC]; decide)
   · exact fun hg => absurd hg (by rw [reachC]; decide)
   · exact fun _ _ => RowEnds.finish _ trivial
-  · exact fun _ _ => RowEnds.consume _ _ fun _ => RowEnds.finish _ trivial
+  · exact fun _ _ => RowEnds.consume _ _ fun h =>
+      rowEnds_retOne h (fun _ => by exact trivial) (by exact trivial)
 
 example : LicensedSharesNone gTwice progC realC "g" := by
   refine licensedShares_of gTwice progC layoutC _ "g" ⟨?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
@@ -1513,6 +1522,6 @@ example : LicensedSharesNone gTwice progC realC "g" := by
   · exact fun hg => absurd hg (by rw [reachC]; decide)
   · exact fun hg => absurd hg (by rw [reachC]; decide)
   · exact fun _ _ => RowSharesNone.finish _ trivial
-  · exact fun _ _ => RowSharesNone.consume _ _ fun _ => RowSharesNone.finish _ trivial
+  · exact fun _ _ => RowSharesNone.consume _ _ fun h => rowSharesNone_retOne h
 
 end Probe.Dedup

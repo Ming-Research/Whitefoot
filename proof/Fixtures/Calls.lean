@@ -62,6 +62,23 @@ theorem returnsHeld_one {P : Type} (h : Held) : ReturnsHeld [h] (retOne (P := P)
     exact (⟨whyReturnRef, rfl, notL6_returnRef⟩ :
       ∃ why, (Row.outside whyReturnRef : Row P) = .outside why ∧ ¬ L6Stuck why)
 
+/-- Every way a return of one held value goes meets `ctl` and `out` where
+the return of each value does and the reason a reference is not returned
+does. -/
+theorem rowEnds_retOne {P : Type} {ctl : Control P → Prop} {out : String → Prop} (h : Held)
+    (hc : ∀ v, ctl (.ret [v])) (ho : out whyReturnRef) : RowEnds ctl out (retOne h) := by
+  cases h with
+  | owned v => exact RowEnds.finish (Control.ret [v]) (hc v)
+  | ref p => exact RowEnds.outside whyReturnRef ho
+  | range b es => exact RowEnds.outside whyReturnRef ho
+
+/-- A return of one held value makes no shared effect. -/
+theorem rowSharesNone_retOne {P : Type} (h : Held) : RowSharesNone (retOne (P := P) h) := by
+  cases h with
+  | owned v => exact RowSharesNone.finish (Control.ret [v]) trivial
+  | ref p => exact RowSharesNone.outside whyReturnRef
+  | range b es => exact RowSharesNone.outside whyReturnRef
+
 theorem single_of_length : ∀ rs : List Held, rs.length = 1 → ∃ x, rs = [x]
   | [x], _ => ⟨x, rfl⟩
   | [], h => absurd h (by decide)
