@@ -45,10 +45,20 @@ Parts L5 and L9 are proved in pieces, items with files under `proof/Whitefoot/Op
 Part L5's accumulation statements that read `Bool`'s values, `AccumulationIdentityBool` and `AccumulationIdentityLaws`, speak of a program's inventory (`Inventory.of`), as L3's do.
 - rejected: an agent proposed keeping every inventory with a premise that it declares `Bool` as the prelude does; the owner rejected it, because it needs a new definition that every proof reading the two statements carries, for a generality no program uses.
 
+### decision l2-proofs-are-pieces-joined-by-their-statements
+Part L2's proofs are split into fourteen pieces and a composition, each an item with its own file under `proof/Whitefoot/SyntaxProof/`, and a piece reads another's statement only as a premise.
+- rejected: an agent proposed six larger pieces: lexer and segments, literals, grammar data with its tables, LL(2) theory, rendering with the example, and GIVE-1; the owner rejected it, because only six could be written at once and the two longest, of five to six thousand lines each, set the time.
+- rejected: an agent proposed proving all of L2's statements in one item, one piece after another; the owner rejected it, because it is the slowest way, writes one piece at a time, and keeps one work open while other works change the files it changes.
+
 ### decision l4-proofs-are-blocks-joined-by-their-statements
 Part L4's proofs are split into blocks, each an item with its own file under `proof/Whitefoot/OwnProofs/`, and a block reads another's statement only as a premise of an implication.
 - rejected: an agent proposed four items, the static blocks together, the frame invariant's three together, and its consequences with the release once; the owner rejected it, because only three items could be in progress at once and the frame invariant's item, the longest, would set the time.
 - rejected: an agent proposed proving all 21 statements of part L4 in one item; the owner rejected it, because one long item uses none of the parallel work the three accounts allow.
+
+### decision l4-no-hole-observed-covers-every-read
+Part L4's `NoHoleObserved` speaks of every place a node reads, through a reference variable or from a named constant too, by the frame invariant's `heldFits` and the premise `constantsHeld`.
+- rejected: an agent proposed stating it of live own-mode bindings and reached parameters' targets only, leaving reads through a reference variable to a statement of its own; the owner rejected it, because the full statement is proved in one block, at the cost of three blocks proving the fit kept.
+- rejected: an agent proposed no premise on named constants, the statement leaving reads from a constant out; the owner rejected it, because that leaves a gap in WIN-1's line 3, and the premise is a small fact for another part to prove.
 
 ### decision l12-proofs-are-blocks-joined-by-their-statements
 Part L12's proofs are split into blocks, each an item with its own file under `proof/Whitefoot/ConcurrencyProof/`, and a block reads another's statement only as a premise of an implication.

@@ -104,8 +104,8 @@ theorem fin_writesRow {act : ActId} :
 
 /-- An event that is not its node's last finishes only as the row after it
 does. -/
-theorem fin_evRow {c : Ctx T} {b : Body T} {act : ActId} {st : AState T} {e : Ev T} {next : Row Pt}
-    (h : RowFinishes Q next) : RowFinishes Q (evRow c b act st e next) := by
+theorem fin_evRow {c : Ctx T} {b : Body T} {act : ActId} {st : AState T} {k : Nat} {e : Ev T} {next : Row Pt}
+    (h : RowFinishes Q next) : RowFinishes Q (evRow c b act st k e next) := by
   unfold evRow
   split <;> first
     | exact .outside _
@@ -149,8 +149,8 @@ def WalkAt (L : Lowered) (fn j : Nat) (c : Control Pt) : Prop :=
 /-- The row of a node's last event creates only at a `share` event, with the
 derived walk of the type it names. -/
 theorem fin_lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (node : Node T)
-    (st : AState T) (rel : List (Place × (Owned → List ObjId))) (ends : List String) (e : Ev T) :
-    RowFinishes (CreatesFrom e) (lastRow L c b fn act node st rel ends e) := by
+    (st : AState T) (rel : List (Place × (Owned → List ObjId))) (ends : List String) (k : Nat) (e : Ev T) :
+    RowFinishes (CreatesFrom e) (lastRow L c b fn act node st rel ends k e) := by
   unfold lastRow
   dsimp only
   split <;> first
@@ -180,13 +180,14 @@ theorem fin_lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : Act
 derived walk of the type it names. -/
 theorem fin_evsRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (node : Node T)
     (rel : List (Place × (Owned → List ObjId))) (ends : List String) :
-    ∀ (st : AState T) (evs : List (Ev T)), RowFinishes (CreatesLast evs) (evsRow L c b fn act node rel ends st evs)
-  | _, [] => .finish _ (by intro _ _ _ _ _ h; cases h)
-  | st, [e] => (fin_lastRow L c b fn act node st rel ends e).mono fun _ hc k w v d n h =>
+    ∀ (k : Nat) (st : AState T) (evs : List (Ev T)),
+      RowFinishes (CreatesLast evs) (evsRow L c b fn act node rel ends k st evs)
+  | _, _, [] => .finish _ (by intro _ _ _ _ _ h; cases h)
+  | i, st, [e] => (fin_lastRow L c b fn act node st rel ends i e).mono fun _ hc k w v d n h =>
       let ⟨x, s, t, he, hw⟩ := hc k w v d n h
       ⟨x, s, t, by simp [he], hw⟩
-  | st, e :: e' :: es =>
-    fin_evRow ((fin_evsRow L c b fn act node rel ends (evStep c st e).1 (e' :: es)).mono
+  | i, st, e :: e' :: es =>
+    fin_evRow ((fin_evsRow L c b fn act node rel ends (i + 1) (evStep c st e).1 (e' :: es)).mono
       fun _ hc k w v d n h =>
         let ⟨x, s, t, he, hw⟩ := hc k w v d n h
         ⟨x, s, t, by first | exact he | simpa using he, hw⟩)
@@ -209,9 +210,9 @@ theorem fin_nodeRow (L : Lowered) (fn j : Nat) (act : ActId) :
   · split
     · dsimp only
       first
-        | exact (fin_evsRow L _ _ fn act _ _ _ _ _).mono (walkAt_of_last L fn j ‹_› ‹_›)
+        | exact (fin_evsRow L _ _ fn act _ _ _ _ _ _).mono (walkAt_of_last L fn j ‹_› ‹_›)
         | (split
-           exact (fin_evsRow L _ _ fn act _ _ _ _ _).mono (walkAt_of_last L fn j ‹_› ‹_›))
+           exact (fin_evsRow L _ _ fn act _ _ _ _ _ _).mono (walkAt_of_last L fn j ‹_› ‹_›))
     · exact .outside _
 
 /-- The lowering, with no row patched, carries at every creation the derived
