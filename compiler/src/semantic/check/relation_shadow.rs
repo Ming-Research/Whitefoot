@@ -97,6 +97,7 @@ struct Recorded {
     range: bool,
     spelling: String,
     node: Option<crate::NodePath>,
+    binder: Option<CheckedType>,
     new: Result<Formed<Read>, FormationFailure>,
     elsewhere: Vec<(Site, Result<Formed<Read>, FormationFailure>)>,
 }
@@ -114,6 +115,7 @@ impl Shadow {
                 range: recorded.range,
                 spelling: recorded.spelling,
                 node: recorded.node,
+                binder: recorded.binder,
                 old,
                 new: recorded.new,
                 elsewhere: recorded.elsewhere,
@@ -227,8 +229,10 @@ impl Checker<'_, '_> {
         Some(Shadow { record, draft })
     }
 
-    /// Keeps a contract's relation `new`, formed at `node`, in the unit's
-    /// contract table, keyed by `key` where it is given.
+    /// Keeps a contract's or an invariant's relation `new`, formed at
+    /// `node`, in the unit's contract table, keyed by `key` where it is
+    /// given: a function's under its id, a type invariant's under the type
+    /// its binder is a value of [REL-3].
     fn keep_contract(
         &self,
         site: &RelationSite<'_>,
@@ -236,29 +240,37 @@ impl Checker<'_, '_> {
         key: Option<(crate::NodePath, Option<PayloadRoute>, u32)>,
         new: &Result<Formed<Read>, FormationFailure>,
     ) {
-        let clause = match site.site {
-            Site::Requires => ClauseKind::Requires,
-            Site::Ensures => ClauseKind::Ensures,
-            Site::TypeInvariant | Site::HeaderInvariant | Site::LocalInvariant => return,
-        };
         let tree = &self.types.declarations.tree;
-        let (Some(function), Ok(path)) = (site.function, tree.path(node)) else {
+        let Ok(path) = tree.path(node) else {
             return;
         };
         let (node_path, route, ordinal) = key.unwrap_or_else(|| (path.clone(), None, 0));
-        let contract = Contract {
-            node: node_path,
+        let contract = |result_list: bool| Contract {
+            node: node_path.clone(),
             route,
             ordinal,
-            result_list: function.result_list.is_some(),
-            spelling: tree.source_spelling(node).unwrap_or_default(),
+            result_list,
+            spelling: relation_spelling(tree, node),
             formed: new.clone().map_err(|failure| format!("{failure:?}")),
         };
-        self.types
-            .contracts
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .add(function.id, clause, contract);
+        let mut contracts = self.types.contracts.lock().unwrap_or_else(PoisonError::into_inner);
+        let clause = match site.site {
+            Site::Requires => ClauseKind::Requires,
+            Site::Ensures => ClauseKind::Ensures,
+            Site::HeaderInvariant => ClauseKind::HeaderInvariant,
+            Site::LocalInvariant => ClauseKind::LocalInvariant,
+            Site::TypeInvariant => {
+                if let Some((_, Selected::Value(CheckedType::Nominal(nominal)) | Selected::Holder { ty: CheckedType::Nominal(nominal), .. })) =
+                    site.binder
+                {
+                    contracts.add_invariant(nominal, contract(false));
+                }
+                return;
+            }
+        };
+        if let Some(function) = site.function {
+            contracts.add(function.id, clause, contract(function.result_list.is_some()));
+        }
     }
 
     /// What a test's recording keeps of the relation at `node`, formed `new`
@@ -293,8 +305,12 @@ impl Checker<'_, '_> {
             site: site.site,
             home,
             range,
-            spelling: tree.source_spelling(node).unwrap_or_default(),
+            spelling: relation_spelling(tree, node),
             node: tree.path(node).ok().cloned(),
+            binder: site.binder.and_then(|(_, selected)| match selected {
+                Selected::Value(ty) | Selected::Holder { ty, .. } => Some(ty),
+                Selected::Run(_) | Selected::Pages(_) => None,
+            }),
             new,
             elsewhere,
         }

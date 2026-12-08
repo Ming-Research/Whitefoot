@@ -310,9 +310,9 @@ fn a_join_s_bounds_and_carried_forms_hold_where_its_place_moves() {
 
 /// Each local invariant's outcome in `probe`, the fact sources' facts given.
 fn outcomes(items: &str) -> BTreeMap<String, Outcome> {
-    let (kept, records) = checked(items, "probe");
+    let (kept, _) = checked(items, "probe");
     let mut state = kept.state().expect("the state forms");
-    walk(&kept, &records, &mut state, Shortcuts::On)
+    walk(&kept, &mut state, Shortcuts::On)
         .invariants
         .into_iter()
         .collect()

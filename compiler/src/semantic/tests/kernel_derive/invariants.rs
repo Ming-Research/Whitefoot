@@ -1,55 +1,22 @@
-//! C7's local invariants [INV-1] as the derivation's tests give them until
-//! #474's own replace them: each judged at its point by the derivation the
-//! fact sources' walk runs under, its relation, as the new formation formed
-//! it, published after it where it is proved. Every other fact is the fact
-//! sources' own, judged by the one derivation.
+//! The fact sources' walk over a kept function, judged by the one
+//! derivation, as the derivation's tests read it: each local invariant
+//! [INV-1, REL-3] judged at its point, its outcome by its name, and the
+//! derivation's work.
 
+use std::collections::HashMap;
+
+use crate::ir::{IrAnalysisInstruction, IrInstruction, IrProof};
 use crate::semantic::kernel::derive::search::Work;
 use crate::semantic::kernel::derive::{Outcome, Shortcuts};
-use crate::semantic::kernel::relation::recording::{FormationRecord, Site};
-use crate::semantic::kernel::sources::derivation::Derivation;
-use crate::semantic::kernel::sources::{Goal, LocalInvariants};
-use crate::semantic::kernel::state::facts::Fact;
+use crate::semantic::kernel::sources::Slot;
+use crate::semantic::kernel::sources::obligations::{self, RecordKind};
+use crate::semantic::kernel::state::State;
 use crate::semantic::kernel::state::recording::KeptForm;
-use crate::semantic::kernel::state::{Point, State, StateFailure};
-use crate::semantic::model::CheckedSourceProof;
-
-use super::{formed, over_values};
-
-/// Each local invariant judged where the walk reaches it, with its outcome
-/// kept in program order.
-struct Invariants<'r> {
-    records: &'r [FormationRecord],
-    outcomes: Vec<(String, Outcome)>,
-}
-
-impl LocalInvariants for Invariants<'_> {
-    fn invariant(
-        &mut self,
-        state: &mut State<'_>,
-        derivation: &mut dyn Derivation,
-        point: Point,
-        proof: &CheckedSourceProof,
-    ) -> Result<(), StateFailure> {
-        let goal = over_values(state, point, formed(self.records, Site::LocalInvariant, &proof.node_path));
-        let outcome = derivation
-            .judge(state, point, &Goal::relation(goal.clone()))?
-            .map_or(Outcome::Open { undecided: Vec::new() }, |judged| judged.outcome);
-        if outcome == Outcome::Proved {
-            let after = Point {
-                block: point.block,
-                index: point.index + 1,
-            };
-            state.add(after, Fact::Relation(goal));
-        }
-        self.outcomes.push((proof.name.clone(), outcome));
-        Ok(())
-    }
-}
 
 /// What one walk found.
 pub(super) struct Walked {
-    /// Each local invariant's outcome at its point, in program order.
+    /// Each local invariant's outcome at its point, in the order the walk
+    /// judged them.
     pub(super) invariants: Vec<(String, Outcome)>,
     /// The derivation's work over the walk, the joins' bounds included.
     pub(super) work: Work,
@@ -58,23 +25,49 @@ pub(super) struct Walked {
 }
 
 /// The fact sources' walk over `kept`'s state `state`, judged by the one
-/// derivation with the shortcut as `shortcuts` says, each local invariant
-/// judged at its point.
-pub(super) fn walk(kept: &KeptForm, records: &[FormationRecord], state: &mut State<'_>, shortcuts: Shortcuts) -> Walked {
-    let mut invariants = Invariants {
-        records,
-        outcomes: Vec::new(),
-    };
+/// derivation with the shortcut as `shortcuts` says; every local invariant
+/// is answered.
+pub(super) fn walk(kept: &KeptForm, state: &mut State<'_>, shortcuts: Shortcuts) -> Walked {
     let (sources, work) = kept
-        .judged(state, shortcuts, &mut invariants)
+        .judged(state, shortcuts)
         .unwrap_or_else(|failure| panic!("the sources of {} form: {failure:?}", kept.function.name));
     assert!(
         sources.unrecorded.is_empty(),
         "every goal the walk reaches has a record: {:?}",
         sources.unrecorded
     );
+    let names = kept
+        .form
+        .blocks
+        .iter()
+        .flat_map(|block| &block.instructions)
+        .filter_map(|instruction| match instruction {
+            IrInstruction::Analysis(IrAnalysisInstruction::Proof(IrProof::SourceProof(proof))) => {
+                Some((&proof.node_path, proof.name.clone()))
+            }
+            _ => None,
+        })
+        .collect::<HashMap<_, _>>();
+    let mut invariants = Vec::new();
+    for (record, entry) in kept.function.obligations.iter().enumerate() {
+        if obligations::kind(&kept.function, entry) != RecordKind::LocalInvariant {
+            continue;
+        }
+        let name = names
+            .get(&entry.site)
+            .unwrap_or_else(|| panic!("record {record} is a local invariant's: {entry:?}"));
+        let Some(Slot::One(answer)) = sources.answers.get(record) else {
+            panic!(
+                "the local invariant {name} is answered: {:?}, unanswered {:?}",
+                sources.answers.get(record),
+                sources.unanswered
+            );
+        };
+        invariants.push((answer.order, name.clone(), answer.outcome.clone()));
+    }
+    invariants.sort_by_key(|(order, _, _)| *order);
     Walked {
-        invariants: invariants.outcomes,
+        invariants: invariants.into_iter().map(|(_, name, outcome)| (name, outcome)).collect(),
         work,
         joins: state.join_work(),
     }

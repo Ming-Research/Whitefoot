@@ -326,7 +326,7 @@ fn a_join_bounds_a_binding_by_each_input_s_affine_value() {
     let items = "fn step(x: u64, y: u64, flag: Bool) -> r: u64 pure contract {\n  requires x <= 100_u64;\n  requires y >= 1_u64;\n  requires y <= 10_u64;\n} {\n  let v = x;\n  if flag {\n    let t = v + y;\n    set v = t + 1_u64;\n  }\n  invariant sum: v - y <= x + 1_u64;\n  return v;\n}\n";
     let (kept, records) = checked(items, "step");
     let mut state = kept.state().expect("the state forms");
-    invariants::walk(&kept, &records, &mut state, Shortcuts::On);
+    invariants::walk(&kept, &mut state, Shortcuts::On);
     let (point, node) = invariant_point(&kept.form, "sum");
     let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
     assert!(basis(&mut state, point, Some(&goal)).expect("a basis"), "{:?}", state.facts(point));
@@ -342,7 +342,7 @@ fn a_join_bounds_a_measure_its_inputs_change() {
     let items = "fn trade(flag: Bool) -> r: u64 pure {\n  let first = ring_new::<u64, 4>();\n  let second = ring_new::<u64, 4>();\n  let a = first.len;\n  let b = second.len;\n  if a <= 3_u64 {\n  } else {\n    return 0_u64;\n  }\n  if b <= 3_u64 {\n  } else {\n    return 0_u64;\n  }\n  if flag {\n    swap(first: &first, second: &second);\n  }\n  invariant small: first.len <= 3_u64;\n  return a;\n}\n";
     let (kept, records) = checked(items, "trade");
     let mut state = kept.state().expect("the state forms");
-    invariants::walk(&kept, &records, &mut state, Shortcuts::On);
+    invariants::walk(&kept, &mut state, Shortcuts::On);
     let (point, node) = invariant_point(&kept.form, "small");
     let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
     assert!(basis(&mut state, point, Some(&goal)).expect("a basis"), "{:?}", state.facts(point));
@@ -404,7 +404,7 @@ fn an_arm_form_is_over_fork_values_as_the_input_states_it() {
     let items = "fn chosen(m: u64, n: u64, flag: Bool) -> r: u64 pure {\n  let x = 0_u64;\n  if flag {\n    if m <= n {\n      set x = m;\n    } else {\n      return 0_u64;\n    }\n  } else {\n    set x = n;\n  }\n  invariant below: x <= n;\n  return x;\n}\n";
     let (kept, records) = checked(items, "chosen");
     let mut state = kept.state().expect("the state forms");
-    invariants::walk(&kept, &records, &mut state, Shortcuts::On);
+    invariants::walk(&kept, &mut state, Shortcuts::On);
     let (point, node) = invariant_point(&kept.form, "below");
     let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
     assert!(!basis(&mut state, point, Some(&goal)).expect("a basis"), "{:?}", state.facts(point));
@@ -549,14 +549,14 @@ fn a_join_reads_another_join_s_bound_without_following_it_and_reads_type_ranges(
     let items = "fn reach(x0: u64, flag: Bool, other: Bool) -> r: u64 pure contract {\n  requires x0 <= 1000_u64;\n} {\n  let x = x0;\n  if flag {\n    set x = x + 1_u64;\n  }\n  if x0 <= 10_u64 {\n    let y = if other {\n      give x;\n    } else {\n      give 0_u64;\n    }\n    invariant small: y <= 11_u64;\n    return y;\n  }\n  return 0_u64;\n}\n";
     let (kept, records) = checked(items, "reach");
     let mut state = kept.state().expect("the state forms");
-    invariants::walk(&kept, &records, &mut state, Shortcuts::On);
+    invariants::walk(&kept, &mut state, Shortcuts::On);
     let (point, node) = invariant_point(&kept.form, "small");
     let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
     assert!(!basis(&mut state, point, Some(&goal)).expect("a basis"), "{:?}", state.facts(point));
     let items = "fn diff(a: u64, b: u64, flag: Bool) -> r: u64 pure contract {\n  requires b <= a;\n} {\n  let x = a;\n  if flag {\n    set x = a - b;\n  }\n  invariant below: x <= a;\n  return x;\n}\n";
     let (kept, records) = checked(items, "diff");
     let mut state = kept.state().expect("the state forms");
-    invariants::walk(&kept, &records, &mut state, Shortcuts::On);
+    invariants::walk(&kept, &mut state, Shortcuts::On);
     let (point, node) = invariant_point(&kept.form, "below");
     let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
     let facts = state.facts(point).expect("facts");
@@ -583,7 +583,7 @@ fn a_kept_state_form_is_carried_and_read_by_the_next_join() {
     let items = "fn down(x0: u64, flag: Bool, other: Bool) -> r: u64 pure contract {\n  requires x0 >= 1_u64;\n  requires x0 <= 10_u64;\n} {\n  let x = x0;\n  if flag {\n    set x = x - 1_u64;\n  }\n  if other {\n    set x = x + 1_u64;\n  }\n  invariant below: x <= 11_u64;\n  return x;\n}\n";
     let (kept, records) = checked(items, "down");
     let mut state = kept.state().expect("the state forms");
-    invariants::walk(&kept, &records, &mut state, Shortcuts::On);
+    invariants::walk(&kept, &mut state, Shortcuts::On);
     let (point, node) = invariant_point(&kept.form, "below");
     let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
     let facts = state.facts(point).expect("facts");

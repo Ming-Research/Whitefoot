@@ -23,7 +23,7 @@ use super::super::derive::search::Work;
 use super::super::derive::{Outcome, Shortcuts};
 use super::super::sources::derivation::{Derivation, TypeRanges};
 use super::super::sources::obligations::{self, RecordKind};
-use super::super::sources::{self, Context, LocalInvariants, Names, NoLocalInvariants, Sources};
+use super::super::sources::{self, Context, Names, Sources};
 use super::{Point, State, StateFailure, Types};
 use crate::ir::{
     IrAnalysisInstruction, IrFunction, IrInstruction, IrPlaceId, IrRootId, IrRootKey, IrStep, IrValueId,
@@ -104,26 +104,20 @@ impl KeptForm {
         }
     }
 
-    /// The function's fact sources over `state` under `derivation`, with no
-    /// local invariant's relation.
+    /// The function's fact sources over `state` under `derivation`.
     pub(crate) fn sources(
         &self,
         state: &mut State<'_>,
         derivation: &mut dyn Derivation,
     ) -> Result<Sources, StateFailure> {
-        sources::form(state, derivation, &self.context(), &mut NoLocalInvariants)
+        sources::form(state, derivation, &self.context())
     }
 
     /// The function's fact sources over `state`, judged by the one
-    /// derivation with the shortcut as `shortcuts` says, with C7's local
-    /// invariants as `invariants` gives them, and the derivation's work.
-    pub(crate) fn judged(
-        &self,
-        state: &mut State<'_>,
-        shortcuts: Shortcuts,
-        invariants: &mut dyn LocalInvariants,
-    ) -> Result<(Sources, Work), StateFailure> {
-        sources::judge_state(state, &self.context(), shortcuts, invariants)
+    /// derivation with the shortcut as `shortcuts` says, and the
+    /// derivation's work.
+    pub(crate) fn judged(&self, state: &mut State<'_>, shortcuts: Shortcuts) -> Result<(Sources, Work), StateFailure> {
+        sources::judge_state(state, &self.context(), shortcuts)
     }
 
     /// The function's state.
@@ -354,7 +348,7 @@ fn audit_sources(
         constants: inputs.constants,
         names,
     };
-    let formed = sources::form(&mut state, &mut TypeRanges { outcome }, &context, &mut NoLocalInvariants)?;
+    let formed = sources::form(&mut state, &mut TypeRanges { outcome }, &context)?;
     sources::audit::audit(&mut state, function, &formed)
 }
 

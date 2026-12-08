@@ -49,7 +49,8 @@ pub(crate) struct AnalysisInputs<'a> {
 }
 
 /// The source text the new checker's obligation keys and payloads name a
-/// node, a function or a module by [DIAG-1, DIAG-2].
+/// node, a function or a module by [DIAG-1, DIAG-2], and which functions'
+/// definitions the build supplies [SCOPE-3].
 #[derive(Clone, Copy)]
 pub(crate) struct SourceNames<'a> {
     /// The source text of the node at a path.
@@ -58,6 +59,8 @@ pub(crate) struct SourceNames<'a> {
     pub(crate) function: &'a (dyn Fn(super::model::FunctionId) -> Option<String> + Sync),
     /// A module's source, as its package and path name it.
     pub(crate) module: &'a (dyn Fn(crate::ModuleId) -> Option<String> + Sync),
+    /// Whether the build supplies a function instance's definition.
+    pub(crate) supplied: &'a (dyn Fn(super::model::FunctionId) -> bool + Sync),
 }
 
 /// What the new checker gave of one function under the draft's rules: its

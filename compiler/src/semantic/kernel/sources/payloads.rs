@@ -49,10 +49,35 @@ pub(crate) enum Disposition {
     OverCeiling(Ceiling),
 }
 
+/// The place a contract's or an invariant's relation is written, as REL-3's
+/// table names its row, and for a type invariant the site that owes it
+/// [REL-6].
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Place {
+    Requirement,
+    Postcondition,
+    TypeInvariant(TypeSite),
+    LoopHeaderInvariant,
+    LocalInvariant,
+}
+
+/// Where a type invariant is owed [REL-3].
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum TypeSite {
+    /// As a requirement of a call.
+    Call,
+    /// As a postcondition at an exit.
+    Exit,
+    /// At a formation of a value of the type.
+    Formation,
+}
+
 /// What a rejection of a goal carries.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct Payload {
     pub(crate) rule: &'static str,
+    /// The place of a contract's or an invariant's relation [REL-6].
+    pub(crate) place: Option<Place>,
     /// The construct that poses the goal, as written.
     pub(crate) construct: String,
     /// The obligation: the goal's relation, spelled.
@@ -85,12 +110,20 @@ pub(crate) fn payload(
         Outcome::Open { .. } => Disposition::Unproved,
         Outcome::OverCeiling(ceiling) => Disposition::OverCeiling(*ceiling),
     };
-    let (rule, contract) = match formed.kind {
-        RecordKind::Bounds => ("OP-4", false),
-        RecordKind::IntegerDomain | RecordKind::ConversionDomain => ("OP-17", false),
-        RecordKind::RangeFormation(_) => ("REF-4", false),
-        RecordKind::CallRequirement | RecordKind::Postcondition | RecordKind::Other => ("REL-6", true),
+    let (rule, place) = match formed.kind {
+        RecordKind::Bounds => ("OP-4", None),
+        RecordKind::IntegerDomain | RecordKind::ConversionDomain => ("OP-17", None),
+        RecordKind::RangeFormation(_) => ("REF-4", None),
+        RecordKind::CallRequirement => ("REL-6", Some(Place::Requirement)),
+        RecordKind::Postcondition => ("REL-6", Some(Place::Postcondition)),
+        RecordKind::CarriedRequirement => ("REL-6", Some(Place::TypeInvariant(TypeSite::Call))),
+        RecordKind::CarriedPostcondition => ("REL-6", Some(Place::TypeInvariant(TypeSite::Exit))),
+        RecordKind::Construction => ("REL-6", Some(Place::TypeInvariant(TypeSite::Formation))),
+        RecordKind::HeaderInvariant => ("REL-6", Some(Place::LoopHeaderInvariant)),
+        RecordKind::LocalInvariant => ("REL-6", Some(Place::LocalInvariant)),
+        RecordKind::Other => ("REL-6", None),
     };
+    let contract = rule == "REL-6";
     let construct = formed
         .site
         .as_ref()
@@ -115,6 +148,7 @@ pub(crate) fn payload(
     };
     Ok(Some(Payload {
         rule,
+        place,
         construct,
         obligation,
         disposition,
@@ -125,13 +159,17 @@ pub(crate) fn payload(
     }))
 }
 
-/// The instance a contract's goal is judged of [REL-6, DIAG-1]: the callee
-/// of the call a requirement guards, or the function whose exit owes a
-/// postcondition.
+/// The instance a contract's or an invariant's goal is judged of [REL-6,
+/// DIAG-1]: the callee of the call a requirement guards, or the function
+/// whose exit owes a postcondition or whose body owes an invariant.
 fn instance(walk: &Walk<'_>, state: &State<'_>, formed: &Formed) -> Option<String> {
     match formed.kind {
-        RecordKind::Postcondition => Some(walk.context.names.function.clone()),
-        RecordKind::CallRequirement => {
+        RecordKind::Postcondition
+        | RecordKind::CarriedPostcondition
+        | RecordKind::Construction
+        | RecordKind::HeaderInvariant
+        | RecordKind::LocalInvariant => Some(walk.context.names.function.clone()),
+        RecordKind::CallRequirement | RecordKind::CarriedRequirement => {
             let (block, index) = formed.guarded?;
             match state.form().blocks.get(block)?.instructions.get(index)? {
                 IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }) => {
@@ -163,7 +201,7 @@ fn routes(
             relation_keys(relation, &mut values);
             values
         }
-        Claim::Clause { roots, .. } => roots.iter().map(|(_, value)| *value).collect(),
+        Claim::Clause { roots, .. } => roots.iter().map(|(_, _, value)| *value).collect(),
     };
     if !values.is_empty() && values.iter().all(|value| entry_held(state, *value, 0)) {
         routes.push(words::add_requirement(obligation));

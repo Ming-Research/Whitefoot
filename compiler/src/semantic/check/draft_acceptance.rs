@@ -63,8 +63,8 @@ pub(crate) enum Kept {
     /// A record the range walk left inconclusive, a range clause, or a
     /// certified loop.
     Range,
-    /// A record another block judges: a loop or local invariant, or a type
-    /// invariant's.
+    /// A record of an invariant: a loop header or local invariant, or a
+    /// type invariant's, at a construction, a call or an exit.
     NotJudged(usize),
     /// A record the active checker left unanswered or did not discharge.
     Active(usize),
@@ -127,6 +127,7 @@ impl TypeContext<'_> {
                         ExitAnswer::NotSelected { .. } => None,
                     })
                     .collect(),
+                Slot::Inputs(inputs) => inputs.iter().map(|(_, answer)| answer).collect(),
                 Slot::Unanswered | Slot::Other => Vec::new(),
             };
             let kind = obligations::kind(function, record);
@@ -198,8 +199,10 @@ impl TypeContext<'_> {
         }
         let entailment = &function.entailment;
         for (index, record) in function.obligations.iter().enumerate() {
-            if obligations::kind(function, record) != RecordKind::Other {
-                continue;
+            match obligations::kind(function, record) {
+                kind if decides(kind) => continue,
+                RecordKind::Other => {}
+                _ => return Err(Kept::NotJudged(index)),
             }
             match &record.subject {
                 ObligationSubject::Condition | ObligationSubject::Source { .. } => {}
@@ -237,9 +240,15 @@ impl TypeContext<'_> {
             RecordKind::Bounds => SemanticRule::Op4,
             RecordKind::IntegerDomain | RecordKind::ConversionDomain => SemanticRule::Op17,
             RecordKind::RangeFormation(_) => SemanticRule::Ref4,
-            RecordKind::CallRequirement | RecordKind::Postcondition | RecordKind::Other => {
+            RecordKind::CallRequirement | RecordKind::Postcondition => {
                 return self.undischarged_relation(function, failure, payload, location, disposition, mechanical_fix);
             }
+            RecordKind::CarriedRequirement
+            | RecordKind::CarriedPostcondition
+            | RecordKind::Construction
+            | RecordKind::HeaderInvariant
+            | RecordKind::LocalInvariant
+            | RecordKind::Other => return Err(SemanticCompilerFailure::ObligationContract.into()),
         };
         Ok(SemanticIssue {
             rule,
@@ -299,6 +308,28 @@ impl TypeContext<'_> {
     }
 }
 
+/// Whether the new checker's answer to a record of `kind` decides it under
+/// the draft's rules: an operation's domain, a subscript's bounds, a range
+/// formation, a call's written requirement and a written postcondition. A
+/// record of an invariant [INV-1, INV-2, STATE-5], which the walk answers
+/// too, keeps its function's whole active verdict.
+const fn decides(kind: RecordKind) -> bool {
+    match kind {
+        RecordKind::Bounds
+        | RecordKind::IntegerDomain
+        | RecordKind::ConversionDomain
+        | RecordKind::RangeFormation(_)
+        | RecordKind::CallRequirement
+        | RecordKind::Postcondition => true,
+        RecordKind::CarriedRequirement
+        | RecordKind::CarriedPostcondition
+        | RecordKind::Construction
+        | RecordKind::HeaderInvariant
+        | RecordKind::LocalInvariant
+        | RecordKind::Other => false,
+    }
+}
+
 /// The disposition a payload states.
 const fn derived(payload: &Payload) -> DerivedDisposition {
     match payload.disposition {
@@ -320,7 +351,7 @@ fn first_failure<'s>(function: &'s CheckedFunction, sources: &'s Sources) -> Opt
     let mut exits = Vec::new();
     for (record, slot) in function.obligations.iter().zip(&sources.answers) {
         let kind = obligations::kind(function, record);
-        if kind == RecordKind::Other {
+        if !decides(kind) {
             continue;
         }
         let failed = match slot {
@@ -329,7 +360,7 @@ fn first_failure<'s>(function: &'s CheckedFunction, sources: &'s Sources) -> Opt
                 ExitAnswer::Judged { answer, .. } if answer.outcome != Outcome::Proved => Some(answer.as_ref()),
                 ExitAnswer::Judged { .. } | ExitAnswer::NotSelected { .. } => None,
             }),
-            Slot::Unanswered | Slot::Other => return None,
+            Slot::Inputs(_) | Slot::Unanswered | Slot::Other => return None,
         };
         let Some(answer) = failed else {
             continue;

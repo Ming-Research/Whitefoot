@@ -535,9 +535,9 @@ fn flagscut() -> (String, usize) {
 /// The fact sources' walk over the probe, with the shortcut as `shortcuts`
 /// says.
 fn judged(source: &str, shortcuts: Shortcuts) -> Walked {
-    let (kept, records) = checked(source, "probe");
+    let (kept, _) = checked(source, "probe");
     let mut state = kept.state().expect("the state forms");
-    walk(&kept, &records, &mut state, shortcuts)
+    walk(&kept, &mut state, shortcuts)
 }
 
 /// Whether every goal of the probe is proved, and the walk's outcomes, the

@@ -215,6 +215,35 @@ impl<'f> State<'f> {
             .collect()
     }
 
+    /// The backedges into the loop header `block`, from reachable blocks,
+    /// in the order of `block`'s incoming edges: its next-header inputs
+    /// [STATE-5].
+    pub(crate) fn back_edges(&self, block: IrBlockId) -> Vec<EdgeId> {
+        self.graph
+            .incoming
+            .get(block.index())
+            .into_iter()
+            .flatten()
+            .filter(|edge| edge.back && self.graph.reachable(edge.from))
+            .filter_map(|edge| {
+                Some(EdgeId {
+                    from: IrBlockId(u32::try_from(edge.from).ok()?),
+                    slot: edge.slot,
+                })
+            })
+            .collect()
+    }
+
+    /// The program's type declarations.
+    pub(crate) const fn types(&self) -> Types<'f> {
+        self.types
+    }
+
+    /// The callee row of `function`.
+    pub(crate) fn callee(&self, function: FunctionId) -> Option<&'f EntailmentCallee> {
+        self.callees.get(function.0 as usize)
+    }
+
     /// Whether `block` is a loop's header.
     pub(crate) fn is_header(&self, block: IrBlockId) -> bool {
         self.graph.is_header(block.index())
