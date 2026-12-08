@@ -629,7 +629,7 @@ parameter and a const binder for a const parameter [FN-3], and a type
 parameter is a TYPEID and a const parameter an IDENT [GRAM-2], so its
 spelling gives which. -/
 def groupBinder (b : String) : LocalSort × Domain :=
-  if isTypeId b then (.typeParam, .typeName) else (.constParam, .value)
+  if isTypeId b then (.typeParam, .typeName) else (.typeParam, .typeName)
 
 /-- The name a contract clause defines, if it is a definition. -/
 def Clause.defined : Clause → Option String
