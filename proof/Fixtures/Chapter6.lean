@@ -2030,4 +2030,18 @@ def bPlus1 : ConstW := { left := .name "b", op := some ("+", "", .num 1) }
     (Kernel.const1Faults sc bPlus1 (Kernel.primTy "u64") (some 0) (cat 820 826)).isEmpty
 #guard rejectsBy (namedArg noValueConsts "u64" bPlus1) "CONST-2"
 
+/-- `const a: u64 = b;` and `const b: u64 = a;`: a dependency cycle. -/
+def cycleConsts : List ItemView := [constNamed "a" "u64" [.ident "b"] 10, constNamed "b" "u64" [.ident "a"] 30]
+
+-- A const on a dependency cycle has no value [CONST-2 line 1096]: its chain
+-- of consts ends at no literal, so `a` stays a name, and CONST-1 reports
+-- nothing of the argument `a + 1`, which reads it.
+#guard let p := namedArg cycleConsts "u64" { left := .name "a", op := some ("+", "", .num 1) }
+  (p.unitModules.head?.bind fun m => mainScope p m constructedFile).any fun sc =>
+    (match Kernel.elabConst sc (some 0) (cat 820 826) { left := .name "a" } with
+      | .ok (.named "a") => true
+      | _ => false) &&
+    (Kernel.const1Faults sc { left := .name "a", op := some ("+", "", .num 1) } (Kernel.primTy "u64")
+      (some 0) (cat 820 826)).isEmpty
+
 end Kernel.Modules.Fixtures
