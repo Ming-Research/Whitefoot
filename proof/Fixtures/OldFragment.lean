@@ -10,14 +10,15 @@ the machine runs the conformance cases of that fragment (`Runs.lean`). A point
 is a function, a statement's position in its body (`Whitefoot.Pos`) and a
 phase: 0 for the statement itself, 1 for where a statement goes on once a
 call it makes has returned. Every row here is provisional: it stands in for
-the construct table's row and the operation table's row of chapters 4 and 8
-until those tables have rows, and it computes integer operations with the
-older model's `evalInfix` and `evalOp`. Contracts and invariants make no step:
+the construct table's row of chapter 4 until that table has rows, and it
+computes each operation through the operation table's row (`Op.step`, part
+L5), outside whose Domain the step is not defined. Contracts and invariants
+make no step:
 a transfer passes over them, and `rowOfWith` gives, beside each point a row
 goes to, the loop headers and invariant statements the walk to it passed, so
 that `Runs.lean` can evaluate them where they are owed.
 None of this is a definition of the specification's machine; it lives outside
-the library `Whitefoot`, and goes when parts L2 and L5 give the rows.
+the library `Whitefoot`, and goes when part L2 gives the rows.
 -/
 
 namespace Fixture
@@ -189,27 +190,6 @@ def statusOf : Held → Option Int
   | .owned (.agg _ _ (.full (.int _ _ c) .nil)) => some c
   | _ => none
 
-/-- The older model's integer type of a width and signedness. -/
-def intTy? (bits : Nat) (signed : Bool) : Option Whitefoot.IntTy :=
-  [Whitefoot.IntTy.i8, .i16, .i32, .i64, .u8, .u16, .u32, .u64].find? fun t =>
-    t.bits == bits && t.signed == signed
-
-/-- A scalar or `Bool` as the older model's value, for its operations. -/
-def toValue : Owned → Option Whitefoot.Value
-  | .int bits signed v => (intTy? bits signed).map fun t => Whitefoot.Value.int t v
-  | .unit => some .unit
-  | .agg false 0 .nil => some (.bool false)
-  | .agg false 1 .nil => some (.bool true)
-  | _ => none
-
-/-- The older model's value as a machine value. -/
-def ofValue : Whitefoot.Value → Owned
-  | .int t v => .int t.bits t.signed v
-  | .bool b => Owned.bool b
-  | .unit => .unit
-  | .array t es => Owned.agg false 0 (Parts.ofList (es.map fun e => some (Owned.int t.bits t.signed e)))
-  | .status c => statusV c
-
 /-- Go on from an atom's value: a literal, or a read of a binding or of one
 element of one. -/
 def withAtom {Q : Type} (act : ActId) (scope : List (String × String)) :
@@ -248,22 +228,43 @@ def withArgs {Q : Type} (act : ActId) (scope : List (String × String)) :
   | (n, a) :: rest, k =>
     withAtom act scope a fun v => withArgs act scope rest fun vs => k ((n, .owned v) :: vs)
 
-/-- Go on from an operation's result; outside its domain the step is not
-defined. -/
-def fromEval {Q : Type} (e : Whitefoot.Eval Whitefoot.Value) (k : Owned → Row Q) : Row Q :=
-  match e with
-  | .ok v => k (ofValue v)
-  | .error (.stuck _) => .outside "the domain of the operation's row does not hold"
-  | .error (.illFormed w) => .outside w
+/-- The operation table's family an infix operation of the fragment names
+[OP-7]; the fragment's grammar writes `/wrap` and `%wrap`, which name no
+family. -/
+def infixFamily : Whitefoot.InfixOp → Option Op
+  | .arith .add .exact => some .add
+  | .arith .sub .exact => some .sub
+  | .arith .mul .exact => some .mul
+  | .arith .add .wrap => some .addWrap
+  | .arith .sub .wrap => some .subWrap
+  | .arith .mul .wrap => some .mulWrap
+  | .arith .add .defined => some .addDefined
+  | .arith .sub .defined => some .subDefined
+  | .arith .mul .defined => some .mulDefined
+  | .divide .div .exact => some .div
+  | .divide .rem .exact => some .rem
+  | .divide .div .defined => some .divDefined
+  | .divide .rem .defined => some .remDefined
+  | .divide _ .wrap => none
+  | .compare .eq => some .eq
+  | .compare .ne => some .ne
+  | .compare .lt => some .lt
+  | .compare .le => some .le
+  | .compare .gt => some .gt
+  | .compare .ge => some .ge
 
-/-- The value an infix operation gives: for `==` and `!=`, whose operands the
-older model's row has found to agree, OP-16's value equality of the two
-values; otherwise that row's value. -/
-def infixResult (op : Whitefoot.InfixOp) (x y r : Owned) : Owned :=
-  match op with
-  | .compare .eq => Owned.bool (eqValue x y)
-  | .compare .ne => Owned.bool (neqValue x y)
-  | _ => r
+/-- The operation table's family a named operation of the fragment calls. -/
+def tableFamily : Whitefoot.TableOp → Op
+  | .unary .neg .exact => .ineg
+  | .unary .abs .exact => .iabs
+  | .unary .neg .wrap => .inegWrap
+  | .unary .abs .wrap => .iabsWrap
+  | .unary .neg .defined => .inegDefined
+  | .unary .abs .defined => .iabsDefined
+  | .band => .band
+  | .bor => .bor
+  | .bxor => .bxor
+  | .bnot => .bnot
 
 /-- Go on from the value of an expression that calls no function of the
 program. -/
@@ -274,14 +275,11 @@ def withExpr {Q : Type} (p : Whitefoot.Program) (act : ActId) (scope : List (Str
   | .bool b => k (Owned.bool b)
   | .infix a op b =>
     withAtom act scope a fun x => withAtom act scope b fun y =>
-      match toValue x, toValue y with
-      | some vx, some vy => fromEval (Whitefoot.evalInfix op vx vy) fun r => k (infixResult op x y r)
-      | _, _ => .outside "an operation on a value outside the fragment"
+      match infixFamily op with
+      | some o => Op.step NanRule.canonical o [] [x, y] k
+      | none => .outside "a spelling that names no family"
   | .op o as =>
-    withAtoms act scope as fun xs =>
-      match xs.mapM toValue with
-      | some vs => fromEval (Whitefoot.evalOp o vs) k
-      | none => .outside "an operation on a value outside the fragment"
+    withAtoms act scope as fun xs => Op.step NanRule.canonical (tableFamily o) [] xs k
   | .call path targs as =>
     match p.callee? path, targs, as with
     | some .exitStatus, [], [("code", a)] =>

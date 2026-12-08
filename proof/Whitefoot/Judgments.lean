@@ -39,6 +39,51 @@ inductive LookupOthers where
   | classes (classes : List String)
   deriving Repr
 
+/-- How an obligation the one derivation does not derive stands [DER-1]:
+refuted or unproved. -/
+inductive Disposition where
+  | refuted
+  | unproved
+  deriving DecidableEq, Repr
+
+/-- An obligation of an occurrence of an operation table row [OP-17]: its
+positive domain atom, the predicate, the selected type arguments and the
+operands' positions; or the Domain cell's relation of the row a spelling
+names, over its operands. -/
+inductive Obligation where
+  | atom (pred : String) (tys : List Ty) (operands : List Nat)
+  | domain (row : String)
+  deriving Repr
+
+/-- How an operation's resolution fails [OP-7]: no family, a wrong number of
+operands or operands of the wrong kind, a written type argument the row does
+not take, or agreeing operands with no row whose Operand types cell their
+types or the written pair meet. -/
+inductive ResolveFailure where
+  | noFamily
+  | argCount (expected given : Nat)
+  | argKind
+  | writtenArg
+  | noRow (tys targs : List Ty)
+  deriving Repr
+
+/-- How a subscript fails [OP-4]: a base whose cell admits no subscript, a run
+selector in another use, an offset outside its cell's offset type or exact
+value mode, or the bounds obligation with its disposition. -/
+inductive SubscriptFailure where
+  | noSubscript (base : Ty)
+  | runSelectorUse
+  | offset (expected : Ty)
+  | bounds (d : Disposition)
+  deriving Repr
+
+/-- What a branch condition fails [OP-5]: its value mode and type, or its
+being redundant, with its decided truth. -/
+inductive ConditionFailure where
+  | modeAndType (exact : Bool) (ty : Ty)
+  | redundant (truth : Bool)
+  deriving Repr
+
 /-- The payload of a rejection [DIAG-1], as its rule's Rejection line names
 it. -/
 inductive Payload where
@@ -54,6 +99,22 @@ inductive Payload where
   | lookup (spelling role constClass : String) (others : LookupOthers)
   /-- OP-7's refusal of `==` or `!=` (part L5): the operands' type. -/
   | operands (ty : Ty)
+  /-- OP-17 and OP-4: the obligation and its disposition. -/
+  | obligation (o : Obligation) (d : Disposition)
+  /-- OP-7: the spelling and the failed resolution. -/
+  | resolution (spelling : String) (f : ResolveFailure)
+  /-- OP-4: the condition that fails. -/
+  | subscript (f : SubscriptFailure)
+  /-- OP-5: the condition's failure. -/
+  | condition (f : ConditionFailure)
+  /-- OP-10 and OP-14: the argument's type and the shapes the row admits. -/
+  | shape (arg : Ty) (admitted : List String)
+  /-- OP-11: the two targets whose proper-ancestry exclusion is unproved, or
+  the copy place. -/
+  | exchange (targets : List String) (copyPlace : Bool)
+  /-- OP-12: the substituted path of p that f's row writes, moves out of or
+  frees. -/
+  | inPlace (path : List String)
   deriving Repr
 
 /-- What a rule states of the repair its rejection carries [DIAG-5]. DIAG-5
@@ -68,15 +129,17 @@ inductive Repair where
   /-- The repair of an `==` whose operands' type is not an equality type: the
   part OP-16 names (`eqRepairPart`). -/
   | eqPart (part : Ty)
+  /-- OP-5's repair of a redundant condition: remove the test and its dead
+  branch, keeping the selected branch, the true one or the false one, with its
+  execution and delivery [GIVE-1]. -/
+  | removeTest (keeps : Bool)
   deriving Repr
 
-/-- A verdict: acceptance; a rejection by a rule at a site in a stage, with its
-payload and the repair it carries, if any; or no verdict, where the program
-uses what the model does not hold yet. -/
+/-- A verdict: acceptance, or a rejection by a rule at a site in a stage, with
+its payload and the repair it carries, if any. -/
 inductive Verdict where
   | accept
   | reject (rule : String) (stage : Stage) (site : String) (payload : Payload) (repair : Option Repair)
-  | outside (why : String)
   deriving Repr
 
 /-- Whether a verdict accepts. -/
@@ -369,12 +432,10 @@ def cvalueRepair (inv : Inventory) : CValue → Ty → Repair
 every other const that has none standing for its declared type, with a value
 no `cvalue` reads, as `evalCV` only copies the value an IDENT names. So each
 fault is the const's own, whatever the consts it names hold. Of these, the
-first in item order whose `cvalue` defines no value of its type, and where
-none does, the float fault of the first at a float type, so a float const the
-model cannot judge hides no rejection it can judge. Where no const has a
-fault of its own, the fault of the first without a value judged with the
-values alone, whose `cvalue` names a const that has none. So a module with a
-const that has no value is never accepted. -/
+first in item order whose `cvalue` defines no value of its type. Where no
+const has a fault of its own, the fault of the first without a value judged
+with the values alone, whose `cvalue` names a const that has none. So a module
+with a const that has no value is never accepted. -/
 def firstFault (inv : Inventory) (env : ConstEnv) (items : List ConstItem) : Option CFault :=
   let missing := items.filter fun c => !env.any (·.1 == c.name)
   let faultIn (e : ConstEnv) (c : ConstItem) : Option CFault :=
@@ -383,10 +444,9 @@ def firstFault (inv : Inventory) (env : ConstEnv) (items : List ConstItem) : Opt
     | .ok _ => none
   let typed : ConstEnv := env ++ missing.map fun c => (c.name, c.ty, Owned.unit)
   let faults := missing.filterMap (faultIn typed)
-  match faults.find? (fun | .noValue .. => true | .float => false), faults.head? with
-  | some f, _ => some f
-  | none, some f => some f
-  | none, none => missing.head?.bind (faultIn env)
+  match faults.head? with
+  | some f => some f
+  | none => missing.head?.bind (faultIn env)
 
 -- spec CONST-2 1e1f091c366696a8
 -- spec CONST-2 f681d11e91ef2889
@@ -396,8 +456,7 @@ the lookup payload; then, in the semantic stage, each const item's type
 admitted, the dependency graph acyclic, each `cvalue` defining a value of its
 type, and no target or argument writing a const item, each refused with the
 condition that fails. Every rejection carries a repair, one that states a
-STRING's byte length for a STRING of another byte length. A `cvalue` at a
-float type gets no verdict: the machine holds no float value yet. -/
+STRING's byte length for a STRING of another byte length. -/
 def judgeConst2 (inv : Inventory) (p : ConstProgram) : Verdict :=
   let reject (site : String) (f : ConstFailure) (r : Repair) : Verdict :=
     .reject "CONST-2" .semantic site (.constCondition f) (some r)
@@ -411,7 +470,6 @@ def judgeConst2 (inv : Inventory) (p : ConstProgram) : Verdict :=
       | some x => reject "const item" (.cycle x) .given
       | none =>
         match firstFault inv (evalConsts inv p.visible p.items) p.items with
-        | some .float => .outside "a value of a float type, which the machine does not hold until part L5"
         | some (.noValue cv t) => reject "cvalue" (.noValue cv t) (cvalueRepair inv cv t)
         | none =>
           match p.writes with

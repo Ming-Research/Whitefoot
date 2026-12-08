@@ -21,6 +21,18 @@ import Whitefoot.Equality
 import Whitefoot.Constants
 import Whitefoot.Judgments
 import Whitefoot.StatementsL3
+import Whitefoot.Numeric
+import Whitefoot.Float
+import Whitefoot.Ops
+import Whitefoot.OpLayout
+import Whitefoot.OpFacts
+import Whitefoot.OpRows
+import Whitefoot.OpRowsFloat
+import Whitefoot.OpWindows
+import Whitefoot.OpTable
+import Whitefoot.OpMeaning
+import Whitefoot.OpJudgments
+import Whitefoot.OpStatements
 import Whitefoot.Modules.View
 import Whitefoot.Modules.Graph
 import Whitefoot.Modules.Inventory
@@ -34,7 +46,10 @@ The model of the redesigned specification in `spec/next/`, one part per
 chapter (`research/investigations/spec-redesign/SKELETON.md`, "The Lean
 model"). Part L1 is the machine of chapter 2 and its interpreter; part L3
 the types of chapter 6, the type property table, layout ceilings, value
-equality and const items; part L7 the relation language of chapter 10, read
+equality and const items; part L5 the operation table of chapter 8, its
+rows as functions of L1's values, their result facts read in L7's relations,
+and the judgments of operations, subscripts, conditions, measures and window
+operations; part L7 the relation language of chapter 10, read
 on L1's values and places, with what other chapters give it collected in
 `RelSetting` and `PlaceCtx`; part L13, under `Modules/`, chapter 5's module
 graph, packages, module verdicts and composition.

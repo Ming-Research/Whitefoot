@@ -321,6 +321,120 @@ def integralOf? (f : FloatFmt) (b : Nat) : Option Int :=
     else none
   | _ => none
 
+/-- Whether an encoding is an infinity or a NaN. -/
+def isNonFinite (f : FloatFmt) (b : Nat) : Bool :=
+  match decode f b with
+  | .fin .. => false
+  | _ => true
+
+/-- The rounding of an integer to a format, integer zero giving positive zero:
+`cvt.nearest`'s value outside `cvt`'s Domain, and `cvt`'s value inside it,
+where the rounding is exact. -/
+def intToFloatBits (f : FloatFmt) (z : Int) : Nat :=
+  if z == 0 then zeroBits f false else roundBits f (decide (z < 0)) z.natAbs 1 0
+
+/-- A float of one format converted to another: its value rounded once, its
+zero sign and an infinity's sign kept, the canonical quiet NaN for a NaN. From
+`f32` to `f64` the rounding is exact. -/
+def floatToFloatBits (src dst : FloatFmt) (b : Nat) : Nat :=
+  match decode src b with
+  | .nan => canonicalNaN dst
+  | .inf s => infBits dst s
+  | .fin s m e => if m == 0 then zeroBits dst s else roundBits dst s m 1 e
+
+/-- The value a float literal denotes in a format [FORM-5]: with C the integer
+of its integer and fraction digits, F the number of fraction digits and E its
+exponent, signed zero when C is zero, the leading `-` selecting negative zero,
+and otherwise C × 10^(E − F) with the sign applied, rounded once to nearest
+with ties to even. A literal that rounds to an infinity is not legal [FORM-7,
+part L2], so this never meets one in an accepted program. -/
+def decimalBits (f : FloatFmt) (neg : Bool) (c fracDigits : Nat) (e : Int) : Nat :=
+  if c == 0 then zeroBits f neg
+  else
+    let x := e - fracDigits
+    if 0 ≤ x then roundBits f neg (c * 10 ^ x.toNat) 1 0
+    else roundBits f neg c (10 ^ (-x).toNat) 0
+
+/-! ## The rounding, stated -/
+
+/-- An exact rational `num / den`, `den` positive. -/
+structure Ratio where
+  num : Int
+  den : Nat
+  deriving Repr
+
+namespace Ratio
+
+/-- (-1)^neg * n / d * 2^e. -/
+def ofScaled (neg : Bool) (n d : Nat) (e : Int) : Ratio :=
+  if 0 ≤ e then ⟨signed neg (n * 2 ^ e.toNat), d⟩ else ⟨signed neg n, d * 2 ^ (-e).toNat⟩
+
+/-- |x - y|, as a ratio. -/
+def dist (x y : Ratio) : Ratio :=
+  ⟨(x.num * y.den - y.num * x.den).natAbs, x.den * y.den⟩
+
+/-- x <= y. -/
+def le (x y : Ratio) : Prop := x.num * y.den ≤ y.num * x.den
+
+/-- x = y as rationals. -/
+def same (x y : Ratio) : Prop := x.num * y.den = y.num * x.den
+
+end Ratio
+
+/-- A candidate of the rounding of a finite value to a format: a finite
+encoding, or -2^(E + 1) or 2^(E + 1). -/
+inductive Candidate where
+  | enc (b : Nat)
+  | big (neg : Bool)
+
+namespace Candidate
+
+/-- Whether a candidate is one of the format's. -/
+def Valid (f : FloatFmt) : Candidate → Prop
+  | .enc b => b < 2 ^ f.width ∧ isNonFinite f b = false
+  | .big _ => True
+
+/-- A candidate's value. -/
+def value (f : FloatFmt) : Candidate → Ratio
+  | .enc b =>
+    match decode f b with
+    | .fin s m e => Ratio.ofScaled s m 1 e
+    | _ => ⟨0, 1⟩
+  | .big neg => Ratio.ofScaled neg 1 1 ((f.bias : Int) + 1)
+
+-- spec OP-17 3d62be3aadcacb08
+/-- A candidate is even when the least significant bit of its encoding is
+zero, and -2^(E + 1) and 2^(E + 1) are even. -/
+def even : Candidate → Bool
+  | .enc b => b % 2 == 0
+  | .big _ => true
+
+/-- The encoding the rounding gives when it selects a candidate: a selected
+±2^(E + 1) gives the infinity with the value's sign and a selected zero the
+zero with its sign. -/
+def result (f : FloatFmt) (neg : Bool) : Candidate → Nat
+  | .enc b =>
+    match decode f b with
+    | .fin _ m _ => if m == 0 then zeroBits f neg else b
+    | _ => b
+  | .big _ => infBits f neg
+
+end Candidate
+
+-- spec OP-17 b3e603d2bbc5cdbc
+-- spec OP-17 72835ea9aded5feb
+/-- `b` is the rounding of the finite nonzero value v = (-1)^neg * n / d * 2^e
+to the format: it is what a candidate nearest v gives, and of two candidates
+of different values equally near, the selected one is even
+(roundTiesToEven, with gradual underflow, since the subnormal encodings are
+candidates). `RoundIsRounding` states that `roundBits` computes it. -/
+def IsRounding (f : FloatFmt) (neg : Bool) (n d : Nat) (e : Int) (b : Nat) : Prop :=
+  let v := Ratio.ofScaled neg n d e
+  ∃ c, c.Valid f ∧ c.result f neg = b ∧
+    (∀ c', c'.Valid f → (Ratio.dist v (c.value f)).le (Ratio.dist v (c'.value f))) ∧
+    (∀ c', c'.Valid f → (Ratio.dist v (c'.value f)).same (Ratio.dist v (c.value f)) →
+      ¬ (c'.value f).same (c.value f) → c.even = true)
+
 /-- The rule that picks the bits of a NaN the specification leaves unstated:
 a parameter, so that every statement holds whichever bits a target gives. It
 sees the operation's format and operand encodings, and whatever it picks

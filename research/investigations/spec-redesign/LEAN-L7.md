@@ -115,6 +115,16 @@ prefix, and keeps it across a write of the contents.
     (`Owned.bool`). L7 reads a `Bool` value through `Owned.bool`, and its
     fixtures' settings list `False` first to match L1, so a setting built
     from L3 agrees with the machine once L1 numbers `true` 0.
+- **Part L5.** L7 merged first, so L5 (item 493) filled the four operation
+  fields in `OpTable.lean`: `opRowType`, `opRowTotal`, `opRowQuery` and
+  `opRowValue`, the last at a NaN rule. `rowValue` now takes the operands'
+  types beside their values: a relation reads an integer as its value alone
+  (`Val.int`), and a row's value at a fixed-width type needs that type, so
+  `evalVal` passes `typesOf` of the arguments. L5's result facts are relations
+  of this language, read by `evalRel` in `factSetting` (`OpMeaning.lean`),
+  whose `hasMeasure` and `measure` read a window's `len`, `cap` and `head`
+  through the window layout parameter (`OpLayout.lean`) until L4 gives
+  WIN-1's storage.
 
 ## Readings the model makes
 

@@ -1,5 +1,6 @@
 import Whitefoot.Equality
 import Whitefoot.Layout
+import Whitefoot.Float
 
 /-!
 # Const items (CONST-2)
@@ -15,12 +16,10 @@ namespace Kernel
 -- spec CONST-2 2553b7d1ae37a189
 -- spec CONST-2 63d0058011aaf646
 /-- A `cvalue`: an integer literal with the type its suffix names [FORM-5], a
-float literal with its suffix's width, a unit literal, a STRING, an IDENT
-naming another const, a list `[cvalue, ...]`, or a construction naming its
-type, for an enum its variant, and each field's value in order. A float
-literal is kept as its text: the machine's values hold no float until part L5
-gives the float rows, so the value of a float type is outside this model
-(`CFault.float`). -/
+float literal with its text before the suffix and its suffix's width, a unit
+literal, a STRING, an IDENT naming another const, a list `[cvalue, ...]`, or a
+construction naming its type, for an enum its variant, and each field's value
+in order. -/
 inductive CValue where
   | num (n : Int) (suffix : Ty)
   | floatLit (text : String) (bits : Nat)
@@ -64,19 +63,45 @@ def stringBytes (text : String) : List Owned :=
   text.toUTF8.toList.map fun b => Owned.int 8 false b.toNat
 
 /-- Why a `cvalue` defines no value of a type: the innermost `cvalue` that
-defines none and the type it is judged at, or a float type, whose values the
-machine does not hold until part L5 gives the float rows, so the model gives
-no verdict on it. -/
+defines none and the type it is judged at. -/
 inductive CFault where
   | noValue (cv : CValue) (ty : Ty)
-  | float
   deriving Repr
+
+/-- The digits of a text as a natural number, when it is one or more decimal
+digits. -/
+def digitsOf? (cs : List Char) : Option Nat :=
+  if cs.isEmpty || !cs.all Char.isDigit then none
+  else some (cs.foldl (fun n c => n * 10 + (c.toNat - '0'.toNat)) 0)
+
+/-- A finite float literal's text before its suffix, `-?D.F(e-?X)?` [FORM-5]:
+its sign, C, the integer formed by its integer and fraction digits, F, the
+number of fraction digits, and E, the signed exponent, zero when there is
+none. -/
+def parseDecimal (text : String) : Option (Bool × Nat × Nat × Int) :=
+  let cs := text.toList
+  let (neg, body) := match cs with
+    | '-' :: rest => (true, rest)
+    | rest => (false, rest)
+  let (mant, ex) := (body.takeWhile (· != 'e'), body.dropWhile (· != 'e'))
+  let ip := mant.takeWhile (· != '.')
+  let fp := (mant.dropWhile (· != '.')).drop 1
+  if !(mant.contains '.') then none
+  else
+    match digitsOf? (ip ++ fp), digitsOf? ip, digitsOf? fp with
+    | some c, some _, some _ =>
+      match ex with
+      | [] => some (neg, c, fp.length, 0)
+      | _ :: '-' :: xs => (digitsOf? xs).map fun x => (neg, c, fp.length, -(x : Int))
+      | _ :: xs => (digitsOf? xs).map fun x => (neg, c, fp.length, (x : Int))
+    | _, _, _ => none
 
 mutual
 -- spec CONST-2 1bb1cdecb03bdf0e
 /-- The value a `cvalue` defines at a type, or the fault where it defines none:
 a type whose Parts cell is `none` takes a literal whose suffix names exactly
-that type, its value in the type's range, or an IDENT naming a const of
+that type, an integer in the type's range or a float literal's value, rounded
+once to nearest with ties to even (`decimalBits`), or an IDENT naming a const of
 exactly that type; a type whose Measures cell is `len
 constant` takes exactly `len` entries of its element type, or, for `u8`
 elements, a STRING whose UTF-8 byte length is `len`; a type whose Parts cell
@@ -85,7 +110,13 @@ every field in declared order; a type whose Parts cell is `payload fields
 owned`, the construction of one of its variants writing every payload field
 in declared order. -/
 def evalCV (inv : Inventory) (env : ConstEnv) : CValue → Ty → Except CFault Owned
-  | _, .float _ => .error .float
+  | .floatLit text bits, .float b =>
+    match FloatFmt.ofWidth? b, parseDecimal text with
+    | some f, some (neg, c, fd, e) =>
+      let x := decimalBits f neg c fd e
+      if bits == b && !isNonFinite f x then .ok (.float b x)
+      else .error (.noValue (.floatLit text bits) (.float b))
+    | _, _ => .error (.noValue (.floatLit text bits) (.float b))
   | .num n suffix, .int b s =>
     if suffix == .int b s && inRange b s n then .ok (.int b s n) else .error (.noValue (.num n suffix) (.int b s))
   | .unitLit, .unit => .ok .unit

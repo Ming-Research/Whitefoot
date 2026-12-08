@@ -93,9 +93,11 @@ structure RelSetting where
   rowTotal : String → List Ty → Bool
   /-- Whether a row is a domain query [OP-17] (L5). -/
   rowQuery : String → Bool
-  /-- A row's Result value at its type arguments and operand values, where
-  its Domain admits them [OP-17] (L5). -/
-  rowValue : String → List Ty → List Val → Option Val
+  /-- A row's Result value at its type arguments, its operands' types and its
+  operand values, where its Domain admits them [OP-17] (L5). A relation reads
+  an integer as its mathematical value alone, so the operands' types give
+  each its width and signedness, which an integer row's value reads. -/
+  rowValue : String → List Ty → List Ty → List Val → Option Val
   /-- The type of a named const [CONST-2] or an integer const generic
   [MSR-6], and the integer it folds to where its type is an integer, which
   REL-2 folds and REL-5 types where no store is (L3). A named const's value,

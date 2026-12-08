@@ -31,8 +31,8 @@ def intTyNames : List (String × Whitefoot.IntTy) :=
 
 /-- The type of a width and signedness. -/
 def oldInt (bits : Nat) (signed : Bool) : Whitefoot.Ty :=
-  match intTy? bits signed with
-  | some t => .int t
+  match intTyNames.find? fun (_, t) => t.bits == bits && t.signed == signed with
+  | some (_, t) => .int t
   | none => .named ["int", toString bits, toString signed]
 
 /-- The number of slots of an array value. -/
@@ -80,7 +80,7 @@ def oldSetting : RelSetting where
   rowType _ _ _ := none
   rowTotal _ _ := false
   rowQuery _ := false
-  rowValue _ _ _ := none
+  rowValue _ _ _ _ := none
   constant _ := none
   Carried := Unit
   carries _ := []
