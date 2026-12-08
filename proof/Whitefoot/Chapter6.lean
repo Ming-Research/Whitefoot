@@ -419,7 +419,7 @@ def typedDecl (pr : Modules.Params) (l3 : L3Params) (inv : Inventory) (p : Progr
   if d.kind != .func || d.stmts.isEmpty then ({ d with written }, [])
   else
     let (st, cx) := typeDeclState sc inv
-    let calls := (d.writtenCalls.drop 1).filterMap fun (i, c) =>
+    let calls := d.writtenCalls.filterMap fun (i, c) =>
       (calleeView sc nt i c).map fun ce => ({ callee := ce, site := c.site } : CallView)
     let literals := (indexed d.stmts).flatMap fun (i, s) =>
       (s.exprs.flatMap Modules.ExprW.atoms).filterMap fun
