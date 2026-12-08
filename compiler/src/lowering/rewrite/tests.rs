@@ -2358,6 +2358,60 @@ fn returns_from_an_atomic_block_over_two_objects_compare_equal_with_todays_lower
     }
 }
 
+/// A return from an atomic statement one of whose groups its block takes in
+/// a branch, behind a taken word, that releases what a partial move left of
+/// a struct: today's lowering projects the field before the test of the
+/// taken word and releases it on the return's edge, after the test.
+const LAZY_EXITS: &[u8] = br#"struct Parts {
+  first: Box<u64>;
+  second: Box<u64>;
+}
+
+fn sink(value: Box<u64>) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn settle(small: &Shared<u8>, wide: &Shared<u64>, flag: Bool) -> result: u64 reads(small, wide) waits {
+  let first = box_new::<u64>(value: 5_u64);
+  let second = box_new::<u64>(value: 6_u64);
+  let parts = Parts(first: move first, second: move second);
+  let gone = sink(value: move parts.second);
+  atomic s = &small^, w = &wide^ {
+    if flag {
+      set w^ = w^ +wrap 1_u64;
+    }
+    if s^ == 0_u8 {
+      return gone;
+    }
+    set s^ = 0_u8;
+  }
+  return 2_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let small = shared_new::<u8>(value: 0_u8);
+  let wide = shared_new::<u64>(value: 0_u64);
+  let yes = True();
+  let settled = settle(small: &small, wide: &wide, flag: yes);
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+
+#[test]
+fn an_exit_through_a_lazily_taken_group_releases_on_its_edge_as_todays_lowering() {
+    let expanded = expanded_of(LAZY_EXITS, "settle");
+    assert!(
+        atomic_steps(&expanded)
+            .iter()
+            .flatten()
+            .any(|step| matches!(step, crate::IrAtomicStep::Flag { .. })),
+        "a group is taken behind a taken word"
+    );
+    for overlap in [OverlapLowering::Off, OverlapLowering::On] {
+        assert_rewritten_equal(LAZY_EXITS, overlap, &["settle"]);
+    }
+}
+
 /// A `continue` that leaves an atomic statement: today's lowering allocates
 /// the loop's update block before the blocks that give up the statement's
 /// object.
