@@ -285,13 +285,85 @@ pub(super) fn check_under_draft(directory: &Path, id: &str) -> Result<(), Compil
     })
 }
 
+/// The entries this process judges when a caller names them:
+/// `WHITEFOOT_LEDGER_ENTRIES` holds entry ids apart by white space, and only
+/// those entries are judged, each as a test named `ledger/<id>`. The fast
+/// workflow of the wf-agents engine names one entry as `ledger/<id>` this way
+/// (.github/workflows/fast.yml). Unset, every entry is judged.
+fn named_entries() -> Option<Vec<String>> {
+    let names = std::env::var("WHITEFOOT_LEDGER_ENTRIES").ok()?;
+    Some(names.split_whitespace().map(str::to_owned).collect())
+}
+
+/// Judges the entries `names` names, one at a time and in the order given,
+/// saying of each, as the walk says of a case it was asked for by name
+/// (`.github/junit.py` reads these lines): that it started, what it said, and
+/// its verdict as a test named `ledger/<id>`. An entry the draft's rules
+/// cannot yet judge passes with what it said, as the ledger's whole walk
+/// lists it and fails nothing until the switch; an id no entry has is said
+/// and is no test.
+fn judge_named(
+    entries: &[Entry],
+    map: &RuleMap,
+    names: &[String],
+    say: &mut dyn FnMut(String),
+    reach: &dyn Fn(&Entry) -> Verdict,
+) -> Report {
+    let mut whole = Report::default();
+    for name in names {
+        let Some(entry) = entries.iter().find(|entry| &entry.id == name) else {
+            say(format!("case ledger/{name}: no entry of the ledger has this id"));
+            continue;
+        };
+        say(format!("case ledger/{name} started"));
+        let report = judge(&[entry], map, reach);
+        for line in &report.failures {
+            say(format!("case ledger/{name} said {}", line.trim()));
+        }
+        for line in &report.unsupported {
+            say(format!(
+                "case ledger/{name} said unsupported under the draft's rules:{}",
+                line.trim().trim_start_matches(entry.id.as_str())
+            ));
+        }
+        if report.judged == 0 {
+            say(format!(
+                "case ledger/{name} said has no target: a removed case runs nothing"
+            ));
+        }
+        let word = if report.failures.is_empty() { "ok" } else { "FAILED" };
+        say(format!("test ledger/{name} ... {word}"));
+        whole.judged += report.judged;
+        whole.failures.extend(report.failures);
+        whole.unsupported.extend(report.unsupported);
+    }
+    whole
+}
+
 /// The ledger's targets hold under the draft's rules. The walk's parts run
 /// this test beside the walk, each over the entries its shard names
-/// (`.github/shard-tests.pl`).
+/// (`.github/shard-tests.pl`); where entries are named
+/// (`WHITEFOOT_LEDGER_ENTRIES`) it judges only those.
 #[test]
 fn the_ledger_reaches_its_target_under_the_draft_rules() {
     let entries = ledger();
     let map = rule_map();
+    if let Some(names) = named_entries() {
+        let report = judge_named(
+            &entries,
+            &map,
+            &names,
+            &mut |line| println!("{line}"),
+            &reach_under_draft,
+        );
+        assert!(
+            report.failures.is_empty(),
+            "{} named ledger entries miss their target under the draft's rules\n{}",
+            report.failures.len(),
+            report.failures.join("\n")
+        );
+        return;
+    }
     let (shard, shards) = shard();
     let selected = entries
         .iter()
@@ -395,4 +467,70 @@ fn ledger_entries_are_held_to_their_targets_under_mapped_rules() {
     assert!(report.unsupported[0].contains("gap"), "{report:?}");
     assert!(entries_of(r#"{"id":"both","target":{"kind":"accept"},"removed":true,"class":"tightened","why":"w"}"#).is_err());
     assert!(entries_of(r#"{"id":"neither","class":"tightened","why":"w"}"#).is_err());
+}
+
+#[test]
+fn named_ledger_entries_are_judged_alone_and_said_by_name() {
+    let map = rule_map_of(FIXTURE_MAP).expect("the fixture map reads");
+    let entries = entries_of(concat!(
+        r#"{"id":"merged","target":{"kind":"reject","rule":"KEEP-1"},"class":"renumbered","why":"w"}"#,
+        "\n",
+        r#"{"id":"differs","target":{"kind":"accept"},"class":"tightened","why":"w"}"#,
+        "\n",
+        r#"{"id":"gap","target":{"kind":"accept"},"class":"new-case","why":"w"}"#,
+        "\n",
+        r#"{"id":"gone","removed":true,"replaced_by":[],"obligations":[{"old":null,"new":null,"why":"w"}],"class":"capability-retired","why":"w"}"#,
+        "\n",
+        r#"{"id":"untouched","target":{"kind":"accept"},"class":"tightened","why":"w"}"#,
+        "\n",
+    ))
+    .expect("the fixture ledger reads");
+    let names = ["gap", "merged", "differs", "no-such-entry", "gone"]
+        .map(str::to_owned)
+        .to_vec();
+    let mut said = Vec::new();
+    let report = judge_named(
+        &entries,
+        &map,
+        &names,
+        &mut |line| said.push(line),
+        &|entry: &Entry| match entry.id.as_str() {
+            "merged" => reject("OLD-2"),
+            "differs" => reject("KEEP-1"),
+            "gap" => Verdict::Unsupported("a capability the draft's front end lacks".to_owned()),
+            other => panic!("entry {other} is judged though the caller did not name it"),
+        },
+    );
+    let tests = said
+        .iter()
+        .filter(|line| line.starts_with("test "))
+        .map(String::as_str)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        tests,
+        [
+            "test ledger/gap ... ok",
+            "test ledger/merged ... ok",
+            "test ledger/differs ... FAILED",
+            "test ledger/gone ... ok",
+        ],
+        "{said:#?}"
+    );
+    assert_eq!(said[0], "case ledger/gap started", "{said:#?}");
+    assert!(
+        said.iter().any(|line| line.starts_with("case ledger/gap said unsupported")),
+        "{said:#?}"
+    );
+    assert!(
+        said.iter().any(|line| line.starts_with("case ledger/differs said differs want")),
+        "{said:#?}"
+    );
+    assert!(
+        said.contains(&"case ledger/no-such-entry: no entry of the ledger has this id".to_owned()),
+        "{said:#?}"
+    );
+    assert!(!said.iter().any(|line| line.contains("untouched")), "{said:#?}");
+    assert_eq!(report.judged, 3, "{report:?}");
+    assert_eq!(report.failures.len(), 1, "{report:?}");
+    assert_eq!(report.unsupported.len(), 1, "{report:?}");
 }

@@ -22,6 +22,14 @@
 # a renamed test stops the corpus parts instead of leaving them to run it twice
 # or not at all. A filter is always exact: a test whose name only contains one
 # of those names is neither skipped nor run by their parts.
+#
+# Every run also asks libtest for each test's seconds (`--report-time`, which
+# stable libtest accepts only with `-Z unstable-options`), so that
+# .github/junit.py gives each testcase a time and the engine can judge a test
+# by it. libtest allows that option where RUSTC_BOOTSTRAP is set, and the
+# variable is given only to the process that runs a test binary, through
+# cargo's target runner, never to rustc: the build stays a stable build and
+# keeps its cache.
 use strict;
 use warnings;
 
@@ -30,6 +38,8 @@ my $walk = 'conformance::adapter::the_corpus_reaches_its_declared_verdict_throug
 my $receipts = 'conformance::adapter::a_shared_proof_receipt_cache_reaches_every_declared_source_verdict';
 my $ledger = 'conformance::adapter::ledger::the_ledger_reaches_its_target_under_the_draft_rules';
 my @corpus_targets = ('--bins', '--test', '*');
+my @runner = ('--config', q{target.'cfg(unix)'.runner=['env','RUSTC_BOOTSTRAP=1']});
+my @times = ('-Z', 'unstable-options', '--report-time');
 my $quiet = 0;
 exit main(@ARGV);
 
@@ -118,7 +128,7 @@ sub command {
 
 sub cargo_test {
     my ($cargo, @targets) = @_;
-    return ($cargo, 'test', '--profile', 'gate', @targets, '--locked', '--offline');
+    return ($cargo, 'test', '--profile', 'gate', @targets, '--locked', '--offline', @runner);
 }
 
 # Run the tests named (exact) or all but those skipped, require libtest to
@@ -166,7 +176,7 @@ sub run_unit {
     @selected or die "test shards: unit $index/$count selects none of the " . scalar(@names) . " tests\n";
     print "test shards: unit $index/$count selects ", scalar(@selected), " of ", scalar(@names), " tests\n" unless $quiet;
     return run_selected($runner, "unit $index/$count", scalar(@selected), undef,
-        @test, '--', '--exact', @selected);
+        @test, '--', @times, '--exact', @selected);
 }
 
 sub run_corpus {
@@ -182,14 +192,14 @@ sub run_corpus {
     }
     if ($part eq 'walk') {
         return run_selected($runner, "corpus walk $index/$count", 2, "$index/$count",
-            @test, '--', '--exact', '--nocapture', $walk, $ledger);
+            @test, '--', @times, '--exact', '--nocapture', $walk, $ledger);
     }
     if ($part eq 'receipts') {
         return run_selected($runner, 'corpus receipts', 1, undef,
-            @test, '--', '--exact', '--nocapture', $receipts);
+            @test, '--', @times, '--exact', '--nocapture', $receipts);
     }
     return run_selected($runner, 'corpus rest', scalar(@names) - 3, undef,
-        @test, '--', '--exact', '--skip', $walk, '--skip', $receipts, '--skip', $ledger);
+        @test, '--', @times, '--exact', '--skip', $walk, '--skip', $receipts, '--skip', $ledger);
 }
 
 # The same orchestration against a stand-in for cargo and libtest, which
@@ -242,6 +252,8 @@ sub self_test {
         my (@filters, @skips);
         for my $i (0 .. $#arguments) {
             push @skips, $arguments[$i + 1] if $arguments[$i] eq '--skip';
+            # `-Z unstable-options` is libtest's option and its value, no filter.
+            next if $arguments[$i] eq '-Z' || ($i && $arguments[$i - 1] eq '-Z');
             push @filters, $arguments[$i] if $arguments[$i] !~ /^--/ && ($i == 0 || $arguments[$i - 1] ne '--skip');
         }
         my $matches = sub {
@@ -265,8 +277,13 @@ sub self_test {
     check(run_unit('cargo', 2, 3, $runner) == 0, 'unit shard passes');
     my @run_call = grep { !grep { $_ eq '--list' } @{$_->{command}} } @calls;
     check(@run_call == 1, 'unit runs one command');
-    check(join(' ', @{$run_call[0]{command}}) eq 'cargo test --profile gate --lib --locked --offline -- --exact m::t1 m::t4 m::t7',
-        'unit shard 2/3 runs positions 1 4 7 by exact name');
+    my $runner_text = join(' ', @runner);
+    my $times_text = join(' ', @times);
+    check(join(' ', @{$run_call[0]{command}}) eq "cargo test --profile gate --lib --locked --offline $runner_text -- $times_text --exact m::t1 m::t4 m::t7",
+        'unit shard 2/3 runs positions 1 4 7 by exact name, asking for each test\'s seconds');
+    check($runner_text =~ /RUSTC_BOOTSTRAP=1/ && $times_text eq '-Z unstable-options --report-time',
+        'the seconds are asked for with RUSTC_BOOTSTRAP given through cargo\'s test runner');
+
     check(!$run_call[0]{present}, 'a unit shard carries no walk variable');
     {
         local $ENV{SELF_TEST_REPORT_SHORT} = 1;
@@ -293,7 +310,7 @@ sub self_test {
     @calls = ();
     check(run_corpus('cargo', ['walk', 2, 3], $runner) == 0, 'the walk part passes');
     @run_call = grep { !grep { $_ eq '--list' } @{$_->{command}} } @calls;
-    check(join(' ', @{$run_call[0]{command}}) eq "cargo test --profile gate --bins --test * --locked --offline -- --exact --nocapture $walk $ledger",
+    check(join(' ', @{$run_call[0]{command}}) eq "cargo test --profile gate --bins --test * --locked --offline $runner_text -- $times_text --exact --nocapture $walk $ledger",
         'the walk part runs the walk and the ledger test by exact full name');
     check($run_call[0]{shard} eq '2/3', 'the walk part carries its shard');
     @calls = ();
@@ -307,7 +324,7 @@ sub self_test {
         check(run_corpus('cargo', ['rest'], $runner) == 0, 'the rest part passes');
         @run_call = grep { !grep { $_ eq '--list' } @{$_->{command}} } @calls;
         check(!$run_call[0]{present}, 'the rest part clears an ambient walk variable');
-        check(join(' ', @{$run_call[0]{command}}[-8 .. -1]) eq "-- --exact --skip $walk --skip $receipts --skip $ledger",
+        check(join(' ', @{$run_call[0]{command}}[-11 .. -1]) eq "-- $times_text --exact --skip $walk --skip $receipts --skip $ledger",
             'the rest part skips the three tests by exact full name');
     }
     {

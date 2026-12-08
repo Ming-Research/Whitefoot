@@ -196,12 +196,20 @@ compiler/build                  130        130        100        130         130
 # The build row is the owner's raise of 2026-12-07 to 115 s: with the draft
 # model's part L9 the build took 96.5 s on one hosted runner, while the same
 # content took 55.1 s and 88.6 s on two others; it stays provisional until 20
-# runs are recorded. The theorems and runs rows are new: each was set once by the rule above from
-# the runs of item 489's temporary workflow, whose logs name no CPU model, so
-# every Linux class has that value: of its four runs, theorems took 0.7 s at
-# the slowest, and runs 15.7 s at the slowest and 10.5 s at the median.
+# runs are recorded. A build that restored the Lake build directory a run on
+# main kept runs as `proof-build-cached` (.github/proof-check.sh, proof.yml);
+# its row is new and has no run yet, so every class holds the cold row's 115 s
+# until the runs on main after the change are recorded, when it is set once by
+# the rule above from them (the worst of them being a change to the module most
+# of the others import) and kept until a class has 20 runs; `proof-build` stays
+# the row of a build with nothing restored. The theorems and runs rows are new:
+# each was set once by the rule above from the runs of item 489's temporary
+# workflow, whose logs name no CPU model, so every Linux class has that value:
+# of its four runs, theorems took 0.7 s at the slowest, and runs 15.7 s at the
+# slowest and 10.5 s at the median.
 proof-coverage                  10         10         10         10          10          -      -
 proof-build                     115        115        115        115         115         -      -
+proof-build-cached              115        115        115        115         115         -      -
 proof-theorems                  10         10         10         10          10          -      -
 proof-conformance               10         10         10         10          10          -      -
 proof-runs                      25         25         25         25          25          -      -

@@ -30,7 +30,7 @@ research = "research/"
 # tool follow with the name of this setting. Only the compiler's Rust tests
 # have names. The measurements ([ci.measure.<name>] below) are named to
 # `run_tests` by their own names, and have no test names.
-test_names = "a Rust test of the compiler by its full name as `cargo test` prints it, its module path and function joined by `::`, such as `programs::wfgrep::wfgrep_searches_a_real_tree_and_agrees_with_grep`, with no test binary; a module, a binary or a part of a name names none; one conformance case as `conformance/` and its id in `tests/conformance/manifest.jsonl`, such as `conformance/type11-pos-formal-written-length-publication`, while `conformance::adapter::the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path` runs every case, which takes some minutes; the C runtime's tests, the static checks and the Lean models' proofs have no names and run as the checks `runtime`, `static` and `proof`; the check `proof` runs the Lean stages of `proof/` on the commit of its request and, where one fails, lists each Lean error with its file, line and column"
+test_names = "a Rust test of the compiler by its full name as `cargo test` prints it, its module path and function joined by `::`, such as `programs::wfgrep::wfgrep_searches_a_real_tree_and_agrees_with_grep`, with no test binary; a module, a binary or a part of a name names none; one conformance case as `conformance/` and its id in `tests/conformance/manifest.jsonl`, such as `conformance/type11-pos-formal-written-length-publication`, and one entry of the verdict ledger as `ledger/` and its id in `tests/conformance/next/ledger/`, such as `ledger/blk0-pos-a-routed-row-publishes-its-payload-on-the-some-arm`; a test that walks the whole corpus or the whole ledger, or takes more than 10 s on its own, is not named in a fast request: the fast check refuses it and, where it has a part, says which `conformance/<id>` or `ledger/<id>` to name for the part changed, and the full check before a merge runs the test whole (the tests refused are listed in `.github/fast-whole-walks.txt`); the C runtime's tests, the static checks and the Lean models' proofs have no names and run as the checks `runtime`, `static` and `proof`; the check `proof` runs the Lean stages of `proof/` on the commit of its request and, where one fails, lists each Lean error with its file, line and column"
 
 # Where the tests are, as git pathspecs: the files a line that changes only
 # the tests may change. They are the compiler's Rust test modules (each
@@ -91,9 +91,9 @@ workflow = "fast.yml"
 # stages' load off the 14900K and needs no toolchain installed there.
 runners = ["14900k", "github"]
 checks = ["static", "runtime", "proof"]
-# The tests run under libtest, as the gate runs them, which on stable Rust
-# gives no test's time and cannot stop one test; so the workflow takes no
-# limit for one test.
+# The tests run under libtest, as the gate runs them, which cannot stop one
+# test; so the workflow takes no limit for one test. It does ask libtest for each
+# test's seconds, which the results carry as the test's time.
 test_stop_input = ""
 # The input that takes the seconds all the named tests of a run may take: the
 # workflow stops the tests when they are used up and says which it stopped and
@@ -128,7 +128,8 @@ workflows = [
 # `windows-latest` in io-hosts.yml and `macos-15` in map-sanitizers.yml beside
 # it.
 runners = ["github"]
-# As for the fast workflow: libtest cannot stop one test.
+# As for the fast workflow: libtest cannot stop one test, and the results carry
+# each test's seconds.
 test_stop_input = ""
 # How long one of the workflows may take, its wait for a runner included. Its
 # longest job, on Windows or under a sanitizer, may take 30 minutes.

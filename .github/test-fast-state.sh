@@ -328,6 +328,117 @@ test "$(selected "corpus_root_test" "")" = "--test=corpus "
 test "$(selected "nested
 tests" "")" = ""
 
+# `select` reads the entries named too: the corpus test holds the ledger test.
+printf '' > "$work/select/names"
+printf '' > "$work/select/cases"
+printf 'entry-one\n' > "$work/select/ledger"
+test "$(cd "$work/select" && bash "$script" select names cases ledger 2> /dev/null | tr '\n' ' ')" = "--test=corpus "
+printf '' > "$work/select/ledger"
+test "$(cd "$work/select" && bash "$script" select names cases ledger 2> /dev/null | tr '\n' ' ')" = ""
+
+# `names` sorts what was named into tests, conformance cases and ledger
+# entries, refuses a listed whole walk with the part to name instead, and
+# refuses an entry for a commit whose ledger test does not read the entries
+# named. The list is given as a file of its own, as main's copy is, so a tree
+# that has no list is held to it too.
+mkdir -p "$work/names/compiler/tests/conformance/adapter" "$work/names/out"
+printf 'const ENTRIES: &str = "WHITEFOOT_LEDGER_ENTRIES";\n' > "$work/names/compiler/tests/conformance/adapter/ledger.rs"
+printf '%s\n' \
+    "# a comment names no test: backend::tests::commented	conformance/<id>	walks nothing" \
+    "" \
+    "conformance::adapter::walk_everything	conformance/<id>	walks every conformance case" \
+    "conformance::adapter::ledger::walk_the_ledger	ledger/<id>	walks every entry of the verdict ledger" \
+    "driver::tests::all_of_them	-	checks every conformance case with the new checker's recordings" \
+    > "$work/names/walks"
+printf '%s\n' \
+    "backend::tests::one" \
+    "  conformance/case-one  " \
+    "ledger/entry-one" \
+    "conformance::adapter::walk_everything" \
+    "conformance::adapter::ledger::walk_the_ledger" \
+    "driver::tests::all_of_them" \
+    "backend::tests::commented" \
+    "not a name!" \
+    "conformance/Not-Lowercase" \
+    > "$work/names/given"
+(cd "$work/names" && bash "$script" names given walks out > said)
+test "$(cat "$work/names/out/names")" = "backend::tests::one
+backend::tests::commented"
+test "$(cat "$work/names/out/cases")" = "case-one"
+test "$(cat "$work/names/out/ledger")" = "entry-one"
+test "$(cat "$work/names/out/named")" = "backend::tests::one
+conformance/case-one
+ledger/entry-one
+backend::tests::commented"
+test "$(cut -f1 "$work/names/out/refused")" = "conformance::adapter::walk_everything
+conformance::adapter::ledger::walk_the_ledger
+driver::tests::all_of_them"
+grep -qF "walks every conformance case; name conformance/<id> for the part you changed; the full check runs the whole walk" \
+    "$work/names/out/refused"
+grep -qF "walks every entry of the verdict ledger; name ledger/<id> for the part you changed" "$work/names/out/refused"
+grep -qF "checks every conformance case with the new checker's recordings and has no part to name; the full check runs it" \
+    "$work/names/out/refused"
+grep -q "No test is named not a name!" "$work/names/said"
+grep -q "No test is named conformance/Not-Lowercase" "$work/names/said"
+test ! -e "$work/names/.github"
+
+# A commit older than the entries' naming has a ledger test that would walk the
+# whole ledger: its entry is refused, a case and a test are not.
+mkdir -p "$work/old/compiler/tests/conformance/adapter" "$work/old/out"
+printf 'fn the_ledger_test() {}\n' > "$work/old/compiler/tests/conformance/adapter/ledger.rs"
+printf '%s\n' "ledger/entry-one" "conformance/case-one" "backend::tests::one" > "$work/old/given"
+(cd "$work/old" && bash "$script" names given "$work/names/walks" out > said)
+test ! -s "$work/old/out/ledger"
+grep -q "^ledger/entry-one	this commit predates ledger/<id> naming" "$work/old/out/refused"
+test "$(cat "$work/old/out/cases")" = "case-one"
+test "$(cat "$work/old/out/names")" = "backend::tests::one"
+# A tree with no ledger test file at all is as old.
+rm "$work/old/compiler/tests/conformance/adapter/ledger.rs"
+(cd "$work/old" && bash "$script" names given "$work/names/walks" out > said)
+test ! -s "$work/old/out/ledger"
+test "$(wc -l < "$work/old/out/refused" | tr -d ' ')" = 1
+
+# Every name on the list of whole walks is a test of this repository's own
+# sources, at the module its name says, and the list opens by naming its
+# decision; a name no test has makes the check fail.
+repository=$(cd "$(dirname "$script")/.." && pwd)
+list_names_exist() {
+    local list=$1 root=$2 bad=0 line name function parent
+    while IFS= read -r line; do
+        case $line in '#'* | '') continue ;; esac
+        name=${line%%$'\t'*}
+        function=${name##*::}
+        # The module the function stands in, which an inline `tests` module is
+        # not a file of: the last segment of the path before it that is not `tests`.
+        parent=${name%::*}
+        while [ "${parent##*::}" = tests ] && [ "$parent" != tests ]; do parent=${parent%::*}; done
+        parent=${parent##*::}
+        if [ "$name" = "$function" ] || [ "$(awk -F '\t' '{ print NF }' <<< "$line")" -ne 3 ]; then
+            echo "the whole-walk list has a line that is not a full test name with its part and what it walks: $line" >&2
+            bad=1
+            continue
+        fi
+        if ! grep -rwl "fn $function" "$root/compiler/src" "$root/compiler/tests" 2> /dev/null \
+            | grep -qE "/$parent(\.rs|/)"; then
+            echo "the whole-walk list names $name, which no test of the sources is" >&2
+            bad=1
+        fi
+    done < "$list"
+    return "$bad"
+}
+head -1 "$repository/.github/fast-whole-walks.txt" | grep -q "fast-checks-never-run-a-whole-walk"
+list_names_exist "$repository/.github/fast-whole-walks.txt" "$repository"
+printf '%s\n' "conformance::adapter::there_is_no_such_test	conformance/<id>	walks nothing" > "$work/bogus-walks"
+if list_names_exist "$work/bogus-walks" "$repository" 2> /dev/null; then
+    echo "a name no test has was taken for a test of the sources" >&2
+    exit 1
+fi
+printf '%s\n' "conformance::adapter::the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path" > "$work/bogus-walks"
+if list_names_exist "$work/bogus-walks" "$repository" 2> /dev/null; then
+    echo "a line with no part and no walk was taken for a whole-walk line" >&2
+    exit 1
+fi
+
 # `clear` removes what the last job left in the runner's checkout but for
 # `compiler/target` and `compiler/.scratch`, which the jobs keep.
 git init --quiet "$work/runner"
