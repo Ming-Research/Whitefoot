@@ -707,7 +707,7 @@ inductive Miss where
 
 /-- What a declaration's lookups read: the program, the module and record
 it is in, the declaration and its locals. -/
-structure Scope where
+structure NameScope where
   pr : Modules.Params
   l3 : L3Params
   p : Program
@@ -716,8 +716,8 @@ structure Scope where
   d : DeclView
   locals : List LocalDecl
 
-def Scope.of (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId) (f : FileId) (d : DeclView) :
-    Scope :=
+def NameScope.of (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId) (f : FileId) (d : DeclView) :
+    NameScope :=
   { pr, l3, p, m, f, d, locals := localsOf d }
 
 /-- The L13 domains a name domain reads at module level. -/
@@ -731,7 +731,7 @@ def NameDomain.moduleDomains : NameDomain → List Domain
 part L13's `resolveName` finds in each of the domain's L13 domains, with
 its classes in that domain, and the prelude's constructors and built-in
 bounds of that spelling. -/
-def moduleCandidates (sc : Scope) (dom : NameDomain) (name : String) : List Found :=
+def moduleCandidates (sc : NameScope) (dom : NameDomain) (name : String) : List Found :=
   let ts := (dom.moduleDomains.filterMap fun md => Modules.resolveName sc.pr sc.p sc.m sc.f md name).flatMap
     fun t => ((targetClasses sc.pr sc.l3 t).filter (·.domain == dom)).map fun c => Found.target t c
   let extras := (sc.l3.prelExtra.filter fun x => x.1 == name && x.2.domain == dom).map fun x =>
@@ -743,7 +743,7 @@ def moduleCandidates (sc : Scope) (dom : NameDomain) (name : String) : List Foun
 spelling in its domain visible at its point, and the module's, the
 compilation root's and the prelude's declarations of that spelling in that
 domain, each of a class the use admits. -/
-def Scope.candidates (sc : Scope) (u : NameUse) : List Found :=
+def NameScope.candidates (sc : NameScope) (u : NameUse) : List Found :=
   match u.path.single? with
   | none => []
   | some name =>
@@ -765,7 +765,7 @@ enclosing loop, past inner loops. A qualified path is part L13's
 `resolvePath`, MOD-5 judging its failure. The lookup fixes only the
 declaration the use names; the type and bound of what it names are judged
 later. -/
-def lookup (sc : Scope) (u : NameUse) : Except Miss Found :=
+def lookup (sc : NameScope) (u : NameUse) : Except Miss Found :=
   match u.path.single? with
   | none =>
     let ts := (u.domain.moduleDomains.filterMap fun md => Modules.resolvePath sc.pr sc.p sc.m sc.f md u.path).flatMap

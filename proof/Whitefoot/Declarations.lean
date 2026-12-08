@@ -174,7 +174,7 @@ inductive GroupTarget where
   | iface (r : DeclRef) (i : DeclView)
 
 /-- The group a name written in an argument list names, if it names one. -/
-def groupTarget (sc : Scope) (pt : Point) (site : Site) (q : Modules.Path) : Option GroupTarget :=
+def groupTarget (sc : NameScope) (pt : Point) (site : Site) (q : Modules.Path) : Option GroupTarget :=
   match lookup sc (groupUse q pt site) with
   | .ok (.target (.decl r d) _) =>
     if d.kind == .binding then some (.binding r d)
@@ -183,11 +183,11 @@ def groupTarget (sc : Scope) (pt : Point) (site : Site) (q : Modules.Path) : Opt
   | _ => none
 
 /-- A declaration a lookup finds, with the scope it is read in. -/
-def scopeOf (sc : Scope) (r : DeclRef) (d : DeclView) : Option Scope :=
-  (declSource sc.p r).map fun (m, f) => Scope.of sc.pr sc.l3 sc.p m f d
+def scopeOf (sc : NameScope) (r : DeclRef) (d : DeclView) : Option NameScope :=
+  (declSource sc.p r).map fun (m, f) => NameScope.of sc.pr sc.l3 sc.p m f d
 
 /-- The interface a group introduction names, with the scope it is read in. -/
-def groupScope (sc : Scope) (g : Generic) : Option (DeclRef × Scope) :=
+def groupScope (sc : NameScope) (g : Generic) : Option (DeclRef × NameScope) :=
   match g.group with
   | some q =>
     match Modules.resolvePath sc.pr sc.p sc.m sc.f .typeName q with
@@ -197,7 +197,7 @@ def groupScope (sc : Scope) (g : Generic) : Option (DeclRef × Scope) :=
 
 /-- The introductions of the interface `r` in a declaration's generic list,
 each with its position in the list. -/
-def introductions (sc : Scope) (r : DeclRef) : List (Nat × Generic) :=
+def introductions (sc : NameScope) (r : DeclRef) : List (Nat × Generic) :=
   (Modules.indexed sc.d.header.generics).filter fun (_, g) =>
     g.kind == "interface" && ((groupScope sc g).map (·.1 == r)).getD false
 
@@ -211,7 +211,7 @@ def itemName : TyW → Option String
 /-- The introduction an interface application names: the one in-scope
 introduction of that interface whose binders are the application's written
 names, in order [FN-3]. -/
-def introductionOf (sc : Scope) (r : DeclRef) (items : List TyW) : Option (Nat × Generic) :=
+def introductionOf (sc : NameScope) (r : DeclRef) (items : List TyW) : Option (Nat × Generic) :=
   (introductions sc r).find? fun (_, g) => g.binders.map some == items.map itemName
 
 /-- The tokens of `n` written items at the front of a token list in prefix
@@ -260,7 +260,7 @@ def typeNameUse (q : Modules.Path) (pt : Point) (site : Site) : NameUse :=
 -- spec CONST-1 c478af8d18eadde7
 /-- A const argument's term: a bare decimal literal read as a `u64`, or a
 name: a const generic's parameter, or a named const's value. -/
-def elabCTerm (sc : Scope) (pt : Point) (site : Site) : CTerm → Except (Option Rejection) CArg
+def elabCTerm (sc : NameScope) (pt : Point) (site : Site) : CTerm → Except (Option Rejection) CArg
   | .num n => .ok (.lit n)
   | .name s =>
     match lookup sc (constNameUse s pt site) with
@@ -270,7 +270,7 @@ def elabCTerm (sc : Scope) (pt : Point) (site : Site) : CTerm → Except (Option
     | .ok _ => .ok (.named s)
 
 /-- A const argument as written: a term, or one operation over two terms. -/
-def elabConst (sc : Scope) (pt : Point) (site : Site) (c : ConstW) : Except (Option Rejection) CArg := do
+def elabConst (sc : NameScope) (pt : Point) (site : Site) (c : ConstW) : Except (Option Rejection) CArg := do
   let a ← elabCTerm sc pt site c.left
   match c.op with
   | none => pure a
@@ -281,7 +281,7 @@ def elabConst (sc : Scope) (pt : Point) (site : Site) (c : ConstW) : Except (Opt
 /-- The type a type name's target and arguments make: a type parameter, a
 prelude or host nominal, or a program's nominal by its module and name;
 the prelude name of the paged run is the referent `Run<T>`. -/
-def namedTy (f : Found) (args : List TArg) (sc : Scope) : Ty :=
+def namedTy (f : Found) (args : List TArg) (sc : NameScope) : Ty :=
   let ts := args.filterMap fun | .ty t => some t | _ => none
   let cs := args.filterMap fun | .c a => some a | _ => none
   match f with
@@ -302,7 +302,7 @@ and an interface application forwards the binders of the one in-scope
 introduction it names, in order. A type holds no function argument, so a
 function argument, written or a binding's entry, elaborates to nothing
 here; FN-2 and FN-3 judge it where its call writes it. -/
-def elabArgs (sc : Scope) (pt : Point) (site : Site) (inArgs : Bool) :
+def elabArgs (sc : NameScope) (pt : Point) (site : Site) (inArgs : Bool) :
     Nat → Nat → TyW → Except (Option Rejection) (List TArg × TyW)
   | _, 0, ts => .ok ([], ts)
   | 0, _ + 1, _ => .error none
@@ -358,7 +358,7 @@ def elabArgs (sc : Scope) (pt : Point) (site : Site) (inArgs : Bool) :
       if inArgs then elabArgs sc pt site inArgs fuel n r1 else .error none
 
 /-- A written type's elaboration at a point of its declaration. -/
-def elabTy (sc : Scope) (pt : Point) (site : Site) (t : TyW) : Except (Option Rejection) Ty :=
+def elabTy (sc : NameScope) (pt : Point) (site : Site) (t : TyW) : Except (Option Rejection) Ty :=
   match elabArgs sc pt site false (t.length + 1) 1 t with
   | .ok ([.ty ty], []) => .ok ty
   | .ok _ => .error none
@@ -366,7 +366,7 @@ def elabTy (sc : Scope) (pt : Point) (site : Site) (t : TyW) : Except (Option Re
 
 /-- A written type's elaboration where its lookups have already been judged:
 the unit type when it does not elaborate. -/
-def elabTy! (sc : Scope) (pt : Point) (t : TyW) : Ty :=
+def elabTy! (sc : NameScope) (pt : Point) (t : TyW) : Ty :=
   match elabTy sc pt default t with
   | .ok ty => ty
   | .error _ => .unit
@@ -412,7 +412,7 @@ introduction's position in the list and the member's ordinal, so it names
 no unqualified spelling. A binder whose kind differs from its header
 parameter's, or that has none, is FN-3's condition 3, and it takes no bound
 or the type `u64` here. -/
-def expandParams (sc : Scope) (gs : List Generic) : List XParam :=
+def expandParams (sc : NameScope) (gs : List Generic) : List XParam :=
   (Modules.indexed gs).flatMap fun (k, g) =>
     if g.kind == "interface" then
       match groupScope sc g with
@@ -432,14 +432,14 @@ def expandParams (sc : Scope) (gs : List Generic) : List XParam :=
 
 /-- The bounds of a declaration's type parameters after FN-3's expansion, in
 order, a group introduction's type binders taking its interface's bounds. -/
-def boundsOf (sc : Scope) (d : DeclView) : List Bound :=
+def boundsOf (sc : NameScope) (d : DeclView) : List Bound :=
   (expandParams sc d.header.generics).filterMap fun
     | .ty _ b => some b
     | _ => none
 
 /-- The integer type of a declaration's const parameter or const binder of a
 spelling, an introduction's const binder taking its header parameter's. -/
-def constParamTy (sc : Scope) (name : String) : Option Ty :=
+def constParamTy (sc : NameScope) (name : String) : Option Ty :=
   (expandParams sc sc.d.header.generics).findSome? fun
     | .c n t => if n == name then some t else none
     | _ => none
@@ -447,7 +447,7 @@ def constParamTy (sc : Scope) (name : String) : Option Ty :=
 /-- A declaration's function parameters after FN-3's expansion, in order, by
 their identities: a function parameter of an introduction is its function
 parameter at that position of `Inst.fns` (part L13). -/
-def fnBinders (sc : Scope) : List String :=
+def fnBinders (sc : NameScope) : List String :=
   (expandParams sc sc.d.header.generics).filterMap fun
     | .fn n _ => some n
     | _ => none
@@ -478,7 +478,7 @@ def TArg.toXArg : TArg → XArg
 /-- A binding's complete argument list [FN-3]: its application's arguments,
 read in the binding, then each entry's function in written order, which
 FN-3's condition 4 holds to its interface's member order. -/
-def bindingArgs (sc : Scope) (r : DeclRef) (b : DeclView) : List XArg :=
+def bindingArgs (sc : NameScope) (r : DeclRef) (b : DeclView) : List XArg :=
   match scopeOf sc r b with
   | none => []
   | some bsc =>
@@ -502,7 +502,7 @@ def bindingArgs (sc : Scope) (r : DeclRef) (b : DeclView) : List XArg :=
 introduction it names, in order, then that introduction's function
 parameters, by their positions among the declaration's expanded function
 parameters. -/
-def forwardedArgs (sc : Scope) (gi : Nat) (g : Generic) : List XArg :=
+def forwardedArgs (sc : NameScope) (gi : Nat) (g : Generic) : List XArg :=
   g.binders.map (fun b =>
     if Modules.isTypeId b then XArg.ty (.param (typeParamIndex sc.d b))
     else XArg.c (.param (constParamIndex sc.d b)) none) ++
@@ -512,7 +512,7 @@ def forwardedArgs (sc : Scope) (gi : Nat) (g : Generic) : List XArg :=
 /-- How many expanded arguments a written item stands for when it names a
 group: a binding's complete list, or the list an interface application
 forwards, none when it names no in-scope introduction [FN-3]. -/
-def groupWidth (sc : Scope) (pt : Point) (it : TyW) : Option Nat :=
+def groupWidth (sc : NameScope) (pt : Point) (it : TyW) : Option Nat :=
   match it with
   | .name q k :: rest =>
     match groupTarget sc pt default q with
@@ -532,7 +532,7 @@ stands for its complete argument list; an interface application, which
 forwards the introduction it names; or a type. Each failed lookup is given
 with the list; an interface application that names no introduction is
 FN-3's condition 3 (`applicationFaults`). -/
-def expandArgs (sc : Scope) (pt : Point) (site : Site) (items : List TyW) : List XArg × List Rejection :=
+def expandArgs (sc : NameScope) (pt : Point) (site : Site) (items : List TyW) : List XArg × List Rejection :=
   items.foldl (fun (acc : List XArg × List Rejection) t =>
     let (out, rejs) := acc
     match t with
@@ -586,7 +586,7 @@ variants each with its payload fields, the capability modifier the
 declaration carries, whether a struct is `opaque`, which fields are
 `readonly`, its type parameters' bounds and its number of const
 parameters. The Copy and Drop cells read the modifier (TYPE-12). -/
-def elaborate (sc : Scope) (d : DeclView) : Decl :=
+def elaborate (sc : NameScope) (d : DeclView) : Decl :=
   let fld (x : FieldView) : Field := { name := x.name, ty := elabTy! sc none x.ty, readonly := x.readonly }
   { kind := if d.kind == .enum then .enum else .struct,
     isOpaque := d.isOpaque,
@@ -614,7 +614,7 @@ by its module and its name. -/
 def Inventory.ofProgram (pr : Modules.Params) (l3 : L3Params) (p : Program) : Inventory :=
   ⟨Prelude.decls ++ Host.decls ++ (p.nominals.filterMap fun (m, f, d) =>
     match DeclId.ofRef (.decl m d.name) with
-    | .program m' n => some (DeclId.program m' n, elaborate (Scope.of pr l3 p m f d) d)
+    | .program m' n => some (DeclId.program m' n, elaborate (NameScope.of pr l3 p m f d) d)
     | _ => none)⟩
 
 /-! ## TYPE-2 condition 4: a layout cycle -/

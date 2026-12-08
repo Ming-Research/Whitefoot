@@ -89,9 +89,17 @@ def CArg.ofTyRef (nt : Nat) : Nat → TyRef → Option (CArg × TyRef)
     | .head h 2 =>
       if h.startsWith "const " then
         (CArg.ofTyRef nt fuel rest).bind fun (a, r1) =>
-          (CArg.ofTyRef nt fuel r1).map fun (b, r2) => (.op (String.mk (h.toList.drop 6)) a b, r2)
+          (CArg.ofTyRef nt fuel r1).map fun (b, r2) => (.op (String.ofList (h.toList.drop 6)) a b, r2)
       else none
     | _ => none
+
+/-- An instance's actuals read back, its type arguments and then its const
+arguments, each read whole with as much fuel as it has tokens: none when
+one does not read back, which then names no type or value of this program,
+so no argument is dropped and every argument keeps its position. -/
+def instanceArgs (inv : Inventory) (nt : Nat) (tys : List TyRef) : Option (List Ty × List CArg) :=
+  ((tys.take nt).mapM fun r => (Ty.ofTyRef inv 0 (r.length + 1) r).map (·.1)).bind fun σ =>
+    ((tys.drop nt).mapM fun r => (CArg.ofTyRef 0 (r.length + 1) r).map (·.1)).map fun ρ => (σ, ρ)
 
 /-- Whether a const argument is a value: a literal, or an operation over
 values, which `const-reject` evaluates. -/
@@ -159,7 +167,7 @@ def fnPlaces (cx : TCtx) : FnPlaces :=
 asks of: its fields' types at a field or a payload field, and its
 parameters', results' and bindings' types. A reference kind takes no place,
 so a type of one asks none [TYPE-8]. -/
-def type9Questions (sc : Scope) (cx : TCtx) : List (PlaceQuestion × Site) :=
+def type9Questions (sc : NameScope) (cx : TCtx) : List (PlaceQuestion × Site) :=
   let ask (t : Ty) (place : ValuePlace) (site : Site) : List (PlaceQuestion × Site) :=
     match t with
     | .run _ _ => []
@@ -171,7 +179,7 @@ def type9Questions (sc : Scope) (cx : TCtx) : List (PlaceQuestion × Site) :=
 value read as a `cvalue`, and what TYPE-6's lookup finds of the IDENTs they
 name: another module's const it sees, or the classes of what it sees of
 that spelling. -/
-def cvalueOf (sc : Scope) : List Modules.CVTok → Nat → Option (CValue × List Modules.CVTok)
+def cvalueOf (sc : NameScope) : List Modules.CVTok → Nat → Option (CValue × List Modules.CVTok)
   | [], _ => none
   | _, 0 => none
   | tok :: rest, fuel + 1 =>
@@ -200,12 +208,12 @@ def constProgramOf (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModI
     ConstProgram :=
   let decls := (Modules.inventory p m).filter (·.2.kind == .constDecl)
   let items := decls.filterMap fun (f, d) =>
-    let sc := Scope.of pr l3 p m f d
+    let sc := NameScope.of pr l3 p m f d
     (cvalueOf sc d.cvalue (d.cvalue.length + 1)).map fun (v, _) =>
       ({ name := d.name, ty := elabTy! sc none d.constTy, value := v } : ConstItem)
   let idents := decls.flatMap fun (f, d) => (d.cvalue.filterMap fun | .ident x => some x | _ => none).map (f, d, ·)
   let found := idents.map fun (f, d, x) =>
-    let sc := Scope.of pr l3 p m f d
+    let sc := NameScope.of pr l3 p m f d
     (x, lookup sc { path := ⟨.here, [x]⟩, domain := .lexical, admits := [.namedConst], role := "value",
                     rule := "CONST-2", point := none, site := d.site })
   let visible : ConstEnv := found.filterMap fun (x, r) =>
@@ -213,7 +221,7 @@ def constProgramOf (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModI
     | .ok (.target (.decl (.decl n _) cd) _) =>
       if n == m then none
       else
-        let sc := Scope.of pr l3 p n (n.interfaceFile) cd
+        let sc := NameScope.of pr l3 p n (n.interfaceFile) cd
         match cvalueOf sc cd.cvalue (cd.cvalue.length + 1) with
         | some (.num v _, _) =>
           let t := elabTy! sc none cd.constTy
@@ -236,7 +244,7 @@ def moduleDecls (p : Program) (m : ModId) : List (FileId × DeclView) :=
   (p.recordsOf m).flatMap fun f => ((p.view f).decls).map (f, ·)
 
 /-- The raw function arguments a declaration's calls write. -/
-def rawArgsOf (sc : Scope) (d : DeclView) : List Staged :=
+def rawArgsOf (sc : NameScope) (d : DeclView) : List Staged :=
   d.writtenCalls.flatMap fun (i, c) =>
     (c.targs.flatMap fun t =>
       match t with
@@ -248,7 +256,7 @@ def rawArgsOf (sc : Scope) (d : DeclView) : List Staged :=
 writes, in a declaration's types, its calls' written arguments and a
 binding's application: one that names no in-scope introduction of its
 interface, at the call or the type that writes it. -/
-def applicationFaults (sc : Scope) (d : DeclView) : List Staged :=
+def applicationFaults (sc : NameScope) (d : DeclView) : List Staged :=
   let written : List (Point × TyW × Site) :=
     ((d.header.params ++ d.header.results).map fun x => (none, x.ty, d.site)) ++
     d.fields.map (fun f => (none, f.ty, f.site)) ++
@@ -272,7 +280,7 @@ than the inventory stage's, each with its stage. -/
 def moduleStaged (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId) : List Staged :=
   let inv := Inventory.ofProgram pr l3 p
   let ds := moduleDecls p m
-  let scopes := ds.map fun (f, d) => (Scope.of pr l3 p m f d, d)
+  let scopes := ds.map fun (f, d) => (NameScope.of pr l3 p m f d, d)
   let typedAll := scopes.map fun (sc, d) => (sc, d, typeDeclState sc inv)
   let perDecl := typedAll.flatMap fun (sc, d, st, cx) =>
     let consts := (d.constArgs sc).flatMap fun (c, ty, pt, site) => const1Faults sc c ty pt site
@@ -302,7 +310,7 @@ def moduleStaged (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId)
     | _ => []
   let nodes := p.unitModules.flatMap fun n => (moduleDecls p n).filterMap fun (f, d) =>
     if d.kind == .func || d.kind == .struct || d.kind == .enum then
-      some (DeclRef.decl n d.name, edgesOf (Scope.of pr l3 p n f d) d)
+      some (DeclRef.decl n d.name, edgesOf (NameScope.of pr l3 p n f d) d)
     else none
   let fn6 := (fn6Faults nodes).filter fun (_, r) => (p.recordsOf m).contains r.site.file
   perDecl ++ bindingCycles scopes ++ cycles ++ const2 ++ fn6
@@ -337,16 +345,12 @@ def chapter6InstanceCheck (pr : Modules.Params) (l3 : L3Params) (p : Program) (i
   match Modules.definitionOf p i.fn with
   | none => []
   | some (n, f, d) =>
-    let sc := Scope.of pr l3 p n f d
+    let sc := NameScope.of pr l3 p n f d
     let nt := (typeBinders d.header.generics).length
     let inv := Inventory.ofProgram pr l3 p
-    -- the instance's arguments, each read back whole: a reading that fails
-    -- names no type or value of this program, and no argument is dropped, so
-    -- every argument keeps its position
-    let σ? : Option (List Ty) := (i.tys.take nt).mapM fun r => (Ty.ofTyRef inv 0 (r.length + 1) r).map (·.1)
-    let ρ? : Option (List CArg) := (i.tys.drop nt).mapM fun r => (CArg.ofTyRef 0 (r.length + 1) r).map (·.1)
-    let consts := match ρ? with
-      | some ρ =>
+    let args := instanceArgs inv nt i.tys
+    let consts := match args with
+      | some (_, ρ) =>
         if !ρ.all CArg.isValue then []
         else (d.constArgs sc).filterMap fun (c, ty, pt, site) =>
           if (c.left :: (c.op.map (·.2.2)).toList).any (ctermSymbolic sc pt site) then
@@ -362,11 +366,11 @@ def chapter6InstanceCheck (pr : Modules.Params) (l3 : L3Params) (p : Program) (i
     -- body give a value of a type written with its parameters, read at the
     -- instance's arguments.
     let t9 : List Rejection :=
-      match σ?, ρ? with
-      | some σ, some ρ =>
+      match args with
+      | some (σ, ρ) =>
         if i.tys.isEmpty then []
         else ((judgeType9 inv (instQuestions (fnPlaces (typeDecl sc inv).2) σ ρ .targ)).toRejection d.site).toList
-      | _, _ => []
+      | none => []
     consts ++ t9
 
 /-- Why chapter 6's judgments give a program no verdict, if they give none:
@@ -403,7 +407,7 @@ def declaredRef (gens : List String) (t : TyW) : TyRef :=
 with its type arguments, type arguments then const arguments, and its
 function arguments; a function parameter by position; or a construction
 record or other operation with its declared result type. -/
-def calleeView (sc : Scope) (nt : Nat) (i : Nat) (c : CallW) : Option Callee :=
+def calleeView (sc : NameScope) (nt : Nat) (i : Nat) (c : CallW) : Option Callee :=
   let fns := fnBinders sc
   let name := (c.callee.comps.getLast?).getD ""
   -- the arguments of an expanded list as part L13 holds them: type
@@ -498,7 +502,7 @@ every binding of its body; and the field selections, constructions and
 destructurings its body writes. -/
 def typedDecl (pr : Modules.Params) (l3 : L3Params) (inv : Inventory) (p : Program) (m : ModId) (f : FileId)
     (d : DeclView) : DeclView × List Modules.Use :=
-  let sc := Scope.of pr l3 p m f d
+  let sc := NameScope.of pr l3 p m f d
   let nt := (typeBinders d.header.generics).length
   let written := Modules.dedup (d.writtenTypes.flatMap fun (pt, t, site) =>
     if !isWrittenType t then []

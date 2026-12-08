@@ -1509,7 +1509,7 @@ def shadowLookup (j : Nat) : Option (Except Miss Found) :=
   let f := caseFile "type6-neg-shadow"
   type6Shadow.program.bind fun p =>
     (p.unitModules.head?.bind fun m => ((p.view f).decls.find? (·.name == "main")).map fun d =>
-      Kernel.lookup (Kernel.Scope.of fixtureParams l3Fixture p m f d)
+      Kernel.lookup (Kernel.NameScope.of fixtureParams l3Fixture p m f d)
         { path := here "a", domain := .lexical, admits := [.value], role := "value", point := some j,
           site := ⟨f, 0, 0⟩ })
 
@@ -1622,5 +1622,224 @@ def sigParamDecl : DeclView :=
    .named (.prelude "Slots") [Kernel.Ty.u64] [.lit 4], .named (.program rootMod "Point") [] [],
    .named (.program dataMod "Point") [] []].all fun t =>
     ((Kernel.Ty.ofTyRef inv 1 64 (t.toTyRef 1)).map (·.1)) == some t
+
+/-! ## Groups expanded at their uses, and the places, writes and deliveries typing gives
+
+Each program below is accepted or refused for one property of chapter 6's
+judgments, and each guard was seen failing under a fault of that property. -/
+
+/-- `interface Key<K: copy> { fn hash(value: K) -> r: u64 pure; }`, a binding
+`SeedKey` of `Key<u64>` that selects `seed_hash`, and
+`find<interface Key<K>>(item: K) -> r: u64`, whose body returns
+`Key::hash(value: item)`; `main` calls `find` with the written arguments
+`targs`. -/
+def groupCall (targs : List TyW) : Program :=
+  let u64Result : List Param := [{ name := "r", ty := tyP "u64" }]
+  constructed
+    [.decl (ifaceView "Key"
+      [{ name := "hash", site := cat 10 20,
+         sig := { params := [{ name := "value", ty := tyN "K" }], results := u64Result, row := [.lit "pure"] } }]
+      (cat 5 9) [{ name := "K", bound := some "copy" }]),
+     .decl (bindingView "SeedKey" "Key" [tyP "u64"] [{ member := "hash", fn := here "seed_hash", site := cat 22 30 }]
+      (cat 21 31)),
+     .decl (fnView "seed_hash" { params := [{ name := "value", ty := tyP "u64" }], results := u64Result, row := [.lit "pure"] }
+      [stmt (.ret [.atom (rd "value" (cat 33 38))]) (cat 32 39)] (cat 31 32)),
+     .decl (fnView "find"
+      { generics := [{ name := "Key", kind := "interface", group := some (here "Key"), binders := ["K"] }],
+        params := [{ name := "item", ty := tyN "K" }], results := u64Result, row := [.lit "pure"] }
+      [stmt (.ret [.call (callW (here "Key") (cat 42 60) [("value", rd "item" (cat 50 54))] (member := some "hash"))])
+         (cat 41 61)]
+      (cat 40 41)),
+     .decl (mainView
+      [stmt (.letE "h" (.call (callW (here "find") (cat 70 80) [("item", lit "7" "u64" (cat 75 79))] targs))) (cat 66 81),
+       exitWith "0" (cat 82 100)] (cat 62 65))]
+
+-- A binding's name in a call's written arguments stands for its complete
+-- argument list, `u64` and `seed_hash`, which agrees with `find`'s expanded
+-- generic list in count and kind, and the member call names the one
+-- introduction of `Key` [FN-2, FN-3, FN-5].
+#guard runProbe (groupCall [tyN "SeedKey"]) == .accept
+-- FN-2's condition 1 judges a callee with a group as any other, on the
+-- expanded lists: `u64` alone supplies no function argument for `hash`.
+#guard rejectsBy (groupCall [tyP "u64"]) "FN-2"
+
+/-- `interface Sized<const n: u64, T: copy> { fn get(value: &Slots<T, n>) -> r: u64 pure; }`,
+`g<V: copy>`, `h<const k: kTy>`, and
+`f<const z: u8, interface Sized<m, U>>(x: &Slots<U, m>) -> r: u64`, whose
+body calls `g::<U>()` and `h::<m>()` and returns `Sized::get(value: x)`. -/
+def sized (kTy : String) : Program :=
+  let unitWith (name : String) (g : Generic) (a : Nat) : ItemView :=
+    .decl (fnView name { generics := [g], results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] }
+      [stmt (.ret [.atom (lit "unit" "" (cat (a + 2) (a + 6)))]) (cat (a + 1) (a + 7))] (cat a (a + 1)))
+  let slotsOf (t c : String) : TyW := tyN "Slots" [tyN t, [.const { left := .name c }]]
+  constructed
+    [.decl (ifaceView "Sized"
+      [{ name := "get", site := cat 10 20,
+         sig := { params := [{ name := "value", kind := "&", ty := slotsOf "T" "n" }],
+                  results := [{ name := "r", ty := tyP "u64" }], row := [.lit "pure"] } }]
+      (cat 5 9) [{ name := "n", kind := "const", ty := tyP "u64" }, { name := "T", bound := some "copy" }]),
+     unitWith "g" { name := "V", bound := some "copy" } 20,
+     unitWith "h" { name := "k", kind := "const", ty := tyP kTy } 30,
+     .decl (fnView "f"
+      { generics := [{ name := "z", kind := "const", ty := tyP "u8" },
+                     { name := "Sized", kind := "interface", group := some (here "Sized"), binders := ["m", "U"] }],
+        params := [{ name := "x", kind := "&", ty := slotsOf "U" "m" }], results := [{ name := "r", ty := tyP "u64" }],
+        row := [.lit "pure"] }
+      [stmt (.call (callW (here "g") (cat 42 48) [] [tyN "U"])) (cat 41 49),
+       stmt (.call (callW (here "h") (cat 50 56) [] [[.const { left := .name "m" }]])) (cat 49 57),
+       stmt (.ret [.call (callW (here "Sized") (cat 58 70) [("value", rd "x" (cat 65 66))] (member := some "get"))])
+         (cat 57 71)]
+      (cat 40 41)),
+     .decl (mainView [exitWith "0" (cat 80 100)] (cat 72 79))]
+
+-- An introduction's binders take their header parameters' kinds: `U` is
+-- `f`'s type parameter 0 with `T`'s bound copy, which `g`'s bound admits, and
+-- `m` its const parameter 1 of `n`'s type `u64`, which `h`'s parameter has;
+-- the member's signature takes `U` for `T` and `m` for `n`, so `x` agrees
+-- with its formal [FN-3, FN-2, FN-5].
+#guard runProbe (sized "u64") == .accept
+-- `m` is declared `u64`, and a const argument's name has its parameter's
+-- type [CONST-1 condition 3].
+#guard rejectsBy (sized "u8") "CONST-1"
+
+/-- `interface Reader<T: copy> { fn read(value: T) -> r: u64 pure; }` and
+`select<interface Reader<A>, interface Reader<B>>(first: A, second: B)`,
+whose body returns `Reader<B>::read(value: arg)`. -/
+def secondReader (arg : String) : Program :=
+  constructed
+    [.decl (ifaceView "Reader"
+      [{ name := "read", site := cat 10 20,
+         sig := { params := [{ name := "value", ty := tyN "T" }], results := [{ name := "r", ty := tyP "u64" }],
+                  row := [.lit "pure"] } }] (cat 5 9) [{ name := "T", bound := some "copy" }]),
+     .decl (fnView "select"
+      { generics := [{ name := "Reader", kind := "interface", group := some (here "Reader"), binders := ["A"] },
+                     { name := "Reader", kind := "interface", group := some (here "Reader"), binders := ["B"] }],
+        params := [{ name := "first", ty := tyN "A" }, { name := "second", ty := tyN "B" }],
+        results := [{ name := "r", ty := tyP "u64" }], row := [.lit "pure"] }
+      [stmt (.ret [.call { callee := here "Reader", bare := [tyN "B"], member := some "read",
+                           args := [("value", rd arg (cat 30 36))], site := cat 25 40 }]) (cat 24 41)]
+      (cat 21 23)),
+     .decl (mainView [exitWith "0" (cat 60 90)] (cat 50 59))]
+
+-- With two applications of `Reader` in scope, a call that writes the full
+-- application `Reader<B>` names the second introduction's member, whose
+-- formal takes `B`: `second` agrees with it and `first` does not [FN-5].
+#guard runProbe (secondReader "second") == .accept
+#guard rejectsBy (secondReader "first") "TYPE-5"
+
+/-- `h<fn p() -> r: unit>`, `f<T>`, whose body calls `h::<fn g::<arg>>()`, and
+`g<U>`, whose body calls `f::<U>()`. -/
+def fnArgCycle (arg : TyW) : Program :=
+  let unitResults : List Param := [{ name := "r", ty := tyP "unit" }]
+  let unitSig : FnSigW := { results := unitResults, row := [.lit "pure"] }
+  let unitBody (a : Nat) (call : List StmtW) : List StmtW :=
+    call ++ [stmt (.ret [.atom (lit "unit" "" (cat (a + 5) (a + 9)))]) (cat (a + 4) (a + 10))]
+  constructed
+    [.decl (fnView "h" { generics := [{ name := "p", kind := "fn", fnSig := some unitSig }], results := unitResults,
+                         row := [.lit "pure"] } (unitBody 10 []) (cat 9 10)),
+     .decl (fnView "f" { generics := [{ name := "T" }], results := unitResults, row := [.lit "pure"] }
+      (unitBody 30 [stmt (.call (callW (here "h") (cat 21 29) [] [.fnArg (here "g") 1 :: arg])) (cat 20 30)])
+      (cat 19 20)),
+     .decl (fnView "g" { generics := [{ name := "U" }], results := unitResults, row := [.lit "pure"] }
+      (unitBody 50 [stmt (.call (callW (here "f") (cat 41 49) [] [tyN "U"])) (cat 40 50)]) (cat 39 40)),
+     .decl (mainView [exitWith "0" (cat 70 90)] (cat 60 69))]
+
+-- A function argument's edge keeps its own argument list: on the cycle
+-- through `f` and `g`, the argument `Option<T>` that `f` supplies to `g` is
+-- built from `T` and is refused at the call that writes it, and `T`
+-- forwarded at its position is admitted [FN-6].
+#guard match runProbe (fnArgCycle (tyN "Option" [tyN "T"])) with
+  | .reject r => r.rule == "FN-6" && r.site == cat 21 29
+  | _ => false
+#guard runProbe (fnArgCycle (tyN "T")) == .accept
+
+/-- `give<T: drop>(x: &T)`, which returns `x^` of type `T` when `ret` holds
+and `unit` otherwise, and `main`, which calls it at a runtime-capacity
+`Slots<u8>` through a reference to a boxed one. -/
+def resultPlace (ret : Bool) : Program :=
+  constructed
+    [.decl (fnView "give"
+      { generics := [{ name := "T", bound := some "drop" }], params := [{ name := "x", kind := "&", ty := tyN "T" }],
+        results := [if ret then { name := "r", ty := tyN "T" } else unitResult], row := [.lit "pure"] }
+      [stmt (.ret [.atom (if ret then rd "x" (cat 30 34) [.referent] else lit "unit" "" (cat 30 34))]) (cat 25 35)]
+      (cat 10 20)),
+     .decl (mainView
+      [boxSlotsNew "cell" "u8" "4" (cat 40 50) (cat 40 51) (cat 45 49),
+       stmt (.call (callW (here "give") (cat 52 60) [("x", .borrow (place "cell" (cat 55 59) [.field "inner"]))]
+         [tyN "Slots" [tyP "u8"]])) (cat 52 61),
+       exitWith "0" (cat 62 90)] (cat 36 39))]
+
+-- A type argument takes, at each instance, the result places its parameter
+-- takes: a runtime-capacity `Slots<u8>`, which only a cell holds, is refused
+-- as `give`'s result, and accepted where `T` is only a referent [TYPE-9].
+#guard rejectsBy (resultPlace true) "TYPE-9"
+#guard runProbe (resultPlace false) == .accept
+
+/-- `const limit: u64 = 4_u64;`, `bump(x: &u64) -> r: unit writes x`, and
+`main`, which calls `bump(x: &limit)`. -/
+def constArgument : Program :=
+  constructed
+    [.decl { kind := .constDecl, name := "limit", constTy := tyP "u64", cvalue := [.num 4 "u64"], site := cat 10 20 },
+     .decl (fnView "bump" { params := [{ name := "x", kind := "&", ty := tyP "u64" }], results := [unitResult],
+                            row := [.lit "writes", .binder "x"] }
+      [stmt (.ret [.atom (lit "unit" "" (cat 30 34))]) (cat 29 35)] (cat 21 28)),
+     .decl (mainView
+      [stmt (.call (callW (here "bump") (cat 40 52) [("x", .borrow (place "limit" (cat 45 51)))])) (cat 40 53),
+       exitWith "0" (cat 60 90)] (cat 36 39))]
+
+-- An argument at a reference parameter whose row writes it writes a const
+-- item, which CONST-2 refuses at that argument.
+#guard match runProbe constArgument with
+  | .reject r => r.rule == "CONST-2" && r.site == cat 45 51
+  | _ => false
+
+/-- `const a: u64 = 1_u64;` and `const b` of the written type `bTy`. -/
+def secondConst (bTy : TyW) : Program :=
+  constructed
+    [.decl { kind := .constDecl, name := "a", constTy := tyP "u64", cvalue := [.num 1 "u64"], site := cat 10 20 },
+     .decl { kind := .constDecl, name := "b", constTy := bTy, cvalue := [.num 0 "u8"], site := cat 21 30 },
+     .decl (mainView [exitWith "0" (cat 60 90)] (cat 50 59))]
+
+-- CONST-2 refuses a const item whose type it does not admit at that item,
+-- not at the module's first const.
+#guard match runProbe (secondConst (tyN "Slots" [tyP "u8", [.const { left := .num 4 }]])) with
+  | .reject r => r.rule == "CONST-2" && r.site == cat 21 30
+  | _ => false
+
+/-- `main`, whose body binds `v` to `value { let a = 3_u16; give a; }` and
+then `w` to `v`. -/
+def valueBlock : Program :=
+  constructed
+    [.decl (mainView
+      [stmt (.letValue "v" 0) (cat 10 20),
+       stmt (.letE "a" (.atom (lit "3" "u16" (cat 22 28)))) (cat 21 29) [0],
+       stmt (.give (.atom (rd "a" (cat 35 36)))) (cat 30 37) [0],
+       stmt (.letE "w" (.atom (rd "v" (cat 45 46)))) (cat 40 47),
+       exitWith "0" (cat 60 90)] (cat 2 9))]
+
+-- A delivery is typed at its own statement, where its block's locals are
+-- visible, and the value initializer's binder takes its pair.
+#guard runProbe valueBlock == .accept
+#guard
+  match valueBlock.unitModules.head?, (valueBlock.view constructedFile).decls.find? (·.name == "main") with
+  | some m, some d =>
+    let inv := Kernel.Inventory.ofProgram fixtureParams l3Fixture valueBlock
+    ((Kernel.typeDecl (Kernel.NameScope.of fixtureParams l3Fixture valueBlock m constructedFile d) inv).2.locals.lookup
+      ("v", some 0)).any fun lt =>
+        match lt.mt with
+        | .owned t => some t == Kernel.primTy "u16"
+        | _ => false
+  | _, _ => false
+
+-- An instance's actuals are read back whole, however long, and none is
+-- dropped: a type of more tokens than a fixed depth reads back, and an actual
+-- that reads back as nothing gives no actuals, never shifted ones.
+#guard
+  let inv := Kernel.Inventory.ofProgram fixtureParams l3Fixture valueBlock
+  let deep : Kernel.Ty := (List.range 80).foldl (fun t _ => Kernel.Ty.option t) Kernel.Ty.u64
+  Kernel.instanceArgs inv 2 [Kernel.Ty.toTyRef 0 deep, Kernel.Ty.toTyRef 0 Kernel.Ty.u64] == some ([deep, Kernel.Ty.u64], [])
+#guard
+  let inv := Kernel.Inventory.ofProgram fixtureParams l3Fixture valueBlock
+  Kernel.instanceArgs inv 2 [[.head "Unknown" 0], Kernel.Ty.toTyRef 0 Kernel.Ty.u64] == none
 
 end Kernel.Modules.Fixtures

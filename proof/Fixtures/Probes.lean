@@ -66,7 +66,7 @@ def nameUseOf (dom : Domain) (q : Path) (site : Site) : Kernel.NameUse :=
 `resolvePath` find for it. -/
 def lookupPairs (p : Program) : List (Option String × Option String) :=
   p.unitModules.flatMap fun m => (p.recordsOf m).flatMap fun f =>
-    let sc := Kernel.Scope.of fixtureParams l3Fixture p m f { kind := .func, name := "", site := default }
+    let sc := Kernel.NameScope.of fixtureParams l3Fixture p m f { kind := .func, name := "", site := default }
     (p.view f).uses.filterMap fun u =>
       match u.kind with
       | .path dom q =>

@@ -42,7 +42,7 @@ def Modules.DeclView.writtenCalls (d : DeclView) : List (Nat × CallW) :=
 expansion: a source nominal's generic list read in its own scope, and a
 prelude or host form's type parameters and then its const parameters, each
 a capacity of type `u64`. -/
-def nominalParams (sc : Scope) (q : Modules.Path) (pt : Point) : List XParam :=
+def nominalParams (sc : NameScope) (q : Modules.Path) (pt : Point) : List XParam :=
   match lookup sc (typeNameUse q pt default) with
   | .ok (.target (.decl r d) _) =>
     match scopeOf sc r d with
@@ -59,7 +59,7 @@ parameter it is written for: a nominal's argument items matched in order
 with its expanded parameters, a group's name among them taking as many
 parameters as it stands for, and writing no const argument of its own, its
 binding's being judged at the binding. -/
-def constSlots (sc : Scope) (pt : Point) : Nat → Option Ty → TyW → List (ConstW × Option Ty) × TyW
+def constSlots (sc : NameScope) (pt : Point) : Nat → Option Ty → TyW → List (ConstW × Option Ty) × TyW
   | 0, _, ts => ([], ts)
   | _ + 1, _, [] => ([], [])
   | fuel + 1, p, tok :: rest =>
@@ -89,7 +89,7 @@ def constSlots (sc : Scope) (pt : Point) : Nat → Option Ty → TyW → List (C
 /-- The parameters a call's written arguments are written for, after FN-3's
 expansion: a source function's generic list read in its own scope, or a
 prelude function's. -/
-def calleeParams (sc : Scope) (i : Nat) (c : CallW) : List XParam :=
+def calleeParams (sc : NameScope) (i : Nat) (c : CallW) : List XParam :=
   match lookup sc { path := c.callee, domain := .lexical, admits := [.function], role := "callee name",
                     point := some i, site := c.site } with
   | .ok (.target (.decl r cd) _) => ((scopeOf sc r cd).map fun csc => expandParams csc cd.header.generics).getD []
@@ -101,7 +101,7 @@ point and its site: in its header's and fields' types, in its body's written
 types, in its calls' written arguments, each for the callee's expanded
 parameter, and in a binding's application, each for its interface's header
 parameter. -/
-def Modules.DeclView.constArgs (sc : Scope) (d : DeclView) : List (ConstW × Option Ty × Point × Site) :=
+def Modules.DeclView.constArgs (sc : NameScope) (d : DeclView) : List (ConstW × Option Ty × Point × Site) :=
   let ofTy (pt : Point) (site : Site) (t : TyW) : List (ConstW × Option Ty × Point × Site) :=
     (constSlots sc pt (t.length + 1) none t).1.map fun (c, p) => (c, p, pt, site)
   let header := (d.header.params ++ d.header.results).flatMap (fun x => ofTy none d.site x.ty) ++
@@ -127,7 +127,7 @@ def Modules.DeclView.constArgs (sc : Scope) (d : DeclView) : List (ConstW × Opt
 
 /-- A const argument's term's type: a literal is a bare `u64`; a name the
 written type of the const generic or named const it names. -/
-def ctermTy (sc : Scope) (pt : Point) (site : Site) : CTerm → Option Ty
+def ctermTy (sc : NameScope) (pt : Point) (site : Site) : CTerm → Option Ty
   | .num _ => some Ty.u64
   | .name s =>
     match lookup sc (constNameUse s pt site) with
@@ -136,7 +136,7 @@ def ctermTy (sc : Scope) (pt : Point) (site : Site) : CTerm → Option Ty
     | _ => none
 
 /-- Whether a term names a const generic, whose value an instance fixes. -/
-def ctermSymbolic (sc : Scope) (pt : Point) (site : Site) : CTerm → Bool
+def ctermSymbolic (sc : NameScope) (pt : Point) (site : Site) : CTerm → Bool
   | .num _ => false
   | .name s =>
     match lookup sc (constNameUse s pt site) with
@@ -190,7 +190,7 @@ a name. An operator with a mode word is condition 2; a name declared with
 another type than P condition 3; a value outside `u64`, a zero divisor or a
 value outside P's range condition 4, judged where it is written when it
 names no const generic, and otherwise at each instance. -/
-def const1Faults (sc : Scope) (c : ConstW) (p : Option Ty) (pt : Point) (site : Site) : List Staged :=
+def const1Faults (sc : NameScope) (c : ConstW) (p : Option Ty) (pt : Point) (site : Site) : List Staged :=
   let terms := c.left :: (c.op.map (·.2.2)).toList
   let mode := (c.op.map (·.2.1)).getD ""
   if mode != "" then [(Modules.Stage.semantic, condRej "CONST-1" 2 site [(c.op.map (·.1)).getD "", mode])]
@@ -218,7 +218,7 @@ def boundUse (b : String) (site : Site) : NameUse :=
     point := none, site }
 
 /-- A use's failed lookup, emitted as its rule's rejection. -/
-def lookupFault (sc : Scope) (u : NameUse) : List Staged :=
+def lookupFault (sc : NameScope) (u : NameUse) : List Staged :=
   match lookup sc u with
   | .ok _ => []
   | .error miss => ((missRejection u miss).map fun r => (Modules.Stage.resolution, r)).toList
@@ -247,7 +247,7 @@ for each of its interface's header parameters, none a literal or a concrete
 type, and declares those binders and one function parameter per member,
 whose identities are hygienic (`DeclView.localDecls`); an interface's members have
 distinct names. -/
-def groupFaults (sc : Scope) (d : DeclView) : List Staged :=
+def groupFaults (sc : NameScope) (d : DeclView) : List Staged :=
   let gens := d.header.generics.flatMap fun g =>
     let bound := match g.bound with
       | some b => if b == "copy" || b == "drop" then [] else lookupFault sc (boundUse b d.site)
@@ -288,7 +288,7 @@ member's name and an explicitly selected function: an entry that is
 unknown, repeated, extra or out of order is condition 4, at the entry, and a
 member with no entry condition 5, at the binding. A zero-member interface
 and its empty binding are admitted. -/
-def bindingFaults (sc : Scope) (d : DeclView) : List Staged :=
+def bindingFaults (sc : NameScope) (d : DeclView) : List Staged :=
   match d.bindsTo with
   | none => []
   | some (q, args) =>
@@ -319,7 +319,7 @@ def bindingFaults (sc : Scope) (d : DeclView) : List Staged :=
 -- spec FN-3 db962f41908c4ba6
 /-- The bindings a binding's expansion names: those its application's
 arguments name. FN-3's condition 7 is a binding on a cycle of them. -/
-def bindingDeps (sc : Scope) (d : DeclView) : List String :=
+def bindingDeps (sc : NameScope) (d : DeclView) : List String :=
   ((d.bindsTo.map (·.2)).getD []).flatMap fun t =>
     t.filterMap fun
       | .name q 0 =>
@@ -337,7 +337,7 @@ def bindingReach (deps : String → List String) : Nat → List String → List 
     if new.isEmpty then seen else bindingReach deps fuel (seen ++ new)
 
 /-- Condition 7 over a module's bindings: each binding that reaches itself. -/
-def bindingCycles (decls : List (Scope × DeclView)) : List Staged :=
+def bindingCycles (decls : List (NameScope × DeclView)) : List Staged :=
   let deps (n : String) : List String :=
     ((decls.find? (·.2.name == n)).map fun (sc, d) => bindingDeps sc d).getD []
   decls.filterMap fun (_, d) =>
@@ -352,7 +352,7 @@ function parameter, and never an operation, a constructor or a partially
 applied generic function; a failed lookup is condition 1. The exchange's
 written type argument, `targs`, takes an exchange operand's place, judged at
 the complete written argument [TYPE-9]. -/
-def rawArgFaults (sc : Scope) (pt : Point) (site : Site) (q : Modules.Path) (k : Nat) (targs : TyW) :
+def rawArgFaults (sc : NameScope) (pt : Point) (site : Site) (q : Modules.Path) (k : Nat) (targs : TyW) :
     List Staged :=
   let use := fnArgUse q pt site
   match lookup sc use with
@@ -378,7 +378,7 @@ def rawArgFaults (sc : Scope) (pt : Point) (site : Site) (q : Modules.Path) (k :
 
 /-- A signature's parameters and results as modes and types, read in a
 scope with type and const arguments put for its parameters. -/
-def sigMTs (sc : Scope) (ps rs : List Param) (σ : List Ty) (ρ : List CArg) : List MT × List MT :=
+def sigMTs (sc : NameScope) (ps rs : List Param) (σ : List Ty) (ρ : List CArg) : List MT × List MT :=
   (ps.map fun x => (paramMT sc x).subst σ ρ, rs.map fun x => (paramMT sc x).subst σ ρ)
 
 /-- A row with each parameter it names spelled by its position, so that two
@@ -429,7 +429,7 @@ written application put for the interface's header parameters, the
 selected function read at the entry's written arguments. The formal's
 relations bind each actual (REL-6, part L7), which keeps its own
 verification, and no law follows from a binding. -/
-def entryFaults (sc : Scope) (d : DeclView) : List Staged :=
+def entryFaults (sc : NameScope) (d : DeclView) : List Staged :=
   match d.bindsTo with
   | none => []
   | some (q, args) =>
@@ -439,14 +439,14 @@ def entryFaults (sc : Scope) (d : DeclView) : List Staged :=
       match declSource sc.p ir with
       | none => []
       | some (im, ifile) =>
-        let isc := Scope.of sc.pr sc.l3 sc.p im ifile i
+        let isc := NameScope.of sc.pr sc.l3 sc.p im ifile i
         let app := (expandArgs sc none d.site args).1
         d.entries.filterMap fun e =>
           match i.members.find? (·.name == e.member), lookup sc (fnArgUse e.fn none e.site) with
           | some mem, .ok (.target (.decl r fd) _) =>
             match declSource sc.p r with
             | some (fm, ff) =>
-              let fsc := Scope.of sc.pr sc.l3 sc.p fm ff fd
+              let fsc := NameScope.of sc.pr sc.l3 sc.p fm ff fd
               let τ := (expandArgs sc none e.site e.targs).1
               (refines sc.l3 e.site e.member (sigMTs isc mem.sig.params mem.sig.results (XArg.types app) (XArg.consts app))
                 (sigMTs fsc fd.header.params fd.header.results (XArg.types τ) (XArg.consts τ))
@@ -462,7 +462,7 @@ parameter at its position, both lists expanded by FN-3, the call's type and
 const arguments put for the callee's parameters and the raw argument's own
 written arguments for its function's. A call whose lists disagree in kind is
 FN-2's condition 1, judged by typing. -/
-def rawArgRefinement (sc : Scope) (i : Nat) (c : CallW) : List Staged :=
+def rawArgRefinement (sc : NameScope) (i : Nat) (c : CallW) : List Staged :=
   match lookup sc { path := c.callee, domain := .lexical, admits := [.function], role := "callee name",
                     point := some i, site := c.site } with
   | .ok (.target (.decl r cd) _) =>
@@ -533,7 +533,7 @@ binding; and the instantiated nominal uses of its signature and fields. A
 function argument is closed when no parameter of the template occurs in its
 arguments, and a function parameter of the template is forwarded at its
 position among the template's expanded function parameters. -/
-def edgesOf (sc : Scope) (d : DeclView) : List Edge :=
+def edgesOf (sc : NameScope) (d : DeclView) : List Edge :=
   let sigTys := (d.header.params ++ d.header.results).map (fun x => (elabTy! sc none x.ty, d.site)) ++
     d.fields.map fun f => (elabTy! sc none f.ty, f.site)
   let nominal := sigTys.flatMap fun (t, s) => tyEdges s t

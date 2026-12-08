@@ -92,7 +92,7 @@ def Verdict.toRejection (site : Site) : Verdict → Option Rejection
   | _ => none
 
 /-- Records a use whose owner typing gives. -/
-def note (cx : Scope) (owner : DeclId) (k : DeclRef → Modules.UseKind) (site : Site) : TM Unit :=
+def note (cx : NameScope) (owner : DeclId) (k : DeclRef → Modules.UseKind) (site : Site) : TM Unit :=
   modify fun s => { s with uses := s.uses ++ [{ kind := k (owner.toRef cx.p.stdRoot), site }] }
 
 /-- A local's mode and type, and whether a place it roots is writable-rooted
@@ -105,7 +105,7 @@ structure LocalTy where
 type parameters' bounds and each local's mode and type so far, by its
 spelling and the point that declares it. -/
 structure TCtx where
-  sc : Scope
+  sc : NameScope
   inv : Inventory
   bounds : List Bound
   locals : List ((String × Point) × LocalTy) := []
@@ -539,7 +539,7 @@ structure CallSig where
   row : List STok := []
 
 /-- A written parameter's mode and type in a scope. -/
-def paramMT (sc : Scope) (x : Param) : MT :=
+def paramMT (sc : NameScope) (x : Param) : MT :=
   let t := elabTy! sc none x.ty
   if x.kind == "&" then .ref (RefKind.ofReferent t) else .owned t
 
@@ -583,7 +583,7 @@ def kindsAgree (ps : List XParam) (xs : List XArg) : Bool :=
 writes it, read in the callee's own scope, at the call's written type and
 const arguments. -/
 def sourceSig (cx : TCtx) (m : ModId) (f : FileId) (d : DeclView) (σ : List Ty) (ρ : List CArg) : CallSig :=
-  let sc := Scope.of cx.sc.pr cx.sc.l3 cx.sc.p m f d
+  let sc := NameScope.of cx.sc.pr cx.sc.l3 cx.sc.p m f d
   { params := d.header.params.map fun x => (x.name, (paramMT sc x).subst σ ρ),
     results := d.header.results.map fun x => (paramMT sc x).subst σ ρ,
     row := d.header.row }
@@ -663,7 +663,7 @@ binders it writes in order, selected from the written applications before
 substitution. Two in scope and none written is FN-5's condition 2; a
 written application that names no in-scope introduction, or a member call
 with none in scope, names no introduction [FN-3 condition 3]. -/
-def memberApp (sc : Scope) (r : DeclRef) (c : CallW) : Except Rejection (Nat × Generic) :=
+def memberApp (sc : NameScope) (r : DeclRef) (c : CallW) : Except Rejection (Nat × Generic) :=
   let apps := introductions sc r
   match c.bare with
   | [] =>
@@ -743,7 +743,7 @@ def callTy (cx : TCtx) (pt : Point) (c : CallW) : TM (Option (List MT) × Bool) 
   | some (.prelude n) =>
     match cx.sc.l3.prelSig n with
     | some sig =>
-      let psc := Scope.of cx.sc.pr cx.sc.l3 cx.sc.p cx.sc.m cx.sc.f { kind := .func, name := n, header := sig, site := c.site }
+      let psc := NameScope.of cx.sc.pr cx.sc.l3 cx.sc.p cx.sc.m cx.sc.f { kind := .func, name := n, header := sig, site := c.site }
       let ps := expandParams psc sig.generics
       let xs ← expandedArgs cx pt c.site c.targs
       if !kindsAgree ps xs then
@@ -771,7 +771,7 @@ def callTy (cx : TCtx) (pt : Point) (c : CallW) : TM (Option (List MT) × Bool) 
         pure (some [.owned .unit], false)
       else pure (none, false)
   | some (.source m f d) =>
-    let ps := expandParams (Scope.of cx.sc.pr cx.sc.l3 cx.sc.p m f d) d.header.generics
+    let ps := expandParams (NameScope.of cx.sc.pr cx.sc.l3 cx.sc.p m f d) d.header.generics
     let xs ← expandedArgs cx pt c.site c.targs
     if !kindsAgree ps xs then
       emit .semantic (condRej "FN-2" 1 c.site [d.name, s!"{ps.map XParam.kind}", s!"{xs.map XArg.kind}"])
@@ -1099,7 +1099,7 @@ def bodyTy (cx0 : TCtx) : TM TCtx := do
 
 /-- The locals of a declaration's header: each parameter's mode and type, a
 reference parameter's root writable where its row writes it. -/
-def headerTy (sc : Scope) : List ((String × Point) × LocalTy) :=
+def headerTy (sc : NameScope) : List ((String × Point) × LocalTy) :=
   sc.d.header.params.map fun x =>
     let mt := paramMT sc x
     ((x.name, none), { mt, writable := !mt.isRef || rowWrites sc.d.header.row x.name })
@@ -1151,14 +1151,14 @@ def headerFaults (cx : TCtx) : TM Unit := do
       pure ()
 
 /-- A declaration's typing context. -/
-def TCtx.of (sc : Scope) (inv : Inventory) : TCtx :=
+def TCtx.of (sc : NameScope) (inv : Inventory) : TCtx :=
   { sc, inv, bounds := boundsOf sc sc.d, locals := headerTy sc }
 
 -- spec FN-2 47a7b7eebc96a257
 /-- Typing's state at the end of a declaration: every rejection it gives,
 with its stage, and every use whose owner it gives; and the context its
 body's walk ends in. -/
-def typeDeclState (sc : Scope) (inv : Inventory) : TState × TCtx :=
+def typeDeclState (sc : NameScope) (inv : Inventory) : TState × TCtx :=
   let run : TM TCtx := do
     let cx := TCtx.of sc inv
     headerFaults cx
@@ -1168,7 +1168,7 @@ def typeDeclState (sc : Scope) (inv : Inventory) : TState × TCtx :=
 
 /-- Every rejection typing gives in a declaration, with its stage, and the
 context its body's walk ends in. -/
-def typeDecl (sc : Scope) (inv : Inventory) : List Staged × TCtx :=
+def typeDecl (sc : NameScope) (inv : Inventory) : List Staged × TCtx :=
   let (st, cx) := typeDeclState sc inv
   (st.staged, cx)
 

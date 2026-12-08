@@ -21,7 +21,7 @@ open Modules (Program ModId FileId DeclView Site PlaceW DeclRef ConstW)
 succeeds finds the one visible candidate of its spelling of an admitted
 class. -/
 def LookupUnique : Prop :=
-  ∀ (sc : Scope) (u : NameUse) (x : Found), u.domain ≠ .label → u.path.single?.isSome = true →
+  ∀ (sc : NameScope) (u : NameUse) (x : Found), u.domain ≠ .label → u.path.single?.isSome = true →
     lookup sc u = .ok x → sc.candidates u = [x]
 
 /-- TYPE-6: what a lookup finds depends on the use only through its
@@ -29,7 +29,7 @@ spelling, the domain and the classes its syntactic role selects, and its
 point: the role's name, the rule that states the lookup and the site take no
 part. -/
 def LookupByRoleOnly : Prop :=
-  ∀ (sc : Scope) (u v : NameUse), u.path = v.path → u.domain = v.domain → u.admits = v.admits →
+  ∀ (sc : NameScope) (u v : NameUse), u.path = v.path → u.domain = v.domain → u.admits = v.admits →
     u.point = v.point → lookup sc u = lookup sc v
 
 /-- TYPE-6 over part L13's resolution: a qualified path's lookup finds what
@@ -37,7 +37,7 @@ def LookupByRoleOnly : Prop :=
 written alone that finds a module-level declaration finds one that
 `resolveName` finds, or a constructor or built-in bound of the prelude. -/
 def LookupExtendsResolve : Prop :=
-  ∀ (sc : Scope) (u : NameUse) (t : Modules.Target) (c : DeclClass), lookup sc u = .ok (.target t c) →
+  ∀ (sc : NameScope) (u : NameUse) (t : Modules.Target) (c : DeclClass), lookup sc u = .ok (.target t c) →
     match u.path.single? with
     | none => ∃ md ∈ u.domain.moduleDomains, Modules.resolvePath sc.pr sc.p sc.m sc.f md u.path = some t
     | some name =>
@@ -72,7 +72,7 @@ def ModifierRemovesCapability : Prop :=
 /-- TYPE-8: a declaration that typing accepts stores no reference: no field
 or payload field it declares is of a reference kind at any depth. -/
 def NoReferenceStored : Prop :=
-  ∀ (sc : Scope) (inv : Inventory), (typeDecl sc inv).1 = [] →
+  ∀ (sc : NameScope) (inv : Inventory), (typeDecl sc inv).1 = [] →
     ∀ fl ∈ sc.d.fields, ∀ ty, elabTy sc none fl.site fl.ty = .ok ty →
       ∀ x ∈ ty.withArgs, ∀ (paged : Bool) (e : Ty), ¬ x.beq (.run paged e) = true
 
@@ -123,7 +123,7 @@ def AcceptedClosureEnds : Prop :=
 /-- CONST-1: a const argument admitted where it is written evaluates to a
 value in its parameter's type. -/
 def ConstArgInRange : Prop :=
-  ∀ (sc : Scope) (c : ConstW) (ty : Ty) (pt : Point) (site : Site) (a : CArg) (v : Nat),
+  ∀ (sc : NameScope) (c : ConstW) (ty : Ty) (pt : Point) (site : Site) (a : CArg) (v : Nat),
     const1Faults sc c (some ty) pt site = [] → elabConst sc pt site c = .ok a →
       evalConstArg (some ty) a = .ok v → inParamRange (some ty) v = true
 
@@ -138,7 +138,7 @@ def ConstArgSymbolicIdentity : Prop :=
 /-- TYPE-5: typing gives each binder one mode and type, the one its
 initializer gives. -/
 def BinderTypeFunctional : Prop :=
-  ∀ (sc : Scope) (inv : Inventory) (x : String × Point) (a b : LocalTy),
+  ∀ (sc : NameScope) (inv : Inventory) (x : String × Point) (a b : LocalTy),
     (x, a) ∈ (typeDecl sc inv).2.locals → (x, b) ∈ (typeDecl sc inv).2.locals → a = b
 
 /-- SET-1: an assignment evaluates its right side first and stores once, last. -/
