@@ -772,7 +772,7 @@ fn quotient_facts(
     let r = step.result;
     let (ia, ib) = (step.interval(0), step.interval(1));
     out.hull(r, ia.zip(ib).and_then(|(ia, ib)| quotient_hull(ia, ib)), integer_range(step.ty));
-    out.when(vec![nonnegative(a), nonnegative(b)], vec![ordered(a, r)]);
+    out.when(vec![nonnegative(a), nonnegative(b)], vec![ordered(r, a)]);
     if step.ty.signed() {
         return Ok(());
     }
@@ -788,7 +788,7 @@ fn quotient_facts(
         },
         then: FamilySum {
             terms: vec![(r, 1, 0)],
-            constant: (1, -1),
+            constant: (0, -1),
         },
     });
     if let Some(k) = one(ib) {
