@@ -4,11 +4,17 @@ Item 803 was to prove `DerChoiceFree`
 (`proof/Whitefoot/DerivationStatements.lean`): for a well-formed problem,
 `derive` gives one outcome under every strategy. [LEAN-L9.md](LEAN-L9.md)
 left open whether it holds. This note records what the item's research
-found: the statement is false of the model, in three ways, shown by five
+found: the statement was false of the model, in three ways, shown by five
 well-formed problems; the three causes; the readings of "near" that were
 compared; and what a proof needs under the reading that keeps the rule's
-claim. It is a design record of a draft rule, not an implemented change, and
-it is deleted with `spec/next/` at the switch (C13).
+claim. The owner chose near values that only grow (mode 6 below). Item 803
+amended DER-1 step 4 to it, made the model follow, fixed a choice's names
+when it is opened (the third cause), and checks the five problems in
+`proof/Fixtures/DerivationStatementChecks.lean`, each with one outcome under
+seven strategies. The proof of `DerChoiceFree` is item 840's, and the three
+statements of the theory step it takes as premises (step 4 of the sketch
+below) are item 841's. It is a design record of a draft rule, and it is
+deleted with `spec/next/` at the switch (C13).
 
 ## The question, the comparison and what would reject it
 
@@ -517,8 +523,8 @@ decide (below).
 - The compiler's derivation was read, not run, on the five problems.
 - The family with joins of three cases has no read and no written version,
   and the family with them has no join of three cases; no problem run has
-  both. `contradictoryState` of `nearDropped` with the names fixed was not
-  run.
+  both. `contradictoryState` of `nearDropped` with the names fixed is true
+  under the seven strategies (the fixture's guard).
 - Where two reads of one version have equal solved subscripts at the root
   and a third read makes an open pair with them, the compiler counts the
   first of the two and the rule each, so it may leave unprobed a join the

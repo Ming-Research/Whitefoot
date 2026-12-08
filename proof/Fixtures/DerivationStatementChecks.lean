@@ -244,22 +244,22 @@ theorem oneEach_fails : ¬ oneEachSt.Holds (oneEachI 4) := by
   revert hl
   decide
 
-/-! ## Five problems whose outcome the order changes
+/-! ## Five problems whose outcome the order changed
 
 DER-1 step 4 says that the order of splits and probes does not change the
-outcome (`DerChoiceFree`). Each problem below is well formed, and each has two
-strategies with different outcomes under one reading of near that the model
+outcome (`DerChoiceFree`). Each problem below is well formed, and each had two
+strategies with different outcomes under a reading of near that the model
 took (`research/investigations/spec-redesign/DER-1-ORDER.md` works each
 through by hand). In the first three a value that made a join's choice near
 was named only by an open item, and stopped being near once a split or a
 probe closed that item. In `paramNear` a parameter of the solving took the
 number of a value no literal names, so comparing values by the solutions made
-the choice near in one order of the theory step and not in the other. With
-near atoms that only grow along a branch, compared as atoms, each of these
-four has one outcome under the seven strategies below, and one verdict on its
-state. In `nearDropped` a join of three cases loses a case to probing, and the
-model takes the choice's names from the cases it has left, so the choice stops
-being near and the outcome still depends on the order. -/
+the choice near in one order of the theory step and not in the other. In
+`nearDropped` a join of three cases loses a case to probing, and a choice
+whose names came from the cases it had left stopped being near. With near
+atoms that only grow along a branch, compared as atoms, and a choice's names
+fixed when it is opened, each has one outcome under the seven strategies
+below, and one verdict on its state. -/
 
 def v (a : Atom) : Affine := Affine.var a
 
@@ -367,9 +367,7 @@ def nearDropped : Problem :=
     goal := .rel (ofCmp .le (v 3) 0), next := 12 }
 
 #guard decide nearDropped.WellFormed
-#guard derive DerProbe.sFirst nearDropped == .undecided [7]
-#guard derive DerProbe.sLast nearDropped == .proved
-#guard !contradictoryState DerProbe.sFirst nearDropped
-#guard contradictoryState DerProbe.sLast nearDropped
+#guard orders.all (fun s => derive s nearDropped == .proved)
+#guard orders.all (fun s => contradictoryState s nearDropped)
 
 end DerStatementCheck

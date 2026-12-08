@@ -123,7 +123,11 @@ narrower set:
   at the root before probing (`Elab.ctx`, `Ctx.openPairAtoms`). A value is
   named only where its atom occurs (`Ctx.nearAtoms`): an atom the solutions
   make one value with a near one is not near through it. So the near atoms
-  only grow along a branch.
+  only grow along a branch. A choice names the value it defines, the values
+  its join's inputs' facts name and the values all of its cases name, its
+  selector apart, a condition counting as a fact of its input; the model
+  fixes them when the choice is opened (`openChoice`), so a case probing
+  drops still counts, as the inputs it stands for do not change.
 - **A family's values from an exclusion.** An exclusion or membership
   compares its expression with each member of its set.
 - **Reads in a fact's subscripts.** A range fact's read may be subscripted by
@@ -251,9 +255,16 @@ cases by hand and checks its outcome with `#guard`, under three strategies:
 | `nestedRead` | `forall (k in 0..2): a[b[k]] == k` read at `b[0]` and `b[1]` | open; the state is not contradictory |
 | `nearSelector` | a fact about a join's selector, which no state has | not well formed |
 | `twoJoins` | a join's cases conditioned on another join's selector: by `s >= 2` and `s <= -1` (`nearTwoJoins`), by `s == 2`, and by `s == 0` and `s == 1` | not well formed, not well formed, well formed |
+| `nearBounds` | a join whose bounds exclude every case, near only through a definition's case | proved; the state is contradictory |
+| `nearProbe` | a join excluded only by a literal another join's probe adds | proved; the state is contradictory |
+| `nearSubscript` | a join near through the subscript of a read whose pair is open at the root | proved; the state is contradictory |
+| `paramNear` | a joined value named only by a fact under a condition, beside an equality solved with a parameter | open, naming join 7; the state is not contradictory |
+| `nearDropped` | a join of three cases near only through a value of a case probing drops | proved; the state is contradictory |
 
 Every other problem there is checked to be well formed, so each is one the
-statements speak of.
+statements speak of. The last five rows are in
+`proof/Fixtures/DerivationStatementChecks.lean`, each well formed and checked
+under seven strategies; each had two outcomes before the fixes below.
 
 `proof/Fixtures/DerivationTesting.lean`, written by the testing, checks the
 model against REL-1's meaning evaluated at every point of a box that holds
@@ -376,3 +387,12 @@ observation; the other pieces take it when they merge main.
   only a fact under a condition names; which parameters exist depends on the
   theory step's order, so `paramNear` had two outcomes. Near now compares
   atoms as they are, as the amended step says, and `nearValue` is gone.
+- The model's `Ctx.probeOne` took a choice's names from the cases it had
+  left, and kept a choice that lost a case with the cases left, so a choice
+  of three cases or more stopped being near through a value only the dropped
+  case named, and `nearDropped` had two outcomes. DER-1 step 4 makes a choice
+  near through "a value that its inputs' facts name", and a join's inputs do
+  not change as probing drops cases, so the rule stays: `openChoice` fixes a
+  choice's names from all of its cases when it is opened, and `probeOne`
+  reads them. A piece whose proof reads `openValue` or `openRead`, item
+  801's among them, takes this when it merges main.

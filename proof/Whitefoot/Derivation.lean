@@ -56,6 +56,9 @@ structure Choice where
   join : Nat
   sel : Atom
   atom : Atom
+  /-- the values the choice names besides `atom`: those its join's inputs'
+  facts name and those its cases name, its selector apart, fixed when it is
+  opened (`openChoice`), so probing, which drops cases, keeps them -/
   names : List Atom
   cases : List (List Lit)
 
@@ -137,6 +140,14 @@ def atValue (st : St) (r : Read) (place : List Step) (w : WVal) : List Lit × St
       ([.eq (Affine.var r.atom - Affine.var b)], st')
     | .own => ([], st)
 
+-- spec DER-1 cd8afe9772bcbf1b
+/-- The choice of the join `jn` for the value or read `a`, with its cases.
+It names the values the join's inputs' facts name and the values all of its
+cases name, the selector and `a` apart, a condition being a fact of its
+input: a case probing later drops still counts toward its nearness. -/
+def openChoice (jn : Join) (a : Atom) (cases : List (List Lit)) : Choice :=
+  ⟨jn.id, jn.sel, a, jn.names ++ (casesAtoms cases).filter (fun x => x != jn.sel && x != a), cases⟩
+
 -- spec DER-1 401e6c7cc1a4be07
 /-- Opens one read the problem reaches by its version's definition: a
 written version by STATE-3's cases over where the read's path meets the
@@ -178,17 +189,17 @@ def openRead (p : Problem) (st : St) (r : Read) : St :=
           let (b, st') := acc.2.register v' r.path
           (acc.1 ++ [conds ++ [.eq (Affine.var r.atom - Affine.var b)]], st')
         | none => (acc.1 ++ [conds], acc.2)) ([], st)
-      { st with choices := st.choices ++ [⟨j, jn.sel, r.atom, jn.names, cases⟩] }
+      { st with choices := st.choices ++ [openChoice jn r.atom cases] }
 
 -- spec DER-1 401e6c7cc1a4be07
 /-- The choice a joined value opens: one case for each case of its join,
 its selector equality, conditions and the value it passes. -/
 def openValue (jn : Join) (a : Atom) (vs : List (Option Affine)) : Choice :=
-  ⟨jn.id, jn.sel, a, jn.names, (List.range jn.cases.length).map (fun (i : Nat) =>
+  openChoice jn a ((List.range jn.cases.length).map (fun (i : Nat) =>
     (Lit.eq (Affine.var jn.sel - Affine.ofConst (i : Int)) :: jn.cases.getD i []) ++
       (match vs.getD i none with
       | some x => [.eq (Affine.var a - x)]
-      | none => []))⟩
+      | none => [])))
 
 /-- One pass of step 2: every read and joined value reached and not yet
 opened is opened. -/
@@ -569,14 +580,16 @@ def Ctx.nearAtoms (c : Ctx) (b : Branch) : List Atom :=
   litAtoms b.lits ++ implAtoms c.insts ++ c.defs.flatMap (fun d => d.atom :: casesAtoms d.cases) ++
     c.rootPairs
 
+-- spec DER-1 cd8afe9772bcbf1b
 /-- Probes one join choice: when it is near, every case the theory step
 finds contradictory with the literals is dropped, and a choice left with one
 case adds it. A choice is near when the value it defines, or a value its
-inputs' facts or conditions name, is a near atom; its selector makes it
-near only through those. -/
+inputs' facts or conditions name, is a near atom; those are its `atom` and
+its `names`, fixed when it was opened, so a choice that loses a case stays
+near through what that case named. Its selector makes it near only through
+those. -/
 def Ctx.probeOne (c : Ctx) (near : Atom → Bool) (b : Branch) (ch : Choice) : Branch :=
-  let names := ch.atom :: ch.names ++ (casesAtoms ch.cases).filter (fun a => a != ch.sel && a != ch.atom)
-  if names.any near then
+  if (ch.atom :: ch.names).any near then
     let left := ch.cases.filter (fun cs => !c.contra (b.lits ++ cs))
     (match left with
     | [cs] => { b with lits := b.lits ++ cs }
