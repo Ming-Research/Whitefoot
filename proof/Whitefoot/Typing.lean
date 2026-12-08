@@ -671,8 +671,8 @@ def memberApp (sc : NameScope) (r : DeclRef) (c : CallW) : Except Rejection (Nat
     | [x] => .ok x
     | [] => .error (condRej "FN-3" 3 c.site [c.callee.text, "no introduction of the interface is in scope"])
     | _ => .error (condRej "FN-5" 2 c.site [c.callee.text, s!"{apps.length} applications in scope"])
-  | _ =>
-    match apps.head? with
+  | bare =>
+    match introductionOf sc r bare with
     | some x => .ok x
     | none => .error (condRej "FN-3" 3 c.site [c.callee.text, "the written application names no introduction in scope"])
 
