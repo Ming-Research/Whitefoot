@@ -1609,6 +1609,26 @@ def oneSpellingTwoRecords : Program :=
 -- `data`'s `u8` const and `q` `more`'s `u64` const, and both define values.
 #guard runProbe oneSpellingTwoRecords == .accept
 
+/-- A root module whose `main.wf` writes `alias w = pkg::target;` and the consts
+`items` beside `main`: a record may name its own module [MOD-4]. -/
+def ownAlias (target : String) (items : List ItemView) : Program :=
+  moduleProgram [[]] [rootMain, rootIface, graphFile] (mainGraph "main" false)
+    [(rootMain, { items := caseAliases ⟨rootMain, 0, 1⟩ ⟨rootMain, 1, 2⟩ ++
+        [pathAlias "w" false [target] rootMain 2 3] ++ items ++
+        [.decl (mainView [exitWith "0" ⟨rootMain, 80, 110⟩] ⟨rootMain, 70, 79⟩)] }),
+     (rootIface, rootInterface rootIface)]
+
+-- An IDENT that reads its own module's const through an alias reads that
+-- const: `const width: u8 = 4_u8; const t: u8 = w;` is accepted, and
+-- `const a: u8 = w; const b: u8 = a;` with `w` bound to `b` is a dependency
+-- cycle, refused at `a`, the first const on it.
+#guard runProbe (ownAlias "width" [constIn rootMain false "width" (tyP "u8") [.num 4 "u8"] 10,
+    constIn rootMain false "t" (tyP "u8") [.ident "w"] 40]) == .accept
+#guard match runProbe (ownAlias "b" [constIn rootMain false "a" (tyP "u8") [.ident "w"] 10,
+    constIn rootMain false "b" (tyP "u8") [.ident "a"] 40]) with
+  | .reject r => r.rule == "CONST-2" && r.site == ⟨rootMain, 10, 30⟩ && r.payload.head? == some "const item"
+  | _ => false
+
 /-- `data`'s interface writes `public const pi: f64 = q;` and declares no `q`;
 its implementation record declares `const q: f64 = 3.0_f64;` when `withQ`. -/
 def interfaceOnly (withQ : Bool) : Program :=

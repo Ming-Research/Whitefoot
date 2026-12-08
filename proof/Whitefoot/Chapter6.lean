@@ -219,10 +219,12 @@ end
 with the record that declares it, for CONST-2: each written value read as a
 `cvalue`, and what TYPE-6's lookup, in the declaring record's scope, finds of
 each IDENT they name. An IDENT whose lookup finds a const resolves, whatever
-that const's value. Each IDENT reads the const its own lookup found: one that
-finds another module's const is spelled as that const's identity, which holds
-`::` and so is no IDENT a record writes, as two records of the module may
-alias one spelling to two consts [MOD-4]. That const takes the type and value
+that const's value. Each IDENT reads the const its own lookup found, spelled
+as that const's name when it is the module's own, which the inventory makes
+unique, and an alias of the module may bind it under another spelling
+[MOD-4]; and as its identity when it is another module's, which holds `::` and
+so is no IDENT a record writes, as two records of the module may alias one
+spelling to two consts. Another module's const takes the type and value
 `other` gives it, its module's interface's (`interfaceConstEnv`), and none
 where it has none there. -/
 def constProgramWith (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId)
@@ -239,7 +241,7 @@ def constProgramWith (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : Mo
                               rule := "CONST-2", point := none, site := d.site })
   let reads : List ((String × String) × String) := found.filterMap fun (c, x, r) =>
     match r with
-    | .ok (.target (.decl (.decl n k) _) _) => if n == m then none else some ((c, x), (DeclRef.decl n k).text)
+    | .ok (.target (.decl (.decl n k) _) _) => some ((c, x), if n == m then k else (DeclRef.decl n k).text)
     | _ => none
   let spelled (c x : String) : String := (reads.lookup (c, x)).getD x
   let resolved := found.filterMap fun (c, x, r) =>
