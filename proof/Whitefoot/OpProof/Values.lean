@@ -36,9 +36,43 @@ namespace Values
 
 /-! ## The values of a type -/
 
+theorem IntTy.lo_of_unsigned {t : IntTy} (h : t.signed = false) : t.lo = 0 := by
+  simp [IntTy.lo, h]
+
+theorem IntTy.hi_of_unsigned {t : IntTy} (h : t.signed = false) : t.hi = ((2 ^ t.bits : Nat) : Int) - 1 := by
+  simp [IntTy.hi, h]
+
+theorem IntTy.lo_of_signed {t : IntTy} (h : t.signed = true) : t.lo = -((2 ^ (t.bits - 1) : Nat) : Int) := by
+  simp [IntTy.lo, h]
+
+theorem IntTy.hi_of_signed {t : IntTy} (h : t.signed = true) :
+    t.hi = ((2 ^ (t.bits - 1) : Nat) : Int) - 1 := by
+  simp [IntTy.hi, h]
+
+/-- The natural 2^n, as an integer, is the integer 2^n. -/
+theorem natCast_two_pow : ∀ n : Nat, ((2 ^ n : Nat) : Int) = (2 : Int) ^ n
+  | 0 => by first | rfl | decide
+  | n + 1 => by
+    have ih := natCast_two_pow n
+    first
+      | exact Int.natCast_pow 2 (n + 1)
+      | (rw [Nat.pow_succ, Int.pow_succ, ← ih]; omega)
+      | (push_cast; try rfl; done)
+
+/-- `inRange` bounds an integer above strictly by 2^(K - 1) or 2^K, where
+the type's M is that power less one. -/
 theorem inRange_of_mem {t : IntTy} {z : Int} (h : t.mem z = true) : inRange t.bits t.signed z = true := by
   obtain ⟨h1, h2⟩ := IntTy.mem_iff.mp h
-  cases t <;> simp [inRange, IntTy.lo, IntTy.hi, IntTy.bits, IntTy.signed] at h1 h2 ⊢ <;> omega
+  have e1 := natCast_two_pow (t.bits - 1)
+  have e2 := natCast_two_pow t.bits
+  unfold inRange
+  cases hs : t.signed
+  · rw [IntTy.lo_of_unsigned hs] at h1
+    rw [IntTy.hi_of_unsigned hs] at h2
+    exact decide_eq_true ⟨by omega, by omega⟩
+  · rw [IntTy.lo_of_signed hs] at h1
+    rw [IntTy.hi_of_signed hs] at h2
+    exact decide_eq_true ⟨by omega, by omega⟩
 
 theorem hasType_int (inv : Inventory) {t : IntTy} {z : Int} (h : t.mem z = true) :
     HasType inv t.ty (t.val z) :=
@@ -80,8 +114,17 @@ theorem isValueOf_float {f : FloatFmt} {x : Nat} (h : x < 2 ^ f.width) :
   simp [isValueOf, FloatFmt.val, h]
 
 theorem FloatFmt.ofWidth?_some {b : Nat} {f : FloatFmt} (h : FloatFmt.ofWidth? b = some f) : f.width = b := by
-  unfold FloatFmt.ofWidth? at h
-  split at h <;> first | simp_all [FloatFmt.width] | (cases h; rfl) | cases h
+  by_cases h32 : b = 32
+  · subst h32
+    simp only [FloatFmt.ofWidth?, Option.some.injEq] at h
+    subst h
+    rfl
+  · by_cases h64 : b = 64
+    · subst h64
+      simp only [FloatFmt.ofWidth?, Option.some.injEq] at h
+      subst h
+      rfl
+    · simp [FloatFmt.ofWidth?, h32, h64] at h
 
 /-- The numeric type a type is, is that type. -/
 theorem NumTy.ofTy?_ty {t : Ty} {d : NumTy} (h : NumTy.ofTy? t = some d) : d.ty = t := by
@@ -608,8 +651,14 @@ theorem divValue_mem {t : IntTy} {a b : Int} (hd : divDomain t a b = true) (ha :
     by_cases ha0 : a < 0 <;> by_cases hb0' : b < 0 <;> simp [ha0, hb0'] <;> omega
   · have hhi := IntTy.hi_signed hs
     have hlo := IntTy.lo_signed hs
-    have hov' := hov rfl
+    have hov' := hov hs
     by_cases ha0 : a < 0 <;> by_cases hb0' : b < 0 <;> simp [ha0, hb0'] <;> omega
+
+/-- Two decided propositions' Booleans are equal exactly when the
+propositions are. -/
+theorem beq_decide_iff {p q : Prop} [Decidable p] [Decidable q] :
+    (decide p == decide q) = true ↔ (p ↔ q) := by
+  by_cases hp : p <;> by_cases hq : q <;> simp [hp, hq]
 
 /-- The remainder a - b * q, q the quotient truncated toward zero, has a's
 sign and lies between 0 and a. -/
@@ -633,11 +682,17 @@ theorem remValue_sign {a b : Int} :
         calc b * (Q : Int) = -(b.natAbs : Int) * (Q : Int) := by rw [← h]
           _ = -((b.natAbs * Q : Nat) : Int) := by first | simp [Int.neg_mul] | (push_cast; rw [Int.neg_mul])
   generalize b.natAbs * Q = P at hdm hX
-  constructor
-  · intro ha
-    by_cases hb0 : b < 0 <;> simp [Int.not_lt.mpr ha, hb0] <;> omega
-  · intro ha
-    by_cases hb0 : b < 0 <;> simp [ha, hb0] <;> omega
+  have hA := Int.natAbs_eq a
+  refine ⟨fun ha => ?_, fun ha => ?_⟩
+  all_goals
+    split
+    · rename_i hc
+      have hc' := beq_decide_iff.mp hc
+      omega
+    · rename_i hc
+      have hc' : ¬(a < 0 ↔ b < 0) := fun h => hc (beq_decide_iff.mpr h)
+      rw [Int.mul_neg]
+      omega
 
 theorem remValue_mem {t : IntTy} {a b : Int} (ha : t.mem a = true) : t.mem (remValue a b) = true := by
   have h1 := IntTy.lo_le_zero t
@@ -695,30 +750,91 @@ theorem fdivNat_mem {t : IntTy} {a : Int} {d : Nat} (hd : 0 < d) (ha : t.mem a =
   · have := hb.1 h; omega
   · have := hb.2 (by omega); omega
 
-/-- `imulhi`'s value floor(a * b / 2^K) lies in T's range. -/
+/-- floor(z / D) <= C - 1 where z < C * D. -/
+theorem fdivNat_le_pred {z : Int} {D C : Nat} (hD : 0 < D) (hC : 0 < C) (h : z < ((C * D : Nat) : Int)) :
+    fdivNat z D ≤ (C : Int) - 1 := by
+  unfold fdivNat
+  split
+  · have h1 : z.toNat < C * D := by omega
+    have h2 : z.toNat / D < C := (Nat.div_lt_iff_lt_mul hD).2 h1
+    omega
+  · omega
+
+/-- -c <= floor(z / D) where -(c * D) <= z. -/
+theorem neg_le_fdivNat {z : Int} {D c : Nat} (hD : 0 < D) (h : -((c * D : Nat) : Int) ≤ z) :
+    -(c : Int) ≤ fdivNat z D := by
+  unfold fdivNat
+  split
+  · omega
+  · have h1 : (-z).toNat + D - 1 < (c + 1) * D := by
+      rw [Nat.add_mul, Nat.one_mul]
+      omega
+    have h2 : ((-z).toNat + D - 1) / D < c + 1 := (Nat.div_lt_iff_lt_mul hD).2 h1
+    omega
+
+/-- x * y < D * D where x, y < D. -/
+theorem mul_lt_mul_self {x y D : Nat} (hx : x < D) (hy : y < D) : x * y < D * D := by
+  have h := Nat.mul_le_mul (Nat.succ_le_of_lt hx) (Nat.succ_le_of_lt hy)
+  have e : Nat.succ x * Nat.succ y = x * y + x + y + 1 := by
+    simp only [Nat.succ_eq_add_one, Nat.add_mul, Nat.mul_add, Nat.one_mul, Nat.mul_one]
+    omega
+  omega
+
+theorem IntTy.one_le_bits (t : IntTy) : 1 ≤ t.bits := by
+  cases t <;> decide
+
+/-- `imulhi`'s value floor(a * b / 2^K) lies in T's range: |a * b| is below
+2^K * 2^K when T is unsigned and at most 2^(K - 1) * 2^(K - 1) when it is
+signed. -/
 theorem mulhiValue_mem {t : IntTy} {a b : Int} (ha : t.mem a = true) (hb : t.mem b = true) :
     t.mem (mulhiValue t a b) = true := by
-  have hM : ∀ z, t.mem z = true → z.natAbs ≤ t.lo.natAbs + (if t.signed then 0 else t.hi.natAbs) := by
-    intro z hz
-    obtain ⟨h1, h2⟩ := IntTy.mem_iff.mp hz
-    cases t <;> simp [IntTy.lo, IntTy.hi, IntTy.signed, IntTy.bits] at h1 h2 ⊢ <;> omega
-  have hP : (a * b).natAbs ≤ (t.lo.natAbs + (if t.signed then 0 else t.hi.natAbs)) *
-      (t.lo.natAbs + (if t.signed then 0 else t.hi.natAbs)) := by
-    rw [Int.natAbs_mul]
-    exact Nat.mul_le_mul (hM a ha) (hM b hb)
-  have hz0 : t.signed = false → 0 ≤ a * b := by
-    intro hs
-    have hlo := IntTy.lo_unsigned hs
-    obtain ⟨h1, _⟩ := IntTy.mem_iff.mp ha
-    obtain ⟨h2, _⟩ := IntTy.mem_iff.mp hb
-    exact Int.mul_nonneg (by omega) (by omega)
-  unfold mulhiValue fdivNat
-  generalize a * b = z at hP hz0 ⊢
-  by_cases hz : 0 ≤ z
-  · rw [if_pos hz]
-    cases t <;> simp [IntTy.mem, IntTy.lo, IntTy.hi, IntTy.signed, IntTy.bits] at hP hz0 ⊢ <;> omega
-  · rw [if_neg hz]
-    cases t <;> simp [IntTy.mem, IntTy.lo, IntTy.hi, IntTy.signed, IntTy.bits] at hP hz0 ⊢ <;> omega
+  obtain ⟨ha1, ha2⟩ := IntTy.mem_iff.mp ha
+  obtain ⟨hb1, hb2⟩ := IntTy.mem_iff.mp hb
+  have hab := Int.natAbs_mul a b
+  have hD : 0 < 2 ^ t.bits := pow2_pos _
+  rw [IntTy.mem_iff]
+  unfold mulhiValue
+  cases hs : t.signed
+  · rw [IntTy.lo_of_unsigned hs] at ha1 hb1 ⊢
+    rw [IntTy.hi_of_unsigned hs] at ha2 hb2 ⊢
+    have hz0 := Int.mul_nonneg ha1 hb1
+    generalize 2 ^ t.bits = D at hD ha2 hb2 ⊢
+    have hX : a.natAbs < D := by omega
+    have hY : b.natAbs < D := by omega
+    have hP := mul_lt_mul_self hX hY
+    generalize a.natAbs * b.natAbs = Q at hab hP
+    generalize hM : D * D = M at hP
+    generalize a * b = z at hab hz0 ⊢
+    refine ⟨?_, fdivNat_le_pred hD hD ?_⟩
+    · have := neg_le_fdivNat (z := z) (c := 0) hD (by rw [Nat.zero_mul]; omega)
+      omega
+    · rw [hM]
+      omega
+  · rw [IntTy.lo_of_signed hs] at ha1 hb1 ⊢
+    rw [IntTy.hi_of_signed hs] at ha2 hb2 ⊢
+    have hK := IntTy.one_le_bits t
+    have hDN : 2 ^ t.bits = 2 ^ (t.bits - 1) * 2 := by
+      rw [← Nat.pow_succ]
+      congr 1
+      omega
+    have hN : 0 < 2 ^ (t.bits - 1) := pow2_pos _
+    rw [hDN] at hD ⊢
+    generalize 2 ^ (t.bits - 1) = N at hN hD ha1 ha2 hb1 hb2 ⊢
+    have hX : a.natAbs ≤ N := by omega
+    have hY : b.natAbs ≤ N := by omega
+    have hP := Nat.mul_le_mul hX hY
+    have hNN := Nat.mul_pos hN hN
+    have hND : N * (N * 2) = 2 * (N * N) := by
+      rw [Nat.mul_comm N 2]
+      exact Nat.mul_left_comm N 2 N
+    generalize a.natAbs * b.natAbs = Q at hab hP
+    generalize N * N = M at hP hNN hND
+    generalize a * b = z at hab ⊢
+    refine ⟨neg_le_fdivNat hD ?_, fdivNat_le_pred hD hN ?_⟩
+    · rw [hND]
+      omega
+    · rw [hND]
+      omega
 
 theorem popcountK_le : ∀ (k n : Nat), popcountK k n ≤ k
   | 0, _ => Nat.le_refl 0
@@ -980,54 +1096,131 @@ theorem FRes.toBits_lt {f : FloatFmt} {r : FRes} (hr : FRes.Below f r) (n : NanR
   | bits b => exact hr b rfl
   | nan => exact NanRule.produce_lt n f ops
 
-/-- Closes `b < 2 ^ f.width` for an encoding a float operation gives. -/
-macro "fres_lt" : tactic => `(tactic| first
-  | assumption
-  | exact infBits_lt _ _
-  | exact zeroBits_lt _ _
-  | exact canonicalNaN_lt _
-  | exact sumBits_lt _ _ _ _ _ _ _
-  | exact sqrtBits_lt _ _ _
-  | exact roundBits_lt _ _ _ _ (by decide)
-  | exact roundBits_lt _ _ _ _ (by simp_all [Nat.pos_iff_ne_zero])
-  | exact roundBits_lt _ _ _ _ (by omega)
-  | ((repeat' split) <;> assumption))
-
-/-- Closes `FRes.Below f r` for an operation `r` unfolds to by `simp only`. -/
-macro "fres_below" : tactic => `(tactic| (
+theorem below_nan (f : FloatFmt) : FRes.Below f .nan := by
   intro b h
-  repeat' split at h
-  all_goals cases h
-  all_goals fres_lt))
+  cases h
+
+theorem below_bits {f : FloatFmt} {b : Nat} (h : b < 2 ^ f.width) : FRes.Below f (.bits b) := by
+  intro b' e
+  cases e
+  exact h
+
+theorem below_ite {f : FloatFmt} {c : Prop} [Decidable c] {r s : FRes} (hr : c → FRes.Below f r)
+    (hs : ¬c → FRes.Below f s) : FRes.Below f (if c then r else s) := by
+  by_cases h : c
+  · rw [if_pos h]
+    exact hr h
+  · rw [if_neg h]
+    exact hs h
+
+theorem ite_lt {c : Prop} [Decidable c] {a b n : Nat} (ha : a < n) (hb : b < n) :
+    (if c then a else b) < n := by
+  by_cases h : c
+  · rw [if_pos h]
+    exact ha
+  · rw [if_neg h]
+    exact hb
+
+theorem pos_of_not_beq_zero {m : Nat} (h : ¬(m == 0) = true) : 0 < m := by
+  cases m with
+  | zero => simp at h
+  | succ k => exact Nat.succ_pos k
 
 theorem fadd_below (f : FloatFmt) (x y : Nat) : FRes.Below f (fadd f x y) := by
-  unfold FRes.Below; simp only [fadd]; fres_below
+  unfold fadd
+  generalize decode f x = va
+  generalize decode f y = vb
+  cases va <;> cases vb
+  all_goals first
+    | exact below_nan f
+    | exact below_bits (infBits_lt _ _)
+    | exact below_bits (sumBits_lt _ _ _ _ _ _ _)
+    | exact below_ite (fun _ => below_bits (infBits_lt _ _)) (fun _ => below_nan f)
 
 theorem fsub_below (f : FloatFmt) (x y : Nat) : FRes.Below f (fsub f x y) :=
   fadd_below f x _
 
 theorem fmul_below (f : FloatFmt) (x y : Nat) : FRes.Below f (fmul f x y) := by
-  unfold FRes.Below; simp only [fmul]; fres_below
+  unfold fmul
+  generalize decode f x = va
+  generalize decode f y = vb
+  cases va <;> cases vb
+  all_goals first
+    | exact below_nan f
+    | exact below_bits (infBits_lt _ _)
+    | exact below_ite (fun _ => below_nan f) (fun _ => below_bits (infBits_lt _ _))
+    | exact below_ite (fun _ => below_bits (zeroBits_lt _ _))
+        (fun _ => below_bits (roundBits_lt _ _ _ _ Nat.one_pos))
 
 theorem fdiv_below (f : FloatFmt) (x y : Nat) : FRes.Below f (fdiv f x y) := by
-  unfold FRes.Below; simp only [fdiv]; fres_below
+  unfold fdiv
+  generalize decode f x = va
+  generalize decode f y = vb
+  cases va <;> cases vb
+  all_goals first
+    | exact below_nan f
+    | exact below_bits (infBits_lt _ _)
+    | exact below_bits (zeroBits_lt _ _)
+    | exact below_ite (fun _ => below_ite (fun _ => below_nan f) (fun _ => below_bits (infBits_lt _ _)))
+        (fun h => below_ite (fun _ => below_bits (zeroBits_lt _ _))
+          (fun _ => below_bits (roundBits_lt _ _ _ _ (pos_of_not_beq_zero h))))
 
 theorem fsqrt_below (f : FloatFmt) {x : Nat} (hx : x < 2 ^ f.width) : FRes.Below f (fsqrt f x) := by
-  unfold FRes.Below; simp only [fsqrt]; fres_below
+  unfold fsqrt
+  generalize decode f x = va
+  cases va
+  · exact below_nan f
+  · exact below_ite (fun _ => below_nan f) (fun _ => below_bits hx)
+  · exact below_ite (fun _ => below_bits hx)
+      (fun _ => below_ite (fun _ => below_nan f) (fun _ => below_bits (sqrtBits_lt _ _ _)))
 
 theorem ffma_below (f : FloatFmt) (x y z : Nat) : FRes.Below f (ffma f x y z) := by
-  unfold FRes.Below; simp only [ffma]; fres_below
+  unfold ffma
+  generalize decode f x = va
+  generalize decode f y = vb
+  generalize decode f z = vc
+  cases va <;> cases vb <;> cases vc
+  all_goals first
+    | exact below_nan f
+    | exact below_bits (infBits_lt _ _)
+    | exact below_bits (sumBits_lt _ _ _ _ _ _ _)
+    | exact below_ite (fun _ => below_bits (infBits_lt _ _)) (fun _ => below_nan f)
+    | exact below_ite (fun _ => below_nan f) (fun _ => below_bits (infBits_lt _ _))
+    | exact below_ite (fun _ => below_nan f)
+        (fun _ => below_ite (fun _ => below_bits (infBits_lt _ _)) (fun _ => below_nan f))
 
 theorem fminmax_below (isMax : Bool) (f : FloatFmt) {x y : Nat} (hx : x < 2 ^ f.width)
     (hy : y < 2 ^ f.width) : FRes.Below f (fminmax isMax f x y) := by
-  unfold FRes.Below; simp only [fminmax]; fres_below
+  unfold fminmax
+  generalize decode f x = va
+  generalize decode f y = vb
+  cases va <;> cases vb
+  all_goals first
+    | exact below_nan f
+    | exact below_bits (ite_lt hx hy)
 
 theorem froundTo_below (d : Toward) (f : FloatFmt) {x : Nat} (hx : x < 2 ^ f.width) :
     FRes.Below f (froundTo d f x) := by
-  unfold FRes.Below; simp only [froundTo]; fres_below
+  unfold froundTo
+  generalize decode f x = va
+  cases va
+  · exact below_nan f
+  · exact below_bits hx
+  · exact below_ite (fun _ => below_bits hx)
+      (fun _ => below_ite (fun _ => below_bits (zeroBits_lt _ _))
+        (fun _ => below_bits (roundBits_lt _ _ _ _ Nat.one_pos)))
 
 theorem frem_below (f : FloatFmt) {x : Nat} (hx : x < 2 ^ f.width) (y : Nat) : FRes.Below f (frem f x y) := by
-  unfold FRes.Below; simp only [frem]; fres_below
+  unfold frem
+  generalize decode f x = va
+  generalize decode f y = vb
+  cases va <;> cases vb
+  all_goals first
+    | exact below_nan f
+    | exact below_bits hx
+    | exact below_ite (fun _ => below_nan f)
+        (fun _ => below_ite (fun _ => below_bits (zeroBits_lt _ _))
+          (fun _ => below_bits (roundBits_lt _ _ _ _ Nat.one_pos)))
 
 theorem fnegBits_lt {f : FloatFmt} {a : Nat} (h : a < 2 ^ f.width) : fnegBits f a < 2 ^ f.width := by
   unfold fnegBits signBit
@@ -1169,7 +1362,7 @@ theorem exact2_typed :
     obtain ⟨t, x, y⟩ := d
     obtain ⟨rfl, hx, hy⟩ := int2?_some (show int2? vs = some (t, x, y) from hd)
     obtain rfl := OperandsTyped.int2 hty
-    obtain rfl := admitsInt2_rt (show admitsInt2 id _ [] o targs [t.ty, t.ty] = some rt from hadm)
+    obtain rfl := admitsInt2_rt (show admitsInt2 id (Inventory.of own) [] o targs [t.ty, t.ty] = some rt from hadm)
     subst hv
     exact hasType_int _ (exactValue_mem (show exactDomain o t x y = true from hdom) hx hy)
 
@@ -1182,74 +1375,84 @@ theorem exact1_typed : RowResultsTyped rowIneg ∧ RowResultsTyped rowIabs := by
     obtain ⟨t, x⟩ := d
     obtain ⟨rfl, hx, hs⟩ := sint1?_some (show sint1? vs = some (t, x) from hd)
     obtain rfl := OperandsTyped.int1 hty
-    obtain rfl := admitsSigned1_rt (show admitsSigned1 id _ [] o targs [t.ty] = some rt from hadm)
+    obtain rfl := admitsSigned1_rt (show admitsSigned1 id (Inventory.of own) [] o targs [t.ty] = some rt from hadm)
     subst hv
     exact hasType_int _ (unaryValue_mem o hs hx (show unaryDomain t x = true from hdom))
 
 /-- `ishl` and `ishr`: wrap_T(a * 2^b) and floor(a / 2^b). -/
 theorem exactShift_typed : RowResultsTyped rowIshl ∧ RowResultsTyped rowIshr := by
   refine ⟨?_, ?_⟩
-  all_goals
-    intro own o targs tys rt n vs v hadm hty hev
+  · intro own o targs tys rt n vs v hadm hty hev
     obtain ⟨d, hd, _, hv⟩ := ScalarRow.eval_some hev
     obtain ⟨t, x, k⟩ := d
     obtain ⟨rfl, hx, _⟩ := intShift?_some (show intShift? vs = some (t, x, k) from hd)
     obtain rfl := OperandsTyped.shift hty
-    obtain rfl := admitsShift_rt (show admitsShift id _ [] o targs [t.ty, Ty.u32] = some rt from hadm)
+    obtain rfl := admitsShift_rt
+      (show admitsShift id (Inventory.of own) [] o targs [t.ty, Ty.u32] = some rt from hadm)
     subst hv
-    first
-      | exact hasType_int _ (wrap_mem t _)
-      | exact hasType_int _ (fdivNat_mem (pow2_pos k) hx)
+    exact hasType_int _ (wrap_mem t _)
+  · intro own o targs tys rt n vs v hadm hty hev
+    obtain ⟨d, hd, _, hv⟩ := ScalarRow.eval_some hev
+    obtain ⟨t, x, k⟩ := d
+    obtain ⟨rfl, hx, _⟩ := intShift?_some (show intShift? vs = some (t, x, k) from hd)
+    obtain rfl := OperandsTyped.shift hty
+    obtain rfl := admitsShift_rt
+      (show admitsShift id (Inventory.of own) [] o targs [t.ty, Ty.u32] = some rt from hadm)
+    subst hv
+    exact hasType_int _ (fdivNat_mem (pow2_pos k) hx)
 
 /-- A total row of two operands of one integer type, whose value is in the
 type's range. -/
 theorem int2Total_typed (o0 : Op) (V : IntTy → Int → Int → Int) (fs : FactCtx → List ResultFact)
     (ident : IntTy → Option Int)
-    (hV : ∀ t x y, t.mem x = true → t.mem y = true → t.mem (V t x y) = true) :
+    (hV : ∀ (t : IntTy) (x y : Int), t.mem x = true → t.mem y = true → t.mem (V t x y) = true) :
     RowResultsTyped (int2Total o0 V fs ident) := by
   intro own o targs tys rt n vs v hadm hty hev
   obtain ⟨d, hd, _, hv⟩ := ScalarRow.eval_some hev
   obtain ⟨t, x, y⟩ := d
   obtain ⟨rfl, hx, hy⟩ := int2?_some (show int2? vs = some (t, x, y) from hd)
   obtain rfl := OperandsTyped.int2 hty
-  obtain rfl := admitsInt2_rt (show admitsInt2 id _ [] o targs [t.ty, t.ty] = some rt from hadm)
+  obtain rfl := admitsInt2_rt (show admitsInt2 id (Inventory.of own) [] o targs [t.ty, t.ty] = some rt from hadm)
   subst hv
   exact hasType_int _ (hV t x y hx hy)
 
 /-- A total row of one signed integer operand. -/
 theorem signed1Total_typed (o0 : Op) (V : IntTy → Int → Int) (fs : FactCtx → List ResultFact)
-    (hV : ∀ t x, t.mem x = true → t.mem (V t x) = true) : RowResultsTyped (signed1Total o0 V fs) := by
+    (hV : ∀ (t : IntTy) (x : Int), t.mem x = true → t.mem (V t x) = true) :
+    RowResultsTyped (signed1Total o0 V fs) := by
   intro own o targs tys rt n vs v hadm hty hev
   obtain ⟨d, hd, _, hv⟩ := ScalarRow.eval_some hev
   obtain ⟨t, x⟩ := d
   obtain ⟨rfl, hx, _⟩ := sint1?_some (show sint1? vs = some (t, x) from hd)
   obtain rfl := OperandsTyped.int1 hty
-  obtain rfl := admitsSigned1_rt (show admitsSigned1 id _ [] o targs [t.ty] = some rt from hadm)
+  obtain rfl := admitsSigned1_rt (show admitsSigned1 id (Inventory.of own) [] o targs [t.ty] = some rt from hadm)
   subst hv
   exact hasType_int _ (hV t x hx)
 
 /-- A total shift row. -/
 theorem shiftTotal_typed (o0 : Op) (V : IntTy → Int → Nat → Int) (fs : FactCtx → List ResultFact)
-    (hV : ∀ t x k, t.mem x = true → t.mem (V t x k) = true) : RowResultsTyped (shiftTotal o0 V fs) := by
+    (hV : ∀ (t : IntTy) (x : Int) (k : Nat), t.mem x = true → t.mem (V t x k) = true) :
+    RowResultsTyped (shiftTotal o0 V fs) := by
   intro own o targs tys rt n vs v hadm hty hev
   obtain ⟨d, hd, _, hv⟩ := ScalarRow.eval_some hev
   obtain ⟨t, x, k⟩ := d
   obtain ⟨rfl, hx, _⟩ := intShift?_some (show intShift? vs = some (t, x, k) from hd)
   obtain rfl := OperandsTyped.shift hty
-  obtain rfl := admitsShift_rt (show admitsShift id _ [] o targs [t.ty, Ty.u32] = some rt from hadm)
+  obtain rfl := admitsShift_rt (show admitsShift id (Inventory.of own) [] o targs [t.ty, Ty.u32] = some rt from hadm)
   subst hv
   exact hasType_int _ (hV t x k hx)
 
 /-- A total row of one integer operand. -/
 theorem int1Total_typed (o0 : Op) (res : Ty → Ty) (V : IntTy → Int → Owned) (fs : FactCtx → List ResultFact)
-    (hV : ∀ (own : List (String × Decl)) t x, t.mem x = true → HasType (Inventory.of own) (res t.ty) (V t x)) :
+    (hV : ∀ (own : List (String × Decl)) (t : IntTy) (x : Int), t.mem x = true →
+      HasType (Inventory.of own) (res t.ty) (V t x)) :
     RowResultsTyped (int1Total o0 res V fs) := by
   intro own o targs tys rt n vs v hadm hty hev
   obtain ⟨d, hd, _, hv⟩ := ScalarRow.eval_some hev
   obtain ⟨t, x⟩ := d
   obtain ⟨rfl, hx⟩ := int1?_some (show int1? vs = some (t, x) from hd)
   obtain rfl := OperandsTyped.int1 hty
-  obtain rfl := admitsInt1_rt (show admitsInt1 res _ [] o targs [t.ty] = some rt from hadm)
+  obtain rfl := admitsInt1_rt (show admitsInt1 res (Inventory.of own) [] o targs [t.ty] = some rt from hadm)
   subst hv
   exact hV own t x hx
 
@@ -1364,7 +1567,7 @@ theorem int2Bool_typed : RowResultsTyped rowDefined2 ∧ RowResultsTyped rowOrde
     obtain ⟨rfl, _, _⟩ := int2?_some (show int2? vs = some (t, x, y) from hd)
     obtain rfl := OperandsTyped.int2 hty
     obtain rfl := admitsInt2_rt
-      (show admitsInt2 (fun _ => Ty.bool) _ [] o targs [t.ty, t.ty] = some rt from hadm)
+      (show admitsInt2 (fun _ => Ty.bool) (Inventory.of own) [] o targs [t.ty, t.ty] = some rt from hadm)
     subst hv
     exact hasType_bool own _
 
@@ -1374,7 +1577,7 @@ theorem rowDefined1_typed : RowResultsTyped rowDefined1 := by
   obtain ⟨t, x⟩ := d
   obtain ⟨rfl, _, _⟩ := sint1?_some (show sint1? vs = some (t, x) from hd)
   obtain rfl := OperandsTyped.int1 hty
-  obtain rfl := admitsSigned1_rt (show admitsSigned1 (fun _ => Ty.bool) _ [] o targs [t.ty] = some rt from hadm)
+  obtain rfl := admitsSigned1_rt (show admitsSigned1 (fun _ => Ty.bool) (Inventory.of own) [] o targs [t.ty] = some rt from hadm)
   subst hv
   exact hasType_bool own _
 
@@ -1385,7 +1588,7 @@ theorem rowDefinedShift_typed : RowResultsTyped rowDefinedShift := by
   obtain ⟨rfl, _, _⟩ := intShift?_some (show intShift? vs = some (t, x, k) from hd)
   obtain rfl := OperandsTyped.shift hty
   obtain rfl := admitsShift_rt
-    (show admitsShift (fun _ => Ty.bool) _ [] o targs [t.ty, Ty.u32] = some rt from hadm)
+    (show admitsShift (fun _ => Ty.bool) (Inventory.of own) [] o targs [t.ty, Ty.u32] = some rt from hadm)
   subst hv
   exact hasType_bool own _
 
@@ -1398,7 +1601,7 @@ theorem rowChecked3_typed : RowResultsTyped rowChecked3 := by
   obtain ⟨rfl, hx, hy⟩ := int2?_some (show int2? vs = some (t, x, y) from hd)
   obtain rfl := OperandsTyped.int2 hty
   obtain rfl := admitsInt2_rt
-    (show admitsInt2 (fun t => Ty.result t Ty.overflow) _ [] o targs [t.ty, t.ty] = some rt from hadm)
+    (show admitsInt2 (fun t => Ty.result t Ty.overflow) (Inventory.of own) [] o targs [t.ty, t.ty] = some rt from hadm)
   subst hv
   show HasType _ (Ty.result t.ty Ty.overflow)
     (if exactDomain o.exactOf t x y then okValue (t.val (exactValue o.exactOf x y)) else errValue (tagValue 0))
@@ -1416,7 +1619,7 @@ theorem rowCheckedDiv_typed : RowResultsTyped rowCheckedDiv := by
   obtain ⟨rfl, hx, hy⟩ := int2?_some (show int2? vs = some (t, x, y) from hd)
   obtain rfl := OperandsTyped.int2 hty
   obtain rfl := admitsInt2_rt
-    (show admitsInt2 (fun t => Ty.result t Ty.divError) _ [] o targs [t.ty, t.ty] = some rt from hadm)
+    (show admitsInt2 (fun t => Ty.result t Ty.divError) (Inventory.of own) [] o targs [t.ty, t.ty] = some rt from hadm)
   subst hv
   show HasType _ (Ty.result t.ty Ty.divError)
     (if y == 0 then errValue (tagValue 0)
@@ -1438,7 +1641,7 @@ theorem rowChecked1_typed : RowResultsTyped rowChecked1 := by
   obtain ⟨rfl, hx, hs⟩ := sint1?_some (show sint1? vs = some (t, x) from hd)
   obtain rfl := OperandsTyped.int1 hty
   obtain rfl := admitsSigned1_rt
-    (show admitsSigned1 (fun t => Ty.result t Ty.overflow) _ [] o targs [t.ty] = some rt from hadm)
+    (show admitsSigned1 (fun t => Ty.result t Ty.overflow) (Inventory.of own) [] o targs [t.ty] = some rt from hadm)
   subst hv
   show HasType _ (Ty.result t.ty Ty.overflow)
     (if unaryDomain t x then okValue (t.val (unaryValue o.exactOf x)) else errValue (tagValue 0))
@@ -1454,14 +1657,12 @@ theorem rowIrot_typed : RowResultsTyped rowIrot := by
   obtain ⟨t, x, k⟩ := d
   obtain ⟨rfl, _, _⟩ := intShift?_some (show intShift? vs = some (t, x, k) from hd)
   obtain rfl := OperandsTyped.shift hty
-  obtain rfl := admitsShift_rt (show admitsShift id _ [] o targs [t.ty, Ty.u32] = some rt from hadm)
+  obtain rfl := admitsShift_rt (show admitsShift id (Inventory.of own) [] o targs [t.ty, Ty.u32] = some rt from hadm)
   subst hv
   have key : ∀ s, HasType (Inventory.of own) t.ty (t.val (rotlValue t x s)) :=
     fun s => hasType_int _ (wrap_mem t _)
-  first
-    | (simp only [ScalarRow.valueAt, rowIrot]
-       split <;> exact key _)
-    | (cases o <;> exact key _)
+  simp only [ScalarRow.valueAt, rowIrot]
+  split <;> exact key _
 
 /-- `ibswap`: a's bytes reversed, read back as a value of T. -/
 theorem rowIbswap_typed : RowResultsTyped rowIbswap := by
@@ -1469,16 +1670,18 @@ theorem rowIbswap_typed : RowResultsTyped rowIbswap := by
   obtain ⟨d, hd, _, hv⟩ := ScalarRow.eval_some hev
   obtain ⟨t, x⟩ := d
   have h1 : int1? vs = some (t, x) := by
-    cases h : int1? vs with
-    | none => simp [rowIbswap, h] at hd
-    | some p =>
-      simp only [rowIbswap, h] at hd
+    simp only [rowIbswap] at hd
+    split at hd
+    next p hp =>
       split at hd
-      · exact hd
-      · cases hd
+      next =>
+        cases hd
+        exact hp
+      next => cases hd
+    next => cases hd
   obtain ⟨rfl, _⟩ := int1?_some h1
   obtain rfl := OperandsTyped.int1 hty
-  obtain rfl := admitsBswap_rt (b := t.bits) (s := t.signed) hadm
+  obtain rfl := admitsBswap_rt (inv := Inventory.of own) (b := t.bits) (s := t.signed) hadm
   subst hv
   exact hasType_int _ (wrap_mem t _)
 
@@ -1487,12 +1690,10 @@ theorem rowEq_typed : RowResultsTyped rowEq := by
   intro own o targs tys rt n vs v hadm _ hev
   obtain ⟨d, _, _, hv⟩ := ScalarRow.eval_some hev
   subst hv
-  obtain rfl := admitsEq_rt (show admitsEq _ [] o targs tys = some rt from hadm)
+  obtain rfl := admitsEq_rt (show admitsEq (Inventory.of own) [] o targs tys = some rt from hadm)
   have key : ∀ b, HasType (Inventory.of own) Ty.bool (Owned.bool b) := hasType_bool own
-  first
-    | (simp only [ScalarRow.valueAt, rowEq]
-       split <;> exact key _)
-    | (cases o <;> exact key _)
+  simp only [ScalarRow.valueAt, rowEq]
+  split <;> exact key _
 
 /-- The integer reinterpretation's operand, at its written pair. -/
 theorem reinterpretInt_decode {o : Op} {targs : List Ty} {vs : List Owned} {s d : IntTy} {x : Int}
@@ -1621,7 +1822,7 @@ theorem float2Row_typed (os : List Op) (res : Ty → Ty) (value : ValueFn (Float
   obtain ⟨f, x, y⟩ := d
   obtain ⟨rfl, hx, hy⟩ := flt2?_some (show flt2? vs = some (f, x, y) from hd)
   obtain rfl := OperandsTyped.flt2 hty
-  obtain rfl := admitsFloat_rt (show admitsFloat 2 res _ [] o targs [f.ty, f.ty] = some rt from hadm)
+  obtain rfl := admitsFloat_rt (show admitsFloat 2 res (Inventory.of own) [] o targs [f.ty, f.ty] = some rt from hadm)
   subst hv
   exact hV own n o f x y hx hy
 
@@ -1635,7 +1836,7 @@ theorem float1Row_typed (os : List Op) (value : ValueFn (FloatFmt × Nat))
   obtain ⟨f, x⟩ := d
   obtain ⟨rfl, hx⟩ := flt1?_some (show flt1? vs = some (f, x) from hd)
   obtain rfl := OperandsTyped.flt1 hty
-  obtain rfl := admitsFloat_rt (show admitsFloat 1 id _ [] o targs [f.ty] = some rt from hadm)
+  obtain rfl := admitsFloat_rt (show admitsFloat 1 id (Inventory.of own) [] o targs [f.ty] = some rt from hadm)
   subst hv
   exact hV own n o f x hx
 
@@ -1645,19 +1846,11 @@ theorem rowFArith_typed : RowResultsTyped rowFArith := by
   simp only [ScalarRow.valueAt, float2Row]
   apply hasType_float
   apply FRes.toBits_lt
-  first
-    | (split
-       all_goals first
-         | exact fadd_below f x y
-         | exact fsub_below f x y
-         | exact fmul_below f x y
-         | exact fdiv_below f x y)
-    | (cases o
-       all_goals first
-         | exact fadd_below f x y
-         | exact fsub_below f x y
-         | exact fmul_below f x y
-         | exact fdiv_below f x y)
+  split
+  · exact fsub_below f x y
+  · exact fmul_below f x y
+  · exact fdiv_below f x y
+  · exact fadd_below f x y
 
 theorem rowFsqrt_typed : RowResultsTyped rowFsqrt := by
   refine float1Row_typed _ _ ?_
@@ -1710,9 +1903,24 @@ theorem rowFfma_typed : RowResultsTyped rowFfma := by
   obtain ⟨f, x, y, z⟩ := d
   obtain ⟨rfl, _, _, _⟩ := flt3?_some (show flt3? vs = some (f, x, y, z) from hd)
   obtain rfl := OperandsTyped.flt3 hty
-  obtain rfl := admitsFloat_rt (show admitsFloat 3 id _ [] o targs [f.ty, f.ty, f.ty] = some rt from hadm)
+  obtain rfl := admitsFloat_rt (show admitsFloat 3 id (Inventory.of own) [] o targs [f.ty, f.ty, f.ty] = some rt from hadm)
   subst hv
   exact hasType_float _ (FRes.toBits_lt (ffma_below f x y z) n _)
+
+/-- `finf` and `fnan` decode their written format, with no operand. -/
+theorem rowFconst_decode {o : Op} {targs : List Ty} {vs : List Owned} {f : FloatFmt}
+    (h : rowFconst.decode o targs vs = some f) : targs = [f.ty] ∧ vs = [] := by
+  rcases targs with _ | ⟨t, _ | ⟨t2, rest⟩⟩
+  · simp [rowFconst] at h
+  · rcases vs with _ | ⟨a, rest⟩
+    · simp only [rowFconst] at h
+      split at h
+      next g hg =>
+        cases h
+        exact ⟨congrArg (fun x => [x]) (NumTy.ofTy?_ty hg).symm, rfl⟩
+      next => cases h
+    · simp [rowFconst] at h
+  · simp [rowFconst] at h
 
 /-- `finf`, `fnan`: positive infinity and the canonical quiet NaN of the
 written format. -/
@@ -1720,46 +1928,26 @@ theorem rowFconst_typed : RowResultsTyped rowFconst := by
   intro own o targs tys rt n vs v hadm _ hev
   obtain ⟨f, hd, _, hv⟩ := ScalarRow.eval_some hev
   subst hv
-  rcases targs with _ | ⟨t, _ | ⟨t2, rest⟩⟩
-  · simp [rowFconst] at hd
-  · rcases vs with _ | ⟨a, rest⟩
-    · rcases tys with _ | ⟨u, rest'⟩
-      · have hrt : rt = t := by
-          simp only [rowFconst] at hadm
-          split at hadm
-          · exact (Option.some.inj hadm).symm
-          · cases hadm
-        have hf : f.ty = t := by
-          cases ho : NumTy.ofTy? t with
-          | none => simp [rowFconst, ho] at hd
-          | some nt =>
-            cases nt with
-            | int it => simp [rowFconst, ho] at hd
-            | float g =>
-              have hg : g = f := by simpa [rowFconst, ho] using hd
-              subst hg
-              exact NumTy.ofTy?_ty ho
-        subst hrt
-        rw [← hf]
-        first
-          | (simp only [ScalarRow.valueAt, rowFconst]
-             split
-             · exact hasType_float _ (canonicalNaN_lt f)
-             · exact hasType_float _ (infBits_lt f false))
-          | (cases o
-             all_goals first
-               | exact hasType_float _ (canonicalNaN_lt f)
-               | exact hasType_float _ (infBits_lt f false))
-      · simp [rowFconst] at hadm
-    · simp [rowFconst] at hd
-  · simp [rowFconst] at hd
+  obtain ⟨rfl, rfl⟩ := rowFconst_decode hd
+  have hrt : rt = f.ty := by
+    rcases tys with _ | ⟨u, rest⟩
+    · simp only [rowFconst] at hadm
+      split at hadm
+      next => exact (Option.some.inj hadm).symm
+      next => cases hadm
+    · simp [rowFconst] at hadm
+  subst hrt
+  simp only [ScalarRow.valueAt, rowFconst]
+  split
+  · exact hasType_float _ (canonicalNaN_lt f)
+  · exact hasType_float _ (infBits_lt f false)
 
 /-- `band`, `bor`, `bxor`. -/
 theorem rowBool2_typed : RowResultsTyped rowBool2 := by
   intro own o targs tys rt n vs v hadm _ hev
   obtain ⟨d, _, _, hv⟩ := ScalarRow.eval_some hev
   subst hv
-  obtain rfl := admitsBool_rt (show admitsBool 2 _ [] o targs tys = some rt from hadm)
+  obtain rfl := admitsBool_rt (show admitsBool 2 (Inventory.of own) [] o targs tys = some rt from hadm)
   exact hasType_bool own _
 
 /-- `bnot`. -/
@@ -1767,7 +1955,7 @@ theorem rowBnot_typed : RowResultsTyped rowBnot := by
   intro own o targs tys rt n vs v hadm _ hev
   obtain ⟨d, _, _, hv⟩ := ScalarRow.eval_some hev
   subst hv
-  obtain rfl := admitsBool_rt (show admitsBool 1 _ [] o targs tys = some rt from hadm)
+  obtain rfl := admitsBool_rt (show admitsBool 1 (Inventory.of own) [] o targs tys = some rt from hadm)
   exact hasType_bool own _
 
 /-- A row of `cvt`: where its Domain holds, its value is a value of Dst. -/
@@ -1777,16 +1965,18 @@ theorem cvtRow_typed (k : ConvClass) (facts : FactCtx → List ResultFact) (rout
   obtain ⟨d, hd, hdom, hv⟩ := ScalarRow.eval_some hev
   obtain ⟨s, dd, a⟩ := d
   have hdc : decodeConv targs vs = some (s, dd, a) := by
-    cases hc : decodeConv targs vs with
-    | none => simp [cvtRow, hc] at hd
-    | some p =>
-      simp only [cvtRow, hc] at hd
+    simp only [cvtRow] at hd
+    split at hd
+    next p hp =>
       split at hd
-      · exact hd
-      · cases hd
+      next =>
+        cases hd
+        exact hp
+      next => cases hd
+    next => cases hd
   obtain ⟨ts, td, rfl, _, htd, rfl, hva⟩ := decodeConv_some hdc
   obtain ⟨t, rfl⟩ := OperandsTyped.one hty
-  obtain rfl := admitsConv_rt (show admitsConv (selectsClass k) _ [] o [ts, td] [t] = some rt from hadm)
+  obtain rfl := admitsConv_rt (show admitsConv (selectsClass k) (Inventory.of own) [] o [ts, td] [t] = some rt from hadm)
   subst hv
   rw [← NumTy.ofTy?_ty htd]
   exact hasType_of_isValueOf _ (cvtValue_isValueOf s dd a (show cvtDomain s dd a = true from hdom) hva)
@@ -1801,7 +1991,7 @@ theorem rowCvtChecked_typed : RowResultsTyped rowCvtChecked := by
     decodeConv_some (show decodeConv targs vs = some (s, dd, a) from hd)
   obtain ⟨t, rfl⟩ := OperandsTyped.one hty
   obtain rfl := admitsAnyConv_rt
-    (show admitsAnyConv (fun _ _ => true) (fun d => Ty.result d Ty.narrowError) _ [] o [ts, td] [t] = some rt
+    (show admitsAnyConv (fun _ _ => true) (fun d => Ty.result d Ty.narrowError) (Inventory.of own) [] o [ts, td] [t] = some rt
       from hadm)
   subst hv
   rw [← NumTy.ofTy?_ty htd]
@@ -1820,7 +2010,7 @@ theorem rowCvtDefined_typed : RowResultsTyped rowCvtDefined := by
   obtain ⟨ts, td, rfl, _, _, rfl, _⟩ := decodeConv_some (show decodeConv targs vs = some (s, dd, a) from hd)
   obtain ⟨t, rfl⟩ := OperandsTyped.one hty
   obtain rfl := admitsAnyConv_rt
-    (show admitsAnyConv (fun _ _ => true) (fun _ => Ty.bool) _ [] o [ts, td] [t] = some rt from hadm)
+    (show admitsAnyConv (fun _ _ => true) (fun _ => Ty.bool) (Inventory.of own) [] o [ts, td] [t] = some rt from hadm)
   subst hv
   exact hasType_bool own _
 
@@ -1853,7 +2043,7 @@ theorem rowCvtWrap_typed : RowResultsTyped rowCvtWrap := by
   obtain ⟨ts, td, rfl, _, htd⟩ := intPair?_some hp
   obtain ⟨t, rfl⟩ := OperandsTyped.one hty
   obtain rfl := admitsAnyConv_rt
-    (show admitsAnyConv (fun s d => s.isInt && d.isInt) id _ [] o [ts, td] [t] = some rt from hadm)
+    (show admitsAnyConv (fun s d => s.isInt && d.isInt) id (Inventory.of own) [] o [ts, td] [t] = some rt from hadm)
   subst hv
   rw [← NumTy.ofTy?_ty htd]
   exact hasType_int _ (wrap_mem dd _)
@@ -1865,21 +2055,20 @@ theorem rowCvtNearest_typed : RowResultsTyped rowCvtNearest := by
   obtain ⟨d, hd, _, hv⟩ := ScalarRow.eval_some hev
   obtain ⟨s, dd, a⟩ := d
   have hdc : decodeConv targs vs = some (s, dd, a) ∧ dd.isInt = false := by
-    cases hc : decodeConv targs vs with
-    | none => simp [rowCvtNearest, hc] at hd
-    | some p =>
-      simp only [rowCvtNearest, hc] at hd
-      by_cases hi : p.2.1.isInt = true
-      · rw [if_pos hi] at hd
+    simp only [rowCvtNearest] at hd
+    split at hd
+    next p hp =>
+      split at hd
+      next => cases hd
+      next hi =>
         cases hd
-      · rw [if_neg hi] at hd
-        cases hd
-        exact ⟨rfl, by simpa using hi⟩
+        exact ⟨hp, by simpa using hi⟩
+    next => cases hd
   obtain ⟨hdc, hfl⟩ := hdc
   obtain ⟨ts, td, rfl, _, htd, rfl, hva⟩ := decodeConv_some hdc
   obtain ⟨t, rfl⟩ := OperandsTyped.one hty
   obtain rfl := admitsAnyConv_rt
-    (show admitsAnyConv (fun _ d => !d.isInt) id _ [] o [ts, td] [t] = some rt from hadm)
+    (show admitsAnyConv (fun _ d => !d.isInt) id (Inventory.of own) [] o [ts, td] [t] = some rt from hadm)
   subst hv
   rw [← NumTy.ofTy?_ty htd]
   exact hasType_of_isValueOf _ (nearestValue_isValueOf hfl hva)
@@ -2034,13 +2223,12 @@ theorem nanRuleAffectsOnlyNanBits : NanRuleAffectsOnlyNanBits := by
       rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
       rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
       rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    all_goals first
-      | exact absurd hr (by decide)
-      | exact rowFArith_nan n n' o targs vs
-      | exact rowFsqrt_nan n n' o targs vs
-      | exact rowFfma_nan n n' o targs vs
-      | exact rowFminmax_nan n n' o targs vs
-      | exact rowFround_nan n n' o targs vs
-      | exact rowFrem_nan n n' o targs vs
+    all_goals try (exact absurd hr (by decide))
+    · exact rowFArith_nan n n' o targs vs
+    · exact rowFsqrt_nan n n' o targs vs
+    · exact rowFfma_nan n n' o targs vs
+    · exact rowFminmax_nan n n' o targs vs
+    · exact rowFround_nan n n' o targs vs
+    · exact rowFrem_nan n n' o targs vs
 
 end Kernel
