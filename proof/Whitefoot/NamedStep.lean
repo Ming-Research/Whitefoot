@@ -128,7 +128,7 @@ def NamedFact.instanceAt? : NamedFact → List Term → Option Stated
     if vals.length == c.binders.length then some (rangeInstance c [] vals) else none
   | .typeRange b c, v :: vals =>
     if vals.length == c.binders.length then some (rangeInstance c [(b, v)] vals) else none
-  | .typeRel _ b r, [v] => some (.rel (r.substMany [(b, v)]))
+  | .typeRel n b r, [v] => some (rangeInstance { name := n, binders := [], guards := [], concl := [r] } [(b, v)] [])
   | _, _ => none
 
 -- spec PRF-2 5882e69a8c0a21b8
