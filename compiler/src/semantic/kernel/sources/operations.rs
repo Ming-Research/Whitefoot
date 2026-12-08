@@ -348,7 +348,7 @@ fn integer_cell(family: Family, ty: IntegerType, atom: &DomainAtom<ValueId>, ope
                 DomainCell::Relation(nonzero)
             }
         }
-        (Family::Negate | Family::Absolute, [a]) => DomainCell::Relation(compared(a, Written::GreaterEqual, range.0)),
+        (Family::Negate | Family::Absolute, [a]) => DomainCell::Relation(compared(a, Written::NotEqual, range.0)),
         (Family::ShiftLeft | Family::ShiftRight, [_, b]) => {
             DomainCell::Relation(compared(b, Written::LessEqual, i128::from(ty.width()) - 1))
         }
