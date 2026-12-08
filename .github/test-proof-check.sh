@@ -13,7 +13,7 @@ trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/checkout/proof" "$work/bin"
 ln -s "$(dirname "$script")" "$work/checkout/.github"
 export WHITEFOOT_CHECK_LOCK_DIR=$work/lock
-unset WHITEFOOT_CHECK_OWNER WHITEFOOT_TIME_BUDGET_RECORD
+unset WHITEFOOT_CHECK_OWNER WHITEFOOT_TIME_BUDGET_RECORD WHITEFOOT_PROOF_CACHE
 cat > "$work/bin/lake" <<'STANDIN'
 #!/usr/bin/env bash
 stage="$*"
@@ -56,6 +56,28 @@ proof-theorems 0
 proof-conformance 0
 proof-runs 0" ] || fail "the stages file of a passing check is wrong"
 ! grep -q "proof check failed" "$work/ok.txt" || fail "a passing check printed a summary"
+
+# The workflows set WHITEFOOT_PROOF_CACHE=restored after restoring the kept
+# Lake build directory: the build stage then runs under its own label, the
+# other stages and their order do not change, and any other value, or a stray
+# `proof/.lake` with the variable unset, keeps the label `proof-build`.
+mkdir -p proof/.lake/build
+: > "$FAKE_LAKE_LOG"
+WHITEFOOT_PROOF_CACHE=restored FAKE_LAKE_FAILS= bash "$script" "$work/logs-cached" > "$work/cached.txt" 2>&1 || fail "a check with a restored cache exited non-zero"
+[ "$(cat "$work/logs-cached/stages")" = "proof-coverage 0
+proof-build-cached 0
+proof-theorems 0
+proof-conformance 0
+proof-runs 0" ] || fail "a restored cache did not give the build stage its own label"
+grep -q '^== START proof-build-cached ' "$work/cached.txt" || fail "run-check.pl did not run the build under proof-build-cached"
+[ -s "$work/logs-cached/proof-build-cached.log" ] || fail "the cached build's output was not kept"
+: > "$FAKE_LAKE_LOG"
+WHITEFOOT_PROOF_CACHE=none FAKE_LAKE_FAILS= bash "$script" "$work/logs-other" > "$work/other.txt" 2>&1 || fail "a check with another cache value exited non-zero"
+grep -q '^proof-build 0$' "$work/logs-other/stages" || fail "a value other than restored changed the build label"
+: > "$FAKE_LAKE_LOG"
+FAKE_LAKE_FAILS= bash "$script" "$work/logs-stray" > "$work/stray.txt" 2>&1 || fail "a check with a stray proof/.lake exited non-zero"
+grep -q '^proof-build 0$' "$work/logs-stray/stages" || fail "a stray proof/.lake changed the build label"
+rm -rf proof/.lake
 
 # The build and the theorem table fail: the stages after them still run, the
 # summary is the last of the output, and the status is 1.

@@ -15,6 +15,12 @@
 # output, which is what the wf-agents engine shows an agent of a failed step,
 # and exits 1.
 #
+# The build stage runs under the label `proof-build-cached` when the
+# environment variable WHITEFOOT_PROOF_CACHE is `restored`, which the
+# workflows set after restoring the Lake build directory they keep between
+# runs, and under `proof-build` otherwise, so that a build that starts from a
+# kept directory is held to its own row of .github/time-budgets.txt.
+#
 # The fast workflow runs this file and proof-summary.pl as main holds them,
 # beside the checkout's own `.github/run-check.pl`, so that a commit older
 # than this script is still checked by the stages the workflow names.
@@ -24,9 +30,11 @@ here=$(cd -- "$(dirname -- "$0")" && pwd)
 logs=${1:-$(mktemp -d "${TMPDIR:-/tmp}/proof-check.XXXXXX")}
 mkdir -p "$logs"
 : > "$logs/stages"
+build_label=proof-build
+[ "${WHITEFOOT_PROOF_CACHE:-}" = restored ] && build_label=proof-build-cached
 stages=(
     "proof-coverage lake exe coverage"
-    "proof-build lake build"
+    "$build_label lake build"
     "proof-theorems lake exe theorems"
     "proof-conformance lake exe conformance"
     "proof-runs lake exe runs"

@@ -62,7 +62,8 @@
 # The job `proof` is the exception: it runs on GitHub's machines whatever
 # machine the engine picked. It keeps the Lean stages' load off the 14900K,
 # which the other jobs already fill, and needs no toolchain installed there; it
-# builds the models from nothing each time, a few minutes.
+# starts from the Lake build directory that proof.yml's runs on main kept, and
+# from nothing where none is restored, a few minutes.
 #
 # An agent waits for this workflow each time it asks for tests, so a run on the
 # 14900K builds again only what changed. The machine runs several runners at
@@ -725,6 +726,21 @@ jobs:
           sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           "$HOME/.elan/bin/lake" --version
+
+      # The Lake build directory that the runs of proof.yml on main kept, as
+      # in proof.yml; this job only restores it, and never saves one.
+      - name: Restore the kept Lake build directory
+        id: lake-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: proof/.lake
+          key: proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
+          restore-keys: |
+            proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
+
+      - name: Name the kept build directory
+        if: ${{ steps.lake-cache.outputs.cache-matched-key != '' }}
+        run: echo "WHITEFOOT_PROOF_CACHE=restored" >> "$GITHUB_ENV"
 
       - name: proof
         id: stage
