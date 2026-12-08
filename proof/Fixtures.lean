@@ -4,6 +4,8 @@ import Fixtures.OldStates
 import Fixtures.Examples
 import Fixtures.Orders
 import Fixtures.Determinism
+import Fixtures.Concurrency
+import Fixtures.ConcurrencyCases
 import Fixtures.Relations
 import Fixtures.IntervalTheory
 import Fixtures.States

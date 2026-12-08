@@ -6,6 +6,7 @@ import Fixtures.OldRelations
 import Fixtures.OldStates
 import Fixtures.Types
 import Fixtures.Probes
+import Fixtures.ConcurrencyCases
 
 /-!
 `lake exe runs`, run from this directory, runs the machine of the model of
@@ -59,7 +60,8 @@ rule where the probe compares it, and with the repair part the case's doc
 names. Each case a probe or the list of cases not probed names must be in the
 manifest.
 
-Last, it checks the module model (part L13) in two sections.
+Then it checks the module model (part L13) in two sections, and last the
+transcribed cases of chapter 12 (part L12).
 
 - Section A judges graph formation on every case root with a `modules.wfg`
   and on the standard library, each graph read by the provisional reader
@@ -77,6 +79,13 @@ Last, it checks the module model (part L13) in two sections.
   directory must have the graph records, files and records the reader reads
   from the case, and each transcribed bundle the case's file. The fixture
   choice's rule order must follow the draft's.
+- The records of `Fixtures/ConcurrencyCases.lean` are checked against the
+  same overlay, which also holds the cases a ledger entry adds. Each record's
+  case must be there with the record's kind and not removed; the model's
+  verdict must be that kind, a reject's rejection naming the record's rule,
+  which must be the rule its case's rule maps to, or one of that rule's
+  destinations while the case owes a ledger entry, and a run's script must
+  reach the case's exit.
 -/
 
 namespace Kernel.Modules.Runs
@@ -179,15 +188,19 @@ structure Overlaid where
   owed : Bool
   removed : Bool
   rejectionRules : List String
+  /-- A run case's expected exit status. -/
+  exit : Option Int
 
 def overlaid (j : Lean.Json) : Option (String × Overlaid) := do
   let id ← (j.getObjValAs? String "id").toOption
   let source ← (j.getObjValAs? String "source").toOption
-  let kind := ((j.getObjVal? "expect").toOption.bind fun e => (e.getObjValAs? String "kind").toOption).getD ""
+  let expect := (j.getObjVal? "expect").toOption
+  let kind := (expect.bind fun e => (e.getObjValAs? String "kind").toOption).getD ""
+  let exit := expect.bind fun e => (e.getObjValAs? Int "exit").toOption
   let owed ← (j.getObjValAs? Bool "owed").toOption
   let removed ← (j.getObjValAs? Bool "removed").toOption
   let rules ← (j.getObjValAs? (Array String) "rejection_rules").toOption
-  pure (id, { source, kind, owed, removed, rejectionRules := rules.toList })
+  pure (id, { source, kind, owed, removed, rejectionRules := rules.toList, exit })
 
 /-- The overlay `check-spec-next.py --overlay` writes, or why there is none. -/
 def readOverlay : IO (Except String (List (String × Overlaid))) := do
@@ -277,14 +290,14 @@ structure SectionC where
   constructed : Nat := 0
   problems : Array String := #[]
 
-/-- The probes against the manifest, and the fixture choice's rule order
-against the draft's. -/
-def sectionC : IO SectionC := do
+/-- The probes against the manifest as `overlay` gives it, and the fixture
+choice's rule order against the draft's. -/
+def sectionC (overlay : Except String (List (String × Overlaid))) : IO SectionC := do
   let mut c : SectionC := {}
   let draft := (parseSpec (← IO.FS.readFile "../spec/next/kernel-spec.md")).toList.map (·.id)
   unless isSubsequence Fixtures.ruleOrder draft do
     c := { c with problems := c.problems.push "the fixture choice's rule order is not the draft's" }
-  match ← readOverlay with
+  match overlay with
   | .error why => c := { c with problems := c.problems.push why }
   | .ok cases =>
     for pr in Fixtures.probes do
@@ -315,6 +328,44 @@ def describe {P : Type} : Outcome P → String
   | .ended _ _ => "ended with a value that reports no exit status"
   | .stopped ss _ => "stopped, " ++ ", ".intercalate (ss.map fun (s, x) => s!"strand {s} {stopText x}")
   | .outOfFuel _ => s!"took {budget} steps without ending"
+
+/-- The problem of one transcribed case of chapter 12 against its case `o` in
+the overlay, if any. -/
+def caseProblem (c : Probe.Cases.Case) (o : Modules.Runs.Overlaid) : Option String :=
+  let expected : Option Probe.Cases.Kind := match o.kind with
+    | "accept" => some .accept
+    | "reject" => some .reject
+    | "run" => some .run
+    | _ => none
+  if o.removed then some "the verdict ledger removes the case"
+  else if expected != some c.kind then
+    some s!"the case's kind is {o.kind}, the record's {reprStr c.kind}"
+  else
+    match c.kind, c.verdict with
+    | .reject, .reject r =>
+      -- As for a probe: one of the destinations while the case owes a
+      -- ledger entry, else the one rule its case's rule maps to.
+      let fits := if o.owed then o.rejectionRules.contains c.rule else o.rejectionRules == [c.rule]
+      if r.rule != c.rule then some s!"the model rejects with {r.rule}, the record says {c.rule}"
+      else if fits then none
+      else if o.owed then some s!"{c.rule} is not among the destinations {o.rejectionRules} of the case's rule"
+      else some s!"{c.rule} is not the rule {o.rejectionRules} the case's rule maps to"
+    | .accept, .accept => none
+    | .run, .exit code =>
+      match o.exit with
+      | none => some "the case gives no exit status"
+      | some e => if code == some e then none else some s!"the run ends with {code}, the case's exit is {e}"
+    | _, .reject r => some s!"the model rejects with {r.rule} at {r.location}: {r.payload}"
+    | _, _ => some s!"the model's verdict is not a {o.kind}"
+
+/-- The problems of the transcribed cases of chapter 12 against the overlay,
+each a line. -/
+def checkCases (cases : List (String × Modules.Runs.Overlaid)) : Array String :=
+  Probe.Cases.all.toArray.filterMap fun c =>
+    let problem := match cases.lookup c.id with
+      | none => some "the overlay has no such case"
+      | some o => caseProblem c o
+    problem.map fun p => s!"{c.id} (Fixtures/ConcurrencyCases.lean): {p}"
 
 /-- What the checks read of a run's outcome: the value it ended with, whether
 a strand stopped stuck, and the outcome as a report describes it. -/
@@ -450,7 +501,7 @@ def Witness.setTook (w : Witness) (j : String) (i : Nat) : Witness :=
 /-- The truth an `if` at a point selects, read from the store its step
 reads: its condition's value, or at the point after a call the call's
 result. -/
-def branchTruth (p : Whitefoot.Program) (holding : List ObjId) (act : ActId) (pt : Fixture.Pt) (store : Store) :
+def branchTruth (p : Whitefoot.Program) (reach : StrandReach) (act : ActId) (pt : Fixture.Pt) (store : Store) :
     Option Bool :=
   let ofBool : Option Held → Option Bool := fun h =>
     match h with
@@ -462,7 +513,7 @@ def branchTruth (p : Whitefoot.Program) (holding : List ObjId) (act : ActId) (pt
     match Fixture.stmtAt f.body pt.pos, pt.phase with
     | some (.if_ cnd _ _ _), 0 =>
       let row : Row Owned := Fixture.withExpr p act (Fixture.scopeAt f pt.pos) cnd fun v => .finish (.goto v)
-      match execRow holding row store [] with
+      match execRow reach row store [] with
       | .ok _ _ (.goto v) => ofBool (some (.owned v))
       | _ => none
     | some (.if_ _ _ _ _), 1 => ofBool (store.get? (Place.binding act "%result"))
@@ -629,7 +680,7 @@ def returned (c : Case) (st : Kernel.Strand WPt) (f : Kernel.Frame WPt) (store :
   let fn := f.point.1.fn
   let entry := List.lookup f.act w.entries
   let w := { w with entries := w.entries.filter (·.1 != f.act) }
-  match execRow st.holding (Fixture.rowOfWith Prod.mk c.program f.point.1 f.act) store [] with
+  match execRow st.reach (Fixture.rowOfWith Prod.mk c.program f.point.1 f.act) store [] with
   | .ok atExit _ (.ret (some h)) =>
     let result : List (RootEntry Fixture.oldSetting) :=
       match c.program.fn? fn with
@@ -640,7 +691,7 @@ def returned (c : Case) (st : Kernel.Strand WPt) (f : Kernel.Frame WPt) (store :
 
 /-- The value a returning frame's row returns. -/
 def returnValue (c : Case) (st : Kernel.Strand WPt) (f : Kernel.Frame WPt) (store : Store) : Option Held :=
-  match execRow st.holding (Fixture.rowOfWith Prod.mk c.program f.point.1 f.act) store [] with
+  match execRow st.reach (Fixture.rowOfWith Prod.mk c.program f.point.1 f.act) store [] with
   | .ok _ _ (.ret h) => h
   | _ => none
 
@@ -682,7 +733,7 @@ def observe (c : Case) (m m' : Machine WPt) (w : Watch) : Watch :=
           if frames'.length == callers.length + 1 then
             let w := passes c g.act g.point.1.fn g.point.2 m'.store w
             w.arrive c g.act (some f.point.1) g.point.1
-              (fun _ => branchTruth c.program st.holding f.act f.point.1 m.store) none m'.store
+              (fun _ => branchTruth c.program st.reach f.act f.point.1 m.store) none m'.store
           else
             let w := { w with entries := (g.act, m'.store) :: w.entries }
             let w := judgeAll c w g.point.1.fn .requirement [] g.act m'.store m'.store
@@ -877,14 +928,21 @@ def main : IO UInt32 := do
       problems := problems.push s!"{id}: a case listed as not probed is not in the manifest"
   IO.println (s!"probes: {agreed} of {TypeProbe.probes.length} probes of part L3 agree with their " ++
     s!"cases; {TypeProbe.notProbed.length} cases are listed as not probed")
+  let overlay ← Kernel.Modules.Runs.readOverlay
   let a ← Kernel.Modules.Runs.sectionA manifest
   IO.println (s!"runs, section A: {a.roots} case roots with a graph record: {a.rejected} rejected by graph " ++
     s!"formation with their rules, {a.formed} formed with their records, {a.outside} outside; " ++
     s!"lib/std judged")
-  let c ← Kernel.Modules.Runs.sectionC
+  let c ← Kernel.Modules.Runs.sectionC overlay
   IO.println (s!"runs, section C: {c.checked} module probes agree with the manifest as the draft reads it, " ++
     s!"{c.constructed} constructed probe outside the manifest")
   problems := problems ++ a.problems ++ c.problems
+  -- Section C reports an overlay that cannot be read.
+  if let .ok cases := overlay then
+    let caseProblems := checkCases cases
+    IO.println (s!"runs: {Probe.Cases.all.length - caseProblems.size} of {Probe.Cases.all.length} " ++
+      s!"transcribed cases of chapter 12 agree with the overlay")
+    problems := problems ++ caseProblems
   if problems.isEmpty then
     return 0
   for p in problems do
