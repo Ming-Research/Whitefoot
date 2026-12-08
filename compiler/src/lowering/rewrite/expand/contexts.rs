@@ -209,7 +209,12 @@ impl<'a> Expansion<'a> {
         }
         let (write, write_origin) = write.ok_or(RewriteFailure::malformed())?;
         let before = before.ok_or(RewriteFailure::malformed())?;
-        let (at_block, at, awaited) = self.await_point(region, before)?;
+        // [WAIT-3] a context the plan joins at its block's end is awaited
+        // only where control reaches that end, as today's lowering does: no
+        // later statement names the binding, so its write goes with it.
+        let Some((at_block, at, awaited)) = self.await_point(region, before)? else {
+            return Ok(None);
+        };
         let origin = self.origin(region)?;
         let at_block = &mut self.function.blocks[at_block.index()];
         at_block.instructions.insert(at, write);
@@ -229,12 +234,12 @@ impl<'a> Expansion<'a> {
     /// Where the plan awaits the bound spawn `region`: before the statement
     /// `before` statements after it in its block, whose permission site is
     /// given, or at the block's end, ahead of the releases its block owes
-    /// there.
+    /// there; none where the block's last statement never reaches its end.
     fn await_point(
         &self,
         region: IrRegionId,
         before: Option<u32>,
-    ) -> Result<(IrBlockId, usize, Option<&'a NodePath>), RewriteFailure> {
+    ) -> Result<Option<(IrBlockId, usize, Option<&'a NodePath>)>, RewriteFailure> {
         let parent = self.function.analysis.regions[region.index()]
             .parent
             .ok_or(RewriteFailure::malformed())?;
@@ -255,13 +260,13 @@ impl<'a> Expansion<'a> {
                     .iter()
                     .position(|origin| self.within(origin.statement, target))
                     .unwrap_or(body.instructions.len());
-                Ok((block, at, permission_site(self.statement(target)?)))
+                Ok(Some((block, at, permission_site(self.statement(target)?))))
             }
             None => {
                 let last = *siblings.last().ok_or(RewriteFailure::malformed())?;
-                let block = self
-                    .end(last)?
-                    .ok_or(RewriteFailure::Unsupported("a block-end await after an exit"))?;
+                let Some(block) = self.end(last)? else {
+                    return Ok(None);
+                };
                 let body = &self.function.blocks[block.index()];
                 let trailing = body
                     .origins
@@ -269,7 +274,7 @@ impl<'a> Expansion<'a> {
                     .rev()
                     .take_while(|origin| origin.statement == parent)
                     .count();
-                Ok((block, body.instructions.len() - trailing, None))
+                Ok(Some((block, body.instructions.len() - trailing, None)))
             }
         }
     }
