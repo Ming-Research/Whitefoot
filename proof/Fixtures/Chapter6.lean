@@ -1582,6 +1582,33 @@ def piConst : ItemView := constIn dataIface true "pi" (tyP "f64") [.float "3.0" 
   | .reject r => r.rule == "CONST-2" && r.payload.head? == some "cvalue"
   | _ => false
 
+def moreIface : FileId := (["more"], "module.wfm")
+def rootConsts : FileId := ([], "consts.wf")
+
+/-- Modules `data` and `more`, whose interfaces declare `public const lim:
+u8 = 1_u8;` and `public const lim: u64 = 2_u64;`, and a root module whose
+`main.wf` writes `alias lim = data::lim; const p: u8 = lim;` and whose
+`consts.wf` writes `alias lim = more::lim; const q: u64 = lim;`: an alias
+binds its spelling in its own record alone [MOD-4]. -/
+def oneSpellingTwoRecords : Program :=
+  moduleProgram [[], ["data"], ["more"]] [rootMain, rootIface, graphFile, dataIface, moreIface, rootConsts]
+    { rows := [row ["data"] [], row ["more"] [], row [] [pkgP ["data"], pkgP ["more"], stdP ["process"]]],
+      entries := [entryOf "main" ["main"] false] }
+    [(dataIface, { items := [constIn dataIface true "lim" (tyP "u8") [.num 1 "u8"] 0] }),
+     (moreIface, { items := [constIn moreIface true "lim" (tyP "u64") [.num 2 "u64"] 0] }),
+     (rootMain, { items := caseAliases ⟨rootMain, 0, 1⟩ ⟨rootMain, 1, 2⟩ ++
+        [pathAlias "lim" false ["data", "lim"] rootMain 2 3,
+         .decl { kind := .constDecl, name := "p", constTy := tyP "u8", cvalue := [.ident "lim"], site := ⟨rootMain, 10, 30⟩ },
+         .decl (mainView [exitWith "0" ⟨rootMain, 60, 90⟩] ⟨rootMain, 50, 59⟩)] }),
+     (rootConsts, { items := [pathAlias "lim" false ["more", "lim"] rootConsts 0 1,
+         .decl { kind := .constDecl, name := "q", constTy := tyP "u64", cvalue := [.ident "lim"],
+                 site := ⟨rootConsts, 10, 30⟩ }] }),
+     (rootIface, rootInterface rootIface)]
+
+-- Each IDENT reads the const its own record's lookup finds: `p` reads
+-- `data`'s `u8` const and `q` `more`'s `u64` const, and both define values.
+#guard runProbe oneSpellingTwoRecords == .accept
+
 /-- `data`'s interface writes `public const pi: f64 = q;` and declares no `q`;
 its implementation record declares `const q: f64 = 3.0_f64;` when `withQ`. -/
 def interfaceOnly (withQ : Bool) : Program :=

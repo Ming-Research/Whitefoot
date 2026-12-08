@@ -198,12 +198,31 @@ def cvalueOf (sc : NameScope) : List Modules.CVTok → Nat → Option (CValue ×
         acc.bind fun (vs, r) => (cvalueOf sc r fuel).map fun (v, r') => (vs ++ [v], r')) (some ([], rest)))).map
         fun (vs, r) => (CValue.construct t variant fields vs, r)
 
+mutual
+/-- A `cvalue` with each IDENT `x` spelled `f x`. -/
+def CValue.renameIdents (f : String → String) : CValue → CValue
+  | .num n t => .num n t
+  | .floatLit t b => .floatLit t b
+  | .unitLit => .unitLit
+  | .str t => .str t
+  | .ident x => .ident (f x)
+  | .list items => .list (CValue.renameIdentsList f items)
+  | .construct t v ns values => .construct t v ns (CValue.renameIdentsList f values)
+
+def CValue.renameIdentsList (f : String → String) : List CValue → List CValue
+  | [] => []
+  | c :: cs => CValue.renameIdents f c :: CValue.renameIdentsList f cs
+end
+
 -- spec CONST-2 4a03f5b2de71108a
 /-- The const program of the const declarations `decls` of module `m`, each
 with the record that declares it, for CONST-2: each written value read as a
 `cvalue`, and what TYPE-6's lookup, in the declaring record's scope, finds of
 each IDENT they name. An IDENT whose lookup finds a const resolves, whatever
-that const's value. Another module's const it finds takes the type and value
+that const's value. Each IDENT reads the const its own lookup found: one that
+finds another module's const is spelled as that const's identity, which holds
+`::` and so is no IDENT a record writes, as two records of the module may
+alias one spelling to two consts [MOD-4]. That const takes the type and value
 `other` gives it, its module's interface's (`interfaceConstEnv`), and none
 where it has none there. -/
 def constProgramWith (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId)
@@ -218,21 +237,27 @@ def constProgramWith (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : Mo
     (d.cvalue.filterMap fun | .ident x => some x | _ => none).map fun x =>
       (d.name, x, lookup sc { path := ⟨.here, [x]⟩, domain := .lexical, admits := [.namedConst], role := "value",
                               rule := "CONST-2", point := none, site := d.site })
+  let reads : List ((String × String) × String) := found.filterMap fun (c, x, r) =>
+    match r with
+    | .ok (.target (.decl (.decl n k) _) _) => if n == m then none else some ((c, x), (DeclRef.decl n k).text)
+    | _ => none
+  let spelled (c x : String) : String := (reads.lookup (c, x)).getD x
   let resolved := found.filterMap fun (c, x, r) =>
     match r with
-    | .ok _ => some (c, x)
+    | .ok _ => some (c, spelled c x)
     | .error _ => none
-  let visible : ConstEnv := found.filterMap fun (_, x, r) =>
+  let visible : ConstEnv := found.filterMap fun (_, _, r) =>
     match r with
-    | .ok (.target (.decl (.decl n _) cd) _) =>
+    | .ok (.target (.decl (.decl n k) _) _) =>
       if n == m then none
-      else ((other n).find? (·.1 == cd.name)).map fun (_, t, v) => (x, t, v)
+      else ((other n).find? (·.1 == k)).map fun (_, t, v) => ((DeclRef.decl n k).text, t, v)
     | _ => none
   let declared := found.flatMap fun (_, x, r) =>
     match r with
     | .error (.absent cs) => cs.map fun c => (x, c.text)
     | _ => []
-  { items, resolved, visible, declared }
+  { items := items.map fun c => { c with value := c.value.renameIdents (spelled c.name) },
+    resolved, visible, declared }
 
 /-- The declarations of a module's interface record, each with that record:
 what another module's lookups read of it [MOD-8]. -/
