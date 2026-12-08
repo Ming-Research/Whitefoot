@@ -2395,10 +2395,10 @@ theorem stated_range_formed {ctx : PlaceCtx σ} {c : RangeClause}
 bound variables before them in scope, and its guards and conclusions with
 all of them. -/
 theorem range_formed {ctx : PlaceCtx σ} {c : RangeClause} (h : rangeFailure σ ctx .requirement [] c = none) :
-    rangeFailure.ranges σ ctx .requirement [] c.binders = none ∧
+    rangesFailure σ ctx .requirement [] c.binders = none ∧
       ∀ g ∈ c.guards ++ c.concl, relFailure σ ctx .requirement (c.binders.map (·.var) ++ []) g = none := by
   simp only [rangeFailure] at h
-  cases hr : rangeFailure.ranges σ ctx .requirement [] c.binders with
+  cases hr : rangesFailure σ ctx .requirement [] c.binders with
   | some e =>
     exfalso
     simp only [hr] at h
@@ -2413,17 +2413,17 @@ theorem range_formed {ctx : PlaceCtx σ} {c : RangeClause} (h : rangeFailure σ 
     | none => exact ⟨rfl, findSome_none hf⟩
 
 theorem ranges_cons {ctx : PlaceCtx σ} {inScope : List String} {b : Binder} {bs : List Binder}
-    (h : rangeFailure.ranges σ ctx .requirement inScope (b :: bs) = none) :
+    (h : rangesFailure σ ctx .requirement inScope (b :: bs) = none) :
     termFailure σ ctx .requirement inScope b.lo = none ∧ termFailure σ ctx .requirement inScope b.hi = none ∧
-      rangeFailure.ranges σ ctx .requirement (b.var :: inScope) bs = none := by
+      rangesFailure σ ctx .requirement (b.var :: inScope) bs = none := by
   cases h1 : termFailure σ ctx .requirement inScope b.lo with
-  | some e => simp [rangeFailure.ranges, h1] at h
+  | some e => simp [rangesFailure, h1] at h
   | none =>
     cases h2 : termFailure σ ctx .requirement inScope b.hi with
-    | some e => simp [rangeFailure.ranges, h1, h2] at h
+    | some e => simp [rangesFailure, h1, h2] at h
     | none =>
       refine ⟨rfl, rfl, ?_⟩
-      simpa [rangeFailure.ranges, h1, h2] using h
+      simpa [rangesFailure, h1, h2] using h
 
 theorem const_of_ofKind {ctx : PlaceCtx σ} {q : String × σ.Ty} {x : String}
     (hq : q ∈ ctx.ofKind .constant) (hx : q.1 = x) : (σ.constant x).isSome = true := by
@@ -3204,7 +3204,7 @@ theorem walk (hmeas : σ.IntsHaveNoMeasure) (ctx : PlaceCtx σ) (m : List (Strin
     (hc2g : c2.guards = c.guards.map (mapR (comp m renF)))
     (hc2c : c2.concl = c.concl.map (mapR (comp m renF))) :
     ∀ (bs : List Binder) (ren : List (String × Term)) (used inScope : List String) (F1 F2 : RelFrame σ),
-      rangeFailure.ranges σ ctx .requirement inScope bs = none →
+      rangesFailure σ ctx .requirement inScope bs = none →
       (∀ b ∈ bs, b ∈ c.binders) →
       (∀ y ∈ c.binders.map (·.var), y ∈ inScope ∨ y ∈ bs.map (·.var)) →
       (∀ w ∈ usedOf (avoidOf m) c, w ∈ used) →
