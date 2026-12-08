@@ -213,9 +213,27 @@ R-own is `92d3e8a65`, reporting through `0ceae0691` (runs 47989452189 and
   - The moved-place soundness test passes, and so does the testing's
     carried-form test.
 
-R-own meets the criterion, and it is what the branch takes, pending the
-owner's answer to `kept-own-values`. R records every kept form and fails
+R-own meets the criterion, and the owner took it in `kept-own-values`;
+the probe `q_reread_far` below then refuted the inference that answer rested on. R records every kept form and fails
 item 1. B4 records none and leaves the two probes open.
+
+## Probe `q_reread_far`
+
+Measurements of 2026-12-08, for README.md's probe of that name.
+
+| Probe | B0 `4fb1f86e5` | B4 `9fee799c8` | R `3346d04a3` | R-own `5ee8cf1a9` |
+| --- | --- | --- | --- | --- |
+| `q_reread_far_k2` | proved | proved | proved | proved |
+| `q_reread_far_k3` | proved | open | proved | open |
+
+Runs: 47993182365, 47993172146, 47993176931 and 47993187571.
+
+- B4's `q_reread_far_k2` is proved, though README.md expected it open.
+  - With two keeping joins, each movement bound names a reached value: `x1` reached through `x0`, and `x2` through `d`.
+  - So the chain from `x2` back to `x0` holds with no kept form recorded.
+- With three, the middle bound names neither end, as the review traced, and both B4 and R-own leave the goal open.
+- So the inference `kept-own-values` option 1 rests on fails from three keeping joins on: that a kept form naming another value is rebuilt through that value.
+- R, which records every kept form, proves both. It fails item 1 of the criterion on q-guarded-goals (arm R above).
 
 ## Against the criterion
 
