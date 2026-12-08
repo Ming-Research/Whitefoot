@@ -13,6 +13,14 @@ The specification's soundness is evidenced by Lean 4 proofs over an executable m
 - rejected: an agent proposed bringing the model and proofs up to date before each release; the owner rejected it, because a defect admitted by a changed rule would reach downstream pins before the proof saw it, and the catch-up is a separate cadence of its own.
 - rejected: an agent proposed bringing the model and proofs up to date from time to time; the owner rejected it, because every formal model in the specification-representation study's precedents that was kept on its own cadence drifted and then froze.
 
+### decision syntax-attribution-is-outside-the-lean-model
+The draft's Lean model leaves out which rule, place, expected terminals and first defect a lexical or grammar rejection reports, and compares such a case by the class of the judgment that fails.
+- rejected: an agent proposed modeling the syntax-error attribution of the lexical and grammar chapters and comparing each rejecting case's cited rule and place; the owner rejected it, because it grows that part by a third and its proof must face it, while attribution changes no verdict or run.
+
+### decision construct-rows-run-on-the-lean-machine
+The construct table's rows run on the draft model's machine, with operation values, callee resolution, releases and field steps as parameters that later parts of the model give.
+- rejected: an agent proposed describing each row as data alone (accesses, control, obligations) until the parts that give operation values and releases exist; the owner rejected it, because the rows would have no evidence from running, and the older parser's provisional rows would stay longer.
+
 ### decision the-machine-overlaps-one-code
 The Lean model's machine runs one code at an overlap site, overlapping it or not by the implementation's choice, and counts each member's inputs and identities by member.
 - replaced: overlap written in the code, members naming their own copies of accumulated cells and counted by the strand that ran them, was on main; the owner changed it, because a permission's statement would then compare two codes through a transformation the proofs must also prove.
@@ -21,7 +29,16 @@ The Lean model's machine runs one code at an overlap site, overlapping it or not
 The Lean model's relation part reads the machine's values and places, and merged parts' definitions over them, directly, and the rest of other chapters through one interface their parts instantiate.
 - rejected: an agent proposed writing the relation part only after the parts for types, ownership, the operation table and calls merge, on their definitions; the owner rejected it, because the relation part, and with it the switch that needs every part's model and statements, would wait behind them.
 
+### decision l9-proofs-are-pieces-joined-by-their-statements
+Part L9's proofs are split into pieces, each an item with its own file under `proof/Whitefoot/DerivationProof/`, and a piece reads another's statement only as a premise of an implication.
+- rejected: an agent proposed three larger pieces: the theory step with solving and elimination, soundness with elaboration, decision and composition, and the outcome's order; the owner rejected it, because only three could be written at once and the theory piece, the longest, would set the time.
+- rejected: an agent proposed proving all of L9's statements in one item, one piece after another; the owner rejected it, because it is the slowest way and writes one piece at a time where six could be written at once.
+
 ### decision draft-lines-before-a-rule-form-a-lead-block
 The draft's coverage list counts the lines under a heading before its first rule as a block of its own, except a chapter's or an appendix's opening ownership sentence.
 - rejected: an agent proposed cutting only appendix B's row of the type property table into a block of its own by its heading; the owner rejected it, because chapter 12's normative paragraph would stay in no block, and the next sentence written outside a rule would again go unseen.
 - rejected: an agent proposed moving those sentences into the neighbouring rules, appendix B's row into PRE-2 and chapter 12's paragraph into PAR-1; the owner rejected it, because it edits two chapters that other works own, and the moved sentences would not belong to those rules' judgments.
+
+### decision machine-records-what-ownership-reads
+The draft's machine carries each release's type walk, holds a range reference as its base place and its element places in order, and records reference bindings and scope ends in its trace.
+- rejected: an agent proposed leaving the machine unchanged and stating part L4's theorems over a record kept beside it; the owner rejected it, because the machine would still release in the wrong order and hold no range reference, and reference validity could not be computed from its runs.

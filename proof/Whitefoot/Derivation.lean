@@ -357,6 +357,26 @@ def goalLits (st : St) (g : Goal) (u : Use) : List Lit × List Schema × St :=
     let disj := borAll (s.concls.map (fun c => bandAll (c.2.map (Lit.subst σ) ++ [(Lit.subst σ c.1).neg])))
     (rng ++ s.guards.map (Lit.subst σ) ++ [disj], [], st)
 
+/-- What the obligation's use asks of a valuation: its goal false where the
+problem holds its negation, true where it holds the goal, and nothing where
+it holds neither. -/
+def Use.Holds : Use → Goal → Interp → Prop
+  | .negated, g, I => ¬ g.holds I
+  | .asserted, g, I => g.holds I
+  | .absent, _, _ => True
+
+/-- `I` makes the problem that steps 1 and 2 completed true: its reads are
+the contents of their versions, its literals, join bounds and type ranges
+hold, each fact with a condition and each instance holds where its premises
+do, and each definition and join choice has a case all of whose literals
+hold. -/
+def St.Holds (st : St) (I : Interp) : Prop :=
+  ReadsCoherent I st.reads ∧
+  (∀ l ∈ st.lits ++ st.bounds, l.holds I) ∧
+  (∀ i ∈ st.facts ++ st.insts, (∀ q ∈ i.prem, q.holds I) → i.concl.holds I) ∧
+  (∀ d ∈ st.defs, ∃ cs ∈ d.cases, ∀ l ∈ cs, l.holds I) ∧
+  (∀ c ∈ st.choices, ∃ cs ∈ c.cases, ∀ l ∈ cs, l.holds I)
+
 /-- The type ranges as literals. -/
 def rangeBounds (rs : List (Atom × Int × Int)) : List Lit :=
   rs.foldl (fun acc r =>
