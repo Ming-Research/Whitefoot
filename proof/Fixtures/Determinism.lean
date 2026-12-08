@@ -301,11 +301,6 @@ def frameSame (f g : Frame Pt) : Bool :=
   f.point == g.point && f.act == g.act && f.dests == g.dests && f.children == g.children &&
     f.origin == g.origin
 
-def optHeldSame : Option Held → Option Held → Bool
-  | some h, some h' => heldSame h h'
-  | none, none => true
-  | _, _ => false
-
 def modeSame : Mode Pt → Mode Pt → Bool
   | .run, .run => true
   | .joining ids cells next, .joining ids' cells' next' =>
