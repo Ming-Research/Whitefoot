@@ -23,6 +23,142 @@ fn directory(new_case: bool) -> PathBuf {
     }
 }
 
+/// The failure's lines a reader needs to name the missing fact: each but the
+/// marker and the repair, cut at 220 characters.
+fn brief(result: &Result<(), CompilationFailure>) -> String {
+    match result {
+        Ok(()) => "accepted".to_owned(),
+        Err(failure) => failure
+            .to_string()
+            .lines()
+            .filter(|line| {
+                let line = line.trim_start();
+                !line.starts_with("marker:") && !line.starts_with("mechanical_fix:")
+            })
+            .map(|line| line.chars().take(220).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n"),
+    }
+}
+
+/// The ledger entries the new checker missed at 3ea7278db.
+const MISSES: &[&str] = &[
+    "call3-pos-a-fill-through-an-exclusive-view-keeps-both-lengths",
+    "call4-pos-result-field-measure-reaches-the-caller",
+    "ent2-pos-borrowed-page-length-after-append",
+    "ent4-pos-origin-affine-child",
+    "ent4-pos-origin-boolean",
+    "ent4-pos-origin-nested",
+    "ent5-pos-enum-copy-value-delivery",
+    "ent5-pos-enum-move-value-delivery",
+    "ent6-pos-field-image-call-result",
+    "fn8-pos-disjunctive-guard-through-exact-alias",
+    "fn8-pos-opaque-guard-survives-holder-rebinding",
+    "fn9-neg-result-empty-forward",
+    "fn9-pos-result-conditional-joins",
+    "fn9-pos-result-value-transport",
+    "fn9-pos-routed-ok-struct-payload-match",
+    "fn9-pos-routed-ok-struct-payload-propagate",
+    "msr3-pos-entry-written-reference-ensures",
+    "msr4-pos-narrow-shift-quotient-product-bound",
+    "msr4-pos-shift-quotient-product-bound",
+    "msr5-pos-measures-through-owned-transfers",
+    "msr5-pos-two-measure-clause",
+    "op1-pos-infix-rows-run",
+    "op1-pos-integer-width-sign-run",
+    "op10-pos-insert-remove-append-split",
+    "op14-neg-free-empty-nonempty-window",
+    "op16-pos-requires-struct",
+    "op17-pos-power-of-two-shift",
+    "op6-pos-checked-integer-evidence",
+    "op6-pos-exact-domain-proofs",
+    "op6-pos-generic-conversions",
+    "op6-pos-nearest-rounding",
+    "op8-pos-integer-width-edges-run",
+    "own6-pos-a-helper-re-lends-its-view-destination",
+    "prov6-neg-an-empty-run-release-needs-a-proof",
+    "ref2-neg-page-reference-after-user-without-length-ensures",
+    "ref2-neg-slot-reference-after-result-list-without-length-relation",
+    "ref2-neg-slot-reference-after-user-without-length-ensures",
+    "ref2-pos-box-held-page-reference-after-user-length-ensures",
+    "ref2-pos-page-reference-after-user-length-ensures",
+    "ref2-pos-page-reference-element-after-user-length-ensures",
+    "ref2-pos-page-reference-symbolic-index-after-user-length-ensures",
+    "ref2-pos-range-reference-after-user-length-ensures",
+    "ref2-pos-ring-slot-reference-after-user-length-ensures",
+    "ref2-pos-run-element-page-reference-after-user-length-ensures",
+    "ref2-pos-slot-reference-after-result-length-ensures",
+    "ref2-pos-slot-reference-after-result-list-length-ensures",
+    "ref2-pos-slot-reference-after-user-length-ensures",
+    "share-pos-map-callee-key-and-set-one-object",
+    "syscreate-run-below-subdirectory",
+    "syscreate-run-existing-directory",
+    "syscreate-run-existing-file-kept",
+    "syscreate-run-links",
+    "syscreate-run-names",
+    "syscreate-run-new-file",
+    "syshostpath-run-absolute-from-file",
+    "syshostpath-run-data-directory",
+    "syshostpath-run-linked-components",
+    "syshostpath-run-missing-directory",
+    "sysreplace-run-open-handles",
+    "sysreplace-run-remove-twice",
+    "sysreplace-run-rename-missing",
+    "sysreplace-run-rename-replaces",
+    "sysreplace-run-sync-directory",
+    "systcp-connection-two-halves",
+    "sysubdir-run-create",
+    "sysubdir-run-dot-names",
+    "sysubdir-run-existing",
+    "sysubdir-run-file-error",
+    "sysubdir-run-move-into-directory",
+    "sysubdir-run-move-missing",
+    "sysubdir-run-move-open-handles",
+    "sysubdir-run-move-replaces",
+    "sysubdir-run-namespace",
+    "type11-neg-enum-payload-argument",
+    "type11-neg-received-value-keeps-debt",
+    "type11-pos-call-result-sealed-at-receiver",
+    "type11-pos-enum-payload-field-argument",
+    "type11-pos-enum-payload-interface-member",
+    "type11-pos-enum-payload-option-argument",
+    "type11-pos-payload-binder-sealed",
+    "x-arith-iadd-wrap-overflow-to-negative",
+    "x-arith-isub-wrap-min-roundtrip-runs",
+    "x-arith-wrapping-overflow-observed",
+    "x-child-reborrow-run",
+];
+
+#[test]
+fn tmp_w796_misses_said() {
+    let entries = ledger()
+        .into_iter()
+        .map(|entry| (entry.id.clone(), entry))
+        .collect::<BTreeMap<_, _>>();
+    let map = rule_map();
+    let mut said = Vec::new();
+    for id in MISSES {
+        let Some(entry) = entries.get(*id) else {
+            said.push(format!("## {id}: no ledger entry"));
+            continue;
+        };
+        let Some((target, span)) = &entry.target else {
+            continue;
+        };
+        let result = check_under_draft(&directory(entry.new_case), id);
+        let reached = match &result {
+            Ok(()) => Verdict::Accept,
+            Err(failure) => failure_verdict(failure),
+        };
+        if matched(target, *span, &reached, &map) {
+            said.push(format!("## {id}: reached"));
+        } else {
+            said.push(format!("## {id} want {target:?}\n{}", brief(&result)));
+        }
+    }
+    panic!("{}", said.join("\n"));
+}
+
 #[test]
 fn tmp_w796_each_ledger_miss_in_full() {
     let entries = ledger();
@@ -65,6 +201,7 @@ fn tmp_w796_six_families_against_the_overlay() {
     let manifest = std::fs::read_to_string(corpus::corpus_directory().join("manifest.jsonl"))
         .expect("the manifest reads");
     let mut counts: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
+    let mut differ = Vec::new();
     for line in manifest
         .lines()
         .filter(|line| !line.trim().is_empty() && !line.trim_start().starts_with('#'))
@@ -121,16 +258,18 @@ fn tmp_w796_six_families_against_the_overlay() {
         count.0 += 1;
         if !agrees {
             count.1 += 1;
-            println!(
-                "=== DIFF {family} {id} want {target:?} ({}) \n{}\n",
+            differ.push(format!(
+                "## {family} {id} want {target:?} ({})\n{}",
                 if from_ledger { "ledger" } else { "manifest" },
-                said(&result)
-            );
+                brief(&result)
+            ));
         }
     }
-    for (family, (cases, differences)) in &counts {
-        println!("=== {family}: {cases} cases, {differences} differ from the overlay");
-    }
+    let counts = counts
+        .iter()
+        .map(|(family, (cases, differences))| format!("{family}: {cases} cases, {differences} differ"))
+        .collect::<Vec<_>>();
+    panic!("{}\n{}", counts.join("; "), differ.join("\n"));
 }
 
 /// The ready lines of the C4 rows of T1 section 4, the C2/C4 row of T2
@@ -206,19 +345,27 @@ fn tmp_w796_ready_lines_under_the_draft_rules() {
     let map = rule_map();
     let wanted = IDS.iter().map(|id| (*id).to_owned()).chain(t3_ids);
     let (mut reached_count, mut missed) = (0, 0);
+    let mut report = Vec::new();
     for id in wanted {
         let Some(line) = lines.get(&id) else {
-            println!("=== NOLINE {id}");
+            report.push(format!("## {id}: no ready line"));
             continue;
         };
         let entry = entry(&json::parse(line).expect("parses")).expect("an entry");
         let Some((target, span)) = &entry.target else {
             continue;
         };
-        let directory = if corpus::corpus_directory().join("next").join("cases").join(format!("{id}.wf")).is_file() {
+        let is_source = |new_case: bool| {
+            let at = directory(new_case);
+            at.join(format!("{id}.wf")).is_file() || at.join(&id).is_dir()
+        };
+        let directory = if is_source(true) {
             directory(true)
-        } else {
+        } else if is_source(false) {
             directory(false)
+        } else {
+            report.push(format!("## {id}: no source"));
+            continue;
         };
         let result = check_under_draft(&directory, &id);
         let reached = match &result {
@@ -227,11 +374,11 @@ fn tmp_w796_ready_lines_under_the_draft_rules() {
         };
         if matched(target, *span, &reached, &map) {
             reached_count += 1;
-            println!("=== REACHED {id}\n{line}\n");
+            report.push(format!("## {id}: reached"));
         } else {
             missed += 1;
-            println!("=== READY-MISS {id} want {target:?}\n{}\n", said(&result));
+            report.push(format!("## {id} want {target:?}\n{}", brief(&result)));
         }
     }
-    println!("=== ready lines: {reached_count} reached, {missed} missed");
+    panic!("ready lines: {reached_count} reached, {missed} missed\n{}", report.join("\n"));
 }
