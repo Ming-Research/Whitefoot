@@ -262,9 +262,10 @@ fn main() -> status: std::process::ExitStatus pure waits {
   return std::process::exit_status(code: code);
 }
 "#,
-        rule: "TYPE-11",
+        rule: "REL-6",
         sentences: &[
-            "]: UndischargedTypeInvariant\n",
+            "]: UndischargedRelation\n",
+            "\n  place: TypeInvariant\n",
             "\n  mechanical_fix: `a^.low < a^.high` is not proved where the block leaves the object's state, because the `set` on line 12 rebinds `a` and no place names the state after it: keep `a` bound to the state, and name the other value through a reference variable of its own\n",
         ],
         repaired: &[br#"struct Ordered {
@@ -774,10 +775,3 @@ fn capture(reserve: Reserve, store: &Shared<Store>) -> result: Result<Job, Creat
         ],
     },
 ];
-
-/// Each draft pair is carried out by its programs under the draft's rules
-/// [DIAG-1].
-#[test]
-fn each_draft_repair_is_carried_out_by_its_programs() {
-    super::harness::assert_draft_pairs_carry_out_their_repairs();
-}

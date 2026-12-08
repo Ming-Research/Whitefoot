@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The five stages that check the Lean models of the specification, `proof/`,
+# The six stages that check the Lean models of the specification, `proof/`,
 # in the order proof.yml and the fast workflow's check `proof` both run them,
 # so that the list is written once:
 #
@@ -59,6 +59,7 @@ stages=(
     "proof-theorems lake exe theorems"
     "proof-conformance lake exe conformance"
     "proof-runs lake exe runs"
+    "proof-syntax lake exe syntax"
 )
 failed=0
 for stage in "${stages[@]}"; do
