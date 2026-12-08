@@ -10,8 +10,9 @@ check that the rows the theory step hands to elimination meet the first
 premise; an input that shows why `DerSolveExact` asks a valuation to make the
 positive unchanged atoms true; a problem that steps 1 and 2 complete, with
 a valuation that makes the completed problem true (`St.Holds`) and one that
-does not; and five well-formed problems whose outcome the order of splits and
-probes changes, which `DerChoiceFree` is false of.
+does not; and six well-formed problems whose outcome the order of splits and
+probes changed under an earlier reading of DER-1 or an earlier model, each
+with its one outcome now.
 
 `fm` reads a row's coefficient of an atom as its first entry for that atom
 (`Affine.coeff`), which is the coefficient only when the row is normal
@@ -244,7 +245,7 @@ theorem oneEach_fails : ¬ oneEachSt.Holds (oneEachI 4) := by
   revert hl
   decide
 
-/-! ## Five problems whose outcome the order changed
+/-! ## Six problems whose outcome the order changed
 
 DER-1 step 4 says that the order of splits and probes does not change the
 outcome (`DerChoiceFree`). Each problem below is well formed, and each had two
@@ -256,10 +257,13 @@ probe closed that item. In `paramNear` a parameter of the solving took the
 number of a value no literal names, so comparing values by the solutions made
 the choice near in one order of the theory step and not in the other. In
 `nearDropped` a join of three cases loses a case to probing, and a choice
-whose names came from the cases it had left stopped being near. With near
-atoms that only grow along a branch, compared as atoms, and a choice's names
-fixed when it is opened, each has one outcome under the seven strategies
-below, and one verdict on its state. -/
+whose names came from the cases it had left stopped being near. In `dupRead`
+a pair of reads was an item by its two atoms and took its cases from another
+read of one of them, naming a value no pair open at the root names. With near
+atoms that only grow along a branch, compared as atoms, a choice's names
+fixed when it is opened, and a pair an item by its two reads, each has one
+outcome under the seven strategies below, and the first five one verdict on
+their state. -/
 
 def v (a : Atom) : Affine := Affine.var a
 
@@ -371,19 +375,21 @@ def nearDropped : Problem :=
 #guard orders.all (fun s => contradictoryState s nearDropped)
 
 -- Atoms: 0 join 7's selector, 1 its value x, 4 i, 5 j, 6 g, 7 and 8 the
--- inputs' values, 10 a[i] and also the read of version 40 at `t`, 11 a[j],
--- 12 m, 14 t. Join 7's bound `x <= -1` and its inputs' ranges exclude both
--- of its cases, and of the values it names only `t` is named elsewhere, by
--- the read of version 40 and the read at `m`. The pair a[i], a[j] is open at
--- the root. When a pair of reads was an item by its two atoms, its cases came
--- from the first read of each atom, here the one of version 40, and named
--- `t`: split first, the pair made join 7 near and the problem was proved,
--- while the unchanged atom split first made `t` and `j` one value, the pair
--- stopped being open and the problem stayed open. A pair names its two reads,
--- so its cases name `i` and `j`, join 7 is near in no order, and every order
--- leaves it undecided.
+-- inputs' values, 9 y, 10 a[i] and also the read of version 40 at `t`,
+-- 11 a[j], 12 m, 14 t. The fact `y <= 0 -> x - y <= 0`, whose condition is
+-- never entailed, names `x` without making it near, so step 2 opens join 7's
+-- choice. Join 7's bound `x <= -1` and its inputs' ranges exclude both of its
+-- cases, and of the values it names only `t` is named elsewhere, by the read
+-- of version 40 and the read at `m`. The pair a[i], a[j] is open at the root.
+-- When a pair of reads was an item by its two atoms, its cases came from the
+-- first read of each atom, here the one of version 40, and named `t`: split
+-- first, the pair made join 7 near and the problem was proved, while the
+-- combination split first made `t` and `j` one value, the pair stopped being
+-- open and the problem stayed open. A pair names its two reads, so its cases
+-- name `i` and `j`, join 7 is near in no order, and every order leaves it
+-- undecided.
 def dupRead : Problem :=
-  { facts := [([], .bor (.same 30 [] 31 [] true) Lit.bot)],
+  { facts := [([], .bor (.same 30 [] 31 [] true) Lit.bot), ([.le (v 9)], .le (v 1 - v 9))],
     bounds := [.le (v 1 + 1)],
     ranges := [(7, 0, 10), (8, 0, 10)],
     reads := [⟨10, 40, [.sub (v 14)]⟩, ⟨10, 20, [.sub (v 4)]⟩, ⟨11, 20, [.sub (v 5)]⟩,
@@ -393,25 +399,5 @@ def dupRead : Problem :=
 
 #guard decide dupRead.WellFormed
 #guard orders.all (fun s => derive s dupRead == .undecided [7])
-
--- Temporary: print the outcome of each order and the root's near atoms.
-def outcomeText : Outcome → String
-  | .proved => "proved"
-  | .refuted => "refuted"
-  | .undecided js => "undecided " ++ toString js
-  | .over _ => "over"
-
-#eval (throw (IO.userError ("dupRead outcomes: " ++
-  String.intercalate "; " (orders.map (fun s => outcomeText (derive s dupRead))))) : IO Unit)
-
-#eval (throw (IO.userError ("dupRead root pairs: " ++
-  toString ((elaborate dupRead .negated).ctx Strategy.canon).rootPairs ++ " near: " ++
-  toString (((elaborate dupRead .negated).ctx Strategy.canon).nearAtoms
-    (((elaborate dupRead .negated).ctx Strategy.canon).settle (elaborate dupRead .negated).root)))) : IO Unit)
-
-#eval (throw (IO.userError ("dupRead root choices: " ++
-  toString ((((elaborate dupRead .negated).ctx Strategy.canon).settle
-    (elaborate dupRead .negated).root).choices.map (fun ch => (ch.join, ch.atom, ch.names, ch.cases.length))) ++
-  " reads: " ++ toString ((elaborate dupRead .negated).st.reads.map (fun r => (r.atom, r.ver))))) : IO Unit)
 
 end DerStatementCheck
