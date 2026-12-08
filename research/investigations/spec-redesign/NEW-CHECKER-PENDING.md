@@ -20,9 +20,17 @@ the switch (item 480, C13) at the latest. The fact named for each group is read
 from the payload of the rejection, the atom the new checker did not derive; it
 is not confirmed by a fix.
 
-The verdicts are those of the temporary ledger walk of #796 on commit
+The payloads are those the temporary ledger walk of #796 printed on commit
 fa5dc1339 (fast run 48026192807); the same 84 entries missed on d62b80c7a
-(fast run 48024379502).
+(fast run 48024379502). The entries were judged again on the code after
+cb9863770, which let the draft-only goal of a requirement's reads at a call
+decide no verdict: commit ddd639dd0 put the 85 lines back into their ledger
+files, and each of the 84 entries missed its target there as `ledger/<id>`
+(fast runs 48041717819 and 48041832575), at the rule and source span it was
+rejected at on fa5dc1339 in the same request (fast runs 48041729937 and
+48041826327). The removed entry `share-pos-map-callee-key-and-set` passed on
+both, and stays here with its replacement. The next commit moved all 85 lines
+back here.
 
 ## What the new checker does not derive
 
