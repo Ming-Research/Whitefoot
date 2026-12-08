@@ -176,7 +176,7 @@ structure Case where
   target : Stated
 
 def run (c : Case) : Except PrfRejection (List Stated) :=
-  checkCertificate toyC (TargetJudge.ofInvariant toyC) c.scope c.state c.steps c.target
+  checkCertificate toyC c.scope c.state c.steps c.target
 
 def facts (c : Case) : List Stated := factsAfter toyC c.scope c.state c.steps c.target
 
@@ -810,12 +810,14 @@ Part L12's judgment of a separation certificate reaches PRF-1's and PRF-2's
 rejections through `rejectCertificate`, its steps judged here at the toy's
 point and state, and reaches PAR-3's only once they hold. -/
 
-/-- Judges of one loop over named places: two places are proved apart only
-when listed, the basis decides what `basis` says, and a certificate's steps
-are judged by part L10 at the toy's point and state. -/
-def sepJudges (st : Toy) (separated : List (String × String)) (basis : Bool := false) : Judges String :=
+/-- Judges of loops over named places: two places are proved apart only
+when listed, the basis decides what `basis` says, and each loop's
+certificate steps are judged by part L10 at the toy's state and at the point
+`scopeOf` gives that loop, the toy's own by default. -/
+def sepJudges (st : Toy) (separated : List (String × String)) (basis : Bool := false)
+    (scopeOf : CertifiedLoop String → Scope cs := fun _ => sc) : Judges String :=
   let sep : String → String → Derived := fun p q => if separated.contains (p, q) then .proved else .notProved
-  { separate := sep, separateWith := fun _ => sep, steps := StepJudge.at toyC sc st,
+  { separate := sep, separateWith := fun _ => sep, steps := fun l => StepJudge.at toyC (scopeOf l) st,
     basis := fun _ _ => basis, identity := fun _ _ => false, body := fun _ => [], callees := [],
     next := fun _ => [], oneWord := fun _ => false, nodes := [] }
 
@@ -841,5 +843,19 @@ def sepRule (J : Judges String) (steps : List ProofUse) : Option String :=
 -- A step the derivation does not derive rejects under PRF-1, even where the
 -- obligation would be proved.
 #guard sepRule (sepJudges {} [("out[k]", "out[k]")]) [.cmp .lt (v "j") (v "n")] == some "PRF-1"
+
+-- Two certified loops with the same iteration and the same named step, each
+-- judged at its own point: `valid` is a range requirement live at the first
+-- loop and not at the second, so the step forms and holds at the first and
+-- neither lookup finds it at the second [PRF-2].
+def twoLoops : Judges String :=
+  sepJudges { derives := fun _ => true } [("out[k]", "out[k]")]
+    (scopeOf := fun l => if l.location == "apart(i, j) first" then scValid else sc)
+
+def loopAt (location : String) : CertifiedLoop String :=
+  { iteration := writesSlot, steps := [.named "valid" [v "i"]], location }
+
+#guard twoLoops.certificate (loopAt "apart(i, j) first") == none
+#guard (twoLoops.certificate (loopAt "apart(i, j) second")).map (·.rule) == some "PRF-2"
 
 end CertProbe

@@ -93,18 +93,20 @@ REL-3's type sites; the lookup reads none of them.
   of an integer type has an integer value), none of which holds an
   obligation with a certificate. L8 and L9 owe the three.
 - **Part L12 and separation certificates.** Part L12 merged first, with a
-  judge over abstract places (`Judges Q`) and no relation setting, which a
-  `TargetJudge` needs; so the order of PRF-1's checks and the one rejection
-  are written over what both kinds of certificate have: a `StepJudge` (the
-  steps' formation, derivation and fold at the entering state), whether the
-  basis decides the target, and the owing place's rejection given the steps'
-  relations (`judgeSteps`, `rejectCertificate`). A local invariant reaches
-  them through `checkCertificate` and `certificateRejection` with
-  `TargetJudge.ofInvariant`. This work wires L12's `Judges.certificate` to
-  `rejectCertificate`:
-  - L12's judges carry `steps : StepJudge`, the steps' judgment at the loop's
-    state after its endpoints are evaluated (`StepJudge.at` that state, parts
-    L8 and L9);
+  judge over abstract places (`Judges Q`) and no relation setting or state;
+  so the order of PRF-1's checks and the one rejection are written over what
+  both kinds of certificate have: a `StepJudge` (the steps' formation,
+  derivation and fold at the entering state), whether the basis decides the
+  target, and the owing place's rejection given the steps' relations
+  (`judgeSteps`, `rejectCertificate`). A local invariant reaches them through
+  `checkCertificate` and `certificateRejection`, which read the setting's
+  `basis` and ask `D` for `.entails rels target`. This work wires L12's
+  `Judges.certificate` to `rejectCertificate`:
+  - L12's judges carry `steps : CertifiedLoop Q → StepJudge`, each certified
+    loop's own judgment at the names live at that loop and its state after
+    its endpoints are evaluated (`StepJudge.at` that place and state, parts
+    L8 and L9); it is keyed by the loop, since two loops' locations may be
+    the same text;
   - `separateWith` takes the steps' relations, not their text, and
     `CertifiedLoop.steps` is a `List ProofUse`;
   - its basis decides the obligation when no pair is left overlapping under
@@ -113,11 +115,20 @@ REL-3's type sites; the lookup reads none of them.
   - a PRF-1 or PRF-2 rejection keeps its rule, with its node and condition
     as the payload (`PrfRejection.describe`).
 
-  L12 keeps no copy of PRF-1's redundancy. L12's `SeparationSound` still
-  quantifies over every list of step relations, which no sound derivation
-  meets (false premises prove any obligation); restating it with the
-  relations holding needs their meaning at the places `Denotes` gives, which
-  L12's abstract places do not have.
+  L12 keeps no copy of PRF-1's redundancy. Because `separateWith` now takes
+  relations that nothing checks, L12's premise `SeparationSound` is restated
+  in this work: an obligation proved with steps' relations counts only at
+  the site of a certified loop (`V o n = .certified l`) and only for the
+  relations `judgeSteps (J.steps l) b l.steps` gives, which is all
+  `Judges.certificate` passes to `separateWith`. Quantified over every list
+  of relations, as it was, it was met by no sound derivation, since false
+  premises prove any obligation. A filling whose `steps l` is `StepJudge.at`
+  the loop's state gives only relations that hold there under this part's
+  hypotheses (`StepsHoldInEnteringState`), so a derivation sound with
+  premises that hold meets it. `SeparationSound` therefore takes the views,
+  and `CertificateGivesDisjointness` gains the hypothesis `V o n =
+  .certified l`, which ties the site its places are read at to the loop
+  whose certificate holds. The L12 statements stay open.
 - **Part L2.** `ProofUse` is the tree chapter 4's `proof_use` production
   yields; which token sequences derive it is L2's, and the map from L2's node
   to this tree is written by whichever of L2 and L10 merges second.
@@ -247,14 +258,15 @@ library at eb2fa8316, LEAN-L1.md's figure.
 
 | Quantity | Value |
 | --- | --- |
-| Lean lines of part L10's definitions (`CertSetting`, `NamedStep`, `Certificate`) | 379 |
+| Lean lines of part L10's definitions (`CertSetting`, `NamedStep`, `Certificate`) | 368 |
 | Lean lines of its statements and proofs (`CertStatements`) | 146 |
 | Lean lines added to part L7's files (`ProofUse`, `RelSetting.unsigned`) | 5 |
 | Lean lines added to part L12's `Permission.lean` by the wiring (net) | 2 |
+| Lean lines added to part L12's `Concurrency.lean` by the restated `SeparationSound` (net) | 4 |
 | counted lines of PRF-1 and PRF-2 | 17, none `Rejection: none.` |
-| Lean lines of definitions per counted line | 22.3 (30.9 with statements and proofs) |
+| Lean lines of definitions per counted line | 21.6 (30.2 with statements and proofs) |
 | statements of part L10 | 7, of which 2 proved |
-| fixture lines (`Fixtures/Certificates.lean`) | 486 |
+| fixture lines (`Fixtures/Certificates.lean`) | 494 |
 
 Per counted line the definitions fall near chapter 10's 17.3 (LEAN-L7.md):
 PRF-1's lines are long, and its multiplicity bullet alone carries the fold,

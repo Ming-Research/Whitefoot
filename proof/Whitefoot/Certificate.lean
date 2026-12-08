@@ -9,8 +9,9 @@ separation certificate. Each step is derived in the entering state without
 the other steps, and each step's relation is then added to the problem of
 the certificate's target. `checkCertificate` judges the steps in PRF-1's
 order of failures and gives their relations; whether the target is derived
-with them is the owing place's (`TargetJudge`), and `certificateRejection`
-gives the one rejection of an obligation that carries a certificate.
+with them is the owing place's, and `rejectCertificate` gives the one
+rejection of an obligation that carries a certificate, at a local invariant
+(`certificateRejection`) and at a separation certificate (part L12).
 `certified` is the derivation that judges such an obligation, built from a
 derivation that is asked only obligations without one.
 -/
@@ -359,26 +360,6 @@ def deriveSteps (C : CertSetting σ D) (st : D.State) (formed : List FormedStep)
         | .ok e' => .ok (.rel (.cmp k.cmp e' (.lit 64 true 0)))
         | .error w => .error (.atStep s.index (.noFold w))
 
-/-- How the place that owes a certificate's target judges it: what a target
-is, whether the basis decides it in a state [DER-3], whether it is derived
-there with the steps' relations added to its problem, and what it says of a
-frame. A local invariant's target is its relation (`TargetJudge.ofInvariant`); a
-separation certificate's is part L12's. -/
-structure TargetJudge (σ : RelSetting) (State : Type) where
-  Target : Type
-  basis : State → Target → Bool
-  derivesWith : State → List Stated → Target → Bool
-  holds : RelFrame σ → Target → Prop
-
-/-- A local invariant's target: its relation, decided by the basis the
-setting gives and derived as the goal of an obligation whose premises are the
-steps' relations. -/
-def TargetJudge.ofInvariant (C : CertSetting σ D) : TargetJudge σ D.State where
-  Target := Stated
-  basis := C.basis
-  derivesWith st rels t := D.derives st (.entails rels t)
-  holds f t := Holds σ f t
-
 /-- The most steps a certificate holds. -/
 def maxSteps : Nat := 4096
 
@@ -386,8 +367,9 @@ def maxSteps : Nat := 4096
 formation and multiplicity, a named step's lookups among them, in source
 order, and each step's derivation and its products' fold. A local
 invariant's is `StepJudge.at` its place, setting and state; a separation
-certificate's is the same at the loop's state after its endpoints are
-evaluated [PAR-2], which part L12's judges carry. -/
+certificate's is the same at its loop's place and at the loop's state after
+its endpoints are evaluated [PAR-2], which part L12's judges give each
+certified loop. -/
 structure StepJudge where
   form : List ProofUse → Except PrfRejection (List FormedStep)
   derive : List FormedStep → Except PrfRejection (List Stated)
@@ -424,11 +406,11 @@ def judgeSteps (S : StepJudge) (basisDecides : Bool) (steps : List ProofUse) :
       | none => S.derive formed
 
 /-- The judgment of a local invariant's certificate in the entering state:
-`judgeSteps` at its place, its setting and that state, the basis judging its
-target. -/
-def checkCertificate (C : CertSetting σ D) (J : TargetJudge σ D.State) (sc : Scope σ)
-    (st : D.State) (steps : List ProofUse) (target : J.Target) : Except PrfRejection (List Stated) :=
-  judgeSteps (StepJudge.at C sc st) (J.basis st target) steps
+`judgeSteps` at its place, its setting and that state, the setting's basis
+judging its target, the invariant's relation. -/
+def checkCertificate (C : CertSetting σ D) (sc : Scope σ) (st : D.State) (steps : List ProofUse)
+    (target : Stated) : Except PrfRejection (List Stated) :=
+  judgeSteps (StepJudge.at C sc st) (C.basis st target) steps
 
 -- spec PRF-1 465c4b7ef7a18625
 /-- The one rejection of an obligation that carries a certificate: the first
@@ -446,12 +428,12 @@ def rejectCertificate {R : Type} (S : StepJudge) (basisDecides : Bool)
 -- spec PRF-1 465c4b7ef7a18625
 /-- The rejection of a local invariant's certificate in a state:
 `rejectCertificate` at its place, with the place's rejection when the target
-is not derived with the steps' relations. -/
-def certificateRejection {R : Type} (C : CertSetting σ D) (J : TargetJudge σ D.State)
-    (sc : Scope σ) (st : D.State) (steps : List ProofUse) (target : J.Target) (place : R) :
-    Option (PrfRejection ⊕ R) :=
-  rejectCertificate (StepJudge.at C sc st) (J.basis st target)
-    (fun rels => if J.derivesWith st rels target then none else some place) steps
+is not derived as the goal of an obligation whose premises are the steps'
+relations. -/
+def certificateRejection {R : Type} (C : CertSetting σ D) (sc : Scope σ) (st : D.State)
+    (steps : List ProofUse) (target : Stated) (place : R) : Option (PrfRejection ⊕ R) :=
+  rejectCertificate (StepJudge.at C sc st) (C.basis st target)
+    (fun rels => if D.derives st (.entails rels target) then none else some place) steps
 
 /-- The rejection of a site that owes these obligations: in order, an
 obligation with a certificate through `certificateRejection`, with REL-6's
@@ -463,7 +445,7 @@ def obligationsRejection (C : CertSetting σ D) (sc : Scope σ) (st : D.State) (
   | o :: rest =>
     match o with
     | .holds _ _ s (some steps) =>
-      match certificateRejection C (TargetJudge.ofInvariant C) sc st steps s
+      match certificateRejection C sc st steps s
           ({ site, obligation := o } : Rejection6) with
       | some r => some r
       | none => obligationsRejection C sc st site rest
@@ -488,7 +470,7 @@ def certified (C : CertSetting σ D) (sc : D.State → Scope σ) : Derivation σ
   derives st o :=
     match o with
     | .holds _ _ s (some steps) =>
-      match checkCertificate C (TargetJudge.ofInvariant C) (sc st) st steps s with
+      match checkCertificate C (sc st) st steps s with
       | .ok rels => D.derives st (.entails rels s)
       | .error _ => false
     | o => D.derives st o
@@ -499,7 +481,7 @@ def certified (C : CertSetting σ D) (sc : D.State → Scope σ) : Derivation σ
 target, once derived with the steps' relations, and nothing of the steps. -/
 def factsAfter (C : CertSetting σ D) (sc : Scope σ) (st : D.State) (steps : List ProofUse)
     (target : Stated) : List Stated :=
-  match checkCertificate C (TargetJudge.ofInvariant C) sc st steps target with
+  match checkCertificate C sc st steps target with
   | .ok rels => if D.derives st (.entails rels target) then [target] else []
   | .error _ => []
 

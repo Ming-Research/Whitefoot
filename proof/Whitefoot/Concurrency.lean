@@ -70,14 +70,20 @@ whatever the judgment says. -/
 def PermittedChoice {Q : Type} (J : Judges Q) (V : Views Q) (env : Env) : Prop :=
   ∀ o n, env.overlap o n = true → (V o n).permits J = true
 
-/-- The one derivation is sound: an obligation it proves, with the relations
-of a certificate's steps or without, holds of the places its places stand
-for, at any two distinct members of a site. With steps it is taken for every
-list of relations, which no sound derivation meets; restating it with the
-relations holding needs their meaning at those places (LEAN-L10.md). -/
-def SeparationSound {Q : Type} (J : Judges Q) (den : Denotes Q) : Prop :=
+/-- The one derivation is sound: an obligation it proves holds of the places
+its places stand for, at any two distinct members of a site. Proved with the
+relations of a certificate's steps, it is taken only at the site of a loop
+that carries the certificate, and only for the relations that loop's own
+step judgment gives its steps [PRF-1]. A filling whose step judgment is part
+L10's `StepJudge.at` the loop's state after its endpoints are evaluated
+gives only relations that hold there (`StepsHoldInEnteringState`), so a
+derivation sound with premises that hold meets it. -/
+def SeparationSound {Q : Type} (J : Judges Q) (V : Views Q) (den : Denotes Q) : Prop :=
   ∀ o n k k' p q x y, k ≠ k' → den o n k p x → den o n k' q y →
-    (J.separate p q = .proved ∨ ∃ steps, J.separateWith steps p q = .proved) → x.overlaps y = false
+    (J.separate p q = .proved ∨
+      ∃ l b rels, V o n = .certified l ∧ judgeSteps (J.steps l) b l.steps = .ok rels ∧
+        J.separateWith rels p q = .proved) →
+    x.overlaps y = false
 
 /-- A view covers the accesses a member makes (the effect cover, parts L4 and
 L6): in every execution that overlaps nothing, each access a member makes is
@@ -297,7 +303,7 @@ of one taken site conflict. -/
 def PermissionSeparates : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
     (m : Machine P),
-    SeparationSound J den → Covered c V den → SitesFaithful c J V den → CellsAccumulate c →
+    SeparationSound J V den → Covered c V den → SitesFaithful c J V den → CellsAccumulate c →
     PermittedChoice J V env →
     Reaches c env (Machine.start c) m →
     ∀ (i j : Nat) (e e' : Event), m.trace[i]? = some e → m.trace[j]? = some e' →
@@ -323,7 +329,7 @@ complete is `NonCompletingIteration`'s, whose later members may still run
 when the site is taken. -/
 def PermissionKeepsInOrder : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q),
-    SeparationSound J den → Covered c V den → SitesFaithful c J V den → CellsAccumulate c →
+    SeparationSound J V den → Covered c V den → SitesFaithful c J V den → CellsAccumulate c →
     PermittedChoice J V env → CellsLawful c → NoExhaustion env →
     (∀ m, Reaches c env.inOrder (Machine.start c) m → Final c env.inOrder m → MembersReturned m →
       ∃ m', Reaches c env (Machine.start c) m' ∧ Final c env m' ∧ SameStore m.store m'.store ∧
@@ -362,7 +368,7 @@ them. -/
 def HostEffectsFollowSharedState : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
     (m : Machine P),
-    SeparationSound J den → Covered c V den → SitesFaithful c J V den → CellsAccumulate c →
+    SeparationSound J V den → Covered c V den → SitesFaithful c J V den → CellsAccumulate c →
     PermittedChoice J V env → CellsLawful c → NoExhaustion env → Reaches c env (Machine.start c) m →
     ∃ (env' : Env) (m' : Machine P) (late merged : List Event),
       MemberReordering m env env' ∧ Reaches c env'.inOrder (Machine.start c) m' ∧
@@ -386,7 +392,7 @@ come while an earlier member never completes. -/
 def NonCompletingIteration : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
     (m : Machine P) (y : StrandId) (k : MemberKey) (st : Strand P),
-    SeparationSound J den → Covered c V den → SitesFaithful c J V den → CellsAccumulate c →
+    SeparationSound J V den → Covered c V den → SitesFaithful c J V den → CellsAccumulate c →
     PermittedChoice J V env → CellsLawful c → NoExhaustion env → Reaches c env (Machine.start c) m →
     Final c env m →
     (y, k) ∈ m.members → k.taken = true → m.strand? y = some st → st.completed = false →
@@ -447,8 +453,9 @@ of each pair of accesses of two distinct iterations of which one writes
 disjoint, unless they are a pair of accumulating accesses of one cell whose
 accumulation lies in the loop body; it establishes nothing more. -/
 def CertificateGivesDisjointness : Prop :=
-  ∀ (Q : Type) (J : Judges Q) (den : Denotes Q) (l : CertifiedLoop Q) (o : StrandId) (n : Nat),
-    SeparationSound J den → J.certificate l = none →
+  ∀ (Q : Type) (J : Judges Q) (V : Views Q) (den : Denotes Q) (l : CertifiedLoop Q) (o : StrandId)
+    (n : Nat),
+    SeparationSound J V den → V o n = .certified l → J.certificate l = none →
     ∀ (k k' : Nat) (a b : FootAccess Q), k ≠ k' → a ∈ l.iteration.accesses → b ∈ l.iteration.accesses →
       a.own = false → b.own = false → (a.use.writes || b.use.writes) = true →
       accumulatingPair (J.accOf .certificate [l.iteration]) a.use b.use = false →
@@ -583,7 +590,7 @@ accesses and starts that pass only values, no execution has a race. -/
 def ChapterTwelveRaceFree : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
     (m : Machine P),
-    SeparationSound J den → Covered c V den → SitesFaithful c J V den → CellsAccumulate c →
+    SeparationSound J V den → Covered c V den → SitesFaithful c J V den → CellsAccumulate c →
     PermittedChoice J V env → StartArgsAreValues c →
     Reaches c env (Machine.start c) m → ¬ Race m.trace
 

@@ -60,7 +60,7 @@ def StepsHoldInEnteringState : Prop :=
   ∀ (σ : RelSetting) (D : Derivation σ) (C : CertSetting σ D) (sc : D.State → Scope σ)
     (st : D.State) (steps : List ProofUse) (target : Stated) (rels : List Stated) (f : RelFrame σ),
     BareSound σ D → FoldSound C → ValuesTyped D sc → D.models st f →
-    checkCertificate C (TargetJudge.ofInvariant C) (sc st) st steps target = .ok rels →
+    checkCertificate C (sc st) st steps target = .ok rels →
     ∀ r ∈ rels, Holds σ f r
 
 /-- Folding a scaled step's products keeps its meaning: where the
@@ -86,14 +86,16 @@ def OnlyTargetEnters : Prop :=
     s ∈ factsAfter C sc st steps target → s = target
 
 /-- A certificate is redundant exactly when its steps form, it has steps and
-the basis decides its target: whether it is reads the basis and no other
-part of the derivation, so a derivation made stronger with the same basis
-finds no more certificates redundant. -/
+the basis decides its target: whether it is reads the basis's verdict `b`
+and no other part of the derivation, so a derivation made stronger with the
+same basis finds no more certificates redundant. Stated over the steps'
+judgment both kinds of certificate reach, a local invariant's with its
+target's basis and a separation certificate's with its obligation's. -/
 def RedundancyReadsOnlyBasis : Prop :=
-  ∀ (σ : RelSetting) (D : Derivation σ) (C : CertSetting σ D) (J : TargetJudge σ D.State)
-    (sc : Scope σ) (st : D.State) (steps : List ProofUse) (target : J.Target),
-    (∃ r, checkCertificate C J sc st steps target = .error r ∧ r.condition = .redundant) ↔
-      ((∃ formed, formSteps C sc steps = .ok formed) ∧ steps ≠ [] ∧ J.basis st target = true)
+  ∀ (σ : RelSetting) (D : Derivation σ) (C : CertSetting σ D) (sc : Scope σ) (st : D.State)
+    (b : Bool) (steps : List ProofUse),
+    (∃ r, judgeSteps (StepJudge.at C sc st) b steps = .error r ∧ r.condition = .redundant) ↔
+      ((∃ formed, formSteps C sc steps = .ok formed) ∧ steps ≠ [] ∧ b = true)
 
 /-- A range fact that holds in a frame gives, at written values that have
 integer values there, an instance that holds there. A type invariant's

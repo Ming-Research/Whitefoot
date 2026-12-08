@@ -118,45 +118,6 @@ inductive BNode where
   | callable (f : Nat)
   deriving DecidableEq, Repr
 
--- spec PAR-1 137be8030ae7fead
--- spec PAR-3 9df25e941281aaa8
-/-- What the judgments of this chapter take from the parts of the model not
-built yet.
-
-* `separate p q`: the one derivation's verdict [DER-1] on the obligation
-  that the place `p` of one member and the place `q` of another do not
-  overlap [OWN-7]: in the state before the first member, or, for a loop, for
-  two distinct values of its binder in the loop's state after its endpoints
-  are evaluated [PAR-2] (parts L9 and L4).
-* `separateWith rels p q`: the same obligation with the relations of a
-  certificate's steps added to its problem [PRF-1] (part L9).
-* `steps`: the judgment of a separation certificate's steps in the loop's
-  state after its endpoints are evaluated [PAR-2], as every certificate's
-  steps are judged [PRF-1]: part L10's `StepJudge.at` that state (parts L8,
-  L9 and L10).
-* `basis p q`: whether the basis of that obligation decides it [DER-3]: the
-  derivation's theory step alone, with no instance formed, no definition
-  opened, no join probed and no case split (part L9).
-* `identity cell row`: whether the row has an accumulation identity at the
-  cell's type [OP-17] (part L3).
-* `body f`: what callee `f`'s body does with a reference parameter's
-  referent, and `callees` every callee the program has.
-* `next`, `oneWord` and `nodes`: the boundary graph of declared boundaries,
-  each node's parameter and result types, function-kind parameters and their
-  boundaries, and interface members' boundaries; whether a type's
-  shared-access cell is one-word cell [TYPE-12] (part L3); and every node. -/
-structure Judges (Q : Type) where
-  separate : Q → Q → Derived
-  separateWith : List Stated → Q → Q → Derived
-  steps : StepJudge
-  basis : Q → Q → Bool
-  identity : Nat → String → Bool
-  body : String → List BodyUse
-  callees : List String
-  next : BNode → List BNode
-  oneWord : Nat → Bool
-  nodes : List BNode
-
 -- spec PAR-1 44ff073201bbe715
 -- spec PAR-2 1eb801dd524b6e67
 /-- One access of a member's footprint: its use, and its place, `none` when
@@ -181,6 +142,55 @@ structure Member (Q : Type) where
   mayWait : Bool := false
   calls : List BNode := []
   leaves : Bool := false
+
+-- spec PAR-3 6ffb4e78cbb1dabc
+/-- A counted loop that carries a separation certificate: its iteration, the
+certificate's written proof steps, empty for a certificate without steps, and
+the certificate's location. -/
+structure CertifiedLoop (Q : Type) where
+  iteration : Member Q
+  steps : List ProofUse
+  location : String
+
+-- spec PAR-1 137be8030ae7fead
+-- spec PAR-3 9df25e941281aaa8
+/-- What the judgments of this chapter take from the parts of the model not
+built yet.
+
+* `separate p q`: the one derivation's verdict [DER-1] on the obligation
+  that the place `p` of one member and the place `q` of another do not
+  overlap [OWN-7]: in the state before the first member, or, for a loop, for
+  two distinct values of its binder in the loop's state after its endpoints
+  are evaluated [PAR-2] (parts L9 and L4).
+* `separateWith rels p q`: the same obligation with the relations of a
+  certificate's steps added to its problem [PRF-1] (part L9).
+* `steps l`: the judgment of the steps of loop `l`'s separation
+  certificate, at the names live at that loop and in its state after its
+  endpoints are evaluated [PAR-2], as every certificate's steps are judged
+  [PRF-1]: part L10's `StepJudge.at` that place and state (parts L8, L9 and
+  L10). Each certified loop has its own.
+* `basis p q`: whether the basis of that obligation decides it [DER-3]: the
+  derivation's theory step alone, with no instance formed, no definition
+  opened, no join probed and no case split (part L9).
+* `identity cell row`: whether the row has an accumulation identity at the
+  cell's type [OP-17] (part L3).
+* `body f`: what callee `f`'s body does with a reference parameter's
+  referent, and `callees` every callee the program has.
+* `next`, `oneWord` and `nodes`: the boundary graph of declared boundaries,
+  each node's parameter and result types, function-kind parameters and their
+  boundaries, and interface members' boundaries; whether a type's
+  shared-access cell is one-word cell [TYPE-12] (part L3); and every node. -/
+structure Judges (Q : Type) where
+  separate : Q → Q → Derived
+  separateWith : List Stated → Q → Q → Derived
+  steps : CertifiedLoop Q → StepJudge
+  basis : Q → Q → Bool
+  identity : Nat → String → Bool
+  body : String → List BodyUse
+  callees : List String
+  next : BNode → List BNode
+  oneWord : Nat → Bool
+  nodes : List BNode
 
 variable {Q : Type}
 
@@ -338,15 +348,6 @@ structure Rejection where
   payload : String
   deriving DecidableEq, Repr
 
--- spec PAR-3 6ffb4e78cbb1dabc
-/-- A counted loop that carries a separation certificate: its iteration, the
-certificate's written proof steps, empty for a certificate without steps, and
-the certificate's location. -/
-structure CertifiedLoop (Q : Type) where
-  iteration : Member Q
-  steps : List ProofUse
-  location : String
-
 /-- The first pair of accesses of two iterations, by their indices among the
 iteration's accesses, that a derivation leaves overlapping. -/
 def firstOverlapping (sep : Q → Q → Derived) (acc : Nat → Option AccBy) (it : Member Q) :
@@ -368,7 +369,8 @@ two distinct values of the binder, each pair of accesses of the two
 iterations of which one writes is disjoint or a pair of accumulating accesses
 of one cell, every call's access being its declared effect row and an
 accumulation counting only when it lies in the loop body. Its steps are
-judged as every certificate's are, by part L10's `rejectCertificate`
+judged as every certificate's are, at the loop's own step judgment, by part
+L10's `rejectCertificate`
 [PRF-1]: their formation, PRF-2's lookups, the certificate's redundancy when
 it has steps and its basis decides the obligation, their count and repeats,
 then their derivation and fold, each rejecting under its own rule. Only when
@@ -383,7 +385,7 @@ def Judges.certificate (J : Judges Q) (l : CertifiedLoop Q) : Option Rejection :
     (firstOverlapping (J.separateWith rels) acc l.iteration).map fun (i, j) =>
       { rule := "PAR-3", location := l.location,
         payload := s!"the accesses {i} and {j} of two iterations are left overlapping" }
-  match rejectCertificate J.steps (firstOverlapping byBasis acc l.iteration).isNone leftOverlapping
+  match rejectCertificate (J.steps l) (firstOverlapping byBasis acc l.iteration).isNone leftOverlapping
       l.steps with
   | none => none
   | some (.inr r) => some r

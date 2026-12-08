@@ -123,7 +123,7 @@ def pathJudges (separated : List (Path' × Path') := []) (identities : List Stri
   let sep : Path' → Path' → Derived := fun p q =>
     if separated.contains (p, q) then .proved
     else if p.isPrefixOf q || q.isPrefixOf p then .notProved else .proved
-  { separate := sep, separateWith := fun _ => sep, steps := holdingSteps,
+  { separate := sep, separateWith := fun _ => sep, steps := fun _ => holdingSteps,
     basis := fun p q => !(p.isPrefixOf q || q.isPrefixOf p),
     identity := fun _ row => identities.contains row,
     body := fun _ => [], callees := [], next := fun _ => [], oneWord := fun _ => false, nodes := [] }
