@@ -5,7 +5,7 @@
 # for the cases of the control job, and prints one line for each last, exiting 1.
 # PROBE_CASES (a word in the next line) names the cases of this commit.
 set -u
-CASES="iii"
+CASES="i ii v cold"
 started=$(date +%s)
 logs=${1:-${RUNNER_TEMP:-/tmp}/proof-logs}
 probe=$logs/probe
