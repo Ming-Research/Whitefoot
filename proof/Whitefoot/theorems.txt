@@ -164,8 +164,10 @@ HeaderSummaryConverges L4 open
 ReleaseTraversalTerminates L4 open
 NodropNeverReleased L4 open
 
-# #817 OwnProofs/RowSteps.lean
+# block D, part 2, OwnProofs/RowSteps.lean
 RowEventsAgree L4 open
+
+# block D, part 3, OwnProofs/RowNext.lean
 GotoStepAgrees L4 open
 CreateStepAgrees L4 open
 

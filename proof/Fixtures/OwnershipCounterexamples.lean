@@ -25,8 +25,11 @@ as first written needed, but the frame invariant does: the clauses on call
 arguments and on what a reference parameter selects, the clause on argument
 temporaries (`misfitTailArg`), the premise on what a self transfer passes
 (`ownArgThroughTail`), the clauses on the entry targets a call binds and a
-self transfer passes (`crossedEntry`, `swappedEntry`), and the premises on effect rows (`writeThroughCall`,
-`unlistedWrites`, `passedOnRead`, `paramUnderParamRead`).
+self transfer passes (`crossedEntry`, `swappedEntry`), the clause on what a
+self transfer passes its parameters (`crossedTransfer`), the clause on the
+bindings an event writes with a value (`unformedNodes`), and the premises on
+effect rows (`writeThroughCall`, `unlistedWrites`, `passedOnRead`,
+`paramUnderParamRead`).
 
 The valuation of a run is the one `checkRun` keeps: a captured symbol's value
 the step that read it gave, a literal its own number.
@@ -1347,7 +1350,10 @@ at node 2, and there the one that gives the symbol `1` the value 0
 `driftVal` too, since its one access, the write of `x`, names no symbol. The
 derivation states no fact, so `ProvesHolds` holds. At node 2 the frame does
 not agree under `driftVal`: `r` holds slot 1, and its location `a[1]` selects
-slot 0. -/
+slot 0. `RealizesProgram` now takes that a step keeps the value of each
+captured symbol a reference valid on entry to the next frame's node names
+(`CapturesKept`): the symbol `1` is one (`heldSymsAt`), and the step to node 2
+gives it 0 where the machine before gave it 1. -/
 
 /-- `r = &a[1]`, an initialization that names no place of `a`, then a read
 through `r`. -/
@@ -1365,6 +1371,16 @@ def heldIndex : Lowered :=
 /-- The valuation that gives the captured symbol `1` the value 0 and every
 other symbol its own number. -/
 def driftVal (s : Sym) : Nat := if s == 1 then 0 else s
+
+/-- The captured symbols the references valid on entry to a point's node name
+(`AState.heldSyms`), each once. -/
+def heldSymsAt (L : Lowered) (pt : Pt) : List Sym :=
+  match L.prog[pt.1]? with
+  | some b =>
+    match ((analyzeBody cells (L.pr pt.1) b).pass.ins[pt.2]?).bind id with
+    | some a => a.heldSyms.eraseDups
+    | none => []
+  | none => []
 
 /-- At the first step at `pt`: whether the step realizes its node under
 `val`, and whether the root frame agrees with the analysis's state on entry
@@ -1385,6 +1401,7 @@ def underVal (L : Lowered) (pt : Pt) (val : Valuation) : Option (Bool × Bool) :
   (underVal heldIndex (0, 2) fun s => s) (some (true, true))
 #eval expectEq "heldIndex's step and frame at node 2, the symbol `1` given 0"
   (underVal heldIndex (0, 2) driftVal) (some (true, false))
+#eval expectEq "the symbols heldIndex's references valid at node 2 name" (heldSymsAt heldIndex (0, 2)) [1]
 
 /-! ## One symbol captured twice, with two values
 
@@ -1399,7 +1416,10 @@ states that the symbols 200 and 201 differ, which holds at every machine: 200
 has the value 0 and then 1, and 201 its own number until node 4 reads 0 for
 it, when 200 has 1. So the assignment to `a[201]`, slot 0, is judged disjoint
 from `a[200]` and keeps `r` valid [REF-2], while it replaces the box whose
-field `r` holds, which ends `r` by the trace. Every step realizes its node. -/
+field `r` holds, which ends `r` by the trace. Every step realizes its node.
+The second read moves the symbol 200, which the reference `r`, valid on entry
+to node 3, names: the run does not keep the captured symbols
+(`CapturesKept`), and no statement about runs speaks of it. -/
 
 /-- `r = &a[200].0` with `k` 0, `k` set to 1, a read of `a[200].0`, then an
 assignment of `a[201]` with `j` 0, the slot `r` was formed in. -/
@@ -1426,6 +1446,8 @@ def staleCapture : Lowered :=
   ["function 0 node 3", "function 0 node 4", "function 0 node 5"]
 #eval expectEq "staleCapture's reference valid by the analysis and not by the trace"
   ((checkRun staleCapture).of "StaticValidityIsRefValid") ["function 0 node 5: r"]
+#eval expectEq "staleCapture's moved symbols" ((checkRun staleCapture).of "CapturesKept")
+  ["function 0 node 3: symbol 200"]
 
 /-! ## A reference formed again in each iteration of a loop
 
@@ -1437,8 +1459,8 @@ symbol 200 has the value 0 in the first iteration and 1 in the second, and no
 reference the analysis holds valid names it when its value changes; the run
 is clean. With `before` 200 the head keeps the shape `a[200]`, and on the
 second arrival at the body's formation `r` holds slot 0 while its location
-selects slot 1: every step realizes its node, and that frame does not
-agree. -/
+selects slot 1: every step realizes its node, and that frame does not agree,
+at the step that moves the symbol 200 while `r` names it (`CapturesKept`). -/
 
 /-- `r = &a[before]`, then a loop of two iterations whose body forms
 `r = &a[200]` and sets `k` to 1, then a read through `r`. -/
@@ -1465,7 +1487,7 @@ def recaptureLoop (before : Sym) : Lowered :=
   ((checkRun (recaptureLoop 100)).findings, (checkRun (recaptureLoop 100)).exit) ([], some 0)
 #eval expectEq "recaptureLoop's run, one symbol before and in the loop"
   ((checkRun (recaptureLoop 200)).findings, (checkRun (recaptureLoop 200)).exit)
-  ([("FrameAgrees", "function 0 node 3")], some 0)
+  ([("CapturesKept", "function 0 node 3: symbol 200"), ("FrameAgrees", "function 0 node 3")], some 0)
 
 /-! ## A self transfer that writes a value of another shape into a parameter
 
@@ -1477,7 +1499,10 @@ after the transfer's node holds no parameter live, since the tail call's
 scope exit ended them, so no clause reads `left`. The entry's step releases
 `left` whatever it holds, so it realizes its node too. At the entry, after
 the transfer, `left` is live and holds no `Box<u64>`: the frame does not
-agree. -/
+agree. What a step leaves now includes that after a transfer each value
+parameter holds a value of its type and each reference parameter the
+reference its argument temporary held (`transferLeaves`), so the transfer's
+step is the first not to realize its node. -/
 
 /-- `main` calls `f(true, box)`; `f` releases `left` and, while `more`
 holds, transfers to `f(false, box)`. -/
@@ -1509,7 +1534,8 @@ def misfitTransfer : Lowered :=
 #guard premisesHold releasingTransfer
 #eval expectEq "releasingTransfer's run"
   ((checkRun releasingTransfer).findings, (checkRun releasingTransfer).exit) ([], some 0)
-#eval expectEq "misfitTransfer's unrealized steps" ((checkRun misfitTransfer).of "realizes") []
+#eval expectEq "misfitTransfer's first unrealized step" (firstUnrealized misfitTransfer)
+  (some "function 1 node 3: what it leaves")
 #eval expectEq "misfitTransfer's frames that do not agree" ((checkRun misfitTransfer).of "FrameAgrees")
   ["function 1 node 0"]
 
@@ -1520,7 +1546,9 @@ forms `r = &x.0` and initializes `x` again. An initialization ends no
 reference in the analysis (`evStep`), and the second one writes the whole of
 `x`, a proper prefix of the place `r` holds, which ends `r` by the trace.
 Every step realizes its node: the second initialization makes its node's one
-access and leaves `x` holding a box. -/
+access and leaves `x` holding a box. The analysis now gives a binding an event
+initializes a write of the whole binding (`evStep`, `writeEffect`), which ends
+`r` [REF-2]. -/
 
 /-- `x` initialized, `r = &x.0`, `x` initialized again. -/
 def reinit : Lowered :=
@@ -1535,9 +1563,10 @@ def reinit : Lowered :=
 
 #guard premisesHold reinit
 #eval expectEq "reinit's unrealized steps" ((checkRun reinit).of "realizes") []
-#eval expectEq "reinit's frames that do not agree" ((checkRun reinit).of "FrameAgrees") ["function 0 node 3"]
+#eval expectEq "reinit: r valid on entry to node 3" (validAt reinit 0 3 "r") false
+#eval expectEq "reinit's frames that do not agree" ((checkRun reinit).of "FrameAgrees") []
 #eval expectEq "reinit's reference valid by the analysis and not by the trace"
-  ((checkRun reinit).of "StaticValidityIsRefValid") ["function 0 node 3: r"]
+  ((checkRun reinit).of "StaticValidityIsRefValid") []
 
 /-! ## A value assigned to a reference variable
 
@@ -1545,7 +1574,9 @@ def reinit : Lowered :=
 to `r` written with no referent step. The analysis judges the assignment as
 a store to a place of `r`'s referent type and keeps `r` valid; the step
 writes the value into `r`'s binding, which then holds no reference. Every
-step realizes its node. -/
+step realizes its node. A formed node now writes no value into a reference
+variable's binding (`nodeFormed`, `Ev.valueWrites`), so the program is not
+formed. -/
 
 /-- `r = &x`, then `set r = 2` with `r` written as a place. -/
 def valueIntoRefVar : Lowered :=
@@ -1558,7 +1589,7 @@ def valueIntoRefVar : Lowered :=
         nd [.scopeExit [["x", "r"]]] [4],
         nd [retStatus 0] []] }] }
 
-#guard premisesHold valueIntoRefVar
+#guard !premisesHold valueIntoRefVar
 #eval expectEq "valueIntoRefVar's unrealized steps" ((checkRun valueIntoRefVar).of "realizes") []
 #eval expectEq "valueIntoRefVar's frames that do not agree" ((checkRun valueIntoRefVar).of "FrameAgrees")
   ["function 0 node 3"]
@@ -1569,7 +1600,10 @@ def valueIntoRefVar : Lowered :=
 array of three. Chapter 7's judgments ask no bound of a subscript, which
 [OP-4] owes, and no premise states it. The formation makes its node's accesses
 and binds `r` to the place its location selects, `a`'s slot 5, which does not
-exist. Every step realizes its node. -/
+exist. Every step realized its node. A reference a location holds is now
+selected with each subscript below its base's `len` (`locHolds`,
+`Loc.boundedAt`), so the formation's step is the first not to realize its
+node. -/
 
 /-- `r = &a[5]` with `a` an array of three. -/
 def pastLen : Lowered :=
@@ -1582,7 +1616,7 @@ def pastLen : Lowered :=
         nd [retStatus 0] []] }] }
 
 #guard premisesHold pastLen
-#eval expectEq "pastLen's unrealized steps" ((checkRun pastLen).of "realizes") []
+#eval expectEq "pastLen's first unrealized step" (firstUnrealized pastLen) (some "function 0 node 1: what it leaves")
 #eval expectEq "pastLen's frames that do not agree" ((checkRun pastLen).of "FrameAgrees") ["function 0 node 2"]
 #eval expectEq "pastLen's reference to a place that does not exist"
   ((checkRun pastLen).of "ValidReferenceExists") ["function 0 node 2: r"]
@@ -1594,7 +1628,9 @@ handle to `x: u64`. The creation's step realizes its node: the state it
 creates has its type's shape, and the place its control writes later is
 exempt from what the step leaves. The next node's step releases `x` whatever
 it holds, so it realizes its node too. On entry to that node `x` is live and
-holds a handle, which `u64` does not take. -/
+holds a handle, which `u64` does not take. The typing of events now asks a
+creation's binding to be of a type that holds a handle (`evTyped`), so the
+program is not typed. -/
 
 /-- A shared object created with its handle bound to `x: u64`, which the next
 node releases. -/
@@ -1606,86 +1642,26 @@ def shareIntoWord : Lowered :=
         nd [.scopeExit [["x"]]] [2],
         nd [retStatus 0] []] }] }
 
-#guard premisesHold shareIntoWord
+#guard !premisesHold shareIntoWord && !callsTyped cells shareIntoWord.prog
 #eval expectEq "shareIntoWord's unrealized steps" ((checkRun shareIntoWord).of "realizes") []
 #eval expectEq "shareIntoWord's frames that do not agree" ((checkRun shareIntoWord).of "FrameAgrees")
   ["function 0 node 1"]
 
 /-! ## The captured symbols of the references a run holds valid
 
-What the runs above with a symbol given two values have in common, checked
-on every run: across one step, a frame that waits keeps the value of every
-symbol, and the frame about to take a step keeps the value of each symbol
-that a reference valid on entry to its node names in the known prefix of a
-location (`heldSyms`). The valuation is the one `checkRun` keeps. Every
-accepted case's run and the clean runs above keep them; `staleCapture` and
-`recaptureLoop 200` do not, at the step whose frame is the first that does
-not agree; and the symbol `driftVal` moves at `heldIndex`'s node 2 is one a
-reference valid there names. -/
+What the runs above with a symbol given two values have in common: across one
+step, a frame that waits keeps the value of every symbol, and the frame about
+to take a step keeps the value of each symbol that a reference valid on entry
+to its node names in the known prefix of a location (`AState.heldSyms`).
+`RealizesProgram` takes it (`CapturesKept`), and every run is checked against
+it under the valuation `checkRun` keeps (`capturesMoved`): every accepted
+case's run keeps the symbols (`unclean`), and so do the clean runs above;
+`staleCapture` and `recaptureLoop 200` do not, at the step whose frame is the
+first that does not agree. -/
 
-/-- The symbols a step of a written place captures. -/
-def stepSyms : StepR T → List Sym
-  | .index _ i | .segment _ i | .page _ i => [i]
-  | .range _ lo hi => [lo, hi]
-  | _ => []
-
-/-- The symbols the references a state holds valid name in the known
-prefixes of their locations. -/
-def heldSyms (a : AState T) : List Sym :=
-  (a.holders.flatMap fun h =>
-    if h.invalid.isSome then [] else h.targets.flatMap fun l => l.known.steps.flatMap stepSyms).eraseDups
-
-/-- `heldSyms` of the analysis's state on entry to a point's node. -/
-def heldSymsAt (L : Lowered) (pt : Pt) : List Sym :=
-  match L.prog[pt.1]? with
-  | some b =>
-    match ((analyzeBody cells (L.pr pt.1) b).pass.ins[pt.2]?).bind id with
-    | some a => heldSyms a
-    | none => []
-  | none => []
-
-/-- The symbols a run moves under the valuation `checkRun` keeps: at each
-machine, for the first frame of a strand, if its activation was in the
-machine before, each symbol of `heldSymsAt` its point whose value is not the
-one it had at the machine before; and for each frame below it, each symbol
-whose value is not that one. `vals` and `before` are the values and the
-activations of the machine before. -/
-def capturesMoved (L : Lowered) : Nat → Machine Pt → Vals → List ActId → List String → List String
-  | 0, _, _, _, acc => acc
-  | n + 1, m, vals, before, acc =>
-    if m.ended.isSome then acc else
-    let now := stepVals L m vals
-    let moved := m.strands.flatMap fun st =>
-      match st.frames with
-      | [] => []
-      | f :: waiting =>
-        (if before.contains f.act then
-          (heldSymsAt L f.point).filterMap fun i =>
-            if valOf now f.act i == valOf vals f.act i then none
-            else some s!"function {f.point.1} node {f.point.2}: symbol {i}"
-        else []) ++
-        waiting.flatMap fun g =>
-          now.filterMap fun ((a, i), v) =>
-            if a == g.act && valOf vals a i != v then
-              some s!"function {g.point.1} node {g.point.2}, waiting: symbol {i}"
-            else none
-    let acts := m.strands.flatMap fun st => st.frames.map (·.act)
-    match pick L {} m with
-    | some m' => capturesMoved L n m' now acts (acc ++ moved)
-    | none => acc ++ moved
-
-/-- The symbols a run from the start moves. -/
-def movedIn (L : Lowered) : List String := capturesMoved L 400 (Machine.start L) [] [] []
-
-#eval expectEq "accepted cases whose run moves a symbol a valid reference names"
-  (acceptedRuns.filterMap fun (n, c, _) => if (movedIn c.low).isEmpty then none else some (n, movedIn c.low)) []
 #eval expectEq "clean runs above that move a symbol a valid reference names"
   ([("heldIndex", heldIndex), ("recaptureLoop 100", recaptureLoop 100), ("releasingTransfer", releasingTransfer)].filterMap
-    fun (n, L) => if (movedIn L).isEmpty then none else some (n, movedIn L)) []
-#eval expectEq "staleCapture's moved symbols" (movedIn staleCapture) ["function 0 node 3: symbol 200"]
-#eval expectEq "recaptureLoop's moved symbols, one symbol before and in the loop" (movedIn (recaptureLoop 200))
-  ["function 0 node 3: symbol 200"]
-#eval expectEq "the symbols heldIndex's references valid at node 2 name" (heldSymsAt heldIndex (0, 2)) [1]
+    fun (n, L) => if ((checkRun L).of "CapturesKept").isEmpty then none else some n) []
 
 /-! ## Other events that write a reference variable's binding with a value
 
@@ -1708,7 +1684,9 @@ premise. The fixtures' lowering gives an exchange no row, and a step that is
 not defined realizes its node, so `swapRefVars` gives the exchange's node the
 row that reads both bindings and writes each with what the other held;
 `swapRefVarsUnlowered` is the program with no such row, whose run stops at
-that node. -/
+that node. A formed node now writes no value into a reference variable's
+binding (`nodeFormed`, `Ev.valueWrites`), which refuses the node of the
+writing event in each of the four programs (`unformedNodes`, below). -/
 
 /-- `r = &x`, then `r` initialized with `2`. -/
 def initIntoRefVar : Lowered :=
@@ -1783,7 +1761,7 @@ def writeProbe (L : Lowered) : Bool × Bool × List String × List String :=
   (true, none, [])
 #eval expectEq "swapRefVars' premises, unrealized steps and frames that do not agree"
   (premisesHold swapRefVars, (checkRun swapRefVars).of "realizes", (checkRun swapRefVars).of "FrameAgrees")
-  (true, [], ["function 0 node 4"])
+  (false, [], ["function 0 node 4"])
 
 /-! ## A self transfer that passes two references crosswise
 
@@ -1794,7 +1772,10 @@ argument temporary of `q` held, and into `q` and its entry target what that of
 `p` held. Each reference it writes is one the step consumed, written unchanged
 (`refBindMatches`), and each parameter and its entry target hold one reference
 (`entryHeld`). At the entry after the transfer `p`'s target holds a box, of no
-`Pair`'s shape. -/
+`Pair`'s shape. What a step leaves now includes that after a transfer each
+reference parameter holds the reference its own argument temporary held
+(`transferLeaves`), so the transfer's step is the first not to realize its
+node. -/
 
 /-- `main` passes `&x`, a `Pair`, and `&y`, a box, to `f`, which reads both
 and transfers to itself once with `&p^` and `&q^`. -/
@@ -1832,7 +1813,8 @@ def crossedTransfer : Lowered :=
 #guard premisesHold twoKindsTransfer
 #eval expectEq "twoKindsTransfer's run"
   ((checkRun twoKindsTransfer).findings, (checkRun twoKindsTransfer).exit) ([], some 0)
-#eval expectEq "crossedTransfer's first unrealized step" (firstUnrealized crossedTransfer) none
+#eval expectEq "crossedTransfer's first unrealized step" (firstUnrealized crossedTransfer)
+  (some "function 1 node 2: what it leaves")
 #guard ((checkRun crossedTransfer).of "FrameAgrees").contains "function 1 node 0"
 
 /-! ## A binder that writes a binding a reference names a place under
@@ -1841,8 +1823,9 @@ def crossedTransfer : Lowered :=
 `destructureReinit` initializes `x`, forms `r = &x.0` and destructures `h` with
 its field bound to `x` again. The binder writes the whole of `x`, a proper
 prefix of the place `r` holds, which ends `r` by the trace, and the analysis
-gives a binder `bind` alone and keeps `r` valid. Every step realizes its
-node. -/
+gave a binder `bind` alone and kept `r` valid; every step realizes its node.
+The analysis now gives a binder a write of its whole binding, as it does every
+binding an event initializes, and ends `r`. -/
 
 /-- `x` initialized, `r = &x.0`, then `h` destructured with `x` bound to its
 field. -/
@@ -1858,11 +1841,10 @@ def destructureReinit : Lowered :=
 
 #guard premisesHold destructureReinit
 #eval expectEq "destructureReinit's unrealized steps" ((checkRun destructureReinit).of "realizes") []
-#eval expectEq "destructureReinit: r valid on entry to node 3" (validAt destructureReinit 0 3 "r") true
-#eval expectEq "destructureReinit's frames that do not agree" ((checkRun destructureReinit).of "FrameAgrees")
-  ["function 0 node 3"]
+#eval expectEq "destructureReinit: r valid on entry to node 3" (validAt destructureReinit 0 3 "r") false
+#eval expectEq "destructureReinit's frames that do not agree" ((checkRun destructureReinit).of "FrameAgrees") []
 #eval expectEq "destructureReinit's reference valid by the analysis and not by the trace"
-  ((checkRun destructureReinit).of "StaticValidityIsRefValid") ["function 0 node 3: r"]
+  ((checkRun destructureReinit).of "StaticValidityIsRefValid") []
 
 /-! ## The nodes a program's formedness refuses, for each event that writes a
 reference variable's binding with a value
@@ -1873,7 +1855,11 @@ payload field of an own-place selection, `updateIntoRefVar` commits an atomic
 update to `r` written with no step, and `shareIntoRefVar` binds a shared
 object's handle to `r`, declared a reference variable of the handle's type.
 The mirror form, a formation bound to an own-mode binding, is refused by the
-typing of formations (`evTyped`): `formIntoOwn`. -/
+typing of formations (`evTyped`): `formIntoOwn`. Before `nodeFormed` asked it
+of the bindings an event writes, it refused only the node after the write,
+where `r` is live, and only where the event makes `r` live: an initialization,
+a removal, a binder and a creation, not an assignment, an exchange or an
+update. It now refuses the node of the writing event in every one. -/
 
 /-- The reached nodes, as points, whose events `nodeFormed` refuses in the
 state the analysis gives on entry to them. -/
@@ -1936,7 +1922,8 @@ def formIntoOwn : Lowered :=
 #eval expectEq "the nodes formedness refuses, of each program that writes a value into a reference variable"
   ([valueIntoRefVar, swapRefVars, initIntoRefVar, popIntoRefVar, destructureIntoRefVar, selectIntoRefVar,
     updateIntoRefVar, shareIntoRefVar].map unformedNodes)
-  [[], [], [(0, 3)], [(0, 3)], [(0, 3)], [(0, 3)], [], [(0, 1)]]
+  [[(0, 2)], [(0, 3)], [(0, 2), (0, 3)], [(0, 2), (0, 3)], [(0, 2), (0, 3)], [(0, 2), (0, 3)], [(0, 2)],
+    [(0, 0), (0, 1)]]
 #guard callsTyped cells updateIntoRefVar.prog && callsTyped cells shareIntoRefVar.prog
 #guard !callsTyped cells formIntoOwn.prog
 

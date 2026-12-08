@@ -305,6 +305,26 @@ def namesRefAsValue (c : Ctx Ty) : Leaf Ty → Bool
     | _, _ => false
   | .lit _ => false
 
+/-- The binding a place names whole: a binding with no step. -/
+def RPlace.wholeBinding (p : RPlace Ty) : Option String :=
+  match p.root, p.steps with
+  | .binding x, [] => some x
+  | _, _ => none
+
+/-- The bindings an event writes whole with a value: an initialization's, a
+creation's and an end take's binding, the binders of an own-place selection or
+a destructuring, a call's destination, and a target of an assignment, an
+exchange or an atomic update written with no step. A formation, a selection
+through a reference and a transfer write a reference variable's binding with
+a reference; no other event writes a binding whole. -/
+def Ev.valueWrites : Ev Ty → List String
+  | .init x _ | .share x _ _ | .pop _ x => [x]
+  | .select _ _ bs _ | .destructure _ bs _ => bs.map (·.1)
+  | .call _ _ _ (some d) _ => [d]
+  | .assign p _ | .update p _ _ _ => p.wholeBinding.toList
+  | .swap p q => p.wholeBinding.toList ++ q.wholeBinding.toList
+  | _ => []
+
 /-- Whether a node's events can be the accesses and the control of one step
 of the machine: an event that ends a step with a control of its own
 (`Ev.endsStep`) is the node's last, and a node whose last event ends with a
@@ -313,11 +333,14 @@ through a scope-exit control. So every release a node owes, a scope exit's
 included, is its step's (`nodeReleases`), and the construct table evaluates an
 operand whose consumption leaves parts of its owner [WIN-3], or an assignment
 that displaces a value [WIN-4], in a node before a return, a call, an update,
-a creation, a transfer or a branch. No operand is a reference variable
-(`namesRefAsValue`). Every binding the state holds live on entry to the node is
-an own-mode binding the body declares (`Body.isOwn`): the state's live
-bindings are own-mode bindings in scope [OWN-17], and a name the construct
-table binds is one the source declares. -/
+a creation, a transfer or a branch. A reference variable is not storage
+[REF-1]: no operand is one (`namesRefAsValue`), and no event writes a value
+into one's binding (`Ev.valueWrites`), which TYPE-7 refuses of an assignment
+and the construct table never writes of a binding it initializes or binds.
+Every binding the state holds live on entry to the node is an own-mode
+binding the body declares (`Body.isOwn`): the state's live bindings are
+own-mode bindings in scope [OWN-17], and a name the construct table binds is
+one the source declares. -/
 def nodeFormed (c : Ctx Ty) (st : AState Ty) (evs : List (Ev Ty)) : Bool :=
   let lastReleases : Bool :=
     match evs.getLast? with
@@ -325,6 +348,7 @@ def nodeFormed (c : Ctx Ty) (st : AState Ty) (evs : List (Ev Ty)) : Bool :=
     | some e => !e.endsStep || (nodeReleases c st evs).1.isEmpty
   evs.dropLast.all (fun e => !e.endsStep) && lastReleases &&
     (evs.all fun e => !(e.operands.any (namesRefAsValue c))) &&
+    (evs.all fun e => e.valueWrites.all fun x => !c.body.isRef x) &&
     st.live.all c.body.isOwn
 
 /-- Whether every reached node of every function of a program is formed
@@ -429,7 +453,9 @@ target of the type of the callee's result and first parameter, and a return
 of a value wherever the function declares a result; and as the reference
 variables it binds are declared: a formation's place of the variable's type,
 or a range of its element type (`tyAgrees`), and each binder of a selection
-through a reference of its payload field's type [TYPE-8]. -/
+through a reference of its payload field's type [TYPE-8]; and a creation's
+binding of a type that holds a handle, the type of the handle a creation
+gives [EXEC-2]. -/
 def evTyped (tc : TypeCells Ty) (prog : Program Ty) (fn : Nat) (b : Body Ty) : Ev Ty → Bool
   | .call f args _ dest tail =>
     match prog[f]? with
@@ -465,15 +491,20 @@ def evTyped (tc : TypeCells Ty) (prog : Program Ty) (fn : Nat) (b : Body Ty) : E
         | some (t, .ref) => stepTy tc tp (.payload v i) == some t
         | _ => false
     | none => false
+  | .share x _ _ =>
+    match b.decl? x with
+    | some (tx, _) => tc.handle tx
+    | none => false
   | _ => true
 
 /-- Whether every event of every function of a program is typed as its
-callee's signature says and as the reference variables it binds are declared
-(`evTyped`): the part of the typing of calls, returns and formations [FN-1,
-FN-6, FN-10, OP-12, TYPE-8] a run needs, so that the value a call's
-destination receives, and the places a reference parameter or variable
-selects, are of the types the callee and the body declare. Part L6 judges it;
-here it is a premise of `RealizesProgram`. -/
+callee's signature says and as the bindings it binds are declared
+(`evTyped`): the part of the typing of calls, returns, formations and
+creations [FN-1, FN-6, FN-10, OP-12, TYPE-8, EXEC-2] a run needs, so that the
+value a call's destination receives, the places a reference parameter or
+variable selects, and the handle a creation's binding receives, are of the
+types the callee and the body declare. Part L6 judges it; here it is a premise
+of `RealizesProgram`. -/
 def callsTyped (tc : TypeCells Ty) (prog : Program Ty) : Bool :=
   (List.range prog.length).all fun fn =>
     match prog[fn]? with
@@ -604,12 +635,14 @@ def stateBeforeLast (c : Ctx Ty) (st : AState Ty) (evs : List (Ev Ty)) : AState 
   evs.dropLast.foldl (fun s e => (evStep c s e).1) st
 
 /-- Whether the machine's accesses of a step are, in order, the node's: of
-the same kind, at a place one of the node's locations selects. -/
+the same kind, at a place one of the node's locations selects with each
+subscript below its base's `len` and each range's end at most it, by the
+values the symbols have (`Loc.boundedAt`) [OP-4, REF-4]. -/
 def accessesMatch (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) :
     List Access → List (SAccess Ty) → Bool
   | [], [] => true
   | a :: as, s :: ss =>
-    a.kind == s.kind && s.locs.any (fun l => concretizesB tc val st act l a.place) &&
+    a.kind == s.kind && s.locs.any (fun l => concretizesB tc val st act l a.place && l.boundedAt tc val st act) &&
       accessesMatch tc val st act as ss
   | _, _ => false
 
@@ -675,7 +708,7 @@ def controlMatches {P : Type} (c : Ctx Ty) (fn : Nat) (prog : Program Ty) (nodeO
 /-- Whether a reference with targets `ts` and range base `base` is one that a
 location selects in a store: the place, or the elements with their base, a
 path selects, or places under a cover's anchor. -/
-def locHolds (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (l : Loc Ty)
+def locSelects (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (l : Loc Ty)
     (ts : List Place) (base : Option Place) : Bool :=
   match l with
   | .path p =>
@@ -688,6 +721,21 @@ def locHolds (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (l
       (match base with
        | some b => concretizesB tc val st act l b
        | none => true)
+
+/-- Whether a reference with targets `ts` and range base `base` is one that a
+location selects in a store (`locSelects`), with each subscript of the
+location's known prefix below its base's `len` and each range's end at most
+it, by the values the symbols have (`Loc.boundedAt`) [OP-4, REF-4]. The bound
+cannot be read back from the places a reference holds: a ring's slot map
+sends an offset past its capacity to the slot of an offset below it. A
+location with a segment step is never bounded (`boundedIn`), since no cell
+bounds a segment's extent and `OverlapSound` says nothing of such a place: a
+step that writes a reference through a segment step, or makes an access
+through one, therefore realizes no node, and no statement about runs speaks of
+a run that takes such a step. -/
+def locHolds (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (l : Loc Ty)
+    (ts : List Place) (base : Option Place) : Bool :=
+  locSelects tc val st act l ts base && l.boundedAt tc val st act
 
 /-- The reference variables an event binds. -/
 def Ev.boundRefs : Ev Ty → List String
@@ -907,6 +955,25 @@ def holdsFitExcept (tc : TypeCells Ty) (store : Store) (t : Ty) (q : Place) (hol
      | some (.owned v) => fitsTyExcept tc t v ps
      | _ => false)
 
+/-- Whether, after a step whose node ends with a self transfer, each
+parameter holds what the transfer passes it [FN-10]: a value parameter a
+value of its declared type's shape (`holdsFitExcept`, with no place exempt),
+and a reference parameter the reference its argument temporary held in the
+store `st` before the step. The state after the transfer's node holds no
+parameter live, so `fitsAfter` reads none of them. -/
+def transferLeaves (c : Ctx Ty) (st store : Store) (act : ActId) (evs : List (Ev Ty)) : Bool :=
+  match evs.getLast? with
+  | some (.transfer _ _) =>
+    (List.range c.body.params.length).all fun i =>
+      match c.body.params[i]? with
+      | some (x, t, .own) => holdsFitExcept c.tc store t (Place.binding act x) []
+      | some (x, _, .ref) =>
+        (match store.root? (.binding act x), st.root? (.binding act (tempName "arg" i)) with
+         | some a, some h => a.sameRef h
+         | _, _ => false)
+      | none => true
+  | _ => true
+
 /-- The selection a reference holds: its place, or its base and elements. -/
 def Held.sel? : Held → Option Sel
   | .ref q => some (.one q)
@@ -996,8 +1063,9 @@ def stepActs {P : Type} (c : Ctx Ty) (fn : Nat) (prog : Program Ty) (nodeOf : P 
 /-- Whether what a step leaves is what its node gives: the references it
 writes and passes are those the node forms (`refBindsMatch`,
 `callArgsMatch`), each reference variable the node binds holding one
-(`boundRefsHeld`), a self transfer passing each reference parameter's entry
-target with it (`entryHeld`), and the values it leaves, passes and returns
+(`boundRefsHeld`), a self transfer passing each parameter what its argument
+temporary held and each reference parameter's entry target with it
+(`transferLeaves`, `entryHeld`), and the values it leaves, passes and returns
 are of their types' shapes (`callArgsMatch`, `fitsAfter`, `retFits`), judged
 against the state after the node's events. -/
 def stepLeaves {P : Type} (c : Ctx Ty) (prog : Program Ty) (val : Valuation) (st : Store) (act : ActId)
@@ -1006,6 +1074,7 @@ def stepLeaves {P : Type} (c : Ctx Ty) (prog : Program Ty) (val : Valuation) (st
     boundRefsHeld c val st act st0 node.evs store &&
     callArgsMatch c prog val st act st0 node.evs ctl &&
     entryHeld c store act node.evs &&
+    transferLeaves c st store act node.evs &&
     fitsAfter c store act st0 node.evs ctl.pendingDest.toList &&
     retFits c ctl
 
@@ -1057,6 +1126,32 @@ def CreationsWalkTheirType {C P : Type} [Code C P] (c : C) (env : Env) (tc : Typ
       nodeOf f.point = some (fn, j) ∧ prog[fn]? = some b ∧ b.nodes[j]? = some node ∧
       node.evs.getLast? = some (.share x src t) ∧ w = releaseWalk tc t
 
+/-- The captured symbols the references a state holds valid name in the known
+prefixes of their locations (`StepR.syms`): the symbols whose values a frame's
+agreement with the state reads (`frameAgrees`). -/
+def AState.heldSyms (a : AState Ty) : List Sym :=
+  a.holders.flatMap fun h =>
+    if h.invalid.isSome then [] else h.targets.flatMap fun l => l.known.steps.flatMap StepR.syms
+
+/-- A step of a run keeps the values of the captured symbols a frame's
+agreement reads: a frame that waits keeps the value of every symbol, and the
+first frame of a strand keeps the value of each symbol that a reference the
+analysis holds valid on entry to its node names (`AState.heldSyms`), against
+the frame of the same activation in the machine the step starts from. A
+captured symbol keeps the value its formation read [REF-1], and a step may
+give a symbol no valid reference names a new value, as one formation of a
+loop's body does in each iteration. It holds where the code gives each
+formation its own symbols. -/
+def CapturesKept {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
+    (pr : Nat → Nat → Query Ty → Bool) (prog : Program Ty) (nodeOf : P → Option (Nat × Nat))
+    (val : Machine P → Frame P → Valuation) : Prop :=
+  ∀ (m m' : Machine P) (s t t' : StrandId) (st st' : Strand P) (g g' : Frame P),
+    Reaches c env (Machine.start c) m → stepBy c env m s = some m' →
+    m.strand? t = some st → g ∈ st.frames → m'.strand? t' = some st' → g'.act = g.act →
+    (∀ rest, st'.frames = g' :: rest → ∀ fn j b a, nodeOf g'.point = some (fn, j) → prog[fn]? = some b →
+      (analyzeBody tc (pr fn) b).pass.ins[j]? = some (some a) → ∀ i ∈ a.heldSyms, val m' g' i = val m g i) ∧
+    (∀ g0 rest, st'.frames = g0 :: rest → g' ∈ rest → val m' g' = val m g)
+
 /-- Code `c` realizes the accepted program `prog`, whose nodes are formed
 (`programFormed`), whose calls keep a consumed argument apart from the others
 (`programArgsApart`), are typed as their callees' signatures say
@@ -1067,8 +1162,12 @@ their callees' substituted `writes` entries as their written paths
 (`refArgsApart`), these six part L6's: its entry is the entry function's node
 0, an entry that takes no parameter (`entryTakesNothing`), every step of a
 running frame realizes the frame's node under the valuation `val` gives the
-run's captured symbols there, and every creation carries its type's walk
-(`CreationsWalkTheirType`). -/
+run's captured symbols there, every creation carries its type's walk
+(`CreationsWalkTheirType`), and each step keeps the values of the captured
+symbols the frames' agreement reads (`CapturesKept`). The valuation is given
+with the code, and parts L8 and L9 discharge `CapturesKept` as they do
+`ProvesHolds`; it is a conjunct here, beside the others every statement
+takes, so that every statement about runs has it. -/
 def RealizesProgram {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
     (pr : Nat → Nat → Query Ty → Bool) (prog : Program Ty) (nodeOf : P → Option (Nat × Nat))
     (val : Machine P → Frame P → Valuation) : Prop :=
@@ -1080,7 +1179,7 @@ def RealizesProgram {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells 
     ∃ fn j, nodeOf f.point = some (fn, j) ∧
       stepRealizes tc (val m f) prog nodeOf pr fn j m.store f.act
         (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true) ∧
-  CreationsWalkTheirType c env tc prog nodeOf
+  CreationsWalkTheirType c env tc prog nodeOf ∧ CapturesKept c env tc pr prog nodeOf val
 
 /-- The state's facts are true where they are proved: every question the
 derivation answers yes at a frame's node holds in the machine's store, under
