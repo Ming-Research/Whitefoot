@@ -27,6 +27,7 @@ Outside CI a program case builds an app under `apps/` with the compiler executab
 Compiler-backed verification uses the optimized `gate` Cargo profile with debug assertions and overflow checks kept; dev builds of the compiler are only for debugging its Rust code.
 - rejected: an agent proposed building and running an extra unoptimized compiler for verification; the owner rejected it, because unoptimized proof analysis makes real-source tests much slower and adds no assertion coverage over this profile.
 - rejected: an agent proposed a lower optimization level for the `gate` profile; the owner rejected it, because level 1 built 19% faster but ran the cases 9 to 15% slower, and level 2 saved 1.4%, against a 20% criterion (data: `research/investigations/test-economy/time-budgets.md`).
+- rejected: an agent proposed building only the `whitefoot` crate at optimization level 0 in the fast check; the owner rejected it, because a request read 5.9% slower, not 20% faster, and its build no shorter (data: `research/investigations/test-economy/fast-check.md`).
 
 ### decision stage-budgets-follow-each-cpu-model
 A Linux stage budget per CPU model with 20 or more recorded runs is 1.1 times the maximum of the latest 50 plus its distance above their median, rounded up to 5 s; an unmapped model takes the largest.

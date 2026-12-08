@@ -485,7 +485,9 @@ and the tests are slower (`case` 3.87 times, `many` 1.10 times on one CPU). The 
 the real requests' (item 727's conclusion, from the engine's per-test seconds of 2026-12-07 on: a `few` request names
 0.38 s of tests on average, a `many` request 9.4 s, 90.9 s at most, where the measurement's `many` runs 3.1 to 4.5
 s), so on real requests the candidate's tests part grows more and the verdict stands. It stands the same on the
-reference with four CPUs. The criterion's condition for an extra check does not hold, so neither was run:
+reference with four CPUs. The owner decided on 2026-12-08 not to adopt it: the fast check keeps its `gate` settings
+(`.github/fast-cargo.toml` is unchanged from main), and the data is recorded as a rejected approach in decision
+`verification-builds-the-gate-profile`. The criterion's condition for an extra check does not hold, so neither was run:
 
 - the estimate with real test seconds and the unit and corpus groups run whole at `opt-level = 0` are asked only of
   an adopt reading; **this record makes no claim about whether those groups pass at `opt-level = 0`**, a stack
