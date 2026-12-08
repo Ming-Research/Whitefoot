@@ -478,6 +478,9 @@ structure Ctx where
   bounds : List Lit
   insts : List Impl
   defs : List Def
+  /-- the reads and subscripts of the pairs of reads open at the problem's
+  root (`Ctx.openPairAtoms`) -/
+  rootPairs : List Atom
 
 /-- A branch: its literals, the join choices not yet down to one case, and
 the facts and instances whose premises are not yet entailed. -/
@@ -493,13 +496,13 @@ a join choice has no case left. -/
 def Ctx.closed (c : Ctx) (b : Branch) : Bool :=
   c.contra b.lits || b.choices.any (fun ch => ch.cases.isEmpty)
 
--- spec DER-1 2325f15d2ac81433
+-- spec DER-1 cd8afe9772bcbf1b
 /-- A premise is entailed when the literals with each of its negations, each
 way its negation holds, are contradictory. -/
 def Ctx.entails (c : Ctx) (ls : List Lit) (l : Lit) : Bool :=
   (Lit.ways l.neg).all (fun w => c.contra (ls ++ w))
 
--- spec DER-1 2325f15d2ac81433
+-- spec DER-1 cd8afe9772bcbf1b
 /-- Asserts the conclusion of each fact and instance whose premises the
 literals entail. -/
 def Ctx.assertPass (c : Ctx) (b : Branch) : Branch :=
@@ -530,7 +533,7 @@ def Ctx.pairDiffs (c : Ctx) (sol : Sol) (a b : Atom) : List Affine :=
   | some ra, some rb => (subDiffs ra rb).filter (fun d => !(sol.apply d == 0))
   | _, _ => []
 
--- spec DER-1 2325f15d2ac81433
+-- spec DER-1 cd8afe9772bcbf1b
 /-- Whether an item of the universe is open in a branch. -/
 def Ctx.isOpen (c : Ctx) (b : Branch) (sol : Sol) : Item → Bool
   | .comb l => b.lits.contains l
@@ -543,33 +546,33 @@ def Ctx.isOpen (c : Ctx) (b : Branch) (sol : Sol) : Item → Bool
     let ds := c.pairDiffs sol a a'
     !ds.isEmpty && !(ds.any (heldApart sol b.lits))
 
--- spec DER-1 2325f15d2ac81433
+-- spec DER-1 cd8afe9772bcbf1b
+/-- The reads, and the atoms of their subscripts, of each pair of reads open
+in the branch `b`; none where the branch's equalities have no solution. -/
+def Ctx.openPairAtoms (c : Ctx) (b : Branch) : List Atom :=
+  match solve c.strat.theory c.reads (c.bounds ++ b.lits) with
+  | none => []
+  | some sol =>
+    ((readPairs c.reads).filter (fun pr => c.isOpen b sol (.pair pr.1.atom pr.2.atom))).flatMap
+      (fun pr => pr.1.atom :: pr.2.atom :: (pathAtoms pr.1.path ++ pathAtoms pr.2.path))
+
+-- spec DER-1 cd8afe9772bcbf1b
 /-- The atoms that make a join choice near: those named by a literal of the
 branch, which is no join bound and no type range, a case probing added being
-among them; by an instance; or by an open item: a definition with no case
-among the literals, by its value and the values its cases name, and a pair
-of reads open in the branch, by its two reads. A combination, exclusion or
-disequality that is open is a literal of the branch. -/
-def Ctx.nearAtoms (c : Ctx) (b : Branch) (sol? : Option Sol) : List Atom :=
-  let openDefs := c.defs.filter (fun d => !(d.cases.any (fun cs => cs.all (fun l => b.lits.contains l))))
-  let openPairs : List (Read × Read) := match sol? with
-    | none => []
-    | some sol => (readPairs c.reads).filter (fun pr => c.isOpen b sol (.pair pr.1.atom pr.2.atom))
-  litAtoms b.lits ++ implAtoms c.insts ++ openDefs.flatMap (fun d => d.atom :: casesAtoms d.cases) ++
-    openPairs.flatMap (fun pr => [pr.1.atom, pr.2.atom])
-
-/-- Whether a value is named by one of the near atoms: an atom that is one
-value with it at every solution names it, as two reads the theory step makes
-one value are one value. -/
-def nearValue (near : List Atom) (sol? : Option Sol) (a : Atom) : Bool :=
-  match sol? with
-  | none => near.contains a
-  | some sol => near.any (fun n => sol.apply (Affine.var a - Affine.var n) == 0)
+among them; by an instance; by a definition, open or not, its value and the
+values its cases name; and the reads and subscripts of the pairs of reads
+open at the problem's root. The branch's literals only grow and the rest is
+the problem's, so the near atoms only grow along a branch. An atom is near
+only as itself: one the solutions make one value with a near atom is not
+near through it. -/
+def Ctx.nearAtoms (c : Ctx) (b : Branch) : List Atom :=
+  litAtoms b.lits ++ implAtoms c.insts ++ c.defs.flatMap (fun d => d.atom :: casesAtoms d.cases) ++
+    c.rootPairs
 
 /-- Probes one join choice: when it is near, every case the theory step
 finds contradictory with the literals is dropped, and a choice left with one
 case adds it. A choice is near when the value it defines, or a value its
-inputs' facts or conditions name, is a near value; its selector makes it
+inputs' facts or conditions name, is a near atom; its selector makes it
 near only through those. -/
 def Ctx.probeOne (c : Ctx) (near : Atom → Bool) (b : Branch) (ch : Choice) : Branch :=
   let names := ch.atom :: ch.names ++ (casesAtoms ch.cases).filter (fun a => a != ch.sel && a != ch.atom)
@@ -588,12 +591,11 @@ def Ctx.probeEach (c : Ctx) (near : Atom → Bool) (b : Branch) (todo : List Cho
   | some (ch, ⟨rest, _h⟩) => c.probeEach near (c.probeOne near b ch) rest
 termination_by todo.length
 
--- spec DER-1 2325f15d2ac81433
+-- spec DER-1 cd8afe9772bcbf1b
 /-- One round of probing: every join choice of the branch, in the order the
-strategy picks, against the values near at the round's start. -/
+strategy picks, against the atoms near at the round's start. -/
 def Ctx.probePass (c : Ctx) (b : Branch) : Branch :=
-  let sol? := solve c.strat.theory c.reads (c.bounds ++ b.lits)
-  c.probeEach (nearValue (c.nearAtoms b sol?) sol?) { b with choices := [] } b.choices
+  c.probeEach (fun a => (c.nearAtoms b).contains a) { b with choices := [] } b.choices
 
 /-- What is left to settle: facts and instances not asserted, and the cases
 and choices of the joins not decided. -/
@@ -625,7 +627,7 @@ def gaps (e : Affine) (s : List Int) : List (List Lit) :=
         else none) ++
       [[Lit.le (Affine.ofConst sn - e + 1)]]
 
--- spec DER-1 2325f15d2ac81433
+-- spec DER-1 cd8afe9772bcbf1b
 /-- The cases an open item is split into: a combination's ways to hold, an
 exclusion's nonempty gaps, a disequality as `<` and as `>`, a definition's
 cases, and two reads at equal subscripts or apart at one position where they
@@ -668,7 +670,7 @@ def itemUniverse (st : St) : List Item :=
     st.defs.map (fun d => Item.defn d.atom) ++
     pairs.map (fun pr => Item.pair pr.1.atom pr.2.atom))
 
--- spec DER-1 2325f15d2ac81433
+-- spec DER-1 cd8afe9772bcbf1b
 /-- Decides a branch: settled, it is closed when contradictory, open when it
 has no open item, and otherwise split on the open item the strategy picks,
 each case a branch decided in turn; an item once split is not split again
@@ -690,9 +692,14 @@ def Ctx.decideBranch (c : Ctx) (items : List Item) (b0 : Branch) : Bool :=
           (c.itemCases sol it).all (fun cs => c.decideBranch rest { b with lits := b.lits ++ cs })
 termination_by items.length
 
-def Elab.ctx (e : Elab) (s : Strategy) : Ctx := ⟨s, e.st.reads, e.st.bounds, e.st.insts, e.st.defs⟩
-
 def Elab.root (e : Elab) : Branch := ⟨e.st.lits, e.st.choices, e.st.facts ++ e.st.insts⟩
+
+/-- What the decision reads of the completed problem under a strategy, with
+the pairs of reads open at its root. Whether a pair is open does not read
+`rootPairs`, so the pairs are found in the context with none. -/
+def Elab.ctx (e : Elab) (s : Strategy) : Ctx :=
+  ⟨s, e.st.reads, e.st.bounds, e.st.insts, e.st.defs,
+    Ctx.openPairAtoms ⟨s, e.st.reads, e.st.bounds, e.st.insts, e.st.defs, []⟩ e.root⟩
 
 /-- Whether every branch of the completed problem is contradictory. -/
 def Elab.allClosed (e : Elab) (s : Strategy) : Bool := (e.ctx s).decideBranch (itemUniverse e.st) e.root

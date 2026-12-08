@@ -115,12 +115,15 @@ narrower set:
 - **A domain atom's components** are values, affine expressions, so an
   instance's components are its tuple's values and two instances' atoms
   clash only where their components are equal.
-- **Near.** A join's choice is near when a value it names is named by an
-  open item: an open definition names its value and the values its cases
-  name, and an open pair of reads its two reads. A value is named where an
-  atom that is one value with it at every solution is, as the theory step
-  makes two reads at agreeing subscripts one value: a join condition over
-  such a read stays near through a literal over the other.
+- **Near.** A join's choice is near when a value it names is named by a
+  literal of the branch, by an instance, by a definition of a written
+  version, open or not, which names its value and the values its cases name,
+  or by two reads that are an open item at the problem's root, which name
+  themselves and their subscripts' values. The model finds those pairs once,
+  at the root before probing (`Elab.ctx`, `Ctx.openPairAtoms`). A value is
+  named only where its atom occurs (`Ctx.nearAtoms`): an atom the solutions
+  make one value with a near one is not near through it. So the near atoms
+  only grow along a branch.
 - **A family's values from an exclusion.** An exclusion or membership
   compares its expression with each member of its set.
 - **Reads in a fact's subscripts.** A range fact's read may be subscripted by
@@ -139,25 +142,23 @@ them (`derive`, `elaborate` and `Problem`):
 - A join's bounds are the forms `F <= c` that STATE-4 records, so a bound
   holds no combination, disequality or exclusion to split.
 
-One question stays open for the item that owns chapter 11. DER-1 step 4
-argues that the order of splits and probes does not change the outcome from
-contradiction being monotone and every split covering its cases. Nearness is
-not monotone along a branch: an open item that named a value stops naming it
-once it is split, so a choice may be probed in one order and not in
-another. The testing's problem `nearOrder` showed the outcome differing when
-near compared atoms; with near by value it agrees in every order, but no
-argument shows that every problem does. The testing's `nearSelector` reaches
-the same difference through a fact about a join's selector, and its
-`nearTwoJoins` through a second join whose cases hold `s >= 2` and `s <= -1`
-over the first join's selector `s`. Each excludes every case of a join at
-once while nothing names a value of that join, so no probing reaches its
-choice. Both are outside `Problem.WellFormed`, which `DerChoiceFree` and
-`DerBasisWithinDerivation` take as a premise. Within it, a condition on a
-selector excludes all of that join's cases but one, and excluding the
-remaining case needs a literal over a value that case names, which makes the
-choice near; this is an argument, not a proof. `DerChoiceFree` states the
-rule's claim; item 803 proves it or finds a counterexample within
-`Problem.WellFormed` ("The pieces of the proofs").
+DER-1 step 4 argues that the order of splits and probes does not change the
+outcome from three facts: a set stays contradictory when literals are added,
+the values that make a choice near only grow along a branch, and every split
+covers its item's cases. As first drafted, the step made a choice near through
+the items still open in the branch, which do not grow: item 803 found
+well-formed problems whose outcome the order changed, and the step was
+amended. [DER-1-ORDER.md](DER-1-ORDER.md) records the problems, their causes,
+the readings compared and what a proof of `DerChoiceFree` needs. The
+testing's `nearSelector` and `nearTwoJoins` exclude every case of a join at
+once, through a fact about its selector or a second join whose cases hold
+`s >= 2` and `s <= -1` over its selector `s`, while nothing names a value of
+that join, so no probing reaches its choice. Both are outside
+`Problem.WellFormed`, which `DerChoiceFree` and `DerBasisWithinDerivation`
+take as a premise. Within it, a condition on a selector excludes all of that
+join's cases but one, and excluding the remaining case needs a literal over a
+value that case names, which makes the choice near; this is an argument, not
+a proof.
 
 ## What the other parts hand to this one
 
@@ -246,7 +247,7 @@ cases by hand and checks its outcome with `#guard`, under three strategies:
 | `nearByDef` | a joined value named only by an open definition's case | open, no join undecided |
 | `famCond` | a family instantiated at a value only a fact with a condition names | the state is contradictory |
 | `famExcl` | a family instantiated at an exclusion's member | proved |
-| `nearOrder` | a join condition over a read one value with a read a literal names | proved in every order; the state is contradictory |
+| `nearOrder` | a join's choice near through a definition whose case is among the literals | proved in every order; the state is contradictory |
 | `nestedRead` | `forall (k in 0..2): a[b[k]] == k` read at `b[0]` and `b[1]` | open; the state is not contradictory |
 | `nearSelector` | a fact about a join's selector, which no state has | not well formed |
 | `twoJoins` | a join's cases conditioned on another join's selector: by `s >= 2` and `s <= -1` (`nearTwoJoins`), by `s == 2`, and by `s == 0` and `s == 1` | not well formed, not well formed, well formed |
@@ -361,3 +362,17 @@ observation; the other pieces take it when they merge main.
   would make `DerOutcomesHold` false. A well-formed problem's range facts,
   the goal's clause included, now have distinct placeholders; no state writes
   one with a repeat.
+- DER-1 step 4 made a join's choice near through the items still open in the
+  branch, and the model followed it. A value near only through an open item
+  stopped being near once a split or a probe closed the item, so `derive`
+  gave two outcomes to each of `nearBounds`, `nearProbe` and `nearSubscript`
+  (`Fixtures/DerivationStatementChecks.lean`) and `DerChoiceFree` was false.
+  The step was amended, and `Ctx.nearAtoms` follows it: near through every
+  definition of a written version and the pairs of reads open at the
+  problem's root, so the near atoms only grow along a branch.
+- The model compared a value with the near atoms by the theory step's
+  solutions (`nearValue`). A parameter of the solving is numbered above the
+  atoms of the literals and reads, and so can take the number of a value
+  only a fact under a condition names; which parameters exist depends on the
+  theory step's order, so `paramNear` had two outcomes. Near now compares
+  atoms as they are, as the amended step says, and `nearValue` is gone.

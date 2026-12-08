@@ -247,16 +247,19 @@ theorem oneEach_fails : ¬ oneEachSt.Holds (oneEachI 4) := by
 /-! ## Five problems whose outcome the order changes
 
 DER-1 step 4 says that the order of splits and probes does not change the
-outcome (`DerChoiceFree`). Each problem below is well formed and has two
-strategies under which `derive` gives different outcomes;
-`research/investigations/spec-redesign/DER-1-ORDER.md` works each through by
-hand. In the first three a value that makes a join's choice near is named only
-by an open item, and stops being near once a split or a probe closes that
-item. In `paramNear` a parameter of the solving takes the number of a value no
-literal names, so comparing values by the solutions makes the choice near in
-one order of the theory step and not in the other. In `nearDropped` a join of
-three cases loses a case to probing, and the choice is then near only through
-the values of the cases it has left. -/
+outcome (`DerChoiceFree`). Each problem below is well formed, and each has two
+strategies with different outcomes under one reading of near that the model
+took (`research/investigations/spec-redesign/DER-1-ORDER.md` works each
+through by hand). In the first three a value that made a join's choice near
+was named only by an open item, and stopped being near once a split or a
+probe closed that item. In `paramNear` a parameter of the solving took the
+number of a value no literal names, so comparing values by the solutions made
+the choice near in one order of the theory step and not in the other. With
+near atoms that only grow along a branch, compared as atoms, each of these
+four has one outcome under the seven strategies below, and one verdict on its
+state. In `nearDropped` a join of three cases loses a case to probing, and the
+model takes the choice's names from the cases it has left, so the choice stops
+being near and the outcome still depends on the order. -/
 
 def v (a : Atom) : Affine := Affine.var a
 
@@ -292,10 +295,8 @@ def nearBounds : Problem :=
     goal := .rel (ofCmp .le (v 6) 0), next := 9 }
 
 #guard decide nearBounds.WellFormed
-#guard derive DerProbe.sFirst nearBounds == .proved
-#guard derive DerProbe.sLast nearBounds == .undecided [7]
-#guard contradictoryState DerProbe.sFirst nearBounds
-#guard !contradictoryState DerProbe.sLast nearBounds
+#guard orders.all (fun s => derive s nearBounds == .proved)
+#guard orders.all (fun s => contradictoryState s nearBounds)
 
 -- And 9 join 8's selector, 10 its value y, 11 o, 12 the value its inputs
 -- pass. Join 8's one consistent case holds the literals `i != p, r == o` of
@@ -313,8 +314,8 @@ def nearProbe : Problem :=
     goal := .rel (ofCmp .le (v 6) 0), next := 13 }
 
 #guard decide nearProbe.WellFormed
-#guard derive DerProbe.sFirst nearProbe == .proved
-#guard derive DerProbe.sLast nearProbe == .undecided [7]
+#guard orders.all (fun s => derive s nearProbe == .proved)
+#guard orders.all (fun s => contradictoryState s nearProbe)
 
 -- Atoms: 0 the selector, 1 x, 4 i, 5 j, 6 g, 7 and 8 the inputs' values,
 -- 10 a[i], 11 a[j], 12 m, 13 q. Join 7's inputs' facts name `i`, the
@@ -331,8 +332,8 @@ def nearSubscript : Problem :=
     goal := .rel (ofCmp .le (v 6) 0), next := 14 }
 
 #guard decide nearSubscript.WellFormed
-#guard derive DerProbe.sFirst nearSubscript == .undecided [7]
-#guard derive DerProbe.sLast nearSubscript == .proved
+#guard orders.all (fun s => derive s nearSubscript == .proved)
+#guard orders.all (fun s => contradictoryState s nearSubscript)
 
 -- Atoms: 0 n, 1 m, 2 g, 3 and 4 the inputs' values, 5 x, 6 the selector.
 -- `2n == 3m` and `m == 0`; solved first, `2n == 3m` needs a parameter,
@@ -347,10 +348,8 @@ def paramNear : Problem :=
     goal := .rel (ofCmp .le (v 2) 0), next := 7 }
 
 #guard decide paramNear.WellFormed
-#guard derive DerProbe.sFirst paramNear == .proved
-#guard derive sSolveLast paramNear == .undecided [7]
-#guard contradictoryState DerProbe.sFirst paramNear
-#guard !contradictoryState sSolveLast paramNear
+#guard orders.all (fun s => derive s paramNear == .undecided [7])
+#guard orders.all (fun s => !contradictoryState s paramNear)
 
 -- Atoms: 0 z, 1 w, 2 u, 3 g, 4 to 6 the values join 7's inputs pass, 7 its
 -- value x, 8 its selector, 9 join 8's selector, 10 its value y, 11 the value
