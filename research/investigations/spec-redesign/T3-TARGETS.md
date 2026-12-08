@@ -348,6 +348,10 @@ an empty `replaced_by` and the class `capability-retired`: each source writes `r
 `requires_clause` does not derive, and the first rule HOLD-1 retires whole. If the owner's answer differs from the
 recommendation, only those 19 rows change, and the four rows here with them.
 
+#490 wrote its 19 rows in that form (the owner chose it in that work's question retired-syntax-ledger), and its merge
+of this item adds them to `t3.jsonl` beside the four rows here, which it had also written and drops in favour of this
+item's: the file then has 498 entries, and the 12 `hold-*` rejects are no longer owed.
+
 ## 9. The retired step spellings: a finding of this item
 
 Chapter 11 retires a decimal multiplicity, a bare name and a multiplied name as steps: `proof_use` has two productions

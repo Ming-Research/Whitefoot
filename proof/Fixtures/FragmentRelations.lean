@@ -1,0 +1,344 @@
+import Fixtures.Provisional
+
+/-!
+# The fragment's relations, read by parts L2 and L7
+
+The conformance cases of the older model's fragment write relations as
+contract clauses, loop header invariants and invariant statements. Part L2's
+derivation tree holds each one's node, `RelRead` reads it as part L7's tree,
+and `fragmentSetting` gives the relation language what the fragment's types
+give it: integer types, `Bool` with its two variants, and `Array<T, N>` with
+its slots `0` to `N - 1` and its `len` measure, in the older model's types,
+which stand in for part L3's as the provisional parameters do. The fragment
+has no references, no named consts, no struct or enum types of its own and
+no operation rows in its relations, so those parts of the setting are empty,
+and every reference is valid. A `let` declares no type, so the type of each
+binding is the type of its initializer. `Runs.lean` uses these to judge the
+formation of every relation of the fragment's accept and run cases and to
+evaluate each owed instance during their runs.
+-/
+
+namespace Fixture
+
+open Kernel
+
+/-- The older model's integer types by name. -/
+def intTyNames : List (String × Whitefoot.IntTy) :=
+  [("i8", .i8), ("i16", .i16), ("i32", .i32), ("i64", .i64),
+   ("u8", .u8), ("u16", .u16), ("u32", .u32), ("u64", .u64)]
+
+/-- The type of a width and signedness. -/
+def oldInt (bits : Nat) (signed : Bool) : Whitefoot.Ty :=
+  match intTy? bits signed with
+  | some t => .int t
+  | none => .named ["int", toString bits, toString signed]
+
+/-- The number of slots of an array value. -/
+def slotsOf : Owned → Option Nat
+  | .agg _ _ ps => some ps.length
+  | _ => none
+
+/-- What the fragment's types give the relation language. -/
+def fragmentSetting : RelSetting where
+  Ty := Whitefoot.Ty
+  sameTy a b := a == b
+  named x :=
+    if x == "bool" then some .bool
+    else (List.lookup x intTyNames).map Whitefoot.Ty.int
+  int := oldInt
+  isInteger
+    | .int _ => true
+    | _ => false
+  isEquality
+    | .int _ | .bool | .unit => true
+    | _ => false
+  variants
+    | .bool => some ["False", "True"]
+    | _ => none
+  field _ _ := none
+  payloadField _ _ _ := none
+  accessible _ _ := true
+  referent _ := none
+  element
+    | .array t _ => some (.int t)
+    | _ => none
+  slot
+    | .array _ n, w, z =>
+      if decide (0 ≤ z) && decide (z < (n : Int)) && (slotsOf w).isSome then some z.toNat else none
+    | _, _, _ => none
+  hasMeasure ty m :=
+    match ty with
+    | .array _ _ => m == "len"
+    | _ => false
+  measure
+    | .array _ n, "len", _ => some (n : Int)
+    | _, _, _ => none
+  History := Unit
+  refValid _ _ := true
+  rowType _ _ _ := none
+  rowTotal _ _ := false
+  rowQuery _ := false
+  rowValue _ _ _ := none
+  constant _ := none
+  Carried := Unit
+  carries _ := []
+
+/-- The type a `type` node names: an integer type, `unit`, `Bool`,
+`Array<T, N>` of an integer element type, or another type by its path. -/
+def tyOfNode (n : Tree) : Whitefoot.Ty :=
+  match n.kids with
+  | [.leaf t] =>
+    match List.lookup t.text intTyNames with
+    | some it => .int it
+    | none => if t.text == "unit" then .unit else if t.text == "Bool" then .bool else .named [t.text]
+  | [.leaf t, ta] =>
+    match t.text, ta.kids.filter (·.prod == "targ") with
+    | "Array", [e, c] =>
+      match List.lookup (RelRead.text e) intTyNames, (RelRead.text c).toNat? with
+      | some it, some k => .array it k
+      | _, _ => .named [t.text]
+    | _, _ => .named [t.text]
+  | _ => .named ((RelRead.text n).splitOn "::")
+
+/-- The type of the first `type` among a node's children. -/
+def typeAmong (kids : List Tree) : Option Whitefoot.Ty :=
+  (kids.find? fun k => k.prod == "type" || k.prod == "rtype").map fun k =>
+    if k.prod == "rtype" then ((k.kids.find? (·.prod == "type")).map tyOfNode).getD (tyOfNode k) else tyOfNode k
+
+/-- The parameters a `fn_decl` node declares, with their types; a reference
+parameter, which the fragment has none of, by the name of no type. -/
+def paramTys (decl : Tree) : List (String × Whitefoot.Ty) :=
+  match decl.kids.find? (·.prod == "param_list") with
+  | some pl =>
+    (pl.kids.filter (·.prod == "param")).filterMap fun p =>
+      match p.kids with
+      | .leaf x :: rest =>
+        if hasLeaf rest "&" then some (x.text, .named ["reference"]) else (typeAmong rest).map (x.text, ·)
+      | _ => none
+  | none => []
+
+/-- The results a `fn_decl` node declares, with their types. -/
+def resultTys (decl : Tree) : List (String × Whitefoot.Ty) :=
+  (decl.kids.filter (·.prod == "result_binding")).filterMap fun r =>
+    match r.kids with
+    | .leaf x :: rest => (typeAmong rest).map (x.text, ·)
+    | _ => none
+
+/-- The type of an atom, given the types of the bindings in scope by source
+name: a literal's suffix type, or a binding's type through its subscripts. -/
+def atomTy (env : List (String × Whitefoot.Ty)) (a : Tree) : Option Whitefoot.Ty :=
+  match a.kids with
+  | [.leaf t] =>
+    match literalValue t with
+    | .ok (.int bits signed _) => (intTy? bits signed).map Whitefoot.Ty.int
+    | .ok .unit => some .unit
+    | _ => none
+  | [p] =>
+    match p.kids with
+    | .node "pbase" [.leaf x] :: steps =>
+      steps.foldl (fun ty s =>
+        ty.bind fun t =>
+          match t, s.kids with
+          | .array e _, .leaf o :: _ => if o.text == "[" then some (.int e) else none
+          | _, _ => none) (List.lookup x.text env)
+    | _ => none
+  | _ => none
+
+/-- The type of an initializer's expression, as the provisional parameters
+compute its value: a comparison or a `defined` row gives `Bool`, any other
+infix operation its left operand's type; a call its function's single
+result, the variants `True` and `False` `Bool`, `exit_status` an exit
+status, `array_filled::<T, N>` an array, and a table row its operand's type
+or `Bool`. -/
+def exprTy (src : Source) (results : List (String × Whitefoot.Ty)) (env : List (String × Whitefoot.Ty))
+    (e : Tree) : Option Whitefoot.Ty :=
+  match e.kids with
+  | [a, t] =>
+    match t.prod, t.kids with
+    | "infix_tail", [op, _] =>
+      if op.prod == "compare_op" || (RelRead.text op).endsWith "defined" then some .bool else atomTy env a
+    | _, _ => none
+  | [k] =>
+    if k.prod == "atom" then atomTy env k
+    else if k.prod == "truth_apply" then some .bool
+    else if k.prod == "call" then
+      match k.kids.find? (·.prod == "callee") with
+      | some c =>
+        let path := calleePath (RelRead.fuelOf c) c
+        match callee src path with
+        | .function name => List.lookup name results
+        | .construction _ _ => if path == ["True"] || path == ["False"] then some .bool else none
+        | .operation "std::process::exit_status" => some (.named ["std", "process", "ExitStatus"])
+        | .operation "array_filled" =>
+          match callTargs k.kids with
+          | [t, n] =>
+            match List.lookup t intTyNames, n.toNat? with
+            | some it, some m => some (.array it m)
+            | _, _ => none
+          | _ => none
+        | .operation row =>
+          match tableOpOf row, (callArgs k.kids).head? with
+          | some (.unary _ .defined), _ => some .bool
+          | some (.unary _ _), some (_, a) => atomTy env a
+          | some _, _ => some .bool
+          | none, _ => none
+        | _ => none
+      | none => none
+    else none
+  | _ => none
+
+/-- A function of a case: its source function, its `fn_decl` node, its
+parameters and results with their types, and the type of each binding its
+statements bind, by binder name, onto its parameters'. -/
+structure FnInfo where
+  fn : SourceFn
+  decl : Tree
+  params : List (String × Whitefoot.Ty)
+  results : List (String × Whitefoot.Ty)
+  tys : List (String × Whitefoot.Ty)
+
+/-- The types of the bindings in scope at a position, by source name, newest
+first. -/
+def FnInfo.scopeTys (fi : FnInfo) (pos : SPos) : List (String × Whitefoot.Ty) :=
+  (scopeAt fi.fn pos).filterMap fun (x, b) => (List.lookup b fi.tys).map (x, ·)
+
+/-- Each function of a source, from the `fn_decl` nodes of its tree. -/
+def fnInfos (tree : Tree) (src : Source) : List FnInfo :=
+  let decls := (tree.kids.filterMap fun item => (item.kids.filter (·.prod != "")).head?).filter
+    (·.prod == "fn_decl")
+  let results : List (String × Whitefoot.Ty) := decls.filterMap fun d =>
+    match resultTys d with
+    | [(_, ty)] => some ((readFn d).name, ty)
+    | _ => none
+  decls.map fun d =>
+    let f := readFn d
+    let params := paramTys d
+    let depth := (f.body.map (·.tokens.length)).sum + 1
+    let tys := (positionsIn depth f.body []).foldl (init := params) fun acc pos =>
+      match stmtAt f.body pos with
+      | some s0 =>
+        let s := s0.stmt
+        if s.prod == "let_stmt" then
+          match s.kids with
+          | _ :: .leaf x :: _ =>
+            let env := (scopeAt f pos).filterMap fun (n, b) => (List.lookup b acc).map (n, ·)
+            let e? := (s.kids.find? (·.prod == "ordinary_let_rhs")).bind fun r => r.kids.find? (·.prod == "expr")
+            match e?.bind (exprTy src results env) with
+            | some ty => (binderName x.text pos, ty) :: acc
+            | none => acc
+          | _ => acc
+        else if s.prod == "for_stmt" then
+          (bindsIn s 0).map (fun x => (binderName x (pos ++ [0]), Whitefoot.Ty.int .u64)) ++ acc
+        else acc
+      | none => acc
+    { fn := f, decl := d, params, results := resultTys d, tys }
+
+/-- A relation of a case, where it is written: its function, the place, the
+position of its loop or its invariant statement (the body for a contract
+clause), its name or number there, and what it states as part L7's tree,
+none where `RelRead` reads no tree from it. -/
+structure Written where
+  fn : FnInfo
+  place : PlaceKind
+  pos : SPos
+  name : String
+  stated : Option Stated
+
+/-- The text that names a written relation in a report. -/
+def Written.key (w : Written) : String :=
+  let kind := match w.place with
+    | .requirement => "requires"
+    | .postcondition => "ensures"
+    | .headerInvariant => "loop header invariant"
+    | .localInvariant => "invariant statement"
+    | .typeInvariant => "type invariant"
+  s!"{w.fn.fn.name}: {kind} {w.name}" ++ (if w.pos.isEmpty then "" else s!" at {w.pos}")
+
+/-- The name a header invariant has. -/
+def headerName : HeaderInvariant → String
+  | .rel x _ => x
+  | .range c => c.name
+
+/-- What a header invariant states. -/
+def headerStated : HeaderInvariant → Stated
+  | .rel _ r => .rel r
+  | .range c => .range c
+
+/-- Every relation a function writes: its requirements and postconditions,
+each with the block's definitions substituted [REL-1], a routed postcondition
+reading as none, then its loop header invariants and its invariant
+statements in source order. -/
+def fnRelations (fi : FnInfo) : List Written :=
+  let contract : List Written :=
+    match fi.decl.kids.find? (·.prod == "contract_block") with
+    | none => []
+    | some cb =>
+      match RelRead.contractBlock cb with
+      | none => [({ fn := fi, place := .requirement, pos := [], name := "block", stated := none } : Written)]
+      | some b =>
+        (b.requires.zipIdx.map fun (s, i) =>
+            ({ fn := fi, place := .requirement, pos := [], name := toString i,
+               stated := some (s.expand b.defines) } : Written)) ++
+          (b.ensures.zipIdx.map fun (e, i) =>
+            ({ fn := fi, place := .postcondition, pos := [], name := toString i,
+               stated := if e.route.isSome then none else some (e.body.expand b.defines) } : Written))
+  let depth := (fi.fn.body.map (·.tokens.length)).sum + 1
+  let body : List Written := (positionsIn depth fi.fn.body []).flatMap fun pos =>
+    match stmtAt fi.fn.body pos with
+    | some s0 =>
+      let s := s0.stmt
+      if s.prod == "loop_stmt" || s.prod == "for_stmt" then
+        (s.kids.filter (·.prod == "header_invariant")).zipIdx.map fun (h, i) =>
+          match RelRead.headerInvariant h with
+          | some hi =>
+            ({ fn := fi, place := .headerInvariant, pos, name := headerName hi, stated := some (headerStated hi) } : Written)
+          | none => ({ fn := fi, place := .headerInvariant, pos, name := toString i, stated := none } : Written)
+      else if s.prod == "invariant_stmt" then
+        match RelRead.localInvariant s with
+        | some li => [({ fn := fi, place := .localInvariant, pos, name := li.name, stated := some (.rel li.rel) } : Written)]
+        | none => [({ fn := fi, place := .localInvariant, pos, name := "?", stated := none } : Written)]
+      else []
+    | none => []
+  contract ++ body
+
+/-- What a written relation reads at its place: a requirement or a
+postcondition its function's parameters and results; a loop header
+invariant or an invariant statement the bindings live there, the
+parameters among them apart, a counted loop's binder as its own. A name is a
+parameter where no binding in scope declares it again. -/
+def Written.ctx (w : Written) : PlaceCtx fragmentSetting :=
+  match w.place with
+  | .requirement | .postcondition => { params := w.fn.params, results := w.fn.results }
+  | _ =>
+    let binders := scopeAt w.fn.fn w.pos
+    let isParam := fun (b : String × Whitefoot.Ty) =>
+      List.lookup b.1 binders == some b.1 && w.fn.fn.params.contains b.1
+    let scope := w.fn.scopeTys w.pos
+    let counted : Option (String × Whitefoot.Ty) :=
+      match stmtAt w.fn.fn.body w.pos with
+      | some s =>
+        if s.stmt.prod == "for_stmt" then ((bindsIn s 0).head?).map (·, Whitefoot.Ty.int .u64) else none
+      | none => none
+    { params := scope.filter isParam, live := scope.filter (!isParam ·), counted }
+
+/-- The type of a root a written relation may read, its bound variables
+apart. -/
+def Written.rootTy (w : Written) (x : String) : Option Whitefoot.Ty :=
+  let c := w.ctx
+  ((c.params ++ c.results ++ c.live ++ c.counted.toList).find? (·.1 == x)).map (·.2)
+
+/-- What a written relation states, with its measures read at its place. -/
+def Written.resolved (w : Written) : Option Stated :=
+  w.stated.map (Stated.measures fragmentSetting w.rootTy)
+
+/-- Whether a written relation is formed at its place [REL-5], and the
+failure if not. -/
+def Written.formation (w : Written) : Except String Unit :=
+  match w.resolved with
+  | none => .error "no relation of part L7 is read from it"
+  | some st =>
+    match statedFailure fragmentSetting w.ctx w.place st with
+    | none => .ok ()
+    | some e => .error s!"condition {e.condition}: {e.form}"
+
+end Fixture
