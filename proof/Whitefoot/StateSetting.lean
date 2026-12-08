@@ -48,6 +48,13 @@ def SStep.key : SStep → String
 /-- The text of a path. -/
 def SPath.key (p : SPath) : String := String.join (p.map SStep.key)
 
+/-- The values a path's subscripts read, in order. -/
+def SPath.subscripts (p : SPath) : List String :=
+  p.filterMap fun s =>
+    match s with
+    | .index i => some i
+    | _ => none
+
 /-- One path of a reference's symbolic value [REF-1]: under its condition, a
 root of the state, the version that root had where the reference was formed,
 whose content the path's steps select their parts in, and the path. -/
@@ -76,6 +83,7 @@ inductive SVal where
   /-- A reference's value: a finite set of paths, each with its condition
   [REF-1]. -/
   | ref (targets : List RefTarget)
+  deriving DecidableEq
 
 /-- What a write leaves at and below the place it writes [STATE-3]: a written
 value, read along the rest of each path; a value of its own, which a write of
@@ -85,6 +93,7 @@ inductive WriteKind where
   | value (v : String)
   | effect
   | consumed
+  deriving DecidableEq
 
 /-- A version: the content a root holds at a point [STATE-3]. -/
 inductive Ver where
@@ -107,6 +116,7 @@ inductive Ver where
   along each path at or below a place the body may write, and the entering
   version's read along every other path [STATE-5]. -/
   | header (entering : String) (writes : List SPath)
+  deriving DecidableEq
 
 /-- What chapter 11's state reads from other chapters beyond what the
 relation language reads. -/

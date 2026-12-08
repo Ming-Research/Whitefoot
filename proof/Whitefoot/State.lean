@@ -75,6 +75,7 @@ structure Fact where
 inductive NodeKind where
   | val (v : SVal)
   | ver (v : Ver)
+  deriving DecidableEq
 
 /-- A node of a state: a value or a version, by its name, with its type. -/
 structure SNode (σ : StateSetting) where
@@ -153,7 +154,44 @@ def termOf (st : State σ) (x : String) : Term :=
   | some ⟨_, .val (.lit (.int b s z)), _⟩ => .lit b s z
   | _ => .name (st.canon x)
 
+/-- Whether a name is a value of the state. -/
+def isVal (st : State σ) (x : String) : Bool :=
+  match st.node? x with
+  | some ⟨_, .val _, _⟩ => true
+  | _ => false
+
+/-- Whether a name is a version of the state. -/
+def isVer (st : State σ) (x : String) : Bool :=
+  match st.node? x with
+  | some ⟨_, .ver _, _⟩ => true
+  | _ => false
+
 end State
+
+/-- The names of the nodes a node's content is computed from: its operands,
+the version a read or a measure reads, each subscript of a path it walks, and
+the versions a version is made of. -/
+def SNode.reads {σ : StateSetting} (n : SNode σ) : List String :=
+  match n.kind with
+  | .val .own => []
+  | .val (.lit _) => []
+  | .val (.row _ args) => args
+  | .val (.read ver path) => ver :: path.subscripts
+  | .val (.measure x _) => [x]
+  | .val (.ref ts) => ts.flatMap fun t => t.ver :: t.path.subscripts
+  | .ver .base => []
+  | .ver (.value x) => [x]
+  | .ver (.write old place w) =>
+    old :: (place.subscripts ++
+      (match w with
+       | .value x => [x]
+       | _ => []))
+  | .ver (.cond _ chosen other) => [chosen, other]
+  | .ver (.joined _ ins) => ins
+  | .ver (.header entering _) => [entering]
+
+/-- The name of a parameter's root at entry, and of its version there. -/
+def entryVerName (x : String) : String := "entry " ++ x
 
 /-- A valuation of a state's symbolic values for one arrival: the content of
 each version with no cases, each value of its own (a header version's own
@@ -265,7 +303,8 @@ def overlay (σ : StateSetting) : Owned → Owned → σ.Ty → SPath → Owned
 /-- A node's content under a valuation, given the contents of the older
 nodes (`memo`) and the nodes' types. A value's content is its value: a value
 of its own the valuation's, a row's result its Result value at its operands,
-a read the part of its version's content its path selects, a measure the
+a read the part of its version's content its path selects, the content
+itself along no path, a reference included, a measure the
 measure's value, a reference the path of the target whose condition holds.
 A version's content is the content the root holds: a version with no cases
 the valuation's; a written version, by STATE-3's cases over where a path
@@ -291,12 +330,14 @@ def evalNode (σ : StateSetting) (v : SValuation) (memo : List (String × Option
   | .val (.lit w) => some (.owned w)
   | .val (.row r args) => ((args.mapM owned).bind (σ.apply r)).map Held.owned
   | .val (.read ver path) =>
-    match owned ver, tyOf ver with
-    | some w, some ty =>
-      match walkPath σ idx w ty path with
-      | some (p, _) => (w.at? p).map Held.owned
-      | none => none
-    | _, _ => none
+    if path.isEmpty then get ver
+    else
+      match owned ver, tyOf ver with
+      | some w, some ty =>
+        match walkPath σ idx w ty path with
+        | some (p, _) => (w.at? p).map Held.owned
+        | none => none
+      | _, _ => none
   | .val (.measure x m) =>
     match owned x, tyOf x with
     | some w, some ty => (σ.measure ty m w).map fun z => Held.owned (.int 64 false z)
@@ -380,13 +421,22 @@ def FactsHold (σ : StateSetting) (st : State σ) (v : SValuation) (entry now : 
 
 -- spec STATE-1 6b86ef172e8ca499
 /-- STATE-1's meaning of a state for a frame of chapter 10, under a
-valuation: the valuation chooses among each join's inputs, each root the
-frame names holds the content the state gives its root's version, and every
+valuation: the valuation chooses among each join's inputs; the frame binds
+no variable; its roots are the names the state reads, each a name whose
+root's version has a content, holding that content with the version's type,
+and every such name is one; the frame's store at the point holds each root's
+content at the root's place, and its store at the function's entry the
+content of the root's version at entry, where the state has one; and every
 fact whose condition holds is true. -/
 def ModelsUnder (σ : StateSetting) (st : State σ) (f : RelFrame σ.toRelSetting) (v : SValuation) : Prop :=
-  v.choosesIn st ∧
+  v.choosesIn st ∧ f.bound = [] ∧
   (∀ e ∈ f.roots, ∃ r ver, st.names.lookup e.name = some r ∧ st.roots.lookup r = some ver ∧
-      contentIn (evalAll σ v st) ver = some e.held) ∧
+      contentIn (evalAll σ v st) ver = some e.held ∧ st.tyOf ver = some e.ty) ∧
+  (∀ x r ver h, st.names.lookup x = some r → st.roots.lookup r = some ver →
+      contentIn (evalAll σ v st) ver = some h → ∃ e ∈ f.roots, e.name = x) ∧
+  (∀ r ∈ st.roots, ∀ p, v.place r.1 = some p →
+      f.now.get? p = contentIn (evalAll σ v st) r.2 ∧
+      (st.has (entryVerName r.1) = true → f.entry.get? p = contentIn (evalAll σ v st) (entryVerName r.1))) ∧
   FactsHold σ st v f.entry f.now f.history
 
 /-- A state describes a frame when some valuation makes it so: the frames
@@ -407,12 +457,16 @@ structure ArrivalAt (σ : StateSetting) where
 
 -- spec STATE-1 6b86ef172e8ca499
 /-- STATE-1 for one arrival, under a valuation consistent with it: the
-valuation's places and join choices are the arrival's, every root of the
-state holds in the arrival's store the content the state gives its
-version, and every fact whose condition holds is true. -/
+valuation's places and join choices are the arrival's; every root of the
+state holds in the arrival's store the content the state gives its version,
+which where it is an owned value is a value of the version's type, and held
+at the activation's entry the content of its version at entry, where the
+state has one; and every fact whose condition holds is true. -/
 def CoversUnder (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (v : SValuation) : Prop :=
   v.took = a.took ∧ v.place = a.place ∧ v.choosesIn st ∧
-  (∀ r ∈ st.roots, ∃ p, a.place r.1 = some p ∧ a.store.get? p = contentIn (evalAll σ v st) r.2) ∧
+  (∀ r ∈ st.roots, ∃ p, a.place r.1 = some p ∧ a.store.get? p = contentIn (evalAll σ v st) r.2 ∧
+      (∀ w ty, a.store.get? p = some (.owned w) → st.tyOf r.2 = some ty → σ.typed w ty = true) ∧
+      (st.has (entryVerName r.1) = true → a.entry.get? p = contentIn (evalAll σ v st) (entryVerName r.1))) ∧
   FactsHold σ st v a.entry a.store a.history
 
 /-- A state covers an arrival when some valuation consistent with it makes
@@ -444,8 +498,9 @@ structure CoverReport where
   problems : List String := []
 
 /-- Decide STATE-1 for an arrival under a valuation whose places and join
-choices are the arrival's: each root's content, each join's choice, and
-each fact whose condition holds, decided over its finite ranges. `kind`
+choices are the arrival's: each root's content, its type and its content at
+entry, each join's choice, and each fact whose condition holds, decided over
+its finite ranges. `kind`
 names the transfer that made each version, for the report. -/
 def checkCovers (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (v : SValuation)
     (kind : String → String) : CoverReport :=
@@ -460,8 +515,17 @@ def checkCovers (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (v : SVal
     let r := { r with contents := r.contents ++ [kind ver] }
     match a.place root with
     | some p =>
-      if sameHeld (a.store.get? p) (contentIn memo ver) then r
-      else { r with problems := r.problems ++ [s!"the root {root} does not hold the content of its version {ver}"] }
+      let r := if sameHeld (a.store.get? p) (contentIn memo ver) then r
+        else { r with problems := r.problems ++ [s!"the root {root} does not hold the content of its version {ver}"] }
+      let r := match a.store.get? p, st.tyOf ver with
+        | some (.owned w), some ty =>
+          if σ.typed w ty then r
+          else { r with problems := r.problems ++ [s!"the root {root} does not hold a value of its version's type"] }
+        | _, _ => r
+      if st.has (entryVerName root) && !sameHeld (a.entry.get? p) (contentIn memo (entryVerName root)) then
+        { r with problems := r.problems ++
+          [s!"the root {root} did not hold the content of its version at entry at the activation's entry"] }
+      else r
     | none => { r with problems := r.problems ++ [s!"the root {root} has no place"] }) r
   st.facts.foldl (fun r fact =>
     if v.holds fact.cond then

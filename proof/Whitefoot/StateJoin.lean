@@ -134,11 +134,31 @@ def valueOf (st : State σ) (ver : String) : Option String :=
       | .val (.read u []) => u == ver
       | _ => false).map (·.name)
 
-/-- The value a node names a measure of, where it is a measure. -/
-def measureOf? (st : State σ) (x m : String) : Option String :=
+/-- The measures a state names of reads of a version: each with the path it
+is read along, the empty one for the version's whole value. -/
+def measuresOfVer (st : State σ) (ver : String) : List (SPath × String) :=
+  st.nodes.filterMap fun n =>
+    match n.kind with
+    | .val (.measure y m) =>
+      if st.valueOf ver == some y then some ([], m)
+      else
+        match st.node? y with
+        | some ⟨_, .val (.read u p), _⟩ => if u == ver && !p.isEmpty then some (p, m) else none
+        | _ => none
+    | _ => none
+
+/-- The value a state names that is the measure `m` of the read of a version
+along a path, where it names one. -/
+def measureAt? (st : State σ) (ver : String) (p : SPath) (m : String) : Option String :=
   (st.nodes.find? fun n =>
     match n.kind with
-    | .val (.measure y m') => y == x && m' == m
+    | .val (.measure y m') =>
+      m' == m &&
+        if p.isEmpty then st.valueOf ver == some y
+        else
+          match st.node? y with
+          | some ⟨_, .val (.read u q), _⟩ => u == ver && q == p
+          | _ => false
     | _ => false).map (·.name)
 
 /-- The facts of a state with no condition, as relations. -/
@@ -159,9 +179,11 @@ end State
 /-- The state forms: each fact of the state at the fork that names `x0` of a
 bounded place with the coefficient 1 or -1, with the joined value `v` in
 place of `x0` for every bounded place; a fact that names `x0` of a bounded
-place with any other coefficient gives none, and a bound a join recorded
-that gives no state form later gives none. -/
-def stateForms (σ : StateSetting) (fork : State σ) (bs : List Bounded) : List Form :=
+place with any other coefficient gives none, a fact that names the value at
+the fork of a bounded place no joined value was made for (`barred`) gives
+none, and a bound a join recorded that gives no state form later gives
+none. -/
+def stateForms (σ : StateSetting) (fork : State σ) (bs : List Bounded) (barred : List String) : List Form :=
   fork.facts.flatMap fun f =>
     if !f.formsLater then []
     else
@@ -170,7 +192,8 @@ def stateForms (σ : StateSetting) (fork : State σ) (bs : List Bounded) : List 
         (r.asBounds σ.toRelSetting).filterMap fun l =>
           let named := bs.filterMap fun b => b.x0.map fun x => (x, b.v, l.coeffOf x)
           let hits := named.filter (·.2.2 != 0)
-          if hits.isEmpty || hits.any (fun (_, _, c) => c != 1 && c != -1) then none
+          if hits.isEmpty || hits.any (fun (_, _, c) => c != 1 && c != -1) ||
+              barred.any (fun x => l.coeffOf x != 0) then none
           else some { F := (Lin.rename (hits.map fun (x, v, _) => (x, Term.name v)) { l with k := 0 }),
                       state := true, const := -l.k }
       | _ => []
@@ -231,31 +254,25 @@ def armForms (σ : StateSetting) (fork : State σ) (inputs : List (Nat × State 
 -- spec STATE-4 8e264b76cc74ac63
 /-- The candidate forms, a form that is both a state form and a transition
 form being a state form, each once. -/
-def joinForms (σ : StateSetting) (fork : State σ) (inputs : List (Nat × State σ)) (bs : List Bounded) :
-    List Form :=
-  let states := stateForms σ fork bs
+def joinForms (σ : StateSetting) (fork : State σ) (inputs : List (Nat × State σ)) (bs : List Bounded)
+    (barred : List String) : List Form :=
+  let states := stateForms σ fork bs barred
   let others := (transitionForms σ fork inputs bs ++ intervalForms bs ++ armForms σ fork inputs).filter
     fun f => !states.any fun s => s.F.sameAtoms f.F
   (states ++ others).foldl (fun acc f => if acc.any (·.F.sameAtoms f.F) then acc else acc ++ [f]) []
 
 -- spec STATE-4 8e264b76cc74ac63
 /-- An input's supremum of a form: the least integer `c` for which the theory
-step finds `F >= c + 1` contradictory with the input's facts connected to
-`F`'s values, with the input's values in place of the joined values, with no
-case split and no definition of a joined value opened. The ranges of the
-values' types are among the facts [STATE-2]. -/
+step finds `F >= c + 1` contradictory with the input's facts with no
+condition connected to `F`'s values, with the input's values in place of the
+joined values, each as a fact reads it (`State.termOf`, a literal as its
+constant), with no case split and no definition of a joined value opened. A
+value's type range is among the input's facts where its path read the value
+[STATE-2]; a value only another input's path reads has none. -/
 def inputSup (σ : StateSetting) (st : State σ) (i : Nat) (bs : List Bounded) (F : Lin) : Option Int :=
-  let m := bs.filterMap fun b => (b.ends.lookup i).map fun e => (b.v, Term.name e)
+  let m := bs.filterMap fun b => (b.ends.lookup i).map fun e => (b.v, st.termOf e)
   let Fi := (Lin.rename m F).toTerm
-  let names := Fi.names
-  let ranges := names.flatMap fun x =>
-    match st.tyOf x with
-    | some ty => (typeFacts σ x ty).filterMap fun s =>
-        match s with
-        | .rel r => some r
-        | _ => none
-    | none => []
-  σ.theorySup (connected st.plainRels names ++ ranges) Fi
+  σ.theorySup (connected st.plainRels Fi.names) Fi
 
 -- spec STATE-4 1e8d68e3d0b01f5f
 -- spec STATE-4 8e264b76cc74ac63
@@ -267,8 +284,8 @@ candidate form whose every remaining input has a supremum, `F <= c` with
 constant of the fact it came from, and every bound of a transition, interval
 or arm form, gives no state form at a later join. -/
 def joinBounds (σ : StateSetting) (j : String) (fork : State σ) (inputs : List (Nat × State σ))
-    (bs : List Bounded) (st : State σ) : State σ :=
-  (joinForms σ fork inputs bs).zipIdx.foldl (fun st (f, n) =>
+    (bs : List Bounded) (barred : List String) (st : State σ) : State σ :=
+  (joinForms σ fork inputs bs barred).zipIdx.foldl (fun st (f, n) =>
     let sups := inputs.map fun (i, s) => inputSup σ s i bs f.F
     match sups.mapM id with
     | some (c :: cs) =>
@@ -290,9 +307,16 @@ version, whose read is the read of the version the input taken passes. A
 fact every remaining input holds stays as it is, and each other fact of a
 remaining input holds under that input's literal. The places the join
 bounds are each binding whose value is an integer or a truth value and
-whose remaining inputs pass different versions, and each measure an input
-reads of such a binding's value. A join splits no case, and its joined
-versions are opened only by the one derivation, which probes them. -/
+whose remaining inputs pass different versions, and each measure that some
+remaining input reads of the read of a joined root's version along a path,
+the whole value among them, whatever the root's type [STATE-4]. Where every
+remaining input reads the measure, the join makes its joined value, the
+measure of the read of the joined version along the path; where some does
+not, it makes none, since nothing gives that value a content at an arrival
+that took such an input, and a fact of the fork that names the measure's
+value there gives no state form, the rule recording no bound of that place.
+A join splits no case, and its joined versions are opened only by the one
+derivation, which probes them. -/
 def join (σ : StateSetting) (derives : State σ → Obligation → Bool) (j : String) (fork : State σ)
     (inputs : List (State σ)) : State σ :=
   let all := inputs.zipIdx.map fun (st, i) => (i, st)
@@ -325,39 +349,114 @@ def join (σ : StateSetting) (derives : State σ → Obligation → Bool) (j : S
         let vers := inputs.map fun s => (s.rootVer r).getD ver
         (st.addNode jv (.ver (.joined j vers)) ty).setRoot r jv
       | none => st) base
-    -- The places the join bounds, with their values.
-    let bounded := joined.foldl (fun (acc : State σ × List Bounded) (r, ver) =>
-      let (st, bs) := acc
+    -- The places the join bounds, with their values, and the values at the
+    -- fork of the measure places no joined value is made for.
+    let bounded := joined.foldl (fun (acc : State σ × List Bounded × List String) (r, ver) =>
+      let (st, bs, barred) := acc
       match st.tyOf ver with
       | some ty =>
-        if σ.isInteger ty || σ.sameTy ty σ.truth then
-          let vName := j ++ " " ++ r ++ " value"
-          let st := st.readInto vName r []
-          let v := st.canon vName
-          let x0 := (fork.rootVer r).bind fork.valueOf
-          let ends := remaining.filterMap fun (i, s) =>
-            ((s.rootVer r).bind s.valueOf).map fun e => (i, e)
-          let b : Bounded := { x0, v, ends }
-          let ms := (ends.flatMap fun (i, e) =>
-            match all.lookup i with
-            | some s => s.nodes.filterMap fun n =>
-                match n.kind with
-                | .val (.measure y m) => if y == e then some m else none
-                | _ => none
-            | none => []).eraseDups
-          let (st, mbs) := ms.foldl (fun (acc : State σ × List Bounded) m =>
-            let (st, mbs) := acc
-            let vm := v ++ "." ++ m
-            let st := st.measureRead vm v m
-            let x0m := x0.bind fun x => fork.measureOf? x m
-            let endsM := ends.filterMap fun (i, e) =>
-              (all.lookup i).bind fun s => (s.measureOf? e m).map fun y => (i, y)
-            (st, mbs ++ [{ x0 := x0m, v := st.canon vm, ends := endsM }])) (st, [])
-          (st, bs ++ b :: mbs)
-        else (st, bs)
-      | none => (st, bs)) (base, [])
-    let (st, bs) := bounded
-    if remaining.isEmpty then st else joinBounds σ j fork remaining bs st
+        -- The binding's own place.
+        let (st, bs) :=
+          if σ.isInteger ty || σ.sameTy ty σ.truth then
+            let vName := j ++ " " ++ r ++ " value"
+            let st := st.readInto vName r []
+            let x0 := (fork.rootVer r).bind fork.valueOf
+            let ends := remaining.filterMap fun (i, s) =>
+              ((s.rootVer r).bind s.valueOf).map fun e => (i, e)
+            (st, bs ++ [({ x0, v := st.canon vName, ends } : Bounded)])
+          else (st, bs)
+        -- Each measure some remaining input reads of a read of the root's version.
+        let ms := (remaining.flatMap fun (_, s) => ((s.rootVer r).map s.measuresOfVer).getD []).eraseDups
+        let atFork := fun (p : SPath) (m : String) => (fork.rootVer r).bind fun fv => fork.measureAt? fv p m
+        ms.foldl (fun (acc : State σ × List Bounded × List String) (p, m) =>
+          let (st, bs, barred) := acc
+          let endsM := remaining.filterMap fun (i, s) =>
+            ((s.rootVer r).bind fun e => s.measureAt? e p m).map fun y => (i, y)
+          if endsM.length == remaining.length then
+            let rName := j ++ " " ++ r ++ SPath.key p ++ " value"
+            let st := st.readInto rName r p
+            let vm := rName ++ "." ++ m
+            let st := st.measureRead vm rName m
+            (st, bs ++ [({ x0 := atFork p m, v := st.canon vm, ends := endsM } : Bounded)], barred)
+          else (st, bs, barred ++ (atFork p m).toList)) (st, bs, barred)
+      | none => (st, bs, barred)) (base, [], [])
+    let (st, bs, barred) := bounded
+    if remaining.isEmpty then st else joinBounds σ j fork remaining bs barred st
+
+/-- Whether two relations are written identically. -/
+def Rel.same : Rel → Rel → Bool
+  | .truth1 k a, .truth1 k' a' => k == k' && Rel.same a a'
+  | .truth2 k a b, .truth2 k' a' b' => k == k' && Rel.same a a' && Rel.same b b'
+  | .cmp op a b, .cmp op' a' b' => op == op' && a.beq a' && b.beq b'
+  | .defined q a b, .defined q' a' b' => q == q' && a.beq a' && b.beq b'
+  | .isV t n v, .isV t' n' v' => t.beq t' && n == n' && v == v'
+  | .unchanged t, .unchanged t' => t.beq t'
+  | .bare t, .bare t' => t.beq t'
+  | _, _ => false
+
+/-- Whether two lists are the same, element by element. -/
+def listSame {α : Type} (eq : α → α → Bool) : List α → List α → Bool
+  | [], [] => true
+  | a :: as, b :: bs => eq a b && listSame eq as bs
+  | _, _ => false
+
+/-- Whether two clauses are written identically. -/
+def Stated.same : Stated → Stated → Bool
+  | .rel r, .rel r' => r.same r'
+  | .range c, .range c' =>
+    c.name == c'.name &&
+      listSame (fun (b b' : Binder) => b.var == b'.var && b.lo.beq b'.lo && b.hi.beq b'.hi) c.binders c'.binders &&
+      listSame Rel.same c.guards c'.guards && listSame Rel.same c.concl c'.concl
+  | _, _ => false
+
+/-- Whether two facts are one. -/
+def Fact.same (f g : Fact) : Bool :=
+  f.id == g.id && f.cond == g.cond && f.stated.same g.stated && f.source == g.source && f.formsLater == g.formsLater
+
+/-- Whether two nodes are one: one name, one form and one type. -/
+def SNode.same {σ : StateSetting} (n m : SNode σ) : Bool :=
+  n.name == m.name && n.kind == m.kind && σ.sameTy n.ty m.ty
+
+namespace State
+
+variable {σ : StateSetting}
+
+/-- Whether a state names a join: in a join it records, in a condition of a
+join, a fact or a node, or as a joined version's join. -/
+def namesJoin (st : State σ) (j : String) : Bool :=
+  let inCond := fun (c : Cond) => c.any (·.join == j)
+  st.joins.any (fun e => e.2.1 == j || inCond e.1) || st.facts.any (fun f => inCond f.cond) ||
+    st.nodes.any fun n =>
+      match n.kind with
+      | .ver (.joined j' _) => j' == j
+      | .ver (.cond c _ _) => inCond c
+      | .val (.ref ts) => ts.any fun t => inCond t.cond
+      | _ => false
+
+end State
+
+-- spec STATE-4 442947b56ff186d9
+/-- Whether a join's inputs are formed for it: there is an input; each
+input's nodes end with the fork's; nodes, facts, joins and aliases of one
+name in two inputs are one; two inputs give a root they share versions of one
+type; no input names the join, in a join, a condition or a joined version;
+and no input has a node of a name the join gives what it makes, each of which
+begins with the join's name. The join of no inputs is the fork, while
+STATE-4's join is a point two or more edges reach; one input is enough for
+every statement of part L8. -/
+def joinFormed {σ : StateSetting} (j : String) (fork : State σ) (inputs : List (State σ)) : Bool :=
+  !inputs.isEmpty &&
+    inputs.all (fun s => listSame SNode.same (s.nodes.drop (s.nodes.length - fork.nodes.length)) fork.nodes) &&
+    inputs.all (fun s => inputs.all fun t =>
+      (s.nodes.take (s.nodes.length - fork.nodes.length)).all (fun n => (t.node? n.name).all (SNode.same n)) &&
+      s.facts.all (fun f => (t.facts.find? (·.id == f.id)).all (Fact.same f)) &&
+      s.joins.all (fun e => (t.joins.find? (·.2.1 == e.2.1)).all (· == e)) &&
+      s.aliases.all (fun p => (t.aliases.lookup p.1).all (· == p.2)) &&
+      s.roots.all (fun p => (t.rootVer p.1).all fun ver' =>
+        match s.tyOf p.2, t.tyOf ver' with
+        | some a, some b => σ.sameTy a b
+        | _, _ => false)) &&
+    inputs.all (fun s => !s.namesJoin j && s.nodes.all fun n => !n.name.startsWith (j ++ " "))
 
 /-- What a loop's header reads of a counted loop: the name its binder is read
 by and its root, the names of the binder's value at the header and of its
@@ -478,8 +577,37 @@ def header (σ : StateSetting) (derives : State σ → Obligation → Bool) (ent
   if h.batch.all (derives (baseBatchState entering h)) then
     let ss := h.invariants.map HeaderInvariant.stated
     let (st, m) := st.valuesFor (ss.flatMap Stated.names).eraseDups
-    ss.zipIdx.foldl (fun st (s, i) => st.addFact s!"{h.name} invariant {i}" [] (s.toValues m) .header) st
+    ss.zipIdx.foldl (fun st (s, i) => st.addRead s!"{h.name} invariant {i}" [] (s.toValues m) .header) st
   else st
+
+/-- Whether a loop's header is formed for the state on entering the loop and
+its next-header inputs: the roots it writes are roots of the entering state
+or its counted binder's, the roots it summarizes are roots of the entering
+state, each summary's targets read its roots, versions and values,
+and its counted binder's endpoints are names in scope there; the binder's
+value and version are new to it, and no node of it has a name the header
+gives what it makes, each of which begins with the header's name; each
+next-header input gives each root of the entering state a version of the
+type it has there; and the loop's invariants read, in each next-header
+input, the roots they read on entering the loop. -/
+def HeaderInfo.formedIn {σ : StateSetting} (h : HeaderInfo) (entering : State σ) (nexts : List (State σ)) :
+    Bool :=
+  let reads := ((h.invariants.flatMap fun i => i.stated.names).eraseDups).filter fun x =>
+    (h.counted.map (·.name != x)).getD true
+  h.writes.all (fun w => (entering.rootVer w.1).isSome || h.counted.any (·.root == w.1)) &&
+    h.summaries.all (fun (r, ts) => (entering.rootVer r).isSome && ts.all fun t =>
+      (entering.rootVer t.root).isSome && entering.isVer t.ver && t.path.subscripts.all entering.readsVal) &&
+    (match h.counted with
+     | some b =>
+       (entering.names.lookup b.lower).isSome && (entering.names.lookup b.upper).isSome &&
+         entering.fresh b.value && entering.fresh b.ver
+     | none => true) &&
+    entering.nodes.all (fun n => !n.name.startsWith (h.name ++ " ")) &&
+    nexts.all (fun s => entering.roots.all fun (r, ver) =>
+      match s.rootVer r, entering.tyOf ver with
+      | some ver', some ty => (s.tyOf ver').any (σ.sameTy ty)
+      | _, _ => false) &&
+    nexts.all (fun s => reads.all fun x => s.names.lookup x == entering.names.lookup x)
 
 -- spec STATE-5 3f713fde3b9ba3ad
 /-- The judgment of a loop's invariants, in its order: their names and

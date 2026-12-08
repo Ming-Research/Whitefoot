@@ -294,6 +294,20 @@ namespace State
 
 variable {σ : StateSetting}
 
+-- spec STATE-1 6b86ef172e8ca499
+/-- Whether each name a clause reads is a value of the state, or a named
+const that names no node: the names a fact may read, besides a range
+clause's own bound variables. -/
+def readsValues (st : State σ) (s : Stated) : Bool :=
+  s.names.all fun x => st.isVal x || ((σ.constant x).isSome && !st.has x)
+
+/-- The state with a clause over its values as a fact, where each name the
+clause reads is one a fact may read: a clause one of whose reads has no value
+in the state, such as the referent of a reference of several paths, adds no
+fact. -/
+def addRead (st : State σ) (id : String) (c : Cond) (s : Stated) (src : FactSource) : State σ :=
+  if st.readsValues s then st.addFact id c s src else st
+
 /-- A reference value's one path, where it has one. -/
 def singleTarget (st : State σ) (x : String) : Option RefTarget :=
   match st.targetsOf st.nodes.length x with
@@ -387,9 +401,6 @@ def knownPaths (σ : StateSetting) (sig : EntrySig σ) (x : String) : List SPath
     (sig.contract.requires ++ sig.contract.ensures.map (·.body)).flatMap fun s =>
       s.namedReads.filterMap (Term.pathBelow x)).eraseDups
 
-/-- The name of a parameter's root at entry, and of its version there. -/
-def entryVerName (x : String) : String := "entry " ++ x
-
 /-- The referent root of a reference parameter. -/
 def referentName (x : String) : String := x ++ "^"
 
@@ -424,7 +435,9 @@ def entryRoots (σ : StateSetting) (sig : EntrySig σ) : State σ :=
 each requirement of the function, then each type invariant its parameters
 carry, in the order REL-3's rows give, as facts over the parameters' values
 there. A parameter's type invariant reads the parameter, a reference
-parameter's the referent. -/
+parameter's the referent. A clause that reads what the state has no value
+of, such as the referent of a reference of several paths, adds no fact
+(`State.addRead`). -/
 def stateAtEntry (σ : StateSetting) (sig : EntrySig σ) : State σ :=
   let st := entryRoots σ sig
   let reqs := sig.contract.requires
@@ -436,11 +449,11 @@ def stateAtEntry (σ : StateSetting) (sig : EntrySig σ) : State σ :=
   let names := (reqs.flatMap Stated.names ++ invClauses.map (·.1)).eraseDups
   let (st, m) := st.valuesFor names
   let st := reqs.zipIdx.foldl (fun st (s, i) =>
-    st.addFact s!"entry requirement {i}" [] (s.toValues m) .entry) st
+    st.addRead s!"entry requirement {i}" [] (s.toValues m) .entry) st
   invClauses.zipIdx.foldl (fun st ((x, isRef, binder, s), i) =>
     let value := if isRef then m.deref x else m.name x
     match value with
-    | some v => st.addFact s!"entry invariant {i}" [] (s.toValues { name := fun y => if y == binder then some v else none }) .entry
+    | some v => st.addRead s!"entry invariant {i}" [] (s.toValues { name := fun y => if y == binder then some v else none }) .entry
     | none => st) st
 
 namespace State
@@ -467,7 +480,7 @@ def localInvariant (derives : State σ → Obligation → Bool) (st : State σ) 
   if (owedAtInvariant inv).all (derives st) then
     let s := Stated.rel inv.rel
     let (st, m) := st.valuesFor s.names
-    st.addFact site [] (s.toValues m) .invariant
+    st.addRead site [] (s.toValues m) .invariant
   else st
 
 end State
@@ -530,6 +543,113 @@ def perform (st : State σ) : Act σ → State σ
 /-- Steps' transfers, in order. -/
 def applyAll (st : State σ) (acts : List (Act σ)) : State σ :=
   acts.foldl State.perform st
+
+/-- Whether a name has a form the transfers give what they make by: a
+parameter's version at entry (`entryVerName`), a read `valuesFor` makes, a
+reference parameter's value at entry, a constant's one version, or a root
+or version of an exit's view. -/
+def madeByTransfer (x : String) : Bool :=
+  x.startsWith "entry " || x.startsWith "v " || x.startsWith "&" || x.startsWith "K " || x.startsWith "exit "
+
+/-- Whether a name is new to a state and of no form a transfer gives what it
+makes by. -/
+def fresh (st : State σ) (x : String) : Bool :=
+  !st.has x && !madeByTransfer x
+
+/-- Whether a name stands for a value of the state. -/
+def readsVal (st : State σ) (x : String) : Bool :=
+  st.isVal (st.canon x)
+
+/-- Whether a term an act carries reads only values of the state. -/
+def termReadsValues (st : State σ) (t : Term) : Bool :=
+  t.names.all st.isVal
+
+/-- Whether a write's value is a value of the state. -/
+def writeReads (st : State σ) : WriteKind → Bool
+  | .value x => st.readsVal x
+  | _ => true
+
+end State
+
+/-- Whether an act is formed in a state: each name it makes is new to the
+state and of no form a transfer gives what it makes by; each name it reads
+(an operand, a written value, a condition, a scrutinee, a reference, a
+subscript) stands for a value of the state, each root it reads or writes is
+a root of the state and each name in scope it reads is one; each term it
+carries (an arm's literal, a formation's extent) reads only values of the
+state; and a binding's root is no root of the state. No transfer checks the
+names it is given, so a step's state is only what its acts' formation
+makes it. -/
+def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
+  | .lit name _ _ => st.fresh name
+  | .read name root path => st.fresh name && (st.rootVer root).isSome && path.subscripts.all st.readsVal
+  | .row name _ args _ => st.fresh name && args.all st.readsVal
+  | .measure name x _ => st.fresh name && st.readsVal x
+  | .constant name _ => st.fresh name
+  | .own name _ => st.fresh name
+  | .form name root path _ extent =>
+    st.fresh name && (st.rootVer root).isSome && path.subscripts.all st.readsVal &&
+      (extent.map st.termReadsValues).getD true
+  | .payloadRef name s _ _ _ => st.fresh name && st.readsVal s
+  | .declare _ root v ver => st.fresh ver && (st.rootVer root).isNone && st.readsVal v
+  | .write root place w ver =>
+    st.fresh ver && (st.rootVer root).isSome && place.subscripts.all st.readsVal && st.writeReads w
+  | .through ref place w ver =>
+    st.readsVal ref && place.subscripts.all st.readsVal && st.writeReads w &&
+      (List.range (st.targetsOf st.nodes.length ref).length).all fun i =>
+        st.fresh (ver ++ "#" ++ toString i) && st.fresh (ver ++ "?" ++ toString i)
+  | .branch c _ _ => st.readsVal c
+  | .arm s arms _ _ =>
+    st.readsVal s && arms.all fun p =>
+      match p with
+      | .literal t => st.termReadsValues t
+      | _ => true
+  | .binder x upper _ _ => (st.names.lookup x).isSome && (st.names.lookup upper).isSome
+
+namespace State
+
+variable {σ : StateSetting}
+
+/-- Whether a list of acts is formed, each in the state the acts before it
+leave. -/
+def actsFormed (st : State σ) : List (Act σ) → Bool
+  | [] => true
+  | a :: as => a.formedIn st && (st.perform a).actsFormed as
+
+end State
+
+/-- Whether a list has no element twice. -/
+def noRepeat {α : Type} [BEq α] : List α → Bool
+  | [] => true
+  | x :: xs => !xs.contains x && noRepeat xs
+
+/-- Whether each node of a list reads only nodes after it, the older ones. -/
+def readsOlder {σ : StateSetting} : List (SNode σ) → Bool
+  | [] => true
+  | n :: older => n.reads.all (fun y => older.any (·.name == y)) && readsOlder older
+
+/-- Whether a node with a name of the form `valuesFor` gives a read is the
+read of a version along a path, named by them. -/
+def readNamed {σ : StateSetting} (n : SNode σ) : Bool :=
+  !n.name.startsWith "v " ||
+    match n.kind with
+    | .val (.read ver p) => n.name == "v " ++ ver ++ SPath.key p
+    | _ => false
+
+namespace State
+
+variable {σ : StateSetting}
+
+-- spec STATE-1 6b86ef172e8ca499
+/-- A state is well formed when its nodes' names are distinct, each node
+reads only older nodes, each fact reads only values of the state, named
+consts that name no node and its own bound variables, and a node whose name
+has the form `valuesFor` gives a read is that read. Every statement of part
+L8 over a state takes it. -/
+def WellFormed (st : State σ) : Bool :=
+  noRepeat (st.nodes.map (·.name)) && readsOlder st.nodes &&
+    st.facts.all (fun f => st.readsValues f.stated) &&
+    st.nodes.all readNamed
 
 end State
 

@@ -586,15 +586,6 @@ def buildFn (src : Source) (fis : List FnInfo) (fi : FnInfo) :
   let grouped := (arrives.map (·.1)).eraseDups.map fun key => (key, (arrives.filter (·.1 == key)).map (·.2))
   (entryPts ++ chainPts ++ headerPts ++ joined.map (·.1), headerParts.map (·.2.1), grouped)
 
-/-- The points a transfer computes a point's state from. -/
-def depsOf : SrcInto → List SPt
-  | .entry _ => []
-  | .step p _ => [p]
-  | .join _ f ins => f :: ins.map (·.1)
-  | .header e _ _ => [e]
-  | .continuation p _ _ _ => [p]
-  | .invariant p _ _ _ => [p]
-
 /-- The points in an order in which each follows the points its state is
 computed from. -/
 def topo (table : List (SPt × SrcInto)) : List SPt :=
@@ -602,7 +593,7 @@ def topo (table : List (SPt × SrcInto)) : List SPt :=
   let rec go : Nat → Std.HashMap SPt Unit → Array SPt → List (SPt × SrcInto) → Array SPt
     | 0, _, done, _ => done
     | n + 1, placed, done, rest =>
-      let (ready, wait) := rest.partition fun (_, i) => (depsOf i).all fun d => placed.contains d || !known.contains d
+      let (ready, wait) := rest.partition fun (_, i) => i.deps.all fun d => placed.contains d || !known.contains d
       if ready.isEmpty then done
       else go n (ready.foldl (fun m (q, _) => m.insert q ()) placed) (done ++ ready.toArray.map (·.1)) wait
   (go (table.length + 1) {} #[] table).toList
@@ -622,6 +613,29 @@ instance : SymCode SrcCode SPt sourceStateSetting where
 /-- Every point's state, by part L8's rules with the stand-in derivation. -/
 def srcStates (c : SrcCode) : Std.HashMap SPt SrcState :=
   (statesOf c srcDerives).foldl (fun m (q, st) => m.insert q st) {}
+
+/-- What fails of the premises `StepStaysCovered` takes of a symbolic code
+(`CodeFormed`) and of the states it computes, with the number of points
+decided: the order lists each point once, after the points its state is
+computed from, and every point whose state is computed from listed points
+(`SymCode.orderedOn` over the table's points); the transfer into each point
+is formed in the states before it (`Into.formedIn`: each act in the state
+the acts before it leave, each join's inputs, each header with its
+next-header inputs, each call); and each point's state is well formed. -/
+def premiseProblems (c : SrcCode) : List String × Nat :=
+  let states := srcStates c
+  let lookup : SPt → Option SrcState := fun q => states[q]?
+  let here := fun (q : SPt) => s!"{q.fn} at {q.pos}, phase {q.phase}"
+  let order := if SymCode.orderedOn c (c.table.map (·.1)) then [] else ["the symbolic code's order is not ordered"]
+  let each := c.order.flatMap fun q =>
+    let nexts := (SymCode.nextInputs c q).filterMap fun (p, acts) => (lookup p).map (·.applyAll acts)
+    let formed := if Into.formedIn lookup nexts (SymCode.into c q) then []
+      else [s!"{here q}: the transfer into it is not formed in the states before it"]
+    let wf := match lookup q with
+      | some st => if st.WellFormed then [] else [s!"{here q}: its state is not well formed"]
+      | none => []
+    formed ++ wf
+  (order ++ each, c.order.length)
 
 /-- The transfer that made a version, as the report names it: a function's
 entry, a binding's coming to exist, a write, a write through a reference, a

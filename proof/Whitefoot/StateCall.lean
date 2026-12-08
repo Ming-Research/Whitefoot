@@ -40,11 +40,13 @@ which part L4 judges. -/
 def callWrites (σ : StateSetting) (info : CallInfo σ) : List (String × SPath) :=
   (σ.rowWrites info.callee).filterMap fun (p, path) => (info.refs.lookup p).map fun r => (r, path)
 
-/-- A postcondition as a fact: an unrouted one as it is, and a routed one
-holding where the result holds its variant. -/
+/-- A postcondition as a fact: an unrouted one as it is, and a routed one as
+a clause guarded by the result's holding its variant, which holds where the
+result holds another variant, where its body's reads through the result's
+payload are not defined [REL-4]. -/
 def routedFact (result : String) : Stated × Option String → Stated
   | (s, none) => s
-  | (.rel r, some v) => .rel (.truth2 .bor (.isV (.name result) true v) r)
+  | (.rel r, some v) => .range { name := "", binders := [], guards := [.isV (.name result) false v], concl := [r] }
   | (.range c, some v) => .range { c with guards := .isV (.name result) false v :: c.guards }
 
 -- spec CALL-6 2ff3f8b53d2e4429
@@ -60,7 +62,7 @@ new version of each referent the call writes in place of a read at the exit
 [MSR-3], a routed postcondition holding where its result holds its variant,
 then each type invariant REL-3 gives as a postcondition. A referent of
 several paths is no one value, so a postcondition that reads it adds
-nothing. -/
+nothing (`State.addRead`). -/
 def callContinuation (σ : StateSetting) (st : State σ) (info : CallInfo σ) : State σ :=
   let before := st
   let st := (callWrites σ info).zipIdx.foldl (fun (st : State σ) ((r, path), i) =>
@@ -80,7 +82,7 @@ def callContinuation (σ : StateSetting) (st : State σ) (info : CallInfo σ) : 
   let m : ReadMap :=
     { name := fun y => names.lookup y, deref := fun y => ds.lookup y, entryDeref := fun y => es.lookup y }
   let st := info.contract.ensures.zipIdx.foldl (fun (st : State σ) (e, k) =>
-    st.addFact s!"{info.site} postcondition {k}" []
+    st.addRead s!"{info.site} postcondition {k}" []
       (routedFact info.result ((e.atResult info.contract.result).1.toValues m, (e.atResult info.contract.result).2)) .call) st
   let posts := (invariantPositions σ.toRelSetting info.ctx).filter (·.2.2 == .postcondition)
   posts.zipIdx.foldl (fun (st : State σ) ((x, c, _), k) =>
@@ -88,9 +90,18 @@ def callContinuation (σ : StateSetting) (st : State σ) (info : CallInfo σ) : 
     let value := if x == info.contract.result then some info.result else ds.lookup x
     match value with
     | some v =>
-      st.addFact s!"{info.site} invariant {k}" []
+      st.addRead s!"{info.site} invariant {k}" []
         (s.toValues { name := fun y => if y == binder then some v else none }) .call
     | none => st) st
+
+/-- Whether a call is formed in the state before it: each value and
+reference it passes stands for a value of the state, its result is new to
+the state, and no node of it has a name the continuation gives what it makes,
+each of which begins with the call's site. -/
+def CallInfo.formedIn {σ : StateSetting} (info : CallInfo σ) (st : State σ) : Bool :=
+  info.values.all (fun (_, x) => st.readsVal x) && info.refs.all (fun (_, r) => st.readsVal r) &&
+    st.fresh info.result && !info.result.startsWith (info.site ++ " ") &&
+    st.nodes.all fun n => !n.name.startsWith (info.site ++ " ")
 
 -- spec CALL-6 f88c91ea213986e4
 /-- The frame a callee's exit is read in from a call: each parameter passed
@@ -169,16 +180,16 @@ def State.onRoute {σ : StateSetting} (st : State σ) (r variant : String) (bind
 
 -- spec CALL-6 f88c91ea213986e4
 /-- An exit's state as its postconditions read it [REL-3], `r` naming the
-returned value: the result binder reads `r`, and each parameter the version
-its root had at the function's entry, a parameter's value there and a
-reference parameter's reference, through which a postcondition reads the
-referent at the exit or at entry, whatever the body later set the
-parameter's own root to. Its roots `exit x` are those of the frame a
-postcondition is read in, as `State.onRoute`'s are. -/
+returned value: the names it reads are the parameters and the result binder
+alone, REL-3's postcondition row; the result binder reads `r`, and each
+parameter the version its root had at the function's entry, a parameter's
+value there and a reference parameter's reference, through which a
+postcondition reads the referent at the exit or at entry, whatever the body
+later set the parameter's own root to. Its roots `exit x` are those of the
+frame a postcondition is read in, as `State.onRoute`'s are. -/
 def exitView {σ : StateSetting} (sig : EntrySig σ) (st : State σ) (r : String) : State σ :=
-  let st := sig.params.foldl (fun (st : State σ) (x, _, _) =>
-    let root := "exit " ++ x
-    { st.setRoot root (entryVerName x) with names := (x, root) :: st.names }) st
+  let st := sig.params.foldl (fun (st : State σ) (x, _, _) => st.setRoot ("exit " ++ x) (entryVerName x)) st
+  let st := { st with names := sig.params.map fun (x, _, _) => (x, "exit " ++ x) }
   st.declare sig.contract.result "exit result" r "exit result version"
 
 -- spec CALL-6 f88c91ea213986e4
@@ -212,7 +223,7 @@ def routeState (σ : StateSetting) (sig : EntrySig σ) (resultTy : σ.Ty) (route
     | some v => st.onRoute r v [] "route"
     | none => st
   posts.zipIdx.foldl (fun (st : State σ) (e, k) =>
-    st.addFact s!"postcondition {k}" [] ((e.atResult sig.contract.result).1.toValues m) .call) st
+    st.addRead s!"postcondition {k}" [] ((e.atResult sig.contract.result).1.toValues m) .call) st
 
 -- spec CALL-6 462ec65049a03fc7
 /-- The judgment of a contract at its function's declaration: a contract

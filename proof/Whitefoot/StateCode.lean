@@ -45,6 +45,15 @@ class SymCode (C : Type) (P : outParam Type) (σ : outParam StateSetting) where
   nextInputs : C → P → List (P × List (Act σ))
   formed : C → P → Option Failure
 
+/-- The points the state at a point is computed from. -/
+def Into.deps {σ : StateSetting} {P : Type} : Into σ P → List P
+  | .entry _ => []
+  | .step p _ => [p]
+  | .join _ f ins => f :: ins.map (·.1)
+  | .header e _ _ => [e]
+  | .continuation p _ _ _ => [p]
+  | .invariant p _ _ _ => [p]
+
 /-- The state at a point from the states before it. -/
 def transfer {P : Type} (σ : StateSetting) (derives : State σ → Obligation → Bool)
     (lookup : P → Option (State σ)) : Into σ P → Option (State σ)
@@ -96,11 +105,33 @@ def placeUnder (σ : StateSetting) (st : State σ) (v : SValuation) (root : Stri
   | _, _ => none
 
 /-- What a write leaves at its place under a valuation: the written value,
-any value for an effect write, or no value for a consumption. -/
-def WriteGives (memo : List (String × Option Held)) (h : Option Held) : WriteKind → Prop
-  | .value x => h = contentIn memo x
+the value the name stands for in the state, any value for an effect write,
+or no value for a consumption. -/
+def WriteGives {σ : StateSetting} (st : State σ) (memo : List (String × Option Held)) (h : Option Held) :
+    WriteKind → Prop
+  | .value x => h = contentIn memo (st.canon x)
   | .effect => True
   | .consumed => h = none
+
+/-- A place overlaps the place of no root of the state but `root` at an
+arrival: the ownership and effect rules keep the places of two roots apart
+(OWN-7, EFF-5, STATE-6's second sentence), which parts L4 and L6 give. -/
+def PlaceApart {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (root : String) (p : Place) : Prop :=
+  ∀ r ∈ st.roots, r.1 ≠ root → ∀ q, a.place r.1 = some q → q.overlaps p = false
+
+/-- A store holds, at the place of each root of a state, where it holds an
+owned value, a value of the type of the root's version: part L3's type
+safety, which a step that changes the store gives. -/
+def StoreTyped (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) : Prop :=
+  ∀ r ∈ st.roots, ∀ p w ty, a.place r.1 = some p → a.store.get? p = some (.owned w) → st.tyOf r.2 = some ty →
+    σ.typed w ty = true
+
+/-- Each node an act makes has a content under a valuation, which where it
+is an owned value is a value of the node's type. -/
+def NewNodesTaken (σ : StateSetting) (st : State σ) (v : SValuation) (act : Act σ) : Prop :=
+  ∀ n ∈ (st.perform act).nodes, st.has n.name = false →
+    (contentIn (evalAll σ v (st.perform act)) n.name).isSome = true ∧
+    ∀ w, contentIn (evalAll σ v (st.perform act)) n.name = some (.owned w) → σ.typed w n.ty = true
 
 /-- An arrival with nothing changed but the store. -/
 def ArrivalAt.sameBut {σ : StateSetting} (a a' : ArrivalAt σ) : Prop :=
@@ -109,24 +140,31 @@ def ArrivalAt.sameBut {σ : StateSetting} (a a' : ArrivalAt σ) : Prop :=
 /-- The concrete effect of one act on an arrival, under the valuation of the
 state before it: a write puts what it leaves at the place it names, or, for a
 write through a reference, at the place of the path whose condition holds; a
-binding's coming to exist puts its value at its root's new place; a branch
-edge is taken where the condition's value is that truth; a selection's arm
-where its facts hold, and a counted binder's edge likewise; every other act
-changes nothing, and each value it makes has a content, the step's row
-being defined there. -/
+binding's coming to exist puts its value at its root's new place; each
+place written overlaps the place of no other root, and the store left holds
+at each root a value of its version's type; a branch edge is taken where the
+condition, a value of the truth type, holds that truth; a selection's arm
+where its facts hold, and a counted binder's edge likewise; a constant's read
+where the store holds the constant at its root's place; every other act
+changes nothing; and each node an act makes has a content, a value of its
+type, the step's row being defined there. -/
 def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : ArrivalAt σ) : Act σ → Prop
-  | .write root place w _ =>
-    ∃ p h, placeUnder σ st v root place = some p ∧ WriteGives (evalAll σ v st) h w ∧
-      a.store.put p h = some a'.store ∧ a.sameBut a'
-  | .through ref place w _ =>
+  | .write root place w ver =>
+    ∃ p h, placeUnder σ st v root place = some p ∧ WriteGives st (evalAll σ v st) h w ∧
+      a.store.put p h = some a'.store ∧ a.sameBut a' ∧ PlaceApart st a root p ∧
+      StoreTyped σ (st.perform (.write root place w ver)) a'
+  | .through ref place w ver =>
     ∃ t p h, t ∈ st.targetsOf st.nodes.length ref ∧ v.holds t.cond = true ∧
-      placeUnder σ st v t.root (t.path ++ place) = some p ∧ WriteGives (evalAll σ v st) h w ∧
-      a.store.put p h = some a'.store ∧ a.sameBut a'
-  | .declare _ root x _ =>
+      placeUnder σ st v t.root (t.path ++ place) = some p ∧ WriteGives st (evalAll σ v st) h w ∧
+      a.store.put p h = some a'.store ∧ a.sameBut a' ∧ PlaceApart st a t.root p ∧
+      StoreTyped σ (st.perform (.through ref place w ver)) a'
+  | .declare y root x ver =>
     ∃ p, a'.place root = some p ∧ a.store.put p (contentIn (evalAll σ v st) (st.canon x)) = some a'.store ∧
-      a'.entry = a.entry ∧ a'.took = a.took ∧ ∀ r, r ≠ root → a'.place r = a.place r
+      a'.entry = a.entry ∧ a'.took = a.took ∧ (∀ r, r ≠ root → a'.place r = a.place r) ∧
+      PlaceApart st a root p ∧ StoreTyped σ (st.perform (.declare y root x ver)) a'
   | .branch c truth _ =>
-    contentIn (evalAll σ v st) (st.canon c) = some (.owned (Owned.bool truth)) ∧ a' = a
+    contentIn (evalAll σ v st) (st.canon c) = some (.owned (Owned.bool truth)) ∧
+      st.tyOf (st.canon c) = some σ.truth ∧ a' = a
   | .arm s arms k site =>
     a' = a ∧ ∀ fact ∈ (st.perform (.arm s arms k site)).facts, st.facts.all (·.id != fact.id) →
       Holds σ.toRelSetting (frameOf σ st (evalAll σ v st) a.entry a.store a.history) fact.stated
@@ -135,9 +173,11 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
       Holds σ.toRelSetting
         (frameOf σ (st.perform (.binder x upper inside site))
           (evalAll σ v (st.perform (.binder x upper inside site))) a.entry a.store a.history) fact.stated
-  | act =>
-    a' = a ∧ ∀ n ∈ (st.perform act).nodes, st.has n.name = false →
-      (contentIn (evalAll σ v (st.perform act)) n.name).isSome = true
+  | .constant name k =>
+    a' = a ∧ NewNodesTaken σ st v (.constant name k) ∧
+      ∃ p h, a.place (constRootName k) = some p ∧ a.store.get? p = some h ∧
+        ∀ ty z, σ.constant k = some (ty, some z) → ∃ b s, h = .owned (.int b s z)
+  | act => a' = a ∧ NewNodesTaken σ st v act
 
 /-- The concrete effect of a list of acts: each in turn, from the state the
 acts before it leave, under a valuation that covers the arrival before it. -/
@@ -156,26 +196,84 @@ def entryFrame (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ) : RelF
       | some p => (a.store.get? p).map fun h => { name := x, root := p.root, held := h, ty }
       | none => none }
 
+-- spec REL-3 35503342afb4244a
+/-- The type invariants REL-3 gives a function's entry as requirements hold
+there: each over its binder, which reads the parameter's value, or for a
+reference parameter its referent's. Part L7's `owedAtCall` owes the written
+requirements alone, so no part of the model owes these yet. -/
+def InvariantsAtEntry (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ) : Prop :=
+  ∀ x c, (x, c, PlaceKind.requirement) ∈ invariantPositions σ.toRelSetting sig.ctx →
+    ∀ ty isRef, (x, ty, isRef) ∈ sig.params →
+      ∀ p h bty, a.place (if isRef then referentName x else x) = some p → a.store.get? p = some h →
+        (if isRef then σ.referent ty else some ty) = some bty →
+        Holds σ.toRelSetting { entry := a.entry, now := a.store, history := a.history,
+          roots := [{ name := (σ.carriedClause c).1, root := p.root, held := h, ty := bty }] }
+          (σ.carriedClause c).2
+
 /-- An arrival at a function's entry: each parameter's place holds a value of
 its type, each reference parameter's referent root is placed where the
-reference's path names, and the requirements hold in the entry frame, as a
-caller whose call's obligations were derived gives them [REL-6]. -/
+reference's path names and holds a value of the referent type, the store
+holds each named const as the setting folds it, and the requirements hold in
+the entry frame, as a caller whose call's obligations were derived gives
+them [REL-6], and so do the type invariants REL-3 gives as requirements,
+apart from them (`InvariantsAtEntry`). -/
 def EntryArrival (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ) : Prop :=
   a.entry = a.store ∧
   (∀ x ty isRef, (x, ty, isRef) ∈ sig.params → ∃ p h, a.place x = some p ∧ a.store.get? p = some h ∧
     (isRef = false → ∃ w, h = .owned w ∧ σ.typed w ty = true) ∧
-    (isRef = true → ∃ q, h = .ref q ∧ a.place (referentName x) = some q)) ∧
-  ∀ s ∈ sig.contract.requires, Holds σ.toRelSetting (entryFrame σ sig a) s
+    (isRef = true → ∃ q, h = .ref q ∧ a.place (referentName x) = some q ∧
+      ∀ rty, σ.referent ty = some rty → ∃ w, a.store.get? q = some (.owned w) ∧ σ.typed w rty = true)) ∧
+  ConstantsInStore σ.toRelSetting (entryFrame σ sig a) ∧
+  (∀ s ∈ sig.contract.requires, Holds σ.toRelSetting (entryFrame σ sig a) s) ∧
+  InvariantsAtEntry σ sig a
 
 /-- What a call's return gives the caller's arrival: only the places the
-call's writes name under the valuation change, and the result is the value
-a valuation may give the call's result; the callee's postconditions hold in
-the frame of the return (`PostconditionsAtReturn`). -/
+call's writes name under the valuation change, each overlapping the place of
+no other root, and the store holds at each root a value of its version's
+type; the result is the value a valuation may give the call's result; the
+callee's postconditions hold in the frame of the return
+(`PostconditionsAtReturn`). -/
 def CallReturned (σ : StateSetting) (st : State σ) (info : CallInfo σ) (v : SValuation) (a a' : ArrivalAt σ) : Prop :=
   a.sameBut a' ∧
-  ∀ p, (∀ w ∈ callWrites σ info, ∀ t ∈ st.targetsOf st.nodes.length w.1, v.holds t.cond = true →
+  (∀ p, (∀ w ∈ callWrites σ info, ∀ t ∈ st.targetsOf st.nodes.length w.1, v.holds t.cond = true →
       ∀ q, placeUnder σ st v t.root (t.path ++ w.2) = some q → ¬ q.overlaps p) →
-    a'.store.get? p = a.store.get? p
+    a'.store.get? p = a.store.get? p) ∧
+  (∀ w ∈ callWrites σ info, ∀ t ∈ st.targetsOf st.nodes.length w.1, v.holds t.cond = true →
+      ∀ q, placeUnder σ st v t.root (t.path ++ w.2) = some q → PlaceApart st a t.root q) ∧
+  StoreTyped σ st a'
+
+/-- The roots of a callee's exit frame are the call's arguments: each
+parameter passed by value holds its argument's value before the call, and
+each reference parameter the caller's reference, each with its argument's
+type. -/
+def ReturnArgs (σ : StateSetting) (st : State σ) (info : CallInfo σ) (v : SValuation)
+    (params : List (RootEntry σ.toRelSetting)) : Prop :=
+  ∀ e ∈ params,
+    (∃ x, info.values.lookup e.name = some x ∧ contentIn (evalAll σ v st) (st.canon x) = some e.held ∧
+        st.tyOf (st.canon x) = some e.ty) ∨
+      ∃ r, info.refs.lookup e.name = some r ∧ contentIn (evalAll σ v st) (st.canon r) = some e.held ∧
+        st.tyOf (st.canon r) = some e.ty
+
+/-- The result's entry of a callee's exit frame: the contract's result
+binder, of the call's result type, holding a value of it. -/
+def ResultEntry (σ : StateSetting) (info : CallInfo σ) (result : RootEntry σ.toRelSetting) : Prop :=
+  result.name = info.contract.result ∧ result.ty = info.resultTy ∧
+    ∃ w, result.held = .owned w ∧ σ.typed w info.resultTy = true
+
+-- spec REL-3 35503342afb4244a
+/-- The type invariants REL-3 gives as postconditions hold in the frame of a
+call's return: each over its binder, which reads the result, or a written
+reference parameter's referent at the exit. Part L7's `owedAtExit` owes the
+written postconditions alone, so no part of the model owes these yet. -/
+def InvariantsAtReturn (σ : StateSetting) (info : CallInfo σ) (f : RelFrame σ.toRelSetting) : Prop :=
+  ∀ x c, (x, c, PlaceKind.postcondition) ∈ invariantPositions σ.toRelSetting info.ctx →
+    ∀ e ∈ f.roots, e.name = x → ∀ h bty,
+      (match e.held with
+       | .ref q => f.now.get? q
+       | h' => some h') = some h →
+      (if x == info.contract.result then some e.ty else σ.referent e.ty) = some bty →
+      Holds σ.toRelSetting { f with roots := [{ e with name := (σ.carriedClause c).1, held := h, ty := bty }] }
+        (σ.carriedClause c).2
 
 -- spec STATE-5 76fa11ce9f035fe6
 /-- An arrival at a loop's header in a later iteration agrees with an earlier
@@ -199,6 +297,32 @@ def BinderHolds (σ : StateSetting) (h : HeaderInfo) (entering : State σ) (a : 
     (if next then a.place b.next else (entering.names.lookup b.lower).bind a.place) = some q ∧
     a.store.get? p = a.store.get? q
 
+-- spec STATE-5 7249828fa74b2fcc
+/-- A counted loop's binder at a next-header arrival holds the previous
+header arrival's binder plus one, which was below the upper endpoint's
+value, evaluated once before the loop; neither endpoint's root is one the
+header lists as written. -/
+def NextBinder {σ : StateSetting} (entering : State σ) (h : HeaderInfo) (prev a : ArrivalAt σ) : Prop :=
+  ∀ b ∈ h.counted, ∃ p bits sg z, prev.place b.root = some p ∧
+    prev.store.get? p = some (.owned (.int bits sg z)) ∧ a.store.get? p = some (.owned (.int bits sg (z + 1))) ∧
+    (∃ ru q bu su zu, entering.names.lookup b.upper = some ru ∧ prev.place ru = some q ∧
+      prev.store.get? q = some (.owned (.int bu su zu)) ∧ z < zu) ∧
+    ∀ w ∈ h.writes, some w.1 ≠ entering.names.lookup b.lower ∧ some w.1 ≠ entering.names.lookup b.upper
+
+/-- An arrival keeps the input each join a state names took at an earlier
+arrival: a loop's later iteration does not change the edges taken before
+the loop. -/
+def TookKept {σ : StateSetting} (st : State σ) (prev a : ArrivalAt σ) : Prop :=
+  ∀ e ∈ st.joins, a.took e.2.1 = prev.took e.2.1
+
+/-- The summary of each reference root a loop's header summarizes names the
+path the root holds at an arrival, under a valuation: the reference value of
+the summary's targets, read in the state, is what the root's place holds
+(L4's `HeaderSummaryCovers`). -/
+def SummaryHolds (σ : StateSetting) (st : State σ) (h : HeaderInfo) (v : SValuation) (a : ArrivalAt σ) : Prop :=
+  ∀ r ts, (r, ts) ∈ h.summaries → ∀ p, a.place r = some p →
+    a.store.get? p = evalNode σ v (evalAll σ v st) st.tyOf { name := r, kind := .val (.ref ts), ty := σ.truth }
+
 /-- The arrivals of a symbolic code's points, as its edges and the acts on
 them carry an arrival from one point to the next: the entry of a function;
 a step's edge; a join's input `i`, which records that the join took it; the
@@ -218,20 +342,27 @@ inductive SymRun {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c : 
       SymRun σ c derives q { a' with took := fun x => if x == j then some i else a'.took x }
   | headerEnter (q p : P) (acts : List (Act σ)) (h : HeaderInfo) (st : State σ) (a a' : ArrivalAt σ) :
       SymCode.into c q = .header p acts h → stateAt c derives p = some st → SymRun σ c derives p a →
-      ActsTaken σ st acts a a' → BinderHolds σ h (st.applyAll acts) a' false → SymRun σ c derives q a'
+      ActsTaken σ st acts a a' → BinderHolds σ h (st.applyAll acts) a' false →
+      (∀ v, CoversUnder σ (st.applyAll acts) a' v → SummaryHolds σ (st.applyAll acts) h v a') →
+      SymRun σ c derives q a'
   | headerNext (q p e : P) (acts eacts : List (Act σ)) (h : HeaderInfo) (st est : State σ)
       (prev a a' : ArrivalAt σ) :
       SymCode.into c q = .header e eacts h → (p, acts) ∈ SymCode.nextInputs c q →
       stateAt c derives e = some est → stateAt c derives p = some st → SymRun σ c derives q prev →
       SymRun σ c derives p a → ActsTaken σ st acts a a' → UnwrittenKept σ (est.applyAll eacts) h prev a' →
-      BinderHolds σ h (est.applyAll eacts) a' true → SymRun σ c derives q a'
+      BinderHolds σ h (est.applyAll eacts) a' true → NextBinder (est.applyAll eacts) h prev a' →
+      TookKept (est.applyAll eacts) prev a' →
+      (∀ v, CoversUnder σ (st.applyAll acts) a' v → SummaryHolds σ (st.applyAll acts) h v a') →
+      SymRun σ c derives q a'
   | continuation (q p : P) (before after : List (Act σ)) (info : CallInfo σ) (st : State σ)
       (a a1 a2 a' : ArrivalAt σ) (v : SValuation) (params : List (RootEntry σ.toRelSetting))
       (result : RootEntry σ.toRelSetting) :
       SymCode.into c q = .continuation p before info after → stateAt c derives p = some st →
       SymRun σ c derives p a → ActsTaken σ st before a a1 →
       CoversUnder σ (st.applyAll before) a1 v → CallReturned σ (st.applyAll before) info v a1 a2 →
+      ReturnArgs σ (st.applyAll before) info v params → ResultEntry σ info result →
       PostconditionsAtReturn σ info (returnFrame σ params result a1.store a2.store a2.history) →
+      InvariantsAtReturn σ info (returnFrame σ params result a1.store a2.store a2.history) →
       ActsTaken σ (callContinuation σ (st.applyAll before) info) after a2 a' → SymRun σ c derives q a'
   | invariant (q p : P) (acts : List (Act σ)) (inv : LocalInvariant) (site : String) (st : State σ)
       (a a' : ArrivalAt σ) :
@@ -255,41 +386,127 @@ continuation its callee's postconditions, so this is SAFE-2's assembly's
 conclusion, by induction on the execution: the construct table's parts
 (L2, L5) prove that each machine row taken from an arrival is its symbolic
 step's acts, `StepStaysCovered` covers the earlier arrivals, part L7's
-`OwedInstancesHold` gives the requirements at each call, and
-`ExitDerivedGivesReturn` the postconditions at each return from a function
-whose body the program gives, from the callee's exit arrival that
+`OwedInstancesHold` gives the written requirements at each call, and
+`ExitDerivedGivesReturn` the written postconditions at each return from a
+function whose body the program gives, from the callee's exit arrival that
 `StepStaysCovered` covers, carried from the callee's entry and exit stores
-to the caller's. -/
+to the caller's. The type invariants REL-3 gives as requirements and as
+postconditions (`InvariantsAtEntry`, `InvariantsAtReturn`) have no provider
+yet: part L7's owed lists hold the written clauses alone. -/
 def Describes {C P C' P' : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] [Code C' P'] (sym : C)
     (code : C') (env : Env) (derives : State σ → Obligation → Bool)
     (arrivals : List (Machine P') → List (P × ArrivalAt σ)) : Prop :=
   ∀ ms, Execution code env ms → ∀ x ∈ arrivals ms, SymRun σ sym derives x.1 x.2
 
-/-- What part L8 takes from the parts that define its setting: the theory
-step is sound and `theorySup` its least bound (L9); a row's result facts
-hold of its Result value where its Domain admits the operands (L5); a value
-of a type lies in its range and holds one of its variants, and a measure's
-facts hold of the value it measures (L3); and a carried invariant holds of
-every value of its type (L11). -/
+/-- A truth row applied to truth values. -/
+def TruthRow.apply : TruthRow → List Bool → Option Bool
+  | .bnot, [a] => some (!a)
+  | .band, [a, b] => some (a && b)
+  | .bor, [a, b] => some (a || b)
+  | .bxor, [a, b] => some (a != b)
+  | _, _ => none
+
+/-- What part L8 takes from the parts that define its setting, each owed by
+the part named: the theory step is sound, `theorySup` its least bound, and a
+recorded supremum holds in every frame where the relations it was computed
+from hold (L9); a row's result facts hold of its Result value where its
+Domain admits the operands, a comparison, truth or query row's Result value
+is the truth of what it states, and its result facts, like a measure's, name
+only its operands and its result (L5, L3); the truth type's variants are
+`False` and `True`, numbered as the machine's truth values (L13); a value of
+a type lies in its range and holds one of its variants, a part of it is a
+value of the part's type, a measure's facts hold of the value it measures,
+and a named const's bounds hold its folded value (L3); and `sameTy` is
+equality (L3). -/
 structure StateLaws (σ : StateSetting) : Prop where
   theory_sound : ∀ (fs : List Rel) (f : RelFrame σ.toRelSetting),
     σ.theoryContra fs = true → ¬ ∀ r ∈ fs, evalRel σ.toRelSetting f r = some true
   theory_sup : TheorySup σ
+  sup_holds : ∀ (fs : List Rel) (F : Term) (c : Int) (f : RelFrame σ.toRelSetting),
+    σ.theorySup fs F = some c → (∀ r ∈ fs, evalRel σ.toRelSetting f r = some true) →
+    evalRel σ.toRelSetting f (.cmp .le F (.lit 128 true c)) = some true
   row_facts : ∀ (r : String) (args : List Term) (res : Term) (ws : List Owned) (z : Owned)
       (f : RelFrame σ.toRelSetting),
     σ.apply r ws = some z → args.mapM (fun t => evalVal σ.toRelSetting f t) = some (ws.map Val.ofOwned) →
     evalVal σ.toRelSetting f res = some (Val.ofOwned z) →
     ∀ rel ∈ σ.rowFacts r args res, evalRel σ.toRelSetting f rel = some true
+  row_cmp : ∀ (r : String) (op : Cmp) (x y z : Owned) (a b : Term) (f : RelFrame σ.toRelSetting),
+    σ.rowCmp r = some op → σ.apply r [x, y] = some z →
+    evalVal σ.toRelSetting f a = some (Val.ofOwned x) → evalVal σ.toRelSetting f b = some (Val.ofOwned y) →
+    ∃ t, evalRel σ.toRelSetting f (.cmp op a b) = some t ∧ z = Owned.bool t
+  row_truth : ∀ (r : String) (k : TruthRow) (ws : List Owned) (z : Owned),
+    σ.rowTruth r = some k → σ.apply r ws = some z →
+    ∃ bs t, ws = bs.map Owned.bool ∧ k.apply bs = some t ∧ z = Owned.bool t
+  row_query : ∀ (r : String) (ws : List Owned) (z : Owned) (args : Terms) (f : RelFrame σ.toRelSetting),
+    σ.rowQuery r = true → σ.apply r ws = some z → evalVals σ.toRelSetting f args = some (ws.map Val.ofOwned) →
+    ∃ t, evalRel σ.toRelSetting f (.bare (.row r [] args)) = some t ∧ z = Owned.bool t
+  truth_variants : σ.variants σ.truth = some ["False", "True"]
+  row_facts_names : ∀ (r : String) (args : List Term) (res : Term), ∀ rel ∈ σ.rowFacts r args res,
+    ∀ x ∈ rel.names, x ∈ args.flatMap Term.names ∨ x ∈ res.names
+  measure_facts_names : ∀ (ty : σ.Ty) (m : String) (x y : Term), ∀ rel ∈ σ.measureFacts ty m x y,
+    ∀ z ∈ rel.names, z ∈ x.names ∨ z ∈ y.names
   ranges : ∀ (w : Owned) (ty : σ.Ty) (lo hi : Int), σ.typed w ty = true → σ.range ty = some (lo, hi) →
     ∃ b s z, w = .int b s z ∧ lo ≤ z ∧ z ≤ hi
   variants : ∀ (w : Owned) (ty : σ.Ty) (vs : List String), σ.typed w ty = true → σ.variants ty = some vs →
     ∃ hp t ps, w = .agg hp t ps ∧ t < vs.length
+  parts : ∀ (idx : String → Option Int) (w : Owned) (ty : σ.Ty) (path : SPath) (q : Path) (ty' : σ.Ty)
+      (w' : Owned),
+    σ.typed w ty = true → walkPath σ idx w ty path = some (q, ty') → w.at? q = some w' → σ.typed w' ty' = true
   measures : ∀ (ty : σ.Ty) (m : String) (x y : Term) (f : RelFrame σ.toRelSetting) (w : Owned) (z : Int),
     evalVal σ.toRelSetting f x = some (Val.ofOwned w) → σ.measure ty m w = some z →
     evalVal σ.toRelSetting f y = some (.int z) →
     ∀ rel ∈ σ.measureFacts ty m x y, evalRel σ.toRelSetting f rel = some true
-  carried : ∀ (c : σ.Carried) (f : RelFrame σ.toRelSetting) (e : RootEntry σ.toRelSetting) (w : Owned),
-    (σ.carriedClause c).1 = e.name → e.held = .owned w → σ.typed w e.ty = true →
-    Holds σ.toRelSetting { f with roots := e :: f.roots } (σ.carriedClause c).2
+  const_bounds : ∀ (k : String) (lo hi : Int), σ.constBounds k = some (lo, hi) →
+    ∃ ty z, σ.constant k = some (ty, some z) ∧ lo ≤ z ∧ z ≤ hi
+  same_ty : ∀ a b : σ.Ty, σ.sameTy a b = true → a = b
+
+/-- A symbolic code's order lists no point twice, lists each point after the
+points its state is computed from, and lists every point whose state is
+computed from points it lists, a function's entry among them, so that every
+point a symbolic run reaches has a state. Over a code whose points are not a
+finite list, this is no decision; `SymCode.orderedOn` decides it over a list
+of points that holds every point of the code. -/
+def SymCode.Ordered {C P : Type} {σ : StateSetting} [BEq P] [SymCode C P σ] (c : C) : Prop :=
+  (SymCode.order c).Nodup ∧
+  (∀ pre p post, SymCode.order c = pre ++ p :: post → ∀ d ∈ (SymCode.into c p).deps, d ∈ pre) ∧
+  ∀ p, (∀ d ∈ (SymCode.into c p).deps, d ∈ SymCode.order c) → p ∈ SymCode.order c
+
+/-- `SymCode.Ordered` decided over a list of points that holds every point
+of the code. -/
+def SymCode.orderedOn {C P : Type} {σ : StateSetting} [BEq P] [SymCode C P σ] (c : C) (pts : List P) : Bool :=
+  let order := SymCode.order c
+  noRepeat order &&
+    (order.zipIdx.all fun (p, i) => (SymCode.into c p).deps.all fun d => (order.take i).contains d) &&
+    pts.all fun p => !((SymCode.into c p).deps.all order.contains) || order.contains p
+
+/-- Whether the transfer into a point is formed in the states it is computed
+from: each act in the state the acts before it leave, a join's inputs, a
+loop's header with its next-header inputs' states, and a call. -/
+def Into.formedIn {σ : StateSetting} {P : Type} (lookup : P → Option (State σ)) (nexts : List (State σ)) :
+    Into σ P → Bool
+  | .entry _ => true
+  | .step p acts => ((lookup p).map (·.actsFormed acts)).getD true
+  | .join j f ins =>
+    ins.all (fun (p, acts) => ((lookup p).map (·.actsFormed acts)).getD true) &&
+      match lookup f, ins.mapM (fun (p, acts) => (lookup p).map (·.applyAll acts)) with
+      | some fs, some sts => joinFormed j fs sts
+      | _, _ => true
+  | .header e acts h =>
+    ((lookup e).map fun st => st.actsFormed acts && h.formedIn (st.applyAll acts) nexts).getD true
+  | .continuation p before info after =>
+    ((lookup p).map fun st =>
+      st.actsFormed before && info.formedIn (st.applyAll before) &&
+        (callContinuation σ (st.applyAll before) info).actsFormed after).getD true
+  | .invariant p acts _ _ => ((lookup p).map (·.actsFormed acts)).getD true
+
+/-- A symbolic code is formed: its order is (`SymCode.Ordered`), and the
+transfer into each point it lists is formed in the states before it, a
+header's with its next-header inputs' states. -/
+def CodeFormed {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c : C)
+    (derives : State σ → Obligation → Bool) : Prop :=
+  SymCode.Ordered c ∧ ∀ p ∈ SymCode.order c,
+    Into.formedIn (stateAt c derives)
+      ((SymCode.nextInputs c p).filterMap fun (q, acts) => (stateAt c derives q).map (·.applyAll acts))
+      (SymCode.into c p) = true
 
 end Kernel

@@ -54,7 +54,17 @@ RangeDecided L7 proved rangeDecided
 FormalBindingRefines L7 proved formalBindingRefines
 OwedInstancesHold L7 open
 RoutedOwedOnlyOnVariant L7 proved routedOwedOnlyOnVariant
+
+# #510 StateProof/Basics.lean
 ContradictoryHasNoArrival L8 proved contradictoryHasNoArrival
+Call6RejectsContradictoryRoute L8 proved call6RejectsContradictoryRoute
+
+# #896 StateProof/Extend.lean
+TransfersExtend L8 open
+
+# #893 StateProof/Compose.lean: each statement the pieces #894, #895 and #897
+# to #904 prove under another piece's statement, proved once the
+# implications compose (research/investigations/spec-redesign/LEAN-L8.md)
 UninhabitedBodyDerivesAll L8 open
 WriteKeepsCovered L8 open
 EntryCovered L8 open
@@ -66,7 +76,11 @@ HeaderCoversEveryIteration L8 open
 CallContinuationCovered L8 open
 ExitDerivedGivesReturn L8 open
 StepStaysCovered L8 open
-Call6RejectsContradictoryRoute L8 open
+ReadMapMeans L8 open
+ValuesForCovered L8 open
+ValueActsCovered L8 open
+EdgeActsCovered L8 open
+
 StepRelHoldsWhereWritten L10 proved stepRelHoldsWhereWritten
 StepsHoldInEnteringState L10 proved stepsHoldInEnteringState
 FoldKeepsMeaning L10 proved foldKeepsMeaning

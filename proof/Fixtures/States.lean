@@ -128,20 +128,48 @@ def contentFails (st : St) (a : ArrivalAt stSetting) (v : SValuation) : Bool :=
 def factFails (st : St) (a : ArrivalAt stSetting) (v : SValuation) : Bool :=
   (problems st a v).any (·.startsWith "the fact")
 
-/-- What fails of STATE-1's meaning for a frame (`ModelsUnder`): a root of
-the frame whose name the state does not read, or whose version's content is
-not what the frame gives it, and a fact whose condition holds that is not
-true. The probes that use it have no joins, so no join choice can fail. -/
+/-- What fails of STATE-1's meaning for a frame (`ModelsUnder`): a join
+whose condition holds that took an input it left out; a variable the frame
+binds; a root of the frame whose name the state does not read, or whose
+version's content or type is not what the frame gives it; a name the state
+reads whose root's version has a content and that is no root of the frame;
+a root with a place where the frame's store does not hold its version's
+content, or its store at entry its version's content at entry; and a fact
+whose condition holds that is not true. -/
 def modelsProblems (st : St) (f : RelFrame stSetting.toRelSetting) (v : SValuation) : List String :=
   let memo := evalAll stSetting v st
+  let joins := st.joins.filterMap fun (c, j, ins) =>
+    if v.holds c && !(ins.any fun i => v.took j == some i) then some s!"the join {j}" else none
+  let bound := if f.bound.isEmpty then [] else ["the frame binds a variable"]
   let roots := f.roots.filterMap fun e =>
     match (st.names.lookup e.name).bind fun r => st.roots.lookup r with
-    | some ver => if sameHeld (some e.held) (contentIn memo ver) then none else some s!"the root {e.name}"
+    | some ver =>
+      if sameHeld (some e.held) (contentIn memo ver) && (st.tyOf ver).any (stSetting.sameTy e.ty) then none
+      else some s!"the root {e.name}"
     | none => some s!"the name {e.name}"
+  let names := (st.names.map (·.1)).eraseDups.filterMap fun x =>
+    match (st.names.lookup x).bind fun r => st.roots.lookup r with
+    | some ver =>
+      if (contentIn memo ver).isSome && !(f.roots.any (·.name == x)) then some s!"the name {x} is no root of the frame"
+      else none
+    | none => none
+  let stores := st.roots.filterMap fun (r, ver) =>
+    match v.place r with
+    | some p =>
+      if sameHeld (f.now.get? p) (contentIn memo ver) &&
+          (!st.has (entryVerName r) || sameHeld (f.entry.get? p) (contentIn memo (entryVerName r))) then none
+      else some s!"the store at the root {r}"
+    | none => none
   let fr := frameOf stSetting st memo f.entry f.now f.history
-  roots ++ st.facts.filterMap fun fact =>
+  joins ++ bound ++ roots ++ names ++ stores ++ st.facts.filterMap fun fact =>
     if v.holds fact.cond && !decideStated stSetting.toRelSetting fr fact.stated then some s!"the fact {fact.id}"
     else none
+
+/-- A valuation with no place for the roots an exit's view or a route gives
+what it reads by (`exit ...`): the frame of a return is read between the
+activation's stores, which hold no such root. -/
+def viewValuation (v : SValuation) : SValuation :=
+  { v with place := fun r => if r.startsWith "exit " then none else v.place r }
 
 /-- The integer a value holds under a valuation. -/
 def valueOf (st : St) (v : SValuation) (x : String) : Option Int := intIn (evalAll stSetting v st) (st.canon x)
@@ -167,9 +195,9 @@ def k (result site : String) : CallInfo stSetting :=
                   ensures := [{ route := none, body := .rel (.cmp .le (n "result") (lit 7)) }] },
     values := [], result, resultTy := u64, site }
 
-def st : St :=
-  let s1 := (callContinuation stSetting {} (k "c1" "call 1")).applyAll [.declare "x" "x" "c1" "x1"]
-  (callContinuation stSetting s1 (k "c2" "call 2")).applyAll [.declare "y" "y" "c2" "y1"]
+def s1 : St := (callContinuation stSetting {} (k "c1" "call 1")).applyAll [.declare "x" "x" "c1" "x1"]
+
+def st : St := (callContinuation stSetting s1 (k "c2" "call 2")).applyAll [.declare "y" "y" "c2" "y1"]
 
 def a : ArrivalAt stSetting := arrive [("x", o 7), ("y", o 7)]
 def v : SValuation := witness a [] [("c1", o 7), ("c2", o 7)]
@@ -181,6 +209,11 @@ def wrong : St := st.addFact "distinct" [] (.rel (.cmp .ne (n "c1") (n "c2"))) .
 #guard !st.oneValue 8 "c1" "c2"
 #guard st.facts.any fun f => f.source == .call
 #guard factFails wrong a v && !contentFails wrong a v
+-- The premises the statements take of the steps.
+#guard (k "c1" "call 1").formedIn {} && (k "c2" "call 2").formedIn s1
+#guard (callContinuation stSetting {} (k "c1" "call 1")).actsFormed [.declare "x" "x" "c1" "x1"]
+#guard (callContinuation stSetting s1 (k "c2" "call 2")).actsFormed [.declare "y" "y" "c2" "y1"]
+#guard s1.WellFormed && st.WellFormed
 
 end F2
 
@@ -195,9 +228,9 @@ header's values is not covered. -/
 
 namespace F3
 
-def entering : St :=
-  (stateAtEntry stSetting (sig [("i", u64, false)])).applyAll
-    [.lit "zero" (u 0) u64, .declare "prev" "prev" "zero" "prev0"]
+def enterActs : List (Act stSetting) := [.lit "zero" (u 0) u64, .declare "prev" "prev" "zero" "prev0"]
+
+def entering : St := (stateAtEntry stSetting (sig [("i", u64, false)])).applyAll enterActs
 
 def h : HeaderInfo := { name := "L", writes := [("prev", []), ("i", [])] }
 
@@ -210,14 +243,16 @@ def g : CallInfo stSetting :=
 def afterCall : St :=
   (callContinuation stSetting (hdr.applyAll [.read "vi" "i" []]) g).applyAll [.declare "v" "v" "gv" "v1"]
 
-/-- The state on the branch's true edge, from which the body sets `prev`. -/
-def taken : St :=
-  afterCall.applyAll [.read "vv" "v" [], .lit "ten" (u 10) u64, .row "lt" "<" ["vv", "ten"] T.bool,
+def bodyActs : List (Act stSetting) :=
+  [.read "vv" "v" [], .lit "ten" (u 10) u64, .row "lt" "<" ["vv", "ten"] T.bool,
     .branch "lt" true "taken", .write "prev" [] (.value "vv") "prev1"]
+
+/-- The state on the branch's true edge, from which the body sets `prev`. -/
+def taken : St := afterCall.applyAll bodyActs
 
 /-- The second iteration, just after `g` returned 15: `i` is 2 and `prev` the
 first iteration's 5. -/
-def a2 : ArrivalAt stSetting := arrive [("i", o 2), ("prev", o 5), ("v", o 15)]
+def a2 : ArrivalAt stSetting := { arrive [("i", o 2), ("prev", o 5), ("v", o 15)] with entry := storeOf [("i", o 1)] }
 def v2 : SValuation := witness a2 [("entry i", u 1)] [("L prev", o 5), ("L i", o 2), ("gv", o 15)]
 
 /-- The first iteration, on the true edge after `prev` was set to 5. -/
@@ -233,6 +268,14 @@ def wrong : St := afterCall.addFact "carried" [] (.rel (.cmp .lt (n "gv") (lit 1
 #guard hdr.facts.all (·.source != .branch)
 #guard taken.facts.any (·.source == .branch)
 #guard factFails wrong a2 v2
+-- The premises the statements take of the steps, the header with the
+-- body's end as its next-header input.
+#guard (stateAtEntry stSetting (sig [("i", u64, false)])).actsFormed enterActs
+#guard h.formedIn entering [taken]
+#guard hdr.actsFormed [.read "vi" "i" []] && g.formedIn (hdr.applyAll [.read "vi" "i" []])
+#guard (callContinuation stSetting (hdr.applyAll [.read "vi" "i" []]) g).actsFormed [.declare "v" "v" "gv" "v1"]
+#guard afterCall.actsFormed bodyActs
+#guard entering.WellFormed && hdr.WellFormed && afterCall.WellFormed && taken.WellFormed
 
 end F3
 
@@ -273,6 +316,10 @@ def wrong : St := afterF.addFact "callee's" [] (.rel (.cmp .eq (n "hx") (.sub (n
 #guard afterF.canon "vx" == "hx"
 #guard afterF.facts.any fun f => f.id == "call h postcondition 0"
 #guard factFails wrong a v
+#guard entry.actsFormed [.read "vn" "n" []] && hInfo.formedIn (entry.applyAll [.read "vn" "n" []])
+#guard (callContinuation stSetting (entry.applyAll [.read "vn" "n" []]) hInfo).actsFormed [.declare "x" "x" "hx" "x1"]
+#guard fInfo.formedIn afterH && (callContinuation stSetting afterH fInfo).actsFormed [.read "vx" "x" []]
+#guard entry.WellFormed && afterH.WellFormed && afterF.WellFormed
 
 end F4
 
@@ -289,12 +336,19 @@ def entry : St :=
   stateAtEntry stSetting (sig [("a", T.arr u64, false), ("s", T.arr u64, false)]
     [.rel (.cmp .ge (len (n "s")) (lit 3))])
 
-def swapped : St :=
-  entry.applyAll [.read "va" "a" [], .read "vs" "s" [], .write "a" [] (.value "vs") "a1",
-    .write "s" [] (.value "va") "s1"]
+def swapActs : List (Act stSetting) :=
+  [.read "va" "a" [], .read "vs" "s" [], .write "a" [] (.value "vs") "a1", .write "s" [] (.value "va") "s1"]
 
-def a : ArrivalAt stSetting := arrive [("a", .owned (arrV [1, 2, 3])), ("s", .owned (arrV [1, 2]))]
+def swapped : St := entry.applyAll swapActs
+
+/-- The activation's entry store. -/
+def atEntry : Store := storeOf [("a", .owned (arrV [1, 2])), ("s", .owned (arrV [1, 2, 3]))]
+
+def a : ArrivalAt stSetting := { arrive [("a", .owned (arrV [1, 2, 3])), ("s", .owned (arrV [1, 2]))] with entry := atEntry }
 def v : SValuation := witness a [("entry a", arrV [1, 2]), ("entry s", arrV [1, 2, 3])]
+
+/-- The arrival at the function's entry. -/
+def a0 : ArrivalAt stSetting := { a with store := atEntry }
 
 def wrong : St := swapped.setRoot "a" "entry a"
 
@@ -302,6 +356,7 @@ def wrong : St := swapped.setRoot "a" "entry a"
 #guard (swapped.valuesFor ["a"]).2.name "a" == some "v entry s"
 #guard swapped.facts.any fun f => f.id == "entry requirement 0" && f.stated.names == ["v entry s"]
 #guard contentFails wrong a v
+#guard entry.actsFormed swapActs && entry.WellFormed && swapped.WellFormed
 
 end Exchange
 
@@ -319,13 +374,17 @@ def entry : St :=
   stateAtEntry stSetting (sig [("rows", T.arr (T.arr u64), false), ("a", u64, false), ("b", u64, false),
     ("k", u64, false), ("l", u64, false)])
 
-def before : St :=
-  entry.applyAll [.read "va" "a" [], .read "vb" "b" [], .read "vk" "k" [], .read "vl" "l" [],
+def beforeActs : List (Act stSetting) :=
+  [.read "va" "a" [], .read "vb" "b" [], .read "vk" "k" [], .read "vl" "l" [],
     .read "old" "rows" [.index "vb", .index "vl"], .lit "five" (u 5) u64, .row "lt" "<" ["old", "five"] T.bool,
     .branch "lt" true "guard", .lit "zero" (u 0) u64]
 
-def after : St := before.applyAll [.write "rows" [.index "va", .index "vk"] (.value "zero") "rows1",
-  .read "new" "rows" [.index "vb", .index "vl"]]
+def before : St := entry.applyAll beforeActs
+
+def afterActs : List (Act stSetting) :=
+  [.write "rows" [.index "va", .index "vk"] (.value "zero") "rows1", .read "new" "rows" [.index "vb", .index "vl"]]
+
+def after : St := before.applyAll afterActs
 
 def rowsV (xs : List Int) : Owned := .agg false 0 (Parts.ofList [some (arrV xs)])
 
@@ -336,11 +395,11 @@ def store (rows : List Int) (k l : Int) : List (String × Held) :=
   [("rows", .owned (rowsV rows)), ("a", o 0), ("b", o 0), ("k", o k), ("l", o l)]
 
 /-- `k < l`: the row read at `[0][1]` keeps 4. -/
-def aApart : ArrivalAt stSetting := arrive (store [0, 4] 0 1)
+def aApart : ArrivalAt stSetting := { arrive (store [0, 4] 0 1) with entry := storeOf (store [3, 4] 0 1) }
 def vApart : SValuation := witness aApart (base [3, 4] 0 1)
 
 /-- `k == l`: the write reaches the read. -/
-def aSame : ArrivalAt stSetting := arrive (store [3, 0] 1 1)
+def aSame : ArrivalAt stSetting := { arrive (store [3, 0] 1 1) with entry := storeOf (store [3, 4] 1 1) }
 def vSame : SValuation := witness aSame (base [3, 4] 1 1)
 
 def wrong : St := before.applyAll [.write "rows" [.index "vb", .index "vl"] (.value "zero") "rows1",
@@ -352,6 +411,7 @@ def wrong : St := before.applyAll [.write "rows" [.index "vb", .index "vl"] (.va
 #guard valueOf after vSame "new" == some 0 && valueOf after vSame "old" == some 4
 #guard after.facts.any fun f => f.id == "guard"
 #guard contentFails wrong aApart vApart
+#guard entry.actsFormed beforeActs && before.actsFormed afterActs && before.WellFormed && after.WellFormed
 
 end Rows
 
@@ -380,6 +440,7 @@ def wrong : St := read.addFact "spread" [] (.rel (.cmp .le (.field (n "v entry p
 #guard valueOf read v "h" == some 9
 #guard read.facts.all fun f => !(f.stated.names.contains "h") || f.source == .type
 #guard factFails wrong a v
+#guard entry.actsFormed [.read "h" "p^" [.field "hi"]] && entry.WellFormed && read.WellFormed
 
 end Unnamed
 
@@ -395,22 +456,29 @@ not the other way round, and the state that skips the update and keeps
 
 namespace S2
 
-def built : St :=
-  (stateAtEntry stSetting (sig [("x", u64, false), ("y", u64, false)])).applyAll
-    [.lit "S" (pairV 1 0 0) T.pair, .declare "s" "s" "S" "s0", .lit "T" (pairV 1 0 0) T.pair,
+def buildActs : List (Act stSetting) :=
+  [.lit "S" (pairV 1 0 0) T.pair, .declare "s" "s" "S" "s0", .lit "T" (pairV 1 0 0) T.pair,
      .declare "t" "t" "T" "t0", .read "vx" "x" [], .lit "ten" (u 10) u64, .row "lt" "<" ["vx", "ten"] T.bool]
 
-def onE : St :=
-  built.applyAll [.branch "lt" true "e", .form "rs" "s" [] (T.ref T.pair) none, .declare "r" "r" "rs" "r1"]
+def built : St := (stateAtEntry stSetting (sig [("x", u64, false), ("y", u64, false)])).applyAll buildActs
 
-def offE : St :=
-  built.applyAll [.branch "lt" false "not e", .form "rt" "t" [] (T.ref T.pair) none, .declare "r" "r" "rt" "r2"]
+def onActs : List (Act stSetting) :=
+  [.branch "lt" true "e", .form "rs" "s" [] (T.ref T.pair) none, .declare "r" "r" "rs" "r1"]
+
+def offActs : List (Act stSetting) :=
+  [.branch "lt" false "not e", .form "rt" "t" [] (T.ref T.pair) none, .declare "r" "r" "rt" "r2"]
+
+def onE : St := built.applyAll onActs
+
+def offE : St := built.applyAll offActs
 
 def joined : St := join stSetting derives "J" built [onE, offE]
 
-def written : St :=
-  joined.applyAll [.read "vr" "r" [], .read "vy" "y" [], .through "vr" [.field "lo"] (.value "vy") "W",
+def writeActs : List (Act stSetting) :=
+  [.read "vr" "r" [], .read "vy" "y" [], .through "vr" [.field "lo"] (.value "vy") "W",
     .read "v" "s" [.field "lo"], .read "tc" "t" [.field "lo"]]
+
+def written : St := joined.applyAll writeActs
 
 def aE : ArrivalAt stSetting :=
   arrive [("x", o 5), ("y", o 9), ("s", .owned (pairV 9 0 0)), ("t", .owned (pairV 1 0 0)), ("r", .ref (pl "s"))]
@@ -431,6 +499,10 @@ def wrong : St := written.setRoot "s" "s0"
 #guard valueOf written vNotE "v" == some 1 && valueOf written vNotE "tc" == some 9
 #guard written.facts.any fun f => f.id == "e" && f.cond == [{ join := "J", input := 0 }]
 #guard contentFails wrong aE vE && !factFails wrong aE vE
+#guard (stateAtEntry stSetting (sig [("x", u64, false), ("y", u64, false)])).actsFormed buildActs
+#guard built.actsFormed onActs && built.actsFormed offActs && joinFormed "J" built [onE, offE]
+#guard joined.actsFormed writeActs
+#guard built.WellFormed && onE.WellFormed && offE.WellFormed && joined.WellFormed && written.WellFormed
 
 end S2
 
@@ -451,10 +523,11 @@ def bumpInfo : CallInfo stSetting :=
                   ensures := [{ route := none, body := .rel (.cmp .ge (.field (deref "p") "lo") (lit 5)) }] },
     values := [], refs := [("p", "rs")], result := "br", resultTy := u64, site := "call bump" }
 
-def before : St :=
-  (stateAtEntry stSetting (sig [])).applyAll
-    [.lit "S" (pairV 1 2 0) T.pair, .declare "s" "s" "S" "s0", .form "rs" "s" [] (T.ref T.pair) none,
+def beforeActs : List (Act stSetting) :=
+  [.lit "S" (pairV 1 2 0) T.pair, .declare "s" "s" "S" "s0", .form "rs" "s" [] (T.ref T.pair) none,
      .declare "r" "r" "rs" "r1"]
+
+def before : St := (stateAtEntry stSetting (sig [])).applyAll beforeActs
 
 def after : St := callContinuation stSetting before bumpInfo
 
@@ -470,6 +543,8 @@ def wrong : St := after.setRoot "s" "s0"
 #guard after.facts.any fun f => f.id == "call bump postcondition 0" && f.source == .call
 #guard contentFails after aHi vHi
 #guard contentFails wrong a v
+#guard (stateAtEntry stSetting (sig [])).actsFormed beforeActs && bumpInfo.formedIn before
+#guard before.WellFormed && after.WellFormed
 
 end Bump
 
@@ -495,8 +570,10 @@ def fSig : EntrySig stSetting :=
                   ensures := [{ route := none, body := post }] },
     ctx := {} }
 
-def atExit : St :=
-  (stateAtEntry stSetting fSig).applyAll [.lit "ten" (u 10) u64, .write "x" [] (.value "ten") "x1", .lit "ret" (u 5) u64]
+def exitActs : List (Act stSetting) :=
+  [.lit "ten" (u 10) u64, .write "x" [] (.value "ten") "x1", .lit "ret" (u 5) u64]
+
+def atExit : St := (stateAtEntry stSetting fSig).applyAll exitActs
 
 def a : ArrivalAt stSetting := { arrive [("x", o 10)] with entry := storeOf [("x", o 3)] }
 def v : SValuation := witness a [("entry x", u 3)] []
@@ -511,12 +588,14 @@ version. -/
 def current : St := atExit.declare "result" "exit result" "ret" "exit result version"
 
 #guard covered atExit a v
-#guard (modelsProblems (exitView fSig atExit "ret") retFrame v).isEmpty
+#guard (modelsProblems (exitView fSig atExit "ret") retFrame (viewValuation v)).isEmpty
 #guard decideStated stSetting.toRelSetting retFrame post
 #guard derives (exitState fSig atExit "ret" owed) owed
 #guard !derives atExit owed
 #guard (modelsProblems current retFrame v).any (·.startsWith "the root x")
 #guard !derives current owed
+#guard (stateAtEntry stSetting fSig).actsFormed exitActs && atExit.WellFormed
+#guard (exitView fSig atExit "ret").WellFormed
 
 end ExitView
 
@@ -555,8 +634,12 @@ def frame (ret : Owned) (t c : Int) : RelFrame stSetting.toRelSetting :=
   { entry := storeOf [], now := storeOf [], history := ([] : List Root),
     roots := [entryOf "result" T.insn (.owned ret), entryOf "bt" u64 (o t), entryOf "bc" u64 (o c)] }
 
-def v : SValuation := witness (arrive []) [] [("ret", .owned (branch 4 6))]
-def vJump : SValuation := witness (arrive []) [] [("ret", .owned (jump 4))]
+/-- The valuations: the returned value `ret` a `Branch` or a `Jump`, and no
+root placed, the frame's stores holding none of the view's roots. -/
+def v : SValuation :=
+  { base := fun _ => none, own := fun x => if x == "ret" then some (.owned (branch 4 6)) else none,
+    took := fun _ => none, place := fun _ => none }
+def vJump : SValuation := { v with own := fun x => if x == "ret" then some (.owned (jump 4)) else none }
 
 /-- The wrong state: each binder read from the other field. -/
 def wrong : St :=
@@ -571,7 +654,129 @@ def wrong : St :=
 #guard (modelsProblems wrong (frame (branch 4 6) 4 6) v).any (·.startsWith "the root")
 #guard !(exitState rSig atExit "ret" (.holds .postcondition 0 rBody none)).facts.any (·.id == "exit route 0")
 #guard (routeState stSetting (sig []) T.insn (some "Branch") []).facts.any fun f => f.id == "route"
+#guard atExit.WellFormed && onBranch.WellFormed
 
 end OnRoute
+
+/-! ## The statements the proof pieces take of one another
+
+Each statement of `StateStatements.lean` that one piece of part L8's proofs
+proves and others take as a premise, decided at one instance on the probes
+above where its hypotheses hold, and at one where a hypothesis is dropped
+and its conclusion fails. -/
+
+namespace Interfaces
+
+open StateProof (pointFrame)
+
+/-- `State.ExtendsWhere` decided for a join's input `i`, or for any
+transfer where `j` names no join: every node of the first state is one of
+the second, each fact is one of the second with the same condition or with
+the input's literal before it, and so is each join it records. -/
+def extendsB (st st' : St) (j : String := "") (i : Nat := 0) : Bool :=
+  let lit : Cond := [{ join := j, input := i }]
+  st.nodes.all (fun n => st'.nodes.any (SNode.same n)) &&
+    st.facts.all (fun f => st'.facts.any fun f' =>
+      f'.stated.same f.stated && (f'.cond == f.cond || f'.cond == lit ++ f.cond)) &&
+    st.joins.all (fun e => st'.joins.any fun e' => e'.2 == e.2 && (e'.1 == e.1 || e'.1 == lit ++ e.1))
+
+/-! ### `TransfersExtend` -/
+
+-- An act, `valuesFor`, a header, a call's continuation and a join's input
+-- each extend the state and keep it well formed.
+#guard extendsB Exchange.entry (Exchange.entry.perform (.read "va" "a" [])) &&
+  (Exchange.entry.perform (.read "va" "a" [])).WellFormed
+#guard extendsB Exchange.swapped (Exchange.swapped.valuesFor ["a", "s"]).1 &&
+  (Exchange.swapped.valuesFor ["a", "s"]).1.WellFormed
+#guard extendsB F3.entering F3.hdr && F3.hdr.WellFormed
+#guard extendsB F4.afterH (callContinuation stSetting F4.afterH F4.fInfo) &&
+  (callContinuation stSetting F4.afterH F4.fInfo).WellFormed
+#guard extendsB S2.onE S2.joined "J" 0 && extendsB S2.offE S2.joined "J" 1
+-- With `Act.formedIn` dropped, a branch on a name that is no value leaves a
+-- state that is not well formed.
+#guard !(Act.branch "k" true "s" : Act stSetting).formedIn ({} : St)
+#guard !(({} : St).perform (.branch "k" true "s")).WellFormed
+
+/-! ### `ReadMapMeans` -/
+
+def lenA : Stated := .rel (.cmp .ge (len (n "a")) (lit 3))
+
+/-- The read map of the exchange's names, the frame of the names it reads at
+its arrival, and the frame of its values. -/
+def swapMap (xs : List String) : St × ReadMap := Exchange.swapped.valuesFor xs
+def pointF : RelFrame stSetting.toRelSetting := pointFrame stSetting Exchange.swapped Exchange.v Exchange.a
+def valuesF (xs : List String) : RelFrame stSetting.toRelSetting :=
+  frameOf stSetting (swapMap xs).1 (evalAll stSetting Exchange.v (swapMap xs).1) Exchange.a.entry Exchange.a.store
+    Exchange.a.history
+
+#guard decideStated stSetting.toRelSetting pointF lenA
+#guard decideStated stSetting.toRelSetting (valuesF ["a", "s"]) (lenA.toValues (swapMap ["a", "s"]).2)
+-- With the premise that the map maps every name the clause reads dropped,
+-- `s` is read in the point frame and is no value of the other.
+def aBeyondS : Stated := .rel (.cmp .ge (len (n "a")) (len (n "s")))
+
+#guard ((swapMap ["a"]).2.name "s").isNone
+#guard decideStated stSetting.toRelSetting pointF aBeyondS
+#guard !decideStated stSetting.toRelSetting (valuesF ["a"]) (aBeyondS.toValues (swapMap ["a"]).2)
+
+/-! ### `ValuesForCovered` -/
+
+/-- Whether the reads `valuesFor` makes keep an arrival covered, and each
+name it maps reads the content its root's version has. -/
+def valuesForHolds (st : St) (xs : List String) (a : ArrivalAt stSetting) (v : SValuation) : Bool :=
+  let (st', m) := st.valuesFor xs
+  covered st' a v && xs.all fun x =>
+    match m.name x, (st.names.lookup x).bind st.rootVer with
+    | some y, some ver => sameHeld (contentIn (evalAll stSetting v st') y) (contentIn (evalAll stSetting v st) ver)
+    | _, _ => true
+
+#guard valuesForHolds Exchange.swapped ["a", "s"] Exchange.a Exchange.v
+-- With `State.WellFormed` dropped: a literal of the name `valuesFor` gives
+-- the read of `a`'s version is what the map maps `a` to.
+def readName : String := ((Exchange.entry.valuesFor ["a"]).2.name "a").getD ""
+def taken : St := Exchange.entry.applyAll [.lit readName (arrV [9]) (T.arr u64)]
+
+#guard readName != "" && !Exchange.entry.has readName
+#guard covered taken Exchange.a0 Exchange.v
+#guard !taken.WellFormed
+#guard !valuesForHolds taken ["a"] Exchange.a0 Exchange.v
+
+/-! ### `ValueActsCovered` -/
+
+#guard (Act.read "va" "a" [] : Act stSetting).formedIn Exchange.entry
+#guard covered Exchange.entry Exchange.a0 Exchange.v
+#guard covered (Exchange.entry.perform (.read "va" "a" [])) Exchange.a0 Exchange.v
+-- With `Act.formedIn` dropped, a row's result named by a literal of the
+-- state gives the row's result fact, `c == 1 + 2`, of that literal, 7.
+def lits : St := Exchange.entry.applyAll [.lit "one" (u 1) u64, .lit "two" (u 2) u64, .lit "c" (u 7) u64]
+
+#guard covered lits Exchange.a0 Exchange.v
+#guard !(Act.row "c" "+" ["one", "two"] u64 : Act stSetting).formedIn lits
+#guard factFails (lits.perform (.row "c" "+" ["one", "two"] u64)) Exchange.a0 Exchange.v
+
+/-! ### `EdgeActsCovered` -/
+
+def aB : ArrivalAt stSetting :=
+  arrive [("x", o 5), ("y", o 9), ("s", .owned (pairV 1 0 0)), ("t", .owned (pairV 1 0 0))]
+def vB : SValuation := witness aB [("entry x", u 5), ("entry y", u 9)]
+
+#guard covered S2.built aB vB
+#guard (Act.branch "lt" true "e" : Act stSetting).formedIn S2.built
+#guard covered (S2.built.perform (.branch "lt" true "e")) aB vB
+-- With `Act.formedIn` dropped, a binding that declares the root `a` anew
+-- places it where the activation's entry store holds nothing, while its
+-- version at entry has a content.
+def withVa : St := Exchange.entry.perform (.read "va" "a" [])
+def aMoved : ArrivalAt stSetting :=
+  { Exchange.a0 with store := (Exchange.a0.store.put (pl "a2") (some (.owned (arrV [1, 2])))).getD Exchange.a0.store,
+                     place := fun r => if r == "a" then some (pl "a2") else Exchange.a0.place r }
+def vMoved : SValuation := { Exchange.v with place := aMoved.place }
+
+#guard covered withVa Exchange.a0 Exchange.v
+#guard !(Act.declare "z" "a" "va" "z0" : Act stSetting).formedIn withVa
+#guard (problems (withVa.perform (.declare "z" "a" "va" "z0")) aMoved vMoved).any
+  (·.startsWith "the root a did not hold")
+
+end Interfaces
 
 end StateProbe

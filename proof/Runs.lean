@@ -430,6 +430,9 @@ structure Case where
   count : Nat
   targets : Std.HashMap Fixture.SPt StateTarget
   hops : Std.HashMap (SourcePt × SourcePt) Hop
+  /-- What fails of the premises `StepStaysCovered` takes of the symbolic
+  code and its states, and the number of points decided. -/
+  premises : Unit → List String × Nat
 
 /-- The values of its own a header an arrival passes gives, each with the
 root it is read from in the iteration the arrival begins. -/
@@ -453,7 +456,8 @@ def Case.of (tree : Tree) : Case :=
     count := owed.length,
     targets,
     hops := sym.arrivals.foldl (fun m ((s, d), xs) =>
-      m.insert (s, d) { cands := xs.map fun x => (x, ownsOf x), target := targets[Fixture.SPt.of d]? }) {} }
+      m.insert (s, d) { cands := xs.map fun x => (x, ownsOf x), target := targets[Fixture.SPt.of d]? }) {},
+    premises := fun _ => Fixture.premiseProblems sym }
 
 /-- A case's code as the monitor runs it: the construct table's rows, each
 point a row goes to carrying what the walk to it passed (`sourceRowWith`), so
@@ -921,6 +925,10 @@ def main : IO UInt32 := do
   let mut again := 0
   let mut contents : List (String × Nat) := []
   let mut facts : List (FactSource × Nat) := []
+  -- The points at which the premises of `StepStaysCovered` were decided,
+  -- and how long deciding them took.
+  let mut premisePoints := 0
+  let mut premiseMs := 0
   for line in manifest.splitOn "\n" do
     if line.toList.all Char.isWhitespace || line.startsWith "#" then continue
     let json ← match Lean.Json.parse line with
@@ -936,6 +944,12 @@ def main : IO UInt32 := do
     match judgeRecord .source bytes with
     | .derived tree _ =>
       let c := Case.of tree
+      let premisesStarted ← IO.monoMsNow
+      let (premiseFails, points) := c.premises ()
+      premisePoints := premisePoints + points
+      for f in premiseFails do
+        problems := problems.push s!"{id} ({kind}): a premise of StepStaysCovered does not hold: {f}"
+      premiseMs := premiseMs + ((← IO.monoMsNow) - premisesStarted)
       for (_, os) in c.rels do
         for o in os do
           written := written.push (id, o.written)
@@ -1035,6 +1049,9 @@ def main : IO UInt32 := do
     ", ".intercalate (Fixture.kinds.map fun k => s!"{k} {(contents.lookup k).getD 0}"))
   IO.println ("states: facts evaluated, by STATE-2's row: " ++
     ", ".intercalate (FactSource.all.map fun k => s!"{k.text} {(facts.lookup k).getD 0}"))
+  IO.println (s!"states: the premises of StepStaysCovered decided at {premisePoints} points of the " ++
+    s!"{runCases + acceptCases} cases' symbolic codes in {premiseMs} ms: each code's order, each point's " ++
+    "transfer formed in the states before it, and each point's state well formed")
   if monitored != runCases + acceptCases then
     problems := problems.push
       s!"the state monitor ran {monitored} cases, not the {runCases + acceptCases} run and accept cases run"

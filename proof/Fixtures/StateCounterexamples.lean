@@ -1,34 +1,36 @@
 import Fixtures.States
 
 /-!
-# Instances the statements of part L8 do not hold of as first written
+# Instances that show why part L8's statements read as they do
 
-Each section builds states and arrivals in which every hypothesis of one
-statement of `Whitefoot/StateStatements.lean`, as part L8 first wrote it,
-holds and its conclusion does not, or in which a hypothesis the statement
-takes cannot be met by what it is about. The `#guard`s check the decidable
-hypotheses and that the conclusion fails under the valuations an arrival
-leaves open; a comment gives each remaining hypothesis and why it holds, and
-why no other valuation makes the conclusion true.
-`research/investigations/spec-redesign/LEAN-L8.md`, "The statements as first
-written", names what each instance shows.
+Each section builds states and arrivals for one statement of
+`Whitefoot/StateStatements.lean` as part L8 first wrote it, in which every
+hypothesis held and the conclusion did not, or for a premise a correction
+adds (`research/investigations/spec-redesign/LEAN-L8.md`, "Corrections
+before the proofs"). A section about a corrected definition asserts what the
+corrected definition gives on its instance. A section about a premise the
+statement now takes pairs a `#guard` that the premise fails on its instance,
+where the conclusion does not hold, with a `#guard` that it holds on the
+nearest instance with the fault removed, where the conclusion does. A
+comment gives each hypothesis no guard decides and why it holds, and why no
+other valuation makes the conclusion true.
 
 The sections that need `StateLaws` use the setting `cx`, in which each law
-holds: its rows have no result fact and its measures none, its theory step
-finds nothing contradictory and gives no supremum, its one carried clause is
-`0 == 0`, and a value of an integer type lies in its range and a value of a
-type with variants holds one of them. `UntakenValue` and `UnreadForm` give
-that setting a theory step of their own, and say why the two theory laws
-hold of it.
+holds: its rows have no result fact and its measures none, its comparison
+row's value is the comparison it states, its theory step finds nothing
+contradictory and gives no supremum, and a value of an integer type lies in
+its range and a value of a type with variants holds one of them.
+`UntakenValue` and `UnreadForm` give that setting a theory step of their own.
 
 `LiteralBound`, `MeasurePlace` and `MeasureOfPart` are of another kind: each
-shows a bound that STATE-4 names and the model's join does not record, so the
-statements about the join's bounds would be proved of less than the rule
-states. `PartlyReadMeasure` shows the converse, a bound the model's join
-records and STATE-4 does not. `UnreadOperand` and `InvariantAtExit` show what
-two corrections must take into account: a step's transfer keeps what the
-step reads unchecked, and an exit owes nothing for an invariant
-postcondition.
+shows a bound that STATE-4 names and the model's join first did not record,
+and asserts that the corrected join records it. `PartlyReadMeasure` shows
+the converse, a bound the first join recorded and STATE-4 does not.
+`UnreadOperand` and `InvariantAtExit` show what two corrections take into
+account: a step's transfer keeps what the step reads unchecked, and an exit
+owes nothing for an invariant postcondition. The sections from `ParamType`
+on are the premises no first instance showed, each built before the premise
+was added.
 -/
 
 namespace StateCounter
@@ -108,7 +110,8 @@ def u8 : T := .int 8 false
 `statesOf` computes a state for the points `SymCode.order` lists. A code
 whose order leaves out its entry point has a symbolic run there, the entry
 of a function with no parameter and no requirement, and no state: the
-conclusion asks for one. -/
+conclusion asks for one. `StepStaysCovered` now takes `CodeFormed`, whose
+order lists every point. -/
 
 namespace Order
 
@@ -126,6 +129,22 @@ instance : SymCode Code Unit cx where
 -- store is its store: the signature has no parameter and no requirement.
 -- `HeadersAccepted` holds, the code having no header.
 #guard (stateAt Code.only never ()).isNone
+-- `CodeFormed` asks the order to list every point whose state is computed
+-- from points it lists, the entry among them.
+#guard !SymCode.orderedOn Code.only [()]
+
+/-- The same code, whose order lists its point. -/
+inductive Listed where
+  | only
+
+instance : SymCode Listed Unit cx where
+  into _ _ := .entry (sigOf [])
+  order _ := [()]
+  nextInputs _ _ := []
+  formed _ _ := none
+
+#guard SymCode.orderedOn Listed.only [()]
+#guard (stateAt Listed.only never ()).isSome
 
 end Order
 
@@ -151,10 +170,12 @@ end IllTypedRead
 
 /-! ## SourceFactsHold: a version's name that is taken
 
-`WriteKeepsCovered` takes that the version a write names is new;
-`SourceFactsHold` takes nothing of the names an act makes. A binding whose
+`WriteKeepsCovered` took that the version a write names is new;
+`SourceFactsHold` took nothing of the names an act makes. A binding whose
 version's name an older version has gets that older version, whose content
-is another value's. Both contents are literals, so no valuation helps. -/
+is another value's. Both contents are literals, so no valuation helps.
+`SourceFactsHold` now takes `Act.formedIn`, which asks the names an act
+makes to be new. -/
 
 namespace TakenVersion
 
@@ -172,16 +193,22 @@ def st' : Cx := st.perform (.declare "y" "y" "two" "V")
 #guard sameHeld (a'.store.get? (pl "y")) (some (o 2))
 #guard st.has "V"
 #guard contentBad st' a' v
+#guard !(Act.declare "y" "y" "two" "V" : Act cx).formedIn st
+-- With a version of a new name, the binding's root holds its value.
+#guard (Act.declare "y" "y" "two" "W" : Act cx).formedIn st
+#guard covers (st.perform (.declare "y" "y" "two" "W")) a' v
 
 end TakenVersion
 
 /-! ## WriteKeepsCovered: a written value named by a name that stands for another
 
 A transfer reads the written value's name through `State.canon`, and
-`ActTaken` reads it as written (`WriteGives`). `x`, the read of a root whose
-version holds the value `five`, is a name for `five` and no node, so
-`ActTaken` holds of the write of `x` where the place is left holding no
-value, while the state's new version holds 5. -/
+`ActTaken` first read it as written (`WriteGives`). `x`, the read of a root
+whose version holds the value `five`, is a name for `five` and no node, so
+`ActTaken` held of the write of `x` where the place is left holding no
+value, while the state's new version holds 5. `WriteGives` now reads the
+written value through `State.canon` too: the write leaves 5 at the place,
+and the state after it covers the arrival. -/
 
 namespace AliasWrite
 
@@ -189,18 +216,18 @@ def st : Cx := (stateAtEntry cx (sigOf [("r", u64, false)])).applyAll
   [.lit "five" (u 5) u64, .declare "s" "s" "five" "s0", .read "x" "s" []]
 def a : ArrivalAt cx := arriveCx [("r", o 0), ("s", o 5)]
 def v : SValuation := val a [("entry r", u 0)]
-def after : Store := (a.store.put (pl "r") none).getD a.store
+def after : Store := (a.store.put (pl "r") (contentIn (evalAll cx v st) (st.canon "x"))).getD a.store
 def a' : ArrivalAt cx := { a with store := after }
 def st' : Cx := st.perform (.write "r" [] (.value "x") "r1")
 
 #guard covers st a v
 #guard st.canon "x" == "five" && !st.has "x"
 #guard placeUnder cx st v "r" [] == some (pl "r")
--- `WriteGives`: what the write leaves is the content of `x`, which is none.
-#guard (contentIn (evalAll cx v st) "x").isNone
-#guard (a.store.put (pl "r") none).isSome
-#guard !st.has "r1"
-#guard contentBad st' a' v
+#guard (Act.write "r" [] (.value "x") "r1" : Act cx).formedIn st
+-- `WriteGives`: what the write leaves is the content of the value `x` stands for.
+#guard sameHeld (contentIn (evalAll cx v st) (st.canon "x")) (some (o 5))
+#guard sameHeld (a'.store.get? (pl "r")) (some (o 5))
+#guard covers st' a' v
 
 end AliasWrite
 
@@ -210,7 +237,14 @@ Nothing says that the places of two roots are apart. With `a` and `b` at one
 place, a write of `a` leaves `b`'s root at its old version. The requirement
 `b <= 3` is a fact of that version's value, so the valuation that keeps the
 version's content fails the root, and the one that gives it the place's new
-content fails the fact. -/
+content fails the fact. `WriteKeepsCovered` now takes, in `ActTaken`, that
+the place written overlaps the place of no other root (`PlaceApart`), which
+the ownership and effect rules give. -/
+
+/-- `PlaceApart`, decided: no root of the state but `root` is placed where
+it overlaps `p`. -/
+def apart (st : Cx) (a : ArrivalAt cx) (root : String) (p : Place) : Bool :=
+  st.roots.all fun r => r.1 == root || (a.place r.1).all fun q => !q.overlaps p
 
 namespace SharedPlace
 
@@ -228,7 +262,17 @@ def v9 : SValuation := val a' [("entry a", u 1), ("entry b", u 9)]
 #guard sameHeld (contentIn (evalAll cx v st) "nine") (some (o 9))
 #guard (a.store.put (pl "obj") (some (o 9))).isSome
 #guard contentBad st' a' v && !factBad st' a' v
-#guard factBad st' a' v9 && !contentBad st' a' v9
+#guard factBad st' a' v9
+#guard !apart st a "a" (pl "obj")
+
+/-- The arrival with `a` and `b` at places of their own. -/
+def aApart : ArrivalAt cx := arriveCx [("a", o 1), ("b", o 1)]
+def vApart : SValuation := val aApart [("entry a", u 1), ("entry b", u 1)]
+def aApart' : ArrivalAt cx := { aApart with store := (aApart.store.put (pl "a") (some (o 9))).getD aApart.store }
+
+#guard covers st aApart vApart
+#guard apart st aApart "a" (pl "a")
+#guard covers st' aApart' vApart
 
 end SharedPlace
 
@@ -237,7 +281,9 @@ end SharedPlace
 A fact over a name the state has no value of has no truth value in any
 frame, so the state is contradictory by `Contradictory`. A step that makes a
 value of that name gives the fact one: the state after it has a valuation
-that makes every fact true. -/
+that makes every fact true. `UninhabitedBodyDerivesAll` now takes that the
+state is well formed (`State.WellFormed`): each fact reads values of the
+state. -/
 
 namespace DanglingName
 
@@ -255,6 +301,12 @@ def holdsAll (s : Cx) : Bool :=
 #guard !st.has "k" && (cx.constant "k").isNone
 #guard !holdsAll st
 #guard holdsAll st'
+#guard !st.WellFormed
+
+/-- The state with the value made before the fact over it. -/
+def good : Cx := (({} : Cx).applyAll [.lit "k" (u 5) u64]).addFact "claim" [] (.rel (.cmp .eq (n "k") (lit 5))) .entry
+
+#guard good.WellFormed && holdsAll good
 
 end DanglingName
 
@@ -263,7 +315,9 @@ end DanglingName
 The statement takes nothing of how the inputs relate. Two inputs that each
 make a literal named `t`, 1 in one and 2 in the other, are joined with the
 first input's `t`, so the arrival that took the second input, which its
-state covers, finds its root holding 2 where the joined version gives 1. -/
+state covers, finds its root holding 2 where the joined version gives 1.
+`JoinKeepsCovered` now takes `joinFormed`: the inputs give one name one
+node. -/
 
 namespace MixedJoin
 
@@ -276,6 +330,14 @@ def v : SValuation := val a []
 
 #guard covers st1 a v
 #guard contentBad joined a v
+#guard !joinFormed "J" fork [st0, st1]
+
+/-- The second input with its literal under a name of its own. -/
+def st1' : Cx := fork.applyAll [.lit "t1" (u 2) u64, .declare "x" "x" "t1" "x1"]
+
+#guard covers st1' a v
+#guard joinFormed "J" fork [st0, st1']
+#guard covers (join cx never "J" fork [st0, st1']) a v
 
 end MixedJoin
 
@@ -285,7 +347,8 @@ The conclusion asks that every fact of the join whose source is a join
 holds, whatever its condition. A bound that a join inside the second input
 recorded is a fact of the join under that input's literal, and need not
 hold at an arrival that took the first input; the join's state covers that
-arrival. -/
+arrival. `JoinBoundsHold` now concludes of the bounds this join records,
+its facts of the join's source that no input holds. -/
 
 namespace ForeignBound
 
@@ -300,6 +363,11 @@ def v : SValuation := val a [("entry x", u 10)]
   f.source == .join && f.cond == [{ join := "J", input := 1 }] &&
     !decideStated cx.toRelSetting (frameOf cx joined (evalAll cx v joined) a.entry a.store a.history) f.stated
 #guard covers joined a v
+#guard joinFormed "J" fork [fork, st1]
+-- Each bound the join records itself holds at the arrival.
+#guard joined.facts.all fun f =>
+  f.source != .join || [fork, st1].any (fun s => s.facts.any (·.id == f.id)) ||
+    decideStated cx.toRelSetting (frameOf cx joined (evalAll cx v joined) a.entry a.store a.history) f.stated
 
 end ForeignBound
 
@@ -309,7 +377,8 @@ end ForeignBound
 that its referent's root is placed where the reference names, not that the
 place holds a value. Where it holds none, the referent's version has no
 content, so the reference's value has none, or it has one and the
-referent's root does not hold it. -/
+referent's root does not hold it. `EntryArrival` now asks that the
+referent's place holds a value of the referent type. -/
 
 namespace Referent
 
@@ -320,6 +389,14 @@ def a : ArrivalAt cx := arriveCx [("p", .ref (pl "obj"))] [] [("p^", "obj")]
 #guard contentBad st a (val a [])
 #guard contentBad st a (val a [("entry p^", pairV 1 2 0)])
 
+/-- The arrival whose referent's place holds a `Pair`. -/
+def aHeld : ArrivalAt cx := arriveCx [("p", .ref (pl "obj")), ("obj", .owned (pairV 1 2 0))] [] [("p^", "obj")]
+
+#guard (aHeld.store.get? (pl "obj")).any fun h => match h with
+  | .owned w => cxTyped w T.pair
+  | _ => false
+#guard covers st aHeld (val aHeld [("entry p^", pairV 1 2 0)])
+
 end Referent
 
 /-! ## CallContinuationCovered: a result outside its type's range
@@ -328,7 +405,9 @@ The statement takes the result's entry of the frame of the return with any
 type and any value. The call's result enters the state with its type's
 facts, so a result of 300 where the call's result type is `u8`, with the
 postcondition `result == 300`, has no valuation: the postcondition fixes the
-result's content and the type's range refuses it. -/
+result's content and the type's range refuses it. The statement now takes
+that the result's entry has the call's result type and holds a value of it
+(`ResultEntry`). -/
 
 namespace ResultRange
 
@@ -347,6 +426,18 @@ def after : Cx := callContinuation cx st info
   (returnFrame cx [] (entryOf "result" u64 (o 300)) a.store a.store a.history) post
 #guard factBad after a (val a [] [("c", o 300)])
 #guard factBad after a (val a [] [("c", o 0)])
+-- `ResultEntry`: the entry above has the type `u64`, and 300 is no `u8`.
+#guard !cxTyped (u 300) u8
+
+/-- The same call returning 200, a `u8`, with the postcondition `result == 200`. -/
+def post200 : Stated := .rel (.cmp .eq (n "result") (lit 200))
+def info200 : CallInfo cx :=
+  { info with contract := { info.contract with ensures := [{ route := none, body := post200 }] } }
+
+#guard cxTyped (.int 8 false 200) u8
+#guard decideStated cx.toRelSetting
+  (returnFrame cx [] (entryOf "result" u8 (.owned (.int 8 false 200))) a.store a.store a.history) post200
+#guard covers (callContinuation cx st info200) a (val a [] [("c", .owned (.int 8 false 200))])
 
 end ResultRange
 
@@ -356,7 +447,8 @@ STATE-2's branch row takes the relation a row's result states from
 `rowCmp`, and `ActTaken` takes the edge from the result's value, which
 `apply` gives. `StateLaws` has no law that the two agree. In the setting
 where `<`'s row states `>=`, the edge that `1 < 2` takes as true adds
-`1 >= 2`. -/
+`1 >= 2`. `StateLaws.row_cmp` now asks that a comparison row's value is the
+truth of the comparison it states. -/
 
 namespace BranchRow
 
@@ -379,6 +471,28 @@ def holdsAll (s : State cx2) : Bool :=
   | _ => false
 #guard !holdsAll st'
 
+/-- Whether `<`'s value at 1 and 2 is the truth of the comparison its row
+states, in a frame of the state's values: `StateLaws.row_cmp` at one
+instance. -/
+def rowAgrees {s : StateSetting} (st : State s) : Bool :=
+  match s.rowCmp "<", s.apply "<" [u 1, u 2] with
+  | some op, some z =>
+    match evalRel s.toRelSetting (frameOf s st (evalAll s v st) {} {} ([] : List Root)) (.cmp op (n "a") (n "b")) with
+    | some t => decide (z = Owned.bool t)
+    | none => false
+  | _, _ => false
+
+#guard !rowAgrees st
+
+/-- The same steps in `cx`, where `<`'s row states `<`. -/
+def stCx : Cx := ({} : Cx).applyAll [.lit "a" (u 1) u64, .lit "b" (u 2) u64, .row "lt" "<" ["a", "b"] T.bool]
+
+#guard rowAgrees stCx
+#guard (stCx.perform (.branch "lt" true "edge")).facts.all fun f =>
+  decideStated cx.toRelSetting
+    (frameOf cx (stCx.perform (.branch "lt" true "edge")) (evalAll cx v (stCx.perform (.branch "lt" true "edge")))
+      {} {} ([] : List Root)) f.stated
+
 end BranchRow
 
 /-! ## HeaderCoversEveryIteration: a summary of two paths
@@ -386,7 +500,14 @@ end BranchRow
 The statement takes a header's summaries as given. A reference value takes
 the first of its paths whose condition holds, so a summary of two paths
 with no condition gives the root the first path's reference, where the root
-holds the second's on entering the loop. -/
+holds the second's on entering the loop. A header arrival now asks that each
+summary names the path its root holds (`SummaryHolds`). -/
+
+/-- `SummaryHolds`, decided: the reference value of each summary's targets
+is what its root's place holds. -/
+def summaryHolds (st : Cx) (h : HeaderInfo) (v : SValuation) (a : ArrivalAt cx) : Bool :=
+  h.summaries.all fun (r, ts) => (a.place r).all fun p =>
+    sameHeld (a.store.get? p) (evalNode cx v (evalAll cx v st) st.tyOf { name := r, kind := .val (.ref ts), ty := cx.truth })
 
 namespace Summary
 
@@ -405,6 +526,15 @@ def v : SValuation := val a []
 #guard covers entering a v
 #guard (headerRejection never h none entering []).isNone
 #guard contentBad hdr a v
+#guard !summaryHolds entering h v a
+
+/-- The summary of the path `r` holds. -/
+def h1 : HeaderInfo :=
+  { name := "L", writes := [], summaries := [("r", [{ cond := [], root := "t", ver := "t0", path := [] }])] }
+
+#guard summaryHolds entering h1 v a
+#guard h1.formedIn entering []
+#guard covers (header cx never entering h1) a v
 
 end Summary
 
@@ -415,7 +545,24 @@ the arrival, with the binder's root holding what the root of its next value
 holds. Nothing says that this value is the header's binder plus one, so an
 input whose next value is 0 gives a header arrival below the lower
 endpoint, 5, which the binder's fact refuses. The roots' contents fix the
-valuation. -/
+valuation. `HeaderArrival.next` now asks that the binder holds the previous
+header arrival's binder plus one, which was below the upper endpoint
+(`NextBinder`). -/
+
+/-- `NextBinder`, decided. -/
+def nextBinder (entering : Cx) (h : HeaderInfo) (prev a : ArrivalAt cx) : Bool :=
+  h.counted.all fun b =>
+    match prev.place b.root with
+    | some p =>
+      match prev.store.get? p, a.store.get? p, (entering.names.lookup b.upper).bind prev.place with
+      | some (.owned (.int bits sg z)), some (.owned (.int bits' sg' z')), some q =>
+        bits == bits' && sg == sg' && z' == z + 1 &&
+          (match prev.store.get? q with
+           | some (.owned (.int _ _ zu)) => decide (z < zu)
+           | _ => false) &&
+          h.writes.all fun w => some w.1 != entering.names.lookup b.lower && some w.1 != entering.names.lookup b.upper
+      | _, _, _ => false
+    | none => false
 
 namespace Binder
 
@@ -441,6 +588,18 @@ def base : List (String × Owned) := [("entry lo", u 5), ("entry hi", u 9)]
 #guard (headerRejection never h none entering [input]).isNone
 #guard factBad hdr a1 (val a1 base [("L i value", o 0)])
 #guard !contentBad hdr a1 (val a1 base [("L i value", o 0)])
+#guard !nextBinder entering h a0 a1
+
+/-- The next-header input whose next value is 6, the binder's 5 plus one. -/
+def input6 : Cx :=
+  entering.applyAll [.lit "six" (u 6) u64, .declare "i next" "i next" "six" "n0", .declare "i" "i" "six" "i0"]
+def a6 : ArrivalAt cx :=
+  { arriveCx [("lo", o 5), ("hi", o 9), ("i", o 6), ("i next", o 6)] with entry := a0.entry }
+
+#guard covers input6 a6 (val a6 base)
+#guard nextBinder entering h a0 a6
+#guard h.formedIn entering [input6]
+#guard covers hdr a6 (val a6 base [("L i value", o 6)])
 
 end Binder
 
@@ -454,7 +613,8 @@ derives a relation over a name in a state with an arrival: here the stand-in
 derivation, at the exit's view of `StateProbe.ExitView`, which derives the
 postcondition `result > x` as the rule asks. `Models` now asks that the
 frame's roots are the names the state reads, so the view does not describe
-the bare frame. -/
+the bare frame, while it describes the frame of the return
+(`StateProbe.ExitView`). -/
 
 namespace BareFrame
 
@@ -469,10 +629,13 @@ end BareFrame
 
 /-! ## StateLaws: a carried invariant a value of its type does not meet
 
-`StateLaws.carried` asks that a carried clause holds of every value of
+`StateLaws.carried` asked that a carried clause holds of every value of
 every type. The probes' own setting gives `Pair` the invariant
-`w.lo <= w.hi`, and `Pair { lo: 5, hi: 3 }` is a value of `Pair`. The six
-statements that take `StateLaws` say nothing of such a setting. -/
+`w.lo <= w.hi`, and `Pair { lo: 5, hi: 3 }` is a value of `Pair`, so the six
+statements that took `StateLaws` said nothing of such a setting.
+`StateLaws` has no such law now; a type invariant enters a state only where
+REL-3 gives it as a requirement or a postcondition, a premise of its own
+(`InvariantsAtEntry`, `InvariantsAtReturn`). -/
 
 namespace CarriedLaw
 
@@ -577,7 +740,12 @@ step does so for every form with a read of the field `zz`, which no type
 has, for each `c` from 0 on, so 0 is its least bound of such a form, as
 `TheorySup` asks. A fact of the fork under a condition that names `x` beside
 such a read gives the join a state form, each input has the supremum 0, and
-the join records a bound that has no truth value at any arrival. -/
+the join records a bound that has no truth value at any arrival.
+`StateLaws.sup_holds` now asks that a recorded supremum holds in every frame
+where the relations it was computed from hold, which this step's 0 does not:
+the form has no value in any frame. The corrected join also gives the theory
+step only an input's facts with no condition, so that fact gives it no
+relation; the setting's supremum needs none. -/
 
 namespace UnreadForm
 
@@ -630,6 +798,31 @@ def probsU (st : CxU) : List String := (checkCovers cxU st a v (fun _ => "")).pr
 #guard (probsU fork).isEmpty
 #guard !(probsU joined).isEmpty
 #guard (probsU joined).all (·.startsWith "the fact J bound")
+-- `StateLaws.sup_holds` fails: the supremum is given from no relation, and
+-- the bound has no truth value in the frame of the join's values.
+#guard supU [] (.add (lit 0) (.mul (lit 1) odd)) == some 0
+#guard evalRel cxU.toRelSetting (frameOf cxU fork (evalAll cxU v fork) a.entry a.store a.history)
+  (.cmp .le (.add (lit 0) (.mul (lit 1) odd)) (.lit 128 true 0)) != some true
+
+/-- The setting with a theory step that gives no supremum of such a form,
+which `sup_holds` holds of, and the same states in it. -/
+def cxU0 : StateSetting := cxWith tRowCmp contraU fun _ _ => none
+
+def sigU0 : EntrySig cxU0 :=
+  { fn := "f", params := ([("x", u64, false)] : List (String × T × Bool)),
+    contract := { params := ["x"], result := "result", requires := [], ensures := [] }, ctx := {} }
+
+def fork0 : State cxU0 :=
+  ((stateAtEntry cxU0 sigU0).applyAll [.read "vx" "x" []]).addFact "odd" [{ join := "K", input := 1 }]
+    (.rel (.cmp .le (n "vx") odd)) .branch
+def wrote0 : State cxU0 := fork0.applyAll [.lit "seven" (u 7) u64, .write "x" [] (.value "seven") "x1"]
+def joined0 : State cxU0 := join cxU0 (fun _ _ => false) "J" fork0 [wrote0, fork0]
+
+def a0 : ArrivalAt cxU0 :=
+  { store := storeOf [("x", o 3)], entry := storeOf [("x", o 3)], history := ([] : List Root),
+    place := fun r => some (pl r), took := fun j => if j == "J" then some 1 else none }
+
+#guard (checkCovers cxU0 joined0 a0 v (fun _ => "")).problems.isEmpty
 
 end UnreadForm
 
@@ -640,7 +833,7 @@ Each input makes a literal named `t` and holds a fact its own `t` refutes:
 literal under every valuation, so both inputs are contradictory. The join
 keeps the first input's `t`, under which the second input's fact is true, so
 the valuation that takes the second input makes every fact of the join whose
-condition holds true. -/
+condition holds true. The join clause now takes `joinFormed`. -/
 
 namespace ContradictoryInputs
 
@@ -659,6 +852,19 @@ def holdsAll (s : Cx) : Bool :=
 #guard !holdsAll in0 && !holdsAll in1
 #guard joined.joins.all fun (c, j, ins) => !v.holds c || ins.any fun i => v.took j == some i
 #guard holdsAll joined
+#guard !joinFormed "J" {} [in0, in1]
+
+/-- The second input with its literal under a name of its own. -/
+def in1' : Cx := (({} : Cx).applyAll [.lit "t1" (u 2) u64]).addFact "f1" [] (.rel (.cmp .eq (n "t1") (lit 1))) .branch
+def joined' : Cx := join cx never "J" {} [in0, in1']
+def v0 : SValuation := { v with took := fun j => if j == "J" then some 0 else none }
+
+def holdsUnder (w : SValuation) (s : Cx) : Bool :=
+  s.facts.all fun f =>
+    !w.holds f.cond || decideStated cx.toRelSetting (frameOf cx s (evalAll cx w s) {} {} ([] : List Root)) f.stated
+
+#guard joinFormed "J" {} [in0, in1']
+#guard !holdsUnder v0 joined' && !holdsUnder v joined'
 
 end ContradictoryInputs
 
@@ -669,7 +875,8 @@ A read of a constant gives the constant a root and a version with no cases.
 which a valuation gives, and nothing says that the arrival's store holds the
 constant at its root's place. Under a valuation that gives the version a
 content the root does not hold it; under one that gives none the read has no
-content, and its type's fact is not true. -/
+content, and its type's fact is not true. `ActTaken` now asks of a constant's
+read that the store holds the constant at its root's place. -/
 
 namespace ConstantRoot
 
@@ -682,6 +889,14 @@ def st' : Cx := st.perform (.constant "x" "N")
 #guard st'.nodes.all fun n => (contentIn (evalAll cx v st') n.name).isSome
 #guard contentBad st' a v
 #guard factBad st' a (val a []) && !contentBad st' a (val a [])
+#guard (a.store.get? (pl (constRootName "N"))).isNone
+
+/-- The arrival whose store holds `N` at its root's place. -/
+def aN : ArrivalAt cx := arriveCx [(constRootName "N", o 8)]
+
+#guard (aN.store.get? (pl (constRootName "N"))).isSome
+#guard covers st aN (val aN [])
+#guard covers st' aN (val aN [("K N", u 8)])
 
 end ConstantRoot
 
@@ -691,7 +906,8 @@ end ConstantRoot
 root's new place, and nothing says that this place is apart from the places
 of the other roots. A binding placed where `x` is leaves `x`'s root at its
 old version, and the requirement `x <= 3` is a fact of that version's value,
-so each valuation fails the root or the fact. -/
+so each valuation fails the root or the fact. `ActTaken` now asks that the
+binding's place overlaps the place of no other root. -/
 
 namespace DeclaredOver
 
@@ -709,7 +925,14 @@ def v9 : SValuation := val a' [("entry x", u 9)]
 #guard (a.store.put (pl "x") (contentIn (evalAll cx v st) (st.canon "nine"))).isSome
 #guard !st.has "y0"
 #guard contentBad st' a' v1 && !factBad st' a' v1
-#guard factBad st' a' v9 && !contentBad st' a' v9
+#guard factBad st' a' v9
+#guard !apart st a "y" (pl "x")
+
+/-- The binding placed at a place of its own. -/
+def aOwn : ArrivalAt cx := { a with store := (a.store.put (pl "y") (some (o 9))).getD a.store }
+
+#guard apart st a "y" (pl "y")
+#guard covers st' aOwn v
 
 end DeclaredOver
 
@@ -720,7 +943,8 @@ branch condition, that it holds the variant `True`. `ActTaken` asks that its
 content is the machine's truth value, and nothing says that its type is the
 truth type: a value of the enum `Insn` whose content is the machine's `true`
 is a value of its type, holding the variant numbered 1, and the atom that it
-holds `True` has no truth value, `Insn` having no such variant. -/
+holds `True` has no truth value, `Insn` having no such variant. `ActTaken`
+now asks that the condition's type is the truth type. -/
 
 namespace BranchOnOther
 
@@ -739,6 +963,13 @@ def holdsAll (s : Cx) : Bool :=
   | some (.owned w) => decide (w = Owned.bool true)
   | _ => false
 #guard !holdsAll st'
+#guard st.tyOf (st.canon "c") != some cx.truth
+
+/-- The condition a value of the truth type. -/
+def stBool : Cx := ({} : Cx).applyAll [.lit "c" (Owned.bool true) T.bool]
+
+#guard stBool.tyOf (stBool.canon "c") == some cx.truth
+#guard holdsAll (stBool.perform (.branch "c" true "edge"))
 
 end BranchOnOther
 
@@ -749,7 +980,13 @@ unwritten contents of the earlier one, not the inputs that the joins before
 the loop took. The header's state holds each fact of a join before the loop
 under that join's literal, so an arrival that differs from the entering one
 only in the input the join `J` took is asked the other input's fact. The
-next-header input here is the empty state, which covers every arrival. -/
+next-header input here is the empty state, which covers every arrival.
+`HeaderArrival.next` now asks that the arrival keeps the input each join of
+the entering state took (`TookKept`). -/
+
+/-- `TookKept`, decided. -/
+def tookKept (st : Cx) (prev a : ArrivalAt cx) : Bool :=
+  st.joins.all fun e => a.took e.2.1 == prev.took e.2.1
 
 namespace OuterChoice
 
@@ -770,6 +1007,13 @@ def v1 : SValuation := val a1 [("entry x", u 3)]
 #guard covers ({} : Cx) a1 v1
 #guard (headerRejection never h none entering [({} : Cx)]).isNone
 #guard factBad hdr a1 v1 && !contentBad hdr a1 v1
+#guard !tookKept entering a0 a1
+
+/-- The next-header arrival that keeps the input `J` took. -/
+def a1' : ArrivalAt cx := arriveCx [("x", o 3)] [("J", 0)]
+
+#guard tookKept entering a0 a1'
+#guard covers hdr a1' v0
 
 end OuterChoice
 
@@ -779,7 +1023,9 @@ end OuterChoice
 route a variant number, and the statement asks of `variantOf` only that the
 numbers it gives are right. Where it gives a route none, the exit owes
 nothing for the route's postcondition, and the conclusion still asks that it
-holds where the returned value holds the route's variant. -/
+holds where the returned value holds the route's variant. The statement now
+takes that `variantOf` numbers every route of the contract, and an exit then
+owes the postcondition. -/
 
 namespace RouteNumber
 
@@ -798,6 +1044,9 @@ def frame : RelFrame cx.toRelSetting := returnFrame cx [] result a.entry a.store
 #guard sameHeld (contentIn (evalAll cx v st) (st.canon "ret")) (some result.held)
 #guard evalRel cx.toRelSetting frame (.isV (n "result") false "Branch") == some true
 #guard !decideStated cx.toRelSetting frame ((({ route := some rt, body := post } : Ensures).atResult "result").1)
+#guard !(contract.ensures.all fun e => e.route.all fun r => ((fun _ => none : Route → Option Nat) r).isSome)
+#guard contract.ensures.all fun e => e.route.all fun r => (RelProbe.branchNumber r).isSome
+#guard !(owedAtExit contract { mayHold := none } false RelProbe.branchNumber).isEmpty
 
 end RouteNumber
 
@@ -1019,7 +1268,8 @@ end PartlyReadMeasure
 The statement's join clause takes that every input is contradictory, which
 holds of no inputs, and concludes that the join is. The join of no inputs is
 the state at the fork, and a fork that covers an arrival is not
-contradictory. STATE-4's join is a point that two or more edges reach. -/
+contradictory. STATE-4's join is a point that two or more edges reach.
+`joinFormed` now asks for an input. -/
 
 namespace EmptyJoin
 
@@ -1033,6 +1283,8 @@ def v : SValuation := val a [("entry x", u 3)]
 -- The valuation chooses among no joins and makes every fact true.
 #guard joined.joins.isEmpty
 #guard covers joined a v
+#guard !joinFormed "J" st []
+#guard joinFormed "J" st [st]
 
 end EmptyJoin
 
@@ -1043,7 +1295,7 @@ a row applied to such names adds a value that reads them: the transfer makes
 nothing of a name in use, and still leaves a state whose fact and whose
 value read no value of the state. So a statement that a step's transfer
 keeps a state well formed has to take that the step reads values of the
-state, beside the freshness of what it makes. -/
+state, beside the freshness of what it makes: `Act.formedIn` asks it. -/
 
 namespace UnreadOperand
 
@@ -1052,6 +1304,13 @@ def applied : Cx := ({} : Cx).applyAll [.row "r" "<" ["p", "q"] T.bool]
 
 #guard !branched.has "k" && branched.facts.any fun f => f.stated.names.contains "k"
 #guard applied.has "r" && !applied.has "p" && !applied.has "q"
+#guard !branched.WellFormed && !applied.WellFormed
+#guard !({} : Cx).actsFormed [.branch "k" true "s"]
+#guard !({} : Cx).actsFormed [.row "r" "<" ["p", "q"] T.bool]
+-- With the values made first, the acts are formed and keep the state well formed.
+def made : List (Act cx) := [.lit "k" (Owned.bool true) T.bool, .lit "p" (u 1) u64, .lit "q" (u 2) u64]
+#guard ({} : Cx).actsFormed (made ++ [.branch "k" true "s", .row "r" "<" ["p", "q"] T.bool])
+#guard (({} : Cx).applyAll (made ++ [.branch "k" true "s", .row "r" "<" ["p", "q"] T.bool])).WellFormed
 
 end UnreadOperand
 
@@ -1075,5 +1334,341 @@ def ctx : PlaceCtx RelProbe.setting := { results := [("result", .pair)] }
 #guard (invariantPositions RelProbe.setting ctx).any fun p => p.1 == "result" && p.2.2 == .postcondition
 
 end InvariantAtExit
+
+/-! ## CallContinuationCovered: a parameter's entry of another type than its argument
+
+The meaning of a variant atom reads the type of the name's entry, so a
+return frame whose parameter entry has another type than the argument can
+make a postcondition true that the caller's fact over the argument, read at
+the argument's type, makes false. The argument holds `Branch { t: 4, c: 6 }`
+of `Insn`, the variant numbered 1, which is also a value of `Bool` holding
+`True`; the postcondition `p is True` holds in the frame whose entry of `p`
+has the type `Bool`, and the continuation's fact `x is True` has no truth
+value, `Insn` having no variant `True`. `ReturnArgs` asks each entry to have
+its argument's type, and in the frame that does the postcondition does not
+hold. -/
+
+namespace ParamType
+
+def post : Stated := .rel (.isV (n "p") false "True")
+def info : CallInfo cx :=
+  { callee := "k",
+    contract := { params := ["p"], result := "result", requires := [], ensures := [{ route := none, body := post }] },
+    values := [("p", "x")], result := "c", resultTy := u64, site := "call k" }
+def st : Cx := ({} : Cx).applyAll [.lit "x" (branch 4 6) T.insn]
+def a : ArrivalAt cx := arriveCx []
+def after : Cx := callContinuation cx st info
+
+def retWith (ty : T) : RelFrame cx.toRelSetting :=
+  returnFrame cx [entryOf "p" ty (.owned (branch 4 6))] (entryOf "result" u64 (o 0)) a.store a.store a.history
+
+#guard info.formedIn st && st.WellFormed
+#guard cxTyped (branch 4 6) T.bool
+#guard decideStated cx.toRelSetting (retWith T.bool) post
+#guard covers st a (val a [])
+#guard factBad after a (val a [] [("c", o 0)])
+-- `ReturnArgs`: the argument's type is `Insn`, and with it the postcondition
+-- does not hold at the return.
+#guard st.tyOf (st.canon "x") == some T.insn
+#guard !decideStated cx.toRelSetting (retWith T.insn) post
+
+end ParamType
+
+/-! ## HeaderCoversEveryIteration: an invariant that a next-header input reads at another root
+
+A loop's invariant `x <= 5` is derived on each next-header input in that
+input's state, where the name `x` reads whatever root it reads there. An
+input that sets `x` to 9 and then binds the name `x` anew to a root holding
+3 derives the invariant, and the header's fact that its `x` is at most 5 is
+false at the arrival from that input. `HeaderInfo.formedIn` asks that the
+invariants read, in each next-header input, the roots they read on entering
+the loop. -/
+
+namespace InvariantRoots
+
+open UntakenValue (cxI CxI)
+
+def derivesI : CxI → Obligation → Bool := IntervalTheory.derives cxI
+
+def sigX : EntrySig cxI :=
+  { fn := "f", params := ([("x", u64, false)] : List (String × T × Bool)),
+    contract := { params := ["x"], result := "result", requires := [.rel (.cmp .le (n "x") (lit 5))], ensures := [] },
+    ctx := {} }
+
+def entering : CxI := stateAtEntry cxI sigX
+def h : HeaderInfo :=
+  { name := "L", writes := [("x", [])], invariants := [.rel "small" (.cmp .le (n "x") (lit 5))] }
+def hdr : CxI := header cxI derivesI entering h
+def input : CxI :=
+  entering.applyAll [.lit "nine" (u 9) u64, .write "x" [] (.value "nine") "x1", .lit "three" (u 3) u64,
+    .declare "x" "w" "three" "w0"]
+
+def a0 : ArrivalAt cxI :=
+  { store := storeOf [("x", o 4)], entry := storeOf [("x", o 4)], history := ([] : List Root),
+    place := fun r => some (pl r), took := fun _ => none }
+def a1 : ArrivalAt cxI := { a0 with store := storeOf [("x", o 9), ("w", o 3)] }
+def vI (a : ArrivalAt cxI) (own : List (String × Held)) : SValuation :=
+  { base := fun x => [("entry x", u 4)].lookup x, own := fun x => own.lookup x, took := a.took, place := a.place }
+def probsAt (st : CxI) (a : ArrivalAt cxI) (v : SValuation) : List String := (checkCovers cxI st a v (fun _ => "")).problems
+
+#guard (headerRejection derivesI h none entering [input]).isNone
+#guard (probsAt entering a0 (vI a0 [])).isEmpty
+#guard (probsAt hdr a0 (vI a0 [("L x", o 4)])).isEmpty
+#guard (probsAt input a1 (vI a1 [])).isEmpty
+-- The root `x` holds 9 at the arrival from the input, which fixes the
+-- header version's content, and the header's invariant fact is false.
+#guard (probsAt hdr a1 (vI a1 [("L x", o 9)])).any (·.startsWith "the fact")
+#guard !h.formedIn entering [input]
+
+/-- The input that sets `x` to 3 and binds no name anew. -/
+def input3 : CxI := entering.applyAll [.lit "three" (u 3) u64, .write "x" [] (.value "three") "x1"]
+def a3 : ArrivalAt cxI := { a0 with store := storeOf [("x", o 3)] }
+
+#guard h.formedIn entering [input3]
+#guard (headerRejection derivesI h none entering [input3]).isNone
+#guard (probsAt hdr a3 (vI a3 [("L x", o 3)])).isEmpty
+
+end InvariantRoots
+
+/-! ## A node of the name `valuesFor` gives a read
+
+`valuesFor` names the read of a version along a path by them, and makes it
+only where no node has the name. A literal of that name, made before the
+read, is what the map maps the parameter to: the parameter's root holds 3
+and the map reads 9, so a requirement or an invariant read through the map
+would be a fact of 9 (`ValuesForCovered`, `TransfersExtend`). `Act.formedIn`
+asks the names an act makes to be of no form a transfer names what it makes
+by, and `State.WellFormed` asks a node of that form to be that read. -/
+
+namespace TransferName
+
+def st0 : Cx := stateAtEntry cx (sigOf [("x", u64, false)])
+/-- The name `valuesFor` gives the read of the parameter's version. -/
+def y : String := ((st0.valuesFor ["x"]).2.name "x").getD ""
+def st : Cx := st0.applyAll [.lit y (u 9) u64]
+def a : ArrivalAt cx := arriveCx [("x", o 3)]
+def v : SValuation := val a [("entry x", u 3)]
+
+#guard y != "" && !st0.has y
+#guard covers st a v
+#guard (st.valuesFor ["x"]).2.name "x" == some y
+#guard sameHeld (contentIn (evalAll cx v (st.valuesFor ["x"]).1) y) (some (o 9))
+#guard !(Act.lit y (u 9) u64 : Act cx).formedIn st0
+#guard !st.WellFormed
+
+/-- The literal under a name of no such form. -/
+def stGood : Cx := st0.applyAll [.lit "nine" (u 9) u64]
+
+#guard (Act.lit "nine" (u 9) u64 : Act cx).formedIn st0 && stGood.WellFormed
+#guard sameHeld (contentIn (evalAll cx v (stGood.valuesFor ["x"]).1) y) (some (o 3))
+
+end TransferName
+
+/-! ## SourceFactsHold: a binding that declares a root the state has
+
+A binding's coming to exist gives its root a new place. Where the root is a
+parameter's, whose version at entry the state keeps, the activation's entry
+store holds nothing at the new place, while the version at entry holds 1,
+and the requirement `x <= 5` is a fact of that version's value, so each
+valuation fails the entry clause or the fact. `Act.formedIn` asks that a
+binding declares no root the state has. -/
+
+namespace RootRedeclared
+
+def st : Cx := (stateAtEntry cx (sigOf [("x", u64, false)] [.rel (.cmp .le (n "x") (lit 5))])).applyAll
+  [.lit "nine" (u 9) u64]
+def a : ArrivalAt cx := arriveCx [("x", o 1)]
+def v : SValuation := val a [("entry x", u 1)]
+def a' : ArrivalAt cx :=
+  { a with store := (a.store.put (pl "x2") (some (o 9))).getD a.store,
+           place := fun r => if r == "x" then some (pl "x2") else a.place r }
+def st' : Cx := st.perform (.declare "y" "x" "nine" "y0")
+
+#guard covers st a v
+#guard (probs st' a' v).any (·.startsWith "the root x did not hold")
+#guard (probs st' a' (val a' [])).any (·.startsWith "the fact")
+#guard !(Act.declare "y" "x" "nine" "y0" : Act cx).formedIn st
+
+/-- The binding of a root of its own. -/
+def aY : ArrivalAt cx := { a with store := (a.store.put (pl "y") (some (o 9))).getD a.store }
+
+#guard (Act.declare "y" "y" "nine" "y0" : Act cx).formedIn st
+#guard covers (st.perform (.declare "y" "y" "nine" "y0")) aY v
+
+end RootRedeclared
+
+/-! ## JoinKeepsCovered: inputs that give one root versions of two types
+
+The joined version takes the type of the first input's version. Where the
+second input binds `x` to a `Pair`, the arrival that took it holds a `Pair`
+at `x`'s place, which is no value of the joined version's type `u64`.
+`joinFormed` asks the inputs to give each root they share versions of one
+type. -/
+
+namespace JoinType
+
+def fork : Cx := stateAtEntry cx (sigOf [])
+def in0 : Cx := fork.applyAll [.lit "one" (u 1) u64, .declare "x" "x" "one" "x0"]
+def in1 : Cx := fork.applyAll [.lit "P" (pairV 1 2 0) T.pair, .declare "x" "x" "P" "x1"]
+def a : ArrivalAt cx := arriveCx [("x", .owned (pairV 1 2 0))] [("J", 1)]
+def v : SValuation := val a []
+
+#guard covers in1 a v
+#guard (probs (join cx never "J" fork [in0, in1]) a v).any (·.startsWith "the root x does not hold a value")
+#guard !joinFormed "J" fork [in0, in1]
+
+def in1' : Cx := fork.applyAll [.lit "two" (u 2) u64, .declare "x" "x" "two" "x1"]
+def a' : ArrivalAt cx := arriveCx [("x", o 2)] [("J", 1)]
+
+#guard joinFormed "J" fork [in0, in1']
+#guard covers in1' a' (val a' []) && covers (join cx never "J" fork [in0, in1']) a' (val a' [])
+
+end JoinType
+
+/-! ## StepStaysCovered: an input that names the join
+
+A join reads the input an arrival took by the join's name, the most recent
+choice. Where an input is itself a join of that name, the arrival that took
+its second input and then the outer join's first has its inner choice
+overwritten: the inner joined version, which the outer join keeps for `x`,
+reads the inner first input's 5 where the root holds 7. `joinFormed` asks
+that no input names the join. -/
+
+namespace JoinNamesItself
+
+def fork : Cx := stateAtEntry cx (sigOf [])
+def p0 : Cx := fork.applyAll [.lit "five" (u 5) u64, .declare "x" "x" "five" "x0"]
+def p1 : Cx := fork.applyAll [.lit "seven" (u 7) u64, .declare "x" "x" "seven" "x1"]
+def p2 : Cx := fork.applyAll [.lit "nine" (u 9) u64, .declare "x" "x" "nine" "x2"]
+
+def joinsOf (inner : String) : Cx := join cx never "J" fork [join cx never inner fork [p0, p1], p2]
+
+/-- The arrival after the inner join, which took its second input, and the
+same arrival after the outer join's first input. -/
+def aInner (inner : String) : ArrivalAt cx := arriveCx [("x", o 7)] [(inner, 1)]
+def aOuter (inner : String) : ArrivalAt cx :=
+  arriveCx [("x", o 7)] (if inner == "J" then [("J", 0)] else [("J", 0), (inner, 1)])
+
+#guard covers (join cx never "J" fork [p0, p1]) (aInner "J") (val (aInner "J") [])
+#guard contentBad (joinsOf "J") (aOuter "J") (val (aOuter "J") [])
+#guard !joinFormed "J" fork [join cx never "J" fork [p0, p1], p2]
+
+#guard covers (join cx never "K" fork [p0, p1]) (aInner "K") (val (aInner "K") [])
+#guard joinFormed "J" fork [join cx never "K" fork [p0, p1], p2]
+#guard covers (joinsOf "K") (aOuter "K") (val (aOuter "K") [])
+
+end JoinNamesItself
+
+/-! ## JoinKeepsCovered: an input with a node of a name the join gives
+
+A join names a root's joined version by the join and the root, and makes it
+only where no node has the name. An input with a literal of that name gives
+the joined root that literal, 1, where the arrival that took the input holds
+5. `joinFormed` asks that no input has a node whose name begins with the
+join's. -/
+
+namespace JoinNameTaken
+
+def fork : Cx := stateAtEntry cx (sigOf [])
+def in0 : Cx := fork.applyAll [.lit "J x" (u 1) u64, .lit "five" (u 5) u64, .declare "x" "x" "five" "x0"]
+def in1 : Cx := fork.applyAll [.lit "seven" (u 7) u64, .declare "x" "x" "seven" "x1"]
+def a : ArrivalAt cx := arriveCx [("x", o 5)] [("J", 0)]
+def v : SValuation := val a []
+
+#guard covers in0 a v
+#guard contentBad (join cx never "J" fork [in0, in1]) a v
+#guard !joinFormed "J" fork [in0, in1]
+
+def in0' : Cx := fork.applyAll [.lit "k" (u 1) u64, .lit "five" (u 5) u64, .declare "x" "x" "five" "x0"]
+
+#guard joinFormed "J" fork [in0', in1]
+#guard covers (join cx never "J" fork [in0', in1]) a v
+
+end JoinNameTaken
+
+/-! ## CallContinuationCovered: a result named by a node of the state
+
+A call's continuation makes its result's value only where no node has its
+name. A result named by a literal of the state, 1, is that literal, and the
+postcondition `result == 5` is a fact of it, false under every valuation.
+`CallInfo.formedIn` asks the result's name to be new. -/
+
+namespace ResultTaken
+
+def post : Stated := .rel (.cmp .eq (n "result") (lit 5))
+def infoOf (result : String) : CallInfo cx :=
+  { callee := "k",
+    contract := { params := [], result := "result", requires := [], ensures := [{ route := none, body := post }] },
+    values := [], result, resultTy := u64, site := "call k" }
+def st : Cx := ({} : Cx).applyAll [.lit "c" (u 1) u64]
+def a : ArrivalAt cx := arriveCx []
+
+#guard covers st a (val a [])
+#guard factBad (callContinuation cx st (infoOf "c")) a (val a [] [("c", o 5)])
+#guard !(infoOf "c").formedIn st
+
+#guard (infoOf "c2").formedIn st
+#guard covers (callContinuation cx st (infoOf "c2")) a (val a [] [("c2", o 5)])
+
+end ResultTaken
+
+/-! ## HeaderCoversEveryIteration: an entering state with a node of a name the header gives
+
+A header names a written root's header version by the header and the root,
+and makes it only where no node has the name. An entering state with a
+literal of that name gives the root the literal, 1, where the arrival on
+entering the loop holds 3. `HeaderInfo.formedIn` asks that no node of the
+entering state has a name that begins with the header's. -/
+
+namespace HeaderNameTaken
+
+def h : HeaderInfo := { name := "L", writes := [("x", [])] }
+def enteringWith (lit : String) : Cx :=
+  (stateAtEntry cx (sigOf [("x", u64, false)])).applyAll [.lit lit (u 1) u64]
+def a : ArrivalAt cx := arriveCx [("x", o 3)]
+def v : SValuation := val a [("entry x", u 3)] [("L x", o 3)]
+
+#guard covers (enteringWith "L x") a v
+#guard contentBad (header cx never (enteringWith "L x") h) a v
+#guard !h.formedIn (enteringWith "L x") []
+
+#guard h.formedIn (enteringWith "k") []
+#guard covers (header cx never (enteringWith "k") h) a v
+
+end HeaderNameTaken
+
+/-! ## HeaderCoversEveryIteration: a next-header input that gives a root another type
+
+A header version has the type of the root's version on entering the loop. A
+next-header input whose root `x` has a `Pair` gives the header arrival a
+`Pair` at `x`'s place, which is no value of the header version's type `u64`.
+`HeaderInfo.formedIn` asks each next-header input to give each root of the
+entering state a version of the type it has there. -/
+
+namespace HeaderType
+
+def h : HeaderInfo := { name := "L", writes := [("x", [])] }
+def entering : Cx := stateAtEntry cx (sigOf [("x", u64, false)])
+def hdr : Cx := header cx never entering h
+def input : Cx :=
+  (stateAtEntry cx (sigOf [("x", T.pair, false)])).applyAll
+    [.lit "P" (pairV 1 2 0) T.pair, .write "x" [] (.value "P") "x1"]
+def a0 : ArrivalAt cx := arriveCx [("x", o 3)]
+def a1 : ArrivalAt cx := { arriveCx [("x", .owned (pairV 1 2 0))] with entry := a0.entry }
+
+#guard covers entering a0 (val a0 [("entry x", u 3)])
+#guard covers input a1 (val a1 [("entry x", u 3)])
+#guard (probs hdr a1 (val a1 [("entry x", u 3)] [("L x", .owned (pairV 1 2 0))])).any
+  (·.startsWith "the root x does not hold a value")
+#guard !h.formedIn entering [input]
+
+def input4 : Cx := entering.applyAll [.lit "four" (u 4) u64, .write "x" [] (.value "four") "x1"]
+def a4 : ArrivalAt cx := { arriveCx [("x", o 4)] with entry := a0.entry }
+
+#guard h.formedIn entering [input4]
+#guard covers input4 a4 (val a4 [("entry x", u 3)])
+#guard covers hdr a4 (val a4 [("entry x", u 3)] [("L x", o 4)])
+
+end HeaderType
 
 end StateCounter
