@@ -52,7 +52,7 @@ def transfer {P : Type} (σ : StateSetting) (derives : State σ → Obligation �
   | .step p acts => (lookup p).map (·.applyAll acts)
   | .join j f ins =>
     match lookup f, ins.mapM (fun (p, acts) => (lookup p).map (·.applyAll acts)) with
-    | some fs, some sts => some (join σ derives j fs sts)
+    | some fs, some sts => some (join σ j fs sts)
     | _, _ => none
   | .header p acts h => (lookup p).map fun st => header σ derives (st.applyAll acts) h
   | .continuation p before info after =>
