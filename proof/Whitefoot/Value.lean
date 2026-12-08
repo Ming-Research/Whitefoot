@@ -120,17 +120,20 @@ def at? : Owned → Path → Option Owned
   | _, _ :: _ => none
 
 /-- The value with the place at a nonempty path holding `w`, or `none` when
-the path names no part. -/
+the path names no part. It recurses structurally on the path, so the kernel
+reduces it, as a proof about a run that writes a part of a value needs. -/
 def setAt : Owned → Path → Option Owned → Option Owned
-  | .agg h t ps, [i], w => (ps.set? i w).map (Owned.agg h t)
-  | .agg h t ps, i :: rest@(_ :: _), w =>
-    match ps.get? i with
-    | some (some c) =>
-      match setAt c rest w with
-      | some c' => (ps.set? i (some c')).map (Owned.agg h t)
-      | none => none
-    | _ => none
+  | .agg h t ps, i :: rest, w =>
+    if rest.isEmpty then (ps.set? i w).map (Owned.agg h t)
+    else
+      match ps.get? i with
+      | some (some c) =>
+        match setAt c rest w with
+        | some c' => (ps.set? i (some c')).map (Owned.agg h t)
+        | none => none
+      | _ => none
   | _, _, _ => none
+termination_by structural _ path _ => path
 
 end Owned
 
