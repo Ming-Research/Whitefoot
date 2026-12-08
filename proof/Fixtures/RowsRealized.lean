@@ -476,7 +476,8 @@ theorem node_matchExpr {f : Fn FTy Clause} {b : BodyView FTy} {pt : SourcePt} {a
     {e : Tree} {sel : Held → Row SourcePt}
     (hi : i ≠ b.normalExit) (hr : i ≠ b.returnSink) (hn : b.node i = .matchOn t arms hasElse)
     (hrow : Code.rowAt code pt act = withExpr prm src act scope fuel e sel)
-    (hev : ∀ k, ReachesWith (fun _ => True) k (fun why => ¬ L6Stuck why) (withExpr prm src act scope fuel e k))
+    (hev : ∀ k : Held → Row SourcePt,
+      ReachesWith (fun _ => True) k (fun why => ¬ L6Stuck why) (withExpr prm src act scope fuel e k))
     (hall : ∀ h, RowEnds ownedByNoKind (fun why => ¬ L6Stuck why) (sel h)) :
     NodeRealized code prog real f b pt act i := by
   have harm : ∀ v : Owned, sel (.owned v) = .outside whyNoArm →
