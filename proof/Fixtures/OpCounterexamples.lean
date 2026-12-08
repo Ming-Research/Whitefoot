@@ -169,4 +169,60 @@ theorem refutesOutside_interval :
     simp only [decide_eq_false_iff_not]
     omega
 
+/-! ## The accumulation identity of `band`: no value of `Bool` at every inventory
+
+`AccumulationIdentityBool` and `AccumulationIdentityLaws` as first written
+quantify over every inventory, and `IdentityLaws` asks that the identity be a
+value of the cell's type. A value of the prelude's `Bool` has that type only
+where the inventory declares `Bool` (`HasType.enum_`), while `band`'s row
+admits `Bool` operands at every inventory (`admitsBool`). At the inventory
+that declares nothing, no value has type `Bool`, so `band`'s identity `true`
+is not one, though `Family.ofRow` gives `band` a family there. -/
+
+/-- `AccumulationIdentityBool` as first written. -/
+def AccumulationIdentityBoolAsFirstWritten : Prop :=
+  ∀ inv, ∀ o ∈ [Op.band, .bor, .bxor], IdentityLaws inv o Ty.bool
+
+/-- `AccumulationIdentityLaws` as first written. -/
+def AccumulationIdentityLawsAsFirstWritten : Prop :=
+  ∀ inv o t fam, Family.ofRow inv o t = some fam → IdentityLaws inv o t
+
+/-- The inventory that declares nothing. -/
+def emptyInv : Inventory := ⟨[]⟩
+
+/-- At the inventory that declares nothing, `Bool` takes the struct row. -/
+theorem emptyInv_bool_row : rowOf emptyInv Ty.bool = Rows.struct_ := by
+  first | rfl | simp [rowOf, namedRow, emptyInv, Inventory.find?, Ty.bool, Ty.prelude]
+
+/-- At the inventory that declares nothing, no value has type `Bool`. -/
+theorem emptyInv_no_bool {t : Ty} {v : Owned} (h : HasType emptyInv t v) : t ≠ Ty.bool := by
+  intro ht
+  have hr := emptyInv_bool_row
+  rw [← ht] at hr
+  cases h with
+  | int => simp [Ty.bool, Ty.prelude] at ht
+  | float => simp [Ty.bool, Ty.prelude] at ht
+  | unit => simp [Ty.bool, Ty.prelude] at ht
+  | struct_ _ _ _ _ _ hf _ _ => simp [emptyInv, Inventory.find?] at hf
+  | fieldless _ _ _ hp _ => rw [hr] at hp; simp [Rows.struct_] at hp
+  | enum_ _ _ _ _ _ _ _ hf _ _ _ => simp [emptyInv, Inventory.find?] at hf
+  | array => simp [Ty.bool, Ty.prelude] at ht
+  | box => simp [Ty.bool, Ty.prelude] at ht
+  | handle _ _ hrel => rw [hr] at hrel; simp [Rows.struct_] at hrel
+
+/-- `band` has a family at the inventory that declares nothing. -/
+theorem emptyInv_band_family : (Family.ofRow emptyInv .band Ty.bool).isSome = true := by
+  decide +kernel
+
+theorem accumulationIdentityBoolAsFirstWritten_fails : ¬ AccumulationIdentityBoolAsFirstWritten := by
+  intro h
+  obtain ⟨e, _, _, he, _⟩ := h emptyInv .band (by simp)
+  exact emptyInv_no_bool he rfl
+
+theorem accumulationIdentityLawsAsFirstWritten_fails : ¬ AccumulationIdentityLawsAsFirstWritten := by
+  intro h
+  obtain ⟨fam, hf⟩ := Option.isSome_iff_exists.mp emptyInv_band_family
+  obtain ⟨e, _, _, he, _⟩ := h emptyInv .band Ty.bool fam hf
+  exact emptyInv_no_bool he rfl
+
 end OpCounter
