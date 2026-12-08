@@ -88,7 +88,7 @@ pub(crate) fn try_walk(
         index: 0,
     };
     for requirement in function.requirements.iter().filter(|requirement| requirement.subject.is_none()) {
-        match posed(state, entry, records, Site::Requires, &requirement.clause) {
+        match posed(state, entry, records, Site::Requires, &requirement.clause).filter(|_| false) {
             Some(relation) => state.add(entry, Fact::Relation(relation)),
             None => walked.unposed += 1,
         }
