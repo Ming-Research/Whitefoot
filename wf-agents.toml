@@ -135,6 +135,18 @@ test_stop_input = ""
 # longest job, on Windows or under a sanitizer, may take 30 minutes.
 too_long = "1h"
 
+# The workflow main's schedule runs: the gate, the I/O hosts and the sanitizers
+# on main's head every night (`.github/workflows/nightly.yml`), which checks
+# what the push to main of an engine merge no longer does, because the engine
+# checked that commit by hand before it merged it: the I/O hosts and the
+# sanitizers where the merged change touched no path they read, and each
+# stage's time budget. The engine never runs it. It reads the workflow's runs
+# on main, so no other workflow may be named here: the runs the engine asks of
+# `ci.full` are on main too. It reports no JUnit file, and the engine says so
+# where a night fails.
+[ci.nightly]
+workflows = ["nightly.yml"]
+
 # The measurements an agent may name to `run_tests`, each a table
 # `[ci.measure.<name>]` named by the name the agent gives it. The engine runs a
 # measurement by hand on main's `measure.yml` (`ci/measure.py` there), on the
