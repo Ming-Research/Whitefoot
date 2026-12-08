@@ -257,10 +257,13 @@ they took 0.6 s and 0.4 s, and the library's own build 17 s from nothing, so
 
 ## The proofs
 
-Item 504 proves the statements. Before any proof it checked each statement
-natively, measured what Lean's kernel can evaluate of the model, and worked
-out a split of the proofs into pieces. The measurements are of 2026-12-07,
-on GitHub's hosted machines through the check `proof` of the fast workflow;
+Before any proof, item 504 checked each statement natively, measured what
+Lean's kernel can evaluate of the model, and worked out a split of the
+proofs into pieces; its work then corrected the statements found wrong,
+wrote the joints between the pieces and proved
+`ConditionalFormsNeverCompete`, and the pieces prove the rest ("The pieces
+of the proofs"). The measurements are of 2026-12-07, on GitHub's hosted
+machines through the check `proof` of the fast workflow;
 `l2-proof-probes/` holds the files and names each run. A theorem may use no
 axiom beyond Lean's three, so a computation is evidence only where the
 kernel itself runs it (`decide +kernel`); `native_decide` is not used.
@@ -296,24 +299,29 @@ What the times show of the kernel's evaluation:
   theorem passes a literal proved equal to them once.
 - Literal numbers are fast: the strict check works on 14,884-bit numbers.
 
-The literal tables are not kept as files. A term elaborator (`nats%` in
-`l2-proof-probes/L2Ms.lean`) evaluates a term of type `List Nat` natively as
-the file is elaborated and inserts its value as a literal; the kernel then
+The literal tables are not kept as files. A term elaborator (`nats%`, first
+in `l2-proof-probes/L2Ms.lean`) evaluates a term of type `List Nat` natively
+as the file is elaborated and inserts its value as a literal; the kernel then
 checks every property the proof needs of the literal, so the evaluation is
-trusted for nothing. It adds no axiom to a theorem. Whether the axiom check
-of `StandardAxioms`, which walks every declaration of the library, accepts
-the elaborator's own declarations was not run; the plan keeps the elaborator
-in a library of its own outside `Whitefoot`.
+trusted for nothing. It adds no axiom to a theorem. The elaborators `nats%`
+and `strs%` are `proof/Embed.lean`, a library of its own outside
+`Whitefoot`, whose every declaration `StandardAxioms` walks;
+`SyntaxProof/Embedded.lean` embeds the lowered grammar and its tables with
+them, and `StandardAxioms` built with it (run 48006004956, commit
+29ce32ffb).
 
 ### The route for GRAM-1's analysis
 
 `GrammarStrongLL2` is `strongLL2 = true`, which the kernel cannot run. The
 route measured:
 
-1. The fuel of `first2?` and `follow2?` becomes the height of the tables,
+1. The fuel of `first2?` and `follow2?` is the height of the tables,
    `ntNames.length * (1 + nLa + nLa * nLa) + 1`, so that they settle by
    counting: a round that changes a table adds a string to it. The
-   computation settles in 15 and 5 rounds, so nothing it gives changes.
+   computation settles in 15 and 5 rounds, so nothing it gives changed:
+   with the height as fuel, `lake exe syntax` prints `strongLL2 = true`,
+   3,361 cases judged with none differing, and `no differences` (stage
+   `proof-syntax` of run 48005993446, commit e3faeb142).
 2. The tables the model computes are embedded as literals and checked by the
    kernel to be closed under every lowered rule and under the start
    productions' `SOURCE_END`. A table closed under the rules holds the least
@@ -346,7 +354,10 @@ the owner's, brought with the certificate piece's own times.
 ### Statements and definitions the probes found wrong
 
 Each is a statement or a definition of the model, not a rule of the draft,
-except where it says so.
+except where it says so. Item 504's work corrected each statement in
+`proof/Whitefoot/SyntaxStatements.lean` as said here, and
+`proof/Fixtures/SyntaxStatementChecks.lean` keeps the witness against each
+earlier form; `canonicalFloat` is the float piece's to correct (item 868).
 
 - **Tokens that raw formation never gives.** `satisfies` reads a token's
   shape and text, and `laOverlap` assumes a token's shape is its bytes'. The
@@ -409,54 +420,112 @@ derivation of at most 4 steps, which bounds the recognizer at 554 steps a
 token against the 4,096 it is given (`G1`); EX-1's 254 tokens take 1,008
 steps (`E1`). Every nonterminal's `FOLLOW_2` is nonempty (`G2`).
 
-### The proposed pieces
+## The pieces of the proofs
 
-The split follows part L9's (`LEAN-L9.md`, "The pieces of the proofs"): each
-piece is an item with its own file under `proof/Whitefoot/SyntaxProof/`, and
-takes another piece's statement only as the premise of an implication. Item
-504's own work corrects the statements above, each with its counterexample
-in a fixture, writes the shared definitions and the joint statements, and
-proves `ConditionalFormsNeverCompete`; it then replaces this section by the
-pieces as the items number them.
+The statements' proofs are split into fourteen pieces and a composition,
+each an item, so that the pieces can be written at the same time. Each piece
+proves its statements in its own file under `proof/Whitefoot/SyntaxProof/`,
+and takes another piece's statement only as a premise, written as an
+implication (`ArmChoiceExact → LoweringExact → … → RecognitionExact`), so no
+piece waits for another to merge. A statement whose proof takes a premise
+stays `open` in `Whitefoot/theorems.txt` until item 864 composes the
+implications, so its row sits in item 864's group there; each group of rows
+is under a comment line naming its item and file, only that item edits it,
+and a piece that finds a row of its group needs a premise moves the row to
+item 864's group in its own work. Items 879 and 880 deliver the lexical
+pieces 865 to 868 and the grammar pieces 869 to 874 together; they hold no
+proof and no file.
 
-| Piece | Proves | May take as premises | A route |
-| --- | --- | --- | --- |
-| lexer and segments | `LexLossless`, `LexDeterministic`, `LexShaped`, `SegmentsPartition`, `SegmentLocal` | none | induction along `formTokens`; a form reads only bytes from its cursor on |
-| spellings and forms | `IntegerSpellingUnique`, `TextItemSpellingUnique`, `FloatSpellingUnique`, `IntegerMatchSelectsOne`, `ConstructTableTotal`, `AtomOnlyPositionsDeriveNoCall` | `GrammarUnambiguous` | a legal spelling is the canonical one of its value; `expr`'s arms `atom`, `call` and `truth_apply` give different trees of one token sequence |
-| float rounding | `RoundBinaryExact` | none | `roundBinary` gives nonzero bits exactly on their rounding interval |
-| float least | `FloatCanonicalIsLeast`, after correcting `canonicalFloat` | `RoundBinaryExact` | every candidate is a decimal of the interval; plain and scientific candidates by length |
-| grammar data | `GrammarDataLiteral` | none | names compared once; a first-occurrence argument for `eraseDups` and `listIndex` |
-| table certificate | `GrammarTablesBounded`, `GrammarStrongLL2` | `GrammarDataLiteral` | the route above |
-| grammar shape | `DerivationStepsBounded`, `GrammarFollowsInhabited` | `GrammarDataLiteral`, `TablesClosed` | a rank on left corners and the size of empty derivations; a witness of each `FOLLOW_2` in the order the start productions reach it |
-| table theory | `TablesClosed`, `FirstSound`, `FollowSound`, `ArmChoiceExact` | `GrammarStrongLL2` | a fixpoint is closed under each rule; a derivation's lookahead lies in its arm's rows and in no other arm's |
-| lowering | `LoweringExact` | none | a decision's name determines its place, so its rules are its arms |
-| recognizer | `RecognitionExact`, `GrammarUnambiguous` | `ArmChoiceExact`, `LoweringExact`, `DerivationStepsBounded`, `GrammarFollowsInhabited` | the stack machine follows any lowered tree, so two trees of one sequence are both its output |
-| delivery | `DeliveryRecursionExact` | none | induction on the tree, the fuel bounded by the tokens |
-| rendering lexes | `RenderLexes` | `LexShaped`, `GrammarDataLiteral`, `GrammarTablesBounded`, `FirstSound`, `FollowSound`, `LoweringExact` | which tokens the layout joins without a space, which pairs the grammar can put side by side, and that each such pair forms the same two tokens |
-| rendering inverse | `RenderParseInverse` | `RenderLexes`, `LexShaped`, `LexDeterministic`, `SegmentsPartition`, `RecognitionExact`, `GrammarUnambiguous` | a rendering's segments are its items; a token's range changes no judgment |
-| worked example | `WorkedExampleCanonical` | `RecognitionExact`, `GrammarUnambiguous` | literal bytes and a literal tree, checked by the kernel with literal constants |
-| compose | every implication composed, every row of part L2 `proved` | every statement above | |
+```mermaid
+graph LR
+  P865[865 Lexer] --> P876[876 RenderLex]
+  P865 --> P877[877 RenderInverse]
+  P867[867 Rounding] --> P868[868 FloatLeast]
+  P869[869 GrammarData] --> P870[870 Tables]
+  P869 --> P871[871 Shape]
+  P869 --> P876
+  P870 --> P871
+  P870 --> P872[872 Select]
+  P870 --> P876
+  P872 --> P871
+  P872 --> P874[874 Recognize]
+  P872 --> P876
+  P871 --> P874
+  P873[873 Lowering] --> P874
+  P873 --> P876
+  P874 --> P866[866 Spelling]
+  P874 --> P877
+  P874 --> P878[878 Worked]
+  P876 --> P877
+  P866 --> P864[864 Compose]
+  P868 --> P864
+  P875[875 Delivery] --> P864
+  P877 --> P864
+  P878 --> P864
+```
 
-The joint statements, each a closed `Prop` with a row of its own:
+An arrow runs from a piece to one that takes its statements as premises;
+item 864 takes every piece's. Sizes are guesses in Lean lines.
 
-- `LexShaped`: every token raw formation gives has the shape that raw
-  formation gives its own bytes (`Tok.shaped`).
+| Item | File | Proves | May take as premises | First, beyond the conformance cases | A route | Size |
+| --- | --- | --- | --- | --- | --- | --- |
+| 865 | `Lexer.lean` | `LexLossless`, `LexDeterministic`, `LexShaped`, `SegmentsPartition`, `SegmentLocal` | none | nothing: the probes ran them on 111,151 byte strings | induction along `formTokens`; a form reads only bytes from its cursor on | 1,800 to 2,400 |
+| 866 | `Spelling.lean` | `IntegerSpellingUnique`, `TextItemSpellingUnique`, `FloatSpellingUnique`, `IntegerMatchSelectsOne`, `ConstructTableTotal`; `AtomOnlyPositionsDeriveNoCall` as an implication | `GrammarUnambiguous`, `RecognitionExact` | nothing beyond item 504's run | a legal spelling is the canonical one of its value; `expr`'s arms `atom`, `call` and `truth_apply` give different trees of one token sequence | 1,200 to 1,800 |
+| 867 | `Rounding.lean` | `RoundBinaryExact` | none | the statement on a dense sample | `roundBinary` gives nonzero bits exactly on their rounding interval | 1,200 to 1,800 |
+| 868 | `FloatLeast.lean` | `FloatCanonicalIsLeast` as an implication, after redefining `canonicalFloat`: the plain candidate is the least multiple of `10^-j` in the interval for the least `j ≥ 1` that has one, and the scientific candidates those with the fewest digits and one more; two conformance cases, `4503599627370509.5_f64` accepted and `4503599627370510.0_f64` rejected by FORM-7 (`l2-proof-probes/float-cases/`), which the active compiler gives (run 47989583779) | `RoundBinaryExact` | the new definition against an exhaustive candidate search on the families of `W1` to `W4` | every candidate is a decimal of the interval; plain and scientific candidates by length | 2,000 to 3,000 |
+| 869 | `GrammarData.lean` | `GrammarDataLiteral` | none | the kernel's time for the name comparisons (0.87 s for the left sides) | names compared once; a first-occurrence argument for `eraseDups` and `listIndex` | 600 to 900 |
+| 870 | `Tables.lean` | `GrammarTablesBounded`, `GrammarStrongLL2`, as implications | `GrammarDataLiteral` | the strict check with its helper fields derived, timed in the kernel (24.5 s as the prototype); a raise of `proof-build` or `proof-build-cached` goes to the owner with that time | "The route for GRAM-1's analysis"; `first2?` and `follow2?` settle by counting | 2,500 to 3,000 |
+| 871 | `Shape.lean` | `DerivationStepsBounded`, `GrammarFollowsInhabited`, as implications | `GrammarDataLiteral`, `GrammarTablesBounded`, `TablesClosed` | the rank and witness lists checked natively | a rank on left corners and the size of empty derivations; a witness of each `FOLLOW_2` in the order the start productions reach it | 1,000 to 1,400 |
+| 872 | `Select.lean` | `TablesClosed`; `FirstSound`, `FollowSound`, `ArmChoiceExact`, as implications | `GrammarStrongLL2`, `GrammarTablesBounded` | nothing beyond item 504's run | a settled table is closed under each rule; a derivation's lookahead lies in its arm's rows and in no other arm's; a shaped token's symbols overlap pairwise | 1,800 to 2,200 |
+| 873 | `Lowering.lean` | `LoweringExact` | none | nothing beyond item 504's run | a decision's name determines its place, so its rules are its arms | 1,200 to 1,600 |
+| 874 | `Recognize.lean` | `RecognitionExact`, `GrammarUnambiguous`, as implications | `ArmChoiceExact`, `LoweringExact`, `DerivationStepsBounded`, `GrammarFollowsInhabited` | nothing beyond the joints' | the stack machine follows any lowered tree, so two trees of one sequence are both its output | 2,000 to 2,500 |
+| 875 | `Delivery.lean` | `DeliveryRecursionExact` | none | the generated families of `D2` and `D3` whole | induction on the tree, the fuel bounded by the tokens; a path list keeps each outcome once (`eraseDups`) | 1,800 to 2,500 |
+| 876 | `RenderLex.lean` | `RenderLexes` as an implication | `LexShaped`, `GrammarDataLiteral`, `GrammarTablesBounded`, `FirstSound`, `FollowSound`, `LoweringExact` | the token pairs the layout joins without a space and the grammar can place side by side | which tokens the layout joins, which pairs the grammar can put side by side, and that each such pair forms the same two tokens | 2,500 to 3,500 |
+| 877 | `RenderInverse.lean` | `RenderParseInverse` as an implication | `RenderLexes`, `LexShaped`, `LexDeterministic`, `SegmentsPartition`, `RecognitionExact`, `GrammarUnambiguous` | nothing beyond item 504's run | a rendering's segments are its items; a token's range changes no judgment | 1,500 to 2,000 |
+| 878 | `Worked.lean` | `WorkedExampleCanonical` as an implication | `RecognitionExact`, `GrammarUnambiguous` | the kernel's time for a Boolean `Shapes` check and for the rendering on the literal tree, with literal constants (lexing EX-1 is 0.71 s) | literal bytes and a literal tree, checked by the kernel with literal constants | 800 to 1,200 |
+| 864 | `Compose.lean`, which it creates | every implication composed; every row of part L2 `proved`; this section brought up to date | every statement above | | | 200 to 400 |
+
+### The joints
+
+Each is a closed `Prop` of `SyntaxStatements.lean` with a row of its own,
+proved by one piece and taken by others only as a premise.
+
+- `LexShaped`: every token raw formation gives has the shape and text that
+  raw formation gives its own bytes (`Tok.shaped`).
 - `RoundBinaryExact`: a positive ratio rounds to nonzero bits of a format
-  exactly when they are bits of the format and it lies in their rounding
-  interval, closed where the significand is even.
+  exactly when they are bits of the format of its sign and it lies in their
+  rounding interval, closed where the significand is even
+  (`FloatBits.valid`, `FloatBits.holds`). Part L5's `RoundIsRounding`
+  (item 859) states the same function, `roundBinary`, otherwise: neither
+  item's proof changes it without the other's.
 - `GrammarDataLiteral`: the lowered rules by index, the nonterminals' names,
-  which of them are productions, the start productions' indices and the
-  overlap masks are the literals the elaborator embeds.
+  which of them are productions, the start productions' indices, the number
+  of lookahead symbols and the overlap masks are the literals
+  `SyntaxProof/Embedded.lean` embeds.
 - `GrammarTablesBounded`: `FIRST_2` and `FOLLOW_2` settle, and each set lies
   in the literal table's.
-- `TablesClosed`, `FirstSound`, `FollowSound`: a settled table holds each
-  rule's contribution; the first two terminals of a lowered tree lie in its
-  symbol's `FIRST_2`; what follows a child of a rule, then a string of the
-  rule's `FOLLOW_2`, lies in the child's.
-- `ArmChoiceExact`: where what follows a nonterminal is in its `FOLLOW_2`,
-  `chooseArm` gives the rule of any lowered tree of it over shaped tokens,
-  and what follows each child is in the child's `FOLLOW_2`. It is stated
-  over lookahead sets, so a continuation needs no token.
+- `TablesClosed`: a settled table holds each lowered rule's contribution,
+  and `FOLLOW_2` holds `SOURCE_END` twice for each start production.
+- `FirstSound`: the first two terminals of a lowered tree lie in its
+  symbol's `FIRST_2`.
+- `FollowSound`: at a node of a lowered tree, the terminals of the children
+  after a nonterminal child, then a string of the node's `FOLLOW_2`, begin
+  with a string of the child's.
+- `ArmChoiceExact`: where `admissible` holds of the sets that follow a node,
+  `chooseArm` gives the node's rule at it, over shaped tokens, and
+  `admissible` holds of what follows each nonterminal child; `SOURCE_END`
+  may follow each start production. It is stated over lookahead sets, so a
+  continuation needs no token. `admissible a las` asks that the symbols of
+  each of the first two sets of `las`, the two `chooseArm` reads, overlap
+  pairwise, and that a pair of them is a string of `FOLLOW_2(a)`. The
+  pairwise overlap is needed: `laOverlap` is false of two distinct external
+  predicates and `strongLL2` excludes two arms only where their rows meet on
+  symbols `laOverlap` relates, so under the sets of every symbol `chooseArm`
+  takes an optional's consuming arm at a tree of its exit arm (the
+  fixture's guard after `optDecision`). The sets a record gives overlap
+  pairwise: a shaped token satisfies at most one external predicate, and the
+  one token its fixed atom forms satisfies what it does; item 872 proves it
+  inside `ArmChoiceExact`.
 - `LoweringExact`: a production's derivation trees are the flattenings of
   the lowered grammar's trees of it, a decision's children joining its
   production's node.
@@ -464,11 +533,66 @@ The joint statements, each a closed `Prop` with a row of its own:
   fewer than `(tokens + 1) * 4096`.
 - `GrammarFollowsInhabited`: every nonterminal's `FOLLOW_2` holds a string.
 - `RenderLexes`: the rendering of a start production's tree over shaped
-  tokens, with no lower word followed by `.` and a mode word, forms its
-  tokens again.
+  tokens, with no lower word followed by `.` and a mode word
+  (`modeStepFree`), forms its tokens again.
 
-A piece that states a property of every derived tree first runs it natively
-over the conformance cases that derive, as `lake exe syntax` reads them, and
-over generated sources, and corrects the statement the L9 way if a case
-fails: `RenderLexes` and `RenderParseInverse` were probed on one family
-only, and `RoundBinaryExact`, `LoweringExact` and `ArmChoiceExact` on none.
+### The shared files
+
+The shared files are `Grammar.lean` to `Constructs.lean` of
+`proof/Whitefoot/` along their imports (`Lexer`, `Literals`, `Terminals`,
+`Analysis`, `Derive`, `Segments`, `Front`, `Render`, `Delivery`) and
+`Example.lean`; `SyntaxStatements.lean`; `SyntaxProof/Lowered.lean`, the
+definitions the joints share; `SyntaxProof/Embedded.lean`, the literals;
+`SyntaxProof/Shared.lean`, the lemmas more than one piece needs
+(`derives_iff_shapes`, `LTree.tokens_flatten`, `satisfies_of_shape_text`,
+`shaped_of_shape_text`) and the proof of `ConditionalFormsNeverCompete`;
+`proof/Embed.lean`, the elaborators; and
+`proof/Fixtures/SyntaxStatementChecks.lean`, the checks. A piece file imports
+`SyntaxProof/Shared.lean` and nothing of the machine (`Rows`, `Forms`, the
+interpreter): `Tree.all`, `Tree.subtrees`, `formBlocks` and `valueForm?`,
+which the statements read, are in `Delivery.lean`, so a change to the
+machine rebuilds no piece.
+
+### How a piece starts
+
+- It first runs its statements natively, as stated, over every conformance
+  case of the overlay: a throwaway change to `proof/Syntax.lean`, whose
+  `caseRecords` and `judgeCase` give each case's records, bytes, tokens and
+  tree, run by the check `proof` (stage `proof-syntax`) and not merged; then
+  what its row of the table names. The fast workflow stops the stage at
+  900 s (run 48005999477 was stopped there), so a statement evaluated at
+  every node of a tree is evaluated in one pass, as the fixture's `walk`
+  does, and the run prints as it goes and stops itself before the limit with
+  what it has found; item 504's run below is the pattern.
+- In the kernel ("What the kernel evaluates"): force a value used twice to a
+  numeral; compare each name once with a literal; pass a literal proved
+  equal to a model constant instead of unfolding the constant in a loop; and
+  give each heavy check its own theorem, in a module of its own that imports
+  `SyntaxProof/Embedded.lean` and not `SyntaxStatements.lean`, so that its
+  time is read from the build and a fix to a shared statement does not pay
+  it again. The piece's own file imports that module and derives its
+  statement.
+
+### Fixes to the shared statements
+
+A piece that finds a joint, a statement or a definition of the shared files
+wrong commits the counterexample to the fixture file, makes the smallest fix
+in its own work as a commit of its own, adds the fix to this list, and
+reports it to the owner in a question of its work; the other pieces take it
+when they merge main. A defect of a rule of the draft is amended on main as
+an ordinary specification change, and a build budget too small for a piece
+is raised by a question to the owner that gives the measured times.
+
+Item 504 made these after the probes:
+
+- `admissible` first asked only that the sets that follow hold a pair of
+  `FOLLOW_2`, and `ArmChoiceExact` was then false (the witness under
+  `ArmChoiceExact` above). It now asks that each set's symbols overlap
+  pairwise, and of the first two sets only, the two `chooseArm` reads: the
+  joint is no weaker, and a check of it reads two sets, not the rest of the
+  record.
+- `blockPaths`, GIVE-1's path judgment, listed every path of a block, `2^k`
+  of them for `k` statements that each reach their end two ways. It keeps
+  each outcome, a count of deliveries and an end, once: the judgments read
+  only which outcomes occur, so no statement's truth changes, and the
+  fixture judges a block of 40 such conditionals (`manyWays`).
