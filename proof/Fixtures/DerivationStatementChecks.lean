@@ -394,4 +394,24 @@ def dupRead : Problem :=
 #guard decide dupRead.WellFormed
 #guard orders.all (fun s => derive s dupRead == .undecided [7])
 
+-- Temporary: print the outcome of each order and the root's near atoms.
+def outcomeText : Outcome → String
+  | .proved => "proved"
+  | .refuted => "refuted"
+  | .undecided js => "undecided " ++ toString js
+  | .over _ => "over"
+
+#eval (throw (IO.userError ("dupRead outcomes: " ++
+  String.intercalate "; " (orders.map (fun s => outcomeText (derive s dupRead))))) : IO Unit)
+
+#eval (throw (IO.userError ("dupRead root pairs: " ++
+  toString ((elaborate dupRead .negated).ctx Strategy.canon).rootPairs ++ " near: " ++
+  toString (((elaborate dupRead .negated).ctx Strategy.canon).nearAtoms
+    (((elaborate dupRead .negated).ctx Strategy.canon).settle (elaborate dupRead .negated).root)))) : IO Unit)
+
+#eval (throw (IO.userError ("dupRead root choices: " ++
+  toString ((((elaborate dupRead .negated).ctx Strategy.canon).settle
+    (elaborate dupRead .negated).root).choices.map (fun ch => (ch.join, ch.atom, ch.names, ch.cases.length))) ++
+  " reads: " ++ toString ((elaborate dupRead .negated).st.reads.map (fun r => (r.atom, r.ver))))) : IO Unit)
+
 end DerStatementCheck
