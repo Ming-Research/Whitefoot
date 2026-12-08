@@ -253,11 +253,11 @@ ResolutionUnique L5 proved resolutionUnique
 ExchangeSamePlaceUnchanged L5 proved exchangeSamePlaceUnchanged
 
 # #856 OpProof/Hull.lean
-CornerHullExact L5 open
-SingletonHullIsValue L5 open
-IntervalSound L5 open
-GenericConversionJudgmentSound L5 open
-DecidedTestRemovalKeepsFacts L5 open
+CornerHullExact L5 proved cornerHullExact
+SingletonHullIsValue L5 proved singletonHullIsValue
+IntervalSound L5 proved intervalSound
+GenericConversionJudgmentSound L5 proved genericConversionJudgmentSound
+DecidedTestRemovalKeepsFacts L5 proved decidedTestRemovalKeepsFacts
 
 # #857 OpProof/FactsExact.lean
 ResultFactsSoundExact L5 open
