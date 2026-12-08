@@ -11,6 +11,7 @@ use std::sync::OnceLock;
 use super::conformance_walk::{cases_in, check_case, conformance_cases, over_cases};
 use crate::semantic::kernel::certificate::{Outcome as Certified, form};
 use crate::semantic::kernel::certificate::recording::{NotPosed, Records as CertificateRecords, Recording as Certificates};
+use crate::semantic::kernel::certificate::rejection::Rejection;
 use crate::semantic::kernel::derive::Outcome;
 use crate::semantic::kernel::property::recording::{Record as PropertyRecord, Recording as Properties};
 use crate::semantic::kernel::relation::recording::{FormationRecord, Recording as Relations};
@@ -373,14 +374,28 @@ fn verdict_words(verdict: &Result<Certified, NotPosed>) -> String {
         Ok(Certified::Holds) => "holds".to_owned(),
         Ok(Certified::Rejected(rejection)) => {
             let render = rejection.render();
-            let condition = render
-                .lines()
-                .find_map(|line| line.strip_prefix("condition: ").or_else(|| line.strip_prefix("name: ")))
-                .unwrap_or_default()
-                .to_owned();
-            format!("rejects {}: {condition}", rejection.rule())
+            let field = |key: &str| render.lines().find_map(|line| line.strip_prefix(key)).unwrap_or_default();
+            let words = match rejection {
+                Rejection::Prf1(_) => field("condition: ").to_owned(),
+                Rejection::Prf2(payload) => format!(
+                    "`{}`, found by {}{}",
+                    payload.name,
+                    field("found by: "),
+                    payload
+                        .takes
+                        .map_or_else(String::new, |takes| format!("; values its instance takes: {takes}"))
+                ),
+            };
+            format!("rejects {}: {words}", rejection.rule())
         }
-        Ok(Certified::TargetNotDerived(judgment)) => format!("REL-6: target not derived ({:?})", judgment.outcome),
+        Ok(Certified::TargetNotDerived(judgment)) => format!(
+            "rejects REL-6: the target is not derived with the steps, {}",
+            match judgment.outcome {
+                Outcome::Refuted => "refuted",
+                Outcome::OverCeiling(_) => "over a ceiling",
+                Outcome::Open { .. } | Outcome::Proved => "unproved",
+            }
+        ),
         Ok(Certified::Unsupported(why)) => format!("not judged: {why}"),
         Err(NotPosed::Retired(retired)) => format!("not posed: the draft grammar refuses a {retired:?} step"),
     }

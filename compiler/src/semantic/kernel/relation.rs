@@ -8,8 +8,10 @@
 //! its selection fixed, its operands in order, and a polarity. A range clause
 //! adds one bounded `forall` outside. The place a relation is written
 //! supplies only an environment, [`Env`]: which names resolve, whether an
-//! entry version exists, and whether a result is bound. No site selects the
-//! shapes it admits.
+//! entry version exists, whether a result is bound, and the binder a type
+//! invariant reads. No site selects the shapes it admits. A form that fails
+//! a condition of [REL-5] is refused at the smallest node that fails it,
+//! with the [`Refusal`] a rejection under the draft's rules prints.
 //!
 //! The atoms are generic over their term key. Formation keys them by
 //! [`Read`]: a read of the state, or the result of one pure and total row
@@ -32,7 +34,10 @@ use crate::{DeclarationId, NodePath};
 use super::super::model::{BindingId, CheckedMeasure, CheckedType, FloatType};
 
 pub(crate) use exact::Exact;
-pub(crate) use form::{CallForm, Connective, Env, Literal, Name, Operand, Parts, Selected, StepForm, form, form_atoms};
+pub(crate) use form::{
+    CallForm, Connective, Env, Literal, Name, Operand, Parts, Selected, StepForm, Unanswered, form,
+    form_atoms,
+};
 
 /// A formed relation: one plain relation, or a range clause.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -494,8 +499,16 @@ pub(crate) struct Read {
 /// Why a relation is not formed.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum FormationFailure {
-    /// The written form states no relation: the node and the reason.
+    /// The written form fails a condition of [REL-5]: the smallest node
+    /// whose condition fails, and how it fails it.
     Refused { node: NodePath, reason: Refusal },
+    /// The written form is one a rule the draft defines before [REL-5]
+    /// rejects at the node REL-5 would cite, so that rule is the one
+    /// rejection there [DIAG-4] and REL-5 cites nothing: a reference not
+    /// followed by `^`, or a run or a window's pages read whole rather than
+    /// by an element or a measure, which TYPE-7 rejects at the complete
+    /// place.
+    Preceded { node: NodePath, rule: &'static str },
     /// A compiler limit, never a source verdict.
     Unsupported { node: NodePath, limit: Limit },
     /// The canonical tree or the environment broke an invariant: a compiler
@@ -509,19 +522,139 @@ pub(crate) enum Limit {
     /// A final coefficient or constant lies outside `i128`.
     BeyondI128,
     /// A value equality expands into more parts than one relation holds,
-    /// or, over a type that holds itself through a `Box`, without end.
+    /// over a type its expansion meets again inside itself, or over an array
+    /// whose length is a symbolic const into no listed count.
     EqualityParts,
+    /// `!=` between two values whose value equality has a payload part,
+    /// written in a range clause. The clause states each conclusion where
+    /// the reads it depends on are defined [REL-4], and the payload reads
+    /// inside the equality this complements are not among them, while this
+    /// formation's payload reads carry their own definedness.
+    RangePayloadDisequality,
+    /// A const argument an instance derives by a quotient, a remainder or a
+    /// product of two symbolic consts, which no affine sum over the const
+    /// generics states.
+    DerivedConstArgument,
+    /// A product whose constant factor names a const generic this instance
+    /// does not fix, such as `n * x` at a generic function's symbolic
+    /// instance: a product [REL-2] admits, which no integer coefficient of
+    /// an affine sum states.
+    SymbolicFactor,
 }
 
-/// The reason a written form is refused. It carries no rule id: the draft's
-/// [REL-1] states no rejection yet.
+/// How a written form fails a condition of [REL-5]; [`Refusal::condition`]
+/// gives the condition's ordinal. A rejection under the draft's rules
+/// prints the reason by its name.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Refusal {
-    /// A product of two non-constant factors, or a value no affine
-    /// expression denotes.
-    NonAffine,
-    /// A name, an entry version or a result the environment does not bind.
-    Unbound,
-    /// A form no site admits today, the same in every environment.
-    NoSiteAdmits,
+pub enum Refusal {
+    /// A product of two factors neither of which is a constant expression,
+    /// a const generic counting as a constant [REL-2].
+    Product,
+    /// A form that is no value of a relation [REL-2]: a call of a function
+    /// or a constructor, a borrow, a `move`, a literal of no integer or
+    /// float type, a truth value as an operand, or a row whose domain does
+    /// not hold for every operand or that has no relation meaning.
+    NotAValue,
+    /// A value of a type that is not an integer where an affine integer
+    /// expression is written: an operand of `+`, `-` or `*`, a range
+    /// endpoint, or a side of an ordering comparison [REL-1, REL-2].
+    NotAnInteger,
+    /// A clause whose value states no atom, such as an integer written
+    /// alone [REL-1].
+    NotARelation,
+    /// A step the selected value does not have: a field or payload its
+    /// type does not declare, a subscript of a value with no elements, a
+    /// range step, a step after a measure, or a step on a range binder, a
+    /// constant or a definition that is not a read [REL-2].
+    NoSuchStep,
+    /// A root the place's row does not admit: a result outside a
+    /// postcondition or in place of its route's field binders, or a
+    /// binding not live where the relation is written [REL-3].
+    UnboundRoot,
+    /// An entry former or `unchanged` over a read with no second version:
+    /// outside a postcondition, or not below a reference parameter whose
+    /// effect row writes it [MSR-3].
+    NoTwoVersions,
+    /// A variant atom whose operand has no variants, or which names a
+    /// variant its operand's type does not declare.
+    NotAVariant,
+    /// A value equality whose two sides are not of one equality type
+    /// [OP-16].
+    NotAnEqualityType,
+    /// A type invariant whose relation does not read its binder.
+    BinderUnread,
+    /// A range clause with more than two bound variables.
+    ManyBinders,
+    /// A range conclusion that requires two variants at one key, or a
+    /// variant its guards exclude.
+    ConflictingVariants,
+}
+
+impl Refusal {
+    /// Every reason, in declaration order.
+    #[cfg(test)]
+    pub(crate) const ALL: [Self; 12] = [
+        Self::Product,
+        Self::NotAValue,
+        Self::NotAnInteger,
+        Self::NotARelation,
+        Self::NoSuchStep,
+        Self::UnboundRoot,
+        Self::NoTwoVersions,
+        Self::NotAVariant,
+        Self::NotAnEqualityType,
+        Self::BinderUnread,
+        Self::ManyBinders,
+        Self::ConflictingVariants,
+    ];
+
+    /// The ordinal of the condition of [REL-5] the form fails.
+    #[must_use]
+    pub const fn condition(self) -> u32 {
+        match self {
+            Self::Product
+            | Self::NotAValue
+            | Self::NotAnInteger
+            | Self::NotARelation
+            | Self::NoSuchStep
+            | Self::UnboundRoot => 1,
+            Self::NoTwoVersions | Self::NotAVariant | Self::NotAnEqualityType => 2,
+            Self::BinderUnread => 4,
+            Self::ManyBinders | Self::ConflictingVariants => 5,
+        }
+    }
+
+    /// The rules the draft defines before [REL-5] whose own text rejects
+    /// some form of this reason at the node REL-5 would cite: where the
+    /// active checker rejects that node, or one containing it, by one of
+    /// them, that rejection is the one there [DIAG-4]. TYPE-5 rejects a field
+    /// or measure its base's type lacks, an operand whose type its position
+    /// does not fix and a place base whose lookup fails; TYPE-7 a borrow or
+    /// move of a run referent and a referent step after no reference; REF-4
+    /// a range step over a base with no range kind; OP-4 a subscript of a
+    /// base whose cell admits none.
+    #[must_use]
+    pub const fn earlier_rules(self) -> &'static [&'static str] {
+        match self {
+            Self::NotAValue => &["TYPE-5", "TYPE-7"],
+            Self::NotAnInteger | Self::UnboundRoot => &["TYPE-5"],
+            Self::NoSuchStep => &["TYPE-5", "TYPE-7", "REF-4", "OP-4"],
+            Self::Product
+            | Self::NotARelation
+            | Self::NoTwoVersions
+            | Self::NotAVariant
+            | Self::NotAnEqualityType
+            | Self::BinderUnread
+            | Self::ManyBinders
+            | Self::ConflictingVariants => &[],
+        }
+    }
+
+    /// Whether the refusal follows from the place's environment: a root or a
+    /// version it does not bind, or a binder it requires. The same relation
+    /// under another place's environment may form.
+    #[cfg(test)]
+    pub(crate) const fn follows_from_place(self) -> bool {
+        matches!(self, Self::UnboundRoot | Self::NoTwoVersions | Self::BinderUnread)
+    }
 }

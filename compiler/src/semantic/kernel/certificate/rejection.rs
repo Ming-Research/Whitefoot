@@ -5,6 +5,7 @@
 
 use super::super::derive::instances::Ceiling;
 use super::super::derive::{Judgment, Outcome as Derived};
+use super::super::relation::Refusal;
 use super::Target;
 use crate::NodePath;
 use crate::semantic::check::repairs::certificate_repair;
@@ -181,8 +182,8 @@ impl Lookup {
 }
 
 /// [REL-6]'s payload for a local invariant whose target is not derived with
-/// its certificate's steps: the place, the clause, the first atom not
-/// derived, the disposition and the residual.
+/// its certificate's steps: the place, the relation's clause, the instance,
+/// its first atom not derived and the disposition [DIAG-1].
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct Rel6 {
     pub(crate) node: NodePath,
@@ -190,36 +191,38 @@ pub(crate) struct Rel6 {
     pub(crate) place: String,
     /// The target as written.
     pub(crate) clause: String,
+    /// The instance owed: a local invariant's row substitutes nothing, so it
+    /// is the clause [REL-3].
+    pub(crate) instance: String,
     pub(crate) first_atom: String,
     pub(crate) disposition: Disposition,
-    pub(crate) residual: Vec<String>,
     pub(crate) repair: Vec<Alternative>,
 }
 
 impl Rel6 {
     /// The rejection of a local invariant named `place` whose target the
-    /// certificate's steps do not derive [REL-6]. A residual part with no
-    /// spelling of its own is described in words between marks.
+    /// certificate's steps do not derive [REL-6]. The first atom is the
+    /// target where the problem leaves one part of it open; where an
+    /// equality leaves both its members open, the first is described in
+    /// words between marks, having no spelling of its own.
     pub(crate) fn of(target: &Target, place: &str, judgment: &Judgment) -> Self {
         let disposition = match &judgment.outcome {
             Derived::Refuted => Disposition::Refuted,
             Derived::OverCeiling(ceiling) => Disposition::OverCeiling(*ceiling),
             Derived::Open { .. } | Derived::Proved => Disposition::Unproved,
         };
-        let residual = if judgment.residual.len() <= 1 {
-            vec![target.spelling.clone()]
+        let first_atom = if judgment.residual.len() <= 1 {
+            target.spelling.clone()
         } else {
-            (1..=judgment.residual.len())
-                .map(|part| format!("\u{ab}part {part} of the target\u{bb}"))
-                .collect()
+            "\u{ab}part 1 of the target\u{bb}".to_owned()
         };
         Self {
             node: target.node.clone(),
             place: place.to_owned(),
             clause: target.spelling.clone(),
-            first_atom: residual[0].clone(),
+            instance: target.spelling.clone(),
+            first_atom,
             disposition,
-            residual,
             repair: vec![Alternative::AddStep {
                 clause: target.spelling.clone(),
             }],
@@ -231,9 +234,9 @@ impl Rel6 {
             "[REL-6]".to_owned(),
             format!("place: invariant {}", self.place),
             format!("clause: {}", self.clause),
+            format!("instance: {}", self.instance),
             format!("first atom not derived: {}", self.first_atom),
             format!("disposition: {}", self.disposition.describe()),
-            format!("residual: {}", self.residual.join(", ")),
         ];
         for alternative in &self.repair {
             lines.push(format!("repair: {}", certificate_repair(alternative)));
@@ -246,8 +249,9 @@ impl Rel6 {
 /// change at the rejected construct [DIAG-5].
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum Alternative {
-    /// A step that does not form: spell its values with bindings live here.
-    UseLiveSpelling { step: String },
+    /// A step that does not form: the source change that lets it form, by
+    /// how its formation fails [REL-5].
+    FormStep { step: String, reason: Refusal },
     DeleteStep { step: String },
     /// A multiplicity of no unsigned integer type: bind it to one first.
     BindUnsigned { multiplicity: String },
@@ -284,7 +288,7 @@ impl Alternative {
     /// The kind of an alternative, for the test that every kind is pinned.
     pub(crate) const fn kind(&self) -> &'static str {
         match self {
-            Self::UseLiveSpelling { .. } => "use-live-spelling",
+            Self::FormStep { .. } => "form-step",
             Self::DeleteStep { .. } => "delete-step",
             Self::BindUnsigned { .. } => "bind-unsigned",
             Self::NameFound { .. } => "name-found",

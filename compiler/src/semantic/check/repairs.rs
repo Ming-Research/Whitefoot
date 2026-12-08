@@ -55,6 +55,51 @@ pub(super) const fn entry_outside_postcondition_repair() -> &'static str {
     "if this expression should read the current value, replace this `entry(...)` former with the place inside its parentheses; entry-state reads belong only in an ensures clause on a reference parameter whose declared row writes it"
 }
 
+/// [REL-5] a written form the draft's rules do not form, by how it fails
+/// the rule's condition: each sentence names the source change at the
+/// refused form that lets the relation form.
+pub(super) const fn relation_not_formed(reason: super::super::RelationRefusal) -> &'static str {
+    use super::super::RelationRefusal;
+    match reason {
+        RelationRefusal::Product => {
+            "multiply only by a constant expression: write one factor as an integer literal, a named integer const or an integer const generic"
+        }
+        RelationRefusal::NotAValue => {
+            "replace it with a value a relation reads: a parameter, a binding or a constant, a field, element or measure of one, or a total operation over such values; a relation calls no function and moves or borrows nothing"
+        }
+        RelationRefusal::NotAnInteger => {
+            "compare and add integers only: read an integer field, element or measure of the value, or compare two values of one equality type with `==` or `!=`"
+        }
+        RelationRefusal::NotARelation => {
+            "state a comparison of the value in its place, such as with `<=` against a bound or with `!=` against zero"
+        }
+        RelationRefusal::NoSuchStep => {
+            "write only the steps the value's type has: a field it declares, a payload field of one of its variants, a subscript of a value with elements, and a measure its type has as the last step"
+        }
+        RelationRefusal::UnboundRoot => {
+            "read only the roots this place binds: a requirement reads the parameters, named consts, const generics and its block's definitions, a postcondition also the results or its route's field binders, and an invariant the bindings live where it is written"
+        }
+        RelationRefusal::NoTwoVersions => {
+            "write `entry` and `unchanged` only in an `ensures`, over a place below a reference parameter whose effect row writes it"
+        }
+        RelationRefusal::NotAVariant => {
+            "test with `is` a value whose type has variants, naming a variant its type declares"
+        }
+        RelationRefusal::NotAnEqualityType => {
+            "compare with `==` or `!=` only two values of one equality type, whose parts are integers and variant tags, and compare an integer field of other values on its own"
+        }
+        RelationRefusal::BinderUnread => {
+            "read the invariant's binder in its relation, such as a field of it, or delete an invariant that states nothing about the type's values"
+        }
+        RelationRefusal::ManyBinders => {
+            "state the fact over at most two bound variables, or split it into facts over fewer"
+        }
+        RelationRefusal::ConflictingVariants => {
+            "read one variant of an element in a conclusion with its guards, and state each other variant in a conclusion of its own"
+        }
+    }
+}
+
 pub(super) mod writer_operations;
 pub(super) mod writer_ownership;
 pub(super) mod writer_references;
@@ -1902,9 +1947,7 @@ pub(in crate::semantic) fn certificate_repair(
 ) -> String {
     use super::super::kernel::certificate::rejection::Alternative;
     match alternative {
-        Alternative::UseLiveSpelling { step } => format!(
-            "write the step `{step}` over the bindings live at the invariant, the function's parameters and named consts"
-        ),
+        Alternative::FormStep { step, reason } => format!("in the step `{step}`, {}", relation_not_formed(*reason)),
         Alternative::DeleteStep { step } => format!("delete the step `{step}`"),
         Alternative::BindUnsigned { multiplicity } => format!(
             "in place of `{multiplicity}`, name a live binding or a named const of an unsigned integer type, binding the value with a `let` of that type before the invariant where it is proved nonnegative"

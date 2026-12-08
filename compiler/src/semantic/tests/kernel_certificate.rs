@@ -284,7 +284,7 @@ fn a_step_that_does_not_form_rejects_before_redundancy() {
         premise: Premise::Comparison {
             relation: Err(FormationFailure::Refused {
                 node: NodePath { components: vec![8, 1] },
-                reason: Refusal::NonAffine,
+                reason: Refusal::Product,
             }),
             multiplicity: None,
         },
@@ -301,7 +301,7 @@ fn a_step_that_does_not_form_rejects_before_redundancy() {
     assert_eq!(payload.node, NodePath { components: vec![8, 1] });
     assert_eq!(
         payload.repair.iter().map(Alternative::kind).collect::<Vec<_>>(),
-        vec!["use-live-spelling", "delete-step"]
+        vec!["form-step", "delete-step"]
     );
 }
 

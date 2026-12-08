@@ -376,14 +376,15 @@ fn on_values(
 fn formation<'r, T>(step: &Step, formed: Result<&'r T, &FormationFailure>) -> Result<&'r T, Fault> {
     match formed {
         Ok(formed) => Ok(formed),
-        Err(FormationFailure::Refused { node, .. }) => Err(Fault::Rejected(Box::new(Rejection::Prf1(Prf1 {
+        Err(FormationFailure::Refused { node, reason }) => Err(Fault::Rejected(Box::new(Rejection::Prf1(Prf1 {
             node: node.clone(),
             step: Some(step.spelling.clone()),
             condition: Condition::Formation,
             derivation: None,
             repair: vec![
-                Alternative::UseLiveSpelling {
+                Alternative::FormStep {
                     step: step.spelling.clone(),
+                    reason: *reason,
                 },
                 Alternative::DeleteStep {
                     step: step.spelling.clone(),
