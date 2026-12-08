@@ -891,10 +891,17 @@ def sourceRowWith {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params
       -- scope at the return itself, which records it [REF-2].
       let returnWith : Held → Row Q := fun h =>
         match prm.release pt act (memo.pointScope f pt.pos pt.phase) with
-        | [] => .finish (.ret (some h))
+        | [] =>
+          (match h with
+           | .owned v => .finish (.ret (some v))
+           | _ => .outside "a return of a reference")
         | rel => .write (Place.binding act "%ret") h (.finish (.scopeExit [] rel (mk { pt with phase := 4 } [])))
       match s.prod, pt.phase with
-      | _, 4 => .consume (Place.binding act "%ret") fun h => .finish (.ret (some h))
+      | _, 4 =>
+        .consume (Place.binding act "%ret") fun h =>
+          (match h with
+           | .owned v => .finish (.ret (some v))
+           | _ => .outside "a return of a reference")
       | "let_stmt", ph =>
         match formOf s, valueForm? s with
         | some (_, "tuple"), _ =>

@@ -77,9 +77,20 @@ inductive Loc (Ty : Type) where
 
 /-- A question the overlap judgment asks of the state at the point it judges:
 two captured values are distinct, one is below another or at most another, a
-captured value is below or at most a base's `len`, or the enum at a place
-holds a variant. The state and the one derivation answer it (parts L8 and L9);
-here the answer is a parameter, `pr`. -/
+captured value is below or at most a base's `len`, the enum at a place holds a
+variant, or two places with different roots that no root separates select
+disjoint storage. The state and the one derivation answer the first five
+(parts L8 and L9); here the answer is a parameter, `pr`. At a node of a
+function the last, `apart`, is answered by that function's effect row and
+contract, part L6's `rowApart`: each place a reference parameter's referent
+holds is known only along the paths the row names [STATE-6], and every caller
+compared those paths across its arguments [EFF-5]. That is the node's answer
+for every judgment that asks OWN-7 there; chapter 9's judgments read it
+through `OverlapAt.withRow`, and a judgment that takes `pr` as a parameter
+reads it once its `pr` at the node is built from the same row. Until then
+the derivation that answers its other questions answers `apart` no, so such
+places overlap for it, which refuses more and admits no pair `rowApart`
+refuses. -/
 inductive Query (Ty : Type) where
   | ne (a b : Sym)
   | lt (a b : Sym)
@@ -87,6 +98,7 @@ inductive Query (Ty : Type) where
   | ltLen (i : Sym) (base : RPlace Ty)
   | leLen (i : Sym) (base : RPlace Ty)
   | variant (p : RPlace Ty) (v : Nat)
+  | apart (p q : RPlace Ty)
   deriving DecidableEq, Repr
 
 /-- What the judgment says of two places: one place, disjoint, equal or
@@ -291,10 +303,16 @@ def rootsApart : SRoot → SRoot → Bool
 `b` are; with only `k <= l` proved they are equal or disjoint, so they
 overlap; and `grid[k]` against `grid[i][j]` is decided at `k` against `i`. Two
 places of one length whose every position is transparent are equal or
-disjoint (`sameOrDisjoint`), which the exchange reads [OP-11]. -/
+disjoint (`sameOrDisjoint`), which the exchange reads [OP-11]. Two places
+with different roots that `rootsApart` does not separate, such as the
+referents of two reference parameters, are disjoint where the state answers
+that they are apart (`Query.apart`): each reference parameter's referent is a
+root of its own, known only along the paths its function's row names
+[STATE-6], which is the ground "different roots" of [EFF-5]. -/
 def judge (tc : TypeCells Ty) (pr : Query Ty → Bool) (p q : RPlace Ty) : PathVerdict :=
   if p.root == q.root then judgeSteps tc pr ⟨p.root, []⟩ p.steps q.steps true
-  else if rootsApart p.root q.root then .disjoint else .overlap
+  else if rootsApart p.root q.root then .disjoint
+  else if pr (.apart p q) then .disjoint else .overlap
 
 -- spec OWN-7 4d1793a1f2b84dd6
 /-- Two resolved places overlap exactly when the judgment does not separate
@@ -356,15 +374,29 @@ place at that depth, or the elements it selects there. -/
 def takeLevels (s : List (StepR Ty)) (n : Nat) : List (StepR Ty) :=
   (((List.range (s.length + 1)).reverse.find? fun k => decide (levelsOf (s.take k) ≤ n)).map s.take).getD []
 
+/-- Whether the depth of a place below one root says nothing of its depth
+below the other: two different roots, one of them a reference parameter,
+whose target is a caller's place at a depth the body does not know [REF-1].
+A caller may pass `&w` and `&w[1]`, so a place below the one may be a proper
+ancestor of a place below the other at any depths. -/
+def depthsUnknown : SRoot → SRoot → Bool
+  | .refParam x, .refParam y => x != y
+  | .refParam _, _ | _, .refParam _ => true
+  | _, _ => false
+
 /-- Whether `w` may be a proper prefix of `t`, a destructive write's question
 [REF-2]: possible proper ancestry, a judgment distinct from overlap. Ancestry
 is depth in storage, not the count of written steps: `x[lo..hi][i]` is the
 element `x[lo + i]`, one level below `x`, so `w` is compared with `t`'s place
-at `w`'s own depth (`levelsOf`, `takeLevels`). -/
+at `w`'s own depth (`levelsOf`, `takeLevels`). Below roots whose depths are
+unknown to each other (`depthsUnknown`) the judgment is conservative, as
+[REF-2] asks: `w` may be a proper prefix of `t` unless the two are disjoint. -/
 def mayProperPrefix (tc : TypeCells Ty) (pr : Query Ty → Bool) : Loc Ty → Loc Ty → Bool
   | .path w, .path t =>
-    decide (levelsOf w.steps < levelsOf t.steps) &&
-      judge tc pr w { t with steps := takeLevels t.steps (levelsOf w.steps) } != .disjoint
+    if depthsUnknown w.root t.root then judge tc pr w t != .disjoint
+    else
+      decide (levelsOf w.steps < levelsOf t.steps) &&
+        judge tc pr w { t with steps := takeLevels t.steps (levelsOf w.steps) } != .disjoint
   | .cover _ t s, .cover _ u s' =>
     if t == u then
       decide (levelsOf s < levelsOf s') &&
@@ -376,8 +408,10 @@ def mayProperPrefix (tc : TypeCells Ty) (pr : Query Ty → Bool) : Loc Ty → Lo
 question [REF-2], depth compared as `mayProperPrefix` compares it. -/
 def mayPrefixOrSelf (tc : TypeCells Ty) (pr : Query Ty → Bool) : Loc Ty → Loc Ty → Bool
   | .path c, .path t =>
-    decide (levelsOf c.steps ≤ levelsOf t.steps) &&
-      judge tc pr c { t with steps := takeLevels t.steps (levelsOf c.steps) } != .disjoint
+    if depthsUnknown c.root t.root then judge tc pr c t != .disjoint
+    else
+      decide (levelsOf c.steps ≤ levelsOf t.steps) &&
+        judge tc pr c { t with steps := takeLevels t.steps (levelsOf c.steps) } != .disjoint
   | .cover _ t s, .cover _ u s' =>
     if t == u then
       decide (levelsOf s ≤ levelsOf s') &&
@@ -419,13 +453,19 @@ def Sel.places : Sel → List Place
   | .one p => [p]
   | .elems _ es => es
 
-/-- The machine's places a root selects: a binding's own place, a reference
-parameter's target or elements, a constant, or the state of the object a
-binding's handle names. -/
+/-- The binding of an activation that holds the reference its reference
+parameter `x` was passed on entry. The parameter's own binding is a reference
+variable, which an assignment may rebind [REF-1], while a path rooted at the
+parameter's target names what the caller passed. -/
+def entryName (x : String) : String := s!"$in{x}"
+
+/-- The machine's places a root selects: a binding's own place, the target
+or elements a reference parameter was passed on entry (`entryName`), a
+constant, or the state of the object a binding's handle names. -/
 def rootSel (st : Store) (act : ActId) : SRoot → Option Sel
   | .binding x => some (.one (Place.binding act x))
   | .refParam x =>
-    match st.root? (.binding act x) with
+    match st.root? (.binding act (entryName x)) with
     | some (.ref p) => some (.one p)
     | some (.range b es) => some (.elems b es)
     | _ => none
@@ -548,29 +588,159 @@ def Query.holds (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId)
       | some (.owned (.agg _ t _)) => t == v
       | _ => false
     | _ => false
+  | .apart p q =>
+    let ps := ((concretize tc val st act p).map Sel.places).getD []
+    let qs := ((concretize tc val st act q).map Sel.places).getD []
+    ps.all fun a => qs.all fun b => !a.overlaps b
 
 -- spec WIN-1 52d4f3ea111da7fb
 -- spec WIN-1 a8f113fb095a55e0
 -- spec WIN-1 a507234dfc3a8b6e
-/-- Whether a storage value of type `t` has the shape of [WIN-1]: its `cap`
-slots hold a value exactly at the `len` logical offsets from `head`, at the
-slots the subscript cell gives, and no value at every other slot. A type with
-no window stores `cap = len`, so each of its `len` slots holds a value. The
-shape is the whole state of the window: no slot carries a tag, and a slot at a
-logical offset below `len` always holds a value. -/
-def windowShaped (tc : TypeCells Ty) (t : Ty) (v : Owned) : Bool :=
+/-- Whether a storage value of type `t` has the shape of [WIN-1], but at the
+slots `free` names, which may hold anything or nothing: of its `cap` logical
+slots, the initialized storage is exactly the `len` from `head`, so `len` is
+at most `cap`, each at the slot the subscript cell gives, and every other slot
+holds no value. A type with no window stores `cap = len`, so each of its `len`
+slots holds a value. The shape is the whole state of the window: no slot
+carries a tag, and a slot at a logical offset below `len` always holds a
+value. -/
+def windowShapedExcept (tc : TypeCells Ty) (t : Ty) (v : Owned) (free : Nat → Bool) : Bool :=
   match v with
   | .agg _ _ (.full (.int _ _ len) (.full (.int _ _ cap) (.full (.int _ _ head)
       (.full (.agg _ _ slots) .nil)))) =>
     let sub := tc.subscript t
     let filled := (offsets 0 len.toNat).map (sub.slot head.toNat cap.toNat)
-    decide (slots.length = cap.toNat) && (tc.window t || len == cap) &&
+    decide (slots.length = cap.toNat) && decide (len.toNat ≤ cap.toNat) && (tc.window t || len == cap) &&
       (List.range cap.toNat).all fun j =>
+        free j ||
         match slots.get? j with
         | some (some _) => filled.contains j
         | some none => !filled.contains j
         | none => false
   | _ => false
+
+/-- Whether a storage value of type `t` has the shape of [WIN-1]
+(`windowShapedExcept`, no slot exempt). -/
+def windowShaped (tc : TypeCells Ty) (t : Ty) (v : Owned) : Bool :=
+  windowShapedExcept tc t v fun _ => false
+
+/-- The paths of `ps` under part `i`, each relative to that part. -/
+def pathsUnder (ps : List Path) (i : Nat) : List Path :=
+  ps.filterMap fun p =>
+    match p with
+    | j :: rest => if j == i then some rest else none
+    | [] => none
+
+mutual
+/-- The number of nodes of a value's tree. -/
+def Owned.size : Owned → Nat
+  | .agg _ _ ps => Parts.size ps + 1
+  | _ => 1
+
+/-- The number of nodes of the trees parts hold. -/
+def Parts.size : Parts → Nat
+  | .nil => 0
+  | .vacant r => Parts.size r + 1
+  | .full v r => Owned.size v + Parts.size r + 1
+end
+
+/-- Whether parts, from part `i` on, are exactly one value fitting each type,
+in order; a part at a path of `ps` may hold anything or nothing, and the parts
+under it are judged with the paths of `ps` under it. -/
+def partsFitF (fit : Ty → Owned → List Path → Bool) (ps : List Path) : Nat → List Ty → Parts → Bool
+  | _, [], .nil => true
+  | i, t :: ts, .full w rest =>
+    ((pathsUnder ps i).contains [] || fit t w (pathsUnder ps i)) && partsFitF fit ps (i + 1) ts rest
+  | i, _ :: ts, .vacant rest => (pathsUnder ps i).contains [] && partsFitF fit ps (i + 1) ts rest
+  | _, _, _ => false
+
+/-- Whether every slot, from slot `j` on, that holds a value holds one that
+fits, a slot at a path of `ps` holding anything. -/
+def slotsFitF (fit : Owned → List Path → Bool) (ps : List Path) : Nat → Parts → Bool
+  | _, .nil => true
+  | j, .vacant rest => slotsFitF fit ps (j + 1) rest
+  | j, .full w rest =>
+    ((pathsUnder ps j).contains [] || fit w (pathsUnder ps j)) && slotsFitF fit ps (j + 1) rest
+
+/-- Whether a value has the shape of type `t`, over the parts the derived
+walk visits, but at the machine paths `ps` under it, which may hold anything
+or nothing: a primitive holds a scalar, a type that names an object a handle,
+a storage a window of [WIN-1]'s shape (`windowShapedExcept`) whose
+initialized slots fit its element type, an enum the payload fields of the
+variant its discriminant selects, and a struct its fields, each part present
+and fitting its type. The fuel is the value's size, which every step down
+consumes. -/
+def fitsF (tc : TypeCells Ty) : Nat → Ty → Owned → List Path → Bool
+  | 0, _, _, _ => false
+  | n + 1, t, v, ps =>
+    if ps.contains [] then true else
+    match v with
+    | .int _ _ _ => tc.primitive t
+    | .float _ _ => tc.primitive t
+    | .unit => tc.primitive t
+    | .handle _ => tc.handle t
+    | .agg _ tag parts =>
+      !tc.primitive t && !tc.handle t &&
+      (match tc.elem t with
+       | some e =>
+         let sl := pathsUnder ps Layout.slots
+         windowShapedExcept tc t v (fun j => (pathsUnder sl j).contains []) &&
+           (match parts with
+            | .full _ (.full _ (.full _ (.full (.agg _ _ slots) .nil))) => slotsFitF (fitsF tc n e) sl 0 slots
+            | _ => false)
+       | none =>
+         match tc.variants t with
+         | [] => partsFitF (fitsF tc n) ps 0 (tc.fields t) parts
+         | vs =>
+           match vs[tag]? with
+           | some fs => partsFitF (fitsF tc n) ps 0 fs parts
+           | none => false)
+
+/-- Whether a value has the shape of type `t` (`fitsF`): no value holds a
+reference [EXEC-1], and a window's shape is its whole state [WIN-1]. -/
+def fitsTy (tc : TypeCells Ty) (t : Ty) (v : Owned) : Bool :=
+  fitsF tc (v.size + 1) t v []
+
+/-- Whether a value has the shape of type `t` but at the machine paths `ps`
+under it, which may hold anything or nothing (`fitsF`): the parts of a value
+that a pending step will write. -/
+def fitsTyExcept (tc : TypeCells Ty) (t : Ty) (v : Owned) (ps : List Path) : Bool :=
+  fitsF tc (v.size + 1) t v ps
+
+/-- The paths, relative to place `q`, of the places of `holes` at or under
+`q`, and the empty path where a place of `holes` is above `q`. -/
+def exemptUnder (q : Place) (holes : List Place) : List Path :=
+  holes.filterMap fun d =>
+    if q.covers d then some (d.path.drop q.path.length) else if d.covers q then some [] else none
+
+/-- The type of part `i` of a value `v` of type `t` that is no storage: a
+field's type, or a payload field's of the variant `v` holds. -/
+def partTy (tc : TypeCells Ty) (t : Ty) (v : Owned) (i : Nat) : Option Ty :=
+  match v with
+  | .agg _ tag _ =>
+    let fs := match tc.variants t with
+      | [] => tc.fields t
+      | vs => (vs[tag]?).getD []
+    fs[i]?
+  | _ => none
+
+/-- The type of the part at machine path `s` of a value `v` of type `t`: a
+field's type, a payload field's of the variant `v` holds (`partTy`), a
+storage's element type through its slots, and the word type at one of its
+measure words; none where `v` has no such part. -/
+def typeAtPath (tc : TypeCells Ty) : Ty → Owned → Path → Option Ty
+  | t, _, [] => some t
+  | t, v, [i] =>
+    match tc.elem t with
+    | some _ => if i < Layout.slots then some tc.word else none
+    | none => partTy tc t v i
+  | t, v, i :: j :: rest =>
+    match tc.elem t with
+    | some e =>
+      if i == Layout.slots then
+        if rest.isEmpty then some e else (v.at? [i, j]).bind fun w => typeAtPath tc e w rest
+      else none
+    | none => (partTy tc t v i).bind fun ft => (v.at? [i]).bind fun w => typeAtPath tc ft w (j :: rest)
 
 /-- The type a step selects from a place of type `t`: a field's, a payload
 field's, an element's for an index or a part, the base's own for a range, a

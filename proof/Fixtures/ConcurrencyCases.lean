@@ -116,8 +116,8 @@ def spawnStatement : Case :=
     program := some (⟨[
       [ fun _ => .finish (.start (1, 0) [("factory", .owned .unit), ("directory", .owned .unit)] none (0, 1)),
         fun _ => .finish (.join (0, 2)),
-        fun _ => .finish (.ret (some (status 0))) ],
-      [ fun _ => .finish (.ret (some (.owned .unit))) ]
+        fun _ => .finish (.ret (some (statusOwned 0))) ],
+      [ fun _ => .finish (.ret (some .unit)) ]
     ]⟩, {}) }
 
 /-- `let weight = spawn weigh(…, weight: 7_u8);` and `let total = weight
@@ -132,9 +132,12 @@ def spawnLet : Case :=
         fun a => .finish (.joinOne (v a "weight") (0, 3)),
         fun a => .read (v a "weight") fun x => .read (v a "other") fun y =>
           match x, y with
-          | .owned (.int _ _ p), .owned (.int _ _ q) => .finish (.ret (some (status ((p + q) % 256))))
+          | .owned (.int _ _ p), .owned (.int _ _ q) => .finish (.ret (some (statusOwned ((p + q) % 256))))
           | _, _ => .outside "not a u8" ],
-      [ fun a => .read (v a "weight") fun x => .finish (.ret (some x)) ]
+      [ fun a => .read (v a "weight") fun x =>
+        match x with
+        | .owned w => .finish (.ret (some w))
+        | _ => .outside "not a value" ]
     ]⟩, {}) }
 
 /-- The spawn of `mark`, which sets the shared flag to 1 and returns 5, joined
@@ -154,13 +157,13 @@ def joinBeforeUse : Case :=
           .write (v a "seen") x (.finish (.atomicEnd (0, 6)))),
         fun a => .read (v a "seen") fun x => .read (v a "weight") fun y =>
           match x, y with
-          | .owned (.int _ _ p), .owned (.int _ _ q) => .finish (.ret (some (status ((p + q) % 256))))
+          | .owned (.int _ _ p), .owned (.int _ _ q) => .finish (.ret (some (statusOwned ((p + q) % 256))))
           | _, _ => .outside "not a u8" ],
       [ fun a => .read (v a "flag") (handleOf fun o => .finish (.atomicBegin o {} (1, 1))),
         fun a => .read (v a "flag") (handleOf fun o =>
           .write ⟨.state o, []⟩ (.owned (u8 1)) (.finish (.atomicEnd (1, 2)))),
         fun a => .finish (.scopeExit [] [(v a "flag", Owned.handles)] (1, 3)),
-        fun _ => .finish (.ret (some (.owned (u8 5)))) ]
+        fun _ => .finish (.ret (some (u8 5))) ]
     ]⟩, {}) }
 
 /-! ## Shared and frozen types (SHARE-1) -/
@@ -233,7 +236,7 @@ def frozenRead : Case :=
       [ fun a => .finish (.create .frozen Owned.handles (u8 7) (v a "root") (0, 1)),
         fun a => .read (v a "root") (handleOf fun o => .read ⟨.frozen o, []⟩ fun x =>
           match x with
-          | .owned (.int _ _ c) => .finish (.ret (some (status c)))
+          | .owned (.int _ _ c) => .finish (.ret (some (statusOwned c)))
           | _ => .outside "not a u8") ]
     ]⟩, {}) }
 

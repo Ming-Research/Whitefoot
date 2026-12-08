@@ -14,7 +14,11 @@ proving exactly the queries true in that store and valuation. The judgment is
 monotone in the proved queries, so the true ones are the strongest state.
 Where the judgment says disjoint, no machine place one selects overlaps one
 the other selects; where it says equal or disjoint, each pair is equal or does
-not overlap; where it says one place, they select the same places.
+not overlap; where it says one place, they select the same places. The check
+leaves out the premises `OverlapSound` takes of the places (`boundedIn`,
+`shapedAlong`): the windows' slot map is the identity, so an offset past
+`len` selects no slot an offset below it selects, and the conclusion holds of
+every pair.
 -/
 
 namespace OwnFixture

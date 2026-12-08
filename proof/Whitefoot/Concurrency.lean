@@ -224,7 +224,7 @@ def Control.places {P : Type} : Control P → List Place
 site's members, and a return's result. -/
 def Control.passes {P : Type} : Control P → List Held
   | .call _ args _ _ => args.map (·.2)
-  | .ret result => result.toList
+  | .ret result => result.toList.map Held.owned
   | .start _ args _ _ => args.map (·.2)
   | .overlap members _ _ => members.flatMap fun x => x.2.map (·.2)
   | _ => []

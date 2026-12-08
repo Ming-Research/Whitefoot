@@ -83,7 +83,7 @@ def hiddenStuck : Script := ⟨[
     fun a => .finish (.start (1, 0) [("r", .ref (v a "x"))] none (0, 2)),
     fun a => .consume (v a "x") fun _ => .finish (.goto (0, 3)),
     fun _ => .finish (.join (0, 4)),
-    fun _ => .finish (.ret (some (status 0))) ],
+    fun _ => .finish (.ret (some (statusOwned 0))) ],
   [ fun a => .read (v a "r") fun r =>
       match r with
       | .ref p => .read p fun _ => .finish (.goto (1, 1))
@@ -173,7 +173,7 @@ def blockedByOrder : Script := ⟨[
     fun _ => .finish (.start (1, 0) [] none (0, 4)),
     fun _ => .finish (.start (2, 0) [] none (0, 5)),
     fun _ => .finish (.join (0, 6)),
-    fun _ => .finish (.ret (some (status 0))) ],
+    fun _ => .finish (.ret (some (statusOwned 0))) ],
   [ fun _ => crossing "p" "q" (1, 1),
     fun _ => .finish (.endExecution (status 1)) ],
   [ fun _ => crossing "q" "p" (2, 1),
@@ -214,7 +214,7 @@ def silentBind : Script := ⟨[
     fun _ => .finish (.start (1, 0) [] none (0, 2)),
     fun _ => .finish (.start (2, 0) [("p", .owned (u8 7))] none (0, 3)),
     fun _ => .finish (.join (0, 4)),
-    fun _ => .finish (.ret (some (status 0))) ],
+    fun _ => .finish (.ret (some (statusOwned 0))) ],
   [ fun _ => .read (Place.binding ([1], 0) "p") fun x =>
       match x with
       | .owned (.int _ _ n) => .finish (.endExecution (status n))
@@ -234,7 +234,7 @@ def boundThenRead : Script := ⟨[
   [ fun _ => .finish (.start (1, 0) [("p", .owned (u8 7))] none (0, 1)),
     fun _ => .finish (.start (2, 0) [] none (0, 2)),
     fun _ => .finish (.join (0, 3)),
-    fun _ => .finish (.ret (some (status 0))) ],
+    fun _ => .finish (.ret (some (statusOwned 0))) ],
   [ fun _ => .finish (.ret none) ],
   [ fun _ => .read (Place.binding ([0], 0) "p") fun x =>
       match x with
@@ -541,7 +541,7 @@ def racingEnd : Script := ⟨[
     fun a => .finish (.start (1, 0) [("r", .ref (v a "x"))] none (0, 2)),
     fun a => .write (v a "x") (.owned (u8 1)) (.finish (.goto (0, 3))),
     fun _ => .finish (.join (0, 4)),
-    fun _ => .finish (.ret (some (status 0))) ],
+    fun _ => .finish (.ret (some (statusOwned 0))) ],
   [ fun a => .read (v a "r") fun r =>
       match r with
       | .ref p => .read p fun x =>
@@ -570,7 +570,7 @@ def shareBesideLastEnd : Script := ⟨[
     fun _ => .finish (.start (1, 0) [] none (0, 2)),
     fun a => .finish (.scopeExit [] [(v a "a", Owned.handles)] (0, 3)),
     fun _ => .finish (.join (0, 4)),
-    fun _ => .finish (.ret (some (status 0))) ],
+    fun _ => .finish (.ret (some (statusOwned 0))) ],
   [ fun a => .finish (.share firstObject (v a "g") (1, 1)),
     fun _ => .finish (.endExecution (status 5)) ]
 ]⟩
