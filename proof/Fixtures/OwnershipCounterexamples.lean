@@ -1197,6 +1197,37 @@ def rejectionsOf (L : Lowered) : List String :=
 #eval expectEq "insideLoop: its run's exit and findings"
   (let r := checkRun insideLoop; (r.exit, r.findings.take 3, r.releasedOnce)) (some 0, [], true)
 
+/-! ## A loop head at a body's entry node
+
+The frame invariant, through the analysis. The state on entry to node 0 was
+the entry state alone, whatever returned to it: a backedge to node 0
+delivered its description of a reference variable to no state. `walk(p, q)`
+branches on `p^` at its entry node, and its body rebinds `p = &q^` and
+continues. On the second arrival `p` holds `q`'s target, and the state there
+gives `p` its own entry target alone. -/
+
+/-- `walk(&x, &y)`, where `walk(p, q)`'s entry node branches on `p^` and its
+body rebinds `p = &q^` and returns to it. -/
+def entryLoop : Lowered :=
+  { prog := [{
+      locals := [("x", "bool", .own), ("y", "bool", .own)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (bool true))), .init "y" (.leaf (lit (bool false)))] [1],
+        nd [.call 1 [.ref (B "x"), .ref (B "y")] [] none false] [2],
+        nd [.scopeExit [["x", "y"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("p", "bool", .ref), ("q", "bool", .ref)], row := [rowReads "p", rowReads "q"],
+      nodes := [
+        nd [.branch (via "p")] [1, 2],
+        nd [.formRef "p" (via "q")] [] (some 0),
+        nd [.scopeExit [["p", "q"]]] [3],
+        nd [retUnit] []] }] }
+
+#guard premisesHold entryLoop
+#eval expectEq "entryLoop: the roots of p at walk's entry node" (rootsAt entryLoop (1, 0) "p") ["^p"]
+#eval expectEq "entryLoop: the first frame that does not agree"
+  (((checkRun entryLoop).of "FrameAgrees").head?) (some "function 1 node 0")
+
 /-! ## The remaining node of an owner whose type lacks drop
 
 `NodropNeverReleased`. `b = move g.0` consumes the one field of `g: Guard`, a
