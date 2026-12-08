@@ -382,7 +382,7 @@ def Judges.certificate (J : Judges Q) (l : CertifiedLoop Q) : Option Rejection :
   let acc := J.accOf .certificate [l.iteration]
   let byBasis : Q → Q → Derived := fun p q => if J.basis p q then .proved else .notProved
   let leftOverlapping (rels : List Stated) : Option Rejection :=
-    (firstOverlapping (J.separateWith (rels.take 0)) acc l.iteration).map fun (i, j) =>
+    (firstOverlapping (J.separateWith rels) acc l.iteration).map fun (i, j) =>
       { rule := "PAR-3", location := l.location,
         payload := s!"the accesses {i} and {j} of two iterations are left overlapping" }
   match rejectCertificate (J.steps l) (firstOverlapping byBasis acc l.iteration).isNone leftOverlapping
