@@ -199,6 +199,10 @@ structure L3Params where
   is a construction record [OP-13] or a row that grows a window [OP-10]
   (part L5): its calls are operations to part L13's heap judgment. -/
   opKind : String → Option Modules.OpKind := fun _ => none
+  /-- Whether a prelude callable's spelling names the exchange, whose type
+  parameter is compiler-owned: its reference operands supply it and no call
+  writes it (OP-10, OP-11, part L5). -/
+  exchange : String → Bool := fun _ => false
   /-- Whether an actual's declared effect row is a subset of a formal's,
   after normalization (EFF-1, EFF-2, part L6). -/
   rowSubset : List STok → List STok → Bool := fun a b => a.all b.contains

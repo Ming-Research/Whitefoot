@@ -1,25 +1,14 @@
 import Whitefoot
 
 /-!
-# Probes of part L3 written as questions
+# Facts of part L3 a case's doc states
 
-Each probe writes out one conformance case's declarations and the facts the
-judgments of TYPE-9 and OP-16 read, and gives the model's verdict.
-`lake exe runs` compares each with the case's verdict in
-`tests/conformance/manifest.jsonl` (`Runs.lean`): an acceptance with the kinds
-`accept` and `run`, a rejection with `reject`, and, for TYPE-9, whose ids the
-draft keeps, the rule a rejection names. An `==` the model refuses is
-rejected by the operation table's agreement [OP-7, part L5], not by a rule of
-this part, so an OP-16 probe compares no rule id; it compares the field its
-repair names with the one the case's doc names.
-
-These cases read facts of operation rows [OP-7, OP-11, OP-16, part L5]: the
-places an exchange gives its operands and the operands an `==` compares,
-which part L3 takes as parameters, so they are written here as the case
-states them. The cases of TYPE-9, MSR-1 and CONST-2 that need no operation
-row are programs the typing reads (`Fixtures/Chapter6.lean`). The `#guard`s
-below hold facts of CONST-2's evaluation, the summaries and the layout
-ceilings that a case's doc states.
+The `#guard`s below hold facts of CONST-2's evaluation, the summaries and the
+layout ceilings that a case's doc states, over declarations written out as
+the inventory holds them. The cases themselves are programs the typing reads
+(`Fixtures/Chapter6.lean`); `notProbed` lists the cases of TYPE-9 and CONST-2
+whose verdict the draft changes, which `lake exe runs` checks are in the
+manifest.
 -/
 
 namespace TypeProbe
@@ -38,89 +27,13 @@ def prog (n : String) (ts : List Ty := []) (cs : List CArg := []) : Ty := .named
 def sized (n : String) (t : Ty) (k : Nat) : Ty := Ty.prelude n [t] [.lit k]
 
 def box (t : Ty) : Ty := Ty.prelude "Box" [t]
-def exitStatus : Ty := .named (.host "std::process::ExitStatus") [] []
 
 /-- A field of a declaration. -/
 def fld (name : String) (ty : Ty) : Field := { name, ty }
 
-/-- One probe: a case's id, the model's verdict on what the probe writes out
-of it, whether the rule id is compared, and whether the repair agrees with
-the case's doc. -/
-structure Probe where
-  id : String
-  verdict : Verdict
-  compareRule : Bool := true
-  repairAgrees : Bool := true
-
-/-- The places of the prelude functions the cases call, written with their
-parameters. -/
-def boxSlotsNew : FnPlaces := [(box (Ty.prelude "Slots" [.param 0]), .result)]
-def swapPlaces : FnPlaces := [(.param 0, .exchangeOperand), (.unit, .result)]
-def placeBack : FnPlaces := [(.param 0, .valueParam), (.unit, .result)]
-def exitStatusFn : List PlaceQuestion := [⟨.value u8, .valueParam, .type⟩, ⟨.value exitStatus, .result, .type⟩]
-
-/-! ## TYPE-9 -/
-
-def type9 (id : String) (own : List (String × Decl)) (qs : List PlaceQuestion) : Probe :=
-  { id, verdict := judgeType9 (Inventory.of own) (declQuestions own ++ qs ++ exitStatusFn) }
-
-/-- The cases of TYPE-9 whose type argument an exchange's operands supply:
-the places an exchange gives its operands are its operation row's [OP-11,
-part L5], which this part reads as a parameter, so these probes write them
-out. The other cases of TYPE-9 and MSR-1 are programs (`Fixtures/Chapter6.lean`). -/
-def type9Probes : List Probe :=
-  [-- `swap(first: &small.inner, second: &large.inner)`: the operands supply `T`.
-    type9 "type9-neg-runtime-slots-content-swap" []
-      (instQuestions boxSlotsNew [u64] [] .targ ++
-        [⟨.value (box (Ty.prelude "Slots" [u64])), .binding, .type⟩,
-          ⟨.value (box (Ty.prelude "Slots" [u64])), .binding, .type⟩] ++
-        instQuestions swapPlaces [Ty.prelude "Slots" [u64]] [] .call ++
-        [⟨.value u64, .binding, .type⟩] ++ instQuestions placeBack [u64] [] .call),
-    -- `apply::<fn swap::<Slots<u64>>>(...)`: the written argument of `swap`.
-    type9 "type9-neg-function-actual-runtime-content-swap" []
-      (instQuestions boxSlotsNew [u64] [] .targ ++
-        [⟨.value (box (Ty.prelude "Slots" [u64])), .binding, .type⟩,
-          ⟨.value (box (Ty.prelude "Slots" [u64])), .binding, .type⟩,
-          ⟨.reference (Ty.prelude "Slots" [u64]), .valueParam, .type⟩,
-          ⟨.reference (Ty.prelude "Slots" [u64]), .valueParam, .type⟩] ++
-        instQuestions swapPlaces [Ty.prelude "Slots" [u64]] [] .targ) ]
-
-/-! ## OP-16 -/
-
-/-- A probe of an `==` whose operands have type `t`, and the repair part the
-case's doc names, if it names one. -/
-def op16 (id : String) (own : List (String × Decl)) (ctx : List Bound) (t : Ty) (repair : Option Ty := none) :
-    Probe :=
-  let v := eqVerdict (Inventory.of own) ctx t
-  { id, verdict := v, compareRule := false,
-    repairAgrees := repair.all fun r =>
-      match v with
-      | .reject _ _ _ _ (some (.eqPart part)) => part == r
-      | _ => false }
-
-def op16Probes : List Probe :=
-  [ op16 "op16-neg-float-field" [("EqFloat", { fields := [fld "count" u32, fld "value" f64] })] []
-      (prog "EqFloat") (some f64),
-    op16 "op16-neg-box" [] [] (box u32),
-    op16 "op16-neg-nocopy-struct" [("EqOwned", { modifier := .nocopy, fields := [fld "value" u32] })] []
-      (prog "EqOwned"),
-    op16 "op16-neg-nocopy-enum"
-      [("PayloadEq",
-        { kind := .enum, modifier := .nocopy,
-          variants := [{ name := "PayloadEmpty" }, { name := "PayloadValue", fields := [fld "value" u32] }] })]
-      [] (prog "PayloadEq"),
-    op16 "op16-neg-generic-copy-bound" [] [.copy] (.param 0),
-    op16 "op16-pos-equality-bool-parameters" [] [] Ty.bool,
-    op16 "op16-pos-opaque-struct" [("EqHidden", { isOpaque := true, fields := [fld "value" u32] })] []
-      (prog "EqHidden"),
-    op16 "op16-pos-fieldless-opaque-struct" [("EqEmpty", { isOpaque := true })] [] (prog "EqEmpty") ]
-
-/-- Every probe. -/
-def probes : List Probe := type9Probes ++ op16Probes
-
-/-- Cases of the probed rules that no probe writes out, each with the reason.
-Two rejections of CONST-2 have no case to probe: an IDENT `cvalue` whose
-lookup finds no const, and a dependency cycle. -/
+/-- Cases of TYPE-9 and CONST-2 that no program of `Fixtures/Chapter6.lean`
+writes out, each with the reason. Two rejections of CONST-2 have no case to
+probe: an IDENT `cvalue` whose lookup finds no const, and a dependency cycle. -/
 def notProbed : List (String × String) :=
   let mapReason := "the draft's map Placement is `any but const item` (#459), so its verdict " ++
     "changes to acceptance; the verdict ledger records it"
@@ -131,15 +44,7 @@ def notProbed : List (String × String) :=
     ("const2-neg-enum-not-const-eligible", "the draft admits an enum const item (#459), so its " ++
       "verdict changes to acceptance; the verdict ledger records it") ]
 
-/-! ## Payloads and repairs -/
-
-/-- The verdict of the probe of a case. -/
-def verdictOf (id : String) : Verdict := ((probes.find? (·.id == id)).map (·.verdict)).getD .accept
-
--- OP-16's repair part travels in the verdict of OP-7's refusal.
-#guard match verdictOf "op16-neg-float-field" with
-  | .reject "OP-7" .semantic "operator" (.operands _) (some (.eqPart part)) => part == f64
-  | _ => false
+/-! ## CONST-2's evaluation -/
 
 /-- `struct Window { width: u64, height: u64 }`. -/
 def windowDecls : List (String × Decl) := [("Window", { fields := [fld "width" u64, fld "height" u64] })]

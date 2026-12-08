@@ -216,7 +216,7 @@ def rawArgsOf (sc : Scope) (d : DeclView) : List Staged :=
   d.writtenCalls.flatMap fun (i, c) =>
     (c.targs.flatMap fun t =>
       match t with
-      | .fnArg q k :: _ => rawArgFaults sc (some i) c.site q k
+      | .fnArg q k :: targs => rawArgFaults sc (some i) c.site q k targs
       | _ => []) ++ rawArgRefinement sc i c
 
 /-- Every rejection chapter 6's judgments give in a module's records, other

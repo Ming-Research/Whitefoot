@@ -69,7 +69,8 @@ def fixtureParams : Params :=
       ("Bool", .typeName), ("Array", .typeName), ("Run", .typeName), ("Frozen", .typeName), ("Result", .typeName),
       ("Segments", .typeName), ("Paged", .typeName), ("Ring", .typeName),
       ("frozen_new", .callable), ("box_paged_new", .callable), ("ring_new", .callable),
-      ("box_new", .callable), ("box_slots_new", .callable), ("slots_new", .callable), ("place_back", .callable)],
+      ("box_new", .callable), ("box_slots_new", .callable), ("slots_new", .callable), ("place_back", .callable),
+      ("swap", .callable)],
     ownStorageOnHeap := fun t =>
       (match t.head? with
        | some (.head n _) => n == "Box" || n == "BoxSlots"
@@ -175,9 +176,9 @@ def prelSigs : List (String × Sig) :=
 
 /-- What chapter 6 reads from other parts, as the probes need it: the
 operation table's dotless names they meet, the prelude's constructors and
-built-in bounds, its function signatures, and the result of an operation
-row: a comparison gives `Bool`, a conversion its last type argument, and
-every other row its first operand's type. -/
+built-in bounds, its function signatures, the exchange `swap`, and the result
+of an operation row: a comparison gives `Bool`, a conversion its last type
+argument, and every other row its first operand's type. -/
 def l3Fixture : Kernel.L3Params :=
   { opNames := ["iadd", "isub", "imul", "idiv", "irem", "ineg", "iand", "ior", "ixor", "ishl", "ishr", "imin",
       "imax", "cvt", "reinterpret"],
@@ -189,6 +190,7 @@ def l3Fixture : Kernel.L3Params :=
     opKind := fun n =>
       if ["box_new", "slots_new", "box_slots_new", "box_paged_new", "ring_new"].contains n then some .construction
       else if n == "place_back" then some .other else none,
+    exchange := (· == "swap"),
     rowSubset := fun a b => (a.filter (· != .lit "pure")).all b.contains,
     opResult := fun op targs tys =>
       if ["==", "!=", "<", "<=", ">", ">="].contains op then some Kernel.Ty.bool

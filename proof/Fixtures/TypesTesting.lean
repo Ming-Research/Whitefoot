@@ -6,10 +6,10 @@ import Whitefoot
 Each `#guard` states what a sentence of `spec/next/kernel-spec.md` gives, or
 the verdict that the conformance case it names has in
 `tests/conformance/manifest.jsonl`, and the build fails where the model gives
-another answer. A case is written out as `Fixtures/Types.lean` writes its
-probes: the facts the rules not modeled yet would give, a function's
-places [FN-2] and the declarations' modifiers [TYPE-2], as the case states
-them. These cases are not among the probes `lake exe runs` compares.
+another answer. A case is written out as the facts the judgment reads, a
+function's places [FN-2] and the inventory's declarations [TYPE-2], which a
+program's typing and elaboration give (`Fixtures/Chapter6.lean`). These cases
+are not among the probes `lake exe runs` compares.
 -/
 
 namespace TypeTesting

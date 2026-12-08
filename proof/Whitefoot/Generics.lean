@@ -340,8 +340,11 @@ def bindingCycles (decls : List (Scope × DeclView)) : List Staged :=
 /-- A raw function argument: it denotes a fully instantiated ordinary
 function, every argument of its generic list supplied, or an in-scope
 function parameter, and never an operation, a constructor or a partially
-applied generic function; a failed lookup is condition 1. -/
-def rawArgFaults (sc : Scope) (pt : Point) (site : Site) (q : Modules.Path) (k : Nat) : List Staged :=
+applied generic function; a failed lookup is condition 1. The exchange's
+written type argument, `targs`, takes an exchange operand's place, judged at
+the complete written argument [TYPE-9]. -/
+def rawArgFaults (sc : Scope) (pt : Point) (site : Site) (q : Modules.Path) (k : Nat) (targs : TyW) :
+    List Staged :=
   let use := fnArgUse q pt site
   match lookup sc use with
   | .error miss =>
@@ -351,6 +354,14 @@ def rawArgFaults (sc : Scope) (pt : Point) (site : Site) (q : Modules.Path) (k :
   | .ok (.target (.decl _ d) _) =>
     let n := (d.header.generics.filter (·.kind != "interface")).length
     if n != k then [(Modules.Stage.semantic, condRej "FN-3" 6 site [q.text, s!"{k} of {n} arguments"])] else []
+  | .ok (.target (.prelude n _) _) =>
+    if sc.l3.exchange n then
+      match elabTy sc pt site targs with
+      | .ok u =>
+        ((judgeType9 (Inventory.ofProgram sc.pr sc.l3 sc.p) [⟨.value u, .exchangeOperand, .targ⟩]).toRejection
+          site).toList.map fun r => (Modules.Stage.semantic, r)
+      | .error _ => []
+    else []
   | .ok _ => []
 
 /-! ## FN-4: refinement -/

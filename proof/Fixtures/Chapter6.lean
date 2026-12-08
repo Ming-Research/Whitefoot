@@ -710,8 +710,8 @@ def verdictLine (pr : Probe) : String :=
 
 /-! ## CONST-2
 
-The cases of part L3's CONST-2 that `Fixtures/Types.lean` wrote as const
-programs, now transcribed as programs. -/
+The cases of CONST-2, transcribed as programs whose const items TYPE-6's
+lookup and CONST-2's evaluation read. -/
 
 /-- A probe of a case with the two aliases, its declarations and a `main`
 that returns 0 after `body`. -/
@@ -876,8 +876,9 @@ def const2Programs : List Probe :=
 
 /-! ## TYPE-9 and MSR-1
 
-The cases of part L3's TYPE-9 and MSR-1 that `Fixtures/Types.lean` wrote as
-place questions, now transcribed as programs. -/
+The cases of TYPE-9 and MSR-1, transcribed as programs whose places their
+signatures and typed bodies give; an exchange's operand place is the one
+fact the fixture's parameters give (`l3Fixture.exchange`). -/
 
 def stdMain (body : List StmtW) (s ret : Site) : ItemView :=
   .decl (mainView (body ++ [stdExitWith "0" ret]) s stdMainSig)
@@ -1048,15 +1049,153 @@ def ringMeasureBorrows : Probe :=
        differs "origin" "0" "3" 4 ⟨f, 601, 616⟩ ⟨f, 623, 668⟩)
       ⟨f, 293, 343⟩ ⟨f, 675, 720⟩]
 
+-- tests/conformance/cases/type9-neg-runtime-slots-content-swap.wf
+def slotsContentSwap : Probe :=
+  let f := caseFile "type9-neg-runtime-slots-content-swap"
+  let inner (x : String) (s : Site) : PlaceW := place x s [.field "inner"]
+  rejects "type9-neg-runtime-slots-content-swap" "TYPE-9"
+    [stdMain
+      [boxSlotsNew "small" "u64" "1" ⟨f, 182, 219⟩ ⟨f, 170, 220⟩ ⟨f, 213, 218⟩,
+       boxSlotsNew "large" "u64" "64" ⟨f, 235, 273⟩ ⟨f, 223, 274⟩ ⟨f, 266, 272⟩,
+       stmt (.call (callW (here "swap") ⟨f, 277, 324⟩
+         [("first", .borrow (inner "small" ⟨f, 289, 301⟩)), ("second", .borrow (inner "large" ⟨f, 311, 323⟩))]))
+         ⟨f, 277, 325⟩,
+       stmt (.forLoop none "i" (lit "0" "u64" ⟨f, 338, 343⟩) (lit "60" "u64" ⟨f, 345, 351⟩) 0) ⟨f, 328, 352⟩,
+       stmt (.ifS (.infix "<" (rd "small" ⟨f, 362, 377⟩ [.field "inner", .field "len"])
+           (rd "small" ⟨f, 380, 395⟩ [.field "inner", .field "cap"]) ⟨f, 362, 395⟩) 1 2) ⟨f, 359, 397⟩ [0],
+       stmt (.call (callW (here "place_back") ⟨f, 404, 446⟩
+         [("window", .borrow (inner "small" ⟨f, 423, 435⟩)), ("value", rd "i" ⟨f, 444, 445⟩)]))
+         ⟨f, 404, 447⟩ [0, 1]]
+      ⟨f, 0, 52⟩ ⟨f, 460, 505⟩]
+
+-- tests/conformance/cases/type9-neg-function-actual-runtime-content-swap.wf
+def functionActualSwap : Probe :=
+  let f := caseFile "type9-neg-function-actual-runtime-content-swap"
+  let slotsRef (x : String) : Param := { name := x, kind := "&", ty := tyN "Slots" [tyP "u64"] }
+  let writesBoth : List STok := [.lit "writes", .binder "first", .lit "writes", .binder "second"]
+  let inner (x : String) (s : Site) : PlaceW := place x s [.field "inner"]
+  rejects "type9-neg-function-actual-runtime-content-swap" "TYPE-9"
+    [.decl (fnView "apply"
+      { generics := [{ name := "exchange", kind := "fn",
+                       fnSig := some { params := [slotsRef "first", slotsRef "second"], results := [unitResult],
+                                       row := writesBoth } }],
+        params := [slotsRef "first", slotsRef "second"], results := [unitResult], row := writesBoth }
+      [stmt (.call (callW (here "exchange") ⟨f, 290, 328⟩
+         [("first", rd "first" ⟨f, 306, 311⟩), ("second", rd "second" ⟨f, 321, 327⟩)])) ⟨f, 290, 329⟩,
+       returnUnit ⟨f, 332, 344⟩]
+      ⟨f, 0, 197⟩),
+     stdMain
+      [boxSlotsNew "small" "u64" "1" ⟨f, 522, 559⟩ ⟨f, 510, 560⟩ ⟨f, 553, 558⟩,
+       boxSlotsNew "large" "u64" "64" ⟨f, 575, 613⟩ ⟨f, 563, 614⟩ ⟨f, 606, 612⟩,
+       stmt (.call (callW (here "apply") ⟨f, 617, 690⟩
+         [("first", .borrow (inner "small" ⟨f, 655, 667⟩)), ("second", .borrow (inner "large" ⟨f, 677, 689⟩))]
+         [.fnArg (here "swap") 1 :: tyN "Slots" [tyP "u64"]])) ⟨f, 617, 691⟩]
+      ⟨f, 348, 400⟩ ⟨f, 694, 739⟩]
+
 def type9Programs : List Probe :=
   [segmentsParameter, pagedField, zeroExtentArray, typeArgumentValue, typeArgumentReference, moveCellContent,
-   capacityPlacement, runLengthBorrow, pageCountReference, ringMeasureBorrows]
+   capacityPlacement, runLengthBorrow, pageCountReference, ringMeasureBorrows, slotsContentSwap,
+   functionActualSwap]
 
 #eval show IO Unit from do
   let bad := (type9Programs.filter fun p => !p.agrees).map verdictLine
   unless bad.isEmpty do throw (IO.userError ("disagreeing: " ++ " | ".intercalate bad))
 
 #guard type9Programs.all Probe.agrees
+
+/-! ## OP-16
+
+An `==` or a `!=` whose operands' type is not an equality type has no row
+[OP-16], refused by the operation table's agreement [OP-7, part L5]. -/
+
+/-- `fn name(left: T, right: T) -> result: Bool pure { return left op right; }`,
+the expression at `e` and the declaration's head at `head`. -/
+def comparing (f : FileId) (name : String) (t : TyW) (op : String) (e head : Site) (generics : List Generic := [])
+    (result : String := "result") : ItemView :=
+  .decl (fnView name
+    { generics, params := [{ name := "left", ty := t }, { name := "right", ty := t }],
+      results := [{ name := result, ty := tyN "Bool" }], row := [.lit "pure"] }
+    [stmt (.ret [.infix op (rd "left" ⟨f, e.start, e.start + 4⟩) (rd "right" ⟨f, e.stop - 5, e.stop⟩) e])
+      ⟨f, e.start - 7, e.stop + 1⟩]
+    head)
+
+-- tests/conformance/cases/op16-neg-float-field.wf
+def eqFloatField : Probe :=
+  let f := caseFile "op16-neg-float-field"
+  rejects "op16-neg-float-field" "OP-7"
+    [.decl { kind := .struct, name := "EqFloat", site := ⟨f, 0, 16⟩,
+             fields := [{ name := "count", ty := tyP "u32", site := ⟨f, 19, 29⟩ },
+                        { name := "value", ty := tyP "f64", site := ⟨f, 33, 43⟩ }] },
+     comparing f "compare" (tyN "EqFloat") "==" ⟨f, 122, 135⟩ ⟨f, 48, 112⟩,
+     stdMain [] ⟨f, 140, 192⟩ ⟨f, 195, 240⟩]
+
+-- tests/conformance/cases/op16-neg-box.wf
+def eqBox : Probe :=
+  let f := caseFile "op16-neg-box"
+  rejects "op16-neg-box" "OP-7"
+    [comparing f "compare" (tyN "Box" [tyP "u32"]) "==" ⟨f, 76, 89⟩ ⟨f, 0, 66⟩,
+     stdMain [] ⟨f, 94, 146⟩ ⟨f, 149, 194⟩]
+
+-- tests/conformance/cases/op16-neg-nocopy-struct.wf
+def eqNocopyStruct : Probe :=
+  let f := caseFile "op16-neg-nocopy-struct"
+  rejects "op16-neg-nocopy-struct" "OP-7"
+    [.decl { kind := .struct, name := "EqOwned", modifier := .nocopy, site := ⟨f, 0, 23⟩,
+             fields := [{ name := "value", ty := tyP "u32", site := ⟨f, 26, 36⟩ }] },
+     comparing f "compare" (tyN "EqOwned") "==" ⟨f, 115, 128⟩ ⟨f, 41, 105⟩,
+     stdMain [] ⟨f, 133, 185⟩ ⟨f, 188, 233⟩]
+
+-- tests/conformance/cases/op16-neg-nocopy-enum.wf
+def eqNocopyEnum : Probe :=
+  let f := caseFile "op16-neg-nocopy-enum"
+  rejects "op16-neg-nocopy-enum" "OP-7" (caseAliases ⟨f, 0, 44⟩ ⟨f, 45, 91⟩ ++
+    [.decl { kind := .enum, name := "PayloadEq", modifier := .nocopy, site := ⟨f, 93, 116⟩,
+             variants := ["PayloadEmpty", "PayloadValue"],
+             fields := [{ name := "value", ty := tyP "u32", variant := some "PayloadValue", site := ⟨f, 150, 160⟩ }] },
+     comparing f "compare" (tyN "PayloadEq") "==" ⟨f, 371, 384⟩ ⟨f, 166, 240⟩ (result := "return_value"),
+     .decl (mainView [exitWith "0" ⟨f, 436, 467⟩] ⟨f, 389, 433⟩)])
+
+-- tests/conformance/cases/op16-neg-generic-copy-bound.wf
+def eqGenericCopy : Probe :=
+  let f := caseFile "op16-neg-generic-copy-bound"
+  rejects "op16-neg-generic-copy-bound" "OP-7"
+    [comparing f "same" (tyN "T") "==" ⟨f, 68, 81⟩ ⟨f, 0, 58⟩ [{ name := "T", bound := some "copy" }],
+     stdMain [] ⟨f, 86, 138⟩ ⟨f, 141, 186⟩]
+
+-- tests/conformance/cases/op16-pos-equality-bool-parameters.wf
+def eqBoolParameters : Probe :=
+  let f := caseFile "op16-pos-equality-bool-parameters"
+  accepts "op16-pos-equality-bool-parameters" (caseAliases ⟨f, 0, 44⟩ ⟨f, 45, 91⟩ ++
+    [comparing f "compare" (tyN "Bool") "==" ⟨f, 167, 180⟩ ⟨f, 93, 157⟩ (result := "return_value"),
+     .decl (mainView [exitWith "0" ⟨f, 232, 263⟩] ⟨f, 185, 229⟩)])
+
+-- tests/conformance/cases/op16-pos-opaque-struct.wf
+def eqOpaqueStruct : Probe :=
+  let f := caseFile "op16-pos-opaque-struct"
+  accepts "op16-pos-opaque-struct"
+    [.decl { kind := .struct, name := "EqHidden", isOpaque := true, site := ⟨f, 0, 24⟩,
+             fields := [{ name := "value", ty := tyP "u32", site := ⟨f, 27, 37⟩ }] },
+     comparing f "compare" (tyN "EqHidden") "==" ⟨f, 118, 131⟩ ⟨f, 42, 108⟩,
+     stdMain [] ⟨f, 136, 188⟩ ⟨f, 191, 236⟩]
+
+-- tests/conformance/cases/op16-pos-fieldless-opaque-struct.wf
+def eqFieldlessOpaque : Probe :=
+  let f := caseFile "op16-pos-fieldless-opaque-struct"
+  accepts "op16-pos-fieldless-opaque-struct"
+    [.decl { kind := .struct, name := "EqEmpty", isOpaque := true, site := ⟨f, 0, 23⟩ },
+     comparing f "same" (tyN "EqEmpty") "==" ⟨f, 98, 111⟩ ⟨f, 27, 88⟩,
+     comparing f "different" (tyN "EqEmpty") "!=" ⟨f, 192, 205⟩ ⟨f, 116, 182⟩,
+     stdMain [] ⟨f, 210, 262⟩ ⟨f, 265, 310⟩]
+
+def op16Programs : List Probe :=
+  [eqFloatField, eqBox, eqNocopyStruct, eqNocopyEnum, eqGenericCopy, eqBoolParameters, eqOpaqueStruct,
+   eqFieldlessOpaque]
+
+#eval show IO Unit from do
+  let bad := (op16Programs.filter fun p => !p.agrees).map verdictLine
+  unless bad.isEmpty do throw (IO.userError ("disagreeing: " ++ " | ".intercalate bad))
+
+#guard op16Programs.all Probe.agrees
 
 /-- The rejection a probe's program gets, if it gets one. -/
 def rejectionOf (pr : Probe) : Option Rejection :=
@@ -1076,6 +1215,23 @@ def rejectionOf (pr : Probe) : Option Rejection :=
 -- MSR-1 names the measure.
 #guard (rejectionOf runLengthBorrow).any fun r =>
   r.rule == "MSR-1" && r.payload == ["place", reprStr (Kernel.Payload.measure "len")]
+-- The page count is the measure `pages.len` of the place `pages` follows.
+#guard (rejectionOf pageCountReference).any fun r =>
+  r.rule == "MSR-1" && r.payload == ["place", reprStr (Kernel.Payload.measure "pages.len")]
+-- An exchange's operand supplies its type argument, refused at the call; a
+-- function-kind actual writes it, refused at the written argument.
+#guard (rejectionOf slotsContentSwap).any fun r => r.rule == "TYPE-9" &&
+  r.payload == ["call", reprStr (Kernel.Payload.placement (Kernel.Ty.prelude "Slots" [.int 64 false]) .exchangeOperand
+    [.cellContent])]
+#guard (rejectionOf functionActualSwap).any fun r => r.rule == "TYPE-9" &&
+  r.payload == ["targ", reprStr (Kernel.Payload.placement (Kernel.Ty.prelude "Slots" [.int 64 false]) .exchangeOperand
+    [.cellContent])]
+-- OP-16's repair names the first field that is not an equality type, `f64`,
+-- and the type itself where its declaration removes copy.
+#guard (rejectionOf eqFloatField).any fun r => r.rule == "OP-7" &&
+  r.repair == some (reprStr (Kernel.Repair.eqPart (.float 64)))
+#guard (rejectionOf eqNocopyStruct).any fun r => r.rule == "OP-7" &&
+  r.repair == some (reprStr (Kernel.Repair.eqPart (.named (.program Kernel.bundleModule "EqOwned") [] [])))
 -- CONST-2: a STRING of another byte length is repaired with its byte length,
 -- five for `café`; a STRING for `u32` elements has no byte length to state.
 #guard (rejectionOf constUtf8Length).any fun r =>

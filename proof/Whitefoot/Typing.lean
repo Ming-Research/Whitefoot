@@ -400,9 +400,16 @@ def atomTy (cx : TCtx) (pt : Point) : AtomW → TM (Option MT)
     | some pl => pure (some pl.mt)
     | none => pure none
   | .borrow p => do
-    -- MSR-1: a borrow whose complete place selects a measure no field declares.
-    if let some (.field name) := p.steps.getLast? then
-      let base : PlaceW := { p with steps := p.steps.dropLast }
+    -- MSR-1: a borrow whose complete place selects a measure no field
+    -- declares. The page count is the measure `pages.len` of the place the
+    -- page selector follows [TYPE-10].
+    let measured : Option (List PStep × String) :=
+      match p.steps.reverse with
+      | .field "len" :: .field "pages" :: before => some (before.reverse, "pages.len")
+      | .field name :: before => some (before.reverse, name)
+      | _ => none
+    if let some (steps, name) := measured then
+      let base : PlaceW := { p with steps := steps }
       match (Id.run ((placeTy cx pt base false).run {})).1 with
       | some { mt := .owned t, .. } =>
         if let some r := (judgeMsr1Borrow cx.inv t name).toRejection p.site then emit .semantic r
@@ -735,7 +742,20 @@ def callTy (cx : TCtx) (pt : Point) (c : CallW) : TM (Option (List MT) × Bool) 
                              results := sig.results.map fun x => (paramMT psc x).subst σ ρ, row := sig.row }
         checkArgs cx pt s.params s.row c.args
         pure (some s.results, false)
-    | none => pure (none, false)
+    | none =>
+      if cx.sc.l3.exchange n then
+        -- TYPE-9: the type its first reference operand supplies takes an
+        -- exchange operand's place, judged at the complete call.
+        let mut supplied : Option Ty := none
+        for (_, a) in c.args do
+          match ← atomTy cx pt a with
+          | some (.ref (.one u)) => if supplied.isNone then supplied := some u
+          | _ => pure ()
+        if let some u := supplied then
+          if let some r := (judgeType9 cx.inv [⟨.value u, .exchangeOperand, .call⟩]).toRejection c.site then
+            emit .semantic r
+        pure (some [.owned .unit], false)
+      else pure (none, false)
   | some (.source m f d) =>
     let kinds := paramKinds d.header.generics
     if d.header.generics.all (·.kind != "interface") && kinds != c.targs.map argKind then
@@ -753,14 +773,23 @@ def callTy (cx : TCtx) (pt : Point) (c : CallW) : TM (Option (List MT) × Bool) 
       pure (some s.results, false)
 
 -- spec TYPE-5 a8688a157a5de685
-/-- An expression's mode and type. -/
+-- spec OP-16 07938127e5a434cc
+/-- An expression's mode and type. An `==` or a `!=` whose operands' type is
+not an equality type has no row [OP-16], OP-7's refusal at the operator with
+OP-16's repair (`eqVerdict`); every other operation takes its row's result
+(OP-7, part L5). -/
 def exprTy (cx : TCtx) (pt : Point) : ExprW → TM (Option MT)
   | .atom a => atomTy cx pt a
-  | .infix op l r _ => do
+  | .infix op l r site => do
     let a ← atomTy cx pt l
     let b ← atomTy cx pt r
     match a, b with
-    | some (.owned x), some (.owned y) => pure ((cx.sc.l3.opResult op [] [x, y]).map MT.owned)
+    | some (.owned x), some (.owned y) =>
+      match (if op == "==" || op == "!=" then (eqVerdict cx.inv cx.bounds x).toRejection site else none) with
+      | some rej =>
+        emit .semantic rej
+        pure none
+      | none => pure ((cx.sc.l3.opResult op [] [x, y]).map MT.owned)
     | _, _ => pure none
   | .call c => do
     let (rs, _) ← callTy cx pt c
