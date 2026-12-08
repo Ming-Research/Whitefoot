@@ -10,6 +10,11 @@ retired, and carry an `Owner-approved:` line, a field since retired.
 Nodes: compiler/checker/invariants
 
 Summary: The new checker forms its loop header, local and type invariants beside the active checker. A new node records the owner's two answers for them: the invariant sources run only in the compiler's tests under derivations the tests script, waiting for the fact sources to reach the one derivation and wiring them in the same work both refused, so the check of their verdicts against the targets comes later; and an invariant's REL-6 rejection carries its payload and repair, unprinted until the switch and pinned by the compiler's tests, as the fact sources' rejections are, leaving them to the switch refused.
+## 2026-12-08 Main is checked whole each night, and the push of an engine merge is not checked again
+
+Nodes: development/verification
+
+Summary: A push to main ran the gate, the I/O host checks and the sanitizers whole even where the wf-agents engine had just checked the same commit by hand with the same three, a second whole check of the same tree after each merge. The decisions gate-runs-where-a-merge-is-decided and io-hosts-and-sanitizers-check-what-a-change-touches now say that a push to main whose head is an engine merge, a commit with two parents whose tree is its second parent's and whose merged pull request is from a `work-*` branch of the repository, starts none of them; each gains a replaced line for the earlier rule (every push to main ran them whole), and the replaced line about a nightly run is removed, because a nightly whole check of main is back on main. The new decision main-is-checked-whole-each-night records `nightly.yml`, a workflow of its own that the schedule starts once a day and that calls the three on main's head, declared to the engine as its nightly workflow so that a night's red makes main red; it checks what the narrowing left unchecked and judges the time budgets of the stages. Two approaches are refused as rejected lines: a run every 6 hours, and a whole run after every few merges. The record of the counts is in research/investigations/test-economy/main-push-runs.md.
 
 ## 2026-12-07 The new checker's overlap permission runs beside the active one
 
