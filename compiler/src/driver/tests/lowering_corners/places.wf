@@ -25,8 +25,8 @@ fn places(seed: u64) -> result: u64 pure {
     set grid.count = grid.count +wrap 1_u64;
   }
   let count = grid.count;
-  let copy = same::<u64>(value: count);
-  let boxed = box_new::<u64>(value: copy);
+  let kept = same::<u64>(value: count);
+  let boxed = box_new::<u64>(value: kept);
   let again = same::<Box<u64>>(value: move boxed);
   let third = grid.cells[3_u64];
   return again.inner +wrap third;

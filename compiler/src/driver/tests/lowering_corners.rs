@@ -80,6 +80,11 @@ fn recursion_over_borrowed_subtrees_and_beside_guarded_calls_compiles_in_every_m
     compiles_in_every_mode("recursion.wf", include_bytes!("lowering_corners/recursion.wf"));
 }
 
+#[test]
+fn reductions_beside_pending_spawns_and_atomic_statements_and_stepped_byte_walks_compile_in_every_mode() {
+    compiles_in_every_mode("mixed.wf", include_bytes!("lowering_corners/mixed.wf"));
+}
+
 /// Programs of the corpus the survey compared plain and with `--par`, here
 /// also under the recursion-budget and sequential-refusal controls, which
 /// only the parallel program tests select.
