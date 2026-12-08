@@ -37,6 +37,7 @@ import Fixtures.IntVectors
 import Fixtures.WindowVectors
 import Fixtures.RelationCounterexamples
 import Fixtures.OwnershipCounterexamples
+import Fixtures.OwnershipJoinProbes
 import Fixtures.OwnershipTesting
 import Fixtures.LoweringWalks
 import Fixtures.RelationSubstitution
