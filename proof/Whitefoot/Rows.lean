@@ -176,26 +176,6 @@ inductive Passed where
 passes, in order. -/
 abbrev Arrival := (SPos × Nat) × List Passed
 
-/-- The arm or branch blocks of a conditional or match node: a conditional's
-then-block and else-block, its else-position conditional standing as a block
-of its own; each arm's block. -/
-def formBlocks (s : Tree) : List (List Tree) :=
-  match s.prod with
-  | "if_stmt" | "value_if" =>
-    let bs := bracedBlocks s.kids
-    match s.kids.find? (fun k => k.prod == "if_stmt" || k.prod == "value_if") with
-    | some c => bs ++ [[c]]
-    | none => bs
-  | "match_stmt" | "value_match" =>
-    (s.kids.filter (·.prod == "arm")).map fun a => (bracedBlocks a.kids).headD []
-  | "loop_stmt" | "for_stmt" | "atomic_stmt" => [(bracedBlocks s.kids).headD []]
-  | _ => []
-
-/-- The value form a `let_stmt` binds, if any. -/
-def valueForm? (s : Tree) : Option Tree :=
-  if s.prod == "let_stmt" then s.kids.find? fun k => k.prod == "value_if" || k.prod == "value_match"
-  else none
-
 /-- The blocks of a statement: those of its form, or of the value form its
 binding holds. -/
 def blocksOf (s : Tree) : List (List Tree) :=
@@ -891,10 +871,17 @@ def sourceRowWith {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params
       -- scope at the return itself, which records it [REF-2].
       let returnWith : Held → Row Q := fun h =>
         match prm.release pt act (memo.pointScope f pt.pos pt.phase) with
-        | [] => .finish (.ret (some h))
+        | [] =>
+          (match h with
+           | .owned v => .finish (.ret (some v))
+           | _ => .outside "a return of a reference")
         | rel => .write (Place.binding act "%ret") h (.finish (.scopeExit [] rel (mk { pt with phase := 4 } [])))
       match s.prod, pt.phase with
-      | _, 4 => .consume (Place.binding act "%ret") fun h => .finish (.ret (some h))
+      | _, 4 =>
+        .consume (Place.binding act "%ret") fun h =>
+          (match h with
+           | .owned v => .finish (.ret (some v))
+           | _ => .outside "a return of a reference")
       | "let_stmt", ph =>
         match formOf s, valueForm? s with
         | some (_, "tuple"), _ =>

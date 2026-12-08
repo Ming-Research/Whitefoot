@@ -37,10 +37,18 @@
 #
 # macos values remain reported references: overruns are report-only, and so are
 # the stages named in WHITEFOOT_BUDGET_REPORT_ONLY (see AGENTS.md "Checks").
-# Linux and Windows overruns fail the final CI verdict; a missing row for the host fails
-# on every host. run-check.pl preserves the command's status and records these
-# results when WHITEFOOT_TIME_BUDGET_RECORD is set. Without a record it prints
-# the comparison only. "-" marks a stage that does not run on that host.
+# Linux and Windows overruns fail the final CI verdict only on main: in a push
+# to it (GITHUB_EVENT_NAME push and GITHUB_REF refs/heads/main) and in the
+# nightly run (GITHUB_WORKFLOW nightly, which the workflows nightly.yml calls
+# read as the caller's name, and GITHUB_REF refs/heads/main). In the check
+# before a merge they are listed in the summary and the verdict passes. A
+# missing row or an unreadable table fails on every host and event.
+# map-sanitizers.yml has no push trigger and nightly.yml does not call it, so
+# its overruns are never judged, and proof.yml judges them only in a push to
+# main that touches the paths it runs on. run-check.pl preserves the
+# command's status and records these results when WHITEFOOT_TIME_BUDGET_RECORD
+# is set. Without a record it prints the comparison only.
+# "-" marks a stage that does not run on that host.
 # Windows values retain their existing rule: 1.25 times the recorded maximum,
 # rounded up to 5 s, with a 10 s floor, or an owner-set value. AGENTS.md "Checks"
 # states how to judge an overrun; budget raises need the owner's decision.
@@ -201,10 +209,23 @@ compiler/build                  130        130        100        130         130
 # conformance rows are provisional until 20 runs are recorded: 1.5 times the
 # longest run of the stage's content when they were set, rounded up to 5 s,
 # under the 10 s floor (coverage 2.7 s, build 55.5 s, conformance run 5.2 s).
-# The build row is the owner's raise of 2026-12-07 to 115 s: with the draft
-# model's part L9 the build took 96.5 s on one hosted runner, while the same
-# content took 55.1 s and 88.6 s on two others; it stays provisional until 20
-# runs are recorded. A build that restored the Lake build directory a run on
+# The build row is the owner's raise of 2026-12-08 (item 504), from 115 s:
+# part L2's shared change was built from nothing beside main on one machine at
+# a time (research/investigations/spec-redesign/LEAN-L2.md, "The route for
+# GRAM-1's analysis"), and each class with readings takes the rule above over
+# them: epyc-9v74 2 readings (149.5 and 149.9 s), 170 s; epyc-9v45 6 (117.4 to
+# 129.9 s), 155 s; xeon-6975p 2 (130.7 and 130.8 s), 145 s by its own
+# readings and 170 s as an owner-added column, which takes the larger of that
+# and the row's largest (see xeon-6975p above). epyc-7763 and xeon-8573c had
+# no reading and take the row's largest. Each class is short of the rule's 20
+# runs by 18, 14, 18, 20 and 20 (epyc-9v74, epyc-9v45, xeon-6975p, epyc-7763,
+# xeon-8573c), and the readings are of main's proof/ at e27f3c7bb, which has
+# grown since. Main alone at 7d2b357c2, built from nothing on one machine at a
+# time (LEAN-L2.md as above), took 220.9 s on epyc-7763, 156.8 and 160.4 s on
+# epyc-9v74, 117.4 to 141.5 s on epyc-9v45 and 135.2 to 139.4 s on
+# xeon-6975p, so main alone is over the epyc-7763 cell; the cells were set
+# before these readings and not again from them. A build that restored the
+# Lake build directory a run on
 # main kept runs as `proof-build-cached` (.github/proof-check.sh, proof.yml).
 # Its row was set once on 2026-12-08 by the rule above from 24 runs of a
 # temporary workflow of item 806, not from runs on main: in each hosted job the
@@ -219,9 +240,20 @@ compiler/build                  130        130        100        130         130
 # foundation-change run (35.19, 33.90, 20.46 and 24.06 s), and since both
 # changes are in every sample the rule's distance above the median is mostly the
 # distance between them, so a leaf change that takes 2 to 3 s trips none of
-# them. A class is short of 20 runs by 14 (epyc-7763), 14 (epyc-9v74), 18
-# (epyc-9v45), 11 (xeon-6975p) and 20 (xeon-8573c); each value is kept until its
-# class has 20 runs of main, and `proof-build` stays
+# them. The cells now are the owner's raise of 2026-12-08 (item 504), from 75,
+# 45, 35, 75 and 75 s: part L2's change to the syntax model's shared files
+# must edit Analysis.lean, under 68 of main's modules, and over main's kept
+# directory it builds 165 modules and object files, 107 of them main's own.
+# Built over a build of main at 7d2b357c2 on one machine at a time, twice in
+# each run (LEAN-L2.md as above), it took 87.2 and 87.4 s on epyc-7763 (1
+# run), 64.3 to 66.2 s on epyc-9v74 (2 runs), 51.0 to 62.4 s on epyc-9v45 (4)
+# and 53.7 to 57.3 s on xeon-6975p (11), and the rule above over those
+# readings gives 100, 75, 75 and 70 s; xeon-6975p and xeon-8573c are
+# owner-added columns and take the row's largest, 100 s. These runs are
+# throwaway runs of the fast check, not runs of main. The earlier sample was
+# taken when proof/ had 111 modules, and a change at the bottom of the import
+# graph rebuilds more as the library grows. Each value is kept until its class
+# has 20 runs of main, and `proof-build` stays
 # the row of a build with nothing restored. The theorems and runs rows are new:
 # each was set once by the rule above from the runs of item 489's temporary
 # workflow, whose logs name no CPU model, so every Linux class has that value:
@@ -242,8 +274,8 @@ compiler/build                  130        130        100        130         130
 # judged every case, whose logs name no CPU model; they took 2.9 s at the
 # slowest, so every Linux class has the 10 s floor.
 proof-coverage                  10         10         10         10          10          -      -
-proof-build                     115        115        115        115         115         -      -
-proof-build-cached              75         45         35         75          75          -      -
+proof-build                     170        170        155        170         170         -      -
+proof-build-cached              100        75         75         100         100         -      -
 proof-theorems                  10         10         10         10          10          -      -
 proof-conformance               10         10         10         10          10          -      -
 proof-runs                      45         45         45         45          45          -      -

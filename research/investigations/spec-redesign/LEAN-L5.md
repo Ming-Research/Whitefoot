@@ -111,7 +111,7 @@ graph LR
 | 858 | `FactsOther.lean` | `ResultFactsSoundIntOther` and `ResultFactsSoundRest`, each as an implication where it uses `CornerHullExact` | `CornerHullExact` | `rowAddWrap_facts_sound` is the pattern of the wrap rows: where the hull lies in T's range the value is not wrapped (`wrap_of_mem`). The saturating rows read `clampTo`; `imulhi`'s hull is floor(a * b / 2^K)'s; the bit rows' bounds hold for nonnegative operands through `bitwiseK`, `popcountK`, `clzK`, `ctzK` and `bitlen`. Of the third group's rows only `reinterpret` between integer types (`reinterpretFacts`), `cvt` into an integer type (`factEqOperand`) and `cvt.checked` between integer types publish facts; the float and Boolean rows publish none. Item 858's title names only the integer rows; it proves the third group too |
 | 863 | `Values.lean` | `ResultsInResultType`, `NanRuleAffectsOnlyNanBits` | `TableFixedNanBits` (proved) | `wrap_mem`, `clampTo`, and each float row's encoding below 2^width. A lead, not checked: the statement quantifies over every inventory, while a `Bool` or `Result` value has its type only where the inventory holds the prelude's declaration (`HasType.enum_`), and `select?` admits `<` at an inventory without it; check the statement there first. `NanRuleAffectsOnlyNanBits`: `TableFixedNanBits` gives the rows that take no rule, and in the six that take one the rule is read only where the result is a NaN |
 | 859 | `Rounding.lean` | `RoundIsRounding`, `IntToFloatDerivedDomainSound`, `FloatConversionOutsideDomainFinite` | none | `RoundIsRounding` is the longest of L5; `IsRounding` is at `Float.lean`:431. The other two unfold `cvtDomain` and `exactBits?` by `convClass` |
-| 860 | `Accumulate.lean` | the five `AccumulationIdentity…` statements, `AccumulationIdentityLaws` | none | `Family.ofRow` ties the combination to `row.eval` (`OpTable.lean`:178-185); `wrap_add_wrap` and `wrap_mul_wrap` give the wrap rows' associativity, and the bit rows go through `bitwiseK` (`Numeric.lean`:206) by induction on the bits, Lean's core having no Mathlib's `Nat.testBit` library |
+| 860 | `Accumulate.lean` | the five `AccumulationIdentity…` statements, `AccumulationIdentityLaws` | none | `Family.ofRow` ties the combination to `row.eval` (`OpTable.lean`:178-185); `wrap_add_wrap` and `wrap_mul_wrap` give the wrap rows' associativity, and the bit rows go through `bitwiseK` (`Numeric.lean`:206) by induction on the bits |
 | 861 | `WindowFacts.lean` | `WindowRowFactsSound`, proved; `Layouts.HeadsFollowShapes` and `Layouts.ReadsBack` of the machine's layout | none | each row's facts from the view its layout reads back after the row stores it (`stored_view`): the stored view keeps the length at most the capacity, the head below a positive capacity and, outside a ring, at 0. The machine's layout reads back what it stores (`machine_readsBack`): the measures are read as written, and the slots `View.slots` lays out from the head are read back as the elements, exactly the length's number of them filled, since the rotation by the head is one to one (`viewCore_slots`, `count_rot`). A measure is the view's by `WindowLayout.measure`'s definition, so `LayoutMeasuresAgree` is not needed, nor `SubscriptInBoundsSelectsFilled`, which no fact reads |
 | 862 | `Windows.lean` | `PagedReplacementCopiesBounded`, `PageLengthBound`, `SubscriptInBoundsSelectsFilled`, `LayoutMeasuresAgree`, `ClearReleasesInOrder`, `FreeEmptyReleasesNoElement` | none | unfolding `pagedGrowthCopies`, `pageLength`, `WindowLayout.view` and the two rows |
 | 855 | `Compose.lean` | `ResultFactsSound`, from the three groups by `resultFactsSound_of_groups`; every implication above composed; every L5 row `proved` | every statement above | after the eight others merge |
@@ -169,6 +169,20 @@ ordinary specification amendment.
 
 - `CornerHullExact` and `IntervalSound`, restated by item 507 ("Two
   statements restated").
+- `AccumulationIdentityBool` and `AccumulationIdentityLaws`, restated by item
+  860. Both quantified over every inventory, while a value has the type
+  `Bool` only where the inventory holds the prelude's declaration of `Bool`
+  (`HasType.enum_`) and `band`'s row admits `Bool` operands at any inventory
+  (`admitsBool`). At the inventory that declares nothing, no value has the
+  type `Bool`, so `band`'s identity `true` is none, though `Family.ofRow`
+  gives `band` a family there (`accumulationIdentityBoolAsFirstWritten_fails`,
+  `accumulationIdentityLawsAsFirstWritten_fails`). Both now speak of a
+  program's inventory, the prelude's and the host modules' declarations fixed
+  (`Inventory.of`), as part L3's statements do; the owner chose this over
+  keeping every inventory with a premise that it declares `Bool` as the
+  prelude does (question `bool-inventory` of item 860). The four integer
+  statements are unchanged: an integer's type does not read the inventory
+  (`HasType.int`). The rule PAR-4 is unchanged.
 - `WindowRowFactsSound`, restated by item 861, the owner's choice (its
   question `statement-fix`, option 1). As item 493 wrote it, it asked of an
   application only that the row give a value, and a row's `eval` does not

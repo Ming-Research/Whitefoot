@@ -104,6 +104,8 @@ impl KeptForm {
 struct Recorded {
     records: Vec<StateRecord>,
     keep: Vec<String>,
+    /// Whether every function's form is kept.
+    keep_all: bool,
     kept: Vec<KeptForm>,
     /// Whether each function's fact sources are formed as well.
     sources: bool,
@@ -132,11 +134,23 @@ impl Recording {
         Self(sink)
     }
 
+    /// A recording that also keeps the form of every function.
+    pub(crate) fn keeping_all() -> Self {
+        let sink = Sink(Arc::new(Mutex::new(Recorded {
+            keep_all: true,
+            ..Recorded::default()
+        })));
+        join(Some(sink.clone()));
+        Self(sink)
+    }
+
     /// A recording that also forms each function's fact sources, once under
-    /// each corpus derivation.
-    pub(crate) fn with_sources() -> Self {
+    /// each corpus derivation, and keeps the form of every function, for
+    /// the corpus tests that judge the kept forms.
+    pub(crate) fn with_sources_and_forms() -> Self {
         let sink = Sink(Arc::new(Mutex::new(Recorded {
             sources: true,
+            keep_all: true,
             ..Recorded::default()
         })));
         join(Some(sink.clone()));
@@ -176,7 +190,7 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
     };
     let (keep, with_sources) = {
         let recorded = recorded.lock().unwrap_or_else(PoisonError::into_inner);
-        (recorded.keep.contains(&function.name), recorded.sources)
+        (recorded.keep_all || recorded.keep.contains(&function.name), recorded.sources)
     };
     let types = Types {
         nominals: inputs.nominals,
@@ -247,6 +261,12 @@ fn source_inputs(function: &CheckedFunction, form: &IrFunction, inputs: &Analysi
                 _ => None,
             }),
     );
+    let supplied = callees
+        .iter()
+        .copied()
+        .chain(std::iter::once(function.id))
+        .filter(|callee| (inputs.names.supplied)(*callee))
+        .collect();
     let names = Names {
         module: (inputs.names.module)(function.module).unwrap_or_default(),
         function: function.name.clone(),
@@ -255,6 +275,7 @@ fn source_inputs(function: &CheckedFunction, form: &IrFunction, inputs: &Analysi
             .filter_map(|callee| Some((callee, (inputs.names.function)(callee)?)))
             .collect(),
         nodes: form.analysis.nodes.iter().map(inputs.names.node).collect(),
+        supplied,
     };
     (contracts, names)
 }
@@ -306,7 +327,7 @@ pub(crate) fn exercise(
         .iter()
         .flat_map(|block| &block.instructions)
         .filter_map(|instruction| match instruction {
-            IrInstruction::Analysis(IrAnalysisInstruction::Read { result, place }) => Some((*result, *place)),
+            IrInstruction::Analysis(IrAnalysisInstruction::Read { result, place, .. }) => Some((*result, *place)),
             _ => None,
         })
         .collect::<HashMap<_, _>>();

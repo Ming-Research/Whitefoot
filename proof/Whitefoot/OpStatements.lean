@@ -4,11 +4,11 @@ import Whitefoot.OpJudgments
 # The statements of part L5
 
 What the operation table's model claims of itself, each a closed `Prop`
-listed in `theorems.txt` with part L5. A statement with a proof here is
-proved; the others are open, each to be proved in a file under `OpProof/` by
-one item, which `research/investigations/spec-redesign/LEAN-L5.md` names with
-the statements it may take as premises. The lemmas before the proofs compute
-which rows a family has (`Op.rows`), by evaluation.
+listed in `theorems.txt` with part L5, which marks each statement proved or
+open. A statement with no proof here belongs to a file under `OpProof/`, of
+the item `research/investigations/spec-redesign/LEAN-L5.md` names with the
+statements that item may take as premises. The lemmas before the proofs
+compute which rows a family has (`Op.rows`), by evaluation.
 -/
 
 namespace Kernel
@@ -192,8 +192,12 @@ def IdentityLaws (inv : Inventory) (o : Op) (t : Ty) : Prop :=
       (o.apply NanRule.canonical [] [x, y]).isSome = true ∧ HasType inv t (comb x y) ∧
       comb e x = x ∧ comb x e = x ∧ comb x y = comb y x ∧ comb (comb x y) z = comb x (comb y z)
 
+/-- `band`, `bor` and `bxor` at `Bool`, at a program's inventory, the
+prelude's and the host modules' declarations fixed (`Inventory.of`): a value
+has the type `Bool` only where the inventory holds the prelude's declaration
+of `Bool` (`HasType.enum_`), as every program's does. -/
 def AccumulationIdentityBool : Prop :=
-  ∀ inv, ∀ o ∈ [Op.band, .bor, .bxor], IdentityLaws inv o Ty.bool
+  ∀ own, ∀ o ∈ [Op.band, .bor, .bxor], IdentityLaws (Inventory.of own) o Ty.bool
 
 def AccumulationIdentityMinMax : Prop :=
   ∀ inv, ∀ o ∈ [Op.imin, .imax], ∀ t ∈ IntTy.all, IdentityLaws inv o t.ty
@@ -207,9 +211,11 @@ def AccumulationIdentityBitwise : Prop :=
 def AccumulationIdentitySatUnsigned : Prop :=
   ∀ inv, ∀ t ∈ IntTy.all, t.signed = false → IdentityLaws inv .addSat t.ty
 
-/-- Every family the table gives an overlapped run satisfies the laws. -/
+/-- Every family the table gives an overlapped run satisfies the laws, at a
+program's inventory, the prelude's and the host modules' declarations fixed
+(`Inventory.of`). -/
 def AccumulationIdentityLaws : Prop :=
-  ∀ inv o t fam, Family.ofRow inv o t = some fam → IdentityLaws inv o t
+  ∀ own o t fam, Family.ofRow (Inventory.of own) o t = some fam → IdentityLaws (Inventory.of own) o t
 
 /-- Whether a layout gives a window type a head exactly when its shape is a
 ring [TYPE-12], as the machine's does (`Layouts.machine`). -/
@@ -279,7 +285,7 @@ def FreeEmptyReleasesNoElement : Prop :=
 /-- Removing a test OP-5 finds redundant keeps the branch whose edge relation
 the basis decides [OP-5]. -/
 def DecidedTestRemovalKeepsFacts : Prop :=
-  ∀ (c : Condition) (st : Stage) (site : String) (p : Payload) (keeps : Bool),
+  ∀ (c : Condition) (st : Modules.Stage) (site : String) (p : Payload) (keeps : Bool),
     judgeOp5 c = .reject "OP-5" st site p (some (.removeTest keeps)) →
       c.decides (if keeps then c.trueEdge else c.falseEdge) = true
 
