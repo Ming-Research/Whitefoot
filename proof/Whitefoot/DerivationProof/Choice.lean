@@ -109,14 +109,14 @@ theorem takeNthWhere_none {α : Type} (p : α → Bool) (l : List α) :
       · have h1 := ih _ hr
         by_cases hp : p a = true
         · rw [List.filter_cons_of_pos hp, List.length_cons]
-          rw [if_pos hp] at h1
+          rw [ite_eq_left hp] at h1
           have hk : k ≠ 0 := by
             intro hk0
             apply hc
             simp [hp, hk0]
           omega
         · rw [List.filter_cons_of_neg hp]
-          rw [if_neg hp] at h1
+          rw [ite_eq_right hp] at h1
           exact h1
       · rw [hr] at ht
         simp at ht
@@ -1079,7 +1079,7 @@ theorem probeEach_still (c : Ctx) (near : Atom → Bool) :
           intro cs hcs
           have := List.length_filter_eq_length_iff.1 hall cs hcs
           simpa using this
-        rw [hfe] at hst hf
+        rw [hfe] at hst hf ⊢
         refine ⟨hst.lits, hst.pending, fun x => ?_, fun ch' hch' hn' => ?_⟩
         · rw [hst.choices x, hmem x]
           simp only [List.mem_append, List.mem_singleton]
@@ -1174,7 +1174,7 @@ theorem assertFold_still (c : Ctx) :
       obtain ⟨hl, hc, hp, hn⟩ := h2 (by omega)
       refine ⟨hl, hc, fun j => ?_, fun j hj => ?_⟩
       · rw [hp j]
-        simp only [List.mem_append, List.mem_singleton, List.mem_cons]
+        simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false]
         constructor
         · rintro ((h3 | h3) | h3)
           · exact Or.inl h3
@@ -1211,7 +1211,7 @@ theorem assertPass_still (c : Ctx) (b : Branch) :
 theorem below_none {α : Type} {f : α → Nat} {a b : α} (h : below f a b = none) : ¬ f a < f b := by
   unfold below at h
   intro hlt
-  rw [dif_pos hlt] at h
+  rw [dite_eq_left hlt] at h
   cases h
 
 theorem settle_settled_lt (c : Ctx) :
@@ -1257,9 +1257,9 @@ theorem decide_false_cases {c : Ctx} {items : List Item} {b0 : Branch}
   unfold Ctx.decideBranch at hd
   try dsimp only at hd
   by_cases hcl : c.closed (c.settle b0) = true
-  · rw [if_pos hcl] at hd
+  · rw [ite_eq_left hcl] at hd
     cases hd
-  · rw [if_neg hcl] at hd
+  · rw [ite_eq_right hcl] at hd
     refine ⟨Bool.eq_false_iff.2 hcl, ?_⟩
     generalize hbdef : c.settle b0 = b at hd ⊢
     rcases hsol : solve c.strat.theory c.reads (c.bounds ++ b.lits) with _ | sol
@@ -1277,7 +1277,7 @@ theorem decide_false_cases {c : Ctx} {items : List Item} {b0 : Branch}
           have h2 : it ∈ items.filter (c.isOpen b sol) := List.mem_filter.2 ⟨hit, h1⟩
           rw [List.isEmpty_iff.1 hemp] at h2
           exact List.not_mem_nil h2
-      · rw [if_neg hemp] at hd
+      · rw [ite_eq_right hemp] at hd
         right
         rcases htk : takeNthWhere (c.isOpen b sol)
             (c.strat.split (List.filter (c.isOpen b sol) items) %
@@ -1293,7 +1293,7 @@ theorem decide_false_cases {c : Ctx} {items : List Item} {b0 : Branch}
         · rw [htk] at hd
           try dsimp only at hd
           obtain ⟨l1, l2, h1, h2⟩ := takeNthWhere_split _ items _ it rest hrest htk
-          refine ⟨it, rest, fun x => ?_, hrest, takeNthWhere_spec _ items _ it rest hrest htk, ?_⟩
+          refine ⟨it, rest, fun x => ?_, hrest, Decide.takeNthWhere_spec _ items _ it rest hrest htk, ?_⟩
           · rw [h1, h2]
             exact mem_cons_mid
           · obtain ⟨cs, hcs, hf⟩ := List.all_eq_false.1 hd
@@ -1328,7 +1328,7 @@ theorem decide_false_of {c : Ctx} {items : List Item} {b0 : Branch}
           rw [h1]
           rw [h2] at hx
           exact (mem_cons_mid (y := it)).2 (Or.inr hx))
-        hrest (takeNthWhere_spec _ items _ it rest hrest htk)
+        hrest (Decide.takeNthWhere_spec _ items _ it rest hrest htk)
       show (c.itemCases sol it).all (fun cs => c.decideBranch rest { b with lits := b.lits ++ cs }) = false
       exact Decide.all_false_of hcs hf
 
@@ -1361,20 +1361,17 @@ theorem NO_neg (U : List Item) :
   | .band a b => by
     obtain ⟨ha1, ha2⟩ := NO_neg U a
     obtain ⟨hb1, hb2⟩ := NO_neg U b
-    simp only [Lit.neg, NO, ha1, ha2, hb1, hb2]
-    exact ⟨Iff.rfl, Iff.rfl⟩
+    simp [Lit.neg, NO, ha1, ha2, hb1, hb2]
   | .bor a b => by
     obtain ⟨ha1, ha2⟩ := NO_neg U a
     obtain ⟨hb1, hb2⟩ := NO_neg U b
-    simp only [Lit.neg, NO, ha1, ha2, hb1, hb2]
-    exact ⟨Iff.rfl, Iff.rfl⟩
+    simp [Lit.neg, NO, ha1, ha2, hb1, hb2]
   | .bxor a b => by
     obtain ⟨ha1, ha2⟩ := NO_neg U a
     simp only [Lit.neg, NO, ha1, ha2]
     constructor <;> constructor <;> rintro ⟨h1, h2, h3, h4⟩ <;> exact ⟨h2, h1, h3, h4⟩
   | .bnot a => by
-    simp only [Lit.neg, NO, Bool.not_true, Bool.not_false]
-    exact ⟨Iff.rfl, Iff.rfl⟩
+    simp [Lit.neg, NO]
 
 /-- A way of a literal whose reachable `ne` literals are items has only such
 literals. -/
@@ -1571,5 +1568,490 @@ theorem gap_lits (e : Affine) (s : List Int) : ∀ cs ∈ gaps e s, ∀ l ∈ cs
       subst h1
       rw [List.mem_singleton] at hl
       exact ⟨_, Or.inr hl⟩
+
+/-! ## Literals a leaf's solutions already decide -/
+
+/-- A literal the solutions `solL` of the branch `L` already decide
+(`Der.Inert`), over its atoms and the reads, near at `L`, and, for a
+disequality, held apart at `L`. -/
+def Fixed (c : Ctx) (L : Branch) (solL : Sol) (m : Lit) : Prop :=
+  Der.Inert solL (c.bounds ++ L.lits) m ∧
+  (∀ a ∈ m.atoms, a ∈ litAtoms (c.bounds ++ L.lits) ++ readAtoms c.reads) ∧
+  (∀ a ∈ m.atoms, a ∈ nearSet c L.lits) ∧
+  (∀ d, m = Lit.ne d → heldApart solL L.lits d = true)
+
+theorem fixed_shape {c : Ctx} {L : Branch} {solL : Sol} {m : Lit} (h : Fixed c L solL m) :
+    (∃ d, m = Lit.eq d) ∨ (∃ d, m = Lit.ne d) ∨ (∃ f, m = Lit.le f) := by
+  obtain ⟨hi, _⟩ := h
+  cases m with
+  | eq d => exact Or.inl ⟨d, rfl⟩
+  | ne d => exact Or.inr (Or.inl ⟨d, rfl⟩)
+  | le f => exact Or.inr (Or.inr ⟨f, rfl⟩)
+  | _ => exact False.elim hi
+
+theorem litAtoms_bounds {c : Ctx} {ls : List Lit} :
+    ∀ a ∈ litAtoms ls, a ∈ litAtoms (c.bounds ++ ls) ++ readAtoms c.reads := by
+  intro a ha
+  exact List.mem_append_left _ (litAtoms_sub (fun l hl => List.mem_append_right _ hl) a ha)
+
+theorem atoms_bounds_mono {c : Ctx} {ls ls' : List Lit} (h : ∀ l ∈ ls, l ∈ ls') :
+    ∀ a ∈ litAtoms (c.bounds ++ ls) ++ readAtoms c.reads,
+      a ∈ litAtoms (c.bounds ++ ls') ++ readAtoms c.reads := by
+  intro a ha
+  rcases List.mem_append.1 ha with h1 | h1
+  · exact List.mem_append_left _ (litAtoms_sub (append_sub h) a h1)
+  · exact List.mem_append_right _ h1
+
+/-- A literal a leaf's solutions decide is decided by the solutions of more
+literals, unless the theory step finds those contradictory. -/
+theorem fixed_kept (H : Prem) {c : Ctx} {L : Branch} {solL : Sol}
+    (hLs : solve c.strat.theory c.reads (c.bounds ++ L.lits) = some solL) {X : List Lit} {solX : Sol}
+    (hX : solve c.strat.theory c.reads (c.bounds ++ (L.lits ++ X)) = some solX)
+    (hT : theory c.strat.theory c.reads (c.bounds ++ (L.lits ++ X)) = false)
+    {m : Lit} (hm : Fixed c L solL m) : Der.Inert solX (c.bounds ++ (L.lits ++ X)) m := by
+  have hsub : ∀ l ∈ c.bounds ++ L.lits, l ∈ c.bounds ++ (L.lits ++ X) := by
+    intro l hl
+    rcases List.mem_append.1 hl with h1 | h1
+    · exact List.mem_append_left _ h1
+    · exact List.mem_append_right _ (List.mem_append_left _ h1)
+  have hF := finer_of H hLs hX hsub
+  obtain ⟨hi, hat, _, hh⟩ := hm
+  cases m with
+  | eq d => exact hF.zero hat hi
+  | ne d =>
+    intro h0
+    have h1 := heldApart_zero hF (ls := L.lits) (fun l hl => List.mem_append_right _
+      (List.mem_append_left _ hl)) litAtoms_bounds hX hat hi (hh d rfl) h0
+    rw [hT] at h1
+    cases h1
+  | le f =>
+    rcases hi with ⟨hk, hle⟩ | ⟨g, hg, hfg⟩
+    · obtain ⟨hk', hc⟩ := hF.const hat hk
+      exact Or.inl ⟨hk', by rw [hc]; exact hle⟩
+    · refine Or.inr ⟨g, hsub _ hg, hF.same hat (fun a ha => ?_) hfg⟩
+      exact List.mem_append_left _ (mem_litAtoms hg ha)
+  | _ => exact False.elim hi
+
+/-- The literals of a list that are not among a leaf's. -/
+def extra (L : Branch) (S : List Lit) : List Lit := S.filter (fun l => !L.lits.contains l)
+
+theorem extra_fixed {c : Ctx} {L : Branch} {solL : Sol} {S : List Lit}
+    (hS : ∀ l ∈ S, l ∈ L.lits ∨ Fixed c L solL l) : ∀ m ∈ extra L S, Fixed c L solL m := by
+  intro m hm
+  obtain ⟨h1, h2⟩ := List.mem_filter.1 hm
+  rcases hS m h1 with h3 | h3
+  · exfalso
+    have h4 : L.lits.contains m = true := List.contains_iff_mem.2 h3
+    rw [h4] at h2
+    cases h2
+  · exact h3
+
+theorem mem_extra {L : Branch} {S : List Lit} {l : Lit} (hl : l ∈ S) :
+    l ∈ L.lits ∨ l ∈ extra L S := by
+  by_cases h : l ∈ L.lits
+  · exact Or.inl h
+  · refine Or.inr (List.mem_filter.2 ⟨hl, ?_⟩)
+    have h1 : L.lits.contains l = false := by
+      cases h2 : L.lits.contains l
+      · rfl
+      · exact absurd (List.contains_iff_mem.1 h2) h
+    rw [h1]
+    rfl
+
+theorem fixed_atoms {c : Ctx} {L : Branch} {solL : Sol} {ms : List Lit}
+    (hms : ∀ m ∈ ms, Fixed c L solL m) :
+    ∀ a ∈ litAtoms ms, a ∈ litAtoms (c.bounds ++ L.lits) ++ readAtoms c.reads := by
+  intro a ha
+  obtain ⟨m, hm, ham⟩ := List.mem_flatMap.1 ha
+  exact (hms m hm).2.1 a ham
+
+/-- A set contradictory in the other strategy's context whose literals are
+among a leaf's and literals its solutions decide makes the leaf's literals
+contradictory with the same additions. -/
+theorem contra_transfer (H : Prem) {c c' : Ctx} (hA : Alike c c') {L : Branch} {solL : Sol}
+    (hLs : solve c.strat.theory c.reads (c.bounds ++ L.lits) = some solL) {S : List Lit}
+    (hS : ∀ l ∈ S, l ∈ L.lits ∨ Fixed c L solL l) (X : List Lit)
+    (h : c'.contra (S ++ X) = true) : c.contra (L.lits ++ X) = true := by
+  unfold Ctx.contra at h ⊢
+  rw [hA.reads, hA.bounds] at h
+  rcases hX : solve c.strat.theory c.reads (c.bounds ++ (L.lits ++ X)) with _ | solX
+  · exact TheoryProof.theory_none hX
+  · cases hT : theory c.strat.theory c.reads (c.bounds ++ (L.lits ++ X))
+    · exfalso
+      have hms := extra_fixed hS
+      have hin : ∀ m ∈ extra L S, Der.Inert solX (c.bounds ++ (L.lits ++ X)) m :=
+        fun m hm => fixed_kept H hLs hX hT (hms m hm)
+      have hat : ∀ a ∈ litAtoms (extra L S),
+          a ∈ litAtoms (c.bounds ++ (L.lits ++ X)) ++ readAtoms c.reads := by
+        intro a ha
+        exact atoms_bounds_mono (fun l hl => List.mem_append_left _ hl) a (fixed_atoms hms a ha)
+      have hbig : theory c'.strat.theory c.reads (c.bounds ++ (L.lits ++ X) ++ extra L S) = true := by
+        refine H.set _ _ _ _ _ (fun l hl => ?_) h
+        rcases List.mem_append.1 hl with h1 | h1
+        · exact List.mem_append_left _ (List.mem_append_left _ h1)
+        · rcases List.mem_append.1 h1 with h2 | h2
+          · rcases mem_extra (L := L) h2 with h3 | h3
+            · exact List.mem_append_left _ (List.mem_append_right _ (List.mem_append_left _ h3))
+            · exact List.mem_append_right _ h3
+          · exact List.mem_append_left _ (List.mem_append_right _ (List.mem_append_right _ h2))
+      have h1 := (H.inert c.strat.theory c'.strat.theory c.reads _ _ solX hX hin hat).2 hbig
+      rw [hT] at h1
+      cases h1
+    · rfl
+
+theorem entails_transfer (H : Prem) {c c' : Ctx} (hA : Alike c c') {L : Branch} {solL : Sol}
+    (hLs : solve c.strat.theory c.reads (c.bounds ++ L.lits) = some solL) {S : List Lit}
+    (hS : ∀ l ∈ S, l ∈ L.lits ∨ Fixed c L solL l) {q : Lit} (h : c'.entails S q = true) :
+    c.entails L.lits q = true := by
+  unfold Ctx.entails at h ⊢
+  rw [List.all_eq_true] at h ⊢
+  intro w hw
+  exact contra_transfer H hA hLs hS w (h w hw)
+
+theorem live_transfer (H : Prem) {c c' : Ctx} (hA : Alike c c') {L : Branch} {solL : Sol}
+    (hLs : solve c.strat.theory c.reads (c.bounds ++ L.lits) = some solL) {S : List Lit}
+    (hS : ∀ l ∈ S, l ∈ L.lits ∨ Fixed c L solL l) (X : List Lit)
+    (hX : c.contra (L.lits ++ X) = false) : c'.contra (S ++ X) = false := by
+  cases h : c'.contra (S ++ X)
+  · rfl
+  · rw [contra_transfer H hA hLs hS X h] at hX
+    cases hX
+
+/-- The other strategy's branch has solutions, and an expression over the
+reads it fixes at zero the leaf's solutions fix at zero. -/
+theorem solve_transfer (H : Prem) {c c' : Ctx} (hA : Alike c c') {L : Branch} {solL : Sol}
+    (hLs : solve c.strat.theory c.reads (c.bounds ++ L.lits) = some solL) {S : List Lit}
+    (hS : ∀ l ∈ S, l ∈ L.lits ∨ Fixed c L solL l) :
+    ∃ solB, solve c'.strat.theory c'.reads (c'.bounds ++ S) = some solB ∧
+      ∀ d : Affine, (∀ a ∈ d.atoms, a ∈ readAtoms c.reads) → solB.apply d = 0 → solL.apply d = 0 := by
+  have hms := extra_fixed hS
+  have hin : ∀ m ∈ extra L S, Der.Inert solL (c.bounds ++ L.lits) m := fun m hm => (hms m hm).1
+  obtain ⟨⟨sol', hs', hback⟩, _⟩ :=
+    H.inert c.strat.theory c.strat.theory c.reads _ _ solL hLs hin (fixed_atoms hms)
+  have hsub : ∀ l ∈ c.bounds ++ S, l ∈ c.bounds ++ L.lits ++ extra L S := by
+    intro l hl
+    rcases List.mem_append.1 hl with h1 | h1
+    · exact List.mem_append_left _ (List.mem_append_left _ h1)
+    · rcases mem_extra (L := L) h1 with h2 | h2
+      · exact List.mem_append_left _ (List.mem_append_right _ h2)
+      · exact List.mem_append_right _ h2
+  rw [hA.reads, hA.bounds]
+  rcases hB : solve c'.strat.theory c.reads (c.bounds ++ S) with _ | solB
+  · have h1 := (H.sol c'.strat.theory c.strat.theory c.reads _ _ hsub).1 hB
+    rw [hs'] at h1
+    cases h1
+  · refine ⟨solB, rfl, fun d hd h0 => ?_⟩
+    have hF := finer_of H hB hs' hsub
+    have h1 := hF.zero (fun a ha => List.mem_append_right _ (hd a ha)) h0
+    exact (hback d (fun a ha => List.mem_append_right _ (hd a ha))).1 h1
+
+/-! ## Reflection: the other strategy's branch settles within the leaf -/
+
+/-- What a branch that is settled and not closed gives the reflection. -/
+structure Base (c : Ctx) (Q : Lit → Prop) (R L : Branch) (solL : Sol) : Prop where
+  tracks : TB c Q R L
+  settled : Settled c L
+  live : c.contra L.lits = false
+  nonempty : ∀ ch ∈ L.choices, ch.cases ≠ []
+  sol : solve c.strat.theory c.reads (c.bounds ++ L.lits) = some solL
+
+theorem filter_length_mono {α : Type} {p q : α → Bool} :
+    ∀ (l : List α), (∀ x ∈ l, p x = true → q x = true) → (l.filter p).length ≤ (l.filter q).length
+  | [], _ => by simp
+  | x :: l, h => by
+    have ih := filter_length_mono l (fun y hy => h y (List.mem_cons_of_mem _ hy))
+    by_cases hp : p x = true
+    · rw [List.filter_cons_of_pos hp, List.filter_cons_of_pos (h x List.mem_cons_self hp)]
+      simp only [List.length_cons]
+      omega
+    · rw [List.filter_cons_of_neg hp]
+      by_cases hq : q x = true
+      · rw [List.filter_cons_of_pos hq]
+        simp only [List.length_cons]
+        omega
+      · rw [List.filter_cons_of_neg hq]
+        exact ih
+
+/-- A case of a root choice consistent with the leaf stays among the cases
+the other strategy's branch keeps. -/
+theorem keep_case (H : Prem) {c c' : Ctx} (hA : Alike c c') {L : Branch} {solL : Sol}
+    (hLs : solve c.strat.theory c.reads (c.bounds ++ L.lits) = some solL) {ls : List Lit}
+    (hls : ∀ l ∈ ls, l ∈ L.lits ∨ Fixed c L solL l) {ch0 ch : Choice} (hl : Left c' ls ch0 ch)
+    {x : List Lit} (hx : x ∈ ch0.cases) (hc : c.contra (L.lits ++ x) = false) : x ∈ ch.cases := by
+  rcases hl.cases with h1 | ⟨_, S, hS, h1⟩
+  · rw [h1]
+    exact hx
+  · rw [h1]
+    refine List.mem_filter.2 ⟨hx, ?_⟩
+    rw [live_transfer H hA hLs (fun l hl => hls l (hS l hl)) x hc]
+    rfl
+
+/-- A case among a leaf's literals is consistent with them. -/
+theorem live_of_lits (H : Prem) {c : Ctx} {L : Branch} (hlive : c.contra L.lits = false)
+    {x : List Lit} (hx : ∀ l ∈ x, l ∈ L.lits) : c.contra (L.lits ++ x) = false :=
+  live_of_sub H hlive hx
+
+/-- Probing one choice of the other strategy's branch adds only the leaf's
+literals. -/
+theorem reflect_probeOne (H : Prem) {c c' : Ctx} (hA : Alike c c') {Q : Lit → Prop} {R L : Branch}
+    {solL : Sol} (hL : Base c Q R L solL) {near : Atom → Bool} {acc : Branch} {ch : Choice}
+    {rest : List Choice} (hn : ∀ a, near a = true → a ∈ nearSet c' acc.lits)
+    (hacc : ∀ l ∈ acc.lits, l ∈ L.lits ∨ Fixed c L solL l)
+    (h : Tracks c' (fun _ => True) R acc.lits (acc.choices ++ ch :: rest) acc.pending) :
+    ∀ l ∈ (c'.probeOne near acc ch).lits, l ∈ acc.lits ∨ l ∈ L.lits := by
+  obtain ⟨ch0, hch0, hl0⟩ := h.choices ch (List.mem_append_right _ List.mem_cons_self)
+  have hlitA : ∀ a ∈ litAtoms acc.lits, a ∈ nearSet c L.lits := by
+    intro a ha
+    obtain ⟨l, hl, hal⟩ := List.mem_flatMap.1 ha
+    rcases hacc l hl with h1 | h1
+    · exact litAtoms_near c a (mem_litAtoms h1 hal)
+    · exact h1.2.2.1 a hal
+  rcases probeOne_cases c' near acc ch with ⟨hnr, cs, hf, he⟩ | ⟨_, _, he⟩ | ⟨_, he⟩
+  · rw [he]
+    intro l hl
+    rcases List.mem_append.1 hl with h1 | h1
+    · exact Or.inl h1
+    · right
+      have hnear : IsNear c L.lits ch0 :=
+        isNear_mono hA hlitA (hl0.near_iff.1 (isNear_of_any hn hnr))
+      have hfB : ch0.cases.filter (fun x => !c'.contra (acc.lits ++ x)) = [cs] := by
+        rw [← hl0.filter H]
+        exact hf
+      rcases hL.tracks.roots ch0 hch0 with ⟨chL, hchL, hlL⟩ | ⟨_, S, cs0, hS, hf0, hcs0⟩
+      · exfalso
+        have hnL : IsNear c L.lits chL := hlL.near_iff.2 hnear
+        have hsl := settled_left H hL.settled hchL hlL hnL
+        have hne := hL.nonempty chL hchL
+        have hlen := (hL.settled.choices chL hchL hnL).2
+        have hmono := filter_length_mono (p := fun x => !c.contra (L.lits ++ x))
+          (q := fun x => !c'.contra (acc.lits ++ x)) ch0.cases (fun x _ hx => by
+            have h2 : c.contra (L.lits ++ x) = false := by simpa using hx
+            rw [live_transfer H hA hL.sol hacc x h2]
+            rfl)
+        rw [hfB, ← hsl] at hmono
+        simp only [List.length_singleton] at hmono
+        cases h3 : chL.cases with
+        | nil => exact hne h3
+        | cons y ys =>
+          rw [h3] at hlen hmono
+          cases ys with
+          | nil => exact hlen rfl
+          | cons _ _ => simp at hmono
+      · have hcs0m : cs0 ∈ ch0.cases :=
+          (List.mem_filter.1 (by rw [hf0]; exact List.mem_singleton_self cs0)).1
+        have hlive := live_of_lits H hL.live hcs0
+        have h2 : cs0 ∈ ch0.cases.filter (fun x => !c'.contra (acc.lits ++ x)) := by
+          refine List.mem_filter.2 ⟨hcs0m, ?_⟩
+          rw [live_transfer H hA hL.sol hacc cs0 hlive]
+          rfl
+        rw [hfB, List.mem_singleton] at h2
+        subst h2
+        exact hcs0 l h1
+  · rw [he]
+    intro l hl
+    exact Or.inl hl
+  · rw [he]
+    intro l hl
+    exact Or.inl hl
+
+theorem reflect_probeEach (H : Prem) {c c' : Ctx} (hA : Alike c c') {Q : Lit → Prop} {R L : Branch}
+    {solL : Sol} (hL : Base c Q R L solL) (near : Atom → Bool) {base : List Lit}
+    (hbase : ∀ l ∈ base, l ∈ L.lits ∨ Fixed c L solL l) :
+    ∀ (n : Nat) (acc : Branch) (todo : List Choice), todo.length < n →
+      (∀ a, near a = true → a ∈ nearSet c' acc.lits) →
+      (∀ l ∈ acc.lits, l ∈ base ∨ l ∈ L.lits) →
+      Tracks c' (fun _ => True) R acc.lits (acc.choices ++ todo) acc.pending →
+      ∀ l ∈ (c'.probeEach near acc todo).lits, l ∈ base ∨ l ∈ L.lits
+  | 0, _, _, hn, _, _, _ => absurd hn (Nat.not_lt_zero _)
+  | n + 1, acc, todo, hn, hnear, hlits, h => by
+    unfold Ctx.probeEach
+    rcases htk : takeAt todo (c'.strat.probe todo % todo.length) with _ | ⟨ch, rest, hlt⟩
+    · exact hlits
+    · show ∀ l ∈ (c'.probeEach near (c'.probeOne near acc ch) rest).lits, l ∈ base ∨ l ∈ L.lits
+      obtain ⟨l1, l2, h1, h2⟩ := takeAt_split todo _ ch rest hlt htk
+      have h' : Tracks c' (fun _ => True) R acc.lits (acc.choices ++ ch :: rest) acc.pending := by
+        refine h.perm (fun x => ?_) (fun _ => Iff.rfl)
+        rw [h1, h2]
+        exact mem_mid
+      have hacc : ∀ l ∈ acc.lits, l ∈ L.lits ∨ Fixed c L solL l := by
+        intro l hl
+        rcases hlits l hl with h3 | h3
+        · exact hbase l h3
+        · exact Or.inl h3
+      have hstep := probeOne_tracks (Q := fun _ => True) H ⟨fun _ _ _ _ _ => trivial, fun _ _ => trivial⟩
+        hnear h'
+      have hlits' := reflect_probeOne H hA hL hnear hacc h'
+      refine reflect_probeEach H hA hL near hbase n _ rest (by omega) ?_ ?_ hstep
+      · intro a ha
+        obtain ⟨xs, hxs⟩ := Decide.probeOne_ext c' near (base := acc) ⟨[], (List.append_nil _).symm⟩ ch
+        rw [hxs]
+        exact nearSet_mono (alike_refl c') (fun b hb => litAtoms_near c' b
+          (litAtoms_sub (fun l hl => List.mem_append_left _ hl) b hb)) a (hnear a ha)
+      · intro l hl
+        rcases hlits' l hl with h3 | h3
+        · exact hlits l h3
+        · exact Or.inr h3
+
+theorem reflect_probePass (H : Prem) {c c' : Ctx} (hA : Alike c c') {Q : Lit → Prop} {R L : Branch}
+    {solL : Sol} (hL : Base c Q R L solL) {b : Branch}
+    (hb : ∀ l ∈ b.lits, l ∈ L.lits ∨ Fixed c L solL l) (h : TB c' (fun _ => True) R b) :
+    ∀ l ∈ (c'.probePass b).lits, l ∈ b.lits ∨ l ∈ L.lits := by
+  unfold Ctx.probePass
+  exact reflect_probeEach H hA hL _ hb (b.choices.length + 1) { b with choices := [] } b.choices
+    (by omega) (near_contains c' b) (fun l hl => Or.inl hl) (by rw [List.nil_append]; exact h)
+
+theorem reflect_assertFold (H : Prem) {c c' : Ctx} (hA : Alike c c') {Q : Lit → Prop} {R L : Branch}
+    {solL : Sol} (hL : Base c Q R L solL) {base : List Lit}
+    (hbase : ∀ l ∈ base, l ∈ L.lits ∨ Fixed c L solL l) :
+    ∀ (todo : List Impl) (acc : Branch), (∀ l ∈ acc.lits, l ∈ base ∨ l ∈ L.lits) →
+      Tracks c' (fun _ => True) R acc.lits acc.choices (acc.pending ++ todo) →
+      ∀ l ∈ (todo.foldl (Decide.assertStep c') acc).lits, l ∈ base ∨ l ∈ L.lits
+  | [], acc, hl, _ => hl
+  | i :: todo, acc, hl, h => by
+    rw [List.foldl_cons]
+    have hacc : ∀ l ∈ acc.lits, l ∈ L.lits ∨ Fixed c L solL l := by
+      intro l hl'
+      rcases hl l hl' with h3 | h3
+      · exact hbase l h3
+      · exact Or.inl h3
+    have hiR : i ∈ R.pending := h.pending i (List.mem_append_right _ List.mem_cons_self)
+    have htr := assertFold_tracks (Q := fun _ => True) H ⟨fun _ _ _ _ _ => trivial, fun _ _ => trivial⟩
+    rcases assertStep_cases c' acc i with ⟨hent, he⟩ | ⟨_, he⟩
+    · rw [he]
+      have hconcl : i.concl ∈ L.lits := by
+        rcases hL.tracks.asserted i hiR with h1 | h1
+        · exfalso
+          have h2 := hL.settled.pending i h1
+          have h3 : i.prem.all (c.entails L.lits) = true := by
+            rw [List.all_eq_true] at hent ⊢
+            intro q hq
+            exact entails_transfer H hA hL.sol hacc (hent q hq)
+          rw [h2] at h3
+          cases h3
+        · exact h1
+      refine reflect_assertFold H hA hL hbase todo _ (fun l hl' => ?_) ?_
+      · rcases List.mem_append.1 hl' with h1 | h1
+        · exact hl l h1
+        · rw [List.mem_singleton] at h1
+          subst h1
+          exact Or.inr hconcl
+      · have hs : ∀ l ∈ acc.lits, l ∈ acc.lits ++ [i.concl] := fun l h1 => List.mem_append_left _ h1
+        refine ⟨fun _ _ => trivial, fun l h1 => hs l (h.lits l h1), fun ch hch => ?_,
+          fun ch0 hch0 => ?_, fun j hj => ?_, fun j hj => ?_⟩
+        · obtain ⟨ch0, h0, hl0⟩ := h.choices ch hch
+          exact ⟨ch0, h0, hl0.mono hs⟩
+        · rcases h.roots ch0 hch0 with ⟨ch, hch, hl0⟩ | hd
+          · exact Or.inl ⟨ch, hch, hl0.mono hs⟩
+          · exact Or.inr (hd.mono hs)
+        · exact h.pending j (append_sub (fun x hx => List.mem_cons_of_mem _ hx) j hj)
+        · rcases h.asserted j hj with h1 | h1
+          · rcases (mem_cons_mid (A := acc.pending) (B := todo)).1 h1 with rfl | h2
+            · exact Or.inr (List.mem_append_right _ (List.mem_singleton_self _))
+            · exact Or.inl h2
+          · exact Or.inr (hs _ h1)
+    · rw [he]
+      refine reflect_assertFold H hA hL hbase todo _ hl ?_
+      show Tracks c' (fun _ => True) R acc.lits acc.choices ((acc.pending ++ [i]) ++ todo)
+      rw [List.append_assoc]
+      exact h
+
+theorem reflect_assertPass (H : Prem) {c c' : Ctx} (hA : Alike c c') {Q : Lit → Prop} {R L : Branch}
+    {solL : Sol} (hL : Base c Q R L solL) {b : Branch}
+    (hb : ∀ l ∈ b.lits, l ∈ L.lits ∨ Fixed c L solL l) (h : TB c' (fun _ => True) R b) :
+    ∀ l ∈ (c'.assertPass b).lits, l ∈ b.lits ∨ l ∈ L.lits := by
+  rw [Decide.assertPass_eq]
+  exact reflect_assertFold H hA hL hb b.pending { b with pending := [] } (fun l hl => Or.inl hl)
+    (by rw [List.nil_append]; exact h)
+
+theorem reflect_settle_lt (H : Prem) {c c' : Ctx} (hA : Alike c c') {Q : Lit → Prop} {R L : Branch}
+    {solL : Sol} (hL : Base c Q R L solL) :
+    ∀ (n : Nat) (b : Branch), b.measure < n → (∀ l ∈ b.lits, l ∈ L.lits ∨ Fixed c L solL l) →
+      TB c' (fun _ => True) R b → ∀ l ∈ (c'.settle b).lits, l ∈ b.lits ∨ l ∈ L.lits
+  | 0, _, hn, _, _ => absurd hn (Nat.not_lt_zero _)
+  | n + 1, b, hn, hb, h => by
+    have hR0 : RootGood (fun _ => True) R := ⟨fun _ _ _ _ _ => trivial, fun _ _ => trivial⟩
+    have hp := reflect_probePass H hA hL hb h
+    have hpb : ∀ l ∈ (c'.probePass b).lits, l ∈ L.lits ∨ Fixed c L solL l := by
+      intro l hl
+      rcases hp l hl with h1 | h1
+      · exact hb l h1
+      · exact Or.inl h1
+    have hpt := probePass_tracks H hR0 h
+    have ha := reflect_assertPass H hA hL hpb hpt
+    have hab : ∀ l ∈ (c'.assertPass (c'.probePass b)).lits, l ∈ b.lits ∨ l ∈ L.lits := by
+      intro l hl
+      rcases ha l hl with h1 | h1
+      · exact hp l h1
+      · exact Or.inr h1
+    unfold Ctx.settle
+    try dsimp only
+    rcases hbel : below Branch.measure (c'.assertPass (c'.probePass b)) b with _ | ⟨b'', hlt⟩
+    · exact hab
+    · have he : b'' = c'.assertPass (c'.probePass b) := Decide.below_val hbel
+      subst he
+      have hrec := reflect_settle_lt H hA hL n _ (by omega) (fun l hl => by
+          rcases hab l hl with h1 | h1
+          · exact hb l h1
+          · exact Or.inl h1) (assertPass_tracks H hR0 hpt)
+      intro l hl
+      rcases hrec l hl with h1 | h1
+      · exact hab l h1
+      · exact Or.inr h1
+
+/-- A choice of the other strategy's branch keeps a case. -/
+theorem keep_nonempty (H : Prem) {c c' : Ctx} (hA : Alike c c') {Q : Lit → Prop} {R L : Branch}
+    {solL : Sol} (hL : Base c Q R L solL) {ls : List Lit}
+    (hls : ∀ l ∈ ls, l ∈ L.lits ∨ Fixed c L solL l) (hlitA : ∀ a ∈ litAtoms ls, a ∈ nearSet c L.lits)
+    {ch0 ch : Choice} (hch0 : ch0 ∈ R.choices) (hl : Left c' ls ch0 ch) : ∃ x, x ∈ ch.cases := by
+  rcases hL.tracks.roots ch0 hch0 with ⟨chL, hchL, hlL⟩ | ⟨_, S, cs0, hS, hf0, hcs0⟩
+  · cases hx : chL.cases with
+    | nil => exact (hL.nonempty chL hchL hx).elim
+    | cons x xs =>
+      have hxL : x ∈ chL.cases := by rw [hx]; exact List.mem_cons_self
+      have hx0 : x ∈ ch0.cases := hlL.sub x hxL
+      rcases hl.cases with h1 | ⟨hn, S', hS', h1⟩
+      · exact ⟨x, by rw [h1]; exact hx0⟩
+      · have hnL : IsNear c L.lits chL := hlL.near_iff.2 (isNear_mono hA hlitA hn)
+        have hc := (hL.settled.choices chL hchL hnL).1 x hxL
+        exact ⟨x, keep_case H hA hL.sol hls hl hx0 hc⟩
+  · exact ⟨cs0, keep_case H hA hL.sol hls hl
+      (List.mem_filter.1 (by rw [hf0]; exact List.mem_singleton_self cs0)).1
+      (live_of_lits H hL.live hcs0)⟩
+
+/-- The other strategy's branch, settled, is not closed and has solutions. -/
+theorem reflect_settle (H : Prem) {c c' : Ctx} (hA : Alike c c') {Q : Lit → Prop} {R L : Branch}
+    {solL : Sol} (hL : Base c Q R L solL) {b : Branch}
+    (hb : ∀ l ∈ b.lits, l ∈ L.lits ∨ Fixed c L solL l) (h : TB c' (fun _ => True) R b) :
+    (∀ l ∈ (c'.settle b).lits, l ∈ b.lits ∨ l ∈ L.lits) ∧ TB c' (fun _ => True) R (c'.settle b) ∧
+      c'.closed (c'.settle b) = false := by
+  have hR0 : RootGood (fun _ => True) R := ⟨fun _ _ _ _ _ => trivial, fun _ _ => trivial⟩
+  have hl := reflect_settle_lt H hA hL (b.measure + 1) b (by omega) hb h
+  have ht := settle_tracks H hR0 h
+  have hB : ∀ l ∈ (c'.settle b).lits, l ∈ L.lits ∨ Fixed c L solL l := by
+    intro l h1
+    rcases hl l h1 with h2 | h2
+    · exact hb l h2
+    · exact Or.inl h2
+  refine ⟨hl, ht, ?_⟩
+  have hlive : c'.contra (c'.settle b).lits = false := by
+    have h1 := live_transfer H hA hL.sol hB [] (by rw [List.append_nil]; exact hL.live)
+    rw [List.append_nil] at h1
+    exact h1
+  unfold Ctx.closed
+  rw [hlive, Bool.false_or]
+  apply Decide.any_false_of
+  intro ch hch
+  show ch.cases.isEmpty = false
+  obtain ⟨ch0, hch0, hl0⟩ := ht.choices ch hch
+  have hlitA : ∀ a ∈ litAtoms (c'.settle b).lits, a ∈ nearSet c L.lits := by
+    intro a ha
+    obtain ⟨l, h1, hal⟩ := List.mem_flatMap.1 ha
+    rcases hB l h1 with h2 | h2
+    · exact litAtoms_near c a (mem_litAtoms h2 hal)
+    · exact h2.2.2.1 a hal
+  obtain ⟨x, hx⟩ := keep_nonempty H hA hL hB hlitA hch0 hl0
+  cases h1 : ch.cases with
+  | nil => rw [h1] at hx; exact absurd hx List.not_mem_nil
+  | cons _ _ => rfl
 
 end Kernel.Der.Order
