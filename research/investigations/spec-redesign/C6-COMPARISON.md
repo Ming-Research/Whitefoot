@@ -109,6 +109,11 @@ would.
   resolution, before the checker reaches the invariant. The new checker's lookups judge them when it reads the draft's
   source (#523); until then the lookups are pinned on steps built from recorded data
   (`an_unknown_name_rejects_before_redundancy`, `the_type_lookup_reads_the_first_value_s_type`).
+- REL-6's first atom not derived is the residual's first part, spelled from the target's parts, which the place that
+  owes the target gives (`certificate::Target::parts`). The stand-in, the only producer today, has no source walk and
+  describes each part of a conjunction in words between marks; when #796 replaces it, each part is spelled with the
+  checker's one renderer of relations (`sources::payloads::spell_relation`), as decision
+  `payloads-spell-constructs-as-written` asks.
 - A named const multiplicity's products fold to no multiplication yet: the state classes a read of a named const as a
   read of its storage, not as the integer it declares [CONST-2], so neither the fold nor the `*` row's domain sees the
   integer.
