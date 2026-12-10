@@ -41,8 +41,8 @@ elab "lit% " t:term : term => do
   synthesizeSyntheticMVarsNoPostponing
   let e ← instantiateMVars e
   let ty ← instantiateMVars (← inferType e)
-  let inst ← synthInstance (mkApp (mkConst ``ToExpr [levelZero]) ty)
-  evalLit (mkApp3 (mkConst ``ToExpr.toExpr [levelZero]) ty inst e)
+  let inst ← synthInstance (mkApp (mkConst ``ToExpr [Level.zero]) ty)
+  evalLit (mkApp3 (mkConst ``ToExpr.toExpr [Level.zero]) ty inst e)
 
 end
 

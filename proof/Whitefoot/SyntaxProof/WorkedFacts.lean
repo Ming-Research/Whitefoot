@@ -95,17 +95,19 @@ theorem lowerWordAt_eq (bs : Bytes) : lowerWordAt bs = (lowerBytesAt bs).map asc
   | nil => rfl
   | cons b rest => cases h : isLowerByte b <;> simp [lowerWordAt, lowerBytesAt, h]
 
-/-- Whether a line starts an item of a source record. -/
+/-- Whether a line starts an item of a source record. A proof never unfolds
+it where the elaborator or the kernel could start evaluating the FIRST set,
+which neither finishes: `isStart_source` replaces that set by a variable
+first. -/
 def itemStart (w : String) : Bool := (firstTerms "item").contains (.fixed w)
 
 /-- A source record's line start test. -/
 theorem isStart_source (bs : Bytes) :
     isStart .source bs = ((lowerBytesAt bs).map fun w => itemStart (asciiText w)).getD false := by
-  unfold isStart
+  unfold isStart itemStart
   rw [lowerWordAt_eq]
-  cases lowerBytesAt bs with
-  | none => simp
-  | some w => simp [itemStart]
+  generalize firstTerms "item" = F
+  cases lowerBytesAt bs <;> rfl
 
 /-- A source record's segment starts are its column-zero lower words that
 start an item. -/

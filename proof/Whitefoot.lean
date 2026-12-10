@@ -50,6 +50,7 @@ import Whitefoot.SyntaxProof.WorkedTokens
 import Whitefoot.SyntaxProof.WorkedShapes
 import Whitefoot.SyntaxProof.WorkedSegments
 import Whitefoot.SyntaxProof.WorkedRender
+import Whitefoot.SyntaxProof.WorkedGive
 import Whitefoot.SyntaxProof.Worked
 import Whitefoot.RelSetting
 import Whitefoot.Relation

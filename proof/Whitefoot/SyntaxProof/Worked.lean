@@ -6,6 +6,7 @@ import Whitefoot.SyntaxProof.WorkedTokens
 import Whitefoot.SyntaxProof.WorkedShapes
 import Whitefoot.SyntaxProof.WorkedSegments
 import Whitefoot.SyntaxProof.WorkedRender
+import Whitefoot.SyntaxProof.WorkedGive
 
 /-!
 # The proof that the worked example passes the syntactic stages
@@ -192,17 +193,18 @@ theorem derive_run (hR : RecognitionExact) (run : List CTree) (hrun : ∀ c ∈ 
 
 /-! ## The example's segments -/
 
-/-- The example's segments, for whichever of its column-zero words start an
-item. -/
-theorem segments_ex : segments .source exBytes =
-    segsFormula (itemStart (asciiText aliasB)) (itemStart (asciiText enumB)) (itemStart (asciiText fnB)) := by
+/-- The example's segments are those of some choice of which of its
+column-zero words start an item; the choice is left opaque, so that nothing
+evaluates the FIRST set. -/
+theorem segments_ex : ∃ a e f, segments .source exBytes = segsFormula a e f := by
   have hne : ¬ (exBytes.isEmpty = true) := by
     have h : exBytes.isEmpty = false := rfl
     rw [h]
     exact Bool.false_ne_true
   rw [segments, if_neg hne, startsFrom_source, colWords_ex, exBytes_length,
     colLit_filter (fun w => itemStart (asciiText w))]
-  rfl
+  exact ⟨itemStart (asciiText aliasB), itemStart (asciiText enumB), itemStart (asciiText fnB),
+    by simp only [segsFormula, List.reverse_nil, List.nil_append]⟩
 
 /-- Each segment any choice gives passes segment judgment. -/
 theorem judge_range (hR : RecognitionExact) (p : Nat × Nat) (hp : p ∈ allRanges) :
@@ -219,9 +221,8 @@ theorem judge_range (hR : RecognitionExact) (p : Nat × Nat) (hp : p ∈ allRang
 /-- The example passes segment judgment with its tokens. -/
 theorem segmentFailures_ex (hR : RecognitionExact) :
     segmentFailures .source exBytes = ([], (CTree.ctoksList exItems).map CTok.tok) := by
-  obtain ⟨h1, h2, h3⟩ :=
-    case_facts (itemStart (asciiText aliasB)) (itemStart (asciiText enumB)) (itemStart (asciiText fnB))
-  have hseg := segments_ex
+  obtain ⟨a, e, f, hseg⟩ := segments_ex
+  obtain ⟨h1, h2, h3⟩ := case_facts a e f
   rw [h1] at hseg
   rw [segmentFailures_of .source exBytes _ offAt (fun p => (CTree.ctoksList (runOf p.1 p.2)).map CTok.tok) hseg
     (fun p hp => judge_range hR p (h2 p hp)), ← h3, List.map_flatMap]
