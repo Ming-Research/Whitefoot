@@ -566,17 +566,32 @@ def mergeHolder (a b : Holder Ty) : Holder Ty :=
              | some w => some w
              | none => b.invalid }
 
+/-- A reference variable's description on an edge into a join that does not
+bind it: no longer valid, since that edge gives it no reference. -/
+def unboundOnEdge (h : Holder Ty) : Holder Ty :=
+  { h with invalid := match h.invalid with
+             | some w => some w
+             | none => some "an incoming edge does not bind it" }
+
 -- spec REF-1 18dc0d42088d4b7f
 -- spec OWN-13 f98dfad96a3f4c32
 /-- At a control-flow join, the join of a value selection's delivering arms
 included, a reference variable's target is the union of the path sets its
 incoming edges may name, and it is valid only where every incoming edge has
-it valid, so every check on it holds for every member. -/
+it valid, so every check on it holds for every member. An edge that does not
+bind the variable has it not valid (`unboundOnEdge`). -/
 def joinHolders (xs ys : List (Holder Ty)) : List (Holder Ty) :=
   xs.map (fun h =>
     match ys.find? (·.name == h.name) with
     | some g => mergeHolder h g
-    | none => h) ++ ys.filter fun g => !xs.any (·.name == g.name)
+    | none => unboundOnEdge h) ++
+    (ys.filter fun g => !xs.any (·.name == g.name)).map unboundOnEdge
+
+/-- The descriptions the edges into a join give, joined: the first edge's,
+joined with each other edge's in turn (`joinHolders`). -/
+def joinEdges : List (List (Holder Ty)) → List (Holder Ty)
+  | [] => []
+  | hs :: rest => rest.foldl joinHolders hs
 
 /-- The longest common prefix of identical steps. -/
 def commonPrefix : List (StepR Ty) → List (StepR Ty) → List (StepR Ty)
@@ -608,19 +623,18 @@ def contribute (tgt : Nat × String) (cur : List (Loc Ty)) (l : Loc Ty) : List (
 there, after one more round of contributions: the current description, joined
 with what each structural backedge delivers after its scope-exit
 invalidations; validity meets over the entering and every backedge. A
-rebound variable's cover has the current target identity `(h, name)`, distinct
-for the arbitrary iteration; equal covers alone establish neither equal nor
-disjoint targets. -/
+backedge whose state does not bind the variable delivers no location and has
+it not valid (`unboundOnEdge`). A rebound variable's cover has the current
+target identity `(h, name)`, distinct for the arbitrary iteration; equal
+covers alone establish neither equal nor disjoint targets. -/
 def headerHolders (cur : List (Holder Ty)) (h : Nat) (backs : List (AState Ty)) : List (Holder Ty) :=
   backs.foldl (fun acc s =>
     acc.map fun g =>
-      match s.holders.find? (·.name == g.name) with
-      | some b =>
-        { g with targets := b.targets.foldl (contribute (h, g.name)) g.targets,
-                 invalid := match g.invalid with
-                   | some w => some w
-                   | none => b.invalid }
-      | none => g) cur
+      let b := (s.holders.find? (·.name == g.name)).getD (unboundOnEdge { name := g.name, targets := [] })
+      { g with targets := b.targets.foldl (contribute (h, g.name)) g.targets,
+               invalid := match g.invalid with
+                 | some w => some w
+                 | none => b.invalid }) cur
 
 /-- The states before and after each node of one pass, and its rejections. -/
 structure PassOut (Ty : Type) where
@@ -633,7 +647,7 @@ def overrideHolders (enter : List (Holder Ty)) (summary : List (Holder Ty)) : Li
   enter.map fun h => (summary.find? (·.name == h.name)).getD h
 
 /-- One forward pass in source order. A node's state joins its forward
-predecessors' (`joinLive`, `joinHolders`), whose disagreement is LIV-1's
+predecessors' (`joinLive`, `joinEdges`), whose disagreement is LIV-1's
 rejection at every join, a loop head included; a loop head takes its entering
 edges' joined liveness, judged against the backedges by `loopAgreement`, and
 the summary `extra` gives for its reference variables. -/
@@ -642,7 +656,7 @@ def runPass (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty)
   (List.range b.nodes.length).foldl (fun acc j =>
     let c : Ctx Ty := { tc, pr, body := b, node := j, counted := countedAt b j }
     let ps := (preds b j).filterMap fun i => (acc.outs[i]?).bind id
-    let joined : List (Holder Ty) := ps.foldl (fun hs s => joinHolders hs s.holders) []
+    let joined : List (Holder Ty) := joinEdges (ps.map (·.holders))
     let (inSt, jr) : AState Ty × List OwnRejection :=
       if j == 0 then (entryState b, [])
       else if (heads b).contains j then

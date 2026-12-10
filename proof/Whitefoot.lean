@@ -116,6 +116,7 @@ import Whitefoot.OwnProofs.Static
 import Whitefoot.OwnProofs.RowSteps
 import Whitefoot.OwnProofs.RowNext
 import Whitefoot.OwnProofs.Joins
+import Whitefoot.OwnProofs.Exits
 import Whitefoot.OwnProofs.Calls
 import Whitefoot.OwnProofs.Consequences
 import Whitefoot.OwnProofs.Handles

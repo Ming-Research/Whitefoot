@@ -171,9 +171,11 @@ RowEventsAgree L4 open
 GotoStepAgrees L4 open
 CreateStepAgrees L4 open
 
-# #818 OwnProofs/Joins.lean
+# #926 OwnProofs/Joins.lean
 StartAgrees L4 open
 EdgeKeepsAgreement L4 open
+
+# #927 OwnProofs/Exits.lean
 ScopeExitStepAgrees L4 open
 OwedStepAgrees L4 open
 
@@ -364,7 +366,7 @@ AccumulationIdentitySatUnsigned L5 proved accumulationIdentitySatUnsigned
 AccumulationIdentityLaws L5 proved accumulationIdentityLaws
 
 # #861 OpProof/WindowFacts.lean
-WindowRowFactsSound L5 open
+WindowRowFactsSound L5 proved windowRowFactsSound
 
 # #862 OpProof/Windows.lean
 PagedReplacementCopiesBounded L5 proved pagedReplacementCopiesBounded
