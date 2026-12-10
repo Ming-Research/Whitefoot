@@ -1,19 +1,24 @@
 import Whitefoot.SyntaxProof.RenderInverseLex
+import Whitefoot.SyntaxProof.RenderInverseLayout
+import Whitefoot.SyntaxProof.RenderInverseChunks
 
 /-!
 # The proof that rendering and judgment are inverse
 
 Proves `RenderParseInverse` as an implication from `RenderLexes`,
-`LexShaped`, `LexDeterministic`, `RecognitionExact` and `GrammarUnambiguous`
-(`renderParseInverse_of`). A record's rendering is its items one after
-another, each ending with an LF; a line inside an item begins with a space,
-an empty line, `}` or `)`, so every segment of the rendering is a run of
-whole items. Each item forms its own tokens again, by `RenderLexes` over a
-record that holds it and the split of raw formation at an LF
-(`RenderInverseLex.lean`), so every segment passes and the whole rendering
-derives a tree of the same erased tokens, which is the record's tree by
-`GrammarUnambiguous`. The rendering reads no token range, so two canonical
-records of one erased tree are one byte sequence.
+`LexShaped`, `LexDeterministic`, `SegmentsPartition`, `RecognitionExact` and
+`GrammarUnambiguous` (`renderParseInverse_of`). A record's rendering is its
+items one after another, each with the line ends after it
+(`RenderInverseLayout.lean`); no segment start of GRAM-2 falls inside an
+item, so every segment of the rendering is a run of whole items
+(`RenderInverseChunks.lean`). A run that is a record of its kind on its own
+forms its tokens again by `RenderLexes`; a run of a graph record's package
+rows or entry rows alone is one end of such a run, and the split of raw
+formation at an LF (`RenderInverseLex.lean`) leaves its own tokens. So every
+segment passes, and the whole rendering derives a tree of the same erased
+tokens, which is the record's tree by `GrammarUnambiguous`. The rendering
+reads no token range, so two canonical records of one erased tree are one
+byte sequence (`RenderInverseTree.lean`).
 `research/investigations/spec-redesign/LEAN-L2.md`, "The pieces of the
 proofs", names every piece's statements and premises.
 -/
@@ -22,853 +27,622 @@ namespace Kernel
 
 namespace RenderInv
 
-/-! ## A token's range changes no judgment -/
+/-! ## Runs of items -/
 
-theorem eraseList_eq : ∀ ns : List Tree, Tree.eraseList ns = ns.map Tree.erase
-  | [] => by simp [Tree.eraseList]
-  | n :: ns => by
-    rw [Tree.eraseList, eraseList_eq ns]
-    rfl
+/-- The items from the `a`th to the one before the `b`th. -/
+def itemsIn (ns : List Tree) (a b : Nat) : List Tree := (ns.drop a).take (b - a)
 
-theorem eraseList_append (a b : List Tree) :
-    Tree.eraseList (a ++ b) = Tree.eraseList a ++ Tree.eraseList b := by
-  rw [eraseList_eq, eraseList_eq, eraseList_eq, List.map_append]
+/-- The bytes of the chunks of the items from the `a`th to the one before the
+`b`th. -/
+def bytesIn (ns : List Tree) (a b : Nat) : Bytes := (((chunks ns).drop a).take (b - a)).flatten
 
-theorem eraseList_single (n : Tree) : Tree.eraseList [n] = [Tree.erase n] := by
-  rw [eraseList_eq]
+theorem mem_itemsIn {ns : List Tree} {a b : Nat} {n : Tree} (h : n ∈ itemsIn ns a b) : n ∈ ns :=
+  List.mem_of_mem_drop (List.mem_of_mem_take h)
+
+theorem itemsIn_split (ns : List Tree) {a b c : Nat} (h1 : a ≤ b) (h2 : b ≤ c) :
+    itemsIn ns a c = itemsIn ns a b ++ itemsIn ns b c :=
+  mid_split ns a b c h1 h2
+
+theorem bytesIn_split (ns : List Tree) {a b c : Nat} (h1 : a ≤ b) (h2 : b ≤ c) :
+    bytesIn ns a c = bytesIn ns a b ++ bytesIn ns b c := by
+  unfold bytesIn
+  rw [mid_split (chunks ns) a b c h1 h2, List.flatten_append]
+
+theorem itemsIn_all (ns : List Tree) : itemsIn ns 0 ns.length = ns := by
+  unfold itemsIn
+  simp
+
+theorem tokens_node (p : String) (ks : List Tree) : (Tree.node p ks).tokens = Tree.tokensList ks := rfl
+
+theorem tokensList_single (n : Tree) : Tree.tokensList [n] = n.tokens := by
+  show n.tokens ++ Tree.tokensList [] = n.tokens
+  exact List.append_nil _
+
+theorem mem_tokensList : ∀ {ns : List Tree} {n : Tree} {u : Tok}, n ∈ ns → u ∈ n.tokens → u ∈ Tree.tokensList ns
+  | [], _, _, hn, _ => by simp at hn
+  | m :: ms, n, u, hn, hu => by
+    show u ∈ m.tokens ++ Tree.tokensList ms
+    rcases List.mem_cons.mp hn with rfl | hn
+    · exact List.mem_append_left _ hu
+    · exact List.mem_append_right _ (mem_tokensList hn hu)
+
+/-- The tokens of a run of items lie in the record's tokens, between two
+other lists. -/
+theorem tokensList_itemsIn (ns : List Tree) (a b : Nat) :
+    ∃ pre post, Tree.tokensList ns = pre ++ Tree.tokensList (itemsIn ns a b) ++ post := by
+  refine ⟨Tree.tokensList (ns.take a), Tree.tokensList ((ns.drop a).drop (b - a)), ?_⟩
+  have e : ns = ns.take a ++ ((ns.drop a).take (b - a) ++ (ns.drop a).drop (b - a)) := by
+    simp only [List.take_append_drop]
+  conv => lhs; rw [e]
+  unfold itemsIn
+  rw [Tree.tokensList_append, Tree.tokensList_append, List.append_assoc]
+
+/-- The bytes of a run of items: the bodies of their items with the line
+ends between them, then one LF or an empty line. -/
+theorem bytesIn_eq (ns : List Tree) {a b : Nat} (hab : a < b) (hb : b ≤ ns.length) :
+    ∃ g, (g = [10] ∨ g = [10, 10]) ∧ bytesIn ns a b = bodyB (itemsIn ns a b) ++ g := by
+  unfold bytesIn itemsIn
+  rw [chunks_drop]
+  exact chunks_take (ns.drop a) (b - a) (by omega) (by rw [List.length_drop]; omega)
+
+theorem bytesIn_endsLF (ns : List Tree) (a b : Nat) (hb : b ≤ ns.length) : EndsLF (bytesIn ns a b) := by
+  by_cases hab : a < b
+  · obtain ⟨g, hg, e⟩ := bytesIn_eq ns hab hb
+    rw [e]
+    rcases hg with rfl | rfl
+    · exact endsLF_append_ten _
+    · exact .inr ⟨bodyB (itemsIn ns a b) ++ [10], by simp⟩
+  · have h0 : b - a = 0 := by omega
+    refine .inl ?_
+    unfold bytesIn
+    rw [h0, List.take_zero, List.flatten_nil]
+
+/-! ## The field steps of a run of tokens -/
+
+theorem modeStepFree_cons3 (x y z : Tok) (r : List Tok) :
+    modeStepFree (x :: y :: z :: r) =
+      (!(x.shape == .lower && y.text == "." && modeWords.contains z.text) && modeStepFree (y :: z :: r)) := by
+  first | rfl | simp [modeStepFree]
+
+theorem and_left {a b : Bool} (h : (a && b) = true) : a = true := by
+  cases a <;> cases b <;> first | rfl | exact absurd h (by decide)
+
+theorem and_right {a b : Bool} (h : (a && b) = true) : b = true := by
+  cases a <;> cases b <;> first | rfl | exact absurd h (by decide)
+
+theorem and_both {a b : Bool} (ha : a = true) (hb : b = true) : (a && b) = true := by
+  rw [ha, hb]
   rfl
 
-mutual
-theorem tokens_erase : ∀ n : Tree, (Tree.erase n).tokens = n.tokens.map eraseTok
-  | .leaf t => by simp [Tree.erase, Tree.tokens, eraseTok]
-  | .node p kids => by
-    simp only [Tree.erase, Tree.tokens]
-    exact tokensList_erase kids
-
-theorem tokensList_erase : ∀ ns : List Tree,
-    Tree.tokensList (Tree.eraseList ns) = (Tree.tokensList ns).map eraseTok
-  | [] => by simp [Tree.eraseList, Tree.tokensList]
-  | n :: ns => by
-    simp only [Tree.eraseList, Tree.tokensList, List.map_append, tokens_erase n, tokensList_erase ns]
-end
-
-theorem eraseTok_shiftTok (d : Nat) (t : Tok) : eraseTok (shiftTok d t) = eraseTok t := rfl
-
-theorem map_eraseTok_shift (d : Nat) (ts : List Tok) :
-    (ts.map (shiftTok d)).map eraseTok = ts.map eraseTok := by
-  rw [List.map_map]
-  exact congrArg (fun f => List.map f ts) (funext (eraseTok_shiftTok d))
-
-theorem shaped_eraseTok (t : Tok) : (eraseTok t).shaped = t.shaped :=
-  shaped_of_shape_text rfl rfl
-
-theorem tokSats_of_shape_text {t u : Tok} (hs : t.shape = u.shape) (ht : t.text = u.text) :
-    tokSats t = tokSats u := by
-  obtain ⟨s, w, a, b⟩ := t
-  obtain ⟨s', w', a', b'⟩ := u
-  dsimp only at hs ht
-  subst hs
-  subst ht
-  unfold tokSats
-  simp only [satisfies_of_shape_text (t := ⟨s, w, a, b⟩) (u := ⟨s, w, a', b'⟩) rfl rfl]
-
-theorem valueLegal_of_shape_text {t u : Tok} (hs : t.shape = u.shape) (ht : t.text = u.text) :
-    valueLegal t = valueLegal u := by
-  obtain ⟨s, w, a, b⟩ := t
-  obtain ⟨s', w', a', b'⟩ := u
-  dsimp only at hs ht
-  subst hs
-  subst ht
-  rfl
-
-/-- Two token lists equal once their ranges are taken away. -/
-def Same (us ts : List Tok) : Prop := us.map eraseTok = ts.map eraseTok
-
-theorem same_refl (ts : List Tok) : Same ts ts := rfl
-
-theorem same_symm {us ts : List Tok} (h : Same us ts) : Same ts us := h.symm
-
-theorem same_trans {as bs cs : List Tok} (h1 : Same as bs) (h2 : Same bs cs) : Same as cs :=
-  Eq.trans h1 h2
-
-theorem same_append {a b c d : List Tok} (h1 : Same a c) (h2 : Same b d) : Same (a ++ b) (c ++ d) := by
-  unfold Same at *
-  rw [List.map_append, List.map_append, h1, h2]
-
-theorem same_shift (d : Nat) (ts : List Tok) : Same (ts.map (shiftTok d)) ts :=
-  map_eraseTok_shift d ts
-
-theorem cancel_left {α : Type} : ∀ (a : List α) {b c : List α}, a ++ b = a ++ c → b = c
-  | [], _, _, h => h
-  | _ :: a, _, _, h => cancel_left a (List.cons.inj h).2
-
-theorem cancel_right {α : Type} {a b c : List α} (h : a ++ c = b ++ c) : a = b := by
-  have hl : a.length = b.length := by
-    have := congrArg List.length h
-    simp only [List.length_append] at this
-    omega
-  have h1 := congrArg (List.take a.length) h
-  rw [List.take_left] at h1
-  rw [hl, List.take_left] at h1
-  exact h1
-
-theorem same_cancel_left {a b c d : List Tok} (h : Same (a ++ b) (c ++ d)) (hac : Same a c) :
-    Same b d := by
-  unfold Same at *
-  rw [List.map_append, List.map_append, hac] at h
-  exact cancel_left _ h
-
-theorem same_cancel_right {a b c d : List Tok} (h : Same (a ++ b) (c ++ d)) (hbd : Same b d) :
-    Same a c := by
-  unfold Same at *
-  rw [List.map_append, List.map_append, hbd] at h
-  exact cancel_right h
-
-theorem same_mem {us ts : List Tok} (h : Same us ts) {u : Tok} (hu : u ∈ us) :
-    ∃ t ∈ ts, eraseTok u = eraseTok t := by
-  have : eraseTok u ∈ ts.map eraseTok := by
-    rw [← h]
-    exact List.mem_map_of_mem hu
-  obtain ⟨t, ht, e⟩ := List.mem_map.mp this
-  exact ⟨t, ht, e.symm⟩
-
-/-- A derivation reads only its tokens' shapes and texts. -/
-theorem derives_of_same {x : Ebnf} {ts : List Tok} (h : Derives x ts) :
-    ∀ {us : List Tok}, Same us ts → Derives x us := by
-  induction h with
-  | @term y tok hs =>
-    intro us hus
-    unfold Same at hus
-    obtain ⟨u, rfl, hu⟩ := List.map_eq_singleton_iff.mp hus
-    apply Derives.term
-    have e1 : u.shape = tok.shape := (congrArg Tok.shape hu :)
-    have e2 : u.text = tok.text := (congrArg Tok.text hu :)
-    rw [satisfies_of_shape_text e1 e2]
-    exact hs
-  | ref hp _ ih => intro us hus; exact .ref hp (ih hus)
-  | seqNil =>
-    intro us hus
-    unfold Same at hus
-    have : us = [] := List.map_eq_nil_iff.mp hus
-    subst this
-    exact .seqNil
-  | seqCons _ _ ih1 ih2 =>
-    intro us hus
-    unfold Same at hus
-    rw [List.map_append] at hus
-    obtain ⟨a, b, rfl, ha, hb⟩ := List.map_eq_append_iff.mp hus
-    exact .seqCons (ih1 ha) (ih2 hb)
-  | alt hm _ ih => intro us hus; exact .alt hm (ih hus)
-  | optNone =>
-    intro us hus
-    unfold Same at hus
-    have : us = [] := List.map_eq_nil_iff.mp hus
-    subst this
-    exact .optNone
-  | optSome _ ih => intro us hus; exact .optSome (ih hus)
-  | starNil =>
-    intro us hus
-    unfold Same at hus
-    have : us = [] := List.map_eq_nil_iff.mp hus
-    subst this
-    exact .starNil
-  | starCons _ _ ih1 ih2 =>
-    intro us hus
-    unfold Same at hus
-    rw [List.map_append] at hus
-    obtain ⟨a, b, rfl, ha, hb⟩ := List.map_eq_append_iff.mp hus
-    exact .starCons (ih1 ha) (ih2 hb)
-  | plus _ _ ih1 ih2 =>
-    intro us hus
-    unfold Same at hus
-    rw [List.map_append] at hus
-    obtain ⟨a, b, rfl, ha, hb⟩ := List.map_eq_append_iff.mp hus
-    exact .plus (ih1 ha) (ih2 hb)
-
-/-- A derivation tree with its ranges taken away is a derivation tree. -/
-theorem shapes_erase {x : Ebnf} {ns : List Tree} (h : Shapes x ns) : Shapes x (Tree.eraseList ns) := by
-  induction h with
-  | @term y tok hs =>
-    rw [eraseList_single]
-    exact .term ((satisfies_of_shape_text (t := eraseTok tok) (u := tok) rfl rfl y).trans hs)
-  | ref hp _ ih =>
-    rw [eraseList_single]
-    exact .ref hp ih
-  | seqNil => exact .seqNil
-  | seqCons _ _ ih1 ih2 => rw [eraseList_append]; exact .seqCons ih1 ih2
-  | alt hm _ ih => exact .alt hm ih
-  | optNone => exact .optNone
-  | optSome _ ih => exact .optSome ih
-  | starNil => exact .starNil
-  | starCons _ _ ih1 ih2 => rw [eraseList_append]; exact .starCons ih1 ih2
-  | plus _ _ ih1 ih2 => rw [eraseList_append]; exact .plus ih1 ih2
-
-/-- A token that is a member of a terminal predicate and whose value, if it
-has one, is legal [FORM-3, FORM-7]. -/
-def Passes (x : Tok) : Prop := (tokSats x).isEmpty = false ∧ valueLegal x = true
-
-theorem passes_of_erase {x y : Tok} (h : eraseTok x = eraseTok y) (hy : y.shaped = true ∧ Passes y) :
-    x.shaped = true ∧ Passes x := by
-  have e1 : x.shape = y.shape := (congrArg Tok.shape h :)
-  have e2 : x.text = y.text := (congrArg Tok.text h :)
-  refine ⟨(shaped_of_shape_text e1 e2).trans hy.1, ?_, ?_⟩
-  · rw [tokSats_of_shape_text e1 e2]
-    exact hy.2.1
-  · rw [valueLegal_of_shape_text e1 e2]
-    exact hy.2.2
-
-/-! ## The rendering reads no token range -/
-
-/-- A piece with its token's range taken away. -/
-def pieceErase (x : Piece) : Piece := { x with tok := eraseTok x.tok }
-
-theorem prod_erase (n : Tree) : (Tree.erase n).prod = n.prod := by
-  cases n <;> simp [Tree.erase, Tree.prod]
-
-theorem isLeafOf_erase (n : Tree) (s : String) : (Tree.erase n).isLeafOf s = n.isLeafOf s := by
-  cases n <;> simp [Tree.erase, Tree.isLeafOf]
-
-theorem splitHeader_erase (p : String) (kids : List Tree) :
-    splitHeader p (Tree.eraseList kids) = splitHeader p kids := by
-  rw [eraseList_eq]
-  unfold splitHeader
-  split
-  · rw [List.any_map]
-    apply congrArg (List.any kids)
-    funext k
-    simp only [Function.comp_apply, prod_erase]
-  · rw [List.any_map]
-    apply congrArg (List.any kids)
-    funext k
-    simp only [Function.comp_apply, isLeafOf_erase]
-  · rfl
-
-/-- What `renderKids` gives a leaf's piece as its line boundary, and the
-state it passes on. -/
-def leafStep (p : String) (d : Nat) (split : Bool) (pending : Option (Nat × Bool))
-    (inside : Nat) (afterOpen inHeader : Bool) (s : String) :
-    Option (Nat × Bool) × Nat × Bool × Bool :=
-  if s == "{" && blockRows.contains p then (pending, inside + 1, true, inHeader)
-  else if s == "}" && blockRows.contains p && inside > 0 then
-    (some (d + inside - 1, false), inside - 1, false, inHeader)
-  else if s == "(" && split && inside == 0 && !inHeader then (pending, inside, false, true)
-  else if s == ")" && split && inHeader then (some (d, false), inside, false, false)
-  else ((if afterOpen then some (d + inside, false) else pending), inside, false, inHeader)
-
-theorem renderKids_leaf (p : String) (d : Nat) (split : Bool) (pending : Option (Nat × Bool))
-    (inside : Nat) (afterOpen inHeader : Bool) (t : Tok) (rest : List Tree) :
-    renderKids p d split pending inside afterOpen inHeader (.leaf t :: rest) =
-      { tok := t, parent := p, brk := (leafStep p d split pending inside afterOpen inHeader t.text).1 } ::
-        renderKids p d split none (leafStep p d split pending inside afterOpen inHeader t.text).2.1
-          (leafStep p d split pending inside afterOpen inHeader t.text).2.2.1
-          (leafStep p d split pending inside afterOpen inHeader t.text).2.2.2 rest := by
-  simp only [renderKids, leafStep]
-  by_cases h1 : (t.text == "{" && blockRows.contains p) = true
-  · simp only [ite_eq_left h1]
-  · simp only [ite_eq_right h1]
-    by_cases h2 : (t.text == "}" && blockRows.contains p && decide (inside > 0)) = true
-    · simp only [ite_eq_left h2]
-    · simp only [ite_eq_right h2]
-      by_cases h3 : (t.text == "(" && split && inside == 0 && !inHeader) = true
-      · simp only [ite_eq_left h3]
-      · simp only [ite_eq_right h3]
-        by_cases h4 : (t.text == ")" && split && inHeader) = true
-        · simp only [ite_eq_left h4]
-        · simp only [ite_eq_right h4]
-
-theorem renderKids_node (p : String) (d : Nat) (split : Bool) (pending : Option (Nat × Bool))
-    (inside : Nat) (afterOpen inHeader : Bool) (q : String) (kids rest : List Tree) :
-    renderKids p d split pending inside afterOpen inHeader (.node q kids :: rest) =
-      (if inside > 0 then renderNode (d + inside) (some (d + inside, false)) (.node q kids)
-        else if inHeader then renderNode (d + 1) (some (d + 1, false)) (.node q kids)
-        else renderNode d pending (.node q kids)) ++
-        renderKids p d split none inside false inHeader rest := by
-  simp only [renderKids]
-
-mutual
-theorem renderNode_erase : ∀ (d : Nat) (pend : Option (Nat × Bool)) (n : Tree),
-    renderNode d pend (Tree.erase n) = (renderNode d pend n).map pieceErase
-  | _, _, .leaf _ => by simp [Tree.erase, renderNode, pieceErase, eraseTok]
-  | d, pend, .node p kids => by
-    simp only [Tree.erase, renderNode]
-    rw [splitHeader_erase]
-    exact renderKids_erase p d (splitHeader p kids) pend 0 false false kids
-
-theorem renderKids_erase : ∀ (p : String) (d : Nat) (split : Bool) (pend : Option (Nat × Bool))
-    (inside : Nat) (afterOpen inHeader : Bool) (ks : List Tree),
-    renderKids p d split pend inside afterOpen inHeader (Tree.eraseList ks) =
-      (renderKids p d split pend inside afterOpen inHeader ks).map pieceErase
-  | _, _, _, _, _, _, _, [] => by simp [Tree.eraseList, renderKids]
-  | p, d, split, pend, inside, afterOpen, inHeader, .leaf t :: rest => by
-    simp only [Tree.eraseList, Tree.erase]
-    rw [renderKids_leaf, renderKids_leaf, List.map_cons]
-    have ht : ({ t with start := 0, stop := 0 } : Tok).text = t.text := rfl
-    rw [ht, renderKids_erase p d split none (leafStep p d split pend inside afterOpen inHeader t.text).2.1
-        (leafStep p d split pend inside afterOpen inHeader t.text).2.2.1
-        (leafStep p d split pend inside afterOpen inHeader t.text).2.2.2 rest]
-    rfl
-  | p, d, split, pend, inside, afterOpen, inHeader, .node q kids :: rest => by
-    have hk : Tree.eraseList (.node q kids :: rest) = .node q (Tree.eraseList kids) :: Tree.eraseList rest := by
-      simp only [Tree.eraseList, Tree.erase]
-    rw [hk, renderKids_node, renderKids_node, List.map_append,
-      renderKids_erase p d split none inside false inHeader rest]
-    have hq : Tree.node q (Tree.eraseList kids) = Tree.erase (.node q kids) := by
-      simp only [Tree.erase]
-    have e1 := renderNode_erase (d + inside) (some (d + inside, false)) (.node q kids)
-    have e2 := renderNode_erase (d + 1) (some (d + 1, false)) (.node q kids)
-    have e3 := renderNode_erase d pend (.node q kids)
-    rw [hq]
-    by_cases hi : inside > 0
-    · rw [ite_eq_left hi, ite_eq_left hi, e1]
-    · rw [ite_eq_right hi, ite_eq_right hi]
-      by_cases hh : inHeader = true
-      · rw [ite_eq_left hh, ite_eq_left hh, e2]
-      · rw [ite_eq_right hh, ite_eq_right hh, e3]
-end
-
-theorem filterProd_erase : ∀ ks : List Tree,
-    ((Tree.eraseList ks).filter fun k => k.prod != "").head?.map (·.prod) =
-      (ks.filter fun k => k.prod != "").head?.map (·.prod)
-  | [] => by simp [Tree.eraseList]
-  | k :: ks => by
-    simp only [Tree.eraseList, List.filter_cons, prod_erase]
-    by_cases h : (k.prod != "") = true
-    · simp only [ite_eq_left h, List.head?_cons, Option.map_some, prod_erase]
-    · simp only [ite_eq_right h]
-      exact filterProd_erase ks
-
-theorem itemKind_erase (n : Tree) : itemKind (Tree.erase n) = itemKind n := by
-  cases n with
-  | leaf _ => simp [Tree.erase, itemKind]
-  | node p kids =>
-    simp only [Tree.erase]
-    by_cases hp : p = "item"
-    · subst hp
-      simp only [itemKind]
-      rw [filterProd_erase]
-    · simp only [itemKind, hp]
-
-theorem renderItems_erase : ∀ (prev : Option String) (ns : List Tree),
-    renderItems prev (Tree.eraseList ns) = (renderItems prev ns).map pieceErase
-  | _, [] => by simp [Tree.eraseList, renderItems]
-  | prev, n :: rest => by
-    simp only [Tree.eraseList, renderItems, List.map_append, itemKind_erase, renderNode_erase,
-      renderItems_erase _ rest]
-
-/-- The gap `layoutText` puts before a piece. -/
-def layoutGap (prev : Option Piece) (x : Piece) : String :=
-  match prev, x.brk with
-  | none, _ => ""
-  | some _, some (depth, blank) => (if blank then "\n\n" else "\n") ++ spaces (2 * depth)
-  | some p, none => sameLineGap p x
-
-theorem layoutText_cons (acc : String) (prev : Option Piece) (x : Piece) (rest : List Piece) :
-    layoutText acc prev (x :: rest) = layoutText (acc ++ layoutGap prev x ++ x.tok.text) (some x) rest := by
-  rcases x with ⟨tok, parent, brk⟩
-  cases prev <;> rcases brk with _ | ⟨depth, blank⟩ <;> rfl
-
-theorem layoutGap_erase (prev : Option Piece) (x : Piece) :
-    layoutGap (prev.map pieceErase) (pieceErase x) = layoutGap prev x := by
-  rcases x with ⟨tok, parent, brk⟩
-  cases prev <;> rcases brk with _ | ⟨depth, blank⟩ <;> rfl
-
-theorem layoutText_erase : ∀ (acc : String) (prev : Option Piece) (ps : List Piece),
-    layoutText acc (prev.map pieceErase) (ps.map pieceErase) = layoutText acc prev ps
-  | _, _, [] => by simp [layoutText]
-  | acc, prev, x :: rest => by
-    rw [List.map_cons, layoutText_cons, layoutText_cons, layoutGap_erase]
-    exact layoutText_erase (acc ++ layoutGap prev x ++ x.tok.text) (some x) rest
-
-/-- The rendering of a tree reads no token range. -/
-theorem rendering_erase (t : Tree) : rendering (Tree.erase t) = rendering t := by
-  cases t with
-  | leaf _ => simp [Tree.erase, rendering, forest, Tree.kids]
-  | node p kids =>
-    simp only [Tree.erase, rendering, forest, Tree.kids]
-    rw [renderItems_erase]
-    exact layoutText_erase "" none (renderItems none kids)
-
-/-- The second half: two canonical records of one forest are one byte
-sequence. -/
-theorem canonical_unique (t t' : Tree) (bs bs' : Bytes) (he : Tree.erase t' = Tree.erase t)
-    (hc : canonical t bs = true) (hc' : canonical t' bs' = true) : bs = bs' := by
-  unfold canonical at hc hc'
-  have h1 : bytesOf (rendering t) = bs := beq_iff_eq.mp hc
-  have h2 : bytesOf (rendering t') = bs' := beq_iff_eq.mp hc'
-  rw [← h1, ← h2, ← rendering_erase t, ← rendering_erase t', he]
-
-/-! ## Facts of the grammar the proof reads -/
-
-mutual
-/-- Whether a right-hand side has an empty list of derivation trees: a
-production reference is one node, never empty. -/
-def canBeEmpty : Ebnf → Bool
-  | .term _ => false
-  | .ref _ => false
-  | .seq xs => allEmpty xs
-  | .alt xs => anyEmpty xs
-  | .opt _ => true
-  | .star _ => true
-  | .plus x => canBeEmpty x
-
-/-- `canBeEmpty` of each element. -/
-def allEmpty : List Ebnf → Bool
-  | [] => true
-  | x :: xs => canBeEmpty x && allEmpty xs
-
-/-- `canBeEmpty` of some element. -/
-def anyEmpty : List Ebnf → Bool
-  | [] => false
-  | x :: xs => canBeEmpty x || anyEmpty xs
-end
-
-theorem anyEmpty_of_mem : ∀ {xs : List Ebnf} {x : Ebnf}, x ∈ xs → canBeEmpty x = true → anyEmpty xs = true
-  | [], _, h, _ => by cases h
-  | y :: ys, x, h, hx => by
-    rcases List.mem_cons.mp h with rfl | h'
-    · simp [anyEmpty, hx]
-    · simp [anyEmpty, anyEmpty_of_mem h' hx]
-
-theorem canBeEmpty_of_shapes {x : Ebnf} {ns : List Tree} (h : Shapes x ns) :
-    ns = [] → canBeEmpty x = true := by
-  induction h with
-  | term _ => intro h; cases h
-  | ref _ _ _ => intro h; cases h
-  | seqNil => intro _; simp [canBeEmpty, allEmpty]
-  | seqCons _ _ ih1 ih2 =>
-    intro h
-    obtain ⟨ha, hb⟩ := List.append_eq_nil_iff.mp h
-    have h1 := ih1 ha
-    have h2 := ih2 hb
-    simp only [canBeEmpty, allEmpty] at h2 ⊢
-    simp [h1, h2]
-  | alt hm _ ih =>
-    intro h
-    simp only [canBeEmpty]
-    exact anyEmpty_of_mem hm (ih h)
-  | optNone => intro _; rfl
-  | optSome _ _ => intro _; rfl
-  | starNil => intro _; rfl
-  | starCons _ _ _ _ => intro _; rfl
-  | plus _ _ ih1 _ =>
-    intro h
-    obtain ⟨ha, _⟩ := List.append_eq_nil_iff.mp h
-    simp only [canBeEmpty]
-    exact ih1 ha
-
-/-- A list of trees whose first leaf, reached through first children, comes
-first: no production node at its front has no children. -/
-inductive Leads : List Tree → Prop
-  | leaf {t : Tok} {rest : List Tree} : Leads (.leaf t :: rest)
-  | node {p : String} {kids rest : List Tree} : Leads kids → Leads (.node p kids :: rest)
-
-theorem Leads.append {a : List Tree} (h : Leads a) (b : List Tree) : Leads (a ++ b) := by
-  cases h with
-  | leaf => exact .leaf
-  | node hk => exact .node hk
-
-/-- The check that `seqLeads` makes of a sequence: its first element leads,
-and so does the rest when the first can be empty. -/
-def seqLeads (g : Ebnf → Bool) : List Ebnf → Bool
-  | [] => true
-  | x :: xs => g x && (!canBeEmpty x || seqLeads g xs)
-
-/-- Whether every nonempty list of derivation trees of a right-hand side
-leads to a leaf, following references `fuel` deep. -/
-def leadsIn : Nat → Ebnf → Bool
-  | 0, _ => false
-  | _ + 1, .term _ => true
-  | f + 1, .ref name =>
-    match production? name with
-    | some p => leadsIn f p.rhs && !canBeEmpty p.rhs
-    | none => false
-  | f + 1, .seq xs => seqLeads (leadsIn f) xs
-  | f + 1, .alt xs => xs.all (leadsIn f)
-  | f + 1, .opt x => leadsIn f x
-  | f + 1, .star x => leadsIn f x
-  | f + 1, .plus x => leadsIn f x
-
-theorem leads_of_shapes {x : Ebnf} {ns : List Tree} (h : Shapes x ns) :
-    ∀ f, leadsIn f x = true → ns = [] ∨ Leads ns := by
-  induction h with
-  | term _ => intro _ _; exact .inr .leaf
-  | @ref name p kids hp hk ih =>
-    intro f hf
-    rcases f with _ | f
-    · simp [leadsIn] at hf
-    · have hf' : leadsIn f p.rhs = true ∧ canBeEmpty p.rhs = false := by
-        simp only [leadsIn, hp] at hf
-        revert hf
-        cases leadsIn f p.rhs <;> cases canBeEmpty p.rhs <;> simp
-      rcases ih f hf'.1 with rfl | hl
-      · have := canBeEmpty_of_shapes hk rfl
-        rw [hf'.2] at this
-        cases this
-      · exact .inr (.node hl)
-  | seqNil => intro _ _; exact .inl rfl
-  | @seqCons x xs a b ha hb ih1 ih2 =>
-    intro f hf
-    rcases f with _ | f
-    · simp [leadsIn] at hf
-    · have hf' : leadsIn f x = true ∧ (canBeEmpty x = false ∨ seqLeads (leadsIn f) xs = true) := by
-        simp only [leadsIn, seqLeads] at hf
-        revert hf
-        cases leadsIn f x <;> cases canBeEmpty x <;> cases seqLeads (leadsIn f) xs <;> simp
-      rcases ih1 f hf'.1 with rfl | hl
-      · have hc := canBeEmpty_of_shapes ha rfl
-        rcases hf'.2 with h1 | h1
-        · rw [hc] at h1
-          cases h1
-        · have h2 : leadsIn (f + 1) (.seq xs) = true := by
-            simp only [leadsIn]
-            exact h1
-          simpa using ih2 (f + 1) h2
-      · exact .inr (hl.append b)
-  | @alt x xs a hm _ ih =>
-    intro f hf
-    rcases f with _ | f
-    · simp [leadsIn] at hf
-    · simp only [leadsIn, List.all_eq_true] at hf
-      exact ih f (hf x hm)
-  | optNone => intro _ _; exact .inl rfl
-  | optSome _ ih =>
-    intro f hf
-    rcases f with _ | f
-    · simp [leadsIn] at hf
-    · exact ih f (by simpa only [leadsIn] using hf)
-  | starNil => intro _ _; exact .inl rfl
-  | @starCons x a b _ _ ih1 ih2 =>
-    intro f hf
-    rcases f with _ | f
-    · simp [leadsIn] at hf
-    · have hx : leadsIn f x = true := by simpa only [leadsIn] using hf
-      rcases ih1 f hx with rfl | hl
-      · simpa using ih2 (f + 1) hf
-      · exact .inr (hl.append b)
-  | @plus x a b _ _ ih1 ih2 =>
-    intro f hf
-    rcases f with _ | f
-    · simp [leadsIn] at hf
-    · have hx : leadsIn f x = true := by simpa only [leadsIn] using hf
-      rcases ih1 f hx with rfl | hl
-      · have hs : leadsIn (f + 1) (.star x) = true := by simpa only [leadsIn] using hx
-        simpa using ih2 (f + 1) hs
-      · exact .inr (hl.append b)
-
-theorem leads_item_data : leadsIn 30 (.ref "item") = true := by decide +kernel
-theorem leads_package_data : leadsIn 30 (.ref "package_decl") = true := by decide +kernel
-theorem leads_module_data : leadsIn 30 (.ref "module_row") = true := by decide +kernel
-theorem leads_entry_data : leadsIn 30 (.ref "entry_decl") = true := by decide +kernel
-
-theorem leads_of_ref {name : String} {n : Tree} (h : Shapes (.ref name) [n]) (hl : leadsIn 30 (.ref name) = true) :
-    Leads [n] := by
-  rcases leads_of_shapes h 30 hl with h' | h'
-  · cases h'
-  · exact h'
-
-/-- Whether a right-hand side is `name*`. -/
-def rhsIsStarRef (a : String) : Ebnf → Bool
-  | .star (.ref b) => b == a
-  | _ => false
-
-theorem rhsIsStarRef_eq {a : String} {r : Ebnf} (h : rhsIsStarRef a r = true) : r = .star (.ref a) := by
-  unfold rhsIsStarRef at h
-  split at h
-  · rename_i b
-    simp only [beq_iff_eq] at h
-    subst h
-    rfl
-  · cases h
-
-/-- Whether a right-hand side is `graph_file`'s. -/
-def rhsIsGraphFile : Ebnf → Bool
-  | .seq [.star (.ref a), .plus (.ref b), .star (.ref c)] =>
-    a == "package_decl" && b == "module_row" && c == "entry_decl"
-  | _ => false
-
-theorem rhsIsGraphFile_eq {r : Ebnf} (h : rhsIsGraphFile r = true) :
-    r = .seq [.star (.ref "package_decl"), .plus (.ref "module_row"), .star (.ref "entry_decl")] := by
-  unfold rhsIsGraphFile at h
-  split at h
-  · simp only [Bool.and_eq_true, beq_iff_eq] at h
-    obtain ⟨⟨rfl, rfl⟩, rfl⟩ := h
-    rfl
-  · cases h
-
-/-- Whether a right-hand side is `graph_segment`'s. -/
-def rhsIsGraphSegment : Ebnf → Bool
-  | .star (.alt [.ref a, .ref b, .ref c]) =>
-    a == "package_decl" && b == "module_row" && c == "entry_decl"
-  | _ => false
-
-theorem rhsIsGraphSegment_eq {r : Ebnf} (h : rhsIsGraphSegment r = true) :
-    r = .star (.alt [.ref "package_decl", .ref "module_row", .ref "entry_decl"]) := by
-  unfold rhsIsGraphSegment at h
-  split at h
-  · simp only [Bool.and_eq_true, beq_iff_eq] at h
-    obtain ⟨⟨rfl, rfl⟩, rfl⟩ := h
-    rfl
-  · cases h
-
-theorem prod_program : ∃ p, production? "program" = some p ∧ p.rhs = .star (.ref "item") := by
-  have h : (production? "program").any (fun p => rhsIsStarRef "item" p.rhs) = true := by decide +kernel
-  cases hp : production? "program" with
-  | none => rw [hp] at h; cases h
-  | some p => rw [hp] at h; exact ⟨p, rfl, rhsIsStarRef_eq h⟩
-
-theorem prod_graph_file : ∃ p, production? "graph_file" = some p ∧
-    p.rhs = .seq [.star (.ref "package_decl"), .plus (.ref "module_row"), .star (.ref "entry_decl")] := by
-  have h : (production? "graph_file").any (fun p => rhsIsGraphFile p.rhs) = true := by decide +kernel
-  cases hp : production? "graph_file" with
-  | none => rw [hp] at h; cases h
-  | some p => rw [hp] at h; exact ⟨p, rfl, rhsIsGraphFile_eq h⟩
-
-theorem prod_graph_segment : ∃ p, production? "graph_segment" = some p ∧
-    p.rhs = .star (.alt [.ref "package_decl", .ref "module_row", .ref "entry_decl"]) := by
-  have h : (production? "graph_segment").any (fun p => rhsIsGraphSegment p.rhs) = true := by decide +kernel
-  cases hp : production? "graph_segment" with
-  | none => rw [hp] at h; cases h
-  | some p => rw [hp] at h; exact ⟨p, rfl, rhsIsGraphSegment_eq h⟩
-
-theorem start_mem (kind : RecordKind) : kind.start ∈ startNames := by
-  cases kind <;> first | decide | simp [RecordKind.start, startNames]
-
-theorem segmentStart_mem (kind : RecordKind) : kind.segmentStart ∈ startNames := by
-  cases kind <;> first | decide | simp [RecordKind.segmentStart, startNames]
-
-theorem start_isSome (kind : RecordKind) : (production? kind.start).isSome = true := by
-  cases kind
-  · obtain ⟨p, hp, _⟩ := prod_program
-    simp [RecordKind.start, hp]
-  · obtain ⟨p, hp, _⟩ := prod_graph_file
-    simp [RecordKind.start, hp]
-
-/-! ## Inverting derivation trees -/
-
-theorem shapes_ref_inv {name : String} {ns : List Tree} (h : Shapes (.ref name) ns) :
-    ∃ p kids, production? name = some p ∧ ns = [.node name kids] ∧ Shapes p.rhs kids := by
-  cases h with
-  | ref hp hk => exact ⟨_, _, hp, rfl, hk⟩
-
-theorem shapes_seq_cons_inv {x : Ebnf} {xs : List Ebnf} {ns : List Tree} (h : Shapes (.seq (x :: xs)) ns) :
-    ∃ a b, ns = a ++ b ∧ Shapes x a ∧ Shapes (.seq xs) b := by
-  cases h with
-  | seqCons ha hb => exact ⟨_, _, rfl, ha, hb⟩
-
-theorem shapes_seq_nil_inv {ns : List Tree} (h : Shapes (.seq []) ns) : ns = [] := by
-  cases h
-  rfl
-
-theorem shapes_star_inv {x : Ebnf} {ns : List Tree} (h : Shapes (.star x) ns) :
-    ns = [] ∨ ∃ a b, ns = a ++ b ∧ Shapes x a ∧ Shapes (.star x) b := by
-  cases h with
-  | starNil => exact .inl rfl
-  | starCons ha hb => exact .inr ⟨_, _, rfl, ha, hb⟩
-
-theorem shapes_plus_inv {x : Ebnf} {ns : List Tree} (h : Shapes (.plus x) ns) :
-    ∃ a b, ns = a ++ b ∧ Shapes x a ∧ Shapes (.star x) b := by
-  cases h with
-  | plus ha hb => exact ⟨_, _, rfl, ha, hb⟩
-
-theorem star_ref_each {name : String} : ∀ (k : Nat) (ns : List Tree), ns.length ≤ k →
-    Shapes (.star (.ref name)) ns → ∀ n ∈ ns, Shapes (.ref name) [n] := by
-  intro k
-  induction k with
-  | zero =>
-    intro ns hl _ n hn
-    have h0 : ns = [] := List.length_eq_zero_iff.mp (by omega)
-    subst h0
-    cases hn
-  | succ k ih =>
-    intro ns hl h n hn
-    rcases shapes_star_inv h with rfl | ⟨a, b, rfl, ha, hb⟩
-    · cases hn
-    · obtain ⟨p, kids, hp, rfl, hk⟩ := shapes_ref_inv ha
-      simp only [List.singleton_append, List.mem_cons] at hn
-      rcases hn with rfl | hn'
-      · exact .ref hp hk
-      · exact ih b (by simp at hl; omega) hb n hn'
-
-theorem star_ref_each' {name : String} {ns : List Tree} (h : Shapes (.star (.ref name)) ns) :
-    ∀ n ∈ ns, Shapes (.ref name) [n] :=
-  star_ref_each ns.length ns (Nat.le_refl _) h
-
-theorem each_star_ref {name : String} : ∀ (ns : List Tree), (∀ n ∈ ns, Shapes (.ref name) [n]) →
-    Shapes (.star (.ref name)) ns
-  | [], _ => .starNil
-  | n :: ns, h => (Shapes.starCons (h n (by simp)) (each_star_ref ns (fun m hm => h m (by simp [hm]))) :
-      Shapes (.star (.ref name)) ([n] ++ ns))
-
-theorem derives_star_append {X : Ebnf} {a b : List Tok} (ha : Derives (.star X) a)
-    (hb : Derives (.star X) b) : Derives (.star X) (a ++ b) := by
-  generalize hx : Ebnf.star X = e at ha
-  induction ha with
-  | term _ => cases hx
-  | ref _ _ _ => cases hx
-  | seqNil => cases hx
-  | seqCons _ _ _ _ => cases hx
-  | alt _ _ _ => cases hx
-  | optNone => cases hx
-  | optSome _ _ => cases hx
-  | starNil =>
-    cases hx
-    simpa using hb
-  | starCons h1 _ _ ih2 =>
-    cases hx
-    rw [List.append_assoc]
-    exact .starCons h1 (ih2 rfl)
-  | plus _ _ _ _ => cases hx
-
-theorem derives_star_single {X : Ebnf} {ts : List Tok} (h : Derives X ts) : Derives (.star X) ts := by
-  have := Derives.starCons h (Derives.starNil (x := X))
-  simpa using this
-
-/-! ## What a derived record's judgment says -/
-
-/-- The judgment of a segment whose formation gives `toks`. -/
-def memFails (toks : List Tok) : List SyntaxFailure :=
-  toks.filterMap fun t =>
-    if (tokSats t).isEmpty then
-      some ({ cls := .membership, rule := membershipOwner t, start := t.start, stop := t.stop, what := t.text } :
-        SyntaxFailure)
-    else none
-
-/-- The value failures of a segment's tokens. -/
-def valFails (toks : List Tok) : List SyntaxFailure :=
-  toks.filterMap fun t =>
-    if !(tokSats t).isEmpty && !valueLegal t then
-      some ({ cls := .value, rule := "FORM-7", start := t.start, stop := t.stop, what := t.text } : SyntaxFailure)
-    else none
-
-theorem memFails_nil {toks : List Tok} (h : ∀ x ∈ toks, Passes x) : (memFails toks).isEmpty = true := by
-  unfold memFails
-  rw [List.isEmpty_iff, List.filterMap_eq_nil_iff]
-  intro x hx
-  simp [(h x hx).1]
-
-theorem valFails_nil {toks : List Tok} (h : ∀ x ∈ toks, Passes x) : (valFails toks).isEmpty = true := by
-  unfold valFails
-  rw [List.isEmpty_iff, List.filterMap_eq_nil_iff]
-  intro x hx
-  simp [(h x hx).1, (h x hx).2]
-
-theorem passes_of_nil {toks : List Tok} (h1 : (memFails toks).isEmpty = true)
-    (h2 : (valFails toks).isEmpty = true) : ∀ x ∈ toks, Passes x := by
-  unfold memFails at h1
-  unfold valFails at h2
-  rw [List.isEmpty_iff, List.filterMap_eq_nil_iff] at h1 h2
-  intro x hx
-  have e1 := h1 x hx
-  have e2 := h2 x hx
-  have hs : (tokSats x).isEmpty = false := by
-    cases hs : (tokSats x).isEmpty
-    · rfl
-    · simp [hs] at e1
-  refine ⟨hs, ?_⟩
-  cases hv : valueLegal x
-  · simp [hs, hv] at e2
-  · rfl
-
-/-- The tokens a segment's judgment gives are its formation's. -/
-theorem judgeSegment_snd {kind : RecordKind} {pos : Nat} {bs : Bytes} {toks : List Tok}
-    (hf : formSegment pos bs = .ok toks) : (judgeSegment kind pos bs).2 = toks := by
-  unfold judgeSegment
-  rw [hf]
-  dsimp only
-  split
-  · rfl
-  · split <;> rfl
-
-/-- A segment that passes: it forms, and its tokens are members of terminal
-predicates with legal values. -/
-theorem judgeSegment_pass {kind : RecordKind} {pos : Nat} {bs : Bytes}
-    (h : (judgeSegment kind pos bs).1 = []) :
-    formSegment pos bs = .ok (judgeSegment kind pos bs).2 ∧ ∀ x ∈ (judgeSegment kind pos bs).2, Passes x := by
-  cases hf : formSegment pos bs with
+theorem modeStepFree_tail : ∀ (x : Tok) (l : List Tok), modeStepFree (x :: l) = true → modeStepFree l = true
+  | _, [], _ => rfl
+  | _, [_], _ => rfl
+  | x, y :: z :: r, h => by
+    rw [modeStepFree_cons3] at h
+    exact and_right h
+
+theorem modeStepFree_drop : ∀ (pre l : List Tok), modeStepFree (pre ++ l) = true → modeStepFree l = true
+  | [], _, h => h
+  | x :: pre, l, h => modeStepFree_drop pre l (modeStepFree_tail x (pre ++ l) h)
+
+theorem modeStepFree_take : ∀ (l post : List Tok), modeStepFree (l ++ post) = true → modeStepFree l = true
+  | [], _, _ => rfl
+  | [_], _, _ => rfl
+  | [_, _], _, _ => rfl
+  | x :: y :: z :: r, post, h => by
+    have h' : modeStepFree (x :: y :: z :: (r ++ post)) = true := h
+    rw [modeStepFree_cons3] at h'
+    rw [modeStepFree_cons3]
+    exact and_both (and_left h') (modeStepFree_take (y :: z :: r) post (and_right h'))
+
+theorem modeStepFree_mid {pre mid post : List Tok} (h : modeStepFree (pre ++ mid ++ post) = true) :
+    modeStepFree mid = true :=
+  modeStepFree_take mid post (modeStepFree_drop pre (mid ++ post) (by rw [← List.append_assoc]; exact h))
+
+/-- The tokens of a run of a record's items are shaped and name no field by
+a mode word when the record's are and do. -/
+theorem run_facts {ns : List Tree} (hs : ∀ x ∈ Tree.tokensList ns, x.shaped = true)
+    (hm : modeStepFree (Tree.tokensList ns) = true) (a b : Nat) :
+    (∀ x ∈ Tree.tokensList (itemsIn ns a b), x.shaped = true) ∧
+      modeStepFree (Tree.tokensList (itemsIn ns a b)) = true := by
+  obtain ⟨pre, post, e⟩ := tokensList_itemsIn ns a b
+  rw [e] at hs hm
+  exact ⟨fun x hx => hs x (List.mem_append_left _ (List.mem_append_right _ hx)), modeStepFree_mid hm⟩
+
+/-! ## The formation of a run of items -/
+
+/-- Two formations of one byte sequence give one token list up to ranges. -/
+theorem form_same (hDet : LexDeterministic) {p q : Nat} {bs : Bytes} {X Y : List Tok}
+    (hx : formSegment p bs = .ok X) (hy : formSegment q bs = .ok Y) : Same X Y := by
+  have e1 := (hDet p bs).1
+  have e2 := (hDet q bs).1
+  rw [hx] at e1
+  rw [hy] at e2
+  cases h0 : formSegment 0 bs with
   | error e =>
-    exfalso
-    unfold judgeSegment at h
-    rw [hf] at h
-    cases h
-  | ok toks =>
-    rw [judgeSegment_snd hf]
-    refine ⟨rfl, ?_⟩
-    unfold judgeSegment at h
-    rw [hf] at h
-    dsimp only at h
-    split at h
-    · rename_i hc
-      obtain ⟨hm, hv⟩ := List.append_eq_nil_iff.mp h
-      have hc' : (!((memFails toks).isEmpty && (valFails toks).isEmpty)) = true := hc
-      rw [show memFails toks = [] from hm, show valFails toks = [] from hv] at hc'
-      cases hc'
-    · rename_i hc
-      have hc' : ¬ (!((memFails toks).isEmpty && (valFails toks).isEmpty)) = true := hc
-      have key : ∀ a b : Bool, ¬ ((!(a && b)) = true) → a = true ∧ b = true := by
-        intro a b
-        cases a <;> cases b <;> simp
-      obtain ⟨h1, h2⟩ := key _ _ hc'
-      exact passes_of_nil h1 h2
+    rw [h0] at e1
+    first | cases e1 | simp [Except.toOption] at e1
+  | ok Z =>
+    rw [h0] at e1 e2
+    have h1 : X = Z.map (shiftTok p) := Option.some.inj e1
+    have h2 : Y = Z.map (shiftTok q) := Option.some.inj e2
+    rw [h1, h2]
+    exact same_trans (same_shift p Z) (same_symm (same_shift q Z))
 
-/-- A segment whose formation gives tokens that pass and that its start
-production derives passes. -/
-theorem judgeSegment_good {kind : RecordKind} {pos : Nat} {bs : Bytes} {toks : List Tok} {n : Tree}
-    (hf : formSegment pos bs = .ok toks) (hp : ∀ x ∈ toks, Passes x)
-    (hd : derive kind.segmentStart toks = .ok n) : judgeSegment kind pos bs = ([], toks) := by
-  unfold judgeSegment
-  rw [hf]
-  dsimp only
-  split
-  · rename_i hc
-    have hc' : (!((memFails toks).isEmpty && (valFails toks).isEmpty)) = true := hc
-    rw [memFails_nil hp, valFails_nil hp] at hc'
-    cases hc'
-  · rw [hd]
+/-- Bytes that form at one offset form at every other. -/
+theorem form_move (hDet : LexDeterministic) {p q : Nat} {bs : Bytes} {X : List Tok}
+    (hx : formSegment p bs = .ok X) : ∃ Y, formSegment q bs = .ok Y ∧ Same Y X := by
+  have e1 := (hDet p bs).1
+  have e2 := (hDet q bs).1
+  rw [hx] at e1
+  cases h0 : formSegment 0 bs with
+  | error e =>
+    rw [h0] at e1
+    first | cases e1 | simp [Except.toOption] at e1
+  | ok Z =>
+    rw [h0] at e2
+    cases hq : formSegment q bs with
+    | error e =>
+      rw [hq] at e2
+      first | cases e2 | simp [Except.toOption] at e2
+    | ok Y => exact ⟨Y, rfl, form_same hDet hq hx⟩
 
-/-- The list of segment judgments `segmentFailures` reads. -/
-def segJudged (kind : RecordKind) (bs : Bytes) : List (List SyntaxFailure × List Tok) :=
-  (segments kind bs).map fun (s, e) => judgeSegment kind s ((bs.drop s).take (e - s))
+/-- A run of items that is a record of its kind on its own forms its tokens
+again from its bytes. -/
+theorem form_run (hRL : RenderLexes) {kind : RecordKind} {ns : List Tree} (hl : ∀ n ∈ ns, Leads [n])
+    (hs : ∀ x ∈ Tree.tokensList ns, x.shaped = true) (hm : modeStepFree (Tree.tokensList ns) = true)
+    {a b : Nat} (hab : a < b) (hb : b ≤ ns.length)
+    (hv : Shapes (.ref kind.start) [.node kind.start (itemsIn ns a b)]) :
+    ∃ T, formSegment 0 (bytesIn ns a b) = .ok T ∧ Same T (Tree.tokensList (itemsIn ns a b)) := by
+  obtain ⟨hs', hm'⟩ := run_facts hs hm a b
+  obtain ⟨T, hf, hT⟩ := hRL kind (.node kind.start (itemsIn ns a b)) hv hs' hm'
+  rw [rendering_bytes kind.start (itemsIn ns a b) (fun n hn => hl n (mem_itemsIn hn))] at hf
+  refine ⟨T, ?_, hT⟩
+  obtain ⟨g, hg, e⟩ := bytesIn_eq ns hab hb
+  rw [e]
+  rcases hg with rfl | rfl
+  · exact hf
+  · have h2 := formSegment_lf_tail (endsLF_append_ten _) hf
+    rw [List.append_assoc] at h2
+    exact h2
 
-theorem segmentFailures_eq (kind : RecordKind) (bs : Bytes) :
-    segmentFailures kind bs =
-      (((segJudged kind bs).map (·.1)).filter fun fs => !fs.isEmpty, (segJudged kind bs).flatMap (·.2)) := by
-  rfl
+/-- A run that begins a longer run whose other part forms its tokens forms
+its own. -/
+theorem form_right (hDet : LexDeterministic) {ns : List Tree} {a b d : Nat} (h1 : a ≤ b) (h2 : b ≤ d)
+    (hd : d ≤ ns.length) {T Z : List Tok}
+    (hT : formSegment 0 (bytesIn ns a d) = .ok T) (hTs : Same T (Tree.tokensList (itemsIn ns a d)))
+    (hZ : formSegment 0 (bytesIn ns b d) = .ok Z) (hZs : Same Z (Tree.tokensList (itemsIn ns b d))) :
+    ∃ Y, formSegment 0 (bytesIn ns a b) = .ok Y ∧ Same Y (Tree.tokensList (itemsIn ns a b)) := by
+  rw [bytesIn_split ns h1 h2] at hT
+  obtain ⟨y, z, hy, hz, rfl⟩ := formSegment_split (bytesIn_endsLF ns a b (by omega)) hT
+  rw [itemsIn_split ns h1 h2, Tree.tokensList_append] at hTs
+  exact ⟨y, hy, same_cancel_right hTs (same_trans (form_same hDet hz hZ) hZs)⟩
 
-/-- What a derived verdict says of its record. -/
-theorem judgeRecord_derived {kind : RecordKind} {bs : Bytes} {t : Tree} {toks : List Tok}
-    (h : judgeRecord kind bs = .derived t toks) :
-    (∀ r ∈ segJudged kind bs, r.1 = []) ∧ (segJudged kind bs).flatMap (·.2) = toks ∧
-      derive kind.start toks = .ok t := by
-  unfold judgeRecord at h
-  rw [segmentFailures_eq] at h
-  dsimp only at h
-  split at h
-  · cases h
-  · rename_i hc
-    split at h
-    · rename_i n hd
-      cases h
-      refine ⟨?_, rfl, hd⟩
-      have hc' : ((segJudged kind bs).map (·.1)).filter (fun fs => !fs.isEmpty) = [] := by
-        revert hc
-        cases hx : (((segJudged kind bs).map (·.1)).filter fun fs => !fs.isEmpty) with
-        | nil => intro _; rfl
-        | cons y ys => intro hc; simp at hc
-      rw [List.filter_eq_nil_iff] at hc'
-      intro r hr
-      have := hc' r.1 (List.mem_map_of_mem hr)
-      simpa using this
+/-- A run that ends a longer run whose other part forms its tokens forms its
+own. -/
+theorem form_left {ns : List Tree} {c a b : Nat} (h1 : c ≤ a) (h2 : a ≤ b) (hb : b ≤ ns.length)
+    {T X : List Tok}
+    (hT : formSegment 0 (bytesIn ns c b) = .ok T) (hTs : Same T (Tree.tokensList (itemsIn ns c b)))
+    (hX : formSegment 0 (bytesIn ns c a) = .ok X) (hXs : Same X (Tree.tokensList (itemsIn ns c a))) :
+    ∃ Y, formSegment (bytesIn ns c a).length (bytesIn ns a b) = .ok Y ∧
+      Same Y (Tree.tokensList (itemsIn ns a b)) := by
+  rw [bytesIn_split ns h1 h2] at hT
+  obtain ⟨x, y, hx, hy, rfl⟩ := formSegment_split (bytesIn_endsLF ns c a (by omega)) hT
+  rw [hX] at hx
+  cases hx
+  rw [itemsIn_split ns h1 h2, Tree.tokensList_append] at hTs
+  rw [Nat.zero_add] at hy
+  exact ⟨y, hy, same_cancel_left hTs hXs⟩
+
+/-! ## The productions of a record -/
+
+theorem source_inv {t : Tree} (h : Shapes (.ref "program") [t]) :
+    ∃ ns, t = .node "program" ns ∧ ∀ n ∈ ns, Shapes (.ref "item") [n] := by
+  obtain ⟨p, kids, hp, e, hk⟩ := shapes_ref_inv h
+  obtain ⟨p', hp', hr⟩ := prod_program
+  have hpp : p = p' := Option.some.inj (hp.symm.trans hp')
+  subst hpp
+  rw [hr] at hk
+  exact ⟨kids, (List.cons.inj e).1, star_ref_each' hk⟩
+
+theorem source_valid {L : List Tree} (h : ∀ n ∈ L, Shapes (.ref "item") [n]) :
+    Shapes (.ref "program") [.node "program" L] := by
+  obtain ⟨p, hp, hr⟩ := prod_program
+  exact .ref hp (by rw [hr]; exact each_star_ref L h)
+
+theorem graph_inv {t : Tree} (h : Shapes (.ref "graph_file") [t]) :
+    ∃ P M E, t = .node "graph_file" (P ++ (M ++ E)) ∧ (∀ n ∈ P, Shapes (.ref "package_decl") [n]) ∧
+      (∀ n ∈ M, Shapes (.ref "module_row") [n]) ∧ M ≠ [] ∧ (∀ n ∈ E, Shapes (.ref "entry_decl") [n]) := by
+  obtain ⟨p, kids, hp, e, hk⟩ := shapes_ref_inv h
+  obtain ⟨p', hp', hr⟩ := prod_graph_file
+  have hpp : p = p' := Option.some.inj (hp.symm.trans hp')
+  subst hpp
+  rw [hr] at hk
+  obtain ⟨A, B, rfl, hA, hB⟩ := shapes_seq_cons_inv hk
+  obtain ⟨C, D, rfl, hC, hD⟩ := shapes_seq_cons_inv hB
+  obtain ⟨E, F, rfl, hE, hF⟩ := shapes_seq_cons_inv hD
+  have hF0 := shapes_seq_nil_inv hF
+  subst hF0
+  obtain ⟨C1, C2, rfl, hC1, hC2⟩ := shapes_plus_inv hC
+  obtain ⟨q, kq, _, hC1e, _⟩ := shapes_ref_inv hC1
+  subst hC1e
+  refine ⟨A, .node "module_row" kq :: C2, E, ?_, star_ref_each' hA, ?_, List.cons_ne_nil _ _, star_ref_each' hE⟩
+  · rw [(List.cons.inj e).1]
+    simp
+  · intro n hn
+    rcases List.mem_cons.mp hn with rfl | hn
+    · exact hC1
+    · exact star_ref_each' hC2 n hn
+
+theorem graph_valid {P M E : List Tree} (hP : ∀ n ∈ P, Shapes (.ref "package_decl") [n])
+    (hM : ∀ n ∈ M, Shapes (.ref "module_row") [n]) (hne : M ≠ [])
+    (hE : ∀ n ∈ E, Shapes (.ref "entry_decl") [n]) :
+    Shapes (.ref "graph_file") [.node "graph_file" (P ++ (M ++ E))] := by
+  obtain ⟨p, hp, hr⟩ := prod_graph_file
+  refine .ref hp ?_
+  rw [hr]
+  cases M with
+  | nil => exact absurd rfl hne
+  | cons m Mr =>
+    have h1 : Shapes (.plus (.ref "module_row")) ([m] ++ Mr) :=
+      .plus (hM m (by simp)) (each_star_ref Mr (fun x hx => hM x (List.mem_cons_of_mem _ hx)))
+    have h2 : Shapes (.seq [.star (.ref "entry_decl")]) (E ++ []) := .seqCons (each_star_ref E hE) .seqNil
+    have h4 := Shapes.seqCons (each_star_ref P hP) (Shapes.seqCons h1 h2)
+    rw [List.append_nil, List.singleton_append] at h4
+    exact h4
+
+theorem drop_app {α : Type} (l₁ l₂ : List α) (n : Nat) :
+    (l₁ ++ l₂).drop n = l₁.drop n ++ l₂.drop (n - l₁.length) := by
+  induction l₁ generalizing n with
+  | nil => simp
+  | cons x l ih =>
+    cases n with
+    | zero => simp
+    | succ n =>
+      rw [List.cons_append, List.drop_succ_cons, List.drop_succ_cons, ih n, List.length_cons,
+        show n + 1 - (l.length + 1) = n - l.length by omega]
+
+theorem run_parts {α : Type} (X Y : List α) (a k : Nat) :
+    ((X ++ Y).drop a).take k = (X.drop a).take k ++ (Y.drop (a - X.length)).take (k - (X.length - a)) := by
+  rw [drop_app, take_app, List.length_drop]
+
+/-- A run of a graph record's rows that holds a module row is a graph record
+on its own. -/
+theorem graph_run_valid {P M E : List Tree} (hP : ∀ n ∈ P, Shapes (.ref "package_decl") [n])
+    (hM : ∀ n ∈ M, Shapes (.ref "module_row") [n]) (hE : ∀ n ∈ E, Shapes (.ref "entry_decl") [n])
+    {a b : Nat} (hab : a < b) (ha : a < P.length + M.length) (hb : P.length < b) :
+    Shapes (.ref "graph_file") [.node "graph_file" (itemsIn (P ++ (M ++ E)) a b)] := by
+  unfold itemsIn
+  rw [run_parts P (M ++ E), run_parts M E]
+  apply graph_valid
+  · intro n hn
+    exact hP n (List.mem_of_mem_drop (List.mem_of_mem_take hn))
+  · intro n hn
+    exact hM n (List.mem_of_mem_drop (List.mem_of_mem_take hn))
+  · intro h0
+    have hlen := congrArg List.length h0
+    rw [List.length_take, List.length_drop, List.length_nil] at hlen
+    omega
+  · intro n hn
+    exact hE n (List.mem_of_mem_drop (List.mem_of_mem_take hn))
+
+/-- The rows of a graph segment's derivation: package, module and entry rows
+in any order. -/
+theorem derives_rows : ∀ {L : List Tree},
+    (∀ n ∈ L, Shapes (.ref "package_decl") [n] ∨ Shapes (.ref "module_row") [n] ∨
+      Shapes (.ref "entry_decl") [n]) →
+    Derives (.star (.alt [.ref "package_decl", .ref "module_row", .ref "entry_decl"])) (Tree.tokensList L)
+  | [], _ => .starNil
+  | n :: L, h => by
+    have hn : Derives (.alt [.ref "package_decl", .ref "module_row", .ref "entry_decl"]) n.tokens := by
+      rcases h n (by simp) with h1 | h1 | h1
+      · exact .alt (by simp) (derives_iff_shapes.mpr ⟨[n], h1, tokensList_single n⟩)
+      · exact .alt (by simp) (derives_iff_shapes.mpr ⟨[n], h1, tokensList_single n⟩)
+      · exact .alt (by simp) (derives_iff_shapes.mpr ⟨[n], h1, tokensList_single n⟩)
+    exact .starCons hn (derives_rows (fun m hm => h m (List.mem_cons_of_mem _ hm)))
+
+/-! ## What the proof reads of a record's items -/
+
+/-- What the proof reads of a record's items: each leads with a leaf, every
+run of them forms its tokens again, and a segment's start production derives
+every run of them. -/
+structure Runs (kind : RecordKind) (ns : List Tree) : Prop where
+  lead : ∀ n ∈ ns, Leads [n]
+  forms : ∀ a b, a < b → b ≤ ns.length →
+    ∃ T, formSegment 0 (bytesIn ns a b) = .ok T ∧ Same T (Tree.tokensList (itemsIn ns a b))
+  derives : ∀ a b, Derives (.ref kind.segmentStart) (Tree.tokensList (itemsIn ns a b))
+
+theorem source_runs (hRL : RenderLexes) {ns : List Tree} (hi : ∀ n ∈ ns, Shapes (.ref "item") [n])
+    (hs : ∀ x ∈ Tree.tokensList ns, x.shaped = true) (hm : modeStepFree (Tree.tokensList ns) = true) :
+    Runs .source ns := by
+  have hl : ∀ n ∈ ns, Leads [n] := fun n hn => leads_of_ref (hi n hn) leads_item_data
+  have hv : ∀ a b, Shapes (.ref "program") [.node "program" (itemsIn ns a b)] :=
+    fun a b => source_valid (fun n hn => hi n (mem_itemsIn hn))
+  refine ⟨hl, fun a b hab hb => form_run hRL (kind := .source) hl hs hm hab hb (hv a b), fun a b => ?_⟩
+  exact derives_iff_shapes.mpr ⟨[.node "program" (itemsIn ns a b)], hv a b, tokensList_single _⟩
+
+theorem graph_runs (hRL : RenderLexes) (hDet : LexDeterministic) {P M E : List Tree}
+    (hP : ∀ n ∈ P, Shapes (.ref "package_decl") [n]) (hM : ∀ n ∈ M, Shapes (.ref "module_row") [n])
+    (hne : M ≠ []) (hE : ∀ n ∈ E, Shapes (.ref "entry_decl") [n])
+    (hs : ∀ x ∈ Tree.tokensList (P ++ (M ++ E)), x.shaped = true)
+    (hm : modeStepFree (Tree.tokensList (P ++ (M ++ E))) = true) :
+    Runs .graph (P ++ (M ++ E)) := by
+  have hrow : ∀ n ∈ P ++ (M ++ E), Shapes (.ref "package_decl") [n] ∨ Shapes (.ref "module_row") [n] ∨
+      Shapes (.ref "entry_decl") [n] := by
+    intro n hn
+    rcases List.mem_append.mp hn with hn | hn
+    · exact .inl (hP n hn)
+    rcases List.mem_append.mp hn with hn | hn
+    · exact .inr (.inl (hM n hn))
+    · exact .inr (.inr (hE n hn))
+  have hl : ∀ n ∈ P ++ (M ++ E), Leads [n] := by
+    intro n hn
+    rcases hrow n hn with h | h | h
+    · exact leads_of_ref h leads_package_data
+    · exact leads_of_ref h leads_module_data
+    · exact leads_of_ref h leads_entry_data
+  have hMl : 1 ≤ M.length := by
+    cases M with
+    | nil => exact absurd rfl hne
+    | cons _ _ => simp
+  have hlen : (P ++ (M ++ E)).length = P.length + M.length + E.length := by
+    simp only [List.length_append]
+    omega
+  have hf : ∀ a b, a < b → b ≤ (P ++ (M ++ E)).length → a < P.length + M.length → P.length < b →
+      ∃ T, formSegment 0 (bytesIn (P ++ (M ++ E)) a b) = .ok T ∧
+        Same T (Tree.tokensList (itemsIn (P ++ (M ++ E)) a b)) :=
+    fun a b hab hb ha hb' => form_run hRL (kind := .graph) hl hs hm hab hb (graph_run_valid hP hM hE hab ha hb')
+  refine ⟨hl, fun a b hab hb => ?_, fun a b => ?_⟩
+  · by_cases hA : a < P.length + M.length ∧ P.length < b
+    · exact hf a b hab hb hA.1 hA.2
+    · by_cases hB : b ≤ P.length
+      · -- package rows alone: the run up to the first module row
+        obtain ⟨T, hT, hTs⟩ := hf a (P.length + 1) (by omega) (by omega) (by omega) (by omega)
+        obtain ⟨Z, hZ, hZs⟩ := hf b (P.length + 1) (by omega) (by omega) (by omega) (by omega)
+        exact form_right hDet (Nat.le_of_lt hab) (by omega) (by omega) hT hTs hZ hZs
+      · -- entry rows alone: the run from the last module row
+        have ha : P.length + M.length ≤ a := by omega
+        obtain ⟨T, hT, hTs⟩ := hf (P.length + M.length - 1) b (by omega) hb (by omega) (by omega)
+        obtain ⟨X, hX, hXs⟩ := hf (P.length + M.length - 1) a (by omega) (by omega) (by omega) (by omega)
+        obtain ⟨Y, hY, hYs⟩ := form_left (by omega) (Nat.le_of_lt hab) hb hT hTs hX hXs
+        obtain ⟨Y', hY', hY's⟩ := form_move hDet (q := 0) hY
+        exact ⟨Y', hY', same_trans hY's hYs⟩
+  · obtain ⟨p, hp, hr⟩ := prod_graph_segment
+    refine .ref hp ?_
+    rw [hr]
+    exact derives_rows (fun n hn => hrow n (mem_itemsIn hn))
+
+/-! ## The segments of a rendering -/
+
+theorem itemQuiet_ne {bs : Bytes} (h : ItemQuiet bs) : bs ≠ [] := by
+  obtain ⟨c, w, rfl, -, -⟩ := h
+  exact List.cons_ne_nil _ _
+
+theorem chunk_quiet {i g : Bytes} (h : ItemQuiet i) (hg : g = [10] ∨ g = [10, 10]) : ItemQuiet (i ++ g) := by
+  obtain ⟨c, w, rfl, hc, hw⟩ := h
+  refine ⟨c, w ++ g, rfl, hc, ?_⟩
+  rw [quietAfter_append]
+  refine ⟨hw, ?_⟩
+  rcases hg with rfl | rfl
+  · exact ⟨fun _ => rfl, trivial⟩
+  · exact ⟨fun _ => rfl, fun _ => rfl, trivial⟩
+
+/-- Each bound of a segment of a rendering is the start of a chunk or its
+end. -/
+theorem bound_index (kind : RecordKind) {cs : List Bytes} (hq : ∀ c ∈ cs, ItemQuiet c) {x : Nat}
+    (h : x = 0 ∨ x ∈ startsFrom kind [] 0 true cs.flatten ∨ x = cs.flatten.length) :
+    ∃ a, a ≤ cs.length ∧ x = offAt cs a := by
+  rcases h with rfl | h | rfl
+  · exact ⟨0, Nat.zero_le _, (offAt_zero cs).symm⟩
+  · rcases startsFrom_chunks kind cs [] 0 true hq x h with h | ⟨j, hj, rfl⟩
     · cases h
+    · exact ⟨j, Nat.le_of_lt hj, Nat.zero_add _⟩
+  · exact ⟨cs.length, Nat.le_refl _, (offAt_length cs).symm⟩
 
-/-- The tokens of a record whose segments all pass are shaped, members of
-terminal predicates and legal. -/
-theorem judged_tokens (hShaped : LexShaped) {kind : RecordKind} {bs : Bytes}
-    (h : ∀ r ∈ segJudged kind bs, r.1 = []) :
-    ∀ x ∈ (segJudged kind bs).flatMap (·.2), x.shaped = true ∧ Passes x := by
-  intro x hx
-  obtain ⟨r, hr, hxr⟩ := List.mem_flatMap.mp hx
-  have h1 := h r hr
-  unfold segJudged at hr
-  obtain ⟨⟨s, e⟩, _, rfl⟩ := List.mem_map.mp hr
-  obtain ⟨hf, hp⟩ := judgeSegment_pass (kind := kind) (pos := s) (bs := (bs.drop s).take (e - s)) h1
-  exact ⟨hShaped _ _ _ hf x hxr, hp x hxr⟩
+/-- The segments of a rendering that tile it from the start of the `a`th
+chunk: each passes, and their tokens are those of the items from the `a`th
+on. -/
+theorem chain_pass (hDet : LexDeterministic) (hRec : RecognitionExact) {kind : RecordKind} {ns : List Tree}
+    (hr : Runs kind ns) (hpass : ∀ x ∈ Tree.tokensList ns, x.shaped = true ∧ Passes x)
+    (hq : ∀ c ∈ chunks ns, ItemQuiet c) (f : Nat × Nat → List SyntaxFailure × List Tok)
+    (hf : ∀ s e, f (s, e) = judgeSegment kind s ((((chunks ns).flatten).drop s).take (e - s))) :
+    ∀ (L : List (Nat × Nat)) (a : Nat), a ≤ ns.length →
+      Chain (offAt (chunks ns) a) L (offAt (chunks ns) ns.length) →
+      (∀ p ∈ L, (∃ b, b ≤ ns.length ∧ p.2 = offAt (chunks ns) b) ∧ p.1 < p.2) →
+      (∀ r ∈ L.map f, r.1 = []) ∧ Same ((L.map f).flatMap (·.2)) (Tree.tokensList (itemsIn ns a ns.length))
+  | [], a, ha, hc, _ => by
+    have hcne : ∀ c ∈ chunks ns, c ≠ [] := fun c hc' => itemQuiet_ne (hq c hc')
+    have e : a = ns.length :=
+      offAt_inj (chunks ns) hcne a ns.length (by rw [chunks_length]; exact ha)
+        (Nat.le_of_eq (chunks_length ns).symm) hc
+    subst e
+    refine ⟨fun r hr' => by simp at hr', ?_⟩
+    have h0 : itemsIn ns ns.length ns.length = [] := by
+      unfold itemsIn
+      rw [Nat.sub_self, List.take_zero]
+    rw [h0]
+    unfold Same
+    rfl
+  | (s, e) :: rest, a, ha, hc, hb => by
+    obtain ⟨hs, hc'⟩ := hc
+    obtain ⟨⟨b, hbl, he⟩, hse⟩ := hb (s, e) (List.mem_cons_self ..)
+    dsimp only at hs he hse hc'
+    subst hs
+    subst he
+    have hab : a < b := by
+      rcases Nat.lt_or_ge a b with h | h
+      · exact h
+      · have := offAt_mono (chunks ns) b a h
+        omega
+    have hslice : (((chunks ns).flatten).drop (offAt (chunks ns) a)).take
+        (offAt (chunks ns) b - offAt (chunks ns) a) = bytesIn ns a b :=
+      slice_eq (chunks ns) a b (Nat.le_of_lt hab)
+    obtain ⟨T, hT, hTs⟩ := hr.forms a b hab hbl
+    obtain ⟨Y, hY, hYs⟩ := form_move hDet (q := offAt (chunks ns) a) hT
+    have hYs' : Same Y (Tree.tokensList (itemsIn ns a b)) := same_trans hYs hTs
+    have hYp : ∀ x ∈ Y, x.shaped = true ∧ Passes x := by
+      intro x hx
+      obtain ⟨u, hu, hxu⟩ := same_mem hYs' hx
+      obtain ⟨pre, post, ep⟩ := tokensList_itemsIn ns a b
+      exact passes_of_erase hxu
+        (hpass u (by rw [ep]; exact List.mem_append_left _ (List.mem_append_right _ hu)))
+    obtain ⟨n, hn⟩ := (hRec kind.segmentStart Y).2 (segmentStart_mem kind) (fun x hx => (hYp x hx).1)
+      (derives_of_same (hr.derives a b) hYs')
+    have hj : judgeSegment kind (offAt (chunks ns) a) (bytesIn ns a b) = ([], Y) :=
+      judgeSegment_good hY (fun x hx => (hYp x hx).2) hn
+    obtain ⟨ih1, ih2⟩ := chain_pass hDet hRec hr hpass hq f hf rest b hbl hc'
+      (fun p hp => hb p (List.mem_cons_of_mem _ hp))
+    have e1 : List.map f ((offAt (chunks ns) a, offAt (chunks ns) b) :: rest) = ([], Y) :: rest.map f := by
+      rw [List.map_cons, hf, hslice, hj]
+    rw [e1]
+    refine ⟨?_, ?_⟩
+    · intro r hr'
+      rcases List.mem_cons.mp hr' with rfl | hr'
+      · rfl
+      · exact ih1 r hr'
+    · rw [List.flatMap_cons, itemsIn_split ns (Nat.le_of_lt hab) hbl, Tree.tokensList_append]
+      exact same_append hYs' ih2
+
+/-- Every segment of the rendering of a record's items passes, and their
+tokens are the items' tokens. -/
+theorem segments_pass (hDet : LexDeterministic) (hPart : SegmentsPartition) (hRec : RecognitionExact)
+    {kind : RecordKind} {ns : List Tree} (hr : Runs kind ns) (hne : ns ≠ [])
+    (hpass : ∀ x ∈ Tree.tokensList ns, x.shaped = true ∧ Passes x) :
+    (∀ r ∈ segJudged kind (chunks ns).flatten, r.1 = []) ∧
+      Same ((segJudged kind (chunks ns).flatten).flatMap (·.2)) (Tree.tokensList ns) := by
+  have hT : ∀ n ∈ ns, ∀ u ∈ n.tokens, TextOK u.text := by
+    intro n hn u hu
+    have hs := (hpass u (mem_tokensList hn hu)).1
+    exact ⟨shaped_ne_nil hs, shaped_noLF hs⟩
+  have hq : ∀ c ∈ chunks ns, ItemQuiet c := by
+    intro c hc
+    obtain ⟨n, hn, g, hg, rfl⟩ := chunks_mem ns c hc
+    exact chunk_quiet (itemBytes_quiet (hr.lead n hn) (hT n hn)) hg
+  have hRne : (chunks ns).flatten ≠ [] := by
+    rw [chunks_flatten ns hne]
+    simp
+  obtain ⟨h1, h2, h3, h4, h5⟩ := hPart kind (chunks ns).flatten
+  have hchain := chain_of _ 0 _ h1 h2 h3 h4
+  have hlen : (chunks ns).flatten.length = offAt (chunks ns) ns.length := by
+    rw [← offAt_length, chunks_length]
+  have hchain' : Chain (offAt (chunks ns) 0) (segments kind (chunks ns).flatten) (offAt (chunks ns) ns.length) := by
+    rw [offAt_zero, ← hlen]
+    exact hchain
+  have hb : ∀ p ∈ segments kind (chunks ns).flatten,
+      (∃ b, b ≤ ns.length ∧ p.2 = offAt (chunks ns) b) ∧ p.1 < p.2 := by
+    intro ⟨s, e⟩ hp
+    obtain ⟨-, he⟩ := segments_bounds kind _ hRne s e hp
+    obtain ⟨b, hbl, hbe⟩ := bound_index kind hq he
+    exact ⟨⟨b, by rw [← chunks_length ns]; exact hbl, hbe⟩, h5 hRne (s, e) hp⟩
+  have key := chain_pass hDet hRec hr hpass hq
+    (fun (s, e) => judgeSegment kind s ((((chunks ns).flatten).drop s).take (e - s))) (fun _ _ => rfl)
+    (segments kind (chunks ns).flatten) 0 (Nat.zero_le _) hchain' hb
+  rw [itemsIn_all] at key
+  exact key
+
+/-- The one segment of a record with no item passes and gives no token. -/
+theorem empty_pass (hRec : RecognitionExact) (kind : RecordKind) (hd : Derives (.ref kind.segmentStart) []) :
+    (∀ r ∈ segJudged kind [10], r.1 = []) ∧ (segJudged kind [10]).flatMap (·.2) = [] := by
+  obtain ⟨n, hn⟩ := (hRec kind.segmentStart []).2 (segmentStart_mem kind) (fun x hx => by cases hx) hd
+  have hj : judgeSegment kind 0 [10] = ([], []) :=
+    judgeSegment_good (formSegment_ten 0) (fun x hx => by cases hx) hn
+  have e : segJudged kind [10] = [judgeSegment kind 0 [10]] := by
+    unfold segJudged
+    rw [segments_lf]
+    first | rfl | simp
+  rw [e, hj]
+  refine ⟨fun r hr => ?_, rfl⟩
+  rw [List.mem_singleton.mp hr]
+
+/-- A record whose segments all pass and whose tokens its start production
+derives is derived. -/
+theorem judgeRecord_of {kind : RecordKind} {bs : Bytes} {n : Tree}
+    (h : ∀ r ∈ segJudged kind bs, r.1 = []) (hd : derive kind.start ((segJudged kind bs).flatMap (·.2)) = .ok n) :
+    judgeRecord kind bs = .derived n ((segJudged kind bs).flatMap (·.2)) := by
+  have hf : (((segJudged kind bs).map (·.1)).filter fun fs => !fs.isEmpty) = [] := by
+    rw [List.filter_eq_nil_iff]
+    intro fs hfs
+    obtain ⟨r, hr, rfl⟩ := List.mem_map.mp hfs
+    simp [h r hr]
+  unfold judgeRecord
+  rw [segmentFailures_eq]
+  first
+    | (simp only [hf, hd, List.isEmpty_nil, Bool.not_true, Bool.false_eq_true, ↓reduceIte]; done)
+    | simp [hf, hd]
+
+/-! ## The statement -/
+
+/-- FORM-1 and FORM-2: the rendering of a derived record that names no field
+by a mode word derives the record's tree again, up to token ranges, and two
+canonical records of one tree are one byte sequence; from the joints of the
+lexer, the segments, the recognizer and the grammar. -/
+theorem renderParseInverse_of (hRL : RenderLexes) (hShaped : LexShaped) (hDet : LexDeterministic)
+    (hPart : SegmentsPartition) (hRec : RecognitionExact) (hUnamb : GrammarUnambiguous) :
+    RenderParseInverse := by
+  intro kind bs t toks h
+  refine ⟨fun hmode => ?_, fun bs' t' toks' _ he hc hc' => canonical_unique t t' bs bs' he hc hc'⟩
+  obtain ⟨hall, hflat, hder⟩ := judgeRecord_derived h
+  have hpass : ∀ x ∈ toks, x.shaped = true ∧ Passes x := by
+    rw [← hflat]
+    exact judged_tokens hShaped hall
+  obtain ⟨hsh, htt⟩ := (hRec kind.start toks).1 (start_isSome kind) t hder
+  have hkind : ∃ ns, t = .node kind.start ns ∧ Runs kind ns := by
+    have hs : ∀ x ∈ t.tokens, x.shaped = true := fun x hx => (hpass x (by rw [← htt]; exact hx)).1
+    have hm : modeStepFree t.tokens = true := by
+      rw [htt]
+      exact hmode
+    cases kind with
+    | source =>
+      obtain ⟨ns, rfl, hi⟩ := source_inv hsh
+      exact ⟨ns, rfl, source_runs hRL hi hs hm⟩
+    | graph =>
+      obtain ⟨P, M, E, rfl, hP, hM, hne, hE⟩ := graph_inv hsh
+      exact ⟨_, rfl, graph_runs hRL hDet hP hM hne hE hs hm⟩
+  obtain ⟨ns, rfl, hr⟩ := hkind
+  have hpass' : ∀ x ∈ Tree.tokensList ns, x.shaped = true ∧ Passes x :=
+    fun x hx => hpass x (by rw [← htt]; exact hx)
+  have hseg : (∀ r ∈ segJudged kind (bytesOf (rendering (.node kind.start ns))), r.1 = []) ∧
+      Same ((segJudged kind (bytesOf (rendering (.node kind.start ns)))).flatMap (·.2)) (Tree.tokensList ns) := by
+    rw [rendering_bytes kind.start ns hr.lead]
+    by_cases hne : ns = []
+    · subst hne
+      have hd : Derives (.ref kind.segmentStart) [] := hr.derives 0 0
+      obtain ⟨h1, h2⟩ := empty_pass hRec kind hd
+      refine ⟨h1, ?_⟩
+      show Same ((segJudged kind [10]).flatMap (·.2)) []
+      unfold Same
+      rw [h2]
+    · rw [← chunks_flatten ns hne]
+      exact segments_pass hDet hPart hRec hr hne hpass'
+  obtain ⟨hall', hsame⟩ := hseg
+  have hsh' : ∀ x ∈ (segJudged kind (bytesOf (rendering (.node kind.start ns)))).flatMap (·.2),
+      x.shaped = true := by
+    intro x hx
+    obtain ⟨u, hu, hxu⟩ := same_mem hsame hx
+    exact (passes_of_erase hxu (hpass' u hu)).1
+  have hder' : Derives (.ref kind.start)
+      ((segJudged kind (bytesOf (rendering (.node kind.start ns)))).flatMap (·.2)) := by
+    have h0 : Derives (.ref kind.start) (Tree.tokensList ns) :=
+      derives_iff_shapes.mpr ⟨[.node kind.start ns], hsh, tokensList_single _⟩
+    exact derives_of_same h0 hsame
+  obtain ⟨n, hn⟩ := (hRec kind.start _).2 (start_mem kind) hsh' hder'
+  obtain ⟨hshn, hnt⟩ := (hRec kind.start _).1 (start_isSome kind) n hn
+  refine ⟨n, _, judgeRecord_of hall' hn, ?_⟩
+  apply hUnamb kind.start
+  · have h1 := shapes_erase hshn
+    rw [eraseList_single] at h1
+    exact h1
+  · have h1 := shapes_erase hsh
+    rw [eraseList_single] at h1
+    exact h1
+  · intro x hx
+    rw [tokens_erase] at hx
+    obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hx
+    rw [shaped_eraseTok]
+    exact hsh' y (by rw [← hnt]; exact hy)
+  · rw [tokens_erase, tokens_erase, hnt]
+    exact hsame
+
+end RenderInv
+
+end Kernel
