@@ -175,9 +175,10 @@ theorem bland_vif {z : Tree} (h : Bland z) : (z.prod == "value_if") = false := b
 
 /-- The arms among a match's children. -/
 theorem filter_arms {A arms : List Tree} {o c : Tok} (hA : Quiet A) (harm : ∀ a ∈ arms, a.prod = "arm") :
-    (A ++ .leaf o :: (arms ++ [.leaf c])).filter (·.prod == "arm") = arms := by
-  have e : A ++ .leaf o :: (arms ++ [.leaf c]) = (A ++ [.leaf o]) ++ (arms ++ [.leaf c]) := by simp
-  have h1 : ∀ z ∈ A ++ [.leaf o], (z.prod == "arm") = false := by
+    (A ++ Tree.leaf o :: (arms ++ [Tree.leaf c])).filter (·.prod == "arm") = arms := by
+  have e : A ++ Tree.leaf o :: (arms ++ [Tree.leaf c]) = (A ++ [Tree.leaf o]) ++ (arms ++ [Tree.leaf c]) := by
+    simp
+  have h1 : ∀ z ∈ A ++ [Tree.leaf o], (z.prod == "arm") = false := by
     intro z hz
     rcases List.mem_append.mp hz with h | h
     · exact (inert_prod (hA z h)).2.2.2.1
@@ -333,6 +334,7 @@ theorem qb_brk {S : List Tree} (hB : QB S) (lbl : Option String) (N : List (Opti
 does: the else-position conditional's block. -/
 theorem qb_one {z : Tree} (hz : QS z) : QB [z] := by
   obtain ⟨_, hE, hB⟩ := hz
+  have hz1 := size_pos z
   have hsz : sizeL [z] = size z := by
     have h1 := sizeL_cons z []
     have h2 := sizeL_nil
@@ -446,7 +448,7 @@ theorem qs_ifThen {A S : List Tree} {o c : Tok} (hA : Plain A) (ho : o.text = "{
   have hfb : formBlocks (.node "if_stmt" (A ++ .leaf o :: (S ++ [.leaf c]))) = [S] := by
     rw [formBlocks_if, find?_none (fun z hz => bland_ifv (hbl z hz))]
     exact hbb
-  have hfc : (A ++ .leaf o :: (S ++ [.leaf c])).find? (·.prod == "if_stmt") = none :=
+  have hfc : (A ++ Tree.leaf o :: (S ++ [Tree.leaf c])).find? (·.prod == "if_stmt") = none :=
     find?_none (fun z hz => bland_if (hbl z hz))
   have hpaths : ∀ f L, stmtPaths (f + 1) L (.node "if_stmt" (A ++ .leaf o :: (S ++ [.leaf c]))) =
       blockPaths f L S ++ [(0, .through)] := by
@@ -550,7 +552,7 @@ theorem qs_ifElse {A S S2 : List Tree} {o c e o2 c2 : Tok} (hA : Plain A) (ho : 
       (S2 ++ [.leaf c2])))) = [S, S2] := by
     rw [formBlocks_if, find?_none (fun z hz => bland_ifv (hbl z hz))]
     exact hbb
-  have hfc : (A ++ .leaf o :: (S ++ .leaf c :: .leaf e :: .leaf o2 :: (S2 ++ [.leaf c2]))).find?
+  have hfc : (A ++ Tree.leaf o :: (S ++ Tree.leaf c :: Tree.leaf e :: Tree.leaf o2 :: (S2 ++ [Tree.leaf c2]))).find?
       (·.prod == "if_stmt") = none :=
     find?_none (fun z hz => bland_if (hbl z hz))
   have hpaths : ∀ f L, stmtPaths (f + 1) L (.node "if_stmt" (A ++ .leaf o :: (S ++ .leaf c :: .leaf e ::
@@ -780,7 +782,7 @@ theorem qs_for {A S : List Tree} {o c : Tok} (hA : Plain A) (ho : o.text = "{") 
   have hpaths : ∀ f L, stmtPaths (f + 1) L (.node "for_stmt" (A ++ .leaf o :: (S ++ [.leaf c]))) =
       (0, .through) :: (blockPaths f (labelOf (A ++ .leaf o :: (S ++ [.leaf c])) :: L) S).filterMap loopOut := by
     intro f L
-    rw [stmtPaths_for, loop_body hfb f L (labelOf (A ++ .leaf o :: (S ++ [.leaf c])))]
+    rw [stmtPaths_for, loop_body hfb]
   refine ⟨rfl, fun L f g hf hg => ?_, fun N lbl L₀ f g hf hg => ?_⟩
   · rw [size_node] at hf hg
     obtain ⟨f', rfl⟩ : ∃ f', f = f' + 1 := ⟨f - 1, by omega⟩
@@ -969,7 +971,7 @@ theorem qv_else {A S S2 : List Tree} {o c e o2 c2 : Tok} (hA : Plain A) (ho : o.
   have hact := active_formElse (o := o) (c := c) (e := e) (o2 := o2) (c2 := c2) (S := S) (S2 := S2) hA.1
   have hsz := sizeL_formElse A S S2 o c e o2 c2
   have hbb := bb_formElse hA.2 ho hc (wrapped_nodes hS) he ho2 hc2 (wrapped_nodes hS2)
-  have hfv : (A ++ .leaf o :: (S ++ .leaf c :: .leaf e :: .leaf o2 :: (S2 ++ [.leaf c2]))).find?
+  have hfv : (A ++ Tree.leaf o :: (S ++ Tree.leaf c :: Tree.leaf e :: Tree.leaf o2 :: (S2 ++ [Tree.leaf c2]))).find?
       (·.prod == "value_if") = none :=
     find?_none (fun z hz => bland_vif (hbl z hz))
   refine ⟨[S, S2], fun f hf => ?_, fun b hb => ?_, fun lbl g N hg => ?_⟩
