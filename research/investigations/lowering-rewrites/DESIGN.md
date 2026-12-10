@@ -549,3 +549,66 @@ not finish its six rounds within the slice's hour and was cancelled.
 
 The rewrites and the comparison run until #527, which makes the rewrites the
 one path and removes today's lowering and the comparator.
+
+## #527: generation switched to the rewrites
+
+Item #527 (C1c of #451) makes the rewrites the path that generates code,
+deletes today's lowering and the comparator, and takes out the records that
+repeat an instruction's source (`IrSourceCall.origin` and the lowering's
+table of call results by `NodePath`). The criteria below were committed
+before any measurement this work requests.
+
+### Why a numbering step comes first
+
+The rewrites and today's lowering agree on every function of the survey up
+to the numbering of values and the undefined slots (the table above). The
+backend reads value ids as they stand: it makes frame slots in id order
+(`backend/storage.rs`), orders a split part's parameters by id
+(`backend/emitter/dispatch.rs`, a `BTreeSet<IrValueId>`), sizes the transfer
+scratch and discovers the reachable types over the type of every id the
+values table holds (`backend/emitter.rs`, `backend/emitter/cleanup.rs`), and
+names an LLVM value by its id. So emitting the rewrites as they stand would
+change images for reasons that are not the code's meaning, and no difference
+could be traced to one cause.
+
+The first commit of the work (C1) adds a pass that numbers each function's
+values in definition order and drops the ids nothing defines or uses
+(`compiler/src/ir/number.rs`), as the last pass of the finish both lowering
+paths share. Today's lowering stays the emitted path in C1. With both sides
+numbered, the comparator needs no normalization, and the IR the rewrites
+give equals today's byte for byte on every function the survey compared. The
+switch that follows then changes no byte of any image, and the images of C1
+differ from main's only by that numbering.
+
+### Evidence and criteria
+
+1. Identity (E1). A temporary workflow builds the compilers of C1 and of the
+   work's head. For every conformance run case, plain and `--par`, and every
+   `tests/programs` program, it compares the `--emit-llvm` text of the two,
+   and the linked images of a program whose text differs. For the five
+   compute kernels, Firn-wf's firn-test and Halo-wf's halo-e2e at the commits
+   `.github/measure-programs.pin` names, and Snowghost-wf's entries, plain
+   and `--par`, it compares both the LLVM text and the linked image. The
+   criterion: every one is byte-identical; a difference is listed and
+   explained here one by one, or the work does not merge.
+2. Images against main. `firn-bytes` (`scenarios=cold-build`) on C1 and on
+   the head gives how many places firn-test's, halo-e2e's and Snowghost's
+   LLVM text and linked program differ from main's; C1 and the head must
+   read the same counts. Each such difference is the numbering's.
+3. Timing of images that differ from main. Where a program's image differs
+   from main's, its paired timing on the head is not told slower than the
+   base by the engine's interval: `compute-regression` for the five kernels,
+   `compiler-compare` for its cells, `compare-firn` for the Firn server if
+   firn-test's image differs. A slower reading rejects the numbering as it
+   stands; the work then measures why before it changes anything.
+4. Front-end time. `firn-build` `scenarios=cold-build` on the head, for
+   firn-test, halo-e2e and Snowghost's measured entry, and
+   `edit-function-body` for firn-test: `front_end` must not be told higher
+   than the base's by the engine's interval. The prediction is that it is
+   lower: every compiler measured and released is the `gate` profile with
+   debug assertions, which on main lowers each program twice and compares
+   the two (+3.8 in a hundred of firn-test's front end, the section above),
+   and after the switch lowers it once. A reading told higher rejects the
+   switch as it stands, and its profile goes to the owner.
+5. Correctness. The gate on the merge head with every expected output
+   unchanged, and `sanitizers.yml` and `io-hosts.yml` on the same revision.
