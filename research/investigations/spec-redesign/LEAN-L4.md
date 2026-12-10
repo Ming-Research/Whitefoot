@@ -89,7 +89,15 @@ agrees with the analysis's state at its node, but at two lists of places,
    activation holds one (`ownersLive`). Item 821 added it, the owner's answer
    to its question `own-liveness-invariant` (option 2), so that a binding the
    analysis holds dead owns nothing, which `ReleasedExactlyOnce`'s clauses on
-   scope exits and returns read.
+   scope exits and returns read;
+8. the targets each reference parameter of the activation was passed on
+   entry, which `$in x` holds, lie outside the activation
+   (`entryTargetsOutside`), and every range reference the store holds holds
+   distinct slots of its base (`rangesWellFormed`); together
+   `heldWellFormed` (`proof/Whitefoot/OwnStatements.lean`), which
+   `OverlapSound` and `SameOrDisjointSound` take. Item 815 added it, the
+   owner's answer to its question `held-references-fact` (option 1); "Block
+   B's corrections" below gives what keeps it.
 
 Conjuncts 1, 3 and 4 are `fitsIn` (`proof/Whitefoot/Realizes.lean`), which a
 realized step's `fitsAfter` also reads. A check at a place `q` reads the holes
@@ -521,7 +529,7 @@ rule already says.
 | `entryParam`: the entry takes a parameter | `ConsumedNotReused` | `Machine.start` binds nothing, so the parameter the judgment holds live held no value | `RealizesProgram` takes an entry with no parameter (`entryTakesNothing`); an entry that takes arguments [PROG-3] is covered once the machine's start binds them |
 | `returnsMoved`: the frame the ending return leaves behind | `ConsumedNotReused` | the return that ends the execution leaves its frame at the return's node, where the judgment holds the moved binding live | a running frame is one of an execution that has not ended (`RunningFrame`) |
 | `narrowWalk`: a creation's walk equal to the derived walk at the created value only | `ReleaseWalkOrder` | `controlMatches` compared the walk at one value | `CreationsWalkTheirType`, a conjunct of `RealizesProgram` [STOR-3] |
-| `ringFrame`: ring offsets `0` and `cap`, ranges `[0,1)` and `[cap,cap+1)`, and offsets below a `len` past the capacity | `OverlapSound` | the slot map `(head + i) mod cap` sends an offset past `len` to the slot of an offset below it, and the judgment separates on order facts alone | `OverlapSound` takes lawful subscript cells (`LawfulSubscripts`, the form of part L3's `SlotMapInjective`) and speaks of places whose subscripts and ranges the state bounds by their bases' `len` (`boundedIn`) through storage of WIN-1's shape (`shapedAlong`) |
+| `ringFrame`: ring offsets `0` and `cap`, ranges `[0,1)` and `[cap,cap+1)`, and offsets below a `len` past the capacity | `OverlapSound` | the slot map `(head + i) mod cap` sends an offset past `len` to the slot of an offset below it, and the judgment separates on order facts alone | `OverlapSound` reads lawful subscript cells (`LawfulSubscripts`, the form of part L3's `SlotMapInjective`, now within `LawfulCells`, a conjunct of `RealizesProgram`) and speaks of places whose subscripts and ranges are within their bases' `len` in the store, under the run's values of their symbols (`boundsHold`, which item 815 put in place of the state's answers, `boundedIn`, at the owner's word), through storage of WIN-1's shape (`shapedAlong`) |
 
 | Instance | Statement it broke | Why | Correction |
 | --- | --- | --- | --- |
@@ -532,11 +540,11 @@ rule already says.
 | `ownArgThroughTail`: a self-tail call passes `&x` of its own local, which its scope exit releases | none as first written; the invariant at the transfer's node, after the release of `x`, every step before it realized | FN-10's second condition was in no premise, and a released root still exists, so the read through `r` is not defined while `ValidReferenceExists` holds | `tailArgsFromParams` |
 | `headMovedInLoop`: `r = &w[0]` on a ring, then a loop that sets `w` to a ring of another `head` | `HeaderSummaryCovers` | the statement spoke of every holder, and one the loop's body ended still holds the slot it was formed with | the statement speaks of the holders valid at the header, as `ValidReferenceExists` does |
 
-`boundedIn` excludes a place with a segment step: a segment's extent comes
-from `TypeCells.segmentExtent`, and neither the cells nor part L3 state that
-the extents of distinct segment indices are disjoint and below `len`, so
-`OverlapSound` says nothing of segments until a work gives that a statement
-and a premise of the same form.
+`boundsHold` excludes a place with a segment step: a segment's extent comes
+from `TypeCells.segmentExtent`, and `LawfulCells` bounds each extent by
+`len` but no cell says that the extents of distinct segment indices are
+disjoint, so `OverlapSound` says nothing of segments until a work gives that
+a premise of the same form.
 
 `SameOrDisjointSound` is unchanged: its conclusion is that each pair of
 selected places is equal or does not overlap, and two offsets the slot map
@@ -784,6 +792,91 @@ after a node is live on entry to each node its edges reach), which `leftInArm`
 breaks. Block H's `scopesClosed` gives it for an accepted program, since
 `joinLive` and `loopAgreement` refuse a binding in scope on both sides whose
 liveness differs (reasoned from the two definitions, not run).
+
+### Block B's corrections (#815)
+
+`OverlapSound` and `SameOrDisjointSound` quantify over every pair of resolved
+places, while the judgment is given places a resolution never forms, and
+they read the frame's store, which no judgment at a node describes. Item 815
+found the instances below before its proofs; each is a section of
+`proof/Fixtures/OwnershipCounterexamples.lean` under "Places the overlap
+judgment separates that select overlapping storage", named in its first
+line. On commit `fb1f3294a`, before any correction, the `proof` check (GitHub
+Actions run 48118100420) ran the guards of `derefAlias`, `measureSlots`,
+`mixedSubscriptTypes`, `mixedPartTypes`, `dupStore`, `entryTargetFact`,
+`nonInjectiveRange` and `allOverEntries` green, and a probe of that commit,
+deleted since, counted the pairs of the overlap oracle's extended places
+(`proof/Fixtures/OverlapOracle.lean`: a ring of `head` 1 read as a ring and as
+a `Slots`, the slots' descriptor word, places through a reference variable)
+the judgment got wrong at each of its nine valuations, 140, 140, 110, 140,
+142, 112, 92, 92 and 54, five covers at each, and the verdicts of its first
+43 places, 387 one place, 12648 disjoint, 72 equal or disjoint and 3534
+overlapping. On commit `d8346ee44`, with the first three rows' corrections,
+the check (run 48118107116) counted no wrong pair, no wrong cover and the same
+verdicts, which the oracle's guard `verdictCounts` now fixes.
+`nonInjectiveSteps` was found after those corrections.
+
+| Instance | Statement it broke | Why | Correction |
+| --- | --- | --- | --- |
+| `derefAlias`: `r = &x` and `s = &x`; the places `r^` and `s^`, and `r^` beside a cover anchored at `x` | `OverlapSound` | different roots separated (`rootsApart`) whatever a referent step selects, and `separatedBefore` judged the places cut before it | roots separate only places that hold no referent step (`rootsApartFor`), in `judge` and, on the whole places, in `separatedBefore` |
+| `measureSlots`: `w.slots`, the descriptor word `Layout.slots`, beside `w[0]` | `OverlapSound` | a measure separated from every slot step whatever word it names, and every slot lies under that word | a measure separates from a slot step only when it names a word before the slots (`m < Layout.slots`) |
+| `mixedSubscriptTypes`: on a full ring of `head` 1, `w[0]` as a `Ring<u64>` subscript and `w[1]` as a `Slots<u64>` one | `OverlapSound` | the judgment read one step's subscript cell and the machine selects each step's slot by its own | two slot steps of different base types overlap (`typesDiffer`) |
+| `mixedPartTypes`: `w.filled` as a ring's part and as a `Slots`' | `SameOrDisjointSound` | `partPart` judged two `filled` parts one place whatever their types | as above |
+| `dupStore`: a range parameter whose entry target holds slot 0 twice | `OverlapSound` | two subscripts proved distinct select one element, and no judgment at a node states that a held range's elements are distinct | invariant conjunct 8 (`heldWellFormed`, its `rangesWellFormed`), which both statements take (`held-references-fact`, option 1) |
+| `entryTargetFact`: a reference parameter whose entry target is the frame's own binding `x` | `OverlapSound` | `rootsApart` separates a parameter's target from the body's bindings, which no judgment at a node states | conjunct 8 (`entryTargetsOutside`), as above |
+| `nonInjectiveRange`: cells that give `Keys<u64>` a range kind and a slot map sending every offset to slot 0; the accepted `&w[0..2]` selects slot 0 twice | conjunct 8, so the statements as now written | nothing tied a type's range kind to an injective slot map | the cells are lawful (`LawfulCells`, a conjunct of `RealizesProgram` that part L3 discharges, `cell-premises-home`, option 1) |
+| `allOverEntries`: `&e.all` over `Entries<u64>`, whose slot map sends every offset to slot 0 | as above | the model formed a segment index, `all` and a page over any base | `selectorRejection` [REF-4]: a segment index and `all` only over a run of segments (`TypeCells.segmented`, a new column), a page only over paged storage (`restrict-page-segment-all`, option 1) |
+| `nonInjectiveSteps`: under the cells of `nonInjectiveRange`, `w[0..1]` beside `w[1..2]`, and `w[0..2][0]` beside `w[0..2][1]` | `OverlapSound` | two ranges, an index beside a range, two pages and the parts separated by offsets alone, and the elements an earlier step selected are distinct only where its type's map is injective | two slot steps overlap unless their type's cell is injective and so is that of every step before them that selected elements (`injectiveIn`, `elemsDistinct`) |
+
+The judgment's four rules (`rootsApartFor`, the measure's word, `typesDiffer`,
+`injectiveIn` with `elemsDistinct`) judge places a resolution never forms:
+a resolved place holds no referent step [OWN-7], a measure names a declared
+word, and a resolved place's slot steps carry its storage's one type, whose
+row has an injective cell wherever it admits a range, a page, a segment,
+`all` or a part [TYPE-12]. So they change no verdict on a resolved place. They
+add no hypothesis to any statement. `mayProperPrefix` and `mayPrefixOrSelf`
+judge a write against a place cut to its depth (`takeLevels`), and the cut
+keeps a leading referent step, whose level is 0, so `rootsApartFor` sees it;
+`ContentWriteKeepsValidity` reads them on one root.
+
+`LawfulCells` (`proof/Whitefoot/Realizes.lean`) holds four clauses, each
+resting on cells of the property table (`proof/Whitefoot/PropertyTable.lean`)
+that are all `injective`: `LawfulSubscripts`; a type with a range kind has an
+injective slot map (the rows `arrayConst`, `arrayRuntime`, `slotsConst`,
+`slotsRuntime` and `runSlice`, origin `range`, and `paged` and `runPaged`,
+origin `run`); a type with a positive page size (`paged`); and a run of
+segments (`segments`), whose segment extents also lie within its `len`. It
+is a `Prop` over every type and value, so the fixtures' cells are not checked
+against it; `nonInjectiveRange`'s guard shows the clause `keyCells` breaks.
+
+What gives the range clause of conjunct 8 for each formation, from the
+judgment that admits it and a clause of `LawfulCells`, with `windowShaped`'s
+`len <= cap`:
+
+| Formation | Judgment | Cell premise | The offsets |
+| --- | --- | --- | --- |
+| range `&x[lo..hi]` | `rangeRejection`: `lo <= hi <= len` proved | a range kind: injective | `lo` to `hi`, below `len` |
+| page `&x.pages[k]` | `selectorRejection`: `pageSize` positive | paged: injective | `k * b` to `min((k + 1) * b, len)` |
+| `all` | `selectorRejection`: `segmented` | segmented: injective | `0` to `len` |
+| segment `&s[i]` | `selectorRejection`: `segmented` | segmented: injective, extent within `len` | the extent |
+| a range of a held range `&r^[lo..hi]` | `rangeRejection` | none | a run of the held range's elements, distinct slots by conjunct 8 |
+
+Conjunct 8 is kept, as the owner's answer says, by the blocks of the
+ordinary steps (D), of calls and tail calls (F) and of the edges and the
+start (E), each at the steps its obligations cover: a formation writes the
+distinct slots of the table above, a call's entry binds `$in x` in an
+activation the call makes new to its caller's places, and an edge changes
+no store. Each block
+that applies `OverlapSound` or `SameOrDisjointSound` at a frame obtains
+`heldWellFormed m.store f.act` from the agreement it already holds there:
+
+| Block | Statements | Where `frameAgrees` comes from |
+| --- | --- | --- |
+| D | `RowEventsAgree` | its hypothesis `frameAgrees ... f.act [] [] a` |
+| D, E, F | `GotoStepAgrees`, `CreateStepAgrees`, `ScopeExitStepAgrees`, `OwedStepAgrees`, `CallEntryAgrees`, `ReturnAgrees`, `OtherStepsAgree` | `StepFrom`'s `AllAgree m`, through `StackAgrees`' `FrameAgreesAt` of the running frame |
+| E | `EdgeKeepsAgreement` | its hypothesis `frameAgrees ... o` |
+| F | `SuspendedFramesAgree` | its hypothesis `SuspendedAgree`, each waiting frame's `FrameAgreesAt` |
+| G | the statements that take `FramesAgree` | `FramesAgree`'s `AllAgree`, as above |
 
 ## Block H's proofs: the method for item 942
 
