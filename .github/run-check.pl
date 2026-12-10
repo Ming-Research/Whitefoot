@@ -8,9 +8,18 @@ use File::Basename qw(dirname);
 use POSIX qw(WNOHANG setpgid);
 use Time::HiRes qw(clock_gettime CLOCK_MONOTONIC sleep);
 
-my $usage = "usage: run-check.pl LABEL COMMAND [ARG ...] | --budget-verdict RECORD\n";
+my $usage = "usage: run-check.pl [--row ROW] LABEL COMMAND [ARG ...] | --budget-verdict RECORD\n";
+# --row ROW holds the stage to the budget row ROW of the table instead of the
+# row of its LABEL: the stage still prints, records and is told apart in the
+# logs by LABEL, and only the seconds it is compared with come from ROW.
+my $row;
+if (@ARGV && $ARGV[0] eq '--row') {
+    shift;
+    $row = shift // '';
+    $row =~ /^[A-Za-z0-9][A-Za-z0-9_\/.-]*$/ or die $usage;
+}
 @ARGV >= 2 or die $usage;
-if ($ARGV[0] eq '--budget-verdict') {
+if (!defined $row && $ARGV[0] eq '--budget-verdict') {
     @ARGV == 2 && $ARGV[1] ne '' or die $usage;
     budget_verdict($ARGV[1]);
 }
@@ -163,7 +172,8 @@ exit $code;
 # stage has run. Without a record, print only.
 sub check_budget {
     my ($label, $elapsed) = @_;
-    my ($budget, $problem, $note) = budget_for($label);
+    my ($budget, $problem, $note) = budget_for($row // $label);
+    my $held = defined $row ? ", held to row $row" : '';
     if (defined $note) {
         print "== BUDGET NOTE: $note ==\n";
         record_budget('NOTE', $note);
@@ -174,13 +184,15 @@ sub check_budget {
         $kind = 'TABLE';
     } elsif (!defined $budget || $budget eq '-') {
         return if $budget_record eq '';
-        $verdict = sprintf "%s has no %s budget in %s", $label, $host, $budget_file;
+        $verdict = defined $row
+            ? sprintf "%s is held to row %s, which has no %s budget in %s", $label, $row, $host, $budget_file
+            : sprintf "%s has no %s budget in %s", $label, $host, $budget_file;
         $kind = 'TABLE';
     } elsif ($elapsed > $budget) {
-        $verdict = sprintf "%s took %.1f s, over its %d s %s budget", $label, $elapsed, $budget, $host;
+        $verdict = sprintf "%s took %.1f s, over its %d s %s budget%s", $label, $elapsed, $budget, $host, $held;
         $kind = 'REPORT-ONLY' if $host eq 'macos' || $report_only{$label};
     } else {
-        printf "== BUDGET %s: %.1f s of %d s (%s) ==\n", $label, $elapsed, $budget, $host;
+        printf "== BUDGET %s: %.1f s of %d s (%s%s) ==\n", $label, $elapsed, $budget, $host, $held;
         return;
     }
     warn "== OVER BUDGET: " . lc($kind) . ": $verdict ==\n";

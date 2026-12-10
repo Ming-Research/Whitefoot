@@ -4,7 +4,10 @@
 # output and exit status, prints the summary of the failures last and exits 1
 # when any failed, and prints no summary and exits 0 when none did. The
 # stand-in fails the commands that FAKE_LAKE_FAILS names, joined by commas, and prints Lake's
-# progress lines and an error for a failed `lake build`.
+# progress lines and an error for a failed `lake build`. The build stage's
+# label and budget row follow how much of the model a restored directory
+# rebuilds, which the second half of the test checks on a small model of nine
+# modules with a table of its own.
 set -euo pipefail
 script=$(cd -- "$(dirname -- "$0")" && pwd)/proof-check.sh
 work=$(mktemp -d "${TMPDIR:-/tmp}/whitefoot-proof-check.XXXXXX")
@@ -59,8 +62,9 @@ proof-syntax 0" ] || fail "the stages file of a passing check is wrong"
 ! grep -q "proof check failed" "$work/ok.txt" || fail "a passing check printed a summary"
 
 # The workflows set WHITEFOOT_PROOF_CACHE=restored after restoring the kept
-# Lake build directory: the build stage then runs under its own label, the
-# other stages and their order do not change, and any other value, or a stray
+# Lake build directory: the build stage then runs under its own label (here the
+# directory has no record of its sources, so it is the wide one), the other
+# stages and their order do not change, and any other value, or a stray
 # `proof/.lake` with the variable unset, keeps the label `proof-build`.
 mkdir -p proof/.lake/build/lib/lean/Sub proof/.lake/build/ir/Sub proof/Sub
 : > proof/Kept.lean
@@ -74,13 +78,13 @@ done
 : > "$FAKE_LAKE_LOG"
 WHITEFOOT_PROOF_CACHE=restored FAKE_LAKE_FAILS= bash "$script" "$work/logs-cached" > "$work/cached.txt" 2>&1 || fail "a check with a restored cache exited non-zero"
 [ "$(cat "$work/logs-cached/stages")" = "proof-coverage 0
-proof-build-cached 0
+proof-build-cached-wide 0
 proof-theorems 0
 proof-conformance 0
 proof-runs 0
 proof-syntax 0" ] || fail "a restored cache did not give the build stage its own label"
-grep -q '^== START proof-build-cached ' "$work/cached.txt" || fail "run-check.pl did not run the build under proof-build-cached"
-[ -s "$work/logs-cached/proof-build-cached.log" ] || fail "the cached build's output was not kept"
+grep -q '^== START proof-build-cached-wide ' "$work/cached.txt" || fail "run-check.pl did not run the build under proof-build-cached-wide"
+[ -s "$work/logs-cached/proof-build-cached-wide.log" ] || fail "the cached build's output was not kept"
 # A restored directory loses the built files of modules with no source and keeps the others.
 for gone in lib/lean/Gone.olean lib/lean/Gone.ilean lib/lean/Gone.trace lib/lean/Sub/Gone2.olean ir/Gone.c ir/Sub/Gone2.c; do
     [ ! -e "proof/.lake/build/$gone" ] || fail "the built file $gone of a module with no source was kept"
@@ -100,6 +104,183 @@ for f in lib/lean/Gone.olean ir/Gone.c; do
     [ -e "proof/.lake/build/$f" ] || fail "a directory the variable does not name as restored lost $f"
 done
 rm -rf proof/.lake
+
+# How much a restored build rebuilds sets its label and its budget row. A model
+# of nine modules (the arrows are imports, Sub.C and Sub.D are in a directory):
+#
+#   A <- B <- Sub.C        F <- G <- H        I
+#   A <- Sub.D <- E
+#
+# The stand-in table holds the row of the build from nothing at 600 s and the
+# row of the cached build at 0 s, so that a stage held to the second always
+# overruns and one held to the first never does, and no row for the wide
+# label, so that a stage not held to another row would be a table fault.
+tree=$work/tree
+mkdir -p "$tree/proof" "$work/kept"
+ln -s "$(dirname "$script")" "$tree/.github"
+cat > "$work/proof-budgets" <<'BUDGETS'
+cpu fast  Test Fast CPU
+label fast macos windows
+proof-coverage 600 600 600
+proof-build 600 600 600
+proof-build-cached 0 0 0
+proof-theorems 600 600 600
+proof-conformance 600 600 600
+proof-runs 600 600 600
+proof-syntax 600 600 600
+BUDGETS
+printf 'model name\t: Test Fast CPU\n' > "$work/proof-cpuinfo"
+module() {
+    # module PATH [IMPORT ...]: a module file that imports the others named.
+    path=$1
+    shift
+    mkdir -p "$(dirname "$tree/proof/$path")"
+    { for imported in "$@"; do echo "import $imported"; done; echo "def $(basename "$path" .lean) := 1"; } > "$tree/proof/$path"
+}
+model() {
+    rm -rf "$tree/proof"
+    mkdir -p "$tree/proof"
+    module A.lean
+    module B.lean A
+    module Sub/C.lean B
+    module Sub/D.lean A
+    module E.lean Sub.D
+    module F.lean
+    module G.lean F
+    module H.lean G
+    module I.lean
+    echo "-- not a module of the model" > "$tree/proof/lakefile.lean"
+}
+# The check, run in the model's checkout: check NAME [FAKE_LAKE_FAILS] with
+# WHITEFOOT_PROOF_CACHE as the caller sets it; the output is $work/NAME.txt,
+# the stages' file $work/logs-NAME/stages and the budget record $work/NAME-record.
+run_model() {
+    name=$1
+    (
+        cd "$tree"
+        WHITEFOOT_TIME_BUDGET_FILE=$work/proof-budgets WHITEFOOT_CPUINFO=$work/proof-cpuinfo \
+            WHITEFOOT_TIME_BUDGET_RECORD=$work/$name-record FAKE_LAKE_FAILS=${2:-} \
+            bash "$script" "$work/logs-$name" > "$work/$name.txt" 2>&1
+    ) || true
+}
+# A directory kept by a build of the model as it stands (made new each time),
+# restored by the next run.
+keep_build() {
+    model
+    rm -rf "$tree/proof/.lake" "$work/kept"
+    run_model "baseline-$1"
+    cp -R "$tree/proof/.lake" "$work/kept"
+}
+# What a restored run printed and ran: expect_build NAME LABEL "K of N modules ... built)"
+expect_build() {
+    name=$1 label=$2 line=$3
+    grep -q "^proof-check: $line; the build runs as $label, held to " "$work/$name.txt" \
+        || fail "$name did not report '$line' and the label $label: $(grep '^proof-check:' "$work/$name.txt" | tr '\n' '|')"
+    grep -q "^$label 0\$" "$work/logs-$name/stages" || fail "$name did not run the build as $label"
+    grep -q "^== START $label " "$work/$name.txt" || fail "run-check.pl did not start the build as $label in $name"
+}
+
+# Nothing restored: the build is held to its own row, whatever proof/.lake
+# holds, and a passing one leaves the record of every module file (and not the
+# lakefile) in it, with the hash of its bytes.
+model
+unset WHITEFOOT_PROOF_CACHE
+run_model fresh
+grep -q '^proof-check: nothing restored; the build runs as proof-build$' "$work/fresh.txt" || fail "a build with nothing restored did not say so"
+grep -q '^proof-build 0$' "$work/logs-fresh/stages" || fail "a build with nothing restored was not labelled proof-build"
+grep -q '^== BUDGET proof-build: [0-9.]* s of 600 s ([a-z]*) ==$' "$work/fresh.txt" || fail "a build with nothing restored was not held to its own row"
+record=$tree/proof/.lake/whitefoot-sources
+[ "$(wc -l < "$record" | tr -d ' ')" -eq 9 ] || fail "the record does not hold one line for each of the nine module files: $(cat "$record")"
+[ "$(cut -d' ' -f2 "$record" | tr '\n' ' ')" = "A.lean B.lean E.lean F.lean G.lean H.lean I.lean Sub/C.lean Sub/D.lean " ] \
+    || fail "the record names the wrong files or not in order: $(cut -d' ' -f2 "$record" | tr '\n' ' ')"
+[ "$(grep ' Sub/C.lean$' "$record" | cut -d' ' -f1)" = "$(perl -MDigest::SHA=sha1_hex -0777 -ne 'print sha1_hex($_)' "$tree/proof/Sub/C.lean")" ] \
+    || fail "the record's hash of Sub/C.lean is not the SHA-1 of the file"
+grep -q '^model name' "$work/fresh.txt" && grep -q 'Test Fast CPU' "$work/fresh.txt" || fail "the check did not print the CPU model line of WHITEFOOT_CPUINFO"
+[ "$(head -n 1 "$work/fresh.txt")" = "$(printf 'model name\t: Test Fast CPU')" ] || fail "the CPU model line is not the first line of the output"
+test ! -s "$work/fresh-record" || fail "a build within its row left an entry in the budget record: $(cat "$work/fresh-record")"
+
+# A restored run that changes one module nothing imports rebuilds one of nine:
+# it runs as proof-build-cached, held to its own row (0 s here, so it
+# overruns), with no change in the stages that follow.
+export WHITEFOOT_PROOF_CACHE=restored
+keep_build leaf
+echo "-- changed" >> "$tree/proof/Sub/C.lean"
+run_model leaf
+expect_build leaf proof-build-cached "1 of 9 modules to rebuild (1 changed since the kept directory was built)"
+grep -q 'held to proof-build-cached$' "$work/leaf.txt" || fail "a narrow build was not reported held to its own row"
+grep -q '^  [A-Z-]*: proof-build-cached took [0-9.]* s, over its 0 s [a-z]* budget$' "$work/leaf-record" || fail "a narrow build was not held to the row of proof-build-cached: $(cat "$work/leaf-record")"
+[ "$(wc -l < "$work/logs-leaf/stages" | tr -d ' ')" -eq 6 ] || fail "a narrow build changed the stages"
+
+# The count follows imports through every step: a change of A rebuilds A, B,
+# Sub.C, Sub.D and E, 5 of 9, which is more than a third, so the build is held
+# to the row of a build from nothing. It keeps the label proof-build-cached-wide,
+# the record names that row and no entry says the label has none.
+keep_build wide
+echo "-- changed" >> "$tree/proof/A.lean"
+run_model wide
+expect_build wide proof-build-cached-wide "5 of 9 modules to rebuild (1 changed since the kept directory was built)"
+grep -q 'held to proof-build$' "$work/wide.txt" || fail "a wide build was not reported held to proof-build"
+grep -q '^== BUDGET proof-build-cached-wide: [0-9.]* s of 600 s ([a-z]*, held to row proof-build) ==$' "$work/wide.txt" || fail "a wide build was not held to the row of proof-build"
+test ! -s "$work/wide-record" || fail "a wide build within the row of proof-build left an entry in the budget record: $(cat "$work/wide-record")"
+
+# A third exactly is narrow and one module over it is wide: a change of F
+# rebuilds F, G and H, 3 of 9 and then 3 of 8 once I is gone.
+keep_build third
+echo "-- changed" >> "$tree/proof/F.lean"
+run_model third
+expect_build third proof-build-cached "3 of 9 modules to rebuild (1 changed since the kept directory was built)"
+keep_build over
+echo "-- changed" >> "$tree/proof/F.lean"
+rm "$tree/proof/I.lean"
+run_model over
+expect_build over proof-build-cached-wide "3 of 8 modules to rebuild (1 changed since the kept directory was built)"
+
+# A new module is changed, and a deleted one adds nothing by itself.
+keep_build new
+module J.lean A
+run_model new
+expect_build new proof-build-cached "1 of 10 modules to rebuild (1 changed since the kept directory was built)"
+keep_build deleted
+rm "$tree/proof/I.lean"
+run_model deleted
+expect_build deleted proof-build-cached "0 of 8 modules to rebuild (0 changed since the kept directory was built)"
+
+# No change at all rebuilds nothing; a lakefile or a file that is not a module
+# does not count as a module or as a change.
+keep_build same
+echo "-- changed" >> "$tree/proof/lakefile.lean"
+run_model same
+expect_build same proof-build-cached "0 of 9 modules to rebuild (0 changed since the kept directory was built)"
+
+# A restored directory with no record of its sources, as one saved before
+# the record, or after a failed build, is wide, held to the row of a build from
+# nothing.
+keep_build norecord
+rm -f "$tree/proof/.lake/whitefoot-sources"
+echo "-- changed" >> "$tree/proof/Sub/C.lean"
+run_model norecord
+grep -q '^proof-check: the kept directory has no record of its sources; the build runs as proof-build-cached-wide, held to proof-build$' "$work/norecord.txt" \
+    || fail "a restored directory with no record was not reported wide"
+grep -q '^proof-build-cached-wide 0$' "$work/logs-norecord/stages" || fail "a restored directory with no record was not labelled wide"
+
+# The record stays only where the build passed: a failed build deletes it, so
+# the next restore of that directory is wide; the stages after it still run.
+keep_build failed
+echo "-- changed" >> "$tree/proof/Sub/C.lean"
+run_model failed build
+grep -q '^proof-build-cached 1$' "$work/logs-failed/stages" || fail "the failed narrow build was not in the stages file"
+grep -q '^proof-syntax 0$' "$work/logs-failed/stages" || fail "the stages after a failed build did not run"
+[ ! -e "$tree/proof/.lake/whitefoot-sources" ] || fail "a failed build left the record of its sources"
+run_model after-failed
+grep -q 'the kept directory has no record of its sources' "$work/after-failed.txt" || fail "the restore of a directory a build failed in was not wide"
+[ -s "$tree/proof/.lake/whitefoot-sources" ] || fail "the passing build after it did not write the record again"
+
+# Without a CPU file the check prints no model line and goes on.
+keep_build nocpu
+( cd "$tree" && WHITEFOOT_CPUINFO=$work/absent WHITEFOOT_TIME_BUDGET_FILE=$work/proof-budgets \
+    bash "$script" "$work/logs-nocpu" > "$work/nocpu.txt" 2>&1 ) || fail "a check without a CPU file failed"
+if grep -q 'model name' "$work/nocpu.txt"; then fail "the check printed a model line with no CPU file"; fi
+unset WHITEFOOT_PROOF_CACHE
 
 # The build and the theorem table fail: the stages after them still run, the
 # summary is the last of the output, and the status is 1.

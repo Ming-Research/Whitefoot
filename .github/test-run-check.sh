@@ -733,12 +733,53 @@ group_verdict_mode() {
     done
 }
 
+# --row ROW holds a stage to the budget row ROW instead of the row of its
+# label: the stage still starts, ends and is recorded under its label, and an
+# overrun or a missing row names the row it was held to. A stage with no --row
+# is held to its own label's row, as the other groups show.
+group_row() {
+    test_table
+    record=$dir/row-record
+    # The label has no row of its own: the stage is held to the named one.
+    WHITEFOOT_TIME_BUDGET_RECORD=$record perl "$work/run-host.pl" linux "$runner" --row within other true > "$dir/within.log" 2>&1
+    grep -q '^== START other ' "$dir/within.log"
+    grep -q '^== END other: [0-9.]* s, exit 0 ==$' "$dir/within.log"
+    grep -q '^== BUDGET other: [0-9.]* s of 600 s (linux, held to row within) ==$' "$dir/within.log"
+    test ! -s "$record"
+    # The label's own row is not the one read: `within` has 600 s and is held
+    # to `over`, which has 0 s.
+    WHITEFOOT_TIME_BUDGET_RECORD=$record perl "$work/run-host.pl" linux "$runner" --row over within true > "$dir/over.log" 2>&1
+    grep -q '^== OVER BUDGET: enforced: within took [0-9.]* s, over its 0 s linux budget, held to row over ==$' "$dir/over.log"
+    grep -q '^  ENFORCED: within took [0-9.]* s, over its 0 s linux budget, held to row over$' "$record"
+    # The command's own status is kept, and the budget is still compared.
+    status=0
+    WHITEFOOT_TIME_BUDGET_RECORD=$dir/status-record perl "$work/run-host.pl" linux "$runner" --row over other sh -c 'exit 17' > "$dir/status.log" 2>&1 || status=$?
+    test "$status" -eq 17
+    grep -q '^== END other: [0-9.]* s, exit 17 ==$' "$dir/status.log"
+    grep -q '^  ENFORCED: other took [0-9.]* s, over its 0 s linux budget, held to row over$' "$dir/status-record"
+    # A row the table lacks is a table fault, named with the label that is held to it.
+    WHITEFOOT_TIME_BUDGET_RECORD=$dir/missing-record perl "$work/run-host.pl" linux "$runner" --row unlisted within true > "$dir/missing.log" 2>&1
+    grep -q '^  TABLE: within is held to row unlisted, which has no linux budget in ' "$dir/missing-record"
+    # The host's column of the named row decides, as for a label's own row.
+    WHITEFOOT_TIME_BUDGET_RECORD=$dir/macos-record perl "$work/run-host.pl" darwin "$runner" --row over other true > "$dir/macos.log" 2>&1
+    grep -q '^  REPORT-ONLY: other took [0-9.]* s, over its 0 s macos budget, held to row over$' "$dir/macos-record"
+    # Without a command, or with a row that is no name, the usage is printed
+    # and nothing runs.
+    for arguments in "--row" "--row over" "--row over other" "--row '' other true" "--row 'a b' other true"; do
+        status=0
+        eval "perl \"\$runner\" $arguments > \"\$dir/usage.log\" 2>&1" || status=$?
+        test "$status" -ne 0
+        test "$status" -ne 1
+        grep -q '^usage: run-check.pl \[--row ROW\] LABEL COMMAND' "$dir/usage.log"
+    done
+}
+
 # Each group runs in a subshell of its own in the background, with its trace
 # kept, so that a failure names the group and the commands it ran last.
 running=
 for group in timeout grace cancelled signal orphan status exclusion parallelism nightly_verdict \
     record classes macos hosts report_only record_file cpu cygwin missing_command \
-    windows_form windows_shell windows_verdict verdict_mode; do
+    windows_form windows_shell windows_verdict verdict_mode row; do
     mkdir "$work/$group"
     (
         dir=$work/$group
