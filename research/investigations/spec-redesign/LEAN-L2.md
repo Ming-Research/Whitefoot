@@ -757,6 +757,33 @@ agrees at every node with the evaluation from the node alone. That case
 began at 13 s in run 48019300829 and at 18 s in run 48118064966, and in
 neither run did a case take more than 5 s.
 
+Before its proof, item 867 ran `RoundBinaryExact` natively again, on the
+rationals the runs above leave out: the fixture's sample points have powers
+of two for denominators, and a decimal literal's value has a power of ten. A
+throwaway commit, 6dec2bbbf, over the branch at adf659494 (main at b3daea40e
+merged), has `proof/Syntax.lean` evaluate the statement at each point below
+and at each float literal of the overlay's cases; run 48528117106,
+2026-12-10, stage `proof-syntax`, 43.3 s, which prints its counts last as
+problems and so exits 1. At each point and format it compares both sides of
+the statement at the bits `roundBinary` gives, at the bits beside them (the
+significand one below and one and two above, the neighbours across the
+binade's ends, the other sign), at the same bits around the bits a search
+apart from `floorLog` and the rounding finds (the floor of the binary
+logarithm stepped from the estimate, the significand truncated), at the
+least subnormal and at the largest finite value. A point *uncovered* lies
+strictly between the least subnormal's lower end and the largest value's
+upper end with none of those bits holding it.
+
+| Family | `f32` points | `f64` points | Disagreeing | Uncovered |
+| --- | --- | --- | --- | --- |
+| `c * 10 ^ e`, `c` in 1..999, `e` in -50..40 (`f32`) and -345..310 (`f64`) | 90,909 | 655,344 | 0 | 0 |
+| `c * 10 ^ e` over the same `e`, for 144 coefficients of 8 to 18 digits around `2 ^ 24`, `2 ^ 25`, `2 ^ 53`, `2 ^ 54`, `3 * 2 ^ 52`, `10 ^ 7`, `10 ^ 8`, `10 ^ 16` and `10 ^ 17` | 13,104 | 94,464 | 0 | 0 |
+| 20 decimals at the ends of both ranges (beside the least normal value, the least subnormal, half of it and the largest value, and at or beside the halfway point above the largest), both signs | 40 | 40 | 0 | 0 |
+| `n / d * 2 ^ k`, `n` and `d` in 1..32, `k` around the least subnormal, the largest value and one and every 13th between (178 and 376 exponents) | 182,272 | 385,024 | 0 | 0 |
+| the float literals of the cases, by `checkRoundLiteral` and by the checks above | 24 cases, 61 literals | | 0 | 0 |
+
+`SyntaxProof/Rounding.lean` then proves the statement.
+
 ### Fixes to the shared statements
 
 A piece that finds a joint, a statement or a definition of the shared files
