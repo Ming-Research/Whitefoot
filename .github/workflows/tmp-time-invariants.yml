@@ -91,16 +91,18 @@ jobs:
 
   stage:
     if: contains(github.event.head_commit.message, 'time-stage')
-    name: stage ${{ matrix.n }}
+    name: stage ${{ matrix.ref }} ${{ matrix.n }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]
+        ref: [base, head]
+        n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ matrix.ref == 'base' && 'b06ceac6afdc357a31a03bcc68ebe7c44546c2aa' || github.sha }}
           fetch-depth: 0
           submodules: true
 
@@ -119,5 +121,41 @@ jobs:
           model=$(grep -m 1 'model name' /proc/cpuinfo | sed 's/.*: //')
           end=$(grep '^== END' "$RUNNER_TEMP/stage.log" | tail -n 1)
           echo "$end rc=$rc"
-          echo "::notice title=stage ${{ matrix.n }}::$model | $end | rc=$rc | $(git rev-parse --short HEAD)"
+          echo "::notice title=stage ${{ matrix.ref }} ${{ matrix.n }}::$model | $end | rc=$rc | $(git rev-parse --short HEAD)"
           exit "$rc"
+
+  ab:
+    if: contains(github.event.head_commit.message, 'time-ab')
+    name: ab ${{ matrix.n }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Alternate the two trees on one machine
+        run: |
+          git fetch --no-tags --prune origin +refs/heads/main:refs/remotes/origin/main
+          git worktree add -q --detach "$RUNNER_TEMP/base" b06ceac6afdc357a31a03bcc68ebe7c44546c2aa
+          model=$(grep -m 1 'model name' /proc/cpuinfo | sed 's/.*: //')
+          out="$model"
+          for round in 1 2 3; do
+            for side in base head; do
+              if [ "$side" = base ]; then dir=$RUNNER_TEMP/base; else dir=$PWD; fi
+              for cmd in 'bash .github/test-proof-check.sh' 'sh .github/test-run-check.sh'; do
+                s=$(date +%s.%N)
+                rc=0
+                (cd "$dir" && bash -c "$cmd") > "$RUNNER_TEMP/cmd.log" 2>&1 || rc=$?
+                e=$(date +%s.%N)
+                line=$(awk -v s="$s" -v e="$e" -v r="$rc" -v n="$round $side $cmd" 'BEGIN { printf "%6.2f rc=%s %s", e - s, r, n }')
+                echo "$line"
+                out="$out%0A$line"
+              done
+            done
+          done
+          echo "::notice title=ab ${{ matrix.n }}::$out"

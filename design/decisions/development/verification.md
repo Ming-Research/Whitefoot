@@ -42,7 +42,8 @@ A class's margin grows with its own spread above its median: the unit group's qu
 - rejected: an agent proposed keeping 10% and rerunning an overrun stage once; the owner rejected it, because a stale table fails reruns too (6 of 18 red again) and a real slowdown goes red a gate later (data: `research/investigations/test-economy/time-budgets.md`).
 
 ### decision new-budget-rows-are-set-from-the-runs-they-have
-A budget row new to the table sets each Linux class once by the budget rule from the runs it has, a class with no run taking the row's largest, and keeps it until 20 runs.
+A row new to the table or whose timed content a change altered is set once per Linux class by the budget rule from the new content's runs, a class with none taking the row's largest, until 20 runs.
+- rejected: an agent proposed a number for a changed row that the owner gives in place of the rule; the owner rejected it, because the number would not come from runs and would bypass the budget table's own rule.
 - rejected: an agent proposed setting a new row at 1.5 times its longest run, as the proof and sanitizer rows are; the owner rejected it, because it reports growth only past half, wider than the budget rule's 26% to 74% headroom (decision a-class-budget-margin-follows-its-own-spread).
 - rejected: an agent proposed sampling a new row until each class has 20 runs before writing it; the owner rejected it, because that needs about 80 more cold builds, 3 hours of shared runner time, for a stage that never fails a job (data: `research/investigations/test-economy/time-budgets.md`).
 
