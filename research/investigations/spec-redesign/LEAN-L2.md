@@ -857,9 +857,32 @@ the first build and the equation lemmas of `recognize` the second asked for
 did so is a guess. The file proves the steps at a nonterminal of
 `recognizeWith`, the same loop with the choice of an arm a parameter, where
 the match stops at the parameter, and `recognize_eq_with` gives `recognize`
-as `recognizeWith chooseArm` by `rfl`, the two compiled loops agreeing node
-for node; that build passed (run 48548553964, commit d0ae2c663). A proof that
-unfolds `recognize` at a nonterminal can go through the same equation.
+as `recognizeWith chooseArm` by `rfl`; that build passed (run 48548553964,
+commit d0ae2c663).
+
+It passed slowly. Throwaway commits that turn Lean's profiler on in the
+module and fail at its end, so that the failed build prints the module's
+time and each declaration over the threshold, measured the module on the
+engine's runner `14900k`:
+
+| Commit (run) | The module | Kernel | Declarations over the threshold |
+| --- | --- | --- | --- |
+| 96f39fc7b (48552132959) | 149 s | 148 s | `chooseArm_mem` 32.8 s (`unfold chooseArm`), `rec_n_some` 37.9 s (`simp only` through the `if`), `derive_ok` 39.6 s and `derive_of` 37.9 s (`unfold derive`, `simpa`) |
+| 3c9873058 (48555646422) | 85 s | 84 s | a copy of `chooseArm` and one of `derive` written out again, equated with them by `rfl`: 38.6 and 45 s |
+| dc09ef0d9 (48557635541) | 78 s | 77 s | the same copies equated as functions: 34.1 and 42.4 s |
+| 92f27087e (48559767088) | 1.4 s | 0.19 s | none over 0.5 s |
+
+Each slow declaration had the kernel relate `chooseArm` or `derive` to its
+body, or to a copy written out again with matchers of its own, and each cost
+about one evaluation of the grammar's constants (a guess: no run named the
+step). The last row builds the copies from the definitions' stored values:
+`with_param% f c` (in the module) is the value of `f` with the constant `c`
+made a parameter, so that the copy applied to `c` is `f`'s value itself and
+`chooseArm = chooseWith arms` and `derive = deriveWith recognize` are checked
+by comparing two equal terms; every other lemma about the copies holds with
+`arms` or the recognizer a variable, where their matches stop. `rec_n_some`
+rewrites with `rw`. A proof that unfolds `recognize` at a nonterminal,
+`chooseArm` or `derive` can go through the same equations.
 
 ### Item 871's certificates
 
