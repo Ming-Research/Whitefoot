@@ -802,6 +802,18 @@ def someStuck (c : Script) (env : Env) (m : Machine Pt) : Bool :=
 #guard (passed lateStuck {} 12 (Machine.start lateStuck)).all fun m => !someStuck lateStuck {} m
 #guard (passed lateStuck takeAll 4 (Machine.start lateStuck)).any fun m => someStuck lateStuck takeAll m
 
+/-- The first member overlaps two members of its own, then takes a step that
+is not defined; the second member returns. Taken, the first member reaches
+that step only after its own site's join. -/
+def nestedLateStuck : Script := ⟨[
+  [ fun _ => .finish (.overlap [((1, 0), []), ((2, 0), [])] [] (0, 1)),
+    fun _ => .finish (.ret (some (statusOwned 0))) ],
+  [ fun _ => .finish (.overlap [((2, 0), []), ((2, 0), [])] [] (1, 1)),
+    fun a => .read (v a "missing") fun _ => .finish (.goto (1, 2)),
+    fun _ => .finish (.ret none) ],
+  [ fun _ => .finish (.ret none) ]
+]⟩
+
 /-! ## The rows of the fixtures are not lawful over every value (`AccRow.Lawful`) -/
 
 -- `addCodes` adds two integer codes and keeps its first operand otherwise,
