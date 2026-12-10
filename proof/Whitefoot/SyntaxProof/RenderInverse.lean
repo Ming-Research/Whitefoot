@@ -112,8 +112,8 @@ theorem and_both {a b : Bool} (ha : a = true) (hb : b = true) : (a && b) = true 
   rfl
 
 theorem modeStepFree_tail : ∀ (x : Tok) (l : List Tok), modeStepFree (x :: l) = true → modeStepFree l = true
-  | _, [], _ => rfl
-  | _, [_], _ => rfl
+  | _, [], _ => by first | rfl | (unfold modeStepFree; rfl) | simp [modeStepFree]
+  | _, [_], _ => by first | rfl | (unfold modeStepFree; rfl) | simp [modeStepFree]
   | x, y :: z :: r, h => by
     rw [modeStepFree_cons3] at h
     exact and_right h
@@ -123,9 +123,9 @@ theorem modeStepFree_drop : ∀ (pre l : List Tok), modeStepFree (pre ++ l) = tr
   | x :: pre, l, h => modeStepFree_drop pre l (modeStepFree_tail x (pre ++ l) h)
 
 theorem modeStepFree_take : ∀ (l post : List Tok), modeStepFree (l ++ post) = true → modeStepFree l = true
-  | [], _, _ => rfl
-  | [_], _, _ => rfl
-  | [_, _], _, _ => rfl
+  | [], _, _ => by first | rfl | (unfold modeStepFree; rfl) | simp [modeStepFree]
+  | [_], _, _ => by first | rfl | (unfold modeStepFree; rfl) | simp [modeStepFree]
+  | [_, _], _, _ => by first | rfl | (unfold modeStepFree; rfl) | simp [modeStepFree]
   | x :: y :: z :: r, post, h => by
     have h' : modeStepFree (x :: y :: z :: (r ++ post)) = true := h
     rw [modeStepFree_cons3] at h'
@@ -309,7 +309,7 @@ theorem run_parts {α : Type} (X Y : List α) (a k : Nat) :
 on its own. -/
 theorem graph_run_valid {P M E : List Tree} (hP : ∀ n ∈ P, Shapes (.ref "package_decl") [n])
     (hM : ∀ n ∈ M, Shapes (.ref "module_row") [n]) (hE : ∀ n ∈ E, Shapes (.ref "entry_decl") [n])
-    {a b : Nat} (hab : a < b) (ha : a < P.length + M.length) (hb : P.length < b) :
+    (hMl : 1 ≤ M.length) {a b : Nat} (hab : a < b) (ha : a < P.length + M.length) (hb : P.length < b) :
     Shapes (.ref "graph_file") [.node "graph_file" (itemsIn (P ++ (M ++ E)) a b)] := by
   unfold itemsIn
   rw [run_parts P (M ++ E), run_parts M E]
@@ -394,7 +394,7 @@ theorem graph_runs (hRL : RenderLexes) (hDet : LexDeterministic) {P M E : List T
   have hf : ∀ a b, a < b → b ≤ (P ++ (M ++ E)).length → a < P.length + M.length → P.length < b →
       ∃ T, formSegment 0 (bytesIn (P ++ (M ++ E)) a b) = .ok T ∧
         Same T (Tree.tokensList (itemsIn (P ++ (M ++ E)) a b)) :=
-    fun a b hab hb ha hb' => form_run hRL (kind := .graph) hl hs hm hab hb (graph_run_valid hP hM hE hab ha hb')
+    fun a b hab hb ha hb' => form_run hRL (kind := .graph) hl hs hm hab hb (graph_run_valid hP hM hE hMl hab ha hb')
   refine ⟨hl, fun a b hab hb => ?_, fun a b => ?_⟩
   · by_cases hA : a < P.length + M.length ∧ P.length < b
     · exact hf a b hab hb hA.1 hA.2
@@ -616,10 +616,10 @@ theorem renderParseInverse_of (hRL : RenderLexes) (hShaped : LexShaped) (hDet : 
         unfold itemsIn
         simp
       rw [hi0, tokensList_nil] at hd
+      have hb0 : bodyB ([] : List Tree) ++ [10] = [10] := by simp [bodyB]
+      rw [hb0, tokensList_nil]
       obtain ⟨h1, h2⟩ := empty_pass hRec kind hd
       refine ⟨h1, ?_⟩
-      rw [tokensList_nil]
-      show Same ((segJudged kind [10]).flatMap (·.2)) []
       unfold Same
       rw [h2]
     · rw [← chunks_flatten ns hne]
