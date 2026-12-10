@@ -1714,8 +1714,10 @@ def joined : CxI := join cxI "J" fork [wrote, fork]
 #guard (probsI fork).isEmpty
 #guard joinFormed "J" fork [wrote, fork] && fork.WellFormed && wrote.WellFormed
 #guard (contentIn (evalAll cxI v joined) "n").isNone
-#guard joined.facts.any fun f => f.source == .join && f.cond.isEmpty && f.stated.names.contains "n"
-#guard (probsI joined).any (·.startsWith "the fact J bound")
+-- The fact `x < n`, under `K`'s literal, gives no state form, so no bound
+-- names `n`, and the joined state covers the arrival.
+#guard !(joined.facts.any fun f => f.source == .join && f.stated.names.contains "n")
+#guard (probsI joined).isEmpty
 
 end UntakenRange
 
@@ -1868,10 +1870,11 @@ def both (xs : List String) : Bool := xs.contains "J x value" && xs.contains "J 
 #guard joinFormed "J" fork [moved, fork] && fork.WellFormed && moved.WellFormed
 #guard !basisContradictory cxI fork
 #guard ["J x value", "J y value"].all fun x => (contentIn (evalAll cxI v joined) x).isSome
-#guard joined.facts.any fun f => f.source == .join && f.cond.isEmpty && both f.stated.names
-#guard joined.carried.any fun c => both c.rel.names
-#guard !(probsC joined).isEmpty
-#guard (probsC joined).all (·.startsWith "the fact J bound")
+-- The fact under `K`'s literal gives no state form: no bound and no carried
+-- form names both joined values, and the joined state covers the arrival.
+#guard !(joined.facts.any fun f => f.source == .join && both f.stated.names)
+#guard !(joined.carried.any fun c => both c.rel.names)
+#guard (probsC joined).isEmpty
 
 end ConditionalFact
 
@@ -1903,7 +1906,9 @@ def joined : CxI := join cxI "J" fork [compared, fork]
 #guard compared.facts.any fun f => f.id == "again" && f.cond.isEmpty
 #guard (contentIn (evalAll cxI v joined) "n").isNone
 #guard joined.facts.any fun f => f.source == .join && f.cond.isEmpty && f.stated.names.contains "n"
-#guard (probsI joined).any (·.startsWith "the fact J bound")
+-- The frame of the state's values reads `n` at the least value of its
+-- type's range, so the bound holds, and the joined state covers the arrival.
+#guard (probsI joined).isEmpty
 
 end ArmOverUntaken
 
@@ -2000,10 +2005,18 @@ def a : ArrivalAt cx :=
 def v : SValuation := val a [("entry x", .int 8 false 1)] [("x1", .ref (pl "obj"))]
 
 #guard st.WellFormed
-#guard covers st a v
 #guard (st.valuesFor ["x"]).1.has "v x1"
-#guard !(covers (st.valuesFor ["x"]).1 a v)
-#guard (probs (st.valuesFor ["x"]).1 a v).all (·.startsWith "the fact v x1:type")
+-- The store holds a reference at a `u8` root: the state does not cover the
+-- arrival, by the root's type, and so the write's `StoreTyped` fails.
+#guard !covers st a v
+#guard (probs st a v).any (· == "the root x does not hold a value of its version's type")
+
+/-- The write that leaves an integer of the type there, 7. -/
+def aInt : ArrivalAt cx :=
+  { a with store := storeOf [("x", .owned (.int 8 false 7))] }
+def vInt : SValuation := val aInt [("entry x", .int 8 false 1)] [("x1", .owned (.int 8 false 7))]
+
+#guard covers st aInt vInt && covers (st.valuesFor ["x"]).1 aInt vInt
 
 end EffectContent
 
@@ -2048,8 +2061,11 @@ def aRef : Held := .ref (pl "obj")
 #guard joinFormed "J" fork [compared, fork] && fork.WellFormed && compared.WellFormed
 #guard fork.actsFormed [.row "lt" "<" ["m", "vx"] T.bool, .branch "lt" true "below"]
 #guard joined.facts.any fun f => f.source == .join && f.cond.isEmpty && f.stated.names.contains "m"
-#guard (probsO joined big).any (·.startsWith "the fact J bound")
-#guard (probsO joined aRef).any (·.startsWith "the fact J bound")
+-- Neither content lies in `u8`'s range, so `m` has none of its own under
+-- either valuation, the frame reads it at 0, and the joined state covers the
+-- arrival under both.
+#guard (contentIn (evalAll cxI (vWith big) joined) "m").isNone && (contentIn (evalAll cxI (vWith aRef) joined) "m").isNone
+#guard (probsO joined big).isEmpty && (probsO joined aRef).isEmpty
 
 end UntakenOwn
 
@@ -2080,9 +2096,23 @@ def v : SValuation := val a [("entry x", u 3)]
 
 #guard joinFormed "J" fork [gone, kept] && gone.WellFormed && kept.WellFormed
 #guard covers gone a v
-#guard joined.has "J x value" && (contentIn (evalAll cx v joined) "J x value").isNone
-#guard !(covers joined a v)
-#guard (probs joined a v).all (·.startsWith "the fact J x value:type")
+-- `gone` holds no value of `x` at its end, so the join makes no joined value
+-- of `x`; the fork names no value of `x`, so no bound names one; and the
+-- joined state covers the arrival.
+#guard !joined.has "J x value"
+#guard !(joined.facts.any (·.source == .join))
+#guard covers joined a v
+
+/-- Each input holds a value of `x` at its end with its type's facts with no
+condition: the first writes 2 to it. -/
+def wrote : Cx := fork.applyAll [.lit "two" (u 2) u64, .write "x" [] (.value "two") "x1"]
+def joinedBoth : Cx := join cx "J" fork [wrote, kept]
+def aBoth : ArrivalAt cx := { a with store := storeOf [("x", o 2)] }
+
+#guard joinFormed "J" fork [wrote, kept] && wrote.WellFormed
+#guard covers wrote aBoth v
+#guard joinedBoth.has "J x value" && sameHeld (contentIn (evalAll cx v joinedBoth) "J x value") (some (o 2))
+#guard covers joinedBoth aBoth v
 
 end JoinedUnheld
 
@@ -2135,10 +2165,27 @@ def probsU (st : CxI) : List String := (checkCovers cxI st a v (fun _ => "")).pr
 
 #guard (probsU afterK).isEmpty
 #guard joinFormed "J" base [afterK, afterL] && afterK.WellFormed && afterL.WellFormed
-#guard (measures joined).contains "J rows[vi] value.len"
-#guard (contentIn (evalAll cxI v joined) "J rows[vi] value.len").isNone
-#guard !(probsU joined).isEmpty
-#guard (probsU joined).all (·.startsWith "the fact J rows[vi] value")
+-- Each input reads the measure only under a literal of its own join, so the
+-- join makes no joined value of it; the fork reads no measure of `rows`, so
+-- no bound names one; and the joined state covers the arrival.
+#guard !(measures joined).contains "J rows[vi] value.len"
+#guard (probsU joined).isEmpty
+
+/-- Each input reads `rows[i]` and its `len` with no condition, at an
+arrival where `i` is 1. -/
+def joinedRead : CxI := join cxI "J" base [readA, readB]
+def aRead : ArrivalAt cxI :=
+  { a with store := storeOf [("rows", .owned rowsA), ("i", o 1)], entry := storeOf [("rows", .owned rowsA), ("i", o 1)],
+           took := fun j => if j == "J" then some 0 else none }
+def vRead : SValuation :=
+  { base := fun x => [("entry rows", rowsA), ("entry i", u 1)].lookup x, own := fun _ => none, took := aRead.took,
+    place := aRead.place }
+
+#guard joinFormed "J" base [readA, readB] && readA.WellFormed && readB.WellFormed
+#guard (checkCovers cxI readA aRead vRead (fun _ => "")).problems.isEmpty
+#guard (measures joinedRead).contains "J rows[vi] value.len"
+#guard (contentIn (evalAll cxI vRead joinedRead) "J rows[vi] value.len").isSome
+#guard (checkCovers cxI joinedRead aRead vRead (fun _ => "")).problems.isEmpty
 
 end UnreadPart
 
@@ -2173,8 +2220,11 @@ def top : Stated := .rel (.cmp .le (n "i") (lit 255))
 
 #guard st.facts.isEmpty
 #guard derives st (.holds .localInvariant 0 top none)
-#guard (modelsProblems st (frameWith 300) (vWith 300)).isEmpty
 #guard !decideStated stSetting.toRelSetting (frameWith 300) top
+-- The state does not describe the frame that holds 300, by the type of the
+-- frame's root and of what its stores hold at the root's place, and
+-- describes the one that holds 7, where the relation holds.
+#guard !(modelsProblems st (frameWith 300) (vWith 300)).isEmpty
 #guard (modelsProblems st (frameWith 7) (vWith 7)).isEmpty
 #guard decideStated stSetting.toRelSetting (frameWith 7) top
 
@@ -2216,8 +2266,11 @@ def top : Stated := .rel (.cmp .le (.deref (n "x")) (lit 255))
 
 #guard st.facts.isEmpty
 #guard derives st (.holds .localInvariant 0 top none)
-#guard (modelsProblems st (frameWith 300) (vWith 300)).isEmpty
 #guard !decideStated stSetting.toRelSetting (frameWith 300) top
+-- The state does not describe the frame that holds 300, by the type of the
+-- frame's root and of what its stores hold at the root's place, and
+-- describes the one that holds 7, where the relation holds.
+#guard !(modelsProblems st (frameWith 300) (vWith 300)).isEmpty
 #guard (modelsProblems st (frameWith 7) (vWith 7)).isEmpty
 #guard decideStated stSetting.toRelSetting (frameWith 7) top
 
@@ -2265,10 +2318,13 @@ def retFrame (z : Int) : RelFrame stSetting.toRelSetting :=
 def owed : Obligation := .holds .postcondition 0 post none
 
 #guard (stateAtEntry stSetting fSig).actsFormed exitActs && atExit.WellFormed
-#guard covered atExit (aWith 300) (vWith 300)
-#guard (modelsProblems (exitView fSig atExit "ret") (retFrame 300) (viewValuation (vWith 300))).isEmpty
 #guard derives (exitState fSig atExit "ret" owed) owed
 #guard !decideStated stSetting.toRelSetting (retFrame 300) post
+-- The exit's state does not cover the arrival whose entry store holds 300 at
+-- `x`, and its view does not describe that frame of the return; with 7 the
+-- state covers, the view describes and the postcondition holds.
+#guard !covered atExit (aWith 300) (vWith 300)
+#guard !(modelsProblems (exitView fSig atExit "ret") (retFrame 300) (viewValuation (vWith 300))).isEmpty
 #guard covered atExit (aWith 7) (vWith 7)
 #guard (modelsProblems (exitView fSig atExit "ret") (retFrame 7) (viewValuation (vWith 7))).isEmpty
 #guard decideStated stSetting.toRelSetting (retFrame 7) post
