@@ -612,3 +612,43 @@ differ from main's only by that numbering.
    switch as it stands, and its profile goes to the owner.
 5. Correctness. The gate on the merge head with every expected output
    unchanged, and `sanitizers.yml` and `io-hosts.yml` on the same revision.
+
+### Snowghost's measured entry
+
+`renderer/modules.wfg` of Snowghost-wf has no one renderer executable: its
+entries are oracles and table tools. The build measurements take
+`layout_oracle` (`pkg::oracle::layout::run`), the entry whose module reaches
+the most of the graph: layout, its text, style, the CSS modules, the DOM,
+fonts and the page oracle. It has no edits, so a request for it names
+`cold-check`, `cold-build` or `none`.
+
+Fit, against decision firn-too-long-is-one-and-a-half-times-the-longest-requested-slice
+(a first slice may take at most 2,200 s): the temporary workflow on
+c56472100 (run 48525653558, job 149079570960, a hosted four-CPU runner)
+built the gate compiler in 117 s, built `layout_oracle` from nothing in 64 s
+and checked it from nothing in 25 s, so 18 builds and both compilers come to
+about 1,390 s there. On the NUC the first `cold-check` request (on
+a28c9d5c2, measure run 48531709696) took 893 s for its slice with the
+compilers kept, each check 41.7 s, 1.67 times the hosted runner's; at that
+ratio a `cold-build` slice is about 18 × 107 s plus the compilers, near
+2,100 s, inside the line but close to it. The first `cold-build` request
+gives the slice's measured minutes. The request ran the candidate's
+`.github/measure-firn.py`, which knows `snowghost`, so the measurement reads
+its scripts from the commit measured and the instrument needs no merge to
+main of its own first.
+
+The `cold-check` reading itself, C1 against main: 41.709 s over 41.654 s,
+-0.52 to +0.31 in a hundred, inside the 1-in-a-hundred resolution; the check
+does not lower, so the numbering moves nothing there.
+
+### Results so far
+
+- Images of C1 against main (`firn-bytes` `scenarios=cold-build` on
+  a28c9d5c2, which is C1 with main merged in; runs 48525678831 and
+  48527904813): firn-test's LLVM text is 113,323 bytes shorter (32,620,294
+  against 32,733,617; value names are shorter once the undefined ids are
+  gone) and differs in 30,408,523 places; its linked program has the same
+  4,157,720 bytes and differs in 499,878. halo-e2e's text is 52,536 bytes
+  shorter and its program, of the same 1,824,656 bytes, differs in 3,900.
+  The twins read 0 for both. These differences are the numbering's alone:
+  C1 changes nothing else the backend reads.
