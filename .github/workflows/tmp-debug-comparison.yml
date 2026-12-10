@@ -107,3 +107,40 @@ jobs:
           export WHITEFOOT_CONFORMANCE_SHARD="${PART#conformance }"
           make -C compiler test-corpus-asan \
             SANITIZER_FILTER=the_corpus_reaches_its_declared_verdict SANITIZER_STAGE=conformance
+
+  snowghost-cold-build:
+    name: time a cold build of Snowghost's layout oracle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the host toolchain
+        run: |
+          sh .github/host-toolchain.sh start
+          sh .github/host-toolchain.sh wait
+          rustup default stable
+
+      - name: Build the compiler
+        run: cargo build --manifest-path compiler/Cargo.toml --locked --profile gate --bin whitefootc
+
+      - name: Fetch Snowghost at its pin
+        run: |
+          set -euo pipefail
+          read -r _ url commit < <(grep '^snowghost ' .github/measure-programs.pin)
+          git init -q "$RUNNER_TEMP/snowghost"
+          git -C "$RUNNER_TEMP/snowghost" fetch -q --depth 1 "$url" "$commit"
+          git -C "$RUNNER_TEMP/snowghost" checkout -q --detach FETCH_HEAD
+
+      - name: Cold build of layout_oracle (the step's duration is the reading)
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/out"
+          /usr/bin/time -v compiler/target/gate/whitefootc --graph "$RUNNER_TEMP/snowghost/renderer/modules.wfg" \
+            --entry layout_oracle --cache "$RUNNER_TEMP/cache" -o "$RUNNER_TEMP/out/layout_oracle" --report
+
+      - name: Cold check of layout_oracle (the step's duration is the reading)
+        run: |
+          set -euo pipefail
+          compiler/target/gate/whitefootc --check --graph "$RUNNER_TEMP/snowghost/renderer/modules.wfg" \
+            --entry layout_oracle --cache "$RUNNER_TEMP/check-cache"
