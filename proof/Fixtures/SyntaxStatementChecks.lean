@@ -650,6 +650,63 @@ def longTree : Tree :=
   (production? "x").isNone && reachableAfterLeaving longTree && !(giveFailures longTree).isEmpty &&
     (initializers longTree).all (pathsDeliver fuel) && deliveriesPlaced fuel false longTree
 
+mutual
+/-- A tree with each leaf's text replaced by `f` of it. -/
+def respell (f : String → String) : Tree → Tree
+  | .leaf t => .leaf { t with text := f t.text }
+  | .node p kids => .node p (respellList f kids)
+
+/-- `respell` of each tree of a list. -/
+def respellList (f : String → String) : List Tree → List Tree
+  | [] => []
+  | k :: ks => respell f k :: respellList f ks
+end
+
+/-- The two binding names of an atomic statement spelled as braces: `aa` as
+`{` and `bb` as `}`, each still a token of shape `lower`, which IDENT admits
+by its shape [GRAM-1], so the tree is still a derivation. Raw formation never
+gives such a token. -/
+def braceNames (s : String) : String :=
+  if s == "aa" then "{" else if s == "bb" then "}" else s
+
+/-- A value conditional whose then-block ends in a loop around an atomic
+statement of two bindings, whose block breaks the loop. -/
+def braceLoop : String :=
+  "fn f(c: Bool, p: u8, q: u8) -> r: u8 pure {\n  let x = if c {\n    loop {\n" ++
+  "      atomic aa = &p, bb = &q {\n        break;\n      }\n    }\n  } else {\n    give 1_u8;\n  }\n" ++
+  "  return x;\n}\n"
+
+/-- A value conditional whose then-block delivers inside an atomic statement
+of two bindings and then returns, and whose else-block returns; the binding
+ends the body, since no path goes on after it. -/
+def braceGive : String :=
+  "fn f(c: Bool, p: u8, q: u8) -> r: u8 pure {\n  let x = if c {\n" ++
+  "    atomic aa = &p, bb = &q {\n      give 1_u8;\n    }\n    return 2_u8;\n  } else {\n    return 3_u8;\n  }\n}\n"
+
+-- The witnesses against `DeliveryRecursionExact` over tokens of any text.
+-- With the binding names spelled as braces, the atomic statement's braced
+-- blocks are its first place and then its statements, and the path judgment
+-- reads the first, while `breaksTo` and `deliveries` read every child. In
+-- `braceLoop` the recursion finds the loop's break and the branch open, and
+-- the path judgment finds no path of the loop and accepts; in `braceGive` the
+-- recursion counts the delivery, and the path judgment finds no delivering
+-- path. Spelled as words, `checkDelivery` holds of both sources.
+#guard match derivedOf braceLoop, derivedOf braceGive with
+  | some (a, _), some (b, _) =>
+    let wa := respell braceNames a
+    let wb := respell braceNames b
+    let fa := (wa.tokens.length + 1) * 128
+    let fb := (wb.tokens.length + 1) * 128
+    checkDelivery a && checkDelivery b &&
+      reachableAfterLeaving wa && !(giveFailures wa).isEmpty &&
+      (initializers wa).all (pathsDeliver fa) && deliveriesPlaced fa false wa &&
+      reachableAfterLeaving wb && (giveFailures wb).isEmpty &&
+      !(initializers wb).all (pathsDeliver fb) && deliveriesPlaced fb false wb &&
+      (wa.tokens.filter (fun t => t.shape == .lower && (t.text == "{" || t.text == "}"))).length == 2 &&
+      (wb.tokens.filter (fun t => t.shape == .lower && (t.text == "{" || t.text == "}"))).length == 2 &&
+      !wa.tokens.all (·.shaped) && !wb.tokens.all (·.shaped)
+  | _, _ => false
+
 /-! ## Rendering -/
 
 /-- Whether a tree's rendering forms tokens of the shapes and texts of a
