@@ -464,10 +464,70 @@ theorem rec_t {toks : Array Tok} {sats : Array (List Nat)} (f i : Nat) (st : Lis
   | rfl
   | simp only [recognize]
 
-/-! The two lemmas at a nonterminal rewrite by the recognizer's equations and
-by the arm the hypothesis names, and reduce the match only once its
-discriminant is a constructor: checking them by definitional unfolding would
-evaluate `chooseArm` over the grammar's arms. -/
+/-! At a nonterminal `recognize` matches on `chooseArm`, which reads `arms`
+first. Wherever the elaborator or the kernel reduces that match at a
+nonterminal it does not know, it evaluates `arms` over the whole grammar: in
+Lean's own equation lemmas for `recognize`, and in the kernel, which unfolds
+the matcher of whichever side it reaches first. So the steps at a
+nonterminal are proved of `recognizeWith`, the same loop with the choice a
+parameter, where the match stops at the parameter, and `recognize_eq_with`
+gives `recognize` as `recognizeWith chooseArm`: the two compiled loops agree
+node for node, so checking that equation compares the matches on
+`chooseArm` argument by argument and reduces none of them. -/
+
+/-- `recognize` with the choice of an arm as a parameter, equation for
+equation. -/
+def recognizeWith (choose : Array (List Nat) → Nat → Nat → Option (List ISym)) (toks : Array Tok)
+    (sats : Array (List Nat)) : Nat → List Work → Nat → List Tree → Except SyntaxFailure (List Tree × Nat)
+  | 0, _, p, _ => .error (deriveFailure toks p "recognition did not end")
+  | _, [], p, kids => .ok (kids.reverse, p)
+  | fuel + 1, w :: st, p, kids =>
+    match w with
+    | .sym (.t i) =>
+      if (laAt sats p).contains i then
+        recognizeWith choose toks sats fuel st (p + 1) (.leaf (toks.getD p default) :: kids)
+      else
+        .error (deriveFailure toks p s!"expected {repr (termsArray.getD i default)}")
+    | .sym (.n a) =>
+      match choose sats a p with
+      | none => .error (deriveFailure toks p s!"no row of {ntArray.getD a ""}")
+      | some rhs =>
+        if ntIsProduction.getD a false then
+          recognizeWith choose toks sats fuel (rhs.map Work.sym ++ Work.close (ntArray.getD a "") kids :: st) p []
+        else
+          recognizeWith choose toks sats fuel (rhs.map Work.sym ++ st) p kids
+    | .close name saved =>
+      recognizeWith choose toks sats fuel st p (.node name kids.reverse :: saved)
+
+section
+attribute [local irreducible] chooseArm
+
+set_option smartUnfolding false in
+/-- `recognize` is `recognizeWith` at `chooseArm`. -/
+theorem recognize_eq_with (toks : Array Tok) (sats : Array (List Nat)) (fuel : Nat) (st : List Work) (p : Nat)
+    (kids : List Tree) : recognize toks sats fuel st p kids = recognizeWith chooseArm toks sats fuel st p kids :=
+  rfl
+
+end
+
+/-- `recognizeWith` expands a nonterminal by the arm it takes. -/
+theorem recW_n_some {choose : Array (List Nat) → Nat → Nat → Option (List ISym)} {toks : Array Tok}
+    {sats : Array (List Nat)} {f a p : Nat} {st : List Work} {kids : List Tree} {rhs : List ISym}
+    (hc : choose sats a p = some rhs) :
+    recognizeWith choose toks sats (f + 1) (.sym (.n a) :: st) p kids =
+      if ntIsProduction.getD a false then
+        recognizeWith choose toks sats f (rhs.map Work.sym ++ Work.close (ntArray.getD a "") kids :: st) p []
+      else
+        recognizeWith choose toks sats f (rhs.map Work.sym ++ st) p kids := by
+  simp only [recognizeWith, hc]
+
+/-- `recognizeWith` fails at a nonterminal where it takes no arm. -/
+theorem recW_n_none {choose : Array (List Nat) → Nat → Nat → Option (List ISym)} {toks : Array Tok}
+    {sats : Array (List Nat)} {f a p : Nat} {st : List Work} {kids : List Tree} {res : List Tree × Nat}
+    (hc : choose sats a p = none) :
+    recognizeWith choose toks sats (f + 1) (.sym (.n a) :: st) p kids ≠ .ok res := by
+  intro h
+  simp only [recognizeWith, hc] at h <;> cases h
 
 /-- The recognizer expands a nonterminal by the arm it takes. -/
 theorem rec_n_some {toks : Array Tok} {sats : Array (List Nat)} {f a p : Nat} {st : List Work} {kids : List Tree}
@@ -477,14 +537,15 @@ theorem rec_n_some {toks : Array Tok} {sats : Array (List Nat)} {f a p : Nat} {s
         recognize toks sats f (rhs.map Work.sym ++ Work.close (ntArray.getD a "") kids :: st) p []
       else
         recognize toks sats f (rhs.map Work.sym ++ st) p kids := by
-  simp only [recognize, hc]
+  simp only [recognize_eq_with]
+  exact recW_n_some (choose := chooseArm) hc
 
 /-- The recognizer fails at a nonterminal where it takes no arm. -/
 theorem rec_n_none {toks : Array Tok} {sats : Array (List Nat)} {f a p : Nat} {st : List Work} {kids : List Tree}
     {res : List Tree × Nat} (hc : chooseArm sats a p = none) :
     recognize toks sats (f + 1) (.sym (.n a) :: st) p kids ≠ .ok res := by
-  intro h
-  simp only [recognize, hc] at h <;> cases h
+  rw [recognize_eq_with]
+  exact recW_n_none (choose := chooseArm) hc
 
 /-- The steps of a production's node. -/
 theorem steps_node_prod {r : Nat} {ks : List LTree} (fuel : Nat)
