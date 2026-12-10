@@ -27,12 +27,13 @@ state on entry to its node, with no place exempt. -/
 theorem frameAgrees_running (hF : FramesAgree) {R : Realized C P Ty} {m : Machine P} {st : Strand P}
     {f : Frame P} {fn j : Nat} (hr : R.runs m st f fn j) {b : Body Ty} {a : AState Ty}
     (hb : R.prog[fn]? = some b) (ha : R.stateAt fn j = some a) :
-    frameAgrees R.tc (R.val m f) m.store m.trace b f.act [] [] a = true := by
+    frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames) b f.act [] [] a = true := by
   obtain ⟨hp, ⟨s, hrun⟩, hnode⟩ := hr
   obtain ⟨_, hstacks⟩ := hF C P Ty R m hp
   obtain ⟨_, hend, hs, hpend, _, rest, hfr⟩ := hrun
   have hstack := hstacks hend s st hs
   rw [hpend, hfr] at hstack
+  rw [hfr]
   simp only [Realized.StackAgrees, pendingPlaces, List.filterMap_nil] at hstack
   obtain ⟨⟨fn', j', b', a', hn', hb', ha', hag⟩, _⟩ := hstack
   rw [hnode] at hn'
@@ -44,13 +45,13 @@ theorem frameAgrees_running (hF : FramesAgree) {R : Realized C P Ty} {m : Machin
   subst hb' ha'
   exact hag
 
-omit [DecidableEq Ty] in
 /-- What the frame invariant says of a reference variable the state holds
 valid: it holds a reference one of its locations selects, to places that
 exist, valid by the trace, of its declared type's shape. -/
 theorem holder_of_frameAgrees {tc : TypeCells Ty} {val : Valuation} {store : Store} {trace : History}
-    {b : Body Ty} {act : ActId} {holes releasing : List Place} {a : AState Ty} {h : Holder Ty}
-    (hag : frameAgrees tc val store trace b act holes releasing a = true) (hm : h ∈ a.holders) (hv : h.invalid = none) :
+    {rootTy : Root → Option Ty} {b : Body Ty} {act : ActId} {holes releasing : List Place} {a : AState Ty}
+    {h : Holder Ty} (hag : frameAgrees tc val store trace rootTy b act holes releasing a = true) (hm : h ∈ a.holders)
+    (hv : h.invalid = none) :
     ∃ held ts, store.root? (.binding act h.name) = some held ∧ held.targets = some ts ∧
       h.targets.any (fun l => locHolds tc val store act l ts held.base) = true ∧
       ts.all store.placeExists = true ∧ refValid trace (.binding act h.name) = true ∧
@@ -317,7 +318,7 @@ theorem consumedNotReused_of_framesAgree (hF : FramesAgree) : ConsumedNotReused 
     have hag := frameAgrees_running hF hr hb ha
     unfold frameAgrees fitsIn at hag
     simp only [Bool.and_eq_true, List.all_eq_true] at hag
-    have hfit := hag.1.1.1.1.1.1 x hx
+    have hfit := hag.1.1.1.1.1 x hx
     simp only [hd] at hfit
     exact holds_of_holdsFitExcept_nil hfit
 

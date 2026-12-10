@@ -2507,7 +2507,7 @@ theorem ov_premises {C P : Type} [Code C P] {R : Realized C P Ty} {m : Machine P
     {f : Frame P} {fn j : Nat} (hr : R.runs m sr f fn j) :
     LawfulCells R.tc ∧ ∀ x, R.pr fn j x = true → x.holds R.tc (R.val m f) m.store f.act = true := by
   obtain ⟨⟨hreal, hprov, _⟩, ⟨s, hrun⟩, hnode⟩ := hr
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, hcells⟩ := hreal
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hcells⟩ := hreal
   exact ⟨hcells, fun x hx => hprov m s sr f fn j hrun hnode x hx⟩
 
 end

@@ -35,17 +35,18 @@ other.
 | C | 816 | `Static.lean` | `HeaderSummaryConverges`, `ReleaseTraversalTerminates`, `NodropNeverReleased` | none |
 | D | 817 and five more, as "Block D's parts" below gives | `RowSteps.lean` and one file per part | `RowEventsAgree`, `GotoStepAgrees`, `CreateStepAgrees`, with `RowEventsAgree`'s text as item 821 changed it (below) | B's; `GotoStepAgrees` and `CreateStepAgrees` also `RowEventsAgree`, E's `EdgeKeepsAgreement` and F's `SuspendedFramesAgree` |
 | E | 818 corrected its statements; 926 and 927 prove them | `Joins.lean` (926), `Exits.lean` (927) | `StartAgrees`, `EdgeKeepsAgreement` (926), with `EdgeKeepsAgreement`'s text as items 818 and 821 changed it (below); `ScopeExitStepAgrees`, `OwedStepAgrees` (927) | B's and C's; `ScopeExitStepAgrees` also D's `RowEventsAgree` and F's `SuspendedFramesAgree` |
-| F | 819 | `Calls.lean` | `SuspendedFramesAgree`, `CallEntryAgrees`, `ReturnAgrees`, `OtherStepsAgree`, `EffectCover`, `CallAliasing` | `CallEntryAgrees` and `ReturnAgrees` D's `RowEventsAgree` and E's `EdgeKeepsAgreement`; `SuspendedFramesAgree` `EffectCover`; `EffectCover` reads each function's declared row (`Body.row`) and `CallAliasing` each call's written paths, both through `RealizesProgram`'s premises `rowsCover` and `writesFromRows`, part L6's (item 494) |
+| F | 819, 929, 930 and 931, as "Block F's parts" below gives; item 928 delivers the block to item 814 | `Calls.lean` and one file per part | `SuspendedFramesAgree`, `CallEntryAgrees`, `ReturnAgrees`, `OtherStepsAgree`, `WritesUnderRow`, `EffectCover`, `CallAliasing` | as "Block F's parts" gives; `EffectCover` reads each function's declared row (`Body.row`) and `CallAliasing` each call's written paths, both through `RealizesProgram`'s premises `rowsCover` and `writesFromRows`, part L6's (item 494) |
 | G | 820 | `Consequences.lean` | `ConsumedNotReused`, `ValidReferenceExists`, `HeaderSummaryCovers`, `StaticValidityIsRefValid`, `ResolveAgreesWithConcretize`, `NoHoleObserved`, `RangeLenIsDifference`, `NoReferenceInValues`, `ReleaseFixedPerEdge`, `ReleaseWalkOrder` | `FramesAgree` and B's |
 | H | 942 (821 corrected the statement) | `Handles.lean` | `ReleasedExactlyOnce` | `FramesAgree`, D's `RowEventsAgree`, part L1's `ReachableWellFormed` (item 777) and E's |
 | Z | 814 | a closing file of its own | `FramesAgree`, then every statement above unconditionally | all of the above |
 
 The premises have no cycle. The three statements other blocks take from D, E
 and F (`RowEventsAgree`, `EdgeKeepsAgreement`, `SuspendedFramesAgree`) take
-nothing from D, E or F but `EffectCover`, which takes nothing from them. Item
-814 proves B, C, `EffectCover` and those three first, then the step
-obligations, then `FramesAgree` by `framesAgree_of_obligations`, then G and H;
-H also needs part L1's `ReachableWellFormed`, which item 777 proves.
+nothing from D, E or F but `WritesUnderRow`, which takes nothing from them.
+Item 814 proves B, C, `WritesUnderRow` and those three first, then the step
+obligations, then `FramesAgree` by `framesAgree_of_obligations`, then G, H,
+`EffectCover` and `CallAliasing`, which take `FramesAgree`; H also needs part
+L1's `ReachableWellFormed`, which item 777 proves.
 
 A block that finds a statement it shares with another block wrong commits, in
 its own work, the instance in `proof/Fixtures/OwnershipCounterexamples.lean`
@@ -89,7 +90,9 @@ entry's agreement from what a transfer leaves (`transferLeaves`,
 
 `frameAgrees` (`OwnProofs/Interface.lean`) says that one frame of an activation
 agrees with the analysis's state at its node, but at two lists of places,
-`holes` and `releasing`:
+`holes` and `releasing`, given the declared types of the roots its references
+select (`rootTy`; `Realized.rootTy` reads them from the own-mode bindings of
+the strand's frames, `stackRootTy`):
 
 1. each own-mode binding the state holds live holds a value that fits its
    declared type (`fitsTy`);
@@ -123,7 +126,23 @@ agrees with the analysis's state at its node, but at two lists of places,
    to its question `own-liveness-invariant` (option 2), so that a binding the
    analysis holds dead owns nothing, which `ReleasedExactlyOnce`'s clauses on
    scope exits and returns read;
-8. the targets each reference parameter of the activation was passed on
+8. each place a reference of the frame selects, the entry target of each
+   reached reference parameter, the target each argument temporary of a
+   reference parameter holds and the target of each reference variable the
+   state holds valid (a range's elements at its element type), is the part of
+   the reference's type in the root it lies under, read through the root's
+   declared type (`typeUnder`, `typeAtPath`), or is rooted at a named
+   constant (`refsTyped`, `typedAt`). Item 819 added it, the owner's answer
+   to its question `typed-positions-fact` (option 1): a value of one type's
+   shape may be of another's too (a window with no element is of every window
+   type's shape), so conjuncts 4 and 6 do not give that a value of the
+   reference's type written at the place keeps the values that contain it of
+   their types' shapes, which the proofs of a waiting frame need (below). A
+   root itself is read for no value, since while the callee of an atomic
+   update of a whole binding runs the binding holds none (`updateWhole`); a
+   constant's place asks nothing, since no step writes a constant and the
+   constants premise gives its fit;
+9. the targets each reference parameter of the activation was passed on
    entry, which `$in x` holds, lie outside the activation
    (`entryTargetsOutside`), and every range reference the store holds holds
    distinct slots of its base (`rangesWellFormed`); together
@@ -170,24 +189,32 @@ destination is dead before the event, so it holds no owner by the first
 clause, or is primitive, so its value does no release work by its fit; an
 update's target is consumed by the update's first argument, so it is vacant
 from the row on, or is primitive. A callee writes no hole of its caller
-(block F's `CallAliasing`, `EffectCover` and `argsHeld`, as for the fit
+(block F's `WritesUnderRow`, `CallAliasing` and `waitsHeld`, as for the fit
 conjunct). Both clauses are the owner's answer to item 821's question
 `scope-agreement` (option 1): the facts are of the graph, which part L2's
 construct table gives, and the analysis does not reject their absence.
 
-A waiting frame `g` also holds what the frame `above` it was passed
-(`ArgsHeldAt`, `argsHeld`): `g`'s function has a node whose last event calls
-`above`'s function, or updates through it, and whose step goes on at `g`'s
-resume node, such that each reference `above` holds for its reference
-parameter `k`, as the target `k` was passed on entry (`$in k`) or in its
-temporary `$arg k`, is `a.below s` for a place `a` that a location of some
-reference argument of the call selects now, in the state before the call,
-with the type at `s` under `a` (`typeAtPath`) the parameter's type, or its
-element type for a range. The parameter's own binding, which an assignment
-may rebind [REF-1], is not read. The argument is any of the call's, not the
-one at `k`'s position, since a self transfer may pass one parameter's target
-on as another's (`exchangeTransfer`). Since a frame records only its resume
-point, the call node is searched among the function's nodes.
+A waiting frame `g` also covers, and keeps its references and dead bindings
+apart from, what the frame `above` it may write (`WaitsHeldAt`, `waitsHeld`):
+`g`'s function has a node whose last event calls `above`'s function, or
+updates through it, and whose step goes on at `g`'s resume node, and each
+place a `writes` entry of `above`'s row selects below the targets `above`'s
+entry bindings (`$in k`) and argument temporaries (`$arg k`) hold
+(`writeEntryPlaces`) is a place of `g`'s activation, is rooted at no binding,
+or lies under such a place of `g`'s own row (`coverHeld`); is no proper prefix
+of a place a reference `g` holds valid at its resume node selects, nor covers
+such a range's base (`protectHeld`); and, where it is a place of `g`'s
+activation, is rooted at a binding `g` holds live there (`liveHeld`). A place
+rooted at no binding, a named constant's or an object's state, is written by
+no step of a realized run (`Access.admitted`). The clause reads only the
+references the frames hold, none of `g`'s arguments, which a frame above may
+have written since the call. Item 819 put it in place of the clause as first
+written (`argsHeld`: each target `above` was passed lies under a place some
+argument of the call selects in the current store), the owner's answer to its
+question `waiting-frame-clause` (option 1): that clause was false of a
+parameter the row does not reach (`unreachedBelow`) and gave none of the facts
+the waiting frames' proofs need. Since a frame records only its resume point,
+the call node is searched among the function's nodes.
 
 ### The entry targets
 
@@ -265,16 +292,20 @@ different roots as `rootsApart` does.
 
 ### Why block F can keep the invariant
 
-The clause: for a plain call `s` is empty and `callsTyped` gives the
-argument's place the parameter's type. A self transfer in `above` passes a
-reference on through a `$arg` temporary and its parameter;
-`tailArgsFromParams` roots every such argument at `above`'s own reference
-parameters, so its target lies under some parameter `j`'s entry target,
-which lies under some argument of `g`'s call; `s` grows by the argument's
-steps, and `callsTyped` of the tail call, in `above`'s own function, gives the
-type at the longer suffix. A callee's write through its parameter then writes
-a value of the parameter's type at a part of that type of the caller's
-binding, which keeps the binding's fit.
+The clause for waiting frames and conjunct 8 are established at a call and
+kept by each step of a frame above; "Block F's parts" below gives the
+argument of each part. A call gives the cover from `callArgsMatch`,
+`writesFromRows` and `rowsCover`, the protection from the judgment that ended
+every reference its written paths may be a proper prefix of (`callStep`), the
+liveness from the analysis refusing an argument rooted at a binding it holds
+dead, and conjunct 8 of the callee's references from `callsTyped` and the
+caller's own conjunct 8. A self transfer in `above` passes a reference on
+through a `$arg` temporary and its parameter; `tailArgsFromParams` roots every
+such argument at `above`'s own reference parameters, so the cover is kept by
+`rowsCover`, and conjunct 8 by `callsTyped` of the tail call in `above`'s own
+function. A callee's write through its parameter then writes a value of the
+parameter's type at a part of that type of the caller's binding (conjunct 8),
+which keeps the binding's fit.
 
 `rowsApartHeld` is established at a call's or an update's step:
 `refArgsApart` at the caller's node judged each substituted pair disjoint;
@@ -285,16 +316,16 @@ form, and `entryHeld` carries it to `$in` at the transfer. No frame above
 writes a waiting frame's `$in` or `$arg` binding.
 
 It is used to keep a waiting frame `g`'s reached parameters fitting. A write
-by a frame above lies under a place of `g`'s call's written paths
-(`CallAliasing`); those paths are the callee's substituted `writes` entries
-(`writesFromRows`); each lies under a `writes` entry of `g`'s row
-(`rowsCover`); and `rowsApartHeld` keeps that entry's places apart from `g`'s
-other parameters' entries, so a reached parameter of `g` still fits, or is
-under the written entry itself, whose fit the writer keeps. A callee's
-reached parameter is reached in its caller, since its substituted entries lie
-under the caller's (`rowsCover`): so a callee's entry target holds a value
-fitting its type whenever its caller's reached parameter's does, with
-`argsHeld` giving the position and `callsTyped` the type.
+by a frame above lies under a place a `writes` entry of its row selects below
+an entry target (`WritesUnderRow`), which lies in `g`'s activation or under a
+place of a `writes` entry of `g`'s row (`coverHeld`); and `rowsApartHeld`
+keeps that entry's places apart from `g`'s other parameters' entries, so a
+reached parameter of `g` still fits, or is under the written entry itself,
+whose fit the writer keeps. A callee's reached parameter is reached in its
+caller, since its substituted entries lie under the caller's (`rowsCover`):
+so a callee's entry target holds a value fitting its type whenever its
+caller's reached parameter's does, with conjunct 8 giving the position and
+`callsTyped` the type.
 
 ### Why blocks D, E and F can keep conjunct 6
 
@@ -309,7 +340,15 @@ conjuncts 1 and 4.
   `.formRange` and `.selectRef`) and the fit of the place the location
   selects, which lies under a live own-mode binding (conjunct 1), a reached
   parameter's entry target (conjunct 4), a named constant (`constantsHeld`) or
-  another valid holder's selection (this conjunct).
+  another valid holder's selection (this conjunct). The step obligations read
+  `constantsHeld` through `Reached`, which states it of the store the
+  execution starts with, as `RunPremises` does, and `constantsHeld_reached`
+  (`OwnProofs/Common.lean`) gives it at every machine the run reaches (the
+  owner's answer to item 819's question `constants-premise`, option 1). The
+  machine's start binds no constant yet, so the premise holds only of a
+  program that declares none, and the lemma's proof is that; a work that has
+  the start bind the constants proves the lemma again and changes no other
+  proof.
 - At a call's entry, for each reference parameter's own holder, reached by the
   row or not, it is established from the caller's argument (`callArgsMatch`,
   `callsTyped`) and the caller's fit at the argument's location (F's
@@ -339,11 +378,15 @@ controls, so no step starts, joins or overlaps a context, and none reaches a
 host or atomic statement. `OtherStepsAgree` is about the steps a realized run
 does not take, or a step of a strand with no frame or a row that is not
 defined, which gives no machine; F's "other strands" says nothing more until
-a work extends `controlMatches` to the controls of chapters 11 and 12.
+a work extends `controlMatches` to the controls of chapters 11 and 12. Item
+819 proves it (`otherStepsAgree`, `OwnProofs/Calls.lean`) from a fact of the
+run's shape in the shared file (`reached_shape`, `OwnProofs/Common.lean`):
+every machine a realized run reaches has one strand, in mode `run`, each of
+whose frames is at a point of a node.
 
 The invariant is checked on runs before it is proved: `checkRun`
 (`proof/Fixtures/Lowering.lean`, `stackChecks`) checks `frameAgrees` and
-`argsHeld` at every step of every transcribed accepted run of
+`waitsHeld` at every step of every transcribed accepted run of
 `proof/Fixtures/OwnershipCases.lean`, of every frame of the strand. The
 accepted case `updateThroughParam` runs an update through a reference
 parameter, consuming its target, so that three frames are on the stack while
@@ -352,8 +395,8 @@ same frame with a state that breaks one conjunct, which does not: a reference
 rewritten to a place its location does not select (2); an owned `$arg`
 rewritten to a value its parameter's type does not take (3); a caller's
 binding a reference parameter selects rewritten to another shape (4); a
-callee's range parameter rewritten to a place its caller's argument does not
-select (`argsHeld`); `paramUnderParam`'s callee, its row removed so that no
+callee's range parameter rewritten to the whole of its caller's array, a
+place of no `Range<u8>` (8); `paramUnderParam`'s callee, its row removed so that no
 other conjunct reads `r`, with the slot its valid `r` selects rewritten to a
 struct (6); and, while `updateThroughParam`'s update runs, a value of
 another shape at the pending target, which every frame still agrees with,
@@ -782,7 +825,7 @@ work adding the premise, and every section's guards ran green.
 | `staleCapture`: `r = &a[200].0` with `k` 0, `k = 1`, a read of `a[200].0`, then `a[201] = …` with `j` 0 and the fact that 200 and 201 differ | `StaticValidityIsRefValid` and `FramesAgree`, under the valuation `checkRun` keeps | one symbol read twice has two values, so the location of `r` selects another slot than `r` holds, and a fact about the symbol's second value separates a write from the first | as above: the second read moves a symbol a valid reference names, so the run no longer meets the premises |
 | `recaptureLoop 200`: `r = &a[200]` before a loop whose body forms `r = &a[200]` and writes the binding 200 is read from | `FramesAgree`, at the body's formation on its second arrival | the head keeps the shape `a[200]` [REF-1], and the symbol is read again while `r` is valid | as above. With two symbols (`recaptureLoop 100`) the head's description is the cover `a.**`, which names no symbol, and the run is clean: a lowering gives each formation its own symbols |
 | `misfitTransfer`: a self transfer writes a `u64` into the parameter `left: Box<u64>` | `GotoStepAgrees` and `FramesAgree`, at the entry after the transfer | the state after a transfer's node holds no parameter live, so `fitsAfter` reads none, and no clause says what a transfer writes into a value parameter | a clause of `stepLeaves`, `transferLeaves`: after a transfer's step each value parameter holds a value of its declared type, and each reference parameter the reference its argument temporary held before the step, as `entryHeld` says of the entry targets [FN-10] |
-| `crossedTransfer`: a self transfer writes into `p: &u64` the reference `q`'s argument temporary held, a `u8`'s, and into `q: &u8` `p`'s | `GotoStepAgrees` and `FramesAgree`, at the entry after the transfer: `main`'s frame does not hold what it passed (`argsHeld`) | `refBindMatches` admits a reference the step consumed, written unchanged, `entryHeld` compares a parameter with its own entry target alone, and `fitsIn` asks only that the entry target fit, which a word of either type does | `transferLeaves`' clause on reference parameters |
+| `crossedTransfer`: a self transfer writes into `p: &u64` the reference `q`'s argument temporary held, a `u8`'s, and into `q: &u8` `p`'s | `GotoStepAgrees` and `FramesAgree`, at the entry after the transfer: `main`'s frame does not hold what it passed (`argsHeld`); since item 819's clause for waiting frames, `f`'s own frame does not agree there (conjunct 8) | `refBindMatches` admits a reference the step consumed, written unchanged, `entryHeld` compares a parameter with its own entry target alone, and `fitsIn` asks only that the entry target fit, which a word of either type does | `transferLeaves`' clause on reference parameters |
 | `reinit`: `init x`, `r = &x.0`, `init x` again; `destructureReinit`: `r = &x.0`, then a destructuring that binds `x` again | `RowEventsAgree` and `StaticValidityIsRefValid` | an event that initializes a binding (`init`, a binder, a call's destination, `pop`'s result, `share`) ends no reference in `evStep`, and its write of the whole binding ends by the trace every reference below it | `evStep` gives each binding an event initializes a write of the whole binding (`writeEffect`) before it makes it live, which ends the references below it, as REF-2 says of a structural write of a proper ancestor; no transcribed case's verdict or run changed (`disagreeing`, `unclean`), since a binding a lowering initializes is not live |
 | `valueIntoRefVar`: `r = &x`, then `.assign (B "r") …` | `RowEventsAgree` | the model has no rejection of an assignment whose target is a reference variable and whose right side forms no reference [TYPE-7], so the step writes a value into `r`'s binding and the analysis holds `r` valid | the clause of the next row, which an assignment's target is one case of |
 | `initIntoRefVar`, `popIntoRefVar`, `destructureIntoRefVar`: `r = &x`, then `r` initialized, given a window's removed element, or bound by a destructuring; `swapRefVars`: `r = &x`, `s = &y`, then `.swap (B "r") (B "s")` | `RowEventsAgree`: the frame does not agree after the event's node | `nodeFormed` asks only that no operand is a reference variable (`namesRefAsValue`), and says nothing of the bindings an event writes; `evStep` gives an initialized binding `bind` alone, and an exchange a write of each place, which ends no reference rooted elsewhere; the exchange's row writes each reference unchanged from what it read, which `refBindMatches` admits | a clause of `nodeFormed` over every event: a binding an event writes whole with a value (`.init`'s, `.share`'s and `.pop`'s `x`, a binder of `.select` or `.destructure`, a call's destination, and a target of `.assign`, `.swap` or `.update` written with no step) is no reference variable, since a reference variable is not storage [REF-1, TYPE-7] and only a formation, a selection through a reference and a transfer write its binding. `evTyped` already asks it of a call's destination. Main's `nodeFormed` (block G) refuses a node entered with a live binding that is no own-mode binding, which is the node after an initialization, a removal or a destructuring into `r`, so those three programs are not formed; the exchange, like `valueIntoRefVar`'s assignment, makes no binding live and meets every premise. The clause is still stated of the event: block D's parts 4 and 6 follow the row of the event that writes, and a node that writes `r` and then returns is entered by no state that holds `r` live (read from the definitions; the fixtures compare a frame on entry to a node only) |
@@ -1004,7 +1047,7 @@ excludes. It is now written under `entryCells`, which meet every clause of
 pairs over `Entries<u64>` added and not merged into the work's branch, the
 check (run 48523888908) passed whole, so the judgment without the fourth rule
 separates both pairs under lawful cells while each selects slot 0 twice. `dupStore`'s range first held slots of a binding of the frame's
-own activation, so it broke both clauses of conjunct 8; its storage is now the
+own activation, so it broke both clauses of conjunct 9; its storage is now the
 named constant `W`, and it breaks the range clause alone.
 
 | Instance | Statement it broke | Why | Correction |
@@ -1013,9 +1056,9 @@ named constant `W`, and it breaks the range clause alone.
 | `measureSlots`: `w.slots`, the descriptor word `Layout.slots`, beside `w[0]` | `OverlapSound` | a measure separated from every slot step whatever word it names, and every slot lies under that word | a measure separates from a slot step only when it names a word before the slots (`m < Layout.slots`) |
 | `mixedSubscriptTypes`: on a full ring of `head` 1, `w[0]` as a `Ring<u64>` subscript and `w[1]` as a `Slots<u64>` one | `OverlapSound` | the judgment read one step's subscript cell and the machine selects each step's slot by its own | two slot steps of different base types overlap (`typesDiffer`) |
 | `mixedPartTypes`: `w.filled` as a ring's part and as a `Slots`' | `SameOrDisjointSound` | `partPart` judged two `filled` parts one place whatever their types | as above |
-| `dupStore`: a range parameter whose entry target holds slot 0 twice | `OverlapSound` | two subscripts proved distinct select one element, and no judgment at a node states that a held range's elements are distinct | invariant conjunct 8 (`heldWellFormed`, its `rangesWellFormed`), which both statements take (`held-references-fact`, option 1) |
-| `entryTargetFact`: a reference parameter whose entry target is the frame's own binding `x` | `OverlapSound` | `rootsApart` separates a parameter's target from the body's bindings, which no judgment at a node states | conjunct 8 (`entryTargetsOutside`), as above |
-| `nonInjectiveRange`: cells that give `Keys<u64>` a range kind and a slot map sending every offset to slot 0; the accepted `&w[0..2]` selects slot 0 twice | conjunct 8, so the statements as now written | nothing tied a type's range kind to an injective slot map | the cells are lawful (`LawfulCells`, a conjunct of `RealizesProgram` that part L3 discharges, `cell-premises-home`, option 1) |
+| `dupStore`: a range parameter whose entry target holds slot 0 twice | `OverlapSound` | two subscripts proved distinct select one element, and no judgment at a node states that a held range's elements are distinct | invariant conjunct 9 (`heldWellFormed`, its `rangesWellFormed`), which both statements take (`held-references-fact`, option 1) |
+| `entryTargetFact`: a reference parameter whose entry target is the frame's own binding `x` | `OverlapSound` | `rootsApart` separates a parameter's target from the body's bindings, which no judgment at a node states | conjunct 9 (`entryTargetsOutside`), as above |
+| `nonInjectiveRange`: cells that give `Keys<u64>` a range kind and a slot map sending every offset to slot 0; the accepted `&w[0..2]` selects slot 0 twice | conjunct 9, so the statements as now written | nothing tied a type's range kind to an injective slot map | the cells are lawful (`LawfulCells`, a conjunct of `RealizesProgram` that part L3 discharges, `cell-premises-home`, option 1) |
 | `allOverEntries`: `&e.all` over `Entries<u64>`, whose slot map sends every offset to slot 0 | as above | the model formed a segment index, `all` and a page over any base | `selectorRejection` [REF-4]: a segment index and `all` only over a run of segments (`TypeCells.segmented`, a new column), a page only over paged storage (`restrict-page-segment-all`, option 1) |
 | `nonInjectiveSteps`: under `entryCells`, lawful since `Entries<u64>` has no range kind, page size or segments, `e[0..1]` beside `e[1..2]`, and `e[0..2][0]` beside `e[0..2][1]` | `OverlapSound` | two ranges, an index beside a range, two pages and the parts separated by offsets alone, and the elements an earlier step selected are distinct only where its type's map is injective | two slot steps overlap unless their type's cell is injective and so is that of every step before them that selected elements (`injectiveIn`, `elemsDistinct`) |
 
@@ -1040,7 +1083,7 @@ segments (`segments`), whose segment extents also lie within its `len`. It
 is a `Prop` over every type and value, so the fixtures' cells are not checked
 against it; `nonInjectiveRange`'s guard shows the clause `keyCells` breaks.
 
-What gives the range clause of conjunct 8 for each formation, from the
+What gives the range clause of conjunct 9 for each formation, from the
 judgment that admits it and a clause of `LawfulCells`, with `windowShaped`'s
 `len <= cap`:
 
@@ -1050,9 +1093,9 @@ judgment that admits it and a clause of `LawfulCells`, with `windowShaped`'s
 | page `&x.pages[k]` | `selectorRejection`: `pageSize` positive | paged: injective | `k * b` to `min((k + 1) * b, len)` |
 | `all` | `selectorRejection`: `segmented` | segmented: injective | `0` to `len` |
 | segment `&s[i]` | `selectorRejection`: `segmented` | segmented: injective, extent within `len` | the extent |
-| a range of a held range `&r^[lo..hi]` | `rangeRejection` | none | a run of the held range's elements, distinct slots by conjunct 8 |
+| a range of a held range `&r^[lo..hi]` | `rangeRejection` | none | a run of the held range's elements, distinct slots by conjunct 9 |
 
-Conjunct 8 is kept, as the owner's answer says, by the blocks of the
+Conjunct 9 is kept, as the owner's answer says, by the blocks of the
 ordinary steps (D), of calls and tail calls (F) and of the edges and the
 start (E), each at the steps its obligations cover: a formation writes the
 distinct slots of the table above, a call's entry binds `$in x` in an
@@ -1225,6 +1268,237 @@ proofs confirm it or correct it.
    scope-exit step for the references its own node formed; and every waiting
    frame keeps every symbol.
 
+## Instances found before block F's proofs
+
+The research for block F (#819) ran twelve more programs against the
+invariant as it is written, of which eleven are instances still. Each meets
+every premise of `RealizesProgram` that judges the program (`premisesHold`),
+every step of its run realizes its node (`realizedThroughout`), and a frame
+of a machine it reaches does not agree.
+On commit `18132635b`, with no correction made, the `proof` check (GitHub
+Actions run 48117262315) ran their guards green; a first form of
+`shadowedEntry` (commit `553856f44`, run 48114503415) released the local its
+entry binding named, so its return was not realized, and was rewritten.
+`updateWhole` was added after them and ran on commit `8d27cf225` (run
+48128547331), and `constRef` on commit `c650b831b` (run 48131201904). On
+commit `df49c1f83`, the merge of main at `d45058f04` with item 820's
+corrections (typed formations, `boundRefsHeld`, invariant conjunct 6, the
+run premise `constantsHeld`, numbered temporaries), the check (run
+48133568294) ran the guards of the eleven green, `constLocal`'s for the first
+time, and the four clauses below over every accepted run; `wrongRefVar` went
+at that merge, since `callsTyped` now refuses its formation, as item 820's
+`mistypedFormation` shows. They are the section "Instances of `FramesAgree`
+found before block F's proofs" of
+`proof/Fixtures/OwnershipCounterexamples.lean`. The last column says what each
+needs and which block's statement it is. Item 819's part 1 corrects six of
+them, `shadowedEntry`, `lenRef`, `headWrite`, `unreachedBelow`, `constRef` and
+`constLocal`, each checked before its correction by the runs above, and the
+section now checks the correction: a premise the program misses, every other
+holding (`missesOnly`), or, for `unreachedBelow`, no frame that fails to
+agree. `headSwap`, the exchange of [TYPE-2]'s third condition, was written
+with the correction, and its guards show it meets every other premise.
+`summarizedMeasure` was a probe until the `proof` check on commit
+`737256185` (GitHub Actions run 48515607008) showed it meets every premise,
+realizes every step and has a frame that does not agree, with `measuresKept`
+as it then was; its clause on formations was added then. In the same run two
+more probes showed no instance, and were not kept: a body that declares one
+name twice, of two types and modes, met every premise, realized every step
+and kept every frame in agreement (`twiceDeclared`); and an event that names
+a binding its body does not declare was refused by the judgment and by
+`callsTyped` (`undeclaredName`).
+`backwardSucc` went at the merge of main at `f7f7e07d5`: block E's
+`Body.edgesFormed` refuses it, and block E's `backSucc` shows the same
+defect. At the merge of main at `b3daea40e`, with block D's corrections,
+`contentWrite`'s section went, block D's `heldIndex` showing the same defect
+that `CapturesKept` excludes, and `vacantArg`'s guards say that the call's
+step is now the first not to realize its node. At the merge of `f7f7e07d5`
+block E's `tempRef` and block H's `tempInScopeExit`,
+which name a temporary of the machine's, became programs the names premise
+(`namesFormed`) refuses as well, and their guards say so. Conjunct 8 refuses
+the references of block E's `stateOutlives` and `tempRef` at every machine,
+since their places have no declared type (the formations miss `callsTyped`):
+their trails of block E's defect are read with those roots given a type, and
+a guard each says the frame does not agree at the first machine under the
+strand's own types.
+
+| Instance | Statement it breaks | Why | What it needs |
+| --- | --- | --- | --- |
+| `contentWrite` (removed) under a valuation that gives every symbol 0 at one machine | `FramesAgree` at node 4; `SuspendedFramesAgree` reads a waiting frame's valuation at two machines | `Realized.val` is any function of the machine and the frame, and the premises read it only at the node a running frame is at | corrected by item 817: `CapturesKept`, which keeps every symbol of a frame that waits, as block F needs; `heldIndex` is its section |
+| `shadowedEntry`: `f(p)` declares a reference variable named `entryName "p"` and binds it to its local | `FramesAgree`: `f`'s frame at node 2 and, by `argsHeld`, `main`'s | a body's names are any strings, and `rootSel` reads `.refParam p` from the binding of that name | corrected by item 819: `RealizesProgram`'s premise `namesFormed`, that no name a body declares or an event names begins with `$` or `%`, the machine's names; no premise that names are distinct and declared, since two probes showed no instance (below) |
+| `wrongRefVar` (removed): `r: &Box<u64>` bound to `&x` with `x: u64`, then `f(r^)`, which writes a box through `p^` | `FramesAgree`: `f`'s frame at its entry, then `main`'s | no premise typed a formation | corrected by item 820: `callsTyped` types a formation (`evTyped`), and `mistypedFormation` is its section |
+| `lenRef`: `f(&w.len)`, and `f` writes 1 through it | `FramesAgree`: `main`'s frame after the call | [TYPE-2]'s third condition, no place through a measure written as a target or passed where the callee's row writes it, is no premise | corrected by item 819: `RealizesProgram`'s premise `measuresKept`, over the resolved places of an assignment's target, an update's target, both operands of an exchange and a reference argument at a parameter the callee's row writes; a row's own path may name a descriptor word (`RowStep.measure`), which a window operation below it writes |
+| `headWrite`: `r = &w[0]` on a full ring, then `w.head = 1` | `FramesAgree` at node 3, by block D's `RowEventsAgree` | as above | as above |
+| `headSwap`: as `headWrite`, with `swap(w.head, x)` [OP-11] | as `headWrite` | as above | as above |
+| `summarizedMeasure`: `s = &w[0]`, `r = &w.len`, a loop that binds `r = &w.head`, then `r^ = 1` | `FramesAgree` at node 8, by block D's `RowEventsAgree` | the loop head's description of `r` is a cover anchored at `w`, so the write through `r` resolves to no place through a measure; a summarized description keeps each readonly restriction crossed at formation [REF-1], and the analysis's cover does not | corrected by item 819, stricter than TYPE-2: `measuresKept` also takes no reference variable formed or selected at a place through a measure, which leaves out a program that forms a reference to a measure only to read through it; the correction that is not stricter keeps the restriction in the analysis's summary |
+| `vacantArg`: `f(&w[1])` on a window of length 1 and capacity 2 | `FramesAgree` at `f`'s entry, by `CallEntryAgrees` | [OP-4]'s bound of a subscript is no premise where a reference is formed, as an argument included | corrected by item 817: `locHolds` reads each subscript below its base's `len` (`Loc.boundedAt`), and `callArgsMatch` reads the call's arguments by it, so the call's step is the first not to realize its node; `pastLen` is the same bound at a formation |
+| `unreachedBelow`: `f(&e, &e.0[1])`, `f`'s row writes `p^` only, and `f` assigns `e`'s other variant | `FramesAgree`, by `argsHeld`, at `main`'s frame while `f` runs | `argsHeld` speaks of every reference parameter, and `fitsIn` of those the row reaches | corrected by item 819: the clause for waiting frames reads only the references the frames hold (`waitsHeld`, below), and no frame of the run fails to agree |
+| `updateUnderRef`: `s = &x`, then `set x = f(move x)` | `FramesAgree` and `StaticValidityIsRefValid`, by block D's `RowEventsAgree` at the update's node | the analysis keeps a reference at an update's target [OP-12], and the machine's step consumes the target, which ends the reference by the trace [REF-2] | OP-12 says the update's effect is a write of its target, with no program point between the old value's entry and the commit, and `programArgsApart` keeps every other argument apart from the target; so the reference is kept, and what departs is the record of a consumption of the target, or `refValid`'s reading of it |
+| `updateWhole`: `bump(&o)` with body `set r^ = keep(move r^)` | `FramesAgree`, at `bump`'s frame while `keep` runs and after it returns | as `updateUnderRef`: the reference ended by the trace is the parameter `r` itself, whose target is the update's target | as `updateUnderRef`; the analysis cannot be what changes, since ending `r` at an update of `r^` would refuse every use of the parameter after it |
+| `constRef`: `f(&C)` with `C` a named constant and `f`'s row `reads(p^)` | `CallEntryAgrees`: `f`'s frame at its entry (conjunct 4) | the machine's start binds no constant (`Machine.start`), so the place `p` was passed holds no value; `constantsHeld` is a conjunct of `RunPremises` at the last machine only, and a step obligation takes `Reached`, which does not have it | corrected by item 819: the premise that the store holds the program's constants is stated of the start's store, where the machine's start will bind them, in `Reached` and `RunPremises`, and `constantsHeld_reached` gives it at every machine the run reaches; a constant admits no write (`Access.admitted`), so no premise is needed for a write of one; in a store that holds `C` the frame agrees |
+| `constLocal`: `r = &C`, then a read of `r^.0` | block D's `RowEventsAgree`: `main`'s frame after the formation (conjunct 6, `heldFits`) | as `constRef`; "Why blocks D, E and F can keep conjunct 6" above gives the fit of a constant from `constantsHeld`, which `RowEventsAgree` cannot read | corrected as `constRef` |
+| `backwardSucc` (removed): node 5 goes on at node 2 by its `succ` | `FramesAgree` at node 2, by block E's `EdgeKeepsAgreement` | `preds` joins only the predecessors before a node | corrected by block E (item 818): `Body.edgesFormed` in `programFormed`, and `backSucc` is its section |
+
+### What block F's statements need beyond the instances
+
+Read from the definitions, not run, unless a check is named.
+
+`SuspendedFramesAgree` had no hypothesis that the running frame agrees. Its
+proof reads the running frame's entry targets: that each holds an owned
+value, so that the places its row's entries select lie under them, and that
+its entries are apart (`rowsApartHeld`). Every use has it, from `AllAgree`,
+so the statement now takes `R.FrameAgreesAt m st.frames f [] []`.
+
+`EffectCover` and `CallAliasing` are false of a machine whose frames do not
+agree: a parameter's entry binding that selects nothing covers no write. They
+now take `FramesAgree` as a premise, as block G's statements do. The cover at
+one machine is the statement `WritesUnderRow`, whose hypothesis is the
+running frame's agreement there, which `SuspendedFramesAgree` takes, so no
+proof reads `FramesAgree` to prove an obligation. It needs none of block B's
+statements: `underRow`'s `.same` compares a row's path, whose steps are
+fields, payloads and the referent step, with a prefix of the same length of
+the written location, and two such paths judged one place are the same steps.
+
+`argsHeld`, the clause as first written, said each entry target of the frame
+above lies under a place some reference argument of the call selects now.
+That is too much for a parameter
+the row does not reach (`unreachedBelow`) and too little for the argument
+that keeps a waiting frame in agreement, which needs three facts of the
+references the frames hold, and a fourth for block H's clause, none of which
+reads the waiting frame's arguments, a valuation or a selection made again in
+the current store:
+
+1. Cover. Each place a `writes` entry of the frame above selects, below its
+   entry targets and argument temporaries, is a place of the waiting frame's
+   activation, is rooted at no binding, or lies under such a place of the
+   waiting frame's own row (`coverHeld`). A place rooted at no binding is
+   never written in a realized run: a constant admits reads only, and an
+   object's state a write only within an atomic statement on it
+   (`Access.admitted`). A call gives it from `callArgsMatch`, `writesFromRows` and
+   `rowsCover`; a self transfer keeps it by `rowsCover` and
+   `tailArgsFromParams`.
+2. Protection. No such place is a proper prefix of a place a reference the
+   waiting frame holds valid selects, or covers a range's base
+   (`protectHeld`). A call gives it from the judgment that ended the
+   references its written paths may be a proper prefix of (`callStep`), which
+   needs that judgment's soundness, a statement of the form of block B's that
+   is not among its five.
+3. Types. Each place a frame's reference selects is the part of its
+   reference's type in the own-mode binding it is rooted at (`typedAt`,
+   `typeAtPath`), or is rooted at a named constant, which no step writes
+   (`Access.admitted`) and whose fit the constants premise gives. `fitsIn` and block G's clause say the place holds a value of
+   the reference's type, which a value of another type may also be (a window
+   with no element is of every window type's shape), so they do not give that
+   a value written there keeps the containing values of their types' shapes.
+   The fact is of every frame, and its proof at a formation reads that the
+   root's value is of its type's shape, so it is a part of the invariant and
+   not a second induction over the run. Where the place is the binding
+   itself the fact reads no value (`typeUnder`): while the callee of an
+   atomic update of a whole binding runs, the binding holds none, and a
+   reference parameter's entry target may be that binding (`updateWhole`).
+4. Liveness. Such a place of the waiting frame's own activation is rooted at
+   a binding the waiting frame's state holds live (`liveHeld`), so a frame
+   above writes no value into a binding the waiting frame holds dead, which
+   block H's clause on dead bindings needs.
+
+`coverHeld` and `protectHeld` hold at every machine of every accepted run of
+`proof/Fixtures/OwnershipCases.lean`, and refuse a store with one entry
+target rewritten (commit `18132635b`, run 48117262315). So does the third,
+`typedChecks`, of every frame of those machines, the running one included,
+and it refuses a store with an entry target at a path its binding's value
+has no part at (commit `f3ef4791a`, run 48121148686). So does the fourth, and
+it refuses a state that holds the written binding dead (commit `fbbb4c8c9`,
+run 48121832284). The four also hold at every machine of `updateWhole`'s run
+(commit `8d27cf225`, run 48128547331), and over every accepted run on main's
+definitions after item 820's corrections (commit `df49c1f83`, run
+48133568294). No accepted run names a constant, so the third's case of a
+constant is checked on no run: `typedChecks` as committed answered false at
+one (`constLocal`), and the conjunct answers true. Item 819 made the first,
+second and fourth the clause `waitsHeld` and the third the conjunct
+`refsTyped` of `frameAgrees`, and the fixtures' check of every frame of every
+accepted run (`stackChecks`) now reads them in its one pass over the runs.
+
+The judgment that a write may be a proper prefix of a reference's place
+(`mayProperPrefix`) has no statement of its soundness: that where it answers
+no, no place the write selects is a proper prefix of a place the reference
+selects. Block D needs it for a row's own writes and block F for a call's
+written paths; block B's `ContentWriteKeepsValidity` is the other direction.
+
+### Block F's parts
+
+Block F is several thousand lines of Lean by item 819's count of its lemmas,
+an estimate, and its statements were false as written at five places (the
+table above). It is proved in four parts, each an item: part 1 first; part 2
+once part 1 has merged; parts 3 and 4, together, once part 1 and the other
+blocks' corrections of the shared definitions have merged (the invariant's
+clause of item 815, items 820's and 821's having merged; item 817's `CapturesKept`, its clause on
+what a transfer writes, its bound in `locHolds` and its ending of the
+references below a binding an event initializes; and a correction of
+`updateUnderRef`). A part reads a part that has merged through its lemmas,
+and one written beside it only through its statement as a premise.
+
+| Part | File | What it does | Premises it may take |
+| --- | --- | --- | --- |
+| 1 (item 819) | `Realizes.lean`, `OwnStatements.lean`, `OwnProofs/Interface.lean`, `OwnProofs/Calls.lean` | the five corrections: a premise on a body's names, a premise that no program writes a measure [TYPE-2] or forms a reference at one, the constants premise stated of the start's store and read by every step obligation (`Reached`), the clause for waiting frames (cover, protection, liveness) in place of `argsHeld`, and the typed-position conjunct of `frameAgrees`; the running frame's agreement as a hypothesis of `SuspendedFramesAgree`; `FramesAgree` as a premise of `EffectCover` and `CallAliasing`; the statement `WritesUnderRow`; and `OtherStepsAgree` | none |
+| 2, the cover (item 929) | `OwnProofs/Cover.lean` | `WritesUnderRow`: at a machine whose running frame agrees, each write of its step outside its activation lies under a place a `writes` entry of its row selects below an entry target; and `EffectCover` from it | `EffectCover` takes `FramesAgree` |
+| 3, calls and returns (item 930) | `OwnProofs/CallSteps.lean` | `CallEntryAgrees` and `ReturnAgrees` | D's `RowEventsAgree`, E's `EdgeKeepsAgreement`, `SuspendedFramesAgree`, B's `OverlapSound`, and the soundness of `mayProperPrefix` for a call's written paths |
+| 4, the waiting frames (item 931) | `OwnProofs/Waiting.lean` | `SuspendedFramesAgree` and `CallAliasing` | `WritesUnderRow`, D's `RowEventsAgree`, B's; `CallAliasing` takes `FramesAgree` |
+
+Part 2. A write access of a realized step is at a place one of its node's
+locations selects (`accessesMatch`), every such location rooted at a
+reference parameter lies under a `writes` entry of the row (`rowsCover`,
+`underRow`), and a location rooted at a reference parameter is selected from
+the parameter's entry binding (`rootSel`), which the premise on names keeps
+the body from binding again. What it needs: that the places an extended place
+selects lie under those its prefix selects, where the entry target holds an
+owned value, which the frame's agreement gives for a parameter the row
+reaches; and that two paths of fields, payloads and descriptor words judged
+one place are the same steps, so that it takes no statement of block B. The
+second is read from `stepJudge` and has no proof yet: if it fails, part 2
+takes `SameOrDisjointSound`.
+
+Part 3. At a call, the caller's frame after its row's events agrees with the
+state after its node but at the destination (`RowEventsAgree`), and so with
+the state at the node it resumes at (`EdgeKeepsAgreement`); the frames below
+it stay in agreement (`SuspendedFramesAgree`). The callee's frame agrees with
+its entry state: its activation is new, so it has no binding but its
+parameters and their entry bindings (a lemma that a strand's activation
+counter is above every activation the store holds); an owned argument fits
+its parameter's type (`callArgsMatch`); a reference argument selects, within
+its bounds (`locHolds`), a place that holds a value of the parameter's type
+at a typed position, from the caller's fit, `callsTyped` and the typed
+positions of the caller's own references, or, rooted at a named constant,
+from the constants premise and `callsTyped`, which also gives each reference
+parameter's own holder its fit (conjunct 6); the entries are apart
+(`refArgsApart`, `OverlapSound`). The clause for the caller as a waiting
+frame: cover from `callArgsMatch`, `writesFromRows` and `rowsCover`;
+liveness from the analysis refusing an argument rooted at a binding it holds
+dead, and `programArgsApart` keeping a consumed argument apart from the
+others; protection from `callStep` having ended every reference a written
+path may be a proper prefix of, which needs that judgment's soundness. A
+return ends the callee's activation, whose scope end ends no reference of a
+lower frame (their targets are not rooted in it), and writes the result,
+which fits the destination's type (`retFits`, `callsTyped`), into the
+destination the waiting frame agreed but at.
+
+Part 4. A write of the running frame outside its activation lies under one of
+its `writes` entries' places (`WritesUnderRow`), which lies, frame by frame
+down the stack, in a waiting frame's activation or under one of that frame's
+own `writes` entries' places (cover). So for each waiting frame: no reference
+it holds valid has the write as a proper prefix of its place, and its trace
+keeps it valid (protection); the write is into no binding it holds dead
+(liveness); and each of its values that contains the written place keeps its
+type's shape, since the place is the part of the writer's parameter's type in
+that value (typed positions) and the writer's entry target holds a value of
+that type after the step (`RowEventsAgree`), which needs a lemma that
+replacing a typed part of a value of a type's shape by a value of the part's
+type's shape keeps the shape (over `fitsF`). A self transfer of the running
+frame gives its entry bindings the references of its argument temporaries,
+which the clause already speaks of. `CallAliasing` then reads the cover at
+the first waiting frame against the call's written paths, selected in the
+current store, which the frame's unchanged bindings and valuation
+(`CapturesKept`) and the premise on measures keep selecting the places they
+selected at the call.
+
 ## The shared lemmas
 
 `OwnProofs/Store.lean`: what a whole-root write (`Store.setRoot`), the
@@ -1246,5 +1520,5 @@ across a step under the two machines' valuations
 (`frameAgrees_of_capturesKept`); and a frame's agreement, what a waiting frame
 holds and the waiting frames' agreement depend on a machine only through its
 store, its trace and the frames' valuations (`Realized.frameAgreesAt_valuedAt`,
-`argsHeldAt_valuedAt`, `suspendedAgree_valuedAt`), which carry the statements
+`waitsHeldAt_valuedAt`, `suspendedAgree_valuedAt`), which carry the statements
 concluded under `Realized.valuedAt` to the next machine.
