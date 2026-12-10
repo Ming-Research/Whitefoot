@@ -620,7 +620,7 @@ item 864 takes every piece's. Sizes are guesses in Lean lines.
 | 874 | `Recognize.lean` | `RecognitionExact`, `GrammarUnambiguous`, as implications | `ArmChoiceExact`, `LoweringExact`, `DerivationStepsBounded`, `GrammarFollowsInhabited` | nothing beyond the joints' | the stack machine follows any lowered tree, so two trees of one sequence are both its output | 2,000 to 2,500 |
 | 875 | `Delivery.lean` | `DeliveryRecursionExact` | none | the generated families of `D2` and `D3` whole | induction on the tree, the fuel bounded by the tokens; a path list keeps each outcome once (`eraseDups`) | 1,800 to 2,500 |
 | 876 | `RenderLex.lean` | `RenderLexes` as an implication | `LexShaped`, `GrammarDataLiteral`, `GrammarTablesBounded`, `FirstSound`, `FollowSound`, `LoweringExact` | the token pairs the layout joins without a space and the grammar can place side by side | which tokens the layout joins, which pairs the grammar can put side by side, and that each such pair forms the same two tokens | 2,500 to 3,500 |
-| 877 | `RenderInverse.lean` | `RenderParseInverse` as an implication | `RenderLexes`, `LexShaped`, `LexDeterministic`, `SegmentsPartition`, `RecognitionExact`, `GrammarUnambiguous` | nothing beyond item 504's run | a rendering's segments are its items; a token's range changes no judgment | 1,500 to 2,000 |
+| 877 | `RenderInverse.lean`, with four `RenderInverse*.lean` files ("Item 877's proof") | `RenderParseInverse` as an implication | `RenderLexes`, `LexShaped`, `LexDeterministic`, `SegmentsPartition`, `RecognitionExact`, `GrammarUnambiguous`; the proof takes all six | both halves over the conformance cases ("Item 877's proof") | a rendering's segments are its items; a token's range changes no judgment | 1,500 to 2,000; 3,569 delivered |
 | 878 | `Worked.lean` | `WorkedExampleCanonical` as an implication | `RecognitionExact`, `GrammarUnambiguous` | the kernel's time for a Boolean `Shapes` check and for the rendering on the literal tree, with literal constants (lexing EX-1 is 0.71 s) | literal bytes and a literal tree, checked by the kernel with literal constants | 800 to 1,200 |
 | 864 | `Compose.lean`, which it creates | every implication composed; every row of part L2 `proved`; this section brought up to date | every statement above | | | 200 to 400 |
 
@@ -935,6 +935,66 @@ smallest `proof-build-cached` cell, 75 s; the hosted classes run the kernel
 more slowly than the 14900K (guess: up to twice), and `ShapeCert` adds a
 module with code, as case v did, so the full check's run of `proof.yml` reads
 the stage on a hosted class before the merge.
+
+### Item 877's proof
+
+`renderParseInverse_of` in `SyntaxProof/RenderInverse.lean` proves
+`RenderParseInverse` from all six premises row 877 allows. The proof takes
+`SegmentsPartition` for the segments of a rendering: adjacent ranges from its
+start to its end, each nonempty. Without it, the proof would show that
+`eraseDups` keeps the increasing list of segment starts whole.
+
+The lemmas lie in five files, none over 1,100 lines.
+`RenderInverseLex.lean` and `RenderInverseTree.lean` build side by side, and
+so do `RenderInverseLayout.lean` and `RenderInverseChunks.lean`, which import
+the tree file.
+
+| File | Lines | What it proves |
+| --- | --- | --- |
+| `RenderInverseLex.lean` | 1,013 | raw formation of bytes that end in an LF, followed by more bytes, is the formation of each part (`formSegment_append`, `formSegment_split`, `formSegment_join`); a shaped token's text is nonempty and holds no LF |
+| `RenderInverseTree.lean` | 936 | a token's range changes no judgment and no rendering, which is the second half (`canonical_unique`); every top-level item and graph row leads with a leaf; the shapes of `program`, `graph_file` and `graph_segment`; what a derived record's judgment says of its segments |
+| `RenderInverseLayout.lean` | 615 | a rendering is its items, with one LF or an empty line between two of them and one LF at the end; no line inside an item begins with a lower byte |
+| `RenderInverseChunks.lean` | 347 | segment starts fall only where an item's chunk begins; the bytes between two chunk starts are those chunks |
+| `RenderInverse.lean` | 658 | each run of items forms its tokens again; every segment passes; the composition |
+
+The lexer lemma is this piece's own and is proved from `formAt`'s
+definition. Item 865's `Lexer.lean` proves raw formation's statements, and
+item 864 may merge the two files where they overlap.
+
+A run of a graph record's rows that holds no module row is no graph record
+on its own. The proof extends such a run until it holds one:
+
+- a run of package rows alone runs on to the first module row;
+- a run of entry rows alone runs back from the last module row.
+
+Both the extended run and the part added form their tokens by
+`RenderLexes`. The split at the LF between the two parts then leaves the
+run's own tokens (`form_right`, `form_left`).
+
+Before the proof, both halves were evaluated over the conformance cases.
+The throwaway commit 93aff023f, over the branch at ec5f73b0c (main at
+f24d7df5f merged), has `proof/Syntax.lean` evaluate them on every derived
+record of every case of the overlay:
+
+- the first half by the fixture's `checkRenderDerives`;
+- the second by `rendering t == rendering t.erase`, its core.
+
+The definitions both halves read are the same as at item 504's run:
+`git diff 43482cda5` over `Render.lean`, `Lexer.lean`, `Segments.lean`,
+`Front.lean`, `Derive.lean`, `Terminals.lean`, `Grammar.lean`,
+`Literals.lean` and `SyntaxStatements.lean` is empty. Run 48572687603 on
+2026-12-10, stage `proof-syntax`, took 11.2 s, 10 s of it for the
+evaluation. It prints its counts last as problems, so it exits 1. The
+commit's first run, 48539375335, ran the same evaluation, but the work kept
+no copy of its output.
+
+| Half | Cases | Records | Failing |
+| --- | --- | --- | --- |
+| the first, on records that name no field by a mode word | 3,241 | 3,723 | 0 |
+| the second | 3,241 | 3,723 | 0 |
+
+Of the 3,362 cases, 3,241 have a derived record, and no derived record names
+a field by a mode word.
 
 ### Fixes to the shared statements
 
