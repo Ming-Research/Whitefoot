@@ -3069,7 +3069,7 @@ impl Representation<'_, '_> {
                         IrType::Array { element: inner, .. } => (
                             element(inner)?,
                             IrOperation::ArrayIndex {
-                                root: crate::IrArrayRoot::Value(value),
+                                root: value,
                                 offset: *offset,
                                 target_domain: (*domain).into(),
                             },

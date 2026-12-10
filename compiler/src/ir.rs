@@ -689,12 +689,6 @@ impl IrGlobalConstant {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum IrArrayRoot {
-    Value(IrValueId),
-    Constant(IrConstantId),
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum IrTargetDomainObligation {
     RuntimeSizedAllocation,
     ElementAddress,
@@ -1036,11 +1030,12 @@ pub enum IrOperation {
     FullArrayConversion {
         value: IrValueId,
     },
-    /// One discharged source subscript read [OP-4]: the checker has already
-    /// derived the bounds obligation, so no runtime branch is emitted in any
-    /// build mode; the offset is consumed directly.
+    /// One discharged source subscript read [OP-4] of the inline array
+    /// `root`: the checker has already derived the bounds obligation, so no
+    /// runtime branch is emitted in any build mode; the offset is consumed
+    /// directly.
     ArrayIndex {
-        root: IrArrayRoot,
+        root: IrValueId,
         offset: IrValueId,
         target_domain: IrTargetDomainObligation,
     },
@@ -1092,12 +1087,6 @@ pub enum IrOperation {
     /// [REF-4] the range reference over every element in segment order.
     SegmentsAll {
         segments: IrValueId,
-    },
-    /// [MSR-1] the one measure a runtime-capacity `Array<T>` has, read from
-    /// the `len` word at the head of its block. `buffer` is the block's
-    /// address.
-    BufferMeasure {
-        buffer: IrValueId,
     },
     /// [BLK-2] `fixed_vector`: one frame-resident run of the defined type's own
     /// capacity, whose window is empty. Every slot is raw and the two
@@ -1202,14 +1191,6 @@ pub enum IrOperation {
     CellFree {
         nominal: IrNominalId,
         value: IrValueId,
-    },
-    /// One discharged source subscript read [OP-4]; see [`Self::ArrayIndex`].
-    /// `buffer` is the block's address, and the element address is one
-    /// `inbounds` step into it.
-    BufferIndex {
-        buffer: IrValueId,
-        offset: IrValueId,
-        target_domain: IrTargetDomainObligation,
     },
     /// One semantics-preserving wide-probe step over a `u8` buffer.
     ///
@@ -1736,7 +1717,6 @@ impl IrOperation {
             | Self::SegmentsMeasure { .. }
             | Self::SegmentSlice { .. }
             | Self::SegmentsAll { .. }
-            | Self::BufferMeasure { .. }
             | Self::Window
             | Self::ContainerMeasure { .. }
             | Self::RunIndex { .. }
@@ -1749,7 +1729,6 @@ impl IrOperation {
             | Self::WindowBlockNew { .. }
             | Self::WindowGrow { .. }
             | Self::CellFree { .. }
-            | Self::BufferIndex { .. }
             | Self::BufferProbeSkip { .. }
             | Self::SliceFromBuffer { .. }
             | Self::SliceFromRun { .. }

@@ -168,6 +168,7 @@ def main():
     else:
         items, images, part = items_downstream(sys.argv[4]), True, sys.argv[5]
         title = f"{sys.argv[4]} {part}"
+    title = os.environ.get("IDENTITY_LABEL", "") + title
     shard, shards = map(int, part.split("/"))
     items = [item for index, item in enumerate(items) if index % shards == shard - 1]
     sys.exit(report(title, *compare(base, head, items, images)))

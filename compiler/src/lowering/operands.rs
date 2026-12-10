@@ -1,8 +1,6 @@
 //! Runtime value uses shared by capture selection, CFG transfer, storage and emission.
 
-use super::{
-    IrArrayRoot, IrDrop, IrDropSubject, IrInstruction, IrOperation, IrTerminator, IrValueId,
-};
+use super::{IrDrop, IrDropSubject, IrInstruction, IrOperation, IrTerminator, IrValueId};
 
 fn copied(value: &IrValueId) -> IrValueId {
     *value
@@ -201,10 +199,7 @@ macro_rules! operation_operands {
             IrOperation::KeySetReadKey { set, index, out } => {
                 vec![$value(set), $value(index), $value(out)]
             }
-            IrOperation::ArrayIndex { root, offset, .. } => match root {
-                IrArrayRoot::Value(value) => vec![$value(value), $value(offset)],
-                IrArrayRoot::Constant(_) => vec![$value(offset)],
-            },
+            IrOperation::ArrayIndex { root, offset, .. } => vec![$value(root), $value(offset)],
             IrOperation::BufferFill { length, value, .. } => vec![$value(length), $value(value)],
             IrOperation::SegmentsFill { lengths, value, .. } => {
                 vec![$value(lengths), $value(value)]
@@ -215,9 +210,7 @@ macro_rules! operation_operands {
             IrOperation::PagedPageLen { .. } => vec![],
             IrOperation::PagedPage { paged, index } => vec![$value(paged), $value(index)],
             IrOperation::SegmentSlice { segments, index } => vec![$value(segments), $value(index)],
-            IrOperation::BufferMeasure { buffer } | IrOperation::SliceFromBuffer { buffer } => {
-                vec![$value(buffer)]
-            }
+            IrOperation::SliceFromBuffer { buffer } => vec![$value(buffer)],
             IrOperation::ContainerMeasure { container, .. } => vec![$value(container)],
             IrOperation::RunIndex { run, offset, .. } => vec![$value(run), $value(offset)],
             IrOperation::RunBoundary { run, value, .. } => std::iter::once($value(run))
@@ -248,7 +241,6 @@ macro_rules! operation_operands {
             } => {
                 vec![$value(slice), $value(start), $value(end)]
             }
-            IrOperation::BufferIndex { buffer, offset, .. } => vec![$value(buffer), $value(offset)],
             IrOperation::BufferProbeSkip {
                 buffer,
                 index,

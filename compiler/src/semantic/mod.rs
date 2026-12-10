@@ -61,18 +61,17 @@ pub(crate) use loop_permission::{
 };
 
 pub(crate) use model::{
-    BindingId, CheckedArrayRoot, CheckedBodyDisposition, CheckedBooleanOperation,
-    CheckedBufferRoot, CheckedConst, CheckedContainerRoot, CheckedConversionMode, CheckedDrop,
-    CheckedEffectStep, CheckedElement, CheckedEnumType, CheckedExpression, CheckedFloatOperation,
-    CheckedFunction, CheckedIntegerOperation, CheckedLoopId, CheckedMatchArm,
-    CheckedMatchSelection, CheckedMatchType, CheckedMeasure, CheckedMode, CheckedNominalKind,
-    CheckedNumericType, CheckedOwnedTakeCleanup, CheckedParameter, CheckedPlaceStep,
-    CheckedProgramData, CheckedProjectedDrop, CheckedRangeElementPlace, CheckedRangeRoot,
-    CheckedRangeSource, CheckedReleaseClass, CheckedSegmentIndex, CheckedSegmentSelect,
-    CheckedSegmentSource, CheckedSetTarget, CheckedShared, CheckedStatement, CheckedTarget,
-    CheckedTargetDomainObligation, CheckedTargetKind, CheckedType, CheckedValue,
-    CheckedWritablePlace, FunctionId, FunctionMentions, MeasureCell, MeasuredKind, NominalId,
-    PropagationContext, WindowShape,
+    BindingId, CheckedArrayRoot, CheckedBodyDisposition, CheckedBooleanOperation, CheckedConst,
+    CheckedContainerRoot, CheckedConversionMode, CheckedEffectStep, CheckedElement,
+    CheckedEnumType, CheckedExpression, CheckedFloatOperation, CheckedFunction,
+    CheckedIntegerOperation, CheckedLoopId, CheckedMatchArm, CheckedMatchSelection,
+    CheckedMatchType, CheckedMeasure, CheckedMode, CheckedNominalKind, CheckedNumericType,
+    CheckedOwnedTakeCleanup, CheckedParameter, CheckedPlaceStep, CheckedProgramData,
+    CheckedProjectedDrop, CheckedRangeElementPlace, CheckedRangeSource, CheckedReleaseClass,
+    CheckedSegmentIndex, CheckedSegmentSelect, CheckedSegmentSource, CheckedSetTarget,
+    CheckedShared, CheckedStatement, CheckedTarget, CheckedTargetDomainObligation,
+    CheckedTargetKind, CheckedType, CheckedValue, FunctionId, FunctionMentions, MeasureCell,
+    MeasuredKind, NominalId, WindowShape,
 };
 
 /// Numbered rule owning one post-resolution semantic rejection.

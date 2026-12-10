@@ -167,7 +167,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
         &mut self,
         result: IrValueId,
         ty: IrType,
-        root: IrArrayRoot,
+        root: IrValueId,
         offset: IrValueId,
         target_domain: IrTargetDomainObligation,
     ) -> Result<(), BackendFailure> {
@@ -182,17 +182,10 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
         {
             return Err(BackendFailure::InvalidIr);
         }
-        let root_type = match root {
-            IrArrayRoot::Value(value) => self
-                .function
-                .value_type(value)
-                .ok_or(BackendFailure::InvalidIr)?,
-            IrArrayRoot::Constant(id) => self
-                .program
-                .constant(id)
-                .ok_or(BackendFailure::InvalidIr)?
-                .ty(),
-        };
+        let root_type = self
+            .function
+            .value_type(root)
+            .ok_or(BackendFailure::InvalidIr)?;
         let IrType::Array { element, .. } = root_type else {
             return Err(BackendFailure::InvalidIr);
         };
@@ -201,12 +194,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
         }
 
         let array_type = self.output.type_name(self.program, root_type)?;
-        let root_pointer = match root {
-            IrArrayRoot::Value(value) => self.value_place(value)?,
-            IrArrayRoot::Constant(id) => {
-                constant_symbol(self.program.constant(id).ok_or(BackendFailure::InvalidIr)?)
-            }
-        };
+        let root_pointer = self.value_place(root)?;
         let element_pointer = self.next_temporary()?;
         writeln!(
             self.output,

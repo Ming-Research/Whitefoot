@@ -643,8 +643,16 @@ The `cold-check` reading itself, C1 against main: 41.709 s over 41.654 s,
 -0.52 to +0.31 in a hundred, inside the 1-in-a-hundred resolution; the check
 does not lower, so the numbering moves nothing there.
 
-### Results so far
+### Results
 
+- The debug comparison on C1 and C2. With both sides numbered and the
+  comparison requiring equal functions, the temporary workflow's corpus
+  parts and sanitized conformance cases passed on C1 (47c2202c4, run
+  48523070149, today's lowering emitted) and on C2 (c56472100, run
+  48525653558, the rewrites emitted): no function of either differed.
+  The unit tests that failed on C2 read the walk's own construction
+  (chunk construction counts, and a removed capture's undefined value
+  slot); f3a037b61 and 5d5e5eaaf say what each now reads.
 - Images of C1 against main (`firn-bytes` `scenarios=cold-build` on
   a28c9d5c2, which is C1 with main merged in; runs 48525678831 and
   48527904813): firn-test's LLVM text is 113,323 bytes shorter (32,620,294
@@ -654,3 +662,68 @@ does not lower, so the numbering moves nothing there.
   shorter and its program, of the same 1,824,656 bytes, differs in 3,900.
   The twins read 0 for both. These differences are the numbering's alone:
   C1 changes nothing else the backend reads.
+- Identity (criterion 1), C1 against the head 346383d1a (run 48545431348
+  of the temporary workflow): every one of the 2,018 LLVM texts of the
+  corpus (1,009 conformance run cases and `tests/programs` programs, plain
+  and `--par`), the LLVM text and image of the five compute kernels (20),
+  of firn-test (4, plain and `--par --par-call-grain off`), of halo-e2e
+  (4) and of Snowghost's 26 entries (104) is byte-identical. The criterion
+  holds with no difference to explain.
+- Images against main (criterion 2), `firn-bytes` `scenarios=cold-build`
+  on the head (runs 48545505291, 48556143476, 48554580519): firn-test reads
+  30,408,523 and 499,878 places, and halo-e2e's text is 52,536 bytes
+  shorter with 3,900 places of its program, the counts C1 read. Snowghost's
+  layout oracle, not read on C1, has a text 60,127 bytes shorter
+  (28,519,942 against 28,580,069) differing in 24,515,064 places, and a
+  program of the same 2,433,456 bytes differing in 100,482; the identity
+  above makes them C1's too. Every difference from main is the numbering's.
+- Front end (criterion 4), `firn-build` on the head against main
+  (385b48b17), 6 rounds each: `cold-build` `front_end` of firn-test 56.06
+  against 56.78 s, -2.16 to -0.51 in a hundred (run 48558910410; `wall`
+  told lower, -1.28 to -0.14); of halo-e2e 29.20 against 29.61 s, -2.43 to
+  -0.94 (run 48566073750; `wall` lower, -1.39 to -0.33); of Snowghost
+  53.08 against 53.44 s, -0.91 to +0.83 (run 48570880162; `wall` within 1
+  in a hundred); firn-test's `edit-function-body` `front_end` 29.28
+  against 29.97 s, -3.61 to -0.11 (run 48548885542; `wall` -1.49 to +0.01,
+  not told apart when the time ran out). No front end is told higher, so
+  the criterion holds. The prediction held for firn-test and halo-e2e and
+  was not told apart for Snowghost, and the saving is less than the 3.8 in
+  a hundred the rewrites and the comparison added in #526: generation now
+  pays for the rewrites in place of the walk, and what they cost beyond the
+  walk is not measured here (guess).
+- Timing of images that differ from main (criterion 3), on the head.
+  `compiler-compare` (runs 48547712673 to 48578882310): 22 of its 23
+  pieces within 2 in a hundred, `remove-insert-1000000` lower.
+  `compute-regression` (runs 48557048437, 48570510006, 48577728946): 12 of
+  its 15 pieces within 2 in a hundred; `mandelbrot-w1` told higher, +0.05
+  to +1.00 in a hundred in 6 rounds; `fir-w1` without a conclusion, its
+  twin's interval holding no 1; `quadrature-w4` ended for time, -18.88 to
+  +24.08. `compare-firn` (run 48557586411) stopped before timing: its
+  two-server-CPU pieces need more physical cores than the NUC has.
+
+### Tests after the comparator
+
+The comparison tests of `lowering/rewrite/tests.rs` fell in two classes.
+
+- Guards of defects #526 fixed, rewritten to assert the property the fix
+  established, each shown red through `run_tests` on a control commit
+  that undoes the fix: an atomic block over two objects whose returns
+  release before the objects are given up
+  (`returns_from_an_atomic_block_over_two_objects_release_before_giving_them_up`);
+  an exit through a lazily taken group whose releases sit on the exit's own
+  edge (`an_exit_through_a_lazily_taken_group_releases_on_its_edge`); a
+  bound spawn in a block control never leaves, never awaited
+  (`a_spawn_whose_block_never_reaches_its_end_is_never_awaited`); and roots
+  that keep no slot when every access takes their value
+  (`ordinary_statements_and_loops_keep_every_root_as_a_value`). The order
+  in which a function's helpers are numbered, which the sort of
+  `source_calls` and the comparison had held, has its own test
+  (`helpers_are_numbered_in_the_order_of_their_statements`), red on two
+  controls: every helper filed before the loop splits, and the helpers in
+  reverse order.
+- The other 34, renamed `*_are_rewritten` or `*_is_rewritten`, rewrite their
+  program under every overlap mode, which in a build with debug assertions
+  validates each step's output, and check that the functions they name are
+  given. They were kept whole rather than cut to those that reach a step
+  no test of `driver/tests/lowering_corners.rs` reaches: which step each
+  test alone reaches is not measured.

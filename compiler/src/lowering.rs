@@ -8,9 +8,8 @@
 
 use crate::ir::*;
 use crate::semantic::{
-    CheckedBooleanOperation, CheckedConversionMode, CheckedElement,
-    CheckedFloatOperation, CheckedIntegerOperation, CheckedNumericType,
-    CheckedTargetDomainObligation, CheckedType,
+    CheckedBooleanOperation, CheckedConversionMode, CheckedElement, CheckedFloatOperation,
+    CheckedIntegerOperation, CheckedTargetDomainObligation, CheckedType,
 };
 
 mod operands;
@@ -121,21 +120,6 @@ fn lower_type(erasure: TypeLowering<'_>, value: CheckedType) -> Result<IrType, L
                 })
                 .transpose()?,
         },
-    })
-}
-
-const fn lower_numeric_type(value: CheckedNumericType) -> Result<IrType, LoweringFailure> {
-    Ok(match value {
-        CheckedNumericType::Integer(integer) => IrType::Integer {
-            width: integer.width(),
-            signed: integer.signed(),
-        },
-        CheckedNumericType::Float(float) => IrType::Float {
-            width: float.width(),
-        },
-        CheckedNumericType::GenericInteger(_) | CheckedNumericType::GenericFloat(_) => {
-            return Err(LoweringFailure::InvalidCheckedProgram);
-        }
     })
 }
 

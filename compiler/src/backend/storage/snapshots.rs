@@ -869,7 +869,6 @@ impl<'a> SnapshotFacts<'a> {
                 | IrOperation::ConstructStruct { .. }
                 | IrOperation::ConstructEnum { .. }
                 | IrOperation::ContainerMeasure { .. }
-                | IrOperation::BufferMeasure { .. }
                 | IrOperation::SliceMeasure { .. }
                 | IrOperation::SliceFromRun { .. }
                 | IrOperation::SliceFromBuffer { .. }

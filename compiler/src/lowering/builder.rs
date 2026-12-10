@@ -20,9 +20,9 @@ mod work;
 use crate::CheckedProgram;
 use crate::NodePath;
 use crate::semantic::{
-    CheckedEffectStep, CheckedExpression, CheckedMeasure, CheckedMode, CheckedNominalKind,
-    CheckedParameter, CheckedProgramData, CheckedProjectedDrop, CheckedShared, CheckedStatement,
-    CheckedValue, FunctionPermissions, MeasureCell, MeasuredKind,
+    CheckedEffectStep, CheckedExpression, CheckedMode, CheckedNominalKind, CheckedParameter,
+    CheckedProgramData, CheckedProjectedDrop, CheckedShared, CheckedStatement, CheckedValue,
+    FunctionPermissions,
 };
 
 use super::*;
@@ -1197,20 +1197,5 @@ impl<'program> IrBuilder<'program> {
             .get(element.index())
             .copied()
             .ok_or(LoweringFailure::InvalidCheckedProgram)
-    }
-
-}
-
-/// The compile-time value of one [MSR-1] measure cell, when the table fixes
-/// it. A cell the table gives the measured value's own extent is loaded at
-/// run time instead, which is the `None` case.
-const fn fixed_measure(measure: CheckedMeasure, measured: MeasuredKind) -> Option<u64> {
-    match measure.cell(measured) {
-        MeasureCell::ExactConstant(value) => Some(value),
-        MeasureCell::ExactExtent
-        | MeasureCell::ExactTypeConstant
-        | MeasureCell::ExactRuntime
-        | MeasureCell::Bounded
-        | MeasureCell::Absent => None,
     }
 }
