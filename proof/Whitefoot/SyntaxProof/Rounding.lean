@@ -297,13 +297,13 @@ theorem nearestEven_ok {sn sd : Nat} (hsd : 0 < sd) : NearOk (nearestEven sn sd)
   have hc : sd * d = d * sd := Nat.mul_comm sd d
   have hs : (d + 1) * sd = d * sd + sd := by rw [Nat.add_mul, Nat.one_mul]
   by_cases c1 : 2 * r > sd
-  · rw [if_pos c1, hs]
+  · rw [ite_eq_left c1, hs]
     refine ⟨fun _ => ⟨?_, ?_⟩, fun _ => ⟨?_, ?_⟩⟩ <;> omega
-  · rw [if_neg c1]
+  · rw [ite_eq_right c1]
     by_cases c2 : 2 * r < sd
-    · rw [if_pos c2]
+    · rw [ite_eq_left c2]
       refine ⟨fun _ => ⟨?_, ?_⟩, fun _ => ⟨?_, ?_⟩⟩ <;> omega
-    · rw [if_neg c2]
+    · rw [ite_eq_right c2]
       rcases hpar with hp | hp
       · rw [hp, Nat.add_zero]
         refine ⟨fun _ => ⟨?_, ?_⟩, fun hq => absurd hq (by omega)⟩ <;> omega
@@ -378,7 +378,7 @@ theorem holds_plain {f : FloatFmt} {b : FloatBits} {x : Ratio} (hm : 0 < b.m)
       unfold FloatBits.closed
       rw [p]
       all_goals decide
-    rw [if_pos hc, Bool.and_eq_true, e1, e2]
+    rw [ite_eq_left hc, Bool.and_eq_true, e1, e2]
     constructor
     · rintro ⟨h1, h2⟩
       exact ⟨fun _ => ⟨by omega, h2⟩, fun q => absurd q (by omega)⟩
@@ -389,7 +389,7 @@ theorem holds_plain {f : FloatFmt} {b : FloatBits} {x : Ratio} (hm : 0 < b.m)
       unfold FloatBits.closed
       rw [p]
       all_goals decide
-    rw [if_neg hc, Bool.and_eq_true, e3, e4]
+    rw [ite_eq_right hc, Bool.and_eq_true, e3, e4]
     constructor
     · rintro ⟨h1, h2⟩
       exact ⟨fun q => absurd q (by omega), fun _ => ⟨by omega, h2⟩⟩
@@ -429,7 +429,7 @@ theorem holds_bottom {f : FloatFmt} {b : FloatBits} {x : Ratio} (hm : b.m = 2 ^ 
   rw [l1, l3] at e1
   rw [l2] at e2
   unfold FloatBits.holds
-  rw [if_pos hc, Bool.and_eq_true, hlow, e1]
+  rw [ite_eq_left hc, Bool.and_eq_true, hlow, e1]
   unfold FloatBits.upper
   rw [e2, hm]
   constructor
@@ -537,9 +537,9 @@ theorem round_forward {f : FloatFmt} {neg : Bool} {x : Ratio} {b : FloatBits}
   · -- The significand rounded up to `2 ^ p`: the bits are `2 ^ (p - 1)` at `q0 + 1`.
     rw [roundFinish_top hMt] at h
     by_cases hc : q0 + 1 > f.emax - ((f.prec - 1 : Nat) : Int)
-    · rw [if_pos hc] at h
+    · rw [ite_eq_left hc] at h
       simp at h
-    · rw [if_neg hc] at h
+    · rw [ite_eq_right hc] at h
       have hbe := Option.some.inj h
       have hbm : b.m = 2 ^ (f.prec - 1) := by subst hbe; rfl
       have hbq : b.q = q0 + 1 := by subst hbe; rfl
@@ -564,9 +564,9 @@ theorem round_forward {f : FloatFmt} {neg : Bool} {x : Ratio} {b : FloatBits}
       exact hb rfl
     rw [roundFinish_ne hMt hM0] at h
     by_cases hc : q0 > f.emax - ((f.prec - 1 : Nat) : Int)
-    · rw [if_pos hc] at h
+    · rw [ite_eq_left hc] at h
       simp at h
-    · rw [if_neg hc] at h
+    · rw [ite_eq_right hc] at h
       have hbe := Option.some.inj h
       have hbm : b.m = M := by subst hbe; rfl
       have hbq : b.q = q0 := by subst hbe; rfl
@@ -650,7 +650,7 @@ theorem round_converse {f : FloatFmt} {neg : Bool} {x : Ratio} {b : FloatBits}
       have hM := nearOk_unique hsd' hok (nearestEven_ok hsd')
       rw [roundBinary_eq, hq0, ← hM, roundFinish_top rfl]
       have hc : ¬ (b.q - 1 + 1 > f.emax - ((f.prec - 1 : Nat) : Int)) := by omega
-      rw [if_neg hc, Int.sub_add_cancel, hbot.1]
+      rw [ite_eq_right hc, Int.sub_add_cancel, hbot.1]
     · -- At or above `2 ^ (q + p - 1)`: the significand at `q` rounds to `2 ^ (p - 1)`.
       have hLge := exp_lt hcase hL1
       have hq0 : roundExp f x = b.q := by
@@ -670,7 +670,7 @@ theorem round_converse {f : FloatFmt} {neg : Bool} {x : Ratio} {b : FloatBits}
       rw [roundBinary_eq, hq0, ← hM,
         roundFinish_ne (m0 := b.m) (show b.m ≠ 2 ^ f.prec by omega) (show b.m ≠ 0 by omega)]
       have hc : ¬ (b.q > f.emax - ((f.prec - 1 : Nat) : Int)) := by omega
-      rw [if_neg hc]
+      rw [ite_eq_right hc]
   · have hok := (holds_plain (by omega) hbot).mp hh
     have hq0 : roundExp f x = b.q := by
       rw [hq0def]
@@ -696,7 +696,7 @@ theorem round_converse {f : FloatFmt} {neg : Bool} {x : Ratio} {b : FloatBits}
     rw [roundBinary_eq, hq0, ← hM,
       roundFinish_ne (m0 := b.m) (show b.m ≠ 2 ^ f.prec by omega) (show b.m ≠ 0 by omega)]
     have hc : ¬ (b.q > f.emax - ((f.prec - 1 : Nat) : Int)) := by omega
-    rw [if_neg hc]
+    rw [ite_eq_right hc]
 
 end RoundingProof
 
