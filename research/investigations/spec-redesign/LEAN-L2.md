@@ -784,6 +784,19 @@ upper end with none of those bits holding it.
 
 `SyntaxProof/Rounding.lean` then proves the statement.
 
+Before its proofs, item 872 ran its statements again as item 504 did: a
+throwaway commit, 3ff2cbdd3, over the branch at f7f7e07d5, has
+`proof/Syntax.lean` as 34a04544c has it; run 48532435190, 2026-12-10, stage
+`proof-syntax`, 52.1 s, exiting 1 as above. Over 3,362 cases, a token's
+symbols overlap pairwise on 714,596 tokens of 3,360 cases, and `FirstSound`,
+`ArmChoiceExact` and `FollowSound` hold at 2,317,162 nodes of 3,241 cases in
+one pass and on 3,705 trees of 3,223 cases node by node, with 0 failing, the
+counts of the table above. `TablesClosed` is evaluated on the model's tables
+by the fixture's `#guard`s, which every build of the fixtures runs and which
+held in that run's build. `SyntaxProof/Select.lean` then proves the four
+statements, the last three from `GrammarTablesBounded` and
+`GrammarStrongLL2`.
+
 ### Fixes to the shared statements
 
 A piece that finds a joint, a statement or a definition of the shared files
