@@ -320,13 +320,15 @@ def RowEventsAgree : Prop :=
     frameAgrees R.tc (R.val (m.afterRow s store evs) f) store (m.afterRow s store evs).trace b f.act
       ctl.pendingDest.toList ctl.releasedPlaces o = true
 
-/-- Block E (#818): agreement with the state after a node is agreement with
+/-- Block E (#926): agreement with the state after a node is agreement with
 the state on entry to each node its edges reach, a successor or the loop
 head its backedge returns to. A node's state joins its forward predecessors';
 a loop head's gives its reference variables the entering edges'
 descriptions joined with what its summary holds of its backedges, validity
-meeting over both (`enterHolders`). The program's form has the scopes agree
-where the edges meet (`scopesClosed`). -/
+meeting over both (`enterHolders`). The program is formed
+(`programFormed`): an edge is the structural graph's (`Body.edgesFormed`),
+so the pass judged the state it reaches against the node it leaves, and the
+scopes agree where the edges meet (`scopesClosed`). -/
 def EdgeKeepsAgreement : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (fn j k : Nat) (b : Body Ty)
     (node : Node Ty) (o a : AState Ty) (val : Valuation) (store : Store) (trace : History) (act : ActId)
@@ -353,7 +355,7 @@ def SuspendedFramesAgree : Prop :=
 
 /-! ## The obligations, one per kind of step -/
 
-/-- Block E (#818): the machine a realized run starts with agrees: the entry
+/-- Block E (#926): the machine a realized run starts with agrees: the entry
 takes no parameter, and its state on entry is the entry state, whose
 reference variables' descriptions are joined with the header's summary where
 node 0 is a loop head (`enterHolders`). -/
@@ -361,7 +363,7 @@ def StartAgrees : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty),
     RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val → R.AllAgree (Machine.start R.code)
 
-/-- Block E (#818): a step a strand owes after a scope exit, a release or an
+/-- Block E (#927): a step a strand owes after a scope exit, a release or an
 end of life, keeps the invariant. -/
 def OwedStepAgrees : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
@@ -379,7 +381,7 @@ def GotoStepAgrees : Prop :=
     R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
     R.result m st f = .ok store evs (.goto n) → R.AllAgree m'
 
-/-- Block E (#818): a realized row step that leaves scopes keeps the
+/-- Block E (#927): a realized row step that leaves scopes keeps the
 invariant: the bindings that leave scope, and the releases the strand then
 owes. -/
 def ScopeExitStepAgrees : Prop :=
