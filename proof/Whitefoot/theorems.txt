@@ -46,7 +46,7 @@ IntegerMatchSelectsOne L2 open
 ConstructTableTotal L2 open
 
 # #867 SyntaxProof/Rounding.lean
-RoundBinaryExact L2 open
+RoundBinaryExact L2 proved roundBinaryExact
 
 # #869 SyntaxProof/GrammarData.lean
 GrammarDataLiteral L2 open
