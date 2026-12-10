@@ -92,7 +92,7 @@ theorem numericRun_lf : ∀ (w v : Bytes) (prev : Nat),
       · simp at hh
       · simp only [List.cons_append, List.head?_cons, Option.some.injEq] at hh
         subst hh
-        rw [numericRun_dots, numericRun_dots]
+        simp only [List.cons_append, numericRun_dots]
     · have h' : ¬ (c = 0x2E ∧ (w ++ 10 :: v).head? = some 0x2E) := by
         rcases w with _ | ⟨d, w⟩ <;> simpa using h
       rw [numericRun_cons prev c _ h', numericRun_cons prev c _ h, numericRun_lf w v c]
@@ -107,6 +107,7 @@ theorem numericRun_le_lf : ∀ (w : Bytes) (prev : Nat), numericRun prev (w ++ [
       · simp at hh
       · simp only [List.cons_append, List.head?_cons, Option.some.injEq] at hh
         subst hh
+        simp only [List.cons_append]
         rw [numericRun_dots]
         omega
     · rw [numericRun_cons prev c _ h]
@@ -238,10 +239,10 @@ theorem scanQuoted_step_congr (q op k1 k2 p c : Nat) (X Y : Bytes)
   · simp only [List.head?_cons, Option.some.injEq] at hhd
     subst hhd
     simp only [List.tail_cons] at hesc
-    have hu2' := hu2 (by simp)
-    by_cases he : (f == 0x5C || f == 0x6E || f == 0x74 || f == 0x72 || f == 0x75 || f == q) = true
-    · simp only [scanQuoted, hu, hu2', hraw, hesc f rfl he]
-    · simp only [scanQuoted, hu, hu2', hraw, he]
+    have hu2' := hu2 (List.cons_ne_nil _ _)
+    cases he : (f == 0x5C || f == 0x6E || f == 0x74 || f == 0x72 || f == 0x75 || f == q)
+    · simp only [scanQuoted, hu, hu2', hraw, he, Bool.false_eq_true, ↓reduceIte]
+    · simp only [scanQuoted, hu, hu2', hraw, he, hesc f rfl he, ↓reduceIte]
 
 theorem esc_ten (q : Nat) (hq : q ≠ 10) :
     ¬ ((10 == 0x5C || 10 == 0x6E || 10 == 0x74 || 10 == 0x72 || 10 == 0x75 || 10 == q) = true) := by
@@ -373,26 +374,25 @@ theorem formAt_congr (pos b : Nat) (X Y : Bytes)
   · simp only [List.head?_cons, Option.some.injEq] at hh
     subst hh
     simp only [List.tail_cons] at hlab hneg
-    rcases hs : scanQuoted b pos ((c :: Y).length + 1) (pos + 1) (c :: Y) with m | ⟨r, s, e, wh⟩
-    · have hc := hchr m hs
-      by_cases hl : isLowerByte c = true <;> by_cases hd : isDigitByte c = true
-      · simp only [formAt, hu, hsp, hlc, hmode, huc, hnum, hop, hq, hs, h2, hc, hl, hd,
-          hlab c rfl hl, hneg c rfl hd, List.head?_cons, Option.map_some, Option.getD_some]
-      · simp only [formAt, hu, hsp, hlc, hmode, huc, hnum, hop, hq, hs, h2, hc, hl, hd,
-          hlab c rfl hl, List.head?_cons, Option.map_some, Option.getD_some]
-      · simp only [formAt, hu, hsp, hlc, hmode, huc, hnum, hop, hq, hs, h2, hc, hl, hd,
-          hneg c rfl hd, List.head?_cons, Option.map_some, Option.getD_some]
-      · simp only [formAt, hu, hsp, hlc, hmode, huc, hnum, hop, hq, hs, h2, hc, hl, hd,
-          List.head?_cons, Option.map_some, Option.getD_some]
-    · by_cases hl : isLowerByte c = true <;> by_cases hd : isDigitByte c = true
-      · simp only [formAt, hu, hsp, hlc, hmode, huc, hnum, hop, hq, hs, h2, hl, hd,
-          hlab c rfl hl, hneg c rfl hd, List.head?_cons, Option.map_some, Option.getD_some]
-      · simp only [formAt, hu, hsp, hlc, hmode, huc, hnum, hop, hq, hs, h2, hl, hd,
-          hlab c rfl hl, List.head?_cons, Option.map_some, Option.getD_some]
-      · simp only [formAt, hu, hsp, hlc, hmode, huc, hnum, hop, hq, hs, h2, hl, hd,
-          hneg c rfl hd, List.head?_cons, Option.map_some, Option.getD_some]
-      · simp only [formAt, hu, hsp, hlc, hmode, huc, hnum, hop, hq, hs, h2, hl, hd,
-          List.head?_cons, Option.map_some, Option.getD_some]
+    cases hl : isLowerByte c <;> cases hd : isDigitByte c <;>
+      rcases hs : scanQuoted b pos ((c :: Y).length + 1) (pos + 1) (c :: Y) with m | ⟨r, s, e, wh⟩ <;>
+      first
+        | (simp only [formAt, hu, hsp, hlc, hmode, huc, hnum, hop, hq, hs, h2, hl, hd,
+            hlab c rfl hl, hneg c rfl hd, hchr _ hs, List.head?_cons, Option.map_some, Option.getD_some, Bool.false_eq_true, ↓reduceIte]; done)
+        | (simp only [formAt, hu, hsp, hlc, hmode, huc, hnum, hop, hq, hs, h2, hl, hd,
+            hlab c rfl hl, hneg c rfl hd, List.head?_cons, Option.map_some, Option.getD_some, Bool.false_eq_true, ↓reduceIte]; done)
+        | (simp only [formAt, hu, hsp, hlc, hmode, huc, hnum, hop, hq, hs, h2, hl, hd,
+            hlab c rfl hl, hchr _ hs, List.head?_cons, Option.map_some, Option.getD_some, Bool.false_eq_true, ↓reduceIte]; done)
+        | (simp only [formAt, hu, hsp, hlc, hmode, huc, hnum, hop, hq, hs, h2, hl, hd,
+            hlab c rfl hl, List.head?_cons, Option.map_some, Option.getD_some, Bool.false_eq_true, ↓reduceIte]; done)
+        | (simp only [formAt, hu, hsp, hlc, hmode, huc, hnum, hop, hq, hs, h2, hl, hd,
+            hneg c rfl hd, hchr _ hs, List.head?_cons, Option.map_some, Option.getD_some, Bool.false_eq_true, ↓reduceIte]; done)
+        | (simp only [formAt, hu, hsp, hlc, hmode, huc, hnum, hop, hq, hs, h2, hl, hd,
+            hneg c rfl hd, List.head?_cons, Option.map_some, Option.getD_some, Bool.false_eq_true, ↓reduceIte]; done)
+        | (simp only [formAt, hu, hsp, hlc, hmode, huc, hnum, hop, hq, hs, h2, hl, hd,
+            hchr _ hs, List.head?_cons, Option.map_some, Option.getD_some, Bool.false_eq_true, ↓reduceIte]; done)
+        | (simp only [formAt, hu, hsp, hlc, hmode, huc, hnum, hop, hq, hs, h2, hl, hd,
+            List.head?_cons, Option.map_some, Option.getD_some, Bool.false_eq_true, ↓reduceIte]; done)
 
 /-- The form at a cursor whose bytes reach an LF is the form at the same
 cursor of the bytes up to that LF. -/
@@ -433,14 +433,64 @@ theorem formAt_lf (pos b : Nat) (hb : b ≠ 10) (w v : Bytes) :
 
 /-! ## The length of a form -/
 
+/-- What the form at a cursor whose byte is `b`, followed by `rest`, can be:
+each branch of `formAt` with what it reads. -/
+inductive FormView (pos b : Nat) (rest : Bytes) : Formed → Prop
+  | space : b = 0x20 → FormView pos b rest (.trivia (spanWhile (· == 0x20) (b :: rest)))
+  | lf : b = 10 → FormView pos b rest (.trivia 1)
+  | opname {k : Nat} : modeSuffix ((b :: rest).drop (spanWhile isLowerCont rest + 1)) = some k →
+      FormView pos b rest (.token .opname (spanWhile isLowerCont rest + 1 + k))
+  | lower : FormView pos b rest (.token .lower (spanWhile isLowerCont rest + 1))
+  | upper : FormView pos b rest (.token .upper (spanWhile isUpperCont rest + 1))
+  | label {c : Nat} {more : Bytes} : rest = c :: more → isLowerByte c = true →
+      FormView pos b rest (.token .label (spanWhile isLowerCont more + 2))
+  | num : FormView pos b rest (.token .num (numericRun b rest + 1))
+  | neg {d : Nat} {more : Bytes} : rest = d :: more → isDigitByte d = true →
+      FormView pos b rest (.token .num (numericRun d more + 2))
+  | negEnd : rest = [] → FormView pos b rest (.token .num 1)
+  | oper : FormView pos b rest (.token .oper (spanWhile isLowerByte rest + 1))
+  | chr {m : Nat} : scanQuoted b pos (rest.length + 1) (pos + 1) rest = .closed m →
+      FormView pos b rest (.token .chr (m + 2 + spanWhile isWordByte (rest.drop (m + 1))))
+  | str {m : Nat} : scanQuoted b pos (rest.length + 1) (pos + 1) rest = .closed m →
+      FormView pos b rest (.token .str (m + 2))
+  | punct2 : compoundPunct.contains (asciiText ((b :: rest).take 2)) = true →
+      FormView pos b rest (.token .punct 2)
+  | punct1 : FormView pos b rest (.token .punct 1)
+  | defect {r : String} {s e : Nat} {w : String} : FormView pos b rest (.defect r s e w)
+
+theorem formAt_view (pos b : Nat) (rest : Bytes) : FormView pos b rest (formAt pos (b :: rest)) := by
+  unfold formAt
+  dsimp only
+  repeat' split
+  all_goals first
+    | exact .defect
+    | exact .space (beq_iff_eq.mp ‹_›)
+    | exact .space (by simp_all)
+    | exact .lf (beq_iff_eq.mp ‹_›)
+    | exact .lf (by simp_all)
+    | exact .opname ‹_›
+    | exact .lower
+    | exact .upper
+    | exact .label rfl ‹_›
+    | exact .label ‹_› ‹_›
+    | exact .num
+    | exact .neg rfl (by simp_all)
+    | exact .neg ‹_› (by simp_all)
+    | exact .negEnd rfl
+    | exact .negEnd ‹_›
+    | exact .oper
+    | exact .chr ‹_›
+    | exact .str ‹_›
+    | exact .punct2 ‹_›
+    | exact .punct1
+
 theorem formAt_token_pos {pos : Nat} {bs : Bytes} {s : Shape} {n : Nat}
     (h : formAt pos bs = .token s n) : 1 ≤ n := by
-  simp only [formAt] at h
-  repeat' split at h
-  all_goals first
-    | (cases h; done)
-    | (cases h; omega)
-
+  rcases bs with _ | ⟨b, rest⟩
+  · cases h
+  · have v := formAt_view pos b rest
+    rw [h] at v
+    cases v <;> omega
 
 /-! ## The text of a formed token -/
 
@@ -480,64 +530,73 @@ theorem formAt_bound (pos b : Nat) (hb : b ≠ 10) (w : Bytes) :
   have b2 := spanWhile_le_lf isUpperCont_ten w
   have b3 := numericRun_le_lf w b
   have b4 := spanWhile_le_lf isLowerByte_ten w
-  have bsp := spanWhile_le_lf (p := (· == 0x20)) (by decide) (b :: w)
-  have bsp1 : (b == 0x20) = true → 1 ≤ spanWhile (· == 0x20) (b :: (w ++ [10])) := by
-    intro hb20
-    simp only [spanWhile, hb20, if_true]
-    omega
-  have bmode : ∀ k,
-      modeSuffix (List.drop (spanWhile isLowerCont (w ++ [10]) + 1) (b :: (w ++ [10]))) = some k →
-      spanWhile isLowerCont (w ++ [10]) + 1 + k ≤ w.length + 1 := by
-    intro k hk
-    rw [List.drop_succ_cons, List.drop_append_of_le_length b1] at hk
-    have := modeSuffix_le_lf _ k hk
-    simp only [List.length_drop] at this
-    omega
-  have bq : ∀ m, scanQuoted b pos ((w ++ [10]).length + 1) (pos + 1) (w ++ [10]) = .closed m →
-      m + 2 + spanWhile isWordByte ((w ++ [10]).drop (m + 1)) ≤ w.length + 1 := by
-    intro m hm
-    have hb' := scanQuoted_closed_lf b pos hb w.length w _ (pos + 1) m (Nat.le_refl _) (Nat.le_refl _) hm
-    have hle : m + 1 ≤ w.length := by omega
-    rw [List.drop_append_of_le_length hle]
-    have := spanWhile_le_lf isWordByte_ten (w.drop (m + 1))
-    simp only [List.length_drop] at this
-    omega
-  have hb10 : (b == 10) = false := by simp [hb]
-  rcases hm : modeSuffix (List.drop (spanWhile isLowerCont (w ++ [10]) + 1) (b :: (w ++ [10]))) with _ | k
-  all_goals rcases hs : scanQuoted b pos ((w ++ [10]).length + 1) (pos + 1) (w ++ [10]) with m | ⟨r, s0, e0, wh⟩
-  all_goals
-    first
-      | have bk := bmode _ hm
-      | skip
-  all_goals
-    first
-      | have bm := bq _ hs
-      | skip
-  all_goals
-    rcases w with _ | ⟨c, w⟩
-  all_goals
-    first
-      | (have b5 := spanWhile_le_lf isLowerCont_ten w; have b6 := numericRun_le_lf w c)
-      | skip
-  all_goals simp only [List.cons_append, List.nil_append] at *
-  all_goals
-    constructor
-    · intro s n h
-      simp only [formAt, hm, hs, hb10] at h
-      repeat' split at h
-      all_goals first
-        | (cases h; done)
-        | (cases h; constructor <;>
-            (simp only [List.length_cons, List.length_nil, List.length_append] at *; omega))
-        | (cases h; simp_all [isLowerByte_ten, isDigitByte_ten, compound_ten])
-    · intro n h
-      simp only [formAt, hm, hs, hb10] at h
-      repeat' split at h
-      all_goals first
-        | (cases h; done)
-        | (cases h; exact ⟨bsp1 (by assumption), by
-            simp only [List.length_cons, List.length_nil, List.length_append] at *; omega⟩)
-        | (cases h; simp_all)
+  constructor
+  · intro s n h
+    have v := formAt_view pos b (w ++ [10])
+    rw [h] at v
+    cases v with
+    | @opname k hk =>
+      rw [List.drop_succ_cons, List.drop_append_of_le_length b1] at hk
+      have := modeSuffix_le_lf _ k hk
+      simp only [List.length_drop] at this
+      omega
+    | lower => omega
+    | upper => omega
+    | @label c more he hl =>
+      rcases w with _ | ⟨c', w'⟩
+      · simp only [List.nil_append, List.cons.injEq] at he
+        obtain ⟨rfl, -⟩ := he
+        rw [isLowerByte_ten] at hl
+        cases hl
+      · simp only [List.cons_append, List.cons.injEq] at he
+        obtain ⟨rfl, rfl⟩ := he
+        have := spanWhile_le_lf isLowerCont_ten w'
+        simp only [List.length_cons]
+        omega
+    | num => omega
+    | @neg d more he hd =>
+      rcases w with _ | ⟨c', w'⟩
+      · simp only [List.nil_append, List.cons.injEq] at he
+        obtain ⟨rfl, -⟩ := he
+        rw [isDigitByte_ten] at hd
+        cases hd
+      · simp only [List.cons_append, List.cons.injEq] at he
+        obtain ⟨rfl, rfl⟩ := he
+        have := numericRun_le_lf w' c'
+        simp only [List.length_cons]
+        omega
+    | negEnd he => simp at he
+    | oper => omega
+    | @chr m hm =>
+      have hb' := scanQuoted_closed_lf b pos hb w.length w _ (pos + 1) m (Nat.le_refl _) (Nat.le_refl _) hm
+      have hle : m + 1 ≤ w.length := by omega
+      rw [List.drop_append_of_le_length hle]
+      have := spanWhile_le_lf isWordByte_ten (w.drop (m + 1))
+      simp only [List.length_drop] at this
+      omega
+    | @str m hm =>
+      have hb' := scanQuoted_closed_lf b pos hb w.length w _ (pos + 1) m (Nat.le_refl _) (Nat.le_refl _) hm
+      omega
+    | punct2 hc =>
+      rcases w with _ | ⟨c', w'⟩
+      · have ht : (b :: ([] ++ [10])).take 2 = [b, 10] := rfl
+        rw [ht, compound_ten] at hc
+        cases hc
+      · simp only [List.length_cons]
+        omega
+    | punct1 => omega
+  · intro n h
+    have v := formAt_view pos b (w ++ [10])
+    rw [h] at v
+    cases v with
+    | space hb20 =>
+      subst hb20
+      have bsp := spanWhile_le_lf (p := (· == 0x20)) (by decide) (0x20 :: w)
+      simp only [List.cons_append, List.length_cons] at bsp
+      have bsp1 : 1 ≤ spanWhile (· == 0x20) (0x20 :: (w ++ [10])) := by
+        simp [spanWhile]
+      omega
+    | lf hb10 => exact absurd hb10 hb
 
 /-! ## Formation over its fuel -/
 
@@ -623,9 +682,8 @@ theorem formSegment_append : ∀ (n : Nat) (u v : Bytes) (pos : Nat), u.length �
     · exact hnil v pos
     · rcases w0 with _ | ⟨b, w⟩
       · -- the LF alone
-        show formSegment pos (10 :: v) = _
+        simp only [List.nil_append, List.singleton_append]
         rw [formSegment_ten_cons, formSegment_ten]
-        show formSegment (pos + 1) v = (formSegment (pos + 1) v).map ([] ++ ·)
         cases formSegment (pos + 1) v <;> rfl
       · have hn' : w.length + 1 ≤ n := by simp at hn; omega
         have e1 : (b :: w) ++ [10] ++ v = b :: (w ++ [10] ++ v) := rfl
@@ -706,9 +764,6 @@ theorem formSegment_append : ∀ (n : Nat) (u v : Bytes) (pos : Nat), u.length �
           dsimp only
           have h0 : ¬ ((k == 0) = true) := by simp; omega
           rw [if_neg h0, if_neg h0, hL k hk1 hk2, hR k hk1 hk2, hI k hk1 hk2]
-          cases formSegment (pos + k) ((b :: w).drop k ++ [10]) with
-          | error e => rfl
-          | ok a => cases formSegment (pos + (w.length + 1 + 1)) v <;> rfl
         | defect r s e wh => rfl
 
 /-- The formations of two parts, the first ending in an LF, give the

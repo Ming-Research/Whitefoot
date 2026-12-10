@@ -141,8 +141,8 @@ theorem derives_of_same {x : Ebnf} {ts : List Tok} (h : Derives x ts) :
     unfold Same at hus
     obtain ⟨u, rfl, hu⟩ := List.map_eq_singleton_iff.mp hus
     apply Derives.term
-    have e1 : u.shape = tok.shape := congrArg Tok.shape hu
-    have e2 : u.text = tok.text := congrArg Tok.text hu
+    have e1 : u.shape = tok.shape := (congrArg Tok.shape hu :)
+    have e2 : u.text = tok.text := (congrArg Tok.text hu :)
     rw [satisfies_of_shape_text e1 e2]
     exact hs
   | ref hp _ ih => intro us hus; exact .ref hp (ih hus)
@@ -209,8 +209,8 @@ def Passes (x : Tok) : Prop := (tokSats x).isEmpty = false ∧ valueLegal x = tr
 
 theorem passes_of_erase {x y : Tok} (h : eraseTok x = eraseTok y) (hy : y.shaped = true ∧ Passes y) :
     x.shaped = true ∧ Passes x := by
-  have e1 : x.shape = y.shape := congrArg Tok.shape h
-  have e2 : x.text = y.text := congrArg Tok.text h
+  have e1 : x.shape = y.shape := (congrArg Tok.shape h :)
+  have e2 : x.text = y.text := (congrArg Tok.text h :)
   refine ⟨(shaped_of_shape_text e1 e2).trans hy.1, ?_, ?_⟩
   · rw [tokSats_of_shape_text e1 e2]
     exact hy.2.1
@@ -676,7 +676,8 @@ theorem star_ref_each {name : String} : ∀ (k : Nat) (ns : List Tree), ns.lengt
   induction k with
   | zero =>
     intro ns hl _ n hn
-    rw [List.length_eq_zero_iff.mp (by omega)] at hn
+    have h0 : ns = [] := List.length_eq_zero_iff.mp (by omega)
+    subst h0
     cases hn
   | succ k ih =>
     intro ns hl h n hn
@@ -739,18 +740,6 @@ def valFails (toks : List Tok) : List SyntaxFailure :=
       some ({ cls := .value, rule := "FORM-7", start := t.start, stop := t.stop, what := t.text } : SyntaxFailure)
     else none
 
-theorem judgeSegment_ok (kind : RecordKind) (pos : Nat) (bs : Bytes) (toks : List Tok)
-    (hf : formSegment pos bs = .ok toks) :
-    judgeSegment kind pos bs =
-      if !((memFails toks).isEmpty && (valFails toks).isEmpty) then (memFails toks ++ valFails toks, toks)
-      else
-        match derive kind.segmentStart toks with
-        | .ok _ => ([], toks)
-        | .error e => ([e], toks) := by
-  unfold judgeSegment
-  rw [hf]
-  rfl
-
 theorem memFails_nil {toks : List Tok} (h : ∀ x ∈ toks, Passes x) : (memFails toks).isEmpty = true := by
   unfold memFails
   rw [List.isEmpty_iff, List.filterMap_eq_nil_iff]
@@ -780,6 +769,16 @@ theorem passes_of_nil {toks : List Tok} (h1 : (memFails toks).isEmpty = true)
   · simp [hs, hv] at e2
   · rfl
 
+/-- The tokens a segment's judgment gives are its formation's. -/
+theorem judgeSegment_snd {kind : RecordKind} {pos : Nat} {bs : Bytes} {toks : List Tok}
+    (hf : formSegment pos bs = .ok toks) : (judgeSegment kind pos bs).2 = toks := by
+  unfold judgeSegment
+  rw [hf]
+  dsimp only
+  split
+  · rfl
+  · split <;> rfl
+
 /-- A segment that passes: it forms, and its tokens are members of terminal
 predicates with legal values. -/
 theorem judgeSegment_pass {kind : RecordKind} {pos : Nat} {bs : Bytes}
@@ -788,38 +787,43 @@ theorem judgeSegment_pass {kind : RecordKind} {pos : Nat} {bs : Bytes}
   cases hf : formSegment pos bs with
   | error e =>
     exfalso
-    have : judgeSegment kind pos bs = ([e], []) := by
-      unfold judgeSegment
-      rw [hf]
-    rw [this] at h
+    unfold judgeSegment at h
+    rw [hf] at h
     cases h
   | ok toks =>
-    rw [judgeSegment_ok kind pos bs toks hf] at h ⊢
-    by_cases hc : (!((memFails toks).isEmpty && (valFails toks).isEmpty)) = true
-    · exfalso
-      rw [if_pos hc] at h
-      have h' : memFails toks ++ valFails toks = [] := h
-      obtain ⟨hm, hv⟩ := List.append_eq_nil_iff.mp h'
-      rw [hm, hv] at hc
-      simp at hc
-    · rw [if_neg hc]
-      have hc' : (memFails toks).isEmpty = true ∧ (valFails toks).isEmpty = true := by
-        revert hc
-        cases (memFails toks).isEmpty <;> cases (valFails toks).isEmpty <;> simp
-      have hsnd : (match derive kind.segmentStart toks with
-          | .ok _ => (([] : List SyntaxFailure), toks)
-          | .error e => ([e], toks)).2 = toks := by
-        split <;> rfl
-      rw [hsnd]
-      exact ⟨rfl, passes_of_nil hc'.1 hc'.2⟩
+    rw [judgeSegment_snd hf]
+    refine ⟨rfl, ?_⟩
+    unfold judgeSegment at h
+    rw [hf] at h
+    dsimp only at h
+    split at h
+    · rename_i hc
+      obtain ⟨hm, hv⟩ := List.append_eq_nil_iff.mp h
+      have hc' : (!((memFails toks).isEmpty && (valFails toks).isEmpty)) = true := hc
+      rw [show memFails toks = [] from hm, show valFails toks = [] from hv] at hc'
+      cases hc'
+    · rename_i hc
+      have hc' : ¬ (!((memFails toks).isEmpty && (valFails toks).isEmpty)) = true := hc
+      have key : ∀ a b : Bool, ¬ ((!(a && b)) = true) → a = true ∧ b = true := by
+        intro a b
+        cases a <;> cases b <;> simp
+      obtain ⟨h1, h2⟩ := key _ _ hc'
+      exact passes_of_nil h1 h2
 
 /-- A segment whose formation gives tokens that pass and that its start
 production derives passes. -/
 theorem judgeSegment_good {kind : RecordKind} {pos : Nat} {bs : Bytes} {toks : List Tok} {n : Tree}
     (hf : formSegment pos bs = .ok toks) (hp : ∀ x ∈ toks, Passes x)
     (hd : derive kind.segmentStart toks = .ok n) : judgeSegment kind pos bs = ([], toks) := by
-  rw [judgeSegment_ok kind pos bs toks hf, memFails_nil hp, valFails_nil hp]
-  simp only [Bool.and_self, Bool.not_true, Bool.false_eq_true, if_false, hd]
+  unfold judgeSegment
+  rw [hf]
+  dsimp only
+  split
+  · rename_i hc
+    have hc' : (!((memFails toks).isEmpty && (valFails toks).isEmpty)) = true := hc
+    rw [memFails_nil hp, valFails_nil hp] at hc'
+    cases hc'
+  · rw [hd]
 
 /-- The list of segment judgments `segmentFailures` reads. -/
 def segJudged (kind : RecordKind) (bs : Bytes) : List (List SyntaxFailure × List Tok) :=
