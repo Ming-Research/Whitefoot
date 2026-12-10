@@ -1,3 +1,4 @@
+import Lean
 import Whitefoot.SyntaxProof.Shared
 
 /-!
@@ -306,22 +307,31 @@ theorem arms_mem {a : Nat} {x : List ISym × Array Nat} (h : x ∈ arms.getD a [
         exact hacc b y (by rw [Array.getD_eq_getD_getElem?]; exact hy)
   exact key _ _ (fun e he => he) (fun b y hy => absurd hy not_mem_replicate) a x h
 
-/-! `chooseArm` matches on `arms.getD a []`, and the kernel, checking
-`chooseArm sats a p` against its body, unfolds the side whose head is the
-match first and so evaluates `arms` over the grammar. `chooseWith` is the
-same match with the arms a parameter, and `chooseArm_eq_with` equates the two
-functions: each unfolds to a function, so the kernel compares their bodies
-with both at the match, argument by argument. -/
+/-! ## A definition with one of its constants a parameter
+
+`chooseArm` matches on `arms.getD a []` and `derive` on a run of
+`recognize`. The kernel, checking either against its body or against a copy
+written out again, unfolds the matches and evaluates `arms` over the grammar.
+`with_param% f c` is the stored value of `f` with the constant `c` made its
+first parameter, so that, applied to `c`, it is `f`'s value itself: the kernel
+checks `f = (with_param% f c) c` by comparing the two values as they stand,
+and every lemma about the copy holds with `c` a variable, where those matches
+stop. -/
+
+open Lean Elab Term Meta in
+/-- The value of the definition `f` with each occurrence of the constant `c`
+replaced by a new first parameter of `c`'s type. -/
+elab "with_param% " f:ident c:ident : term => do
+  let fName ← realizeGlobalConstNoOverloadWithInfo f
+  let cName ← realizeGlobalConstNoOverloadWithInfo c
+  let some v := (← getConstInfo fName).value? | throwError "with_param%: {fName} has no value"
+  withLocalDeclD `x (← getConstInfo cName).type fun x =>
+    mkLambdaFVars #[x] (v.replace fun e => if e.isConstOf cName then some x else none)
 
 /-- `chooseArm` with the arms a parameter. -/
-def chooseWith (A : Array (List (List ISym × Array Nat))) (sats : Array (List Nat)) (a p : Nat) :
-    Option (List ISym) :=
-  match A.getD a [] with
-  | [(rhs, _)] => some rhs
-  | xs =>
-    let first := laAt sats p
-    let second := maskOf (laAt sats (p + 1))
-    (xs.find? fun (_, sel) => first.any fun i => (sel.getD i 0 &&& second) != 0).map (·.1)
+noncomputable def chooseWith :
+    Array (List (List ISym × Array Nat)) → Array (List Nat) → Nat → Nat → Option (List ISym) :=
+  with_param% chooseArm arms
 
 section
 attribute [local irreducible] arms
@@ -335,7 +345,7 @@ end
 /-- The arm `chooseWith` takes is one of the nonterminal's arms. -/
 theorem chooseWith_mem {A : Array (List (List ISym × Array Nat))} {sats : Array (List Nat)} {a p : Nat}
     {rhs : List ISym} (h : chooseWith A sats a p = some rhs) : ∃ x ∈ A.getD a [], x.1 = rhs := by
-  unfold chooseWith at h
+  dsimp only [chooseWith] at h
   revert h
   generalize A.getD a [] = xs
   intro h
@@ -837,24 +847,15 @@ theorem extract_all (T : List Tok) : ∀ n, ∀ m ≤ n, ExtractSym T m := by
 
 /-! ## `derive`
 
-`derive` matches on a run of `recognize`, which the kernel, checking
-`derive start toks` against its body, would run as far as `arms`, as with
-`chooseArm` above. `deriveWith` is `derive` with the recognizer a parameter,
-equated with it as functions (`derive_eq_with`), and `finish` the match with
-the run a parameter, equated with `deriveWith` where the recognizer is a
-variable (`deriveWith_eq_finish`). -/
+`deriveWith` is `derive` with the recognizer a parameter (`derive_eq_with`),
+and `finish` the match on the run with the run a parameter, equated with
+`deriveWith` where the recognizer is a variable (`deriveWith_eq_finish`). -/
 
 /-- `derive` with the recognizer a parameter. -/
-def deriveWith
-    (R : Array Tok → Array (List Nat) → Nat → List Work → Nat → List Tree → Except SyntaxFailure (List Tree × Nat))
-    (start : String) (toks : List Tok) : Except SyntaxFailure Tree :=
-  let arr := toks.toArray
-  let sats := arr.map tokSats
-  match R arr sats ((arr.size + 1) * 4096) [.sym (.n (ntIndex start))] 0 [] with
-  | .ok ([n], p) =>
-    if p == arr.size then .ok n else .error (deriveFailure arr p "a token after the derivation")
-  | .ok _ => .error (deriveFailure arr 0 "no tree")
-  | .error e => .error e
+noncomputable def deriveWith :
+    (Array Tok → Array (List Nat) → Nat → List Work → Nat → List Tree → Except SyntaxFailure (List Tree × Nat)) →
+      String → List Tok → Except SyntaxFailure Tree :=
+  with_param% derive recognize
 
 /-- What `derive` makes of a run of the recognizer. -/
 def finish (arr : Array Tok) (r : Except SyntaxFailure (List Tree × Nat)) : Except SyntaxFailure Tree :=
