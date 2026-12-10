@@ -225,6 +225,17 @@ the theory step's suprema (`theorySup`).
     arrival that took an input which did not read the measure: the part may
     not exist there (a subscript out of range, another variant), and a
     measure's type facts enter with no condition.
+- **A value read again.** STATE-2's type row enters a value's range wherever
+  the value is read, and its row for an operation table row at each step
+  that applies the row. The model names an older value again where a read or
+  an application gives one value with it (`readVer`, `applyRow`), and that
+  names it without adding a fact. So a value first read under a branch and
+  read again after the branches meet holds its type facts only under the
+  branch's condition. No statement is false by it; item 510's join, which
+  reads a place's joined value only where every remaining input holds its
+  value's type facts with no condition ("What a type fact says of its
+  value"), makes no joined value for such an input, where the rule bounds
+  one.
 - **Contradiction.** STATE-1's "a state with no arrival" is read through the
   derivation: a state `derives` finds contradictory. `ContradictoryHasNoArrival`
   is proved in `StateProof/Basics.lean` from `DerivationSound` alone, the
@@ -631,6 +642,88 @@ and a statement over a clause's transfer (`localInvariant`, `header`) takes
 that each name the clause reads has a root that holds a value at the
 arrival, which the ownership rules give (a consumed place is read nowhere,
 OWN-17).
+
+### What a type fact says of its value
+
+Five more instances were built on the model as it stood, before any of the
+corrections above was made (commit 47ee79e4d, run 48147530054), each
+asserting what that model gave:
+
+- **`UnreadName`.** The entry state of a function with no requirement has
+  no fact, so it describes the frame with no root, under the valuation that
+  gives no version a content. The stand-in derivation derives `i >= 0` there
+  from the range of `i`'s type, and in that frame the relation has no truth
+  value. So part L7's `DerivationSound` is false of the stand-in derivation,
+  and of any derivation that derives a read's type range, whatever the
+  valuation gives a value with no content.
+- **`EffectContent`.** `CoversUnder` and `StoreTyped` asked a root's content
+  to be a value of its type only where it is an owned value. After a write
+  of a call's effect row that leaves a reference at a `u8` root, the state
+  covers the arrival, and the read `valuesFor` makes of the root has type
+  facts with no truth value: `ValuesForCovered` was false with every premise
+  true.
+- **`UntakenOwn`.** A value of its own that only a branch not taken makes
+  has whatever the valuation gives it. An arm form over it gives the join a
+  bound with no condition, which is false under a valuation that gives the
+  value 300 at the type `u8`, and has no truth value under one that gives it
+  a reference.
+- **`JoinedUnheld`.** A join gave each joined integer binding a joined value
+  with its type's facts with no condition. Where the input taken consumed
+  the binding, the joined value has no content and those facts no truth
+  value.
+- **`UnreadPart`.** A join made a joined value for a measure that every
+  remaining input names. Where an input reads the measure only on one input
+  of a join of its own, an arrival that took the other has no such part, and
+  the joined measure has no content.
+
+Four things follow, which item 510 corrects with the two places above.
+
+A content's range is asked of every content, not only of an owned value: the
+test that keeps a value's content is false of a reference at a type with a
+range or with variants, and the typing the premises give a root's content
+(`CoversUnder`, `StoreTyped`, an entry's parameters) and a described frame's
+roots (`ModelsUnder`) is of every content there.
+
+A type fact says that its value was read where the fact entered [STATE-2's
+type row, "wherever the value is read"], so its truth is asked of the
+value's own content: `FactsHold` asks, of each fact of the source `.type`
+whose condition holds, that the value it names has a content of its own.
+The least value of the range then stands only for a value whose type facts'
+conditions do not hold at the arrival, which is what a join's bound over a
+value of a branch not taken needs, and STATE-1 as the runs decide it is
+`CoversUnder` itself. Each transfer that reads a value then needs the value
+to exist: `valuesFor` takes that each read it makes has a content, and a
+statement over a transfer that adds a clause takes that what the clause
+reads holds values at the arrival.
+
+A join reads a place's joined value, a binding's or a measure's, only where
+every remaining input holds with no condition the type facts of its own
+value of that place, which is where that input read it on every path. Then
+the input's covering gives the joined value its content. Elsewhere the join
+makes no joined value and the place's value at the fork gives no state
+form, as for a measure that some input does not read. A premise that every
+joined binding holds a value at the arrival was weighed and not taken: it is
+false of a binding that every input consumed, and no premise gives a part
+that the arrival does not have. The cost is recorded under "Readings the
+model makes": an input that first read the place under a condition and
+names that value again later holds its type facts only under the condition,
+since a read that names an older value again adds no fact, so the join
+makes no joined value there.
+
+The statements over a derivation take a premise of part L8's own in place of
+part L7's `DerivationSound`: what the derivation derives holds in each frame
+the state describes in which what the obligation reads holds values. A
+binding that was consumed stays a name in scope with a version that holds no
+value (`Fixtures/SourceStates.lean`, a move's acts), so a state's meaning
+cannot say that every name in scope is a root of the frame, and a state that
+has not read a name says nothing of it; a derivation that reads the
+obligation's names and takes their types' ranges is then sound only where
+those names hold values. Asking the derivation only in a state that has read
+the obligation's names was weighed and not taken: a read of a value whose
+type has neither a range nor variants enters no fact, so the state still
+does not say that it exists. Part L7's statements take `DerivationSound` of
+any derivation, so they apply to a derivation whose states pair a state of
+part L8 with the reads held.
 
 ## The table of conjuncts
 
