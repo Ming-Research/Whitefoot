@@ -52,7 +52,7 @@ RoundBinaryExact L2 open
 GrammarDataLiteral L2 open
 
 # #872 SyntaxProof/Select.lean
-TablesClosed L2 open
+TablesClosed L2 proved tablesClosed
 
 # #873 SyntaxProof/Lowering.lean
 LoweringExact L2 open
