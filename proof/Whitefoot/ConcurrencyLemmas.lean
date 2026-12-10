@@ -21,8 +21,8 @@ join them:
   `TakenReordersToSerial`, `LateStepsLeave`), from which
   `ConcurrencyProof/Observables.lean` proves the three simulation
   statements;
-- `TakenMemberStepsDefined`, which no block proves: its premise is what the
-  amendment of PAR-1, #839, is to give.
+- `TakenMemberStepsDefined`, which #917 is to prove: its premise
+  `ObligationsSound` is what the amendment of PAR-1, #839, gives.
 
 #494, the model of calls and effects, adds two steps of the host: the
 production of a host call's outcome, and the termination. When it merges they
@@ -718,34 +718,23 @@ theorem Merge.along {α β : Type} (f : α → β) {l r out : List α} (h : Merg
     obtain ⟨out'', hm, hf⟩ := ih e
     exact ⟨b :: out'', Merge.right b hm, by simp only [List.map_cons, hf]⟩
 
-/-! ## A member's steps that no premise of chapter 12 makes defined -/
+/-! ## A taken member's steps are defined -/
 
-/-- What the amendment of PAR-1 is to give, and no sentence of PAR-1 gives
-today: each member of a taken site that the execution reaching `m` passed,
-run alone from the machine the site started it in, takes no step that is not
-defined, and makes only accesses its view covers. PAR-1 judges only the pairs
-of accesses, and a later member's domain obligations are proved in the state
-after the members before it, so they may rest on a fact that holds only
-because an earlier member returned (`LEAN-L12-PROOF.md`, section 4). -/
-def MembersRunAlone {C P Q : Type} [Code C P] (c : C) (V : Views Q) (den : Denotes Q) (env : Env)
-    (m : Machine P) : Prop :=
-  ∀ (m₀ m₀' : Machine P) (s y : StrandId) (k : MemberKey),
-    Reaches c env (Machine.start c) m₀ → stepBy c env m₀ s = some m₀' → Reaches c env m₀' m →
-    (y, k) ∉ m₀.members → (y, k) ∈ m₀'.members → k.taken = true →
-    ∀ m₁, StepsAlone c env y (fun _ => True) m₀' m₁ →
-      (∀ why, stepStrand c env m₁ y ≠ .stop (.stuck why)) ∧
-      ∀ e ∈ m₁.trace.toList, ∀ a, y <+: e.origin → e.kind = .access a → AccessCovered V den m₁ y k a
-
-/-- No member of a taken site is stuck where each member, run alone from the
-machine at its site, takes no step that is not defined (`MembersRunAlone`):
-what SAFE-1 needs of an overlapped execution. No block of the division
-proves it, and it stays open until the amendment of PAR-1 (#839), whose
-rule fixes its premise's final form. -/
+/-- No member of a taken site is stuck where the derivation is sound for the
+obligations of each member it permits (`ObligationsSound`): what SAFE-1
+needs of an overlapped execution. [PAR-1] permits a member only when each of
+its obligations is derived with no fact a member before it establishes, so a
+member that runs while an earlier one has not completed, or never completes,
+still has every obligation it rests on. Its proof follows a taken member's
+steps by the member's steps executed alone and in order, which a site inside
+the member and the strands outside the site make a simulation of its own
+(`LEAN-L12-PROOF.md`, section 4), which #917 is to prove. -/
 def TakenMemberStepsDefined : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
     (m : Machine P),
-    SeparationSound J V den → PermittedChoice J V env → StartArgsAreValues c → NoExhaustion env →
-    Reaches c env (Machine.start c) m → StepsFaithful c env J V den m → MembersRunAlone c V den env m →
+    SeparationSound J V den → ObligationsSound c J V den env m → PermittedChoice J V env →
+    StartArgsAreValues c → NoExhaustion env →
+    Reaches c env (Machine.start c) m → StepsFaithful c env J V den m →
     ∀ (y : StrandId) (k : MemberKey), (y, k) ∈ m.members → k.taken = true →
       ∀ why, stepStrand c env m y ≠ .stop (.stuck why)
 
