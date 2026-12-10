@@ -307,14 +307,14 @@ theorem arms_mem {a : Nat} {x : List ISym × Array Nat} (h : x ∈ arms.getD a [
   exact key _ _ (fun e he => he) (fun b y hy => absurd hy not_mem_replicate) a x h
 
 /-! `chooseArm` matches on `arms.getD a []`, and the kernel, checking
-`chooseArm` against its body, unfolds the side whose head is the match first
-and so evaluates `arms` over the grammar. `chooseWith` is the same match with
-the arms a parameter, whose default names `arms` so that the two definitions
-have one height: the kernel then unfolds both together and compares the two
-matches argument by argument (`chooseArm_eq_with`). -/
+`chooseArm sats a p` against its body, unfolds the side whose head is the
+match first and so evaluates `arms` over the grammar. `chooseWith` is the
+same match with the arms a parameter, and `chooseArm_eq_with` equates the two
+functions: each unfolds to a function, so the kernel compares their bodies
+with both at the match, argument by argument. -/
 
 /-- `chooseArm` with the arms a parameter. -/
-def chooseWith (A : Array (List (List ISym × Array Nat)) := arms) (sats : Array (List Nat)) (a p : Nat) :
+def chooseWith (A : Array (List (List ISym × Array Nat))) (sats : Array (List Nat)) (a p : Nat) :
     Option (List ISym) :=
   match A.getD a [] with
   | [(rhs, _)] => some rhs
@@ -327,7 +327,7 @@ section
 attribute [local irreducible] arms
 
 /-- `chooseArm` is `chooseWith` at `arms`. -/
-theorem chooseArm_eq_with (sats : Array (List Nat)) (a p : Nat) : chooseArm sats a p = chooseWith arms sats a p :=
+theorem chooseArm_eq_with : chooseArm = chooseWith arms :=
   rfl
 
 end
@@ -837,17 +837,27 @@ theorem extract_all (T : List Tok) : ∀ n, ∀ m ≤ n, ExtractSym T m := by
 
 /-! ## `derive`
 
-`derive` matches on a run of `recognize`, which the kernel, checking `derive`
-against its body, would run as far as `arms`, as with `chooseArm` above.
-`finish` is the same match with the run a parameter, whose default names the
-constants of `derive`'s run so that the two definitions have one height
-(`derive_eq`). -/
+`derive` matches on a run of `recognize`, which the kernel, checking
+`derive start toks` against its body, would run as far as `arms`, as with
+`chooseArm` above. `deriveWith` is `derive` with the recognizer a parameter,
+equated with it as functions (`derive_eq_with`), and `finish` the match with
+the run a parameter, equated with `deriveWith` where the recognizer is a
+variable (`deriveWith_eq_finish`). -/
+
+/-- `derive` with the recognizer a parameter. -/
+def deriveWith
+    (R : Array Tok → Array (List Nat) → Nat → List Work → Nat → List Tree → Except SyntaxFailure (List Tree × Nat))
+    (start : String) (toks : List Tok) : Except SyntaxFailure Tree :=
+  let arr := toks.toArray
+  let sats := arr.map tokSats
+  match R arr sats ((arr.size + 1) * 4096) [.sym (.n (ntIndex start))] 0 [] with
+  | .ok ([n], p) =>
+    if p == arr.size then .ok n else .error (deriveFailure arr p "a token after the derivation")
+  | .ok _ => .error (deriveFailure arr 0 "no tree")
+  | .error e => .error e
 
 /-- What `derive` makes of a run of the recognizer. -/
-def finish (arr : Array Tok)
-    (r : Except SyntaxFailure (List Tree × Nat) :=
-      recognize ([] : List Tok).toArray (([] : List Tok).toArray.map tokSats) 0 [.sym (.n (ntIndex ""))] 0 []) :
-    Except SyntaxFailure Tree :=
+def finish (arr : Array Tok) (r : Except SyntaxFailure (List Tree × Nat)) : Except SyntaxFailure Tree :=
   match r with
   | .ok ([n], p) =>
     if p == arr.size then .ok n else .error (deriveFailure arr p "a token after the derivation")
@@ -857,14 +867,19 @@ def finish (arr : Array Tok)
 section
 attribute [local irreducible] recognize
 
-/-- `derive` is `finish` of its run. -/
-theorem derive_eq (start : String) (toks : List Tok) :
-    derive start toks = finish toks.toArray
-      (recognize toks.toArray (toks.toArray.map tokSats) ((toks.toArray.size + 1) * 4096)
-        [.sym (.n (ntIndex start))] 0 []) :=
+/-- `derive` is `deriveWith` at `recognize`. -/
+theorem derive_eq_with : derive = deriveWith recognize :=
   rfl
 
 end
+
+/-- `deriveWith` is `finish` of its run. -/
+theorem deriveWith_eq_finish
+    (R : Array Tok → Array (List Nat) → Nat → List Work → Nat → List Tree → Except SyntaxFailure (List Tree × Nat))
+    (start : String) (toks : List Tok) :
+    deriveWith R start toks = finish toks.toArray
+      (R toks.toArray (toks.toArray.map tokSats) ((toks.toArray.size + 1) * 4096) [.sym (.n (ntIndex start))] 0 []) :=
+  rfl
 
 /-- `finish` gives a tree only from a run that ends at the last token with
 that tree alone. -/
@@ -895,7 +910,7 @@ theorem finish_of {arr : Array Tok} {r : Except SyntaxFailure (List Tree × Nat)
 theorem derive_ok {start : String} {toks : List Tok} {n : Tree} (h : derive start toks = .ok n) :
     ∃ p, recognize toks.toArray (toks.map tokSats).toArray ((toks.length + 1) * 4096)
         [.sym (.n (ntIndex start))] 0 [] = .ok ([n], p) ∧ p = toks.length := by
-  rw [derive_eq] at h
+  rw [derive_eq_with, deriveWith_eq_finish] at h
   obtain ⟨p, hr, hp⟩ := finish_ok h
   rw [List.map_toArray, List.size_toArray] at hr
   rw [List.size_toArray] at hp
@@ -906,7 +921,7 @@ theorem derive_of {start : String} {toks : List Tok} {n : Tree}
     (h : recognize toks.toArray (toks.map tokSats).toArray ((toks.length + 1) * 4096)
       [.sym (.n (ntIndex start))] 0 [] = .ok ([n], toks.length)) :
     derive start toks = .ok n := by
-  rw [derive_eq]
+  rw [derive_eq_with, deriveWith_eq_finish]
   apply finish_of
   rw [List.map_toArray, List.size_toArray]
   exact h
