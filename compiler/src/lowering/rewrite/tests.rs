@@ -671,8 +671,7 @@ fn range_references_compare_equal_with_todays_lowering() {
 
 /// Rewrites `source` under `overlap` and compares it with today's lowering:
 /// the program's own tables are equal, each function named is rewritten
-/// and equal, or equal under the normalizations it lists, and no function of
-/// the program compares failed, the helpers the named ones synthesize
+/// and equal, and no function of the program compares failed, the helpers the named ones synthesize
 /// included.
 fn assert_rewritten_equal(source: &[u8], overlap: OverlapLowering, names: &[&str]) {
     with_checked(source, |checked| {
@@ -692,7 +691,7 @@ fn assert_rewritten_equal(source: &[u8], overlap: OverlapLowering, names: &[&str
                 .find(|(function, _)| function == name)
                 .unwrap_or_else(|| panic!("{name} is lowered"));
             match result {
-                IrFunctionComparison::Equal | IrFunctionComparison::EqualUnder(_) => {}
+                IrFunctionComparison::Equal => {}
                 IrFunctionComparison::Failed(difference) => panic!("{name}: {difference}"),
             }
         }
@@ -1611,8 +1610,7 @@ fn the_comparison_report_gives_each_function_a_line_and_counts_them() {
             "{lines:?}"
         );
         assert!(
-            lines.iter().any(|line| line == "helper: equal"
-                || line.starts_with("helper: equal under ")),
+            lines.iter().any(|line| line == "helper: equal"),
             "{lines:?}"
         );
         let functions = &lines[1..lines.len() - 1];
@@ -1623,12 +1621,11 @@ fn the_comparison_report_gives_each_function_a_line_and_counts_them() {
                 .filter(|line| line.split_once(": ").is_some_and(|(_, rest)| rest.starts_with(kind)))
                 .count()
         };
-        let (equal, under) = (count("equal"), count("equal under"));
         assert!(
             lines[lines.len() - 1].starts_with(&format!(
-                "totals: {} functions, {} equal, {under} equal under normalizations ",
+                "totals: {} functions, {} equal, ",
                 functions.len(),
-                equal - under
+                count("equal")
             )),
             "{lines:?}"
         );

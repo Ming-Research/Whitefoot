@@ -16,6 +16,7 @@
 
 pub(crate) mod analysis;
 pub(crate) mod compare;
+pub(crate) mod number;
 pub(crate) mod validate;
 
 pub(crate) use analysis::{

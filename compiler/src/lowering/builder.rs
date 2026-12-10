@@ -400,7 +400,8 @@ impl<'program> ProgramSetup<'program> {
 /// Lowers `checked` with `lower` giving each physical function in order:
 /// prepares the program-wide tables, then completes the program from the
 /// functions and every function a split synthesized, removing unobserved and
-/// equal block parameters, estimating work and pruning the call grain.
+/// equal block parameters, estimating work, pruning the call grain and
+/// numbering each function's values in definition order.
 pub(super) fn lower_program_with(
     checked: &CheckedProgram,
     overlap: OverlapLowering,
@@ -570,6 +571,12 @@ pub(super) fn lower_program_with(
     let weights = split::assign_weights(&mut functions);
     if call_grain == CallGrain::WorkUnit {
         call_grain::prune(&mut functions, &weights, &mut actualization);
+    }
+    // Last, number each function's values in definition order and drop the
+    // ids the passes above and the lowering left with no definition, which
+    // the backend would otherwise read as slots.
+    for function in &mut functions {
+        function.number_values();
     }
     let nominal_ceilings = nominals
         .iter()

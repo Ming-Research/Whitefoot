@@ -3,7 +3,7 @@
 
 #![allow(clippy::panic)]
 
-use super::{IrFunctionComparison, IrNormalization, compare_functions, compare_programs};
+use super::{IrFunctionComparison, compare_functions, compare_programs};
 use crate::OverlapLowering;
 use crate::ir::{
     IrBlockId, IrConstant, IrFunction, IrInstruction, IrOperation, IrProgram, IrTerminator, IrType,
@@ -603,69 +603,4 @@ fn a_changed_loop_split_estimate_is_reported_at_its_instruction() {
             );
         },
     );
-}
-
-/// A copy whose defined values are renumbered to the even ids, with an unused
-/// slot of another type at every odd id and two more at the end: the shape
-/// the rewrites leave when they do not renumber.
-fn with_undefined_slots(function: &IrFunction) -> IrFunction {
-    let count = value_count(function);
-    let mut copy = function.clone();
-    copy.remap_values(|value| IrValueId(value.0 * 2));
-    let mut values = Vec::new();
-    for ty in &function.values {
-        values.push(*ty);
-        values.push(IrType::Bool);
-    }
-    values.push(IrType::Unit);
-    values.push(IrType::Bool);
-    assert_eq!(values.len(), count as usize * 2 + 2);
-    copy.values = values;
-    copy
-}
-
-#[test]
-fn undefined_value_slots_alone_compare_equal_under_their_normalization() {
-    with_fixture(|program| {
-        for function in &program.functions {
-            let slotted = with_undefined_slots(function);
-            assert_eq!(
-                compare_functions(function, &slotted),
-                IrFunctionComparison::EqualUnder(vec![IrNormalization::UndefinedValueSlots]),
-                "{}",
-                function.name
-            );
-        }
-    });
-}
-
-#[test]
-fn undefined_value_slots_with_another_difference_still_fail() {
-    with_fixture(|program| {
-        let function = &program.functions[function_index(program, "count_work")];
-        let mut slotted = with_undefined_slots(function);
-        let (block, index) = find_instruction(&slotted, |instruction| {
-            matches!(
-                instruction,
-                IrInstruction::Define {
-                    operation: IrOperation::Constant(IrConstant::Integer { .. }),
-                    ..
-                }
-            )
-        })
-        .expect("an integer constant");
-        let IrInstruction::Define {
-            operation: IrOperation::Constant(IrConstant::Integer { bits, .. }),
-            ..
-        } = &mut slotted.blocks[block].instructions[index]
-        else {
-            panic!("selected a constant");
-        };
-        *bits ^= 1;
-        assert_fails_at(
-            function,
-            &slotted,
-            &format!("block {block} instruction {index}"),
-        );
-    });
 }

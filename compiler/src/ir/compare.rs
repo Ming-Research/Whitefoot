@@ -3,42 +3,18 @@
 //!
 //! Blocks and functions are compared by position, which the work estimate,
 //! loop depths, call indices and the emitter all read. Values are compared
-//! under one renumbering: each side is renumbered in definition order
-//! (function parameters, then each block in index order, its parameters and
-//! then its instruction results), a value used but never defined takes the
-//! next number at its first use, and the two renumbered functions are then
-//! compared with the equality the IR derives. A field the renumbering left
-//! alone keeps each side's own numbers, so a missed field shows as a
-//! difference, never as a false equality.
-//!
-//! A normalization ([`IrNormalization`]) removes one deliberate difference of
-//! the rewrite design from both sides before the equality. A function is
-//! equal, equal under the normalizations it needed, or failed with the first
-//! difference left after every normalization.
+//! under one renumbering: each side is renumbered in definition order as the
+//! numbering pass does ([`IrFunction::number_values`]), and the two
+//! renumbered functions are then compared with the equality the IR derives.
+//! A field the renumbering left alone keeps each side's own numbers, so a
+//! missed field shows as a difference, never as a false equality. Both sides
+//! went through the numbering pass when they were lowered, so the
+//! renumbering only matters to a comparison of functions built otherwise.
+//! A function is equal, or failed with its first difference.
 
 use std::fmt::Debug;
 
-use super::{
-    IrBlock, IrDrop, IrFunction, IrInstruction, IrOperation, IrProgram, IrTerminator, IrType,
-    IrValueId, IrWorkEstimate,
-};
-
-/// One deliberate difference between the two sides, removed from both before
-/// the equality. Each is defined, with its cause, in
-/// `research/investigations/lowering-rewrites/DESIGN.md`.
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub(crate) enum IrNormalization {
-    /// Value ids that no parameter or instruction defines and nothing uses,
-    /// with their types. The rewrites never renumber (#451, section 4.1), so the ids
-    /// of the analysis phase's contents and proof instructions stay behind as
-    /// slots; the backend walks every slot's type, so the count is recorded.
-    UndefinedValueSlots,
-}
-
-impl IrNormalization {
-    /// Every admitted normalization.
-    pub(crate) const ALL: [Self; 1] = [Self::UndefinedValueSlots];
-}
+use super::{IrBlock, IrDrop, IrFunction, IrProgram, IrTerminator};
 
 /// Where two functions or programs first differ, with each side's text.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -62,9 +38,7 @@ impl std::fmt::Display for IrDifference {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum IrFunctionComparison {
     Equal,
-    /// Equal once these normalizations, each needed, are applied.
-    EqualUnder(Vec<IrNormalization>),
-    /// Still different after every normalization; the first difference.
+    /// Different after the renumbering; the first difference.
     Failed(IrDifference),
 }
 
@@ -89,7 +63,7 @@ impl IrProgramComparison {
             .iter()
             .find_map(|(name, comparison)| match comparison {
                 IrFunctionComparison::Failed(difference) => Some((Some(name.as_str()), difference)),
-                IrFunctionComparison::Equal | IrFunctionComparison::EqualUnder(_) => None,
+                IrFunctionComparison::Equal => None,
             })
     }
 }
@@ -108,34 +82,16 @@ pub(crate) fn compare_programs(old: &IrProgram, new: &IrProgram) -> IrProgramCom
 
 /// Compares one function of each side.
 pub(crate) fn compare_functions(old: &IrFunction, new: &IrFunction) -> IrFunctionComparison {
-    if canonical(old, &[]) == canonical(new, &[]) {
+    let old = canonical(old);
+    let new = canonical(new);
+    if old == new {
         return IrFunctionComparison::Equal;
     }
-    let all = IrNormalization::ALL;
-    let old_all = canonical(old, &all);
-    let new_all = canonical(new, &all);
-    if old_all != new_all {
-        return IrFunctionComparison::Failed(first_difference(&old_all, &new_all).unwrap_or_else(
-            || IrDifference {
-                place: "function".to_owned(),
-                old: "unequal".to_owned(),
-                new: "unequal".to_owned(),
-            },
-        ));
-    }
-    let needed = all
-        .iter()
-        .copied()
-        .filter(|normalization| {
-            let others: Vec<IrNormalization> = all
-                .iter()
-                .copied()
-                .filter(|other| other != normalization)
-                .collect();
-            canonical(old, &others) != canonical(new, &others)
-        })
-        .collect();
-    IrFunctionComparison::EqualUnder(needed)
+    IrFunctionComparison::Failed(first_difference(&old, &new).unwrap_or_else(|| IrDifference {
+        place: "function".to_owned(),
+        old: "unequal".to_owned(),
+        new: "unequal".to_owned(),
+    }))
 }
 
 fn program_difference(old: &IrProgram, new: &IrProgram) -> Option<IrDifference> {
@@ -183,242 +139,11 @@ fn program_difference(old: &IrProgram, new: &IrProgram) -> Option<IrDifference> 
     })
 }
 
-/// The renumbering of one function's values: old id to new id.
-struct Renumbering {
-    map: Vec<Option<IrValueId>>,
-    /// The old id of each new id, in new order.
-    order: Vec<IrValueId>,
-}
-
-impl Renumbering {
-    fn number(&mut self, old: IrValueId) {
-        let index = old.index();
-        if self.map.len() <= index {
-            self.map.resize(index + 1, None);
-        }
-        if self.map[index].is_none() {
-            let next = IrValueId(u32::try_from(self.order.len()).unwrap_or(u32::MAX));
-            self.map[index] = Some(next);
-            self.order.push(old);
-        }
-    }
-
-    fn get(&self, old: IrValueId) -> IrValueId {
-        self.map.get(old.index()).copied().flatten().unwrap_or(old)
-    }
-}
-
-/// Every value id an instruction defines.
-fn instruction_results(instruction: &IrInstruction) -> Vec<IrValueId> {
-    match instruction {
-        IrInstruction::Define { result, .. } => vec![*result],
-        IrInstruction::Analysis(analysis) => analysis.results(),
-        IrInstruction::IndexedMark { .. }
-        | IrInstruction::StoreSlice { .. }
-        | IrInstruction::Store { .. }
-        | IrInstruction::Drops(_) => Vec::new(),
-    }
-}
-
-/// The value ids a loop split's work estimate names, which are no operands.
-fn estimate_values(estimate: &IrWorkEstimate, values: &mut Vec<IrValueId>) {
-    match estimate {
-        IrWorkEstimate::Constant(_) => {}
-        IrWorkEstimate::Value(value)
-        | IrWorkEstimate::Length(value)
-        | IrWorkEstimate::BoxArrayLength(value) => values.push(*value),
-        IrWorkEstimate::Sum(terms) => {
-            for term in terms {
-                estimate_values(term, values);
-            }
-        }
-        IrWorkEstimate::Product(left, right) | IrWorkEstimate::Difference(left, right) => {
-            estimate_values(left, values);
-            estimate_values(right, values);
-        }
-        IrWorkEstimate::Quotient(term, _) => estimate_values(term, values),
-    }
-}
-
-fn remap_estimate(estimate: &mut IrWorkEstimate, remap: &impl Fn(IrValueId) -> IrValueId) {
-    match estimate {
-        IrWorkEstimate::Constant(_) => {}
-        IrWorkEstimate::Value(value)
-        | IrWorkEstimate::Length(value)
-        | IrWorkEstimate::BoxArrayLength(value) => *value = remap(*value),
-        IrWorkEstimate::Sum(terms) => {
-            for term in terms {
-                remap_estimate(term, remap);
-            }
-        }
-        IrWorkEstimate::Product(left, right) | IrWorkEstimate::Difference(left, right) => {
-            remap_estimate(left, remap);
-            remap_estimate(right, remap);
-        }
-        IrWorkEstimate::Quotient(term, _) => remap_estimate(term, remap),
-    }
-}
-
-/// The value ids an instruction reads, its loop-split estimate included.
-fn instruction_uses(instruction: &IrInstruction) -> Vec<IrValueId> {
-    let mut uses = instruction.operands();
-    if let IrInstruction::Define {
-        operation: IrOperation::LoopSplit {
-            work: Some(work), ..
-        },
-        ..
-    } = instruction
-    {
-        estimate_values(work, &mut uses);
-    }
-    uses
-}
-
-/// The value ids the function's tables name, in a fixed order.
-fn table_values(function: &IrFunction) -> Vec<IrValueId> {
-    let mut values = Vec::new();
-    values.extend(&function.readonly_reference_parameters);
-    values.extend(&function.whole_read_reference_parameters);
-    values.extend(&function.whole_write_reference_parameters);
-    values.extend(&function.box_keeping_reference_parameters);
-    values.extend(function.source_calls.iter().map(|call| call.result));
-    for range in &function.counted_ranges {
-        values.push(range.lower);
-        values.push(range.upper);
-    }
-    for overlap in &function.overlaps {
-        values.extend(&overlap.members);
-    }
-    values
-}
-
-impl IrFunction {
-    /// Renumbers every value of the function through `remap`: parameters,
-    /// block parameters, definitions, operands, terminators, the loop-split
-    /// estimate and every value-indexed table. The `values` table is left to
-    /// the caller.
-    pub(crate) fn remap_values(&mut self, remap: impl Fn(IrValueId) -> IrValueId) {
-        for (value, _) in &mut self.parameters {
-            *value = remap(*value);
-        }
-        for list in [
-            &mut self.readonly_reference_parameters,
-            &mut self.whole_read_reference_parameters,
-            &mut self.whole_write_reference_parameters,
-            &mut self.box_keeping_reference_parameters,
-        ] {
-            for value in list {
-                *value = remap(*value);
-            }
-        }
-        for call in &mut self.source_calls {
-            call.result = remap(call.result);
-        }
-        for range in &mut self.counted_ranges {
-            range.lower = remap(range.lower);
-            range.upper = remap(range.upper);
-        }
-        for overlap in &mut self.overlaps {
-            for member in &mut overlap.members {
-                *member = remap(*member);
-            }
-        }
-        for block in &mut self.blocks {
-            remap_block(block, &remap);
-        }
-    }
-}
-
-fn remap_block(block: &mut IrBlock, remap: &impl Fn(IrValueId) -> IrValueId) {
-    for (value, _) in &mut block.parameters {
-        *value = remap(*value);
-    }
-    for instruction in &mut block.instructions {
-        instruction.remap_operands(remap);
-        match instruction {
-            IrInstruction::Define {
-                result, operation, ..
-            } => {
-                *result = remap(*result);
-                if let IrOperation::LoopSplit {
-                    work: Some(work), ..
-                } = operation
-                {
-                    remap_estimate(work, remap);
-                }
-            }
-            IrInstruction::Analysis(_)
-            | IrInstruction::IndexedMark { .. }
-            | IrInstruction::StoreSlice { .. }
-            | IrInstruction::Store { .. }
-            | IrInstruction::Drops(_) => {}
-        }
-    }
-    block.terminator.remap_operands(remap);
-}
-
-/// The function renumbered in definition order, with `normalizations`
-/// applied. An analysis instruction keeps its own result ids: no run-phase
-/// function holds one, and the equality then shows it.
-fn canonical(function: &IrFunction, normalizations: &[IrNormalization]) -> IrFunction {
-    let mut numbering = Renumbering {
-        map: Vec::new(),
-        order: Vec::new(),
-    };
-    for (value, _) in &function.parameters {
-        numbering.number(*value);
-    }
-    for block in &function.blocks {
-        for (value, _) in &block.parameters {
-            numbering.number(*value);
-        }
-        for instruction in &block.instructions {
-            for result in instruction_results(instruction) {
-                numbering.number(result);
-            }
-        }
-    }
-    for block in &function.blocks {
-        for instruction in &block.instructions {
-            for value in instruction_uses(instruction) {
-                numbering.number(value);
-            }
-        }
-        for value in block.terminator.operands() {
-            numbering.number(value);
-        }
-    }
-    for value in table_values(function) {
-        numbering.number(value);
-    }
-    let mut values: Vec<IrType> = numbering
-        .order
-        .iter()
-        .map(|old| {
-            function
-                .values
-                .get(old.index())
-                .copied()
-                .unwrap_or(IrType::Unit)
-        })
-        .collect();
-    if !normalizations.contains(&IrNormalization::UndefinedValueSlots) {
-        // A slot nothing defines or uses has no position of its own: the
-        // renumbering cannot place it, so its type is compared as one of a
-        // multiset, after every numbered value.
-        let mut slots: Vec<IrType> = function
-            .values
-            .iter()
-            .enumerate()
-            .filter(|(index, _)| numbering.map.get(*index).copied().flatten().is_none())
-            .map(|(_, ty)| *ty)
-            .collect();
-        slots.sort_by_cached_key(|ty| format!("{ty:?}"));
-        values.extend(slots);
-    }
+/// The function renumbered in definition order, as the numbering pass
+/// leaves every lowered function ([`IrFunction::number_values`]).
+fn canonical(function: &IrFunction) -> IrFunction {
     let mut renumbered = function.clone();
-    renumbered.remap_values(|value| numbering.get(value));
-    renumbered.values = values;
+    renumbered.number_values();
     renumbered
 }
 

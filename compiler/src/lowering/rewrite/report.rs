@@ -2,10 +2,10 @@
 //! with today's lowering, one line for each function and a line of totals.
 //! It goes with the comparison once the rewrites generate the code (#527).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 
 use super::Rewritten;
-use crate::ir::compare::{IrFunctionComparison, IrNormalization, compare_programs};
+use crate::ir::compare::{IrFunctionComparison, compare_programs};
 use crate::{IrProgram, LoweringFailure};
 
 /// How the rewrites of one program compare with today's lowering of it.
@@ -43,13 +43,11 @@ impl LoweringComparison {
             disagreement = Some(line.clone());
             lines.push(line);
         }
-        let (mut equal, mut normalized, mut failed, mut unported) =
-            (0_usize, 0_usize, 0_usize, 0_usize);
-        let mut needed = BTreeMap::<IrNormalization, usize>::new();
+        let (mut equal, mut failed, mut unported) = (0_usize, 0_usize, 0_usize);
         for (position, (name, result)) in comparison.functions.iter().enumerate() {
             let agrees = matches!(
                 (inherited.get(&position), result),
-                (None, IrFunctionComparison::Equal | IrFunctionComparison::EqualUnder(_))
+                (None, IrFunctionComparison::Equal)
             );
             lines.push(match (inherited.get(&position), result) {
                 (Some(&stop), _) => {
@@ -65,13 +63,6 @@ impl LoweringComparison {
                     equal += 1;
                     format!("{name}: equal")
                 }
-                (None, IrFunctionComparison::EqualUnder(normalizations)) => {
-                    normalized += 1;
-                    for normalization in normalizations {
-                        *needed.entry(*normalization).or_default() += 1;
-                    }
-                    format!("{name}: equal under {normalizations:?}")
-                }
                 (None, IrFunctionComparison::Failed(difference)) => {
                     failed += 1;
                     format!("{name}: failed: {difference}")
@@ -82,7 +73,7 @@ impl LoweringComparison {
             }
         }
         lines.push(format!(
-            "totals: {} functions, {equal} equal, {normalized} equal under normalizations {needed:?}, {failed} failed, {unported} not rewritten{}",
+            "totals: {} functions, {equal} equal, {failed} failed, {unported} not rewritten{}",
             comparison.functions.len(),
             if comparison.program.is_some() {
                 ", program tables failed"
