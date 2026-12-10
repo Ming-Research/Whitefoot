@@ -2,13 +2,14 @@ import Whitefoot.OwnProofs.Interface
 import Whitefoot.OwnProofs.Store
 
 /-!
-# Part L4, block E (#818): joins, loop heads and scope exits keep the frame invariant
+# Part L4, block E (#926): joins and loop heads keep the frame invariant, and the start agrees
 
-The proofs of `StartAgrees`, `EdgeKeepsAgreement`, `ScopeExitStepAgrees` and
-`OwedStepAgrees`, each a theorem of namespace `Kernel` whose type is the
-statement, listed in `Whitefoot/theorems.txt` under this file.
-`ScopeExitStepAgrees` may take block D's `RowEventsAgree` and block F's
-`SuspendedFramesAgree` as premises, and every one block B's and block C's
-statements. `research/investigations/spec-redesign/LEAN-L4.md` gives the
-blocks and what each may take as a premise.
+The proofs of `StartAgrees` and `EdgeKeepsAgreement`, each a theorem of
+namespace `Kernel` whose type is the statement, listed in
+`Whitefoot/theorems.txt` under this file. Either may take block B's and block
+C's statements as premises. Block E's other two statements,
+`ScopeExitStepAgrees` and `OwedStepAgrees`, are #927's, in
+`OwnProofs/Exits.lean`. `research/investigations/spec-redesign/LEAN-L4.md`
+gives the blocks, what each may take as a premise, and the argument block E's
+research reached for each statement.
 -/

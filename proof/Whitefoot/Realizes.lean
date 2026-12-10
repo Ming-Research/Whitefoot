@@ -518,6 +518,22 @@ def tailArgsFromParams (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bo
         | .own _ => true
     | _ => true
 
+/-- Whether every edge of a body is one of the structural graph part L2's
+construct table lowers a body to: a successor is a later node of the body,
+and a backedge returns to a node not after its own. The pass joins at a node
+the states after its forward predecessors only (`preds`) and at a loop head
+the states its backedges deliver (`backPreds`), so an edge of another kind
+reaches a node whose state on entry is not judged against it. -/
+def Body.edgesFormed (b : Body Ty) : Bool :=
+  (List.range b.nodes.length).all fun j =>
+    match b.nodes[j]? with
+    | some node =>
+      node.succ.all (fun k => decide (j < k) && decide (k < b.nodes.length)) &&
+        (match node.back with
+         | some h => decide (h ≤ j)
+         | none => true)
+    | none => true
+
 /-- Whether two states have one scope, as sets of bindings. -/
 def AState.sameScope (s t : AState Ty) : Bool :=
   s.scope.all t.scope.contains && t.scope.all s.scope.contains
@@ -586,11 +602,13 @@ def resultsLandDead (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool)
     | _ => true
 
 /-- Whether a program has the form part L2's construct table gives it: every
-reached node is formed (`programNodesFormed`), its scopes agree where its
-edges meet (`scopesClosed`), and every result a control writes lands on a
-place that owns nothing (`resultsLandDead`). -/
+reached node is formed (`programNodesFormed`), every edge of every body is the
+structural graph's (`Body.edgesFormed`), its scopes agree where its edges meet
+(`scopesClosed`), and every result a control writes lands on a place that owns
+nothing (`resultsLandDead`). -/
 def programFormed (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : Program Ty) : Bool :=
-  programNodesFormed tc pr prog && scopesClosed tc pr prog && resultsLandDead tc pr prog
+  programNodesFormed tc pr prog && prog.all (·.edgesFormed) && scopesClosed tc pr prog &&
+    resultsLandDead tc pr prog
 
 /-- The entries of callee `cb`'s effect row at a call whose arguments `args`
 are its parameters from `off` on: each with its argument's position, its
@@ -748,7 +766,9 @@ def controlMatches {P : Type} (c : Ctx Ty) (fn : Nat) (prog : Program Ty) (nodeO
 
 /-- Whether a reference with targets `ts` and range base `base` is one that a
 location selects in a store: the place, or the elements with their base, a
-path selects, or places under a cover's anchor. -/
+path selects, or places under a cover's anchor, with a range's base under the
+anchor too or, where the anchor is itself a range, that range's base, which a
+range formed again below the anchor's elements keeps (`selStep`). -/
 def locHolds (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (l : Loc Ty)
     (ts : List Place) (base : Option Place) : Bool :=
   match l with
@@ -757,10 +777,14 @@ def locHolds (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (l
     | some (.one q) => ts == [q] && base.isNone
     | some (.elems b es) => ts == es && base == some b
     | none => false
-  | .cover .. =>
+  | .cover a _ _ =>
     ts.all (concretizesB tc val st act l) &&
       (match base with
-       | some b => concretizesB tc val st act l b
+       | some b =>
+         concretizesB tc val st act l b ||
+           (match concretize tc val st act a with
+            | some (.elems b' _) => b' == b
+            | _ => false)
        | none => true)
 
 /-- The reference variables an event binds. -/
@@ -1132,8 +1156,9 @@ def CreationsWalkTheirType {C P : Type} [Code C P] (c : C) (env : Env) (tc : Typ
       node.evs.getLast? = some (.share x src t) ∧ w = releaseWalk tc t
 
 /-- Code `c` realizes the accepted program `prog`, whose nodes are formed,
-whose scopes agree where its edges meet and whose controls write results only
-over places that own nothing (`programFormed`), whose calls keep a consumed argument apart from the others
+whose edges are the structural graph's, whose scopes agree where its edges
+meet and whose controls write results only over places that own nothing
+(`programFormed`), whose calls keep a consumed argument apart from the others
 (`programArgsApart`), are typed as their callees' signatures say
 (`callsTyped`), pass a self transfer only its reference parameters' places
 (`tailArgsFromParams`), stay within their effect rows (`rowsCover`), record

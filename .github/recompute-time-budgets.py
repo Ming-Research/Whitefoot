@@ -995,6 +995,44 @@ def self_test():
     finally:
         globals()["gh"] = real_gh
     assert not any(r.endswith("/logs") for r in requests), requests
+
+    # The build stage of the Lean models runs under three labels
+    # (.github/proof-check.sh): proof-build from nothing, proof-build-cached
+    # when at most a third of the model rebuilds, and proof-build-cached-wide,
+    # which is held to the row of proof-build and has no row of its own. A wide
+    # run's lines name that row after the budget they give, and still parse.
+    # The rows are recomputed from their own labels' runs, so the wide runs,
+    # which are slower than a build from nothing's share of them, change
+    # neither row and get none.
+    # The two kinds of line are read apart: a stage's budget is taken from its
+    # label's last line of either kind, so a log with both for one label would
+    # not show a kind that failed to parse.
+    wide_within = "\n".join([
+        stamp % 0 + " model name\t: Big CPU",
+        stamp % 1 + " == END proof-build-cached-wide: 91.50 s, exit 0 ==",
+        stamp % 1 + " == BUDGET proof-build-cached-wide: 91.5 s of 235 s (linux, held to row proof-build) ==",
+    ])
+    wide_over = "\n".join([
+        stamp % 0 + " model name\t: Big CPU",
+        stamp % 2 + " == END proof-build-cached-wide: 250.00 s, exit 0 ==",
+        stamp % 2 + " == OVER BUDGET: enforced: proof-build-cached-wide took 250.0 s, over its 235 s linux budget, held to row proof-build ==",
+    ])
+    for text, cs in ((wide_within, 9150), (wide_over, 25000)):
+        model, found = parse_log(text)
+        assert model == "Big CPU", model
+        assert [(r["label"], r["cs"], r["budget"]) for r in found] == [("proof-build-cached-wide", cs, 235)], found
+    proof_table = Table("\n".join([
+        "cpu big-1  Big CPU", "", "label             big-1  macos  windows",
+        "proof-build        60     200    -", "proof-build-cached 30     200    -", ""]))
+    proof_rows = flatten(sample(
+        [("proof-build", "Big CPU", 5000, 1 + i // 3, 0) for i in range(20)]
+        + [("proof-build-cached", "Big CPU", 2000, 1 + i // 3, 0) for i in range(20)]
+        + [("proof-build-cached-wide", "Big CPU", 20000, 1 + i // 3, 0) for i in range(30)]))
+    proof_report = recompute(proof_table, proof_rows, DEFAULT_WINDOW)
+    assert proof_table.cells("proof-build")["big-1"] == "55" and proof_table.cells("proof-build-cached")["big-1"] == "25", \
+        (proof_table.cells("proof-build"), proof_table.cells("proof-build-cached"))
+    assert "proof-build-cached-wide" not in proof_table.rows
+    assert not any(entry[0] == "proof-build-cached-wide" for entry in proof_report), proof_report
     print("recompute-time-budgets self-test passed")
 
 

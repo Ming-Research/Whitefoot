@@ -94,15 +94,14 @@ all.
 graph LR
   B[856 Hull] --> C[857 FactsExact]
   B --> D[858 FactsOther]
-  I[862 Windows] --> H[861 WindowFacts]
   B --> Z[855 Compose]
   C --> Z
   D --> Z
   E[863 Values] --> Z
   F[859 Rounding] --> Z
   G[860 Accumulate] --> Z
-  H --> Z
-  I --> Z
+  H[861 WindowFacts] --> Z
+  I[862 Windows] --> Z
 ```
 
 | Item | File | Proves | May take as premises | A route |
@@ -113,7 +112,7 @@ graph LR
 | 863 | `Values.lean` | `ResultsInResultType`, `NanRuleAffectsOnlyNanBits` | `TableFixedNanBits` (proved) | Proved with no premise. `ResultsInResultType` as first written did not hold at an inventory without the prelude's `Bool` and was restated over a program's inventory ("Fixes to the shared statements"). Row by row (`Values.RowResultsTyped`), one lemma per shape of row: `wrap_mem` for the wrap and bit rows, whose value is `ofTwos`, a wrap; `clampTo`; the exact rows' values under their Domain; each float row's encoding below 2^width, which for a rounded result rests on the rounding's bound (`Values.floorLog_below`, `Values.roundBinary_m_lt`, `Values.roundBits_lt`: `roundBits` encodes below 2^width at any positive numerator and denominator), which item 859 may import; the conversions through `Values.cvtValue_isValueOf`. `NanRuleAffectsOnlyNanBits`: `TableFixedNanBits` gives the rows that take no rule, and each of the six that take one gives the encoding of an operation's result under the rule, which reads the rule only where that result is a NaN and then gives a NaN (`Values.nanOnly_of_toBits`) |
 | 859 | `Rounding.lean` | `RoundIsRounding`, `IntToFloatDerivedDomainSound`, `FloatConversionOutsideDomainFinite` | none | `RoundIsRounding` is the longest of L5; `IsRounding` is at `Float.lean`:431. The other two unfold `cvtDomain` and `exactBits?` by `convClass` |
 | 860 | `Accumulate.lean` | the five `AccumulationIdentity…` statements, `AccumulationIdentityLaws` | none | `Family.ofRow` ties the combination to `row.eval` (`OpTable.lean`:178-185); `wrap_add_wrap` and `wrap_mul_wrap` give the wrap rows' associativity, and the bit rows go through `bitwiseK` (`Numeric.lean`:206) by induction on the bits |
-| 861 | `WindowFacts.lean` | `WindowRowFactsSound` | `LayoutMeasuresAgree`, `SubscriptInBoundsSelectsFilled` | each window row's facts over `winEnv` and its layout |
+| 861 | `WindowFacts.lean` | `WindowRowFactsSound`, proved; `Layouts.HeadsFollowShapes` and `Layouts.ReadsBack` of the machine's layout | none | each row's facts from the view its layout reads back after the row stores it (`stored_view`): the stored view keeps the length at most the capacity, the head below a positive capacity and, outside a ring, at 0. The machine's layout reads back what it stores (`machine_readsBack`): the measures are read as written, and the slots `View.slots` lays out from the head are read back as the elements, exactly the length's number of them filled, since the rotation by the head is one to one (`viewCore_slots`, `count_rot`). A measure is the view's by `WindowLayout.measure`'s definition, so `LayoutMeasuresAgree` is not needed, nor `SubscriptInBoundsSelectsFilled`, which no fact reads |
 | 862 | `Windows.lean` | `PagedReplacementCopiesBounded`, `PageLengthBound`, `SubscriptInBoundsSelectsFilled`, `LayoutMeasuresAgree`, `ClearReleasesInOrder`, `FreeEmptyReleasesNoElement` | none | unfolding `pagedGrowthCopies`, `pageLength`, `WindowLayout.view` and the two rows |
 | 855 | `Compose.lean` | `ResultFactsSound`, from the three groups by `resultFactsSound_of_groups`; every implication above composed; every L5 row `proved` | every statement above | after the eight others merge |
 
@@ -197,6 +196,22 @@ ordinary specification amendment.
   rows that admit their operand types only where it does (question
   `restate` of item 863). `lt_u8_typed_at_program` gives the same `<` at a
   program's inventory, where every premise holds and `True()` is typed.
+- `WindowRowFactsSound`, restated by item 861, the owner's choice (its
+  question `statement-fix`, option 1). As item 493 wrote it, it asked of an
+  application only that the row give a value, and a row's `eval` does not
+  read its Operand types cell: `place_front` at a `Slots` window gives a
+  value, and its fact `0 <= head(w')` has none
+  (`windowRowFactsSoundAsFirstWritten_fails`). Asked only of an application
+  its row admits, it still failed at a layout that keeps the length and the
+  capacity in one word, which stores a window it cannot read back: after
+  `take_back`, `len(w')` has no value (`windowRowFactsSoundAdmitted_fails`).
+  It now takes the application admitted by the row's Operand types cell and a
+  layout that reads back each window it stores (`Layouts.ReadsBack`). The
+  first counterexample is not admitted (`front_not_admitted`), the second's
+  layout does not read back (`oneWordLays_not_readsBack`), the machine's
+  layout meets both layout premises (`machine_headsFollowShapes`,
+  `machine_readsBack`), and `place_back` at the first counterexample's window
+  meets every premise (`back_premises`).
 
 ## Checking a piece
 
@@ -205,6 +220,7 @@ runs the Lean stages of `proof/` on its commit and lists each Lean error's
 file, line and column (item 780); it writes no temporary workflow. Every
 theorem uses only Lean's three standard axioms, which the build of
 `StandardAxioms` checks. When a piece's proofs push the stages
-`proof-build` or `proof-build-cached` over their budgets in
-`.github/time-budgets.txt`, it brings the measured times to the owner in a
-question proposing the raise.
+`proof-build` or `proof-build-cached` (or `proof-build-cached-wide`, held to
+the row of `proof-build`, when more than a third of the modules rebuild) over
+their budgets in `.github/time-budgets.txt`, it brings the measured times to
+the owner in a question proposing the raise.
