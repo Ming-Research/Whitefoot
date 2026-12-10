@@ -815,6 +815,75 @@ held in that run's build. `SyntaxProof/Select.lean` then proves the four
 statements, the last three from `GrammarTablesBounded` and
 `GrammarStrongLL2`.
 
+Before its proofs, item 874 compared `derive` natively with a recognizer
+that reads no `FIRST_2`, `FOLLOW_2` or `SELECT_2` table
+(`l2-proof-probes/RecognizeProbe.lean`): for each production and token
+position it lists every end position at which the production derives the
+tokens between, with up to two of the trees `Shapes` admits, each node's
+result at a position computed once. A throwaway commit, fb0b8958d, over main
+at 385b48b17, has `proof/Syntax.lean` run it on every record of every case,
+from the record's start production, and on each segment that forms, from the
+segment's; run 48539568242, 2026-12-10, stage `proof-syntax`, which prints
+its counts last as problems and so exits 1. All 3,362 cases of the overlay
+ran, 18,143 token lists in 22 s with the rest of the stage's checks; no list
+passed the probe's limit on combinations and no node was entered again at
+the position it started from.
+
+| Check | Token lists | Failing |
+| --- | --- | --- |
+| (S) where `derive` gives a tree, the probe's trees over all the tokens are exactly that tree | 17,963 | 0 |
+| (C) where the probe derives the tokens, `derive` gives a tree | 17,963 | 0 |
+| (U) no production derives a span the probe computed with two trees | 18,143 | 0 |
+
+Each check reported its control and passed the same input unchanged: EX-1's
+tree with its first leaf changed fails (S); a start production that chooses
+between two productions each deriving `x` fails (U), and one that chooses
+between two equal terminals `x` passes; the probe derives `x` from `expr`,
+which `derive` refuses because `expr` is no start production, and (C) reports
+it. The largest case, `prf1-pos-full-use-capacity` (124,106 bytes), ran last
+and took 9 s. An earlier throwaway commit, f49036f27, failed to parse the
+probe (run 48536904564). `SyntaxProof/Recognize.lean` then proves
+`RecognitionExact` from `ArmChoiceExact`, `LoweringExact` and
+`DerivationStepsBounded`, and `GrammarUnambiguous` from `ArmChoiceExact`,
+`LoweringExact` and `GrammarFollowsInhabited`.
+
+Its first builds stopped at Lean's maximum recursion depth in the
+recognizer's step at a nonterminal, proved by `rfl` (run 48539574991, commit
+e3b27e49f) and by `simp only [recognize, hc]` (run 48543289977, commit
+f25166ef9). At a nonterminal `recognize` matches on `chooseArm`, which reads
+`arms` before anything else, so a reduction of that match evaluates `arms`
+over the grammar whatever the nonterminal; that the definitional check of
+the first build and the equation lemmas of `recognize` the second asked for
+did so is a guess. The file proves the steps at a nonterminal of
+`recognizeWith`, the same loop with the choice of an arm a parameter, where
+the match stops at the parameter, and `recognize_eq_with` gives `recognize`
+as `recognizeWith chooseArm` by `rfl`; that build passed (run 48548553964,
+commit d0ae2c663).
+
+It passed slowly. Throwaway commits that turn Lean's profiler on in the
+module and fail at its end, so that the failed build prints the module's
+time and each declaration over the threshold, measured the module on the
+engine's runner `14900k`:
+
+| Commit (run) | The module | Kernel | Declarations over the threshold |
+| --- | --- | --- | --- |
+| 96f39fc7b (48552132959) | 149 s | 148 s | `chooseArm_mem` 32.8 s (`unfold chooseArm`), `rec_n_some` 37.9 s (`simp only` through the `if`), `derive_ok` 39.6 s and `derive_of` 37.9 s (`unfold derive`, `simpa`) |
+| 3c9873058 (48555646422) | 85 s | 84 s | a copy of `chooseArm` and one of `derive` written out again, equated with them by `rfl`: 38.6 and 45 s |
+| dc09ef0d9 (48557635541) | 78 s | 77 s | the same copies equated as functions: 34.1 and 42.4 s |
+| 92f27087e (48559767088) | 1.4 s | 0.19 s | none over 0.5 s |
+
+Each slow declaration had the kernel relate `chooseArm` or `derive` to its
+body, or to a copy written out again with matchers of its own, and each cost
+about one evaluation of the grammar's constants (a guess: no run named the
+step). The last row builds the copies from the definitions' stored values:
+`with_param% f c` (in the module) is the value of `f` with the constant `c`
+made a parameter, so that the copy applied to `c` is `f`'s value itself and
+`chooseArm = chooseWith arms` and `derive = deriveWith recognize` are checked
+by comparing two equal terms; every other lemma about the copies holds with
+`arms` or the recognizer a variable, where their matches stop. `rec_n_some`
+rewrites with `rw`. A proof that unfolds `recognize` at a nonterminal,
+`chooseArm` or `derive` can go through the same equations.
+
 ### Item 871's certificates
 
 `SyntaxProof/ShapeCert.lean` computes two certificates natively as it is
