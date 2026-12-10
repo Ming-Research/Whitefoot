@@ -762,7 +762,11 @@ other type's shape. On commit `f75888b7a`, the same with the two parameters a
 made each correction of the last column on commit `6084a2086`, and finished
 one lemma's proof and `crossedTransfer`'s second form on `80c4180c7`, where
 each section checks that the corrected relation or premise excludes its
-instance (run 48139745494).
+instance (run 48139745494). The merge of main with block E's corrections
+(commit `00befaaff`, run 48513365357) added to block E's sections of
+`recaptured`, `capturedThenOwed` and `staleAlias` the check that
+`CapturesKept` is false of each run, which those sections had left to the
+work adding the premise, and every section's guards ran green.
 
 | Instance | Statement it broke | Why | Correction |
 | --- | --- | --- | --- |
