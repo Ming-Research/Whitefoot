@@ -378,21 +378,29 @@ theorem formAt_congr (pos b : Nat) (X Y : Bytes)
       rcases hs : scanQuoted b pos ((c :: Y).length + 1) (pos + 1) (c :: Y) with m | ⟨r, s, e, wh⟩ <;>
       first
         | (simp only [formAt, hu, hsp, hlc, hmode, huc, hnum, hop, hq, hs, h2, hl, hd,
-            hlab c rfl hl, hneg c rfl hd, hchr _ hs, List.head?_cons, Option.map_some, Option.getD_some, Bool.false_eq_true, ↓reduceIte]; done)
+            hlab c rfl hl, hneg c rfl hd, hchr _ hs, List.head?_cons, Option.map_some, Option.getD_some, Bool.false_eq_true, Bool.and_false,
+            Bool.false_and, ↓reduceIte]; done)
         | (simp only [formAt, hu, hsp, hlc, hmode, huc, hnum, hop, hq, hs, h2, hl, hd,
-            hlab c rfl hl, hneg c rfl hd, List.head?_cons, Option.map_some, Option.getD_some, Bool.false_eq_true, ↓reduceIte]; done)
+            hlab c rfl hl, hneg c rfl hd, List.head?_cons, Option.map_some, Option.getD_some, Bool.false_eq_true, Bool.and_false,
+            Bool.false_and, ↓reduceIte]; done)
         | (simp only [formAt, hu, hsp, hlc, hmode, huc, hnum, hop, hq, hs, h2, hl, hd,
-            hlab c rfl hl, hchr _ hs, List.head?_cons, Option.map_some, Option.getD_some, Bool.false_eq_true, ↓reduceIte]; done)
+            hlab c rfl hl, hchr _ hs, List.head?_cons, Option.map_some, Option.getD_some, Bool.false_eq_true, Bool.and_false,
+            Bool.false_and, ↓reduceIte]; done)
         | (simp only [formAt, hu, hsp, hlc, hmode, huc, hnum, hop, hq, hs, h2, hl, hd,
-            hlab c rfl hl, List.head?_cons, Option.map_some, Option.getD_some, Bool.false_eq_true, ↓reduceIte]; done)
+            hlab c rfl hl, List.head?_cons, Option.map_some, Option.getD_some, Bool.false_eq_true, Bool.and_false,
+            Bool.false_and, ↓reduceIte]; done)
         | (simp only [formAt, hu, hsp, hlc, hmode, huc, hnum, hop, hq, hs, h2, hl, hd,
-            hneg c rfl hd, hchr _ hs, List.head?_cons, Option.map_some, Option.getD_some, Bool.false_eq_true, ↓reduceIte]; done)
+            hneg c rfl hd, hchr _ hs, List.head?_cons, Option.map_some, Option.getD_some, Bool.false_eq_true, Bool.and_false,
+            Bool.false_and, ↓reduceIte]; done)
         | (simp only [formAt, hu, hsp, hlc, hmode, huc, hnum, hop, hq, hs, h2, hl, hd,
-            hneg c rfl hd, List.head?_cons, Option.map_some, Option.getD_some, Bool.false_eq_true, ↓reduceIte]; done)
+            hneg c rfl hd, List.head?_cons, Option.map_some, Option.getD_some, Bool.false_eq_true, Bool.and_false,
+            Bool.false_and, ↓reduceIte]; done)
         | (simp only [formAt, hu, hsp, hlc, hmode, huc, hnum, hop, hq, hs, h2, hl, hd,
-            hchr _ hs, List.head?_cons, Option.map_some, Option.getD_some, Bool.false_eq_true, ↓reduceIte]; done)
+            hchr _ hs, List.head?_cons, Option.map_some, Option.getD_some, Bool.false_eq_true, Bool.and_false,
+            Bool.false_and, ↓reduceIte]; done)
         | (simp only [formAt, hu, hsp, hlc, hmode, huc, hnum, hop, hq, hs, h2, hl, hd,
-            List.head?_cons, Option.map_some, Option.getD_some, Bool.false_eq_true, ↓reduceIte]; done)
+            List.head?_cons, Option.map_some, Option.getD_some, Bool.false_eq_true, Bool.and_false,
+            Bool.false_and, ↓reduceIte]; done)
 
 /-- The form at a cursor whose bytes reach an LF is the form at the same
 cursor of the bytes up to that LF. -/
@@ -461,28 +469,77 @@ inductive FormView (pos b : Nat) (rest : Bytes) : Formed → Prop
 theorem formAt_view (pos b : Nat) (rest : Bytes) : FormView pos b rest (formAt pos (b :: rest)) := by
   unfold formAt
   dsimp only
-  repeat' split
-  all_goals first
-    | exact .defect
-    | exact .space (beq_iff_eq.mp ‹_›)
-    | exact .space (by simp_all)
-    | exact .lf (beq_iff_eq.mp ‹_›)
-    | exact .lf (by simp_all)
-    | exact .opname ‹_›
-    | exact .lower
-    | exact .upper
-    | exact .label rfl ‹_›
-    | exact .label ‹_› ‹_›
-    | exact .num
-    | exact .neg rfl (by simp_all)
-    | exact .neg ‹_› (by simp_all)
-    | exact .negEnd rfl
-    | exact .negEnd ‹_›
-    | exact .oper
-    | exact .chr ‹_›
-    | exact .str ‹_›
-    | exact .punct2 ‹_›
-    | exact .punct1
+  cases hu : utf8Length (b :: rest) with
+  | none => exact .defect
+  | some len =>
+    dsimp only
+    by_cases h1 : len > 1
+    · rw [ite_eq_left h1]; exact .defect
+    rw [ite_eq_right h1]
+    by_cases h2 : isControl b = true
+    · rw [ite_eq_left h2]; exact .defect
+    rw [ite_eq_right h2]
+    by_cases h3 : (b == 0x2F && (rest.head? == some 0x2F || rest.head? == some 0x2A)) = true
+    · rw [ite_eq_left h3]; exact .defect
+    rw [ite_eq_right h3]
+    by_cases h4 : (b == 0x20) = true
+    · rw [ite_eq_left h4]; exact .space (beq_iff_eq.mp h4)
+    rw [ite_eq_right h4]
+    by_cases h5 : (b == 0x0A) = true
+    · rw [ite_eq_left h5]; exact .lf (beq_iff_eq.mp h5)
+    rw [ite_eq_right h5]
+    by_cases h6 : isLowerByte b = true
+    · rw [ite_eq_left h6]
+      cases hm : modeSuffix ((b :: rest).drop (spanWhile isLowerCont rest + 1)) with
+      | none => exact .lower
+      | some k => exact .opname hm
+    rw [ite_eq_right h6]
+    by_cases h7 : isUpperByte b = true
+    · rw [ite_eq_left h7]; exact .upper
+    rw [ite_eq_right h7]
+    by_cases h8 : (b == 0x40) = true
+    · rw [ite_eq_left h8]
+      rcases rest with _ | ⟨c, more⟩
+      · exact .defect
+      · dsimp only
+        by_cases hc : isLowerByte c = true
+        · rw [ite_eq_left hc]; exact .label rfl hc
+        · rw [ite_eq_right hc]; exact .defect
+    rw [ite_eq_right h8]
+    by_cases h9 : isDigitByte b = true
+    · rw [ite_eq_left h9]; exact .num
+    rw [ite_eq_right h9]
+    by_cases h10 : (b == 0x2D && (rest.head?.map isDigitByte |>.getD false)) = true
+    · rw [ite_eq_left h10]
+      rcases rest with _ | ⟨d, more⟩
+      · exact .negEnd rfl
+      · refine .neg rfl ?_
+        simp only [List.head?_cons, Option.map_some, Option.getD_some, Bool.and_eq_true] at h10
+        exact h10.2
+    rw [ite_eq_right h10]
+    by_cases h11 : (b == 0x2B || b == 0x2A || b == 0x2F || b == 0x25 ||
+        (b == 0x2D && rest.head? != some 0x3E)) = true
+    · rw [ite_eq_left h11]; exact .oper
+    rw [ite_eq_right h11]
+    by_cases h12 : (b == 0x27 || b == 0x22) = true
+    · rw [ite_eq_left h12]
+      cases hq : scanQuoted b pos (rest.length + 1) (pos + 1) rest with
+      | defect r s e w => exact .defect
+      | closed m =>
+        dsimp only
+        by_cases hb : (b == 0x27) = true
+        · rw [ite_eq_left hb]; exact .chr hq
+        · rw [ite_eq_right hb]; exact .str hq
+    rw [ite_eq_right h12]
+    by_cases h13 : compoundPunct.contains (asciiText ((b :: rest).take 2)) = true
+    · rw [ite_eq_left h13]; exact .punct2 h13
+    rw [ite_eq_right h13]
+    by_cases h14 : (b == 0x21) = true
+    · rw [ite_eq_left h14]; exact .defect
+    rw [ite_eq_right h14]
+    by_cases h15 : singlePunct.contains (asciiText [b]) = true
+    · rw [ite_eq_left h15]; exact .punct1
+    · rw [ite_eq_right h15]; exact .defect
 
 theorem formAt_token_pos {pos : Nat} {bs : Bytes} {s : Shape} {n : Nat}
     (h : formAt pos bs = .token s n) : 1 ≤ n := by
@@ -630,7 +687,7 @@ theorem formTokens_fuel : ∀ (F1 F2 pos : Nat) (bs : Bytes), bs.length < F1 →
         dsimp only
         by_cases hn : n = 0
         · subst hn; rfl
-        · rw [if_neg (by simpa using hn), if_neg (by simpa using hn),
+        · rw [ite_eq_right (by simpa using hn), ite_eq_right (by simpa using hn),
             ih k2 (pos + n) ((b :: rest).drop n) (by simp; omega) (by simp; omega)]
       | defect r s e wh => rfl
 
@@ -763,7 +820,7 @@ theorem formSegment_append : ∀ (n : Nat) (u v : Bytes) (pos : Nat), u.length �
           obtain ⟨hk1, hk2⟩ := hbt k hf
           dsimp only
           have h0 : ¬ ((k == 0) = true) := by simp; omega
-          rw [if_neg h0, if_neg h0, hL k hk1 hk2, hR k hk1 hk2, hI k hk1 hk2]
+          rw [ite_eq_right h0, ite_eq_right h0, hL k hk1 hk2, hR k hk1 hk2, hI k hk1 hk2]
         | defect r s e wh => rfl
 
 /-- The formations of two parts, the first ending in an LF, give the
@@ -846,7 +903,7 @@ theorem formTokens_text_le : ∀ (F pos : Nat) (bs : Bytes) (toks : List Tok),
         · subst hn
           cases h
           cases ht
-        · rw [if_neg (by simpa using hn)] at h
+        · rw [ite_eq_right (by simpa using hn)] at h
           have := ih _ _ toks h t ht
           simp only [List.length_drop] at this
           omega
@@ -867,7 +924,7 @@ theorem formTokens_text_lt : ∀ (F pos : Nat) (w : Bytes) (toks : List Tok),
     rcases w with _ | ⟨b, w⟩
     · rw [List.nil_append, show ([10] : Bytes) = 10 :: [] from rfl, formTokens_cons, formAt_ten] at h
       dsimp only at h
-      rw [if_neg (by decide)] at h
+      rw [ite_eq_right (by decide)] at h
       rcases k with _ | k <;> (cases h; cases ht)
     · rw [List.cons_append, formTokens_cons] at h
       have hdrop : ∀ n, n ≤ w.length + 1 → (b :: (w ++ [10])).drop n = (b :: w).drop n ++ [10] := by
@@ -878,7 +935,7 @@ theorem formTokens_text_lt : ∀ (F pos : Nat) (w : Bytes) (toks : List Tok),
       · subst hb
         rw [formAt_ten] at h
         dsimp only at h
-        rw [if_neg (by decide)] at h
+        rw [ite_eq_right (by decide)] at h
         have := ih _ w toks h t ht
         simp only [List.length_cons]
         omega
@@ -906,7 +963,7 @@ theorem formTokens_text_lt : ∀ (F pos : Nat) (w : Bytes) (toks : List Tok),
           obtain ⟨hn1, hn2⟩ := hbt n hf
           rw [hf] at h
           dsimp only at h
-          rw [if_neg (by simp; omega), hdrop n hn2] at h
+          rw [ite_eq_right (by simp; omega), hdrop n hn2] at h
           have := ih _ _ toks h t ht
           simp only [List.length_drop, List.length_cons] at this ⊢
           omega

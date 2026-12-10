@@ -1,4 +1,4 @@
-import Whitefoot.SyntaxProof.Shared
+import Whitefoot.SyntaxProof.RenderInverseLex
 
 /-!
 # The proof that rendering and judgment are inverse
@@ -264,17 +264,17 @@ theorem renderKids_leaf (p : String) (d : Nat) (split : Bool) (pending : Option 
           (leafStep p d split pending inside afterOpen inHeader t.text).2.2.2 rest := by
   simp only [renderKids, leafStep]
   by_cases h1 : (t.text == "{" && blockRows.contains p) = true
-  · simp only [if_pos h1]
-  · simp only [if_neg h1]
+  · simp only [ite_eq_left h1]
+  · simp only [ite_eq_right h1]
     by_cases h2 : (t.text == "}" && blockRows.contains p && decide (inside > 0)) = true
-    · simp only [if_pos h2]
-    · simp only [if_neg h2]
+    · simp only [ite_eq_left h2]
+    · simp only [ite_eq_right h2]
       by_cases h3 : (t.text == "(" && split && inside == 0 && !inHeader) = true
-      · simp only [if_pos h3]
-      · simp only [if_neg h3]
+      · simp only [ite_eq_left h3]
+      · simp only [ite_eq_right h3]
         by_cases h4 : (t.text == ")" && split && inHeader) = true
-        · simp only [if_pos h4]
-        · simp only [if_neg h4]
+        · simp only [ite_eq_left h4]
+        · simp only [ite_eq_right h4]
 
 theorem renderKids_node (p : String) (d : Nat) (split : Bool) (pending : Option (Nat × Bool))
     (inside : Nat) (afterOpen inHeader : Bool) (q : String) (kids rest : List Tree) :
@@ -319,11 +319,11 @@ theorem renderKids_erase : ∀ (p : String) (d : Nat) (split : Bool) (pend : Opt
     have e3 := renderNode_erase d pend (.node q kids)
     rw [hq]
     by_cases hi : inside > 0
-    · rw [if_pos hi, if_pos hi, e1]
-    · rw [if_neg hi, if_neg hi]
+    · rw [ite_eq_left hi, ite_eq_left hi, e1]
+    · rw [ite_eq_right hi, ite_eq_right hi]
       by_cases hh : inHeader = true
-      · rw [if_pos hh, if_pos hh, e2]
-      · rw [if_neg hh, if_neg hh, e3]
+      · rw [ite_eq_left hh, ite_eq_left hh, e2]
+      · rw [ite_eq_right hh, ite_eq_right hh, e3]
 end
 
 theorem filterProd_erase : ∀ ks : List Tree,
@@ -333,8 +333,8 @@ theorem filterProd_erase : ∀ ks : List Tree,
   | k :: ks => by
     simp only [Tree.eraseList, List.filter_cons, prod_erase]
     by_cases h : (k.prod != "") = true
-    · simp only [if_pos h, List.head?_cons, Option.map_some, prod_erase]
-    · simp only [if_neg h]
+    · simp only [ite_eq_left h, List.head?_cons, Option.map_some, prod_erase]
+    · simp only [ite_eq_right h]
       exact filterProd_erase ks
 
 theorem itemKind_erase (n : Tree) : itemKind (Tree.erase n) = itemKind n := by
