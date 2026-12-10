@@ -6,7 +6,12 @@ ownership, release and references, and states its 21 statements in
 blocks, one item each, and did the first: it corrected the statements and
 the realization relation where a one-step instance showed them false, wrote
 the lemmas the blocks share, stated the invariant thirteen statements rest on
-(`FramesAgree`) and proved it from one obligation per kind of step. This note
+(`FramesAgree`) and proved it from one obligation per kind of step. Block H's
+item, 821, corrected `ReleasedExactlyOnce` and the shared definitions it rests
+on before any block had proved against them, and merged without block H's
+proofs, which item 942 writes (the owner's answer to item 821's question
+`land-shared-first`, option 1), so that blocks D, E and F prove against the
+corrected statements from their start. This note
 gives each block what it proves, what it may take as a premise and where it
 writes, and records the corrections and their instances. It is a design
 record of the day it names; it is deleted with `spec/next/` at the switch
@@ -28,11 +33,11 @@ other.
 | A | 506 | `Store.lean`, `Common.lean`, `Interface.lean` | the shared lemmas; `framesAgree_of_obligations` | none |
 | B | 815 | `Overlap.lean` | `OverlapSound`, `SameOrDisjointSound`, `CoverSound`, `ContentWriteKeepsValidity`, `WindowPartsSound` | none |
 | C | 816 | `Static.lean` | `HeaderSummaryConverges`, `ReleaseTraversalTerminates`, `NodropNeverReleased` | none |
-| D | 817 | `RowSteps.lean` | `RowEventsAgree`, `GotoStepAgrees`, `CreateStepAgrees` | B's; `GotoStepAgrees` also `RowEventsAgree`, E's `EdgeKeepsAgreement` and F's `SuspendedFramesAgree` |
-| E | 818 | `Joins.lean` | `StartAgrees`, `EdgeKeepsAgreement`, `ScopeExitStepAgrees`, `OwedStepAgrees` | B's and C's; `ScopeExitStepAgrees` also D's `RowEventsAgree` and F's `SuspendedFramesAgree` |
+| D | 817 | `RowSteps.lean` | `RowEventsAgree`, `GotoStepAgrees`, `CreateStepAgrees`, with `RowEventsAgree`'s text as item 821 changed it (below) | B's; `GotoStepAgrees` also `RowEventsAgree`, E's `EdgeKeepsAgreement` and F's `SuspendedFramesAgree` |
+| E | 818 corrected its statements; 926 and 927 prove them | `Joins.lean` (926), `Exits.lean` (927) | `StartAgrees`, `EdgeKeepsAgreement` (926), with `EdgeKeepsAgreement`'s text as items 818 and 821 changed it (below); `ScopeExitStepAgrees`, `OwedStepAgrees` (927) | B's and C's; `ScopeExitStepAgrees` also D's `RowEventsAgree` and F's `SuspendedFramesAgree` |
 | F | 819, 929, 930 and 931, as "Block F's parts" below gives; item 928 delivers the block to item 814 | `Calls.lean` and one file per part | `SuspendedFramesAgree`, `CallEntryAgrees`, `ReturnAgrees`, `OtherStepsAgree`, `WritesUnderRow`, `EffectCover`, `CallAliasing` | as "Block F's parts" gives; `EffectCover` reads each function's declared row (`Body.row`) and `CallAliasing` each call's written paths, both through `RealizesProgram`'s premises `rowsCover` and `writesFromRows`, part L6's (item 494) |
 | G | 820 | `Consequences.lean` | `ConsumedNotReused`, `ValidReferenceExists`, `HeaderSummaryCovers`, `StaticValidityIsRefValid`, `ResolveAgreesWithConcretize`, `NoHoleObserved`, `RangeLenIsDifference`, `NoReferenceInValues`, `ReleaseFixedPerEdge`, `ReleaseWalkOrder` | `FramesAgree` and B's |
-| H | 821 | `Handles.lean` | `ReleasedExactlyOnce` | `FramesAgree` and E's |
+| H | 942 (821 corrected the statement) | `Handles.lean` | `ReleasedExactlyOnce` | `FramesAgree`, D's `RowEventsAgree`, part L1's `ReachableWellFormed` (item 777) and E's |
 | Z | 814 | a closing file of its own | `FramesAgree`, then every statement above unconditionally | all of the above |
 
 The premises have no cycle. The three statements other blocks take from D, E
@@ -40,7 +45,8 @@ and F (`RowEventsAgree`, `EdgeKeepsAgreement`, `SuspendedFramesAgree`) take
 nothing from D, E or F but `WritesUnderRow`, which takes nothing from them.
 Item 814 proves B, C, `WritesUnderRow` and those three first, then the step
 obligations, then `FramesAgree` by `framesAgree_of_obligations`, then G, H,
-`EffectCover` and `CallAliasing`, which take `FramesAgree`.
+`EffectCover` and `CallAliasing`, which take `FramesAgree`; H also needs part
+L1's `ReachableWellFormed`, which item 777 proves.
 
 A block that finds a statement it shares with another block wrong commits, in
 its own work, the instance in `proof/Fixtures/OwnershipCounterexamples.lean`
@@ -52,8 +58,8 @@ defect of a rule of `spec/next/` itself is amended there as a draft rule is.
 ## The frame invariant
 
 `frameAgrees` (`OwnProofs/Interface.lean`) says that one frame of an activation
-agrees with the analysis's state at its node, but at a list of places,
-`holes`:
+agrees with the analysis's state at its node, but at two lists of places,
+`holes` and `releasing`:
 
 1. each own-mode binding the state holds live holds a value that fits its
    declared type (`fitsTy`);
@@ -75,7 +81,16 @@ agrees with the analysis's state at its node, but at a list of places,
 6. each reference variable the state holds valid holds a reference whose
    place, or each of whose elements, holds a value that fits the variable's
    declared referent or element type (`heldFits`, through `selFitsExcept`,
-   which conjuncts 3 and 4 read too).
+   which conjuncts 3 and 4 read too);
+7. a value whose release does work (`Held.releaseWork`) is held in the
+   activation only where the frame owns it: by an own-mode binding the state
+   holds live, by an argument temporary of a self-tail call (`tempName "arg"
+   i`, a name the body does not declare), which its transfer consumes, or at
+   the root of a place of `releasing`; and no place of `holes` in the
+   activation holds one (`ownersLive`). Item 821 added it, the owner's answer
+   to its question `own-liveness-invariant` (option 2), so that a binding the
+   analysis holds dead owns nothing, which `ReleasedExactlyOnce`'s clauses on
+   scope exits and returns read.
 
 Conjuncts 1, 3 and 4 are `fitsIn` (`proof/Whitefoot/Realizes.lean`), which a
 realized step's `fitsAfter` also reads. A check at a place `q` reads the holes
@@ -91,6 +106,34 @@ binding or an update's target, which hold no value until then. In
 pending place (`Control.pendingDest`) is one too. `StackAgrees` and
 `SuspendedAgree` thread the list down the stack, so the frame that owns an
 update's target is exempt at it however many frames above it the update runs.
+Conjunct 7 reads the holes the other way: a place a control writes later must
+hold no owner, since the write replaces what it holds.
+
+`releasing` is read by conjunct 7 alone. The running frame's are the places of
+the releases its strand owes (`pendingPlaces`, which `AllAgree` passes to
+`StackAgrees`), which a scope exit's step leaves dead and still holding their
+values; in `RowEventsAgree` they are the places the step's control releases
+(`Control.releasedPlaces`). A waiting frame's are none.
+
+### What conjunct 7 rests on
+
+Its first clause rests on the program's form having scopes agree where edges
+meet (`scopesClosed` in `programFormed`): `joinLive` and `loopAgreement`
+(`proof/Whitefoot/Ownership.lean`) agree liveness only for the bindings in
+scope in every predecessor of a join and in the scope that enters a loop, and
+a self transfer rejects nothing, so a binding in scope on one path only, a
+body's binding live on a backedge, or a local live at a transfer would hold an
+owner the state holds dead. Its second clause rests on the three parts of
+`resultsLandDead` in `programFormed`, with the first clause and the fit
+conjunct at the node's entry: a `.share` binder or a non-tail call's
+destination is dead before the event, so it holds no owner by the first
+clause, or is primitive, so its value does no release work by its fit; an
+update's target is consumed by the update's first argument, so it is vacant
+from the row on, or is primitive. A callee writes no hole of its caller
+(block F's `CallAliasing`, `EffectCover` and `argsHeld`, as for the fit
+conjunct). Both clauses are the owner's answer to item 821's question
+`scope-agreement` (option 1): the facts are of the graph, which part L2's
+construct table gives, and the analysis does not reject their absence.
 
 A waiting frame `g` also holds what the frame `above` it was passed
 (`ArgsHeldAt`, `argsHeld`): `g`'s function has a node whose last event calls
@@ -281,7 +324,14 @@ next node. The runs include calls that pass references on:
 `writes(src^), writes(dst^)`), `delegatePair`, `writeThenRead`,
 `fieldBeside` and `narrowRowDelegate`. For conjunct 5, `delegatePair`'s `f`
 with `r` and its entry target rewritten to `x`, which `p`'s `writes` entry
-selects, does not agree, and agrees with its row removed.
+selects, does not agree, and agrees with its row removed. For conjunct 7,
+`selfTransfer`'s frame with its dead `spare` rewritten to hold a box does not
+agree and with it holding a `u64` does, and `loopRestores`'s waiting frame
+with its call's destination `taken` rewritten to hold a handle does not. The
+runs also check the invariant at each step a strand owes (finding kind
+`FrameAgrees owed`), and `RowEventsAgree`'s conclusion after each row that is
+not a transfer's (`frameChecks`, finding kind `RowEventsAgree`), which
+`selfTransfer`'s transfer row would break.
 
 ## What the code of a program owes: the interface to part L2
 
@@ -380,7 +430,38 @@ its declaration (`AState.bind`), and invariant conjunct 1 fits only declared
 own-mode bindings, so `ConsumedNotReused`'s proof reads this. The construct
 table meets it, since a name it binds is one the source declares; no instance
 of a live name holding no value was built, since a consumption rooted in a
-binding not declared own is refused [OWN-1].
+binding not declared own is refused [OWN-1]. Since item 821 that check is
+`programNodesFormed`, and `programFormed` is it together with two facts of
+the graph that invariant conjunct 7 rests on, which the construct table
+gives and the analysis does not judge:
+
+- `scopesClosed`: the forward predecessors of a node have one scope, as sets;
+  each backedge's state after its node has the scope of the loop head's state
+  on entry; and after a self transfer's events only primitive own-mode
+  bindings are live.
+- `resultsLandDead`: a `.share` event's binder and a non-tail call's
+  destination are not live before the event, or are of a primitive type; and
+  an update's target is consumed by its first argument (`targetConsumed`), or
+  is of a primitive type.
+
+`ReleasedExactlyOnce` takes three premises of its own, also the construct
+table's to give, the owner's answer to item 821's question `handle-premise`
+(option 1), with the corrections of its question `release-premises-more`
+(option 1):
+
+- `RowsKeepHandles`: a row neither makes nor drops a handle (the store's
+  handles after it, with those its control carries, are those before it, as
+  a multiset, counted by `Held.handleList`), and an owned value it leaves in a
+  temporary its node releases fits that release's type.
+- `ExitsWalkTheirType`: a scope exit's `k`th release carries the derived walk
+  of its node's `k`th release's type, as a function, and that walk ends
+  exactly the handles of the value it meets, the value its place holds after
+  the exit's earlier releases (`Store.releasedBefore`).
+- `programReleasesOwners`: after a return's events no own-mode binding of a
+  type that is not primitive is live; after a self-tail call only scope exits
+  follow in its node, which goes on only to transfers
+  (`tailCallsTransfer`); and a scope exit lists only declared bindings
+  (`scopesNameDeclared`).
 
 `RunPremises` also takes that the store holds each named constant a body
 declares, with a value of its declared type's shape (`constantsHeld`): a path
@@ -555,6 +636,200 @@ formation. Their correction follows the recommendation of item 820's question
 | `twoDisplacements`, `twoCovers`: two displacing assignments, or two destructurings each covering field 0, in one node | `ReleaseFixedPerEdge`: the scope exit released one place twice, and `ReleasedExactlyOnce` a value no release reached | the temporaries were named by their kind and field alone, so the second event's overwrote the first's | each temporary is named by its event's index in the node as well (`tempName "old" k`, `coverName k i`) [WIN-4, OWN-13] |
 | `rangeThroughCover`, `rangeOutsideCover`: `view = &cur^[0..1]` in a loop where `cur`'s description at the head is the cover `values.**`, writing a range of no element, or of a place under `values` that does not exist | `RangeLenIsDifference`; `RowEventsAgree`, and through it `FramesAgree` and `ValidReferenceExists`: the frame did not agree after the formation | a cover selects every place under its anchor and no length, and `boundRefsHeld` and `refBindMatches` judged a formation by its location alone (`locHolds`) | a reference variable a formation or a selection through a reference binds holds exactly what the run-time resolution of the formed place selects in the store before the step (`boundRefsHeld`, `resolvePlace`, `formedAt`) [REF-1] |
 
+The sixth table's instances were found by item 821 (block H) before its
+proofs. On commit `9e0d6554f`, before any of their corrections, the `proof`
+check (GitHub Actions run 48120417961) ran the guards of the first three rows
+green: every step realizes its node and the premises then taken hold, each
+run ends with a status that holds no handle, and the first object's handle is
+never ended, or, in `returnLiveBox`, the return's step leaves an owner in its
+activation. The next four rows were found after the first corrections. Their
+sections' guards evaluate the premises each instance was written against
+themselves: `firstPremisesHold` reads the program's form as `programNodesFormed`,
+before the graph facts, and `programReleasesOwners` as the return clause
+alone; `returnsAndTransfers` is `programReleasesOwners` before
+`scopesNameDeclared`. So every run of the check shows each instance meeting
+them while its conclusion fails, beside the clause that now excludes it
+failing; on commit `7898802ff` the check (run 48132191352) ran them green.
+`misfitAtExit` meets `ExitsWalkTheirType`'s first clause, since its patch
+leaves the lowering's control, which carries the derived walks, unchanged; the
+premise check (`premiseFindings`) reports its exit for the clause item 821
+added. The last row is an accepted case against `RowEventsAgree` as item 821
+first wrote it with conjunct 7: on commit `34795eb4d` the check (run
+48130332887) failed with the transfer row's `RowEventsAgree` finding, and the
+guard `!afterRowAgreesAt selfTransfer (1, 5)` now shows it.
+
+| Instance | Statement it broke | Why | Correction |
+| --- | --- | --- | --- |
+| `droppedHandle`: a ring's initialization writes a ring of `len` 1 holding only the second handle | `ReleasedExactlyOnce`, the count at the end | realization judges a step's accesses and the shapes of the values it leaves, not which values it writes | `RowsKeepHandles` |
+| `returnLiveBox`, `returnLiveHandle`: the entry returns with a box or a handle live | `ReleasedExactlyOnce`, no owner at a return and the count at the end | the analysis rejects nothing about live bindings at a return; the construct table puts the scope exits before it | `programReleasesOwners`'s return clause |
+| `overwrittenHandle`, `overwrittenByCall`: a second sharing, or a callee's return, writes over the live binding holding the first handle | `ReleasedExactlyOnce`, the count at the end; `FramesAgree` with conjunct 7 | `AState.bind` keeps a live binder live, and a `.share` or a call's destination rejects nothing | `resultsLandDead` in `programFormed` (`scope-agreement`, option 1) |
+| `joinScope`, `backedgeScope`, `transferLocal`: a box in scope on one arm of a join, live on a backedge, or live at a self transfer | `ReleasedExactlyOnce`, no owner left by a scope exit or a return; `FramesAgree` with conjunct 7 | `joinLive` and `loopAgreement` agree only the bindings in scope in every predecessor or where the loop is entered, and a transfer rejects nothing | `scopesClosed` in `programFormed` (`scope-agreement`, option 1) |
+| `argAtReturn`: a self-tail call's node returns in place of its transfer | `ReleasedExactlyOnce`, no owner at a return | the argument temporary holds the box the call passes, and no field of the state marks the nodes between a tail call and its transfer | `tailCallsTransfer` in `programReleasesOwners` |
+| `misfitAtExit`: one node initializes a ring and ends its scope; its row writes `len` 1 with the first handle outside the window | `ReleasedExactlyOnce`, the count at the end | the binding has left scope after the node, so no fit clause judges what the row leaves, and the walk of `Ring<Shared>` visits the window's slots only | `ExitsWalkTheirType`: each release ends exactly the handles of the value it meets |
+| `tempInScopeExit`: a self-tail call's scope exit lists `$arg1` | `ReleasedExactlyOnce`, no owner left by a scope exit | a scope exit releases only declared bindings | `scopesNameDeclared` in `programReleasesOwners` |
+| `selfTransfer` (accepted): a self transfer writes the owned parameters | `RowEventsAgree` with conjunct 7 | `evStep`'s `.transfer` changes nothing, so the state after the transfer's node holds the parameters dead | `RowEventsAgree` leaves a transfer's node out; `GotoStepAgrees` judges that step against the state on entry to the body |
+
+A check of a premise, not an instance: `walkOnShell`, whose scope exit carries
+a walk equal to the derived walk at the value the row leaves only, so its step
+realizes its node (`releasesMatch` compares the walk there), and at the
+emptied node the release meets it ends the handle of an object no value gave
+up; `ExitsWalkTheirType`'s first clause excludes it. Each instance's
+correction is the construct table's to give; none changes `spec/next/`.
+
+### Block E's corrections (#818)
+
+Block E's research found twelve programs the model accepts, each run through
+its transcribed lowering with no patch, before block E's proofs. The `proof`
+check confirmed every value below on commit `dc20f3718` (GitHub Actions run
+48121938001; the first ten also on `bee6b1e7d`, run 48120528145), where every
+premise that judges the program alone held (`premisesHold`) and every step
+realized its node unless the row says otherwise. On the model with block G's
+corrections (commit `fba131ac4`, main at `d45058f04` and none of block E's
+edits; run 48133154205) the checks of `backSucc`, `oneSided`, `exitedInLoop`,
+`resliced`, `entryHead`, `recaptured`, `capturedThenOwed`, `staleAlias` and
+`leftInArm` held as first written, while `stateOutlives`, `tempRef` and
+`twoLoops` no longer met `premisesHold`: block G's typing refuses their
+formations (`callsTyped`), the last because its formation `r = &r^.0.0` binds
+a `u64` place to `r: &Outer`, a slip of the probe.
+
+| Instance | What its run showed | Statement it bears on | Why | Correction |
+| --- | --- | --- | --- | --- |
+| `backSucc`: `y = move x` in a node that names itself as its successor | on the edge from the node to itself the frame agrees with the state after the node and not with the state on entry; `ConsumedNotReused` finds `x` at the node | `EdgeKeepsAgreement`, `ConsumedNotReused` | `preds` reads earlier nodes only, and neither `accepted` nor `programFormed` judged where an edge goes | `programFormed` takes the edge condition `Body.edgesFormed` beside the nodes' form (`programNodesFormed`) and block H's conditions: a successor is a later node, a backedge returns to a node not after its own; `EdgeKeepsAgreement` takes `programFormed` |
+| `oneSided`: `r = &x` on one edge of a branch, the run taking the other | the edge into the join agrees with the state after its node and not with the join's; `r` is valid by the analysis there and not by the trace | `EdgeKeepsAgreement`, `StaticValidityIsRefValid` | `joinHolders` kept, valid, a holder that one input lacks | a holder that an edge into a join does not bind is not valid there (`unboundOnEdge` in `joinHolders`, joined over the edges by `joinEdges`) [REF-1] |
+| `exitedInLoop`: `r` in scope at a loop's head, its scope ended in the body | the head's frames agree until the body's scope exit and not after; `r` valid by the analysis and not by the trace at the head and after the loop | `ScopeExitStepAgrees`, `EdgeKeepsAgreement`, `StaticValidityIsRefValid` | `headerHolders` left a head's holder that a backedge's state lacks as it was | in `headerHolders` a backedge's state that lacks the variable stands as a holder with no location that is not valid (`unboundOnEdge`), and the fold's rule for a backedge's holder applies to it [REF-1] |
+| `resliced`: `part = &a[0..4]`, then a loop that sets `part = &part^[1..3]` | the edge into the head does not keep agreement, and the rebinding's step is the first not realized (what it leaves) | `EdgeKeepsAgreement`; the step relation refuses a faithful lowering | the head's cover is anchored at `a[0..4]`, whose places are the elements, and `locHolds` asked that one of them cover the reference's base `a`, which a range selected below them keeps (`selStep`) | `locHolds` holds a cover's range whose base is the base of the anchor's own range |
+| `stateOutlives`: `r = &h.state` outside an atomic statement, then `h` leaves scope | the frame agrees after the scope exit and not from the first owed step on; `r` valid by the analysis and not by the trace | `OwedStepAgrees`, `StaticValidityIsRefValid` | `staticRel.rootIs` reads binding roots only, so no event ends a reference rooted at an object's state | block G's typing of formations (`evTyped` in `callsTyped`): an object's state has no type (`Body.placeTy`); a model that gives it one, as atomic statements will need, meets the program again, and its section's last guard then fails |
+| `tempRef`: `r = &$old0`, the temporary an assignment displaces its old value into | the frame agrees at the machine that owes the temporary's release and not after it | `OwedStepAgrees`, `StaticValidityIsRefValid` | no judgment ends a reference to a binding the body does not declare | block G's typing of formations: a binding the body does not declare has no type |
+| `twoLoops`: `r = &o`, a loop that sets `r = &r^.0.0`, a second loop, then `o.0` assigned | the edge into the second head does not keep agreement; after the write `r` is valid by the analysis and not by the trace | `EdgeKeepsAgreement`, `StaticValidityIsRefValid` | from the second round a head's summary stands in place of what its entering edges give (`overrideHolders`), so the first loop's cover never reaches the second head [REF-1] | block C's (#816) |
+| `entryHead`: a loop whose head is node 0 and that rebinds a reference parameter | the backedge to node 0 does not keep agreement; the parameter is valid by the analysis and not by the trace at the return | `EdgeKeepsAgreement`, `StaticValidityIsRefValid`, `StartAgrees`' comment | `runPass` gives node 0 the entry state whatever its summary | block C's (#816) |
+| `leftInArm`: a branch whose true edge initializes `x: Box<u64>` and reaches the join with no scope exit | the return leaves `x`'s allocation in its activation (`ReleasedExactlyOnce`'s finding); the frames agree as the invariant stands | `ReleasedExactlyOnce`; `EdgeKeepsAgreement` once the invariant says a dead binding owns nothing (#821) | `joinLive` keeps the bindings in scope on every edge and judges only their liveness, so a binding live on one edge is silently neither in scope nor live at the join | block H's (#821) |
+| `recaptured`: `r = &y`, then a loop that forms `r = &x[i]` twice | at the formation's second step the frame does not agree | `FramesAgree` | the head's summary holds the formation's own symbol, which the formation reads again while `r` holds the element the last iteration selected; one valuation of a machine and a frame cannot give both values | block D's (#817) `CapturesKept`; the check that it refuses the run is owed by the work that adds it |
+| `capturedThenOwed`: `r = &x[i]`, then `i = 1`, whose step owes a release | at the machine that owes the release the frame agrees under the run's valuation and not under one that gives the symbol `i`'s value there | every statement that concludes agreement at a machine that owes a step | `RealizesProgram` and `ProvesHolds` read the valuation at running frames only, whose strand owes nothing | block D's `CapturesKept`; the check that it refuses the run, under the valuation that moves the symbol at the machine owing the release, is owed by the work that adds it |
+| `staleAlias`: `r` carries `&x[i].0` around a loop; in the body `q = &r^`, then `r = &x[i].0` again, a write of `x[j]` with `i != j` true and proved there, and a read of `q^` | the analysis accepts the read; the trace has ended `q`; the frame does not agree from the write's node on, and the read's step does not realize its node, so no statement's premises hold of the run | the valuation premise; REF-1's opaque identity of a rebound index | the judgment separates `x[j]` from `q`'s `x[s].0` by a fact about the index read in the body, while `q` holds the element the last iteration selected | block D's `CapturesKept`; the check that it refuses the run is owed by the work that adds it |
+
+`proof/Fixtures/OwnershipCounterexamples.lean` holds a section for each of
+`backSucc`, `oneSided`, `exitedInLoop`, `resliced`, `stateOutlives` and
+`tempRef`, and for the three of block D's defect, whose sections keep the
+probes' checks; the file of probes is deleted. `twoLoops`, `entryHead` and
+`leftInArm` have no section here: block C's and block H's sections hold the
+same defects, and their rows above keep the commit and run.
+
+The corrections' runs. On commit `24b5d973b` (run 48133163029) the edge
+condition alone refused `backSucc`, `resliced` with the base clause ran clean
+(every step realized, no `FrameAgrees` finding, both sides of the edge into
+the head agreeing), and no other `#guard` or expectation under
+`proof/Fixtures/` changed, the transcribed cases' among them. On commit
+`b64677bf1` (run 48135880585), with the edits to `joinHolders` and
+`headerHolders` on the fold main has, every section's guards held: `oneSided`
+and `exitedInLoop` run clean, the analysis holds `r` not valid at the join and
+at the head, and no other `#guard` or expectation changed.
+
+`recaptured`, `capturedThenOwed` and `staleAlias` are instances of the defect
+block D's research (#817) found in `Realized.val`, and their correction is
+block D's. `recaptured` and `staleAlias` add that a loop head carries a
+formation's own symbol in its summary: REF-1 gives a rebound index at a
+header "a finite opaque identity distinguished by loop, holder, path and
+endpoint", which the model does not have, so a premise that a symbol in a
+valid reference's location keeps its value leaves out every run of a loop
+that forms an indexed reference again while carrying it past the head.
+`leftInArm` broke none of block E's four statements as the invariant stood.
+Block H's sections hold the same defect as `joinScope`, with a backedge and a
+self transfer that lose an owner the same way (`backedgeScope`,
+`transferLocal`), and block H corrected them with a scope condition in
+`programFormed` (`scopesClosed`), together with the invariant's conjunct that
+needs it (conjunct 7), so block E adds no condition of its own for this row.
+
+The loop-head correction is written so that it reads the same on main's fold
+and on block C's (`headerHolders old cur h backs` on its branch, `50a773263`,
+a summary that holds only what the backedges add): the backedge's holder is
+`(s.holders.find? (·.name == g.name)).getD (unboundOnEdge { name := g.name,
+targets := [] })`, and the fold's rule for a backedge's holder applies to it,
+in place of the case that leaves the description as it is where the state
+lacks the variable (`| none => acc` there). On main's fold it leaves the
+head's locations and ends their validity; on block C's it contributes no
+location to the summary and ends the summary's validity where the head holds
+the variable valid. Whichever of #816 and #818 merges second carries that line
+onto the fold it finds, and `exitedInLoop`'s section, which asserts a clean
+run, fails the `proof` check of a merge that drops it. `StartAgrees`' sentence
+that node 0's state is its head's summary where node 0 is a loop head holds
+once block C's node-0 correction is on main.
+
+The corrections were tried once before, on commit `bd369b423` (run
+48120535550), and taken back (`fdf06f8fc`). As tried: a holder that an edge
+into a join or a backedge does not bind is not valid there; the entering
+description joins a head's summary in every round, node 0 included (block
+C's part); a cover accepts the base of its anchor's own range; and three
+conditions on a program beside `programFormed`: the edge condition above, a
+condition that an event's written places are rooted at a declared binding or
+a named constant with a referent step only first and only below a reference
+variable, and one that no node reads again a symbol a valid reference's
+location holds on entry to it. In that run the edges of `oneSided`,
+`exitedInLoop`, `twoLoops`, `entryHead` and `resliced` kept agreement on both
+sides, their runs reported no `StaticValidityIsRefValid` and no `FrameAgrees`
+finding, and `resliced` realized every step. Every other `#guard` and
+`expectEq` of `proof/Fixtures/` passed unchanged, and no program of the
+transcribed cases, of `OwnershipCounterexamples.lean` or of
+`OwnershipProbes.lean` broke the first two conditions. The run's two failures
+were expectations of `staleAlias` written wrongly: the facts were asked at
+nodes before `x` exists, and the read's step was expected to realize its
+node. Of the three conditions only the first is added. The third is block D's
+premise on captured symbols. The second is not needed: block G's typing of
+formations, merged since the trial (`evTyped`, a conjunct of `callsTyped`),
+asks that a formation's place, a range formation's base and a selection's
+place have a type (`Body.placeTy`), which a place rooted at an object's state
+or at a binding the body does not declare has not, and only those three
+events and a reference parameter bind a holder (`Ev.boundRefs`).
+
+Not tried in a run by block E: that every edge keeps liveness (a binding live
+after a node is live on entry to each node its edges reach), which `leftInArm`
+breaks. Block H's `scopesClosed` gives it for an accepted program, since
+`joinLive` and `loopAgreement` refuse a binding in scope on both sides whose
+liveness differs (reasoned from the two definitions, not run).
+
+## Block H's proofs: the method for item 942
+
+What item 821 found the proofs need, from the model, before writing them:
+
+- The realized steps, by `controlMatches` and the machine: the run has one
+  strand, in mode `run`, with no redirect and an empty holding list; a step is
+  a pending `release` or `endOfLife`, or a row step ending with `goto`,
+  `scopeExit`, `call`, `ret` or the creation of a shared object.
+- C1 and C3 from an invariant of the trace, `handlesEnded + live handles <=
+  handlesGiven` with each free following a consume of its place by the strand
+  (closed under appending a step's events).
+- C4 and C5 speak of the row's result, and the machine after the step exists
+  only if `stepInTurn` allows it, so they need block D's `RowEventsAgree`
+  beside `FramesAgree`. C4 then follows from conjunct 7's first clause after
+  the row, with `releasing` the exit's places, `scopesNameDeclared`,
+  `releasesMatch` and `siblingReleases` (every release of a part of a binding
+  comes with the binding's own); C5 from that clause and the fit after the
+  row, with `programReleasesOwners`'s return clause.
+- C5 also needs an invariant of block H's own: a frame at a node that is not
+  a transfer's holds no value in an argument temporary. Only a self-tail call
+  writes one, its node goes on only to a transfer (`tailCallsTransfer`), and
+  the transfer consumes them all.
+- C2 needs `HandlesCountedIn` for realized runs, the realized-run case of the
+  count part L12's `StepsFaithful.counted` takes: rows by `RowsKeepHandles`,
+  calls and creations by what the control carries, returns by the machine's
+  refusal to drop an owner, a control's write by conjunct 7's second clause,
+  releases by `ExitsWalkTheirType`. Beside it: an object's state is not
+  written after its creation (a write under a `.state` root needs a holding);
+  a live object with no handle owes its end of life, and a dead object's state
+  has been consumed once no release is owed; a state holds only handles of
+  objects created before it; object ids are fresh (`ReachableWellFormed`).
+- An object's end of life walks its state with its creation's walk
+  (`CreationsWalkTheirType`), and realization fits the created value
+  (`fitsTy`), but `releaseWalk` ends exactly a fitting window's handles only
+  where the window's subscript is injective below its length, which
+  `LawfulSubscripts` gives only where the cell says `injective`. The proofs
+  take either a creation clause in `RowsKeepHandles` (a creation's walk ends
+  exactly the handles of the value it creates), which the fixtures can check
+  at each creation and which keeps the theorem off the type table, or
+  `LawfulSubscripts` with every window type's subscript injective. Every
+  window form of the property table marks its subscript `injective`
+  (`proof/Whitefoot/PropertyTable.lean`), so no instance shows the need yet;
+  item 942 settles it with one, or finds none.
+
 ## Block G's proofs
 
 `proof/Whitefoot/OwnProofs/Consequences.lean`, on the day of item 820's last
@@ -593,6 +868,79 @@ Each statement left open needs a lemma none of the blocks has yet:
   store (`execRow`), tied to the accesses `accessesMatch` matches, so that a
   binding live after the node's events still holds its value at the exit;
   and that the node's release locations select distinct places.
+
+## Block E's proofs, left to two items
+
+By the owner's answer to item 818's question `split`, item 818 merges the
+corrections only, and block E's four statements are proved by two items
+after it, each in a file of its own and each reading the other's statement
+only as a premise: item 926 proves `EdgeKeepsAgreement` and `StartAgrees` in
+`OwnProofs/Joins.lean`, and item 927 `ScopeExitStepAgrees` and
+`OwedStepAgrees` in `OwnProofs/Exits.lean`, whose header item 818 wrote. What follows is the argument item 818's research
+reached for each. It is reasoned from the definitions and is no theorem; the
+proofs confirm it or correct it.
+
+`EdgeKeepsAgreement` and `StartAgrees`:
+
+1. The pass `analyzeBody` reads is `runPass` at the summaries `settle` ended
+   with, and `converged` gives the round's fixpoint equation; `ins[k]` is
+   built from the final `outs` of `preds b k`, each index being set once.
+2. Two facts of every state of the pass, proved once for the state's
+   primitive actions (`bind`, `kill`, `exit`, `invalidate`, `bindRef`,
+   `joinLive`, the holders' joins) and then for each case of `evStep` as a
+   composition of them, so that a change of which events invalidate needs no
+   new argument: `live ⊆ scope`; and every holder target is rooted at a
+   declared binding, a reference parameter's target or a constant (from
+   `callsTyped`: a formation's place has a type). Where the proof needs a
+   target free of `.deref`, no premise gives it: `stepTy` types a referent
+   step below any place. The proof finds whether it needs that, and a
+   condition for it comes with an instance.
+3. On an edge, the state on entry holds live only what the state after the
+   node does (`joinLive`; on a backedge `loopAgreement` with `live ⊆ scope`).
+   The converse is needed only by the conjunct block H adds to the invariant
+   (a dead binding owns nothing) and comes from the scope condition block H
+   adds to `programFormed` with it (`scopesClosed`).
+4. A holder valid on entry has, after each node whose edge arrives, a valid
+   holder of its name whose every target is absorbed by its own: in its
+   target list, or under a cover of the same root whose anchor's steps are a
+   prefix of the target's known steps. `contribute` absorbs the location it is
+   given and keeps absorbed what was absorbed, so at a head the fixpoint
+   equation gives it for each entering and each backedge target, with no
+   argument that an unchanged fold changed nothing.
+5. The places a path selects lie under the places a prefix of it selects, a
+   range's base lies under them or is the prefix's own base, and a prefix
+   holds only subscripts the path holds; so a reference one of the absorbed
+   targets selects (`locHolds`) is one the absorbing target selects.
+6. Each conjunct of `frameAgrees` then follows, the store and the trace being
+   the same on both sides. `StartAgrees`: the step clause at `Machine.start`
+   gives the entry's body and state, `entryTakesNothing` makes that state
+   empty, and the start's store has no root.
+
+`ScopeExitStepAgrees` and `OwedStepAgrees`:
+
+1. A fact of the run's shape, proved by `reaches_invariant` and used only in
+   that file: one strand, in mode `run`; the frames' activations distinct,
+   newer toward the top; every reference a binding of a frame holds rooted at
+   a binding of that frame's activation or an older one, or at a constant.
+2. Each release a strand owes is of a place rooted at a binding of the top
+   activation that the state at the top frame's node holds neither live nor
+   as the root of a valid holder's location, and no valid reference of any
+   frame selects a place that overlaps it in either direction. The
+   scope-exit step establishes it (`releasesMatch`, `nodeReleases`: the
+   analysis ended every reference rooted at a binding that leaves scope or
+   was consumed) and each owed step keeps it. The ends of handles reach
+   object roots only, which no holder target has, a formation's place having
+   a type (`callsTyped`).
+3. `refValid` survives the events the step adds to the trace, a `scopeEnd` of
+   the top activation's roots and each release's consumption, for the holders
+   the state keeps valid.
+4. Both statements conclude under the valuation of the next machine. They
+   need, of block D's premise on captured symbols: for the top frame at its
+   node in the next machine, each symbol in the known prefix of a location of
+   a holder valid on entry to that node keeps its value, across an owed step
+   between two machines that owe a step (`capturedThenOwed`) and across a
+   scope-exit step for the references its own node formed; and every waiting
+   frame keeps every symbol.
 
 ## Instances found before block F's proofs
 
