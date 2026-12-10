@@ -821,7 +821,8 @@ certificate steps are judged by part L10 at the toy's state and at the point
 def sepJudges (st : Toy) (separated : List (String × String)) (basis : Bool := false)
     (scopeOf : CertifiedLoop String → Scope cs := fun _ => sc) : Judges String :=
   let sep : String → String → Derived := fun p q => if separated.contains (p, q) then .proved else .notProved
-  { separate := sep, separateWith := fun _ => sep, steps := fun l => StepJudge.at toyC (scopeOf l) st,
+  { separate := sep, obligations := fun _ => .proved, separateWith := fun _ => sep,
+    steps := fun l => StepJudge.at toyC (scopeOf l) st,
     basis := fun _ _ => basis, identity := fun _ _ => false, body := fun _ => [], callees := [],
     next := fun _ => [], oneWord := fun _ => false, nodes := [] }
 

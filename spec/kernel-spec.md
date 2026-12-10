@@ -2316,7 +2316,8 @@ Evaluating a statement's own argument expressions is part of that statement, so 
 An `if` or `match` statement's footprint includes its condition or scrutinee evaluation and the union of the footprints of every arm that may execute; independence of the scrutinee call alone does not establish independence of that statement. An implementation that cannot resolve an arm's footprint has no permission for that statement.
 Allocation and release contribute no path [STOR-8].
 The paths of both statements are interpreted in the state before the first statement; the first statement's `ensures` maps the second's indices into that state, so an index that is live only after an append is not distinct from the append slot [WIN-2].
-Permission composes: any run of adjacent statements that pairwise may overlap may all overlap, and "pairwise" means every ordered pair in the run.
+Each partial operation and call requirement of the second statement is discharged by its owning static Goal with no fact the first statement establishes: from the facts of the state before the first statement and those the second statement itself establishes before it, so a Goal proved only from the first statement's `ensures`, or from a path condition that holds only because the first statement completed, denies permission.
+Permission composes: any run of adjacent statements that pairwise may overlap may all overlap, and "pairwise" means every ordered pair in the run, with both statements' paths interpreted, and each statement's Goals discharged, in the state before the run's first statement.
 A footprint element whose caller place the implementation does not resolve overlaps every place and denies permission.
 A statement that contains a waiting call [WAIT-1] has no overlap permission with any statement.
 A statement has overlap permission only when every call it contains has a decision-cell-free boundary [SHARE-3].
@@ -2383,6 +2384,7 @@ Effects and path overlap decide interference between iterations exactly as they 
 Every normal continuation of every statement of B reaches L's compiler-owned binder update, so no statement of B is a `return_stmt`, a `give_stmt`, a `break_stmt` resolved to L or a loop enclosing L, a `continue_stmt` resolved to a loop enclosing L, or a `let_stmt` selecting `propagate_let_rhs` [FN-1, GIVE-1, ERR-3].
 B contains no waiting call [WAIT-1].
 Every call in B has a decision-cell-free boundary [SHARE-3].
+Every Goal of B is discharged in L's state after its endpoints are evaluated, with the binder within its range and with no fact another iteration establishes; L's affine `header_invariant`s [INV-1], which hold at an iteration because the iterations before it completed, discharge none of them.
 
 Under a permitted overlap every state-place observable is the one produced by executing L's iterations in index order.
 Write a0 for the accumulator's value on the true header edge entering the first executed iteration, and t0 through tm for the values the second operand of its writes evaluates to, in the order those writes execute across L's iterations taken in index order.
