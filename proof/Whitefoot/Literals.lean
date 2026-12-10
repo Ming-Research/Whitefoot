@@ -415,7 +415,7 @@ def canonicalFloat (f : FloatFmt) (b : FloatBits) : List Char :=
   if b.m == 0 then sign ++ ['0', '.', '0']
   else
     let e := decExp (b.lower f)
-    let xs := (List.range ((decExp b.upper - e).toNat + 1)).map fun i => e + i
+    let xs := (List.range ((decExp b.upper - e).toNat + 1)).map fun (i : Nat) => e + (i : Int)
     let own : Nat × Nat :=
       if 0 ≤ b.q then (b.m * pow2 b.q.toNat * 10, 1) else (b.m * 5 ^ (-b.q).toNat, (-b.q).toNat)
     let found := (List.range (ndigits own.1 + own.2 + 2)).findSome? fun n => firstSpelling (layoutLeasts f b xs n)

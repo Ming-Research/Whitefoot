@@ -545,11 +545,11 @@ def checkFloatLeast (t : Tok) : Bool :=
       (match exp with
        | none => []
        | some (eneg, ds) => 'e' :: (if eneg then '-' :: ds else ds))
-    match floatFormat? suffix, floatDenotes (.float neg whole frac exp suffix) with
-    | some f, some (_, _, some b) =>
-      let c := canonicalFloat f b
-      b.m == 0 || !isCandidate suffix b s || (isCandidate suffix b c && (s == c || spellingBefore c s))
-    | _, _ => true
+    (match floatFormat? suffix, floatDenotes (.float neg whole frac exp suffix) with
+     | some f, some (_, _, some b) =>
+       let c := canonicalFloat f b
+       b.m == 0 || !isCandidate suffix b s || (isCandidate suffix b c && (s == c || spellingBefore c s))
+     | _, _ => true)
   | _ => true
 
 #guard
@@ -558,9 +558,9 @@ def checkFloatLeast (t : Tok) : Bool :=
   ts.length == 10 && ts.all checkFloatLeast &&
     ts.all fun t => match literalShape? t with
       | some (.float neg whole frac exp suffix) =>
-        match floatDenotes (.float neg whole frac exp suffix) with
-        | some (_, _, some b) => isCandidate suffix b ((t.text.toList.reverse.drop (suffix.length + 1)).reverse)
-        | _ => false
+        (match floatDenotes (.float neg whole frac exp suffix) with
+         | some (_, _, some b) => isCandidate suffix b ((t.text.toList.reverse.drop (suffix.length + 1)).reverse)
+         | _ => false)
       | _ => false
 
 /-! ## GIVE-1 -/
