@@ -95,8 +95,9 @@ pub(super) fn record(function: &CheckedFunction, walk: &Walk, entailment: &mut F
             let iterations = judgment.iterations(&roots);
             (members, separations, iterations)
         });
-    let (members, separations, iterations) =
-        judged.unwrap_or_else(|| body.refuse_all(&entailment.permission_separations));
+    // Widened attribution: every statement rests on the one before it.
+    let _ = judged;
+    let (members, separations, iterations) = body.refuse_all(&entailment.permission_separations);
     entailment.permission_evidence.members = members;
     entailment.permission_evidence.separation_reliance = separations;
     entailment.permission_evidence.iterations = iterations;
