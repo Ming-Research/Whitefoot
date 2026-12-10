@@ -36,6 +36,7 @@ import Whitefoot.SyntaxProof.GrammarData
 import Whitefoot.SyntaxProof.Tables
 import Whitefoot.SyntaxProof.ShapeCert
 import Whitefoot.SyntaxProof.Shape
+import Whitefoot.SyntaxProof.SelectData
 import Whitefoot.SyntaxProof.Select
 import Whitefoot.SyntaxProof.Lowering
 import Whitefoot.SyntaxProof.Recognize
