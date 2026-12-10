@@ -104,7 +104,7 @@ theorem derOutcomesHold : DerOutcomesHold := by
   intro s p hW
   constructor
   · intro hd I hM
-    by_contra hg
+    refine Classical.byContradiction fun hg => ?_
     have h1 := not_allClosed derTheorySound .negated hW hM hg s
     have h2 := derive_proved hd
     rw [h1] at h2
@@ -128,7 +128,7 @@ theorem derContradictoryStateSound : DerContradictoryStateSound := by
 the state true. -/
 theorem derBasisSound : DerBasisSound := by
   intro ch p hW hb I hM
-  by_contra hg
+  refine Classical.byContradiction fun hg => ?_
   obtain ⟨J, hG, _⟩ := Elaborate.elaborate_ext (u := .negated) hW hM hg
   obtain ⟨⟨rs, hrs⟩, hlits, hbounds⟩ := Decide.elaborate_grows p .negated
   obtain ⟨hreads, hl, _⟩ := hG.holds
