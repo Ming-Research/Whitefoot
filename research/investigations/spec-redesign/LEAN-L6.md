@@ -294,7 +294,11 @@ access gives no step taken there a new object or a shared effect.
   comments in `Realizes.lean` and `OwnStatements.lean` now say this. With
   the host's steps in `Reaches`, L4's `reaches_invariant` takes a step of
   any source, and `framesAgree_of_obligations` gives the host's steps to
-  a ninth obligation of block F, `HostStepsAgree`. L4's `substRow` over its
+  a ninth obligation of block F, `HostStepsAgree`, which this work proves
+  (`hostStepsAgree`, `OwnProofs/Calls.lean`, beside L4's `otherStepsAgree`)
+  from L4's `reached_shape`, extended to the host's steps: a realized run's
+  one strand runs rows, so the host produces nothing, and its termination
+  keeps the trace's recording. L4's `substRow` over its
   bodies merged first, so L6's substituted row of a boundary is
   `Boundary.substRow`. L4's counterexample `retNone` had a callee return no
   value to a call with one destination; on this machine that return is not

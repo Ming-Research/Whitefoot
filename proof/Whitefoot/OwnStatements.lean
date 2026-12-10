@@ -537,7 +537,10 @@ activation is under a place the call's substituted row declares written, so a
 place the call only reads is read-only for that duration. The call's written
 paths are its callee's `writes` entries, substituted with its arguments
 (`writesFromRows`, a premise of `RealizesProgram` that follows from EFF-5's
-judgment once #762 reads chapter 7's and chapter 9's views from one program). -/
+judgment once #762 reads chapter 7's and chapter 9's views from one program). Its
+proof takes the frame invariant (`FramesAgree`) as a premise, as the
+statements of `OwnProofs/Consequences.lean` do: a parameter's entry binding
+that selects nothing covers no write. -/
 def CallAliasing : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
     (f g : Frame P) (rest : List (Frame P)) (fn j fn' k : Nat), R.runs m st f fn j →
@@ -554,7 +557,10 @@ storage outside its own activation is under a place a `writes` entry of its
 function's effect row names there. The program's rows cover what each body
 reaches through its reference parameters (`rowsCover`, a premise of
 `RealizesProgram` that follows from EFF-1's and EFF-2's judgments [EFF-1,
-EFF-2] once #762 reads chapter 7's and chapter 9's views from one program). -/
+EFF-2] once #762 reads chapter 7's and chapter 9's views from one program). Its
+proof takes the
+frame invariant (`FramesAgree`) as a premise, as `CallAliasing`'s does, and
+follows from `WritesUnderRow`, which takes the running frame's agreement. -/
 def EffectCover : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
     (f : Frame P) (fn j : Nat) (b : Body Ty), R.runs m st f fn j → R.prog[fn]? = some b →
