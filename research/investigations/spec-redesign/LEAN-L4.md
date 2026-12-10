@@ -814,9 +814,14 @@ the judgment got wrong at each of its nine valuations, 140, 140, 110, 140,
 overlapping. On commit `d8346ee44`, with the first three rows' corrections,
 the check (run 48118107116) counted no wrong pair, no wrong cover and the same
 verdicts, which the oracle's guard `verdictCounts` now fixes.
-`nonInjectiveSteps` was found after those corrections; on commit
-`8ff2a93ae`, before its correction, the check (run 48514591514) ran its
-guards green. `dupStore`'s range first held slots of a binding of the frame's
+`nonInjectiveSteps` was found after those corrections. On commit
+`8ff2a93ae`, before its correction, the check (run 48514591514) ran its first
+form green, under the cells of `nonInjectiveRange`, which `LawfulCells` now
+excludes. It is now written under `entryCells`, which meet every clause of
+`LawfulCells`: on the side commit `cd1cf240a`, `8ff2a93ae` with only the two
+pairs over `Entries<u64>` added and not merged into the work's branch, the
+check (run 48523888908) passed whole, so the judgment without the fourth rule
+separates both pairs under lawful cells while each selects slot 0 twice. `dupStore`'s range first held slots of a binding of the frame's
 own activation, so it broke both clauses of conjunct 8; its storage is now the
 named constant `W`, and it breaks the range clause alone.
 
@@ -830,7 +835,7 @@ named constant `W`, and it breaks the range clause alone.
 | `entryTargetFact`: a reference parameter whose entry target is the frame's own binding `x` | `OverlapSound` | `rootsApart` separates a parameter's target from the body's bindings, which no judgment at a node states | conjunct 8 (`entryTargetsOutside`), as above |
 | `nonInjectiveRange`: cells that give `Keys<u64>` a range kind and a slot map sending every offset to slot 0; the accepted `&w[0..2]` selects slot 0 twice | conjunct 8, so the statements as now written | nothing tied a type's range kind to an injective slot map | the cells are lawful (`LawfulCells`, a conjunct of `RealizesProgram` that part L3 discharges, `cell-premises-home`, option 1) |
 | `allOverEntries`: `&e.all` over `Entries<u64>`, whose slot map sends every offset to slot 0 | as above | the model formed a segment index, `all` and a page over any base | `selectorRejection` [REF-4]: a segment index and `all` only over a run of segments (`TypeCells.segmented`, a new column), a page only over paged storage (`restrict-page-segment-all`, option 1) |
-| `nonInjectiveSteps`: under the cells of `nonInjectiveRange`, `w[0..1]` beside `w[1..2]`, and `w[0..2][0]` beside `w[0..2][1]` | `OverlapSound` | two ranges, an index beside a range, two pages and the parts separated by offsets alone, and the elements an earlier step selected are distinct only where its type's map is injective | two slot steps overlap unless their type's cell is injective and so is that of every step before them that selected elements (`injectiveIn`, `elemsDistinct`) |
+| `nonInjectiveSteps`: under `entryCells`, lawful since `Entries<u64>` has no range kind, page size or segments, `e[0..1]` beside `e[1..2]`, and `e[0..2][0]` beside `e[0..2][1]` | `OverlapSound` | two ranges, an index beside a range, two pages and the parts separated by offsets alone, and the elements an earlier step selected are distinct only where its type's map is injective | two slot steps overlap unless their type's cell is injective and so is that of every step before them that selected elements (`injectiveIn`, `elemsDistinct`) |
 
 The judgment's four rules (`rootsApartFor`, the measure's word, `typesDiffer`,
 `injectiveIn` with `elemsDistinct`) judge places a resolution never forms:
