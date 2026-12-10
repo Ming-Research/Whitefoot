@@ -2275,4 +2275,152 @@ def owed : Obligation := .holds .postcondition 0 post none
 
 end IllTypedEntry
 
+/-! ## ExitDerivedGivesReturn: an entry of the frame of the return of another type than its value's
+
+`ExitReturnFrame` names each parameter's entry of the frame of the return
+and the result's, and gives each its content, and says nothing of their
+types. `f(s: [u64])` requires `len(s) >= 3`, returns `s`'s value at entry,
+and ensures `len(s) >= 3` and `len(result) >= 3`. Each is derived at the
+exit in the exit's view, with the definedness of its read. In the frame of
+the return whose entry of `s`, or of the result, has the type `Pair`,
+holding the array `s` held, `len` has no value and that postcondition is
+false; with the arrays' type both hold. Every other premise holds: the
+exit's state covers the arrival under the valuation that keeps the
+activation's entry, the contract has no route, and the exit admits every
+variant. The exit's view does not describe the frame with either entry of
+`Pair`, by that root's type. -/
+
+namespace ExitEntryType
+
+def lenAtLeast (x : String) : Stated := .rel (.cmp .ge (len (n x)) (lit 3))
+
+def fSig : EntrySig stSetting :=
+  { fn := "f", params := ([("s", T.arr u64, false)] : List (String × T × Bool)),
+    contract := { params := ["s"], result := "result", requires := [lenAtLeast "s"],
+                  ensures := [{ route := none, body := lenAtLeast "s" }, { route := none, body := lenAtLeast "result" }] },
+    ctx := {} }
+
+def atExit : St := (stateAtEntry stSetting fSig).applyAll [.read "ret" "s" []]
+
+def held : Held := .owned (arrV [1, 2, 3])
+def a : ArrivalAt stSetting := arrive [("s", held)]
+def v : SValuation := witness a [("entry s", arrV [1, 2, 3])]
+
+/-- The frame of the return, the entry of `s` and the result's of the types
+given, each holding the array. -/
+def retFrame (sTy rTy : T) : RelFrame stSetting.toRelSetting :=
+  returnFrame stSetting [entryOf "s" sTy held] (entryOf "result" rTy held) a.entry a.store a.history
+
+def owed : List Obligation := owedAtExit fSig.contract { mayHold := none } false (fun _ => none)
+
+#guard (stateAtEntry stSetting fSig).actsFormed [.read "ret" "s" []] && atExit.WellFormed
+#guard covered atExit a v
+#guard atExit.canon "ret" == "v entry s"
+#guard owed.length == 4 && owed.all fun o => derives (exitState fSig atExit "ret" o) o
+#guard !decideStated stSetting.toRelSetting (retFrame T.pair (T.arr u64)) (lenAtLeast "s")
+#guard !decideStated stSetting.toRelSetting (retFrame (T.arr u64) T.pair) (lenAtLeast "result")
+#guard [lenAtLeast "s", lenAtLeast "result"].all
+  (decideStated stSetting.toRelSetting (retFrame (T.arr u64) (T.arr u64)))
+#guard (modelsProblems (exitView fSig atExit "ret") (retFrame T.pair (T.arr u64)) (viewValuation v)).any
+  (·.startsWith "the root s")
+#guard (modelsProblems (exitView fSig atExit "ret") (retFrame (T.arr u64) T.pair) (viewValuation v)).any
+  (·.startsWith "the root result")
+#guard (modelsProblems (exitView fSig atExit "ret") (retFrame (T.arr u64) (T.arr u64)) (viewValuation v)).isEmpty
+
+end ExitEntryType
+
+/-! ## LocalInvariantHolds: an invariant over a name whose root holds no value
+
+`State.localInvariant` reads its relation's names by `valuesFor`, which gives
+each read its type's facts with no condition. `s` was consumed, so its root
+holds no value at the arrival, which the state before the invariant covers.
+The stand-in derivation derives `s <= 2^64 - 1` there from the range of the
+read's type, and after the invariant the read's type facts have no truth
+value. The read is of the consumption's version, which has no content under
+any valuation, so no valuation covers the arrival. -/
+
+namespace ConsumedInvariant
+
+def entered : St := stateAtEntry stSetting (sig [("s", u64, false)])
+def st : St := entered.applyAll [.write "s" [] .consumed "s1"]
+def inv : LocalInvariant := { name := "bounded", rel := .cmp .le (n "s") (lit 18446744073709551615), certificate := none }
+def after : St := st.localInvariant derives inv "bounded"
+
+/-- An arrival whose store holds nothing at `s`, which held 3 at the
+activation's entry. -/
+def a : ArrivalAt stSetting := { arrive [] with entry := storeOf [("s", o 3)] }
+def v : SValuation := witness a [("entry s", u 3)]
+
+#guard entered.actsFormed [.write "s" [] .consumed "s1"] && st.WellFormed
+#guard (owedAtInvariant inv).all (derives st)
+#guard covered st a v
+#guard after.has "v s1"
+#guard !covered after a v
+#guard (problems after a v).any (·.startsWith "the fact v s1:type")
+
+end ConsumedInvariant
+
+/-! ## HeaderCoversEveryIteration: an invariant over a name whose root holds no value
+
+The same at a loop's header, which reads its invariants' names by
+`valuesFor` once the base batch is derived. `s` was consumed before the
+loop; the entering state covers the arrival at the header in the first
+iteration, the base batch is derived, and the header's state does not cover
+it. The header writes nothing and has no summary and no counted binder, so
+`BinderHolds` and `SummaryHolds` hold of every arrival. -/
+
+namespace ConsumedHeader
+
+open ConsumedInvariant (st a v)
+
+def h : HeaderInfo :=
+  { name := "L", writes := [], invariants := [.rel "bounded" (.cmp .le (n "s") (lit 18446744073709551615))] }
+
+#guard h.formedIn st [] && (headerRejection derives h none st []).isNone
+#guard covered st a v
+#guard !covered (header stSetting derives st h) a v
+#guard (problems (header stSetting derives st h) a v).any (·.startsWith "the fact v s1:type")
+
+end ConsumedHeader
+
+/-! ## CallContinuationCovered: a reference argument whose referent holds no value
+
+A call reads, for each reference argument of one path, the referent's
+version after the call and before it, each read with its type's facts with
+no condition. The referent of `x` was consumed before the call, and `keep`
+writes nothing, so the two reads are one read of the consumption's version,
+which has no content under any valuation. The state before the call covers
+the arrival, and after the call no valuation covers it. Every premise of
+`CallContinuationCovered` holds: the store is unchanged and holds at each
+root a value of its version's type where it holds an owned value, the
+argument holds the caller's reference, the result is 0 of its type, and
+`keep` has no postcondition and no invariant. -/
+
+namespace ConsumedReferent
+
+def entered : St := stateAtEntry stSetting (sig [("x", T.ref u64, true)])
+def beforeActs : List (Act stSetting) := [.write "x^" [] .consumed "x^1", .read "rx" "x" []]
+def before : St := entered.applyAll beforeActs
+
+def info : CallInfo stSetting :=
+  { callee := "keep", contract := { params := ["p"], result := "result", requires := [], ensures := [] },
+    values := [], refs := [("p", "rx")], result := "kr", resultTy := u64, site := "call keep" }
+
+def after : St := callContinuation stSetting before info
+
+/-- An arrival whose store holds the reference at `x` and nothing at `x^`,
+which held 3 at the activation's entry. -/
+def a : ArrivalAt stSetting :=
+  { arrive [("x", .ref (pl "x^"))] with entry := storeOf [("x", .ref (pl "x^")), ("x^", o 3)] }
+def v : SValuation := witness a [("entry x^", u 3)]
+def v' : SValuation := witness a [("entry x^", u 3)] [("kr", o 0)]
+
+#guard entered.actsFormed beforeActs && before.WellFormed && info.formedIn before
+#guard covered before a v
+#guard after.has "call keep p^ at the exit"
+#guard !covered after a v'
+#guard (problems after a v').any (·.startsWith "the fact call keep p^ at the exit:type")
+
+end ConsumedReferent
+
 end StateCounter
