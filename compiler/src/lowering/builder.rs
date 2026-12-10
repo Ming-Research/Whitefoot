@@ -26,7 +26,6 @@ mod work;
 use crate::CheckedProgram;
 use crate::NodePath;
 use crate::semantic::CheckedSetTarget;
-use crate::semantic::permission::PermissionSite;
 use crate::semantic::{
     BindingId, CheckedArrayRoot, CheckedDrop, CheckedEffectStep, CheckedExpression,
     CheckedMatchArm, CheckedMatchSelection, CheckedMatchType, CheckedMeasure, CheckedMode,
@@ -37,7 +36,6 @@ use crate::semantic::{
 use super::*;
 use loops::LoopTarget;
 use split::{Synthesis, SynthesisCell};
-use storage::collect_addressed_bindings;
 pub(super) use split::{
     accumulator_decline_detail, chunk_symbol, frame_decline_detail, frame_estimate, identity,
     operation, payload_family_decline_detail, prune_capture_parameters, split_detail, split_line,

@@ -1013,15 +1013,8 @@ impl<'program> IrBuilder<'program> {
             value: result,
             drops: Vec::new(),
         })?;
-        // A [PAR-1] pair inside the loop body is permitted exactly as it was
-        // before the loop was split, and its sites are in this body. Reading
-        // the same table here is what keeps splitting a loop from silently
-        // costing the parallelism the window judgment already granted inside
-        // it; a group whose members do not all land in this body resolves to
-        // nothing, which is the narrowing `overlaps` already performs.
-        let overlaps = builder.overlaps();
         let call_results = std::mem::take(&mut builder.call_results);
-        let mut function = builder.finish(String::new(), overlaps, Some(IrSynthesis::Chunk))?;
+        let mut function = builder.finish(String::new(), Vec::new(), Some(IrSynthesis::Chunk))?;
         let needed = if prune_captures {
             // The splitter and allocation site also consume these captures.
             // In particular, the initialized count need not occur in the chunk.
