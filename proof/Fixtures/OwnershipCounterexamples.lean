@@ -1608,16 +1608,22 @@ no segments, each is refused by REF-4, as `allOverEntries` is. -/
 /-! ### Slot steps of a type whose slot map is not injective
 
 `nonInjectiveSteps`, against `OverlapSound`. Two index steps separate only on
-a base whose subscript cell is injective (`indexPair`), but two range steps, an index beside a range, two
-pages and a window's parts separate by their offsets alone, and the elements
-an earlier step selected are distinct only where that step's type is
-injective. Under `keyCells`, whose `Keys<u64>` sends every offset to slot 0,
-`w[0..1]` and `w[1..2]` are proved apart and both select slot 0; and below
-the one range `w[0..2]`, whose two elements are slot 0, the subscripts `0`
-and `1`, carrying the injective `Slots<u64>`, are proved distinct and select
-slot 0 both. Two steps that select slots now overlap unless their type's cell
-is injective and so is that of every step before them that selected elements
-(`injectiveIn`, `elemsDistinct`), so the judgment says both pairs overlap. -/
+a base whose subscript cell is injective (`indexPair`), but two range steps,
+an index beside a range, two pages and a window's parts separate by their
+offsets alone, and the elements an earlier step selected are distinct only
+where that step's type is injective. The instance is under `entryCells`,
+which meet every clause of the cells' lawfulness (`LawfulCells`, a `Prop` no
+guard can check): `Entries<u64>`, whose slot map sends every offset to slot
+0, has no range kind, no page size and no segments, `LawfulSubscripts` speaks
+only of injective cells, and every other type keeps the fixtures' injective
+cell. There `e[0..1]` and `e[1..2]` are proved apart and both select slot 0;
+and below the one range `e[0..2]`, whose two elements are slot 0, the
+subscripts `0` and `1`, carrying the injective `Slots<u64>`, are proved
+distinct and select slot 0 both. Each pair meets `boundsHold` and
+`shapedAlong`. Two steps that select slots now overlap unless their type's
+cell is injective and so is that of every step before them that selected
+elements (`injectiveIn`, `elemsDistinct`), so the judgment says both pairs
+overlap. -/
 
 /-- Whether, in a store under cells `tc`, the judgment says `p` and `q` are
 disjoint, both meet `OverlapSound`'s premises, and some machine place `p`
@@ -1628,13 +1634,15 @@ def cellsDisjointButOverlap (tc : TypeCells T) (st : Store) (p q : RPlace T) : B
     shapedAlong tc ringVal st oneAct p && shapedAlong tc ringVal st oneAct q &&
     (selPlaces tc ringVal st oneAct p).any fun a => (selPlaces tc ringVal st oneAct q).any a.overlaps
 
-/-- Element `i` of the range `w[0..2]` over `Keys<u64>`, read as a `Slots`'
+/-- Element `i` of the range `e[0..2]` over `Entries<u64>`, read as a `Slots`'
 subscript. -/
-def keyElem (i : Sym) : RPlace T := at_ "w" [.range "Keys<u64>" 100 102, .index "Slots<u64>" i]
+def entryElem (i : Sym) : RPlace T := at_ "e" [.range "Entries<u64>" 100 102, .index "Slots<u64>" i]
 
-#guard !cellsDisjointButOverlap keyCells (oneSlotStore "w") (at_ "w" [.range "Keys<u64>" 100 101])
-  (at_ "w" [.range "Keys<u64>" 101 102])
-#guard !cellsDisjointButOverlap keyCells (oneSlotStore "w") (keyElem 100) (keyElem 101)
+#guard !cellsDisjointButOverlap entryCells (oneSlotStore "e") (at_ "e" [.range "Entries<u64>" 100 101])
+  (at_ "e" [.range "Entries<u64>" 101 102])
+#guard !cellsDisjointButOverlap entryCells (oneSlotStore "e") (entryElem 100) (entryElem 101)
+#guard (entryCells.rangeKind "Entries<u64>").isNone && entryCells.pageSize "Entries<u64>" == 0 &&
+  !entryCells.segmented "Entries<u64>" && !(entryCells.subscript "Entries<u64>").injective
 
 /-! ## Owners a step or a graph loses
 
