@@ -522,7 +522,14 @@ earlier form; `canonicalFloat` is the float piece's to correct (item 868).
   the initializers being the value forms bindings hold, a binding's paths
   taken over `initBranches`, the two judgments agree on all 4,742 reachable
   programs of the 9,352 generated, where the statement as written differs on
-  191 (`D2`, `D3`). The statement also takes a derived tree.
+  191 (`D2`, `D3`). The statement also takes a derived tree. Item 875's
+  review found it still false over tokens whose text is not their shape's:
+  IDENT admits a `lower` token of any text that is not a reserved word, so
+  an atomic statement whose two binding names are spelled `{` and `}` has
+  its first place as its first braced block. The path judgment reads that
+  block, while `breaksTo` and `deliveries` read every child, so the two
+  judgments differ both ways (`braceLoop` and `braceGive` in the fixture).
+  The statement now takes tokens raw formation gives, as `RenderLexes` does.
 - **A field step named by a mode word.** `let y = x .wrap;` derives, and
   its rendering `x.wrap` forms one OPNAME token and does not (`P1`). FORM-3
   reserves the six mode words from field binding, so a later stage rejects
@@ -780,3 +787,17 @@ Item 504 made these after the probes:
   each outcome, a count of deliveries and an end, once: the judgments read
   only which outcomes occur, so no statement's truth changes, and the
   fixture judges a block of 40 such conditionals (`manyWays`).
+
+Item 875 made this one:
+
+- `DeliveryRecursionExact` held of any token texts, and a derivation whose
+  atomic statement names its two bindings `{` and `}`, tokens of shape
+  `lower` that raw formation never gives, falsifies it: the fixture's
+  `braceLoop` is rejected by the recursion and accepted by the path
+  judgment, and `braceGive` the other way. It now takes
+  `∀ x ∈ t.tokens, x.shaped = true`, the premise of `RenderLexes`, and
+  `checkDelivery` with it. `LexShaped` gives the premise of every record's
+  tokens, so no source leaves the statement. The other fix, `breaksTo` and
+  `deliveries` reading only the blocks the path judgment reads, would change
+  `Delivery.lean`, which the machine and the construct rows import, for
+  inputs no source gives.

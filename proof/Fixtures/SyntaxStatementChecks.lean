@@ -494,11 +494,12 @@ def allSets : List (List Nat) := [List.range nLa, List.range nLa]
 
 /-! ## GIVE-1 -/
 
-/-- `DeliveryRecursionExact` on a tree: where its statements are reachable,
-the recursion finds no failure exactly when the path judgment does not. -/
+/-- `DeliveryRecursionExact` on a tree: where its tokens are shaped and its
+statements are reachable, the recursion finds no failure exactly when the
+path judgment does not. -/
 def checkDelivery (t : Tree) : Bool :=
   let fuel := (t.tokens.length + 1) * 128
-  !reachableAfterLeaving t ||
+  !t.tokens.all (·.shaped) || !reachableAfterLeaving t ||
     ((giveFailures t).isEmpty == ((initializers t).all (pathsDeliver fuel) && deliveriesPlaced fuel false t))
 
 /-- The statements a generated block holds. -/
@@ -690,7 +691,8 @@ def braceGive : String :=
 -- `braceLoop` the recursion finds the loop's break and the branch open, and
 -- the path judgment finds no path of the loop and accepts; in `braceGive` the
 -- recursion counts the delivery, and the path judgment finds no delivering
--- path. Spelled as words, `checkDelivery` holds of both sources.
+-- path. Spelled as words, `checkDelivery` holds of both sources; spelled as
+-- braces, their tokens are not all shaped, which the statement requires.
 #guard match derivedOf braceLoop, derivedOf braceGive with
   | some (a, _), some (b, _) =>
     let wa := respell braceNames a
