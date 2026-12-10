@@ -41,6 +41,15 @@ import Whitefoot.SyntaxProof.Recognize
 import Whitefoot.SyntaxProof.Delivery
 import Whitefoot.SyntaxProof.RenderLex
 import Whitefoot.SyntaxProof.RenderInverse
+import Whitefoot.SyntaxProof.WorkedData
+import Whitefoot.SyntaxProof.WorkedChars
+import Whitefoot.SyntaxProof.WorkedFacts
+import Whitefoot.SyntaxProof.WorkedTables
+import Whitefoot.SyntaxProof.WorkedBytes
+import Whitefoot.SyntaxProof.WorkedTokens
+import Whitefoot.SyntaxProof.WorkedShapes
+import Whitefoot.SyntaxProof.WorkedSegments
+import Whitefoot.SyntaxProof.WorkedRender
 import Whitefoot.SyntaxProof.Worked
 import Whitefoot.RelSetting
 import Whitefoot.Relation
