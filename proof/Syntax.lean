@@ -1,6 +1,7 @@
 import Overlay
 import Whitefoot.Delivery
 import Whitefoot.Example
+import Fixtures.SyntaxStatementChecks
 
 /-!
 `lake exe syntax`, run from this directory, checks the model of the
@@ -322,8 +323,29 @@ def compareCase (expect : String) (rejections : List (List String)) (j : CaseJud
     if eachMet && eachUnit && (!giveOnly || !j.give.isEmpty) then none
     else some s!"expected a rejection by {rejections}, the model {shown}"
 
+open SyntaxStatementChecks (checkRenderDerives)
+
+/-- Throwaway: both halves of `RenderParseInverse` on each derived record:
+the records that name no field by a mode word, whether the first half holds
+of them, the derived records, and whether rendering reads no token range. -/
+def renderInverseOf (records : List (String × RecordKind × Bytes)) : Nat × Nat × Nat × Nat :=
+  records.foldl (fun (m, mf, d, df) (_, kind, bs) =>
+    match judgeRecord kind bs with
+    | .derived t toks =>
+      let first := !modeStepFree toks || checkRenderDerives kind t toks
+      let second := rendering t == rendering t.erase
+      (if modeStepFree toks then m + 1 else m, if first then mf else mf + 1, d + 1, if second then df else df + 1)
+    | _ => (m, mf, d, df)) (0, 0, 0, 0)
+
 def main : IO UInt32 := do
+  let startMs ← IO.monoMsNow
   let mut problems : Array String := #[]
+  let mut riCases := 0
+  let mut riModeFree := 0
+  let mut riFirstFailing : Array String := #[]
+  let mut riDerived := 0
+  let mut riSecondFailing : Array String := #[]
+  let mut riStopped : Option String := none
   -- 1. The fences.
   let doc ← IO.FS.readFile "../spec/next/kernel-spec.md"
   match fenceProductions doc with
@@ -379,6 +401,16 @@ def main : IO UInt32 := do
         rejections := [[rule]]
       let records ← caseRecords source
       let judged := judgeCase records
+      if riStopped.isNone then
+        let now ← IO.monoMsNow
+        if now - startMs > 780000 then riStopped := some id
+        else
+          let (m, mf, d, df) := renderInverseOf records
+          if d > 0 then riCases := riCases + 1
+          riModeFree := riModeFree + m
+          riDerived := riDerived + d
+          if mf > 0 then riFirstFailing := riFirstFailing.push id
+          if df > 0 then riSecondFailing := riSecondFailing.push id
       compared := compared + 1
       if rejections.any (fun rs => rs.any contextRules.contains) && judged.units.isEmpty then
         uncompared := uncompared.push id
@@ -402,6 +434,14 @@ def main : IO UInt32 := do
     for (id, _) in waiting do
       if !waitingSeen.contains id then problems := problems.push s!"waiting: {id} is no case of the overlay"
     IO.println s!"syntax: {waitingSeen.length} cases compared with the rule the draft's text cites (Whitefoot/waiting.txt)"
+    -- Throwaway report: the counts as the last lines of the output.
+    let endMs ← IO.monoMsNow
+    match riStopped with
+    | some id => problems := problems.push s!"RI stopped at 780 s before case {id}"
+    | none => pure ()
+    problems := problems.push s!"RI done in {(endMs - startMs) / 1000}s over {cases.length} cases; {riCases} cases with a derived record"
+    problems := problems.push s!"RI first half: {riModeFree} records, {riFirstFailing.size} failing cases {riFirstFailing.toList.take 10}"
+    problems := problems.push s!"RI second half: {riDerived} records, {riSecondFailing.size} failing cases {riSecondFailing.toList.take 10}"
   if problems.isEmpty then
     IO.println "syntax: no differences"
     return 0
