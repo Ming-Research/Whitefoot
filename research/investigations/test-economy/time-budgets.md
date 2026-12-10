@@ -2944,8 +2944,8 @@ changed.
 in this stage against its 35 s. All numbers below are seconds on GitHub's
 `ubuntu-24.04` runners, from the annotations of the temporary workflow
 `tmp-time-invariants.yml` (runs 48523567787, 48524393492, 48525057799,
-48526297292 and 48526731307, one job a machine, the workflow taken back before
-the merge), read from the check-runs API.
+48526297292 and 48526731307) and `tmp-cold-invariants.yml` (runs 48529039702
+and 48529678685), one job a machine, the workflows taken back before the merge, read from the check-runs API.
 
 **Where the time went.** One job a commit timed each command of the stage's
 recipe twice in a row, then the whole stage under `run-check.pl` (the stage
@@ -3035,40 +3035,62 @@ to 33.20 (median 28.9). The nightly's own 39.5 s and 39.8 s on the same commit
 are below the harness's 42.65 s, so the harness is a little slower than the
 gate; the cells below are set from it and so are on the loose side.
 
-**What the change does not take out.** The stage is still 25 to 36 s, because
-the commands added since 12-03 are real coverage and the table above shows them.
-Two things stay unexplained: the first run of
-`test-measure-build-cache.sh` on a 6975P took 8.7 to 13.3 s against 2.2 s for
-the next ones (run 48525057799: four jobs of that class as they were, 8.66 to
-13.28 s, and two with `core.fsync=none` in git's environment, 9.90 s and
-10.38 s, so it is not git's fsync; the script reads `rustc -vV` and
-`/usr/bin/clang --version`, and a first read of those binaries is a guess, not
-shown); and `host-toolchain.sh --self-test` waits out a four-second
-install by design (5.6 to 6.4 s), which is a quarter of the stage's time on a
-fast class and is left as it is.
+**The first run of `test-measure-build-cache.sh`.** In the gate the stage is the
+first command of a job, and this test's first run took 8.7 to 13.3 s on a 6975P
+against 2.2 s for the next ones (run 48525057799: four jobs as the test was,
+8.66 to 13.28 s, and two with `core.fsync=none` in git's environment, 9.90 s and
+10.38 s, so it is not git's fsync). With the gate's steps before the test and
+`PS4` giving every trace line the time (run 48529039702, jobs `cold`), the
+traced run itself took 0.4 to 0.7 s and the extra seconds were in the first
+read of `/usr/bin/clang --version`, which the test's key reads: 3.78 s, 6.74 s
+and 2.54 s on three 6975P machines, 0.27 s on an 8370C; the reads of `rustc -vV`
+and of git took 0.00 to 0.05 s. The test needs no real clang, so
+`measure-build-cache.sh` reads the clang of `MEASURE_CLANG` (default
+`/usr/bin/clang`) and the test gives it a stand-in, with a check that another
+clang version is another key (the key's clang had no check; its mutant is the
+seventh). The seconds are not gone from every job: a stage that reads the real
+clang later pays them there; the static group's other stages do not.
 
-**The budget row.** The rule needs the runs of the changed stage, so only the
-36 runs with the gate's steps before the stage are used (runs 48526297292 and
-48526731307; the two earlier runs lack the install step, so their first
-commands read a toolchain no step had touched, which is a guess about the
-6975P's extra seconds above). `recompute-time-budgets.py table --reset repository-invariants`
-gives, with the counts of runs of each class:
+**The stage after the change.** The same job as above, thirty machines (run
+48529678685, commit `2088c4882`, the gate's steps before the stage):
+
+| Class | Runs | Seconds |
+|---|---:|---|
+| `xeon-6975p` | 16 | 22.08 to 23.90 |
+| `epyc-9v45` | 3 | 23.19, 25.19, 25.89 |
+| `epyc-9v74` | 5 | 27.10 to 31.40 |
+| `xeon-8573c` | 2 | 26.90, 29.39 |
+| `epyc-7763` | 3 | 31.90 to 33.10 |
+| 8370C (no column) | 1 | 27.50 |
+
+Before the clang change the same harness gave 25.39 to 31.20 s on 20 runs of a
+6975P and 25.69 to 35.7 s over the other classes (runs 48526297292 and
+48526731307), and before the change of `run-check.pl` and of the proof-check
+test 42.65 to 49.06 s (run 48526297292, the tree `b06ceac6a`). The stage is
+still 22 to 33 s because the commands added since 12-03 are real coverage and
+the table above shows them; `host-toolchain.sh --self-test` waits out a
+four-second install by design (5.6 to 6.4 s), which is a quarter of the stage
+on a fast class and is left as it is.
+
+**The budget row.** The rule needs the runs of the stage as it now is, so the
+cells are set from these 30 runs only (the earlier runs time the stage with the
+clang read). `recompute-time-budgets.py table --reset repository-invariants`,
+with the counts of runs of each class:
 
 | Class | Runs | Median | Maximum | Old cell | Cell by the rule |
 |---|---:|---:|---:|---:|---:|
-| `epyc-7763` | 5 | 33.2 | 34.1 | 35 | 40 |
-| `epyc-9v74` | 8 | 29.8 | 35.7 | 35 | 50 |
-| `epyc-9v45` | 2 | 28.1 | 28.1 | 30 | 35 |
-| `xeon-6975p` | 20 | 27.8 | 31.2 | 35 | 40 |
-| `xeon-8573c` | 1 | 29.7 | 29.7 | 35 | 50 (the row's largest) |
+| `epyc-7763` | 3 | 32.0 | 33.1 | 35 | 40 |
+| `epyc-9v74` | 5 | 27.4 | 31.4 | 35 | 40 |
+| `epyc-9v45` | 3 | 25.2 | 25.9 | 30 | 30 |
+| `xeon-6975p` | 16 | 22.9 | 23.9 | 35 | 40 (the row's largest) |
+| `xeon-8573c` | 2 | 28.1 | 29.4 | 35 | 40 (the row's largest) |
 
-Four cells of the five rise: the stage is back to about its level of 12-07, not
-lower, and the rule gives a noisy class room. The 9V74's and the 8573C's 50 s
-come from two slow runs in eight and from one run. A stage of the size before
-the change (42.65 to 55.37 s in the harness) is over the 7763, 9V45 and 6975P
-cells and, in most runs, under the 9V74's and the 8573C's; the
-nightly's 39.8 s on `b6312c727` would have been red on the 9V45 cell only. The
-cells stay until each class has 20 runs of the changed stage, when
+Four cells of the five rise by 5 s, one stays; the 6975P's and the 8573C's
+cells are the owner columns', the larger of the row's largest and their own
+runs, so the 7763's three runs set them. A stage of the size before the
+change (42.65 to 49.06 s in the harness) is over every one of these cells; the
+nightly's 39.8 s on `b6312c727` would have been under them on the four cells of
+40 s. The cells stay until each class has 20 runs of the stage as it is, when
 `recompute-time-budgets.py table` reads only runs from the merge on.
 
 ## Daily loop
