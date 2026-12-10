@@ -5,8 +5,8 @@ import Whitefoot.SyntaxProof.WorkedChars
 
 Each function the kernel checks evaluate (`WorkedChars.lean`) is the
 model's: a judgment over a token's characters is the judgment over its
-text, the segment starts of a source record are its column-zero lower words
-that start an item, and a record whose segments each form, pass terminal
+text, the segment starts of a source record are the offsets of its lines
+that are starts, and a record whose segments each form, pass terminal
 membership and derive passes segment judgment.
 -/
 
@@ -87,7 +87,19 @@ theorem shapedC_eq (t : CTok) :
     shapedC t = shapedOf t.tok.shape t.tok.text (bytesOf t.tok.text) := by
   simp only [shapedC, CTok.tok, bytesOf, String.toList_ofList]
 
-/-! ## Segments of a source record -/
+/-- `Tok.shaped` is `shapedOf` of the token's own shape, text and bytes. -/
+theorem shaped_eq (u : Tok) : u.shaped = shapedOf u.shape u.text (bytesOf u.text) := by
+  unfold Tok.shaped shapedOf
+  cases formSegment 0 (bytesOf u.text) with
+  | error e => rfl
+  | ok l => rcases l with _ | ⟨a, _ | ⟨b, l⟩⟩ <;> rfl
+
+/-! ## Segments of a source record
+
+`isStart` reads the FIRST set of `item`, which neither the elaborator nor
+the kernel finishes evaluating. The lemmas below unfold `isStart` only to
+show that it depends on the lower word alone; the rest of the proof keeps
+the line test a variable. -/
 
 /-- The lower word at the start of some bytes is the text of its bytes. -/
 theorem lowerWordAt_eq (bs : Bytes) : lowerWordAt bs = (lowerBytesAt bs).map asciiText := by
@@ -95,45 +107,61 @@ theorem lowerWordAt_eq (bs : Bytes) : lowerWordAt bs = (lowerBytesAt bs).map asc
   | nil => rfl
   | cons b rest => cases h : isLowerByte b <;> simp [lowerWordAt, lowerBytesAt, h]
 
-/-- Whether a line starts an item of a source record. A proof never unfolds
-it where the elaborator or the kernel could start evaluating the FIRST set,
-which neither finishes: `isStart_source` replaces that set by a variable
-first. -/
-def itemStart (w : String) : Bool := (firstTerms "item").contains (.fixed w)
+/-- Lines that begin with the same lower word are starts alike. -/
+theorem isStart_congr {k : RecordKind} {bs bs' : Bytes} (h : lowerWordAt bs = lowerWordAt bs') :
+    isStart k bs = isStart k bs' := by
+  unfold isStart
+  rw [h]
 
-/-- A source record's line start test. -/
-theorem isStart_source (bs : Bytes) :
-    isStart .source bs = ((lowerBytesAt bs).map fun w => itemStart (asciiText w)).getD false := by
-  unfold isStart itemStart
-  rw [lowerWordAt_eq]
-  generalize firstTerms "item" = F
-  cases lowerBytesAt bs <;> rfl
+/-- A line that begins with no lower word is no start. -/
+theorem isStart_none {k : RecordKind} {bs : Bytes} (h : lowerWordAt bs = none) : isStart k bs = false := by
+  unfold isStart
+  rw [h]
 
-/-- A source record's segment starts are its column-zero lower words that
-start an item. -/
-theorem startsFrom_source (bs : Bytes) : ∀ (acc : List Nat) (pos : Nat) (ls : Bool),
-    startsFrom .source acc pos ls bs =
-      acc.reverse ++ ((colWords pos ls bs).filter fun x => itemStart (asciiText x.2)).map (·.1) := by
+/-- A record's segment starts are the offsets of its lines that are starts. -/
+theorem startsFrom_eq (kind : RecordKind) (bs : Bytes) : ∀ (acc : List Nat) (pos : Nat) (ls : Bool),
+    startsFrom kind acc pos ls bs =
+      acc.reverse ++ ((lineStarts pos ls bs).filter fun x => isStart kind x.2).map (·.1) := by
   induction bs with
-  | nil => intro acc pos ls; simp [startsFrom, colWords]
+  | nil => intro acc pos ls; simp [startsFrom, lineStarts]
   | cons b rest ih =>
     intro acc pos ls
-    simp only [startsFrom, colWords, ih, List.filter_append, List.map_append, ← List.append_assoc]
+    simp only [startsFrom, lineStarts, ih, List.filter_append, List.map_append, ← List.append_assoc]
     congr 1
     cases ls with
     | false => simp
-    | true =>
-      rw [isStart_source]
-      cases lowerBytesAt (b :: rest) with
-      | none => simp
-      | some w => cases h : itemStart (asciiText w) <;> simp [h]
+    | true => cases h : isStart kind (b :: rest) <;> simp [h]
 
-/-- The segment starts of the example's column-zero words, for each choice
-of the words that start a segment. -/
-theorem colLit_filter (q : Bytes → Bool) :
-    (colLit.filter fun x => q x.2).map (·.1) = boundsAEF (q aliasB) (q enumB) (q fnB) := by
-  simp only [colLit, List.filter_cons, List.filter_nil]
-  cases q aliasB <;> cases q enumB <;> cases q fnB <;> rfl
+/-- A line test that depends on the lower word alone and holds of no line
+without one takes, on a line of a word class below 4, its value on that
+class's word. -/
+theorem isStart_class (q : Bytes → Bool)
+    (hq : ∀ bs bs', lowerWordAt bs = lowerWordAt bs' → q bs = q bs')
+    (hn : ∀ bs, lowerWordAt bs = none → q bs = false)
+    (bs : Bytes) (h : wordClass bs < 4) :
+    q bs = qOf (q aliasB) (q enumB) (q fnB) (wordClass bs) := by
+  have hw : ∀ v, lowerBytesAt bs = some v → lowerBytesAt v = some v → q bs = q v := by
+    intro v h1 h2
+    apply hq
+    rw [lowerWordAt_eq, lowerWordAt_eq, h1, h2]
+  unfold wordClass at h ⊢
+  by_cases ha : lowerBytesAt bs = some aliasB
+  · rw [if_pos ha]
+    exact hw aliasB ha (by decide)
+  · rw [if_neg ha] at h ⊢
+    by_cases he : lowerBytesAt bs = some enumB
+    · rw [if_pos he]
+      exact hw enumB he (by decide)
+    · rw [if_neg he] at h ⊢
+      by_cases hf : lowerBytesAt bs = some fnB
+      · rw [if_pos hf]
+        exact hw fnB hf (by decide)
+      · rw [if_neg hf] at h ⊢
+        by_cases h0 : lowerBytesAt bs = none
+        · rw [if_pos h0]
+          exact hn bs (by simp [lowerWordAt_eq, h0])
+        · rw [if_neg h0] at h
+          exact absurd h (Nat.lt_irrefl 4)
 
 /-- Raw formation of a `formsTo` segment gives the tokens. -/
 theorem tokEq_eq {u : Tok} {t : CTok} (h : tokEq u t = true) : u = t.tok := by

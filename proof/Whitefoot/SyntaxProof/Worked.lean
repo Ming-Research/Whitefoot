@@ -22,9 +22,10 @@ facts of literal data, each in a module of its own (`WorkedData.lean`): the
 example's bytes, the tokens of its derivation tree, that each item of the
 tree is a derivation of `item`, raw formation of each segment, the
 rendering and the deliveries. The segments of a source record start at the
-column-zero lower words that the FIRST set of `item` holds, which the kernel
-cannot compute either; the example's are `alias`, `enum` and `fn`, and every
-choice of which of them start a segment gives segments that pass. With the
+lines whose column-zero lower word the FIRST set of `item` holds, which the
+kernel cannot compute either; the example's lines begin with no lower word,
+`alias`, `enum` or `fn`, and every choice of which of the three start a
+segment gives segments that pass. With the
 segments passing, the recognizer derives each segment and the whole record
 (`RecognitionExact`), and the tree it gives is the literal one
 (`GrammarUnambiguous`).
@@ -69,11 +70,11 @@ theorem rhsRests_sound (sat : CTok → Terminal → Bool)
           by_cases hp : p = name
           · rw [if_pos hp] at h
             cases hpr : production? name with
-            | none => rw [hpr] at h; simp at h
+            | none => simp [hpr] at h
             | some pr =>
-              rw [hpr] at h
+              simp only [hpr] at h
               by_cases ha : (rhsRests sat f pr.rhs kids).any List.isEmpty = true
-              · simp [ha] at h
+              · rw [if_pos ha, List.mem_singleton] at h
                 obtain ⟨r', hr', he⟩ := List.any_eq_true.mp ha
                 have hr0 : r' = [] := List.isEmpty_iff.mp he
                 rw [hr0] at hr'
@@ -84,7 +85,8 @@ theorem rhsRests_sound (sat : CTok → Terminal → Bool)
                 simp only [CTree.toTreeList, CTree.toTree]
                 rw [hp]
                 exact Shapes.ref hpr hs
-              · simp [ha] at h
+              · rw [if_neg ha] at h
+                simp at h
           · rw [if_neg hp] at h
             simp at h
     | seq xs =>
@@ -137,7 +139,7 @@ theorem sat_fun (t : CTok) : satisfies t.tok = satC wordsLit t := by
 /-- `shapedC` is `Tok.shaped`. -/
 theorem shaped_tok (t : CTok) : t.tok.shaped = shapedC t := by
   rw [shapedC_eq]
-  rfl
+  exact shaped_eq t.tok
 
 /-- Every token of the example is shaped, satisfies a terminal predicate and
 is legal in value. -/
@@ -193,18 +195,29 @@ theorem derive_run (hR : RecognitionExact) (run : List CTree) (hrun : ∀ c ∈ 
 
 /-! ## The example's segments -/
 
-/-- The example's segments are those of some choice of which of its
-column-zero words start an item; the choice is left opaque, so that nothing
+/-- The offsets of the example's lines that a line test selects, when the
+test depends on the lower word alone and holds of no line without one. -/
+theorem filter_starts (q : Bytes → Bool)
+    (hq : ∀ bs bs', lowerWordAt bs = lowerWordAt bs' → q bs = q bs')
+    (hn : ∀ bs, lowerWordAt bs = none → q bs = false) :
+    ((lineStarts 0 true exBytes).filter fun x => q x.2).map (·.1) = boundsAEF (q aliasB) (q enumB) (q fnB) := by
+  have hc : ∀ x ∈ lineStarts 0 true exBytes, q x.2 = qOf (q aliasB) (q enumB) (q fnB) (wordClass x.2) :=
+    fun x hx => isStart_class q hq hn x.2 (starts_class x hx)
+  rw [List.filter_congr hc]
+  exact starts_bounds (q aliasB) (q enumB) (q fnB)
+
+/-- The example's segments are those of some choice of which of `alias`,
+`enum` and `fn` start a segment; the choice is left opaque, so that nothing
 evaluates the FIRST set. -/
 theorem segments_ex : ∃ a e f, segments .source exBytes = segsFormula a e f := by
   have hne : ¬ (exBytes.isEmpty = true) := by
     have h : exBytes.isEmpty = false := rfl
     rw [h]
     exact Bool.false_ne_true
-  rw [segments, if_neg hne, startsFrom_source, colWords_ex, exBytes_length,
-    colLit_filter (fun w => itemStart (asciiText w))]
-  exact ⟨itemStart (asciiText aliasB), itemStart (asciiText enumB), itemStart (asciiText fnB),
-    by simp only [segsFormula, List.reverse_nil, List.nil_append]⟩
+  refine ⟨isStart .source aliasB, isStart .source enumB, isStart .source fnB, ?_⟩
+  rw [segments, if_neg hne, startsFrom_eq, exBytes_length,
+    filter_starts (isStart .source) (fun _ _ h => isStart_congr h) (fun _ h => isStart_none h)]
+  simp only [segsFormula, List.reverse_nil, List.nil_append]
 
 /-- Each segment any choice gives passes segment judgment. -/
 theorem judge_range (hR : RecognitionExact) (p : Nat × Nat) (hp : p ∈ allRanges) :

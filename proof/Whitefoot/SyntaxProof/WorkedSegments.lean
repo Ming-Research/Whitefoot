@@ -3,16 +3,24 @@ import Whitefoot.SyntaxProof.WorkedChars
 /-!
 # The worked example's diagnostic segments form
 
-The kernel checks the worked example's column-zero lower words, raw
-formation of each segment any choice of segment starts gives, and, for each
-choice, that its segments are runs of chunks whose tokens are the record's
-(`WorkedChars.lean`, "The example's diagnostic segments").
+The kernel checks the lower words the worked example's lines begin with,
+raw formation of each segment any choice of segment starts gives, and, for
+each choice, the offsets of the lines that start a segment and that its
+segments are runs of chunks whose tokens are the record's (`WorkedChars.lean`,
+"The example's diagnostic segments").
 -/
 
 namespace Kernel
 
-/-- The worked example's column-zero lower words. -/
-theorem colWords_ex : colWords 0 true exBytes = colLit := by decide +kernel
+/-- Each line of the worked example begins with no lower word, `alias`,
+`enum` or `fn`. -/
+theorem starts_class : ∀ x ∈ lineStarts 0 true exBytes, wordClass x.2 < 4 := by decide +kernel
+
+/-- The offsets of the worked example's lines that start a segment, for each
+choice of the words that start one. -/
+theorem starts_bounds (a e f : Bool) :
+    ((lineStarts 0 true exBytes).filter fun x => qOf a e f (wordClass x.2)).map (·.1) = boundsAEF a e f := by
+  cases a <;> cases e <;> cases f <;> decide +kernel
 
 /-- The worked example's length. -/
 theorem exBytes_length : exBytes.length = 1148 := by decide +kernel

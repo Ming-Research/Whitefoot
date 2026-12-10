@@ -101,25 +101,24 @@ def rhsRests (sat : CTok → Terminal → Bool) : Nat → Ebnf → List CTree �
 
 /-! ## The example's diagnostic segments
 
-A source record's segments start at its column-zero lower words that the
-FIRST set of `item` holds [GRAM-2]. The example's column-zero lower words
-are two `alias`, one `enum` and three `fn`, at the offsets of `colLit`; the
-kernel cannot compute that FIRST set, so the proof takes every choice of
-which of the three words start a segment. Its items, one to each of the six
-chunks between those offsets, are the runs `runOf` of `exItems`. -/
+A source record's segments start at its lines whose column-zero lower word
+the FIRST set of `item` holds [GRAM-2]. The kernel cannot compute that FIRST
+set, so the proof sorts the example's lines by the lower word they begin
+with (`wordClass`): none, `alias`, `enum` or `fn`, and takes every choice of
+which of the three words start a segment. The six lines that begin with
+those words cut the example into six chunks, one item to each; the items of
+a run of chunks are the run `runOf` of `exItems`. -/
 
 /-- The maximal lower word's bytes at the start of some bytes. -/
 def lowerBytesAt : Bytes → Option Bytes
   | [] => none
   | bs@(b :: rest) => if isLowerByte b then some (bs.take (spanWhile isLowerCont rest + 1)) else none
 
-/-- The column-zero lower words of a record from offset `pos`, a line
-beginning there when `ls`, with their offsets. -/
-def colWords : Nat → Bool → Bytes → List (Nat × Bytes)
+/-- The lines of a record from offset `pos`, a line beginning there when
+`ls`: each line's offset and the record's bytes from it on. -/
+def lineStarts : Nat → Bool → Bytes → List (Nat × Bytes)
   | _, _, [] => []
-  | pos, ls, b :: rest =>
-    (if ls then ((lowerBytesAt (b :: rest)).map fun w => (pos, w)).toList else []) ++
-      colWords (pos + 1) (b == 0x0A) rest
+  | pos, ls, b :: rest => (if ls then [(pos, b :: rest)] else []) ++ lineStarts (pos + 1) (b == 0x0A) rest
 
 /-- The bytes of `alias`. -/
 def aliasB : Bytes := [97, 108, 105, 97, 115]
@@ -130,9 +129,22 @@ def enumB : Bytes := [101, 110, 117, 109]
 /-- The bytes of `fn`. -/
 def fnB : Bytes := [102, 110]
 
-/-- The worked example's column-zero lower words with their offsets. -/
-def colLit : List (Nat × Bytes) :=
-  [(0, aliasB), (45, aliasB), (93, enumB), (136, fnB), (407, fnB), (712, fnB)]
+/-- The lower word some bytes begin with: 1 for `alias`, 2 for `enum`, 3 for
+`fn`, 0 for none and 4 for any other. -/
+def wordClass (bs : Bytes) : Nat :=
+  if lowerBytesAt bs = some aliasB then 1
+  else if lowerBytesAt bs = some enumB then 2
+  else if lowerBytesAt bs = some fnB then 3
+  else if lowerBytesAt bs = none then 0
+  else 4
+
+/-- Whether a line of a word class starts a segment, when `alias`, `enum`
+and `fn` each start one or not. -/
+def qOf (a e f : Bool) : Nat → Bool
+  | 1 => a
+  | 2 => e
+  | 3 => f
+  | _ => false
 
 /-- The segment starts when `alias`, `enum` and `fn` each start a segment or
 not. -/
