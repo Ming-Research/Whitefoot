@@ -53,6 +53,11 @@ import Whitefoot.SyntaxProof.WorkedShapes
 import Whitefoot.SyntaxProof.WorkedSegments
 import Whitefoot.SyntaxProof.WorkedRender
 import Whitefoot.SyntaxProof.WorkedGive
+import Whitefoot.SyntaxProof.WorkedSound
+import Whitefoot.SyntaxProof.WorkedToks
+import Whitefoot.SyntaxProof.WorkedSplit
+import Whitefoot.SyntaxProof.WorkedCanon
+import Whitefoot.SyntaxProof.WorkedDerive
 import Whitefoot.SyntaxProof.Worked
 import Whitefoot.RelSetting
 import Whitefoot.Relation
