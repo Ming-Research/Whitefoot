@@ -36,8 +36,10 @@ each shows a state and a larger one in which a fact means different things.
 
 The sections from `ConditionalFact` on, `UntakenRange` with them, were built
 on the model before the corrections they call for: each asserts what the
-model gives as it stands, and its correction converts it. `UnreadName` is of
-a premise the statements take from part L7, which this file only records.
+model gives as it stands, and its correction converts it. `UnreadName`,
+`IllTypedFrame` and `IllTypedReferent` are of a premise the statements take
+from part L7, which this file only records, and `IllTypedEntry` is of that
+premise at an exit.
 -/
 
 namespace StateCounter
@@ -2139,5 +2141,138 @@ def probsU (st : CxI) : List String := (checkCovers cxI st a v (fun _ => "")).pr
 #guard (probsU joined).all (·.startsWith "the fact J rows[vi] value")
 
 end UnreadPart
+
+/-! ## The statements that take `DerivationSound`: a root's content outside its type's range
+
+`ModelsUnder` asks of a root of the frame that it holds its version's
+content, with the version's type, and nothing of that content's type. The
+entry state of `f(i: u8)` with no requirement has no fact, so it describes
+the frame whose root `i` holds 300, under the valuation that gives `entry i`
+that content. The stand-in derivation derives `i <= 255` there from the
+range of `i`'s type, and the relation is false in that frame. It holds in
+the frame whose root holds 7, which the state describes too. -/
+
+namespace IllTypedFrame
+
+def sigT : EntrySig stSetting :=
+  { fn := "f", params := ([("i", u8, false)] : List (String × T × Bool)),
+    contract := { params := ["i"], result := "result", requires := [], ensures := [] }, ctx := {} }
+
+def st : St := stateAtEntry stSetting sigT
+
+/-- The frame whose root `i` holds `z`, between stores that hold it at `i`'s
+place, and the valuation that gives `entry i` that content. -/
+def frameWith (z : Int) : RelFrame stSetting.toRelSetting :=
+  { entry := storeOf [("i", .owned (.int 8 false z))], now := storeOf [("i", .owned (.int 8 false z))],
+    history := ([] : List Root), roots := [entryOf "i" u8 (.owned (.int 8 false z))] }
+def vWith (z : Int) : SValuation :=
+  { base := fun x => if x == "entry i" then some (.int 8 false z) else none, own := fun _ => none,
+    took := fun _ => none, place := fun r => some (pl r) }
+
+def top : Stated := .rel (.cmp .le (n "i") (lit 255))
+
+#guard st.facts.isEmpty
+#guard derives st (.holds .localInvariant 0 top none)
+#guard (modelsProblems st (frameWith 300) (vWith 300)).isEmpty
+#guard !decideStated stSetting.toRelSetting (frameWith 300) top
+#guard (modelsProblems st (frameWith 7) (vWith 7)).isEmpty
+#guard decideStated stSetting.toRelSetting (frameWith 7) top
+
+end IllTypedFrame
+
+/-! ## The statements that take `DerivationSound`: a referent outside its type's range
+
+A referent is no root of the frame: it is what the frame's store holds at
+the place a root's reference names, and `ModelsUnder` asks only that the
+store holds there the content of the referent root's version, a version
+with no cases whose content the valuation gives. The entry state of
+`f(x: &u8)` with no requirement has no fact, a reference's type having no
+range, so it describes the frame whose root `x` holds a valid reference to
+a place where the stores hold 300. The stand-in derivation reads the
+referent and derives `x^ <= 255` from the range of its type, and the
+relation is false in that frame. It holds in the frame whose stores hold 7
+there, which the state describes too. -/
+
+namespace IllTypedReferent
+
+def sigR : EntrySig stSetting :=
+  { fn := "f", params := ([("x", T.ref u8, true)] : List (String × T × Bool)),
+    contract := { params := ["x"], result := "result", requires := [], ensures := [] }, ctx := {} }
+
+def st : St := stateAtEntry stSetting sigR
+
+/-- The frame whose root `x` holds a valid reference to the place of `x^`,
+between stores that hold `z` there, and the valuation that gives `entry x^`
+that content. -/
+def frameWith (z : Int) : RelFrame stSetting.toRelSetting :=
+  { entry := storeOf [("x", .ref (pl "x^")), ("x^", .owned (.int 8 false z))],
+    now := storeOf [("x", .ref (pl "x^")), ("x^", .owned (.int 8 false z))],
+    history := ([rootOf "x"] : List Root), roots := [entryOf "x" (T.ref u8) (.ref (pl "x^"))] }
+def vWith (z : Int) : SValuation :=
+  { base := fun x => if x == "entry x^" then some (.int 8 false z) else none, own := fun _ => none,
+    took := fun _ => none, place := fun r => some (pl r) }
+
+def top : Stated := .rel (.cmp .le (.deref (n "x")) (lit 255))
+
+#guard st.facts.isEmpty
+#guard derives st (.holds .localInvariant 0 top none)
+#guard (modelsProblems st (frameWith 300) (vWith 300)).isEmpty
+#guard !decideStated stSetting.toRelSetting (frameWith 300) top
+#guard (modelsProblems st (frameWith 7) (vWith 7)).isEmpty
+#guard decideStated stSetting.toRelSetting (frameWith 7) top
+
+end IllTypedReferent
+
+/-! ## ExitDerivedGivesReturn: an entry store that holds no value of a parameter's type
+
+`CoversUnder` asks of the activation's entry store only that it holds each
+root's version at entry, and types the store at the point alone. The body of
+`f(x: u8)` writes 1 to `x`, and its postcondition `x <= 255` reads `x` at
+entry. At an arrival at the exit whose entry store holds 300 at `x`, the
+exit's state, which has not read `x` at entry, covers the arrival under the
+valuation that gives `entry x` that content; the exit's view describes the
+frame of the return, whose parameter holds 300; the stand-in derivation
+derives the postcondition in the view from the range of `x`'s type; and the
+postcondition is false in that frame. Every premise of
+`ExitDerivedGivesReturn` holds there and its conclusion does not. -/
+
+namespace IllTypedEntry
+
+def post : Stated := .rel (.cmp .le (n "x") (lit 255))
+
+def fSig : EntrySig stSetting :=
+  { fn := "f", params := ([("x", u8, false)] : List (String × T × Bool)),
+    contract := { params := ["x"], result := "result", requires := [],
+                  ensures := [{ route := none, body := post }] },
+    ctx := {} }
+
+def exitActs : List (Act stSetting) :=
+  [.lit "one" (.int 8 false 1) u8, .write "x" [] (.value "one") "x1", .lit "ret" (u 5) u64]
+
+def atExit : St := (stateAtEntry stSetting fSig).applyAll exitActs
+
+/-- An arrival at the exit, `x` holding 1, whose entry store holds `z` at
+`x`, and the valuation that gives `entry x` that content. -/
+def aWith (z : Int) : ArrivalAt stSetting :=
+  { arrive [("x", .owned (.int 8 false 1))] with entry := storeOf [("x", .owned (.int 8 false z))] }
+def vWith (z : Int) : SValuation := witness (aWith z) [("entry x", .int 8 false z)] []
+
+/-- The frame of the return: `x` as the entry store holds it, the result 5. -/
+def retFrame (z : Int) : RelFrame stSetting.toRelSetting :=
+  returnFrame stSetting [entryOf "x" u8 (.owned (.int 8 false z))] (entryOf "result" u64 (o 5))
+    (aWith z).entry (aWith z).store (aWith z).history
+
+def owed : Obligation := .holds .postcondition 0 post none
+
+#guard (stateAtEntry stSetting fSig).actsFormed exitActs && atExit.WellFormed
+#guard covered atExit (aWith 300) (vWith 300)
+#guard (modelsProblems (exitView fSig atExit "ret") (retFrame 300) (viewValuation (vWith 300))).isEmpty
+#guard derives (exitState fSig atExit "ret" owed) owed
+#guard !decideStated stSetting.toRelSetting (retFrame 300) post
+#guard covered atExit (aWith 7) (vWith 7)
+#guard (modelsProblems (exitView fSig atExit "ret") (retFrame 7) (viewValuation (vWith 7))).isEmpty
+#guard decideStated stSetting.toRelSetting (retFrame 7) post
+
+end IllTypedEntry
 
 end StateCounter
