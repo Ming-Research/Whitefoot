@@ -347,11 +347,18 @@ impl CompilationFailure {
             // An unavailable compiler-owned body, or a map the draft's rules
             // place where this lowering builds none, is a capability stop
             // after semantic acceptance, never a source verdict.
-            LoweringFailure::UnimplementedPreludeRow(_) | LoweringFailure::MapValue(_) => (
+            LoweringFailure::UnimplementedPreludeRow(_)
+            | LoweringFailure::MapValue(_)
+            | LoweringFailure::Rewrite {
+                stop: crate::RewriteStop::Unsupported(_),
+                ..
+            } => (
                 CompilationStage::Lowering,
                 CompilationFailureKind::Unsupported,
             ),
-            LoweringFailure::InvalidCheckedProgram | LoweringFailure::CounterOverflow => {
+            LoweringFailure::InvalidCheckedProgram
+            | LoweringFailure::CounterOverflow
+            | LoweringFailure::Rewrite { .. } => {
                 (CompilationStage::Lowering, CompilationFailureKind::Lowering)
             }
         };
@@ -3687,19 +3694,21 @@ fn lower_selected(
     // executable's. A source bundle keeps every definition.
     let roots = modules.and(entry).map(|function| [function.id]);
     let roots = roots.as_ref().map(|roots| roots.as_slice());
-    // A compiler with debug assertions also takes the program through the
-    // rewrites from the analysis phase and compares what they give with
-    // today's lowering, which stays the program emitted (#526).
-    let rewritten =
-        cfg!(debug_assertions).then(|| crate::rewrite_checked(&checked, overlap, target, roots));
-    let ir = crate::lower_checked_from(checked, overlap, target, roots)
+    // The rewrites from each function's analysis phase give the program
+    // emitted (#527). A compiler with debug assertions also lowers it by
+    // today's lowering and compares the two, until that lowering is deleted.
+    let ir = crate::lower_checked_from(&checked, overlap, target, roots)
         .map_err(CompilationFailure::lowering)?;
-    let comparison = rewritten
-        .map(|rewritten| crate::LoweringComparison::of(rewritten, &ir))
-        .unwrap_or_default();
-    // A function the rewrites do not give as the lowering does, or do not
-    // give at all, is an internal lowering failure, named with the place
-    // the two first differ.
+    let comparison = if cfg!(debug_assertions) {
+        let walked = crate::walk_checked_from(checked, overlap, target, roots)
+            .map_err(CompilationFailure::lowering)?;
+        crate::LoweringComparison::of(&ir, &walked)
+    } else {
+        drop(checked);
+        crate::LoweringComparison::default()
+    };
+    // A function the rewrites do not give as today's lowering does is an
+    // internal lowering failure, named with the place the two first differ.
     if !selection.report_comparison
         && let Some(disagreement) = comparison.disagreement
     {

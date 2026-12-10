@@ -415,13 +415,13 @@ impl<'a> Walk<'a> {
         match self.function.analysis.regions[region.index()].kind {
             IrRegionKind::Body | IrRegionKind::Arm => {
                 if !own.is_empty() {
-                    return Err(RewriteFailure::Unsupported("blocks of a body or an arm"));
+                    return Err(RewriteFailure::unsupported("blocks of a body or an arm"));
                 }
                 self.children(region)
             }
             IrRegionKind::Statement => {
                 if !own.is_empty() {
-                    return Err(RewriteFailure::Unsupported("blocks of a statement"));
+                    return Err(RewriteFailure::unsupported("blocks of a statement"));
                 }
                 // [FN-1] today's lowering allocates a counted loop's update
                 // at the first `continue` to it.

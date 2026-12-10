@@ -103,7 +103,7 @@ fn guard(
     let own = &regions.own[region.index()];
     // The two arms' blocks, then the join.
     let [first, second, join] = own.as_slice() else {
-        return Err(RewriteFailure::Unsupported("a guarded call no arm continues from"));
+        return Err(RewriteFailure::unsupported("a guarded call no arm continues from"));
     };
     // The condition is evaluated in the statement's first block, which
     // dispatches on it to the arms.
@@ -118,7 +118,7 @@ fn guard(
         }
         _ => None,
     };
-    let condition = dispatch.ok_or(RewriteFailure::Unsupported("a guarded call's condition"))?;
+    let condition = dispatch.ok_or(RewriteFailure::unsupported("a guarded call's condition"))?;
     let nodes = &function.analysis.nodes;
     let is_call = |instruction: &IrInstruction| {
         matches!(
@@ -139,7 +139,7 @@ fn guard(
         .position(is_call)
         .ok_or(RewriteFailure::malformed())?;
     if at + 1 != arm.instructions.len() || !function.blocks[other.index()].instructions.is_empty() {
-        return Err(RewriteFailure::Unsupported("a guarded call's arm"));
+        return Err(RewriteFailure::unsupported("a guarded call's arm"));
     }
     let carried = |block: IrBlockId| match &function.blocks[block.index()].terminator {
         IrTerminator::Jump {
@@ -147,7 +147,7 @@ fn guard(
             arguments,
             drops,
         } if target == join && drops.is_empty() => Ok(arguments.clone()),
-        _ => Err(RewriteFailure::Unsupported("a guarded call's arm")),
+        _ => Err(RewriteFailure::unsupported("a guarded call's arm")),
     };
     // After the guard the call may have written what it writes, so each
     // content the join takes is the one the calling arm gives it.

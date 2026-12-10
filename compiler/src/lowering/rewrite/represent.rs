@@ -1013,7 +1013,7 @@ impl Representation<'_, '_> {
             .ok_or(RewriteFailure::malformed())?;
         match self.value_type(content)? {
             IrType::Address(referent) => Ok((content, referent)),
-            _ => Err(RewriteFailure::Unsupported("a holder whose path is not an address")),
+            _ => Err(RewriteFailure::unsupported("a holder whose path is not an address")),
         }
     }
 
@@ -1060,7 +1060,7 @@ impl Representation<'_, '_> {
                     ty: self.value_type(value)?,
                 })
             }
-            Storage::Memory => Err(RewriteFailure::Unsupported("a release of storage")),
+            Storage::Memory => Err(RewriteFailure::unsupported("a release of storage")),
         }
     }
 
@@ -1076,7 +1076,7 @@ impl Representation<'_, '_> {
         ty: crate::semantic::CheckedType,
     ) -> Result<IrDrop, RewriteFailure> {
         if matches!(self.value_type(root)?, IrType::Address(_)) {
-            return Err(RewriteFailure::Unsupported("a release of a value's part through its address"));
+            return Err(RewriteFailure::unsupported("a release of a value's part through its address"));
         }
         let mut value = root;
         for field in fields {
@@ -1193,7 +1193,7 @@ impl Representation<'_, '_> {
             .iter()
             .map(|step| match step {
                 IrStep::Field(field) => Ok(*field),
-                _ => Err(RewriteFailure::Unsupported("a path below a root held as a value")),
+                _ => Err(RewriteFailure::unsupported("a path below a root held as a value")),
             })
             .collect()
     }
@@ -1237,7 +1237,7 @@ impl Representation<'_, '_> {
         state: &State,
     ) -> Result<(), RewriteFailure> {
         if place.steps.first() == Some(&IrStep::Referent) {
-            return Err(RewriteFailure::Unsupported("a move below a reference"));
+            return Err(RewriteFailure::unsupported("a move below a reference"));
         }
         let fields = Self::field_path(place)?;
         let root = match self.storage(place.base)? {
@@ -1250,7 +1250,7 @@ impl Representation<'_, '_> {
                 let (address, referent) = self.address(place.base)?;
                 self.define(out, referent.ty(), IrOperation::Load { address, referent })?
             }
-            Storage::Memory => return Err(RewriteFailure::Unsupported("a move of storage")),
+            Storage::Memory => return Err(RewriteFailure::unsupported("a move of storage")),
         };
         let mut released = Vec::with_capacity(residual_drops.len());
         for drop in residual_drops {
@@ -1319,7 +1319,7 @@ impl Representation<'_, '_> {
                 }),
                 crate::semantic::CheckedPlaceStep::BoxReferent(_) => Ok(IrStep::Deref),
                 crate::semantic::CheckedPlaceStep::Measure(_) | crate::semantic::CheckedPlaceStep::Subscript(_) => {
-                    Err(RewriteFailure::Unsupported("a Box move's cleanup below a measure or a subscript"))
+                    Err(RewriteFailure::unsupported("a Box move's cleanup below a measure or a subscript"))
                 }
             })
             .collect()
@@ -1698,7 +1698,7 @@ impl Representation<'_, '_> {
                                     });
                                 }
                             }
-                            Storage::Memory => return Err(RewriteFailure::Unsupported("a write to storage")),
+                            Storage::Memory => return Err(RewriteFailure::unsupported("a write to storage")),
                         },
                         [crate::IrStep::Referent] => {
                             let (address, referent) = self.held_address(written.base, &state)?;
@@ -1961,7 +1961,7 @@ impl Representation<'_, '_> {
                                     IrOperation::Load { address, referent },
                                 )?;
                             }
-                            Storage::Memory => return Err(RewriteFailure::Unsupported("a move of storage")),
+                            Storage::Memory => return Err(RewriteFailure::unsupported("a move of storage")),
                         }
                     }
                 }
@@ -2082,7 +2082,7 @@ impl Representation<'_, '_> {
                     // new contents with no instruction of its own.
                     for write in &call.new_contents {
                         if self.storage(write.root)? == Storage::Value {
-                            return Err(RewriteFailure::Unsupported("a call that writes a root held as a value"));
+                            return Err(RewriteFailure::unsupported("a call that writes a root held as a value"));
                         }
                     }
                     let site = self.node(call.site)?.clone();
@@ -2124,7 +2124,7 @@ impl Representation<'_, '_> {
                 } => {
                     for write in &call.new_contents {
                         if self.storage(write.root)? == Storage::Value {
-                            return Err(RewriteFailure::Unsupported("a call that writes a root held as a value"));
+                            return Err(RewriteFailure::unsupported("a call that writes a root held as a value"));
                         }
                     }
                     let site = self.node(call.site)?.clone();
@@ -2270,7 +2270,7 @@ impl Representation<'_, '_> {
                                 IrOperation::BoxDeref { nominal, value },
                             )?;
                         }
-                        _ => return Err(RewriteFailure::Unsupported("a projection of a value by a payload, index or measure")),
+                        _ => return Err(RewriteFailure::unsupported("a projection of a value by a payload, index or measure")),
                     }
                 }
                 IrAnalysisInstruction::Await { .. } => return Err(RewriteFailure::malformed()),
@@ -2479,7 +2479,7 @@ impl Representation<'_, '_> {
                         if Some(write.root) == accumulator {
                             self.substitute.insert(write.content, result);
                         } else if self.storage(write.root)? == Storage::Value {
-                            return Err(RewriteFailure::Unsupported("a split loop that carries a value"));
+                            return Err(RewriteFailure::unsupported("a split loop that carries a value"));
                         }
                     }
                     let ty = self.value_type(result)?;
@@ -2748,7 +2748,7 @@ impl Representation<'_, '_> {
         write: bool,
     ) -> Result<(), RewriteFailure> {
         if place.steps.is_empty() && self.storage(place.base)? == Storage::Value {
-            return Err(RewriteFailure::Unsupported("a borrow of a value"));
+            return Err(RewriteFailure::unsupported("a borrow of a value"));
         }
         let mut deferred = self.take_offsets(out, place);
         let Some((last, prefix)) = place.steps.split_last() else {
@@ -3021,7 +3021,7 @@ impl Representation<'_, '_> {
                     IrStep::Index { .. },
                     IrAddressed::Array { .. } | IrAddressed::Window { .. },
                 ) => self.projection(referent, *step)?.1.ty(),
-                _ => return Err(RewriteFailure::Unsupported("a path below a root held as a value")),
+                _ => return Err(RewriteFailure::unsupported("a path below a root held as a value")),
             };
         }
         Ok(ty)
@@ -3097,7 +3097,7 @@ impl Representation<'_, '_> {
                         _ => return Err(RewriteFailure::malformed()),
                     }
                 }
-                _ => return Err(RewriteFailure::Unsupported("a path below a root held as a value")),
+                _ => return Err(RewriteFailure::unsupported("a path below a root held as a value")),
             };
             value = match result {
                 Some(result) if position + 1 == steps.len() => {
@@ -3320,7 +3320,7 @@ impl Representation<'_, '_> {
                     Ok((address, referent, steps))
                 }
             },
-            Storage::Value => Err(RewriteFailure::Unsupported("a place below a root not kept in a slot")),
+            Storage::Value => Err(RewriteFailure::unsupported("a place below a root not kept in a slot")),
         }
     }
 
@@ -3345,7 +3345,7 @@ impl Representation<'_, '_> {
                     Ok((referent, steps))
                 }
             },
-            Storage::Value => Err(RewriteFailure::Unsupported("a place below a root not kept in a slot")),
+            Storage::Value => Err(RewriteFailure::unsupported("a place below a root not kept in a slot")),
         }
     }
 
@@ -3358,10 +3358,10 @@ impl Representation<'_, '_> {
                 let value = *self
                     .entry_values
                     .get(&IrRootKey::Holder(binding))
-                    .ok_or(RewriteFailure::Unsupported("storage a local reference names"))?;
+                    .ok_or(RewriteFailure::unsupported("storage a local reference names"))?;
                 match self.value_type(value)? {
                     IrType::Address(referent) => Ok(MemoryBase::Incoming(value, referent)),
-                    _ => Err(RewriteFailure::Unsupported("a reference parameter not passed as an address")),
+                    _ => Err(RewriteFailure::unsupported("a reference parameter not passed as an address")),
                 }
             }
             IrRootKey::Storage(CheckedPlaceRoot::Constant(constant)) => {
@@ -3482,11 +3482,11 @@ impl Representation<'_, '_> {
                 }
                 (IrPlaceStep::Measure { measure }, U64)
             }
-            (IrStep::Page(_), _) => return Err(RewriteFailure::Unsupported("a page place step")),
-            (IrStep::Range { .. }, _) => return Err(RewriteFailure::Unsupported("a range place step")),
-            (IrStep::All, _) => return Err(RewriteFailure::Unsupported("an all-segments place step")),
-            (IrStep::Index { .. }, _) => return Err(RewriteFailure::Unsupported("an index place step")),
-            _ => return Err(RewriteFailure::Unsupported("a place step")),
+            (IrStep::Page(_), _) => return Err(RewriteFailure::unsupported("a page place step")),
+            (IrStep::Range { .. }, _) => return Err(RewriteFailure::unsupported("a range place step")),
+            (IrStep::All, _) => return Err(RewriteFailure::unsupported("an all-segments place step")),
+            (IrStep::Index { .. }, _) => return Err(RewriteFailure::unsupported("an index place step")),
+            _ => return Err(RewriteFailure::unsupported("a place step")),
         };
         Ok((projection, IrAddressed::of(ty).ok_or(RewriteFailure::malformed())?))
     }
@@ -3507,7 +3507,7 @@ impl Representation<'_, '_> {
                     IrAddressed::Segments { element },
                 ) => {
                     let Some(IrStep::Index { target_domain: Some(_), .. }) = steps.next() else {
-                        return Err(RewriteFailure::Unsupported("what a selection names"));
+                        return Err(RewriteFailure::unsupported("what a selection names"));
                     };
                     let ty = self
                         .context
@@ -3539,7 +3539,7 @@ impl Representation<'_, '_> {
                 IrAddressed::of(IrType::Entries { element }).ok_or(RewriteFailure::malformed())?,
                 element,
             )),
-            _ => Err(RewriteFailure::Unsupported("the entries of a key set a map holds")),
+            _ => Err(RewriteFailure::unsupported("the entries of a key set a map holds")),
         }
     }
 
@@ -3665,7 +3665,7 @@ impl Representation<'_, '_> {
                 }
                 let entry = IrAddressed::of(entry).ok_or(RewriteFailure::malformed())?;
                 if matches!(entry, IrAddressed::Entries { .. }) {
-                    return Err(RewriteFailure::Unsupported("the entries of a key set a map holds"));
+                    return Err(RewriteFailure::unsupported("the entries of a key set a map holds"));
                 }
                 let table = self.define(out, IrType::Nominal(map), IrOperation::Load { address, referent })?;
                 address = self.define(
@@ -3747,7 +3747,7 @@ impl Representation<'_, '_> {
             path @ ..,
         ] = steps
         else {
-            return Err(RewriteFailure::Unsupported("a path below a range element"));
+            return Err(RewriteFailure::unsupported("a path below a range element"));
         };
         let referent = self.range_element(slice)?;
         Self::put_offset(out, deferred, *offset);

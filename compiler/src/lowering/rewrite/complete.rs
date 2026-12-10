@@ -150,7 +150,7 @@ pub(crate) fn complete<'c>(
         if let LoopActualization::Reduction { combine, .. } = actualization
             && identity(combine, result_type).is_none()
         {
-            return Err(RewriteFailure::Unsupported("a reduction with no identity"));
+            return Err(RewriteFailure::unsupported("a reduction with no identity"));
         }
         let estimate = |types: &mut dyn Iterator<Item = IrType>| {
             frame_estimate(result_type, types).map_err(RewriteFailure::Lowering)

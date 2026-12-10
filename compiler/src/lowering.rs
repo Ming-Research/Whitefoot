@@ -348,6 +348,15 @@ pub enum LoweringFailure {
     /// lowering builds a map only as a shared object's whole state and a
     /// reference's referent, the places the active rules admit [TYPE-9].
     MapValue(&'static str),
+    /// A rewrite step stopped on a physical function for a reason of its
+    /// own: a construct the rewrites do not handle, which is a capability
+    /// stop, or a defect of the compiler. Never a source verdict.
+    Rewrite {
+        /// The physical function's position in the program.
+        function: u32,
+        /// Why the step stopped.
+        stop: RewriteStop,
+    },
 }
 
 impl From<crate::target::TargetLayoutFailure> for LoweringFailure {
@@ -437,7 +446,10 @@ pub(crate) use builder::layout_ceiling;
 #[cfg(test)]
 pub(crate) use builder::lower_checked;
 pub(crate) use builder::lower_source_argument;
-pub(crate) use builder::lower_checked_from;
-pub(crate) use rewrite::{LoweringComparison, rewrite_checked};
+pub(crate) use builder::{lower_checked_from, walk_checked_from};
+pub(crate) use rewrite::LoweringComparison;
+pub(crate) use rewrite::RewriteStop;
+#[cfg(test)]
+pub(crate) use rewrite::RewriteFailure;
 #[cfg(test)]
 pub(crate) use builder::lower_checked_with_layout;

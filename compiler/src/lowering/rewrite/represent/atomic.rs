@@ -56,7 +56,7 @@ impl Representation<'_, '_> {
         kept_by_place: bool,
     ) -> Result<(), RewriteFailure> {
         let IrType::Address(IrAddressed::Nominal(nominal)) = self.value_type(handle)? else {
-            return Err(RewriteFailure::Unsupported("a target handle that is not an address"));
+            return Err(RewriteFailure::unsupported("a target handle that is not an address"));
         };
         // A map target's key or key set, evaluated where its table is read.
         let taken = self.take_values(out, key.into_iter().collect());

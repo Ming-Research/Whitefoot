@@ -195,7 +195,7 @@ fn resolved_place(
     let steps = path.iter().map(CheckedPlaceStep::place_step).collect::<Vec<_>>();
     match places.resolve(root, &steps).as_slice() {
         [place] => Ok(place.clone()),
-        _ => Err(RewriteFailure::Unsupported("an indexed family's run that resolves to several places")),
+        _ => Err(RewriteFailure::unsupported("an indexed family's run that resolves to several places")),
     }
 }
 
@@ -240,7 +240,7 @@ fn family_place(
         steps.push(match step {
             CheckedPlaceStep::Field(field) => IrStep::Field(*field),
             CheckedPlaceStep::BoxReferent(_) => IrStep::Deref,
-            _ => return Err(RewriteFailure::Unsupported("an indexed family's run below an element or a payload")),
+            _ => return Err(RewriteFailure::unsupported("an indexed family's run below an element or a payload")),
         });
     }
     let place = IrPlaceId::from_index(function.analysis.places.len()).ok_or(RewriteFailure::malformed())?;
@@ -546,7 +546,7 @@ fn outline_families(
                     .iter()
                     .map(|step| match step {
                         CheckedResolvedStep::Field(field) => Ok(*field),
-                        _ => Err(RewriteFailure::Unsupported("an indexed family below a payload of its block")),
+                        _ => Err(RewriteFailure::unsupported("an indexed family below a payload of its block")),
                     })
                     .collect::<Result<Vec<_>, _>>()?;
                 // The owner's place, rooted as the first family it owns by
@@ -716,7 +716,7 @@ fn outline_one(
     let header_parameters = header_block.parameters.clone();
     let header_roles = header_block.parameter_roles.clone();
     if !function.blocks[exit.index()].parameters.is_empty() {
-        return Err(RewriteFailure::Unsupported("a split loop whose exit joins"));
+        return Err(RewriteFailure::unsupported("a split loop whose exit joins"));
     }
 
     // The chunk: a copy of the function's tables and values, with the
@@ -799,7 +799,7 @@ fn outline_one(
         position
             .get(&block)
             .and_then(|position| IrBlockId::from_index(*position))
-            .ok_or(RewriteFailure::Unsupported("an edge out of a split loop"))
+            .ok_or(RewriteFailure::unsupported("an edge out of a split loop"))
     };
     let mut defined = HashSet::from([seed, lower_parameter, upper_parameter]);
     for block in &taken {
@@ -860,7 +860,7 @@ fn outline_one(
         }
         block.terminator.remap_operands(&mut remap);
         if outside {
-            return Err(RewriteFailure::Unsupported("a value from before a split loop"));
+            return Err(RewriteFailure::unsupported("a value from before a split loop"));
         }
     }
     outlined.blocks = blocks;
@@ -1121,7 +1121,7 @@ pub(super) fn remove_blocks(
         });
     }
     if lost.get() {
-        return Err(RewriteFailure::Unsupported("an atomic statement in a split loop"));
+        return Err(RewriteFailure::unsupported("an atomic statement in a split loop"));
     }
     for region in &mut function.analysis.regions {
         region.entry = renumber(region.entry).unwrap_or(IrBlockId(0));

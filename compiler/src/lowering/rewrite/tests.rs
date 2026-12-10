@@ -3,7 +3,7 @@
 //! only as the step says.
 
 use super::expand::Layout;
-use super::{RewriteFailure, Storages, attach, expand, rewrite_checked, validated};
+use super::{RewriteFailure, RewriteStop, Storages, attach, expand, rewrite_checked, validated};
 use crate::ir::compare::{IrFunctionComparison, compare_programs};
 use crate::lowering::tests::{NEUTRAL_MIDDLE, byte_walk_source, with_checked};
 use crate::semantic::ProgramAnalysis;
@@ -101,10 +101,10 @@ fn attaching_erases_every_proof_instruction_and_nothing_else() {
 
     assert_eq!(
         attach(&mut attached.clone()),
-        Err(RewriteFailure::Phase {
+        Err(RewriteFailure::Stop(RewriteStop::Phase {
             expected: IrPhase::Analysis,
             found: IrPhase::Attached,
-        })
+        }))
     );
 }
 
@@ -442,7 +442,6 @@ fn a_split_captures_a_read_only_parameter_only_before_any_join() {
         let rewritten = rewrite_checked(&checked, OverlapLowering::On, target, None).expect("rewrites");
         let readonly = |name: &str| {
             rewritten
-                .program
                 .functions
                 .iter()
                 .find(|function| function.name() == name)
@@ -465,13 +464,13 @@ fn a_refused_range_split_compares_equal_with_todays_lowering() {
     with_checked(&source, |checked| {
         let target = TargetLayout::host().expect("the host has a layout");
         let rewritten = rewrite_checked(&checked, OverlapLowering::On, target, None).expect("rewrites");
-        let ledger = &rewritten.program.actualization;
+        let ledger = &rewritten.actualization;
         assert!(
             ledger.iter().any(|line| line.contains("folded") && line.contains("declined:")),
             "the split is declined: {ledger:?}"
         );
         assert!(
-            rewritten.program.functions.iter().all(|function| function.synthesis.is_none()),
+            rewritten.functions.iter().all(|function| function.synthesis.is_none()),
             "no chunk or splitter is synthesized"
         );
     });
@@ -653,9 +652,10 @@ fn splits_inside_splits_compare_equal_with_todays_lowering() {
     with_checked(&wide, |checked| {
         let target = TargetLayout::host().expect("the host has a layout");
         let rewritten = rewrite_checked(&checked, OverlapLowering::On, target, None).expect("rewrites");
-        let lowered = crate::lowering::lower_checked_with_layout(checked, OverlapLowering::On, target).expect("lowers");
+        let lowered = crate::lowering::walk_checked_from(checked, OverlapLowering::On, target, None)
+            .expect("lowers");
         assert_eq!(
-            rewritten.program.actualization, lowered.actualization,
+            rewritten.actualization, lowered.actualization,
             "the outer loop's refusal is noted before the inner loop's split"
         );
     });
@@ -677,14 +677,11 @@ fn assert_rewritten_equal(source: &[u8], overlap: OverlapLowering, names: &[&str
     with_checked(source, |checked| {
         let target = TargetLayout::host().expect("the host has a layout");
         let rewritten = rewrite_checked(&checked, overlap, target, None).expect("rewrites");
-        let lowered = crate::lowering::lower_checked_with_layout(checked, overlap, target)
+        let lowered = crate::lowering::walk_checked_from(checked, overlap, target, None)
             .expect("lowers");
-        let comparison = compare_programs(&lowered, &rewritten.program);
+        let comparison = compare_programs(&lowered, &rewritten);
         assert_eq!(comparison.program, None, "the program tables are equal");
         for name in names {
-            if let Some((_, failure)) = rewritten.failures.iter().find(|(failed, _)| failed == name) {
-                panic!("{name} is not rewritten: {failure:?}");
-            }
             let (_, result) = comparison
                 .functions
                 .iter()
@@ -1572,19 +1569,17 @@ fn constructions_projections_and_discards_compare_equal_with_todays_lowering() {
     );
 }
 
-/// The report gives a function today's lowering stands in for as not
-/// rewritten, whatever it compares as, a differing function as failed at its
-/// first difference, and a differing program table on a line of its own,
-/// and its totals count the lines.
+/// The report gives a differing function as failed at its first
+/// difference and a differing program table on a line of its own, and its
+/// totals count the lines.
 #[test]
 fn the_comparison_report_gives_each_function_a_line_and_counts_them() {
     with_checked(BASICS, |checked| {
         let target = TargetLayout::host().expect("the host has a layout");
         let mut rewritten =
             rewrite_checked(&checked, OverlapLowering::Off, target, None).expect("rewrites");
-        let lowered =
-            crate::lowering::lower_checked_with_layout(checked, OverlapLowering::Off, target)
-                .expect("lowers");
+        let lowered = crate::lowering::walk_checked_from(checked, OverlapLowering::Off, target, None)
+            .expect("lowers");
         let position = |name: &str| {
             lowered
                 .functions()
@@ -1592,19 +1587,16 @@ fn the_comparison_report_gives_each_function_a_line_and_counts_them() {
                 .position(|function| function.name() == name)
                 .unwrap_or_else(|| panic!("{name} is lowered"))
         };
-        rewritten.inherited.push((position("basics"), rewritten.failures.len()));
-        rewritten
-            .failures
-            .push(("basics".to_owned(), RewriteFailure::Unsupported("a test")));
-        rewritten.program.functions[position("main")].result = crate::IrType::Unit;
-        rewritten.program.actualization.push("a test".to_owned());
-        let lines = super::LoweringComparison::of(Ok(rewritten), &lowered).lines;
+        rewritten.functions[position("main")].result = crate::IrType::Unit;
+        rewritten.actualization.push("a test".to_owned());
+        let comparison = super::LoweringComparison::of(&rewritten, &lowered);
+        let lines = comparison.lines;
 
         assert!(
             lines[0].starts_with("program: failed: program actualization: "),
             "{lines:?}"
         );
-        assert!(lines.contains(&"basics: not rewritten: unsupported: a test".to_owned()));
+        assert_eq!(comparison.disagreement.as_ref(), Some(&lines[0]));
         assert!(
             lines.iter().any(|line| line.starts_with("main: failed: result: ")),
             "{lines:?}"
@@ -1621,21 +1613,15 @@ fn the_comparison_report_gives_each_function_a_line_and_counts_them() {
                 .filter(|line| line.split_once(": ").is_some_and(|(_, rest)| rest.starts_with(kind)))
                 .count()
         };
-        assert!(
-            lines[lines.len() - 1].starts_with(&format!(
-                "totals: {} functions, {} equal, ",
+        assert_eq!(count("equal") + count("failed"), functions.len(), "{lines:?}");
+        assert_eq!(
+            lines[lines.len() - 1],
+            format!(
+                "totals: {} functions, {} equal, {} failed, program tables failed",
                 functions.len(),
-                count("equal")
-            )),
-            "{lines:?}"
-        );
-        assert!(
-            lines[lines.len() - 1].ends_with(&format!(
-                ", {} failed, {} not rewritten, program tables failed",
-                count("failed"),
-                count("not rewritten")
-            )),
-            "{lines:?}"
+                count("equal"),
+                count("failed")
+            ),
         );
     });
 }

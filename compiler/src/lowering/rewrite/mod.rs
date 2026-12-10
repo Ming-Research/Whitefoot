@@ -8,9 +8,10 @@
 //! root that storage and every type its target form, complete the
 //! range splits, splitting each loop whose frame fits and putting the others
 //! back, and put the blocks in the order the backend's estimates read. The validator checks
-//! each step's output against its phase. Today's lowering stays the path
-//! that generates code, and `crate::ir::compare` checks the rewrites' output
-//! against it.
+//! each step's output against its phase in a build with debug assertions.
+//! The rewrites generate the code (#527); until today's lowering is deleted,
+//! a compiler with debug assertions also lowers the program by it and
+//! `crate::ir::compare` checks the two agree.
 
 mod attach;
 mod complete;
@@ -38,37 +39,23 @@ use crate::semantic::{
 use crate::target::TargetLayout;
 use crate::{IrFunction, IrPhase, IrProgram, LoweringFailure, OverlapLowering};
 
-/// A program whose functions the rewrites produced, beside the functions
-/// they could not: each of those is today's lowering of it, so that the
-/// others still see its calls and estimates as today's lowering gives them.
-pub(crate) struct Rewritten {
-    pub(crate) program: IrProgram,
-    /// Each physical function the rewrites stopped on, by name, and why.
-    pub(crate) failures: Vec<(String, RewriteFailure)>,
-    /// The position in `program` of each function that is today's lowering
-    /// because a rewrite stopped, the function's and each helper's its
-    /// lowering synthesized, with the place of that stop in `failures`.
-    pub(crate) inherited: Vec<(usize, usize)>,
-}
-
 /// Takes every physical function of `checked` with a body from its analysis
-/// phase to the run phase, as today's lowering would lower the program
-/// under `overlap` for `target`. A function without a body, or whose body is
-/// uninhabited, reads no statement and is lowered as today.
+/// phase to the run phase, under `overlap` for `target`: the program the
+/// compiler emits. A function without a body, or whose body is uninhabited,
+/// reads no statement: it is a compiler-owned body, an external
+/// declaration or an unreachable stub, built by the program setup. A step
+/// that stops is a [`LoweringFailure::Rewrite`] naming the physical
+/// function, but a refusal of a lowering a step shares with the setup keeps
+/// its own failure.
 pub(crate) fn rewrite_checked(
     checked: &CheckedProgram,
     overlap: OverlapLowering,
     target: TargetLayout,
     roots: Option<&[FunctionId]>,
-) -> Result<Rewritten, LoweringFailure> {
-    let mut failures = Vec::new();
-    let mut inherited = Vec::new();
-    let program = lower_program_with(checked, overlap, target, roots, |setup| {
+) -> Result<IrProgram, LoweringFailure> {
+    lower_program_with(checked, overlap, target, roots, |setup| {
         let analysis = ProgramAnalysis::of(setup.data);
         let mut functions = Vec::with_capacity(setup.variants.len());
-        // Helpers follow every source function, in the order of their
-        // reservation.
-        let helpers = setup.variants.len();
         for index in 0..setup.variants.len() {
             let function = setup.function(index)?;
             let statements = function.body.is_some()
@@ -80,33 +67,11 @@ pub(crate) fn rewrite_checked(
                 functions.push(setup.lower_function(index)?);
                 continue;
             }
-            // A rewrite that stops leaves no helper it synthesized, so that
-            // today's lowering of the function numbers its own as it would.
-            let synthesis = setup.context(index)?.synthesis;
-            let checkpoint = synthesis.borrow().checkpoint();
-            match rewrite_function(setup, &analysis, index) {
-                Ok(rewritten) => functions.push(rewritten),
-                Err(failure) => {
-                    synthesis.borrow_mut().restore(checkpoint);
-                    let first = synthesis.borrow().reserved();
-                    let stop = failures.len();
-                    failures.push((setup.symbols[index].clone(), failure));
-                    functions.push(setup.lower_function(index)?);
-                    let last = synthesis.borrow().reserved();
-                    inherited.extend(
-                        std::iter::once(index)
-                            .chain((first..last).map(|helper| helpers + helper))
-                            .map(|position| (position, stop)),
-                    );
-                }
-            }
+            let rewritten = rewrite_function(setup, &analysis, index)
+                .map_err(|failure| failure.of_function(index))?;
+            functions.push(rewritten);
         }
         Ok(functions)
-    })?;
-    Ok(Rewritten {
-        program,
-        failures,
-        inherited,
     })
 }
 
@@ -122,7 +87,9 @@ fn rewrite_function(
     let symbol = &setup.symbols[index];
     let overlap = function_overlap(checked, symbol, &context, setup.overlap);
     let permissions = setup.permissions(checked);
-    let mut function = analysis.build(checked).map_err(RewriteFailure::Build)?;
+    let mut function = analysis
+        .build(checked)
+        .map_err(|failure| RewriteFailure::Stop(RewriteStop::Build(failure)))?;
     validated(&function)?;
     attach(&mut function)?;
     validated(&function)?;
@@ -170,8 +137,11 @@ fn rewrite_function(
 }
 
 /// Checks each outlined chunk against its phase, and the chunks outlined
-/// from it.
+/// from it, in a build with debug assertions.
 fn validated_chunks(chunks: &[expand::Outlined]) -> Result<(), RewriteFailure> {
+    if !cfg!(debug_assertions) {
+        return Ok(());
+    }
     for chunk in chunks {
         validated(&chunk.function)?;
         validated_chunks(&chunk.layout.chunks)?;
@@ -179,9 +149,12 @@ fn validated_chunks(chunks: &[expand::Outlined]) -> Result<(), RewriteFailure> {
     Ok(())
 }
 
-/// Why a rewrite stopped. Each is a compiler defect, never a source verdict.
+/// Why a rewrite step stopped, apart from a refusal of a lowering it shares
+/// with the program setup. None is a source verdict: `Unsupported` is a
+/// capability the compiler has not implemented, and the others a defect of
+/// the compiler.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum RewriteFailure {
+pub(crate) enum RewriteStop {
     /// A step was given a function in another phase than the one it reads.
     Phase {
         /// The phase the step reads.
@@ -204,7 +177,14 @@ pub(crate) enum RewriteFailure {
     Malformed(&'static std::panic::Location<'static>),
     /// A step met a construct the rewrites do not handle yet.
     Unsupported(&'static str),
-    /// A lowering the rewrite shares with today's lowering refused.
+}
+
+/// Why a rewrite stopped.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum RewriteFailure {
+    /// A step stopped for a reason of its own.
+    Stop(RewriteStop),
+    /// A lowering the rewrite shares with the program setup refused.
     Lowering(crate::LoweringFailure),
 }
 
@@ -213,28 +193,25 @@ impl RewriteFailure {
     /// have, where it is called.
     #[track_caller]
     pub(crate) fn malformed() -> Self {
-        Self::Malformed(std::panic::Location::caller())
+        Self::Stop(RewriteStop::Malformed(std::panic::Location::caller()))
     }
-}
 
-impl std::fmt::Display for RewriteFailure {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    /// The failure of a step that met `construct`, which the rewrites do
+    /// not handle yet.
+    pub(crate) fn unsupported(construct: &'static str) -> Self {
+        Self::Stop(RewriteStop::Unsupported(construct))
+    }
+
+    /// The lowering failure of the rewrite of physical function `index`
+    /// stopping: a step's own stop names the function, and a shared
+    /// lowering's refusal stays as it refused.
+    pub(crate) fn of_function(self, index: usize) -> LoweringFailure {
         match self {
-            Self::Phase { expected, found } => {
-                write!(formatter, "a step that reads {expected:?} was given {found:?}")
-            }
-            Self::Invalid { phase, violation } => {
-                write!(formatter, "the {phase:?} phase breaks {violation:?}")
-            }
-            Self::Build(failure) => write!(formatter, "the analysis phase was not built: {failure:?}"),
-            Self::Malformed(at) => write!(
-                formatter,
-                "a step met a shape its phase does not have at {}:{}",
-                at.file(),
-                at.line()
-            ),
-            Self::Unsupported(construct) => write!(formatter, "unsupported: {construct}"),
-            Self::Lowering(failure) => write!(formatter, "a shared lowering refused: {failure:?}"),
+            Self::Stop(stop) => LoweringFailure::Rewrite {
+                function: u32::try_from(index).unwrap_or(u32::MAX),
+                stop,
+            },
+            Self::Lowering(inner) => inner,
         }
     }
 }
@@ -244,23 +221,29 @@ fn expect_phase(function: &IrFunction, expected: IrPhase) -> Result<(), RewriteF
     if function.phase == expected {
         Ok(())
     } else {
-        Err(RewriteFailure::Phase {
+        Err(RewriteFailure::Stop(RewriteStop::Phase {
             expected,
             found: function.phase,
-        })
+        }))
     }
 }
 
-/// Checks a step's output against the phase it is in.
+/// Checks a step's output against the phase it is in, in a build with debug
+/// assertions, as the analysis phase is checked when the checker builds it.
 pub(crate) fn validated(function: &IrFunction) -> Result<(), RewriteFailure> {
+    if !cfg!(debug_assertions) {
+        return Ok(());
+    }
     let result = if function.phase == IrPhase::Run {
         validate_rewritten(function)
     } else {
         validate_function(function)
     };
-    result.map_err(|violation| RewriteFailure::Invalid {
-        phase: function.phase,
-        violation,
+    result.map_err(|violation| {
+        RewriteFailure::Stop(RewriteStop::Invalid {
+            phase: function.phase,
+            violation,
+        })
     })
 }
 

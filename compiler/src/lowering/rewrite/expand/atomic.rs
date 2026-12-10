@@ -459,7 +459,7 @@ impl<'a> Expansion<'_, '_, 'a> {
                 | CheckedStatement::Continue { .. }
                 | CheckedStatement::Give { .. } => Ok(None),
                 _ if own.is_empty() => Ok(Some(entry)),
-                _ => Err(RewriteFailure::Unsupported("blocks of a statement")),
+                _ => Err(RewriteFailure::unsupported("blocks of a statement")),
             },
             IrRegionKind::Branch | IrRegionKind::Initializer(_) => match self.statement(region)? {
                 CheckedStatement::Match { arms, .. } | CheckedStatement::ValueMatchLet { arms, .. } => {
@@ -1582,7 +1582,7 @@ impl<'a> Expansion<'_, '_, 'a> {
                 );
                 Ok(result)
             }
-            _ => Err(RewriteFailure::Unsupported("a wake test of a constructed value")),
+            _ => Err(RewriteFailure::unsupported("a wake test of a constructed value")),
         }
     }
 }

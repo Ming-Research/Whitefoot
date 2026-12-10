@@ -323,7 +323,7 @@ impl Representation<'_, '_> {
             IrAddressed::Buffer { element } | IrAddressed::Array { element, .. } | IrAddressed::Window { element, .. } => {
                 Ok(element)
             }
-            _ => Err(RewriteFailure::Unsupported("an indexed family's run")),
+            _ => Err(RewriteFailure::unsupported("an indexed family's run")),
         }
     }
 
@@ -397,7 +397,7 @@ impl Representation<'_, '_> {
                 IrAddressed::Array { element, .. } | IrAddressed::Window { element, .. } => {
                     (element, IrOperation::SliceFromRun { run })
                 }
-                _ => return Err(RewriteFailure::Unsupported("an indexed family's run")),
+                _ => return Err(RewriteFailure::unsupported("an indexed family's run")),
             };
             let slice = self.define(&mut out, IrType::Range { element }, operation)?;
             let private = self.define(&mut out, IrType::Bool, IrOperation::Constant(IrConstant::Bool(false)))?;
@@ -516,7 +516,7 @@ impl Representation<'_, '_> {
                         .map(|step| match step {
                             CheckedResolvedStep::Field(field) => Ok(IrStep::Field(*field)),
                             CheckedResolvedStep::Deref => Ok(IrStep::Deref),
-                            _ => Err(RewriteFailure::Unsupported("an argument below a payload of a leaf's block")),
+                            _ => Err(RewriteFailure::unsupported("an argument below a payload of a leaf's block")),
                         })
                         .collect::<Result<Vec<_>, _>>()?;
                     let mut deferred = Vec::new();
@@ -636,7 +636,7 @@ impl Representation<'_, '_> {
             IrAddressed::Array { element, .. } | IrAddressed::Window { element, .. } => {
                 (element, IrOperation::SliceFromRun { run: address })
             }
-            _ => return Err(RewriteFailure::Unsupported("an indexed family's run")),
+            _ => return Err(RewriteFailure::unsupported("an indexed family's run")),
         };
         let ty = IrType::Range { element };
         Ok((self.define(out, ty, operation)?, ty))

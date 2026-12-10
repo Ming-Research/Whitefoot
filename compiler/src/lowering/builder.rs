@@ -66,14 +66,27 @@ pub(crate) fn lower_checked_with_layout(
     overlap: OverlapLowering,
     target: TargetLayout,
 ) -> Result<IrProgram, LoweringFailure> {
-    lower_checked_from(checked, overlap, target, None)
+    lower_checked_from(&checked, overlap, target, None)
 }
 
 /// Select optional target-fitting loop shapes after semantic acceptance, using
 /// the same target that will qualify and emit their transported signatures,
 /// emitting only the functions `roots` reach through their calls when roots
-/// are given: a module program entry's build [MOD-9].
+/// are given: a module program entry's build [MOD-9]. The rewrites from each
+/// function's analysis phase give the program.
 pub(crate) fn lower_checked_from(
+    checked: &CheckedProgram,
+    overlap: OverlapLowering,
+    target: TargetLayout,
+    roots: Option<&[crate::semantic::FunctionId]>,
+) -> Result<IrProgram, LoweringFailure> {
+    super::rewrite::rewrite_checked(checked, overlap, target, roots)
+}
+
+/// Today's lowering of the program [`lower_checked_from`] gives: each
+/// function translated from its checked statements, which a compiler with
+/// debug assertions compares with the rewrites until it is deleted.
+pub(crate) fn walk_checked_from(
     checked: CheckedProgram,
     overlap: OverlapLowering,
     target: TargetLayout,
