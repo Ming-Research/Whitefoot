@@ -847,6 +847,20 @@ probe (run 48536904564). `SyntaxProof/Recognize.lean` then proves
 `DerivationStepsBounded`, and `GrammarUnambiguous` from `ArmChoiceExact`,
 `LoweringExact` and `GrammarFollowsInhabited`.
 
+Its first builds stopped at Lean's maximum recursion depth in the
+recognizer's step at a nonterminal, proved by `rfl` (run 48539574991, commit
+e3b27e49f) and by `simp only [recognize, hc]` (run 48543289977, commit
+f25166ef9). At a nonterminal `recognize` matches on `chooseArm`, which reads
+`arms` before anything else, so a reduction of that match evaluates `arms`
+over the grammar whatever the nonterminal; that the definitional check of
+the first build and the equation lemmas of `recognize` the second asked for
+did so is a guess. The file proves the steps at a nonterminal of
+`recognizeWith`, the same loop with the choice of an arm a parameter, where
+the match stops at the parameter, and `recognize_eq_with` gives `recognize`
+as `recognizeWith chooseArm` by `rfl`, the two compiled loops agreeing node
+for node; that build passed (run 48548553964, commit d0ae2c663). A proof that
+unfolds `recognize` at a nonterminal can go through the same equation.
+
 ### Item 871's certificates
 
 `SyntaxProof/ShapeCert.lean` computes two certificates natively as it is
