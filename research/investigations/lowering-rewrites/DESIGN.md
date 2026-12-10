@@ -745,8 +745,16 @@ does not lower, so the numbering moves nothing there.
   came in 4, 4 and 2 of the base's, the twin's and the candidate's rounds.
   So on the same images one reading told `set-d16-c1` slower and one did
   not: the first met criterion 3 as committed, and the second does not undo
-  that. The third reading decides by the amendment below, for Firn on one
-  server CPU, the two-server-CPU pieces not measured.
+  that. The third reading decides by the amendment above, for Firn on one
+  server CPU, the two-server-CPU pieces not measured. The third request
+  (`cpus=1 depths=16` on ac975134c, whose image is 02b26dbf0's; runs
+  48603397064, 48606097139, 48608287759): `set-d16-c1` within 2 in a
+  hundred, 1,204,623 against 1,206,284 requests/s, -1.20 to +1.72 over 24
+  rounds, its low mode in 5 of the base's rounds, 6 of the twin's and 5 of
+  the candidate's; `get-d16-c1` within, -1.65 to +1.19 over 24 rounds;
+  `mset-d16-c1` ended for time after 12 rounds, 323,746 against 328,989
+  requests/s, -3.69 to +2.14 (the twin -5.47 to +4.34), without a
+  conclusion, so by the amendment it is asked again on its own.
 
 ### Tests after the comparator
 
