@@ -342,10 +342,10 @@ theorem shape_applyControl {nodeOf : P → Option (Nat × Nat)} {env : Env} {m m
       repeat' split at h
       all_goals first
         | (cases h; done)
-        | (cases h; exact hsame _ (by simp [Machine.emit_strands]))
-        | (cases h; exact hset _ _ (by rw [lifecycleWrite_strands (by assumption)]; simp [Machine.emit_strands])
-            hid hmode hcallers)
-        | (cases h; exact hset _ _ (by simp [Machine.emit_strands]) hid hmode hcallers)
+        | (cases h; refine hset _ _ ?_ hid hmode hcallers; rw [lifecycleWrite_strands (by assumption)]
+           (try simp [Machine.emit_strands]); done)
+        | (cases h; refine hset _ _ ?_ hid hmode hcallers; (try simp [Machine.emit_strands]); done)
+        | (cases h; refine hsame _ ?_; (try simp [Machine.emit_strands]); done)
   case scopeExit es rs n =>
     simp only [applyControl] at h
     repeat' split at h
@@ -429,7 +429,7 @@ theorem reached_shape {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCell
     cases hp : st.pending with
     | cons p rest =>
       rw [stepStrand_pending hend hs hcomp hexh hp] at hss
-      exact shape_pendingStep hsts rfl hxm hxf hss
+      exact shape_pendingStep (st := { st with steps := st.steps + 1, pending := rest }) hsts rfl hxm hxf hss
     | nil =>
       rw [stepStrand_row hend hs hcomp hexh hp hxm] at hss
       have hreach : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl
@@ -450,14 +450,16 @@ theorem reached_shape {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCell
           have hgo := controlMatches_goesOn hacts.2
           simp only [hfr, hex] at hss
           have hcallers : AtNodes nodeOf callers := fun g hg => hxf g (by rw [hfr]; exact List.mem_cons_of_mem _ hg)
-          exact shape_applyControl (x := st)
-            (by simp [Machine.noteClaims_strands, Machine.emit_strands, hsts]) hxm hxf rfl hxm hcallers hgo hss
+          refine shape_applyControl (x := st) (st := { st with steps := st.steps + 1 }) ?_ hxm hxf rfl hxm hcallers
+            hgo hss
+          simp only [Machine.noteClaims_strands, Machine.emit_strands, hsts]
 
 /-- The store an execution starts with holds the program's named constants
 (`constantsHeld`), so every store the execution reaches does. The machine's
 start holds no root yet (`Machine.start`), so the premise gives that no body
 declares a constant; once the start binds the program's constants, this is the
 lemma to prove again, from no step writing a constant (`Access.admitted`). -/
+omit [DecidableEq Ty] in
 theorem constantsHeld_reached {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCells Ty}
     {prog : Program Ty} {m : Machine P} (h : constantsHeld tc prog (Machine.start c : Machine P).store = true)
     (_hr : Reaches c env (Machine.start c) m) : constantsHeld tc prog m.store = true := by
