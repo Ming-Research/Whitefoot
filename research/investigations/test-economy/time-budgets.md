@@ -2938,6 +2938,136 @@ changed.
   budget alone, 6 were red from it again; see "The margin of the budget rule"),
   and it costs another whole stage.
 
+### The `repository-invariants` stage on 2026-12-10
+
+**The problem.** The nightly run on main at `b6312c727` took 39.5 s and 39.8 s
+in this stage against its 35 s. All numbers below are seconds on GitHub's
+`ubuntu-24.04` runners, from the annotations of the temporary workflow
+`tmp-time-invariants.yml` (runs 48523567787, 48524393492, 48525057799,
+48526297292 and 48526731307, one job a machine, the workflow taken back before
+the merge), read from the check-runs API.
+
+**Where the time went.** One job a commit timed each command of the stage's
+recipe twice in a row, then the whole stage under `run-check.pl` (the stage
+column), on a machine whose class is in the third column. The sum of the
+commands is the better of the two passes. The classes differ (a 7763
+takes 1.4 to 1.7 times a 6975P on the same command: `check-research-inputs.py`
+6.8 s against 4.1 s), so compare a row with the rows of its own class. This
+table is run 48523567787.
+
+| Commit | Date | Class | Stage s | Sum of the commands s | check-research-inputs.py | test-measure-build-cache.sh | measure-firn.py --self-test | test-run-check.sh | host-toolchain.sh --self-test | test-proof-check.sh |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `9e4cffd7a` | 11-26 21:51 | 6975P | 11.71 | 11.5 | 3.55 | - | - | 1.28 | 2.67 | - |
+| `55ee87bc1` | 12-03 21:46 | 6975P | 11.82 | 11.7 | 3.61 | - | - | 1.37 | 2.67 | - |
+| `ef1082f3b` | 12-06 15:09 | 9V74 | 16.92 | 16.8 | 4.35 | 2.70 | - | 1.38 | 2.68 | - |
+| `fed5c2d55` | 12-07 03:47 | 6975P | 15.73 | 15.8 | 3.85 | 2.13 | 1.29 | 1.35 | 2.67 | - |
+| `9cf791ea7` | 12-07 13:09 | 9V74 | 22.93 | 23.5 | 4.53 | 4.46 | 2.19 | 1.39 | 2.71 | 1.21 |
+| `b94ee3afd` | 12-07 16:39 | 6975P | 21.03 | 20.5 | 3.87 | 2.21 | 1.32 | 1.32 | 5.95 | 1.17 |
+| `d402e788f` | 12-07 21:10 | 6975P | 23.03 | 23.4 | 4.01 | 2.24 | 1.33 | 1.36 | 6.36 | 3.45 |
+| `818e18ac9` | 12-07 21:34 | 6975P | 22.02 | 22.6 | 3.99 | 2.05 | 1.30 | 1.33 | 5.94 | 3.41 |
+| `c6053e0fd` | 12-08 00:10 | 6975P | 23.03 | 23.2 | 4.02 | 2.28 | 1.33 | 1.36 | 6.16 | 3.45 |
+| `4bc7a12f2` | 12-08 10:13 | 6975P | 22.93 | 22.5 | 3.96 | 2.35 | 1.12 | 1.35 | 5.55 | 3.46 |
+| `2d7f06671` | 12-08 19:30 | 7763 | 31.24 | 30.8 | 6.69 | 3.58 | 1.62 | 1.60 | 5.82 | 3.68 |
+| `b6312c727` | 12-08 19:39 | 6975P | 39.75 | 39.1 | 4.12 | 2.33 | 1.12 | 1.28 | 5.96 | 19.31 |
+| `8c0dd6a9e` | 12-10 02:18 | 7763 | 31.10 | 30.6 | 6.82 | 3.69 | 1.62 | 1.41 | 5.62 | 3.67 |
+
+
+The stage was 11.7 s on 2026-11-26 and 2026-12-03, after Whitefoot #599 ran
+`test-run-check.sh` in groups side by side; the 25 to 30 s of the table's cells
+were that stage's times before #599, left in the table. The growth steps, by
+class and script:
+
+- 12-03 to 12-06 (+5.1 s, the class changed to a 9V74): `test-measure-build-cache.sh`
+  (2.7 s) and `check-measure-declaration.py` (0.1 s), added by `d8c571d1e` on
+  12-05; the rest, about 2 s, is not attributed to a script (guess: the class,
+  as `check-research-inputs.py` takes 3.6 s on a 6975P and 4.35 s here).
+- to 12-07 03:47 (6975P): `measure-firn.py --self-test` 1.3 s, added by
+  `40f4f5ed8` on 12-06.
+- to 12-07 13:09 (9V74): `test-proof-check.sh` 1.2 s and `proof-summary.pl` 0.3 s,
+  added by `2906128f2`, the rest the class.
+- to 12-07 16:39 (6975P): `host-toolchain.sh --self-test` 2.7 s to 5.95 s, from
+  the interval of the commits `b2a79f283` to `1747f1ad4` of 12-07, which
+  changed the script (the install table and the clock case with a four-second
+  install); the self-test stays at that time.
+- to 12-07 21:10: `test-proof-check.sh` 1.2 s to 3.45 s, from the kept Lean
+  build directory (`f44ae6a75`, `a1c96b095`, merged with #685).
+- to `b6312c727` (6975P): `test-proof-check.sh` 3.5 s to 19.3 s (+15.9 s), from
+  `b03e55a73` (#738: nine cases, each with a baseline build and a run). Every
+  other command is within 0.1 s of its time at `4bc7a12f2`; the stage went from
+  22.9 s to 39.75 s.
+
+Before #738 the stage grew by one script at a time, from 11.8 s to 22.9 s on a
+6975P, under a table whose cells were 18 s above its start; the 30.6 s and
+30.7 s of 12-07 that raised the cells to 35 s are not in this table (their
+class and the first-pass cost below are not known).
+
+**The cause of the 19.3 s.** `test-proof-check.sh` runs `proof-check.sh` 27
+times (162 calls of `run-check.pl`, counted in the scratch copy of the script on
+the workstation: 162 `== START` lines, mean 0.214 s a call, 34.7 s of 42.4 s
+wall, 8 s of user and system time). The wrapper polled a child's end every
+0.1 s and slept before its first look, so a command that ends at once cost
+0.1 to 0.2 s. On the workstation, ten calls of `run-check.pl x true` took
+2.48 s and, with a 0.01 s sleep, 0.95 s. The 27 runs were 5 at `fc0f52a48^`;
+#738 added 22, 10 of them baseline builds that all build the same model.
+
+**The change.** `run-check.pl` polls from 5 ms and doubles up to the 0.1 s it
+had; `test-proof-check.sh` builds the baseline once and copies it for the other
+cases. On one machine, three alternations of the tree before the change
+(`b06ceac6a`) and the tree after it, six machines in the five classes
+(run 48524393492, jobs `ab`):
+
+| Machine | `test-proof-check.sh` before | after | `test-run-check.sh` before | after |
+|---|---|---|---|---|
+| 6975P (3 machines) | 19.4 to 20.2 | 2.57 to 2.68 | 1.24 to 1.44 | 1.16 to 1.22 |
+| 9V74 | 20.03 to 20.35 | 3.05 to 3.11 | 1.44 to 1.53 | 1.23 to 1.28 |
+| 7763 | 20.87 to 21.03 | 3.75 to 3.80 | 1.60 to 1.61 | 1.38 to 1.42 |
+| 9V45 | 19.13 to 19.29 | 2.57 to 2.62 | 1.35 to 1.38 | 1.18 to 1.22 |
+
+The whole stage, twelve machines a side, the tree before and after, in the same
+run (the machines were not the same, and 24 jobs started together): before 44.96
+to 55.37 (median 49.8), after 29.09 to 35.69 (median 32.9; run 48524393492).
+With the gate's steps before the stage (the toolchain install that runs in the
+background, run 48526297292): before 42.65 to 49.06 (median 47.0), after 25.69
+to 33.20 (median 28.9). The nightly's own 39.5 s and 39.8 s on the same commit
+are below the harness's 42.65 s, so the harness is a little slower than the
+gate; the cells below are set from it and so are on the loose side.
+
+**What the change does not take out.** The stage is still 25 to 36 s, because
+the commands added since 12-03 are real coverage and the table above shows them.
+Two things stay unexplained: the first run of
+`test-measure-build-cache.sh` on a 6975P took 8.7 to 13.3 s against 2.2 s for
+the next ones (run 48525057799: four jobs of that class as they were, 8.66 to
+13.28 s, and two with `core.fsync=none` in git's environment, 9.90 s and
+10.38 s, so it is not git's fsync; the script reads `rustc -vV` and
+`/usr/bin/clang --version`, and a first read of those binaries is a guess, not
+shown); and `host-toolchain.sh --self-test` waits out a four-second
+install by design (5.6 to 6.4 s), which is a quarter of the stage's time on a
+fast class and is left as it is.
+
+**The budget row.** The rule needs the runs of the changed stage, so only the
+36 runs with the gate's steps before the stage are used (runs 48526297292 and
+48526731307; the two earlier runs lack the install step, so their first
+commands read a toolchain no step had touched, which is a guess about the
+6975P's extra seconds above). `recompute-time-budgets.py table --reset repository-invariants`
+gives, with the counts of runs of each class:
+
+| Class | Runs | Median | Maximum | Old cell | Cell by the rule |
+|---|---:|---:|---:|---:|---:|
+| `epyc-7763` | 5 | 33.2 | 34.1 | 35 | 40 |
+| `epyc-9v74` | 8 | 29.8 | 35.7 | 35 | 50 |
+| `epyc-9v45` | 2 | 28.1 | 28.1 | 30 | 35 |
+| `xeon-6975p` | 20 | 27.8 | 31.2 | 35 | 40 |
+| `xeon-8573c` | 1 | 29.7 | 29.7 | 35 | 50 (the row's largest) |
+
+Four cells of the five rise: the stage is back to about its level of 12-07, not
+lower, and the rule gives a noisy class room. The 9V74's and the 8573C's 50 s
+come from two slow runs in eight and from one run. A stage of the size before
+the change (42.65 to 55.37 s in the harness) is over the 7763, 9V45 and 6975P
+cells and, in most runs, under the 9V74's and the 8573C's; the
+nightly's 39.8 s on `b6312c727` would have been red on the 9V45 cell only. The
+cells stay until each class has 20 runs of the changed stage, when
+`recompute-time-budgets.py table` reads only runs from the merge on.
+
 ## Daily loop
 
 One edit, measured in the local container with the new defaults: an unused
