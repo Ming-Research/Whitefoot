@@ -71,7 +71,7 @@ inductive Desc : Tree → Tree → Prop
 theorem Desc.trans {a b c : Tree} (h1 : Desc a b) (h2 : Desc b c) : Desc a c := by
   induction h2 with
   | refl => exact h1
-  | kid hk _ ih => exact Desc.kid hk (ih h1)
+  | kid hk _ ih => exact Desc.kid hk ih
 
 theorem Desc.size_le {m n : Tree} (h : Desc m n) : size m ≤ size n := by
   induction h with
@@ -145,7 +145,7 @@ theorem fold_bbFrom : ∀ (ks : List Tree) (st : Option (List Tree)) (acc : List
   | .node p kids :: ks, some cur, acc => by
     rw [List.foldl_cons]
     have e : bbStep (some cur, acc) (.node p kids) = (some (cur ++ [.node p kids]), acc) := rfl
-    rw [e, fold_bbFrom ks (some (cur ++ [.node p kids])) acc]
+    rw [e, fold_bbFrom ks _ acc]
     simp [bbFrom]
 
 theorem bracedBlocks_eq (kids : List Tree) : bracedBlocks kids = bbFrom none kids := by
@@ -348,8 +348,7 @@ theorem breaksTo_break (lbl : Option String) (g : Nat) (N : List (Option String)
       (match labelOf kids with
        | none => N.isEmpty
        | some l => lbl == some l && !N.contains (some l)) := by
-  simp only [breaksTo]
-  simp
+  first | rfl | (simp only [breaksTo]; rfl) | simp [breaksTo]
 
 /-- What a block's last statement says of the block: `completes`'s `block`. -/
 def blk (g : Nat) (b : List Tree) : Bool :=

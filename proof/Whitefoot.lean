@@ -40,6 +40,8 @@ import Whitefoot.SyntaxProof.Lowering
 import Whitefoot.SyntaxProof.Recognize
 import Whitefoot.SyntaxProof.DeliveryGrammar
 import Whitefoot.SyntaxProof.DeliveryBasics
+import Whitefoot.SyntaxProof.DeliveryShape
+import Whitefoot.SyntaxProof.DeliveryWalk
 import Whitefoot.SyntaxProof.Delivery
 import Whitefoot.SyntaxProof.RenderLex
 import Whitefoot.SyntaxProof.RenderInverse

@@ -750,6 +750,27 @@ The same checks on part L2's files as at ddef24355, over 3,359 cases, found
 no failing case either (run 48019300829, commit 055667f71, 47.7 s; and run
 48018489407, commit 03ebee357, which leaves out the counts and passed).
 
+Item 875 ran `DeliveryRecursionExact` as it fixed it ("Fixes to the shared
+statements") the same way: a throwaway commit, ef3303aa6, over the branch at
+a43ec794b (main at f24d7df5f merged), has `proof/Syntax.lean` evaluate the
+fixture's `checkDelivery` on every derived source record of every case of
+the overlay, the generated families `D2` and `D3` of
+`l2-proof-probes/L2Check2.lean` over the model's own definitions, and the
+statement as written on the witnesses `braceLoop` and `braceGive`. Run
+48530155664, 2026-12-10, stage `proof-syntax`, 8.8 s, which exits 1 to show
+its counts:
+
+| Evaluated on | Items | Reachable | Failing |
+| --- | --- | --- | --- |
+| each derived source record of the cases, 3,241 of 3,362 having one | 3,574 trees | | 0 |
+| `D2`, a value conditional whose then-block is one or two statements | 6,012 programs | 3,796 | 0 |
+| `D3`, the same in a loop | 3,340 programs | 946 | 0 |
+| the witnesses, by the statement as written | 2 trees | 2 | 2 |
+
+The fixed statement holds of both witnesses, whose tokens are not all
+shaped. Of the 4,742 reachable programs the recursion accepts 1,017 (896 and
+121), as many as the path judgment.
+
 The first such run (run 48005999477, over 29ce32ffb) was stopped at 900 s
 with nothing printed. It evaluated each joint at a node from the node
 alone, which costs a pass over the node's subtree and, for
