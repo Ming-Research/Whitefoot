@@ -1,7 +1,6 @@
 //! Atomic statements in the run phase [SHARE-2, SHARE-3]: each target's
 //! hold made the object and its state, a map target's table and entries, and
-//! each placeholder the expansion left turned into the runtime operation
-//! today's lowering emits for it.
+//! each placeholder the expansion left turned into its runtime operation.
 
 use super::{
     Capture, CaptureSource, ChunkSignature, Deferred, HelperKind, PendingHelper, Representation, RewriteFailure, lowered,
@@ -33,7 +32,7 @@ pub(super) struct Table {
 
 /// A map target's state address, kept from its hold for its table step,
 /// with the content its hold gave the binding and the instructions that
-/// evaluate its key, which today's lowering evaluates after the table.
+/// evaluate its key, which are put back after the table is read.
 pub(super) struct MapState {
     state: IrValueId,
     content: IrValueId,
@@ -532,8 +531,8 @@ impl Representation<'_, '_> {
 
 impl Representation<'_, '_> {
     /// `test`, and the callback it names, if any, represented, which the
-    /// completing step files among the function's helpers as today's
-    /// lowering files it and has the test name by its ordinal.
+    /// completing step files among the function's helpers in statement
+    /// order and has the test name by its ordinal.
     fn wake_callback(&mut self, mut test: IrWakeTest) -> Result<(IrWakeTest, Option<HelperKind>), RewriteFailure> {
         let Some(number) = test.callback else {
             return Ok((test, None));
@@ -567,8 +566,8 @@ impl Representation<'_, '_> {
             by_value: true,
             families: Vec::new(),
         };
-        // Today's lowering builds a callback with no overlap of its own, so
-        // the helpers its body needs are filed with none.
+        // A callback has no overlap of its own, so the helpers its body
+        // needs are filed with none.
         let mut function = callback.function;
         let (splits, helpers) = represent(
             &mut function,

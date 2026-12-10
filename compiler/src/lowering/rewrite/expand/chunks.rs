@@ -1,7 +1,7 @@
-//! Range splits [PAR-2]. Today's lowering outlines a counted loop the
-//! checker permits into a synthesized chunk, which a synthesized splitter
-//! calls over halves of the index range, and calls the splitter where the
-//! loop stood. This step outlines each such loop's blocks, in the order the
+//! Range splits [PAR-2]. A counted loop the checker permits is outlined
+//! into a synthesized chunk, which a synthesized splitter calls over halves
+//! of the index range, and the splitter is called where the loop stood.
+//! This step outlines each such loop's blocks, in the order the
 //! layout gives them, into a chunk in the expanded phase, and leaves a
 //! placeholder where the loop stood. Whether the chunk's frame fits, and so
 //! whether the loop is split at all, is decided once types have their target
@@ -30,7 +30,8 @@ pub(crate) struct Outlined {
     /// lower and the upper endpoint; each capture's content comes in by an
     /// entry content.
     pub(crate) function: IrFunction,
-    /// The chunk's blocks are in today's order already; its counted loops.
+    /// The chunk's blocks are in layout order already, its entry and then
+    /// the loop's in the function's order; its counted loops.
     pub(crate) layout: Layout,
     pub(crate) actualization: LoopActualization,
     /// The loop statement, which the actualization ledger names.
@@ -63,8 +64,8 @@ pub(crate) struct OutlinedFamily {
 }
 
 /// The block that owns an indexed family's run where calls update the
-/// owner's families [PAR-2]: a `Box`'s content, or the binding with no `Box`
-/// on the path, as today's lowering finds it.
+/// owner's families [PAR-2]: the content of the last `Box` on the family's
+/// path, or the binding with no `Box` on the path.
 #[derive(Clone, Debug)]
 pub(crate) struct FamilyOwner {
     /// The owner's place, which the families of one owner share.
@@ -92,8 +93,8 @@ pub(super) struct Candidate<'p> {
 /// The bindings in scope at the statement `target` within `statements` that
 /// hold a value there, the enclosing scopes' included; whether `target` is
 /// there. A bound spawn's binding holds its value from the statement before
-/// which the plan `awaits` its context [WAIT-3], as today's lowering binds
-/// it only at that await.
+/// which the plan `awaits` its context [WAIT-3], since it is bound only at
+/// that await.
 fn scope_at(
     statements: &[CheckedStatement],
     target: &NodePath,
@@ -290,10 +291,10 @@ fn results(instruction: &IrInstruction) -> Vec<IrValueId> {
     }
 }
 
-/// Each counted loop of `function` that today's lowering would split under
-/// `overlap`, as `permissions` permit, with its actualization, in statement
-/// order; and each permitted loop it declines to split, with what its ledger
-/// says of it, in statement order. `slots` are the bindings kept in a slot
+/// Each counted loop of `function` to split under `overlap`, as
+/// `permissions` permit, with its actualization, in statement order; and
+/// each permitted loop declined a split, with what its ledger says of it,
+/// in statement order. `slots` are the bindings kept in a slot
 /// of the frame.
 pub(super) fn candidates<'p>(
     function: &IrFunction,
@@ -329,9 +330,9 @@ pub(super) fn candidates<'p>(
         let Some(actualization) = permission.actualization else {
             continue;
         };
-        // Today's lowering declines a loop whose indexed family's root path
-        // steps below an enum payload, and a reduction whose accumulator is
-        // kept in a slot, and lowers it in place.
+        // A loop whose indexed family's root path steps below an enum
+        // payload, and a reduction whose accumulator is kept in a slot, are
+        // declined a split and lowered in place.
         if permission
             .indexed
             .iter()
@@ -405,8 +406,8 @@ struct Outlining<'o, 'p> {
 
 /// Outlines candidate `index` into chunk number `chunk` of the function or
 /// chunk it is nested in, whose leaf reaches the indexed families
-/// `inherited`, the candidates nested in it first, as today's lowering
-/// builds an inner loop's chunk while it builds the outer one's.
+/// `inherited`, the candidates nested in it first: their chunks are the
+/// outer chunk's own, numbered within it.
 #[allow(clippy::too_many_arguments)]
 fn outline_tree(
     function: &mut IrFunction,
@@ -451,8 +452,8 @@ struct Listed {
     run: Option<IrPlaceId>,
 }
 
-/// The indexed families of a split loop as today's lowering lays them out
-/// [PAR-2]: the loop's own, then each family of the enclosing split's leaf,
+/// The indexed families of a split loop, in order [PAR-2]: the loop's own,
+/// then each family of the enclosing split's leaf,
 /// `inherited`, the loop does not reduce itself, first those the leaf is
 /// given ranges of and then those in the blocks it is given copies of; each
 /// with its run, which the families of one run share, and the block it is
@@ -523,8 +524,8 @@ fn outline_families(
         ..
     } in &listed
     {
-        // The families of one run share its length, as today's lowering
-        // shares it among the families whose runs resolve alike.
+        // The families whose runs resolve to the same storage share one
+        // run, and so its length.
         let run = match (run, indexed.iter().find(|seen| same_place(&seen.resolved, resolved))) {
             (Some(run), _) => *run,
             (None, Some(seen)) => seen.run,
@@ -585,9 +586,8 @@ fn outline_families(
 }
 
 /// [PAR-2] a chunk writes through a borrow of a place in scope at its loop,
-/// `scope`, only where the loop `permission` splits writes it, as today's
-/// lowering builds a chunk; the chunks of the loops in it included, which it
-/// builds inside the chunk.
+/// `scope`, only where the loop `permission` splits writes it; the chunks of
+/// the loops in it included, which lie inside the chunk.
 fn narrow_borrows(outlined: &mut IrFunction, nested: &mut [Outlined], scope: &[BindingId], permission: &LoopPermission) {
     for instruction in outlined.blocks.iter_mut().flat_map(|block| &mut block.instructions) {
         if let IrInstruction::Analysis(IrAnalysisInstruction::Borrow {

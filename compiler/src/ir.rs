@@ -10,12 +10,11 @@
 //!
 //! One definition holds two phases [`IrPhase`]. The analysis phase
 //! ([`analysis`]) is built from a checked function and proved; the run phase
-//! is the shape lowering builds and the backend reads. [`validate`] checks a
-//! function against its phase marker, and [`compare`] compares two run-phase
-//! programs built for one checked program.
+//! is what lowering rewrites it into and the backend reads. [`validate`]
+//! checks a function against its phase marker, and [`number`] numbers a
+//! lowered function's values in definition order.
 
 pub(crate) mod analysis;
-pub(crate) mod compare;
 pub(crate) mod number;
 pub(crate) mod validate;
 

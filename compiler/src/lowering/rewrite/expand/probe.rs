@@ -1,10 +1,11 @@
-//! The wide probe of a byte-walk loop. Today's lowering recognizes the loop
-//! on its checked statements and starts its header with a probe of how many
-//! next iterations only step the induction binding: when there are some, it
-//! steps past them and goes round again, and otherwise it runs the body as
-//! usual. This step recognizes the same loops with the same recognizer and
-//! writes the probe as a placeholder over the run the loop reads, which the
-//! representing step reaches as today's lowering reaches it.
+//! The wide probe of a byte-walk loop. A loop the byte-walk recognizer
+//! recognizes on its checked statements starts its header with a probe of
+//! how many next iterations only step the induction binding: when there are
+//! some, it steps past them and goes round again, and otherwise it runs the
+//! body as usual. This step writes the probe as a placeholder over the run
+//! the loop reads, which the representing step reaches: an inline array a
+//! binding names by the binding's value or slot, any other run by its
+//! address.
 
 use std::collections::{HashMap, HashSet};
 
@@ -158,9 +159,11 @@ fn run_place(function: &mut IrFunction, load: &NodePath) -> Result<IrPlaceId, Re
     IrPlaceId::from_index(function.analysis.places.len() - 1).ok_or(RewriteFailure::malformed())
 }
 
-/// Gives the loop region `region` its probe if today's lowering gives it
-/// one, and returns the two blocks it adds: the step past the skipped
-/// iterations, then the rest of the header.
+/// Gives the loop region `region` its probe if the loop is a byte walk
+/// whose backedge releases nothing and whose induction binding, bound and
+/// needle bindings are neither kept in a slot nor reference variables, and
+/// returns the two blocks it adds: the step past the skipped iterations,
+/// then the rest of the header.
 fn probe(
     function: &mut IrFunction,
     statements: &HashMap<&NodePath, &CheckedStatement>,
@@ -184,7 +187,7 @@ fn probe(
     else {
         return Err(RewriteFailure::malformed());
     };
-    // Today's lowering probes only a loop whose backedge releases nothing.
+    // Only a loop whose backedge releases nothing is probed.
     if !backedge_drops.is_empty() {
         return Ok(None);
     }
@@ -208,8 +211,8 @@ fn probe(
         return Ok(None);
     };
     // The induction binding, the bound and each needle binding are read as
-    // values, so today's lowering leaves a loop alone when one of them is
-    // kept in a slot, or is a reference variable, whose value is a path.
+    // values, so a loop is left alone when one of them is kept in a slot,
+    // or is a reference variable, whose value is a path.
     let needle_bindings = walk
         .needles
         .iter()

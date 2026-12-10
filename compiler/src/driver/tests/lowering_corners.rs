@@ -2,11 +2,9 @@
 //! compiled under every overlap lowering the command line can select.
 //!
 //! Every program here is accepted, and a compiler limitation is never a
-//! source verdict, so each must compile in every mode. A compiler with debug
-//! assertions also rewrites each lowered function from its analysis phase
-//! and stops where the rewrites disagree with the lowering (#526): these
-//! tests show that stop is never reached on an accepted program outside the
-//! surveyed corpus and modes.
+//! source verdict, so each must compile in every mode: the rewrites take each
+//! function from its analysis phase to the run phase, and in a build with
+//! debug assertions the validator checks each step's output.
 
 use crate::{
     CallGrain, CompilerLimits, OverlapLowering, RecursionBudget, SourceInput, compile_with_overlap,
@@ -85,12 +83,12 @@ fn reductions_beside_pending_spawns_and_atomic_statements_and_stepped_byte_walks
     compiles_in_every_mode("mixed.wf", include_bytes!("lowering_corners/mixed.wf"));
 }
 
-/// The smallest witness of the program above that stopped: one counted loop
-/// a `--par` lowering may split, while a bound spawn whose binding is read
-/// only after the loop is still pending, so the split captures no binding
-/// for it. Beside it, a loop that reads the binding, so the context is
-/// awaited before the loop and the binding is captured, and a guarded call
-/// and two independent calls while a bound spawn is pending.
+/// The program above's reduction beside a pending spawn at its smallest: one
+/// counted loop a `--par` lowering may split, while a bound spawn whose
+/// binding is read only after the loop is still pending, so the split
+/// captures no binding for it. Beside it, a loop that reads the binding, so
+/// the context is awaited before the loop and the binding is captured, and a
+/// guarded call and two independent calls while a bound spawn is pending.
 #[test]
 fn a_counted_reduction_while_a_bound_spawn_is_pending_compiles_in_every_mode() {
     compiles_in_every_mode(
@@ -131,8 +129,8 @@ fn a_split_loop_followed_by_a_spawn_compiles_in_every_mode() {
     );
 }
 
-/// The other helpers today's lowering synthesizes where it meets their
-/// statement, after another statement's helpers: a wake callback of an
+/// The other helpers, each filed in the statement order of the statement that
+/// needs it, after another statement's helpers: a wake callback of an
 /// atomic statement whose guard calls a helper, after a split loop's
 /// splitter and chunk, and a context wrapper after a guarded call's guard
 /// function.
@@ -169,8 +167,8 @@ fn guarded_calls_beside_atomic_statements_compile_in_every_mode() {
 }
 
 /// A split loop inside the block of an atomic statement whose watch has a
-/// wake callback: today's lowering reserves the callback while it lowers the
-/// guard and the split's helpers while it lowers the block.
+/// wake callback: the callback is filed at the statement's watch, before the
+/// split's helpers, which are filed at the loop in its block.
 #[test]
 fn a_split_loop_inside_an_atomic_block_with_a_wake_callback_compiles_in_every_mode() {
     compiles_in_every_mode(
@@ -179,8 +177,8 @@ fn a_split_loop_inside_an_atomic_block_with_a_wake_callback_compiles_in_every_mo
     );
 }
 
-/// A reduction whose accumulator a reference names after the loop, whose
-/// split today's lowering declines.
+/// A reduction whose accumulator a reference names after the loop, so it is
+/// kept in a slot of the frame and its split is declined.
 #[test]
 fn a_reduction_whose_accumulator_is_borrowed_after_the_loop_compiles_in_every_mode() {
     compiles_in_every_mode(
@@ -197,7 +195,7 @@ fn key_set_entries_borrowed_through_a_second_reference_to_a_held_map_compile_in_
 }
 
 /// A split loop whose body never completes an iteration, so it has no
-/// update and today's lowering lists no counted range for it.
+/// update and no counted range is listed for it.
 #[test]
 fn a_split_loop_no_iteration_of_which_completes_compiles_in_every_mode() {
     compiles_in_every_mode("endless_split.wf", include_bytes!("lowering_corners/endless_split.wf"));
@@ -211,9 +209,9 @@ fn a_measure_read_through_a_reference_below_a_copied_block_compiles_in_every_mod
     compiles_in_every_mode("alias_measure.wf", include_bytes!("lowering_corners/alias_measure.wf"));
 }
 
-/// Programs of the corpus the survey compared plain and with `--par`, here
-/// also under the recursion-budget and sequential-refusal controls, which
-/// only the parallel program tests select.
+/// Programs of the corpus, compiled here in every mode, including the
+/// recursion-budget and sequential-refusal controls, which only the parallel
+/// program tests select.
 #[test]
 fn corpus_programs_compile_under_the_budget_and_refusal_controls() {
     for (name, source) in [

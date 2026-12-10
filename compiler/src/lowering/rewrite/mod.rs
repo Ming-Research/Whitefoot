@@ -9,16 +9,13 @@
 //! range splits, splitting each loop whose frame fits and putting the others
 //! back, and put the blocks in the order the backend's estimates read. The validator checks
 //! each step's output against its phase in a build with debug assertions.
-//! The rewrites generate the code (#527); until today's lowering is deleted,
-//! a compiler with debug assertions also lowers the program by it and
-//! `crate::ir::compare` checks the two agree.
+//! The program the compiler emits is these rewrites' output.
 
 mod attach;
 mod complete;
 mod expand;
 mod order;
 mod overlaps;
-mod report;
 mod represent;
 mod storage;
 
@@ -27,7 +24,6 @@ pub(crate) use complete::complete;
 pub(crate) use expand::expand;
 pub(crate) use order::order;
 pub(crate) use overlaps::Groups;
-pub(crate) use report::LoweringComparison;
 pub(crate) use represent::represent;
 pub(crate) use storage::Storages;
 

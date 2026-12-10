@@ -1,16 +1,11 @@
-//! Ordering: the blocks of a run-phase function in the order today's
-//! lowering allocates them.
+//! Ordering: the blocks of a run-phase function in the order the expanding
+//! step lays them out from the statement structure.
 //!
 //! Block order is not a name in the run phase: a counted loop's range is a
 //! run of block indices, the work estimate and loop depths read index order,
 //! and the backend emits blocks in it. The order the expanding step wrote
 //! down ([`Layout`]) is restored here, and each counted loop's range is read
 //! from it.
-//!
-//! The source calls are listed in the order of their sites in the source,
-//! which is the order today's lowering meets them in its walk of the
-//! statements; the representing step meets them in block order, which puts
-//! a later arm's call before a call nested in an earlier arm.
 
 use super::RewriteFailure;
 use super::expand::Layout;
@@ -69,7 +64,7 @@ pub(crate) fn order(function: &mut IrFunction, layout: &Layout) -> Result<(), Re
         }
     }
     // Each atomic statement's lock ledger reads the blocks in their final
-    // order, as today's lowering renders it once the statement is lowered.
+    // order, so it is renumbered and rendered only once they are placed.
     let blocks = &function.blocks;
     for ledger in &layout.ledgers {
         let mut ledger = ledger.clone();
@@ -78,15 +73,6 @@ pub(crate) fn order(function: &mut IrFunction, layout: &Layout) -> Result<(), Re
             blocks.get(block.index()).map(|block| &block.terminator)
         }));
     }
-    // By the source of the call each defines, as today's lowering lists them.
-    let sources = function
-        .sourced_calls()
-        .into_iter()
-        .map(|(_, result, path)| (result, path.clone()))
-        .collect::<std::collections::HashMap<_, _>>();
-    let mut source_calls = std::mem::take(&mut function.source_calls);
-    source_calls.sort_by(|first, second| sources.get(&first.result).cmp(&sources.get(&second.result)));
-    function.source_calls = source_calls;
     function.counted_ranges = layout
         .counted
         .iter()

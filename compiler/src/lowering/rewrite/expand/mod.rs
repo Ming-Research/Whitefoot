@@ -5,14 +5,15 @@
 //! first and its hidden increment is exact [FN-1]; an ordinary loop that no
 //! `break` leaves gets the exit block that ends in `Unreachable`; a spawn
 //! starts a context, awaited and joined where the checker's plan says
-//! ([`contexts`]); an atomic statement takes and gives up its targets as
-//! today's lowering orders them ([`atomic`]), and a guard that calls a
-//! helper gets the callback a writer's wake calls ([`callback`]); a
-//! conditional call handed out beside other calls becomes a guarded call
-//! ([`guards`]); a byte-walk loop's header gets its wide probe ([`probe`]).
-//! The step also writes down, as a [`Layout`], the order in which today's
-//! lowering allocates the blocks, which the order step restores once the
-//! regions are gone.
+//! ([`contexts`]); an atomic statement takes its targets in lock order and
+//! gives them up at its end and before every exit that leaves it
+//! ([`atomic`]), and a guard that calls a helper gets the callback a
+//! writer's wake calls ([`callback`]); a conditional call handed out beside
+//! other calls becomes a guarded call ([`guards`]); a byte-walk loop's
+//! header gets its wide probe ([`probe`]). The step also writes down, as a
+//! [`Layout`], the order of the blocks, in statement order with each
+//! statement's own blocks before those of the statements nested in it,
+//! which the order step restores once the regions are gone.
 
 mod atomic;
 mod callback;
@@ -70,8 +71,8 @@ pub(super) fn whole_place(function: &mut IrFunction, root: IrRootId) -> Result<I
     IrPlaceId::from_index(places.len() - 1).ok_or(RewriteFailure::malformed())
 }
 
-/// Where the blocks an expansion adds go in today's allocation order,
-/// which no region's own range gives.
+/// Where the blocks an expansion adds go in [`Layout::order`], which no
+/// region's own range gives.
 #[derive(Default)]
 pub(super) struct Placement {
     /// Blocks placed when a region is reached, before its own.
@@ -86,10 +87,12 @@ pub(super) struct Placement {
 /// are gone.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Layout {
-    /// Every block, in the order today's lowering allocates them.
+    /// Every block, in statement order, each statement's own blocks before
+    /// those of the statements nested in it, so that a counted loop's blocks
+    /// are one run of the order.
     pub(crate) order: Vec<IrBlockId>,
-    /// Each counted loop with an update, innermost first, as today's lowering
-    /// records its range when the loop is complete.
+    /// Each counted loop, innermost first: a loop's range is recorded once
+    /// the loop is complete.
     pub(crate) counted: Vec<CountedLoop>,
     /// Each atomic statement's lock ledger, in statement order, over the
     /// expanded phase's blocks.
@@ -101,7 +104,7 @@ pub(crate) struct Layout {
     pub(crate) callbacks: Vec<Callback>,
     /// The block a function that transfers to itself in tail position
     /// starts its body in, which each transfer jumps back to with its
-    /// arguments, as today's lowering gives such a function.
+    /// arguments.
     pub(crate) tail_entry: Option<IrBlockId>,
     /// The permission site of each statement whose entry awaits a bound
     /// context, which ends an overlap group there.
@@ -109,27 +112,27 @@ pub(crate) struct Layout {
     /// The records of each borrow of the entries a key set names in a map
     /// an atomic statement holds whole, by the key set's value.
     pub(crate) held_entries: HashMap<IrValueId, HeldEntries>,
-    /// The blocks the expansions added, which today's lowering enters with
-    /// no parameter for each binding in scope, as it enters a join.
+    /// The blocks the expansions added, which, unlike a join, are entered
+    /// with no parameter for each binding in scope.
     pub(crate) added: std::collections::HashSet<IrBlockId>,
     /// The block whose edge performs the releases of each exit that leaves
     /// an atomic statement through a lazily taken group's test, by the
-    /// block the releases are in: today's lowering finds their places before
-    /// it gives up the statement's groups, and releases them on the exit's
-    /// edge.
+    /// block the releases are in: the places of the exit's releases are
+    /// found before the statement's groups are given up, and the releases
+    /// are performed on the exit's edge.
     pub(crate) exits: HashMap<IrBlockId, IrBlockId>,
-    /// Each permitted loop of this body, outside its chunks, that today's
-    /// lowering declines to split, with what its ledger says of it, in
-    /// statement order.
+    /// Each permitted loop of this body, outside its chunks, that is
+    /// declined a split and lowered in place, with what its ledger says of
+    /// it, in statement order.
     pub(crate) declined: Vec<Decline>,
 }
 
-/// A permitted loop today's lowering declines to split: its statement and
-/// what its ledger line says of it.
+/// A permitted loop declined a split and lowered in place: its statement
+/// and what its ledger line says of it.
 pub(crate) type Decline = (NodePath, String);
 
-/// The records today's lowering numbers for one borrow of the entries a key
-/// set names in a held map [SHARE-2], and the entries' type.
+/// The records numbered for one borrow of the entries a key set names in a
+/// held map [SHARE-2], and the entries' type.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct HeldEntries {
     pub(crate) record: crate::IrRecord,
@@ -140,8 +143,8 @@ pub(crate) struct HeldEntries {
 
 /// One counted loop's range: its blocks by their place in [`Layout::order`],
 /// the block its exits reach, and its endpoints. `ranged` says whether the
-/// function's counted ranges list it: only a loop whose body reaches its
-/// update, as today's lowering lists one; a split outlines either.
+/// function's counted ranges list it: they list only a loop whose body
+/// reaches its update; a split outlines either.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct CountedLoop {
     pub(crate) blocks: std::ops::Range<usize>,
@@ -222,9 +225,9 @@ fn statements(function: &CheckedFunction) -> HashMap<&NodePath, &CheckedStatemen
 }
 
 /// Expands `function`, which `checked` built and whose roots keep their
-/// contents as `storages` says, as today's lowering lowers it under
-/// `overlap` with the loop permissions `permissions`, and gives the order of
-/// its blocks today's lowering allocates.
+/// contents as `storages` says, under `overlap` with the loop permissions
+/// `permissions`, and gives its [`Layout`]: the order of its blocks and
+/// what the later steps need of its statements.
 pub(crate) fn expand(
     function: &mut IrFunction,
     checked: &CheckedFunction,
@@ -268,7 +271,7 @@ pub(crate) fn expand(
         placement: &placement,
         guards: &guards.regions,
         layout: Layout {
-            // Today's lowering allocates a tail entry right after the entry.
+            // A tail entry comes right after the entry.
             order: std::iter::once(IrBlockId(0)).chain(tail_entry).collect(),
             counted: Vec::new(),
             ledgers,
@@ -358,7 +361,8 @@ fn tail_entry(function: &mut IrFunction) -> Result<IrBlockId, RewriteFailure> {
     Ok(block)
 }
 
-/// The walk of the region tree in the order today's lowering builds it.
+/// The walk of the region tree that gives [`Layout::order`]: the regions in
+/// statement order, each region's own blocks before its children's.
 struct Walk<'a> {
     function: &'a mut IrFunction,
     regions: &'a Regions,
@@ -420,8 +424,8 @@ impl<'a> Walk<'a> {
                 if !own.is_empty() {
                     return Err(RewriteFailure::unsupported("blocks of a statement"));
                 }
-                // [FN-1] today's lowering allocates a counted loop's update
-                // at the first `continue` to it.
+                // [FN-1] a counted loop's update block is placed at the
+                // first `continue` to it.
                 if let CheckedStatement::Continue { target, .. } = self.statement(region)?
                     && let Some((_, update)) = self
                         .updates
@@ -453,7 +457,7 @@ impl<'a> Walk<'a> {
                     },
                     _ => return Err(RewriteFailure::malformed()),
                 };
-                // Today's lowering allocates a match's join before its arms.
+                // A match's join is placed before its arms.
                 self.layout.order.extend(join);
                 self.layout.order.extend(arms);
                 self.children(region)
@@ -464,7 +468,7 @@ impl<'a> Walk<'a> {
                     [header, exit] => (*header, *exit),
                     _ => return Err(RewriteFailure::malformed()),
                 };
-                // Today's lowering allocates the exit with the header.
+                // A loop's exit is placed right after its header.
                 self.layout.order.extend([header, exit]);
                 if let Some(heads) = self.placement.heads.get(&region) {
                     self.layout.order.extend(heads);
@@ -481,8 +485,8 @@ impl<'a> Walk<'a> {
         }
     }
 
-    /// The exit today's lowering gives an ordinary loop that no `break`
-    /// leaves: a block no edge reaches, ending in `Unreachable`.
+    /// The exit of an ordinary loop that no `break` leaves: a block no edge
+    /// reaches, ending in `Unreachable`.
     fn unreachable_exit(&mut self) -> Result<IrBlockId, RewriteFailure> {
         let block = IrBlockId::from_index(self.function.blocks.len()).ok_or(RewriteFailure::malformed())?;
         self.function.blocks.push(IrBlock {
@@ -513,8 +517,7 @@ impl<'a> Walk<'a> {
             }
             _ => return Err(RewriteFailure::malformed()),
         };
-        // The header's test takes the body first, as today's lowering
-        // writes it.
+        // The header's test takes the body first, then the exhaustion edge.
         match &mut self.function.blocks[header.index()].terminator {
             IrTerminator::Match { targets, .. } if targets.len() == 2 => {
                 *targets = vec![

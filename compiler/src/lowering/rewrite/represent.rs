@@ -7,11 +7,11 @@
 //! content, and a read of it is the content that reaches the read, so both
 //! leave no instruction. Storage the function does not own, such as what an
 //! incoming reference names, has no content as a value; its content
-//! parameters and their arguments are removed. The function then takes the
-//! signature, calls and block parameters today's lowering gives it: one
-//! parameter for each checked parameter, each call to its physical callee,
-//! and each join's parameters in the order of their bindings. A context
-//! start runs a wrapper synthesized as today's lowering synthesizes it.
+//! parameters and their arguments are removed. The function then takes its
+//! run-phase signature, calls and block parameters: one parameter for each
+//! checked parameter, each call to its physical callee, and each join's
+//! parameters in the order of their bindings. A context start runs a
+//! wrapper synthesized over a call of its callee.
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -80,8 +80,7 @@ type Deferred = Vec<(IrValueId, Vec<IrInstruction>)>;
 /// range took them.
 type RangeThrough<'p> = (IrValueId, &'p [IrStep], Option<Deferred>);
 
-/// How a function passes one capture to a chunk it splits a loop into, as
-/// today's lowering passes each binding in scope.
+/// How a function passes one capture to a chunk it splits a loop into.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum CaptureSource {
     /// The content, or the slot of a root kept in one, passed as it is.
@@ -154,8 +153,8 @@ pub(crate) struct PendingSplit {
 
 /// Represents `function`, the physical function `index` of `checked`, whose
 /// symbol is `symbol` and whose roots keep their contents as `storages`
-/// says, as today's lowering lowers it; or, with `chunk`, a chunk outlined
-/// from it. Gives the range splits whose placeholders it met,
+/// says; or, with `chunk`, a chunk outlined from it. Gives the range splits
+/// whose placeholders it met,
 /// and the other helpers its statements need (guard functions, context
 /// wrappers, wake callbacks), which the completing step files among the
 /// splits' helpers in statement order.
@@ -555,11 +554,11 @@ struct Representation<'f, 'c> {
     carried: HashMap<IrBlockId, Vec<IrDrop>>,
 }
 
-/// A helper today's lowering synthesizes where it lowers the statement that
-/// needs it, not synthesized yet: the node it is met at, which orders it
-/// among the other helpers, the result of the instruction that names it,
-/// and what it is. The completing step files every helper of a function in
-/// statement order, as today's lowering reserves them.
+/// A helper a statement needs, not synthesized yet: the node it is met at,
+/// which orders it among the other helpers, the result of the instruction
+/// that names it, and what it is. The completing step files every helper of
+/// a function in statement order, the order their ordinals and names are
+/// reserved in.
 pub(crate) struct PendingHelper {
     pub(crate) site: NodePath,
     result: IrValueId,
@@ -596,9 +595,9 @@ pub(crate) fn in_statement_order(helpers: &mut [PendingHelper]) {
 }
 
 impl PendingHelper {
-    /// Synthesizes the helper of `function`, whose symbol is `symbol`, as
-    /// today's lowering does where it lowers the statement, and has the
-    /// instruction that names it name its ordinal.
+    /// Synthesizes the helper of `function`, whose symbol is `symbol`, filed
+    /// among the function's helpers, and has the instruction that names it
+    /// name its ordinal.
     pub(crate) fn file<'c>(
         self,
         function: &mut IrFunction,
@@ -618,7 +617,8 @@ impl PendingHelper {
                 function: mut callback,
                 mut helpers,
             } => {
-                // Today's lowering builds a callback with no overlap of its own.
+                // A callback has no overlap of its own: its helpers are filed
+                // with overlap off.
                 in_statement_order(&mut helpers);
                 for helper in helpers {
                     helper.file(&mut callback, context, symbol, OverlapLowering::Off)?;
@@ -747,8 +747,7 @@ fn reverse_postorder(blocks: &[crate::IrBlock]) -> Vec<usize> {
 }
 
 /// Whether each block, or a block that dominates it, is entered by a jump:
-/// a join or a loop header, which today's lowering enters with a parameter
-/// for every binding in scope, so that past one a binding no longer holds
+/// a join or a loop header, past which a binding is taken to no longer hold
 /// the function's own parameter. A block an expansion `added` is not one.
 fn rejoined(blocks: &[crate::IrBlock], added: &std::collections::HashSet<IrBlockId>) -> Vec<bool> {
     let count = blocks.len();
@@ -1023,10 +1022,9 @@ impl Representation<'_, '_> {
         self.objects.get(&root).copied().ok_or(RewriteFailure::malformed())
     }
 
-    /// The release of `place`, a binding's root or a field path below it,
-    /// that today's lowering performs: the field path's address projected
-    /// from the root's slot, or its value projected from the root's content,
-    /// in `out` [PROV-6].
+    /// The release of `place`, a binding's root or a field path below it:
+    /// the field path's address projected from the root's slot, or its value
+    /// projected from the root's content, in `out` [PROV-6].
     fn drop_of(
         &mut self,
         out: &mut Vec<IrInstruction>,
@@ -1067,8 +1065,7 @@ impl Representation<'_, '_> {
 
     /// The release of the part at struct field path `fields` of `root`, a
     /// value no place holds, whose checked type is `ty`: each field projected
-    /// in `out` in turn, as today's lowering releases a discarded value's
-    /// parts.
+    /// in `out` in turn, the outermost first.
     fn value_drop(
         &mut self,
         out: &mut Vec<IrInstruction>,
@@ -1097,8 +1094,7 @@ impl Representation<'_, '_> {
     /// [WIN-3, STOR-3] the releases a commit owes the live value
     /// `previous` it displaces: each component of its type that derives a
     /// release, a struct's fields in declaration order and each projected
-    /// from `previous` in `out`, as today's lowering releases a displaced
-    /// value after the write.
+    /// from `previous` in `out`; they are released after the write.
     fn displaced_drops(
         &mut self,
         out: &mut Vec<IrInstruction>,
@@ -1200,8 +1196,8 @@ impl Representation<'_, '_> {
     }
 
     /// Defines `result` as the field path `fields` of `root`, each field
-    /// projected in turn, as today's lowering projects a binding's struct
-    /// path, consuming the root when `consume_root` says so.
+    /// projected in turn, the outermost first, consuming the root when
+    /// `consume_root` says so.
     fn project_fields(
         &mut self,
         out: &mut Vec<IrInstruction>,
@@ -1226,9 +1222,9 @@ impl Representation<'_, '_> {
     }
 
     /// A move of the field path below `place`'s root: the root's content,
-    /// loaded from its slot when it is kept in one, the parts the move leaves
-    /// behind released, and the path projected consuming the root, as
-    /// today's lowering moves a binding's struct path.
+    /// loaded from its slot when it is kept in one; each part the move leaves
+    /// behind projected from it; the path projected consuming the root; then
+    /// the parts left behind released.
     fn take_fields(
         &mut self,
         out: &mut Vec<IrInstruction>,
@@ -1264,11 +1260,11 @@ impl Representation<'_, '_> {
         Ok(())
     }
 
-    /// [TYPE-9] a move out of a `Box`'s content, as today's lowering moves
-    /// one: the selected value loaded from the address its path projects
-    /// from the binding's storage, then each cell and part the move leaves
-    /// released from the address its own path projects there, a part by its
-    /// release and a cell freed without its content.
+    /// [TYPE-9] a move out of a `Box`'s content: the selected value loaded
+    /// from the address its path projects from the binding's storage, then
+    /// each cell and part the move leaves released from the address its own
+    /// path projects there, a part by its release and a cell freed without
+    /// its content.
     fn box_take(
         &mut self,
         out: &mut Vec<IrInstruction>,
@@ -1326,9 +1322,10 @@ impl Representation<'_, '_> {
             .collect()
     }
 
-    /// `aggregate` with the field path `fields` replaced by `replacement`,
-    /// rebuilt from the innermost field out as today's lowering rebuilds a
-    /// binding it holds as a value; the outermost value is `into` when given.
+    /// `aggregate` with the field path `fields` replaced by `replacement`:
+    /// each struct the path passes through below `aggregate` projected, the
+    /// outermost first, then each rebuilt from the innermost field out; the
+    /// outermost value is `into` when given.
     fn replace_fields(
         &mut self,
         out: &mut Vec<IrInstruction>,
@@ -1370,8 +1367,8 @@ impl Representation<'_, '_> {
     }
 
     /// The type of field `field` of variant `variant` of enum `nominal`, and
-    /// the projection that reads it from `value`, as today's lowering binds
-    /// a match arm's payload.
+    /// the projection that reads it from `value`, by which a match arm binds
+    /// its payload.
     fn variant_projection(
         &self,
         value: IrValueId,
@@ -1417,7 +1414,7 @@ impl Representation<'_, '_> {
 
     /// The match region whose scrutinee `result`, read from `place`, is when
     /// one of its arms borrows a payload below that place: a binder that is
-    /// not owned, which today's lowering binds at the scrutinee's address.
+    /// not owned, which is bound at the scrutinee's address.
     fn borrowing_match(
         &self,
         block: usize,
@@ -1831,8 +1828,7 @@ impl Representation<'_, '_> {
                 }
                 // [REF-1] a match whose arms borrow payloads reads its
                 // scrutinee from the address of its place, and its arms
-                // project each payload they borrow from that address, as
-                // today's lowering does.
+                // project each payload they borrow from that address.
                 IrAnalysisInstruction::Read { result, place, .. } if borrowing.is_some() => {
                     let region = borrowing.ok_or(RewriteFailure::malformed())?;
                     let read = self.place(place)?.clone();
@@ -1874,7 +1870,7 @@ impl Representation<'_, '_> {
                             // The whole referent a reference parameter came
                             // in with, loaded; a named constant, given inline
                             // when it is a scalar and loaded from its storage
-                            // otherwise, as today's lowering reads each.
+                            // otherwise.
                             Storage::Memory => match self.memory_base(read.base)? {
                                 MemoryBase::Incoming(address, referent) => self.define_as(
                                     &mut rewritten,
@@ -2007,8 +2003,7 @@ impl Representation<'_, '_> {
                             // &r^`, whose arms bind payloads reads the enum
                             // at the address it borrows, and those arms
                             // project their payloads from that address; one
-                            // that binds none matches the address itself, as
-                            // today's lowering does.
+                            // that binds none matches the address itself.
                             let terminator = &self.function.blocks[block].terminator;
                             if let IrTerminator::Match {
                                 scrutinee,
@@ -2151,8 +2146,8 @@ impl Representation<'_, '_> {
                         kind: HelperKind::Guard { callee, types, tag },
                     });
                 }
-                // Today's lowering refuses a constant it cannot give as a
-                // scalar, so no such literal reaches it.
+                // A literal that is not a scalar constant has no run-phase
+                // form, so a checked program that holds one is invalid.
                 IrAnalysisInstruction::Literal { .. } => {
                     return Err(RewriteFailure::Lowering(crate::LoweringFailure::InvalidCheckedProgram));
                 }
@@ -2175,7 +2170,7 @@ impl Representation<'_, '_> {
                     self.define_as(&mut rewritten, result, IrType::Nominal(nominal), operation)?;
                 }
                 // A match arm's payload binder: the field projected from the
-                // scrutinee, typed as the binder, as today's lowering binds it.
+                // scrutinee, typed as the binder.
                 IrAnalysisInstruction::Destructure {
                     value,
                     nominal,
@@ -2213,8 +2208,8 @@ impl Representation<'_, '_> {
                 // [GRAM-4, CALL-4] a destructuring `let` of a struct, which
                 // [TYPE-2] keeps from a `Box`: the fields a final `..` covers
                 // released first [WIN-3], then each field it binds projected,
-                // consuming the value, where its binding is written, as
-                // today's lowering projects and binds one field at a time.
+                // consuming the value, one field at a time where its binding
+                // is written.
                 IrAnalysisInstruction::Destructure {
                     value,
                     nominal,
@@ -2591,8 +2586,7 @@ impl Representation<'_, '_> {
     /// A read of what `place`, which has steps below its root, names: the
     /// measure its last step names of the run before it, a range element or
     /// a path below one, the value a path of a root held as a value
-    /// projects, or the value at the address its steps project, as today's
-    /// lowering reads each.
+    /// projects, or the value at the address its steps project.
     fn read_below(
         &mut self,
         out: &mut Vec<IrInstruction>,
@@ -2601,7 +2595,7 @@ impl Representation<'_, '_> {
         state: &State,
     ) -> Result<(), RewriteFailure> {
         // [MSR-1] a measure an element's type fixes, of an element of a
-        // segment: today's lowering forms no segment for it.
+        // segment: the constant, with no segment formed for it.
         if let Some((IrStep::Measure(measure), _)) = place.steps.split_last()
             && let Some(referent) = self.segment_element_measured(place, state)?
             && let Some(bits) = Self::fixed_measure(*measure, referent)?
@@ -2653,8 +2647,8 @@ impl Representation<'_, '_> {
                         None => self.take_offsets(out, place),
                     };
                     if let Some(bits) = Self::fixed_measure(*measure, referent)? {
-                        // Today's lowering evaluates no offset of a measure
-                        // the element's type fixes.
+                        // A measure the element's type fixes evaluates none
+                        // of the place's offsets: they stay taken off.
                         return self.define_as(
                             out,
                             result,
@@ -2689,11 +2683,11 @@ impl Representation<'_, '_> {
             };
             return self.read_measure(out, result, *measure, &run, state);
         }
-        // [TYPE-9] a `Box`'s content reached through fields alone is an
-        // expression chain in today's lowering: the value below the first
-        // content step is read whole, loaded from its address when the root
-        // is kept in a slot or reached through a reference, and each step
-        // from there on projects that value.
+        // [TYPE-9] a `Box`'s content reached through fields alone is read as
+        // a chain of values: the value below the first content step is read
+        // whole, loaded from its address when the root is kept in a slot or
+        // reached through a reference, and each step from there on projects
+        // that value.
         let through = usize::from(place.steps.first() == Some(&IrStep::Referent));
         let below = &place.steps[through..];
         if let Some(first) = below.iter().position(|step| *step == IrStep::Deref)
@@ -2736,9 +2730,9 @@ impl Representation<'_, '_> {
         Ok(())
     }
 
-    /// A borrow of what `place` names, as today's lowering forms each: the
-    /// address of the storage, the range a range formation's last step
-    /// takes of the run before it, or a segment of a `Segments` block.
+    /// A borrow of what `place` names: the address of the storage, the range
+    /// a range formation's last step takes of the run before it, or a
+    /// segment of a `Segments` block.
     fn borrow(
         &mut self,
         out: &mut Vec<IrInstruction>,
@@ -2888,8 +2882,7 @@ impl Representation<'_, '_> {
 
     /// [MSR-1] a read of `measure` of the run `run` names: the constant the
     /// measure table fixes for its shape, with no read of the run, or the
-    /// word read from the run's value or address, as today's lowering reads
-    /// a container's measure.
+    /// word read from the run's value or address.
     fn read_measure(
         &mut self,
         out: &mut Vec<IrInstruction>,
@@ -2910,7 +2903,7 @@ impl Representation<'_, '_> {
             self.place_referent(run, state)?
         };
         if let Some(bits) = Self::fixed_measure(measure, referent)? {
-            // Today's lowering evaluates no offset of a run it does not read.
+            // A run that is not read has none of its offsets evaluated.
             self.take_offsets(out, run);
             return self.define_as(
                 out,
@@ -3028,8 +3021,7 @@ impl Representation<'_, '_> {
     }
 
     /// Projects the value path `steps` from `root`, a value no slot holds,
-    /// one step at a time, as today's lowering reads a place of a binding it
-    /// holds as a value: a field, a payload field, or an element of an
+    /// one step at a time: a field, a payload field, or an element of an
     /// inline array or window, each subscript's offset put back where it is
     /// read. The last value is `result` when given.
     fn value_path(
@@ -3220,9 +3212,9 @@ impl Representation<'_, '_> {
     }
 
     /// [REF-4, TYPE-9] the segment or page `place` selects before its last
-    /// step, as today's lowering forms it where the place is used: the run's
-    /// address, the segment's or page's index, then its descriptor; and the
-    /// steps below it.
+    /// step, formed where the place is used: the run's address, the
+    /// segment's or page's index, then its descriptor; and the steps below
+    /// it.
     fn formed_below<'p>(
         &mut self,
         out: &mut Vec<IrInstruction>,
@@ -3288,8 +3280,7 @@ impl Representation<'_, '_> {
     /// The address `place`'s steps start from, what it holds, and the steps
     /// below it: the slot of an addressed root, the storage a holder's path
     /// names, a reference parameter's incoming address, or a constant's
-    /// address, defined in `out` where it is used as today's lowering
-    /// defines it.
+    /// address, defined in `out` where it is used.
     fn place_base<'p>(
         &mut self,
         out: &mut Vec<IrInstruction>,
@@ -3730,8 +3721,9 @@ impl Representation<'_, '_> {
     }
 
     /// The address of one element of the run `slice` describes and of the
-    /// path below it, `steps` beginning at the element's subscript, as
-    /// today's lowering addresses a range element [REF-4].
+    /// path below it, `steps` beginning at the element's subscript: the
+    /// element's address in the range, then each step below it projected
+    /// from there [REF-4].
     fn range_address(
         &mut self,
         out: &mut Vec<IrInstruction>,
@@ -3777,8 +3769,10 @@ impl Representation<'_, '_> {
         IrAddressed::of(ty).ok_or(RewriteFailure::malformed())
     }
 
-    /// How root `root`, whose content at a split is in `state`, is captured,
-    /// as today's lowering captures a binding in scope.
+    /// How root `root`, whose content at a split is in `state`, is captured:
+    /// a root held as a value by its content, a `Box` owner kept in a slot by
+    /// the owner, a `Box` of a runtime array by its element base, and any
+    /// other root kept in a slot by the slot's address.
     fn capture(&self, root: IrRootId, state: &State, block: usize) -> Result<Capture, RewriteFailure> {
         let (source, ty, readonly) = match self.storage(root)? {
             Storage::Value => {
@@ -3859,7 +3853,7 @@ impl Representation<'_, '_> {
         })
     }
 
-    /// Puts each block's parameters in today's order: a value initializer's
+    /// Puts each block's parameters in order: a value initializer's
     /// delivered value first, then one for each binding by binding id.
     fn order_parameters(&mut self) -> Result<(), RewriteFailure> {
         let roots = &self.function.analysis.roots;

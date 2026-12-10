@@ -1,10 +1,9 @@
 //! Completing: the range splits of a function, once it and its chunks are
-//! represented. Today's lowering builds a candidate's chunk, keeps only the
-//! captures the chunk uses when its frame is estimated too wide, and splits
-//! the loop when the frame then fits the lane; otherwise it puts the chunk's
-//! blocks back into the function where the loop was. This step does the same
-//! with each chunk the expanding step outlined: it puts the split, with the
-//! captures it passes, where the placeholder stood, or the chunk's blocks.
+//! represented. Of each chunk the expanding step outlined, only the captures
+//! the chunk uses are kept when its frame is estimated too wide, and the loop
+//! is split when the frame then fits the lane: the split, with the captures
+//! it passes, goes where the placeholder stood. Otherwise the chunk's blocks
+//! go back into the function where the loop was.
 
 use std::cmp::Reverse;
 
@@ -78,8 +77,8 @@ enum Completion {
     Refused(Box<Refused>),
 }
 
-/// A refused split's chunk, represented, in today's block order and with
-/// only the captures it uses, and where its loop stood in the function.
+/// A refused split's chunk, represented, its blocks ordered and with only
+/// the captures it uses, and where its loop stood in the function.
 struct Refused {
     chunk: IrFunction,
     captures: Vec<Capture>,
@@ -104,9 +103,9 @@ struct Placed {
 /// groups `groups` selects:
 /// `splits` are the placeholders the representing step met and `chunks` the
 /// chunks the expanding step outlined, by the chunk numbers the placeholders
-/// name. Each of `helpers`, in statement order, is filed where today's
-/// lowering meets it among the splits, and each loop `layout` says today's
-/// lowering declines to split is noted in the ledger there too.
+/// name. Each of `helpers` is filed, and each loop whose split `layout` says
+/// is declined is noted in the ledger, in statement order among the splits:
+/// before the split of every loop whose statement comes after it.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn complete<'c>(
     function: &mut IrFunction,
@@ -129,8 +128,8 @@ pub(crate) fn complete<'c>(
     let mut completions = Vec::with_capacity(chunks.len());
     let mut helpers = helpers.into_iter().peekable();
     let mut declined = std::mem::take(&mut layout.declined).into_iter().peekable();
-    // In statement order, as today's lowering reserves the helpers and notes
-    // the loops it declines.
+    // In statement order: the declined loops and the helpers' sites that
+    // come before a split's loop are noted and filed before the split is.
     for (number, outlined) in chunks.into_iter().enumerate() {
         while let Some((statement, detail)) = declined.next_if(|(statement, _)| *statement < outlined.statement) {
             context.synthesis.borrow_mut().note(split_line(symbol, &statement, &detail));
@@ -190,8 +189,8 @@ pub(crate) fn complete<'c>(
             symbol,
             Some(signature),
         )?;
-        // The loops split in the chunk, as today's lowering splits them while
-        // it builds the chunk.
+        // The loops split in the chunk, completed as part of the chunk before
+        // this split is decided.
         let inner = std::mem::take(&mut chunk_layout.chunks);
         complete(
             &mut chunk,
@@ -208,8 +207,8 @@ pub(crate) fn complete<'c>(
             symbol,
         )?;
         validated(&chunk)?;
-        // Today's lowering builds the chunk under the name of the function
-        // it is outlined from, which its lock ledger's lines carry.
+        // The chunk's lock ledger's lines carry the name of the function it
+        // is outlined from, so the chunk is ordered under that name.
         symbol.clone_into(&mut chunk.name);
         order(&mut chunk, &chunk_layout)?;
         // A pair inside the loop body is permitted as it was before the
@@ -529,11 +528,11 @@ fn families(
 }
 
 /// Puts a refused split's chunk into `function` where its placeholder
-/// stood, as today's lowering reuses a refused candidate: the placeholder's
-/// block enters the chunk's blocks, which take the function's values for
-/// its seed, endpoints and captures, each of the chunk's returns goes to a
-/// new block that takes the split's result, and what followed the
-/// placeholder goes on there.
+/// stood, so the loop runs in the function: the placeholder's block enters
+/// the chunk's blocks, which take the function's values for its seed,
+/// endpoints and captures, each of the chunk's returns goes to a new block
+/// that takes the split's result, and what followed the placeholder goes on
+/// there.
 fn splice(
     function: &mut IrFunction,
     split: &PendingSplit,
@@ -582,8 +581,7 @@ fn splice(
                 values[parameter.index()] = value;
                 continue;
             }
-            // Defined after the seed, in the order of the captures, as
-            // today's lowering defines them for a refused candidate.
+            // Defined after the seed, in the order of the captures.
             CaptureSource::Built(at) => {
                 let (instructions, value) = split.built.get(at).ok_or(RewriteFailure::malformed())?;
                 out.extend(instructions.iter().cloned());

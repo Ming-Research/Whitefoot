@@ -1,8 +1,8 @@
 //! A helper guard's wake callback: a function a writer calls while it holds
 //! the watched object, to decide whether a parked statement's guard may now
-//! hold. Today's lowering builds it from the guard alone, its target bound to
-//! the state and each local the guard reads passed as a value; this step
-//! outlines the guard's own instructions into such a function.
+//! hold. It is built from the guard alone, its target bound to the state and
+//! each local the guard reads passed as a value: this step outlines the
+//! guard's own instructions into such a function.
 
 use super::{RewriteFailure, intern};
 use crate::semantic::CheckedType;

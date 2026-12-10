@@ -3,8 +3,7 @@
 //! a guard function, which takes the condition and the call's arguments
 //! ([`guarded_call`]). Its arms and join go: the arguments are evaluated
 //! after the condition, where the statement stands, a placeholder makes the
-//! guarded call, and what followed the join goes on in the same block, as
-//! today's lowering builds it.
+//! guarded call, and what followed the join goes on in the same block.
 
 use std::collections::{HashMap, HashSet};
 
@@ -24,8 +23,8 @@ pub(super) struct Guards {
     pub(super) removed: HashSet<IrBlockId>,
 }
 
-/// Expands every conditional statement of `function` that today's lowering
-/// lowers as a guarded call under `overlap` and `permissions`.
+/// Expands every conditional statement of `function` that is handed out as a
+/// guarded call under `overlap` and `permissions` ([`guarded_call`]).
 pub(super) fn guards(
     function: &mut crate::IrFunction,
     regions: &Regions,

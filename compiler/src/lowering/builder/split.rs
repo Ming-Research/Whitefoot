@@ -199,7 +199,7 @@ pub(crate) struct Synthesis {
 impl Synthesis {
     /// Report a placement or storage boundary once, including when adjacent
     /// pair recovery or another physical instance reaches the same boundary.
-    pub(super) fn note_narrowing(&mut self, line: String) {
+    pub(in crate::lowering) fn note_narrowing(&mut self, line: String) {
         if !self.ledger.contains(&line) {
             self.ledger.push(line);
         }

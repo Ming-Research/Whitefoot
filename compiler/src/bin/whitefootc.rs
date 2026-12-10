@@ -43,7 +43,7 @@ use whitefoot::{
 };
 
 const USAGE: &str = "usage: whitefootc [--emit-llvm] [--par] [--par-call-grain auto|off] [--par-sequential-refusal] [--par-recursive-frontier auto|N|off] [--no-overlap] [--par-ledger] \
-[--stack-ledger] [--dispatch-ledger] [--lock-ledger] [--lowering-comparison] [--diagnostic-format text|json] [--check | --format] [--cache DIR [--fragments module|function] | --full-lto] [--sanitize address|thread] [--report] [-o OUTPUT] (SOURCE... | --graph modules.wfg [--entry NAME | --function pkg::module::name | --check-module pkg::module | --check-interface pkg::module | --check-modules | --render-interface pkg::module | --compare-interface pkg::module --against OTHER/modules.wfg])";
+[--stack-ledger] [--dispatch-ledger] [--lock-ledger] [--diagnostic-format text|json] [--check | --format] [--cache DIR [--fragments module|function] | --full-lto] [--sanitize address|thread] [--report] [-o OUTPUT] (SOURCE... | --graph modules.wfg [--entry NAME | --function pkg::module::name | --check-module pkg::module | --check-interface pkg::module | --check-modules | --render-interface pkg::module | --compare-interface pkg::module --against OTHER/modules.wfg])";
 
 // The compiler walks typed source and lowering trees recursively. Windows
 // gives the process's primary thread a 1 MiB stack by default, which is small
@@ -338,9 +338,6 @@ impl Stop {
 }
 
 fn run(arguments: &[String]) -> Result<(), Stop> {
-    if let Some(arguments) = lowering_comparison::requested(arguments) {
-        return lowering_comparison::run(&arguments);
-    }
     let options = Options::parse(arguments).map_err(Stop::invocation)?;
     let cache = options.cache.as_deref().map(open_cache).transpose()?;
     let mut report = BuildReport::default();
@@ -2341,9 +2338,6 @@ impl Options {
 #[path = "../../tests/support/process.rs"]
 #[allow(dead_code)]
 mod process;
-
-#[path = "whitefootc/lowering_comparison.rs"]
-mod lowering_comparison;
 
 // The runtime's frames over a page, read from the assembly the driver's own
 // compile arguments give each runtime unit.

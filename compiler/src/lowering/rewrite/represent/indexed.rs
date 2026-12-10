@@ -1,7 +1,7 @@
 //! Indexed families in the run phase [PAR-2]: what each family of a range
 //! split hands its leaves where the split stands, and its cells in the
 //! chunk, addressed in the leaf's range and private storage and marked
-//! there, as today's lowering addresses them.
+//! there.
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -21,7 +21,7 @@ use crate::{
 /// One indexed family as a chunk reaches it [PAR-2]: an element of the run
 /// that resolves to `resolved` [OWN-7], then its fields, is a cell of the
 /// range the capture at `range` gives, which the flag at `private` says is
-/// private, as today's lowering addresses it.
+/// private.
 #[derive(Clone, Debug)]
 pub(crate) struct ChunkFamily {
     pub(crate) resolved: CheckedResolvedPlace,
@@ -111,8 +111,7 @@ impl Representation<'_, '_> {
     /// The indexed family a cell of which `place` names in a chunk, and the
     /// cell's element offset and the target domain the element owes: an
     /// element of a run that resolves to the family's [OWN-7], then the
-    /// family's fields, the last such family first, as today's lowering
-    /// finds it [PAR-2].
+    /// family's fields, the last such family first [PAR-2].
     fn family_cell(&self, place: &IrPlace) -> Option<(usize, IrValueId, CheckedTargetDomainObligation)> {
         let places = self.places.as_ref()?;
         let (binding, steps) = match self.function.analysis.roots.get(place.base.index())?.key {
@@ -156,8 +155,8 @@ impl Representation<'_, '_> {
     }
 
     /// The address of the indexed family's cell `place` names in a chunk,
-    /// in the leaf's range and its private storage, as today's lowering
-    /// addresses it, its offset put back first; or none for another place.
+    /// in the leaf's range and its private storage, its offset put back
+    /// first; or none for another place.
     pub(super) fn indexed_access(
         &mut self,
         out: &mut Vec<IrInstruction>,
@@ -195,8 +194,8 @@ impl Representation<'_, '_> {
     /// the run, once for each block; a flag that the range or the copy is
     /// not a private one; and, once for each run the split reduces, the
     /// run's length. Each is defined where the split stands, the address
-    /// projected anew for each, as today's lowering defines them; in a chunk,
-    /// what the chunk's leaf is given for a family or a block is passed on.
+    /// projected anew for each; in a chunk, what the chunk's leaf is given
+    /// for a family or a block is passed on.
     pub(super) fn indexed_captures(
         &mut self,
         outlined: &[OutlinedFamily],
@@ -327,10 +326,10 @@ impl Representation<'_, '_> {
         }
     }
 
-    /// The address of the block an indexed family's owner place names and
-    /// what it holds: from the binding's slot, the address its reference
-    /// holds, or the address of the value it holds, then the steps to the
-    /// block, as today's lowering finds the block its leaves copy [PAR-2].
+    /// The address of the block an indexed family's owner place names, which
+    /// its leaves copy, and what it holds: from the binding's slot, the
+    /// address its reference holds, or the address of the value it holds,
+    /// then the steps to the block [PAR-2].
     fn owner_address(
         &mut self,
         out: &mut Vec<IrInstruction>,
@@ -354,8 +353,8 @@ impl Representation<'_, '_> {
     /// The leaf's copies of the blocks a chunk's families lie in [PAR-2],
     /// each taken from the capture that gives them, then each such family's
     /// range in its copy and a flag that the range is not a private one: the
-    /// instructions that define them, which go after the captures are rebuilt
-    /// at the chunk's entry, as today's lowering enters a chunk.
+    /// instructions that define them, which go at the chunk's entry, after
+    /// the captures are rebuilt.
     pub(super) fn enter_blocks(
         &mut self,
         chunk: &ChunkSignature,
@@ -425,7 +424,7 @@ impl Representation<'_, '_> {
 
     /// The leaf's copy of the block `place` lies in, in a chunk, and the
     /// steps below it [PAR-2]: the storage a block owns is reached in the
-    /// leaf's copy, as today's lowering reaches it.
+    /// leaf's copy.
     pub(super) fn block_base<'p>(
         &self,
         place: &'p IrPlace,
@@ -458,8 +457,8 @@ impl Representation<'_, '_> {
             return Ok(None);
         };
         // A block above the storage a reference names is reached by the
-        // fields between them and then the place's own steps, one path, as
-        // today's lowering projects it.
+        // fields between them and then the place's own steps, projected as
+        // one path.
         let Some(skip) = block.resolved.path.len().checked_sub(base.path.len()) else {
             let mut path = base.path[block.resolved.path.len()..]
                 .iter()
@@ -478,8 +477,8 @@ impl Representation<'_, '_> {
     /// The arguments of the call at `site` that pass storage a leaf's block
     /// copy holds or owns [PAR-2]: the address in the copy, or the argument
     /// with the copies put around it, each defined in `rewritten` after the
-    /// argument it stands for is evaluated, as today's lowering defines it;
-    /// `spans` gives where each value's evaluation stands in the block.
+    /// argument it stands for is evaluated; `spans` gives where each value's
+    /// evaluation stands in the block.
     pub(super) fn block_arguments(
         &mut self,
         rewritten: &mut Vec<IrInstruction>,
@@ -577,9 +576,9 @@ impl Representation<'_, '_> {
         Ok(arguments)
     }
 
-    /// The step `step` makes from storage of type `ty` in a leaf's block,
-    /// and the type it reaches, as today's lowering types the path to a
-    /// block a call is given [PAR-2].
+    /// The step `step` makes from storage of type `ty`, and the type it
+    /// reaches, on the path from the storage a call's argument passes to the
+    /// leaf's block it owns [PAR-2].
     fn block_step(&self, ty: IrType, step: &CheckedPlaceStep) -> Result<(IrPlaceStep, IrType), RewriteFailure> {
         let IrType::Nominal(nominal) = ty else {
             return Err(RewriteFailure::malformed());

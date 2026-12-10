@@ -214,8 +214,8 @@ impl<'a> Expansion<'a> {
         let (write, write_origin) = write.ok_or(RewriteFailure::malformed())?;
         let before = before.ok_or(RewriteFailure::malformed())?;
         // [WAIT-3] a context the plan joins at its block's end is awaited
-        // only where control reaches that end, as today's lowering does: no
-        // later statement names the binding, so its write goes with it.
+        // only where control reaches that end: no later statement names the
+        // binding, so its write goes with it.
         let Some((at_block, at, awaited)) = self.await_point(region, before)? else {
             return Ok(None);
         };

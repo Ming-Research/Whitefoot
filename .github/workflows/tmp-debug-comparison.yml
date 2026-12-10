@@ -1,13 +1,12 @@
 # Temporary: runs the gate's unit and corpus parts, and the sanitized
 # corpus of sanitizers.yml under AddressSanitizer, with the same commands, for
 # the commit pushed to one of this work's wf-try branches, on hosted
-# runners. Their compilers have debug assertions, so every program they build
-# also goes through the rewrites from the analysis phase and stops where the
-# two lowerings, both numbered by the numbering pass, differ in any function
-# (#527); a part that fails annotates each failed test with its first lines
-# of output. Remove this file before
-# the full check (the gate's `No temporary workflow` job fails while it
-# exists).
+# runners, with compilers that have debug assertions, so the step validator
+# checks every rewrite (#527); and the gate's lint command, annotating each
+# message. A part that fails annotates each failed test with its first lines
+# of output; a control commit (`Control:`) runs none of it. Remove this
+# file before the full check (the gate's `No
+# temporary workflow` job fails while it exists).
 name: tmp-debug-comparison
 
 on:
@@ -24,6 +23,7 @@ defaults:
 jobs:
   part:
     name: ${{ matrix.group }} ${{ matrix.shard }}
+    if: ${{ !startsWith(github.event.head_commit.message, 'Control:') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
@@ -92,6 +92,7 @@ jobs:
 
   sanitized:
     name: asan ${{ matrix.part }}
+    if: ${{ !startsWith(github.event.head_commit.message, 'Control:') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
@@ -151,8 +152,9 @@ jobs:
               print(f"::error title=failed::{text}")
           PY
 
-  snowghost-cold-build:
-    name: time a cold build of Snowghost's layout oracle
+  lint:
+    name: lint
+    if: ${{ !startsWith(github.event.head_commit.message, 'Control:') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -163,27 +165,35 @@ jobs:
           sh .github/host-toolchain.sh start
           sh .github/host-toolchain.sh wait
           rustup default stable
+          rustup component add clippy
 
-      - name: Build the compiler
-        run: cargo build --manifest-path compiler/Cargo.toml --locked --profile gate --bin whitefootc
+      - name: Fetch locked compiler dependencies
+        run: cargo fetch --locked --manifest-path compiler/Cargo.toml
 
-      - name: Fetch Snowghost at its pin
+      - name: Lint as the gate does
         run: |
-          set -euo pipefail
-          read -r _ url commit < <(grep '^snowghost ' .github/measure-programs.pin)
-          git init -q "$RUNNER_TEMP/snowghost"
-          git -C "$RUNNER_TEMP/snowghost" fetch -q --depth 1 "$url" "$commit"
-          git -C "$RUNNER_TEMP/snowghost" checkout -q --detach FETCH_HEAD
+          set -o pipefail
+          cd compiler
+          cargo clippy --all-targets --locked --offline --message-format=short -- -D warnings 2>&1 \
+            | tee "$RUNNER_TEMP/lint.log"
 
-      - name: Cold build of layout_oracle (the step's duration is the reading)
+      - name: Annotate the messages
+        if: failure()
         run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/out"
-          /usr/bin/time -v compiler/target/gate/whitefootc --graph "$RUNNER_TEMP/snowghost/renderer/modules.wfg" \
-            --entry layout_oracle --cache "$RUNNER_TEMP/cache" -o "$RUNNER_TEMP/out/layout_oracle" --report
-
-      - name: Cold check of layout_oracle (the step's duration is the reading)
-        run: |
-          set -euo pipefail
-          compiler/target/gate/whitefootc --check --graph "$RUNNER_TEMP/snowghost/renderer/modules.wfg" \
-            --entry layout_oracle --cache "$RUNNER_TEMP/check-cache"
+          python3 - "$RUNNER_TEMP/lint.log" <<'PY'
+          import re, sys
+          lines = open(sys.argv[1], errors="replace").read().splitlines()
+          found = [line for line in lines if re.match(r"^\S+:\d+:\d+: (error|warning)", line)]
+          if not found:
+              found = lines[-60:]
+          chunks, chunk = [], ""
+          for line in found:
+              if len(chunk) + len(line) > 3800:
+                  chunks.append(chunk)
+                  chunk = ""
+              chunk += line + " || "
+          chunks.append(chunk)
+          for text in chunks[:10]:
+              text = text.replace("%", "%25").replace("\r", "")
+              print(f"::error title=lint::{text}")
+          PY
