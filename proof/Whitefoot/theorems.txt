@@ -222,15 +222,15 @@ DerSolvedSetMonotone L9 proved derSolvedSetMonotone
 DerInertLiterals L9 proved derInertLiterals
 
 # #797 DerivationProof/Compose.lean
-DerTheorySound L9 open
-DerTheoryChoiceFree L9 open
-DerContradictionMonotone L9 open
-DerChoiceFree L9 open
-DerOutcomesHold L9 open
-DerContradictoryStateSound L9 open
+DerTheorySound L9 proved derTheorySound
+DerTheoryChoiceFree L9 proved derTheoryChoiceFree
+DerContradictionMonotone L9 proved derContradictionMonotone
+DerChoiceFree L9 proved derChoiceFree
+DerOutcomesHold L9 proved derOutcomesHold
+DerContradictoryStateSound L9 proved derContradictoryStateSound
 DerCeilingIsProblemSize L9 proved derCeilingIsProblemSize
-DerBasisSound L9 open
-DerBasisWithinDerivation L9 open
+DerBasisSound L9 proved derBasisSound
+DerBasisWithinDerivation L9 proved derBasisWithinDerivation
 
 # #514 Concurrency.lean, ConcurrencyLemmas.lean, ConcurrencyProof/Observables.lean
 AccumulationRecombines L12 proved accumulationRecombines
