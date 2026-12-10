@@ -698,20 +698,24 @@ key of the cover's current target. The two join into a cover of the inner
 header's own, below which the write of `r^.val` may be a proper prefix of
 `k`'s target, and the read of `k^` is refused [REF-2]. With the settled
 summaries and the inner header's emptied, settling again gives a fixed point
-of the same fold that keeps only the later location and refuses nothing. On
-commit `0d8938252` the `proof` check (run 48141751382) built the guards that
-the model's rejections are exactly `REF-2 at node 5`, that the summaries
-settled again from the emptied inner header differ and give no rejection.
-The model as it was before item 816 accepted `staleKey` (main at
-`1421498f9` with the same file, commit `31c19c73c`, run 48141742634): its
-inner head took the first round's summary in place of what entered, which
-is the defect `afterLoop` shows. REF-1 says a summary "does not narrow the
-settled header" and does not say whether a location an earlier round
-delivered stays, so the draft does not decide `staleKey`. The same file's
-`chainEnd`, a validity one loop ends carried through a loop whose summary
-holds it valid, was accepted by the model as it was (same run 48141742634)
-and is refused now (run 48141751382), an instance of `afterLoop`'s
-defect.
+of the same fold that keeps only the later location and refuses nothing.
+The `proof` check passed on commit `753dd7159` (run 48143222509) and on
+`8674e6305` (run 48513279561), which build the guards that the model's
+rejections are exactly `REF-2 at node 5`, and that the summaries settled
+again from the emptied inner header differ and give no rejection. The model
+as it was before item 816 accepted `staleKey`: on main at `1421498f9` with the
+same file (commit `31c19c73c`, run 48513862924) the build failed with the
+model's rejections of `staleKey` empty. Its inner head took the first round's
+summary in place of what entered, which is the defect `afterLoop` shows.
+REF-1 says a summary "does not narrow the settled header" and does not say
+whether a location an earlier round delivered stays, so the draft does not
+decide `staleKey`. The same file's `chainEnd`, a validity one loop ends
+carried through a loop whose summary holds it valid, was accepted by the
+model as it was (its rejections empty in the same run 48513862924) and is
+refused now, its run stuck at the emptied slot (runs 48143222509 and
+48513279561), an instance of `afterLoop`'s defect. The file's other three
+bodies, `nestedEnd`, `regainLoop` and `deepCursor`, hold their guards on both
+models.
 
 `summaryFuel` was a product of the body's declared bindings and written
 steps; an event binds a reference variable whether or not the body declares
