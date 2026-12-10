@@ -1155,11 +1155,11 @@ fn a_split_loop_carries_its_captures_and_a_second_combine() {
             .find(|function| function.synthesis() == Some(crate::IrSynthesis::Chunk))
             .expect("the fold has one chunk");
         assert!(
-            chunk
+            !chunk
                 .value_types()
                 .iter()
                 .any(|ty| matches!(ty, crate::IrType::Array { length: 512, .. })),
-            "the removed capture must leave aggregate type metadata for this regression"
+            "the removed capture leaves no value: numbering drops a value nothing defines"
         );
         let storage = crate::backend::storage::FunctionStoragePlan::build(program, chunk)
             .expect("the pruned chunk has valid storage");
