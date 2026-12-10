@@ -615,6 +615,29 @@ differ from main's only by that numbering.
 5. Correctness. The gate on the merge head with every expected output
    unchanged, and `sanitizers.yml` and `io-hosts.yml` on the same revision.
 
+### Amendment to criterion 3, added after the first compare-firn reading
+
+Criterion 3 above stands as it was committed. This amendment was written
+after the first `compare-firn` reading had met it (results, below): on
+02b26dbf0 `set-d16-c1` was told lower, -7.63 to -0.53 in a hundred, and a
+second request on 65e9b62e2, whose image is the same, read it within, -1.03
+to +0.15. The ground for reading the first as the machine: the depth-16
+pieces fall in two modes about 8 in a hundred apart on every side, and in
+the first reading the low mode came in 2 of the base's 24 rounds, 6 of the
+twin's, whose image is the base's, and 10 of the candidate's. The owner was
+asked (question `firn-reading`, which went on by its recommendation).
+
+The rule: a piece whose readings on byte-identical images disagree is
+measured a third time, and that reading decides. The third request, fixed
+before it runs, is `compare-firn` with `cpus=1 depths=16` on the head, whose
+image is 02b26dbf0's (criterion 1's identity), for `set-d16-c1`,
+`get-d16-c1` and `mset-d16-c1`. The criterion holds when none of the three
+is told slower. A piece that ends for time without a conclusion does not
+count as not told slower: it is asked again on its own, and if that also
+ends without one, its readings go to the owner. A piece told slower is
+attributed by the method of `research/README.md` and goes to the owner with
+all its readings.
+
 ### Snowghost's measured entry
 
 `renderer/modules.wfg` of Snowghost-wf has no one renderer executable: its
@@ -720,8 +743,9 @@ does not lower, so the numbering moves nothing there.
   `set-d16-c1` read within 2 in a hundred, -1.03 to +0.15 over 24 rounds,
   and `get-d16-c1` within, -1.37 to +0.52; the low mode of `set-d16-c1`
   came in 4, 4 and 2 of the base's, the twin's and the candidate's rounds.
-  The first reading does not repeat on the same images, and no image that
-  differs from main's is told slower: the criterion holds, for Firn on one
+  So on the same images one reading told `set-d16-c1` slower and one did
+  not: the first met criterion 3 as committed, and the second does not undo
+  that. The third reading decides by the amendment below, for Firn on one
   server CPU, the two-server-CPU pieces not measured.
 
 ### Tests after the comparator
