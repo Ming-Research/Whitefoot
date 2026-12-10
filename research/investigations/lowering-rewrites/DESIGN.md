@@ -5,9 +5,10 @@
 Item #526 (C1b of #451) writes the rewrite steps of #451's conclusion 4.5,
 which take a function's analysis phase (`compiler/src/ir/analysis.rs`) to
 the run phase the backend reads. Today's lowering (`compiler/src/lowering/`)
-stays the path that generates code. The question is whether the rewrites
-give the same run-phase IR as today's lowering for every function that is
-lowered, and, where they cannot, which deliberate differences remain and why.
+stayed the path that generated code until #527 (the last section). The
+question is whether the rewrites give the same run-phase IR as today's
+lowering for every function that is lowered, and, where they cannot, which
+deliberate differences remain and why.
 
 ## The comparison
 
@@ -78,8 +79,8 @@ equality. It is admitted only when all of the following hold:
    still fails.
 
 Each normalization records its cause, the first function that showed it,
-and its count per program and mode. #527 resolves each one by image
-comparison and timing, or by removing the difference.
+and its count per program and mode. #527 removed the one difference
+admitted, by numbering values (the last section).
 
 ### Undefined value slots
 
@@ -91,7 +92,8 @@ comparison and timing, or by removing the difference.
 - Why it is counted: the backend walks every slot's type
   (`backend/emitter.rs` `value_types()`), so the slots can change what is
   emitted.
-- How #527 resolves it: compact the ids, or compare images.
+- How #527 resolved it: a numbering step compacts the ids on both paths
+  (the last section), and the normalization went with the comparator.
 - Admitted before any corpus run. Its tests are
   `undefined_value_slots_alone_compare_equal_under_their_normalization` and
   `undefined_value_slots_with_another_difference_still_fail` in
@@ -547,8 +549,8 @@ the analysis phase's builder sets, and no other work. The first request,
 `scenarios=cold-build,edit-function-body` on one CPU (run 48000632393), did
 not finish its six rounds within the slice's hour and was cancelled.
 
-The rewrites and the comparison run until #527, which makes the rewrites the
-one path and removes today's lowering and the comparator.
+The comparison ran until #527, which made the rewrites the one path and
+removed today's lowering and the comparator.
 
 ## #527: generation switched to the rewrites
 

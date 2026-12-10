@@ -5,6 +5,12 @@ naming every node changed and `Summary:`; the owner's agent instructions own
 the form. Older entries also record refused amendments, a mechanism since
 retired, and carry an `Owner-approved:` line, a field since retired.
 
+## 2026-12-10 Code is generated from the rewrites of the analysis phase
+
+Nodes: compiler/ir, development/measurements
+
+Summary: The compiler now emits the rewrites of each function's analysis phase, and the direct walk of the checked statements and the comparison of the two in builds with debug assertions are gone. In the IR node, the decision debug-assertion-builds-compare-the-rewrites-with-lowering is deleted; the-ir-has-an-analysis-phase says the compiler emits its rewrites, with a replaced line for the walk; the-run-phase-is-rewritten-in-steps adds the finish that numbers values in definition order, with two rejected lines: emitting the rewrites' own ids with their unused slots, and making the backend order by definition instead of by id; and the new decision generation-builds-the-analysis-phase-again records that generation builds the phase again rather than taking the checker's, the handoff rejected for its cost against 0.1 s of Firn's check. In the measurements node, compiler-build-is-measured-on-the-downstream-programs names Snowghost's layout oracle as a measured program, with a rejected line for timing it once on hosted machines.
+
 ## 2026-12-08 The new checker's invariants run beside the active one
 
 Nodes: compiler/checker/invariants

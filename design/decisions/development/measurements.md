@@ -29,6 +29,7 @@ A measurement does not record where a kernel's data is mapped or set a kernel as
 The compiler's build, the Firn server's speed and Firn's check are measured on Firn's `firn-test`, Halo's end-to-end program and Snowghost's layout oracle at pinned commits, one source for all sides.
 - replaced: Measuring this repository's own copy of Firn, `apps/firn`, for the server's speed and check time was on main; the owner changed it, because 28 of its 30 files differed from Firn-wf's, and a move of the language's rules would move one program twice.
 - rejected: an agent proposed fetching the newest commit of each downstream's default branch on every run; the owner rejected it, because two runs then measure different sources and cannot be compared, and a downstream that breaks fails the whole measurement.
+- rejected: an agent proposed timing Snowghost's build once, in a temporary workflow on hosted machines with the two compilers alternating; the owner rejected it, because hosted noise of a few percent may hide an expected change of about 3%, and the criterion would have to be loosened.
 
 ### decision firn-measurements-stop-on-no-limit-of-their-own
 The firn-build and firn-bytes scripts time each step and note a prepare call's seconds in the run's step summary; they stop on no limit of their own, so the engine cancels a request past `too_long`.
