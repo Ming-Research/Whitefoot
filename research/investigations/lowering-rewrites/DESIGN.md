@@ -715,7 +715,14 @@ does not lower, so the numbering moves nothing there.
   two modes about 8 in a hundred apart (near 1.21 and 1.12 million
   requests/s for `set`) on every side: the low mode came in 2 of the
   base's 24 rounds of `set-d16-c1`, 6 of the twin's and 10 of the
-  candidate's.
+  candidate's. Asked again for the two depth-16 pieces on 65e9b62e2,
+  whose image is 02b26dbf0's (runs 48593219238, 48595172918, 48596773596),
+  `set-d16-c1` read within 2 in a hundred, -1.03 to +0.15 over 24 rounds,
+  and `get-d16-c1` within, -1.37 to +0.52; the low mode of `set-d16-c1`
+  came in 4, 4 and 2 of the base's, the twin's and the candidate's rounds.
+  The first reading does not repeat on the same images, and no image that
+  differs from main's is told slower: the criterion holds, for Firn on one
+  server CPU, the two-server-CPU pieces not measured.
 
 ### Tests after the comparator
 
