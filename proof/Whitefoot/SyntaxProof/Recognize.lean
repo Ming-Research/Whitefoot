@@ -76,9 +76,9 @@ theorem listIndex_lt {α : Type} [BEq α] [LawfulBEq α] {x : α} : ∀ {l : Lis
   | y :: ys, h => by
     simp only [listIndex]
     by_cases hxy : (x == y) = true
-    · rw [if_pos hxy]
+    · rw [ite_eq_left hxy]
       simp
-    · rw [if_neg hxy]
+    · rw [ite_eq_right hxy]
       have hm : x ∈ ys := by
         rcases List.mem_cons.mp h with h' | h'
         · exact absurd (beq_iff_eq.mpr h') hxy
@@ -96,7 +96,7 @@ theorem mem_of_listIndex_lt {α : Type} [BEq α] [LawfulBEq α] {x : α} :
     by_cases hxy : (x == y) = true
     · rw [beq_iff_eq.mp hxy]
       exact List.mem_cons_self
-    · rw [if_neg hxy] at h
+    · rw [ite_eq_right hxy] at h
       simp only [List.length_cons] at h
       exact List.mem_cons_of_mem _ (mem_of_listIndex_lt (by omega))
 
@@ -107,8 +107,8 @@ theorem getElem?_listIndex {α : Type} [BEq α] [LawfulBEq α] {x : α} :
   | y :: ys, h => by
     simp only [listIndex]
     by_cases hxy : (x == y) = true
-    · rw [if_pos hxy, beq_iff_eq.mp hxy] <;> rfl
-    · rw [if_neg hxy, List.getElem?_cons_succ]
+    · rw [ite_eq_left hxy, beq_iff_eq.mp hxy] <;> rfl
+    · rw [ite_eq_right hxy, List.getElem?_cons_succ]
       have hm : x ∈ ys := by
         rcases List.mem_cons.mp h with h' | h'
         · exact absurd (beq_iff_eq.mpr h') hxy
@@ -137,7 +137,7 @@ theorem listIndex_eraseDups {α : Type} [BEq α] [LawfulBEq α] :
         have hax : a = x := by simpa using h
         rw [← hax]
         simp only [listIndex]
-        rw [if_pos (beq_self_eq_true a)]
+        rw [ite_eq_left (beq_self_eq_true a)]
       | succ i =>
         rw [List.getElem?_cons_succ] at h
         have hmem := List.mem_of_getElem? h
@@ -152,9 +152,11 @@ theorem listIndex_eraseDups {α : Type} [BEq α] [LawfulBEq α] :
           rw [hxa]
           decide
         simp only [listIndex]
-        rw [if_neg hne]
-        have hlen := Nat.le_trans (List.length_filter_le (fun b => !b == a) as)
-          (by simp only [List.length_cons] at hl; omega)
+        rw [ite_eq_right hne]
+        have hlen : (as.filter fun b => !b == a).length ≤ n := by
+          have := List.length_filter_le (fun b => !b == a) as
+          simp only [List.length_cons] at hl
+          omega
         rw [ih _ hlen i x h]
 
 /-! ## The grammar's data -/
@@ -177,8 +179,9 @@ theorem termIndex_lt {x : Terminal} (h : x ∈ grammarTerms) : termIndex x < eof
 
 /-- A terminal whose index lies below `SOURCE_END`'s is a terminal of the
 grammar. -/
-theorem mem_of_termIndex_lt {x : Terminal} (h : termIndex x < eofIndex) : x ∈ grammarTerms :=
-  mem_of_listIndex_lt h
+theorem mem_of_termIndex_lt {x : Terminal} (h : termIndex x < eofIndex) : x ∈ grammarTerms := by
+  unfold termIndex eofIndex at h
+  exact mem_of_listIndex_lt h
 
 /-- A terminal of the grammar is at its index. -/
 theorem getElem?_termIndex {x : Terminal} (h : x ∈ grammarTerms) : grammarTerms[termIndex x]? = some x :=
@@ -241,7 +244,9 @@ theorem rhs_terms_lt {a : Nat} {rhs : List ISym} (h : (a, rhs) ∈ bnf.map index
 nonterminal's index. -/
 theorem lhs_lt {r : Nat} (h : r < iRules.size) : (ruleAt r).1 < ntNames.length := by
   obtain ⟨rule, hr, he⟩ := ruleAt_mem h
-  rw [← he]
+  have e : (indexRule rule).1 = listIndex rule.lhs ntNames := by
+    simp only [indexRule, ntIndex]
+  rw [← he, e]
   exact listIndex_lt (lhs_mem_ntNames hr)
 
 /-- A well-formed lowered tree of a nonterminal names a nonterminal's index. -/
@@ -285,7 +290,7 @@ theorem arms_mem {a : Nat} {x : List ISym × Array Nat} (h : x ∈ arms.getD a [
       intro b y hy
       simp only [Array.getD_eq_getD_getElem?, Array.getElem?_modify] at hy
       by_cases hab : a' = b
-      · rw [if_pos hab] at hy
+      · rw [ite_eq_left hab] at hy
         cases hc : acc[b]? with
         | none =>
           rw [hc] at hy
@@ -297,7 +302,7 @@ theorem arms_mem {a : Nat} {x : List ISym × Array Nat} (h : x ∈ arms.getD a [
           · exact hacc b y (by rw [Array.getD_eq_getD_getElem?, hc]; exact hy)
           · rw [hy, ← hab]
             exact he
-      · rw [if_neg hab] at hy
+      · rw [ite_eq_right hab] at hy
         exact hacc b y (by rw [Array.getD_eq_getD_getElem?]; exact hy)
   exact key _ _ (fun e he => he) (fun b y hy => absurd hy not_mem_replicate) a x h
 
@@ -335,7 +340,7 @@ theorem mem_externalIndices {x : Terminal} (hm : x ∈ grammarTerms)
   refine ⟨x, hx, ?_⟩
   have hc : grammarTerms.contains x = true := List.contains_iff_mem.mpr hm
   show (if grammarTerms.contains x = true then some (x, termIndex x) else none) = some (x, termIndex x)
-  rw [if_pos hc]
+  rw [ite_eq_left hc]
 
 /-- Each lookahead symbol of a token is a terminal it satisfies. -/
 theorem tokSats_sound {t : Tok} {i : Nat} (h : i ∈ tokSats t) :
@@ -343,26 +348,26 @@ theorem tokSats_sound {t : Tok} {i : Nat} (h : i ∈ tokSats t) :
   simp only [tokSats, List.mem_append] at h
   rcases h with h | h
   · by_cases hlt : termIndex (.fixed t.text) < eofIndex
-    · rw [if_pos hlt, List.mem_singleton] at h
-      subst h
+    · rw [ite_eq_left hlt, List.mem_singleton] at h
+      rw [h]
       refine ⟨hlt, ?_⟩
       rw [termsArray_getD (getElem?_termIndex (mem_of_termIndex_lt hlt))]
       simp [satisfies]
-    · rw [if_neg hlt] at h
+    · rw [ite_eq_right hlt] at h
       exact absurd h List.not_mem_nil
   · rw [List.mem_filterMap] at h
     obtain ⟨⟨x, j⟩, hxj, hsome⟩ := h
     have hsome' : (if satisfies t x = true then some j else none) = some i := hsome
     by_cases hsx : satisfies t x = true
-    · rw [if_pos hsx] at hsome'
+    · rw [ite_eq_left hsx] at hsome'
       have hji : j = i := Option.some.inj hsome'
-      subst hji
+      rw [← hji]
       unfold externalIndices at hxj
       rw [List.mem_filterMap] at hxj
       obtain ⟨y, -, hy⟩ := hxj
       have hy' : (if grammarTerms.contains y = true then some (y, termIndex y) else none) = some (x, j) := hy
       by_cases hc : grammarTerms.contains y = true
-      · rw [if_pos hc] at hy'
+      · rw [ite_eq_left hc] at hy'
         have e := Option.some.inj hy'
         simp only [Prod.mk.injEq] at e
         obtain ⟨hyx, hj⟩ := e
@@ -370,9 +375,9 @@ theorem tokSats_sound {t : Tok} {i : Nat} (h : i ∈ tokSats t) :
         rw [← hj]
         rw [← hyx] at hsx
         exact ⟨termIndex_lt hm, by rw [termsArray_getD (getElem?_termIndex hm)]; exact hsx⟩
-      · rw [if_neg hc] at hy'
+      · rw [ite_eq_right hc] at hy'
         cases hy'
-    · rw [if_neg hsx] at hsome'
+    · rw [ite_eq_right hsx] at hsome'
       cases hsome'
 
 /-- An external predicate a token satisfies is among its lookahead symbols. -/
@@ -383,7 +388,7 @@ theorem ext_mem {t : Tok} {x : Terminal} {i : Nat} (hm : x ∈ grammarTerms)
   rw [List.mem_filterMap]
   refine ⟨(x, i), by rw [← hidx]; exact mem_externalIndices hm hx, ?_⟩
   show (if satisfies t x = true then some i else none) = some i
-  rw [if_pos hs]
+  rw [ite_eq_left hs]
 
 /-- Each terminal of the grammar a token satisfies is among its lookahead
 symbols. -/
@@ -398,14 +403,14 @@ theorem tokSats_complete {t : Tok} {i : Nat} (hi : i < eofIndex)
   rcases x with s | _ | _ | _ | _ | _ | _ | _
   · left
     have hts : t.text = s := by simpa [satisfies] using hs
-    rw [hts, hidx, if_pos hi]
+    rw [hts, hidx, ite_eq_left hi]
     exact List.mem_singleton_self i
   all_goals exact Or.inr (ext_mem hm (by simp) hs hidx)
 
 /-- Every set `laOverlap` relates overlaps itself. -/
 theorem laOverlap_self (i : Nat) : laOverlap i i = true := by
   first
-  | (unfold laOverlap; rw [if_pos (beq_self_eq_true i)])
+  | (unfold laOverlap; rw [ite_eq_left (beq_self_eq_true i)])
   | simp [laOverlap]
 
 /-- A string of a nonterminal's `FOLLOW_2`, as two one-symbol sets, may follow
@@ -459,6 +464,18 @@ theorem rec_t {toks : Array Tok} {sats : Array (List Nat)} (f i : Nat) (st : Lis
   | rfl
   | simp only [recognize]
 
+/-- The recognizer at a nonterminal. -/
+theorem rec_n {toks : Array Tok} {sats : Array (List Nat)} (f a : Nat) (st : List Work) (p : Nat)
+    (kids : List Tree) :
+    recognize toks sats (f + 1) (.sym (.n a) :: st) p kids =
+      match chooseArm sats a p with
+      | none => .error (deriveFailure toks p s!"no row of {ntArray.getD a ""}")
+      | some rhs =>
+        if ntIsProduction.getD a false then
+          recognize toks sats f (rhs.map Work.sym ++ Work.close (ntArray.getD a "") kids :: st) p []
+        else
+          recognize toks sats f (rhs.map Work.sym ++ st) p kids := rfl
+
 /-- The recognizer expands a nonterminal by the arm it takes. -/
 theorem rec_n_some {toks : Array Tok} {sats : Array (List Nat)} {f a p : Nat} {st : List Work} {kids : List Tree}
     {rhs : List ISym} (hc : chooseArm sats a p = some rhs) :
@@ -467,41 +484,37 @@ theorem rec_n_some {toks : Array Tok} {sats : Array (List Nat)} {f a p : Nat} {s
         recognize toks sats f (rhs.map Work.sym ++ Work.close (ntArray.getD a "") kids :: st) p []
       else
         recognize toks sats f (rhs.map Work.sym ++ st) p kids := by
-  first
-  | simp only [recognize, hc]
-  | simp [recognize, hc]
+  rw [rec_n, hc] <;> rfl
 
 /-- The recognizer fails at a nonterminal where it takes no arm. -/
 theorem rec_n_none {toks : Array Tok} {sats : Array (List Nat)} {f a p : Nat} {st : List Work} {kids : List Tree}
     {res : List Tree × Nat} (hc : chooseArm sats a p = none) :
     recognize toks sats (f + 1) (.sym (.n a) :: st) p kids ≠ .ok res := by
   intro h
-  first
-  | (simp only [recognize, hc] at h; done)
-  | (simp only [recognize, hc] at h; cases h)
-  | simp [recognize, hc] at h
+  rw [rec_n, hc] at h
+  cases h
 
 /-- The steps of a production's node. -/
 theorem steps_node_prod {r : Nat} {ks : List LTree} (fuel : Nat)
     (h : ntIsProduction.getD (ruleAt r).1 false = true) :
     (LTree.node r ks).steps + fuel = (LTree.stepsList ks + (fuel + 1)) + 1 := by
-  simp only [LTree.steps, if_pos h] <;> omega
+  simp only [LTree.steps, ite_eq_left h] <;> omega
 
 /-- The steps of a decision's node. -/
 theorem steps_node_dec {r : Nat} {ks : List LTree} (fuel : Nat)
     (h : ¬ ntIsProduction.getD (ruleAt r).1 false = true) :
     (LTree.node r ks).steps + fuel = (LTree.stepsList ks + fuel) + 1 := by
-  simp only [LTree.steps, if_neg h] <;> omega
+  simp only [LTree.steps, ite_eq_right h] <;> omega
 
 /-- The flattening of a production's node. -/
 theorem flatten_node_prod {r : Nat} {ks : List LTree} (h : ntIsProduction.getD (ruleAt r).1 false = true) :
     (LTree.node r ks).flatten = [.node (ntArray.getD (ruleAt r).1 "") (LTree.flattenList ks)] := by
-  simp only [LTree.flatten, if_pos h]
+  simp only [LTree.flatten, ite_eq_left h]
 
 /-- The flattening of a decision's node. -/
 theorem flatten_node_dec {r : Nat} {ks : List LTree} (h : ¬ ntIsProduction.getD (ruleAt r).1 false = true) :
     (LTree.node r ks).flatten = LTree.flattenList ks := by
-  simp only [LTree.flatten, if_neg h]
+  simp only [LTree.flatten, ite_eq_right h]
 
 /-! ## The recognizer follows a lowered tree -/
 
@@ -528,7 +541,7 @@ theorem sim (hArm : ArmChoiceExact) (T : List Tok) :
     have htok : T.toArray.getD P.length default = tok := by
       rw [toArray_getD, hT', ← hA, getElem?_mid, Option.getD_some]
     simp only [LTree.yield, LTree.steps, LTree.sym, LTree.flatten, List.map_cons, List.map_nil]
-    rw [Nat.add_comm 1 fuel, rec_t, if_pos hc, htok] <;> simp
+    rw [Nat.add_comm 1 fuel, rec_t, ite_eq_left hc, htok] <;> simp
   | .node r ks, A, B, P, L, hT, hA, hwf, hsh, hadm, fuel, st, kids => by
     have hY : (LTree.node r ks).yield = LTree.yieldList ks := by simp only [LTree.yield]
     have hsym : (LTree.node r ks).sym = .n (ruleAt r).1 := by
@@ -549,9 +562,9 @@ theorem sim (hArm : ArmChoiceExact) (T : List Tok) :
     have hlist := simList hArm T ks A B P L hT2 hA hwfl hsh' hkids
     rw [hY, hsym]
     by_cases hp : ntIsProduction.getD (ruleAt r).1 false = true
-    · rw [steps_node_prod fuel hp, flatten_node_prod hp, rec_n_some hch, if_pos hp,
+    · rw [steps_node_prod fuel hp, flatten_node_prod hp, rec_n_some hch, ite_eq_left hp,
         hlist (fuel + 1) (Work.close (ntArray.getD (ruleAt r).1 "") kids :: st) [], rec_close] <;> simp
-    · rw [steps_node_dec fuel hp, flatten_node_dec hp, rec_n_some hch, if_neg hp, hlist fuel st kids]
+    · rw [steps_node_dec fuel hp, flatten_node_dec hp, rec_n_some hch, ite_eq_right hp, hlist fuel st kids]
 
 /-- `sim` for the children of a node, one after the other. -/
 theorem simList (hArm : ArmChoiceExact) (T : List Tok) :
@@ -674,7 +687,7 @@ theorem extract_all (T : List Tok) : ∀ n, ∀ m ≤ n, ExtractSym T m := by
       | t i =>
         rw [rec_t] at h
         by_cases hc : (laAt (T.map tokSats).toArray p).contains i = true
-        · rw [if_pos hc] at h
+        · rw [ite_eq_left hc] at h
           have hi : i < eofIndex := hterm i rfl
           rcases Nat.lt_or_ge p T.length with hp | hge'
           · rw [laAt_tok hp] at hc
@@ -689,7 +702,7 @@ theorem extract_all (T : List Tok) : ∀ n, ∀ m ≤ n, ExtractSym T m := by
           · rw [laAt_past (by rw [List.length_map]; omega)] at hc
             have hmem := List.mem_singleton.mp (List.contains_iff_mem.mp hc)
             omega
-        · rw [if_neg hc] at h
+        · rw [ite_eq_right hc] at h
           cases h
       | n a =>
         cases hc : chooseArm (T.map tokSats).toArray a p with
@@ -714,7 +727,7 @@ theorem extract_all (T : List Tok) : ∀ n, ∀ m ≤ n, ExtractSym T m := by
             intro lts
             simp only [LTree.yield]
           by_cases hp : ntIsProduction.getD a false = true
-          · rw [if_pos hp] at h
+          · rw [ite_eq_left hp] at h
             obtain ⟨lts, m1, B, hm1, hwfs, hsyms, hdrop, hrec⟩ := extract_seq T rhs k ih _ p [] res hterms h
             cases m1 with
             | zero => exact absurd hrec rec_zero
@@ -728,7 +741,7 @@ theorem extract_all (T : List Tok) : ∀ n, ∀ m ≤ n, ExtractSym T m := by
               refine ⟨.node r lts, m2, B, by omega, hwfr lts hwfs hsyms, hsr lts, by rw [hyl]; exact hdrop, ?_⟩
               rw [hfl, hyl]
               simpa using hrec
-          · rw [if_neg hp] at h
+          · rw [ite_eq_right hp] at h
             obtain ⟨lts, m1, B, hm1, hwfs, hsyms, hdrop, hrec⟩ := extract_seq T rhs k ih st p kids res hterms h
             have hp' : ¬ ntIsProduction.getD (ruleAt r).1 false = true := by
               rw [hra]
@@ -820,7 +833,7 @@ theorem recognitionExact_of (hArm : ArmChoiceExact) (hLow : LoweringExact) (hSte
     have hs := sim hArm toks lt [] [] [] [] (by simp [hY]) rfl hwf (by rw [hY]; exact hsh)
       (fun a ha => by
         rw [hsym] at ha
-        cases ha
+        rw [← ISym.n.inj ha]
         exact hArm.1 start hstart) (g + 1) [] []
     rw [rec_nil] at hs
     simp only [List.length_nil, List.nil_append, List.append_nil, List.reverse_reverse, Nat.zero_add] at hs
@@ -849,12 +862,12 @@ theorem grammarUnambiguous_of (hArm : ArmChoiceExact) (hLow : LoweringExact) (hF
   have hsa := sim hArm a.tokens la [] [] [] [[i], [j]] (by simp [hYa]) rfl hwfa (by rw [hYa]; exact hsh)
     (fun x hx => by
       rw [hsyma] at hx
-      cases hx
+      rw [← ISym.n.inj hx]
       exact hadm) (lb.steps + 1) [] []
   have hsb := sim hArm a.tokens lb [] [] [] [[i], [j]] (by simp [hYb]) rfl hwfb (by rw [hYb]; exact hsh)
     (fun x hx => by
       rw [hsymb] at hx
-      cases hx
+      rw [← ISym.n.inj hx]
       exact hadm) (la.steps + 1) [] []
   rw [rec_nil] at hsa hsb
   rw [hYa, hsyma, hfla] at hsa

@@ -245,7 +245,8 @@ the limit is counted unfinished and judged by none of them. -/
 def judge (label : String) (d : Except SyntaxFailure Tree) (trees : List (List Tree)) (st : St) (c : Counts) :
     Counts :=
   if st.aborted then { c with unfinished := label :: c.unfinished } else
-  let c := { c with lists := c.lists + 1, entries := c.entries + st.entries, cycles := c.cycles + st.cycles,
+  let c := { c with
+    lists := c.lists + 1, entries := c.entries + st.entries, cycles := c.cycles + st.cycles,
     oracleDerived := c.oracleDerived + (if trees.isEmpty then 0 else 1) }
   let c := match d with
     | .ok n =>
