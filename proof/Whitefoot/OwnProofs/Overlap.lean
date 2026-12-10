@@ -474,9 +474,9 @@ theorem ov_root?_mem {st : Store} {r : Root} {h : Held} (hr : st.root? r = some 
   | some e =>
     rw [hf] at hr
     have hm := List.mem_of_find?_eq_some hf
-    have hp : (e.1 == r) = true := List.find?_some hf
+    have hp : e.1 = r := by simpa using List.find?_some hf
     obtain ⟨e₁, e₂⟩ := e
-    have h₁ : e₁ = r := beq_iff_eq.mp hp
+    have h₁ : e₁ = r := hp
     have h₂ : e₂ = h := Option.some.inj hr
     rw [← h₁, ← h₂]
     exact hm
@@ -1245,9 +1245,9 @@ theorem ov_offs_lt {n c : Nat} (hnc : n ≤ c) {s : StepR Ty} (hn : OkN val n s)
     cases w
     · have := mem_partOffsets_next.mp hk
       omega
-    · have := mem_partOffsets_last.mp hk
+    · have := (mem_partOffsets_last (c := c)).mp hk
       omega
-    · have := mem_partOffsets_filled.mp hk
+    · have := (mem_partOffsets_filled (c := c)).mp hk
       omega
     · have := mem_partOffsets_free.mp hk
       omega
@@ -2195,7 +2195,7 @@ theorem ov_walk (hL : LawfulCells tc) (hf : ∀ x, pr x = true → x.holds tc va
         simp only [judgeSteps, hsj] at hj
         rcases hshape with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
         · by_cases hv : val i = val j
-          · refine ih bs (pa ++ [.index t i]) (pb ++ [.index t j]) false hj ?_ ?_ ?_ hoka hokb
+          · refine ih bs (pa ++ [StepR.index t i]) (pb ++ [StepR.index t j]) false hj ?_ ?_ ?_ hoka hokb
             · rw [ov_conc_snoc, ov_conc_snoc, ← heq]
               exact ov_step_index_val hv _ t
             · rw [ov_conc_snoc]

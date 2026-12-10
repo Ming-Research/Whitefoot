@@ -1363,8 +1363,9 @@ def sameButDifferAt (L : Lowered) (pt : Pt) (p q : RPlace T) : Bool :=
 
 /-! ### Two reference variables that name one place
 
-`OverlapSound`. `r = &x` and `s = &x`. The places `r^` and `s^` keep their
-referent steps, two different bindings are separated by their roots
+`derefAlias`, against `OverlapSound`. `r = &x` and `s = &x`. The places `r^`
+and `s^` keep their referent steps, two different bindings are separated by
+their roots
 (`rootsApart`), and the judgment says the two are disjoint while both select
 `x`. A resolved place holds no referent step [OWN-7], but the statement and
 the judgment take any place. `r^` beside a cover anchored at `x` is the same
@@ -1375,7 +1376,7 @@ place under `x`. Roots now separate only places that hold no referent step
 whole places, so the judgment says both pairs overlap. -/
 
 /-- A box `x`, then `r = &x` and `s = &x`, at node 3 on. -/
-def aliasFrame : Lowered :=
+def derefAlias : Lowered :=
   { prog := [{
       locals := [("x", "Box<u64>", .own), ("r", "Box<u64>", .ref), ("s", "Box<u64>", .ref)],
       nodes := [
@@ -1385,32 +1386,34 @@ def aliasFrame : Lowered :=
         nd [.scopeExit [["x", "r", "s"]]] [4],
         nd [retStatus 0] []] }] }
 
-#guard premisesHold aliasFrame
-#guard realizedThroughout (checkRunUntil aliasFrame (· == (0, 3)))
-#guard placePremisesAt aliasFrame (0, 3) (via "r") (via "s")
-#guard !disjointButOverlapAt aliasFrame (0, 3) (via "r") (via "s")
-#guard !coverDisjointButOverlapAt aliasFrame (0, 3) (via "r") (B "x")
+#guard premisesHold derefAlias
+#guard realizedThroughout (checkRunUntil derefAlias (· == (0, 3)))
+#guard placePremisesAt derefAlias (0, 3) (via "r") (via "s")
+#guard !disjointButOverlapAt derefAlias (0, 3) (via "r") (via "s")
+#guard !coverDisjointButOverlapAt derefAlias (0, 3) (via "r") (B "x")
 
 /-! ### A descriptor word that is the slots
 
-`OverlapSound`. A measure step is separated from every step that selects
-slots, but `.measure m` takes any word, and the word `Layout.slots` is the
+`measureSlots`, against `OverlapSound`. A measure step is separated from
+every step that selects slots, but `.measure m` takes any word, and the word
+`Layout.slots` is the
 part every slot lies under: `w.slots` and `w[0]` overlap. A measure now
 separates from a step that selects slots only when it names a word before
 them, `m < Layout.slots`. -/
 
 /-- The measure at the slots' word. -/
-def slotsWord : RPlace T := at_ "w" [.measure Layout.slots]
+def measureSlots : RPlace T := at_ "w" [.measure Layout.slots]
 
 #guard premisesHold (ringFrame ringTwo [.ltLen 100 (B "w")])
 #guard realizedThroughout (checkRunUntil (ringFrame ringTwo [.ltLen 100 (B "w")]) (· == (0, 2)))
-#guard placePremisesAt (ringFrame ringTwo [.ltLen 100 (B "w")]) (0, 2) slotsWord (ringAt 100)
-#guard !disjointButOverlapAt (ringFrame ringTwo [.ltLen 100 (B "w")]) (0, 2) slotsWord (ringAt 100)
+#guard placePremisesAt (ringFrame ringTwo [.ltLen 100 (B "w")]) (0, 2) measureSlots (ringAt 100)
+#guard !disjointButOverlapAt (ringFrame ringTwo [.ltLen 100 (B "w")]) (0, 2) measureSlots (ringAt 100)
 
 /-! ### Two subscripts of one storage that carry different types
 
-`OverlapSound` and `SameOrDisjointSound`. A subscript step carries its base's
-type, whose subscript cell the judgment reads (`indexPair`), and the machine
+`mixedSubscriptTypes`, against `OverlapSound`, and `mixedPartTypes`, against
+`SameOrDisjointSound`. A subscript step carries its base's type, whose
+subscript cell the judgment reads (`indexPair`), and the machine
 selects each step's slot by its own step's cell. On a full ring of capacity 2
 whose `head` is 1, `w[0]` read as a ring's subscript selects slot 1, and
 `w[1]` read as a `Slots`' subscript selects slot 1 too, while the judgment
@@ -1421,7 +1424,7 @@ the ring's selects the slots in the order 1, 0 and the `Slots`' in the order
 (`typesDiffer`). -/
 
 /-- A full ring of capacity 2 whose `head` is 1. -/
-def ringHeadOne : Owned := storage 2 2 1 [some (u 1), some (u 2)]
+def mixedRing : Owned := storage 2 2 1 [some (u 1), some (u 2)]
 
 /-- The facts of the instance: the two offsets are distinct and below `len`. -/
 def mixedFacts : List (Query T) := [.ne 100 101, .ltLen 100 (B "w"), .ltLen 101 (B "w")]
@@ -1429,17 +1432,18 @@ def mixedFacts : List (Query T) := [.ne 100 101, .ltLen 100 (B "w"), .ltLen 101 
 /-- `w[i]` read as a `Slots`' subscript. -/
 def slotsSub (i : Sym) : RPlace T := at_ "w" [.index "Slots<u64>" i]
 
-#guard premisesHold (ringFrame ringHeadOne mixedFacts)
-#guard realizedThroughout (checkRunUntil (ringFrame ringHeadOne mixedFacts) (· == (0, 2)))
-#guard placePremisesAt (ringFrame ringHeadOne mixedFacts) (0, 2) (ringAt 100) (slotsSub 101)
-#guard !disjointButOverlapAt (ringFrame ringHeadOne mixedFacts) (0, 2) (ringAt 100) (slotsSub 101)
-#guard !sameButDifferAt (ringFrame ringHeadOne []) (0, 2) (at_ "w" [.part "Ring<u64>" .filled])
+#guard premisesHold (ringFrame mixedRing mixedFacts)
+#guard realizedThroughout (checkRunUntil (ringFrame mixedRing mixedFacts) (· == (0, 2)))
+#guard placePremisesAt (ringFrame mixedRing mixedFacts) (0, 2) (ringAt 100) (slotsSub 101)
+#guard !disjointButOverlapAt (ringFrame mixedRing mixedFacts) (0, 2) (ringAt 100) (slotsSub 101)
+#guard !sameButDifferAt (ringFrame mixedRing []) (0, 2) (at_ "w" [.part "Ring<u64>" .filled])
   (at_ "w" [.part "Slots<u64>" .filled])
 
 /-! ### What the statement needs of the references a frame holds
 
-`OverlapSound`. Two facts of a frame's store that no judgment at a node
-states: a reference parameter's entry target lies outside the frame's
+`dupStore` and `entryTargetFact`, against `OverlapSound`. Two facts of a
+frame's store that no judgment at a node states: a reference parameter's
+entry target lies outside the frame's
 activation, so `rootsApart` separates it from the body's own bindings; and
 the elements of a range a reference parameter holds are distinct places, so
 two subscripts proved distinct and below its `len` select different
@@ -1477,20 +1481,21 @@ def dupStore : Store :=
 def paramAt (i : Sym) : RPlace T := ⟨.refParam "r", [.index "Range<u64>" i]⟩
 
 /-- `x`, and the entry target of the parameter `r` being `x`. -/
-def selfStore : Store :=
+def entryTargetFact : Store :=
   { roots := [(.binding oneAct "x", .owned (boxed (u 1))),
       (.binding oneAct (entryName "r"), .ref (Place.binding oneAct "x"))],
     acts := [oneAct] }
 
 #guard storeDisjointButOverlap dupStore (paramAt 100) (paramAt 101)
-#guard storeDisjointButOverlap selfStore ⟨.refParam "r", []⟩ (B "x")
+#guard storeDisjointButOverlap entryTargetFact ⟨.refParam "r", []⟩ (B "x")
 #guard !heldWellFormed dupStore oneAct && entryTargetsOutside dupStore oneAct
-#guard !heldWellFormed selfStore oneAct && rangesWellFormed selfStore
+#guard !heldWellFormed entryTargetFact oneAct && rangesWellFormed entryTargetFact
 
 /-! ### Ranges formed over a slot map that is not injective
 
-The elements of a range a formation selects are distinct only where the slot
-map of the type it steps over is injective. `keyCells` gives `Keys<u64>` a
+`nonInjectiveRange` and `allOverEntries`. The elements of a range a formation
+selects are distinct only where the slot map of the type it steps over is
+injective. `keyCells` gives `Keys<u64>` a
 range kind and a slot map that sends every offset to slot 0, so the accepted
 formation `&w[0..2]` selects slot 0 twice; and `entryCells` gives
 `Entries<u64>` no range kind and the same slot map, where the accepted
@@ -1527,7 +1532,7 @@ value and slot 1 none. -/
 def oneSlotTwo : Owned := storage 2 2 0 [some (u 1), none]
 
 /-- `w : Keys<u64>`, then `r = &w[a..b]` with `a = 0` and `b = 2`. -/
-def keyRange : Lowered :=
+def nonInjectiveRange : Lowered :=
   { prog := [{
       locals := [("w", "Keys<u64>", .own), ("a", "u64", .own), ("b", "u64", .own), ("r", "Keys<u64>", .ref)],
       syms := [(100, "a"), (102, "b")],
@@ -1540,7 +1545,7 @@ def keyRange : Lowered :=
     facts := [(0, .le 100 102), (0, .leLen 102 (B "w"))] }
 
 /-- `e : Entries<u64>`, then `r = &e.all`. -/
-def entriesAll : Lowered :=
+def allOverEntries : Lowered :=
   { prog := [{
       locals := [("e", "Entries<u64>", .own), ("r", "Entries<u64>", .ref)],
       nodes := [
@@ -1559,16 +1564,16 @@ def selectsTwice (tc : TypeCells T) (st : Store) (p : RPlace T) : Bool :=
   | [a, b] => a == b
   | _ => false
 
-#guard accepted keyCells keyRange.pr keyRange.prog
+#guard accepted keyCells nonInjectiveRange.pr nonInjectiveRange.prog
 #guard selectsTwice keyCells (oneSlotStore "w") (at_ "w" [.range "Keys<u64>" 100 102])
 #guard (keyCells.rangeKind "Keys<u64>").isSome && !(keyCells.subscript "Keys<u64>").injective
-#guard !accepted entryCells entriesAll.pr entriesAll.prog
+#guard !accepted entryCells allOverEntries.pr allOverEntries.prog
 #guard selectsTwice entryCells (oneSlotStore "e") (at_ "e" [.segAll "Entries<u64>"])
 
 /-! ### Slot steps of a type whose slot map is not injective
 
-`OverlapSound`. Two index steps separate only on a base whose subscript cell
-is injective (`indexPair`), but two range steps, an index beside a range, two
+`nonInjectiveSteps`, against `OverlapSound`. Two index steps separate only on
+a base whose subscript cell is injective (`indexPair`), but two range steps, an index beside a range, two
 pages and a window's parts separate by their offsets alone, and the elements
 an earlier step selected are distinct only where that step's type is
 injective. Under `keyCells`, whose `Keys<u64>` sends every offset to slot 0,
