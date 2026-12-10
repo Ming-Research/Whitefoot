@@ -215,12 +215,14 @@ def Control.releasedPlaces {P : Type} : Control P → List Place
   | .scopeExit _ rel _ => rel.map (·.1)
   | _ => []
 
-/-- The places of the releases a strand owes. -/
+/-- The places of the releases a strand owes. An end of life and the drop of
+an activation a self-tail transfer replaced owe no release of a place. -/
 def pendingPlaces (ps : List Pending) : List Place :=
   ps.filterMap fun p =>
     match p with
     | .release q _ => some q
     | .endOfLife .. => none
+    | .drop _ => none
 
 section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
