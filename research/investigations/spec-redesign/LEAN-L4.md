@@ -814,7 +814,11 @@ the judgment got wrong at each of its nine valuations, 140, 140, 110, 140,
 overlapping. On commit `d8346ee44`, with the first three rows' corrections,
 the check (run 48118107116) counted no wrong pair, no wrong cover and the same
 verdicts, which the oracle's guard `verdictCounts` now fixes.
-`nonInjectiveSteps` was found after those corrections.
+`nonInjectiveSteps` was found after those corrections; on commit
+`8ff2a93ae`, before its correction, the check (run 48514591514) ran its
+guards green. `dupStore`'s range first held slots of a binding of the frame's
+own activation, so it broke both clauses of conjunct 8; its storage is now the
+named constant `W`, and it breaks the range clause alone.
 
 | Instance | Statement it broke | Why | Correction |
 | --- | --- | --- | --- |

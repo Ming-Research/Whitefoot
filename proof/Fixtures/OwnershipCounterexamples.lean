@@ -1469,11 +1469,12 @@ def storeDisjointButOverlap (st : Store) (p q : RPlace T) : Bool :=
     shapedAlong cells ringVal st oneAct p && shapedAlong cells ringVal st oneAct q &&
     (selPlaces cells ringVal st oneAct p).any fun a => (selPlaces cells ringVal st oneAct q).any a.overlaps
 
-/-- `w`, and the entry target of the range parameter `r` holding slot 0 of
-`w` twice. -/
+/-- The named constant `W`, and the entry target of the range parameter `r`
+holding slot 0 of `W` twice: a target outside the activation, so that only
+the range's elements break what the frame must hold. -/
 def dupStore : Store :=
-  let w := Place.binding oneAct "w"
-  { roots := [(.binding oneAct "w", .owned ringTwo),
+  let w : Place := ⟨.constant "W", []⟩
+  { roots := [(.constant "W", .owned ringTwo),
       (.binding oneAct (entryName "r"), .range w [w.below [Layout.slots, 0], w.below [Layout.slots, 0]])],
     acts := [oneAct] }
 
