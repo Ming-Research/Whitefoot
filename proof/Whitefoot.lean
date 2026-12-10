@@ -157,6 +157,7 @@ import Whitefoot.DerivationProof.Elaborate
 import Whitefoot.DerivationProof.Decide
 import Whitefoot.DerivationProof.Choice
 import Whitefoot.DerivationProof.Setwise
+import Whitefoot.DerivationProof.Compose
 import Whitefoot.Modules.View
 import Whitefoot.Modules.Graph
 import Whitefoot.Modules.Inventory
