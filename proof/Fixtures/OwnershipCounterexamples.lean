@@ -1568,8 +1568,42 @@ def selectsTwice (tc : TypeCells T) (st : Store) (p : RPlace T) : Bool :=
 #guard accepted keyCells nonInjectiveRange.pr nonInjectiveRange.prog
 #guard selectsTwice keyCells (oneSlotStore "w") (at_ "w" [.range "Keys<u64>" 100 102])
 #guard (keyCells.rangeKind "Keys<u64>").isSome && !(keyCells.subscript "Keys<u64>").injective
-#guard !accepted entryCells allOverEntries.pr allOverEntries.prog
 #guard selectsTwice entryCells (oneSlotStore "e") (at_ "e" [.segAll "Entries<u64>"])
+
+/-- Whether the checker refuses a program, and only by REF-4's rule. -/
+def refusedByRef4 (tc : TypeCells T) (L : Lowered) : Bool :=
+  let rs := checkOwnership tc L.pr L.prog
+  !rs.isEmpty && rs.all (·.rule == "REF-4")
+
+/-- `w : t`, then `r = &w` through one step, `k` holding 0. -/
+def selectorForm (t : T) (step : StepR T) : Lowered :=
+  { prog := [{
+      locals := [("w", t, .own), ("k", "u64", .own), ("r", t, .ref)],
+      syms := [(100, "k")],
+      nodes := [
+        nd [.init "w" (.leaf (lit oneSlotTwo)), .init "k" (.leaf (lit (u 0)))] [1],
+        nd [.formRef "r" (at_ "w" [step])] [2],
+        nd [.scopeExit [["w", "k", "r"]]] [3],
+        nd [retStatus 0] []] }] }
+
+/-- Whether the checker accepts `selectorForm t step` under cells `tc`. -/
+def selectorAccepted (tc : TypeCells T) (t : T) (step : StepR T) : Bool :=
+  accepted tc (selectorForm t step).pr (selectorForm t step).prog
+
+/-- The fixtures' cells, with `Slots<u64>` a run of segments. -/
+def segCells : TypeCells T := { cells with segmented := fun t => t == "Slots<u64>" }
+
+/- REF-4's formation check: a page selection over the paged `Paged<u64>` and,
+under `segCells`, `all` and a segment index over `Slots<u64>` are accepted;
+over `Slots<u64>` under the fixtures' cells, which give it no page size and
+no segments, each is refused by REF-4, as `allOverEntries` is. -/
+#guard refusedByRef4 entryCells allOverEntries
+#guard selectorAccepted cells "Paged<u64>" (.page "Paged<u64>" 100)
+#guard selectorAccepted segCells "Slots<u64>" (.segAll "Slots<u64>")
+#guard selectorAccepted segCells "Slots<u64>" (.segment "Slots<u64>" 100)
+#guard refusedByRef4 cells (selectorForm "Slots<u64>" (.page "Slots<u64>" 100))
+#guard refusedByRef4 cells (selectorForm "Slots<u64>" (.segAll "Slots<u64>"))
+#guard refusedByRef4 cells (selectorForm "Slots<u64>" (.segment "Slots<u64>" 100))
 
 /-! ### Slot steps of a type whose slot map is not injective
 
