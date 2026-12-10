@@ -41,9 +41,11 @@ Parts L5 and L9 are proved in pieces, items with files under `proof/Whitefoot/Op
 - rejected: an agent proposed five larger L5 pieces after the first: all rows' Result facts, float values, accumulation with windows, intervals with small theorems, and composition; the owner rejected it, because only four could run at once and all rows' Result facts, the longest, set the time.
 - rejected: an agent proposed proving all of L5's statements in one item, one piece after another; the owner rejected it, because it is the slowest way, writes on one account, and a restated statement redoes more of the work.
 
-### decision l5-accumulation-statements-speak-of-a-programs-inventory
-Part L5's accumulation statements that read `Bool`'s values, `AccumulationIdentityBool` and `AccumulationIdentityLaws`, speak of a program's inventory (`Inventory.of`), as L3's do.
+### decision l5-statements-reading-prelude-enums-speak-of-a-programs-inventory
+Part L5's statements that read prelude enums' values, `AccumulationIdentityBool`, `AccumulationIdentityLaws` and `ResultsInResultType`, speak of a program's inventory (`Inventory.of`), as L3's do.
 - rejected: an agent proposed keeping every inventory with a premise that it declares `Bool` as the prelude does; the owner rejected it, because it needs a new definition that every proof reading the two statements carries, for a generality no program uses.
+- rejected: an agent proposed keeping `ResultsInResultType` over every inventory with a premise that it holds the prelude's declarations; the owner rejected it, because no other statement of the model takes a premise of that form.
+- rejected: an agent proposed rows that give a `Bool` or a `Result` admitting their operand types only at an inventory that declares it; the owner rejected it, because it changes the model's selection of rows, while the specification's prelude is always there.
 
 ### decision l5-window-facts-speak-of-admitted-applications-and-layouts-that-read-back
 Part L5's `WindowRowFactsSound` speaks of an application its row's Operand types cell admits, under any layout that gives a head exactly to a ring and reads back each window it stores.
@@ -60,6 +62,16 @@ Part L4's proofs are split into blocks, block F into four parts, each an item wi
 - rejected: an agent proposed proving all 21 statements of part L4 in one item; the owner rejected it, because one long item uses none of the parallel work the three accounts allow.
 - replaced: block F as one item with the one file `Calls.lean` was on main; the owner changed it, because the corrections of shared definitions other blocks wait for would reach main only with several thousand lines of proof, at the highest cost of review and rework and with no parallel work.
 - rejected: an agent proposed two parts of block F, the corrections with two easier proofs, then calls, returns, waiting frames and call aliasing as one; the owner rejected it, because the shared definitions reach main later and the second part, two to three thousand lines, would likely split again.
+
+### decision l4-block-d-is-proved-in-six-parts
+Part L4's block D is proved in six parts, each an item, in three rounds; a part reads a merged part's lemmas and a part written beside it only through its statement as a premise.
+- rejected: an agent proposed three items for block D: its corrections, `RowEventsAgree` whole and the two step theorems; the owner rejected it, because the item proving the whole statement, about three thousand lines, would be the chapter's longest and set its time.
+- rejected: an agent proposed proving block D in one item; the owner rejected it, because it is the slowest way, and the corrections the other blocks wait for would reach main only with all of its proofs.
+
+### decision captured-symbols-are-kept-by-a-premise
+The Lean model's statements about runs take as a premise that a step keeps the value of each captured symbol a valid reference names, and of every symbol of a waiting frame.
+- rejected: an agent proposed that the machine record each captured value in its trace and the valuation be read from it; the owner rejected it, because the machine and its record change, every block's proofs follow, and a symbol read again still needs a rule.
+- rejected: an agent proposed that the checker end a reference when the binding its index was read from is written; the owner rejected it, because REF-1 keeps the reference, and a loop that advances an index while holding a reference would be refused.
 
 ### decision l4-no-hole-observed-covers-every-read
 Part L4's `NoHoleObserved` speaks of every place a node reads, through a reference variable or from a named constant too, by the frame invariant's `heldFits` and the premise `constantsHeld`.

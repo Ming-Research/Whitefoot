@@ -375,6 +375,118 @@ invariant holds, to `m'`. -/
 def StepFrom (R : Realized C P Ty) (m : Machine P) (s : StrandId) (st : Strand P) (m' : Machine P) : Prop :=
   R.Reached m ∧ R.AllAgree m ∧ m.strand? s = some st ∧ stepBy R.code R.env m s = some m'
 
+/-- The realized run with every machine's frames valued as at machine `m`: a
+statement about the machine just after a row (`Machine.afterRow`), which no
+run reaches, judges its frames under the valuation of the step's own machine.
+-/
+def valuedAt (R : Realized C P Ty) (m : Machine P) : Realized C P Ty :=
+  { R with val := fun _ g => R.val m g }
+
+end Realized
+
+end
+
+/-! ## The valuation across a step
+
+A frame's agreement reads the valuation only at the captured symbols the
+references the state holds valid name (`AState.heldSyms`), and a realized
+run's step keeps those of the first frame of each strand and every symbol of
+a frame that waits (`CapturesKept`). So agreement under the valuation of the
+machine a step starts from is agreement under the next machine's, and the
+statements about the machine just after a row (`RowEventsAgree`,
+`SuspendedFramesAgree`) are stated under the former. -/
+
+section
+variable {Ty : Type} [DecidableEq Ty]
+
+/-- A frame agrees with a state alike under two valuations equal on the
+symbols the state's valid references name. -/
+theorem frameAgrees_congr_val {tc : TypeCells Ty} {v w : Valuation} {store : Store} {trace : History}
+    {rootTy : Root → Option Ty} {b : Body Ty} {act : ActId} {holes releasing : List Place} {a : AState Ty}
+    (h : ∀ i ∈ a.heldSyms, v i = w i) :
+    frameAgrees tc v store trace rootTy b act holes releasing a =
+      frameAgrees tc w store trace rootTy b act holes releasing a := by
+  unfold frameAgrees
+  congr 1
+  apply own_all_congr
+  intro x hx
+  try dsimp only
+  cases hinv : x.invalid with
+  | some _ => simp
+  | none =>
+    have hl : ∀ l ∈ x.targets, ∀ i ∈ l.known.steps.flatMap StepR.syms, v i = w i :=
+      fun l hl i hi => h i (mem_heldSyms hx hinv hl hi)
+    simp only [Option.isSome_none, Bool.false_or]
+    cases hr : store.root? (.binding act x.name) with
+    | none => rfl
+    | some held =>
+      try dsimp only
+      cases ht : held.targets with
+      | none => rfl
+      | some ts =>
+        try dsimp only
+        rw [own_any_congr (fun l hl' => locHolds_congr (tc := tc) (st := store) (act := act) l ts held.base
+          (hl l hl'))]
+
+end
+
+section
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
+
+/-- Across a step of a realized run, the first frame of a strand agrees with
+the state on entry to its node under the next machine's valuation exactly
+when it does under the valuation the frame of its activation had in the
+machine the step starts from (`CapturesKept`). -/
+theorem frameAgrees_of_capturesKept {R : Realized C P Ty}
+    (hreal : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
+    {m m' : Machine P} {s t t' : StrandId} {st st' : Strand P} {g g' : Frame P} {rest : List (Frame P)}
+    (hreach : Reaches R.code R.env (Machine.start R.code) m) (hstep : stepBy R.code R.env m s = some m')
+    (hst : m.strand? t = some st) (hg : g ∈ st.frames) (hst' : m'.strand? t' = some st')
+    (hfr : st'.frames = g' :: rest) (hact : g'.act = g.act) {fn j : Nat} {b : Body Ty} {a : AState Ty}
+    (hn : R.nodeOf g'.point = some (fn, j)) (hb : R.prog[fn]? = some b) (ha : R.stateAt fn j = some a)
+    (store : Store) (trace : History) (rootTy : Root → Option Ty) (act : ActId) (holes releasing : List Place) :
+    frameAgrees R.tc (R.val m' g') store trace rootTy b act holes releasing a =
+      frameAgrees R.tc (R.val m g) store trace rootTy b act holes releasing a := by
+  have hk := (capturesKept_of_realizes hreal m m' s t t' st st' g g' hreach hstep hst hg hst' hact).1 rest hfr
+    fn j b a hn hb (Realized.ins_of_stateAt hb ha)
+  exact frameAgrees_congr_val hk
+
+namespace Realized
+
+/-- A frame agrees at machine `x` under the valuations of machine `m`
+(`valuedAt`) exactly when it agrees at a machine `y` of `x`'s store and trace,
+where `y` gives the frame `m`'s valuation. -/
+theorem frameAgreesAt_valuedAt {R : Realized C P Ty} {m x y : Machine P} {frames : List (Frame P)} {g : Frame P}
+    {holes releasing : List Place} (hs : y.store = x.store) (ht : y.trace = x.trace) (hv : R.val y g = R.val m g) :
+    (R.valuedAt m).FrameAgreesAt x frames g holes releasing ↔ R.FrameAgreesAt y frames g holes releasing := by
+  unfold FrameAgreesAt valuedAt
+  rw [hs, ht, hv] <;> exact Iff.rfl
+
+/-- A frame that waits covers, and keeps apart, what the frame above it may
+write at machine `x` under the valuations of machine `m` exactly when it does
+at a machine `y` of `x`'s store: the clause reads no valuation
+(`waitsHeld`). -/
+theorem waitsHeldAt_valuedAt {R : Realized C P Ty} {m x y : Machine P} {g above : Frame P}
+    (hs : y.store = x.store) :
+    (R.valuedAt m).WaitsHeldAt x g above ↔ R.WaitsHeldAt y g above := by
+  unfold WaitsHeldAt valuedAt
+  rw [hs] <;> exact Iff.rfl
+
+/-- The frames that wait agree at machine `x` under the valuations of machine
+`m` exactly when they agree at a machine `y` of `x`'s store and trace that
+gives each of them `m`'s valuation, as a step keeps a waiting frame's
+(`CapturesKept`). -/
+theorem suspendedAgree_valuedAt {R : Realized C P Ty} {m x y : Machine P} {frames : List (Frame P)}
+    (hs : y.store = x.store) (ht : y.trace = x.trace) :
+    ∀ (holes : List Place) (above : Frame P) (callers : List (Frame P)),
+      (∀ g ∈ callers, R.val y g = R.val m g) →
+      ((R.valuedAt m).SuspendedAgree x frames holes above callers ↔ R.SuspendedAgree y frames holes above callers)
+  | _, _, [], _ => by simp [SuspendedAgree]
+  | holes, above, g :: rest, hv => by
+    simp only [SuspendedAgree]
+    rw [frameAgreesAt_valuedAt hs ht (hv g List.mem_cons_self), waitsHeldAt_valuedAt hs,
+      suspendedAgree_valuedAt (frames := frames) hs ht _ g rest (fun g' hg' => hv g' (List.mem_cons_of_mem _ hg'))]
+
 end Realized
 
 end
@@ -394,10 +506,13 @@ def FramesAgree : Prop :=
 with the state on entry to its node to the machine after the events, where
 it agrees with the state after the node, but at the place the step's control
 writes later (`Control.pendingDest`) and the places it releases
-(`Control.releasedPlaces`). A transfer's node is left out: its row writes the
-parameters, which the state after the node holds dead, and its step goes on
-with the state on entry to the body (`entryState`), which no edge reaches, so
-`GotoStepAgrees` judges it against that state. -/
+(`Control.releasedPlaces`), under the valuation of the step's machine: the
+machine after the row is no machine a run reaches, and the captured symbols
+the agreement reads keep their values across the step (`CapturesKept`,
+`frameAgrees_of_capturesKept`). A transfer's node is left out: its row writes
+the parameters, which the state after the node holds dead, and its step goes
+on with the state on entry to the body (`entryState`), which no edge reaches,
+so `GotoStepAgrees` judges it against that state. -/
 def RowEventsAgree : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (fn j : Nat) (b : Body Ty) (node : Node Ty) (a o : AState Ty) (store : Store)
@@ -407,8 +522,8 @@ def RowEventsAgree : Prop :=
     R.stateAt fn j = some a → R.outAt fn j = some o →
     frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames) b f.act [] [] a = true →
     R.result m st f = .ok store evs ctl →
-    frameAgrees R.tc (R.val (m.afterRow s store evs) f) store (m.afterRow s store evs).trace (R.rootTy st.frames)
-      b f.act ctl.pendingDest.toList ctl.releasedPlaces o = true
+    frameAgrees R.tc (R.val m f) store (m.afterRow s store evs).trace (R.rootTy st.frames) b f.act
+      ctl.pendingDest.toList ctl.releasedPlaces o = true
 
 /-- Block E (#926): agreement with the state after a node is agreement with
 the state on entry to each node its edges reach, a successor or the loop
@@ -434,7 +549,9 @@ under a place a `writes` entry of the running frame's row selects
 frame's activation or under one of its own `writes` entries' places, is no
 proper prefix of a place a reference it holds valid selects, and is in no
 binding it holds dead (`waitsHeld`); and the written place is a part of the
-writer's parameter's type in every value that contains it (`refsTyped`). -/
+writer's parameter's type in every value that contains it (`refsTyped`). The
+frames are valued as at the step's machine (`Realized.valuedAt`): a frame that
+waits keeps every symbol's value across the step (`CapturesKept`). -/
 def SuspendedFramesAgree : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
@@ -442,7 +559,7 @@ def SuspendedFramesAgree : Prop :=
     R.Reached m → RunningFrame R.code R.env m s st f → st.frames = f :: callers →
     R.FrameAgreesAt m st.frames f [] [] → R.SuspendedAgree m st.frames [] f callers →
     R.result m st f = .ok store evs ctl →
-    R.SuspendedAgree (m.afterRow s store evs) st.frames ctl.pendingDest.toList f callers
+    (R.valuedAt m).SuspendedAgree (m.afterRow s store evs) st.frames ctl.pendingDest.toList f callers
 
 /-- Block F, part 2 (#929): at a reached machine whose running frame agrees
 with the state on entry to its node, every write its row's step makes

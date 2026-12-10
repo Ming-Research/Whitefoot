@@ -1158,8 +1158,9 @@ def untyped : List String :=
 /-! ## Runs of the accepted cases
 
 Each accepted case's lowered code realizes it at every step of its run, its
-run ends, with its status where it returns one, every frame agrees with the
-analysis at every step (`FramesAgree`), and the conclusions of
+run ends, with its status where it returns one, each step keeps the captured
+symbols the frames' agreement reads (`CapturesKept`), every frame agrees with
+the analysis at every step (`FramesAgree`), and the conclusions of
 `ConsumedNotReused`, `ValidReferenceExists`, `StaticValidityIsRefValid`,
 `NoHoleObserved` and `ReleasedExactlyOnce` hold at every step. -/
 

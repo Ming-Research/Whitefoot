@@ -677,27 +677,59 @@ def stepsAt (m : Machine Pt) (stop : Pt → Bool) : Bool :=
     | .run, [], f :: _ => !st.completed && stop f.point
     | _, _, _ => false
 
-/-- Run for at most `fuel` steps, checking each machine, and end once the
-checks of a step at a point `stop` names are made. -/
-def checkFrom (L : Lowered) (stop : Pt → Bool) : Nat → Machine Pt → Vals → List Finding → Report
-  | 0, m, _, acc => ⟨m, acc⟩
-  | n + 1, m, vals, acc =>
+/-- The captured symbols the step to machine `m` moved that its frames'
+agreement reads (`CapturesKept`), under the valuation the run keeps: for the
+first frame of a strand whose activation the machine before had, each symbol
+the references valid on entry to its node name (`AState.heldSyms`) whose
+value is not the one it had there; and for each frame below it, each symbol
+whose value is not. `before` and `now` are the values of the machine before
+and of `m`, and `acts` the activations of the machine before. -/
+def capturesMoved (L : Lowered) (m : Machine Pt) (before now : Vals) (acts : List ActId) : List Finding :=
+  m.strands.flatMap fun st =>
+    match st.frames with
+    | [] => []
+    | f :: waiting =>
+      let held : List Sym :=
+        match L.prog[f.point.1]? with
+        | some b =>
+          match ((analyzeBody cells (L.pr f.point.1) b).pass.ins[f.point.2]?).bind id with
+          | some a => a.heldSyms.eraseDups
+          | none => []
+        | none => []
+      (if acts.contains f.act then
+        held.filterMap fun i =>
+          if valOf now f.act i == valOf before f.act i then none
+          else some ("CapturesKept", s!"function {f.point.1} node {f.point.2}: symbol {i}")
+      else []) ++
+      waiting.flatMap fun g =>
+        now.filterMap fun ((a, i), v) =>
+          if a == g.act && valOf before a i != v then
+            some ("CapturesKept", s!"function {g.point.1} node {g.point.2}, waiting: symbol {i}")
+          else none
+
+/-- Run for at most `fuel` steps, checking each machine and the captured
+symbols each step keeps (`capturesMoved`), and end once the checks of a step
+at a point `stop` names are made. `vals` and `acts` are the values and the
+activations of the machine before. -/
+def checkFrom (L : Lowered) (stop : Pt → Bool) : Nat → Machine Pt → Vals → List ActId → List Finding → Report
+  | 0, m, _, _, acc => ⟨m, acc⟩
+  | n + 1, m, vals, acts, acc =>
     if m.ended.isSome then ⟨m, acc⟩ else
-    let vals := stepVals L m vals
-    let acc := acc ++ machineChecks L vals m
+    let now := stepVals L m vals
+    let acc := acc ++ capturesMoved L m vals now acts ++ machineChecks L now m
     if stepsAt m stop then ⟨m, acc⟩ else
     match pick L {} m with
-    | some m' => checkFrom L stop n m' vals acc
+    | some m' => checkFrom L stop n m' now (m.strands.flatMap fun st => st.frames.map (·.act)) acc
     | none => ⟨m, acc⟩
 
 /-- Run lowered code from its start with its checks. -/
 def checkRun (L : Lowered) (fuel : Nat := 400) : Report :=
-  checkFrom L (fun _ => false) fuel (Machine.start L) [] []
+  checkFrom L (fun _ => false) fuel (Machine.start L) [] [] []
 
 /-- Run lowered code from its start with its checks, up to and including the
 checks of the first step at a point `stop` names. -/
 def checkRunUntil (L : Lowered) (stop : Pt → Bool) (fuel : Nat := 400) : Report :=
-  checkFrom L stop fuel (Machine.start L) [] []
+  checkFrom L stop fuel (Machine.start L) [] [] []
 
 /-- The code a run ended with, if it ended. -/
 def Report.exit (r : Report) : Option Nat :=

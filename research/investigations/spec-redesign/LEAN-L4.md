@@ -33,7 +33,7 @@ other.
 | A | 506 | `Store.lean`, `Common.lean`, `Interface.lean` | the shared lemmas; `framesAgree_of_obligations` | none |
 | B | 815 | `Overlap.lean` | `OverlapSound`, `SameOrDisjointSound`, `CoverSound`, `ContentWriteKeepsValidity`, `WindowPartsSound` | none |
 | C | 816 | `Static.lean` | `HeaderSummaryConverges`, `ReleaseTraversalTerminates`, `NodropNeverReleased` | none |
-| D | 817 | `RowSteps.lean` | `RowEventsAgree`, `GotoStepAgrees`, `CreateStepAgrees`, with `RowEventsAgree`'s text as item 821 changed it (below) | B's; `GotoStepAgrees` also `RowEventsAgree`, E's `EdgeKeepsAgreement` and F's `SuspendedFramesAgree` |
+| D | 817 and five more, as "Block D's parts" below gives | `RowSteps.lean` and one file per part | `RowEventsAgree`, `GotoStepAgrees`, `CreateStepAgrees`, with `RowEventsAgree`'s text as item 821 changed it (below) | B's; `GotoStepAgrees` and `CreateStepAgrees` also `RowEventsAgree`, E's `EdgeKeepsAgreement` and F's `SuspendedFramesAgree` |
 | E | 818 corrected its statements; 926 and 927 prove them | `Joins.lean` (926), `Exits.lean` (927) | `StartAgrees`, `EdgeKeepsAgreement` (926), with `EdgeKeepsAgreement`'s text as items 818 and 821 changed it (below); `ScopeExitStepAgrees`, `OwedStepAgrees` (927) | B's and C's; `ScopeExitStepAgrees` also D's `RowEventsAgree` and F's `SuspendedFramesAgree` |
 | F | 819, 929, 930 and 931, as "Block F's parts" below gives; item 928 delivers the block to item 814 | `Calls.lean` and one file per part | `SuspendedFramesAgree`, `CallEntryAgrees`, `ReturnAgrees`, `OtherStepsAgree`, `WritesUnderRow`, `EffectCover`, `CallAliasing` | as "Block F's parts" gives; `EffectCover` reads each function's declared row (`Body.row`) and `CallAliasing` each call's written paths, both through `RealizesProgram`'s premises `rowsCover` and `writesFromRows`, part L6's (item 494) |
 | G | 820 | `Consequences.lean` | `ConsumedNotReused`, `ValidReferenceExists`, `HeaderSummaryCovers`, `StaticValidityIsRefValid`, `ResolveAgreesWithConcretize`, `NoHoleObserved`, `RangeLenIsDifference`, `NoReferenceInValues`, `ReleaseFixedPerEdge`, `ReleaseWalkOrder` | `FramesAgree` and B's |
@@ -55,6 +55,37 @@ records it under "Corrections before the proofs" below, and asks the owner in
 a question, since the other blocks prove against the statement it changes. A
 defect of a rule of `spec/next/` itself is amended there as a draft rule is.
 
+### Block D's parts
+
+Block D is about four thousand lines of Lean by item 817's count of its
+lemmas, an estimate: a node has twenty kinds of event, each judged against
+every conjunct of the invariant, and the three statements were false as
+written at six places ("Block D's instances" below). It is proved in six
+parts, each an item, in three rounds: part 1 first, parts 2 and 3 together
+once it has merged, and parts 4, 5 and 6 together once part 2 has merged. A
+part reads a part that has merged through its lemmas, and one written beside
+it only through its statement as a premise.
+
+| Part | File | What it does | Premises it may take |
+| --- | --- | --- | --- |
+| 1 (item 817) | `Realizes.lean`, `References.lean`, `OwnProofs/Interface.lean`, `OwnProofs/Common.lean` | the six corrections of "Block D's instances", and the shared lemmas: a frame's agreement is the same under the valuations before and after a step of a realized run (`frameAgrees_of_capturesKept`), and the agreement of a frame and of the frames that wait depends on a machine only through its store, its trace and the frames' valuations | none |
+| 2 (item 924), the skeleton | `OwnProofs/RowSteps.lean` | states, in `OwnProofs/Interface.lean`, one statement per conjunct of `frameAgrees` and the statements of parts 4 to 6, and proves `RowEventsAgree` from them | the statements it states |
+| 3 (item 920), the steps | `OwnProofs/RowNext.lean` | `GotoStepAgrees`, the transfer's edge to node 0 included, and `CreateStepAgrees` | `RowEventsAgree`, E's `EdgeKeepsAgreement`, F's `SuspendedFramesAgree` |
+| 4 (item 921), what a node's events establish | `OwnProofs/RowEstablished.lean` | the values a step leaves fit their types (`fitsIn`, from `fitsAfter`); the reference parameters' entries are apart (`rowsApartHeld`); a reference the node binds holds a selection of one of its locations that exists, fits its declared type and is well formed | B's |
+| 5 (item 922), the judgment's soundness | `OwnProofs/RowInvalidation.lean` | where the analysis keeps a reference valid across an access of a node, the machine's relation between that access and the reference's targets does not end it | B's, `OverlapSound` with its bounds read from the store |
+| 6 (item 923), what a write keeps | `OwnProofs/RowKept.lean` | after an access that does not end it, a reference still valid keeps its selection (`concretize`), its targets' existence, its validity by the trace, its fit and its bounds | part 5's statement |
+
+Part 2 states parts 4 to 6 over the store after a prefix of the row's
+accesses, since a formation is judged where its row stands and a node has
+several events; its proof of `RowEventsAgree` from them is what shows the
+statements enough. What part 3 needs beside its premises: that a realized run
+has one strand, the machine after a `goto` or a creation in terms of
+`Machine.afterRow`, and the state at the next node from the step clause at
+the machine reached. A transfer's node has no successor, so
+`EdgeKeepsAgreement` does not cover its edge to node 0: part 3 proves the
+entry's agreement from what a transfer leaves (`transferLeaves`,
+`entryHeld`) and the invariant's clauses on the argument temporaries.
+
 ## The frame invariant
 
 `frameAgrees` (`OwnProofs/Interface.lean`) says that one frame of an activation
@@ -66,8 +97,10 @@ the strand's frames, `stackRootTy`):
 1. each own-mode binding the state holds live holds a value that fits its
    declared type (`fitsTy`);
 2. each reference variable the state holds valid holds a reference that one
-   of its locations selects in the store (`locHolds`), to places that exist,
-   valid by the trace (`refValid`);
+   of its locations selects in the store, with each subscript of the
+   location's known prefix below its base's `len` and each range's end at
+   most it, by the values its captured symbols have (`locHolds`,
+   `Loc.boundedAt`), to places that exist, valid by the trace (`refValid`);
 3. each argument temporary `$arg i` of a self-tail call holds an owned value
    that fits parameter `i`'s type, or a reference to places holding values
    that fit the parameter's referent or element type;
@@ -381,8 +414,13 @@ not a transfer's (`frameChecks`, finding kind `RowEventsAgree`), which
 construct table must give of the code it lowers a program to, and what the
 statements read of code:
 
-- each step of a running frame makes its node's accesses and ends with its
-  node's control (`stepActs`), and leaves what its node gives (`stepLeaves`):
+- each step of a running frame makes its node's accesses, each at a place a
+  location of the node's access selects with each subscript below its base's
+  `len` and each range's end at most it (`accessesMatch`, `Loc.boundedAt`),
+  and ends with its node's control (`stepActs`), and leaves what its node
+  gives (`stepLeaves`); every reference it holds or passes is selected with
+  the same bound (`locHolds`). The bound is [OP-4]'s and [REF-4]'s, which the
+  part that models OP-4 gives where the state's facts hold (`ProvesHolds`):
   - every reference it writes into a whole root is a binding of the step's
     own activation and is one of three: a reference variable an event of the
     node binds, which a location the variable is bound to selects in the
@@ -403,7 +441,9 @@ statements read of code:
     locations select, each reference parameter's entry target bound to the
     reference it takes (`callArgsMatch`);
   - a self transfer leaves each reference parameter and its entry target
-    holding one reference (`entryHeld`);
+    holding one reference (`entryHeld`), each value parameter holding a value
+    of its declared type and each reference parameter the reference its
+    argument temporary held before the step (`transferLeaves`) [FN-10];
   - after the step the activation's values fit their types as conjuncts 1, 3
     and 4 of the invariant say (`fitsAfter`, `fitsIn`), but at the place the
     step's control writes later (`Control.pendingDest`);
@@ -414,7 +454,17 @@ statements read of code:
   (`CreationsWalkTheirType`), which the fixtures' lowering is proved to meet
   (`lowering_creationsWalkTheirType` in `proof/Fixtures/LoweringWalks.lean`,
   through `RowFinishes`: every control a row can finish with);
-- the entry takes no parameter (`entryTakesNothing`).
+- the entry takes no parameter (`entryTakesNothing`);
+- each step keeps the values of the captured symbols the frames' agreement
+  reads (`CapturesKept`): a frame that waits keeps every symbol's value, and
+  the first frame of a strand each symbol a reference valid on entry to its
+  node names (`AState.heldSyms`). The valuation comes with the code, and
+  parts L8 and L9, which give it, discharge this as they do `ProvesHolds`,
+  given that the lowering gives each formation its own symbols
+  (`recaptureLoop`). It is a conjunct of `RealizesProgram`, not one beside
+  `ProvesHolds` in `RunPremises` and `Reached`, so that one definition changes
+  and every statement has it, as the cells' premise of item 815, part L3's to
+  discharge, is; `StartAgrees` then takes it and does not read it.
 
 Five premises of `RealizesProgram` judge the program, as `programArgsApart`
 does, and are part L6's to discharge, since they are chapter 9's rules of
@@ -436,7 +486,8 @@ calls:
   selection through a reference binds is declared the payload field's type
   (`evTyped`'s `.formRef`, `.formRange` and `.selectRef`, added by item 820
   for invariant conjunct 6, the owner's answer to its question
-  `formation-typed`).
+  `formation-typed`). A creation's binding is of a type that holds a handle
+  (`evTyped`'s `.share`, added by item 817) [EXEC-2].
 - `tailArgsFromParams`: every reference argument of a self-tail call names, in
   the state before it, only places under the function's own reference
   parameters, FN-10's second condition. The transfer that follows ends the
@@ -472,7 +523,14 @@ its declaration (`AState.bind`), and invariant conjunct 1 fits only declared
 own-mode bindings, so `ConsumedNotReused`'s proof reads this. The construct
 table meets it, since a name it binds is one the source declares; no instance
 of a live name holding no value was built, since a consumption rooted in a
-binding not declared own is refused [OWN-1]. Since item 821 that check is
+binding not declared own is refused [OWN-1]. And no event writes a value into
+a reference variable's binding (`nodeFormed`, `Ev.valueWrites`): a reference
+variable is not storage [REF-1], and TYPE-7 refuses an assignment of a value
+to one. The construct table writes a reference variable's binding only by a
+formation, a selection through a reference and a transfer, so it meets this
+with `programNodesFormed`'s other clauses, part L2's.
+
+Since item 821 the check of the nodes' form is
 `programNodesFormed`, and `programFormed` is it together with two facts of
 the graph that invariant conjunct 7 rests on, which the construct table
 gives and the analysis does not judge:
@@ -579,7 +637,9 @@ rule already says.
 from `TypeCells.segmentExtent`, and neither the cells nor part L3 state that
 the extents of distinct segment indices are disjoint and below `len`, so
 `OverlapSound` says nothing of segments until a work gives that a statement
-and a premise of the same form.
+and a premise of the same form. With the bounds item 817 puts in `locHolds`
+and `accessesMatch`, the same holds of every statement about runs (block D's
+instances, below).
 
 `SameOrDisjointSound` is unchanged: its conclusion is that each pair of
 selected places is equal or does not overlap, and two offsets the slot map
@@ -718,6 +778,128 @@ emptied node the release meets it ends the handle of an object no value gave
 up; `ExitsWalkTheirType`'s first clause excludes it. Each instance's
 correction is the construct table's to give; none changes `spec/next/`.
 
+### Block D's instances: captured symbols, the self transfer and what a node's events write
+
+Found by item 817's research into `RowEventsAgree`, `GotoStepAgrees` and
+`CreateStepAgrees`. The `proof` check ran each section's guards green on the
+model as it stands: `heldIndex`, `staleCapture`, `recaptureLoop` and
+`misfitTransfer` on commit `d0207aee7` (GitHub Actions run 48113710053);
+`reinit`, `valueIntoRefVar`, `pastLen` and `shareIntoWord` on commit
+`555b41ac2` (run 48116961867); `initIntoRefVar`, `popIntoRefVar`,
+`destructureIntoRefVar` and `swapRefVars` on commit `338856cea` (run
+48129556411). In each, the program meets every premise that
+judges a program (`premisesHold`) and every step of the run realizes its
+node. On commit `61c5ce4ba`, the merge of main with block G's corrections
+(run 48132605543), every section's guards ran green again but those of
+`initIntoRefVar`, `popIntoRefVar` and `destructureIntoRefVar`, which were
+changed to what main's `nodeFormed` gives: the three programs are not formed
+(next table, the row of the four). Item 817 then committed instances of three
+more forms: `crossedTransfer`, `destructureReinit`, and the reached nodes
+`nodeFormed` refused (`unformedNodes`) of `selectIntoRefVar`,
+`updateIntoRefVar` and `shareIntoRefVar` beside the four above. On commit
+`ce97ed281` (run 48138294440) the first form of `crossedTransfer`, crossing a
+`&Pair` and a `&Box<u64>`, was already unrealized at its transfer: `fitsIn`
+reads each reference parameter's entry target, which then held a value of the
+other type's shape. On commit `f75888b7a`, the same with the two parameters a
+`&u64` and a `&u8`, every section's guards ran green (run 48139735900). It
+made each correction of the last column on commit `6084a2086`, and finished
+one lemma's proof and `crossedTransfer`'s second form on `80c4180c7`, where
+each section checks that the corrected relation or premise excludes its
+instance (run 48139745494). The merge of main with block E's corrections
+(commit `00befaaff`, run 48513365357) added to block E's sections of
+`recaptured`, `capturedThenOwed` and `staleAlias` the check that
+`CapturesKept` is false of each run, which those sections had left to the
+work adding the premise, and every section's guards ran green.
+
+| Instance | Statement it broke | Why | Correction |
+| --- | --- | --- | --- |
+| `heldIndex` under `driftVal`: `r = &a[1]`, then a node that names no symbol, where the valuation gives the symbol `1` the value 0 | `RowEventsAgree`, `SuspendedFramesAgree`, `GotoStepAgrees`, `CreateStepAgrees` and `FramesAgree`: the step at the node realizes it and the frame does not agree | `Realized.val` is any function of the machine and the frame; `RealizesProgram` and `ProvesHolds` read it only at a running frame's own node, through that node's accesses and facts, and `RowEventsAgree` and `SuspendedFramesAgree` conclude under the valuation of `Machine.afterRow`, a machine no run reaches | a conjunct of `RealizesProgram`, `CapturesKept`: across one step, a frame that waits keeps every symbol's value, and the first frame of a strand keeps each symbol a reference valid on entry to its node names in a location's known prefix [OWN-7, REF-1]; the two statements conclude under the valuation of the step's machine |
+| `staleCapture`: `r = &a[200].0` with `k` 0, `k = 1`, a read of `a[200].0`, then `a[201] = …` with `j` 0 and the fact that 200 and 201 differ | `StaticValidityIsRefValid` and `FramesAgree`, under the valuation `checkRun` keeps | one symbol read twice has two values, so the location of `r` selects another slot than `r` holds, and a fact about the symbol's second value separates a write from the first | as above: the second read moves a symbol a valid reference names, so the run no longer meets the premises |
+| `recaptureLoop 200`: `r = &a[200]` before a loop whose body forms `r = &a[200]` and writes the binding 200 is read from | `FramesAgree`, at the body's formation on its second arrival | the head keeps the shape `a[200]` [REF-1], and the symbol is read again while `r` is valid | as above. With two symbols (`recaptureLoop 100`) the head's description is the cover `a.**`, which names no symbol, and the run is clean: a lowering gives each formation its own symbols |
+| `misfitTransfer`: a self transfer writes a `u64` into the parameter `left: Box<u64>` | `GotoStepAgrees` and `FramesAgree`, at the entry after the transfer | the state after a transfer's node holds no parameter live, so `fitsAfter` reads none, and no clause says what a transfer writes into a value parameter | a clause of `stepLeaves`, `transferLeaves`: after a transfer's step each value parameter holds a value of its declared type, and each reference parameter the reference its argument temporary held before the step, as `entryHeld` says of the entry targets [FN-10] |
+| `crossedTransfer`: a self transfer writes into `p: &u64` the reference `q`'s argument temporary held, a `u8`'s, and into `q: &u8` `p`'s | `GotoStepAgrees` and `FramesAgree`, at the entry after the transfer: `main`'s frame does not hold what it passed (`argsHeld`); since item 819's clause for waiting frames, `f`'s own frame does not agree there (conjunct 8) | `refBindMatches` admits a reference the step consumed, written unchanged, `entryHeld` compares a parameter with its own entry target alone, and `fitsIn` asks only that the entry target fit, which a word of either type does | `transferLeaves`' clause on reference parameters |
+| `reinit`: `init x`, `r = &x.0`, `init x` again; `destructureReinit`: `r = &x.0`, then a destructuring that binds `x` again | `RowEventsAgree` and `StaticValidityIsRefValid` | an event that initializes a binding (`init`, a binder, a call's destination, `pop`'s result, `share`) ends no reference in `evStep`, and its write of the whole binding ends by the trace every reference below it | `evStep` gives each binding an event initializes a write of the whole binding (`writeEffect`) before it makes it live, which ends the references below it, as REF-2 says of a structural write of a proper ancestor; no transcribed case's verdict or run changed (`disagreeing`, `unclean`), since a binding a lowering initializes is not live |
+| `valueIntoRefVar`: `r = &x`, then `.assign (B "r") …` | `RowEventsAgree` | the model has no rejection of an assignment whose target is a reference variable and whose right side forms no reference [TYPE-7], so the step writes a value into `r`'s binding and the analysis holds `r` valid | the clause of the next row, which an assignment's target is one case of |
+| `initIntoRefVar`, `popIntoRefVar`, `destructureIntoRefVar`: `r = &x`, then `r` initialized, given a window's removed element, or bound by a destructuring; `swapRefVars`: `r = &x`, `s = &y`, then `.swap (B "r") (B "s")` | `RowEventsAgree`: the frame does not agree after the event's node | `nodeFormed` asks only that no operand is a reference variable (`namesRefAsValue`), and says nothing of the bindings an event writes; `evStep` gives an initialized binding `bind` alone, and an exchange a write of each place, which ends no reference rooted elsewhere; the exchange's row writes each reference unchanged from what it read, which `refBindMatches` admits | a clause of `nodeFormed` over every event: a binding an event writes whole with a value (`.init`'s, `.share`'s and `.pop`'s `x`, a binder of `.select` or `.destructure`, a call's destination, and a target of `.assign`, `.swap` or `.update` written with no step) is no reference variable, since a reference variable is not storage [REF-1, TYPE-7] and only a formation, a selection through a reference and a transfer write its binding. `evTyped` already asks it of a call's destination. Main's `nodeFormed` (block G) refuses a node entered with a live binding that is no own-mode binding, which is the node after an initialization, a removal or a destructuring into `r`, so those three programs are not formed; the exchange, like `valueIntoRefVar`'s assignment, makes no binding live and meets every premise. The clause is still stated of the event: block D's parts 4 and 6 follow the row of the event that writes, and a node that writes `r` and then returns is entered by no state that holds `r` live (read from the definitions; the fixtures compare a frame on entry to a node only) |
+| `pastLen`: `r = &a[5]` on an array of three | `RowEventsAgree` and `ValidReferenceExists` | chapter 7's judgments ask no bound of a subscript, which [OP-4] and [REF-4] owe, and no premise states it | a reference one of its locations selects (`locHolds`), and a place an access is made at (`accessesMatch`), is selected with each subscript below its base's `len` and each range's end at most it, by the values the symbols have (`boundedIn` over `Query.holds`), so the formation's step does not realize its node and each reference the invariant holds valid is bounded; what the part that models OP-4 proves of a subscript gives it where the state's facts hold (`ProvesHolds`) |
+| `selectIntoRefVar`, `updateIntoRefVar`, `shareIntoRefVar`: `r` bound by an own-place selection, `r` written with no step as an update's target, and a creation's handle bound to `r` | none was run: they are checks of the clause of the row of the four | as that row: before the clause `nodeFormed` refused only the node after the selection and after the creation, where `r` is live, and nothing of the update (`unformedNodes`) | the clause of that row, which refuses the node of each writing event |
+| `shareIntoWord`: a shared object's handle bound to `x: u64` | `CreateStepAgrees` | `evTyped` says nothing of a creation, and the place a creation's control writes is exempt from what its step leaves | `evTyped` of `.share x _ t`: `x`'s declared type holds a handle (`TypeCells.handle`) [EXEC-2]; that `x` is no reference variable is the clause of the row of the four |
+
+`reinit` also overwrites a box that no step releases, which is
+`ReleasedExactlyOnce`'s, block H's.
+
+The fixtures' lowering gives an exchange no row (`evRow` in
+`proof/Fixtures/Lowering.lean`), and a step that is not defined realizes its
+node (`stepRealizes`), so the run of the exchange as lowered stops at its node
+with no finding (`swapRefVarsUnlowered`; on commit `febbd6099`, run
+48128038907, the guard that expected a frame not to agree failed for this
+reason). `swapRefVars` gives the node the row that reads both bindings and
+writes each with what the other held. The mirror form, a formation bound to
+an own-mode binding, is refused by main's typing of formations (`evTyped`,
+`formIntoOwn`).
+
+With `pastLen`'s correction the invariant's conjunct 2 asks of each valid
+reference that the location selecting what it holds is bounded in the store
+as it stands, so blocks E and F keep the bound on their steps, an owed
+release and a callee's write below a waiting frame's reference among them,
+as block D does on a row's. The bound cannot be read back from the place a
+reference holds: a ring's slot map sends an offset past the capacity to the
+slot of an offset below it (`ringFrame`).
+
+`boundedIn` answers no at a segment step. With `pastLen`'s correction a step
+that makes an access through a segment step, or writes a reference through
+one, therefore realizes no node, and `RealizesProgram` holds of no code whose
+run takes such a step: no statement about runs speaks of that run until a
+work states that the extents `TypeCells.segmentExtent` gives are disjoint and
+below `len` and gives `boundedIn` its answer at a segment step. Answering yes
+there where the bound is read from the store was compared and not taken:
+`OverlapSound` says nothing of a place with a segment step, so block D's part
+5 could not show that a write keeps a reference through a segment, and
+`RowEventsAgree` would need the exclusion as a premise of its own, stated in
+a second place. No accepted case has a segment step.
+
+Who discharges what the corrections add. `CapturesKept` constrains the
+valuation, which parts L8 and L9 supply, and they discharge it as they do
+`ProvesHolds`, given that the lowering gives each formation its own symbols
+(`recaptureLoop`). It is a conjunct of `RealizesProgram`, not one beside
+`ProvesHolds` in `RunPremises` and `Reached`, so that one definition changes
+and every statement has it, as the cells' premise of item 815, part L3's to
+discharge, is; `StartAgrees` then takes it and does not read it. The
+transfer's clause is part of what a step leaves (`stepLeaves`) and the clause
+on the bindings an event writes is `programFormed`'s, both part L2's. The
+type of a creation's binding is `callsTyped`'s, discharged with its other
+clauses. The bounds are the step's, which the part that models OP-4 gives
+where the state's facts hold (`ProvesHolds`).
+
+The probe `capturesMoved` (commit `c60d2b779`, run 48118929063) checks the
+proposed premise at every step of a run under the valuation `checkRun` keeps:
+every accepted case's run (`acceptedRuns`) and the clean runs `heldIndex`,
+`recaptureLoop 100` and `releasingTransfer` keep the symbols; `staleCapture`
+and `recaptureLoop 200` move the symbol 200 at node 3, the step whose frame is
+the first that does not agree.
+
+Two other corrections of the valuation were compared and not taken. A
+valuation that changes only on the symbols the next node names
+(`nodeSyms`) is what `checkRun` already keeps, and `staleCapture` meets it.
+A valuation read from the store at the bindings `Body.syms` names gives a
+reference another slot when its index binding is written, which REF-1 says it
+keeps (`capturedBody`, `proof/Fixtures/Interface.lean`), and the trace
+records no value. Ending a reference when the binding its index was read
+from is written would change REF-1.
+
+Item 819's research committed, on its own branch, instances of the same two
+defects of the valuation and the bound (a valuation that changes between two
+steps, a slot past `len` passed to a call).
+
+`OverlapSound` asks that the state at the node of the judgment prove each
+subscript of both places below its base's `len` (`boundedIn (R.pr fn j)`). A
+reference formed at an earlier node is compared with a write at a later one,
+where the state need not prove the bounds of the reference's subscripts any
+more, though their values are still below `len`. Block D's proofs need the
+statement with the bounds read from the store (`boundedIn` over
+`Query.holds`), which the statement as written follows from where the state's
+facts hold; this is read from the definitions and has no instance.
+
 ### Block E's corrections (#818)
 
 Block E's research found twelve programs the model accepts, each run through
@@ -745,9 +927,9 @@ a `u64` place to `r: &Outer`, a slip of the probe.
 | `twoLoops`: `r = &o`, a loop that sets `r = &r^.0.0`, a second loop, then `o.0` assigned | the edge into the second head does not keep agreement; after the write `r` is valid by the analysis and not by the trace | `EdgeKeepsAgreement`, `StaticValidityIsRefValid` | from the second round a head's summary stands in place of what its entering edges give (`overrideHolders`), so the first loop's cover never reaches the second head [REF-1] | block C's (#816) |
 | `entryHead`: a loop whose head is node 0 and that rebinds a reference parameter | the backedge to node 0 does not keep agreement; the parameter is valid by the analysis and not by the trace at the return | `EdgeKeepsAgreement`, `StaticValidityIsRefValid`, `StartAgrees`' comment | `runPass` gives node 0 the entry state whatever its summary | block C's (#816) |
 | `leftInArm`: a branch whose true edge initializes `x: Box<u64>` and reaches the join with no scope exit | the return leaves `x`'s allocation in its activation (`ReleasedExactlyOnce`'s finding); the frames agree as the invariant stands | `ReleasedExactlyOnce`; `EdgeKeepsAgreement` once the invariant says a dead binding owns nothing (#821) | `joinLive` keeps the bindings in scope on every edge and judges only their liveness, so a binding live on one edge is silently neither in scope nor live at the join | block H's (#821) |
-| `recaptured`: `r = &y`, then a loop that forms `r = &x[i]` twice | at the formation's second step the frame does not agree | `FramesAgree` | the head's summary holds the formation's own symbol, which the formation reads again while `r` holds the element the last iteration selected; one valuation of a machine and a frame cannot give both values | block D's (#817) `CapturesKept`; the check that it refuses the run is owed by the work that adds it |
-| `capturedThenOwed`: `r = &x[i]`, then `i = 1`, whose step owes a release | at the machine that owes the release the frame agrees under the run's valuation and not under one that gives the symbol `i`'s value there | every statement that concludes agreement at a machine that owes a step | `RealizesProgram` and `ProvesHolds` read the valuation at running frames only, whose strand owes nothing | block D's `CapturesKept`; the check that it refuses the run, under the valuation that moves the symbol at the machine owing the release, is owed by the work that adds it |
-| `staleAlias`: `r` carries `&x[i].0` around a loop; in the body `q = &r^`, then `r = &x[i].0` again, a write of `x[j]` with `i != j` true and proved there, and a read of `q^` | the analysis accepts the read; the trace has ended `q`; the frame does not agree from the write's node on, and the read's step does not realize its node, so no statement's premises hold of the run | the valuation premise; REF-1's opaque identity of a rebound index | the judgment separates `x[j]` from `q`'s `x[s].0` by a fact about the index read in the body, while `q` holds the element the last iteration selected | block D's `CapturesKept`; the check that it refuses the run is owed by the work that adds it |
+| `recaptured`: `r = &y`, then a loop that forms `r = &x[i]` twice | at the formation's second step the frame does not agree | `FramesAgree` | the head's summary holds the formation's own symbol, which the formation reads again while `r` holds the element the last iteration selected; one valuation of a machine and a frame cannot give both values | block D's (#817) `CapturesKept`, false of the run at both of the formation's steps: `r` names the symbol on entry to the formation's node, and the run's valuation moves it from its own number to 0 at the first and from 0 to 1 at the second |
+| `capturedThenOwed`: `r = &x[i]`, then `i = 1`, whose step owes a release | at the machine that owes the release the frame agrees under the run's valuation and not under one that gives the symbol `i`'s value there | every statement that concludes agreement at a machine that owes a step | `RealizesProgram` and `ProvesHolds` read the valuation at running frames only, whose strand owes nothing | block D's `CapturesKept`, which reads the first frame of a strand that owes a step too: the step into the machine owing the release keeps the symbol under the run's valuation and does not under the one that moves it there (`owedMoved`) |
+| `staleAlias`: `r` carries `&x[i].0` around a loop; in the body `q = &r^`, then `r = &x[i].0` again, a write of `x[j]` with `i != j` true and proved there, and a read of `q^` | the analysis accepts the read; the trace has ended `q`; the frame does not agree from the write's node on, and the read's step does not realize its node, so no statement's premises hold of the run | the valuation premise; REF-1's opaque identity of a rebound index | the judgment separates `x[j]` from `q`'s `x[s].0` by a fact about the index read in the body, while `q` holds the element the last iteration selected | block D's `CapturesKept`, false of the run at the body's formation on its second step, which moves the symbol from 0 to 1 while `r` and `q` name it |
 
 `proof/Fixtures/OwnershipCounterexamples.lean` holds a section for each of
 `backSucc`, `oneSided`, `exitedInLoop`, `resliced`, `stateOutlives` and
@@ -1024,7 +1206,11 @@ a binding its body does not declare was refused by the judgment and by
 `callsTyped` (`undeclaredName`).
 `backwardSucc` went at the merge of main at `f7f7e07d5`: block E's
 `Body.edgesFormed` refuses it, and block E's `backSucc` shows the same
-defect. At that merge block E's `tempRef` and block H's `tempInScopeExit`,
+defect. At the merge of main at `b3daea40e`, with block D's corrections,
+`contentWrite`'s section went, block D's `heldIndex` showing the same defect
+that `CapturesKept` excludes, and `vacantArg`'s guards say that the call's
+step is now the first not to realize its node. At the merge of `f7f7e07d5`
+block E's `tempRef` and block H's `tempInScopeExit`,
 which name a temporary of the machine's, became programs the names premise
 (`namesFormed`) refuses as well, and their guards say so. Conjunct 8 refuses
 the references of block E's `stateOutlives` and `tempRef` at every machine,
@@ -1035,14 +1221,14 @@ strand's own types.
 
 | Instance | Statement it breaks | Why | What it needs |
 | --- | --- | --- | --- |
-| `contentWrite` under a valuation that gives every symbol 0 at one machine | `FramesAgree` at node 4; `SuspendedFramesAgree` reads a waiting frame's valuation at two machines | `Realized.val` is any function of the machine and the frame, and the premises read it only at the node a running frame is at | block D's correction, whose branch has instances of the same defect (`heldIndex`, `staleCapture`); block F needs of it that a frame that takes no step keeps its valuation |
+| `contentWrite` (removed) under a valuation that gives every symbol 0 at one machine | `FramesAgree` at node 4; `SuspendedFramesAgree` reads a waiting frame's valuation at two machines | `Realized.val` is any function of the machine and the frame, and the premises read it only at the node a running frame is at | corrected by item 817: `CapturesKept`, which keeps every symbol of a frame that waits, as block F needs; `heldIndex` is its section |
 | `shadowedEntry`: `f(p)` declares a reference variable named `entryName "p"` and binds it to its local | `FramesAgree`: `f`'s frame at node 2 and, by `argsHeld`, `main`'s | a body's names are any strings, and `rootSel` reads `.refParam p` from the binding of that name | corrected by item 819: `RealizesProgram`'s premise `namesFormed`, that no name a body declares or an event names begins with `$` or `%`, the machine's names; no premise that names are distinct and declared, since two probes showed no instance (below) |
 | `wrongRefVar` (removed): `r: &Box<u64>` bound to `&x` with `x: u64`, then `f(r^)`, which writes a box through `p^` | `FramesAgree`: `f`'s frame at its entry, then `main`'s | no premise typed a formation | corrected by item 820: `callsTyped` types a formation (`evTyped`), and `mistypedFormation` is its section |
 | `lenRef`: `f(&w.len)`, and `f` writes 1 through it | `FramesAgree`: `main`'s frame after the call | [TYPE-2]'s third condition, no place through a measure written as a target or passed where the callee's row writes it, is no premise | corrected by item 819: `RealizesProgram`'s premise `measuresKept`, over the resolved places of an assignment's target, an update's target, both operands of an exchange and a reference argument at a parameter the callee's row writes; a row's own path may name a descriptor word (`RowStep.measure`), which a window operation below it writes |
 | `headWrite`: `r = &w[0]` on a full ring, then `w.head = 1` | `FramesAgree` at node 3, by block D's `RowEventsAgree` | as above | as above |
 | `headSwap`: as `headWrite`, with `swap(w.head, x)` [OP-11] | as `headWrite` | as above | as above |
 | `summarizedMeasure`: `s = &w[0]`, `r = &w.len`, a loop that binds `r = &w.head`, then `r^ = 1` | `FramesAgree` at node 8, by block D's `RowEventsAgree` | the loop head's description of `r` is a cover anchored at `w`, so the write through `r` resolves to no place through a measure; a summarized description keeps each readonly restriction crossed at formation [REF-1], and the analysis's cover does not | corrected by item 819, stricter than TYPE-2: `measuresKept` also takes no reference variable formed or selected at a place through a measure, which leaves out a program that forms a reference to a measure only to read through it; the correction that is not stricter keeps the restriction in the analysis's summary |
-| `vacantArg`: `f(&w[1])` on a window of length 1 and capacity 2 | `FramesAgree` at `f`'s entry, by `CallEntryAgrees` | [OP-4]'s bound of a subscript is no premise where a reference is formed, as an argument included | a premise that the places a node forms references to are bounded and typed step by step; block D's branch has the same defect at a formation (`pastLen`) |
+| `vacantArg`: `f(&w[1])` on a window of length 1 and capacity 2 | `FramesAgree` at `f`'s entry, by `CallEntryAgrees` | [OP-4]'s bound of a subscript is no premise where a reference is formed, as an argument included | corrected by item 817: `locHolds` reads each subscript below its base's `len` (`Loc.boundedAt`), and `callArgsMatch` reads the call's arguments by it, so the call's step is the first not to realize its node; `pastLen` is the same bound at a formation |
 | `unreachedBelow`: `f(&e, &e.0[1])`, `f`'s row writes `p^` only, and `f` assigns `e`'s other variant | `FramesAgree`, by `argsHeld`, at `main`'s frame while `f` runs | `argsHeld` speaks of every reference parameter, and `fitsIn` of those the row reaches | corrected by item 819: the clause for waiting frames reads only the references the frames hold (`waitsHeld`, below), and no frame of the run fails to agree |
 | `updateUnderRef`: `s = &x`, then `set x = f(move x)` | `FramesAgree` and `StaticValidityIsRefValid`, by block D's `RowEventsAgree` at the update's node | the analysis keeps a reference at an update's target [OP-12], and the machine's step consumes the target, which ends the reference by the trace [REF-2] | OP-12 says the update's effect is a write of its target, with no program point between the old value's entry and the commit, and `programArgsApart` keeps every other argument apart from the target; so the reference is kept, and what departs is the record of a consumption of the target, or `refValid`'s reading of it |
 | `updateWhole`: `bump(&o)` with body `set r^ = keep(move r^)` | `FramesAgree`, at `bump`'s frame while `keep` runs and after it returns | as `updateUnderRef`: the reference ended by the trace is the parameter `r` itself, whose target is the update's target | as `updateUnderRef`; the analysis cannot be what changes, since ending `r` at an update of `r^` would refuse every use of the parameter after it |
@@ -1220,5 +1406,17 @@ part L7's `RelProofs.lean` has the reads (`rel_get?_owned`,
 `rel_get?_of_root`, `rel_placeExists_of_get`). `OwnProofs/Common.lean`: the
 induction over a run (`reaches_invariant`), the controls a realized step ends
 with, the parts of a realized step (`stepRealizes_ok`), the step clause at a
-running frame (`realizes_at`) and the analysis's state at a node
-(`Realized.stateAt_of`, `Realized.outAt_of`).
+running frame (`realizes_at`), the analysis's state at a node
+(`Realized.stateAt_of`, `Realized.ins_of_stateAt`, `Realized.outAt_of`), the
+parts of what a step leaves (`stepLeaves_parts`), the conjunct on captured
+symbols (`capturesKept_of_realizes`), and the valuations equal on a place's
+symbols, under which it selects (`concretize_congr`), is bounded
+(`boundedIn_holds_congr`) and holds a reference (`locHolds_congr`) alike.
+`OwnProofs/Interface.lean`, after the invariant: a frame agrees alike under
+two valuations equal on the state's `heldSyms` (`frameAgrees_congr_val`), so
+across a step under the two machines' valuations
+(`frameAgrees_of_capturesKept`); and a frame's agreement, what a waiting frame
+holds and the waiting frames' agreement depend on a machine only through its
+store, its trace and the frames' valuations (`Realized.frameAgreesAt_valuedAt`,
+`waitsHeldAt_valuedAt`, `suspendedAgree_valuedAt`), which carry the statements
+concluded under `Realized.valuedAt` to the next machine.

@@ -164,8 +164,10 @@ HeaderSummaryConverges L4 open
 ReleaseTraversalTerminates L4 open
 NodropNeverReleased L4 open
 
-# #817 OwnProofs/RowSteps.lean
+# #924 OwnProofs/RowSteps.lean, block D, part 2
 RowEventsAgree L4 open
+
+# #920 OwnProofs/RowNext.lean, block D, part 3
 GotoStepAgrees L4 open
 CreateStepAgrees L4 open
 
@@ -355,8 +357,8 @@ ResultFactsSoundIntOther L5 open
 ResultFactsSoundRest L5 proved resultFactsSoundRest
 
 # #863 OpProof/Values.lean
-ResultsInResultType L5 open
-NanRuleAffectsOnlyNanBits L5 open
+ResultsInResultType L5 proved resultsInResultType
+NanRuleAffectsOnlyNanBits L5 proved nanRuleAffectsOnlyNanBits
 
 # #859 OpProof/Rounding.lean
 RoundIsRounding L5 open
