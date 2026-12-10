@@ -53,7 +53,7 @@ with the message the fourth judgment printed (fast run 48140916108), and
 `own6-pos-a-helper-re-lends-its-view-destination` reached their targets, so
 their lines are back in `t1.jsonl` and `t6.jsonl` and their rows are gone
 from here. Neither reaches its target on 9d4e5c46f, the commit before that
-change with only their two lines back (fast run RUN_C), so the change brought
+change with only their two lines back (fast run 48143352947), so the change brought
 them: the conversion `cvt.defined::<u64, u8>(seen)` each missed reads a
 range's length after a call writes through the range.
 

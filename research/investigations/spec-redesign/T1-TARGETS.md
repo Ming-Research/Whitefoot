@@ -596,7 +596,7 @@ Every difference rejects a case whose target accepts or runs; none accepts what 
   80b6e022a (fast run 48118630365) and on aa40dddf0 (fast run 48119944058), the commit before #796 changed the fact sources' questions of contradiction.
 - Back in `t1.jsonl`: `call3-pos-a-fill-through-an-exclusive-view-keeps-both-lengths`, which reaches its target on
   0c7c9f03d (fast run 48140916108), after a range's `len` stopped being renewed by a write through the range, and not on
-  9d4e5c46f, the commit before that change (fast run RUN_C).
+  9d4e5c46f, the commit before that change (fast run 48143352947).
 - With no ledger entry, its target the manifest's accept: `ent2-pos-indexed-readonly-aggregate-goal-datum`, which the
   new checker rejects at [OP-17], `cells^[0_u64].len.value +defined 254_u8` not derived. It waits for C4, as the ready
   line `ent2-pos-indexed-aggregate-goal-datum` does (section 4): the field of an aggregate read through a subscript is
