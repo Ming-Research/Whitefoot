@@ -329,7 +329,7 @@ def nodeFormed (c : Ctx Ty) (st : AState Ty) (evs : List (Ev Ty)) : Bool :=
 
 /-- Whether every reached node of every function of a program is formed
 (`nodeFormed`), judged in the state the analysis gives on entry to it. -/
-def programFormed (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : Program Ty) : Bool :=
+def programNodesFormed (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : Program Ty) : Bool :=
   (List.range prog.length).all fun fn =>
     match prog[fn]? with
     | none => true
@@ -518,6 +518,98 @@ def tailArgsFromParams (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bo
         | .own _ => true
     | _ => true
 
+/-- Whether every edge of a body is one of the structural graph part L2's
+construct table lowers a body to: a successor is a later node of the body,
+and a backedge returns to a node not after its own. The pass joins at a node
+the states after its forward predecessors only (`preds`) and at a loop head
+the states its backedges deliver (`backPreds`), so an edge of another kind
+reaches a node whose state on entry is not judged against it. -/
+def Body.edgesFormed (b : Body Ty) : Bool :=
+  (List.range b.nodes.length).all fun j =>
+    match b.nodes[j]? with
+    | some node =>
+      node.succ.all (fun k => decide (j < k) && decide (k < b.nodes.length)) &&
+        (match node.back with
+         | some h => decide (h ≤ j)
+         | none => true)
+    | none => true
+
+/-- Whether two states have one scope, as sets of bindings. -/
+def AState.sameScope (s t : AState Ty) : Bool :=
+  s.scope.all t.scope.contains && t.scope.all s.scope.contains
+
+/-- Whether a node's events include a transfer. -/
+def Node.transfers (node : Node Ty) : Bool :=
+  node.evs.any fun e =>
+    match e with
+    | .transfer .. => true
+    | _ => false
+
+/-- Whether the scopes of every function's states agree where its edges meet,
+which part L2's construct table owes, since it closes a binding's scope on the
+edge that leaves it: the forward predecessors of a node have one scope; every
+backedge leaves the scope its loop's head has where the loop is entered; and
+after a transfer's node no own-mode binding but one of a primitive type is
+live. The judgment agrees liveness at a join only over the bindings in scope in
+every predecessor (`joinLive`) and at a loop head only over those in scope
+where the loop is entered (`loopAgreement`), and judges nothing at a transfer,
+so without this a binding live on one edge only is out of scope where the
+edges meet and no scope exit releases it. -/
+def scopesClosed (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : Program Ty) : Bool :=
+  (List.range prog.length).all fun fn =>
+    match prog[fn]? with
+    | none => true
+    | some b =>
+      let an := analyzeBody tc (pr fn) b
+      let outAt := fun (i : Nat) => (an.pass.outs[i]?).bind id
+      (List.range b.nodes.length).all fun j =>
+        let joins : Bool :=
+          match (preds b j).filterMap outAt with
+          | s :: rest => rest.all s.sameScope
+          | [] => true
+        let backs : Bool :=
+          match (an.pass.ins[j]?).bind id with
+          | some enter => (backPreds b j).all fun e => ((outAt e).map enter.sameScope).getD true
+          | none => true
+        let transfer : Bool :=
+          match b.nodes[j]?, outAt j with
+          | some node, some o =>
+            !node.transfers ||
+              o.live.all fun x =>
+                match b.decl? x with
+                | some (t, .own) => tc.primitive t
+                | _ => true
+          | _, _ => true
+        joins && backs && transfer
+
+/-- Whether every result a control writes lands on a place that owns
+nothing, which part L2's construct table owes, since realization does not
+judge which values a step overwrites: the binding a sharing writes its handle
+to, and the destination of a call that is no self-tail call, is not live
+before the event or is of a primitive type; and an update's target, which its
+callee's return writes, is consumed by its first argument (`targetConsumed`)
+or is of a primitive type. -/
+def resultsLandDead (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : Program Ty) : Bool :=
+  programEvsAll tc pr prog fun _ b c st e =>
+    let primitive := fun (x : String) =>
+      match b.decl? x with
+      | some (t, _) => tc.primitive t
+      | none => false
+    match e with
+    | .share x _ _ => !st.live.contains x || primitive x
+    | .call _ _ _ (some d) false => !st.live.contains d || primitive d
+    | .update p .. => targetConsumed c p || ((b.placeTy tc p).map tc.primitive).getD false
+    | _ => true
+
+/-- Whether a program has the form part L2's construct table gives it: every
+reached node is formed (`programNodesFormed`), every edge of every body is the
+structural graph's (`Body.edgesFormed`), its scopes agree where its edges meet
+(`scopesClosed`), and every result a control writes lands on a place that owns
+nothing (`resultsLandDead`). -/
+def programFormed (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : Program Ty) : Bool :=
+  programNodesFormed tc pr prog && prog.all (·.edgesFormed) && scopesClosed tc pr prog &&
+    resultsLandDead tc pr prog
+
 /-- The entries of callee `cb`'s effect row at a call whose arguments `args`
 are its parameters from `off` on: each with its argument's position, its
 kind, and its path substituted with the argument's place [EFF-5]. An owned
@@ -674,7 +766,9 @@ def controlMatches {P : Type} (c : Ctx Ty) (fn : Nat) (prog : Program Ty) (nodeO
 
 /-- Whether a reference with targets `ts` and range base `base` is one that a
 location selects in a store: the place, or the elements with their base, a
-path selects, or places under a cover's anchor. -/
+path selects, or places under a cover's anchor, with a range's base under the
+anchor too or, where the anchor is itself a range, that range's base, which a
+range formed again below the anchor's elements keeps (`selStep`). -/
 def locHolds (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (l : Loc Ty)
     (ts : List Place) (base : Option Place) : Bool :=
   match l with
@@ -683,10 +777,14 @@ def locHolds (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (l
     | some (.one q) => ts == [q] && base.isNone
     | some (.elems b es) => ts == es && base == some b
     | none => false
-  | .cover .. =>
+  | .cover a _ _ =>
     ts.all (concretizesB tc val st act l) &&
       (match base with
-       | some b => concretizesB tc val st act l b
+       | some b =>
+         concretizesB tc val st act l b ||
+           (match concretize tc val st act a with
+            | some (.elems b' _) => b' == b
+            | _ => false)
        | none => true)
 
 /-- The reference variables an event binds. -/
@@ -1057,7 +1155,9 @@ def CreationsWalkTheirType {C P : Type} [Code C P] (c : C) (env : Env) (tc : Typ
       nodeOf f.point = some (fn, j) ∧ prog[fn]? = some b ∧ b.nodes[j]? = some node ∧
       node.evs.getLast? = some (.share x src t) ∧ w = releaseWalk tc t
 
-/-- Code `c` realizes the accepted program `prog`, whose nodes are formed
+/-- Code `c` realizes the accepted program `prog`, whose nodes are formed,
+whose edges are the structural graph's, whose scopes agree where its edges
+meet and whose controls write results only over places that own nothing
 (`programFormed`), whose calls keep a consumed argument apart from the others
 (`programArgsApart`), are typed as their callees' signatures say
 (`callsTyped`), pass a self transfer only its reference parameters' places
