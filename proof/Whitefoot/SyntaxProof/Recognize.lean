@@ -423,7 +423,7 @@ theorem admissible_pair {a i j : Nat} (h : (follow2.getD a F2.empty).has [i, j] 
   unfold admissible
   rw [e0, e1, e2]
   simp only [List.all_cons, List.all_nil, List.any_cons, List.any_nil, laOverlap_self, h,
-    Bool.and_true, Bool.true_and, Bool.or_false, Bool.and_self]
+    Bool.and_true, Bool.or_false, Bool.and_self]
 
 /-! ## The recognizer's steps -/
 
@@ -464,17 +464,10 @@ theorem rec_t {toks : Array Tok} {sats : Array (List Nat)} (f i : Nat) (st : Lis
   | rfl
   | simp only [recognize]
 
-/-- The recognizer at a nonterminal. -/
-theorem rec_n {toks : Array Tok} {sats : Array (List Nat)} (f a : Nat) (st : List Work) (p : Nat)
-    (kids : List Tree) :
-    recognize toks sats (f + 1) (.sym (.n a) :: st) p kids =
-      match chooseArm sats a p with
-      | none => .error (deriveFailure toks p s!"no row of {ntArray.getD a ""}")
-      | some rhs =>
-        if ntIsProduction.getD a false then
-          recognize toks sats f (rhs.map Work.sym ++ Work.close (ntArray.getD a "") kids :: st) p []
-        else
-          recognize toks sats f (rhs.map Work.sym ++ st) p kids := rfl
+/-! The two lemmas at a nonterminal rewrite by the recognizer's equations and
+by the arm the hypothesis names, and reduce the match only once its
+discriminant is a constructor: checking them by definitional unfolding would
+evaluate `chooseArm` over the grammar's arms. -/
 
 /-- The recognizer expands a nonterminal by the arm it takes. -/
 theorem rec_n_some {toks : Array Tok} {sats : Array (List Nat)} {f a p : Nat} {st : List Work} {kids : List Tree}
@@ -484,15 +477,14 @@ theorem rec_n_some {toks : Array Tok} {sats : Array (List Nat)} {f a p : Nat} {s
         recognize toks sats f (rhs.map Work.sym ++ Work.close (ntArray.getD a "") kids :: st) p []
       else
         recognize toks sats f (rhs.map Work.sym ++ st) p kids := by
-  rw [rec_n, hc] <;> rfl
+  simp only [recognize, hc]
 
 /-- The recognizer fails at a nonterminal where it takes no arm. -/
 theorem rec_n_none {toks : Array Tok} {sats : Array (List Nat)} {f a p : Nat} {st : List Work} {kids : List Tree}
     {res : List Tree × Nat} (hc : chooseArm sats a p = none) :
     recognize toks sats (f + 1) (.sym (.n a) :: st) p kids ≠ .ok res := by
   intro h
-  rw [rec_n, hc] at h
-  cases h
+  simp only [recognize, hc] at h <;> cases h
 
 /-- The steps of a production's node. -/
 theorem steps_node_prod {r : Nat} {ks : List LTree} (fuel : Nat)

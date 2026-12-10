@@ -797,6 +797,38 @@ held in that run's build. `SyntaxProof/Select.lean` then proves the four
 statements, the last three from `GrammarTablesBounded` and
 `GrammarStrongLL2`.
 
+Before its proofs, item 874 compared `derive` natively with a recognizer
+that reads no `FIRST_2`, `FOLLOW_2` or `SELECT_2` table
+(`l2-proof-probes/RecognizeProbe.lean`): for each production and token
+position it lists every end position at which the production derives the
+tokens between, with up to two of the trees `Shapes` admits, each node's
+result at a position computed once. A throwaway commit, fb0b8958d, over main
+at 385b48b17, has `proof/Syntax.lean` run it on every record of every case,
+from the record's start production, and on each segment that forms, from the
+segment's; run 48539568242, 2026-12-10, stage `proof-syntax`, which prints
+its counts last as problems and so exits 1. All 3,362 cases of the overlay
+ran, 18,143 token lists in 22 s with the rest of the stage's checks; no list
+passed the probe's limit on combinations and no node was entered again at
+the position it started from.
+
+| Check | Token lists | Failing |
+| --- | --- | --- |
+| (S) where `derive` gives a tree, the probe's trees over all the tokens are exactly that tree | 17,963 | 0 |
+| (C) where the probe derives the tokens, `derive` gives a tree | 17,963 | 0 |
+| (U) no production derives a span the probe computed with two trees | 18,143 | 0 |
+
+Each check reported its control and passed the same input unchanged: EX-1's
+tree with its first leaf changed fails (S); a start production that chooses
+between two productions each deriving `x` fails (U), and one that chooses
+between two equal terminals `x` passes; the probe derives `x` from `expr`,
+which `derive` refuses because `expr` is no start production, and (C) reports
+it. The largest case, `prf1-pos-full-use-capacity` (124,106 bytes), ran last
+and took 9 s. An earlier throwaway commit, f49036f27, failed to parse the
+probe (run 48536904564). `SyntaxProof/Recognize.lean` then proves
+`RecognitionExact` from `ArmChoiceExact`, `LoweringExact` and
+`DerivationStepsBounded`, and `GrammarUnambiguous` from `ArmChoiceExact`,
+`LoweringExact` and `GrammarFollowsInhabited`.
+
 ### Item 871's certificates
 
 `SyntaxProof/ShapeCert.lean` computes two certificates natively as it is
