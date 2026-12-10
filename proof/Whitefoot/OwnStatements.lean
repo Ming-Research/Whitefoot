@@ -261,10 +261,10 @@ often as a value holds it, as `handlesHeld` counts the store. -/
 def storeHandles (s : Store) : List ObjId := s.roots.flatMap fun x => x.2.handleList
 
 /-- The handles of objects the values a step's control carries out of its
-row are or hold: a call's arguments, a return's value and a creation's value. -/
+row are or hold: a call's arguments, a return's values and a creation's value. -/
 def Control.carriedHandles {P : Type} : Control P → List ObjId
   | .call _ args _ _ => args.flatMap fun a => a.2.handleList
-  | .ret r => (r.map Owned.handles).getD []
+  | .ret rs => rs.flatMap Owned.handles
   | .create _ _ v _ _ => v.handles
   | _ => []
 

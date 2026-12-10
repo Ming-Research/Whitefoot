@@ -197,9 +197,10 @@ theorem get?_set?_ne : ∀ (ps : Parts) (i : Nat) (x : Option Owned) (ps' : Part
 theorem setAt_single (hp : Bool) (tg : Nat) (ps : Parts) (i : Nat) (x : Option Owned) :
     (Owned.agg hp tg ps).setAt [i] x = (ps.set? i x).map (Owned.agg hp tg) := by
   first
-  | simp only [Owned.setAt]
-  | rw [Owned.setAt]
   | rfl
+  | (simp only [Owned.setAt, List.isEmpty_nil, ↓reduceIte]; done)
+  | (simp only [Owned.setAt]; done)
+  | (rw [Owned.setAt]; done)
 
 theorem setAt_one_agg {hp : Bool} {tg : Nat} {ps : Parts} {i : Nat} {x : Option Owned} {w' : Owned}
     (h : (Owned.agg hp tg ps).setAt [i] x = some w') :
