@@ -241,6 +241,15 @@ theorem head_mem_dropLast {x : Tree} {rest : List Tree} (h : rest ≠ []) : x �
     show x ∈ x :: (z :: zs).dropLast
     exact List.mem_cons.mpr (Or.inl rfl)
 
+/-- The size of a block that starts with a statement node. -/
+theorem sizeL_wrap (y : Tree) (rest : List Tree) :
+    sizeL (.node "stmt" [y] :: rest) = size y + 1 + sizeL rest := by
+  have h1 := sizeL_cons (Tree.node "stmt" [y]) rest
+  have h2 := size_node "stmt" [y]
+  have h3 := sizeL_cons y []
+  have h4 := sizeL_nil
+  omega
+
 theorem qb_nil : QB [] := by
   refine ⟨fun L f g hf _ => ?_, fun N lbl L₀ f g hf _ => ?_⟩
   · have hf' : 1 ≤ f := by omega
@@ -274,9 +283,7 @@ theorem qb_cons {F : Nat} {y : Tree} {rest : List Tree} (hy : QS y) (hr : QB res
     fun f L => stmtPaths_stmt_eq (by rw [stmt_wrap, hst])
   have hcp : ∀ g, completes g (.node "stmt" [y]) = completes g y :=
     fun g => completes_stmt_eq (by rw [stmt_wrap, hst])
-  have hsz : sizeL (.node "stmt" [y] :: rest) = size y + 1 + sizeL rest := by
-    rw [sizeL_cons, size_node, sizeL_cons, sizeL_nil]
-    omega
+  have hsz : sizeL (.node "stmt" [y] :: rest) = size y + 1 + sizeL rest := sizeL_wrap y rest
   have hthru : rest ≠ [] → ∀ L f', 2 * size y ≤ f' → ∃ q ∈ stmtPaths f' L y, q.2 = .through := by
     intro hne L f' hf'
     obtain ⟨p, hp, hpt⟩ := hhead hne
@@ -361,9 +368,7 @@ theorem qb_of {F : Nat} : ∀ (S : List Tree), Wrapped S → (∀ y, Tree.node "
   | [], _, _, _, _ => qb_nil
   | x :: rest, hw, hq, hr, hF => by
     obtain ⟨y, rfl⟩ := hw x (List.mem_cons.mpr (Or.inl rfl))
-    have hsz : sizeL (Tree.node "stmt" [y] :: rest) = size y + 1 + sizeL rest := by
-      rw [sizeL_cons, size_node, sizeL_cons, sizeL_nil]
-      omega
+    have hsz : sizeL (Tree.node "stmt" [y] :: rest) = size y + 1 + sizeL rest := sizeL_wrap y rest
     refine qb_cons (F := F) (hq y (List.mem_cons.mpr (Or.inl rfl))) ?_ ?_ (by omega)
     · exact qb_of rest (fun z hz => hw z (List.mem_cons.mpr (Or.inr hz)))
         (fun y' hy' => hq y' (List.mem_cons.mpr (Or.inr hy'))) (fun s hs => hr s (mem_dropLast_cons hs))
