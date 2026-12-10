@@ -39,7 +39,7 @@ private theorem sumNul_of_allNul : ∀ l : List ISym, shapeAllNul l = true → s
   | .t _ :: _, h => absurd h (by simp [shapeAllNul])
   | .n b :: l, h => by
     simp only [shapeAllNul, Bool.and_eq_true] at h
-    simp only [shapeSumNulEps, shapeSumEps, if_pos h.1, sumNul_of_allNul l h.2]
+    simp only [shapeSumNulEps, shapeSumEps, ite_eq_left h.1, sumNul_of_allNul l h.2]
 
 private theorem sumNul_cons_le (s : ISym) (l : List ISym) : shapeSumNulEps l ≤ shapeSumNulEps (s :: l) := by
   cases s with
@@ -48,7 +48,7 @@ private theorem sumNul_cons_le (s : ISym) (l : List ISym) : shapeSumNulEps l ≤
 
 private theorem sumNul_cons_nul {b : Nat} (h : shapeNul b = true) (l : List ISym) :
     shapeSumNulEps (.n b :: l) = shapeEps b + shapeSumNulEps l := by
-  simp only [shapeSumNulEps, if_pos h]
+  simp only [shapeSumNulEps, ite_eq_left h]
 
 /-- What `shapeUnits` checks at one position of a right side. -/
 private theorem units_spec (ra : Nat) (post0 : List ISym) : ∀ (pre0 : List ISym), shapeUnits ra pre0 post0 = true →
@@ -237,7 +237,7 @@ theorem derivationStepsBounded_of_literal (h : GrammarDataLiteral) : DerivationS
 
 private theorem ofFn_getD {n : Nat} (f : Fin n → Nat) (i : Nat) (hi : i < n) :
     (Array.ofFn f).getD i 0 = f ⟨i, hi⟩ := by
-  rw [Array.getD_eq_getD_getElem?, Array.getElem?_ofFn, dif_pos hi, Option.getD_some]
+  rw [Array.getD_eq_getD_getElem?, Array.getElem?_ofFn, dite_eq_left hi, Option.getD_some]
 
 private theorem testBit_bit (i : Nat) : Nat.testBit (bit i) i = true := by
   rw [bit, Nat.one_shiftLeft, Nat.testBit_two_pow_self]
@@ -260,7 +260,7 @@ private theorem firsts_set (g : F2) (y : Nat) (hy : g.two.getD y 0 ≠ 0) : ∀ 
     rcases List.mem_cons.mp h with h | h
     · rw [← h]
       apply firsts_keep g y l
-      rw [if_pos (bne_iff_ne.mpr hy), Nat.testBit_or, testBit_bit, Bool.or_true]
+      rw [ite_eq_left (bne_iff_ne.mpr hy), Nat.testBit_or, testBit_bit, Bool.or_true]
     · exact firsts_set g y hy l _ h
 
 private theorem firsts_of_one (g : F2) (y : Nat) (h : Nat.testBit g.one y = true) :
@@ -281,8 +281,7 @@ private theorem cat_two (f g : F2) (x : Nat) (hx : x < nLa) :
     (f.cat g).two.getD x 0 =
       (f.two.getD x 0 ||| (if f.eps then g.two.getD x 0 else 0)) |||
         (if Nat.testBit f.one x then g.firsts else 0) := by
-  unfold F2.cat
-  exact ofFn_getD _ x hx
+  simp only [F2.cat, ofFn_getD _ x hx]
 
 /-- The concatenation of two sets holds the first two symbols of a string of
 the first followed by a string of the second. -/
@@ -299,29 +298,29 @@ private theorem cat_has (f g : F2) (u v : List Nat) (hf : f.has u = true) (hg : 
     have hfe : f.eps = true := hf
     have hgy : Nat.testBit g.one y = true := hg
     show Nat.testBit ((if f.eps then g.one else 0) ||| (if g.eps then f.one else 0)) y = true
-    simp only [if_pos hfe, Nat.testBit_or, hgy, Bool.true_or]
+    simp only [ite_eq_left hfe, Nat.testBit_or, hgy, Bool.true_or]
   | [], [y, z], hf, hg, _, _, hx =>
     have hfe : f.eps = true := hf
     have hgz : Nat.testBit (g.two.getD y 0) z = true := hg
     have hy : y < nLa := hx y (by simp)
     show Nat.testBit ((f.cat g).two.getD y 0) z = true
     rw [cat_two f g y hy]
-    simp only [if_pos hfe, Nat.testBit_or, hgz, Bool.or_true, Bool.true_or]
-  | [], _ :: _ :: _ :: _, _, _, _, hv, _ => by
+    simp only [ite_eq_left hfe, Nat.testBit_or, hgz, Bool.or_true, Bool.true_or]
+  | [], _ :: _ :: _ :: _, _, _, _, hv, _ =>
     simp only [List.length_cons] at hv
     omega
   | [x], [], hf, hg, _, _, _ =>
     have hfx : Nat.testBit f.one x = true := hf
     have hge : g.eps = true := hg
     show Nat.testBit ((if f.eps then g.one else 0) ||| (if g.eps then f.one else 0)) x = true
-    simp only [if_pos hge, Nat.testBit_or, hfx, Bool.or_true]
+    simp only [ite_eq_left hge, Nat.testBit_or, hfx, Bool.or_true]
   | [x], [y], hf, hg, _, _, hx =>
     have hfx : Nat.testBit f.one x = true := hf
     have hgy : Nat.testBit g.firsts y = true := firsts_of_one g y hg
     have hx0 : x < nLa := hx x (by simp)
     show Nat.testBit ((f.cat g).two.getD x 0) y = true
     rw [cat_two f g x hx0]
-    simp only [if_pos hfx, Nat.testBit_or, hgy, Bool.or_true]
+    simp only [ite_eq_left hfx, Nat.testBit_or, hgy, Bool.or_true]
   | [x], [y, z], hf, hg, _, _, hx =>
     have hfx : Nat.testBit f.one x = true := hf
     have hy : y < nLa := hx y (by simp)
@@ -329,8 +328,8 @@ private theorem cat_has (f g : F2) (u v : List Nat) (hf : f.has u = true) (hg : 
     have hx0 : x < nLa := hx x (by simp)
     show Nat.testBit ((f.cat g).two.getD x 0) y = true
     rw [cat_two f g x hx0]
-    simp only [if_pos hfx, Nat.testBit_or, hgy, Bool.or_true]
-  | [_], _ :: _ :: _ :: _, _, _, _, hv, _ => by
+    simp only [ite_eq_left hfx, Nat.testBit_or, hgy, Bool.or_true]
+  | [_], _ :: _ :: _ :: _, _, _, _, hv, _ =>
     simp only [List.length_cons] at hv
     omega
   | [x, y], _, hf, _, _, _, hx =>
@@ -339,21 +338,32 @@ private theorem cat_has (f g : F2) (u v : List Nat) (hf : f.has u = true) (hg : 
     show Nat.testBit ((f.cat g).two.getD x 0) y = true
     rw [cat_two f g x hx0]
     simp only [Nat.testBit_or, hfy, Bool.true_or]
-  | _ :: _ :: _ :: _, _, _, _, hu, _, _ => by
+  | _ :: _ :: _ :: _, _, _, _, hu, _, _ =>
     simp only [List.length_cons] at hu
     omega
 
 private theorem single_has (x : Nat) : (F2.single x).has [x] = true := testBit_bit x
 
-private theorem endEnd_has : endEnd.has [eofIndex, eofIndex] = true := by
-  have h : eofIndex < (Array.replicate nLa (0 : Nat)).size := by
+/-- The set of `SOURCE_END` twice at a position `e` of `n` symbols holds its
+string; stated for any `n` and `e`, so that no step unfolds the grammar's
+own counts. -/
+private theorem endEnd_set_has (n e : Nat) (h : e < n) :
+    Nat.testBit (((Array.replicate n (0 : Nat)).set! e (bit e)).getD e 0) e = true := by
+  have h' : e < (Array.replicate n (0 : Nat)).size := by
     rw [Array.size_replicate]
+    exact h
+  rw [Array.set!_eq_setIfInBounds, Array.getD_eq_getD_getElem?, Array.getElem?_setIfInBounds_self_of_lt h',
+    Option.getD_some]
+  exact testBit_bit e
+
+private theorem endEnd_has : endEnd.has [eofIndex, eofIndex] = true := by
+  have h : eofIndex < nLa := by
     unfold eofIndex nLa
     omega
-  show Nat.testBit (((Array.replicate nLa 0).set! eofIndex (bit eofIndex)).getD eofIndex 0) eofIndex = true
-  rw [Array.set!_eq_setIfInBounds, Array.getD_eq_getD_getElem?, Array.getElem?_setIfInBounds_self_of_lt h,
-    Option.getD_some]
-  exact testBit_bit _
+  have key := endEnd_set_has nLa eofIndex h
+  unfold endEnd
+  simp only [F2.has]
+  exact key
 
 private theorem shapeFirstStr_length (c : Nat) : (shapeFirstStr c).length ≤ 2 := by
   simp only [shapeFirstStr, shapeStrOf, List.length_take, List.length_cons, List.length_nil]
