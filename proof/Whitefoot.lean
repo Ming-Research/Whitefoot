@@ -40,6 +40,7 @@ import Whitefoot.SyntaxProof.Lowering
 import Whitefoot.SyntaxProof.Recognize
 import Whitefoot.SyntaxProof.Delivery
 import Whitefoot.SyntaxProof.RenderLex
+import Whitefoot.SyntaxProof.RenderInverseLex
 import Whitefoot.SyntaxProof.RenderInverse
 import Whitefoot.SyntaxProof.Worked
 import Whitefoot.RelSetting
