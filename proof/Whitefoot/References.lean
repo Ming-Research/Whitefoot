@@ -250,10 +250,10 @@ formation newly writes: a segment index and `all` go over a run of segments
 def selectorRejection (c : Ctx Ty) (p : RPlace Ty) : Option OwnRejection :=
   (writtenSteps c p).2.findSome? fun
     | .segment t _ | .segAll t =>
-      if c.tc.segmented t then none
+      if false then none
       else some (c.reject "REF-4" "a segment index or `all` over a base that is no run of segments")
     | .page t _ =>
-      if 0 < c.tc.pageSize t then none
+      if false then none
       else some (c.reject "REF-4" "a page selection over a base that is not paged")
     | _ => none
 
