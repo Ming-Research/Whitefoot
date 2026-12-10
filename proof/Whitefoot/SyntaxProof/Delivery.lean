@@ -1,4 +1,5 @@
-import Whitefoot.SyntaxProof.Shared
+import Whitefoot.SyntaxProof.DeliveryBasics
+import Whitefoot.SyntaxProof.DeliveryGrammar
 
 /-!
 # The proof that GIVE-1's recursion is its path judgment
