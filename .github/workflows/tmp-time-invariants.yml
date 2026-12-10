@@ -1,0 +1,123 @@
+# Temporary: the seconds of each command of the Makefile's
+# `repository-invariants` stage on a hosted Linux runner, at chosen commits
+# (job `history`, run when the pushed commit's message holds `time-history`)
+# and of the whole stage under run-check.pl at the pushed commit, 24 jobs
+# (job `stage`, run when the message holds `time-stage`), for work 960. Its
+# summaries are workflow annotations, which the check-runs API gives without a
+# login. Remove this file before the full check (the gate's `No temporary
+# workflow` job fails while it exists).
+name: tmp-time-invariants
+
+on:
+  push:
+    branches: ['wf-try/work-960-26e0fade/**', 'work-960-26e0fade']
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  history:
+    if: contains(github.event.head_commit.message, 'time-history')
+    name: history ${{ matrix.commit }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        commit:
+          - head
+          - b06ceac6afdc357a31a03bcc68ebe7c44546c2aa
+          - b6312c727cb664c63c2019baf137351441b36948
+          - 2d7f066710e36d258aaf802fdea8ab308d9e9e13
+          - 4bc7a12f2
+          - c6053e0fd
+          - 818e18ac9
+          - d402e788f7f58f82df24500a3a870f1d0d556200
+          - b94ee3afd
+          - 9cf791ea7
+          - fed5c2d555c5e0263dd18deba52eb5e3e934c640
+          - ef1082f3b
+          - 55ee87bc1
+          - 9e4cffd7ac214e04853baf5702a67cfb5a8d84d2
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Time each command of the stage
+        env:
+          COMMIT: ${{ matrix.commit }}
+        run: |
+          sha=$COMMIT
+          [ "$sha" = head ] && sha=$GITHUB_SHA
+          git fetch --no-tags --prune origin +refs/heads/main:refs/remotes/origin/main
+          # The commands are the head's recipe; a commit that lacks the
+          # script of a command is not timed on it.
+          awk '/^repository-invariants:/{f=1;next} f&&/^\t@test -s AGENTS.md/{exit} f&&/^\t@(\$\(PY\)|sh|bash|perl) /{print}' Makefile \
+            | sed 's/^\t@//; s/\$(PY)/python3 -B/' > "$RUNNER_TEMP/commands.txt"
+          wc -l "$RUNNER_TEMP/commands.txt"
+          git checkout -q -f --detach "$sha"
+          git log --oneline -1
+          model=$(grep -m 1 'model name' /proc/cpuinfo | sed 's/.*: //')
+          out="commit $(git rev-parse --short HEAD) $(git log -1 --format=%ad --date=format:'%m-%d %H:%M') on $model"
+          for round in 1 2; do
+            while IFS= read -r cmd; do
+              file=$(printf '%s\n' "$cmd" | grep -o '\.github/[A-Za-z0-9._-]*' | head -n 1)
+              if [ ! -e "$file" ]; then
+                out="$out%0A$round absent $cmd"
+                continue
+              fi
+              s=$(date +%s.%N)
+              rc=0
+              bash -c "$cmd" > "$RUNNER_TEMP/cmd.log" 2>&1 || rc=$?
+              e=$(date +%s.%N)
+              line=$(awk -v s="$s" -v e="$e" -v r="$rc" -v n="$round $cmd" 'BEGIN { printf "%6.2f rc=%s %s", e - s, r, n }')
+              echo "$line"
+              out="$out%0A$line"
+            done < "$RUNNER_TEMP/commands.txt"
+          done
+          if [ -e .github/run-check.pl ]; then
+            rc=0
+            perl .github/run-check.pl repository-invariants make repository-invariants > "$RUNNER_TEMP/stage.log" 2>&1 || rc=$?
+            end=$(grep '^== END' "$RUNNER_TEMP/stage.log" | tail -n 1)
+            echo "$end rc=$rc"
+            out="$out%0Astage: $end rc=$rc"
+          fi
+          echo "::notice title=history $(git rev-parse --short HEAD)::$out"
+
+  stage:
+    if: contains(github.event.head_commit.message, 'time-stage')
+    name: stage ${{ matrix.n }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: true
+
+      - name: Fetch main
+        run: |
+          git fetch --no-tags --prune origin +refs/heads/main:refs/remotes/origin/main
+
+      - name: Record the host
+        run: |
+          grep -m 1 'model name' /proc/cpuinfo
+
+      - name: The stage
+        run: |
+          rc=0
+          perl .github/run-check.pl repository-invariants make repository-invariants > "$RUNNER_TEMP/stage.log" 2>&1 || rc=$?
+          model=$(grep -m 1 'model name' /proc/cpuinfo | sed 's/.*: //')
+          end=$(grep '^== END' "$RUNNER_TEMP/stage.log" | tail -n 1)
+          echo "$end rc=$rc"
+          echo "::notice title=stage ${{ matrix.n }}::$model | $end | rc=$rc | $(git rev-parse --short HEAD)"
+          exit "$rc"

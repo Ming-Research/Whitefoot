@@ -108,6 +108,7 @@ my $group = $owns_lock ? $child : $ENV{WHITEFOOT_CHECK_PGID};
 setpgid($child, $child) if $owns_lock;
 defined $group && $group =~ /^\d+$/ or die "missing owned check process group\n";
 my ($status, $completed);
+my $poll = 0.005;
 while (1) {
     my $now = clock_gettime(CLOCK_MONOTONIC);
     if (!defined $status) {
@@ -143,7 +144,10 @@ while (1) {
         printf "== RUNNING %s: %.0f s, child %d, group %d ==\n", $label, $now - $started, $child, $group;
         $next_report = $now + 30;
     }
-    sleep 0.1;
+    # A command that ends at once is seen at once: the wait starts at 5 ms and
+    # doubles up to 0.1 s, the wait of a command that runs long.
+    sleep $poll;
+    $poll = $poll * 2 > 0.1 ? 0.1 : $poll * 2;
 }
 my $code = $cancelled // (($status & 127) ? 128 + ($status & 127) : $status >> 8);
 my $elapsed = clock_gettime(CLOCK_MONOTONIC) - $started;

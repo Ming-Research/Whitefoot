@@ -7,8 +7,8 @@
 # order, as some read what an earlier one wrote. The test takes about as long as
 # its slowest group, and that time is mostly the wrapper's own waiting: the 1 s
 # limit, the 0.5 s it waits before it fails a command that left a process
-# behind, and its poll every 0.1 s. A case waits for the event it stands for,
-# never for a fixed time.
+# behind, and its poll, which starts at 5 ms and backs off to 0.1 s. A case
+# waits for the event it stands for, never for a fixed time.
 set -eu
 runner=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/run-check.pl
 work=$(mktemp -d "${TMPDIR:-/tmp}/whitefoot-check-test.XXXXXX")

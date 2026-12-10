@@ -163,13 +163,21 @@ run_model() {
             bash "$script" "$work/logs-$name" > "$work/$name.txt" 2>&1
     ) || true
 }
-# A directory kept by a build of the model as it stands (made new each time),
-# restored by the next run.
+# A directory kept by a build of the model as it stands, restored by the next
+# run. The model is the same for every case, so it is built once, by the first
+# call, and every call puts a copy of that build in the model's tree.
+kept_built=
 keep_build() {
     model
-    rm -rf "$tree/proof/.lake" "$work/kept"
-    run_model "baseline-$1"
-    cp -R "$tree/proof/.lake" "$work/kept"
+    rm -rf "$tree/proof/.lake"
+    if [ -z "$kept_built" ]; then
+        run_model baseline
+        rm -rf "$work/kept"
+        cp -R "$tree/proof/.lake" "$work/kept"
+        kept_built=1
+    else
+        cp -R "$work/kept" "$tree/proof/.lake"
+    fi
 }
 # What a restored run printed and ran: expect_build NAME LABEL "K of N modules ... built)"
 expect_build() {
