@@ -306,12 +306,38 @@ theorem arms_mem {a : Nat} {x : List ISym × Array Nat} (h : x ∈ arms.getD a [
         exact hacc b y (by rw [Array.getD_eq_getD_getElem?]; exact hy)
   exact key _ _ (fun e he => he) (fun b y hy => absurd hy not_mem_replicate) a x h
 
-/-- The arm the recognizer takes is an arm of the nonterminal. -/
-theorem chooseArm_mem {sats : Array (List Nat)} {a p : Nat} {rhs : List ISym} (h : chooseArm sats a p = some rhs) :
-    ∃ x ∈ arms.getD a [], x.1 = rhs := by
-  unfold chooseArm at h
+/-! `chooseArm` matches on `arms.getD a []`, and the kernel, checking
+`chooseArm` against its body, unfolds the side whose head is the match first
+and so evaluates `arms` over the grammar. `chooseWith` is the same match with
+the arms a parameter, whose default names `arms` so that the two definitions
+have one height: the kernel then unfolds both together and compares the two
+matches argument by argument (`chooseArm_eq_with`). -/
+
+/-- `chooseArm` with the arms a parameter. -/
+def chooseWith (A : Array (List (List ISym × Array Nat)) := arms) (sats : Array (List Nat)) (a p : Nat) :
+    Option (List ISym) :=
+  match A.getD a [] with
+  | [(rhs, _)] => some rhs
+  | xs =>
+    let first := laAt sats p
+    let second := maskOf (laAt sats (p + 1))
+    (xs.find? fun (_, sel) => first.any fun i => (sel.getD i 0 &&& second) != 0).map (·.1)
+
+section
+attribute [local irreducible] arms
+
+/-- `chooseArm` is `chooseWith` at `arms`. -/
+theorem chooseArm_eq_with (sats : Array (List Nat)) (a p : Nat) : chooseArm sats a p = chooseWith arms sats a p :=
+  rfl
+
+end
+
+/-- The arm `chooseWith` takes is one of the nonterminal's arms. -/
+theorem chooseWith_mem {A : Array (List (List ISym × Array Nat))} {sats : Array (List Nat)} {a p : Nat}
+    {rhs : List ISym} (h : chooseWith A sats a p = some rhs) : ∃ x ∈ A.getD a [], x.1 = rhs := by
+  unfold chooseWith at h
   revert h
-  generalize arms.getD a [] = xs
+  generalize A.getD a [] = xs
   intro h
   rcases xs with _ | ⟨⟨r0, s0⟩, _ | ⟨y, ys⟩⟩
   · simp at h
@@ -320,6 +346,12 @@ theorem chooseArm_mem {sats : Array (List Nat)} {a p : Nat} {rhs : List ISym} (h
   · simp only [Option.map_eq_some_iff] at h
     obtain ⟨z, hz, hz1⟩ := h
     exact ⟨z, List.mem_of_find?_eq_some hz, hz1⟩
+
+/-- The arm the recognizer takes is an arm of the nonterminal. -/
+theorem chooseArm_mem {sats : Array (List Nat)} {a p : Nat} {rhs : List ISym} (h : chooseArm sats a p = some rhs) :
+    ∃ x ∈ arms.getD a [], x.1 = rhs := by
+  rw [chooseArm_eq_with] at h
+  exact chooseWith_mem h
 
 /-- The arm the recognizer takes is a lowered rule of the nonterminal. -/
 theorem chooseArm_rule {sats : Array (List Nat)} {a p : Nat} {rhs : List ISym} (h : chooseArm sats a p = some rhs) :
@@ -537,7 +569,7 @@ theorem rec_n_some {toks : Array Tok} {sats : Array (List Nat)} {f a p : Nat} {s
         recognize toks sats f (rhs.map Work.sym ++ Work.close (ntArray.getD a "") kids :: st) p []
       else
         recognize toks sats f (rhs.map Work.sym ++ st) p kids := by
-  simp only [recognize_eq_with]
+  rw [recognize_eq_with, recognize_eq_with, recognize_eq_with]
   exact recW_n_some (choose := chooseArm) hc
 
 /-- The recognizer fails at a nonterminal where it takes no arm. -/
@@ -803,36 +835,81 @@ theorem extract_all (T : List Tok) : ∀ n, ∀ m ≤ n, ExtractSym T m := by
             rw [flatten_node_dec hp', hyl]
             exact hrec
 
-/-! ## `derive` -/
+/-! ## `derive`
+
+`derive` matches on a run of `recognize`, which the kernel, checking `derive`
+against its body, would run as far as `arms`, as with `chooseArm` above.
+`finish` is the same match with the run a parameter, whose default names the
+constants of `derive`'s run so that the two definitions have one height
+(`derive_eq`). -/
+
+/-- What `derive` makes of a run of the recognizer. -/
+def finish (arr : Array Tok)
+    (r : Except SyntaxFailure (List Tree × Nat) :=
+      recognize ([] : List Tok).toArray (([] : List Tok).toArray.map tokSats) 0 [.sym (.n (ntIndex ""))] 0 []) :
+    Except SyntaxFailure Tree :=
+  match r with
+  | .ok ([n], p) =>
+    if p == arr.size then .ok n else .error (deriveFailure arr p "a token after the derivation")
+  | .ok _ => .error (deriveFailure arr 0 "no tree")
+  | .error e => .error e
+
+section
+attribute [local irreducible] recognize
+
+/-- `derive` is `finish` of its run. -/
+theorem derive_eq (start : String) (toks : List Tok) :
+    derive start toks = finish toks.toArray
+      (recognize toks.toArray (toks.toArray.map tokSats) ((toks.toArray.size + 1) * 4096)
+        [.sym (.n (ntIndex start))] 0 []) :=
+  rfl
+
+end
+
+/-- `finish` gives a tree only from a run that ends at the last token with
+that tree alone. -/
+theorem finish_ok {arr : Array Tok} {r : Except SyntaxFailure (List Tree × Nat)} {n : Tree}
+    (h : finish arr r = .ok n) : ∃ p, r = .ok ([n], p) ∧ p = arr.size := by
+  cases r with
+  | error e => simp [finish] at h
+  | ok v =>
+    obtain ⟨l, p⟩ := v
+    match l, h with
+    | [n'], h =>
+      simp only [finish] at h
+      split at h
+      · rename_i hp
+        cases h
+        exact ⟨p, rfl, by simpa using hp⟩
+      · cases h
+    | [], h => simp [finish] at h
+    | _ :: _ :: _, h => simp [finish] at h
+
+/-- `finish` of a run that ends at the last token with one tree is that tree. -/
+theorem finish_of {arr : Array Tok} {r : Except SyntaxFailure (List Tree × Nat)} {n : Tree}
+    (h : r = .ok ([n], arr.size)) : finish arr r = .ok n := by
+  rw [h]
+  simp [finish]
 
 /-- A tree `derive` gives is the one tree of a run over all the tokens. -/
 theorem derive_ok {start : String} {toks : List Tok} {n : Tree} (h : derive start toks = .ok n) :
     ∃ p, recognize toks.toArray (toks.map tokSats).toArray ((toks.length + 1) * 4096)
         [.sym (.n (ntIndex start))] 0 [] = .ok ([n], p) ∧ p = toks.length := by
-  unfold derive at h
-  dsimp only at h
-  split at h
-  · rename_i n' p heq
-    split at h
-    · rename_i hp
-      cases h
-      exact ⟨p, by simpa using heq, by simpa using hp⟩
-    · cases h
-  · cases h
-  · cases h
+  rw [derive_eq] at h
+  obtain ⟨p, hr, hp⟩ := finish_ok h
+  rw [List.map_toArray, List.size_toArray] at hr
+  rw [List.size_toArray] at hp
+  exact ⟨p, hr, hp⟩
 
 /-- `derive` gives the one tree of a run over all the tokens. -/
 theorem derive_of {start : String} {toks : List Tok} {n : Tree}
     (h : recognize toks.toArray (toks.map tokSats).toArray ((toks.length + 1) * 4096)
       [.sym (.n (ntIndex start))] 0 [] = .ok ([n], toks.length)) :
     derive start toks = .ok n := by
-  have h' : recognize toks.toArray (toks.toArray.map tokSats) ((toks.toArray.size + 1) * 4096)
-      [.sym (.n (ntIndex start))] 0 [] = .ok ([n], toks.toArray.size) := by
-    simpa using h
-  unfold derive
-  dsimp only
-  rw [h']
-  simp
+  rw [derive_eq]
+  apply finish_of
+  rw [List.map_toArray, List.size_toArray]
+  exact h
 
 /-- A production's derivation trees are its node's. -/
 theorem shapes_ref_inv {name : String} {ns : List Tree} (h : Shapes (.ref name) ns) :
