@@ -34,7 +34,9 @@ import Whitefoot.SyntaxProof.Rounding
 import Whitefoot.SyntaxProof.FloatLeast
 import Whitefoot.SyntaxProof.GrammarData
 import Whitefoot.SyntaxProof.Tables
+import Whitefoot.SyntaxProof.ShapeCert
 import Whitefoot.SyntaxProof.Shape
+import Whitefoot.SyntaxProof.SelectData
 import Whitefoot.SyntaxProof.Select
 import Whitefoot.SyntaxProof.Lowering
 import Whitefoot.SyntaxProof.Recognize
@@ -114,9 +116,13 @@ import Whitefoot.OwnProofs.Interface
 import Whitefoot.OwnProofs.Overlap
 import Whitefoot.OwnProofs.Static
 import Whitefoot.OwnProofs.RowSteps
+import Whitefoot.OwnProofs.RowNext
 import Whitefoot.OwnProofs.Joins
 import Whitefoot.OwnProofs.Exits
 import Whitefoot.OwnProofs.Calls
+import Whitefoot.OwnProofs.Cover
+import Whitefoot.OwnProofs.CallSteps
+import Whitefoot.OwnProofs.Waiting
 import Whitefoot.OwnProofs.Consequences
 import Whitefoot.OwnProofs.Handles
 import Whitefoot.Numeric
@@ -178,7 +184,7 @@ and 4, with the proofs of its statements under `SyntaxProof/`; part L3 the types
 ceilings, value equality and const items; part L4 the places, ownership,
 releases and references of chapter 7, with what it gives the construct table
 and the relation language under `Interface/` and its proofs, one file per
-block, under `OwnProofs/`; part L5 the operation table of
+block or part of a block, under `OwnProofs/`; part L5 the operation table of
 chapter 8, its rows as functions of L1's values, their result facts read in
 L7's relations, and the judgments of operations, subscripts, conditions,
 measures and window operations, with the proofs of its statements under
