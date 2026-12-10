@@ -118,6 +118,9 @@ import Whitefoot.OwnProofs.RowNext
 import Whitefoot.OwnProofs.Joins
 import Whitefoot.OwnProofs.Exits
 import Whitefoot.OwnProofs.Calls
+import Whitefoot.OwnProofs.Cover
+import Whitefoot.OwnProofs.CallSteps
+import Whitefoot.OwnProofs.Waiting
 import Whitefoot.OwnProofs.Consequences
 import Whitefoot.OwnProofs.Handles
 import Whitefoot.Numeric
