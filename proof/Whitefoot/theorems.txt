@@ -164,8 +164,10 @@ HeaderSummaryConverges L4 open
 ReleaseTraversalTerminates L4 open
 NodropNeverReleased L4 open
 
-# #817 OwnProofs/RowSteps.lean
+# #924 OwnProofs/RowSteps.lean, block D, part 2
 RowEventsAgree L4 open
+
+# #920 OwnProofs/RowNext.lean, block D, part 3
 GotoStepAgrees L4 open
 CreateStepAgrees L4 open
 
@@ -222,15 +224,15 @@ DerSolvedSetMonotone L9 proved derSolvedSetMonotone
 DerInertLiterals L9 proved derInertLiterals
 
 # #797 DerivationProof/Compose.lean
-DerTheorySound L9 open
-DerTheoryChoiceFree L9 open
-DerContradictionMonotone L9 open
-DerChoiceFree L9 open
-DerOutcomesHold L9 open
-DerContradictoryStateSound L9 open
+DerTheorySound L9 proved derTheorySound
+DerTheoryChoiceFree L9 proved derTheoryChoiceFree
+DerContradictionMonotone L9 proved derContradictionMonotone
+DerChoiceFree L9 proved derChoiceFree
+DerOutcomesHold L9 proved derOutcomesHold
+DerContradictoryStateSound L9 proved derContradictoryStateSound
 DerCeilingIsProblemSize L9 proved derCeilingIsProblemSize
-DerBasisSound L9 open
-DerBasisWithinDerivation L9 open
+DerBasisSound L9 proved derBasisSound
+DerBasisWithinDerivation L9 proved derBasisWithinDerivation
 
 # #514 Concurrency.lean, ConcurrencyLemmas.lean, ConcurrencyProof/Observables.lean
 AccumulationRecombines L12 proved accumulationRecombines
@@ -301,7 +303,8 @@ PermissionKeepsInOrder L12 open
 HostEffectsFollowSharedState L12 open
 NonCompletingIteration L12 open
 
-# #839 amends PAR-1, which gives its premise; no block of part L12 proves it
+# #917: #839 amended PAR-1, which gives its premise `ObligationsSound`; the
+# block that proves it is #917's (LEAN-L12-PROOF.md, sections 4 and 7)
 TakenMemberStepsDefined L12 open
 
 Modules.ModuleVerdictReadsOnlyInterfaces L13 open
@@ -347,8 +350,8 @@ ResultFactsSoundIntOther L5 open
 ResultFactsSoundRest L5 proved resultFactsSoundRest
 
 # #863 OpProof/Values.lean
-ResultsInResultType L5 open
-NanRuleAffectsOnlyNanBits L5 open
+ResultsInResultType L5 proved resultsInResultType
+NanRuleAffectsOnlyNanBits L5 proved nanRuleAffectsOnlyNanBits
 
 # #859 OpProof/Rounding.lean
 RoundIsRounding L5 open
