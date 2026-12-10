@@ -110,6 +110,22 @@ jobs:
         run: |
           git fetch --no-tags --prune origin +refs/heads/main:refs/remotes/origin/main
 
+      # The steps of the gate's job before the stage, so that the stage meets
+      # the host as it does there (the install of the LLVM packages runs in
+      # the background while the static stages run).
+      - name: Set the scratch root
+        run: |
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+          echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt" >> "$GITHUB_ENV"
+
+      - name: Install the host toolchain
+        run: |
+          sh .github/host-toolchain.sh start
+          python3 --version
+          rustup default stable
+          rustup component add clippy rustfmt
+          cargo --version
+
       - name: Record the host
         run: |
           grep -m 1 'model name' /proc/cpuinfo
