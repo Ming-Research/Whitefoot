@@ -488,7 +488,7 @@ theorem let_shape {kids : List Tree} (h : Shapes (.seq [k "let", .alt (letBind :
         ∃ A v B, [Tree.leaf t0] ++ (([Tree.leaf tid] ++ ([Tree.leaf teq] ++ (i5 ++ []))) ++ []) = A ++ v :: B ∧
           Quiet A ∧ Quiet B ∧ W .value v := by
       intro q ks he hqv
-      refine ⟨[.leaf t0, .leaf tid, .leaf teq], .node q ks, [], by simp [he], ?_, fun x hx => by cases hx,
+      refine ⟨[.leaf t0, .leaf tid, .leaf teq], .node q ks, [], by simp [he], ?_, (fun x hx => by cases hx),
         (ok_node (hkz q ks he)).2.2.1 hqv⟩
       refine leaves_quiet (fun x hx => ?_)
       simp only [List.mem_cons, List.mem_nil_iff, or_false] at hx
@@ -763,12 +763,12 @@ theorem unit_of {x : Ebnf} {ns : List Tree} (h : Shapes x ns) : ∀ {q ks}, ns =
       from rfl, List.mem_append]
     rcases app_single h0 with ⟨h1, h2⟩ | ⟨h1, h2⟩
     · right
-      rw [nul0_of ha h1, if_pos (rfl : true = true)]
+      rw [nul0_of ha h1, ite_eq_left (rfl : true = true)]
       exact ihb h2
     · left
       have hn : nul0 (.seq ys) = true := nul0_of hb h2
       rw [show nul0 (.seq ys) = nul0All ys from rfl] at hn
-      rw [hn, if_pos (rfl : true = true)]
+      rw [hn, ite_eq_left (rfl : true = true)]
       exact iha h1
   | alt hx _ ih => intro q ks h0; exact unitAlt_mem hx (ih h0)
   | optNone => intro q ks h0; cases h0
