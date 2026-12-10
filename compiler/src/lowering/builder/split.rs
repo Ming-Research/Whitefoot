@@ -193,7 +193,7 @@ pub(crate) struct Synthesis {
     ledger: Vec<String>,
     /// Observe construction, including work a later refusal used to discard.
     #[cfg(test)]
-    pub(super) candidate_constructions: usize,
+    pub(in crate::lowering) candidate_constructions: usize,
 }
 
 impl Synthesis {
@@ -229,31 +229,6 @@ impl Synthesis {
             #[cfg(test)]
             candidate_constructions: 0,
         }
-    }
-
-    /// What [`Self::restore`] takes the synthesis back to: the helpers and
-    /// ledger lines so far, and each function's helper count.
-    pub(in crate::lowering) fn checkpoint(&self) -> SynthesisCheckpoint {
-        SynthesisCheckpoint {
-            functions: self.functions.len(),
-            ledger: self.ledger.len(),
-            local: self.local.clone(),
-        }
-    }
-
-    /// How many helpers have been reserved: the next one's ordinal less the
-    /// source function count.
-    pub(in crate::lowering) const fn reserved(&self) -> usize {
-        self.functions.len()
-    }
-
-    /// Forgets every helper reserved and every ledger line noted since
-    /// `checkpoint`, so that a lowering that is thrown away leaves no
-    /// ordinal, symbol or line behind.
-    pub(in crate::lowering) fn restore(&mut self, checkpoint: SynthesisCheckpoint) {
-        self.functions.truncate(checkpoint.functions);
-        self.ledger.truncate(checkpoint.ledger);
-        self.local = checkpoint.local;
     }
 
     /// Reserves one synthesized helper of `parent`: its ordinal,
@@ -1958,13 +1933,6 @@ fn reachable_without(blocks: &[IrBlock], removed: usize, goal: usize) -> bool {
 /// The shared synthesis cell one lowering threads through every builder it
 /// creates.
 pub(crate) type SynthesisCell = RefCell<Synthesis>;
-
-/// A point of a [`Synthesis`] to go back to.
-pub(in crate::lowering) struct SynthesisCheckpoint {
-    functions: usize,
-    ledger: usize,
-    local: HashMap<String, u32>,
-}
 
 #[cfg(test)]
 mod tests {

@@ -95,6 +95,12 @@ fn rewrite_function(
     validated(&function)?;
     let storages = Storages::of(&function, checked);
     let mut layout = expand(&mut function, checked, &storages, &context, overlap, permissions)?;
+    // Each loop the expanding step outlined is built once, whether
+    // completing splits it or puts its blocks back.
+    #[cfg(test)]
+    {
+        context.synthesis.borrow_mut().candidate_constructions += outlined(&layout.chunks);
+    }
     validated(&function)?;
     validated_chunks(&layout.chunks)?;
     for callback in &layout.callbacks {
@@ -134,6 +140,12 @@ fn rewrite_function(
     function.overlaps = groups.select(&function, &layout.guards, &context, symbol);
     validated(&function)?;
     Ok(function)
+}
+
+/// How many loops `chunks` outlined, those nested in them included.
+#[cfg(test)]
+fn outlined(chunks: &[expand::Outlined]) -> usize {
+    chunks.iter().map(|chunk| 1 + outlined(&chunk.layout.chunks)).sum()
 }
 
 /// Checks each outlined chunk against its phase, and the chunks outlined
