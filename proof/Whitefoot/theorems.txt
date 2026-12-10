@@ -301,7 +301,8 @@ PermissionKeepsInOrder L12 open
 HostEffectsFollowSharedState L12 open
 NonCompletingIteration L12 open
 
-# #839 amends PAR-1, which gives its premise; no block of part L12 proves it
+# #917: #839 amended PAR-1, which gives its premise `ObligationsSound`; the
+# block that proves it is #917's (LEAN-L12-PROOF.md, sections 4 and 7)
 TakenMemberStepsDefined L12 open
 
 Modules.ModuleVerdictReadsOnlyInterfaces L13 open

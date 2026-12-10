@@ -119,13 +119,15 @@ def holdingSteps : StepJudge where
 /-- The derivation of the fixtures: two constant paths are proved disjoint
 when neither is a prefix of the other, which the basis decides, and the
 listed pairs, which a loop's binder separates through a fact, are proved too
-but not by the basis. -/
-def pathJudges (separated : List (Path' × Path') := []) (identities : List String := ["tens"]) :
-    Judges Path' :=
+but not by the basis; a member's obligations are proved unless `unproved`
+says they are not. -/
+def pathJudges (separated : List (Path' × Path') := []) (identities : List String := ["tens"])
+    (unproved : Member Path' → Bool := fun _ => false) : Judges Path' :=
   let sep : Path' → Path' → Derived := fun p q =>
     if separated.contains (p, q) then .proved
     else if p.isPrefixOf q || q.isPrefixOf p then .notProved else .proved
-  { separate := sep, separateWith := fun _ => sep, steps := fun _ => holdingSteps,
+  { separate := sep, obligations := fun m => if unproved m then .notProved else .proved,
+    separateWith := fun _ => sep, steps := fun _ => holdingSteps,
     basis := fun p q => !(p.isPrefixOf q || q.isPrefixOf p),
     identity := fun _ row => identities.contains row,
     body := fun _ => [], callees := [], next := fun _ => [], oneWord := fun _ => false, nodes := [] }
