@@ -105,6 +105,194 @@ theorem Realized.stateAt_of {C P : Type} [Code C P] {R : Realized C P Ty} {fn j 
     (ha : (analyzeBody R.tc (R.pr fn) b).pass.ins[j]? = some (some a)) : R.stateAt fn j = some a := by
   simp [Realized.stateAt, Realized.analysis, hb, ha]
 
+/-- The pass's state on entry to node `j` of function `fn`, read from the
+analysis's state there (`Realized.stateAt`). -/
+theorem Realized.ins_of_stateAt {C P : Type} [Code C P] {R : Realized C P Ty} {fn j : Nat} {b : Body Ty}
+    {a : AState Ty} (hb : R.prog[fn]? = some b) (ha : R.stateAt fn j = some a) :
+    (analyzeBody R.tc (R.pr fn) b).pass.ins[j]? = some (some a) := by
+  simp only [Realized.stateAt, Realized.analysis, hb, Option.map_some, Option.bind_some] at ha
+  cases h : (analyzeBody R.tc (R.pr fn) b).pass.ins[j]? with
+  | none => rw [h] at ha; simp at ha
+  | some o =>
+    rw [h] at ha
+    cases o with
+    | none => simp at ha
+    | some a' =>
+      simp only [Option.bind_some, id, Option.some.injEq] at ha
+      rw [ha]
+
+/-- The parts of what a step leaves (`stepLeaves`), each by its clause. -/
+theorem stepLeaves_parts {P : Type} {c : Ctx Ty} {prog : Program Ty} {val : Valuation} {st : Store}
+    {act : ActId} {st0 : AState Ty} {node : Node Ty} {store : Store} {evs : List RowEvent} {ctl : Control P}
+    (h : stepLeaves c prog val st act st0 node store evs ctl = true) :
+    refBindsMatch c val st act st0 node.evs evs = true ∧ boundRefsHeld c val st act st0 node.evs store = true ∧
+      callArgsMatch c prog val st act st0 node.evs ctl = true ∧ entryHeld c store act node.evs = true ∧
+      transferLeaves c st store act node.evs = true ∧
+      fitsAfter c store act st0 node.evs ctl.pendingDest.toList = true ∧ retFits c ctl = true := by
+  unfold stepLeaves at h
+  simp only [Bool.and_eq_true] at h
+  obtain ⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩ := h
+  exact ⟨h1, h2, h3, h4, h5, h6, h7⟩
+
+/-- The conjunct of `RealizesProgram` that keeps the captured symbols the
+frames' agreement reads (`CapturesKept`). -/
+theorem capturesKept_of_realizes {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCells Ty}
+    {pr : Nat → Nat → Query Ty → Bool} {prog : Program Ty} {nodeOf : P → Option (Nat × Nat)}
+    {val : Machine P → Frame P → Valuation} (h : RealizesProgram c env tc pr prog nodeOf val) :
+    CapturesKept c env tc pr prog nodeOf val := by
+  unfold RealizesProgram at h
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, hk, _⟩ := h
+  exact hk
+
+/-! ## Valuations that agree on the symbols read -/
+
+omit [DecidableEq Ty] in
+/-- A symbol of the known prefix of a location of a reference the state holds
+valid is one of the state's `heldSyms`. -/
+theorem mem_heldSyms {a : AState Ty} {x : Holder Ty} {l : Loc Ty} {i : Sym} (hx : x ∈ a.holders)
+    (hinv : x.invalid = none) (hl : l ∈ x.targets) (hi : i ∈ l.known.steps.flatMap StepR.syms) :
+    i ∈ a.heldSyms := by
+  unfold AState.heldSyms
+  rw [List.mem_flatMap]
+  refine ⟨x, hx, ?_⟩
+  rw [hinv]
+  exact List.mem_flatMap.mpr ⟨l, hl, hi⟩
+
+/-- `List.all` of two predicates that agree on the list's members. -/
+theorem own_all_congr {α : Type} {l : List α} {f g : α → Bool} (h : ∀ x ∈ l, f x = g x) :
+    l.all f = l.all g := by
+  induction l with
+  | nil => rfl
+  | cons y ys ih =>
+    simp only [List.all_cons]
+    rw [h y List.mem_cons_self, ih (fun x hx => h x (List.mem_cons_of_mem _ hx))]
+
+/-- `List.any` of two predicates that agree on the list's members. -/
+theorem own_any_congr {α : Type} {l : List α} {f g : α → Bool} (h : ∀ x ∈ l, f x = g x) :
+    l.any f = l.any g := by
+  induction l with
+  | nil => rfl
+  | cons y ys ih =>
+    simp only [List.any_cons]
+    rw [h y List.mem_cons_self, ih (fun x hx => h x (List.mem_cons_of_mem _ hx))]
+
+omit [DecidableEq Ty] in
+/-- One step selects the same under two valuations equal on its symbols. -/
+theorem selStep_congr {tc : TypeCells Ty} {v w : Valuation} {st : Store} (sel : Sel) (s : StepR Ty)
+    (h : ∀ i ∈ s.syms, v i = w i) : selStep tc v st sel s = selStep tc w st sel s := by
+  cases s with
+  | deref => cases sel <;> rfl
+  | field _ => cases sel <;> rfl
+  | payload _ _ => cases sel <;> rfl
+  | index t i =>
+    have hi : v i = w i := h i (by simp [StepR.syms])
+    cases sel <;> simp only [selStep, hi]
+  | segment t i =>
+    have hi : v i = w i := h i (by simp [StepR.syms])
+    cases sel <;> simp only [selStep, hi]
+  | range t lo hi =>
+    have hl : v lo = w lo := h lo (by simp [StepR.syms])
+    have hh : v hi = w hi := h hi (by simp [StepR.syms])
+    cases sel <;> simp only [selStep, hl, hh]
+  | segAll _ => cases sel <;> rfl
+  | page t k =>
+    have hk : v k = w k := h k (by simp [StepR.syms])
+    cases sel <;> simp only [selStep, hk]
+  | part _ _ => cases sel <;> rfl
+  | measure _ => cases sel <;> rfl
+
+omit [DecidableEq Ty] in
+/-- Steps from one selection select the same under two valuations equal on
+their symbols. -/
+theorem foldl_selStep_congr {tc : TypeCells Ty} {v w : Valuation} {st : Store} :
+    ∀ (ss : List (StepR Ty)) (init : Option Sel), (∀ i ∈ ss.flatMap StepR.syms, v i = w i) →
+      ss.foldl (fun acc s => acc.bind fun sel => selStep tc v st sel s) init =
+        ss.foldl (fun acc s => acc.bind fun sel => selStep tc w st sel s) init
+  | [], _, _ => rfl
+  | s :: ss, init, h => by
+    simp only [List.foldl_cons]
+    have hs : ∀ i ∈ s.syms, v i = w i := fun i hi =>
+      h i (List.mem_flatMap.mpr ⟨s, List.mem_cons_self, hi⟩)
+    have hrest : ∀ i ∈ ss.flatMap StepR.syms, v i = w i := fun i hi => by
+      obtain ⟨s', hs', hi'⟩ := List.mem_flatMap.mp hi
+      exact h i (List.mem_flatMap.mpr ⟨s', List.mem_cons_of_mem _ hs', hi'⟩)
+    have hb : (init.bind fun sel => selStep tc v st sel s) = (init.bind fun sel => selStep tc w st sel s) := by
+      cases init with
+      | none => rfl
+      | some sel => exact selStep_congr sel s hs
+    rw [hb]
+    exact foldl_selStep_congr ss _ hrest
+
+omit [DecidableEq Ty] in
+/-- A place selects the same under two valuations equal on its symbols. -/
+theorem concretize_congr {tc : TypeCells Ty} {v w : Valuation} {st : Store} {act : ActId} (p : RPlace Ty)
+    (h : ∀ i ∈ p.steps.flatMap StepR.syms, v i = w i) :
+    concretize tc v st act p = concretize tc w st act p := by
+  unfold concretize
+  exact foldl_selStep_congr p.steps _ h
+
+omit [DecidableEq Ty] in
+/-- A place is bounded in a store under two valuations equal on its
+symbols alike. -/
+theorem boundedIn_holds_congr {tc : TypeCells Ty} {v w : Valuation} {st : Store} {act : ActId} (p : RPlace Ty)
+    (h : ∀ i ∈ p.steps.flatMap StepR.syms, v i = w i) :
+    boundedIn (fun q => q.holds tc v st act) p = boundedIn (fun q => q.holds tc w st act) p := by
+  unfold boundedIn
+  apply own_all_congr
+  intro n _
+  try dsimp only
+  have hpre : ∀ i ∈ (p.take n).steps.flatMap StepR.syms, v i = w i := by
+    intro i hi
+    obtain ⟨s', hs', hi'⟩ := List.mem_flatMap.mp hi
+    exact h i (List.mem_flatMap.mpr ⟨s', List.mem_of_mem_take hs', hi'⟩)
+  have hlen : lenOf tc v st act (p.take n) = lenOf tc w st act (p.take n) := by
+    unfold lenOf
+    rw [concretize_congr (p.take n) hpre]
+  cases hs : p.steps[n]? with
+  | none => rfl
+  | some s =>
+    have hsyms : ∀ i ∈ s.syms, v i = w i := by
+      intro i hi
+      obtain ⟨hlt, heq⟩ := List.getElem?_eq_some_iff.mp hs
+      have hmem : s ∈ p.steps := heq ▸ List.getElem_mem hlt
+      exact h i (List.mem_flatMap.mpr ⟨s, hmem, hi⟩)
+    cases s with
+    | deref => rfl
+    | field _ => rfl
+    | payload _ _ => rfl
+    | index t i =>
+      have hi : v i = w i := hsyms i (by simp [StepR.syms])
+      simp only [Query.holds, hlen, hi]
+    | segment _ _ => rfl
+    | range t lo hi =>
+      have hh : v hi = w hi := hsyms hi (by simp [StepR.syms])
+      simp only [Query.holds, hlen, hh]
+    | segAll _ => rfl
+    | page _ _ => rfl
+    | part _ _ => rfl
+    | measure _ => rfl
+
+omit [DecidableEq Ty] in
+/-- A location holds a reference in a store under two valuations equal on the
+symbols of its known prefix alike (`locHolds`). -/
+theorem locHolds_congr {tc : TypeCells Ty} {v w : Valuation} {st : Store} {act : ActId} (l : Loc Ty)
+    (ts : List Place) (base : Option Place) (h : ∀ i ∈ l.known.steps.flatMap StepR.syms, v i = w i) :
+    locHolds tc v st act l ts base = locHolds tc w st act l ts base := by
+  have hb : l.boundedAt tc v st act = l.boundedAt tc w st act := boundedIn_holds_congr l.known h
+  have hs : locSelects tc v st act l ts base = locSelects tc w st act l ts base := by
+    cases l with
+    | path p =>
+      have hc := concretize_congr (tc := tc) (st := st) (act := act) p h
+      simp only [locSelects, hc]
+    | cover a t s =>
+      have hc := concretize_congr (tc := tc) (st := st) (act := act) a h
+      have hf : concretizesB tc v st act (.cover a t s) = concretizesB tc w st act (.cover a t s) := by
+        funext q
+        simp only [concretizesB, hc]
+      simp only [locSelects, hf, hc]
+  unfold locHolds
+  rw [hs, hb]
+
 end
 
 end Kernel

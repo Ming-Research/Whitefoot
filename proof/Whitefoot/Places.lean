@@ -647,6 +647,33 @@ def Query.holds (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId)
     let qs := ((concretize tc val st act q).map Sel.places).getD []
     ps.all fun a => qs.all fun b => !a.overlaps b
 
+/-- Whether every subscript of a place is below its base's `len` and every
+range step's end at most it, by the answers `pr` gives, which [OP-4] and
+[REF-4] owe where the place is accessed or a reference to it formed; a place
+with a segment step is never bounded, since no cell bounds a segment's
+extent. With `pr` the state's derivation it is what the state proves; with
+`pr` the questions' meaning in a store (`Loc.boundedAt`), what holds there. -/
+def boundedIn (pr : Query Ty → Bool) (p : RPlace Ty) : Bool :=
+  (List.range p.steps.length).all fun n =>
+    match p.steps[n]? with
+    | some (.index _ i) => pr (.ltLen i (p.take n))
+    | some (.range _ _ hi) => pr (.leLen hi (p.take n))
+    | some (.segment ..) => false
+    | _ => true
+
+/-- Whether the known prefix of a location is bounded (`boundedIn`) in a
+store, under the values its captured symbols have: each subscript below the
+`len` its base has there, each range's end at most it. -/
+def Loc.boundedAt (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (l : Loc Ty) : Bool :=
+  boundedIn (fun q => q.holds tc val st act) l.known
+
+/-- The captured symbols a step of a resolved place names: a subscript's, a
+segment's or a page's index, and a range's two ends. -/
+def StepR.syms : StepR Ty → List Sym
+  | .index _ i | .segment _ i | .page _ i => [i]
+  | .range _ lo hi => [lo, hi]
+  | _ => []
+
 -- spec WIN-1 52d4f3ea111da7fb
 -- spec WIN-1 a8f113fb095a55e0
 -- spec WIN-1 a507234dfc3a8b6e

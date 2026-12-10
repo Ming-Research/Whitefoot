@@ -134,29 +134,13 @@ def heldWellFormed (store : Store) (act : ActId) : Bool :=
 section
 variable {Ty : Type} [DecidableEq Ty]
 
-/-- Whether the state proves every subscript of a place below its base's
-`len` and every range step's end at most it, which [OP-4] and [REF-4] owe
-where the place is accessed or a reference to it formed, and the place has no
-segment step, whose extent no cell bounds. -/
-def boundedIn (pr : Query Ty → Bool) (p : RPlace Ty) : Bool :=
-  (List.range p.steps.length).all fun n =>
-    match p.steps[n]? with
-    | some (.index _ i) => pr (.ltLen i (p.take n))
-    | some (.range _ _ hi) => pr (.leLen hi (p.take n))
-    | some (.segment ..) => false
-    | _ => true
-
 /-- Whether, in a store and under the values of the captured symbols, every
 subscript of a place is below its base's `len` and every range step's end at
-most it, the bounds `boundedIn` asks the state to prove, here as they hold
-(`Query.holds`), and the place has no segment step. -/
+most it, and the place has no segment step: `boundedIn` with the questions'
+meaning in the store (`Query.holds`), the bounds as they hold there rather
+than as the state proves them. -/
 def boundsHold (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (p : RPlace Ty) : Bool :=
-  (List.range p.steps.length).all fun n =>
-    match p.steps[n]? with
-    | some (.index _ i) => (Query.ltLen i (p.take n)).holds tc val st act
-    | some (.range _ _ hi) => (Query.leLen hi (p.take n)).holds tc val st act
-    | some (.segment ..) => false
-    | _ => true
+  boundedIn (fun q => q.holds tc val st act) p
 
 /-- Whether the value at the one place a store's selection of `p` gives has
 [WIN-1]'s shape of storage type `t` (`windowShaped`); a selection of elements
