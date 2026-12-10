@@ -92,7 +92,9 @@ the part of the reference's type in the root it lies under (`typedAt`): the
 entry target of each reference parameter the row reaches (`Body.inRow`), the
 target each argument temporary of a reference parameter holds, and the target
 of each reference variable the state `a` holds valid; a range's elements, of
-its element type. A value of one type's shape may be of another's too (a
+its element type, which the reference's type must have, as `selFitsExcept`
+asks. A binding that holds no reference, such as an argument temporary
+outside a self transfer, selects nothing. A value of one type's shape may be of another's too (a
 window with no element is of every window type's shape), so the fit of a
 selected place does not give that a value of the reference's type written
 there keeps the values that contain it of their types' shapes; this does. -/
@@ -104,7 +106,7 @@ def refsTyped (tc : TypeCells Ty) (store : Store) (rootTy : Root → Option Ty) 
     | some (.range _ es) =>
       (match tc.elem t with
        | some e => es.all (typedAt tc store rootTy e)
-       | none => true)
+       | none => false)
     | _ => true
   ((List.range b.params.length).all fun k =>
     match b.params[k]? with
