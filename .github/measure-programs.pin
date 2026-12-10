@@ -11,3 +11,6 @@ firn-test https://github.com/Ming-Research/Firn-wf 97b419016c6759161e8b990f5812f
 # A commit of Halo-wf's main line (2026-11-25) that the compilers of 2026-11-25 to 2026-12-05 accept, as `measure/compiler-compare`
 # pins it (research/experiments/measure-declaration/README.md); the later commits of that line were refused.
 halo-e2e https://github.com/Ming-Research/Halo-wf 555dac4f918ae1234ca0e6e3b17e175123933683
+# The head of Snowghost-wf's main line on 2026-12-07, which the compiler of #527 builds; `firn-build` and `firn-bytes`
+# build its renderer's `layout_oracle` entry.
+snowghost https://github.com/Ming-Research/Snowghost-wf d807aa7831a5a0808a6306666d47dd210c5bfb0a

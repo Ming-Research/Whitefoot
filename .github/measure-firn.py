@@ -13,8 +13,9 @@
 script gives it besides is the compiler of the side: `$MEASURE_SCRATCH/compiler-tree` names the tree
 `.github/measure-build-cache.sh` built for the side's commit.
 
-The programs are a table below: Firn's `firn-test` and Halo's end-to-end program, which live in their own repositories and
-are fetched at the commits `.github/measure-programs.pin` names. Every side builds the same source, read at one path, with
+The programs are a table below: Firn's `firn-test`, Halo's end-to-end program and Snowghost's layout oracle, which live in
+their own repositories and are fetched at the commits `.github/measure-programs.pin` names. Snowghost's has no edits: a
+request for it names only scenarios that edit nothing (`cold-build`, `cold-check`, `none`). Every side builds the same source, read at one path, with
 the compiler of its own commit. The `source` command gives that path to the scripts that are not of this file's two
 measurements and build or check `firn-test` all the same: `measure/compare-firn`, `measure/firn-check-time` and the
 manual workflow `.github/workflows/io-bench.yml`; it reads the pin file of the checkout `$MEASURE_CANDIDATE` names and
@@ -142,9 +143,11 @@ class Program(NamedTuple):
     entry: str
     # The flags of a build of the program; a check takes none of them.
     flags: tuple
+    # The edit of each kind (`EDIT_OF`'s values) the program has; a scenario whose kind it lacks is refused.
     edits: dict
-    # The file, text and the values (as the text's `{value}`) of the edit that makes the cache grow, one a build.
-    growth: tuple
+    # The file, text and the values (as the text's `{value}`) of the edit that makes the cache grow, one a build; None
+    # for a program without one, for which `ten-builds` is refused.
+    growth: object
     submodules: tuple
 
 
@@ -203,6 +206,8 @@ PROGRAMS = {
         "firn/modules.wfg", "firn", ("--par", "--par-call-grain", "off"), _FIRN_TEST[0], _FIRN_TEST[1], ("deps/halo-wf",)
     ),
     "halo-e2e": Program("tests/halo-e2e/modules.wfg", "test", (), _HALO[0], _HALO[1], ()),
+    # The entry of Snowghost's renderer that reaches the most of it: layout, style, fonts, the HTML tree and the page.
+    "snowghost": Program("renderer/modules.wfg", "layout_oracle", (), {}, None, ()),
 }
 DEFAULT_PROGRAM = "firn-test"
 MEASURES = ("firn-build", "firn-bytes")
@@ -252,6 +257,12 @@ def parse_arguments(text: str, measure: str) -> Arguments:
             if value not in ("1", "4"):
                 raise Failure(f"{measure}: cpus={value} is neither 1 nor 4: the compiler is held to one CPU or to the CPUs 0 to 3")
             cpus = int(value)
+    chosen = PROGRAMS[program]
+    for name in scenarios:
+        if (name in EDIT_OF and EDIT_OF[name] not in chosen.edits) or (name == "ten-builds" and chosen.growth is None):
+            takes = [name for name in scenarios_of if not (name in EDIT_OF and EDIT_OF[name] not in chosen.edits)
+                     and not (name == "ten-builds" and chosen.growth is None)]
+            raise Failure(f"{measure}: program={program} has no edit for the scenario {name}; name scenarios= among {', '.join(takes)}")
     return Arguments(program, fragments, scenarios, cpus)
 
 
@@ -1088,6 +1099,10 @@ class SelfTest(unittest.TestCase):
         self.assertEqual(DEFAULT_BYTES_SCENARIOS, tuple(name for name in BYTES_SCENARIOS if name != "ten-builds"))
         self.assertNotIn("ten-builds", DEFAULT_BYTES_SCENARIOS)
         self.assertEqual(parse_arguments("scenarios=ten-builds", "firn-bytes").scenarios, ("ten-builds",))
+        got = parse_arguments("program=snowghost", "firn-build")
+        self.assertEqual((got.program, got.scenarios), ("snowghost", ("cold-check",)))
+        self.assertEqual(parse_arguments("program=snowghost scenarios=cold-build,none", "firn-build").scenarios, ("cold-build", "none"))
+        self.assertEqual(parse_arguments("program=snowghost scenarios=cold-build", "firn-bytes").scenarios, ("cold-build",))
 
     def test_arguments_refused(self):
         for text in ("cpus=2", "cpus=0", "cpus=x", "cpus=1 cpus=4", "scenarios=nothing", "scenarios=none,none", "scenarios=ten-builds",
@@ -1096,6 +1111,14 @@ class SelfTest(unittest.TestCase):
                 parse_arguments(text, "firn-build")
         for text in ("cpus=1", "scenarios=cold-check", "scenarios=", "pairs=3", "program=apps-firn"):
             with self.assertRaises(Failure, msg=text):
+                parse_arguments(text, "firn-bytes")
+        # Snowghost's program has no edits, so every scenario that edits is refused for it, the default of `firn-bytes`
+        # included.
+        for text in ("program=snowghost scenarios=edit-line", "program=snowghost scenarios=cold-build,edit-function-body"):
+            with self.assertRaisesRegex(Failure, "has no edit for the scenario", msg=text):
+                parse_arguments(text, "firn-build")
+        for text in ("program=snowghost", "program=snowghost scenarios=ten-builds", "program=snowghost scenarios=none,edit-doc-body"):
+            with self.assertRaisesRegex(Failure, "has no edit for the scenario", msg=text):
                 parse_arguments(text, "firn-bytes")
         with self.assertRaises(Failure):
             parse_arguments("", "rust-build")
@@ -1119,7 +1142,8 @@ class SelfTest(unittest.TestCase):
 
     # the pins
     def test_pins(self):
-        good = "# c\nfirn-test https://example.org/f " + "a" * 40 + "\nhalo-e2e https://example.org/h " + "b" * 40 + "\n"
+        good = ("# c\nfirn-test https://example.org/f " + "a" * 40 + "\nhalo-e2e https://example.org/h " + "b" * 40
+                + "\nsnowghost https://example.org/s " + "d" * 40 + "\n")
         self.assertEqual(parse_pins(good)["halo-e2e"], ("https://example.org/h", "b" * 40))
         for bad in (good + "apps-firn https://x " + "c" * 40, good.replace("a" * 40, "a" * 39), good.replace("https", "http"),
                     good + "firn-test https://x " + "c" * 40, "firn-test https://x " + "c" * 40 + "\n", good + "word\n"):
@@ -1146,6 +1170,8 @@ class SelfTest(unittest.TestCase):
 
     def test_the_growth_edit_gives_other_text_each_build(self):
         for name, program in PROGRAMS.items():
+            if program.growth is None:
+                continue
             texts = {growth_edit(program, n).new for n in range(1, GROWTH_BUILDS + 1)}
             self.assertEqual(len(texts), GROWTH_BUILDS, name)
 

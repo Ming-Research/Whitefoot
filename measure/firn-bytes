@@ -1,6 +1,7 @@
 # The measurement `firn-bytes`: bytes, not seconds, of what the compiler of each side's commit builds from a Whitefoot
-# program, with no timing (research/investigations/compile-speed). The program is Firn's `firn-test` (the default) or
-# Halo's end-to-end program, as for `firn-build`. The twin's commit is the base's, so its
+# program, with no timing (research/investigations/compile-speed). The program is Firn's `firn-test` (the default),
+# Halo's end-to-end program or Snowghost's layout oracle, as for `firn-build`; Snowghost's has no edits, so a request for
+# it names `scenarios=` among `cold-build` and `none`. The twin's commit is the base's, so its
 # compiler is the base's and its difference from the base is the compiler's own uncertainty.
 #
 # A piece is `SCENARIO:QUANTITY`, and the one metric `bytes`; a scenario has only the quantities it has a comparison or a
