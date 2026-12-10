@@ -44,9 +44,11 @@ Parts L5, L8 and L9 are proved in pieces, items with files in `OpProof/`, `State
 - rejected: an agent proposed splitting L8's first piece in two, the corrected model and statements first and the shared lemmas and interfaces after; the owner rejected it, because every piece would wait one more item, and the corrected definitions would meet their first proof only in the second.
 - rejected: an agent proposed proving all of L8's statements in one item, one piece after another; the owner rejected it, because it is the slowest way, puts about ten thousand lines of proof on one item and writes on one account.
 
-### decision l5-accumulation-statements-speak-of-a-programs-inventory
-Part L5's accumulation statements that read `Bool`'s values, `AccumulationIdentityBool` and `AccumulationIdentityLaws`, speak of a program's inventory (`Inventory.of`), as L3's do.
+### decision l5-statements-reading-prelude-enums-speak-of-a-programs-inventory
+Part L5's statements that read prelude enums' values, `AccumulationIdentityBool`, `AccumulationIdentityLaws` and `ResultsInResultType`, speak of a program's inventory (`Inventory.of`), as L3's do.
 - rejected: an agent proposed keeping every inventory with a premise that it declares `Bool` as the prelude does; the owner rejected it, because it needs a new definition that every proof reading the two statements carries, for a generality no program uses.
+- rejected: an agent proposed keeping `ResultsInResultType` over every inventory with a premise that it holds the prelude's declarations; the owner rejected it, because no other statement of the model takes a premise of that form.
+- rejected: an agent proposed rows that give a `Bool` or a `Result` admitting their operand types only at an inventory that declares it; the owner rejected it, because it changes the model's selection of rows, while the specification's prelude is always there.
 
 ### decision l5-window-facts-speak-of-admitted-applications-and-layouts-that-read-back
 Part L5's `WindowRowFactsSound` speaks of an application its row's Operand types cell admits, under any layout that gives a head exactly to a ring and reads back each window it stores.
