@@ -130,7 +130,6 @@ macro_rules! operation_operands {
             | IrOperation::ArrayFill { value, .. }
             | IrOperation::FullArrayConversion { value }
             | IrOperation::BoxNew { value, .. }
-            | IrOperation::BoxTake { value, .. }
             | IrOperation::BoxDeref { value, .. }
             | IrOperation::RuntimeBoxPayload { owner: value, .. }
             | IrOperation::RuntimeBoxOwner { payload: value, .. }

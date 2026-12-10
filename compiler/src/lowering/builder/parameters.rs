@@ -1,5 +1,5 @@
-//! Block-parameter simplification: dead-parameter elimination shared by
-//! ordinary lowering and chunk captures, and the merge of parameters whose
+//! Block-parameter simplification: dead-parameter elimination of every
+//! function's blocks and of chunk captures, and the merge of parameters whose
 //! every incoming edge carries one value.
 
 use crate::{IrFunction, IrInstruction, IrTerminator, IrValueId, LoweringFailure};

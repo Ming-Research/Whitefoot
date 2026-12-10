@@ -2674,7 +2674,6 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                 operation,
                 IrOperation::Call { .. }
                     | IrOperation::LoopSplit { .. }
-                    | IrOperation::BoxTake { .. }
                     | IrOperation::BoxDeref { .. }
                     | IrOperation::SliceIndex { .. }
                     | IrOperation::ContextAwait { .. }
@@ -3096,9 +3095,6 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                 self.emit_watch_call(result, *record, Some(*table), "wf__watch_table")
             }
             IrOperation::WatchPark { record, .. } => self.emit_watch_park(result, *record),
-            IrOperation::BoxTake { nominal, value } => {
-                self.emit_box_take(result, ty, *nominal, *value)
-            }
             IrOperation::BoxDeref { nominal, value } => {
                 self.emit_box_deref(result, ty, *nominal, *value)
             }

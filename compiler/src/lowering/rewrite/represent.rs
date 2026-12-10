@@ -40,7 +40,6 @@ use crate::{
     IrParameterOf, IrPhase, IrPlace, IrPlaceStep, IrProbeNeedle, IrRegionId, IrRegionKind, IrRootId,
     IrRootKey, IrSourceCall, IrSourceSignature, IrStep, IrTerminator, IrType, IrValueId, IrWindowShape,
     NodePath,
-    OverlapLowering,
 };
 
 const U8: IrType = IrType::Integer {
@@ -603,25 +602,22 @@ impl PendingHelper {
         function: &mut IrFunction,
         context: &LoweringContext<'c>,
         symbol: &'c str,
-        overlap: OverlapLowering,
     ) -> Result<(), RewriteFailure> {
         let ordinal = match self.kind {
             HelperKind::Guard { callee, types, tag } => {
-                guard_function(*context, symbol, overlap, callee, &types, tag).map_err(RewriteFailure::Lowering)?
+                guard_function(*context, symbol, callee, &types, tag).map_err(RewriteFailure::Lowering)?
             }
             HelperKind::Wrapper { callee, types, drops } => {
-                context_wrapper(*context, symbol, overlap, callee, &types, drops.as_deref())
+                context_wrapper(*context, symbol, callee, &types, drops.as_deref())
                     .map_err(RewriteFailure::Lowering)?
             }
             HelperKind::Callback {
                 function: mut callback,
                 mut helpers,
             } => {
-                // A callback has no overlap of its own: its helpers are filed
-                // with overlap off.
                 in_statement_order(&mut helpers);
                 for helper in helpers {
-                    helper.file(&mut callback, context, symbol, OverlapLowering::Off)?;
+                    helper.file(&mut callback, context, symbol)?;
                 }
                 super::validated(&callback)?;
                 let mut synthesis = context.synthesis.borrow_mut();

@@ -23,7 +23,7 @@ use crate::semantic::{CheckedFunction, IndexedFamilyKind, LoopActualization};
 use crate::target::{LANE_FRAME_BYTES, parallel_lane_frame_layout};
 use crate::{
     IrBlock, IrBlockId, IrConstant, IrFunction, IrInstruction, IrOperation, IrStep, IrTerminator, IrType,
-    IrNodeId, IrValueId, OverlapLowering,
+    IrNodeId, IrValueId,
 };
 
 const U64: IrType = IrType::Integer {
@@ -116,7 +116,6 @@ pub(crate) fn complete<'c>(
     checked: &CheckedFunction,
     storages: &Storages,
     context: &LoweringContext<'c>,
-    overlap: OverlapLowering,
     groups: &Groups<'_>,
     index: usize,
     symbol: &'c str,
@@ -135,7 +134,7 @@ pub(crate) fn complete<'c>(
             context.synthesis.borrow_mut().note(split_line(symbol, &statement, &detail));
         }
         while let Some(helper) = helpers.next_if(|helper| helper.site < outlined.statement) {
-            helper.file(function, context, symbol, overlap)?;
+            helper.file(function, context, symbol)?;
         }
         let mut split = splits
             .iter_mut()
@@ -201,7 +200,6 @@ pub(crate) fn complete<'c>(
             checked,
             storages,
             context,
-            overlap,
             groups,
             index,
             symbol,
@@ -361,8 +359,6 @@ pub(crate) fn complete<'c>(
         });
         let splitter_function = splitter(
             *context,
-            overlap,
-            symbol,
             (splitter_ordinal, &splitter_name),
             chunk_ordinal,
             actualization,
@@ -389,7 +385,7 @@ pub(crate) fn complete<'c>(
         context.synthesis.borrow_mut().note(split_line(symbol, &statement, &detail));
     }
     for helper in helpers {
-        helper.file(function, context, symbol, overlap)?;
+        helper.file(function, context, symbol)?;
     }
     // From the last place in each block first, so the others' places hold,
     // and of two at one place the later loop first, so that the earlier

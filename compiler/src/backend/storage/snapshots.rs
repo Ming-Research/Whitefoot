@@ -841,9 +841,7 @@ impl<'a> SnapshotFacts<'a> {
                     ..
                 } => self.may_alias(*destination, root) || self.may_alias(*source, root),
                 IrOperation::WindowGrow { cell, .. } => self.may_alias(*cell, root),
-                IrOperation::CellFree { value, .. } | IrOperation::BoxTake { value, .. } => {
-                    self.may_alias(*value, root)
-                }
+                IrOperation::CellFree { value, .. } => self.may_alias(*value, root),
                 // Reinitializing the containing allocation in a loop is a
                 // write even though these operations produce a fresh value.
                 IrOperation::AddressOf { .. }

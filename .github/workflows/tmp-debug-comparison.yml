@@ -177,18 +177,30 @@ jobs:
         run: |
           set -o pipefail
           cd compiler
-          cargo clippy --all-targets --locked --offline --message-format=short -- -D warnings 2>&1 \
-            | tee "$RUNNER_TEMP/lint.log"
+          cargo clippy --all-targets --locked --offline --message-format=json -- -D warnings \
+            > "$RUNNER_TEMP/lint.json"
 
       - name: Annotate the messages
         if: failure()
         run: |
-          python3 - "$RUNNER_TEMP/lint.log" <<'PY'
-          import re, sys
-          lines = open(sys.argv[1], errors="replace").read().splitlines()
-          found = [line for line in lines if re.match(r"^\S+:\d+:\d+: (error|warning)", line)]
+          python3 - "$RUNNER_TEMP/lint.json" <<'PY'
+          import json, sys
+          found = []
+          for line in open(sys.argv[1], errors="replace"):
+              try:
+                  record = json.loads(line)
+              except ValueError:
+                  continue
+              message = record.get("message") if record.get("reason") == "compiler-message" else None
+              if not message or message.get("level") not in ("error", "warning"):
+                  continue
+              # Each span of a message names one item: a "multiple methods
+              # are never used" message lists every method as its own span.
+              for span in message.get("spans") or [{}]:
+                  text = "".join(part.get("text", "") for part in span.get("text") or [])[:120]
+                  found.append(f"{span.get('file_name')}:{span.get('line_start')}: {message.get('message')} [{text.strip()}]")
           if not found:
-              found = lines[-60:]
+              found = ["no compiler message; see the step's log"]
           chunks, chunk = [], ""
           for line in found:
               if len(chunk) + len(line) > 3800:

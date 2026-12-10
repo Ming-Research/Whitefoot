@@ -8,7 +8,7 @@
 
 use crate::ir::*;
 use crate::semantic::{
-    CheckedBooleanOperation, CheckedConversionMode, CheckedElement, CheckedEnumType,
+    CheckedBooleanOperation, CheckedConversionMode, CheckedElement,
     CheckedFloatOperation, CheckedIntegerOperation, CheckedNumericType,
     CheckedTargetDomainObligation, CheckedType,
 };
@@ -136,16 +136,6 @@ const fn lower_numeric_type(value: CheckedNumericType) -> Result<IrType, Lowerin
         CheckedNumericType::GenericInteger(_) | CheckedNumericType::GenericFloat(_) => {
             return Err(LoweringFailure::InvalidCheckedProgram);
         }
-    })
-}
-
-fn lower_enum_type(
-    erasure: TypeLowering<'_>,
-    value: CheckedEnumType,
-) -> Result<IrEnumType, LoweringFailure> {
-    Ok(match value {
-        CheckedEnumType::Bool => IrEnumType::Bool,
-        CheckedEnumType::Nominal(id) => IrEnumType::Nominal(erased_nominal(erasure, id)?),
     })
 }
 

@@ -1302,13 +1302,6 @@ pub enum IrOperation {
         nominal: IrNominalId,
         value: IrValueId,
     },
-    /// S39 the destructuring consume of a cell: its referent is loaded out
-    /// and its own storage is released, which is a free on a general store
-    /// and nothing on a bump extent.
-    BoxTake {
-        nominal: IrNominalId,
-        value: IrValueId,
-    },
     BoxDeref {
         nominal: IrNominalId,
         value: IrValueId,
@@ -1770,7 +1763,6 @@ impl IrOperation {
             | Self::SliceIndex { .. }
             | Self::SliceAddress { .. }
             | Self::BoxNew { .. }
-            | Self::BoxTake { .. }
             | Self::BoxDeref { .. }
             | Self::SharedNew { .. }
             | Self::DecisionCellNew { .. }
