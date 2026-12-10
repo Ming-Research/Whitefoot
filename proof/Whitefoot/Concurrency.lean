@@ -21,7 +21,9 @@ it has no race, so part L14 composes the parts by one induction on the
 execution: no race in the first n steps gives the facts of step n + 1, these
 give this part's premises of the first n + 1 steps, and those give no race in
 them. `CellsAccumulate` is the one fact of the code: it runs a member alone,
-apart from any execution. `research/investigations/spec-redesign/LEAN-L12.md`
+apart from any execution. `ObligationsSound` also runs a member alone, but
+only from a site the execution at hand passed, so it too is a premise of the
+first n steps. `research/investigations/spec-redesign/LEAN-L12.md`
 names the part that gives each premise, and `LEAN-L12-PROOF.md` the instance
 that showed each one needed.
 -/
@@ -358,6 +360,33 @@ inductive StepsAlone {C P : Type} [Code C P] (c : C) (env : Env) (s : StrandId)
   | step (m m' m'' : Machine P) :
       inside m → stepBy c env m s = some m' → StepsAlone c env s inside m' m'' →
       StepsAlone c env s inside m m''
+
+-- spec PAR-1 7c89a09ef20c9fc2
+-- spec PAR-2 3a4f062301d501c9
+/-- The one derivation is sound for a member's obligations, at each site the
+execution under `env` reaching `m` passed: where it derives each obligation
+of a member with no fact a member before it establishes [PAR-1], or of an
+iteration with no fact another iteration establishes [PAR-2], that member,
+executed alone and overlapping nothing from the machine the site's step
+started it in, takes no step that is not defined and makes only accesses its
+view covers. The obligations are the domains of the member's partial
+operations and its calls' requirements, derived from the facts of the state
+before the first member, which is that machine's, and those the member itself
+establishes, so none rests on a step of another member. It is a fact of the
+code and the derivation at the sites the execution at hand passed, which
+parts L4 and L9 give at each step of part L14's induction: the derivation's
+facts hold of a site's store where the steps before it have no race. It runs
+the member overlapping nothing inside it, so that a site inside the member is
+executed in order and the member's steps after that site are run too. -/
+def ObligationsSound {C P Q : Type} [Code C P] (c : C) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+    (env : Env) (m : Machine P) : Prop :=
+  ∀ (m₀ m₀' : Machine P) (s y : StrandId) (k : MemberKey),
+    Reaches c env (Machine.start c) m₀ → stepBy c env m₀ s = some m₀' → Reaches c env m₀' m →
+    (y, k) ∉ m₀.members → (y, k) ∈ m₀'.members → k.taken = true →
+    J.obligations ((V k.origin k.site).member k.index) = .proved →
+    ∀ m₁, StepsAlone c env.inOrder y (fun _ => True) m₀' m₁ →
+      (∀ why, stepStrand c env.inOrder m₁ y ≠ .stop (.stuck why)) ∧
+      ∀ e ∈ m₁.trace.toList, ∀ a, y <+: e.origin → e.kind = .access a → AccessCovered V den m₁ y k a
 
 /-- What part L2 gives of each cell a site lists, from the construct table's
 dataflow [PAR-4], with `T` the values of each cell's type: a write of the

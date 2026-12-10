@@ -105,27 +105,31 @@ theorem locHolds_concretizesB {tc : TypeCells Ty} {val : Valuation} {store : Sto
     {l : Loc Ty} {ts : List Place} {base : Option Place} (h : locHolds tc val store act l ts base = true) :
     ∀ q ∈ ts, concretizesB tc val store act l q = true := by
   intro q hq
+  have hs : locSelects tc val store act l ts base = true := by
+    unfold locHolds at h
+    simp only [Bool.and_eq_true] at h
+    exact h.1
   cases l with
   | path p =>
-    simp only [locHolds] at h
+    simp only [locSelects] at hs
     simp only [concretizesB]
     cases hc : concretize tc val store act p with
-    | none => simp [hc] at h
+    | none => simp [hc] at hs
     | some sel =>
       cases sel with
       | one q' =>
-        simp only [hc, Bool.and_eq_true, beq_iff_eq] at h
-        rw [h.1] at hq
+        simp only [hc, Bool.and_eq_true, beq_iff_eq] at hs
+        rw [hs.1] at hq
         simp only [List.mem_singleton] at hq
         subst hq
         simp [Sel.places]
       | elems b es =>
-        simp only [hc, Bool.and_eq_true, beq_iff_eq] at h
-        rw [h.1] at hq
+        simp only [hc, Bool.and_eq_true, beq_iff_eq] at hs
+        rw [hs.1] at hq
         simp [Sel.places, hq]
   | cover a t s =>
-    simp only [locHolds, Bool.and_eq_true, List.all_eq_true] at h
-    exact h.1 q hq
+    simp only [locSelects, Bool.and_eq_true, List.all_eq_true] at hs
+    exact hs.1 q hq
 
 /-- The code of a realized run realizes the accepted program. -/
 theorem realizes_of_runs {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f : Frame P} {fn j : Nat}
@@ -362,9 +366,7 @@ theorem noReferenceInValues : NoReferenceInValues := by
   unfold Realized.result at hres
   rw [hres] at hrz
   obtain ⟨c, st0, node, _, _, hleaves⟩ := stepRealizes_ok hrz
-  unfold stepLeaves at hleaves
-  simp only [Bool.and_eq_true] at hleaves
-  have hrb := hleaves.1.1.1.1.1
+  have hrb := (stepLeaves_parts hleaves).1
   unfold refBindsMatch at hrb
   simp only [List.all_eq_true] at hrb
   have hx := hrb _ hmem
