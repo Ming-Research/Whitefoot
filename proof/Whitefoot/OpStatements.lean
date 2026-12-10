@@ -30,12 +30,15 @@ def OperandsTyped (inv : Inventory) (tys : List Ty) (vs : List Owned) : Prop :=
   tys.length = vs.length ∧ ∀ p ∈ tys.zip vs, HasType inv p.1 p.2
 
 /-- A row's value at operands of its Operand types is a value of its Result
-type. -/
+type, at a program's inventory: the prelude's, the host modules' and the
+program's own declarations (`Inventory.of`), among them the prelude's `Bool`
+and `Result`, whose values the comparisons, the domain queries and the
+checked rows give. -/
 def ResultsInResultType : Prop :=
-  ∀ (inv : Inventory) (o : Op) (targs tys : List Ty) (row : ScalarRow) (rt : Ty) (n : NanRule)
+  ∀ (own : List (String × Decl)) (o : Op) (targs tys : List Ty) (row : ScalarRow) (rt : Ty) (n : NanRule)
     (vs : List Owned) (v : Owned),
-    o.select? inv [] targs tys = some (row, rt) → OperandsTyped inv tys vs →
-      row.eval n o targs vs = some v → HasType inv rt v
+    o.select? (Inventory.of own) [] targs tys = some (row, rt) → OperandsTyped (Inventory.of own) tys vs →
+      row.eval n o targs vs = some v → HasType (Inventory.of own) rt v
 
 /-- The intervals a step reads contain its operands' values. -/
 def FactCtx.Admits (c : FactCtx) (vs : List Owned) : Prop :=
