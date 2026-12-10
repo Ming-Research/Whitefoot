@@ -754,7 +754,23 @@ does not lower, so the numbering moves nothing there.
   the candidate's; `get-d16-c1` within, -1.65 to +1.19 over 24 rounds;
   `mset-d16-c1` ended for time after 12 rounds, 323,746 against 328,989
   requests/s, -3.69 to +2.14 (the twin -5.47 to +4.34), without a
-  conclusion, so by the amendment it is asked again on its own.
+  conclusion, so by the amendment it is asked again on its own. Asked
+  alone (`cpus=1 depths=16 tests=mset` on a943dbfa3, the same image; runs
+  48610626603, 48612883076, 48614694098, 48617137561), it ran 48 rounds
+  until the hour ran out: 332,570 against 330,149 requests/s, -2.51 to
+  +2.08 (the twin -1.67 to +1.60), not told apart, the engine estimating 72
+  rounds more. Its low mode, below 310,000 requests/s, came in 5 of the
+  base's rounds, 7 of the twin's and 3 of the candidate's. So
+  `mset-d16-c1` ended twice without a conclusion and was told slower in
+  neither, and by the amendment its readings go to the owner (question
+  `firn-mset`). Beside the engine's judgment, not in place of it: the
+  95-in-a-hundred interval of the median of the round ratios from binomial
+  order statistics gives exactly the engine's intervals for both requests
+  (candidate and twin), and over the 60 rounds of the two requests pooled,
+  both on this image against the same base, it gives -1.87 to +1.71 for
+  the candidate and -1.63 to +1.76 for the twin. A pooled interval after
+  two looks that ended open is not the engine's sequential judgment, so it
+  is evidence for the owner, not the criterion's verdict.
 
 ### Tests after the comparator
 
