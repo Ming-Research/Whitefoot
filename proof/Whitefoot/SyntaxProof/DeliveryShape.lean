@@ -1,4 +1,5 @@
 import Whitefoot.SyntaxProof.DeliveryBasics
+import Whitefoot.SyntaxProof.DeliveryGrammar
 
 /-!
 # The statement structure GIVE-1's judgments read
@@ -15,13 +16,7 @@ derives `W` from a derivation.
 
 namespace Kernel
 
-namespace Give
-
-/-- The productions that hold a statement, and the statements. -/
-def holdNames : List String :=
-  ["program", "item", "fn_decl", "stmt", "let_stmt", "if_stmt", "value_if", "match_stmt", "value_match",
-   "arm", "loop_stmt", "for_stmt", "atomic_stmt", "give_stmt", "break_stmt", "continue_stmt",
-   "return_stmt", "set_stmt", "expr_stmt", "invariant_stmt"]
+namespace DeliveryProof
 
 mutual
 /-- Whether no node of a tree is of `holdNames`. -/
@@ -253,6 +248,6 @@ theorem exists_kids {kids S : List Tree} {P : Tree → Prop} (hsub : ∀ z ∈ S
   · rintro ⟨z, hz, hPz⟩
     exact ⟨z, hsub z hz, hPz⟩
 
-end Give
+end DeliveryProof
 
 end Kernel

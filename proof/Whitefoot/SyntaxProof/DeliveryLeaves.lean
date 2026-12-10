@@ -11,7 +11,7 @@ leaves and inert nodes.
 
 namespace Kernel
 
-namespace Give
+namespace DeliveryProof
 
 theorem quiet_dl {kids : List Tree} (hq : Quiet kids) (g : Nat) : fsum (deliveries g) kids = 0 :=
   fsum_zero (fun z hz => deliveries_inert g z (hq z hz))
@@ -279,6 +279,6 @@ theorem qs_simple {p : String} {kids : List Tree} (hp : p ∈ simpleNames) (hq :
         quiet_br hq]
       simp
 
-end Give
+end DeliveryProof
 
 end Kernel

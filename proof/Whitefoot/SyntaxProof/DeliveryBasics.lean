@@ -11,7 +11,7 @@ proves the two judgments agree from these.
 
 namespace Kernel
 
-namespace Give
+namespace DeliveryProof
 
 /-! ## Sizes -/
 
@@ -566,6 +566,6 @@ theorem mem_blockPaths_cons {f : Nat} {L : List (Option String)} {s : Tree} {res
       rw [if_neg hc]
       simp
 
-end Give
+end DeliveryProof
 
 end Kernel

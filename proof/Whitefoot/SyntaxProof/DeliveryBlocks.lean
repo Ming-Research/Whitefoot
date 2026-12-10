@@ -16,7 +16,7 @@ place of deliveries give.
 
 namespace Kernel
 
-namespace Give
+namespace DeliveryProof
 
 /-- A path delivers once, or not at all and ends inside the loops `L` names. -/
 def PInv (L : List (Option String)) (p : Nat × PathEnd) : Prop :=
@@ -427,6 +427,6 @@ theorem qb_in {F : Nat} {p : String} {kids S : List Tree} (hyp : Hyp F (.node p 
     omega
   · exact hyp_wrap (hyp_kid hyp (mem_bracedBlocks hS hy))
 
-end Give
+end DeliveryProof
 
 end Kernel

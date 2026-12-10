@@ -12,7 +12,7 @@ each descendant. Nothing here reads the grammar.
 
 namespace Kernel
 
-namespace Give
+namespace DeliveryProof
 
 theorem app_nil {α : Type} {a b : List α} : a ++ b = [] ↔ a = [] ∧ b = [] := by
   cases a <;> simp
@@ -236,6 +236,6 @@ theorem inits_iff (t : Tree) (F : Nat) (hs : size t ≤ (t.tokens.length + 1) * 
     obtain ⟨m, hm, hmv⟩ := List.mem_filterMap.mp hv
     exact h m ((all_mem _ t m hs).mp hm) v hmv
 
-end Give
+end DeliveryProof
 
 end Kernel

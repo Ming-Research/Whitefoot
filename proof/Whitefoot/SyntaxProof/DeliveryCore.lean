@@ -14,7 +14,7 @@ its branches.
 
 namespace Kernel
 
-namespace Give
+namespace DeliveryProof
 
 /-! ## Children of each form -/
 
@@ -1294,6 +1294,6 @@ theorem hl_of_pd {F : Nat} {v : Tree} (h : pathsDeliver F v = true) :
   obtain ⟨⟨k, e⟩, hp, he⟩ := List.any_eq_true.mp h.2
   exact List.any_eq_true.mpr ⟨(k, e), hp, he⟩
 
-end Give
+end DeliveryProof
 
 end Kernel

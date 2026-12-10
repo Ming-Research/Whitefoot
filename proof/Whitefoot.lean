@@ -47,6 +47,7 @@ import Whitefoot.SyntaxProof.DeliveryWalk
 import Whitefoot.SyntaxProof.DeliveryBlocks
 import Whitefoot.SyntaxProof.DeliveryLeaves
 import Whitefoot.SyntaxProof.DeliveryCore
+import Whitefoot.SyntaxProof.DeliveryTrees
 import Whitefoot.SyntaxProof.Delivery
 import Whitefoot.SyntaxProof.RenderLex
 import Whitefoot.SyntaxProof.RenderInverse
