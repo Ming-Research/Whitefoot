@@ -895,6 +895,73 @@ more slowly than the 14900K (guess: up to twice), and `ShapeCert` adds a
 module with code, as case v did, so the full check's run of `proof.yml` reads
 the stage on a hosted class before the merge.
 
+### Item 875's proof
+
+`SyntaxProof/Delivery.lean` proves `DeliveryRecursionExact` with no premise,
+from eight modules beside it, 4,408 lines in all against the guess of 1,800
+to 2,500:
+
+- `DeliveryGrammar`: what the kernel evaluates of the grammar data alone:
+  only `program` and `graph_segment` derive no token and no right-hand side
+  refers to either; a rank falls from a production to each production its one
+  child may be; a production that holds no statement refers to none that
+  does; the right-hand side of each production that holds a block, an arm or
+  a value form; and raw formation of `{` gives one punctuation token.
+- `DeliveryBasics`, `DeliveryShape` and `DeliveryWalk`: sizes, descendants,
+  `bracedBlocks` as a recursion over the children, the unfolding of GIVE-1's
+  functions at each production they distinguish, the structure `W` of the
+  statements, value forms and arms both judgments read, and the walks of
+  both judgments over a tree's descendants.
+- `DeliveryBlocks`, `DeliveryLeaves` and `DeliveryCore`: by induction over
+  `W`, a statement has a path that reaches its end exactly when `completes`
+  is false, a delivering path exactly when `deliveries` counts one, and a
+  path that breaks out to a loop exactly when `breaksTo` finds a break to it;
+  a block agrees where each statement before its last reaches its end, which
+  FN-11's reachability and the place of deliveries give.
+- `DeliveryTrees`: a derivation from `program` over shaped tokens gives every
+  node the children `W` states, and has at most fifteen times its tokens and
+  one nodes, so the fuel of GIVE-1's functions, its tokens and one times 128,
+  is more than twice its size.
+- `Delivery`: joins the two; that each value form a binding holds has a
+  delivering path, which a value form nested in it needs, comes by induction
+  on its size.
+
+The route differs from the table's in two places: the fuel is bounded by the
+grammar's ranks, not by the recognizer's steps, so no other piece's statement
+is a premise; and `blockPaths`, which keeps each outcome once, needed only
+core's `List.mem_eraseDups`.
+
+The fix of the statement ("Fixes to the shared statements") edits
+`SyntaxStatements.lean`, which every piece's proofs import, so over main's
+kept directory the branch rebuilds 74 of 285 modules (12 changed), the class
+`proof-build-cached`, and with them every merged piece's proofs. Throwaway
+commit 4642ac2cc, over the branch at e772c0e09 (main at 48dfda044 merged),
+replaces `.github/proof-check.sh` with a probe that builds main's `proof/` at
+48dfda044 and then the branch's over it, twice and alternately: run
+48556016961, 2026-12-10, a hosted AMD EPYC 9V74 of four processors with
+main's kept directory restored, over which main built nothing (0.6 s).
+Seconds of wall time, and the seconds the build log gives each job, summed
+(a sum over four processes, not wall time); the work's own jobs are its
+modules and `Fixtures/SyntaxStatementChecks`:
+
+| Build | Wall | Jobs | Job seconds | The work's own | The slowest jobs |
+| --- | --- | --- | --- | --- | --- |
+| the branch over main | 138.6 | 107 | 369.4 | 51.6 | `Select` 68.0, `Shape` 16.0, `Fixtures.DerivationOrderTesting` 15.0, `Fixtures.OwnershipCounterexamples` 15.0, `DeliveryCore` 12.0 |
+| main over the branch | 132.9 | 83 | 323.8 | 10.5 | `Select` 64.0, `Fixtures.OwnershipCounterexamples` 16.0, `Fixtures.DerivationOrderTesting` 15.0, `Shape` 14.0, `Fixtures.DerivationTesting` 10.0 |
+| the branch over main again | 133.7 | 83 | 328.8 | 8.9 | `Select` 66.0, `Shape` 16.0, `Fixtures.OwnershipCounterexamples` 16.0, `Fixtures.DerivationOrderTesting` 14.0, `Fixtures.Chapter6` 10.0 |
+
+The first build is the merge's: the second found the outputs of the modules
+main lacks from the first, whose inputs were the same again. The row
+`proof-build-cached` is 75 s on the EPYC 9V74, so the change overruns it by
+64 s; the edit of one statement makes the build 85 to 88 % as long as main's
+from nothing on that class (156.8 and 160.4 s at 7d2b357c2, above). Without
+the edit the branch would rebuild the 47 modules under the root and its own,
+which would fit (a guess: case i of
+`research/investigations/test-economy/proof-build-cache.md` rebuilt 48 in
+35.9 s on the Xeon 8573C). Counted by modules the build is not wide; by their
+source lines it is 24 % of the model. A raise or another handling is the
+owner's, asked in item 875.
+
 ### Fixes to the shared statements
 
 A piece that finds a joint, a statement or a definition of the shared files
