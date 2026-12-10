@@ -37,6 +37,8 @@
 #                         $HOME/.cache/whitefoot-measure)
 #   MEASURE_CACHE_KEEP    how many entries stay after a build (default 6, the
 #                         newest by the time they were built)
+#   MEASURE_CLANG        the clang whose version is in the key (default
+#                         /usr/bin/clang)
 #   MEASURE_BUILD_COMMAND the command that builds the tree, run in its root
 #                         (default: fetch the locked crates, then `make -C
 #                         compiler build`); the tests of this file name another
@@ -67,7 +69,7 @@ measure_tree_key() {
         git -C "$repo" show "$full:compiler/rust-toolchain.toml" 2>/dev/null
         rustc -vV 2>/dev/null
     )
-    clang=$(/usr/bin/clang --version 2>/dev/null | head -n 1 || echo none)
+    clang=$("${MEASURE_CLANG:-/usr/bin/clang}" --version 2>/dev/null | head -n 1 || echo none)
     printf 'commit=%s\noverlay=%s:%s\nllvm=%s\ntoolchain=%s\nclang=%s\narch=%s\n' \
         "$full" "$overlay_path" "$overlay" "$llvm" "$toolchain" "$clang" "$(uname -m)" |
         measure_hash | awk -v commit="$full" '{print substr(commit, 1, 12) "-" substr($1, 1, 16)}'

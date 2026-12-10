@@ -55,6 +55,15 @@ counter=$work/builds
 : > "$counter"
 export MEASURE_REPO=$repo
 export MEASURE_CACHE_ROOT=$work/cache
+# The host's clang is in the key. A first read of the real one costs seconds on
+# a machine that has not read it yet, so the checks read a stand-in whose
+# version they set.
+cat > "$work/clang" <<'CLANG'
+#!/bin/sh
+echo "stand-in clang version ${STAND_IN_CLANG_VERSION:-1}"
+CLANG
+chmod +x "$work/clang"
+export MEASURE_CLANG=$work/clang
 # The stand-in build: counts itself, and writes the compiler where the real one
 # is, holding the library it was built beside.
 export MEASURE_BUILD_COMMAND="echo built >> '$counter'; mkdir -p compiler/target/gate; cp lib/std/collections/hash_map/map.wf compiler/target/gate/whitefootc; chmod +x compiler/target/gate/whitefootc"
@@ -104,6 +113,12 @@ printf '23\n' > "$repo/.github/llvm-major"
 git -C "$repo" commit -q -am llvm
 llvm=$(git -C "$repo" rev-parse HEAD)
 [ "$(measure_tree_key "$llvm")" != "$key_one" ] || die "the key ignores the pinned LLVM major"
+ok
+
+# 4b. The key moves with the host's clang: the same commit under another version
+# is another key, and under the same version the same one.
+[ "$(export STAND_IN_CLANG_VERSION=2; measure_tree_key "$one")" != "$key_one" ] || die "the key ignores the host's clang"
+[ "$(measure_tree_key "$one")" = "$key_one" ] || die "the same clang gave two keys"
 ok
 
 # 5. A build that did not end is no entry: its call fails and prints no tree, the
@@ -184,11 +199,13 @@ if [ -z "${TEST_HELPER:-}" ]; then
     mutant done-before-build 's|^    rm -rf "\$entry"$|    rm -rf "$entry"; mkdir -p "$entry"; : > "$entry/done"|'
     # The key without the pinned LLVM major.
     mutant llvm-out-of-key 's|^    llvm=.*$|    llvm=none|'
+    # The key without the host's clang.
+    mutant clang-out-of-key 's|^    clang=.*$|    clang=none|'
     # No trim.
     mutant no-trim 's|^    measure_cache_trim "\$root".*$|    true|'
     # An entry found is not refreshed.
     mutant no-refresh 's|^        touch "\$entry/done"$|        true|'
     # The build's length is not reported on the log.
     mutant no-built-line 's|^    echo "measure-build-cache: built .*$|    true|'
-    echo "measure build cache: 6 mutants were detected"
+    echo "measure build cache: 7 mutants were detected"
 fi

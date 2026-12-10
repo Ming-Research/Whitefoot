@@ -80,3 +80,45 @@ jobs:
           done
           echo "$out" | sed 's/%0A/\n/g'
           echo "::notice title=cold ${{ matrix.n }}::$out"
+
+  stage:
+    if: contains(github.event.head_commit.message, 'time-stage')
+    name: stage ${{ matrix.n }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: true
+
+      - name: Fetch main
+        run: |
+          git fetch --no-tags --prune origin +refs/heads/main:refs/remotes/origin/main
+
+      - name: Set the scratch root
+        run: |
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+          echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt" >> "$GITHUB_ENV"
+
+      - name: Install the host toolchain
+        run: |
+          sh .github/host-toolchain.sh start
+          python3 --version
+          rustup default stable
+          rustup component add clippy rustfmt
+          cargo --version
+
+      - name: The stage
+        run: |
+          rc=0
+          perl .github/run-check.pl repository-invariants make repository-invariants > "$RUNNER_TEMP/stage.log" 2>&1 || rc=$?
+          model=$(grep -m 1 'model name' /proc/cpuinfo | sed 's/.*: //')
+          end=$(grep '^== END' "$RUNNER_TEMP/stage.log" | tail -n 1)
+          echo "$end rc=$rc"
+          echo "::notice title=stage ${{ matrix.n }}::$model | $end | rc=$rc | $(git rev-parse --short HEAD)"
+          exit "$rc"
