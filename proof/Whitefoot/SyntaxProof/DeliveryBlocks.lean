@@ -44,36 +44,7 @@ def QB (S : List Tree) : Prop :=
     ((∃ p ∈ blockPaths f (N ++ lbl :: L₀) S, p.2 = .breakTo N.length) ↔
       ∃ x ∈ S, breaksTo lbl g N x = true))
 
-/-! ## Paths of lists -/
-
-theorem exists_append {α : Type} {l1 l2 : List α} {P : α → Prop} :
-    (∃ p ∈ l1 ++ l2, P p) ↔ (∃ p ∈ l1, P p) ∨ (∃ p ∈ l2, P p) := by
-  constructor
-  · rintro ⟨p, hp, hP⟩
-    rcases List.mem_append.mp hp with h | h
-    · exact Or.inl ⟨p, h, hP⟩
-    · exact Or.inr ⟨p, h, hP⟩
-  · rintro (⟨p, hp, hP⟩ | ⟨p, hp, hP⟩)
-    · exact ⟨p, List.mem_append.mpr (Or.inl hp), hP⟩
-    · exact ⟨p, List.mem_append.mpr (Or.inr hp), hP⟩
-
-theorem exists_flatMap {α β : Type} {bs : List α} {g : α → List β} {P : β → Prop} :
-    (∃ p ∈ bs.flatMap g, P p) ↔ ∃ b ∈ bs, ∃ p ∈ g b, P p := by
-  constructor
-  · rintro ⟨p, hp, hP⟩
-    obtain ⟨b, hb, hpb⟩ := List.mem_flatMap.mp hp
-    exact ⟨b, hb, p, hpb, hP⟩
-  · rintro ⟨b, hb, p, hpb, hP⟩
-    exact ⟨p, List.mem_flatMap.mpr ⟨b, hb, hpb⟩, hP⟩
-
-theorem exists_filterMap {α β : Type} {l : List α} {g : α → Option β} {P : β → Prop} :
-    (∃ p ∈ l.filterMap g, P p) ↔ ∃ q ∈ l, ∃ p, g q = some p ∧ P p := by
-  constructor
-  · rintro ⟨p, hp, hP⟩
-    obtain ⟨q, hq, hg⟩ := List.mem_filterMap.mp hp
-    exact ⟨q, hq, p, hg, hP⟩
-  · rintro ⟨q, hq, p, hg, hP⟩
-    exact ⟨p, List.mem_filterMap.mpr ⟨q, hq, hg⟩, hP⟩
+/-! ## The ends of paths -/
 
 theorem pinv_through {L : List (Option String)} {q : Nat × PathEnd} (hq : PInv L q) (ht : q.2 = .through) :
     q.1 = 0 := by

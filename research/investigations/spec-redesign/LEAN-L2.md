@@ -898,7 +898,7 @@ the stage on a hosted class before the merge.
 ### Item 875's proof
 
 `SyntaxProof/Delivery.lean` proves `DeliveryRecursionExact` with no premise,
-from eight modules beside it, 4,408 lines in all against the guess of 1,800
+from eight modules beside it, 4,348 lines in all against the guess of 1,800
 to 2,500:
 
 - `DeliveryGrammar`: what the kernel evaluates of the grammar data alone:

@@ -55,11 +55,6 @@ theorem size_le_sizeL {k : Tree} {kids : List Tree} (h : k ∈ kids) : size k �
     · have := ih h
       omega
 
-theorem sizeL_le_of_sub {a b : List Tree} (h : ∃ c d, b = c ++ a ++ d) : sizeL a ≤ sizeL b := by
-  obtain ⟨c, d, rfl⟩ := h
-  rw [sizeL_append, sizeL_append]
-  omega
-
 /-! ## Descendants -/
 
 /-- A tree is a descendant of another: itself, or a descendant of one of its
@@ -80,10 +75,6 @@ theorem Desc.size_le {m n : Tree} (h : Desc m n) : size m ≤ size n := by
     have := size_le_sizeL hk
     rw [size_node]
     omega
-
-theorem Desc.of_kid {m k : Tree} {p : String} {kids : List Tree} (hk : k ∈ kids) (h : Desc m k) :
-    Desc m (.node p kids) :=
-  Desc.kid hk h
 
 theorem Desc.node_inv {m : Tree} {p : String} {kids : List Tree} (h : Desc m (.node p kids)) :
     m = .node p kids ∨ ∃ k ∈ kids, Desc m k := by
@@ -258,13 +249,6 @@ theorem fsum_cons (f : Tree → Nat) (x : Tree) (l : List Tree) : fsum f (x :: l
   simp only [fsum, List.map_cons, List.foldl_cons]
   have := foldl_add_start (l.map f) (0 + f x)
   omega
-
-theorem fsum_append (f : Tree → Nat) (a b : List Tree) : fsum f (a ++ b) = fsum f a + fsum f b := by
-  induction a with
-  | nil => simp [fsum_nil]
-  | cons x xs ih =>
-    rw [List.cons_append, fsum_cons, fsum_cons, ih]
-    omega
 
 theorem fsum_pos (f : Tree → Nat) (l : List Tree) : 0 < fsum f l ↔ ∃ x ∈ l, 0 < f x := by
   induction l with

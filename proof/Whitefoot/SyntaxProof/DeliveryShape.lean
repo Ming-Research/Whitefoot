@@ -41,8 +41,6 @@ theorem inert_node (p : String) (kids : List Tree) :
   rw [show inert (.node p kids) = (!holdNames.contains p && inertL kids) from rfl, Bool.and_eq_true, inertL_iff]
   cases holdNames.contains p <;> simp
 
-theorem inert_leaf (t : Tok) : inert (.leaf t) = true := rfl
-
 theorem inert_hold {z : Tree} (h : inert z = true) : holdNames.contains z.prod = false := by
   cases z with
   | leaf t => first | rfl | decide
@@ -234,19 +232,6 @@ theorem filter_keep {P : Tree → Bool} : ∀ {A : List Tree}, (∀ z ∈ A, P z
   | z :: A, h => by
     have ih : A.filter P = A := filter_keep (fun w hw => h w (by simp [hw]))
     simp [List.filter_cons, h z (by simp), ih]
-
-/-- The list's members that are neither leaves nor inert are those of `S`,
-and those of `S` are members. -/
-theorem exists_kids {kids S : List Tree} {P : Tree → Prop} (hsub : ∀ z ∈ S, z ∈ kids)
-    (hrest : ∀ z ∈ kids, z ∉ S → inert z = true) (hP : ∀ z, inert z = true → ¬ P z) :
-    (∃ z ∈ kids, P z) ↔ ∃ z ∈ S, P z := by
-  constructor
-  · rintro ⟨z, hz, hPz⟩
-    rcases Classical.em (z ∈ S) with h | h
-    · exact ⟨z, h, hPz⟩
-    · exact absurd hPz (hP z (hrest z hz h))
-  · rintro ⟨z, hz, hPz⟩
-    exact ⟨z, hsub z hz, hPz⟩
 
 end DeliveryProof
 
