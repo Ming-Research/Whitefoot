@@ -207,7 +207,7 @@ theorem letVal_of_valueForm {m v : Tree} (h : valueForm? m = some v) : LetVal m 
   split at h
   · rename_i hp
     refine ⟨by simpa using hp, List.mem_of_find?_eq_some h, ?_⟩
-    have h2 : (v.prod == "value_if" || v.prod == "value_match") = true := List.find?_some h
+    have h2 := List.find?_some h
     rw [Bool.or_comm]
     exact h2
   · cases h

@@ -237,7 +237,7 @@ theorem filter_skip {P : Tree → Bool} : ∀ {A : List Tree}, (∀ z ∈ A, P z
 theorem filter_keep {P : Tree → Bool} : ∀ {A : List Tree}, (∀ z ∈ A, P z = true) → A.filter P = A
   | [], _ => rfl
   | z :: A, h => by
-    have ih := filter_keep (fun w hw => h w (by simp [hw]))
+    have ih : A.filter P = A := filter_keep (fun w hw => h w (by simp [hw]))
     simp [List.filter_cons, h z (by simp), ih]
 
 /-- The list's members that are neither leaves nor inert are those of `S`,

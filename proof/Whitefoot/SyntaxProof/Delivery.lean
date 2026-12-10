@@ -1,5 +1,4 @@
-import Whitefoot.SyntaxProof.DeliveryShape
-import Whitefoot.SyntaxProof.DeliveryWalk
+import Whitefoot.SyntaxProof.DeliveryLeaves
 import Whitefoot.SyntaxProof.DeliveryGrammar
 
 /-!
