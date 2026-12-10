@@ -196,9 +196,9 @@ def FloatCandidate (suffix : String) (b : FloatBits) (s : List Char) : Prop :=
 -- spec FORM-5 29930012a4d0a6f2
 /-- FORM-5: the spelling `canonicalFloat` gives a nonzero finite bit pattern
 is a candidate, and no other candidate has fewer bytes or, with as many, less
-bytes. `canonicalFloat` compares only the candidates with the fewest
-significant digits and with one more, so this states that no candidate with
-still more digits comes first. -/
+bytes. `canonicalFloat` searches each plain and scientific layout of each
+length for its least decimal of the rounding interval, so this states that
+the search misses no candidate. -/
 def FloatCanonicalIsLeast : Prop :=
   ∀ (suffix : String) (f : FloatFmt) (b : FloatBits) (s : List Char),
     floatFormat? suffix = some f → b.m ≠ 0 → FloatCandidate suffix b s →
