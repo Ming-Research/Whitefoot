@@ -684,6 +684,36 @@ range or with variants, and the typing the premises give a root's content
 (`CoversUnder`, `StoreTyped`, an entry's parameters) and a described frame's
 roots (`ModelsUnder`) is of every content there.
 
+Three more instances, built on the same model (commit 5bb9ccc57, run
+48522634082), show where a described frame must be typed for a derivation
+that takes a read's type range to be sound in it:
+
+- **`IllTypedFrame`.** The entry state of `f(i: u8)` with no requirement
+  describes the frame whose root `i` holds 300; the stand-in derivation
+  derives `i <= 255`, which is false there.
+- **`IllTypedReferent`.** A referent is no root of the frame, but what the
+  frame's store holds at the place a root's reference names. The entry state
+  of `f(x: &u8)` describes the frame whose stores hold 300 there, and the
+  derived `x^ <= 255` is false in it.
+- **`IllTypedEntry`.** `CoversUnder` typed the store at the point alone. At
+  an exit of `f(x: u8)` whose entry store holds 300 at `x`, the exit's state
+  covers the arrival, its view describes the frame of the return, the
+  postcondition `x <= 255`, which reads `x` at entry, is derived in the
+  view, and it is false in that frame: every premise of
+  `ExitDerivedGivesReturn` held and its conclusion did not.
+
+So `ModelsUnder` types, beside the frame's roots, the content each of the
+frame's stores holds at the place of each root of the state, the store at
+the point at the type of the root's version and the store at entry at the
+type of the root's version at entry. `CoversUnder`'s entry clause types the
+activation's entry store in the same way: `EntryArrival` gives it at the
+entry, where the two stores are one, and no step changes an activation's
+entry store. The typing is part L3's fact about the stores, so it is in the
+state's meaning and not in what part L4 owes of the reads. And
+`ExitDerivedGivesReturn` takes what makes the exit's view describe the frame
+of the return: each parameter's entry has the parameter's type, and the
+result's entry has the returned value's type and a content of that type.
+
 A type fact says that its value was read where the fact entered [STATE-2's
 type row, "wherever the value is read"], so its truth is asked of the
 value's own content: `FactsHold` asks, of each fact of the source `.type`
