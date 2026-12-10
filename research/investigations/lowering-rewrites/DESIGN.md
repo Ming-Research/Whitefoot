@@ -691,15 +691,31 @@ does not lower, so the numbering moves nothing there.
   a hundred the rewrites and the comparison added in #526: generation now
   pays for the rewrites in place of the walk, and what they cost beyond the
   walk is not measured here (guess).
-- Timing of images that differ from main (criterion 3), on the head.
-  `compiler-compare` (runs 48547712673 to 48578882310): 22 of its 23
-  pieces within 2 in a hundred, `remove-insert-1000000` lower.
-  `compute-regression` (runs 48557048437, 48570510006, 48577728946): 12 of
-  its 15 pieces within 2 in a hundred; `mandelbrot-w1` told higher, +0.05
-  to +1.00 in a hundred in 6 rounds; `fir-w1` without a conclusion, its
-  twin's interval holding no 1; `quadrature-w4` ended for time, -18.88 to
-  +24.08. `compare-firn` (run 48557586411) stopped before timing: its
-  two-server-CPU pieces need more physical cores than the NUC has.
+- Timing of images that differ from main (criterion 3). The five compute
+  kernels' images, plain and `--par`, are byte-identical to main's: their
+  LLVM texts differ only in value names (the temporary workflow on
+  02b26dbf0, run 48581363071, 10 images identical and 10 texts different).
+  So `compute-regression` times identical images and criterion 3 does not
+  reach them. Its first reading on 346383d1a (runs 48557048437,
+  48570510006, 48577728946) told `mandelbrot-w1` higher, +0.05 to +1.00 in
+  a hundred, left `fir-w1` without a conclusion and `quadrature-w4` ended
+  for time, with the other 12 pieces within 2 in a hundred; on 02b26dbf0
+  the three kernels again (runs 48585031782, 48587968912) read all 9
+  pieces within 2 in a hundred. `compiler-compare` on 346383d1a (runs
+  48547712673 to 48578882310): 22 of its 23 pieces within 2 in a hundred,
+  `remove-insert-1000000` lower; whether its programs' images differ from
+  main's was not checked. Firn's image differs from main's. `compare-firn`
+  with its default two server CPUs stopped on the NUC before timing (run
+  48557586411: too few physical cores). With `cpus=1` on 02b26dbf0 (runs
+  48581385903, 48585577803, 48588207158, 48590430709), `get-d1-c1`,
+  `mset-d1-c1` and `set-d1-c1` read within 2 in a hundred; `set-d16-c1`
+  was told lower, 1,200,460 against 1,216,796 requests/s, -7.63 to -0.53
+  in a hundred over 24 rounds; `get-d16-c1` and `mset-d16-c1` ended for
+  time (-4.57 to +2.73 and -8.38 to +7.65). The depth-16 readings fall in
+  two modes about 8 in a hundred apart (near 1.21 and 1.12 million
+  requests/s for `set`) on every side: the low mode came in 2 of the
+  base's 24 rounds of `set-d16-c1`, 6 of the twin's and 10 of the
+  candidate's.
 
 ### Tests after the comparator
 

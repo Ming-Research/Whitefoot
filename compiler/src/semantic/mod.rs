@@ -65,13 +65,13 @@ pub(crate) use model::{
     CheckedContainerRoot, CheckedConversionMode, CheckedEffectStep, CheckedElement,
     CheckedEnumType, CheckedExpression, CheckedFloatOperation, CheckedFunction,
     CheckedIntegerOperation, CheckedLoopId, CheckedMatchArm, CheckedMatchSelection,
-    CheckedMatchType, CheckedMeasure, CheckedMode, CheckedNominalKind, CheckedNumericType,
-    CheckedOwnedTakeCleanup, CheckedParameter, CheckedPlaceStep, CheckedProgramData,
-    CheckedProjectedDrop, CheckedRangeElementPlace, CheckedRangeSource, CheckedReleaseClass,
-    CheckedSegmentIndex, CheckedSegmentSelect, CheckedSegmentSource, CheckedSetTarget,
-    CheckedShared, CheckedStatement, CheckedTarget, CheckedTargetDomainObligation,
-    CheckedTargetKind, CheckedType, CheckedValue, FunctionId, FunctionMentions, MeasureCell,
-    MeasuredKind, NominalId, WindowShape,
+    CheckedMatchType, CheckedMeasure, CheckedMode, CheckedNominalKind, CheckedOwnedTakeCleanup,
+    CheckedParameter, CheckedPlaceStep, CheckedProgramData, CheckedProjectedDrop,
+    CheckedRangeElementPlace, CheckedRangeSource, CheckedReleaseClass, CheckedSegmentIndex,
+    CheckedSegmentSelect, CheckedSegmentSource, CheckedSetTarget, CheckedShared,
+    CheckedStatement, CheckedTarget, CheckedTargetDomainObligation, CheckedTargetKind,
+    CheckedType, CheckedValue, FunctionId, FunctionMentions, MeasureCell, MeasuredKind,
+    NominalId, WindowShape,
 };
 
 /// Numbered rule owning one post-resolution semantic rejection.
