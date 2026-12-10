@@ -310,8 +310,10 @@ theorem arms_mem {a : Nat} {x : List ISym × Array Nat} (h : x ∈ arms.getD a [
 /-! ## A definition with one of its constants a parameter
 
 `chooseArm` matches on `arms.getD a []` and `derive` on a run of
-`recognize`. The kernel, checking either against its body or against a copy
-written out again, unfolds the matches and evaluates `arms` over the grammar.
+`recognize`. Checking either against its body, or against a copy written out
+again with matchers of its own, took the kernel 32 to 45 s a declaration,
+about one evaluation of the grammar's constants each (research record of
+part L2, item 874's run over the cases).
 `with_param% f c` is the stored value of `f` with the constant `c` made its
 first parameter, so that, applied to `c`, it is `f`'s value itself: the kernel
 checks `f = (with_param% f c) c` by comparing the two values as they stand,
