@@ -5,7 +5,7 @@ import Whitefoot.SyntaxProof.WorkedChars
 
 The kernel runs the checker of derivation trees (`WorkedChars.lean`) on each
 item of the worked example's tree, with the literal reserved words; its
-soundness is proved in `SyntaxProof/Worked.lean`.
+soundness is proved in `WorkedSound.lean`.
 -/
 
 namespace Kernel

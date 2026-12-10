@@ -5,7 +5,7 @@ import Whitefoot.SyntaxProof.WorkedData
 
 The kernel evaluates `reservedWords` and `grammarTerms` once each here, so
 that the worked example's checks read the literal tables
-(`SyntaxProof/Worked.lean`).
+(`WorkedToks.lean`, `WorkedDerive.lean`).
 -/
 
 namespace Kernel

@@ -9,10 +9,11 @@ grammar's terminal predicates and reserved words as constants, which the
 kernel evaluates again at each use (`research/investigations/spec-redesign/
 LEAN-L2.md`, "What the kernel evaluates"). The functions here are the same
 judgments over a token's characters, with the tables passed in; each is
-proved equal to the model's in `WorkedFacts.lean`, where the tables are the
-model's, and evaluated by the kernel with the literal tables. With them, the
-checker of derivation trees whose soundness `Worked.lean` proves, and the
-data of the example's diagnostic segments.
+proved equal to the model's in `WorkedFacts.lean` or `WorkedToks.lean`,
+where the tables are the model's, and evaluated by the kernel with the
+literal tables. With them, the checker of derivation trees whose soundness
+`WorkedSound.lean` proves, and the data of the example's diagnostic
+segments.
 -/
 
 namespace Kernel
