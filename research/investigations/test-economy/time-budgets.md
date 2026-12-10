@@ -2950,7 +2950,11 @@ the merge), read from the check-runs API.
 **Where the time went.** One job a commit timed each command of the stage's
 recipe twice in a row, then the whole stage under `run-check.pl` (the stage
 column), on a machine whose class is in the third column. The sum of the
-commands is the better of the two passes. The classes differ (a 7763
+commands is the better of the two passes, so these are warm numbers: they
+compare scripts and commits, and are not the seconds the gate's stage takes as
+the first command of a job on a new machine (the gate's 30.6 s and 30.7 s of
+12-07 are above this table's 15.7 to 23.0 s of that day, and the difference is
+the cost of a first run, which this table does not show). The classes differ (a 7763
 takes 1.4 to 1.7 times a 6975P on the same command: `check-research-inputs.py`
 6.8 s against 4.1 s), so compare a row with the rows of its own class. This
 table is run 48523567787.
@@ -2972,10 +2976,9 @@ table is run 48523567787.
 | `8c0dd6a9e` | 12-10 02:18 | 7763 | 31.10 | 30.6 | 6.82 | 3.69 | 1.62 | 1.41 | 5.62 | 3.67 |
 
 
-The stage was 11.7 s on 2026-11-26 and 2026-12-03, after Whitefoot #599 ran
-`test-run-check.sh` in groups side by side; the 25 to 30 s of the table's cells
-were that stage's times before #599, left in the table. The growth steps, by
-class and script:
+The warm stage was 11.7 s on 2026-11-26 and 2026-12-03, after Whitefoot #599
+ran `test-run-check.sh` in groups side by side. The growth steps, by class and
+script:
 
 - 12-03 to 12-06 (+5.1 s, the class changed to a 9V74): `test-measure-build-cache.sh`
   (2.7 s) and `check-measure-declaration.py` (0.1 s), added by `d8c571d1e` on
@@ -2996,10 +2999,10 @@ class and script:
   other command is within 0.1 s of its time at `4bc7a12f2`; the stage went from
   22.9 s to 39.75 s.
 
-Before #738 the stage grew by one script at a time, from 11.8 s to 22.9 s on a
-6975P, under a table whose cells were 18 s above its start; the 30.6 s and
-30.7 s of 12-07 that raised the cells to 35 s are not in this table (their
-class and the first-pass cost below are not known).
+Before #738 the stage grew by one script at a time, from 11.8 s to 22.9 s warm
+on a 6975P. This table does not say what the cells of the budget table were
+above or below the gate's own first runs: those runs are the 30.6 s and 30.7 s
+of 12-07 that raised the cells to 35 s, whose class is not known.
 
 **The cause of the 19.3 s.** `test-proof-check.sh` runs `proof-check.sh` 27
 times (162 calls of `run-check.pl`, counted in the scratch copy of the script on

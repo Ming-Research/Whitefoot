@@ -1,0 +1,82 @@
+# Temporary: where the first run of .github/test-measure-build-cache.sh spends
+# its time on a hosted Linux runner, after the steps the gate's static job
+# takes before the stage, for work 960 (run when the pushed commit's message
+# holds `time-cold`). Its summaries are workflow annotations, which the
+# check-runs API gives without a login. Remove this file before the full check
+# (the gate's `No temporary workflow` job fails while it exists).
+name: tmp-cold-invariants
+
+on:
+  push:
+    branches: ['wf-try/work-960-26e0fade/**', 'work-960-26e0fade']
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  cold:
+    if: contains(github.event.head_commit.message, 'time-cold')
+    name: cold ${{ matrix.n }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: true
+
+      - name: Fetch main
+        run: |
+          git fetch --no-tags --prune origin +refs/heads/main:refs/remotes/origin/main
+
+      - name: Install the host toolchain
+        run: |
+          sh .github/host-toolchain.sh start
+          python3 --version
+          rustup default stable
+          rustup component add clippy rustfmt
+          cargo --version
+
+      - name: Trace the first and the second run
+        run: |
+          model=$(grep -m 1 'model name' /proc/cpuinfo | sed 's/.*: //')
+          out="$model"
+          # The first read of each program the test's key reads, and of git.
+          for cmd in 'rustc -vV' '/usr/bin/clang --version' 'git --version' 'git init -q /tmp/probe-repo'; do
+            s=$(date +%s.%N)
+            bash -c "$cmd" > /dev/null 2>&1 || true
+            e=$(date +%s.%N)
+            out="$out%0A$(awk -v s="$s" -v e="$e" -v n="$cmd" 'BEGIN { printf "%6.2f first read of: %s", e - s, n }')"
+          done
+          export PS4='+ ${EPOCHREALTIME} ${BASHPID} ${BASH_SOURCE##*/}:${LINENO} '
+          for round in 1 2; do
+            s=$(date +%s.%N)
+            env SHELLOPTS=xtrace bash .github/test-measure-build-cache.sh > /dev/null 2> "$RUNNER_TEMP/trace$round.txt" || true
+            e=$(date +%s.%N)
+            out="$out%0A$(awk -v s="$s" -v e="$e" -v n="$round" 'BEGIN { printf "%6.2f traced run %s", e - s, n }')"
+          done
+          cat > "$RUNNER_TEMP/gaps.py" <<'PY'
+          import re, sys
+          rows = []
+          for line in open(sys.argv[1], errors="replace"):
+              m = re.match(r"\++ (\d+\.\d+) (\d+) (\S+) (.*)", line)
+              if m:
+                  rows.append((float(m.group(1)), m.group(2), m.group(3), m.group(4).strip()))
+          gaps = sorted(((b[0] - a[0], a[2], a[3]) for a, b in zip(rows, rows[1:])), reverse=True)[:6]
+          print("%d lines" % len(rows))
+          for g, where, text in gaps:
+              print("%.2f after %s %s" % (g, where, text[:110]))
+          PY
+          for round in 1 2; do
+            out="$out%0Arun $round: $(python3 -I "$RUNNER_TEMP/gaps.py" "$RUNNER_TEMP/trace$round.txt" | sed ':a;N;$!ba;s/\n/%0A/g')"
+          done
+          echo "$out" | sed 's/%0A/\n/g'
+          echo "::notice title=cold ${{ matrix.n }}::$out"
