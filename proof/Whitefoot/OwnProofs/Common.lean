@@ -142,7 +142,7 @@ theorem controlMatches_goesOn {P : Type} {c : Ctx Ty} {fn : Nat} {prog : Program
     | none =>
       simp only [Bool.and_eq_true] at h
       obtain ⟨_, h2⟩ := h
-      split at h2 <;> simp_all [beq_iff_eq]
+      split at h2 <;> simp_all
   case scopeExit es rs n =>
     show (nodeOf n).isSome = true
     cases hx : nodeOf n with
@@ -156,7 +156,7 @@ theorem controlMatches_goesOn {P : Type} {c : Ctx Ty} {fn : Nat} {prog : Program
       | none =>
         simp only [Bool.and_eq_true] at h
         obtain ⟨_, h2⟩ := h
-        split at h2 <;> simp_all [beq_iff_eq]
+        split at h2 <;> simp_all
     · cases hx : nodeOf resume with
       | some _ => rfl
       | none =>
@@ -450,16 +450,16 @@ theorem reached_shape {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCell
           have hgo := controlMatches_goesOn hacts.2
           simp only [hfr, hex] at hss
           have hcallers : AtNodes nodeOf callers := fun g hg => hxf g (by rw [hfr]; exact List.mem_cons_of_mem _ hg)
-          refine shape_applyControl (x := st) (st := { st with steps := st.steps + 1 }) ?_ hxm hxf rfl hxm hcallers
-            hgo hss
+          refine shape_applyControl (x := st) (st := { st with frames := f :: callers, steps := st.steps + 1 }) ?_
+            hxm hxf rfl hxm hcallers hgo hss
           simp only [Machine.noteClaims_strands, Machine.emit_strands, hsts]
 
+omit [DecidableEq Ty] in
 /-- The store an execution starts with holds the program's named constants
 (`constantsHeld`), so every store the execution reaches does. The machine's
 start holds no root yet (`Machine.start`), so the premise gives that no body
 declares a constant; once the start binds the program's constants, this is the
 lemma to prove again, from no step writing a constant (`Access.admitted`). -/
-omit [DecidableEq Ty] in
 theorem constantsHeld_reached {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCells Ty}
     {prog : Program Ty} {m : Machine P} (h : constantsHeld tc prog (Machine.start c : Machine P).store = true)
     (_hr : Reaches c env (Machine.start c) m) : constantsHeld tc prog m.store = true := by
