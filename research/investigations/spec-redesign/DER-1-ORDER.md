@@ -441,8 +441,9 @@ Of the other two columns:
 Item 840 proved it in Lean: `derChoiceFree_of` in
 `proof/Whitefoot/DerivationProof/Choice.lean` derives `DerChoiceFree` from the
 three statements of step 4 below, which item 841 proved on main, and does not
-use `Problem.WellFormed`. `DerChoiceFree` stays `open` in the theorem table
-until item 797 composes the implications. The steps below are the route the
+use `Problem.WellFormed`. Item 797 composed it with the three statements
+(`derChoiceFree` in `DerivationProof/Compose.lean`), and its row of the
+theorem table is `proved`. The steps below are the route the
 proof took; where it differs from the sketch first written here, the step
 says so. Write `L*` for the literals of a set `L` with literals added that
 `L`'s solutions already decide (below).
@@ -563,7 +564,7 @@ says so. Write `L*` for the literals of a set `L` with literals added that
   difference.
 - Mode 6 was run on two families under seven strategies, and that every
   well-formed problem has one outcome under it is proved of the Lean model
-  (`derChoiceFree_of`) from three statements item 841 proved; the composed
-  theorem is item 797's. The proof is of the model, not of the compiler's
+  (`derChoiceFree_of`) from three statements item 841 proved, composed as
+  `derChoiceFree` by item 797. The proof is of the model, not of the compiler's
   derivation, which was not compared with the model on problems with two
   reads of one atom.
