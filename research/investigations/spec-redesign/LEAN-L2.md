@@ -596,7 +596,7 @@ item 864 takes every piece's. Sizes are guesses in Lean lines.
 | 868 | `FloatLeast.lean` | `FloatCanonicalIsLeast` as an implication, after redefining `canonicalFloat`: the plain candidate is the least multiple of `10^-j` in the interval for the least `j ≥ 1` that has one, and the scientific candidates those with the fewest digits and one more; that edit of `Literals.lean` also moves `FloatBits.lower`, `upper` and `closed` there from `SyntaxProof/FloatInterval.lean` and has the new definition call them, so the interval is stated once; two conformance cases, `4503599627370509.5_f64` accepted and `4503599627370510.0_f64` rejected by FORM-7 (`l2-proof-probes/float-cases/`), which the active compiler gives (run 47989583779) | `RoundBinaryExact` | the new definition against an exhaustive candidate search on the families of `W1` to `W4` | every candidate is a decimal of the interval; plain and scientific candidates by length | 2,000 to 3,000 |
 | 869 | `GrammarData.lean` | `GrammarDataLiteral` | none | the kernel's time for the name comparisons (0.87 s for the left sides) | names compared once; a first-occurrence argument for `eraseDups` and `listIndex` | 600 to 900 |
 | 870 | `Tables.lean` | `GrammarTablesBounded`, `GrammarStrongLL2`, as implications | `GrammarDataLiteral` | the strict check with its helper fields derived, timed in the kernel (24.5 s as the prototype); a raise of `proof-build` or `proof-build-cached` goes to the owner with that time | "The route for GRAM-1's analysis"; `first2?` and `follow2?` settle by counting | 2,500 to 3,000 |
-| 871 | `Shape.lean` | `DerivationStepsBounded`, `GrammarFollowsInhabited`, as implications | `GrammarDataLiteral`, `GrammarTablesBounded`, `TablesClosed` | the rank and witness lists checked natively | a rank on left corners and the size of empty derivations; a witness of each `FOLLOW_2` in the order the start productions reach it | 1,000 to 1,400 |
+| 871 | `Shape.lean` | `DerivationStepsBounded`, `GrammarFollowsInhabited`, as implications | `GrammarDataLiteral`, `GrammarTablesBounded`, `TablesClosed` | the rank and witness lists checked natively | a rank on the positions whose other positions derive no token and a bound on empty derivations; a `FIRST_2` and a `FOLLOW_2` string of each nonterminal, in the order the rules and the start productions reach them ("Item 871's certificates") | 1,000 to 1,400 |
 | 872 | `Select.lean` | `TablesClosed`; `FirstSound`, `FollowSound`, `ArmChoiceExact`, as implications | `GrammarStrongLL2`, `GrammarTablesBounded` | nothing beyond item 504's run | a settled table is closed under each rule; a derivation's lookahead lies in its arm's rows and in no other arm's; a shaped token's symbols overlap pairwise | 1,800 to 2,200 |
 | 873 | `Lowering.lean` | `LoweringExact` | none | nothing beyond item 504's run | a decision's name determines its place, so its rules are its arms | 1,200 to 1,600 |
 | 874 | `Recognize.lean` | `RecognitionExact`, `GrammarUnambiguous`, as implications | `ArmChoiceExact`, `LoweringExact`, `DerivationStepsBounded`, `GrammarFollowsInhabited` | nothing beyond the joints' | the stack machine follows any lowered tree, so two trees of one sequence are both its output | 2,000 to 2,500 |
@@ -783,6 +783,58 @@ upper end with none of those bits holding it.
 | the float literals of the cases, by `checkRoundLiteral` and by the checks above | 24 cases, 61 literals | | 0 | 0 |
 
 `SyntaxProof/Rounding.lean` then proves the statement.
+
+### Item 871's certificates
+
+`SyntaxProof/ShapeCert.lean` computes two certificates natively as it is
+elaborated (`nats%`) and has the kernel check them over the literal rules;
+`SyntaxProof/Shape.lean` derives the two statements from the checks alone.
+
+- `DerivationStepsBounded`: each nonterminal has a flag that it derives no
+  token, a bound on the steps of such a derivation and a rank, a terminal the
+  rank 4,095. Each rule is checked so that a tree of no token takes at most
+  its nonterminal's bound, below 4,096, and a tree of `n` tokens at most
+  `4096 * n` steps less its symbol's rank: at a node with one child of
+  tokens, the child's rank covers the node's rank, its two steps and the
+  other children's bounds; with two or more, twice the least rank does. A
+  node takes 2 steps in the check, a production's node 2 and a decision's 1
+  in `LTree.steps`, so the check needs no premise about which nonterminals
+  are productions.
+- `GrammarFollowsInhabited`: each nonterminal has a string of its `FIRST_2`
+  from one of its rules whose nonterminals' strings come earlier, and a
+  string of its `FOLLOW_2`, `SOURCE_END` twice for a start production and
+  otherwise from a position of a rule whose left side's string comes earlier.
+  `TablesClosed` speaks only of settled tables, and `follow2` is empty where
+  `follow2?` does not settle, so the proof takes `GrammarTablesBounded` as
+  well, which row 871 of the table above allows.
+
+Throwaway commit b18bd4edd over the branch at 00c5b8db5 (main at b3daea40e
+merged), run 48528408859 on 2026-12-10, on the engine's self-hosted runner `14900k`, whose CPU
+the budget table maps to no class:
+
+| What | Result |
+| --- | --- |
+| `DerivationStepsBounded` at every node of every case's lowered tree, in one pass (`proof/Syntax.lean` of that commit, stage `proof-syntax`, 6.3 s) | 3,241 of 3,362 cases, 3,723 trees, 2,317,162 nodes, 0 failing; every tree well formed; at most 24 steps a token at a node of tokens (`ent3-pos-s4-requires-fact`), against the 4,096 `derive`'s fuel gives |
+| `GrammarFollowsInhabited` (`followInhabitedAt` of the fixture) | 289 of 289 nonterminals |
+| the certificates, natively (`Fixtures/ShapeProbe.lean` of that commit) | 289 nonterminals, 564 rules, 122 lookahead symbols; 124 nullable, the largest empty-derivation bound 4; least rank 4,063, the longest chain of positions whose other positions are nullable 12 nonterminals; least margin of the checks of nullable rules and of single positions 0 (the bounds are the least and the ranks the greatest that pass), of two or more children of tokens 4,017; `FIRST_2` orders up to 10, `FOLLOW_2` orders up to 15 |
+| `decide +kernel` of the steps check (`#ms`) | 0.88 s |
+| `decide +kernel` of the follow check (`#ms`) | 5.37 s |
+
+The first build of the proofs (commit eed8ec630, run 48527575763) stopped at
+Lean's maximum recursion depth where a definitional check of `endEnd` and of
+`F2.cat`'s mask array reached `nLa` and `eofIndex`, which the elaborator then
+evaluated over the grammar; stated over any count of symbols and
+instantiated, the lemmas elaborate.
+
+The change rebuilds `ShapeCert`, `Shape`, the library's root and what imports
+the root: the kind of change that case i of
+`research/investigations/test-economy/proof-build-cache.md` measured (a
+theorem in a file only the root imports, 48 of 253 modules, 35.9 s on the
+Xeon 8573C). With the two checks' 6.2 s that is about 42 s, below the
+smallest `proof-build-cached` cell, 75 s; the hosted classes run the kernel
+more slowly than the 14900K (guess: up to twice), and `ShapeCert` adds a
+module with code, as case v did, so the full check's run of `proof.yml` reads
+the stage on a hosted class before the merge.
 
 ### Fixes to the shared statements
 
