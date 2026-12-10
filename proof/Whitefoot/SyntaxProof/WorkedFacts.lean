@@ -87,13 +87,6 @@ theorem shapedC_eq (t : CTok) :
     shapedC t = shapedOf t.tok.shape t.tok.text (bytesOf t.tok.text) := by
   simp only [shapedC, CTok.tok, bytesOf, String.toList_ofList]
 
-/-- `Tok.shaped` is `shapedOf` of the token's own shape, text and bytes. -/
-theorem shaped_eq (u : Tok) : u.shaped = shapedOf u.shape u.text (bytesOf u.text) := by
-  unfold Tok.shaped shapedOf
-  cases formSegment 0 (bytesOf u.text) with
-  | error e => rfl
-  | ok l => rcases l with _ | ⟨a, _ | ⟨b, l⟩⟩ <;> rfl
-
 /-! ## Segments of a source record
 
 `isStart` reads the FIRST set of `item`, which neither the elaborator nor
@@ -146,21 +139,21 @@ theorem isStart_class (q : Bytes → Bool)
     rw [lowerWordAt_eq, lowerWordAt_eq, h1, h2]
   unfold wordClass at h ⊢
   by_cases ha : lowerBytesAt bs = some aliasB
-  · rw [if_pos ha]
+  · rw [ite_eq_left ha]
     exact hw aliasB ha (by decide)
-  · rw [if_neg ha] at h ⊢
+  · rw [ite_eq_right ha] at h ⊢
     by_cases he : lowerBytesAt bs = some enumB
-    · rw [if_pos he]
+    · rw [ite_eq_left he]
       exact hw enumB he (by decide)
-    · rw [if_neg he] at h ⊢
+    · rw [ite_eq_right he] at h ⊢
       by_cases hf : lowerBytesAt bs = some fnB
-      · rw [if_pos hf]
+      · rw [ite_eq_left hf]
         exact hw fnB hf (by decide)
-      · rw [if_neg hf] at h ⊢
+      · rw [ite_eq_right hf] at h ⊢
         by_cases h0 : lowerBytesAt bs = none
-        · rw [if_pos h0]
+        · rw [ite_eq_left h0]
           exact hn bs (by simp [lowerWordAt_eq, h0])
-        · rw [if_neg h0] at h
+        · rw [ite_eq_right h0] at h
           exact absurd h (Nat.lt_irrefl 4)
 
 /-- Raw formation of a `formsTo` segment gives the tokens. -/

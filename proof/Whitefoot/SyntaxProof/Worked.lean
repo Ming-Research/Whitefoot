@@ -53,11 +53,11 @@ theorem rhsRests_sound (sat : CTok → Terminal → Bool)
         | leaf t =>
           simp only [rhsRests] at h
           by_cases hs : sat t x = true
-          · rw [if_pos hs, List.mem_singleton] at h
+          · rw [ite_eq_left hs, List.mem_singleton] at h
             refine ⟨[CTree.leaf t], by simp [h], ?_⟩
             simp only [CTree.toTreeList, CTree.toTree]
             exact Shapes.term (hsat t x hs)
-          · rw [if_neg hs] at h
+          · rw [ite_eq_right hs] at h
             simp at h
         | node p kids => simp [rhsRests] at h
     | ref name =>
@@ -68,13 +68,13 @@ theorem rhsRests_sound (sat : CTok → Terminal → Bool)
         | node p kids =>
           simp only [rhsRests] at h
           by_cases hp : p = name
-          · rw [if_pos hp] at h
+          · rw [ite_eq_left hp] at h
             cases hpr : production? name with
             | none => simp [hpr] at h
             | some pr =>
               simp only [hpr] at h
               by_cases ha : (rhsRests sat f pr.rhs kids).any List.isEmpty = true
-              · rw [if_pos ha, List.mem_singleton] at h
+              · rw [ite_eq_left ha, List.mem_singleton] at h
                 obtain ⟨r', hr', he⟩ := List.any_eq_true.mp ha
                 have hr0 : r' = [] := List.isEmpty_iff.mp he
                 rw [hr0] at hr'
@@ -85,9 +85,9 @@ theorem rhsRests_sound (sat : CTok → Terminal → Bool)
                 simp only [CTree.toTreeList, CTree.toTree]
                 rw [hp]
                 exact Shapes.ref hpr hs
-              · rw [if_neg ha] at h
+              · rw [ite_eq_right ha] at h
                 simp at h
-          · rw [if_neg hp] at h
+          · rw [ite_eq_right hp] at h
             simp at h
     | seq xs =>
       rcases xs with _ | ⟨x, xs⟩
@@ -135,6 +135,13 @@ theorem rhsRests_sound (sat : CTok → Terminal → Bool)
 theorem sat_fun (t : CTok) : satisfies t.tok = satC wordsLit t := by
   funext x
   rw [satisfies_tok, reservedWords_eq]
+
+/-- `Tok.shaped` is `shapedOf` of the token's own shape, text and bytes. -/
+theorem shaped_eq (u : Tok) : u.shaped = shapedOf u.shape u.text (bytesOf u.text) := by
+  unfold Tok.shaped shapedOf
+  cases formSegment 0 (bytesOf u.text) with
+  | error e => rfl
+  | ok l => rcases l with _ | ⟨a, _ | ⟨b, l⟩⟩ <;> rfl
 
 /-- `shapedC` is `Tok.shaped`. -/
 theorem shaped_tok (t : CTok) : t.tok.shaped = shapedC t := by
@@ -215,7 +222,7 @@ theorem segments_ex : ∃ a e f, segments .source exBytes = segsFormula a e f :=
     rw [h]
     exact Bool.false_ne_true
   refine ⟨isStart .source aliasB, isStart .source enumB, isStart .source fnB, ?_⟩
-  rw [segments, if_neg hne, startsFrom_eq, exBytes_length,
+  rw [segments, ite_eq_right hne, startsFrom_eq, exBytes_length,
     filter_starts (isStart .source) (fun _ _ h => isStart_congr h) (fun _ h => isStart_none h)]
   simp only [segsFormula, List.reverse_nil, List.nil_append]
 
