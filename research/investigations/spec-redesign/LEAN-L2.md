@@ -284,6 +284,14 @@ kernel itself runs it (`decide +kernel`); `native_decide` is not used.
 | the model's `firstStep` once, `first2?`, `follow2?`, `overlapMasks`, `strongLL2 = true`, the worked example's judgment | none finished: cancelled at 25 minutes, or the runner stopped |
 | a mirror of the analysis over packed numbers, with lazy lists and structures | did not finish |
 | the strict check of certified tables below: `FIRST_2` closed; `FOLLOW_2` closed; no two arms meet | 6.4 s; 9.0 s; 9.1 s |
+| item 878, each a whole module's build as Lake times it, the kernel's check and the module's elaboration (below): the literal data alone, with no check (`WorkedData`) | 1.0 s; 2.7 s |
+| `reservedWords` and `grammarTerms` equal to literal lists (`WorkedTables`) | 8.9 s; 12 s |
+| EX-1's 50 lines equal to literal character lists, and `workedExample` to its literal bytes through them (`WorkedBytes`) | 2.6 s; 3.7 s |
+| each token of EX-1's tree shaped, satisfying a terminal predicate and legal in value, with the literal tables (`WorkedTokens`) | 8.8 s; 10 s |
+| each item of EX-1's tree a derivation of `item`, by a checker of trees (`WorkedShapes`) | 3.8 s; 4.0 s |
+| EX-1's lines sorted by the lower word they begin with, its segment starts for each of the 8 choices of which of `alias`, `enum` and `fn` start one, raw formation of the 12 segments those choices give, and the runs of items each choice cuts (`WorkedSegments`) | 6.8 s; 9.1 s |
+| the canonical rendering of EX-1's tree equal to its lines (`WorkedRender`) | 17 s; 22 s |
+| `giveFailures` of EX-1's tree empty (`WorkedGive`) | 1.0 s; 2.7 s |
 
 What the times show of the kernel's evaluation:
 
@@ -298,6 +306,16 @@ What the times show of the kernel's evaluation:
   `reservedWords` or the lowered rules takes them as an argument, and the
   theorem passes a literal proved equal to them once.
 - Literal numbers are fast: the strict check works on 14,884-bit numbers.
+- A proof that names the line test `isStart .source` can start evaluating
+  the FIRST set of `item`, which does not finish: a module whose proof named
+  it with the record kind `.source` built no further before the runner
+  stopped (runs 48533114620 and 48539895636), and the same proof for a
+  record kind that is a variable built (run 48541154230). Which step started
+  the evaluation was not found. Item 878 keeps the line test a variable.
+
+Item 878's rows are of 2026-12-10, runs 48539895636 and 48537524558 of the
+check `proof` of the fast workflow, at commits whose checks are those
+merged; the two runs give each module's time in that order.
 
 The literal tables are not kept as files. A term elaborator (`nats%`, first
 in `l2-proof-probes/L2Ms.lean`) evaluates a term of type `List Nat` natively
