@@ -1686,9 +1686,18 @@ fn main() -> status: std::process::ExitStatus pure {
             "the erased proof contributes no parameter or value dependency"
         );
         assert_eq!(proved.result(), plain.result());
+        // Each instruction's source names the statement it came from, which
+        // the proof statement before it moves; a source is no instruction.
+        let without_sources = |function: &crate::IrFunction| {
+            let mut blocks = function.blocks().to_vec();
+            for block in &mut blocks {
+                block.sources.clear();
+            }
+            blocks
+        };
         assert_eq!(
-            proved.blocks(),
-            plain.blocks(),
+            without_sources(proved),
+            without_sources(plain),
             "PRF-1 contributes no instruction, effect, branch, runtime check, or terminator change"
         );
         assert_eq!(proved.overlaps(), plain.overlaps());
