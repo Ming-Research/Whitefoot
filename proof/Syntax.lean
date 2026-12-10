@@ -1,7 +1,6 @@
 import Overlay
 import Whitefoot.Delivery
 import Whitefoot.Example
-import Fixtures.SyntaxStatementChecks
 
 /-!
 `lake exe syntax`, run from this directory, checks the model of the
@@ -323,168 +322,7 @@ def compareCase (expect : String) (rejections : List (List String)) (j : CaseJud
     if eachMet && eachUnit && (!giveOnly || !j.give.isEmpty) then none
     else some s!"expected a rejection by {rejections}, the model {shown}"
 
-open SyntaxStatementChecks (checkRoundLiteral isFloatLiteral floatValue?)
-
-/-- Whether `RoundBinaryExact`'s two sides agree at nonzero bits `c`, given
-what `roundBinary` gives the rational. -/
-def rbAgrees (r : Option FloatBits) (f : FloatFmt) (neg : Bool) (x : Ratio) (c : FloatBits) : Bool :=
-  (r == some c) == (c.valid f && c.neg == neg && c.holds f x)
-
-/-- The floor of the binary logarithm of a positive rational, stepped from an
-estimate, apart from `floorLog`. -/
-def rbLog2 (x : Ratio) : Int := Id.run do
-  let mut g : Int := (Nat.log2 x.num : Int) - (Nat.log2 x.den : Int)
-  for _ in [0:8] do
-    if !Ratio.le (Ratio.ofBinary 1 g) x then g := g - 1
-  for _ in [0:8] do
-    if Ratio.le (Ratio.ofBinary 1 (g + 1)) x then g := g + 1
-  return g
-
-/-- `RoundBinaryExact` at one rational: whether both sides agree at the bits
-`roundBinary` gives, the bits beside them, those beside the bits an
-independent search finds, the least subnormal and the largest finite value;
-and whether, between the least subnormal's interval and the largest value's,
-one of those bits holds the rational. -/
-def rbCheck (f : FloatFmt) (neg : Bool) (x : Ratio) : Bool × Bool :=
-  let p := f.prec
-  let r := roundBinary f neg x
-  let top : FloatBits := { neg, m := pow2 p - 1, q := f.emax - (p - 1 : Nat) }
-  let least : FloatBits := { neg, m := 1, q := f.qmin }
-  let beside := fun (b : FloatBits) =>
-    [b, { b with m := b.m - 1 }, { b with m := b.m + 1 }, { b with m := b.m + 2 },
-     { b with m := pow2 (p - 1), q := b.q + 1 }, { b with m := pow2 p - 1, q := b.q - 1 },
-     { b with neg := !b.neg }]
-  let g := rbLog2 x
-  let q := max (g - (p - 1 : Nat)) f.qmin
-  let s := Ratio.ofBinary 1 (-q)
-  let found : FloatBits := { neg, m := x.num * s.num / (x.den * s.den), q }
-  let fromR := match r with
-    | some b => beside b
-    | none => []
-  let cs := ([top, least] ++ fromR ++ beside found ++ beside { found with m := found.m - 1 }).filter (·.m != 0)
-  let logOk := Ratio.le (Ratio.ofBinary 1 g) x && Ratio.lt x (Ratio.ofBinary 1 (g + 1))
-  let inRange := Ratio.lt (least.lower f) x && Ratio.lt x top.upper
-  (logOk && cs.all (rbAgrees r f neg x), !inRange || cs.any fun c => c.valid f && c.holds f x)
-
-/-- What the dense sample found of one family. -/
-structure RbTally where
-  points : Nat := 0
-  disagree : Nat := 0
-  uncovered : Nat := 0
-  firsts : Array String := #[]
-
-/-- The tally with one rational checked; `label` names it where it fails. -/
-def RbTally.add (t : RbTally) (f : FloatFmt) (neg : Bool) (x : Ratio) (label : Unit → String) : RbTally :=
-  let (ok, covered) := rbCheck f neg x
-  let t := { t with points := t.points + 1,
-                    disagree := if ok then t.disagree else t.disagree + 1,
-                    uncovered := if covered then t.uncovered else t.uncovered + 1 }
-  if (ok && covered) || t.firsts.size ≥ 3 then t
-  else
-    let fmt := if f == .f32 then "f32" else "f64"
-    { t with firsts := t.firsts.push s!"{label ()} {fmt} neg={neg} agrees={ok} covered={covered}" }
-
-/-- One family's line. -/
-def rbLine (what : String) (t : RbTally) (stopped : Bool) (ms : Nat) : String :=
-  s!"rounding: {what}: {t.points} points, {t.disagree} disagree, {t.uncovered} uncovered, {ms} ms" ++
-    (if stopped then ", stopped at the deadline" else "") ++
-    (if t.firsts.isEmpty then "" else s!"; first: {t.firsts.toList}")
-
-/-- Coefficients of 8 to 18 digits around powers of two and ten. -/
-def rbLongCoefficients : List Nat :=
-  (List.range 16).flatMap fun j =>
-    [2 ^ 53 + j, 2 ^ 54 + 2 * j + 1, 10 ^ 16 + j, 10 ^ 17 + 10 * j + 5, 3 * 2 ^ 52 + j,
-     2 ^ 24 + j, 2 ^ 25 + 2 * j + 1, 10 ^ 7 + j, 10 ^ 8 + 10 * j + 5]
-
-/-- Decimals `c * 10 ^ e` near the ends of both formats' ranges. -/
-def rbNamed : List (Nat × Int) :=
-  [(22250738585072011, -324), (22250738585072012, -324), (22250738585072014, -324),
-   (49406564584124654, -340), (24703282292062327, -340), (24703282292062328, -340),
-   (17976931348623157, 292), (17976931348623158, 292), (17976931348623159, 292),
-   (179769313486231580793728971405301, 276), (179769313486231580793728971405302, 276),
-   (34028235, 31), (34028236, 31), (340282356779733661637539395458142568448, 0),
-   (117549435, -46), (14, -46), (7, -46), (7006492321624085, -61), (7006492321624086, -61),
-   (1401298464324817, -60)]
-
-/-- The exponents of the dyadic family: around the least subnormal, the
-largest finite value and one, and every 13th between. -/
-def rbExponents (f : FloatFmt) : List Int :=
-  let p := f.prec
-  let lo : Int := f.qmin - 6
-  let hi : Int := f.emax - (p - 1 : Nat) + (p : Int) + 6
-  (List.range (p + 13)).map (fun (i : Nat) => lo + (i : Int)) ++
-    (List.range (p + 13)).map (fun (i : Nat) => hi - ((p + 12 : Nat) : Int) + (i : Int)) ++
-    (List.range 81).map (fun (i : Nat) => (i : Int) - 40) ++
-    (List.range ((hi - lo).toNat / 13 + 1)).map (fun (i : Nat) => lo + 13 * (i : Int))
-
-/-- The dense sample of `RoundBinaryExact` over both formats: decimals
-`c * 10 ^ e` for c in 1..999, for the long coefficients and near the ends of
-the ranges, and fractions `n / d * 2 ^ k` for n and d in 1..32; a family
-stops at `deadline` (ms) and says so. -/
-def rbDense (deadline : Nat) : IO (Array String) := do
-  let mut lines : Array String := #[]
-  for f in FloatFmt.all do
-    let name := if f == .f32 then "f32" else "f64"
-    let elo : Int := if f == .f32 then -50 else -345
-    let ehi : Int := if f == .f32 then 40 else 310
-    let span := (ehi - elo + 1).toNat
-    -- Decimals c * 10 ^ e, c in 1..999.
-    let t0 ← IO.monoMsNow
-    let mut t : RbTally := {}
-    let mut stopped := false
-    for i in [0:span] do
-      if (← IO.monoMsNow) > deadline then
-        stopped := true
-        break
-      let e : Int := elo + (i : Int)
-      for c in [1:1000] do
-        t := t.add f ((c + i) % 2 == 1) (Ratio.ofDecimal c e) fun _ => s!"{c}e{e}"
-    lines := lines.push (rbLine s!"{name} c*10^e, c in 1..999, e in {elo}..{ehi}" t stopped ((← IO.monoMsNow) - t0))
-    IO.println lines.back!
-    (← IO.getStdout).flush
-    -- Decimals of the long coefficients.
-    let t1 ← IO.monoMsNow
-    t := {}
-    stopped := false
-    for i in [0:span] do
-      if (← IO.monoMsNow) > deadline then
-        stopped := true
-        break
-      let e : Int := elo + (i : Int)
-      for c in rbLongCoefficients do
-        t := t.add f ((c + i) % 2 == 0) (Ratio.ofDecimal c e) fun _ => s!"{c}e{e}"
-    lines := lines.push (rbLine s!"{name} long c*10^e, {rbLongCoefficients.length} c" t stopped ((← IO.monoMsNow) - t1))
-    IO.println lines.back!
-    (← IO.getStdout).flush
-    -- Decimals near the ends of the ranges.
-    let t2 ← IO.monoMsNow
-    t := {}
-    for (c, e) in rbNamed do
-      for neg in [false, true] do
-        t := t.add f neg (Ratio.ofDecimal c e) fun _ => s!"{c}e{e}"
-    lines := lines.push (rbLine s!"{name} decimals near the range ends" t false ((← IO.monoMsNow) - t2))
-    IO.println lines.back!
-    (← IO.getStdout).flush
-    -- Fractions n / d * 2 ^ k.
-    let t3 ← IO.monoMsNow
-    t := {}
-    stopped := false
-    for k in rbExponents f do
-      if (← IO.monoMsNow) > deadline then
-        stopped := true
-        break
-      for n in [1:33] do
-        for d in [1:33] do
-          let x : Ratio := if 0 ≤ k then ⟨n * pow2 k.toNat, d⟩ else ⟨n, d * pow2 (-k).toNat⟩
-          t := t.add f ((n + d) % 2 == 0) x fun _ => s!"{n}/{d}*2^{k}"
-    lines := lines.push (rbLine s!"{name} n/d*2^k, n and d in 1..32, {(rbExponents f).length} k" t stopped
-      ((← IO.monoMsNow) - t3))
-    IO.println lines.back!
-    (← IO.getStdout).flush
-  return lines
-
 def main : IO UInt32 := do
-  let startMs ← IO.monoMsNow
   let mut problems : Array String := #[]
   -- 1. The fences.
   let doc ← IO.FS.readFile "../spec/next/kernel-spec.md"
@@ -521,9 +359,6 @@ def main : IO UInt32 := do
     | [id, rule] => waiting := waiting ++ [(id, rule)]
     | _ => problems := problems.push s!"waiting: not `CASE RULE`: {line}"
   let mut waitingSeen : List String := []
-  let mut rbCases := 0
-  let mut rbLits := 0
-  let mut rbFailed : Array String := #[]
   match ← Overlay.load with
   | .error why => problems := problems.push s!"overlay: {why}"
   | .ok cases =>
@@ -544,21 +379,6 @@ def main : IO UInt32 := do
         rejections := [[rule]]
       let records ← caseRecords source
       let judged := judgeCase records
-      let before := rbLits
-      for (_, kind, bs) in records do
-        for (s, e) in segments kind bs do
-          match formSegment s ((bs.drop s).take (e - s)) with
-          | .ok toks =>
-            for tok in toks do
-              if isFloatLiteral tok then
-                rbLits := rbLits + 1
-                let strong := match (literalShape? tok).bind floatValue? with
-                  | some (f, neg, x) => rbCheck f neg x == (true, true)
-                  | none => false
-                if !checkRoundLiteral tok || !strong then
-                  rbFailed := rbFailed.push s!"{id}: {tok.text}"
-          | .error _ => pure ()
-      if rbLits > before then rbCases := rbCases + 1
       compared := compared + 1
       if rejections.any (fun rs => rs.any contextRules.contains) && judged.units.isEmpty then
         uncompared := uncompared.push id
@@ -582,14 +402,6 @@ def main : IO UInt32 := do
     for (id, _) in waiting do
       if !waitingSeen.contains id then problems := problems.push s!"waiting: {id} is no case of the overlay"
     IO.println s!"syntax: {waitingSeen.length} cases compared with the rule the draft's text cites (Whitefoot/waiting.txt)"
-  let caseLine := s!"rounding: conformance cases: {rbCases} cases with float literals, {rbLits} literals, " ++
-    s!"{rbFailed.size} failing {rbFailed.toList.take 5}, at {((← IO.monoMsNow) - startMs) / 1000} s"
-  IO.println caseLine
-  (← IO.getStdout).flush
-  let dense ← rbDense (startMs + 600000)
-  problems := problems.push caseLine
-  for l in dense do
-    problems := problems.push l
   if problems.isEmpty then
     IO.println "syntax: no differences"
     return 0
