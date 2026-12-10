@@ -55,6 +55,7 @@ import Whitefoot.SyntaxProof.WorkedRender
 import Whitefoot.SyntaxProof.WorkedGive
 import Whitefoot.SyntaxProof.WorkedSound
 import Whitefoot.SyntaxProof.WorkedToks
+import Whitefoot.SyntaxProof.WorkedStarts
 import Whitefoot.SyntaxProof.WorkedSplit
 import Whitefoot.SyntaxProof.WorkedCanon
 import Whitefoot.SyntaxProof.WorkedDerive
