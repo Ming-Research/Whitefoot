@@ -106,9 +106,6 @@ pub(crate) struct Layout {
     /// The permission site of each statement whose entry awaits a bound
     /// context, which ends an overlap group there.
     pub(crate) awaited: std::collections::HashSet<NodePath>,
-    /// Each guarded call's occurrence and the result of its guard's call,
-    /// which the representing step gives.
-    pub(crate) guards: Vec<(NodePath, IrValueId)>,
     /// The records of each borrow of the entries a key set names in a map
     /// an atomic statement holds whole, by the key set's value.
     pub(crate) held_entries: HashMap<IrValueId, HeldEntries>,
@@ -279,7 +276,6 @@ pub(crate) fn expand(
             callbacks,
             tail_entry,
             awaited,
-            guards: Vec::new(),
             held_entries,
             added,
             exits,
@@ -336,6 +332,7 @@ fn tail_entry(function: &mut IrFunction) -> Result<IrBlockId, RewriteFailure> {
     let block = IrBlockId::from_index(function.blocks.len()).ok_or(RewriteFailure::malformed())?;
     let entry = function.blocks.first_mut().ok_or(RewriteFailure::malformed())?;
     let moved = IrBlock {
+        sources: Vec::new(),
         parameters: std::mem::take(&mut entry.parameters),
         instructions: std::mem::take(&mut entry.instructions),
         terminator: std::mem::replace(
@@ -489,6 +486,7 @@ impl<'a> Walk<'a> {
     fn unreachable_exit(&mut self) -> Result<IrBlockId, RewriteFailure> {
         let block = IrBlockId::from_index(self.function.blocks.len()).ok_or(RewriteFailure::malformed())?;
         self.function.blocks.push(IrBlock {
+            sources: Vec::new(),
             parameters: Vec::new(),
             instructions: Vec::new(),
             terminator: IrTerminator::Unreachable,

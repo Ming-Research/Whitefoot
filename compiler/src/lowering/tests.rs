@@ -865,6 +865,7 @@ fn function<'program>(program: &'program IrProgram, name: &str) -> &'program IrF
 
 /// The one block of a straight-line function.
 fn only_block(function: &IrFunction) -> &IrBlock {
+    sources: Vec::new(),
     let [block] = function.blocks() else {
         panic!("expected one block, got {}", function.blocks().len());
     };

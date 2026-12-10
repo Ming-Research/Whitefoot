@@ -1982,6 +1982,7 @@ mod tests {
             waits: false,
             blocks: vec![
                 IrBlock {
+                    sources: Vec::new(),
                     origins: Vec::new(),
                     parameter_roles: Vec::new(),
                     parameters: Vec::new(),
@@ -2010,6 +2011,7 @@ mod tests {
                     },
                 },
                 IrBlock {
+                    sources: Vec::new(),
                     origins: Vec::new(),
                     parameter_roles: Vec::new(),
                     parameters: parameters(11..17),
@@ -2052,6 +2054,7 @@ mod tests {
                     },
                 },
                 IrBlock {
+                    sources: Vec::new(),
                     origins: Vec::new(),
                     parameter_roles: Vec::new(),
                     parameters: Vec::new(),
@@ -2066,6 +2069,7 @@ mod tests {
                     },
                 },
                 IrBlock {
+                    sources: Vec::new(),
                     origins: Vec::new(),
                     parameter_roles: Vec::new(),
                     parameters: Vec::new(),

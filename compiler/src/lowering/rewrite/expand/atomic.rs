@@ -369,6 +369,7 @@ impl<'a> Expansion<'_, '_, 'a> {
     fn new_block(&mut self) -> Result<IrBlockId, RewriteFailure> {
         let block = IrBlockId::from_index(self.function.blocks.len()).ok_or(RewriteFailure::malformed())?;
         self.function.blocks.push(IrBlock {
+            sources: Vec::new(),
             parameters: Vec::new(),
             instructions: Vec::new(),
             terminator: IrTerminator::Unreachable,

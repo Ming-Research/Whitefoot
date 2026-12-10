@@ -785,6 +785,7 @@ fn outline_one(
         .collect::<Result<Vec<_>, _>>()?;
     let entry_count = entry_instructions.len();
     let mut blocks = vec![IrBlock {
+        sources: Vec::new(),
         parameters: Vec::new(),
         instructions: entry_instructions,
         terminator: IrTerminator::Jump {
@@ -969,6 +970,7 @@ fn outline_one(
     let after = std::mem::replace(
         &mut function.blocks[exit.index()],
         IrBlock {
+            sources: Vec::new(),
             parameters: Vec::new(),
             instructions: Vec::new(),
             terminator: IrTerminator::Unreachable,

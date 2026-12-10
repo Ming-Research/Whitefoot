@@ -24,7 +24,7 @@ use crate::semantic::{CheckedFunction, IndexedFamilyKind, LoopActualization};
 use crate::target::{LANE_FRAME_BYTES, parallel_lane_frame_layout};
 use crate::{
     IrBlock, IrBlockId, IrConstant, IrFunction, IrInstruction, IrOperation, IrStep, IrTerminator, IrType,
-    IrValueId, NodePath, OverlapLowering,
+    IrNodeId, IrValueId, OverlapLowering,
 };
 
 const U64: IrType = IrType::Integer {
@@ -37,6 +37,20 @@ fn fresh(function: &mut IrFunction, ty: IrType) -> Result<IrValueId, RewriteFail
     let value = IrValueId::from_index(function.values.len()).ok_or(RewriteFailure::malformed())?;
     function.values.push(ty);
     Ok(value)
+}
+
+/// The node of source path `path` in `function`'s node table, which gains
+/// it if it lacks it.
+fn node_of(function: &mut IrFunction, path: &crate::NodePath) -> Result<IrNodeId, RewriteFailure> {
+    let nodes = &mut function.analysis.nodes;
+    let index = match nodes.iter().position(|known| known == path) {
+        Some(index) => index,
+        None => {
+            nodes.push(path.clone());
+            nodes.len() - 1
+        }
+    };
+    IrNodeId::from_index(index).ok_or(RewriteFailure::malformed())
 }
 
 /// Defines a new value of `ty` in `function` by `operation`, in `out`.
@@ -71,8 +85,6 @@ struct Refused {
     captures: Vec<Capture>,
     position: usize,
     counted_at: usize,
-    /// The chunk's guarded calls, by their occurrences.
-    guards: Vec<(NodePath, IrValueId)>,
 }
 
 /// A refused split's blocks in the function, which its layout does not
@@ -84,8 +96,6 @@ struct Placed {
     blocks: Vec<IrBlockId>,
     /// The chunk's counted loops, their ranges from the first of `blocks`.
     counted: Vec<CountedLoop>,
-    /// The chunk's guarded calls, with the function's values for them.
-    guards: Vec<(NodePath, IrValueId)>,
 }
 
 /// Completes every range split of `function`, the physical function `index`
@@ -205,7 +215,7 @@ pub(crate) fn complete<'c>(
         // A pair inside the loop body is permitted as it was before the
         // split, so the chunk's groups are selected as the body's, before its
         // captures are pruned.
-        chunk.overlaps = groups.select(&chunk, &chunk_layout.guards, context, symbol);
+        chunk.overlaps = groups.select(&chunk, context, symbol);
         validated(&chunk)?;
         let reconstructions = signature
             .captures
@@ -268,7 +278,6 @@ pub(crate) fn complete<'c>(
                     captures,
                     position,
                     counted_at,
-                    guards: std::mem::take(&mut chunk_layout.guards),
                 })),
             ));
             continue;
@@ -391,15 +400,15 @@ pub(crate) fn complete<'c>(
     for (split, completion) in completions {
         match completion {
             Completion::Kept(out) => {
-                let instructions = &mut function
-                    .blocks
-                    .get_mut(split.block)
-                    .ok_or(RewriteFailure::malformed())?
-                    .instructions;
-                if split.at > instructions.len() {
+                let block = function.blocks.get_mut(split.block).ok_or(RewriteFailure::malformed())?;
+                if split.at > block.instructions.len() {
                     return Err(RewriteFailure::malformed());
                 }
-                instructions.splice(split.at..split.at, out);
+                // The split's instructions have no source of their own.
+                if !block.sources.is_empty() {
+                    block.sources.splice(split.at..split.at, out.iter().map(|_| None));
+                }
+                block.instructions.splice(split.at..split.at, out);
             }
             Completion::Refused(refused) => placed.push(splice(function, &split, *refused)?),
         }
@@ -535,7 +544,6 @@ fn splice(
         captures,
         position,
         counted_at,
-        guards,
     } = refused;
     let mut out = Vec::new();
     let seed = match split.seed {
@@ -591,11 +599,17 @@ fn splice(
         values[result.index()] = address;
     }
     entry.instructions.drain(..rebuilt);
+    if !entry.sources.is_empty() {
+        entry.sources.drain(..rebuilt);
+    }
     chunk.remap_values(|value| values[value.index()]);
-    let guards = guards
-        .into_iter()
-        .map(|(site, result)| (site, values[result.index()]))
-        .collect();
+    // The chunk's sources, in the function's node table.
+    let nodes = chunk
+        .analysis
+        .nodes
+        .iter()
+        .map(|path| node_of(function, path))
+        .collect::<Result<Vec<_>, _>>()?;
 
     let continuation = IrBlockId::from_index(function.blocks.len()).ok_or(RewriteFailure::malformed())?;
     let first = continuation.index() + 1;
@@ -615,6 +629,13 @@ fn splice(
         return Err(RewriteFailure::malformed());
     }
     let after = entered.instructions.split_off(split.at);
+    let after_sources = if entered.sources.is_empty() {
+        Vec::new()
+    } else {
+        let after_sources = entered.sources.split_off(split.at);
+        entered.sources.extend(out.iter().map(|_| None));
+        after_sources
+    };
     entered.instructions.extend(out);
     let terminator = std::mem::replace(
         &mut entered.terminator,
@@ -625,6 +646,7 @@ fn splice(
         },
     );
     function.blocks.push(IrBlock {
+        sources: after_sources,
         parameters: vec![(split.result, result_type)],
         instructions: after,
         terminator,
@@ -644,6 +666,9 @@ fn splice(
                 terminator
             }
         };
+        for source in original.sources.iter_mut().flatten() {
+            *source = *nodes.get(source.index()).ok_or(RewriteFailure::malformed())?;
+        }
         function.blocks.push(original);
     }
     if split.calls > function.source_calls.len() {
@@ -676,7 +701,6 @@ fn splice(
         counted_at,
         blocks,
         counted,
-        guards,
     })
 }
 
@@ -690,10 +714,8 @@ fn place(layout: &mut Layout, placed: Placed) -> Result<(), RewriteFailure> {
         counted_at,
         blocks,
         counted,
-        guards,
         ..
     } = placed;
-    layout.guards.extend(guards);
     if position > layout.order.len() || counted_at > layout.counted.len() {
         return Err(RewriteFailure::malformed());
     }

@@ -435,6 +435,7 @@ impl<'a> Builder<'a> {
             .into_iter()
             .map(|block| {
                 Ok(IrBlock {
+                    sources: Vec::new(),
                     parameters: block.parameters,
                     instructions: block.instructions,
                     terminator: block.terminator.ok_or(failure)?,

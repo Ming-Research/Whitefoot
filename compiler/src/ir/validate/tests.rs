@@ -23,6 +23,7 @@ fn origin() -> IrOrigin {
 
 fn block(instructions: Vec<IrInstruction>, terminator: IrTerminator) -> IrBlock {
     IrBlock {
+        sources: Vec::new(),
         parameters: Vec::new(),
         origins: vec![origin(); instructions.len()],
         instructions,
@@ -377,6 +378,7 @@ fn run_function() -> IrFunction {
         }),
     };
     let run_block = |instructions, terminator| IrBlock {
+        sources: Vec::new(),
         parameters: Vec::new(),
         instructions,
         terminator,
@@ -471,4 +473,32 @@ fn an_analysis_instruction_in_a_run_function_is_refused() {
         }
     }
     assert_eq!(violated(&function), Some(IrInvariant::Phase));
+}
+
+/// A run-phase block's sources are none or one for each instruction, each
+/// naming a node of the function's table, the one table the run phase keeps.
+#[test]
+fn run_phase_sources_are_one_for_each_instruction_and_name_a_kept_node() {
+    let mut function = run_function();
+    function.analysis.nodes = vec![crate::NodePath { components: vec![0] }];
+    function.blocks[1].sources = vec![Some(IrNodeId(0))];
+    function.blocks[2].sources = vec![None];
+    assert_eq!(validate_rewritten(&function), Ok(()));
+    assert_eq!(validate_function(&function), Ok(()));
+    let invariant = |function: &IrFunction| validate_rewritten(function).map_err(|violation| violation.invariant);
+
+    let mut misaligned = function.clone();
+    misaligned.blocks[1].sources.push(None);
+    assert_eq!(invariant(&misaligned), Err(IrInvariant::Origins));
+    assert_eq!(validate_function(&misaligned).map_err(|violation| violation.invariant), Err(IrInvariant::Origins));
+    let mut unnamed = function.clone();
+    unnamed.blocks[1].sources = vec![Some(IrNodeId(1))];
+    assert_eq!(invariant(&unnamed), Err(IrInvariant::Origins));
+    let mut regions = function;
+    regions.analysis.regions = valid().analysis.regions;
+    assert_eq!(invariant(&regions), Err(IrInvariant::Phase));
+
+    let mut analysis = valid();
+    analysis.blocks[0].sources = vec![None; analysis.blocks[0].instructions.len()];
+    assert_eq!(violated(&analysis), Some(IrInvariant::Phase));
 }

@@ -278,7 +278,8 @@ pub enum IrParameterOf {
     Delivered,
 }
 
-/// The function tables of the analysis phase; empty in the run phase.
+/// The function tables of the analysis phase; in the run phase only the
+/// source nodes its instructions' sources name.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct IrAnalysisTables {
     /// Checked types, interned per function; an analysis value's type is
@@ -292,12 +293,10 @@ pub struct IrAnalysisTables {
 }
 
 impl IrAnalysisTables {
-    pub(crate) fn is_empty(&self) -> bool {
-        self.types.is_empty()
-            && self.roots.is_empty()
-            && self.places.is_empty()
-            && self.regions.is_empty()
-            && self.nodes.is_empty()
+    /// Whether the tables hold nothing but source nodes, as in the run
+    /// phase.
+    pub(crate) fn only_nodes(&self) -> bool {
+        self.types.is_empty() && self.roots.is_empty() && self.places.is_empty() && self.regions.is_empty()
     }
 }
 

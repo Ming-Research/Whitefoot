@@ -1379,6 +1379,7 @@ impl<'program> IrBuilder<'program> {
                 .into_iter()
                 .map(|block| {
                     Ok(IrBlock {
+                        sources: Vec::new(),
                         origins: Vec::new(),
                         parameter_roles: Vec::new(),
                         parameters: block.parameters,
@@ -2307,7 +2308,6 @@ impl<'program> IrBuilder<'program> {
                     },
                 )?;
                 self.source_calls.push(IrSourceCall {
-                    origin: call.clone(),
                     result,
                     arguments: source_arguments,
                     returned_borrow_argument: result_borrow.as_ref().map(|borrow| borrow.argument),

@@ -478,6 +478,7 @@ mod tests {
             waits: false,
             blocks: vec![
                 IrBlock {
+                    sources: Vec::new(),
                     origins: Vec::new(),
                     parameter_roles: Vec::new(),
                     parameters: Vec::new(),
@@ -489,6 +490,7 @@ mod tests {
                     },
                 },
                 IrBlock {
+                    sources: Vec::new(),
                     origins: Vec::new(),
                     parameter_roles: Vec::new(),
                     parameters: parameters(8..16),
@@ -525,6 +527,7 @@ mod tests {
                     },
                 },
                 IrBlock {
+                    sources: Vec::new(),
                     origins: Vec::new(),
                     parameter_roles: Vec::new(),
                     parameters: Vec::new(),
@@ -536,6 +539,7 @@ mod tests {
                     },
                 },
                 IrBlock {
+                    sources: Vec::new(),
                     origins: Vec::new(),
                     parameter_roles: Vec::new(),
                     parameters: Vec::new(),
@@ -546,6 +550,7 @@ mod tests {
                     },
                 },
                 IrBlock {
+                    sources: Vec::new(),
                     origins: Vec::new(),
                     parameter_roles: Vec::new(),
                     parameters: parameters(16..24),
@@ -664,6 +669,7 @@ mod tests {
         terminator: IrTerminator,
     ) -> IrBlock {
         IrBlock {
+            sources: Vec::new(),
             origins: Vec::new(),
             parameter_roles: Vec::new(),
             parameters: parameters

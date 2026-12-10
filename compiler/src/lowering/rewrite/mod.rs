@@ -137,7 +137,7 @@ fn rewrite_function(
     // leaves is resolved by the second.
     validated(&function)?;
     order(&mut function, &layout)?;
-    function.overlaps = groups.select(&function, &layout.guards, &context, symbol);
+    function.overlaps = groups.select(&function, &context, symbol);
     validated(&function)?;
     Ok(function)
 }

@@ -389,8 +389,8 @@ impl CompilationFailure {
             .ok()
             .and_then(|view| {
                 let bundle = resolved.syntax().classified_bundle().source_bundle();
-                let origin = |call: &crate::IrSourceCall| {
-                    let node = view.node_with_path(&call.origin)?;
+                let origin = |path: &crate::NodePath| {
+                    let node = view.node_with_path(path)?;
                     if view.is_prelude_node(node).ok()? {
                         return None;
                     }
@@ -402,12 +402,7 @@ impl CompilationFailure {
                 if let Some((coordinate, standard)) = program
                     .functions()
                     .get(function)
-                    .and_then(|function| {
-                        function
-                            .source_calls()
-                            .iter()
-                            .find(|call| call.result() == result)
-                    })
+                    .and_then(|function| function.call_source(result))
                     .and_then(origin)
                 {
                     if !standard {
@@ -442,11 +437,8 @@ impl CompilationFailure {
                                 if *callee as usize != callee_index {
                                     continue;
                                 }
-                                if let Some((coordinate, standard)) = caller
-                                    .source_calls()
-                                    .iter()
-                                    .find(|call| call.result() == *result)
-                                    .and_then(origin)
+                                if let Some((coordinate, standard)) =
+                                    caller.call_source(*result).and_then(origin)
                                 {
                                     if !standard {
                                         return Some(coordinate);

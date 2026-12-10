@@ -2,7 +2,8 @@
 //!
 //! A run-phase function is checked only for what its phase admits
 //! ([`IrInvariant::Phase`]): no analysis instruction, checked type, source
-//! enum or analysis table. An analysis-phase or attached function is checked
+//! enum or analysis table but the source nodes, and for its instructions'
+//! sources ([`IrInvariant::Origins`]). An analysis-phase or attached function is checked
 //! for all six invariants of the analysis phase, each reported as its own
 //! violation: single dominating definitions, contents only as proof and jump
 //! operands, one new content for every possibly written root, an origin for
@@ -32,7 +33,9 @@ pub enum IrInvariant {
     /// A root a write, call or hold may reach did not get exactly one new
     /// content, or got one it may not reach.
     NewContents,
-    /// An instruction has no origin, or a block parameter no role.
+    /// An instruction has no origin, or a block parameter no role; or, in
+    /// the run phase, a block's sources are neither none nor one for each
+    /// instruction, or one names no node of the function's table.
     Origins,
     /// A block parameter's incoming arguments, other than itself, are one
     /// definition.
@@ -65,7 +68,7 @@ fn violation(invariant: IrInvariant, block: Option<usize>, value: Option<IrValue
 pub(crate) fn validate_function(function: &IrFunction) -> Result<(), IrViolation> {
     phase(function)?;
     if function.phase == IrPhase::Run {
-        return Ok(());
+        return sources(function);
     }
     origins(function)?;
     let definitions = definitions(function)?;
@@ -86,8 +89,22 @@ pub(crate) fn validate_rewritten(function: &IrFunction) -> Result<(), IrViolatio
         return Err(violation(IrInvariant::Phase, None, None));
     }
     phase(function)?;
+    sources(function)?;
     let definitions = definitions(function)?;
     dominance(function, &definitions)
+}
+
+/// [`IrInvariant::Origins`] of the run phase: each block's sources, if it
+/// has any, are one for each instruction, and each names a source node.
+fn sources(function: &IrFunction) -> Result<(), IrViolation> {
+    let nodes = function.analysis.nodes.len();
+    for (index, block) in function.blocks.iter().enumerate() {
+        let aligned = block.sources.is_empty() || block.sources.len() == block.instructions.len();
+        if !aligned || !block.sources.iter().flatten().all(|node| node.index() < nodes) {
+            return Err(violation(IrInvariant::Origins, Some(index), None));
+        }
+    }
+    Ok(())
 }
 
 fn instruction_operands(function: &IrFunction, instruction: &IrInstruction) -> Vec<IrValueId> {
@@ -176,12 +193,13 @@ fn phase(function: &IrFunction) -> Result<(), IrViolation> {
         if !run_tables_empty || !roots_typed || !places_rooted || !regions_nested {
             return fail(None, None);
         }
-    } else if !function.analysis.is_empty() {
+    } else if !function.analysis.only_nodes() {
         return fail(None, None);
     }
     for (index, block) in function.blocks.iter().enumerate() {
         if !block.parameters.iter().all(|(_, ty)| admitted(*ty))
             || (!analysis && (!block.origins.is_empty() || !block.parameter_roles.is_empty()))
+            || (analysis && !block.sources.is_empty())
         {
             return fail(Some(index), None);
         }

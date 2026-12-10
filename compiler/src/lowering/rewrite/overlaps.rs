@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 use super::Storages;
 use crate::lowering::builder::{LoweringContext, OverlapInputs, select_overlaps};
 use crate::semantic::{BindingId, CheckedExpression, CheckedFunction, CheckedStatement, FunctionPermissions};
-use crate::{IrBlockId, IrFunction, IrInstruction, IrOperation, IrOverlap, IrValueId, NodePath, OverlapLowering};
+use crate::{IrFunction, IrOverlap, NodePath, OverlapLowering};
 
 /// What the groups of a function and of the chunks outlined from it are
 /// selected from, apart from each body's calls.
@@ -49,41 +49,18 @@ impl<'a> Groups<'a> {
 
     /// The groups of `function`, a run-phase body of the checked function,
     /// whose source function is `symbol`, noting each narrowing in
-    /// `context`'s ledger. `guards` are the calls of guard functions, by the
-    /// call occurrence each stands for.
-    pub(crate) fn select(
-        &self,
-        function: &IrFunction,
-        guards: &[(NodePath, IrValueId)],
-        context: &LoweringContext<'_>,
-        symbol: &str,
-    ) -> Vec<IrOverlap> {
-        let mut blocks = HashMap::new();
-        for (index, block) in function.blocks.iter().enumerate() {
-            for instruction in &block.instructions {
-                if let IrInstruction::Define {
-                    result,
-                    operation: IrOperation::Call { .. },
-                    ..
-                } = instruction
-                    && let Some(block) = IrBlockId::from_index(index)
-                {
-                    blocks.insert(*result, block);
-                }
-            }
-        }
-        let calls = function
-            .source_calls
-            .iter()
-            .filter(|call| self.recorded.contains(&call.origin))
-            .map(|call| (&call.origin, call.result))
-            .chain(guards.iter().map(|(origin, result)| (origin, *result)));
-        let mut call_results = HashMap::new();
-        for (origin, result) in calls {
-            if let Some(block) = blocks.get(&result) {
-                call_results.insert(origin.clone(), (*block, result));
-            }
-        }
+    /// `context`'s ledger.
+    pub(crate) fn select(&self, function: &IrFunction, context: &LoweringContext<'_>, symbol: &str) -> Vec<IrOverlap> {
+        // The block and value of each recorded call, a guard function's call
+        // by the conditional call it stands for, found by the call
+        // instruction's source: an index for this one selection, since the
+        // active checker names a permission's sites by their source paths.
+        let call_results = function
+            .sourced_calls()
+            .into_iter()
+            .filter(|(_, _, path)| self.recorded.contains(path))
+            .map(|(block, result, path)| (path.clone(), (block, result)))
+            .collect::<HashMap<_, _>>();
         select_overlaps(&OverlapInputs {
             overlap: self.overlap,
             permissions: self.permissions,

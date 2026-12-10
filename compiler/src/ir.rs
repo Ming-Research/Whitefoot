@@ -2097,6 +2097,13 @@ pub struct IrBlock {
     /// In the analysis phase, each instruction's origin, index-aligned with
     /// `instructions`; empty in the run phase.
     pub(crate) origins: Vec<IrOrigin>,
+    /// In the run phase, the source node of each instruction, index-aligned
+    /// with `instructions`, in the function's node table: for an instruction
+    /// that defines a value an analysis instruction defined, that
+    /// instruction's node, and a call's own node for the call; `None` for
+    /// any other. Empty in the earlier phases, and in a block no source
+    /// instruction reaches.
+    pub(crate) sources: Vec<Option<IrNodeId>>,
     /// In the analysis phase, what each parameter stands for, index-aligned
     /// with `parameters`; empty in the run phase.
     pub(crate) parameter_roles: Vec<IrParameterRole>,
@@ -2269,8 +2276,6 @@ pub enum IrSourceArgument {
 /// reevaluated to produce this metadata, and it adds no executable read.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct IrSourceCall {
-    /// Exact checked source occurrence, retained only for diagnostic location.
-    pub(crate) origin: crate::NodePath,
     pub(crate) result: IrValueId,
     pub(crate) arguments: Vec<IrSourceArgument>,
     /// A direct borrow result's checked candidate. Absence says nothing about
@@ -2305,7 +2310,8 @@ pub struct IrFunction {
     /// Which phase of the one IR this function is in.
     pub(crate) phase: IrPhase,
     /// The analysis phase's roots, places, regions, checked types and source
-    /// nodes; empty in the run phase.
+    /// nodes; in the run phase only the source nodes its blocks' sources
+    /// name.
     pub(crate) analysis: IrAnalysisTables,
     pub(crate) parameters: Vec<(IrValueId, IrType)>,
     /// Original reference formals whose roots have no declared write, copied
@@ -2391,6 +2397,38 @@ impl IrFunction {
 
     pub(crate) fn source_calls(&self) -> &[IrSourceCall] {
         &self.source_calls
+    }
+
+    /// Each call instruction of the run phase with a source: its block, its
+    /// result and the path of its source node, which is the call's.
+    pub(crate) fn sourced_calls(&self) -> Vec<(IrBlockId, IrValueId, &crate::NodePath)> {
+        let mut calls = Vec::new();
+        for (index, block) in self.blocks.iter().enumerate() {
+            for (instruction, source) in block.instructions.iter().zip(&block.sources) {
+                if let (
+                    IrInstruction::Define {
+                        result,
+                        operation: IrOperation::Call { .. },
+                        ..
+                    },
+                    Some(node),
+                ) = (instruction, source)
+                    && let (Some(block), Some(path)) =
+                        (IrBlockId::from_index(index), self.analysis.nodes.get(node.index()))
+                {
+                    calls.push((block, *result, path));
+                }
+            }
+        }
+        calls
+    }
+
+    /// The path of the source node of the call instruction that defines
+    /// `result`, if it has one.
+    pub(crate) fn call_source(&self, result: IrValueId) -> Option<&crate::NodePath> {
+        self.sourced_calls()
+            .into_iter()
+            .find_map(|(_, call, path)| (call == result).then_some(path))
     }
 
     /// The permission-derived overlap groups of this function's body, in

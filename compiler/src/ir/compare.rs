@@ -140,10 +140,18 @@ fn program_difference(old: &IrProgram, new: &IrProgram) -> Option<IrDifference> 
 }
 
 /// The function renumbered in definition order, as the numbering pass
-/// leaves every lowered function ([`IrFunction::number_values`]).
+/// leaves every lowered function ([`IrFunction::number_values`]), without
+/// the run phase's instruction sources and their nodes, which only the
+/// rewrites give.
 fn canonical(function: &IrFunction) -> IrFunction {
     let mut renumbered = function.clone();
     renumbered.number_values();
+    if renumbered.phase == super::IrPhase::Run {
+        renumbered.analysis.nodes.clear();
+        for block in &mut renumbered.blocks {
+            block.sources.clear();
+        }
+    }
     renumbered
 }
 

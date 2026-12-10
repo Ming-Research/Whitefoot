@@ -63,6 +63,7 @@ pub(super) fn outline(
         origins.push(*origin);
     }
     outlined.blocks = vec![IrBlock {
+        sources: Vec::new(),
         parameters: Vec::new(),
         instructions,
         terminator: IrTerminator::Return {

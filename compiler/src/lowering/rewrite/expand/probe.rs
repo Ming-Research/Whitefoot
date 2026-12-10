@@ -105,6 +105,7 @@ fn value_root(function: &IrFunction, binding: BindingId) -> Result<Option<IrRoot
 fn new_block(function: &mut IrFunction) -> Result<IrBlockId, RewriteFailure> {
     let block = IrBlockId::from_index(function.blocks.len()).ok_or(RewriteFailure::malformed())?;
     function.blocks.push(IrBlock {
+        sources: Vec::new(),
         parameters: Vec::new(),
         instructions: Vec::new(),
         terminator: IrTerminator::Unreachable,

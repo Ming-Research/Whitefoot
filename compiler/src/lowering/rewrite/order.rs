@@ -78,9 +78,15 @@ pub(crate) fn order(function: &mut IrFunction, layout: &Layout) -> Result<(), Re
             blocks.get(block.index()).map(|block| &block.terminator)
         }));
     }
-    function
-        .source_calls
-        .sort_by(|first, second| first.origin.cmp(&second.origin));
+    // By the source of the call each defines, as today's lowering lists them.
+    let sources = function
+        .sourced_calls()
+        .into_iter()
+        .map(|(_, result, path)| (result, path.clone()))
+        .collect::<std::collections::HashMap<_, _>>();
+    let mut source_calls = std::mem::take(&mut function.source_calls);
+    source_calls.sort_by(|first, second| sources.get(&first.result).cmp(&sources.get(&second.result)));
+    function.source_calls = source_calls;
     function.counted_ranges = layout
         .counted
         .iter()

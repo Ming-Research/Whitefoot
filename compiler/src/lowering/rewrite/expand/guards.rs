@@ -67,6 +67,7 @@ pub(super) fn guards(
 /// blocks then drops.
 const fn emptied() -> IrBlock {
     IrBlock {
+        sources: Vec::new(),
         parameters: Vec::new(),
         instructions: Vec::new(),
         terminator: IrTerminator::Unreachable,

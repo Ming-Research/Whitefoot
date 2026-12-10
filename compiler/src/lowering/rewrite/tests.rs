@@ -2686,3 +2686,70 @@ fn a_split_loop_past_a_take_keeps_read_only_reference_parameters() {
     });
     assert_rewritten_equal(READ_ONLY_PAST_A_TAKE, OverlapLowering::On, &["fill"]);
 }
+
+/// Every call the run phase lists as a source call, and every call of a
+/// guard function in place of a conditional call, carries the node of the
+/// call occurrence it lowers: a call site of its function's analysis phase.
+#[test]
+fn every_source_call_of_the_run_phase_names_its_call_node() {
+    let sites = |source: &[u8], name: &str| -> Vec<crate::NodePath> {
+        let analysis = analysis_of(source, name);
+        analysis
+            .blocks
+            .iter()
+            .flat_map(|block| &block.instructions)
+            .filter_map(|instruction| match instruction {
+                IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }) => {
+                    Some(analysis.analysis.nodes[call.site.index()].clone())
+                }
+                _ => None,
+            })
+            .collect()
+    };
+    for (source, overlap, names) in [
+        (OVERLAPS, OverlapLowering::On, &["guarded", "both", "pair", "kept_last", "kept_first"][..]),
+        (BASICS, OverlapLowering::Off, &["basics"][..]),
+    ] {
+        let sites = names
+            .iter()
+            .map(|name| (*name, sites(source, name)))
+            .collect::<std::collections::HashMap<_, _>>();
+        with_checked(source, |checked| {
+            let target = TargetLayout::host().expect("the host has a layout");
+            let program = rewrite_checked(&checked, overlap, target, None).expect("rewrites");
+            let (mut calls, mut guard_calls) = (0, 0);
+            for name in names {
+                let function = program
+                    .functions
+                    .iter()
+                    .find(|function| function.name() == *name)
+                    .unwrap_or_else(|| panic!("{name} is rewritten"));
+                let named = |result| {
+                    let path = function
+                        .call_source(result)
+                        .unwrap_or_else(|| panic!("{name}: the call defining {result:?} has no source"));
+                    assert!(sites[name].contains(path), "{name}: {path:?} is a call site of the analysis phase");
+                };
+                calls += function.source_calls.len();
+                for call in &function.source_calls {
+                    named(call.result);
+                }
+                for instruction in function.blocks.iter().flat_map(|block| &block.instructions) {
+                    if let IrInstruction::Define {
+                        result,
+                        operation: crate::IrOperation::Call { function: callee, .. },
+                        ..
+                    } = instruction
+                        && program.functions[*callee as usize].name().starts_with("_par_cond_")
+                    {
+                        named(*result);
+                        guard_calls += 1;
+                    }
+                }
+            }
+            assert!(calls > 0, "the fixture has source calls");
+            let guarded = if overlap == OverlapLowering::On { 2 } else { 0 };
+            assert_eq!(guard_calls, guarded, "guarded and both each call a guard function");
+        });
+    }
+}

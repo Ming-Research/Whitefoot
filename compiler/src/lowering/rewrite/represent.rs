@@ -18,6 +18,7 @@ use std::collections::HashMap;
 
 mod atomic;
 mod indexed;
+mod sources;
 
 use self::atomic::{MapState, Table};
 use self::indexed::{Block, BlockCall, Family};
@@ -170,6 +171,7 @@ pub(crate) fn represent<'c>(
     chunk: Option<&ChunkSignature>,
 ) -> Result<(Vec<PendingSplit>, Vec<PendingHelper>), RewriteFailure> {
     super::expect_phase(function, IrPhase::Expanded)?;
+    let defined = sources::defined(function);
     let mut storage = storages.by_root();
     if storage.len() != function.analysis.roots.len() {
         return Err(RewriteFailure::malformed());
@@ -384,6 +386,7 @@ pub(crate) fn represent<'c>(
         }
         value
     };
+    function.blocks.iter_mut().for_each(|block| sources::stamp(block, &defined));
     function.source_calls = source_calls;
     function.remap_values(resolve);
     for split in &mut splits {
@@ -405,11 +408,6 @@ pub(crate) fn represent<'c>(
     for helper in &mut helpers {
         helper.result = resolve(helper.result);
     }
-    layout.guards = helpers
-        .iter()
-        .filter(|helper| matches!(helper.kind, HelperKind::Guard { .. }))
-        .map(|helper| (helper.site.clone(), helper.result))
-        .collect();
     let types = std::mem::take(&mut function.analysis.types);
     for ty in &mut function.values {
         *ty = lowered(*ty, &types, context)?;
@@ -430,7 +428,10 @@ pub(crate) fn represent<'c>(
         block.parameter_roles.clear();
     }
     function.parameters = parameters;
-    function.analysis = IrAnalysisTables::default();
+    function.analysis = IrAnalysisTables {
+        nodes: std::mem::take(&mut function.analysis.nodes),
+        ..IrAnalysisTables::default()
+    };
     function.phase = IrPhase::Run;
     if let Some(chunk) = chunk {
         // Named once the completing step gives it its ordinal.
@@ -2104,7 +2105,6 @@ impl Representation<'_, '_> {
                         },
                     });
                     self.source_calls.push(IrSourceCall {
-                        origin: site,
                         result,
                         arguments: call
                             .arguments
