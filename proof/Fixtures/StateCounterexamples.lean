@@ -35,11 +35,14 @@ was added. `ConstNamedNode` and `UnscopedBinder` are two premises of
 each shows a state and a larger one in which a fact means different things.
 
 The sections from `ConditionalFact` on, `UntakenRange` with them, were built
-on the model before the corrections they call for: each asserts what the
-model gives as it stands, and its correction converts it. `UnreadName`,
-`IllTypedFrame` and `IllTypedReferent` are of a premise the statements take
-from part L7, which this file only records, and `IllTypedEntry` is of that
-premise at an exit.
+on the model before the corrections they call for, and each asserts what the
+corrected model gives. `UnreadName`, `IllTypedFrame` and `IllTypedReferent`
+are of what the statements ask of the derivation (`DerivesSound`), and
+`IllTypedEntry` and `ExitEntryType` of what the exit's view needs of the
+frame of the return. `ConsumedInvariant`, `ConsumedHeader`,
+`ConsumedReferent`, `ConsumedBinder` and `ConsumedAtExit` are of the
+premises that what a transfer reads holds a value (`ReadsHeld`, `HeldAt`,
+`CallReturned`, `frameReads`).
 -/
 
 namespace StateCounter
@@ -519,7 +522,7 @@ summary names the path its root holds (`SummaryHolds`). -/
 is what its root's place holds. -/
 def summaryHolds (st : Cx) (h : HeaderInfo) (v : SValuation) (a : ArrivalAt cx) : Bool :=
   h.summaries.all fun (r, ts) => (a.place r).all fun p =>
-    sameHeld (a.store.get? p) (evalNode cx v (evalAll cx v st) st.tyOf { name := r, kind := .val (.ref ts), ty := cx.truth })
+    sameHeld (a.store.get? p) (nodeContent cx v (evalAll cx v st) st.tyOf { name := r, kind := .val (.ref ts), ty := cx.truth })
 
 namespace Summary
 
@@ -615,12 +618,12 @@ def a6 : ArrivalAt cx :=
 
 end Binder
 
-/-! ## DerivationSound over `Models`: a frame with no root
+/-! ## `Models`: a frame with no root
 
 As first written, `Models` asked of a frame only that each root it has holds
 its version's content, so a frame with no root was one the state describes
 wherever any frame is, and in it a relation over a name has no value.
-`DerivationSound` for `stateDerivation` then refused every derivation that
+Part L7's `DerivationSound` for `stateDerivation` then refused every derivation that
 derives a relation over a name in a state with an arrival: here the stand-in
 derivation, at the exit's view of `StateProbe.ExitView`, which derives the
 postcondition `result > x` as the rule asks. `Models` now asks that the
@@ -1917,7 +1920,9 @@ end ArmOverUntaken
 `valuesFor` reads each name whole from its root's version and gives the read
 its type's facts with no condition. `s` was consumed, so its root holds no
 value and its version has no content: the state covers the arrival, and
-after `valuesFor` reads `s` the read's type fact has no truth value. -/
+after `valuesFor` reads `s` the read's type fact names a value with no
+content. `ValuesForCovered` takes that the reads hold values (`HeldAt`),
+which is false here and holds where `s` was not consumed. -/
 
 namespace UnheldRoot
 
@@ -1933,24 +1938,35 @@ def v : SValuation := val a [("entry s", jump 4)]
 #guard st.WellFormed
 #guard covers st a v
 #guard (st.valuesFor ["s"]).1.has "v s1"
+#guard !heldAt cx st a ["s"]
 #guard !(covers (st.valuesFor ["s"]).1 a v)
 #guard (probs (st.valuesFor ["s"]).1 a v).all (·.startsWith "the fact v s1:type")
 
+/-- `s` not consumed, holding a `Jump` at the arrival. -/
+def kept : Cx := stateAtEntry cx (sigOf [("s", T.insn, false)])
+def aKept : ArrivalAt cx := { a with store := storeOf [("s", .owned (jump 4))] }
+
+#guard heldAt cx kept aKept ["s"]
+#guard covers kept aKept v && covers (kept.valuesFor ["s"]).1 aKept v
+
 end UnheldRoot
 
-/-! ## The statements that take `DerivationSound`: a name no fact has read
+/-! ## The statements that take `DerivesSound`: a name no fact has read
 
-`DerivationSound` asks what a derivation derives in a state to hold in every
-frame the state describes. The entry state of a function reads only the
-parameters its requirements name, so with no requirement it has no fact, and
-it describes the frame with no root, under the valuation that gives no
+Part L7's `DerivationSound` asks what a derivation derives in a state to hold
+in every frame the state describes. The entry state of a function reads only
+the parameters its requirements name, so with no requirement it has no fact,
+and it describes the frame with no root, under the valuation that gives no
 version a content. The stand-in derivation reads the names an obligation
 reads and takes their types' ranges, so it derives `i >= 0` there, and in
 that frame the obligation has no truth value: `DerivationSound` is false of
 the stand-in derivation, and of any derivation that derives a type's range of
-a name the state has not read. With the requirement `i <= n` the entry state
-reads both parameters, the type facts of their reads have no truth value in
-that frame, and the state does not describe it. -/
+a name the state has not read. `DerivesSound` asks it only of a described
+frame in which the obligation's reads of roots reach what the frame holds
+(`frameReads`): false of the frame with no root, true of the frame with the
+parameters' roots, where the relation holds. With the requirement `i <= n`
+the entry state reads both parameters, the type facts of their reads name
+values with no content in that frame, and the state does not describe it. -/
 
 namespace UnreadName
 
@@ -1973,6 +1989,20 @@ def low : Stated := .rel (.cmp .ge (n "i") (lit 0))
 #guard derives st (.holds .localInvariant 0 low none)
 #guard (modelsProblems st bare v0).isEmpty
 #guard !decideStated stSetting.toRelSetting bare low
+#guard !frameReads stSetting bare (Obligation.rootReads (.holds .localInvariant 0 low none))
+
+/-- The frame with the parameters' roots, `i` holding 3 and `n` 5, and the
+valuation that gives their versions those contents. -/
+def params : RelFrame stSetting.toRelSetting :=
+  { entry := storeOf [("i", o 3), ("n", o 5)], now := storeOf [("i", o 3), ("n", o 5)],
+    history := ([] : List Root), roots := [entryOf "i" u64 (o 3), entryOf "n" u64 (o 5)] }
+def vP : SValuation :=
+  { base := fun x => [("entry i", u 3), ("entry n", u 5)].lookup x, own := fun _ => none,
+    took := fun _ => none, place := fun r => some (pl r) }
+
+#guard (modelsProblems st params vP).isEmpty
+#guard frameReads stSetting params (Obligation.rootReads (.holds .localInvariant 0 low none))
+#guard decideStated stSetting.toRelSetting params low
 
 /-- The function with the requirement `i <= n`. -/
 def ordered : Stated := .rel (.cmp .le (n "i") (n "n"))
@@ -1980,6 +2010,7 @@ def stR : St := stateAtEntry stSetting { sigN with contract := { sigN.contract w
 
 #guard stR.has "v entry i" && stR.has "v entry n"
 #guard (modelsProblems stR bare v0).any (·.startsWith "the fact v entry i:type")
+#guard (modelsProblems stR bare v0).any (·.endsWith "names a value with no content")
 #guard !decideStated stSetting.toRelSetting bare ordered
 
 end UnreadName
@@ -2189,15 +2220,17 @@ def vRead : SValuation :=
 
 end UnreadPart
 
-/-! ## The statements that take `DerivationSound`: a root's content outside its type's range
+/-! ## The statements that take `DerivesSound`: a root's content outside its type's range
 
-`ModelsUnder` asks of a root of the frame that it holds its version's
+`ModelsUnder` asked of a root of the frame that it holds its version's
 content, with the version's type, and nothing of that content's type. The
-entry state of `f(i: u8)` with no requirement has no fact, so it describes
+entry state of `f(i: u8)` with no requirement has no fact, so it described
 the frame whose root `i` holds 300, under the valuation that gives `entry i`
 that content. The stand-in derivation derives `i <= 255` there from the
 range of `i`'s type, and the relation is false in that frame. It holds in
-the frame whose root holds 7, which the state describes too. -/
+the frame whose root holds 7. `ModelsUnder` now asks each root of the frame,
+and what the frame's stores hold at each root's place, to be a value of its
+type (`typedHeld`). -/
 
 namespace IllTypedFrame
 
@@ -2230,18 +2263,19 @@ def top : Stated := .rel (.cmp .le (n "i") (lit 255))
 
 end IllTypedFrame
 
-/-! ## The statements that take `DerivationSound`: a referent outside its type's range
+/-! ## The statements that take `DerivesSound`: a referent outside its type's range
 
 A referent is no root of the frame: it is what the frame's store holds at
-the place a root's reference names, and `ModelsUnder` asks only that the
+the place a root's reference names, and `ModelsUnder` asked only that the
 store holds there the content of the referent root's version, a version
 with no cases whose content the valuation gives. The entry state of
 `f(x: &u8)` with no requirement has no fact, a reference's type having no
-range, so it describes the frame whose root `x` holds a valid reference to
+range, so it described the frame whose root `x` holds a valid reference to
 a place where the stores hold 300. The stand-in derivation reads the
 referent and derives `x^ <= 255` from the range of its type, and the
 relation is false in that frame. It holds in the frame whose stores hold 7
-there, which the state describes too. -/
+there. `ModelsUnder` now asks what the frame's stores hold at each root's
+place to be a value of the type of the root's version. -/
 
 namespace IllTypedReferent
 
@@ -2278,8 +2312,8 @@ end IllTypedReferent
 
 /-! ## ExitDerivedGivesReturn: an entry store that holds no value of a parameter's type
 
-`CoversUnder` asks of the activation's entry store only that it holds each
-root's version at entry, and types the store at the point alone. The body of
+`CoversUnder` asked of the activation's entry store only that it holds each
+root's version at entry, and typed the store at the point alone. The body of
 `f(x: u8)` writes 1 to `x`, and its postcondition `x <= 255` reads `x` at
 entry. At an arrival at the exit whose entry store holds 300 at `x`, the
 exit's state, which has not read `x` at entry, covers the arrival under the
@@ -2287,7 +2321,9 @@ valuation that gives `entry x` that content; the exit's view describes the
 frame of the return, whose parameter holds 300; the stand-in derivation
 derives the postcondition in the view from the range of `x`'s type; and the
 postcondition is false in that frame. Every premise of
-`ExitDerivedGivesReturn` holds there and its conclusion does not. -/
+`ExitDerivedGivesReturn` held there and its conclusion did not. `CoversUnder`
+now types the content the entry store holds at each root with a version at
+entry, and `ModelsUnder` the frame's store at entry likewise. -/
 
 namespace IllTypedEntry
 
@@ -2344,7 +2380,10 @@ false; with the arrays' type both hold. Every other premise holds: the
 exit's state covers the arrival under the valuation that keeps the
 activation's entry, the contract has no route, and the exit admits every
 variant. The exit's view does not describe the frame with either entry of
-`Pair`, by that root's type. -/
+`Pair`, by that root's type. `ExitReturnFrame` now says that each
+parameter's entry has the parameter's type and that the result's has the
+type the returned value has in the state, with a content of it: false of
+each entry of `Pair` here, true of the entries of the arrays' type. -/
 
 namespace ExitEntryType
 
@@ -2383,6 +2422,16 @@ def owed : List Obligation := owedAtExit fSig.contract { mayHold := none } false
   (·.startsWith "the root result")
 #guard (modelsProblems (exitView fSig atExit "ret") (retFrame (T.arr u64) (T.arr u64)) (viewValuation v)).isEmpty
 
+/-- What `ExitReturnFrame` says of the entries' types, decided: each
+parameter's entry has the parameter's type, and the result's the type the
+returned value has in the state and a content of it. -/
+def entriesTyped (sTy rTy : T) : Bool :=
+  fSig.params.all (fun p => stSetting.sameTy p.2.1 sTy) &&
+    (atExit.tyOf (atExit.canon "ret")).any (stSetting.sameTy rTy) && typedHeld stSetting held rTy
+
+#guard !entriesTyped T.pair (T.arr u64) && !entriesTyped (T.arr u64) T.pair
+#guard entriesTyped (T.arr u64) (T.arr u64)
+
 end ExitEntryType
 
 /-! ## LocalInvariantHolds: an invariant over a name whose root holds no value
@@ -2413,6 +2462,16 @@ def v : SValuation := witness a [("entry s", u 3)]
 #guard after.has "v s1"
 #guard !covered after a v
 #guard (problems after a v).any (·.startsWith "the fact v s1:type")
+-- `LocalInvariantHolds` takes that the invariant's reads hold values in the
+-- point frame (`ReadsHeld`): false here, true where `s` holds 3.
+#guard !frameReads stSetting (pointFrame stSetting st v a) (st.readsFor [.rel inv.rel])
+
+def aKept : ArrivalAt stSetting := { arrive [("s", o 3)] with entry := storeOf [("s", o 3)] }
+def vKept : SValuation := witness aKept [("entry s", u 3)]
+
+#guard covered entered aKept vKept
+#guard frameReads stSetting (pointFrame stSetting entered vKept aKept) (entered.readsFor [.rel inv.rel])
+#guard covered (entered.localInvariant derives inv "bounded") aKept vKept
 
 end ConsumedInvariant
 
@@ -2427,7 +2486,7 @@ it. The header writes nothing and has no summary and no counted binder, so
 
 namespace ConsumedHeader
 
-open ConsumedInvariant (st a v)
+open ConsumedInvariant (entered st a v aKept vKept)
 
 def h : HeaderInfo :=
   { name := "L", writes := [], invariants := [.rel "bounded" (.cmp .le (n "s") (lit 18446744073709551615))] }
@@ -2436,6 +2495,12 @@ def h : HeaderInfo :=
 #guard covered st a v
 #guard !covered (header stSetting derives st h) a v
 #guard (problems (header stSetting derives st h) a v).any (·.startsWith "the fact v s1:type")
+-- `HeaderArrival.base` takes that the invariants' reads hold values in the
+-- base batch's state (`ReadsHeld`): false here, true where `s` holds 3.
+#guard !frameReads stSetting (pointFrame stSetting (baseBatchState st h) v a) ((baseBatchState st h).readsFor h.stated)
+#guard frameReads stSetting (pointFrame stSetting (baseBatchState entered h) vKept aKept)
+  ((baseBatchState entered h).readsFor h.stated)
+#guard covered (header stSetting derives entered h) aKept vKept
 
 end ConsumedHeader
 
@@ -2477,6 +2542,128 @@ def v' : SValuation := witness a [("entry x^", u 3)] [("kr", o 0)]
 #guard !covered after a v'
 #guard (problems after a v').any (·.startsWith "the fact call keep p^ at the exit:type")
 
+/-- `CallReturned`'s condition that the place a reference argument names
+holds a value before the call and after it, decided at one arrival for both,
+the store being unchanged. -/
+def referentHeld (st : St) (a : ArrivalAt stSetting) (v : SValuation) : Bool :=
+  info.refs.all fun (_, r) =>
+    ((st.singleTarget r).bind fun t => placeUnder stSetting st v t.root t.path).all fun q => (a.store.get? q).isSome
+
+#guard !referentHeld before a v
+
+/-- `x^` not consumed, holding 3. -/
+def kept : St := entered.applyAll [.read "rx" "x" []]
+def keptAfter : St := callContinuation stSetting kept info
+def aKept : ArrivalAt stSetting :=
+  { arrive [("x", .ref (pl "x^")), ("x^", o 3)] with entry := storeOf [("x", .ref (pl "x^")), ("x^", o 3)] }
+def vKept : SValuation := witness aKept [("entry x^", u 3)]
+def vKept' : SValuation := witness aKept [("entry x^", u 3)] [("kr", o 0)]
+
+#guard info.formedIn kept && referentHeld kept aKept vKept
+#guard covered kept aKept vKept && covered keptAfter aKept vKept'
+
 end ConsumedReferent
+
+/-! ## EdgeActsCovered: a counted binder's edge over a name whose root holds no value
+
+A counted binder's edge reads the binder and the upper endpoint by
+`valuesFor`, which gives each read its type's facts with no condition. `n`
+was consumed, so its root holds no value. On the edge that leaves the loop,
+`i >= n`, the facts the edge adds hold in the frame of the state's values,
+the read of `n` being bound to its type's least value, and the state before
+covers the arrival; after the edge the read's type fact names a value with
+no content. `ActTaken` now takes that the edge's reads hold values
+(`HeldAt`): false here, true where `n` holds 5. -/
+
+namespace ConsumedBinder
+
+def entered : St := stateAtEntry stSetting (sig [("i", u64, false), ("n", u64, false)])
+def st : St := entered.applyAll [.write "n" [] .consumed "n1"]
+def edge : Act stSetting := .binder "i" "n" false "edge"
+
+/-- An arrival whose store holds 9 at `i` and nothing at `n`, which held 5 at
+the activation's entry. -/
+def a : ArrivalAt stSetting := { arrive [("i", o 9)] with entry := storeOf [("i", o 9), ("n", o 5)] }
+def v : SValuation := witness a [("entry i", u 9), ("entry n", u 5)]
+
+/-- The facts an act adds hold in the frame of the values of the state it
+leaves, as `ActTaken` asks of an edge. -/
+def addedHold (st : St) (act : Act stSetting) (a : ArrivalAt stSetting) (v : SValuation) : Bool :=
+  let st' := st.perform act
+  (st'.facts.filter fun f => st.facts.all (·.id != f.id)).all fun f =>
+    decideStated stSetting.toRelSetting (frameOf stSetting st' (evalAll stSetting v st') a.entry a.store a.history)
+      f.stated
+
+#guard entered.actsFormed [.write "n" [] .consumed "n1"] && st.WellFormed && edge.formedIn st
+#guard covered st a v
+#guard addedHold st edge a v
+#guard !heldAt stSetting st a ["i", "n"]
+#guard !covered (st.perform edge) a v
+#guard (problems (st.perform edge) a v).any (·.endsWith "names a value with no content")
+
+/-- `n` not consumed, holding 5. -/
+def aKept : ArrivalAt stSetting := { a with store := storeOf [("i", o 9), ("n", o 5)] }
+
+#guard edge.formedIn entered && covered entered aKept v && addedHold entered edge aKept v
+#guard heldAt stSetting entered aKept ["i", "n"]
+#guard covered (entered.perform edge) aKept v
+
+end ConsumedBinder
+
+/-! ## ExitDerivedGivesReturn: a postcondition over a referent the body consumed
+
+The body of `f(x: &u64)` consumes `x^`, and the postcondition `x^ <= 2^64 - 1`
+reads it. The exit's state covers the arrival, whose store holds nothing at
+`x^`; the stand-in derivation derives the postcondition in the exit's view
+from the range of the referent's type; and in the frame of the return the
+read of `x^` reaches no value, so the postcondition has no truth value.
+`ExitDerivedGivesReturn` now takes that each owed obligation's reads of
+roots reach what the frame of the return holds (`frameReads`): false here,
+true where `x^` holds 3, where the postcondition holds. -/
+
+namespace ConsumedAtExit
+
+def post : Stated := .rel (.cmp .le (.deref (n "x")) (lit 18446744073709551615))
+
+def fSig : EntrySig stSetting :=
+  { fn := "f", params := ([("x", T.ref u64, true)] : List (String × T × Bool)),
+    contract := { params := ["x"], result := "result", requires := [],
+                  ensures := [{ route := none, body := post }] },
+    ctx := {} }
+
+def exitActs : List (Act stSetting) := [.write "x^" [] .consumed "x^1", .lit "ret" (u 5) u64]
+
+def atExit : St := (stateAtEntry stSetting fSig).applyAll exitActs
+
+def a : ArrivalAt stSetting :=
+  { arrive [("x", .ref (pl "x^"))] with entry := storeOf [("x", .ref (pl "x^")), ("x^", o 3)],
+                                        history := [rootOf "x"] }
+def v : SValuation := witness a [("entry x^", u 3)]
+
+/-- The frame of the return over an arrival's stores. -/
+def retFrame (b : ArrivalAt stSetting) : RelFrame stSetting.toRelSetting :=
+  returnFrame stSetting [entryOf "x" (T.ref u64) (.ref (pl "x^"))] (entryOf "result" u64 (o 5)) b.entry b.store
+    b.history
+
+def owed : Obligation := .holds .postcondition 0 post none
+
+#guard (stateAtEntry stSetting fSig).actsFormed exitActs && atExit.WellFormed
+#guard covered atExit a v
+#guard derives (exitState fSig atExit "ret" owed) owed
+#guard !decideStated stSetting.toRelSetting (retFrame a) post
+#guard !frameReads stSetting (retFrame a) owed.rootReads
+
+/-- `x^` not consumed, holding 3. -/
+def keptActs : List (Act stSetting) := [.lit "ret" (u 5) u64]
+def kept : St := (stateAtEntry stSetting fSig).applyAll keptActs
+def aKept : ArrivalAt stSetting := { a with store := storeOf [("x", .ref (pl "x^")), ("x^", o 3)] }
+
+#guard (stateAtEntry stSetting fSig).actsFormed keptActs && kept.WellFormed
+#guard covered kept aKept v
+#guard derives (exitState fSig kept "ret" owed) owed
+#guard frameReads stSetting (retFrame aKept) owed.rootReads
+#guard decideStated stSetting.toRelSetting (retFrame aKept) post
+
+end ConsumedAtExit
 
 end StateCounter

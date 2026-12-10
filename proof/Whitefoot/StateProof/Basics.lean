@@ -33,6 +33,13 @@ pieces of the proofs".
   arrival describes a frame.
 - What the state's small transfers do to its nodes, roots, names and facts
   (`setRoot`, `addFact`, `addNode`, `addValue`, `alias`).
+- A value's type range: a value of a type lies in its range
+  (`inTypeRange_of_typed`), and in the frame of a well-formed state's values
+  every type fact of every value holds (`typeFacts_hold`).
+- Reads that hold values: the reads `valueReads` makes reaching what a
+  covered arrival's point frame holds give `HeldAt` (`heldAt_of_readsHeld`).
+- `DerivesSound` gives part L7's `DerivationSound` of the derivation whose
+  states pair a state with the reads held (`derivesSound_derivationSound`).
 -/
 
 namespace Kernel
@@ -84,6 +91,13 @@ theorem mem_of_getElem? {α : Type} : ∀ (l : List α) (k : Nat) (a : α), l[k]
   | _ :: l, k + 1, a, h => by
     simp at h
     exact List.mem_cons_of_mem _ (mem_of_getElem? l k a h)
+
+/-- A value `Option.map` gives is the function's value somewhere. -/
+theorem option_map_some {α β : Type} (o : Option α) (g : α → β) (b : β) (h : o.map g = some b) :
+    ∃ a, g a = b := by
+  cases o with
+  | none => cases h
+  | some a => exact ⟨a, Option.some.inj h⟩
 
 theorem listMapM_congr {α β : Type} {f g : α → Option β} :
     ∀ (l : List α), (∀ y ∈ l, f y = g y) → l.mapM f = l.mapM g
@@ -195,13 +209,13 @@ theorem walkPath_congr {idx idx' : String → Option Int} :
       fun w' ty' => walkPath_congr w' ty' rest (fun y hy => h y (List.mem_cons_of_mem _ hy))
     simp only [walkPath, hx, ih]
 
-/-- A node's content reads only the contents and the types of the nodes it
-reads. -/
-theorem evalNode_congr (v : SValuation) {memo memo' : List (String × Option Held)}
+/-- What a node's definition gives it reads only the contents and the types
+of the nodes it reads. -/
+theorem nodeContent_congr (v : SValuation) {memo memo' : List (String × Option Held)}
     {tyOf tyOf' : String → Option σ.Ty} (n : SNode σ)
     (hm : ∀ y ∈ n.reads, contentIn memo y = contentIn memo' y)
     (ht : ∀ y ∈ n.reads, tyOf y = tyOf' y) :
-    evalNode σ v memo tyOf n = evalNode σ v memo' tyOf' n := by
+    nodeContent σ v memo tyOf n = nodeContent σ v memo' tyOf' n := by
   have hv : ∀ y ∈ n.reads, contentValue memo y = contentValue memo' y := fun y hy => by
     unfold contentValue
     rw [hm y hy]
@@ -218,7 +232,7 @@ theorem evalNode_congr (v : SValuation) {memo memo' : List (String × Option Hel
       have hr : (⟨nm, .val (.row r args), ty⟩ : SNode σ).reads = args := rfl
       rw [hr] at hv
       have hargs : args.mapM (contentValue memo) = args.mapM (contentValue memo') := listMapM_congr args hv
-      simp only [evalNode, hargs]
+      simp only [nodeContent, hargs]
     | read ver path =>
       have hr : (⟨nm, .val (.read ver path), ty⟩ : SNode σ).reads = ver :: path.subscripts := rfl
       rw [hr] at hm ht hv hi
@@ -227,19 +241,19 @@ theorem evalNode_congr (v : SValuation) {memo memo' : List (String × Option Hel
       have h3 := hv ver List.mem_cons_self
       have hw : ∀ w ty, walkPath σ (contentIndex memo) w ty path = walkPath σ (contentIndex memo') w ty path :=
         fun w ty => walkPath_congr w ty path (fun x hx => hi x (List.mem_cons_of_mem _ hx))
-      simp only [evalNode, h1, h2, h3, hw]
+      simp only [nodeContent, h1, h2, h3, hw]
     | measure x m =>
       have hr : (⟨nm, .val (.measure x m), ty⟩ : SNode σ).reads = [x] := rfl
       rw [hr] at ht hv
       have h2 := ht x List.mem_cons_self
       have h3 := hv x List.mem_cons_self
-      simp only [evalNode, h2, h3]
+      simp only [nodeContent, h2, h3]
     | ref ts =>
       have hr : (⟨nm, .val (.ref ts), ty⟩ : SNode σ).reads = ts.flatMap fun t => t.ver :: t.path.subscripts :=
         rfl
       rw [hr] at ht hv hi
       cases hf : ts.find? (fun t => v.holds t.cond) with
-      | none => simp only [evalNode, hf]
+      | none => simp only [nodeContent, hf]
       | some t =>
         have htm : t ∈ ts := List.mem_of_find?_eq_some hf
         have hrd : ∀ y ∈ t.ver :: t.path.subscripts, y ∈ ts.flatMap fun t => t.ver :: t.path.subscripts :=
@@ -249,7 +263,7 @@ theorem evalNode_congr (v : SValuation) {memo memo' : List (String × Option Hel
         have hw : ∀ w ty, walkPath σ (contentIndex memo) w ty t.path =
             walkPath σ (contentIndex memo') w ty t.path :=
           fun w ty => walkPath_congr w ty t.path (fun x hx => hi x (hrd x (List.mem_cons_of_mem _ hx)))
-        simp only [evalNode, hf, h2, h3, hw]
+        simp only [nodeContent, hf, h2, h3, hw]
   | ver vr =>
     cases vr with
     | base => rfl
@@ -257,7 +271,7 @@ theorem evalNode_congr (v : SValuation) {memo memo' : List (String × Option Hel
       have hr : (⟨nm, .ver (.value x), ty⟩ : SNode σ).reads = [x] := rfl
       rw [hr] at hm
       have h1 := hm x List.mem_cons_self
-      simp only [evalNode, h1]
+      simp only [nodeContent, h1]
     | write old place wk =>
       have hw : (∀ x ∈ place.subscripts, contentIndex memo x = contentIndex memo' x) →
           ∀ w ty, walkPath σ (contentIndex memo) w ty place = walkPath σ (contentIndex memo') w ty place :=
@@ -271,7 +285,7 @@ theorem evalNode_congr (v : SValuation) {memo memo' : List (String × Option Hel
         have h2 := ht old List.mem_cons_self
         have h3 := hv old List.mem_cons_self
         have hw' := hw fun x hx => hi x (List.mem_cons_of_mem _ (List.mem_append_left _ hx))
-        simp only [evalNode, h1, h2, h3, hw']
+        simp only [nodeContent, h1, h2, h3, hw']
       | effect =>
         have hr : (⟨nm, .ver (.write old place .effect), ty⟩ : SNode σ).reads =
             old :: (place.subscripts ++ []) := rfl
@@ -279,7 +293,7 @@ theorem evalNode_congr (v : SValuation) {memo memo' : List (String × Option Hel
         have h2 := ht old List.mem_cons_self
         have h3 := hv old List.mem_cons_self
         have hw' := hw fun x hx => hi x (List.mem_cons_of_mem _ (List.mem_append_left _ hx))
-        simp only [evalNode, h2, h3, hw']
+        simp only [nodeContent, h2, h3, hw']
       | consumed =>
         have hr : (⟨nm, .ver (.write old place .consumed), ty⟩ : SNode σ).reads =
             old :: (place.subscripts ++ []) := rfl
@@ -287,30 +301,40 @@ theorem evalNode_congr (v : SValuation) {memo memo' : List (String × Option Hel
         have h2 := ht old List.mem_cons_self
         have h3 := hv old List.mem_cons_self
         have hw' := hw fun x hx => hi x (List.mem_cons_of_mem _ (List.mem_append_left _ hx))
-        simp only [evalNode, h2, h3, hw']
+        simp only [nodeContent, h2, h3, hw']
     | cond c chosen other =>
       have hr : (⟨nm, .ver (.cond c chosen other), ty⟩ : SNode σ).reads = [chosen, other] := rfl
       rw [hr] at hm
       have h1 := hm chosen List.mem_cons_self
       have h2 := hm other (List.mem_cons_of_mem _ List.mem_cons_self)
-      simp only [evalNode, h1, h2]
+      simp only [nodeContent, h1, h2]
     | joined j ins =>
       have hr : (⟨nm, .ver (.joined j ins), ty⟩ : SNode σ).reads = ins := rfl
       rw [hr] at hm
       cases hj : v.took j with
-      | none => simp only [evalNode, hj]
+      | none => simp only [nodeContent, hj]
       | some i =>
         cases hx : ins[i]? with
-        | none => simp only [evalNode, hj, hx]
+        | none => simp only [nodeContent, hj, hx]
         | some x =>
           have h1 := hm x (mem_of_getElem? ins i x hx)
-          simp only [evalNode, hj, hx, h1]
+          simp only [nodeContent, hj, hx, h1]
     | header entering pats =>
       have hr : (⟨nm, .ver (.header entering pats), ty⟩ : SNode σ).reads = [entering] := rfl
       rw [hr] at ht hv
       have h2 := ht entering List.mem_cons_self
       have h3 := hv entering List.mem_cons_self
-      simp only [evalNode, h2, h3]
+      simp only [nodeContent, h2, h3]
+
+/-- A node's content reads only the contents and the types of the nodes it
+reads. -/
+theorem evalNode_congr (v : SValuation) {memo memo' : List (String × Option Held)}
+    {tyOf tyOf' : String → Option σ.Ty} (n : SNode σ)
+    (hm : ∀ y ∈ n.reads, contentIn memo y = contentIn memo' y)
+    (ht : ∀ y ∈ n.reads, tyOf y = tyOf' y) :
+    evalNode σ v memo tyOf n = evalNode σ v memo' tyOf' n := by
+  unfold evalNode
+  rw [nodeContent_congr v n hm ht]
 
 /-- The contents `evalAll` folds over a list of nodes. -/
 def foldMemo (σ : StateSetting) (v : SValuation) (tyOf : String → Option σ.Ty) (ns : List (SNode σ)) :
@@ -452,74 +476,68 @@ theorem tyOf_of_node {st : State σ} {x : String} (h : ∃ n ∈ st.nodes, n.nam
     simp [he] at hno
   | some m => exact ⟨m.ty, rfl⟩
 
-/-- The root of the point frame a name in scope gives: where its root's
-version has a content, the name holding it, with the version's type. -/
-def pointEntry (σ : StateSetting) (st : State σ) (v : SValuation) (x : String) :
-    Option (RootEntry σ.toRelSetting) :=
-  match (st.names.lookup x).bind st.rootVer with
-  | some ver =>
-    match contentIn (evalAll σ v st) ver, st.tyOf ver with
-    | some h, some ty => some { name := x, root := .binding ([], 0) x, held := h, ty }
-    | _, _ => none
-  | none => none
-
-/-- The frame of the names a state reads at an arrival, under a valuation:
-each name in scope whose root's version has a content, holding it with the
-version's type, between the arrival's stores. -/
-def pointFrame (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) : RelFrame σ.toRelSetting :=
-  { entry := a.entry, now := a.store, history := a.history,
-    roots := st.names.filterMap fun p => pointEntry σ st v p.1 }
-
 theorem pointEntry_spec {st : State σ} {v : SValuation} {x : String} {e : RootEntry σ.toRelSetting}
     (h : pointEntry σ st v x = some e) :
-    e.name = x ∧ ∃ r ver, st.names.lookup x = some r ∧ st.roots.lookup r = some ver ∧
-      contentIn (evalAll σ v st) ver = some e.held ∧ st.tyOf ver = some e.ty := by
+    e.name = x ∧ ∃ r ver p, st.names.lookup x = some r ∧ st.roots.lookup r = some ver ∧ v.place r = some p ∧
+      e.root = p.root ∧ contentIn (evalAll σ v st) ver = some e.held ∧ st.tyOf ver = some e.ty := by
   cases hl : st.names.lookup x with
   | none => simp [pointEntry, hl] at h
   | some r =>
     cases hv : st.rootVer r with
     | none => simp [pointEntry, hl, hv] at h
     | some ver =>
-      cases hc : contentIn (evalAll σ v st) ver with
-      | none => simp [pointEntry, hl, hv, hc] at h
-      | some hd =>
-        cases ht : st.tyOf ver with
-        | none => simp [pointEntry, hl, hv, hc, ht] at h
-        | some ty =>
-          have h' : some ({ name := x, root := .binding ([], 0) x, held := hd, ty } : RootEntry σ.toRelSetting)
-              = some e := by
-            rw [← h]
-            simp [pointEntry, hl, hv, hc, ht]
-          cases h'
-          -- Each `cases` with an equation above put its value into the goal.
-          refine ⟨rfl, r, ver, ?_, ?_, ?_, ?_⟩ <;> first | rfl | assumption
+      cases hp : v.place r with
+      | none => simp [pointEntry, hl, hv, hp] at h
+      | some p =>
+        cases hc : contentIn (evalAll σ v st) ver with
+        | none => simp [pointEntry, hl, hv, hp, hc] at h
+        | some hd =>
+          cases ht : st.tyOf ver with
+          | none => simp [pointEntry, hl, hv, hp, hc, ht] at h
+          | some ty =>
+            have h' : some ({ name := x, root := p.root, held := hd, ty } : RootEntry σ.toRelSetting)
+                = some e := by
+              rw [← h]
+              simp [pointEntry, hl, hv, hp, hc, ht]
+            cases h'
+            -- Each `cases` with an equation above put its value into the goal.
+            refine ⟨rfl, r, ver, p, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> first | rfl | assumption
 
 /-- A state describes the point frame of an arrival it covers, under the
-valuation that covers it. -/
+valuation that covers it: the frame's roots hold its versions' contents,
+values of their types, which the arrival's store holds at their places. -/
 theorem coversUnder_models {st : State σ} {a : ArrivalAt σ} {v : SValuation}
     (hc : CoversUnder σ st a v) : ModelsUnder σ st (pointFrame σ st v a) v := by
   obtain ⟨_, hplace, hch, hroots, hfacts⟩ := hc
   unfold ModelsUnder
-  refine ⟨hch, rfl, ?_, ?_, ?_, hfacts⟩
+  refine ⟨hch, rfl, ?_, ?_, ?_, ?_, hfacts⟩
   · intro e he
     have he' : e ∈ st.names.filterMap (fun p => pointEntry σ st v p.1) := he
-    obtain ⟨p, _, hp⟩ := List.mem_filterMap.1 he'
-    obtain ⟨hn, r, ver, hl, hr, hco, ht⟩ := pointEntry_spec hp
+    obtain ⟨q, _, hq⟩ := List.mem_filterMap.1 he'
+    obtain ⟨hn, r, ver, _, hl, hr, _, _, hco, ht⟩ := pointEntry_spec hq
     exact ⟨r, ver, by rw [hn]; exact hl, hr, hco, ht⟩
+  · intro e he
+    have he' : e ∈ st.names.filterMap (fun p => pointEntry σ st v p.1) := he
+    obtain ⟨q, _, hq⟩ := List.mem_filterMap.1 he'
+    obtain ⟨_, r, ver, _, _, hr, _, _, hco, ht⟩ := pointEntry_spec hq
+    obtain ⟨_, _, hstore, hty, _⟩ := hroots (r, ver) (mem_of_lookup _ hr)
+    exact hty e.held e.ty (hstore.trans hco) ht
   · intro x r ver h hl hr hco
     obtain ⟨ty, ht⟩ := tyOf_of_node (node_of_content hco)
+    obtain ⟨p, hpa, _⟩ := hroots (r, ver) (mem_of_lookup _ hr)
     have hv : st.rootVer r = some ver := hr
-    have hp : pointEntry σ st v x = some { name := x, root := .binding ([], 0) x, held := h, ty } := by
-      simp [pointEntry, hl, hv, hco, ht]
-    refine ⟨{ name := x, root := .binding ([], 0) x, held := h, ty }, ?_, rfl⟩
+    have hp : v.place r = some p := by rw [hplace]; exact hpa
+    have hpe : pointEntry σ st v x = some { name := x, root := p.root, held := h, ty } := by
+      simp [pointEntry, hl, hv, hp, hco, ht]
+    refine ⟨{ name := x, root := p.root, held := h, ty }, ?_, rfl⟩
     show _ ∈ st.names.filterMap (fun p => pointEntry σ st v p.1)
-    exact List.mem_filterMap.2 ⟨(x, r), mem_of_lookup _ hl, hp⟩
+    exact List.mem_filterMap.2 ⟨(x, r), mem_of_lookup _ hl, hpe⟩
   · intro r hr p hp
-    obtain ⟨p', hp', hstore, _, hentry⟩ := hroots r hr
+    obtain ⟨p', hp', hstore, hty, hentry⟩ := hroots r hr
     rw [hplace] at hp
     rw [hp] at hp'
     cases hp'
-    exact ⟨hstore, hentry⟩
+    exact ⟨hstore, hty, hentry⟩
 
 /-- A state that covers an arrival describes a frame. -/
 theorem covers_models {st : State σ} {a : ArrivalAt σ} (h : Covers σ st a) :
@@ -1102,13 +1120,13 @@ theorem frameEntry_name {memo : List (String × Option Held)} {n : SNode σ} {e 
     (h : frameEntry σ memo n = some e) : e.name = n.name := by
   unfold frameEntry at h
   split at h
-  · cases h
-    rfl
+  · obtain ⟨d, hd⟩ := option_map_some _ _ e h
+    rw [← hd]
   · cases h
 
 theorem frameEntry_eq {memo memo' : List (String × Option Held)} (n : SNode σ)
     (h : contentIn memo n.name = contentIn memo' n.name) : frameEntry σ memo n = frameEntry σ memo' n := by
-  unfold frameEntry
+  unfold frameEntry frameHeld
   rw [h]
 
 theorem find?_filterMap_none (memo : List (String × Option Held)) (y : String) :
@@ -1235,14 +1253,14 @@ theorem holds_sub (v : SValuation) {st st' : State σ} (hw : st.WellFormed = tru
 /-! ## Extending a state -/
 
 theorem extendsWhere_refl (P : SValuation → Prop) (st : State σ) : State.ExtendsWhere P st st :=
-  ⟨fun _ h => h, fun f hf => ⟨f, hf, rfl, fun _ _ h => h⟩, fun e he => ⟨e, he, rfl, fun _ _ h => h⟩⟩
+  ⟨fun _ h => h, fun f hf => ⟨f, hf, rfl, rfl, fun _ _ h => h⟩, fun e he => ⟨e, he, rfl, fun _ _ h => h⟩⟩
 
 theorem extendsWhere_trans {P : SValuation → Prop} {a b c : State σ} (h1 : State.ExtendsWhere P a b)
     (h2 : State.ExtendsWhere P b c) : State.ExtendsWhere P a c := by
   refine ⟨fun n hn => h2.1 n (h1.1 n hn), fun f hf => ?_, fun e he => ?_⟩
-  · obtain ⟨f1, hf1, hs1, hc1⟩ := h1.2.1 f hf
-    obtain ⟨f2, hf2, hs2, hc2⟩ := h2.2.1 f1 hf1
-    exact ⟨f2, hf2, hs2.trans hs1, fun v hv hc => hc2 v hv (hc1 v hv hc)⟩
+  · obtain ⟨f1, hf1, hs1, hr1, hc1⟩ := h1.2.1 f hf
+    obtain ⟨f2, hf2, hs2, hr2, hc2⟩ := h2.2.1 f1 hf1
+    exact ⟨f2, hf2, hs2.trans hs1, hr2.trans hr1, fun v hv hc => hc2 v hv (hc1 v hv hc)⟩
   · obtain ⟨e1, he1, hs1, hc1⟩ := h1.2.2 e he
     obtain ⟨e2, he2, hs2, hc2⟩ := h2.2.2 e1 he1
     exact ⟨e2, he2, hs2.trans hs1, fun v hv hc => hc2 v hv (hc1 v hv hc)⟩
@@ -1253,18 +1271,53 @@ theorem extends_refl (st : State σ) : st.Extends st :=
 theorem extends_trans {a b c : State σ} (h1 : a.Extends b) (h2 : b.Extends c) : a.Extends c :=
   ⟨extendsWhere_trans h1.1 h2.1, by intro x hx; exact h2.2 (h1.2 hx)⟩
 
+/-- A name that is a value of a state is the name of a value node of it. -/
+theorem isVal_mem {st : State σ} {x : String} (h : st.isVal x = true) :
+    ∃ n ∈ st.nodes, n.name = x ∧ ∃ sv, n.kind = .val sv := by
+  unfold State.isVal State.node? at h
+  cases hf : st.nodes.find? (·.name == x) with
+  | none => rw [hf] at h; simp at h
+  | some n =>
+    rw [hf] at h
+    refine ⟨n, List.mem_of_find?_eq_some hf, by simpa using List.find?_some hf, ?_⟩
+    obtain ⟨nm, kind, ty⟩ := n
+    cases kind with
+    | val sv => exact ⟨sv, rfl⟩
+    | ver _ => simp at h
+
+/-- The name of a value node of a state whose names are distinct is a value
+of it. -/
+theorem isVal_of_node {st : State σ} {n : SNode σ} {sv : SVal} (hnr : noRepeat (st.nodes.map (·.name)) = true)
+    (hn : n ∈ st.nodes) (hk : n.kind = .val sv) : st.isVal n.name = true := by
+  unfold State.isVal
+  rw [node?_of_mem hnr hn]
+  obtain ⟨nm, kind, ty⟩ := n
+  cases hk
+  rfl
+
 /-- Under `State.ExtendsWhere`, the facts of the larger well-formed state hold
-where those of the smaller do, for a valuation it is about. -/
+where those of the smaller do, for a valuation it is about, and a value a
+fact of a value's type names has a content in both. -/
 theorem factsHold_of_extends {P : SValuation → Prop} {st st' : State σ} (hw : st.WellFormed = true)
     (hw' : st'.WellFormed = true) (hx : State.ExtendsWhere P st st') {v : SValuation} (hP : P v)
     {entry now : Store} {history : σ.History} (h : FactsHold σ st' v entry now history) :
     FactsHold σ st v entry now history := by
   intro fact hf hc
-  obtain ⟨f', hf', hst, hcond⟩ := hx.2.1 fact hf
-  have h' := h f' hf' (hcond v hP hc)
-  rw [hst] at h'
+  obtain ⟨f', hf', hst, hsrc, hcond⟩ := hx.2.1 fact hf
+  obtain ⟨h1, h2⟩ := h f' hf' (hcond v hP hc)
+  rw [hst] at h1
   have hfs := (wf_parts hw).2.2.2 fact hf
-  exact (holds_sub v hw hw' hx.1 entry now history fact.stated hfs.1 hfs.2).2 h'
+  refine ⟨(holds_sub v hw hw' hx.1 entry now history fact.stated hfs.1 hfs.2).2 h1, ?_⟩
+  intro hty x hxn hval
+  obtain ⟨n, hn, hne, sv, hk⟩ := isVal_mem hval
+  obtain ⟨hnr', _, _, _⟩ := wf_parts hw'
+  have hval' : st'.isVal x = true := by
+    rw [← hne]
+    exact isVal_of_node hnr' (hx.1 n hn) hk
+  have hc' := h2 (hsrc.trans hty) x (by rw [hst]; exact hxn) hval'
+  rw [← hne] at hc' ⊢
+  rw [← content_sub v hw hw' hx.1 n hn]
+  exact hc'
 
 /-- A valuation that chooses among a larger state's joins chooses among those
 of a state it extends. -/
@@ -1308,11 +1361,11 @@ theorem holds_retook (v : SValuation) (j : String) (k : Option Nat) (c : Cond)
     simpa using h'
   simp only [took_retook v k htj]
 
-/-- A node that does not name a join has one content under two valuations
-that differ only in what that join took. -/
-theorem evalNode_retook (v : SValuation) (j : String) (k : Option Nat) (memo : List (String × Option Held))
+/-- What the definition of a node that does not name a join gives it is one
+under two valuations that differ only in what that join took. -/
+theorem nodeContent_retook (v : SValuation) (j : String) (k : Option Nat) (memo : List (String × Option Held))
     (tyOf : String → Option σ.Ty) (n : SNode σ) (hn : n.namesJoin j = false) :
-    evalNode σ (retookV v j k) memo tyOf n = evalNode σ v memo tyOf n := by
+    nodeContent σ (retookV v j k) memo tyOf n = nodeContent σ v memo tyOf n := by
   obtain ⟨nm, kind, ty⟩ := n
   cases kind with
   | val sv =>
@@ -1324,17 +1377,25 @@ theorem evalNode_retook (v : SValuation) (j : String) (k : Option Nat) (memo : L
         apply holds_retook
         have h' := List.any_eq_false.1 hn t ht
         simpa using h'
-      simp only [evalNode, hf] <;> rfl
+      simp only [nodeContent, hf] <;> rfl
     | _ => rfl
   | ver vr =>
     cases vr with
     | cond c chosen other =>
       have hc : (retookV v j k).holds c = v.holds c := holds_retook v j k c hn
-      simp only [evalNode, hc]
+      simp only [nodeContent, hc]
     | joined j' ins =>
       have hj : (retookV v j k).took j' = v.took j' := took_retook v k hn
-      simp only [evalNode, hj]
+      simp only [nodeContent, hj]
     | _ => rfl
+
+/-- A node that does not name a join has one content under two valuations
+that differ only in what that join took. -/
+theorem evalNode_retook (v : SValuation) (j : String) (k : Option Nat) (memo : List (String × Option Held))
+    (tyOf : String → Option σ.Ty) (n : SNode σ) (hn : n.namesJoin j = false) :
+    evalNode σ (retookV v j k) memo tyOf n = evalNode σ v memo tyOf n := by
+  unfold evalNode
+  rw [nodeContent_retook v j k memo tyOf n hn]
 
 theorem foldMemo_retook (v : SValuation) (j : String) (k : Option Nat) (tyOf : String → Option σ.Ty) :
     ∀ (ns : List (SNode σ)), (∀ n ∈ ns, n.namesJoin j = false) →
@@ -1671,17 +1732,458 @@ theorem alias_canon_ne (st : State σ) (name x : String) {y : String} (hy : y �
   · have hb : (y == name) = false := by simpa using hy
     simp only [State.canon, List.lookup_cons, hb]
 
+/-! ## A value's type range -/
+
+/-- What `Option.filter` keeps meets the test. -/
+theorem filter_some_prop {α : Type} {p : α → Bool} : ∀ {o : Option α} {a : α}, o.filter p = some a → p a = true
+  | none, _, h => by simp [Option.filter] at h
+  | some b, a, h => by
+    cases hp : p b with
+    | false => simp [Option.filter, hp] at h
+    | true =>
+      have hb : b = a := by simpa [Option.filter, hp] using h
+      rw [← hb]
+      exact hp
+
+/-- A value node's content is what its definition gives it, where that lies
+in its type's range. -/
+theorem evalNode_val {v : SValuation} {memo : List (String × Option Held)} {tyOf : String → Option σ.Ty}
+    {n : SNode σ} {sv : SVal} (hk : n.kind = .val sv) :
+    evalNode σ v memo tyOf n = Option.filter (fun h => inTypeRange σ h n.ty) (nodeContent σ v memo tyOf n) := by
+  obtain ⟨nm, kind, ty⟩ := n
+  cases hk
+  rfl
+
+/-- Under `StateLaws.ranges` and `StateLaws.variants`, a value of a type lies
+in its range, so the filter of `evalNode` keeps each content `NewNodesTaken`
+and `StoreTyped` speak of. -/
+theorem inTypeRange_of_typed (hl : StateLaws σ) {w : Owned} {ty : σ.Ty} (h : σ.typed w ty = true) :
+    inTypeRange σ (.owned w) ty = true := by
+  unfold inTypeRange
+  cases hr : σ.range ty with
+  | some p =>
+    obtain ⟨lo, hi⟩ := p
+    obtain ⟨b, s, z, hw, hlo, hhi⟩ := hl.ranges w ty lo hi h hr
+    subst hw
+    simp [hlo, hhi]
+  | none =>
+    cases hv : σ.variants ty with
+    | none => rfl
+    | some vs =>
+      cases vs with
+      | nil => rfl
+      | cons v vs =>
+        obtain ⟨hp, t, ps, hw, ht⟩ := hl.variants w ty (v :: vs) h hv
+        subst hw
+        simpa using ht
+
+/-- A content `typedHeld` of a type lies in its range. -/
+theorem inTypeRange_of_typedHeld {h : Held} {ty : σ.Ty} (ht : typedHeld σ h ty = true) :
+    inTypeRange σ h ty = true := by
+  unfold typedHeld at ht
+  rw [Bool.and_eq_true] at ht
+  exact ht.1
+
+/-- Under `StateLaws.range_ordered`, the content `defaultHeld` binds a value
+to lies in the value's type's range. -/
+theorem defaultHeld_inRange (hl : StateLaws σ) {ty : σ.Ty} {h : Held} (hd : defaultHeld σ ty = some h) :
+    inTypeRange σ h ty = true := by
+  unfold defaultHeld at hd
+  unfold inTypeRange
+  cases hr : σ.range ty with
+  | some p =>
+    obtain ⟨lo, hi⟩ := p
+    rw [hr] at hd
+    have hh : h = .owned (.int 128 true lo) := by simpa using hd.symm
+    subst hh
+    have hle := hl.range_ordered ty lo hi hr
+    simp [hle]
+  | none =>
+    rw [hr] at hd
+    cases hv : σ.variants ty with
+    | none => rw [hv] at hd; simp at hd
+    | some vs =>
+      rw [hv] at hd
+      cases vs with
+      | nil => simp at hd
+      | cons v vs =>
+        have hh : h = .owned (.agg false 0 .nil) := by simpa using hd.symm
+        subst hh
+        simp
+
+/-- A type with no default content has no type fact. -/
+theorem typeFacts_nil_of_default {ty : σ.Ty} (hd : defaultHeld σ ty = none) (x : String) (s : Stated)
+    (hs : s ∈ typeFacts σ x ty) : False := by
+  unfold defaultHeld at hd
+  unfold typeFacts at hs
+  cases hr : σ.range ty with
+  | some p =>
+    obtain ⟨lo, hi⟩ := p
+    rw [hr] at hd
+    simp at hd
+  | none =>
+    rw [hr] at hd hs
+    cases hv : σ.variants ty with
+    | none => rw [hv] at hs; simp at hs
+    | some vs =>
+      rw [hv] at hd hs
+      cases vs with
+      | nil => simp at hs
+      | cons v vs => simp at hd
+
+/-- The index of an element of a list with no element twice is its place. -/
+theorem indexIn_getElem : ∀ (L : List String), L.Nodup → ∀ (t : Nat) (ht : t < L.length), indexIn L[t] L = some t
+  | [], _, t, ht => by simp at ht
+  | y :: ys, hnd, t, ht => by
+    cases t with
+    | zero => simp [indexIn]
+    | succ k =>
+      have hk : k < ys.length := by simpa using ht
+      have hy : y ∉ ys := (List.nodup_cons.1 hnd).1
+      have hmem : ys[k] ∈ ys := by
+        first
+          | exact List.getElem_mem hk
+          | exact List.getElem_mem ..
+          | simp
+      have hne : (y == ys[k]) = false := by
+        have h' : y ≠ ys[k] := fun h => hy (h ▸ hmem)
+        simpa using h'
+      have ih := indexIn_getElem ys (List.nodup_cons.1 hnd).2 k hk
+      simp [indexIn, hne, ih]
+
+/-- A name of a list has an index in it. -/
+theorem indexIn_of_mem : ∀ (L : List String) (w : String), w ∈ L → ∃ k, indexIn w L = some k
+  | [], w, h => by cases h
+  | y :: ys, w, h => by
+    cases hb : y == w with
+    | true => exact ⟨0, by simp [indexIn, hb]⟩
+    | false =>
+      have hw : w ∈ ys := by
+        rcases List.mem_cons.1 h with h | h
+        · subst h
+          simp at hb
+        · exact h
+      obtain ⟨k, hk⟩ := indexIn_of_mem ys w hw
+      exact ⟨k + 1, by simp [indexIn, hb, hk]⟩
+
+/-- A variant atom over a name whose root holds an aggregate compares its tag
+with the variant's index. -/
+theorem evalRel_isV {f : RelFrame σ.toRelSetting} {x : String} {e : RootEntry σ.toRelSetting}
+    (hb : List.lookup x f.bound = none) (he : f.lookup x = some e) {L : List String}
+    (hv : σ.variants e.ty = some L) {hp : Bool} {t : Nat} {ps : Parts} (hh : e.held = .owned (.agg hp t ps))
+    {w : String} {k : Nat} (hk : indexIn w L = some k) :
+    evalRel σ.toRelSetting f (.isV (.name x) false w) = some (t == k) := by
+  simp [evalRel, readAt, hb, he, hv, hh, Cursor.value?, Owned.tag?, hk]
+
+/-- The truth value of a disjunction folded over atoms that each have one:
+it holds where the first relation or an atom does. -/
+theorem evalRel_foldl_bor {f : RelFrame σ.toRelSetting} (atom : String → Rel) :
+    ∀ (ws : List String) (r : Rel) (b : Bool), evalRel σ.toRelSetting f r = some b →
+      (∀ w ∈ ws, ∃ c, evalRel σ.toRelSetting f (atom w) = some c) →
+      ∃ c, evalRel σ.toRelSetting f (ws.foldl (fun r w => .truth2 .bor r (atom w)) r) = some c ∧
+        (b = true → c = true) ∧ (∀ w ∈ ws, evalRel σ.toRelSetting f (atom w) = some true → c = true)
+  | [], r, b, hr, _ => ⟨b, hr, id, fun _ hw => by cases hw⟩
+  | w :: ws, r, b, hr, hall => by
+    obtain ⟨c0, hc0⟩ := hall w List.mem_cons_self
+    have hstep : evalRel σ.toRelSetting f (.truth2 .bor r (atom w)) = some (b || c0) := by
+      simp [evalRel, hr, hc0]
+    obtain ⟨c, hc, hb, hws⟩ := evalRel_foldl_bor atom ws _ (b || c0) hstep
+      (fun w' hw' => hall w' (List.mem_cons_of_mem _ hw'))
+    refine ⟨c, hc, fun hbt => hb (by simp [hbt]), ?_⟩
+    intro w' hw' ht
+    rcases List.mem_cons.1 hw' with he | hw''
+    · rw [he, hc0] at ht
+      cases ht
+      exact hb (by simp)
+    · exact hws w' hw'' ht
+
+/-- Each clause of a type's facts holds of a root that holds a content in
+the type's range, where the variants of the type are distinct. -/
+theorem typeFacts_of_inTypeRange (hl : StateLaws σ) {f : RelFrame σ.toRelSetting} {x : String}
+    {e : RootEntry σ.toRelSetting} (hb : List.lookup x f.bound = none) (he : f.lookup x = some e)
+    (hr : inTypeRange σ e.held e.ty = true) : ∀ s ∈ typeFacts σ x e.ty, Holds σ.toRelSetting f s := by
+  intro s hs
+  unfold typeFacts at hs
+  unfold inTypeRange at hr
+  cases hrange : σ.range e.ty with
+  | some p =>
+    obtain ⟨lo, hi⟩ := p
+    rw [hrange] at hs hr
+    obtain ⟨b, sg, z, hh, hlo, hhi⟩ : ∃ b sg z, e.held = .owned (.int b sg z) ∧ lo ≤ z ∧ z ≤ hi := by
+      cases hh : e.held with
+      | owned w =>
+        cases w with
+        | int b sg z =>
+          rw [hh] at hr
+          simp at hr
+          exact ⟨b, sg, z, rfl, hr.1, hr.2⟩
+        | _ => rw [hh] at hr; simp at hr
+      | _ => rw [hh] at hr; simp at hr
+    simp at hs
+    rcases hs with hs | hs <;> subst hs
+    · show evalRel σ.toRelSetting f (.cmp .le (.lit 128 true lo) (.name x)) = some true
+      simp [evalRel, evalVal, hb, he, hh, Val.ofOwned, Cmp.eval, hlo]
+    · show evalRel σ.toRelSetting f (.cmp .le (.name x) (.lit 128 true hi)) = some true
+      simp [evalRel, evalVal, hb, he, hh, Val.ofOwned, Cmp.eval, hhi]
+  | none =>
+    rw [hrange] at hs hr
+    cases hvs : σ.variants e.ty with
+    | none => rw [hvs] at hs; simp at hs
+    | some L =>
+      rw [hvs] at hs hr
+      cases L with
+      | nil => simp at hs
+      | cons v vs =>
+        obtain ⟨hp, t, ps, hh, ht⟩ : ∃ hp t ps, e.held = .owned (.agg hp t ps) ∧ t < vs.length + 1 := by
+          cases hh : e.held with
+          | owned w =>
+            cases w with
+            | agg hp t ps =>
+              rw [hh] at hr
+              simp at hr
+              exact ⟨hp, t, ps, rfl, hr⟩
+            | _ => rw [hh] at hr; simp at hr
+          | _ => rw [hh] at hr; simp at hr
+        simp at hs
+        subst hs
+        show evalRel σ.toRelSetting f _ = some true
+        have hnd := hl.variants_distinct e.ty (v :: vs) hvs
+        have hatom : ∀ w ∈ (v :: vs), ∃ c, evalRel σ.toRelSetting f (.isV (.name x) false w) = some c := by
+          intro w hw
+          obtain ⟨k, hk⟩ := indexIn_of_mem (v :: vs) w hw
+          exact ⟨_, evalRel_isV hb he hvs hh hk⟩
+        obtain ⟨c0, hc0⟩ := hatom v List.mem_cons_self
+        obtain ⟨c, hc, hb0, hws⟩ := evalRel_foldl_bor (fun w => Rel.isV (.name x) false w) vs _ c0 hc0
+          (fun w hw => hatom w (List.mem_cons_of_mem _ hw))
+        have ht' : t < (v :: vs).length := by simpa using ht
+        have hk := indexIn_getElem (v :: vs) hnd t ht'
+        have htrue : evalRel σ.toRelSetting f (.isV (.name x) false (v :: vs)[t]) = some true := by
+          rw [evalRel_isV hb he hvs hh hk]
+          simp
+        have hmem : (v :: vs)[t] ∈ v :: vs := by
+          first
+            | exact List.getElem_mem ht'
+            | exact List.getElem_mem ..
+            | simp
+        have hct : c = true := by
+          rcases List.mem_cons.1 hmem with heq | hin
+          · rw [heq, hc0] at htrue
+            cases htrue
+            exact hb0 rfl
+          · exact hws _ hin htrue
+        rw [hct] at hc
+        exact hc
+
+/-- In the frame of a well-formed state's values every clause of the type
+facts of each value node holds, under `StateLaws.range_ordered` and
+`StateLaws.variants_distinct`: its content lies in its type's range
+(`evalNode`), and a value with none is bound to the least value of the range
+or the first variant (`frameEntry`). -/
+theorem typeFacts_hold (hl : StateLaws σ) {st : State σ} (hw : st.WellFormed = true) (v : SValuation)
+    (entry now : Store) (history : σ.History) {n : SNode σ} (hn : n ∈ st.nodes) {sv : SVal}
+    (hk : n.kind = .val sv) :
+    ∀ s ∈ typeFacts σ n.name n.ty, Holds σ.toRelSetting (frameOf σ st (evalAll σ v st) entry now history) s := by
+  obtain ⟨hnr, hro, _, _⟩ := wf_parts hw
+  have hlook : (frameOf σ st (evalAll σ v st) entry now history).lookup n.name =
+      frameEntry σ (evalAll σ v st) n := by
+    rw [frame_lookup _ _ _ _ hnr, node?_of_mem hnr hn]
+    rfl
+  cases hfh : frameHeld σ (evalAll σ v st) n with
+  | none =>
+    intro s hs
+    exfalso
+    have hd : defaultHeld σ n.ty = none := by
+      unfold frameHeld at hfh
+      cases hc : contentIn (evalAll σ v st) n.name with
+      | none => rw [hc] at hfh; exact hfh
+      | some h => rw [hc] at hfh; cases hfh
+    exact typeFacts_nil_of_default hd n.name s hs
+  | some h =>
+    have hr : inTypeRange σ h n.ty = true := by
+      unfold frameHeld at hfh
+      cases hc : contentIn (evalAll σ v st) n.name with
+      | none =>
+        rw [hc] at hfh
+        exact defaultHeld_inRange hl (ty := n.ty) hfh
+      | some h' =>
+        rw [hc] at hfh
+        have hh : h' = h := by simpa using hfh
+        subst hh
+        have hev : contentIn (evalAll σ v st) n.name = evalNode σ v (evalAll σ v st) st.tyOf n :=
+          fold_content v st.tyOf st.nodes hnr hro n hn
+        rw [hev, evalNode_val hk] at hc
+        exact filter_some_prop hc
+    have he : (frameOf σ st (evalAll σ v st) entry now history).lookup n.name =
+        some { name := n.name, root := .binding ([], 0) n.name, held := h, ty := n.ty } := by
+      rw [hlook]
+      obtain ⟨nm, kind, ty⟩ := n
+      cases hk
+      unfold frameEntry
+      rw [hfh]
+      rfl
+    exact typeFacts_of_inTypeRange hl (by rfl) he hr
+
+/-! ## Reads that hold values -/
+
+/-- A name a point frame gives a root is one `pointEntry` gives it. -/
+theorem pointFrame_lookup_some {st : State σ} {v : SValuation} {a : ArrivalAt σ} {x : String}
+    {e : RootEntry σ.toRelSetting} (h : (pointFrame σ st v a).lookup x = some e) :
+    pointEntry σ st v x = some e := by
+  unfold RelFrame.lookup at h
+  have hm := List.mem_of_find?_eq_some h
+  have hn : e.name = x := by simpa using List.find?_some h
+  have he' : e ∈ st.names.filterMap (fun p => pointEntry σ st v p.1) := hm
+  obtain ⟨q, _, hq⟩ := List.mem_filterMap.1 he'
+  obtain ⟨hqn, _⟩ := pointEntry_spec hq
+  rw [← hn, hqn]
+  exact hq
+
+/-- A name `pointEntry` gives no root has none in the point frame. -/
+theorem pointFrame_lookup_none {st : State σ} {v : SValuation} {a : ArrivalAt σ} {x : String}
+    (h : pointEntry σ st v x = none) : (pointFrame σ st v a).lookup x = none := by
+  cases hf : (pointFrame σ st v a).lookup x with
+  | none => rfl
+  | some e =>
+    rw [pointFrame_lookup_some hf] at h
+    cases h
+
+/-- A name in scope `pointEntry` gives a root has it in the point frame. -/
+theorem pointFrame_lookup_of {st : State σ} {v : SValuation} {a : ArrivalAt σ} {x r : String}
+    {e : RootEntry σ.toRelSetting} (hl : st.names.lookup x = some r) (hpe : pointEntry σ st v x = some e) :
+    (pointFrame σ st v a).lookup x = some e := by
+  have hmem : e ∈ (pointFrame σ st v a).roots := by
+    show e ∈ st.names.filterMap (fun p => pointEntry σ st v p.1)
+    exact List.mem_filterMap.2 ⟨(x, r), mem_of_lookup _ hl, hpe⟩
+  cases hf : (pointFrame σ st v a).lookup x with
+  | none =>
+    unfold RelFrame.lookup at hf
+    have hno := List.find?_eq_none.1 hf e hmem
+    have hen : e.name = x := (pointEntry_spec hpe).1
+    simp [hen] at hno
+  | some e' =>
+    rw [pointFrame_lookup_some hf] at hpe
+    exact hpe
+
+/-- A read `valueReads` makes of one name of a list it makes of the list. -/
+theorem valueReads_of_mem {st : State σ} {xs : List String} {x : String} (hx : x ∈ xs) {t : Term}
+    (ht : t ∈ st.valueReads [x]) : t ∈ st.valueReads xs := by
+  unfold State.valueReads at ht ⊢
+  obtain ⟨y, hy, hty⟩ := List.mem_flatMap.1 ht
+  have hyx : y = x := List.mem_singleton.1 hy
+  subst hyx
+  exact List.mem_flatMap.2 ⟨y, hx, hty⟩
+
+/-- Under a valuation that covers an arrival, the reads `valueReads` makes
+of names that are no named const reaching what the point frame holds give
+`HeldAt`: a name's root holds a content, and so does the place a reference
+of one path it holds names. A named const's name is read at its own place,
+so the reads say nothing of a name in scope of that name. -/
+theorem heldAt_of_readsHeld {st : State σ} {a : ArrivalAt σ} {v : SValuation} {xs : List String}
+    (hc : CoversUnder σ st a v) (hk : ∀ x ∈ xs, σ.constant x = none)
+    (h : frameReads σ (pointFrame σ st v a) (st.valueReads xs) = true) : HeldAt σ st a xs := by
+  obtain ⟨_, hplace, _, hroots, _⟩ := hc
+  have hbound : (pointFrame σ st v a).bound = [] := rfl
+  have hnow : (pointFrame σ st v a).now = a.store := rfl
+  have hhist : (pointFrame σ st v a).history = a.history := rfl
+  have hall : ∀ t ∈ st.valueReads xs, readHolds σ.toRelSetting (pointFrame σ st v a) t = true :=
+    List.all_eq_true.1 h
+  unfold HeldAt heldAt
+  rw [List.all_eq_true]
+  intro x hx
+  cases hl : st.names.lookup x with
+  | none => simp [hl]
+  | some r =>
+    cases hv : st.rootVer r with
+    | none => simp [hl, hv]
+    | some ver =>
+      obtain ⟨p, hpa, hst, _, _⟩ := hroots (r, ver) (mem_of_lookup st.roots hv)
+      have hpa' : a.place r = some p := hpa
+      have hvp : v.place r = some p := by rw [hplace]; exact hpa'
+      have hnx : readHolds σ.toRelSetting (pointFrame σ st v a) (.name x) = true := by
+        apply hall
+        apply valueReads_of_mem hx
+        cases hsg : ((st.readInto ("v " ++ ver) r []).singleTarget ("v " ++ ver)).isSome <;>
+          simp [State.valueReads, hl, hv, hsg]
+      cases hs : a.store.get? p with
+      | none =>
+        exfalso
+        have hco : contentIn (evalAll σ v st) ver = none := hst.symm.trans hs
+        have hpe : pointEntry σ st v x = none := by simp [pointEntry, hl, hv, hvp, hco]
+        have hRl : (pointFrame σ st v a).lookup x = none := pointFrame_lookup_none hpe
+        simp [readHolds, readAt, evalVal, constRead, hbound, hRl, List.lookup, hk x hx] at hnx
+      | some hd =>
+        cases hsg : ((st.readInto ("v " ++ ver) r []).singleTarget ("v " ++ ver)).isSome with
+        | false => simp [hl, hv, hpa', hs, hsg]
+        | true =>
+          cases hd with
+          | ref q =>
+            have hco : contentIn (evalAll σ v st) ver = some (.ref q) := hst.symm.trans hs
+            obtain ⟨ty, hty⟩ := tyOf_of_node (node_of_content hco)
+            have hpe : pointEntry σ st v x = some { name := x, root := p.root, held := .ref q, ty } := by
+              simp [pointEntry, hl, hv, hvp, hco, hty]
+            have hRl := pointFrame_lookup_of (a := a) hl hpe
+            have hnd : readHolds σ.toRelSetting (pointFrame σ st v a) (.deref (.name x)) = true := by
+              apply hall
+              apply valueReads_of_mem hx
+              simp [State.valueReads, hl, hv, hsg]
+            have hq : (a.store.get? q).isSome = true := by
+              cases hrt : σ.referent ty with
+              | none =>
+                simp [readHolds, readAt, evalVal, stepDeref, hbound, hRl, List.lookup, hrt] at hnd
+              | some ty' =>
+                cases hrv : σ.refValid a.history p.root with
+                | false =>
+                  simp [readHolds, readAt, evalVal, stepDeref, hbound, hhist, hRl, List.lookup, hrt, hrv] at hnd
+                | true =>
+                  simpa [readHolds, readAt, stepDeref, derefStep, hbound, hnow, hhist, hRl, List.lookup, hrt,
+                    hrv] using hnd
+            simp [hl, hv, hpa', hs, hsg, hq]
+          | owned w => simp [hl, hv, hpa', hs, hsg]
+          | range b es => simp [hl, hv, hpa', hs, hsg]
+
+/-! ## Part L7's derivation over part L8's states -/
+
+/-- The derivation part L7's statements read for part L8's: its states pair
+a state with a list of reads, it derives an obligation where `derives` does
+and the list holds each of the obligation's reads of roots, and a pair
+describes each frame its state describes in which each read of the list
+reaches what the frame holds. -/
+def readsDerivation (σ : StateSetting) (derives : State σ → Obligation → Bool) : Derivation σ.toRelSetting where
+  State := State σ × List Term
+  derives s o := derives s.1 o && o.rootReads.all fun t => s.2.any fun u => Term.beq u t
+  models s f := Models σ s.1 f ∧ frameReads σ f s.2 = true
+
+/-- `DerivesSound` gives part L7's `DerivationSound` of `readsDerivation`, so
+part L7's statements apply to part L8's derivation. -/
+theorem derivesSound_derivationSound {derives : State σ → Obligation → Bool} (h : DerivesSound σ derives) :
+    DerivationSound σ.toRelSetting (readsDerivation σ derives) := by
+  intro s o f hd hm
+  obtain ⟨st, ts⟩ := s
+  have hd' : (derives st o && o.rootReads.all fun t => ts.any fun u => Term.beq u t) = true := hd
+  have hm' : Models σ st f ∧ frameReads σ f ts = true := hm
+  rw [Bool.and_eq_true] at hd'
+  obtain ⟨hder, hall⟩ := hd'
+  obtain ⟨hmod, hreads⟩ := hm'
+  apply h st o f hder hmod
+  unfold frameReads at hreads ⊢
+  rw [List.all_eq_true] at hall hreads ⊢
+  intro t ht
+  obtain ⟨u, hu, hut⟩ := List.any_eq_true.1 (hall t ht)
+  rw [← rel_term_beq_eq u t hut]
+  exact hreads u hu
+
 end StateProof
 
 /-! ## The two statements proved before the pieces -/
 
 /-- STATE-1, second sentence, over the corrected `Models`: the point frame
 of an arrival the state covers is a frame it describes, and a sound
-derivation finds no such state contradictory. -/
+derivation finds no such state contradictory: the obligation of `0 < 0`
+reads no root, so `DerivesSound` asks no read of the frame. -/
 theorem contradictoryHasNoArrival : ContradictoryHasNoArrival := by
   intro σ derives st hsound hc a hcov
   obtain ⟨f, hm⟩ := StateProof.covers_models hcov
-  have h := hsound st Obligation.falsum f hc hm
+  have h := hsound st Obligation.falsum f hc hm rfl
   simp [ObligationHolds, Obligation.falsum, Holds, falsumRel, evalRel, evalVal, Cmp.eval] at h
 
 /-- CALL-6's rejection: `call6Rejection` names the first route `findSome?`

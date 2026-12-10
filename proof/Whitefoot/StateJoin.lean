@@ -174,6 +174,11 @@ def measureAt? (st : State σ) (ver : String) (p : SPath) (m : String) : Option 
           | _ => false
     | _ => false).map (·.name)
 
+/-- Whether a state holds, with no condition, a fact of a value's type that
+names a value: the state read it on every path to its point. -/
+def readPlain (st : State σ) (x : String) : Bool :=
+  st.facts.any fun f => f.source == FactSource.type && f.cond.isEmpty && f.stated.names.contains x
+
 /-- The facts of a state with no condition, as relations. -/
 def plainRels (st : State σ) : List Rel :=
   (st.facts.filter (·.cond.isEmpty)).filterMap fun f =>
@@ -197,14 +202,17 @@ def unionNodes (fork : State σ) (inputs : List (State σ)) : List (SNode σ) :=
 end State
 
 -- spec STATE-4 f133be9e0896d35d
-/-- The state forms: each fact of the state at the fork other than a join's
-bound, and each form carried by a join that dominates the fork, which are
-the forms the fork's state carries, that names `x0` of a bounded place with
-the coefficient 1 or -1, with the joined value `v` in place of `x0` for
-every bounded place; a fact or form that names `x0` of a bounded place with
-any other coefficient gives none, and so does one that names the value at
-the fork of a bounded place no joined value was made for (`barred`). A
-carried form's state form reads it in its supremum. -/
+/-- The state forms: each fact of the state at the fork with no condition
+other than a join's bound, and each form carried by a join that dominates
+the fork, which are the forms the fork's state carries, that names `x0` of a
+bounded place with the coefficient 1 or -1, with the joined value `v` in
+place of `x0` for every bounded place; a fact or form that names `x0` of a
+bounded place with any other coefficient gives none, and so does one that
+names the value at the fork of a place no joined value was made for
+(`barred`). A carried form's state form reads it in its supremum. A fact
+under a condition holds only where an earlier join took that input, while a
+state form's bound and a carried form have no condition, so it gives none;
+the new checker reads STATE-4 so. -/
 def stateForms (σ : StateSetting) (fork : State σ) (bs : List Bounded) (barred : List String) : List Form :=
   let ofRel := fun (r : Rel) (sources : List Rel) =>
     (r.asBounds σ.toRelSetting).filterMap fun l =>
@@ -214,7 +222,7 @@ def stateForms (σ : StateSetting) (fork : State σ) (bs : List Bounded) (barred
           barred.any (fun x => l.coeffOf x != 0) then none
       else some ({ F := Lin.rename (hits.map fun (x, v, _) => (x, Term.name v)) { l with k := 0 },
                    state := true, const := -l.k, sources } : Form)
-  ((fork.facts.filter fun f => f.source != FactSource.join).flatMap fun f =>
+  ((fork.facts.filter fun f => f.source != FactSource.join && f.cond.isEmpty).flatMap fun f =>
     match f.stated with
     | .rel r => ofRel r []
     | _ => []) ++
@@ -424,12 +432,16 @@ so they dominate this join. The places the join bounds are each binding
 whose value is an integer or a truth value and whose remaining inputs pass
 different versions, and each measure that some remaining input reads of the
 read of a joined root's version along a path, the whole value among them,
-whatever the root's type. Where every remaining input reads the measure,
-the join makes its joined value, the measure of the read of the joined
-version along the path; where some does not, it makes none, since nothing
-gives that value a content at an arrival that took such an input, and a fact
-or carried form of the fork that names the measure's value there gives no
-state form, the rule recording no bound of that place. A join splits no
+whatever the root's type. Where every remaining input has at its end a value
+of the place whose type's facts it holds with no condition (`readPlain`),
+the join makes the place's joined value, the read of the joined version or
+the measure of its read along the path; where some has none, it makes none,
+and a fact or carried form of the fork that names the place's value there
+gives no state form, the rule recording no bound of that place. A joined
+value's type facts enter with no condition, so it must have a content at
+each arrival [STATE-2's type row]: the input taken gives it one where that
+input read the place on every path, and nothing gives one where it did not,
+a consumed binding or a part the arrival does not have. A join splits no
 case, and its joined versions are opened only by the one derivation, which
 probes them. -/
 def join (σ : StateSetting) (j : String) (fork : State σ) (inputs : List (State σ)) : State σ :=
@@ -465,28 +477,31 @@ def join (σ : StateSetting) (j : String) (fork : State σ) (inputs : List (Stat
         (st.addNode jv (.ver (.joined j vers)) ty).setRoot r jv
       | none => st) base
     -- The places the join bounds, with their values, and the values at the
-    -- fork of the measure places no joined value is made for.
+    -- fork of the places no joined value is made for.
     let bounded := joined.foldl (fun (acc : State σ × List Bounded × List String) (r, ver) =>
       let (st, bs, barred) := acc
       match st.tyOf ver with
       | some ty =>
         -- The binding's own place.
-        let (st, bs) :=
+        let (st, bs, barred) :=
           if σ.isInteger ty || σ.sameTy ty σ.truth then
-            let vName := j ++ " " ++ r ++ " value"
-            let st := st.readInto vName r []
             let x0 := (fork.rootVer r).bind fork.valueOf
             let ends := remaining.filterMap fun (i, s) =>
-              ((s.rootVer r).bind s.valueOf).map fun e => (i, e)
-            (st, bs ++ [({ x0, v := st.canon vName, ends } : Bounded)])
-          else (st, bs)
+              ((s.rootVer r).bind s.valueOf).bind fun e => if s.readPlain e then some (i, e) else none
+            if ends.length == remaining.length then
+              let vName := j ++ " " ++ r ++ " value"
+              let st := st.readInto vName r []
+              (st, bs ++ [({ x0, v := st.canon vName, ends } : Bounded)], barred)
+            else (st, bs, barred ++ x0.toList)
+          else (st, bs, barred)
         -- Each measure some remaining input reads of a read of the root's version.
         let ms := (remaining.flatMap fun (_, s) => ((s.rootVer r).map s.measuresOfVer).getD []).eraseDups
         let atFork := fun (p : SPath) (m : String) => (fork.rootVer r).bind fun fv => fork.measureAt? fv p m
         ms.foldl (fun (acc : State σ × List Bounded × List String) (p, m) =>
           let (st, bs, barred) := acc
           let endsM := remaining.filterMap fun (i, s) =>
-            ((s.rootVer r).bind fun e => s.measureAt? e p m).map fun y => (i, y)
+            ((s.rootVer r).bind fun e => s.measureAt? e p m).bind fun y =>
+              if s.readPlain y then some (i, y) else none
           if endsM.length == remaining.length then
             let rName := j ++ " " ++ r ++ SPath.key p ++ " value"
             let st := st.readInto rName r p
@@ -613,6 +628,14 @@ structure HeaderInfo where
 def HeaderInvariant.stated : HeaderInvariant → Stated
   | .rel _ r => .rel r
   | .range c => .range c
+
+/-- What a loop's invariants state, in written order. -/
+def HeaderInfo.stated (h : HeaderInfo) : List Stated :=
+  h.invariants.map HeaderInvariant.stated
+
+/-- The names that read a counted loop's endpoints, which the header reads. -/
+def HeaderInfo.endpoints (h : HeaderInfo) : List String :=
+  h.counted.toList.flatMap fun b => [b.lower, b.upper]
 
 /-- The obligations the loop's invariants owe at one input, as one batch. -/
 def HeaderInfo.batch (h : HeaderInfo) : List Obligation :=

@@ -132,13 +132,19 @@ def factFails (st : St) (a : ArrivalAt stSetting) (v : SValuation) : Bool :=
 /-- What fails of STATE-1's meaning for a frame (`ModelsUnder`): a join
 whose condition holds that took an input it left out; a variable the frame
 binds; a root of the frame whose name the state does not read, or whose
-version's content or type is not what the frame gives it; a name the state
-reads whose root's version has a content and that is no root of the frame;
-a root with a place where the frame's store does not hold its version's
-content, or its store at entry its version's content at entry; and a fact
-whose condition holds that is not true. -/
+version's content or type is not what the frame gives it, or that holds no
+value of its type; a name the state reads whose root's version has a
+content and that is no root of the frame; a root with a place where the
+frame's store does not hold its version's content, a value of the version's
+type, or its store at entry its version's content at entry, a value of that
+version's type; a fact whose condition holds that is not true; and a fact of
+a value's type whose condition holds that names a value with no content. -/
 def modelsProblems (st : St) (f : RelFrame stSetting.toRelSetting) (v : SValuation) : List String :=
   let memo := evalAll stSetting v st
+  let typedAt (h : Option Held) (ty : Option stSetting.Ty) : Bool :=
+    match h, ty with
+    | some h, some ty => typedHeld stSetting h ty
+    | _, _ => true
   let joins := st.joins.filterMap fun (c, j, ins) =>
     if v.holds c && !(ins.any fun i => v.took j == some i) then some s!"the join {j}" else none
   let bound := if f.bound.isEmpty then [] else ["the frame binds a variable"]
@@ -148,6 +154,8 @@ def modelsProblems (st : St) (f : RelFrame stSetting.toRelSetting) (v : SValuati
       if sameHeld (some e.held) (contentIn memo ver) && (st.tyOf ver).any (stSetting.sameTy e.ty) then none
       else some s!"the root {e.name}"
     | none => some s!"the name {e.name}"
+  let typed := f.roots.filterMap fun e =>
+    if typedHeld stSetting e.held e.ty then none else some s!"the root {e.name} holds no value of its type"
   let names := (st.names.map (·.1)).eraseDups.filterMap fun x =>
     match (st.names.lookup x).bind fun r => st.roots.lookup r with
     | some ver =>
@@ -157,14 +165,21 @@ def modelsProblems (st : St) (f : RelFrame stSetting.toRelSetting) (v : SValuati
   let stores := st.roots.filterMap fun (r, ver) =>
     match v.place r with
     | some p =>
-      if sameHeld (f.now.get? p) (contentIn memo ver) &&
-          (!st.has (entryVerName r) || sameHeld (f.entry.get? p) (contentIn memo (entryVerName r))) then none
+      if sameHeld (f.now.get? p) (contentIn memo ver) && typedAt (f.now.get? p) (st.tyOf ver) &&
+          (!st.has (entryVerName r) || (sameHeld (f.entry.get? p) (contentIn memo (entryVerName r)) &&
+            typedAt (f.entry.get? p) (st.tyOf (entryVerName r)))) then none
       else some s!"the store at the root {r}"
     | none => none
   let fr := frameOf stSetting st memo f.entry f.now f.history
-  joins ++ bound ++ roots ++ names ++ stores ++ st.facts.filterMap fun fact =>
+  let facts := st.facts.filterMap fun fact =>
     if v.holds fact.cond && !decideStated stSetting.toRelSetting fr fact.stated then some s!"the fact {fact.id}"
     else none
+  let unread := st.facts.filterMap fun fact =>
+    if v.holds fact.cond && fact.source == .type &&
+        fact.stated.names.any (fun x => st.isVal x && (contentIn memo x).isNone) then
+      some s!"the fact {fact.id} names a value with no content"
+    else none
+  joins ++ bound ++ roots ++ typed ++ names ++ stores ++ facts ++ unread
 
 /-- A valuation with no place for the roots an exit's view or a route gives
 what it reads by (`exit ...`): the frame of a return is read between the
@@ -722,17 +737,16 @@ and its conclusion fails. -/
 
 namespace Interfaces
 
-open StateProof (pointFrame)
-
 /-- `State.ExtendsWhere` decided for a join's input `i`, or for any
 transfer where `j` names no join: every node of the first state is one of
-the second, each fact is one of the second with the same condition or with
-the input's literal before it, and so is each join it records. -/
+the second, each fact is one of the second of the same source with the same
+condition or with the input's literal before it, and so is each join it
+records. -/
 def extendsB (st st' : St) (j : String := "") (i : Nat := 0) : Bool :=
   let lit : Cond := [{ join := j, input := i }]
   st.nodes.all (fun n => st'.nodes.any (SNode.same n)) &&
     st.facts.all (fun f => st'.facts.any fun f' =>
-      f'.stated.same f.stated && (f'.cond == f.cond || f'.cond == lit ++ f.cond)) &&
+      f'.stated.same f.stated && f'.source == f.source && (f'.cond == f.cond || f'.cond == lit ++ f.cond)) &&
     st.joins.all (fun e => st'.joins.any fun e' => e'.2 == e.2 && (e'.1 == e.1 || e'.1 == lit ++ e.1))
 
 /-! ### `TransfersExtend` -/
@@ -788,6 +802,7 @@ def valuesForHolds (st : St) (xs : List String) (a : ArrivalAt stSetting) (v : S
     | some y, some ver => sameHeld (contentIn (evalAll stSetting v st') y) (contentIn (evalAll stSetting v st) ver)
     | _, _ => true
 
+#guard heldAt stSetting Exchange.swapped Exchange.a ["a", "s"]
 #guard valuesForHolds Exchange.swapped ["a", "s"] Exchange.a Exchange.v
 -- With `State.WellFormed` dropped: a literal of the name `valuesFor` gives
 -- the read of `a`'s version is what the map maps `a` to.
@@ -795,7 +810,7 @@ def readName : String := ((Exchange.entry.valuesFor ["a"]).2.name "a").getD ""
 def taken : St := Exchange.entry.applyAll [.lit readName (arrV [9]) (T.arr u64)]
 
 #guard readName != "" && !Exchange.entry.has readName
-#guard covered taken Exchange.a0 Exchange.v
+#guard covered taken Exchange.a0 Exchange.v && heldAt stSetting taken Exchange.a0 ["a"]
 #guard !taken.WellFormed
 #guard !valuesForHolds taken ["a"] Exchange.a0 Exchange.v
 

@@ -119,19 +119,19 @@ arrival: the ownership and effect rules keep the places of two roots apart
 def PlaceApart {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (root : String) (p : Place) : Prop :=
   ∀ r ∈ st.roots, r.1 ≠ root → ∀ q, a.place r.1 = some q → q.overlaps p = false
 
-/-- A store holds, at the place of each root of a state, where it holds an
-owned value, a value of the type of the root's version: part L3's type
-safety, which a step that changes the store gives. -/
+/-- A store holds, at the place of each root of a state, a value of the type
+of the root's version (`typedHeld`): part L3's type safety, which a step that
+changes the store gives. -/
 def StoreTyped (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) : Prop :=
-  ∀ r ∈ st.roots, ∀ p w ty, a.place r.1 = some p → a.store.get? p = some (.owned w) → st.tyOf r.2 = some ty →
-    σ.typed w ty = true
+  ∀ r ∈ st.roots, ∀ p h ty, a.place r.1 = some p → a.store.get? p = some h → st.tyOf r.2 = some ty →
+    typedHeld σ h ty = true
 
-/-- Each node an act makes has a content under a valuation, which where it
-is an owned value is a value of the node's type. -/
+/-- Each node an act makes has a content under a valuation, a value of the
+node's type (`typedHeld`). -/
 def NewNodesTaken (σ : StateSetting) (st : State σ) (v : SValuation) (act : Act σ) : Prop :=
   ∀ n ∈ (st.perform act).nodes, st.has n.name = false →
     (contentIn (evalAll σ v (st.perform act)) n.name).isSome = true ∧
-    ∀ w, contentIn (evalAll σ v (st.perform act)) n.name = some (.owned w) → σ.typed w n.ty = true
+    ∀ h, contentIn (evalAll σ v (st.perform act)) n.name = some h → typedHeld σ h n.ty = true
 
 /-- An arrival with nothing changed but the store. -/
 def ArrivalAt.sameBut {σ : StateSetting} (a a' : ArrivalAt σ) : Prop :=
@@ -144,7 +144,9 @@ binding's coming to exist puts its value at its root's new place; each
 place written overlaps the place of no other root, and the store left holds
 at each root a value of its version's type; a branch edge is taken where the
 condition, a value of the truth type, holds that truth; a selection's arm
-where its facts hold, and a counted binder's edge likewise; a constant's read
+where its facts hold, and a counted binder's edge likewise, where the reads
+`valuesFor` makes of the binder and the upper endpoint hold values
+(`HeldAt`); a constant's read
 where the store holds the constant at its root's place; every other act
 changes nothing; and each node an act makes has a content, a value of its
 type, the step's row being defined there. -/
@@ -169,7 +171,8 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
     a' = a ∧ ∀ fact ∈ (st.perform (.arm s arms k site)).facts, st.facts.all (·.id != fact.id) →
       Holds σ.toRelSetting (frameOf σ st (evalAll σ v st) a.entry a.store a.history) fact.stated
   | .binder x upper inside site =>
-    a' = a ∧ ∀ fact ∈ (st.perform (.binder x upper inside site)).facts, st.facts.all (·.id != fact.id) →
+    a' = a ∧ HeldAt σ st a [x, upper] ∧
+    ∀ fact ∈ (st.perform (.binder x upper inside site)).facts, st.facts.all (·.id != fact.id) →
       Holds σ.toRelSetting
         (frameOf σ (st.perform (.binder x upper inside site))
           (evalAll σ v (st.perform (.binder x upper inside site))) a.entry a.store a.history) fact.stated
@@ -212,8 +215,8 @@ def InvariantsAtEntry (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ)
           (σ.carriedClause c).2
 
 /-- An arrival at a function's entry: each parameter's place holds a value of
-its type, each reference parameter's referent root is placed where the
-reference's path names and holds a value of the referent type, the store
+its type (`typedHeld`), each reference parameter's referent root is placed
+where the reference's path names and holds a value of the referent type, the store
 holds each named const as the setting folds it, and the requirements hold in
 the entry frame, as a caller whose call's obligations were derived gives
 them [REL-6], and so do the type invariants REL-3 gives as requirements,
@@ -221,9 +224,10 @@ apart from them (`InvariantsAtEntry`). -/
 def EntryArrival (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ) : Prop :=
   a.entry = a.store ∧
   (∀ x ty isRef, (x, ty, isRef) ∈ sig.params → ∃ p h, a.place x = some p ∧ a.store.get? p = some h ∧
-    (isRef = false → ∃ w, h = .owned w ∧ σ.typed w ty = true) ∧
+    typedHeld σ h ty = true ∧
+    (isRef = false → ∃ w, h = .owned w) ∧
     (isRef = true → ∃ q, h = .ref q ∧ a.place (referentName x) = some q ∧
-      ∀ rty, σ.referent ty = some rty → ∃ w, a.store.get? q = some (.owned w) ∧ σ.typed w rty = true)) ∧
+      ∀ rty, σ.referent ty = some rty → ∃ w, a.store.get? q = some (.owned w) ∧ typedHeld σ (.owned w) rty = true)) ∧
   ConstantsInStore σ.toRelSetting (entryFrame σ sig a) ∧
   (∀ s ∈ sig.contract.requires, Holds σ.toRelSetting (entryFrame σ sig a) s) ∧
   InvariantsAtEntry σ sig a
@@ -231,8 +235,10 @@ def EntryArrival (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ) : Pr
 /-- What a call's return gives the caller's arrival: only the places the
 call's writes name under the valuation change, each overlapping the place of
 no other root, and the store holds at each root a value of its version's
-type; the result is the value a valuation may give the call's result; the
-callee's postconditions hold in the frame of the return
+type; the place each reference argument of one path names holds a value
+before the call and after the return, the two reads the continuation makes
+of it [OWN-17]; the result is the value a valuation may give the call's
+result; the callee's postconditions hold in the frame of the return
 (`PostconditionsAtReturn`). -/
 def CallReturned (σ : StateSetting) (st : State σ) (info : CallInfo σ) (v : SValuation) (a a' : ArrivalAt σ) : Prop :=
   a.sameBut a' ∧
@@ -241,6 +247,8 @@ def CallReturned (σ : StateSetting) (st : State σ) (info : CallInfo σ) (v : S
     a'.store.get? p = a.store.get? p) ∧
   (∀ w ∈ callWrites σ info, ∀ t ∈ st.targetsOf st.nodes.length w.1, v.holds t.cond = true →
       ∀ q, placeUnder σ st v t.root (t.path ++ w.2) = some q → PlaceApart st a t.root q) ∧
+  (∀ p r, (p, r) ∈ info.refs → ∀ t, st.singleTarget r = some t → ∀ q, placeUnder σ st v t.root t.path = some q →
+    (a.store.get? q).isSome = true ∧ (a'.store.get? q).isSome = true) ∧
   StoreTyped σ st a'
 
 /-- The roots of a callee's exit frame are the call's arguments: each
@@ -318,17 +326,20 @@ def TookKept {σ : StateSetting} (st : State σ) (prev a : ArrivalAt σ) : Prop 
 
 /-- The summary of each reference root a loop's header summarizes names the
 path the root holds at an arrival, under a valuation: the reference value of
-the summary's targets, read in the state, is what the root's place holds
-(L4's `HeaderSummaryCovers`). -/
+the summary's targets, as its definition gives it in the state, is what the
+root's place holds (L4's `HeaderSummaryCovers`). -/
 def SummaryHolds (σ : StateSetting) (st : State σ) (h : HeaderInfo) (v : SValuation) (a : ArrivalAt σ) : Prop :=
   ∀ r ts, (r, ts) ∈ h.summaries → ∀ p, a.place r = some p →
-    a.store.get? p = evalNode σ v (evalAll σ v st) st.tyOf { name := r, kind := .val (.ref ts), ty := σ.truth }
+    a.store.get? p = nodeContent σ v (evalAll σ v st) st.tyOf { name := r, kind := .val (.ref ts), ty := σ.truth }
 
 /-- The arrivals of a symbolic code's points, as its edges and the acts on
 them carry an arrival from one point to the next: the entry of a function;
 a step's edge; a join's input `i`, which records that the join took it; the
 header's entering edge and each next-header input; a call's return; and a
-local invariant's point, which makes no step. -/
+local invariant's point, which makes no step. Where a transfer reads names
+in scope for clauses it adds, the reads hold values at the arrival
+(`ReadsHeld`): a header's endpoints and invariants, in the state each batch
+is derived in, and a local invariant's relation. -/
 inductive SymRun {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c : C)
     (derives : State σ → Obligation → Bool) : P → ArrivalAt σ → Prop
   | entry (p : P) (sig : EntrySig σ) (a : ArrivalAt σ) :
@@ -345,6 +356,9 @@ inductive SymRun {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c : 
       SymCode.into c q = .header p acts h → stateAt c derives p = some st → SymRun σ c derives p a →
       ActsTaken σ st acts a a' → BinderHolds σ h (st.applyAll acts) a' false →
       (∀ v, CoversUnder σ (st.applyAll acts) a' v → SummaryHolds σ (st.applyAll acts) h v a') →
+      ReadsHeld σ (st.applyAll acts) a' ((st.applyAll acts).valueReads h.endpoints) →
+      ReadsHeld σ (baseBatchState (st.applyAll acts) h) a'
+        ((baseBatchState (st.applyAll acts) h).readsFor h.stated) →
       SymRun σ c derives q a'
   | headerNext (q p e : P) (acts eacts : List (Act σ)) (h : HeaderInfo) (st est : State σ)
       (prev a a' : ArrivalAt σ) :
@@ -354,6 +368,9 @@ inductive SymRun {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c : 
       BinderHolds σ h (est.applyAll eacts) a' true → NextBinder (est.applyAll eacts) h prev a' →
       TookKept (est.applyAll eacts) prev a' →
       (∀ v, CoversUnder σ (st.applyAll acts) a' v → SummaryHolds σ (st.applyAll acts) h v a') →
+      ReadsHeld σ (nextBatchState (st.applyAll acts) h) a'
+        ((nextBatchState (st.applyAll acts) h).readsFor h.stated ++
+          (nextBatchState (st.applyAll acts) h).valueReads h.endpoints) →
       SymRun σ c derives q a'
   | continuation (q p : P) (before after : List (Act σ)) (info : CallInfo σ) (st : State σ)
       (a a1 a2 a' : ArrivalAt σ) (v : SValuation) (params : List (RootEntry σ.toRelSetting))
@@ -368,7 +385,8 @@ inductive SymRun {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c : 
   | invariant (q p : P) (acts : List (Act σ)) (inv : LocalInvariant) (site : String) (st : State σ)
       (a a' : ArrivalAt σ) :
       SymCode.into c q = .invariant p acts inv site → stateAt c derives p = some st →
-      SymRun σ c derives p a → ActsTaken σ st acts a a' → SymRun σ c derives q a'
+      SymRun σ c derives p a → ActsTaken σ st acts a a' →
+      ReadsHeld σ (st.applyAll acts) a' ((st.applyAll acts).readsFor [.rel inv.rel]) → SymRun σ c derives q a'
 
 /-- The machines of an execution from the start, newest first, each a step
 of some strand the inputs allow from the one after it. -/
@@ -415,9 +433,10 @@ Domain admits the operands, a comparison, truth or query row's Result value
 is the truth of what it states, and its result facts, like a measure's, name
 only its operands and its result (L5, L3); the truth type's variants are
 `False` and `True`, numbered as the machine's truth values (L13); a value of
-a type lies in its range and holds one of its variants, a part of it is a
-value of the part's type, a measure's facts hold of the value it measures,
-and a named const's bounds hold its folded value (L3); `sameTy` is
+a type lies in its range and holds one of its variants, a range's least value
+is at most its greatest, a type's variants are distinct names, a part of a
+value is a value of the part's type, a measure's facts hold of the value it
+measures, and a named const's bounds hold its folded value (L3); `sameTy` is
 equality (L3); and a named const's name is a name the program writes, which
 holds none of the characters a transfer puts in each name it makes, a space,
 `#`, `?`, `^` or `&`, so no node a transfer makes has a const's name (L3). -/
@@ -461,6 +480,8 @@ structure StateLaws (σ : StateSetting) : Prop where
     ∀ rel ∈ σ.measureFacts ty m x y, evalRel σ.toRelSetting f rel = some true
   const_bounds : ∀ (k : String) (lo hi : Int), σ.constBounds k = some (lo, hi) →
     ∃ ty z, σ.constant k = some (ty, some z) ∧ lo ≤ z ∧ z ≤ hi
+  range_ordered : ∀ (ty : σ.Ty) (lo hi : Int), σ.range ty = some (lo, hi) → lo ≤ hi
+  variants_distinct : ∀ (ty : σ.Ty) (vs : List String), σ.variants ty = some vs → vs.Nodup
   same_ty : ∀ a b : σ.Ty, σ.sameTy a b = true → a = b
   const_names : ∀ x, (σ.constant x).isSome = true → ∀ c ∈ x.toList, c ∉ [' ', '#', '?', '^', '&']
 

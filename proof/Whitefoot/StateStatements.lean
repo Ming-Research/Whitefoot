@@ -8,7 +8,10 @@ The sentences of chapter 11's state that state a consequence, each a closed
 derivation (`derives`, part L9) and every symbolic code, so that the parts
 that define them later make each an instance. Where the state a statement
 is about asks the derivation, it takes as premises that the derivation is
-sound (`DerivationSound`, part L7's) and that the obligations are derived.
+sound where the obligation's reads hold values (`DerivesSound`) and that
+the obligations are derived; a transfer that reads names in scope for
+clauses it adds takes that those reads hold values at the arrival
+(`ReadsHeld`, `HeldAt`), which part L4 gives.
 The entry and a call's continuation ask none: their owed relations are
 derived in other states, the caller's at the call and the callee's at its
 exits, so `EntryCovered` and `CallContinuationCovered` take them as holding,
@@ -34,7 +37,7 @@ namespace Kernel
 has no arrival. Proved in `StateProof/Basics.lean`. -/
 def ContradictoryHasNoArrival : Prop :=
   ∀ (σ : StateSetting) (derives : State σ → Obligation → Bool) (st : State σ),
-    DerivationSound σ.toRelSetting (stateDerivation σ derives) →
+    DerivesSound σ derives →
     contradictoryIn derives st = true → ∀ a : ArrivalAt σ, ¬ Covers σ st a
 
 /-- STATE-1, third sentence: along one path facts are only added, so every
@@ -86,11 +89,13 @@ def SourceFactsHold : Prop :=
     ActTaken σ st v a a' act → Covers σ (st.perform act) a'
 
 /-- STATE-2's local invariant row: a local invariant's relation, once
-derived by a sound derivation, holds at its point. -/
+derived by a sound derivation, holds at its point, where what it reads holds
+values there. -/
 def LocalInvariantHolds : Prop :=
   ∀ (σ : StateSetting) (derives : State σ → Obligation → Bool) (st : State σ) (inv : LocalInvariant)
     (site : String) (a : ArrivalAt σ),
-    StateLaws σ → DerivationSound σ.toRelSetting (stateDerivation σ derives) → st.WellFormed = true →
+    StateLaws σ → DerivesSound σ derives → st.WellFormed = true →
+    ReadsHeld σ st a (st.readsFor [.rel inv.rel]) →
     Covers σ st a → Covers σ (st.localInvariant derives inv site) a
 
 /-- The forms a state carries hold under a valuation, in the frame of the
@@ -142,16 +147,22 @@ next-header input whose state covers it, which differs from the previous
 header arrival only at the places the header lists as written and keeps the
 input each join before the loop took, with the counted binder at the lower
 endpoint's value and then at the previous binder plus one, below the upper
-endpoint; at each, every summary names the path its root holds. -/
+endpoint; at each, every summary names the path its root holds, and the
+reads of the endpoints and of the invariants, in the state each batch is
+derived in, hold values. -/
 inductive HeaderArrival (σ : StateSetting) (entering : State σ) (h : HeaderInfo) (nexts : List (State σ)) :
     ArrivalAt σ → Prop
   | base (a : ArrivalAt σ) : Covers σ entering a → BinderHolds σ h entering a false →
       (∀ v, CoversUnder σ entering a v → SummaryHolds σ entering h v a) →
+      ReadsHeld σ entering a (entering.valueReads h.endpoints) →
+      ReadsHeld σ (baseBatchState entering h) a ((baseBatchState entering h).readsFor h.stated) →
       HeaderArrival σ entering h nexts a
   | next (prev a : ArrivalAt σ) (st : State σ) : HeaderArrival σ entering h nexts prev → st ∈ nexts →
       Covers σ st a → UnwrittenKept σ entering h prev a → BinderHolds σ h entering a true →
       NextBinder entering h prev a → TookKept entering prev a →
       (∀ v, CoversUnder σ st a v → SummaryHolds σ st h v a) →
+      ReadsHeld σ (nextBatchState st h) a
+        ((nextBatchState st h).readsFor h.stated ++ (nextBatchState st h).valueReads h.endpoints) →
       HeaderArrival σ entering h nexts a
 
 /-- STATE-5, the skeleton's first instance of a step staying covered: an
@@ -161,7 +172,7 @@ state covers the arrival at the header in every iteration. -/
 def HeaderCoversEveryIteration : Prop :=
   ∀ (σ : StateSetting) (derives : State σ → Obligation → Bool) (entering : State σ) (h : HeaderInfo)
     (formed : Option Failure) (nexts : List (State σ)) (a : ArrivalAt σ),
-    DerivationSound σ.toRelSetting (stateDerivation σ derives) → StateLaws σ →
+    DerivesSound σ derives → StateLaws σ →
     entering.WellFormed = true → (∀ s ∈ nexts, s.WellFormed = true) → h.formedIn entering nexts = true →
     headerRejection derives h formed entering nexts = none →
     HeaderArrival σ entering h nexts a → Covers σ (header σ derives entering h) a
@@ -195,14 +206,17 @@ def EntryKept (σ : StateSetting) (sig : EntrySig σ) (st : State σ) (a : Arriv
     ∃ p, a.place x = some p ∧ a.entry.get? p = contentIn (evalAll σ v st) (entryVerName x)
 
 /-- The frame a call's return reads at an exit: its parameters are the
-function's, in order, each holding what the activation's entry store holds
-at the parameter's place, and its result binder is the contract's, holding
-the content of the returned value `r`. -/
+function's, in order, each of the parameter's type and holding what the
+activation's entry store holds at the parameter's place, and its result
+binder is the contract's, holding the content of the returned value `r`, of
+the type `r` has in the state and a value of it. With these the exit's view
+describes the frame. -/
 def ExitReturnFrame (σ : StateSetting) (sig : EntrySig σ) (st : State σ) (r : String) (a : ArrivalAt σ)
     (v : SValuation) (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting) : Prop :=
-  params.map (·.name) = sig.params.map (·.1) ∧
+  params.map (fun e => (e.name, e.ty)) = sig.params.map (fun p => (p.1, p.2.1)) ∧
   (∀ e ∈ params, ∃ p, a.place e.name = some p ∧ a.entry.get? p = some e.held) ∧
-  result.name = sig.contract.result ∧ contentIn (evalAll σ v st) (st.canon r) = some result.held
+  result.name = sig.contract.result ∧ contentIn (evalAll σ v st) (st.canon r) = some result.held ∧
+  st.tyOf (st.canon r) = some result.ty ∧ typedHeld σ result.held result.ty = true
 
 /-- CALL-6's written postconditions at a return, for a function whose body
 the program gives, which `CallContinuationCovered` takes as holding: where a
@@ -212,7 +226,9 @@ returned value `r` and each parameter its value at entry [REL-3], a routed
 postcondition's with `r` on its route), the exit's state covers the
 arrival at the exit under a valuation that keeps the activation's entry,
 `variantOf` numbers every route of the contract, each route's variant number
-is its variant's in the result's type, and the returned value holds a
+is its variant's in the result's type, the reads of roots each owed
+obligation makes reach what the frame of the return holds, and the returned
+value holds a
 variant the exit admits, every written postcondition holds in the frame of
 the return read at that exit, between the activation's entry store and its
 store at the exit; a routed one the exit does not select holds because the
@@ -226,9 +242,11 @@ def ExitDerivedGivesReturn : Prop :=
   ∀ (σ : StateSetting) (derives : State σ → Obligation → Bool) (sig : EntrySig σ) (info : CallInfo σ)
     (ex : ExitInfo) (variantOf : Route → Option Nat) (st : State σ) (r : String) (a : ArrivalAt σ)
     (v : SValuation) (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting),
-    DerivationSound σ.toRelSetting (stateDerivation σ derives) → st.WellFormed = true →
+    DerivesSound σ derives → st.WellFormed = true →
     info.contract = sig.contract →
     (∀ o ∈ owedAtExit sig.contract ex false variantOf, derives (exitState sig st r o) o = true) →
+    (∀ o ∈ owedAtExit sig.contract ex false variantOf,
+      frameReads σ (returnFrame σ params result a.entry a.store a.history) o.rootReads = true) →
     CoversUnder σ st a v → EntryKept σ sig st a v →
     ExitReturnFrame σ sig st r a v params result →
     (∀ e ∈ sig.contract.ensures, ∀ rt, e.route = some rt → (variantOf rt).isSome = true) →
@@ -254,7 +272,7 @@ SAFE-2. -/
 def StepStaysCovered : Prop :=
   ∀ {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c : C) (derives : State σ → Obligation → Bool)
     (p : P) (a : ArrivalAt σ),
-    StateLaws σ → DerivationSound σ.toRelSetting (stateDerivation σ derives) → HeadersAccepted σ c derives →
+    StateLaws σ → DerivesSound σ derives → HeadersAccepted σ c derives →
     CodeFormed σ c derives → SymRun σ c derives p a → ∃ st, stateAt c derives p = some st ∧ Covers σ st a
 
 /-- CALL-6's rejection names a route whose postconditions, with the
@@ -279,11 +297,11 @@ variable {σ : StateSetting}
 
 /-- A state extends another for the valuations `P` holds of: every node of
 the first is a node of the second, each fact of the first is a fact of the
-second whose condition holds under each such valuation wherever the old one
-does, and so is each join it records. -/
+second from the same source whose condition holds under each such valuation
+wherever the old one does, and so is each join it records. -/
 def ExtendsWhere (P : SValuation → Prop) (st st' : State σ) : Prop :=
   (∀ n ∈ st.nodes, n ∈ st'.nodes) ∧
-  (∀ f ∈ st.facts, ∃ f' ∈ st'.facts, f'.stated = f.stated ∧
+  (∀ f ∈ st.facts, ∃ f' ∈ st'.facts, f'.stated = f.stated ∧ f'.source = f.source ∧
     ∀ v, P v → v.holds f.cond = true → v.holds f'.cond = true) ∧
   (∀ e ∈ st.joins, ∃ e' ∈ st'.joins, e'.2 = e.2 ∧ ∀ v, P v → v.holds e.1 = true → v.holds e'.1 = true)
 
@@ -371,12 +389,12 @@ def ReadMapMeans : Prop :=
     (Holds σ.toRelSetting f s ↔ Holds σ.toRelSetting g (s.toValues m))
 
 /-- The reads `valuesFor` makes keep an arrival covered under the valuation
-that covered it, and its map agrees with the arrival's point frame: each
-name it maps reads, in the frame of the state's values, the content its root
-holds. Proved by piece 4 (#897). -/
+that covered it, where they hold values there (`HeldAt`), and its map agrees
+with the arrival's point frame: each name it maps reads, in the frame of the
+state's values, the content its root holds. Proved by piece 4 (#897). -/
 def ValuesForCovered : Prop :=
   ∀ (σ : StateSetting) (st : State σ) (xs : List String) (a : ArrivalAt σ) (v : SValuation),
-    StateLaws σ → st.WellFormed = true → CoversUnder σ st a v →
+    StateLaws σ → st.WellFormed = true → CoversUnder σ st a v → HeldAt σ st a xs →
     CoversUnder σ (st.valuesFor xs).1 a v ∧
     ∀ x y, (st.valuesFor xs).2.name x = some y →
       ∃ r ver, st.names.lookup x = some r ∧ st.rootVer r = some ver ∧

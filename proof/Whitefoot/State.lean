@@ -9,10 +9,12 @@ facts, each a relation of chapter 10 over the names of values with the
 condition over the branches taken under which it holds. Its meaning is a
 valuation for each arrival: the content of each version with no cases, each
 value of its own, the input each join took, and the place of each root.
-Under it each node has one content (`evalAll`), each root holds its version's
-content in the arrival's store, and each fact whose condition holds is true
-in the frame that binds each value's name to its content (`frameOf`), read
-with part L7's meaning.
+Under it each node has one content (`evalAll`), a value's only where it lies
+in its type's range; each root holds its version's content, a value of the
+version's type, in the arrival's store; and each fact whose condition holds
+is true in the frame that binds each value's name to its content, or to the
+least value of its type's range where it has none (`frameOf`), read with
+part L7's meaning, a fact of a value's type naming a value with a content.
 -/
 
 namespace Kernel
@@ -322,13 +324,48 @@ def contentIndex (memo : List (String × Option Held)) (x : String) : Option Int
   | some (.int _ _ z) => some z
   | _ => none
 
+-- spec STATE-2 6cf37f4ca4a68aec
+/-- Whether a content lies in a type's range, as STATE-2's type row states
+it of a value wherever it is read: at a type with a range, exactly an owned
+integer from its least to its greatest value; at a type with one or more
+variants and no range, exactly an owned value whose tag is below their
+number; at a type with neither, every content. -/
+def inTypeRange (σ : StateSetting) (h : Held) (ty : σ.Ty) : Bool :=
+  match σ.range ty, σ.variants ty with
+  | some (lo, hi), _ =>
+    match h with
+    | .owned (.int _ _ z) => decide (lo ≤ z) && decide (z ≤ hi)
+    | _ => false
+  | none, some (_ :: vs) =>
+    match h with
+    | .owned (.agg _ t _) => decide (t < vs.length + 1)
+    | _ => false
+  | _, _ => true
+
+/-- Whether a content is a value of a type [TYPE-12]: it lies in the type's
+range, and where it is an owned value it is a value of the type (L3). -/
+def typedHeld (σ : StateSetting) (h : Held) (ty : σ.Ty) : Bool :=
+  inTypeRange σ h ty &&
+    match h with
+    | .owned w => σ.typed w ty
+    | _ => true
+
+/-- The content the frame of a state's values binds a value with no content
+to: the least value of its type's range, or a value holding its type's first
+variant with no part; none at a type with neither. -/
+def defaultHeld (σ : StateSetting) (ty : σ.Ty) : Option Held :=
+  match σ.range ty, σ.variants ty with
+  | some (lo, _), _ => some (.owned (.int 128 true lo))
+  | none, some (_ :: _) => some (.owned (.agg false 0 .nil))
+  | _, _ => none
+
 -- spec STATE-3 18d539ec46601c5f
 -- spec STATE-3 28ff4a67a73d3d95
 -- spec STATE-3 079f469e2396537b
 -- spec STATE-4 73dcbbad95f56c9a
 -- spec STATE-5 76fa11ce9f035fe6
-/-- A node's content under a valuation, given the contents of the older
-nodes (`memo`) and the nodes' types. A value's content is its value: a value
+/-- What a node's definition gives it under a valuation, given the contents
+of the older nodes (`memo`) and the nodes' types. A value's is its value: a value
 of its own the valuation's, a row's result its Result value at its operands,
 a read the part of its version's content its path selects, the content
 itself along no path, a reference included, a measure the
@@ -341,7 +378,7 @@ consumption; a conditional version the new or the old by its condition; a
 joined version the version the input taken passes; a header version the
 entering content with each place the body may write holding the header's
 own content. -/
-def evalNode (σ : StateSetting) (v : SValuation) (memo : List (String × Option Held))
+def nodeContent (σ : StateSetting) (v : SValuation) (memo : List (String × Option Held))
     (tyOf : String → Option σ.Ty) (n : SNode σ) : Option Held :=
   match n.kind with
   | .val .own => v.own n.name
@@ -401,20 +438,47 @@ def evalNode (σ : StateSetting) (v : SValuation) (memo : List (String × Option
         some (.owned (pats.foldl (fun acc pat => overlay σ acc h ty pat) o))
       | _, _, _ => none
 
+-- spec STATE-2 6cf37f4ca4a68aec
+/-- A node's content under a valuation: a version's is what its definition
+gives it, and a value's is what its definition gives it where that lies in
+the range of the value's type. A value lies in its type's range wherever it
+is read [STATE-2's type row], so a definition that gives another content at
+an arrival gives the value none there: a value of its own of a branch the
+arrival did not take, which the valuation may give anything. No node an
+arrival's own path makes is touched, each having a value of its type
+(`NewNodesTaken`). -/
+def evalNode (σ : StateSetting) (v : SValuation) (memo : List (String × Option Held))
+    (tyOf : String → Option σ.Ty) (n : SNode σ) : Option Held :=
+  match n.kind with
+  | .val _ => Option.filter (fun h => inTypeRange σ h n.ty) (nodeContent σ v memo tyOf n)
+  | .ver _ => nodeContent σ v memo tyOf n
+
 /-- The content of every node of a state under a valuation, by name, each
 node after the older ones it names. -/
 def evalAll (σ : StateSetting) (v : SValuation) (st : State σ) : List (String × Option Held) :=
   st.nodes.foldr (fun n memo => (n.name, evalNode σ v memo st.tyOf n) :: memo) []
 
-/-- The root of the frame of a state's values a node gives: a value with a
-content, bound to it by its name, with its type. A value is no storage, so
-its root is a binding of its own name, which only a reference value's
-validity reads. -/
+-- spec STATE-1 6b86ef172e8ca499
+/-- What the frame of a state's values binds a value to: its content, or,
+where it has none, the content `defaultHeld` gives its type. STATE-1's
+valuation is free where a value's definition gives nothing at the arrival,
+and STATE-2's type row, DER-1's problem and STATE-4's supremum take each
+value's range with no condition; the model takes the least value. -/
+def frameHeld (σ : StateSetting) (memo : List (String × Option Held)) (n : SNode σ) : Option Held :=
+  match contentIn memo n.name with
+  | some h => some h
+  | none => defaultHeld σ n.ty
+
+/-- The root of the frame of a state's values a node gives: a value, bound
+by its name to what `frameHeld` gives it, with its type. A value is no
+storage, so its root is a binding of its own name, which only a reference
+value's validity reads. -/
 def frameEntry (σ : StateSetting) (memo : List (String × Option Held)) (n : SNode σ) :
     Option (RootEntry σ.toRelSetting) :=
-  match n.kind, contentIn memo n.name with
-  | .val _, some h => some { name := n.name, root := .binding ([], 0) n.name, held := h, ty := n.ty }
-  | _, _ => none
+  match n.kind with
+  | .val _ =>
+    (frameHeld σ memo n).map fun h => { name := n.name, root := .binding ([], 0) n.name, held := h, ty := n.ty }
+  | .ver _ => none
 
 -- spec STATE-1 6b86ef172e8ca499
 /-- The frame a state's facts are read in under a valuation: each value the
@@ -429,32 +493,54 @@ an input that was not left out. -/
 def SValuation.choosesIn {σ : StateSetting} (v : SValuation) (st : State σ) : Prop :=
   ∀ e ∈ st.joins, v.holds e.1 = true → ∃ i ∈ e.2.2, v.took e.2.1 = some i
 
+/-- The names a clause reads, its bound variables left out. -/
+def Stated.names : Stated → List String
+  | .rel r => r.names
+  | .range c =>
+    let bound := c.binders.map (·.var)
+    ((c.binders.flatMap fun b => b.lo.names ++ b.hi.names) ++ c.guards.flatMap Rel.names ++
+      c.concl.flatMap Rel.names).eraseDups.filter (!bound.contains ·)
+
 -- spec STATE-1 6b86ef172e8ca499
+-- spec STATE-2 6cf37f4ca4a68aec
 /-- Each fact of a state whose condition holds is true under a valuation, in
-the frame of the state's values and these stores. -/
+the frame of the state's values and these stores, and each value a fact of a
+value's type whose condition holds names has a content of its own. STATE-2's
+type row enters where the value is read, so that fact says the value exists
+there; the frame's least value (`frameHeld`) stands only for a value whose
+type facts' conditions do not hold at the arrival. -/
 def FactsHold (σ : StateSetting) (st : State σ) (v : SValuation) (entry now : Store)
     (history : σ.History) : Prop :=
   ∀ fact ∈ st.facts, v.holds fact.cond = true →
-    Holds σ.toRelSetting (frameOf σ st (evalAll σ v st) entry now history) fact.stated
+    Holds σ.toRelSetting (frameOf σ st (evalAll σ v st) entry now history) fact.stated ∧
+    (fact.source = .type → ∀ x ∈ fact.stated.names, st.isVal x = true →
+      (contentIn (evalAll σ v st) x).isSome = true)
 
 -- spec STATE-1 6b86ef172e8ca499
 /-- STATE-1's meaning of a state for a frame of chapter 10, under a
 valuation: the valuation chooses among each join's inputs; the frame binds
 no variable; its roots are the names the state reads, each a name whose
 root's version has a content, holding that content with the version's type,
-and every such name is one; the frame's store at the point holds each root's
-content at the root's place, and its store at the function's entry the
-content of the root's version at entry, where the state has one; and every
-fact whose condition holds is true. -/
+and every such name is one; each root of the frame holds a value of its
+type; the frame's store at the point holds each root's content at the root's
+place, a value of the type of the root's version, and its store at the
+function's entry the content of the root's version at entry, a value of that
+version's type, where the state has one; and every fact whose condition
+holds is true. The stores' typing is part L3's fact about them, which a
+referent, no root of the frame but what its stores hold at the place a
+root's reference names, needs. -/
 def ModelsUnder (σ : StateSetting) (st : State σ) (f : RelFrame σ.toRelSetting) (v : SValuation) : Prop :=
   v.choosesIn st ∧ f.bound = [] ∧
   (∀ e ∈ f.roots, ∃ r ver, st.names.lookup e.name = some r ∧ st.roots.lookup r = some ver ∧
       contentIn (evalAll σ v st) ver = some e.held ∧ st.tyOf ver = some e.ty) ∧
+  (∀ e ∈ f.roots, typedHeld σ e.held e.ty = true) ∧
   (∀ x r ver h, st.names.lookup x = some r → st.roots.lookup r = some ver →
       contentIn (evalAll σ v st) ver = some h → ∃ e ∈ f.roots, e.name = x) ∧
   (∀ r ∈ st.roots, ∀ p, v.place r.1 = some p →
       f.now.get? p = contentIn (evalAll σ v st) r.2 ∧
-      (st.has (entryVerName r.1) = true → f.entry.get? p = contentIn (evalAll σ v st) (entryVerName r.1))) ∧
+      (∀ h ty, f.now.get? p = some h → st.tyOf r.2 = some ty → typedHeld σ h ty = true) ∧
+      (st.has (entryVerName r.1) = true → f.entry.get? p = contentIn (evalAll σ v st) (entryVerName r.1) ∧
+        ∀ h ty, f.entry.get? p = some h → st.tyOf (entryVerName r.1) = some ty → typedHeld σ h ty = true)) ∧
   FactsHold σ st v f.entry f.now f.history
 
 /-- A state describes a frame when some valuation makes it so: the frames
@@ -477,20 +563,67 @@ structure ArrivalAt (σ : StateSetting) where
 /-- STATE-1 for one arrival, under a valuation consistent with it: the
 valuation's places and join choices are the arrival's; every root of the
 state holds in the arrival's store the content the state gives its version,
-which where it is an owned value is a value of the version's type, and held
-at the activation's entry the content of its version at entry, where the
+a value of the version's type, and held at the activation's entry the
+content of its version at entry, a value of that version's type, where the
 state has one; and every fact whose condition holds is true. -/
 def CoversUnder (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (v : SValuation) : Prop :=
   v.took = a.took ∧ v.place = a.place ∧ v.choosesIn st ∧
   (∀ r ∈ st.roots, ∃ p, a.place r.1 = some p ∧ a.store.get? p = contentIn (evalAll σ v st) r.2 ∧
-      (∀ w ty, a.store.get? p = some (.owned w) → st.tyOf r.2 = some ty → σ.typed w ty = true) ∧
-      (st.has (entryVerName r.1) = true → a.entry.get? p = contentIn (evalAll σ v st) (entryVerName r.1))) ∧
+      (∀ h ty, a.store.get? p = some h → st.tyOf r.2 = some ty → typedHeld σ h ty = true) ∧
+      (st.has (entryVerName r.1) = true → a.entry.get? p = contentIn (evalAll σ v st) (entryVerName r.1) ∧
+        ∀ h ty, a.entry.get? p = some h → st.tyOf (entryVerName r.1) = some ty → typedHeld σ h ty = true)) ∧
   FactsHold σ st v a.entry a.store a.history
 
 /-- A state covers an arrival when some valuation consistent with it makes
 STATE-1 hold. -/
 def Covers (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) : Prop :=
   ∃ v, CoversUnder σ st a v
+
+/-- The root of the point frame a name in scope gives: where its root's
+version has a content, the name holding it with the version's type, at the
+root its place has in the arrival, whose validity a referent selection
+reads. -/
+def pointEntry (σ : StateSetting) (st : State σ) (v : SValuation) (x : String) :
+    Option (RootEntry σ.toRelSetting) :=
+  match st.names.lookup x with
+  | some r =>
+    match st.rootVer r, v.place r with
+    | some ver, some p =>
+      match contentIn (evalAll σ v st) ver, st.tyOf ver with
+      | some h, some ty => some { name := x, root := p.root, held := h, ty }
+      | _, _ => none
+    | _, _ => none
+  | none => none
+
+/-- The frame of the names a state reads at an arrival, under a valuation:
+each name in scope whose root's version has a content, holding it with the
+version's type, between the arrival's stores. A state that covers the
+arrival describes it (`StateProof.coversUnder_models`). -/
+def pointFrame (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) : RelFrame σ.toRelSetting :=
+  { entry := a.entry, now := a.store, history := a.history,
+    roots := st.names.filterMap fun p => pointEntry σ st v p.1 }
+
+/-- Whether a read reaches what a frame holds: a name is a root of the frame
+or a const it reads, and a referent selection follows a valid reference to a
+place the store holds, at the point or at the function's entry as the read
+says. -/
+def readHolds (σ : RelSetting) (f : RelFrame σ) (t : Term) : Bool :=
+  match readAt σ f false t with
+  | some (.place s p, _, _) => (s.get? p).isSome
+  | some _ => true
+  | none => (evalVal σ f t).isSome
+
+/-- Whether each read of a list reaches what a frame holds (`readHolds`). -/
+def frameReads (σ : StateSetting) (f : RelFrame σ.toRelSetting) (ts : List Term) : Bool :=
+  ts.all (readHolds σ.toRelSetting f)
+
+/-- What the reads of a list reach holds values at an arrival: in the point
+frame of every valuation that covers it, each read reaches what the frame
+holds. A consumed place is read nowhere [OWN-17], and a reference that is
+read is valid, which part L4 gives (its `NoHoleObserved` is the statement
+nearest to it). -/
+def ReadsHeld (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (ts : List Term) : Prop :=
+  ∀ v, CoversUnder σ st a v → frameReads σ (pointFrame σ st v a) ts = true
 
 /-- Whether two machine values are one: the same value tree, an integer of
 one width and signedness and a float of one format and encoding, so the
@@ -516,10 +649,11 @@ structure CoverReport where
   problems : List String := []
 
 /-- Decide STATE-1 for an arrival under a valuation whose places and join
-choices are the arrival's: each root's content, its type and its content at
-entry, each join's choice, and each fact whose condition holds, decided over
-its finite ranges. `kind`
-names the transfer that made each version, for the report. -/
+choices are the arrival's: each root's content and its type, its content at
+entry and that content's type, each join's choice, and each fact whose
+condition holds, decided over its finite ranges, with, for a fact of a
+value's type, that the value it names has a content. `kind` names the
+transfer that made each version, for the report. -/
 def checkCovers (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (v : SValuation)
     (kind : String → String) : CoverReport :=
   let memo := evalAll σ v st
@@ -536,20 +670,30 @@ def checkCovers (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (v : SVal
       let r := if sameHeld (a.store.get? p) (contentIn memo ver) then r
         else { r with problems := r.problems ++ [s!"the root {root} does not hold the content of its version {ver}"] }
       let r := match a.store.get? p, st.tyOf ver with
-        | some (.owned w), some ty =>
-          if σ.typed w ty then r
+        | some h, some ty =>
+          if typedHeld σ h ty then r
           else { r with problems := r.problems ++ [s!"the root {root} does not hold a value of its version's type"] }
         | _, _ => r
-      if st.has (entryVerName root) && !sameHeld (a.entry.get? p) (contentIn memo (entryVerName root)) then
-        { r with problems := r.problems ++
-          [s!"the root {root} did not hold the content of its version at entry at the activation's entry"] }
+      if st.has (entryVerName root) then
+        let r := if sameHeld (a.entry.get? p) (contentIn memo (entryVerName root)) then r
+          else { r with problems := r.problems ++
+            [s!"the root {root} did not hold the content of its version at entry at the activation's entry"] }
+        match a.entry.get? p, st.tyOf (entryVerName root) with
+        | some h, some ty =>
+          if typedHeld σ h ty then r
+          else { r with problems := r.problems ++
+            [s!"the root {root} did not hold a value of its version's type at the activation's entry"] }
+        | _, _ => r
       else r
     | none => { r with problems := r.problems ++ [s!"the root {root} has no place"] }) r
   st.facts.foldl (fun r fact =>
     if v.holds fact.cond then
       let r := { r with facts := r.facts ++ [fact.source] }
-      if decideStated σ.toRelSetting fr fact.stated then r
-      else { r with problems := r.problems ++ [s!"the fact {fact.id} ({fact.source.text}) is not true"] }
+      let r := if decideStated σ.toRelSetting fr fact.stated then r
+        else { r with problems := r.problems ++ [s!"the fact {fact.id} ({fact.source.text}) is not true"] }
+      if fact.source == .type && fact.stated.names.any (fun x => st.isVal x && (contentIn memo x).isNone) then
+        { r with problems := r.problems ++ [s!"the fact {fact.id} ({fact.source.text}) names a value with no content"] }
+      else r
     else r) r
 
 -- spec STATE-1 1bd97dd118f67560

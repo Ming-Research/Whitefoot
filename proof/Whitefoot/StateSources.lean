@@ -282,14 +282,6 @@ def Stated.toValues (m : ReadMap) : Stated → Stated
       guards := c.guards.map (·.toValues m bound),
       concl := c.concl.map (·.toValues m bound) }
 
-/-- The names a clause reads, its bound variables left out. -/
-def Stated.names : Stated → List String
-  | .rel r => r.names
-  | .range c =>
-    let bound := c.binders.map (·.var)
-    ((c.binders.flatMap fun b => b.lo.names ++ b.hi.names) ++ c.guards.flatMap Rel.names ++
-      c.concl.flatMap Rel.names).eraseDups.filter (!bound.contains ·)
-
 /-- Whether each binder's range reads, of a range clause's bound variables
 `vars`, only those bound by the binders before it (`bound`), which hold
 values when it is read. -/
@@ -411,6 +403,105 @@ prefix of a longer one left out. -/
 def Stated.namedReads (s : Stated) : List Term :=
   let rs := s.reads
   rs.filter fun t => !rs.any fun u => (Term.prefixes u).any (·.beq t)
+
+/-- The name a read of a root reads, where it is one: a name, a name's value
+at the function's entry, or the referent a name selects at the point or at
+entry. -/
+def Term.rootName? : Term → Option String
+  | .name x => some x
+  | .entry (.name x) => some x
+  | .deref (.name x) => some x
+  | .deref (.entry (.name x)) => some x
+  | _ => none
+
+/-- The reads of a list that read a root, of a name `bound` does not hold. -/
+def rootReadsOf (bound : List String) (ts : List Term) : List Term :=
+  ts.filter fun t => (t.rootName?.map fun x => !bound.contains x).getD false
+
+/-- The reads of a root a clause makes: a name, a name's value at entry, or
+the referent a name selects at the point or at entry, the name being one the
+clause's own binders do not bind. -/
+def Stated.rootReads : Stated → List Term
+  | .rel r => rootReadsOf [] r.reads
+  | .range c => rootReadsOf (c.binders.map (·.var)) (Stated.range c).reads
+
+/-- The reads of a root an obligation makes: its clauses', and those of the
+term of a `defined` obligation. -/
+def Obligation.rootReads : Obligation → List Term
+  | .defined _ _ t => rootReadsOf [] t.reads
+  | .holds _ _ s _ => s.rootReads
+  | .routed _ _ s => s.rootReads
+  | .entails ps g => ps.flatMap Stated.rootReads ++ g.rootReads
+
+-- spec STATE-1 6b86ef172e8ca499
+/-- What part L8 asks of the one derivation (part L9): what it derives in a
+state holds in each frame the state describes in which the obligation's
+reads of roots reach what the frame holds (`frameReads`). A consumed binding
+stays a name in scope whose root holds no value, so a frame a state
+describes may lack a name an obligation reads, and a derivation that takes a
+read's type range is sound only where the read holds a value. Part L7's
+`DerivationSound` asks it of every described frame, which no such
+derivation meets; `StateProof.derivesSound_derivationSound` gives it of the
+derivation whose states pair a state with the reads held. -/
+def DerivesSound (σ : StateSetting) (derives : State σ → Obligation → Bool) : Prop :=
+  ∀ (st : State σ) (o : Obligation) (f : RelFrame σ.toRelSetting),
+    derives st o = true → Models σ st f → frameReads σ f o.rootReads = true →
+      ObligationHolds σ.toRelSetting f o
+
+namespace State
+
+variable {σ : StateSetting}
+
+/-- The reads `valuesFor` makes of names in scope, as reads of the names a
+point reads: each name whose root has a version, and the referent it selects
+where its value is a reference of one path. -/
+def valueReads (st : State σ) (xs : List String) : List Term :=
+  xs.flatMap fun x =>
+    match st.names.lookup x with
+    | some r =>
+      match st.rootVer r with
+      | some ver =>
+        if ((st.readInto ("v " ++ ver) r []).singleTarget ("v " ++ ver)).isSome then [.name x, .deref (.name x)]
+        else [.name x]
+      | none => []
+    | none => []
+
+/-- The reads a transfer that adds clauses over the names a point reads
+makes: those `valuesFor` makes of the names the clauses read, and each
+clause's reads of roots. -/
+def readsFor (st : State σ) (ss : List Stated) : List Term :=
+  st.valueReads (ss.flatMap Stated.names).eraseDups ++ ss.flatMap Stated.rootReads
+
+end State
+
+/-- Whether the reads `valuesFor` makes of names hold values at an arrival,
+over its store and no valuation: each name in scope whose root has a version
+has a root whose place holds a content, and where `valuesFor` reads the
+name's referent, its value being a reference of one path, the place the
+reference held there names holds one. -/
+def heldAt (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (xs : List String) : Bool :=
+  xs.all fun x =>
+    match st.names.lookup x with
+    | some r =>
+      match st.rootVer r, a.place r with
+      | some ver, some p =>
+        match a.store.get? p with
+        | some h =>
+          if ((st.readInto ("v " ++ ver) r []).singleTarget ("v " ++ ver)).isSome then
+            match h with
+            | .ref q => (a.store.get? q).isSome
+            | _ => true
+          else true
+        | none => false
+      | some _, none => false
+      | none, _ => true
+    | none => true
+
+/-- The reads `valuesFor` makes of names hold values at an arrival
+(`heldAt`): a consumed place is read nowhere [OWN-17], which part L4
+gives. -/
+def HeldAt (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (xs : List String) : Prop :=
+  heldAt σ st a xs = true
 
 /-- The paths at or below a reference parameter's referent that a function's
 effect row and its relations name [STATE-6]. -/
