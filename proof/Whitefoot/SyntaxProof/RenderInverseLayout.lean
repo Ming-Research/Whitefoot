@@ -129,6 +129,42 @@ theorem gapB_sep (q : Piece) (x : Piece) (k : String) (n : Tree) :
     rw [bytesOf_lf]
     rfl
 
+/-! ## Equations of rendering and tokens -/
+
+theorem renderNode_leaf (d : Nat) (pend : Option (Nat × Bool)) (t : Tok) :
+    renderNode d pend (.leaf t) = [{ tok := t, parent := "", brk := pend }] := by
+  simp only [renderNode]
+
+theorem renderNode_node (d : Nat) (pend : Option (Nat × Bool)) (p : String) (kids : List Tree) :
+    renderNode d pend (.node p kids) = renderKids p d (splitHeader p kids) pend 0 false false kids := by
+  simp only [renderNode]
+
+theorem renderKids_nil (p : String) (d : Nat) (sp : Bool) (pend : Option (Nat × Bool)) (inside : Nat)
+    (afterOpen inHeader : Bool) : renderKids p d sp pend inside afterOpen inHeader [] = [] := by
+  simp only [renderKids]
+
+theorem tokens_leaf (t : Tok) : (Tree.leaf t).tokens = [t] := by
+  simp only [Tree.tokens]
+
+theorem tokens_node (p : String) (ks : List Tree) : (Tree.node p ks).tokens = Tree.tokensList ks := by
+  simp only [Tree.tokens]
+
+theorem tokensList_nil : Tree.tokensList [] = [] := by
+  simp only [Tree.tokensList]
+
+theorem tokensList_cons (n : Tree) (ns : List Tree) :
+    Tree.tokensList (n :: ns) = n.tokens ++ Tree.tokensList ns := by
+  simp only [Tree.tokensList]
+
+/-- The children of a node rendered from its start: a node child at depth
+zero renders its own children with the line boundary given. -/
+theorem renderKids_node0 (p : String) (d : Nat) (sp : Bool) (pend : Option (Nat × Bool)) (q : String)
+    (kids rest : List Tree) :
+    renderKids p d sp pend 0 false false (.node q kids :: rest) =
+      renderKids q d (splitHeader q kids) pend 0 false false kids ++ renderKids p d sp none 0 false false rest := by
+  rw [renderKids_node]
+  simp [renderNode_node]
+
 /-! ## The first piece of a node -/
 
 theorem leafStep_init (p : String) (d : Nat) (sp : Bool) (pend : Option (Nat × Bool)) (s : String) :
@@ -168,10 +204,8 @@ theorem kids_first {ks : List Tree} (h : Leads ks) :
     intro p d sp pend
     have e : ∀ pd : Option (Nat × Bool), renderKids p d sp pd 0 false false (.node q kids :: rest) =
         renderKids q d (splitHeader q kids) pd 0 false false kids ++
-          renderKids p d sp none 0 false false rest := by
-      intro pd
-      rw [renderKids_node]
-      first | rfl | (simp only [renderNode]; rfl)
+          renderKids p d sp none 0 false false rest :=
+      fun pd => renderKids_node0 p d sp pd q kids rest
     obtain ⟨e1, e2⟩ := ih q d (splitHeader q kids) pend
     rw [e pend, e none, e1, withBrk_append _ _ _ e2]
     exact ⟨rfl, fun h0 => e2 (List.append_eq_nil_iff.mp h0).1⟩
@@ -179,8 +213,12 @@ theorem kids_first {ks : List Tree} (h : Leads ks) :
 theorem node_first {n : Tree} (h : Leads [n]) (d : Nat) (pend : Option (Nat × Bool)) :
     renderNode d pend n = withBrk pend (renderNode d none n) ∧ renderNode d none n ≠ [] := by
   cases h with
-  | leaf => exact ⟨rfl, List.cons_ne_nil _ _⟩
-  | @node p kids _ hk => exact kids_first hk p d (splitHeader p kids) pend
+  | leaf =>
+    simp only [renderNode_leaf]
+    exact ⟨rfl, List.cons_ne_nil _ _⟩
+  | @node p kids _ hk =>
+    simp only [renderNode_node]
+    exact kids_first hk p d (splitHeader p kids) pend
 
 /-! ## The lines inside a node -/
 
@@ -244,18 +282,21 @@ theorem renderNode_inner : ∀ (d : Nat) (pend : Option (Nat × Bool)) (n : Tree
     Inner d pend (renderNode d pend n)
   | d, pend, .leaf t => by
     intro y hy
+    rw [renderNode_leaf] at hy
     have hy' : y = { tok := t, parent := "", brk := pend } := List.mem_singleton.mp hy
     subst hy'
     exact .inl rfl
-  | d, pend, .node p kids =>
-    renderKids_inner p d (splitHeader p kids) pend 0 false false kids (fun h => absurd h Bool.false_ne_true)
+  | d, pend, .node p kids => by
+    rw [renderNode_node]
+    exact renderKids_inner p d (splitHeader p kids) pend 0 false false kids (fun h => absurd h Bool.false_ne_true)
 
 theorem renderKids_inner : ∀ (p : String) (d : Nat) (sp : Bool) (pend : Option (Nat × Bool)) (inside : Nat)
     (afterOpen inHeader : Bool) (ks : List Tree), (afterOpen = true → 1 ≤ inside) →
     Inner d pend (renderKids p d sp pend inside afterOpen inHeader ks)
   | _, _, _, _, _, _, _, [], _ => by
     intro y hy
-    first | cases hy | simp [renderKids] at hy
+    rw [renderKids_nil] at hy
+    cases hy
   | p, d, sp, pend, inside, afterOpen, inHeader, .leaf t :: rest, hao => by
     rw [renderKids_leaf]
     obtain ⟨h1, h2⟩ := leafStep_props p d sp pend inside afterOpen inHeader t hao
@@ -296,21 +337,27 @@ end
 mutual
 theorem renderNode_toks : ∀ (d : Nat) (pend : Option (Nat × Bool)) (n : Tree),
     (renderNode d pend n).map (·.tok) = n.tokens
-  | _, _, .leaf _ => rfl
-  | d, pend, .node p kids => renderKids_toks p d (splitHeader p kids) pend 0 false false kids
+  | _, _, .leaf _ => by
+    simp only [renderNode_leaf, tokens_leaf, List.map_cons, List.map_nil]
+  | d, pend, .node p kids => by
+    rw [renderNode_node, tokens_node]
+    exact renderKids_toks p d (splitHeader p kids) pend 0 false false kids
 
 theorem renderKids_toks : ∀ (p : String) (d : Nat) (sp : Bool) (pend : Option (Nat × Bool)) (inside : Nat)
     (afterOpen inHeader : Bool) (ks : List Tree),
     (renderKids p d sp pend inside afterOpen inHeader ks).map (·.tok) = Tree.tokensList ks
-  | _, _, _, _, _, _, _, [] => rfl
+  | _, _, _, _, _, _, _, [] => by
+    simp only [renderKids_nil, tokensList_nil, List.map_nil]
   | p, d, sp, pend, inside, afterOpen, inHeader, .leaf t :: rest => by
     have ih := renderKids_toks p d sp none (leafStep p d sp pend inside afterOpen inHeader t.text).2.1
       (leafStep p d sp pend inside afterOpen inHeader t.text).2.2.1
       (leafStep p d sp pend inside afterOpen inHeader t.text).2.2.2 rest
-    have e : Tree.tokensList (.leaf t :: rest) = t :: Tree.tokensList rest := rfl
+    have e : Tree.tokensList (.leaf t :: rest) = t :: Tree.tokensList rest := by
+      simp only [tokensList_cons, tokens_leaf, List.singleton_append]
     rw [renderKids_leaf, List.map_cons, ih, e]
   | p, d, sp, pend, inside, afterOpen, inHeader, .node q kids :: rest => by
-    have e : Tree.tokensList (.node q kids :: rest) = (Tree.node q kids).tokens ++ Tree.tokensList rest := rfl
+    have e : Tree.tokensList (.node q kids :: rest) = (Tree.node q kids).tokens ++ Tree.tokensList rest :=
+      tokensList_cons _ _
     have ih := renderKids_toks p d sp none inside false inHeader rest
     rw [renderKids_node, List.map_append, ih, e]
     by_cases hi : inside > 0
@@ -323,7 +370,7 @@ end
 
 /-- The pieces of an item that leads with a leaf: a first piece that takes
 the line boundary given, and pieces whose line boundaries lie inside it. -/
-theorem item_pieces {n : Tree} (h : Leads [n]) : ∃ x xs,
+theorem item_pieces {n : Tree} (h : Leads [n]) : ∃ (x : Piece) (xs : List Piece),
     (∀ pend, renderNode 0 pend n = { x with brk := pend } :: xs) ∧
       (∀ y ∈ xs, InnerBrk 0 y) ∧ x.tok :: xs.map (·.tok) = n.tokens := by
   obtain ⟨_, hne⟩ := node_first h 0 none
@@ -331,8 +378,7 @@ theorem item_pieces {n : Tree} (h : Leads [n]) : ∃ x xs,
   | nil => exact absurd hr hne
   | cons x xs =>
     refine ⟨x, xs, fun pend => ?_, fun y hy => ?_, ?_⟩
-    · rw [(node_first h 0 pend).1, hr]
-      rfl
+    · simp only [(node_first h 0 pend).1, hr, withBrk]
     · have hi := renderNode_inner 0 none n y (by rw [hr]; exact List.mem_cons_of_mem _ hy)
       rcases hi with hi | hi
       · exact .inl hi
@@ -486,7 +532,7 @@ theorem quiet_spaces : ∀ (ls : Bool) (m : Nat), quietAfter ls (List.replicate 
 
 theorem lastLF_spaces : ∀ (ls : Bool) (m : Nat), lastLF ls (List.replicate (m + 1) 32) = false
   | _, 0 => rfl
-  | _, m + 1 => lastLF_spaces _ m
+  | _, m + 1 => lastLF_spaces (32 == 10) m
 
 /-- The bytes after an item's first piece: no line that begins in them begins
 with a lower byte, and they end inside a line. -/

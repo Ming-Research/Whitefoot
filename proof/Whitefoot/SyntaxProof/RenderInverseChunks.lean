@@ -302,7 +302,7 @@ theorem segments_bounds (kind : RecordKind) (bs : Bytes) (hne : bs ≠ []) (s e 
   rw [hb, ite_eq_right Bool.false_ne_true] at h
   obtain ⟨hs, he⟩ := mem_adjacent _ s e h
   rw [List.mem_eraseDups] at hs he
-  simp only [List.mem_cons, List.mem_append, List.mem_singleton, List.not_mem_nil] at hs he
+  simp only [List.mem_cons, List.mem_append, List.mem_singleton, List.not_mem_nil, or_assoc] at hs he
   exact ⟨hs, he⟩
 
 /-- The segments of a record that is one LF. -/

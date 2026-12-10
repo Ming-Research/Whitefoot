@@ -52,16 +52,13 @@ theorem itemsIn_all (ns : List Tree) : itemsIn ns 0 ns.length = ns := by
   unfold itemsIn
   simp
 
-theorem tokens_node (p : String) (ks : List Tree) : (Tree.node p ks).tokens = Tree.tokensList ks := rfl
-
 theorem tokensList_single (n : Tree) : Tree.tokensList [n] = n.tokens := by
-  show n.tokens ++ Tree.tokensList [] = n.tokens
-  exact List.append_nil _
+  rw [tokensList_cons, tokensList_nil, List.append_nil]
 
 theorem mem_tokensList : ∀ {ns : List Tree} {n : Tree} {u : Tok}, n ∈ ns → u ∈ n.tokens → u ∈ Tree.tokensList ns
   | [], _, _, hn, _ => by simp at hn
   | m :: ms, n, u, hn, hu => by
-    show u ∈ m.tokens ++ Tree.tokensList ms
+    rw [tokensList_cons]
     rcases List.mem_cons.mp hn with rfl | hn
     · exact List.mem_append_left _ hu
     · exact List.mem_append_right _ (mem_tokensList hn hu)
@@ -195,7 +192,9 @@ theorem form_run (hRL : RenderLexes) {kind : RecordKind} {ns : List Tree} (hl : 
     (hv : Shapes (.ref kind.start) [.node kind.start (itemsIn ns a b)]) :
     ∃ T, formSegment 0 (bytesIn ns a b) = .ok T ∧ Same T (Tree.tokensList (itemsIn ns a b)) := by
   obtain ⟨hs', hm'⟩ := run_facts hs hm a b
-  obtain ⟨T, hf, hT⟩ := hRL kind (.node kind.start (itemsIn ns a b)) hv hs' hm'
+  obtain ⟨T, hf, hT⟩ := hRL kind (.node kind.start (itemsIn ns a b)) hv
+    (by rw [tokens_node]; exact hs') (by rw [tokens_node]; exact hm')
+  rw [tokens_node] at hT
   rw [rendering_bytes kind.start (itemsIn ns a b) (fun n hn => hl n (mem_itemsIn hn))] at hf
   refine ⟨T, ?_, hT⟩
   obtain ⟨g, hg, e⟩ := bytesIn_eq ns hab hb
@@ -332,13 +331,16 @@ theorem derives_rows : ∀ {L : List Tree},
     (∀ n ∈ L, Shapes (.ref "package_decl") [n] ∨ Shapes (.ref "module_row") [n] ∨
       Shapes (.ref "entry_decl") [n]) →
     Derives (.star (.alt [.ref "package_decl", .ref "module_row", .ref "entry_decl"])) (Tree.tokensList L)
-  | [], _ => .starNil
+  | [], _ => by
+    rw [tokensList_nil]
+    exact .starNil
   | n :: L, h => by
     have hn : Derives (.alt [.ref "package_decl", .ref "module_row", .ref "entry_decl"]) n.tokens := by
       rcases h n (by simp) with h1 | h1 | h1
       · exact .alt (by simp) (derives_iff_shapes.mpr ⟨[n], h1, tokensList_single n⟩)
       · exact .alt (by simp) (derives_iff_shapes.mpr ⟨[n], h1, tokensList_single n⟩)
       · exact .alt (by simp) (derives_iff_shapes.mpr ⟨[n], h1, tokensList_single n⟩)
+    rw [tokensList_cons]
     exact .starCons hn (derives_rows (fun m hm => h m (List.mem_cons_of_mem _ hm)))
 
 /-! ## What the proof reads of a record's items -/
@@ -359,7 +361,8 @@ theorem source_runs (hRL : RenderLexes) {ns : List Tree} (hi : ∀ n ∈ ns, Sha
   have hv : ∀ a b, Shapes (.ref "program") [.node "program" (itemsIn ns a b)] :=
     fun a b => source_valid (fun n hn => hi n (mem_itemsIn hn))
   refine ⟨hl, fun a b hab hb => form_run hRL (kind := .source) hl hs hm hab hb (hv a b), fun a b => ?_⟩
-  exact derives_iff_shapes.mpr ⟨[.node "program" (itemsIn ns a b)], hv a b, tokensList_single _⟩
+  exact derives_iff_shapes.mpr ⟨[.node "program" (itemsIn ns a b)], hv a b,
+    by rw [tokensList_single, tokens_node]⟩
 
 theorem graph_runs (hRL : RenderLexes) (hDet : LexDeterministic) {P M E : List Tree}
     (hP : ∀ n ∈ P, Shapes (.ref "package_decl") [n]) (hM : ∀ n ∈ M, Shapes (.ref "module_row") [n])
@@ -460,7 +463,7 @@ theorem chain_pass (hDet : LexDeterministic) (hRec : RecognitionExact) {kind : R
     have h0 : itemsIn ns ns.length ns.length = [] := by
       unfold itemsIn
       rw [Nat.sub_self, List.take_zero]
-    rw [h0]
+    rw [h0, tokensList_nil]
     unfold Same
     rfl
   | (s, e) :: rest, a, ha, hc, hb => by
@@ -594,21 +597,28 @@ theorem renderParseInverse_of (hRL : RenderLexes) (hShaped : LexShaped) (hDet : 
     cases kind with
     | source =>
       obtain ⟨ns, rfl, hi⟩ := source_inv hsh
+      rw [tokens_node] at hs hm
       exact ⟨ns, rfl, source_runs hRL hi hs hm⟩
     | graph =>
       obtain ⟨P, M, E, rfl, hP, hM, hne, hE⟩ := graph_inv hsh
+      rw [tokens_node] at hs hm
       exact ⟨_, rfl, graph_runs hRL hDet hP hM hne hE hs hm⟩
   obtain ⟨ns, rfl, hr⟩ := hkind
   have hpass' : ∀ x ∈ Tree.tokensList ns, x.shaped = true ∧ Passes x :=
-    fun x hx => hpass x (by rw [← htt]; exact hx)
+    fun x hx => hpass x (by rw [← htt, tokens_node]; exact hx)
   have hseg : (∀ r ∈ segJudged kind (bytesOf (rendering (.node kind.start ns))), r.1 = []) ∧
       Same ((segJudged kind (bytesOf (rendering (.node kind.start ns)))).flatMap (·.2)) (Tree.tokensList ns) := by
     rw [rendering_bytes kind.start ns hr.lead]
     by_cases hne : ns = []
     · subst hne
-      have hd : Derives (.ref kind.segmentStart) [] := hr.derives 0 0
+      have hd := hr.derives 0 0
+      have hi0 : itemsIn [] 0 0 = [] := by
+        unfold itemsIn
+        simp
+      rw [hi0, tokensList_nil] at hd
       obtain ⟨h1, h2⟩ := empty_pass hRec kind hd
       refine ⟨h1, ?_⟩
+      rw [tokensList_nil]
       show Same ((segJudged kind [10]).flatMap (·.2)) []
       unfold Same
       rw [h2]
@@ -623,7 +633,7 @@ theorem renderParseInverse_of (hRL : RenderLexes) (hShaped : LexShaped) (hDet : 
   have hder' : Derives (.ref kind.start)
       ((segJudged kind (bytesOf (rendering (.node kind.start ns)))).flatMap (·.2)) := by
     have h0 : Derives (.ref kind.start) (Tree.tokensList ns) :=
-      derives_iff_shapes.mpr ⟨[.node kind.start ns], hsh, tokensList_single _⟩
+      derives_iff_shapes.mpr ⟨[.node kind.start ns], hsh, by rw [tokensList_single, tokens_node]⟩
     exact derives_of_same h0 hsame
   obtain ⟨n, hn⟩ := (hRec kind.start _).2 (start_mem kind) hsh' hder'
   obtain ⟨hshn, hnt⟩ := (hRec kind.start _).1 (start_isSome kind) n hn
@@ -640,7 +650,7 @@ theorem renderParseInverse_of (hRL : RenderLexes) (hShaped : LexShaped) (hDet : 
     obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hx
     rw [shaped_eraseTok]
     exact hsh' y (by rw [← hnt]; exact hy)
-  · rw [tokens_erase, tokens_erase, hnt]
+  · rw [tokens_erase, tokens_erase, hnt, tokens_node]
     exact hsame
 
 end RenderInv
