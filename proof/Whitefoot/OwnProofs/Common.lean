@@ -206,6 +206,23 @@ theorem lifecycleWrite_strands {m m' : Machine P} {s : StrandId} {holding : List
     exact Machine.emit_strands _ _ _
   · cases h
 
+/-- Writing a return's results to their destinations changes no strand. -/
+theorem writePairs_strands {s : StrandId} {holding : List ObjId} {pairs : List (Place × Held)} :
+    ∀ {m m' : Machine P}, writePairs m s holding pairs = .ok m' → m'.strands = m.strands := by
+  induction pairs with
+  | nil =>
+    intro m m' h
+    simp only [writePairs, Except.ok.injEq] at h
+    rw [← h]
+  | cons pv rest ih =>
+    intro m m' h
+    obtain ⟨p, v⟩ := pv
+    cases h1 : lifecycleWrite m s holding p v with
+    | error err => simp [writePairs, h1] at h
+    | ok m1 =>
+      simp only [writePairs, h1] at h
+      rw [ih h, lifecycleWrite_strands h1]
+
 /-- An object's creation changes no strand. -/
 theorem create_strands {m m' : Machine P} {s : StrandId} {holding : List ObjId} {o : ObjId} {kind : ObjKind}
     {walk : Owned → List ObjId} {value : Owned} {dest : Place}
@@ -296,6 +313,12 @@ theorem shape_pendingStep {nodeOf : P → Option (Nat × Nat)} {m m'' : Machine 
       simp only [pendingStep, hr] at h
       cases h
       exact RunShape.setStrand (by rw [endOfLife_strands hr, hsts]) hid hm hf
+  | drop act =>
+    simp only [pendingStep] at h
+    split at h
+    · cases h
+    · cases h
+      exact RunShape.setStrand (by simp [Machine.emit_strands, hsts]) hid hm hf
 
 /-- A control that goes on at points of nodes keeps the shape: it replaces the
 one strand by one of its identity in the same mode, or ends the execution. -/
@@ -343,7 +366,7 @@ theorem shape_applyControl {nodeOf : P → Option (Nat × Nat)} {env : Env} {m m
       repeat' split at h
       all_goals first
         | (cases h; done)
-        | (cases h; refine hset _ _ ?_ hid hmode hcallers; rw [lifecycleWrite_strands (by assumption)]
+        | (cases h; refine hset _ _ ?_ hid hmode hcallers; rw [writePairs_strands (by assumption)]
            (try simp [Machine.emit_strands]); done)
         | (cases h; refine hset _ _ ?_ hid hmode hcallers; (try simp [Machine.emit_strands]); done)
         | (cases h; refine hsame _ ?_; (try simp [Machine.emit_strands]); done)
@@ -420,7 +443,7 @@ theorem reached_shape {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCell
     cases src with
     | host s =>
       exfalso
-      unfold stepAt at hstep
+      simp only [stepAt] at hstep
       split at hstep
       · unfold produceStep at hstep
         cases hs : m.strand? s with
@@ -431,16 +454,19 @@ theorem reached_shape {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCell
           simp [hs, hxm] at hstep
       · cases hstep
     | terminate =>
-      unfold stepAt at hstep
+      simp only [stepAt] at hstep
       split at hstep
-      · unfold terminateStep at hstep
-        split at hstep
-        · split at hstep
-          · cases hstep
+      · cases ht : env.inputs.termination with
+        | none => simp [terminateStep, ht] at hstep
+        | some ks =>
+          obtain ⟨k, status⟩ := ks
+          simp only [terminateStep, ht] at hstep
+          by_cases hk : k ≤ m.hostDone
+          · simp only [if_pos hk] at hstep
+            obtain rfl := Option.some.inj hstep
             refine ⟨x, ?_, hxm, hxf⟩
             first | exact hsts | simpa [commit] using hsts
-          · cases hstep
-        · cases hstep
+          · simp [hk] at hstep
       · cases hstep
     | strand s =>
       have hstep : stepBy c env m s = some m' := hstep

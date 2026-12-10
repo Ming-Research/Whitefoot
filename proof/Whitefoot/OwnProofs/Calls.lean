@@ -70,7 +70,7 @@ theorem hostStepsAgree : HostStepsAgree := by
   | strand s => exact absurd rfl (hsrc s)
   | host s =>
     exfalso
-    unfold stepAt at hstep
+    simp only [stepAt] at hstep
     split at hstep
     · unfold produceStep at hstep
       cases hs : m.strand? s with
@@ -81,18 +81,21 @@ theorem hostStepsAgree : HostStepsAgree := by
         simp [hs, hxm] at hstep
     · cases hstep
   | terminate =>
-    unfold stepAt at hstep
+    simp only [stepAt] at hstep
     split at hstep
-    · unfold terminateStep at hstep
-      split at hstep
-      · split at hstep
-        · cases hstep
+    · cases ht : R.env.inputs.termination with
+      | none => simp [terminateStep, ht] at hstep
+      | some ks =>
+        obtain ⟨k, status⟩ := ks
+        simp only [terminateStep, ht] at hstep
+        by_cases hk : k ≤ m.hostDone
+        · simp only [if_pos hk] at hstep
+          obtain rfl := Option.some.inj hstep
           refine ⟨?_, ?_⟩
           · first | exact hq.1 | simpa [commit] using hq.1
           · intro h
             simp [commit] at h
-        · cases hstep
-      · cases hstep
+        · simp [hk] at hstep
     · cases hstep
 
 end Kernel
