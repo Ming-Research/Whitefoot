@@ -159,3 +159,38 @@ jobs:
             done
           done
           echo "::notice title=ab ${{ matrix.n }}::$out"
+
+  cold:
+    if: contains(github.event.head_commit.message, 'time-cold')
+    name: cold ${{ matrix.variant }} ${{ matrix.n }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [plain, nofsync]
+        n: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: The first and the second run of the measurement cache test
+        run: |
+          model=$(grep -m 1 'model name' /proc/cpuinfo | sed 's/.*: //')
+          if [ "${{ matrix.variant }}" = nofsync ]; then
+            export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.fsync GIT_CONFIG_VALUE_0=none
+          fi
+          git --version
+          df -T "${TMPDIR:-/tmp}" | tail -n 1
+          out="$model"
+          for round in 1 2 3; do
+            s=$(date +%s.%N)
+            rc=0
+            bash .github/test-measure-build-cache.sh > "$RUNNER_TEMP/cmd.log" 2>&1 || rc=$?
+            e=$(date +%s.%N)
+            line=$(awk -v s="$s" -v e="$e" -v r="$rc" -v n="$round" 'BEGIN { printf "%6.2f rc=%s run %s", e - s, r, n }')
+            echo "$line"
+            out="$out%0A$line"
+          done
+          echo "::notice title=cold ${{ matrix.variant }} ${{ matrix.n }}::$out"
