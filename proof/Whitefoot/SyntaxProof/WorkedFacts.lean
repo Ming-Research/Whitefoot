@@ -156,7 +156,7 @@ theorem isStart_class (q : Bytes → Bool)
         · rw [ite_eq_right h0] at h
           exact absurd h (Nat.lt_irrefl 4)
 
-/-- Raw formation of a `formsTo` segment gives the tokens. -/
+/-- A token `tokEq` relates to a `CTok` is the token it stands for. -/
 theorem tokEq_eq {u : Tok} {t : CTok} (h : tokEq u t = true) : u = t.tok := by
   obtain ⟨s1, x1, a1, b1⟩ := u
   obtain ⟨s2, cs, a2, b2⟩ := t
@@ -182,7 +182,8 @@ theorem formsTo_eq {s : Nat} {bs : Bytes} {ts : List CTok} (h : formsTo s bs ts 
     rw [hus, tokListEq_eq us ts h]
   · simp at h
 
-/-- A list whose every element a function maps to `none`. -/
+/-- `filterMap` of a list whose every element the function maps to `none` is
+empty. -/
 theorem filterMap_none {α β : Type} (l : List α) (f : α → Option β) (h : ∀ a ∈ l, f a = none) :
     l.filterMap f = [] := List.filterMap_eq_nil_iff.mpr h
 
