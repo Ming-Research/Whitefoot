@@ -153,6 +153,8 @@ structure CertifiedLoop (Q : Type) where
   location : String
 
 -- spec PAR-1 137be8030ae7fead
+-- spec PAR-1 7c89a09ef20c9fc2
+-- spec PAR-2 3a4f062301d501c9
 -- spec PAR-3 9df25e941281aaa8
 /-- What the judgments of this chapter take from the parts of the model not
 built yet.
@@ -162,6 +164,15 @@ built yet.
   overlap [OWN-7]: in the state before the first member, or, for a loop, for
   two distinct values of its binder in the loop's state after its endpoints
   are evaluated [PAR-2] (parts L9 and L4).
+* `obligations m`: the one derivation's verdict on every obligation of
+  member `m` [DER-1], the domains of its partial operations and its calls'
+  requirements, each derived with no fact a member before it establishes:
+  its problem holds the facts of the state before the first member and those
+  the member itself establishes up to the obligation's point [PAR-1]; for an
+  iteration, the facts of the loop's state after its endpoints are evaluated,
+  with the binder within its range, and none another iteration establishes,
+  so no header invariant of the loop derives one [PAR-2] (part L9). `proved`
+  when each is proved.
 * `separateWith rels p q`: the same obligation with the relations of a
   certificate's steps added to its problem [PRF-1] (part L9).
 * `steps l`: the judgment of the steps of loop `l`'s separation
@@ -182,6 +193,7 @@ built yet.
   shared-access cell is one-word cell [TYPE-12] (part L3); and every node. -/
 structure Judges (Q : Type) where
   separate : Q → Q → Derived
+  obligations : Member Q → Derived
   separateWith : List Stated → Q → Q → Derived
   steps : CertifiedLoop Q → StepJudge
   basis : Q → Q → Bool
@@ -211,11 +223,13 @@ def Judges.reachesWord (J : Judges Q) (calls : List BNode) : Bool :=
     | .callable _ => false
 
 -- spec PAR-1 5b667647bb999256
+-- spec PAR-1 7c89a09ef20c9fc2
 /-- Whether a member has no permission at all: it may wait, a call's boundary
-reaches a one-word cell, or a row leaves it other than by its normal
-continuation. -/
+reaches a one-word cell, a row leaves it other than by its normal
+continuation, or one of its obligations is not derived with no fact a member
+before it establishes. -/
 def Member.barred (J : Judges Q) (m : Member Q) : Bool :=
-  m.mayWait || J.reachesWord m.calls || m.leaves
+  m.mayWait || J.reachesWord m.calls || m.leaves || J.obligations m != .proved
 
 -- spec PAR-4 190d33a7d4685dc8
 /-- The ways a callee's body writes a reference parameter's referent, along
@@ -319,9 +333,11 @@ def Judges.pairPermits (J : Judges Q) (serves : Serves) (all : List (Member Q)) 
   !m₁.barred J && !m₂.barred J &&
     m₁.accesses.all fun a => m₂.accesses.all fun b => pairOk J.separate acc a b
 
--- spec PAR-1 fc3cc7c8bd75ab6a
+-- spec PAR-1 c8020c4be2042f69
 /-- Whether a run of adjacent statements of one block may be executed
-overlapped: every ordered pair of its members may. -/
+overlapped: every ordered pair of its members may, each pair's accesses and
+each member's obligations judged in the state before the run's first member,
+which is the state `separate` and `obligations` take. -/
 def Judges.runPermits (J : Judges Q) (ms : List (Member Q)) : Bool :=
   (List.range ms.length).all fun i => (List.range ms.length).all fun j =>
     i == j ||
@@ -332,12 +348,15 @@ def Judges.runPermits (J : Judges Q) (ms : List (Member Q)) : Bool :=
 -- spec PAR-2 96b59661abdcc396
 -- spec PAR-2 1eb801dd524b6e67
 -- spec PAR-2 b7b614ec11dd2541
+-- spec PAR-2 3a4f062301d501c9
 /-- Whether the iterations of a counted loop may be executed overlapped: the
 iteration at a value `i` of its binder and the iteration at another value `j`
 are members [PAR-1] permits, the places of `it` naming the binder, which
-`separate` takes at two distinct values. A counted loop inside the iteration
-is its own site, judged by this function on its own; its accesses are among
-the iteration's, and no judgment joins two ranges into one. -/
+`separate` takes at two distinct values, and its obligations derived with no
+fact another iteration establishes (`obligations`, which `Member.barred`
+reads). A counted loop inside the iteration is its own site, judged by this
+function on its own; its accesses are among the iteration's, and no judgment
+joins two ranges into one. -/
 def Judges.loopPermits (J : Judges Q) (it : Member Q) : Bool :=
   J.pairPermits .loop [it] it it
 
