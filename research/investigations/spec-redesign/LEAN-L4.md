@@ -1013,20 +1013,35 @@ section now checks the correction: a premise the program misses, every other
 holding (`missesOnly`), or, for `unreachedBelow`, no frame that fails to
 agree. `headSwap`, the exchange of [TYPE-2]'s third condition, was written
 with the correction, and its guards show it meets every other premise.
+`summarizedMeasure` was a probe until the `proof` check on commit
+`737256185` (GitHub Actions run 48515607008) showed it meets every premise,
+realizes every step and has a frame that does not agree, with `measuresKept`
+as it then was; its clause on formations was added then. In the same run two
+more probes showed no instance, and were not kept: a body that declares one
+name twice, of two types and modes, met every premise, realized every step
+and kept every frame in agreement (`twiceDeclared`); and an event that names
+a binding its body does not declare was refused by the judgment and by
+`callsTyped` (`undeclaredName`).
 `backwardSucc` went at the merge of main at `f7f7e07d5`: block E's
 `Body.edgesFormed` refuses it, and block E's `backSucc` shows the same
 defect. At that merge block E's `tempRef` and block H's `tempInScopeExit`,
 which name a temporary of the machine's, became programs the names premise
-(`namesFormed`) refuses as well, and their guards say so.
+(`namesFormed`) refuses as well, and their guards say so. Conjunct 8 refuses
+the references of block E's `stateOutlives` and `tempRef` at every machine,
+since their places have no declared type (the formations miss `callsTyped`):
+their trails of block E's defect are read with those roots given a type, and
+a guard each says the frame does not agree at the first machine under the
+strand's own types.
 
 | Instance | Statement it breaks | Why | What it needs |
 | --- | --- | --- | --- |
 | `contentWrite` under a valuation that gives every symbol 0 at one machine | `FramesAgree` at node 4; `SuspendedFramesAgree` reads a waiting frame's valuation at two machines | `Realized.val` is any function of the machine and the frame, and the premises read it only at the node a running frame is at | block D's correction, whose branch has instances of the same defect (`heldIndex`, `staleCapture`); block F needs of it that a frame that takes no step keeps its valuation |
-| `shadowedEntry`: `f(p)` declares a reference variable named `entryName "p"` and binds it to its local | `FramesAgree`: `f`'s frame at node 2 and, by `argsHeld`, `main`'s | a body's names are any strings, and `rootSel` reads `.refParam p` from the binding of that name | corrected by item 819: `RealizesProgram`'s premise `namesFormed`, that no name a body declares or an event names begins with `$` or `%`, the machine's names; that names are distinct and declared is added only with an instance, and the probes `twiceDeclared` and `undeclaredName` are the check |
+| `shadowedEntry`: `f(p)` declares a reference variable named `entryName "p"` and binds it to its local | `FramesAgree`: `f`'s frame at node 2 and, by `argsHeld`, `main`'s | a body's names are any strings, and `rootSel` reads `.refParam p` from the binding of that name | corrected by item 819: `RealizesProgram`'s premise `namesFormed`, that no name a body declares or an event names begins with `$` or `%`, the machine's names; no premise that names are distinct and declared, since two probes showed no instance (below) |
 | `wrongRefVar` (removed): `r: &Box<u64>` bound to `&x` with `x: u64`, then `f(r^)`, which writes a box through `p^` | `FramesAgree`: `f`'s frame at its entry, then `main`'s | no premise typed a formation | corrected by item 820: `callsTyped` types a formation (`evTyped`), and `mistypedFormation` is its section |
 | `lenRef`: `f(&w.len)`, and `f` writes 1 through it | `FramesAgree`: `main`'s frame after the call | [TYPE-2]'s third condition, no place through a measure written as a target or passed where the callee's row writes it, is no premise | corrected by item 819: `RealizesProgram`'s premise `measuresKept`, over the resolved places of an assignment's target, an update's target, both operands of an exchange and a reference argument at a parameter the callee's row writes; a row's own path may name a descriptor word (`RowStep.measure`), which a window operation below it writes |
 | `headWrite`: `r = &w[0]` on a full ring, then `w.head = 1` | `FramesAgree` at node 3, by block D's `RowEventsAgree` | as above | as above |
 | `headSwap`: as `headWrite`, with `swap(w.head, x)` [OP-11] | as `headWrite` | as above | as above |
+| `summarizedMeasure`: `s = &w[0]`, `r = &w.len`, a loop that binds `r = &w.head`, then `r^ = 1` | `FramesAgree` at node 8, by block D's `RowEventsAgree` | the loop head's description of `r` is a cover anchored at `w`, so the write through `r` resolves to no place through a measure; a summarized description keeps each readonly restriction crossed at formation [REF-1], and the analysis's cover does not | corrected by item 819, stricter than TYPE-2: `measuresKept` also takes no reference variable formed or selected at a place through a measure, which leaves out a program that forms a reference to a measure only to read through it; the correction that is not stricter keeps the restriction in the analysis's summary |
 | `vacantArg`: `f(&w[1])` on a window of length 1 and capacity 2 | `FramesAgree` at `f`'s entry, by `CallEntryAgrees` | [OP-4]'s bound of a subscript is no premise where a reference is formed, as an argument included | a premise that the places a node forms references to are bounded and typed step by step; block D's branch has the same defect at a formation (`pastLen`) |
 | `unreachedBelow`: `f(&e, &e.0[1])`, `f`'s row writes `p^` only, and `f` assigns `e`'s other variant | `FramesAgree`, by `argsHeld`, at `main`'s frame while `f` runs | `argsHeld` speaks of every reference parameter, and `fitsIn` of those the row reaches | corrected by item 819: the clause for waiting frames reads only the references the frames hold (`waitsHeld`, below), and no frame of the run fails to agree |
 | `updateUnderRef`: `s = &x`, then `set x = f(move x)` | `FramesAgree` and `StaticValidityIsRefValid`, by block D's `RowEventsAgree` at the update's node | the analysis keeps a reference at an update's target [OP-12], and the machine's step consumes the target, which ends the reference by the trace [REF-2] | OP-12 says the update's effect is a write of its target, with no program point between the old value's entry and the commit, and `programArgsApart` keeps every other argument apart from the target; so the reference is kept, and what departs is the record of a consumption of the target, or `refValid`'s reading of it |
@@ -1135,7 +1150,7 @@ and one written beside it only through its statement as a premise.
 
 | Part | File | What it does | Premises it may take |
 | --- | --- | --- | --- |
-| 1 (item 819) | `Realizes.lean`, `OwnStatements.lean`, `OwnProofs/Interface.lean`, `OwnProofs/Calls.lean` | the five corrections: a premise on a body's names, a premise that no program writes a measure [TYPE-2], the constants premise stated of the start's store and read by every step obligation (`Reached`), the clause for waiting frames (cover, protection, liveness) in place of `argsHeld`, and the typed-position conjunct of `frameAgrees`; the running frame's agreement as a hypothesis of `SuspendedFramesAgree`; `FramesAgree` as a premise of `EffectCover` and `CallAliasing`; the statement `WritesUnderRow`; and `OtherStepsAgree` | none |
+| 1 (item 819) | `Realizes.lean`, `OwnStatements.lean`, `OwnProofs/Interface.lean`, `OwnProofs/Calls.lean` | the five corrections: a premise on a body's names, a premise that no program writes a measure [TYPE-2] or forms a reference at one, the constants premise stated of the start's store and read by every step obligation (`Reached`), the clause for waiting frames (cover, protection, liveness) in place of `argsHeld`, and the typed-position conjunct of `frameAgrees`; the running frame's agreement as a hypothesis of `SuspendedFramesAgree`; `FramesAgree` as a premise of `EffectCover` and `CallAliasing`; the statement `WritesUnderRow`; and `OtherStepsAgree` | none |
 | 2, the cover (item 929) | `OwnProofs/Cover.lean` | `WritesUnderRow`: at a machine whose running frame agrees, each write of its step outside its activation lies under a place a `writes` entry of its row selects below an entry target; and `EffectCover` from it | `EffectCover` takes `FramesAgree` |
 | 3, calls and returns (item 930) | `OwnProofs/CallSteps.lean` | `CallEntryAgrees` and `ReturnAgrees` | D's `RowEventsAgree`, E's `EdgeKeepsAgreement`, `SuspendedFramesAgree`, B's `OverlapSound`, and the soundness of `mayProperPrefix` for a call's written paths |
 | 4, the waiting frames (item 931) | `OwnProofs/Waiting.lean` | `SuspendedFramesAgree` and `CallAliasing` | `WritesUnderRow`, D's `RowEventsAgree`, B's; `CallAliasing` takes `FramesAgree` |

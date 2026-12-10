@@ -1756,15 +1756,14 @@ def agreesAt (L : Lowered) (pt : Pt) (j k : Nat) (n : Nat := 0) : Option (Bool �
 /-- Whether the root frame of machine `m` agrees with the analysis's state on
 entry to its node, under a valuation, but at the places whose releases its
 strand owes. -/
-def rootAgrees (L : Lowered) (m : Machine Pt) (val : ActId → Valuation) : Bool :=
+def rootAgrees (L : Lowered) (m : Machine Pt) (val : ActId → Valuation)
+    (ty : List (Frame Pt) → Root → Option T := stackRootTy L.prog (fun p => some p)) : Bool :=
   match rootFrame m with
   | some (st, f) =>
     match L.prog[f.point.1]? with
     | some b =>
       match ((analyzeBody cells (L.pr f.point.1) b).pass.ins[f.point.2]?).bind id with
-      | some a =>
-        frameAgrees cells (val f.act) m.store m.trace (stackRootTy L.prog (fun p => some p) st.frames) b f.act []
-          (pendingPlaces st.pending) a
+      | some a => frameAgrees cells (val f.act) m.store m.trace (ty st.frames) b f.act [] (pendingPlaces st.pending) a
       | none => false
     | none => false
   | none => false
@@ -1783,10 +1782,11 @@ def machinesFrom (L : Lowered) : Nat → Machine Pt → Vals → List (Machine P
 /-- The machines of a run at which the root frame is at point `pt`: the
 number of steps the strand owes there, and whether the frame agrees with the
 analysis's state on entry to its node. -/
-def trailAt (L : Lowered) (pt : Pt) : List (Nat × Bool) :=
+def trailAt (L : Lowered) (pt : Pt)
+    (ty : List (Frame Pt) → Root → Option T := stackRootTy L.prog (fun p => some p)) : List (Nat × Bool) :=
   (machinesFrom L 400 (Machine.start L) []).filterMap fun (m, vals) =>
     match rootFrame m with
-    | some (st, f) => if f.point == pt then some (st.pending.length, rootAgrees L m (valOf vals)) else none
+    | some (st, f) => if f.point == pt then some (st.pending.length, rootAgrees L m (valOf vals) ty) else none
     | none => none
 
 /-- Every conjunct of `firstPremisesHold` but the typing of calls and
@@ -1925,7 +1925,10 @@ Every premise holds but the typing of formations (`callsTyped`), part L4's
 block G's correction (#820): an object's state has no type in this model
 (`Body.placeTy`), so the formation is not typed. A model that gives an
 object's state a type, as atomic statements will need, meets this program
-again, and the last guard then fails. -/
+again, and the last guard then fails. The frame invariant's typed positions,
+which block F's part 1 (#819) added, refuse `r` at every machine, since its
+place has no declared type; the trail of block E's defect is read with the
+state given the type `u64` the share declares (`stateAsU64`). -/
 
 /-- A shared object `h`, `r` naming its state, then `h` leaves scope. -/
 def stateOutlives : Lowered :=
@@ -1941,7 +1944,14 @@ def stateOutlives : Lowered :=
 
 #guard premisesButTyping stateOutlives && stateOutlives.prog.all (·.edgesFormed)
 #guard realizedThroughout (checkRun stateOutlives)
-#guard trailAt stateOutlives (0, 4) == [(1, true), (1, false), (1, false), (0, false)]
+/-- The roots' types of the strand, with an object's state given `u64`. -/
+def stateAsU64 (frames : List (Frame Pt)) (r : Root) : Option T :=
+  match r with
+  | .state _ => some "u64"
+  | r => stackRootTy stateOutlives.prog (fun p => some p) frames r
+
+#guard trailAt stateOutlives (0, 4) stateAsU64 == [(1, true), (1, false), (1, false), (0, false)]
+#guard (trailAt stateOutlives (0, 4)).head? == some (1, false)
 #guard (checkRun stateOutlives).of "StaticValidityIsRefValid" == ["function 0 node 4: r"]
 #guard !callsTyped cells stateOutlives.prog
 
@@ -1955,7 +1965,9 @@ release and not after it. Every premise holds but the typing of formations
 (`callsTyped`), block G's correction (#820): the temporary is not declared, so
 its place has no type (`Body.placeTy`); and but the names premise
 (`namesFormed`), block F's part 1 (#819): `$old0` is a name the machine gives a
-binding. -/
+binding. The frame invariant's typed positions, which block F's part 1 added,
+refuse `r` at every machine, since `$old0` has no declared type; the trail of
+block E's defect is read with it given `r`'s type (`oldAsBox`). -/
 
 /-- `r` names the displaced-value temporary, then `b` is assigned. -/
 def tempRef : Lowered :=
@@ -1970,7 +1982,15 @@ def tempRef : Lowered :=
 
 #guard premisesButTyping tempRef && tempRef.prog.all (·.edgesFormed)
 #guard realizedThroughout (checkRun tempRef)
-#guard trailAt tempRef (0, 3) == [(1, true), (0, false)]
+/-- The roots' types of the strand, with the displaced-value temporary given
+`Box<u64>`. -/
+def oldAsBox (frames : List (Frame Pt)) (r : Root) : Option T :=
+  match r with
+  | .binding _ x => if x == tempName "old" 0 then some "Box<u64>" else stackRootTy tempRef.prog (fun p => some p) frames r
+  | r => stackRootTy tempRef.prog (fun p => some p) frames r
+
+#guard trailAt tempRef (0, 3) oldAsBox == [(1, true), (0, false)]
+#guard (trailAt tempRef (0, 3)).head? == some (1, false)
 #guard (checkRun tempRef).of "StaticValidityIsRefValid" == ["function 0 node 3: r"]
 #guard premisesMissed tempRef == ["callsTyped", "namesFormed"]
 
@@ -2228,7 +2248,9 @@ frame forms `r = &w[0]` on a full ring and assigns its `head` word, and in
 now takes a program that writes no descriptor word by an assignment, an
 update, an exchange or a reference argument of a written parameter
 (`measuresKept`) [TYPE-2], which none of the three does; each meets every
-other premise. -/
+other premise. `summarizedMeasure` writes a descriptor word through a
+reference variable the analysis summarizes, which that clause does not see,
+and the premise's clause on formations refuses it. -/
 
 /-- `f(&w.len)` on a window of two; `f` assigns 1 through its parameter. -/
 def lenRef : Lowered :=
@@ -2288,9 +2310,16 @@ def headSwap : Lowered :=
 #eval expectEq "headSwap's frames that do not agree" (((checkRun headSwap).of "FrameAgrees").take 1)
   ["function 0 node 3"]
 
-/- Probe, a reference variable formed at one descriptor word and then at
-another in a loop, so that the loop head's description of it may summarize
-both, then written through. -/
+/-- `s = &w[0]` on a full ring of two, then `r = &w.len` and a loop that
+binds `r = &w.head`, so that the loop head's description of `r` is a cover
+anchored at `w`, then `r^ = 1` after the loop: the write sets `w.head` to 1.
+Judged where it is made, the write's location is the cover, whose tail the
+analysis does not know, so it is not seen to pass through a measure, and
+`s`'s location `w[0]` then selects another slot than `s` holds. A summarized
+description keeps each readonly restriction crossed at formation [REF-1],
+which the cover does not. `measuresKept` now also takes no reference variable
+formed at a place through a measure, stricter than TYPE-2, which this program
+does; it meets every other premise. -/
 def summarizedMeasure : Lowered :=
   { prog := [{
       locals := [("w", "Ring<u64>", .own), ("more", "bool", .own), ("s", "u64", .ref), ("r", "u64", .ref)],
@@ -2307,51 +2336,10 @@ def summarizedMeasure : Lowered :=
         nd [retStatus 0] []] }],
     facts := [(0, .ltLen 0 (B "w"))] }
 
-#eval expectEq "probe summarizedMeasure"
-  (judgedPremisesHold summarizedMeasure, premisesMissed summarizedMeasure,
-    realizedThroughout (checkRun summarizedMeasure), ((checkRun summarizedMeasure).of "FrameAgrees").take 2)
-  (true, ([] : List String), true, ([] : List String))
-
-/- Probe, a body that declares one name twice, of two types and modes. -/
-def twiceDeclared : Lowered :=
-  { prog := [{
-      locals := [("x", "Pair", .own), ("x", "u64", .ref)],
-      nodes := [
-        nd [.init "x" (.agg false 0 [lit (u 1), lit (u 2)])] [1],
-        nd [.call 1 [.ref (B "x")] [] none false] [2],
-        nd [.scopeExit [["x"]]] [3],
-        nd [retStatus 0] []] },
-    { params := [("p", "Pair", .ref)], locals := [("v", "u64", .own)], row := [rowReads "p"],
-      nodes := [
-        nd [.init "v" (.leaf (bare (via "p" [.field 0])))] [1],
-        nd [.scopeExit [["v"]]] [2],
-        nd [retUnit] []] }] }
-
-#eval expectEq "probe twiceDeclared"
-  (judgedPremisesHold twiceDeclared, premisesMissed twiceDeclared,
-    realizedThroughout (checkRun twiceDeclared), ((checkRun twiceDeclared).of "FrameAgrees").take 2)
-  (true, ([] : List String), true, ([] : List String))
-
-/- Probe, an event that names a binding its body does not declare. -/
-def undeclaredName : Lowered :=
-  { prog := [{
-      locals := [("x", "Pair", .own)],
-      nodes := [
-        nd [.init "x" (.agg false 0 [lit (u 1), lit (u 2)])] [1],
-        nd [.init "y" (.leaf (bare (at_ "x" [.field 0])))] [2],
-        nd [.call 1 [.ref (B "y")] [] none false] [3],
-        nd [.scopeExit [["x", "y"]]] [4],
-        nd [retStatus 0] []] },
-    { params := [("p", "Pair", .ref)], locals := [("v", "u64", .own)], row := [rowReads "p"],
-      nodes := [
-        nd [.init "v" (.leaf (bare (via "p" [.field 0])))] [1],
-        nd [.scopeExit [["v"]]] [2],
-        nd [retUnit] []] }] }
-
-#eval expectEq "probe undeclaredName"
-  (judgedPremisesHold undeclaredName, premisesMissed undeclaredName,
-    realizedThroughout (checkRun undeclaredName), ((checkRun undeclaredName).of "FrameAgrees").take 2)
-  (false, ([] : List String), true, ([] : List String))
+#guard missesOnly summarizedMeasure ["measuresKept"]
+#guard realizedThroughout (checkRun summarizedMeasure)
+#eval expectEq "summarizedMeasure's frames that do not agree"
+  (((checkRun summarizedMeasure).of "FrameAgrees").take 1) ["function 0 node 8"]
 
 /-! ### A reference to a slot past `len`
 
@@ -2543,17 +2531,17 @@ def emptyWindows : Lowered :=
         nd [.read (via "p" [.measure Layout.len])] [1],
         nd [retUnit] []] }] }
 
-/-- `f`'s entry target rewritten to `main`'s `b`. -/
+/-- `f`'s parameter `p` and its entry target rewritten to `main`'s `b`. -/
 def pToB (act : ActId) (s : Store) : Store :=
-  s.setRoot (.binding act (entryName "p")) (some (.ref (Place.binding ([], 0) "b")))
+  ["p", entryName "p"].foldl (fun s x => s.setRoot (.binding act x) (some (.ref (Place.binding ([], 0) "b")))) s
 
 /-- The roots' types of the strand, with `main`'s `b` given `f`'s parameter's
 type, `Slots<u64>`. -/
 def bAsU64 (frames : List (Frame Pt)) : Root → Option T := fun r =>
   if r == .binding ([], 0) "b" then some "Slots<u64>" else frameTypes emptyWindows frames r
 
-/- At `f`'s entry, the frame agrees. With its entry target rewritten to
-`main`'s `b`, an empty window, which fits `Slots<u64>` as well as its own
+/- At `f`'s entry, the frame agrees. With `p` and its entry target rewritten
+to `main`'s `b`, an empty window, which fits `Slots<u64>` as well as its own
 type, the frame does not agree; with `b` given `Slots<u64>` for its type, it
 agrees, so the clause on the types of selected places is what refuses it. -/
 #guard premisesHold emptyWindows && realizedThroughout (checkRun emptyWindows)

@@ -775,7 +775,16 @@ target. A window operation writes its measures itself (`pop`), and a row may
 name a measure among its writes [EFF-2], which a caller's argument is
 substituted below, so neither is judged here. A named constant admits no
 write at all (`Access.admitted`), so no premise is needed for one. Part L6
-judges TYPE-2; here it is a premise of `RealizesProgram`. -/
+judges TYPE-2; here it is a premise of `RealizesProgram`.
+
+It also takes no reference variable bound, by a formation or a selection
+through a reference, at such a place, which is stricter than TYPE-2: a program
+may form a reference to a measure and read through it. A summarized
+description keeps every readonly restriction crossed at formation [REF-1],
+and the analysis's cover does not: where a write through a reference variable
+is judged, a cover's tail is not known, so the write is not seen to pass
+through the measure a formation in the loop bound it to (`summarizedMeasure`
+in the fixtures). -/
 def measuresKept (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : Program Ty) : Bool :=
   programEvsAll tc pr prog fun _ _ _ st e =>
     let kept := fun (p : RPlace Ty) => (resolve st p).all fun l => !l.throughMeasure
@@ -793,6 +802,9 @@ def measuresKept (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (p
     | .update p f args _ => kept p && argsKept f 1 args
     | .swap p q => kept p && kept q
     | .call f args _ _ _ => argsKept f 0 args
+    | .formRef _ p => kept p
+    | .formRange _ base _ _ => kept base
+    | .selectRef p _ _ => kept p
     | _ => true
 
 /-- The state before a node's last event. -/
