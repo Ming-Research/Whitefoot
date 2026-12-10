@@ -103,7 +103,9 @@ theorem isStart_source (bs : Bytes) :
     isStart .source bs = ((lowerBytesAt bs).map fun w => itemStart (asciiText w)).getD false := by
   unfold isStart
   rw [lowerWordAt_eq]
-  cases lowerBytesAt bs <;> rfl
+  cases lowerBytesAt bs with
+  | none => simp
+  | some w => simp [itemStart]
 
 /-- A source record's segment starts are its column-zero lower words that
 start an item. -/
@@ -171,7 +173,7 @@ theorem judgeSegment_pass {kind : RecordKind} {pos : Nat} {bs : Bytes} {toks : L
   simp only [judgeSegment, hf]
   rw [filterMap_none toks _ ?h1, filterMap_none toks _ ?h2]
   · simp [hd]
-  case h1 => intro t ht; simp [(hm t ht).1, (hm t ht).2]
+  case h1 => intro t ht; simp [(hm t ht).1]
   case h2 => intro t ht; simp [(hm t ht).1, (hm t ht).2]
 
 /-- Segments that each pass give no failure, and their tokens. -/
