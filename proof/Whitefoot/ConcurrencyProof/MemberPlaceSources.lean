@@ -900,7 +900,7 @@ private theorem taken {t : Strand P} (found : m.strand? s = some t) (run : t.mod
     split at h <;> try contradiction
     split at h <;> try contradiction
     split at h <;> try contradiction
-    simpa only [run] using h
+    cases hp : t.pending <;> simpa only [hp, run] using h
 
 private theorem rowInv {st : Strand P} {eff : List Effect} (h : Inv d m)
     (allow : Permits d c m st.id) (found : m.strand? st.id = some st)
@@ -1310,9 +1310,9 @@ private theorem releasePart {p : Place} {w : Walk} {qs : List Pending}
         s (w x) = .ok (n, qs) at h
       split at h
       · exact ⟨_, tail _, a.trans (endsPart h)⟩
-      · exact ⟨[.free x.allocations] ++ (w x).map EvKind.handleEnd,
-          Quiet.append (by simp [Quiet, Clean]) (tail _),
-          a.trans ((emitting _ _ _).trans (endsPart h))⟩
+      · have freed := (emitting v s [EvKind.free x.allocations]).trans (endsPart h)
+        have quiet : Quiet [EvKind.free x.allocations] := by simp [Quiet, Clean]
+        exact ⟨_, quiet.append (tail (w x)), a.trans freed⟩
 
 private theorem installed (t : Strand P) {x : Strand P}
     (found : (m.setStrand t).strand? t.id = some x) : x = t := by
@@ -1986,7 +1986,8 @@ private theorem nextSources {start next : Machine P} {st t : Strand P}
     simp only [hp] at step'
     have row := rowRun (n := v) (eff := eff) inv.record lookup run hp solo
       (by simpa only [hp] using step')
-    obtain ⟨f, fs, _, _, _, _, stack, _, _, _, _, acts, trace, clean, _⟩ := row
+    have details := row
+    obtain ⟨f, fs, _, _, _, _, stack, _, _, _, _, acts, trace, clean, _⟩ := details
     constructor
     · intro i out
       obtain ⟨eq, pref⟩ := frames f (by simp [stack])
