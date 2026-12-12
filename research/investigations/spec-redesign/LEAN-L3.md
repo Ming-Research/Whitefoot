@@ -291,10 +291,10 @@ Each file below is under `proof/Whitefoot/TypeProof/`. The last column
 names the sources of premises by piece number. Use only the needed
 statements from #505 as hypotheses, even if the other proof has merged.
 Within L3, pieces 2–21 depend only on #505. Piece 14 (#1062) also
-waits for the outcome of the expansion cost study (#1088) and follows
-it when choosing the implementation. #505 can state finiteness and
-#1061 can prove it independently of that choice. Only #1043 applies
-the proofs to one another.
+depends on the expansion cost study (#1088). Its chosen direction
+leaves the numerical boundary open. The shared statements and the
+proofs of finiteness and coverage can proceed independently of that
+boundary. Only #1043 applies the proofs to one another.
 
 The names in the table include proposed additions to the 41 statements
 in `StatementsL3.lean` and `Chapter6Statements.lean`.
@@ -313,8 +313,8 @@ in `StatementsL3.lean` and `Chapter6Statements.lean`.
 | 10 #1058 | `Names.lean` | `LookupUnique`, `LookupByRoleOnly`, `LookupExtendsResolve`, `InventoryConditionsGiveOnce`, `InventoryOrderFree`, `InventorySources` for scope and unique lookup | 2 |
 | 11 #1059 | `Typing.lean` | `BinderTypeFunctional`, `AssignStoresOnce`, `TypingFillsView`, `NoReferenceStored`, `TypedViewSources` for calls and all concrete type roots | 2, 5, 9, 10 |
 | 12 #1060 | `Graph.lean` | `WrittenEdges` gives the complete ordered FN-6 graph and its decision including rejection sites | 2, 9, 10 |
-| 13 #1061 | `Instances.lean` | `InstancesFinite`, `PartTypesFinite` and coverage of actual successors, with separate finiteness proofs | 2, 3, 11, 12 |
-| 14 #1062 | `Closure.lean` | `AcceptedClosureEnds`, `HeapWalkDecides`, exact coverage, termination and stable results at the actual consumers | 2, 3, 9, 11, 13 |
+| 13 #1061 | `Instances.lean` | `InstancesFinite`, `PartTypesFinite` and coverage of actual successors on the full FN-6 domain, independently of the new restriction | 2, 3, 11, 12 |
+| 14 #1062 | `Closure.lean` | `AcceptedClosureEnds`, `HeapWalkDecides`, exact per-instance coverage, termination and stable results at the actual consumers | 2, 3, 9, 11, 13 |
 | 15 #1063 | `Interfaces.lean` | `Chapter6ReadsOnlyInterfaces` | 10, 11, 12 |
 | 16 #1064 | `Cycles.lean` | `LayoutCycleDecides` and `LayoutCyclesBelow` for TYPE-2 and its diagnostic | 4, 12, 13 |
 | 17 #1065 | `Layout.lean` | `LayoutDecides`, `LayoutAcyclicWellFormed`, `CeilingWellFormed`, `AllocSizeTotal` | 3, 4, 16 |
@@ -344,19 +344,26 @@ selected entry the execution closure consists exactly of the entry and
 the instances reached by actual calls after substitution (MOD-17).
 Supplying a function without calling it adds no such call. #1061 proves
 that every successor has a written source and that both reachable sets
-are finite. The proof needs no enumeration of argument combinations and
-implies no polynomial cost bound.
+are finite under the existing well-formedness and FN-6 hypotheses.
+Restricting expansion later only narrows this domain. The proof needs
+no enumeration of argument combinations and implies no polynomial cost
+bound.
 
 #1062 proves that the computation used by `entryConditions` terminates
-and has that exact closure. It must account for every required instance
-check and preserve the specified rejection, including its source and
-requesting call (MOD-8), and the breadth-first choice of the heap report
-(MOD-17). If the chosen rules permit sharing a proof, it must apply to
-each instance it covers. If they add a structural restriction, rejection
-needs its own finite witness before any computation assuming that
-restriction. The current FN-2 and FN-6 requirements apply until amended.
-For a bounded helper, prove the actual bound sufficient and results stable
-at larger bounds. A proof for an unrelated fuel leaves the gap open.
+and has that exact closure. Each required concrete instance is checked
+after substitution. Preserve the specified rejection, including its
+source and requesting call (MOD-8), and the breadth-first choice of the
+heap report (MOD-17). For a bounded helper, prove the actual bound
+sufficient and results stable at larger bounds. A proof for an unrelated
+fuel leaves the gap open.
+
+#505 keeps the mathematical closure independent of the expansion
+condition. #1062 may take that condition as a separate hypothesis for
+the restricted domain. The new rule must supply the condition, a finite
+witness for violations and a proof that passing the structural check
+establishes the hypothesis. At integration, apply that proof to the same
+program and the same closure computation. Until an amendment takes
+effect, the existing draft judgments apply without an extra condition.
 
 #1051 relates a correctly decoded view to the Storage and Parts columns.
 #1050 and #1057 establish the coding laws. #1059 accounts for parameters,
@@ -397,6 +404,14 @@ acceptance claim for a compiler. A queue that visits each distinct key
 once still has this cost. Sharing property summaries removes repeated
 work in those columns and does not settle the broader conflict with
 the goal recorded in decision `checking-work-never-grows-exponentially`.
-A separate language decision would have to justify shared checks for
-families of instances, constrain the written programs, or accept this
-growth. A depth or work limit would change acceptance.
+
+The direction selected in #1088 keeps the cost requirement relative to
+the written program and proofs. The planned structural rule will
+bound implicit expansion and retain per-instance checking and direct calls
+within that rule. The counting unit, scope, limit and permitted rewrites
+await comparisons on real programs and a further choice by the owner.
+The rule work must prove a separate bound on instance discovery and
+work repeated per instance for both accepted and rejected inputs.
+Obtaining the rejection witness must itself fit the bound. This result
+does not bound all compiler work. Neither a traversal budget nor an
+unselected structural limit may change a verdict.
