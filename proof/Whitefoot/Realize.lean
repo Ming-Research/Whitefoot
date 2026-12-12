@@ -80,8 +80,8 @@ def L6Stuck (why : String) : Prop := why ∈ l6Reasons
 step that is not defined, whatever values its reads give. -/
 inductive RowEnds (ctl : Control P → Prop) (out : String → Prop) : Row P → Prop where
   | read (p : Place) (k : Held → Row P) : (∀ h, RowEnds ctl out (k h)) → RowEnds ctl out (.read p k)
-  | consume (p : Place) (k : Held → Row P) :
-      (∀ h, RowEnds ctl out (k h)) → RowEnds ctl out (.consume p k)
+  | consume (p : Place) {mark : Bool} (k : Held → Row P) :
+      (∀ h, RowEnds ctl out (k h)) → RowEnds ctl out (.consume p k mark)
   | write (p : Place) (v : Held) (n : Row P) : RowEnds ctl out n → RowEnds ctl out (.write p v n)
   | claim (p : Place) (u : Held → Option Held) (k : Held → Row P) :
       (∀ h, RowEnds ctl out (k h)) → RowEnds ctl out (.claim p u k)
@@ -125,8 +125,8 @@ inductive ReachesWith {α : Type} (ok : α → Prop) (k : α → Row P) (out : S
   | here (a : α) : ok a → ReachesWith ok k out (k a)
   | read (p : Place) (j : Held → Row P) :
       (∀ h, ReachesWith ok k out (j h)) → ReachesWith ok k out (.read p j)
-  | consume (p : Place) (j : Held → Row P) :
-      (∀ h, ReachesWith ok k out (j h)) → ReachesWith ok k out (.consume p j)
+  | consume (p : Place) {mark : Bool} (j : Held → Row P) :
+      (∀ h, ReachesWith ok k out (j h)) → ReachesWith ok k out (.consume p j mark)
   | write (p : Place) (v : Held) (n : Row P) : ReachesWith ok k out n → ReachesWith ok k out (.write p v n)
   | claim (p : Place) (u : Held → Option Held) (j : Held → Row P) :
       (∀ h, ReachesWith ok k out (j h)) → ReachesWith ok k out (.claim p u j)
@@ -856,7 +856,8 @@ inductive RowSharesNone : Row P → Prop where
   | read (p : Place) (k : Held → Row P) :
       ({ kind := .read, place := p } : Access).shared = false → (∀ h, RowSharesNone (k h)) →
       RowSharesNone (.read p k)
-  | consume (p : Place) (k : Held → Row P) : (∀ h, RowSharesNone (k h)) → RowSharesNone (.consume p k)
+  | consume (p : Place) {mark : Bool} (k : Held → Row P) :
+      (∀ h, RowSharesNone (k h)) → RowSharesNone (.consume p k mark)
   | write (p : Place) (v : Held) (n : Row P) : RowSharesNone n → RowSharesNone (.write p v n)
   | claim (p : Place) (u : Held → Option Held) (k : Held → Row P) :
       ({ kind := .write, place := p, claim := true } : Access).shared = false →

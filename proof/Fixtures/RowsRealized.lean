@@ -328,7 +328,7 @@ macro "row_auto" : tactic => `(tactic| ((repeat' row_step) <;> row_close))
 /-- A row with each return replaced by `k` of its values. -/
 def retTo {P : Type} (k : List Owned → Row P) : Row P → Row P
   | .read p j => .read p fun h => retTo k (j h)
-  | .consume p j => .consume p fun h => retTo k (j h)
+  | .consume p j mark => .consume p (fun h => retTo k (j h)) mark
   | .write p v n => .write p v (retTo k n)
   | .claim p u j => .claim p u fun h => retTo k (j h)
   | .outside why => .outside why
@@ -337,7 +337,7 @@ def retTo {P : Type} (k : List Owned → Row P) : Row P → Row P
 
 theorem retTo_ret {P : Type} : ∀ row : Row P, retTo (fun rs => .finish (.ret rs)) row = row
   | .read p j => congrArg (Row.read p) (funext fun h => retTo_ret (j h))
-  | .consume p j => congrArg (Row.consume p) (funext fun h => retTo_ret (j h))
+  | .consume p j mark => congrArg (fun f => Row.consume p f mark) (funext fun h => retTo_ret (j h))
   | .write p v n => congrArg (Row.write p v) (retTo_ret n)
   | .claim p u j => congrArg (Row.claim p u) (funext fun h => retTo_ret (j h))
   | .outside _ => rfl
