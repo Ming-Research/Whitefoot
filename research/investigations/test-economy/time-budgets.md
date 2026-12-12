@@ -2968,11 +2968,20 @@ directly, keeps the Rust version and uses the runner and Clang identity
 already recorded earlier in the job. It removes the general host inventory
 and the PowerShell CIM query from the timed diagnostic step. Compare the
 original and reduced commands in fresh hosted Windows jobs with the same
-runner image version and record the CPU models and stage times. Reject the
-proposal if the reduced step omits the processor model or Rust version,
-takes more than 40 seconds, or changes which Windows tests run. The normal
-Windows I/O job provides the full coverage and budget check. The nightly
-run on main verifies the enforced verdict.
+runner image version. Record the CPU models and stage times and repeat the
+comparison to check the spread. Reject the proposal if the reduced step
+omits the processor model or Rust version, takes more than 40 seconds, or
+changes which Windows tests run. If the comparison shows no speedup,
+revert the change and continue investigating. If the results are too
+variable to distinguish, gather more comparable runs before treating the
+overrun as resolved.
+
+Use 40 seconds for the initial comparison. If the step becomes much
+faster, lower its budget using 1.25 times the largest recorded candidate
+time, rounded up to 5 seconds with a 10-second floor, and verify the
+resulting limit in a normal Windows I/O job. Record the reason if the
+40-second budget stays. The nightly run on main verifies the enforced
+verdict.
 
 ## Daily loop
 
