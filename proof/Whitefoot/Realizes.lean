@@ -1135,8 +1135,7 @@ loop head's cover, which selects every place under its anchor and no length,
 so the location alone does not fix the reference either. -/
 def boundRefsHeld (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (st0 : AState Ty)
     (evs : List (Ev Ty)) (store : Store) : Bool :=
-  let source := if (evs.getLast?.bind Ev.callee).isSome then store else st
-  let refs := formedRefs c val source act evs
+  let refs := formedRefs c val st act evs
   (evs.flatMap Ev.boundRefs).all fun x =>
     match store.root? (.binding act x), boundTargets c x st0 evs with
     | some h, some ls =>

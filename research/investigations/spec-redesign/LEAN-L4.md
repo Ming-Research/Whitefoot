@@ -2629,7 +2629,7 @@ in the node's entry store, where s still named y.
 Reading all sources in the final store instead (`d78673f16`, run
 48991538157) failed the existing `resliced` control. That row rebinds a
 range to a slice of itself. The failure in the imported module prevented
-the new call tests from running. A separate control (`f72b938e0`) starts
+the new call tests from running. A separate control (`cad724521`) starts
 binding resolution in the argument store only at nodes ending in a call
 or update. This tests whether `capturedCall` detects the later r being
 read when s is bound.
