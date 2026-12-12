@@ -65,13 +65,26 @@ The columns count jobs, including all parts of each family.
 | sanitizer programs | 42 | 1 | 191 | 248.5 | 300 |
 | Linux I/O | 21 | 0 | 172 | 220 | 259 |
 
-In all 15 rounds with six workflows, both I/O and sanitizer jobs and
-only passing results among the jobs that reported one, at least one unit
-part, Windows and at least one sanitizer job each reached 300 s. Windows
-was longest in 12 rounds, unit in three. The median longest job was 428 s,
-the median total 96.22 job-minutes and the median elapsed time 479 s.
-The largest single runner queue was 4 s. Those rounds cannot be brought
-under five minutes by speeding up the longest job alone.
+For the round comparison take the same readings, group by work, request
+and commit, and apply the window to creation of the **first** job, keeping
+the rest of that round even across the cutoff. Require six workflows with
+six distinct run IDs, all 14 gate jobs passing and no failed result among
+the jobs with a verdict. Count a skipped job in neither time nor results.
+The three medians in each row are computed separately.
+
+| I/O and sanitizers | Rounds | Longest job min / median / max s | Median job-min | Median elapsed s | Longest job by family |
+|---|---:|---|---:|---:|---|
+| both | 15 | 356 / 428 / 497 | 96.22 | 479 | Windows 12, unit 3 |
+| neither | 33 | 325 / 414 / 451 | 51.15 | 469 | unit 32, receipts 1 |
+
+At least one unit part reached 300 s in every round. In every round with
+I/O and sanitizers, Windows and at least one sanitizer job did too.
+Receipts reached 300 s in 5 of the 15 and 16 of the 33. The remaining
+corpus part reached it in two rounds without I/O and sanitizers.
+The median of each round's largest runner queue was 4 s in both groups.
+The maximum was 4 s with both and 783 s without either. That queue was
+for the 19 s final gate job in
+[48544058185](https://github.com/Ming-Research/Whitefoot/actions/runs/48544058185).
 
 ## Where the time went on edd13ac61f22
 
@@ -164,6 +177,28 @@ These first pairs screen ideas. They exclude setup from the comparison,
 prefetch dependencies, and time the Windows build alone. The second
 build can benefit from a warm filesystem. Repeat promising pairs in
 reverse order and check the whole jobs before crediting a gain.
+
+### Hosted pilot on December 12
+
+[Run 48962443235](https://github.com/Ming-Research/Whitefoot/actions/runs/48962443235)
+used the temporary workflow at `a1d52d979`. The compiler, library,
+specification, tests and ordinary workflows were unchanged from
+`edd13ac61f22`. Each pair ran on one machine. Read the inner stages'
+`== END` seconds. The sum excludes the outer wrapper.
+
+| Job ID | CPU | Trial in execution order | Build s | Tests s | Sum s |
+|---|---|---|---:|---:|---:|
+| 150594519362 | 9V74 | receipts, off | 90.56 | 190.70 | 281.26 |
+| 150594519362 | 9V74 | receipts, base | 118.69 | 169.58 | 288.27 |
+| 150594519631 | 8573C | Windows, default on four logical processors | 232.06 | unmeasured | |
+| 150594519631 | 8573C | Windows, two jobs | 285.42 | unmeasured | |
+
+Both receipt runs passed and reported the same 6,474 checks, 344,680
+analyses reused and 4,195 recorded. Disabling local ThinLTO saved 28.13 s
+of construction but added 21.12 s of checks in that pair, leaving 7.01 s
+(2.4%) before setup. The Windows pair differed by 53.36 s (18.7%).
+Neither result establishes a job under 300 s. The Windows pair does not
+measure the native probes, program cases or links.
 
 ## Keeping readers together, criterion before the comparison
 
