@@ -2,9 +2,9 @@
 # b9974d50bbe7b68e0d589bd19a60e4fc9dd87a26, `.github/workflows/measure.yml`), this
 # note added: the engine's convention for a project's measurements, which names
 # no project. Its paths, `measure/<name>` for a measurement's script and
-# `ci/measure.py` for the harness, and its inputs are the engine's, so a change
-# to them follows the engine's file and is made there first. Whitefoot's measurements are
-# declared in wf-agents.toml (`[ci.measure.<name>]`) and written under `measure/`.
+# `ci/measure.py` for the harness, and its engine-supplied inputs follow the engine's
+# file and change there first. Whitefoot's measurements are declared in wf-agents.toml
+# (`[ci.measure.<name>]`) and written under `measure/`.
 # Whitefoot names its scratch directory by the runner and stages optional research
 # details from it after timing.
 name: measure
@@ -37,10 +37,11 @@ name: measure
 # metric the measurement wrote, a row for each round, piece and side. `took` is each run's seconds by the clock. A run
 # that a measurement or the harness refuses fails, saying why, and uploads nothing.
 #
-# A measurement can publish research details by writing public files directly in `$MEASURE_SCRATCH/../details/`, shared
-# by its sides for one slice. After timing succeeds, the workflow uploads the timing CSV, then stages regular,
-# non-hidden files and uploads them in `measurement-details` before removing scratch. Files with a double quote,
-# colon, angle bracket, vertical bar, asterisk, question mark, carriage return or line feed in the name are skipped
+# A measurement can select research details by writing public files directly in `$MEASURE_SCRATCH/../details/`, shared
+# by its sides for one slice. After timing succeeds, the workflow uploads the timing CSV. When the request sets
+# `publish_details` to `yes`, the workflow stages regular, non-hidden files and uploads them in
+# `measurement-details` before removing scratch. Files with a double quote, colon, angle bracket, vertical bar,
+# asterisk, question mark, carriage return or line feed in the name are skipped
 # with a warning. Files should identify the side, phase and, for timed details, round and piece. Download the artifact
 # from the slice's GitHub Actions run, whose ID the engine keeps in `timed.run_id`, within the repository's artifact
 # retention period. The workflow bounds the time for staging and upload and skips both when the job has too little
@@ -72,6 +73,11 @@ on:
         required: true
       arguments:
         description: What the request asks of the measurement, which the measurement reads; empty for nothing
+        required: false
+        default: ''
+      publish_details:
+        description: Set to yes to publish the research details the measurement selects
+        type: string
         required: false
         default: ''
       first:
@@ -116,6 +122,7 @@ jobs:
     steps:
       - name: Record the job start for details
         id: job_clock
+        if: ${{ inputs.publish_details == 'yes' }}
         continue-on-error: true
         run: |
           read -r uptime _ < /proc/uptime
@@ -177,7 +184,7 @@ jobs:
           if-no-files-found: ignore
       - name: Stage measurement details
         id: details
-        if: ${{ steps.time.outcome == 'success' }}
+        if: ${{ inputs.publish_details == 'yes' && steps.time.outcome == 'success' }}
         continue-on-error: true
         timeout-minutes: ${{ fromJSON(env.DETAILS_STEP_MINUTES) }}
         env:

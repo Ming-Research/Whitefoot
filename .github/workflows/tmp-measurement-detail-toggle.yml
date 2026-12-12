@@ -39,6 +39,7 @@ jobs:
     steps:
       - name: Record the job start for details
         id: job_clock
+        if: ${{ matrix.publish_details == 'yes' }}
         continue-on-error: true
         run: |
           read -r uptime _ < /proc/uptime
@@ -115,7 +116,7 @@ jobs:
           if-no-files-found: ignore
       - name: Stage measurement details
         id: details
-        if: ${{ steps.time.outcome == 'success' }}
+        if: ${{ matrix.publish_details == 'yes' && steps.time.outcome == 'success' }}
         continue-on-error: true
         timeout-minutes: ${{ fromJSON(env.DETAILS_STEP_MINUTES) }}
         env:
