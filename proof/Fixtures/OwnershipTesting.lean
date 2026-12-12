@@ -977,16 +977,17 @@ def selectedDestination (L : Lowered) : Option (Bool × Bool × Bool) := do
   let some (.owned old) := store.get? q | none
   return (decide (old = v), d == q, (store.get? d).any Held.releaseWork)
 
-#eval expectEq "joined destination premises" (judgedPremisesHold joinedDestination, premisesMissed joinedDestination)
-  (true, [])
-#eval expectEq "joined destination control" (checkRun joinedDestination).findings []
 #guard runPremises joinedDestination && cleanRun joinedDestination
-#eval expectEq "altered destination realization" ((checkRun otherDestination).of "realizes") []
 #guard runPremises otherDestination
 #eval expectEq "copied from local word" (selectedDestination joinedDestination) (some (true, true, false))
-#eval expectEq "only the destination changed" (selectedDestination otherDestination) (some (true, false, true))
 #eval expectEq "reserve local word" (waitingAt joinedDestination (1, 4)) (some (true, [], []))
-#eval expectEq "reserve other branch's word" (waitingAt otherDestination (1, 4)) (some (true, [], []))
+
+/- Pin both sides of the counterexample. No write entry could exclude
+this row. The exact selection must distinguish the two controls before
+the caller has to exempt the field that holds the allocation. -/
+#eval expectEq "reserve the field of the untaken branch"
+  (selectedDestination otherDestination, waitingAt otherDestination (1, 4))
+  (some (true, false, true), some (true, [], ["function 0 node 2"]))
 
 /-! ## Comparing restrictions at suspension [FN-10, EFF-5] -/
 

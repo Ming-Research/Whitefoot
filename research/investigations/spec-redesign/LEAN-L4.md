@@ -3165,6 +3165,88 @@ the same-enum reader or an accepted run in `acceptedRuns`. Test the
 destination against actual selection separately. These comparisons test
 necessary conditions for a proof, not their sufficiency.
 
+On `880d00802`, [proof run 49000253050](https://github.com/Ming-Research/Whitefoot/actions/runs/49000253050/job/150715018073)
+failed only the assertion of agreement for `otherDestination`. Before the
+update the stack agreed. The step made no external write. The actual
+selection and the copied value still agreed, but the destination differed
+from the selection and held release work. With that destination added,
+function 0 node 2 failed. Both executions passed `runPremises`. The
+unchanged `joinedDestination` also passed `cleanRun`. A destination from
+any static alternative, as in `controlMatches`, is insufficient for a copy.
+Only a consuming update has a marked take in `accessMatches`.
+
+All comparison guards on that run passed. The table gives the predicates
+that would exclude each execution. The graph checks are `tailCallsTransfer`
+and `targetApart`. The next three are observations on adjacent frames
+in `reservationChecks`. Selection compares the copied destination with
+the actual path in `selectedDestination`.
+
+| Execution | Handoff order | Static update conflict | Prepared reference | Unprotected reference | Destination conflict | Wrong selection |
+| --- | --- | --- | --- | --- | --- | --- |
+| `lostSame`, `lostNext`, `keptSlot` | yes | no | yes | yes | no | — |
+| `interveningRead` | yes | no | yes | no | no | — |
+| `argAtReturn` | yes | no | no | no | no | — |
+| `coveredDestination` | no | yes | no | no | yes | — |
+| `joinedDestination` | no | no | no | no | no | no |
+| `otherDestination` | no | no | no | no | no | yes |
+
+The five checks common to the executions also admitted `handedOff`,
+`siblingDestination`, `readDestination`, `updateWithWrite`, `waitingUpdate`,
+`createBelowCaller` and all of `acceptedRuns`. Both reads had clean runs.
+The fixtures record the exact failing suffix together with the condition
+that distinguishes it. Once the shared checks change, the negative tests
+should require failure at the originating call or graph check. Keeping
+the execution probes independent of admission distinguishes that change
+from a machine that no longer exercises the fault.
+
+#### Consequences for the proof (#1082)
+
+* [FN-10] already orders capture, ordinary releases and handoff. Checking
+  that the activation left by a suspending call has no prepared reference
+  expresses just the consequence needed here. It permits `argAtReturn`
+  to keep testing the separate release premise. Reusing the full graph
+  check also rules that case out and needs a proof about which activation
+  holds the temporaries. The private `Ready` invariant in
+  `OwnProofs/ReleaseOwners.lean` has that information, but `valid_reached`
+  requires `ReachableFrames`, downstream of these obligations. Protecting
+  prepared references like holders would admit the intervening reader.
+  That extra generality serves no lowering of [FN-10] and requires carrying
+  targets and range bases through every change of the callee's write set.
+  Checking either condition only on waiting frames would leave the
+  obligation to establish it at the original call unsupported.
+* [EFF-5] supplies a static comparison of the first argument of an update
+  with substituted writes. The model already records these with
+  `writesFromRows`. Use the existing overlap judgment, retaining the
+  separate consumed-argument comparison. An actual-address comparison
+  alone would miss unresolved alternatives. For [OP-12] also match the
+  copied argument and destination to the selected place, as the reference
+  arguments already do at the end of the row. Leave marked takes intact.
+  The separation needed later is between a pending update and the possible
+  writes of the frame above, including prepared writes. Carry it on the
+  adjacent pair. An ordinary call can return into an entire primitive
+  binding, so the blanket destination check in the probe is too broad
+  as a general rule. The caller must still show such a binding never holds
+  release work. The comparison does not establish that proof.
+* `OwnProofs/RowNext.lean` now proves `gotoStepAgrees_of_obligations`
+  from waiting-frame preservation. Use its transfer lemmas directly.
+  Likewise `OwnProofs/RowCreate.lean` uses both waiting obligations.
+  Its `installed_at` uses `at_creation` and takes `ReachableWellFormed`
+  to obtain freshness of the object from the count before the row.
+  Take that open statement as an explicit implication hypothesis when
+  reusing this proof. The other inputs, including `passedRefsOutside`,
+  come from the creation step and the running frame's row obligation.
+  A separate argument must show older frames cannot select the running
+  activation's handle binding. Being outside one's own activation alone
+  gives no such order on the stack.
+
+The comparisons exercise the decidable program premises and the recorded
+steps of these single-strand programs. The new witnesses have no proved
+queries, captured symbols or creations. The fixture table in
+`Fixtures/Lowering.lean` uses identity slots or addition modulo capacity
+(bounded and injective below capacity), no segment extents and disjoint
+primitive and handle types. The guards do not prove the quantified
+`RealizesProgram` proposition or either general preservation statement.
+
 ## The shared lemmas
 
 `OwnProofs/NodeAcceptance.lean` (#933) gives block G and the other blocks
