@@ -2793,6 +2793,32 @@ with an estimate of 76.065 s of 268.909 s. It took 158.3 s of 125 s.
 with the same selection count reached a different failed module.
 These timings do not isolate the cost of the changed premises.
 
+The [repeat on 1538c41b7](https://github.com/Ming-Research/Whitefoot/actions/runs/49022116648/job/150785987008)
+failed the same six checks. Commit `42fb83a78` separated the observations
+without changing their expected results. On `947fb05b1`,
+[proof](https://github.com/Ming-Research/Whitefoot/actions/runs/49022119822/job/150785997425)
+reported `none` for the position of the ring's length. `ringLenArg`
+passed call typing and missed only `measuresKept`. Its steps realized
+and it exited with 0. Its frame disagreed at function 1 nodes 0 and 1.
+The other three arguments each missed `callsTyped` and `measuresKept`.
+This distinguishes checking the layout of a measure in `argsTyped`
+from admitting a reference to it in the frame proof. The restriction
+on references also applies to `lenRead` in the access comparison above.
+Both builds compiled `CallSteps` and passed the theorem check.
+[Static](https://github.com/Ming-Research/Whitefoot/actions/runs/49022119822/job/150785997193)
+passed on `947fb05b1`.
+
+Both jobs ran on EPYC 7763 and selected 85 of 335 modules, with an
+estimated 90.604 s of 292.456 s on four processors. Times are seconds.
+
+| Commit | Changed modules | Cached build / budget | OwnershipCounterexamples | DerivationOrderTesting | CallSteps | Cover |
+| --- | --- | --- | --- | --- | --- | --- |
+| `1538c41b7` | 15 | 149.8 / 125 | 29 | 17 | 15 | 14 |
+| `947fb05b1` | 11 | 162.3 / 125 | 30 | 16 | 13 | 13 |
+
+The two revisions differ in the merged proofs as well as the diagnostics.
+These jobs do not isolate the cause of either overrun.
+
 ### Block H's instances in item 942
 
 The Lean model admitted two inputs that the draft excludes. The `proof`
