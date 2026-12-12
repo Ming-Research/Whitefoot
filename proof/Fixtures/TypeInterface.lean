@@ -122,4 +122,58 @@ private def bufferFaults (n : Nat) : List (String × Site) :=
 #guard bufferFaults 0 == [("CONST-1", cat 12 25)]
 #guard (bufferFaults 1).isEmpty
 
+-- Only a direct exchange gets its type from its operands (OP-10).
+private def helperScope : NameScope :=
+  let d := fnView "helper" { generics := [{ name := "T" }] } [] (cat 2 10)
+  let main := mainView [] (cat 11 40)
+  NameScope.of fixtureParams l3Fixture (constructed [.decl d, .decl main]) bundleModule constructedFile main
+
+#guard fullArgument helperScope [] (.function (.prel "swap") [.unit])
+#guard !fullArgument helperScope [] (.function (.prel "swap") [])
+#guard fullCall helperScope (.function (.prel "swap") [])
+#guard !fullCall helperScope (.function (.prel "swap") [.unit])
+#guard !fullCall helperScope (.function (.decl bundleModule "helper") [])
+#guard fullCall helperScope (.function (.decl bundleModule "helper") [.unit])
+
+-- A partial raw function is FN-3 condition 6 at the argument.
+private def helperErrors (xs : List TyW) : List (String × Site × Option String) :=
+  (rawArgFaults helperScope (some 0) (cat 22 31) (here "helper") xs.length xs.flatten).map
+    fun x => (x.2.rule, x.2.site, x.2.payload.head?)
+
+#guard helperErrors [] == [("FN-3", cat 22 31, some "condition 6")]
+#guard (helperErrors [tyP "u8"]).isEmpty
+
+-- The local entry table is empty in both cases. Only B : I<B> cycles.
+private def bindingErrors (arg : TyW) : List (String × Site × Option String) :=
+  let iface := ifaceView "I" [] (cat 2 10) [{ name := "T" }]
+  let b := bindingView "B" "I" [arg] [] (cat 11 23)
+  let p := constructed [.decl iface, .decl b]
+  (bindingCycleFaults fixtureParams l3Fixture p bundleModule).map
+    fun x => (x.2.rule, x.2.site, x.2.payload.head?)
+
+#guard bindingErrors (tyN "B") == [("FN-3", cat 11 23, some "condition 7")]
+#guard (bindingErrors (tyP "u8")).isEmpty
+
+-- A caller can bind make<m>() without spelling either nominal.
+private def inferredBuffer (n : Nat) : List Ty :=
+  let result := Ty.option (.named (.program bundleModule "Buffer") [] [.param 0])
+  rootNominals (AtInstance ⟨.decl bundleModule "f", [.constant (.lit n)]⟩ result)
+
+#guard inferredBuffer 0 == [.named (.program bundleModule "Buffer") [] [.lit 0]]
+#guard inferredBuffer 1 == [.named (.program bundleModule "Buffer") [] [.lit 1]]
+
+-- Requests at two different sites, even in two different functions,
+-- cannot justify checking the same key twice.
+private def bufferVisit (k n : Nat) (s : Site) : Nat × NominalDemand :=
+  let d : DeclView := { kind := .struct, name := "Buffer", site := cat 2 10 }
+  let sc := NameScope.of fixtureParams l3Fixture (constructed [.decl d]) bundleModule constructedFile d
+  (k, ⟨sc, [.constant (.lit n)], s⟩)
+
+example : ¬ (visitKeys [bufferVisit 0 1 (cat 20 30), bufferVisit 1 1 (cat 40 50)]).Nodup := by
+  intro h
+  exact (List.nodup_cons.mp h).1 (List.mem_cons_self ..)
+
+#guard (visitKeys [bufferVisit 0 0 (cat 20 30), bufferVisit 0 1 (cat 40 50)]).filterMap typePart ==
+  inferredBuffer 0 ++ inferredBuffer 1
+
 end Kernel.Modules.Fixtures
