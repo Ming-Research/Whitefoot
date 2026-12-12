@@ -338,21 +338,51 @@ The shared files imported by `Interface.lean` divide the remaining work.
   `PassesFN6` and `ScopeTypes` and gives `SuccessfulRoots` after the
   instance checks. The capability and placement decisions can still
   reject an argument. Layout existence additionally requires a concrete
-  storage demand with no cycle below it.
+  storage demand with no cycle below it. For TYPE-2 #1064 follows a
+  prefix to a returning instance. Only the cycle contributes candidates
+  for the report. Resolve the written type in the field's own record
+  before substitution, and order eligible fields by record ordinal and
+  source position. The report belongs to that field's module even when
+  a different module's type led to the cycle.
 - `Expansion.lean` specifies #1050's `Encoding` operations through
   `EncodingFaithful`. #1057 supplies the prefix and whole-input laws.
+  `ExpandedArguments` in `Dependencies.lean` also requires
+  `ApplicationChecks` for FN-2, FN-3 and the TYPE-5 constructor case.
+  `fullArgument` checks the ordered header at every nominal and function
+  and checks indices in the writer's scope. Only then may a property
+  query use `typePart` and `Applied`. The key keeps the function arguments.
   `Dependencies.lean` specifies #1060's `GraphOps` on written edges and
-  ties the diagnostics to `moduleStaged`. Calls of an instance follow
-  resolved calls in the original statements.
+  ties the diagnostics to `moduleStaged`. Signatures include function
+  formals and members renamed into the introducing header. Both kinds
+  of run contribute the applications of their element. A resolved call
+  through a formal keeps its call site and the site that supplied the
+  actual. Module components count locally supplied callbacks directly,
+  independently of the foreign body. FN-6 reports at the supplier.
+  Composition resolves calls over the unit for the execution closure.
 - `Sources.lean` gives #1051's `withRows` projection and #1059's
-  `ViewOf` relation. #1061 relates that view to `succsOf` by
+  `ViewOf` relation. #1058 must establish `recordLocalFaults` on each
+  implementation record even when the interface supplies the inventory
+  entry. It also supplies MOD-15 correspondence. For an empty root
+  vector, PROG-3 requires an ordinary invocation of a nongeneric bundle
+  definition or MOD-9 entry. #1059 transfers that check to the actual
+  definition. This premise applies to entry checks only. It adds no
+  bundle rejection under FN-7. #1061 relates the view to `succsOf` by
   `Successors`. `Execution.lean` specifies #1062's `EntryCoverage` and
   `WalksParts` on those same inputs. The later rule owns `ExpansionRule`,
   `RuleSource` and `ExpansionCost`. Only `ConditionalCoverage` adds the
   structural premise. The current statements require no such check.
+  `Needed` follows nominal applications in actuals, written uses and
+  substituted fields of each reachable function instance. #1061 supplies
+  finiteness. #1062 accounts for these demands in the same
+  `chapter6InstanceCheck` consumed by `entryConditions`. A field such as
+  `Array<u8, n - 1>` in `Buffer<0>` must give CONST-1 at the field, with
+  the request for the instance, even when the caller wrote only `0`.
 - `Storage.lean` specifies #1068's `SegmentOps` by `ReadsBack`.
   #1069 takes any reader for `rowCells`. #1043 must use one reader for
   both successful construction and the complete `actualCells` projection.
+  The latter must agree with `ownedStepTys` on concrete types, including
+  the map's owned `Option<V>` entries. A measure adds no owned child,
+  and the `Entries` view retains its non-injective subscript.
 
 Only the join supplies those implementations to the consumers and applies
 the implications in dependency order. It checks each new hypothesis at
@@ -398,7 +428,12 @@ in #515 consume them for composition and reporting.
 
 For segments, #505 supplies the extent calculation on a length reader
 and the stored total. #1067 proves the bounds on successful reads. #1068
-proves readback for every legal index, including empty segments. #1069
+proves readback for every legal index, including empty segments. It must
+separate the element total used by `storedLen`, the slot run and `all`
+from the public segment count in `descriptor` and `lenOf`. The current
+four-part window implementation equates them. For lengths [2, 0, 3],
+reading the base must yield 3, reading `all` must yield 5 and reading
+segment 1 must yield 0 on that same value. #1069
 proves the four subscript and extent clauses using the bounds as a
 premise. It also proves the primitive and handle flags are disjoint,
 as required by the last clause of `LawfulCells` (see the

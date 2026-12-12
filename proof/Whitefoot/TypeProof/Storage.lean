@@ -57,14 +57,24 @@ def pageFor (inv : Inventory) (t : Ty) : Nat :=
   | none => 0
 
 def fieldTypes (inv : Inventory) (t : Ty) : List Ty :=
-  match inv.declOf t, t with
-  | some d, .named _ ts cs => d.fields.map fun f => f.ty.subst ts cs
-  | _, _ => []
+  match (rowOf inv t).parts, inv.declOf t, t with
+  | .contentOwned, _, .named _ ts _ => ts.take 1
+  | .fieldsOwned, some d, .named _ ts cs
+  | .payloadFieldsOwned, some d, .named _ ts cs => d.fields.map fun f => f.ty.subst ts cs
+  | _, _, _ => []
 
 def payloadTypes (inv : Inventory) (t : Ty) : List (List Ty) :=
-  match inv.declOf t, t with
-  | some d, .named _ ts cs => d.variants.map fun v => v.fields.map fun f => f.ty.subst ts cs
-  | _, _ => []
+  match (rowOf inv t).parts, inv.declOf t, t with
+  | .fieldsOwned, some d, .named _ ts cs
+  | .payloadFieldsOwned, some d, .named _ ts cs =>
+    d.variants.map fun v => v.fields.map fun f => f.ty.subst ts cs
+  | _, _, _ => []
+
+/-- A map owns its entries. The Entries view only reaches them. -/
+def slotType (inv : Inventory) (t : Ty) : Option Ty :=
+  match (rowOf inv t).parts, t with
+  | .entriesOwned, .named _ (v :: _) _ => some (Ty.option v)
+  | _, _ => elementType inv t
 
 /-- A complete projection, including the cells unused by LawfulCells.
 The release action belongs to this value alone. Its parts get their own
@@ -74,7 +84,7 @@ def actualCells (inv : Inventory) (lengths : Owned → Option (List Nat)) : Type
     drop := decideDrop inv []
     fields := fieldTypes inv
     variants := payloadTypes inv
-    elem := elementType inv
+    elem := slotType inv
     window := fun t => (rowOf inv t).measures.any fun c => c == .capExact || c == .capConstant
     handle := rowHandle inv
     primitive := rowPrimitive
@@ -90,13 +100,17 @@ def actualCells (inv : Inventory) (lengths : Owned → Option (List Nat)) : Type
 structure SegmentOps where
   make : List Nat → Owned → Owned
   lengths : Owned → Option (List Nat)
-  count : Owned → Option Nat
+
+/-- The underlying run fills every slot. Its element count can differ
+from the public length even when every segment is empty. -/
+def segmentRun : WindowLayout :=
+  { WindowLayout.machine false with len := [Layout.cap] }
 
 def ReadsBack (op : SegmentOps) : Prop :=
   ∀ (ns : List Nat) (fill : Owned), ns.sum ≤ u64Max → ns.length ≤ u64Max →
     let v := op.make ns fill
-    op.lengths v = some ns ∧ op.count v = some ns.length ∧ storedLen v = some ns.sum ∧
-    (WindowLayout.machine false).view v = some ⟨(segmentsOf ns fill).flatten, ns.sum, 0⟩ ∧
+    op.lengths v = some ns ∧ storedLen v = some ns.sum ∧
+    segmentRun.view v = some ⟨(segmentsOf ns fill).flatten, ns.sum, 0⟩ ∧
     (∀ i n, ns[i]? = some n →
       checkedExtent op.lengths v i = some ((ns.take i).sum, (ns.take i).sum + n)) ∧
     (∀ i, ns.length ≤ i → checkedExtent op.lengths v i = none) ∧
@@ -105,13 +119,19 @@ def ReadsBack (op : SegmentOps) : Prop :=
       let t := Ty.prelude "Segments" [elem]
       tc.segmented t = true ∧ windowShaped tc t v = true ∧
       ∀ (st : Store) q, st.get? q = some (.owned v) →
-        descriptor st q = some (ns.sum, 0, ns.sum) ∧
-        ∀ val : Valuation, selStep tc val st (.one q) (.segAll t) =
-          some (.elems q (slotPlaces (tc.subscript t) q 0 ns.sum (offsets 0 ns.sum))) ∧
-          ∀ i n, ns[val i]? = some n →
+        descriptor st q = some (ns.length, 0, ns.sum) ∧
+        ∀ val : Valuation,
+          selStep tc val st (.one q) (.segAll t) =
+            some (.elems q (slotPlaces (tc.subscript t) q 0 ns.sum (offsets 0 ns.sum))) ∧
+          (∀ i n, ns[val i]? = some n →
             let a := (ns.take (val i)).sum
             selStep tc val st (.one q) (.segment t i) =
-              some (.elems q (slotPlaces (tc.subscript t) q 0 ns.sum (offsets a (a + n))))
+              some (.elems q (slotPlaces (tc.subscript t) q 0 ns.sum (offsets a (a + n))))) ∧
+          ∀ act b, concretize tc val st act b = some (.one q) →
+            lenOf tc val st act b = some ns.length ∧
+            lenOf tc val st act (b.extend [.segAll t]) = some ns.sum ∧
+            ∀ i n, ns[val i]? = some n →
+              lenOf tc val st act (b.extend [.segment t i]) = some n
 
 end L3
 
@@ -130,6 +150,7 @@ def ActualCellsLawful : Prop :=
   ∃ op, L3.ReadsBack op ∧ ∀ inv, L3.Regular inv →
     let tc := L3.actualCells inv op.lengths
     tc = L3.rowCells inv (L3.pageFor inv) op.lengths tc ∧ LawfulCells tc ∧
+    (∀ t, L3.Concrete inv t → ownedPartTypes tc t = ownedStepTys inv t) ∧
     ∀ t e pair, (rowOf inv t).subscript.contains .page = true →
       elementType inv t = some e → layoutOf inv e = some pair →
       tc.pageSize t = pageLength (strideCeiling pair) ∧ 0 < tc.pageSize t

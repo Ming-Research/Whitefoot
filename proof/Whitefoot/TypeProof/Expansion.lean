@@ -10,6 +10,53 @@ open Modules (DeclRef Site TyW Inst)
 def header (sc : NameScope) : List Kind :=
   (expandParams sc sc.d.header.generics).map kindOf
 
+/-- Look up the ordered header in the record declaring the target.
+For fixed nominals any capacity follows the type parameters. -/
+def sourceHeader (sc : NameScope) (m : Modules.ModId) (n : String) (fn : Bool) :
+    Option (List Kind) := do
+  let (file, d) ← (Modules.inventory sc.p m).find? fun (_, d) =>
+    d.name == n && (if fn then d.kind == .func else d.kind == .struct || d.kind == .enum)
+  return header (NameScope.of sc.pr sc.l3 sc.p m file d)
+
+def nominalHeader (sc : NameScope) : DeclId → Option (List Kind)
+  | .program m n => sourceHeader sc m n false
+  | id => ((Inventory.of []).find? id).map fun d =>
+      List.replicate d.tparams.length Kind.ty ++ List.replicate d.cparams Kind.const
+
+def functionHeader (sc : NameScope) : DeclRef → Option (List Kind)
+  | .decl m n => sourceHeader sc m n true
+  | .prel n =>
+    if sc.l3.exchange n then some []
+    else (sc.l3.prelSig n).map fun sig => (expandParams sc sig.generics).map kindOf
+
+def fitsNominal (sc : NameScope) (id : DeclId) (xs : List Argument) : Bool :=
+  let ks := xs.map Argument.kind
+  (nominalHeader sc id).any fun expected =>
+    ks == expected || (ks ++ [.const] == expected &&
+      (namedRow id []).any (·.placement == .cellContent) &&
+      (namedRow id [.lit 0]).any (·.storage.contains .inline))
+
+def constInScope (nc : Nat) : CArg → Bool
+  | .param j => decide (j < nc)
+  | .op _ a b => constInScope nc a && constInScope nc b
+  | _ => true
+
+mutual
+/-- The scope stays that of the writer through all nested arguments.
+Each application looks up its own receiving header. -/
+def fullArgument (sc : NameScope) (ks : List Kind) : Argument → Bool
+  | .nominal id xs => fitsNominal sc id xs && fullList sc ks xs
+  | .function r xs => functionHeader sc r == some (xs.map Argument.kind) && fullList sc ks xs
+  | .typeParam j => (ordinal? ks .ty j).isSome
+  | .fnParam j => (ordinal? ks .fn j).isSome
+  | .constant c => constInScope (ks.count .const) c
+  | _ => true
+
+def fullList (sc : NameScope) (ks : List Kind) : List Argument → Bool
+  | [] => true
+  | a :: xs => fullArgument sc ks a && fullList sc ks xs
+end
+
 /-- The index of the introduction in the written header and the offset
 within its expansion. An ordinary parameter contributes offset zero. -/
 def origins (sc : NameScope) : List (Nat × Nat) :=
@@ -151,18 +198,6 @@ def Numbering (ks : List Kind) : Prop :=
     ∀ p ∈ positions ks, substitute xs (.formal p.kind p.index) = xs[p.ordinal]?
 
 end L3
-
-def ExpandedArguments : Prop :=
-  (∀ ks, L3.Numbering ks) ∧
-  (∀ sc, (L3.parameters sc).map Prod.fst = L3.positions (L3.header sc) ∧
-    (L3.parameters sc).map Prod.snd = L3.origins sc) ∧
-  (∀ xs a b, L3.substitute xs a = some b →
-    b.kind = a.kind ∧
-    (L3.typePart b = (L3.typePart a).map (Ty.subst (L3.typeParts xs) (L3.constants xs)))) ∧
-  (∀ inv ctx site d ts cs decl, Inventory.find? inv d = some decl →
-    instantiationFaults inv ctx site (.named d ts cs) = [] →
-    ts.length = decl.tparams.length ∧ (cs.length = decl.cparams ∨ (cs = [] ∧ L3.RuntimeForm d))) ∧
-  ∃ enc, L3.EncodingFaithful enc
 
 /-- Both prefix readers must leave the exact tail. The instance reader
 consumes whole arguments, so trailing tokens are errors. -/

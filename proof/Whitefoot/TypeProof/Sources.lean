@@ -56,7 +56,9 @@ def ViewOf (enc : Encoding) (pr : Params) (l3 : L3Params) (p : Program) : Prop :
   ∀ r, Entry pr l3 p r → ∀ i, Reachable pr l3 p r i →
     let key := enc.pack i
     closedArgs i.args = true ∧
-    (∀ sc, Defined pr l3 p i.fn sc → i.args.map Argument.kind = header sc) ∧
+    (∀ sc, Defined pr l3 p i.fn sc →
+      i.args.map Argument.kind = header sc ∧ fullList sc [] i.args = true) ∧
+    (∀ d, Needed pr l3 p i d → fullArgument d.scope [] d.term = true) ∧
     (∀ t ∈ typeParts i.args, Applied inv t) ∧
     (∀ j site, Modules.CallStep.inst j site ∈ Modules.callsOf pr typed key ↔
       ∃ dst, Requests pr l3 p i dst site ∧ j = enc.pack dst) ∧
@@ -100,8 +102,9 @@ def InventorySources : Prop :=
     (inv.decls.map Prod.fst).Nodup ∧
     (inv.decls.map fun x => x.1.text).Nodup ∧
     (∀ id d, (id, d) ∈ inv.decls → inv.find? id = some d) ∧
-    ∀ m ∈ p.unitModules, type6Inventory pr l3 p m = [] ∧
+    ∀ m ∈ p.unitModules, type6Inventory pr l3 p m = [] ∧ Modules.mod15 pr p m = [] ∧
       ∀ f d, (f, d) ∈ moduleDecls p m →
+        recordLocalFaults pr l3 ((Modules.inventory p m).map Prod.snd) d = [] ∧
         L3.CheckedScope (NameScope.of pr l3 p m f d) inv
 
 def InterfaceConstantsTyped : Prop :=
@@ -121,10 +124,12 @@ def TypedViewSources : Prop :=
   (∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u →
     let inv := Inventory.ofProgram pr l3 p
     L3.Formed pr l3 p ∧ L3.PassesFN6 pr l3 p ∧ L3.Regular inv ∧
+    (∀ e, L3.Selected pr l3 p e →
+      let r := Modules.entryFunction (p.typed pr l3).ownRoot e
+      L3.Entry pr l3 p r ∧ ∀ sc, L3.Defined pr l3 p r sc → L3.header sc = []) ∧
     ∀ m ∈ p.unitModules, ∀ f d, (f, d) ∈ moduleDecls p m →
       L3.ScopeTypes (NameScope.of pr l3 p m f d) inv) ∧
-  ∃ enc, L3.EncodingFaithful enc ∧ ∀ pr l3 p,
-    (L3.Formed pr l3 p → L3.ViewOf enc pr l3 p) ∧
-    ∀ sel u, L3.ModulesPass pr l3 sel p u → L3.SuccessfulRoots enc pr l3 p
+  ∃ enc, L3.EncodingFaithful enc ∧ ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u →
+    L3.ViewOf enc pr l3 p ∧ L3.SuccessfulRoots enc pr l3 p
 
 end Kernel

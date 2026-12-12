@@ -15,17 +15,36 @@ def Successors (enc : Encoding) (pr : Params) (l3 : L3Params) (p : Program) (r :
     j ∈ Modules.succsOf pr (p.typed pr l3) (enc.pack i) ↔
       ∃ dst, Calls pr l3 p i dst ∧ j = enc.pack dst
 
-/-- Each body is read at the substitution derived from the syntax.
-The comparison does not depend on decoding the runtime key. -/
-def questionsAt (sc : NameScope) (inv : Inventory) (i : Instance) : List Rejection :=
-  let consts := (sc.d.constArgs sc).filterMap fun (c, ty, pt, site) =>
+/-- The template supplies the expression, parameter type and site.
+Its concrete vector supplies the operands. -/
+def constQuestions (sc : NameScope) (ρ : List CArg) : List Rejection :=
+  (sc.d.constArgs sc).filterMap fun (c, ty, pt, site) =>
     if (c.left :: (c.op.map (·.2.2)).toList).any (ctermSymbolic sc pt site) then
       (elabConst sc pt site c).toOption.bind fun a =>
-        const4Fault sc pt site ty c (a.subst (constants i.args))
+        const4Fault sc pt site ty c (a.subst ρ)
     else none
+
+def ConstSuccess (sc : NameScope) (ρ : List CArg) : Prop :=
+  ∀ c ty pt site, (c, ty, pt, site) ∈ sc.d.constArgs sc →
+    (c.left :: (c.op.map (·.2.2)).toList).any (ctermSymbolic sc pt site) = true →
+    ∃ a v, elabConst sc pt site c = .ok a ∧ evalConstArg ty (constNameInt sc pt site) (a.subst ρ) = some (.ok v)
+
+def questionsAt (sc : NameScope) (inv : Inventory) (i : Instance) : List Rejection :=
   let places := (fnPlaces (typeDecl sc inv).2).map fun (t, s) =>
     (⟨.value (AtInstance i t), s, .targ⟩ : PlaceQuestion)
-  consts ++ ((judgeType9 inv places).toRejection sc.d.site).toList
+  constQuestions sc (constants i.args) ++ ((judgeType9 inv places).toRejection sc.d.site).toList
+
+/-- Each reached nominal is checked with its own actuals. Keep the
+field site in the rejection and the requesting use in its payload. -/
+def nominalQuestions (inv : Inventory) (i : Instance) (d : NominalDemand) : List Rejection :=
+  let sc := d.scope
+  let ρ := constants d.args
+  let fields := sc.d.fields.filterMap fun f =>
+    let t := (elabTy! sc none f.ty).subst (typeParts d.args) ρ
+    let place := if f.payload then ValuePlace.payloadField else ValuePlace.field
+    (judgeType9 inv [⟨.value t, place, .targ⟩]).toRejection f.site
+  (constQuestions sc ρ ++ fields).map fun bad =>
+    { bad with payload := bad.payload ++ [sc.m.text, sc.d.name, i.fn.text, reprStr d.request] }
 
 def CheckedAt (enc : Encoding) (pr : Params) (l3 : L3Params) (p : Program) (i : Instance) : Prop :=
   let inv := Inventory.ofProgram pr l3 p
@@ -35,11 +54,12 @@ def CheckedAt (enc : Encoding) (pr : Params) (l3 : L3Params) (p : Program) (i : 
   ∀ sc, Defined pr l3 p i.fn sc →
     instanceArgs inv (typeBinders sc.d.header.generics).length key.tys =
       some (typeParts i.args, constants i.args) ∧
-    errors = questionsAt sc inv i ∧
-    ∀ c ty pt site, (c, ty, pt, site) ∈ sc.d.constArgs sc →
-      ∀ a, elabConst sc pt site c = .ok a →
-      (c.left :: (c.op.map (·.2.2)).toList).any (ctermSymbolic sc pt site) = true →
-      errors = [] → ∃ v, evalConstArg ty (constNameInt sc pt site) (a.subst (constants i.args)) = some (.ok v)
+    ∃ needs : List NominalDemand, needs.Nodup ∧
+      (∀ d, d ∈ needs ↔ Needed pr l3 p i d) ∧
+      errors = questionsAt sc inv i ++ needs.flatMap (nominalQuestions inv i) ∧
+      (questionsAt sc inv i = [] → ConstSuccess sc (constants i.args)) ∧
+      ∀ d ∈ needs, fullArgument d.scope [] d.term = true ∧
+        (nominalQuestions inv i d = [] → ConstSuccess d.scope (constants d.args))
 
 /-- Keep the template's diagnostic and identify a requesting call for
 each non-root failure. The parent is the first caller in the breadth-first
@@ -89,12 +109,12 @@ def heapReport (pr : Params) (p : Program) (vs : List (Inst × Option Nat)) : Op
 def EntryCoverage (pr : Params) (l3 : L3Params) (supplied : DeclRef → Bool)
     (p : Program) (u : BoundUnit) : Prop :=
   let typed := p.typed pr l3
-  ∀ e ∈ Modules.namedEntries typed, Modules.entryFunctionFailure typed e = none →
+  ∀ e, Selected pr l3 p e →
     let r := Modules.entryFunction typed.ownRoot e
     let vs := Modules.closure pr typed r
     let check := chapter6InstanceCheck pr l3
     let verdicts := Modules.entryConditions pr check supplied typed u e
-    Modules.closureEnds pr typed r = true ∧
+    Entry pr l3 p r ∧ Modules.closureEnds pr typed r = true ∧
     BreadthFirst (Modules.succsOf pr typed) r vs ∧
     (∀ fuel, pr.fuel ≤ fuel →
       let more := { pr with fuel }

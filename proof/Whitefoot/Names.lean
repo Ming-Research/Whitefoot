@@ -610,6 +610,13 @@ def topCondition (pr : Modules.Params) (l3 : L3Params) (earlier : List DeclView)
       | some x => some (type6Rej 4 d.site ([d.name] ++ conflictText ((kindClasses x.kind).headD .function) x.name))
       | none => none
 
+/-- Local conditions belong to the record containing the binders. A
+function signature and its definition have different lists of locals. -/
+def recordLocalFaults (pr : Modules.Params) (l3 : L3Params) (decls : List DeclView)
+    (d : DeclView) : List Rejection :=
+  let ls := localsOf d
+  ownerConditions l3 d ++ (indexed ls).filterMap fun (k, l) => localCondition pr l3 d.stmts decls ls k l
+
 -- spec TYPE-6 22c69af72deda699
 /-- TYPE-6's inventory stage over a module: each declaration event's first
 condition among 1 to 5, top-level declarations in inventory order, then
@@ -618,9 +625,7 @@ def type6Inventory (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModI
   let inv := Modules.inventory p m
   let decls := inv.map (·.2)
   let tops := (indexed decls).filterMap fun (k, d) => topCondition pr l3 (decls.take k) d
-  let owned := inv.flatMap fun (_, d) =>
-    let ls := localsOf d
-    ownerConditions l3 d ++ (indexed ls).filterMap fun (k, l) => localCondition pr l3 d.stmts decls ls k l
+  let owned := decls.flatMap (recordLocalFaults pr l3 decls)
   tops ++ owned
 
 /-! ## Roles and events -/

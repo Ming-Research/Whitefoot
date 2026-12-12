@@ -87,17 +87,18 @@ def LayoutCycleDecides : Prop :=
 /-- A closed reset can take an open instance to a cycle strictly below it.
 The witness starts at the instance that returns to itself. -/
 def LayoutCyclesBelow : Prop :=
-  ∀ pr l3 p, L3.PassesFN6 pr l3 p →
+  ∀ pr l3 p unit, Modules.boundUnit p = .ok unit → L3.PassesFN6 pr l3 p →
     let inv := Inventory.ofProgram pr l3 p
     L3.Declarations inv →
-    ∀ m ∈ p.unitModules, type6Inventory pr l3 p m = [] →
-      let ds := (moduleDecls p m).map (·.2)
-      let faults := layoutCycleFaults inv m ds
-      (∀ d ∈ ds, ∀ decl, inv.find? (.program m d.name) = some decl →
-        let t := ownInstance (.program m d.name) decl
-        L3.CyclicBelow inv t → ∃ r ∈ faults, L3.CycleReport inv m ds t r) ∧
-      ∀ r ∈ faults, ∃ d ∈ ds, ∃ decl, inv.find? (.program m d.name) = some decl ∧
-        L3.CycleReport inv m ds (ownInstance (.program m d.name) decl) r
+    (∀ m ∈ p.unitModules, type6Inventory pr l3 p m = []) →
+    let faults := fun m => layoutCycleFaults inv m ((moduleDecls p m).map Prod.snd)
+    (∀ m file d, (m, file, d) ∈ p.nominals → ∀ decl, inv.find? (.program m d.name) = some decl →
+      let t := ownInstance (.program m d.name) decl
+      L3.CyclicBelow inv t → ∃ owner ∈ p.unitModules, ∃ r ∈ faults owner,
+        L3.CycleReport pr l3 p unit owner t r) ∧
+    ∀ owner ∈ p.unitModules, ∀ r ∈ faults owner,
+      ∃ m file d decl, (m, file, d) ∈ p.nominals ∧ inv.find? (.program m d.name) = some decl ∧
+        L3.CycleReport pr l3 p unit owner (ownInstance (.program m d.name) decl) r
 
 /-- TYPE-2 and OP-9 give a ceiling for a concrete storage demand when
 neither the demand nor a type it expands lies on a layout cycle. -/
