@@ -957,6 +957,18 @@ concrete destination. `invEvOf` reads a marked consumption as a write,
 preserving references to the target and ending those below it. Ordinary
 moves and the other arguments keep their original effects.
 
+The regression tests on `2f483b6ff` (`proof` run 48950142907) found the
+two row and stack failures and the exchanged arguments. `updateAfterInit`
+also initializes the target before taking it in the same row and checks
+that the trace ends a reference to a field. On `8f4ee4ec7` (run
+48950503064), with marked accesses available but their checks absent,
+`updateAccessChecks` returned true for the original and all four changes
+to it. Removing the mark, adding one on the other consumption, moving the
+mark to it and changing the destination alone must each fail. This test
+uses the actual row of `updateRuns` and calls the access comparison
+directly so the independent control check cannot reject the destination
+first.
+
 ### Block E's corrections (#818)
 
 Block E's research found twelve programs the model accepts, each run through

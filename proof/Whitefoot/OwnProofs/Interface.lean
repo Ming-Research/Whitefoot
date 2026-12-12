@@ -650,7 +650,8 @@ structure RowAccess (d : RowContext C P Ty) where
 inside the event after `pre`, at the offset given by `left`. -/
 def RowAccess.Matched {d : RowContext C P Ty} (x : RowAccess d) : Prop :=
   let c := ctxAt d.R.tc (d.R.pr d.fn) d.b d.j
-  ∃ (pre : List (Ev Ty)) e post (left : List (SAccess Ty)) sa right,
+  ∃ (pre : List (Ev Ty)) (e : Ev Ty) (post : List (Ev Ty))
+      (left : List (SAccess Ty)) (sa : SAccess Ty) (right : List (SAccess Ty)),
     d.node.evs = pre ++ e :: post ∧
     evAccesses c (pre.foldl (fun s ev => (evStep c s ev).1) d.input) pre.length e = left ++ sa :: right ∧
     (RowEvent.accesses x.prior).length = (nodeAccesses c d.input pre).length + left.length ∧

@@ -139,7 +139,7 @@ private theorem in_event_or_rest {α : Type} (xs ys : List α) (i : Nat) (x : α
 
 private theorem event_at (c : Ctx Ty) (es : List (Ev Ty)) (k : Nat) (st : AState Ty)
     (i : Nat) (sa : SAccess Ty) (h : (nodeAccessesFrom c k st es)[i]? = some sa) :
-    ∃ (pre : List (Ev Ty)) e post (left : List (SAccess Ty)) right,
+    ∃ (pre : List (Ev Ty)) (e : Ev Ty) (post : List (Ev Ty)) (left right : List (SAccess Ty)),
       es = pre ++ e :: post ∧
       evAccesses c (pre.foldl (fun s ev => (evStep c s ev).1) st) (k + pre.length) e = left ++ sa :: right ∧
       i = (nodeAccessesFrom c k st pre).length + left.length := by
