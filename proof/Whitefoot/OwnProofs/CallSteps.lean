@@ -1,5 +1,6 @@
 import Whitefoot.OwnProofs.Interface
 import Whitefoot.OwnProofs.Consequences
+import Whitefoot.OwnProofs.Joins
 import Whitefoot.OwnProofs.NodeAcceptance
 import Whitefoot.OwnProofs.Overlap
 import Whitefoot.OwnProofs.Store
@@ -7,15 +8,11 @@ import Whitefoot.OwnProofs.Store
 /-!
 # Part L4, block F, part 3 (#930): a call and a return keep the frame invariant
 
-The proofs of `CallEntryAgrees` and `ReturnAgrees`, each a theorem of
-namespace `Kernel` whose type is the statement, listed in
-`Whitefoot/theorems.txt` under this file. Each may take block D's
-`RowEventsAgree`, block E's `EdgeKeepsAgreement`, part 4's
-`SuspendedFramesAgree`, block B's `OverlapSound` and the soundness of the
-judgment that a write may be a proper prefix of a reference's place for a
-call's written paths as premises.
-`research/investigations/spec-redesign/LEAN-L4.md`, "Block F's parts", gives
-the argument and the corrections of other blocks this part waits for.
+A call saves the caller at its resume edge, where the result is still
+pending. A return uses the destination saved by that call. The proof
+tracks the call site through the intervening steps, including transfers.
+The caller's resume edge and a loop head at the callee's entry both use
+the settled pass of block E.
 -/
 
 namespace Kernel
@@ -1278,7 +1275,7 @@ private theorem call_not_transfer [DecidableEq Ty] {c : Ctx Ty} {a : AState Ty}
     obtain ⟨ev, hm, hv⟩ := List.any_eq_true.mp ht
     rw [splitLastEvent he] at hm
     rcases List.mem_append.mp hm with h | h
-    · have hh := List.all_eq_true.mp hf.1.1.1.1 ev h
+    · have hh := List.all_eq_true.mp hf.1.1.1.1.1 ev h
       cases ev <;> simp [Ev.endsStep] at hv hh
     · have heq := List.mem_singleton.mp h
       subst ev
@@ -1347,12 +1344,34 @@ private theorem callEdge {fn j : Nat} {b : Body Ty} {node : Node Ty} {a : AState
     exact ⟨k, fa, _, ws, hk, hed, beq_iff_eq.mp hh.1.1.1, he, rfl, beq_iff_eq.mp hh.1.1.2⟩
   · cases hh
 
-omit [Code C P] in
-private theorem Realized.outAt_exists {fn j : Nat} {b : Body Ty} {node : Node Ty}
-    (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node) :
-    ∃ o, R.outAt fn j = some o := by
-  obtain ⟨_, _, hout⟩ := analysis_states R.tc (R.pr fn) hn
-  exact ⟨_, Realized.outAt_of (R := R) hb hout⟩
+private theorem Realized.Reached.edgeStates {fn j k : Nat} {b : Body Ty} {node : Node Ty}
+    (h : R.Reached m) (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node)
+    (hed : k ∈ node.succ ∨ node.back = some k) :
+    ∃ o u, R.outAt fn j = some o ∧ R.stateAt fn k = some u := by
+  obtain ⟨_, pass⟩ := Joins.final_pass h.1.1 h.1.2.1 hb
+  have hj := (List.getElem?_eq_some_iff.mp hn).1
+  have hk := edge_lt h.1.2.1 hb hn hed
+  exact ⟨_, _, Realized.outAt_of (R := R) hb (pass.atNode hj).after,
+    Realized.stateAt_of (R := R) hb (pass.atNode hk).before⟩
+
+/-- A callee's first node can itself be a loop head. Its summary keeps
+each valid holder's entering target, with unchanged binding liveness. -/
+private theorem Realized.Reached.atEntry {fn : Nat} {b : Body Ty} {frames : List (Frame P)}
+    (h : R.Reached m) (hn : R.nodeOf f.point = some (fn, 0)) (hb : R.prog[fn]? = some b)
+    (hj : 0 < b.nodes.length)
+    (hf : frameAgrees R.tc (R.val m' f) m'.store m'.trace (R.rootTy frames) b f.act
+      [] [] (entryState b) = true) : R.FrameAgreesAt m' frames f [] [] := by
+  obtain ⟨extra, pass⟩ := Joins.final_pass h.1.1 h.1.2.1 hb
+  have ha := Realized.stateAt_of (R := R) hb (pass.atNode hj).before
+  have ht : Joins.Transfer (entryState b)
+      (Joins.input R.tc (R.pr fn) b extra (analyzeBody R.tc (R.pr fn) b).pass 0).1 := by
+    change Joins.Transfer (entryState b) { entryState b with
+      holders := enterHolders 0 (entryState b).holders (summaryAt extra 0) }
+    refine ⟨fun _ => Iff.rfl, ?_⟩
+    intro x hx hv
+    exact (Joins.from_entry (j := 0) (xs := (entryState b).holders)
+      (ys := summaryAt extra 0) hx hv).1
+  exact ⟨fn, 0, b, _, hn, hb, ha, ht.agrees (Joins.entry_good b) hf⟩
 
 /-- Read both halves of realization at the body and input state
 already identified by the running frame. -/
@@ -1380,7 +1399,7 @@ private theorem Realized.StepFrom.realizedNode {fn j : Nat} {b : Body Ty} {a : A
 pending result. Neither needs the value of the analysis's event fold. -/
 private theorem Realized.StepFrom.resumeAlong {fn j k : Nat} {b : Body Ty}
     {node : Node Ty} {a : AState Ty} (h : R.StepFrom m s st m')
-    (hrow : RowEventsAgree) (hedges : EdgeKeepsAgreement)
+    (hrow : RowEventsAgree)
     (hp : st.pending = []) (hm : st.mode = .run) (hs : st.frames = f :: fs)
     (hr : R.result m st f = .ok store evs (.call entry args dest resume))
     (hfn : R.nodeOf f.point = some (fn, j)) (hb : R.prog[fn]? = some b)
@@ -1391,24 +1410,20 @@ private theorem Realized.StepFrom.resumeAlong {fn j k : Nat} {b : Body Ty}
     ∃ u, R.stateAt fn k = some u ∧
       frameAgrees R.tc (R.val m f) store (m.afterRow st.id store evs).trace (R.rootTy st.frames)
         b f.act dest.toList [] u = true := by
-  have hform := h.1.1.2.1
-  obtain ⟨o, ho⟩ := Realized.outAt_exists (R := R) hb hn
-  have hlt := edge_lt hform hb hn hed
-  obtain ⟨u, hu, _⟩ := analysis_states R.tc (R.pr fn) (b := b) (List.getElem?_eq_getElem hlt)
-  have hu' := Realized.stateAt_of (R := R) hb hu
+  obtain ⟨o, u, ho, hu⟩ := h.1.edgeStates hb hn hed
   have row := hrow C P Ty R m s st f fn j b node a o store evs (.call entry args dest resume)
     h.1 (h.running hp hm hs) hfn hb hn hnt ha ho hag hr
   simp only [Control.pendingDest, Control.releasedPlaces] at row
-  refine ⟨u, hu', ?_⟩
+  refine ⟨u, hu, ?_⟩
   rw [h.strandId]
-  exact hedges C P Ty R fn j k b node o u (R.val m f) store (m.afterRow s store evs).trace
-    (R.rootTy st.frames) f.act dest.toList [] h.1.1.1 hform hb hn hed ho hu' row
+  exact edgeKeepsAgreement C P Ty R fn j k b node o u (R.val m f) store (m.afterRow s store evs).trace
+    (R.rootTy st.frames) f.act dest.toList [] h.1.1.1 h.1.1.2.1 hb hn hed ho hu row
 
 /-- At the resume point, before installing the arguments, the caller
 already agrees except at the result destination. The valuation is that
 of the calling frame before the step. -/
 theorem Realized.StepFrom.callResume (h : R.StepFrom m s st m')
-    (hrow : RowEventsAgree) (hedges : EdgeKeepsAgreement)
+    (hrow : RowEventsAgree)
     (hp : st.pending = []) (hm : st.mode = .run) (hs : st.frames = f :: fs)
     (hr : R.result m st f = .ok store evs (.call entry args dest resume)) :
     ∃ fn j b node a k u fa e ws,
@@ -1426,7 +1441,7 @@ theorem Realized.StepFrom.callResume (h : R.StepFrom m s st m')
   obtain ⟨k, fa, e, ws, hk, hed, hentry, he, hcall, hnames⟩ :=
     callEdge (R := R) (m := m) (f := f) hn hc
   have hnt := call_not_transfer hformed he hcall
-  obtain ⟨u, hu, hresume⟩ := h.resumeAlong hrow hedges hp hm hs hr hfn hb hn hnt ha hag hed
+  obtain ⟨u, hu, hresume⟩ := h.resumeAlong hrow hp hm hs hr hfn hb hn hnt ha hag hed
   exact ⟨fn, j, b, node, a, k, u, fa, e, ws, hfn, hb, hn, ha, hk, hed, hu,
     hentry, he, hcall, hnames, (stepLeaves_parts hl).2.2.1, hresume⟩
 
@@ -1459,6 +1474,30 @@ private theorem Installed.agree {frames : List (Frame P)} (hi : Installed m' fra
   refine ⟨hr, fun _ t y hy => ?_⟩
   rw [RunShape.strand_eq hstr hy, hp, hx]
   exact ha
+
+/-- A call's new head has a node even if its first row gets stuck.
+Realization at the reached machine supplies it before judging that row. -/
+private theorem Realized.StepFrom.entryNode {fn : Nat} {b : Body Ty}
+    (h : R.StepFrom m s st m') (hi : Installed m' (f :: fs)) (hend : m'.ended = none)
+    (hn : R.nodeOf f.point = some (fn, 0)) (hb : R.prog[fn]? = some b) :
+    0 < b.nodes.length := by
+  obtain ⟨_, x, hx, hp, hf⟩ := hi
+  have hr := h.1.2.2.1.tail h.2.2.2
+  obtain ⟨y, hy, hyMode, _⟩ := reached_shape h.1.1 hr
+  have hs : m'.strand? x.id = some x := by simp [Machine.strand?, hx]
+  have hm : x.mode = .run := by rw [RunShape.strand_eq hy hs]; exact hyMode
+  have run : RunningFrame R.code R.env m' x.id x f := ⟨hr, hend, hs, hp, hm, fs, hf⟩
+  obtain ⟨i, j, he, hstep⟩ := realizes_at h.1.1 run
+  have eq := Option.some.inj (he.symm.trans hn)
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
+  unfold stepRealizes at hstep
+  split at hstep
+  · cases hstep
+  · rename_i c a node hat
+    obtain ⟨b', hb', _, hnode, _⟩ := nodeAt?_some hat
+    have eq := Option.some.inj (hb'.symm.trans hb)
+    subst b'
+    exact (List.getElem?_eq_some_iff.mp hnode).1
 
 /-- An activation waiting across the step keeps its entire valuation,
 including when its point changes to the resume node. -/
