@@ -45,6 +45,7 @@ private theorem join_results {ids : List StrandId}
       rename_i u hu
       exact (quiet_write hu).trans (ih h)
     · exact ih h
+    · exact ih h
 
 private theorem atomic_step (a : Turn J V m x) (empty : x.pending = []) {o : ObjId}
     {hd : Atomic} {seen : List (Held × Nat)} {pt : P}
@@ -127,32 +128,18 @@ private theorem raw (v : Valid J V m) (sites : SitesFaithfulIn c J V den env las
     (hx : m.strand? x.id = some x) (inc : x.completed = false)
     (h : stepStrand c env m x.id = .next n eff) : Result J V m n x := by
   obtain ⟨alive, _, active⟩ := stepStrand_next_shape h
-  simp only [stepStrand, alive, hx, inc, active, Bool.false_eq_true, ite_false] at h
-  cases queue : x.pending with
-  | cons p rest =>
+  simp only [stepStrand, alive, hx, ite_eq_right (show ¬x.completed = true by simp [inc]),
+    active, Bool.false_eq_true, ite_false] at h
+  split at h
+  · rename_i p rest queue
     have a : Turn J V m x := ⟨v, hx, inc, by simp [Ready, queue]⟩
-    simp only [queue] at h
     exact pending_step a queue h
-  | nil =>
-    simp only [queue] at h
-    cases mode : x.mode with
-    | run =>
+  · rename_i queue
+    split at h
+    · rename_i mode
       have a : Turn J V m x := ⟨v, hx, inc, by simp [Ready, mode, Mode.joins]⟩
-      simp only [mode] at h
       exact row_step a sites permitted past mode queue h
-    | host d pt =>
-      have a : Turn J V m x := ⟨v, hx, inc, by simp [Ready, mode, Mode.joins]⟩
-      simp only [mode] at h
-      split at h <;> try contradiction
-      rename_i u hu
-      cases h
-      exact a.go ((quiet_emit _ _ _).trans (quiet_write hu)) rfl rfl rfl queue
-    | atomic o hd seen pt =>
-      have a : Turn J V m x := ⟨v, hx, inc, by simp [Ready, mode, Mode.joins]⟩
-      simp only [mode] at h
-      exact atomic_step a queue h
-    | joining ids cells pt =>
-      simp only [mode] at h
+    · rename_i ids cells pt mode
       split at h <;> try contradiction
       rename_i can
       have a : Turn J V m x := by
@@ -171,6 +158,15 @@ private theorem raw (v : Valid J V m) (sites : SitesFaithfulIn c J V den env las
       refine a.go ?_ rfl rfl rfl queue
       have qe := q.trans (quiet_emit z x.id ((ids.map fun i => (i, 0)).flatMap (activationEnd z.store)))
       exact qe.trans (.same rfl rfl rfl rfl)
+    · rename_i mode
+      have a : Turn J V m x := ⟨v, hx, inc, by simp [Ready, mode, Mode.joins]⟩
+      split at h <;> try contradiction
+      rename_i u hu
+      cases h
+      exact a.go ((quiet_emit _ _ _).trans (quiet_write hu)) rfl rfl rfl queue
+    · rename_i mode
+      have a : Turn J V m x := ⟨v, hx, inc, by simp [Ready, mode, Mode.joins]⟩
+      exact atomic_step a queue h
 
 theorem step (v : Valid J V m) (sites : SitesFaithfulIn c J V den env last)
     (permitted : PermittedChoice J V env) (past : PassesThrough c env last m)

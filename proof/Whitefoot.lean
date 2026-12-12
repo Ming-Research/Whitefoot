@@ -153,6 +153,7 @@ import Whitefoot.ConcurrencyProof.MemberOtherStepsInstall
 import Whitefoot.ConcurrencyProof.MemberOtherStepsLaunch
 import Whitefoot.ConcurrencyProof.MemberOtherStepsRows
 import Whitefoot.ConcurrencyProof.MemberOtherStepsMachine
+import Whitefoot.ConcurrencyProof.MemberOtherSteps
 import Whitefoot.ConcurrencyProof.MemberPrefixes
 import Whitefoot.ConcurrencyProof.MemberDefined
 import Whitefoot.ConcurrencyProof.Theorems
