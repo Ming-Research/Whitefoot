@@ -1775,7 +1775,7 @@ there, and ownership fails. The unredirected assignment keeps ownership.
 
 So the model's analysis is not monotone across its passes, and the
 settled summary keeps a location that the last pass's backedges do not
-delivers. A static statement that a valid header holder's summary
+deliver. A static statement that a valid header holder's summary
 locations name live bindings is false for an accepted program. It cannot
 serve as the premise of `RowOwnersLive`, and no proof of monotonicity
 exists to give. Correcting this changes the draft's loop rule or the
