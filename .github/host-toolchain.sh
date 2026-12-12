@@ -51,20 +51,25 @@ here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 dir=${HOST_TOOLCHAIN_DIR:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}/host-toolchain}
 limit=${HOST_TOOLCHAIN_LIMIT:-600}
 
-# The apt.llvm.org source of the major, then the install of the packages named
-# without recommended packages, then a link from each name in LINKS to its
-# versioned binary under /usr/bin. The key's URL and path are the ones
-# apt.llvm.org's installer uses. The source is written as a one-line file, not
-# the installer's deb822 file, because the installer (llvm.sh) installs a fixed
-# list that includes lldb and clangd and takes no package list. The suite is
-# named after the release's codename, read where the command runs.
+# The hosted Ubuntu image's sources supply dependencies. Only those sources
+# and the signed apt.llvm.org entry for the pinned major are needed. APT
+# refreshes and installs from that pair, keeping the runner's other indexes
+# in place. Each installed tool is linked to its versioned binary.
 install_chain() {
-    printf '%s' "curl -fsSL -o '$dir/llvm-snapshot.gpg.key' https://apt.llvm.org/llvm-snapshot.gpg.key \
+    ubuntu_sources=/etc/apt/sources.list.d/ubuntu.sources
+    apt_sources=$dir/apt-sources
+    apt_options="-o Dir::Etc::sourcelist=$ubuntu_sources -o 'Dir::Etc::sourceparts=$apt_sources'"
+    printf '%s' "echo 'host toolchain: configuring the LLVM $1 package source' \
+&& (test -s '$ubuntu_sources' || { echo 'host toolchain: missing or empty Ubuntu source list: $ubuntu_sources' >&2; exit 1; }) \
+&& mkdir -p '$apt_sources' \
+&& curl -fsSL -o '$dir/llvm-snapshot.gpg.key' https://apt.llvm.org/llvm-snapshot.gpg.key \
 && sudo install -m 0644 '$dir/llvm-snapshot.gpg.key' /etc/apt/trusted.gpg.d/apt.llvm.org.asc \
 && . /etc/os-release \
-&& echo \"deb [signed-by=/etc/apt/trusted.gpg.d/apt.llvm.org.asc] https://apt.llvm.org/\$VERSION_CODENAME/ llvm-toolchain-\$VERSION_CODENAME-$1 main\" | sudo tee /etc/apt/sources.list.d/apt.llvm.org.list > /dev/null \
-&& sudo apt-get update \
-&& sudo apt-get install -y --no-install-recommends $2"
+&& echo \"deb [signed-by=/etc/apt/trusted.gpg.d/apt.llvm.org.asc] https://apt.llvm.org/\$VERSION_CODENAME/ llvm-toolchain-\$VERSION_CODENAME-$1 main\" > '$apt_sources/apt.llvm.org.list' \
+&& echo 'host toolchain: updating Ubuntu and LLVM package indexes' \
+&& sudo apt-get $apt_options -o APT::Update::Error-Mode=any --no-list-cleanup update \
+&& echo 'host toolchain: installing $2' \
+&& sudo apt-get $apt_options install -y --no-install-recommends $2"
     for name in $3; do
         printf ' && sudo ln -sf %s /usr/bin/%s' "'/usr/bin/$name-$1'" "$name"
     done
@@ -187,6 +192,7 @@ self_test() {
     trap 'rm -rf "$work"' EXIT
     me=$here/host-toolchain.sh
     n=0
+    bad=0
     # run_case NAME EXPECT RUNNER_OS INSTALL CHECK LIMIT: start, then wait; EXPECT
     # is ok or fail, and the output is in $work/out.
     run_case() {
@@ -215,6 +221,7 @@ self_test() {
     # An install that fails fails the wait, whatever the check says.
     run_case 'a failed install fails' fail Linux 'echo broken; exit 3' true 5 || return 1
     grep -q 'status 3' "$work/out" || { echo 'self-test: the failed install is not named' >&2; return 1; }
+    grep -qx broken "$work/out" || { echo 'self-test: the failed install output is not shown' >&2; bad=1; }
     # An install that outlasts the limit fails the wait.
     run_case 'a slow install fails' fail Linux 'sleep 3' true 1 || return 1
     grep -q 'did not end' "$work/out" || { echo 'self-test: the timeout is not named' >&2; return 1; }
@@ -286,11 +293,11 @@ self_test() {
     # mode needs, with no recommended packages, and none of lldb, clangd,
     # libipt2 or the full installer, which installs them from a fixed list. The
     # major is given by the environment, so the names are fixed here.
-    bad=0
     expect_install() {
         # The gate's mode is the empty string; name it in the messages.
         mode_name=${1:-default}
-        cmd=$(HOST_TOOLCHAIN_LLVM=22 sh "$me" install-command "$1") || { echo "self-test: the $mode_name install command is not printed" >&2; bad=1; return 0; }
+        apt_sources=$work/install/apt-sources
+        cmd=$(HOST_TOOLCHAIN_DIR=$work/install HOST_TOOLCHAIN_LLVM=22 sh "$me" install-command "$1") || { echo "self-test: the $mode_name install command is not printed" >&2; bad=1; return 0; }
         sh -n -c "$cmd" || { echo "self-test: the $mode_name install command is not valid shell" >&2; bad=1; }
         for word in lldb clangd liblldb libipt2 llvm.sh; do
             case "$cmd" in
@@ -298,6 +305,34 @@ self_test() {
             esac
         done
         flat=$(printf '%s\n' "$cmd" | tr -d '\\' | tr '\n' ' ')
+        apt_commands=$(printf '%s\n' "$flat" | grep -o 'sudo apt-get [^&]*')
+        for action in update install; do
+            apt_command=$(printf '%s\n' "$apt_commands" | grep -E "[[:space:]]$action([[:space:]]|$)")
+            case "$apt_command" in
+            *'Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources'*"Dir::Etc::sourceparts=$apt_sources"*) ;;
+            *) echo "self-test: the $mode_name apt $action does not select just Ubuntu and the toolchain source directory" >&2; bad=1 ;;
+            esac
+            if [ "$action" = update ]; then
+                case "$apt_command" in
+                *'APT::Update::Error-Mode=any'*) ;;
+                *) echo "self-test: the $mode_name apt update can pass when a selected source fails" >&2; bad=1 ;;
+                esac
+            fi
+        done
+        source_write=$(printf '%s\n' "$flat" | tr '&' '\n' | grep -F " > '$apt_sources/apt.llvm.org.list'")
+        if [ -z "$source_write" ]; then
+            echo "self-test: the $mode_name install does not write the LLVM source to the selected directory" >&2
+            bad=1
+        else
+            case "$source_write" in
+            *'echo "deb [signed-by=/etc/apt/trusted.gpg.d/apt.llvm.org.asc] '*) ;;
+            *) echo "self-test: the $mode_name LLVM source does not bind the pinned signing key" >&2; bad=1 ;;
+            esac
+            case "$source_write" in
+            *'https://apt.llvm.org/$VERSION_CODENAME/ llvm-toolchain-$VERSION_CODENAME-22 main"'*) ;;
+            *) echo "self-test: the $mode_name LLVM source does not name the pinned apt.llvm.org suite" >&2; bad=1 ;;
+            esac
+        fi
         packages=$(printf '%s\n' "$flat" | sed -n 's/.*--no-install-recommends \([^&]*\)&&.*/\1/p' | sed 's/ *$//')
         links=$(printf '%s\n' "$flat" | grep -o "ln -sf '/usr/bin/[^']*' /usr/bin/[^ ]*" | sed 's#.* /usr/bin/##' | tr '\n' ' ' | sed 's/ *$//')
         [ "$packages" = "$2" ] || { echo "self-test: the $mode_name install names packages '$packages', not '$2'" >&2; bad=1; }
