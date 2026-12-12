@@ -11,6 +11,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from copy import deepcopy
 from hashlib import sha256
 from math import isfinite
@@ -19,6 +20,7 @@ from pathlib import Path
 
 SIDES = ("base", "twin", "candidate")
 PIECE = "expansion-pilot"
+PROBE = "expansion-probe"
 HERE = Path(__file__).resolve().parent
 MODEL_TESTS = {
     "two_closed_sites_and_one_implicit_target",
@@ -133,17 +135,19 @@ def check_control(row):
     check_reading(row, ["proof_roots"])
 
 
-def slice_identity(run, base, candidate, first, rounds):
+def slice_identity(run, base, candidate, first, rounds, piece=PIECE):
+    if piece not in (PIECE, PROBE):
+        raise Mismatch(f"unknown piece {piece}")
     return {
         "run": str(run), "base": base, "candidate": candidate,
         "first": int(first), "rounds": int(rounds),
-        "piece": PIECE, "sha256": sha256((HERE / "pilot.wf").read_bytes()).hexdigest(),
+        "piece": piece, "sha256": sha256((HERE / "pilot.wf").read_bytes()).hexdigest(),
     }
 
 
 def current_slice():
     return slice_identity(*(os.environ[name] for name in
-                            ("GITHUB_RUN_ID", "BASE", "COMMIT", "FIRST", "ROUNDS")))
+                            ("GITHUB_RUN_ID", "BASE", "COMMIT", "FIRST", "ROUNDS", "MEASURE_PIECES")))
 
 
 def check_csv(data, identity):
@@ -214,6 +218,112 @@ def check_pilot(records):
             if not row.get(field):
                 raise Mismatch(f"absent {field}")
             expect(field, row[field], reference[field])
+        if side == "candidate" and row["piece"] == PROBE:
+            check_probe(row["probe"], row["llvm_sha256"])
+
+
+def check_probe(probe, digest):
+    expect("probe emission", probe["trace_sha256"], digest)
+    expect("trace control", probe["stock_trace"], "absent")
+    phases = probe["phases"]
+    for phase in ("concrete", "symbolic"):
+        reading = phases[phase]
+        check_reading(reading, ("syntax_nodes", "written_calls", "requests", "distinct_edges",
+                                "terms", "bodies", "renamed", "analyses", "proof_roots"))
+        for field in ("syntax_nodes", "bodies", "terms"):
+            if not reading[field]:
+                raise Mismatch(f"no {field} in {phase}")
+        edges = reading["edges"]
+        expect("edge coverage", len(edges), reading["distinct_edges"])
+        if reading["requests"] < len(edges):
+            raise Mismatch("more edges than requests")
+        # Both call sites in fork must survive even when the second is
+        # already in the inventory. Compare their keys within this phase.
+        duplicate = [(site, caller, target) for site, name, callee, caller, target in edges
+                     if (name, callee) == ("fork", "leaf")]
+        multiplicity = 2 if phase == "symbolic" else 1
+        expect("fork sites", len({site for site, _, _ in duplicate}), 2)
+        expect("fork instances", len({caller for _, caller, _ in duplicate}), multiplicity)
+        expect("leaf instances", len({target for _, _, target in duplicate}), multiplicity)
+        for caller in {caller for _, caller, _ in duplicate}:
+            pair = [(site, target) for site, source, target in duplicate if source == caller]
+            expect("calls per fork", len(pair), 2)
+            expect("distinct sites", len({site for site, _ in pair}), 2)
+            expect("same target", len({target for _, target in pair}), 1)
+    expect("timing order", [trial["side"] for trial in probe["trials"]],
+           ["stock", "instrument", "instrument", "stock"])
+    for trial in probe["trials"]:
+        expect("emission hash", trial["sha256"], digest)
+        expect("emission status", trial["exit"], 0)
+        check_reading(trial, ["process_ns"])
+        if trial["side"] == "instrument":
+            check_reading(trial["times_ns"], ["check", "lower", "emit"])
+
+
+def trace_rows(path):
+    if not path.is_file():
+        raise Mismatch("missing compiler trace")
+    phases = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        kind, phase, *values = line.split("\t")
+        if phase not in ("preflight", "concrete", "symbolic"):
+            raise Mismatch(f"unexpected phase {phase}")
+        row = phases.setdefault(phase, {"edges": []})
+        if kind == "edge":
+            site, name, callee, caller, target = values
+            row["edges"].append([int(site), name, callee, int(caller), int(target)])
+        elif kind == "counts" and "syntax_nodes" not in row:
+            fields = ("syntax_nodes", "written_calls", "requests", "distinct_edges", "terms",
+                      "bodies", "renamed", "analyses", "proof_roots")
+            row.update(zip(fields, map(int, values), strict=True))
+        else:
+            raise Mismatch(f"unexpected row {kind} in {phase}")
+    return phases
+
+
+def probe_pilot(scratch, stock, instrument, module):
+    # A trace pass can allocate and compare sets. The separate timing
+    # passes perform no graph extraction or serialization of requests.
+    def emit(binary, **extra):
+        environment = dict(os.environ, LC_ALL="C")
+        for key in ("EXPANSION_TRACE", "EXPANSION_TIMES"):
+            environment.pop(key, None)
+        environment.update(extra)
+        command = ["taskset", "-c", environment["MEASURE_CORE"], binary, "--emit-llvm", "pilot.wf"]
+        started = time.monotonic_ns()
+        result = subprocess.run(command, cwd=scratch / "source", env=environment,
+                                stdout=subprocess.PIPE, check=True)
+        elapsed = time.monotonic_ns() - started
+        if result.stdout != module:
+            raise Mismatch("different pilot LLVM bytes")
+        return {"process_ns": elapsed, "exit": result.returncode,
+                "sha256": sha256(result.stdout).hexdigest()}
+
+    untouched = scratch / "stock.tsv"
+    emit(stock, EXPANSION_TRACE=str(untouched))
+    try:
+        trace_rows(untouched)
+    except Mismatch as error:
+        expect("stock control", str(error), "missing compiler trace")
+    else:
+        raise Mismatch("stock compiler unexpectedly wrote a trace")
+    path = scratch / "trace.tsv"
+    traced = emit(instrument, EXPANSION_TRACE=str(path))
+    phases = trace_rows(path)
+    trials = []
+    for index, side in enumerate(("stock", "instrument", "instrument", "stock")):
+        if side == "stock":
+            row = emit(stock)
+        else:
+            timing = scratch / f"times-{index}.tsv"
+            row = emit(instrument, EXPANSION_TIMES=str(timing))
+            stages = {}
+            for line in timing.read_text(encoding="utf-8").splitlines():
+                stage, ns = line.split("\t")
+                stages[stage] = stages.get(stage, 0) + int(ns)
+            row["times_ns"] = stages
+        trials.append(dict(row, side=side))
+    return {"stock_trace": "absent", "trace_sha256": traced["sha256"], "phases": phases, "trials": trials}
 
 
 def verify_slice(directory, identity, *, downloaded):
@@ -349,7 +459,7 @@ def self_test():
 
 def pilot(scratch, compiler):
     source = (scratch / "source" / "pilot.wf").read_bytes()
-    verdict = (scratch / "verdict-expansion-pilot").read_text()
+    verdict = (scratch / ("verdict-" + os.environ["MEASURE_PIECES"])).read_text()
     emitted = subprocess.run(
         ["taskset", "-c", os.environ["MEASURE_CORE"], compiler, "--emit-llvm", "pilot.wf"],
         cwd=scratch / "source", stdout=subprocess.PIPE, check=True,
@@ -364,13 +474,16 @@ def pilot(scratch, compiler):
                   and not symbol.endswith(b".body") for symbol in entries)
         for name in ("fork", "leaf")
     }
-    return {
+    reading = {
         "input": "pilot.wf", "bytes": len(source), "sha256": sha256(source).hexdigest(),
         "verdict": verdict, "llvm_bytes": len(module), "llvm_sha256": sha256(module).hexdigest(),
         "definitions": definitions, "emit_exit": emitted.returncode,
         "rustc": subprocess.check_output(["rustc", "-V"], text=True).strip(),
         "profile": "gate", "core": os.environ["MEASURE_CORE"], "cache": False,
     }
+    if os.environ["MEASURE_PIECES"] == PROBE and os.environ["MEASURE_SIDE"] == "candidate":
+        reading["probe"] = probe_pilot(scratch, compiler, os.environ["EXPANSION_COMPILER"], module)
+    return reading
 
 
 def publish(kind, row):
@@ -400,8 +513,8 @@ if __name__ == "__main__":
     elif sys.argv[1:] == ["check-preparation"]:
         verify_slice(Path(os.environ["MEASURE_SCRATCH"]).parent / "details",
                      current_slice(), downloaded=False)
-    elif len(sys.argv) == 8 and sys.argv[1] == "check-download":
+    elif len(sys.argv) in (8, 9) and sys.argv[1] == "check-download":
         verify_slice(Path(sys.argv[2]), slice_identity(*sys.argv[3:]), downloaded=True)
     else:
         raise SystemExit("usage: evidence.py self-test | pilot COMPILER | check-preparation"
-                         " | check-download DIR RUN BASE CANDIDATE FIRST ROUNDS")
+                         " | check-download DIR RUN BASE CANDIDATE FIRST ROUNDS [PIECE]")
