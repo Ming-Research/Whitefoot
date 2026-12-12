@@ -12,8 +12,9 @@ namespace Kernel.OtherStep
 variable {P Q : Type} {J : Judges Q} {V : Views Q} {m n u : Machine P}
   {x t : Strand P} {s o y : StrandId}
 
-theorem lookup_id (h : m.strand? s = some x) : x.id = s :=
-  eq_of_beq (List.find?_some (show m.strands.find? (·.id == s) = some x from h))
+theorem lookup_id (h : m.strand? s = some x) : x.id = s := by
+  have e := List.find?_some (show m.strands.find? (·.id == s) = some x from h)
+  exact eq_of_beq e
 
 theorem lookup_mem (h : m.strand? s = some x) : x ∈ m.strands :=
   List.mem_of_find?_eq_some h
@@ -32,8 +33,8 @@ theorem snoc {i : Nat} (h : y <+: o ++ [i]) : y <+: o ∨ y = o ++ [i] := by
     | nil => exact .inl ⟨_, rfl⟩
     | cons b ys =>
       obtain ⟨r, e⟩ := h
-      obtain ⟨rfl, e⟩ := List.cons.inj e
-      rcases ih (y := ys) ⟨r, e⟩ with ⟨v, hv⟩ | he
+      obtain ⟨rfl, tail⟩ := List.cons.inj e
+      rcases ih (y := ys) ⟨r, tail⟩ with ⟨v, hv⟩ | he
       · exact .inl ⟨v, congrArg (List.cons _) hv⟩
       · exact .inr (congrArg (List.cons _) he)
 
@@ -211,7 +212,7 @@ theorem Growth.trans (g : Growth J V m n o) (f : Growth J V n u o) :
 theorem Growth.sameLists (ho : n.origins = m.origins) (hm : n.members = m.members) :
     Growth J V m n o := by
   have eq : ∀ i, n.counts i = m.counts i := by intro i; simp only [Machine.counts, ho]
-  exact ⟨fun i _ => eq i, fun i => by rw [eq], fun _ _ h _ => .inl (hm ▸ h)⟩
+  exact ⟨fun i _ => eq i, fun i => by simp only [eq, Nat.le_refl], fun _ _ h _ => .inl (hm ▸ h)⟩
 
 def Kept (m n : Machine P) (s : StrandId) : Prop :=
   ∀ a, a ≠ s → ∀ t, m.strand? a = some t → n.strand? a = some t
