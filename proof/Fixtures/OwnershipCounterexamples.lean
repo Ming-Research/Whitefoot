@@ -1981,7 +1981,7 @@ the callee starts, and the first object's ends after the entry returns.
 There are no reference parameters, captured symbols or named constants.
 The two creations hold scalars and the only scope release walks a handle. -/
 
-def repeatedHandleParam : Lowered :=
+def passTwoHandles (second : String) : Lowered :=
   { prog := [{
       locals := [("x", "Shared", .own), ("y", "Shared", .own)],
       nodes := [
@@ -1989,10 +1989,15 @@ def repeatedHandleParam : Lowered :=
         nd [.share "y" (.leaf (lit (u 1))) "u64"] [2],
         nd [.call 1 [.own (mv (B "x")), .own (mv (B "y"))] [] none false] [3],
         nd [retStatus 0] []] },
-    { params := [("p", "Shared", .own), ("p", "Shared", .own)],
-      nodes := [nd [.scopeExit [["p"]]] [1], nd [retUnit] []] }] }
+    { params := [("p", "Shared", .own), (second, "Shared", .own)],
+      nodes := [nd [.scopeExit [["p", second].eraseDups]] [1], nd [retUnit] []] }] }
 
-#guard premisesHold repeatedHandleParam
+def repeatedHandleParam : Lowered := passTwoHandles "p"
+
+#guard missesOnly repeatedHandleParam ["namesFormed"]
+#guard repeatedHandleParam.prog.all fun b =>
+  ((b.params ++ b.locals).map (·.1) ++ b.syms.map (·.2) ++ b.nodes.flatMap (·.evs.flatMap Ev.names)).all
+    fun x => !machineName x
 #guard programReleasesOwners cells repeatedHandleParam.pr repeatedHandleParam.prog
 #guard stepPremisesHold repeatedHandleParam
 #eval expectEq "repeatedHandleParam findings" (checkRun repeatedHandleParam).findings []
@@ -2001,8 +2006,18 @@ def repeatedHandleParam : Lowered :=
   let m := (checkRunUntil repeatedHandleParam (· == (1, 0))).machine
   let o : ObjId := ([], 0)
   expectEq "first object at call entry" ((m.obj? o).map fun ob => (ob.live, ob.handles)) (some (true, 1))
-  expectEq "first object's handles held at call entry" (handlesHeld m o) 1
-#eval expectEq "first object's ends at exit" (handlesEnded (checkRun repeatedHandleParam).machine.trace ([], 0)) 1
+  expectEq "first object's handles lost at call entry" (handlesHeld m o) 0
+#guard handleNeverEnded repeatedHandleParam ([], 0)
+
+#eval show IO Unit from do
+  let L := passTwoHandles "q"
+  let m := (checkRunUntil L (· == (1, 0))).machine
+  let r := checkRun L
+  expectEq "distinct parameter premises" (premisesHold L && programReleasesOwners cells L.pr L.prog) true
+  expectEq "distinct parameter run" (r.findings, r.exit) ([], some 0)
+  for o in [(([], 0) : ObjId), ([], 1)] do
+    expectEq "distinct parameter at entry" ((m.obj? o).map (·.handles), handlesHeld m o) (some 1, 1)
+    expectEq "distinct parameter at exit" (handlesGiven r.machine.trace o, handlesEnded r.machine.trace o) (1, 1)
 
 /-! ## A type marked both primitive and handle
 
@@ -2030,10 +2045,18 @@ def primitiveHandleCells : TypeCells T :=
     stepRealizes primitiveHandleCells (valOf [] f.act) L.prog (fun p => some p) L.pr 0 j m.store f.act res
   | none => false
 #guard fitsTy primitiveHandleCells "Shared" (.handle ([], 0))
-#eval expectEq "release work in x at return under primitiveHandleCells"
+#eval expectEq "owner left at return under primitiveHandleCells"
   (match stepAt returnLiveHandle (0, 1) with
    | some (_, f, .ok store _ (.ret _)) => (store.root? (.binding f.act "x")).map Held.releaseWork
-   | _ => none) (some false)
+   | _ => none) (some true)
+#guard OwnFixture.rows.all fun r => !(cells.primitive r.name && cells.handle r.name)
+
+example : ¬ LawfulCells primitiveHandleCells := by
+  intro h
+  have disjoint : ∀ t, primitiveHandleCells.primitive t = true → primitiveHandleCells.handle t = false := by
+    exact h.2.2.2.2
+  have impossible : true = false := disjoint "Shared" (by decide)
+  contradiction
 
 /-! ## A release walk compared at one value only
 
