@@ -29,7 +29,7 @@ private theorem empty : Complete ([] : List (Loc Ty × Ty)) := by
 private theorem whole (x : String) (t : Ty) : Complete [(bindingLoc x, t)] := by
   intro l u h
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.mp h)
-  exact ⟨x, ⟨[], rfl, by simp⟩, t, List.mem_singleton_self _⟩
+  exact ⟨x, ⟨[], rfl, by simp⟩, _, List.mem_singleton_self _⟩
 
 private theorem append {rs ss : List (Loc Ty × Ty)} (h : Complete rs) (g : Complete ss) :
     Complete (rs ++ ss) := by
@@ -63,29 +63,21 @@ private theorem sibling_paths (c : Ctx Ty) (x : String) (t : Ty) (pre ss : List 
   | cons s ss ih =>
     have hne : StepR.deref ≠ s := fun e => hs (List.mem_cons.mpr (.inl e))
     have hpre : StepR.deref ∉ pre ++ [s] := by simp [hp, hne]
-    rw [siblingReleases.go]
     intro a h
-    cases hw : stepTy c.tc t s with
-    | some w =>
-      simp only [hw, List.mem_append] at h
-      rcases h with h | h
-      · cases s <;> simp only [List.not_mem_nil, List.mem_filterMap] at h
-        all_goals
-          obtain ⟨k, _, hk⟩ := h
-          split at hk
-          · contradiction
-          obtain ⟨u, _, rfl⟩ := Option.map_eq_some_iff.mp hk
-          exact ⟨_, rfl, by simp [hp]⟩
-      · exact ih w _ hpre (fun h => hs (List.mem_cons_of_mem _ h)) a h
-    | none =>
-      simp only [hw] at h
-      cases s <;> simp only [List.not_mem_nil, List.mem_filterMap] at h
-      all_goals
-        obtain ⟨k, _, hk⟩ := h
-        split at hk
-        · contradiction
-        obtain ⟨u, _, rfl⟩ := Option.map_eq_some_iff.mp hk
-        exact ⟨_, rfl, by simp [hp]⟩
+    have deeper (w : Ty) := ih w _ hpre (fun h => hs (List.mem_cons_of_mem _ h)) a
+    cases hw : stepTy c.tc t s <;> cases s <;>
+      simp only [siblingReleases.go, hw, List.mem_append, List.not_mem_nil, false_or] at h
+    all_goals try exact deeper _ h
+    all_goals try
+      refine Or.elim h (fun hm => ?_) (deeper _)
+      clear h
+      rename hm => h
+    all_goals
+      obtain ⟨k, _, hk⟩ := List.mem_filterMap.mp h
+      split at hk
+      · contradiction
+      obtain ⟨u, _, rfl⟩ := Option.map_eq_some_iff.mp hk
+      exact ⟨_, rfl, by simp [hp]⟩
 
 private theorem siblings (c : Ctx Ty) (p : RPlace Ty) : Complete (siblingReleases c p) := by
   unfold siblingReleases
@@ -139,7 +131,9 @@ private theorem node_complete (c : Ctx Ty) (k : Nat) (a : AState Ty) (es : List 
   | nil => exact empty
   | cons e es ih =>
     cases es with
-    | cons e' es => exact append (event_releases c a k e) (ih _ _)
+    | cons e' es =>
+      have h := append (event_releases c a k e) (ih (k + 1) (evStep c a e).1)
+      cases e <;> simp only [nodeReleasesFrom] <;> exact h
     | nil =>
       cases e <;> simp only [nodeReleasesFrom] <;> try exact append (event_releases _ _ _ _) empty
       intro l t h
@@ -152,6 +146,7 @@ private abbrev Releases := List (Place × (Owned → List ObjId))
 variable {tc : TypeCells Ty} {val : Valuation} {store : Store} {act : ActId}
   {ls : List (Loc Ty × Ty)} {rs : Releases}
 
+omit [DecidableEq Ty] in
 /-- The matching relates membership in both directions, even if some
 places no longer hold a value in the store after the row. -/
 private theorem matched (h : releasesMatch tc val store act ls rs = true) :
@@ -193,7 +188,8 @@ private theorem whole_root (h : releasesMatch tc val store act ls rs = true) (hc
   obtain ⟨r, hr, hr'⟩ := (matched h).2 _ _ hu
   have he' : r = Place.binding act x := List.mem_singleton.mp (List.contains_iff_mem.mp hr')
   rw [(ov_covers_iff.mp hpq).1, he]
-  exact he' ▸ hr
+  rw [he'] at hr
+  exact hr
 
 /-! ## The state left by a successful row -/
 
@@ -256,9 +252,12 @@ private theorem exit_last (c : Ctx Ty) (k : Nat) (a : AState Ty) (es : List (Ev 
       cases e <;> simp only [nodeReleasesFrom, List.not_mem_nil] at h
       exact ⟨[], _, rfl, h⟩
     | cons e' es =>
-      obtain ⟨pre, scopes, he, hx⟩ := ih (k + 1) (evStep c a e).1 h
+      have hm : x ∈ (nodeReleasesFrom c (k + 1) (evStep c a e).1 (e' :: es)).2 := by
+        cases e <;> simp only [nodeReleasesFrom] at h <;> exact h
+      obtain ⟨pre, scopes, he, hx⟩ := ih (k + 1) (evStep c a e).1 hm
       exact ⟨e :: pre, scopes, congrArg (List.cons e) he, hx⟩
 
+omit [DecidableEq Ty] in
 private theorem owner_cases {b : Body Ty} {a : AState Ty} {holes releasing : List Place}
     {x : String} {v : Owned} (h : ownersLive store b act holes releasing a = true)
     (hx : store.root? (.binding act x) = some (.owned v)) (hw : v.releaseWork = true) :
@@ -349,10 +348,16 @@ private theorem exit_releases (row : RowEventsAgree) (frames : R.ReachableFrames
     (List.mem_of_getElem? hb)) node (List.mem_of_getElem? hj)) (.scopeExit scopes)
     (by simp [hevs])
   have hd : (b.decl? x).isSome = true := List.all_eq_true.mp decl x hexit
-  have hnt := no_transfer hf hevs (by intros; contradiction)
+  have hnt := no_transfer hf hevs (by intro _ _ h; cases h)
   have ho := (agree_after row frames hr run hn hb hj ha hres hnt).2
   rcases owner_cases ho hv hw with ⟨_, _, hl⟩ | ⟨h, _⟩ | ⟨q, hq, hroot⟩
-  · simp [afterEvents, hevs, evStep, AState.exit, hexit] at hl
+  · rw [hevs] at hl
+    simp only [afterEvents, List.foldl_append, List.foldl_cons, List.foldl_nil] at hl
+    rw [evStep] at hl
+    have hdead := (List.mem_filter.mp hl).2
+    change (!scopes.flatten.contains x) = true at hdead
+    rw [List.contains_iff_mem.mpr hexit] at hdead
+    contradiction
   · simp [h] at hd
   · have hcomp : Complete ls := by
       have h : Complete (nodeReleases c a node.evs).1 := node_complete c 0 a node.evs
@@ -398,6 +403,7 @@ private theorem check_at (ok : Nat → Body Ty → Ctx Ty → AState Ty → Ev T
   rw [state] at ht
   exact ht
 
+omit [DecidableEq Ty] in
 private theorem primitive_quiet (law : LawfulCells tc) {t : Ty} (ht : tc.primitive t = true)
     {v : Owned} (hv : fitsTyExcept tc t v [] = true) : v.releaseWork = false := by
   have hh := law.2.2.2.2 t ht
@@ -430,7 +436,7 @@ private theorem return_quiet (row : RowEventsAgree) (frames : R.ReachableFrames)
     (x : String) (v : Owned) (hv : store.root? (.binding f.act x) = some (.owned v)) :
     v.releaseWork = false := by
   obtain ⟨pre, src, ref, he⟩ := return_last hc
-  have hnt := no_transfer hf he (by intros; contradiction)
+  have hnt := no_transfer hf he (by intro _ _ h; cases h)
   obtain ⟨fit, owners⟩ := agree_after row frames hr run hn hb hj ha hres hnt
   cases hw : v.releaseWork with
   | false => rfl
@@ -451,5 +457,131 @@ private theorem return_quiet (row : RowEventsAgree) (frames : R.ReachableFrames)
     · rw [noArgs i hi] at hv
       contradiction
     · contradiction
+
+/-! ## The roots selected through reference parameters -/
+
+/-- Only a reference parameter has a saved entry binding. -/
+private def Entries (b : Body Ty) (store : Store) (act : ActId) : Prop :=
+  ∀ x h, store.root? (.binding act (entryName x)) = some h → ∃ t, (x, t, BindMode.ref) ∈ b.params
+
+private def Ordinary (r : Root) : Prop :=
+  ∀ a x, r = .binding a x → machineName x = false
+
+omit [DecidableEq Ty] in
+private theorem ordinary_decl {prog : Program Ty} (hn : namesFormed prog = true)
+    (hb : b ∈ prog) {x : String} (hd : (b.decl? x).isSome = true) : machineName x = false := by
+  unfold Body.decl? at hd
+  cases h : (b.params ++ b.locals).find? (·.1 == x) with
+  | none => simp [h] at hd
+  | some p =>
+    have he : p.1 = x := beq_iff_eq.mp (List.find?_some h)
+    have hm : x ∈ (b.params ++ b.locals).map Prod.fst :=
+      List.mem_map.mpr ⟨p, List.mem_of_find?_eq_some h, he⟩
+    have hall := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp hn b hb)).2
+    have hx := List.all_eq_true.mp hall x (List.mem_append.mpr (.inl (List.mem_append.mpr (.inl hm))))
+    simpa using hx
+
+private theorem typed_ordinary {prog : Program Ty} {nodeOf : P → Option (Nat × Nat)}
+    {frames : List (Frame P)} {t : Ty} {p : Place} (hn : namesFormed prog = true)
+    (ht : typedAt tc store (stackRootTy prog nodeOf frames) t p = true) : Ordinary p.root := by
+  intro act x hx
+  unfold typedAt at ht
+  rw [hx] at ht
+  simp only [stackRootTy] at ht
+  cases hf : frames.find? (·.act == act) with
+  | none => simp [hf] at ht
+  | some g =>
+    cases hp : nodeOf g.point with
+    | none => simp [hf, hp] at ht
+    | some idx =>
+      cases hb : prog[idx.1]? with
+      | none => simp [hf, hp, hb] at ht
+      | some body =>
+        apply ordinary_decl hn (List.mem_of_getElem? hb)
+        cases hd : body.decl? x with
+        | some => rfl
+        | none => simp [hf, hp, hb, hd] at ht
+
+private theorem entry_ordinary {prog : Program Ty} {nodeOf : P → Option (Nat × Nat)}
+    {frames : List (Frame P)} (hn : namesFormed prog = true) (entries : Entries b store act)
+    (ht : refsTyped tc store (stackRootTy prog nodeOf frames) b act a = true)
+    {x : String} (hx : b.inRow x = true) {q : Place}
+    (hq : q ∈ heldTargets store (.binding act (entryName x))) : Ordinary q.root := by
+  unfold heldTargets at hq
+  cases he : store.root? (.binding act (entryName x)) with
+  | none => simp [he] at hq
+  | some h =>
+    obtain ⟨t, hm⟩ := entries x h he
+    obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hm
+    obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp hi
+    have hty := List.all_eq_true.mp (Bool.and_eq_true_iff.mp ht).1 i (List.mem_range.mpr lt)
+    cases h with
+    | owned => simp [he, Held.targets] at hq
+    | ref p =>
+      have eq : q = p := by simpa [he, Held.targets] using hq
+      subst q
+      simp only [hi, hx, Bool.not_true, Bool.false_or, he] at hty
+      exact typed_ordinary hn (Bool.and_eq_true_iff.mp hty).1
+    | range base es =>
+      have mem : q ∈ es := by simpa [he, Held.targets] using hq
+      simp only [hi, hx, Bool.not_true, Bool.false_or, he] at hty
+      have held := (Bool.and_eq_true_iff.mp hty).1
+      cases hel : tc.elem t with
+      | none => simp [hel] at held
+      | some u =>
+        simp only [hel] at held
+        exact typed_ordinary hn (List.all_eq_true.mp held q mem)
+
+/-- A row check rules out a residual dereference. Thus even a cover can
+reach a reserved root only if the static location names it directly. -/
+private theorem selected_root {prog : Program Ty} {nodeOf : P → Option (Nat × Nat)}
+    {frames : List (Frame P)} (hn : namesFormed prog = true) (entries : Entries b store act)
+    (ht : refsTyped tc store (stackRootTy prog nodeOf frames) b act a = true)
+    {pr : Query Ty → Bool} {l : Loc Ty} {p : Place}
+    (hu : underRow tc pr b.row true l = true) (hc : concretizesB tc val store act l p = true) :
+    Ordinary p.root ∨ ∃ x, l.root = .binding x ∧ p.root = .binding act x := by
+  have hsel : ∃ q ∈ selPlaces tc val store act l.known, q.covers p = true := by
+    cases l with
+    | path path => exact ⟨p, List.contains_iff_mem.mp hc, ov_covers_refl p⟩
+    | cover anchor _ _ => exact List.any_eq_true.mp hc
+  obtain ⟨q, hq, hqp⟩ := hsel
+  unfold underRow at hu
+  obtain ⟨hd, hr⟩ := Bool.and_eq_true_iff.mp hu
+  have hnd : ∀ s ∈ l.known.steps, s ≠ .deref := by
+    intro d hm he
+    subst d
+    simp [RPlace.hasDeref] at hd
+    exact hd hm
+  rw [ov_selPlaces, ov_conc_fold] at hq
+  obtain ⟨r, hroot, hrq⟩ := ov_fold_covers_nd _ hnd _ q hq
+  rw [(ov_covers_iff.mp hqp).1, (ov_covers_iff.mp hrq).1]
+  rw [Joins.known_root] at hroot
+  cases h : l.root with
+  | binding x =>
+    rw [h] at hroot
+    exact .inr ⟨x, rfl, by rw [ov_mem_one.mp hroot]; rfl⟩
+  | constant x =>
+    rw [h] at hroot
+    rw [ov_mem_one.mp hroot]
+    exact .inl (by intro _ _ he; cases he)
+  | state x =>
+    simp only [h, rootSel] at hroot
+    split at hroot
+    · rw [ov_mem_one.mp hroot]
+      exact .inl (by intro _ _ he; cases he)
+    · exact absurd hroot ov_mem_none
+  | refParam x =>
+    rw [h] at hr hroot
+    obtain ⟨e, he, hw⟩ := List.any_eq_true.mp hr
+    have hx : b.inRow x = true := List.any_eq_true.mpr ⟨e, he,
+      (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp hw).1).1).1⟩
+    have heq : heldTargets store (.binding act (entryName x)) =
+        ovPlaces (rootSel store act (.refParam x)) := by
+      simp only [heldTargets, rootSel]
+      cases store.root? (.binding act (entryName x)) with
+      | none => rfl
+      | some v => cases v <;> rfl
+    rw [← heq] at hroot
+    exact .inl (entry_ordinary hn entries ht hx hroot)
 
 end Kernel.ReleaseOwners
