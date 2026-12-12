@@ -2106,6 +2106,21 @@ element type at every step selecting elements. This also covers pages,
 segments and `all`. A subsequent offset still selects among the captured
 elements. Neither correction adds a law to the abstract type table.
 
+[Repeating the check](https://github.com/Ming-Research/Whitefoot/actions/runs/48984896560/job/150665990550)
+on `b2733eaa4` reproduced all four failures. After the corrections,
+[proof and static](https://github.com/Ming-Research/Whitefoot/actions/runs/48985659110)
+passed on `c08e572cf`. The shifted map failed the shape check and both
+step checks. The three-field value still realized both steps but failed
+`callsTyped`. The occupied slot and the empty array still passed their
+checks. In `OwnProofs/CallSteps.lean`, `window_slot` derives occupancy
+from a matching descriptor, a storage shape with no exemptions and a
+logical bound. `TypedArgument.element` obtains the prefix's element
+type. For distinct bounded offsets and an injective map, `ReferenceAt.slots`
+combines the individual target proofs into a range proof.
+`ReferenceAt.forParameter` transports the result to the parameter type.
+Proving the individual targets along the whole argument path remains
+part of `CallEntryAgrees`. Both that statement and `ReturnAgrees` are open.
+
 ### Block H's instances in item 942
 
 The Lean model admitted two inputs that the draft excludes. The `proof`
