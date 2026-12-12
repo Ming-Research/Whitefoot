@@ -492,13 +492,41 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
       rangeAt σ st v a name len root path ty sel e = true
   | act => a' = a ∧ NewNodesTaken σ st v act
 
-/-- The concrete effect of a list of acts: each in turn, from the state the
-acts before it leave, under a valuation that covers the arrival before it. -/
-inductive ActsTaken (σ : StateSetting) : State σ → List (Act σ) → ArrivalAt σ → ArrivalAt σ → Prop
-  | nil (st : State σ) (a : ArrivalAt σ) : ActsTaken σ st [] a a
-  | cons (st : State σ) (act : Act σ) (acts : List (Act σ)) (a a' a'' : ArrivalAt σ) (v : SValuation) :
-      CoversUnder σ st a v → ActTaken σ st v a a' act → ActsTaken σ (st.perform act) acts a' a'' →
-      ActsTaken σ st (act :: acts) a a''
+/-- Old values, including the exact captures and all their operands,
+keep their contents. Only the input state is evaluated here. -/
+def KeepsInputs {σ : StateSetting} (st : State σ) (v w : SValuation) : Prop :=
+  ∀ n ∈ st.nodes, contentIn (evalAll σ v st) n.name = contentIn (evalAll σ w st) n.name
+
+/-- In addition to the old inputs, keep the values just produced under
+the witness of ActTaken. A write can install the actual effect at its
+fresh version and a declaration can place its new root. -/
+def ActOutput {σ : StateSetting} (st : State σ) (act : Act σ) (v w : SValuation) : Prop :=
+  KeepsInputs st v w ∧
+    ∀ x, (st.perform act).isVal x = true →
+      contentIn (evalAll σ v (st.perform act)) x = contentIn (evalAll σ w (st.perform act)) x
+
+/-- The additional constraint on a witness reached along this path.
+It records the input of the transfer, without presupposing coverage
+of its output. -/
+def FromAct {σ : StateSetting} (st : State σ) (act : Act σ) (a a' : ArrivalAt σ)
+    (prior : SValuation → Prop) (w : SValuation) : Prop :=
+  ∃ v, ∃ batch : List (String × Option Held), prior v ∧ CoversUnder σ st a v ∧
+    (∀ n ∈ st.nodes, batch.lookup n.name = none) ∧
+    ActTaken σ st (v.supply batch) a a' act ∧ ActOutput st act (v.supply batch) w
+
+/-- Every compatible incoming witness can be prepared with fresh
+inputs for this act. Its successor must respect that act's evidence.
+The empty list passes on exactly the incoming constraint. -/
+inductive ActsTaken (σ : StateSetting) : State σ → List (Act σ) → ArrivalAt σ → ArrivalAt σ →
+    (SValuation → Prop) → (SValuation → Prop) → Prop
+  | nil (st : State σ) (a : ArrivalAt σ) (prior : SValuation → Prop) :
+      ActsTaken σ st [] a a prior prior
+  | cons (st : State σ) (act : Act σ) (acts : List (Act σ)) (a a' a'' : ArrivalAt σ)
+      (prior out : SValuation → Prop) :
+      (∀ v, prior v → CoversUnder σ st a v → ∃ batch : List (String × Option Held),
+        (∀ n ∈ st.nodes, batch.lookup n.name = none) ∧ ActTaken σ st (v.supply batch) a a' act) →
+      ActsTaken σ (st.perform act) acts a' a'' (FromAct st act a a' prior) out →
+      ActsTaken σ st (act :: acts) a a'' prior out
 
 /-- The frame of a function's entry arrival: each parameter by its name,
 holding what the arrival's store holds at its place. -/
@@ -854,6 +882,31 @@ def SummaryHolds (σ : StateSetting) (st : State σ) (h : HeaderInfo) (v : SValu
   ∀ r ts, (r, ts) ∈ h.summaries → ∀ p, a.place r = some p →
     a.store.get? p = nodeContent σ v (evalAll σ v st) st.tyOf { name := h.summaryName r, kind := .val (.ref ts), ty := σ.truth }
 
+/-- L4 supplies the new summary captures from the actual bindings.
+The earlier valuation has no assignment to those names yet. -/
+def HeaderInfo.withSummaries {σ : StateSetting} (h : HeaderInfo) (a : ArrivalAt σ)
+    (v : SValuation) : SValuation :=
+  v.supply (h.summaries.map fun (r, _) => (h.summaryName r, (a.place r).bind a.store.get?))
+
+/-- A transfer may add new inputs, without reassigning any of the
+values that were live before it. -/
+def FromInput {σ : StateSetting} (st : State σ) (a : ArrivalAt σ)
+    (prior : SValuation → Prop) (w : SValuation) : Prop :=
+  ∃ v, prior v ∧ CoversUnder σ st a v ∧ KeepsInputs st v w
+
+/-- The header starts from the entering state, even on a back edge.
+Only the values from outside the loop are retained across iterations. -/
+def FromHeader {σ : StateSetting} (entering input : State σ) (h : HeaderInfo)
+    (a : ArrivalAt σ) (prior : SValuation → Prop) (w : SValuation) : Prop :=
+  ∃ v, prior v ∧ CoversUnder σ input a v ∧ KeepsInputs entering v w ∧
+    SummaryHolds σ entering h w a
+
+/-- A returning call preserves the caller's inputs, including argument
+temporaries and the captured indices of waiting bindings. -/
+def FromCall {σ : StateSetting} (st : State σ) (info : CallInfo σ) (a : ArrivalAt σ)
+    (result : Held) (prior : SValuation → Prop) (w : SValuation) : Prop :=
+  FromInput st a prior w ∧ contentIn (evalAll σ w (callContinuation σ st info)) info.result = some result
+
 /-- The arrivals of a symbolic code's points, as its edges and the acts on
 them carry an arrival from one point to the next: the entry of a function;
 a step's edge; a join's input `i`, which records that the join took it; the
@@ -863,57 +916,68 @@ in scope for clauses it adds, the reads hold values at the arrival
 (`ReadsHeld`): a header's endpoints and invariants, in the state each batch
 is derived in, and a local invariant's relation. -/
 inductive SymRun {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c : C)
-    (derives : State σ → Obligation → Bool) : P → ArrivalAt σ → Prop
+    (derives : State σ → Obligation → Bool) : P → ArrivalAt σ → (SValuation → Prop) → Prop
   | entry (p : P) (sig : EntrySig σ) (a : ArrivalAt σ) :
-      SymCode.into c p = .entry sig → EntryArrival σ sig a → SymRun σ c derives p a
-  | step (p q : P) (acts : List (Act σ)) (st : State σ) (a a' : ArrivalAt σ) :
-      SymCode.into c q = .step p acts → stateAt c derives p = some st → SymRun σ c derives p a →
-      ActsTaken σ st acts a a' → SymRun σ c derives q a'
+      SymCode.into c p = .entry sig → EntryArrival σ sig a → SymRun σ c derives p a (fun _ => True)
+  | step (p q : P) (acts : List (Act σ)) (st : State σ) (a a' : ArrivalAt σ)
+      (prior out : SValuation → Prop) :
+      SymCode.into c q = .step p acts → stateAt c derives p = some st → SymRun σ c derives p a prior →
+      ActsTaken σ st acts a a' prior out → SymRun σ c derives q a' out
   | join (q : P) (j : String) (fork : P) (inputs : List (P × List (Act σ))) (i : Nat) (p : P)
-      (acts : List (Act σ)) (st : State σ) (a a' : ArrivalAt σ) :
+      (acts : List (Act σ)) (st : State σ) (a a' : ArrivalAt σ) (prior out : SValuation → Prop) :
       SymCode.into c q = .join j fork inputs → inputs[i]? = some (p, acts) → stateAt c derives p = some st →
-      SymRun σ c derives p a → ActsTaken σ st acts a a' →
+      SymRun σ c derives p a prior → ActsTaken σ st acts a a' prior out →
       SymRun σ c derives q { a' with took := fun x => if x == j then some i else a'.took x }
-  | headerEnter (q p : P) (acts : List (Act σ)) (h : HeaderInfo) (st : State σ) (a a' : ArrivalAt σ) :
-      SymCode.into c q = .header p acts h → stateAt c derives p = some st → SymRun σ c derives p a →
-      ActsTaken σ st acts a a' → BinderHolds σ h (st.applyAll acts) a' false →
-      (∀ v, CoversUnder σ (st.applyAll acts) a' v → SummaryHolds σ (st.applyAll acts) h v a') →
+        (fun w => ∃ v, out v ∧ w = { v with took := fun x => if x == j then some i else v.took x })
+  | headerEnter (q p : P) (acts : List (Act σ)) (h : HeaderInfo) (st : State σ) (a a' : ArrivalAt σ)
+      (prior out : SValuation → Prop) :
+      SymCode.into c q = .header p acts h → stateAt c derives p = some st → SymRun σ c derives p a prior →
+      ActsTaken σ st acts a a' prior out → BinderHolds σ h (st.applyAll acts) a' false →
+      (∀ v, out v → CoversUnder σ (st.applyAll acts) a' v →
+        SummaryHolds σ (st.applyAll acts) h (h.withSummaries a' v) a') →
       (headerValues σ derives (st.applyAll acts) h).bindingsApart (h.stated.flatMap Stated.names).eraseDups = true →
       ReadsAvailable σ (headerValues σ derives (st.applyAll acts) h) a' h.stated →
       ReadsHeld σ (st.applyAll acts) a' ((st.applyAll acts).valueReads h.endpoints) →
       ReadsHeld σ (baseBatchState (st.applyAll acts) h) a'
         ((baseBatchState (st.applyAll acts) h).readsFor h.stated) →
-      SymRun σ c derives q a'
+      SymRun σ c derives q a' (FromHeader (st.applyAll acts) (st.applyAll acts) h a' out)
   | headerNext (q p e : P) (acts eacts : List (Act σ)) (h : HeaderInfo) (st est : State σ)
-      (prev a a' : ArrivalAt σ) :
+      (prev a a' : ArrivalAt σ) (last prior out : SValuation → Prop) :
       SymCode.into c q = .header e eacts h → (p, acts) ∈ SymCode.nextInputs c q →
-      stateAt c derives e = some est → stateAt c derives p = some st → SymRun σ c derives q prev →
-      SymRun σ c derives p a → ActsTaken σ st acts a a' → UnwrittenKept σ (est.applyAll eacts) h prev a' →
+      stateAt c derives e = some est → stateAt c derives p = some st → SymRun σ c derives q prev last →
+      SymRun σ c derives p a prior → ActsTaken σ st acts a a' prior out →
+      UnwrittenKept σ (est.applyAll eacts) h prev a' →
       BinderHolds σ h (est.applyAll eacts) a' true → NextBinder (est.applyAll eacts) h prev a' →
       TookKept (est.applyAll eacts) prev a' →
       ReadsAvailable σ (headerValues σ derives (est.applyAll eacts) h) a' h.stated →
-      (∀ v, CoversUnder σ (st.applyAll acts) a' v → SummaryHolds σ (st.applyAll acts) h v a') →
+      (∀ v, out v → CoversUnder σ (st.applyAll acts) a' v →
+        SummaryHolds σ (est.applyAll eacts) h (h.withSummaries a' v) a' ∧
+        ∀ u, last u → CoversUnder σ (header σ derives (est.applyAll eacts) h) prev u →
+          KeepsInputs (est.applyAll eacts) u v) →
       ReadsHeld σ (nextBatchState (st.applyAll acts) h) a'
         ((nextBatchState (st.applyAll acts) h).readsFor h.stated ++
           (nextBatchState (st.applyAll acts) h).valueReads h.endpoints) →
-      SymRun σ c derives q a'
+      SymRun σ c derives q a' (FromHeader (est.applyAll eacts) (st.applyAll acts) h a' out)
   | continuation (q p : P) (before after : List (Act σ)) (info : CallInfo σ) (st : State σ)
-      (a a1 a2 a' : ArrivalAt σ) (v : SValuation) (params : List (RootEntry σ.toRelSetting))
-      (result : RootEntry σ.toRelSetting) :
+      (a a1 a2 a' : ArrivalAt σ) (prior args out : SValuation → Prop)
+      (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting) :
       SymCode.into c q = .continuation p before info after → stateAt c derives p = some st →
-      SymRun σ c derives p a → ActsTaken σ st before a a1 →
-      CoversUnder σ (st.applyAll before) a1 v → CallReturned σ (st.applyAll before) info v a1 a2 params result →
-      ReturnArgs σ (st.applyAll before) info v params → ResultEntry σ info result →
+      SymRun σ c derives p a prior → ActsTaken σ st before a a1 prior args →
+      (∀ v, args v → CoversUnder σ (st.applyAll before) a1 v →
+        CallReturned σ (st.applyAll before) info v a1 a2 params result ∧
+        ReturnArgs σ (st.applyAll before) info v params) → ResultEntry σ info result →
       PostconditionsAtReturn σ info (returnFrame σ params result a1.store a2.store a2.history) →
       InvariantsAtReturn σ info (returnFrame σ params result a1.store a2.store a2.history) →
-      ActsTaken σ (callContinuation σ (st.applyAll before) info) after a2 a' → SymRun σ c derives q a'
+      ActsTaken σ (callContinuation σ (st.applyAll before) info) after a2 a'
+        (FromCall (st.applyAll before) info a1 result.held args) out → SymRun σ c derives q a' out
   | invariant (q p : P) (acts : List (Act σ)) (inv : LocalInvariant) (site : String) (st : State σ)
-      (a a' : ArrivalAt σ) :
+      (a a' : ArrivalAt σ) (prior out : SValuation → Prop) :
       SymCode.into c q = .invariant p acts inv site → stateAt c derives p = some st →
-      SymRun σ c derives p a → ActsTaken σ st acts a a' →
+      SymRun σ c derives p a prior → ActsTaken σ st acts a a' prior out →
       (st.applyAll acts).bindingsApart (Stated.rel inv.rel).names = true →
       ReadsAvailable σ (st.applyAll acts) a' [.rel inv.rel] →
-      ReadsHeld σ (st.applyAll acts) a' ((st.applyAll acts).readsFor [.rel inv.rel]) → SymRun σ c derives q a'
+      ReadsHeld σ (st.applyAll acts) a' ((st.applyAll acts).readsFor [.rel inv.rel]) →
+      SymRun σ c derives q a' (FromInput (st.applyAll acts) a' out)
 
 /-- The machines of an execution from the start, newest first, each a step
 of some strand the inputs allow from the one after it. -/
@@ -942,7 +1006,7 @@ yet: part L7's owed lists hold the written clauses alone. -/
 def Describes {C P C' P' : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] [Code C' P'] (sym : C)
     (code : C') (env : Env) (derives : State σ → Obligation → Bool)
     (arrivals : List (Machine P') → List (P × ArrivalAt σ)) : Prop :=
-  ∀ ms, Execution code env ms → ∀ x ∈ arrivals ms, SymRun σ sym derives x.1 x.2
+  ∀ ms, Execution code env ms → ∀ x ∈ arrivals ms, ∃ inputs, SymRun σ sym derives x.1 x.2 inputs
 
 /-- A truth row applied to truth values. -/
 def TruthRow.apply : TruthRow → List Bool → Option Bool

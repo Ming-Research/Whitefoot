@@ -4520,6 +4520,15 @@ def other := witnessFor [slot 1] 1
 #guard realizesSlice left [slot 0] 1 && !realizesSlice left [slot 1] 1
 #guard !covers (named left) (withBinding 7) original && covers (named left) (withBinding 7) other
 
+example : ActOutput operands (formSlice left 1) original original :=
+  ⟨fun _ _ => rfl, fun _ _ => rfl⟩
+
+example : ¬ ActOutput operands (formSlice left 1) original other := by
+  intro h
+  have e := congrArg (fun x => sameHeld x (some (.range (pl "xs") [slot 0]))) (h.2 "r" rfl)
+  change true = false at e
+  contradiction
+
 def incoming := named right
 def loop : HeaderInfo :=
   { name := "L", writes := [], summaries := [("r", incoming.targetsOf incoming.nodes.length "r")] }
@@ -4528,6 +4537,7 @@ def summaryValue (i : Nat) := other.supply [("L r summary", some (.range (pl "xs
 #guard loop.formedIn incoming [] && covers incoming (withBinding 7) (summaryValue 0)
 #guard summaryHolds incoming loop (summaryValue 1) (withBinding 7)
 #guard !summaryHolds incoming loop (summaryValue 0) (withBinding 7)
+#guard summaryHolds incoming loop (loop.withSummaries (withBinding 7) (summaryValue 0)) (withBinding 7)
 #guard covers (header cx never incoming loop) (withBinding 7) (summaryValue 1)
 #guard !covers (header cx never incoming loop) (withBinding 7) (summaryValue 0)
 

@@ -64,9 +64,9 @@ def WriteKeepsCovered : Prop :=
     (place : SPath) (w : WriteKind) (ver : String),
     StateLaws σ → st.WellFormed = true → CoversUnder σ st a v →
     ((Act.write root place w ver).formedIn st = true → ActTaken σ st v a a' (.write root place w ver) →
-        Covers σ (st.perform (.write root place w ver)) a') ∧
+        ∃ u, CoversUnder σ (st.perform (.write root place w ver)) a' u ∧ ActOutput st (.write root place w ver) v u) ∧
       ((Act.through root place w ver).formedIn st = true → ActTaken σ st v a a' (.through root place w ver) →
-        Covers σ (st.perform (.through root place w ver)) a')
+        ∃ u, CoversUnder σ (st.perform (.through root place w ver)) a' u ∧ ActOutput st (.through root place w ver) v u)
 
 /-- STATE-6 and STATE-2's entry row: the entry state covers every arrival at
 a function's entry whose parameters and referents hold values of their types
@@ -86,7 +86,7 @@ def SourceFactsHold : Prop :=
   ∀ (σ : StateSetting) (st : State σ) (a a' : ArrivalAt σ) (v : SValuation) (act : Act σ),
     StateLaws σ → st.WellFormed = true → act.formedIn st = true → CoversUnder σ st a v →
     (∀ root place w ver, act ≠ .write root place w ver) → (∀ r place w ver, act ≠ .through r place w ver) →
-    ActTaken σ st v a a' act → Covers σ (st.perform act) a'
+    ActTaken σ st v a a' act → ∃ w, CoversUnder σ (st.perform act) a' w ∧ ActOutput st act v w
 
 /-- STATE-2's local invariant row: a local invariant's relation, once
 derived by a sound derivation, holds at its point, where what it reads holds
@@ -98,7 +98,8 @@ def LocalInvariantHolds : Prop :=
     st.bindingsApart (Stated.rel inv.rel).names = true →
     ReadsAvailable σ st a [.rel inv.rel] →
     ReadsHeld σ st a (st.readsFor [.rel inv.rel]) →
-    Covers σ st a → Covers σ (st.localInvariant derives inv site) a
+    ∀ v, CoversUnder σ st a v →
+      ∃ w, CoversUnder σ (st.localInvariant derives inv site) a w ∧ KeepsInputs st v w
 
 /-- The forms a state carries hold under a valuation, in the frame of the
 state's values: a carried form is no fact, so STATE-1's meaning leaves it
@@ -118,8 +119,9 @@ def JoinKeepsCovered : Prop :=
     StateLaws σ → joinFormed j fork inputs = true → (∀ s ∈ inputs, s.WellFormed = true) →
     inputs[i]? = some st → a.took j = some i →
     fork.facts ⊆ st.facts → fork.carried ⊆ st.carried →
-    (∃ v, CoversUnder σ st a v ∧ CarriedHold σ st v a.entry a.store a.history) →
-    Covers σ (join σ j fork inputs) a
+    ∀ v, CoversUnder σ st a v → CarriedHold σ st v a.entry a.store a.history →
+      CoversUnder σ (join σ j fork inputs) a v ∧
+        CarriedHold σ (join σ j fork inputs) v a.entry a.store a.history
 
 /-- STATE-4: each bound a join records holds, and so does each form it
 carries, under a valuation that covers the input taken, which the basis
@@ -153,19 +155,22 @@ endpoint; at each, every summary names the path its root holds, and the
 reads of the endpoints and of the invariants, in the state each batch is
 derived in, hold values. -/
 inductive HeaderArrival (σ : StateSetting) (entering : State σ) (h : HeaderInfo) (nexts : List (State σ)) :
-    ArrivalAt σ → Prop
-  | base (a : ArrivalAt σ) : Covers σ entering a → BinderHolds σ h entering a false →
-      (∀ v, CoversUnder σ entering a v → SummaryHolds σ entering h v a) →
+    ArrivalAt σ → SValuation → Prop
+  | base (a : ArrivalAt σ) (v : SValuation) :
+      CoversUnder σ entering a v → CarriedHold σ entering v a.entry a.store a.history →
+      BinderHolds σ h entering a false → SummaryHolds σ entering h (h.withSummaries a v) a →
       ReadsHeld σ entering a (entering.valueReads h.endpoints) →
       ReadsHeld σ (baseBatchState entering h) a ((baseBatchState entering h).readsFor h.stated) →
-      HeaderArrival σ entering h nexts a
-  | next (prev a : ArrivalAt σ) (st : State σ) : HeaderArrival σ entering h nexts prev → st ∈ nexts →
-      Covers σ st a → UnwrittenKept σ entering h prev a → BinderHolds σ h entering a true →
+      HeaderArrival σ entering h nexts a v
+  | next (prev a : ArrivalAt σ) (st : State σ) (u v : SValuation) :
+      HeaderArrival σ entering h nexts prev u → st ∈ nexts →
+      CoversUnder σ st a v → KeepsInputs entering u v →
+      UnwrittenKept σ entering h prev a → BinderHolds σ h entering a true →
       NextBinder entering h prev a → TookKept entering prev a →
-      (∀ v, CoversUnder σ st a v → SummaryHolds σ st h v a) →
+      SummaryHolds σ entering h (h.withSummaries a v) a →
       ReadsHeld σ (nextBatchState st h) a
         ((nextBatchState st h).readsFor h.stated ++ (nextBatchState st h).valueReads h.endpoints) →
-      HeaderArrival σ entering h nexts a
+      HeaderArrival σ entering h nexts a v
 
 /-- STATE-5, the skeleton's first instance of a step staying covered: an
 arbitrary iteration of a loop. Where its invariants' formation, base batch
@@ -179,7 +184,10 @@ def HeaderCoversEveryIteration : Prop :=
     (headerValues σ derives entering h).bindingsApart (h.stated.flatMap Stated.names).eraseDups = true →
     headerRejection derives h formed entering nexts = none →
     ReadsAvailable σ (headerValues σ derives entering h) a h.stated →
-    HeaderArrival σ entering h nexts a → Covers σ (header σ derives entering h) a
+    ∀ v, HeaderArrival σ entering h nexts a v →
+      ∃ w, CoversUnder σ (header σ derives entering h) a w ∧ KeepsInputs entering v w ∧
+        SummaryHolds σ entering h w a ∧
+        CarriedHold σ (header σ derives entering h) w a.entry a.store a.history
 
 /-- CALL-6, the skeleton's second instance of a step staying covered: the
 return of a call, a recursive one among them. Where the callee's
@@ -198,7 +206,7 @@ def CallContinuationCovered : Prop :=
     ResultEntry σ info result →
     PostconditionsAtReturn σ info (returnFrame σ params result a.store a'.store a'.history) →
     InvariantsAtReturn σ info (returnFrame σ params result a.store a'.store a'.history) →
-    ∃ v', CoversUnder σ (callContinuation σ st info) a' v' ∧
+    ∃ v', CoversUnder σ (callContinuation σ st info) a' v' ∧ KeepsInputs st v v' ∧
       contentIn (evalAll σ v' (callContinuation σ st info)) info.result = some result.held
 
 /-- A valuation keeps an activation's entry at an arrival: each parameter's
@@ -281,10 +289,12 @@ formed symbolic code (`CodeFormed`). Its two instances are
 `Describes`, every arrival of every execution is covered, part L8's share of
 SAFE-2. -/
 def StepStaysCovered : Prop :=
-  ∀ {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c : C) (derives : State σ → Obligation → Bool)
-    (p : P) (a : ArrivalAt σ),
+  ∀ {C P : Type} (σ : StateSetting) [BEq P] [LawfulBEq P] [SymCode C P σ] (c : C)
+    (derives : State σ → Obligation → Bool) (p : P) (a : ArrivalAt σ) (inputs : SValuation → Prop),
     StateLaws σ → DerivesSound σ derives → HeadersAccepted σ c derives →
-    CodeFormed σ c derives → SymRun σ c derives p a → ∃ st, stateAt c derives p = some st ∧ Covers σ st a
+    CodeFormed σ c derives → SymRun σ c derives p a inputs →
+    ∃ st v, stateAt c derives p = some st ∧ inputs v ∧ CoversUnder σ st a v ∧
+      CarriedHold σ st v a.entry a.store a.history
 
 /-- CALL-6's rejection names a route whose postconditions, with the
 requirements, the derivation finds contradictory, in a contract whose
@@ -485,7 +495,7 @@ def ValueActsCovered : Prop :=
       (∃ name root path ty e, act = .form name root path ty e) ∨
       (∃ name len root path ty sel e, act = .formRange name len root path ty sel e) ∨
       (∃ name s vn f ty, act = .payloadRef name s vn f ty) →
-    ActTaken σ st v a a' act → Covers σ (st.perform act) a'
+    ActTaken σ st v a a' act → ∃ w, CoversUnder σ (st.perform act) a' w ∧ ActOutput st act v w
 
 /-- The acts of an edge keep a covered arrival covered: a binding's coming
 to exist, a branch's edge, a selection's arm and a counted binder's edge,
@@ -495,6 +505,6 @@ def EdgeActsCovered : Prop :=
     StateLaws σ → st.WellFormed = true → act.formedIn st = true → CoversUnder σ st a v →
     (∃ x root y ver, act = .declare x root y ver) ∨ (∃ c t site, act = .branch c t site) ∨
       (∃ s arms k site, act = .arm s arms k site) ∨ (∃ x u inside site, act = .binder x u inside site) →
-    ActTaken σ st v a a' act → Covers σ (st.perform act) a'
+    ActTaken σ st v a a' act → ∃ w, CoversUnder σ (st.perform act) a' w ∧ ActOutput st act v w
 
 end Kernel

@@ -2070,6 +2070,38 @@ theorem holds_sub (v : SValuation) {st st' : State σ} (hw : st.WellFormed = tru
     (frameOf σ st' (evalAll σ v st') entry now history).roots s (statedAgree_of_names _ _ s hsc hn)
 
 
+private theorem lookup_of_agreement {st : State σ} (hw : st.WellFormed = true)
+    {v w : SValuation} (hc : KeepsInputs st v w)
+    (entry now entry' now' : Store) (history history' : σ.History) :
+    ∀ x, (frameOf σ st (evalAll σ v st) entry now history).lookup x =
+      (frameOf σ st (evalAll σ w st) entry' now' history').lookup x := by
+  intro x
+  rw [frame_lookup _ _ _ _ (wf_parts hw).1, frame_lookup _ _ _ _ (wf_parts hw).1]
+  unfold State.node?
+  cases h : st.nodes.find? (·.name == x) with
+  | none => rfl
+  | some n => exact frameEntry_eq n (hc n (List.mem_of_find?_eq_some h))
+
+/-- A transfer retaining carried forms needs their actual old witness.
+A join instead proves its newly carried forms with its bounds. -/
+theorem carriedHold_of_agreement {st st' : State σ} (hw : st.WellFormed = true)
+    (hw' : st'.WellFormed = true) (hsub : ∀ n ∈ st.nodes, n ∈ st'.nodes)
+    (hforms : st'.carried ⊆ st.carried)
+    {v w : SValuation} {entry now entry' now' : Store} {history history' : σ.History}
+    (hc : KeepsInputs st v w) (he : ConstantsKept σ.toRelSetting entry entry')
+    (hn : ConstantsKept σ.toRelSetting now now') (hf : CarriedHold σ st v entry now history) :
+    CarriedHold σ st' w entry' now' history' := by
+  intro c hmem
+  have hm := hforms hmem
+  have hcheck : c.rel.stable = true ∧ st.readsValues (.rel c.rel) = true := by
+    simp only [State.WellFormed, Bool.and_eq_true, List.all_eq_true] at hw
+    exact hw.2.2.1.1 c hm
+  apply (holds_sub w hw hw' hsub entry' now' history' (.rel c.rel) hcheck.2 rfl).1
+  have hl := lookup_of_agreement hw hc entry now entry' now' history history'
+  exact (holds_stable (f := frameOf σ st (evalAll σ v st) entry now history)
+    (g := frameOf σ st (evalAll σ w st) entry' now' history')
+    (.rel c.rel) hcheck.1 rfl (fun x _ => hl x) rfl he hn).1 (hf c hm)
+
 /-- Transport already published facts to a new valuation and arrival.
 Only the old nodes need matching contents. A change in a join choice is
 harmless when every active old fact was active before the change. -/
@@ -2081,14 +2113,8 @@ theorem factsHold_of_agreement {st : State σ} (hw : st.WellFormed = true)
     (hf : FactsHold σ st v entry now history) : FactsHold σ st w entry' now' history' := by
   let f := frameOf σ st (evalAll σ v st) entry now history
   let g := frameOf σ st (evalAll σ w st) entry' now' history'
-  have hl : ∀ x, f.lookup x = g.lookup x := by
-    intro x
-    unfold f g
-    rw [frame_lookup _ _ _ _ (wf_parts hw).1, frame_lookup _ _ _ _ (wf_parts hw).1]
-    unfold State.node?
-    cases h : st.nodes.find? (·.name == x) with
-    | none => rfl
-    | some n => exact frameEntry_eq n (hc n (List.mem_of_find?_eq_some h))
+  have hl : ∀ x, f.lookup x = g.lookup x :=
+    lookup_of_agreement hw hc entry now entry' now' history history'
   intro fact hmem hactive
   obtain ⟨hbody, hty⟩ := hf fact hmem (ha fact hmem hactive)
   have hsc := ((wf_parts hw).2.2.2 fact hmem).2
