@@ -59,7 +59,8 @@ point, under the same witness, is not decided again. The monitor prints how
 many cases it ran beside the accept and run cases run, failing where they
 differ, how many arrivals it decided, the roots' contents it compared by the
 transfer that made each version, and the facts it evaluated by STATE-2's
-row.
+row. At each local invariant and loop header the walk passes, it also
+checks the reads in the incoming state, with the witness of that input.
 
 It then checks that each case part L3 lists as not probed
 (`Fixtures/Types.lean`) is in the manifest.
@@ -408,11 +409,34 @@ structure StateTarget where
   state : Fixture.SrcState
   roots : List String
 
+/-- A group of reads made on one edge under the same witness. Its cache
+key is separate from the destination's: different inputs to a header can
+give the same header state. -/
+structure ReadBatch where
+  index : Nat
+  roots : List String
+  checks : List (Fixture.SrcState × List String × List Term)
+
+def prepareReads (states : Std.HashMap Fixture.SPt Fixture.SrcState) (i : Nat)
+    (sites : List Fixture.ReadSite) : Except String ReadBatch := do
+  let checks ← sites.mapM fun site => do
+    let (p, acts) := site.input
+    let some st := states[p]? | throw s!"{p.fn} at {p.pos}: no state before an invariant"
+    let st := st.applyAll acts
+    return (st, (site.clauses.flatMap Stated.names).eraseDups, st.readsFor site.clauses)
+  return { index := i, roots := (checks.flatMap fun (st, _, _) => st.roots.map (·.1)).eraseDups, checks }
+
+structure Edge where
+  arrival : Fixture.Arrive
+  owns : List (String × String)
+  reads : Except String ReadBatch
+  afterHeader : Except String ReadBatch
+
 /-- An edge as the state monitor reads it: how an arrival over it may set
 the witness, each with the values of its own a header it passes gives and
 the root each is read from, and the point it arrives at. -/
 structure Hop where
-  cands : List (Fixture.Arrive × List (String × String))
+  cands : List Edge
   target : Option StateTarget
 
 /-- What the monitor knows of a case before it runs: its code, its
@@ -426,6 +450,7 @@ structure Case where
   count : Nat
   targets : Std.HashMap Fixture.SPt StateTarget
   hops : Std.HashMap (SourcePt × SourcePt) Hop
+  entryReads : List (String × Except String ReadBatch)
   /-- What fails of the premises `StepStaysCovered` takes of the symbolic
   code and its states, and the number of points decided. -/
   premises : Unit → List String × Nat
@@ -438,21 +463,29 @@ def ownsOf (x : Fixture.Arrive) : List (String × String) :=
   | none => []
 
 /-- Prepare a case's relations and states from its derivation tree. -/
-def Case.of (tree : Tree) : Case :=
+def Case.of (tree : Tree) : Case := Id.run do
   let src := readSource tree
   let fns := Fixture.fnInfos tree src
   let written := fns.flatMap Fixture.fnRelations
   let owed := written.zipIdx.map fun (w, i) => prepare i w
   let sym := Fixture.srcCode src fns
+  let states := Fixture.srcStates sym
   let targets : Std.HashMap Fixture.SPt StateTarget :=
-    (Fixture.srcStates sym).toList.zipIdx.foldl (fun m ((q, st), i) =>
+    states.toList.zipIdx.foldl (fun m ((q, st), i) =>
       m.insert q { index := i, state := st, roots := st.roots.map (·.1) }) {}
-  { code := Fixture.codeOf src, fns,
+  let entryReads := sym.entryReads.zipIdx.map fun ((fn, sites), i) =>
+    (fn, prepareReads states (targets.size + i) sites)
+  let mut i := targets.size + entryReads.length
+  let mut hops : Std.HashMap (SourcePt × SourcePt) Hop := {}
+  for ((s, d), xs) in sym.arrivals do
+    let cands := xs.zipIdx.map fun (x, k) =>
+      ({ arrival := x, owns := ownsOf x, reads := prepareReads states (i + 2 * k) x.reads,
+         afterHeader := prepareReads states (i + 2 * k + 1) x.afterHeader } : Edge)
+    hops := hops.insert (s, d) { cands, target := targets[Fixture.SPt.of d]? }
+    i := i + 2 * xs.length
+  return { code := Fixture.codeOf src, fns,
     rels := fns.map fun f => (f.fn.name, owed.filter (·.written.fn.fn.name == f.fn.name)),
-    count := owed.length,
-    targets,
-    hops := sym.arrivals.foldl (fun m ((s, d), xs) =>
-      m.insert (s, d) { cands := xs.map fun x => (x, ownsOf x), target := targets[Fixture.SPt.of d]? }) {},
+    count := owed.length, targets, hops, entryReads,
     premises := fun _ => Fixture.premiseProblems sym }
 
 /-- A case's code as the monitor runs it: the construct table's rows, each
@@ -565,6 +598,42 @@ def branchTruth (c : Case) (reach : StrandReach) (act : ActId) (pt : SourcePt) (
 def Cover.fail (cv : Cover) (why : String) : Cover :=
   if cv.failures.size ≥ 20 then cv else { cv with failures := cv.failures.push why }
 
+/-- One activation's arrival and valuation at a point on its walk. -/
+def Witness.atPoint (w : Witness) (c : Case) (act : ActId) (dst : SourcePt) (store entry : Store) :
+    ArrivalAt Fixture.sourceStateSetting × SValuation :=
+  let params := ((c.code.source.fn? dst.fn).map (·.params)).getD []
+  let base : String → Option Owned := fun x =>
+    match params.find? fun q => entryVerName q == x with
+    | some q =>
+      match entry.get? (Place.binding act q) with
+      | some (.owned o) => some o
+      | _ => none
+    | none => none
+  let a : ArrivalAt Fixture.sourceStateSetting :=
+    { store, entry, history := (), place := fun r => some (Place.binding act r), took := fun j => w.took.lookup j }
+  let v : SValuation := { base, own := fun x => w.own.lookup x, took := a.took, place := a.place }
+  (a, v)
+
+/-- Check both the store reads of `valuesFor` and the frame reads owed by
+the invariant. The fragment has no references, so the entry store, the
+witness and these roots determine all the reads. -/
+def checkReads (c : Case) (cv : Cover) (act : ActId) (dst : SourcePt) (w : Witness)
+    (store entry : Store) (batch : Except String ReadBatch) : Cover × Witness :=
+  match batch with
+  | .error msg => (cv.fail msg, w)
+  | .ok b =>
+    if b.checks.isEmpty then (cv, w)
+    else if (w.seen[b.index]?).any (fun (k, g) => g == w.gen && sameRoots store act b.roots k) then (cv, w)
+    else
+      let (a, v) := w.atPoint c act dst store entry
+      let cv := b.checks.foldl (fun cv (st, xs, ts) =>
+        let cv := if heldAt Fixture.sourceStateSetting st a xs then cv
+          else cv.fail s!"{dst.fn} at {dst.pos}: heldAt failed on the way to the point for {xs}"
+        if frameReads Fixture.sourceStateSetting (pointFrame Fixture.sourceStateSetting st v a) ts then cv
+        else cv.fail s!"{dst.fn} at {dst.pos}: frameReads failed on the way to the point for {xs}") cv
+      let key := b.roots.map fun r => store.get? (Place.binding act r)
+      (cv, { w with seen := w.seen.insert b.index (key, w.gen) })
+
 /-- Decide STATE-1 at an arrival of an activation at a point, under the
 witness valuation, unless the last arrival decided there had the same
 roots' contents and the same witness. -/
@@ -579,17 +648,7 @@ def coverAt (c : Case) (cv : Cover) (act : ActId) (dst : SourcePt) (target : Opt
       | none => false
     if again then ({ cv with again := cv.again + 1 }, w)
     else
-      let params := ((c.code.source.fn? dst.fn).map (·.params)).getD []
-      let base : String → Option Owned := fun x =>
-        match params.find? fun q => entryVerName q == x with
-        | some q =>
-          match entry.get? (Place.binding act q) with
-          | some (.owned o) => some o
-          | _ => none
-        | none => none
-      let a : ArrivalAt Fixture.sourceStateSetting :=
-        { store, entry, history := (), place := fun r => some (Place.binding act r), took := fun j => w.took.lookup j }
-      let v : SValuation := { base, own := fun x => w.own.lookup x, took := a.took, place := a.place }
+      let (a, v) := w.atPoint c act dst store entry
       let r := checkCovers Fixture.sourceStateSetting t.state a v (Fixture.kindOf t.state)
       let cv := { cv with contents := r.contents.foldl bump cv.contents, facts := r.facts.foldl bump cv.facts }
       let cv := r.problems.foldl (fun cv why => cv.fail s!"{dst.fn} at {dst.pos}, phase {dst.phase}: {why}") cv
@@ -611,7 +670,11 @@ def arriveAt (c : Case) (cv : Cover) (act : ActId) (src : Option SourcePt) (dst 
     | _, _ => { last := dst }
   let (cv, w, target) : Cover × Witness × Option StateTarget :=
     match src with
-    | none => (cv, w, c.targets[Fixture.SPt.of dst]?)
+    | none =>
+      let (cv, w) := match c.entryReads.lookup dst.fn with
+        | some b => checkReads c cv act dst w store entry b
+        | none => (cv.fail s!"{dst.fn}: no entry reads", w)
+      (cv, w, c.targets[Fixture.SPt.of dst]?)
     | some p =>
       match c.hops[(p, dst)]? with
       | none =>
@@ -620,18 +683,20 @@ def arriveAt (c : Case) (cv : Cover) (act : ActId) (src : Option SourcePt) (dst 
       | some hop =>
         let chosen := match hop.cands with
           | [x] => some x
-          | cands => cands.find? fun (x, _) => x.branch == truth ()
+          | cands => cands.find? fun e => e.arrival.branch == truth ()
         match chosen with
         | none =>
           (cv.fail s!"{dst.fn} at {dst.pos}: no edge of the symbolic code from {p.pos}, phase {p.phase}", w,
             hop.target)
-        | some (x, owns) =>
-          let w := match x.join with
-            | some (j, i) => w.setTook j i
-            | none => w
-          let w := owns.foldl (fun w (n, r) => w.setOwn n (store.get? (Place.binding act r))) w
-          let w := match x.result with
+        | some e =>
+          let w := match e.arrival.result with
             | some n => w.setOwn n result
+            | none => w
+          let (cv, w) := checkReads c cv act dst w store entry e.reads
+          let w := e.owns.foldl (fun w (n, r) => w.setOwn n (store.get? (Place.binding act r))) w
+          let (cv, w) := checkReads c cv act dst w store entry e.afterHeader
+          let w := match e.arrival.join with
+            | some (j, i) => w.setTook j i
             | none => w
           (cv, w, hop.target)
   let (cv, w) := coverAt c cv act dst target w store entry
@@ -684,7 +749,9 @@ def judge (w : Watch) (o : Owed) (act : ActId) (entry now : Store)
   match o.stated with
   | none => failed "not a relation of part L7"
   | some st =>
-    if !(o.owed.all fun t => t.definedIn Fixture.fragmentSetting fr) then
+    if o.written.place == PlaceKind.postcondition && !frameReads Fixture.sourceStateSetting fr st.rootReads then
+      failed "a postcondition reads a root with no value"
+    else if !(o.owed.all fun t => t.definedIn Fixture.fragmentSetting fr) then
       failed "a read it owes is not defined"
     else
       match st with

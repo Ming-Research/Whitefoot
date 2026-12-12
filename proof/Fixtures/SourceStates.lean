@@ -467,6 +467,19 @@ def passChain (rels : List Written) (base : SPt) (label : String) (start : SPt �
       passChain rels base label (v, []) rest (j + 1) (pts ++ [(v, .invariant start.1 start.2 inv s!"invariant {ipos}")])
     | none => passChain rels base label start rest (j + 1) pts
 
+/-- The state in which an invariant is read, before it enters the state.
+The machine passes the point without stopping, so the edge keeps its
+predecessor and the acts that reach it. -/
+structure ReadSite where
+  input : SPt × List SrcAct
+  clauses : List Stated
+
+def localReads (pts : List (SPt × SrcInto)) : List ReadSite :=
+  pts.filterMap fun (_, into) =>
+    match into with
+    | .invariant p acts inv _ => some { input := (p, acts), clauses := [.rel inv.rel] }
+    | _ => none
+
 /-- How an arrival over an edge sets its activation's valuation: the join
 input it is, the header it passes, and the value of its own a call's result
 is, which the callee's return gives. -/
@@ -476,14 +489,22 @@ structure Arrive where
   join : Option (String × Nat) := none
   header : Option HeaderInfo := none
   result : Option String := none
+  /-- The local invariants and header batch before changing the header's
+  own values, and the local invariants that follow that change. -/
+  reads : List ReadSite := []
+  afterHeader : List ReadSite := []
 
 /-- The symbolic code of one source, and how each arrival sets its
 activation's valuation, by the edge's source and target. -/
-structure SrcCode where
+structure SrcPoints where
   table : List (SPt × SrcInto)
   nexts : List (SPt × List (SPt × List SrcAct))
-  order : List SPt
   arrivals : List ((SourcePt × SourcePt) × List Arrive)
+  entryReads : List (String × List ReadSite)
+
+/-- All the functions' points in dependency order. -/
+structure SrcCode extends SrcPoints where
+  order : List SPt
 
 /-- The longest common prefix of positions. -/
 def commonPrefix : List SPos → SPos
@@ -518,8 +539,7 @@ def reachable (e0 : SourcePt) (edges : List SrcEdge) : List SourcePt :=
 /-- The symbolic code of one function: its points with how each state
 arises, its headers' next-header inputs, and how an arrival over each edge
 from a point its runs reach sets the valuation. -/
-def buildFn (src : Source) (fis : List FnInfo) (fi : FnInfo) :
-    List (SPt × SrcInto) × List (SPt × List (SPt × List SrcAct)) × List ((SourcePt × SourcePt) × List Arrive) :=
+def buildFn (src : Source) (fis : List FnInfo) (fi : FnInfo) : SrcPoints :=
   let f := fi.fn
   let rels := fnRelations fi
   let (e0, passed0) := entryWith f
@@ -580,14 +600,20 @@ def buildFn (src : Source) (fis : List FnInfo) (fi : FnInfo) :
   let joinOf := fun (e : SrcEdge) =>
     (joined.filterMap (·.2)).findSome? fun (q, j, es) =>
       if q == e.dst then (es.findIdx? fun e' => e'.src == e.src && e'.k == e.k).map fun i => (j, i) else none
-  let headers : List (SPos × HeaderInfo) := headerParts.map fun (_, _, qh) => qh
-  let arrives := chains.map fun (e, _, _, hdr) =>
+  let headers := headerParts.map fun (pts, _, (q, h)) => (q, h, localReads pts)
+  let arrives := chains.map fun (e, vs, last, hdr) =>
+    let passed := hdr.bind fun (q, _) => headers.lookup q
+    -- The fragment has no counted loops. Both batch states are the
+    -- incoming state itself, with no endpoint or binder substitution.
+    let batch : List ReadSite := passed.toList.map fun (h, _) => { input := last, clauses := h.stated }
     ((e.src, e.dst),
      ({ src := e.src, branch := e.branch, join := joinOf e,
-        header := hdr.bind fun (q, _) => headers.lookup q,
+        header := passed.map (·.1), reads := localReads vs ++ batch,
+        afterHeader := (passed.map (·.2)).getD [],
         result := e.call.map fun (cs : SrcCallSite) => cs.info.result } : Arrive))
   let grouped := (arrives.map (·.1)).eraseDups.map fun key => (key, (arrives.filter (·.1 == key)).map (·.2))
-  (entryPts ++ chainPts ++ headerPts ++ joined.map (·.1), headerParts.map (·.2.1), grouped)
+  { table := entryPts ++ chainPts ++ headerPts ++ joined.map (·.1), nexts := headerParts.map (·.2.1),
+    arrivals := grouped, entryReads := [(f.name, localReads entryVs)] }
 
 /-- The points in an order in which each follows the points its state is
 computed from. -/
@@ -604,8 +630,9 @@ def topo (table : List (SPt × SrcInto)) : List SPt :=
 /-- The symbolic code of a source, its functions read by `fnInfos`. -/
 def srcCode (src : Source) (fis : List FnInfo) : SrcCode :=
   let parts := fis.map (buildFn src fis)
-  let table := parts.flatMap (·.1)
-  { table, nexts := parts.flatMap (·.2.1), order := topo table, arrivals := parts.flatMap (·.2.2) }
+  let table := parts.flatMap (·.table)
+  { table, nexts := parts.flatMap (·.nexts), order := topo table, arrivals := parts.flatMap (·.arrivals),
+    entryReads := parts.flatMap (·.entryReads) }
 
 instance : SymCode SrcCode SPt sourceStateSetting where
   into c q := ((c.table.find? (·.1 == q)).map (·.2)).getD (.step q [])

@@ -293,6 +293,20 @@ def wrong : St := afterCall.addFact "carried" [] (.rel (.cmp .lt (n "gv") (lit 1
 #guard afterCall.actsFormed bodyActs
 #guard entering.WellFormed && hdr.WellFormed && afterCall.WellFormed && taken.WellFormed
 
+-- Read the binder-free loop's batch at both inputs, before installing
+-- the next iteration's values. The call in the body leaves `i` alone.
+def batch : HeaderInfo := { h with invariants := [.rel "positive" (.cmp .ge (n "i") (lit 1))] }
+def initial : ArrivalAt stSetting := arrive [("i", o 1), ("prev", o 0)]
+def initialV : SValuation := witness initial [("entry i", u 1)]
+
+#guard batch.formedIn entering [taken] && covered entering initial initialV
+#guard heldAt stSetting entering initial ["i"] &&
+  frameReads stSetting (pointFrame stSetting (baseBatchState entering batch) initialV initial)
+    ((baseBatchState entering batch).readsFor batch.stated)
+#guard heldAt stSetting taken a1 ["i"] &&
+  frameReads stSetting (pointFrame stSetting (nextBatchState taken batch) v1 a1)
+    ((nextBatchState taken batch).readsFor batch.stated)
+
 end F3
 
 /-! ## F4: one instruction in two activations
@@ -616,6 +630,15 @@ def wrong : St := after.setRoot "s" "s0"
 #guard (stateAtEntry stSetting (sig [])).actsFormed beforeActs && bumpInfo.formedIn before
 #guard before.WellFormed && after.WellFormed
 
+def prior : ArrivalAt stSetting :=
+  { arrive [("s", .owned (pairV 1 2 0)), ("r", .ref (pl "s"))] with history := [rootOf "r"] }
+
+#guard covered before prior (witness prior [])
+#guard heldAt stSetting before prior ["r"] && heldAt stSetting after a ["r"]
+#guard frameReads stSetting (pointFrame stSetting before (witness prior []) prior) (before.valueReads ["r"])
+#guard ((before.singleTarget "rs").bind fun t => placeUnder stSetting before (witness prior []) t.root t.path).any
+  fun q => (prior.store.get? q).isSome && (a.store.get? q).isSome
+
 end Bump
 
 /-! ## REL-3 at an exit: the result and a parameter the body set
@@ -658,6 +681,7 @@ version. -/
 def current : St := atExit.declare "result" "exit result" "ret" "exit result version"
 
 #guard covered atExit a v
+#guard frameReads stSetting retFrame owed.rootReads
 #guard (modelsProblems (exitView fSig atExit "ret") retFrame (viewValuation v)).isEmpty
 #guard decideStated stSetting.toRelSetting retFrame post
 #guard derives (exitState fSig atExit "ret" owed) owed
@@ -717,6 +741,7 @@ def wrong : St :=
     "exit route 0"
 
 #guard (modelsProblems onBranch (frame (branch 4 6) 4 6) v).isEmpty
+#guard frameReads stSetting (frame (branch 4 6) 4 6) rBody.rootReads
 #guard valueOf onBranch v "exit route 0 bt" == some 4 && valueOf onBranch v "exit route 0 bc" == some 6
 #guard onBranch.names.lookup "bt" == some "exit route 0 root bt"
 #guard onBranch.facts.any fun f => f.id == "exit route 0" && f.stated.names == ["ret"]
@@ -803,6 +828,8 @@ def valuesForHolds (st : St) (xs : List String) (a : ArrivalAt stSetting) (v : S
     | _, _ => true
 
 #guard heldAt stSetting Exchange.swapped Exchange.a ["a", "s"]
+#guard frameReads stSetting (pointFrame stSetting Exchange.swapped Exchange.v Exchange.a)
+  (Exchange.swapped.valueReads ["a", "s"])
 #guard valuesForHolds Exchange.swapped ["a", "s"] Exchange.a Exchange.v
 -- With `State.WellFormed` dropped: a literal of the name `valuesFor` gives
 -- the read of `a`'s version is what the map maps `a` to.
