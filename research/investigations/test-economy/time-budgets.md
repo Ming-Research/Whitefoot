@@ -2938,6 +2938,47 @@ changed.
   budget alone, 6 were red from it again; see "The margin of the budget rule"),
   and it costs another whole stage.
 
+### Shared receipt checks and the Linux corpus assignment (2026-12-12)
+
+Item 1074 asks whether the same source verdicts can be checked faster while
+the case order still exercises cross-case proof receipt reuse. A separate
+test checks receipt keys under changed display paths.
+
+The [December 12 hosted comparison](https://github.com/Ming-Research/Whitefoot/actions/runs/48965219851/job/150603351552)
+at `8a436345b` ran the reverse walk serially in both arms. In the second arm,
+the forward walk processed each contiguous stretch of single-source cases on
+four workers and checked module programs at their original positions. On
+Xeon 8370C, the two walks took 206.07 s in the serial arm and 156.69 s in the
+parallel arm. Adding the shared 151.93 s build gives 358.00 s and 308.62 s.
+Both arms agreed on 6,474 verdicts and on the reuse, publication and miss
+counts. Neither published a receipt in a forward single-source stretch. Each
+arm started with an empty cache. The parallel arm ran second and may have
+benefited from a warmer filesystem. These are build and test times, so the
+comparison did not reach a 300 s job including setup.
+
+The [December 8 corpus rest job](https://github.com/Ming-Research/Whitefoot/actions/runs/48019563025/job/147317233822)
+took 294.32 s in its group stage, and the changed-path test took 64.227 s within
+that stage. Its [companion walk 2 of 3 job](https://github.com/Ming-Research/Whitefoot/actions/runs/48019563025/job/147317233787)
+took 157.32 s in its group stage. A [later walk 2 of 3 job](https://github.com/Ming-Research/Whitefoot/actions/runs/48529715889/job/149093926817)
+took 170.46 s. The jobs ran on different CPU models, and the changed-path test
+overlapped others in `rest`, so subtracting its duration from `rest` would
+overstate the known gain. These records select `walk 2 of 3` for the trial.
+
+**Comparison before implementation.** Run a serial control and the candidate
+on the same hosted CPU with the `gate` profile and a fresh receipt cache per
+arm. Compare the ordered source verdicts with the manifest, including rules,
+diagnostics and spans, and compare case counts and receipt reuse, publications
+and misses between arms. Exercise a stretch that would publish a receipt
+and check that it takes the ordered writable path. Reject the speedup if the
+two walks together take as long as the control. Separately compare clean
+builds and test runs for `receipts`, `rest` and `walk 2 of 3` before and after
+on comparable hosted CPUs, reversing arm order in a repeat. Compare the
+selected test names and outcomes across the corpus parts, accounting for the
+ordinary conformance and ledger partitions. Reject the reassignment if the
+slower of `rest` and `walk 2 of 3` fails to get faster. Record group time and
+whole-job time with setup separately, and state whether the longest affected
+job fits within 300 s.
+
 ## Daily loop
 
 One edit, measured in the local container with the new defaults: an unused
