@@ -3614,6 +3614,14 @@ prefix before the final event. In `OwnProofs/RangeLength.lean`,
 `last_reference` identifies the corresponding capture and `page_length`
 derives the REF-4 extent from the descriptor at that base.
 
+[Proof run 49016440569](https://github.com/Ming-Research/Whitefoot/actions/runs/49016440569)
+at `9fc20608a` checked both clauses of `RangeLenIsDifference` with
+these captures. The rebinding case gave two elements and the page
+after removal gave one. The changed writes in `coveredWrites` failed
+realization despite the restored final binding. In `sliceArgumentChecks`,
+ordinary calls, updates and self-tail calls all admitted the one-element
+slice and rejected the two-element request after shortening.
+
 ## The shared lemmas
 
 `OwnProofs/NodeAcceptance.lean` (#933) gives block G and the other blocks
