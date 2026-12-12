@@ -49,6 +49,13 @@ def SStep.key : SStep → String
 /-- The text of a path. -/
 def SPath.key (p : SPath) : String := String.join (p.map SStep.key)
 
+/-- Resolve subscript aliases when the step takes its operands.
+The stored path then refers directly to the older value nodes. -/
+def SPath.canonical (p : SPath) (f : String → String) : SPath :=
+  p.map fun s => match s with
+    | .index i => .index (f i)
+    | other => other
+
 /-- The values a path's subscripts read, in order. -/
 def SPath.subscripts (p : SPath) : List String :=
   p.filterMap fun s =>

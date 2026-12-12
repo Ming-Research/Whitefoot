@@ -46,10 +46,7 @@ version that holds a written value is that value, and the read of one
 version along one path is one value, so `name` then names the older value
 again; a new read, being a read, gets its type's facts [STATE-2]. -/
 def readVer (st : State σ) (name ver : String) (path : SPath) : State σ :=
-  let path := path.map fun s =>
-    match s with
-    | .index i => .index (st.canon i)
-    | s => s
+  let path := path.canonical st.canon
   match path, st.node? ver with
   | [], some ⟨_, .ver (.value x), _⟩ => st.alias name x
   | _, some n =>
@@ -75,7 +72,7 @@ def readInto (st : State σ) (name root : String) (path : SPath) : State σ :=
     | none => st.readVer name ver path
     | some ref =>
       match (st.tyOf ver).bind (fun ty => pathTy σ ty path) with
-      | some ty => st.addValue name (.slot ver (st.rangeSource root ref) path) ty
+      | some ty => st.addValue name (.slot ver (st.rangeSource root ref) (path.canonical st.canon)) ty
       | none => st
   | none => st
 
@@ -149,7 +146,8 @@ def formRef (st : State σ) (name root : String) (path : SPath) (ty : σ.Ty) (ex
     State σ :=
   match st.rootVer root with
   | some ver =>
-    let st := st.addValue name (.ref [{ cond := [], root, ver, path }]) ty
+    let target : RefTarget := { cond := [], root, ver, path := path.canonical st.canon }
+    let st := st.addValue name (.ref [target]) ty
     match extent with
     | some e =>
       let selected := st.unused (name ++ " target")
@@ -167,9 +165,7 @@ def formRange (st : State σ) (name length root : String) (path : SPath)
   match st.rootVer root with
   | none => st
   | some ver =>
-    let path := path.map fun s => match s with
-      | .index i => .index (st.canon i)
-      | other => other
+    let path := path.canonical st.canon
     let target : RefTarget := { cond := [], root, ver, path, capture := selector.canonical st.canon }
     let st := st.addValue name (.ref [target]) ty
     let st := st.addValue length .own (σ.int 64 false)
@@ -968,9 +964,9 @@ def perform (st : State σ) : Act σ → State σ
   | .formRange name len root path ty sel e => st.formRange name len root path ty sel e
   | .payloadRef name s v f ty => st.payloadRef name s v f ty
   | .declare x root v ver => st.declare x root v ver
-  | .write root place w ver => st.write root place (st.canonWrite w) ver
+  | .write root place w ver => st.write root (place.canonical st.canon) (st.canonWrite w) ver
   | .through ref place w ver =>
-    st.writeThrough ref (st.targetsOf st.nodes.length ref) place (st.canonWrite w) ver
+    st.writeThrough ref (st.targetsOf st.nodes.length ref) (place.canonical st.canon) (st.canonWrite w) ver
   | .branch c truth site => st.branch c truth site
   | .arm s arms k site => st.arm s arms k site
   | .binder x upper inside site => st.binderEdge x upper inside site
@@ -990,7 +986,7 @@ def madeByTransfer (x : String) : Bool :=
 makes by, and not the name of a named const, which a fact reads by that
 name (`State.WellFormed`). -/
 def fresh (st : State σ) (x : String) : Bool :=
-  !st.has x && !madeByTransfer x && (σ.constant x).isNone
+  !st.has x && (st.aliases.lookup x).isNone && !madeByTransfer x && (σ.constant x).isNone
 
 /-- Whether a name stands for a value of the state. -/
 def readsVal (st : State σ) (x : String) : Bool :=
@@ -1038,7 +1034,8 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
       | .plain | .formal _ => false
       | .interval mode _ _ (some parent) =>
         let ts := st.targetsOf st.nodes.length parent
-        !ts.isEmpty && ts.all fun t => t.root == root && t.path == path && t.capture.mode? == some mode
+        !ts.isEmpty && ts.all fun t =>
+          t.root == root && t.path == path.canonical st.canon && t.capture.mode? == some mode
       | _ => true
   | .payloadRef name s _ _ _ => st.fresh name && st.readsVal s
   | .declare _ root v ver => st.fresh ver && (st.rootVer root).isNone && st.readsVal v

@@ -101,7 +101,7 @@ def rangeAddress (σ : StateSetting) (st : State σ) (v : SValuation)
 /-- The place in the store a path of a root names under a valuation: the
 root's place, followed by the machine path the symbolic path takes in the
 content of the root's version. -/
-def placeUnder (σ : StateSetting) (st : State σ) (v : SValuation) (root : String) (path : SPath) :
+private def placeAtPath (σ : StateSetting) (st : State σ) (v : SValuation) (root : String) (path : SPath) :
     Option Place :=
   match v.place root, st.rootVer root with
   | some p, some ver =>
@@ -115,6 +115,11 @@ def placeUnder (σ : StateSetting) (st : State σ) (v : SValuation) (root : Stri
         (walkPath σ (intIn memo) w ty path).map fun (q, _) => ⟨p.root, p.path ++ q⟩
       | _, _ => none
   | _, _ => none
+
+/-- Resolve the step's subscript operands before looking up its place. -/
+def placeUnder (σ : StateSetting) (st : State σ) (v : SValuation) (root : String) (path : SPath) :
+    Option Place :=
+  placeAtPath σ st v root (path.canonical st.canon)
 
 /-- Resolve an observation in the actual store, even if another argument
 has changed an unprotected part since this version was created. The
@@ -145,8 +150,9 @@ def throughPlace (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store
   let r := st.canon ref
   let h ← contentIn memo r
   let ty ← (st.tyOf r).bind σ.referent
+  let path := path.canonical st.canon
   let p ← selectedPlace σ s (contentIndex memo) ty h path
-  let q ← if t.capture == .plain then placeUnder σ st v t.root (t.path ++ path)
+  let q ← if t.capture == .plain then placeAtPath σ st v t.root (t.path ++ path)
     else (rangeAddress σ st v (st.rangeSource t.root r) path).map Prod.fst
   guard (p = q)
   return p
@@ -358,6 +364,7 @@ def rangeAt (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt 
   let some target := σ.referent ty | return false
   let some el := σ.element target | return false
   let some ver := st.rootVer root | return false
+  let path := path.canonical st.canon
   let some baseTy := (st.tyOf ver).bind (fun t => pathTy σ t path) | return false
   let some cellEl := tc.elem baseTy | return false
   let some p := a.place root | return false
@@ -387,6 +394,7 @@ reference at use and L3 the selected type. -/
 def independentRead (σ : StateSetting) (st : State σ) (v : SValuation)
     (a : ArrivalAt σ) (name root : String) (path : SPath) : Bool :=
   let memo := evalAll σ v st
+  let path := path.canonical st.canon
   match st.formal? root, (st.rootVer root).bind st.tyOf with
   | some d, some ty =>
     match a.capture d, a.place d.parameter, pathTy σ ty path with
