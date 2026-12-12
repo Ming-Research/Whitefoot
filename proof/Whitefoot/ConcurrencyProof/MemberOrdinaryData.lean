@@ -84,7 +84,7 @@ theorem Refs.set (refs : Refs m s) (val : ∀ h, w = some h → ValueAt m r h) :
     · exact refs q v (List.mem_filter.mp he).1
 
 theorem Refs.drop (refs : Refs m s) (a : ActId) : Refs m (s.dropActivation a) :=
-  fun r v h => refs _ _ (List.mem_filter.mp h).1
+  fun _ _ h => refs _ _ (List.mem_filter.mp h).1
 
 theorem Refs.put (refs : Refs m s) {p : Place} (put : s.put p w = some t)
     (val : p.path = [] → ∀ h, w = some h → ValueAt m p.root h) :
@@ -474,7 +474,7 @@ theorem create (h : Built m u st v) {k : ObjKind} {w : Owned → List ObjId}
     Built m u st t (some o) := by
   let next := { v with
     store := v.store.setRoot (k.root o) (some (.owned val))
-    objects := v.objects ++ [(o, { kind := k, handles := 1 })]
+    objects := v.objects ++ [(o, ({ kind := k, handles := 1 } : Obj))]
     walks := v.walks ++ [(o, w)] }
   have old (q : ObjId) (ne : some o ≠ some q) : next.obj? q = v.obj? q := by
     have neq : o ≠ q := fun e => ne (congrArg some e)
@@ -510,7 +510,7 @@ theorem create (h : Built m u st v) {k : ObjKind} {w : Owned → List ObjId}
         rintro _ (rfl | rfl)
         · trivial
         · exact fun _ => .inr ⟨k, o, rfl, fresh⟩)
-  exact logged.write loc rfl run
+  exact logged.write (val := .owned (.handle o)) loc rfl run
 
 end Built
 
@@ -766,25 +766,25 @@ theorem results (h : Built m u st v) {ids : List StrandId}
   | nil => cases run; exact h
   | cons i ids ih =>
     have tail := fun j (mem : j ∈ ids) => loc j (List.mem_cons_of_mem _ mem)
-    simp only [joinResults] at run
-    split at run
-    · rename_i x found
+    cases found : v.strand? i with
+    | none => exact ih h tail (by simpa only [joinResults, found] using run)
+    | some x =>
       have lookup : u.strand? i = some x := by
         simpa only [Machine.strand?, h.strands] using found
       cases dest : x.resultTo with
       | none =>
-        cases result : x.result <;> simp only [dest, result] at run <;> exact ih h tail run
+        cases result : x.result <;> simp only [joinResults, found, dest, result] at run <;>
+          exact ih h tail run
       | some d =>
         cases result : x.result with
-        | none => simp [dest, result] at run
+        | none => simp [joinResults, found, dest, result] at run
         | some val =>
-          simp only [dest, result] at run
+          simp only [joinResults, found, dest, result] at run
           obtain ⟨localDest, owned⟩ := loc i List.mem_cons_self x lookup d val dest result
           split at run
           · rename_i v' step
             exact ih (h.write localDest owned step) tail run
           · cases run
-    · cases run
 
 end Built
 
