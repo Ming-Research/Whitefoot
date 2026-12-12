@@ -106,7 +106,7 @@ private theorem updatePart {h : Bool} {tag i : Nat} {ps qs : Parts} {b x : Owned
       exact hn ⟨suffix, by rw [List.cons_append, he]⟩
     · have other := WinFacts.get?_set?_ne _ _ _ _ _ set e
       simp only [Owned.at?, other]
-      exact ⟨same _, fun _ => rfl⟩
+      exact ⟨same _, fun _ => trivial⟩
 
 /-- Only the parent needs to hold an aggregate. Its last slot can be vacant. -/
 private theorem updateAt {v : Owned} {h : Bool} {tag i : Nat} {ps : Parts}
@@ -131,7 +131,8 @@ private theorem updateAt {v : Owned} {h : Bool} {tag i : Nat} {ps : Parts}
           obtain ⟨b, hb, sub⟩ := ih parent
           obtain ⟨qs, set, len⟩ := setPart parts j b (rel_parts_get?_lt _ _ _ hp)
           refine ⟨.agg heap t qs, ?_, updatePart set len sub.read (fun _ => ⟨a, hp, sub⟩)⟩
-          cases rest <;> rw [List.cons_append, Owned.setAt, hp] <;> simp [hb, set]
+          cases rest <;> simp only [List.cons_append, List.nil_append] at hb ⊢ <;>
+            rw [Owned.setAt, hp] <;> simp [hb, set]
     | _ => simp [Owned.at?] at parent
 
 private theorem rootRead {s : Store} {r : Root} {v : Owned}
@@ -145,7 +146,13 @@ private theorem apartUpdate {s t : Store} {r : Root} {path : Path} {v w x : Owne
     (update : Updated v w path x) {q : Path} (apart : (Place.mk r q).overlaps ⟨r, path⟩ = false) :
     PlaceAgrees s t ⟨r, q⟩ := by
   have sep : ¬ q <+: path ∧ ¬ path <+: q := by
-    simpa [Place.overlaps, Place.covers, List.isPrefixOf_iff_prefix] using apart
+    constructor
+    · intro h
+      have hit : (Place.mk r q).covers ⟨r, path⟩ = true := ov_covers_iff.mpr ⟨rfl, h⟩
+      simp [Place.overlaps, hit] at apart
+    · intro h
+      have hit : (Place.mk r path).covers ⟨r, q⟩ = true := ov_covers_iff.mpr ⟨rfl, h⟩
+      simp [Place.overlaps, hit] at apart
   constructor
   · apply sameExistence live
     intro l pre
@@ -178,13 +185,17 @@ private theorem ownWrite {s : Store} {p : Place} (existsP : s.placeExists p = tr
     have slot := existsP.2
     obtain ⟨heap, tag, ps, parent, bound⟩ :
         ∃ hp tag ps, s.get? ⟨r, q⟩ = some (.owned (.agg hp tag ps)) ∧ i < ps.length := by
-      split at slot <;> simp_all
+      split at slot
+      · rename_i hp tag ps eq
+        exact ⟨hp, tag, ps, eq, of_decide_eq_true slot⟩
+      · contradiction
     obtain ⟨v, old, hv⟩ := rel_get?_owned parent
     obtain ⟨w, set, upd⟩ := updateAt q x hv bound
     let t := s.setRoot r (some (.owned w))
     have new : t.root? r = some (.owned w) := Store.root?_setRoot_self _ _ _
     refine ⟨t, ?_, rel_get?_of_root new upd.read, rfl, ?_⟩
-    · cases q <;> simp [Store.put, old, set, t]
+    · cases q <;> simp only [List.cons_append, List.nil_append] at set ⊢ <;>
+        simp [Store.put, old, set, t]
     · rintro ⟨r', l⟩ apart
       by_cases eq : r' = r
       · subst r'
@@ -343,9 +354,12 @@ private theorem one (m : Machine P) (y : StrandId) (a : Available T st ids m.sto
     · simp only [reduceCell]
       change m.store.get? (cell.redirectBy st.reach.redirect) = _ at hv
       rw [hv]
-      simp [operands, show ((returnedCopies m.store ids i).filterMap operand).length =
-        (actsOf ids).length from len]
-      exact step
+      let vs := (actsOf ids).filterMap fun a => operand (m.store.get? (copyPlace a i))
+      have eq : vs = copies := operands m.store ids i
+      change (if vs.length != (actsOf ids).length then _
+        else lifecycleWrite (m.emit y ks) y st.writes p (.owned (vs.foldl op v))) = .ok n
+      rw [eq, len]
+      simpa using step
     · intro last chain
       change (Family.op e op).CopyChain (T cell) _ (m.store.get? p) last at chain
       rw [hv] at chain
@@ -355,20 +369,20 @@ private theorem one (m : Machine P) (y : StrandId) (a : Available T st ids m.sto
     | true =>
       obtain ⟨n, step, keep, read, frame⟩ := write m y reads st.writes p x a.write
       refine ⟨n, ?_, keep, ?_, frame⟩
-      · simp only [reduceCell, marked, test, if_true]
+      · simp only [reduceCell, marked, test, ite_true]
         exact step
       · intro last chain
         have h := markChain chain
-        rw [test, if_pos rfl] at h
+        rw [test, ite_eq_left rfl] at h
         exact read.trans h
     | false =>
       obtain ⟨keep, store⟩ := emit m y reads
       refine ⟨m.emit y reads, ?_, keep, ?_, ?_⟩
-      · simp only [reduceCell, marked, test, Bool.false_eq_true, if_false]
+      · simp only [reduceCell, marked, test, Bool.false_eq_true, ite_false]
         rfl
       · intro last chain
         have h := markChain chain
-        simp only [test, Bool.false_eq_true, if_false] at h
+        simp only [test, Bool.false_eq_true, ite_false] at h
         rw [store]
         exact h
       · rw [store]
@@ -411,7 +425,7 @@ private theorem suffix (m : Machine P) (y : StrandId) (st : Strand P) (ids : Lis
     exact ⟨m, rfl, .refl m, by simp, fun _ _ => ⟨rfl, fun _ _ => rfl⟩⟩
   | cons head tail ih =>
     obtain ⟨separate, pair⟩ := List.pairwise_cons.mp apart
-    have first := inputs 0 head rfl
+    have first : Available T st ids m.store i head := inputs 0 head rfl
     obtain ⟨mid, step, kept, endpoint, frame⟩ := one m y first
     have col (k : Nat) : returnedCopies m.store ids k = returnedCopies mid.store ids k := by
       apply List.map_congr_left
@@ -501,7 +515,7 @@ private theorem dropRoots (s : Store) (acts : List ActId) (r : Root) :
   | nil => simp
   | cons a acts ih =>
     rw [List.foldl_cons, ih, dropRoot, List.all_cons]
-    cases keep a r <;> simp
+    cases keep a r <;> simp <;> rfl
 
 private theorem dropApart (s : Store) (ids : List StrandId) (p : Place)
     (sep : ∀ z ∈ ids, ∀ name, p.root ≠ .binding (z, 0) name) :
@@ -514,7 +528,7 @@ private theorem dropApart (s : Store) (ids : List StrandId) (p : Place)
     obtain ⟨z, hz, rfl⟩ := List.mem_map.mp ha
     cases r with
     | binding b name =>
-      exact own_bne_of_ne (fun he => sep z hz name (by rw [he]))
+      exact own_bne_of_ne (show b ≠ (z, 0) from fun he => sep z hz name (by rw [he]))
     | _ => rfl
   apply fromRoot
   · cases r with
@@ -523,13 +537,13 @@ private theorem dropApart (s : Store) (ids : List StrandId) (p : Place)
         intro hb
         obtain ⟨z, hz, he⟩ := List.mem_map.mp hb
         exact sep z hz name (by rw [← he])
-      simp [Store.rootExists, List.contains_iff_mem, dropActs, ne]
+      simp [Store.rootExists, dropActs, ne]
     | _ => rfl
-  · rw [dropRoots, if_pos kept]
+  · rw [dropRoots, ite_eq_left kept]
 
 private theorem dropChild (s : Store) {z : StrandId} (hz : z ∈ ids) (name : String) :
     ((actsOf ids).foldl Store.dropActivation s).root? (.binding (z, 0) name) = none := by
-  rw [dropRoots, if_neg]
+  rw [dropRoots, ite_eq_right]
   intro h
   have kept := List.all_eq_true.mp h (z, 0) (List.mem_map_of_mem hz)
   simp [keep] at kept
@@ -543,8 +557,9 @@ private theorem lookupSet {y : StrandId} {t : Strand P} (found : m.strand? y = s
   | nil => simp at found
   | cons a rest ih =>
     by_cases he : a.id = y
-    · simp [List.find?, he, id]
-    · simp [List.find?, he] at found ⊢
+    · simp [he, id]
+    · have no : (a.id == y) = false := by simp [he]
+      simp [List.find?, no] at found ⊢
       exact ih found
 
 variable {C : Type} [Code C P] {c : C} {env : Env} {y : StrandId} {b : MemberSite P}
@@ -598,14 +613,17 @@ private theorem join (avail : JoinAvailable c env T m y st b ids) :
       ∃ f fs, t.frames = f :: fs ∧ f.point = b.next := by
     simp [t, Strand.goto, stack, avail.id, avail.running]
   refine ⟨before.setStrand t, t, ?_, ?_⟩
-  · have reach : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl
+  · have reach : ({ st with steps := st.steps + 1, completed := false, pending := [],
+        mode := .joining ids b.cells b.next } : Strand P).reach = st.reach := rfl
     simp only [stepStrand, avail.live, avail.current, avail.running, avail.resources,
-      Bool.false_eq_true, if_false, avail.pending, avail.waiting, ready done, reach]
+      Bool.false_eq_true, ite_false, avail.pending, avail.waiting, ready done, reach]
     unfold actsOf at steps
     unfold start at steps
     rw [steps]
-    simp only [results]
-    rfl
+    have afterEvents := (emit n y events).2
+    unfold events acts actsOf at afterEvents
+    simp only [results, afterEvents, t, avail.pending, avail.running]
+    all_goals rfl
   · have current : before.strand? y = some st := by
       change ((n.emit y events).strands.find? (·.id == y)) = some st
       rw [finalFields.strands]
