@@ -1,0 +1,72 @@
+# Hosted cold-build pairs for #851. Remove after reading the pilot logs.
+name: tmp-merge-jobs
+on:
+  push:
+    branches: ['work-*']
+    paths: ['.github/workflows/tmp-merge-jobs.yml']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: '0'
+  CARGO_TERM_COLOR: never
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {group: unit, shard: 3/4, order: 'base off'}
+          - {group: corpus, shard: receipts, order: 'off base'}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare both cold builds
+        run: |
+          nproc
+          grep -m 1 'model name' /proc/cpuinfo
+          rustup default stable
+          rustc -vV
+          sh .github/host-toolchain.sh start
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          sudo sysctl -w kernel.core_pattern=core
+          sh .github/host-toolchain.sh wait
+      - name: Build and run the same part twice
+        env:
+          GROUP: ${{ matrix.group }}
+          SHARD: ${{ matrix.shard }}
+          ORDER: ${{ matrix.order }}
+        run: |
+          set -eu
+          for arm in $ORDER; do
+            echo "=== $GROUP $SHARD $arm ==="
+            export CARGO_TARGET_DIR="$RUNNER_TEMP/target-$arm"
+            export WHITEFOOT_SCRATCH_ROOT="$RUNNER_TEMP/whitefoot-$arm"
+            test ! -e "$CARGO_TARGET_DIR"
+            unset CARGO_PROFILE_GATE_LTO
+            if [ "$arm" = off ]; then export CARGO_PROFILE_GATE_LTO=off; fi
+            make check-group GROUP="$GROUP" SHARD="$SHARD"
+          done
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compare the Windows corpus builds
+        shell: bash
+        run: |
+          set -eu
+          powershell -NoProfile -Command "(Get-CimInstance Win32_Processor).Name"
+          rustc -vV
+          echo "Logical processors: $NUMBER_OF_PROCESSORS"
+          if [ "$NUMBER_OF_PROCESSORS" -le 2 ]; then exit 0; fi
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          for arm in all two; do
+            echo "=== Windows $arm ==="
+            export CARGO_TARGET_DIR="$RUNNER_TEMP/target-$arm"
+            test ! -e "$CARGO_TARGET_DIR"
+            unset CARGO_BUILD_JOBS
+            if [ "$arm" = two ]; then export CARGO_BUILD_JOBS=2; fi
+            perl .github/run-check.pl windows-corpus-build cargo test \
+              --manifest-path compiler/Cargo.toml --profile gate --locked --offline --test corpus --no-run
+          done
