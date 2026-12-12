@@ -5141,21 +5141,6 @@ def sliceAfterRebind (hi : Nat) : Lowered :=
 #guard rangeLenAfter (sliceAfterRebind 2) (0, 2) "s" == some 2
 #guard firstUnrealized (sliceAfterRebind 2) == some "function 0 node 2: what it leaves"
 
-/-- Keep the row's result fixed and vary only the input binding of r. -/
-def sliceChecks (hi : Nat) : Option ((Bool × Bool) × (Bool × Bool)) :=
-  let l := sliceAfterRebind hi
-  match stepAt l (0, 2), nodeAt? cells l.prog l.pr 0 2 with
-  | some (m, f, .ok store evs ctl), some (c, a, node) =>
-    let r := Root.binding f.act "r"
-    let check := fun s =>
-      (boundRefsHeld c id s f.act a node.evs store,
-       stepLeaves c l.prog id s f.act a node store evs ctl)
-    some (check m.store, check (m.store.setRoot r (store.root? r)))
-  | _, _ => none
-
-#guard sliceChecks 1 == some ((true, true), (true, true))
-#guard sliceChecks 2 == some ((false, false), (true, true))
-
 /-! ## The subscript cell a reference formation uses
 
 At a head of 1 the first element is in slot 1. Only the tag of the

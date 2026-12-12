@@ -2201,6 +2201,23 @@ two-element result only with the replacement. Any other answer rules
 out that explanation on this example. This comparison does not test
 whether replacing the input store would be correct for other events.
 
+In [48994868150](https://github.com/Ming-Research/Whitefoot/actions/runs/48994868150/job/150697587694)
+on `bc424deab`, both comparisons passed in
+`proof/Fixtures/OwnershipCounterexamples.lean` (`sliceChecks`). The original
+input binding of `r` accounts for the refusal of the two-element result
+in this row. The run failed only at the theorem table, which required the
+still absent `Kernel.rangeLenIsDifference`. The comparison is retired
+because the existing `sliceAfterRebind` guards already exercise both
+runs and the changed input is not the machine's entry store.
+
+This example misses the realization premise of `RangeLenIsDifference`.
+For the final formation, `boundRefsHeld` checks both the location the
+analysis gives after processing the preceding events and the resolution
+of the written place in the entry store. An exact path gives its own
+bound through `locHolds`. A cover bounds only its anchor, but
+`rangeRejection` requires a bound on the written base in that case
+(`proof/Whitefoot/Realizes.lean` and `proof/Whitefoot/References.lean`).
+
 ### Where to supply the missing facts
 
 In [48970706255](https://github.com/Ming-Research/Whitefoot/actions/runs/48970706255)
