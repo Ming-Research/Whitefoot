@@ -136,7 +136,7 @@ sub signal_group {
     my ($signal) = @_;
     my $alive = kill $signal, -$group;
     # Signal the launcher first so it cannot keep starting stages during stop.
-    if ($owns_lock) {
+    if ($owns_lock && ($signal ne 'KILL' || $kill_after != 0)) {
         $alive += kill $signal, -$_ for registered_stage_groups();
     }
     return $alive;
