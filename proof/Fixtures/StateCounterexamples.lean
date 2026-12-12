@@ -2964,4 +2964,227 @@ def zero : ArrivalAt cx := { arriveCx [("p", .ref (pl "p^")), ("p^", o 0)] with 
 
 end EntryValidity
 
+/-! ## Facts retained across a call
+
+The call has no arguments, writes, requirements or posts. It returns 0
+with the same store and a history in which no reference is valid.
+No choice of the old value of p can make a dereference valid there. -/
+
+namespace RetainedRead
+
+def info : CallInfo cx :=
+  { callee := "unitCall", contract := { params := [], result := "out", requires := [], ensures := [] },
+    values := [], result := "ret", resultTy := u64, site := "call" }
+def a : ArrivalAt cx := { arriveCx [("obj", o 3)] with history := [rootOf "p"] }
+def returned : ArrivalAt cx := { a with history := [] }
+def v := val a [("obj0", u 3)] [("p", .ref (pl "obj")), ("ret", o 0)]
+def st : Cx := (({} : Cx).addValue "p" .own (T.ref u64)).addFact "old" [] UnmappedReferent.clause .entry
+def selected : Cx :=
+  let s := (({} : Cx).addNode "obj0" (.ver .base) u64).readVer "selected" "obj0" []
+  s.addFact "old" [] (.rel (.cmp .eq (n "selected") (lit 3))) .entry
+
+#guard st.WellFormed && info.formedIn st && (callWrites cx info).isEmpty
+#guard cx.typed (u 0) u64 && covers st a v && covers (callContinuation cx st info) a v
+#guard factBad (callContinuation cx st info) returned v
+#guard selected.WellFormed && covers selected a v && covers (callContinuation cx selected info) returned v
+
+-- An extent fact made by formRef has the same dependence on the history.
+def xs := arrV [3]
+def prior : ArrivalAt cx := { arriveCx [("xs", .owned xs)] with history := [rootOf "r"] }
+def base : Cx := ({} : Cx).applyAll [.lit "arr" xs (T.arr u64), .declare "xs" "xs" "arr" "xs0"]
+def form (k : Int) : Act cx := .form "r" "xs" [] (T.ref (T.arr u64)) (some (lit k))
+def formedRef := base.perform (form 1)
+def w := val prior [] [("ret", o 0)]
+
+#guard (form 1).formedIn base && formedRef.WellFormed && covers formedRef prior w
+#guard info.formedIn formedRef && formedRef.facts.any (·.source == .formation)
+#guard factBad (callContinuation cx formedRef info) { prior with history := [] } w
+-- A typed reference alone supplies no equality with the extent.
+#guard (form 2).formedIn base && factBad (base.perform (form 2)) prior w
+
+-- A constant selection need not contain a dereference.
+def table : Cx := ({} : Cx).addFact "first" [] (.rel (.cmp .eq (.index (n "TABLE") (lit 0)) (lit 10))) .entry
+def withTable (k : Int) : Store := { roots := [(.constant "TABLE", .owned (arrV [k]))] }
+def src : ArrivalAt cx := { arriveCx [] with entry := withTable 10, store := withTable 10 }
+
+#guard table.WellFormed && covers table src (val src [])
+#guard factBad table { src with store := withTable 11 } (val src [])
+
+end RetainedRead
+
+/-! ## A route selects the entire range, including its upper bound
+
+The Branch route binds bt. With Jump the source implication holds and
+the Branch field does not exist. With Branch the bound exists and the
+conclusion distinguishes publication from omitting the clause. -/
+
+namespace RoutedBound
+
+def body (z : Int) : Stated :=
+  .range { name := "targets", binders := [{ var := "i", lo := lit 0, hi := n "bt" }],
+           guards := [], concl := [.cmp .lt (n "i") (lit z)] }
+def post (z : Int) : Ensures := { route := some OnRoute.rRoute, body := body z }
+def ctx : PlaceCtx cx.toRelSetting := { results := [("result", T.insn)] }
+def info (z : Int) : CallInfo cx :=
+  { RoutedElsewhere.info with contract := { RoutedElsewhere.info.contract with ensures := [post z] } }
+def after (z : Int) : Cx := callContinuation cx {} (info z)
+def v (ret : Owned) := val RoutedElsewhere.a [] [("c", .owned ret)]
+def selected := OnRoute.frame (branch 4 6) 4 6
+
+#guard (routeFailure cx.toRelSetting ctx OnRoute.rRoute).isNone
+#guard (statedFailure cx.toRelSetting (routedCtx cx.toRelSetting ctx OnRoute.rRoute) .postcondition (body 4)).isNone
+#guard (info 4).formedIn {} && (after 4).WellFormed && (after 4).facts.any (·.source == .call)
+#guard evalRel cx.toRelSetting RoutedElsewhere.frame (.isV (n "result") false "Branch") == some false
+#guard !decideStated cx.toRelSetting RoutedElsewhere.frame ((post 4).atResult "result").1
+#guard factBad (after 4) RoutedElsewhere.a (v (jump 4))
+#guard decideStated cx.toRelSetting selected (body 4) && covers (after 4) RoutedElsewhere.a (v (branch 4 6))
+#guard !decideStated cx.toRelSetting selected (body 3) && factBad (after 3) RoutedElsewhere.a (v (branch 4 6))
+
+end RoutedBound
+
+/-! ## MSR-3 compares a float's bits at two versions
+
+This setting interprets the probes' pair tag as a fieldless float type
+without equality. A call writes the entire referent. The two versions of the
+referent are fixed by the literal before it and the store afterwards. -/
+
+namespace UnchangedBits
+
+def scalar := T.pair
+def rel : RelSetting :=
+  { RelProbe.setting with field := fun _ _ => none, carries := fun _ => [],
+    isEquality := fun t => t != scalar && tEquality t }
+def typed : Owned → T → Bool
+  | .float 32 b, .pair => decide (b < 2 ^ 32)
+  | w, .int b s => cxTyped w (.int b s)
+  | _, _ => false
+def cfg : StateSetting :=
+  { cx with toRelSetting := rel, typed := typed, rowWrites := fun _ => [("p", [])] }
+def bits (b : Nat) : Owned := .float 32 b
+def post : Stated := .rel (.unchanged (deref "p"))
+def ctx : PlaceCtx rel := { params := [("p", T.ref scalar)], written := ["p"] }
+def info : CallInfo cfg :=
+  { callee := "keep", contract := { params := ["p"], result := "out", requires := [],
+      ensures := [{ route := none, body := post }] },
+    values := [], refs := [("p", "r")], result := "ret", resultTy := u64, ctx, site := "call" }
+def before : State cfg :=
+  ({} : State cfg).applyAll [.lit "zero" (bits 0) scalar, .declare "x" "x" "zero" "x0",
+    .form "r" "x" [] (T.ref scalar) none]
+def after := callContinuation cfg before info
+def store (b : Nat) := storeOf [("x", .owned (bits b))]
+def a (b : Nat) : ArrivalAt cfg :=
+  { entry := store 0, store := store b, history := [rootOf "p"],
+    took := fun _ => none, place := fun r => some (pl r) }
+def frame (b : Nat) : RelFrame rel :=
+  returnFrame cfg [{ name := "p", root := rootOf "p", ty := T.ref scalar, held := .ref (pl "x") }]
+    { name := "out", root := rootOf "out", ty := u64, held := o 0 } (store 0) (store b) (a b).history
+def v (b : Nat) : SValuation :=
+  { base := fun _ => none, own := fun x => [("ret", o 0), ("call write 0#0", Held.owned (bits b))].lookup x,
+    place := (a b).place, took := (a b).took }
+def failures (b : Nat) := (checkCovers cfg after (a b) (v b) (fun _ => "")).problems
+
+#guard !rel.isEquality scalar && (statedFailure rel ctx .postcondition post).isNone
+#guard before.WellFormed && info.formedIn before && after.WellFormed
+#guard (checkCovers cfg before (a 0) (v 0) (fun _ => "")).problems.isEmpty
+#guard (bits 0).same (bits 0) && !eqValue (bits 0) (bits 0)
+#guard decideStated rel (frame 0) post && !decideStated rel (frame 1) post
+#guard after.facts.any (·.source == .call)
+#guard (failures 0).length == 1 && (failures 0).any (·.startsWith "the fact call postcondition 0")
+#guard (failures 1).any (·.startsWith "the fact call postcondition 0")
+
+end UnchangedBits
+
+/-! ## A stepped read in the second range's bound
+
+The clause binds i before evaluating xs[i]. The separate definedness
+obligation loses that binder in both an ordinary and a routed clause.
+Index 0 exists and index 1 does not. -/
+
+namespace EarlierBinder
+
+def elem : Term := .index (n "xs") (n "i")
+def body (endI : Int) : Stated :=
+  .range { name := "bounds",
+    binders := [{ var := "i", lo := lit 0, hi := lit endI }, { var := "j", lo := lit 0, hi := elem }],
+    guards := [], concl := [.cmp .le (lit 0) (n "j")] }
+def rt : Route := { result := none, variant := "Branch", binds := [{ field := "t", bound := "xs" }] }
+def contract (route : Option Route) : Contract :=
+  { params := if route.isSome then [] else ["xs"], result := "out", requires := [],
+    ensures := [{ route, body := body 1 }] }
+def owed (route : Option Route) :=
+  owedAtExit (contract route) { mayHold := some [1] } false (fun _ => some 1)
+def flat (σ : StateSetting) (f : RelFrame σ.toRelSetting) (route : Option Route) : Bool :=
+  match owed route with
+  | [.defined .postcondition 0 t, _] =>
+    !frameReads σ f (Obligation.defined .postcondition 0 t).rootReads &&
+    !t.definedIn σ.toRelSetting f && t.definedIn σ.toRelSetting (f.bind "i" 0) &&
+    !t.definedIn σ.toRelSetting (f.bind "i" 1)
+  | _ => false
+def xs := arrV [2]
+def ordinary : RelFrame cx.toRelSetting :=
+  returnFrame cx [entryOf "xs" (T.arr u64) (.owned xs)] (entryOf "out" T.insn (.owned (jump 4)))
+    (storeOf []) (storeOf []) []
+
+#guard (statedFailure cx.toRelSetting { params := [("xs", T.arr u64)] } .postcondition (body 1)).isNone
+#guard decideStated cx.toRelSetting ordinary (body 1) && !decideStated cx.toRelSetting ordinary (body 2)
+#guard flat cx ordinary none
+
+-- Here the field t of Branch is an array.
+def rel : RelSetting :=
+  { RelProbe.setting with payloadField := fun ty variant field =>
+      if ty == T.insn && variant == "Branch" && field == "t" then some (0, T.arr u64)
+      else tPayloadField ty variant field }
+def cfg : StateSetting := { cx with toRelSetting := rel }
+def ctx : PlaceCtx rel := { results := [("out", T.insn)] }
+def value := Owned.agg false 1 (Parts.ofList [some xs, some (u 6)])
+def bare : RelFrame rel :=
+  { now := storeOf [], entry := storeOf [], history := [],
+    roots := [{ name := "out", root := rootOf "out", ty := T.insn, held := .owned value }] }
+def selected : RelFrame rel :=
+  { bare with roots := { name := "xs", root := rootOf "xs", ty := T.arr u64, held := .owned xs } :: bare.roots }
+
+#guard (routeFailure rel ctx rt).isNone && (statedFailure rel (routedCtx rel ctx rt) .postcondition (body 1)).isNone
+#guard decideStated rel selected (body 1) && !decideStated rel selected (body 2)
+#guard decideStated rel bare ((Ensures.mk (some rt) (body 1)).atResult "out").1
+#guard flat cfg selected (some rt)
+
+end EarlierBinder
+
+/-! ## The parameter named result and the result named out
+
+Changing only the parameter name to arg gives distinct roots in both
+views. The return frame always contains 3 and the returned Branch. -/
+
+namespace ExitRootRoles
+
+def fSig (x : String) : EntrySig stSetting :=
+  { fn := "f", params := [(x, u64, false)], ctx := {},
+    contract := { params := [x], result := "out", requires := [],
+      ensures := [{ route := some OnRoute.rRoute, body := OnRoute.rBody }] } }
+def st (x : String) : St := (stateAtEntry stSetting (fSig x)).addValue "ret" .own T.insn
+def a (x : String) := arrive [(x, o 3)]
+def v (x : String) := witness (a x) [(entryVerName x, u 3)] [("ret", .owned (branch 4 6))]
+def ordinary (x : String) :=
+  returnFrame stSetting [entryOf x u64 (o 3)] (entryOf "out" T.insn (.owned (branch 4 6)))
+    (a x).entry (a x).store []
+def selected (x : String) : RelFrame stSetting.toRelSetting :=
+  { ordinary x with roots := (ordinary x).roots ++ [entryOf "bt" u64 (o 4), entryOf "bc" u64 (o 6)] }
+def view (x : String) := exitView (fSig x) (st x) "ret"
+def routed (x : String) := exitState (fSig x) (st x) "ret" (.routed 0 1 OnRoute.rBody)
+def reads (x : String) (s : St) (y : String) (h : Held) : Bool :=
+  let ver := (s.names.lookup y).bind s.rootVer
+  sameHeld (ver.bind (contentIn (evalAll stSetting (viewValuation (v x)) s))) (some h)
+def models (x : String) (s : St) (f : RelFrame stSetting.toRelSetting) :=
+  (modelsProblems s f (viewValuation (v x))).isEmpty
+
+#guard covered (st "result") (a "result") (v "result")
+#guard [view "result", routed "result"].all fun s =>
+  reads "result" s "out" (.owned (branch 4 6)) && reads "result" s "result" (.owned (branch 4 6))
+#guard !models "result" (view "result") (ordinary "result") && !models "result" (routed "result") (selected "result")
+#guard [view "arg", routed "arg"].all fun s =>
+  reads "arg" s "out" (.owned (branch 4 6)) && reads "arg" s "arg" (o 3)
+#guard models "arg" (view "arg") (ordinary "arg") && models "arg" (routed "arg") (selected "arg")
+
+end ExitRootRoles
+
 end StateCounter
