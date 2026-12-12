@@ -36,7 +36,7 @@ other.
 | C | 916 | `Static.lean` | `HeaderSummaryConverges`, `ReleaseTraversalTerminates`, `NodropNeverReleased` | none |
 | D | 817 and seven more, as "Block D's parts" below gives | `RowSteps.lean` and one file per part | `RowEventsAgree`, `GotoStepAgrees`, `CreateStepAgrees`, with `RowEventsAgree`'s text as item 821 changed it (below) | B's; `GotoStepAgrees` and `CreateStepAgrees` also `RowEventsAgree`, E's `EdgeKeepsAgreement` and F's `SuspendedFramesAgree`, and `CreateStepAgrees` F's `CreateKeepsSuspended` |
 | E | 818 corrected its statements; 926 and 927 prove them | `Joins.lean` (926), `Exits.lean` (927) | `StartAgrees`, `EdgeKeepsAgreement` (926), with `EdgeKeepsAgreement`'s text as items 818 and 821 changed it (below); `ScopeExitStepAgrees`, `OwedStepAgrees` (927) | B's and C's; `ScopeExitStepAgrees` also D's `RowEventsAgree` and F's `SuspendedFramesAgree` |
-| F | 819, 929, 930, 931, 1082 and 1083, grouped in 928 for 814 | See "Block F's parts" below | `SuspendedFramesAgree`, `CreateKeepsSuspended` (item 920 stated it, item 1082 proves it beside `SuspendedFramesAgree`), `CallEntryAgrees`, `ReturnAgrees`, `OtherStepsAgree`, `WritesUnderRow`, `EffectCover`, `CallAliasing` | See "Block F's parts" below. `EffectCover` reads each function's declared row (`Body.row`) and `CallAliasing` each call's written paths, both through `RealizesProgram`'s premises `rowsCover` and `writesFromRows`, part L6's (item 494). |
+| F | 819, 929, 930, 931, the waiting and aliasing parts below, grouped in 928 for 814 | See "Block F's parts" below | `SuspendedFramesAgree`, `CreateKeepsSuspended` (stated by item 920), `CallEntryAgrees`, `ReturnAgrees`, `OtherStepsAgree`, `WritesUnderRow`, `EffectCover`, `CallAliasing` | See "Block F's parts" below. `EffectCover` reads each function's declared row (`Body.row`) and `CallAliasing` each call's written paths, both through `RealizesProgram`'s premises `rowsCover` and `writesFromRows`, part L6's (item 494). |
 | G | 820, 933 and [the seven parts starting with 934](#the-remaining-parts-of-block-g) | `Consequences.lean`, `NodeAcceptance.lean` and one file per follow-up | `ConsumedNotReused`, `ValidReferenceExists`, `HeaderSummaryCovers`, `StaticValidityIsRefValid`, `ResolveAgreesWithConcretize`, `NoHoleObserved`, `RangeLenIsDifference`, `NoReferenceInValues`, `ReleaseFixedPerEdge`, `ReleaseWalkOrder` | `FramesAgree` and B's, with the internal dependencies below |
 | H | 942, 1037, 1038 and 1039, grouped in 1036 | [Block H's parts](#block-hs-parts) | `ReleasedExactlyOnce` and the count for `StepsFaithful.counted` | `ReachableFrames`, D's `RowEventsAgree`, E's `EdgeKeepsAgreement`, F's `SuspendedFramesAgree` for the count and part L1's `ReachableWellFormed` (item 777) |
 | Z | 814 | a closing file of its own | `FramesAgree`, then every statement above unconditionally | all of the above |
@@ -46,13 +46,15 @@ Item 816 first held block C. Its research found the pass over a body and
 and merged the corrections alone, so that the other blocks prove against
 them; item 916 proves the block's three statements.
 
-The premises have no cycle. The four statements other blocks take from D, E
-and F (`RowEventsAgree`, `EdgeKeepsAgreement`, `SuspendedFramesAgree`,
-`CreateKeepsSuspended`) take nothing from D, E or F but `WritesUnderRow`, which
-takes nothing from them. `WritesUnderRow` and `EffectCover` follow directly
+The premises have no cycle. The waiting proofs can use `RowEventsAgree`
+and the order of activations. Neither needs `FramesAgree` or the step
+obligations that use waiting frames. The row, edge and waiting proofs
+can use `WritesUnderRow`, which takes nothing from them.
+`WritesUnderRow` and `EffectCover` follow directly
 from the same lemma about a realized step (`stepWriteCover` in
-`OwnProofs/Cover.lean`). Item 814 can use B, C, `WritesUnderRow` and those
-four first, then the step obligations. Applying `allAgree_of_reached` to the
+`OwnProofs/Cover.lean`). Item 814 can use B, C, `WritesUnderRow`,
+`RowEventsAgree` and `EdgeKeepsAgreement` before `SuspendedFramesAgree`
+and `CreateKeepsSuspended`, then the step obligations. Applying `allAgree_of_reached` to the
 eight obligations gives `Realized.ReachableFrames` for H, which also needs
 part L1's `ReachableWellFormed` (item 777). The same obligations give
 `FramesAgree` by `framesAgree_of_obligations` for the statements of G that
@@ -1475,8 +1477,8 @@ and the fourth follows from the frame's agreement at the tail call with
 take from each other (13 before it, 14 with it) and none of the chapter's 21
 in `OwnStatements.lean`, states what a creation keeps of the frames that
 wait: their agreement after the row, with the destination exempt, holds
-after the creation's two writes with no exemption. Item 1082 proves it beside
-`SuspendedFramesAgree`, and `CreateStepAgrees` takes it.
+after the creation's two writes with the creation's exemption removed.
+Item 1145 proves it and `CreateStepAgrees` takes it.
 `createKeepsCallers` checks the instance `createBelowCaller`: the frame that
 waits agrees at the creation's step with its call's destination exempt.
 
@@ -2652,11 +2654,13 @@ the shared corrections from items 815, 817, 820 and 821, including
 transfer writes and the ending of references below a binding an event
 initializes. Both use the correction of `updateUnderRef` from #1010.
 
-Part 4 has three deliveries. For #931 the architect chose option 1 for
-the owner on both `shared-corrections` and `split`. Item 931
-settles the shared definitions and checks the instances below. Once it
-merges, items 1082 and 1083 prove their statements in parallel. This
-lets other proofs use the corrections before either proof is complete.
+For #931 the architect chose option 1 for the owner on both
+`shared-corrections` and `split`. The waiting and aliasing proofs build
+independently on those corrections. For #1082 the architect chose option
+1 for the owner on `waiting-arguments`, `update-destination` and `split`.
+Item 1082 supplies the shared call conditions, tests and statements.
+Item 1146 then proves the common fact about older callers. Items 1144
+and 1145 can then proceed in parallel.
 Each proof may use merged lemmas and takes a concurrent proof's statement
 only as a hypothesis. Item 928 delivers the block to item 814, which
 discharges the hypotheses.
@@ -2667,8 +2671,11 @@ discharges the hypotheses.
 | 2, the cover (item 929) | `OwnProofs/Cover.lean` | `WritesUnderRow` and `EffectCover` from one place selected by a write entry below an entry target | none |
 | 3, calls and returns (item 930) | `OwnProofs/CallSteps.lean` | `CallEntryAgrees` and `ReturnAgrees` | D's `RowEventsAgree`, E's `EdgeKeepsAgreement`, `SuspendedFramesAgree`, B's `OverlapSound`, and the soundness of `mayProperPrefix` for a call's written paths |
 | 4, shared corrections (item 931) | `OwnStatements.lean`, `Realizes.lean`, `proof/Fixtures/OwnershipTesting.lean` | Resume edges, actual reference arguments and checks of the originating call, transfer, binding and update records | No theorem |
-| 4, waiting frames (item 1082) | `OwnProofs/Waiting.lean` | `SuspendedFramesAgree` and `CreateKeepsSuspended` (stated by item 920) | D's `RowEventsAgree`, with `writesUnderRow` and B's proved lemmas |
-| 4, call aliasing (item 1083) | `OwnProofs/Aliasing.lean` | `CallAliasing` from the originating call | D's `RowEventsAgree` and `FramesAgree`, with `writesUnderRow` and B's proved lemmas |
+| 4, waiting conditions (item 1082) | `Realizes.lean`, `OwnProofs/Interface.lean`, ownership fixtures | Call and update checks, the waiting relation and the three statements for the following items | No preservation theorem |
+| 4, older callers (item 1146) | `OwnProofs/` | Earlier references and saved destinations exclude newer activations | Realized reachable executions, with the machine's well-formedness if needed |
+| 4, the row (item 1144) | `OwnProofs/Waiting.lean` | `SuspendedFramesAgree` | Item 1146, D's `RowEventsAgree`, with `writesUnderRow` and B's proved lemmas |
+| 4, creation (item 1145) | `OwnProofs/` | `CreateKeepsSuspended` | Item 1146, D's `RowEventsAgree` and L1's `ReachableWellFormed` when reusing `Creation.installed_at` |
+| 4, call aliasing (starting with item 1083) | `OwnProofs/Aliasing.lean` | Stable segment boundaries, preservation of the originating call's cover, then `CallAliasing` | D's `RowEventsAgree` and `FramesAgree`, with `writesUnderRow` and B's proved lemmas |
 
 Part 2. After the correction in "Block F's cover", `stepWriteCover` in
 `OwnProofs/Cover.lean` gives both proofs the same entry and place. It takes
@@ -3036,7 +3043,7 @@ the changed row. Only the changed run failed realization at node 5.
 
 #### Proof obligations after those corrections
 
-For `SuspendedFramesAgree` (#1082), use `WritesUnderRow` before the events and
+For `SuspendedFramesAgree` (#1144), use `WritesUnderRow` before the events and
 pass the cover down the stack until the owning activation. Carry
 `ctl.pendingDest.toList` and append the destination of each frame above
 the next caller. The waiting frames have no pending releases here. Use
@@ -3053,7 +3060,7 @@ bindings, copying the earlier temporaries. Show it preserves distinct
 slots, and show that preparing those temporaries can only narrow the
 possible writes, using the substituted row and `tailArgsFromParams`.
 
-For `CallAliasing` (#1083), first prove a stronger lemma about the call
+For `CallAliasing`, first prove a stronger lemma about the call
 or update that installed each adjacent pair in an induction on `Reaches`.
 Fix the actual caller node when that step creates the activation, before
 quantifying over its writes. Each write must have a covering path of
@@ -3251,6 +3258,74 @@ On `d9176f598`, [proof and static run 49000869459](https://github.com/Ming-Resea
 passed with the failing suffix and the selection mismatch checked together
 for the untaken branch. The shared definitions were unchanged. This checks
 reproduction of the counterexamples and the comparisons above.
+
+#### Selected call conditions and proof interfaces (#1082)
+
+The [comparison after merging the release-walk proof](https://github.com/Ming-Research/Whitefoot/actions/runs/49001321161)
+also passed at `752471cb4`. The following are the selected changes to
+make. The examples above still describe the uncorrected conditions.
+
+* A row that suspends its activation for a call or update leaves no
+  reference in that activation's self-tail argument temporaries. Inspect
+  the store after the row so both placements of the prepare are covered.
+  Test the same property on the waiting activation in each adjacent pair.
+  It excludes `keptSlot` and `interveningRead` too. Both suspend before
+  the handoff even though their writes cause no loss of fit. Preserve
+  ordinary entry references, including unused parameters, and owned
+  temporaries. Keep the full graph order in the release premises.
+* For a copying update compare the first operand against each substituted
+  write by the ordinary overlap judgment at the event. Keep the existing
+  comparison for consumption. [OP-12] locates the update when the first
+  argument is evaluated. The ordinary assignment rule [SET-1] still
+  evaluates its target after its right-hand side. In the realized row,
+  use one check of the selection and the saved destination, the first
+  operand's access and the value passed. A search for any read of the
+  selected place would let another argument supply the witness.
+* Pass the destination saved in the upper frame to the waiting relation.
+  Carry separation from the possible writes of that frame, including
+  writes through prepared arguments. Use the actual saved place throughout.
+  Resolving the caller's target again in the changed store can give a
+  different place. Ordinary returns to a whole primitive binding of the
+  waiting activation need only the existing no-release guarantee. At
+  an update even a primitive target undergoes the full comparison.
+  Check the pair independently of program admission, so rejecting the
+  graph cannot mask an omitted protection in the invariant.
+
+Two parallel implementations exercise the same call boundary. In #930
+the [loop-cover comparison](https://github.com/Ming-Research/Whitefoot/actions/runs/48999746639)
+at `1ad2c5f24` let a field's parent receive the result. The
+[proof run](https://github.com/Ming-Research/Whitefoot/actions/runs/49003153063)
+at `81d9716fe` passed with destination equality. In #1113, changing
+only the first read after a rebinding still passed realization in the
+[comparison](https://github.com/Ming-Research/Whitefoot/actions/runs/49002022608)
+at `3e691ed0b`. The [proof run](https://github.com/Ming-Research/Whitefoot/actions/runs/49002658633)
+at `ca2335bb7` passed with `updateMatches`. It locates the read by
+skipping the accesses of earlier events and those resolving the target.
+It also checks the old value and destination. Neither change was in
+`10120efcc`. Reuse the merged check when present, adding only the
+missing clauses. Keep a single implementation when the changes meet.
+
+For #1146, state the fact at each cut of a reached stack into a prefix,
+a frame and its older callers. Each older activation differs from the
+frame's. References stored in older bindings, including entry copies and
+range bases even for empty ranges, cannot name the frame's activation.
+The destinations saved in that frame and in older frames cannot name it
+either. The machine stores a caller's return position in the frame it
+pushes (`Interpreter.lean`, `applyControl`). A destination saved in a
+younger frame may therefore name this activation. Include the version
+for the store after a successful running row, before control installs a
+result. Only the previously saved destinations are subject to this
+condition. The row's new destination can be local.
+
+The call proof at `81d9716fe` has private `StoreBelow`, `EarlierRefs`,
+`StackBelow` and `SavedBy` in `OwnProofs/CallSteps.lean`. If merged,
+factor out the needed conclusions for #1146. A witness of which call
+saved a destination still needs a proof about the destination's root.
+Do not require the frame invariant on every reachable machine to obtain
+this fact. For #1144 retain the original stack and valuation, adding
+the pending destination to the suffix. For #1145 take that agreement
+after the row as input and remove only the creation's own destination
+after the two writes. These are proof obligations internal to L4.
 
 ## The shared lemmas
 
