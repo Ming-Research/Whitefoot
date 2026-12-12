@@ -1295,9 +1295,9 @@ theorem isVal_of_node {st : State σ} {n : SNode σ} {sv : SVal} (hnr : noRepeat
   cases hk
   rfl
 
-/-- Under `State.ExtendsWhere`, the facts of the larger well-formed state hold
-where those of the smaller do, for a valuation it is about, and a value a
-fact of a value's type names has a content in both. -/
+/-- Under `State.ExtendsWhere`, the smaller state's facts hold wherever
+the larger state's facts hold. Each active type fact of the smaller state
+names values with contents in both states. -/
 theorem factsHold_of_extends {P : SValuation → Prop} {st st' : State σ} (hw : st.WellFormed = true)
     (hw' : st'.WellFormed = true) (hx : State.ExtendsWhere P st st') {v : SValuation} (hP : P v)
     {entry now : Store} {history : σ.History} (h : FactsHold σ st' v entry now history) :
