@@ -3579,15 +3579,17 @@ Both rows leave the same reference in the store. Only the ordinary write
 records its formation. A claim of a one-word cell [SHARE-3] cannot realize
 this write to a reference variable [REF-1]. -/
 
-def rebindXY : Lowered :=
+def rebindFromX (target : String) : Lowered :=
   { prog := [{
       locals := [("x", "u64", .own), ("y", "u64", .own), ("r", "u64", .ref)],
       nodes := [
         nd [.init "x" (.leaf (lit (u 1))), .init "y" (.leaf (lit (u 2)))] [1],
         nd [.formRef "r" (B "x")] [2],
-        nd [.formRef "r" (B "y")] [3],
+        nd [.formRef "r" (B target)] [3],
         nd [.scopeExit [["x", "y", "r"]]] [4],
         nd [retStatus 0] []] }] }
+
+def rebindXY : Lowered := rebindFromX "y"
 
 def claimRebind : Lowered :=
   { rebindXY with
@@ -3617,22 +3619,46 @@ def rebindRecord (L : Lowered) : Option Bool := do
 #eval expectEq "claimRebind's first unrealized access" (firstUnrealized claimRebind)
   (some "function 0 node 2")
 
+/- Forming `r = &x` again still requires a binding record [REF-1]. A
+claim that writes nothing leaves the right target in the store and
+passes the check on the claim's value. Only its destination rules it out. -/
+def claimKeepsRef : Lowered :=
+  { (rebindFromX "x") with
+    patch := [((0, 2), fun
+      | .write p _ next => .claim p (fun _ => none) (fun _ => next)
+      | row => row)] }
+
+#guard realizedThroughout (checkRun (rebindFromX "x"))
+#guard premisesHold claimKeepsRef && agreesIn claimKeepsRef (0, 2) (fun _ s => s)
+#guard (match stepAt claimKeepsRef (0, 2) with
+  | some (m, f, .ok store [.access a none] _) =>
+    let r := Place.binding f.act "r"
+    let x := Place.binding f.act "x"
+    match m.store.get? r, store.get? r with
+    | some (.ref p), some (.ref q) => a.claim && a.place == r && p == x && q == x
+    | _, _ => false
+  | _ => false)
+#eval expectEq "claim leaves the target unchanged without recording its formation"
+  (firstUnrealized claimKeepsRef) (some "function 0 node 2")
+
 /- A claim on the value written by an assignment has no reference to
 record. This checks the scope of the ownership premise alone [REF-1]. -/
-def claimValue : Lowered :=
+def scalarClaim (n : Nat) (result : Held → Option Held) : Lowered :=
   { prog := [{
       locals := [("x", "u64", .own)],
       nodes := [
         nd [.init "x" (.leaf (lit (u 1)))] [1],
-        nd [.assign (B "x") (.leaf (lit (u 2))), .scopeExit []] [2],
+        nd [.assign (B "x") (.leaf (lit (u n))), .scopeExit []] [2],
         nd [.scopeExit [["x"]]] [3],
         nd [retStatus 0] []] }],
     patch := [((0, 1), fun
       | .read p k => .read p fun h =>
         match k h with
-        | .write tmp old (.write q v next) => .write tmp old (.claim q (fun _ => some v) (fun _ => next))
+        | .write tmp old (.write q v next) => .write tmp old (.claim q (fun _ => result v) (fun _ => next))
         | row => row
       | row => row)] }
+
+def claimValue : Lowered := scalarClaim 2 some
 
 #guard premisesHold claimValue
 #guard (match stepAt claimValue (0, 1) with
@@ -3642,6 +3668,22 @@ def claimValue : Lowered :=
       (store.get? x).map natOf == some 2
   | _ => false)
 #eval expectEq "claim outside a reference binding" (firstUnrealized claimValue) none
+
+/-- The scalar already holds the assigned value, so the claim can leave
+it unchanged without missing a reference formation. -/
+def claimKeepsValue : Lowered := scalarClaim 1 (fun _ => none)
+
+#guard premisesHold claimKeepsValue
+#guard (match stepAt claimKeepsValue (0, 1) with
+  | some (m, f, .ok store evs _) =>
+    let x := Place.binding f.act "x"
+    (m.store.get? x).map natOf == some 1 && (store.get? x).map natOf == some 1 &&
+      evs.any fun
+        | .access a none => a.claim && a.place == x
+        | _ => false
+  | _ => false)
+#guard (checkRun claimKeepsValue).exit == some 0
+#eval expectEq "claim leaves a scalar unchanged" (firstUnrealized claimKeepsValue) none
 
 /-! ### A claim just before scope exit
 
