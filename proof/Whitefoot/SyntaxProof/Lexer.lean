@@ -333,7 +333,7 @@ private theorem scanMove (q o d fuel pos : Nat) (bs : Bytes) :
       have add (k : Nat) : pos + d + k = pos + k + d := by omega
       split
       · simp only [moveQuote, add 1]
-      next len =>
+      next len _ =>
         split
         · rw [sub]; rfl
         split
@@ -343,9 +343,9 @@ private theorem scanMove (q o d fuel pos : Nat) (bs : Bytes) :
             dsimp only
             split
             · simp only [moveQuote, add 1, add 2]
-            next flen =>
+            next flen _ =>
               split
-              · simp only [moveQuote, add (1 + flen), add 1,
+              · simp only [moveQuote, add 1,
                   Nat.add_right_comm (pos + 1) d flen]
               split
               · rw [add 2, ih]
@@ -369,39 +369,81 @@ private theorem formMove (pos d b : Nat) (bs : Bytes) :
   | none => rfl
   | some len =>
     dsimp only
-    split
-    · rw [Nat.add_right_comm pos d len]; rfl
-    split
-    · rfl
-    split
-    · rw [Nat.add_right_comm pos d 2]; rfl
-    split
-    · rfl
-    split
-    · rfl
-    split
-    · split <;> rfl
-    split
-    · rfl
-    split
-    · cases bs with
+    by_cases h0 : len > 1
+    · simp only [ite_eq_left h0]
+      rw [Nat.add_right_comm pos d len]; rfl
+    simp only [ite_eq_right h0]
+    by_cases h1 : isControl b = true
+    · simp only [ite_eq_left h1]
+      rfl
+    simp only [ite_eq_right h1]
+    by_cases h2 : (b == 47 && (bs.head? == some 47 || bs.head? == some 42)) = true
+    · simp only [ite_eq_left h2]
+      rw [Nat.add_right_comm pos d 2]; rfl
+    simp only [ite_eq_right h2]
+    by_cases h3 : (b == 32) = true
+    · simp only [ite_eq_left h3]
+      rfl
+    simp only [ite_eq_right h3]
+    by_cases h4 : (b == 10) = true
+    · simp only [ite_eq_left h4]
+      rfl
+    simp only [ite_eq_right h4]
+    by_cases h5 : isLowerByte b = true
+    · simp only [ite_eq_left h5]
+      cases modeSuffix ((b :: bs).drop (spanWhile isLowerCont bs + 1)) <;> rfl
+    simp only [ite_eq_right h5]
+    by_cases h6 : isUpperByte b = true
+    · simp only [ite_eq_left h6]
+      rfl
+    simp only [ite_eq_right h6]
+    by_cases h7 : (b == 64) = true
+    · simp only [ite_eq_left h7]
+      cases bs with
       | nil => rfl
       | cons c cs => dsimp only; split <;> rfl
-    split
-    · rfl
-    split
-    · cases bs <;> rfl
-    split
-    · rfl
-    split
-    · cases scanQuoted b pos (bs.length + 1) (pos + 1) bs with
+    simp only [ite_eq_right h7]
+    by_cases h8 : isDigitByte b = true
+    · simp only [ite_eq_left h8]
+      rfl
+    simp only [ite_eq_right h8]
+    by_cases h9 : (b == 45 && (bs.head?.map isDigitByte |>.getD false)) = true
+    · simp only [ite_eq_left h9]
+      cases bs <;> rfl
+    simp only [ite_eq_right h9]
+    by_cases h10 : (b == 43 || b == 42 || b == 47 || b == 37 ||
+        (b == 45 && bs.head? != some 62)) = true
+    · simp only [ite_eq_left h10]
+      rfl
+    simp only [ite_eq_right h10]
+    by_cases h11 : (b == 39 || b == 34) = true
+    · simp only [ite_eq_left h11]
+      cases scanQuoted b pos (bs.length + 1) (pos + 1) bs with
       | defect => rfl
       | closed => simp only [moveQuote]; split <;> rfl
-    · split
-      · rfl
-      split
-      · rfl
-      split <;> rfl
+    simp only [ite_eq_right h11]
+    by_cases h12 : compoundPunct.contains (asciiText ((b :: bs).take 2)) = true
+    · simp only [ite_eq_left h12]
+      rfl
+    simp only [ite_eq_right h12]
+    by_cases h13 : (b == 33) = true
+    · simp only [ite_eq_left h13]
+      rfl
+    simp only [ite_eq_right h13]
+    by_cases h14 : singlePunct.contains (asciiText [b]) = true
+    · simp only [ite_eq_left h14]
+      rfl
+    simp only [ite_eq_right h14]; rfl
+
+private theorem tokensCons (f pos b : Nat) (bs : Bytes) :
+    formTokens (f + 1) pos (b :: bs) =
+      match formAt pos (b :: bs) with
+      | .defect rule s e what => .error { cls := .raw, rule, start := s, stop := e, what }
+      | .trivia n => if n == 0 then .ok [] else formTokens f (pos + n) ((b :: bs).drop n)
+      | .token sh n =>
+        match formTokens f (pos + n) ((b :: bs).drop n) with
+        | .ok ts => .ok (Tok.mk sh (asciiText ((b :: bs).take n)) pos (pos + n) :: ts)
+        | .error e => .error e := rfl
 
 private def moveResult (d : Nat) : Except SyntaxFailure (List Tok) → Except SyntaxFailure (List Tok)
   | .ok ts => .ok (ts.map (shiftTok d))
@@ -415,7 +457,7 @@ private theorem tokensMove (d f pos : Nat) (bs : Bytes) :
     cases bs with
     | nil => rfl
     | cons b bs =>
-      rw [formTokens, formTokens, formMove]
+      rw [tokensCons, tokensCons, formMove]
       cases formAt pos (b :: bs) with
       | defect => rfl
       | trivia n =>
@@ -470,7 +512,7 @@ private theorem headCut (xs : Bytes) (n : Nat) :
 private theorem noCompound (b : Nat) : ¬ compoundPunct.contains (asciiText [b]) = true := by
   intro h
   have := (compoundSpec h).1
-  contradiction
+  simp at this
 
 set_option maxHeartbeats 2400000 in
 private theorem step (pos b : Nat) (bs : Bytes) : Step pos (b :: bs) (formAt pos (b :: bs)) := by
@@ -479,36 +521,39 @@ private theorem step (pos b : Nat) (bs : Bytes) : Step pos (b :: bs) (formAt pos
   | none => exact True.intro
   | some len =>
     dsimp only
-    split
-    · exact True.intro
-    rename_i hl
+    by_cases hl : len > 1
+    · rw [ite_eq_left hl]; exact True.intro
+    rw [ite_eq_right hl]
     have hb := asciiOfUtf hu hl
     have h1 : ¬ (1 : Nat) > 1 := by decide
-    split
-    · exact True.intro
-    rename_i control
-    split
-    · exact True.intro
-    rename_i comment
+    by_cases control : isControl b = true
+    · rw [ite_eq_left control]; exact True.intro
+    rw [ite_eq_right control]
+    by_cases comment : (b == 47 && (bs.head? == some 47 || bs.head? == some 42)) = true
+    · rw [ite_eq_left comment]; exact True.intro
+    rw [ite_eq_right comment]
     have noComment (k : Nat) :
         ¬ (b == 47 && ((bs.take k).head? == some 47 || (bs.take k).head? == some 42)) = true := by
       rcases headCut bs k with h | h
       · rw [h]; exact comment
       · simp [h]
-    split
-    next space =>
+    by_cases nonspace : (b == 32) = true
+    · have space := nonspace
+      rw [ite_eq_left space]
       have hs := spanSpec (· == 32) (b :: bs)
       refine ⟨?_, hs.1, fun x hx => .inl (beq_iff_eq.mp (hs.2.1 x hx))⟩
       rw [spanWhile, ite_eq_left space]
       exact Nat.succ_pos _
-    rename_i nonspace
-    split
-    next lf =>
+    rw [ite_eq_right nonspace]
+    by_cases nonlf : (b == 10) = true
+    · have lf := nonlf
+      rw [ite_eq_left lf]
       refine ⟨by decide, Nat.succ_pos _, ?_⟩
       simp [beq_iff_eq.mp lf]
-    rename_i nonlf
-    split
-    next lower =>
+    rw [ite_eq_right nonlf]
+    by_cases notLower : isLowerByte b = true
+    · have lower := notLower
+      rw [ite_eq_left lower]
       let m := spanWhile isLowerCont bs
       have hr : Run bs m := spanRun lowerContAscii bs
       cases hm : modeSuffix ((b :: bs).drop (m + 1)) with
@@ -526,15 +571,17 @@ private theorem step (pos b : Nat) (bs : Bytes) : Step pos (b :: bs) (formAt pos
         have span : spanWhile isLowerCont (bs.take (m + k)) = m := (spanSpec _ bs).2.2 k
         simp only [formAt, utfAscii hb, h1, control, noComment, nonspace, nonlf, lower,
           ↓reduceIte, span, List.drop_succ_cons, dropCut, he, Nat.add_right_comm m 1 k]
-    rename_i notLower
-    split
-    next upper =>
+    rw [ite_eq_right notLower]
+    by_cases notUpper : isUpperByte b = true
+    · have upper := notUpper
+      rw [ite_eq_left upper]
       apply tokenStep ((spanRun upperContAscii bs).cons hb)
       simp only [formAt, utfAscii hb, h1, control, noComment, nonspace, nonlf,
         notLower, upper, ↓reduceIte, spanTake]
-    rename_i notUpper
-    split
-    next label =>
+    rw [ite_eq_right notUpper]
+    by_cases notLabel : (b == 64) = true
+    · have label := notLabel
+      rw [ite_eq_left label]
       cases bs with
       | nil => exact True.intro
       | cons c cs =>
@@ -548,15 +595,17 @@ private theorem step (pos b : Nat) (bs : Bytes) : Step pos (b :: bs) (formAt pos
           simp only [formAt, utfAscii hb, h1, control, nc, nonspace, nonlf,
             notLower, notUpper, label, hc, ↓reduceIte, spanTake]
         · exact True.intro
-    rename_i notLabel
-    split
-    next digit =>
+    rw [ite_eq_right notLabel]
+    by_cases notDigit : isDigitByte b = true
+    · have digit := notDigit
+      rw [ite_eq_left digit]
       apply tokenStep ((numericSpec b bs).1.cons hb)
       simp only [formAt, utfAscii hb, h1, control, noComment, nonspace, nonlf,
         notLower, notUpper, notLabel, digit, ↓reduceIte, (numericSpec b bs).2]
-    rename_i notDigit
-    split
-    next neg =>
+    rw [ite_eq_right notDigit]
+    by_cases notNeg : (b == 45 && (bs.head?.map isDigitByte |>.getD false)) = true
+    · have neg := notNeg
+      rw [ite_eq_left neg]
       cases bs with
       | nil => simp at neg
       | cons c cs =>
@@ -567,14 +616,16 @@ private theorem step (pos b : Nat) (bs : Bytes) : Step pos (b :: bs) (formAt pos
         simp only [formAt, utfAscii hb, h1, control, List.head?_cons, comment,
           nonspace, nonlf, notLower, notUpper, notLabel, notDigit, neg,
           ↓reduceIte, (numericSpec c cs).2]
-    rename_i notNeg
+    rw [ite_eq_right notNeg]
     have noNeg (k : Nat) :
         ¬ (b == 45 && ((bs.take k).head?.map isDigitByte |>.getD false)) = true := by
       rcases headCut bs k with h | h
       · rw [h]; exact notNeg
       · simp [h]
-    split
-    next oper =>
+    by_cases notOper : (b == 43 || b == 42 || b == 47 || b == 37 ||
+        (b == 45 && bs.head? != some 62)) = true
+    · have oper := notOper
+      rw [ite_eq_left oper]
       let k := spanWhile isLowerByte bs
       have op : (b == 43 || b == 42 || b == 47 || b == 37 ||
           (b == 45 && (bs.take k).head? != some 62)) = true := by
@@ -587,7 +638,7 @@ private theorem step (pos b : Nat) (bs : Bytes) : Step pos (b :: bs) (formAt pos
       apply tokenStep ((spanRun lowerAscii bs).cons hb)
       simp only [formAt, utfAscii hb, h1, control, noComment, nonspace, nonlf,
         notLower, notUpper, notLabel, notDigit, noNeg, op, ↓reduceIte, spanTake]
-    rename_i notOper
+    rw [ite_eq_right notOper]
     have noOp (k : Nat) (hk : b ≠ 45 ∨ 0 < k) :
         ¬ (b == 43 || b == 42 || b == 47 || b == 37 ||
           (b == 45 && (bs.take k).head? != some 62)) = true := by
@@ -596,8 +647,9 @@ private theorem step (pos b : Nat) (bs : Bytes) : Step pos (b :: bs) (formAt pos
       · cases k with
         | zero => omega
         | succ k => cases bs <;> exact notOper
-    split
-    next quote =>
+    by_cases notQuote : (b == 39 || b == 34) = true
+    · have quote := notQuote
+      rw [ite_eq_left quote]
       cases hq : scanQuoted b pos (bs.length + 1) (pos + 1) bs with
       | defect => exact True.intro
       | closed n =>
@@ -607,13 +659,14 @@ private theorem step (pos b : Nat) (bs : Bytes) : Step pos (b :: bs) (formAt pos
         next chr =>
           let k := spanWhile isWordByte (bs.drop (n + 1))
           have hs : Run (bs.drop (n + 1)) k := spanRun wordAscii _
-          rw [Nat.add_right_comm (n + 1) 1 k]
+          have width : n + 2 + k = n + 1 + k + 1 := by omega
+          rw [width]
           apply tokenStep ((hr.append hs).cons hb)
           have no := noOp (n + 1 + k) (.inr (by omega))
           have eq := replay k
           simp only [formAt, utfAscii hb, h1, control, noComment, nonspace, nonlf,
             notLower, notUpper, notLabel, notDigit, noNeg, no, quote, eq, chr,
-            ↓reduceIte, dropCut, spanTake, Nat.add_right_comm (n + 1) 1 k]
+            ↓reduceIte, dropCut, spanTake, width]
         next str =>
           apply tokenStep (hr.cons hb)
           have no := noOp (n + 1) (.inr (by omega))
@@ -621,9 +674,10 @@ private theorem step (pos b : Nat) (bs : Bytes) : Step pos (b :: bs) (formAt pos
           simp only [Nat.add_zero] at eq
           simp only [formAt, utfAscii hb, h1, control, noComment, nonspace, nonlf,
             notLower, notUpper, notLabel, notDigit, noNeg, no, quote, eq, str, ↓reduceIte]
-    rename_i notQuote
-    split
-    next compound =>
+    rw [ite_eq_right notQuote]
+    by_cases notCompound : compoundPunct.contains (asciiText ((b :: bs).take 2)) = true
+    · have compound := notCompound
+      rw [ite_eq_left compound]
       obtain ⟨hlen, ha⟩ := compoundSpec compound
       rw [List.length_take] at hlen
       have hr : Run (b :: bs) 2 := ⟨by omega, ha⟩
@@ -634,7 +688,8 @@ private theorem step (pos b : Nat) (bs : Bytes) : Step pos (b :: bs) (formAt pos
       simp only [formAt, utfAscii hb, h1, control, noComment, nonspace, nonlf,
         notLower, notUpper, notLabel, notDigit, noNeg, no, notQuote,
         he, compound, ↓reduceIte]
-    · split
+    · rw [ite_eq_right notCompound]
+      split
       · exact True.intro
       rename_i notBang
       split
@@ -671,7 +726,7 @@ private theorem isolated {pos n : Nat} {bs : Bytes} {sh : Shape}
         have := List.take_append_drop n (b :: xs)
         rw [ht] at this
         simpa using this
-      rw [formSegment, formTokens, he]
+      rw [formSegment, tokensCons, he]
       simp only [ht, hd, formTokens]
   rw [segmentMove] at one
   simp only [Tok.shaped, textBytes hr.ascii]
@@ -680,10 +735,10 @@ private theorem isolated {pos n : Nat} {bs : Bytes} {sh : Shape}
   | ok ts =>
     rw [h] at one
     cases ts with
-    | nil => contradiction
+    | nil => simp [moveResult] at one
     | cons t ts =>
       cases ts with
-      | cons => contradiction
+      | cons => simp [moveResult] at one
       | nil =>
         simp only [moveResult, List.map_cons, List.map_nil, Except.ok.injEq, List.cons.injEq,
           shiftTok, Tok.mk.injEq] at one
@@ -736,8 +791,8 @@ private theorem tokenCovered {pos n : Nat} {bs : Bytes} {sh : Shape} {ts : List 
   constructor
   · intro t ht
     rcases List.mem_cons.mp ht with rfl | ht
-    · simp only [Placed, Nat.sub_self, List.drop_zero, Nat.add_sub_cancel_left, textBytes hr.ascii]
-      omega
+    · refine ⟨Nat.le_refl _, show pos < pos + n by omega, show pos + n ≤ pos + bs.length by omega, ?_⟩
+      simpa using textBytes hr.ascii
     · exact placedEarlier hl (tail.placed t ht)
   · exact List.pairwise_cons.mpr ⟨fun t ht => (tail.placed t ht).1, tail.ordered⟩
   · intro i hi hg
@@ -760,7 +815,7 @@ private theorem covers (fuel pos : Nat) (bs : Bytes) (ts : List Tok)
     | nil => cases h; constructor <;> simp
     | cons b bs =>
       have hstep := step pos b bs
-      rw [formTokens] at h
+      rw [tokensCons] at h
       generalize formAt pos (b :: bs) = current at hstep h
       cases current with
       | defect => contradiction
@@ -808,7 +863,6 @@ private theorem increasing (kind : RecordKind) (bs : Bytes) (acc : List Nat) (po
     exact past x (List.mem_reverse.mp hx)
   | cons b bs ih =>
     rw [startsFrom, List.length_cons, show pos + (bs.length + 1) = pos + 1 + bs.length by omega]
-    dsimp only
     split
     · apply ih
       · rw [List.reverse_cons, List.pairwise_append]
@@ -905,7 +959,7 @@ theorem segmentsPartition : SegmentsPartition := by
   by_cases he : bs = []
   · subst bs
     simp [segments]
-  have hl : 0 < bs.length := List.length_pos_of_ne_nil he
+  have hl : 0 < bs.length := by cases bs <;> simp_all
   have hs := increasing kind bs [] 0 true (by simp) (by simp)
   rw [Nat.zero_add] at hs
   obtain ⟨ys, eq, sorted⟩ := boundaries _ _ hl hs
@@ -939,24 +993,62 @@ private def accepted (size : Nat) : Except SyntaxFailure (List Tree × Nat) → 
   | .error _ => false
   | .ok (ts, p) => ts.length == 1 && p == size
 
-private theorem recognizeSame (a b : Array Tok) (sats : Array (List Nat)) (size fuel p : Nat)
+/- Keep the choice of an arm opaque while comparing two runs. Otherwise
+reducing the nonterminal step can evaluate the grammar tables. The loop
+with this parameter is definitionally the model's loop at `chooseArm`. -/
+private def recognizeBy (choose : Array (List Nat) → Nat → Nat → Option (List ISym))
+    (toks : Array Tok) (sats : Array (List Nat)) :
+    Nat → List Work → Nat → List Tree → Except SyntaxFailure (List Tree × Nat)
+  | 0, _, p, _ => .error (deriveFailure toks p "recognition did not end")
+  | _, [], p, kids => .ok (kids.reverse, p)
+  | fuel + 1, w :: st, p, kids =>
+    match w with
+    | .sym (.t i) =>
+      if (laAt sats p).contains i then
+        recognizeBy choose toks sats fuel st (p + 1) (.leaf (toks.getD p default) :: kids)
+      else
+        .error (deriveFailure toks p s!"expected {repr (termsArray.getD i default)}")
+    | .sym (.n a) =>
+      match choose sats a p with
+      | none => .error (deriveFailure toks p s!"no row of {ntArray.getD a ""}")
+      | some rhs =>
+        if ntIsProduction.getD a false then
+          recognizeBy choose toks sats fuel (rhs.map Work.sym ++ Work.close (ntArray.getD a "") kids :: st) p []
+        else
+          recognizeBy choose toks sats fuel (rhs.map Work.sym ++ st) p kids
+    | .close name saved =>
+      recognizeBy choose toks sats fuel st p (.node name kids.reverse :: saved)
+
+section
+attribute [local irreducible] chooseArm
+
+set_option smartUnfolding false in
+private theorem recognizeBy_eq (a : Array Tok) (sats : Array (List Nat)) (fuel : Nat)
+    (st : List Work) (p : Nat) (xs : List Tree) :
+    recognize a sats fuel st p xs = recognizeBy chooseArm a sats fuel st p xs := rfl
+
+end
+
+private theorem recognizeSame (choose : Array (List Nat) → Nat → Nat → Option (List ISym))
+    (a b : Array Tok) (sats : Array (List Nat)) (size fuel p : Nat)
     {u v : List Work} {xs ys : List Tree} (hw : SameWork u v) (hk : xs.length = ys.length) :
-    accepted size (recognize a sats fuel u p xs) = accepted size (recognize b sats fuel v p ys) := by
+    accepted size (recognizeBy choose a sats fuel u p xs) =
+    accepted size (recognizeBy choose b sats fuel v p ys) := by
   induction fuel generalizing p u v xs ys with
   | zero => rfl
   | succ fuel ih =>
     cases hw with
-    | nil => simp only [recognize, accepted, List.length_reverse, hk]
+    | nil => simp only [recognizeBy, accepted, List.length_reverse, hk]
     | @sym s u v st =>
       cases s with
       | t i =>
-        simp only [recognize]
+        simp only [recognizeBy]
         split
         · exact ih _ st (by simp only [List.length_cons, hk])
         · rfl
       | n i =>
-        simp only [recognize]
-        cases chooseArm sats i p with
+        simp only [recognizeBy]
+        cases choose sats i p with
         | none => rfl
         | some rhs =>
           dsimp only
@@ -964,15 +1056,37 @@ private theorem recognizeSame (a b : Array Tok) (sats : Array (List Nat)) (size 
           · exact ih _ (pushSame rhs (.close hk st)) rfl
           · exact ih _ (pushSame rhs st) hk
     | close saved st =>
-      simp only [recognize]
+      simp only [recognizeBy]
       exact ih _ st (by simp only [List.length_cons, saved])
 
-private theorem deriveResult (start : String) (ts : List Tok) :
-    (derive start ts).toBool =
-      accepted ts.length (recognize ts.toArray (ts.map tokSats).toArray ((ts.length + 1) * 4096)
+private abbrev Loop :=
+  Array Tok → Array (List Nat) → Nat → List Work → Nat → List Tree → Except SyntaxFailure (List Tree × Nat)
+
+/- Abstract the loop in the stored definition, retaining its exact matcher.
+Only the loop's result matters to the test for a complete parse. -/
+open Lean Meta Elab Tactic in
+private noncomputable def deriveUsing : Loop → String → List Tok → Except SyntaxFailure Tree := by
+  run_tac
+    let some body := (← getConstInfo ``derive).value? | throwError "derive has no body"
+    withLocalDeclD `loop (← getConstInfo ``recognize).type fun loop => do
+      let value ← mkLambdaFVars #[loop] (body.replace fun e =>
+        if e.isConstOf ``recognize then some loop else none)
+      (← getMainGoal).assign value
+      replaceMainGoal []
+
+section
+attribute [local irreducible] recognize
+
+private theorem deriveUsing_eq : derive = deriveUsing recognize := rfl
+
+end
+
+private theorem deriveResult (run : Loop) (start : String) (ts : List Tok) :
+    (deriveUsing run start ts).toBool =
+      accepted ts.length (run ts.toArray (ts.map tokSats).toArray ((ts.length + 1) * 4096)
         [.sym (.n (ntIndex start))] 0 []) := by
-  simp only [derive, List.map_toArray, List.size_toArray]
-  cases recognize ts.toArray (ts.map tokSats).toArray ((ts.length + 1) * 4096)
+  simp only [deriveUsing, List.map_toArray, List.size_toArray]
+  cases run ts.toArray (ts.map tokSats).toArray ((ts.length + 1) * 4096)
       [.sym (.n (ntIndex start))] 0 [] with
   | error => rfl
   | ok pair =>
@@ -989,10 +1103,10 @@ private theorem satsShift (d : Nat) (t : Tok) : tokSats (shiftTok d t) = tokSats
 
 private theorem deriveShift (start : String) (d : Nat) (ts : List Tok) :
     (derive start (ts.map (shiftTok d))).toBool = (derive start ts).toBool := by
-  rw [deriveResult, deriveResult, List.length_map, List.map_map]
+  rw [deriveUsing_eq, deriveResult, deriveResult, List.length_map, List.map_map]
   have e : tokSats ∘ shiftTok d = tokSats := funext (satsShift d)
-  rw [e]
-  exact recognizeSame _ _ _ _ _ _ (.sym .nil) rfl
+  rw [e, recognizeBy_eq, recognizeBy_eq]
+  exact recognizeSame _ _ _ _ _ _ _ (.sym .nil) rfl
 
 private theorem noFault (test : Tok → Bool) (failure : Tok → SyntaxFailure) (ts : List Tok) :
     (ts.filterMap fun t => if test t then some (failure t) else none).isEmpty =
@@ -1001,13 +1115,9 @@ private theorem noFault (test : Tok → Bool) (failure : Tok → SyntaxFailure) 
   | nil => rfl
   | cons t ts ih => cases h : test t <;> simp [h, ih]
 
-private theorem verdict (mem val : List SyntaxFailure) (ts : List Tok) (r : Except SyntaxFailure Tree) :
-    (if !(mem.isEmpty && val.isEmpty) then (mem ++ val, ts)
-     else match r with
-       | .ok _ => ([], ts)
-       | .error e => ([e], ts)).1.isEmpty =
-      (mem.isEmpty && val.isEmpty && r.toBool) := by
-  cases mem <;> cases val <;> cases r <;> rfl
+private theorem noFailures (mem val : List SyntaxFailure) :
+    (mem ++ val).isEmpty = (mem.isEmpty && val.isEmpty) := by
+  cases mem <;> cases val <;> rfl
 
 private def passes (kind : RecordKind) (ts : List Tok) : Bool :=
   ts.all (fun t => !(tokSats t).isEmpty) &&
@@ -1019,8 +1129,15 @@ private theorem passesOf (kind : RecordKind) {pos : Nat} {bs : Bytes} {ts : List
   unfold judgeSegment
   rw [h]
   dsimp only
-  rw [verdict, noFault, noFault]
-  rfl
+  simp only [noFault, passes]
+  split
+  next bad =>
+    have neg (a : Bool) : (!a) = true → a = false := by cases a <;> simp
+    simp only [noFailures, noFault, neg _ bad, Bool.false_and]
+  next good =>
+    have pos (a : Bool) : ¬ (!a) = true → a = true := by cases a <;> simp
+    rw [pos _ good, Bool.true_and]
+    cases derive kind.segmentStart ts <;> rfl
 
 private theorem passesShift (kind : RecordKind) (d : Nat) (ts : List Tok) :
     passes kind (ts.map (shiftTok d)) = passes kind ts := by
@@ -1036,6 +1153,7 @@ theorem segmentLocal : SegmentLocal := by
   | error e =>
     rw [h] at hm
     simp only [judgeSegment, hm, moveResult, h]
+    rfl
   | ok ts =>
     rw [h] at hm
     change formSegment pos bs = .ok (ts.map (shiftTok pos)) at hm
