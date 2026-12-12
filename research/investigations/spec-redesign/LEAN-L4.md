@@ -3072,6 +3072,31 @@ the extra evidence local to this proof. Adding it to `waitsHeld` would
 also change the obligations at call entry and every step that preserves
 the stack. The experiments establish neither preservation lemma.
 
+## Realization at the event that selects a place (#1113)
+
+Does a row follow the reference the program selected and enter the
+callee the construct table names? The instances in
+`proof/Fixtures/OwnershipTesting.lean` run the fixture lowering with
+`execRow`. For each changed row, `realizesAt` requires a successful step,
+the program premises checked by `premisesHold` and a completed trace
+checked by `traceChecks`. A missing result fails the comparison.
+
+On the model after #931 and #1084, [proof run 48999189240](https://github.com/Ming-Research/Whitefoot/actions/runs/48999189240)
+at `26e3a85a6` gave these results before corrections.
+
+| Instance | Required by the draft | Observed |
+| --- | --- | --- |
+| `updateAtJoin`, `takeOtherTarget` | [REF-1, OP-12] The taken arm binds r to x. Only x can supply the old value and receive the result. | Both realized the node. The changed row took y, passed its value 2 instead of x's 1 and named y as destination. |
+| `skippedCall` | [EXEC-5, GRAM-13] The call enters the callee before resuming. | The row read r and went straight to the successor. It realized the node without reaching the callee. |
+| `bindTwice`, `bindLastTwice` | [REF-1] Two bindings of r to x and then y must record x and then y. | The faithful row failed realization. Recording y twice passed. Both left r naming y. |
+| `pageAfterRebind` | [REF-4] Page zero captures two elements from y after r changes from x to y. | The row realized the node and held two elements. The length expression in the page clause of `RangeLenIsDifference` gave one from the entry store. |
+
+The range instance already has its regression in
+`proof/Fixtures/OwnershipCounterexamples.lean`. Both `sliceAfterRebind`
+guards for ends 1 and 2 passed with those lengths and no unrealized step.
+The page comparison exercises the expression on a concrete execution.
+It does not prove or refute the universal statement under all its premises.
+
 ## The shared lemmas
 
 `OwnProofs/NodeAcceptance.lean` (#933) gives block G and the other blocks

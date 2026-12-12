@@ -853,16 +853,22 @@ def takesAtJoin (L : Lowered) (name : String) (n : Nat) : Bool := Id.run do
 
 /-- Keep the argument read and go straight to the resume point. The call
 row of the construct table requires entering the callee first. -/
-def skippedCall : Lowered :=
-  { joinedCall with patch := [((0, 5), patchRow (fun _ h => h) fun
-      | .call _ _ _ resume => .goto resume
+def bypassCall (L : Lowered) (j : Nat) (next : Pt → Control Pt) : Lowered :=
+  { L with patch := [((0, j), patchRow (fun _ h => h) fun
+      | .call _ _ _ resume => next resume
       | ctl => ctl)] }
+
+def skippedCall := bypassCall joinedCall 5 .goto
 
 #guard (match stepAt skippedCall (0, 5) with
   | some (_, f, .ok _ [.access a _] (.goto (0, 6))) =>
     a.kind == .read && a.place == Place.binding f.act "r" && (stepAt skippedCall (1, 0)).isNone
   | _ => false)
 #eval expectEq "go to the resume point without calling" (realizesAt skippedCall 5) (some false)
+#eval expectEq "leave an empty scope without calling"
+  (realizesAt (bypassCall joinedCall 5 (.scopeExit [] [])) 5) (some false)
+#eval expectEq "skip an update whose first argument is copied"
+  (realizesAt (bypassCall updateCopy.low 1 .goto) 1) (some false)
 
 /-- Both rows finish with r naming y. Only the first binding differs [REF-1]. -/
 def bindTwice : Lowered :=
@@ -876,6 +882,13 @@ def bindTwice : Lowered :=
 def bindLastTwice : Lowered :=
   { bindTwice with patch := [((0, 1), patchRow (fun _ _ => .ref (Place.binding ([], 0) "y")) id)] }
 
+/-- A value write produces the same access but no binding record. The
+second write still establishes the correct final target. -/
+def missingFirstBind : Lowered :=
+  { bindTwice with patch := [((0, 1), fun
+      | .write p _ next => .write p (.owned (u 1)) next
+      | row => row)] }
+
 def recordedPair (L : Lowered) (first : String) : Bool := Id.run do
   let some (_, f, .ok store rows _) := stepAt L (0, 1) | return false
   let [.access .., .refBind r [p] none, .access .., .refBind s [q] none] := rows | return false
@@ -886,6 +899,19 @@ def recordedPair (L : Lowered) (first : String) : Bool := Id.run do
 #guard recordedPair bindTwice "x" && recordedPair bindLastTwice "y"
 #eval expectEq "record each target in order" (realizesAt bindTwice 1) (some true)
 #eval expectEq "record the final target twice" (realizesAt bindLastTwice 1) (some false)
+#eval expectEq "omit the overwritten binding" (realizesAt missingFirstBind 1) (some false)
+
+/-- All three leave the right value in r. Compare each record against
+the static targets just after its own formation. -/
+def bindingChecks (L : Lowered) : Option (Bool × Bool) := do
+  let (m, f, .ok store rows _) ← stepAt L (0, 1) | none
+  let (c, a, node) ← nodeAt? cells L.prog L.pr 0 1
+  return (refBindsMatch c id m.store f.act a node.evs rows,
+    boundRefsHeld c id m.store f.act a node.evs store)
+
+#eval expectEq "binding records and final store"
+  ([bindTwice, bindLastTwice, missingFirstBind].map bindingChecks)
+  [some (true, true), some (false, true), some (false, true)]
 
 /-- The first page has one element on entry and two at formation through
 the rebound r. Both lengths are below the fixture's page size [REF-4]. -/
@@ -907,6 +933,10 @@ def pageLengths : Option (Nat × Nat) := do
   let some (.range q es) := store.root? (.binding f.act "s") | none
   guard (q == Place.binding f.act "y" && (RowEvent.accesses rows).any fun a =>
     a.kind == .read && a.place == q.below [Layout.len])
+  let (c, _, node) ← nodeAt? cells pageAfterRebind.prog pageAfterRebind.pr 0 2
+  let refs := formedRefs c id m.store f.act node.evs.dropLast
+  let .one selected ← resolvePlaceWith cells c.body id m.store f.act refs (via "r") | none
+  guard (selected == q && wordAt m.store selected Layout.len == some 2)
   let n ← lenOf cells id m.store f.act (via "r")
   return (es.length, min (cells.pageSize "Paged<u64>") n)
 
