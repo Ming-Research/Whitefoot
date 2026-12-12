@@ -154,7 +154,7 @@ theorem bbFrom_skip : ∀ (A rest : List Tree), NoOpen A → bbFrom none (A ++ r
       simpa using this
     rw [List.cons_append]
     simp only [bbFrom, ht]
-    simp only [if_false, Bool.false_eq_true]
+    simp only [ite_false, Bool.false_eq_true]
     exact bbFrom_skip A rest (fun k hk => h k (by simp [hk]))
   | .node p ks :: A, rest, h => by
     rw [List.cons_append]
@@ -532,22 +532,22 @@ theorem mem_blockPaths_cons {f : Nat} {L : List (Option String)} {s : Tree} {res
     · left
       refine ⟨ht, ?_⟩
       have hc : (q.2 == PathEnd.through) = true := by simp [ht]
-      rw [if_pos hc] at hp
+      rw [ite_eq_left hc] at hp
       obtain ⟨r, hr, he⟩ := List.mem_map.mp hp
       exact ⟨r, hr, he.symm⟩
     · right
       refine ⟨ht, ?_⟩
       have hc : ¬ (q.2 == PathEnd.through) = true := by simp [ht]
-      rw [if_neg hc] at hp
+      rw [ite_eq_right hc] at hp
       simpa using hp
   · rintro ⟨q, hq, h⟩
     refine ⟨q, hq, ?_⟩
     rcases h with ⟨ht, r, hr, rfl⟩ | ⟨ht, rfl⟩
     · have hc : (q.2 == PathEnd.through) = true := by simp [ht]
-      rw [if_pos hc]
+      rw [ite_eq_left hc]
       exact List.mem_map.mpr ⟨r, hr, rfl⟩
     · have hc : ¬ (p.2 == PathEnd.through) = true := by simp [ht]
-      rw [if_neg hc]
+      rw [ite_eq_right hc]
       simp
 
 end DeliveryProof
