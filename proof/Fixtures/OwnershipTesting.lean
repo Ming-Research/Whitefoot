@@ -1173,6 +1173,70 @@ def pairUpdate (both : Bool) : Lowered :=
 #eval expectEq "second write to the copied field" (premisesMissed (pairUpdate true)) ["refArgsApart"]
 #eval expectEq "update with a shared resume point" (premisesMissed (mixedDestination false "x")) ["refArgsApart"]
 
+/-! ## A consuming update with separation only for the whole argument [EFF-5] -/
+
+/-- At the update the caller knows that p and q are apart. The callee
+writes only q.0. The derivation gives no answer for p against q.0. -/
+def consumingCaller : Body T :=
+  { params := [("p", "Inner", .ref), ("q", "Pair", .ref)],
+    row := [rowWrites "p", rowWrites "q" [.field 0]],
+    nodes := [
+      nd [.update (via "p") 2 [.ref (via "q")] [via "q" [.field 0]]] [1],
+      nd [retUnit] []] }
+
+def fieldWriter : Body T :=
+  { params := [("old", "Inner", .own), ("r", "Pair", .ref)], result := some "Inner",
+    row := [rowWrites "r" [.field 0]],
+    nodes := [
+      nd [.assign (via "r" [.field 0]) (.leaf (lit (u 9))), .scopeExit []] [1],
+      nd [.ret (some (.leaf (mv (B "old")))) none] []] }
+
+def consumingField : Lowered :=
+  { prog := [{
+      locals := [("x", "Inner", .own), ("y", "Pair", .own)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (strct [u 1]))), .init "y" (.leaf (lit (strct [u 2, u 3])))] [1],
+        nd [.call 1 [.ref (B "x"), .ref (B "y")] [B "x", at_ "y" [.field 0]] none false] [2],
+        nd [.scopeExit [["x", "y"]]] [3],
+        nd [retStatus 0] []] }, consumingCaller, fieldWriter],
+    facts := [(1, .apart (rp "p") (rp "q"))] }
+
+#eval expectEq "consumption with only the argument roots apart" (premisesMissed consumingField) []
+#guard premisesHold consumingField && cleanRun consumingField
+
+/-- Pin the only available selections at the actual push. -/
+def consumingSelections : Option (Bool × Bool × Bool) := do
+  let L := consumingField
+  let (m, f, .ok _ _ (.call _ _ (some d) _)) ← stepAt L (1, 0) | none
+  let (c, a, node) ← nodeAt? cells L.prog L.pr 1 0
+  let [e@(.update p 2 args _)] := node.evs | none
+  let [.ref q] := args | none
+  let [(0, .writes, path)] := substRow fieldWriter args 1 | none
+  let [l] := resolve a p | none
+  let [r] := resolve a q | none
+  let [s] := resolve a path | none
+  guard (targetConsumed c p && argumentsApart c a e &&
+    (Query.apart (rp "p") (rp "q")).holds cells id m.store f.act)
+  let (entry, _) ← arrival L (2, 0)
+  let (_, g) ← rootFrame entry
+  let [w] := writeEntryPlaces entry.store fieldWriter g.act | none
+  let y := Place.binding ([], 0) "y"
+  guard (g.dest == some d && d == Place.binding ([], 0) "x" && w == y.below [0] && y.covers w)
+  return (overlapsLoc cells c.proves l r, overlapsLoc cells c.proves l s, d.overlaps w)
+
+#eval expectEq "whole argument, substituted field, concrete write" consumingSelections
+  (some (false, true, false))
+
+example : updateWriteSelection (ctxAt cells (consumingField.pr 1) consumingCaller 0)
+    (entryState consumingCaller) (via "p") fieldWriter [.ref (via "q")]
+    (Place.binding ([], 0) "x") ((Place.binding ([], 0) "y").below [0]) := by
+  refine ⟨0, via "q" [.field 0], .path (rp "p"), .path (rp "q" [.field 0]),
+    by decide, by decide, by decide, ?_, ?_⟩
+  · intro _
+    decide
+  · intro _
+    decide
+
 /-! ## Realizing a joined update, and a rebinding
 
 Observe the actual step separately from its verdict. All symbols in these

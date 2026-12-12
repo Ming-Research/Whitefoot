@@ -174,17 +174,19 @@ theorem UpdatePush.selected (u : UpdatePush R) :
     · contradiction
   · contradiction
 
-/-- The call proof supplies the actual reference argument behind each
-entry write and soundness of location separation for those selections.
-Consumption uses the existing whole-argument comparison. The copying
-case obtains its comparison from the substituted row below. -/
+/-- The selection obligation for one concrete write at update entry. -/
+def updateWriteSelection {Ty : Type} [DecidableEq Ty] (c : Ctx Ty) (sa : AState Ty)
+    (target : RPlace Ty) (body : Body Ty) (actuals : List (Arg Ty)) (dest w : Place) : Prop :=
+  ∃ i path l r, (i, RowCat.writes, path) ∈ substRow body actuals 1 ∧
+    l ∈ resolve sa target ∧ r ∈ resolve sa path ∧
+    (targetConsumed c target = true → overlapsLoc c.tc c.proves l r = false) ∧
+    (overlapsLoc c.tc c.proves l r = false → dest.overlaps w = false)
+
+/-- The call proof supplies the selections behind each entry write. -/
 def UpdatePush.writeSelections (u : UpdatePush R) : Prop :=
   let sa := stateBeforeLast u.ctx u.input u.node.evs
   ∀ w ∈ writeEntryPlaces u.after.store u.body u.callee.act,
-    ∃ i path l r, (i, RowCat.writes, path) ∈ substRow u.body u.actuals 1 ∧
-      l ∈ resolve sa u.target ∧ r ∈ resolve sa path ∧
-      (targetConsumed u.ctx u.target = true → overlapsLoc u.ctx.tc u.ctx.proves l r = false) ∧
-      (overlapsLoc u.ctx.tc u.ctx.proves l r = false → u.dest.overlaps w = false)
+    updateWriteSelection u.ctx sa u.target u.body u.actuals u.dest w
 
 /-- The implication used at call entry. The selection obligation belongs
 to the call proof and is independent of the waiting-frame induction. -/
