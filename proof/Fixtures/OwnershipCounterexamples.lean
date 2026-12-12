@@ -1915,6 +1915,29 @@ def misfitTransfer : Lowered :=
 #eval expectEq "misfitTransfer's frames that do not agree" ((checkRun misfitTransfer).of "FrameAgrees")
   ["function 1 node 0"]
 
+/-! ## An owner initialized in the transfer node
+
+`GotoStepAgrees`. After the tail call's scope exit, the transfer node
+initializes a box in a binding the body does not declare. No ordinary edge
+leads from that node to a state with the binding live. The transfer goes
+straight to the entry, which owns only its parameters [FN-10]. The run
+has no reference, captured symbol, creation or proof query. -/
+
+def transferExtraOwner : Lowered :=
+  let b := releasingTransfer.prog.getD 1 {}
+  let transfer := nd [.init "spare" (.leaf (lit (boxed (u 1)))), .transfer 1 2] []
+  { releasingTransfer with
+    prog := releasingTransfer.prog.set 1 { b with nodes := b.nodes.set 3 transfer } }
+
+#guard accepted cells transferExtraOwner.pr transferExtraOwner.prog
+#guard programArgsApart cells transferExtraOwner.pr transferExtraOwner.prog
+#eval expectEq "transferExtraOwner's other premises" (premisesMissed transferExtraOwner) []
+#guard realizedThroughout (checkRun transferExtraOwner)
+#guard ((checkRunUntil transferExtraOwner (· == (1, 3))).of "FrameAgrees").isEmpty
+#eval expectEq "transferExtraOwner's first frame disagreement"
+  ((checkRun transferExtraOwner).of "FrameAgrees").head? (some "function 1 node 0")
+#guard !programFormed cells transferExtraOwner.pr transferExtraOwner.prog
+
 /-! ## A binding initialized while a reference names a place under it
 
 `RowEventsAgree` and `StaticValidityIsRefValid`. `reinit` initializes `x`,
