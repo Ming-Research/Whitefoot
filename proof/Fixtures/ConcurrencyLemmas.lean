@@ -698,7 +698,6 @@ def soloLocations (c : Script) (env : Env) (m : Machine Pt) (st : Strand Pt) : B
           | .state o => st.reach.holding.contains o
           | _ => true) &&
         match ctl with
-        | .share o _ _ => (readHandles? m st.reach.holding accesses []).any (·.contains o)
         | .atomicEnd _ => false
         | _ => true
     | .stuck _ => false

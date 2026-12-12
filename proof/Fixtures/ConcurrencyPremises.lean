@@ -162,7 +162,11 @@ def rowSourcesB (env : Env) (m : Machine Pt) (st : Strand Pt) (f : Frame Pt)
     (evs : List RowEvent) (ctl : Control Pt) : Bool :=
   ctl.receivesValue env m f.origin && evs.all (RowEvent.validOrigin f.act) &&
     ((readHandles? m st.reach.holding (RowEvent.accesses evs) []).any fun seen =>
-      ctl.guardWords.all (handleSourceB m seen)) &&
+      ctl.guardWords.all (handleSourceB m seen) &&
+        match ctl with
+        | .share o _ _ => seen.contains o
+        | .atomicBegin o _ _ => seen.contains o && m.liveRoot o (.state o)
+        | _ => true) &&
     (RowEvent.places evs ++ ctl.places ++ ctl.passes.flatMap Held.places).all
       (localB [m.store] f.act st.reach.redirect)
 

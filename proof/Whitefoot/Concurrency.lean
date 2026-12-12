@@ -461,6 +461,14 @@ def Machine.guardWordSource {P : Type} (m : Machine P) (act : ActId) (p : Place)
       | _ => false
   | _ => false
 
+/-- The control carries an object identity. A share names its argument's
+object [EXEC-2]. An atomic statement reads a handle to the shared state
+before it holds the state [SHARE-2]. -/
+def Control.handleSelected {P : Type} (m : Machine P) (selected : ObjId → Prop) : Control P → Prop
+  | .share o _ _ => selected o
+  | .atomicBegin o _ _ => selected o ∧ m.liveRoot o (.state o) = true
+  | _ => True
+
 /-- Trace each selected place back to the frame before the row. A
 reference forwarded within the row still names a place under an original
 selection. Its own write cannot justify that selection [REF-1, WAIT-3]. -/
@@ -468,6 +476,7 @@ def RowSources {P : Type} (env : Env) (m : Machine P) (st : Strand P) (f : Frame
     (evs : List RowEvent) (ctl : Control P) : Prop :=
   ctl.receivesValue env m f.origin = true ∧ evs.all (RowEvent.validOrigin f.act) = true ∧
   HandleSources m st f (RowEvent.accesses evs) ctl.guardWords ∧
+  ctl.handleSelected m (SelectsHandle m.store st f (ReadIn (RowEvent.accesses evs))) ∧
   ∀ p ∈ RowEvent.places evs ++ ctl.places ++ ctl.passes.flatMap Held.places,
     LocalTo [m.store] f.act st.reach.redirect p
 
@@ -655,10 +664,7 @@ def SoloRow {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) (y : Str
     ctl.waits = false ∧
     RowSources env m st f evs ctl ∧
     (∀ a ∈ RowEvent.accesses evs, a.shared = true → m.privateWord y a.place.root = true) ∧
-    match ctl with
-    | .share o _ _ => SelectsHandle m.store st f (ReadIn (RowEvent.accesses evs)) o
-    | .atomicEnd _ => False
-    | _ => True
+    ∀ next, ctl ≠ .atomicEnd next
 
 -- spec PAR-1 7c89a09ef20c9fc2
 -- spec PAR-2 3a4f062301d501c9
