@@ -4785,6 +4785,12 @@ def payloadMove (tag i : Nat) (later : List Access) : Bool :=
 section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
+-- A prefix stops at the same access count for an update target as for
+-- an ordinary take, and preserves the mark that records the old value.
+example (point : P) (n : Nat) (p : Place) (k : Held → Row P) (mark : Bool) :
+    Row.beforeAccess point (n + 1) (.consume p k mark) =
+      .consume p (fun v => Row.beforeAccess point n (k v)) mark := by rfl
+
 example {tc : TypeCells Ty} {b : Body Ty} {v : Valuation} {s : Store} {act : ActId}
     {p : RPlace Ty} {sel : Sel} (h : resolvePlace tc b v s act p = some sel) :
     concretize tc v s act p = some sel := concretize_of_resolvePlace h
