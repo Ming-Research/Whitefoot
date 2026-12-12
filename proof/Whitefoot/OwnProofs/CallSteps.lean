@@ -691,12 +691,18 @@ private theorem reference_of_holder {val : Valuation} {tr : History} {a : AState
       refine ⟨hok, e, ht', fun q hq => ?_⟩
       exact ⟨List.all_eq_true.mp hp q hq, List.all_eq_true.mp hf q hq, List.all_eq_true.mp hty q hq⟩
 
+/-- A passed range retains its base even when the element list is empty.
+In that case no element can witness the base's activation. -/
+private def BasesOutside (b : Body Ty) (act : ActId) (args : List (String × Held)) : Prop :=
+  ∀ x t, (x, t, BindMode.ref) ∈ b.params →
+    ∀ base es, (x, Held.range base es) ∈ args → outsideAct act base = true
+
 private theorem EntryBindings.wellFormed (h : EntryBindings b store act args)
     (ha : act ∉ store.acts) (hv : ArgumentValues tc store rt b args)
-    (hw : rangesWellFormed store = true) :
+    (hb : BasesOutside b act args) (hw : rangesWellFormed store = true) :
     heldWellFormed (bindArgs store act args) act = true := by
   have both : ∀ z ∈ (bindArgs store act args).roots,
-      entryOutside act z = true ∧ rangeHeldOk z = true := by
+      passedOutside act z = true ∧ rangeHeldOk z = true := by
     intro z hz
     rcases bindArgs_roots store act args z hz with hm | ⟨x, v, hm, rfl⟩
     · refine ⟨?_, List.all_eq_true.mp hw z hm⟩
@@ -707,14 +713,14 @@ private theorem EntryBindings.wellFormed (h : EntryBindings b store act args)
           intro he
           subst a
           exact h.fresh x w hm
-        simp [entryOutside, hn]
+        simp [passedOutside, hn]
       | _ => rfl
     · have hx : x ∈ b.boundNames := by rw [← h.names]; exact List.mem_map_of_mem hm
       rcases bound_name_cases hx with ⟨t, hp⟩ | ⟨y, t, hp, he⟩
       · obtain ⟨u, hu, _⟩ := hv.owned x t hp
         have heq := Option.some.inj ((h.lookup hm).symm.trans (h.lookup hu))
         subst v
-        simp [entryOutside, Held.targets, rangeHeldOk]
+        simp [passedOutside, Held.targets, Held.base, rangeHeldOk]
       · obtain ⟨w, hw', hc, _⟩ := entry_pair h.names h.copies hp
         have hmem : (x, w) ∈ args := he.elim (fun e => e.symm ▸ hw') (fun e => e.symm ▸ hc)
         have heq := Option.some.inj ((h.lookup hm).symm.trans (h.lookup hmem))
@@ -733,7 +739,13 @@ private theorem EntryBindings.wellFormed (h : EntryBindings b store act args)
                 exact ho n hroot
               simp [outsideAct, hroot, hn]
             | _ => simp [outsideAct, hroot]
-          simp [entryOutside, hout]
+          have hbase : (match w.base with
+              | some base => outsideAct act base
+              | none => true) = true := by
+            cases w with
+            | range base es => exact hb y t hp base es hw'
+            | _ => rfl
+          simp [passedOutside, hout, hbase]
         · cases w with
           | range _ _ => exact hr.1
           | _ => rfl
@@ -763,7 +775,7 @@ private theorem EntryBindings.fits (h : EntryBindings b store act args)
       simp [he, hf]
   · intro r hr
     obtain ⟨x, _, rfl, _, hx⟩ := h.root hr
-    simp [h.noArgs x hx]
+    simp [isArgName, h.noArgs x hx]
 
 private theorem EntryBindings.typed (h : EntryBindings b store act args)
     (hv : ArgumentValues tc (bindArgs store act args) rt b args) :
@@ -801,14 +813,15 @@ their targets, whereas the new binding events establish validity and the
 entry copies witness precisely the locations in the initial state. -/
 private theorem EntryBindings.agree (h : EntryBindings b store act args)
     (ha : act ∉ store.acts) (hv : ArgumentValues tc store rt b args)
-    (hw : rangesWellFormed store = true) (ht : ∀ r, (∀ x, r ≠ .binding act x) → rt' r = rt r)
+    (hb : BasesOutside b act args) (hw : rangesWellFormed store = true)
+    (ht : ∀ r, (∀ x, r ≠ .binding act x) → rt' r = rt r)
     (hap : rowsApartHeld (bindArgs store act args) b act = true)
     (m : Machine P) (s : StrandId) (hr : m.record = true) (val : Valuation) :
     frameAgrees tc val (bindArgs store act args) (m.emit s (bindEvents act args)).trace
       rt' b act [] [] (entryState b) = true := by
   have hv' := hv.bind ha ht
   simp only [frameAgrees, Bool.and_eq_true]
-  refine ⟨⟨⟨h.fits hv', h.owners⟩, ⟨⟨hap, h.typed hv'⟩, h.wellFormed ha hv hw⟩⟩,
+  refine ⟨⟨⟨h.fits hv', h.owners⟩, ⟨⟨hap, h.typed hv'⟩, h.wellFormed ha hv hb hw⟩⟩,
     List.all_eq_true.mpr ?_⟩
   intro g hg
   obtain ⟨x, t, hp, rfl⟩ := entry_holder hg
@@ -1476,7 +1489,7 @@ theorem Realized.StepFrom.returnValue {rest : List (Frame P)} {r : Option Owned}
   cases hb'
   cases r with
   | some v =>
-    have hfit := (stepLeaves_parts hl).2.2.2.2.2.2
+    have hfit := (stepLeaves_parts hl).2.2.2.2.2.2.1
     exact ⟨v, rfl, by simpa [retFits, hc, hresult] using hfit⟩
   | none =>
     simp only [stepActs, Bool.and_eq_true] at ha
@@ -2298,11 +2311,11 @@ private theorem call_not_transfer [DecidableEq Ty] {c : Ctx Ty} {a : AState Ty}
     obtain ⟨ev, hm, hv⟩ := List.any_eq_true.mp ht
     rw [splitLastEvent he] at hm
     rcases List.mem_append.mp hm with h | h
-    · have hh := List.all_eq_true.mp hf.1.1.1.1.1 ev h
-      cases ev <;> simp [Ev.endsStep] at hv hh
+    · have hh := List.all_eq_true.mp hf.1.1.1.1.1.1 ev h
+      cases ev <;> simp [Ev.isTransfer, Ev.endsStep] at hv hh
     · have heq := List.mem_singleton.mp h
       subst ev
-      cases e <;> simp [Ev.callee] at hv hcall
+      cases e <;> simp [Ev.isTransfer, Ev.callee] at hv hcall
 
 private theorem edge_lt [DecidableEq Ty] {tc : TypeCells Ty} {prog : Program Ty}
     {pr : Nat → Nat → Query Ty → Bool} {fn j k : Nat} {b : Body Ty} {node : Node Ty}
@@ -2310,7 +2323,7 @@ private theorem edge_lt [DecidableEq Ty] {tc : TypeCells Ty} {prog : Program Ty}
     (hn : b.nodes[j]? = some node) (hedge : k ∈ node.succ ∨ node.back = some k) :
     k < b.nodes.length := by
   simp only [programFormed, Bool.and_eq_true] at hf
-  have he := List.all_eq_true.mp hf.1.1.2 b (List.mem_of_getElem? hb)
+  have he := List.all_eq_true.mp hf.1.1.1.2 b (List.mem_of_getElem? hb)
   have hj := (List.getElem?_eq_some_iff.mp hn).1
   unfold Body.edgesFormed at he
   have h := List.all_eq_true.mp he j (List.mem_range.mpr hj)
