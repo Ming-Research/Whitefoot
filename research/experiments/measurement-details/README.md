@@ -157,6 +157,18 @@ Reject the change if the default job performs publication work or the opted-in
 job loses either artifact. Record staging and upload durations separately from
 the timing rows, at the resolution GitHub reports.
 
+[The control before the opt-in change](https://github.com/Ming-Research/Whitefoot/actions/runs/49010260624/job/150747450575)
+failed because the default job ran all three publication steps. With the
+opt-in change, the default job skipped all three steps and the opted-in job
+completed them. Both jobs succeeded. Each downloaded timing CSV contained
+one row per side for round 1 and piece `sample`, with `wall=1`. The opted-in
+details archive contained only `counts.tsv`, with the 26 expected bytes.
+The opted-in job's staging began and ended within the same recorded second.
+The upload action took about 1.5 seconds from its first log line to the line
+reporting its finished upload. Both steps followed the timing CSV upload.
+[Hosted control](https://github.com/Ming-Research/Whitefoot/actions/runs/49010508117) ·
+[Opted-in job](https://github.com/Ming-Research/Whitefoot/actions/runs/49010508117/job/150748247190)
+
 ## Retrieving subsequent slices
 
 For an engine request, use its slice links or query `timed` for `run_id` by work,
