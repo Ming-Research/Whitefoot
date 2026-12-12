@@ -29,10 +29,10 @@
 # toolchain and lakefile, and the build then compiles only the modules whose
 # source or imports changed, and the whole model when none is restored. Only a
 # run on main that no engine request started saves one, and the build stage of a
-# run that restored one is held to the budget row `proof-build-cached` when at
-# most a third of the modules rebuild, and to the row of `proof-build` when more
-# do or the directory has no record of its sources, which the build leaves in
-# it (.github/proof-check.sh). The log names the CPU model.
+# run that restored one is held to `proof-build-cached` when at most a third
+# rebuilds by both module count and estimated time. A larger rebuild or a cache
+# without a source record is held to `proof-build` (.github/proof-check.sh).
+# The log names the CPU model.
 #
 # The wf-agents engine runs this workflow as one of its full workflows
 # (`ci.full` of wf-agents.toml), by hand on main's file, giving the commit to
@@ -159,8 +159,8 @@ jobs:
       # none restored the build starts from nothing, as it did before, and
       # its stage keeps the row `proof-build`; with one it runs as
       # `proof-build-cached`, or as `proof-build-cached-wide` held to the row
-      # of `proof-build` where more than a third of the modules rebuild
-      # (.github/proof-check.sh).
+      # of `proof-build` when the count or time estimate exceeds a third,
+      # or the cache has no source record (.github/proof-check.sh).
       - name: Restore the kept Lake build directory
         id: lake-cache
         uses: actions/cache/restore@v4
