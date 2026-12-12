@@ -855,6 +855,18 @@ def MemberSite.CopyStarts (b : MemberSite P) (T : Place → Owned → Prop) (y :
     let w := s.get? (copyPlace (y, 0) i)
     cl.family.Starts (T cl.cell) w ∧ (w = none ∨ ∃ v, w = some (.owned v) ∧ T cl.cell v)
 
+/-- A child leaves the starter's target alone. For an access under its
+own copy, putting the suffix back on the original cell and then reaching
+it on the starter must give the same place as extending the target.
+An enclosing redirection can cover a field without covering its record. -/
+def Cell.copyAccess (cl : Cell) (r : StrandReach) (y : StrandId) (i : Nat)
+    (p : Place) : Bool :=
+  let target := cl.cell.redirectBy r.redirect
+  !p.overlaps target &&
+    (p.root != (copyPlace (y, 0) i).root ||
+      (Place.mk cl.cell.root (cl.cell.path ++ p.path)).redirectBy r.redirect ==
+        ⟨target.root, target.path ++ p.path⟩)
+
 /-- Dataflow of one child [PAR-4] as a relation on its isolated executions.
 Vary the initial copies together. Old values can flow through private
 temporaries, never into control, effects or other storage. At return
@@ -875,7 +887,7 @@ def MemberSite.Contributions (b : MemberSite P) (c : C) (env : Env)
         (∀ p : Place, (∀ a n, p.root = .binding a n → ¬ y <+: a.1) →
           v.store.get? p = u.store.get? p) ∧
         (∀ e ∈ u.trace.toList.drop b.start.trace.size, ∀ a, e.kind = .access a →
-          ∀ cl ∈ b.cells, a.place.overlaps (b.starter.reached cl.cell) = false) ∧
+          ∀ i (cl : Cell), b.cells[i]? = some cl → cl.copyAccess b.starter.reach y i a.place = true) ∧
         (∀ st, u.strand? y = some st → st.completed = true →
           ∀ i cl, b.cells[i]? = some cl →
             let p := copyPlace (y, 0) i
