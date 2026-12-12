@@ -1,4 +1,4 @@
-import Whitefoot.SyntaxProof.Embedded
+import Whitefoot.SyntaxProof.TablesCert
 
 /-!
 # Checks of the grammar's table certificate
