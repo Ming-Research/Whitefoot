@@ -70,7 +70,7 @@ Part L4's block D is proved in eight parts, each an item; a part reads a merged 
 
 ### decision l4-block-f-is-proved-in-four-parts
 L4 block F uses merged lemmas and takes parallel results as premises in four parts under `proof/Whitefoot/OwnProofs/`, the fourth split into shared fixes, waiting frames and call aliasing.
-- replaced: waiting frames and call aliasing together with their shared fixes were one item on main; the architect changed it for the owner, because both proofs would delay the fixes and combine the review and rework of two independent inductions.
+- replaced: one item for waiting frames, call aliasing and their shared fixes was on main; the architect changed it for the owner, because both proofs would delay the fixes and the two independent inductions would have to be reviewed together.
 - replaced: block F as one item with the one file `Calls.lean` was on main; the owner changed it, because the corrections of shared definitions other blocks wait for would reach main only with several thousand lines of proof, at the highest cost of review and rework and with no parallel work.
 - rejected: an agent proposed two parts of block F, the corrections with two easier proofs, then calls, returns, waiting frames and call aliasing as one; the owner rejected it, because the shared definitions reach main later and the second part, two to three thousand lines, would likely split again.
 
