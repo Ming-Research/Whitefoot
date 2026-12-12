@@ -617,11 +617,6 @@ def edgesOf (sc : NameScope) (d : DeclView) : List Edge :=
 occurs in it at any depth. -/
 def Ty.closed (t : Ty) : Bool := t.paramsIn.isEmpty
 
-def CArg.closed : CArg → Bool
-  | .param _ => false
-  | .op _ a b => a.closed && b.closed
-  | _ => true
-
 -- spec FN-6 d6536124b7de98df
 -- spec FN-6 1a4b61b2ae3d5769
 -- spec FN-6 1b046819f7be569b

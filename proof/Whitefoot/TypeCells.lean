@@ -82,6 +82,29 @@ def Layout.head : Nat := 2
 /-- The part that holds the slots, one part per slot. -/
 def Layout.slots : Nat := 3
 
+/-- The `len` a storage value stores, its part 0 [WIN-1]. -/
+def storedLen : Owned → Option Nat
+  | .agg _ _ (.full (.int _ _ n) _) => some n.toNat
+  | _ => none
+
+namespace L3
+
+/-- Logical element offsets of segment i [OP-13]. A zero length still
+occupies one position in the list. -/
+def extent : List Nat → Nat → Option (Nat × Nat)
+  | [], _ => none
+  | n :: _, 0 => some (0, n)
+  | n :: ns, i + 1 => (extent ns i).map fun (a, b) => (n + a, n + b)
+
+/-- Read the boundaries only when they account for the whole element run. -/
+def checkedExtent (lengths : Owned → Option (List Nat)) (v : Owned) (i : Nat) :
+    Option (Nat × Nat) := do
+  let ns ← lengths v
+  let total ← storedLen v
+  if ns.sum == total then extent ns i else none
+
+end L3
+
 variable {Ty : Type}
 
 -- spec OWN-15 658d358f0d396390

@@ -123,6 +123,7 @@ import Whitefoot.ConcurrencyProof.Reorder
 import Whitefoot.ConcurrencyProof.Observables
 import Whitefoot.ConcurrencyProof.Theorems
 import Whitefoot.Types
+import Whitefoot.TypeArguments
 import Whitefoot.PropertyTable
 import Whitefoot.Summaries
 import Whitefoot.Layout

@@ -1,6 +1,7 @@
 import Whitefoot.Names
 import Whitefoot.Layout
 import Whitefoot.Constants
+import Whitefoot.TypeArguments
 
 /-!
 # Declarations and written types (part L3)
@@ -453,6 +454,11 @@ inductive XParam where
   | ty (name : String) (bound : Bound)
   | c (name : String) (ty : Ty)
   | fn (name : String) (sig : Option Modules.FnSigW)
+
+def L3.kindOf : XParam → L3.Kind
+  | .ty .. => .ty
+  | .c .. => .const
+  | .fn .. => .fn
 
 def XParam.kind : XParam → String
   | .ty .. => "type"
