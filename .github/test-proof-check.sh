@@ -6,8 +6,8 @@
 # stand-in fails the commands that FAKE_LAKE_FAILS names, joined by commas, and prints Lake's
 # progress lines and an error for a failed `lake build`. The build stage's
 # label and budget row follow how much of the model a restored directory
-# rebuilds, which the second half of the test checks on a small model of nine
-# modules with a table of its own.
+# rebuilds. Small models with a budget table of their own check this with and
+# without prior module timings.
 set -euo pipefail
 script=$(cd -- "$(dirname -- "$0")" && pwd)/proof-check.sh
 work=$(mktemp -d "${TMPDIR:-/tmp}/whitefoot-proof-check.XXXXXX")
@@ -274,6 +274,182 @@ grep -q '^proof-syntax 0$' "$work/logs-failed/stages" || fail "the stages after 
 run_model after-failed
 grep -q 'the kept directory has no record of its sources' "$work/after-failed.txt" || fail "the restore of a directory a build failed in was not wide"
 [ -s "$tree/proof/.lake/whitefoot-sources" ] || fail "the passing build after it did not write the record again"
+
+# Use exact historical weights and control the processors independently of the
+# runner. The stand-in Lake leaves those weights alone.
+cat > "$work/bin/nproc" <<'STANDIN'
+#!/usr/bin/env bash
+printf '%s\n' "$FAKE_PROCESSORS"
+STANDIN
+chmod +x "$work/bin/nproc"
+export FAKE_PROCESSORS=4
+time_pair() {
+    local stem=$1 duration=$2
+    perl -MTime::HiRes=utime -e '
+        my ($start, $duration, @files) = (1700000000, @ARGV);
+        for my $file (@files) {
+            open my $out, ">", $file or die "$file: $!";
+            close $out or die "$file: $!";
+            utime($start, $start, $file) == 1 or die "$file: $!";
+            $start += $duration;
+        }
+    ' "$duration" "$tree/proof/.lake/build/ir/$stem.setup.json" \
+        "$tree/proof/.lake/build/lib/lean/$stem.trace"
+}
+timed_model() {
+    local count=$1 index stem
+    rm -rf "$tree/proof"
+    mkdir -p "$tree/proof/.lake/build/ir" "$tree/proof/.lake/build/lib/lean"
+    for ((index = 1; index <= count; index++)); do
+        printf -v stem 'M%02d' "$index"
+        module "$stem.lean"
+        time_pair "$stem" 1
+    done
+}
+keep_timed() {
+    WHITEFOOT_PROOF_CACHE=none run_model "seed-$1"
+    [ -s "$record" ] || fail "$1 has no source record to restore"
+}
+edit_modules() {
+    local stem
+    for stem in "$@"; do
+        echo "-- changed" >> "$tree/proof/$stem.lean"
+    done
+}
+check_estimate() {
+    local name=$1 kind=$2 rebuilt=$3 changed=$4 count=$5 diagnostic=$6
+    local label=proof-build-cached
+    [ "$kind" != wide ] || label=proof-build-cached-wide
+    run_model "$name"
+    expect_build "$name" "$label" "$rebuilt of $count modules to rebuild ($changed changed since the kept directory was built)"
+    grep -Fxq "proof-check: $diagnostic" "$work/$name.txt" || fail "$name did not report '$diagnostic'"
+    if [ "$kind" = wide ]; then
+        grep -q '^== BUDGET proof-build-cached-wide: [0-9.]* s of 600 s ([a-z]*, held to row proof-build) ==$' "$work/$name.txt" \
+            || fail "$name was not held to the wide budget"
+        test ! -s "$work/$name-record" || fail "$name left an unexpected overrun"
+    else
+        grep -q '^  [A-Z-]*: proof-build-cached took [0-9.]* s, over its 0 s [a-z]* budget$' "$work/$name-record" \
+            || fail "$name did not record an overrun of the narrow budget"
+    fi
+}
+
+# Run independent cases in subshells so an old classifier exposes every case
+# that distinguishes it in the same CI run.
+timing_failures=0
+timing_case() {
+    ( "$@" ) || timing_failures=$((timing_failures + 1))
+}
+serial() {
+    local name=$1 kind=$2 whole=$3 reason=$4
+    timed_model 16
+    module M02.lean M01
+    keep_timed "$name"
+    edit_modules M01
+    check_estimate "$name" "$kind" 2 1 16 \
+        "estimated rebuild 2.000 s of $whole s ($FAKE_PROCESSORS processors, 16 of 16 previous module timings); $reason"
+}
+timing_case serial serial-four wide 4.000 'wide by estimated time'
+FAKE_PROCESSORS=2 timing_case serial serial-two narrow 8.000 'narrow by count and estimated time'
+
+independent() {
+    timed_model 16
+    module M02.lean M01
+    keep_timed independent
+    edit_modules M03 M04
+    check_estimate independent narrow 2 2 16 \
+        'estimated rebuild 1.000 s of 4.000 s (4 processors, 16 of 16 previous module timings); narrow by count and estimated time'
+}
+timing_case independent
+
+parallel_work() {
+    local stem
+    timed_model 18
+    for stem in M01 M02 M03 M04 M05 M06; do time_pair "$stem" 2; done
+    keep_timed parallel-work
+    edit_modules M01 M02 M03 M04 M05 M06
+    check_estimate parallel-work wide 6 6 18 \
+        'estimated rebuild 3.000 s of 6.000 s (4 processors, 18 of 18 previous module timings); wide by estimated time'
+}
+timing_case parallel_work
+
+time_boundary() {
+    local name=$1 duration=$2 kind=$3 rebuild=$4 whole=$5 reason=$6
+    timed_model 12
+    time_pair M01 "$duration"
+    keep_timed "$name"
+    edit_modules M01
+    check_estimate "$name" "$kind" 1 1 12 \
+        "estimated rebuild $rebuild s of $whole s (4 processors, 12 of 12 previous module timings); $reason"
+}
+timing_case time_boundary time-third 1 narrow 1.000 3.000 'narrow by count and estimated time'
+timing_case time_boundary time-over 1.004 wide 1.004 3.001 'wide by estimated time'
+
+shared_predecessor() {
+    timed_model 12
+    module M02.lean M01
+    module M03.lean M01
+    module M04.lean M02 M03 M02
+    keep_timed shared
+    edit_modules M01
+    FAKE_PROCESSORS=1 check_estimate shared narrow 4 1 12 \
+        'estimated rebuild 4.000 s of 12.000 s (1 processors, 12 of 12 previous module timings); narrow by count and estimated time'
+}
+timing_case shared_predecessor
+
+partial_history() {
+    timed_model 8
+    time_pair M01 4
+    time_pair M02 2
+    time_pair M03 0.5
+    time_pair M05 -1
+    time_pair M06 0
+    time_pair M07 60
+    rm "$tree/proof/.lake/build/ir/M04.setup.json" "$tree/proof/.lake/build/lib/lean/M08.trace"
+    keep_timed partial
+    edit_modules M01
+    rm "$tree/proof/M07.lean"
+    module M09.lean
+    FAKE_PROCESSORS=1 check_estimate partial wide 2 2 8 \
+        'estimated rebuild 6.000 s of 17.000 s (1 processors, 3 of 8 previous module timings); wide by estimated time'
+}
+timing_case partial_history
+
+count_wide() {
+    timed_model 12
+    time_pair M12 100
+    keep_timed count-wide
+    edit_modules M01 M02 M03 M04 M05
+    check_estimate count-wide wide 5 5 12 \
+        'estimated rebuild 1.250 s of 100.000 s (4 processors, 12 of 12 previous module timings); wide by module count'
+}
+timing_case count_wide
+
+no_history() {
+    keep_build no-history
+    edit_modules Sub/C
+    check_estimate no-history narrow 1 1 9 'using module count only; no positive previous module timings'
+}
+timing_case no_history
+
+no_processors() {
+    timed_model 9
+    keep_timed no-processors
+    edit_modules M01
+    FAKE_PROCESSORS=0 check_estimate no-processors narrow 1 1 9 \
+        'using module count only; could not determine the available processor count'
+}
+timing_case no_processors
+
+cyclic_imports() {
+    timed_model 9
+    module M01.lean M02
+    module M02.lean M01
+    keep_timed cycle
+    edit_modules M01
+    check_estimate cycle narrow 2 1 9 'using module count only; the import graph has a cycle'
+}
+timing_case cyclic_imports
+[ "$timing_failures" -eq 0 ] || fail "$timing_failures timing cases failed"
 
 # Without a CPU file the check prints no model line and goes on.
 keep_build nocpu
