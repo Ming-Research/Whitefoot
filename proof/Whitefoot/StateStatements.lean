@@ -350,6 +350,51 @@ def TransfersExtend : Prop :=
         (basisContradictory σ s = false ∨ inputs.all (basisContradictory σ ·) = true) →
         State.ExtendsWhere (fun v => v.took j = some i) s (join σ j fork inputs)
 
+/-- A read under a binder prefix is used at the tuples selected by
+the prefix. Agreement for each endpoint is a separate, earlier use. -/
+def underBinders (σ : RelSetting) (P : RelFrame σ → Prop) :
+    RelFrame σ → List Binder → Prop
+  | f, [] => P f
+  | f, b :: bs =>
+    ∀ lo hi, evalInt σ f b.lo = some lo → evalInt σ f b.hi = some hi →
+      ∀ z, lo ≤ z → z < hi → underBinders σ P (f.bind b.var z) bs
+
+/-- Compare a single requested suffix, using the original subscript
+values. The proof of substitution supplies the same subscript values in
+the second frame. A failing subscript has no selected terminal value.
+No other offset or sibling field need agree. -/
+def ReadUse.sameObservation (σ : StateSetting) (u : ReadUse) (ty : σ.Ty)
+    (f : RelFrame σ.toRelSetting) (source target : Owned) (projected : Bool) : Prop :=
+  underBinders σ.toRelSetting (fun env =>
+    let path := u.term.observation fun t =>
+      ((evalInt σ.toRelSetting env t).map ObservationStep.index).getD .missing
+    let parts := observePath σ (fun _ => none) path [] ty (some source) projected
+    parts.all (fun p => p.support || p.typed) = true ∧
+      parts = observePath σ (fun _ => none) path [] ty (some target) projected) f u.scope
+
+/-- A range has its captured length and a private vector for indexed
+selections. The projection type has the logical slot map of
+`StateLaws.projection_slots`. A plain selection reads its own type.
+Only the selected store is used, even in the presence of both maps. -/
+def ReadUse.selectionAgrees (σ : StateSetting) (m : ReadMap) (u : ReadUse)
+    (f : RelFrame σ.toRelSetting) (s : Store) (ty : σ.Ty) (h : Held)
+    (target : RootEntry σ.toRelSetting) : Prop :=
+  match h with
+  | .owned _ => False
+  | .ref p =>
+    m.length u.root = none ∧ target.ty = ty ∧
+    ∃ w w', s.get? p = some (.owned w) ∧ target.held = .owned w' ∧
+      u.sameObservation σ ty f w w' false
+  | .range _ es =>
+    es.Nodup ∧ (σ.element ty).isSome = true ∧ (m.length u.root).isSome = true ∧
+    match u.term with
+    | .measure (.deref _) "len" =>
+      target.ty = σ.int 64 false ∧ target.held = .owned (.int 64 false (Int.ofNat es.length))
+    | _ =>
+      u.term.belowSlot = true ∧ target.ty = σ.projectionTy ty ∧
+      ∃ ps : Parts, target.held = .owned (.agg false 0 ps) ∧ ps.length = es.length ∧
+        u.sameObservation σ ty f (projectRange s es) (.agg false 0 ps) true
+
 /-- A root occurrence can read a mapped name or a declared constant
 with the same placement (including absence for a folded constant).
 A direct selection needs only the chosen leg of the referent mapping.
@@ -365,10 +410,9 @@ def ReadUse.Agrees (σ : StateSetting) (m : ReadMap) (f g : RelFrame σ.toRelSet
     ∃ e e', f.lookup u.root = some e ∧ g.lookup y = some e' ∧
       e'.held = e.held ∧ e'.ty = e.ty ∧ typedHeld σ e.held e.ty = true
   | some atEntry, some y =>
-    ∃ e p ty e' w, f.lookup u.root = some e ∧ e.held = .ref p ∧
-      σ.refValid f.history e.root = true ∧ σ.referent e.ty = some ty ∧
-      (if atEntry then f.entry else f.now).get? p = some (.owned w) ∧
-      typedHeld σ (.owned w) ty = true ∧ g.lookup y = some e' ∧ e'.ty = ty ∧ e'.held = .owned w
+    ∃ e ty e', f.lookup u.root = some e ∧ σ.refValid f.history e.root = true ∧
+      σ.referent e.ty = some ty ∧ g.lookup y = some e' ∧
+      u.selectionAgrees σ m f (if atEntry then f.entry else f.now) ty e.held e'
   | some _, none => False
 
 def ReadMapAgrees (σ : StateSetting) (m : ReadMap) (s : Stated) (f g : RelFrame σ.toRelSetting) : Prop :=
@@ -392,7 +436,7 @@ selection has a separate occurrence for each version. Piece 4 (#897). -/
 def ReadMapMeans : Prop :=
   ∀ (σ : StateSetting) (ctx : PlaceCtx σ.toRelSetting) (k : PlaceKind)
     (m : ReadMap) (s body : Stated) (avoid : List String) (f g : RelFrame σ.toRelSetting),
-    statedFailure σ.toRelSetting ctx k s = none →
+    StateLaws σ → statedFailure σ.toRelSetting ctx k s = none →
     s.checkedValues σ m avoid = some body → ReadMapAgrees σ m s f g →
     (Holds σ.toRelSetting f s ↔ Holds σ.toRelSetting g body)
 

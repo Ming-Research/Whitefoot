@@ -1604,6 +1604,14 @@ theorem get?_ofList : ∀ (xs : List (Option Owned)) (i : Nat),
   | none :: _, 0 | some _ :: _, 0 => rfl
   | none :: xs, i + 1 | some _ :: xs, i + 1 => get?_ofList xs i
 
+theorem ofList_length : ∀ (xs : List (Option Owned)), (Parts.ofList xs).length = xs.length
+  | [] => rfl
+  | none :: xs | some _ :: xs => congrArg Nat.succ (ofList_length xs)
+
+theorem projectSlots_length (s : Store) (es : List Place) :
+    (projectSlots s es).length = es.length := by
+  rw [projectSlots, ofList_length, List.length_map]
+
 /-- An absent offset differs from a selected but vacant slot. -/
 theorem projectSlots_get (s : Store) (es : List Place) (i : Nat) :
     (projectSlots s es).get? i = es[i]?.map (ownedAt s) := by
@@ -1837,6 +1845,68 @@ theorem observed_snapshot (st : State σ) (d : FormalReads)
     {ver : String} {h : Held} (he : contentValue memo ver = captureContents entry h) :
     observed st d memo entry ty (captureContents entry h) =
       observed st d memo entry ty (contentValue memo ver) := by rw [he]
+
+/-- Replacing or extending the memo leaves the call's indices alone
+when the entry types and values are the same. -/
+theorem frozenIndex_eq {st st' : State σ} {memo memo' : List (String × Option Held)}
+    {d : FormalReads} (entry : Store)
+    (hp : ∀ x ∈ d.params, st.tyOf (entryVerName x) = st'.tyOf (entryVerName x) ∧
+      contentIn memo (entryVerName x) = contentIn memo' (entryVerName x)) :
+    frozenIndex st entry memo d = frozenIndex st' entry memo' d := by
+  let τ : RelSetting := { σ.toRelSetting with History := Unit, refValid := fun _ _ => true }
+  let arg := fun (t : State σ) (m : List (String × Option Held)) (x : String) =>
+    match t.tyOf (entryVerName x), contentIn m (entryVerName x) with
+    | some ty, some h => some ({ name := x, root := .binding ([], 0) x, held := h, ty } : RootEntry τ)
+    | _, _ => none
+  have he : ∀ xs : List String, xs ⊆ d.params →
+      xs.filterMap (arg st memo) = xs.filterMap (arg st' memo') := by
+    intro xs
+    induction xs with
+    | nil => intro _; rfl
+    | cons x xs ih =>
+      intro sub
+      obtain ⟨ht, hv⟩ := hp x (sub List.mem_cons_self)
+      have hx : arg st memo x = arg st' memo' x := by simp only [arg, ht, hv]
+      rw [List.filterMap_cons, List.filterMap_cons, hx,
+        ih (fun _ hm => sub (List.mem_cons_of_mem _ hm))]
+  let evaluate := fun (roots : List (RootEntry τ)) (t : Term) =>
+    evalInt τ { entry, now := entry, history := (), roots } t
+  exact congrArg evaluate (he d.params (fun _ hx => hx))
+
+/-- Use the old argument, capture and snapshot lookups, and just the
+selected version's content. Neither unrelated entries nor unselected
+join inputs enter the comparison. -/
+theorem formalAgreement_of_lookups {st st' : State σ}
+    {memo memo' : List (String × Option Held)} {d : FormalReads} {entry now : Store}
+    {root ver ver' : String} {p : Place}
+    (hp : ∀ x ∈ d.params, st.tyOf (entryVerName x) = st'.tyOf (entryVerName x) ∧
+      contentIn memo (entryVerName x) = contentIn memo' (entryVerName x))
+    (hc : contentIn memo d.capture = contentIn memo' d.capture)
+    (hb : contentIn memo (entryVerName d.parameter) = contentIn memo' (entryVerName d.parameter))
+    (he : contentValue memo (entryVerName root) = contentValue memo' (entryVerName root))
+    (hv : contentValue memo ver = contentValue memo' ver')
+    (ht : st.tyOf (entryVerName root) = st'.tyOf (entryVerName root))
+    (hu : st.tyOf ver = st'.tyOf ver')
+    (h₁ : st'.isVer (entryVerName root) = true) (h₂ : st'.isVer ver' = true)
+    (h : formalAgreement st d memo entry now root ver p = true) :
+    formalAgreement st' d memo' entry now root ver' p = true := by
+  have hi := frozenIndex_eq (d := d) entry hp
+  unfold formalAgreement at h ⊢
+  cases h₃ : st.isVer (entryVerName root) <;> cases h₄ : st.isVer ver <;>
+    simp only [observed, hi, hc, hb, he, hv, ht, hu, h₁, h₂, h₃, h₄,
+      Bool.false_and, Bool.true_and] at h ⊢
+  all_goals first
+    | exact h
+    | contradiction
+    | split at h <;> contradiction
+
+/-- The current version in the preceding lemma can be the version
+selected by a joined node. -/
+theorem joined_content (st : State σ) (v : SValuation) (memo : List (String × Option Held))
+    {j ver : String} {ins : List String} {i : Nat} (name : String) (ty : σ.Ty)
+    (hj : v.took j = some i) (hv : ins[i]? = some ver) :
+    evalNode σ v memo st.tyOf ⟨name, .ver (.joined j ins), ty⟩ = contentIn memo ver := by
+  simp only [evalNode, nodeContent, hj, hv]
 
 /-! ## Facts in a larger state -/
 
@@ -2190,6 +2260,34 @@ private inputs of earlier effects and header overlays. -/
 theorem supply_own (v : SValuation) {batch : List (String × Option Held)}
     {x : String} {h : Option Held} (hx : batch.lookup x = some h) :
     (v.supply batch).own x = h := by simp [SValuation.supply, hx]
+
+/-- A fresh independent input takes its actual content. An older
+version of the formal plays no part in this lookup. -/
+theorem supplied_read (v : SValuation) {batch : List (String × Option Held)}
+    {x : String} {h : Held} (hx : batch.lookup x = some (some h))
+    (st : State σ) (memo : List (String × Option Held)) (ty : σ.Ty)
+    (ht : inTypeRange σ h ty = true) :
+    evalNode σ (v.supply batch) memo st.tyOf ⟨x, .val .own, ty⟩ = some h := by
+  simp [evalNode, nodeContent, supply_own v hx, Option.filter, ht]
+
+/-- A scoped family has one input for the capture. Every logical
+offset and suffix in it reads the physical selection in the supplying
+store, including failure at either step. -/
+theorem supplied_projection (laws : StateLaws σ) (v : SValuation)
+    {batch : List (String × Option Held)} {x : String} {s : Store} {es : List Place}
+    (hx : batch.lookup x = some (some (.owned (projectRange s es))))
+    (st : State σ) (memo : List (String × Option Held)) {ty el : σ.Ty}
+    (he : σ.element ty = some el) (i : Nat) (rest : Path) :
+    let n : SNode σ := ⟨x, .val .own, σ.projectionTy ty⟩
+    let w := evalNode σ (v.supply batch) memo st.tyOf n
+    (contentValue [(x, w)] x).bind (fun a => a.at? (i :: rest)) =
+      es[i]?.bind (fun p => ownedAt s ⟨p.root, p.path ++ rest⟩) := by
+  obtain ⟨_, hr, hv, _⟩ := laws.projection_slots ty el he
+  have ht : inTypeRange σ (.owned (projectRange s es)) (σ.projectionTy ty) = true := by
+    simp only [inTypeRange, hr, hv]
+  dsimp only
+  rw [supplied_read v hx st memo _ ht, contentValue, contentIn_cons_self]
+  exact projectRange_at s es i rest
 
 theorem evalNode_supply (v : SValuation) (batch : List (String × Option Held))
     (memo : List (String × Option Held)) (tyOf : String → Option σ.Ty) (n : SNode σ)
