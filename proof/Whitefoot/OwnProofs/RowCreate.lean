@@ -1621,8 +1621,8 @@ theorem location {l : Loc Ty} (hr : Resolved l) (hs : OffState l.known.root)
         exact (hd q hq hp).elim
     refine ⟨?_, .inr ⟨rfl, rfl⟩⟩
     cases l <;> simp only [Loc.known] at hn empty <;>
-      simpa [locHolds, locSelects, concretizesB, Loc.boundedAt, Loc.known, concretize,
-        boundedIn, empty, hn, rootSel] using hl
+      simp [locHolds, locSelects, concretizesB, Loc.boundedAt, Loc.known, concretize,
+        boundedIn, empty, hn, rootSel, Sel.places, ov_covers_refl]
   obtain ⟨eq, roots⟩ := h.select (tc := tc) (val := val) (p := l.known) hs hn hr
   have encl := encloses_of_selects (Bool.and_eq_true_iff.mp hl).1
   refine ⟨?_, .inl ⟨fun q hq => roots q (.inl (encl.1 q hq)), fun q hq => roots q (encl.2 q hq)⟩⟩
@@ -1809,6 +1809,7 @@ def WholeTargets (tc : TypeCells Ty) (val : Valuation) (u : Store) (act : ActId)
       x.targets = some ts → locHolds tc val u act l ts x.base = true →
       ts = [Place.binding act name] ∧ x.base = none)
 
+omit [DecidableEq Ty] in
 theorem selected_whole (sel : locHolds tc val u act (.path (wholeOf name)) ts base = true) :
     ts = [Place.binding act name] ∧ base = none := by
   simpa [locHolds, locSelects, wholeOf, concretize, rootSel, Loc.boundedAt,
