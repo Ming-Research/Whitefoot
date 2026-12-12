@@ -3023,7 +3023,9 @@ def unreachedBelow : Lowered :=
 #eval expectEq "unreachedBelow's frames that do not agree" ((checkRun unreachedBelow).of "FrameAgrees")
   ([] : List String)
 
-/-! ### A claim in place of a reference binding
+/-! ## Block D's row obligations (#1010)
+
+### A claim in place of a reference binding
 
 Both rows leave the same reference in the store. Only the ordinary write
 records its formation. A claim of a one-word cell [SHARE-3] cannot realize
@@ -3085,6 +3087,8 @@ def undeclaredOnReturn : Lowered :=
   | _, _ => false)
 #eval expectEq "undeclaredOnReturn's program premises and unformed nodes"
   (premisesHold undeclaredOnReturn, unformedNodes undeclaredOnReturn) (false, [(0, 0)])
+
+/-! ### The value and destination of an update -/
 
 /-- The update in `updateRuns` takes the old value of `cell` and then
 `extra`. Pass them in reverse order, keeping the names and destination.

@@ -336,13 +336,10 @@ included, is its step's (`nodeReleases`), and the construct table evaluates an
 operand whose consumption leaves parts of its owner [WIN-3], or an assignment
 that displaces a value [WIN-4], in a node before a return, a call, an update,
 a creation, a transfer or a branch. A reference variable is not storage
-[REF-1]: no operand is one (`namesRefAsValue`), and no event writes a value
-into one's binding (`Ev.valueWrites`), which TYPE-7 refuses of an assignment
-and the construct table never writes of a binding it initializes or binds.
-Every binding the state holds live on entry to the node is an own-mode
-binding the body declares (`Body.isOwn`): the state's live bindings are
-own-mode bindings in scope [OWN-17], and a name the construct table binds is
-one the source declares. -/
+[REF-1]: no operand is one (`namesRefAsValue`). The body declares as own
+both every binding live on entry [OWN-17] and every binding an event writes
+whole with a value (`Ev.valueWrites`). This includes a name first bound
+in a return node, where there is no successor to check it on entry. -/
 def nodeFormed (c : Ctx Ty) (st : AState Ty) (evs : List (Ev Ty)) : Bool :=
   let lastReleases : Bool :=
     match evs.getLast? with
@@ -350,7 +347,7 @@ def nodeFormed (c : Ctx Ty) (st : AState Ty) (evs : List (Ev Ty)) : Bool :=
     | some e => !e.endsStep || (nodeReleases c st evs).1.isEmpty
   evs.dropLast.all (fun e => !e.endsStep) && lastReleases &&
     (evs.all fun e => !(e.operands.any (namesRefAsValue c))) &&
-    (evs.all fun e => e.valueWrites.all fun x => !c.body.isRef x) &&
+    (evs.all fun e => e.valueWrites.all c.body.isOwn) &&
     st.live.all c.body.isOwn
 
 /-- Whether every reached node of every function of a program is formed
@@ -845,10 +842,12 @@ def stateBeforeLast (c : Ctx Ty) (st : AState Ty) (evs : List (Ev Ty)) : AState 
   evs.dropLast.foldl (fun s e => (evStep c s e).1) st
 
 /-- The concrete access realizes one static access, with the entry store
-used for the subscript bounds and the control's destination for OP-12. -/
+used for the subscript bounds and the control's destination for OP-12.
+The ownership events give ordinary accesses. A one-word claim [SHARE-3]
+cannot realize a write, which records any reference it binds [REF-1]. -/
 def accessMatches (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (dest : Option Place)
     (a : Access) (s : SAccess Ty) : Bool :=
-  a.kind == s.kind && a.updateTarget == s.updateTarget && (!a.updateTarget || dest == some a.place) &&
+  !a.claim && a.kind == s.kind && a.updateTarget == s.updateTarget && (!a.updateTarget || dest == some a.place) &&
     s.locs.any (fun l => concretizesB tc val st act l a.place && l.boundedAt tc val st act)
 
 /-- Whether the machine's accesses of a step are, in order, the node's: of
