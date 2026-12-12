@@ -192,6 +192,7 @@ self_test() {
     trap 'rm -rf "$work"' EXIT
     me=$here/host-toolchain.sh
     n=0
+    bad=0
     # run_case NAME EXPECT RUNNER_OS INSTALL CHECK LIMIT: start, then wait; EXPECT
     # is ok or fail, and the output is in $work/out.
     run_case() {
@@ -220,6 +221,7 @@ self_test() {
     # An install that fails fails the wait, whatever the check says.
     run_case 'a failed install fails' fail Linux 'echo broken; exit 3' true 5 || return 1
     grep -q 'status 3' "$work/out" || { echo 'self-test: the failed install is not named' >&2; return 1; }
+    grep -qx broken "$work/out" || { echo 'self-test: the failed install output is not shown' >&2; bad=1; }
     # An install that outlasts the limit fails the wait.
     run_case 'a slow install fails' fail Linux 'sleep 3' true 1 || return 1
     grep -q 'did not end' "$work/out" || { echo 'self-test: the timeout is not named' >&2; return 1; }
@@ -291,7 +293,6 @@ self_test() {
     # mode needs, with no recommended packages, and none of lldb, clangd,
     # libipt2 or the full installer, which installs them from a fixed list. The
     # major is given by the environment, so the names are fixed here.
-    bad=0
     expect_install() {
         # The gate's mode is the empty string; name it in the messages.
         mode_name=${1:-default}
@@ -318,10 +319,20 @@ self_test() {
                 esac
             fi
         done
-        case "$flat" in
-        *"'$apt_sources/apt.llvm.org.list'"*) ;;
-        *) echo "self-test: the $mode_name install does not write the LLVM source to the selected directory" >&2; bad=1 ;;
-        esac
+        source_write=$(printf '%s\n' "$flat" | tr '&' '\n' | grep -F " > '$apt_sources/apt.llvm.org.list'")
+        if [ -z "$source_write" ]; then
+            echo "self-test: the $mode_name install does not write the LLVM source to the selected directory" >&2
+            bad=1
+        else
+            case "$source_write" in
+            *'echo "deb [signed-by=/etc/apt/trusted.gpg.d/apt.llvm.org.asc] '*) ;;
+            *) echo "self-test: the $mode_name LLVM source does not bind the pinned signing key" >&2; bad=1 ;;
+            esac
+            case "$source_write" in
+            *'https://apt.llvm.org/$VERSION_CODENAME/ llvm-toolchain-$VERSION_CODENAME-22 main"'*) ;;
+            *) echo "self-test: the $mode_name LLVM source does not name the pinned apt.llvm.org suite" >&2; bad=1 ;;
+            esac
+        fi
         packages=$(printf '%s\n' "$flat" | sed -n 's/.*--no-install-recommends \([^&]*\)&&.*/\1/p' | sed 's/ *$//')
         links=$(printf '%s\n' "$flat" | grep -o "ln -sf '/usr/bin/[^']*' /usr/bin/[^ ]*" | sed 's#.* /usr/bin/##' | tr '\n' ' ' | sed 's/ *$//')
         [ "$packages" = "$2" ] || { echo "self-test: the $mode_name install names packages '$packages', not '$2'" >&2; bad=1; }
