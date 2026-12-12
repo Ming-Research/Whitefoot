@@ -781,4 +781,18 @@ private def takingConstructor (arg : TyW) : DeclView :=
 #guard nestedUse takingConstructor [[.const { left := .num 2 }]] appliedBinding
 #guard nestedUse takingConstructor [] []
 
+-- Repeated dependencies must not multiply the list of seen bindings.
+#guard
+  let deps (n : String) := if n == "D" then ["C", "C"] else if n == "C" then ["B", "B"] else []
+  bindingReach deps 3 ["D"] == ["D", "C", "B"]
+
+-- A complete empty group still lets the parent judge its arity.
+#guard
+  let i := ifaceView "I" [] (cat 2 9) []
+  let j := ifaceView "J" [] (cat 10 19) [{ name := "T" }]
+  let a := bindingView "A" "I" [] [] (cat 20 29)
+  let b := bindingView "B" "J" [tyN "A"] [] (cat 30 39)
+  shapeReports (constructed [.decl i, .decl j, .decl a, .decl b]) b
+    (wrongKinds "FN-3" 3 (cat 30 39) "J" ["type"] [])
+
 end Kernel.Modules.Fixtures
