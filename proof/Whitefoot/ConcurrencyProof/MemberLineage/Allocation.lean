@@ -59,8 +59,8 @@ theorem Executing.allocate (r : Executing c env last m n u st f fs ctl)
     change (w.counts x).acts = _
     rw [post.count, a.numbers, siteCounts]
     split
-    · subst x; exact congrArg Counts.acts (pre.count _)
-    · exact congrArg Counts.acts (pre.count _)
+    · subst x; simp [pre.count]
+    · rw [pre.count]
   · intro x
     rw [eq]
     change (w.counts x).started = _
