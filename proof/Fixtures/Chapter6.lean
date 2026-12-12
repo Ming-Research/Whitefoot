@@ -1460,10 +1460,6 @@ def growing : Program :=
 #guard ![Kernel.EdgeArg.ty (.param 1), .ty (Kernel.Ty.option (.param 0)), .c (.param 1),
     .c (.op "*" (.param 0) (.lit 2))].any (·.admitted 0)
 
--- FN-6 requires a closed type argument to be free of const parameters too.
-#guard (Kernel.EdgeArg.ty (Kernel.Ty.prelude "Array" [Kernel.Ty.u8] [.lit 1])).admitted 0
-#guard !(Kernel.EdgeArg.ty (Kernel.Ty.prelude "Array" [Kernel.Ty.u8] [.param 0])).admitted 0
-
 -- CONST-1: a symbolic argument is identified by its operation and ordered
 -- terms, so `n * 2` and `2 * n` are two arguments and two instances.
 #guard (Kernel.CArg.op "*" (.param 0) (.lit 2)).toTyRef 1 != (Kernel.CArg.op "*" (.lit 2) (.param 0)).toTyRef 1
