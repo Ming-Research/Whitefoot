@@ -41,18 +41,33 @@ theorem increasing_pairwise : ∀ xs : List String,
     · exact h.1
     · exact Std.lt_trans h.1 ((List.pairwise_cons.mp tail).1 z hz)
 
-/-- Reordering the indices neither drops nor duplicates an entry. -/
+/-- Distinct indices in range already exhaust the range if the lengths
+agree. A missing index would give a longer list with no duplicates. -/
+theorem coversRange {ids : List Nat} {n : Nat} (nd : ids.Nodup) (len : ids.length = n)
+    (bound : (ids.all fun i => decide (i < n)) = true) : ids.Perm (List.range n) := by
+  have sub : ids ⊆ List.range n :=
+    fun i hi => List.mem_range.mpr (of_decide_eq_true (List.all_eq_true.mp bound i hi))
+  apply (List.perm_ext_iff_of_nodup nd List.nodup_range).mpr
+  intro i
+  refine ⟨sub i, fun hi => ?_⟩
+  apply Classical.byContradiction
+  intro absent
+  have extra : (i :: ids).Nodup := List.nodup_cons.mpr ⟨absent, nd⟩
+  have longer := extra.length_le_of_subset (List.cons_subset.mpr ⟨hi, sub⟩)
+  rw [List.length_cons, len, List.length_range] at longer
+  exact Nat.not_succ_le_self _ longer
+
 theorem namesDistinct : namesLit.Nodup := by
-  obtain ⟨nd, bound, covers, sorted⟩ := namesSorted
-  have perm : byName.Perm (List.range namesLit.length) := by
-    apply (List.perm_ext_iff_of_nodup nd List.nodup_range).mpr
-    intro i
-    exact ⟨fun hi => List.mem_range.mpr (of_decide_eq_true (List.all_eq_true.mp bound i hi)),
-      fun hi => List.contains_iff_mem.mp (List.all_eq_true.mp covers i hi)⟩
+  obtain ⟨len, bound, sorted⟩ := namesSorted
+  have unique : (byName.map fun i => namesLit.getD i default).Nodup :=
+    (increasing_pairwise _ sorted).imp (fun h eq => Std.ne_of_lt h (congrArg nameBytes eq))
+  have nd : byName.Nodup := List.Pairwise.of_map (S := (· ≠ ·))
+    (fun i => namesLit.getD i default)
+    (fun _ _ ne eq => ne (congrArg (fun i => namesLit.getD i default) eq)) unique
+  have perm := coversRange nd len bound
   have p := perm.map (fun i => namesLit.getD i default)
   rw [readRange] at p
-  exact p.nodup ((increasing_pairwise _ sorted).imp
-    (fun h eq => Std.ne_of_lt h (congrArg nameBytes eq)))
+  exact p.nodup unique
 
 variable [BEq α] [LawfulBEq α]
 
@@ -204,7 +219,7 @@ theorem overlap_eq : laOverlap =
   unfold laOverlap laOverlapWith
   simp only [termsArray, arrayTerm, tokenAt]
   cases grammarTerms.getD i default <;> cases grammarTerms.getD j default <;>
-    first | rfl | rw [atomSat]
+    simp only [atomSat] <;> rfl
 
 theorem size_eq : nLa = nLaLit := by
   unfold nLa

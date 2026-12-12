@@ -109,8 +109,7 @@ theorem ruleFields :
   decide +kernel
 
 theorem namesSorted :
-    byName.Nodup ∧ (byName.all fun i => decide (i < namesLit.length)) = true ∧
-    (List.range namesLit.length).all byName.contains = true ∧
+    byName.length = namesLit.length ∧ (byName.all fun i => decide (i < namesLit.length)) = true ∧
     increasing (byName.map fun i => namesLit.getD i default) = true := by
   decide +kernel
 
