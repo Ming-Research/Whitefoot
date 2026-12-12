@@ -109,15 +109,17 @@ private def signatureWords : List TyW :=
 #guard signatureWords == [tyN "Option" [tyP "u8"], tyN "Box" [tyP "u8"]]
 
 -- The function mentions only Buffer<n>. The subtraction is in its field.
-private def bufferFaults (n : Nat) : List (String × Site) :=
+private def bufferScope : NameScope :=
   let c : ConstW := { left := .name "n", op := some ("-", "", .num 1) }
   let d : DeclView := {
     kind := .struct, name := "Buffer", site := cat 2 10,
     header := { generics := [{ name := "n", kind := "const", ty := tyP "u64" }] },
     fields := [{ name := "data", site := cat 12 25, ty := tyN "Array" [tyP "u8", [.const c]] }] }
   let p := constructed [.decl d]
-  let sc := NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
-  (constQuestions sc [.lit n]).map fun r => (r.rule, r.site)
+  NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
+
+private def bufferFaults (n : Nat) : List (String × Site) :=
+  (constQuestions bufferScope [.lit n]).map fun r => (r.rule, r.site)
 
 #guard bufferFaults 0 == [("CONST-1", cat 12 25)]
 #guard (bufferFaults 1).isEmpty
@@ -176,9 +178,7 @@ private def inferredBuffer (n : Nat) : List Ty :=
 -- Requests at two different sites, even in two different functions,
 -- cannot justify checking the same key twice.
 private def bufferVisit (k n : Nat) (s : Site) : Nat × NominalDemand :=
-  let d : DeclView := { kind := .struct, name := "Buffer", site := cat 2 10 }
-  let sc := NameScope.of fixtureParams l3Fixture (constructed [.decl d]) bundleModule constructedFile d
-  (k, ⟨sc, [.constant (.lit n)], s⟩)
+  (k, ⟨bufferScope, [.constant (.lit n)], s⟩)
 
 example : ¬ (visitKeys [bufferVisit 0 1 (cat 20 30), bufferVisit 1 1 (cat 40 50)]).Nodup := by
   intro h
@@ -186,5 +186,10 @@ example : ¬ (visitKeys [bufferVisit 0 1 (cat 20 30), bufferVisit 1 1 (cat 40 50
 
 #guard (visitKeys [bufferVisit 0 0 (cat 20 30), bufferVisit 0 1 (cat 40 50)]).filterMap typePart ==
   inferredBuffer 0 ++ inferredBuffer 1
+
+#guard (nominalFaults (Inventory.ofProgram fixtureParams l3Fixture bufferScope.p)
+  (bufferVisit 1 0 (cat 40 50)).2).map (·.rule) == ["CONST-1"]
+#guard (nominalFaults (Inventory.ofProgram fixtureParams l3Fixture bufferScope.p)
+  (bufferVisit 1 1 (cat 40 50)).2).isEmpty
 
 end Kernel.Modules.Fixtures
