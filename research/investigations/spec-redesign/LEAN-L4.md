@@ -2320,6 +2320,19 @@ checks that a request for two produces one and fails realization at
 node 4. A premise local to the length theorem would have left that
 step admissible to other proofs.
 
+#### Empty slices and two bindings of the same name
+
+After shortening to one element, compare `[1..1]` with `[2..2]`.
+Both lower to empty lists. Only the first upper endpoint is in bounds
+[REF-4], so checking the output length alone would miss the second.
+
+In `pageAfterTwoBindings`, bind `r` first to `a`, then to `b`, then
+take its page in that same node. Change only the first write to put
+`b` in `r` both times. Both executions should leave the same two-element
+page and meet the final binding check. If the check on the recorded
+writes compares each of them with the last binding, it will refuse
+the faithful execution and admit the changed one [REF-1].
+
 #### A slice written directly in an argument
 
 REF-4 includes a call argument. Would the bound still be checked if

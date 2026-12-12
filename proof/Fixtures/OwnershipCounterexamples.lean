@@ -5223,6 +5223,31 @@ def pageBaseLen (l : Lowered) : Option Nat := do
 #eval expectEq "page base with no change" (pageBaseLen (pageAfterRebind "a")) (some 1)
 #eval expectEq "page base after rebinding" (pageBaseLen (pageAfterRebind "b")) (some 2)
 
+/-- Bind r to a and then b in the page's own node. The changed lowering
+writes b both times, leaving the last binding and the page unchanged. -/
+def pageAfterTwoBindings (wrongFirst : Bool) : Lowered :=
+  let l := pageAfterRebind "b"
+  let b := l.prog.getD 0 {}
+  let node := b.nodes.getD 3 {}
+  let twice := { node with evs := .formRef "r" (B "a") :: node.evs }
+  let change := patchRow (fun p h => match p.root with
+    | .binding act "r" => .ref (Place.binding act "b")
+    | _ => h) id
+  { l with prog := [{ b with nodes := b.nodes.set 3 twice }],
+           patch := if wrongFirst then [((0, 3), change)] else [] }
+
+def pageBindingChecks (wrongFirst : Bool) : Option (Bool × Bool × Option Nat × Option String) := do
+  let l := pageAfterTwoBindings wrongFirst
+  guard (premisesHold l && rangeLenAfter l (0, 3) "s" == some 2)
+  let (m, f, .ok store rows _) ← stepAt l (0, 3) | none
+  let (c, a, node) ← nodeAt? cells l.prog l.pr 0 3
+  return (refBindsMatch c id m.store f.act a node.evs rows,
+    boundRefsHeld c id m.store f.act a node.evs store, pageBaseLen l, firstUnrealized l)
+
+#eval expectEq "page after a then b" (pageBindingChecks false) (some (true, true, some 2, none))
+#eval expectEq "page with first binding changed to b" (pageBindingChecks true)
+  (some (false, true, some 2, some "function 0 node 3: what it leaves"))
+
 /-- The loop gives cur a cover. Its length on entry to node 4 is two.
 Shorten it to one, take a slice, then optionally replace that slice.
 The fixture's facts are checked at node 4 only. -/
