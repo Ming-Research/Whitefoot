@@ -42,11 +42,10 @@ pub(super) struct CaseRecords {
 pub(super) fn corpus() -> &'static [CaseRecords] {
     static CORPUS: OnceLock<Vec<CaseRecords>> = OnceLock::new();
     CORPUS.get_or_init(|| {
-        let started = std::time::Instant::now();
         let cases = conformance_cases(|path| {
             path.is_dir() || path.extension().is_some_and(|extension| extension == "wf")
         });
-        let records = over_cases(&cases, |path| {
+        over_cases(&cases, |path| {
             let properties = Properties::start();
             let relations = Relations::start();
             let states = States::with_sources_and_forms();
@@ -71,13 +70,7 @@ pub(super) fn corpus() -> &'static [CaseRecords] {
             permissions,
             redundancy,
         })
-        .collect();
-        let elapsed = started.elapsed();
-        std::fs::write(
-            std::path::PathBuf::from(std::env::var_os("TRACE_DIR").unwrap()).join("corpus"),
-            format!("corpus {elapsed:?}\n"),
-        ).unwrap();
-        records
+        .collect()
     })
 }
 
