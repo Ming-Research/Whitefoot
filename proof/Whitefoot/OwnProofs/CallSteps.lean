@@ -118,6 +118,94 @@ theorem bindArgs_lookup (s : Store) (act : ActId) (args : List (String × Held))
         exact hd.1 hy
     · exact ih hd.2 hm _
 
+private theorem sameRef_eq {v w : Held} (h : v.sameRef w = true) :
+    v = w ∧ v.targets.isSome = true := by
+  cases v <;> cases w <;> simp [Held.sameRef, Held.targets, Held.base] at h ⊢ <;> grind
+
+private theorem matching_refs (vs ws : List Held) (hl : vs.length = ws.length)
+    (hm : (vs.zip ws).all (fun (v, w) => v.sameRef w) = true) :
+    vs = ws ∧ ∀ v ∈ vs, v.targets.isSome = true := by
+  induction vs generalizing ws with
+  | nil => cases ws <;> simp_all
+  | cons v vs ih =>
+    cases ws with
+    | nil => simp at hl
+    | cons w ws =>
+      simp only [List.zip_cons_cons, List.all_cons, Bool.and_eq_true] at hm
+      obtain ⟨rfl, hv⟩ := sameRef_eq hm.1
+      obtain ⟨rfl, hs⟩ := ih ws (Nat.succ.inj hl) hm.2
+      exact ⟨rfl, fun x hx => (List.mem_cons.mp hx).elim (fun he => he.symm ▸ hv) (hs x)⟩
+
+private theorem split_names (args : List (String × Held)) (xs ys : List String)
+    (h : args.map Prod.fst = xs ++ ys) :
+    (args.take xs.length).map Prod.fst = xs ∧ (args.drop xs.length).map Prod.fst = ys := by
+  induction xs generalizing args with
+  | nil => simpa using h
+  | cons x xs ih =>
+    cases args with
+    | nil => simp at h
+    | cons a args =>
+      simp at h
+      obtain ⟨hf, hb⟩ := ih args h.2
+      simp [hf, hb, h.1]
+
+private theorem paired_refs (ps : List (String × Ty × BindMode)) (front back : List (String × Held))
+    (hf : front.map Prod.fst = ps.map Prod.fst)
+    (hb : back.map Prod.fst = (ps.filter (·.2.2 == .ref)).map fun p => entryName p.1)
+    (he : back.map Prod.snd = (ps.zip front).filterMap fun (p, (_, h)) =>
+      if p.2.2 == .ref then some h else none)
+    (hv : ∀ v ∈ back.map Prod.snd, v.targets.isSome = true)
+    {x : String} {t : Ty} (hp : (x, t, BindMode.ref) ∈ ps) :
+    ∃ v : Held, (x, v) ∈ front ∧ (entryName x, v) ∈ back ∧ v.targets.isSome = true := by
+  induction ps generalizing front back with
+  | nil => cases hp
+  | cons p ps ih =>
+    obtain ⟨y, u, mode⟩ := p
+    cases front with
+    | nil => simp at hf
+    | cons a front =>
+      obtain ⟨z, v⟩ := a
+      simp at hf
+      obtain ⟨rfl, hf⟩ := hf
+      cases mode with
+      | own =>
+        simp at hp hb he
+        obtain ⟨w, hw, hw', hr⟩ := ih front back hf hb he hv hp
+        exact ⟨w, List.mem_cons_of_mem _ hw, hw', hr⟩
+      | ref =>
+        cases back with
+        | nil => simp at hb
+        | cons a back =>
+          obtain ⟨n, w⟩ := a
+          simp at hb he
+          obtain ⟨rfl, hb⟩ := hb
+          obtain ⟨rfl, he⟩ := he
+          rw [List.map_cons] at hv
+          rcases List.mem_cons.mp hp with h | h
+          · cases h
+            exact ⟨_, List.mem_cons_self, List.mem_cons_self, hv _ List.mem_cons_self⟩
+          · obtain ⟨v', hw, hw', hr⟩ := ih front back hf hb he
+              (fun u hu => hv u (List.mem_cons_of_mem _ hu)) h
+            exact ⟨v', List.mem_cons_of_mem _ hw, List.mem_cons_of_mem _ hw', hr⟩
+
+/-- The second part of the argument list contains the very same
+references as the first, in reference-parameter order. -/
+private theorem entry_pair {b : Body Ty} {args : List (String × Held)} {x : String} {t : Ty}
+    (hn : args.map Prod.fst = b.boundNames) (hm : entryArgsMatch b args = true)
+    (hp : (x, t, BindMode.ref) ∈ b.params) :
+    ∃ v : Held, (x, v) ∈ args ∧ (entryName x, v) ∈ args ∧ v.targets.isSome = true := by
+  unfold Body.boundNames at hn
+  have hs := split_names args _ _ hn
+  rw [List.length_map] at hs
+  simp only [entryArgsMatch, Bool.and_eq_true] at hm
+  obtain ⟨he, hv⟩ := matching_refs _ _ (beq_iff_eq.mp hm.1) hm.2
+  obtain ⟨v, hf, hb, hr⟩ := paired_refs _ _ _ hs.1 hs.2 he hv hp
+  refine ⟨v, ?_, ?_, hr⟩
+  · rw [← List.take_append_drop b.params.length args]
+    exact List.mem_append_left _ hf
+  · rw [← List.take_append_drop b.params.length args]
+    exact List.mem_append_right _ hb
+
 /-! ## The history of references across a control -/
 
 private theorem history_push_lt (h : History) (e : Event) {i : Nat} (hi : i < h.size) :
@@ -213,7 +301,7 @@ Each binding also preserves every reference already valid. -/
 private theorem bindEvents_valid (m : Machine P) (s : StrandId) (act : ActId)
     (args : List (String × Held)) (r : Root) (hr : m.record = true)
     (hv : refValid m.trace r = true ∨
-      ∃ x (v : Held) ts, (x, v) ∈ args ∧ v.targets = some ts ∧ r = .binding act x) :
+      ∃ (x : String) (v : Held) (ts : List Place), (x, v) ∈ args ∧ v.targets = some ts ∧ r = .binding act x) :
     refValid (m.emit s (bindEvents act args)).trace r = true := by
   simp only [Machine.emit, hr, ↓reduceIte]
   generalize m.trace = h at hv ⊢
@@ -245,6 +333,32 @@ private theorem bindEvents_valid (m : Machine P) (s : StrandId) (act : ActId)
       · cases heq
         exact .inl (refValid_bind _ _ _ _ _ _ _ (.inr hy.symm))
       · exact .inr ⟨y, w, ts, hm, hw, hy⟩
+
+/-- What the two copies and the binding event give a reference
+parameter at the callee's own entry location, under any valuation. -/
+private theorem entry_reference [DecidableEq Ty] (tc : TypeCells Ty) (val : Valuation)
+    (m : Machine P) (s : StrandId) (act : ActId) (store : Store)
+    {b : Body Ty} {args : List (String × Held)} {x : String} {t : Ty}
+    (hr : m.record = true) (hd : b.boundNames.Nodup) (hn : args.map Prod.fst = b.boundNames)
+    (hm : entryArgsMatch b args = true) (hp : (x, t, BindMode.ref) ∈ b.params) :
+    let st := bindArgs store act args
+    ∃ (v : Held) (ts : List Place), (x, v) ∈ args ∧ v.targets = some ts ∧
+      st.root? (.binding act x) = some v ∧ st.root? (.binding act (entryName x)) = some v ∧
+      refValid (m.emit s (bindEvents act args)).trace (.binding act x) = true ∧
+      locHolds tc val st act (.path ⟨.refParam x, []⟩) ts v.base = true := by
+  obtain ⟨v, hx, he, hv⟩ := entry_pair hn hm hp
+  have hnames : (args.map Prod.fst).Nodup := by rw [hn]; exact hd
+  have hcopy := bindArgs_lookup store act args hnames he
+  cases ht : v.targets with
+  | none => simp [ht] at hv
+  | some ts =>
+    refine ⟨v, ts, hx, ht, bindArgs_lookup store act args hnames hx, hcopy,
+      bindEvents_valid m s act args _ hr (.inr ⟨x, v, ts, hx, ht, rfl⟩), ?_⟩
+    cases v <;> simp [Held.targets] at ht
+    all_goals
+      subst ts
+      simp [locHolds, locSelects, concretize, rootSel, hcopy, Held.base,
+        Loc.boundedAt, Loc.known, boundedIn]
 
 /-! ## The row and its control -/
 
