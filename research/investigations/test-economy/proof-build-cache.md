@@ -747,3 +747,26 @@ earlier estimate on a later build, although it gives the same verdict
 under the existing limit. The two 6975P-C cold readings come from
 one probe. The window provides no other eligible later readings
 for an independent comparison of the provisional values.
+
+### Owner's decision for small restores
+
+The owner chose 125 s for EPYC 7763 and kept 75 s for EPYC 9V74
+pending a reading classified by estimated time on that CPU. The
+EPYC 7763 increase also raises the unmapped-CPU fallback for narrow
+restores from 100 to 125 s. In the ledger the unmapped Xeon 6973P-C
+reading of 81.27 s fits both.
+
+With only the approved narrow change applied, the 105.62 s build
+changes from over to within and the other nine readings in the
+new-classifier and inherently wide comparison still fit. Across the
+56 original labels, four change from over to within (48523676254,
+48523749583, 48970575971 and 48973738336), three remain over
+(48961890874, 48962604214 and 48972886773), and 47 still fit both.
+
+The next main pushes were outside the calculation window.
+[48976165343](https://github.com/Ming-Research/Whitefoot/actions/runs/48976165343/job/150638019058)
+rebuilt 168 of 298 modules on Xeon 8573C as a wide restore in
+225.25 s against 235 s. [48976902924](https://github.com/Ming-Research/Whitefoot/actions/runs/48976902924/job/150640361103)
+rebuilt 53 of 298 on Xeon 6975P-C as a narrow restore in 49.51 s
+against 100 s. Both are within the existing limits, with no new
+reading for the two narrow cells considered by the owner.

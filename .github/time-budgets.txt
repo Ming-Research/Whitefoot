@@ -277,6 +277,12 @@ compiler/build                  130        130        100        130         130
 # class 20 of its own. Each value stays until its class has 20 runs of main;
 # the logs of proof.yml now name the CPU model, which they did not, so those
 # runs can be told by class.
+# On 2026-12-12 the owner provisionally raised epyc-7763 from 100 to 125 s.
+# With count and estimated time both within a third, runs 48973738336 and
+# 48974561163 took 105.62 and 96.67 s. The rule on those readings gives 125 s.
+# They are dispatches, with too few builds of main for a regular recompute
+# (research/investigations/test-economy/proof-build-cache.md, "Build budgets
+# after the classifier change").
 #
 # The theorems and runs rows are new: each was set once by the rule above from the runs of item 489's temporary
 # workflow, whose logs name no CPU model, so every Linux class has that value:
@@ -298,7 +304,7 @@ compiler/build                  130        130        100        130         130
 # slowest, so every Linux class has the 10 s floor.
 proof-coverage                  10         10         10         10          10          -      -
 proof-build                     235        205        170        235         205         -      -
-proof-build-cached              100        75         75         100         100         -      -
+proof-build-cached              125        75         75         100         100         -      -
 proof-theorems                  10         10         10         10          10          -      -
 proof-conformance               10         10         10         10          10          -      -
 proof-runs                      45         45         45         45          45          -      -
