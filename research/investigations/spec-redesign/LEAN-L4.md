@@ -2280,6 +2280,25 @@ holds at formation, no realized step with true bounds can deliver one
 element for the second request. Check the program premises, the actual
 lowered steps, the queries at the node and the lengths independently.
 
+On `648c166df`, [48999424458](https://github.com/Ming-Research/Whitefoot/actions/runs/48999424458/job/150712339150)
+reported both disagreements in `proof/Fixtures/OwnershipCounterexamples.lean`.
+The program checks passed and `checkRun` reported no findings for either
+pair. The theorem table also reported the missing proof while its last
+formation argument was being adapted to the new binding order.
+
+- In `pageAfterRebind`, changing the target of the first binding from
+  `a` to `b` changed the page's size from one to two. The statement's
+  `lenOf` still gave one in both runs. The page clause in
+  `proof/Whitefoot/OwnStatements.lean` reads the written base in the
+  node's entry store, before the rebinding.
+- In `sliceAfterShortening`, the two requests both returned one element.
+  The guards checked the cover at node 4 and the listed facts there.
+  `rangeRejection` asks about the written base for a cover. At entry
+  both upper bounds hold of `cur`, but after the first event only the
+  smaller one does. `ProvesHolds` in `proof/Whitefoot/Realizes.lean`
+  interprets queries at entry. The fixture checks facts at the formation
+  node, not a proof of that quantified premise across a whole run.
+
 ### Where to supply the missing facts
 
 In [48970706255](https://github.com/Ming-Research/Whitefoot/actions/runs/48970706255)
