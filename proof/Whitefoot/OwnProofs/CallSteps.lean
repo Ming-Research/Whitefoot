@@ -1378,16 +1378,6 @@ private theorem storage_fit (hf : fitsTy tc t (.agg heap tag ps) = true) (he : t
     · cases ha
   · cases hs
 
-omit [DecidableEq Ty] in
-private theorem measure_at_fit (hw : windowShaped tc t v = true)
-    (hm : i < Layout.slots) (hp : tc.primitive tc.word = true) :
-    ∃ w, v.at? [i] = some w ∧ fitsTy tc tc.word w = true := by
-  unfold windowShaped windowShapedExcept at hw
-  split at hw
-  · have hi : i = 0 ∨ i = 1 ∨ i = 2 := by unfold Layout.slots at hm; omega
-    rcases hi with rfl | rfl | rfl <;> simp [Owned.at?, Parts.get?, fitsTy, fitsF, hp]
-  · cases hw
-
 private theorem TargetAt.value (h : TargetAt tc store rt t q) :
     ∃ v, store.get? q = some (.owned v) ∧ fitsTy tc t v = true := by
   have hf := h.fits
@@ -1516,21 +1506,6 @@ private theorem SubtreeAt.part (h : SubtreeAt tc store rt t q)
   intro s z _
   cases s <;> simp [typeAtPath, he, hi, hw]
 
-private theorem SubtreeAt.measure (h : SubtreeAt tc store rt t q)
-    (he : tc.elem t = some e) (hp : tc.primitive t = false) (hh : tc.handle t = false)
-    (hm : i < Layout.slots) (hw : tc.primitive tc.word = true) :
-    SubtreeAt tc store rt tc.word (q.below [i]) := by
-  obtain ⟨_, _, _, hg, hf⟩ := h.toTargetAt.aggregate hp hh
-  obtain ⟨w, hget, hfit⟩ := measure_at_fit (storage_fit hf he).1 hm hw
-  refine h.project hg hget hfit ?_
-  intro s z hz
-  cases s with
-  | nil => simp [typeAtPath, he, hm]
-  | cons j rest =>
-    cases w with
-    | agg _ _ _ => simp [fitsTy, fitsF, hw] at hfit
-    | _ => cases hz
-
 private theorem SubtreeAt.storage {len head cap : Nat} (h : SubtreeAt tc store rt t q)
     (he : tc.elem t = some e) (hd : descriptor store q = some (len, head, cap)) :
     ∃ v, store.get? q = some (.owned v) ∧ windowShaped tc t v = true ∧
@@ -1590,15 +1565,6 @@ private theorem TypedArgument.payloadAt {tag : Nat} (ht : TypedArgument c t p)
     SubtreeAt c.tc store rt w (q.below [i]) := by
   obtain ⟨he, _, _, hg, hi⟩ := hp.payload ht.layout arg.variants hs hw
   exact h.part hg he hi
-
-private theorem TypedArgument.measureAt (ht : TypedArgument c t p)
-    (hs : p.steps[n]? = some (.measure i)) (hp : ArgumentPoint c val store act (p.take n) u (.one q))
-    (h : SubtreeAt c.tc store rt u q) : SubtreeAt c.tc store rt c.tc.word (q.below [i]) := by
-  have hm := List.all_eq_true.mp ht.measures n (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hs).1)
-  simp [hs, hp.type] at hm
-  obtain ⟨⟨⟨⟨he, hpr⟩, hh⟩, hi⟩, hw⟩ := hm
-  obtain ⟨e, he⟩ := Option.isSome_iff_exists.mp he
-  exact h.measure he hpr hh hi hw
 
 private theorem TypedArgument.indexAt {a : Ty} {k : Sym} {sel : Sel} (ht : TypedArgument c t p)
     (arg : SelectedArgument c val st store act sa p v) (hlaw : LawfulCells c.tc)
@@ -1739,6 +1705,7 @@ variable {rt : Root → Option Ty} {p : RPlace Ty} {t u w : Ty} {v : Held}
 Only a step out of a single place can need a storage descriptor. -/
 private theorem TypedArgument.advance {s : StepR Ty} (ht : TypedArgument c t p)
     (arg : SelectedArgument c val st store act sa p v) (hl : LawfulCells c.tc)
+    (kept : p.steps.any StepR.isMeasure = false)
     (hnp : namesPart p = false) (hr : rangeRejection c sa' p = none)
     (hsel : selectorRejection c p = none) (hs : p.steps[n]? = some s) (hnd : s ≠ .deref)
     (hp : ArgumentPoint c val store act (p.take n) u sel)
@@ -1766,13 +1733,7 @@ private theorem TypedArgument.advance {s : StepR Ty} (ht : TypedArgument c t p)
       subst sel'
       exact ht.payloadAt arg hs hp hw h
   | measure i =>
-    cases sel with
-    | elems _ _ => cases hx
-    | one q =>
-      have ew : c.tc.word = w := Option.some.inj hw
-      have eq : Sel.one (q.below [i]) = sel' := Option.some.inj hx
-      subst w sel'
-      exact ht.measureAt hs hp h
+    exact (List.any_eq_false.mp kept _ (List.mem_of_getElem? hs) rfl).elim
   | index a k =>
     cases sel with
     | elems b es => exact SelectionAt.offset h hw hx
@@ -1832,6 +1793,7 @@ private theorem TypedArgument.advance {s : StepR Ty} (ht : TypedArgument c t p)
 prefixes are typed in the same store in which the call takes its arguments. -/
 private theorem TypedArgument.fromBase (ht : TypedArgument c t p)
     (arg : SelectedArgument c val st store act sa p v) (hl : LawfulCells c.tc)
+    (kept : p.steps.any StepR.isMeasure = false)
     (hnp : namesPart p = false) (hr : rangeRejection c sa' p = none)
     (hsel : selectorRejection c p = none) (start : Nat) (hlen : start ≤ p.steps.length)
     (hbase : ∀ u sel, ArgumentPoint c val store act (p.take start) u sel →
@@ -1858,7 +1820,7 @@ private theorem TypedArgument.fromBase (ht : TypedArgument c t p)
         rw [List.take_add_one, hs] <;> rfl
       rw [ext] at hp'
       obtain ⟨hw, hx⟩ := hp.next hp'
-      exact ht.advance arg hl hnp hr hsel hs (hnd m _ (by omega) hs) hp hw hx
+      exact ht.advance arg hl kept hnp hr hsel hs (hnd m _ (by omega) hs) hp hw hx
         (ih (by omega) (by omega) u sel hp)
   obtain ⟨u, htype, ha⟩ := ht.result
   obtain ⟨sel, hv, hs⟩ := arg.concrete
@@ -2182,6 +2144,7 @@ private structure CheckedCall (c : Ctx Ty) (val : Valuation) (st store : Store) 
     (sa : AState Ty) (b : Body Ty) (args : List (String × Held))
     (written : List (Arg Ty)) (off : Nat) : Prop where
   typed : argsTyped c.tc c.body b written off = true
+  kept : argsKeepMeasures sa written = true
   accepted : (written.foldl (checkActual c) (sa, [])).2 = []
   leading : ∀ k < off, ∀ t v, (b.params.map (·.2.1))[k]? = some t →
     ((args.take b.params.length).map Prod.snd)[k]? = some v →
@@ -2418,6 +2381,32 @@ private structure ArgumentRoots (c : Ctx Ty) (store : Store) (rt : Root → Opti
     ∃ v sel, store.root? (.binding act g.name) = some v ∧ v.sel? = some sel ∧
       SelectionAt c.tc store rt u sel
 
+/-- Resolution may replace the initial dereference by a path or a
+cover. Every measure in the written suffix survives that replacement.
+Use the actual location from argument matching, since a universal
+check of the resolved locations alone could hold for an empty list. -/
+private theorem CheckedCall.noMeasure (h : CheckedCall c val st store act sa b args written off)
+    {i : Nat} {p : RPlace Ty} {v : Held} (hi : written[i]? = some (.ref p))
+    (arg : SelectedArgument c val st store act sa p v) : p.steps.any StepR.isMeasure = false := by
+  obtain ⟨_, l, _, mem, _⟩ := arg.location
+  have all : (resolve sa p).all (fun l => !l.throughMeasure) = true :=
+    List.all_eq_true.mp h.kept _ (List.mem_of_getElem? hi)
+  have kept := List.all_eq_true.mp all l mem
+  apply Bool.eq_false_iff.mpr
+  intro hm
+  unfold resolve at mem
+  split at mem
+  · rename_i r xs hr hs
+    rw [hs] at hm
+    change xs.any StepR.isMeasure = true at hm
+    split at mem
+    · obtain ⟨loc, _, rfl⟩ := List.mem_map.mp mem
+      cases loc <;> simp [Loc.extend, Loc.throughMeasure, RPlace.extend, List.any_append, hm] at kept
+    · rw [List.mem_singleton.mp mem] at kept
+      simp [Loc.throughMeasure, hs, StepR.isMeasure, hm] at kept
+  · rw [List.mem_singleton.mp mem] at kept
+    simp [Loc.throughMeasure, hm] at kept
+
 private theorem CheckedCall.reference {rt : Root → Option Ty}
     (h : CheckedCall c val st store act sa b args written off)
     (hl : LawfulCells c.tc) (roots : ArgumentRoots c store rt act sa written)
@@ -2427,9 +2416,10 @@ private theorem CheckedCall.reference {rt : Root → Option Ty}
     (arg : SelectedArgument c val st store act sa p v) :
     ReferenceAt c.tc store rt t v := by
   obtain ⟨hnp, _, hr, hsel⟩ := h.formation hi
+  have kept := h.noMeasure hi arg
   cases h.origin hi ht arg with
   | own x u xs hd live hn =>
-    refine ht.fromBase arg hl hnp hr hsel 0 (Nat.zero_le _) ?_ ?_
+    refine ht.fromBase arg hl kept hnp hr hsel 0 (Nat.zero_le _) ?_ ?_
     · intro w sel hp
       have eq : u = w := by simpa [Body.placeTy, RPlace.take, hd, stepsTy] using hp.type
       have es : Sel.one (Place.binding act x) = sel := Option.some.inj hp.selection
@@ -2439,7 +2429,7 @@ private theorem CheckedCall.reference {rt : Root → Option Ty}
       subst s
       exact hn (List.mem_of_getElem? hs)
   | constant x u xs hd hn =>
-    refine ht.fromBase arg hl hnp hr hsel 0 (Nat.zero_le _) ?_ ?_
+    refine ht.fromBase arg hl kept hnp hr hsel 0 (Nat.zero_le _) ?_ ?_
     · intro w sel hp
       have eq : u = w := by simpa [Body.placeTy, RPlace.take, hd, stepsTy] using hp.type
       have es : Sel.one ⟨.constant x, []⟩ = sel := Option.some.inj hp.selection
@@ -2454,7 +2444,7 @@ private theorem CheckedCall.reference {rt : Root → Option Ty}
       subst s
       exact hn (List.mem_of_getElem? hs)
   | holder g u xs hd hg hv hn _ =>
-    refine ht.fromBase arg hl hnp hr hsel 1 (by simp) ?_ ?_
+    refine ht.fromBase arg hl kept hnp hr hsel 1 (by simp) ?_ ?_
     · intro w sel hp
       have eq : u = w := by
         simpa [Body.placeTy, RPlace.take, hd, stepsTy, stepTy] using hp.type
@@ -2930,6 +2920,7 @@ private theorem checked_call {prog : Program Ty} {fn fa : Nat} {evs : List (Ev T
     {e : Ev Ty} {ws : List (RPlace Ty)} {a : AState Ty} {entry resume : P} {dest : Option Place}
     (he : evs.getLast? = some e) (hc : e.callee = some (fa, ws)) (hb : prog[fa]? = some b)
     (ht : evTyped c.tc prog fn c.body e = true)
+    (hk : argsKeepMeasures (stateBeforeLast c a evs) (callActuals e) = true)
     (hn : (evStep c (stateBeforeLast c a evs) e).2 = [])
     (hm : callArgsMatch c prog val st store act a evs rows (.call entry args dest resume) = true) :
     entryArgsMatch b args = true ∧ ∃ written off, written = callActuals e ∧
@@ -2948,7 +2939,7 @@ private theorem checked_call {prog : Program Ty} {fn fa : Nat} {evs : List (Ev T
       simp only [callArgsMatch, he, paramTys, hb, Option.map_some, Option.getD_some,
         List.length_map, Bool.and_eq_true] at hm
       exact ⟨hm.2, as, 0, rfl, by simp [Ev.calledRow, hb],
-        ht.1.1, call_actuals (ws := writes) (dest := d) hn,
+        ht.1.1, hk, call_actuals (ws := writes) (dest := d) hn,
         fun _ hk => False.elim (Nat.not_lt_zero _ hk), hm.1⟩
   | update p f as writes =>
     simp only [Ev.callee, Option.some.injEq, Prod.mk.injEq] at hc
@@ -2966,7 +2957,7 @@ private theorem checked_call {prog : Program Ty} {fn fa : Nat} {evs : List (Ev T
     have hu := checked_update (c := c) (val := val) (st := st) (store := store)
       (act := act) (sa := stateBeforeLast c a evs) (written := as) p rows
       (b.params.map (fun p : String × Ty × BindMode => p.2.1)) (args.take b.params.length) hm.1.1
-    exact ⟨hm.2, as, 1, rfl, by simp [Ev.calledRow, hb], hty, update_actuals hn, hu.1, hu.2⟩
+    exact ⟨hm.2, as, 1, rfl, by simp [Ev.calledRow, hb], hty, hk, update_actuals hn, hu.1, hu.2⟩
   | _ => cases hc
 
 end
@@ -3105,7 +3096,7 @@ private theorem callKeepsEntry {c : Ctx Ty} {prog : Program Ty} {fn j : Nat}
   have claims : ∀ acc w, RowEvent.access acc (some w) ∈ evs → acc.claim = true → w.targets = none := by
     intro acc w mem hc
     simp only [stepActs, Bool.and_eq_true] at acts
-    have hit := List.all_eq_true.mp acts.1.1 _ mem
+    have hit := List.all_eq_true.mp acts.1.1.1 _ mem
     cases w <;> simp [hc, Held.targets] at hit ⊢
   cases eq : v.root? (.binding act (entryName x)) with
   | none => simp [rootSel, eq, selFitsExcept] at fit
@@ -3712,7 +3703,7 @@ private theorem RefsBelow.row {cuts : List Nat} (h : RefsBelow n st) (ha : act.2
     | _ => cases hit
   · intro a v hm hc
     simp only [stepActs, Bool.and_eq_true] at hx
-    have hi := List.all_eq_true.mp hx.1.1 _ hm
+    have hi := List.all_eq_true.mp hx.1.1.1 _ hm
     cases v <;> simp [hc, Held.targets] at hi ⊢
 
 private theorem RefsBelow.actuals (h : RefsBelow n st) (ha : act.2 < n)
@@ -5699,11 +5690,18 @@ private theorem Realized.StepFrom.checkedEntry (h : R.StepFrom m s st m')
   let c := ctxAt R.tc (R.pr fn) b j
   have hat : nodeAt? R.tc R.prog R.pr fn j = some (c, a, node) := by
     simp [nodeAt?, hb, Realized.ins_of_stateAt hb ha, hn, c, ctxAt]
-  obtain ⟨hacc, _, _, htyped, _, _, _, _, hnamesOk, _⟩ := h.1.1
+  obtain ⟨hacc, _, _, htyped, _, _, _, _, hnamesOk, hmeas, _⟩ := h.1.1
+  have kept : argsKeepMeasures (stateBeforeLast c a node.evs) (callActuals e) = true := by
+    unfold measuresKept at hmeas
+    have ok := atLastEvent (R := R) hmeas hb hn ha he
+    cases e with
+    | call => exact ok
+    | update => exact (Bool.and_eq_true_iff.mp ok).2
+    | _ => rfl
   have ht := typed_last_event htyped hb hn he
   obtain ⟨cb, hcb⟩ := typed_callee ht hc
   obtain ⟨hcopy, written, off, actuals, hrow, hchecked⟩ :=
-    checked_call (c := c) he hc hcb ht (accepted_last_event hacc hat he) hargs
+    checked_call (c := c) he hc hcb ht kept (accepted_last_event hacc hat he) hargs
   have hmem := List.mem_of_getElem? hcb
   have hbind : EntryBindings cb store act args := by
     simp only [hcb, Option.map_some, Option.getD_some] at hnames

@@ -446,7 +446,9 @@ private theorem advance {s : StepR Ty} {u : Ty} {i : Sym}
     rw [parts] at bad
     cases bad
   | measure m =>
-    have endAt : n + 1 = p.steps.length := by simpa [slotStepTyped, hp, hs] using ht
+    have endAt : n + 1 = p.steps.length := by
+      simp only [slotStepTyped, hp, hs, measureStepTyped, Bool.and_eq_true] at ht
+      exact beq_iff_eq.mp ht.2
     have eq := congrArg RPlace.steps (take_step hs)
     rw [endAt] at eq
     simp only [RPlace.take, RPlace.extend, List.take_length] at eq
