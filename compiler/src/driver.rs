@@ -28,7 +28,7 @@ mod pinned_repairs;
 mod pinned_sentences;
 
 use cache::Fields;
-pub use cache::{BuildCache, content_digest, running_compiler_identity};
+pub use cache::{BuildCache, check_receipt_batch, content_digest, running_compiler_identity};
 use draft_rules::FrontEnd;
 pub use draft_rules::{check_module_entry_under, check_module_program_under, check_under};
 pub use lowering_comparison::{
@@ -44,6 +44,7 @@ pub use packages::{
 };
 
 use crate::backend::emitter::{LlvmModule, emit_prepared_llvm, prepare_dispatch_layout};
+use crate::semantic::ProofReceipts;
 use crate::target::TargetLayout;
 use crate::{
     ACTIVE_KERNEL_SPEC_HASH, BackendFailure, CanonicalLimits, CanonicalOutcome,
@@ -794,11 +795,20 @@ pub fn check_with_cache(
     limits: CompilerLimits,
     cache: &BuildCache,
 ) -> Result<(), CompilationFailure> {
-    with_checked_program_using(
+    check_with_proof_receipts(inputs, limits, cache)
+}
+
+fn check_with_proof_receipts(
+    inputs: &[SourceInput<'_>],
+    limits: CompilerLimits,
+    receipts: &dyn ProofReceipts,
+) -> Result<(), CompilationFailure> {
+    with_program_receipts(
         inputs,
         None,
         limits,
-        FrontEnd::Active(Some(cache)),
+        crate::RuleSet::Active,
+        Some(receipts),
         |_, _| Ok(()),
     )
 }
@@ -1676,7 +1686,11 @@ impl<'input> ModuleCheck<'input> {
                 .collect())
         };
         match prepared {
-            Some(canonical) => with_canonical_program_using(canonical, front.cache(), continuation),
+            Some(canonical) => with_canonical_program_using(
+                canonical,
+                front.cache().map(|cache| cache as &dyn ProofReceipts),
+                continuation,
+            ),
             None => with_checked_program_using(
                 &self.selected,
                 Some(graph.modules()),
@@ -3507,7 +3521,27 @@ fn with_checked_program_using<T, F>(
 where
     F: FnOnce(CheckedProgram, &ResolvedSyntaxUnit) -> Result<T, CompilationFailure>,
 {
-    let rule_set = front.rule_set();
+    with_program_receipts(
+        inputs,
+        modules,
+        limits,
+        front.rule_set(),
+        front.cache().map(|cache| cache as &dyn ProofReceipts),
+        continuation,
+    )
+}
+
+fn with_program_receipts<T, F>(
+    inputs: &[SourceInput<'_>],
+    modules: Option<&[crate::ModuleRecord]>,
+    limits: CompilerLimits,
+    rule_set: crate::RuleSet,
+    receipts: Option<&dyn ProofReceipts>,
+    continuation: F,
+) -> Result<T, CompilationFailure>
+where
+    F: FnOnce(CheckedProgram, &ResolvedSyntaxUnit) -> Result<T, CompilationFailure>,
+{
     let bundle = match modules {
         Some(modules) => SourceBundle::with_prelude_and_modules_under(
             inputs,
@@ -3519,7 +3553,7 @@ where
     }
     .map_err(CompilationFailure::source_envelope)?;
     let canonical = canonical_syntax(&bundle, limits, false)?;
-    with_canonical_program_using(canonical, front.cache(), continuation)
+    with_canonical_program_using(canonical, receipts, continuation)
 }
 
 /// Resumes the ordinary front end after all records have passed DIAG-1's
@@ -3527,7 +3561,7 @@ where
 /// module verdict uses its original derivation rather than parsing again.
 fn with_canonical_program_using<T, F>(
     canonical: CanonicalSyntaxUnit,
-    receipts: Option<&BuildCache>,
+    receipts: Option<&dyn ProofReceipts>,
     continuation: F,
 ) -> Result<T, CompilationFailure>
 where
