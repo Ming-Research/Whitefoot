@@ -1,5 +1,4 @@
-import Whitefoot.Chapter6
-import Whitefoot.Modules.Statements
+import Whitefoot.TypeProof.Execution
 
 /-!
 # The statements of chapter 6's rules
@@ -65,9 +64,11 @@ def InventoryOrderFree : Prop :=
 /-- TYPE-2: a declaration whose modifier removes copy has no copy, and one
 whose modifier is `nodrop` has no drop either, at its own instance. -/
 def ModifierRemovesCapability : Prop :=
-  ∀ (own : List (String × Decl)) (n : String) (decl : Decl), (n, decl) ∈ own →
-    (decl.modifier ≠ .none → ¬ HasCopy (Inventory.of own) [] (ownInstance (.program bundleModule n) decl)) ∧
-      (decl.modifier = .nodrop → ¬ HasDrop (Inventory.of own) [] (ownInstance (.program bundleModule n) decl))
+  ∀ (inv : Inventory) (m : ModId) (n : String) (decl : Decl),
+    inv.find? (.program m n) = some decl →
+    let t := ownInstance (.program m n) decl
+    (decl.modifier ≠ .none → ¬ HasCopy inv [] t) ∧
+      (decl.modifier = .nodrop → ¬ HasDrop inv [] t)
 
 /-- TYPE-8: a declaration that typing accepts stores no reference: no field
 or payload field it declares is of a reference kind at any depth. -/
@@ -79,16 +80,35 @@ def NoReferenceStored : Prop :=
 /-- TYPE-2's condition 4 decides its definition: the walk finds a layout
 cycle exactly when the type has one. -/
 def LayoutCycleDecides : Prop :=
-  ∀ (inv : Inventory) (t : Ty), Inventory.WellFormed inv → ((decideLayoutCycle inv t).isSome = true ↔ LayoutCycle inv t)
+  ∀ (inv : Inventory) (t : Ty), L3.Regular inv → L3.Applied inv t →
+    ((decideLayoutCycle inv t).isSome = true ↔ LayoutCycle inv t) ∧
+    ∀ path, decideLayoutCycle inv t = some path → ∃ n, path ∈ layoutCycles inv t n [] t
 
-/-- TYPE-2: a type with no layout cycle has a layout ceiling. -/
+/-- A closed reset can take an open instance to a cycle strictly below it.
+The witness starts at the instance that returns to itself. -/
+def LayoutCyclesBelow : Prop :=
+  ∀ pr l3 p, L3.PassesFN6 pr l3 p →
+    let inv := Inventory.ofProgram pr l3 p
+    L3.Declarations inv →
+    ∀ m ∈ p.unitModules, type6Inventory pr l3 p m = [] →
+      let ds := (moduleDecls p m).map (·.2)
+      let faults := layoutCycleFaults inv m ds
+      (∀ d ∈ ds, ∀ decl, inv.find? (.program m d.name) = some decl →
+        let t := ownInstance (.program m d.name) decl
+        L3.CyclicBelow inv t → ∃ r ∈ faults, L3.CycleReport inv m ds t r) ∧
+      ∀ r ∈ faults, ∃ d ∈ ds, ∃ decl, inv.find? (.program m d.name) = some decl ∧
+        L3.CycleReport inv m ds (ownInstance (.program m d.name) decl) r
+
+/-- TYPE-2 and OP-9 give a ceiling for a concrete storage demand when
+neither the demand nor a type it expands lies on a layout cycle. -/
 def LayoutAcyclicWellFormed : Prop :=
-  ∀ (own : List (String × Decl)) (t : Ty), Inventory.WellFormed (Inventory.of own) → t.paramsIn = [] →
-    ¬ LayoutCycle (Inventory.of own) t → (layoutOf (Inventory.of own) t).isSome = true
+  ∀ inv t, L3.Regular inv → L3.Stored inv t → ¬ L3.CyclicBelow inv t →
+    (layoutOf inv t).isSome = true
 
 /-- FN-2: a bound that admits an argument grants the capability it names. -/
 def BoundGrantsCapability : Prop :=
-  ∀ (inv : Inventory) (ctx : List Bound) (t : Ty),
+  ∀ (inv : Inventory) (ctx : List Bound) (nc : Nat) (t : Ty),
+    L3.Declarations inv → L3.ArgumentType inv ctx nc t →
     (Bound.admits inv ctx .copy t = true → HasCopy inv ctx t) ∧
       (Bound.admits inv ctx .drop t = true → HasDrop inv ctx t) ∧
       (Bound.admits inv ctx .eq t = true → IsEqType inv ctx t)
@@ -96,27 +116,34 @@ def BoundGrantsCapability : Prop :=
 /-- FN-2: an instantiation whose arguments every bound admits forms a type
 whose arguments are each admitted, at any depth. -/
 def InstantiationPreservesWellFormed : Prop :=
-  ∀ (inv : Inventory) (ctx : List Bound) (site : Site) (t : Ty), instantiationFaults inv ctx site t = [] →
+  ∀ (inv : Inventory) (ctx : List Bound) (nc : Nat) (site : Site) (t : Ty),
+    L3.Declarations inv → L3.ArgumentType inv ctx nc t → instantiationFaults inv ctx site t = [] →
     ∀ x ∈ t.withArgs, ∀ (d : DeclId) (ts : List Ty) (cs : List CArg) (decl : Decl), x.beq (.named d ts cs) = true →
       inv.find? d = some decl → ∀ (k : Nat) (b : Bound) (a : Ty), decl.tparams[k]? = some b → ts[k]? = some a →
         Bound.admits inv ctx b a = true
 
 /-! ## FN-6 -/
 
-/-- FN-6: a program whose modules give no rejection of FN-6 forms finitely
-many instances: from every function, the closure walk ends within some
-bound. -/
+/-- Finiteness in the FN-6 domain. No restriction on expansion cost
+occurs in the reachability relation or in this statement. -/
 def InstancesFinite : Prop :=
-  ∀ (pr : Modules.Params) (l3 : L3Params) (p : Program),
-    (∀ m ∈ p.unitModules, ∀ x ∈ moduleStaged pr l3 p m, x.2.rule ≠ "FN-6") →
-    ∀ (e : DeclRef), ∃ fuel, Modules.closureEnds { pr with fuel } (p.typed pr l3) e = true
+  ∀ pr l3 p, L3.Formed pr l3 p → L3.PassesFN6 pr l3 p →
+    L3.FiniteInstances pr l3 p ∧
+    ∀ enc, L3.EncodingFaithful enc → L3.ViewOf enc pr l3 p →
+      ∀ r, L3.Entry pr l3 p r → L3.Successors enc pr l3 p r
 
-/-- FN-6 gives part L13's premise: a program chapter 6's judgments accept
-has, from every function, a closure walk that ends within some bound. -/
+/-- Check every reachable instance, including rejected instances, using
+the computation consumed by the selected entry. With no entries L13
+checks only the unit's own modules and asks for no closure. -/
 def AcceptedClosureEnds : Prop :=
-  ∀ (pr : Modules.Params) (l3 : L3Params) (sel : Modules.Select) (supplied : DeclRef → Bool) (p : Program),
-    Modules.check pr sel (chapter6Judgments pr l3) (chapter6InstanceCheck pr l3) supplied (p.typed pr l3) = .accept →
-    ∀ (e : DeclRef), ∃ fuel, Modules.closureEnds { pr with fuel } (p.typed pr l3) e = true
+  ∀ pr l3 sel supplied p,
+    (∀ u, L3.ModulesPass pr l3 sel p u → L3.EntryCoverage pr l3 supplied p u) ∧
+    (Modules.SelectsByContent sel →
+      Modules.check pr sel (chapter6Judgments pr l3) (chapter6InstanceCheck pr l3)
+        supplied (p.typed pr l3) = .accept →
+      ∀ e ∈ Modules.namedEntries (p.typed pr l3),
+        (∃ u, L3.ModulesPass pr l3 sel p u) ∧
+        Modules.closureEnds pr (p.typed pr l3) (Modules.entryFunction p.ownRoot e) = true)
 
 /-! ## CONST-1 -/
 
@@ -126,6 +153,7 @@ value in `u64` that lies in its parameter's type. -/
 def ConstArgInRange : Prop :=
   ∀ (sc : NameScope) (c : ConstW) (ty : Ty) (pt : Point) (site : Site) (a : CArg)
     (r : Except ConstFault Nat),
+    (c.left :: (c.op.map (·.2.2)).toList).any (ctermSymbolic sc pt site) = false →
     const1Faults sc c (some ty) pt site = [] → elabConst sc pt site c = .ok a →
       a.value (constNameInt sc pt site) = some r →
         ∃ v, r = .ok v ∧ ∀ bits signed, ty.intRange? = some (bits, signed) → inRange bits signed v = true
@@ -142,6 +170,7 @@ def ConstArgSymbolicIdentity : Prop :=
 initializer gives. -/
 def BinderTypeFunctional : Prop :=
   ∀ (sc : NameScope) (inv : Inventory) (x : String × Point) (a b : LocalTy),
+    L3.CheckedScope sc inv → (typeDecl sc inv).1 = [] →
     (x, a) ∈ (typeDecl sc inv).2.locals → (x, b) ∈ (typeDecl sc inv).2.locals → a = b
 
 /-- SET-1: an assignment evaluates its right side first and stores once, last. -/
@@ -153,7 +182,11 @@ def AssignStoresOnce : Prop :=
 call its body writes, at that call's site. -/
 def TypingFillsView : Prop :=
   ∀ (pr : Modules.Params) (l3 : L3Params) (inv : Inventory) (p : Program) (m : ModId) (f : FileId) (d : DeclView),
-    ∀ c ∈ (typedDecl pr l3 inv p m f d).1.calls, c ∈ d.calls ∨ ∃ i cw, (i, cw) ∈ d.writtenCalls ∧ cw.site = c.site
+    d.kind = .func →
+    let sc := NameScope.of pr l3 p m f d
+    (typedDecl pr l3 inv p m f d).1.calls = d.writtenCalls.filterMap fun (i, c) =>
+      (calleeView sc (typeBinders d.header.generics).length i c).map fun ce =>
+        ({ callee := ce, site := c.site } : Modules.CallView)
 
 /-! ## What a module's verdict reads -/
 

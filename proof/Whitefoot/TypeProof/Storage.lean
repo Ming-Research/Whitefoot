@@ -1,0 +1,129 @@
+import Whitefoot.TypeProof.Domains
+import Whitefoot.Realizes
+import Whitefoot.OpJudgments
+import Whitefoot.OpLayout
+
+/-! # The chapter 7 cells and segmented construction
+
+Only the slot, range, page and segment projections enter LawfulCells.
+The reader of the lengths is independent of the proof of bounds. The
+construction obligation also requires successful selection in the store.
+-/
+
+namespace Kernel
+
+def ExtentBounds : Prop :=
+  ∀ lengths v i a b, L3.checkedExtent lengths v i = some (a, b) →
+    ∃ n, storedLen v = some n ∧ a ≤ b ∧ b ≤ n
+
+namespace L3
+
+def slotCell (row : TypeRow) : Subscript :=
+  let ring := row.measures.contains .headBounded
+  { injective := row.subscript.contains .injective
+    reads := ring
+    slot := fun h c => if ring then slotOf (some h) (some c) else slotOf none none }
+
+/-- The caller supplies positive page lengths. Only a row with the
+page subscript admits a page selection. -/
+def rowCells (inv : Inventory) (page : Ty → Nat) (lengths : Owned → Option (List Nat))
+    (rest : TypeCells Ty) : TypeCells Ty :=
+  { rest with
+    subscript := fun t => slotCell (rowOf inv t)
+    rangeKind := fun t => match (rowOf inv t).origin with
+      | .range => some .contiguous
+      | .run => some .run
+      | .noOrigin => none
+    pageSize := fun t => if (rowOf inv t).subscript.contains .page then page t else 0
+    segmented := fun t => (rowOf inv t).subscript.contains .segmentOffset
+    segmentExtent := fun _ => checkedExtent lengths }
+
+def pageFor (inv : Inventory) (t : Ty) : Nat :=
+  match (elementType inv t).bind (layoutOf inv) with
+  | some pair => pageLength (strideCeiling pair)
+  | none => 0
+
+def fieldTypes (inv : Inventory) (t : Ty) : List Ty :=
+  match inv.declOf t, t with
+  | some d, .named _ ts cs => d.fields.map fun f => f.ty.subst ts cs
+  | _, _ => []
+
+def payloadTypes (inv : Inventory) (t : Ty) : List (List Ty) :=
+  match inv.declOf t, t with
+  | some d, .named _ ts cs => d.variants.map fun v => v.fields.map fun f => f.ty.subst ts cs
+  | _, _ => []
+
+/-- A complete projection, including the cells unused by LawfulCells.
+The release action belongs to this value alone. Its parts get their own
+actions on the release walk. -/
+def actualCells (inv : Inventory) (lengths : Owned → Option (List Nat)) : TypeCells Ty :=
+  { copy := decideCopy inv []
+    drop := decideDrop inv []
+    fields := fieldTypes inv
+    variants := payloadTypes inv
+    elem := elementType inv
+    window := fun t => (rowOf inv t).measures.any fun c => c == .capExact || c == .capConstant
+    handle := fun t => (rowOf inv t).release == .handle
+    primitive := fun
+      | .int .. | .float _ | .unit => true
+      | _ => false
+    releaseAction := releaseAction inv []
+    word := Ty.u64
+    subscript := fun t => slotCell (rowOf inv t)
+    rangeKind := fun t => match (rowOf inv t).origin with
+      | .range => some .contiguous
+      | .run => some .run
+      | .noOrigin => none
+    pageSize := fun t => if (rowOf inv t).subscript.contains .page then pageFor inv t else 0
+    segmented := fun t => (rowOf inv t).subscript.contains .segmentOffset
+    segmentExtent := fun _ => checkedExtent lengths }
+
+/-- OP-13 supplies these operations on the machine's Owned representation. -/
+structure SegmentOps where
+  make : List Nat → Owned → Owned
+  lengths : Owned → Option (List Nat)
+  count : Owned → Option Nat
+
+def ReadsBack (op : SegmentOps) : Prop :=
+  ∀ (ns : List Nat) (fill : Owned), ns.sum ≤ u64Max → ns.length ≤ u64Max →
+    let v := op.make ns fill
+    op.lengths v = some ns ∧ op.count v = some ns.length ∧ storedLen v = some ns.sum ∧
+    (WindowLayout.machine false).view v = some ⟨(segmentsOf ns fill).flatten, ns.sum, 0⟩ ∧
+    (∀ i n, ns[i]? = some n →
+      checkedExtent op.lengths v i = some ((ns.take i).sum, (ns.take i).sum + n)) ∧
+    (∀ i, ns.length ≤ i → checkedExtent op.lengths v i = none) ∧
+    ∀ inv elem,
+      let tc := actualCells inv op.lengths
+      let t := Ty.prelude "Segments" [elem]
+      tc.segmented t = true ∧ windowShaped tc t v = true ∧
+      ∀ (st : Store) q, st.get? q = some (.owned v) →
+        descriptor st q = some (ns.sum, 0, ns.sum) ∧
+        ∀ val : Valuation, selStep tc val st (.one q) (.segAll t) =
+          some (.elems q (slotPlaces (tc.subscript t) q 0 ns.sum (offsets 0 ns.sum))) ∧
+          ∀ i n, ns[val i]? = some n →
+            let a := (ns.take (val i)).sum
+            selStep tc val st (.one q) (.segment t i) =
+              some (.elems q (slotPlaces (tc.subscript t) q 0 ns.sum (offsets a (a + n))))
+
+end L3
+
+/-- Construction must produce a value with the prescribed lengths even
+for the empty list and for repeated boundaries. -/
+def SegmentReadback : Prop := ∃ op, L3.ReadsBack op
+
+/-- Arbitrary other cells and an arbitrary reader. A page length may be
+zero when no element layout is available. -/
+def RowCellsLawful : Prop :=
+  ∀ inv page lengths rest, LawfulCells (L3.rowCells inv page lengths rest)
+
+/-- The same implementation must both read back its constructions and
+supply the cells of RealizesProgram. -/
+def ActualCellsLawful : Prop :=
+  ∃ op, L3.ReadsBack op ∧ ∀ inv, L3.Regular inv →
+    let tc := L3.actualCells inv op.lengths
+    tc = L3.rowCells inv (L3.pageFor inv) op.lengths tc ∧ LawfulCells tc ∧
+    ∀ t e pair, (rowOf inv t).subscript.contains .page = true →
+      elementType inv t = some e → layoutOf inv e = some pair →
+      tc.pageSize t = pageLength (strideCeiling pair) ∧ 0 < tc.pageSize t
+
+end Kernel

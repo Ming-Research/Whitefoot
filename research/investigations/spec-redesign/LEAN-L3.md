@@ -296,8 +296,8 @@ leaves the numerical boundary open. The shared statements and the
 proofs of finiteness and coverage can proceed independently of that
 boundary. Only #1043 applies the proofs to one another.
 
-The names in the table include proposed additions to the 41 statements
-in `StatementsL3.lean` and `Chapter6Statements.lean`.
+The table assigns the 41 original statements and 16 additional statements
+registered as open in `proof/Whitefoot/theorems.txt`.
 
 | Piece and item | File | Statement or interface supplied | Premises from other pieces |
 | --- | --- | --- | --- |
@@ -322,16 +322,38 @@ in `StatementsL3.lean` and `Chapter6Statements.lean`.
 | 19 #1067 | `Subscripts.lean` | `SlotMapInjective`, `OffsetsContiguous`, `PageMapInjective`, `ExtentBounds` for the shared interval calculation | None |
 | 20 #1068 | `Segments.lean` | `SegmentReadback` for construction, measures, extents and the places selected | 19 |
 | 21 #1069 | `Cells.lean` | `RowCellsLawful` for the table projections, any length reader and arbitrary unrelated cells | 19 |
-| 22 #1043 | `Join.lean` | All closed L3 results, including `ActualCellsLawful` for the cells used by L4 and the instantiated heap traversal for L13 | 2–21 |
+| 22 #1043 | `Join.lean` | All closed L3 results, including `ActualCellsLawful` for L4 and `ActualEntryChecks` for L13 | 2–21 |
 
 The common interface reads the one L13 view. For operations supplied later
 it binds explicit parameters with specifications over the same input and
 output types. It includes expanded argument positions, typed successors,
 the two independent reachability relations, the summary operations,
-layout witnesses and the machine's segment reader. Definitions needed
-below the statement modules belong at the existing model layer that
-owns the data. No model module should import its own proof to obtain an
-operation. Each producer proves its specification for its implementation.
+layout witnesses and the machine's segment reader. `TypeArguments.lean`
+and `TypeCells.lean` supply the computations used below the statements.
+The shared files imported by `Interface.lean` divide the remaining work.
+
+- `Domains.lean` separates the declaration, application, scope and
+  storage conditions. `InventorySources` supplies unique lookup from
+  the selected module verdicts. `TypedViewSources` supplies `Formed`,
+  `PassesFN6` and `ScopeTypes` and gives `SuccessfulRoots` after the
+  instance checks. The capability and placement decisions can still
+  reject an argument. Layout existence additionally requires a concrete
+  storage demand with no cycle below it.
+- `Expansion.lean` specifies #1050's `Encoding` operations through
+  `EncodingFaithful`. #1057 supplies the prefix and whole-input laws.
+  `Dependencies.lean` specifies #1060's `GraphOps` on written edges and
+  ties the diagnostics to `moduleStaged`. Calls of an instance follow
+  resolved calls in the original statements.
+- `Sources.lean` gives #1051's `withRows` projection and #1059's
+  `ViewOf` relation. #1061 relates that view to `succsOf` by
+  `Successors`. `Execution.lean` specifies #1062's `EntryCoverage` and
+  `WalksParts` on those same inputs. The later rule owns `ExpansionRule`,
+  `RuleSource` and `ExpansionCost`. Only `ConditionalCoverage` adds the
+  structural premise. The current statements require no such check.
+- `Storage.lean` specifies #1068's `SegmentOps` by `ReadsBack`.
+  #1069 takes any reader for `rowCells`. #1043 must use one reader for
+  both successful construction and the complete `actualCells` projection.
+
 Only the join supplies those implementations to the consumers and applies
 the implications in dependency order. It checks each new hypothesis at
 its source, including lookup in the program inventory, scoped arguments,

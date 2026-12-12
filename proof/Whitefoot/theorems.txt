@@ -152,6 +152,24 @@ AssignStoresOnce L3 open
 TypingFillsView L3 open
 Chapter6ReadsOnlyInterfaces L3 open
 
+# L3 shared statements and their composition (TypeProof/Interface.lean)
+ExpandedArguments L3 open
+HeapProjection L3 open
+SummaryFixedPoint L3 open
+InterfaceConstantsTyped L3 open
+ConstReadback L3 open
+InventorySources L3 open
+TypedViewSources L3 open
+WrittenEdges L3 open
+PartTypesFinite L3 open
+HeapWalkDecides L3 open
+LayoutCyclesBelow L3 open
+ExtentBounds L3 open
+SegmentReadback L3 open
+RowCellsLawful L3 open
+ActualCellsLawful L3 open
+ActualEntryChecks L3 open
+
 # #815 OwnProofs/Overlap.lean
 OverlapSound L4 proved overlapSound
 SameOrDisjointSound L4 proved sameOrDisjointSound

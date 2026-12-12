@@ -193,7 +193,8 @@ outside MOD-1 aed80c78e7b11cc7 a graph record's derivation and canonical stages 
 outside MOD-3 e91cad480b9ee40c constant dependencies are CONST-2's (part L3), group expansion and finite instantiation FN-3's and FN-6's (part L3), and layout STOR-6's (part L14)
 
 # Chapter 6, types, the type property table, typing, name resolution, constants
-# and generics: part L3.
+# and generics: part L3. TypeProof/Interface.lean collects the statements
+# and connects the TYPE-12 projections to parts L4 and L13.
 rule TYPE-12
 rule TYPE-9
 rule MSR-1

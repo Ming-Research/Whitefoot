@@ -1,0 +1,180 @@
+import Whitefoot.TypeProof.Domains
+
+/-! # FN-3 expansion and the two numberings of FN-2 parameters -/
+
+namespace Kernel
+namespace L3
+
+open Modules (DeclRef Site TyW Inst)
+
+def header (sc : NameScope) : List Kind :=
+  (expandParams sc sc.d.header.generics).map kindOf
+
+/-- The index of the introduction in the written header and the offset
+within its expansion. An ordinary parameter contributes offset zero. -/
+def origins (sc : NameScope) : List (Nat × Nat) :=
+  (Modules.indexed sc.d.header.generics).flatMap fun (i, g) =>
+    (List.range (expandParams sc [g]).length).map fun j => (i, j)
+
+def parameters (sc : NameScope) : List (Position × Nat × Nat) :=
+  (positions (header sc)).zip (origins sc)
+
+def constants (xs : List Argument) : List CArg :=
+  xs.filterMap fun | .constant c => some c | _ => none
+
+mutual
+/-- The part used for property lookup. Instance identity retains the
+entire list, including the functions nested inside nominal arguments. -/
+def typePart : Argument → Option Ty
+  | .typeParam j => some (.param j)
+  | .int b s => some (.int b s)
+  | .float b => some (.float b)
+  | .unit => some .unit
+  | .nominal d xs => some (.named d (typeParts xs) (constants xs))
+  | _ => none
+
+def typeParts : List Argument → List Ty
+  | [] => []
+  | a :: xs => (typePart a).toList ++ typeParts xs
+end
+
+def actual (xs : List Argument) (k : Kind) (j : Nat) : Option Argument :=
+  (xs.filter fun x => x.kind == k)[j]?
+
+mutual
+def substitute (xs : List Argument) : Argument → Option Argument
+  | .typeParam j => actual xs .ty j
+  | .fnParam j => actual xs .fn j
+  | .constant c => some (.constant (c.subst (constants xs)))
+  | .function r ys => (substituteList xs ys).map (.function r)
+  | .nominal d ys => (substituteList xs ys).map (.nominal d)
+  | a => some a
+
+def substituteList (xs : List Argument) : List Argument → Option (List Argument)
+  | [] => some []
+  | a :: ys => do
+    let b ← substitute xs a
+    let zs ← substituteList xs ys
+    return b :: zs
+end
+
+/-- An interface use forwards the binders followed by its member
+parameters. The binding case of Expands instead reads each entry in
+the declaring scope of the binding. -/
+def forwards (sc : NameScope) (gi : Nat) (g : Modules.Generic) : List Argument :=
+  g.binders.map (fun b =>
+    if Modules.isTypeId b then Argument.typeParam (typeParamIndex sc.d b)
+    else .constant (.param (constParamIndex sc.d b))) ++
+  (Modules.indexed (fnBinders sc)).filterMap fun (j, n) =>
+    if n.startsWith s!"#{gi}." then some (.fnParam j) else none
+
+def entryItem (e : Modules.BindEntry) : TyW :=
+  .fnArg e.fn e.targs.length :: e.targs.flatten
+
+/-- A relation on the written items, independent of the instance
+encoder. Reading a binding in its own scope and a nested argument at
+the point of the enclosing use keeps the two substitutions separate. -/
+inductive Expands : NameScope → Point → Site → List TyW → List Argument → Prop where
+  | nil (sc pt site) : Expands sc pt site [] []
+  | append (sc pt site x xs ys zs) :
+      Expands sc pt site [x] ys → Expands sc pt site xs zs →
+      Expands sc pt site (x :: xs) (ys ++ zs)
+  | const (sc pt site c a) : elabConst sc pt site c = .ok a →
+      Expands sc pt site [[.const c]] [.constant a]
+  | atom (sc pt site w t a) : elabTy sc pt site w = .ok t →
+      (∀ d ts cs, t ≠ .named d ts cs) → typePart a = some t →
+      Expands sc pt site [w] [a]
+  | nominal (sc pt site q n) (rest : TyW) (items d ts cs args) :
+      groupTarget sc pt site q = none →
+      takeItems (rest.length + 1) n rest = some (items, []) →
+      elabTy sc pt site (.name q n :: rest) = .ok (.named d ts cs) →
+      Expands sc pt site items args →
+      Expands sc pt site [.name q n :: rest] [.nominal d args]
+  | formal (sc : NameScope) (pt site) (q : Modules.Path) (j : Nat) :
+      (q.single?.bind fun nm => (fnBinders sc).findIdx? (· == nm)) = some j →
+      Expands sc pt site [[.fnArg q 0]] [.fnParam j]
+  | function (sc : NameScope) (pt site) (q : Modules.Path) (n : Nat) (rest : TyW) (items r args) :
+      (q.single?.bind fun nm => (fnBinders sc).findIdx? (· == nm)) = none →
+      Modules.resolveFn sc.pr sc.p sc.m sc.f q = some r →
+      takeItems (rest.length + 1) n rest = some (items, []) →
+      Expands sc pt site items args →
+      Expands sc pt site [.fnArg q n :: rest] [.function r args]
+  | binding (sc pt site q r b bsc target items args) :
+      groupTarget sc pt site q = some (.binding r b) →
+      scopeOf sc r b = some bsc → b.bindsTo = some (target, items) →
+      Expands bsc none b.site (items ++ b.entries.map entryItem) args →
+      Expands sc pt site [[.name q 0]] args
+  | group (sc pt site q n) (rest : TyW) (items r d gi g) :
+      groupTarget sc pt site q = some (.iface r d) →
+      takeItems (rest.length + 1) n rest = some (items, []) →
+      introductionOf sc r items = some (gi, g) →
+      Expands sc pt site [.name q n :: rest] (forwards sc gi g)
+
+/-- The function identity includes its complete ordered substitution. -/
+structure Instance where
+  fn : DeclRef
+  args : List Argument
+
+def root (r : DeclRef) : Instance := ⟨r, []⟩
+
+/-- Operations supplied by Arguments. A separate inverse on full
+identities is needed even when two arguments give the same property row. -/
+structure Encoding where
+  pack : Instance → Inst
+  unpack : Inst → Option Instance
+  write : Argument → Modules.TyRef
+  read : Modules.TyRef → Option Argument
+  expand : NameScope → Point → Site → List TyW → Option (List Argument)
+
+def EncodingFaithful (enc : Encoding) : Prop :=
+  (∀ r, enc.pack (root r) = ⟨r, [], []⟩) ∧
+  (∀ i, (enc.pack i).fn = i.fn ∧ enc.unpack (enc.pack i) = some i) ∧
+  (∀ a, enc.read (enc.write a) = some a) ∧
+  (∀ sc pt site ws xs, enc.expand sc pt site ws = some xs ↔ Expands sc pt site ws xs) ∧
+  (∀ sc pt site ws xs, Expands sc pt site ws xs →
+    let expanded := (expandArgs sc pt site ws).1
+    XArg.types expanded = typeParts xs ∧ XArg.consts expanded = constants xs ∧
+    expanded.map XArg.kind = xs.map fun a => match a.kind with
+      | .ty => "type" | .const => "const" | .fn => "fn") ∧
+  ∀ inv (i : Instance), Declarations inv → closedArgs i.args = true →
+    (∀ t ∈ typeParts i.args, Applied inv t) →
+    instanceArgs inv (typeParts i.args).length (enc.pack i).tys =
+      some (typeParts i.args, constants i.args)
+
+def Numbering (ks : List Kind) : Prop :=
+  (positions ks).length = ks.length ∧
+  (∀ i k, ks[i]? = some k →
+    (positions ks)[i]? = some ⟨i, k, (ks.take i).count k⟩) ∧
+  (∀ i k j, ordinal? ks k j = some i ↔ (positions ks)[i]? = some ⟨i, k, j⟩) ∧
+  ∀ xs : List Argument, xs.map Argument.kind = ks →
+    ∀ p ∈ positions ks, substitute xs (.formal p.kind p.index) = xs[p.ordinal]?
+
+end L3
+
+def ExpandedArguments : Prop :=
+  (∀ ks, L3.Numbering ks) ∧
+  (∀ sc, (L3.parameters sc).map Prod.fst = L3.positions (L3.header sc) ∧
+    (L3.parameters sc).map Prod.snd = L3.origins sc) ∧
+  (∀ xs a b, L3.substitute xs a = some b →
+    b.kind = a.kind ∧
+    (L3.typePart b = (L3.typePart a).map (Ty.subst (L3.typeParts xs) (L3.constants xs)))) ∧
+  (∀ inv ctx site d ts cs decl, Inventory.find? inv d = some decl →
+    instantiationFaults inv ctx site (.named d ts cs) = [] →
+    ts.length = decl.tparams.length ∧ (cs.length = decl.cparams ∨ (cs = [] ∧ L3.RuntimeForm d))) ∧
+  ∃ enc, L3.EncodingFaithful enc
+
+/-- Both prefix readers must leave the exact tail. The instance reader
+consumes whole arguments, so trailing tokens are errors. -/
+def ConstReadback : Prop :=
+  (∀ nt a tail extra,
+    let r := CArg.toTyRef nt a
+    CArg.ofTyRef nt (r.length + 1 + extra) (r ++ tail) = some (a, tail)) ∧
+  (∀ inv nt nc t tail extra, L3.Declarations inv → L3.Applied inv t → L3.Scoped nt nc t →
+    let r := Ty.toTyRef nt t
+    Ty.ofTyRef inv nt (r.length + 1 + extra) (r ++ tail) = some (t, tail)) ∧
+  (∀ inv nt (r : Modules.TyRef) tail x, Ty.ofTyRef inv 0 (r.length + 1) r = some (x, tail) →
+    tail ≠ [] → instanceArgs inv (nt + 1) [r] = none) ∧
+  ∀ inv (r : Modules.TyRef) tail a, CArg.ofTyRef 0 (r.length + 1) r = some (a, tail) →
+    tail ≠ [] → instanceArgs inv 0 [r] = none
+
+end Kernel
