@@ -58,7 +58,7 @@ TablesClosed L2 proved tablesClosed
 LoweringExact L2 open
 
 # #875 SyntaxProof/Delivery.lean
-DeliveryRecursionExact L2 open
+DeliveryRecursionExact L2 proved deliveryRecursionExact
 
 # #864 SyntaxProof/Compose.lean
 AtomOnlyPositionsDeriveNoCall L2 open
