@@ -2,6 +2,105 @@ import Whitefoot.ConcurrencyLemmas
 
 /-! # Protection of prospective accesses and pending reduction targets (#1032)
 
-This part proves `MemberPlacesStable` of `ConcurrencyLemmas.lean`.
-The other parts of the member simulation use only its statement.
+The actual history protects the frame before the isolated row is
+inspected. At a nested launch the starter already has its targets.
 -/
+
+namespace Kernel
+
+variable {C P : Type} [Code C P] {c : C} {env : Env}
+
+private theorem appendPath {a b d : Machine P} (ab : Reaches c env a b)
+    (bd : Reaches c env b d) : Reaches c env a d := by
+  induction ab with
+  | refl => exact bd
+  | step u v w s step _ ih => exact .step u v d s step (ih bd)
+
+/-- The frame applies on the actual path from entry, including when
+the interval starts at a nested launch. -/
+private theorem preserves (frame : MemberPlaceFrame) {start m : Machine P} {y : StrandId}
+    {p : Place} (reached : Reaches c env (Machine.start c) start)
+    (apart : OutsideFootprint c env start m y p) : OutsidePreserves c env start m y p := by
+  intro u v s before step after outside
+  exact frame C P c env u v s p (appendPath reached before) step
+    (apart u v s before step after outside)
+
+/-- The member's own frame is protected before we know which of its
+references the next row uses. -/
+private theorem bindingsAgree (frame : MemberPlaceFrame) {start m n : Machine P}
+    {y : StrandId} {k : MemberKey} {st : Strand P} (hist : MemberHistory c env start m y k st)
+    (pos : MemberPosition c env m y k st start n) : MemberBindingsAgree m n st := by
+  intro f fs frames name
+  obtain ⟨_, _, path, step, rest, _⟩ := pos.birth
+  obtain ⟨t, ht, _, _, acts, _⟩ := hist.live m rest (.refl m)
+  have eq : t = st := Option.some.inj (ht.symm.trans pos.strand)
+  subst t
+  have own := (acts f (by rw [frames]; exact List.mem_cons_self)).1
+  obtain ⟨solo, _, _, agree⟩ := pos.control
+  apply agree (Place.binding f.act name) (by trivial)
+  apply preserves frame (path.tail step)
+  intro u v s before move after outside
+  obtain ⟨same, apart⟩ := (hist.outside u v s before move after outside).2 f.act own
+  rintro (⟨e, he, a, ha, _, overlap⟩ | ⟨act, label, root, changed⟩)
+  · rw [apart e he a ha name] at overlap
+    cases overlap
+  · change Root.binding f.act name = Root.binding act label at root
+    cases root
+    exact changed same
+
+/-- The need and the conditional store comparison refer to the same
+isolated strand, even if the need has no access event. -/
+private theorem agrees {start m n : Machine P} {y : StrandId} {k : MemberKey} {st : Strand P}
+    (pos : MemberPosition c env m y k st start n) {p : Place} (need : MemberNeeds c env n y p)
+    (kept : OutsidePreserves c env start m y p) : PlaceAgrees m.store n.store p := by
+  obtain ⟨t, ht, _, agree⟩ := pos.control
+  obtain ⟨r, hr, storage, _⟩ := need
+  have eq : r = t := Option.some.inj (hr.symm.trans ht)
+  subst r
+  exact agree p storage kept
+
+/-- A mark can write and an operation also reads, even with no
+contributions. Both use the target selected by the starter. -/
+private theorem reductionPlace (st : Strand P) (cl : Cell) (a : Access)
+    (h : a ∈ cl.reductionAccesses st.reach) : a.place = st.reached cl.cell := by
+  cases family : cl.family <;> simp [Cell.reductionAccesses, family] at h
+  · rcases h with rfl | rfl <;> rfl
+  · subst a
+    rfl
+
+theorem memberPlacesStable_of (frame : MemberPlaceFrame) (lineage : MemberLineage)
+    (sources : MemberPlaceSources) (ordinary : MemberOrdinaryPlaces)
+    (objects : MemberObjectPlaces) : MemberPlacesStable := by
+  intro C P Q _ c env J V den T m facts y k st member taken running unfinished
+  constructor
+  · intro start n pos
+    have hist := lineage C P Q c env J V den T m facts y k st start member taken running
+      pos.strand unfinished pos.birth
+    have src := sources C P Q c env J V den T m facts y k st start n hist pos
+      (bindingsAgree frame hist pos)
+    have apart := (ordinary C P Q c env J V den T m facts y k st start hist).1 n pos src
+    obtain ⟨_, _, path, step, _⟩ := pos.birth
+    have base : OrdinaryNeedsAgree c env m n y := by
+      intro p need kind
+      exact agrees pos need (preserves frame (path.tail step) (apart p need kind))
+    have kept := objects C P Q c env J V den T m facts y k st start n hist pos src base
+    intro p need
+    cases root : p.root with
+    | binding | constant | state => exact base p need (by rw [root]; trivial)
+    | frozen o => exact agrees pos need (kept p need ⟨o, .inl root⟩)
+    | word o => exact agrees pos need (kept p need ⟨o, .inr root⟩)
+  · intro b ids n wait
+    obtain ⟨start, paused⟩ := wait.paused
+    obtain ⟨before, s, path, first, through, fresh, born, _⟩ := paused.birth
+    obtain ⟨entry, _, _, _, _, _, _, launch, rest⟩ := wait.launch
+    have birth : MemberStart c env m y k start :=
+      ⟨before, s, path, first, appendPath through (.step _ _ _ _ launch rest), fresh, born, taken⟩
+    have hist := lineage C P Q c env J V den T m facts y k st start member taken running
+      wait.current unfinished birth
+    have apart := (ordinary C P Q c env J V den T m facts y k st start hist).2 b ids n wait
+      through (facts.sites b wait.launch).1
+    intro cl listed a access
+    rw [reductionPlace b.starter cl a access]
+    exact preserves frame (entry.tail launch) (apart cl listed)
+
+end Kernel
