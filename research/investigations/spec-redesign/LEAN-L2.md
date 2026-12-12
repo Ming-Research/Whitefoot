@@ -475,6 +475,32 @@ main times from nothing. Add only the former to the column's slowest
 recorded build from nothing. A projected overrun in either row goes
 to the owner.
 
+Item 870's paired builds on 2026-12-12 used main at `410202edb` and
+the change at `43f2c840c`. A temporary addition to the syntax driver
+in the fast check verified the two copies of `proof/` by their Git
+tree IDs (`7d4bd38f8` for main, `566aa885a` for the branch), excluding
+the timing code itself. It timed only Lake's build of the default
+targets in the same path for each copy. For a cached reading it first
+restored a fresh copy of the directory left by main. Each reading
+printed on completion. Times in seconds, with the last column giving
+the entire temporary `proof-syntax` stage against the 900 s timeout.
+
+| Run | CPU | Main from nothing | Branch over main | Branch from nothing | Stage |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 48967364575 | EPYC 7763 | 396.386 | 90.872, 89.837 | — | 585.16 |
+| 48967370074 | Xeon 8370C | 357.896 | 83.386, 82.510 | — | 531.19 |
+| 48967373970 | EPYC 9V45 | 228.206 | — | 239.341 | 472.27 |
+| 48967367340 | Xeon 8573C | 350.189 | — | stopped | 700.73 |
+
+The probe stopped itself at 700 s in run 48967367340 (exit 124).
+Only its main reading counts. The completed pair on EPYC 9V45 added
+11.135 s. Lake reported 759 jobs on main and 790 on the branch, with
+97 built jobs in each of the four cached readings. The Xeon 8370C
+has no column and uses the largest Linux limit. All four readings
+of main alone exceeded their limits. The 10 s budget for the syntax
+comparison does not cover the temporary builds. The ordinary stage
+took 4.61 s in run 48966746761.
+
 A change to the shared files below the statements rebuilds most of the
 library with the cache restored. Item 504's change edits `Analysis.lean` and
 `Delivery.lean`, which much of the library imports; its first form edited
