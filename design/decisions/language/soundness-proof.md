@@ -83,6 +83,10 @@ Part L4's block H joins four parts by their statements, one each for trace balan
 - replaced: block H as one item in `Handles.lean` was on main; the architect changed it for the owner, because the shared corrections and trace proofs would wait for all the other proofs and the work could not proceed in parallel.
 - rejected: an agent proposed proving four release clauses together and pairing the terminal clause with handle counting; the architect rejected it for the owner, because the shared corrections would arrive later and one item would still have to prove both counting and termination.
 
+### decision l4-checks-re-slice-bounds-at-formation
+L4 checks each re-slice against the elements available at formation after earlier bindings in the node, even if a later binding replaces its result.
+- rejected: an agent proposed requiring the upper bound at formation only as a premise of the length theorem; the architect rejected it for the owner, because the shared check would still admit a truncated slice and each use of the theorem would need a separate proof of the bound.
+
 ### decision captured-symbols-are-kept-by-a-premise
 The Lean model's statements about runs take as a premise that a step keeps the value of each captured symbol a valid reference names, and of every symbol of a waiting frame.
 - rejected: an agent proposed that the machine record each captured value in its trace and the valuation be read from it; the owner rejected it, because the machine and its record change, every block's proofs follow, and a symbol read again still needs a rule.

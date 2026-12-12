@@ -508,7 +508,8 @@ statements read of code:
     step, a reference that one of the locations it is bound to selects in the
     store before the step. It must also match the selection its last
     binding captured after the node's earlier bindings (`boundRefsHeld`,
-    `resolvePlaceWith`, `formedRefs`). A step that writes a value in place of the
+    `resolvePlaceWith`, `formedRefs`). Every binding must resolve, including
+    a re-slice whose result a later binding replaces. A step that writes a value in place of the
     reference records none, so `refBindsMatch` alone does not judge it, and a
     loop head's cover selects every place under its anchor and no length, so
     the location alone does not fix the reference;
@@ -2037,13 +2038,12 @@ had yet. For the node acceptance lemma used below, see
   (`stepStrand`, `applyControl`, the members', joins', pending and atomic
   steps) must be shown to keep `m.walks` but at a creation a running frame's
   row ends with, where `CreationsWalkTheirType` gives the walk.
-- `RangeLenIsDifference`: the formation binds what `resolvePlaceWith` selects
-  (`boundRefsHeld`), so a range over one place has `hi - lo` elements by
-  `selStep`; over a range reference's elements, `hi` at most their number
-  needs the formation's `rangeRejection` to be none, which gives the state's
-  `leLen` fact: a lemma that the events of a node of an accepted program
-  reject nothing in the state on entry (`accepted`, `settle`, `runPass`).
-- `ResolveAgreesWithConcretize`: that lemma for the first event's places
+- `RangeLenIsDifference` uses the
+  [selection at formation](#which-binding-does-the-length-check-see-1078).
+  An entry fact about a reference can describe a longer selection.
+- `ResolveAgreesWithConcretize`: a lemma that the events of a node of an
+  accepted program reject nothing starting from the state on entry
+  (`accepted`, `settle`, `runPass`), applied to the first event's places
   (`accessRejection`), an invariant of the analysis that every holder is a
   reference-declared variable, and lemmas of concretization over
   `Loc.extend` and of a cover's anchor covering what `selStep` selects below
@@ -2289,15 +2289,36 @@ formation argument was being adapted to the new binding order.
 - In `pageAfterRebind`, changing the target of the first binding from
   `a` to `b` changed the page's size from one to two. The statement's
   `lenOf` still gave one in both runs. The page clause in
-  `proof/Whitefoot/OwnStatements.lean` reads the written base in the
+  `proof/Whitefoot/OwnStatements.lean` read the written base in the
   node's entry store, before the rebinding.
 - In `sliceAfterShortening`, the two requests both returned one element.
   The guards checked the cover at node 4 and the listed facts there.
   `rangeRejection` asks about the written base for a cover. At entry
   both upper bounds hold of `cur`, but after the first event only the
   smaller one does. `ProvesHolds` in `proof/Whitefoot/Realizes.lean`
-  interprets queries at entry. The fixture checks facts at the formation
-  node, not a proof of that quantified premise across a whole run.
+  interprets queries at entry. The fixture checks the facts at node 4
+  only. `Lowered.pr` in `proof/Fixtures/Lowering.lean` ignores the node
+  number and supplies the same facts even before `cur` is bound. This
+  example tests the node check and cannot establish `ProvesHolds` for
+  the whole run.
+
+To test whether a later binding hides an invalid formation, repeat both
+prefix requests with a final legal one-element binding of the same
+destination. Only the two-element requests should fail `boundRefsHeld`,
+with or without that last event. In
+[49001903397](https://github.com/Ming-Research/Whitefoot/actions/runs/49001903397/job/150720397380)
+on `311cc81c0`, both two-element requests passed that check and had no
+unrealized step. Both one-element controls passed. The page comparison
+again read one instead of two after the change of target.
+
+The shared formation check now uses `formationStep` before taking a
+slice of an element list. It compares the requested upper endpoint
+with the input length. `formedRefs` keeps each result, so requiring
+every formation to succeed also covers earlier bindings of the same
+name. The machine still takes the available elements. The fixture
+checks that a request for two produces one and fails realization at
+node 4. A premise local to the length theorem would have left that
+step admissible to other proofs.
 
 ### Where to supply the missing facts
 
@@ -2414,13 +2435,13 @@ The following proof strategies remain to be verified in the other parts.
   `RowStep.toStepR` adds only fields, payloads and measures, so a leading
   reference step and any subscript come from the argument. The proof
   still has to carry validity and liveness back across preceding operands.
-- For REF-4 use the last binding's `locHolds` on an exact extended path.
-  Its bound and its selection refer to the same store, so a slice of a
-  list there has the prescribed length. For a cover, use the bound on
-  the written base in `rangeRejection`, interpreted by `ProvesHolds`,
-  and the selection required by `boundRefsHeld`. Neither argument needs
-  all bindings of the node to be unchanged. A page takes its extent
-  from the descriptor read by `selStep`.
+- For REF-4, `RangeLength.lean` recovers the last binding from
+  `boundRefsHeld` and separates its final step from the base resolved
+  after all preceding events. For both exact paths and covers, a range
+  over storage has one place per offset. For a re-slice, the bound
+  checked on the selected elements ensures that dropping `lo` leaves
+  at least `hi - lo` elements. A page takes its extent from the length
+  word of the descriptor of that same selected base.
 - For object walks, `reached_shape` in `OwnProofs/Common.lean` restricts
   the induction to the running strand and its pending steps. Use
   `CreationsWalkTheirType` when a creation appends to `walks`. The

@@ -672,7 +672,8 @@ def NoReferenceInValues : Prop :=
 
 /-- REF-4, lines 3 and 5: in a realized run, the range reference a formation
 binds holds `hi - lo` elements, and a page reference the elements of its
-captured extent `[k * B, min((k + 1) * B, len))`. -/
+captured extent `[k * B, min((k + 1) * B, len))`. The page's base is the
+one selected after the preceding bindings of the node. -/
 def RangeLenIsDifference : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
     (f : Frame P) (fn j : Nat), R.runs m st f fn j →
@@ -682,7 +683,8 @@ def RangeLenIsDifference : Prop :=
         ∃ q es, store.root? (.binding f.act r) = some (.range q es) ∧ es.length = R.val m f hi - R.val m f lo) ∧
       (∀ r (base : RPlace Ty) t k, node.evs.getLast? = some (.formRef r (base.extend [.page t k])) →
         ∃ q es n, store.root? (.binding f.act r) = some (.range q es) ∧
-          lenOf R.tc (R.val m f) m.store f.act base = some n ∧
+          formationBase (ctxAt R.tc (R.pr fn) b j) (R.val m f) m.store f.act node.evs base = some (.one q) ∧
+          wordAt m.store q Layout.len = some n ∧
           es.length = min ((R.val m f k + 1) * R.tc.pageSize t) n - R.val m f k * R.tc.pageSize t)
 
 /-- REF-2, line 1: in a realized run, a reference the static judgment holds

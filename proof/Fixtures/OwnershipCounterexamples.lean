@@ -5211,7 +5211,9 @@ def pageAfterRebind (target : String) : Lowered :=
 
 def pageBaseLen (l : Lowered) : Option Nat := do
   let (m, f, _) ← stepAt l (0, 3)
-  lenOf cells id m.store f.act (via "r")
+  let (c, _, node) ← nodeAt? cells l.prog l.pr 0 3
+  let .one q ← formationBase c id m.store f.act node.evs (via "r") | none
+  wordAt m.store q Layout.len
 
 #guard premisesHold (pageAfterRebind "a") && premisesHold (pageAfterRebind "b")
 #eval expectEq "page through the old binding" (checkRun (pageAfterRebind "a")).findings []

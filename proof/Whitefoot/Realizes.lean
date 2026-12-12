@@ -1148,8 +1148,10 @@ def Held.sel? : Held → Option Sel
 newest first. A binding captures its selection, including a range's base
 and ordered elements. Only a name not yet bound in this node reads its entry reference.
 An earlier binding whose resolution failed shadows that reference too. -/
-def resolvePlaceWith (tc : TypeCells Ty) (b : Body Ty) (val : Valuation) (st : Store) (act : ActId)
+def resolvePlaceWith (step : Sel → StepR Ty → Option Sel) (b : Body Ty) (st : Store) (act : ActId)
     (refs : List (String × Option Sel)) (p : RPlace Ty) : Option Sel :=
+  let visit := fun (acc : Option Sel) s => acc.bind fun sel => step sel s
+  let direct := fun (q : RPlace Ty) => q.steps.foldl visit (rootSel st act q.root)
   match p.root, p.steps with
   | .binding r, .deref :: rest =>
     if b.isRef r then
@@ -1157,16 +1159,16 @@ def resolvePlaceWith (tc : TypeCells Ty) (b : Body Ty) (val : Valuation) (st : S
         match refs.lookup r with
         | some sel => sel
         | none => (st.root? (.binding act r)).bind Held.sel?
-      rest.foldl (fun acc s => acc.bind fun sel => selStep tc val st sel s) start
-    else concretize tc val st act p
-  | _, _ => concretize tc val st act p
+      rest.foldl visit start
+    else direct p
+  | _, _ => direct p
 
 /-- The run-time resolution of a written place in the given store [REF-1].
 A referent step through a reference variable uses its captured selection.
 Only the remaining steps evaluate their own symbols under `val`. -/
 def resolvePlace (tc : TypeCells Ty) (b : Body Ty) (val : Valuation) (st : Store) (act : ActId)
     (p : RPlace Ty) : Option Sel :=
-  resolvePlaceWith tc b val st act [] p
+  resolvePlaceWith (selStep tc val st) b st act [] p
 
 /-- The place an event forms for reference variable `x` it binds: a
 formation's place, a range formation's base extended by its range step, or a
@@ -1178,14 +1180,30 @@ def Ev.formedPlace (c : Ctx Ty) (x : String) : Ev Ty → Option (RPlace Ty)
   | .selectRef p v bs => (bs.find? (·.1 == x)).map fun (_, i) => p.extend [.payload v i]
   | _ => none
 
+/-- A re-slice owes its upper bound against the elements selected at
+formation [REF-4]. A cover's anchor and the node's entry reference can
+both be longer than this selection. -/
+def formationStep (tc : TypeCells Ty) (val : Valuation) (st : Store)
+    (sel : Sel) (s : StepR Ty) : Option Sel :=
+  match sel, s with
+  | .elems _ es, .range _ _ hi =>
+    if val hi ≤ es.length then selStep tc val st sel s else none
+  | _, _ => selStep tc val st sel s
+
 /-- Capture each binding in source order [REF-1]. All payload binders of
 one selection read the same earlier bindings. A later rebinding leaves
 the selections already captured through that name unchanged. -/
 def formedRefs (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (evs : List (Ev Ty)) :
     List (String × Option Sel) :=
   evs.foldl (fun refs e =>
-    let resolveAtEvent := resolvePlaceWith c.tc c.body val st act refs
+    let resolveAtEvent := resolvePlaceWith (formationStep c.tc val st) c.body st act refs
     (e.boundRefs.map fun x => (x, (e.formedPlace c x).bind resolveAtEvent)) ++ refs) []
+
+/-- Resolve a base just before the last formation, using the bindings
+captured by the preceding events. -/
+def formationBase (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId)
+    (evs : List (Ev Ty)) (p : RPlace Ty) : Option Sel :=
+  resolvePlaceWith (formationStep c.tc val st) c.body st act (formedRefs c val st act evs.dropLast) p
 
 /-- Whether a held reference is the selection `sel`: a plain reference its
 one place, a range reference its base and elements. -/
@@ -1194,7 +1212,8 @@ def Held.selects : Held → Sel → Bool
   | .range b es, .elems b' es' => b == b' && es == es'
   | _, _ => false
 
-/-- Whether each reference variable an event of a node binds (`Ev.boundRefs`)
+/-- Each formation must succeed, even one a later binding replaces.
+Each reference variable an event of a node binds (`Ev.boundRefs`)
 holds, in the store `store` the step leaves, a reference that one of the
 locations it is bound to selects in the store `st` before the step, and that
 is exactly the selection captured at its last binding (`formedRefs`)
@@ -1205,6 +1224,7 @@ so the location alone does not fix the reference either. -/
 def boundRefsHeld (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (st0 : AState Ty)
     (evs : List (Ev Ty)) (store : Store) : Bool :=
   let refs := formedRefs c val st act evs
+  refs.all (·.2.isSome) &&
   (evs.flatMap Ev.boundRefs).all fun x =>
     match store.root? (.binding act x), boundTargets c x st0 evs with
     | some h, some ls =>
