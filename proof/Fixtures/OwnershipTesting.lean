@@ -740,21 +740,6 @@ private theorem extentBound (moving : Bool) (t : T) (_ : (table moving).segmente
     | succ j => cases j <;> simp [extent, hn] at h <;> omega
   · simp [extent, hn] at h
 
-private theorem lawful (moving : Bool) : LawfulCells (table moving) := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
-  · intro _ _ _ _ _ _ _ _ _ _ h
-    exact h
-  · intro _ _ _ _ _ h
-    exact h
-  · intro _ _
-    rfl
-  · intro _ _
-    rfl
-  · intro t ht
-    exact ⟨rfl, extentBound moving t ht⟩
-  · intro _ _
-    rfl
-
 /-- The fixture lowering has no segment step. Supply the call's reference
 read and the range passed at that read, identical under both tables. -/
 def program : Lowered :=
@@ -836,12 +821,6 @@ def bounds (moving : Bool) : Option (Bool × Bool) := do
 #eval expectEq "segment bound on anchor, then excluding a segment in the suffix"
   ([false, true].map bounds) [some (true, false), some (true, false)]
 
-/-- Changing an element or a part of it leaves the boundaries of its
-containing run alone [OP-13, REF-4], even during a take. -/
-def Stable {Ty : Type} (tc : TypeCells Ty) : Prop :=
-  ∀ t, tc.segmented t = true → ∀ (v v' : Owned) (j : Nat) (s : Path) (w : Option Owned),
-    v.setAt (Layout.slots :: j :: s) w = some v' → ∀ i, tc.segmentExtent t v i = tc.segmentExtent t v' i
-
 private theorem lenFromFirst (heap : Bool) (tag : Nat) (ps : Parts) :
     storedLen (.agg heap tag ps) =
       match ps.get? 0 with
@@ -862,27 +841,42 @@ private theorem lenKept {v v' : Owned} {j : Nat} {s : Path} {w : Option Owned}
     rw [lenFromFirst, lenFromFirst, WinFacts.get?_set?_ne _ _ _ _ 0 hs (by decide)]
   | _ => simp [Owned.setAt] at h
 
-example : Stable (table false) := by
-  intro t _ v v' j s w h i
-  change extent false v i = extent false v' i
-  simp [extent, boundary, lenKept h]
+private theorem fixedLawful : LawfulCells (table false) := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro _ _ _ _ _ _ _ _ _ _ h
+    exact h
+  · intro _ _ _ _ _ h
+    exact h
+  · intro _ _
+    rfl
+  · intro _ _
+    rfl
+  · intro t ht
+    refine ⟨rfl, extentBound false t ht, ?_⟩
+    intro v v' j s w h i
+    change extent false v i = extent false v' i
+    simp [extent, boundary, lenKept h]
+  · intro _ _
+    rfl
 
-/- The table that loses coverage at the second write violates the cell
-law on that very write. Check both the lost witness and the reason. -/
-example : ¬ Stable (table true) := by
+/- The first write moves the boundary, leaving the second write outside
+the segment the caller selects. -/
+private theorem movingNotLawful : ¬ LawfulCells (table true) := by
   intro h
   have store : (full [u 0, u 0]).setAt [Layout.slots, 0] (some (u 1)) = some (full [u 1, u 0]) := by
     simp [full, storage, Layout.slots, Parts.ofList, Owned.setAt, Parts.get?, Parts.set?]
-  have bad := h "Segments<u64>" (by decide) (full [u 0, u 0]) (full [u 1, u 0])
-    0 [] (some (u 1)) store 0
+  have bad := h.segmentExtent_setAt "Segments<u64>" (by decide) store 0
   change extent true (full [u 0, u 0]) 0 = extent true (full [u 1, u 0]) 0 at bad
   simp [extent, storedLen, boundary, full, storage, Layout.slots, Parts.ofList, Owned.at?, Parts.get?, u] at bad
 
 #eval expectEq "unstable cell loses coverage only after changing the first element"
   (witnesses true) (some (true, false))
 
-example : ¬ LawfulCells (table true) := by
-  simp [lawful]
+#print axioms extentBound
+#print axioms lenFromFirst
+#print axioms lenKept
+#print axioms fixedLawful
+#print axioms movingNotLawful
 
 end SegmentCall
 

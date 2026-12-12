@@ -958,9 +958,9 @@ def accessMatches (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActI
 
 /-- Whether the machine's accesses of a step are, in order, the node's: of
 the same kind and update mark, a marked access at the pending destination
-[OP-12], at a place one of the node's locations selects with each
-subscript below its base's `len` and each range's end at most it, by the
-values the symbols have (`Loc.boundedAt`) [OP-4, REF-4]. -/
+[OP-12], at a place one of the node's locations selects. On the exact
+path or cover anchor, `Loc.boundedAt` checks each subscript below its
+base's `len` and each range's end at most it [OP-4, REF-4]. -/
 def accessesMatch (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (dest : Option Place) :
     List Access → List (SAccess Ty) → Bool
   | [], [] => true
@@ -1052,16 +1052,12 @@ def locSelects (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) 
        | none => true)
 
 /-- Whether a reference with targets `ts` and range base `base` is one that a
-location selects in a store (`locSelects`), with each subscript of the
-location's known prefix below its base's `len` and each range's end at most
-it, by the values the symbols have (`Loc.boundedAt`) [OP-4, REF-4]. The bound
-cannot be read back from the places a reference holds: a ring's slot map
-sends an offset past its capacity to the slot of an offset below it. A
-location with a segment step is never bounded (`boundedIn`), since no cell
-bounds a segment's extent and `OverlapSound` says nothing of such a place: a
-step that writes a reference through a segment step, or makes an access
-through one, therefore realizes no node, and no statement about runs speaks of
-a run that takes such a step. -/
+location selects in a store (`locSelects`), with its known prefix bounded
+there (`Loc.boundedAt`) [OP-4, REF-4]. A ring can map an offset past its
+capacity to the same slot as an offset below it, so the places alone do
+not establish the bound. A segment step fails this check on an exact path
+or a cover's anchor. A segment in the suffix of a cover can still select
+the range passed at a call (`argsMatch`). -/
 def locHolds (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (l : Loc Ty)
     (ts : List Place) (base : Option Place) : Bool :=
   locSelects tc val st act l ts base && l.boundedAt tc val st act
@@ -1583,6 +1579,9 @@ A type whose row gives a range kind, is paged or is a run of segments
 has an injective slot map, so that the elements a range, a page, a
 segment or `all` selects are distinct slots. A segment's extent in a
 run of segments of [WIN-1]'s shape lies within its `len` [OP-4].
+Construction fixes the boundaries [OP-13, REF-4]. Editing an element or
+any part of it preserves every extent, even while a take leaves a hole.
+Replacing the entire run may give it different boundaries.
 No primitive type is a handle [TYPE-1], so a primitive value owns
 nothing where a binding stays live or is overwritten (`scopesClosed`,
 `resultsLandDead`). Part L3, which models the table, discharges these facts. -/
@@ -1592,9 +1591,19 @@ def LawfulCells (tc : TypeCells Ty) : Prop :=
   (∀ t, tc.rangeKind t ≠ none → (tc.subscript t).injective = true) ∧
   (∀ t, 0 < tc.pageSize t → (tc.subscript t).injective = true) ∧
   (∀ t, tc.segmented t = true → (tc.subscript t).injective = true ∧
-    ∀ (v : Owned) (i a b : Nat), windowShaped tc t v = true → tc.segmentExtent t v i = some (a, b) →
+    (∀ (v : Owned) (i a b : Nat), windowShaped tc t v = true → tc.segmentExtent t v i = some (a, b) →
       ∃ n, storedLen v = some n ∧ a ≤ b ∧ b ≤ n) ∧
+    ∀ (v v' : Owned) (j : Nat) (rest : Path) (w : Option Owned),
+      v.setAt (Layout.slots :: j :: rest) w = some v' → ∀ i, tc.segmentExtent t v i = tc.segmentExtent t v' i) ∧
   (∀ t, tc.primitive t = true → tc.handle t = false)
+
+omit [DecidableEq Ty] in
+/-- A slot edit preserves both the extent of each segment and which indices have one. -/
+theorem LawfulCells.segmentExtent_setAt {tc : TypeCells Ty} (h : LawfulCells tc) (t : Ty)
+    (ht : tc.segmented t = true) {v v' : Owned} {j : Nat} {rest : Path} {w : Option Owned}
+    (edit : v.setAt (Layout.slots :: j :: rest) w = some v') (i : Nat) :
+    tc.segmentExtent t v i = tc.segmentExtent t v' i :=
+  (h.2.2.2.2.1 t ht).2.2 v v' j rest w edit i
 
 omit [DecidableEq Ty] in
 /-- The capacity bound supplied by the type table, independent of injectivity. -/

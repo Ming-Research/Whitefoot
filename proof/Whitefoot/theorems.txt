@@ -217,7 +217,7 @@ ReturnAgrees L4 open
 SuspendedFramesAgree L4 open
 CreateKeepsSuspended L4 open
 
-# #1083 OwnProofs/Aliasing.lean
+# #1147 OwnProofs/Aliasing.lean, using the segment law (#1083) and single-call coverage (#1148)
 CallAliasing L4 open
 
 # #820 and #934 OwnProofs/Consequences.lean
