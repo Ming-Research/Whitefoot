@@ -1897,15 +1897,33 @@ conjunct. Item 923 merged meanwhile (`4cd1c7b8f`) with the clause
 above), so item 922 makes the other two corrections and restates the three
 sections.
 
-Three runs of the `proof` check on 2026-12-12 tried them. The two
-experiments are commits beside the branch, not on it. Each run's build
-reported the errors listed and no other.
+Four runs of the `proof` check on 2026-12-12 tried them. The three
+experiments are commits beside the branch, not on it. Each of the first
+three runs' builds reported the errors listed and no other, and the fourth
+passed.
 
 | Commit | Run | What was built | What the build reported |
 | --- | --- | --- | --- |
 | `c2a97aebb` | 49020218916 | the branch with item 923 merged, no correction of item 922's | `firstUnrealized writeCoverAnchor` is `some "function 0 node 4"`, where the section expected `none`; `staleTarget`'s first findings are `RowEventsAgree at function 0 node 9`, then `RowInvalidationSound at function 0 node 9: y`, the finding the harness's check of the row statements now gives (`rowFindings`) |
 | `a37ac240a` | 49020221967 | `c2a97aebb` with the two definitions changed and the proofs that read them repaired | `emptyUnderWrite`'s `.apart` answer holds at no machine of function 1; a check of every listed fact at every machine was too wide, since a bound listed for a function does not hold before its binding is initialized; `staleTarget` no longer meets the judged premises, since the model rejects it. `rejectionsOf staleTarget` is `["REF-2 at node 10"]`, and `y` at node 9 holds `.cover ⟨arr, []⟩ (8, "y") []` and no cover of identity `(8, "x")` |
 | `d1bc30cb3` | 49020878183 | main at `7fa195695` with the same changes, the check narrowed to `.apart` answers, a program `emptyBeside`, and one theorem left unproved on purpose | the axiom check names the unproved theorem alone, so `contribute_has`, `Paths.add` and `overlapSound` are proved as repaired; two guards of `staleKey` (`proof/Fixtures/OwnershipHeaderTesting.lean`), below |
+| `f1cfdbb98` | 49021937656 | the branch at `c90966e08` with the same two definitions and the three proofs repaired, the three sections' guards and `staleKey`'s two restated, `emptyBeside`, and the check of `.apart` answers over the accepted cases | the check passed: every guard below, the theorem table and the axiom check |
+
+The guards of run 49021937656; each value differs from the one the runs
+before the corrections gave (48999350228 for the three sections, 48513279561
+for `staleKey`). `firstUnrealized writeCoverAnchor` is
+`some "function 0 node 4"`, by item 923's clause. `emptyUnderWrite`'s
+`.apart` answer fails at five machines of function 1, at each of its four
+nodes (`apartFailing`), while `premisesHold` stays true: the instance misses
+`ProvesHolds`, which no judgment of the program decides.
+`rejectionsOf staleTarget` is `["REF-2 at node 10"]`, `y` at node 9 holds
+`.cover ⟨arr, []⟩ (8, "y") []` and no cover of identity `(8, "x")`, and `x`
+holds `.cover ⟨arr, []⟩ (8, "x") []`. `staleKey`'s pass settled again from
+the emptied inner header gives `["REF-2 at node 5"]`, and its summaries
+equal the settled ones. Main at `5f2a0b271`, merged into the branch after
+that commit, changes no file the experiment changes or that reads the two
+definitions, and the experiment's difference applies to the branch at
+`a7b2ef1b6` unchanged (`git apply --check`).
 
 The two definitions as tried. `Query.holds` of `.apart p q` also asks that no
 place `p` selects covers the base of the elements `q` selects, and the
