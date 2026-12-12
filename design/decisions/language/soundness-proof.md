@@ -15,12 +15,12 @@ The specification's soundness is evidenced by Lean 4 proofs over an executable m
 
 ### decision the-host-layer-is-modeled-once
 The model of `spec/next/` models the host call layer once; appendix B's host declarations and the outcomes and histories it permits are outside, a parameter of each theorem that depends on them.
-- rejected: an agent proposed each host function's permitted outcomes as Lean predicates over an abstract host world; the owner rejected it, because it restates POSIX and Windows behaviour in several thousand lines that help no safety theorem, and every host function change would change Lean.
-- rejected: an agent proposed the host declarations hand-copied into Lean as instance data; the owner rejected it, because the copy duplicates the appendix's interface text, drift shows only through line hashes, and the grammar part reads the same text.
+- rejected: an agent proposed each host function's permitted outcomes as Lean predicates over an abstract host world; the architect rejected it for the owner, because thousands of lines restating POSIX and Windows behaviour would aid no safety theorem and need edits for every host function change.
+- rejected: an agent proposed the host declarations hand-copied into Lean as instance data; the architect rejected it for the owner, because the copy duplicates the appendix's interface text, drift shows only through line hashes, and the grammar part reads the same text.
 
 ### decision reference-parameters-apart-by-the-enclosing-row
 The Lean model's chapter 9 judgments take paths under two reference parameters as apart where the enclosing row or requirements cover both, one by a write; the trusted base keeps the entry's apart.
-- rejected: an agent proposed keeping part L4's judgment, which overlaps any two reference parameters, until the draft states the rule; the owner rejected it, because the model would refuse every call passing two reference parameters to a helper that writes both, against the verdict table.
+- rejected: an agent proposed keeping L4's judgment that any two reference parameters overlap until the draft states the rule; the architect rejected it for the owner, because the model would refuse every call passing two reference parameters to a helper that writes both, against the verdict table.
 
 ### decision syntax-attribution-is-outside-the-lean-model
 The draft's Lean model leaves out which rule, place, expected terminals and first defect a lexical or grammar rejection reports, and compares such a case by the class of the judgment that fails.
