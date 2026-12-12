@@ -2589,7 +2589,14 @@ The backedge search found the write that the forward search missed.
 The shared-resume comparison still found a witness only at the untaken
 site for the altered call.
 
-That run checked the experimental `argumentsAtCall` beside realization
+The two searches in `waitingAt` are independent of `CallAliasing`.
+Their results show why the backedge matters, but stay the same if the
+statement loses that edge. The Lean `example` beside `callOnBackedge`
+checks by definitional equality that the statement itself admits either
+edge with the same write witness. Its negative control changes just the
+edge in the statement to a forward successor.
+
+Run 48984616007 checked the experimental `argumentsAtCall` beside realization
 on the two altered ordinary calls, the controls and `acceptedRuns`.
 Both identified the same two mismatches. The separate `boundaryFailures`
 walk and its argument check were then removed. The fixture runs already
