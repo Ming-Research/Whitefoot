@@ -245,7 +245,7 @@ DistinctReleases L4 open
 OccupiedReleases L4 open
 
 # OwnProofs/WalkOrder.lean
-ReleaseWalkOrder L4 open
+ReleaseWalkOrder L4 proved releaseWalkOrder
 
 # Block H (#1036), joined by #814 using releasedExactlyOnce_of_obligations
 # #942 OwnProofs/Handles.lean, clauses 1 and 3 and the three obligations
