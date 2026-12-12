@@ -4336,6 +4336,30 @@ def structCover : Lowered :=
 #guard premisesHold structCover && realizedThroughout (checkRun structCover)
 #guard rowOwnership structCover (0, 1) == some true
 
+/-- The displaced field is held in the old-value temporary [WIN-4].
+Only the declared type changes, so the second graph lacks its field type. -/
+def displacedField (ty : T) : Lowered :=
+  { prog := [{
+      locals := [("parcel", ty, .own)],
+      nodes := [
+        nd [.init "parcel" (.agg false 0 [lit (boxed (u 1))]),
+          .assign (at_ "parcel" [.field 0]) (.leaf (lit (boxed (u 2)))),
+          .scopeExit [["parcel"]]] [1],
+        nd [retStatus 0] []] }] }
+
+#guard premisesHold (displacedField "Holder") && realizedThroughout (checkRun (displacedField "Holder"))
+#guard rowOwnership (displacedField "Holder") (0, 0) == some true
+#guard agreesIn (displacedField "u64") (0, 0) (fun _ s => s)
+#guard realizedThroughout (checkRun (displacedField "u64"))
+#guard rowOwnership (displacedField "u64") (0, 0) == some false
+#guard (match stepAt (displacedField "u64") (0, 0) with
+  | some (_, f, .ok store _ ctl) =>
+    let old := Place.binding f.act (tempName "old" 1)
+    match store.get? old with
+    | some (.owned v) => v == boxed (u 1) && !ctl.releasedPlaces.contains old
+    | _ => false
+  | _ => false)
+
 /-- A scalar is initialized in the same row as the call that replaces it.
 Only the initial write differs in the second run. -/
 def scalarBeforeCall : Lowered :=
@@ -4364,6 +4388,7 @@ def boxBeforeCall : Lowered :=
   | _, _ => false)
 
 #eval expectEq "a covered temporary without a field type" (premisesHold structArm) false
+#eval expectEq "a displaced temporary without a field type" (premisesHold (displacedField "u64")) false
 #eval expectEq "a box awaiting overwrite by a call" (firstUnrealized boxBeforeCall)
   (some "function 0 node 0: what it leaves")
 

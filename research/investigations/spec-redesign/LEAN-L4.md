@@ -1594,6 +1594,21 @@ For the second pair also remove only the pending destination from the
 check to isolate that clause. A correction must exclude the ill-formed
 selection and the incorrect machine write while preserving both controls.
 
+On `034c42a4f` (`proof` run 48994253825) both controls passed. The
+two expected exclusions failed. The program premises admitted `structArm`
+and all its steps realized their nodes. At node 1 the ownership check
+failed, while the destructuring passed. For `boxBeforeCall` every step
+realized its node. At node 0 the destination held the box and the check
+failed only with that destination included. The primitive declaration
+in `resultsLandDead` does not establish the shape of an earlier write
+in that row, since `fitsAfter` exempts the pending destination.
+
+The old value of an assignment is another temporary [WIN-4]. Compare
+`displacedField` with the same declaration changed from `Holder` to
+`u64`. If both rows realize their nodes but the latter leaves the box
+in the old-value temporary without a release, a correction confined to
+covered fields would miss this case.
+
 ### Block E's corrections (#818)
 
 Block E's research found twelve programs the model accepts, each run through
