@@ -241,12 +241,30 @@ def rangeRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option OwnRej
         else some (c.reject "REF-4" "the range obligation lo <= hi <= len is not proved")
     | _ => none
 
+-- spec REF-4 2052a12aafd414e3
+-- spec REF-4 570895ebd6543f08
+/-- The bases of each segment index, selector `all` and page selection a
+formation newly writes: a segment index and `all` go over a run of segments
+(`segmented`), and a page selection over paged storage (a positive
+`pageSize`); a step over any other base is REF-4's rejection. -/
+def selectorRejection (c : Ctx Ty) (p : RPlace Ty) : Option OwnRejection :=
+  (writtenSteps c p).2.findSome? fun
+    | .segment t _ | .segAll t =>
+      if c.tc.segmented t then none
+      else some (c.reject "REF-4" "a segment index or `all` over a base that is no run of segments")
+    | .page t _ =>
+      if 0 < c.tc.pageSize t then none
+      else some (c.reject "REF-4" "a page selection over a base that is not paged")
+    | _ => none
+
 /-- The checks of a formation of a reference to a written place, made
 wherever the formation is written, a call argument included [REF-4]: it names
 no reference variable as storage, its holder is valid and its root live, each
-newly written payload step has its variant fact, and each newly written range
-step its obligations. A bare reference variable written with its referent
-step, which passes that reference, is the formation of the same path. -/
+newly written payload step has its variant fact, each newly written range
+step its obligations, and each newly written segment index, `all` and page
+selection a base of its kind. A bare reference variable written with its
+referent step, which passes that reference, is the formation of the same
+path. -/
 def formationRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option OwnRejection :=
   match refToRefRejection c p with
   | some x => some x
@@ -256,7 +274,10 @@ def formationRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option Ow
     | none =>
       match payloadRejection c (resolve st p) p with
       | some x => some x
-      | none => rangeRejection c st p
+      | none =>
+        match rangeRejection c st p with
+        | some x => some x
+        | none => selectorRejection c p
 
 /-- The state with a reference variable bound to locations, valid. -/
 def AState.bindRef (st : AState Ty) (r : String) (ls : List (Loc Ty)) : AState Ty :=
@@ -423,7 +444,7 @@ reference into it ends, as at an end take (`popStep`); where it may insert
 among the filled slots, a reference into the window stays valid only where
 the state the call leaves proves its bound, as `insert_at`'s result facts do;
 a row that only places elements at the end keeps it. The result binds
-`dest`. -/
+`dest`, a write of the whole binding. -/
 def callStep (c : Ctx Ty) (st : AState Ty) (args : List (Arg Ty)) (writes : List (RPlace Ty))
     (dest : Option String) : AState Ty × List OwnRejection :=
   let (st, rs) := args.foldl (fun (s, rs) a =>
@@ -438,27 +459,32 @@ def callStep (c : Ctx Ty) (st : AState Ty) (args : List (Arg Ty)) (writes : List
       | .removes => false
       | .inserts => ((windowBound xl t).map c.after).getD false) st
   match dest with
-  | some x => (st.bind x, rs)
+  | some x => ((writeEffect c st (wholeOf x)).bind x, rs)
   | none => (st, rs)
 
 -- spec REF-4 f43cf7e603628def
 /-- A window operation that removes the last element of `b` into `x`, an end
 take: every reference into the window becomes invalid, whatever bound it was
 formed under, a range or page reference like any other, while a reference to
-the window itself names the window and stays valid [OP-10]. -/
+the window itself names the window and stays valid [OP-10]; the removed element
+is written whole into `x`. -/
 def popStep (c : Ctx Ty) (st : AState Ty) (b : RPlace Ty) (x : String) : AState Ty × List OwnRejection :=
   match accessRejection c st b with
   | some r => (st, [r])
   | none =>
     match c.body.placeTy c.tc b with
-    | some w => ((endWindowRefs c st b w fun _ _ => false).bind x, [])
+    | some w => ((writeEffect c (endWindowRefs c st b w fun _ _ => false) (wholeOf x)).bind x, [])
     | none =>
       let hit := fun t => (resolve st b).any (overlapsLoc c.tc c.proves t)
-      ((st.invalidate c (.other hit) "a window operation destroyed its selection").bind x, [])
+      ((writeEffect c (st.invalidate c (.other hit) "a window operation destroyed its selection") (wholeOf x)).bind x,
+        [])
 
 -- spec OWN-1 21ecc9441b4e2467
 -- spec OWN-13 a2309c4330f73041
-/-- The judgments and the effect of one event. An exchange consumes nothing:
+/-- The judgments and the effect of one event. A binding an event
+initializes, a `let`'s, a binder's, a call's destination, an end take's or a
+creation's, is written whole, which ends every reference below it as a
+structural write of a proper prefix does [REF-2]. An exchange consumes nothing:
 it writes both places and leaves both roots live. A struct destructuring
 binds its named fields to fresh binders of the enclosing block, each owned, as
 an own-place arm binds a payload. An atomic update's target must be live and
@@ -468,7 +494,7 @@ write of the target, which ends every reference below it [OP-12]. Whether an
 argument reaches a place another argument consumes, the update's target
 included, is [EFF-5]'s comparison of the call's accesses, part L6's. -/
 def evStep (c : Ctx Ty) (st : AState Ty) : Ev Ty → AState Ty × List OwnRejection
-  | .init x s => let (st, rs) := useLeaves c st s.leaves; (st.bind x, rs)
+  | .init x s => let (st, rs) := useLeaves c st s.leaves; ((writeEffect c st (wholeOf x)).bind x, rs)
   | .assign p s =>
     let (st, rs) := useLeaves c st s.leaves
     let held := if (holderOf c p).isSome then accessRejection c st p else none
@@ -504,12 +530,12 @@ def evStep (c : Ctx Ty) (st : AState Ty) : Ev Ty → AState Ty × List OwnReject
     let (st, rs) := useLeaf c st l
     let fieldTys := ((leafTy c l).bind fun t => (c.tc.variants t)[v]?).getD []
     let rs := rs ++ (if l.consumes then (coveredRejection c fieldTys cov).toList else [])
-    (bs.foldl (fun s (x, _) => s.bind x) st, rs)
+    (bs.foldl (fun s (x, _) => (writeEffect c s (wholeOf x)).bind x) st, rs)
   | .destructure l bs cov =>
     let (st, rs) := useLeaf c st l
     let fieldTys := ((leafTy c l).map c.tc.fields).getD []
     let rs := rs ++ (if l.consumes then (coveredRejection c fieldTys cov).toList else [])
-    (bs.foldl (fun s (x, _) => s.bind x) st, rs)
+    (bs.foldl (fun s (x, _) => (writeEffect c s (wholeOf x)).bind x) st, rs)
   | .call _ args writes dest _ => callStep c st args writes dest
   | .ret s r =>
     let (st, rs) := useLeaves c st ((s.map Src.leaves).getD [])
@@ -518,7 +544,7 @@ def evStep (c : Ctx Ty) (st : AState Ty) : Ev Ty → AState Ty × List OwnReject
     | none => (st, rs)
   | .storeRef r _ => (st, [escapeRejection c r "stored into an aggregate"])
   | .pop b x => popStep c st b x
-  | .share x s _ => let (st, rs) := useLeaves c st s.leaves; (st.bind x, rs)
+  | .share x s _ => let (st, rs) := useLeaves c st s.leaves; ((writeEffect c st (wholeOf x)).bind x, rs)
   | .scopeExit scopes =>
     let names := scopes.flatten
     (((st.invalidate c (.scopeEnd names) "its root left scope")).exit names, scopeExitRejections c st names)
