@@ -419,8 +419,9 @@ unicode_import() {
     local name=$1 edited=$2 kind=$3 rebuilt=$4 reason=$5
     timed_model 16
     mv "$tree/proof/M02.lean" "$tree/proof/M01℘.lean"
-    time_pairs 1 'M01℘'
-    module M03.lean 'M01℘' M04
+    mv "$tree/proof/M05.lean" "$tree/proof/all℘.lean"
+    time_pairs 1 'M01℘' 'all℘'
+    module M03.lean 'M01℘' M04 'all℘'
     keep_timed "$name"
     edit_modules "$edited"
     check_estimate "$name" "$kind" "$rebuilt" 1 16 \
@@ -429,6 +430,7 @@ unicode_import() {
 timing_case unicode_import unicode-name 'M01℘' wide 2 'wide by estimated time'
 timing_case unicode_import unicode-prefix M01 narrow 1 'narrow by count and estimated time'
 timing_case unicode_import after-unicode M04 wide 2 'wide by estimated time'
+timing_case unicode_import keyword-prefix 'all℘' wide 2 'wide by estimated time'
 
 full_chain() {
     local index predecessor name
