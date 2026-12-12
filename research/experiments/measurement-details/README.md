@@ -101,6 +101,17 @@ three timing rows with the expected round, piece and metric. The engine
 requires a finished slice to use its CSV for comparison, so the retained CSV
 serves as evidence for a cancelled run.
 
+## Bounding optional publication
+
+Run one round per job on GitHub-hosted runners. Give the jobs a four-minute
+deadline and retain the production one-minute step limits and completion
+margin. Let one job reach the admission cutoff after publishing its CSV.
+Delay staging in another job and delay a test-only Node action in the upload
+step of a third job. A fourth job exercises the pinned upload action without
+delays. Reject the change if a delayed optional step cancels a timing job, if
+a stop or skip lacks a warning, or if the ordinary job loses either artifact.
+Download and check the three timing rows from the jobs that skip or stop.
+
 ## Retrieving subsequent slices
 
 For an engine request, use its slice links or query `timed` for `run_id` by work,

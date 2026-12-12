@@ -39,11 +39,12 @@ name: measure
 #
 # A measurement can publish research details by writing public files directly in `$MEASURE_SCRATCH/../details/`, shared
 # by its sides for one slice. After timing succeeds, the workflow uploads the timing CSV, then stages regular,
-# non-hidden files before removing scratch and uploads them in `measurement-details`. Files with a double quote,
+# non-hidden files and uploads them in `measurement-details` before removing scratch. Files with a double quote,
 # colon, angle bracket, vertical bar, asterisk, question mark, carriage return or line feed in the name are skipped
 # with a warning. Files should identify the side, phase and, for timed details, round and piece. Download the artifact
 # from the slice's GitHub Actions run, whose ID the engine keeps in `timed.run_id`, within the repository's artifact
-# retention period. A failure to stage or upload details is reported as a warning.
+# retention period. The workflow bounds the time for staging and upload and skips both when the job has too little
+# time left. Skipped publication for lack of time and failures to stage or upload are reported as warnings.
 #
 # It runs only by hand, which only someone who may write to the repository can ask for, and always on the main branch's
 # file, never on a work's own copy, as the fast workflow does. The run's name holds the value only the request that
@@ -95,8 +96,10 @@ jobs:
     runs-on: [self-hosted, "${{ inputs.runner }}"]
     # Equal to the longest `too_long` of the measurements in wf-agents.toml, the time all the slices of one may take
     # together, which no one slice passes.
-    timeout-minutes: 60
+    timeout-minutes: &job_minutes 60
     env:
+      MEASURE_JOB_MINUTES: *job_minutes
+      DETAILS_STEP_MINUTES: '1'
       # The processor a measurement holds what it times to: one of the first performance core's two threads, which the
       # machine's interrupts do not favour as they do processor 0.
       MEASURE_CORE: '2'
@@ -111,6 +114,12 @@ jobs:
       ROUNDS: ${{ inputs.rounds }}
       PIECES: ${{ inputs.pieces }}
     steps:
+      - name: Record the job start for details
+        id: job_clock
+        continue-on-error: true
+        run: |
+          read -r uptime _ < /proc/uptime
+          printf 'started=%s\n' "${uptime%%.*}" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.commit }}
@@ -170,24 +179,28 @@ jobs:
         id: details
         if: ${{ steps.time.outcome == 'success' }}
         continue-on-error: true
+        timeout-minutes: ${{ fromJSON(env.DETAILS_STEP_MINUTES) }}
+        env:
+          JOB_STARTED: ${{ steps.job_clock.outputs.started }}
         run: |
           set -euo pipefail
+          [[ -d "$SCRATCH/$MEASURE/details" ]] || exit 0
+          read -r uptime _ < /proc/uptime
+          # Keep a minute for runner setup, time to stop steps, cleanup and finalization.
+          latest_start=$(( (MEASURE_JOB_MINUTES - 2 * DETAILS_STEP_MINUTES - 1) * 60 ))
+          if [[ -z "$JOB_STARTED" ]] || (( ${uptime%%.*} - JOB_STARTED >= latest_start )); then
+            printf '%s\n' '::warning title=Measurement details::Skipped publication because too little job time remains.'
+            exit 0
+          fi
           staging=$(mktemp -d "$RUNNER_TEMP/measurement-details.XXXXXX")
           bash harness/.github/stage-measurement-details.sh "$SCRATCH/$MEASURE" "$staging/files"
           if [ -d "$staging/files" ]; then printf 'path=%s\n' "$staging/files" >> "$GITHUB_OUTPUT"; fi
-      - name: Take the checkouts of the base and the scratch directory away
-        if: ${{ always() }}
-        working-directory: candidate
-        run: |
-          git worktree remove --force "$RUNNER_TEMP/base" || true
-          git worktree remove --force "$RUNNER_TEMP/twin" || true
-          git worktree prune
-          if [ -n "${SCRATCH:-}" ]; then rm -rf "$SCRATCH"; fi
       - name: Upload measurement details
         id: details_upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ steps.details.outputs.path != '' }}
+        if: ${{ steps.details.outcome == 'success' && steps.details.outputs.path != '' }}
         continue-on-error: true
+        timeout-minutes: ${{ fromJSON(env.DETAILS_STEP_MINUTES) }}
         with:
           name: measurement-details
           path: ${{ steps.details.outputs.path }}
@@ -200,3 +213,11 @@ jobs:
         run: |
           printf '::warning title=Measurement details::Could not publish the details artifact (staging: %s, upload: %s).\n' \
             "$DETAILS_STAGE" "$DETAILS_UPLOAD"
+      - name: Take the checkouts of the base and the scratch directory away
+        if: ${{ always() }}
+        working-directory: candidate
+        run: |
+          git worktree remove --force "$RUNNER_TEMP/base" || true
+          git worktree remove --force "$RUNNER_TEMP/twin" || true
+          git worktree prune
+          if [ -n "${SCRATCH:-}" ]; then rm -rf "$SCRATCH"; fi
