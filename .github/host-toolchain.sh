@@ -290,7 +290,8 @@ self_test() {
     expect_install() {
         # The gate's mode is the empty string; name it in the messages.
         mode_name=${1:-default}
-        cmd=$(HOST_TOOLCHAIN_LLVM=22 sh "$me" install-command "$1") || { echo "self-test: the $mode_name install command is not printed" >&2; bad=1; return 0; }
+        apt_sources=$work/install/apt-sources
+        cmd=$(HOST_TOOLCHAIN_DIR=$work/install HOST_TOOLCHAIN_LLVM=22 sh "$me" install-command "$1") || { echo "self-test: the $mode_name install command is not printed" >&2; bad=1; return 0; }
         sh -n -c "$cmd" || { echo "self-test: the $mode_name install command is not valid shell" >&2; bad=1; }
         for word in lldb clangd liblldb libipt2 llvm.sh; do
             case "$cmd" in
@@ -298,6 +299,24 @@ self_test() {
             esac
         done
         flat=$(printf '%s\n' "$cmd" | tr -d '\\' | tr '\n' ' ')
+        apt_commands=$(printf '%s\n' "$flat" | grep -o 'sudo apt-get [^&]*')
+        for action in update install; do
+            apt_command=$(printf '%s\n' "$apt_commands" | grep -E "[[:space:]]$action([[:space:]]|$)")
+            case "$apt_command" in
+            *'Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources'*"Dir::Etc::sourceparts=$apt_sources"*) ;;
+            *) echo "self-test: the $mode_name apt $action does not select just Ubuntu and the toolchain source directory" >&2; bad=1 ;;
+            esac
+            if [ "$action" = update ]; then
+                case "$apt_command" in
+                *'APT::Update::Error-Mode=any'*) ;;
+                *) echo "self-test: the $mode_name apt update can pass when a selected source fails" >&2; bad=1 ;;
+                esac
+            fi
+        done
+        case "$flat" in
+        *"'$apt_sources/apt.llvm.org.list'"*) ;;
+        *) echo "self-test: the $mode_name install does not write the LLVM source to the selected directory" >&2; bad=1 ;;
+        esac
         packages=$(printf '%s\n' "$flat" | sed -n 's/.*--no-install-recommends \([^&]*\)&&.*/\1/p' | sed 's/ *$//')
         links=$(printf '%s\n' "$flat" | grep -o "ln -sf '/usr/bin/[^']*' /usr/bin/[^ ]*" | sed 's#.* /usr/bin/##' | tr '\n' ' ' | sed 's/ *$//')
         [ "$packages" = "$2" ] || { echo "self-test: the $mode_name install names packages '$packages', not '$2'" >&2; bad=1; }
