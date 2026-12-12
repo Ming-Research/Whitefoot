@@ -34,7 +34,7 @@ other.
 | B | 815 | `Overlap.lean` | `OverlapSound`, `SameOrDisjointSound`, `CoverSound`, `ContentWriteKeepsValidity`, `WindowPartsSound` | none |
 | C | 916 | `Static.lean` | `HeaderSummaryConverges`, `ReleaseTraversalTerminates`, `NodropNeverReleased` | none |
 | D | 817 and five more, as "Block D's parts" below gives | `RowSteps.lean` and one file per part | `RowEventsAgree`, `GotoStepAgrees`, `CreateStepAgrees`, with `RowEventsAgree`'s text as item 821 changed it (below) | B's; `GotoStepAgrees` and `CreateStepAgrees` also `RowEventsAgree`, E's `EdgeKeepsAgreement` and F's `SuspendedFramesAgree` |
-| E | 818 corrected its statements; 926 and 927 prove them | `Joins.lean` (926), `Exits.lean` (927) | `StartAgrees`, `EdgeKeepsAgreement` (926), with `EdgeKeepsAgreement`'s text as items 818 and 821 changed it (below); `ScopeExitStepAgrees`, `OwedStepAgrees` (927) | B's and C's; `ScopeExitStepAgrees` also D's `RowEventsAgree` and F's `SuspendedFramesAgree` |
+| E | 818 corrected its statements, 926 proves the first two, 927 supplies corrections and statements for three parallel proofs | `Joins.lean` and the parts in [Block E's proofs](#block-es-proofs) | `StartAgrees`, `EdgeKeepsAgreement` (926), the origins of recorded references and pending work, `ScopeExitStepAgrees`, `OwedStepAgrees` | B's and C's, the origins for the last two, and for `ScopeExitStepAgrees` also D's `RowEventsAgree`, E's `EdgeKeepsAgreement` and F's `SuspendedFramesAgree` |
 | F | 819, 929, 930 and 931, as "Block F's parts" below gives; item 928 delivers the block to item 814 | `Calls.lean` and one file per part | `SuspendedFramesAgree`, `CallEntryAgrees`, `ReturnAgrees`, `OtherStepsAgree`, `WritesUnderRow`, `EffectCover`, `CallAliasing` | as "Block F's parts" gives; `EffectCover` reads each function's declared row (`Body.row`) and `CallAliasing` each call's written paths, both through `RealizesProgram`'s premises `rowsCover` and `writesFromRows`, part L6's (item 494) |
 | G | 820 | `Consequences.lean` | `ConsumedNotReused`, `ValidReferenceExists`, `HeaderSummaryCovers`, `StaticValidityIsRefValid`, `ResolveAgreesWithConcretize`, `NoHoleObserved`, `RangeLenIsDifference`, `NoReferenceInValues`, `ReleaseFixedPerEdge`, `ReleaseWalkOrder` | `FramesAgree` and B's |
 | H | 942 (821 corrected the statement) | `Handles.lean` | `ReleasedExactlyOnce` | `FramesAgree`, D's `RowEventsAgree`, part L1's `ReachableWellFormed` (item 777) and E's |
@@ -1321,10 +1321,12 @@ of `RowEventsAgree` without borrowing the release theorem's graph premises.
   true and end orders `[]`, `[0, 1, 2]` and `[0, 1, 2, 3]`. The ordinary
   move and `walkOnShell` used their original checks.
 
-Prefer carrying the result. It costs a binding and another row where
-the owner is reused. It needs no new access for an ordinary move, partial
-value type check in `RowsKeepHandles`, or second naming of a release for
-the static and dynamic statements. Both trials use hand-built L4 graphs.
+On the owner's behalf, the architect chose to carry the result across the
+releases (#927, `release-before-reuse`, option 1). It costs a binding and
+another row where the owner is reused. An ordinary move keeps its existing
+accesses, `RowsKeepHandles` still checks complete values, and the static
+and dynamic statements name each release the same way. Both trials use
+hand-built L4 graphs.
 The staged one demonstrates a lowering for the cases above. Producing
 these boundaries from arbitrary source remains an obligation of the
 construct table. `Whitefoot/Rows.lean`'s `edge` calls a parameter, and
@@ -1538,16 +1540,27 @@ had yet. For the node acceptance lemma used below, see
   binding live after the node's events still holds its value at the exit;
   and that the node's release locations select distinct places.
 
-## Block E's proofs, left to two items
+## Block E's proofs
 
-By the owner's answer to item 818's question `split`, item 818 merges the
-corrections only, and block E's four statements are proved by two items
-after it, each in a file of its own and each reading the other's statement
-only as a premise: item 926 proves `EdgeKeepsAgreement` and `StartAgrees` in
-`OwnProofs/Joins.lean`, and item 927 `ScopeExitStepAgrees` and
-`OwedStepAgrees` in `OwnProofs/Exits.lean`, whose header item 818 wrote. What follows is the argument item 818's research
-reached for each. It is reasoned from the definitions and is no theorem; the
-proofs confirm it or correct it.
+After #818's corrections, #926 proves `EdgeKeepsAgreement` and
+`StartAgrees` in `OwnProofs/Joins.lean`. For the two step theorems the
+architect chose four parts for the owner (#927, `split`, option 1).
+The planned division under `OwnProofs/` is as follows.
+
+1. #927 supplies the shared corrections and counterexamples and writes
+   the statements in `ExitFacts.lean`. They describe which roots the surviving
+   references and their trace records can name at a scope exit, and where
+   the work of a pending queue comes from. They assume neither step's
+   conclusion. They add no premise to the program or the machine.
+2. `ExitHistory.lean` proves these facts from reachable executions.
+3. `Exits.lean` proves `ScopeExitStepAgrees` using the facts about the
+   records and the row, edge and suspended-frame statements.
+4. `Owed.lean` proves `OwedStepAgrees` using the facts about the records
+   and queue.
+
+Parts 2 to 4 can proceed independently after part 1. Each reads a
+concurrent proof only through its statement as a premise. #814 discharges
+the premises at assembly. The arguments below remain to be proved.
 
 `EdgeKeepsAgreement` and `StartAgrees`:
 
@@ -1610,7 +1623,9 @@ the proposed argument. These are proof obligations still to discharge.
 3. Recover the queued binding releases from the exit that created them
    (`nodeReleasesFrom`, `releasesMatch`). Distinguish displaced and covered
    temporaries, consumed owners protected against reuse, and live bindings
-   leaving scope. Show that their roots are outside the successor's live
+   leaving scope. Use `event_not_rejected` from [the shared lemmas](#the-shared-lemmas)
+   at the specific occurrence of each move and exit, after its prefix.
+   Show that their roots are outside the successor's live
    set and valid selections. A release of a proper part still has the
    owner's final release behind it. This last fact preserves `ownersLive`
    as the list shrinks. A whole release clears the binding.
