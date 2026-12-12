@@ -483,9 +483,12 @@ holds of every state and step the transfers make.
    returns use `PlaceApart` on the paths specified in “Overlapping
    arguments” (parts L4 and L6). A constant's read finds the constant
    at its root's place. `Act.formedIn` decides that the names an
-   act makes are fresh (`State.fresh`: new, of no form a transfer names what
-   it makes by, no named const), that what it reads is a value, root or name
-   of the state, and that a binding declares no root the state has.
+   act makes are fresh. `State.fresh` excludes nodes, aliases, reserved
+   transfer names and named constants. Each operand must identify a value,
+   root or name of the state. A binding declares a new root.
+   `SPath.canonical` resolves the subscript operands before recording
+   a path or looking up its place. A write through a reference appends
+   its resolved suffix to the path saved at formation.
    `SourceFactsHold` and `WriteKeepsCovered` take it. The revised
    comparison needs no additional separation rule at calls.
 4. **Facts name values** (`State.lean`, `StateSources.lean`,
@@ -597,6 +600,15 @@ the nearest good instance.
 The last two came from the shared lemmas: `factsHold_of_extends` did not go
 through without them, and each section shows a state and a larger one in
 which a fact means different things.
+
+In `EqualExtents`, `j` stands for `ix` with value 1 on the array
+`[3,7]`. [Run 49000842010](https://github.com/Ming-Research/Whitefoot/actions/runs/49000842010/job/150716986619)
+on `31b979d0c` accepted a new value called `j` and failed the checks
+of the reference, direct write and write through a reference. The acts
+passed formation but their new nodes depended on `j`, absent from
+the memo. The witness checks the second place and the resulting
+`[3,1]` independently of `WellFormed`. The separate payload example
+used an unavailable type in that run, so it gave no semantic evidence.
 
 Two premises the plan named are not in `State.WellFormed`: that each root's
 version is a version node of the state, and that each name's root is a root.
