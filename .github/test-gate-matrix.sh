@@ -235,6 +235,23 @@ done
 for name in io-hosts interpreter-compare compute-bench compiler-release; do
     grep -Eq "$start_line" "$here/workflows/$name.yml" || fail "$name does not install its toolchain through the host toolchain script as a command"
 done
+# The I/O host job installs Ubuntu's clang for its C tests before installing
+# the pinned compiler toolchain. Both APT phases must exclude runner extras.
+awk '
+    /^[[:space:]]*sudo apt-get[[:space:]]/ {
+        command = $0
+        while (command ~ /\\$/ && getline > 0) {
+            sub(/\\$/, "", command)
+            command = command " " $0
+        }
+        if (command !~ /[[:space:]]-o[[:space:]]+Dir::Etc::sourcelist=\/etc\/apt\/sources\.list\.d\/ubuntu\.sources([[:space:]]|$)/ ||
+            command !~ /[[:space:]]-o[[:space:]]+Dir::Etc::sourceparts=-([[:space:]]|$)/) {
+            print "test-gate-matrix: io-hosts APT command must select only Ubuntu sources: " command
+            failed = 1
+        }
+    }
+    END { exit failed }
+' "$here/workflows/io-hosts.yml"
 ! grep -qE 'matrix\.stage|GATE_GROUPS|GATE_PLATFORMS' "$workflow" "$here/gate-both-platforms.sh" || fail 'the workflow or the final job script still reads the group x platform inputs'
 
 # The two tests that the corpus parts name in full exist under those names in
