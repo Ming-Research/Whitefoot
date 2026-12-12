@@ -3178,6 +3178,29 @@ showed noise in both directions and the receiving walk part became slower.
 Their budgets stay at the existing values. The whole corpus's Linux rows
 had no recent hosted gate samples because Linux uses the five parts.
 
+**Whole corpus.** The [standalone candidate on EPYC 7763](https://github.com/Ming-Research/Whitefoot/actions/runs/48999297261/job/150711914270)
+passed every requested test, with the existing ignored integration test.
+Its test stage took 336.48 s against 315 s and its group took 477.55 s
+against 460 s. The [paired rerun on Xeon 6975P-C](https://github.com/Ming-Research/Whitefoot/actions/runs/49001197448/job/150718102798)
+ran the candidate first with a fresh build for each arm and matched all
+271 test names and outcomes.
+
+| Whole corpus stage or case | Serial control | Batched candidate |
+|---|---:|---:|
+| Cold build | 113.08 | 121.48 |
+| Test stage | 235.74 | 231.61 |
+| Group | 348.93 | 353.48 |
+| Shared receipts test | 230.78 | 199.68 |
+| Ordinary conformance walk | 204.70 | 221.71 |
+| Changed-path test | 58.89 | 68.39 |
+
+The whole test stage became 4.13 s shorter in the paired run, with some
+other tests taking longer while they overlapped the receipts test. The
+group took 4.55 s longer because the candidate built more slowly in this
+pair. Both arms were within the Xeon 6975P-C budgets. The rerun used a
+different CPU model from the standalone overrun, so it does not isolate
+that earlier reading. Retain the whole-group budgets.
+
 ## Daily loop
 
 One edit, measured in the local container with the new defaults: an unused
