@@ -99,8 +99,18 @@ reference it passes stands for a value of the state, its result is new to
 the state, and no node of it has a name the continuation gives what it makes,
 each of which begins with the call's site. -/
 def CallInfo.formedIn {σ : StateSetting} (info : CallInfo σ) (st : State σ) : Bool :=
-  info.values.all (fun (_, x) => st.readsVal x) && info.refs.all (fun (_, r) => st.readsVal r) &&
+  let keys := info.values.map (·.1) ++ info.refs.map (·.1)
+  let arg := fun (x : String) (ty : σ.Ty) =>
+    let args := if (σ.referent ty).isSome then info.refs else info.values
+    (args.lookup x).any fun v => st.readsVal v && (st.tyOf (st.canon v)).any (σ.sameTy ty)
+  info.ctx.params.map (·.1) == info.contract.params &&
+    decide info.contract.params.Nodup && decide keys.Nodup &&
+    keys.length == info.contract.params.length && !keys.contains info.contract.result &&
+    info.ctx.params.all (fun (x, ty) => arg x ty) &&
+    (info.ctx.results.lookup info.contract.result).all (σ.sameTy info.resultTy) &&
+    (st.aliases.lookup info.result).isNone &&
     st.fresh info.result && !info.result.startsWith (info.site ++ " ") &&
+    st.aliases.all (fun a => !a.1.startsWith (info.site ++ " ")) &&
     st.nodes.all fun n => !n.name.startsWith (info.site ++ " ")
 
 -- spec CALL-6 f88c91ea213986e4
@@ -152,6 +162,12 @@ structure RejectionCall6 where
   repair : String
   stage : Modules.Stage := .semantic
 
+/-- Reserve each synthetic name against all earlier allocations, including
+aliases for reads the state had already made. -/
+def State.unused {σ : StateSetting} (st : State σ) (base : String) (extra : List String := []) : String :=
+  freshName (extra ++ st.nodes.map (·.name) ++ st.aliases.map (·.1) ++
+    st.roots.map (·.1) ++ st.facts.map (·.id)) base
+
 -- spec CALL-6 462ec65049a03fc7
 -- spec CALL-6 f88c91ea213986e4
 /-- The state where the value `r` holds a route's variant: that fact, named
@@ -166,17 +182,18 @@ obligations are derived in, not one a point's arrivals are covered by. -/
 def State.onRoute {σ : StateSetting} (st : State σ) (r variant : String) (binds : List FieldBind)
     (site : String) : State σ :=
   let x := st.canon r
-  let st := st.addFact site [] (.rel (.isV (.name x) false variant)) .call
+  let st := st.addFact (st.unused site) [] (.rel (.isV (.name x) false variant)) .call
   match binds, st.tyOf x with
   | [], _ => st
   | _, none => st
   | _, some ty =>
-    let whole := s!"{site} {x}"
+    let whole := st.unused s!"{site} whole {x}"
     let st := st.addNode whole (.ver (.value x)) ty
     binds.foldl (fun (st : State σ) b =>
-      let v := s!"{site} {b.bound}"
+      let v := st.unused s!"{site} {b.bound}"
       let st := st.readVer v whole [.payload variant b.field]
-      st.declare b.bound s!"{site} root {b.bound}" v s!"{site} version {b.bound}") st
+      let root := st.unused s!"{site} root {b.bound}"
+      st.declare b.bound root v (st.unused s!"{site} version {b.bound}" [root])) st
 
 -- spec CALL-6 f88c91ea213986e4
 /-- An exit's state as its postconditions read it [REL-3], `r` naming the
@@ -188,9 +205,51 @@ postcondition reads the referent at the exit or at entry, whatever the body
 later set the parameter's own root to. Its roots `exit x` are those of the
 frame a postcondition is read in, as `State.onRoute`'s are. -/
 def exitView {σ : StateSetting} (sig : EntrySig σ) (st : State σ) (r : String) : State σ :=
-  let st := sig.params.foldl (fun (st : State σ) (x, _, _) => st.setRoot ("exit " ++ x) (entryVerName x)) st
-  let st := { st with names := sig.params.map fun (p : String × σ.Ty × Bool) => (p.1, "exit " ++ p.1) }
-  st.declare sig.contract.result "exit result" r "exit result version"
+  let st := sig.params.foldl (fun (s : State σ) (x, _, _) =>
+    let root := s.unused ("exit parameter " ++ x)
+    { s.setRoot root (entryVerName x) with names := (x, root) :: s.names }) { st with names := [] }
+  let root := st.unused "exit result"
+  st.declare sig.contract.result root r (st.unused "exit result version" [root])
+
+/-- Only roots introduced by the view have no machine placement. -/
+def viewValuation {σ : StateSetting} (old view : State σ) (v : SValuation) : SValuation :=
+  { v with place := fun x =>
+    if (view.rootVer x).isSome && (old.rootVer x).isNone then none else v.place x }
+
+/-- A stepped read belongs to its enclosing postcondition, including
+a read in a later endpoint. The source index distinguishes clauses
+that select the same variant with different field binders. -/
+def exitRoute (c : Contract) (o : Obligation) : Option (Nat × Route) := do
+  let i ← match o with
+    | .routed i .. | .defined .postcondition i _ | .scopedDefined .postcondition i .. => some i
+    | _ => none
+  let e ← c.ensures[i]?
+  let rt ← e.route
+  return (i, rt)
+
+/-- Extend the ordinary return frame by a route's actual fields.
+A missing field, wrong type or shadowed name fails the construction. -/
+def payloadFrame (σ : StateSetting) (f : RelFrame σ.toRelSetting) (result : String)
+    (rt : Route) : Option (RelFrame σ.toRelSetting) := do
+  let e ← f.lookup result
+  let fields ← rt.binds.mapM fun b => do
+    let (c, ty, _) ← stepPayload σ.toRelSetting rt.variant b.field (.held e.root e.held, e.ty, false)
+    let w ← c.value?
+    guard (typedHeld σ (.owned w) ty && (f.lookup b.bound).isNone && (σ.constant b.bound).isNone)
+    return ({ name := b.bound, root := e.root, held := .owned w, ty } : RootEntry σ.toRelSetting)
+  guard (decide (fields.map (·.name)).Nodup)
+  return { f with roots := fields ++ f.roots }
+
+/-- Check outer reads at the actual return. Only an explicit different
+tag discharges a routed obligation without projecting its fields. -/
+def exitReads (σ : StateSetting) (c : Contract) (f : RelFrame σ.toRelSetting) (o : Obligation) : Bool :=
+  match exitRoute c o with
+  | none => frameReads σ f o.rootReads
+  | some (_, rt) =>
+    match evalRel σ.toRelSetting f (.isV (.name c.result) false rt.variant) with
+    | some false => true
+    | some true => (payloadFrame σ f c.result rt).any fun g => frameReads σ g o.rootReads
+    | none => false
 
 -- spec CALL-6 f88c91ea213986e4
 /-- The state an exit derives an obligation it owes in [REL-6], `r` naming
@@ -200,12 +259,9 @@ the returned value: a routed postcondition's, the exit's view on its route
 def exitState {σ : StateSetting} (sig : EntrySig σ) (st : State σ) (r : String) (o : Obligation) :
     State σ :=
   let st := exitView sig st r
-  match o with
-  | .routed i _ _ =>
-    match (sig.contract.ensures[i]?).bind (·.route) with
-    | some rt => st.onRoute r rt.variant rt.binds s!"exit route {i}"
-    | none => st
-  | _ => st
+  match exitRoute sig.contract o with
+  | some (i, rt) => st.onRoute r rt.variant rt.binds s!"exit route {i}"
+  | none => st
 
 -- spec CALL-6 462ec65049a03fc7
 /-- The state a route of a contract is judged in: the function's entry
@@ -215,9 +271,10 @@ values at entry and the result, each binder read as its payload field of
 the result (`Ensures.atResult`). -/
 def routeState (σ : StateSetting) (sig : EntrySig σ) (resultTy : σ.Ty) (route : Option String)
     (posts : List Ensures) : State σ :=
-  let r := "result of " ++ sig.fn
-  let st := (stateAtEntry σ sig).addValue r .own resultTy
-  let (st, m) := st.valuesFor (posts.flatMap fun e => e.body.names).eraseDups
+  let initial := stateAtEntry σ sig
+  let r := initial.unused ("result of " ++ sig.fn)
+  let st := initial.addValue r .own resultTy
+  let (st, m) := st.valuesFor (posts.flatMap fun e => e.body.names).eraseDups st.rootVer
   let m := { m with name := fun y => if y == sig.contract.result then some r else m.name y }
   let st := match route with
     | some v => st.onRoute r v [] "route"

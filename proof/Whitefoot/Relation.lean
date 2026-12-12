@@ -591,6 +591,12 @@ def renameApart (avoid : List String) (c : RangeClause) : RangeClause :=
 
 end RangeClause
 
+/-- An occurrence whose domain is owed, in the scope of exactly the
+earlier ranges. The binders retain both endpoints in source order. -/
+structure ScopedRead where
+  binders : List Binder
+  term : Term
+
 namespace Stated
 
 /-- What a clause states, with each name the list maps replaced, at once. A
@@ -620,9 +626,18 @@ def expand (ds : List Define) : Stated → Stated
 
 /-- The reads whose definedness a clause owes [REL-4]: outside a range
 clause every read with a step, and in a range clause those of its ranges. -/
-def owedReads : Stated → List Term
-  | .rel r => r.reads.filter Term.hasStep
-  | .range c => (c.binders.flatMap fun b => b.lo.reads ++ b.hi.reads).filter Term.hasStep
+def owedSelections : Stated → List ScopedRead
+  | .rel r => (r.reads.filter Term.hasStep).map fun t => ⟨[], t⟩
+  | .range c => go [] c.binders
+where
+  go (prev : List Binder) : List Binder → List ScopedRead
+    | [] => []
+    | b :: bs =>
+      let ts := (b.lo.reads ++ b.hi.reads).filter Term.hasStep
+      (ts.map fun t => ⟨prev, t⟩) ++ go (prev ++ [b]) bs
+
+/-- Forget scope only for consumers of the underlying sequence of reads. -/
+def owedReads (s : Stated) : List Term := s.owedSelections.map (·.term)
 
 end Stated
 

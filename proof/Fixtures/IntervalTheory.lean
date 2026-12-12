@@ -178,5 +178,6 @@ def derives (σ : StateSetting) (st : State σ) : Obligation → Bool
     | some v => ((st'.tyOf v).map fun ty => σ.hasMeasure ty m).getD false || σ.theoryContra st'.plainRels
     | none => σ.theoryContra st.plainRels
   | .defined _ _ _ => σ.theoryContra st.plainRels
+  | .scopedDefined .. => false
 
 end IntervalTheory

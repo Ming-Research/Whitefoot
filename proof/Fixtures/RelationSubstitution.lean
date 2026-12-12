@@ -140,12 +140,9 @@ def calleeOf (roots : List (RootEntry setting)) (history : setting.History := fr
     RelFrame setting :=
   { entry := fr.now, now := fr.now, history, roots }
 
-/-- A reference root of the caller and the callee's reference parameter name
-one place, with the same validity. -/
-def refAgrees (callee : RelFrame setting) (e r : RootEntry setting) (p : Place) : Bool :=
-  (match r.held with
-   | .ref p' => p == p'
-   | _ => false) &&
+/-- Both frames must hold the same capture, including logical slot order. -/
+def refAgrees (callee : RelFrame setting) (e r : RootEntry setting) : Bool :=
+  r.held.same e.held &&
     setting.refValid fr.history r.root == setting.refValid callee.history e.root
 
 /-- What the parameter holds is what the argument gives: its value, or the
@@ -156,9 +153,9 @@ def heldAgrees (callee : RelFrame setting) (e : RootEntry setting) (arg : Term) 
     (match evalVal setting fr arg with
      | some w => valEq w (Val.ofOwned v)
      | none => false)
-  | .ref p, .name y =>
+  | .ref _, .name y | .range _ _, .name y =>
     (match fr.lookup y with
-     | some r => refAgrees callee e r p
+     | some r => refAgrees callee e r
      | none => false)
   | .ref _, _ => false
   | .range _ _, _ => false

@@ -296,6 +296,7 @@ def srcEdgesOf (src : Source) (fis : List FnInfo) (fi : FnInfo) (pt : SourcePt) 
             (gi.results.head?).map fun (_, rty) =>
               (parts.flatMap (·.2.1),
                ({ info := { callee := g.name, contract := contractOfFn gi, values := parts.map fun (n, _, v) => (n, v),
+                            ctx := { params := gi.params, results := gi.results },
                             result := nm0 "result", resultTy := rty, site := nm0 "call" },
                   after } : SrcCallSite))
     let callEdge := fun (q : Option Arrival) (g : SourceFn) (as : List (String × Tree)) (after : List SrcAct) =>
@@ -663,7 +664,7 @@ def premiseProblems (c : SrcCode) : List String × Nat :=
   let order := if SymCode.orderedOn c (c.table.map (·.1)) then [] else ["the symbolic code's order is not ordered"]
   let each := c.order.flatMap fun q =>
     let nexts := (SymCode.nextInputs c q).filterMap fun (p, acts) => (lookup p).map (·.applyAll acts)
-    let formed := if Into.formedIn lookup nexts (SymCode.into c q) then []
+    let formed := if Into.formedIn srcDerives lookup nexts (SymCode.into c q) then []
       else [s!"{here q}: the transfer into it is not formed in the states before it"]
     let wf := match lookup q with
       | some st => if st.WellFormed then [] else [s!"{here q}: its state is not well formed"]

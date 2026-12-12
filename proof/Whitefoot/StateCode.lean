@@ -226,8 +226,9 @@ def EntryArrival (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ) : Pr
   (∀ x ty isRef, (x, ty, isRef) ∈ sig.params → ∃ p h, a.place x = some p ∧ a.store.get? p = some h ∧
     typedHeld σ h ty = true ∧
     (isRef = false → ∃ w, h = .owned w) ∧
-    (isRef = true → ∃ q, h = .ref q ∧ a.place (referentName x) = some q ∧
-      ∀ rty, σ.referent ty = some rty → ∃ w, a.store.get? q = some (.owned w) ∧ typedHeld σ (.owned w) rty = true)) ∧
+    (isRef = true → σ.refValid a.history p.root = true ∧
+      ∃ q rty w, h = .ref q ∧ a.place (referentName x) = some q ∧
+        σ.referent ty = some rty ∧ a.store.get? q = some (.owned w) ∧ typedHeld σ (.owned w) rty = true)) ∧
   ConstantsInStore σ.toRelSetting (entryFrame σ sig a) ∧
   (∀ s ∈ sig.contract.requires, Holds σ.toRelSetting (entryFrame σ sig a) s) ∧
   InvariantsAtEntry σ sig a
@@ -256,12 +257,16 @@ parameter passed by value holds its argument's value before the call, and
 each reference parameter the caller's reference, each with its argument's
 type. -/
 def ReturnArgs (σ : StateSetting) (st : State σ) (info : CallInfo σ) (v : SValuation)
-    (params : List (RootEntry σ.toRelSetting)) : Prop :=
-  ∀ e ∈ params,
-    (∃ x, info.values.lookup e.name = some x ∧ contentIn (evalAll σ v st) (st.canon x) = some e.held ∧
-        st.tyOf (st.canon x) = some e.ty) ∨
-      ∃ r, info.refs.lookup e.name = some r ∧ contentIn (evalAll σ v st) (st.canon r) = some e.held ∧
-        st.tyOf (st.canon r) = some e.ty
+    (history : σ.History) (params : List (RootEntry σ.toRelSetting)) : Prop :=
+  params.map (fun e => (e.name, e.ty)) = info.ctx.params ∧
+  (info.contract.result :: params.map (·.name)).Nodup ∧
+  ∀ e ∈ params, typedHeld σ e.held e.ty = true ∧
+    ((∃ x w, info.values.lookup e.name = some x ∧ e.held = .owned w ∧
+        contentIn (evalAll σ v st) (st.canon x) = some e.held ∧ st.tyOf (st.canon x) = some e.ty) ∨
+      ∃ r rty, info.refs.lookup e.name = some r ∧ contentIn (evalAll σ v st) (st.canon r) = some e.held ∧
+        st.tyOf (st.canon r) = some e.ty ∧ σ.referent e.ty = some rty ∧
+        σ.refValid history e.root = true ∧
+        ((∃ p, e.held = .ref p) ∨ (∃ b es, e.held = .range b es)))
 
 /-- The result's entry of a callee's exit frame: the contract's result
 binder, of the call's result type, holding a value of it. -/
@@ -356,6 +361,7 @@ inductive SymRun {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c : 
       SymCode.into c q = .header p acts h → stateAt c derives p = some st → SymRun σ c derives p a →
       ActsTaken σ st acts a a' → BinderHolds σ h (st.applyAll acts) a' false →
       (∀ v, CoversUnder σ (st.applyAll acts) a' v → SummaryHolds σ (st.applyAll acts) h v a') →
+      (headerValues σ derives (st.applyAll acts) h).bindingsApart (h.stated.flatMap Stated.names).eraseDups = true →
       ReadsHeld σ (st.applyAll acts) a' ((st.applyAll acts).valueReads h.endpoints) →
       ReadsHeld σ (baseBatchState (st.applyAll acts) h) a'
         ((baseBatchState (st.applyAll acts) h).readsFor h.stated) →
@@ -378,7 +384,7 @@ inductive SymRun {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c : 
       SymCode.into c q = .continuation p before info after → stateAt c derives p = some st →
       SymRun σ c derives p a → ActsTaken σ st before a a1 →
       CoversUnder σ (st.applyAll before) a1 v → CallReturned σ (st.applyAll before) info v a1 a2 →
-      ReturnArgs σ (st.applyAll before) info v params → ResultEntry σ info result →
+      ReturnArgs σ (st.applyAll before) info v a2.history params → ResultEntry σ info result →
       PostconditionsAtReturn σ info (returnFrame σ params result a1.store a2.store a2.history) →
       InvariantsAtReturn σ info (returnFrame σ params result a1.store a2.store a2.history) →
       ActsTaken σ (callContinuation σ (st.applyAll before) info) after a2 a' → SymRun σ c derives q a'
@@ -386,6 +392,7 @@ inductive SymRun {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c : 
       (a a' : ArrivalAt σ) :
       SymCode.into c q = .invariant p acts inv site → stateAt c derives p = some st →
       SymRun σ c derives p a → ActsTaken σ st acts a a' →
+      (st.applyAll acts).bindingsApart (Stated.rel inv.rel).names = true →
       ReadsHeld σ (st.applyAll acts) a' ((st.applyAll acts).readsFor [.rel inv.rel]) → SymRun σ c derives q a'
 
 /-- The machines of an execution from the start, newest first, each a step
@@ -507,7 +514,8 @@ def SymCode.orderedOn {C P : Type} {σ : StateSetting} [BEq P] [SymCode C P σ] 
 /-- Whether the transfer into a point is formed in the states it is computed
 from: each act in the state the acts before it leave, a join's inputs, a
 loop's header with its next-header inputs' states, and a call. -/
-def Into.formedIn {σ : StateSetting} {P : Type} (lookup : P → Option (State σ)) (nexts : List (State σ)) :
+def Into.formedIn {σ : StateSetting} {P : Type} (derives : State σ → Obligation → Bool)
+    (lookup : P → Option (State σ)) (nexts : List (State σ)) :
     Into σ P → Bool
   | .entry _ => true
   | .step p acts => ((lookup p).map (·.actsFormed acts)).getD true
@@ -517,12 +525,14 @@ def Into.formedIn {σ : StateSetting} {P : Type} (lookup : P → Option (State �
       | some fs, some sts => joinFormed j fs sts
       | _, _ => true
   | .header e acts h =>
-    ((lookup e).map fun st => st.actsFormed acts && h.formedIn (st.applyAll acts) nexts).getD true
+    ((lookup e).map fun st => st.actsFormed acts && h.formedIn (st.applyAll acts) nexts &&
+      (headerValues σ derives (st.applyAll acts) h).bindingsApart (h.stated.flatMap Stated.names).eraseDups).getD true
   | .continuation p before info after =>
     ((lookup p).map fun st =>
       st.actsFormed before && info.formedIn (st.applyAll before) &&
         (callContinuation σ (st.applyAll before) info).actsFormed after).getD true
-  | .invariant p acts _ _ => ((lookup p).map (·.actsFormed acts)).getD true
+  | .invariant p acts inv _ => ((lookup p).map fun st =>
+    st.actsFormed acts && (st.applyAll acts).bindingsApart (Stated.rel inv.rel).names).getD true
 
 /-- A symbolic code is formed: its order is (`SymCode.Ordered`), and the
 transfer into each point it lists is formed in the states before it, a
@@ -530,7 +540,7 @@ header's with its next-header inputs' states. -/
 def CodeFormed {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c : C)
     (derives : State σ → Obligation → Bool) : Prop :=
   SymCode.Ordered c ∧ ∀ p ∈ SymCode.order c,
-    Into.formedIn (stateAt c derives)
+    Into.formedIn derives (stateAt c derives)
       ((SymCode.nextInputs c p).filterMap fun (q, acts) => (stateAt c derives q).map (·.applyAll acts))
       (SymCode.into c p) = true
 

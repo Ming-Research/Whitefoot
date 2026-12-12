@@ -1366,7 +1366,7 @@ def post : Stated := .rel (.isV (n "p") false "True")
 def info : CallInfo cx :=
   { callee := "k",
     contract := { params := ["p"], result := "result", requires := [], ensures := [{ route := none, body := post }] },
-    values := [("p", "x")], result := "c", resultTy := u64, site := "call k" }
+    ctx := { params := [("p", T.insn)] }, values := [("p", "x")], result := "c", resultTy := u64, site := "call k" }
 def st : Cx := ({} : Cx).applyAll [.lit "x" (branch 4 6) T.insn]
 def a : ArrivalAt cx := arriveCx []
 def after : Cx := callContinuation cx st info
@@ -2359,9 +2359,9 @@ def owed : Obligation := .holds .postcondition 0 post none
 -- `x`, and its view does not describe that frame of the return; with 7 the
 -- state covers, the view describes and the postcondition holds.
 #guard !covered atExit (aWith 300) (vWith 300)
-#guard !(modelsProblems (exitView fSig atExit "ret") (retFrame 300) (viewValuation (vWith 300))).isEmpty
+#guard !(modelsProblems (exitView fSig atExit "ret") (retFrame 300) (viewValuation atExit (exitView fSig atExit "ret") (vWith 300))).isEmpty
 #guard covered atExit (aWith 7) (vWith 7)
-#guard (modelsProblems (exitView fSig atExit "ret") (retFrame 7) (viewValuation (vWith 7))).isEmpty
+#guard (modelsProblems (exitView fSig atExit "ret") (retFrame 7) (viewValuation atExit (exitView fSig atExit "ret") (vWith 7))).isEmpty
 #guard decideStated stSetting.toRelSetting (retFrame 7) post
 
 end IllTypedEntry
@@ -2415,11 +2415,11 @@ def owed : List Obligation := owedAtExit fSig.contract { mayHold := none } false
 #guard !decideStated stSetting.toRelSetting (retFrame (T.arr u64) T.pair) (lenAtLeast "result")
 #guard [lenAtLeast "s", lenAtLeast "result"].all
   (decideStated stSetting.toRelSetting (retFrame (T.arr u64) (T.arr u64)))
-#guard (modelsProblems (exitView fSig atExit "ret") (retFrame T.pair (T.arr u64)) (viewValuation v)).any
+#guard (modelsProblems (exitView fSig atExit "ret") (retFrame T.pair (T.arr u64)) (viewValuation atExit (exitView fSig atExit "ret") v)).any
   (·.startsWith "the root s")
-#guard (modelsProblems (exitView fSig atExit "ret") (retFrame (T.arr u64) T.pair) (viewValuation v)).any
+#guard (modelsProblems (exitView fSig atExit "ret") (retFrame (T.arr u64) T.pair) (viewValuation atExit (exitView fSig atExit "ret") v)).any
   (·.startsWith "the root result")
-#guard (modelsProblems (exitView fSig atExit "ret") (retFrame (T.arr u64) (T.arr u64)) (viewValuation v)).isEmpty
+#guard (modelsProblems (exitView fSig atExit "ret") (retFrame (T.arr u64) (T.arr u64)) (viewValuation atExit (exitView fSig atExit "ret") v)).isEmpty
 
 /-- What `ExitReturnFrame` says of the entries' types, decided: each
 parameter's entry has the parameter's type, and the result's the type the
@@ -2524,7 +2524,7 @@ def before : St := entered.applyAll beforeActs
 
 def info : CallInfo stSetting :=
   { callee := "keep", contract := { params := ["p"], result := "result", requires := [], ensures := [] },
-    values := [], refs := [("p", "rx")], result := "kr", resultTy := u64, site := "call keep" }
+    ctx := { params := [("p", T.ref u64)] }, values := [], refs := [("p", "rx")], result := "kr", resultTy := u64, site := "call keep" }
 
 def after : St := callContinuation stSetting before info
 
@@ -2693,9 +2693,9 @@ def good : Held := .owned (arrV [7])
 #guard sameHeld (contentIn (evalAll stSetting (v (o 7)) atExit) "ret") (some (o 7))
 #guard owed.all fun goal => frameReads stSetting (retFrame (o 7)) goal.rootReads
 #guard !typedHeld stSetting (o 7) (T.arr u64) && typedHeld stSetting good (T.arr u64)
-#guard (modelsProblems (exitView fSig atExit "ret") (retFrame (o 7)) (viewValuation (v (o 7)))) ==
+#guard (modelsProblems (exitView fSig atExit "ret") (retFrame (o 7)) (viewValuation atExit (exitView fSig atExit "ret") (v (o 7)))) ==
   ["the root result holds no value of its type"]
-#guard (modelsProblems (exitView fSig atExit "ret") (retFrame good) (viewValuation (v good))).isEmpty
+#guard (modelsProblems (exitView fSig atExit "ret") (retFrame good) (viewValuation atExit (exitView fSig atExit "ret") (v good))).isEmpty
 #guard !decideStated stSetting.toRelSetting (retFrame (o 7)) post
 #guard decideStated stSetting.toRelSetting (retFrame good) post
 
@@ -2796,16 +2796,19 @@ def kept : ArrivalAt stSetting := { a with store := a.entry }
 #guard covered (entered.localInvariant derives inv "bounded") kept v
 
 -- A constant in the same clause is harmless when it names no binding.
-def separate (s : St) (xs : List String) : Bool :=
-  (s.valueReads xs).all fun t => match t with
-    | .name x => (stSetting.constant x).isNone
-    | _ => true
+def separate (s : St) (xs : List String) : Bool := s.bindingsApart xs
 def plain := stateAtEntry stSetting (sig [("i", u64, false)])
 def good := arrive [("i", o 3)]
 def vg := witness good [("entry i", u 3)]
 #guard !separate st ["N"] && separate plain ["i", "N"]
 #guard covered plain good vg && heldAt stSetting plain good ["i", "N"]
 #guard frameReads stSetting (pointFrame stSetting plain vg good) (plain.valueReads ["i", "N"])
+
+def loop : HeaderInfo := { name := "bounds", writes := [], invariants := [.rel "bounded" inv.rel] }
+#guard !loop.formedIn entered [] && loop.formedIn plain [plain]
+#guard !(baseBatchState entered loop).bindingsApart ["N"]
+#guard !(nextBatchState entered loop).bindingsApart ["N"]
+#guard (headerValues stSetting derives plain loop).bindingsApart ["N"]
 
 end ShadowedConstant
 
@@ -2828,14 +2831,29 @@ def owed := owedAtExit rSig.contract { mayHold := some [1] } false (fun _ => som
 #guard (modelsProblems onBranch (frame (branch 4 6) 4 6) v).isEmpty
 #guard decideStated stSetting.toRelSetting (frame (branch 4 6) 4 6) rBody
 
+-- The concrete route guards the field construction, even if either
+-- variant is possible statically. An absent field and a wrong field type
+-- each prevent construction for a selected return.
+def both := owedAtExit rSig.contract { mayHold := some [0, 1] } false (fun _ => some 1)
+def returning (w : Owned) := returnFrame stSetting [] { ret with held := .owned w } (storeOf []) (storeOf []) []
+def readsAll (w : Owned) := both.all (exitReads stSetting rSig.contract (returning w))
+#guard both.length == 1 && readsAll (branch 4 6) && readsAll (jump 4)
+#guard !readsAll (.agg false 1 (Parts.ofList [some (u 4)]))
+#guard !readsAll (.agg false 1 (Parts.ofList [some (u 4), some (Owned.bool true)]))
+#guard (payloadFrame stSetting bare "result" StateProbe.OnRoute.rRoute).any fun g =>
+  decideStated stSetting.toRelSetting g rBody &&
+  decideStated stSetting.toRelSetting bare
+    ((Ensures.mk (some StateProbe.OnRoute.rRoute) rBody).atResult "result").1
+#guard (owedAtExit rSig.contract (.propagated 0) false (fun _ => some 1)).isEmpty
+#guard (owedAtExit rSig.contract (.propagated 1) false (fun _ => some 1)).length == 1
+
 end RouteReads
 
 /-! ## The type of a parameter's entry version at an exit
 
 The result and parameter entries agree with the signature. The state has
 the right entry content for `s`, but gives the entry version the array type
-while the signature gives the parameter the record type. `EntryKept` only
-compares contents. The state and its view still derive both length bounds
+while the signature gives the parameter the record type. Comparing contents alone misses the mismatch. The state and its view still derive both length bounds
 from the array requirement, while the frame cannot read the first length. -/
 
 namespace ExitVersionType
@@ -2851,8 +2869,17 @@ def tyMatches (s : EntrySig stSetting) : Bool :=
 #guard owed.all fun goal => derives (exitState other atExit "ret" goal) goal &&
   frameReads stSetting (retFrame T.pair (T.arr u64)) goal.rootReads
 #guard !decideStated stSetting.toRelSetting (retFrame T.pair (T.arr u64)) (lenAtLeast "s")
-#guard (modelsProblems (exitView other atExit "ret") (retFrame T.pair (T.arr u64)) (viewValuation v)).any
+#guard (modelsProblems (exitView other atExit "ret") (retFrame T.pair (T.arr u64)) (viewValuation atExit (exitView other atExit "ret") v)).any
   (·.startsWith "the root s")
+
+def kept (s : EntrySig stSetting) (st : St) : Bool :=
+  s.params.all fun (x, ty, _) =>
+    (st.rootVer x).isSome && st.isVer (entryVerName x) &&
+    (st.tyOf (entryVerName x)).any (stSetting.sameTy ty) &&
+    (a.place x).any fun p => sameHeld (a.entry.get? p) (contentIn (evalAll stSetting v st) (entryVerName x))
+#guard kept fSig atExit && !kept other atExit
+#guard !kept fSig { atExit with roots := [] }
+#guard !kept fSig { atExit with nodes := atExit.nodes.filter (·.name != entryVerName "s") }
 
 end ExitVersionType
 
@@ -3137,8 +3164,8 @@ end UnchangedBits
 
 /-! ## A stepped read in the second range's bound
 
-The clause binds i before evaluating xs[i]. The separate definedness
-obligation loses that binder in both an ordinary and a routed clause.
+The clause binds i before evaluating xs[i]. Erasing the scope of
+the read loses that binder in both an ordinary and a routed clause.
 Index 0 exists and index 1 does not. -/
 
 namespace EarlierBinder
@@ -3157,7 +3184,9 @@ def owed (route : Option Route) :=
   owedAtExit (contract route) { mayHold := some [1] } false (fun _ => some 1)
 def flat (σ : StateSetting) (f : RelFrame σ.toRelSetting) (route : Option Route) : Bool :=
   match owed route with
-  | [.defined .postcondition 0 t, _] =>
+  | [.scopedDefined .postcondition 0 [b] t, _] =>
+    b.var == "i" && b.lo.beq (lit 0) && b.hi.beq (lit 1) &&
+    t.beq elem && ((body 1).owedReads.map (·.beq elem)) == [true] &&
     !frameReads σ f (Obligation.defined .postcondition 0 t).rootReads &&
     !t.definedIn σ.toRelSetting f && t.definedIn σ.toRelSetting (f.bind "i" 0) &&
     !t.definedIn σ.toRelSetting (f.bind "i" 1)
@@ -3192,6 +3221,22 @@ def selected : RelFrame rel :=
 #guard flat cfg selected (some rt)
 #guard (owed (some rt)).all fun goal => frameReads cfg selected goal.rootReads
 
+def domains (σ : RelSetting) (f : RelFrame σ) (route : Option Route) (k : Int) : Bool :=
+  let c := { contract route with ensures := [{ route, body := body k }] }
+  match owedAtExit c { mayHold := some [1] } false (fun _ => some 1) with
+  | [.scopedDefined .postcondition 0 bs t, _] => decideDefinedFrom σ t f bs
+  | _ => false
+
+#guard domains cx.toRelSetting ordinary none 1 && !domains cx.toRelSetting ordinary none 2
+#guard domains rel selected (some rt) 1 && !domains rel selected (some rt) 2
+#guard domains cx.toRelSetting ordinary none 0 && domains rel selected (some rt) 0
+#guard !domains rel bare (some rt) 1
+#guard !(owed (some rt)).all fun goal => frameReads cfg bare goal.rootReads
+#guard !decideDefinedFrom rel elem selected [{ var := "i", lo := lit 0, hi := n "missing" }]
+#guard !decideDefinedFrom rel elem selected [{ var := "i", lo := n "missing", hi := lit 0 }]
+#guard !(IntervalTheory.derives cfg {} (.scopedDefined .postcondition 0
+  [{ var := "i", lo := lit 0, hi := lit 2 }] elem))
+
 -- The field belongs to the route for both the bound's read and the body.
 def fSig : EntrySig cfg := { fn := "f", params := [], ctx, contract := contract (some rt) }
 def atExit : State cfg := (stateAtEntry cfg fSig).addValue "ret" .own T.insn
@@ -3204,6 +3249,20 @@ def firstSig : EntrySig cfg :=
   { fSig with contract := { fSig.contract with ensures := [{ route := some rt, body := first }] } }
 #guard (owedAtExit firstSig.contract { mayHold := some [1] } false (fun _ => some 1)).all fun goal =>
   ((exitState firstSig atExit "ret" goal).names.lookup "xs").isSome
+
+-- Two clauses of one variant use different field binders. The ordinary
+-- clause uses neither, even when the returned variant selects both.
+def otherRoute := { rt with binds := [{ field := "t", bound := "ys" }] }
+def mixed : EntrySig cfg := { fSig with contract := { fSig.contract with ensures :=
+  [{ route := some rt, body := body 1 },
+   { route := some otherRoute, body := first.substMany [("xs", n "ys")] },
+   { route := none, body := .rel (.cmp .eq (lit 0) (lit 0)) }] } }
+def mixedGoals := owedAtExit mixed.contract { mayHold := none } false (fun _ => some 1)
+#guard mixedGoals.length == 5 && mixedGoals.all (exitReads cfg mixed.contract bare)
+#guard mixedGoals.zipIdx.all fun (goal, k) =>
+  let names := (exitState mixed atExit "ret" goal).names
+  (names.lookup "xs").isSome == decide (k < 2) && (names.lookup "ys").isSome == (k == 2 || k == 3)
+#guard (owedAtExit mixed.contract (.propagated 0) false (fun _ => some 1)).length == 1
 
 end EarlierBinder
 
@@ -3232,9 +3291,9 @@ def view (x : String) := exitView (fSig x) (st x) "ret"
 def routed (x : String) := exitState (fSig x) (st x) "ret" (.routed 0 1 OnRoute.rBody)
 def reads (x : String) (s : St) (y : String) (h : Held) : Bool :=
   let ver := (s.names.lookup y).bind s.rootVer
-  sameHeld (ver.bind (contentIn (evalAll stSetting (viewValuation (v x)) s))) (some h)
+  sameHeld (ver.bind (contentIn (evalAll stSetting (viewValuation (st x) s (v x)) s))) (some h)
 def models (x : String) (s : St) (f : RelFrame stSetting.toRelSetting) :=
-  (modelsProblems s f (viewValuation (v x))).isEmpty
+  (modelsProblems s f (viewValuation (st x) s (v x))).isEmpty
 
 #guard covered (st "result") (a "result") (v "result")
 #guard [view "result", routed "result"].all fun s =>
@@ -3257,6 +3316,17 @@ def payloadGoal := Obligation.routed 0 1 OnRoute.rBody
   let w := { OnRoute.v with own := fun x => if x == "bt" then some (.owned (branch 4 6)) else none }
   let s := exitState OnRoute.rSig old "bt" payloadGoal
   (modelsProblems s payloadFrame w).isEmpty
+
+-- A placed old root with a generated spelling stays placed.
+#guard
+  let old := (st "arg").setRoot "exit result" (entryVerName "arg")
+  let s := exitState (fSig "arg") old "ret" payloadGoal
+  let original := { v "arg" with place := fun x =>
+    if x == "exit result" then some (pl "arg") else (v "arg").place x }
+  let extended := viewValuation old s original
+  extended.place "exit result" == some (pl "arg") &&
+    s.rootVer "exit result" == some (entryVerName "arg") &&
+    (modelsProblems s (selected "arg") extended).isEmpty
 
 end ExitRootRoles
 
@@ -3410,7 +3480,14 @@ def addField (f : RelFrame stSetting.toRelSetting) (k : Int) : RelFrame stSettin
   { f with roots := entryOf "bt" u64 (o k) :: f.roots }
 def allocated (s : Stated) (index : String) : Bool :=
   (owedAtEntry (fSig s).contract).any fun
-    | ([], .defined .postcondition 0 t) => t.beq (slot index) && !t.definedIn setting (enter s)
+    | ([], .defined .postcondition 0 t) =>
+      index == "bt" && t.beq (slot index) && !t.definedIn setting (enter s)
+    | ([], .scopedDefined .postcondition 0 [b] t) =>
+      b.var == index && b.lo.beq (lit 0) && b.hi.beq (n "bt") &&
+      t.beq (slot index) && !t.definedIn setting (enter s) &&
+      !decideDefinedFrom setting t (enter s) [b] &&
+      decideDefinedFrom setting t (addField (enter s) 1) [b] &&
+      !decideDefinedFrom setting t (addField (enter s) 2) [b]
     | _ => false
 def described (s : Stated) : Bool :=
   (modelsProblems (st s) (enter s) v).isEmpty &&

@@ -95,6 +95,7 @@ def LocalInvariantHolds : Prop :=
   ∀ (σ : StateSetting) (derives : State σ → Obligation → Bool) (st : State σ) (inv : LocalInvariant)
     (site : String) (a : ArrivalAt σ),
     StateLaws σ → DerivesSound σ derives → st.WellFormed = true →
+    st.bindingsApart (Stated.rel inv.rel).names = true →
     ReadsHeld σ st a (st.readsFor [.rel inv.rel]) →
     Covers σ st a → Covers σ (st.localInvariant derives inv site) a
 
@@ -174,6 +175,7 @@ def HeaderCoversEveryIteration : Prop :=
     (formed : Option Failure) (nexts : List (State σ)) (a : ArrivalAt σ),
     DerivesSound σ derives → StateLaws σ →
     entering.WellFormed = true → (∀ s ∈ nexts, s.WellFormed = true) → h.formedIn entering nexts = true →
+    (headerValues σ derives entering h).bindingsApart (h.stated.flatMap Stated.names).eraseDups = true →
     headerRejection derives h formed entering nexts = none →
     HeaderArrival σ entering h nexts a → Covers σ (header σ derives entering h) a
 
@@ -190,7 +192,7 @@ def CallContinuationCovered : Prop :=
   ∀ (σ : StateSetting) (st : State σ) (info : CallInfo σ) (a a' : ArrivalAt σ) (v : SValuation)
     (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting),
     StateLaws σ → st.WellFormed = true → info.formedIn st = true →
-    CoversUnder σ st a v → CallReturned σ st info v a a' → ReturnArgs σ st info v params →
+    CoversUnder σ st a v → CallReturned σ st info v a a' → ReturnArgs σ st info v a'.history params →
     ResultEntry σ info result →
     PostconditionsAtReturn σ info (returnFrame σ params result a.store a'.store a'.history) →
     InvariantsAtReturn σ info (returnFrame σ params result a.store a'.store a'.history) →
@@ -203,14 +205,16 @@ store holds at the parameter's place, its value there or, for a reference
 parameter, its reference. -/
 def EntryKept (σ : StateSetting) (sig : EntrySig σ) (st : State σ) (a : ArrivalAt σ) (v : SValuation) : Prop :=
   ∀ x ty isRef, (x, ty, isRef) ∈ sig.params →
-    ∃ p, a.place x = some p ∧ a.entry.get? p = contentIn (evalAll σ v st) (entryVerName x)
+    ∃ ver p, (x, ver) ∈ st.roots ∧ st.rootVer x = some ver ∧
+      st.isVer (entryVerName x) = true ∧ st.tyOf (entryVerName x) = some ty ∧
+      a.place x = some p ∧ a.entry.get? p = contentIn (evalAll σ v st) (entryVerName x)
 
 /-- The frame a call's return reads at an exit: its parameters are the
 function's, in order, each of the parameter's type and holding what the
 activation's entry store holds at the parameter's place, and its result
 binder is the contract's, holding the content of the returned value `r`, of
 the type `r` has in the state and a value of it. The parameter types here
-come from the signature. `EntryKept` compares only contents. -/
+and the types of their entry versions agree by way of the signature. -/
 def ExitReturnFrame (σ : StateSetting) (sig : EntrySig σ) (st : State σ) (r : String) (a : ArrivalAt σ)
     (v : SValuation) (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting) : Prop :=
   params.map (fun e => (e.name, e.ty)) = sig.params.map (fun p => (p.1, p.2.1)) ∧
@@ -242,11 +246,16 @@ def ExitDerivedGivesReturn : Prop :=
   ∀ (σ : StateSetting) (derives : State σ → Obligation → Bool) (sig : EntrySig σ) (info : CallInfo σ)
     (ex : ExitInfo) (variantOf : Route → Option Nat) (st : State σ) (r : String) (a : ArrivalAt σ)
     (v : SValuation) (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting),
-    DerivesSound σ derives → st.WellFormed = true →
+    DerivesSound σ derives → StateLaws σ → st.WellFormed = true → st.readsVal r = true →
     info.contract = sig.contract →
+    sig.contract.params = sig.params.map (·.1) →
+    (sig.contract.result :: sig.contract.params).Nodup →
+    (∀ e ∈ sig.contract.ensures, ∀ rt, e.route = some rt →
+      routeFailure σ.toRelSetting sig.ctx rt = none ∧
+      statedFailure σ.toRelSetting (routedCtx σ.toRelSetting sig.ctx rt) .postcondition e.body = none) →
     (∀ o ∈ owedAtExit sig.contract ex false variantOf, derives (exitState sig st r o) o = true) →
     (∀ o ∈ owedAtExit sig.contract ex false variantOf,
-      frameReads σ (returnFrame σ params result a.entry a.store a.history) o.rootReads = true) →
+      exitReads σ sig.contract (returnFrame σ params result a.entry a.store a.history) o = true) →
     CoversUnder σ st a v → EntryKept σ sig st a v →
     ExitReturnFrame σ sig st r a v params result →
     (∀ e ∈ sig.contract.ensures, ∀ rt, e.route = some rt → (variantOf rt).isSome = true) →

@@ -201,6 +201,9 @@ def PrfCondition.text : PrfCondition → String
 /-- What an obligation's goal states, as text. -/
 def Obligation.goalText : Obligation → String
   | .defined _ _ t => s!"(defined {t.key})"
+  | .scopedDefined _ _ bs t =>
+    let ctx := bs.map fun b => s!"({b.var.quote} {b.lo.norm.key} {b.hi.norm.key})"
+    s!"(defined {ctx} {t.key})"
   | .holds _ _ s _ => s.writtenKey
   | .routed _ _ s => s.writtenKey
   | .entails ps g => s!"(entails {ps.map Stated.writtenKey} {g.writtenKey})"

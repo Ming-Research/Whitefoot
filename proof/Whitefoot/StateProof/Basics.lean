@@ -2073,6 +2073,13 @@ theorem valueReads_of_mem {st : State σ} {xs : List String} {x : String} (hx : 
   subst hyx
   exact List.mem_flatMap.2 ⟨y, hx, hty⟩
 
+theorem constant_none_of_bindingsApart {st : State σ} {xs : List String}
+    (h : st.bindingsApart xs = true) (x : String) (hx : Term.name x ∈ st.valueReads xs) :
+    σ.constant x = none := by
+  unfold State.bindingsApart at h
+  have hc : (σ.constant x).isNone = true := List.all_eq_true.mp h _ hx
+  simpa using hc
+
 /-- Under a covering valuation, if every read in `valueReads` succeeds in
 the point frame then the corresponding places hold contents. Only the
 bindings that `valueReads` reads must be distinct from constants. Otherwise

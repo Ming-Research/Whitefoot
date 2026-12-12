@@ -563,6 +563,7 @@ theorem certifiedTargetHolds : CertifiedTargetHolds := by
         exact hent (fun q hq => stepsHoldInEnteringState σ D C sc st (C.basis st s) steps rels f
           hB hF hV hM' hc q hq)
   | defined pl cl t => exact hB st (.defined pl cl t) f rfl h hM'
+  | scopedDefined pl cl bs t => exact hB st (.scopedDefined pl cl bs t) f rfl h hM'
   | routed cl n s => exact hB st (.routed cl n s) f rfl h hM'
   | entails ps g => exact hB st (.entails ps g) f rfl h hM'
 

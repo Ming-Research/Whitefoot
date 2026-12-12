@@ -745,9 +745,15 @@ returned value holds the variant; `entails` what a function formal's
 contract owes at a binding, a goal derived from premises. -/
 inductive Obligation where
   | defined (place : PlaceKind) (clause : Nat) (read : Term)
+  | scopedDefined (place : PlaceKind) (clause : Nat) (binders : List Binder) (read : Term)
   | holds (place : PlaceKind) (clause : Nat) (stated : Stated) (certificate : Option (List ProofUse))
   | routed (clause : Nat) (variant : Nat) (stated : Stated)
   | entails (premises : List Stated) (goal : Stated)
+
+def ScopedRead.obligation (place : PlaceKind) (i : Nat) (r : ScopedRead) : Obligation :=
+  match r.binders with
+  | [] => .defined place i r.term
+  | bs => .scopedDefined place i bs r.term
 
 -- spec REL-4 cdc646b3fdb4267b
 /-- The obligations a list of clauses owes at a point, clause by clause in
@@ -756,7 +762,7 @@ clause and in a range clause's ranges, before the clause's own instance. -/
 def owedFrom (k : PlaceKind) : Nat → List Stated → List Obligation
   | _, [] => []
   | i, s :: rest =>
-    s.owedReads.map (Obligation.defined k i) ++ [.holds k i s none] ++ owedFrom k (i + 1) rest
+    s.owedSelections.map (ScopedRead.obligation k i) ++ [.holds k i s none] ++ owedFrom k (i + 1) rest
 
 /-- A function's contract as a call reads it: its parameters in order, its
 result binder, and its clauses with its block's definitions substituted. -/
@@ -796,10 +802,10 @@ former encloses the root of (`Term.reads`); its subscripts are values of
 their own, read at the versions their spellings select. -/
 def owedAtEntry (c : Contract) : List (List Stated × Obligation) :=
   (c.requires.zipIdx.flatMap fun (s, i) =>
-      s.owedReads.map fun t => (c.requires.take i, Obligation.defined .requirement i t)) ++
+      s.owedSelections.map fun t => (c.requires.take i, ScopedRead.obligation .requirement i t)) ++
     c.ensures.zipIdx.flatMap fun (e, i) =>
-      (e.body.owedReads.filter Term.hasEntry).map fun t =>
-        (c.requires, Obligation.defined .postcondition i t)
+      (e.body.owedSelections.filter (·.term.hasEntry)).map fun t =>
+        (c.requires, ScopedRead.obligation .postcondition i t)
 
 -- spec REL-6 ec2356111529ce18
 -- spec REL-6 d7e9a688e7b3f8a0
@@ -822,16 +828,16 @@ def owedAtExit (c : Contract) (ex : ExitInfo) (supplied : Bool)
     let rec go : Nat → List Ensures → List Obligation
       | _, [] => []
       | i, e :: rest =>
-        let atExit := e.body.owedReads.filter fun t => !t.hasEntry
+        let atExit := e.body.owedSelections.filter fun r => !r.term.hasEntry
         let here :=
           match e.route with
           | none =>
-            atExit.map (Obligation.defined .postcondition i) ++ [.holds .postcondition i e.body none]
+            atExit.map (ScopedRead.obligation .postcondition i) ++ [.holds .postcondition i e.body none]
           | some rt =>
             match variantOf rt with
             | some n =>
               if ex.selects (some n) then
-                atExit.map (Obligation.defined .postcondition i) ++ [.routed i n e.body]
+                atExit.map (ScopedRead.obligation .postcondition i) ++ [.routed i n e.body]
               else []
             | none => []
         here ++ go (i + 1) rest
@@ -897,7 +903,7 @@ def bindingOwed (formal actual : Contract) (keeps : Term → Bool) : List Obliga
 /-- The local invariant's obligation at its point, with its certificate. -/
 def owedAtInvariant (inv : LocalInvariant) : List Obligation :=
   let s := Stated.rel inv.rel
-  s.owedReads.map (Obligation.defined .localInvariant 0) ++
+  s.owedSelections.map (ScopedRead.obligation .localInvariant 0) ++
     [.holds .localInvariant 0 s inv.certificate]
 
 /-- The derivation of chapter 11, which parts L8 and L9 define: whether an
@@ -911,9 +917,29 @@ structure Derivation (σ : RelSetting) where
   derives : State → Obligation → Bool
   models : State → RelFrame σ → Prop
 
+/-- REL-4 checks a read under the same successive bindings as REL-1.
+A failed endpoint is distinct from an empty range. -/
+def definedFrom (σ : RelSetting) (t : Term) : RelFrame σ → List Binder → Prop
+  | f, [] => t.definedIn σ f = true
+  | f, b :: bs =>
+    ∃ lo hi, evalInt σ f b.lo = some lo ∧ evalInt σ f b.hi = some hi ∧
+      ∀ z, lo ≤ z → z < hi → definedFrom σ t (f.bind b.var z) bs
+
+/-- Finite interpretation for checking concrete frames. The derivation
+receives the binders themselves. -/
+def decideDefinedFrom (σ : RelSetting) (t : Term) : RelFrame σ → List Binder → Bool
+  | f, [] => t.definedIn σ f
+  | f, b :: bs =>
+    match evalInt σ f b.lo, evalInt σ f b.hi with
+    | some lo, some hi =>
+      (List.range (hi - lo).toNat).all fun k =>
+        decideDefinedFrom σ t (f.bind b.var (lo + k)) bs
+    | _, _ => false
+
 /-- What an obligation says of a frame. -/
 def ObligationHolds (σ : RelSetting) (f : RelFrame σ) : Obligation → Prop
   | .defined _ _ t => t.definedIn σ f = true
+  | .scopedDefined _ _ bs t => definedFrom σ t f bs
   | .holds _ _ s _ => Holds σ f s
   | .routed _ _ s => Holds σ f s
   | .entails ps g => (∀ p ∈ ps, Holds σ f p) → Holds σ f g

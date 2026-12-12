@@ -1023,39 +1023,36 @@ state. Keep the allocation and report an unavailable dependency as
 undischarged. Neither an implicit move to the exit nor an extra universal
 acceptance test follows from the draft.
 
-For the shared proof, separate a sufficient implication from the rule
-choosing which obligations to derive. Resolve the postcondition index and
-its route from the contract. Collect later dependencies in the normalized
-term and every earlier bound under its own scope, including an index with
-no prefix. Use a fresh result of the signature's type in a temporary
-extension of the covered entry state after the listed requirements.
-Use the selected variant and its declared field projections for that
-clause alone. Extend the matching entry frame with the same exposed
-bindings. Preserve the original roots, stores, history and old valuation
-lookups. The synthetic roots have no storage. The result and fields are
-typed by the signature, actual result and payload walk. The entry facts
-and the type and route evidence are the available assumptions.
-`routeState` inserts postconditions and cannot supply this extension.
+The owner chose to defer the general entry-domain proof pending that
+amendment. This also postpones the sufficient implication that uses only
+entry facts and the result type. Even that restricted case has no general
+lemma for the eleven pieces to reuse. No piece assumes such a lemma.
 
-If a derivation succeeds in that view independently of the later values,
-apply `DerivesSound` to each matching typed instantiation. Establish
-`ModelsUnder` and the outer reads from the entry description, freshness,
-the typed projections and old-fact transport. At a selected return use
-its result as the valuation of the fresh node. Relate the derived domain
-to the read under `Ensures.atResult` by agreement on entry storage, the
-actual fields and validity in both frames. Bind the prefix internally.
-Another variant needs no field or application. An independent exit
-referent dependency also needs its own supplied version and a read
-agreement argument. Without that evidence the entry proof stays open.
-Check both the unconditional failure on the bare state and these
-conditional instances in the fixture. A positive control uses an
-unsigned field and first range `bt..1` over one slot. Its only possible
-index is 0, reached when the field is 0. The original `0..bt` has a
-counterexample at 2. This implication
-does not assert that the checker must use that sufficient test.
-`ExitDerivedGivesReturn` consumes `owedAtExit` and still owes every
-selected body. It makes no claim that these bodies prove their own entry
-domains.
+L7's `ScopedRead` retains the preceding binders and projects to the former
+ordered `owedReads`. `ScopedRead.obligation` keeps an empty scope on
+`.defined` and uses `.scopedDefined` for a nonempty scope. Both keep the
+postcondition index. `Obligation.rootReads` includes the free roots of
+each endpoint in its own scope and the subscript's own dependencies.
+For the first example `bt` is free and `i` is bound. For the direct
+example `bt` is free with no binders. `OwedInstancesHold` consumes a
+derivation and a described frame. It cannot supply either missing input.
+L8's `ExitDerivedGivesReturn` uses `owedAtExit` for the selected bodies
+and their exit reads. The earlier reads still belong to `owedAtEntry`.
+No statement here uses a postcondition to discharge its own domains.
+
+The proposed corrected assertions failed in the old library in two
+independent fixture builds. [Run 48978124638](https://github.com/Ming-Research/Whitefoot/actions/runs/48978124638/job/150644261561)
+on `e7dc68495` failed at the four ordinary and selected scope or view
+checks in `EarlierBinder`, four allocation checks in `ExitRootRoles`,
+the earlier-bound dependency in `LaterIndex` and six argument and version
+checks in `ArgumentKeys`. The direct subscript already recorded `bt`.
+[Run 48978121446](https://github.com/Ming-Research/Whitefoot/actions/runs/48978121446/job/150644252306)
+on `b0736690a` isolated the other fixture changes of `23724249e`.
+It failed one assertion in `UnmappedReferent`, four in `CapturedName`,
+six in `RetainedRead`, two in `RoutedBound`, one in `UnchangedBits` and
+five in `OverlappingActuals`. These were false executable assertions.
+The new scoped constructor, payload projection and new formation premises
+need their own controls because the earlier library lacks those definitions.
 
 ### Overlapping arguments
 

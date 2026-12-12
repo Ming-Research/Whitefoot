@@ -568,7 +568,7 @@ def bigBound : Term :=
 /-! ## What is owed, and in which order [REL-4, REL-6] -/
 
 def tag : Obligation → String
-  | .defined _ i _ => s!"defined {i}"
+  | .defined _ i _ | .scopedDefined _ i _ _ => s!"defined {i}"
   | .holds _ i _ _ => s!"holds {i}"
   | .routed i v _ => s!"routed {i} {v}"
   | .entails _ _ => "entails"

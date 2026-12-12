@@ -377,7 +377,7 @@ structure Owed where
   written : Fixture.Written
   key : String
   stated : Option Stated
-  owed : List Term
+  owed : List ScopedRead
   reads : List (String × String × Whitefoot.Ty × Bool)
 
 /-- Prepare a written relation, the `index`th of its case. A counted loop's
@@ -399,7 +399,7 @@ def prepare (index : Nat) (w : Fixture.Written) : Owed :=
       match List.lookup x scope, List.lookup x tys with
       | some b, some ty => some (x, b, ty, w.fn.fn.params.contains b)
       | _, _ => none
-  { index, written := w, key := w.key, stated, reads, owed := (stated.map Stated.owedReads).getD [] }
+  { index, written := w, key := w.key, stated, reads, owed := (stated.map Stated.owedSelections).getD [] }
 
 /-- A point the state monitor decides STATE-1 at: its number among the
 case's points with a state, its state, and the roots the state gives a
@@ -628,6 +628,8 @@ def checkReads (c : Case) (cv : Cover) (act : ActId) (dst : SourcePt) (w : Witne
     else
       let (a, v) := w.atPoint c act dst store entry
       let cv := b.checks.foldl (fun cv (st, xs, ts) =>
+        let cv := if st.bindingsApart xs then cv
+          else cv.fail s!"{dst.fn} at {dst.pos}: binding shadows a constant among {xs}"
         let cv := if heldAt Fixture.sourceStateSetting st a xs then cv
           else cv.fail s!"{dst.fn} at {dst.pos}: heldAt failed on the way to the point for {xs}"
         if frameReads Fixture.sourceStateSetting (pointFrame Fixture.sourceStateSetting st v a) ts then cv
@@ -752,7 +754,7 @@ def judge (w : Watch) (o : Owed) (act : ActId) (entry now : Store)
   | some st =>
     if o.written.place == PlaceKind.postcondition && !frameReads Fixture.sourceStateSetting fr st.rootReads then
       failed "a postcondition reads a root with no value"
-    else if !(o.owed.all fun t => t.definedIn Fixture.fragmentSetting fr) then
+    else if !(o.owed.all fun r => decideDefinedFrom Fixture.fragmentSetting r.term fr r.binders) then
       failed "a read it owes is not defined"
     else
       match st with

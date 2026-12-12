@@ -679,11 +679,8 @@ version, one for every iteration (`Ver.header`); each reference root at its
 summary; the counted binder at a value `b` of its own, at or above the
 lower endpoint's value, and at or below the upper's where the one
 derivation proves, on entering the loop, that the lower is at or below the
-upper; and the loop's invariants over the header's values, once the base
-batch is derived. No fact of a next-header input enters it. Every fact of
-the header is a fact of the header's values, so it holds on each edge that
-leaves the loop, and the loop's exits join as STATE-4 states. -/
-def header (σ : StateSetting) (derives : State σ → Obligation → Bool) (entering : State σ)
+upper. No fact of a next-header input enters it. -/
+def headerValues (σ : StateSetting) (derives : State σ → Obligation → Bool) (entering : State σ)
     (h : HeaderInfo) : State σ :=
   let written := (h.writes.map (·.1)).eraseDups
   let st := written.foldl (fun (st : State σ) r =>
@@ -720,6 +717,13 @@ def header (σ : StateSetting) (derives : State σ → Obligation → Bool) (ent
         | none => st
       | _, _ => st
     | none => st
+  st
+
+/-- Once the base batch is derived, publish its invariants over the
+header's values. The loop's exits join as STATE-4 states. -/
+def header (σ : StateSetting) (derives : State σ → Obligation → Bool) (entering : State σ)
+    (h : HeaderInfo) : State σ :=
+  let st := headerValues σ derives entering h
   if h.batch.all (derives (baseBatchState entering h)) then
     let ss := h.invariants.map HeaderInvariant.stated
     let (st, m) := st.valuesFor (ss.flatMap Stated.names).eraseDups
@@ -740,7 +744,12 @@ def HeaderInfo.formedIn {σ : StateSetting} (h : HeaderInfo) (entering : State �
     Bool :=
   let reads := ((h.invariants.flatMap fun i => i.stated.names).eraseDups).filter fun x =>
     (h.counted.map (·.name != x)).getD true
-  h.writes.all (fun w => (entering.rootVer w.1).isSome || h.counted.any (·.root == w.1)) &&
+  let names := (h.stated.flatMap Stated.names).eraseDups
+  entering.bindingsApart h.endpoints &&
+    (baseBatchState entering h).bindingsApart names &&
+    nexts.all (fun s => (nextBatchState s h).bindingsApart names &&
+      (nextBatchState s h).bindingsApart h.endpoints) &&
+    h.writes.all (fun w => (entering.rootVer w.1).isSome || h.counted.any (·.root == w.1)) &&
     h.summaries.all (fun (r, ts) => (entering.rootVer r).isSome && ts.all fun t =>
       (entering.rootVer t.root).isSome && entering.isVer t.ver && t.path.subscripts.all entering.readsVal) &&
     (match h.counted with

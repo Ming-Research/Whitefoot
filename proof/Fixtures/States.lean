@@ -181,12 +181,6 @@ def modelsProblems (st : St) (f : RelFrame stSetting.toRelSetting) (v : SValuati
     else none
   joins ++ bound ++ roots ++ typed ++ names ++ stores ++ facts ++ unread
 
-/-- A valuation with no place for the roots an exit's view or a route gives
-what it reads by (`exit ...`): the frame of a return is read between the
-activation's stores, which hold no such root. -/
-def viewValuation (v : SValuation) : SValuation :=
-  { v with place := fun r => if r.startsWith "exit " then none else v.place r }
-
 /-- The integer a value holds under a valuation. -/
 def valueOf (st : St) (v : SValuation) (x : String) : Option Int := intIn (evalAll stSetting v st) (st.canon x)
 
@@ -254,7 +248,7 @@ def hdr : St := header stSetting derives entering h
 
 def g : CallInfo stSetting :=
   { callee := "g", contract := { params := ["n"], result := "result", requires := [], ensures := [] },
-    values := [("n", "vi")], result := "gv", resultTy := u64, site := "call g" }
+    ctx := { params := [("n", u64)] }, values := [("n", "vi")], result := "gv", resultTy := u64, site := "call g" }
 
 def afterCall : St :=
   (callContinuation stSetting (hdr.applyAll [.read "vi" "i" []]) g).applyAll [.declare "v" "v" "gv" "v1"]
@@ -325,11 +319,11 @@ def hInfo : CallInfo stSetting :=
   { callee := "h",
     contract := { params := ["n"], result := "result", requires := [],
                   ensures := [{ route := none, body := .rel (.cmp .eq (n "result") (n "n")) }] },
-    values := [("n", "vn")], result := "hx", resultTy := u64, site := "call h" }
+    ctx := { params := [("n", u64)] }, values := [("n", "vn")], result := "hx", resultTy := u64, site := "call h" }
 
 def fInfo : CallInfo stSetting :=
   { callee := "f", contract := { params := ["n"], result := "result", requires := [], ensures := [] },
-    values := [("n", "vn")], result := "fr", resultTy := u64, site := "call f" }
+    ctx := { params := [("n", u64)] }, values := [("n", "vn")], result := "fr", resultTy := u64, site := "call f" }
 
 def afterH : St := (callContinuation stSetting (entry.applyAll [.read "vn" "n" []]) hInfo).applyAll
   [.declare "x" "x" "hx" "x1"]
@@ -605,6 +599,7 @@ def bumpInfo : CallInfo stSetting :=
   { callee := "bump",
     contract := { params := ["p"], result := "result", requires := [],
                   ensures := [{ route := none, body := .rel (.cmp .ge (.field (deref "p") "lo") (lit 5)) }] },
+    ctx := { params := [("p", T.ref T.pair)], written := ["p"] },
     values := [], refs := [("p", "rs")], result := "br", resultTy := u64, site := "call bump" }
 
 def beforeActs : List (Act stSetting) :=
@@ -682,7 +677,7 @@ def current : St := atExit.declare "result" "exit result" "ret" "exit result ver
 
 #guard covered atExit a v
 #guard frameReads stSetting retFrame owed.rootReads
-#guard (modelsProblems (exitView fSig atExit "ret") retFrame (viewValuation v)).isEmpty
+#guard (modelsProblems (exitView fSig atExit "ret") retFrame (viewValuation atExit (exitView fSig atExit "ret") v)).isEmpty
 #guard decideStated stSetting.toRelSetting retFrame post
 #guard derives (exitState fSig atExit "ret" owed) owed
 #guard !derives atExit owed

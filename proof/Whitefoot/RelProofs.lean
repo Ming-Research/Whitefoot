@@ -800,6 +800,11 @@ theorem rangeDecided : RangeDecided := fun σ f c => rel_decideFrom_iff σ c c.b
 
 /-! ## RoutedOwedOnlyOnVariant -/
 
+@[simp] theorem scopedRead_ne_routed (k : PlaceKind) (j : Nat) (r : ScopedRead)
+    (i n : Nat) (s : Stated) : r.obligation k j ≠ .routed i n s := by
+  unfold ScopedRead.obligation
+  split <;> simp
+
 theorem rel_routed_go (ex : ExitInfo) (variantOf : Route → Option Nat) (i n : Nat) (s : Stated) :
     ∀ (es : List Ensures) (j : Nat),
       Obligation.routed i n s ∈ owedAtExit.go (ex := ex) (variantOf := variantOf) j es →

@@ -114,6 +114,7 @@ import Whitefoot.StateProof.Header
 import Whitefoot.StateProof.Call
 import Whitefoot.StateProof.Exit
 import Whitefoot.StateProof.Invariant
+import Whitefoot.StateProof.Compose
 import Whitefoot.Carried
 import Whitefoot.CarriedStatements
 import Whitefoot.CarriedNames

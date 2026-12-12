@@ -2043,9 +2043,9 @@ theorem nameRel_value {g1 g2 : RelFrame σ} {φ : String → Term} {y : String} 
 /-- A root that holds a reference, against a root that holds the same
 reference with the same validity. -/
 theorem nameRel_ref {g1 g2 : RelFrame σ} {φ : String → Term} {y y' : String} {r1 r2 : RootEntry σ}
-    {p : Place} (hφ : φ y = .name y') (hb1 : List.lookup y g1.bound = none)
+    {hd : Held} (hφ : φ y = .name y') (hb1 : List.lookup y g1.bound = none)
     (hb2 : List.lookup y' g2.bound = none) (hl1 : g1.lookup y = some r1) (hl2 : g2.lookup y' = some r2)
-    (hh1 : r1.held = .ref p) (hh2 : r2.held = .ref p) (hty : r1.ty = r2.ty)
+    (hh1 : r1.held = hd) (hh2 : r2.held = hd) (hty : r1.ty = r2.ty)
     (hv : σ.refValid g1.history r1.root = σ.refValid g2.history r2.root) : NameRel g1 g2 φ y := by
   refine ⟨?_, ?_, ?_, by simp [hφ, Term.isRead]⟩
   · rw [hφ]
@@ -2798,7 +2798,7 @@ theorem base_argRel {c : Contract} {args : List Term} {caller callee : RelFrame 
   cases hl : List.lookup y (c.params.zip args) with
   | some u =>
     have himg : img (c.params.zip args) y = u := img_some hl
-    obtain ⟨hu, e, he, hty, hval | ⟨p, y', r, rfl, hr, hrp, hep, hv⟩⟩ := hpa y u (mem_of_lookup hl)
+    obtain ⟨hu, e, he, hty, hval | ⟨hd, y', r, rfl, hr, hrp, hep, -, hv⟩⟩ := hpa y u (mem_of_lookup hl)
     · obtain ⟨v, hev, hvv⟩ := hval
       refine ⟨nameRel_value hb1 he hev (by rw [himg]; exact hu) (by rw [himg]; exact hvv)
         (by rw [himg]; exact hty), Or.inr ?_⟩
@@ -3399,14 +3399,18 @@ reads defined. -/
 theorem owed_point (D : Derivation σ) (st : D.State) (k : PlaceKind) (f : RelFrame σ)
     (hD : DerivationSound σ D) (hm : D.models st f) :
     ∀ (i : Nat) (clauses : List Stated), (∀ o ∈ owedFrom k i clauses, D.derives st o = true) →
-      ∀ s ∈ clauses, Holds σ f s ∧ ∀ t ∈ s.owedReads, t.definedIn σ f = true
+      ∀ s ∈ clauses, Holds σ f s ∧ ∀ r ∈ s.owedSelections, definedFrom σ r.term f r.binders
   | _, [], _, s, hs => by simp at hs
   | i, c :: rest, h, s, hs => by
     rcases List.mem_cons.1 hs with hsc | hs
     · rw [hsc]
-      refine ⟨hD st (.holds k i c none) f (h _ ?_) hm, fun t ht => hD st (.defined k i t) f (h _ ?_) hm⟩
+      refine ⟨hD st (.holds k i c none) f (h _ ?_) hm, ?_⟩
       · exact List.mem_append.2 (Or.inl (List.mem_append.2 (Or.inr (List.mem_singleton.2 rfl))))
-      · exact List.mem_append.2 (Or.inl (List.mem_append.2 (Or.inl (List.mem_map.2 ⟨t, ht, rfl⟩))))
+      · rintro ⟨bs, t⟩ ht
+        have hread := hD st (ScopedRead.obligation k i ⟨bs, t⟩) f
+          (h _ (List.mem_append.2 (Or.inl (List.mem_append.2
+            (Or.inl (List.mem_map.2 ⟨⟨bs, t⟩, ht, rfl⟩)))))) hm
+        cases bs <;> exact hread
     · exact owed_point D st k f hD hm (i + 1) rest (fun o ho => h o (List.mem_append.2 (Or.inr ho))) s hs
 
 /-- At a call, each requirement of the callee holds in its entry frame. -/

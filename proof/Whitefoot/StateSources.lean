@@ -353,7 +353,7 @@ def valuesFor (st : State σ) (xs : List String) (entryVers : String → Option 
               let eName := "v " ++ ev ++ SPath.key t.path
               let st := st.readVer eName ev t.path
               (st, ns, ds, (x, st.canon eName) :: es)
-            | none => (st, ns, ds, (x, st.canon dName) :: es)
+            | none => (st, ns, ds, es)
           | none => (st, ns, ds, es)
         | none => (st, ns, ds, es)
       | none => (st, ns, ds, es)
@@ -418,17 +418,26 @@ def Term.rootName? : Term → Option String
 def rootReadsOf (bound : List String) (ts : List Term) : List Term :=
   ts.filter fun t => (t.rootName?.map fun x => !bound.contains x).getD false
 
+/-- Check a binder's endpoints before extending scope by its variable.
+The same traversal collects the free dependencies of a clause and of
+an individual read of a later endpoint. -/
+def scopedRoots (bound : List String) (leaf : List Term) : List Binder → List Term
+  | [] => rootReadsOf bound leaf
+  | b :: bs =>
+    rootReadsOf bound (b.lo.reads ++ b.hi.reads) ++ scopedRoots (b.var :: bound) leaf bs
+
 /-- The reads of a root a clause makes: a name, a name's value at entry, or
 the referent a name selects at the point or at entry, the name being one the
 clause's own binders do not bind. -/
 def Stated.rootReads : Stated → List Term
   | .rel r => rootReadsOf [] r.reads
-  | .range c => rootReadsOf (c.binders.map (·.var)) (Stated.range c).reads
+  | .range c => scopedRoots [] (c.guards.flatMap Rel.reads ++ c.concl.flatMap Rel.reads) c.binders
 
 /-- The reads of a root an obligation makes: its clauses', and those of the
 term of a `defined` obligation. -/
 def Obligation.rootReads : Obligation → List Term
   | .defined _ _ t => rootReadsOf [] t.reads
+  | .scopedDefined _ _ bs t => scopedRoots [] t.reads bs
   | .holds _ _ s _ => s.rootReads
   | .routed _ _ s => s.rootReads
   | .entails ps g => ps.flatMap Stated.rootReads ++ g.rootReads
@@ -465,6 +474,13 @@ def valueReads (st : State σ) (xs : List String) : List Term :=
         else [.name x]
       | none => []
     | none => []
+
+/-- TYPE-6 separates each binding that this conversion reads from the
+constants. An unrelated occurrence of a constant needs no binding. -/
+def bindingsApart (st : State σ) (xs : List String) : Bool :=
+  (st.valueReads xs).all fun t => match t with
+    | .name x => (σ.constant x).isNone
+    | _ => true
 
 /-- The reads a transfer that adds clauses over the names a point reads
 makes: those `valuesFor` makes of the names the clauses read, and each
@@ -556,7 +572,7 @@ def stateAtEntry (σ : StateSetting) (sig : EntrySig σ) : State σ :=
     let isRef := sig.params.any fun (y, _, r) => y == x && r
     (x, isRef, binder, s)
   let names := (reqs.flatMap Stated.names ++ invClauses.map (·.1)).eraseDups
-  let (st, m) := st.valuesFor names
+  let (st, m) := st.valuesFor names st.rootVer
   let st := reqs.zipIdx.foldl (fun st (s, i) =>
     st.addRead s!"entry requirement {i}" [] (s.toValues m) .entry) st
   invClauses.zipIdx.foldl (fun st ((x, isRef, binder, s), i) =>
