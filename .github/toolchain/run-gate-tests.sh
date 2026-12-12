@@ -154,6 +154,36 @@ if [ "$mode" = linux ]; then
   printf 'kernel.core_pattern=%s\n' "$(cat /proc/sys/kernel/core_pattern)" | tee "$logs/core-pattern.txt"
 fi
 export WHITEFOOT_TEST_COMPILER="$package/bin/whitefootc$exe"
+
+# Libtest exits successfully even when a filter matches no tests. Use the
+# installed candidate's listing to check that every eligible test ran.
+check_windows_corpus_coverage() {
+  local binary=$1 log=$2 listing
+  local -a expected_filters
+  mapfile -t expected_filters < "$helpers/windows-corpus-filters.txt" || return
+  if [ "${#expected_filters[@]}" -eq 0 ]; then
+    echo 'The Windows corpus filter list is empty' >&2
+    return 1
+  fi
+  listing=$("$binary" --list --format terse "${expected_filters[@]%$'\r'}") || return
+  awk '
+    { sub(/\r$/, "") }
+    FILENAME != "-" && /^test .* \.\.\. ok$/ { passed[$2] = 1 }
+    FILENAME == "-" && /: test$/ {
+      name = substr($0, 1, length($0) - length(": test"))
+      if (!(name in passed)) {
+        print "Windows corpus test did not pass: " name > "/dev/stderr"
+        missing = 1
+      }
+      count++
+    }
+    END {
+      if (!count) print "The candidate lists no selected Windows corpus tests" > "/dev/stderr"
+      exit (missing || !count)
+    }
+  ' "$log" - <<< "$listing"
+}
+
 : > "$logs/summary.txt"
 failed=0
 cd "$checkout/compiler"
@@ -163,6 +193,9 @@ for name in "${names[@]}"; do
   status=0
   ${wrapper[@]+"${wrapper[@]}"} "$package/bin/$name" ${arguments[@]+"${arguments[@]}"} \
     > "$logs/$name.log" 2>&1 || status=$?
+  if [[ "$mode" = windows && "$name" = corpus-* && "$status" -eq 0 ]]; then
+    check_windows_corpus_coverage "$package/bin/$name" "$logs/$name.log" || status=$?
+  fi
   tail -n 30 "$logs/$name.log"
   result=$(grep -E '^test result:' "$logs/$name.log" | tail -n 1 || true)
   printf '%s: exit %s; %s\n' "$name" "$status" "${result:-no test result line}" | tee -a "$logs/summary.txt"
