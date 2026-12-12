@@ -3247,6 +3247,11 @@ queries, captured symbols or creations. The fixture table in
 primitive and handle types. The guards do not prove the quantified
 `RealizesProgram` proposition or either general preservation statement.
 
+On `d9176f598`, [proof and static run 49000869459](https://github.com/Ming-Research/Whitefoot/actions/runs/49000869459)
+passed with the failing suffix and the selection mismatch checked together
+for the untaken branch. The shared definitions were unchanged. This checks
+reproduction of the counterexamples and the comparisons above.
+
 ## The shared lemmas
 
 `OwnProofs/NodeAcceptance.lean` (#933) gives block G and the other blocks
