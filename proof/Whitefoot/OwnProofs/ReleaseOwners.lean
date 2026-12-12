@@ -410,7 +410,7 @@ private theorem check_at (ok : Nat → Body Ty → Ctx Ty → AState Ty → Ev T
 omit [DecidableEq Ty] in
 private theorem primitive_quiet (law : LawfulCells tc) {t : Ty} (ht : tc.primitive t = true)
     {v : Owned} (hv : fitsTyExcept tc t v [] = true) : v.releaseWork = false := by
-  have hh := law.2.2.2.2.2 t ht
+  have hh := law.primitive_not_handle t ht
   cases v <;> first | rfl | simp [fitsTyExcept, fitsF, ht, hh] at hv
 
 private theorem return_last {c : Ctx Ty} {prog : Program Ty} {nodeOf : P → Option (Nat × Nat)}
@@ -793,12 +793,8 @@ private theorem targets_args (c : Ctx Ty) (a : AState Ty) (args : List (Arg Ty))
 
 private theorem typed_event {prog : Program Ty} (ht : callsTyped tc prog = true)
     (hb : prog[fn]? = some b) (hj : b.nodes[j]? = some node) {e : Ev Ty} (he : e ∈ node.evs) :
-    evTyped tc prog fn b e = true := by
-  obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp hb
-  have h := List.all_eq_true.mp ht fn (List.mem_range.mpr lt)
-  simp only [hb] at h
-  have hevent := List.all_eq_true.mp (List.all_eq_true.mp h node (List.mem_of_getElem? hj)) e he
-  exact (Bool.and_eq_true_iff.mp hevent).1
+    evTyped tc prog fn b e = true :=
+  (callsTyped_at ht hb (List.mem_of_getElem? hj) he).1
 
 private theorem tail_length {prog : Program Ty} (hb : prog[fn]? = some b)
     {g : Nat} {args : List (Arg Ty)} {ws : List (RPlace Ty)} {d : Option String}

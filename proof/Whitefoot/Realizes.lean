@@ -661,6 +661,18 @@ def callsTyped (tc : TypeCells Ty) (prog : Program Ty) : Bool :=
         evTyped tc prog fn b e && e.places.all (stepsTyped tc b)
     | none => true
 
+/-- The event and each of its operands are typed at the same program point. -/
+theorem callsTyped_at {tc : TypeCells Ty} {prog : Program Ty} {fn : Nat}
+    {b : Body Ty} {node : Node Ty} {e : Ev Ty}
+    (ht : callsTyped tc prog = true) (hb : prog[fn]? = some b)
+    (hn : node ∈ b.nodes) (he : e ∈ node.evs) :
+    evTyped tc prog fn b e = true ∧ ∀ p ∈ e.places, stepsTyped tc b p = true := by
+  obtain ⟨hfn, _⟩ := List.getElem?_eq_some_iff.mp hb
+  unfold callsTyped at ht
+  have h := List.all_eq_true.mp ht fn (List.mem_range.mpr hfn)
+  simp only [hb, List.all_eq_true, Bool.and_eq_true] at h
+  exact h node hn e he
+
 /-- Whether a location names a place under a reference parameter's target. -/
 def Loc.fromRefParam : Loc Ty → Bool
   | .path ⟨.refParam _, _⟩ => true
@@ -1572,6 +1584,11 @@ omit [DecidableEq Ty] in
 theorem LawfulCells.slot_lt {tc : TypeCells Ty} (h : LawfulCells tc) (t : Ty)
     (he : (tc.elem t).isSome = true) (head cap i : Nat) (hi : i < cap) :
     (tc.subscript t).slot head cap i < cap := h.2.1 t he head cap i hi
+
+omit [DecidableEq Ty] in
+/-- A primitive type cannot be a handle type [TYPE-1]. -/
+theorem LawfulCells.primitive_not_handle {tc : TypeCells Ty} (h : LawfulCells tc) (t : Ty)
+    (ht : tc.primitive t = true) : tc.handle t = false := h.2.2.2.2.2 t ht
 
 /-- Code `c` realizes the accepted program `prog`, whose nodes are formed,
 whose edges are the structural graph's, whose scopes agree where its edges

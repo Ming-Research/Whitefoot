@@ -180,12 +180,8 @@ theorem stepsTyped_of_callsTyped {tc : TypeCells Ty} {prog : Program Ty} {fn : N
     {b : Body Ty} {node : Node Ty} {e : Ev Ty} {p : RPlace Ty}
     (ht : callsTyped tc prog = true) (hb : prog[fn]? = some b)
     (hn : node ∈ b.nodes) (he : e ∈ node.evs) (hp : p ∈ e.places) :
-    stepsTyped tc b p = true := by
-  obtain ⟨hfn, _⟩ := List.getElem?_eq_some_iff.mp hb
-  unfold callsTyped at ht
-  have h := List.all_eq_true.mp ht fn (List.mem_range.mpr hfn)
-  simp only [hb, List.all_eq_true, Bool.and_eq_true] at h
-  exact (h node hn e he).2 p hp
+    stepsTyped tc b p = true :=
+  (callsTyped_at ht hb hn he).2 p hp
 
 /-- A slot path supplies both its root and the typing of every step
 needed to carry a value's shape down the path. -/
