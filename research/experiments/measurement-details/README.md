@@ -146,6 +146,17 @@ The planned engine control will run both cases through that rule and check
 that the first schedules rounds 7 through 12 and the second ends unresolved
 after six rounds. Both cases retain the original timing rows.
 
+## Publication by request
+
+Run the same one-round fixture on GitHub-hosted runners with the publication
+input omitted and with it set to `yes`. The fixture writes `counts.tsv` in
+both cases. The default job must skip the publication clock, staging and
+upload. The opted-in job must publish the known detail bytes. Both jobs must
+publish the timing CSV with the expected three rows, piece, round and metric.
+Reject the change if the default job performs publication work or the opted-in
+job loses either artifact. Record staging and upload durations separately from
+the timing rows, at the resolution GitHub reports.
+
 ## Retrieving subsequent slices
 
 For an engine request, use its slice links or query `timed` for `run_id` by work,
