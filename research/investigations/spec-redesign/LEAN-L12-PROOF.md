@@ -909,13 +909,26 @@ deciding instance for #1033. The plain write distinguishes one possible
 strengthening of the premises, but introduces a separate ownership
 failure. For the unused parameter prove `MemberFacts` both at “life ended”
 and at “value consumed”. At the former prove the old `MemberPosition`
-and agreement on every `MemberNeeds` place. Use the successful step
-between the two only to apply `MemberStepResult.preserved` to the
-proposed result. At the latter exclude `MemberWaiting` by the mode and
-every ordinary comparison by the launch, solo paths and outside steps
-above. Keep the former storage condition in both the premise and the
-conclusion of the negative theorem. If the instance fails, identify the
-premise that excludes it before changing the shared statements.
+and agreement on every `MemberNeeds` place. Keep the proof of agreement
+for protected `MemberStorage` places there as a separate lemma.
+
+At “value consumed” exclude waiting by the actual running mode. For
+each possible launch and solo execution matching the actual strand,
+origin counts and `MemberControl`, exhibit a place satisfying both
+`MemberStorage` and `OutsidePreserves` where `PlaceAgrees` fails. Quantify
+over these conditions directly. Assuming a successor `MemberPosition`
+would already assume the disputed agreement. Exhibit the solo execution
+ending just after Y releases H as one such candidate, so the universal
+claim has an instance.
+
+Before changing the comparison, use the committed step and
+`MemberStepResult.preserved` to derive `¬ MemberStepTransfers` from these
+lemmas. If confirmed, retain the lemmas alongside the corrected position
+for the same candidate. The mismatch still uses the selection test that
+`MemberNeeds` reads. This keeps the evidence independent of the revised
+position without copying the old simulation definitions. If the instance
+fails, identify the premise that excludes it before changing the shared
+statements.
 
 **Proposed repair to test.** Keep `MemberNeeds` and its actual agreement
 conclusion. Separate the storage maintained at a position from the
