@@ -413,7 +413,7 @@ theorem find?_name_of_mem : ∀ (ns : List (SNode σ)), noRepeat (ns.map (·.nam
     obtain ⟨hm, hnr'⟩ := noRepeat_cons hnr
     rcases List.mem_cons.1 hn with he | hn'
     · rw [he]
-      simp [List.find?_cons]
+      simp
     · have hne : n.name ≠ m.name := ne_of_noRepeat hm hn'
       have hb : (m.name == n.name) = false := by simpa using hne.symm
       rw [List.find?_cons, hb]
@@ -1801,7 +1801,7 @@ theorem defaultHeld_inRange (hl : StateLaws σ) {ty : σ.Ty} {h : Held} (hd : de
   | none =>
     rw [hr] at hd
     cases hv : σ.variants ty with
-    | none => rw [hv] at hd; simp at hd
+    | none => rw [hv] at hd
     | some vs =>
       rw [hv] at hd
       cases vs with
@@ -2012,7 +2012,7 @@ theorem typeFacts_hold (hl : StateLaws σ) {st : State σ} (hw : st.WellFormed =
         have hev : contentIn (evalAll σ v st) n.name = evalNode σ v (evalAll σ v st) st.tyOf n :=
           fold_content v st.tyOf st.nodes hnr hro n hn
         rw [hev, evalNode_val hk] at hc
-        exact filter_some_prop hc
+        exact filter_some_prop (p := fun h => inTypeRange σ h n.ty) hc
     have he : (frameOf σ st (evalAll σ v st) entry now history).lookup n.name =
         some { name := n.name, root := .binding ([], 0) n.name, held := h, ty := n.ty } := by
       rw [hlook]
@@ -2091,10 +2091,10 @@ theorem heldAt_of_readsHeld {st : State σ} {a : ArrivalAt σ} {v : SValuation} 
   rw [List.all_eq_true]
   intro x hx
   cases hl : st.names.lookup x with
-  | none => simp [hl]
+  | none => simp
   | some r =>
     cases hv : st.rootVer r with
-    | none => simp [hl, hv]
+    | none => simp [hv]
     | some ver =>
       obtain ⟨p, hpa, hst, _, _⟩ := hroots (r, ver) (mem_of_lookup st.roots hv)
       have hpa' : a.place r = some p := hpa
@@ -2110,10 +2110,10 @@ theorem heldAt_of_readsHeld {st : State σ} {a : ArrivalAt σ} {v : SValuation} 
         have hco : contentIn (evalAll σ v st) ver = none := hst.symm.trans hs
         have hpe : pointEntry σ st v x = none := by simp [pointEntry, hl, hv, hvp, hco]
         have hRl : (pointFrame σ st v a).lookup x = none := pointFrame_lookup_none hpe
-        simp [readHolds, readAt, evalVal, constRead, hbound, hRl, List.lookup, hk x hx] at hnx
+        simp [readHolds, readAt, evalVal, constRead, hbound, hRl, hk x hx] at hnx
       | some hd =>
         cases hsg : ((st.readInto ("v " ++ ver) r []).singleTarget ("v " ++ ver)).isSome with
-        | false => simp [hl, hv, hpa', hs, hsg]
+        | false => simp [hv, hpa', hs, hsg]
         | true =>
           cases hd with
           | ref q =>
@@ -2129,17 +2129,17 @@ theorem heldAt_of_readsHeld {st : State σ} {a : ArrivalAt σ} {v : SValuation} 
             have hq : (a.store.get? q).isSome = true := by
               cases hrt : σ.referent ty with
               | none =>
-                simp [readHolds, readAt, evalVal, stepDeref, hbound, hRl, List.lookup, hrt] at hnd
+                simp [readHolds, readAt, evalVal, stepDeref, hbound, hRl, hrt] at hnd
               | some ty' =>
                 cases hrv : σ.refValid a.history p.root with
                 | false =>
-                  simp [readHolds, readAt, evalVal, stepDeref, hbound, hhist, hRl, List.lookup, hrt, hrv] at hnd
+                  simp [readHolds, readAt, evalVal, stepDeref, hbound, hhist, hRl, hrt, hrv] at hnd
                 | true =>
                   simpa [readHolds, readAt, stepDeref, derefStep, hbound, hnow, hhist, hRl, List.lookup, hrt,
                     hrv] using hnd
-            simp [hl, hv, hpa', hs, hsg, hq]
-          | owned w => simp [hl, hv, hpa', hs, hsg]
-          | range b es => simp [hl, hv, hpa', hs, hsg]
+            simp [hv, hpa', hs, hsg, hq]
+          | owned w => simp [hv, hpa', hs, hsg]
+          | range b es => simp [hv, hpa', hs, hsg]
 
 /-! ## Part L7's derivation over part L8's states -/
 
