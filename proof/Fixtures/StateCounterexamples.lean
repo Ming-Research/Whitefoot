@@ -3579,6 +3579,104 @@ def withBinding (second : Int) : ArrivalAt cx :=
     matchesValue (.index (.deref (.entry (n "r"))) (lit 0)) 7 &&
     matchesValue (len (deref "r")) 1 && !(Term.toValues m [] (atOffset 1)).definedIn cx.toRelSetting f
 
+-- Either use the evaluated temporary directly or read back the
+-- binding holding it. The machine stores here include the fresh
+-- parameter binding, with its own validity root.
+def passed : Held := .range (pl "xs") [slot 1]
+def actual (direct : Bool) := if direct then "r" else "arg"
+def sending (direct : Bool) : Cx :=
+  if direct then operands.perform (formSlice right 1)
+  else (named right).perform (.read "arg" "r" [])
+def receiving : ArrivalAt cx :=
+  { arriveCx [("xs", .owned (storage 7)), ("p", passed)] [] [("p^", "xs")] with
+    history := [rootOf "p"] }
+def lookupCall (direct : Bool) : CallInfo cx :=
+  let check := fun t i => ({ route := none, body := .rel (.cmp .eq t (lit i)) } : Ensures)
+  { callee := "lookup", values := [], refs := [("p", actual direct)],
+    ctx := { params := [("p", refTy)] },
+    contract := { params := ["p"], result := "out", requires := [],
+      ensures := [check (len (deref "p")) 1, check (.index (deref "p") (lit 0)) 7] },
+    result := "ret", resultTy := u64, site := "lookup" }
+def lookupSig : EntrySig cx :=
+  { fn := "lookup", params := [("p", refTy, true)], ranges := [("p", .contiguous)],
+    ctx := (lookupCall true).ctx, contract := (lookupCall true).contract }
+def callerArg (direct : Bool) : RelFrame setting :=
+  { entry := machine.entry, now := receiving.store, history := [rootOf (actual direct)],
+    roots := [entryOf (actual direct) refTy passed] }
+def recipient := entryFrame cx lookupSig receiving
+
+example (direct : Bool) :
+    ArgsBind setting (callerArg direct) recipient ["p"] [.name (actual direct)] := by
+  refine ⟨rfl, rfl, rfl, rfl, rfl, ?_, ?_, ?_⟩
+  · intro x h
+    by_cases e : x = "p"
+    · exact List.mem_singleton.mpr e
+    · change (([entryOf "p" refTy passed].find? (·.name == x))).isSome = true at h
+      simp [entryOf, Ne.symm e] at h
+  · intro x h
+    have hp : x ≠ "p" := by
+      intro eq
+      subst x
+      change false = true at h
+      contradiction
+    have hr : x ≠ actual direct := by
+      intro eq
+      subst x
+      cases direct <;> change false = true at h <;> contradiction
+    change ([entryOf "p" refTy passed].find? (·.name == x)) = none ∧
+      ([entryOf (actual direct) refTy passed].find? (·.name == x)) = none
+    simp [entryOf, Ne.symm hp, Ne.symm hr]
+  · intro x u h
+    change (x, u) ∈ [("p", Term.name (actual direct))] at h
+    simp only [List.mem_singleton, Prod.mk.injEq] at h
+    rcases h with ⟨rfl, rfl⟩
+    refine ⟨rfl, entryOf "p" refTy passed, rfl, ?_,
+      Or.inr ⟨passed, actual direct, entryOf (actual direct) refTy passed, rfl, ?_, rfl, rfl,
+        Or.inr ⟨pl "xs", [slot 1], rfl⟩, ?_⟩⟩ <;> cases direct <;> rfl
+
+example : EntryArrival cx lookupSig receiving := by
+  refine ⟨rfl, rfl, rfl, ?_, ?_, ?_, ?_⟩
+  · intro x ty isRef h
+    change (x, ty, isRef) ∈ [("p", refTy, true)] at h
+    simp only [List.mem_singleton, Prod.mk.injEq] at h
+    rcases h with ⟨rfl, rfl, rfl⟩
+    exact ⟨pl "p", passed, rfl, rfl, rfl, by simp,
+      fun _ => ⟨rfl, pl "xs", T.arr u64, rfl, rfl, rfl⟩⟩
+  · intro x ty k hx
+    refine ⟨rfl, ?_⟩
+    intro z h he hg
+    change none = some h at hg
+    contradiction
+  · intro s hs
+    exact False.elim (List.not_mem_nil hs)
+  · intro x c hc
+    exact False.elim (List.not_mem_nil hc)
+
+example (direct : Bool) :
+    ReturnArgs cx (sending direct) (lookupCall direct) (witnessFor [slot 1] 1)
+      [entryOf "p" refTy passed] := by
+  refine ⟨rfl, by change ["out", "p"].Nodup; decide, ?_⟩
+  intro e he
+  obtain rfl := List.mem_singleton.mp he
+  refine ⟨rfl, Or.inr ⟨actual direct, T.arr u64, rfl, ?_, ?_, rfl,
+    Or.inr ⟨pl "xs", [slot 1], rfl⟩⟩⟩ <;> cases direct <;> rfl
+
+#guard [false, true].all fun direct =>
+  let info := lookupCall direct
+  let st := sending direct
+  let v := (witnessFor [slot 1] 1).supply [("ret", some (o 0))]
+  let out := callContinuation cx st info
+  let here := if direct then machine else withBinding 7
+  info.formedIn st && out.WellFormed && covers out here v &&
+    out.facts.any (·.id == "lookup postcondition 0") &&
+    out.facts.any (·.id == "lookup postcondition 1") &&
+    evalInt setting recipient (len (deref "p")) == some 1 &&
+    evalInt setting recipient (.index (deref "p") (lit 0)) == some 7 &&
+    (evalInt setting recipient (.index (deref "p") (lit 1))).isNone &&
+    (evalInt setting { recipient with history := [] } (.index (deref "p") (lit 0))).isNone &&
+    !sameHeld (contentIn (evalAll cx v st) (st.canon (actual direct)))
+      (some (.range (pl "xs") [slot 0]))
+
 end EqualExtents
 
 /-! ## An unused range and a write through another parameter
@@ -3862,15 +3960,85 @@ def indexed (r : Bool) : St :=
 -- alias must identify the older evaluated argument in both paths.
 #guard [false, true].all fun r =>
   let st := indexed r
-  let missing := { setAtInfo with values := [("j", "position")],
-    ctx := { setAtInfo.ctx with params := [("p", T.ref (T.arr u64)), ("j", u64)] },
-    contract := { setAtInfo.contract with params := ["p", "j"] } }
+  let missing :=
+    { setAtInfo with
+      values := [("j", "position")]
+      ctx := { setAtInfo.ctx with params := [("p", T.ref (T.arr u64)), ("j", u64)] }
+      contract := { setAtInfo.contract with params := ["p", "j"] } }
   let aliased := { setAtInfo with values := [("i", "offset")] }
   let src := st.alias "offset" "position"
   let t := callContinuation stSetting src aliased
   let w := (v r).supply [("returned", some (o 0)), ("set write 0#0", some (o 9))]
   !missing.formedIn st && aliased.formedIn src && t.WellFormed &&
     sameHeld (contentIn (evalAll stSetting w t) "set write 0?0") (some (.owned (arrV [3, 9])))
+
+-- The only attributed write is to the second slot through q. Check
+-- the actual transfer, including the store update and the frame.
+#guard [false, true].all fun r =>
+  let st := before r
+  attributedWrite st (a r) "q^" (slot 1) &&
+    !attributedWrite st (a r) "q^" (slot 0) &&
+    !attributedWrite st (a r) "p^" (slot 1)
+
+example (r : Bool) : ActTaken stSetting (before r) (v r) (a r) (left r) act := by
+  cases r <;>
+    refine ⟨{ cond := [], root := "q^", ver := "entry q^", path := [] }, slot 1, some (o 9),
+      List.mem_cons_self, rfl, rfl, rfl, rfl, rfl, ⟨rfl, rfl, rfl, ?_⟩, rfl, rfl, rfl⟩ <;>
+    intro x ty k hx <;> rfl
+
+-- EFF-5 compares even an entry read with the other argument's
+-- write. A position depending on the result ranges over the array.
+def competing (r : Bool) (idx : Term) (initial : Bool := false) : Bool :=
+  let fs := fSig r
+  let p := if initial then Term.deref (.entry (n "p")) else deref "p"
+  let e : Ensures := { route := none, body := .rel (.cmp .le (lit 0) (.index p idx)) }
+  let fs := { fs with contract := { fs.contract with ensures := [e] } }
+  comparedApart stSetting fs (a r).store (entryFrame stSetting fs (a r)).roots
+
+#guard [false, true].all fun r =>
+  let fs := fSig r
+  let compare := fun vs => comparedApart stSetting fs (a r).store (entryFrame stSetting fs (a r)).roots vs
+  compare [] && competing r (lit 0) && !competing r (lit 1) &&
+    !competing r (lit 1) true && !competing r (n "result") &&
+    compare [{ argument := "copy", place := slot 0, writes := false }] &&
+    !compare [{ argument := "copy", place := slot 1, writes := false }] &&
+    !compare [{ argument := "move", place := pl "xs", writes := true }]
+
+#guard
+  let i : RowRegion := { path := [.index "i"] }
+  let j : RowRegion := { path := [.index "j"] }
+  let last : RowRegion := { path := [], selection := .window "last" }
+  let free : RowRegion := { path := [], selection := .window "free" }
+  let write : ComparedPart :=
+    { argument := "p", place := slot 1, writes := true, declared := some i }
+  let read := { write with writes := false }
+  write.compatible read && !write.compatible { read with declared := some j } &&
+    write.compatible { read with declared := some last } &&
+    !write.compatible { read with declared := some free } &&
+    !write.compatible { read with argument := "q" }
+
+-- A selector gets one post-call input. Give it a deliberately
+-- different first slot. Only [1,2) belongs to the declared write.
+def setSliceInfo : CallInfo stSetting :=
+  { setAtInfo with
+    callee := "setSlice"
+    values := [("i", "position"), ("j", "stop")]
+    ctx := { setAtInfo.ctx with params := setAtInfo.ctx.params ++ [("j", u64)] }
+    contract := { setAtInfo.contract with params := ["p", "i", "j"] } }
+
+#guard [false, true].all fun r =>
+  let st := (indexed r).perform (.lit "stop" (u 2) u64)
+  let info := setSliceInfo
+  let out := callContinuation stSetting st info
+  let w := (v r).supply [("returned", some (o 0)), ("set write 0#0", some (.owned (arrV [88, 9])))]
+  let ps := [entryOf "p" (T.ref (T.arr u64)) (capture r), entryOf "i" u64 (o 1), entryOf "j" u64 (o 2)]
+  let row : RowRegion := { path := [], selection := .interval "position" "stop" }
+  info.formedIn st && callWrites stSetting info == [("&p", row)] &&
+    callCompared stSetting st info (v r) (a r).store ps &&
+    (st.singleTarget "&p").any (fun t =>
+      rowPlaces stSetting st (v r) (a r).store "&p" t row == some [slot 1]) &&
+    out.WellFormed && out.sameFormals st &&
+    sameHeld (contentIn (evalAll stSetting w out) "set write 0?0") (some (.owned (arrV [3, 9])))
 
 end OverlappingActuals
 

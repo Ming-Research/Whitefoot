@@ -61,9 +61,10 @@ def tRowCmp : String → Option Cmp
   | _ => none
 
 /-- The rows exercise a field, an element at a supplied position
-and a write through the second of two reference arguments. -/
+or interval, and a write through the second of two reference arguments. -/
 def tRowWrites : String → List (String × RowRegion)
   | "bump" => [("p", { path := [.field "lo"] })]
+  | "setSlice" => [("p", { path := [], selection := .interval "i" "j" })]
   | "setAt" => [("p", { path := [.index "i"] })]
   | "setSecond" => [("q", { path := [] })]
   | _ => []

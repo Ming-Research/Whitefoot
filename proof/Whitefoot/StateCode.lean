@@ -683,8 +683,9 @@ evaluated caller places. The value accesses also include any reads
 on which a by-value actual's position depended. -/
 def callCompared (σ : StateSetting) (st : State σ) (info : CallInfo σ) (v : SValuation)
     (s : Store) (params : List (RootEntry σ.toRelSetting)) : Bool :=
-  let sig : EntrySig σ := { fn := info.callee, contract := info.contract, ctx := info.ctx,
-    params := info.ctx.params.map fun (x, ty) => (x, ty, (σ.referent ty).isSome) }
+  let sig : EntrySig σ :=
+    { fn := info.callee, contract := info.contract, ctx := info.ctx,
+      params := info.ctx.params.map fun (x, ty) => (x, ty, (σ.referent ty).isSome) }
   let places := info.valueAccesses.mapM fun e =>
     (placeUnder σ st v e.root e.path).map fun p =>
       ({ argument := e.argument, place := p, writes := e.consumes } : ComparedPart)
