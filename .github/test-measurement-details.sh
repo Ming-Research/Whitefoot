@@ -36,6 +36,7 @@ cp "$work/measurement.csv" "$work/original.csv"
 
 scratch="$work/scratch/probe"
 printf 'ordinary scratch\n' > "$scratch/build.log"
+printf 'hidden scratch\n' > "$scratch/details/.hidden.log"
 ln -s "$scratch/build.log" "$scratch/details/linked.log"
 mkdir "$scratch/details/nested"
 printf 'nested scratch\n' > "$scratch/details/nested/output.log"
@@ -50,11 +51,14 @@ cmp "$work/original.csv" "$work/measurement.csv" || fail 'collection changed the
     for side in base twin candidate; do printf '%s\tprepare\t7\n' "$side"; done
     for side in base twin candidate; do printf '%s\ttime\t1\tsample\t11\n' "$side"; done
 } > "$work/expected.tsv"
-diff -u "$work/expected.tsv" "$work/artifact/counts.tsv"
+diff -u "$work/expected.tsv" "$work/artifact/counts.tsv" || fail 'collection changed the details TSV'
 
 mkdir "$work/ordinary"
-bash "$collector" "$work/ordinary" "$work/empty-artifact"
-[[ ! -e "$work/empty-artifact" ]] || fail 'measurement without details staged an artifact'
+bash "$collector" "$work/ordinary" "$work/absent-artifact"
+[[ ! -e "$work/absent-artifact" ]] || fail 'measurement without details staged an artifact'
+mkdir -p "$work/empty/details"
+bash "$collector" "$work/empty" "$work/empty-artifact"
+[[ ! -e "$work/empty-artifact" ]] || fail 'empty details directory staged an artifact'
 ln -s "$scratch/details" "$work/ordinary/details"
 bash "$collector" "$work/ordinary" "$work/linked-artifact"
 [[ ! -e "$work/linked-artifact" ]] || fail 'collection followed a linked details directory'

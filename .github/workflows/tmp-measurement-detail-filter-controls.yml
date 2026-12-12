@@ -1,0 +1,59 @@
+# Temporary negative controls for the measurement details regression.
+name: tmp-measurement-detail-filter-controls
+on:
+  push:
+    branches: ['wf-try/work-1114-*/**']
+
+permissions:
+  contents: read
+
+jobs:
+  controls:
+    if: contains(github.event.head_commit.message, 'verify-details-filters-1114')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Run the original and extended tests against wrong collectors
+        run: |
+          set -euo pipefail
+          trial=$(mktemp -d "$RUNNER_TEMP/details-filters.XXXXXX")
+          mkdir -p "$trial/ci" "$trial/.github"
+          cp ci/measure.py "$trial/ci/"
+          cp .github/test-measurement-details.sh "$trial/.github/"
+          git show f01bf1c3126602e7cf9fd1f4b97e6f6bfcb08415:.github/test-measurement-details.sh > "$trial/.github/before.sh"
+          collector="$trial/.github/stage-measurement-details.sh"
+          previous="$trial/.github/before.sh"
+          extended="$trial/.github/test-measurement-details.sh"
+          check() {
+            perl .github/run-check.pl repository-invariants bash "$1"
+          }
+          reject() {
+            local expected=$1
+            local test_script=$2
+            if check "$test_script" > "$trial/failure" 2>&1; then
+              echo "The test failed to catch: $expected" >&2
+              cat "$trial/failure"
+              exit 1
+            fi
+            grep -F -- "$expected" "$trial/failure"
+          }
+          sed '/^shopt -s nullglob/i mkdir -p -- "$destination"' .github/stage-measurement-details.sh > "$collector"
+          check "$previous"
+          reject 'empty details directory staged an artifact' "$extended"
+
+          sed 's/^shopt -s nullglob$/shopt -s nullglob dotglob/' .github/stage-measurement-details.sh > "$collector"
+          check "$previous"
+          reject 'collection staged unexpected files' "$extended"
+
+          cp .github/stage-measurement-details.sh "$collector"
+          printf '%s\n' 'sed -i "1s/7$/8/" "$destination/counts.tsv"' >> "$collector"
+          reject "$(printf '+base\tprepare\t8')" "$previous"
+          reject 'collection changed the details TSV' "$extended"
+          grep -F -- "$(printf '+base\tprepare\t8')" "$trial/failure"
+
+          cp .github/stage-measurement-details.sh "$collector"
+          check "$extended"
