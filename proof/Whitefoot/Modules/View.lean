@@ -565,6 +565,11 @@ structure DeclView where
   /-- A binding's written interface application and its entries [FN-3]. -/
   bindsTo : Option (Path × List TyW) := none
   entries : List BindEntry := []
+  /-- Spans within a written site for raw function arguments [FN-3].
+  Index the fn tokens in prefix order within each item, taking written
+  types, formal and member signatures, entry arguments and the binding
+  application in that order. A token sharing its item's site omits it. -/
+  rawArgSites : List (Nat × Site) := []
   /-- A const item's written type and value [CONST-2]. -/
   constTy : TyW := []
   cvalue : List CVTok := []

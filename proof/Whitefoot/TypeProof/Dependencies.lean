@@ -33,7 +33,7 @@ def TargetOf (sc : NameScope) (i : Nat) (c : Modules.CallW) (target : Argument) 
   | some (.source m _ d) =>
     ∃ args, Expands sc (some i) c.site c.targs args ∧ target = .function (.decl m d.name) args
   | some (.prelude n) =>
-    sc.l3.opKind n = none ∧
+    (sc.l3.exchange n = true ∨ sc.l3.opKind n = none) ∧
     ∃ args, Expands sc (some i) c.site c.targs args ∧ target = .function (.prel n) args
   | _ => False
 
@@ -67,13 +67,29 @@ def signatureTypes (sig : Modules.FnSigW) : List Modules.TyW :=
 def formalTypes (d : Modules.DeclView) : List Modules.TyW :=
   (d.header.generics.filterMap (·.fnSig)).flatMap signatureTypes
 
+/-- Inspect raw tokens before group expansion. A binding entry has a
+callee of its own. Only the arguments it writes can contain raw tokens. -/
+def rawItems (d : Modules.DeclView) : List (Point × Modules.TyW × Site) :=
+  let atSite (s : Site) (items : List Modules.TyW) := items.map fun w => ((none : Point), w, s)
+  d.writtenTypes ++ atSite d.site (formalTypes d) ++
+    d.members.flatMap (fun mem => atSite mem.site (signatureTypes mem.sig)) ++
+    d.entries.flatMap (fun e => atSite e.site e.targs) ++
+    atSite d.site ((d.bindsTo.map Prod.snd).getD [])
+
+private def rawIn (pt : Point) (s : Site) :
+    Modules.TyW → List (Point × Site × Modules.Path × Nat × Modules.TyW)
+  | [] => []
+  | .fnArg q k :: rest => (pt, s, q, k, rest) :: rawIn pt s rest
+  | _ :: rest => rawIn pt s rest
+
+def rawTokens (d : Modules.DeclView) : List (Point × Site × Modules.Path × Nat × Modules.TyW) :=
+  let tokens := (rawItems d).flatMap fun (pt, w, s) => rawIn pt s w
+  (Modules.indexed tokens).map fun (i, pt, s, q, k, rest) =>
+    (pt, (d.rawArgSites.lookup i).getD s, q, k, rest)
+
 def WrittenItem (sc : NameScope) (pt : Point) (s : Site) (w : Modules.TyW) : Prop :=
-  (pt, w, s) ∈ sc.d.writtenTypes ∨
-  (pt = none ∧
-    ((s = sc.d.site ∧ w ∈ formalTypes sc.d) ∨
-     (∃ mem ∈ sc.d.members, s = mem.site ∧ w ∈ signatureTypes mem.sig) ∨
-     (∃ entry ∈ sc.d.entries, s = entry.site ∧ w = entryItem entry) ∨
-     (s = sc.d.site ∧ ∃ q items, sc.d.bindsTo = some (q, items) ∧ w ∈ items)))
+  (pt, w, s) ∈ rawItems sc.d ∨
+    (pt = none ∧ ∃ entry ∈ sc.d.entries, s = entry.site ∧ w = entryItem entry)
 
 /-- Read a member in its interface and rename the interface parameters
 into the introducing header, including earlier groups' offsets. -/
@@ -89,10 +105,13 @@ def Construction (sc : NameScope) (s : Site) (id : DeclId) (xs : List Argument) 
     (∃ variant, (Id.run ((resolveCallee cx (some i) c).run {})).1 = some (.construct id variant)) ∧
     Expands sc (some i) s c.bare xs
 
-def Use (sc : NameScope) (s : Site) (a : Argument) : Prop :=
-  Call sc s a ∨ MemberUse sc s a ∨
+def ArgumentUse (sc : NameScope) (s : Site) (a : Argument) : Prop :=
+  MemberUse sc s a ∨
   (∃ pt w, WrittenItem sc pt s w ∧ ItemAt sc pt s w a) ∨
   ∃ id xs, Construction sc s id xs ∧ a = .nominal id xs
+
+def Use (sc : NameScope) (s : Site) (a : Argument) : Prop :=
+  Call sc s a ∨ ArgumentUse sc s a
 
 def argumentFaults (sc : NameScope) : List Staged :=
   let d := sc.d
@@ -103,15 +122,70 @@ def argumentFaults (sc : NameScope) : List Staged :=
 def Cites (faults : List Staged) (s : Site) (rule : String) (k : Nat) : Prop :=
   ∃ payload, (Modules.Stage.semantic, condRej rule k s payload) ∈ faults
 
+/-- The separate module-wide check used in moduleStaged. -/
+def bindingCycleFaults (pr : Params) (l3 : L3Params) (p : Program) (m : Modules.ModId) : List Staged :=
+  bindingCycles ((moduleDecls p m).map fun (f, d) => (NameScope.of pr l3 p m f d, d))
+
+/-- Expansion can read other bindings, including their entry arguments. -/
+def ArgumentsPass (pr : Params) (l3 : L3Params) (p : Program) : Prop :=
+  ∀ m ∈ p.unitModules, type6Inventory pr l3 p m = [] ∧ bindingCycleFaults pr l3 p m = [] ∧
+    ∀ f d, (f, d) ∈ moduleDecls p m → argumentFaults (NameScope.of pr l3 p m f d) = []
+
+/-- The argument's own prefix determines its arity. A sibling in the
+surrounding type or call cannot supply a missing argument. -/
+def RawFunction (sc : NameScope) (pt : Point) (s : Site) (q : Modules.Path)
+    (items : List Modules.TyW) : Prop :=
+  ∃ k rest tail, (pt, s, q, k, rest) ∈ rawTokens sc.d ∧
+    takeItems (rest.length + 1) k rest = some (items, tail)
+
+/-- FN-3 condition 6 concerns the raw argument itself. Keep its spelling
+at the written site even when it is nested in another application. -/
+def RawChecks (sc : NameScope) (errors : List Staged) : Prop :=
+  ∀ pt s q items, RawFunction sc pt s q items →
+    let form := q.single?.bind fun nm => (fnBinders sc).findIdx? (· == nm)
+    let use := fnArgUse q pt s
+    let partialArg := ∃ payload, (Modules.Stage.semantic, condRej "FN-3" 6 s (q.text :: payload)) ∈ errors
+    match lookup sc use with
+    | .error _ =>
+      if q.single?.isSome && sc.l3.opNames.contains ((q.comps.getLast?).getD "") then partialArg
+      else ∀ bad ∈ lookupFault sc use, bad ∈ errors
+    | .ok _ =>
+      (form.isSome = true ∧ items ≠ [] ∨
+        form = none ∧ ∃ r xs ks, Modules.resolveFn sc.pr sc.p sc.m sc.f q = some r ∧
+          Expands sc pt s items xs ∧ functionHeader sc r = some ks ∧ xs.map Argument.kind ≠ ks) →
+      partialArg
+
+/-- A binding writes its selected instantiation at the entry. Its own
+FN-3 table and FN-4 refinement checks stay at the declaration, even if
+no client ever expands the binding. -/
+def BindingEntries (sc : NameScope) (errors : List Staged) : Prop :=
+  (∀ e ∈ sc.d.entries, ∀ bad ∈ lookupFault sc (fnArgUse e.fn none e.site), bad ∈ errors) ∧
+  (∀ e ∈ sc.d.entries, ∀ r xs ks,
+    Expands sc none e.site [entryItem e] [.function r xs] →
+    functionHeader sc r = some ks → xs.map Argument.kind ≠ ks → Cites errors e.site "FN-2" 1) ∧
+  ∀ bad ∈ entryFaults sc sc.d, bad ∈ errors ∧ ∃ e ∈ sc.d.entries, bad.2.site = e.site
+
+def DirectChecks (sc : NameScope) (errors : List Staged) : Prop :=
+  ∀ s r xs ks, Call sc s (.function r xs) → directHeader sc r = some ks →
+    xs.map Argument.kind ≠ ks →
+      match r with
+      | .prel n =>
+        if sc.l3.exchange n then
+          ∃ bad, (Modules.Stage.semantic, bad) ∈ errors ∧ bad.rule = "OP-10" ∧ bad.site = s
+        else Cites errors s "FN-2" 1
+      | _ => Cites errors s "FN-2" 1
+
 /-- The outer constructor is judged by TYPE-5. Nested applications,
 including its arguments, still owe FN-2. A missing introduction fails
 before an expanded argument vector can exist. -/
 def ApplicationChecks (sc : NameScope) : Prop :=
   let errors := argumentFaults sc
   let inv := Inventory.ofProgram sc.pr sc.l3 sc.p
-  (errors = [] →
+  (ArgumentsPass sc.pr sc.l3 sc.p →
     (∀ pt s w, WrittenItem sc pt s w → ∃ xs, Expands sc pt s [referentBody sc pt s w] xs) ∧
-    ∀ s a, Use sc s a → fullArgument sc (header sc) a = true ∧
+    (∀ s a, Call sc s a → fullCall sc a = true) ∧
+    (∀ s a, ArgumentUse sc s a → fullArgument sc (header sc) a = true) ∧
+    ∀ s a, Use sc s a →
       ∀ b, Subterm a b → ∀ t, typePart b = some t →
         ArgumentType inv (boundsOf sc sc.d) ((header sc).count .const) t) ∧
   (∀ pt s w, WrittenItem sc pt s w →
@@ -119,8 +193,7 @@ def ApplicationChecks (sc : NameScope) : Prop :=
     ∀ r d, groupTarget sc pt s q = some (.iface r d) →
     ∀ items tail, takeItems (rest.length + 1) k rest = some (items, tail) →
       introductionOf sc r items = none → Cites (applicationFaults sc sc.d) s "FN-3" 3) ∧
-  (∀ s a, Use sc s a → ∀ r xs ks, Subterm a (.function r xs) →
-    functionHeader sc r = some ks → xs.map Argument.kind ≠ ks → Cites errors s "FN-2" 1) ∧
+  DirectChecks sc errors ∧ RawChecks sc errors ∧ BindingEntries sc errors ∧
   ∀ s a, Use sc s a → ∀ id xs, Subterm a (.nominal id xs) →
     (nominalHeader sc id).isSome = true → fitsNominal sc id xs = false →
       (Construction sc s id xs ∧ a = .nominal id xs ∧ Cites errors s "TYPE-5" 6) ∨
@@ -182,6 +255,27 @@ def Route (arc : DeclRef → DeclRef → Prop) (last : DeclRef) : DeclRef → Li
   | x, [] => x = last
   | x, y :: ys => arc x y ∧ Route arc last y ys
 
+/-- Read the dependencies before expanding any group. Include nested
+uses inside entry arguments. An imported binding has its own identity. -/
+def BindingStep (pr : Params) (l3 : L3Params) (p : Program) (x y : DeclRef) : Prop :=
+  ∃ m ∈ p.unitModules, ∃ f d, (f, d) ∈ moduleDecls p m ∧ d.kind = .binding ∧ x = .decl m d.name ∧
+    ∃ w s, ((s = d.site ∧ ∃ iface items, d.bindsTo = some (iface, items) ∧ w ∈ items) ∨
+      (∃ e ∈ d.entries, s = e.site ∧ w ∈ e.targs)) ∧
+      ∃ q b, Modules.WTok.name q 0 ∈ w ∧
+        groupTarget (NameScope.of pr l3 p m f d) none s q = some (.binding y b)
+
+/-- FN-3 condition 7 has a nonempty witness even for a single binding.
+Neither direction assumes successful expansion or passing FN-6. -/
+def BindingChecks (pr : Params) (l3 : L3Params) (p : Program) (m : Modules.ModId) : Prop :=
+  let step := BindingStep pr l3 p
+  let faults := bindingCycleFaults pr l3 p m
+  (∀ f d, (f, d) ∈ moduleDecls p m → d.kind = .binding →
+    ∀ y, step (.decl m d.name) y → Walk step y (.decl m d.name) → Cites faults d.site "FN-3" 7) ∧
+  ∀ bad ∈ faults, bad ∈ moduleStaged pr l3 p m ∧
+    ∃ f d, (f, d) ∈ moduleDecls p m ∧ d.kind = .binding ∧
+      ∃ y path, step (.decl m d.name) y ∧ Route step (.decl m d.name) y path ∧
+        bad = (Modules.Stage.semantic, condRej "FN-3" 7 d.site ((y :: path).map Modules.DeclRef.name))
+
 def ReportsChange (pr : Params) (l3 : L3Params) (p : Program) (e : Dependency)
     (k : Nat) (r : Modules.Rejection) : Prop :=
   r.rule = "FN-6" ∧ r.site = e.origin ∧ r.repair.isSome = true ∧
@@ -208,9 +302,7 @@ def GraphDecides (op : GraphOps) (pr : Params) (l3 : L3Params) (p : Program) : P
 
 def Formed (pr : Params) (l3 : L3Params) (p : Program) : Prop :=
   let inv := Inventory.ofProgram pr l3 p
-  Declarations inv ∧
-  ∀ m ∈ p.unitModules, type6Inventory pr l3 p m = [] ∧
-    ∀ f d, (f, d) ∈ moduleDecls p m → argumentFaults (NameScope.of pr l3 p m f d) = []
+  Declarations inv ∧ ArgumentsPass pr l3 p
 
 /-- This relation reads only written calls at the resolved definition.
 It has no queue, fuel, or hypothesis about expansion cost. -/
@@ -248,9 +340,8 @@ def Entry (pr : Params) (l3 : L3Params) (p : Program) (r : DeclRef) : Prop :=
   ∃ e, Selected pr l3 p e ∧ r = Modules.entryFunction (p.typed pr l3).ownRoot e ∧
     ∀ m ∈ p.unitModules, Modules.mod15 pr p m = []
 
-/-- A request retains the written use in the instantiated function
-through any number of fields. An argument of the function itself
-inherits the request for that function at composition. -/
+/-- A request carries evidence for a diagnostic. Only its term, the
+declaration and full ordered arguments, identifies a nominal instance. -/
 structure NominalDemand where
   scope : NameScope
   args : List Argument
@@ -266,15 +357,20 @@ def Demands (pr : Params) (l3 : L3Params) (p : Program) (a : Argument) (d : Nomi
 
 /-- Only the type applications in a supplied callback's arguments are
 included here. Its body is reached separately by Requests. -/
-inductive Needed (pr : Params) (l3 : L3Params) (p : Program) (i : Instance) :
+inductive Requested (pr : Params) (l3 : L3Params) (p : Program) (i : Instance) :
     NominalDemand → Prop where
   | argument (sc d) : Defined pr l3 p i.fn sc →
-      Demands pr l3 p (.function i.fn i.args) d → d.request = sc.d.site → Needed pr l3 p i d
+      Demands pr l3 p (.function i.fn i.args) d → d.request = sc.d.site → Requested pr l3 p i d
   | written (sc s a b d) : Defined pr l3 p i.fn sc → Use sc s a →
-      substitute i.args a = some b → Demands pr l3 p b d → d.request = s → Needed pr l3 p i d
-  | nested (parent s a b d) : Needed pr l3 p i parent → Use parent.scope s a →
+      substitute i.args a = some b → Demands pr l3 p b d → d.request = s → Requested pr l3 p i d
+  | nested (parent s a b d) : Requested pr l3 p i parent → Use parent.scope s a →
       substitute parent.args a = some b → Demands pr l3 p b d →
-      d.request = parent.request → Needed pr l3 p i d
+      d.request = parent.request → Requested pr l3 p i d
+
+/-- All requests in one execution closure contribute to a single set.
+In particular a callee's result can supply a type inferred by its caller. -/
+def Needed (pr : Params) (l3 : L3Params) (p : Program) (r : DeclRef) (key : Argument) : Prop :=
+  ∃ i d, Reachable pr l3 p r i ∧ Requested pr l3 p i d ∧ d.term = key
 
 def FiniteSet {α : Type} (mem : α → Prop) : Prop :=
   ∃ xs : List α, xs.Nodup ∧ ∀ x, x ∈ xs ↔ mem x
@@ -295,8 +391,8 @@ inductive Generated (pr : Params) (l3 : L3Params) (p : Program) : Argument → P
 
 def FiniteInstances (pr : Params) (l3 : L3Params) (p : Program) : Prop :=
   FiniteSet (Generated pr l3 p) ∧ ∀ r, Entry pr l3 p r → FiniteSet (Reachable pr l3 p r) ∧
-    (∀ i, Reachable pr l3 p r i →
-      FiniteSet (Needed pr l3 p i) ∧ ∀ d, Needed pr l3 p i d → Generated pr l3 p d.term) ∧
+    FiniteSet (Needed pr l3 p r) ∧
+    (∀ key, Needed pr l3 p r key → Generated pr l3 p key) ∧
     ∀ i j s, Reachable pr l3 p r i → Requests pr l3 p i j s →
       Generated pr l3 p (.function j.fn j.args) ∧
       (∀ sc, Defined pr l3 p j.fn sc →
@@ -307,6 +403,7 @@ end L3
 def ExpandedArguments : Prop :=
   (∀ pr l3 p m, m ∈ Modules.Program.unitModules p →
     type6Inventory pr l3 p m = [] →
+    L3.BindingChecks pr l3 p m ∧
     ∀ file d, (file, d) ∈ moduleDecls p m →
       L3.ApplicationChecks (NameScope.of pr l3 p m file d)) ∧
   (∀ ks, L3.Numbering ks) ∧

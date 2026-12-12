@@ -137,8 +137,8 @@ def InstancesFinite : Prop :=
 the computation consumed by the selected entry. With no entries L13
 checks only the unit's own modules and asks for no closure. -/
 def AcceptedClosureEnds : Prop :=
-  ∀ pr l3 sel supplied p,
-    (∀ u, L3.ModulesPass pr l3 sel p u → L3.EntryCoverage pr l3 supplied p u) ∧
+  ∃ visit : L3.NominalVisits, ∀ pr l3 sel supplied p,
+    (∀ u, L3.ModulesPass pr l3 sel p u → L3.EntryCoverage visit pr l3 supplied p u) ∧
     (Modules.SelectsByContent sel →
       Modules.check pr sel (chapter6Judgments pr l3) (chapter6InstanceCheck pr l3)
         supplied (p.typed pr l3) = .accept →

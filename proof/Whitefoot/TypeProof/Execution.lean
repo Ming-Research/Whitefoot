@@ -15,15 +15,6 @@ def Successors (enc : Encoding) (pr : Params) (l3 : L3Params) (p : Program) (r :
     j ∈ Modules.succsOf pr (p.typed pr l3) (enc.pack i) ↔
       ∃ dst, Calls pr l3 p i dst ∧ j = enc.pack dst
 
-/-- The template supplies the expression, parameter type and site.
-Its concrete vector supplies the operands. -/
-def constQuestions (sc : NameScope) (ρ : List CArg) : List Rejection :=
-  (sc.d.constArgs sc).filterMap fun (c, ty, pt, site) =>
-    if (c.left :: (c.op.map (·.2.2)).toList).any (ctermSymbolic sc pt site) then
-      (elabConst sc pt site c).toOption.bind fun a =>
-        const4Fault sc pt site ty c (a.subst ρ)
-    else none
-
 def ConstSuccess (sc : NameScope) (ρ : List CArg) : Prop :=
   ∀ c ty pt site, (c, ty, pt, site) ∈ sc.d.constArgs sc →
     (c.left :: (c.op.map (·.2.2)).toList).any (ctermSymbolic sc pt site) = true →
@@ -34,18 +25,6 @@ def questionsAt (sc : NameScope) (inv : Inventory) (i : Instance) : List Rejecti
     (⟨.value (AtInstance i t), s, .targ⟩ : PlaceQuestion)
   constQuestions sc (constants i.args) ++ ((judgeType9 inv places).toRejection sc.d.site).toList
 
-/-- Each reached nominal is checked with its own actuals. Keep the
-field site in the rejection and the requesting use in its payload. -/
-def nominalQuestions (inv : Inventory) (i : Instance) (d : NominalDemand) : List Rejection :=
-  let sc := d.scope
-  let ρ := constants d.args
-  let fields := sc.d.fields.filterMap fun f =>
-    let t := (elabTy! sc none f.ty).subst (typeParts d.args) ρ
-    let place := if f.payload then ValuePlace.payloadField else ValuePlace.field
-    (judgeType9 inv [⟨.value t, place, .targ⟩]).toRejection f.site
-  (constQuestions sc ρ ++ fields).map fun bad =>
-    { bad with payload := bad.payload ++ [sc.m.text, sc.d.name, i.fn.text, reprStr d.request] }
-
 def CheckedAt (enc : Encoding) (pr : Params) (l3 : L3Params) (p : Program) (i : Instance) : Prop :=
   let inv := Inventory.ofProgram pr l3 p
   let key := enc.pack i
@@ -54,12 +33,30 @@ def CheckedAt (enc : Encoding) (pr : Params) (l3 : L3Params) (p : Program) (i : 
   ∀ sc, Defined pr l3 p i.fn sc →
     instanceArgs inv (typeBinders sc.d.header.generics).length key.tys =
       some (typeParts i.args, constants i.args) ∧
-    ∃ needs : List NominalDemand, needs.Nodup ∧
-      (∀ d, d ∈ needs ↔ Needed pr l3 p i d) ∧
-      errors = questionsAt sc inv i ++ needs.flatMap (nominalQuestions inv i) ∧
-      (questionsAt sc inv i = [] → ConstSuccess sc (constants i.args)) ∧
-      ∀ d ∈ needs, fullArgument d.scope [] d.term = true ∧
-        (nominalQuestions inv i d = [] → ConstSuccess d.scope (constants d.args))
+    errors = questionsAt sc inv i ∧
+    (errors = [] → ConstSuccess sc (constants i.args))
+
+/-- Closure supplies the visits for one entry. The index points to a
+requesting function in that entry's breadth-first traversal. -/
+abbrev NominalVisits :=
+  Params → L3Params → Program → List (Inst × Option Nat) → List (Nat × NominalDemand)
+
+def visitKeys (visits : List (Nat × NominalDemand)) : List Argument :=
+  visits.map fun v => v.2.term
+
+def CheckedNominals (enc : Encoding) (pr : Params) (l3 : L3Params) (p : Program) (r : DeclRef)
+    (vs : List (Inst × Option Nat)) (visits : List (Nat × NominalDemand)) : Prop :=
+  let keys := visitKeys visits
+  keys.Nodup ∧ (∀ key, key ∈ keys ↔ Needed pr l3 p r key) ∧
+  ∀ k d, (k, d) ∈ visits →
+    (∃ i, (vs[k]?).map Prod.fst = some (enc.pack i) ∧
+      Reachable pr l3 p r i ∧ Requested pr l3 p i d) ∧
+    fullArgument d.scope [] d.term = true ∧
+    (nominalFaults (Inventory.ofProgram pr l3 p) d = [] → ConstSuccess d.scope (constants d.args))
+
+def nominalQuestions (inv : Inventory) (fn : DeclRef) (d : NominalDemand) : List Rejection :=
+  (nominalFaults inv d).map fun bad =>
+    { bad with payload := bad.payload ++ [d.scope.m.text, d.scope.d.name, fn.text, reprStr d.request] }
 
 /-- Keep the template's diagnostic and identify a requesting call for
 each non-root failure. The parent is the first caller in the breadth-first
@@ -74,9 +71,12 @@ def ReportedAt (pr : Params) (l3 : L3Params) (p : Program)
       report.payload = bad.payload ++ [caller.fn.text, reprStr site])
 
 def CheckedReports (pr : Params) (l3 : L3Params) (p : Program)
-    (vs : List (Inst × Option Nat)) (reports : List Rejection) : Prop :=
+    (vs : List (Inst × Option Nat)) (visits : List (Nat × NominalDemand)) (reports : List Rejection) : Prop :=
+  let inv := Inventory.ofProgram pr l3 p
   let failures := (Modules.indexed vs).flatMap fun (k, pair) =>
-    (chapter6InstanceCheck pr l3 (p.typed pr l3) pair.1).map fun r => (k, r)
+    let here := visits.filter fun v => v.1 == k
+    let fields := here.flatMap fun v => nominalQuestions inv pair.1.fn v.2
+    (chapter6InstanceCheck pr l3 (p.typed pr l3) pair.1 ++ fields).map fun r => (k, r)
   reports.length = failures.length ∧
     ∀ (j : Nat) k bad, failures[j]? = some (k, bad) →
       ∃ report, reports[j]? = some report ∧ ReportedAt pr l3 p vs k bad report
@@ -106,12 +106,13 @@ def heapReport (pr : Params) (p : Program) (vs : List (Inst × Option Nat)) : Op
     comp.contains x.2.1 && users.contains x.2.1
   return Modules.rej "MOD-17" (Modules.declSite p pair.1.fn) (Modules.callPath vs k)
 
-def EntryCoverage (pr : Params) (l3 : L3Params) (supplied : DeclRef → Bool)
+def EntryCoverage (visit : NominalVisits) (pr : Params) (l3 : L3Params) (supplied : DeclRef → Bool)
     (p : Program) (u : BoundUnit) : Prop :=
   let typed := p.typed pr l3
   ∀ e, Selected pr l3 p e →
     let r := Modules.entryFunction typed.ownRoot e
     let vs := Modules.closure pr typed r
+    let visits := visit pr l3 p vs
     let check := chapter6InstanceCheck pr l3
     let verdicts := Modules.entryConditions pr check supplied typed u e
     Entry pr l3 p r ∧ Modules.closureEnds pr typed r = true ∧
@@ -119,13 +120,17 @@ def EntryCoverage (pr : Params) (l3 : L3Params) (supplied : DeclRef → Bool)
     (∀ fuel, pr.fuel ≤ fuel →
       let more := { pr with fuel }
       Modules.closureEnds more typed r = true ∧ Modules.closure more typed r = vs ∧
+      visitKeys (visit more l3 p vs) = visitKeys visits ∧
       Modules.entryConditions more (chapter6InstanceCheck more l3) supplied typed u e = verdicts) ∧
     (∀ enc, EncodingFaithful enc → ViewOf enc pr l3 p →
       Successors enc pr l3 p r ∧
       (∀ key, key ∈ vs.map Prod.fst ↔ ∃ i, Reachable pr l3 p r i ∧ key = enc.pack i) ∧
+      CheckedNominals enc pr l3 p r vs visits ∧
       ∀ i, Reachable pr l3 p r i → CheckedAt enc pr l3 p i) ∧
     Modules.noHeapReport pr typed r = heapReport pr typed vs ∧
-    ∃ reports, CheckedReports pr l3 p vs reports ∧
+    ∃ reports, CheckedReports pr l3 p vs visits reports ∧
+      (∀ enc, EncodingFaithful enc → ViewOf enc pr l3 p →
+        (reports = [] ↔ EntrySuccess enc pr l3 p r)) ∧
       verdicts = (u.modules.flatMap (Modules.pendingDecls typed supplied) ++ reports ++
         (if e.noHeap then (heapReport pr typed vs).toList else [])).map fun x =>
           (Modules.Stage.semantic, x)
@@ -150,9 +155,9 @@ def ExpansionCost (rule : ExpansionRule) (written discovery repeated : Program �
   (∀ p, rule.judge p = none → discovery p + repeated p ≤ bound (written p)) ∧
   (∀ p w, rule.judge p = some w → discovery p + repeated p ≤ bound (written p))
 
-def ConditionalCoverage (rule : ExpansionRule) (pr : Params) (l3 : L3Params)
+def ConditionalCoverage (rule : ExpansionRule) (visit : NominalVisits) (pr : Params) (l3 : L3Params)
     (supplied : DeclRef → Bool) (p : Program) (u : BoundUnit) : Prop :=
-  rule.condition p → EntryCoverage pr l3 supplied p u
+  rule.condition p → EntryCoverage visit pr l3 supplied p u
 
 def WalksParts (pr : Params) (inv : Inventory) (t : Ty) : Prop :=
   let ref := t.toTyRef 0
@@ -179,7 +184,7 @@ def HeapWalkDecides : Prop :=
     ∀ enc, L3.EncodingFaithful enc → L3.ViewOf enc pr l3 p →
     ∀ r, L3.Entry pr l3 p r → ∀ i, L3.Reachable pr l3 p r i →
       let typed := p.typed pr l3
-      chapter6InstanceCheck pr l3 typed (enc.pack i) = [] →
+      L3.EntrySuccess enc pr l3 p r →
       (Modules.usesHeapOnOwn pr typed (enc.pack i) = true ↔ L3.UsesHeap pr l3 p enc i)
 
 end Kernel

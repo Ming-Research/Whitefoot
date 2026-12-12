@@ -26,8 +26,15 @@ def nominalHeader (sc : NameScope) : DeclId → Option (List Kind)
 def functionHeader (sc : NameScope) : DeclRef → Option (List Kind)
   | .decl m n => sourceHeader sc m n true
   | .prel n =>
-    if sc.l3.exchange n then some []
+    if sc.l3.exchange n then some [.ty]
     else (sc.l3.prelSig n).map fun sig => (expandParams sc sig.generics).map kindOf
+
+/-- OP-10 supplies the exchange parameter only at a direct call.
+Both a raw function argument and a binding entry use the PRE-1 header. -/
+def directHeader (sc : NameScope) (r : DeclRef) : Option (List Kind) :=
+  match r with
+  | .prel n => if sc.l3.exchange n then some [] else functionHeader sc r
+  | _ => functionHeader sc r
 
 def fitsNominal (sc : NameScope) (id : DeclId) (xs : List Argument) : Bool :=
   let ks := xs.map Argument.kind
@@ -56,6 +63,11 @@ def fullList (sc : NameScope) (ks : List Kind) : List Argument → Bool
   | [] => true
   | a :: xs => fullArgument sc ks a && fullList sc ks xs
 end
+
+def fullCall (sc : NameScope) : Argument → Bool
+  | .function r xs => directHeader sc r == some (xs.map Argument.kind) && fullList sc (header sc) xs
+  | .fnParam j => fullArgument sc (header sc) (.fnParam j)
+  | _ => false
 
 /-- The index of the introduction in the written header and the offset
 within its expansion. An ordinary parameter contributes offset zero. -/

@@ -335,9 +335,9 @@ The shared files imported by `Interface.lean` divide the remaining work.
 - `Domains.lean` separates the declaration, application, scope and
   storage conditions. `InventorySources` supplies unique lookup from
   the selected module verdicts. `TypedViewSources` supplies `Formed`,
-  `PassesFN6` and `ScopeTypes` and gives `SuccessfulRoots` after the
-  instance checks. The capability and placement decisions can still
-  reject an argument. Layout existence additionally requires a concrete
+  `PassesFN6` and `ScopeTypes` and gives `SuccessfulRoots` after
+  `EntrySuccess` for the whole selected entry. The capability and placement
+  decisions can still reject an argument. Layout existence requires a concrete
   storage demand with no cycle below it. For TYPE-2 #1064 follows a
   prefix to a returning instance. Only the cycle contributes candidates
   for the report. Resolve the written type in the field's own record
@@ -351,6 +351,19 @@ The shared files imported by `Interface.lean` divide the remaining work.
   `fullArgument` checks the ordered header at every nominal and function
   and checks indices in the writer's scope. Only then may a property
   query use `typePart` and `Applied`. The key keeps the function arguments.
+  Only `fullCall` omits the type of a direct exchange (OP-10). A raw
+  `fn swap::<T>` and a binding selecting `swap::<T>` use PRE-1's type
+  parameter. A partial `fn helper` inside `take::<fn helper>` fails FN-3
+  condition 6 at the argument. The record view carries individual
+  `rawArgSites` for tokens within a larger site. #1050 must use those
+  positions for nested arguments and keep a binding's selected callee
+  separate. Its instantiation is judged at the entry (FN-2), alongside
+  the binding table (FN-3) and signature refinement (FN-4).
+  `ArgumentsPass` includes the module's `bindingCycles` check, also
+  required by `Formed`. #1050 proves `BindingChecks` on unexpanded
+  dependencies including entry arguments. A cycle such as an empty
+  binding `B : I<B>` must have an FN-3 condition 7 report with a cycle
+  witness even though no finite expansion exists.
   `Dependencies.lean` specifies #1060's `GraphOps` on written edges and
   ties the diagnostics to `moduleStaged`. Signatures include function
   formals and members renamed into the introducing header. Both kinds
@@ -371,12 +384,21 @@ The shared files imported by `Interface.lean` divide the remaining work.
   `WalksParts` on those same inputs. The later rule owns `ExpansionRule`,
   `RuleSource` and `ExpansionCost`. Only `ConditionalCoverage` adds the
   structural premise. The current statements require no such check.
-  `Needed` follows nominal applications in actuals, written uses and
-  substituted fields of each reachable function instance. #1061 supplies
-  finiteness. #1062 accounts for these demands in the same
-  `chapter6InstanceCheck` consumed by `entryConditions`. A field such as
-  `Array<u8, n - 1>` in `Buffer<0>` must give CONST-1 at the field, with
-  the request for the instance, even when the caller wrote only `0`.
+  `Requested` follows actuals, written uses and substituted fields while
+  retaining their origins. `Needed` collects the keys of those requests
+  across every function reachable from one entry. #1061 supplies
+  finiteness. #1059 relates program nominals inside inferred values to
+  those keys. For example, binding the result of `make::<m>()` can infer
+  `Option<Buffer<m>>` from the callee's signature. At zero the field
+  `Array<u8, n - 1>` of `Buffer<0>` must still give CONST-1.
+  #1062 supplies `NominalVisits` for the same closure as `entryConditions`.
+  `CheckedNominals` requires exactly one visit per declaration and full
+  argument vector across that closure. Each visit identifies one actual
+  request. `CheckedReports` combines its field faults with the function
+  faults from `chapter6InstanceCheck` at the requesting function's index.
+  An empty instance report list must be equivalent to `EntrySuccess`,
+  including all successors. #1043 uses this same operation and result
+  when passing the layout and heap conclusions to L13.
 - `Storage.lean` specifies #1068's `SegmentOps` by `ReadsBack`.
   #1069 takes any reader for `rowCells`. #1043 must use one reader for
   both successful construction and the complete `actualCells` projection.

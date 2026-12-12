@@ -4,7 +4,7 @@ import Whitefoot.TypeProof.Dependencies
 
 namespace Kernel
 namespace L3
-open Modules (Program Params Site Inst DeclRef TyRef)
+open Modules (Program Params Site Inst DeclRef TyRef Rejection)
 
 def OwnHeap (inv : Inventory) (t : Ty) : Prop :=
   let storage := (rowOf inv t).storage
@@ -48,6 +48,13 @@ def TypeRoot (pr : Params) (l3 : L3Params) (p : Program) (i : Instance) (t : Ty)
   ∃ sc w, Defined pr l3 p i.fn sc ∧
     ValueType (typeDecl sc (Inventory.ofProgram pr l3 p)).2 w ∧ t = AtInstance i w
 
+/-- Include program types nested in inferred results, even below a
+prelude wrapper. Their full keys come from the requests of this entry. -/
+def rootNominals (t : Ty) : List Ty :=
+  t.withArgs.filter fun
+    | .named (.program _ _) _ _ => true
+    | _ => false
+
 /-- The connection is on the same instance key throughout. Calls
 include a site, while successors forget the site and remove duplicates. -/
 def ViewOf (enc : Encoding) (pr : Params) (l3 : L3Params) (p : Program) : Prop :=
@@ -58,19 +65,45 @@ def ViewOf (enc : Encoding) (pr : Params) (l3 : L3Params) (p : Program) : Prop :
     closedArgs i.args = true ∧
     (∀ sc, Defined pr l3 p i.fn sc →
       i.args.map Argument.kind = header sc ∧ fullList sc [] i.args = true) ∧
-    (∀ d, Needed pr l3 p i d → fullArgument d.scope [] d.term = true) ∧
+    (∀ d, Requested pr l3 p i d → fullArgument d.scope [] d.term = true) ∧
+    (∀ t, TypeRoot pr l3 p i t → ∀ x ∈ rootNominals t,
+      ∃ a, Needed pr l3 p r a ∧ typePart a = some x) ∧
     (∀ t ∈ typeParts i.args, Applied inv t) ∧
     (∀ j site, Modules.CallStep.inst j site ∈ Modules.callsOf pr typed key ↔
       ∃ dst, Requests pr l3 p i dst site ∧ j = enc.pack dst) ∧
     (∀ ref, ref ∈ Modules.typesOf typed key ↔
       ∃ t, TypeRoot pr l3 p i t ∧ ref = t.toTyRef 0)
 
-/-- The layout domain is needed only after the checks at the module
-and concrete instance have both passed. -/
+/-- The template supplies the expression, parameter type and site.
+Its concrete vector supplies the operands. -/
+def constQuestions (sc : NameScope) (ρ : List CArg) : List Rejection :=
+  (sc.d.constArgs sc).filterMap fun (c, ty, pt, site) =>
+    if (c.left :: (c.op.map (·.2.2)).toList).any (ctermSymbolic sc pt site) then
+      (elabConst sc pt site c).toOption.bind fun a =>
+        const4Fault sc pt site ty c (a.subst ρ)
+    else none
+
+/-- Field faults depend only on the instantiated declaration. Attach a
+request to the report after choosing one visit for this key. -/
+def nominalFaults (inv : Inventory) (d : NominalDemand) : List Rejection :=
+  let sc := d.scope
+  let ρ := constants d.args
+  let fields := sc.d.fields.filterMap fun f =>
+    let t := (elabTy! sc none f.ty).subst (typeParts d.args) ρ
+    let place := if f.payload then ValuePlace.payloadField else ValuePlace.field
+    (judgeType9 inv [⟨.value t, place, .targ⟩]).toRejection f.site
+  constQuestions sc ρ ++ fields
+
+/-- A caller may infer a type from a successor whose concrete field
+check fails. Only success across this entry justifies layout queries. -/
+def EntrySuccess (enc : Encoding) (pr : Params) (l3 : L3Params) (p : Program) (r : DeclRef) : Prop :=
+  ∀ i, Reachable pr l3 p r i →
+    chapter6InstanceCheck pr l3 (p.typed pr l3) (enc.pack i) = [] ∧
+    ∀ d, Requested pr l3 p i d → nominalFaults (Inventory.ofProgram pr l3 p) d = []
+
 def SuccessfulRoots (enc : Encoding) (pr : Params) (l3 : L3Params) (p : Program) : Prop :=
   let inv := Inventory.ofProgram pr l3 p
-  ∀ r, Entry pr l3 p r → ∀ i, Reachable pr l3 p r i →
-    chapter6InstanceCheck pr l3 (p.typed pr l3) (enc.pack i) = [] →
+  ∀ r, Entry pr l3 p r → EntrySuccess enc pr l3 p r → ∀ i, Reachable pr l3 p r i →
     ∀ t, TypeRoot pr l3 p i t → Stored inv t ∧ Concrete inv t ∧ ¬ CyclicBelow inv t
 
 def ScopeTypes (sc : NameScope) (inv : Inventory) : Prop :=
