@@ -687,12 +687,12 @@ def kindOf (st : SrcState) (ver : String) : String :=
       match st.node? x with
       | some ⟨_, .val .own, _⟩ => "call"
       | _ => if ver.endsWith " written" then "write" else "binding"
-    | .write _ _ (.value x) =>
+    | .write _ _ (.value x) | .slots _ _ _ (.value x) =>
       match st.node? x with
       | some ⟨_, .val .own, _⟩ => "call"
       | _ => "write"
-    | .write _ _ .effect => "call"
-    | .write _ _ _ => "write"
+    | .write _ _ .effect | .slots _ _ _ .effect => "call"
+    | .write _ _ _ | .slots .. => "write"
     | .cond _ _ _ => "write through a reference"
     | .joined _ _ => "join"
     | .header _ _ => "header"
