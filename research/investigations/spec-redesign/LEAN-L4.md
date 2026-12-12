@@ -1413,6 +1413,15 @@ The fixture premises, exit status, findings, trace check and handle order
 were unchanged. All three staged graphs now check this separate graph
 premise of `ReleasedExactlyOnce` directly in `checkRebuild`.
 
+After removing both controls, the [proof check](https://github.com/Ming-Research/Whitefoot/actions/runs/48968901128)
+at `e27b1140d` passed. The only change to the model from `ffa0f7308` was
+the destination check in `stepActs` for a transfer's reference parameters.
+Both claims now first fail realization at function 1 node 2. The normal
+handoff, the scalar claim and all three staged graphs passed. The raw
+machine runs still expose the expired binding in both negative cases.
+The change concerns which rows implement a transfer, leaving the
+machine, the source judgment and the release theorem's premises intact.
+
 ### Block B's corrections (#815)
 
 `OverlapSound` and `SameOrDisjointSound` quantify over every pair of resolved
