@@ -541,14 +541,12 @@ candidate too, and it is the literal's spelling or comes before it. -/
 def checkFloatLeast (t : Tok) : Bool :=
   match literalShape? t with
   | some (.float neg whole frac exp suffix) =>
-    let s := (if neg then ['-'] else []) ++ whole ++ '.' :: frac ++
-      (match exp with
-       | none => []
-       | some (eneg, ds) => 'e' :: (if eneg then '-' :: ds else ds))
+    let s := t.text.toList.take (t.text.length - (suffix.length + 1))
     (match floatFormat? suffix, floatDenotes (.float neg whole frac exp suffix) with
      | some f, some (_, _, some b) =>
        let c := canonicalFloat f b
-       b.m == 0 || !isCandidate suffix b s || (isCandidate suffix b c && (s == c || spellingBefore c s))
+       b.m == 0 || (exp.isSome && (whole.length != 1 || whole == ['0'])) ||
+         (isCandidate suffix b s && isCandidate suffix b c && (s == c || spellingBefore c s))
      | _, _ => true)
   | _ => true
 
