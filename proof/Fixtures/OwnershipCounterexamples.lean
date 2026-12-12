@@ -5969,4 +5969,25 @@ def checkSlotAfterTake (passed : Bool) (i : Nat) : IO Unit := do
 #eval checkSlotAfterTake true 0
 #eval checkSlotAfterTake true 1
 
+/-- An output store alone, with the entry target strictly below the
+holder. Exempting the slot can hide a disagreement with the length. -/
+def windowAboveEntry (n : Nat) : Option Bool := do
+  let outer : ActId := ([], 1)
+  let w := Place.binding outer "w"
+  let slot := w.below [Layout.slots, 0]
+  let b : Body T := { params := [("p", "u64", .ref)], row := [rowReads "p"],
+    locals := [("r", "Slots<u64>", .ref)] }
+  let s : Store := {
+    roots := [(w.root, .owned (storage n 1 0 [some (u 7)])),
+      (.binding oneAct (entryName "p"), .ref slot), (.binding oneAct "r", .ref w)]
+    acts := [oneAct, outer] }
+  let ty := fun root => if root == w.root then some "Slots<u64>" else none
+  let holes := rowHoles s b oneAct none
+  guard (holes == [slot] && entriesTyped cells s ty b oneAct && entryTargetsFit cells s b oneAct [] &&
+    bindingTyped cells s ty oneAct "Slots<u64>" "r" && heldFits cells s holes b "r" (.ref w))
+  return heldFits cells s [] b "r" (.ref w)
+
+#guard windowAboveEntry 1 == some true
+#guard windowAboveEntry 0 == some false
+
 end OwnCounter

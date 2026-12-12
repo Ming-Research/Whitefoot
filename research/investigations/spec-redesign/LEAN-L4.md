@@ -352,6 +352,30 @@ failure only at the end. There are no proved queries, variable symbols,
 creations or other strands in these programs. The test uses the fixture
 table's identity and ring slot maps and no segmented types.
 
+On `729099397`, [proof run 49020039114](https://github.com/Ming-Research/Whitefoot/actions/runs/49020039114/job/150779233139)
+failed only the two expectations that formation at offset 1 would
+fail realization at node 6. Both lists of unrealized steps were empty.
+For both roots, `slotAfterTakeFit` gave occupancy and fit at offset 0 and
+neither at offset 1, with all the preceding tests true. The other three
+row statements checked by `rowFindings` reported nothing. This distinguishes
+the example from a failure to establish the selection at the binding.
+These are executable instances of the premises, not Lean proofs of
+`RealizesProgram` for arbitrary executions.
+
+Try just the index clause of #921's proposed `formationStep` correction
+(`8e7e667e9` in that work): compare the offset with the actual descriptor's
+length at a single-place base. Reject that explanation if either vacant
+case still realizes the node, the control loses realization, or the
+lowering or final selection changes. This comparison tests no range step.
+
+There is a separate question about the proof. Can we simply remove the
+entry targets from `rowHoles` using their output types and shapes? Test
+the reverse containment with a holder of a window and a reached target
+of its slot. Keep the slot full and vary only the length between 1 and
+0. If the relaxed fit and both typed positions hold in both stores but
+full fit holds only at length 1, such a lemma needs more evidence. These
+stores test an implication about the output alone, not reachability.
+
 ## The frame invariant
 
 `frameAgrees` (`OwnProofs/Interface.lean`) says that one frame of an activation
