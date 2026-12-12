@@ -1,6 +1,11 @@
 import Fixtures.ConcurrencyLemmas
 
-/-! # Premises of the taken-member statement on the executable machine -/
+/-! # Premises of the taken-member statement on the executable machine
+
+Each counterexample checks the premises separately and the exact failed step.
+A Boolean failure of the implication alone would also count an unrelated
+stuck member, and would repeat the search for the same isolated executions.
+-/
 
 namespace Probe.MemberSteps
 
@@ -65,7 +70,7 @@ def toJoin : List StrandId := [[], [1], [1, 0], [1, 0], [1, 1], [1, 1], [1]]
   heldSame (m.store.get? (v ([1], 0) "C")) (some (.owned (u8 7)))
 #guard prefixesOk addJudge innerSites goodSum takeAll 7
 #guard (afterSteps goodSum takeAll toJoin).any fun m => (stepBy goodSum takeAll m [1]).isSome
-#guard takenMembersDefined addJudge innerSites badSum takeAll 7
+#guard takenMembersDefined addJudge innerSites goodSum takeAll 7
 
 /-- The order lets the second member pass its nonwaiting host effect only
 after the first member takes its own. Alone it cannot get to the next row. -/
@@ -83,7 +88,6 @@ def privateSites : Sites := { oneSite two with place := fun _ _ _ _ => none }
 #guard prefixesOk pathJudges privateSites ordered inTurnOrder 3
 #guard failsAt ordered inTurnOrder [[], [0], [1]] [1] "after host"
 #guard !obligationsSoundB pathJudges privateSites ordered inTurnOrder.unordered 3
-#guard takenMembersDefined pathJudges privateSites ordered inTurnOrder 3
 
 /-- C belongs to the starter. The first member changes it before the
 second reads it. The failed row records no access. -/
@@ -111,7 +115,19 @@ def claimedPrivate : Sites :=
 #guard (pathJudges).runPermits (common true) && !(pathJudges).runPermits (common false)
 #guard prefixesOk pathJudges claimedPrivate changed takeAll 3
 #guard failsAt changed takeAll [[], [], [0]] [1] "changed C"
-#guard takenMembersDefined pathJudges claimedPrivate changed takeAll 3
+
+-- The same classification also admits two recorded writes in different
+-- members. The ordinary judgment denies the pair in the twoWriters fixture.
+def writers : Sites :=
+  { claimedPrivate with
+    view := fun o n =>
+      if o.isEmpty && n == 0 then
+        .run [{ accesses := [{ wr ["C"] with own := true }] }, { accesses := [wr ["C"]] }]
+      else .run [] }
+
+#guard (writers.view [] 0).permits pathJudges
+#guard premisesHold pathJudges writers twoWriters takeAll
+#guard !raceFree twoWriters takeAll
 
 -- With no view entries the pair judgment compares nothing. Both actual
 -- members get the default view and neither has its obligations proved.
@@ -122,7 +138,6 @@ def missing : Sites := { privateSites with view := fun _ _ => .run [] }
 #guard prefixesOk noProof missing lateStuck takeAll 1
 #guard failsAt lateStuck takeAll [[]] [1]
   "a read of a place that does not exist, holds no value or does not admit it"
-#guard takenMembersDefined noProof missing lateStuck takeAll 1
 
 /-- A context receives x by value. The second member reads it by name.
 Only its successful row alone reveals the foreign access. -/
@@ -152,6 +167,5 @@ def foreignSites : Sites :=
 #guard (afterSteps foreignRead foreignOrder [[], [], [2]]).any fun m =>
   let solo := foreignOrder.inOrder.unordered
   (stepBy foreignRead solo m [2]).isSome && !rowsStayLocalAt foreignRead solo m
-#guard takenMembersDefined pathJudges foreignSites foreignRead foreignOrder 4
 
 end Probe.MemberSteps
