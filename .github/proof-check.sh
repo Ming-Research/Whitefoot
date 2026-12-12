@@ -44,7 +44,7 @@
 # after a build stage that passed and deleted after one that failed. The
 # modules to rebuild, k of the n module files, are those whose source differs
 # from the record or is not in it, with every module that imports one of them,
-# directly or not, read from the `import` lines. The time estimate uses the
+# directly or not, read from the module headers. The time estimate uses the
 # last build's interval between Lake's setup and trace files for each module,
 # and the median of the known intervals for modules without one. The estimate
 # is the larger of the total divided by available processors and the longest
@@ -74,6 +74,7 @@ read -r -d '' sources_tool <<'PERL' || true
 use strict;
 use warnings;
 use Digest::SHA;
+use Encode qw(decode_utf8 encode_utf8);
 use File::Find;
 use List::Util qw(max);
 use Time::HiRes ();
@@ -105,22 +106,65 @@ while (my $line = <$in>) {
     $line =~ /^([0-9a-f]{40}) (.+)$/ or do { print "unknown\n"; exit 0 };
     $kept{$2} = $1;
 }
-sub module { my ($path) = @_; $path =~ s/\.lean$//; $path =~ s{/}{.}g; return $path }
-my %file = map { module($_) => $_ } keys %sha;
-my (%imports, %importers);
-for my $name (keys %file) {
-    open my $file, '<', "proof/$file{$name}" or die "read proof/$file{$name}: $!\n";
-    while (my $line = <$file>) {
-        next if $line !~ /^\s*(?:(?:public|private)\s+)?import\s+(?:all\s+)?([^-]*)/;
-        for my $imported (split ' ', $1) {
-            next unless exists $file{$imported};
-            $imports{$name}{$imported} = 1;
-            $importers{$imported}{$name} = 1;
+
+sub skip_header_space {
+    my ($source) = @_;
+    while (1) {
+        next if $$source =~ /\G(?:\s+|--[^\n]*)/gc;
+        # Lean treats documentation openers as tokens. Ordinary comments
+        # can nest, including ones between the tokens of an import.
+        last unless $$source =~ m{\G/-(?![-!])}gc;
+        my $depth = 1;
+        while ($depth && $$source =~ m{/-|-/}gc) {
+            $depth += $& eq '/-' ? 1 : -1;
         }
+        pos($$source) = length($$source) if $depth;
+    }
+}
+
+sub header_keyword {
+    my ($source, $keyword) = @_;
+    return 0 unless $$source =~ /\G\Q$keyword\E(?![\w\p{N}!?'.])/gc;
+    skip_header_space($source);
+    return 1;
+}
+
+sub header_imports {
+    my ($path) = @_;
+    open my $file, '<:raw', $path or die "read $path: $!\n";
+    local $/;
+    my $source = decode_utf8(<$file> // '');
+    my @paths;
+    skip_header_space(\$source);
+    header_keyword(\$source, 'module');
+    header_keyword(\$source, 'prelude');
+    while (1) {
+        header_keyword(\$source, 'public');
+        header_keyword(\$source, 'meta');
+        last unless header_keyword(\$source, 'import');
+        header_keyword(\$source, 'all');
+        my @parts;
+        while ($source =~ /\G(?:\x{ab}([^\x{bb}]*)\x{bb}|([[:alpha:]_\x{2100}-\x{214f}][\w\p{N}!?']*))/gc) {
+            push @parts, $1 // $2;
+            last unless $source =~ /\G\./gc;
+        }
+        last unless @parts;
+        push @paths, encode_utf8(join('/', @parts) . '.lean');
+        skip_header_space(\$source);
+    }
+    return @paths;
+}
+
+my (%imports, %importers);
+for my $path (keys %sha) {
+    for my $imported (header_imports("proof/$path")) {
+        next unless exists $sha{$imported};
+        $imports{$path}{$imported} = 1;
+        $importers{$imported}{$path} = 1;
     }
 }
 my @changed = grep { !defined $kept{$_} || $kept{$_} ne $sha{$_} } keys %sha;
-my %rebuilt = map { module($_) => 1 } @changed;
+my %rebuilt = map { $_ => 1 } @changed;
 my @queue = keys %rebuilt;
 while (defined(my $name = shift @queue)) {
     for my $importer (keys %{ $importers{$name} // {} }) {
@@ -132,8 +176,8 @@ while (defined(my $name = shift @queue)) {
 
 sub estimate {
     my %interval;
-    for my $name (keys %file) {
-        (my $stem = $file{$name}) =~ s/\.lean$//;
+    for my $name (keys %sha) {
+        (my $stem = $name) =~ s/\.lean$//;
         my $setup = (Time::HiRes::stat("proof/.lake/build/ir/$stem.setup.json"))[9];
         my $trace = (Time::HiRes::stat("proof/.lake/build/lib/lean/$stem.trace"))[9];
         next unless defined $setup && defined $trace && $trace > $setup;
@@ -149,8 +193,8 @@ sub estimate {
     return 'could not determine the available processor count'
         if $? != 0 || $processors !~ /\A[1-9][0-9]*\z/;
 
-    my %pending = map { $_ => scalar keys %{ $imports{$_} // {} } } keys %file;
-    my @ready = grep { !$pending{$_} } keys %file;
+    my %pending = map { $_ => scalar keys %{ $imports{$_} // {} } } keys %sha;
+    my @ready = grep { !$pending{$_} } keys %sha;
     my (%chain, %rebuild_chain);
     my ($work, $rebuild_work, $longest, $rebuild_longest, $visited) = (0, 0, 0, 0, 0);
     while (defined(my $name = shift @ready)) {
@@ -168,7 +212,7 @@ sub estimate {
             push @ready, $importer if --$pending{$importer} == 0;
         }
     }
-    return 'the import graph has a cycle' if $visited != keys %file;
+    return 'the import graph has a cycle' if $visited != keys %sha;
 
     # Compare the estimates scaled by the processor count to keep the exact
     # one-third boundary in integer arithmetic.
@@ -177,7 +221,7 @@ sub estimate {
     return (undef, $rebuild_score, $full_score, $processors, scalar @known);
 }
 
-my $module_count = keys %file;
+my $module_count = keys %sha;
 my $rebuild_count = keys %rebuilt;
 my $wide_by_count = 3 * $rebuild_count > $module_count;
 my ($unavailable, $rebuild_score, $full_score, $processors, $known_count) = estimate();
