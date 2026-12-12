@@ -2891,7 +2891,10 @@ def rebindAcrossRoots : Body T :=
     nodes := [nd [.formRef "r" ⟨.constant "X", []⟩] [1],
               nd [.formRef "r" ⟨.constant "X", [.deref]⟩] [] (some 1)] }
 
-#guard rebindEdge rebindAcrossRoots 1 (.constant "X", .ref ⟨.constant "Y", []⟩) == some (true, false)
+#guard accepted cells (fun _ _ _ => false) [rebindAcrossRoots]
+#guard !programFormed cells (fun _ _ _ => false) [rebindAcrossRoots]
+#guard rebindEdge { rebindAtEntry with nodes := [nd [.formRef "r" (via "r")] [] (some 0)] } 0
+  (.binding oneAct (entryName "r"), .ref ⟨.constant "Y", []⟩) == some (true, true)
 
 /-! ## A reference to an object's state that outlives the handle's scope
 

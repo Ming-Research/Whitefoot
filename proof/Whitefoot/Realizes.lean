@@ -325,6 +325,14 @@ def Ev.valueWrites : Ev Ty → List String
   | .swap p q => p.wholeBinding.toList ++ q.wholeBinding.toList
   | _ => []
 
+/-- A place that binds a reference may have a referent step only through
+the reference variable at its root [TYPE-7, REF-1]. Resolution replaces that
+step with the variable's targets, so every remaining step stays under its
+root [OWN-7]. -/
+def Ev.referentFormed (c : Ctx Ty) : Ev Ty → Bool
+  | .formRef _ p | .formRange _ p .. | .selectRef p .. => !(writtenSteps c p).2.contains .deref
+  | _ => true
+
 /-- Whether a node's events can be the accesses and the control of one step
 of the machine: an event that ends a step with a control of its own
 (`Ev.endsStep`) is the node's last, and a node whose last event ends with a
@@ -349,6 +357,7 @@ def nodeFormed (c : Ctx Ty) (st : AState Ty) (evs : List (Ev Ty)) : Bool :=
   evs.dropLast.all (fun e => !e.endsStep) && lastReleases &&
     (evs.all fun e => !(e.operands.any (namesRefAsValue c))) &&
     (evs.all fun e => e.valueWrites.all fun x => !c.body.isRef x) &&
+    evs.all (Ev.referentFormed c) &&
     st.live.all c.body.isOwn
 
 /-- Whether every reached node of every function of a program is formed
