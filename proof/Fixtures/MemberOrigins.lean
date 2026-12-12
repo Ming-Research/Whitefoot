@@ -533,7 +533,7 @@ def atGuardRead (retry : Bool) : List StrandId :=
 def lateGuardRace (retry : Bool) : Bool :=
   let c := guardTransfer retry
   let sched := atGuardRead retry
-  let allSteps := sched ++ [[0], []]
+  let allSteps := sched ++ [[], [0]]
   ((List.range (allSteps.length + 1)).all fun i =>
     (afterSteps c {} (allSteps.take i)).any handlesCountedAt) &&
   ((afterSteps c {} sched).any fun m =>
@@ -568,8 +568,7 @@ def refusesGuardStep (retry : Bool) (sched : List StrandId) : Bool :=
 def guardReadAt (sched : List StrandId) (live : Bool) (count : Nat) : Bool :=
   let c := guardOnWord true
   (afterSteps c {} sched).any fun m => (m.obj? firstObject).any fun ob =>
-    let n := (m.setObj firstObject { ob with live, handles := count })
-    let n := { n with store := n.store.setRoot (.binding ([], 0) "w") none }
+    let n := m.setObj firstObject { ob with live, handles := count }
     (stepBy c {} n []).any (fun next => wordReads next == wordReads n + 1) &&
       rowsStayLocalAt c {} n == (live && count != 0)
 

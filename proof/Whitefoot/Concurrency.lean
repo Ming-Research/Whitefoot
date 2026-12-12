@@ -227,6 +227,7 @@ WAIT-3]. -/
 def Machine.privateWord {P : Type} (m : Machine P) (y : StrandId) : Root → Bool
   | .word o =>
     y.isPrefixOf o.1 && (m.obj? o).any (·.kind == .word) &&
+    (m.store.roots.all fun (r, h) => !h.handleList.contains o || ownRootB y r) &&
     (m.strands.all fun st => y.isPrefixOf st.id ||
       !(st.holding.contains o || st.mode.begun o || st.result.any fun h => h.handleList.contains o)) &&
     !(m.ended.any fun h => h.handleList.contains o)
@@ -426,7 +427,11 @@ def Machine.guardWordSource {P : Type} (m : Machine P) (act : ActId) (p : Place)
   | .word w =>
     m.liveRoot w p.root && m.store.roots.any fun (r, h) =>
       match r with
-      | .binding a _ => a == act && h.handleList.contains w
+      | .binding a _ => a == act && (h.handleList.contains w ||
+          (h.targets.getD []).any fun q =>
+            match q.root with
+            | .binding _ _ => (m.store.get? q).any fun v => v.handleList.contains w
+            | _ => false)
       | _ => false
   | _ => false
 
@@ -460,7 +465,8 @@ def RowsStayLocalIn {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) 
   (∀ (m₀ : Machine P) (st : Strand P) dest next,
     StepTaken c env m m₀ st.id → st ∈ m₀.strands → st.mode = .host dest next → st.pending = [] →
     (env.inputs.hostOutcome st.origin ((m₀.counts st.origin).hostCalls - 1)).targets = none) ∧
-  (∀ (m₀ : Machine P) (st : Strand P) (f : Frame P) callers o h seen next p,
+  (∀ (m₀ : Machine P) (st : Strand P) (f : Frame P) (callers : List (Frame P)) (o : ObjId) (h : Atomic)
+      (seen : List (Held × Nat)) (next : P) (p : Place),
     StepTaken c env m m₀ st.id → st ∈ m₀.strands → st.mode = .atomic o h seen next →
     st.pending = [] → st.frames = f :: callers → h.words[seen.length]? = some p →
     m₀.guardWordSource f.act p = true) ∧

@@ -138,10 +138,11 @@ A taken member's access under a listed cell reaches its copy, a binding of
 its own activation, so it is `OwnRoot`. `SitesFaithfulIn` relates the
 views to the actual execution under its choice. For a word read or claim,
 `wordCallsIn` checks the declared calls of every member whose origin is a
-prefix of the event's origin. The view must reach a one-word cell under
-the same boundary graph that `Member.barred` uses. For a taken entry,
-`MemberSite.unbarred` and `SitesFaithfulIn.noWordAccess` therefore exclude
-that effect. This uses PAR-1 and PAR-2 without inspecting a callee's body.
+prefix of the event's origin. Each view either reaches a one-word cell
+under the graph that `Member.barred` uses or the word is private to that
+member. For a taken entry, `MemberSite.unbarred` and
+`SitesFaithfulIn.wordPrivate` give the private case. The call boundary
+judgment of PAR-1 and PAR-2 never inspects a callee's body.
 
 **A premise another part gives is a fact of the steps already taken.** Part
 L4 merged on 2026-12-07 (PR664). Its statements using `RunPremises` hold
@@ -579,14 +580,56 @@ member at all. Even before the handle ends, that context has no handle
 to select. `HandleSources` checks the earlier handle reads for words
 as it does for frozen values. For guard words, `wordGuard` checks the
 selection in the row that supplies the atomic header. The machine reads
-the words later, in separate steps. The general lifetime argument still
-needs L4's ownership and counting facts.
+the words later, in separate steps.
 
 The [original premises](https://github.com/Ming-Research/Whitefoot/actions/runs/48982003111)
 passed the race witnesses but failed nine rejection checks. Four exposed
 missing call boundaries and five exposed missing handle sources in a
 member, a started context or a guard. The [corrected premises](https://github.com/Ming-Research/Whitefoot/actions/runs/48982009781)
 passed the same fixtures, including both race witnesses.
+
+**A verdict returned by a callee.** The appendix gives
+`decision_cell_new`, the read and the two claims. A function with no
+arguments returning only `DecisionState` can use all of them on a fresh
+local cell. In `privateVerdict false` the callee claims the word, reads
+the verdict and releases the handle before returning the verdict. Requiring
+the caller's type graph to reach `DecisionCell` for these events would
+exclude even the sequential execution. The fixture checks the two choices
+and the solo obligation independently.
+
+`Machine.privateWord` checks the creating origin encoded in the object
+identity (EXEC-2) and the location of handles in the store, strands and
+end status (OWN-1, WAIT-3). `wordCallsIn` checks creation and each shared
+access at every prefix. This keeps a handle that leaves the member and
+later comes back visible to the judgment. In `privateVerdict true` the
+extra handle in the caller's binding defeats privacy even though the
+creator and the already recorded claim and read are the same. A word
+can be private to an outer member and external to a nested one. Each
+boundary is checked separately. `SoloRow` uses the isolated member's
+origin. `MemberStorage` includes the live private word so that
+`MemberNeeds` compares its value as well as the handle read. The read
+and claim still count as shared effects for the turn check (SHARE-3).
+
+**The guard's later read.** In `guardTransfer` the header reads the
+handle of W and consumes it. A claim stores that handle in X. The
+second context claims X to recover the handle, restores X's old value
+and ends W's life. The first context reads W between that end and the
+queued consumption. In the retry schedule it previously read W and
+the other context also claimed W, so the false test restarts the guard.
+`lateGuardRace` checks counts throughout both schedules and the exact
+unordered conflict with cleanup. A header check alone misses both.
+
+SHARE-3 confines a claim to the verdict. The part needed here is that
+creation and claim cannot publish a handle or reference through a word
+(`Control.receivesValue` and `RowEvent.validOrigin`). Separately,
+`RowsStayLocalIn` checks `h.words[seen.length]?` when the strand takes
+that read. `Machine.guardWordSource` requires the frame to retain a
+handle to this live word, directly or through a selected reference
+target (REF-1, SHARE-2, EXEC-2). A retry starts with an empty list of
+observations and owes the same check. The fixture distinguishes a
+lost path while the count remains positive, a dead object and a zero
+count. `guardParameterAt` keeps the caller's handle and varies the
+callee's reference. The full trace still determines races under EXEC-4.
 
 **Private copies.** In `markCode` both the parameter and the direct write
 leave C at 0 in order. Overlapped, a parameter called `%copy0` fills a
@@ -659,8 +702,8 @@ its prospective access list. Follow a change back to the step that made
 it, including activation starts and ends. Compare a sibling's write at
 the common enclosing site and use context isolation for bindings outside
 it. Preserve place existence as well as the subvalue. Use exclusive
-holding for shared state, a live handle for frozen reads and the
-one-word boundary of PAR-1. Match counts by origin. Handle counts need
+holding for shared state, a live handle for frozen reads and confinement
+of private words under the PAR-1 boundary. Match counts by origin. Handle counts need
 not be equal on the two sides. A last handle can leave a release owed
 only on one side (`Objects.lean`, `endHandle` and `endOfLife`). Prove
 those pending steps from the owned handles, live roots and release walks

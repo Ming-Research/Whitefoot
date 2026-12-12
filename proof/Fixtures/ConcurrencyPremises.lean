@@ -114,7 +114,8 @@ def siteChecks (fits : StrandId → Nat → SiteView Path' → Nat → Bool)
       | .stuck _ => true
     | _, _, _ => true
 
-/-- Check actual launches and the word effects already in the trace. -/
+/-- Check actual launches, external word effects and confinement of
+locally created cells at this prefix. -/
 def sitesAtChoice (env : Env) (J : Judges Path') (S : Sites) (c : Script) (m : Machine Pt) : Bool :=
   siteChecks (fun o n sv count => sv.fitsLaunch (env.overlap o n) count) J S c m &&
     wordCallsIn J S.view m
@@ -177,9 +178,8 @@ def rowLocalB (c : Script) (env : Env) (m : Machine Pt) (st : Strand Pt) : Bool 
     | .stuck _ => true
   | _, _, _ => true
 
-/-- `RowsStayLocalIn` at one machine: each row step the inputs allow names
-only places its frame may name, and so does each guard's test where its
-strand evaluates it. -/
+/-- `RowsStayLocalIn` at one machine. Check the frame of each enabled row,
+the next guard word on every attempt and the reads of the guard test. -/
 def rowsStayLocalAt (c : Script) (env : Env) (m : Machine Pt) : Bool :=
   m.strands.all fun st =>
     match st.mode, st.pending, st.frames with
