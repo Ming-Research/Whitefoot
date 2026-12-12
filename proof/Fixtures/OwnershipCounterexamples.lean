@@ -4,7 +4,7 @@ import Fixtures.OwnershipCases
 # Instances the statements of part L4 did not hold of as first written
 
 Each section builds an accepted program and code that departs from the
-lowering of `Lowering.lean` at one point (`Lowered.patch`), or a store the
+lowering of `Lowering.lean` (`Lowered.patch`), or a store the
 lowering reaches, in which every hypothesis of one statement of
 `Whitefoot/OwnStatements.lean`, as part L4 first wrote it, held at one step
 and its conclusion did not. The `#guard`s check the decidable hypotheses and
@@ -4104,5 +4104,58 @@ def constLocal : Lowered :=
   ["function 0 node 1"]
 #guard !agreesIn constLocal (0, 1) fun _ s => s
 #guard agreesIn constLocal (0, 1) withC
+
+/-! ### A write through a binding with no holder (#929)
+
+`WritesUnderRow` and `EffectCover`. The caller passes `&x` to a function
+declaring only a read. At its first node the code reads through `p` and
+copies the reference it read into `z` (`refBindMatches`). The graph gives
+`z` no declaration. It leaves scope in the same node, so no live binding or
+holder names it at either node boundary, and no release takes it. A scope
+end records the event and the binding still exists in the activation. The
+next node assigns through `z^`. With no holder, `resolve` keeps the referent
+step, so `selStep` follows the copy to the caller's `x`. The patches give
+the copy and the assignment to that place. No source can name `z` here.
+
+There is only one strand and one possible next step until the return from
+the entry function. No step creates an object. The derivation answers no
+query, and the valuation is constant. The cells' slot maps are the identity
+or addition modulo capacity, injective below capacity, and no type is
+segmented. The guards check the run through its return and the recorded
+write at the machine where the frame agrees. Only `rowsCover` excludes
+this graph, since a location it attributes must be resolved [EFF-2]. -/
+
+def unresolvedWrite : Lowered :=
+  let x := Place.binding ([], 0) "x"
+  { prog := [{
+      locals := [("x", "u64", .own)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (u 1)))] [1],
+        nd [.call 1 [.ref (B "x")] [] none false] [2],
+        nd [retStatus 0] []] },
+    { params := [("p", "u64", .ref)], row := [rowReads "p"],
+      nodes := [
+        nd [.read (via "p"), .init "z" (.leaf (lit (u 0))), .scopeExit [["z"]]] [1],
+        nd [.assign (via "z") (.leaf (lit (u 7)))] [2],
+        nd [retUnit] []] }],
+    patch := [
+      ((1, 0), patchRow (fun _ _ => .ref x) id),
+      ((1, 1), fun _ => .read x fun old =>
+        .write (Place.binding ([], 1) (tempName "old" 0)) old
+          (.write x (.owned (u 7)) (.finish (.goto (1, 2)))))] }
+
+#guard judgedPremisesHold unresolvedWrite
+#guard entryTakesNothing unresolvedWrite.prog
+#guard realizedThroughout (checkRun unresolvedWrite) && (checkRun unresolvedWrite).exit == some 0
+#guard agreesIn unresolvedWrite (1, 1) fun _ s => s
+#guard (match stepAt unresolvedWrite (1, 1), unresolvedWrite.prog[1]? with
+  | some (m, f, .ok store evs _), some b =>
+    let x := Place.binding ([], 0) "x"
+    m.record && !races m.trace && f.act != ([], 0) &&
+      !(b.row.any fun e => e.cat == .writes) &&
+      (RowEvent.accesses evs).any (fun a => a.writes && a.place == x) &&
+      (m.store.get? x).map natOf == some 1 && (store.get? x).map natOf == some 7
+  | _, _ => false)
+#eval expectEq "the premise that excludes unresolvedWrite" (premisesMissed unresolvedWrite) ["rowsCover"]
 
 end OwnCounter

@@ -48,10 +48,11 @@ them; item 916 proves the block's three statements.
 The premises have no cycle. The three statements other blocks take from D, E
 and F (`RowEventsAgree`, `EdgeKeepsAgreement`, `SuspendedFramesAgree`) take
 nothing from D, E or F but `WritesUnderRow`, which takes nothing from them.
-Item 814 proves B, C, `WritesUnderRow` and those three first, then the step
-obligations, then `FramesAgree` by `framesAgree_of_obligations`, then G, H,
-`EffectCover` and `CallAliasing`, which take `FramesAgree`; H also needs part
-L1's `ReachableWellFormed`, which item 777 proves.
+Item 814 can use B, C, `WritesUnderRow` and those three first, then the step
+obligations, then `FramesAgree` by `framesAgree_of_obligations`, then the
+statements of G, H and `CallAliasing` that take `FramesAgree`. H also needs
+part L1's `ReachableWellFormed`, which item 777 proves. `EffectCover` and
+`WritesUnderRow` follow directly from the same lemma about a realized step.
 
 A block that finds a statement it shares with another block wrong commits, in
 its own work, the instance in `proof/Fixtures/OwnershipCounterexamples.lean`
@@ -613,8 +614,8 @@ answer to item 820's question `constant-fit`.
 ## Corrections before the proofs
 
 Each section of `proof/Fixtures/OwnershipCounterexamples.lean` holds one
-accepted program and code that departs from the transcribed lowering at one
-point (`Lowered.patch`), whose run met every hypothesis of a statement as
+accepted program and code that departs from the transcribed lowering
+(`Lowered.patch`), whose run met every hypothesis of a statement as
 first written at one step while its conclusion failed: the `#guard`s check the
 decidable hypotheses and the failing conclusion, and each section's comment
 argues the rest. On commit `1943b61b3`, before any correction, the `proof`
@@ -1016,6 +1017,71 @@ realizes its node (`releasesMatch` compares the walk there), and at the
 emptied node the release meets it ends the handle of an object no value gave
 up; `ExitsWalkTheirType`'s first clause excludes it. Each instance's
 correction is the construct table's to give; none changes `spec/next/`.
+
+### Block F's cover (#929)
+
+Can a resolved write change roots in a realized run? [REF-1] replaces the
+referent step with the path the variable names before [EFF-2] attributes the
+access. In the model, `resolve` keeps the step in a binding's path when no
+holder has that name. At a whole binding `selStep` can then follow a stored
+reference. The question is whether that binding can hold such a reference
+when the machine reaches a write and the running frame agrees.
+
+`unresolvedWrite` in `proof/Fixtures/OwnershipCounterexamples.lean` tries a
+call with one read entry. The machine copies the reference it reads to a
+binding that leaves scope in that node, then writes through the binding in
+the next node. The comparison is between the step's recorded access and the
+declared row. Discard this instance if any program premise fails, any step
+fails to realize its node, the frame disagrees before the write, the run
+does not finish or the caller's binding is not written. A write there with
+those premises and no write entry would refute the shared statement for
+this model. The event graph is not an example of Whitefoot source.
+
+On `2100347f1`, [the proof check](https://github.com/Ming-Research/Whitefoot/actions/runs/48963371790)
+failed only at the expectation that `rowsCover` would exclude the instance.
+The list of missed premises was empty. The guards checked the entry, the
+program judgments, step realization through exit with status 0, agreement
+of the running frame at the assignment, the trace and the write to the
+caller's `x` from 1 to 7 with no `writes` entry. The remaining premises
+follow by inspection as in the fixture. This is executable evidence against
+`WritesUnderRow` and `EffectCover`, not a Lean proof of their negations.
+
+The graph needs no join. The read through `p` reads the binding as well
+as its target. `refBindMatches` admits a copy of the first read into `z`.
+The graph declares no `z`, and its scope ends in the node that initializes
+it. Thus `edgeReleases` gives no release and the next state has no live
+`z` or holder for it. `holderOf` sees no declared reference, so the
+assignment does not ask for a valid holder. `evAccesses` gives the write
+the location `z^`. Its static root is local and `accessesMatch` selects
+the caller's binding there. The two patches supply the copy and that write.
+
+The trial checks `!l.known.hasDeref` before `underRow` reads the root.
+The known path is precisely what `concretizesB` follows, the whole path
+or a cover's anchor. [TYPE-7] permits a referent step only through a
+reference and [REF-1] replaces it before [EFF-2] attributes an access.
+This tests the result of resolution at the existing row premise, including
+substitution at calls and the target of an update. The source may still
+use a referent step. The trial fails if the graph misses any premise other
+than `rowsCover`, if any run guard changes, or if an existing resolved
+access loses coverage.
+
+On `19c30bf07`, [the proof check](https://github.com/Ming-Research/Whitefoot/actions/runs/48963786849)
+passed. The instance now misses exactly `rowsCover`. Its step still
+realizes the node and changes the caller's value. The controls in
+`proof/Fixtures/OwnershipTesting.lean` include `rebindToOther`, which
+writes through a rebound parameter under the right entry, and
+`rebindWriteUnderReads`, whose row writes the original target instead.
+The first passes and the second misses `rowsCover`.
+
+An alternative is to constrain the places written in every event, as in
+block E's trial on `bd369b423`, then prove the property through formations,
+joins, loop summaries and substitution. That would also catch undeclared
+names at their source in the graph. Checking here requires no second
+traversal of the graph and gives part L6 exactly the resolution fact to
+discharge at each effect. It does not establish that every name in a graph
+is in scope. Changing how `selStep` follows a reference would also change
+the meaning of a written place used in a query (see `derefAlias` in
+"Block B's corrections"). The correction leaves that meaning intact.
 
 ### Block D's instances: captured symbols, the self transfer and what a node's events write
 
@@ -1695,15 +1761,13 @@ value, so that the places its row's entries select lie under them, and that
 its entries are apart (`rowsApartHeld`). Every use has it, from `AllAgree`,
 so the statement now takes `R.FrameAgreesAt m st.frames f [] []`.
 
-`EffectCover` and `CallAliasing` are false of a machine whose frames do not
-agree: a parameter's entry binding that selects nothing covers no write. They
-now take `FramesAgree` as a premise, as block G's statements do. The cover at
-one machine is the statement `WritesUnderRow`, whose hypothesis is the
-running frame's agreement there, which `SuspendedFramesAgree` takes, so no
-proof reads `FramesAgree` to prove an obligation. It needs none of block B's
-statements: `underRow`'s `.same` compares a row's path, whose steps are
-fields, payloads and the referent step, with a prefix of the same length of
-the written location, and two such paths judged one place are the same steps.
+`CallAliasing` may take `FramesAgree` as a premise. The cover at one machine
+is the statement `WritesUnderRow`, whose hypothesis is the running frame's
+agreement there, which `SuspendedFramesAgree` takes. Thus no proof reads
+`FramesAgree` to prove an obligation. Part 1 allowed `FramesAgree` for
+`EffectCover` too, on the ground that a parameter's entry binding that
+selects nothing covers no write. With the correction in "Block F's cover"
+such a binding cannot select the write in the first place.
 
 `argsHeld`, the clause as first written, said each entry target of the frame
 above lies under a place some reference argument of the call selects now.
@@ -1786,22 +1850,37 @@ and one written beside it only through its statement as a premise.
 | Part | File | What it does | Premises it may take |
 | --- | --- | --- | --- |
 | 1 (item 819) | `Realizes.lean`, `OwnStatements.lean`, `OwnProofs/Interface.lean`, `OwnProofs/Calls.lean` | the five corrections: a premise on a body's names, a premise that no program writes a measure [TYPE-2] or forms a reference at one, the constants premise stated of the start's store and read by every step obligation (`Reached`), the clause for waiting frames (cover, protection, liveness) in place of `argsHeld`, and the typed-position conjunct of `frameAgrees`; the running frame's agreement as a hypothesis of `SuspendedFramesAgree`; `FramesAgree` as a premise of `EffectCover` and `CallAliasing`; the statement `WritesUnderRow`; and `OtherStepsAgree` | none |
-| 2, the cover (item 929) | `OwnProofs/Cover.lean` | `WritesUnderRow`: at a machine whose running frame agrees, each write of its step outside its activation lies under a place a `writes` entry of its row selects below an entry target; and `EffectCover` from it | `EffectCover` takes `FramesAgree` |
+| 2, the cover (item 929) | `OwnProofs/Cover.lean` | `WritesUnderRow` and `EffectCover` from one place selected by a write entry below an entry target | none |
 | 3, calls and returns (item 930) | `OwnProofs/CallSteps.lean` | `CallEntryAgrees` and `ReturnAgrees` | D's `RowEventsAgree`, E's `EdgeKeepsAgreement`, `SuspendedFramesAgree`, B's `OverlapSound`, and the soundness of `mayProperPrefix` for a call's written paths |
 | 4, the waiting frames (item 931) | `OwnProofs/Waiting.lean` | `SuspendedFramesAgree` and `CallAliasing` | `WritesUnderRow`, D's `RowEventsAgree`, B's; `CallAliasing` takes `FramesAgree` |
 
-Part 2. A write access of a realized step is at a place one of its node's
-locations selects (`accessesMatch`), every such location rooted at a
-reference parameter lies under a `writes` entry of the row (`rowsCover`,
-`underRow`), and a location rooted at a reference parameter is selected from
-the parameter's entry binding (`rootSel`), which the premise on names keeps
-the body from binding again. What it needs: that the places an extended place
-selects lie under those its prefix selects, where the entry target holds an
-owned value, which the frame's agreement gives for a parameter the row
-reaches; and that two paths of fields, payloads and descriptor words judged
-one place are the same steps, so that it takes no statement of block B. The
-second is read from `stepJudge` and has no proof yet: if it fails, part 2
-takes `SameOrDisjointSound`.
+Part 2. After the correction in "Block F's cover", `stepWriteCover` in
+`OwnProofs/Cover.lean` gives both proofs the same entry and place. It takes
+the realization of the program, a running frame, the node and body lookups
+and a successful step. Neither proof needs `FramesAgree` or the running
+frame's agreement, which `WritesUnderRow` still accepts for its callers.
+
+1. `accessesMatch` gives each write or consumption a location of the same
+   kind in `nodeAccesses`. Follow `programEvsAll` and `nodeAccessesFrom`
+   through the same event states. In `evAccesses` only the names of the
+   old value and covered fields depend on the event index. Each such
+   location is a whole local binding, so the row check at index zero gives
+   the same answer at every index.
+2. `concretizesB` gives a place selected by the known path that covers the
+   access, by reflexivity for a path and directly for a cover. With no
+   referent step, `ov_fold_covers_nd` in `OwnProofs/Overlap.lean` takes
+   this place back to a selection of the root. Only a reference parameter
+   can select a binding of another activation.
+3. `underRow` gives a write entry. By `ov_judge_same` its path equals the
+   prefix judged against it. Split the known path there and apply
+   `ov_fold_covers_nd` to the suffix. Transitivity gives a place selected
+   by the entry that covers the access, as `EffectCover` asks.
+4. Any such selected place belongs to the list `WritesUnderRow` uses.
+   From one target the field, payload and measure steps append exactly
+   `RowPath.below`. From a range the empty path selects its elements and
+   any nonempty list of these steps fails on the first step. This is
+   inclusion in one direction. Mapping offsets over a range alone would
+   give places the row path never selects.
 
 Part 3. At a call, the caller's frame after its row's events agrees with the
 state after its node but at the destination (`RowEventsAgree`), and so with
