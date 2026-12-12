@@ -298,6 +298,18 @@ def wholeOf (x : String) : RPlace Ty := ⟨.binding x, []⟩
 def others {α : Type} (xs : List α) (i : Nat) : List α := xs.take i ++ xs.drop (i + 1)
 
 -- spec PROV-7 5733fe8123e46bd2
+/-- Does the path consume through a declared nodrop owner? Test each
+proper prefix before resolving the next step, including the root when
+the final type is unknown. The selected value may itself be nodrop. -/
+def crossesNodrop (tc : TypeCells Ty) : Ty → List (StepR Ty) → Bool
+  | _, [] => false
+  | t, s :: rest =>
+    tc.declaredNodrop t ||
+      match stepTy tc t s with
+      | some u => crossesNodrop tc u rest
+      | none => false
+
+-- spec PROV-7 f4cdad120dbb91de
 /-- The owned parts a consumption of the place at `s` below a value of type
 `t` leaves behind, by type: at each step on the path, the other fields of the
 struct, or the other fields of the variant's payload; nothing under the
@@ -335,15 +347,13 @@ def spellingRejection (c : Ctx Ty) (p : RPlace Ty) (sp : Spell) : Option OwnReje
 -- spec WIN-3 54d83f6f4b021641
 -- spec WIN-3 e70f3806e352ab7b
 -- spec WIN-3 b05bb1afbf2a2c50
--- spec PROV-7 f4cdad120dbb91de
 -- spec PROV-7 428f0e36bc0cbfcd
 /-- The judgments of a consumption written on a place, in the order this
 model reports them: a place rooted in no own-mode binding is [OWN-1]'s
 rejection, except a place reached through an object's state, which [SHARE-2]
 refuses; a consumption out of a slot or an element is [WIN-3]'s; the
-spelling is [OWN-16]'s; and a consumption of a proper part that leaves a part
-lacking drop is [PROV-7]'s, stated over the consumption so that it reaches
-every consuming use. The consumed target of an atomic update is no
+spelling is [OWN-16]'s. [PROV-7] checks enclosing declarations before
+the parts left behind. The consumed target of an atomic update is no
 consumption here (`Ev.update`), and a window operation that moves a boundary
 moves a value out of a slot (`Ev.pop`). -/
 def consumeRejection (c : Ctx Ty) (p : RPlace Ty) : Option OwnRejection :=
@@ -358,9 +368,28 @@ def consumeRejection (c : Ctx Ty) (p : RPlace Ty) : Option OwnRejection :=
       | none =>
         match c.body.decl? x with
         | some (t, _) =>
-          if (leftBehind c.tc t p.steps).all c.tc.drop then none
+          if crossesNodrop c.tc t p.steps then
+            some (c.reject "PROV-7" "a consumption through an owner declared nodrop")
+          else if (leftBehind c.tc t p.steps).all c.tc.drop then none
           else some (c.reject "PROV-7" "a consumption leaves behind an owned part that lacks drop")
         | none => none
+
+/-- For any path that can contribute a remaining owner to `siblingReleases`,
+successful consumption excludes a nodrop declaration on that owner. -/
+theorem consumeRejection_noDeclaredNodrop (c : Ctx Ty) (p : RPlace Ty)
+    {x : String} {t : Ty} {m : BindMode} (root : ownRoot c p = some x)
+    (decl : c.body.decl? x = some (t, m)) (proper : p.steps ≠ [])
+    (ok : consumeRejection c p = none) : c.tc.declaredNodrop t = false := by
+  cases marked : c.tc.declaredNodrop t with
+  | false => rfl
+  | true =>
+    have blocked : crossesNodrop c.tc t p.steps = true := by
+      cases path : p.steps with
+      | nil => exact (proper path).elim
+      | cons s rest => simp [crossesNodrop, marked]
+    cases slots : p.steps.any StepR.isSlot <;>
+      cases spelling : spellingRejection c p .move <;>
+      simp [consumeRejection, root, slots, spelling, decl, blocked] at ok
 
 -- spec OWN-17 5fab6edb7a21382f
 -- spec OWN-17 a4da985390ff846d
