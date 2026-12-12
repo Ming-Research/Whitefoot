@@ -1,0 +1,152 @@
+name: Temporary hosted Ubuntu APT setup
+on:
+  push:
+    branches: [work-1151-26e0fade]
+    paths: [.github/workflows/tmp-ubuntu-apt-setup.yml]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  compare-firn:
+    name: compare-firn
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run tool setup on Ubuntu
+        run: |
+          cat > "$RUNNER_TEMP/whitefoot-apt-setup.sh" <<'SETUP'
+          test -s /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources \
+                       -o Dir::Etc::sourceparts=- \
+                       -o APT::Update::Error-Mode=any --no-list-cleanup update
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources \
+                       -o Dir::Etc::sourceparts=- install -y --no-install-recommends clang lld redis-tools
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources \
+                       -o Dir::Etc::sourceparts=- install -y --no-install-recommends linux-tools-common \
+            linux-tools-generic "linux-tools-$(uname -r)" || true
+          rustup default stable
+          redis-benchmark --version
+          SETUP
+          perl .github/run-check.pl ubuntu-apt-setup bash -euxo pipefail "$RUNNER_TEMP/whitefoot-apt-setup.sh"
+  scale-echo:
+    name: scale-echo
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run tool setup on Ubuntu
+        run: |
+          cat > "$RUNNER_TEMP/whitefoot-apt-setup.sh" <<'SETUP'
+          test -s /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources \
+                       -o Dir::Etc::sourceparts=- \
+                       -o APT::Update::Error-Mode=any --no-list-cleanup update
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources \
+                       -o Dir::Etc::sourceparts=- install -y --no-install-recommends clang lld
+          rustup default stable
+          SETUP
+          perl .github/run-check.pl ubuntu-apt-setup bash -euxo pipefail "$RUNNER_TEMP/whitefoot-apt-setup.sh"
+  bench-linux:
+    name: bench-linux and bench-linux-read (identical install steps)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run tool setup on Ubuntu
+        run: |
+          cat > "$RUNNER_TEMP/whitefoot-apt-setup.sh" <<'SETUP'
+          test -s /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources \
+                       -o Dir::Etc::sourceparts=- \
+                       -o APT::Update::Error-Mode=any --no-list-cleanup update
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources \
+                       -o Dir::Etc::sourceparts=- install -y --no-install-recommends clang
+          test -x /usr/bin/clang
+          /usr/bin/clang --version
+          rustup default stable
+          cargo --version
+          SETUP
+          perl .github/run-check.pl ubuntu-apt-setup bash -euxo pipefail "$RUNNER_TEMP/whitefoot-apt-setup.sh"
+  release-fallback:
+    name: release-fallback
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run tool setup on Ubuntu
+        run: |
+          cat > "$RUNNER_TEMP/whitefoot-apt-setup.sh" <<'SETUP'
+          export LLVM=
+          test "$(uname -m)" = "x86_64"
+          if [ "$RUNNER_OS" = Linux ]; then
+            if [ -n "$LLVM" ]; then
+              HOST_TOOLCHAIN_LLVM="$LLVM" sh .bundle-recipe/.github/host-toolchain.sh start
+              sh .bundle-recipe/.github/host-toolchain.sh wait
+              test "$(/usr/bin/clang -dumpversion | cut -d. -f1)" = "$LLVM"
+            else
+              test -s /etc/apt/sources.list.d/ubuntu.sources
+              sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources \
+                           -o Dir::Etc::sourceparts=- \
+                           -o APT::Update::Error-Mode=any --no-list-cleanup update
+              sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources \
+                           -o Dir::Etc::sourceparts=- install -y --no-install-recommends clang lld
+            fi
+            ld.lld --version
+          fi
+          test -x /usr/bin/clang
+          /usr/bin/clang --version
+          rustup default stable
+          cargo --version
+          SETUP
+          perl .github/run-check.pl ubuntu-apt-setup bash -euxo pipefail "$RUNNER_TEMP/whitefoot-apt-setup.sh"
+  interpreter-perf:
+    name: interpreter-perf
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run tool setup on Ubuntu
+        run: |
+          cat > "$RUNNER_TEMP/whitefoot-apt-setup.sh" <<'SETUP'
+          missing_repository="$RUNNER_TEMP/whitefoot-w1151-missing-apt-repository"
+          temporary_source=/etc/apt/sources.list.d/whitefoot-w1151-negative-control.list
+          test ! -e "$missing_repository"
+          test ! -e "$temporary_source"
+          printf 'deb file:%s noble main\n' "$missing_repository" | sudo tee "$temporary_source" >/dev/null
+          trap 'sudo unlink "$temporary_source"' EXIT
+          if sudo apt-get update -qq >"$RUNNER_TEMP/apt-negative.log" 2>&1; then
+              echo "The original refresh passed with the invalid source configured"
+              exit 1
+          fi
+          cat "$RUNNER_TEMP/apt-negative.log"
+          awk -v repository="$missing_repository" '
+              /^E:/ && index($0, repository) { found = 1 }
+              END { exit !found }
+          ' "$RUNNER_TEMP/apt-negative.log"
+          echo "The original perf refresh detected the invalid APT source"
+          # A hosted runner has no perf for its kernel and keeps profiling closed.
+          test -s /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources \
+                       -o Dir::Etc::sourceparts=- \
+                       -o APT::Update::Error-Mode=any --no-list-cleanup update -qq
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources \
+                       -o Dir::Etc::sourceparts=- install -y -qq "linux-tools-$(uname -r)" ||
+              sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources \
+                           -o Dir::Etc::sourceparts=- install -y -qq linux-tools-generic
+          sudo sysctl -w kernel.perf_event_paranoid=1
+          perf --version
+          SETUP
+          perl .github/run-check.pl ubuntu-apt-setup bash -euxo pipefail "$RUNNER_TEMP/whitefoot-apt-setup.sh"
