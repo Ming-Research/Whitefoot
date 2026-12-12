@@ -372,5 +372,40 @@ theorem bounded (ns : List Nat) (i a b : Nat) (h : extent ns i = some (a,b)) :
     (List.range 4).map (extent ns) == [some (0, 2), some (2, 2), some (2, 5), none] &&
     ns.length == other.length && ns.sum == other.sum && extent ns 1 != extent other 1
 
+-- A declaration with a single const parameter. The field of Inner has
+-- a free const index. WellFormed only checks type indices in fields.
+def unboundInv : Inventory :=
+  Inventory.of
+    [("Outer", { cparams := 1, fields := [fld "inner" (prog "Inner")] }),
+     ("Inner", { fields := [fld "xs" (Ty.prelude "Slots" [Ty.prelude "Array" [u8] [.param 0]])] })]
+
+#guard
+  let top := prog "Outer" [] [.lit 1]
+  let inner := prog "Inner"
+  let xs := fun k => Ty.prelude "Slots" [Ty.prelude "Array" [u8] [k]]
+  placeStepTys unboundInv top == [(inner, .field)] &&
+    placeStepTys unboundInv inner == [(xs (.param 0), .field)] &&
+    (placeSumAt unboundInv top .binding).refused == some (xs (.lit 1), .field)
+
+-- At the segment interface the extent is computed from the lengths.
+-- The descriptor counts element slots. The source measure counts segments.
+def readExtent (lengths : Owned → Option (List Nat)) (v : Owned) (i : Nat) : Option (Nat × Nat) := do
+  let ns ← lengths v
+  let total ← storedLen v
+  if ns.sum = total then extent ns i else none
+
+theorem extentClause (lengths : Owned → Option (List Nat)) (v : Owned) (i a b : Nat)
+    (h : readExtent lengths v i = some (a,b)) :
+    ∃ n, storedLen v = some n ∧ a ≤ b ∧ b ≤ n := by
+  cases hn : lengths v with
+  | none => simp [readExtent, hn] at h
+  | some ns =>
+    cases ht : storedLen v with
+    | none => simp [readExtent, hn, ht] at h
+    | some n =>
+      by_cases he : ns.sum = n
+      · exact ⟨n, ht, he ▸ bounded ns i a b (by simpa [readExtent, hn, ht, he] using h)⟩
+      · simp [readExtent, hn, ht, he] at h
+
 end WalkProbe
 end TypeTesting

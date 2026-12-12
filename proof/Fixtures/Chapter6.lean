@@ -2137,5 +2137,43 @@ def foreignFault (bad : Bool) : Bool :=
   let t := Kernel.Ty.prelude "Array" [Kernel.Ty.u8] [a]
   Kernel.instanceArgs inv 1 [t.toTyRef 0] == some ([t], [])
 
+-- Classify the two negative results of the previous comparison.
+#guard runProbe (resetProgram false) == .accept
+#guard
+  let t := Kernel.Ty.prelude "Array" [Kernel.Ty.u8] [.op "-" (.lit 2) (.lit 1)]
+  (Kernel.instanceArgs (Kernel.Inventory.of []) 1 [t.toTyRef 0]).isNone
+
+-- A source nominal, unlike Array, has no runtime capacity form.
+#guard
+  let inv := Kernel.Inventory.of [("Size", { cparams := 1 })]
+  let f := fun cs => Kernel.instantiationFaults inv [] (cat 0 1) (.named (.program rootMod "Size") [] cs)
+  (f [.lit 1]).isEmpty && !(f []).isEmpty
+
+-- The first call supplies a function which itself takes a function.
+-- Both apply functions call their formal. The execution closure from
+-- main must visit the leaf just as it does with one level.
+def nestedActual (nested : Bool) : Program :=
+  let results : List Param := [{ name := "r", ty := tyP "unit" }]
+  let sig : FnSigW := { results, row := [.lit "pure"] }
+  let applyFn (name : String) (n : Nat) : DeclView :=
+    fnView name { generics := [{ name := "work", kind := "fn", fnSig := some sig }], results, row := [.lit "pure"] }
+      [stmt (.ret [.call (callW (here "work") (cat n (n+3)))]) (cat n (n+4))] (cat n (n+5))
+  let leaf := fnView "leaf" { results, row := [.lit "pure"] }
+    [stmt (.ret [.atom (lit "unit" "" (cat 14 18))]) (cat 12 19)] (cat 10 20)
+  let arg : TyW := (if nested then [.fnArg (here "inner") 1] else []) ++ [.fnArg (here "leaf") 0]
+  constructed [.decl leaf, .decl (applyFn "inner" 25), .decl (applyFn "outer" 35),
+    .decl (mainView [stmt (.call (callW (here "outer") (cat 60 75) [] [arg])) (cat 60 76),
+                     exitWith "0" (cat 80 110)] (cat 50 59))]
+
+def visits (nested : Bool) (name : String) : Bool :=
+  let tp := (nestedActual nested).typed fixtureParams l3Fixture
+  (closure fixtureParams tp (.decl rootMod "main")).any (·.1.fn == .decl rootMod name)
+
+#guard runProbe (nestedActual false) == .accept
+#guard runProbe (nestedActual true) == .accept
+#guard visits false "leaf"
+#guard visits true "inner"
+#guard visits true "leaf"
+
 end DomainProbe
 end Kernel.Modules.Fixtures
