@@ -3047,6 +3047,8 @@ def updateUnderRef : Lowered :=
 
 #guard premisesHold updateUnderRef
 #guard realizedThroughout (checkRun updateUnderRef)
+#guard agreesIn updateUnderRef (0, 2) fun _ s => s
+#eval expectEq "updateUnderRef's row agreement" ((checkRun updateUnderRef).of "RowEventsAgree") []
 #eval expectEq "updateUnderRef's frames that do not agree" (((checkRun updateUnderRef).of "FrameAgrees").take 1)
   ["function 0 node 3"]
 #guard !((checkRun updateUnderRef).of "StaticValidityIsRefValid").isEmpty
@@ -3234,6 +3236,8 @@ def updateWhole : Lowered :=
 
 #guard premisesHold updateWhole
 #guard realizedThroughout (checkRun updateWhole)
+#guard agreesIn updateWhole (1, 0) fun _ s => s
+#eval expectEq "updateWhole's row agreement" ((checkRun updateWhole).of "RowEventsAgree") []
 #eval expectEq "updateWhole's frames that do not agree" ((checkRun updateWhole).of "FrameAgrees")
   ["function 1 node 1", "function 1 node 1"]
 #eval expectEq "updateWhole's machines the clauses on waiting frames and selected places' types refuse"
