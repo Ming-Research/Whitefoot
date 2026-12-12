@@ -343,6 +343,24 @@ sub self_test {
         local $ENV{SELF_TEST_FAILURE} = 1;
         check(run_unit('cargo', 2, 4, $runner) == 101, 'repair part keeps the failing status');
     }
+    my @expected = (
+        [@corpus_readers],
+        [@repairs, @ordinary[0, 5, 10]],
+        [@ordinary[1, 3, 6, 8]],
+        [@ordinary[2, 4, 7, 9]],
+    );
+    my @union;
+    for my $part (1 .. 4) {
+        @calls = ();
+        check(run_unit('cargo', $part, 4, $runner) == 0, "unit $part/4 passes");
+        my @command = @{$calls[-1]{command}};
+        my ($exact) = grep { $command[$_] eq '--exact' } 0 .. $#command;
+        check(@calls == 2 && defined $exact, "unit $part/4 lists once and runs by exact name");
+        my @selected = @command[$exact + 1 .. $#command];
+        check(join(',', @selected) eq join(',', sort @{$expected[$part - 1]}), "unit $part/4 assignment");
+        push @union, @selected;
+    }
+    check(join(',', sort @union) eq join(',', sort @listed), 'four parts run every name once');
     for my $reader (@corpus_readers, @repair_readers) {
         $listing_of{'--lib'} = [grep { $_ ne $reader } @listed];
         dies_with(sub { run_unit('cargo', 4, 4, $runner) }, qr/missing reader '\Q$reader\E'/, 'renamed reader');
