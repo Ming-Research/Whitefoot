@@ -1389,6 +1389,11 @@ def retWith (ty : T) : RelFrame cx.toRelSetting :=
   returnFrame cx [entryOf "p" ty (.owned (branch 4 6))] (entryOf "result" u64 (o 0)) a.store a.store a.history
 
 #guard info.formedIn st && st.WellFormed
+#guard !info.formedIn st
+#guard
+  let valid := { info with contract := { info.contract with
+    ensures := [{ route := none, body := .rel (.isV (n "p") false "Branch") }] } }
+  valid.formedIn st
 #guard cxTyped (branch 4 6) T.bool
 #guard decideStated cx.toRelSetting (retWith T.bool) post
 #guard covers st a (val a [])
@@ -3975,6 +3980,13 @@ def forwardOK (r : Bool) : Bool :=
 #guard forwardOK false
 #guard forwardOK true
 
+-- Entry syntax requires a written parameter. Keep the raw two-version
+-- comparison above and also check formation with a read-only contract.
+#guard [false, true].all fun r =>
+  let current := { forwarded with contract := { forwarded.contract with
+    ensures := forwarded.contract.ensures.take 1 } }
+  !forwarded.formedIn (after r) && current.formedIn (after r)
+
 -- The caller has no node named i. The substituted write uses the
 -- argument it evaluated before the call, including for a range.
 def setAtInfo : CallInfo stSetting :=
@@ -4012,6 +4024,24 @@ def indexed (r : Bool) : St :=
     (m.batch stSetting { f with history := [] }).all (·.2.isNone) &&
     sameHeld (contentIn (evalAll stSetting w t) "entry p^") (some (.owned EqualExtents.xs)) &&
     t.WellFormed && covered t (left r) w
+
+-- A formed call with both legs. The actual write stores 9 again.
+-- The caller's entry is still [3,7], both callee stores are [3,9].
+#guard [false, true].all fun r =>
+  let st := (after r).perform (.lit "position" (u 1) u64)
+  let post (t : Term) : Ensures :=
+    { route := none, body := .rel (.cmp .eq (.index (.deref t) (lit 1)) (lit 9)) }
+  let info := { setAtInfo with contract := { setAtInfo.contract with
+    ensures := [post (n "p"), post (.entry (n "p"))] } }
+  let s := (left r).store
+  let f := returnFrame stSetting [entryOf "p" (T.ref (T.arr u64)) (capture r), entryOf "i" u64 (o 1)]
+    (entryOf "out" u64 (o 0)) s s [rootOf "p"]
+  let batch := (callReadMap stSetting st info).2.batch stSetting f
+  let w := (v r).supply (("returned", some (o 0)) :: ("set write 0#0", some (o 9)) :: batch)
+  let out := callContinuation stSetting st info
+  info.formedIn st && batch.length == 2 && decide (batch.map Prod.fst).Nodup &&
+    (out.facts.filter (·.source == .call)).length == 2 &&
+    out.WellFormed && covered out (left r) w
 
 -- A missing index parameter cannot silently drop the write. An
 -- alias must identify the older evaluated argument in both paths.
