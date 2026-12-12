@@ -3699,7 +3699,8 @@ def fields (r : Bool) (field : Option String) : St :=
   let selected := Term.index (deref "p") (lit 1)
   let t := (field.map (Term.field selected)).getD selected
   let e : Ensures := { route := none, body := .rel (.unchanged t) }
-  entryRoots stSetting { fs with ranges := if r then [("p", .contiguous)] else [],
+  entryRoots stSetting { fs with
+    ranges := if r then [("p", .contiguous)] else []
     contract := { fs.contract with ensures := [e] } }
 
 def fieldsAt (r : Bool) : ArrivalAt stSetting :=

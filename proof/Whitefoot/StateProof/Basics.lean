@@ -227,7 +227,7 @@ theorem address_congr {idx idx' : String → Option Int} (src : RangeSource)
   | cons step rest =>
     cases step with
     | index x =>
-      change ∀ y ∈ x :: rest.subscripts, idx y = idx' y at h
+      change ∀ y ∈ x :: SPath.subscripts rest, idx y = idx' y at h
       have hx := h x List.mem_cons_self
       have hw : ∀ w t, walkPath σ idx w t rest = walkPath σ idx' w t rest :=
         fun w t => walkPath_congr w t rest (fun y hy => h y (List.mem_cons_of_mem _ hy))

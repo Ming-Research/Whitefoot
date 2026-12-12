@@ -989,7 +989,7 @@ def checkCovers (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (v : SVal
       match st.formal? root with
       | some d =>
         if formalAgreement st d memo a.entry a.store root ver p then r
-        else { r with problems := r.problems ++ [s!"the observations or entry snapshot of {root} disagree"] }
+        else { r with problems := r.problems ++ [s!"the root {root} disagrees with its observations or entry snapshot"] }
       | none =>
         let r := if sameHeld (a.store.get? p) (contentIn memo ver) then r
           else { r with problems := r.problems ++ [s!"the root {root} does not hold the content of its version {ver}"] }
