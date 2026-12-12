@@ -4,9 +4,10 @@ import Whitefoot.OwnProofs.Handles
 # Part L4, block H, part 4 (#1039) — handles at termination
 
 `terminalHandles` uses the return-row conclusion and the count at the
-last machine. Each handle still held there would have to be in the state
-of a newer object with a positive count. The next creation number bounds
-that chain. The trace balance then gives equality even for dead objects.
+last machine of a run ending by entry return. Each handle still held
+there would have to be in the state of a newer object with a positive
+count. The next creation number bounds that chain. The trace balance
+then gives equality even for dead objects.
 -/
 
 namespace Kernel
@@ -609,6 +610,7 @@ The count is needed only at the last machine. Root uniqueness is also
 used there, to read the return-row conclusion at each binding in the list. -/
 
 private def FinalCount (m : Machine P) : Prop :=
+  (∀ e ∈ m.trace.toList, ∀ status, e.kind ≠ .hostTermination status) →
   (m.store.roots.map Prod.fst).Nodup → HandlesCountedIn m →
     (∀ v, m.ended = some (.owned v) → v.handles = []) → ∀ o, m.outstanding o = 0
 
@@ -651,7 +653,7 @@ private theorem Safe.finish {f : Frame P} (h : Safe m [f] []) (clear : Clear m.s
   have ho : ∀ o, t.obj? o = m.obj? o := by intro o; unfold t Machine.emit; split <;> rfl
   refine Or.inr ⟨by change t.ended.isSome = true; rw [he]; rfl, ?_⟩
   change FinalCount t
-  intro hn count status
+  intro _ hn count status
   have hv := status v he
   rw [hs] at hn
   obtain ⟨st, hst, clean⟩ := h.one
@@ -703,11 +705,31 @@ private theorem Safe.install {st : Strand P} (h : Safe m st.frames st.pending) (
   exact .inl ⟨st, hs, hc, h.running, ⟨st, hs, hc⟩, h.solo, h.origins, h.jobs,
     h.table, h.older, h.roots, h.below⟩
 
+private theorem Safe.pendingDrop {a : ActId} (h : Safe m fs (.drop a :: ps)) :
+    Safe {m with store := m.store.dropActivation a} fs ps := by
+  have roots : Roots (Retained m ps) fs m.store :=
+    h.roots.mono (fun _ hq => by simpa [Retained, Owed] using hq) (fun _ ha => ha)
+  refine ⟨h.running, h.one, h.solo, h.origins, fun i r hr => h.jobs i r (List.mem_cons_of_mem _ hr),
+    h.table, h.older, ⟨?_, ?_⟩, ?_⟩
+  · intro b hb
+    exact roots.acts b (List.mem_filter.mp hb).1
+  · intro r v hv
+    exact roots.entries r v (List.mem_filter.mp hv).1
+  · intro o ho
+    obtain ⟨x, hx, hm⟩ := List.mem_flatMap.mp ho
+    exact h.below o (List.mem_flatMap.mpr ⟨x, (List.mem_filter.mp hx).1, hm⟩)
+
 private theorem pending {st : Strand P} {p : Pending} {eff : List Effect} (hc : Clean st)
     (h : Safe m st.frames (p :: st.pending))
     (hz : ∀ o r, p = .endOfLife o r → ∃ ob, m.obj? o = some ob ∧ ob.handles = 0 ∧ ob.live = true)
     (he : pendingStep m st p = .next m' eff) : Inv m' := by
   cases p with
+  | drop act =>
+    simp only [pendingStep, hc.id] at he
+    split at he
+    · cases he
+    · cases he
+      exact Safe.install (st := st) (h.emit (activationEnd m.store act)).pendingDrop hc
   | release q w =>
     cases hr : release w m st.id q with
     | error err => simp [pendingStep, hr] at he
@@ -800,6 +822,28 @@ private theorem Safe.drop {f : Frame P} (h : Safe m (f :: fs) []) :
     obtain ⟨x, hx, hm⟩ := List.mem_flatMap.mp ho
     exact h.below o (List.mem_flatMap.mpr ⟨x, (List.mem_filter.mp hx).1, hm⟩)
 
+private theorem Safe.writeResults (h : Safe m fs []) (ds : List Place) (vs : List Owned)
+    (hb : Below (m.counts []).creations (vs.flatMap Owned.handles))
+    (he : writePairs m [] [] (ds.zip (vs.map Held.owned)) = .ok m') : Safe m' fs [] := by
+  induction vs generalizing m ds with
+  | nil => cases ds <;> cases he <;> exact h
+  | cons v vs ih =>
+    cases ds with
+    | nil => cases he; exact h
+    | cons d ds =>
+      rw [List.flatMap_cons, below_append] at hb
+      change writePairs m [] [] ((d, .owned v) :: ds.zip (vs.map Held.owned)) = .ok m' at he
+      cases hw : lifecycleWrite m [] [] d (.owned v) with
+      | error _ => simp [writePairs, hw] at he
+      | ok z =>
+        simp only [writePairs, hw] at he
+        have hc : z.counts [] = m.counts [] := by
+          simp only [lifecycleWrite] at hw
+          split at hw
+          · cases hw; unfold Machine.emit; split <;> rfl
+          · cases hw
+        exact ih (m := z) (ds := ds) (h.write hb.1 hw) (by rw [hc]; exact hb.2) he
+
 private theorem control {env : Env} {st : Strand P} {f : Frame P} {ctl : Control P}
     {accs : List Access} {eff e : List Effect}
     (h : Safe m (f :: fs) []) (hc : Clean st) (hp : st.pending = [])
@@ -825,11 +869,11 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {ctl : Control
         · rw [hc.id]; exact (h.emit _).advance next
       · exact ⟨hc.id, hc.mode, hc.holding, hc.within, hc.result⟩
     · cases he
-  case call entry args dest resume =>
+  case call entry args dests resume =>
     simp only [applyControl, hc.id, origin] at he
     cases he
     let c := m.counts []
-    let g : Frame P := {point := entry, act := ([], c.acts), dest, origin := []}
+    let g : Frame P := {point := entry, act := ([], c.acts), dests, origin := []}
     have h1 := (h.advance resume).call g rfl args hb
     have h2 := h1.emit (bindEvents g.act args)
     apply Safe.install
@@ -861,28 +905,28 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {ctl : Control
         exact h.finish (clear _ rfl) _
     | cons g rest =>
       have hd := (h.emit (activationEnd m.store f.act)).drop
+      have pairs : (if !f.dests.isEmpty then (f.dests.map st.reached).zip (result.map Held.owned)
+                    else []) = (f.dests.map st.reached).zip (result.map Held.owned) := by
+        cases f.dests <;> rfl
       simp only [applyControl, hc.id, hc.writes, List.isEmpty_cons, Bool.and_false,
-        Bool.false_eq_true, ↓reduceIte] at he
+        Bool.false_eq_true, ↓reduceIte, pairs] at he
       split at he
       · cases he
-      · split at he
-        · cases he
-        · split at he
-          · cases he
-          · cases hdest : f.dest <;> cases result <;> simp only [hdest] at he
-            all_goals first
-              | (cases he; apply Safe.install
-                 · simp only [hp]; exact hd
-                 · exact ⟨rfl, hc.mode, hc.holding, hc.within, hc.result⟩)
-              | (split at he
-                 · rename_i z hz
-                   cases he
-                   apply Safe.install
-                   · simp only [hp]
-                     apply hd.write _ hz
-                     unfold Machine.emit; split <;> exact hb
-                   · exact ⟨rfl, hc.mode, hc.holding, hc.within, hc.result⟩
-                 · cases he)
+      split at he
+      · cases he
+      split at he
+      · cases he
+      split at he
+      · cases he
+      split at he
+      · rename_i z hz
+        cases he
+        apply Safe.install
+        · simp only [hp]
+          apply hd.writeResults (f.dests.map st.reached) result _ hz
+          unfold Machine.emit; split <;> exact hb
+        · exact ⟨rfl, hc.mode, hc.holding, hc.within, hc.result⟩
+      · cases he
   all_goals cases hr
 
 
@@ -961,7 +1005,20 @@ private theorem reached {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized 
     have hc : Clean st := ⟨rfl, rfl, rfl, rfl, rfl⟩
     refine Or.inl ⟨st, rfl, hc, rfl, ⟨st, rfl, hc⟩, ?_, ?_, ?_, ?_, ?_, ⟨?_, ?_⟩, ?_⟩
     all_goals simp [Machine.start, Machine.obj?, st, Unreceived, Below, storeHandles]
-  · intro x y s pathx inv step
+  · intro x y src pathx inv step
+    cases src
+    case host s =>
+      obtain ⟨t, ht, mode, _⟩ := reached_shape real pathx
+      exact (RunShape.no_production ht mode step).elim
+    case terminate =>
+      obtain ⟨status, he, _, _, _, _, ht⟩ := stepAt_terminate step
+      have recOn := (ReleaseTrace.of_reaches (R := R) wf real pathx).1
+      refine Or.inr ⟨by simp [he], ?_⟩
+      intro noHost
+      exact False.elim (noHost {strand := [], kind := .hostTermination status,
+        origin := [], byHost := true} (by rw [ht recOn, Array.toList_push]; simp) status rfl)
+    rename_i s
+    change stepBy R.code R.env x s = some y at step
     obtain ⟨z, eff, hs⟩ := stepBy_next step
     have eq : y = commit z eff := by
       unfold stepBy at step
@@ -1001,11 +1058,11 @@ end Terminal
 status carries none. The other parts supply the return and count facts. -/
 theorem terminalHandles {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) :
     R.TerminalHandles := by
-  intro wf _ _ _ rows _ _ owners m prem trace count ended status o
+  intro wf _ _ _ rows _ _ owners m prem trace count ended status noHost o
   rcases Terminal.reached wf rows owners prem with ⟨_, _, _, h⟩ | ⟨_, done⟩
   · simp [h.running] at ended
   · have path := prem.2.2.1
     have unique := (wf C P R.code R.env m path).2.1
-    exact trace.ended_eq o (done unique (count m ⟨path, .refl m⟩) status o)
+    exact trace.ended_eq o (done noHost unique (count m ⟨path, .refl m⟩) status o)
 
 end Kernel

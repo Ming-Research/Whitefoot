@@ -1944,17 +1944,21 @@ The remaining arguments proposed for items 1037 to 1039 are as follows.
 
 In `OwnProofs/TerminalHandles.lean`, `terminalHandles` proves C2 under the
 premises of `Realized.TerminalHandles`. It uses C5 at the returning row and
-`HandlesCountedIn` at the final machine. The realized controls in
-`OwnProofs/Common.lean` allow only the entry return to end the execution.
+`HandlesCountedIn` at the final machine. Of the controls allowed in
+`OwnProofs/Common.lean`, only the entry return ends the execution.
+A host termination is a separate step. Its recorded event excludes the
+run from C2. The count in #1038 still applies after that step.
 The general machine also admits an explicit end without cleanup [EXEC-8].
 C2 requires that the returned status carry no handle.
 
 All creations in this fragment have one origin. The invariant in
 `Terminal.Safe` bounds each handle number in the store by the next creation
-number. At creation, `RowsKeepHandles` puts that same strict bound on the
-handles the new state receives. Thus a state holds handles of strictly
-earlier objects. There is no atomic holding under which a row could write
-the state. A state that remains after its object's count reaches zero
+number. At a return to a caller, `Safe.writeResults` preserves the bound
+through each write in destination order. At creation, `RowsKeepHandles`
+puts that same strict bound on the handles the new state receives. Thus a
+state holds handles of strictly earlier objects. There is no atomic
+holding under which a row could write the state. A state that remains
+after its object's count reaches zero
 still owes the end of life or the release of its root. Dead objects have
 zero count.
 
