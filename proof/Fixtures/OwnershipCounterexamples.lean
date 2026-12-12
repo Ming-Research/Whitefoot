@@ -4135,6 +4135,49 @@ def unreachedBelow : Lowered :=
 #eval expectEq "unreachedBelow's frames that do not agree" ((checkRun unreachedBelow).of "FrameAgrees")
   ([] : List String)
 
+/-! ## Block D's last binding at a reference selection (#921)
+
+Both variants of `Either` have a field at offset zero. Only the second
+variant gives it type `u64`. The node binds the second arm's field through
+`p`, with no preceding dispatch to ensure the arm was taken [OWN-13, REF-1].
+There are no symbols, calls or creations. The patch supplies the read and
+binding of the selection, which the fixture lowering does not implement. -/
+
+def selectWordArm (v : Owned) : Lowered :=
+  { prog := [{
+      locals := [("e", "Either", .own), ("p", "Either", .ref), ("r", "u64", .ref)],
+      nodes := [
+        nd [.init "e" (.leaf (lit v))] [1],
+        nd [.formRef "p" (B "e")] [2],
+        nd [.selectRef (via "p") 1 [("r", 0)]] [3],
+        nd [.scopeExit [["e", "p", "r"]]] [4],
+        nd [retStatus 0] []] }],
+    patch := [((0, 2), fun _ =>
+      .read (Place.binding ([], 0) "p") fun
+        | .ref q => .write (Place.binding ([], 0) "r") (.ref (q.below [0])) (.finish (.goto (0, 3)))
+        | _ => .outside "expected a reference to Either")] }
+
+def armBinding (L : Lowered) : Option (Bool × Bool × Bool) := do
+  let (m, f, .ok s _ ctl) ← stepAt L (0, 2) | none
+  let st ← m.strands.head?
+  let b ← L.prog[0]?
+  let some o ← (analyzeBody cells (L.pr 0) b).pass.outs[2]? | none
+  let h ← o.holders.find? (·.name == "r")
+  let r ← s.root? (.binding f.act "r")
+  guard (h.invalid.isNone && r.selects (.one ((Place.binding f.act "e").below [0])))
+  let holes := ctl.pendingDest.toList
+  return (fitsIn cells s b f.act holes o, heldFits cells s holes b "r" r,
+    holderTyped cells s (frameTypes L st.frames) b f.act h)
+
+#guard [eitherWord, eitherWindow].all fun v =>
+  let L := selectWordArm v
+  premisesHold L && agreesIn L (0, 2) (fun _ s => s)
+#guard armBinding (selectWordArm eitherWord) == some (true, true, true)
+#guard realizedThroughout (checkRun (selectWordArm eitherWord))
+#guard armBinding (selectWordArm eitherWindow) == some (true, false, false)
+#eval expectEq "selecting a word from the window variant" (firstUnrealized (selectWordArm eitherWindow))
+  (some "function 0 node 2: what it leaves")
+
 /-! ## Block D's row obligations (#1010)
 
 ### A claim in place of a reference binding
