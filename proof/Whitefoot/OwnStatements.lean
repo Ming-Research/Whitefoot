@@ -91,10 +91,6 @@ def outsideAct (act : ActId) (q : Place) : Bool :=
   | .binding a _ => a != act
   | _ => true
 
-/-- Whether a binding's name is that of an argument temporary of a self-tail
-call (`tempName "arg" i`), the test `fitsIn` reads a temporary's name by. -/
-def isArgName (n : String) : Bool := n.startsWith "$arg"
-
 /-- Whether a root's entry is no binding of activation `act` that holds a
 reference passed to an activation, the target a reference parameter was
 passed on entry or what an argument temporary passes the next one, or holds

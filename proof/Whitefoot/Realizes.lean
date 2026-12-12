@@ -80,6 +80,12 @@ def leafAccesses (c : Ctx Ty) (st : AState Ty) : Leaf Ty → List (SAccess Ty)
 /-- The temporary a node's step puts a value in that its control releases. -/
 def tempName (kind : String) (i : Nat) : String := s!"${kind}{i}"
 
+/-- Whether a binding's name is that of an argument temporary of a self-tail
+call (`tempName "arg" i`): `fitsIn` fits such a temporary to its parameter's
+type, and the frame invariant's `passedOutside` holds what it passes outside
+its activation. -/
+def isArgName (n : String) : Bool := n.startsWith "$arg"
+
 /-- The temporary that holds field `i` which a consuming arm or destructuring,
 the event at index `k` of its node, covers with `..`: one per event and field,
 so two such events of one node fill two temporaries. -/
@@ -1284,7 +1290,7 @@ def fitsIn (tc : TypeCells Ty) (store : Store) (b : Body Ty) (act : ActId) (hole
   ((store.activationRoots act).all fun r =>
     match r with
     | .binding _ x =>
-      !x.startsWith "$arg" ||
+      !isArgName x ||
         (match (List.range b.params.length).find? (tempName "arg" · == x), store.root? r with
          | _, none => true
          | some i, some (.owned _) =>
