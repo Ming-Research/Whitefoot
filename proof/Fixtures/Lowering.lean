@@ -526,8 +526,8 @@ another shape than the release's type (`RowsKeepHandles`); or a walk its scope
 exit carries ends other handles than its type's derived walk, or than the
 handles the value holds, at the value the release meets, each release
 consuming its place before the next (`ExitsWalkTheirType`). -/
-def premiseFindings (L : Lowered) (m : Machine Pt) (f : Frame Pt) (here : String) (res : RowResult Pt) :
-    List Finding :=
+def premiseFindings (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (f : Frame Pt) (here : String)
+    (res : RowResult Pt) : List Finding :=
   match nodeAt? cells L.prog L.pr f.point.1 f.point.2, res with
   | some (c, st0, node), .ok store _ ctl =>
     let rels := (nodeReleases c st0 node.evs).1
@@ -560,10 +560,10 @@ def premiseFindings (L : Lowered) (m : Machine Pt) (f : Frame Pt) (here : String
 analysis's state on entry to their node (`frameAgrees`, the roots' types read
 from the strand's frames `frames`): the running frame, but at the places
 `releasing` whose releases the strand owes, and each frame waiting on a call,
-but at the places `holes` the frames above it write on their return; and each
-waiting frame that does not cover, or keep its references and dead bindings
-apart from, what the frame `above` it may write (`waitsHeld`). -/
-def stackChecks (L : Lowered) (vals : Vals) (m : Machine Pt) (frames : List (Frame Pt)) :
+but at the places `holes` the frames above it write on their return. Check
+each waiting frame's prepared arguments and the possible writes of `above`
+against its bindings, references and saved destination (`waitsHeld`). -/
+def stackChecksWith (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine Pt) (frames : List (Frame Pt)) :
     List (Frame Pt) → List Place → List Place → Option (Frame Pt) → List Finding
   | [], _, _, _ => []
   | g :: rest, holes, releasing, above =>
@@ -579,11 +579,109 @@ def stackChecks (L : Lowered) (vals : Vals) (m : Machine Pt) (frames : List (Fra
       | none => false
     let held : Bool :=
       match above with
-      | some ab => waitsHeld cells L.prog L.pr m.store g.point.1 g.point.2 g.act ab.point.1 ab.act
+      | some ab => waitsHeld cells L.prog L.pr m.store g.point.1 g.point.2 g.act ab.point.1 ab.act ab.dest
       | none => true
     (if agrees then [] else [("FrameAgrees", here)]) ++
       (if held then [] else [("FrameAgrees", s!"{here}: what the frame above writes")]) ++
-      stackChecks L vals m frames rest (holes ++ g.dest.toList) [] (some g)
+      stackChecksWith cells L vals m frames rest (holes ++ g.dest.toList) [] (some g)
+
+def stackChecks := stackChecksWith cells
+
+/-- One access of a row's execution (`RowAccess`): the store it is made in,
+the records before it, the access, its records, and the store it leaves. -/
+structure RowStepAt where
+  before : Store
+  prior : List RowEvent
+  access : Access
+  added : List RowEvent
+  after : Store
+
+/-- The accesses of a row's execution from a store, in order (`RowAccess`):
+the store each is made in and the records before it are those `execRow`
+gives of the row stopped before it (`Row.beforeAccess`), and its records and
+the store it leaves those of the row stopped after it. `count` is the number
+of accesses the whole execution makes; a prefix of an execution that finishes
+keeps its continuations, so it makes the same accesses. -/
+def rowAccesses (r : StrandReach) (point : Pt) (row : Row Pt) (s : Store) (count : Nat) : List RowStepAt :=
+  let states := (List.range (count + 1)).map fun i =>
+    match execRow r (Row.beforeAccess point i row) s [] with
+    | .ok s' es _ => some (s', es)
+    | .stuck _ => none
+  (List.range count).filterMap fun i =>
+    match states[i]?, states[i + 1]? with
+    | some (some (s0, e0)), some (some (s1, e1)) =>
+      (RowEvent.accesses e1)[i]?.map fun a => ⟨s0, e0, a, e1.drop e0.length, s1⟩
+    | _, _ => none
+
+/-- A test of whether an access keeps a selection: given the store it is made
+in, the reference variable's name, the access and the selection. -/
+abbrev KeepsTest := Store → String → Access → RowSelection T → Bool
+
+/-- The findings of the statements of block D's parts 4 to 6 on the
+accesses of the row a frame `f` of strand `st` runs at machine `m`, each read
+from `execRow` of the row's prefixes (`rowAccesses`), each reference variable
+valid after its node
+judged by the definitions the statements read (`selectedIn` for
+`RowSelected`, `rowHoles`, and `keepsAccess` for `RowAccess.Keeps`, unless
+`keeps` gives another test): `RowLastBinding` where none of its locations
+selects what the access whose records hold its last binding leaves; and, at
+each access after that, or from the row's start where the row does not bind
+it, for a selection one of its locations has before the access,
+`RowInvalidationSound` where the access does not keep it and
+`RowSelectionKept` where it does and the selection is not had after the
+access, all over the type table `cells`. The step's realization and its
+frame's agreement on entry, which the statements take, are the caller's to
+check. -/
+def rowFindings (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine Pt) (st : Strand Pt)
+    (f : Frame Pt) (keeps : Option KeepsTest := none) : List Finding :=
+  let (fn, j) := f.point
+  match L.prog[fn]? with
+  | none => []
+  | some b =>
+    match ((analyzeBody cells (L.pr fn) b).pass.outs[j]?).bind id, execRow st.reach (L.rowAt (fn, j) f.act) m.store [] with
+    | some out, .ok _ evs ctl =>
+      let val := valOf vals f.act
+      let rootTy := stackRootTy L.prog (fun p => some p) st.frames
+      let holes := rowHoles m.store b f.act ctl.pendingDest
+      let kept : KeepsTest := keeps.getD fun before x a w =>
+        keepsAccess cells val before f.act st.id (m.originOf st.id) x a w
+      let steps := rowAccesses st.reach f.point (L.rowAt (fn, j) f.act) m.store (RowEvent.accesses evs).length
+      let here := s!"function {fn} node {j}"
+      out.holders.flatMap fun h =>
+        if h.invalid.isSome then [] else
+        let root := Root.binding f.act h.name
+        let binds := fun (es : List RowEvent) => es.any fun
+          | .refBind r _ _ => r == root
+          | .access .. => false
+        let selected := fun (s : Store) (es : List RowEvent) (w : RowSelection T) =>
+          selectedIn cells val s (m.afterRow st.id s es).trace rootTy b f.act holes h w
+        let selections := fun (s : Store) (es : List RowEvent) =>
+          match s.root? root with
+          | some held =>
+            match held.targets with
+            | some ts => (h.targets.map fun l => (⟨held, ts, l⟩ : RowSelection T)).filter (selected s es)
+            | none => []
+          | none => []
+        let last := (List.range steps.length).foldl (fun acc i =>
+          match steps[i]? with
+          | some x => if binds x.added then some i else acc
+          | none => acc) none
+        let start : List Finding × List RowStepAt :=
+          match last with
+          | some i =>
+            match steps[i]? with
+            | some x =>
+              (if (selections x.after (x.prior ++ x.added)).isEmpty then
+                [("RowLastBinding", s!"{here}: {h.name}")] else [], steps.drop (i + 1))
+            | none => ([], [])
+          | none => ([], steps)
+        start.1 ++ start.2.flatMap fun x =>
+          let ws := selections x.before x.prior
+          (if ws.any (fun w => !kept x.before h.name x.access w) then
+            [("RowInvalidationSound", s!"{here}: {h.name}")] else []) ++
+          (if ws.any (fun w => kept x.before h.name x.access w && !selected x.after (x.prior ++ x.added) w) then
+            [("RowSelectionKept", s!"{here}: {h.name}")] else [])
+    | _, _ => []
 
 /-- The checks at a frame about to take a step: that it realizes its node
 (a step that makes its node's accesses and control and does not realize it
@@ -595,8 +693,11 @@ writes later and the places it releases, where the node does not transfer
 (`RowEventsAgree`'s conclusion), and
 the conclusions of `ConsumedNotReused`, `ValidReferenceExists`,
 `StaticValidityIsRefValid`, `NoHoleObserved` and the owners
-`ReleasedExactlyOnce` says no step loses there. -/
-def frameChecks (L : Lowered) (vals : Vals) (m : Machine Pt) (st : Strand Pt) (f : Frame Pt) : List Finding :=
+`ReleasedExactlyOnce` says no step loses there; and, at a step that realizes
+its node, where the node does not transfer and the frame agrees on entry, the
+statements on the row's accesses (`rowFindings`). -/
+def frameChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine Pt) (st : Strand Pt)
+    (f : Frame Pt) : List Finding :=
   let (fn, j) := f.point
   match L.prog[fn]? with
   | none => [("realizes", s!"no function {fn}")]
@@ -620,10 +721,17 @@ def frameChecks (L : Lowered) (vals : Vals) (m : Machine Pt) (st : Strand Pt) (f
         then []
         else [("RowEventsAgree", here)]
       | _, _ => []
+    let entryAgrees : Bool :=
+      match (an.pass.ins[j]?).bind id with
+      | some a =>
+        frameAgrees cells (valOf vals f.act) m.store m.trace (stackRootTy L.prog (fun p => some p) st.frames) b
+          f.act [] [] a
+      | none => false
+    let rows : List Finding := if realized && !transfers && entryAgrees then rowFindings cells L vals m st f else []
     let r1 : List Finding :=
       (if realized then [] else [("realizes", if acts then s!"{here}: what it leaves" else here)]) ++
-        lostOwners f.act here res ++ premiseFindings L m f here res ++
-        stackChecks L vals m st.frames st.frames [] (pendingPlaces st.pending) none ++ afterRow
+        lostOwners f.act here res ++ premiseFindings cells L m f here res ++
+        stackChecksWith cells L vals m st.frames st.frames [] (pendingPlaces st.pending) none ++ afterRow ++ rows
     match (an.pass.ins[j]?).bind id with
     | none => r1
     | some a =>
@@ -652,13 +760,13 @@ def frameChecks (L : Lowered) (vals : Vals) (m : Machine Pt) (st : Strand Pt) (f
 the frames of every strand about to take a step it owes, the running frame
 but at the places of the releases it owes (`stackChecks`), reported as
 `FrameAgrees owed`. -/
-def machineChecks (L : Lowered) (vals : Vals) (m : Machine Pt) : List Finding :=
+def machineChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine Pt) : List Finding :=
   m.strands.flatMap fun st =>
     match st.mode, st.pending, st.frames with
-    | .run, [], f :: _ => if st.completed then [] else frameChecks L vals m st f
+    | .run, [], f :: _ => if st.completed then [] else frameChecks cells L vals m st f
     | .run, _ :: _, _ :: _ =>
       if st.completed then [] else
-        (stackChecks L vals m st.frames st.frames [] (pendingPlaces st.pending) none).map fun (k, w) =>
+        (stackChecksWith cells L vals m st.frames st.frames [] (pendingPlaces st.pending) none).map fun (k, w) =>
           (k ++ " owed", w)
     | _, _, _ => []
 
@@ -689,7 +797,8 @@ the references valid on entry to its node name (`AState.heldSyms`) whose
 value is not the one it had there; and for each frame below it, each symbol
 whose value is not. `before` and `now` are the values of the machine before
 and of `m`, and `acts` the activations of the machine before. -/
-def capturesMoved (L : Lowered) (m : Machine Pt) (before now : Vals) (acts : List ActId) : List Finding :=
+def capturesMoved (L : Lowered) (m : Machine Pt) (before now : Vals) (acts : List ActId)
+    (cells : TypeCells T := OwnFixture.cells) : List Finding :=
   m.strands.flatMap fun st =>
     match st.frames with
     | [] => []
@@ -716,25 +825,27 @@ def capturesMoved (L : Lowered) (m : Machine Pt) (before now : Vals) (acts : Lis
 symbols each step keeps (`capturesMoved`), and end once the checks of a step
 at a point `stop` names are made. `vals` and `acts` are the values and the
 activations of the machine before. -/
-def checkFrom (L : Lowered) (stop : Pt → Bool) : Nat → Machine Pt → Vals → List ActId → List Finding → Report
+def checkFrom (cells : TypeCells T) (L : Lowered) (stop : Pt → Bool) :
+    Nat → Machine Pt → Vals → List ActId → List Finding → Report
   | 0, m, _, _, acc => ⟨m, acc⟩
   | n + 1, m, vals, acts, acc =>
     if m.ended.isSome then ⟨m, acc⟩ else
     let now := stepVals L m vals
-    let acc := acc ++ capturesMoved L m vals now acts ++ machineChecks L now m
+    let acc := acc ++ capturesMoved L m vals now acts cells ++ machineChecks cells L now m
     if stepsAt m stop then ⟨m, acc⟩ else
     match pick L {} m with
-    | some m' => checkFrom L stop n m' now (m.strands.flatMap fun st => st.frames.map (·.act)) acc
+    | some m' => checkFrom cells L stop n m' now (m.strands.flatMap fun st => st.frames.map (·.act)) acc
     | none => ⟨m, acc⟩
 
-/-- Run lowered code from its start with its checks. -/
-def checkRun (L : Lowered) (fuel : Nat := 400) : Report :=
-  checkFrom L (fun _ => false) fuel (Machine.start L) [] [] []
+/-- Check a fixed lowering against the supplied table at every step, including
+the steps a strand owes. Changing the table leaves the machine code fixed. -/
+def checkRun (L : Lowered) (fuel : Nat := 400) (cells : TypeCells T := OwnFixture.cells) : Report :=
+  checkFrom cells L (fun _ => false) fuel (Machine.start L) [] [] []
 
 /-- Run lowered code from its start with its checks, up to and including the
 checks of the first step at a point `stop` names. -/
 def checkRunUntil (L : Lowered) (stop : Pt → Bool) (fuel : Nat := 400) : Report :=
-  checkFrom L stop fuel (Machine.start L) [] [] []
+  checkFrom cells L stop fuel (Machine.start L) [] [] []
 
 /-- The code a run ended with, if it ended. -/
 def Report.exit (r : Report) : Option Nat :=
@@ -752,6 +863,10 @@ def Report.stuck (L : Lowered) (r : Report) : Bool :=
 /-- The findings of one kind. -/
 def Report.of (r : Report) (kind : String) : List String :=
   (r.findings.filter (·.1 == kind)).map (·.2)
+
+/-- The findings of the statements on a row's accesses (`rowFindings`). -/
+def Report.rowStatements (r : Report) : List Finding :=
+  r.findings.filter fun (k, _) => ["RowLastBinding", "RowInvalidationSound", "RowSelectionKept"].contains k
 
 /-- `ReleasedExactlyOnce`'s conclusions over the run's trace: no handle ended
 twice; when the execution ended with a status holding no handle, every handle

@@ -1151,9 +1151,10 @@ bodies reach (`rowsCover`), calls that record their callees' substituted
 `writes` entries (`writesFromRows`), written entries kept apart from another
 parameter's (`refArgsApart`), distinct call bindings and no machine name
 declared or named (`namesFormed`), no descriptor word written by an assignment, an
-update, an exchange or a call (`measuresKept`), and the named constants held
+update or an exchange, nor bound to a reference variable or passed as a reference
+argument (`measuresKept`), and the named constants held
 by the store the execution starts with (`constantsHeld`). -/
-def dischargedPremises (L : Lowered) : List (String × Bool) :=
+def dischargedPremises (L : Lowered) (cells : TypeCells T := OwnFixture.cells) : List (String × Bool) :=
   [("callsTyped", callsTyped cells L.prog), ("tailArgsFromParams", tailArgsFromParams cells L.pr L.prog),
    ("rowsCover", rowsCover cells L.pr L.prog), ("writesFromRows", writesFromRows L.prog),
    ("refArgsApart", refArgsApart cells L.pr L.prog), ("namesFormed", namesFormed L.prog),

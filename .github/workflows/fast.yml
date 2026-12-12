@@ -96,8 +96,8 @@
 # tests in a box (bubblewrap) in which every work's directory, and main's, is
 # seen at one path, with rustc's incremental cache on (GitHub sets CI=true,
 # which turns it off unless CARGO_INCREMENTAL=1 is set) and with the settings
-# of .github/fast-cargo.toml, which leave out the crate's own ThinLTO; the gate
-# and the other checks build the `gate` profile as before. A machine where bubblewrap cannot make the box fails the job and says
+# of .github/fast-cargo.toml, which leave out the crate's own ThinLTO.
+# A machine where bubblewrap cannot make the box fails the job and says
 # why. A build takes at most CARGO_BUILD_JOBS jobs where the runner's service
 # sets it. The jobs `static` and `runtime` keep the runner's own checkout and
 # its `compiler/target` and `compiler/.scratch` (the runtime's test programs)
@@ -744,8 +744,8 @@ jobs:
           ref: ${{ inputs.commit }}
           persist-credentials: false
 
-      # A copy of the check's two scripts: the checked commit's, and main's
-      # (this workflow's commit) for a script the checked commit does not hold.
+      # Scripts come from the checked commit when available. The fallback
+      # driver and its cache helpers come from this workflow's commit.
       - name: Take the check's scripts
         run: |
           mkdir "$RUNNER_TEMP/proof-check"
@@ -755,6 +755,11 @@ jobs:
             else
               git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
               git show "$GITHUB_SHA:.github/$script" > "$RUNNER_TEMP/proof-check/$script"
+              if [ "$script" = proof-check.sh ]; then
+                for helper in proof-cache.pl proof-cache-modules.lean; do
+                  git show "$GITHUB_SHA:.github/$helper" > "$RUNNER_TEMP/proof-check/$helper"
+                done
+              fi
             fi
           done
           echo "PROOF_CHECK=$RUNNER_TEMP/proof-check" >> "$GITHUB_ENV"
