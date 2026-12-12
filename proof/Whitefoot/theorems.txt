@@ -61,20 +61,20 @@ LoweringExact L2 proved loweringExact
 DeliveryRecursionExact L2 proved deliveryRecursionExact
 
 # #864 SyntaxProof/Compose.lean
-AtomOnlyPositionsDeriveNoCall L2 open
-FloatCanonicalIsLeast L2 open
-GrammarTablesBounded L2 open
-GrammarStrongLL2 L2 open
-DerivationStepsBounded L2 open
-GrammarFollowsInhabited L2 open
-FirstSound L2 open
-FollowSound L2 open
-ArmChoiceExact L2 open
-RecognitionExact L2 open
-GrammarUnambiguous L2 open
-RenderLexes L2 open
-RenderParseInverse L2 open
-WorkedExampleCanonical L2 open
+AtomOnlyPositionsDeriveNoCall L2 proved atomOnlyPositionsDeriveNoCall
+FloatCanonicalIsLeast L2 proved floatCanonicalIsLeast
+GrammarTablesBounded L2 proved grammarTablesBounded
+GrammarStrongLL2 L2 proved grammarStrongLL2
+DerivationStepsBounded L2 proved derivationStepsBounded
+GrammarFollowsInhabited L2 proved grammarFollowsInhabited
+FirstSound L2 proved firstSound
+FollowSound L2 proved followSound
+ArmChoiceExact L2 proved armChoiceExact
+RecognitionExact L2 proved recognitionExact
+GrammarUnambiguous L2 proved grammarUnambiguous
+RenderLexes L2 proved renderLexes
+RenderParseInverse L2 proved renderParseInverse
+WorkedExampleCanonical L2 proved workedExampleCanonical
 
 ReadsDetermineMeaning L7 proved readsDetermineMeaning
 DefinedReadIsMachineRead L7 proved definedReadIsMachineRead
