@@ -130,17 +130,19 @@ compiler/test-corpus            315        360        215        305         360
 # part builds for itself and runs a share of the group's tests, so a part
 # cannot take longer than the whole group, and each CPU column started at the
 # whole group's row above. Once a class has 20 runs of a part, the rule above
-# recomputes its row: the unit part's rows were recomputed on 2026-12-07 (below)
-# and differ from the whole group's. macOS runs each group whole, under the
-# rows above.
+# recomputes its row. The unit part rows were recomputed on 2026-12-07.
+# The receipts and rest rows were recomputed on 2026-12-12; the EPYC 9V45
+# receipts group keeps 315 s because the calculation gives a higher value
+# and its recorded maximum is 271.3 s. See time-budgets.md in the test-economy
+# investigation. macOS runs each group whole, under the rows above.
 check/unit-shard                470        565        435        565         385         -      -
 compiler/test-unit-shard        245        265        235        285         200         -      -
 check/corpus-walk               460        515        315        480         515         -      -
 compiler/test-corpus-walk       315        360        215        305         360         -      -
-check/corpus-receipts           460        515        315        480         515         -      -
-compiler/test-corpus-receipts   315        360        215        305         360         -      -
-check/corpus-rest               460        515        315        480         515         -      -
-compiler/test-corpus-rest       315        360        215        305         360         -      -
+check/corpus-receipts           440        505        315        430         325         -      -
+compiler/test-corpus-receipts   265        305        190        230         180         -      -
+check/corpus-rest               385        405        285        345         255         -      -
+compiler/test-corpus-rest       220        220        150        185         105         -      -
 
 # gate.yml, runtime group. The epyc-9v45 value was owner-set to 20 s on
 # 2026-10-13 (15 s failed eleven runs that did not touch the runtime, at most
