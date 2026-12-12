@@ -135,16 +135,31 @@ fn duplicate_calls_preserve_sites_without_expanding_twice() {
 
 #[test]
 fn first_excess_needs_no_suffix() {
-    let g = chain(3, &[1, 2], false);
+    let mut g = chain(3, &[1, 2], false);
+    for limit in [Limit::A, Limit::B(1), Limit::C(1)] {
+        let walk = g.bounded(limit).unwrap();
+        assert_eq!(walk.work.edges, 2);
+        assert_eq!(walk.work.expansions, 1);
+        // Root, queued child, and the key whose arrival proves excess.
+        assert_eq!(walk.work.distinct_keys, 3, "discovered through the excess");
+        assert_eq!(walk.work.expanded_keys, 1);
+        assert_eq!(walk.pending, 1);
+        let excess = walk.excess.as_ref().unwrap();
+        assert_eq!(excess.vectors.len(), 2);
+        assert_eq!(excess.target, 1);
+        assert_eq!(walk.paths().into_iter().collect::<BTreeSet<_>>(), BTreeSet::from([vec![1], vec![2]]));
+        println!("refusal\t{limit:?}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            walk.work.distinct_keys, walk.work.expanded_keys, walk.work.expansions,
+            walk.work.attempts, walk.work.edges, walk.work.repeats, walk.work.new_terms,
+            walk.pending, excess.target, excess.vectors.len());
+    }
+    // The excess can also be a key already discovered as a separate seed.
+    let x = g.terms.atom(8);
+    let child = g.terms.intern(Term::Type(2, vec![x]));
+    g.root(Origin::Site(9), key(1, &[child]));
     let walk = g.bounded(Limit::A).unwrap();
-    assert_eq!(walk.work.edges, 2);
-    assert_eq!(walk.work.expansions, 1);
-    // Root, queued child, and the key whose arrival proves excess.
-    assert_eq!(walk.work.distinct_keys, 3, "discovered through the excess");
-    let excess = walk.excess.as_ref().unwrap();
-    assert_eq!(excess.vectors.len(), 2);
-    assert_eq!(excess.target, 1);
-    assert_eq!(walk.paths().into_iter().collect::<BTreeSet<_>>(), BTreeSet::from([vec![1], vec![2]]));
+    assert!(walk.excess.is_some());
+    assert_eq!((walk.work.distinct_keys, walk.work.expanded_keys, walk.pending), (3, 1, 2));
 }
 
 #[test]
@@ -171,6 +186,7 @@ fn a_shared_key_keeps_both_origins_and_the_bound_vector() {
     assert!(walk.excess.is_none());
     assert_eq!(walk.counts, full.counts);
     assert_eq!(walk.work.distinct_keys, full.requests.len());
+    assert_eq!(walk.work.expanded_keys, full.requests.len());
     assert!(walk.work.expansions > walk.work.distinct_keys);
     assert!(walk.eligible[&3].contains(&Origin::Symbolic(1)));
     assert!(!walk.counts.by_origin.contains_key(&(3, Origin::Symbolic(1))));

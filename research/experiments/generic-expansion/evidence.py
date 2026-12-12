@@ -224,6 +224,7 @@ def check_pilot(records):
             expect("probe controls", report.get("probe_controls"), list(probe_controls()))
         if side == "base":
             expect("model tests", report.get("model"), sorted(MODEL_TESTS))
+            check_refusals(report.get("refusals", {}))
         row = records[side, "pilot"]
         expect("input", row.get("input"), "pilot.wf")
         expect("source bytes", row.get("bytes"), (HERE / "pilot.wf").stat().st_size)
@@ -245,34 +246,88 @@ def check_pilot(records):
             check_probe(row["probe"], row["llvm_sha256"])
 
 
+def check_pilot_graph(phase, reading):
+    # This oracle is specific to pilot.wf. Resolve the trace's local IDs
+    # against actual source offsets and exact argument shapes, independently
+    # of the compiler's traversal and the order in which it saw the calls.
+    symbolic = phase == "symbolic"
+    source = (HERE / "pilot.wf").read_bytes()
+    first = source.index(b"leaf::<")
+    offsets = [first, source.index(b"leaf::<", first + 1), source.index(b"fork::<")]
+    sites = sorted(reading["sites"], key=lambda row: row[2])
+    expect("written position", [(file, start) for _, file, start in sites],
+           [("pilot.wf", offset) for offset in offsets])
+    expect("written calls", reading["written_calls"], len(sites))
+    left, right, root = [site for site, _, _ in sites]
+    expect("distinct sites", len({left, right, root}), 3)
+    if not all(type(site) is int and 0 <= site < reading["syntax_nodes"] for site in (left, right, root)):
+        raise Mismatch("site outside syntax")
+
+    declarations = {}
+    for _, decl, name, _ in reading["keys"]:
+        expect("declaration identity", declarations.setdefault(name, decl), decl)
+    same_members("declarations", set(declarations), {"main", "fork", "leaf"})
+    expect("declaration count", len(set(declarations.values())), 3)
+    fork = declarations["fork"]
+    nodes = {index: tuple(value) for index, *value in reading["nodes"]}
+    expect("node IDs", len(nodes), len(reading["nodes"]))
+    if not all(type(i) is int and 0 <= i < reading["terms"] for i in nodes):
+        raise Mismatch("term outside table")
+    by_value = {value: index for index, value in nodes.items()}
+    expect("argument identity", len(by_value), 4 if symbolic else 2)
+    expect("shared terms", len(nodes), len(by_value))
+    expected = {("main", ())}
+    try:
+        concrete = by_value["U8",]
+        for term in ([concrete, by_value["param", fork, 0]] if symbolic else [concrete]):
+            expected.add(("fork", (term,)))
+            expected.add(("leaf", (by_value["Box", term],)))
+    except KeyError as error:
+        raise Mismatch(f"argument identity: missing {error}") from error
+    instances = {(name, tuple(args)): i for i, _, name, args in reading["keys"]}
+    same_members("instance key", set(instances), expected)
+    expect("shared keys", len(reading["keys"]), len(instances))
+    expect("key IDs", len(set(instances.values())), len(instances))
+    edges = [(root, "main", "fork", instances["main", ()], instances["fork", (concrete,)])]
+    origins = []
+    for name, args in expected:
+        if name == "fork":
+            caller = instances[name, args]
+            target = instances["leaf", (by_value["Box", args[0]],)]
+            edges.extend((site, "fork", "leaf", caller, target) for site in (left, right))
+            origin = ("site", root) if args == (concrete,) else ("symbolic", fork)
+            origins.append((*origin, target))
+    actual = list(map(tuple, reading["edges"]))
+    expect("duplicate edge", len(set(actual)), len(actual))
+    reconcile(actual, edges)
+    expect("edge coverage", reading["distinct_edges"], len(actual))
+    expect("pilot requests", reading["requests"], len(actual))
+    expect("implicit origins", sorted(map(tuple, reading["origins"])), sorted(origins))
+    return sites, declarations, reading["syntax_nodes"]
+
+
 def check_probe(probe, digest):
     expect("probe emission", probe["trace_sha256"], digest)
     expect("trace control", probe["stock_trace"], "absent")
     phases = probe["phases"]
-    for phase in ("concrete", "symbolic"):
+    same_members("phase coverage", set(phases), {"preflight", "concrete", "symbolic"})
+    reference = None
+    for phase in ("preflight", "concrete", "symbolic"):
         reading = phases[phase]
         check_reading(reading, ("syntax_nodes", "written_calls", "requests", "distinct_edges",
                                 "terms", "bodies", "renamed", "analyses", "proof_roots"))
-        for field in ("syntax_nodes", "bodies", "terms"):
+        for field in ("syntax_nodes", "terms"):
             if not reading[field]:
                 raise Mismatch(f"no {field} in {phase}")
-        edges = reading["edges"]
-        expect("edge coverage", len(edges), reading["distinct_edges"])
-        if reading["requests"] < len(edges):
-            raise Mismatch("more edges than requests")
-        # Both call sites in fork must survive even when the second is
-        # already in the inventory. Compare their keys within this phase.
-        duplicate = [(site, caller, target) for site, name, callee, caller, target in edges
-                     if (name, callee) == ("fork", "leaf")]
-        multiplicity = 2 if phase == "symbolic" else 1
-        expect("fork sites", len({site for site, _, _ in duplicate}), 2)
-        expect("fork instances", len({caller for _, caller, _ in duplicate}), multiplicity)
-        expect("leaf instances", len({target for _, _, target in duplicate}), multiplicity)
-        for caller in {caller for _, caller, _ in duplicate}:
-            pair = [(site, target) for site, source, target in duplicate if source == caller]
-            expect("calls per fork", len(pair), 2)
-            expect("distinct sites", len({site for site, _ in pair}), 2)
-            expect("same target", len({target for _, target in pair}), 1)
+        if phase == "preflight":
+            for field in ("bodies", "renamed", "analyses", "proof_roots"):
+                expect("preflight " + field, reading[field], 0)
+        elif not reading["bodies"]:
+            raise Mismatch(f"no bodies in {phase}")
+        current = check_pilot_graph(phase, reading)
+        if reference is None:
+            reference = current
+        expect("written identities across phases", current, reference)
     expect("timing order", [trial["side"] for trial in probe["trials"]],
            ["stock", "instrument", "instrument", "stock"])
     for trial in probe["trials"]:
@@ -320,15 +375,21 @@ def damaged_probes():
     for label, path, replacement in (
         ("phase coverage", ("phases", "preflight"), None),
         ("absent analyses", ("phases", "preflight", "analyses"), None),
-        ("main replacement", ("phases", "concrete", "edges", -1), [12, "other", "fork", 4, 0]),
+        ("request: missing", ("phases", "concrete", "edges", -1), [12, "other", "fork", 4, 0]),
         ("duplicate edge", ("phases", "symbolic", "edges", -1), [10, "fork", "leaf", 0, 2]),
-        ("missing edge", ("phases", "preflight", "edges"), data["phases"]["preflight"]["edges"][:-1]),
-        ("extra edge", ("phases", "concrete", "edges"),
+        ("request: missing", ("phases", "preflight", "edges"), data["phases"]["preflight"]["edges"][:-1]),
+        ("request: extra", ("phases", "concrete", "edges"),
          data["phases"]["concrete"]["edges"] + [[11, "main", "fork", 4, 0]]),
         ("written position", ("phases", "concrete", "sites", 0, 2), 0),
         ("instance key", ("phases", "symbolic", "keys", 1, 3), [6]),
         ("argument identity", ("phases", "symbolic", "nodes", 3, 2), 8),
         ("implicit origins", ("phases", "symbolic", "origins", 0, 1), 10),
+        ("duplicate edge", ("phases", "concrete", "edges", 1, 0), 10),
+        ("request: missing", ("phases", "concrete", "edges", 1, 4), 3),
+        ("request: missing", ("phases", "symbolic", "edges", 2, 3), 5),
+        ("absent proof_roots", ("phases", "concrete", "proof_roots"), None),
+        ("emission hash", ("trials", 0, "sha256"), "1" * 64),
+        ("absent lower", ("trials", 1, "times_ns", "lower"), None),
     ):
         changed = deepcopy(data)
         parent = changed
@@ -345,28 +406,13 @@ def probe_controls():
     digest = "0" * 64
     data = probe_fixture()
     check_probe(data, digest)
-    for label, path, replacement in (
-        ("fork sites", ("phases", "concrete", "edges", 1, 0), 10),
-        ("leaf instances", ("phases", "concrete", "edges", 1, 4), 3),
-        ("fork instances", ("phases", "symbolic", "edges", 2, 3), 5),
-        ("absent proof_roots", ("phases", "concrete", "proof_roots"), None),
-        ("emission hash", ("trials", 0, "sha256"), "1" * 64),
-        ("absent lower", ("trials", 1, "times_ns", "lower"), None),
-    ):
-        changed = deepcopy(data)
-        parent = changed
-        for element in path[:-1]:
-            parent = parent[element]
-        if replacement is None:
-            del parent[path[-1]]
-        else:
-            parent[path[-1]] = replacement
+    for label, changed in damaged_probes():
         try:
             check_probe(changed, digest)
         except Mismatch as error:
             if not str(error).startswith(label):
                 raise
-            yield label
+            yield str(error)
         else:
             raise Mismatch(f"missed probe control {label}")
 
@@ -379,10 +425,22 @@ def trace_rows(path):
         kind, phase, *values = line.split("\t")
         if phase not in ("preflight", "concrete", "symbolic"):
             raise Mismatch(f"unexpected phase {phase}")
-        row = phases.setdefault(phase, {"edges": []})
+        row = phases.setdefault(phase, {"edges": [], "sites": [], "keys": [], "nodes": [], "origins": []})
         if kind == "edge":
             site, name, callee, caller, target = values
             row["edges"].append([int(site), name, callee, int(caller), int(target)])
+        elif kind == "site":
+            site, file, offset = values
+            row["sites"].append([int(site), file, int(offset)])
+        elif kind == "key":
+            instance, declaration, name, *arguments = values
+            row["keys"].append([int(instance), int(declaration), name, list(map(int, arguments))])
+        elif kind == "term":
+            index, tag, *operands = values
+            row["nodes"].append([int(index), tag, *map(int, operands)])
+        elif kind == "origin":
+            source, origin, instance = values
+            row["origins"].append([source, int(origin), int(instance)])
         elif kind == "counts" and "syntax_nodes" not in row:
             fields = ("syntax_nodes", "written_calls", "requests", "distinct_edges", "terms",
                       "bodies", "renamed", "analyses", "proof_roots")
@@ -574,6 +632,19 @@ def delivery_controls():
     read_records(timed, identity, data)
 
 
+REFUSAL_FIELDS = ("distinct_keys", "expanded_keys", "expansions", "attempts", "edges",
+                  "repeats", "new_terms", "pending", "target", "vectors")
+
+
+def check_refusals(refusals):
+    same_members("refusal controls", set(refusals), {"A", "B(1)", "C(1)"})
+    for limit, work in refusals.items():
+        # One seed and two resolved children, with one child queued at refusal.
+        expect(f"first refusal {limit}", work, dict(distinct_keys=3, expanded_keys=1,
+               expansions=1, attempts=3, edges=2, repeats=0, new_terms=2, pending=1,
+               target=1, vectors=2))
+
+
 def model_tests():
     # Run the candidate's standalone graph tests once per slice, in
     # preparation of the first side. The stock compiler is independent.
@@ -583,7 +654,8 @@ def model_tests():
                     "-O", "-C", "debug-assertions=yes", "-C", "overflow-checks=yes",
                     str(HERE / "controls.rs"), "-o", str(binary)], check=True)
     result = subprocess.run([*wrapper, "expansion-controls", "taskset", "-c", os.environ["MEASURE_CORE"],
-                             str(binary), "--test-threads=1", "--format=pretty", "--color=never"],
+                             str(binary), "--test-threads=1", "--format=pretty", "--color=never",
+                             "--show-output"],
                             stdout=subprocess.PIPE, text=True)
     if result.returncode:
         print(result.stdout, file=sys.stderr)
@@ -591,7 +663,15 @@ def model_tests():
     passed = [line.split()[1] for line in result.stdout.splitlines()
               if line.startswith("test ") and line.endswith(" ... ok")]
     expect("model tests", sorted(passed), sorted(MODEL_TESTS))
-    return sorted(passed)
+    refusals = {}
+    for line in result.stdout.splitlines():
+        if line.startswith("refusal\t"):
+            _, limit, *counts = line.split("\t")
+            if limit in refusals:
+                raise Mismatch(f"duplicate refusal {limit}")
+            refusals[limit] = dict(zip(REFUSAL_FIELDS, map(int, counts), strict=True))
+    check_refusals(refusals)
+    return sorted(passed), refusals
 
 
 def self_test():
@@ -603,16 +683,7 @@ def self_test():
     if os.environ["MEASURE_PIECES"] == PROBE:
         report["probe_controls"] = list(probe_controls())
     if os.environ["MEASURE_SIDE"] == "base":
-        check_probe(probe_fixture(), "0" * 64)
-        for label, damaged in damaged_probes():
-            try:
-                check_probe(damaged, "0" * 64)
-            except Mismatch as failure:
-                print(label, failure, flush=True)
-            else:
-                print("accepted damaged probe:", label, flush=True)
-        report["model"] = model_tests()
-        raise Mismatch("negative controls unexpectedly reached the end of preparation")
+        report["model"], report["refusals"] = model_tests()
     return report
 
 

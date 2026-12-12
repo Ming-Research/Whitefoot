@@ -74,8 +74,23 @@ these missing observations.
 
 ### Repeating the pilot with downloadable records
 
-Use the manual request above with a workflow that publishes
-`measurement-details`. Keep the two artifacts for **each** slice separate
+The workflow at `973459eac` publishes only the timing artifact. For the
+interface in #1114 at `a51aac446`, first verify that the dispatched main
+workflow and the declaration for `firn-check-time` both accept
+`publish_details`. Request these two inputs separately in the same
+manual measurement, with the trial commit as the candidate and the same
+0.2 wall resolution as above.
+
+| Input | Value |
+| --- | --- |
+| `arguments` | `generic-expansion=pilot` |
+| `publish_details` | `yes` |
+
+In that interface the default skips publication. After timing, download
+`measurement` and `measurement-details` from the same run. Staging or
+upload may fail with a warning even when timing passes. A missing file,
+failed comparison or unavailable artifact requires repeating the pilot
+before increasing the sample. Keep the two artifacts for **each** slice separate
 from other slices. The trial writes only `expansion-base.jsonl`,
 `expansion-twin.jsonl` and `expansion-candidate.jsonl` in the shared
 `details` directory. Each file contains a self-test record and one
@@ -103,8 +118,8 @@ observations unverified even when the timing job succeeds.
 
 ### Direct-call probe on the same input
 
-After the delivery pilot, use `arguments=generic-expansion=probe`
-with the same measurement. Pass `expansion-probe` after the round count
+After reconciling the delivery pilot, use `arguments=generic-expansion=probe`
+and `publish_details=yes` with the same measurement. Pass `expansion-probe` after the round count
 when reading this piece with `check-download`. The timed command remains
 the stock check on each side. The candidate's preparation also uses
 [a separate build](probe.sh) of the same candidate revision with the
@@ -122,10 +137,26 @@ set differences before emitting its own dense key numbers. Those numbers
 do not carry across phases. A repeated request increments the raw count
 even if the edge was already seen. Each row of the public edge list
 holds the site index, caller and target names, then their key numbers.
+The site table gives the logical record and starting byte offset. The
+key table maps each number to its declaration and ordered term IDs.
+The term table contains the argument nodes reached by those keys, with
+child IDs for shared terms. The implicit origin rows give the source kind,
+source identity and destination key. For this direct-call probe the observer
+propagates origins from the seed keys along observed edges, resetting at
+applications that the lexical binder test in FN-6 finds closed. The
+model separately computes closure from the written terms.
 
 For the two calls in the fixture, expect two sites for one concrete
 caller and two sites each for the canonical and concrete callers in the
 symbolic validation view. Each pair must reach a single leaf key.
+The prelude contains `ensures` clauses, so selector preflight runs too
+(`check_semantics_attempt` in `compiler/src/semantic/check.rs`). It
+discovers the concrete calls before checking bodies. The downloaded
+trace must include the call from main to fork in all three phases, with
+the three written sites and their declaration identities consistent
+across phases. The reader checks the complete edge sets against the
+fixture's offsets and argument shapes, including the symbolic binder
+of fork and both kinds of implicit origin.
 The probe at `6e241740ccb0d3aed36671099e9d8307578eaaf3` points both
 commands at the stock compiler. The second read should fail with
 `missing compiler trace`. Every probe also checks that the stock compiler
@@ -182,6 +213,17 @@ The walk examines at most P × H edges, including the edge that stops
 it, and attempts at most R + P × H insertions. Repeat arrivals require
 lookup but do not enqueue a second copy. The same bounds cover recursive
 resets once the written graph satisfies FN-6.
+
+The work counters in a refusal distinguish three quantities.
+`distinct_keys` counts the union of roots and resolved destinations
+through the excess edge, including its destination once even when that
+key was already a seed. `expanded_keys` counts distinct keys dequeued
+for expansion. `expansions` counts dequeued origin and key pairs. The
+excess edge supplies a witness without enqueuing another pair. In the
+first branching step with one root and two distinct destinations at
+K = 1, expect three discovered keys, one expanded key, one expansion
+and one still queued pair. The base self-test's `refusals` record keeps
+the counters, target and number of witness vectors for A, B(1) and C(1).
 
 Each examined direct edge visits the reachable open nodes of its written
 argument pattern once, processing the links of those nodes and the

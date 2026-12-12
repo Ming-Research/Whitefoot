@@ -97,6 +97,15 @@ pub(super) fn capture(cx: &TypeContext<'_>, scope: &CheckContext<'_>, templates:
             }
             let args = reader.arguments(scope, edge.node)?;
             assert_eq!(args.len(), template.parameters.len(), "incomplete written call at {site}");
+            // The observer uses FN-6's lexical binder test for origin resets.
+            // Graph::apply computes closure separately from the term graph.
+            let mut closed = true;
+            for arg in cx.finite_arguments(scope, edge.node, &mut Vec::new())? {
+                closed &= cx.closed_cycle_argument(scope, caller, &arg)?;
+            }
+            if closed {
+                reader.names.closed.insert(site);
+            }
             reader.graph.apply(caller.declaration.index(), site, Key { target, args });
         }
     }

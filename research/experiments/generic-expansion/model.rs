@@ -8,7 +8,7 @@ type Site = usize;
 type Vector = Vec<Id>;
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub struct Id(usize);
+pub struct Id(pub(super) usize);
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct Key {
@@ -45,6 +45,10 @@ pub struct Terms {
 }
 
 impl Terms {
+    pub(super) fn node(&self, id: Id) -> &Term {
+        &self.nodes[id.0]
+    }
+
     pub fn len(&self) -> usize {
         self.nodes.len()
     }
@@ -214,6 +218,10 @@ pub struct Full {
 }
 
 impl Graph {
+    pub(super) fn seeds(&self) -> &[State] {
+        &self.roots
+    }
+
     pub fn new(declarations: usize) -> Self {
         Self { terms: Terms::default(), roots: vec![], edges: vec![vec![]; declarations] }
     }
@@ -352,8 +360,11 @@ pub enum Limit {
 #[derive(Default, Debug)]
 pub struct Work {
     pub attempts: usize,
-    pub expansions: usize,
+    // Count a key when a root or resolved edge first supplies it, including
+    // the edge proving excess. Expansions count dequeued (origin, key) pairs.
     pub distinct_keys: usize,
+    pub expanded_keys: usize,
+    pub expansions: usize,
     pub repeats: usize,
     pub edges: usize,
     pub new_terms: usize,
@@ -433,8 +444,10 @@ impl Graph {
             ..Walk::default()
         };
         let mut queue = VecDeque::new();
+        let mut discovered = BTreeSet::new();
         for state in &self.roots {
             walk.work.attempts += 1;
+            discovered.insert(state.1.clone());
             if walk.parents.insert(state.clone(), None).is_none() {
                 queue.push_back(state.clone());
             } else {
@@ -454,6 +467,7 @@ impl Graph {
                 }
                 let Some(request) = &resolved[i] else { continue };
                 walk.work.attempts += 1;
+                discovered.insert(request.key.clone());
                 let origin = if request.closed {
                     Origin::Site(request.site)
                 } else {
@@ -473,7 +487,8 @@ impl Graph {
             }
         }
         walk.pending = queue.len();
-        walk.work.distinct_keys = cache.len();
+        walk.work.distinct_keys = discovered.len();
+        walk.work.expanded_keys = cache.len();
         walk.work.new_terms = walk.terms.nodes.len() - self.terms.nodes.len();
         Ok(walk)
     }
