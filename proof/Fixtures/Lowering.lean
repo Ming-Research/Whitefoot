@@ -277,20 +277,15 @@ def onePlace (sel : Sel) (k : Place → Row Pt) : Row Pt :=
   | .elems _ _ => .outside "a range used as one place"
 
 /-- An operand: its resolution, then a read of a bare place or a consumption. -/
-def leafRow (c : Ctx T) (b : Body T) (act : ActId) (idx : Nat) : Leaf T → (Held → Row Pt) → Row Pt
+def leafRow (b : Body T) (act : ActId) : Leaf T → (Held → Row Pt) → Row Pt
   | .lit v, k => k (.owned v)
   | .use p .bare, k => resolveRow b act p fun sel => onePlace sel fun q => .read q k
-  | .use p .move, k => resolveRow b act p fun sel => onePlace sel fun q =>
-    .consume q fun h =>
-      match ownRoot c p, p.steps with
-      | some x, _ :: _ => .consume (Place.binding act x) fun old =>
-        .write (Place.binding act (restName idx x)) old (k h)
-      | _, _ => k h
+  | .use p .move, k => resolveRow b act p fun sel => onePlace sel fun q => .consume q k
 
 /-- Operands in order. -/
-def leavesRow (c : Ctx T) (b : Body T) (act : ActId) (idx : Nat) : List (Leaf T) → (List Held → Row Pt) → Row Pt
+def leavesRow (b : Body T) (act : ActId) : List (Leaf T) → (List Held → Row Pt) → Row Pt
   | [], k => k []
-  | l :: ls, k => leafRow c b act idx l fun h => leavesRow c b act idx ls fun hs => k (h :: hs)
+  | l :: ls, k => leafRow b act l fun h => leavesRow b act ls fun hs => k (h :: hs)
 
 /-- The owned value a held value is, or unit. -/
 def ownedOf : Held → Owned
@@ -305,10 +300,10 @@ def srcValue : Src T → List Held → Held
 
 /-- A call's arguments: an owned operand's value, or the reference a place
 forms. -/
-def argsRow (c : Ctx T) (b : Body T) (act : ActId) (idx : Nat) : List (Arg T) → (List Held → Row Pt) → Row Pt
+def argsRow (b : Body T) (act : ActId) : List (Arg T) → (List Held → Row Pt) → Row Pt
   | [], k => k []
-  | .own l :: as, k => leafRow c b act idx l fun h => argsRow c b act idx as fun hs => k (h :: hs)
-  | .ref p :: as, k => resolveRow b act p fun sel => argsRow c b act idx as fun hs => k (heldOf sel :: hs)
+  | .own l :: as, k => leafRow b act l fun h => argsRow b act as fun hs => k (h :: hs)
+  | .ref p :: as, k => resolveRow b act p fun sel => argsRow b act as fun hs => k (heldOf sel :: hs)
 
 /-- Writes of values to bindings, in order. -/
 def writesRow (act : ActId) : List (String × Held) → Row Pt → Row Pt
@@ -353,9 +348,9 @@ index `k`, which names its temporaries. -/
 def evRow (c : Ctx T) (b : Body T) (act : ActId) (st : AState T) (k : Nat) (e : Ev T) (next : Row Pt) :
     Row Pt :=
   match e with
-  | .init x s => leavesRow c b act k s.leaves fun hs => .write (Place.binding act x) (srcValue s hs) next
+  | .init x s => leavesRow b act s.leaves fun hs => .write (Place.binding act x) (srcValue s hs) next
   | .assign p s =>
-    leavesRow c b act k s.leaves fun hs =>
+    leavesRow b act s.leaves fun hs =>
       let st' := (useLeaves c st s.leaves).1
       resolveRow b act p fun sel => onePlace sel fun q =>
         match targetJudgment c st' p with
@@ -369,15 +364,15 @@ def evRow (c : Ctx T) (b : Body T) (act : ActId) (st : AState T) (k : Nat) (e : 
     | some t => resolveRow b act (base.extend [.range t lo hi]) fun sel => .write (Place.binding act r) (heldOf sel) next
     | none => .outside "a range over a base of no known type"
   | .destructure l bs cov =>
-    leafRow c b act k l fun h =>
+    leafRow b act l fun h =>
       let part := fun (i : Nat) => Held.owned (((ownedOf h).at? [i]).getD .unit)
       writesRow act ((bs.map fun (x, i) => (x, part i)) ++ cov.map fun i => (coverName k i, part i)) next
   | .select l _ bs cov =>
-    leafRow c b act k l fun h =>
+    leafRow b act l fun h =>
       let part := fun (i : Nat) => Held.owned (((ownedOf h).at? [i]).getD .unit)
       writesRow act ((bs.map fun (x, i) => (x, part i)) ++ cov.map fun i => (coverName k i, part i)) next
   | .call _ args _ _ true =>
-    argsRow c b act k args fun hs =>
+    argsRow b act args fun hs =>
       writesRow act ((List.range hs.length).zip hs |>.map fun (i, h) => (tempName "arg" i, h)) next
   | .pop base x =>
     match b.placeTy cells base with
@@ -399,14 +394,14 @@ def lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (nod
   match e with
   | .scopeExit _ => .finish (.scopeExit (ends.map (Root.binding act)) rel next)
   | .call f args _ dest false =>
-    argsRow c b act k args fun hs => .finish (.call (f, 0) (bindingsOf L.prog[f]? hs) (dest.map (Place.binding act)) next)
+    argsRow b act args fun hs => .finish (.call (f, 0) (bindingsOf L.prog[f]? hs) (dest.map (Place.binding act)) next)
   | .update p f args _ =>
     resolveRow b act p fun sel => onePlace sel fun q =>
-      let rest := fun (h : Held) => argsRow c b act k args fun hs =>
+      let rest := fun (h : Held) => argsRow b act args fun hs =>
         .finish (.call (f, 0) (bindingsOf L.prog[f]? (h :: hs)) (some q) next)
       if targetConsumed c p then .consume q rest else .read q rest
   | .ret s _ =>
-    leavesRow c b act k ((s.map Src.leaves).getD []) fun hs =>
+    leavesRow b act ((s.map Src.leaves).getD []) fun hs =>
       match s.map fun s => srcValue s hs with
       | some (.owned v) => .finish (.ret (some v))
       | none => .finish (.ret none)
@@ -418,7 +413,7 @@ def lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (nod
       | i :: is => .consume (Place.binding act (tempName "arg" i)) fun h => writesRow act (paramBinds params[i]? h) (moves is)
     moves (List.range n)
   | .share x s t =>
-    leavesRow c b act k s.leaves fun hs =>
+    leavesRow b act s.leaves fun hs =>
       .finish (.create .shared (releaseWalk cells t) (ownedOf (srcValue s hs)) (Place.binding act x) next)
   | .branch p =>
     resolveRow b act p fun sel => onePlace sel fun q =>
@@ -540,7 +535,7 @@ def premiseFindings (L : Lowered) (m : Machine Pt) (f : Frame Pt) (here : String
       | .path ⟨.binding x, []⟩ =>
         (c.body.decl? x).isSome ||
           (match store.root? (.binding f.act x) with
-           | some (.owned v) => releasedTempFits cells node.evs x t v
+           | some (.owned v) => fitsTy cells t v
            | _ => true)
       | _ => true
     let walks : Bool :=

@@ -1803,7 +1803,7 @@ def walkOnShell : Lowered :=
     patch := [((0, 3), patchRow (fun _ v => v) fun c =>
       match c with
       | .scopeExit ends rel n =>
-        .scopeExit ends (rel.map fun (q, w) => if q == Place.binding ([], 0) (restName 0 "r") then (q, walkOrFirst w) else (q, w)) n
+        .scopeExit ends (rel.map fun (q, w) => if q == Place.binding ([], 0) "r" then (q, walkOrFirst w) else (q, w)) n
       | c => c)] }
 
 #guard premisesHold walkOnShell
@@ -2742,7 +2742,10 @@ def premisesButTyping (L : Lowered) : Bool :=
 
 The right side moves the only field of `h`, consuming the owner [WIN-3].
 The assignment initializes the complete dead binding [OWN-17, SET-1].
-At node 2 the new value must still be there after the row's releases. -/
+At node 2 the new value must still be there after the row's releases.
+The first graph puts both operations in one node. Its step accesses and
+releases match but the new value is missing. The second graph carries the
+right side across the old release before storing it. -/
 
 def rebuildFromField : Lowered :=
   { prog := [{
@@ -2753,10 +2756,11 @@ def rebuildFromField : Lowered :=
         nd [.scopeExit [["h"]]] [3],
         nd [retStatus 0] []] }] }
 
-#guard premisesHold rebuildFromField
+#guard accepted cells rebuildFromField.pr rebuildFromField.prog
+#guard unformedNodes rebuildFromField == [(0, 1)]
 #guard realizedThroughout (checkRun rebuildFromField)
-#eval expectEq "frame agreement before and after releasing the old owner"
-  (trailAt rebuildFromField (0, 2)) [(1, true), (0, true)]
+#eval expectEq "premature write in the unformed graph"
+  (trailAt rebuildFromField (0, 2)) [(1, true), (0, false)]
 
 /-- A right side held across the release of the old owner. -/
 def stagedRebuild : Lowered :=
@@ -2820,10 +2824,12 @@ def checkRebuild (what : String) (L : Lowered) (ends : List Nat) : IO Unit := do
     (true, some 0, [], true, ends.map (fun i => ([], i)))
 
 #eval checkRebuild "staged owner" stagedRebuild []
+#eval expectEq "frame agreement before and after releasing the old owner"
+  (trailAt stagedRebuild (0, 2)) [(1, true), (0, true)]
 #eval checkRebuild "two staged owners" (rebuildTwice true) [0, 1, 2]
-#eval checkRebuild "two owners in one node" (rebuildTwice false) [0, 1, 2]
+#guard unformedNodes (rebuildTwice false) == [(0, 4)]
 #eval checkRebuild "nested, next row" (nestedRebuild true) [0, 1, 2, 3]
-#eval checkRebuild "nested, same row" (nestedRebuild false) [0, 1, 2, 3]
+#guard unformedNodes (nestedRebuild false) == [(0, 8)]
 
 /-! ## A self transfer that goes on at a scope exit
 

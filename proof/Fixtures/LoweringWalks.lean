@@ -75,28 +75,24 @@ theorem fin_onePlace {sel : Sel} {k : Place → Row Pt} (hk : ∀ q, RowFinishes
   | one q => exact hk q
   | elems _ _ => exact .outside _
 
-theorem fin_leafRow {c : Ctx T} {b : Body T} {act : ActId} {idx : Nat} (l : Leaf T) {k : Held → Row Pt}
-    (hk : ∀ h, RowFinishes Q (k h)) : RowFinishes Q (leafRow c b act idx l k) := by
+theorem fin_leafRow {b : Body T} {act : ActId} (l : Leaf T) {k : Held → Row Pt}
+    (hk : ∀ h, RowFinishes Q (k h)) : RowFinishes Q (leafRow b act l k) := by
   cases l with
   | lit v => exact hk _
   | use p sp =>
     cases sp with
     | bare => exact fin_resolveRow fun _ => fin_onePlace fun _ => .read _ _ hk
-    | move =>
-      exact fin_resolveRow fun _ => fin_onePlace fun _ => .consume _ _ fun _ => by
-        split <;> first
-          | exact .consume _ _ fun _ => .write _ _ _ (hk _)
-          | exact hk _
+    | move => exact fin_resolveRow fun _ => fin_onePlace fun _ => .consume _ _ hk
 
-theorem fin_leavesRow {c : Ctx T} {b : Body T} {act : ActId} {idx : Nat} :
+theorem fin_leavesRow {b : Body T} {act : ActId} :
     ∀ (ls : List (Leaf T)) (k : List Held → Row Pt), (∀ hs, RowFinishes Q (k hs)) →
-      RowFinishes Q (leavesRow c b act idx ls k)
+      RowFinishes Q (leavesRow b act ls k)
   | [], _, hk => hk []
   | l :: ls, _, hk => fin_leafRow l fun _ => fin_leavesRow ls _ fun _ => hk _
 
-theorem fin_argsRow {c : Ctx T} {b : Body T} {act : ActId} {idx : Nat} :
+theorem fin_argsRow {b : Body T} {act : ActId} :
     ∀ (args : List (Arg T)) (k : List Held → Row Pt), (∀ hs, RowFinishes Q (k hs)) →
-      RowFinishes Q (argsRow c b act idx args k)
+      RowFinishes Q (argsRow b act args k)
   | [], _, hk => hk []
   | .own l :: args, _, hk => fin_leafRow l fun _ => fin_argsRow args _ fun _ => hk _
   | .ref _ :: args, _, hk => fin_resolveRow fun _ => fin_argsRow args _ fun _ => hk _
