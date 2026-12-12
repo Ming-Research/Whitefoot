@@ -3191,7 +3191,7 @@ def captureArgs (prime : Bool) : Lowered :=
         nd [.scopeExit [["x"]]] [3],
         nd [retStatus 0] []] },
     { params := [("p", "u64", .ref), ("y", "Pair", .own), ("z", "u64", .own), ("more", "bool", .own)],
-      locals := [("r", "u64", .ref)], row := [rowReads "p"],
+      locals := [("r", "u64", .ref)],
       nodes := [
         nd [.branch (B "more")] [1, 5],
         nd [.formRef "r" (at_ "y" [.field 0])] [2],
@@ -3222,8 +3222,8 @@ def copiedLocalArg : Lowered :=
     g.point == (1, 0) && heldTargets store p == [⟨.binding f.act "y", [0]⟩] &&
     lastBind after.trace p != lastBind m.trace p && !refValid after.trace p
   | _, _, _ => false)
-#eval expectEq "a reference copied from another operand" (firstUnrealized copiedLocalArg)
-  (some "function 1 node 3: what it leaves")
+#eval expectEq "a reference copied from another operand" ((checkRun copiedLocalArg).of "realizes")
+  ["function 1 node 3: what it leaves"]
 
 /-- A claim needs an old value. The first capture fills the temporaries,
 so these probes exercise the shared step premises independently of the
@@ -3247,8 +3247,8 @@ def checkCaptureClaim (write : Bool) : IO Unit := do
 #eval checkCaptureClaim false
 #guard (checkRun (claimAtCapture 2 true)).findings.isEmpty
 
-/-- The empty ranges have the same elements. Only their bases distinguish
-the two references read by the capture. -/
+/-- At the join, r can name either empty range, but this run picked p.
+Only the base distinguishes the two references read by the capture. -/
 def emptyRangeArgs : Lowered :=
   { prog := [{
       locals := [("a", "Array<u64>", .own), ("b", "Array<u64>", .own)],
@@ -3259,21 +3259,35 @@ def emptyRangeArgs : Lowered :=
         nd [.scopeExit [["a", "b"]]] [3],
         nd [retStatus 0] []] },
     { params := [("p", "Range<u64>", .ref), ("q", "Range<u64>", .ref), ("more", "bool", .own)],
+      locals := [("r", "Range<u64>", .ref)],
       nodes := [
-        nd [.branch (B "more")] [1, 3],
-        nd [.call 1 [.ref (via "p"), .ref (via "q"), .own (lit (bool false))] [] none true,
-          .scopeExit [["p", "q", "more"]]] [2],
+        nd [.branch (B "more")] [1, 6],
+        nd [.branch (B "more")] [2, 3],
+        nd [.formRef "r" (via "p")] [4],
+        nd [.formRef "r" (via "q")] [4],
+        nd [.call 1 [.ref (via "r"), .ref (via "q"), .own (lit (bool false))] [] none true,
+          .scopeExit [["p", "q", "r", "more"]]] [5],
         nd [.transfer 1 3] [],
-        nd [.scopeExit [["p", "q", "more"]]] [4],
+        nd [.scopeExit [["p", "q", "more"]]] [7],
         nd [retUnit] []] }],
     facts := [(0, .le 0 0), (0, .leLen 0 (B "a")), (0, .leLen 0 (B "b"))] }
 
-#eval checkRebuild "capture two empty ranges" emptyRangeArgs []
-#eval expectEq "capture with the other empty range's base" (firstUnrealized
-  { emptyRangeArgs with patch := [((1, 1), patchRow (fun q v =>
+def otherRangeBase : Lowered :=
+  { emptyRangeArgs with patch := [((1, 4), patchRow (fun q v =>
     match q with
     | ⟨.binding _ x, []⟩ => if x == tempName "arg" 0 then .range (Place.binding ([], 0) "b") [] else v
-    | _ => v) id)] }) (some "function 1 node 1: what it leaves")
+    | _ => v) id)] }
+
+#eval checkRebuild "capture two empty ranges" emptyRangeArgs []
+#guard (match stepAt otherRangeBase (1, 4), nodeAt? cells otherRangeBase.prog otherRangeBase.pr 1 4 with
+  | some (m, f, .ok store _ _), some (_, sa, _) =>
+    let b := Place.binding ([], 0) "b"
+    (resolve sa (via "r")).any (fun l => locHolds cells id m.store f.act l [] (some b)) &&
+    (m.store.root? (.binding f.act "r")).any (fun h => h.selects (.elems (Place.binding ([], 0) "a") [])) &&
+    (store.root? (.binding f.act (tempName "arg" 0))).any (fun h => h.selects (.elems b []))
+  | _ => false)
+#eval expectEq "capture with the other empty range's base" (firstUnrealized otherRangeBase)
+  (some "function 1 node 4: what it leaves")
 
 /-- A claim can still replace a scalar while the same node binds r to y. -/
 def scalarBesideRef : Lowered :=
