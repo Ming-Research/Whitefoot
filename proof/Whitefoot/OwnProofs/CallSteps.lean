@@ -49,7 +49,8 @@ theorem boundNames_nodup [DecidableEq Ty] {prog : Program Ty} {b : Body Ty}
     (h : namesFormed prog = true) (hb : b ∈ prog) : b.boundNames.Nodup := by
   unfold namesFormed at h
   have hbody := List.all_eq_true.mp h b hb
-  exact of_decide_eq_true (Bool.and_eq_true.mp hbody).1
+  rw [Bool.and_eq_true] at hbody
+  exact of_decide_eq_true hbody.1
 
 private theorem fold_bind_other (act : ActId) (r : Root) (args : List (String × Held)) (s : Store)
     (h : ∀ x ∈ args.map Prod.fst, r ≠ .binding act x) :
