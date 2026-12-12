@@ -86,7 +86,7 @@ premise.
 | 1 (item 817) | `Realizes.lean`, `References.lean`, `OwnProofs/Interface.lean`, `OwnProofs/Common.lean` | the six corrections of "Block D's instances", and the shared lemmas: a frame's agreement is the same under the valuations before and after a step of a realized run (`frameAgrees_of_capturesKept`), and the agreement of a frame and of the frames that wait depends on a machine only through its store, its trace and the frames' valuations | none |
 | 2, the skeleton | `OwnProofs/RowSteps.lean` | Proves `HeldFitsWithHoles` and derives `RowEventsAgree` from the eleven statements below by `rowEventsAgree_of_obligations` | parts 4 to 6 |
 | 3a (item 920), the steps' corrections | `Realizes.lean`, `OwnStatements.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowNext.lean` | the five corrections of the handoff (item 920's section below), the statement `CreateKeepsSuspended`, and the lemmas parts 3b and 3c share | none |
-| 3b, a step to a node of its function | `OwnProofs/RowNext.lean` | `GotoStepAgrees`, the transfer's edge to node 0 included; part 2's correction of a claim's write (item 1010), which it waited for, is merged | `RowEventsAgree`, E's `EdgeKeepsAgreement`, F's `SuspendedFramesAgree` |
+| 3b (item 1084), a step to a node of its function | `OwnProofs/RowNext.lean`, `OwnProofs/Joins.lean`, `Realizes.lean` | `gotoStepAgrees_of_obligations` derives `GotoStepAgrees`, including the transfer to node 0 | `RowEventsAgree`, E's `EdgeKeepsAgreement`, F's `SuspendedFramesAgree` |
 | 3c, a creation | `OwnProofs/RowCreate.lean` | `CreateStepAgrees` | `RowEventsAgree`, E's `EdgeKeepsAgreement`, F's `SuspendedFramesAgree` and `CreateKeepsSuspended`, part L1's `ReachableWellFormed` |
 | 4 (item 921), what a node's events establish | `OwnProofs/RowEstablished.lean` | `RowLiveFit`, `RowEntryTargetsFit` and `RowTemporariesFit` from `fitsAfter`, then `RowOwnersLive`, `RowEntriesApart`, `RowEntriesTyped`, `RowHeldWellFormed` (conjunct 9), `RowEntryHolder` and `RowLastBinding` | B's |
 | 5 (item 922), the judgment's soundness | `OwnProofs/RowInvalidation.lean` | `RowInvalidationSound` gives the absence of invalidation of the selected places and the range path at one access | B's, `OverlapSound` with its bounds read from the store |
@@ -121,11 +121,23 @@ What parts 3b and 3c need beside their premises, part 3a proves in
 store, trace and record; that no strand redirects a place, so a creation's
 handle lands on its node's binding; the state at the next node from the step
 clause at the machine reached; what does not change when the running frame
-moves within its function; and the valuations across the step. A transfer's
-node has no successor, so `EdgeKeepsAgreement` does not cover its edge to
-node 0: part 3b proves the entry's agreement from what a transfer leaves
-(`transferLeaves`, `entryHeld`) and the invariant's clauses on the argument
-temporaries, which part 3a's corrections make enough.
+moves within its function; and the valuations across the step.
+
+In part 3b an ordinary successor or backedge uses the row's output and
+`EdgeKeepsAgreement`. A self transfer has no such edge. Its row consumes
+the arguments and rebinds the parameters. The temporary, parameter and
+entry copy of each reference agree by `transferLeaves` and `entryHeld`.
+Each temporary supplies the targets' shapes and typed positions, even for
+a parameter absent from the effect row. The targets and range bases lie
+outside the activation, so the transfer's accesses preserve them. The
+induction for `reached_noRedirect_roots` also proves that populated roots
+exist, which turns a successful read into evidence of place existence.
+The corrected claim check below ensures the trace records the parameter's
+new binding. Together these facts establish agreement at `entryState`.
+`Joins.entry_transfer` carries it to the analysis's recorded input even
+when node 0 heads a loop. Both paths use the waiting-frame premise and
+transport the valuations to the machine reached. The theorem table leaves
+`GotoStepAgrees` open until the implication's premises are discharged.
 
 ## The frame invariant
 
@@ -1493,6 +1505,11 @@ the new binding (`RowEvent.ofWrite`). In `stepActs` the claim has no written
 value to check, and `Ev.boundRefs` lists formations and selections but no
 parameter of a transfer. The check on the destination therefore misses
 this binding even though the store passes `transferLeaves` and `entryHeld`.
+
+The correction extends the destination check in `stepActs` to reference
+parameters at a transfer. An ordinary write of the captured reference
+records its binding even when the value is unchanged. This keeps scalar
+claims and avoids a separate scan of the trace for each parameter.
 
 ### Block D's row at an atomic update
 

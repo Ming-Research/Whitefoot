@@ -24,8 +24,12 @@ its function (`stackRootTy_point`, `waitsHeldAt_point`,
 `suspendedAgree_point`); and the valuations of the running and the waiting
 frames across the step (`frameAgreesAt_of_valued`, `suspendedAgree_after`).
 
-The transfer to node zero needs every populated root to exist. The same
-induction that rules out redirection proves this property of the store.
+The proof of `gotoStepAgrees_of_obligations` combines row, edge and
+suspended-frame agreement. A self transfer instead binds the parameters
+anew at node zero. The row's accesses and binding records establish the
+entry invariant from the captured arguments. The same induction that
+rules out redirection proves that each populated root exists, so that
+reading a value at a reference target also establishes its existence.
 -/
 
 namespace Kernel
@@ -931,19 +935,15 @@ private theorem live_bind (s : AState Ty) (x y : String) :
 
 private theorem entry_live (b : Body Ty) (x : String) :
     x ∈ (entryState b).live ↔ ∃ t, (x, t, BindMode.own) ∈ b.params := by
+  suffices x ∈ (entryState b).live ↔
+      x ∈ ({} : AState Ty).live ∨ ∃ t, (x, t, BindMode.own) ∈ b.params by simpa using this
   unfold entryState
   generalize b.params = ps
-  suffices ∀ s : AState Ty, x ∈ (ps.foldl (fun st (y, _, m) =>
-      match m with
-      | .own => st.bind y
-      | .ref => st.bindRef y [.path ⟨.refParam y, []⟩]) s).live ↔
-      x ∈ s.live ∨ ∃ t, (x, t, BindMode.own) ∈ ps by
-    simpa using this {}
-  induction ps with
+  generalize ({} : AState Ty) = s
+  induction ps generalizing s with
   | nil => simp
   | cons p ps ih =>
     obtain ⟨y, t, mode⟩ := p
-    intro s
     rw [List.foldl_cons, ih]
     cases mode with
     | ref => simp [AState.bindRef]
@@ -1224,9 +1224,9 @@ private theorem effects (q : Root) : d.Effect q d.store d.es := by
       rcases shape with ⟨_, j, hj⟩ | ⟨hk, _⟩
       · rw [place, Store.put_root] at hp
         cases hp
-        refine ⟨fun _ hm => nomatch set_pair hm, .inr (.inl ⟨Store.root?_setRoot_self .., j, ?_⟩)⟩
-        rw [← eq, hj]
-        rfl
+        refine ⟨?_, .inr (.inl ⟨Store.root?_setRoot_self .., j, eq.symm.trans (congrArg Place.root hj)⟩)⟩
+        intro h hm
+        cases set_pair hm
       · simp [ha] at hk
     | @write _ v _ _ _ _ ha _ hp =>
       rcases shape with ⟨hk, _⟩ | ⟨_, y, hy, hplace⟩
@@ -1278,7 +1278,7 @@ private theorem effects (q : Root) : d.Effect q d.store d.es := by
       exact fun _ hm => congrArg (fun a : Access => a.place.root) (List.mem_singleton.mp hm)
     · intro us b
       cases move with
-      | write => unfold RowEvent.ofWrite; split <;> simp [eq.symm]
+      | write => unfold RowEvent.ofWrite; split <;> simp [Ne.symm eq]
       | _ => simp
 
 
@@ -1415,8 +1415,11 @@ private theorem argument_outside {h : Held}
       (match h.base with | some b => outsideAct d.act b | none => true) = true := by
   have ho := (d.input_root (ov_root?_mem hh)).1
   have ne : (d.act != d.act) = false := by simp
-  simpa only [passedOutside, arg_name, Bool.or_true, Bool.not_true, ne,
-    Bool.false_or, Bool.and_eq_true] using ho
+  simp only [passedOutside, arg_name, Bool.or_true, Bool.not_true, ne,
+    Bool.false_or, Bool.and_eq_true] at ho
+  refine ⟨ho.1, ?_⟩
+  have base := ho.2
+  cases hb : h.base <;> rw [hb] at base <;> exact base
 
 private theorem well_formed : heldWellFormed d.store d.act = true := by
   suffices ∀ p ∈ d.store.roots, passedOutside d.act p = true ∧ rangeHeldOk p = true from
@@ -1491,6 +1494,283 @@ private theorem owners : ownersLive d.store d.c.body d.act [] [] (entryState d.c
         · cases h <;> first | cases work | cases ref
 
 
+/-! ## The targets passed to the next invocation -/
+
+private theorem arg_index {n j : Nat} (hj : j < n) :
+    (List.range n).find? (tempName "arg" · == tempName "arg" j) = some j := by
+  cases he : (List.range n).find? (tempName "arg" · == tempName "arg" j) with
+  | none =>
+    have hn := List.find?_eq_none.mp he j (List.mem_range.mpr hj)
+    simp at hn
+  | some k =>
+    have same : "$arg" ++ toString k = "$arg" ++ toString j := beq_iff_eq.mp (List.find?_some he)
+    have rep : Nat.repr k = Nat.repr j := (String.append_right_inj _).mp same
+    rw [Nat.repr_inj.mp rep]
+
+private theorem typed_outside {q : Place} (ho : outsideAct d.act q = true) (ty : Ty) :
+    typedAt d.c.tc d.store d.rt ty q = typedAt d.c.tc d.m.store d.rt ty q := by
+  have same : ∀ u, typeUnder d.c.tc d.store u ⟨q.root, []⟩ q =
+      typeUnder d.c.tc d.m.store u ⟨q.root, []⟩ q := by
+    intro u
+    simp only [typeUnder, Store.get?_root, d.outside_root ho]
+  unfold typedAt
+  cases hr : q.root <;> rw [hr] at same <;> simp only [same]
+
+/-- Both names of each transferred reference inherit the typed positions
+of the argument, including those of parameters the row does not reach. -/
+private theorem typed_copy (hi : d.c.body.params[i]? = some (x, t, .ref)) {h : Held}
+    (hh : d.m.store.root? (.binding d.act (tempName "arg" i)) = some h) {y : String}
+    (hy : d.store.root? (.binding d.act y) = some h) :
+    bindingTyped d.c.tc d.store d.rt d.act t y = true := by
+  have hb := d.before
+  simp only [frameAgrees, refsTyped, Bool.and_eq_true] at hb
+  have old := List.all_eq_true.mp hb.1.2.1.2.1 i (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hi).1)
+  rw [hi] at old
+  have typed := (Bool.and_eq_true_iff.mp old).2
+  have outside := (d.argument_outside hh).1
+  unfold bindingTyped at typed ⊢
+  rw [hh] at typed
+  rw [hy]
+  cases h with
+  | owned => rfl
+  | ref q =>
+    have ho : outsideAct d.act q = true := by simpa [Held.targets] using outside
+    exact (d.typed_outside ho t).trans typed
+  | range b es =>
+    simp only [Held.targets, Option.getD_some] at outside
+    cases he : d.c.tc.elem t with
+    | none => simp [he] at typed
+    | some u =>
+      have ht : es.all (typedAt d.c.tc d.m.store d.rt u) = true := by simpa [he] using typed
+      exact List.all_eq_true.mpr fun q hm =>
+        (d.typed_outside (List.all_eq_true.mp outside _ hm) u).trans (List.all_eq_true.mp ht _ hm)
+
+private theorem typed : refsTyped d.c.tc d.store d.rt d.c.body d.act (entryState d.c.body) = true := by
+  refine Bool.and_eq_true_iff.mpr ⟨List.all_eq_true.mpr ?_, List.all_eq_true.mpr ?_⟩
+  · intro j hj
+    have lt := List.mem_range.mp hj
+    have hi := List.getElem?_eq_getElem lt
+    generalize d.c.body.params[j] = p at hi
+    obtain ⟨y, u, m⟩ := p
+    rw [hi]
+    cases m with
+    | own => rfl
+    | ref =>
+      obtain ⟨_, hh, _, he, _⟩ := d.reference hi
+      exact Bool.and_eq_true_iff.mpr ⟨Bool.or_eq_true_iff.mpr (.inr (d.typed_copy hi hh he)),
+        by simp [bindingTyped, d.cleared lt]⟩
+  · intro holder hm
+    obtain ⟨_, hp, _⟩ := entry_holder _ _ hm
+    obtain ⟨decl, j, _, hj⟩ := d.param hp
+    obtain ⟨_, hh, hy, _, _⟩ := d.reference hj
+    apply Bool.or_eq_true_iff.mpr
+    right
+    rw [holderTyped, decl]
+    exact d.typed_copy hj hh hy
+
+/-- A read of a target outside this activation still finds the same
+owned value. Existence also requires the root fact of the reached store. -/
+private theorem target_fit {q : Place} (ho : outsideAct d.act q = true)
+    (hf : holdsFitExcept d.c.tc d.m.store t q [] = true) :
+    holdsFitExcept d.c.tc d.store t q [] = true ∧ d.store.placeExists q = true := by
+  have get : d.store.get? q = d.m.store.get? q := by
+    simp only [Store.get?, d.outside_root ho]
+  have fit : holdsFitExcept d.c.tc d.store t q [] = true := by
+    unfold holdsFitExcept
+    rw [get]
+    exact hf
+  refine ⟨fit, ?_⟩
+  have root : ∀ r, (d.store.root? r).isSome = true → d.store.rootExists r = true := by
+    intro r hr
+    obtain ⟨h, hh⟩ := Option.isSome_iff_exists.mp hr
+    exact d.roots r h (ov_root?_mem hh)
+  cases hg : d.store.get? q with
+  | none => simp [holdsFitExcept, exemptUnder, hg] at fit
+  | some v =>
+    cases v with
+    | owned => exact (rel_placeExists_of_get root hg).1
+    | _ => simp [holdsFitExcept, exemptUnder, hg] at fit
+
+private theorem selection (hi : d.c.body.params[i]? = some (x, t, .ref)) {h : Held}
+    (hh : d.m.store.root? (.binding d.act (tempName "arg" i)) = some h)
+    {ts : List Place} (ht : h.targets = some ts) :
+    selFitsExcept d.c.tc d.store [] t h.sel? = true ∧ ts.all d.store.placeExists = true := by
+  have hb := d.before
+  simp only [frameAgrees, fitsIn, Bool.and_eq_true] at hb
+  have fit := List.all_eq_true.mp hb.1.1.1.2 _ (root_mem hh)
+  have outside := (d.argument_outside hh).1
+  rw [ht, Option.getD_some] at outside
+  have index := arg_index (List.getElem?_eq_some_iff.mp hi).1
+  cases h with
+  | owned => cases ht
+  | ref q =>
+    cases ht
+    have old : holdsFitExcept d.c.tc d.m.store t q [] = true := by
+      simpa [arg_name, index, hh, hi, Held.sel?, selFitsExcept] using fit
+    have ok := d.target_fit (q := q) (by simpa using outside) old
+    exact ⟨ok.1, by simp [ok.2]⟩
+  | range b es =>
+    cases ht
+    cases he : d.c.tc.elem t with
+    | none => simp [arg_name, index, hh, hi, Held.sel?, selFitsExcept, he] at fit
+    | some u =>
+      have old : (es.all fun q => holdsFitExcept d.c.tc d.m.store u q []) = true := by
+        simpa [arg_name, index, hh, hi, Held.sel?, selFitsExcept, he] using fit
+      have ok := fun q hq => d.target_fit (List.all_eq_true.mp outside q hq) (List.all_eq_true.mp old q hq)
+      simp only [Held.sel?, selFitsExcept, he]
+      exact ⟨List.all_eq_true.mpr (fun q hq => (ok q hq).1), List.all_eq_true.mpr (fun q hq => (ok q hq).2)⟩
+
+private theorem selects {h : Held} {ts : List Place}
+    (he : d.store.root? (.binding d.act (entryName x)) = some h) (ht : h.targets = some ts) :
+    locHolds d.c.tc d.val d.store d.act (.path ⟨.refParam x, []⟩) ts h.base = true := by
+  cases h <;> cases ht <;>
+    simp [locHolds, locSelects, concretize, rootSel, he, Held.base, Loc.boundedAt, boundedIn, Loc.known]
+
+
+/-! ## Validity from the binding recorded in the row -/
+
+private theorem trace_note : ∀ (as : List Access) (m : Machine P), (m.noteClaims as).trace = m.trace
+  | [], _ => rfl
+  | a :: as, m => by
+    have ih := trace_note as
+    unfold Machine.noteClaims at ih ⊢
+    rw [List.foldl_cons, ih]
+    split <;> (try split) <;> rfl
+
+private def event (e : RowEvent) : Event := ⟨d.s, e.toEvKind, d.m.originOf d.s⟩
+
+private theorem trace_row :
+    (d.m.afterRow d.s d.store d.es).trace.toList = d.m.trace.toList ++ d.es.map d.event := by
+  rw [Machine.afterRow, trace_note]
+  simp only [Machine.emit, d.record, if_true, Array.toList_append, List.toList_toArray, List.map_map]
+  rfl
+
+/-- A fold that takes a fixed value at one index and keeps it thereafter. -/
+private theorem last_update {α : Type} {i n : Nat} {f : α → Nat → α} {init v : α} (lt : i < n)
+    (atIndex : ∀ a, f a i = v) (later : ∀ k, i < k → f v k = v) :
+    (List.range n).foldl f init = v := by
+  induction n with
+  | zero => omega
+  | succ n ih =>
+    rw [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil]
+    by_cases eq : i = n
+    · subst n; exact atIndex _
+    · rw [ih (by omega)]
+      exact later n (by omega)
+
+/-- Locate the row's last binding in the whole history and identify the
+only records that can still affect its validity. -/
+private theorem last_record {r : Root} {ts : List Place} {base : Option Place}
+    (log : Logged d.es r ts base) :
+    ∃ j, lastBind (d.m.afterRow d.s d.store d.es).trace r = some (j, ts, base) ∧
+      ∀ k, j < k → ∀ e, (d.m.afterRow d.s d.store d.es).trace[k]? = some e →
+        ∃ recd ∈ d.es, e = d.event recd := by
+  obtain ⟨pre, post, eq, hn⟩ := log
+  let trace := (d.m.afterRow d.s d.store d.es).trace
+  let left := d.m.trace.toList ++ pre.map d.event
+  let bind := d.event (.refBind r ts base)
+  have all : trace.toList = left ++ bind :: post.map d.event := by
+    refine d.trace_row.trans ?_
+    rw [eq, List.map_append, List.map_cons, ← List.append_assoc]
+  have here : trace[left.length]? = some bind := by
+    rw [← Array.getElem?_toList, all, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
+    rfl
+  have after : ∀ k, left.length < k → ∀ e, trace[k]? = some e → ∃ recd ∈ post, e = d.event recd := by
+    intro k hk e he
+    rw [← Array.getElem?_toList, all, List.getElem?_append_right (by omega),
+      show k - left.length = (k - left.length - 1) + 1 by omega, List.getElem?_cons_succ] at he
+    obtain ⟨recd, hm, he⟩ := List.mem_map.mp (List.mem_of_getElem? he)
+    exact ⟨recd, hm, he.symm⟩
+  refine ⟨left.length, ?_, ?_⟩
+  · change lastBind trace r = _
+    unfold lastBind
+    refine last_update (Array.getElem?_eq_some_iff.mp here).1 ?_ ?_
+    · intro a
+      rw [here]
+      simp [bind, event, RowEvent.toEvKind]
+    · intro k hk
+      cases he : trace[k]? with
+      | none => rfl
+      | some e =>
+        obtain ⟨recd, hm, rfl⟩ := after k hk e he
+        cases recd with
+        | access => rfl
+        | refBind q us b =>
+          have ne : q ≠ r := by
+            rintro rfl
+            exact hn us b hm
+          simp [event, RowEvent.toEvKind, ne]
+  · intro k hk e he
+    obtain ⟨recd, hm, h⟩ := after k hk e he
+    exact ⟨recd, by rw [eq]; exact List.mem_append_right _ (List.mem_cons_of_mem _ hm), h⟩
+
+/-- All accesses in the row are to this activation. Even when the range
+has no elements its base is outside, so its path survives too. -/
+private theorem avoids {u : Access} {v : Option Held} (hu : RowEvent.access u v ∈ d.es)
+    {ts : List Place} {base : Option Place}
+    (ho : ts.all (outsideAct d.act) = true)
+    (hb : (match base with | some b => outsideAct d.act b | none => true) = true)
+    {ev : InvEv Place Root} (he : ev = .write u.place ∨ ev = .consume u.place) :
+    ts.any (invalidates machineRel ev) = false ∧ base.any (rangePathEnds ev) = false := by
+  have localAccess : ∃ y, u.place.root = .binding d.act y := by
+    have hm : u ∈ RowEvent.accesses d.es := List.mem_filterMap.mpr ⟨_, hu, rfl⟩
+    rcases d.shape hm with ⟨_, j, hj⟩ | ⟨_, y, _, hy⟩
+    · exact ⟨_, congrArg Place.root hj⟩
+    · exact ⟨_, congrArg Place.root hy⟩
+  obtain ⟨y, hy⟩ := localAccess
+  have ne : ∀ q, outsideAct d.act q = true → q.root ≠ u.place.root := by
+    intro q h eq
+    simp [outsideAct, eq, hy] at h
+  constructor
+  · apply List.any_eq_false.mpr
+    intro q hq
+    have diff := ne q (List.all_eq_true.mp ho _ hq)
+    rcases he with rfl | rfl <;> simp [invalidates, machineRel, Place.covers, diff, Ne.symm diff]
+  · cases base with
+    | none => rfl
+    | some b =>
+      have diff := ne b hb
+      rcases he with rfl | rfl <;> simp [rangePathEnds, invalidates, rangePathRel, Place.covers, diff]
+
+private theorem valid (hp : (x, t, .ref) ∈ d.c.body.params) {h : Held}
+    (hh : d.m.store.root? (.binding d.act (tempName "arg" i)) = some h)
+    (hx : d.store.root? (.binding d.act x) = some h)
+    {ts : List Place} (ht : h.targets = some ts) :
+    refValid (d.m.afterRow d.s d.store d.es).trace (.binding d.act x) = true := by
+  obtain ⟨j, last, after⟩ := d.last_record (d.logged hp hx ht)
+  obtain ⟨outside, base⟩ := d.argument_outside hh
+  rw [ht, Option.getD_some] at outside
+  rw [refValid, refValidWith, last]
+  apply List.all_eq_true.mpr
+  intro k hk
+  have lt := of_decide_eq_true (List.mem_filter.mp hk).2
+  cases he : (d.m.afterRow d.s d.store d.es).trace[k]? with
+  | none => rfl
+  | some e =>
+    obtain ⟨recd, hm, rfl⟩ := after k lt e he
+    cases recd with
+    | refBind => rfl
+    | access u v =>
+      have w := d.avoids hm outside base (ev := .write u.place) (.inl rfl)
+      have c := d.avoids hm outside base (ev := .consume u.place) (.inr rfl)
+      cases kind : u.kind <;> cases mark : u.updateTarget <;>
+        simp [event, RowEvent.toEvKind, invEvOf, kind, mark, w.1, w.2, c.1, c.2]
+
+private theorem agrees : frameAgrees d.c.tc d.val d.store (d.m.afterRow d.s d.store d.es).trace
+    d.rt d.c.body d.act [] [] (entryState d.c.body) = true := by
+  simp only [frameAgrees, Bool.and_eq_true]
+  refine ⟨⟨⟨d.fits, d.owners⟩, ⟨⟨d.rows_apart, d.typed⟩, d.well_formed⟩⟩, List.all_eq_true.mpr ?_⟩
+  intro holder hm
+  obtain ⟨ty, hp, targets⟩ := entry_holder _ _ hm
+  obtain ⟨decl, j, _, hj⟩ := d.param hp
+  obtain ⟨h, old, bound, copy, ok⟩ := d.reference hj
+  obtain ⟨ts, ht⟩ := Option.isSome_iff_exists.mp ok
+  obtain ⟨fit, existsAll⟩ := d.selection hj old ht
+  have valid := d.valid hp old bound ht
+  have selects := d.selects copy ht
+  simp [targets, bound, ht, selects, existsAll, valid, heldFits, decl, fit]
+
+
 end Handoff
 
 end SelfTransfer
@@ -1538,12 +1818,9 @@ private theorem transfer_live {R : Realized C P Ty} {fn j : Nat} {b : Body Ty}
 
 end
 
-/-- Assemble the running frame and the suspended stack, leaving only
-the agreement of the freshly bound parameters to the transfer proof. -/
-private theorem goto_of_entry
-    (entry : ∀ (P Ty : Type) [DecidableEq Ty] (d : SelfTransfer.Handoff P Ty),
-      frameAgrees d.c.tc d.val d.store (d.m.afterRow d.s d.store d.es).trace d.rt d.c.body d.act [] []
-        (entryState d.c.body) = true)
+/-- The step to the next node of this function, including a self transfer
+to its entry [FN-10]. Both paths retain the waiting frames. -/
+theorem gotoStepAgrees_of_obligations
     (row : RowEventsAgree) (edge : EdgeKeepsAgreement) (waiting : SuspendedFramesAgree) :
     GotoStepAgrees := by
   intro C P Ty code dec R m m' s st f callers store evs n hfrom hp hm hfr hres
@@ -1622,7 +1899,7 @@ private theorem goto_of_entry
       obtain ⟨ne, _⟩ := List.getElem?_eq_some_iff.mp hnd
       have enter := Joins.entry_transfer ne (Realized.ins_of_stateAt hb ha')
       apply enter.agrees (Joins.entry_good b)
-      refine entry P Ty {
+      refine SelfTransfer.Handoff.agrees (P := P) (Ty := Ty) {
         c := ctxAt R.tc (R.pr fn) b j, fn, a, val := R.val m f,
         rt := R.rootTy st.frames, m, s, act := f.act, store, es := evs, reach := st.reach,
         row := Code.rowAt R.code f.point f.act, next := n, record := hag.1, roots,
@@ -1640,7 +1917,7 @@ private theorem goto_of_entry
         obtain ⟨⟨x, ty, mode⟩, mem, eq⟩ := List.any_eq_true.mp (List.all_eq_true.mp hrow e hmemb)
         simp only [Bool.and_eq_true, beq_iff_eq] at eq
         exact ⟨ty, by rw [← eq.1, ← eq.2]; exact mem⟩
-      · simpa only [nodeAccesses, nodeAccessesFrom, List.append_nil] using ac
+      · simpa only [nodeAccesses, nodeAccessesFrom, List.append_nil, Control.pendingDest, ctxAt] using ac
       · intro x ty hparam u v hmem hu
         have hc := List.all_eq_true.mp acts.1.1 (.access u v) hmem
         have hit : (b.params.any fun (y, _, mode) => mode == .ref && u.place == Place.binding f.act y) = true :=
