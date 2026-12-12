@@ -617,13 +617,11 @@ def CallAliasing : Prop :=
 
 /-- The effect-cover lemma: in a realized run, every write a step makes to
 storage outside its own activation is under a place a `writes` entry of its
-function's effect row names there. The program's rows cover what each body
-reaches through its reference parameters (`rowsCover`, a premise of
-`RealizesProgram` that follows from EFF-1's and EFF-2's judgments [EFF-1,
-EFF-2] once #762 reads chapter 7's and chapter 9's views from one program). Its
-proof takes the
-frame invariant (`FramesAgree`) as a premise, as `CallAliasing`'s does, and
-follows from `WritesUnderRow`, which takes the running frame's agreement. -/
+function's effect row names there. The `rowsCover` premise of
+`RealizesProgram` checks resolution [REF-1] and coverage [EFF-1, EFF-2].
+Deriving it from the resolved accesses that part L6 judges requires #762
+to read chapter 7's and chapter 9's views from one program. The same
+selected place gives the cover below an entry target in `WritesUnderRow`. -/
 def EffectCover : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
     (f : Frame P) (fn j : Nat) (b : Body Ty), R.runs m st f fn j → R.prog[fn]? = some b →

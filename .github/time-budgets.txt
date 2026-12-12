@@ -169,9 +169,12 @@ linux-runtime-tsan              15         15         15         15          15 
 # slowest run, rounded up to 5 s, with the 10 s floor. Seven runs set the
 # first 16 rows; windows-bounded-connect, a step main added after them, is set
 # from eight runs of the job on 2026-11-26, in which every other row held.
+# The reduced windows-host diagnostic took at most 4.05 s in the 2026-12-12
+# comparison, giving the 10 s floor (time-budgets.md, "Windows host inventory
+# overrun").
 windows-llvm-mingw              -          -          -          -           -           -      25
 windows-clang-identity          -          -          -          -           -           -      10
-windows-host                    -          -          -          -           -           -      40
+windows-host                    -          -          -          -           -           -      10
 windows-test-images             -          -          -          -           -           -      15
 windows-image-imports           -          -          -          -           -           -      10
 windows-sched-deque             -          -          -          -           -           -      10

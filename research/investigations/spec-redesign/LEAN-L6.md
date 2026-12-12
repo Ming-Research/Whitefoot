@@ -283,7 +283,9 @@ access gives no step taken there a new object or a shared effect.
   own reading of rules of calls over chapter 7's view, and follows from
   judgments of the same program once #762 reads both views from it:
   `tailArgsFromParams` from FN-10 (`fn10Check`), `rowsCover` from EFF-1 and
-  EFF-2 (`eff1Check`, `eff2Check`), `writesFromRows` and `refArgsApart` from
+  EFF-2 (`eff1Check`, `eff2Check`) once each path or cover anchor in L4
+  resolves to the path read by L6 [REF-1] (see "Block F's cover" in
+  `LEAN-L4.md`), `writesFromRows` and `refArgsApart` from
   EFF-5 (`eff5Check`), and `callsTyped` from judgments of several parts: one
   argument per parameter from GRAM-8 (part L2's `namesFailures`, which
   refuses a call that does not name its callee's parameters in declared

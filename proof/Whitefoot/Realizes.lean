@@ -736,29 +736,30 @@ def Ev.calledRow (prog : Program Ty) : Ev Ty → Option (List (Nat × RowCat × 
   | .update _ f args ws => (prog[f]?).map fun cb => (substRow cb args 1, ws)
   | _ => none
 
-/-- Whether a location rooted at a reference parameter lies under an entry of
-that parameter in a row, a `writes` entry where `write`: the entry's place is
-the location's known prefix of its length, judged one place. A location
-rooted elsewhere is no row's. -/
+/-- Whether the path or cover anchor used for attribution is resolved
+[REF-1, OWN-7] and, for a reference parameter, lies under an entry of that
+parameter in the row, a `writes` entry where `write`. A remaining referent
+step could select a different root from the one the row judges [EFF-2]. -/
 def underRow (tc : TypeCells Ty) (pr : Query Ty → Bool) (row : List RowEntry) (write : Bool) (l : Loc Ty) :
     Bool :=
-  match l.root with
-  | .refParam x =>
-    row.any fun e =>
-      let w : RPlace Ty := e.path.place
-      e.path.param == x && (!write || e.cat == .writes) && decide (w.steps.length ≤ l.known.steps.length) &&
-        judge tc pr w (l.known.take w.steps.length) == .same
-  | _ => true
+  !l.known.hasDeref &&
+    match l.root with
+    | .refParam x =>
+      row.any fun e =>
+        let w : RPlace Ty := e.path.place
+        e.path.param == x && (!write || e.cat == .writes) && decide (w.steps.length ≤ l.known.steps.length) &&
+          judge tc pr w (l.known.take w.steps.length) == .same
+    | _ => true
 
 /-- Whether every function's effect row covers what its body reaches through
 its reference parameters [EFF-1, EFF-2]: every access a node makes there, a
 write or a consumption under a `writes` entry; every entry of a callee's row,
 substituted at the call, the callee's `writes` under a `writes` entry; and an
 atomic update's target, which its commit writes, under a `writes` entry.
-Locations are resolved in the state before each event. It is a premise of
-`RealizesProgram`, read over chapter 7's view; once #762 reads that view and
-chapter 9's from one program, it follows from EFF-1's and EFF-2's judgments of
-the same program (part L6's `eff1Check` and `eff2Check`). -/
+Each path or cover anchor must be resolved in the state before its event
+[REF-1]. To derive this premise of `RealizesProgram`, #762 must relate those
+locations in chapter 7's view to the resolved accesses of the same program
+that part L6's `eff1Check` and `eff2Check` judge in chapter 9's view. -/
 def rowsCover (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : Program Ty) : Bool :=
   programEvsAll tc pr prog fun _ b c st e =>
     let under := fun (write : Bool) (l : Loc Ty) => underRow c.tc c.proves b.row write l
