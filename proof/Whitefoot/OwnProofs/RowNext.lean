@@ -5,6 +5,7 @@ import Whitefoot.OwnProofs.RowSteps
 import Whitefoot.OwnProofs.Joins
 import Whitefoot.OwnProofs.Consequences
 import Whitefoot.RelProofs
+import Std.Data.String.ToNat
 
 /-!
 # Part L4, block D, part 3: steps within a function and data shared with creation
