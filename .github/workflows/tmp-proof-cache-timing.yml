@@ -2,7 +2,6 @@ name: Compare Lean cache cleanup
 
 on:
   push:
-    branches: ['work-1087-*']
     paths: ['.github/workflows/tmp-proof-cache-timing.yml']
 
 jobs:
