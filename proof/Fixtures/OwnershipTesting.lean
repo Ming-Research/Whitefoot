@@ -725,7 +725,22 @@ def table (moving : Bool) : TypeCells T :=
     segmented := fun t => t == "Segments<u64>"
     segmentExtent := fun _ => extent moving }
 
-example (moving : Bool) : LawfulCells (table moving) := by
+/-- Both tables keep each segment within the run, even when the middle
+boundary changes between writes. -/
+private theorem extentBound (moving : Bool) (t : T) (_ : (table moving).segmented t = true)
+    (v : Owned) (i a b : Nat) (_ : windowShaped (table moving) t v = true)
+    (h : (table moving).segmentExtent t v i = some (a, b)) :
+    ∃ n, storedLen v = some n ∧ a ≤ b ∧ b ≤ n := by
+  change extent moving v i = some (a, b) at h
+  by_cases hn : storedLen v = some 2
+  · have hc : boundary moving v ≤ 1 := by unfold boundary; split <;> decide
+    refine ⟨2, hn, ?_⟩
+    cases i with
+    | zero => simp [extent, hn] at h; omega
+    | succ j => cases j <;> simp [extent, hn] at h <;> omega
+  · simp [extent, hn] at h
+
+private theorem lawful (moving : Bool) : LawfulCells (table moving) := by
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro _ _ _ _ _ _ _ _ _ _ h
     exact h
@@ -735,17 +750,8 @@ example (moving : Bool) : LawfulCells (table moving) := by
     rfl
   · intro _ _
     rfl
-  · intro t _
-    refine ⟨rfl, ?_⟩
-    intro v i a b _ h
-    change extent moving v i = some (a, b) at h
-    by_cases hn : storedLen v = some 2
-    · have hc : boundary moving v ≤ 1 := by unfold boundary; split <;> decide
-      refine ⟨2, hn, ?_⟩
-      cases i with
-      | zero => simp [extent, hn] at h; omega
-      | succ j => cases j <;> simp [extent, hn] at h <;> omega
-    · simp [extent, hn] at h
+  · intro t ht
+    exact ⟨rfl, extentBound moving t ht⟩
   · intro _ _
     rfl
 
@@ -874,6 +880,9 @@ example : ¬ Stable (table true) := by
 
 #eval expectEq "unstable cell loses coverage only after changing the first element"
   (witnesses true) (some (true, false))
+
+example : ¬ LawfulCells (table true) := by
+  simp [lawful]
 
 end SegmentCall
 
