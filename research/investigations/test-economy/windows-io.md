@@ -367,3 +367,53 @@ estimate, giving 315 s. That sample included the image build in the
 overlap. The estimate is provisional until the installed group runs
 on more hosts. The stage limits remain independent of this group
 limit. None of these estimates requires a raise.
+
+## Implementation validation, December 12, 2026
+
+The focused Windows workflow used the production job's steps on hosted
+runners. It omitted the workflow's scope, Linux job and JUnit result job,
+so its elapsed time ends at Windows job completion. The earlier complete
+comparisons include the result upload.
+
+| Commit | Windows job | CPU | Queue (s) | Runner (s) | Creation to completion (s) | Images (s) | Rust build (s) | Cases (s) | Links (s) | Group (s) |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `8fe4179f2` | [150631300665](https://github.com/Ming-Research/Whitefoot/actions/runs/48974071072/job/150631300665) | EPYC 9V74 | 3 | 244 | 247 | 7.20 | 150.63 | 35.93 | 15.34 | 202.46 |
+| `d9892640a` | [150632388967](https://github.com/Ming-Research/Whitefoot/actions/runs/48974415459/job/150632388967) | EPYC 9V74 | 6 | 269 | 275 | 6.76 | 154.60 | 38.12 | 17.40 | 210.56 |
+
+Both jobs ran on image `20261207.335.1` with pinned Clang 22.1.8 and
+four Make workers. In each job the chains started within 0.02 s of each
+other after image construction ended. The last native check ended about
+98 and 102 s before the respective Rust builds finished. Every original
+stage appeared once and exited successfully. The sorted 33 case names
+and outcomes matched the serial reference in run A, as did the names of
+the ten native images and three linked programs checked for imports. The
+route probes checked IOCP and the adapter, the three connect controls
+exited 1 with the expected diagnostics, and the bridge control exited 86.
+Both budget verdicts passed with no overruns. The bounded-send stage was
+0.07 s faster and 0.68 s slower than the 2.86 s serial reference. The
+bounded-connect stage was 0.40 s slower and 0.04 s faster than the 44.82 s
+reference. Both stayed within their original stage limits.
+
+The maximum for the implemented group gives 265 s by the Windows rule.
+The focused jobs both landed on the same CPU model. Keep 315 s using the
+250.61 s result on the slower 7763 until the installed schedule is sampled
+on that model. The Rust build limit uses the 199.85 s maximum across the
+earlier comparison and the installed jobs, giving 250 s. The two focused
+jobs met five minutes from job creation. The earlier complete job samples
+measure the time through result upload.
+
+The static check failed against the original workflow when it could not
+find the parallel step or its child records [48973185070](https://github.com/Ming-Research/Whitefoot/actions/runs/48973185070).
+It caught an omitted, duplicate and reordered invocation and a missing row
+in runs [48974079971](https://github.com/Ming-Research/Whitefoot/actions/runs/48974079971),
+[48974072652](https://github.com/Ming-Research/Whitefoot/actions/runs/48974072652),
+[48974075530](https://github.com/Ming-Research/Whitefoot/actions/runs/48974075530)
+and [48974085691](https://github.com/Ming-Research/Whitefoot/actions/runs/48974085691).
+It caught a successful program chain masking the native failure, collection
+after the waits losing an overrun on timeout, and the verdict omitting the
+program budget record in runs
+[48974077320](https://github.com/Ming-Research/Whitefoot/actions/runs/48974077320),
+[48974083423](https://github.com/Ming-Research/Whitefoot/actions/runs/48974083423)
+and [48974418930](https://github.com/Ming-Research/Whitefoot/actions/runs/48974418930).
+The clean schedule and budget verdict passed static at `c9afa1b4a`
+[48974675920](https://github.com/Ming-Research/Whitefoot/actions/runs/48974675920).
