@@ -143,8 +143,9 @@ no value for a mark, as a taken member's copy does.
 
 A premise another part gives is a fact of the steps the execution at hand
 already took, of its trace or of a machine it passed and the step it took
-there: part L4 gives its facts of a run only where the trace so far has no
-race, and part L14 composes the two parts by induction on the execution
+there. Part L4's statements taking `RunPremises` require the trace so far to
+have no race. Its independent handle count uses reachable frame agreement
+without that premise. Part L14 composes the two parts by induction on the execution
 (`LEAN-L12-PROOF.md`, section 3). Item 514 corrected the premises to that
 form; "on main" names the statement of the giving part that gives it, where
 one exists.
@@ -154,7 +155,7 @@ one exists.
 | `CoveredIn` (`AccessCovered`, `OwnRoot`) | the trace of the execution at hand | L4 and L6, the effect cover, from L2's footprints | none |
 | `SitesFaithfulIn` | each site the execution at hand passes | L2, the construct table's views | none |
 | `RowsStayLocalIn` (`LocalTo`) | each step the execution at hand took, and each guard it evaluated | L4: a static place selects as `rootSel` says, and a realized step accesses its node's places (`RealizesProgram`) | none |
-| `HandlesCountedIn` (`handlesHeld`) | every machine the execution at hand passed | L4 (EXEC-2's count of handles) | none; `ReleasedExactlyOnce` counts the ends over the trace, not the handles a store holds |
+| `HandlesCountedIn` (`handlesHeld`) | every machine the execution at hand passed | L4 (EXEC-2's count of handles) | `Realized.CountHandles` for the realized fragment, an open obligation of item 1038 ([block H](LEAN-L4.md#block-hs-parts)) |
 | `CellsLawfulIn` (`AccRow.Lawful` at a type, `Family.Holds`) | each site the execution at hand passes | L3 (OP-17) and L5 (the rows' values) | none |
 | `StepsFaithful` | the execution at hand | the four above but `CellsLawfulIn`, together | none |
 | `OrdersCover` | the machine at hand | EXEC-7: the inputs of an execution are exactly its orders; part L1's `InputsDetermineContexts` takes it too | an input, given by nothing |
