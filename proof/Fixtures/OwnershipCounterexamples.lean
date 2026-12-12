@@ -5224,9 +5224,9 @@ def pageBaseLen (l : Lowered) : Option Nat := do
 #eval expectEq "page base after rebinding" (pageBaseLen (pageAfterRebind "b")) (some 2)
 
 /-- The loop gives cur a cover. Its length on entry to node 4 is two.
-Shorten it to one, take a prefix, then optionally replace that prefix.
+Shorten it to one, take a slice, then optionally replace that slice.
 The fixture's facts are checked at node 4 only. -/
-def sliceAfterShortening (hi : Nat) (again : Bool) : Lowered :=
+def sliceAfterShortening (lo hi : Nat) (again : Bool) : Lowered :=
   let last : List (Ev T) := if again then [.formRange "view" (via "cur") 0 1] else []
   { prog := [{
       locals := [("a", "Array<u64>", .own), ("more", "bool", .own),
@@ -5236,29 +5236,34 @@ def sliceAfterShortening (hi : Nat) (again : Bool) : Lowered :=
         nd [.init "more" (.leaf (lit (bool true)))] [2],
         nd [.formRange "cur" (B "a") 0 2] [3],
         nd [.branch (B "more")] [4, 7],
-        nd ([.formRange "cur" (via "cur") 0 1, .formRange "view" (via "cur") 0 hi] ++ last) [5],
+        nd ([.formRange "cur" (via "cur") 0 1, .formRange "view" (via "cur") lo hi] ++ last) [5],
         nd [.formRange "cur" (B "a") 0 1] [6],
         nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit []] [] (some 3),
         nd [.scopeExit [["a", "more", "cur", "view"]]] [8],
         nd [retStatus 0] []] }],
     facts := [(0, .le 0 1), (0, .le 0 2), (0, .leLen 2 (B "a")), (0, .leLen 1 (B "a")),
-      (0, .leLen 1 (via "cur")), (0, .leLen hi (via "cur"))] }
+      (0, .le lo hi), (0, .leLen 1 (via "cur")), (0, .leLen hi (via "cur"))] }
 
-/-- Inspect the binding check separately from the machine. The machine's
-`take` returns one element for both requests, even the one past the end. -/
-def shorteningChecks (hi : Nat) (again : Bool) : Option (Bool × Option String) := do
-  let l := sliceAfterShortening hi again
+/-- Check the actual length independently of whether the formation is
+valid. Even an empty slice needs both endpoints within the input. -/
+def shorteningChecks (l : Lowered) (len : Nat) : Option (Bool × Option String) := do
   guard (premisesHold l && coveredAt l 0 4 "cur" && factsHoldAt l (· == 4))
-  guard (rangeLenAfter l (0, 4) "view" == some 1)
+  guard (rangeLenAfter l (0, 4) "view" == some len)
   let (m, f, .ok store _ _) ← stepAt l (0, 4) | none
   let (c, a, node) ← nodeAt? cells l.prog l.pr 0 4
   return (boundRefsHeld c id m.store f.act a node.evs store, firstUnrealized l)
 
-#eval expectEq "shortened range, common prefix" (shorteningChecks 1 false) (some (true, none))
-#eval expectEq "shortened range, longer prefix" (shorteningChecks 2 false)
+#eval expectEq "shortened range, common prefix" (shorteningChecks (sliceAfterShortening 0 1 false) 1)
+  (some (true, none))
+#eval expectEq "shortened range, longer prefix" (shorteningChecks (sliceAfterShortening 0 2 false) 1)
   (some (false, some "function 0 node 4: what it leaves"))
-#eval expectEq "legal prefix rebound" (shorteningChecks 1 true) (some (true, none))
-#eval expectEq "longer prefix rebound" (shorteningChecks 2 true)
+#eval expectEq "legal prefix rebound" (shorteningChecks (sliceAfterShortening 0 1 true) 1)
+  (some (true, none))
+#eval expectEq "longer prefix rebound" (shorteningChecks (sliceAfterShortening 0 2 true) 1)
+  (some (false, some "function 0 node 4: what it leaves"))
+#eval expectEq "empty slice at end" (shorteningChecks (sliceAfterShortening 1 1 false) 0)
+  (some (true, none))
+#eval expectEq "empty slice beyond end" (shorteningChecks (sliceAfterShortening 2 2 false) 0)
   (some (false, some "function 0 node 4: what it leaves"))
 
 inductive SliceCall where
