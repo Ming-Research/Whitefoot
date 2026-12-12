@@ -113,7 +113,10 @@ theorem Edit.at_place (h : Edit s t p) (hn : p.covers q ≠ true) :
     rcases edit_at he hnp with eq | ⟨u, u', l, hu, hu', hl, hset⟩
     · exact .inl (by rw [eq])
     · exact .inr ⟨u, u', l, x, by rw [hu]; rfl, by rw [hu']; rfl,
-        by cases p; cases q; exact congrArg₂ Place.mk hr.symm hl, hset⟩
+        by
+          cases p; cases q
+          simp only [Place.below, Place.mk.injEq]
+          exact ⟨hr.symm, hl⟩, hset⟩
   · left
     unfold Store.put at hw
     split at hw
@@ -147,7 +150,20 @@ theorem protect {p q : Place} (h : p.covers q = true → q.path.length ≤ p.pat
     Protected p q := by
   intro r hr lt he
   have len := (ov_covers_iff.mp he).2.length_le
-  exact (Nat.not_lt_of_ge (h (ov_covers_trans he hr))) (lt_of_le_of_lt len lt)
+  exact (Nat.not_lt_of_ge (h (ov_covers_trans he hr))) (Nat.lt_of_le_of_lt len lt)
+
+theorem SameHead.present {x y : Option Held} (h : SameHead x y) : x.isSome = y.isSome := by
+  cases h <;> rfl
+
+def inBounds (i : Nat) : Option Held → Bool
+  | some (.owned (.agg _ _ a)) => decide (i < a.length)
+  | _ => false
+
+theorem SameHead.bounds {x y : Option Held} (h : SameHead x y) (i : Nat) :
+    inBounds i x = inBounds i y := by
+  cases h with
+  | same => rfl
+  | agg len => simp [inBounds, len]
 
 theorem Edit.existsAt (h : Edit s t p) (safe : Protected p q) (old : s.placeExists q = true) :
     t.placeExists q = true := by
@@ -156,9 +172,7 @@ theorem Edit.existsAt (h : Edit s t p) (safe : Protected p q) (old : s.placeExis
   · intro n hn
     have hs := h.head (safe ⟨q.root, q.path.take n⟩
       (ov_covers_iff.mpr ⟨rfl, List.take_prefix _ _⟩) (by simp; omega))
-    have eq : (s.get? ⟨q.root, q.path.take n⟩).isSome = (t.get? ⟨q.root, q.path.take n⟩).isSome :=
-      by cases hs <;> rfl
-    exact eq ▸ (show (s.get? ⟨q.root, q.path.take n⟩).isSome = true from old.1.2 n hn)
+    exact hs.present.symm.trans (old.1.2 n hn)
   · cases hl : q.path.getLast? with
     | none => rfl
     | some i =>
@@ -168,14 +182,20 @@ theorem Edit.existsAt (h : Edit s t p) (safe : Protected p q) (old : s.placeExis
       have lt := congrArg List.length hd
       simp only [List.length_append, List.length_cons, List.length_nil] at lt
       have hs := h.head (safe ⟨q.root, q.path.dropLast⟩ (ov_covers_iff.mpr ⟨rfl, [i], hd⟩) (by change q.path.dropLast.length < q.path.length; omega))
-      rw [hl] at old
-      have eq (x y : Option Held) (hh : SameHead x y) :
-          (match x with | some (.owned (.agg _ _ a)) => decide (i < a.length) | _ => false) =
-          (match y with | some (.owned (.agg _ _ a)) => decide (i < a.length) | _ => false) := by
-        cases hh with
-        | same => rfl
-        | agg len => simp [len]
-      exact (eq _ _ hs).symm.trans old.2
+      have last := old.2
+      rw [hl] at last
+      have hlast : inBounds i (s.get? ⟨q.root, q.path.dropLast⟩) = true := by
+        generalize s.get? ⟨q.root, q.path.dropLast⟩ = y at last ⊢
+        cases y with
+        | none => exact last
+        | some z =>
+          cases z <;> first | exact last | rename_i v; cases v <;> exact last
+      have hn := (hs.bounds i).symm.trans hlast
+      generalize t.get? ⟨q.root, q.path.dropLast⟩ = y at hn ⊢
+      cases y with
+      | none => exact hn
+      | some z =>
+        cases z <;> first | exact hn | rename_i v; cases v <;> exact hn
 
 
 /-! ## The type along a path
@@ -194,7 +214,10 @@ def walk (tc : TypeCells Ty) (s : Store) (a : Place) (ty : Ty) (l : Path) : Opti
 
 theorem walk_root (tc : TypeCells Ty) (s : Store) (q : Place) (ty : Ty) :
     typeUnder tc s ty ⟨q.root, []⟩ q = walk tc s ⟨q.root, []⟩ ty q.path := by
-  simp [typeUnder, Place.covers, walk]
+  have hr : Place.covers ⟨q.root, []⟩ q = true :=
+    ov_covers_iff.mpr ⟨rfl, q.path, rfl⟩
+  simp only [typeUnder, hr, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
+    List.length_nil, List.drop_zero, walk]
 
 theorem walk_owned {v : Owned} (hv : s.get? q = some (.owned v)) (tc : TypeCells Ty) (ty : Ty) (l : Path) :
     walk tc s q ty l = typeAtPath tc ty v l := by
@@ -265,6 +288,7 @@ theorem walk_short {a : Place} {e : Ty} (he : tc.elem ty = some e) (i : Nat) :
 theorem SameHead.field {a : Place} (h : SameHead (s.get? a) (t.get? a)) (tc : TypeCells Ty)
     (ty : Ty) (i : Nat) : fieldType tc s a ty i = fieldType tc t a ty i := by
   unfold fieldType
+  generalize s.get? a = u, t.get? a = v at h ⊢
   cases h <;> rfl
 
 theorem SameHead.owned {x y : Option Held} (h : SameHead x y) :
@@ -309,10 +333,10 @@ theorem walk_suffix (r : Path) : ∀ (l : Path) {a : Place} {ty e : Ty},
     | none =>
       rw [walk_field he] at h
       rw [List.cons_append, walk_field he]
-      cases hf : fieldType tc s a ty i <;> rw [hf] at h ⊢
+      cases hf : fieldType tc s a ty i <;> rw [hf] at h
       · contradiction
       · rename_i u
-        simpa [Place.below] using walk_suffix (s := s) (tc := tc) r l (a := a.below [i]) (ty := u) (e := e) h
+        simpa [Place.below] using walk_suffix l (a := a.below [i]) (ty := u) (e := e) h
     | some u =>
       cases l with
       | nil => rw [walk_short he] at h; contradiction
@@ -321,7 +345,7 @@ theorem walk_suffix (r : Path) : ∀ (l : Path) {a : Place} {ty e : Ty},
         rw [List.cons_append, List.cons_append, walk_slot he]
         split at h
         · rw [if_pos (by assumption)]
-          simpa [Place.below] using walk_suffix (s := s) (tc := tc) r rest (a := a.below [i,j]) (ty := u) (e := e) h
+          simpa [Place.below] using walk_suffix rest (a := a.below [i,j]) (ty := u) (e := e) h
         · contradiction
 
 /-! ## Locations and their bounds -/
@@ -339,16 +363,19 @@ theorem ReadsSame.root (h : ReadsSame tc val act l s t) :
     have hh : SameHead (s.root? (.binding act (entryName x))) (t.root? (.binding act (entryName x))) :=
       h (Place.binding act (entryName x)) (by simp [selectionReads, hr])
     unfold rootSel
+    generalize s.root? (.binding act (entryName x)) = u, t.root? (.binding act (entryName x)) = v at hh ⊢
     cases hh <;> rfl
   | state x =>
     have hh : SameHead (s.root? (.binding act x)) (t.root? (.binding act x)) :=
       h (Place.binding act x) (by simp [selectionReads, hr])
     unfold rootSel
+    generalize s.root? (.binding act x) = u, t.root? (.binding act x) = v at hh ⊢
     cases hh <;> rfl
 
 theorem word_eq {i : Nat} (h : SameHead (s.get? (q.below [i])) (t.get? (q.below [i]))) :
     wordAt s q i = wordAt t q i := by
   unfold wordAt
+  generalize s.get? (q.below [i]) = u, t.get? (q.below [i]) = v at h ⊢
   cases h <;> rfl
 
 theorem ReadsSame.step (h : ReadsSame tc val act l s t) (hb : l.boundedAt tc val s act = true)
@@ -386,6 +413,7 @@ theorem ReadsSame.step (h : ReadsSame tc val act l s t) (hb : l.boundedAt tc val
         constructor
         · change selStep tc val s (.one q) .deref = selStep tc val t (.one q) .deref
           simp only [selStep]
+          generalize s.get? q = u, t.get? q = v at hd ⊢
           cases hd <;> rfl
         · trivial
       | field | payload | measure => exact ⟨rfl, trivial⟩
@@ -416,20 +444,28 @@ theorem ReadsSame.location {ts : List Place} {base : Option Place}
   obtain ⟨sel, bound⟩ := old
   constructor
   · have hc : concretize tc val s act l.known = concretize tc val t act l.known := by
-      simpa [RPlace.take] using h.prefix bound l.known.steps.length le_rfl
-    cases l <;> simp only [Loc.known] at hc <;>
-      simp only [locSelects, concretizesB, hc] at sel ⊢ <;> exact sel
+      simpa [RPlace.take] using h.prefix bound l.known.steps.length (Nat.le_refl _)
+    cases l with
+    | path =>
+      simp only [Loc.known] at hc
+      simpa only [locSelects, hc] using sel
+    | cover a k suffix =>
+      simp only [Loc.known] at hc
+      have same : concretizesB tc val s act (.cover a k suffix) =
+          concretizesB tc val t act (.cover a k suffix) := by
+        funext z
+        simp only [concretizesB, hc]
+      simpa only [locSelects, same, hc] using sel
   · apply List.all_eq_true.mpr
     intro n hn
     have oldn := List.all_eq_true.mp bound n hn
     have lt := List.mem_range.mp hn
     have hc := h.prefix bound n (by omega)
-    have hi := List.getElem?_eq_getElem lt
-    have step := (h.step bound hi).2
+    obtain ⟨step, hi⟩ : ∃ step, l.known.steps[n]? = some step := ⟨_, List.getElem?_eq_getElem lt⟩
+    have obs := (h.step bound hi).2
     rw [hi] at oldn ⊢
-    generalize l.known.steps[n] = step' at step oldn ⊢
-    cases step' <;> simp only [Query.holds, ov_lenOf, ← hc] at oldn ⊢ <;>
-      first | exact oldn | rw [← step]; exact oldn
+    cases step <;> simp only [Query.holds, ov_lenOf, ← hc] at oldn ⊢ <;>
+      first | exact oldn | rw [← obs]; exact oldn
 
 /-! ## The reference in the trace
 
@@ -485,15 +521,13 @@ theorem valid_access {r : Root} {tr : History} {i : Nat} {a : Access} {id origin
     (last : lastBind tr r = some (i, w.targets, w.held.base)) (old : refValid tr r = true)
     (keep : keepsTests id origin a w = true) :
     refValid (tr.push ⟨id, .access a, origin⟩) r = true := by
-  refine valid_push last old _ (by rw [last_push]; rfl) ?_
+  refine valid_push last old _ (by rw [last_push]) ?_
   intro ev he
   unfold keepsTests at keep
   rw [he] at keep
   simp only [Bool.and_eq_true, Bool.not_eq_true'] at keep
   refine ⟨keep.1, keep.2, ?_⟩
-  unfold invEvOf at he
-  cases a.kind <;> simp only [reduceCtorEq, Option.some.injEq] at he
-  all_goals first | contradiction | subst ev; first | rfl | split <;> rfl
+  cases ha : a.kind <;> cases hm : a.updateTarget <;> simp [invEvOf, ha, hm] at he <;> subst ev <;> rfl
 
 theorem valid_advance {r : Root} {tr : History} {i : Nat} {id origin : StrandId} {a : Access}
     {reach : StrandReach} {row next : Row P} {added : List RowEvent}
@@ -539,6 +573,279 @@ theorem valid (before : RowSelected d h x.before x.prior w)
   rw [trace_after _ safe.record] at hv ⊢
   rw [List.map_append, append_more]
   exact valid_advance last hv keep x.advance free
+
+/-! ## Shape outside the places reserved by the row
+
+An arbitrary machine path would not suffice as an exemption. In storage,
+a typed proper part goes through the slots and an element index. Thus an
+edit under a typed exemption leaves the descriptor intact.
+-/
+
+def Under (tc : TypeCells Ty) (ty : Ty) (holes : List Path) (v v' : Owned) : Prop :=
+  v = v' ∨ ∃ l ∈ holes, ∃ rest x e, typeAtPath tc ty v l = some e ∧ v.setAt (l ++ rest) x = some v'
+
+def Child (tc : TypeCells Ty) (ty : Ty) (holes : List Path)
+    (x y : Option (Option Owned)) : Prop :=
+  holes.contains [] = true ∨
+    match x, y with
+    | some (some a), some (some b) => Under tc ty holes a b
+    | _, _ => x = y
+
+theorem child_same (tc : TypeCells Ty) (ty : Ty) (holes : List Path) (x : Option (Option Owned)) :
+    Child tc ty holes x x := by
+  right
+  rcases x with _ | (_ | a)
+  · rfl
+  · rfl
+  · exact .inl rfl
+
+theorem down {holes : List Path} {i : Nat} {l : Path} (h : i :: l ∈ holes) :
+    l ∈ pathsUnder holes i :=
+  List.mem_filterMap.mpr ⟨_, h, by simp⟩
+
+/-- Project an edit to one part. The type information for a nonempty
+suffix is read at the old child, before it is changed. -/
+theorem project {holes : List Path} {l rest : Path} {i : Nat} {w : Option Owned}
+    {hp tag} {ps ps' : Parts} (mem : i :: l ∈ holes)
+    (edit : (Owned.agg hp tag ps).setAt (i :: (l ++ rest)) w = some (.agg hp tag ps'))
+    (type : ∀ a, ps.get? i = some (some a) → l ≠ [] → ∃ e, typeAtPath tc ty a l = some e) :
+    ∀ j, Child tc ty (pathsUnder holes j) (ps.get? j) (ps'.get? j) := by
+  obtain ⟨_, _, _, _, x, eq, eq', set, sub⟩ := edit_part edit
+  cases eq
+  cases eq'
+  intro j
+  by_cases hj : j = i
+  · subst j
+    by_cases empty : l = []
+    · left
+      subst l
+      exact List.contains_iff_mem.mpr (down mem)
+    rcases sub with ⟨nil, _⟩ | ⟨a, b, ha, rfl, he⟩
+    · exact False.elim (empty (List.append_eq_nil_iff.mp nil).1)
+    obtain ⟨e, ht⟩ := type a ha empty
+    rw [ha, WinFacts.get?_set?_self _ _ _ _ set]
+    exact .inr (.inr ⟨l, down mem, rest, w, e, ht, he⟩)
+  · rw [WinFacts.get?_set?_ne _ _ _ _ _ set hj]
+    exact child_same ..
+
+theorem fields {hp tag} {ps ps' : Parts} {holes : List Path} {fs : List Ty}
+    (rel : Under tc ty holes (.agg hp tag ps) (.agg hp tag ps'))
+    (no : holes.contains [] = false) (elem : tc.elem ty = none)
+    (ft : ∀ i, partTy tc ty (.agg hp tag ps) i = fs[i]?) :
+    ps'.length = ps.length ∧ ∀ i u, fs[i]? = some u →
+      Child tc u (pathsUnder holes i) (ps.get? i) (ps'.get? i) := by
+  rcases rel with eq | ⟨l, mem, rest, w, e, ht, edit⟩
+  · cases eq
+    exact ⟨rfl, fun _ _ _ => child_same ..⟩
+  cases l with
+  | nil => exact False.elim (by rw [List.contains_iff_mem.mpr mem] at no; contradiction)
+  | cons j l =>
+    obtain ⟨_, _, _, _, _, eq, eq', set, _⟩ := edit_part edit
+    cases eq
+    cases eq'
+    refine ⟨length_set set, ?_⟩
+    intro i u hi
+    by_cases same : j = i
+    · subst j
+      refine project mem edit ?_ i
+      intro a ha hn
+      cases l with
+      | nil => contradiction
+      | cons k ks =>
+        simp only [typeAtPath, elem, ft, hi, Owned.at?, ha, Option.bind] at ht
+        exact ⟨e, ht⟩
+    · rw [WinFacts.get?_set?_ne _ _ _ _ _ set (Ne.symm same)]
+      exact child_same ..
+
+/-- The induction hypothesis allows any sufficient output fuel. An edit
+can shrink a value, including a subtree skipped by the fit test. -/
+def Transport (tc : TypeCells Ty) (n : Nat) : Prop :=
+  ∀ (ty : Ty) (ps : List Path) (a b : Owned), Under tc ty ps a b →
+    fitsF tc n ty a ps = true → ∀ k, b.size < k → fitsF tc k ty b ps = true
+
+theorem parts_fit {n k : Nat} (ih : Transport tc n) (holes : List Path)
+    (start : Nat) (fs : List Ty) (xs ys : Parts) (len : ys.length = xs.length)
+    (rel : ∀ i u, fs[i]? = some u →
+      Child tc u (pathsUnder holes (start + i)) (xs.get? i) (ys.get? i))
+    (old : partsFitF (fitsF tc n) holes start fs xs = true) (fuel : ys.size ≤ k) :
+    partsFitF (fitsF tc k) holes start fs ys = true := by
+  induction fs generalizing start xs ys with
+  | nil => cases xs <;> cases ys <;> simp_all only [Parts.length, partsFitF, reduceCtorEq, Nat.succ_ne_zero, Nat.zero_ne_succ]
+  | cons u fs tail =>
+    have head := rel 0 u rfl
+    cases xs <;> cases ys <;> simp only [Parts.length, Nat.succ.injEq, Nat.zero_ne_succ,
+      Nat.succ_ne_zero, partsFitF, Bool.and_eq_true, Bool.false_eq_true] at len old ⊢ <;> try contradiction
+    all_goals
+      refine ⟨?_, tail (start + 1) _ _ len ?_ old.2 (by simp only [Parts.size] at fuel; omega)⟩
+      · simp only [Child, Nat.add_zero, Parts.get?, reduceCtorEq, Option.some.injEq,
+          Bool.or_eq_true, or_false] at head old ⊢
+        first
+        | exact old.1
+        | exact head
+        | exact .inl head
+        | rcases head with free | under
+          · exact .inl free
+          · rcases old.1 with free | fit
+            · exact .inl free
+            · exact .inr (ih _ _ _ _ under fit k (by simp only [Parts.size] at fuel; omega))
+      · intro i v hv
+        have step := rel (i + 1) v (by simpa using hv)
+        simpa only [Parts.get?, show start + (i + 1) = start + 1 + i by omega] using step
+
+theorem slots_fit {n k : Nat} (ih : Transport tc n) (holes : List Path)
+    (start : Nat) (e : Ty) (xs ys : Parts) (len : ys.length = xs.length)
+    (rel : ∀ i, Child tc e (pathsUnder holes (start + i)) (xs.get? i) (ys.get? i))
+    (old : slotsFitF (fitsF tc n e) holes start xs = true) (fuel : ys.size ≤ k) :
+    slotsFitF (fitsF tc k e) holes start ys = true := by
+  have head := rel 0
+  cases xs <;> cases ys <;> simp only [Parts.length, Nat.succ.injEq, Nat.zero_ne_succ,
+    Nat.succ_ne_zero, slotsFitF, Bool.and_eq_true, Bool.false_eq_true] at len old ⊢ <;>
+    first | contradiction | rfl | skip
+  all_goals
+    have rest := fun i => rel (i + 1)
+    simp only [Parts.get?, show ∀ i, start + (i + 1) = start + 1 + i from fun i => by omega] at rest
+    simp only [Parts.size] at fuel
+    have ok := slots_fit ih holes (start + 1) e _ _ len rest
+      (by first | exact old.2 | exact old) (k := k) (by omega)
+    first
+    | exact ok
+    | refine ⟨?_, ok⟩
+      simp only [Child, Nat.add_zero, Parts.get?, reduceCtorEq, Option.some.injEq,
+        Bool.or_eq_true, or_false] at head old ⊢
+      first
+      | exact .inl head
+      | rcases head with free | under
+        · exact .inl free
+        · rcases old.1 with free | fit
+          · exact .inl free
+          · exact .inr (ih _ _ _ _ under fit k (by omega))
+termination_by xs.length
+decreasing_by all_goals simp [Parts.length]
+
+def storage (hp : Bool) (tag : Nat) (a b c : Owned) (sh : Bool) (st : Nat) (xs : Parts) : Owned :=
+  .agg hp tag (.full a (.full b (.full c (.full (.agg sh st xs) .nil))))
+
+theorem storage_edit {holes : List Path} {e : Ty} {hp tag a b c sh st xs} {y : Owned}
+    (rel : Under tc ty holes (storage hp tag a b c sh st xs) y)
+    (no : holes.contains [] = false) (elem : tc.elem ty = some e) :
+    ∃ ys, y = storage hp tag a b c sh st ys ∧ ys.length = xs.length ∧
+      ∀ i, Child tc e (pathsUnder (pathsUnder holes Layout.slots) i) (xs.get? i) (ys.get? i) := by
+  rcases rel with rfl | ⟨l, mem, rest, w, u, ht, edit⟩
+  · exact ⟨xs, rfl, rfl, fun _ => child_same ..⟩
+  rcases l with _ | ⟨i, _ | ⟨j, l⟩⟩
+  · rw [List.contains_iff_mem.mpr mem] at no; contradiction
+  · simp [typeAtPath, elem] at ht
+  have eq : i = Layout.slots := by
+    by_contra hn
+    simp [typeAtPath, elem, hn] at ht
+  subst i
+  obtain ⟨_, _, _, _, _, h, hy, set, sub⟩ := edit_part edit
+  cases h
+  rcases sub with ⟨nil, _⟩ | ⟨z, z', read, rfl, inner⟩
+  · contradiction
+  change some (some (Owned.agg sh st xs)) = some (some z) at read
+  cases read
+  obtain ⟨_, _, _, ys, _, eq, hz, set', _⟩ := edit_part inner
+  cases eq
+  subst z'
+  refine ⟨ys, ?_, length_set set', ?_⟩
+  · rw [hy]
+    simp [Layout.slots, Parts.set?] at set
+    subst_vars
+    rfl
+  · refine project (down mem) inner ?_
+    intro v hv hn
+    refine ⟨u, ?_⟩
+    cases l with
+    | nil => contradiction
+    | cons k ks =>
+      simpa [typeAtPath, elem, storage, Layout.slots, Owned.at?, Parts.get?, hv] using ht
+
+theorem storage_shape {holes : List Path} {e : Ty} {hp tag a b c sh st xs ys}
+    (len : Parts.length ys = Parts.length xs)
+    (rel : ∀ i, Child tc e (pathsUnder holes i) (xs.get? i) (ys.get? i))
+    (old : windowShapedExcept tc ty (storage hp tag a b c sh st xs)
+      (fun i => (pathsUnder holes i).contains []) = true) :
+    windowShapedExcept tc ty (storage hp tag a b c sh st ys)
+      (fun i => (pathsUnder holes i).contains []) = true := by
+  unfold storage windowShapedExcept at old ⊢
+  cases a <;> try contradiction
+  cases b <;> try contradiction
+  cases c <;> try contradiction
+  simp only [Bool.and_eq_true, List.all_eq_true, len] at old ⊢
+  refine ⟨old.1, ?_⟩
+  intro j hj
+  have ok := old.2 j hj
+  rcases rel j with free | pair
+  · exact Bool.or_eq_true_iff.mpr (.inl free)
+  split at pair
+  · rename_i x y hx hy
+    rw [hx] at ok
+    rw [hy]
+    exact ok
+  · rw [← pair]
+    exact ok
+
+theorem transport (tc : TypeCells Ty) (n : Nat) : Transport tc n := by
+  induction n with
+  | zero => intro ty holes a b h fit; simp [fitsF] at fit
+  | succ n ih =>
+    intro ty holes a b rel old k fuel
+    cases k with
+    | zero => omega
+    | succ k =>
+      by_cases free : holes.contains [] = true
+      · simp [fitsF, free]
+      have no := Bool.eq_false_iff.mpr free
+      have form : a = b ∨ ∃ hp tag ps ps', a = .agg hp tag ps ∧ b = .agg hp tag ps' := by
+        rcases rel with same | ⟨l, mem, rest, w, u, _, edit⟩
+        · exact .inl same
+        cases l with
+        | nil => exact False.elim (free (List.contains_iff_mem.mpr mem))
+        | cons =>
+          obtain ⟨_, _, _, _, _, ha, hb, _⟩ := edit_part edit
+          exact .inr ⟨_, _, _, _, ha, hb⟩
+      have agg : ∀ hp tag ps ps', a = .agg hp tag ps → b = .agg hp tag ps' →
+          fitsF tc (k + 1) ty b holes = true := by
+        intro hp tag ps ps' ha hb
+        subst a b
+        simp only [fitsF, ite_eq_right free, Bool.and_eq_true] at old ⊢
+        refine ⟨old.1, ?_⟩
+        have body := old.2
+        cases he : tc.elem ty with
+        | none =>
+          have size : ps'.size ≤ k := by simp only [Owned.size] at fuel; omega
+          cases hv : tc.variants ty with
+          | nil =>
+            simp only [he, hv] at body ⊢
+            obtain ⟨len, children⟩ := fields (fs := tc.fields ty) rel no he (by simp [partTy, hv])
+            exact parts_fit ih holes 0 _ _ _ len (by simpa using children) body size
+          | cons f fs =>
+            cases hh : (f :: fs)[tag]? with
+            | none => simp [he, hv, hh] at body
+            | some ts =>
+              simp only [he, hv, hh] at body ⊢
+              obtain ⟨len, children⟩ := fields (fs := ts) rel no he (by simp [partTy, hv, hh])
+              exact parts_fit ih holes 0 _ _ _ len (by simpa using children) body size
+        | some e =>
+          simp only [he, Bool.and_eq_true] at body ⊢
+          have slots := body.2
+          split at slots
+          · rename_i a b c sh st xs
+            obtain ⟨ys, hy, len, children⟩ :=
+              storage_edit (hp := hp) (tag := tag) (a := a) (b := b) (c := c) (sh := sh)
+                (st := st) (xs := xs) rel no he
+            unfold storage at hy
+            cases hy
+            refine ⟨storage_shape len children body.1, ?_⟩
+            have size : ys.size ≤ k := by simp only [Owned.size, Parts.size] at fuel; omega
+            exact slots_fit ih _ 0 e _ _ len (by simpa using children) slots size
+          · contradiction
+      rcases form with rfl | ⟨hp, tag, ps, ps', ha, hb⟩
+      · cases a with
+        | agg => exact agg _ _ _ _ rfl rfl
+        | _ => simpa only [fitsF, ite_eq_right free] using old
+      · exact agg hp tag ps ps' ha hb
 
 end RowKept
 end Kernel
