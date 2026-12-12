@@ -57,7 +57,7 @@ if (($ENV{WHITEFOOT_CHECK_OWNER} // '') eq $recorded
     exit 75;
 }
 END {
-    if ($$ == $owner_pid) {
+    if (defined $owner_pid && $$ == $owner_pid) {
         if ($stage_group && !$owns_lock && $child) {
             rmdir "$stage_groups/$child";
         }

@@ -417,3 +417,20 @@ program budget record in runs
 and [48974418930](https://github.com/Ming-Research/Whitefoot/actions/runs/48974418930).
 The clean schedule and budget verdict passed static at `c9afa1b4a`
 [48974675920](https://github.com/Ming-Research/Whitefoot/actions/runs/48974675920).
+
+### Stage process cleanup
+
+The first parallel launcher shared a process group between stages. A native
+stage could exit zero and leave a child that disappeared before the program
+chain ended. The regression fixture reproduced the missed failure in Linux
+static CI and on GitHub's Windows runner. Both runs reached the assertion
+for the native stage's exit status and failed it.
+[Linux run](https://github.com/Ming-Research/Whitefoot/actions/runs/48982068835)
+[Windows run](https://github.com/Ming-Research/Whitefoot/actions/runs/48982066107)
+
+At `65970654d` each stage owns its command group, with one verification lock
+for the whole job. Windows CI saw the leaked child fail the native stage
+while the program chain finished successfully. It also checked that an
+owner interrupt kills a stage that ignores TERM and that a nested deadline
+preserves the completed native budget entry.
+[Windows run](https://github.com/Ming-Research/Whitefoot/actions/runs/48985986603/job/150669441391)
