@@ -180,20 +180,26 @@ The source parts still owe their discharge in L14. Section 4 of
 
 ## The statements
 
-`Concurrency.lean` states sixteen, listed in `proof/Whitefoot/theorems.txt`
-as part L12, and `ConcurrencyLemmas.lean` thirty-three more, the lemmas the
-blocks of the proofs exchange. Six are proved. The first five are `AccumulationRecombines`,
-`AccumulationAnyTree` and `MarkRecombines` in `Concurrency.lean`, and
-`CertificateGivesDisjointness` and `NoLinearSelfHandle`, which read no step,
-in `proof/Whitefoot/ConcurrencyProof/Judgments.lean` (item 823).
-`ConcurrencyProof/MemberPlaceSources.lean` proves `MemberPlaceSources`
-from the member history, position and current binding agreement (item 1120).
+`proof/Whitefoot/theorems.txt` lists the L12 statements from
+`Concurrency.lean` and the lemmas the proof blocks exchange in
+`ConcurrencyLemmas.lean`. The proofs of `AccumulationRecombines`,
+`AccumulationAnyTree` and `MarkRecombines` are in `Concurrency.lean`.
+`proof/Whitefoot/ConcurrencyProof/Judgments.lean` proves
+`CertificateGivesDisjointness` and `NoLinearSelfHandle` without reading
+a step (item 823).
 `LEAN-L12-PROOF.md`, section 7, names the block that proves each of the
 rest, and `theorems.txt` groups the rows by block.
 
 The five place statements are premises of `memberPlacesStable_of` in
-`ConcurrencyProof/MemberPlaces.lean`. The other four premises and
-`MemberPlacesStable` remain open.
+`ConcurrencyProof/MemberPlaces.lean`. Of these,
+`ConcurrencyProof/MemberPlaceSources.lean` proves `MemberPlaceSources`
+from the member facts, history, position and agreement on the current
+bindings (item 1120). The other four premises and `MemberPlacesStable`
+remain open.
+
+`ConcurrencyProof/MemberPrefixes.lean` derives `MemberPrefixesMatch`
+from `MemberPrefixPositions`. The induction that supplies those
+positions and its three machine premises remain open.
 
 The statement that taking a permission changes no observable,
 `PermissionKeepsInOrder`, has two directions. Each final execution that
