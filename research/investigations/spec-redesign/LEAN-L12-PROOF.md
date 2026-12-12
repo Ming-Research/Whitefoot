@@ -1188,8 +1188,8 @@ Section 4 records which local implications Lean has already checked.
 | --- | --- | --- |
 | #1118 | `MemberPlaceFrame` | A reachable actual step preserves whether a place outside `InFootprint` exists and the lookup at every path it covers (`PlaceAgrees`). |
 | #1119 | `MemberLineage` | From a taken member's birth to its unfinished position, recover the launch and index, joining starters, inherited redirects, holders and activation lifetimes. Identify an outside step by a separate started context or distinct branches at a common taken launch. Exclude outside accesses to the member's private bindings and outside changes of their activation membership. |
-| #1120 | `MemberPlaceSources` | Given that history and agreement on the current frame's bindings, locate each need in the frame, a solo access or a change of activation. Supply program covers, the sources of saved destinations and releases, and the earlier reads selecting handles, distinguishing fresh creation. For waiting targets use locality, rights and covers from the actual launch. |
-| #1121 | `MemberOrdinaryPlaces` | Given the history and sources, exclude each binding, constant or held-state need and every pending target from each outside step's footprint, including activation changes. |
+| #1120 | `MemberPlaceSources` | Given that history and agreement on the current frame's bindings, locate each `MemberNeeds` place in the frame, a solo access or a change of activation. Supply program covers, the sources of saved destinations and releases, and the earlier reads selecting handles, distinguishing fresh creation. |
+| #1121 | `MemberOrdinaryPlaces` | Use the history with #1120 for binding, constant and held-state needs, and with `MemberSite.Targets` for waiting cells. Exclude each such place from each outside step's footprint, including activation changes. |
 | #1122 | `MemberObjectPlaces` | Given the history, sources and agreement on the ordinary needs of this same position, give `OutsidePreserves` for frozen and private word needs, including their lifetime and cleanup cases. |
 
 Use the original quantifiers of `OutsidePreserves` for the footprint
@@ -1210,11 +1210,19 @@ Apply `control` to the resulting object protection. No step of the actual
 member at the endpoint is assumed.
 
 At a `MemberWaiting`, extend the birth in `paused` through the launch and
-its suffix to obtain the starter's history at `m`. For each access in
-`cl.reductionAccesses b.starter.reach`, #1120 uses `b.before` for the
-selection and cover and `b.store` for admission. Apply #1121 and #1118
-on the interval from `b.start` to `m` to obtain `TargetsProtected`.
-Neither an actual join event nor a contribution is needed.
+its suffix to obtain the starter's history at `m`. Give #1121 the launch
+facts `(facts.sites b wait.launch).1` directly. They give selection and
+cover at `b.before` and admission in `b.store`. The waiting branch needs
+no solo source argument.
+
+Protect one place per listed cell, `b.starter.reached cl.cell`. Both
+families in `Cell.reductionAccesses` list a write with `claim = false`.
+By `Access.defined` and `Access.admitted`, the write requires a binding
+or a state whose object belongs to `b.starter.writes`. This also covers
+an operation's read because every listed access has that same place.
+Use #1121 and #1118 from `b.start` to `m` and the equality of places to
+obtain `TargetsProtected`, even for a potential mark or an operation
+with no contribution. No join event is needed.
 
 **How the frame lemmas divide.** A strand's step is not only a row's
 control: `stepStrand` also steps by an owed release or end of life and by
