@@ -5012,7 +5012,11 @@ def pageSlice := pageLocal firstPage "Range<u64>" (.formRange "r" (via "r") 0 1)
   | _ => false
 #guard callsTyped cells pageSlice.prog && rangeLenAfter pageSlice (0, 2) "r" == some 1
 #guard !callsTyped cells (pageLocal (B "w") "Paged<u64>" (.formRange "r" (via "r") 0 1)).prog
-#guard callsTyped cells pagedRangeBound.low.prog && refusedByRef4 cells pagedRangeBound.low
+
+-- Missing bounds prevent binding the run. Its later use has no target.
+#guard callsTyped cells pagedRangeBound.low.prog
+#eval expectEq "unproved run bounds and the subsequent read" (rejectionsOf pagedRangeBound.low)
+  ["REF-4 at node 0", "REF-2 at node 1"]
 
 def pageParam (t : T) : Body T :=
   { params := [("r", t, .ref)], row := [⟨.reads, ⟨"r", []⟩⟩] }
