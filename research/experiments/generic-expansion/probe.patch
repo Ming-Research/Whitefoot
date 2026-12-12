@@ -1,0 +1,104 @@
+diff --git a/compiler/src/semantic/check.rs b/compiler/src/semantic/check.rs
+--- a/compiler/src/semantic/check.rs
++++ b/compiler/src/semantic/check.rs
+@@ -7,2 +7,3 @@
+ mod effect_repairs;
++mod expansion;
+ mod ensures;
+@@ -938,2 +939,3 @@
+         declarations.check_entry_positions()?;
++        expansion::begin(resolved.syntax().node_count());
+         let mut types = TypeContext::new(&declarations);
+@@ -967,2 +969,3 @@
+         );
++        expansion::select("concrete");
+         let result = checker.check_program(&CheckContext::default());
+@@ -970,2 +973,5 @@
+         let result = checker.analysis.finish_musttail_checks(result);
++        if result.is_ok() {
++            expansion::finish();
++        }
+         // A test's recording of type properties reads what this attempt
+@@ -1349,3 +1355,5 @@
+         // ordinary error in the concrete functions checked below.
++        expansion::select("symbolic");
+         let generic_range_stop = self.validate_generic_templates(check_context)?;
++        expansion::select("concrete");
+         if self.types.signatures.iter().any(|signature| {
+@@ -2115,2 +2123,5 @@
+         bindings = parameter_bindings;
++        if expansion::active() {
++            expansion::body(summary_source.is_some(), self.types.declarations.tree.is_body_less(signature.node)?);
++        }
+         let statements = if summary_source.is_some() {
+diff --git a/compiler/src/semantic/check/generics.rs b/compiler/src/semantic/check/generics.rs
+--- a/compiler/src/semantic/check/generics.rs
++++ b/compiler/src/semantic/check/generics.rs
+@@ -516,2 +516,3 @@
+                 }
++                super::expansion::call(self.types, &signature, call, template.declaration, &substitution)?;
+                 let already_present = self
+diff --git a/compiler/src/semantic/check/generics/finiteness.rs b/compiler/src/semantic/check/generics/finiteness.rs
+--- a/compiler/src/semantic/check/generics/finiteness.rs
++++ b/compiler/src/semantic/check/generics/finiteness.rs
+@@ -6,2 +6,3 @@
+ use crate::semantic::check::TypeContext;
++mod written;
+ use crate::semantic::check::repairs::instantiation_cycle_repair;
+@@ -320,4 +321,7 @@
+             }
+         }
++        if crate::semantic::check::expansion::active() {
++            written::capture(self, check_context, &templates, &edges)?;
++        }
+         Ok(())
+     }
+diff --git a/compiler/src/semantic/check/schedule.rs b/compiler/src/semantic/check/schedule.rs
+--- a/compiler/src/semantic/check/schedule.rs
++++ b/compiler/src/semantic/check/schedule.rs
+@@ -203,2 +203,3 @@
+                 functions[index].function.entailment = entailment?;
++                super::expansion::analysis(functions[index].function.entailment.derivations.roots.len());
+             }
+@@ -465,2 +466,3 @@
+                     functions[function_index].function.entailment = entailment?;
++                    super::expansion::analysis(functions[function_index].function.entailment.derivations.roots.len());
+                     if let Some(class) = renaming_classes[function_index].clone() {
+diff --git a/compiler/src/driver.rs b/compiler/src/driver.rs
+--- a/compiler/src/driver.rs
++++ b/compiler/src/driver.rs
+@@ -3556,2 +3556,3 @@
+     };
++    let check_start = std::time::Instant::now();
+     let outcome = match receipts {
+@@ -3560,2 +3561,3 @@
+     };
++    crate::expansion_elapsed("check", check_start);
+     let checked = match outcome {
+@@ -3694,4 +3696,6 @@
+         cfg!(debug_assertions).then(|| crate::rewrite_checked(&checked, overlap, target, roots));
++    let lower_start = std::time::Instant::now();
+     let ir = crate::lower_checked_from(checked, overlap, target, roots)
+         .map_err(CompilationFailure::lowering)?;
++    crate::expansion_elapsed("lower", lower_start);
+     let comparison = rewritten
+@@ -3723,3 +3727,5 @@
+         .and_then(|ir| {
++            let emit_start = std::time::Instant::now();
+             let mut module = emit_prepared_llvm(&ir, target)?;
++            crate::expansion_elapsed("emit", emit_start);
+             let ir = &ir.program;
+diff --git a/compiler/src/lib.rs b/compiler/src/lib.rs
+--- a/compiler/src/lib.rs
++++ b/compiler/src/lib.rs
+@@ -25,2 +25,10 @@
+ mod semantic;
++fn expansion_elapsed(stage: &str, started: std::time::Instant) {
++    use std::io::Write;
++    let ns = started.elapsed().as_nanos();
++    if let Some(path) = std::env::var_os("EXPANSION_TIMES") {
++        let mut output = std::fs::OpenOptions::new().create(true).append(true).open(path).unwrap();
++        writeln!(output, "{stage}\t{ns}").unwrap();
++    }
++}
+ mod source;

@@ -199,6 +199,8 @@ def check_pilot(records):
         expect("self-test", report.get("test"), "pass")
         expect("detected", report.get("detected"), list(negative_controls()))
         expect("delivery controls", report.get("delivery"), list(delivery_controls()))
+        if report["piece"] == PROBE:
+            expect("probe controls", report.get("probe_controls"), list(probe_controls()))
         if side == "base":
             expect("model tests", report.get("model"), sorted(MODEL_TESTS))
         row = records[side, "pilot"]
@@ -258,6 +260,48 @@ def check_probe(probe, digest):
         check_reading(trial, ["process_ns"])
         if trial["side"] == "instrument":
             check_reading(trial["times_ns"], ["check", "lower", "emit"])
+
+
+def probe_controls():
+    # A repeated key at two written calls and a second key in the
+    # symbolic view. Change one field at a time without losing a row.
+    digest = "0" * 64
+    phases = {}
+    for phase, callers in (("concrete", (0,)), ("symbolic", (0, 1))):
+        edges = [[site, "fork", "leaf", caller, caller + 2]
+                 for caller in callers for site in (10, 11)]
+        phases[phase] = dict(edges=edges, syntax_nodes=50, written_calls=2, requests=len(edges),
+                             distinct_edges=len(edges), terms=4, bodies=2, renamed=0, analyses=1,
+                             proof_roots=0)
+    trials = [dict(side=side, sha256=digest, exit=0, process_ns=100,
+                   times_ns=dict(check=10, lower=20, emit=30))
+              for side in ("stock", "instrument", "instrument", "stock")]
+    data = dict(trace_sha256=digest, stock_trace="absent", phases=phases, trials=trials)
+    check_probe(data, digest)
+    for label, path, replacement in (
+        ("fork sites", ("phases", "concrete", "edges", 1, 0), 10),
+        ("leaf instances", ("phases", "concrete", "edges", 1, 4), 3),
+        ("fork instances", ("phases", "symbolic", "edges", 2, 3), 5),
+        ("absent proof_roots", ("phases", "concrete", "proof_roots"), None),
+        ("emission hash", ("trials", 0, "sha256"), "1" * 64),
+        ("absent lower", ("trials", 1, "times_ns", "lower"), None),
+    ):
+        changed = deepcopy(data)
+        parent = changed
+        for element in path[:-1]:
+            parent = parent[element]
+        if replacement is None:
+            del parent[path[-1]]
+        else:
+            parent[path[-1]] = replacement
+        try:
+            check_probe(changed, digest)
+        except Mismatch as error:
+            if not str(error).startswith(label):
+                raise
+            yield label
+        else:
+            raise Mismatch(f"missed probe control {label}")
 
 
 def trace_rows(path):
@@ -452,6 +496,8 @@ def self_test():
     detected = list(negative_controls())
     check_control(control())
     report = {"test": "pass", "detected": detected, "delivery": list(delivery_controls())}
+    if os.environ["MEASURE_PIECES"] == PROBE:
+        report["probe_controls"] = list(probe_controls())
     if os.environ["MEASURE_SIDE"] == "base":
         report["model"] = model_tests()
     return report

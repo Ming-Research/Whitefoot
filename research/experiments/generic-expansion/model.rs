@@ -45,6 +45,10 @@ pub struct Terms {
 }
 
 impl Terms {
+    pub fn len(&self) -> usize {
+        self.nodes.len()
+    }
+
     // Translate between independent traversal orders by exact structure.
     // A local integer is meaningful only in the table that allocated it.
     pub fn import(&mut self, source: &Self) -> Vec<Id> {

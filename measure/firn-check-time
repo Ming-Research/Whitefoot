@@ -232,7 +232,8 @@ case "$MEASURE_PHASE" in
         "$MEASURE_SCRATCH/verdict-$piece" /dev/null
       if [ -n "$expansion" ]; then
         if [ "$piece" = expansion-probe ] && [ "$MEASURE_SIDE" = candidate ]; then
-          export EXPANSION_COMPILER="$tree/compiler/target/gate/whitefootc"
+          bash "$expansion/probe.sh"
+          export EXPANSION_COMPILER="$MEASURE_SCRATCH/probe/compiler/target/gate/whitefootc"
         fi
         perl .github/run-check.pl expansion-pilot \
           python3 -I -B "$expansion/evidence.py" pilot "$tree/compiler/target/gate/whitefootc"

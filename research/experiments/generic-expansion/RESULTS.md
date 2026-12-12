@@ -92,6 +92,55 @@ beside the script and checks all side, piece and round identities in
 `measurement.csv`. A missing details artifact leaves the diagnostic
 observations unverified even when the timing job succeeds.
 
+### Direct-call probe on the same input
+
+After the delivery pilot, use `arguments=generic-expansion=probe`
+with the same measurement. Pass `expansion-probe` after the round count
+when reading this piece with `check-download`. The timed command remains
+the stock check on each side. The candidate's preparation also uses
+[a separate build](probe.sh) of the same candidate revision with the
+[observation patch](probe.patch) based on the compiler at
+`f46f407ba5f4b28c4ef7160324c665d0a4e218aa`. Both builds use the gate
+profile. Only the temporary copy includes the observation modules.
+
+The [written side](written.rs) reads resolved FN-6 edges and arguments
+after cycle checking, before the discovery of concrete functions.
+The [observer](expansion.rs) records completed substitutions before the
+instance lookup. The comparison uses the same declaration and syntax
+indices within this resolved unit, ordered arguments and interned
+children, including parameter owners and slots. Each phase checks both
+set differences before emitting its own dense key numbers. Those numbers
+do not carry across phases. A repeated request increments the raw count
+even if the edge was already seen. Each row of the public edge list
+holds the site index, caller and target names, then their key numbers.
+
+For the two calls in the fixture, expect two sites for one concrete
+caller and two sites each for the canonical and concrete callers in the
+symbolic validation view. Each pair must reach a single leaf key.
+The probe at `6e241740ccb0d3aed36671099e9d8307578eaaf3` points both
+commands at the stock compiler. The second read should fail with
+`missing compiler trace`. Every probe also checks that the stock compiler
+alone supplies no observations.
+
+The unit count includes the prelude. The terms count includes written
+patterns and seed terms. The body count includes retries and excludes
+bodyless declarations and renamings. A separate count records renamings.
+Analyses and roots count fresh results in both schedule branches,
+including repeated analysis. They do not measure final retained proofs
+or establish a correspondence with draft proof roots. This probe covers
+direct generic calls with type arguments in one unit. Its comparison
+does not establish coverage of bindings, nominal requests, const
+arguments or operand-directed operations in the larger programs.
+
+Collect the detailed trace in its own emission. In four further invocations
+alternate the order of stock and instrumented emission across two pairs.
+Compare every output byte against the stock module. Keep whole process
+elapsed nanoseconds separate from timers around semantic checking,
+lowering and LLVM emission. The timers exclude the rewrite comparison,
+dispatch layout preparation and writing LLVM to stdout. These small
+preparation samples give a first view of instrumentation cost, separate
+from the engine's paired check timings.
+
 ## Model controls and refusal cost
 
 The first side builds and runs the [small graph tests](controls.rs)
