@@ -145,6 +145,12 @@ import Whitefoot.ConcurrencyProof.MemberLineage.Advance
 import Whitefoot.ConcurrencyProof.MemberLineage.Ordinary
 import Whitefoot.ConcurrencyProof.MemberLineage.Schedule
 import Whitefoot.ConcurrencyProof.MemberLineage.Rows
+import Whitefoot.ConcurrencyProof.MemberLineage.Frames
+import Whitefoot.ConcurrencyProof.MemberLineage.Allocation
+import Whitefoot.ConcurrencyProof.MemberLineage.Context
+import Whitefoot.ConcurrencyProof.MemberLineage.InOrder
+import Whitefoot.ConcurrencyProof.MemberLineage.Taken
+import Whitefoot.ConcurrencyProof.MemberLineage.Controls
 import Whitefoot.ConcurrencyProof.MemberLineage.Paths
 import Whitefoot.ConcurrencyProof.MemberLineage.Divergence
 import Whitefoot.ConcurrencyProof.MemberLineage.History

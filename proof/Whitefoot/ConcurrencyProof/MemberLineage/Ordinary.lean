@@ -43,20 +43,14 @@ theorem Edit.go (h : Sound m st) (frames : st.frames = f :: fs) (next : P)
     contradiction
   all_goals intros; contradiction
 
-theorem Edit.resume (h : Sound m st) (next : P) :
+theorem Edit.resume (h : Sound m st) (live : st.completed = false) (next : P) :
     Edit m st (Strand.goto { st with steps := st.steps + 1, mode := .run } next) := by
-  cases eq : st.frames with
-  | nil =>
-    unfold Strand.goto
-    simp only [eq]
-    exact ⟨⟨rfl, rfl, fun e => e, fun _ => rfl, rfl⟩, h.used, h.result, h.redirects, h.within,
-      h.empty, h.stack, h.running, h.finished, h.pending, by simp, by simp, by simp⟩
-  | cons f fs =>
-    have queue := h.pending
-    rw [Strand.origin, eq] at queue
-    unfold Strand.goto
-    simp only [eq]
-    exact Edit.go h eq next queue
+  obtain ⟨f, fs, frames⟩ := h.running live
+  have queue := h.pending
+  rw [Strand.origin, frames] at queue
+  unfold Strand.goto
+  simp only [frames]
+  exact Edit.go h frames next queue
 
 theorem Edit.mode (h : Sound m st) (mode : Mode P)
     (host : ∀ d next, mode = .host d next → Local st.origin d)

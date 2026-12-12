@@ -21,6 +21,7 @@ structure Executing (c : C) (env : Env) (last m n u : Machine P) (st : Strand P)
     (f : Frame P) (fs : List (Frame P)) (ctl : Control P) : Prop where
   turn : Turn c env last m n st
   frames : st.frames = f :: fs
+  pending : st.pending = []
   quiet : Quiet st.origin [] m u
   operands : Operands env m f.origin ctl
   waits : ctl.waits = true → st.member = false
@@ -98,7 +99,7 @@ theorem Turn.row (d : Turn c env last m n st) (facts : MemberFacts c env J V den
     obtain ⟨ops, q⟩ := rowQuiet d.state.roots act safe row src
     rw [← origin] at q
     refine controls m n _ st f fs control _ _
-      ⟨d, frames, q, ops, d.contextOfWait facts mode pending frames row, ?_⟩ run
+      ⟨d, frames, pending, q, ops, d.contextOfWait facts mode pending frames row, ?_⟩ run
     intro entries cells next eq take
     subst control
     exact ⟨store, d.before, d.get, mode, pending, ⟨fs, frames⟩, ⟨evs, row⟩, take, d.run, d.after⟩

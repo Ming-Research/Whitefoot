@@ -64,7 +64,7 @@ theorem Turn.joining (d : Turn c env last m n st) (mode : st.mode = .joining ids
     exact (d.state.get ht).result
   have joined := Lineage.join d.state.roots d.ok.safe
     (fun cl hc => (targets cl hc).redirect d.ok.safe) values reduced results
-  exact d.joined (.resume d.ok _) children (d.clear _ _ _ mode pending) joined eq
+  exact d.joined (.resume d.ok d.live _) children (d.clear _ _ _ mode pending) joined eq
 
 theorem Turn.atomic (d : Turn c env last m n st) (localRows : RowsStayLocalIn c env last)
     {o : ObjId} {h : Atomic} {seen : List (Held × Nat)}
@@ -165,7 +165,7 @@ theorem Turn.dispatch (d : Turn c env last m n st) (localRows : RowsStayLocalIn 
               (List.mem_of_find?_eq_some d.get) mode pending
             have target := (d.ok.host _ _ mode).redirect d.ok.safe
             exact d.quiet (.trans (.emit m st.id [.hostOutcome] (by simp [Kind]))
-              (.write (.inl target) val write)) (.resume d.ok pt) run
+              (.write (.inl target) val write)) (.resume d.ok d.live pt) run
           · cases run
         | atomic o header seen pt =>
           rw [mode] at run
