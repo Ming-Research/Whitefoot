@@ -1,4 +1,5 @@
 import Whitefoot.OwnProofs.Interface
+import Whitefoot.OwnProofs.NodeAcceptance
 import Whitefoot.OwnProofs.Store
 
 /-!
@@ -156,29 +157,6 @@ theorem nodeAt_running {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f 
   | some x =>
     obtain ⟨c, st0, node⟩ := x
     exact ⟨c, st0, node, rfl⟩
-
-/-- What `nodeAt?` gives: the body, the analysis's state on entry to the node,
-the node, and the node's context. -/
-theorem nodeAt?_some {tc : TypeCells Ty} {prog : Program Ty} {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat}
-    {c : Ctx Ty} {st0 : AState Ty} {node : Node Ty} (h : nodeAt? tc prog pr fn j = some (c, st0, node)) :
-    ∃ b, prog[fn]? = some b ∧ (analyzeBody tc (pr fn) b).pass.ins[j]? = some (some st0) ∧
-      b.nodes[j]? = some node ∧ c = { tc, pr := pr fn, body := b, node := j, counted := countedAt b j } := by
-  unfold nodeAt? at h
-  cases hb : prog[fn]? with
-  | none => simp [hb] at h
-  | some b =>
-    cases hs : (analyzeBody tc (pr fn) b).pass.ins[j]? with
-    | none => simp [hb, hs] at h
-    | some o =>
-      cases o with
-      | none => simp [hb, hs] at h
-      | some a =>
-        cases hn : b.nodes[j]? with
-        | none => simp [hb, hs, hn] at h
-        | some nd =>
-          simp [hb, hs, hn] at h
-          obtain ⟨rfl, rfl, rfl⟩ := h
-          exact ⟨b, rfl, hs, hn, rfl⟩
 
 /-- A node `nodeAt?` gives is formed, in a formed program (`programFormed`). -/
 theorem nodeFormed_of_programFormed {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : Program Ty}

@@ -623,7 +623,7 @@ item 864 takes every piece's. Sizes are guesses in Lean lines.
 | 870 | `Tables.lean` | `GrammarTablesBounded`, `GrammarStrongLL2`, as implications | `GrammarDataLiteral` | the strict check with its helper fields derived, timed in the kernel (24.5 s as the prototype); a raise of `proof-build` or `proof-build-cached` goes to the owner with that time | "The route for GRAM-1's analysis"; `first2?` and `follow2?` settle by counting | 2,500 to 3,000 |
 | 871 | `Shape.lean` | `DerivationStepsBounded`, `GrammarFollowsInhabited`, as implications | `GrammarDataLiteral`, `GrammarTablesBounded`, `TablesClosed` | the rank and witness lists checked natively | a rank on the positions whose other positions derive no token and a bound on empty derivations; a `FIRST_2` and a `FOLLOW_2` string of each nonterminal, in the order the rules and the start productions reach them ("Item 871's certificates") | 1,000 to 1,400 |
 | 872 | `Select.lean` | `TablesClosed`; `FirstSound`, `FollowSound`, `ArmChoiceExact`, as implications | `GrammarStrongLL2`, `GrammarTablesBounded` | nothing beyond item 504's run | a settled table is closed under each rule; a derivation's lookahead lies in its arm's rows and in no other arm's; a shaped token's symbols overlap pairwise | 1,800 to 2,200 |
-| 873 | `Lowering.lean` | `LoweringExact` | none | nothing beyond item 504's run | a decision's name determines its place, so its rules are its arms | 1,200 to 1,600 |
+| 873 | `Lowering.lean`, `LoweringNames.lean` | `LoweringExact` | none | all 564 rules by place, then `decide +kernel` on distinct names (1.259 s) and separators (1.723 s). All six proof stages fit their budgets with the temporary checks removed (below) | a decision's name determines its place, so its rules are its arms | 1,200 to 1,600 |
 | 874 | `Recognize.lean` | `RecognitionExact`, `GrammarUnambiguous`, as implications | `ArmChoiceExact`, `LoweringExact`, `DerivationStepsBounded`, `GrammarFollowsInhabited` | nothing beyond the joints' | the stack machine follows any lowered tree, so two trees of one sequence are both its output | 2,000 to 2,500 |
 | 875 | `Delivery.lean` | `DeliveryRecursionExact` | none | the generated families of `D2` and `D3` whole | induction on the tree, the fuel bounded by the tokens; a path list keeps each outcome once (`eraseDups`) | 1,800 to 2,500 |
 | 876 | `RenderLex.lean` | `RenderLexes` as an implication | `LexShaped`, `GrammarDataLiteral`, `GrammarTablesBounded`, `FirstSound`, `FollowSound`, `LoweringExact` | the token pairs the layout joins without a space and the grammar can place side by side | which tokens the layout joins, which pairs the grammar can put side by side, and that each such pair forms the same two tokens | 2,500 to 3,500 |
@@ -732,9 +732,9 @@ interval is stated once from then (item 868's row of the table).
 - A piece that edits `Literals.lean`, `Analysis.lean`, `Delivery.lean` or
   another file under the statements rebuilds every merged piece's proofs as
   well, so its build over main's kept directory grows as the pieces merge.
-  No agent reads the stage times of a passing check: the engine shows only
-  the end of a failed step's output, and its records hold a job's duration
-  with no stage and no CPU model. Before its full check, such a piece times
+  The engine reports the duration of a passing job. Where available, the
+  full GitHub Actions job log gives the CPU model and each stage's time
+  and budget ("Item 873's proof"). Before its full check, such a piece times
   that build as item 504 did ("The route for GRAM-1's analysis"), from a
   throwaway commit that builds main and then the piece over it on one
   machine and prints the CPU model.
@@ -1000,6 +1000,78 @@ smallest `proof-build-cached` cell, 75 s; the hosted classes run the kernel
 more slowly than the 14900K (guess: up to twice), and `ShapeCert` adds a
 module with code, as case v did, so the full check's run of `proof.yml` reads
 the stage on a hosted class before the merge.
+
+### Item 873's proof
+
+Before the proof, commit 24d2dba39 ran the fixture's `loweringHolds` and a
+check of `Shapes` on every production node, in `proof/Syntax.lean` for this
+run only. Run 48961480975 on 2026-12-12 visited all 3,362 overlay cases
+(3,851 records). In 3,241 cases a record derived a tree. All 3,723 such
+trees passed, including all 655,660 production nodes. The check worked up
+from the leaves. At a production, each reference consumed one already
+checked child, and the remaining EBNF sequence determined whether a split
+of the children worked. The result at the root also had to equal the
+tree of `derive`.
+
+These trees can refute only the direction from lowered trees to
+derivations. Each already has its own lowered witness. For the other
+direction the run checked the construction's premises across the whole
+grammar. A separate traversal of the EBNF enumerated the places, decoded
+each name back to its production and path, and compared each list of arms
+in order with the rules under that name. All 102 productions, 289 places
+(productions and decisions) and 564 rules matched. The production names
+were distinct and neither they nor the references contained `#`.
+
+The controls ran first. The check rejected an `alias_decl` missing its
+first child and the same node renamed to `item`. It rejected a duplicate
+production, a `#` in a production name and in a reference, and an unknown
+left side. Both removing the first arm of `program#` and moving it to
+`item#1.1` failed the comparison of the arms of `program#`.
+
+The temporary `proof-syntax` exited 1 to show these counts in the summary,
+with zero probe failures and zero other differences. It took 10.31 s
+against the stage's 10 s budget. The same run marked the statement proved
+before the proof existed. `proof-theorems` reported the missing
+`Kernel.loweringExact`.
+
+`LoweringNames.lean` checks only the name conditions on the EBNF.
+Commit 4ba518dbc repeated each check with `#ms` and asynchronous
+elaboration off. In run 48963099670 on 2026-12-12 the two
+`decide +kernel` commands took 1,259 and 1,723 ms in the build. The
+four invocations in the job ranged from 1,259 to 1,285 ms for distinct
+names and 1,714 to 1,743 ms for the separators. These times include
+elaboration. The temporary command reported them as errors.
+
+`Lowering.lean` reasons about the indexing of rules without evaluating
+the indexed grammar in the kernel. Induction on `Shapes` constructs
+a forest for the symbols a fragment contributes to its parent. For a
+`+`, the first copy goes into the parent and the remaining copies use the
+same rules as a `*`. In the converse direction, the production name and
+child indices in a decision name recover its unique EBNF node. Induction
+on expressions shows that each emitted rule preserves the reading of its
+left side there. Induction on a well-formed lowered tree then gives the
+source derivation of its flattening.
+
+[Run 48963784116](https://github.com/Ming-Research/Whitefoot/actions/runs/48963784116/job/150598818392)
+on 2026-12-12 passed on fd0d40f09, with the temporary
+checks removed and `proof/Syntax.lean` unchanged from main. On the Xeon
+6975P-C, Lake built `LoweringNames` in 4.4 s and `Lowering` in 1.5 s.
+All stages finished within their Linux budgets in
+`.github/time-budgets.txt`.
+
+| Stage | Seconds | Budget in seconds |
+| --- | ---: | ---: |
+| `proof-coverage` | 0.70 | 10 |
+| `proof-build-cached` | 46.02 | 100 |
+| `proof-theorems` | 1.00 | 10 |
+| `proof-conformance` | 3.50 | 10 |
+| `proof-runs` | 24.12 | 45 |
+| `proof-syntax` | 3.20 | 10 |
+
+[Run 48964104147](https://github.com/Ming-Research/Whitefoot/actions/runs/48964104147/job/150599832866)
+on the same day at f50882df0, with only this record changed, also passed
+within all six budgets on the EPYC 9V74. The cached build took 54.92 s of
+75 s and the syntax check 3.60 s of 10 s.
 
 ### Item 875's proof
 
