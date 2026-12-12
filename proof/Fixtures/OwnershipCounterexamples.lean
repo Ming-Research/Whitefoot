@@ -2484,7 +2484,96 @@ def transferExtraOwner : Lowered :=
 #guard ((checkRunUntil transferExtraOwner (· == (1, 3))).of "FrameAgrees").isEmpty
 #eval expectEq "transferExtraOwner's first frame disagreement"
   ((checkRun transferExtraOwner).of "FrameAgrees").head? (some "function 1 node 0")
-#guard !programFormed cells transferExtraOwner.pr transferExtraOwner.prog
+#guard programFormed cells transferExtraOwner.pr transferExtraOwner.prog
+
+/-! ## An owner left in a temporary by the transfer's node
+
+`GotoStepAgrees`. The transfer's node has only declared value binders and
+leaves none of them live. A selection of variant 0 of a struct covers field 0:
+the struct has no variant, so the node owes the covered field no release
+[OWN-13], and the lowering still writes the field, a box, to its temporary
+before it hands the parameters over. No row is patched. -/
+
+def transferCover : Lowered :=
+  let b := releasingTransfer.prog.getD 1 {}
+  let transfer := nd [.init "parcel" (.agg false 0 [lit (boxed (u 1))]),
+      .select (mv (B "parcel")) 0 [] [0], .transfer 1 2] []
+  let f := { b with locals := [("parcel", "Holder", .own)], nodes := b.nodes.set 3 transfer }
+  { releasingTransfer with prog := releasingTransfer.prog.set 1 f }
+
+#guard accepted cells transferCover.pr transferCover.prog
+#guard programArgsApart cells transferCover.pr transferCover.prog
+#eval expectEq "transferCover's other premises" (premisesMissed transferCover) []
+#guard realizedThroughout (checkRun transferCover)
+#guard ((checkRunUntil transferCover (· == (1, 3))).of "FrameAgrees").isEmpty
+#eval expectEq "transferCover's first frame disagreement"
+  ((checkRun transferCover).of "FrameAgrees").head? (some "function 1 node 0")
+#guard (match stepAt transferCover (1, 3) with
+  | some (_, f, .ok store _ (.goto (1, 0))) =>
+    (match store.root? (.binding f.act (coverName 1 0)) with
+     | some (.owned v) => v == boxed (u 1)
+     | _ => false)
+  | _ => false)
+#guard programFormed cells transferCover.pr transferCover.prog
+
+/-! ## A covered field of a struct selected as a variant, with no transfer
+
+`RowEventsAgree`, block D's part 2. `transferCover`'s selection in a node of
+its own, which a scope exit ends: the covered box is in a temporary no release
+of the node names. -/
+
+def structArm : Lowered :=
+  { prog := [{
+      locals := [("parcel", "Holder", .own)],
+      nodes := [
+        nd [.init "parcel" (.agg false 0 [lit (boxed (u 1))])] [1],
+        nd [.select (mv (B "parcel")) 0 [] [0], .scopeExit []] [2],
+        nd [retStatus 0] []] }] }
+
+#guard premisesHold structArm
+#guard realizedThroughout (checkRun structArm)
+#eval expectEq "structArm's rows after which the frame does not agree"
+  ((checkRun structArm).of "RowEventsAgree") ["function 0 node 1"]
+
+/-! ## A transfer's node whose live binding is of a type that is primitive and holds a handle
+
+`GotoStepAgrees`. The program's form lets a transfer's node leave an own-mode
+binding of a primitive type live (`scopesClosed`), since a primitive value owns
+nothing. `handleWordCells` are the fixtures' cells with `Shared`, the type of a
+handle, also primitive: a handle fits the type and its release does work. Under
+them `liveHandleTransfer` is formed, and its transfer leaves `h` holding a
+handle the entry's state holds dead. The run is the lowering's under the
+fixtures' cells, which the cells' `primitive` does not change here: no node
+writes a place a reference names. -/
+
+def handleWordCells : TypeCells T := { cells with primitive := fun t => t == "Shared" || cells.primitive t }
+
+def liveHandleTransfer : Lowered :=
+  { prog := [{
+      nodes := [
+        nd [.call 1 [.own (lit (bool true))] [] none false] [1],
+        nd [retStatus 0] []] },
+    { params := [("more", "bool", .own)],
+      locals := [("h", "Shared", .own)],
+      nodes := [
+        nd [.branch (B "more")] [1, 4],
+        nd [.share "h" (.leaf (lit (u 0))) "u64"] [2],
+        nd [.call 1 [.own (lit (bool false))] [] none true, .scopeExit [["more"]]] [3],
+        nd [.transfer 1 1] [],
+        nd [.scopeExit [["more"]]] [5],
+        nd [retUnit] []] }] }
+
+#guard handleWordCells.primitive "Shared" && handleWordCells.handle "Shared"
+#guard fitsTy handleWordCells "Shared" (.handle ([], 0)) && (Owned.handle ([], 0)).releaseWork
+#guard accepted handleWordCells liveHandleTransfer.pr liveHandleTransfer.prog
+#guard programFormed handleWordCells liveHandleTransfer.pr liveHandleTransfer.prog
+#guard callsTyped handleWordCells liveHandleTransfer.prog
+#guard accepted cells liveHandleTransfer.pr liveHandleTransfer.prog
+#guard !scopesClosed cells liveHandleTransfer.pr liveHandleTransfer.prog
+#guard realizedThroughout (checkRun liveHandleTransfer)
+#guard ((checkRunUntil liveHandleTransfer (· == (1, 3))).of "FrameAgrees").isEmpty
+#eval expectEq "liveHandleTransfer's first frame disagreement"
+  ((checkRun liveHandleTransfer).of "FrameAgrees").head? (some "function 1 node 0")
 
 /-! ## A binding initialized while a reference names a place under it
 
@@ -2770,6 +2859,167 @@ def crossedTransfer : Lowered :=
 #eval expectEq "crossedTransfer's first unrealized step" (firstUnrealized crossedTransfer)
   (some "function 1 node 2: what it leaves")
 #guard ((checkRun crossedTransfer).of "FrameAgrees").contains "function 1 node 0"
+
+/-! ## A claim in place of a reference parameter's write
+
+`GotoStepAgrees` and `StaticValidityIsRefValid`. The tail call's scope exit
+ended `p`, and the transfer binds it again [REF-2, FN-10]. A claim is an
+access of a one-word cell's word that reads the value the word holds and may
+write one [SHARE-3]; the machine admits it at a binding, records it as a
+write and records no reference with it. `claimedTransfer`'s transfer makes
+its write of `p` as a claim of the same value. -/
+
+/-- A row with its first write of a binding named `p` made as a claim that
+writes the same value. -/
+def claimParameter : Row Pt → Row Pt
+  | .consume p k => .consume p fun h => claimParameter (k h)
+  | .write p v next =>
+    match p.root with
+    | .binding _ "p" => .claim p (fun _ => some v) (fun _ => next)
+    | _ => .write p v (claimParameter next)
+  | row => row
+
+def claimedTransfer : Lowered :=
+  { twoKindsTransfer with patch := [((1, 2), claimParameter)] }
+
+#guard premisesHold claimedTransfer
+#guard ((checkRunUntil claimedTransfer (· == (1, 2))).of "FrameAgrees").isEmpty
+#guard realizedThroughout (checkRun claimedTransfer)
+#guard entryHeldAt claimedTransfer (1, 2) == some true
+#eval expectEq "claimedTransfer's first frame disagreement"
+  ((checkRun claimedTransfer).of "FrameAgrees").head? (some "function 1 node 0")
+#eval expectEq "claimedTransfer's invalid reference"
+  ((checkRun claimedTransfer).of "StaticValidityIsRefValid").head? (some "function 1 node 0: p")
+
+/-! ## A tail argument copied from another reference the step read
+
+`GotoStepAgrees`. `ownParamTransfer` forms `r = &k` to its own parameter `k`
+and reads it in the node of its tail call, which passes `&p^` on. A reference
+a step writes may be one it read, written unchanged (`refBindMatches`), which
+is how a transfer moves a temporary into a parameter. `copiedTailRef`'s tail
+call writes into `p`'s argument temporary the reference it read from `r`. The
+temporary's target, `k`, holds a `u64` and is a `u64` of its root, so every
+clause on temporaries holds up to the transfer, which leaves `p`'s entry
+target a binding of its own activation (`entryTargetsOutside`). -/
+
+/-- `main` calls `f(true, &x, 5)`; `f` forms `r = &k` and transfers to
+`f(false, &p^, 7)`, leaving `k` in scope. -/
+def ownParamTransfer : Lowered :=
+  { prog := [{
+      locals := [("x", "u64", .own)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (u 1)))] [1],
+        nd [.call 1 [.own (lit (bool true)), .ref (B "x"), .own (lit (u 5))] [] none false] [2],
+        nd [.scopeExit [["x"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("more", "bool", .own), ("p", "u64", .ref), ("k", "u64", .own)],
+      locals := [("r", "u64", .ref), ("alias", "u64", .ref)],
+      row := [rowReads "p"],
+      nodes := [
+        nd [.branch (B "more")] [1, 4],
+        nd [.formRef "r" (B "k")] [2],
+        nd [.formRef "alias" (via "r"),
+          .call 1 [.own (lit (bool false)), .ref (via "p"), .own (lit (u 7))] [] none true,
+          .scopeExit [["r", "alias"], ["more", "p"]]] [3],
+        nd [.transfer 1 3] [],
+        nd [.scopeExit [["more", "p", "k"]]] [5],
+        nd [retUnit] []] }] }
+
+/-- `ownParamTransfer` with its tail call writing into `p`'s argument
+temporary the reference to `k` it read from `r`. -/
+def copiedTailRef : Lowered :=
+  { ownParamTransfer with
+    patch := [((1, 2), patchRow (fun p v =>
+      match p.root with
+      | .binding a x => if x == tempName "arg" 1 then .ref (Place.binding a "k") else v
+      | _ => v) id)] }
+
+#guard premisesHold ownParamTransfer
+#eval expectEq "ownParamTransfer's run"
+  ((checkRun ownParamTransfer).findings, (checkRun ownParamTransfer).exit) ([], some 0)
+#guard realizedThroughout (checkRun copiedTailRef)
+#guard ((checkRunUntil copiedTailRef (· == (1, 3))).of "FrameAgrees").isEmpty
+#eval expectEq "copiedTailRef's first frame disagreement"
+  ((checkRun copiedTailRef).of "FrameAgrees").head? (some "function 1 node 0")
+#eval expectEq "copiedTailRef's references valid by the analysis and not by the trace"
+  ((checkRun copiedTailRef).of "StaticValidityIsRefValid") []
+
+/-! ## A tail argument copied from an empty range of the activation's own storage
+
+`GotoStepAgrees` and `StaticValidityIsRefValid`. As `copiedTailRef`, with a
+range of no element: `pageTransfer` forms `r = &x.pages[0]` over its own
+parameter `x`, which holds no element, so `r` holds the base `x` and no
+element place. `copiedTailRange`'s tail call writes that range into `p`'s
+argument temporary. A range of no element selects no place, so no clause on
+what a temporary selects reads it, and the transfer writes `x` after it binds
+`p`, which ends by the trace a range whose base is `x` [REF-2]. -/
+
+def pageTransfer : Lowered :=
+  { prog := [{
+      locals := [("y", "Paged<u64>", .own)],
+      nodes := [
+        nd [.init "y" (.leaf (lit (full [u 1])))] [1],
+        nd [.call 1 [.own (lit (bool true)), .ref (at_ "y" [.page "Paged<u64>" 0]),
+          .own (lit (full []))] [] none false] [2],
+        nd [.scopeExit [["y"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("more", "bool", .own), ("p", "Range<u64>", .ref), ("x", "Paged<u64>", .own)],
+      locals := [("r", "Range<u64>", .ref), ("alias", "Range<u64>", .ref)],
+      row := [rowReads "p"],
+      nodes := [
+        nd [.branch (B "more")] [1, 4],
+        nd [.formRef "r" (at_ "x" [.page "Paged<u64>" 0])] [2],
+        nd [.formRef "alias" (via "r"),
+          .call 1 [.own (lit (bool false)), .ref (via "p"), .own (lit (full []))] [] none true,
+          .scopeExit [["r", "alias"], ["more", "p", "x"]]] [3],
+        nd [.transfer 1 3] [],
+        nd [.scopeExit [["more", "p", "x"]]] [5],
+        nd [retUnit] []] }] }
+
+def copiedTailRange : Lowered :=
+  { pageTransfer with
+    patch := [((1, 2), patchRow (fun p v =>
+      match p.root with
+      | .binding a x => if x == tempName "arg" 1 then .range (Place.binding a "x") [] else v
+      | _ => v) id)] }
+
+#guard premisesHold pageTransfer
+#eval expectEq "pageTransfer's run" ((checkRun pageTransfer).findings, (checkRun pageTransfer).exit) ([], some 0)
+#guard realizedThroughout (checkRun copiedTailRange)
+#guard ((checkRunUntil copiedTailRange (· == (1, 3))).of "FrameAgrees").isEmpty
+#eval expectEq "copiedTailRange's first frame disagreement"
+  ((checkRun copiedTailRange).of "FrameAgrees").head? (some "function 1 node 0")
+#eval expectEq "copiedTailRange's invalid reference"
+  ((checkRun copiedTailRange).of "StaticValidityIsRefValid").head? (some "function 1 node 0: p")
+
+/-! ## A creation in a callee while its caller holds a reference
+
+`CreateStepAgrees`, a run that is clean. `main` holds `r = &x` across its call
+of `f(&x)`, which creates a shared object from the value it reads through `p`
+and binds the handle to `h`; `main` then reads through `r`. Both frames agree
+at every step, the creation's and the step after it included. -/
+
+def createBelowCaller : Lowered :=
+  { prog := [{
+      locals := [("x", "u64", .own), ("r", "u64", .ref), ("seen", "u64", .own)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (u 1)))] [1],
+        nd [.formRef "r" (B "x")] [2],
+        nd [.call 1 [.ref (B "x")] [] none false] [3],
+        nd [.init "seen" (.leaf (bare (via "r")))] [4],
+        nd [.scopeExit [["x", "r", "seen"]]] [5],
+        nd [retStatus 0] []] },
+    { params := [("p", "u64", .ref)],
+      locals := [("h", "Shared", .own)],
+      row := [rowReads "p"],
+      nodes := [
+        nd [.share "h" (.leaf (bare (via "p"))) "u64"] [1],
+        nd [.scopeExit [["h", "p"]]] [2],
+        nd [retUnit] []] }] }
+
+#guard premisesHold createBelowCaller
+#eval expectEq "createBelowCaller's run"
+  ((checkRun createBelowCaller).findings, (checkRun createBelowCaller).exit) ([], some 0)
 
 /-! ## A binder that writes a binding a reference names a place under
 

@@ -1114,6 +1114,46 @@ statement with the bounds read from the store (`boundedIn` over
 `Query.holds`), which the statement as written follows from where the state's
 facts hold; this is read from the definitions and has no instance.
 
+### The handoff at a self transfer and the two writes of a creation (#920)
+
+Item 920's research, before the proofs of `GotoStepAgrees` and
+`CreateStepAgrees`. The questions, the comparison that answers each either
+way and the result that would reject a correction were written before the
+`proof` check ran the sections; the results follow them.
+
+The questions. Whether the premises tell FN-10's handoff of the parameters
+from a step that also leaves an owner behind, passes another reference or
+records no binding of the reference it passes; whether a type the cells call
+both primitive and a handle's leaves an owner at a transfer; and whether a
+creation's two writes, the state's root and the handle's binding, keep every
+frame's agreement where a caller holds a reference.
+
+The comparison, on sections of
+`proof/Fixtures/OwnershipCounterexamples.lean` that each meet every premise,
+realize every step, agree at every frame up to the transfer and do not agree
+at the entry after it:
+
+* `transferExtraOwner` and `transferCover`, whose transfer's node holds
+  events before the transfer, against three conditions on the graph: a
+  declaration for each name live after a transfer; an own-mode declaration
+  for each name an event writes with a value (`Ev.valueWrites`); and the
+  transfer as its node's only event, as `Fixtures/Lowering.lean` lowers
+  every transcribed case and as `tailCallsTransfer` asks of a tail call's
+  successors. A condition fails where it admits either section, or refuses
+  `releasingTransfer`, `twoKindsTransfer` or a transcribed case.
+* `claimedTransfer`, whose transfer writes `p` by a claim [SHARE-3], against
+  the same step with the write.
+* `copiedTailRef` and `copiedTailRange`, whose tail call writes into an
+  argument temporary a reference the step read from a local reference
+  variable, against the unpatched `ownParamTransfer` and `pageTransfer`.
+* `liveHandleTransfer` under cells that make the handle's type primitive,
+  against the fixtures' cells.
+* `createBelowCaller`, a creation in a callee whose caller holds a
+  reference: a clean run shows only that the instance agrees.
+
+A section whose guards do not run as written is no instance, and the
+correction it was to support is not made on its ground.
+
 ### Block E's corrections (#818)
 
 Block E's research found twelve programs the model accepts, each run through
