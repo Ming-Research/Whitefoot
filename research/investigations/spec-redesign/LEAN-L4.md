@@ -3338,6 +3338,40 @@ fail the call comparison. A failure of another premise would leave the
 example inconclusive. These cases distinguish comparing every substituted
 path from comparing just the first write or just the roots.
 
+At `927165d1a` the [proof check](https://github.com/Ming-Research/Whitefoot/actions/runs/49005929934/job/150733389192)
+failed only the two assertions that expected `refArgsApart` to fail.
+Both negative examples passed the executable program premises and
+realization checks. The comparison with every write (`targetApart`)
+rejected both. Copying field zero while writing just field one passed
+that comparison and the run checks. The two branches of `mixedDestination`
+with the update writing `y` both passed `runPremises` and `cleanRun`.
+`mixedReservation` checked entry and the state after the first write.
+Both calls resumed at node 4, called function 1 and saved the whole
+binding `x`. The ordinary call wrote `x`, the update wrote `y`, and
+changing the update to write `x` produced overlap at both observations.
+
+Use the actual last event at the caller's point **before** the push.
+`applyControl` in `Interpreter.lean` replaces that point with the resume point.
+The search in `waitsHeld` can establish a possible edge, but cannot
+recover which event ran. Separate the guarantees as follows.
+
+* In the unannotated pair, require separation for every destination
+  except a whole primitive own binding of the waiting activation. Decide
+  this shape from the saved place and the caller's declaration alone.
+  `ownersLive` still checks the saved place for release work.
+* For an actual update, additionally establish strict separation of the
+  saved destination from every upper write at the push, even for that
+  primitive shape. Keep the implication for this event available to
+  callers of the entry proof. Use the same per-write predicate with the
+  whole saved destination as its argument.
+* Prove preservation for **any** fixed destination already separated
+  from the old writes. Each new write is below an old one, so separation
+  propagates as long as the pair remains on the stack. The proof starts
+  at the actual update step and composes that implication along the
+  execution. It needs neither a call kind recorded on the machine nor
+  a choice of predecessor at resumption. The shape condition alone
+  would lose the guarantee for primitive updates.
+
 #### Related call proofs and the stack order (#1082)
 
 Two parallel implementations exercise the same call boundary. In #930
