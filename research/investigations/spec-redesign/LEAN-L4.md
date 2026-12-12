@@ -1380,13 +1380,13 @@ checks, disagreed at function 1, node 0 and got stuck on the read.
   loop-carried reference. Index 0 in the same program exits with 0 and
   the frames agree. The loop summary keeps the common root of the two
   windows. `Loc.boundedAt` checks only that known prefix, and `selStep`
-  maps the index to a slot without testing the length. The proposed
-  correction checks the bounds on the argument's own path at the call.
+  maps the index to a slot without testing the length. The correction
+  checks the bounds on the argument's own path at the call.
 * `wordLenArg` passes the length field of a word. `stepTy` returns the
   word type for a measure regardless of its base, and `selStep` appends
   the field number. A word has no such field [MSR-1]. The control
-  `ringLenArg` reads the ring's length and exits with 0. The proposed
-  correction checks the measure and its base in call typing.
+  `ringLenArg` reads the ring's length and exits with 0. Call typing
+  checks the measure and its base.
 
 On `d0d6b6a12` (run 48967446680), the guards for duplicate parameters,
 repeated and reversed range elements and the two ring subscript types
@@ -1418,12 +1418,13 @@ The only failures in this run were the guards expecting `callsTyped` to
 exclude the three invalid measures and `stepLeaves` to exclude the two
 out-of-bounds selections.
 
-The proposed checks belong to different parts of the call premises.
-For [OP-4, REF-4], apply `boundedIn` to the written argument with
-`Query.holds` in the store used for `resolvePlace`. Keep the existing
-known-prefix check. For [MSR-1], the model's `typeAtPath` gives a
+The checks belong to different parts of the call premises.
+For [OP-4, REF-4], `argsMatch` applies `boundedIn` to the written argument
+with `Query.holds` in the store used for `resolvePlace`. It also checks
+the known prefix in the initial store. For [MSR-1], `typeAtPath` gives a
 descriptor word only on a storage and at a part below `Layout.slots`.
-Apply that distinction when typing a reference argument. This checks
+`argumentMeasuresTyped` applies that distinction to reference arguments.
+This checks
 the machine layout represented in part L4. `TypeCells` does not list
 each type's declared readonly measure fields, so the layout check
 alone cannot decide every source-level measure lookup.
@@ -1444,7 +1445,22 @@ alongside the five guards above.
   the abstract interface, not a source program. `windowShapedExcept`
   represents the three descriptor words as integers, `fitsF` checks an
   integer by `tc.primitive`, and `LawfulCells` gives no primitive-word
-  law. Require that fact where a measure is passed by reference.
+  law. Call typing requires that fact where a measure is passed by reference.
+
+The `proof` check on `41ef93b80` (run 48969493262) reproduced those
+seven failures and three more in `lengthArgumentTyped`. Removing the
+element cell still allowed the length argument. Keeping the element
+cell but marking the base primitive or a handle also allowed it, even
+though a bare integer or handle then fits the base. Call typing requires
+an element cell and excludes both classifications at a measure step.
+
+On `9313df4a9` (run 48969496406), `proof` and `static` passed. The
+three invalid measure arguments missed only `callsTyped`. The first
+unrealized step was the caller's `stepLeaves` at function 0, node 4 for
+`coveredIndexArg 1`, and at function 0, node 1 for `popThenPass 2`
+and `popThenSlice 3`. The corresponding in-bounds calls exited with 0
+and the frames agreed. This checks argument formation independently of
+the atomic update's record and the two frame preservation theorems.
 
 ## Block H's proofs: the method for item 942
 
