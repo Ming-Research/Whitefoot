@@ -71,3 +71,41 @@ for this pair. The 12 tests above do not check them.
 | Component edge from main to allocate under FN-9 and draft CALL-6 | Present | Present |
 | Execution path from main through forward to allocate | Absent | Present |
 | Entry small under STOR-8 and draft MOD-17 | Accept | Reject at allocate |
+
+## Small input oracles
+
+These expectations apply to concrete instances. Keep canonical symbolic
+seeds separate when comparing these projections, and include them again
+in the full checking context.
+
+- In [sources.wf](small/sources.wf), the two closed sites in main are s
+  and t. The only implicit target is leaf. The two open calls from s
+  forward u8 and u16. The call from t forwards u8. Changing just t to
+  supply u32 raises the union size from two to three. It leaves the
+  largest per-origin count at two. At K = 1 only C on the first input
+  can finish. At K = 2 both B and C can finish on both inputs.
+- In [reset.wf](small/reset.wf), each call replaces one position with
+  u16 and forwards the other. Both edges stay open as written. From
+  (u8, u8) the implicit arrivals are (u16, u8), (u8, u16) and
+  (u16, u16). The last vector is reached in both orders. The three
+  vectors and the original seed make four distinct reset instances.
+- In [repeated.wf](small/repeated.wf), the start, middle and leaf
+  functions have one concrete instance each. The two distinct Pair
+  applications each store two links to one child. Fully expanding the
+  leaf's argument in text would print u8 four times.
+
+Combine [circuit.wf](small/circuit.wf) with exactly one of
+[unsatisfiable.wf](small/unsatisfiable.wf) and [one-error.wf](small/one-error.wf).
+The variants differ in one binder use. The truth table gives the values
+delivered to terminal in source order.
+
+| x | y | x × (1 − x) | x × (1 − y) |
+| --- | --- | --- | --- |
+| 0 | 0 | 0 | 0 |
+| 0 | 1 | 0 | 0 |
+| 1 | 1 | 0 | 0 |
+| 1 | 0 | 0 | 1 |
+
+For zero, the argument to get is 255. For one it is 256, so CONST-1
+must reject that application to a u8 parameter. A traversal that stops
+at a structural limit before reaching it cannot confirm this prediction.

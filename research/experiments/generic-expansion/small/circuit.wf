@@ -1,0 +1,24 @@
+fn get<const n: u8>() -> result: u8 pure {
+  return n;
+}
+
+fn terminal<const bit: u8>() -> result: u8 pure {
+  return get::<255 + bit>();
+}
+
+fn product<const left: u8, const right: u8>() -> result: u8 pure {
+  return terminal::<left * right>();
+}
+
+fn assignments<const low: u8, const high: u8>() -> result: unit pure {
+  let first = evaluate::<low, low>();
+  let second = evaluate::<low, high>();
+  let third = evaluate::<high, high>();
+  let fourth = evaluate::<high, low>();
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  assignments::<0, 1>();
+  return std::process::exit_status(code: 0_u8);
+}

@@ -1,0 +1,13 @@
+fn reset<A, B>(depth: u64) -> result: unit pure {
+  if depth > 0_u64 {
+    let next = depth - 1_u64;
+    reset::<u16, B>(depth: next);
+    reset::<A, u16>(depth: next);
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  reset::<u8, u8>(depth: 2_u64);
+  return std::process::exit_status(code: 0_u8);
+}
