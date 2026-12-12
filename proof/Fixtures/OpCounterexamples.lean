@@ -240,7 +240,7 @@ theorem placeFront_eval_of {lay : Layouts} {t e : Ty} {w x w' : Owned} {L : Wind
   try dsimp only
   first
   | (simp only [hlt, ↓reduceIte]; exact WinFacts.bind_of hs rfl)
-  | (rw [if_pos hlt]; exact WinFacts.bind_of hs rfl)
+  | (rw [ite_eq_left hlt]; exact WinFacts.bind_of hs rfl)
   | (simp [hlt, hs]; done)
 
 /-- `place_back` stores the view it computes and gives the unit. -/
@@ -253,7 +253,7 @@ theorem placeBack_eval_of {lay : Layouts} {t e : Ty} {w x w' : Owned} {L : Windo
   try dsimp only
   first
   | (simp only [hlt, ↓reduceIte]; exact WinFacts.bind_of hs rfl)
-  | (rw [if_pos hlt]; exact WinFacts.bind_of hs rfl)
+  | (rw [ite_eq_left hlt]; exact WinFacts.bind_of hs rfl)
   | (simp [hlt, hs]; done)
 
 /-- `take_back` stores the view it computes and hands over the last element. -/

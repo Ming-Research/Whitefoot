@@ -711,7 +711,7 @@ private theorem EntryBindings.wellFormed (h : EntryBindings b store act args)
 private theorem EntryBindings.fits (h : EntryBindings b store act args)
     (hv : ArgumentValues tc (bindArgs store act args) rt b args) :
     fitsIn tc (bindArgs store act args) b act [] (entryState b) = true := by
-  simp only [fitsIn, Bool.and_eq_true, List.all_eq_true]
+  simp only [fitsIn, liveFit, entryTargetsFit, temporariesFit, Bool.and_eq_true, List.all_eq_true]
   refine ⟨⟨?_, ?_⟩, ?_⟩
   · intro x hx
     obtain ⟨t, hp⟩ := (entry_live b x).mp hx
@@ -735,8 +735,7 @@ private theorem EntryBindings.fits (h : EntryBindings b store act args)
 private theorem EntryBindings.typed (h : EntryBindings b store act args)
     (hv : ArgumentValues tc (bindArgs store act args) rt b args) :
     refsTyped tc (bindArgs store act args) rt b act (entryState b) = true := by
-  unfold refsTyped
-  dsimp only
+  simp only [refsTyped, entriesTyped, holderTyped, bindingTyped]
   rw [Bool.and_eq_true]
   constructor
   · apply List.all_eq_true.mpr
@@ -969,10 +968,12 @@ private theorem CheckedCall.values (h : CheckedCall c val st store act sa b args
     exact href i p t v ha ht hs
 
 omit [DecidableEq Ty] in
-private theorem checked_update (ts : List Ty) (front : List (String × Held))
+private theorem checked_update (p : RPlace Ty) (rows : List RowEvent)
+    (ts : List Ty) (front : List (String × Held))
     (h : (match ts, front with
           | t :: tys, (_, .owned v) :: rest =>
-            fitsTy c.tc t v && argsMatch c val st store act sa tys written (rest.map Prod.snd)
+            fitsTy c.tc t v && (!targetConsumed c p || updateArgMatches rows v) &&
+              argsMatch c val st store act sa tys written (rest.map Prod.snd)
           | _, _ => false) = true) :
     (∀ k < 1, ∀ t v, ts[k]? = some t → (front.map Prod.snd)[k]? = some v →
       ∃ w, v = .owned w ∧ fitsTy c.tc t w = true) ∧
@@ -993,16 +994,17 @@ private theorem checked_update (ts : List Ty) (front : List (String × Held))
         subst k
         have ht : t = u := Option.some.inj hu
         have hw : Held.owned w = v := Option.some.inj hv
-        exact ⟨w, hw.symm, ht ▸ h.1⟩
+        exact ⟨w, hw.symm, ht ▸ h.1.1⟩
       | _ => cases h
 
 /-- Both controls bind the same signature, including its entry copies.
 Only an update has a leading argument outside the event's argument list. -/
 private theorem checked_call {prog : Program Ty} {fn fa : Nat} {evs : List (Ev Ty)}
+    {rows : List RowEvent}
     {e : Ev Ty} {ws : List (RPlace Ty)} {a : AState Ty} {entry resume : P} {dest : Option Place}
     (he : evs.getLast? = some e) (hc : e.callee = some (fa, ws)) (hb : prog[fa]? = some b)
     (ht : evTyped c.tc prog fn c.body e = true)
-    (hm : callArgsMatch c prog val st store act a evs (.call entry args dest resume) = true) :
+    (hm : callArgsMatch c prog val st store act a evs rows (.call entry args dest resume) = true) :
     entryArgsMatch b args = true ∧ ∃ written off,
       e.calledRow prog = some (substRow b written off, ws) ∧
       CheckedCall c val st store act (stateBeforeLast c a evs) b args written off := by
@@ -1030,7 +1032,7 @@ private theorem checked_call {prog : Program Ty} {fn fa : Nat} {evs : List (Ev T
     simp only [callArgsMatch, he, paramTys, hb, Option.map_some, Option.getD_some,
       List.length_map, Bool.and_eq_true] at hm
     have hu := checked_update (c := c) (val := val) (st := st) (store := store)
-      (act := act) (sa := stateBeforeLast c a evs) (written := as)
+      (act := act) (sa := stateBeforeLast c a evs) (written := as) p rows
       (b.params.map (fun p : String × Ty × BindMode => p.2.1)) (args.take b.params.length) hm.1
     exact ⟨hm.2, as, 1, by simp [Ev.calledRow, hb], hty, hu.1, hu.2⟩
   | _ => cases hc
@@ -1289,7 +1291,7 @@ private theorem row (r : StrandReach) (code : Row P) :
     intro s acc t evs ctl h he
     simp only [execRow] at he
     split at he <;> first | exact ih _ h he | cases he
-  | consume p k ih =>
+  | consume p k _ ih =>
     intro s acc t evs ctl h he
     simp only [execRow] at he
     split at he
@@ -2114,7 +2116,7 @@ theorem Realized.StepFrom.callResume (h : R.StepFrom m s st m')
       R.nodeOf entry = some (fa, 0) ∧ node.evs.getLast? = some e ∧ e.callee = some (fa, ws) ∧
       args.map Prod.fst = ((R.prog[fa]?).map Body.boundNames).getD [] ∧
       callArgsMatch (ctxAt R.tc (R.pr fn) b j) R.prog (R.val m f) m.store store f.act a
-        node.evs (.call entry args dest resume) = true ∧
+        node.evs evs (.call entry args dest resume) = true ∧
       frameAgrees R.tc (R.val m f) store (m.afterRow st.id store evs).trace (R.rootTy st.frames)
         b f.act dest.toList [] u = true := by
   obtain ⟨fn, j, b, a, hfn, hb, ha, hag⟩ := (h.beforeRow hp hm hs).1
