@@ -1108,6 +1108,12 @@ join read each joined integer binding and added both bounds of its
 type. Run 48964676620 on `eed46542b` identified
 `gram4-pos-nested-ordinary-label-break` as the only case comparing
 joined roots, with 481 type facts across its arrivals.
+Run 48965513535 on `94ad688d0` compared the same arrivals with and
+without the old binding read. At point `[3]` the first remaining input
+had no read of `total_skips@[1]` and the second had an unconditional
+one. Restoring the read of the joined binding raised the type fact
+count there from 32 to 34. The counts at `[4]` and `[5]` stayed at
+37 and 40 respectively. This accounts for both missing facts.
 
 The first model's monitor evaluated one join fact on these cases, and main's
 model after the revision of STATE-4 (item 787) evaluates none: a probe on
