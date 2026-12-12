@@ -1,4 +1,5 @@
 import Whitefoot.OwnProofs.Interface
+import Whitefoot.OwnProofs.NodeAcceptance
 import Whitefoot.OwnProofs.Store
 
 /-!
@@ -44,31 +45,6 @@ theorem frameAgrees_running (hF : FramesAgree) {R : Realized C P Ty} {m : Machin
   simp only [Option.some.injEq] at hb' ha'
   subst hb' ha'
   exact hag
-
-/-- What the frame invariant says of a reference variable the state holds
-valid: it holds a reference one of its locations selects, to places that
-exist, valid by the trace, of its declared type's shape. -/
-theorem holder_of_frameAgrees {tc : TypeCells Ty} {val : Valuation} {store : Store} {trace : History}
-    {rootTy : Root → Option Ty} {b : Body Ty} {act : ActId} {holes releasing : List Place} {a : AState Ty}
-    {h : Holder Ty} (hag : frameAgrees tc val store trace rootTy b act holes releasing a = true) (hm : h ∈ a.holders)
-    (hv : h.invalid = none) :
-    ∃ held ts, store.root? (.binding act h.name) = some held ∧ held.targets = some ts ∧
-      h.targets.any (fun l => locHolds tc val store act l ts held.base) = true ∧
-      ts.all store.placeExists = true ∧ refValid trace (.binding act h.name) = true ∧
-      heldFits tc store holes b h.name held = true := by
-  unfold frameAgrees at hag
-  simp only [Bool.and_eq_true, List.all_eq_true] at hag
-  have hx := hag.2 h hm
-  rw [hv] at hx
-  simp only [Option.isSome_none, Bool.false_or] at hx
-  cases hr : store.root? (.binding act h.name) with
-  | none => simp [hr] at hx
-  | some held =>
-    cases ht : held.targets with
-    | none => simp [hr, ht] at hx
-    | some ts =>
-      simp only [hr, ht, Bool.and_eq_true] at hx
-      exact ⟨held, ts, rfl, ht, hx.1.1.1, hx.1.1.2, hx.1.2, hx.2⟩
 
 /-- A reference variable the static judgment holds valid on entry to a node
 is a holder of the analysis's state there with no invalidating event. -/
@@ -157,29 +133,6 @@ theorem nodeAt_running {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f 
     obtain ⟨c, st0, node⟩ := x
     exact ⟨c, st0, node, rfl⟩
 
-/-- What `nodeAt?` gives: the body, the analysis's state on entry to the node,
-the node, and the node's context. -/
-theorem nodeAt?_some {tc : TypeCells Ty} {prog : Program Ty} {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat}
-    {c : Ctx Ty} {st0 : AState Ty} {node : Node Ty} (h : nodeAt? tc prog pr fn j = some (c, st0, node)) :
-    ∃ b, prog[fn]? = some b ∧ (analyzeBody tc (pr fn) b).pass.ins[j]? = some (some st0) ∧
-      b.nodes[j]? = some node ∧ c = { tc, pr := pr fn, body := b, node := j, counted := countedAt b j } := by
-  unfold nodeAt? at h
-  cases hb : prog[fn]? with
-  | none => simp [hb] at h
-  | some b =>
-    cases hs : (analyzeBody tc (pr fn) b).pass.ins[j]? with
-    | none => simp [hb, hs] at h
-    | some o =>
-      cases o with
-      | none => simp [hb, hs] at h
-      | some a =>
-        cases hn : b.nodes[j]? with
-        | none => simp [hb, hs, hn] at h
-        | some nd =>
-          simp [hb, hs, hn] at h
-          obtain ⟨rfl, rfl, rfl⟩ := h
-          exact ⟨b, rfl, hs, hn, rfl⟩
-
 /-- A node `nodeAt?` gives is formed, in a formed program (`programFormed`). -/
 theorem nodeFormed_of_programFormed {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : Program Ty}
     {fn j : Nat} {c : Ctx Ty} {st0 : AState Ty} {node : Node Ty} (hf : programFormed tc pr prog = true)
@@ -189,7 +142,7 @@ theorem nodeFormed_of_programFormed {tc : TypeCells Ty} {pr : Nat → Nat → Qu
   obtain ⟨hj, _⟩ := List.getElem?_eq_some_iff.mp hn
   unfold programFormed at hf
   simp only [Bool.and_eq_true] at hf
-  replace hf := hf.1.1.1
+  replace hf := hf.1.1.1.1
   unfold programNodesFormed at hf
   simp only [List.all_eq_true, List.mem_range] at hf
   have h1 := hf fn hfn
@@ -316,7 +269,7 @@ theorem consumedNotReused_of_framesAgree (hF : FramesAgree) : ConsumedNotReused 
     simp [hd] at hown
     subst hown
     have hag := frameAgrees_running hF hr hb ha
-    unfold frameAgrees fitsIn at hag
+    unfold frameAgrees fitsIn liveFit at hag
     simp only [Bool.and_eq_true, List.all_eq_true] at hag
     have hfit := hag.1.1.1.1.1 x hx
     simp only [hd] at hfit

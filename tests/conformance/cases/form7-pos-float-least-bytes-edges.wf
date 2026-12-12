@@ -10,6 +10,10 @@ fn f64_least_subnormal() -> x: f64 pure {
   return 2.5e-324_f64;
 }
 
+fn f64_second_subnormal() -> x: f64 pure {
+  return 1.0e-323_f64;
+}
+
 fn f64_third_subnormal() -> x: f64 pure {
   return 1.3e-323_f64;
 }

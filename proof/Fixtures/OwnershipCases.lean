@@ -18,8 +18,8 @@ puts one conclusion of a statement to the machine.
 `lake exe runs` checks each case's record, its kind and the rule the model
 gives, against its case in the overlay `check-spec-next.py --overlay` writes
 (`Runs.lean`); the `#guard`s here check that the model gives each case the
-verdict its record states, and that the lowered code of each runs as the
-record says.
+verdict its record states, that the header summaries of each case's bodies
+settle, and that the lowered code of each runs as the record says.
 -/
 
 namespace OwnFixture
@@ -1120,6 +1120,24 @@ def disagreeing : List String :=
 
 #eval expectNone "cases whose verdict the model does not give as recorded" disagreeing
 
+/-- The functions of a program whose header summaries do not settle within
+`summaryFuel`, read against the cells `tc`: bodies `HeaderSummaryConverges`
+would not hold of. -/
+def unsettledIn (tc : TypeCells T) (L : Lowered) : List Nat :=
+  (List.range L.prog.length).filter fun f =>
+    match L.prog[f]? with
+    | some b => !(analyzeBody tc (L.pr f) b).converged
+    | none => false
+
+/-- The cases, accepted and rejected, with a body whose header summaries do
+not settle; a case's verdict reads its rejections alone. -/
+def unsettled : List String :=
+  labeled.filterMap fun (n, c) =>
+    let fs := unsettledIn cells c.low
+    if fs.isEmpty then none else some s!"{n}: functions {fs}"
+
+#eval expectNone "cases with a body whose header summaries do not settle" unsettled
+
 #eval expectNone "cases whose nodes are not formed" unformed
 
 #eval expectNone "accepted cases whose calls do not keep a consumed argument apart" unapart
@@ -1131,8 +1149,8 @@ callees' signatures say (`callsTyped`), self-tail calls that pass no storage
 of their own activation (`tailArgsFromParams`), rows that cover what the
 bodies reach (`rowsCover`), calls that record their callees' substituted
 `writes` entries (`writesFromRows`), written entries kept apart from another
-parameter's (`refArgsApart`), no name the machine gives a binding declared or
-named (`namesFormed`), no descriptor word written by an assignment, an
+parameter's (`refArgsApart`), distinct call bindings and no machine name
+declared or named (`namesFormed`), no descriptor word written by an assignment, an
 update, an exchange or a call (`measuresKept`), and the named constants held
 by the store the execution starts with (`constantsHeld`). -/
 def dischargedPremises (L : Lowered) : List (String × Bool) :=
