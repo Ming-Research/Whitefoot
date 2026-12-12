@@ -164,12 +164,17 @@ Part L4's `RealizesProgram` takes distinct parameter bindings and part L3's `Law
 - rejected: an agent proposed requiring distinct parameter bindings and disjoint primitive and handle types only for release and counting; the architect rejected it for the owner, because the shared premises let all proofs use both facts and the declaration and type tables establish each once.
 
 ### decision l4-call-bindings-are-checked-in-the-shared-premises
-Part L4 checks reference arguments for referent steps, storage type, field layout, bounds and newly selected variants at the call, and exact targets including range bases and element order.
+Part L4 checks reference arguments for referent steps, storage and range element types, field layout, bounds and newly selected variants at the call, and exact targets including range bases and order.
 - rejected: an agent proposed extra premises on the call proof alone until composition; the architect rejected it for the owner, because other blocks would still admit overwritten parameters and changed ranges, and composition would require changing and checking the call proof's interface again.
 - rejected: an agent proposed deferring shared checks of storage types and argument bounds by assuming them in the call proof; the architect rejected it for the owner, because other blocks would still admit vacant slots and composition would need to redo the checks.
 - rejected: an agent proposed assuming correct referent steps in the call proof alone; the architect rejected it for the owner, because other blocks could still pass nonexistent fields and composition would have to change and recheck the call proof's interface.
 - rejected: an agent proposed assuming the active variant in the call proof alone; the architect rejected it for the owner, because other blocks could still select a field of the old variant and composition would have to change and recheck the proof's interface.
 - rejected: an agent proposed requiring consistent field lists throughout the type table; the architect rejected it for the owner, because checking layout at calls suffices and a global requirement would change parallel proofs and fixtures.
+- rejected: an agent proposed requiring an element type for every range origin throughout the type table; the architect rejected it for the owner, because checking each selection at calls covers empty ranges too and avoids changing the shared type assumptions of parallel proofs.
+
+### decision l4-storage-shape-bounds-each-mapped-slot
+Part L4 checks that every offset below a storage value's length maps to a slot within its capacity, even when an atomic update leaves a slot's contents pending.
+- rejected: an agent proposed proving the bound for every subscript implementation over all legal storage states; the architect rejected it for the owner, because one more traversal of the mapped slots in the model avoids new proofs for each storage type and fixture.
 
 ### decision l4-call-measures-use-the-storage-layout
 Part L4 checks a measure passed by reference against the storage's descriptor words and leaves the source type's declaration of that field to source typing.
