@@ -253,7 +253,8 @@ Marking a pull request ready skips the gate and the I/O host checks when its hea
 - rejected: an agent proposed checking only by hand, with no ready trigger; the owner rejected it, because a pull request marked ready without a manual run would reach the merge unchecked, and a merge made around the merge check would put a broken revision on main.
 
 ### decision performance-comparison-is-named-before-the-merge
-The paired performance comparison is the measurement compute-regression, named to the engine before the merge when the change touches the measured paths; no push or ready event starts it.
+Before merge, an agent requests compute-regression only when a change can affect a compute kernel's speed and a performance decision still needs its timing.
+- replaced: A rule requiring the comparison for every change under a listed path was on main. The owner changed it because even a compiler test that leaves generated code untouched could hold the timing machine and delay regression checks.
 - replaced: Running the comparison on every pull request push was on main; the owner changed it, because it times two compilers and may first build the baseline compiler, for up to 20 minutes, which every push of a draft would repeat.
 - replaced: Running the comparison for a ready pull request, its later pushes and by hand, with a draft shown skipped, was on main; the owner changed it, because measurements run on the owner's NUC through the engine, where an agent names one before the merge and reports it in the pull request.
 
