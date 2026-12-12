@@ -1197,26 +1197,28 @@ def pageArgumentFrom (L : Lowered) (pt : Pt) (arg pos : Nat) (src : String) : Bo
     a.place == owner.below [Layout.len] && exactArgument L pt arg == some (true, true)
 
 /-- The binding of s already reads x.len. The call must read it again
-after the boolean operand when forming its own page [REF-4, OP-12]. -/
+after the numeric operand when forming its own page [REF-4, OP-12]. -/
 def directPageArg (update : Bool) : Lowered :=
   let b := joinedPage.prog.getD 0 {}
   let page := via "r" [.page "Paged<u64>" 0]
-  let call : Ev T := if update then .update (B "c") 1 [.ref page] []
-    else .call 1 [.own (bare (B "c")), .ref page] [] none false
-  let node := nd [.formRef "s" page, call] [6]
-  { prog := [{ b with nodes := b.nodes.set 5 node },
-      { params := [("flag", "bool", .own), ("part", "Range<u64>", .ref)],
-        result := if update then some "bool" else none,
-        nodes := [nd [if update then .ret (some (.leaf (bare (B "flag")))) none else retUnit] []] }] }
+  let call : Ev T := if update then .update (B "n") 1 [.ref page] []
+    else .call 1 [.own (bare (B "n")), .ref page] [] none false
+  let nodes := b.nodes.take 5 ++ [
+    nd [.init "n" (.leaf (lit (u 3))), .formRef "s" page, call] [6],
+    nd [.scopeExit [["x", "y", "c", "r", "n", "s"]]] [7], nd [retStatus 0] []]
+  { prog := [{ b with locals := b.locals ++ [("n", "u64", .own)], nodes },
+      { params := [("old", "u64", .own), ("part", "Range<u64>", .ref)],
+        result := if update then some "u64" else none,
+        nodes := [nd [if update then .ret (some (.leaf (bare (B "old")))) none else retUnit] []] }] }
 
 def wrongDirectPageArg (update : Bool) : Lowered :=
-  { directPageArg update with patch := [((0, 5), readOtherLength 5)] }
+  { directPageArg update with patch := [((0, 5), readOtherLength 6)] }
 
 #guard [false, true].all fun update =>
   let arg := if update then 0 else 1
   runPremises (directPageArg update) &&
-    pageArgumentFrom (directPageArg update) (0, 5) arg 5 "x" &&
-    pageArgumentFrom (wrongDirectPageArg update) (0, 5) arg 5 "y"
+    pageArgumentFrom (directPageArg update) (0, 5) arg 6 "x" &&
+    pageArgumentFrom (wrongDirectPageArg update) (0, 5) arg 6 "y"
 #eval expectEq "page formed in an ordinary call" (realizesAt (wrongDirectPageArg false) 5) (some false)
 #eval expectEq "page formed after the update operand" (realizesAt (wrongDirectPageArg true) 5) (some false)
 
