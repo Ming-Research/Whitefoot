@@ -36,27 +36,64 @@ def CheckedAt (enc : Encoding) (pr : Params) (l3 : L3Params) (p : Program) (i : 
     errors = questionsAt sc inv i ∧
     (errors = [] → ConstSuccess sc (constants i.args))
 
-/-- Closure supplies the visits for one entry. The index points to a
-requesting function in that entry's breadth-first traversal. -/
+/-- Assign the visits of one entry by the index of their requesting
+function in the breadth-first traversal. -/
 abbrev NominalVisits :=
-  Params → L3Params → Program → List (Inst × Option Nat) → List (Nat × NominalDemand)
+  Params → L3Params → Program → List (Inst × Option Nat) → Array (List NominalDemand)
 
 def visitKeys (visits : List (Nat × NominalDemand)) : List Argument :=
   visits.map fun v => v.2.term
 
-def CheckedNominals (enc : Encoding) (pr : Params) (l3 : L3Params) (p : Program) (r : DeclRef)
-    (vs : List (Inst × Option Nat)) (visits : List (Nat × NominalDemand)) : Prop :=
-  let keys := visitKeys visits
-  keys.Nodup ∧ (∀ key, key ∈ keys ↔ Needed pr l3 p r key) ∧
-  ∀ k d, (k, d) ∈ visits →
-    (∃ i, (vs[k]?).map Prod.fst = some (enc.pack i) ∧
-      Reachable pr l3 p r i ∧ Requested pr l3 p i d) ∧
-    fullArgument d.scope [] d.term = true ∧
-    (nominalFaults (Inventory.ofProgram pr l3 p) d = [] → ConstSuccess d.scope (constants d.args))
-
 def nominalQuestions (inv : Inventory) (fn : DeclRef) (d : NominalDemand) : List Rejection :=
   (nominalFaults inv d).map fun bad =>
     { bad with payload := bad.payload ++ [d.scope.m.text, d.scope.d.name, fn.text, reprStr d.request] }
+
+private def requestingCall (pr : Params) (typed : Program)
+    (vs : List (Inst × Option Nat)) (k : Nat) : Option (DeclRef × Modules.Site) := do
+  let (callee, parent) ← vs[k]?
+  let j ← parent
+  let (caller, _) ← vs[j]?
+  (Modules.callsOf pr typed caller).findSome? fun
+    | .inst i site => if i == callee then some (caller.fn, site) else none
+    | _ => none
+
+/-- The schedule is the only operation supplied by the closure proof.
+L13 executes every assigned check and retains each result. -/
+def entryChecks (visit : NominalVisits) (pr : Params) (l3 : L3Params) (p : Program) :
+    Modules.InstanceChecks NominalDemand :=
+  let inv := Inventory.ofProgram pr l3 p
+  { schedule := fun _ vs => visit pr l3 p vs
+    inspect := fun typed vs k i task =>
+      let faults := match task with
+        | none => chapter6InstanceCheck pr l3 typed i
+        | some d => nominalQuestions inv i.fn d
+      faults.map fun bad =>
+        match requestingCall pr typed vs k with
+        | none => bad
+        | some (caller, site) => { bad with payload := bad.payload ++ [caller.text, reprStr site] } }
+
+def inspectedNominals (run : Modules.EntryRun NominalDemand) : List (Nat × NominalDemand) :=
+  (Modules.indexed run.checked).flatMap fun (k, row) => row.2.map fun x => (k, x.1)
+
+/-- Check coverage on the rows L13 inspected, independently of the
+encoding used to identify their callers. -/
+def CheckedNominals (pr : Params) (l3 : L3Params) (p : Program) (r : DeclRef)
+    (run : Modules.EntryRun NominalDemand) : Prop :=
+  let visits := inspectedNominals run
+  let keys := visitKeys visits
+  keys.Nodup ∧ (∀ key, key ∈ keys ↔ Needed pr l3 p r key) ∧
+  ∀ k d, (k, d) ∈ visits →
+    (∀ enc, EncodingFaithful enc → ViewOf enc pr l3 p →
+      ∃ i, (run.functions[k]?).map Prod.fst = some (enc.pack i) ∧
+        Reachable pr l3 p r i ∧ Requested pr l3 p i d) ∧
+    fullArgument d.scope [] d.term = true ∧
+    (nominalFaults (Inventory.ofProgram pr l3 p) d = [] → ConstSuccess d.scope (constants d.args))
+
+/-- The scope contains the fuel parameter. Compare the instance,
+request site and individual results independently of that parameter. -/
+def inspectionTrace (run : Modules.EntryRun NominalDemand) :=
+  run.checked.map fun row =>
+    (row.1, row.2.map fun (d, reports) => (d.term, d.request, reports))
 
 /-- Keep the template's diagnostic and identify a requesting call for
 each non-root failure. The parent is the first caller in the breadth-first
@@ -70,16 +107,21 @@ def ReportedAt (pr : Params) (l3 : L3Params) (p : Program)
       Modules.CallStep.inst callee site ∈ Modules.callsOf pr (p.typed pr l3) caller ∧
       report.payload = bad.payload ++ [caller.fn.text, reprStr site])
 
-def CheckedReports (pr : Params) (l3 : L3Params) (p : Program)
-    (vs : List (Inst × Option Nat)) (visits : List (Nat × NominalDemand)) (reports : List Rejection) : Prop :=
-  let inv := Inventory.ofProgram pr l3 p
-  let failures := (Modules.indexed vs).flatMap fun (k, pair) =>
-    let here := visits.filter fun v => v.1 == k
-    let fields := here.flatMap fun v => nominalQuestions inv pair.1.fn v.2
-    (chapter6InstanceCheck pr l3 (p.typed pr l3) pair.1 ++ fields).map fun r => (k, r)
+def ReportsFor (pr : Params) (l3 : L3Params) (p : Program) (vs : List (Inst × Option Nat))
+    (k : Nat) (failures reports : List Rejection) : Prop :=
   reports.length = failures.length ∧
-    ∀ (j : Nat) k bad, failures[j]? = some (k, bad) →
+    ∀ (j : Nat) bad, failures[j]? = some bad →
       ∃ report, reports[j]? = some report ∧ ReportedAt pr l3 p vs k bad report
+
+def CheckedReports (pr : Params) (l3 : L3Params) (p : Program)
+    (run : Modules.EntryRun NominalDemand) : Prop :=
+  let inv := Inventory.ofProgram pr l3 p
+  run.checked.length = run.functions.length ∧
+    ∀ (k : Nat) i parent, run.functions[k]? = some (i, parent) →
+      ∃ fs visits, run.checked[k]? = some (fs, visits) ∧
+        ReportsFor pr l3 p run.functions k (chapter6InstanceCheck pr l3 (p.typed pr l3) i) fs ∧
+        ∀ d rs, (d, rs) ∈ visits →
+          ReportsFor pr l3 p run.functions k (nominalQuestions inv i.fn d) rs
 
 /-- First-discovery order with the calling index recorded at insertion.
 Replaying a prefix only asks for the written successors of its last call. -/
@@ -111,29 +153,30 @@ def EntryCoverage (visit : NominalVisits) (pr : Params) (l3 : L3Params) (supplie
   let typed := p.typed pr l3
   ∀ e, Selected pr l3 p e →
     let r := Modules.entryFunction typed.ownRoot e
-    let vs := Modules.closure pr typed r
-    let visits := visit pr l3 p vs
-    let check := chapter6InstanceCheck pr l3
+    let check := entryChecks visit pr l3 p
+    let run := Modules.runEntry pr check typed r
+    let vs := run.functions
     let verdicts := Modules.entryConditions pr check supplied typed u e
     Entry pr l3 p r ∧ Modules.closureEnds pr typed r = true ∧
     BreadthFirst (Modules.succsOf pr typed) r vs ∧
     (∀ fuel, pr.fuel ≤ fuel →
       let more := { pr with fuel }
-      Modules.closureEnds more typed r = true ∧ Modules.closure more typed r = vs ∧
-      visitKeys (visit more l3 p vs) = visitKeys visits ∧
-      Modules.entryConditions more (chapter6InstanceCheck more l3) supplied typed u e = verdicts) ∧
+      let checks := entryChecks visit more l3 p
+      let other := Modules.runEntry more checks typed r
+      Modules.closureEnds more typed r = true ∧ other.functions = vs ∧
+      inspectionTrace other = inspectionTrace run ∧
+      Modules.entryConditions more checks supplied typed u e = verdicts) ∧
     (∀ enc, EncodingFaithful enc → ViewOf enc pr l3 p →
       Successors enc pr l3 p r ∧
       (∀ key, key ∈ vs.map Prod.fst ↔ ∃ i, Reachable pr l3 p r i ∧ key = enc.pack i) ∧
-      CheckedNominals enc pr l3 p r vs visits ∧
       ∀ i, Reachable pr l3 p r i → CheckedAt enc pr l3 p i) ∧
     Modules.noHeapReport pr typed r = heapReport pr typed vs ∧
-    ∃ reports, CheckedReports pr l3 p vs visits reports ∧
-      (∀ enc, EncodingFaithful enc → ViewOf enc pr l3 p →
-        (reports = [] ↔ EntrySuccess enc pr l3 p r)) ∧
-      verdicts = (u.modules.flatMap (Modules.pendingDecls typed supplied) ++ reports ++
-        (if e.noHeap then (heapReport pr typed vs).toList else [])).map fun x =>
-          (Modules.Stage.semantic, x)
+    CheckedNominals pr l3 p r run ∧ CheckedReports pr l3 p run ∧
+    (∀ enc, EncodingFaithful enc → ViewOf enc pr l3 p →
+      (run.reports = [] ↔ EntrySuccess enc pr l3 p r)) ∧
+    verdicts = (u.modules.flatMap (Modules.pendingDecls typed supplied) ++ run.reports ++
+      (if e.noHeap then (heapReport pr typed vs).toList else [])).map fun x =>
+        (Modules.Stage.semantic, x)
 
 /-- The structural rule is an independent input for specialization of
 EntryCoverage. Its owner supplies the judgment, the finite counterexample

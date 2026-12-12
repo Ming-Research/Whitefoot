@@ -63,8 +63,10 @@ def ViewOf (enc : Encoding) (pr : Params) (l3 : L3Params) (p : Program) : Prop :
   ∀ r, Entry pr l3 p r → ∀ i, Reachable pr l3 p r i →
     let key := enc.pack i
     closedArgs i.args = true ∧
-    (∀ sc, Defined pr l3 p i.fn sc →
+    (∀ sc, Defined pr l3 p i.fn sc ∨ boundaryScope pr l3 p i.fn = some sc →
       i.args.map Argument.kind = header sc ∧ fullList sc [] i.args = true) ∧
+    (∀ s a, Inferred pr l3 p i s a →
+      ∃ sc, boundaryScope pr l3 p i.fn = some sc ∧ fullArgument sc [] a = true) ∧
     (∀ d, Requested pr l3 p i d → fullArgument d.scope [] d.term = true) ∧
     (∀ t, TypeRoot pr l3 p i t → ∀ x ∈ rootNominals t,
       ∃ a, Needed pr l3 p r a ∧ typePart a = some x) ∧

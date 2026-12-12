@@ -10,21 +10,26 @@ open Modules (DeclRef Site TyW Inst)
 def header (sc : NameScope) : List Kind :=
   (expandParams sc sc.d.header.generics).map kindOf
 
-/-- Look up the ordered header in the record declaring the target.
-For fixed nominals any capacity follows the type parameters. -/
-def sourceHeader (sc : NameScope) (m : Modules.ModId) (n : String) (fn : Bool) :
-    Option (List Kind) := do
-  let (file, d) ← (Modules.inventory sc.p m).find? fun (_, d) =>
-    d.name == n && (if fn then d.kind == .func else d.kind == .struct || d.kind == .enum)
-  return header (NameScope.of sc.pr sc.l3 sc.p m file d)
+/-- Resolve in the declaration's domain. A published function contributes
+its interface even when that module has no definition for it yet. -/
+def inventoryScope (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program)
+    (m : Modules.ModId) (n : String) (accept : Modules.DeclKind → Bool) : Option NameScope := do
+  let (file, d) ← (Modules.inventory p m).find? fun (_, d) => d.name == n && accept d.kind
+  return NameScope.of pr l3 p m file d
+
+def boundaryScope (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) :
+    DeclRef → Option NameScope
+  | .decl m n => inventoryScope pr l3 p m n (· == .func)
+  | .prel _ => none
 
 def nominalHeader (sc : NameScope) : DeclId → Option (List Kind)
-  | .program m n => sourceHeader sc m n false
+  | .program m n =>
+    (inventoryScope sc.pr sc.l3 sc.p m n (fun k => k == .struct || k == .enum)).map header
   | id => ((Inventory.of []).find? id).map fun d =>
       List.replicate d.tparams.length Kind.ty ++ List.replicate d.cparams Kind.const
 
 def functionHeader (sc : NameScope) : DeclRef → Option (List Kind)
-  | .decl m n => sourceHeader sc m n true
+  | .decl m n => (boundaryScope sc.pr sc.l3 sc.p (.decl m n)).map header
   | .prel n =>
     if sc.l3.exchange n then some [.ty]
     else (sc.l3.prelSig n).map fun sig => (expandParams sc sig.generics).map kindOf

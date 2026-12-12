@@ -355,12 +355,44 @@ def Demands (pr : Params) (l3 : L3Params) (p : Program) (a : Argument) (d : Nomi
   d.scope = NameScope.of pr l3 p d.scope.m d.scope.f d.scope.d ∧
   Subterm a d.term
 
+/-- Keep the read site in the caller, but resolve the type in the
+constant's own record. A local of the same spelling supplies no item. -/
+def constantSources (sc : NameScope) : List (Site × NameScope) :=
+  (Modules.indexed sc.d.stmts).flatMap fun (i, st) =>
+    let atoms := st.exprs.flatMap Modules.ExprW.atoms
+    let places := atoms.filterMap fun
+      | .read pl | .move pl | .borrow pl => some pl
+      | _ => none
+    let roots := match st.kind with
+      | .letDestr _ _ _ _ src _ => src :: places
+      | _ => places
+    roots.filterMap fun pl =>
+      match lookup sc (placeBaseUse pl (some i)) with
+      | .ok (.target (.decl (.decl m n) _) .namedConst) =>
+        (inventoryScope sc.pr sc.l3 sc.p m n (· == .constDecl)).map fun source => (pl.site, source)
+      | _ => none
+
+/-- Types supplied by other records. Expand the written term before
+projecting any Ty. A constant is closed, whereas a function boundary
+uses the callee's entire actual vector, including function bindings. -/
+inductive Inferred (pr : Params) (l3 : L3Params) (p : Program) (i : Instance) :
+    Site → Argument → Prop where
+  | constant (sc s source a) : Defined pr l3 p i.fn sc → (s, source) ∈ constantSources sc →
+      ItemAt source none source.d.site source.d.constTy a → Inferred pr l3 p i s a
+  | signature (sc a b) : boundaryScope pr l3 p i.fn = some sc →
+      (MemberUse sc sc.d.site a ∨
+        ∃ w ∈ (sc.d.header.params ++ sc.d.header.results).map (·.ty) ++ formalTypes sc.d,
+          ItemAt sc none sc.d.site w a) →
+      substitute i.args a = some b → Inferred pr l3 p i sc.d.site b
+
 /-- Only the type applications in a supplied callback's arguments are
 included here. Its body is reached separately by Requests. -/
 inductive Requested (pr : Params) (l3 : L3Params) (p : Program) (i : Instance) :
     NominalDemand → Prop where
-  | argument (sc d) : Defined pr l3 p i.fn sc →
+  | argument (sc d) : boundaryScope pr l3 p i.fn = some sc →
       Demands pr l3 p (.function i.fn i.args) d → d.request = sc.d.site → Requested pr l3 p i d
+  | inferred (s a d) : Inferred pr l3 p i s a → Demands pr l3 p a d →
+      d.request = s → Requested pr l3 p i d
   | written (sc s a b d) : Defined pr l3 p i.fn sc → Use sc s a →
       substitute i.args a = some b → Demands pr l3 p b d → d.request = s → Requested pr l3 p i d
   | nested (parent s a b d) : Requested pr l3 p i parent → Use parent.scope s a →
@@ -384,6 +416,8 @@ inductive Generated (pr : Params) (l3 : L3Params) (p : Program) : Argument → P
       Generated pr l3 p (.nominal (.program m n) ((positions (header sc)).map fun x => .formal x.kind x.index))
   | use (r sc xs s a b) : ScopeOf pr l3 p r sc → Generated pr l3 p (.function r xs) →
       Use sc s a → substitute xs a = some b → Generated pr l3 p b
+  | inferred (i : Instance) (s a) : Generated pr l3 p (.function i.fn i.args) →
+      Inferred pr l3 p i s a → Generated pr l3 p a
   | field (m n sc xs s a b) : ScopeOf pr l3 p (.decl m n) sc →
       Generated pr l3 p (.nominal (.program m n) xs) →
       Use sc s a → substitute xs a = some b → Generated pr l3 p b
@@ -391,6 +425,8 @@ inductive Generated (pr : Params) (l3 : L3Params) (p : Program) : Argument → P
 
 def FiniteInstances (pr : Params) (l3 : L3Params) (p : Program) : Prop :=
   FiniteSet (Generated pr l3 p) ∧ ∀ r, Entry pr l3 p r → FiniteSet (Reachable pr l3 p r) ∧
+    FiniteSet (fun a => ∃ i s, Reachable pr l3 p r i ∧ Inferred pr l3 p i s a) ∧
+    (∀ i s a, Reachable pr l3 p r i → Inferred pr l3 p i s a → Generated pr l3 p a) ∧
     FiniteSet (Needed pr l3 p r) ∧
     (∀ key, Needed pr l3 p r key → Generated pr l3 p key) ∧
     ∀ i j s, Reachable pr l3 p r i → Requests pr l3 p i j s →

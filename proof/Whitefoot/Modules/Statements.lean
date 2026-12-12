@@ -149,8 +149,8 @@ theorem correspondenceEquivalence : CorrespondenceEquivalence := by
 supplies, for every function of its execution closure, once the closure's
 walk has ended. -/
 def ComposedClosureDefined : Prop :=
-  ∀ (pr : Params) (sel : Select) (others : List ModuleJudgment)
-    (instanceCheck : Program → Inst → List Rejection) (supplied : DeclRef → Bool)
+  ∀ (α : Type) (pr : Params) (sel : Select) (others : List ModuleJudgment)
+    (instanceCheck : InstanceChecks α) (supplied : DeclRef → Bool)
     (p : Program) (u : BoundUnit) (e : EntryDecl),
     SelectsByContent sel → boundUnit p = .ok u →
     composes pr sel others instanceCheck supplied p u e = none →
@@ -161,8 +161,8 @@ def ComposedClosureDefined : Prop :=
 /-- MOD-17: an entry that states the no-heap requirement and composes has no
 function in its execution closure that uses the heap on its own. -/
 def NoHeapClosureSound : Prop :=
-  ∀ (pr : Params) (sel : Select) (others : List ModuleJudgment)
-    (instanceCheck : Program → Inst → List Rejection) (supplied : DeclRef → Bool)
+  ∀ (α : Type) (pr : Params) (sel : Select) (others : List ModuleJudgment)
+    (instanceCheck : InstanceChecks α) (supplied : DeclRef → Bool)
     (p : Program) (u : BoundUnit) (e : EntryDecl),
     SelectsByContent sel → boundUnit p = .ok u → e.noHeap = true →
     composes pr sel others instanceCheck supplied p u e = none →
@@ -184,11 +184,13 @@ def withEntries (p : Program) (es : List EntryDecl) : Program :=
 an entry's composition is the same whatever the graph's other entries are,
 for judgments that do not read the entries. -/
 def EntriesIndependent : Prop :=
-  ∀ (pr : Params) (sel : Select) (others : List ModuleJudgment)
-    (instanceCheck : Program → Inst → List Rejection) (supplied : DeclRef → Bool)
+  ∀ (α : Type) (pr : Params) (sel : Select) (others : List ModuleJudgment)
+    (instanceCheck : InstanceChecks α) (supplied : DeclRef → Bool)
     (p : Program) (u : BoundUnit) (e : EntryDecl) (es : List EntryDecl),
     (∀ j ∈ others, ∀ (q : Program) (m : ModId) (fs : List EntryDecl), j.judge (withEntries q fs) m = j.judge q m) →
-    (∀ (q : Program) (i : Inst) (fs : List EntryDecl), instanceCheck (withEntries q fs) i = instanceCheck q i) →
+    (∀ (q : Program) (fs : List EntryDecl) vs,
+      instanceCheck.schedule (withEntries q fs) vs = instanceCheck.schedule q vs ∧
+      instanceCheck.inspect (withEntries q fs) vs = instanceCheck.inspect q vs) →
     composes pr sel others instanceCheck supplied p u e =
       composes pr sel others instanceCheck supplied (withEntries p es) u e
 

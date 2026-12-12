@@ -384,21 +384,31 @@ The shared files imported by `Interface.lean` divide the remaining work.
   `WalksParts` on those same inputs. The later rule owns `ExpansionRule`,
   `RuleSource` and `ExpansionCost`. Only `ConditionalCoverage` adds the
   structural premise. The current statements require no such check.
-  `Requested` follows actuals, written uses and substituted fields while
-  retaining their origins. `Needed` collects the keys of those requests
-  across every function reachable from one entry. #1061 supplies
-  finiteness. #1059 relates program nominals inside inferred values to
-  those keys. For example, binding the result of `make::<m>()` can infer
-  `Option<Buffer<m>>` from the callee's signature. At zero the field
-  `Array<u8, n - 1>` of `Buffer<0>` must still give CONST-1.
-  #1062 supplies `NominalVisits` for the same closure as `entryConditions`.
-  `CheckedNominals` requires exactly one visit per declaration and full
-  argument vector across that closure. Each visit identifies one actual
-  request. `CheckedReports` combines its field faults with the function
-  faults from `chapter6InstanceCheck` at the requesting function's index.
-  An empty instance report list must be equivalent to `EntrySuccess`,
-  including all successors. #1043 uses this same operation and result
-  when passing the layout and heap conclusions to L13.
+- `Dependencies.lean` derives `Requested` from complete arguments, written
+  uses, inferred terms and substituted fields. For a CONST-2 read such as
+  `let x = item;`, `constantSources` resolves the place at the statement.
+  `Inferred.constant` expands the type of the item in its declaring record.
+  For a MOD-8 call whose definition is pending, `Inferred.signature` reads
+  the inventory's interface and substitutes the callee's full arguments,
+  including function bindings. Binding `make::<m>()` can thus require
+  `Buffer<m>` inside `Option<Buffer<m>>`. At zero its field
+  `Array<u8, n - 1>` must still give CONST-1. #1059 relates inferred
+  types to these full keys before projection. In particular it must
+  reconcile the caller's scope in `Typing.lean`'s `placeTy` for named
+  constants with the declaration scope for imported items. #1061 proves
+  finiteness of the inferred terms, their subterms in `Generated` and
+  the `Needed` keys across all functions reachable from one entry.
+- #1062 supplies `NominalVisits` grouped by requesting function in the
+  entry's breadth-first order. `entryChecks` passes that schedule and
+  the function and field checks to `Modules.runEntry`. The latter pairs
+  each inspected request with its result, including an empty result.
+  `Modules.entryConditions` consumes the reports of this run.
+  `CheckedNominals` requires the run's keys to cover `Needed` exactly
+  once. `CheckedReports` relates each row to the template faults and
+  requesting call. Increasing fuel must preserve the functions, keys,
+  sites and individual results. An empty list of instance reports must
+  be equivalent to `EntrySuccess`, including all successors. #1043 uses
+  this operation and result for the layout and heap conclusions in L13.
 - `Storage.lean` specifies #1068's `SegmentOps` by `ReadsBack`.
   #1069 takes any reader for `rowCells`. #1043 must use one reader for
   both successful construction and the complete `actualCells` projection.

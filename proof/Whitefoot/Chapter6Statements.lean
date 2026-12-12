@@ -140,7 +140,7 @@ def AcceptedClosureEnds : Prop :=
   ∃ visit : L3.NominalVisits, ∀ pr l3 sel supplied p,
     (∀ u, L3.ModulesPass pr l3 sel p u → L3.EntryCoverage visit pr l3 supplied p u) ∧
     (Modules.SelectsByContent sel →
-      Modules.check pr sel (chapter6Judgments pr l3) (chapter6InstanceCheck pr l3)
+      Modules.check pr sel (chapter6Judgments pr l3) (L3.entryChecks visit pr l3 p)
         supplied (p.typed pr l3) = .accept →
       ∀ e ∈ Modules.namedEntries (p.typed pr l3),
         (∃ u, L3.ModulesPass pr l3 sel p u) ∧

@@ -12,8 +12,10 @@ encoder and program as the module and entry checks.
 namespace Kernel
 
 /-- Supply the two TYPE-12 columns to L13 and use the actual computation
-for both conclusions. The full instance representation is shared across
-entries. None of these premises assumes that an entry check succeeds. -/
+for both conclusions. EntryCoverage reads the rows checked by L13 with
+entryChecks visit, including the nominal visits that produced no errors.
+The full instance representation is shared across entries. None of these
+premises assumes that an entry check succeeds. -/
 def ActualEntryChecks : Prop :=
   ∃ enc, L3.EncodingFaithful enc ∧ ∃ visit : L3.NominalVisits,
     ∀ base l3 sel supplied p u,
