@@ -5034,12 +5034,19 @@ def selectionCells (shift : Nat) (words : Bool) : TypeCells T :=
     handle := fun _ => false
     segmented := fun _ => false }
 
-example (shift : Nat) (words : Bool) : LawfulCells (selectionCells shift words) := by
-  refine ⟨?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => rfl⟩
+example (words : Bool) : LawfulCells (selectionCells 0 words) := by
+  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => rfl⟩
   · intro t _ h c n _ i k _ _ he
-    exact Nat.add_right_cancel (show i + shift = k + shift from he)
+    exact he
+  · intro t _ h c i hi
+    exact hi
   · intro t h
     cases h
+
+example : ¬ LawfulCells (selectionCells 1 false) := by
+  intro h
+  have bad := h.slot_lt "Array<u64>" (by decide) 0 1 0 (by decide)
+  exact (by decide : ¬ ((selectionCells 1 false).subscript "Array<u64>").slot 0 1 0 < 1) bad
 
 def selectionRealizes (tc : TypeCells T) (L : Lowered) (j : Nat) : Bool :=
   match stepAt L (0, j) with
@@ -5072,9 +5079,11 @@ def plainIndexArg : Lowered := readArgument "Array<u64>" (full [u 7]) [.index "A
 #guard argSlotAt shiftedIndexArg 1 false
 #guard (checkRun shiftedIndexArg).stuck shiftedIndexArg
 #guard !selectionAgrees (selectionCells 1 false) shiftedIndexArg (1, 0)
-#guard !windowShaped (selectionCells 1 false) "Array<u64>" (storage 1 1 0 [none])
-#guard !selectionRealizes (selectionCells 1 false) shiftedIndexArg 0
-#guard !selectionRealizes (selectionCells 1 false) shiftedIndexArg 1
+-- Only the capacity law rules out this map. Occupancy checks the
+-- allocated slot 0, and both copies of the reference select slot 1.
+#guard windowShaped (selectionCells 1 false) "Array<u64>" (storage 1 1 0 [none])
+#guard selectionRealizes (selectionCells 1 false) shiftedIndexArg 0
+#guard selectionRealizes (selectionCells 1 false) shiftedIndexArg 1
 
 /-- Without an element cell the three fields suffice for descriptor
 reads and an empty selection. Even an empty range needs an element
@@ -5097,7 +5106,16 @@ def arraySliceArg : Lowered := emptySliceArg (full [])
 #guard selectionAgrees (selectionCells 0 false) arraySliceArg (1, 0)
 #guard accepted (selectionCells 0 true) wordsSliceArg.pr wordsSliceArg.prog
 #guard selectionRealizes (selectionCells 0 true) wordsSliceArg 0
-#guard selectionRealizes (selectionCells 0 true) wordsSliceArg 1
+#guard !selectionRealizes (selectionCells 0 true) wordsSliceArg 1
+-- The row succeeds. The parameter cannot take the range, even empty.
+#guard match stepAt wordsSliceArg (0, 1), nodeAt? (selectionCells 0 true) wordsSliceArg.prog wordsSliceArg.pr 0 1 with
+  | some (m, f, .ok store evs (.call entry args dest resume)), some (c, a, node) =>
+    let ctl := Control.call entry args dest resume
+    let val := valOf [] f.act
+    stepActs c 0 wordsSliceArg.prog (fun p => some p) val m.store f.act a node store evs ctl &&
+      !callArgsMatch c wordsSliceArg.prog val m.store store f.act a node.evs evs ctl &&
+      !stepLeaves c wordsSliceArg.prog val m.store f.act a node store evs ctl
+  | _, _ => false
 #guard selectionAgrees (selectionCells 0 true) wordsSliceArg (0, 1)
 #guard match stepAt wordsSliceArg (1, 0) with
   | some (m, f, _) =>
