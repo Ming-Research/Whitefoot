@@ -290,12 +290,14 @@ theorem leaf (ha : Good a) (names : SourceNames c.body) (l : Leaf Ty)
         cases hc : consumeRejection c p with
         | some r => simp [useLeaf, h, hc] at ok
         | none =>
-          simp only [useLeaf, h, hc, leafSiblings]
-          split
-          · exact .same
-          · exact moved ha names p hw h hc
+          cases hn : countedRejection c c.counted ((resolve a p).map Loc.root) with
+          | some r => simp [useLeaf, h, hc, hn] at ok
+          | none =>
+            simp only [useLeaf, h, hc, hn, leafSiblings]
+            exact moved ha names p hw h hc
 
 
+omit [DecidableEq Ty] in
 /-- Fold owned and reference arguments in their written order. The
 accumulator can only append rejections, so a clean suffix requires
 every preceding operand to have been accepted. -/
@@ -336,11 +338,11 @@ theorem window_live (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) (w : Ty)
   unfold endWindowRefs
   exact Joins.fold_inv (fun s : AState Ty => s.live = a.live) rfl (fun _ h _ _ => h)
 
+omit [DecidableEq Ty] in
 theorem bound_live {x y : String} (h : x ∈ (a.bind y).live) : x ∈ a.live ∨ x = y := by
-  unfold AState.bind at h
-  split at h
-  · exact .inl h
-  · simpa using h
+  by_cases hy : y ∈ a.live
+  · exact .inl (by simpa [AState.bind, hy] using h)
+  · simpa [AState.bind, hy] using h
 
 /-- The only new live names are those the event writes whole. -/
 def Adds (a b : AState Ty) (xs : List String) := ∀ x ∈ b.live, x ∈ a.live ∨ x ∈ xs
@@ -444,7 +446,6 @@ theorem old_ne_cover (k j i : Nat) : tempName "old" k ≠ coverName j i := by
   change ("$" ++ "old" ++ toString k).toList[1]? =
     ("$" ++ ("cov" ++ toString j ++ "_") ++ toString i).toList[1]? at e
   simp [String.toList_append, show "$".toList = ['$'] by decide,
-    show "old".toList = ['o', 'l', 'd'] by decide,
     show "cov".toList = ['c', 'o', 'v'] by decide] at e
 
 /-- The underscore ends the event number regardless of its digit count. -/
@@ -460,7 +461,7 @@ theorem cover_event {j i r : Nat} (he : coverName k i = coverName j r) : k = j :
     | nil => rfl
     | cons a u ih =>
       simp only [List.mem_cons, not_or] at hu
-      simp [List.takeWhile, Ne.symm hu.1, ih hu.2]
+      simp [Ne.symm hu.1, ih hu.2]
   change "$" ++ ("cov" ++ k.repr ++ "_") ++ i.repr =
     "$" ++ ("cov" ++ j.repr ++ "_") ++ r.repr at he
   simp only [String.append_assoc, String.append_right_inj] at he
@@ -476,8 +477,8 @@ theorem Temp.unique {q : Place} {j : Nat} (h : Temp d k q) (g : Temp d j q) : k 
   have he := (Root.binding.inj (hx.symm.trans hy)).2
   rcases ex with rfl | ⟨i, rfl⟩ <;> rcases ey with rfl | ⟨r, rfl⟩
   · exact Nat.repr_inj.mp ((String.append_right_inj ("$" ++ "old")).mp he)
-  · exact absurd he (old_ne_cover ..)
-  · exact absurd he.symm (old_ne_cover ..)
+  · exact absurd he (old_ne_cover k j r)
+  · exact absurd he.symm (old_ne_cover j k i)
   · exact cover_event he
 
 theorem covered (l : Leaf Ty) (cov : List Nat) (fs : List Ty)
@@ -498,3 +499,337 @@ theorem covered (l : Leaf Ty) (cov : List Nat) (fs : List Ty)
       exact Nat.repr_inj.mp ((String.append_right_inj ("$" ++ ("cov" ++ toString k ++ "_"))).mp he)
   · exact .nil
 
+
+/-! ## One event -/
+
+variable {a b s : AState Ty} {now later : List String} {rs ts : List (Release Ty)}
+
+def Here (d : Site Ty) (k : Nat) (a b : AState Ty) (later : List String) (q : Place) :=
+  (∃ x, From d q x ∧ x ∈ a.live ∧ x ∉ b.live ∧ x ∉ later) ∨ Temp d k q
+
+structure EventParts (d : Site Ty) (k : Nat) (a b : AState Ty) (now later : List String)
+    (rs : List (Release Ty)) : Prop where
+  adds : Adds a b now
+  parts : Separate d rs (Here d k a b later)
+
+/-- A whole write after the operands can revive a dead binding, but
+the construction premise prevents it from reviving one of these owners. -/
+theorem Uses.finish (h : Uses d (now ++ later) a s rs) (adds : Adds s b now)
+    (temps : Separate d ts (Temp d k)) : EventParts d k a b now later (rs ++ ts) := by
+  constructor
+  · intro x hx
+    exact (adds x hx).imp_left (h.sub x)
+  apply h.parts.append temps
+  · rintro q ⟨x, hx, _⟩ ht
+    exact ht.not_source hx
+  · rintro q ⟨x, hx, hm, hd, hw⟩
+    refine .inl ⟨x, hx, hm, ?_, fun hl => hw (List.mem_append.mpr (.inr hl))⟩
+    intro hb
+    exact (adds x hb).elim hd (fun hn => hw (List.mem_append.mpr (.inl hn)))
+  · exact fun _ ht => .inr ht
+
+theorem Uses.only (h : Uses d (now ++ later) a s rs) (adds : Adds s b now) :
+    EventParts d k a b now later rs := by
+  simpa only [List.append_nil] using h.finish adds (Separate.nil (d := d) (P := Temp d k))
+
+theorem Adds.same (a : AState Ty) (xs : List String) : Adds a a xs := fun _ h => .inl h
+
+theorem Adds.of_live (h : b.live = a.live) : Adds a b now :=
+  fun _ hm => .inl (h ▸ hm)
+
+theorem EventParts.empty (h : Adds a b now) : EventParts d k a b now later [] :=
+  ⟨h, .nil⟩
+
+variable [DecidableEq Ty] {c : Ctx Ty}
+
+theorem Adds.bind (c : Ctx Ty) (a : AState Ty) (x : String) :
+    Adds a ((writeEffect c a (wholeOf x)).bind x) [x] := by
+  intro y hy
+  simpa only [writes_live, List.mem_singleton] using bound_live hy
+
+theorem reinit_whole {p : RPlace Ty} {x : String} (h : targetJudgment c a p = .reinit x) :
+    p.wholeBinding = some x := by
+  obtain ⟨r, steps⟩ := p
+  cases r <;> cases steps <;> simp [targetJudgment, ownRoot, RPlace.wholeBinding] at h ⊢
+  all_goals repeat' first | contradiction | split at h
+  all_goals cases h; rfl
+
+theorem assignment (p : RPlace Ty) (src : Src Ty)
+    (h : Uses d (p.wholeBinding.toList ++ later) a (useLeaves c a src.leaves).1
+      (src.leaves.flatMap (leafSiblings c))) :
+    EventParts d k a (evStep c a (.assign p src)).1 p.wholeBinding.toList later
+      (evTempReleases c a k (.assign p src)) := by
+  let st := (useLeaves c a src.leaves).1
+  have adds : Adds st (evStep c a (.assign p src)).1 p.wholeBinding.toList := by
+    simp only [evStep]
+    split
+    · exact Adds.same _ _
+    split
+    · exact Adds.same _ _
+    · rename_i x ht
+      intro y hy
+      rw [reinit_whole ht]
+      simpa only [writes_live, Option.toList_some, List.mem_singleton] using bound_live hy
+    · exact Adds.of_live (writes_live c st p)
+  simp only [evTempReleases]
+  split
+  · exact h.finish adds (Separate.one fun q hq =>
+      ⟨_, congrArg Place.root (binding hq), .inl rfl⟩)
+  · exact h.only adds
+
+theorem event (ha : Good a) (names : SourceNames c.body) (e : Ev Ty)
+    (ok : (evStep c a e).2 = [])
+    (hw : e.operands.all (protectedMove (e.valueWrites ++ later)) = true)
+    (hc : (match e with
+      | .select l _ _ is | .destructure l _ is => !l.consumes || decide is.Nodup
+      | _ => true) = true) :
+    EventParts d k a (evStep c a e).1 e.valueWrites later (evTempReleases c a k e) := by
+  cases e with
+  | init x src | share x src _ =>
+    exact (leaves names ha src.leaves hw ok).only (Adds.bind c _ x)
+  | assign p src =>
+    have clean : (useLeaves c a src.leaves).2 = [] := by
+      simp only [evStep] at ok
+      split at ok
+      · exact (List.append_eq_nil_iff.mp ok).1
+      split at ok <;> first | exact ok | exact (List.append_eq_nil_iff.mp ok).1
+    exact assignment p src (leaves names ha src.leaves hw clean)
+  | select l v bs cov =>
+    have use := leaf (d := d) ha names l (List.all_eq_true.mp hw l List.mem_cons_self)
+      (List.append_eq_nil_iff.mp ok).1
+    exact use.finish (binders (bs := bs) c _) (covered l cov _ hc)
+  | destructure l bs cov =>
+    have use := leaf (d := d) ha names l (List.all_eq_true.mp hw l List.mem_cons_self)
+      (List.append_eq_nil_iff.mp ok).1
+    exact use.finish (binders (bs := bs) c _) (covered l cov _ hc)
+  | call _ args writes dest _ =>
+    obtain ⟨s, h, adds⟩ := call (d := d) names ha args writes dest hw ok
+    cases dest <;> exact h.only adds
+  | ret src r =>
+    let ls := (src.map Src.leaves).getD []
+    have clean : (useLeaves c a ls).2 = [] := by
+      cases r
+      · exact ok
+      · exact (List.append_eq_nil_iff.mp ok).1
+    have all : ls.all (protectedMove ([] ++ later)) = true := by cases src <;> exact hw
+    cases r <;> exact (leaves names ha ls all clean).only (Adds.same _ _)
+  | update p f args writes =>
+    simp only [evStep] at ok ⊢
+    split at ok <;> try contradiction
+    rename_i he
+    rw [he]
+    simp only
+    split at ok
+    · simp at ok
+    rename_i he'
+    rw [he']
+    obtain ⟨s, h, adds⟩ := call (d := d) names ha args writes none hw ok
+    apply h.only
+    intro x hx
+    rw [writes_live] at hx
+    exact .inl ((adds x hx).resolve_right (by simp))
+  | scopeExit scopes =>
+    exact .empty fun _ hx => .inl (List.mem_filter.mp hx).1
+  | swap p q =>
+    apply EventParts.empty
+    simp only [evStep]
+    split <;> first | exact Adds.same _ _ | exact Adds.of_live (by simp only [writes_live])
+  | read | test | branch | storeRef | transfer => exact .empty (Adds.same _ _)
+  | formRef =>
+    apply EventParts.empty
+    simp only [evStep, formRef]
+    split <;> exact Adds.of_live rfl
+  | formRange =>
+    apply EventParts.empty
+    simp only [evStep, formRange]
+    split
+    · exact Adds.same _ _
+    · unfold formRef
+      split <;> exact Adds.of_live rfl
+  | selectRef =>
+    apply EventParts.empty
+    simp only [evStep]
+    split
+    · exact Adds.same _ _
+    · apply Adds.of_live
+      unfold selectRef
+      exact Joins.fold_inv (fun s : AState Ty => s.live = a.live) rfl (fun _ h _ _ => h)
+  | pop p y =>
+    apply EventParts.empty
+    simp only [evStep, popStep]
+    split
+    · exact Adds.same _ _
+    split <;> intro x hx <;> rcases bound_live hx with hm | rfl
+    · rw [writes_live, window_live] at hm
+      exact .inl hm
+    · exact .inr List.mem_cons_self
+    · rw [writes_live] at hm
+      exact .inl hm
+    · exact .inr List.mem_cons_self
+
+
+/-! ## Combining the events and final scope exit -/
+
+/-- The exit filters each scope in reverse order. Its input has no
+repetition even between two distinct scopes. -/
+theorem exit (body : Body Ty) (names : SourceNames body) (a : AState Ty)
+    (scopes : List (List String)) (hn : scopes.flatten.Nodup) :
+    Separate d ((edgeReleases body a scopes).map fun (x, t) => (bindingLoc x, t))
+      (fun q => ∃ x, From d q x ∧ x ∈ a.live ∧ x ∈ scopes.flatten) := by
+  induction scopes with
+  | nil => exact .nil
+  | cons sc scopes ih =>
+    rw [List.flatten_cons] at hn
+    obtain ⟨hs, ht, hd⟩ := List.nodup_append.mp hn
+    have tail := ih ht
+    let f := fun x =>
+      match body.decl? x with
+      | some (t, .own) => if a.live.contains x then some (x, t) else none
+      | _ => none
+    have head : Separate d ((sc.reverse.filterMap f).map fun (x, t) => (bindingLoc x, t))
+        (fun q => ∃ x, From d q x ∧ x ∈ a.live ∧ x ∈ sc) := by
+      rw [List.map_filterMap]
+      apply indexed (show sc.reverse.Nodup by simpa using hs)
+        (fun x q => q = Place.binding d.act x)
+      · intro x hx r hr q hq
+        obtain ⟨u, hu, rfl⟩ := Option.map_eq_some_iff.mp hr
+        change f x = some u at hu
+        unfold f at hu
+        split at hu <;> try contradiction
+        rename_i t he
+        split at hu <;> try contradiction
+        rename_i hl
+        obtain rfl := Option.some.inj hu
+        have eq := binding hq
+        exact ⟨⟨x, ⟨congrArg Place.root eq, names x (by simp [he])⟩,
+          List.contains_iff_mem.mp hl, List.mem_reverse.mp hx⟩, eq⟩
+      · intro x y q hx hy
+        exact (Root.binding.inj (congrArg Place.root (hx.symm.trans hy))).2
+    simp only [edgeReleases, List.flatMap_cons, List.map_append, List.flatten_cons]
+    apply head.append tail
+    · rintro q ⟨x, hx, _, hm⟩ ⟨y, hy, _, hn⟩
+      exact hd x hm y hn (hx.unique hy)
+    · rintro q ⟨x, hx, hl, hm⟩
+      exact ⟨x, hx, hl, List.mem_append.mpr (.inl hm)⟩
+    · rintro q ⟨x, hx, hl, hm⟩
+      exact ⟨x, hx, hl, List.mem_append.mpr (.inr hm)⟩
+
+/-- In the remaining events a released owner is live already or
+written by a remaining event. A temporary carries a remaining index. -/
+def Remaining (d : Site Ty) (k : Nat) (a : AState Ty) (ws : List String) (q : Place) :=
+  (∃ x, From d q x ∧ (x ∈ a.live ∨ x ∈ ws)) ∨ ∃ j, k ≤ j ∧ Temp d j q
+
+omit [DecidableEq Ty] in
+theorem combine (h : EventParts d k a b now later rs)
+    (g : Separate d ts (Remaining d (k + 1) b later)) :
+    Separate d (rs ++ ts) (Remaining d k a (now ++ later)) := by
+  apply h.parts.append g
+  · intro q here rest
+    rcases here with ⟨x, hx, _, dead, fresh⟩ | ht <;>
+      rcases rest with ⟨y, hy, hm⟩ | ⟨j, hj, hjt⟩
+    · have eq := hx.unique hy
+      subst y
+      exact hm.elim dead fresh
+    · exact hjt.not_source hx
+    · exact ht.not_source hy
+    · exact Nat.ne_of_lt hj (ht.unique hjt)
+  · intro q here
+    rcases here with ⟨x, hx, hl, _⟩ | ht
+    · exact .inl ⟨x, hx, .inl hl⟩
+    · exact .inr ⟨k, Nat.le_refl _, ht⟩
+  · intro q rest
+    rcases rest with ⟨x, hx, hl⟩ | ⟨j, hj, ht⟩
+    · refine .inl ⟨x, hx, ?_⟩
+      rcases hl with hl | hl
+      · exact (h.adds x hl).imp_right fun hn => List.mem_append.mpr (.inl hn)
+      · exact .inr (List.mem_append.mpr (.inr hl))
+    · exact .inr ⟨j, Nat.le_of_succ_le hj, ht⟩
+
+theorem node (d : Site Ty) (c : Ctx Ty) (names : SourceNames c.body)
+    (k : Nat) (a : AState Ty) (es : List (Ev Ty)) (ha : Good a)
+    (formed : ∀ e ∈ es, e.referentFormed c = true)
+    (inputs : releaseEventsFormed es = true)
+    (clean : ∀ pre e post, es = pre ++ (e :: post) →
+      (evStep c (pre.foldl (fun s x => (evStep c s x).1) a) e).2 = []) :
+    Separate d (nodeReleasesFrom c k a es).1 (Remaining d k a (es.flatMap Ev.valueWrites)) := by
+  induction es generalizing k a with
+  | nil => exact .nil
+  | cons e es ih =>
+    rw [releaseEventsFormed] at inputs
+    obtain ⟨hp, tail⟩ := Bool.and_eq_true_iff.mp inputs
+    obtain ⟨hc, hw⟩ := Bool.and_eq_true_iff.mp hp
+    have head := event (d := d) (k := k) (later := es.flatMap Ev.valueWrites)
+      ha names e (clean [] e es rfl) hw (by cases e <;> first | exact hc | rfl)
+    have hg := ha.event c e ⟨formed _ List.mem_cons_self, by cases e <;> trivial⟩
+    have rest := ih (k + 1) _ hg (fun f hf => formed f (List.mem_cons_of_mem _ hf)) tail
+      (fun pre f post he => clean (e :: pre) f post (by rw [he]; rfl))
+    have both := combine head rest
+    cases es with
+    | cons f es =>
+      cases e <;> simp only [nodeReleasesFrom] <;> exact both
+    | nil =>
+      cases e <;> simp only [nodeReleasesFrom] <;> try exact both
+      rename_i scopes
+      have hn : scopes.flatten.Nodup := of_decide_eq_true hc
+      exact (exit c.body names a scopes hn).weaken fun q ⟨x, hx, hl, _⟩ =>
+        .inl ⟨x, hx, .inl hl⟩
+
+/-! ## Transfer to the machine's release list -/
+
+omit [DecidableEq Ty] in
+theorem concrete {rel : List (Place × (Owned → List ObjId))} {P : Place → Prop}
+    (h : Separate d rs P)
+    (matchesAt : ∀ i q w, rel[i]? = some (q, w) → ∃ r, rs[i]? = some r ∧ d.picks r q) :
+    (rel.map Prod.fst).Nodup := by
+  induction rel generalizing rs with
+  | nil => exact .nil
+  | cons x rel ih =>
+    obtain ⟨q, w⟩ := x
+    obtain ⟨r, hr, hp⟩ := matchesAt 0 q w rfl
+    cases rs with
+    | nil => contradiction
+    | cons y ys =>
+      have eq : y = r := Option.some.inj hr
+      subst y
+      obtain ⟨apart, tail⟩ := List.pairwise_cons.mp h.apart
+      refine List.nodup_cons.mpr ⟨?_, ih (rs := ys) ⟨tail, ?_⟩ ?_⟩
+      · intro hm
+        obtain ⟨⟨q', w'⟩, hmem, he⟩ := List.mem_map.mp hm
+        obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hmem
+        obtain ⟨s, hs, hq⟩ := matchesAt (i + 1) q' w' hi
+        exact apart s (List.mem_of_getElem? (show ys[i]? = some s from hs)) q hp
+          ((show q' = q from he) ▸ hq)
+      · exact fun s hs => h.bound s (List.mem_cons_of_mem _ hs)
+      · exact fun i p v hi => matchesAt (i + 1) p v hi
+
+end ExitPlaces
+
+open ExitPlaces in
+/-- STOR-3. No two pending releases of the same exit select the same place. -/
+theorem distinctReleases : DistinctReleases := by
+  intro C P Ty _ _ R m st f fn j hr he store evs ends rel n hrow
+  have real := realizes_of_runs hr
+  obtain ⟨c, a, nd, hat⟩ := nodeAt_running hr
+  have formed := nodeFormed_of_programFormed real.2.1 hat
+  obtain ⟨b, hb, hs, hn, rfl⟩ := nodeAt?_some hat
+  have state := Realized.stateAt_of hb hs
+  obtain ⟨extra, pass⟩ := Joins.final_pass real.1 real.2.1 hb
+  obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp hn
+  have good : ExitPlaces.Good a := by
+    rw [(pass.atNode lt).before] at hs
+    exact Option.some.inj (Option.some.inj hs) ▸ (pass.goodAt lt).1
+  have inputs := List.all_eq_true.mp (List.all_eq_true.mp he.1 b (List.mem_of_getElem? hb))
+    nd (List.mem_of_getElem? hn)
+  obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := real
+  have declared := sourceNames names (List.mem_of_getElem? hb)
+  unfold nodeFormed at formed
+  have refs := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp formed).1).2
+  let d : Site Ty := ⟨R.tc, R.val m f, store, f.act⟩
+  have sep := ExitPlaces.node d (ctxAt R.tc (R.pr fn) b j) declared 0 a nd.evs good
+    (List.all_eq_true.mp refs) inputs (running_event_not_rejected hr hb hn state)
+  apply concrete sep
+  intro i q w hi
+  obtain ⟨l, t, hl, hq, _⟩ := releaseAt_running hr hrow hb hn state i q w hi
+  exact ⟨(l, t), hl, hq⟩
+
+end Kernel
