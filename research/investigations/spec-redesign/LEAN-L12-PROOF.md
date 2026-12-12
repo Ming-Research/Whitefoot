@@ -582,6 +582,12 @@ selection in the row that supplies the atomic header. The machine reads
 the words later, in separate steps. The general lifetime argument still
 needs L4's ownership and counting facts.
 
+The [original premises](https://github.com/Ming-Research/Whitefoot/actions/runs/48982003111)
+passed the race witnesses but failed nine rejection checks. Four exposed
+missing call boundaries and five exposed missing handle sources in a
+member, a started context or a guard. The [corrected premises](https://github.com/Ming-Research/Whitefoot/actions/runs/48982009781)
+passed the same fixtures, including both race witnesses.
+
 **Private copies.** In `markCode` both the parameter and the direct write
 leave C at 0 in order. Overlapped, a parameter called `%copy0` fills a
 supposedly empty copy with 0. The direct write fills it with 1. Either

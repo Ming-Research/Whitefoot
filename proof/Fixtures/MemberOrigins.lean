@@ -420,6 +420,7 @@ def wordContext (claims : Bool) : Script := ⟨[
 #guard [false, true].all fun b =>
   (afterSteps (wordContext b) {} [[], [], [], [], [], [0], []]).any fun m =>
     m.members.isEmpty && handlesCountedAt m && races m.trace
+
 def missingWordSource (claims : Bool) : Bool :=
   let c := wordMembers (wordAction claims)
   (afterSteps c takeAll wordDeath).any fun m => !rowsStayLocalAt c takeAll m
@@ -439,7 +440,7 @@ def wordGuard (viaHandle : Bool) : Script := ⟨[[
   fun a => .finish (.create .shared Owned.handles (u8 0) (v a "s") (0, 2)),
   fun a => .read (v a "s") (handleOf fun o =>
     let beginAt : ObjId → Row Pt := fun w => .finish (.atomicBegin o { words := [⟨.word w, []⟩] } (0, 3))
-    if viaHandle then .read (v a "s") (handleOf beginAt) else beginAt firstObject),
+    if viaHandle then .read (v a "w") (handleOf beginAt) else beginAt firstObject),
   fun _ => .finish (.atomicEnd (0, 4)),
   fun _ => .finish (.ret (some (statusOwned 0)))
 ]]⟩
