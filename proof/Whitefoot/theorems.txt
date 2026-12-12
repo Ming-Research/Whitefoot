@@ -239,7 +239,7 @@ NoHoleObserved L4 open
 RangeLenIsDifference L4 open
 
 # OwnProofs/DistinctReleases.lean
-DistinctReleases L4 open
+DistinctReleases L4 proved distinctReleases
 
 # OwnProofs/OccupiedReleases.lean
 OccupiedReleases L4 open
