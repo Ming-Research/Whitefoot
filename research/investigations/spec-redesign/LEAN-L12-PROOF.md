@@ -1046,10 +1046,12 @@ The row and pending proofs will need to show that creation installs the
 same root, a dead record persists and cleanup of a dead root changes
 nothing still compared.
 
-In `ConcurrencyProof/MemberHandles.lean`, `selectedHandle` follows
-protected concrete reads by induction on `SelectsHandle`, from a binding
-or held state through intermediate frozen fields. Agreement at a source
-gives an actual stored handle. `MemberResources` gives a live object and
+In `ConcurrencyProof/MemberHandles.lean`, `selectedHandleOfReads` follows
+concrete reads by induction on `SelectsHandle`, from a binding or held
+state through intermediate frozen fields. `selectedHandle` applies this
+induction when all the source reads have outside protection. Agreement
+at a source gives an actual stored handle under the same root by
+`Store.handleAtRoot`. `MemberResources` gives a live object and
 `HandlesCountedIn` gives positive multiplicity. For `frozenAccess`,
 `HandleSources` supplies earlier reads and the isolated `liveRoot`.
 `FrozenRetained.of_handle` combines the two lifetime facts at each
@@ -1375,19 +1377,19 @@ Block Z (#822) fills the exact-type rows under section 8.
 **Place protection within the member simulation.** The composition
 in #1032 keeps `MemberFacts` and both conclusions of `MemberPlacesStable`.
 `ConcurrencyLemmas.lean` gives the five statements and the predicates
-describing their witnesses. Each proof below uses the same definitions
-without importing another proof. The cost is maintaining five statements
+describing their witnesses. Each of the five statements below can be
+proved independently. The cost is maintaining five statements
 and their composition. A single proof could share private lemmas directly
 but would tie the store argument to the last of the lifetime proofs.
 Section 4 records which local implications Lean has already checked.
 
-| Item | Open statement and proof file (add `.lean`) | What the composition uses |
+| Item | Statement and proof file (add `.lean`) | What the composition uses |
 | --- | --- | --- |
 | #1118 | `MemberPlaceFrame` | A reachable actual step preserves whether a place outside `InFootprint` exists and the lookup at every path it covers (`PlaceAgrees`). |
 | #1119 | `MemberLineage` | From a taken member's birth to its unfinished position, recover the launch and index, joining starters, inherited redirects, holders and activation lifetimes. Identify an outside step by a separate started context or distinct branches at a common taken launch. Exclude outside accesses to the member's private bindings and outside changes of their activation membership. |
 | #1120 | `MemberPlaceSources` | Given that history and agreement on the current frame's bindings, locate each `MemberNeeds` place in the frame, a solo access or a change of activation. Supply program covers, the sources of saved destinations and releases, and the earlier reads selecting handles, distinguishing fresh creation. |
 | #1121 | `MemberOrdinaryPlaces` | Use the history with #1120 for binding, constant and held-state needs, and with `MemberSite.Targets` for waiting cells. Exclude each such place from each outside step's footprint, including activation changes. |
-| #1122 | `MemberObjectPlaces` | Given the history, sources and agreement on the ordinary needs of this same position, give `OutsidePreserves` for frozen and private word needs and `FrozenRetained` for each frozen need. |
+| #1122 | `MemberObjectPlaces` (proved) | Given the history, sources and agreement on the ordinary needs of this same position, give `OutsidePreserves` for frozen and private word needs and `FrozenRetained` for each frozen need. |
 
 `OutsideFootprint` uses the quantifiers of `OutsidePreserves` for the
 exclusion in #1121. Consider any path from `start` to `u`, a step by `s`
@@ -1414,6 +1416,24 @@ At a read, the concrete handle and the isolated `liveRoot` give
 end of that identity on either side, allowing absent records. For other
 roots `agrees` keeps the storage test from the need. No step of the
 actual member at the endpoint is assumed.
+
+In `MemberObjectPlaces.lean`, `stepLaw` applies to both executions. It
+tracks the creation event, the creating origin's count and the pending
+releases of one object. Its record persists after death. An outside step
+can change a frozen root only at creation or after the object has died,
+including a release queued by an earlier end of life. For a prospective
+creation, `Valid.bound` and agreement on the creating origin's counts
+rule out a record of that identity in either execution. For an existing
+object, `coverReads` supplies ordinary agreement and protection of
+intermediate frozen reads to the same induction as `selectedHandle`
+in section 4. Each read gives a live handle in the actual store.
+The two runs need no agreement on handle counts.
+
+For a word, a row can also change the root by a claim. At that step
+`noClaim` uses the creation event and the unbarred member's boundary
+to recover confinement. Following the claimant's handle sources back
+through frozen containers would require a read of a private binding
+or a held object unavailable to the outside strand.
 
 At a `MemberWaiting`, extend the birth in `paused` through the launch and
 its suffix to obtain the starter's history at `m`. Give #1121 the launch
@@ -1736,8 +1756,9 @@ statement, or `open`. A block proves `X_of (h₁ : S₁) … : X` from the
 statements it rests on and leaves `X` open, as `inputsDetermineContexts_of`
 does; block Z writes `theorem x : X := x_of s₁ …` when the premises are
 proved. No row is filled by a conditional proof, so a cycle of conditional
-proofs fills nothing, and the table's format does not change. The rows of
-part L12 are therefore filled only after part L1's `ReachableWellFormed` is
-proved, which is item 777's: filling them is block Z's, item 822. Block A
+proofs fills nothing, and the table's format does not change. Block Z
+(item 822) fills the rows that depend on part L1's `ReachableWellFormed`
+once item 777 proves it. A proof that discharges all its own premises,
+such as `memberObjectPlaces`, fills its row directly. Block A
 groups the rows of part L12 by block under comment lines that name each
 block's item and file, as part L9's rows are grouped.
