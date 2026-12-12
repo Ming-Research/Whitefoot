@@ -438,9 +438,15 @@ Of the other two columns:
 
 ## What a proof of `DerChoiceFree` needs under mode 6
 
-A sketch, each step an argument and none checked in Lean. Write `L*` for the
-literals of a set `L` with literals added that `L`'s solutions already
-decide (below).
+Item 840 proved it in Lean: `derChoiceFree_of` in
+`proof/Whitefoot/DerivationProof/Choice.lean` derives `DerChoiceFree` from the
+three statements of step 4 below, which item 841 proved on main, and does not
+use `Problem.WellFormed`. Item 797 composed it with the three statements
+(`derChoiceFree` in `DerivationProof/Compose.lean`), and its row of the
+theorem table is `proved`. The steps below are the route the
+proof took; where it differs from the sketch first written here, the step
+says so. Write `L*` for the literals of a set `L` with literals added that
+`L`'s solutions already decide (below).
 
 1. **Near is the same in every order and grows.** The near values of a
    branch are those of its literals and a set fixed for the problem: the
@@ -460,7 +466,11 @@ decide (below).
    being near when it lost a case (`nearDropped`), and the rounds of two
    orders then ended at different points. The joins `derive` names come from
    settling the root, in either order the same set, and `insertSorted`
-   writes a set one way.
+   writes a set one way. The proof does not show one fixed point of the
+   rounds; it shows, by step 3's argument for settling, that each order's
+   settled root holds the other's literals, and that a root choice is left
+   with two cases or more at one exactly where it is at the other
+   (`undecided_same`).
 3. **Splits: one order's open leaf gives the other's.** Let `L` be an open
    leaf of one order: settled, not contradictory, with no open item left.
    Walk the other order's tree from its root, keeping the branch's literals
@@ -473,7 +483,10 @@ decide (below).
    - a definition: the case whose literals are all among `L`'s;
    - an exclusion or a disequality: its expression is constant at `L`, and
      the gap or the side that holds the constant is a bound the solutions
-     fix at or below zero;
+     fix at or below zero; or, for a disequality the solutions of `L` decide
+     without a constant, it agrees up to sign with a disequality of `L`,
+     which `L`'s path split, or with a strict comparison of `L`, and the side
+     the solutions write as that bound is taken;
    - a pair of reads whose subscripts agree at `L`: the equalities, each zero
      at every solution of `L`;
    - a pair held apart at `L`: the disequality of that position, which is a
@@ -484,13 +497,22 @@ decide (below).
    - a combination: `L`'s path split it, since it is a literal of `L`.
 
    Every literal added this way names only values near at `L` already (a
-   pair split in some branch is open at the root), so no choice is near in
-   the walked branch that is not near at `L`. The tree is finite, so the
-   walk ends in a leaf that is not contradictory and has no open item: an
-   open leaf of the other order. This does not use `Problem.WellFormed`.
+   pair open at a branch that is not contradictory is open at the root), so
+   no choice is near in the walked branch that is not near at `L`. That
+   needs a pair's cases to name the subscripts of the reads paired, which
+   the model did not do where two reads have one atom (`dupRead`, LEAN-L9.md,
+   "Fixes to the shared statements"), and a disequality of `L` that the
+   walk meets to be an item, which holds because every literal a branch
+   gains is drawn from the problem's literals, their ways and the pairs'
+   subscripts. The tree is finite, so the walk ends in a leaf that is not
+   contradictory and has no open item: an open leaf of the other order. This
+   does not use `Problem.WellFormed`.
 4. **What the theory step must give.** Three statements, each a consequence
-   of what items 798 to 800 prove of the theory step's meaning, to be stated
-   as joints and proved after those merge:
+   of what items 798 to 800 prove of the theory step's meaning, stated by
+   item 803 as `DerTheorySetMonotone`, `DerSolvedSetMonotone` and
+   `DerInertLiterals` and proved by item 841; the proof of `DerChoiceFree`
+   takes these three and neither `DerContradictionMonotone` nor
+   `DerTheoryChoiceFree`:
    - *The verdict depends on the set of literals and grows with it.* For
      `ls` among `ls'`, under any two orders, `theory ch reads ls` implies
      `theory ch' reads ls'`. `DerContradictionMonotone` speaks only of
@@ -540,6 +562,9 @@ decide (below).
   first of the two and the rule each, so it may leave unprobed a join the
   rule probes. No problem run here has such reads, so no run shows the
   difference.
-- Mode 6 was run on two families under seven strategies; that every problem
-  has one outcome under it, with a choice's names fixed, is the argument
-  above until it is proved.
+- Mode 6 was run on two families under seven strategies, and that every
+  well-formed problem has one outcome under it is proved of the Lean model
+  (`derChoiceFree_of`) from three statements item 841 proved, composed as
+  `derChoiceFree` by item 797. The proof is of the model, not of the compiler's
+  derivation, which was not compared with the model on problems with two
+  reads of one atom.

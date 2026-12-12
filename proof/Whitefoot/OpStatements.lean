@@ -30,12 +30,15 @@ def OperandsTyped (inv : Inventory) (tys : List Ty) (vs : List Owned) : Prop :=
   tys.length = vs.length ∧ ∀ p ∈ tys.zip vs, HasType inv p.1 p.2
 
 /-- A row's value at operands of its Operand types is a value of its Result
-type. -/
+type, at a program's inventory: the prelude's, the host modules' and the
+program's own declarations (`Inventory.of`), among them the prelude's `Bool`
+and `Result`, whose values the comparisons, the domain queries and the
+checked rows give. -/
 def ResultsInResultType : Prop :=
-  ∀ (inv : Inventory) (o : Op) (targs tys : List Ty) (row : ScalarRow) (rt : Ty) (n : NanRule)
+  ∀ (own : List (String × Decl)) (o : Op) (targs tys : List Ty) (row : ScalarRow) (rt : Ty) (n : NanRule)
     (vs : List Owned) (v : Owned),
-    o.select? inv [] targs tys = some (row, rt) → OperandsTyped inv tys vs →
-      row.eval n o targs vs = some v → HasType inv rt v
+    o.select? (Inventory.of own) [] targs tys = some (row, rt) → OperandsTyped (Inventory.of own) tys vs →
+      row.eval n o targs vs = some v → HasType (Inventory.of own) rt v
 
 /-- The intervals a step reads contain its operands' values. -/
 def FactCtx.Admits (c : FactCtx) (vs : List Owned) : Prop :=
@@ -222,13 +225,24 @@ ring [TYPE-12], as the machine's does (`Layouts.machine`). -/
 def Layouts.HeadsFollowShapes (lay : Layouts) : Prop :=
   ∀ (t : Ty) (L : WindowLayout), lay t = some L → L.head.isSome = isRingTy t
 
-/-- The facts of a window row hold of the windows before and after it, under a
-layout whose windows are well formed and that gives a head exactly to a
-ring [OP-10]. -/
+/-- Whether a layout reads back each window it stores into a content it reads:
+a window whose length is at most its capacity, whose head is below a positive
+capacity, and whose head is 0 where the layout has none, stored into a
+well-formed content, is the window the new content holds [WIN-1]. The
+machine's layout does (`machine_readsBack`). -/
+def Layouts.ReadsBack (lay : Layouts) : Prop :=
+  ∀ (t : Ty) (L : WindowLayout) (w w' : Owned) (v0 v : View), lay t = some L → L.view w = some v0 →
+    v.len ≤ v.cap → (v.cap = 0 ∨ v.head < v.cap) → (L.head = none → v.head = 0) →
+      L.store w v = some w' → L.view w' = some v
+
+/-- The facts of a window row hold of the windows before and after an
+application its Operand types cell admits [OP-17], under a layout that gives a
+head exactly to a ring and reads back each window it stores [OP-10]. -/
 def WindowRowFactsSound : Prop :=
   ∀ (inv : Inventory) (lay : Layouts) (row : WindowRow) (tys : List Ty) (vs : List Owned) (res : WinResult),
-    Layouts.HeadsFollowShapes lay → row ∈ windowRows → row.eval lay tys vs = some res →
-      ∀ r ∈ row.facts tys, relHolds inv [] NanRule.canonical lay (winEnv row tys vs res) r
+    Layouts.HeadsFollowShapes lay → Layouts.ReadsBack lay → row ∈ windowRows → (row.admits tys).isSome = true →
+      row.eval lay tys vs = some res →
+        ∀ r ∈ row.facts tys, relHolds inv [] NanRule.canonical lay (winEnv row tys vs res) r
 
 -- spec OP-11 dcabcda3d92b3b12
 /-- An exchange of a place with itself leaves every root's content unchanged,

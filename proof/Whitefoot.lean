@@ -22,7 +22,48 @@ import Whitefoot.Constructs
 import Whitefoot.Rows
 import Whitefoot.Forms
 import Whitefoot.Example
+import Whitefoot.Embed
+import Whitefoot.SyntaxProof.Lowered
+import Whitefoot.SyntaxProof.Embedded
+import Whitefoot.SyntaxProof.FloatInterval
 import Whitefoot.SyntaxStatements
+import Whitefoot.SyntaxProof.Shared
+import Whitefoot.SyntaxProof.Lexer
+import Whitefoot.SyntaxProof.Spelling
+import Whitefoot.SyntaxProof.Rounding
+import Whitefoot.SyntaxProof.FloatLeast
+import Whitefoot.SyntaxProof.GrammarData
+import Whitefoot.SyntaxProof.Tables
+import Whitefoot.SyntaxProof.ShapeCert
+import Whitefoot.SyntaxProof.Shape
+import Whitefoot.SyntaxProof.SelectData
+import Whitefoot.SyntaxProof.Select
+import Whitefoot.SyntaxProof.Lowering
+import Whitefoot.SyntaxProof.Recognize
+import Whitefoot.SyntaxProof.Delivery
+import Whitefoot.SyntaxProof.RenderLex
+import Whitefoot.SyntaxProof.RenderInverseLex
+import Whitefoot.SyntaxProof.RenderInverseTree
+import Whitefoot.SyntaxProof.RenderInverseLayout
+import Whitefoot.SyntaxProof.RenderInverseChunks
+import Whitefoot.SyntaxProof.RenderInverse
+import Whitefoot.SyntaxProof.WorkedData
+import Whitefoot.SyntaxProof.WorkedChars
+import Whitefoot.SyntaxProof.WorkedFacts
+import Whitefoot.SyntaxProof.WorkedTables
+import Whitefoot.SyntaxProof.WorkedBytes
+import Whitefoot.SyntaxProof.WorkedTokens
+import Whitefoot.SyntaxProof.WorkedShapes
+import Whitefoot.SyntaxProof.WorkedSegments
+import Whitefoot.SyntaxProof.WorkedRender
+import Whitefoot.SyntaxProof.WorkedGive
+import Whitefoot.SyntaxProof.WorkedSound
+import Whitefoot.SyntaxProof.WorkedToks
+import Whitefoot.SyntaxProof.WorkedStarts
+import Whitefoot.SyntaxProof.WorkedSplit
+import Whitefoot.SyntaxProof.WorkedCanon
+import Whitefoot.SyntaxProof.WorkedDerive
+import Whitefoot.SyntaxProof.Worked
 import Whitefoot.RelSetting
 import Whitefoot.Relation
 import Whitefoot.RelMeaning
@@ -95,8 +136,13 @@ import Whitefoot.OwnProofs.Interface
 import Whitefoot.OwnProofs.Overlap
 import Whitefoot.OwnProofs.Static
 import Whitefoot.OwnProofs.RowSteps
+import Whitefoot.OwnProofs.RowNext
 import Whitefoot.OwnProofs.Joins
+import Whitefoot.OwnProofs.Exits
 import Whitefoot.OwnProofs.Calls
+import Whitefoot.OwnProofs.Cover
+import Whitefoot.OwnProofs.CallSteps
+import Whitefoot.OwnProofs.Waiting
 import Whitefoot.OwnProofs.Consequences
 import Whitefoot.OwnProofs.Handles
 import Whitefoot.Numeric
@@ -134,6 +180,7 @@ import Whitefoot.DerivationProof.Elaborate
 import Whitefoot.DerivationProof.Decide
 import Whitefoot.DerivationProof.Choice
 import Whitefoot.DerivationProof.Setwise
+import Whitefoot.DerivationProof.Compose
 import Whitefoot.Modules.View
 import Whitefoot.Modules.Graph
 import Whitefoot.Modules.Inventory
@@ -153,11 +200,11 @@ The model of the redesigned specification in `spec/next/`, one part per
 chapter (`research/investigations/spec-redesign/SKELETON.md`, "The Lean
 model"). Part L1 is the machine of chapter 2 and its interpreter; part L2
 the lexical structure, the grammar and the construct table of chapters 3
-and 4; part L3 the types of chapter 6, the type property table, layout
+and 4, with the proofs of its statements under `SyntaxProof/`; part L3 the types of chapter 6, the type property table, layout
 ceilings, value equality and const items; part L4 the places, ownership,
 releases and references of chapter 7, with what it gives the construct table
 and the relation language under `Interface/` and its proofs, one file per
-block, under `OwnProofs/`; part L5 the operation table of
+block or part of a block, under `OwnProofs/`; part L5 the operation table of
 chapter 8, its rows as functions of L1's values, their result facts read in
 L7's relations, and the judgments of operations, subscripts, conditions,
 measures and window operations, with the proofs of its statements under
