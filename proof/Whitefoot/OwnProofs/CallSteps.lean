@@ -822,42 +822,13 @@ private theorem fold_absent {α β : Type} (step : α → β → Option α) (xs 
   | cons _ _ ih => exact ih
 
 omit [DecidableEq Ty] in
-/-- At a leading referent step, `resolvePlace` fails if the current
-binding does not hold a reference. On success `concretize` takes the
-same step, so the bounds and variants refer to the selection passed. -/
-private theorem resolvePlace_concrete {p : RPlace Ty} {sel : Sel}
-    (hs : resolvePlace c.tc c.body val store act p = some sel) :
-    concretize c.tc val store act p = some sel := by
-  obtain ⟨r, steps⟩ := p
-  cases r with
-  | binding x =>
-    cases steps with
-    | nil => exact hs
-    | cons s rest =>
-      cases s with
-      | deref =>
-        simp only [resolvePlace] at hs
-        split at hs
-        · cases hw : store.root? (.binding act x) with
-          | none => simp [hw, fold_absent] at hs
-          | some w =>
-            cases w with
-            | owned _ => simp [hw, fold_absent] at hs
-            | ref _ | range _ _ =>
-              simpa only [concretize, rootSel, List.foldl_cons, Option.bind_some, selStep,
-                Place.binding, Store.get?_root, hw] using hs
-        · exact hs
-      | _ => exact hs
-  | _ => exact hs
-
-omit [DecidableEq Ty] in
 private theorem SelectedArgument.concrete {p : RPlace Ty} {v : Held}
     (h : SelectedArgument c val st store act sa p v) :
     ∃ sel, v.sel? = some sel ∧ concretize c.tc val store act p = some sel := by
   obtain ⟨_, _, ht, _⟩ := h.location
   cases v with
   | owned _ => cases ht
-  | ref _ | range _ _ => exact ⟨_, rfl, resolvePlace_concrete h.selected⟩
+  | ref _ | range _ _ => exact ⟨_, rfl, concretize_of_resolvePlace h.selected⟩
 
 private theorem split_last {α : Type} {es : List α} {e : α} (he : es.getLast? = some e) :
     es = es.dropLast ++ [e] := by
@@ -897,7 +868,7 @@ private theorem ReferenceAt.forParameter {p : RPlace Ty} {u t : Ty} {v : Held} {
   simp only [tyAgrees, ite_eq_left hr, Bool.and_eq_true, beq_iff_eq] at ht
   cases v with
   | owned _ => exact False.elim hv
-  | ref q => exact False.elim (single_not_range (q := q) (resolvePlace_concrete h.selected) hr)
+  | ref q => exact False.elim (single_not_range (q := q) (concretize_of_resolvePlace h.selected) hr)
   | range b es =>
     obtain ⟨hok, e, hu, hall⟩ := hv
     exact ⟨hok, e, rangeElem_eq (ht.2.symm.trans hu), hall⟩
