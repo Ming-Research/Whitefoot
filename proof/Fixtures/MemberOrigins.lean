@@ -1,0 +1,805 @@
+import Fixtures.MemberSteps
+
+/-! # Where references, handles and accumulation copies come from
+
+Run the same launch first alone and then with the intervening steps.
+Check the source of a place independently of the eventual failed step.
+-/
+
+namespace Probe.MemberOrigins
+
+open Kernel Probe Probe.Concurrency Probe.ConcurrencyPremises Probe.ConcurrencyCounterexamples
+  Probe.ConcurrencyLemmas Probe.MemberSteps
+
+/-! ## A started context reaches the starter's binding -/
+
+def outerC := v ([], 0) "C"
+
+inductive SourceRow where
+  | bind | input | immediate | waiting | claim
+
+def introduce (how : SourceRow) (a : ActId) : Row Pt :=
+  let r := v a "r"
+  match how with
+  | .bind => .write r (.ref outerC) (.finish (.goto (1, 1)))
+  | .input => .finish (.input r (1, 1))
+  | .immediate => .finish (.hostNow r (1, 1))
+  | .waiting => .finish (.host r (1, 1))
+  | .claim => .write r (.owned (u8 0))
+      (.claim r (fun _ => some (.ref outerC)) fun _ => .finish (.goto (1, 1)))
+
+def outsideWrite (how : SourceRow) : Script := ⟨[
+  [ fun a => .write (v a "C") (.owned (u8 0)) (.finish (.goto (0, 1))),
+    fun _ => .finish (.start (1, 0) [] none (0, 2)),
+    fun a => .finish (.overlap [((2, 0), [("r", .ref (v a "C"))]), ((3, 0), [])] [] (0, 3)),
+    fun _ => .finish (.join (0, 4)), fun _ => .finish (.ret none) ],
+  [ introduce how, fun a => writeThrough a (.owned (u8 1)) (1, 2), fun _ => .finish (.ret none) ],
+  [ fun a => .read (v a "r") fun h =>
+      match h with
+      | .ref p => .read p fun w =>
+        if heldSame (some w) (some (.owned (u8 0))) then .finish (.ret none)
+        else .outside "outside write"
+      | _ => .outside "missing reference" ],
+  [ fun _ => .finish (.ret none) ]
+]⟩
+
+def readerSites := oneSite [{ accesses := [rd ["C"]] }, { accesses := [] }]
+
+def supplied : Env := { takeAll with inputs :=
+  { inputValue := fun _ _ => .ref outerC, hostOutcome := fun _ _ => .ref outerC } }
+
+def beforeSource (how : SourceRow) : List StrandId :=
+  [[], [], []] ++ match how with
+    | .waiting => [[0]]
+    | _ => []
+
+def changedByContext (how : SourceRow) : Bool :=
+  let c := outsideWrite how
+  let sched := beforeSource how
+  let stop := sched ++ [[0], [0]]
+  (afterSteps c supplied sched).any fun m =>
+    (stepBy c supplied.solo m [1]).isSome &&
+    (stepBy c supplied m [0]).any fun n =>
+      !referencesStayB n && rowsStayLocalAt c supplied n &&
+      (afterSteps c supplied stop).any fun last =>
+        coveredInB readerSites last && heldSame (last.store.get? outerC) (some (.owned (u8 1))) &&
+        failsAt c supplied stop [1] "outside write"
+
+def sourceAccepted (how : SourceRow) : Bool :=
+  (afterSteps (outsideWrite how) supplied (beforeSource how)).any
+    (rowsStayLocalAt (outsideWrite how) supplied)
+
+#guard (readerSites.view [] 0).permits pathJudges
+#guard obligationsSoundB pathJudges readerSites (outsideWrite .bind) supplied 2
+#guard [SourceRow.bind, .input, .immediate, .waiting, .claim].all changedByContext
+#guard !sourceAccepted .bind
+#guard !sourceAccepted .input
+#guard !sourceAccepted .immediate
+#guard !sourceAccepted .waiting
+#guard !sourceAccepted .claim
+
+/-- A reference already received may be copied and used in the same row. -/
+def forwarded : Script := ⟨[
+  [ fun a => .write (v a "C") (.owned (u8 0)) (.finish (.goto (0, 1))),
+    fun a => .finish (.overlap [((1, 0), [("p", .ref (v a "C"))]), ((2, 0), [])] [] (0, 2)),
+    fun _ => .finish (.ret none) ],
+  [ fun a => .read (v a "p") fun h =>
+      .write (v a "r") h (writeThrough a (.owned (u8 1)) (1, 1)),
+    fun _ => .finish (.ret none) ],
+  [ fun _ => .finish (.ret none) ]
+]⟩
+
+#guard (afterSteps forwarded takeAll [[], []]).any fun m =>
+  rowsStayLocalAt forwarded takeAll m && (stepBy forwarded takeAll m [0]).any fun n =>
+    heldSame (n.store.get? outerC) (some (.owned (u8 1)))
+#guard obligationsSoundB pathJudges (oneSite [unresolvedWrite, { accesses := [] }]) forwarded takeAll 1
+
+/-! ## A share needs the handle it names -/
+
+def useHandle (readHandle frozen : Bool) (a : ActId) : Row Pt :=
+  let useIt := fun o => if frozen then
+      Row.read ⟨.frozen o, []⟩ fun _ => .finish (.ret none)
+    else .finish (.share o (v a "h") (2, 1))
+  if readHandle then
+    .read (v a "r") fun h =>
+      match h with
+      | .ref p => .read p (handleOf useIt)
+      | _ => .outside "missing handle reference"
+  else useIt ([], 0)
+
+def lastHandle (readHandle frozen : Bool) : Script := ⟨[
+  [ fun a => .finish (.create (if frozen then .frozen else .shared) Owned.handles (u8 7) (v a "p") (0, 1)),
+    fun a => .finish (.overlap [((1, 0), [("r", .ref (v a "p"))]),
+      ((2, 0), [("r", .ref (v a "p"))])] [] (0, 2)),
+    fun _ => .finish (.ret none) ],
+  [ fun a => .read (v a "r") fun h =>
+      match h with
+      | .ref p => .finish (.scopeExit [] [(p, Owned.handles)] (1, 1))
+      | _ => .outside "missing release reference",
+    fun _ => .finish (.ret none) ],
+  [ useHandle readHandle frozen,
+    fun a => .finish (.scopeExit [] [(v a "h", Owned.handles)] (2, 2)),
+    fun _ => .finish (.ret none) ]
+]⟩
+
+def unlisted := oneSite [unresolvedWrite, { accesses := [] }]
+def handleRow (readHandle frozen : Bool) : Bool :=
+  let c := lastHandle readHandle frozen
+  (afterSteps c takeAll [[], []]).any fun m =>
+    (m.strand? [1]).any (soloLocations c takeAll.solo m)
+
+#guard (unlisted.view [] 0).permits pathJudges
+#guard !(pathJudges).runPermits [unresolvedWrite, { accesses := [rd ["p"]] }]
+#guard (afterSteps (lastHandle false false) takeAll [[], []]).any fun m =>
+  (stepBy (lastHandle false false) takeAll.solo m [1]).any fun n =>
+    (n.obj? ([], 0)).any (·.handles == 2) && memberCoveredB unlisted n [1] ⟨[], 0, 1, true⟩
+#guard (afterSteps (lastHandle false false) takeAll [[], [], [0], [0]]).any fun m =>
+  (m.obj? ([], 0)).any (·.handles == 0) && handlesCountedAt m && coveredInB unlisted m
+#guard failsAt (lastHandle false false) takeAll [[], [], [0], [0]] [1]
+  "a share of an object every handle of which has ended"
+#guard !obligationsSoundB pathJudges unlisted (lastHandle false false) takeAll 1
+#guard !handleRow false false
+#guard !handleRow false true
+#guard handleRow true false && handleRow true true
+#guard !obligationsSoundB pathJudges unlisted (lastHandle true false) takeAll 1
+
+/-- The outer frozen object holds the only handle of the inner object.
+Reading the inner value needs both the parameter's target and that
+intermediate handle, even though both objects are immutable. -/
+def throughFrozen (viaField : Bool) : Script := ⟨[
+  [ fun a => .finish (.create .frozen Owned.handles (u8 7) (v a "inner") (0, 1)),
+    fun a => .consume (v a "inner") fun h =>
+      match h with
+      | .owned x => .finish (.create .frozen Owned.handles x (v a "outer") (0, 2))
+      | _ => .outside "missing inner object",
+    fun a => .finish (.overlap [((1, 0), [("r", .ref (v a "outer"))]), ((2, 0), [])] [] (0, 3)),
+    fun _ => .finish (.ret none) ],
+  [ fun a => .read (v a "r") fun h =>
+      let finishRead := fun o => Row.read ⟨.frozen o, []⟩ fun _ => .finish (.ret none)
+      match h with
+      | .ref p => .read p (handleOf fun o =>
+        if viaField then .read ⟨.frozen o, []⟩ (handleOf finishRead) else finishRead ([], 0))
+      | _ => .outside "missing outer reference" ],
+  [ fun _ => .finish (.ret none) ]
+]⟩
+
+def frozenReads := oneSite [{ accesses := [{ use := .read, place := none }] }, { accesses := [] }]
+
+#guard obligationsSoundB pathJudges frozenReads (throughFrozen true) takeAll 2
+#guard !obligationsSoundB pathJudges frozenReads (throughFrozen false) takeAll 2
+
+/-! ## The last reader releases the object [EXEC-2, EXEC-4, SHARE-1] -/
+
+/-- Each reader gets its own handle. With two readers, neither ends the
+object's life running alone. With one reader, its solo run owes cleanup too. -/
+def frozenMembers (both : Bool) : Script := ⟨[
+  [ fun a => .finish (.create .frozen Owned.handles (u8 3) (v a "a") (0, 1)),
+    fun a => if both then
+        .read (v a "a") (handleOf fun o => .finish (.share o (v a "b") (0, 2)))
+      else .finish (.goto (0, 2)),
+    fun a => .consume (v a "a") fun h =>
+      if both then .consume (v a "b") fun k =>
+        .finish (.overlap [((1, 0), [("h", h)]), ((1, 0), [("h", k)])] [] (0, 3))
+      else .finish (.overlap [((1, 0), [("h", h)]), ((1, 2), [])] [] (0, 3)),
+    fun _ => .finish (.ret (some (statusOwned 0))) ],
+  [ fun a => .read (v a "h") (handleOf fun o =>
+      .read ⟨.frozen o, []⟩ fun _ => .finish (.goto (1, 1))),
+    fun a => .finish (.scopeExit [] [(v a "h", Owned.handles)] (1, 2)),
+    fun a => .write (v a "done") (.owned (u8 1)) (.finish (.ret none)) ]
+]⟩
+
+def readsObject : Member Path' := { accesses := [{ use := .read, place := none }] }
+def twoReaders := oneSite [readsObject, readsObject]
+def objectValue : Place := ⟨.frozen firstObject, []⟩
+def consumedObject : Access := { kind := .consume, place := objectValue }
+
+-- With exact read paths, either member may end the last handle.
+def memberFrozenSites : Sites :=
+  { oneSite (List.replicate 2 { accesses := [rd ["F"]] }) with
+    place := fun _ _ _ q => if q == ["F"] then some objectValue else none }
+
+def afterFrozenCleanup (x y : StrandId) :=
+  afterSteps (frozenMembers true) takeAll [[], [], [], x, x, x, y, y, y, y, y]
+
+#guard (memberFrozenSites.view [] 0).permits pathJudges
+#guard obligationsSoundB pathJudges memberFrozenSites (frozenMembers true) takeAll 2
+#guard [([0], [1]), ([1], [0])].all fun (x, y) =>
+  (afterFrozenCleanup x y).any fun m =>
+    !races m.trace && handlesCountedAt m &&
+      (m.obj? firstObject).any (fun ob => !ob.live && ob.handles == 0) &&
+      (stepBy (frozenMembers true) takeAll m y).isSome
+#guard (afterFrozenCleanup [0] [1]).any (coveredInB memberFrozenSites)
+#guard (afterFrozenCleanup [1] [0]).any (coveredInB memberFrozenSites)
+
+-- Interleave the first member's private write between the second's end
+-- of life and the release of the frozen value.
+def beforeRelease := afterSteps (frozenMembers true) takeAll
+  [[], [], [], [0], [1], [0], [0], [1], [1], [1], [0]]
+def afterRelease := beforeRelease.bind fun m => stepBy (frozenMembers true) takeAll m [1]
+
+#guard (twoReaders.view [] 0).permits pathJudges
+#guard !(pathJudges).runPermits [readsObject, unresolvedWrite]
+#guard obligationsSoundB pathJudges twoReaders (frozenMembers true) takeAll 2
+#guard (afterSteps (frozenMembers true) takeAll [[], [], []]).any fun start =>
+  rowsStayLocalAt (frozenMembers true) takeAll start && handlesCountedAt start &&
+    [[0], [1]].all fun y =>
+      (alone (frozenMembers true) takeAll.solo y 4 start).any fun m =>
+        (m.strand? y).any (·.completed) && (m.obj? firstObject).any fun ob =>
+          ob.live && ob.handles == 1 && handlesCountedAt m
+#guard beforeRelease.any fun m =>
+  coveredInB twoReaders m && handlesCountedAt m && (m.store.get? objectValue).isSome
+#guard afterRelease.any fun m =>
+  let t := m.trace
+  let j := t.size - 1
+  let death := t.toList.findIdx (·.kind == .endOfLife firstObject false)
+  t[j]? == some ⟨[1], .access consumedObject, [1]⟩ && (m.store.get? objectValue).isNone &&
+    apartB m [0] [1] && !races t && nextAt (frozenMembers true) takeAll m [1] true &&
+    [[0], [1]].all fun y =>
+      let i := t.toList.findIdx fun e =>
+        e.strand == y && e.kind == .access { kind := .read, place := objectValue }
+      let k := t.toList.findIdx fun e => e.strand == y && e.kind == .handleEnd firstObject
+      direct t i k && direct t k death && direct t death j && hb t i j &&
+        (y != [0] || conflict t i j)
+#guard exitOf (run (frozenMembers true) takeAll) == some 0
+
+-- The read view itself never covers consumption. Both the actual prefix
+-- and the solo prefix must account for the machine's release separately.
+#guard afterRelease.any fun m =>
+  !oldCover twoReaders m && !accessCoveredB twoReaders m [1] ⟨[], 0, 1, true⟩ consumedObject
+#guard afterRelease.any (coveredInB twoReaders)
+#guard obligationsSoundB pathJudges frozenReads (frozenMembers false) takeAll 2
+
+-- Keep the program reads, writes and scope releases subject to cover.
+#guard afterRelease.any fun m => !coveredInB frozenReads m
+#guard (afterSteps (lastHandle false true) takeAll [[], [], [0], [0]]).any fun m =>
+  !coveredInB twoReaders m
+def rejectsInPlaceOfRelease (y : StrandId) (a : Access) := beforeRelease.any fun m =>
+  !coveredInB twoReaders (m.emit y [.access a])
+
+#guard rejectsInPlaceOfRelease [0] consumedObject
+#guard rejectsInPlaceOfRelease [1] { consumedObject with kind := .write }
+#guard rejectsInPlaceOfRelease [1] { consumedObject with updateTarget := true }
+#guard rejectsInPlaceOfRelease [1] { consumedObject with place := { objectValue with path := [0] } }
+#guard rejectsInPlaceOfRelease [1] { consumedObject with place := v ([], 0) "a" }
+#guard afterRelease.any fun m => !coveredInB twoReaders (m.emit [1] [.access consumedObject])
+#guard (afterSteps (lastHandle false false) takeAll [[], [], [0], [0], [0], [0]]).any fun m =>
+  coveredInB (oneSite [{ accesses := [wr ["p"]] }, { accesses := [] }]) m
+
+-- The object can still be in the store after the last handle has ended.
+-- A row reading it by identity alone would race with the queued release.
+def bareRead := lastHandle false true
+def bareSites : Sites :=
+  { oneSite [{ accesses := [wr ["p"]] }, { accesses := [rd ["value"]] }] with
+    place := fun _ _ _ q => if q == ["value"] then some objectValue else rootPlace q }
+
+#guard (bareSites.view [] 0).permits pathJudges
+#guard (afterSteps bareRead takeAll [[], [], [0], [0], [1], [0], [0]]).any fun m =>
+  races m.trace && handlesCountedAt m
+#guard (afterSteps bareRead takeAll [[], [], [0], [0], [1], [0], [0]]).any (coveredInB bareSites)
+#guard (afterSteps bareRead takeAll [[], [], [0], [0]]).any fun m =>
+  !rowsStayLocalAt bareRead takeAll m
+#guard (afterSteps (throughFrozen false) takeAll [[], [], []]).any fun m =>
+  !rowsStayLocalAt (throughFrozen false) takeAll m
+#guard (afterSteps (throughFrozen true) takeAll [[], [], []]).any fun m =>
+  rowsStayLocalAt (throughFrozen true) takeAll m
+
+-- A guard may read a frozen handle from the state it is testing.
+def testFrozen (viaState : Bool) (o : ObjId) : Test :=
+  let readValue := fun t => Test.read ⟨.frozen t, []⟩ fun _ => .result true
+  if viaState then
+    Test.read ⟨.state o, []⟩ fun h =>
+      match h with
+      | .owned (.handle t) => readValue t
+      | _ => .outside "missing state handle"
+  else readValue firstObject
+
+def frozenGuard (viaState : Bool) : Script := ⟨[[
+  fun a => .finish (.create .frozen Owned.handles (u8 3) (v a "f") (0, 1)),
+  fun a => .consume (v a "f") fun h =>
+    match h with
+    | .owned x => .finish (.create .shared Owned.handles x (v a "s") (0, 2))
+    | _ => .outside "missing frozen handle",
+  fun a => .read (v a "s") (handleOf fun o =>
+    .finish (.atomicBegin o { test := fun _ => testFrozen viaState o } (0, 3))),
+  fun _ => .finish (.atomicEnd (0, 4)),
+  fun _ => .finish (.ret (some (statusOwned 0)))
+]]⟩
+
+def guardSource (viaState : Bool) : Bool :=
+  let c := frozenGuard viaState
+  (afterSteps c {} [[], [], []]).any fun m =>
+    (stepBy c {} m []).isSome && rowsStayLocalAt c {} m == viaState
+
+#guard guardSource true
+#guard guardSource false
+
+/-! ## A word access between the end of life and the queued release -/
+
+def wordPlace : Place := ⟨.word firstObject, []⟩
+
+def wordAction (claims : Bool) : Row Pt :=
+  if claims then .claim wordPlace (claimWith 1) fun _ => .finish (.ret none)
+  else .read wordPlace fun _ => .finish (.ret none)
+
+def wordMembers (second : Row Pt) : Script := ⟨[
+  [ fun a => .finish (.create .word Owned.handles (u8 0) (v a "h") (0, 1)),
+    fun a => .consume (v a "h") fun h =>
+      .finish (.overlap [((1, 0), [("h", h)]), ((2, 0), [])] [] (0, 2)),
+    fun _ => .finish (.ret (some (statusOwned 0))) ],
+  [ fun a => .finish (.scopeExit [] [(v a "h", Owned.handles)] (1, 1)),
+    fun _ => .finish (.ret none) ],
+  [ fun _ => second, fun _ => .finish (.ret none) ],
+  [ fun _ => wordAction false ]
+]⟩
+
+def wordJudges : Judges Path' :=
+  { pathJudges with
+    nodes := [.callable 0, .type 1], oneWord := fun t => t == 1
+    next := fun n => if n == .callable 0 then [.type 1] else [] }
+
+def wordView (claims declared : Bool) : SiteView Path' :=
+  .run [{ accesses := [] },
+        { accesses := [if claims then wr ["W"] else rd ["W"]],
+          calls := if declared then [.callable 0] else [] }]
+
+def wordSites (claims declared : Bool) (inner : Bool := false) : Sites :=
+  { view := fun o n =>
+      if o.isEmpty && n == 0 then wordView claims declared
+      else if o == [1] && n == 0 then wordView claims inner
+      else .run [],
+    place := fun _ _ _ p => if p == ["W"] then some wordPlace else none }
+
+def wordDeath : List StrandId := [[], [], [0], [0], [0]]
+def wordRace := wordDeath ++ [[1], [0]]
+
+-- The former site checks see a fitting launch and no waiting step.
+-- Even the count and the access cover hold throughout this schedule.
+def wordWitness (claims : Bool) : Bool :=
+  let c := wordMembers (wordAction claims)
+  let s := wordSites claims false
+  (s.view [] 0).permits wordJudges &&
+    ((List.range (wordRace.length + 1)).all fun i =>
+      (afterSteps c takeAll (wordRace.take i)).any fun m =>
+        siteChecks (fun o n sv count => sv.fitsLaunch (takeAll.overlap o n) count) wordJudges s c m &&
+          handlesCountedAt m && coveredInB s m) &&
+    ((afterSteps c takeAll wordDeath).any fun m =>
+      (m.obj? firstObject).any (fun ob => !ob.live && ob.handles == 0) &&
+        (m.store.get? wordPlace).isSome && sitesFaithfulAt wordJudges s c m) &&
+    (afterSteps c takeAll wordRace).any fun m =>
+      let t := m.trace
+      let a : Access := { kind := if claims then .write else .read, place := wordPlace, claim := claims }
+      let i := t.toList.findIdx fun e => e.strand == [1] && e.kind == .access a
+      let j := t.size - 1
+      apartB m [0] [1] && m.objectReleaseAt j && (m.store.get? wordPlace).isNone &&
+        conflict t i j && !hb t i j && races t && !oldCover s m
+
+#guard wordWitness false
+#guard wordWitness true
+
+-- An accurate boundary records the access, so PAR-1 denies overlap.
+-- Leaving it out must fail site correspondence independently of locality.
+def checkWordSite (claims declared : Bool) : Bool :=
+  let c := wordMembers (wordAction claims)
+  let s := wordSites claims declared
+  (s.view [] 0).permits wordJudges == !declared &&
+    (afterSteps c takeAll wordRace).any fun m => sitesFaithfulAt wordJudges s c m == declared
+
+#guard checkWordSite false false
+#guard checkWordSite true false
+#guard checkWordSite false true
+#guard checkWordSite true true
+
+-- The read is by [1,1]. Both the inner and the enclosing member need
+-- the boundary, even though the parent is waiting at the join.
+def nestedWordSite (outer inner : Bool) : Bool :=
+  let c := wordMembers (.finish (.overlap [((2, 1), []), ((3, 0), [])] [] (2, 1)))
+  (afterSteps c takeAll [[], [], [1], [1, 1]]).any fun m =>
+    sitesFaithfulAt wordJudges (wordSites false outer inner) c m == (outer && inner)
+
+#guard nestedWordSite false true
+#guard nestedWordSite true false
+#guard nestedWordSite true true
+
+-- Neither initialization nor the final consumption is a read or claim.
+def wordCleanup := wordMembers (.finish (.ret none))
+#guard (afterSteps wordCleanup takeAll wordRace).any fun m =>
+  let s := oneSite two
+  m.objectReleaseAt (m.trace.size - 1) && !races m.trace && coveredInB s m &&
+    sitesFaithfulAt wordJudges s wordCleanup m
+
+-- A started context has no member view. Naming a word by object id
+-- alone is insufficient even while the starter holds the handle.
+def wordContext (claims : Bool) : Script := ⟨[
+  [ fun a => .finish (.create .word Owned.handles (u8 0) (v a "h") (0, 1)),
+    fun _ => .finish (.start (1, 0) [] none (0, 2)),
+    fun a => .finish (.scopeExit [] [(v a "h", Owned.handles)] (0, 3)),
+    fun _ => .finish (.ret (some (statusOwned 0))) ],
+  [ fun _ => wordAction claims ]
+]⟩
+
+#guard [false, true].all fun b =>
+  (afterSteps (wordContext b) {} [[], [], [], [], [], [0], []]).any fun m =>
+    m.members.isEmpty && handlesCountedAt m && races m.trace
+
+def missingWordSource (claims : Bool) : Bool :=
+  let c := wordMembers (wordAction claims)
+  (afterSteps c takeAll wordDeath).any fun m => !rowsStayLocalAt c takeAll m
+
+def missingContextSource (claims : Bool) : Bool :=
+  let c := wordContext claims
+  (afterSteps c {} [[], []]).any fun m => !rowsStayLocalAt c {} m
+
+#guard missingWordSource false
+#guard missingWordSource true
+#guard missingContextSource false
+#guard missingContextSource true
+#guard localPremisesHold twoClaims {} 12
+
+def wordGuard (viaHandle : Bool) : Script := ⟨[[
+  fun a => .finish (.create .word Owned.handles (u8 0) (v a "w") (0, 1)),
+  fun a => .finish (.create .shared Owned.handles (u8 0) (v a "s") (0, 2)),
+  fun a => .read (v a "s") (handleOf fun o =>
+    let beginAt : ObjId → Row Pt := fun w => .finish (.atomicBegin o { words := [⟨.word w, []⟩] } (0, 3))
+    if viaHandle then .read (v a "w") (handleOf beginAt) else beginAt firstObject),
+  fun _ => .finish (.atomicEnd (0, 4)),
+  fun _ => .finish (.ret (some (statusOwned 0)))
+]]⟩
+
+def checkWordGuard (viaHandle : Bool) : Bool :=
+  let c := wordGuard viaHandle
+  (afterSteps c {} [[], []]).any fun m =>
+    (stepBy c {} m []).isSome && rowsStayLocalAt c {} m == viaHandle
+
+#guard checkWordGuard false
+#guard checkWordGuard true
+
+/-! ## A call with a private cell and a verdict result -/
+
+-- Callable 2 takes no arguments and returns type 3, a verdict.
+def verdictJudges : Judges Path' :=
+  { wordJudges with
+    nodes := wordJudges.nodes ++ [.callable 2, .type 3]
+    next := fun n => if n == .callable 2 then [.type 3] else wordJudges.next n }
+
+def verdictSites := oneSite [{ accesses := [], calls := [.callable 2] }, { accesses := [] }]
+
+def privateVerdict (escape : Bool) : Script := ⟨[
+  [ fun _ => .finish (.overlap [((1, 0), []), ((2, 0), [])] [] (0, 1)),
+    fun _ => .finish (.ret (some (statusOwned 0))) ],
+  [ fun a => .finish (.call (3, 0) [] (some (v a "answer")) (1, 1)),
+    fun a => .read (v a "answer") fun h =>
+      if heldSame (some h) (some (.owned (u8 1))) then .finish (.ret none)
+      else .outside "wrong verdict" ],
+  [ fun _ => .finish (.ret none) ],
+  [ fun a => .finish (.create .word Owned.handles (u8 0) (v a "cell") (3, 1)),
+    fun a => .read (v a "cell") (handleOf fun o =>
+      .claim ⟨.word o, []⟩ (claimWith 1) fun _ =>
+        .read ⟨.word o, []⟩ fun h => .write (v a "verdict") h (.finish (.goto (3, 2)))),
+    fun a => if escape then .read (v a "cell") (handleOf fun o =>
+        .finish (.share o outerC (3, 3)))
+      else .finish (.scopeExit [] [(v a "cell", Owned.handles)] (3, 3)),
+    fun a => .read (v a "verdict") fun h =>
+      match h with
+      | .owned x => .finish (.ret (some x))
+      | _ => .outside "missing verdict" ]
+]⟩
+
+#guard (verdictSites.view [] 0).permits verdictJudges
+#guard [takeAll, ({} : Env)].all fun env =>
+  let r := run (privateVerdict false) env
+  let m := machineOf r
+  exitOf r == some 0 && !races m.trace && handlesCountedAt m &&
+    (m.obj? ([0], 0)).any fun ob => !ob.live && ob.claims == 1 && ob.handles == 0
+#guard premisesHold verdictJudges verdictSites (privateVerdict false) {}
+#guard premisesHold verdictJudges verdictSites (privateVerdict false) takeAll
+#guard obligationsSoundB verdictJudges verdictSites (privateVerdict false) takeAll 1
+
+-- The id still has the member's prefix when a second handle escapes.
+-- Test site correspondence separately from the row's binding locality.
+#guard (afterSteps (privateVerdict true) takeAll [[], [0], [0], [0], [0]]).any fun m =>
+  heldSame (m.store.get? outerC) (some (.owned (.handle ([0], 0)))) && handlesCountedAt m &&
+    !sitesFaithfulAt verdictJudges verdictSites (privateVerdict true) m
+
+/-! ## A private word reached through another object's state -/
+
+-- Context [0] receives nothing. Member [1] keeps W and puts its second
+-- handle in S. In the nested case a further object T holds S's handle.
+def memberWord : ObjId := ([1], 0)
+def memberState : ObjId := ([1], 1)
+
+def encloseHandle (p dest : Place) (next : Pt) : Row Pt :=
+  .consume p fun h =>
+    match h with
+    | .owned x => .finish (.create .shared Owned.handles x dest next)
+    | _ => .outside "missing handle"
+
+def indirectWord (nested : Bool) : Script := ⟨[
+  [ fun _ => .finish (.start (1, 0) [] none (0, 1)),
+    fun _ => .finish (.overlap [((2, 0), []), ((3, 0), [])] [] (0, 2)),
+    fun _ => .finish (.join (0, 3)), fun _ => .finish (.ret none) ],
+  [ fun a => if nested then .finish (.share ([1], 2) (v a "foreign") (1, 2))
+      else .finish (.atomicBegin memberState {} (1, 1)),
+    fun _ => .read ⟨.state memberState, []⟩ (handleOf fun w =>
+      .claim ⟨.word w, []⟩ (claimWith 1) fun _ => .finish (.atomicEnd (1, 2))),
+    fun _ => .finish (.ret none) ],
+  [ fun a => .finish (.create .word Owned.handles (u8 0) (v a "w") (2, 1)),
+    fun a => .read (v a "w") (handleOf fun w => .finish (.share w (v a "copy") (2, 2))),
+    fun a => encloseHandle (v a "copy") (v a "s") (2, if nested then 3 else 4),
+    fun a => encloseHandle (v a "s") (v a "t") (2, 4),
+    fun a => .read (v a "w") (handleOf fun w => .read ⟨.word w, []⟩ fun verdict =>
+      if heldSame (some verdict) (some (.owned (u8 0))) then
+        .finish (.scopeExit [] [(v a (if nested then "t" else "s"), Owned.handles),
+          (v a "w", Owned.handles)] (2, 5))
+      else .outside "outside claim"),
+    fun _ => .finish (.ret none) ],
+  [ fun _ => .finish (.ret none) ]
+]⟩
+
+def beforeIndirect (nested : Bool) : List StrandId :=
+  [[], [], [1], [1], [1]] ++ (if nested then [[1]] else [])
+
+def indirectClaim : Bool :=
+  let c := indirectWord false
+  let sched := beforeIndirect false
+  let stop := sched ++ [[0], [0], [0]]
+  ((List.range (stop.length + 1)).all fun i =>
+    (afterSteps c takeAll (stop.take i)).any fun m =>
+      handlesCountedAt m && coveredInB verdictSites m) &&
+  ((afterSteps c takeAll sched).any fun m =>
+    (stepBy c takeAll.solo m [1]).isSome &&
+    heldSame (m.store.root? (.state memberState)) (some (.owned (.handle memberWord)))) &&
+  ((afterSteps c takeAll (sched ++ [[0], [0]])).any fun m =>
+    (m.strand? [0]).any fun st => st.holding == [memberState] && rowLocalB c takeAll m st) &&
+  (afterSteps c takeAll stop).any fun m =>
+    heldSame (m.store.root? (.word memberWord)) (some (.owned (u8 1))) &&
+      failsAt c takeAll stop [1] "outside claim"
+
+#guard indirectClaim
+#guard obligationsSoundB verdictJudges verdictSites (indirectWord false) takeAll 1
+#guard obligationsSoundB verdictJudges verdictSites (indirectWord true) takeAll 1
+
+-- Test the source before the outside control and confinement after it
+-- independently. A begun statement counts even before taking the state.
+def indirectSource (nested : Bool) : Bool :=
+  let c := indirectWord nested
+  (afterSteps c takeAll (beforeIndirect nested)).any fun m =>
+    (stepBy c takeAll m [0]).isSome && (m.strand? [0]).any fun st => !rowLocalB c takeAll m st
+
+def indirectPrivacy (nested : Bool) (outsideSteps : Nat) (kept : Bool) : Bool :=
+  let c := indirectWord nested
+  (afterSteps c takeAll (beforeIndirect nested ++ List.replicate outsideSteps [0])).any fun m =>
+    handlesCountedAt m && m.privateWord [1] (.word memberWord) == kept &&
+      sitesFaithfulAt verdictJudges verdictSites c m == kept
+
+#guard indirectSource false
+#guard indirectSource true
+#guard indirectPrivacy false 0 true
+#guard indirectPrivacy false 1 false
+#guard indirectPrivacy false 2 false
+#guard indirectPrivacy true 0 true
+#guard indirectPrivacy true 1 false
+
+-- An unrelated handle read cannot supply an atomic target. A real
+-- handle of the wrong kind cannot supply a shared state either.
+def beginFrom (kind : ObjKind) (right : Bool) : Script := ⟨[[
+  fun a => .finish (.create kind Owned.handles (u8 0) (v a "target") (0, 1)),
+  fun a => .finish (.create .shared Owned.handles (u8 1) (v a "other") (0, 2)),
+  fun a => .read (v a (if right then "target" else "other")) fun _ =>
+    .finish (.atomicBegin firstObject {} (0, 3)),
+  fun _ => .finish (.atomicEnd (0, 4)), fun _ => .finish (.ret none)
+]]⟩
+
+def beginSource (kind : ObjKind) (right : Bool) : Bool :=
+  let c := beginFrom kind right
+  (afterSteps c {} [[], []]).any fun m =>
+    (stepBy c {} m []).isSome && rowsStayLocalAt c {} m == (right && kind == .shared)
+
+#guard beginSource .shared true
+#guard beginSource .shared false
+#guard beginSource .word true
+
+/-! ## A guard reads after its header, including on a retry -/
+
+-- The machine can use a claim on X to transfer the only handle of W.
+-- The second context restores X, optionally claims W to force a retry,
+-- and ends W's life. The guard still has W's identity in its header.
+def guardTransfer (retry : Bool) : Script := ⟨[
+  [ fun a => .finish (.create .word Owned.handles (u8 0) (v a "w") (0, 1)),
+    fun a => .finish (.create .word Owned.handles (u8 0) (v a "x") (0, 2)),
+    fun a => .finish (.create .shared Owned.handles (u8 0) (v a "s") (0, 3)),
+    fun a => .read (v a "x") (handleOf fun x => .finish (.share x (v a "x2") (0, 4))),
+    fun a => .consume (v a "x2") fun h => .finish (.start (1, 0) [("x", h)] none (0, 5)),
+    fun a => .read (v a "w") (handleOf fun w => .consume (v a "w") fun h =>
+      .read (v a "x") (handleOf fun x => .claim ⟨.word x, []⟩ (fun _ => some h) fun _ =>
+        .read (v a "s") (handleOf fun s => .finish (.atomicBegin s
+          { words := [⟨.word w, []⟩], test := fun _ => .result false } (0, 6))))),
+    fun _ => .finish (.atomicEnd (0, 7)), fun _ => .finish (.ret none) ],
+  [ fun a => .read (v a "x") (handleOf fun x =>
+      .claim ⟨.word x, []⟩ (fun _ => some (.owned (u8 0))) fun h =>
+        .write (v a "w") h (.finish (.goto (1, 1)))),
+    fun a =>
+      let release : Row Pt := .finish (.scopeExit [] [(v a "w", Owned.handles)] (1, 2))
+      if retry then .read (v a "w") (handleOf fun w =>
+        .claim ⟨.word w, []⟩ (claimWith 1) fun _ => release)
+      else release,
+    fun _ => .finish (.ret none) ]
+]⟩
+
+def atGuardRead (retry : Bool) : List StrandId :=
+  List.replicate 6 [] ++ (if retry then [[], [0], [0], []] else [[0], [0]]) ++ [[0], [0]]
+
+def lateGuardRace (retry : Bool) : Bool :=
+  let c := guardTransfer retry
+  let sched := atGuardRead retry
+  let allSteps := sched ++ [[], [0]]
+  ((List.range (allSteps.length + 1)).all fun i =>
+    (afterSteps c {} (allSteps.take i)).any handlesCountedAt) &&
+  ((afterSteps c {} sched).any fun m =>
+    (m.obj? firstObject).any (fun ob => !ob.live && ob.handles == 0) &&
+      (m.store.get? wordPlace).isSome) &&
+  (afterSteps c {} allSteps).any fun m =>
+    let t := m.trace
+    let i := t.size - 2
+    let j := t.size - 1
+    wordReads m == (if retry then 2 else 1) && m.objectReleaseAt j &&
+      (t[i]?).any (fun e => e.strand == [] &&
+        e.kind == .access { kind := .read, place := wordPlace }) &&
+      conflict t i j && !hb t i j && races t
+
+#guard lateGuardRace false
+#guard lateGuardRace true
+
+-- Separate the publication, loss of the source while W is live, and
+-- each actual read after the last handle has ended.
+def refusesGuardStep (retry : Bool) (sched : List StrandId) : Bool :=
+  let c := guardTransfer retry
+  (afterSteps c {} sched).any fun m =>
+    (stepBy c {} m []).isSome && !rowsStayLocalAt c {} m
+
+#guard refusesGuardStep false (List.replicate 5 [])
+#guard refusesGuardStep false (List.replicate 6 [])
+#guard refusesGuardStep false (atGuardRead false)
+#guard refusesGuardStep true (atGuardRead true)
+
+-- In the legal retry both contexts keep their own handle. A remaining
+-- binding cannot justify a read of a dead or zero-count object.
+def guardReadAt (sched : List StrandId) (live : Bool) (count : Nat) : Bool :=
+  let c := guardOnWord true
+  (afterSteps c {} sched).any fun m => (m.obj? firstObject).any fun ob =>
+    let n := m.setObj firstObject { ob with live, handles := count }
+    (stepBy c {} n []).any (fun next => wordReads next == wordReads n + 1) &&
+      rowsStayLocalAt c {} n == (live && count != 0)
+
+#guard guardReadAt (List.replicate 5 [] ++ [[0]]) true 2
+#guard guardReadAt (List.replicate 5 [] ++ [[0]]) false 2
+#guard guardReadAt (List.replicate 6 [] ++ [[0], []]) true 2
+#guard guardReadAt (List.replicate 6 [] ++ [[0], []]) true 0
+
+-- The caller retains W. Only the parameter gives the callee a path to it.
+def guardParameter : Script := ⟨[
+  [ fun a => .finish (.create .word Owned.handles (u8 0) (v a "w") (0, 1)),
+    fun a => .finish (.create .shared Owned.handles (u8 0) (v a "s") (0, 2)),
+    fun a => .consume (v a "s") fun h =>
+      .finish (.call (1, 0) [("s", h), ("r", .ref (v a "w"))] none (0, 3)),
+    fun _ => .finish (.ret none) ],
+  [ fun a => .read (v a "s") (handleOf fun s => .read (v a "r") fun r =>
+      match r with
+      | .ref p => .read p (handleOf fun w =>
+          .finish (.atomicBegin s { words := [⟨.word w, []⟩] } (1, 1)))
+      | _ => .outside "missing word parameter"),
+    fun _ => .finish (.atomicEnd (1, 2)),
+    fun a => .finish (.scopeExit [] [(v a "s", Owned.handles)] (1, 3)),
+    fun _ => .finish (.ret none) ]
+]⟩
+
+def guardParameterAt (keep : Bool) : Bool :=
+  (afterSteps guardParameter {} [[], [], []]).any fun m =>
+    rowsStayLocalAt guardParameter {} m && (stepBy guardParameter {} m []).any fun n =>
+      let s := if keep then n.store else n.store.setRoot (.binding ([], 1) "r") none
+      let beforeRead := { n with store := s }
+      handlesCountedAt beforeRead && (stepBy guardParameter {} beforeRead []).isSome &&
+        rowsStayLocalAt guardParameter {} beforeRead == keep
+
+#guard guardParameterAt true
+#guard guardParameterAt false
+
+-- A word cannot carry another object's handle at creation either.
+def wordPayload : Script := ⟨[[
+  fun a => .finish (.create .word Owned.handles (u8 0) (v a "w") (0, 1)),
+  fun a => .consume (v a "w") (handleOf fun w =>
+    .finish (.create .word Owned.handles (.handle w) (v a "x") (0, 2))),
+  fun _ => .finish (.ret none)
+]]⟩
+
+#guard (afterSteps wordPayload {} [[]]).any fun m =>
+  (stepBy wordPayload {} m []).any handlesCountedAt && !rowsStayLocalAt wordPayload {} m
+
+/-! ## A private mark copy has no program name -/
+
+-- Checking an ordinary operand preserves an in-place update's take
+-- and the old value it records for realization [OP-12].
+def checkedUpdate : Bool :=
+  let row : Row Pt := .consume outerC (fun _ => .finish (.ret none)) true
+  let s : Store := { roots := [(outerC.root, .owned (u8 7))], acts := [([], 0)] }
+  match execRow {} row.checkCopyNames s [] with
+  | .ok _ [.access a old] _ =>
+    a == { kind := .consume, place := outerC, updateTarget := true } &&
+      heldSame old (some (.owned (u8 7)))
+  | _ => false
+
+#guard checkedUpdate
+
+inductive MarkBody where
+  | parameter | direct | redirect | untouched
+
+def markSite (body : MarkBody) (a : ActId) : Row Pt :=
+  let args := match body with
+    | .parameter => [("%copy0", Held.owned (u8 0))]
+    | _ => [("r", Held.ref (v a "C"))]
+  .finish (.overlap [((3, 0), args), ((2, 0), [])]
+    [{ cell := v a "C", family := .mark (u8 1) }] (1, 1))
+
+def markCode (body : MarkBody) : Script := ⟨[
+  [ fun _ => .finish (.overlap [((1, 0), [("C", .owned (u8 0))]), ((2, 0), [])] [] (0, 1)),
+    fun _ => .finish (.ret none) ],
+  [ markSite body, fun a => .read (v a "C") fun h =>
+      let expected := match body with
+        | .redirect => 1
+        | _ => 0
+      if heldSame (some h) (some (.owned (u8 expected))) then .finish (.ret none)
+      else .outside "unexpected mark" ],
+  [ fun _ => .finish (.ret none) ],
+  [ fun a => match body with
+    | .direct => .write (copyPlace a 0) (.owned (u8 1)) (.finish (.goto (3, 1)))
+    | .redirect => writeThrough a (.owned (u8 1)) (3, 1)
+    | _ => .finish (.ret none),
+    fun _ => .finish (.ret none) ]
+]⟩
+
+def marks : Sites :=
+  { view := fun o _ =>
+      if o == [0] then .run [{ accesses := [{ use := .markWrite 0 "one" true, place := some ["C"] }] },
+        { accesses := [] }]
+      else .run two,
+    place := fun o _ _ q => if o == [0] && q == ["C"] then some (v ([0], 0) "C") else none }
+
+def markedAfter (body : MarkBody) (child : List StrandId) : Bool :=
+  let c := markCode body
+  let sched := [[], [0]] ++ child ++ [[0, 1], [0]]
+  (afterSteps c takeAll sched).any fun m =>
+    heldSame (m.store.get? (v ([0], 0) "C")) (some (.owned (u8 1))) && coveredInB marks m &&
+    failsAt c takeAll sched [0] "unexpected mark"
+
+def markSolo (body : MarkBody) : Bool :=
+  let c := markCode body
+  (afterSteps c takeAll [[]]).any fun m =>
+    (alone c takeAll.solo [0] 6 m).any fun n =>
+      (n.strand? [0]).any (·.completed) &&
+      heldSame (n.store.get? (v ([0], 0) "C")) (some (.owned (u8 0)))
+
+#guard (marks.view [] 0).permits pathJudges && (marks.view [0] 0).permits pathJudges
+#guard markSolo .parameter && markedAfter .parameter [[0, 0]]
+#guard markSolo .direct && markedAfter .direct [[0, 0], [0, 0]]
+#guard (afterSteps (markCode .parameter) takeAll [[], [0]]).any fun m =>
+  heldSame (m.store.get? (copyPlace ([0, 0], 0) 0)) (some (.owned (u8 0)))
+#guard twoStarts (markCode .direct) [[], [0]] [0, 0] (.mark (u8 1)) (some (.owned (u8 0)))
+#guard !obligationsSoundB pathJudges marks (markCode .parameter) takeAll 1
+#guard !obligationsSoundB pathJudges marks (markCode .direct) takeAll 1
+#guard obligationsSoundB pathJudges marks (markCode .redirect) takeAll 1
+#guard obligationsSoundB pathJudges marks (markCode .untouched) takeAll 1
+
+/-- These writes have the same concrete target. Distinguish them at
+the original operand, before either the outer or inner redirection. -/
+def childWrite (body : MarkBody) (valid : Bool) : Bool :=
+  let c := markCode body
+  (afterSteps c takeAll [[], [0]]).any fun m =>
+    (m.strand? [0, 0]).any fun st =>
+      (stepBy c takeAll m st.id).any fun n =>
+        (stepEvents m n).any (fun e => e.kind == .access
+          { kind := .write, place := copyPlace ([0, 0], 0) 0 }) &&
+        soloLocations c takeAll.solo m st == valid
+
+#guard childWrite .direct false
+#guard childWrite .redirect true
+
+end Probe.MemberOrigins
