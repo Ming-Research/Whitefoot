@@ -220,17 +220,43 @@ def Mode.begun {P : Type} (o : ObjId) : Mode P → Bool
   | .atomic t _ _ _ => t == o
   | _ => false
 
+/-- Follow handles back to the objects containing them. Each nonempty
+round adds at least one new object root, even when states form a cycle. -/
+def Store.handleContainers (s : Store) (o : ObjId) : List ObjId :=
+  let rec grow (seen : List ObjId) : Nat → List ObjId
+    | 0 => seen
+    | n + 1 =>
+      let more := s.roots.filterMap fun (r, h) =>
+        match r with
+        | .state t | .frozen t | .word t =>
+          if !seen.contains t && h.handleList.any seen.contains then some t else none
+        | _ => none
+      if more.isEmpty then seen else grow (more ++ seen) n
+  grow [o] s.roots.length
+
+/-- Every handle to a member of this set is local to `y` or stored in
+another object in the set [EXEC-2, OWN-1, WAIT-3]. Check closure itself
+so that a proof using this fact need not reason about the traversal.
+An atomic statement counts from its beginning, including the guard. -/
+def Machine.handlesConfined {P : Type} (m : Machine P) (y : StrandId) (os : List ObjId) : Bool :=
+  os.all fun o =>
+    y.isPrefixOf o.1 &&
+    (m.store.roots.all fun (r, h) => !h.handleList.contains o ||
+      match r with
+      | .binding .. => ownRootB y r
+      | .state t | .frozen t | .word t => os.contains t
+      | .constant _ => false) &&
+    (m.strands.all fun st => y.isPrefixOf st.id ||
+      !(st.reach.holding.contains o || st.mode.begun o || st.result.any fun h => h.handleList.contains o)) &&
+    !(m.ended.any fun h => h.handleList.contains o)
+
 /-- A callee can decide a fresh cell without a cell in its signature.
-The identity names its creating origin [EXEC-2]. Every outstanding
-handle counted by the machine must remain within that member [OWN-1,
-WAIT-3]. -/
+The creating origin alone does not confine a handle in shared state:
+another strand could hold that state [SHARE-2]. -/
 def Machine.privateWord {P : Type} (m : Machine P) (y : StrandId) : Root → Bool
   | .word o =>
-    y.isPrefixOf o.1 && (m.obj? o).any (·.kind == .word) &&
-    (m.store.roots.all fun (r, h) => !h.handleList.contains o || ownRootB y r) &&
-    (m.strands.all fun st => y.isPrefixOf st.id ||
-      !(st.holding.contains o || st.mode.begun o || st.result.any fun h => h.handleList.contains o)) &&
-    !(m.ended.any fun h => h.handleList.contains o)
+    let os := m.store.handleContainers o
+    (m.obj? o).any (·.kind == .word) && os.contains o && m.handlesConfined y os
   | _ => false
 
 /-- For each enclosing member, a word read or claim [SHARE-3] uses
