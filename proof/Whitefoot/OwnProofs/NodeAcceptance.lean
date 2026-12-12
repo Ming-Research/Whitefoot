@@ -78,19 +78,19 @@ theorem runPass_node_not_rejected {tc : TypeCells Ty} {pr : Nat → Query Ty →
 
 /-- Even when the fuel runs out, the pass returned by `settle` is the pass
 at the returned summaries. -/
-private theorem settle_pass (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty)
+theorem settle_eq_runPass (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty)
     (fuel : Nat) (start : List (Nat × List (Holder Ty))) :
     ∃ extra conv, settle tc pr b fuel start = (runPass tc pr b extra, extra, conv) := by
   induction fuel generalizing start with
   | zero => exact ⟨start, false, rfl⟩
   | succ n ih =>
     rw [settle]
-    dsimp only
     split
     · exact ⟨start, true, rfl⟩
     · exact ih _
 
-private theorem body_not_rejected {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool}
+/-- Acceptance excludes both pass and backedge rejections in each body. -/
+theorem body_not_rejected {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool}
     {prog : Program Ty} {fn : Nat} {b : Body Ty} (ha : accepted tc pr prog = true)
     (hb : prog[fn]? = some b) : (analyzeBody tc (pr fn) b).rejections = [] := by
   simp only [accepted, Bool.and_eq_true] at ha
@@ -135,7 +135,7 @@ theorem node_not_rejected {tc : TypeCells Ty} {prog : Program Ty} {pr : Nat → 
     (node.evs.foldl (collectOwnEvent c) (a, [])).2 = [] := by
   obtain ⟨b, hb, hs, hnode, rfl⟩ := nodeAt?_some hn
   have hr := body_not_rejected ha hb
-  obtain ⟨extra, conv, hp⟩ := settle_pass tc (pr fn) b (summaryFuel b) []
+  obtain ⟨extra, conv, hp⟩ := settle_eq_runPass tc (pr fn) b (summaryFuel b) []
   unfold analyzeBody at hs hr
   rw [hp] at hs hr
   exact runPass_node_not_rejected (tc := tc) (pr := pr fn) (extra := extra)
