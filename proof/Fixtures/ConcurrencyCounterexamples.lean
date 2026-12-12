@@ -729,13 +729,38 @@ def uncountedStart : Script := ⟨[
     fun _ => .finish (.ret none) ]
 ]⟩
 
--- The start passes a value and every step names its frame's places, yet an
--- execution reads the frozen value while the root's release of the last
--- handle it counted ends its life: a race.
-#guard (machinesOf uncountedStart {} 12).all (rowsStayLocalAt uncountedStart {})
+-- Each binding access stays in its own frame, even when the copied
+-- handle outlives the one that was counted.
+#guard (machinesOf uncountedStart {} 12).all fun m =>
+  m.trace.toList.all fun e => match e.kind with
+    | .access a => match a.place.root with
+      | .binding act _ => act == (e.strand, 0)
+      | _ => true
+    | _ => true
+
+-- The value can still be read after the count reaches zero, until the
+-- object release. Exactly these reads fail the added handle condition.
+def readsAfterLastEnd (m : Machine Pt) : Bool :=
+  (m.obj? firstObject).any (·.handles == 0) &&
+    (stepBy uncountedStart {} m [0]).any fun n =>
+      (stepEvents m n).any fun e =>
+        e.kind == .access { kind := .read, place := ⟨.frozen firstObject, []⟩ }
+
+#guard (machinesOf uncountedStart {} 12).any readsAfterLastEnd
+#guard (machinesOf uncountedStart {} 12).all fun m =>
+  rowsStayLocalAt uncountedStart {} m == !readsAfterLastEnd m
+
+-- Read while the counted handle is still live. Every prefix passes the
+-- source checks, but no handle end orders that read before the release.
+def readBeforeEnd : List StrandId := [[], [], [0], [], [], [], []]
+#guard (List.range (readBeforeEnd.length + 1)).all fun i =>
+  (afterSteps uncountedStart {} (readBeforeEnd.take i)).any (rowsStayLocalAt uncountedStart {})
+#guard (afterSteps uncountedStart {} readBeforeEnd).any fun m => races m.trace
 #guard (machinesOf uncountedStart {} 12).any fun m => races m.trace
 -- Corrected: the count of handles is a premise, and after the start the store
 -- holds two handles of an object that has one.
+#guard (afterSteps uncountedStart {} [[], []]).any fun m =>
+  handlesHeld m firstObject == 2 && (m.obj? firstObject).any (·.handles == 1) && !handlesCountedAt m
 #guard (machinesOf uncountedStart {} 12).any fun m => !handlesCountedAt m
 
 /-! ## A step outside the site between two members' (`PermissionKeepsInOrder` (b)) -/

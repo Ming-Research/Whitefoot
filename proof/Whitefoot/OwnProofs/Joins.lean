@@ -428,20 +428,27 @@ in the body. The pass preserves any restriction on these names, including
 exclusion of the machine's temporary bindings. -/
 def Allowed (allow : String → Prop) (r : SRoot) := ∀ x, r = .binding x → allow x
 
-def Paths (allow : String → Prop) (xs : List (Loc Ty)) :=
-  ∀ l ∈ xs, Resolved l ∧ Allowed allow l.root
+/-- Reference locations start at parameter targets or at the root of
+a formation. Joins and loop summaries retain those roots. -/
+def FormationRoot (allow : SRoot → Prop) : Ev Ty → Prop
+  | .formRef _ p | .formRange _ p .. | .selectRef p .. => allow p.root
+  | _ => True
 
-structure Holders (allow : String → Prop) (xs : List (Holder Ty)) : Prop where
+def Paths (allow : SRoot → Prop) (xs : List (Loc Ty)) :=
+  ∀ l ∈ xs, Resolved l ∧ allow l.root
+
+structure Holders (allow : SRoot → Prop) (xs : List (Holder Ty)) : Prop where
   unique : ∀ x ∈ xs, ∀ y ∈ xs, x.name = y.name → x = y
   paths : ∀ x ∈ xs, Paths allow x.targets
 
 def Scoped (a : AState Ty) := ∀ x ∈ a.live, x ∈ a.scope
 
-structure Good (allow : String → Prop) (a : AState Ty) : Prop where
+structure Good (allow : SRoot → Prop) (a : AState Ty) : Prop where
   liveScope : Scoped a
+  liveNodup : a.live.Nodup
   holders : Holders allow a.holders
 
-variable {allow : String → Prop}
+variable {allow : SRoot → Prop}
 variable {xs ys : List (Holder Ty)} {a : AState Ty}
 
 theorem no_holders : Holders allow ([] : List (Holder Ty)) :=
@@ -482,46 +489,53 @@ theorem Holders.append (hx : Holders allow xs) (hy : Holders allow ys)
   · intro x h
     exact (List.mem_append.mp h).elim (hx.paths x) (hy.paths x)
 
-theorem empty_good : Good allow ({} : AState Ty) := ⟨by simp [Scoped], no_holders⟩
+theorem empty_good : Good allow ({} : AState Ty) := ⟨by simp [Scoped], by simp, no_holders⟩
 
 theorem Good.bind (ha : Good allow a) (x : String) : Good allow (a.bind x) := by
-  refine ⟨?_, ha.holders⟩
-  intro y hy
-  have h := ha.liveScope y
-  by_cases hl : x ∈ a.live <;> by_cases hs : x ∈ a.scope <;>
-    simp [AState.bind, hl, hs] at hy ⊢ <;> grind
+  refine ⟨?_, ?_, ha.holders⟩
+  · intro y hy
+    have h := ha.liveScope y
+    by_cases hl : x ∈ a.live <;> by_cases hs : x ∈ a.scope <;>
+      simp [AState.bind, hl, hs] at hy ⊢ <;> grind
+  · by_cases h : x ∈ a.live
+    · simpa [AState.bind, h] using ha.liveNodup
+    simp only [AState.bind, List.contains_iff_mem, ite_eq_right h]
+    refine List.nodup_append.mpr ⟨ha.liveNodup, by simp, ?_⟩
+    intro y hy z hz he
+    exact h ((he.trans (List.mem_singleton.mp hz)) ▸ hy)
 
 theorem Good.kill (ha : Good allow a) (x : String) : Good allow (a.kill x) :=
-  ⟨fun y h => ha.liveScope y (List.mem_of_mem_erase h), ha.holders⟩
+  ⟨fun y h => ha.liveScope y (List.mem_of_mem_erase h),
+    List.Pairwise.sublist List.erase_sublist ha.liveNodup, ha.holders⟩
 
 theorem Good.exit (ha : Good allow a) (ns : List String) : Good allow (a.exit ns) := by
-  refine ⟨?_, ha.holders.filter _⟩
+  refine ⟨?_, List.Pairwise.sublist List.filter_sublist ha.liveNodup, ha.holders.filter _⟩
   intro x hx
   obtain ⟨hm, hn⟩ := List.mem_filter.mp hx
   exact List.mem_filter.mpr ⟨ha.liveScope x hm, hn⟩
 
 theorem Good.bindRef (ha : Good allow a) (x : String) {ls : List (Loc Ty)} (hl : Paths allow ls) :
     Good allow (a.bindRef x ls) := by
-  refine ⟨ha.liveScope, (ha.holders.filter _).append ?_ ?_⟩
+  refine ⟨ha.liveScope, ha.liveNodup, (ha.holders.filter _).append ?_ ?_⟩
   · exact ⟨by simp, by simpa using hl⟩
   · intro u hu v hv
     have he := (List.mem_filter.mp hu).2
     rw [List.mem_singleton.mp hv]
     simpa using he
 
-theorem entry_good (b : Body Ty) : Good allow (entryState b) := by
+theorem entry_good (b : Body Ty) (params : ∀ x, allow (.refParam x)) : Good allow (entryState b) := by
   unfold entryState
   apply fold_inv (Good allow) empty_good
   rintro st hs ⟨x, t, m⟩ _
   cases m with
   | own => exact hs.bind x
-  | ref => exact hs.bindRef x (by simp [Paths, Resolved, Loc.known, Allowed, Loc.root])
+  | ref => exact hs.bindRef x (by simp [Paths, Resolved, Loc.known, Loc.root, params])
 
 variable [DecidableEq Ty]
 
 theorem Good.invalidate (ha : Good allow a) (c : Ctx Ty) (e : InvEv (Loc Ty) String) (why : String) :
     Good allow (a.invalidate c e why) := by
-  refine ⟨ha.liveScope, ha.holders.map ?_⟩
+  refine ⟨ha.liveScope, ha.liveNodup, ha.holders.map ?_⟩
   intro x hx
   split <;> exact ⟨rfl, ha.holders.paths x hx⟩
 
@@ -593,8 +607,8 @@ theorem Good.pop (ha : Good allow a) (c : Ctx Ty) (p : RPlace Ty) (x : String) :
     · exact ((ha.invalidate _ _ _).write _ _).bind _
 
 omit [DecidableEq Ty] in
-theorem resolved_extend {l : Loc Ty} {ss : List (StepR Ty)} (hl : Resolved l ∧ Allowed allow l.root)
-    (hs : ∀ s ∈ ss, s ≠ .deref) : Resolved (l.extend ss) ∧ Allowed allow (l.extend ss).root := by
+theorem resolved_extend {l : Loc Ty} {ss : List (StepR Ty)} (hl : Resolved l ∧ allow l.root)
+    (hs : ∀ s ∈ ss, s ≠ .deref) : Resolved (l.extend ss) ∧ allow (l.extend ss).root := by
   cases l with
   | cover => exact hl
   | path p =>
@@ -604,7 +618,7 @@ theorem resolved_extend {l : Loc Ty} {ss : List (StepR Ty)} (hl : Resolved l ∧
 
 theorem Good.resolve (ha : Good allow a) {c : Ctx Ty} {p : RPlace Ty}
     (hd : (!(writtenSteps c p).2.contains .deref) = true)
-    (hn : Allowed allow p.root) (hok : accessRejection c a p = none) : Paths allow (Kernel.resolve a p) := by
+    (hn : allow p.root) (hok : accessRejection c a p = none) : Paths allow (Kernel.resolve a p) := by
   have nd : ∀ s ∈ (writtenSteps c p).2, s ≠ .deref := by
     intro s hs e
     subst s
@@ -642,7 +656,7 @@ theorem Good.resolve (ha : Good allow a) {c : Ctx Ty} {p : RPlace Ty}
     exact ⟨by simpa [Resolved, Loc.known, writtenSteps, hh] using nd, hn⟩
 
 theorem Good.form (ha : Good allow a) {c : Ctx Ty} {p : RPlace Ty} (x : String)
-    (hd : (!(writtenSteps c p).2.contains .deref) = true) (hn : Allowed allow p.root) :
+    (hd : (!(writtenSteps c p).2.contains .deref) = true) (hn : allow p.root) :
     Good allow (formRef c a x p).1 := by
   unfold formRef
   split
@@ -658,7 +672,7 @@ theorem Good.form (ha : Good allow a) {c : Ctx Ty} {p : RPlace Ty} (x : String)
       · assumption
 
 theorem Good.range (ha : Good allow a) {c : Ctx Ty} {p : RPlace Ty} (x : String) (lo hi : Sym)
-    (hd : (!(writtenSteps c p).2.contains .deref) = true) (hn : Allowed allow p.root) :
+    (hd : (!(writtenSteps c p).2.contains .deref) = true) (hn : allow p.root) :
     Good allow (formRange c a x p lo hi).1 := by
   unfold formRange
   split
@@ -678,7 +692,7 @@ theorem Good.range (ha : Good allow a) {c : Ctx Ty} {p : RPlace Ty} (x : String)
           simpa [hh, RPlace.extend, List.contains_append] using hd
 
 theorem Good.event (ha : Good allow a) (c : Ctx Ty) (e : Ev Ty)
-    (he : e.referentFormed c = true ∧ ∀ x ∈ e.names, allow x) :
+    (he : e.referentFormed c = true ∧ FormationRoot allow e) :
     Good allow (evStep c a e).1 := by
   cases e with
   | init => exact ((ha.leaves _ _).write _ _).bind _
@@ -696,9 +710,9 @@ theorem Good.event (ha : Good allow a) (c : Ctx Ty) (e : Ev Ty)
   | swap => simp only [evStep]; split <;> first | exact ha | exact (ha.write _ _).write _ _
   | read | test | storeRef | branch | transfer => exact ha
   | formRef x p =>
-    exact ha.form x he.1 (fun y hy => he.2 y (by simp [Ev.names, hy, SRoot.name?]))
+    exact ha.form x he.1 he.2
   | formRange x p lo hi =>
-    exact ha.range x lo hi he.1 (fun y hy => he.2 y (by simp [Ev.names, hy, SRoot.name?]))
+    exact ha.range x lo hi he.1 he.2
   | selectRef p v bs =>
     simp only [evStep]
     split
@@ -710,8 +724,7 @@ theorem Good.event (ha : Good allow a) (c : Ctx Ty) (e : Ev Ty)
       apply hs.bindRef
       intro l hl
       obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hl
-      have hn : Allowed allow p.root := fun z hz => he.2 z (by simp [Ev.names, hz, SRoot.name?])
-      exact resolved_extend (ha.resolve (c := c) he.1 hn hok y hy) (by simp)
+      exact resolved_extend (ha.resolve (c := c) he.1 he.2 hok y hy) (by simp)
   | select | destructure =>
     simp only [evStep]
     apply fold_inv (Good allow) (ha.leaf c _)
@@ -726,7 +739,7 @@ end Joins
 
 namespace Joins
 
-variable {allow : String → Prop}
+variable {allow : SRoot → Prop}
 variable {Ty : Type} {xs ys : List (Holder Ty)} {x : Holder Ty}
 
 theorem absent {name : String} (h : xs.find? (·.name == name) = none) :
@@ -768,7 +781,7 @@ theorem stable_resolved : Stable (Resolved (Ty := Ty)) := by
   exact h s (by rw [← ht]; exact List.mem_append.mpr (.inl hs))
 
 theorem Paths.add {ls : List (Loc Ty)} (hl : Paths allow ls) {l : Loc Ty}
-    (h : Resolved l ∧ Allowed allow l.root)
+    (h : Resolved l ∧ allow l.root)
     (t : Nat × String) : Paths allow (contribute t ls l) := by
   unfold contribute
   split
@@ -870,17 +883,24 @@ theorem scoped_join (c : Ctx Ty) {ps : List (AState Ty)} (h : ∀ a ∈ ps, Good
     exact List.mem_filter.mpr ⟨hs x hx, by simpa using hy'⟩
 
 theorem input_good (c : Ctx Ty) {ps : List (AState Ty)} (h : ∀ a ∈ ps, Good allow a)
-    (hex : Holders allow xs) : Good allow (passInput c ps xs).1 := by
+    (hex : Holders allow xs) (params : ∀ x, allow (.refParam x)) : Good allow (passInput c ps xs).1 := by
   unfold passInput
   split
-  · have he := entry_good (allow := allow) c.body
-    exact ⟨he.liveScope, he.holders.enter hex _⟩
+  · have he := entry_good c.body params
+    exact ⟨he.liveScope, he.liveNodup, he.holders.enter hex _⟩
   · have hj : Holders allow (joinEdges (ps.map (·.holders))) := by
       apply holders_join
       intro ls hm
       obtain ⟨s, hs, rfl⟩ := List.mem_map.mp hm
       exact (h s hs).holders
-    refine ⟨scoped_join c h, ?_⟩
+    refine ⟨scoped_join c h, ?_, ?_⟩
+    · cases ps with
+      | nil => exact List.Pairwise.nil
+      | cons a ps =>
+        simp only [joinLive]
+        apply fold_inv (fun p : AState Ty × List OwnRejection => p.1.live.Nodup)
+          (h a (by simp)).liveNodup
+        exact fun _ hn _ _ => List.Pairwise.sublist List.filter_sublist hn
     split
     · exact hj.enter hex _
     · exact hj
@@ -891,18 +911,20 @@ namespace Joins
 
 /-! ## Resolution in all passes, and the equation of the final pass -/
 
-variable {allow : String → Prop}
+variable {allow : SRoot → Prop}
 variable {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {pr : Nat → Query Ty → Bool}
   {b : Body Ty} {po : PassOut Ty} {extra : Summaries Ty}
 
-def BindingsFormed (allow : String → Prop) (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty) : Prop :=
-  ∀ j, j < b.nodes.length → ∀ e ∈ ((b.nodes[j]?).getD {}).evs,
-    e.referentFormed (ctxAt tc pr b j) = true ∧ ∀ x ∈ e.names, allow x
+def BindingsFormed (allow : SRoot → Prop) (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty) : Prop :=
+  (∀ x, allow (.refParam x)) ∧ ∀ j, j < b.nodes.length → ∀ e ∈ ((b.nodes[j]?).getD {}).evs,
+    e.referentFormed (ctxAt tc pr b j) = true ∧ FormationRoot allow e
 
 theorem bindings_formed {prog : Program Ty} {ask : Nat → Nat → Query Ty → Bool} {fn : Nat}
     (hf : programFormed tc ask prog = true) (hb : prog[fn]? = some b)
-    (names : ∀ n ∈ b.nodes, ∀ e ∈ n.evs, ∀ x ∈ e.names, allow x) :
+    (params : ∀ x, allow (.refParam x))
+    (roots : ∀ n ∈ b.nodes, ∀ e ∈ n.evs, FormationRoot allow e) :
     BindingsFormed allow tc (ask fn) b := by
+  refine ⟨params, ?_⟩
   simp only [programFormed, Bool.and_eq_true] at hf
   obtain ⟨hlt, _⟩ := List.getElem?_eq_some_iff.mp hb
   have h := List.all_eq_true.mp hf.1.1.1.1 fn (List.mem_range.mpr hlt)
@@ -916,9 +938,9 @@ theorem bindings_formed {prog : Program Ty} {ask : Nat → Nat → Query Ty → 
     List.getElem?_eq_getElem hj, nodeFormed, Bool.and_eq_true] at hn
   rw [List.getElem?_eq_getElem hj]
   intro e he
-  exact ⟨List.all_eq_true.mp hn.1.2 e he, names _ (List.getElem_mem hj) e he⟩
+  exact ⟨List.all_eq_true.mp hn.1.2 e he, roots _ (List.getElem_mem hj) e he⟩
 
-def SummariesGood (allow : String → Prop) (ex : Summaries Ty) := ∀ j, Holders allow (summaryAt ex j)
+def SummariesGood (allow : SRoot → Prop) (ex : Summaries Ty) := ∀ j, Holders allow (summaryAt ex j)
 
 theorem pass_good (hf : BindingsFormed allow tc pr b) (hex : SummariesGood allow extra)
     (j : Nat) (hj : j < b.nodes.length) :
@@ -928,7 +950,7 @@ theorem pass_good (hf : BindingsFormed allow tc pr b) (hex : SummariesGood allow
   | ind j ih =>
     let p := runPass tc pr b extra
     have hi : Good allow (input tc pr b extra p j).1 := by
-      apply input_good _ _ (hex j)
+      apply input_good _ _ (hex j) hf.1
       intro a ha
       obtain ⟨i, hm, he⟩ := List.mem_filterMap.mp ha
       have lt := earlier hm
@@ -942,7 +964,7 @@ theorem pass_good (hf : BindingsFormed allow tc pr b) (hex : SummariesGood allow
     apply fold_inv (init := ((input tc pr b extra p j).1, []))
       (fun z : AState Ty × List OwnRejection => Good allow z.1) hi
     intro z hz e he
-    exact Good.event hz _ e (hf j hj e he)
+    exact Good.event hz _ e (hf.2 j hj e he)
 
 omit [DecidableEq Ty] in
 theorem summary_map {j : Nat} {ns : List Nat} {f : Nat → List (Holder Ty)} (hj : j ∈ ns) :
@@ -1015,7 +1037,7 @@ theorem settled (hf : BindingsFormed allow tc pr b) (fuel : Nat) (hex : Summarie
       rw [ite_eq_right he]
       exact ih (next_good hf hex) hc
 
-structure FinalPass (allow : String → Prop) (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty)
+structure FinalPass (allow : SRoot → Prop) (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty)
     (po : PassOut Ty) (extra : Summaries Ty) : Prop where
   run : po = runPass tc pr b extra
   fixed : nextSummaries b po extra = extra
@@ -1031,13 +1053,14 @@ theorem nil_of_no_mem {α : Type} {xs : List α} (h : ∀ x ∈ xs, False) : xs 
 
 theorem final_pass_for {prog : Program Ty} {ask : Nat → Nat → Query Ty → Bool} {fn : Nat}
     (hc : accepted tc ask prog = true) (hf : programFormed tc ask prog = true)
-    (hb : prog[fn]? = some b) (names : ∀ n ∈ b.nodes, ∀ e ∈ n.evs, ∀ x ∈ e.names, allow x) :
+    (hb : prog[fn]? = some b) (params : ∀ x, allow (.refParam x))
+    (roots : ∀ n ∈ b.nodes, ∀ e ∈ n.evs, FormationRoot allow e) :
     ∃ ex, FinalPass allow tc (ask fn) b (analyzeBody tc (ask fn) b).pass ex := by
   obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp hb
   have hclean := body_not_rejected hc hb
   have hconv := List.all_eq_true.mp (Bool.and_eq_true_iff.mp hc).2 fn (List.mem_range.mpr lt)
   simp only [hb] at hconv
-  have hform := bindings_formed hf hb names
+  have hform := bindings_formed hf hb params roots
   have he := settled hform (summaryFuel b) (extra := []) (fun _ => no_holders) hconv
   obtain ⟨hp, hl⟩ := List.append_eq_nil_iff.mp hclean
   exact ⟨_, settle_pass tc (ask fn) b (summaryFuel b) [], he.2, he.1, hform, hp, hl⟩
@@ -1046,7 +1069,9 @@ theorem final_pass {prog : Program Ty} {ask : Nat → Nat → Query Ty → Bool}
     (hc : accepted tc ask prog = true) (hf : programFormed tc ask prog = true)
     (hb : prog[fn]? = some b) :
     ∃ ex, FinalPass (fun _ => True) tc (ask fn) b (analyzeBody tc (ask fn) b).pass ex :=
-  final_pass_for hc hf hb (by intros; trivial)
+  final_pass_for hc hf hb (fun _ => trivial) (by
+    intro n _ e _
+    cases e <;> exact True.intro)
 
 theorem FinalPass.atNode (h : FinalPass allow tc pr b po extra) {j : Nat} (hj : j < b.nodes.length) :
     Recorded tc pr b extra po j := by rw [h.run]; exact recorded tc pr b extra hj
@@ -1062,7 +1087,7 @@ namespace Joins
 
 /-! ## Valid holders at the destination account for every incoming edge -/
 
-variable {allow : String → Prop}
+variable {allow : SRoot → Prop}
 variable {Ty : Type} {xs ys : List (Holder Ty)} {x y : Holder Ty}
 
 /-- Read an invariant of the final accumulator backwards. Each step gives the
@@ -1209,7 +1234,7 @@ namespace Joins
 
 /-! ## Agreement on liveness in a common scope -/
 
-variable {allow : String → Prop}
+variable {allow : SRoot → Prop}
 variable {Ty : Type} {s t : AState Ty}
 
 def LiveEq (s t : AState Ty) := ∀ x, x ∈ s.live ↔ x ∈ t.live
@@ -1290,7 +1315,7 @@ namespace Joins
 
 /-! ## Reading the two kinds of edge from the settled pass -/
 
-variable {allow : String → Prop}
+variable {allow : SRoot → Prop}
 variable {Ty : Type} {a o : AState Ty}
 
 structure Transfer (o a : AState Ty) : Prop where
@@ -1302,6 +1327,17 @@ def ClosedAt (b : Body Ty) (po : PassOut Ty) (k : Nat) (a : AState Ty) : Prop :=
 
 variable [DecidableEq Ty] {tc : TypeCells Ty} {pr : Nat → Query Ty → Bool}
   {b : Body Ty} {po : PassOut Ty} {extra : Summaries Ty} {j k : Nat}
+
+/-- A call or self transfer starts with the parameters' bindings. Where
+node zero is a loop head, its recorded input also reads the summary, which
+retains the entering locations of each holder that remains valid. -/
+theorem entry_transfer (hn : 0 < b.nodes.length)
+    (ha : (analyzeBody tc pr b).pass.ins[0]? = some (some a)) : Transfer (entryState b) a := by
+  change (settle tc pr b (summaryFuel b) []).1.ins[0]? = _ at ha
+  rw [settle_pass, (recorded tc pr b _ hn).before] at ha
+  rw [← Option.some.inj (Option.some.inj ha)]
+  simp [input, passInput, ctxAt]
+  exact ⟨fun _ => Iff.rfl, fun _ hx hv => (from_entry hx hv).1⟩
 
 theorem closed_at {prog : Program Ty} {ask : Nat → Nat → Query Ty → Bool} {fn : Nat}
     (hf : programFormed tc ask prog = true) (hb : prog[fn]? = some b) (hk : k < b.nodes.length)
@@ -1413,7 +1449,7 @@ namespace Joins
 
 /-! ## Transport of the frame's store and trace facts -/
 
-variable {allow : String → Prop}
+variable {allow : SRoot → Prop}
 variable {Ty : Type} {a o : AState Ty} {tc : TypeCells Ty} {store : Store} {b : Body Ty}
   {act : ActId} {holes releasing : List Place} {rootTy : Root → Option Ty}
 

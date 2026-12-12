@@ -14,10 +14,14 @@ statement. So a step that is neither a step the strand owes nor a row step
 that ends with a control is a row step of a strand with no frame or whose row
 is not defined, which gives no machine.
 
-Block F's other statements are proved in three parts, each an item with a file
-of its own: `WritesUnderRow` and `EffectCover` in `Cover.lean` (#929),
-`CallEntryAgrees` and `ReturnAgrees` in `CallSteps.lean` (#930), and
-`SuspendedFramesAgree` and `CallAliasing` in `Waiting.lean` (#931).
+Part 2 covers `WritesUnderRow` and `EffectCover` in `Cover.lean` (#929).
+Part 3 covers `CallEntryAgrees` and `ReturnAgrees` in `CallSteps.lean` (#930).
+Part 4 shares the argument and resume-edge corrections (#931) between
+the waiting and call aliasing proofs. The call checks and lemmas in
+`Waiting.lean` (#1082) support the stack order (#1146) used by
+`SuspendedFramesAgree` (#1144) and `CreateKeepsSuspended` (#1145).
+`CallAliasing` in `Aliasing.lean` (#1147) uses the segment law in
+`LawfulCells` (#1083) and coverage for one call (#1148).
 `research/investigations/spec-redesign/LEAN-L4.md`, "Block F's parts", gives
 what each proves and may take as a premise.
 -/

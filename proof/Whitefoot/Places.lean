@@ -648,11 +648,9 @@ def Query.holds (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId)
     ps.all fun a => qs.all fun b => !a.overlaps b
 
 /-- Whether every subscript of a place is below its base's `len` and every
-range step's end at most it, by the answers `pr` gives, which [OP-4] and
-[REF-4] owe where the place is accessed or a reference to it formed; a place
-with a segment step is never bounded, since no cell bounds a segment's
-extent. With `pr` the state's derivation it is what the state proves; with
-`pr` the questions' meaning in a store (`Loc.boundedAt`), what holds there. -/
+range step's end at most it, by the answers `pr` gives [OP-4, REF-4].
+A segment step fails this test. `Loc.boundedAt` tests the exact path or
+a cover's anchor, so a segment in the cover's suffix is outside the test. -/
 def boundedIn (pr : Query Ty → Bool) (p : RPlace Ty) : Bool :=
   (List.range p.steps.length).all fun n =>
     match p.steps[n]? with
@@ -806,14 +804,16 @@ def partTy (tc : TypeCells Ty) (t : Ty) (v : Owned) (i : Nat) : Option Ty :=
   | _ => none
 
 /-- The type of the part at machine path `s` of a value `v` of type `t`: a
-field's type, a payload field's of the variant `v` holds (`partTy`), a
-storage's element type through its slots, and the word type at one of its
-measure words; none where `v` has no such part. -/
+field's type, a payload field's of the variant `v` holds (`partTy`), and a
+storage's element type through its slots; none where `v` has no such part.
+A storage's descriptor words have none: a reference to one is outside the
+model (`measuresKept`), and a typed position must tell a part of a value from
+a word of the same type. -/
 def typeAtPath (tc : TypeCells Ty) : Ty → Owned → Path → Option Ty
   | t, _, [] => some t
   | t, v, [i] =>
     match tc.elem t with
-    | some _ => if i < Layout.slots then some tc.word else none
+    | some _ => none
     | none => partTy tc t v i
   | t, v, i :: j :: rest =>
     match tc.elem t with
