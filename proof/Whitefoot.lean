@@ -173,6 +173,7 @@ import Whitefoot.OwnProofs.RowOwners
 import Whitefoot.OwnProofs.RowNext
 import Whitefoot.OwnProofs.RowCreate
 import Whitefoot.OwnProofs.Joins
+import Whitefoot.OwnProofs.LiveTargets
 import Whitefoot.OwnProofs.Exits
 import Whitefoot.OwnProofs.Calls
 import Whitefoot.OwnProofs.Cover
