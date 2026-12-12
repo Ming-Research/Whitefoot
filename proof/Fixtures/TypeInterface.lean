@@ -810,4 +810,29 @@ private def unpublished (members : List MemberView) (extra : List TyW) (shape : 
 #guard unpublished [{ name := "run", site := cat 10 12, sig := {} }] []
   [(.semantic, condRej "FN-3" 5 (cat 20 29) ["run"])]
 
+-- OP-13 fixes the boundaries at construction. This reader would move
+-- one on replacement and lose both segments on a take if it saw slots.
+private def movingLengths (v : Owned) : Option (List Nat) :=
+  if (v.at? [Layout.slots]).isNone then some [1, 1] else
+  match v.at? [Layout.slots, 0] with
+  | some (.int _ _ 0) => some [1, 1]
+  | some _ => some [0, 0, 2]
+  | none => none
+
+private def segmentEdit (w : Option Owned) : Bool :=
+  let zero := Owned.int 64 false 0
+  let two := Owned.int 64 false 2
+  let slots := Owned.agg false 0 (.full zero (.full zero .nil))
+  let v := Owned.agg false 0 (.full two (.full two (.full zero (.full slots .nil))))
+  let some v' := v.setAt [Layout.slots, 0] w | false
+  let inv := Inventory.of []
+  let tc := actualCells inv movingLengths
+  let t := Ty.prelude "Segments" [Ty.u64]
+  [tc, rowCells inv (pageFor inv) movingLengths tc].all fun table =>
+    table.segmented t && [v, v'].all fun run =>
+      (List.range 3).map (table.segmentExtent t run) == [some (0, 1), some (1, 2), none]
+
+#guard segmentEdit (some (.int 64 false 1))
+#guard segmentEdit none
+
 end Kernel.Modules.Fixtures
