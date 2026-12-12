@@ -7,11 +7,35 @@ from pathlib import Path
 
 
 STAGE_CALL = re.compile(
-    r'''(?P<indent> *)[ \t]*stage_script[ \t]+'''
+    r'''[ \t]*stage_script[ \t]+'''
     r'''(?:windows-corpus|'windows-corpus'|"windows-corpus")(?=[ \t<]|$)'''
 )
+RUN_HEADER = re.compile(r"( *)run:[ \t]+\|[ \t]*")
 FILTER = re.compile(r"(?:[a-zA-Z_][a-zA-Z_0-9]*::)+")
 IO_WORKFLOW = Path(__file__).resolve().parents[1] / "workflows" / "io-hosts.yml"
+
+
+def run_lines_after(lines, index):
+    """Yield the remaining shell lines of the enclosing literal YAML run block."""
+    for start in range(index - 1, -1, -1):
+        header = RUN_HEADER.fullmatch(lines[start])
+        if header:
+            break
+    else:
+        raise ValueError("expected the windows-corpus stage in a literal YAML run block")
+
+    preceding = lines[start + 1:index + 1]
+    first = next(line for line in preceding if line.strip())
+    indent = first[:len(first) - len(first.lstrip(" "))]
+    if len(indent) <= len(header[1]) or any(
+        line.strip() and not line.startswith(indent) for line in preceding
+    ):
+        raise ValueError("expected the windows-corpus stage in a literal YAML run block")
+
+    for line in lines[index + 1:]:
+        if line.strip() and not line.startswith(indent):
+            return
+        yield line.removeprefix(indent)
 
 
 def windows_filters(workflow):
@@ -22,11 +46,9 @@ def windows_filters(workflow):
     index, call = calls[0]
     if not re.fullmatch(r"[ \t]*<<[ \t]*'STAGE'[ \t]*", lines[index][call.end():]):
         raise ValueError("expected the windows-corpus stage to open a quoted STAGE here-document")
-    # YAML removes the block indentation. Bash then needs the exact delimiter.
-    closing = call["indent"] + "STAGE"
     body = []
-    for line in lines[index + 1:]:
-        if line == closing:
+    for line in run_lines_after(lines, index):
+        if line == "STAGE":
             break
         body.append(line)
     else:
@@ -62,6 +84,7 @@ def check_coverage(listing, log):
 def self_test(workflow):
     import subprocess
     import tempfile
+    from textwrap import indent
 
     filters = windows_filters(workflow)
     for required in ("programs::process_exit::", "programs::open_read_paths::"):
@@ -70,9 +93,10 @@ def self_test(workflow):
     marker = "stage_script windows-corpus <<'STAGE'"
     command = "cargo test --test corpus -- programs::one:: programs::two::"
     stage = f"{marker}\n{command}\nSTAGE\n"
-    assert windows_filters(stage) == ["programs::one::", "programs::two::"]
     spaced_stage = stage.replace(marker, "stage_script\t\"windows-corpus\"<< 'STAGE'")
-    assert windows_filters(spaced_stage) == ["programs::one::", "programs::two::"]
+    shifted_call = f"set -euo pipefail\n  {marker}\n{command}\nSTAGE\n"
+    for source in (stage, spaced_stage, shifted_call):
+        assert windows_filters("run: |\n" + indent(source, "  ")) == ["programs::one::", "programs::two::"]
     second_stage = stage.replace(marker, "stage_script  windows-corpus <<'STAGE'").replace(
         "programs::two::", "programs::three::"
     )
@@ -85,7 +109,7 @@ def self_test(workflow):
         (stage.replace("<<'STAGE'", "<<STAGE"), "to open a quoted STAGE here-document"),
         (f"{marker}\n{command}\n", "has no closing STAGE line"),
         (stage.replace("\nSTAGE\n", "\nSTAGE \n"), "has no closing STAGE line"),
-        (f"run: |\n  set -euo pipefail\n    {marker}\n  {command}\n    STAGE\n", "has no closing STAGE line"),
+        (shifted_call.replace("\nSTAGE\n", "\n  STAGE\n"), "has no closing STAGE line"),
         (f"{marker}\n{command}\n{command}\nSTAGE\n", "expected one cargo test command"),
         (stage.replace("--test corpus", "--lib"), "expected a literal cargo test --test corpus"),
         (stage.replace(" programs::one:: programs::two::", ""), "expected literal test module prefixes"),
@@ -93,7 +117,7 @@ def self_test(workflow):
     )
     for source, error in invalid:
         try:
-            windows_filters(source)
+            windows_filters("run: |\n" + indent(source, "  "))
         except ValueError as failure:
             assert error in str(failure), str(failure)
         else:
