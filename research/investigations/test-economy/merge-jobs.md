@@ -447,6 +447,43 @@ EPYC 7763. The [379 s job](https://github.com/Ming-Research/Whitefoot/actions/ru
 waited 18 s and spent 160 s building and 184.88 s testing. Parallel
 execution of independent cases within a part remains unmeasured.
 
+### Which conformance checks reach a sanitizer?
+
+At `8ffff1b01`, count the records with an `id` in
+`tests/conformance/manifest.jsonl` in file order, omitting blank lines,
+comments and coverage annotations as `compiler/tests/conformance/corpus.rs`
+does. The 3,237 distinct cases include 703 accepts, 1,662 rejects and
+872 runs. In `compiler/tests/conformance/adapter.rs`, `reach` checks or
+compiles before it asks whether the case needs execution. An accept or
+reject checks source and returns before instrumenting any program.
+The three ordinary gate walks already check all these expectations.
+The programs filter in `.github/workflows/sanitizers.yml` excludes
+source-only tests but does not affect the conformance walks.
+
+For each sanitizer, take every third case from each starting position.
+Compare the run IDs in each part with the IDs obtained by first selecting
+the runs and then taking every third run.
+
+| Part | Source checks | Runs in current part | Runs if selected first | Runs entering from another part |
+|---|---:|---:|---:|---:|
+| 1 | 791 | 288 | 291 | 206 |
+| 2 | 789 | 290 | 291 | 200 |
+| 3 | 785 | 294 | 290 | 200 |
+
+Filtering after partitioning removes the same 4,730 source checks across
+the two sanitizers while keeping each part's executable inputs and order.
+Filtering first would move 606 of the 872 runs to different parts,
+confounding the time comparison. These are counts, not measured savings.
+
+Compare the existing serial walk with the same walk omitting only the
+source-only checks in each unnamed sanitizer part. Keep setup, compilation,
+the program jobs and the serial order fixed. Check the ordinary gate's full
+ID list and each sanitizer's actual ordinary and `--par` executions against
+the manifest, retaining multiplicities. Reject any missing, duplicated or
+unexpected execution, a changed verdict or a lost report. Measure complete
+jobs on matched CPU models and compare both maximum and total job time
+before introducing any concurrency change.
+
 ### Windows on December 12
 
 [Job 150601870595](https://github.com/Ming-Research/Whitefoot/actions/runs/48964751084/job/150601870595)
