@@ -136,9 +136,6 @@ private theorem slot_present {ps : Parts} {sub : Subscript} {len head cap i : Na
       cases hm
     | some v => exact ⟨v, rfl⟩
 
-variable [DecidableEq Ty]
-
-omit [DecidableEq Ty] in
 private theorem storage_fit (law : LawfulCells tc) (hf : FitsIfPresent tc st t q)
     (he : tc.elem t = some e) {len head cap i : Nat}
     (hd : descriptor st q = some (len, head, cap)) (hi : i < len) :
@@ -193,7 +190,6 @@ private def Selected (tc : TypeCells Ty) (st : Store) (t : Ty)
     | _ => True
   | .elems _ es => ∃ e, tc.elem t = some e ∧ ∀ q ∈ es, Fits tc st e q
 
-omit [DecidableEq Ty] in
 private theorem held_selection {sel : Sel} (h : selFitsExcept tc st [] t (some sel) = true) :
     Selected tc st t none sel := by
   cases sel with
@@ -210,7 +206,6 @@ private theorem held_selection {sel : Sel} (h : selFitsExcept tc st [] t (some s
       · cases he
       · exact he
 
-omit [DecidableEq Ty] in
 private theorem single_not_range {p : RPlace Ty}
     (h : Selected tc st t p.steps.getLast? (.one q)) : p.formsRange = false := by
   have last := h.2
@@ -224,7 +219,7 @@ variable {val : Valuation} {act : ActId} {b : Body Ty} {p : RPlace Ty}
 
 /-- Only a single storage place uses the type carried on the step.
 Already selected elements can be indexed or sliced with any such tag. -/
-private theorem slot_type {s : StepR Ty} {u : Ty}
+private theorem slot_type [DecidableEq Ty] {s : StepR Ty} {u : Ty}
     (ht : slotStepTyped tc b p n = true) (hs : p.steps[n]? = some s)
     (hu : s.baseTy? = some u) (hp : b.placeTy tc (p.take n) = some t)
     (hf : Selected tc st t (p.take n).steps.getLast? sel) :
@@ -244,7 +239,7 @@ private theorem length_eq {len head cap : Nat}
     lenOf tc val st act p = some len := by
   simpa only [lenOf, hc] using (ov_desc_words hd).1
 
-private theorem index_step {u : Ty} {i : Sym}
+private theorem index_step [DecidableEq Ty] {u : Ty} {i : Sym}
     (law : LawfulCells tc) (he : tc.elem t = some e)
     (tag : ∀ q, sel = .one q → t = u)
     (hc : concretize tc val st act p = some sel)
@@ -278,7 +273,6 @@ private theorem index_step {u : Ty} {i : Sym}
       cases hs
       exact done r (fit r (ov_mem_of_get es _ _ hg))
 
-omit [DecidableEq Ty] in
 private theorem range_elements {len head cap : Nat} {os : List Nat}
     (law : LawfulCells tc) (hf : FitsIfPresent tc st t q) (he : tc.elem t = some e)
     (hd : descriptor st q = some (len, head, cap)) (bound : ∀ i ∈ os, i < len)
@@ -395,17 +389,17 @@ private theorem payload_step {v i : Nat} (ht : fieldStepTyped tc t (.payload v i
       | nil => simp [hvs] at hfs
       | cons _ _ => simpa only [hvs] using hfs
 
-omit [DecidableEq Ty] in
 private theorem last_step (xs : List (StepR Ty)) (s : StepR Ty) :
     (xs ++ [s]).getLast? = some s := by
   induction xs with
   | nil => rfl
   | cons _ xs ih => cases xs <;> exact ih
 
-omit [DecidableEq Ty] in
 private theorem take_step {s : StepR Ty} (hs : p.steps[n]? = some s) :
     p.take (n + 1) = (p.take n).extend [s] := by
   simp [RPlace.take, RPlace.extend, List.take_add_one, hs]
+
+variable [DecidableEq Ty]
 
 /-- All steps after the root or initial dereference. The individual
 segment selector is excluded by the bound, and a measure can only be
@@ -639,12 +633,10 @@ private theorem start {trace : History} {rootTy : Root → Option Ty} {prog : Pr
         | some d =>
           obtain ⟨t, mode⟩ := d
           cases mode <;> simp [Body.isOwn, Body.isRef, h] at own href
-      have no : steps.contains .deref = false := by
-        cases h : steps.contains .deref with
-        | false => rfl
-        | true =>
-          obtain ⟨n, hn⟩ := List.mem_iff_getElem?.mp (List.contains_iff_mem.mp h)
-          exact absurd hn (nd n)
+      have no : StepR.deref ∉ steps := by
+        intro hm
+        obtain ⟨n, hn⟩ := List.mem_iff_getElem?.mp hm
+        exact nd n hn
       have live := ready.2 x (by simp [ownRoot, ctxAt, own, no]) nonempty
       have fit := List.all_eq_true.mp fits.1.1 x live
       refine ⟨0, Nat.zero_le _, ?_, fun n _ => nd n⟩
