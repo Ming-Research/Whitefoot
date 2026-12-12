@@ -2433,6 +2433,24 @@ accepts a write covered only by the untaken branch, it cannot establish
 the link to the actual invocation. A disagreement on an unchanged call
 would also rule out using the proposed check without further investigation.
 
+The comparison ran on `2b3291cc9` (proof run 48982035669), with main
+through `4c79b80d0`. In `sharedResume`, node 6 calls through r, which
+holds x, and node 7 calls on y. Both resume at node 8. `coversFromCall`
+steps the machine from the executed call to the callee's entry and
+checks each external write against the two searches. Each unchanged
+branch produced one write covered by both. In `wrongAtSharedResume`,
+node 6 passed y in both copies. The program and run checks passed,
+including frame agreement. The guard expecting both searches to fail
+reported `[(true, false)]`. Node 7 supplied a witness for a write outside
+node 6's declared paths. This shows the limitation of the existential
+search even when the resume edge is an ordinary successor.
+
+Keep this comparison when realization excludes the wrong argument.
+Check the first failure at node 6 separately from the write the machine
+executes if given those arguments. The comparison covers the callee's
+first step. Extending it through the lifetime of the call is a proof
+obligation.
+
 #### Agreed corrections and integration checks (#931)
 
 Use each correction once, checking the merged definitions against the
@@ -2452,8 +2470,8 @@ replace the experimental comparisons.
   for a self-tail call. A copy from an arbitrary read in `refBindMatches`
   is insufficient. The non-tail check overlaps the one in #930 and the
   temporary check overlaps #920. Use one comparison per argument.
-* Require a transfer alone in its node in the program form, as tested
-  by `separateTransfer` and also investigated in #920. This excludes
+* Item 920's `nodeFormed` requires a transfer alone in its node, as tested
+  by `separateTransfer`. This excludes
   both versions of the composite row. Checking declarations alone would
   miss the bad write through the declared parameter. Allowing a prefix
   would require a second check on the old entry targets before handoff.
@@ -2490,8 +2508,13 @@ bindings, copying the earlier temporaries. Show it preserves distinct
 slots, and show that preparing those temporaries can only narrow the
 possible writes, using the substituted row and `tailArgsFromParams`.
 
-For `CallAliasing` (#1083), retain the originating call or update for each
-adjacent pair in an induction on `Reaches`. The call control gives
+For `CallAliasing` (#1083), first prove a stronger lemma about the call
+or update that installed each adjacent pair in an induction on `Reaches`.
+Fix the actual caller node when that step creates the activation, before
+quantifying over its writes. Each write must have a covering path of
+that one node, even if another node calls the same function and has the
+same continuation. Project the existential witness of `CallAliasing`
+from this lemma. The call control gives
 the edge, `entryArgsMatch` and exact selection link the callee's entry
 to the actual argument, and `writesFromRows` gives its substituted
 path. Keep a cover for each relevant entry and prepared temporary

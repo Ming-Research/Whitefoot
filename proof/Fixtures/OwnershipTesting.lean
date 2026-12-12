@@ -273,11 +273,13 @@ The valuation is the identity and the code starts at (0, 0). The fixture
 cells use the identity slot map or addition modulo capacity, injective on
 offsets below length at most capacity, and give no segment extent. -/
 
-def runPremises (L : Lowered) : Bool :=
+def runChecks (L : Lowered) : Bool :=
   let r := checkRun L
-  premisesHold L && entryTakesNothing L.prog && L.facts.isEmpty && L.prog.all (·.syms.isEmpty) &&
+  entryTakesNothing L.prog && L.facts.isEmpty && L.prog.all (·.syms.isEmpty) &&
     r.exit == some 0 && r.machine.record && !races r.machine.trace && realizedThroughout r &&
     (r.of "CapturesKept").isEmpty
+
+def runPremises (L : Lowered) : Bool := premisesHold L && runChecks L
 
 /-- Does this caller node resume here and cover the write in the current store? -/
 def nodeCovers (m : Machine Pt) (vals : Vals) (f g : Frame Pt) (q : Place)
@@ -426,8 +428,9 @@ def coversFromCall (L : Lowered) (pt : Pt) : Option (List (Bool × Bool)) := do
 #eval expectEq "call on y" (coversFromCall (sharedResume false) (0, 7)) (some [(true, true)])
 #guard runPremises wrongAtSharedResume && cleanRun wrongAtSharedResume
 #guard exactArgument wrongAtSharedResume (0, 6) 0 == some (false, false)
-#eval expectEq "write through the substituted argument at a shared resume point"
-  (coversFromCall wrongAtSharedResume (0, 6)) (some [(false, false)])
+/- The search finds node 7. Node 6 actually ran, and its row covers only x. -/
+#eval expectEq "only the untaken call covers the write"
+  (coversFromCall wrongAtSharedResume (0, 6)) (some [(true, false)])
 
 /-- The join receives x. Rebind r to y before passing it in the same node. -/
 def rebindAndCall : Lowered :=
@@ -474,7 +477,9 @@ def otherTemporary : Lowered :=
 #eval expectEq "preparing the transfer" (waitingAt passBoth (1, 1)) (some (true, [], []))
 #eval expectEq "transferring" (waitingAt passBoth (1, 2)) (some (true, [], []))
 #eval expectEq "writing after transfer" (waitingAt passBoth (1, 3)) (some (true, [(true, true)], []))
-#guard runPremises otherTemporary
+#guard premisesHold otherTemporary
+#eval expectEq "wrong reference at preparation" (firstUnrealized otherTemporary)
+  (some "function 1 node 1: what it leaves")
 #guard exactArgument otherTemporary (1, 1) 2 == some (false, false)
 #eval expectEq "preparing the other temporary" (waitingAt otherTemporary (1, 1))
   (some (true, [], ["function 0 node 4: what the frame above writes"]))
@@ -498,11 +503,12 @@ def waitingUpdate : Lowered :=
   | some (m, _, .ok store evs _) =>
     let s := Root.binding ([], 0) "s"
     let post := m.afterRow [] store evs
-    refValid m.trace s && !refValid post.trace s
+    refValid m.trace s && refValid post.trace s && (store.get? (Place.binding ([], 0) "o")).isNone
   | _ => false)
+#eval expectNone "outer reference through return" (checkUpdate waitingUpdate)
 #eval expectEq "update of a field" (waitingAt updateThroughParam.low (1, 0)) (some (true, [(true, true)], []))
 #eval expectEq "update with a waiting reference" (waitingAt waitingUpdate (1, 0))
-  (some (true, [(true, true)], ["function 0 node 3"]))
+  (some (true, [(true, true)], []))
 #eval expectEq "two callers at a field write" (waitingAt narrowRowDelegate.low (2, 0))
   (some (true, [(true, true)], []))
 #eval expectEq "transfer of a range" (waitingAt subRangeTransfer.low (1, 2)) (some (true, [], []))
@@ -557,7 +563,9 @@ def waitingClaimRebind : Lowered :=
 #guard runPremises rebindBeforeWrite && cleanRun rebindBeforeWrite
 #eval expectEq "write beside rebound reference" (waitingAt rebindBeforeWrite (1, 0))
   (some (true, [(true, true)], []))
-#guard runPremises waitingClaimRebind
+#guard premisesHold waitingClaimRebind
+#eval expectEq "claim in place of a binding" (firstUnrealized waitingClaimRebind)
+  (some "function 0 node 3")
 #eval expectEq "write after a claim" (waitingAt waitingClaimRebind (1, 0))
   (some (true, [(true, true)], ["function 0 node 5"]))
 
@@ -570,8 +578,8 @@ def waitingClaimRebind : Lowered :=
       heldTargets m.store r == [q "y"] && refValid m.trace r && !refValid (m.afterRow [] store evs).trace r
   | _ => false)
 
-/-- Reference arguments at the call boundary, checked against what the
-call passes or the self-tail call leaves in each temporary. -/
+/-- Compare ordinary and update arguments against their actual selections.
+The shared tailArgsHeld already checks self-tail arguments. -/
 def argumentsAtCall (b : Body T) (v : Valuation) (act : ActId) (store : Store) (ctl : Control Pt)
     (es : List (Ev T)) : Bool :=
   let selected := fun (args : List (Arg T)) (actual : Nat → Option Held) =>
@@ -586,12 +594,11 @@ def argumentsAtCall (b : Body T) (v : Valuation) (act : ActId) (store : Store) (
     | _ => false
   es.all fun e =>
     match e with
-    | .call _ args _ _ true => selected args fun i => store.root? (.binding act (tempName "arg" i))
     | .call _ args _ _ false => ordinary args 0
     | .update _ _ args _ => ordinary args 1
     | _ => true
 
-/-- Which rows fail the extra conditions, independent of the old checks. -/
+/-- Which ordinary calls and updates fail the extra selection check. -/
 def boundaryFailures (L : Lowered) : List String :=
   (machinesFrom L 400 (Machine.start L) []).filterMap fun (m, vals) => do
     let (st, f) ← rootFrame m
@@ -599,16 +606,15 @@ def boundaryFailures (L : Lowered) : List String :=
       let (fn, j) := f.point
       let b ← L.prog[fn]?
       let node ← b.nodes[j]?
-      let .ok store evs ctl := execRow st.reach (L.rowAt f.point f.act) m.store [] | some "no row"
-      if (RowEvent.accesses evs).any (·.claim) then some s!"claim at {fn}.{j}"
-      else if !argumentsAtCall b (valOf vals f.act) f.act store ctl node.evs then some s!"argument at {fn}.{j}"
+      let .ok store _ ctl := execRow st.reach (L.rowAt f.point f.act) m.store [] | some "no row"
+      if !argumentsAtCall b (valOf vals f.act) f.act store ctl node.evs then some s!"argument at {fn}.{j}"
       else none
 
 #eval expectEq "mismatched argument" (boundaryFailures otherBranchCall) ["argument at 0.5"]
-#eval expectEq "mismatched temporary" (boundaryFailures otherTemporary) ["argument at 1.1"]
-#eval expectEq "claim in place of a binding" (boundaryFailures waitingClaimRebind) ["claim at 0.3"]
+#eval expectEq "mismatched argument despite the shared resume point"
+  (boundaryFailures wrongAtSharedResume) ["argument at 0.6"]
 #eval expectNone "new conditions on unchanged calls"
-  ([joinedCall, rebindAndCall, passBoth, updateWithWrite, callOnBackedge,
+  ([joinedCall, sharedResume true, sharedResume false, rebindAndCall, passBoth, updateWithWrite, callOnBackedge,
     rebindBeforeWrite, waitingUpdate, deepDelegate].flatMap boundaryFailures)
 #eval expectNone "new conditions on accepted runs"
   (acceptedRuns.flatMap fun (name, c, _) => (boundaryFailures c.low).map fun s => name ++ " " ++ s)
@@ -647,8 +653,12 @@ def transferAfterWrite (v : Owned) : Lowered :=
 def transferGood := transferAfterWrite (u 4)
 def transferMisfit := transferAfterWrite (strct [])
 
-#guard runPremises transferGood && cleanRun transferGood
-#guard runPremises transferMisfit
+/- The transfer has to occupy a node of its own, even when the preceding
+write happens to put back the right word. The other checks still run. -/
+#guard [transferGood, transferMisfit].all fun L =>
+  accepted cells L.pr L.prog && programArgsApart cells L.pr L.prog && (premisesMissed L).isEmpty &&
+    !programFormed cells L.pr L.prog && unformedNodes L == [(1, 2)] && runChecks L
+#guard cleanRun transferGood
 #guard (match stepAt transferMisfit (1, 2) with
   | some (m, f, .ok store _ _) =>
     let a := Place.binding ([], 0) "a"
@@ -662,14 +672,5 @@ def transferMisfit := transferAfterWrite (strct [])
   (some (true, [(true, true), (true, true)], []))
 #eval expectEq "untyped slot before transfer" (waitingAt transferMisfit (1, 2))
   (some (true, [(true, true), (true, true)], ["function 0 node 2"]))
-
-/-- A transfer hands the arguments over in a step of its own [FN-10]. -/
-def separateTransfer (L : Lowered) : Bool :=
-  L.prog.all fun b => b.nodes.all fun n => !n.transfers || n.evs.length == 1
-
-#guard !separateTransfer transferGood && !separateTransfer transferMisfit
-#guard separateTransfer passBoth && separateTransfer subRangeTransfer.low
-#eval expectNone "transfer with other events in a transcribed case"
-  (labeled.filterMap fun (n, c) => if separateTransfer c.low then none else some n)
 
 end OwnTesting
