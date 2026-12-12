@@ -452,7 +452,8 @@ theorem shape_body {s : String} {f : FloatFmt} (h : floatFormat? s = some f) (a 
         split <;> simp_all
       have hsigned : signedBody s (c :: cs) = body s false (c :: cs) := by
         simp [signedBody, hc]
-      simp only [hi, h, hsigned, sig] <;> rfl
+      simp only [hi, h, hsigned]
+      exact congrArg (fun p : Bool × List Char => body s p.1 p.2) sig
 
 theorem take_drop (p : Char → Bool) (ds : List Char) :
     ds.takeWhile p ++ ds.drop (ds.takeWhile p).length = ds := by
@@ -604,7 +605,7 @@ theorem scale (n k : Nat) (t x : Int) (h : x = t + k) :
     (D n t).num * (D 1 x).den = n * (pow10 t.toNat * pow10 (-x).toNat) := by
   rw [d_form, d_form]
   constructor
-  · simp only [Nat.one_mul, pow10, Nat.mul_assoc, ← Nat.pow_add]
+  · simp only [Nat.one_mul, pow10, ← Nat.pow_add]
     rw [show x.toNat + (-t).toNat = k + (t.toNat + (-x).toNat) by omega]
   · exact Nat.mul_assoc _ _ _
 
