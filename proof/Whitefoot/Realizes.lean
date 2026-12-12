@@ -1260,6 +1260,8 @@ makes it [REF-1]: a referent step through a reference variable reads what the
 variable holds then, the reference a record of the row bound it to or, with
 none, the one it held on entry (`boundSoFar`, `resolvePlaceWith`), and every
 other step reads the store the step started from, as `accessMatches` does.
+Each step is `resolvePlace`'s `selStep`: an access forms no reference, so it
+owes no formation's bound (`formationStep`).
 A location of the access may be a loop head's cover, which selects every
 place under its anchor, a storage's descriptor words included; this asks for
 the place the variable's reference selects. An access of a whole binding
@@ -1268,7 +1270,7 @@ def accessHeld (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (prior 
     (a : Access) (s : SAccess Ty) : Bool :=
   match s.place with
   | some p =>
-    match resolvePlaceWith c.tc c.body val st act (boundSoFar act prior) p with
+    match resolvePlaceWith (selStep c.tc val st) c.body st act (boundSoFar act prior) p with
     | some sel => sel.places.contains a.place
     | none => false
   | none => true
