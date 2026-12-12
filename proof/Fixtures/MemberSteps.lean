@@ -599,6 +599,23 @@ def agrees (cl : Cell) : Bool :=
 #guard failsAt (script singleton) takeAll joined [0]
   "a read of a place that does not exist, holds no value or does not admit it"
 
+/-- Both children must finish. Check the contribution premise on the
+actual accesses of each isolated execution from the nested launch. -/
+def copyAccesses (c : Script) (sched : List StrandId) (cl : Cell) : Bool :=
+  (afterSteps c takeAll sched).any fun m =>
+    (m.strand? [0]).any fun st =>
+      [[0, 0], [0, 1]].all fun y =>
+        (alone c takeAll.solo y 4 m).getLast?.any fun u =>
+          (u.strand? y).any (·.completed) && (stepEvents m u).all fun e =>
+            match e.kind with
+            | .access a => cl.copyAccess st.reach y 0 a.place
+            | _ => true
+
+#guard !copyAccesses (script singleton) [[], [0]] singleton
+#guard copyAccesses (script mark) [[], [0]] mark
+#guard copyAccesses keptTarget [[], [], [0]] { cell := v ([], 0) "C", family := addFamily }
+#guard copyAccesses nestedAdd [[], [], [0]] { cell := v ([], 0) "C", family := addFamily }
+
 end NestedField
 
 end Probe.MemberSteps
