@@ -969,6 +969,15 @@ uses the actual row of `updateRuns` and calls the access comparison
 directly so the independent control check cannot reject the destination
 first.
 
+On `c8593d1b6` (`proof` run 48951011777), both updates finished with
+agreement after the rows, in the waiting and resumed frames and in the
+trace. The targets held no value during the calls. `updateAfterInit`
+realized every step and the field reference ended. The original
+`updateRuns` realized every step, the four changed access comparisons
+failed, and exchanging the two argument values first failed in what
+function 0 node 2 leaves. Lean also checked the conditional proof
+`rowEventsAgree_of_obligations` and the theorem inventory.
+
 ### Block E's corrections (#818)
 
 Block E's research found twelve programs the model accepts, each run through
