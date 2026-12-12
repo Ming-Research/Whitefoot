@@ -1375,7 +1375,7 @@ on an edge, is proved (`releaseWalkOrder_edges`). The shared lemma is
 `frameAgrees_running`: a running frame agrees with the analysis's state on
 entry to its node, with no place exempt.
 
-Each statement left open needs a lemma none of the blocks has yet:
+The missing lemmas identified in item 820 were the following.
 
 - `ReleaseWalkOrder`, its first conjunct: only a creation adds a walk
   (`create` in `Objects.lean`), but every case of the step function
@@ -1484,6 +1484,70 @@ moved owner's shell from reuse, and give a self-tail call no destination.
 Reject this combination if it loses an ordinary case or fails to separate
 the corresponding examples. Check whether `rowsCover` by itself requires
 an entry for a parameter used directly as the base of a formation.
+
+In [48965958485](https://github.com/Ming-Research/Whitefoot/actions/runs/48965958485)
+on `a17169ed4`, the trial kept all the accepted cases in `labeled`, and
+`twoCovers`, `twoDisplacements`, `shellOfLinear`, `shellOfKeeper`, the
+correctly tagged ring and the common prefix of `sliceAfterRebind`.
+It excluded the three repeated release lists, the tail destination, the
+wrong ring tag and the subscript of the three-word struct. It kept
+`missingSibling`. The temporary predicates at that commit served only
+to compare candidate premises. The examples remain in the fixture.
+
+For a direct `refParam` base, `rowsCover` accepted a formation at offset
+zero with no entry in the effect row, and refused a read of the same
+place. The cell in this comparison needs no descriptor read. A formation
+can therefore name a place in `Ev.places` without an access to that place
+in `evAccesses`. This tests the implication from row coverage alone.
+It does not exhibit a call with a missing target.
+
+### Where to supply the missing facts
+
+These are proposed proof obligations. The runs above test individual
+instances and do not prove the implications.
+
+- Under OP-4 and TYPE-12 a subscript needs an element type and uses the
+  selected storage's cell. Check the typed steps of a slot path, including
+  at a local formation. An offset into elements already selected needs
+  no new descriptor. Distinguish a reference binding, whose fit follows
+  from `heldFits`, from a direct access to an entry target, for which
+  `fitsIn` needs a reference parameter reached by the row. Give
+  `LawfulCells` the bound that a logical offset below capacity maps
+  inside capacity. The identity and modulo cases of `slotOf` in
+  `PropertyTable.lean` have this property. It is independent of
+  injectivity. Checking it once per cell avoids adding a second traversal
+  of the logical offsets to every window shape check.
+- For STOR-3, distinguish the list of places from the values in them.
+  Require the construct table to enumerate each exiting binding and
+  each covered field once, to finish cleanup of a projected move before
+  reusing the root, and to give a self-tail transfer no result destination
+  [OWN-13, WIN-3, FN-10]. Reinitializing a dead binding whole remains
+  possible. At a projected consumption the actual owner must fit its
+  type and the path must select fields of that value, including the active
+  variant. This fact concerns the store immediately before consumption.
+  `fitsAfter` sees only the live bindings left by the events. Neither it
+  nor the comparison of walks in `releasesMatch` checks that fact.
+  Use the ordered accesses of `execRow` to show what survives to the
+  exit. Keep the obligations that only this statement needs local to it.
+  Assuming the computed release list distinct or occupied would assume
+  its conclusions.
+- For both first-event statements, `callStep` checks reference arguments.
+  Recover a recorded write from `writesFromRows` and `substRow`.
+  `RowStep.toStepR` adds only fields, payloads and measures, so a leading
+  reference step and any subscript come from the argument. The proof
+  still has to carry validity and liveness back across preceding operands.
+- For REF-4 use the last binding's `locHolds` on an exact extended path.
+  Its bound and its selection refer to the same store, so a slice of a
+  list there has the prescribed length. For a cover, use the bound on
+  the written base in `rangeRejection`, interpreted by `ProvesHolds`,
+  and the selection required by `boundRefsHeld`. Neither argument needs
+  all bindings of the node to be unchanged. A page takes its extent
+  from the descriptor read by `selStep`.
+- For object walks, `reached_shape` in `OwnProofs/Common.lean` restricts
+  the induction to the running strand and its pending steps. Use
+  `CreationsWalkTheirType` when a creation appends to `walks`. The
+  comparison at the initial value alone would give no equality of walks
+  on a later value.
 
 ## Block E's proofs, left to two items
 
