@@ -31,12 +31,11 @@
 # A workflow sets WHITEFOOT_PROOF_CACHE to `restored` after restoring the Lake
 # build directory it keeps between runs. A restored directory may also hold the
 # built files of a module whose source has since been deleted, so a restored
-# run first deletes every file under `proof/.lake/build/lib/lean` and
-# `proof/.lake/build/ir` whose module (the path below that directory up to its
-# first dot) has no `proof/<module>.lean`, and prints how many it deleted: a
-# build with such a directory then fails on an import of a deleted module as a
-# build from nothing does. A directory that the variable does not name as
-# restored is left as it is.
+# run first prunes the artifacts of deleted modules from
+# `proof/.lake/build/lib/lean` and `proof/.lake/build/ir` using Lake's artifact
+# names and prints how many it deleted. An import of a deleted module then
+# fails as it does in a build from nothing. A directory that the variable does
+# not name as restored is left as it is.
 #
 # How much a restored build rebuilds is counted before it runs, from the
 # record `proof/.lake/whitefoot-sources` that the build which made the
@@ -53,10 +52,9 @@
 # to the cold row and keeps its own label so that the cold row is recomputed
 # from builds from nothing only.
 #
-# The fast workflow runs this file and proof-summary.pl as the checked commit
-# holds them, as proof.yml does, so that a stage the commit adds is run on that
-# commit; a commit that holds none of them, older than this script, is checked
-# by main's, beside the checkout's own `.github/run-check.pl`.
+# The fast workflow copies this driver and proof-summary.pl from the checked
+# commit or takes main's for a commit older than the scripts. The cache
+# helpers come from the checkout, or beside the driver when it came from main.
 set -u
 set -o pipefail
 here=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -68,8 +66,7 @@ cpuinfo=${WHITEFOOT_CPUINFO:-/proc/cpuinfo}
 
 # Both modes run from the root of the checkout: `record` writes the source
 # hashes and `classify` prints `K C N CLASS` followed by the budget diagnostic,
-# or `unknown` without a valid source record. The fast workflow copies only
-# this file and proof-summary.pl from a commit.
+# or `unknown` without a valid source record.
 read -r -d '' sources_tool <<'PERL' || true
 use strict;
 use warnings;
@@ -259,17 +256,9 @@ PERL
 build_label=proof-build
 build_row=
 if [ "${WHITEFOOT_PROOF_CACHE:-}" = restored ]; then
-    removed=0
-    for root in proof/.lake/build/lib/lean proof/.lake/build/ir; do
-        [ -d "$root" ] || continue
-        while IFS= read -r -d '' file; do
-            rel=${file#"$root"/}
-            if [ ! -f "proof/${rel%%.*}.lean" ]; then
-                rm -f -- "$file"
-                removed=$((removed + 1))
-            fi
-        done < <(find "$root" -type f -print0)
-    done
+    pruner=$here/proof-cache.pl
+    [ -f "$pruner" ] || pruner=$PWD/.github/proof-cache.pl
+    removed=$(cd proof && perl "$pruner") || { echo "proof-check: pruning the restored cache failed" >&2; exit 1; }
     echo "proof-check: deleted $removed built files of modules with no source"
     classified=$(perl -e "$sources_tool" classify) || { echo "proof-check: classifying the modules to rebuild failed" >&2; exit 1; }
     if [ "$classified" = unknown ]; then

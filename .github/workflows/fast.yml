@@ -744,8 +744,8 @@ jobs:
           ref: ${{ inputs.commit }}
           persist-credentials: false
 
-      # A copy of the check's two scripts: the checked commit's, and main's
-      # (this workflow's commit) for a script the checked commit does not hold.
+      # Scripts come from the checked commit when available. The fallback
+      # driver and its cache helpers come from this workflow's commit.
       - name: Take the check's scripts
         run: |
           mkdir "$RUNNER_TEMP/proof-check"
@@ -755,6 +755,11 @@ jobs:
             else
               git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
               git show "$GITHUB_SHA:.github/$script" > "$RUNNER_TEMP/proof-check/$script"
+              if [ "$script" = proof-check.sh ]; then
+                for helper in proof-cache.pl proof-cache-modules.lean; do
+                  git show "$GITHUB_SHA:.github/$helper" > "$RUNNER_TEMP/proof-check/$helper"
+                done
+              fi
             fi
           done
           echo "PROOF_CHECK=$RUNNER_TEMP/proof-check" >> "$GITHUB_ENV"

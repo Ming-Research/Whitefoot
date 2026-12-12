@@ -793,3 +793,43 @@ in the ledger already fit their cold cells. The 54-stage replay therefore
 has the same four over-to-within changes and three remaining overruns
 reported above for the approved narrow change, with no newly over-budget
 builds. None of the regular proof runs in the ledger had a cold build.
+
+## Module names in the restored directory
+
+On 2026-12-12 the [cache regression run](https://github.com/Ming-Research/Whitefoot/actions/runs/48975332348/job/150635384306)
+at `da4386a3e` built the small package in `.github/test-proof-cache.sh` with
+the pinned Lake and ran the original restore cleanup over its build directory.
+The coverage stage observed the directory before the build stage could
+recreate files. Cleanup had removed the native library of `Whitefoot.OpRows`
+and the `.olean` and `.setup.json` of `Whitefoot.«A.B»` while both sources
+still existed. It kept the `.olean` and `.setup.json` of `Whitefoot.«Keep.Gone»`
+after the test removed that source, because `Whitefoot/Keep.lean` still existed.
+These are effects of cutting the artifact path at its first dot. A native
+module library uses Lake's mangled, package-qualified symbol stem, while a
+quoted module component can contain a literal dot in the path on disk.
+The test records deletion and retention before recompilation and does not
+measure rebuild time.
+
+For the cleanup change, compare the two drivers on separate copies of the
+same Lake directory with the same proof sources, on one CI runner. Read
+cleanup wall time separately from the build stage's wall time, and record
+the deletion count as a control. This checks whether invoking Lean to decode
+the plugin names costs more than the build work it saves. One paired run
+first checks the method. If the added cleanup time cancels the saved build
+time, the decoder approach needs a cheaper way to recover the same names.
+
+The [paired run](https://github.com/Ming-Research/Whitefoot/actions/runs/48986728005/job/150671823335)
+on 2026-12-12 used one Xeon 6975P-C runner with four processors. Both sides
+began with copies of the same exact-hit cache and ran the coverage and build
+stages in the same checkout. The baseline ran the cleanup from `888c24611`.
+The candidate ran the cleanup at `5477ef602`.
+
+| Cleanup | Files removed | Cleanup wall (s) | Coverage wall (s) | Build wall (s) | Sum (s) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Baseline | 884 | 0.734 | 0.80 | 2.91 | 4.444 |
+| Candidate | 0 | 1.964 | 0.70 | 0.50 | 3.164 |
+
+Both builds passed. The baseline build relinked 221 module plugins. The
+candidate spent 1.230 s more on cleanup and 2.410 s less on the build. The sum
+of the three phases fell by 1.280 s in this run. The sample covers an exact
+cache hit on one runner, with the baseline run first.

@@ -310,13 +310,14 @@ program execution.
   ThreadSanitizer, on the PR's head),
   `proof.yml` on every push to a PR that changes the specification, its draft
   in `spec/next/`, `proof/`, the conformance cases, the overlay's script
-  `.github/check-spec-next.py`, that workflow or its two scripts
-  (`.github/proof-check.sh`, `.github/proof-summary.pl`), drafts included,
+  `.github/check-spec-next.py`, that workflow or its scripts for proof checking
+  and cache cleanup, drafts included,
   and on such a push to `main` (both Lean models' sentence coverage, their
   proofs, the draft model's theorem table, each model's run over the
   conformance cases in its fragment, and the draft model's grammar data
   against the draft's fences and its lexical, grammar and GIVE-1 judgment of
-  every case against the overlay, on the PR's head),
+  every case against the overlay, and the restored-cache regression with Lake
+  artifacts, on the PR's head),
   the measurements `[ci.measure.<name>]` of `wf-agents.toml`
   (`compiler-compare`, `compare-firn`, `compute-placement`,
   `compute-regression`, `fast-check`, `firn-build`, `firn-bytes`,
