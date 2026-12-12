@@ -2097,19 +2097,19 @@ premises of `RealizesProgram`.
   array with an element type passed argument typing, the call step and
   the callee's agreement check.
 
-The first three failures expose the direction missing from
+The first three failures exposed the direction then missing from
 `windowShapedExcept` [WIN-1]. Checking the contents of every allocated
 slot against the mapped offsets says nothing about a mapped slot beyond
-the allocation. Check that every mapped offset lies below capacity,
+the allocation. The correction at `c08e572cf` checked every mapped offset against capacity,
 including when a pending write exempts a slot's contents. This leaves
 the source subscript obligation against length unchanged [OP-4].
 
 The fourth failure concerns [TYPE-8, REF-4]. A range step preserves the
-base type in `stepTy`, and `tyAgrees` accepts equal types directly.
-The call's layout check now requires the actual prefix to have an
+base type in `stepTy`, and `tyAgrees` then accepted equal types directly.
+The call's layout check at `c08e572cf` required the actual prefix to have an
 element type at every step selecting elements. This also covers pages,
 segments and `all`. A subsequent offset still selects among the captured
-elements. Neither correction adds a law to the abstract type table.
+elements. Neither correction added a law to the abstract type table.
 
 [Repeating the check](https://github.com/Ming-Research/Whitefoot/actions/runs/48984896560/job/150665990550)
 on `b2733eaa4` reproduced all four failures. After the corrections,
@@ -2117,14 +2117,53 @@ on `b2733eaa4` reproduced all four failures. After the corrections,
 passed on `c08e572cf`. The shifted map failed the shape check and both
 step checks. The three-field value still realized both steps but failed
 `callsTyped`. The occupied slot and the empty array still passed their
-checks. In `OwnProofs/CallSteps.lean`, `window_slot` derives occupancy
+checks. In `OwnProofs/CallSteps.lean` at that revision, `window_slot` derived occupancy
 from a matching descriptor, a storage shape with no exemptions and a
-logical bound. `TypedArgument.element` obtains the prefix's element
+logical bound. `TypedArgument.element` obtained the prefix's element
 type. For distinct bounded offsets and an injective map, `ReferenceAt.slots`
-combines the individual target proofs into a range proof.
-`ReferenceAt.forParameter` transports the result to the parameter type.
-Proving the individual targets along the whole argument path remains
-part of `CallEntryAgrees`. Both that statement and `ReturnAgrees` are open.
+combined the individual target proofs into a range proof.
+`ReferenceAt.forParameter` transported the result to the parameter type.
+
+#### Call and read witnesses after merging block G
+
+Merge `3642e9b3c` brought in `cbc166b1b` (#934). On `0178ffcb8` the
+[proof job](https://github.com/Ming-Research/Whitefoot/actions/runs/48996390691/job/150702496615)
+and its [repeat](https://github.com/Ming-Research/Whitefoot/actions/runs/48996880057/job/150704101346)
+both built `CallSteps` and failed in `Fixtures/OwnershipCounterexamples.lean`.
+Two premises changed the observations above.
+
+* `LawfulCells.slot_lt` in `Realizes.lean` now bounds each element
+  type's slot map on every offset below capacity. For
+  `selectionCells 1 false`, take `Array<u64>`, head zero, capacity one
+  and offset zero. The required inequality is `1 < 1`. The old proof
+  for arbitrary shifts fails. Block G's `offsetRead` uses the same
+  shift on `Slots<u64>` to isolate the need for that law. Its guard
+  requires `fitsTy` and both step checks to pass with the unlawful map.
+  The extra traversal in `windowShapedExcept` rejects this very value
+  because the list of filled slots is `[1]`. The guard fails even
+  though the example proving `¬ LawfulCells offsetCells` still checks.
+* In `wordsSliceArg`, the parameter receives a range with base `w`
+  and no elements. The parameter type has no `rangeElem?`. The new
+  first conjunct of the reference case of `argsMatch` is therefore
+  false. Initialization still realizes, but the guard requiring the
+  call to realize fails. Independently, `slotStepTyped` checks the
+  element type of the prefix and `tyAgrees` checks the range even for
+  equal types. The empty array control still passes.
+
+Both cached builds selected 83 of 323 modules. The first took 104.0 s
+against 75 s on an EPYC 9V74, the repeat 141.7 s against 100 s on an
+EPYC 7763. The failing fixture module took 17 s and 24 s respectively,
+and `CallSteps` took 9.8 s and 14 s. These failed builds do not isolate
+the cost of either correction.
+
+On this revision `TypedArgument.fromBase` follows the written path
+given its starting selection, using `SelectionAt.slots` for storage
+ranges. Call entry still needs the origins in `ArgumentRoots`, concrete
+separation for `CheckedCall.rowsApart` and the waiting caller's write
+guarantees. `returnAgrees_discard` uses `SuspendedFramesAgree` to resume
+a caller without a destination. Restoring a destination after the pop
+remains open. The table still lists `CallEntryAgrees` and `ReturnAgrees`
+as open.
 
 ### Block H's instances in item 942
 
