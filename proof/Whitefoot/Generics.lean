@@ -506,9 +506,7 @@ def bindingFaults (sc : NameScope) (d : DeclView) : List Staged :=
       else
         let names := i.members.map (·.name)
         let entryFaults : List Staged := (indexed d.entries).filterMap fun (k, e) =>
-          let fnFault := lookupFault sc (fnArgUse e.fn none e.site)
-          if !fnFault.isEmpty then fnFault.head?
-          else if !names.contains e.member then some (Modules.Stage.semantic, condRej "FN-3" 4 e.site [e.member, "unknown"])
+          if !names.contains e.member then some (Modules.Stage.semantic, condRej "FN-3" 4 e.site [e.member, "unknown"])
           else if (d.entries.take k).any (·.member == e.member) then some (Modules.Stage.semantic, condRej "FN-3" 4 e.site [e.member, "repeated"])
           else if k ≥ names.length then some (Modules.Stage.semantic, condRej "FN-3" 4 e.site [e.member, "extra"])
           else if names.getD k "" != e.member then some (Modules.Stage.semantic, condRej "FN-3" 4 e.site [e.member, "out of order"])
@@ -549,12 +547,13 @@ def bindingCycles (decls : List (NameScope × DeclView)) : List Staged :=
       some (Modules.Stage.semantic, condRej "FN-3" 7 d.site [d.name])
     else none
 
-/-- A binding entry instantiates the selected function at the entry,
+/-- Resolve each selected function independently of the binding's
+header and member table. Its instantiation is checked at the entry
 even when the member signature never mentions its parameters. -/
 def entryArgumentFaults (sc : NameScope) (e : Modules.BindEntry) : List Staged :=
   let use := fnArgUse e.fn none e.site
   match lookup sc use with
-  | .error _ => [] -- bindingFaults reports the lookup
+  | .error miss => ((missRejection use miss).map fun r => (Modules.Stage.resolution, r)).toList
   | .ok found =>
     let ps := match found with
       | .target (.prelude n _) _ =>

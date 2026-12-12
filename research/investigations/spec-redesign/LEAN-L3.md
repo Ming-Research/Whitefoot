@@ -364,6 +364,16 @@ The shared files imported by `Interface.lean` divide the remaining work.
   dependencies including entry arguments. A cycle such as an empty
   binding `B : I<B>` must have an FN-3 condition 7 report with a cycle
   witness even though no finite expansion exists.
+  For an acyclic path, `bindingItems` counts the declarations entered
+  and `elabItems` reads each declaration's own token list. A use of
+  `B` can therefore read `A : I<Option<u8>>` through `B : I<A>`.
+  Siblings share the result by declaration identity within that
+  elaboration. `BindingUses` checks the spelling before expansion.
+  An applied binding name such as `A<2>` owes FN-3 condition 3 at that
+  occurrence, even if A alone would supply the expected arguments.
+  `BindingEntries` requires every selected function's lookup report
+  independently of the application's kinds and the member table, so
+  the resolution stage can select it before any semantic error.
   `Dependencies.lean` specifies #1060's `GraphOps` on written edges and
   ties the diagnostics to `moduleStaged`. Signatures include function
   formals and members renamed into the introducing header. Both kinds

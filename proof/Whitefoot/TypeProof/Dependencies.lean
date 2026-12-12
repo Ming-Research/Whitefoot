@@ -165,6 +165,17 @@ def BindingApplication (sc : NameScope) (errors : List Staged) : Prop :=
     ∀ dst xs, BindingTarget sc q dst → Expands sc none site items xs → xs.map Argument.kind ≠ header dst →
       Cites errors site "FN-3" 3
 
+/-- A binding contributes a fixed argument list. Inspect each written
+use before expansion, since an applied binding has no Expands derivation.
+The binding declaration's own head names its interface. -/
+def BindingUses (sc : NameScope) (errors : List Staged) : Prop :=
+  ∀ (root j : Nat) pt w parent q n r b,
+    sc.d.constRoots[root]? = some (pt, w, parent) → 0 < j →
+    w[j]? = some (Modules.WTok.name q n) →
+    groupTarget sc pt parent q = some (.binding r b) →
+      (ArgumentsPass sc.pr sc.l3 sc.p → n = 0) ∧
+      (n ≠ 0 → Cites errors (sc.d.sitesAt root j parent).argument "FN-3" 3)
+
 /-- A binding writes its selected instantiation at the entry. Its own
 FN-3 table and FN-4 refinement checks stay at the declaration, even if
 no client ever expands the binding. -/
@@ -230,7 +241,7 @@ def ApplicationChecks (sc : NameScope) : Prop :=
     ∀ items tail, takeItems (rest.length + 1) k rest = some (items, tail) →
       introductionOf sc r items = none → Cites (applicationFaults sc sc.d) s "FN-3" 3) ∧
   DirectChecks sc errors ∧ RawChecks sc errors ∧ BindingApplication sc errors ∧
-  BindingEntries sc errors ∧ InitializerChecks sc errors ∧
+  BindingUses sc errors ∧ BindingEntries sc errors ∧ InitializerChecks sc errors ∧
   (∀ bad ∈ errors, bad ∈ moduleStaged sc.pr sc.l3 sc.p sc.m) ∧
   (∀ parent site id xs, NominalAt sc parent site id xs →
     (nominalHeader sc id).isSome = true → fitsNominal sc id xs = false → Cites errors site "FN-2" 1) ∧

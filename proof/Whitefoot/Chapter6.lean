@@ -395,7 +395,10 @@ def applicationFaults (sc : NameScope) (d : DeclView) : List Staged :=
           | some _ => none
           | none =>
             some (Modules.Stage.semantic, condRej "FN-3" 3 site [q.text, "the application names no introduction in scope"])
-        | some (.binding ..) => none
+        | some (.binding ..) =>
+          if k == 0 then none else
+            some (Modules.Stage.semantic, condRej "FN-3" 3 (d.sitesAt root j site).argument
+              [q.text, "a binding name takes no arguments"])
         | none =>
           if j == 0 && root ≥ headerCount then none else
           (takeItems (rest.length + 1) k rest).bind fun (items, _) =>
@@ -422,8 +425,8 @@ def initializerArgumentFaults (sc : NameScope) (inv : Inventory) : List Staged :
 item as its site. Use the occurrence-level resolution reports once in
 both the application premise and the module judgment. -/
 def argumentReports (sc : NameScope) (inv : Inventory) (typed : List Staged) : List Staged :=
-  let coarse := typed ++ groupFaults sc sc.d ++ applicationFaults sc sc.d ++ bindingFaults sc sc.d ++
-    sc.d.entries.flatMap (entryArgumentFaults sc) ++ entryFaults sc sc.d ++
+  let coarse := typed ++ groupFaults sc sc.d ++ applicationFaults sc sc.d ++
+    sc.d.entries.flatMap (entryArgumentFaults sc) ++ bindingFaults sc sc.d ++ entryFaults sc sc.d ++
     rawArgsOf sc sc.d ++ initializerArgumentFaults sc inv
   let names := constResolution sc
   (coarse.filter fun (stage, r) => !(stage == .resolution && r.rule == "CONST-1" &&
