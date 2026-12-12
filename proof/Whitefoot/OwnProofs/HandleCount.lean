@@ -807,7 +807,7 @@ theorem row_store {r : StrandReach} (hn : r.writeHolding = []) {s : Store}
     split at he
     · exact ih _ h he
     · cases he
-  | consume p k ih =>
+  | consume p k mark ih =>
     simp only [execRow, hn] at he
     split at he
     · rename_i hd _ hp
