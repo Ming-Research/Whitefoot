@@ -688,7 +688,8 @@ a mark can start absent or with a typed value. Both executions obey
 the name restriction. This rules out naming a copy directly. The
 field example below shows why the destination of a redirected access
 also matters. The proof that the in-order execution follows those rows,
-using protection of the other locations, belongs to #1130 and #1131.
+using protection of the other locations, belongs to the single-child
+and ordered replay proofs in section 7.
 
 ### The local simulation for the member statement
 
@@ -1030,10 +1031,11 @@ the target starts absent, beyond the initial `Owned` argument of
 `MarkRecombines`. Distinct reached targets and fresh activation names
 must preserve later targets and copies throughout `reduceCells`.
 
-In the other direction #1131 must supply `JoinSegments` from the
-two-start comparisons and #1130's replay. Each segment runs on the
-starter and gives a link for each cell between the same two boundary
-machines. `JoinSegments.chain` projects a column of these links.
+In the other direction the ordered proof must supply `JoinSegments`
+from the two-start comparisons and the single-child replay. Each
+segment runs on the starter and gives a link for each cell between
+the same two boundary machines. `JoinSegments.chain` projects a
+column of these links.
 `memberJoinFrom_of` rewrites its initial value by `JoinOrdered.initial`
 and applies `JoinReduced.endpoint` to recover the storage comparison.
 
@@ -1613,7 +1615,7 @@ The files are under `proof/Whitefoot/ConcurrencyProof/`.
 | #1127 | `JoinLaunch.lean`, `MemberJoinLaunch` | From the paused position and the actual launch, give the first step on the starter in isolation. Match the ordered entries, ids, keys, argument bindings, fresh activations, frames and origins. Keep the continuation below those frames, also for an empty list. |
 | #1128 | `JoinAvailable.lean`, `MemberJoinAvailable` | From the waiting comparison, readiness and outside protection, give the live, separate targets with their rights and initial contents, and the copies still available from the completed children. Match each copy to its child's isolated return. Include an absent mark, and an operation copy even with no contribution. |
 | #1129 | `JoinReduce.lean`, `MemberJoinReduce` | Given those locations and values, produce the actual raw step with empty effects. Show that each target agrees with the endpoint of every corresponding chain of `Family.Leaves` from section 4. Preserve other storage, remove exactly the child activations and restore the starter, its continuation, membership and counts. |
-| #1130 | `JoinReplay.lean`, `MemberJoinReplay` | Transfer a completed child's execution from varied legal copies to its frame on the starter, given the corresponding inputs after earlier siblings. Give a finite segment, the values it leaves, its changes outside the copies and its remaining stack. Include return cleanup and origin counts. |
+| #1165 | `JoinReplay.lean`, `MemberJoinReplay` | Transfer a completed child's execution from varied legal copies to its frame on the starter, given the corresponding inputs after earlier siblings. The six parts below include return cleanup and origin counts. |
 | #1131 | `JoinOrder.lean`, `MemberJoinOrder` | From the launch, available copies, reduction description and one-child transfer, compose the segments in entry order. Give their links, initial values, control, descendant counts and the protected storage comparison given agreement at the reduced targets. |
 
 `memberJoinFrom_of` proves `MemberResume` for **each** start witnessing
@@ -1635,6 +1637,56 @@ exclude a stuck first step. Neither
 the join nor the first-step proof takes the prefix induction as a premise.
 Section 8 keeps the five statements and the join open until their
 unconditional proofs are available.
+
+**One child on the starter's stack (#1165).** The architect chose
+six parts for the owner. The first (#1130) keeps the counterexample
+in section 4, extends stored-handle liveness and counting to solo
+prefixes from actual births, and proves the implication from the five
+statements below to `MemberJoinReplay`. The other parts each depend
+only on #1130. The following is the proposed division of the proof.
+
+Fix all the inputs of one application, including the supplied
+`JoinLaunch`, the varied child return, the starter's current machine
+and the exact remaining frames. Interpret a position at a prefix of
+the varied execution together with a machine on the starter's path
+from `q`. Retain the prefix and the rest of the varied execution so
+that an access by the next row can be located in the completed trace
+for `JoinReplayInput.places`. Keep the following evidence at the
+position.
+
+* The child's current frames sit above the fixed suffix on the
+  starter. The first activation persists on the isolated side at
+  completion and has then been dropped on the starter. Keep the
+  origin counts by subtree and track activation starts and ends.
+* Project each copy to its reached target, each ordinary access to its
+  program place and each release to its source. Keep changes to the
+  store by their writes and activation events. A changed field can
+  leave a sibling's slot available without preserving the whole record.
+* Keep program releases and the cleanup of objects created during
+  the segment in order. Account separately for cleanup of older
+  objects. Keep the lifetime evidence needed for later reads and
+  for the final comparison, including a creation followed by cleanup.
+
+| Item | Proposed statement | Evidence it supplies |
+| --- | --- | --- |
+| #1166 | `MemberReplayEntry` | Initialize the position using the two given launches and the earlier-sibling path. Supply identity, freshness, holding and birth facts. Use #1127's correspondence already in `JoinLaunch`. |
+| #1167 | `MemberReplayAccess` | Transfer the reached operands and successful row, preserving control and corresponding storage updates. Include the local update facts for control destinations and releases. |
+| #1168 | `MemberReplayControl` | Given the access and cleanup statements, advance one varied step to a new position by a finite starter segment. Handle calls, nested in-order entries, origin-indexed effects and both kinds of return. |
+| #1169 | `MemberReplayCleanup` | Supply lifetime and pending-step transfer, including finite advancement through unmatched old-object cleanup in either direction and protection of fresh objects as in section 4. |
+| #1170 | `MemberReplayStorage` | From the completed position recover the copy values and the two other-storage clauses at that very endpoint, using changes, separation and lifetime facts. |
+
+In #1130 initialize the position with #1166 and induct over the
+finite `StepsAlone` derivation in `JoinReplayInput.isolated`. Give
+#1168 the statements of #1167 and #1169 as explicit premises. At
+each step, pass the remaining path to #1168, append its segment to
+the starter's path and continue at its endpoint. Cleanup owed only
+by the isolated child may correspond to an empty segment. Each
+starter step in the segment has the child's origin prefix. In the
+reflexive case the given completion exposes the continuation,
+activation and count facts. Use #1170 there with the same machine
+to construct `JoinReplayed`. This fixes one birth, one path for all
+cells and one endpoint for both storage clauses. The implication
+leaves all five statements open.
 
 **How the frame lemmas divide.** A strand's step is not only a row's
 control: `stepStrand` also steps by an owed release or end of life and by
