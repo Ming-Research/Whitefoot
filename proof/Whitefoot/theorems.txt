@@ -189,6 +189,8 @@ RowSelectionKept L4 open
 # in OwnProofs/RowCreate.lean, each an item after #920, whose shared lemmas
 # OwnProofs/RowNext.lean holds
 GotoStepAgrees L4 open
+# #1085 createStepAgrees_of_obligations proves this from RowEventsAgree,
+# SuspendedFramesAgree, CreateKeepsSuspended and ReachableWellFormed.
 CreateStepAgrees L4 open
 
 # #926 OwnProofs/Joins.lean
