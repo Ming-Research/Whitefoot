@@ -168,16 +168,18 @@ NodropNeverReleased L4 open
 RowEventsAgree L4 open
 HeldFitsWithHoles L4 proved heldFitsWithHoles
 
-# #921 OwnProofs/RowEstablished.lean, block D, part 4
+# #921 OwnProofs/RowEstablished.lean, block D, part 4a
 RowLiveFit L4 open
 RowEntryTargetsFit L4 open
 RowTemporariesFit L4 open
-RowOwnersLive L4 open
 RowEntriesApart L4 open
 RowEntriesTyped L4 open
 RowHeldWellFormed L4 open
 RowEntryHolder L4 open
 RowLastBinding L4 open
+
+# #1013 OwnProofs/RowOwners.lean, block D, part 4b
+RowOwnersLive L4 open
 
 # #922 OwnProofs/RowInvalidation.lean, block D, part 5
 RowInvalidationSound L4 open

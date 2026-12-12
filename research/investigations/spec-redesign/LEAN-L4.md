@@ -70,9 +70,9 @@ defect of a rule of `spec/next/` itself is amended there as a draft rule is.
 Block D is about four thousand lines of Lean by item 817's count of its
 lemmas, an estimate. The current `Ev` has nineteen constructors, each judged against
 every conjunct of the invariant, and the three statements were false as
-written at six places ("Block D's instances" below). It is proved in eight
+written at six places ("Block D's instances" below). It is proved in nine
 parts, each an item: part 1 first, parts 2 and 3a together once it has
-merged, parts 4, 5 and 6 together once part 2 has merged, and parts 3b and 3c
+merged, parts 4a, 4b, 5 and 6 together once part 2 has merged, and parts 3b and 3c
 together once part 3a has merged. Part 3 was one item, 920, until its
 research found the self transfer's step false under the shared definitions
 ("The handoff at a self transfer and the two writes of a creation (#920)"
@@ -84,11 +84,12 @@ premise.
 | Part | File | What it does | Premises it may take |
 | --- | --- | --- | --- |
 | 1 (item 817) | `Realizes.lean`, `References.lean`, `OwnProofs/Interface.lean`, `OwnProofs/Common.lean` | the six corrections of "Block D's instances", and the shared lemmas: a frame's agreement is the same under the valuations before and after a step of a realized run (`frameAgrees_of_capturesKept`), and the agreement of a frame and of the frames that wait depends on a machine only through its store, its trace and the frames' valuations | none |
-| 2, the skeleton | `OwnProofs/RowSteps.lean` | Proves `HeldFitsWithHoles` and derives `RowEventsAgree` from the eleven statements below by `rowEventsAgree_of_obligations` | parts 4 to 6 |
+| 2, the skeleton | `OwnProofs/RowSteps.lean` | Proves `HeldFitsWithHoles` and derives `RowEventsAgree` from the eleven statements below by `rowEventsAgree_of_obligations` | parts 4a, 4b, 5 and 6 |
 | 3a (item 920), the steps' corrections | `Realizes.lean`, `OwnStatements.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowNext.lean` | the five corrections of the handoff (item 920's section below), the statement `CreateKeepsSuspended`, and the lemmas parts 3b and 3c share | none |
 | 3b, a step to a node of its function | `OwnProofs/RowNext.lean` | `GotoStepAgrees`, the transfer's edge to node 0 included; part 2's correction of a claim's write (item 1010), which it waited for, is merged | `RowEventsAgree`, E's `EdgeKeepsAgreement`, F's `SuspendedFramesAgree` |
 | 3c, a creation | `OwnProofs/RowCreate.lean` | `CreateStepAgrees` | `RowEventsAgree`, E's `EdgeKeepsAgreement`, F's `SuspendedFramesAgree` and `CreateKeepsSuspended`, part L1's `ReachableWellFormed` |
-| 4 (item 921), what a node's events establish | `OwnProofs/RowEstablished.lean` | `RowLiveFit`, `RowEntryTargetsFit` and `RowTemporariesFit` from `fitsAfter`, then `RowOwnersLive`, `RowEntriesApart`, `RowEntriesTyped`, `RowHeldWellFormed` (conjunct 9), `RowEntryHolder` and `RowLastBinding` | B's |
+| 4a (item 921), what a node's events establish | `OwnProofs/RowEstablished.lean` | `RowLiveFit`, `RowEntryTargetsFit` and `RowTemporariesFit` from `fitsAfter`, then `RowEntriesApart`, `RowEntriesTyped`, `RowHeldWellFormed` (conjunct 9), `RowEntryHolder` and `RowLastBinding` | B's |
+| 4b (item 1013), ownership after a row | `OwnProofs/RowOwners.lean` | `RowOwnersLive` covers both the binding roots and the pending destination | none |
 | 5 (item 922), the judgment's soundness | `OwnProofs/RowInvalidation.lean` | `RowInvalidationSound` gives the absence of invalidation of the selected places and the range path at one access | B's, `OverlapSound` with its bounds read from the store |
 | 6 (item 923), what a write keeps | `OwnProofs/RowKept.lean` | `RowSelectionKept` transports the same reference and location across an access | part 5 supplies `RowAccess.Keeps` at each use |
 
@@ -103,9 +104,9 @@ update mark (default `false`). Ordinary rows still use `.consume p k`.
 Patterns that handle both kinds of consumption use `.consume p k mark`.
 
 For each valid output holder, `rowSelected_at_finish` follows those prefixes
-whose suffix contains no binding of the holder. On entry, part 4 gives
+whose suffix contains no binding of the holder. On entry, part 4a gives
 membership in the input holders and the input agreement gives the selection.
-At a last binding, part 4 supplies a new selection. At each later access the
+At a last binding, part 4a supplies a new selection. At each later access the
 proof passes part 5's result to part 6. `RowSelected` keeps the same held
 value, targets, range base and static location, with bounds and existence in
 the current store and validity in the trace so far. The fit and typed
@@ -231,12 +232,14 @@ scope in every predecessor of a join and in the scope that enters a loop, and
 a self transfer rejects nothing, so a binding in scope on one path only, a
 body's binding live on a backedge, or a local live at a transfer would hold an
 owner the state holds dead. Its second clause rests on the three parts of
-`resultsLandDead` in `programFormed`, with the first clause and the fit
-conjunct at the node's entry: a `.share` binder or a non-tail call's
-destination is dead before the event, so it holds no owner by the first
-clause, or is primitive, so its value does no release work by its fit; an
-update's target is consumed by the update's first argument, so it is vacant
-from the row on, or is primitive. A callee writes no hole of its caller
+`resultsLandDead` in `programFormed` together with ownership during the row
+and the check of what the step leaves. A `.share` binder or a non-tail
+call's destination is dead before the event or has primitive type. An
+update takes its target as the first argument or copies a primitive.
+The take leaves the target vacant. Where the graph relies on primitive
+type, `pendingFit` checks the shape of any value remaining there. The
+entry fit alone cannot justify an earlier write in the same row.
+A callee writes no hole of its caller
 (block F's `WritesUnderRow`, `CallAliasing` and `waitsHeld`, as for the fit
 conjunct). Both clauses are the owner's answer to item 821's question
 `scope-agreement` (option 1): the facts are of the graph, which part L2's
@@ -1623,6 +1626,25 @@ consuming selection names every covered temporary. In both cases
 `evTempReleases` lists only those for which it finds a type.
 These are gaps in the premises on the graph and its execution. The
 fixtures do not establish that any source program has such a lowering.
+
+On `f4e9bae52` (`proof` run 48996441877) the five exclusions failed,
+including a missing struct field and a box left at a copied update's
+target. The controls include a consuming arm of `Either`. It selects
+variant 0's field 0, checks the payload in the temporary and requires
+the control to list its release even when the payload has no release
+work. Rejecting every consuming arm with a covered field on the trial
+revision `7280e2e88` failed this control (`proof` run 48996438886).
+
+The graph now requires each covered field's type and the type of
+every displaced value. The assignment uses liveness after its right
+side, so a whole reinitialization creates no such obligation. This also
+excludes the displacement through undeclared `z` at (1, 1) in
+`unresolvedWrite`, in addition to its initialization at (1, 0).
+On `96d5d0258` (`proof` run 48996841692) checking the pending value
+even for a nonprimitive declaration also excluded the two handle
+overwrite examples at execution. Their graph already fails
+`resultsLandDead`. The step's check now covers just the primitive case,
+preserving the independent evidence for the graph requirement.
 
 ### Block E's corrections (#818)
 

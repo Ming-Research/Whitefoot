@@ -721,7 +721,7 @@ def HeldFitsWithHoles : Prop :=
     (b : Body Ty) (x : String) (v : Held),
     heldFits tc s [] b x v = true → heldFits tc s holes b x v = true
 
-/-! ### Part 4 (#921), the facts the row establishes -/
+/-! ### Part 4a (#921), the facts the row establishes -/
 
 /-- Each live own-mode binding fits its declared type after the row, apart
 from the pending destination [OWN-17, WIN-1, OP-12]. -/
@@ -740,13 +740,6 @@ parameter's mode and shape [FN-1, FN-10]. -/
 def RowTemporariesFit : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
     temporariesFit d.R.tc d.store d.b d.f.act d.ctl.pendingDest.toList = true
-
-/-- Only live owners, argument temporaries and places owed release hold
-release work in this frame, and its pending destination holds none
-[OWN-17, FN-10, STOR-3, OP-12]. -/
-def RowOwnersLive : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
-    ownersLive d.store d.b d.f.act d.ctl.pendingDest.toList d.ctl.releasedPlaces d.output = true
 
 /-- After the row, different parameters' effect paths remain apart where
 one writes, including the next activation's arguments [EFF-5, FN-10]. -/
@@ -783,6 +776,15 @@ def RowLastBinding : Prop :=
     ∀ (x : RowAccess d) (h : Holder Ty), x.Matched → x.Survives h →
     BindsRoot (.binding d.f.act h.name) x.added →
     ∃ w, RowSelected d h x.after (x.prior ++ x.added) w
+
+/-! ### Part 4b (#1013), ownership after a row -/
+
+/-- Only live owners, argument temporaries and places owed release hold
+release work in this frame, and its pending destination holds none
+[OWN-17, FN-10, STOR-3, OP-12]. -/
+def RowOwnersLive : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
+    ownersLive d.store d.b d.f.act d.ctl.pendingDest.toList d.ctl.releasedPlaces d.output = true
 
 /-! ### Part 5 (#922), survival in the analysis implies survival at this access -/
 
