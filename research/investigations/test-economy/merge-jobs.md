@@ -721,3 +721,49 @@ the tests or their outcomes differ, or if either its own measured work
 or its whole test stage fails to fall in both orders. Include a cold
 build per host. This measures the test stage with instrumentation.
 Any selected change still needs a complete job comparison.
+
+### Repair checks on December 12
+
+[Run 48971407940](https://github.com/Ming-Research/Whitefoot/actions/runs/48971407940)
+at `f66e0b291` compared the original `checked` loop against
+`crate::in_parallel` around the same guarded single-source check. Both
+orders passed the same 1,266 tests per process. The ordered results and
+printed diagnostics for the 439 active and 27 draft pairs matched byte
+for byte. The initializer timers cover `checked` alone. The test stage
+includes all the other work of part 2. Times in seconds are ordinary /
+parallel after one cold build on each host.
+
+| Job | CPU | First | Build | Active | Draft | Test stage |
+|---|---|---|---:|---:|---:|---:|
+| 150622868228 | 9V74 | ordinary | 148.80 | 28.76 / 29.69 | 2.92 / 1.64 | 101.38 / 103.26 |
+| 150622868010 | 6975P-C | parallel | 146.37 | 25.80 / 25.53 | 2.70 / 1.34 | 87.49 / 89.33 |
+
+The draft pairs alone finished sooner in both orders. The whole part
+took longer in both, so keep the sequential loop.
+
+### Corpus checks on December 12
+
+Part 1 in the same run replaced contiguous chunks with the existing
+ordered worker helper for the case walk. Both arms checked 3,237 cases
+and passed the same eleven tests. The inner timer covers `over_cases`,
+the outer one the body of the shared initializer in `kernel_corpus.rs`.
+Seconds below are fixed chunks / worker assignment. Both verbose builds
+showed `-C opt-level=3 -C lto=off` and `-C debug-assertions=on`, with
+no incremental directory. The gate profile also sets overflow checks.
+
+| Job | CPU | First | Build | Walk | Initializer | Test stage |
+|---|---|---|---:|---:|---:|---:|
+| 150622868384 | 6975P-C | fixed | 151.19 | 58.10 / 50.89 | 58.11 / 50.90 | 71.11 / 63.89 |
+| 150622868325 | 7763 | worker | 180.98 | 85.30 / 78.22 | 85.32 / 78.24 | 104.46 / 97.53 |
+
+Use the ordered helper in `over_cases`. Each worker takes the next
+case when free and results return in input order. The walk and the full
+test stage both fell in both orders. The second caller is the separate
+certificate check in part 3. The initial screen did not time it.
+
+Repeat the complete eight-job comparison against `b98b807f7` with the
+same criteria and the arms listed in reverse order. Compare the
+certificate check against the unchanged fixed-chunk implementation
+on the same executable as well. Require the same case selection,
+results and assertions. Report any cost in part 3 separately and keep
+the worker change only if the complete unit family still improves.
