@@ -2676,9 +2676,9 @@ discharges the hypotheses.
 | 2, the cover (item 929) | `OwnProofs/Cover.lean` | `WritesUnderRow` and `EffectCover` from one place selected by a write entry below an entry target | none |
 | 3, calls and returns (item 930) | `OwnProofs/CallSteps.lean` | `CallEntryAgrees` and `ReturnAgrees` | D's `RowEventsAgree`, E's `EdgeKeepsAgreement`, `SuspendedFramesAgree`, B's `OverlapSound`, and the soundness of `mayProperPrefix` for a call's written paths |
 | 4, shared corrections (item 931) | `OwnStatements.lean`, `Realizes.lean`, `proof/Fixtures/OwnershipTesting.lean` | Resume edges, actual reference arguments and checks of the originating call, transfer, binding and update records | No theorem |
-| 4, waiting conditions (item 1082) | `Realizes.lean`, `OwnProofs/Interface.lean`, ownership fixtures | Call and update checks, the waiting relation and the three statements for the following items | No preservation theorem |
-| 4, older callers (item 1146) | `OwnProofs/` | Earlier references and saved destinations exclude newer activations | Realized reachable executions, with the machine's well-formedness if needed |
-| 4, the row (item 1144) | `OwnProofs/Waiting.lean` | `SuspendedFramesAgree` | Item 1146, D's `RowEventsAgree`, with `writesUnderRow` and B's proved lemmas |
+| 4, waiting conditions (item 1082) | `Realizes.lean`, `OwnProofs/Interface.lean`, `OwnProofs/Waiting.lean`, ownership fixtures | Call and update checks, the waiting relation, preservation under narrower writes and the implication for `UpdateEntryApart` | Selection of the callee's writes and soundness of the comparison at the call |
+| 4, older callers (item 1146) | `OwnProofs/` | `WaitingStackOrder` excludes references and saved destinations into newer activations | Realized reachable executions, with the machine's well-formedness if needed |
+| 4, the row (item 1144) | `OwnProofs/Waiting.lean` | `SuspendedFramesAgree` and `WaitingDestApart` | Item 1146, D's `RowEventsAgree`, with `writesUnderRow` and B's proved lemmas |
 | 4, creation (item 1145) | `OwnProofs/` | `CreateKeepsSuspended` | Item 1146, D's `RowEventsAgree` and L1's `ReachableWellFormed` when reusing `Creation.installed_at` |
 | 4, call aliasing (starting with item 1083) | `OwnProofs/Aliasing.lean` | Stable segment boundaries, preservation of the originating call's cover, then `CallAliasing` | D's `RowEventsAgree` and `FramesAgree`, with `writesUnderRow` and B's proved lemmas |
 
@@ -3267,8 +3267,11 @@ reproduction of the counterexamples and the comparisons above.
 #### Selected call conditions and proof interfaces (#1082)
 
 The [comparison after merging the release-walk proof](https://github.com/Ming-Research/Whitefoot/actions/runs/49001321161)
-also passed at `752471cb4`. The following are the selected changes to
-make. The examples above still describe the uncorrected conditions.
+also passed at `752471cb4`. The examples above describe the uncorrected
+conditions. The [regression run](https://github.com/Ming-Research/Whitefoot/actions/runs/49007222283/job/150737562085)
+at `1542020e3` showed the old model missing the failures at suspension,
+in the substituted row, in the waiting pair and at the actual update.
+The common checks now implement the following choices.
 
 * A row that suspends its activation for a call or update leaves no
   reference in that activation's self-tail argument temporaries. Inspect
@@ -3303,18 +3306,19 @@ state lookup and absence of prepared references outside that traversal.
 The upper list can be empty, as in `interveningRead`. Keep each clause
 testable on its own, as in `Fixtures/OwnershipCounterexamples.lean`.
 
-The proposed helper for #1144 fixes the waiting activation, its row
+`WaitingView` fixes the waiting activation, its row
 selections, live bindings, valid references with their targets and bases,
 and the saved destination with its return condition. If every new write
-is covered by some old write, all four checks should carry over. By
+is covered by some old write, all four checks carry over. By
 `ov_covers_iff` and `ov_covers_trans` in `OwnProofs/Overlap.lean`, a
 descendant has the same root and inherits coverage. If it were a strict
 prefix of a target, its ancestor would be one too (`machineRel` in
 `Interface/Relations.lean`). Coverage of a range base also propagates
 back to the ancestor, even for an empty range. `ov_apart_of_covers`
-preserves separation from the fixed destination. Prove this first for
-one write and then for the list. Establishing that a particular transfer
-meets these hypotheses still belongs to the step proof.
+preserves separation from the fixed destination. `WaitingView.allows_of_cover`
+handles one write. `WritesNarrow.keeps` and `WritesNarrow.apart` lift
+the four checks and strict separation respectively to lists. Establishing
+that a particular step narrows the writes still belongs to #1144.
 
 #### Shared return point and individual writes (#1082)
 
@@ -3385,17 +3389,30 @@ at `3e691ed0b`. The [proof run](https://github.com/Ming-Research/Whitefoot/actio
 at `ca2335bb7` passed with `updateMatches`. It locates the read by
 skipping the accesses of earlier events and those resolving the target.
 It also checks the old value and destination. Neither change was in
-`10120efcc`. Reuse the merged check when present, adding only the
-missing clauses. Keep a single implementation when the changes meet.
+`10120efcc`. The common implementation uses `updateMatches` and keeps
+both sets of regression cases. The production comparisons and direct
+observations of suspension, saved places and possible writes replace
+the exploratory `targetApart` and `reservationChecks`. The latter's
+blanket comparison would also exclude the ordinary branch above.
 
-For #1146, state the fact at each cut of a reached stack into a prefix,
+`UpdatePush` ties the last event to the original node, successful row,
+call control and pushed destination. `UpdatePush.selected` gets the
+actual selection from realization. `updateEntryApart_of_selections`
+uses the comparison at that event for a copy. Its explicit input
+`UpdatePush.writeSelections` asks the call proof for the substituted
+path behind each entry write, the comparison for a consumption and
+soundness of separation for the two selections. `UpdateEntryApart`
+remains open until that input is supplied. `WaitingDestApart` carries
+the conclusion between the same two activations across a step.
+
+For #1146, `WaitingStackOrder` states the fact at each cut of a reached stack into a prefix,
 a frame and its older callers. Each older activation differs from the
 frame's. References stored in older bindings, including entry copies and
 range bases even for empty ranges, cannot name the frame's activation.
 The destinations saved in that frame and in older frames cannot name it
 either. The machine stores a caller's return position in the frame it
 pushes (`Interpreter.lean`, `applyControl`). A destination saved in a
-younger frame may therefore name this activation. Include the version
+younger frame may therefore name this activation. The statement covers the case
 for the store after a successful running row, before control installs a
 result. Only the previously saved destinations are subject to this
 condition. The row's new destination can be local.

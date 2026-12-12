@@ -16,9 +16,9 @@ is not defined, which gives no machine.
 
 Part 2 covers `WritesUnderRow` and `EffectCover` in `Cover.lean` (#929).
 Part 3 covers `CallEntryAgrees` and `ReturnAgrees` in `CallSteps.lean` (#930).
-Part 4 shares the argument and resume-edge corrections (#931) between
-`SuspendedFramesAgree` and `CreateKeepsSuspended` in `Waiting.lean` (#1082)
-and `CallAliasing` in `Aliasing.lean` (#1083).
+Part 4 shares the argument and resume-edge corrections (#931) with
+`CallAliasing` (#1083). The call checks and waiting lemmas (#1082) feed
+the stack order (#1146), row preservation (#1144) and creation (#1145).
 `research/investigations/spec-redesign/LEAN-L4.md`, "Block F's parts", gives
 what each proves and may take as a premise.
 -/

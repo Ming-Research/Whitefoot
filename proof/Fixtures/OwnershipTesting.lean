@@ -891,7 +891,7 @@ def waitingArgumentKinds : Option (List Bool) := do
   let values : List (Option Held) := [none, some (.owned (u 7)), some (.ref base), some (.range base [])]
   return values.map fun h =>
     let store := without.setRoot (.binding g.act (tempName "arg" 2)) h
-    waitsHeld cells interveningRead.prog interveningRead.pr store 1 g.point.2 g.act 2 f.act
+    waitsHeld cells interveningRead.prog interveningRead.pr store 1 g.point.2 g.act 2 f.act f.dest
 
 #eval expectEq "argument kinds while waiting" waitingArgumentKinds (some [true, true, false, false])
 #guard tailCallsTransfer handedOff.prog && [keptSlot, lostSame, lostNext].all fun L => !tailCallsTransfer L.prog
@@ -1030,54 +1030,70 @@ the caller has to exempt the field that holds the allocation. -/
   (selectedDestination otherDestination, waitingAt otherDestination (1, 4))
   (some (true, false, true), some (true, [], ["function 0 node 2"]))
 
-/-! ## Comparing restrictions at suspension [FN-10, EFF-5] -/
+/-! ## The direction of the waiting-frame obligations -/
 
-/-- A static comparison with each substituted write, including at
-an update that reads its first argument. -/
-def targetApart (L : Lowered) : Bool :=
-  programEvsAll cells L.pr L.prog fun _ _ c a e =>
-    match e with
-    | .update p _ _ ws =>
-      (resolve a p).all fun l => ws.all fun w =>
-        (resolve a w).all fun other => !overlapsLoc c.tc c.proves l other
-    | _ => true
+/-- Inspect every cut before a step and just after its row, on the same stack. -/
+def orderedAt (L : Lowered) (pt : Pt) : Bool := Id.run do
+  let some (m, _, .ok store _ _) := stepAt L pt | return false
+  let some (st, _) := rootFrame m | return false
+  let rec ordered : List (Frame Pt) → Bool
+    | [] => true
+    | f :: rest => olderFramesOutside m.store f rest && olderFramesOutside store f rest && ordered rest
+  return ordered st.frames
 
-/-- Observe each adjacent pair while the upper frame runs. Compare
-excluding prepared references with protecting them as valid holders.
-Check the actual destination independently of both. -/
-def reservationChecks (L : Lowered) (m : Machine Pt) : List String :=
-  m.strands.flatMap fun st =>
-    (st.frames.zip (st.frames.drop 1)).flatMap fun (above, g) =>
-      match L.prog[above.point.1]? with
-      | none => ["no body"]
-      | some b =>
-        let ws := writeEntryPlaces m.store b above.act
-        let refs := (m.store.activationRoots g.act).filterMap fun r => do
-          let .binding _ x := r | none
-          let h ← m.store.root? r
-          guard (isArgName x && h.targets.isSome)
-          return h
-        let conflict := refs.any fun h => ws.any fun w =>
-          (h.targets.getD []).any (machineRel.properPrefix w) || h.base.any w.covers
-        (if refs.isEmpty then [] else ["prepared"]) ++
-          (if conflict then ["unprotected"] else []) ++
-          (if above.dest.any fun d => ws.any (d.overlaps ·) then ["destination"] else [])
+#guard orderedAt narrowRowDelegate.low (2, 0) && orderedAt (rangeCall 0) (1, 0) &&
+  orderedAt joinedDestination (1, 4) && orderedAt joinedDestination (2, 0) &&
+  orderedAt createBelowCaller (1, 0)
 
-def restrictions (L : Lowered) : Bool × Bool × List String :=
-  (tailCallsTransfer L.prog, targetApart L,
-    (findingsRun reservationChecks L 400 (Machine.start L) []).eraseDups)
+/-- The younger frame can return into its caller. No older reference
+or previously saved destination can name the younger frame. -/
+def reversedOrder : Option (List Bool) := do
+  let (m, _) ← arrival joinedDestination (2, 0)
+  let (st, f) ← rootFrame m
+  let [_, g, outer] := st.frames | none
+  let young := Place.binding f.act "old"
+  let localPlace := Place.binding g.act "x"
+  guard (f.dest == some (localPlace.below [0]))
+  let changed := fun name h =>
+    olderFramesOutside (m.store.setRoot (.binding g.act name) (some h)) f [g, outer]
+  return [olderFramesOutside m.store f [g, outer], olderFramesOutside m.store g [outer],
+    changed "r" (.ref young), changed (entryName "p") (.range young []),
+    changed (tempName "arg" 0) (.range localPlace [young]),
+    olderFramesOutside m.store { f with dest := some young } [g, outer],
+    olderFramesOutside m.store f [g, { outer with dest := some young }],
+    olderFramesOutside m.store f [{ g with act := f.act }, outer]]
 
-#eval expectNone "accepted executions excluded" (acceptedRuns.filterMap fun (n, c, _) =>
-  if restrictions c.low == (true, true, []) then none else some n)
-#guard [handedOff, siblingDestination, readDestination, updateWithWrite, waitingUpdate, createBelowCaller,
-  joinedDestination, otherDestination].all fun L => restrictions L == (true, true, [])
-#guard [lostSame, lostNext, keptSlot].all fun L =>
-  restrictions L == (false, true, ["prepared", "unprotected"])
-#eval expectEq "read before handoff" (restrictions interveningRead) (false, true, ["prepared"])
-#eval expectEq "capture and return without suspension" (restrictions argAtReturn) (false, true, [])
-#eval expectEq "writing over the destination" (restrictions coveredDestination) (true, false, ["destination"])
+#eval expectEq "order of references and saved results" reversedOrder
+  (some [true, true, false, false, false, false, false, false])
+
+example (v : WaitingView) (x y d : Place) (h : [x, y].all v.allows = true)
+    (sep : [x, y].all (apartFromDest (some d)) = true) :
+    [y, x.below [0], y].all v.allows = true ∧
+    [y, x.below [0], y].all (apartFromDest (some d)) = true := by
+  have narrow : WritesNarrow [x, y] [y, x.below [0], y] := by
+    intro q hq
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hq
+    rcases hq with eq | eq | eq <;> subst q
+    · exact ⟨y, by simp, ov_covers_refl _⟩
+    · exact ⟨x, by simp, ov_covers_below _ _⟩
+    · exact ⟨y, by simp, ov_covers_refl _⟩
+  exact ⟨narrow.keeps h, narrow.apart sep⟩
+
+example (d : Place) (ws : List Place) (h : ws.all (apartFromDest (some d)) = true) :
+    ([] : List Place).all (apartFromDest (some d)) = true :=
+  WritesNarrow.apart (by intro q hq; cases hq) h
 
 /-! ## The same function, resume point and whole primitive destination [OP-12] -/
+
+/- Only a whole primitive own binding in this activation can rely on
+`ownersLive` alone. Check each part of that condition independently. -/
+#guard (let b : Body String := { locals := [("x", "u64", .own), ("y", "Pair", .own), ("r", "u64", .ref)] }
+        let a : ActId := ([], 1)
+        let x := Place.binding a "x"
+        let protect := protectedDest cells b a
+        protect (some x) == none && protect none == none &&
+          [x.below [0], Place.binding ([], 0) "x", Place.binding a "y", Place.binding a "r"].all
+            fun d => protect (some d) == some d)
 
 def mixedDestination (ordinary : Bool) (updateArg : String) : Lowered :=
   { prog := [{
@@ -1116,7 +1132,7 @@ def mixedReservation (L : Lowered) (written : String) : Option (Bool × Bool × 
     guard (g.act == caller.act && g.point == (0, 4) && f.point.1 == 1 && f.dest == some d)
     let [w] := writeEntryPlaces m.store cb f.act | none
     guard (w == q)
-    return !(d.overlaps w)
+    return apartFromDest (some d) w
   let entry ← pick L {} before
   let after ← pick L {} entry
   let .owned old ← entry.store.get? q | none
@@ -1151,9 +1167,9 @@ def pairUpdate (both : Bool) : Lowered :=
       nodes := [write 1 1] ++ (if both then [write 0 2] else []) ++
         [nd [.ret (some (.leaf (bare (B "old")))) none] []] }] }
 
-#guard runPremises (pairUpdate false) && cleanRun (pairUpdate false) && targetApart (pairUpdate false)
+#guard runPremises (pairUpdate false) && cleanRun (pairUpdate false)
 #guard [pairUpdate true, mixedDestination false "x"].all fun L =>
-  judgedPremisesHold L && runChecks L && !targetApart L
+  judgedPremisesHold L && runChecks L
 #eval expectEq "second write to the copied field" (premisesMissed (pairUpdate true)) ["refArgsApart"]
 #eval expectEq "update with a shared resume point" (premisesMissed (mixedDestination false "x")) ["refArgsApart"]
 

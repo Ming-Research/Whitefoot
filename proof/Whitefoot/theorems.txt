@@ -213,8 +213,15 @@ CallEntryAgrees L4 open
 ReturnAgrees L4 open
 
 # Block F's part 4 shares #931's argument and resume-edge corrections.
-# #1082 OwnProofs/Waiting.lean
+# #1082 OwnProofs/Waiting.lean proves updateEntryApart_of_selections
+# from the call proof's selection and separation obligations (#930).
+UpdateEntryApart L4 open
+# #1146 Earlier activations and their references and destinations
+WaitingStackOrder L4 open
+# #1144 Rows and saved update destinations
 SuspendedFramesAgree L4 open
+WaitingDestApart L4 open
+# #1145 The state and handle writes after a creation
 CreateKeepsSuspended L4 open
 
 # #1083 OwnProofs/Aliasing.lean

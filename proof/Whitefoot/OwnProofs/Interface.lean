@@ -10,8 +10,9 @@ each strand agrees with the analysis's state on entry to its node
 (`frameAgrees`), the running frame with that state, but at the places whose
 releases its strand owes, and a frame waiting on a call with the state on
 entry to the node it resumes at, but at the places the frames above it write
-on their return (`Frame.dest`); and each waiting frame covers, and keeps its
-references and dead bindings apart from, what the frame above it may write
+on their return (`Frame.dest`). Each waiting frame holds no prepared
+reference arguments. It covers the possible writes of the frame above it
+and protects its valid references, dead bindings and reserved destination
 (`WaitsHeldAt`).
 
 `framesAgree_of_obligations` proves the invariant from one obligation per
@@ -236,58 +237,65 @@ def writeEntryPlaces (store : Store) (b : Body Ty) (act : ActId) : List Place :=
       names.flatMap fun x => (heldTargets store (.binding act x)).map (·.below e.path.below)
     else []
 
-/-- Whether each place a `writes` entry of the frame above, of body `ba` and
-activation `acta`, selects (`writeEntryPlaces`) is a place of the waiting
-activation `actg`, has a root that is no binding, or lies under a place a
-`writes` entry of the waiting frame's body `bg` selects. A root that is no
-binding, a named constant's or an object's state, is written by no step of a
-realized run (`Access.admitted`): a constant admits reads only, and a state a
-write only within an atomic statement on its object. -/
-def coverHeld (store : Store) (bg : Body Ty) (actg : ActId) (ba : Body Ty) (acta : ActId) : Bool :=
-  (writeEntryPlaces store ba acta).all fun e =>
-    (match e.root with
-     | .binding a _ => a == actg
-     | _ => true) ||
-      (writeEntryPlaces store bg actg).any (·.covers e)
+/-- One possible write of the frame above is local to the waiting
+activation, has no binding root, or is covered by its own writes. -/
+def coverHeld (act : ActId) (writes : List Place) (q : Place) : Bool :=
+  (match q.root with
+   | .binding a _ => a == act
+   | _ => true) || writes.any (·.covers q)
 
-/-- Whether no place a `writes` entry of the frame above selects is a proper
-prefix of a place a reference the waiting frame holds valid in `a` selects,
-or covers such a range reference's base: a write there could replace, move
-or release what the reference names [REF-2]. -/
-def protectHeld (store : Store) (a : AState Ty) (actg : ActId) (ba : Body Ty) (acta : ActId) : Bool :=
-  (writeEntryPlaces store ba acta).all fun e =>
-    a.holders.all fun h =>
-      h.invalid.isSome ||
-        (match store.root? (.binding actg h.name) with
-         | some held =>
-           ((held.targets.getD []).all fun t => !(machineRel.properPrefix e t)) &&
-             (match held.base with
-              | some b => !(e.covers b)
-              | none => true)
-         | none => true)
+/-- The selections of the references the waiting frame holds valid. -/
+def waitingRefs (store : Store) (a : AState Ty) (act : ActId) : List Held :=
+  a.holders.filterMap fun h =>
+    if h.invalid.isSome then none else store.root? (.binding act h.name)
 
-/-- Whether each place a `writes` entry of the frame above selects that is a
-place of the waiting activation `actg` is rooted at a binding its state `a`
-holds live: a frame above writes no value into a binding the waiting frame
-holds dead. -/
-def liveHeld (store : Store) (a : AState Ty) (actg : ActId) (ba : Body Ty) (acta : ActId) : Bool :=
-  (writeEntryPlaces store ba acta).all fun e =>
-    match e.root with
-    | .binding act x => act != actg || a.live.contains x
-    | _ => true
+/-- A content write may hit the selected place itself. For a range, even
+an empty one, the base is a proper prefix of its path [REF-2]. -/
+def protectHeld (refs : List Held) (q : Place) : Bool :=
+  refs.all fun h =>
+    (h.targets.getD []).all (fun t => !machineRel.properPrefix q t) &&
+      !(h.base.any q.covers)
 
-/-- Whether a frame of activation `actg` of function `fn`, waiting to resume
-at node `r`, waits on a call or an update of function `fa`, whose activation
-`acta` runs above it: one of its nodes has a last event that calls or
-updates through `fa` and a step that goes on at `r`; and what the frame above
-may write through its `writes` entries is in the waiting activation or under
-the waiting frame's own `writes` entries (`coverHeld`), no proper prefix of a
-place a reference it holds valid at `r` selects (`protectHeld`), and, in its
-activation, in a binding it holds live at `r` (`liveHeld`). Each reads only
-the references the frames hold, none of the waiting frame's arguments, which
-the frame above may have written since the call. -/
+/-- A write rooted in the waiting activation is in a live binding. -/
+def liveHeld (act : ActId) (live : List String) (q : Place) : Bool :=
+  match q.root with
+  | .binding a x => a != act || live.contains x
+  | _ => true
+
+/-- Strict separation of one possible write from a saved return place. -/
+def apartFromDest (dest : Option Place) (q : Place) : Bool :=
+  !(dest.any (·.overlaps q))
+
+/-- For an ordinary result in a whole local primitive binding, `ownersLive`
+already excludes release work there. A real update also proves strict
+separation at its call, including when the result has that shape [OP-12].
+The resume point alone cannot distinguish the two calls. -/
+def protectedDest (tc : TypeCells Ty) (b : Body Ty) (act : ActId) (dest : Option Place) : Option Place :=
+  match dest with
+  | some ⟨.binding a x, []⟩ =>
+    match b.decl? x with
+    | some (t, .own) => if a == act && tc.primitive t then none else dest
+    | _ => dest
+  | _ => dest
+
+/-- The part of the waiting frame needed for checking an upper write. -/
+structure WaitingView where
+  act : ActId
+  writes : List Place
+  refs : List Held
+  live : List String
+  dest : Option Place
+
+def WaitingView.allows (v : WaitingView) (q : Place) : Bool :=
+  coverHeld v.act v.writes q && protectHeld v.refs q &&
+    liveHeld v.act v.live q && apartFromDest v.dest q
+
+/-- The caller can resume at `r` from a call to `fa`, holds no prepared
+reference arguments, and protects its bindings, references and saved result
+against each possible write of the frame above it. The edge witnesses
+resumption only. The destination comes from the actual pushed frame. -/
 def waitsHeld (tc : TypeCells Ty) (prog : Program Ty) (pr : Nat → Nat → Query Ty → Bool) (store : Store)
-    (fn r : Nat) (actg : ActId) (fa : Nat) (acta : ActId) : Bool :=
+    (fn r : Nat) (actg : ActId) (fa : Nat) (acta : ActId) (dest : Option Place) : Bool :=
   match prog[fn]?, prog[fa]? with
   | some bg, some ba =>
     let calls : Bool :=
@@ -300,9 +308,12 @@ def waitsHeld (tc : TypeCells Ty) (prog : Program Ty) (pr : Nat → Nat → Quer
              | some (.update _ f _ _) => f == fa
              | _ => false)
         | none => false
-    calls && coverHeld store bg actg ba acta &&
+    calls && noPreparedRefs store actg &&
       (match ((analyzeBody tc (pr fn) bg).pass.ins[r]?).bind id with
-       | some a => protectHeld store a actg ba acta && liveHeld store a actg ba acta
+       | some a =>
+         let v : WaitingView := ⟨actg, writeEntryPlaces store bg actg, waitingRefs store a actg,
+           a.live, protectedDest tc bg actg dest⟩
+         (writeEntryPlaces store ba acta).all v.allows
        | none => false)
   | _, _ => false
 
@@ -371,12 +382,11 @@ def FrameAgreesAt (R : Realized C P Ty) (m : Machine P) (frames : List (Frame P)
     frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy frames) b f.act holes releasing a = true
 
 /-- Frame `g` of `m` waits on the call that runs frame `above`, and what
-`above` may write through its `writes` entries is covered by `g`'s, keeps the
-references `g` holds valid, and is in no binding `g` holds dead
-(`waitsHeld`). -/
+`above` may write is covered, preserves valid references, avoids dead
+bindings and respects the result place saved in `above.dest` (`waitsHeld`). -/
 def WaitsHeldAt (R : Realized C P Ty) (m : Machine P) (g above : Frame P) : Prop :=
   ∃ fn r fa ja, R.nodeOf g.point = some (fn, r) ∧ R.nodeOf above.point = some (fa, ja) ∧
-    waitsHeld R.tc R.prog R.pr m.store fn r g.act fa above.act = true
+    waitsHeld R.tc R.prog R.pr m.store fn r g.act fa above.act above.dest = true
 
 /-- The frames of the stack `frames` below `above` wait on calls and agree,
 each but at the places `holes` the frames above it write on their return, and
@@ -828,7 +838,98 @@ def EdgeKeepsAgreement : Prop :=
     R.stateAt fn k = some a → frameAgrees R.tc val store trace rootTy b act holes releasing o = true →
     frameAgrees R.tc val store trace rootTy b act holes releasing a = true
 
-/-- Block F, part 4 (#1082): a realized row step of a running frame that agrees
+/-- At a cut just above `f`, older bindings cannot name its activation.
+This includes entry copies and argument temporaries, and the base of an
+empty range. The result for an older caller is saved in the callee, so
+the destination check starts at `f` itself. -/
+def olderFramesOutside {P : Type} (store : Store) (f : Frame P) (older : List (Frame P)) : Bool :=
+  let outside := outsideAct f.act
+  (f :: older).all (fun g => g.dest.toList.all outside) &&
+    older.all fun g =>
+      g.act != f.act && (store.activation g.act).all fun h =>
+        (h.targets.getD []).all outside && h.base.toList.all outside
+
+/-- The order of activations and references at every cut of a stack. -/
+def StackOrdered {P : Type} (store : Store) (frames : List (Frame P)) : Prop :=
+  ∀ younger f older, frames = younger ++ f :: older → olderFramesOutside store f older = true
+
+/-- Block F (#1146): the order holds on reaching the machine and in the
+store after a running row. Its new control destination has yet to be saved
+and may belong to the running activation. -/
+def WaitingStackOrder : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P),
+    R.Reached m →
+    (∀ st ∈ m.strands, StackOrdered m.store st.frames) ∧
+    (∀ s st f store evs ctl, RunningFrame R.code R.env m s st f →
+      R.result m st f = .ok store evs ctl → StackOrdered store st.frames)
+
+/-- An actual in-place update at the point that pushed the callee.
+The two nodes are looked up before the call and at entry. A common
+resume node does not identify which call ran. -/
+structure UpdatePush {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) where
+  before : Machine P
+  after : Machine P
+  strand : StrandId
+  st : Strand P
+  caller : Frame P
+  callers : List (Frame P)
+  store : Store
+  events : List RowEvent
+  callee : Frame P
+  args : List (String × Held)
+  dest : Place
+  resume : P
+  fn : Nat
+  j : Nat
+  fa : Nat
+  ctx : Ctx Ty
+  input : AState Ty
+  node : Node Ty
+  body : Body Ty
+  target : RPlace Ty
+  actuals : List (Arg Ty)
+  written : List (RPlace Ty)
+  step : R.StepFrom before strand st after
+  pending : st.pending = []
+  mode : st.mode = .run
+  frames : st.frames = caller :: callers
+  point : R.nodeOf caller.point = some (fn, j)
+  lookup : nodeAt? R.tc R.prog R.pr fn j = some (ctx, input, node)
+  last : node.evs.getLast? = some (.update target fa actuals written)
+  result : R.result before st caller = .ok store events (.call callee.point args (some dest) resume)
+  entry : R.nodeOf callee.point = some (fa, 0)
+  declared : R.prog[fa]? = some body
+  pushed : ∃ st', after.strand? strand = some st' ∧
+    st'.frames = callee :: { caller with point := resume } :: callers
+  saved : callee.dest = some dest
+
+/-- The call proof establishes strict separation at the actual update,
+including an update of a whole primitive binding [OP-12, EFF-5]. -/
+def UpdateEntryApart : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (u : UpdatePush R),
+    (writeEntryPlaces u.after.store u.body u.callee.act).all (apartFromDest (some u.dest)) = true
+
+/-- The writes of one particular adjacent pair while the caller waits.
+Its callee may have moved to another node or pushed a further frame. -/
+def Realized.WaitingWrites {C P Ty : Type} (R : Realized C P Ty) (m : Machine P)
+    (s : StrandId) (upper lower : ActId) (dest : Place) (ws : List Place) : Prop :=
+  ∃ (st : Strand P) (younger : List (Frame P)) (f g : Frame P) (older : List (Frame P))
+      (fn j : Nat) (b : Body Ty), m.strand? s = some st ∧
+    st.frames = younger ++ f :: g :: older ∧ f.act = upper ∧ g.act = lower ∧
+    f.dest = some dest ∧ R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧
+    ws = writeEntryPlaces m.store b upper
+
+/-- Block F (#1144): propagate separation for the saved destination as
+long as the same pair waits, without reselecting the place at resumption. -/
+def WaitingDestApart : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P)
+    (s : StrandId) (st : Strand P) (waiting : StrandId) (upper lower : ActId)
+    (d : Place) (old new : List Place),
+    R.StepFrom m s st m' → R.WaitingWrites m waiting upper lower d old →
+    R.WaitingWrites m' waiting upper lower d new →
+    old.all (apartFromDest (some d)) = true → new.all (apartFromDest (some d)) = true
+
+/-- Block F, part 4 (#1144): a realized row step of a running frame that agrees
 keeps the frames that wait on calls in agreement, but at the place the
 step's control writes later. What the step writes outside its activation is
 under a place a `writes` entry of the running frame's row selects
@@ -848,7 +949,7 @@ def SuspendedFramesAgree : Prop :=
     R.result m st f = .ok store evs ctl →
     (R.valuedAt m).SuspendedAgree (m.afterRow s store evs) st.frames ctl.pendingDest.toList f callers
 
-/-- Block F, part 4, which item 1082 proves beside `SuspendedFramesAgree`: a
+/-- Block F, part 4 (#1145): a
 realized row step that creates a shared object keeps the frames that wait on
 calls in agreement once its control has made its two writes, the new object's
 state root and the handle's binding `d` of the running frame's activation,

@@ -560,9 +560,9 @@ def premiseFindings (L : Lowered) (m : Machine Pt) (f : Frame Pt) (here : String
 analysis's state on entry to their node (`frameAgrees`, the roots' types read
 from the strand's frames `frames`): the running frame, but at the places
 `releasing` whose releases the strand owes, and each frame waiting on a call,
-but at the places `holes` the frames above it write on their return; and each
-waiting frame that does not cover, or keep its references and dead bindings
-apart from, what the frame `above` it may write (`waitsHeld`). -/
+but at the places `holes` the frames above it write on their return. Check
+each waiting frame's prepared arguments and the possible writes of `above`
+against its bindings, references and saved destination (`waitsHeld`). -/
 def stackChecks (L : Lowered) (vals : Vals) (m : Machine Pt) (frames : List (Frame Pt)) :
     List (Frame Pt) → List Place → List Place → Option (Frame Pt) → List Finding
   | [], _, _, _ => []
@@ -579,7 +579,7 @@ def stackChecks (L : Lowered) (vals : Vals) (m : Machine Pt) (frames : List (Fra
       | none => false
     let held : Bool :=
       match above with
-      | some ab => waitsHeld cells L.prog L.pr m.store g.point.1 g.point.2 g.act ab.point.1 ab.act
+      | some ab => waitsHeld cells L.prog L.pr m.store g.point.1 g.point.2 g.act ab.point.1 ab.act ab.dest
       | none => true
     (if agrees then [] else [("FrameAgrees", here)]) ++
       (if held then [] else [("FrameAgrees", s!"{here}: what the frame above writes")]) ++

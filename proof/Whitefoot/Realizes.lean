@@ -876,19 +876,32 @@ def writesFromRows (prog : Program Ty) : Bool :=
       ws.all (want.contains ·) && want.all (ws.contains ·)
     | none => true
 
+/-- An update whose first argument copies its target compares that read
+with every substituted write [EFF-5, OP-12]. A consumption already compares
+the whole argument places in `argumentsApart`. -/
+def copyTargetApart (c : Ctx Ty) (st : AState Ty) (e : Ev Ty)
+    (sub : List (Nat × RowCat × RPlace Ty)) : Bool :=
+  match e with
+  | .update p .. =>
+    targetConsumed c p ||
+      (resolve st p).all fun l => sub.all fun (_, k, q) =>
+        k != .writes || (resolve st q).all fun r => !overlapsLoc c.tc c.proves l r
+  | _ => true
+
 /-- Whether every call and atomic update keeps each `writes` entry of its
 callee's row apart from every entry of another reference parameter, each
 substituted at the call, by the one overlap judgment [OWN-7] in the state
-before the event [EFF-5]: a pair with a write is compared, and entries of one
-argument are not. Two places rooted at two reference parameters of the caller
+before the event [EFF-5], including the first argument of a copying update
+(`copyTargetApart`). Two places rooted at two reference parameters of the caller
 are apart where the caller's state answers that they are (`Query.apart`).
 Part L6 judges EFF-5; here it is a premise of `RealizesProgram`. -/
 def refArgsApart (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : Program Ty) : Bool :=
   programEvsAll tc pr prog fun _ _ c st e =>
     match e.calledRow prog with
     | some (sub, _) =>
-      sub.all fun (i, k, p) => k != .writes || sub.all fun (i', _, q) => i == i' ||
-        (resolve st p).all fun l => (resolve st q).all fun m => !overlapsLoc c.tc c.proves l m
+      copyTargetApart c st e sub &&
+        sub.all fun (i, k, p) => k != .writes || sub.all fun (i', _, q) => i == i' ||
+          (resolve st p).all fun l => (resolve st q).all fun m => !overlapsLoc c.tc c.proves l m
     | none => true
 
 /-- Whether a step selects a descriptor word. -/
@@ -1291,6 +1304,24 @@ def updateArgMatches (rows : List RowEvent) (v : Owned) : Bool :=
   | [some (.owned old)] => decide (v = old)
   | _ => false
 
+/-- The first operand and the writeback name the place selected at the
+call [OP-12]. A marked take records its old value and leaves a hole. A
+copy leaves the value in place, since later consumptions are apart from
+the target (`programArgsApart`). Its read follows the earlier events and
+the accesses resolving the target, before any other argument's reads. -/
+def updateMatches (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId) (st0 sa : AState Ty)
+    (evs : List (Ev Ty)) (rows : List RowEvent) (p : RPlace Ty) (dest : Option Place) (v : Owned) : Bool :=
+  match resolvePlace c.tc c.body val store act p with
+  | some (.one q) =>
+    dest == some q &&
+      if targetConsumed c p then updateArgMatches rows v
+      else
+        let i := (nodeAccesses c st0 evs.dropLast).length + (resolveAccesses c sa p).length
+        match (RowEvent.accesses rows)[i]?, store.get? q with
+        | some a, some (.owned old) => a.kind == .read && a.place == q && decide (v = old)
+        | _, _ => false
+  | _ => false
+
 /-- Whether the arguments a call or an update passes are its event's
 (`argsMatch`), an update's first being its target's owned value, of the
 callee's first parameter's type's shape, and each reference parameter's entry
@@ -1306,10 +1337,10 @@ def callArgsMatch {P : Type} (c : Ctx Ty) (prog : Program Ty) (val : Valuation) 
   | .call _ args _ _, some (.call f eargs _ _ false) =>
     argsMatch c val st store act sa (paramTys prog f) eargs ((args.take (paramTys prog f).length).map (·.2)) &&
       entries f args
-  | .call _ args _ _, some (.update p f eargs _) =>
+  | .call _ args dest _, some (.update p f eargs _) =>
     (match paramTys prog f, args.take (paramTys prog f).length with
      | t :: ts, (_, .owned v) :: rest =>
-       fitsTy c.tc t v && (!targetConsumed c p || updateArgMatches rows v) &&
+       fitsTy c.tc t v && updateMatches c val store act st0 sa evs rows p dest v &&
          argsMatch c val st store act sa ts eargs (rest.map (·.2))
      | _, _ => false) && entries f args
   | _, _ => true
@@ -1469,6 +1500,19 @@ def stepActs {P : Type} (c : Ctx Ty) (fn : Nat) (prog : Program Ty) (nodeOf : P 
     accessesMatch c.tc val st act ctl.pendingDest (RowEvent.accesses evs) (nodeAccesses c st0 node.evs) &&
     controlMatches c fn prog nodeOf val st0 node.evs store act ctl
 
+/-- A frame waiting for a callee has no references prepared for its
+own self transfer [FN-10]. Even an empty range captures a base. -/
+def noPreparedRefs (store : Store) (act : ActId) : Bool :=
+  store.roots.all fun
+    | (.binding a name, h) => a != act || !isArgName name || h.targets.isNone
+    | _ => true
+
+/-- The caller suspends after all the events of a call or update. -/
+def Control.canSuspend {P : Type} (ctl : Control P) (store : Store) (act : ActId) : Bool :=
+  match ctl with
+  | .call .. => noPreparedRefs store act
+  | _ => true
+
 /-- Whether what a step leaves is what its node gives: the references it
 writes and passes are those the node forms (`refBindsMatch`,
 `callArgsMatch`), each reference variable the node binds holding one
@@ -1478,7 +1522,8 @@ temporary held and each reference parameter's entry target with it
 are of their types' shapes (`callArgsMatch`, `fitsAfter`, `retFits`), judged
 against the state after the node's events, and a self-tail call's argument
 temporaries hold what its reference arguments' places name
-(`tailArgsHeld`). -/
+(`tailArgsHeld`). A suspending row leaves none of these references
+(`Control.canSuspend`). -/
 def stepLeaves {P : Type} (c : Ctx Ty) (prog : Program Ty) (val : Valuation) (st : Store) (act : ActId)
     (st0 : AState Ty) (node : Node Ty) (store : Store) (evs : List RowEvent) (ctl : Control P) : Bool :=
   refBindsMatch c val st act st0 node.evs evs &&
@@ -1488,7 +1533,8 @@ def stepLeaves {P : Type} (c : Ctx Ty) (prog : Program Ty) (val : Valuation) (st
     transferLeaves c st store act node.evs &&
     fitsAfter c store act st0 node.evs ctl.pendingDest.toList &&
     retFits c ctl &&
-    tailArgsHeld c val store act st0 node.evs
+    tailArgsHeld c val store act st0 node.evs &&
+    ctl.canSuspend store act
 
 /-- Whether one step of a frame at node `j` of function `fn` realizes the
 node: its own actions are the node's (`stepActs`), and what it leaves is
