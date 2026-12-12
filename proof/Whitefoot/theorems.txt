@@ -58,7 +58,7 @@ TablesClosed L2 proved tablesClosed
 LoweringExact L2 open
 
 # #875 SyntaxProof/Delivery.lean
-DeliveryRecursionExact L2 open
+DeliveryRecursionExact L2 proved deliveryRecursionExact
 
 # #864 SyntaxProof/Compose.lean
 AtomOnlyPositionsDeriveNoCall L2 open
@@ -153,11 +153,11 @@ TypingFillsView L3 open
 Chapter6ReadsOnlyInterfaces L3 open
 
 # #815 OwnProofs/Overlap.lean
-OverlapSound L4 open
-SameOrDisjointSound L4 open
-CoverSound L4 open
-ContentWriteKeepsValidity L4 open
-WindowPartsSound L4 open
+OverlapSound L4 proved overlapSound
+SameOrDisjointSound L4 proved sameOrDisjointSound
+CoverSound L4 proved coverSound
+ContentWriteKeepsValidity L4 proved contentWriteKeepsValidity
+WindowPartsSound L4 proved windowPartsSound
 
 # #816 OwnProofs/Static.lean
 HeaderSummaryConverges L4 open
