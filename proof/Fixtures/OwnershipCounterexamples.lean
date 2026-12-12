@@ -4178,6 +4178,41 @@ def armBinding (L : Lowered) : Option (Bool × Bool × Bool) := do
 #eval expectEq "selecting a word from the window variant" (firstUnrealized (selectWordArm eitherWindow))
   (some "function 0 node 2: what it leaves")
 
+/-! ### A subscript formed after an end take in the same node
+
+Both offsets are in bounds on entry. The take leaves just slot zero
+initialized when the reference is formed [OP-4, OP-10]. No patch changes
+the lowering and the offsets are literals. -/
+
+def bindAfterPop (i : Nat) : Lowered :=
+  { prog := [{
+      locals := [("s", "Slots<u64>", .own), ("y", "u64", .own), ("r", "u64", .ref)],
+      nodes := [
+        nd [.init "s" (.leaf (lit (full [u 1, u 2])))] [1],
+        nd [.pop (B "s") "y", .formRef "r" (at_ "s" [.index "Slots<u64>" i])] [2],
+        nd [.scopeExit [["s", "y", "r"]]] [3],
+        nd [retStatus 0] []] }] }
+
+def popBinding (L : Lowered) : Option (Bool × Bool × Bool) := do
+  let (m, f, .ok s _ ctl) ← stepAt L (0, 1) | none
+  let b ← L.prog[0]?
+  let some o ← (analyzeBody cells (L.pr 0) b).pass.outs[1]? | none
+  let h ← o.holders.find? (·.name == "r")
+  let r ← s.root? (.binding f.act "r")
+  let ts ← r.targets
+  let selected := fun store => h.targets.any fun l => locHolds cells (valOf [] f.act) store f.act l ts r.base
+  guard (h.invalid.isNone && fitsIn cells s b f.act ctl.pendingDest.toList o)
+  return (selected m.store, selected s, heldFits cells s ctl.pendingDest.toList b "r" r)
+
+#guard [0, 1].all fun i =>
+  let L := bindAfterPop i
+  premisesHold L && agreesIn L (0, 1) (fun _ s => s)
+#guard popBinding (bindAfterPop 0) == some (true, true, true)
+#guard realizedThroughout (checkRun (bindAfterPop 0))
+#guard popBinding (bindAfterPop 1) == some (true, false, false)
+#eval expectEq "forming a reference to the removed slot" (firstUnrealized (bindAfterPop 1))
+  (some "function 0 node 1: what it leaves")
+
 /-! ## Block D's row obligations (#1010)
 
 ### A claim in place of a reference binding
