@@ -920,8 +920,9 @@ private theorem dispatch (b : Nat) (xs ys : Bytes) (sh : Shape) (n : Nat)
         have he : Formed.token .oper 1 = .token sh n := h
         obtain ⟨rfl, rfl⟩ := Formed.token.inj he
         simp [Stops] at hs
-        simp [hs]
-      simp [minus, slash]
+        have ne : (some c != some 62) = true := bne_iff_ne.mpr (by simp [hs])
+        simp [hs, ne] <;> rfl
+      simp [beq_eq_false_iff_ne.mpr minus, beq_eq_false_iff_ne.mpr slash]
 
 private theorem stop_operator {w ys : Bytes} (h : Stops .oper w ys = true) :
     spanWhile isLowerByte ys = 0 := by
@@ -1021,10 +1022,10 @@ private theorem first_ascii {b pos n : Nat} {xs : Bytes} {sh : Shape}
   | none => simp [hu] at h
   | some k =>
     simp only [hu] at h
-    split at h
-    · contradiction
-    · rename_i le
-      exact ascii_of_utf hu le
+    by_cases large : k > 1
+    · rw [ite_eq_left large] at h
+      contradiction
+    · exact ascii_of_utf hu large
 
 /-- If the first cursor covers the entire spelling in isolation, it
 covers exactly that spelling again under the stop condition. -/
@@ -1036,30 +1037,28 @@ private theorem extend (pos b : Nat) (xs ys : Bytes) (sh : Shape) (n : Nat)
   obtain ⟨slash, neg, minus⟩ := dispatch b xs ys sh n h hs
   simp only [formAt, utf_ascii hb, show ¬ (1 : Nat) > 1 by decide, ↓reduceIte] at h ⊢
   rw [slash, neg, minus]
-  split at h
-  · contradiction
-  rename_i control
-  rw [ite_eq_right control]
-  split at h
-  · contradiction
-  rename_i comment
-  rw [ite_eq_right comment]
-  split at h
-  · contradiction
-  rename_i space
-  rw [ite_eq_right space]
-  split at h
-  · contradiction
-  rename_i lf
-  rw [ite_eq_right lf]
-  split at h
-  · rename_i lower
-    rw [ite_eq_left lower]
+  by_cases control : isControl b = true
+  · rw [ite_eq_left control] at h
+    contradiction
+  rw [ite_eq_right control] at h ⊢
+  by_cases comment : (b == 47 && (xs.head? == some 47 || xs.head? == some 42)) = true
+  · rw [ite_eq_left comment] at h
+    contradiction
+  rw [ite_eq_right comment] at h ⊢
+  by_cases space : (b == 32) = true
+  · rw [ite_eq_left space] at h
+    contradiction
+  rw [ite_eq_right space] at h ⊢
+  by_cases lf : (b == 10) = true
+  · rw [ite_eq_left lf] at h
+    contradiction
+  rw [ite_eq_right lf] at h ⊢
+  by_cases lower : isLowerByte b = true
+  · rw [ite_eq_left lower] at h ⊢
     exact lower_append b xs ys sh n h hn hs
-  rename_i lower
-  rw [ite_eq_right lower]
-  split at h
-  · rename_i upper
+  rw [ite_eq_right lower] at h ⊢
+  by_cases upper : isUpperByte b = true
+  · rw [ite_eq_left upper] at h
     obtain ⟨rfl, rfl⟩ := Formed.token.inj h
     have stop : spanWhile isUpperCont ys = 0 := by
       cases ys with
@@ -1070,11 +1069,9 @@ private theorem extend (pos b : Nat) (xs ys : Bytes) (sh : Shape) (n : Nat)
     rw [ite_eq_left upper, span_append _ _ _ stop]
     have := span_le isUpperCont xs
     exact congrArg (Formed.token .upper) (by omega)
-  rename_i upper
-  rw [ite_eq_right upper]
-  split at h
-  · rename_i label
-    rw [ite_eq_left label]
+  rw [ite_eq_right upper] at h ⊢
+  by_cases label : (b == 64) = true
+  · rw [ite_eq_left label] at h ⊢
     cases xs with
     | nil => contradiction
     | cons c cs =>
@@ -1094,19 +1091,16 @@ private theorem extend (pos b : Nat) (xs ys : Bytes) (sh : Shape) (n : Nat)
         rw [List.length_cons] at hn ⊢
         exact congrArg (Formed.token .label) (by omega)
       · contradiction
-  rename_i label
-  rw [ite_eq_right label]
-  split at h
-  · rename_i digit
+  rw [ite_eq_right label] at h ⊢
+  by_cases digit : isDigitByte b = true
+  · rw [ite_eq_left digit] at h
     obtain ⟨rfl, rfl⟩ := Formed.token.inj h
     rw [ite_eq_left digit, stop_num b xs ys [b] hs]
     have := num_le b xs
     exact congrArg (Formed.token .num) (by omega)
-  rename_i digit
-  rw [ite_eq_right digit]
-  split at h
-  · rename_i negative
-    rw [ite_eq_left negative]
+  rw [ite_eq_right digit] at h ⊢
+  by_cases negative : (b == 45 && (xs.head?.map isDigitByte).getD false) = true
+  · rw [ite_eq_left negative] at h ⊢
     cases xs with
     | nil => simp at negative
     | cons d ds =>
@@ -1115,22 +1109,19 @@ private theorem extend (pos b : Nat) (xs ys : Bytes) (sh : Shape) (n : Nat)
       have := num_le d ds
       rw [List.length_cons] at hn ⊢
       exact congrArg (Formed.token .num) (by omega)
-  rename_i negative
-  rw [ite_eq_right negative]
-  split at h
-  · rename_i op
+  rw [ite_eq_right negative] at h ⊢
+  by_cases op : (b == 43 || b == 42 || b == 47 || b == 37 ||
+      (b == 45 && xs.head? != some 62)) = true
+  · rw [ite_eq_left op] at h
     obtain ⟨rfl, rfl⟩ := Formed.token.inj h
     rw [ite_eq_left op, span_append _ _ _ (stop_operator hs)]
     have := span_le isLowerByte xs
     exact congrArg (Formed.token .oper) (by omega)
-  rename_i op
-  rw [ite_eq_right op]
-  split at h
-  · rename_i quoted
-    rw [ite_eq_left quoted]
+  rw [ite_eq_right op] at h ⊢
+  by_cases quoted : (b == 39 || b == 34) = true
+  · rw [ite_eq_left quoted] at h ⊢
     exact quoted_append pos b hb xs ys sh n h hn hs
-  rename_i quoted
-  rw [ite_eq_right quoted]
+  rw [ite_eq_right quoted] at h ⊢
   split at h
   · rename_i two
     obtain ⟨rfl, rfl⟩ := Formed.token.inj h
@@ -1169,6 +1160,209 @@ theorem form_before (x : Tok) (ht : x.shaped = true) (ys : Bytes)
   | cons b bs =>
     rw [h] at he le hs
     exact extend pos b bs ys x.shape n he le hs
+
+/-! ## A numeric spelling before a range -/
+
+/-- A final dot is in the part after the last underscore. -/
+private theorem suffix_dot (cs body : List Char) (s : String)
+    (h : splitSuffix (cs ++ ['.']) = some (body, s)) : '.' ∈ s.toList := by
+  simp only [splitSuffix, List.reverse_append, List.reverse_cons, List.reverse_nil,
+    List.nil_append, List.takeWhile_cons_of_pos (show ('.' != '_') = true by decide)] at h
+  split at h
+  · contradiction
+  · obtain ⟨_, rfl⟩ := Prod.mk.inj (Option.some.inj h)
+    rw [chars_list]
+    simp
+
+private theorem generic_no_dot (cs : List Char) (dot : '.' ∈ cs) (c : Char) (rest : List Char)
+    (he : cs = c :: rest) : ¬ (c.isUpper && rest.all (fun x => x.isAlpha || x.isDigit)) = true := by
+  rw [he, List.mem_cons] at dot
+  intro h
+  rw [Bool.and_eq_true] at h
+  rcases dot with rfl | m
+  · exact Bool.false_ne_true h.1
+  · exact Bool.false_ne_true (List.all_eq_true.mp h.2 '.' m)
+
+private theorem numeric_dot (text : String) (cs : List Char) (endDot : text.toList = cs ++ ['.']) :
+    numericShape text = none := by
+  unfold numericShape
+  rw [endDot]
+  cases splitEq : splitSuffix (cs ++ ['.']) with
+  | none => rfl
+  | some parts =>
+    obtain ⟨body, s⟩ := parts
+    have dot := suffix_dot cs body s splitEq
+    have ints : intSuffixes.find? (fun p => p.1 == s) = none := by
+      rw [List.find?_eq_none]
+      intro p hp e
+      have free : ∀ q ∈ intSuffixes, '.' ∉ q.1.toList := by decide +kernel
+      exact free p hp (by rw [beq_iff_eq.mp e]; exact dot)
+    have floats : floatFormat? s = none := by
+      unfold floatFormat?
+      split
+      · exact False.elim ((by decide +kernel : '.' ∉ "f32".toList) dot)
+      · exact False.elim ((by decide +kernel : '.' ∉ "f64".toList) dot)
+      · rfl
+    simp only [ints, floats, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
+    split
+    · rename_i c rest _ he
+      rw [ite_eq_right (generic_no_dot _ dot c rest he)]
+    · rename_i c rest _ he
+      rw [ite_eq_right (generic_no_dot _ dot c rest he)]
+    · rfl
+
+private theorem last_split (xs : Bytes) (e : xs.getLast? = some 46) : ∃ pre, xs = pre ++ [46] := by
+  induction xs with
+  | nil => contradiction
+  | cons b bs ih =>
+    cases bs with
+    | nil => exact ⟨[], congrArg (fun n => [n]) (Option.some.inj e)⟩
+    | cons c cs =>
+      obtain ⟨pre, hp⟩ := ih e
+      exact ⟨b :: pre, congrArg (List.cons b) hp⟩
+
+private theorem numeric_end (x : Tok) (ht : x.shaped = true) (hn : x.shape = .num)
+    (hv : satisfies x .digits = true ∨ satisfies x .literal = true) :
+    (bytesOf x.text).getLast? ≠ some 46 := by
+  intro last
+  obtain ⟨pre, hp⟩ := last_split _ last
+  obtain ⟨_, _, _, txt⟩ := shaped_head x ht
+  have dot : x.text.toList = pre.map Char.ofNat ++ ['.'] := by
+    rw [hp] at txt
+    rw [← txt, ascii_list, List.map_append]
+    rfl
+  rcases hv with hd | hl
+  · simp only [satisfies, Bool.and_eq_true] at hd
+    exact Bool.false_ne_true (List.all_eq_true.mp hd.2 '.' (by simp [dot]))
+  · simp only [satisfies, literalShape?, hn, numeric_dot _ _ dot, Option.isSome_none] at hl
+    contradiction
+
+/-! ## What the terminal restrictions say about the tokens -/
+
+private theorem shape_text {x : Tok} (h : x.shaped = true) {s : String} (e : x.text = s)
+    {sh : Shape} {k : Nat} (formed : formAt 0 (bytesOf s) = .token sh k) : x.shape = sh := by
+  obtain ⟨n, he, _⟩ := shaped_head x h
+  rw [e, formed] at he
+  exact (Formed.token.inj he).1.symm
+
+private theorem fixed_only {x : Tok} {a : Terminal} (h : satisfies x a = true)
+    (hs : x.shape = .punct ∨ x.shape = .oper) : a = .fixed x.text := by
+  cases a with
+  | fixed s => exact congrArg Terminal.fixed (beq_iff_eq.mp h).symm
+  | _ => rcases hs with hs | hs <;> simp [satisfies, hs, literalShape?] at h
+
+private theorem fixed_at {x : Tok} {a : Terminal} (ht : x.shaped = true) (ha : satisfies x a = true)
+    {s : String} (e : x.text = s) {sh : Shape} {k : Nat}
+    (formed : formAt 0 (bytesOf s) = .token sh k) (hs : sh = .punct ∨ sh = .oper) :
+    a = .fixed s := by
+  rw [fixed_only ha (by rw [shape_text ht e formed]; exact hs), e]
+
+private theorem name_shape {x : Tok} {a : Terminal} (ha : satisfies x a = true)
+    (hn : fieldName a = true) : x.shape = .lower ∨ x.shape = .upper := by
+  simp only [fieldName, Bool.or_eq_true, beq_iff_eq] at hn
+  rcases hn with rfl | rfl <;> simp [satisfies] at ha <;> simp [ha]
+
+private theorem place_not_num {x : Tok} {a : Terminal} (ht : x.shaped = true)
+    (ha : satisfies x a = true) (hp : placeEnd a = true) : x.shape ≠ .num := by
+  simp only [placeEnd, Bool.or_eq_true, beq_iff_eq] at hp
+  rcases hp with ((h | rfl) | rfl) | rfl
+  · rcases name_shape ha h with e | e <;> simp [e]
+  all_goals
+    simp only [satisfies, beq_iff_eq] at ha
+    have eq := shape_text ht ha (sh := .punct) (k := 1) rfl
+    simp [eq]
+
+private theorem range_last {x : Tok} {a : Terminal} (ht : x.shaped = true)
+    (ha : satisfies x a = true) (hp : rangeEnd a = true) (hn : x.shape = .num) :
+    (bytesOf x.text).getLast? ≠ some 46 := by
+  simp only [rangeEnd, Bool.or_eq_true, beq_iff_eq] at hp
+  rcases hp with (((h | rfl) | rfl) | rfl) | rfl
+  · exact False.elim (place_not_num ht ha h hn)
+  · exact numeric_end x ht hn (Or.inr ha)
+  · exact numeric_end x ht hn (Or.inl ha)
+  all_goals
+    simp only [satisfies, beq_iff_eq] at ha
+    rw [ha]
+    decide +kernel
+
+private theorem after_dot {x y : Tok} (hx : x.shaped = true) (h : Compatible x y)
+    (eq : x.text = ".") : y.shape = .lower ∨ y.shape = .upper := by
+  obtain ⟨a, b, ha, hb, hp⟩ := h
+  have ea := fixed_at hx ha eq (sh := .punct) (k := 1) rfl (Or.inl rfl)
+  apply name_shape hb
+  simp only [pairSafe, hazards, List.any_cons, Bool.not_eq_true', Bool.or_eq_false_iff] at hp
+  have first := hp.1
+  simpa [ea] using first
+
+private theorem before_dot {x y : Tok} (hx : x.shaped = true) (hy : y.shaped = true)
+    (h : Compatible x y) (eq : y.text = ".") : x.shape ≠ .num := by
+  obtain ⟨a, b, ha, hb, hp⟩ := h
+  have eb := fixed_at hy hb eq (sh := .punct) (k := 1) rfl (Or.inl rfl)
+  apply place_not_num hx ha
+  simp only [pairSafe, hazards, List.any_cons, Bool.not_eq_true', Bool.or_eq_false_iff] at hp
+  simpa [eb] using hp.2.1
+
+private theorem before_range {x y : Tok} (hx : x.shaped = true) (hy : y.shaped = true)
+    (h : Compatible x y) (eq : y.text = "..") (hn : x.shape = .num) :
+    (bytesOf x.text).getLast? ≠ some 46 := by
+  obtain ⟨a, b, ha, hb, hp⟩ := h
+  have eb := fixed_at hy hb eq (sh := .punct) (k := 2) rfl (Or.inl rfl)
+  refine range_last hx ha ?_ hn
+  simp only [pairSafe, hazards, List.any_cons, Bool.not_eq_true', Bool.or_eq_false_iff] at hp
+  simpa [eb] using hp.2.2.1
+
+private theorem before_gt {x y : Tok} (hx : x.shaped = true) (hy : y.shaped = true)
+    (h : Compatible x y) (eq : y.text = ">") : x.text ≠ "-" ∧ x.text ≠ "=" := by
+  obtain ⟨a, b, ha, hb, hp⟩ := h
+  have eb := fixed_at hy hb eq (sh := .punct) (k := 1) rfl (Or.inl rfl)
+  rw [eb] at hp
+  constructor
+  · intro he
+    rw [fixed_at hx ha he (sh := .oper) (k := 1) rfl (Or.inr rfl)] at hp
+    exact (by decide +kernel : pairSafe (.fixed "-") (.fixed ">") ≠ true) hp
+  · intro he
+    rw [fixed_at hx ha he (sh := .punct) (k := 1) rfl (Or.inl rfl)] at hp
+    exact (by decide +kernel : pairSafe (.fixed "=") (.fixed ">") ≠ true) hp
+
+private theorem before_colon {x y : Tok} (hx : x.shaped = true) (hy : y.shaped = true)
+    (h : Compatible x y) (eq : y.text = ":" ∨ y.text = "::") : x.text ≠ ":" := by
+  obtain ⟨a, b, ha, hb, hp⟩ := h
+  intro he
+  rw [fixed_at hx ha he (sh := .punct) (k := 1) rfl (Or.inl rfl)] at hp
+  rcases eq with e | e
+  · rw [fixed_at hy hb e (sh := .punct) (k := 1) rfl (Or.inl rfl)] at hp
+    exact (by decide +kernel : pairSafe (.fixed ":") (.fixed ":") ≠ true) hp
+  · rw [fixed_at hy hb e (sh := .punct) (k := 2) rfl (Or.inl rfl)] at hp
+    exact (by decide +kernel : pairSafe (.fixed ":") (.fixed "::") ≠ true) hp
+
+/-- An initial equals sign forms one of just three fixed terminals. -/
+private theorem after_lt {x y : Tok} (hx : x.shaped = true) (hy : y.shaped = true)
+    (h : Compatible x y) (eq : x.text = "<") (bs : Bytes) (head : bytesOf y.text = 61 :: bs) :
+    False := by
+  obtain ⟨a, b, ha, hb, hp⟩ := h
+  rw [fixed_at hx ha eq (sh := .punct) (k := 1) rfl (Or.inl rfl)] at hp
+  obtain ⟨n, he, hn, txt⟩ := shaped_head y hy
+  rw [head] at he hn txt
+  have dispatchEq : formAt 0 (61 :: bs) =
+      (if compoundPunct.contains (asciiText ((61 :: bs).take 2)) then Formed.token .punct 2
+       else .token .punct 1) := by rfl
+  rw [dispatchEq] at he
+  split at he
+  · rename_i two
+    obtain ⟨hs, rfl⟩ := Formed.token.inj he
+    rw [List.take_of_length_le hn, txt] at two
+    rw [fixed_only hb (Or.inl hs.symm)] at hp
+    have all : ∀ s ∈ compoundPunct, (bytesOf s).head? = some 61 →
+        pairSafe (.fixed "<") (.fixed s) ≠ true := by decide +kernel
+    exact all y.text (List.contains_iff_mem.mp two) (by rw [head]; rfl) hp
+  · obtain ⟨hs, rfl⟩ := Formed.token.inj he
+    have e : bs = [] := by
+      rw [List.length_cons] at hn
+      have : bs.length = 0 := by omega
+      simpa using this
+    subst bs
+    rw [fixed_only hb (Or.inl hs.symm), ← txt] at hp
+    exact (by decide +kernel : pairSafe (.fixed "<") (.fixed "=") ≠ true) hp
 
 end RenderLex
 
