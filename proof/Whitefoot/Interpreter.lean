@@ -356,7 +356,7 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
     if !f.children.isEmpty then
       .stop (.stuck whyReturnUnjoined)
     else if s.isEmpty && callers.isEmpty then
-      .next (({ m with ended := some (.owned (results.head?.getD .unit)) } : Machine P).emit s
+      .next (({ m with ended := some (.owned (results.head?.getD .unit)), endedByHost := true } : Machine P).emit s
         [.ended]) (eff ++ [.host, .ending])
     else if received && results.length != dests.length then
       .stop (.stuck whyResults)
