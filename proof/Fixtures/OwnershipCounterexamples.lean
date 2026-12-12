@@ -4213,6 +4213,143 @@ def popBinding (L : Lowered) : Option (Bool × Bool × Bool) := do
 #eval expectEq "forming a reference to the removed slot" (firstUnrealized (bindAfterPop 1))
   (some "function 0 node 1: what it leaves")
 
+/-! ### What the corrections would judge, and the other clauses (#921)
+
+Each check states the value the research expects. -/
+
+/-- Whether each event of a body that binds a reference variable is the first
+of its node. -/
+def bindsLead (b : Body T) : Bool :=
+  b.nodes.all fun n => (n.evs.drop 1).all fun e => e.boundRefs.isEmpty
+
+#eval expectEq "921 A: cases with a binding event after another event of its node"
+  ((labeled.filter fun x => !(x.2.low.prog.all bindsLead)).map (·.1)) []
+#eval expectEq "921 A: bindAfterPop and selectWordArm lead with their bindings"
+  ((bindAfterPop 1).prog.all bindsLead, (selectWordArm eitherWord).prog.all bindsLead) (false, true)
+
+/-- `selectWordArm` with the derivation's fact that `e` holds its word
+variant. -/
+def armFact (v : Owned) : Lowered := { selectWordArm v with facts := [(0, .variant (B "e") 1)] }
+
+/-- Whether REF-1's payload check admits the selection's payload step in the
+state on entry to node 2. -/
+def armChecked (L : Lowered) : Option Bool := do
+  let b ← L.prog[0]?
+  let some st ← (analyzeBody cells (L.pr 0) b).pass.ins[2]? | none
+  let c := ctxAt cells (L.pr 0) b 2
+  let p : RPlace T := (via "p").extend [.payload 1 0]
+  return (payloadRejection c (resolve st p) p).isNone
+
+#eval expectEq "921 B: the selection's payload step, without the fact and with it"
+  (armChecked (selectWordArm eitherWord), armChecked (armFact eitherWord), armChecked (armFact eitherWindow))
+  (some false, some true, some true)
+#eval expectEq "921 B: the variant fact at the selection's node, word then window"
+  (factsHoldAt (armFact eitherWord) (· == 2), factsHoldAt (armFact eitherWindow) (· == 2)) (true, false)
+#eval expectEq "921 B: the word arm with the fact: premises, run, binding"
+  (premisesHold (armFact eitherWord), realizedThroughout (checkRun (armFact eitherWord)),
+    armBinding (armFact eitherWord)) (true, true, some (true, true, true))
+
+/-- After the row at `pt`, against the analysis's state after its node: the
+fit, the owners, the entries apart with the references well formed, the
+entries' types, and the valid holders' types. -/
+def rowClauses (L : Lowered) (pt : Pt) : Option (Bool × Bool × Bool × Bool × Bool) := do
+  let (m, f, .ok s _ ctl) ← stepAt L pt | none
+  let st ← m.strands.head?
+  let b ← L.prog[pt.1]?
+  let some o ← (analyzeBody cells (L.pr pt.1) b).pass.outs[pt.2]? | none
+  let holes := ctl.pendingDest.toList
+  let ty := frameTypes L st.frames
+  return (fitsIn cells s b f.act holes o, ownersLive s b f.act holes ctl.releasedPlaces o,
+    rowsApartHeld s b f.act && heldWellFormed s f.act, entriesTyped cells s ty b f.act,
+    o.holders.all fun h => h.invalid.isSome || holderTyped cells s ty b f.act h)
+
+#eval expectEq "921 C: structArm's clauses after the row of node 1" (rowClauses structArm (0, 1))
+  (some (true, false, true, true, true))
+
+/-- `f(true, &e, &e.payload)`: `f`'s row writes `p^` and does not reach `x`,
+whose target lies in the payload `p^` holds. `f` writes the other variant
+through `p` and passes both on to itself. -/
+def passUnreached : Lowered :=
+  { prog := [{
+      locals := [("e", "Either", .own)],
+      nodes := [
+        nd [.init "e" (.leaf (lit eitherWord))] [1],
+        nd [.call 1 [.own (lit (bool true)), .ref (B "e"), .ref (at_ "e" [.payload 1 0])] [B "e"] none false] [2],
+        nd [.scopeExit [["e"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("more", "bool", .own), ("p", "Either", .ref), ("x", "u64", .ref)],
+      row := [rowWrites "p"],
+      nodes := [
+        nd [.branch (B "more")] [1, 4],
+        nd [.assign (via "p") (.leaf (lit eitherWindow)), .scopeExit []] [2],
+        nd [.call 1 [.own (lit (bool false)), .ref (via "p"), .ref (via "x")] [via "p"] none true,
+          .scopeExit [["more", "p", "x"]]] [3],
+        nd [.transfer 1 3] [],
+        nd [.scopeExit [["more", "p", "x"]]] [5],
+        nd [retUnit] []] }],
+    facts := [(0, .variant (B "e") 1)] }
+
+#eval expectEq "921 D: passUnreached's premises" (judgedPremisesHold passUnreached, premisesMissed passUnreached)
+  (true, [])
+#eval expectEq "921 D: passUnreached's fact at the call" (factsHoldAt passUnreached (· == 1)) true
+#eval expectEq "921 D: passUnreached's findings" s!"{(checkRun passUnreached).findings.take 8}" "[]"
+#eval expectEq "921 D: clauses after the assignment's row and the tail call's"
+  (rowClauses passUnreached (1, 1), rowClauses passUnreached (1, 2))
+  (some (true, true, true, true, false), some (true, true, true, false, false))
+
+/-- A value of `E`'s first variant. -/
+def pairOfE (a b : Nat) : Owned := .agg false 0 (Parts.ofList [some (u a), some (u b)])
+
+/-- `cur = &top.0`, then a loop that forms `seen = &cur^[i]` and rebinds
+`cur = &top.1`: the head describes `cur` by the cover `top.**`, and each
+window holds one element. -/
+def indexThroughCover (i : Nat) : Lowered :=
+  { prog := [{
+      locals := [("top", "Top", .own), ("more", "bool", .own), ("cur", "Slots<E>", .ref), ("seen", "E", .ref)],
+      nodes := [
+        nd [.init "top" (.leaf (lit (strct [full [pairOfE 1 2], full [pairOfE 3 4]])))] [1],
+        nd [.init "more" (.leaf (lit (bool true)))] [2],
+        nd [.formRef "cur" (at_ "top" [.field 0])] [3],
+        nd [.branch (B "more")] [4, 7],
+        nd [.formRef "seen" (via "cur" [.index "Slots<E>" i])] [5],
+        nd [.formRef "cur" (at_ "top" [.field 1])] [6],
+        nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit []] [] (some 3),
+        nd [.scopeExit [["top", "more", "cur", "seen"]]] [8],
+        nd [retStatus 0] []] }] }
+
+#eval expectEq "921 E: indexThroughCover's premises and cover"
+  ([0, 3].map fun i => (premisesHold (indexThroughCover i), coveredAt (indexThroughCover i) 0 4 "cur"))
+  [(true, true), (true, true)]
+#eval expectEq "921 E: indexThroughCover's first unrealized step, row and frame that do not agree"
+  ([0, 3].map fun i =>
+    let r := checkRun (indexThroughCover i)
+    (firstUnrealized (indexThroughCover i), (r.of "RowEventsAgree").head?, (r.of "FrameAgrees").head?))
+  [(none, none, none), (none, some "function 0 node 4", some "function 0 node 5")]
+
+/-- A reference to slot `i` of two, then an end take in the same node. -/
+def bindThenPop (i : Nat) : Lowered :=
+  { prog := [{
+      locals := [("s", "Slots<u64>", .own), ("y", "u64", .own), ("r", "u64", .ref)],
+      nodes := [
+        nd [.init "s" (.leaf (lit (full [u 1, u 2])))] [1],
+        nd [.formRef "r" (at_ "s" [.index "Slots<u64>" i]), .pop (B "s") "y"] [2],
+        nd [.scopeExit [["s", "y", "r"]]] [3],
+        nd [retStatus 0] []] }] }
+
+/-- Whether the analysis holds reference variable `x` valid after node `j` of
+function 0. -/
+def validAfter (L : Lowered) (j : Nat) (x : String) : Option Bool := do
+  let b ← L.prog[0]?
+  let some o ← (analyzeBody cells (L.pr 0) b).pass.outs[j]? | none
+  let h ← o.holders.find? (·.name == x)
+  return h.invalid.isNone
+
+#eval expectEq "921 F: bindThenPop: premises, the reference valid after the node, the run's findings"
+  ([0, 1].map fun i =>
+    let L := bindThenPop i
+    (premisesHold L, validAfter L 1 "r", s!"{(checkRun L).findings.take 4}"))
+  [(true, some false, "[]"), (true, some false, "[]")]
+
 /-! ## Block D's row obligations (#1010)
 
 ### A claim in place of a reference binding
