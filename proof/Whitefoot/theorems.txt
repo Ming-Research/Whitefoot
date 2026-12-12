@@ -360,7 +360,17 @@ NonCompletingIteration L12 open
 MemberPlacesStable L12 open
 # #1033 ConcurrencyProof/MemberTransfer.lean
 MemberStepTransfers L12 open
-# #1034 ConcurrencyProof/MemberJoin.lean
+# #1127 ConcurrencyProof/JoinLaunch.lean
+MemberJoinLaunch L12 open
+# #1128 ConcurrencyProof/JoinAvailable.lean
+MemberJoinAvailable L12 open
+# #1129 ConcurrencyProof/JoinReduce.lean
+MemberJoinReduce L12 open
+# #1130 ConcurrencyProof/JoinReplay.lean
+MemberJoinReplay L12 open
+# #1131 ConcurrencyProof/JoinOrder.lean
+MemberJoinOrder L12 open
+# #1034 ConcurrencyProof/MemberJoin.lean composes the five statements.
 MemberJoinTransfers L12 open
 # #1035 ConcurrencyProof/MemberPrefixes.lean
 MemberPrefixesMatch L12 open
