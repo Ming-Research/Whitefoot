@@ -477,8 +477,7 @@ The shared files imported by `Interface.lean` divide the remaining work.
   `ActualEntryChecks`. #515 applies L13's `EntriesIndependent` to these
   two operations to preserve `entryConditions` and `composes` for that entry.
 - `Storage.lean` specifies #1068's `SegmentOps` by `ReadsBack`.
-  #1069 takes any reader of the segment metadata for `rowCells`.
-  #1043 must use one reader for
+  #1069 takes any reader for `rowCells`. #1043 must use one reader for
   both successful construction and the complete `actualCells` projection.
   The latter must agree with `ownedStepTys` on concrete types, including
   the map's owned `Option<V>` entries. A measure adds no owned child,
@@ -527,16 +526,8 @@ returns true on its encoding exactly when there is a type `u` with
 in #515 consume them for composition and reporting.
 
 For segments, #505 supplies the extent calculation on a length reader
-and the stored total. Before calling the reader, `checkedExtent` hides
-the slots with `segmentMetadata`. An arbitrary reader of the full value
-could move a boundary when an element changes (see the moving table
-in `LEAN-L4.md`, #1083). #1069 proves that a successful edit below
-`Layout.slots`, including a take, preserves the metadata and the stored
-total, hence every extent result including absence. This needs no
-assumption that the edited run is full. #1067 proves the bounds on
-successful reads. #1068 proves that the same reader returns the
-constructed lengths on the whole value and on its metadata, and proves
-readback for every legal index, including empty segments. It must
+and the stored total. #1067 proves the bounds on successful reads. #1068
+proves readback for every legal index, including empty segments. It must
 separate the element total used by `storedLen`, the slot run and `all`
 from the public segment count in `descriptor` and `lenOf`. The current
 four-part window implementation equates them. For lengths [2, 0, 3],

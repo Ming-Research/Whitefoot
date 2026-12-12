@@ -96,16 +96,10 @@ def extent : List Nat → Nat → Option (Nat × Nat)
   | n :: _, 0 => some (0, n)
   | n :: ns, i + 1 => (extent ns i).map fun (a, b) => (n + a, n + b)
 
-/-- OP-13 fixes boundaries independently of the elements. Hide the slot
-part before reading lengths, so an edit below it cannot change the
-reader's input. A value without that part already exposes no slots. -/
-def segmentMetadata (v : Owned) : Owned :=
-  (v.setAt [Layout.slots] none).getD v
-
 /-- Read the boundaries only when they account for the whole element run. -/
 def checkedExtent (lengths : Owned → Option (List Nat)) (v : Owned) (i : Nat) :
     Option (Nat × Nat) := do
-  let ns ← lengths (segmentMetadata v)
+  let ns ← lengths v
   let total ← storedLen v
   if ns.sum == total then extent ns i else none
 

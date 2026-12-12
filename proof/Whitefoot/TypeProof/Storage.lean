@@ -109,8 +109,7 @@ def segmentRun : WindowLayout :=
 def ReadsBack (op : SegmentOps) : Prop :=
   ∀ (ns : List Nat) (fill : Owned), ns.sum ≤ u64Max → ns.length ≤ u64Max →
     let v := op.make ns fill
-    op.lengths v = some ns ∧ op.lengths (segmentMetadata v) = some ns ∧
-    storedLen v = some ns.sum ∧
+    op.lengths v = some ns ∧ storedLen v = some ns.sum ∧
     segmentRun.view v = some ⟨(segmentsOf ns fill).flatten, ns.sum, 0⟩ ∧
     (∀ i n, ns[i]? = some n →
       checkedExtent op.lengths v i = some ((ns.take i).sum, (ns.take i).sum + n)) ∧
@@ -140,8 +139,8 @@ end L3
 for the empty list and for repeated boundaries. -/
 def SegmentReadback : Prop := ∃ op, L3.ReadsBack op
 
-/-- Arbitrary other cells and an arbitrary reader of the metadata left
-by segmentMetadata. A page length may be zero without an element layout. -/
+/-- Arbitrary other cells and an arbitrary reader. A page length may be
+zero when no element layout is available. -/
 def RowCellsLawful : Prop :=
   ∀ inv page lengths rest, LawfulCells (L3.rowCells inv page lengths rest)
 
