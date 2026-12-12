@@ -201,7 +201,7 @@ theorem missing (hs : RootsExist s) {r : Root} (hr : s.rootExists r ≠ true) :
   cases h : s.roots.find? (·.1 == r) with
   | none => rfl
   | some a =>
-    have he : a.1 = r := beq_iff_eq.mp (List.find?_some h)
+    have he : a.1 = r := by simpa using List.find?_some h
     subst r
     exact (hr (hs _ _ (List.mem_of_find?_eq_some h))).elim
 
@@ -263,12 +263,12 @@ theorem Progress.written (h : Progress b m) (id : StrandId) (ks : List EvKind)
     Progress b (({ m with store := t } : Machine P).emit id ks) := by
   obtain ⟨⟨recOn, _, bd⟩, es, trace, prev⟩ := h
   let ev := fun k => (⟨id, k, m.originOf id⟩ : Event)
-  simp only [Machine.emit, recOn, ite_true]
+  unfold Machine.emit
+  rw [if_pos (show ({ m with store := t } : Machine P).record = true from recOn)]
   refine ⟨⟨recOn, roots, ?_⟩, es ++ ks.map ev, ?_, ?_⟩
   · change Bounds t.acts m.counts
     rwa [acts]
-  · simp only [Array.toList_append, List.toList_toArray, trace, List.append_assoc]
-    rfl
+  · simp only [Array.toList_append, List.toList_toArray, trace, List.append_assoc] <;> rfl
   · intro p first last away
     have old : m.store.rootExists p.root = true := by
       change t.rootExists p.root = true at last
@@ -312,8 +312,11 @@ theorem trace_note : ∀ (as : List Access) (m : Machine P), (m.noteClaims as).t
     split <;> (try split) <;> rfl
 
 theorem Progress.claims (h : Progress b m) (as : List Access) : Progress b (m.noteClaims as) := by
+  have eq : (m.noteClaims as).counts = m.counts := by
+    funext o
+    simp only [Machine.counts, Machine.noteClaims_origins]
   simpa only [Progress, Valid, Machine.noteClaims_store, Machine.noteClaims_record,
-    Machine.counts, Machine.noteClaims_origins, trace_note] using h
+    eq, trace_note] using h
 
 theorem row {r : StrandReach} {start : Row P} {es : List RowEvent} {ctl : Control P}
     (ok : execRow r start s [] = .ok t es ctl) :
@@ -335,7 +338,7 @@ theorem row {r : StrandReach} {start : Row P} {es : List RowEvent} {ctl : Contro
   | write ha _ hp =>
     subst a
     exact ⟨put_acts hp, fun _ away => put_agrees hp (away _ (write_mem _ _ _) rfl)⟩
-  | @claim _ _ _ _ _ _ _ value _ ha hd hg hu hp =>
+  | @claim _ _ _ _ _ _ value _ ha _ _ _ hp =>
     subst a
     cases value with
     | none => cases hp; exact ⟨rfl, fun p _ => same _ p⟩
@@ -353,8 +356,7 @@ theorem counts_eq (m : Machine P) (o : StrandId) (c : Counts) :
 theorem counts_ne (m : Machine P) {i o : StrandId} (c : Counts) (hne : i ≠ o) :
     (m.setCounts o c).counts i = m.counts i := by
   have keep := own_find?_filter_of_keeps (fun x : StrandId × Counts => x.1 != o)
-    (fun x => x.1 == i) (fun x hx =>
-      own_bne_of_ne (fun e => hne ((beq_iff_eq.mp hx).symm.trans e))) m.origins
+    (fun x => x.1 == i) (fun x hx => by simp [beq_iff_eq.mp hx, hne]) m.origins
   have miss : (o == i) = false := by simp [Ne.symm hne]
   simp only [Machine.setCounts, Machine.counts, List.find?_cons, miss, keep]
 
@@ -364,7 +366,7 @@ theorem larger (m : Machine P) (o : StrandId) (c : Counts)
     (m.counts i).started ≤ ((m.setCounts o c).counts i).started := by
   by_cases eq : i = o
   · subst i; rw [counts_eq]; exact ⟨ha, hs⟩
-  · rw [counts_ne _ _ eq]; exact ⟨le_rfl, le_rfl⟩
+  · rw [counts_ne _ _ eq]; exact ⟨Nat.le_refl _, Nat.le_refl _⟩
 
 theorem Bounds.increase {acts : List ActId} {f g : StrandId → Counts} (h : Bounds acts f)
     (le : ∀ i, (f i).acts ≤ (g i).acts ∧ (f i).started ≤ (g i).started) :
@@ -376,7 +378,7 @@ theorem Bounds.increase {acts : List ActId} {f g : StrandId → Counts} (h : Bou
 theorem Progress.count (h : Progress b m) (o : StrandId) (c : Counts)
     (ha : (m.counts o).acts = c.acts) (hs : (m.counts o).started = c.started) :
     Progress b (m.setCounts o c) :=
-  ⟨⟨h.1.1, h.1.2.1, h.1.2.2.increase (larger m o c ha.le hs.le)⟩, h.2⟩
+  ⟨⟨h.1.1, h.1.2.1, h.1.2.2.increase (larger m o c (Nat.le_of_eq ha) (Nat.le_of_eq hs))⟩, h.2⟩
 
 theorem bind_acts (s : Store) (a : ActId) (args : List (String × Held)) :
     (bindArgs s a args).acts = a :: s.acts := by
@@ -439,7 +441,7 @@ theorem Growing.call (h : Growing b m) (o : StrandId) (args : List (String × He
   let c := m.counts o
   let d := { c with acts := c.acts + 1 }
   have bd := h.1.1.2.2
-  have old := bd.increase (larger m o d (Nat.le_succ _) le_rfl)
+  have old := bd.increase (larger m o d (Nat.le_succ _) (Nat.le_refl _))
   apply h.bind
   · exact fun ha => Nat.lt_irrefl _ (bd.number _ ha)
   · refine ⟨old.pos, ?_, ?_⟩
@@ -460,7 +462,7 @@ theorem Growing.start (h : Growing b m) (o : StrandId) (args : List (String × H
   let c := m.counts o
   let d := { c with started := c.started + 1 }
   have bd := h.1.1.2.2
-  have old := bd.increase (larger m o d le_rfl (Nat.le_succ _))
+  have old := bd.increase (larger m o d (Nat.le_refl _) (Nat.le_succ _))
   apply h.bind
   · exact fun ha => Nat.lt_irrefl _ (bd.child o _ ha)
   · refine ⟨old.pos, ?_, ?_⟩
@@ -597,12 +599,13 @@ theorem Progress.releasePlace (h : Progress b m) (ok : release walk m id p = .ok
       | none => cases ht : p.path <;> simp [Store.get?, ht, he] at hg
     let a : Access := { kind := .consume, place := p }
     have ht := h.put id [.access a] (a := a) hp (h.1.2.1.put hr hp) List.mem_cons_self rfl
-    cases v with
-    | ref | range => cases ok; exact ht
-    | owned v =>
-      split at ok
+    split at ok
+    · cases ok; exact ht
+    · cases ok; exact ht
+    · split at ok
       · exact ht.handles ok
-      · exact (ht.emit id [.free v.allocations]).handles ok
+      · apply Progress.handles _ ok
+        apply Progress.emit ht
   · cases ok
 
 theorem Progress.life (h : Progress b m) (ok : endOfLife m id obj receiver = .ok (n, pend)) :
@@ -667,7 +670,7 @@ theorem Progress.createObj (h : Progress b m) {kind : ObjKind} {v : Owned}
     exact hy.put id [.create obj, .access a] (a := a)
       (Store.put_root m.store root.root (some (.owned v)))
       (h.1.2.1.set (fun _ _ => by cases kind <;> rfl)) (by simp) rfl
-  · rw [lifecycle_origins ok, Machine.emit_origins]; rfl
+  · rw [lifecycle_origins ok, Machine.emit_origins]
 
 /-! ## Both choices at an overlap site and the writes at a join -/
 
@@ -720,15 +723,12 @@ theorem Progress.results (h : Progress b m) {ids : List StrandId}
   induction ids generalizing m with
   | nil => cases ok; exact h
   | cons i ids ih =>
-    unfold joinResults at ok
-    split at ok
-    · split at ok
-      · split at ok
-        · rename_i m₁ h₁; exact ih (h.lifecycle h₁) ok
-        · cases ok
-      · cases ok
-      · exact ih h ok
-    · cases ok
+    simp only [joinResults] at ok
+    repeat' split at ok
+    all_goals first
+      | (cases ok; done)
+      | exact ih h ok
+      | (rename_i hw; exact ih (h.lifecycle hw) ok)
 
 /-! ## A whole step -/
 
@@ -754,7 +754,7 @@ theorem returning (h : Progress b m) {f : Frame P} {fs : List (Frame P)}
     | (cases ok; exact h)
     | (cases ok; exact drop)
     | (cases ok; apply Progress.emit; exact h)
-    | (rename_i hw; cases ok; exact drop.lifecycle hw)
+    | (rename_i hw; cases ok; apply Progress.strand; exact drop.lifecycle hw)
 
 theorem control (h : Growing b m) {f : Frame P} {fs : List (Frame P)}
     {ctl : Control P} {acc : List Access} {eff : List Effect}
@@ -799,12 +799,12 @@ theorem control (h : Growing b m) {f : Frame P} {fs : List (Frame P)}
   case share =>
     simp only [applyControl] at ok
     split at ok
-    · rename_i hs; cases ok; exact h.1.shareObj hs
+    · rename_i hs; cases ok; apply Progress.strand; exact h.1.shareObj hs
     · cases ok
   case close =>
     simp only [applyControl] at ok
     split at ok
-    · rename_i hc; cases ok; exact h.1.closeObj hc
+    · rename_i hc; cases ok; apply Progress.strand; exact h.1.closeObj hc
     · cases ok
   case scopeExit ends rel next =>
     simp only [applyControl] at ok
@@ -820,12 +820,12 @@ theorem control (h : Growing b m) {f : Frame P} {fs : List (Frame P)}
     split at ok
     · cases ok
     · split at ok
-      · rename_i ho; cases ok; exact h.1.beginAtomic ho
+      · rename_i ho; cases ok; apply Progress.strand; exact h.1.beginAtomic ho
       · cases ok
   case atomicEnd =>
     simp only [applyControl] at ok
     split at ok
-    · rename_i ho; cases ok; exact h.1.complete ho
+    · rename_i ho; cases ok; apply Progress.strand; exact h.1.complete ho
     · cases ok
   case host =>
     simp only [applyControl] at ok
@@ -880,12 +880,20 @@ theorem pending (h : Valid m) {owed : Pending}
   cases owed <;> simp only [pendingStep] at ok <;> split at ok
   all_goals first
     | (cases ok; done)
-    | (rename_i hr; cases ok; exact (entry h).releasePlace hr)
-    | (rename_i he; cases ok; exact (entry h).life he)
+    | (rename_i hr; cases ok; apply Progress.strand; exact (entry h).releasePlace hr)
+    | (rename_i he; cases ok; apply Progress.strand; exact (entry h).life he)
 
 theorem atomic (h : Valid m) {header : Atomic} {seen : List (Held × Nat)} {next : P}
     (ok : atomicStep m st obj header seen next = .next n effects) : Progress m n := by
   unfold atomicStep at ok
+  split at ok
+  · rename_i p _
+    obtain ⟨root, path⟩ := p
+    cases root <;> try simp only at ok
+    all_goals try split at ok
+    all_goals cases ok
+    apply Progress.strand
+    apply Progress.emit (entry h)
   repeat' split at ok
   all_goals first
     | (cases ok; done)
@@ -933,7 +941,7 @@ theorem step (h : Valid m) (ok : stepBy c env m id = some n) : Progress m n := b
   split at ok
   · rename_i x es raw
     split at ok
-    · cases ok; exact strandStep h raw
+    · cases ok; have result := strandStep h raw; exact result
     · cases ok
   · cases ok
 
