@@ -1514,10 +1514,10 @@ Use the running conclusion at `b.before` as follows.
    `PassesThrough` and restrict the endpoint facts. The committed
    launch gives an unended machine and an incomplete starter there.
    Keep the supplied `start`. Invert its birth step on the newly added
-   taken pair. Only `startMembers` adds such a pair. Recover its outer
-   site, index bound and nonempty id, keep membership through later
-   steps, and apply `MemberSite.unbarred` at that outer site to obtain
-   the proved obligations.
+   taken pair. Only `startMembers` adds such a pair. Locate it in the
+   appended suffix described in point 5. Recover its outer site, index
+   bound and nonempty id, keep membership through later steps, and apply
+   `MemberSite.unbarred` at that outer site to obtain the proved obligations.
 2. Apply `ObligationsSound` along the supplied solo path. Its successful
    rows cannot end execution by `Control.waits`, and the last return
    of a non-root strand cannot end execution. At the pause the equal
@@ -1546,15 +1546,22 @@ Use the running conclusion at `b.before` as follows.
    the solo path. The activation-number bound in `ReachableWellFormed`
    alone permits activation zero even at an unused origin, since
    `Counts.acts` defaults to one in `Strand.lean`.
-5. Use `MemberPosition.counts` at the frame origin. Induct on the common
-   entries with general starting index and count. The waiting lookup
-   just after launch fixes the actual ids. Each index gives the same
-   fresh origin on both sides, opposite taken bits, and a child strand
-   opposite its frame. Compare `bindArgs` by its fold, since an argument
-   name can repeat. The extra initial copies affect only reserved names.
-   Preserve earlier bindings, the inherited redirects and the counts
-   under the starter. With no entries the site count still advances and
-   the continuation is already on top.
+5. Prove an indexed description of each launch function by induction on
+   its entries, independently of the machine invariant. For an origin
+   `o` with initial started count `d` and first member index `k`, entry
+   `j` adds id `o ++ [d + j]` with key index `k + j`. Describe the entire
+   suffix added to `members`, including its length and taken bits, so
+   every new pair can also be traced back to an entry. Both descriptions
+   give the activation additions and count change used in point 4.
+   `startMembers` appends child strands with their redirects and returns
+   the ids. `inOrderMembers` returns frames in entry order. For ordinary
+   names compare `bindArgs` by its fold from the previous binding, since
+   an argument name can repeat. Only reserved names receive extra copies.
+   At the paused launch use point 4 for freshness, `MemberPosition.counts`
+   at the frame origin for equal starting counts and the waiting lookup
+   for the actual ids. Match the two descriptions at each index to obtain
+   `JoinLaunch`. With no entries the site count still advances and the
+   continuation is already on top.
 
 **How the frame lemmas divide.** A strand's step is not only a row's
 control: `stepStrand` also steps by an owed release or end of life and by
