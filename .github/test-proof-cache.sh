@@ -19,6 +19,7 @@ open Lake DSL
 package «whitefoot-proof»
 
 @[default_target] lean_lib Whitefoot where
+  roots := #[`Whitefoot, `«ModuleTrace.so»]
   precompileModules := true
   defaultFacets := #[LeanLib.leanArtsFacet, LeanLib.sharedFacet]
 
@@ -38,6 +39,7 @@ printf 'def opRows := 1\n' > proof/Whitefoot/OpRows.lean
 printf 'def dotted := 2\n' > proof/Whitefoot/A.B.lean
 printf 'def kept := 3\n' > proof/Whitefoot/Keep.lean
 printf 'def gone := 4\n' > proof/Whitefoot/Keep.Gone.lean
+printf 'def moduleTrace := 5\n' > proof/ModuleTrace.so.lean
 for root in Theorems Conformance Runs Syntax; do
     printf 'def main : IO Unit := pure ()\n' > "proof/$root.lean"
 done
@@ -81,6 +83,8 @@ gone=(
     ir/Whitefoot/Keep.Gone.setup.json
     "lib/lean/whitefoot_x2dproof_Whitefoot_Keep_x2eGone.$shared"
     "lib/lean/whitefoot_x2dproof_Whitefoot_Keep_x2eGone.$shared.trace"
+    lib/lean/ModuleTrace.so.olean
+    lib/lean/ModuleTrace.so.trace
 )
 for artifact in "${kept[@]}" "${gone[@]}"; do
     if [ ! -f "$build/$artifact" ]; then
@@ -89,14 +93,19 @@ for artifact in "${kept[@]}" "${gone[@]}"; do
         exit 1
     fi
 done
-unowned=lib/lean/cache-note.txt
-printf 'unowned\n' > "$build/$unowned"
+unowned=(lib/lean/cache-note.txt "lib/lean/cache_note.$shared.trace")
+for artifact in "${unowned[@]}"; do
+    printf 'unowned\n' > "$build/$artifact"
+done
 mv proof/.lake/whitefoot-sources "$work/source-record"
 mv proof/Whitefoot/Keep.Gone.lean "$work/Keep.Gone.lean"
+mv proof/ModuleTrace.so.lean "$work/ModuleTrace.so.lean"
+sed '/^  roots := /d' proof/lakefile.lean > lakefile.lean
+mv lakefile.lean proof/lakefile.lean
 sed '/^import Whitefoot\.«Keep\.Gone»$/d' proof/Whitefoot.lean > root.lean
 mv root.lean proof/Whitefoot.lean
 export WHITEFOOT_PROOF_CACHE=restored
-PROOF_CACHE_TEST_ARTIFACTS=$(printf '%s\n' "${kept[@]}" "${gone[@]}" "$unowned")
+PROOF_CACHE_TEST_ARTIFACTS=$(printf '%s\n' "${kept[@]}" "${gone[@]}" "${unowned[@]}")
 export PROOF_CACHE_TEST_ARTIFACTS
 run_driver restored
 [ -f present ] || { echo 'test-proof-cache: the coverage executable did not observe the restored cache' >&2; exit 1; }
@@ -114,10 +123,12 @@ for artifact in "${gone[@]}"; do
         status=1
     fi
 done
-if ! grep -Fqx "$unowned" present; then
-    echo "test-proof-cache: restore deleted an unowned file" >&2
-    status=1
-fi
+for artifact in "${unowned[@]}"; do
+    if ! grep -Fqx "$artifact" present; then
+        echo "test-proof-cache: restore deleted unowned $artifact" >&2
+        status=1
+    fi
+done
 grep -q '^proof-check: the kept directory has no record of its sources;' "$work/restored.log"
 grep '^proof-check: deleted ' "$work/restored.log"
 exit "$status"
