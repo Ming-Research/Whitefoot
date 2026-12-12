@@ -27,6 +27,7 @@ private def groupKinds : List Kind :=
 #guard !admitted [.ty, .const] [.const, .ty] 0 (.constant (.param 0))
 #guard !admitted groupKinds [.const, .ty, .fn, .ty] 2 (.formal .fn 0)
 #guard admitted groupKinds groupKinds 1 (.formal .fn 0)
+#guard !admitted groupKinds [.ty, .ty, .const, .ty] 1 (.formal .fn 0)
 #guard !admitted groupKinds groupKinds 0 (.formal .fn 0)
 #guard admitted groupKinds groupKinds 0 (.nominal (.prelude "Array") [.unit, .constant (.lit 2)])
 #guard !admitted groupKinds groupKinds 0 (.nominal (.prelude "Array") [.unit, .constant (.param 0)])
@@ -294,5 +295,43 @@ private def entryProbe (program : Nat → Program) (n : Nat) : Option (Site × L
   | some (s, [r]) => r.rule == "CONST-1" && r.site == cat 12 25 && r.payload.getLast? == some (reprStr s)
   | _ => false
 #guard (entryProbe twoEntries 0).map Prod.snd == (entryProbe oneEntry 0).map Prod.snd
+
+-- FN-2 and TYPE-9. Holder<T> stores T directly. Only after substitution
+-- does Paged take either the field itself or the content of its Box.
+private def fieldProbe (boxed : Bool) : Option (List Ty × List (Stage × Rejection)) :=
+  let d : DeclView := {
+    kind := .struct, name := "Holder", generic := true, site := cat 2 12,
+    header := { generics := [{ name := "T" }] },
+    fields := [{ name := "value", ty := tyN "T", site := cat 20 21 }] }
+  let pages := tyN "Paged" [tyP "u64"]
+  let t := tyN "Holder" [if boxed then tyN "Box" [pages] else pages]
+  let call := callW (here "slots_new") (cat 40 80) [] [t, [.const { left := .num 1 }]]
+  let body := [stmt (.letE "xs" (.call call)) (cat 35 81), exitWith "0" (cat 82 99)]
+  let p := constructed [.decl d, .decl (mainView body (cat 23 34))]
+  let typed := p.typed fixtureParams l3Fixture
+  let visit : NominalVisits := fun pr l3 src _ =>
+    let sc := NameScope.of pr l3 src bundleModule constructedFile d
+    let a := Argument.nominal (.prelude "Paged") [.int 64 false]
+    let arg := if boxed then Argument.nominal (.prelude "Box") [a] else a
+    #[[⟨sc, [arg], cat 40 80⟩]]
+  let checks := entryChecks visit fixtureParams l3Fixture p
+  match boundUnit typed, namedEntries typed with
+  | .ok u, [e] =>
+    let run := runEntry fixtureParams checks typed (entryFunction typed.ownRoot e)
+    some ((visitKeys (inspectedNominals run)).filterMap typePart,
+      entryConditions fixtureParams checks fixtureSupplied typed u e)
+  | _, _ => none
+
+#guard
+  let paged := Ty.prelude "Paged" [Ty.u64]
+  let fault : Rejection := {
+    rule := "TYPE-9", site := cat 20 21,
+    payload := ["targ", reprStr (Kernel.Payload.placement paged .field [.cellContent]),
+      bundleModule.text, "Holder", (DeclRef.decl bundleModule "main").text, reprStr (cat 40 80)],
+    repair := some (reprStr Kernel.Repair.given) }
+  fieldProbe false == some ([Ty.named (.program bundleModule "Holder") [paged] []], [(.semantic, fault)])
+
+#guard fieldProbe true == some
+  ([Ty.named (.program bundleModule "Holder") [Ty.prelude "Box" [Ty.prelude "Paged" [Ty.u64]]] []], [])
 
 end Kernel.Modules.Fixtures

@@ -90,11 +90,7 @@ request to the report after choosing one visit for this key. -/
 def nominalFaults (inv : Inventory) (d : NominalDemand) : List Rejection :=
   let sc := d.scope
   let ρ := constants d.args
-  let fields := sc.d.fields.filterMap fun f =>
-    let t := (elabTy! sc none f.ty).subst (typeParts d.args) ρ
-    let place := if f.payload then ValuePlace.payloadField else ValuePlace.field
-    (judgeType9 inv [⟨.value t, place, .targ⟩]).toRejection f.site
-  constQuestions sc ρ ++ fields
+  constQuestions sc ρ
 
 /-- A caller may infer a type from a successor whose concrete field
 check fails. Only success across this entry justifies layout queries. -/
