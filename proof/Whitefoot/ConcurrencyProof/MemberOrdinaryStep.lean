@@ -221,7 +221,7 @@ theorem setCountsAt (u : Machine P) (x : StrandId) (c : Counts) (y : StrandId) :
     have keep : ∀ p : StrandId × Counts, (p.1 == y) = true → (p.1 != x) = true := by
       intro p he
       simp [beq_iff_eq.mp he, eq]
-    simp only [Machine.setCounts, Machine.counts, List.find?_cons, miss, Bool.false_eq_true,
+    simp only [Machine.setCounts, Machine.counts, List.find?_cons, miss,
       ↓reduceIte, eq]
     rw [own_find?_filter_of_keeps (fun p : StrandId × Counts => p.1 != x) (·.1 == y) keep]
 
@@ -250,6 +250,7 @@ theorem Built.stage (h : Built m u a v) (idx : Index u) : Stage m u a v := by
   refine ⟨idx.data h.strands h.members ?_ ?_, h.refs, ?_, ?_, h.log, h.zero, h.live, ?_⟩
   · intro y
     rw [h.counts]
+    exact Nat.le_refl _
   · intro o present
     rw [h.counts]
     exact idx.objects o (fun miss => present (h.absent o (by simp) miss))
