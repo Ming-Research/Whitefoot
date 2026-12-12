@@ -58,42 +58,6 @@ private theorem mem_part (o : ObjId) : ∀ ps : Parts, o ∈ ps.handles →
 section
 variable {Ty : Type} {tc : TypeCells Ty} {n : Nat}
 
-private theorem part_fit {ts : List Ty} {ps : Parts} {k i : Nat} {v : Owned}
-    (h : partsFitF (fitsF tc n) [] k ts ps = true) (hg : ps.get? i = some (some v)) :
-    ∃ t, ts[i]? = some t ∧ fitsF tc n t v [] = true := by
-  induction i generalizing ts ps k with
-  | zero =>
-    cases ps <;> simp [Parts.get?] at hg
-    subst v
-    cases ts <;> simp [partsFitF, pathsUnder] at h
-    exact ⟨_, rfl, h.1⟩
-  | succ i ih =>
-    cases ts with
-    | nil => cases ps <;> simp [partsFitF, Parts.get?] at h hg
-    | cons t ts =>
-      cases ps with
-      | nil => simp [Parts.get?] at hg
-      | vacant r => simp [partsFitF, pathsUnder] at h
-      | full w r =>
-        obtain ⟨u, hu, hf⟩ := ih (ps := r) (ts := ts) (k := k + 1)
-          (Bool.and_eq_true_iff.mp h).2 hg
-        exact ⟨u, hu, hf⟩
-
-private theorem slot_fit {e : Ty} {ps : Parts} {k i : Nat} {v : Owned}
-    (h : slotsFitF (fitsF tc n e) [] k ps = true) (hg : ps.get? i = some (some v)) :
-    fitsF tc n e v [] = true := by
-  induction i generalizing ps k with
-  | zero =>
-    cases ps <;> simp [Parts.get?] at hg
-    subst v
-    simp [slotsFitF, pathsUnder] at h
-    exact h.1
-  | succ i ih =>
-    cases ps with
-    | nil => simp [Parts.get?] at hg
-    | vacant r => exact ih (ps := r) (k := k + 1) h hg
-    | full w r => exact ih (ps := r) (k := k + 1) (Bool.and_eq_true_iff.mp h).2 hg
-
 private theorem walk_fields (ih : ∀ t v, fitsF tc n t v [] = true → Visits (walkF tc n t v) v)
     {ts : List Ty} {ps : Parts} (h : partsFitF (fitsF tc n) [] 0 ts ps = true) (o : ObjId) :
     o ∈ walkParts (walkF tc n) ts ps ↔ o ∈ ps.handles := by
