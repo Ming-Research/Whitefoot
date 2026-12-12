@@ -5111,7 +5111,7 @@ def coveredArg (t : T) (held arg : Held) : Bool :=
   let c := ctxAt cells (fun _ _ => false) (pageParam t) 0
   let a : AState T := { holders := [{ name := "r", targets := [.cover ⟨.constant "W", []⟩ (0, "r") []] }] }
   let st := pageStore held
-  argsMatch c id st st oneAct a [t] [.ref (via "r")] [arg]
+  argsMatch c id st oneAct a [t] [.ref (via "r")] [arg]
 
 #guard coveredArg "Paged<u64>" (.ref pageRoot) (.ref pageRoot)
 #guard coveredArg "Range<u64>" heldPage heldPage

@@ -518,7 +518,7 @@ def chainChecks (L : Lowered) : Option (Bool × Bool) := do
   let (c, a, node) ← nodeAt? cells L.prog L.pr 0 5
   let captures := nodeCaptures c id f.act (stepStoreBefore L m) a 0 0 node.evs
   return (boundRefsHeld c.tc id m.store f.act store captures,
-    callArgsMatch c L.prog id m.store store f.act a node.evs rows ctl)
+    callArgsMatch c L.prog id store f.act a node.evs rows ctl)
 
 #guard (let x := Place.binding ([], 0) "x"
         let y := Place.binding ([], 0) "y"

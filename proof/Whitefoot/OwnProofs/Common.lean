@@ -502,7 +502,7 @@ theorem stepLeaves_parts {P : Type} {c : Ctx Ty} {prog : Program Ty} {val : Valu
     (h : stepLeaves c prog val st act before st0 node store evs ctl = true) :
     refBindsMatch c val st act st0 node.evs evs (nodeCaptures c val act before st0 0 0 node.evs) = true ∧
       boundRefsHeld c.tc val st act store (nodeCaptures c val act before st0 0 0 node.evs) = true ∧
-      callArgsMatch c prog val st store act st0 node.evs evs ctl = true ∧ entryHeld c store act node.evs = true ∧
+      callArgsMatch c prog val store act st0 node.evs evs ctl = true ∧ entryHeld c store act node.evs = true ∧
       transferLeaves c st store act node.evs = true ∧
       fitsAfter c store act st0 node.evs ctl.pendingDest.toList = true ∧ retFits c ctl = true ∧
       tailArgsHeld c val store act st0 node.evs = true := by

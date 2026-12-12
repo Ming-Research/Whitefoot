@@ -507,7 +507,7 @@ theorem noReferenceInValues : NoReferenceInValues := by
   obtain ⟨c, st0, node, _, _, hleaves⟩ := stepRealizes_ok hrz
   have hrb := (stepLeaves_parts hleaves).1
   unfold refBindsMatch at hrb
-  rcases matchRefRecords_origin hrb hmem with ⟨b, _, he, _⟩ | hx
+  rcases matchRefRecords_origin (Bool.and_eq_true_iff.mp hrb).2 hmem with ⟨b, _, he, _⟩ | hx
   · exact ⟨b.name, he⟩
   · cases r <;> simp only [transferBindMatches, Bool.false_eq_true] at hx
     rename_i a x

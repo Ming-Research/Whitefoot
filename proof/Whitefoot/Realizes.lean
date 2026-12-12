@@ -1165,12 +1165,28 @@ def rowStoreBefore {C P : Type} [Code C P] (code : C) (m : Machine P) (st : Stra
     | .ok s _ _ => some s
     | .stuck _ => none
 
-/-- One source binding, with the static targets just after its event and
-the store and selection just before it. -/
+/-- A written page step reads the selected owner's length after evaluating
+its index [REF-4]. Count from the event's first access, including the
+reads to resolve its base. A page already held by a reference has no
+written page step and makes no new length read. -/
+def pageLenReads (c : Ctx Ty) (val : Valuation) (s : Store) (act : ActId)
+    (a : AState Ty) (n : Nat) (p : RPlace Ty) : Option (List (Nat × Place)) := do
+  let (d, written) := writtenSteps c p
+  let mut reads : List (Nat × Place) := []
+  for i in [:written.length] do
+    if let some (.page _ k) := written[i]? then
+      let base := p.take (d + i)
+      let some (.one q) := resolvePlace c.tc c.body val s act base | none
+      let j := n + (resolveAccesses c a base).length + (symRead c.body k).length
+      reads := (j, q.below [Layout.len]) :: reads
+  return reads.reverse
+
+/-- One source binding, with the static targets just after its event,
+the formation store, the selection and the required page reads. -/
 structure RefCapture (Ty : Type) where
   name : String
   targets : List (Loc Ty)
-  formed : Option (Store × Sel)
+  formed : Option (Store × Sel × List (Nat × Place))
 
 /-- Count accesses up to the next formation. The prefix includes both
 descriptor updates and earlier bindings. All payload binders of one
@@ -1184,11 +1200,12 @@ def nodeCaptures (c : Ctx Ty) (val : Valuation) (act : ActId) (before : Nat → 
     let snapshot := if names.isEmpty then none else before n
     (names.map fun x =>
       let targets := ((after.holders.find? (·.name == x)).map (·.targets)).getD []
-      let formed : Option (Store × Sel) := do
+      let formed : Option (Store × Sel × List (Nat × Place)) := do
         let s ← snapshot
         let p ← e.formedPlace c x
         let sel ← resolvePlace c.tc c.body val s act p
-        return (s, sel)
+        let reads ← pageLenReads c val s act a n p
+        return (s, sel, reads)
       ⟨x, targets, formed⟩) ++
       nodeCaptures c val act before after (k + 1) (n + (evAccesses c a k e).length) es
 
@@ -1207,7 +1224,7 @@ def RefCapture.matchesRecord (b : RefCapture Ty) (tc : TypeCells Ty) (val : Valu
     (act : ActId) (ts : List Place) (base : Option Place) : Bool :=
   match b.formed with
   | none => false
-  | some (now, selected) =>
+  | some (now, selected, _) =>
     (b.targets.any fun l => locHolds tc val (formationStore st now act l.known.root) act l ts base) &&
       match selected with
       | .one q => ts == [q] && base.isNone
@@ -1227,11 +1244,14 @@ def matchRefRecords (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : Ac
     else transfer r ts base && matchRefRecords tc val st act transfer (b :: bs) rows
 
 /-- Every record names a binding of this activation [REF-3]. Source
-bindings must appear in order even if only the last survives in the store. -/
+bindings must appear in order even if only the last survives in the store.
+Equal page lengths can hide a read of the other arm of a join [REF-4]. -/
 def refBindsMatch (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (st0 : AState Ty)
     (evs : List (Ev Ty)) (rows : List RowEvent) (captures : List (RefCapture Ty)) : Bool :=
-  matchRefRecords c.tc val st act (transferBindMatches c val st act st0 evs (RowEvent.accesses rows))
-    captures rows
+  let accs := RowEvent.accesses rows
+  (captures.all fun b => b.formed.any fun (_, _, reads) =>
+    reads.all fun (i, q) => accs[i]?.any fun a => a.kind == .read && a.place == q) &&
+  matchRefRecords c.tc val st act (transferBindMatches c val st act st0 evs accs) captures rows
 
 /-- Whether a held reference is the selection `sel`: a plain reference its
 one place, a range reference its base and elements. -/
@@ -1279,28 +1299,28 @@ def tailArgsHeld (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId) (s
   | none => true
 
 /-- An owned argument fits its parameter's type. A reference argument must
-match a bounded static location in the input store `st` and hold the
-selection of the actual argument at the call [REF-1, REF-4]. A cover can
+match a bounded static location and hold the selection of the actual
+argument at the call [REF-1, REF-4]. A cover can
 include storage and its elements, so the parameter must also admit a
 range when one is passed [TYPE-7]. A join can give the argument several
-locations. Resolve it in the store the row leaves,
-as in `tailArgsHeld`, so a binding made earlier in this node takes effect.
+locations. Check both the location and the selection in the store the
+row leaves, including earlier bindings and descriptor writes in the node.
 The call ends the row and `programArgsApart` keeps consumed arguments apart
 from the reference. -/
-def argsMatch (c : Ctx Ty) (val : Valuation) (st store : Store) (act : ActId) (sa : AState Ty) :
+def argsMatch (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId) (sa : AState Ty) :
     List Ty → List (Arg Ty) → List Held → Bool
   | [], [], [] => true
   | t :: ts, .own _ :: as, h :: hs =>
     (match h with
      | .owned v => fitsTy c.tc t v
-     | _ => false) && argsMatch c val st store act sa ts as hs
+     | _ => false) && argsMatch c val store act sa ts as hs
   | t :: ts, .ref p :: as, h :: hs =>
     (match h.targets with
      | some ts' => (h.base.isNone || (c.tc.rangeElem? t).isSome) &&
-         (resolve sa p).any fun l => locHolds c.tc val st act l ts' h.base
+         (resolve sa p).any fun l => locHolds c.tc val store act l ts' h.base
      | none => false) &&
       (resolvePlace c.tc c.body val store act p).any h.selects &&
-      argsMatch c val st store act sa ts as hs
+      argsMatch c val store act sa ts as hs
   | _, _, _ => false
 
 /-- The declared types of a function's parameters. -/
@@ -1353,7 +1373,7 @@ the arguments it passes are its event's
 (`argsMatch`), an update's first being its target's owned value, of the
 callee's first parameter's type's shape, and each reference parameter's entry
 target is the reference it takes (`entryArgsMatch`). -/
-def callArgsMatch {P : Type} (c : Ctx Ty) (prog : Program Ty) (val : Valuation) (st store : Store) (act : ActId)
+def callArgsMatch {P : Type} (c : Ctx Ty) (prog : Program Ty) (val : Valuation) (store : Store) (act : ActId)
     (st0 : AState Ty) (evs : List (Ev Ty)) (rows : List RowEvent) (ctl : Control P) : Bool :=
   let sa := stateBeforeLast c st0 evs
   let entries := fun (f : Nat) (args : List (String × Held)) =>
@@ -1362,13 +1382,13 @@ def callArgsMatch {P : Type} (c : Ctx Ty) (prog : Program Ty) (val : Valuation) 
     | none => false
   match ctl, evs.getLast? with
   | .call _ args _ _, some (.call f eargs _ _ false) =>
-    argsMatch c val st store act sa (paramTys prog f) eargs ((args.take (paramTys prog f).length).map (·.2)) &&
+    argsMatch c val store act sa (paramTys prog f) eargs ((args.take (paramTys prog f).length).map (·.2)) &&
       entries f args
   | .call _ args dest _, some (.update p f eargs _) =>
     (match paramTys prog f, args.take (paramTys prog f).length with
      | t :: ts, (_, .owned v) :: rest =>
        fitsTy c.tc t v && updateMatches c val store act st0 sa evs rows p dest v &&
-         argsMatch c val st store act sa ts eargs (rest.map (·.2))
+         argsMatch c val store act sa ts eargs (rest.map (·.2))
      | _, _ => false) && entries f args
   | .call .., _ => false
   | _, last => (last.bind Ev.callee).isNone
@@ -1544,7 +1564,7 @@ def stepLeaves {P : Type} (c : Ctx Ty) (prog : Program Ty) (val : Valuation) (st
   let captures := nodeCaptures c val act before st0 0 0 node.evs
   refBindsMatch c val st act st0 node.evs evs captures &&
     boundRefsHeld c.tc val st act store captures &&
-    callArgsMatch c prog val st store act st0 node.evs evs ctl &&
+    callArgsMatch c prog val store act st0 node.evs evs ctl &&
     entryHeld c store act node.evs &&
     transferLeaves c st store act node.evs &&
     fitsAfter c store act st0 node.evs ctl.pendingDest.toList &&

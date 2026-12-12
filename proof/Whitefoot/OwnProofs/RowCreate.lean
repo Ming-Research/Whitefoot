@@ -632,13 +632,15 @@ def Passes (o : ObjId) : Control P → Prop
   | .call _ args .. => ∀ x ∈ args, Avoids o x.2
   | _ => True
 
-/-- Reference formation and argument passing use roots tracked on entry
-even when a descriptor changes during the row. -/
-def Origins (R : Realized C P Ty) : Prop :=
-  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (store : Store)
+/-- Track the row's records from its input and its call arguments from
+the store after those records have been made. -/
+def OriginsAt (R : Realized C P Ty) (m : Machine P) : Prop :=
+  ∀ (s : StrandId) (st : Strand P) (f : Frame P) (store : Store)
     (es : List RowEvent) (ctl : Control P),
     RunningFrame R.code R.env m s st f → R.result m st f = .ok store es ctl →
     ∀ o, Tracked o m.store m.trace → Records o es ∧ Passes o ctl
+
+def Origins (R : Realized C P Ty) : Prop := ∀ m, OriginsAt R m
 
 theorem Safe.call (h : Safe m) (s : StrandId) (act : ActId) (args : List (String × Held))
     (ha : ∀ o, Absent o m → ∀ x ∈ args, Avoids o x.2) :
@@ -712,7 +714,7 @@ theorem Safe.control (h : Safe m) {st : Strand P} {env : Env} {f : Frame P} {fs 
 
 omit [DecidableEq Ty] in
 theorem Safe.row (h : Safe m) {R : Realized C P Ty} {st : Strand P} {f : Frame P}
-    {store : Store} {es : List RowEvent} {ctl : Control P} (origins : Origins R)
+    {store : Store} {es : List RowEvent} {ctl : Control P} (origins : OriginsAt R m)
     (hr : RunningFrame R.code R.env m s st f) (hw : st.writes = [])
     (run : R.result m st f = .ok store es ctl) :
     Safe (m.afterRow st.id store es) ∧ ∀ o, Absent o (m.afterRow st.id store es) → Passes o ctl := by
@@ -722,17 +724,18 @@ theorem Safe.row (h : Safe m) {R : Realized C P Ty} {st : Strand P} {f : Frame P
     refine ⟨rfl, h.strands, ?_⟩
     intro o ho
     have ht := h.tracked o ho
-    exact ht.row hw run (origins _ _ _ _ _ _ _ hr run o ht).1
+    exact ht.row hw run (origins _ _ _ _ _ _ hr run o ht).1
   obtain ⟨hc, keep⟩ := hs.claims (RowEvent.accesses es)
   refine ⟨hc, ?_⟩
   intro o ho
   have h₁ := keep o ho
   have h₀ : Absent o m := by
     simpa only [m₁, Machine.emit, h.record, ↓reduceIte, Absent] using h₁
-  exact (origins _ _ _ _ _ _ _ hr run o (h.tracked o h₀)).2
+  exact (origins _ _ _ _ _ _ hr run o (h.tracked o h₀)).2
 
 theorem safe_reached {R : Realized C P Ty} (real : RealizesProgram R.code R.env R.tc R.pr R.prog
-    R.nodeOf R.val) (origins : Origins R) (reach : Reaches R.code R.env (Machine.start R.code) m) :
+    R.nodeOf R.val) (origins : ∀ x, Safe x → OriginsAt R x)
+    (reach : Reaches R.code R.env (Machine.start R.code) m) :
     Safe m := by
   refine reaches_invariant Safe ?_ ?_ reach
   · refine ⟨rfl, ?_, ?_⟩
@@ -774,7 +777,7 @@ theorem safe_reached {R : Realized C P Ty} (real : RealizesProgram R.code R.env 
       | ok store es ctl =>
         rw [run] at rz
         simp only [hf, run] at hs
-        obtain ⟨after, passed⟩ := h.row (R := R) origins hr hw run
+        obtain ⟨after, passed⟩ := h.row (R := R) (origins x h) hr hw run
         exact after.control (st := {st with steps := st.steps + 1, frames := f :: fs})
           hw hp (stepRealizes_realizable rz) passed hs
 
@@ -785,7 +788,7 @@ theorem at_creation (wf : ReachableWellFormed) {R : Realized C P Ty} (origins : 
     (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
     (run : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok store es ctl) :
     Tracked (f.origin, (m.counts f.origin).creations) store (m.afterRow s store es).trace := by
-  have h := safe_reached real origins run.1
+  have h := safe_reached (R := R) real (fun x _ => origins x) run.1
   have hw := (h.strands st (List.mem_of_find?_eq_some run.2.2.1)).1
   let o : ObjId := (f.origin, (m.counts f.origin).creations)
   have absent : Absent o m := fun ob hmem =>
@@ -1084,7 +1087,7 @@ theorem Tracked.transferBind (h : Tracked o u t) (hc : Checked c evs) (hg : Join
     · contradiction
 
 theorem Tracked.arguments (h : Tracked o u t) (hg : Joins.Good OffState input) (ha : ArgRoots args)
-    {tys : List Ty} {xs : List Held} (hm : argsMatch c val u v act input tys args xs = true) :
+    {tys : List Ty} {xs : List Held} (hm : argsMatch c val u act input tys args xs = true) :
     ∀ x ∈ xs, Avoids o x := by
   induction args generalizing tys xs with
   | nil => cases tys <;> cases xs <;> simp [argsMatch] at hm ⊢
@@ -1151,10 +1154,10 @@ theorem entries {xs : List (String × Held)} (he : entryArgsMatch b xs = true)
   · exact hs _ (List.mem_map.mpr ⟨x, hl, rfl⟩)
   · exact tail _ (List.mem_map.mpr ⟨x, hr, rfl⟩)
 
-theorem Tracked.passes (h : Tracked o u t) (check : Checked c evs) (hg : Joins.Good OffState input)
+theorem Tracked.passes (h : Tracked o v t) (check : Checked c evs) (hg : Joins.Good OffState input)
     {nodeOf : P → Option (Nat × Nat)} {ctl : Control P}
     (hc : controlMatches c fn prog nodeOf val input evs v act ctl = true)
-    (hm : callArgsMatch c prog val u v act input evs rows ctl = true) : Passes o ctl := by
+    (hm : callArgsMatch c prog val v act input evs rows ctl = true) : Passes o ctl := by
   cases ctl <;> try exact True.intro
   rename_i entry xs dest resume
   unfold controlMatches at hc
@@ -1189,11 +1192,12 @@ theorem Tracked.passes (h : Tracked o u t) (check : Checked c evs) (hg : Joins.G
       · contradiction
   · contradiction
 
-/-- References in row events and in parameter bindings originate in a
-typed formation, a call argument or a value already read from the store. -/
-theorem origins {R : Realized C P Ty}
-    (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val) : Origins R := by
-  intro m s st f store es ctl run res o h
+/-- The induction hypothesis supplies the strand's empty write holding.
+Once the records are accounted for, the call store is tracked too. -/
+theorem origins_at {R : Realized C P Ty}
+    (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
+    (m : Machine P) (safe : Safe m) : OriginsAt R m := by
+  intro s st f store es ctl run res o h
   obtain ⟨fn, j, _, rz⟩ := realizes_at real run
   unfold Realized.result at res
   rw [res] at rz
@@ -1204,13 +1208,16 @@ theorem origins {R : Realized C P Ty}
   have check := checked_at real.2.1 ht hb hn
   simp only [stepActs, Bool.and_eq_true] at acts
   have hl := stepLeaves_parts leaves
-  refine ⟨?_, h.passes check hg acts.2 hl.2.2.1⟩
+  suffices records : Records o es by
+    have hw := (safe.strands st (List.mem_of_find?_eq_some run.2.2.1)).1
+    have after := h.row (s := s) (a := m.originOf s) hw res records
+    exact ⟨records, after.passes check hg acts.2 hl.2.2.1⟩
   intro e he
   cases e with
   | refBind r qs b =>
     have hr := hl.1
     unfold refBindsMatch at hr
-    rcases matchRefRecords_origin hr he with ⟨cap, hb, _, hm⟩ | ht
+    rcases matchRefRecords_origin (Bool.and_eq_true_iff.mp hr).2 he with ⟨cap, hb, _, hm⟩ | ht
     · unfold RefCapture.matchesRecord at hm
       split at hm
       · contradiction
@@ -1223,6 +1230,14 @@ theorem origins {R : Realized C P Ty}
     have hx := List.all_eq_true.mp acts.1.1 _ he
     simp [claim] at hx
     simpa using hx.1
+
+/-- References in row events and in parameter bindings originate in a
+typed formation, a call argument or a value already read from the store. -/
+theorem origins {R : Realized C P Ty}
+    (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val) : Origins R := by
+  intro m s st f store es ctl run
+  have safe := safe_reached (R := R) real (origins_at (R := R) real) run.1
+  exact origins_at (R := R) real m safe s st f store es ctl run
 
 /-! ## Static effect of the handle write -/
 
