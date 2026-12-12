@@ -160,6 +160,74 @@ premise does not establish that the row obligation is false.
   [OP-10]. `updateUnderRef` separately checks the outstanding destination
   of an in-place update [OP-12].
 
+The `proof` check of commit `fb1de974b` (run 48995404221, 2026-12-12) gave
+these results. Every `#guard` of the four sections held, so each run below
+meets the fixture's program and execution premises, realizes every step
+and agrees on entry to the node named.
+
+| Instance | What the run showed | What it shows of the statements |
+| --- | --- | --- |
+| `headAsField` | `premisesHold` holds and `RowEventsAgree` fails at function 0 node 2 | `callsTyped` judges the steps of a place only where it has a slot step, so a field step at a ring's `head` word is an event place; the exchange writes the word and `measuresKept` does not see it |
+| `coveredElement true false` | the step realizes its node, the trace keeps `s` valid after the redirected write, the location of `s` no longer selects its target, and `RowEventsAgree` fails at function 0 node 7 | `accessMatches` asks only that an access lies in a static location, and a cover selects every place under its anchor, the descriptor words included; `RowAccess.Keeps` holds at the write, so `RowSelectionKept` is false there |
+| `coveredElement true true` | the selection of `s` is lost after the first write and back after the second, and `RowEventsAgree` holds at the node | a check of the final store alone does not refuse the run |
+| `armThenRead eitherWord` | the selection holds before the last read, `fitsIn` holds after the row, and `heldFits` and `holderTyped` fail; `RowEventsAgree` fails at function 0 node 2 | `RowSelected.shapes` speaks only at the last record, so the read that ends the row is asked for a type its binding never had; item 921's `selectWordArm` is the same selection with no access after it |
+| `wholeDuringTake` | the reference to the whole window fits after the take and not between its slot's consumption and the write of `len` | no fit can be asked at every instruction |
+
+The harness reports `RowEventsAgree` for a step whether or not it realizes
+its node (`frameChecks` in `proof/Fixtures/Lowering.lean`), so the three
+expectations that read that finding for a refused run are restated by the
+correction as "the step realizes no node" (`firstUnrealized`), the form the
+sections of items 921 and 922 use.
+
+What one access can change of a selection is read from the definitions.
+`locHolds` reads the store at the binding a location's root is read from
+(`rootSel`), and, at each element, range, page or part step, at the three
+descriptor words of the storage before it (`descriptor`). A write or a
+consumption changes one of these only at the word itself or at a place that
+covers the storage. The second is a proper prefix of the target, which
+`RowAccess.Keeps` excludes. The first is no prefix of any target: `w.head`
+and `w.slots.0` are siblings. So the tests of `invalidates` over
+`machineRel` do not give that the selection is kept, and no fact about the
+holder alone gives it either: the word is written through another reference
+or path, whose place the holder's facts do not type.
+
+`typedAt` does not tell a descriptor word from a part: `typeAtPath` gives
+`tc.word` at a storage's first three machine indices, so a reference of the
+word type at `w.head` is at a typed position. The elements of
+`coveredElement`'s ring are of the word type.
+
+The corrections proposed, each waiting for the owner's answers to item
+923's questions:
+
+1. Every step of a place an event names is of the layout its base's type
+   has: a field step at a struct, a payload step at an enum, a measure as
+   the last step at a storage. `headAsField` then fails `callsTyped`. Item
+   930's branch states the same of reference arguments
+   (`argumentLayoutTyped`, `argumentMeasuresTyped`).
+2. An access made through a reference variable is at what the variable
+   holds when the access is made: the last reference the row's records
+   bound it to, or what it held on entry, then the remaining steps. The
+   redirected rows of `coveredElement`, and item 922's `writeCoverAnchor`,
+   then realize no node. Items 930 and 931 state the same of a reference
+   argument and of a binding.
+3. `RowAccess.Keeps` also says that the access writes none of the
+   descriptor words the selection is read from. Part 5 proves it with the
+   rest of the judgment's soundness, [TYPE-2]'s measures and [OP-10]'s end
+   take included, and part 6 becomes a statement about stores alone.
+4. `RowSelected` holds the typed position at every prefix, which a
+   non-invalidating access keeps, and no longer holds `shapes`. The fit at
+   the row's end is a statement of its own, `RowHeldFit`.
+5. A reference to a descriptor word is outside the model, or the invariant
+   says which references may be written through. Either gives that a
+   written place is a part.
+
+Parts 4 and 5 need more than the skeleton's hypothesis gives them. A
+binding formed through another reference, and the soundness of a write
+through one, read the selection of that other reference where the access is
+made, and the skeleton follows only the holders valid after the row. This
+is inferred from the definitions and tested by no run; items 921 and 922
+own those statements.
+
 ## The frame invariant
 
 `frameAgrees` (`OwnProofs/Interface.lean`) says that one frame of an activation
