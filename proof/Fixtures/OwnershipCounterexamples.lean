@@ -4301,7 +4301,7 @@ passed lies under no place an argument of the call selects at `r`'s type:
 `e.0[1]` selects nothing, `e.0` holding no window, and the part of `e` at that
 path has no type. The clause for waiting frames as first written spoke of
 every reference parameter's target, and `fitsIn` of those the row reaches.
-The clause now reads only the references the frames hold (`waitsHeld`): what
+The clause now reads the places selected by write entries (`waitsHeld`). What
 `f` may write is `main`'s `e`, a binding of `main` it holds live, and no frame
 of the run fails to agree. The fixtures' derivation proves `e`'s variant at
 every node of `main`; the instance's proves it at the call's node only, where
@@ -4659,16 +4659,17 @@ def updateAfterInit : Lowered :=
 
 /-! ## The clause for waiting frames
 
-The clause reads only the references the frames hold (`waitsHeld`): each
+The clause reads the saved destination and the references the frames
+hold (`waitsHeld`). The caller has no prepared references. Each
 place a `writes` entry of the frame above selects, below its entry targets
 and its argument temporaries, is a place of the waiting frame's own
 activation, is rooted at no binding, or lies under such a place of the
-waiting frame's own row (`coverHeld`); it is no proper prefix of a place a
-reference the waiting frame holds valid selects (`protectHeld`); and such a
-place of the waiting frame's own activation is rooted at a binding its state
-holds live (`liveHeld`). The fixtures' check of every accepted run reads it
-at every waiting frame (`stackChecks`). The guards below show each part
-refusing a store or a state that breaks it. -/
+waiting frame's own row (`coverHeld`). It preserves each valid reference
+and range base (`protectHeld`), writes only live bindings in that activation
+(`liveHeld`) and stays apart from any protected destination (`apartFromDest`).
+`stackChecks` checks each pair on accepted runs. The guards below isolate
+the first three checks. `OwnershipTesting.lean` exercises the destination and
+prepared arguments independently of admission. -/
 
 /- `coverHeld` refuses a store that breaks it: in `delegatePair`, while `g`
 runs, `g`'s entry target for `q` rewritten to `main`'s `y`, which `f`'s row
@@ -4679,9 +4680,10 @@ only reads. -/
     | some st, some bf, some bg =>
       (match st.frames with
        | _ :: g :: _ =>
-         coverHeld m.store bf g.act bg f.act &&
-           !coverHeld (m.store.setRoot (.binding f.act (entryName "q")) (some (.ref (Place.binding ([], 0) "y"))))
-             bf g.act bg f.act
+         let covered := fun s =>
+           (writeEntryPlaces s bg f.act).all (coverHeld g.act (writeEntryPlaces s bf g.act))
+         covered m.store &&
+           !covered (m.store.setRoot (.binding f.act (entryName "q")) (some (.ref (Place.binding ([], 0) "y"))))
        | _ => false)
     | _, _, _ => false
   | none => false)
@@ -4697,7 +4699,8 @@ only reads. -/
        | _ :: f :: main :: _ =>
          (match ((analyzeBody cells (delegatePair.low.pr 0) bm).pass.ins[main.point.2]?).bind id with
           | some a =>
-            liveHeld m.store a main.act bf f.act && !liveHeld m.store { a with live := [] } main.act bf f.act
+            let ws := writeEntryPlaces m.store bf f.act
+            ws.all (liveHeld main.act a.live) && !ws.all (liveHeld main.act [])
           | none => false)
        | _ => false)
     | _, _, _ => false
@@ -4716,7 +4719,13 @@ replace what `r` names. -/
          (match ((analyzeBody cells (heldAtWrite.low.pr 0) bm).pass.ins[main.point.2]?).bind id with
           | some a =>
             let below := m.store.setRoot (.binding main.act "r") (some (.ref ⟨.binding main.act "x", [0, 0]⟩))
-            protectHeld m.store a main.act bf f.act && !protectHeld below a main.act bf f.act
+            let base := (Place.binding main.act "x").below [0]
+            let emptyAt := fun p => m.store.setRoot (.binding main.act "r") (some (.range p []))
+            let protectedAt := fun s =>
+              (writeEntryPlaces s bf f.act).all (protectHeld (waitingRefs s a main.act))
+            protectedAt m.store && !protectedAt below &&
+              !protectedAt (emptyAt base) && !protectedAt (emptyAt (base.below [0])) &&
+              protectedAt (emptyAt ((Place.binding main.act "x").below [1]))
           | none => false)
        | _ => false)
     | _, _, _ => false
@@ -4793,7 +4802,7 @@ def typedWaitChecks (L : Lowered) (m : Machine Pt) : List String :=
         | none => some s!"no state: {here}"
       | none => some s!"no body: {here}"
     let waits := (st.frames.zip (st.frames.drop 1)).filterMap fun (above, g) =>
-      if waitsHeld cells L.prog L.pr m.store g.point.1 g.point.2 g.act above.point.1 above.act then none
+      if waitsHeld cells L.prog L.pr m.store g.point.1 g.point.2 g.act above.point.1 above.act above.dest then none
       else some s!"waits: function {g.point.1} node {g.point.2}"
     typed ++ waits
 
@@ -5541,7 +5550,7 @@ def fieldUpdateReturn (tc : TypeCells T) (L : Lowered) : Bool :=
         (m.store.get? (Place.binding f.act "v")).map natOf == some 1 &&
         stepRealizes tc val L.prog some L.pr 1 0 m.store f.act (.ok store evs (.ret (some (.int w sign n)))) &&
         frameAgrees tc (valOf [] g.act) m.store m.trace (frameTypes L [top, g]) c.body g.act [d] [] a &&
-        waitsHeld tc L.prog L.pr m.store 0 2 g.act 1 f.act
+        waitsHeld tc L.prog L.pr m.store 0 2 g.act 1 f.act f.dest
     | _ => false
   | _, _ => false
 
@@ -5635,7 +5644,7 @@ def payloadUpdateReturn (L : Lowered) : Bool :=
         stepRealizes payloadCells (valOf [] f.act) L.prog some L.pr 1 1 m.store f.act
           (.ok store evs (.ret (some v))) &&
         frameAgrees payloadCells (valOf [] g.act) m.store m.trace (frameTypes L [top, g]) c.body g.act [d] [] a &&
-        waitsHeld payloadCells L.prog L.pr m.store 0 2 g.act 1 f.act
+        waitsHeld payloadCells L.prog L.pr m.store 0 2 g.act 1 f.act f.dest
     | _ => false
   | _, _ => false
 

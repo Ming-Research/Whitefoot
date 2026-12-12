@@ -523,6 +523,29 @@ theorem refBindsMatch_record {c : Ctx Ty} {val : Valuation} {st : Store} {act : 
           exact ⟨_, here⟩
         · exact ih _ rest later
 
+/-- A copied or consumed update fixes its destination and checks the newly
+selected tags in the same store. -/
+theorem callArgsMatch_update {P : Type} {c : Ctx Ty} {prog : Program Ty} {val : Valuation}
+    {st store : Store} {act : ActId} {a : AState Ty} {evs : List (Ev Ty)} {rows : List RowEvent}
+    {entry resume : P} {args : List (String × Held)} {d : Place}
+    {p : RPlace Ty} {fa : Nat} {as : List (Arg Ty)} {ws : List (RPlace Ty)}
+    (he : evs.getLast? = some (.update p fa as ws))
+    (h : callArgsMatch c prog val st store act a evs rows (.call entry args (some d) resume) = true) :
+    variantsProved (fun q => q.holds c.tc val store act) p = true ∧
+      resolvePlace c.tc c.body val store act p = some (.one d) := by
+  simp only [callArgsMatch, he, Bool.and_eq_true] at h
+  refine ⟨h.1.2, ?_⟩
+  have front := h.1.1
+  split at front
+  · have hm := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp front).1).2
+    unfold updateMatches at hm
+    split at hm
+    · have hd := beq_iff_eq.mp (Bool.and_eq_true_iff.mp hm).1
+      rw [Option.some.inj hd]
+      assumption
+    · contradiction
+  · contradiction
+
 /-- The parts of what a step leaves (`stepLeaves`), each by its clause. -/
 theorem stepLeaves_parts {P : Type} {c : Ctx Ty} {prog : Program Ty} {val : Valuation} {st : Store}
     {act : ActId} {st0 : AState Ty} {node : Node Ty} {store : Store} {evs : List RowEvent} {ctl : Control P}
@@ -531,11 +554,11 @@ theorem stepLeaves_parts {P : Type} {c : Ctx Ty} {prog : Program Ty} {val : Valu
       callArgsMatch c prog val st store act st0 node.evs evs ctl = true ∧ entryHeld c store act node.evs = true ∧
       transferLeaves c st store act node.evs = true ∧
       fitsAfter c store act st0 node.evs ctl.pendingDest.toList = true ∧ retFits c ctl = true ∧
-      tailArgsHeld c val store act st0 node.evs = true := by
+      tailArgsHeld c val store act st0 node.evs = true ∧ ctl.canSuspend store act = true := by
   unfold stepLeaves at h
   simp only [Bool.and_eq_true] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩ := h
-  exact ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩ := h
+  exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9⟩
 
 /-- The conjunct of `RealizesProgram` that keeps the captured symbols the
 frames' agreement reads (`CapturesKept`). -/
