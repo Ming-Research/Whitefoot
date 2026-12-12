@@ -510,14 +510,21 @@ scripts. They leave the general proofs to the blocks in section 7.
 **Reference sources.** After `[], [], []` the reader `[1]` can return
 alone. Context `[0]` puts a reference to C in its binding, then writes 1
 through it. The reader fails at `outside write`. The waiting host form
-takes one extra step for delivery. Already after binding, `referencesStayB`
+submits the call, the host produces its outcome and the context resumes.
+Already after binding, `referencesStayB`
 fails, and the actual write crosses the context boundary of
 `StartedStrandIsolated`. Thus the correction belongs in the shared
 `RowsStayLocalIn`. The former post-row store let the new reference justify
 itself. `RowSources` uses the pre-row store for every selection, including
 a reference forwarded within the row. It restricts claims to words, since
 a claim records no reference binding. Input and host results must be
-values at delivery, including the separate step of a waiting call.
+values at delivery. The same condition applies to each value written
+through a host argument [HOST-3, REF-3]. In `immediateWrite` and
+`waitingWrite` the outcome is ordinary but the host writes a reference
+to C. Both fail the premise. Both pass when the host writes an integer.
+For a waiting call the writes take effect at production, before resume,
+so `RowsStayLocalIn` checks that host step using the outstanding call's
+origin and number.
 
 **Handle sources.** In `lastHandle false false` the second member alone
 increases the count to two. After `[], [], [0], [0]` the first member

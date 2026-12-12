@@ -175,8 +175,8 @@ def rowSourcesB (env : Env) (m : Machine Pt) (st : Strand Pt) (f : Frame Pt)
 /-- Locations selected by a successful row or host delivery of this strand. -/
 def rowLocalB (c : Script) (env : Env) (m : Machine Pt) (st : Strand Pt) : Bool :=
   match st.mode, st.pending, st.frames with
-  | .host k _ _ _ none, _, _ =>
-    (stepAt c env m (.host st.id)).isNone || (env.inputs.hostOutcome st.origin k).targets.isNone
+  | .host k _ writes _ none, _, _ =>
+    (stepAt c env m (.host st.id)).isNone || env.inputs.hostValues st.origin k writes
   | .run, [], f :: _ =>
     match execRow st.reach (Code.rowAt c f.point f.act) m.store [] with
     | .ok _ evs ctl => (stepBy c env m st.id).isNone || rowSourcesB env m st f evs ctl
