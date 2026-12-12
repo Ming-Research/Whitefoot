@@ -1456,6 +1456,35 @@ that needs the new elements. Finally, does a formation at a ring subscript
 tagged with the wrong storage type meet the step premises yet lose the
 frame's fit? Compare with the same formation using the ring's own cell.
 
+The guards passed in [48965561586](https://github.com/Ming-Research/Whitefoot/actions/runs/48965561586)
+on `6a5ab196f`.
+
+- `tailDestination` has an exit followed by a transfer and satisfies
+  `tailCallsTransfer`. Its one release selects the empty result binding.
+  In `References.lean`, `callStep` binds a destination even on a tail
+  call. In `Realizes.lean`, `evAccesses` gives that call writes of
+  argument temporaries only. FN-10 gives it no result destination.
+- `sliceAfterRebind` rebinds a one-element range to two elements, then
+  takes a prefix. The queries hold at the formation node in both runs.
+  The common prefix of length one realizes the row. The prefix of length
+  two has length two in the machine, but fails what the step leaves.
+  `boundRefsHeld` reads the original store. This comparison concerns
+  grouping events in a row. It gives no realized short range.
+- `ringFormation` uses offset zero with head one. Both tags meet the
+  program and step checks. With the ring's tag the frames agree. With
+  the ordinary slots tag, the first disagreement after a row is at
+  node 1 and the first on entry at node 2. `stepTy` takes the base's
+  element type while `selStep` uses the tag's slot map. Checking the
+  resulting type alone cannot establish the fit of a new reference.
+
+Try the structural conditions on the accepted fixtures of
+`Fixtures/OwnershipCases.lean` before choosing them. Check the base and
+steps of slot paths, require unique scope and cover lists, separate a
+moved owner's shell from reuse, and give a self-tail call no destination.
+Reject this combination if it loses an ordinary case or fails to separate
+the corresponding examples. Check whether `rowsCover` by itself requires
+an entry for a parameter used directly as the base of a formation.
+
 ## Block E's proofs, left to two items
 
 By the owner's answer to item 818's question `split`, item 818 merges the
