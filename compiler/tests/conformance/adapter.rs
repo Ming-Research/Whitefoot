@@ -45,8 +45,8 @@ use whitefoot::{
     BuildCache, CheckOutcome, CompilationFailure, CompilationFailureKind, CompilerLimits,
     DiagnosticFormat, HOST_LINK_LIBRARIES, HOST_OPTIMIZATION_ARGUMENTS, ModuleEntry,
     ModuleProgramFailure, OverlapLowering, SourceInput, check, check_module_program_with_cache,
-    check_with_cache, compile, compile_with_overlap, discover_module_sources, entry_verdict,
-    form_module_program_graph, rejection_kinds,
+    check_receipt_batch, check_with_cache, compile, compile_with_overlap, discover_module_sources,
+    entry_verdict, form_module_program_graph, rejection_kinds,
 };
 
 use crate::support::{
@@ -603,22 +603,23 @@ fn rejected_diagnostic(failure: &CompilationFailure) -> RejectedDiagnostic {
 /// `cache`: a one-record case through the cached check, a module-form case
 /// through the cached program check, which admits syntax across every module
 /// before judging module verdicts, and then each named entry's composition.
-fn reach_with_receipts(case: &Case, cache: &BuildCache) -> Verdict {
+fn reach_with_receipts(case: &Case, root: Option<&Path>, cache: &BuildCache) -> Verdict {
     let limits = CompilerLimits::default();
-    let Some(root) = case.module_root() else {
+    let Some(root) = root else {
         let source = case.source();
         let path = case.logical_path();
-        return match check_with_cache(&[SourceInput::new(&path, &source)], limits, cache) {
-            Ok(()) => Verdict::Accept,
-            Err(failure) => failure_verdict(&failure),
-        };
+        return receipt_verdict(check_with_cache(
+            &[SourceInput::new(&path, &source)],
+            limits,
+            cache,
+        ));
     };
     let graph = match form_module_program_graph(&root.join("modules.wfg"), limits) {
         Ok(graph) => graph,
         Err(ModuleProgramFailure::Compilation(failure)) => return failure_verdict(&failure),
         Err(ModuleProgramFailure::Discovery(failure)) => panic!("{}: {failure}", case.id),
     };
-    let sources = discover_module_sources(&root, &graph)
+    let sources = discover_module_sources(root, &graph)
         .unwrap_or_else(|failure| panic!("{}: {failure}", case.id));
     let inputs: Vec<_> = sources
         .iter()
@@ -668,10 +669,18 @@ fn reach_with_receipts(case: &Case, cache: &BuildCache) -> Verdict {
         .unwrap_or(Verdict::Accept)
 }
 
+fn receipt_verdict(result: Result<(), CompilationFailure>) -> Verdict {
+    match result {
+        Ok(()) => Verdict::Accept,
+        Err(failure) => failure_verdict(&failure),
+    }
+}
+
 /// [MOD-8] proof receipts change the work a check does and never its
 /// verdict. The whole corpus is checked through one receipt cache, in
-/// reverse manifest order and then in manifest order, so every case is
-/// checked both after and before the receipts its neighbours record: a key
+/// reverse manifest order and then in manifest order. Single-source cases
+/// on the forward walk can share a read-only batch when none publishes a
+/// receipt. Every case is checked before and after its neighbours: a key
 /// that missed an input a case's analysis reads would carry a neighbour's
 /// acceptance into it. Every source verdict must be the declared one; a run
 /// case must be accepted, since executing it reads no receipt, and an
@@ -679,7 +688,14 @@ fn reach_with_receipts(case: &Case, cache: &BuildCache) -> Verdict {
 /// the ordinary run.
 #[test]
 fn a_shared_proof_receipt_cache_reaches_every_declared_source_verdict() {
-    let cases = corpus::load();
+    let cases: Vec<_> = corpus::load()
+        .into_iter()
+        .filter(|case| !matches!(case.expect, Expectation::Unsupported))
+        .map(|case| {
+            let root = case.module_root();
+            (case, root)
+        })
+        .collect();
     let directory = std::env::temp_dir().join(format!(
         "whitefoot-conformance-receipts-{}",
         std::process::id()
@@ -688,22 +704,47 @@ fn a_shared_proof_receipt_cache_reaches_every_declared_source_verdict() {
     let cache = BuildCache::open(&directory, [0x5a; 32]).expect("the receipt cache opens");
     let mut reports = Vec::new();
     let mut checked = 0_usize;
-    for case in cases.iter().rev().chain(cases.iter()) {
-        let expected = match &case.expect {
-            Expectation::Accept | Expectation::Run(_) => Expectation::Accept,
-            Expectation::Reject(rule) => Expectation::Reject(rule.clone()),
-            Expectation::RejectDiagnostics(diagnostics) => {
-                Expectation::RejectDiagnostics(diagnostics.clone())
-            }
-            Expectation::Unsupported => continue,
+    let mut report = |case: &Case, reached: Verdict| {
+        let expected = if matches!(case.expect, Expectation::Run(_)) {
+            &Expectation::Accept
+        } else {
+            &case.expect
         };
         checked += 1;
-        let reached = reach_with_receipts(case, &cache);
         if !expected.matched_by(&reached) || !case.matches_span(&reached) {
             reports.push(format!(
                 "  {} want {expected:?} reached {reached:?}",
                 case.id
             ));
+        }
+    };
+    for (case, root) in cases.iter().rev() {
+        report(case, reach_with_receipts(case, root.as_deref(), &cache));
+    }
+    let mut remaining = cases.as_slice();
+    while let Some((case, root)) = remaining.first() {
+        if let Some(root) = root {
+            report(case, reach_with_receipts(case, Some(root), &cache));
+            remaining = &remaining[1..];
+            continue;
+        }
+        let count = remaining
+            .iter()
+            .take_while(|(_, root)| root.is_none())
+            .count();
+        let (batch, tail) = remaining.split_at(count);
+        remaining = tail;
+        let sources: Vec<_> = batch
+            .iter()
+            .map(|(case, _)| (case.logical_path(), case.source()))
+            .collect();
+        let inputs: Vec<_> = sources
+            .iter()
+            .map(|(path, bytes)| SourceInput::new(path, bytes))
+            .collect();
+        let results = check_receipt_batch(&inputs, CompilerLimits::default(), &cache);
+        for ((case, _), result) in batch.iter().zip(results) {
+            report(case, receipt_verdict(result));
         }
     }
     let _ = std::fs::remove_dir_all(&directory);
@@ -712,6 +753,7 @@ fn a_shared_proof_receipt_cache_reaches_every_declared_source_verdict() {
         println!("{report}");
     }
     println!("proof receipts: {checked} checks, {reused} analyses reused, {recorded} recorded");
+    assert_eq!(checked, cases.len() * 2, "both walks check every case");
     assert!(
         reports.is_empty(),
         "{} of {checked} checks through shared proof receipts missed their declared verdict",
