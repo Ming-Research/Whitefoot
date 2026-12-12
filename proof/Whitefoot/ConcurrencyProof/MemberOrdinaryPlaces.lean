@@ -247,7 +247,7 @@ private theorem notCleanup {m : Machine P} {a : Access} {e : Event} {i : Nat}
     (ord : OrdinaryRoot a.place.root)
     (live : ∀ o, a.place.root = .state o → ∃ ob, m.obj? o = some ob ∧ ob.live = true) :
     m.objectReleaseAt i = false := by
-  have none : m.cleanupObject? a.place = none := by
+  have noCleanup : m.cleanupObject? a.place = none := by
     unfold Machine.cleanupObject?
     cases root : a.place.root with
     | binding | constant => rfl
@@ -260,9 +260,9 @@ private theorem notCleanup {m : Machine P} {a : Access} {e : Event} {i : Nat}
     change k = .access a at kind
     subst k
     rcases a with ⟨ak, p, claim, mark⟩
-    change m.cleanupObject? p = none at none
+    change m.cleanupObject? p = none at noCleanup
     cases ak <;> cases claim <;> cases mark <;>
-      simp [Machine.objectReleaseAt, record, none]
+      simp [Machine.objectReleaseAt, record, noCleanup]
 
 private theorem privateBinding {start m : Machine P} {y : StrandId}
     {key : MemberKey} {st : Strand P} (hist : MemberHistory c env start m y key st)
@@ -305,7 +305,8 @@ private theorem protect {start m n : Machine P} {y : StrandId} {key : MemberKey}
   have div := (hist.outside u v s before step after outside).1
   rintro (⟨e, he, d, hd, write, overlap⟩ | ⟨act, name, root, changed⟩)
   · have eq : d.place.root = a.place.root := by
-      by_contra ne
+      apply Classical.byContradiction
+      intro ne
       rw [ov_overlaps_of_root ne] at overlap
       cases overlap
     have ord : OrdinaryRoot d.place.root := eq.symm ▸ sel.ordinary
@@ -457,9 +458,7 @@ private theorem pending {m start n : Machine P} {y : StrandId} {k : MemberKey} {
     intro o root
     rw [← same]
     simp [Access.admitted, root, Strand.writes, StrandReach.writeHolding] at admit
-    split at admit
-    · simp at admit
-    · exact admit
+    exact admit.2
   have localAt := pt.selected _ starter _ frame _ loc
   rw [paused.id] at localAt
   obtain ⟨_, _, init, first, _⟩ := hist.birth
