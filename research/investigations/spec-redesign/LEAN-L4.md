@@ -523,8 +523,8 @@ statements read of code:
     operand's read (`updateMatches`) [OP-12].
   - a call's or an update's argument values are owned values that fit their
     parameters' types for its owned arguments, an update's target fitting the
-    callee's first parameter, and references that match both a bounded
-    static location and the place or ordered range selected at the call,
+    callee's first parameter, and references that match both a resolved,
+    bounded static location and the place or ordered range selected at the call,
     each reference parameter's entry target bound to the reference it
     takes (`callArgsMatch`, `argsMatch`). Even when a cover includes
     both storage and its elements, `argsMatch` checks whether the
@@ -3414,6 +3414,31 @@ at `70e2cf45a` admitted both and repeated the four failures above.
 at `7b342be6c` passed. The three wrong descriptor reads and the extra
 referent step failed realization. The faithful calls, the bare reference,
 the shortened temporary and its transfer passed.
+
+### Resolved reference arguments
+
+Does passing a captured page to an ordinary call or update reject the
+same extra referent step as a self-tail call [REF-1, TYPE-7]? In
+`capturedPageArg`, the node binds s to a page before passing s to a
+callee with an empty row. With or without the extra step, `exactArgument`
+reports that the argument matches the selection after the binding.
+For a range held across a loop join, `capturedRangeArg` checks that
+the analysis gives cur only covers. Appending the step puts it in a
+cover's suffix, leaving the anchor and the selected range unchanged.
+
+[Proof run 49014668867](https://github.com/Ming-Research/Whitefoot/actions/runs/49014668867)
+at `4c4900f19` returned `some true` for all three extra steps. Each
+execution met the program and trace checks. The range selection survives
+the step in `selStep`, and `locHolds` checks a cover's anchor alone.
+The callee has no row entry to substitute for this argument.
+
+`argsMatch` and the temporary clause of `transferBindMatches` now share
+`argLocHolds`. After resolution replaces the leading referent step, it
+checks that neither the known path nor a cover's suffix contains another
+one, then checks the location and bounds as before.
+[Proof run 49015154058](https://github.com/Ming-Research/Whitefoot/actions/runs/49015154058)
+at `52e46fe07` passed. The three extra steps gave `some false` and the
+bare arguments passed, including the self-tail control.
 
 ## The shared lemmas
 
