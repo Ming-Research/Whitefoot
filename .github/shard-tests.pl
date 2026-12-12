@@ -100,20 +100,19 @@ sub parse_corpus_part {
 }
 
 # Reserve the first of the four parts for the shared corpus walk. Keep
-# pinned repairs in the second, giving it half as many other tests as each
-# remaining part. Only ordinary names advance the cycle.
+# pinned repairs in the second. Only ordinary names advance the cycle
+# through parts 2 to 4.
 sub partition {
     my ($names, $index, $count) = @_;
     my @names = sort { $a cmp $b } @$names;
     return @names[grep { $_ % $count == $index - 1 } 0 .. $#names] unless $count == 4;
 
     my %reader = (map({ $_ => 1 } @corpus_readers), map({ $_ => 2 } @repair_readers));
-    my @cycle = (2, 3, 4, 3, 4);
     my $next = 0;
     my @chosen;
     for my $name (@names) {
         my $part = delete $reader{$name};
-        $part //= $name =~ /^driver::pinned_repairs::/ ? 2 : $cycle[$next++ % @cycle];
+        $part //= $name =~ /^driver::pinned_repairs::/ ? 2 : 2 + $next++ % 3;
         push @chosen, $name if $part == $index;
     }
     die "test shards: unit: missing reader '$_'\n" for sort keys %reader;
