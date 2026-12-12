@@ -210,6 +210,24 @@ theorem slot_base_typed {tc : TypeCells Ty} {b : Body Ty} {p : RPlace Ty}
       first | exact ht | exact ⟨ht.1.1, Or.inr ht.1.2⟩
 
 omit [DecidableEq Ty] in
+/-- At a local holder or a parameter entry, a fitting selection of a
+descriptor type gives the single place needed by `selStep`. -/
+theorem one_of_descriptor_fit {tc : TypeCells Ty} {store : Store} {holes : List Place}
+    {t : Ty} {sel : Option Sel} (h : selFitsExcept tc store holes t sel = true)
+    (hd : tc.window t = true ∨ 0 < tc.pageSize t ∨ tc.segmented t = true) :
+    ∃ q, sel = some (.one q) ∧ holdsFitExcept tc store t q holes = true := by
+  cases sel with
+  | none => simp [selFitsExcept] at h
+  | some s =>
+    cases s with
+    | one q => exact ⟨q, rfl, h⟩
+    | elems _ _ =>
+      have he : tc.rangeElem? t = none := by
+        unfold TypeCells.rangeElem?
+        exact if_pos hd
+      simp [selFitsExcept, he] at h
+
+omit [DecidableEq Ty] in
 private theorem select_none (tc : TypeCells Ty) (v : Valuation) (s : Store) (rest : List (StepR Ty)) :
     rest.foldl (ovStep tc v s) none = none := by
   induction rest with

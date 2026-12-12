@@ -516,13 +516,19 @@ def RPlace.formsRange (p : RPlace Ty) : Bool :=
   | some (.range ..) | some (.page ..) | some (.segment ..) | some (.segAll _) => true
   | _ => false
 
-/-- Whether a reference argument naming the place `p`, of type `tp`, is one a
-reference parameter of type `tk` takes: two references agree in kind exactly
-when they are of one kind with one referent or element type [TYPE-8], so the
-place is of the parameter's type, or the argument forms a range
-(`RPlace.formsRange`) of the parameter's element type. -/
+/-- The element type for a reference holding selected elements [TYPE-7,
+TYPE-12]. Such a reference admits offsets and slices. A type that admits
+window parts, pages or segments instead needs a single storage descriptor,
+even when the selection is empty. -/
+def TypeCells.rangeElem? (tc : TypeCells Ty) (t : Ty) : Option Ty :=
+  if tc.window t = true ∨ 0 < tc.pageSize t ∨ tc.segmented t = true then none else tc.elem t
+
+/-- A reference formation or argument agrees with its declaration [TYPE-8].
+A page, segment or slice retains the base type in `stepTy`, so even equal
+types must pass the range check when the place forms a range [REF-4]. -/
 def tyAgrees (tc : TypeCells Ty) (p : RPlace Ty) (tp tk : Ty) : Bool :=
-  tp == tk || (p.formsRange && (tc.elem tp).isSome && tc.elem tp == tc.elem tk)
+  if p.formsRange then (tc.elem tp).isSome && tc.elem tp == tc.rangeElem? tk
+  else tp == tk
 
 /-- The root of a path selecting slots [REF-1]. A written reference goes
 through its binding. A direct entry target requires a parameter reached
@@ -1211,7 +1217,8 @@ def tailArgsHeld (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId) (s
 callee's parameter types: an owned argument's an owned value of its
 parameter's type's shape (`fitsTy`), and a reference argument's a reference
 one of its locations selects, in the state `sa` before the event and the store
-before the step [REF-1]. -/
+before the step [REF-1]. A cover may select both storage and its elements,
+so a range must also be admissible for the parameter [TYPE-7]. -/
 def argsMatch (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (sa : AState Ty) :
     List Ty → List (Arg Ty) → List Held → Bool
   | [], [], [] => true
@@ -1219,9 +1226,10 @@ def argsMatch (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (sa : AS
     (match h with
      | .owned v => fitsTy c.tc t v
      | _ => false) && argsMatch c val st act sa ts as hs
-  | _ :: ts, .ref p :: as, h :: hs =>
+  | t :: ts, .ref p :: as, h :: hs =>
     (match h.targets with
-     | some ts' => (resolve sa p).any fun l => locHolds c.tc val st act l ts' h.base
+     | some ts' => (h.base.isNone || (c.tc.rangeElem? t).isSome) &&
+         (resolve sa p).any fun l => locHolds c.tc val st act l ts' h.base
      | none => false) && argsMatch c val st act sa ts as hs
   | _, _, _ => false
 
@@ -1334,11 +1342,12 @@ def Held.sel? : Held → Option Sel
 
 /-- Whether a selection a reference of type `t` holds is of `t`'s shape but at
 the places of `holes` (`holdsFitExcept`): a reference's place holds a value of
-type `t`, and each element of a range a value of `t`'s element type. -/
+type `t`, and a range requires a type admitting selected elements
+(`TypeCells.rangeElem?`) with a fitting value at each element. -/
 def selFitsExcept (tc : TypeCells Ty) (store : Store) (holes : List Place) (t : Ty) : Option Sel → Bool
   | some (.one q) => holdsFitExcept tc store t q holes
   | some (.elems _ es) =>
-    match tc.elem t with
+    match tc.rangeElem? t with
     | some e => es.all fun q => holdsFitExcept tc store e q holes
     | none => false
   | none => false

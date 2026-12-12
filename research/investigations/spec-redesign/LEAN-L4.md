@@ -156,7 +156,8 @@ the strand's frames, `stackRootTy`):
 6. each reference variable the state holds valid holds a reference whose
    place, or each of whose elements, holds a value that fits the variable's
    declared referent or element type (`heldFits`, through `selFitsExcept`,
-   which conjuncts 3 and 4 read too);
+   which conjuncts 3 and 4 read too). A type supporting window parts,
+   pages or segments requires one storage place [TYPE-7, REF-4];
 7. a value whose release does work (`Held.releaseWork`) is held in the
    activation only where the frame owns it: by an own-mode binding the state
    holds live, by an argument temporary of a self-tail call (`tempName "arg"
@@ -502,7 +503,9 @@ statements read of code:
     parameters' types for its owned arguments, an update's target fitting the
     callee's first parameter, and references its reference arguments'
     locations select, each reference parameter's entry target bound to the
-    reference it takes (`callArgsMatch`);
+    reference it takes (`callArgsMatch`). Even when a cover includes
+    both storage and its elements, `argsMatch` checks whether the
+    parameter admits a range;
   - a self transfer leaves each reference parameter and its entry target
     holding one reference (`entryHeld`), each value parameter holding a value
     of its declared type and each reference parameter the reference its
@@ -534,18 +537,18 @@ does, and are part L6's to discharge, since they are chapter 9's rules of
 calls:
 
 - `callsTyped`: each call passes one argument per parameter, of the
-  parameter's mode, a reference argument naming a place of the parameter's
-  type or, where the argument forms a range (`RPlace.formsRange`), of its
-  element type (`tyAgrees`, TYPE-8); a call's destination
+  parameter's mode. A reference argument forming a range
+  (`RPlace.formsRange`) requires a parameter admitting selected elements
+  of the same element type. Other reference arguments name places of the
+  parameter's type (`tyAgrees`, TYPE-8). A call's destination
   has the callee's result type; an update's target has the callee's result
   type and first parameter's type, and its other arguments are the callee's
   parameters from the second on; a self-tail call and its transfer name the
   function itself, and the transfer moves every parameter; and a function that
   declares a result returns a value at every return [FN-1, FN-6, FN-10,
   OP-12]. A function that declares none may still return a value, which a call
-  with no destination drops. A formation names a place of its reference
-  variable's declared type, or, where it forms a range, of the variable's
-  element type, as a reference argument does (`tyAgrees`), and each binder a
+  with no destination drops. A formation agrees with its reference
+  variable's type by the same rule (`tyAgrees`), and each binder a
   selection through a reference binds is declared the payload field's type
   (`evTyped`'s `.formRef`, `.formRange` and `.selectRef`, added by item 820
   for invariant conjunct 6, the owner's answer to its question
@@ -2178,6 +2181,24 @@ Part 1 assigns the facts as follows.
   `callsTyped` even for the struct. `evTyped` now checks the entire path
   through the implicit `.part t .last` that `evAccesses` consumes
   [WIN-2, OP-10, OP-17]. This also rules out arrays and selected pages.
+- [48981641378](https://github.com/Ming-Research/Whitefoot/actions/runs/48981641378)
+  on `d04e40385` showed why the last written step alone cannot establish
+  that a reference selects a descriptor. In `pageLocal`, binding page zero
+  to a Paged reference passed `callsTyped`. Its dereference selected one
+  initialized element as a range. Selecting a page or taking the last slot
+  through it got stuck. Both operations succeeded through a reference to
+  the whole storage. A Range reference to the page allowed an element read
+  and a slice of length one.
+  `TypeCells.rangeElem?` excludes types supporting window parts, pages
+  or segments from holding selected elements [TYPE-7, REF-4]. L6 uses
+  this in `tyAgrees` for formations and arguments even when `stepTy`
+  retains the destination's type. L2 checks the actual argument in
+  `argsMatch` because a cover alone allowed a page in place of its
+  storage (`coveredArg`). `selFitsExcept` applies the same condition to
+  valid holders, reached parameter targets and self-tail temporaries,
+  including empty ranges. `one_of_descriptor_fit` recovers the single
+  place and its fit from this premise. The fixture for missing bounds
+  on a slice of Paged declares the result as Run [REF-4].
 - L2 supplies `EdgeInputs` for `ReleaseFixedPerEdge` and its two clauses.
   `releaseInputsFormed` requires unique names across the scopes of an
   exit, unique covered fields per consuming event, cleanup before reuse
