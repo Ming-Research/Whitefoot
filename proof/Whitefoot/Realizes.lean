@@ -127,6 +127,13 @@ def leafSiblings (c : Ctx Ty) : Leaf Ty → List (Loc Ty × Ty)
   | .use p .move => siblingReleases c p
   | _ => []
 
+/-- The fields from which a consuming arm or destructuring selects its
+covered temporaries [OWN-13]. Only an arm has a variant number. -/
+def coveredTypes (c : Ctx Ty) (l : Leaf Ty) (variant : Option Nat) : List Ty :=
+  match variant with
+  | some v => ((leafTy c l).bind fun t => (c.tc.variants t)[v]?).getD []
+  | none => ((leafTy c l).map c.tc.fields).getD []
+
 /-- The releases a node's step owes besides an edge's: the parts a
 consumption out of a field leaves, wherever the consumed operand is written,
 an initializer, an assignment's right-hand side, an argument, a returned or
@@ -146,14 +153,14 @@ def evTempReleases (c : Ctx Ty) (st : AState Ty) (k : Nat) : Ev Ty → List (Loc
   | .select l v _ cov =>
     let covered : List (Loc Ty × Ty) :=
       if l.consumes then
-        let fs := ((leafTy c l).bind fun t => (c.tc.variants t)[v]?).getD []
+        let fs := coveredTypes c l (some v)
         cov.filterMap fun i => (fs[i]?).map fun t => (bindingLoc (coverName k i), t)
       else []
     leafSiblings c l ++ covered
   | .destructure l _ cov =>
     let covered : List (Loc Ty × Ty) :=
       if l.consumes then
-        let fs := ((leafTy c l).map c.tc.fields).getD []
+        let fs := coveredTypes c l none
         cov.filterMap fun i => (fs[i]?).map fun t => (bindingLoc (coverName k i), t)
       else []
     leafSiblings c l ++ covered
@@ -346,6 +353,22 @@ def Ev.referentFormed (c : Ctx Ty) : Ev Ty → Bool
   | .formRef _ p | .formRange _ p .. | .selectRef p .. => !(writtenSteps c p).2.contains .deref
   | _ => true
 
+/-- Each temporary written for a later release has the type from which
+`evTempReleases` derives its walk [OWN-13, WIN-4, STOR-3]. -/
+def Ev.temporariesTyped (c : Ctx Ty) (st : AState Ty) : Ev Ty → Bool
+  | .assign p s =>
+    match targetJudgment c (useLeaves c st s.leaves).1 p with
+    | .displaces => (c.body.placeTy c.tc p).isSome
+    | _ => true
+  | .select l v _ cov => !l.consumes || cov.all fun i => (coveredTypes c l (some v))[i]?.isSome
+  | .destructure l _ cov => !l.consumes || cov.all fun i => (coveredTypes c l none)[i]?.isSome
+  | _ => true
+
+/-- Displacement depends on which bindings the preceding events left live. -/
+def temporariesTyped (c : Ctx Ty) : AState Ty → List (Ev Ty) → Bool
+  | _, [] => true
+  | st, e :: es => e.temporariesTyped c st && temporariesTyped c (evStep c st e).1 es
+
 /-- Whether a node's events can be the accesses and the control of one step
 of the machine: an event that ends a step with a control of its own
 (`Ev.endsStep`) is the node's last, and a node whose last event ends with a
@@ -371,7 +394,7 @@ def nodeFormed (c : Ctx Ty) (st : AState Ty) (evs : List (Ev Ty)) : Bool :=
     match evs.getLast? with
     | some (.scopeExit _) | none => true
     | some e => !e.endsStep || (nodeReleases c st evs).1.isEmpty
-  evs.dropLast.all (fun e => !e.endsStep) && lastReleases &&
+  evs.dropLast.all (fun e => !e.endsStep) && lastReleases && temporariesTyped c st evs &&
     (evs.all fun e => !(e.operands.any (namesRefAsValue c))) &&
     (evs.all fun e => e.valueWrites.all c.body.isOwn) &&
     (!evs.any Ev.isTransfer || evs.length == 1) &&
@@ -1452,13 +1475,29 @@ def stepActs {P : Type} (c : Ctx Ty) (fn : Nat) (prog : Program Ty) (nodeOf : P 
     accessesMatch c.tc val st act ctl.pendingDest (RowEvent.accesses evs) (nodeAccesses c st0 node.evs) &&
     controlMatches c fn prog nodeOf val st0 node.evs store act ctl
 
+/-- A return may overwrite a live primitive or a copied update target
+because its old value has primitive shape [TYPE-1, OP-12]. Check that
+shape even for a value written earlier in this row, where the destination
+is exempt from `fitsAfter`. A vacant place needs no value to fit. -/
+def pendingFit (c : Ctx Ty) (store : Store) (st : AState Ty) (es : List (Ev Ty))
+    (dest : Option Place) : Bool :=
+  let fit := fun t => match dest.bind store.get? with
+    | none => true
+    | some (.owned v) => c.tc.primitive t && fitsTy c.tc t v
+    | _ => false
+  match es.getLast? with
+  | some (.call _ _ _ (some x) false) | some (.share x _ _) =>
+    !(stateBeforeLast c st es).live.contains x || (c.body.decl? x).any fun d => fit d.1
+  | some (.update p ..) => targetConsumed c p || (c.body.placeTy c.tc p).any fit
+  | _ => true
+
 /-- Whether what a step leaves is what its node gives: the references it
 writes and passes are those the node forms (`refBindsMatch`,
 `callArgsMatch`), each reference variable the node binds holding one
 (`boundRefsHeld`), a self transfer passing each parameter what its argument
 temporary held and each reference parameter's entry target with it
 (`transferLeaves`, `entryHeld`), the values it leaves, passes and returns
-are of their types' shapes (`callArgsMatch`, `fitsAfter`, `retFits`), judged
+are of their types' shapes (`callArgsMatch`, `fitsAfter`, `pendingFit`, `retFits`), judged
 against the state after the node's events, and a self-tail call's argument
 temporaries hold what its reference arguments' places name
 (`tailArgsHeld`). -/
@@ -1471,7 +1510,8 @@ def stepLeaves {P : Type} (c : Ctx Ty) (prog : Program Ty) (val : Valuation) (st
     transferLeaves c st store act node.evs &&
     fitsAfter c store act st0 node.evs ctl.pendingDest.toList &&
     retFits c ctl &&
-    tailArgsHeld c val store act st0 node.evs
+    tailArgsHeld c val store act st0 node.evs &&
+    pendingFit c store st0 node.evs ctl.pendingDest
 
 /-- Whether one step of a frame at node `j` of function `fn` realizes the
 node: its own actions are the node's (`stepActs`), and what it leaves is
