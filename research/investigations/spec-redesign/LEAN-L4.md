@@ -921,6 +921,18 @@ gives the update the effect of a write. The comparison changes only what
 the frame sees in the trace, leaving the old value absent while the callee
 runs.
 
+There is a separate [OP-12] obligation at the call. On `81efe6512`
+(`proof` run 48948343815), `updateRuns` realized every step. In
+`proof/Fixtures/OwnershipCounterexamples.lean`, `swappedUpdateArgs` changes
+only the final call at function 0 node 2. It exchanges the values of
+`cell` and `extra` (boxes containing 1 and 2) while keeping the argument
+names, accesses and destination. The program premises held and
+`firstUnrealized` returned `none`. The assertion expecting a failure in
+what the step leaves failed. In `proof/Whitefoot/Realizes.lean`,
+`callArgsMatch` checks the first owned argument's shape. Both boxes fit.
+To distinguish these calls, realization needs the value the target access
+actually took, even when earlier events in the row changed the store.
+
 ### Block E's corrections (#818)
 
 Block E's research found twelve programs the model accepts, each run through
