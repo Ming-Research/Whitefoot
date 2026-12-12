@@ -3128,6 +3128,39 @@ it. A law about one value at a time, even disjointness of all segments
 in it, cannot distinguish these two tables. OP-13 builds the boundaries
 from the list of lengths, and REF-4 selects between them.
 
+On `8ef83b922`, [run 49000407817](https://github.com/Ming-Research/Whitefoot/actions/runs/49000407817)
+passed. At the same call, `SegmentCall.bounds` gave `(true, false)` for
+each table. Excluding a segment in the suffix loses both calls, including
+the one with fixed boundaries. This compares the bound at the argument.
+It does not change the checker. Lean proved `SegmentCall.Stable` for the
+fixed table over all replacements and removals, and refuted it for the
+other table by the first replacement in the run. The negative test
+retains the missing second witness to identify the failure this law
+excludes. The requirement on the fixed table is still both witnesses.
+
+The proposed correction is to put this law with the other laws of a
+segmented type in `LawfulCells`. It takes the same element path as
+`Store.put` below a run. It permits replacing a whole run with one
+having different boundaries. Requiring equal extents for all runs with
+equal lengths would lose that distinction. No new machine state or
+inspection of a callee's body is needed. The fixture checks the proposed
+law separately. The shared premise has not yet changed.
+
+This comparison isolates one missing fact about a selector. To lift it
+to the call, the proof still has to establish which edits can reach each
+base. For a chosen path through slots, keep the binding and the descriptor
+reads of the path to the selected slot. An edit inside the slot uses the
+cell law at a segment step. An edit replacing an ancestor needs a covering
+entry for the ancestor itself. A descriptor word beside a slot can affect
+its selection despite their disjoint machine paths. Prove its preservation
+or coverage of its base, including for the length write paired with the
+last-slot consumption in `evAccesses` for `pop`. Neither disjointness of
+the leaves nor `CapturesKept` proves this. Recover a successful selection
+from `effectCover` or the shared proof in `OwnProofs/Cover.lean`. Its
+`belowEntry` goes from that selection to a held target. The converse for
+arbitrary paths would apply a field step to a range, which `selStep`
+does not do.
+
 ## The shared lemmas
 
 `OwnProofs/NodeAcceptance.lean` (#933) gives block G and the other blocks
