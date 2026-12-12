@@ -4059,6 +4059,21 @@ def lateDerefArg : Lowered := deadPairArg [.field 0, .deref]
   ((checkRun lateDerefArg).of "FrameAgrees").head? (some "function 1 node 0")
 #eval expectEq "lateDerefArg's missing premises" (premisesMissed lateDerefArg) ["callsTyped"]
 
+/-- Test the argument representation directly. Forwarding a reference
+uses the current binding (`via`), even if the parameter was rebound.
+`refParam` names its saved entry target in a resolved location and
+`resolveRow` never lowers it as a written argument. -/
+def wordReferenceArgument (p : RPlace T) : Bool :=
+  argsTyped cells { params := [("r", "u64", .ref)], consts := [("C", "u64")] }
+    { params := [("p", "u64", .ref)] } [.ref p] 0
+
+#guard wordReferenceArgument (via "r")
+#guard !wordReferenceArgument (B "r")
+#guard !wordReferenceArgument (via "r" [.deref])
+#guard !wordReferenceArgument ⟨.refParam "r", []⟩
+#guard wordReferenceArgument ⟨.constant "C", []⟩
+#guard !wordReferenceArgument ⟨.constant "C", [.deref]⟩
+
 /-! ### Passing a ring element with a subscript of a different storage type
 
 Both calls pass index 0 below length 1. Only the ring's slot map accounts

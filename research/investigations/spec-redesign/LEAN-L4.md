@@ -1528,6 +1528,34 @@ and `popThenSlice 3`. The corresponding in-bounds calls exited with 0
 and the frames agreed. This checks argument formation independently of
 the atomic update's record and the two frame preservation theorems.
 
+#### Referent steps in arguments
+
+The `proof` check on `5dfa472bc` (run 48973409190) found no missed
+program premise in three calls expected to miss `callsTyped`. Each
+step realized its node. Each callee left its parameter unused and
+first disagreed with its frame at function 1, node 0.
+
+* In `throughPairArg`, `r` refers to the pair in `x`. Selecting
+  field 0 through `r^` gave the field in `x`. The frames agreed
+  throughout and the run exited with 0. Omitting the referent step
+  in `missingDerefArg` selected a field under the binding `r`, which
+  has no such field.
+* In `deadPairArg` the owned pair `x` has never been initialized.
+  The ownership judgment refused its field. Adding a referent step
+  before the field (`extraDerefArg`) or after it (`lateDerefArg`)
+  made `ownRoot` return no owner. The call passed a field of `x`
+  that did not exist.
+
+`Body.placeTy` starts with the declared type in either binding mode,
+and `stepTy` preserves it at a referent step. Even an exact match to
+`resolvePlace` can therefore name a nonexistent field. [TYPE-7] and
+[REF-1] require the step when selecting through a reference and
+exclude it on owned values. Forwarding a bare reference in source
+passes the reference it holds, represented by `via` in the fixtures.
+The check of binding events in `Ev.referentFormed` on `0c6b1d316`
+covers formation and selection. Calls and updates pass arguments
+without those events.
+
 ## Block H's proofs: the method for item 942
 
 What item 821 found the proofs need, from the model, before writing them:
