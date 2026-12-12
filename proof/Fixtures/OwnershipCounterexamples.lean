@@ -4279,20 +4279,39 @@ def afterCleanup : Lowered :=
 #eval expectNone "accepted cases missing release inputs" (labeled.filterMap fun (name, c) =>
   if c.kind == "accept" && !releaseInputsFormed c.low.prog then some name else none)
 
-/-- Check the move in the actual row, including its earlier initialization. -/
-def movesAtEntry (L : Lowered) : Bool :=
+/-- Check the moves of a successful exit row. A stuck row gives no
+verdict, so it cannot satisfy a guard expecting a rejected move. -/
+def movesAtEntry (L : Lowered) : Option Bool :=
   let m := Machine.start L
   match rootFrame m, L.prog[0]? with
   | some (st, f), some b =>
     let row := L.rowAt f.point f.act
     match b.nodes[0]?, execRow st.reach row m.store [] with
     | some node, .ok _ es (.scopeExit ..) =>
-      edgeMovesFit cells b f.act st.reach row f.point m.store node.evs (RowEvent.accesses es)
-    | _, _ => false
-  | _, _ => false
+      some (edgeMovesFit cells b f.act st.reach row f.point m.store node.evs (RowEvent.accesses es))
+    | _, _ => none
+  | _, _ => none
 
-#guard !movesAtEntry missingSibling
-#guard movesAtEntry afterCleanup
+#guard movesAtEntry missingSibling == some false
+#guard movesAtEntry afterCleanup == some true
+
+/-- Both roots start with the same complete value. After moving o.0,
+vary only the root reached by the next write or consumption. Test the
+ordered accesses independently of the graph's structural checks. -/
+def afterFieldMove (next : Ev T) : Option Bool :=
+  let src : Src T := .leaf (lit (strct [strct [u 1], u 2]))
+  movesAtEntry { prog := [{
+    locals := [("o", "Outer", .own), ("other", "Outer", .own),
+      ("i", "Inner", .own), ("saved", "Outer", .own)]
+    nodes := [
+      nd [.init "o" src, .init "other" src, .init "i" (.leaf (mv (at_ "o" [.field 0]))),
+        next, .scopeExit []] [1],
+      nd [retStatus 0] []] }] }
+
+#guard afterFieldMove (.assign (at_ "o" [.field 1]) (.leaf (lit (u 3)))) == some false
+#guard afterFieldMove (.assign (at_ "other" [.field 1]) (.leaf (lit (u 3)))) == some true
+#guard afterFieldMove (.init "saved" (.leaf (mv (B "o")))) == some false
+#guard afterFieldMove (.init "saved" (.leaf (mv (B "other")))) == some true
 
 -- A cover may include the root itself. An end take always consumes a
 -- slot under it, so the binding still holds the shortened window.
