@@ -624,8 +624,14 @@ which checked `b6312c727` before it reached main. The last push is
 The next dispatch, 48975326500, was still running at collection.
 The workflow head comes from the Actions listing. The checkout, CPU, stage,
 time and verdict come from the proof job log. The abbreviated checkout is
-the one Git printed. Two skipped jobs have no reading. Each of the other
-56 jobs has one successful build stage, including jobs that failed later.
+the one Git printed. Of 58 jobs, two were skipped and 56 recorded build
+times. The build stage succeeded in 54 jobs, including jobs that failed
+later. The wide builds in
+[48971342950](https://github.com/Ming-Research/Whitefoot/actions/runs/48971342950/job/150622764340)
+and [48971702058](https://github.com/Ming-Research/Whitefoot/actions/runs/48971702058/job/150623957556)
+finished within budget but exited with code 1. The ledger retains those
+times. The replay uses successful builds because a failed build may
+finish before completing the work the budget is meant to cover.
 
 The 27 pushes and 29 dispatches with readings all restored a cache.
 The dispatches checked revisions ahead of their workflow heads.
@@ -719,15 +725,15 @@ Xeon Platinum 8370C in [48967370074](https://github.com/Ming-Research/Whitefoot/
 
 ### Replay
 
-For each completed stage, the replay looked up its CPU in each table and
-used the largest Linux cell on unmapped CPUs. Wide restores used the
-cold row. These are stage comparisons. Dispatches report the overrun
-while applicable main pushes enforce it.
+The replay looked up the CPU of each successful build stage in each
+table and used the largest Linux cell on unmapped CPUs. Wide restores
+used the cold row. These are stage comparisons. Dispatches report the
+overrun while applicable main pushes enforce it.
 
 Of the four stages measured with the new classifier and six earlier
 wide restores, nine fit both tables and 48973738336 changes from
-over to within. Over all 56 stages with their original labels, 47 fit
-both tables, five go from over to within (48523676254, 48523749583,
+over to within. Across all 54 successful stages with their original
+labels, 47 fit both tables, five go from over to within (48523676254, 48523749583,
 48970575971, 48972886773 and 48973738336), and two remain over
 (48961890874 and 48962604214). None newly exceeds its budget. The
 original labels describe the verdicts at the time. The reconstruction
@@ -759,8 +765,8 @@ reading of 81.27 s fits both.
 With only the approved narrow change applied, the 105.62 s build
 changes from over to within and the other nine readings in the
 new-classifier and inherently wide comparison still fit. Across the
-56 original labels, four change from over to within (48523676254,
-48523749583, 48970575971 and 48973738336), three remain over
+54 successful stages with their original labels, four change from over
+to within (48523676254, 48523749583, 48970575971 and 48973738336), three remain over
 (48961890874, 48962604214 and 48972886773), and 47 still fit both.
 
 The next main pushes were outside the calculation window.
@@ -783,7 +789,7 @@ The approved cold limits cover the three cited readings and both sides of
 the EPYC 9V45 paired probe. The unmapped-CPU fallback rises from 235 to
 290 s. The 8370C probe at 357.896 s still exceeds it, and the cold 7763
 and 8573C probe readings still exceed their 235 s cells. All wide restores
-in the ledger already fit their cold cells. The 56-stage replay therefore
+in the ledger already fit their cold cells. The 54-stage replay therefore
 has the same four over-to-within changes and three remaining overruns
 reported above for the approved narrow change, with no newly over-budget
 builds. None of the regular proof runs in the ledger had a cold build.
