@@ -1405,7 +1405,9 @@ on an edge, is proved (`releaseWalkOrder_edges`). The shared lemma is
 `frameAgrees_running`: a running frame agrees with the analysis's state on
 entry to its node, with no place exempt.
 
-Each statement left open needs a lemma none of the blocks has yet:
+At that point each statement left open needed a lemma none of the blocks
+had yet. For the node acceptance lemma used below, see
+[the shared lemmas](#the-shared-lemmas).
 
 - `ReleaseWalkOrder`, its first conjunct: only a creation adds a walk
   (`create` in `Objects.lean`), but every case of the step function
@@ -1737,6 +1739,16 @@ current store, which the frame's unchanged bindings and valuation
 selected at the call.
 
 ## The shared lemmas
+
+`OwnProofs/NodeAcceptance.lean` (#933) gives block G and the other blocks
+`node_not_rejected` and `event_not_rejected`. Both take `accepted` and a
+successful `nodeAt?` lookup, which `nodeAt?_some` unpacks. The first gives
+an empty rejection list for the node's event fold from the recorded entry
+state. The second gives it for one event after any prefix, in the state
+that prefix leaves. Use the empty prefix for the first event and the
+prefix `dropLast` for the last, as in `stateBeforeLast`. Neither needs
+`FramesAgree`. For a single pass, `runPass_node_not_rejected` needs only
+empty pass rejections and the entry and node lookups.
 
 `OwnProofs/Store.lean`: what a whole-root write (`Store.setRoot`), the
 beginning of an activation and a row's execution (`own_execRow_extends`,
