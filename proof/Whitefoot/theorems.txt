@@ -182,8 +182,11 @@ RowLastBinding L4 open
 # #922 OwnProofs/RowInvalidation.lean, block D, part 5
 RowInvalidationSound L4 open
 
-# #923 OwnProofs/RowKept.lean, block D, part 6
+# #1136 OwnProofs/RowKept.lean, block D, part 6b
 RowSelectionKept L4 open
+
+# #1137 OwnProofs/RowHeldFit.lean, block D, part 6c
+RowHeldFit L4 open
 
 # Block D, part 3: GotoStepAgrees in OwnProofs/RowNext.lean, CreateStepAgrees
 # in OwnProofs/RowCreate.lean, each an item after #920, whose shared lemmas
