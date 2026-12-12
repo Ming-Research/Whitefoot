@@ -805,4 +805,112 @@ example (hWF : ReachableWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAg
     ReleasedExactlyOnce :=
   releasedExactlyOnce_of_obligations hWF hRow hEdge hFrames hScope hCount terminalHandles
 
+/-! ## Realizing a joined update, a call and successive reference bindings
+
+Observe the actual step separately from its verdict. All symbols in these
+rows are literals. Require the program premises and a completed execution
+even for the changed rows. -/
+
+def realizesAt (L : Lowered) (j : Nat) : Option Bool := do
+  let (m, f, res@(.ok ..)) ← stepAt L (0, j) | none
+  guard (premisesHold L && traceChecks L (checkRun L))
+  return stepRealizes cells id L.prog some L.pr 0 j m.store f.act res
+
+/-- At the join r holds x, though both x and y are possible statically.
+The changed row still reads r, then takes y and passes y's value back to
+the same function with y as its destination [REF-1, OP-12]. -/
+def updateAtJoin : Lowered :=
+  { prog := [{
+      locals := [("x", "Inner", .own), ("y", "Inner", .own), ("c", "bool", .own), ("r", "Inner", .ref)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (strct [u 1]))), .init "y" (.leaf (lit (strct [u 2])))] [1],
+        nd [.init "c" (.leaf (lit (bool true)))] [2],
+        nd [.branch (B "c")] [3, 4],
+        nd [.formRef "r" (B "x")] [5],
+        nd [.formRef "r" (B "y")] [5],
+        nd [.update (via "r") 1 [] []] [6],
+        nd [.scopeExit [["x", "y", "c", "r"]]] [7],
+        nd [retStatus 0] []] }, keepInner] }
+
+def takeOtherTarget : Lowered :=
+  { updateAtJoin with patch := [((0, 5), fun row =>
+      match row with
+      | .read p k => .read p fun _ => k (.ref (Place.binding ([], 0) "y"))
+      | _ => row)] }
+
+def takesAtJoin (L : Lowered) (name : String) (n : Nat) : Bool := Id.run do
+  let some (m, f, .ok _ rows (.call (1, 0) [("old", .owned v)] (some dest) (0, 6))) :=
+    stepAt L (0, 5) | return false
+  let some (.ref held) := m.store.root? (.binding f.act "r") | return false
+  let [read, take] := RowEvent.accesses rows | return false
+  return held == Place.binding f.act "x" && read.place == Place.binding f.act "r" &&
+    take.kind == .consume && take.updateTarget && take.place == dest &&
+    dest == Place.binding f.act name && decide (v = strct [u n]) && updateArgMatches rows v
+
+#guard takesAtJoin updateAtJoin "x" 1 && runPremises updateAtJoin
+#guard takesAtJoin takeOtherTarget "y" 2
+#eval expectEq "take and commit at the untaken target" (realizesAt takeOtherTarget 5) (some false)
+
+/-- Keep the argument read and go straight to the resume point. The call
+row of the construct table requires entering the callee first. -/
+def skippedCall : Lowered :=
+  { joinedCall with patch := [((0, 5), patchRow (fun _ h => h) fun
+      | .call _ _ _ resume => .goto resume
+      | ctl => ctl)] }
+
+#guard (match stepAt skippedCall (0, 5) with
+  | some (_, f, .ok _ [.access a _] (.goto (0, 6))) =>
+    a.kind == .read && a.place == Place.binding f.act "r" && (stepAt skippedCall (1, 0)).isNone
+  | _ => false)
+#eval expectEq "go to the resume point without calling" (realizesAt skippedCall 5) (some false)
+
+/-- Both rows finish with r naming y. Only the first binding differs [REF-1]. -/
+def bindTwice : Lowered :=
+  let b := joinedCall.prog.getD 0 {}
+  { prog := [{ b with locals := b.locals.filter (·.1 != "c"), nodes := [
+      b.nodes.getD 0 {},
+      nd [.formRef "r" (B "x"), .formRef "r" (B "y")] [2],
+      nd [.scopeExit [["x", "y", "r"]]] [3],
+      nd [retStatus 0] []] }] }
+
+def bindLastTwice : Lowered :=
+  { bindTwice with patch := [((0, 1), patchRow (fun _ _ => .ref (Place.binding ([], 0) "y")) id)] }
+
+def recordedPair (L : Lowered) (first : String) : Bool := Id.run do
+  let some (_, f, .ok store rows _) := stepAt L (0, 1) | return false
+  let [.access .., .refBind r [p] none, .access .., .refBind s [q] none] := rows | return false
+  let some (.ref last) := store.root? r | return false
+  return r == Root.binding f.act "r" && r == s && p == Place.binding f.act first &&
+    q == Place.binding f.act "y" && last == q
+
+#guard recordedPair bindTwice "x" && recordedPair bindLastTwice "y"
+#eval expectEq "record each target in order" (realizesAt bindTwice 1) (some true)
+#eval expectEq "record the final target twice" (realizesAt bindLastTwice 1) (some false)
+
+/-- The first page has one element on entry and two at formation through
+the rebound r. Both lengths are below the fixture's page size [REF-4]. -/
+def pageAfterRebind : Lowered :=
+  { prog := [{
+      locals := [("x", "Paged<u64>", .own), ("y", "Paged<u64>", .own),
+        ("r", "Paged<u64>", .ref), ("s", "Range<u64>", .ref)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (full [u 1]))), .init "y" (.leaf (lit (full [u 2, u 3])))] [1],
+        nd [.formRef "r" (B "x")] [2],
+        nd [.formRef "r" (B "y"), .formRef "s" (via "r" [.page "Paged<u64>" 0])] [3],
+        nd [.scopeExit [["x", "y", "r", "s"]]] [4],
+        nd [retStatus 0] []] }] }
+
+/-- Compare the page stored by the machine with the extent given by the
+length expression in RangeLenIsDifference, at page zero. -/
+def pageLengths : Option (Nat × Nat) := do
+  let (m, f, .ok store rows _) ← stepAt pageAfterRebind (0, 2) | none
+  let some (.range q es) := store.root? (.binding f.act "s") | none
+  guard (q == Place.binding f.act "y" && (RowEvent.accesses rows).any fun a =>
+    a.kind == .read && a.place == q.below [Layout.len])
+  let n ← lenOf cells id m.store f.act (via "r")
+  return (es.length, min (cells.pageSize "Paged<u64>") n)
+
+#guard runPremises pageAfterRebind
+#eval expectEq "page extent at formation" pageLengths (some (2, 2))
+
 end OwnTesting
