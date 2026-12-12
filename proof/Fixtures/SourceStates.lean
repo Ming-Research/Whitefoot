@@ -494,6 +494,14 @@ structure Arrive where
   reads : List ReadSite := []
   afterHeader : List ReadSite := []
 
+/-- Read the batch at the end of the incoming edge, before changing the
+header's values. The fragment has no counted loops, so neither input
+needs endpoint reads or a binder substitution. -/
+def Arrive.withHeader (a : Arrive) (last : SPt × List SrcAct) : Option (HeaderInfo × List ReadSite) → Arrive
+  | none => a
+  | some (h, rest) =>
+    { a with header := some h, reads := a.reads ++ [{ input := last, clauses := h.stated }], afterHeader := rest }
+
 /-- The symbolic code of one source, and how each arrival sets its
 activation's valuation, by the edge's source and target. -/
 structure SrcPoints where
@@ -602,16 +610,11 @@ def buildFn (src : Source) (fis : List FnInfo) (fi : FnInfo) : SrcPoints :=
       if q == e.dst then (es.findIdx? fun e' => e'.src == e.src && e'.k == e.k).map fun i => (j, i) else none
   let headers : List (SPos × HeaderInfo × List ReadSite) :=
     headerParts.map fun (pts, _, (q, h)) => (q, h, localReads pts)
-  let arrives := chains.map fun (e, vs, last, hdr) =>
-    let passed : Option (HeaderInfo × List ReadSite) := hdr.bind fun (q, _) => headers.lookup q
-    -- The fragment has no counted loops. Both batch states are the
-    -- incoming state itself, with no endpoint or binder substitution.
-    let batch : List ReadSite := passed.toList.map fun (h, _) => { input := last, clauses := h.stated }
-    ((e.src, e.dst),
-     ({ src := e.src, branch := e.branch, join := joinOf e,
-        header := passed.map (·.1), reads := localReads vs ++ batch,
-        afterHeader := (passed.map (·.2)).getD [],
-        result := e.call.map fun (cs : SrcCallSite) => cs.info.result } : Arrive))
+  let arrives : List ((SourcePt × SourcePt) × Arrive) := chains.map fun (e, vs, last, hdr) =>
+    let a : Arrive :=
+      { src := e.src, branch := e.branch, join := joinOf e, reads := localReads vs,
+        result := e.call.map fun (cs : SrcCallSite) => cs.info.result }
+    ((e.src, e.dst), Arrive.withHeader a last (hdr.bind fun (q, _) => headers.lookup q))
   let grouped := (arrives.map (·.1)).eraseDups.map fun key => (key, (arrives.filter (·.1 == key)).map (·.2))
   { table := entryPts ++ chainPts ++ headerPts ++ joined.map (·.1), nexts := headerParts.map (·.2.1),
     arrivals := grouped, entryReads := [(f.name, localReads entryVs)] }
