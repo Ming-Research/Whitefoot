@@ -577,7 +577,7 @@ def StaticValidityIsRefValid : Prop :=
       refValid m.trace (.binding f.act r) = true
 
 /-- REF-1, line 6: in a realized run, the run-time resolution of a place the
-first event of a node writes (`resolvePlace`) selects only machine places one
+first event of a node names (`resolvePlace`) selects only machine places one
 of its static locations selects. -/
 def ResolveAgreesWithConcretize : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)

@@ -1523,6 +1523,15 @@ through the step typing check over the listed places. Also check an
 aggregate with two uses and a literal, retaining the separate reference
 of a return even when the checker would reject the escape.
 
+In [48968599540](https://github.com/Ming-Research/Whitefoot/actions/runs/48968599540)
+on `fa721d386`, both `operandResult` controls passed. Each row read 1
+with the Ring tag and got stuck with the Slots tag. For both events,
+the place list assertions failed for the single use and the aggregate,
+`operandIndex` gave 100 instead of 0 and `operandTyped` failed to
+distinguish the tags. The old `Ev.places` returned only the optional
+reference for a return and no place for a share. Checking all listed
+places therefore checked nothing in either single-use example.
+
 ### The remaining parts of block G
 
 The architect chose option 1 for the owner on each of item 934's
