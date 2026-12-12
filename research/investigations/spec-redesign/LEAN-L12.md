@@ -191,9 +191,14 @@ a step (item 823).
 rest, and `theorems.txt` groups the rows by block.
 
 The five place statements are premises of `memberPlacesStable_of` in
-`ConcurrencyProof/MemberPlaces.lean`. `ConcurrencyProof/MemberPlaceFrame.lean`
-proves `MemberPlaceFrame` directly from the machine. The other four premises
-and `MemberPlacesStable` remain open.
+`ConcurrencyProof/MemberPlaces.lean`. The proof of `MemberPlaceFrame` in
+`ConcurrencyProof/MemberPlaceFrame.lean` shows that a step from a reachable
+state preserves the existence and subtree contents of every place outside
+its write footprint.
+The proof of `MemberObjectPlaces` in
+`ConcurrencyProof/MemberObjectPlaces.lean` follows the handle reads through
+frozen objects and rules out outside claims on a private word. The other
+three premises and `MemberPlacesStable` remain open.
 
 `ConcurrencyProof/MemberPrefixes.lean` derives `MemberPrefixesMatch`
 from `MemberPrefixPositions`. The induction that supplies those
