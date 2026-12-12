@@ -493,9 +493,9 @@ statements read of code:
     take, so it alone does not fix the reference, as for a formation;
   - each reference variable an event of the node binds holds, after the
     step, a reference that one of the locations it is bound to selects in the
-    store before the step, and that is exactly what the run-time resolution
-    of the place its last binding event forms selects there (`boundRefsHeld`,
-    `resolvePlace`, `formedAt`): a step that writes a value in place of the
+    store before the step. It must also match the selection its last
+    binding captured after the node's earlier bindings (`boundRefsHeld`,
+    `resolvePlaceWith`, `formedRefs`). A step that writes a value in place of the
     reference records none, so `refBindsMatch` alone does not judge it, and a
     loop head's cover selects every place under its anchor and no length, so
     the location alone does not fix the reference;
@@ -1015,7 +1015,7 @@ formation. Their correction follows the recommendation of item 820's question
 | `ringHeadOne`: `w[a]` on a `Ring<u64>` of `head` 1, stepped as a `Slots<u64>` subscript | `NoHoleObserved` | a subscript step selects by its own type's subscript cell, which need not be the storage's, and the statement spoke of every place a resolution selects | the statement speaks of the subscripts a node's first event names (`resolvePlace`), where the state bounds every subscript and range (`boundedIn`), proves each payload step's variant (`variantsProved`), each step names its storage's type (`stepsTyped`) and no window part is named; invariant conjunct 6 fits what a reference variable selects (`no-hole-scope`, option 2), and `constantsHeld` a constant's (`constant-fit`, option 1) |
 | `mistypedFormation`: `r: &u64` formed to `x: Token` | `FramesAgree`, by conjunct 6 | no premise typed a formation, while a call's reference argument was typed | `callsTyped` types `.formRef`, `.formRange` and `.selectRef` (`formation-typed`, option 1) |
 | `twoDisplacements`, `twoCovers`: two displacing assignments, or two destructurings each covering field 0, in one node | `ReleaseFixedPerEdge`: the scope exit released one place twice, and `ReleasedExactlyOnce` a value no release reached | the temporaries were named by their kind and field alone, so the second event's overwrote the first's | each temporary is named by its event's index in the node as well (`tempName "old" k`, `coverName k i`) [WIN-4, OWN-13] |
-| `rangeThroughCover`, `rangeOutsideCover`: `view = &cur^[0..1]` in a loop where `cur`'s description at the head is the cover `values.**`, writing a range of no element, or of a place under `values` that does not exist | `RangeLenIsDifference`; `RowEventsAgree`, and through it `FramesAgree` and `ValidReferenceExists`: the frame did not agree after the formation | a cover selects every place under its anchor and no length, and `boundRefsHeld` and `refBindMatches` judged a formation by its location alone (`locHolds`) | a reference variable a formation or a selection through a reference binds holds exactly what the run-time resolution of the formed place selects in the store before the step (`boundRefsHeld`, `resolvePlace`, `formedAt`) [REF-1] |
+| `rangeThroughCover`, `rangeOutsideCover`: `view = &cur^[0..1]` in a loop where `cur`'s description at the head is the cover `values.**`, writing a range of no element, or of a place under `values` that does not exist | `RangeLenIsDifference`; `RowEventsAgree`, and through it `FramesAgree` and `ValidReferenceExists`: the frame did not agree after the formation | a cover selects every place under its anchor and no length, and `boundRefsHeld` and `refBindMatches` judged a formation by its location alone (`locHolds`) | a reference variable a formation or a selection through a reference binds holds exactly what the formed place selected at binding time (`boundRefsHeld`, `resolvePlaceWith`, `formedRefs`) [REF-1] |
 
 ### Block H's corrections
 
@@ -1979,7 +1979,7 @@ had yet. For the node acceptance lemma used below, see
   (`stepStrand`, `applyControl`, the members', joins', pending and atomic
   steps) must be shown to keep `m.walks` but at a creation a running frame's
   row ends with, where `CreationsWalkTheirType` gives the walk.
-- `RangeLenIsDifference`: the formation binds what `resolvePlace` selects
+- `RangeLenIsDifference`: the formation binds what `resolvePlaceWith` selects
   (`boundRefsHeld`), so a range over one place has `hi - lo` elements by
   `selStep`; over a range reference's elements, `hi` at most their number
   needs the formation's `rangeRejection` to be none, which gives the state's
@@ -2618,6 +2618,23 @@ second must fail at node 5's `what it leaves` despite matching arguments.
 In `capturedCall` the second binding names y directly. This must pass
 with s still naming x, ruling out resolving both bindings in the final
 store.
+
+Proof run 48988810350 on `0dcd26e40` gave the opposite verdicts for the
+pair. The binding and call checks gave `(false, true)` for the ordinary
+row and `(true, true)` for the changed row. Only the ordinary run reported
+a finding, at function 0 node 5. Both calls passed the reference r held
+and its matching entry copy. The binding check resolved the second source
+in the node's entry store, where s still named y. The further control
+`d78673f16` changes only that store to the one left by the row.
+
+`formedRefs` resolves the written sources in event order. Each event
+reads the selections captured by preceding events, using the entry store
+for references those events have yet to bind. All payload binders of one
+event see the same preceding selections. `boundRefsHeld` compares each
+final reference with its last captured selection and keeps the existing
+bounded static-location check. This changes the binding premise used by
+`stepLeaves`. The call still checks its arguments against the references
+in the store left by the row. No intermediate machine state is needed.
 
 #### Proof obligations after those corrections
 
