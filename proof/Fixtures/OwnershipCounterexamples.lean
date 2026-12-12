@@ -4015,8 +4015,9 @@ def wordLenArg : Lowered := readArgument "u64" (u 1) [.measure Layout.len]
 /-- With no effect on the parameter, the callee's row has no entry
 target to check in `fitsAfter`. Its holder must still agree on entry. -/
 def unusedSlotsArg : Lowered :=
-  { ringSlotsArg with prog := ringSlotsArg.prog.set 1
-    { params := [("p", "u64", .ref)], nodes := [nd [retUnit] []] } }
+  { ringSlotsArg with
+    prog := ringSlotsArg.prog.set 1
+      { params := [("p", "u64", .ref)], nodes := [nd [retUnit] []] } }
 
 #guard premisesHold ringLenArg && realizedThroughout (checkRun ringLenArg)
 #guard ((checkRun ringLenArg).of "FrameAgrees").isEmpty && (checkRun ringLenArg).exit == some 0
