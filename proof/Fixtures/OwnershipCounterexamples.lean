@@ -3651,4 +3651,24 @@ def constLocal : Lowered :=
 #guard !agreesIn constLocal (0, 1) fun _ s => s
 #guard agreesIn constLocal (0, 1) withC
 
+/-! ### Two parameters with the same binding name
+
+The arguments fit their respective parameters. At entry `Body.decl?`
+reads the first declaration of `x`, while `bindArgs` writes the second
+value last. The two declarations compete in one scope [TYPE-6]. -/
+
+def repeatedParam : Lowered :=
+  { prog := [{
+      nodes := [
+        nd [.call 1 [.own (lit (strct [u 1, u 2])), .own (lit (u 3))] [] none false] [1],
+        nd [retStatus 0] []] },
+    { params := [("x", "Pair", .own), ("x", "u64", .own)],
+      nodes := [nd [.scopeExit [["x"]]] [1], nd [retUnit] []] }] }
+
+#guard realizedThroughout (checkRun repeatedParam)
+#eval expectEq "repeatedParam's first frame disagreement"
+  (((checkRun repeatedParam).of "FrameAgrees").take 1) ["function 1 node 0"]
+#eval expectEq "repeatedParam's missing premises" (premisesMissed repeatedParam) ["namesFormed"]
+#guard judgedPremisesHold repeatedParam
+
 end OwnCounter
