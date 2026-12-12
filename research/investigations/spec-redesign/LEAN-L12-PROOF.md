@@ -1206,14 +1206,41 @@ the conclusion of the induction.
    starter needs the unchanged lookup and an extension of its launch
    path. Its children can change, so part 5 rebuilds the child clause.
 5. **Induction (#1132).** From parts 2–4 and `MemberPlacesStable`,
-   `MemberStepTransfers` and `MemberJoinTransfers`, derive
-   `MemberPrefixesMatch`. Associate each taken pair on the chosen
-   path with its actual birth. Retain the paused position from that
-   birth and associate each child with the nested launch. Update
-   ordinary and completed positions before rebuilding waiting
-   records. Thus a child returning in this step already has its
-   position when the parent needs it. An incomplete child owes no
-   return. Project to the existing comparison at the endpoint.
+   `MemberStepTransfers` and `MemberJoinTransfers`, derive the family
+   of positions below at each unended endpoint. Part 1 proves that
+   the family gives `MemberPrefixesMatch`. The same projection
+   supplies the waiting comparison at an intermediate join.
+
+**The family at one machine.** Choose one function from member pairs
+to launch machines for the whole prefix. Only entries for taken pairs
+in the current machine matter. At a launch keep the previous entries
+and assign the committed successor to each new taken pair. The function
+is a proof witness. The machine records no new data.
+
+For each taken pair `(y, k)` give its current strand lookup and one of
+the following.
+
+* An ordinary or completed `MemberPosition` from the assigned launch.
+* An incomplete starter, the `MemberWaiting` **at the nested launch**
+  `b.start` with this same strand record, and a path from `b.start` to
+  the current machine. Give the paused position at `b.before` from
+  the launch assigned to `(y, k)`, with the same solo endpoint as in
+  the saved waiting record. Each pair added by the nested launch
+  remains present, is taken and has `b.start` as its assigned launch.
+
+**Extracting the current comparison (#1035).** A completed strand
+cannot be in the second case. Its first case supplies a solo return
+from its assigned launch. For a waiting starter, extend the occurrence
+of the saved launch along the path and use the current lookup. For
+each id the saved child clause supplies a key newly added at that
+launch. Look up that pair in the family to obtain its current strand.
+If complete, apply the completed-strand result and substitute the
+assigned launch equality. This proves `MemberWaiting.children` at
+the current machine, including for a child that itself joined. It
+requires neither a return from a running child nor a recursive
+construction of its waiting comparison. Quantifying the family once
+outside the member lookup keeps these choices common to a parent and
+its children.
 
 The three machine facts are for prefixes and steps of the execution
 under consideration, with no new assumption on a program. In the
