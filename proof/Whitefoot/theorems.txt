@@ -183,7 +183,7 @@ RowLastBinding L4 open
 RowInvalidationSound L4 open
 
 # #1136 OwnProofs/RowKept.lean, block D, part 6b
-RowSelectionKept L4 open
+RowSelectionKept L4 proved rowSelectionKept
 
 # #1137 OwnProofs/RowHeldFit.lean, block D, part 6c
 RowHeldFit L4 open
