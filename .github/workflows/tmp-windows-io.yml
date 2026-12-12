@@ -1,0 +1,126 @@
+name: Windows I/O native construction
+
+on:
+  push:
+    branches: [work-1075-26e0fade, 'wf-try/work-1075-26e0fade/**']
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  images:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        order: ['two all', 'all two']
+    env:
+      WINDOWS_CLANG: clang --target=x86_64-w64-windows-gnu
+    defaults:
+      run:
+        shell: bash -c 'exec perl .github/run-check.pl "$GITHUB_ACTION" bash --noprofile --norc -eo pipefail "$0"' {0}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Name the time budget record
+        shell: bash
+        run: |
+          echo "WHITEFOOT_TIME_BUDGET_RECORD=$(cygpath -u "$RUNNER_TEMP")/time-budget-overruns.txt" >> "$GITHUB_ENV"
+
+      - name: Install the pinned llvm-mingw
+        id: windows-llvm-mingw
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          root=$(bash .github/toolchain/fetch-llvm-mingw.sh .github/toolchain/llvm-assets.json \
+            "$RUNNER_TEMP/llvm-mingw-archives" "$RUNNER_TEMP/llvm-mingw" | tail -n 1)
+          echo "LLVM_MINGW_ROOT=$root" >> "$GITHUB_ENV"
+          # Only llvm-mingw's bin goes ahead of everything else on PATH.
+          cygpath -w "$root/bin" >> "$GITHUB_PATH"
+
+      # Every later step that says `clang` must reach llvm-mingw's, not the
+      # image's own LLVM.
+      - name: Require llvm-mingw's clang to be the job's clang
+        id: windows-clang-identity
+        run: |
+          set -euo pipefail
+          ours="$(cygpath -u "$LLVM_MINGW_ROOT")/bin/clang"
+          resolved="$(which clang)"
+          if [ "$resolved" != "$ours" ]; then
+            echo "clang resolves to $resolved, not llvm-mingw's $ours" >&2
+            exit 1
+          fi
+          clang --version | tee "$RUNNER_TEMP/clang-version.txt"
+          grep -F 'clang version 22.1.8' "$RUNNER_TEMP/clang-version.txt"
+          installed="$(sed -n 's/^InstalledDir: //p' "$RUNNER_TEMP/clang-version.txt" | tr -d '\r')"
+          if [ "$(cygpath -u "$installed")" != "$(cygpath -u "$LLVM_MINGW_ROOT")/bin" ]; then
+            echo "clang's InstalledDir $installed is not llvm-mingw's bin" >&2
+            exit 1
+          fi
+
+      # The processor's name says whether a stage that ran over its budget ran
+      # on a slow machine.
+      - name: Record the host
+        id: windows-host
+        run: |
+          rustc -vV
+          MSYS2_ARG_CONV_EXCL='*' reg.exe query \
+            'HKLM\HARDWARE\DESCRIPTION\System\CentralProcessor\0' /v ProcessorNameString || true
+          echo "Image ${ImageVersion:-unknown}, logical processors $NUMBER_OF_PROCESSORS"
+          test "$NUMBER_OF_PROCESSORS" -gt 2
+
+      - name: Compare image construction in empty directories
+        shell: bash
+        env:
+          ORDER: ${{ matrix.order }}
+        run: |
+          set -euo pipefail
+          scratch=$(cygpath -u "$RUNNER_TEMP")
+          cat > "$scratch/images.sh" <<'BUILD'
+          if ! command -v make > /dev/null; then
+            choco install make --yes --no-progress
+          fi
+          make --version
+          make -C compiler -j"$workers" completion-windows-cross WINDOWS_CC="$WINDOWS_CLANG" \
+            WINDOWS_LLVM_CC="$WINDOWS_CLANG" SHELL=bash \
+            COMPLETION_TMP="$(cygpath -u "$ARM_TEMP")/completion"
+          BUILD
+          cat > "$scratch/imports.sh" <<'IMPORTS'
+          set -euo pipefail
+          for image in "$(cygpath -u "$ARM_TEMP")"/completion/*.exe; do
+            llvm-readobj --coff-imports "$image" | sed -n 's/^ *Name: //p' | tr -d '\r' | sort -u > "$image.imports"
+            echo "--- $(basename "$image") ---"; cat "$image.imports"
+            if grep -i -E '^(vcruntime|msvcp)' "$image.imports"; then
+              echo "$image imports the Visual C++ runtime" >&2; exit 1
+            fi
+            grep -i -E '^(api-ms-win-crt-|ucrtbase)' "$image.imports" > /dev/null
+          done
+          IMPORTS
+          for arm in $ORDER; do
+            echo "=== Windows $arm ==="
+            export ARM_TEMP="$RUNNER_TEMP/$arm"
+            mkdir "$scratch/$arm"
+            workers=2
+            if [ "$arm" = all ]; then workers=$NUMBER_OF_PROCESSORS; fi
+            export workers
+            WHITEFOOT_CHECK_TIMEOUT=300 perl .github/run-check.pl windows-test-images bash --noprofile --norc -eo pipefail "$scratch/images.sh"
+            perl .github/run-check.pl windows-image-imports bash --noprofile --norc -eo pipefail "$scratch/imports.sh"
+            (cd "$scratch/$arm/completion" && printf '%s\n' *.exe) > "$scratch/$arm.names"
+            cat "$scratch/$arm.names"
+          done
+          cmp "$scratch/two.names" "$scratch/all.names"
+
+      - name: Hold every stage to its time budget
+        if: always()
+        shell: bash
+        run: |
+          if [ ! -e "${WHITEFOOT_TIME_BUDGET_RECORD:-}" ]; then
+            echo "no stage ran under run-check.pl: the time budget record '${WHITEFOOT_TIME_BUDGET_RECORD:-}' does not exist" >&2
+            exit 1
+          fi
+          perl .github/run-check.pl --budget-verdict "$WHITEFOOT_TIME_BUDGET_RECORD"

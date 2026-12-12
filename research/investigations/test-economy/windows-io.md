@@ -156,3 +156,64 @@ links together took 211.17 s in parallel and 214.96 s in serial.
 The complete serial arm of [the fresh job comparison](https://github.com/Ming-Research/Whitefoot/actions/runs/48969999133/job/150618398826)
 on an EPYC 7763 ran the same program selection in 45.66 s. Keep the
 65 s limit and include the slow observation in the comparison.
+
+### Build settings on the same machine
+
+[The builds](https://github.com/Ming-Research/Whitefoot/actions/runs/48969283869)
+at `82aa83720` ran in table order on each machine. Both reported four
+logical processors and image `20261207.335.1`. The 33 distinct passing
+names matched the original selection in job 150618398659 in every arm.
+All three Whitefoot link, execution and import checks passed, including
+the check for a populated cache.
+
+| EPYC | Job | Cargo workers | Rust local ThinLTO | Build | Cases | Links | Sum |
+|---|---|---|---|---:|---:|---:|---:|
+| 7763 | 150616146750 | 2 | default | 330.04 | 45.44 | 21.55 | 397.03 |
+| 7763 | 150616146750 | default | default | 296.85 | 49.17 | 24.02 | 370.04 |
+| 7763 | 150616146750 | default | off | 185.45 | 46.84 | 22.27 | 254.56 |
+| 9V74 | 150616146459 | default | off | 148.84 | 34.51 | 15.25 | 198.60 |
+| 9V74 | 150616146459 | default | default | 179.59 | 34.53 | 15.27 | 229.39 |
+| 9V74 | 150616146459 | 2 | default | 239.21 | 36.45 | 15.20 | 290.86 |
+
+Removing the worker cap saved 26.99 and 61.47 s over the three steps.
+With default workers, disabling local ThinLTO saved another 115.48 and
+30.79 s. Both met the build and sum criteria in both orders. Use both
+settings for the Windows I/O job only. The spread leaves the size of
+each saving uncertain. These pairs do not test changing the Rust test
+thread count or the generated programs' link modes.
+
+### Starting both builds together
+
+[The scheduling trial](https://github.com/Ming-Research/Whitefoot/actions/runs/48969706625)
+at `6e254f474` used the same image and processor count. Native is the
+sum of its eleven stages including images. Elapsed includes the join.
+
+| EPYC | Job | Order | Images | Native | Rust build | Cases | Links | Elapsed |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| 7763 | 150617481102 | serial | 12.29 | 64.91 | 199.85 | 58.95 | 20.97 | 345.62 |
+| 7763 | 150617481102 | parallel | 16.85 | 73.72 | 183.41 | 45.16 | 21.71 | 250.61 |
+| 9V74 | 150617481263 | parallel | 9.99 | 66.14 | 158.40 | 36.53 | 16.24 | 211.41 |
+| 9V74 | 150617481263 | serial | 9.10 | 60.71 | 134.23 | 65.38 | 15.35 | 276.39 |
+
+Parallel elapsed time was 95.01 and 64.98 s shorter. The timed builds
+and cases also varied between arms, so those differences include more
+than the overlap. Both arms on each runner passed the same 33 cases and
+three driver links. The wrapper reported all child stages successful,
+including the three expected failures of bounded connect and the
+initialization failure with exit 86. In the parallel arm on the 7763,
+image construction exceeded its 15 s budget. The log shows Rust
+construction started before the images finished. Competition for CPU
+is a guess. Avoid that overlap and keep the 15 s limit.
+
+### Native construction and later start, criteria
+
+Before starting Rust, can native construction itself use the available
+processors? Compare the same Make target on two workers and on the
+reported logical processor count, with fresh output directories on the
+same host, reversing order on a second host. Require identical image
+names, successful import checks, a shorter construction in each order
+and no overrun to change the count. Use the selected image build once
+before starting the two chains. Recheck that layout with all programs,
+links and native probes on fresh machines, counting preparation and
+result handling as above. Reject it if the complete comparison loses
+the gain against serial, requires a budget increase or loses evidence.
