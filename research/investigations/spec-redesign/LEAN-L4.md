@@ -429,10 +429,12 @@ not a transfer's (`frameChecks`, finding kind `RowEventsAgree`), which
 construct table must give of the code it lowers a program to, and what the
 statements read of code:
 
-- each step of a running frame makes its node's accesses, each at a place a
+- each step of a running frame makes its node's ordinary accesses, with
+  no one-word claim [SHARE-3] in their place. Each is at a place a
   location of the node's access selects with each subscript below its base's
   `len` and each range's end at most it (`accessesMatch`, `Loc.boundedAt`),
-  and ends with its node's control (`stepActs`), and leaves what its node
+  and an update's marked consumption is at its destination [OP-12].
+  The step ends with its node's control (`stepActs`) and leaves what its node
   gives (`stepLeaves`); every reference it holds or passes is selected with
   the same bound (`locHolds`). The bound is [OP-4]'s and [REF-4]'s, which the
   part that models OP-4 gives where the state's facts hold (`ProvesHolds`):
@@ -538,10 +540,12 @@ its declaration (`AState.bind`), and invariant conjunct 1 fits only declared
 own-mode bindings, so `ConsumedNotReused`'s proof reads this. The construct
 table meets it, since a name it binds is one the source declares; no instance
 of a live name holding no value was built, since a consumption rooted in a
-binding not declared own is refused [OWN-1]. And no event writes a value into
-a reference variable's binding (`nodeFormed`, `Ev.valueWrites`): a reference
-variable is not storage [REF-1], and TYPE-7 refuses an assignment of a value
-to one. The construct table writes a reference variable's binding only by a
+binding not declared own is refused [OWN-1]. The body must also declare
+every binding an event writes whole with a value as an own-mode binding
+(`nodeFormed`, `Ev.valueWrites`). This checks a name introduced on a return
+row even though it has no successor. A reference variable holds no storage
+[REF-1], and TYPE-7 refuses an assignment of a value to one. The construct
+table writes a reference variable's binding only by a
 formation, a selection through a reference and a transfer, so it meets this
 with `programNodesFormed`'s other clauses, part L2's.
 
@@ -977,6 +981,29 @@ realized every step and the field reference ended. The original
 failed, and exchanging the two argument values first failed in what
 function 0 node 2 leaves. Lean also checked the conditional proof
 `rowEventsAgree_of_obligations` and the theorem inventory.
+
+### Block D's entry holders and live owners
+
+Two cases in `proof/Fixtures/OwnershipCounterexamples.lean` exercise the
+premises of part 4. On `d6575e0ef` (`proof` run 48952446782) both frames
+agreed on entry. On `0ecbbbecd` (run 48952448933) the checks below passed.
+
+- `claimRebind` replaces only the write of `r = &y` in `rebindXY` with a
+  claim. Both change the reference from `&x` to `&y`, and the valid output
+  holder is absent from the input holders. The claim records no binding.
+  It previously realized the row, contradicting `RowEntryHolder`.
+  A claim is a one-word cell operation [SHARE-3]. No ownership event
+  specifies a claim, so `accessMatches` now refuses one in place of an
+  ordinary access. The changed run first fails realization at function 0
+  node 2. The ordinary write records the binding and realizes the row.
+- `undeclaredOnReturn` initializes an undeclared `x` with a heap aggregate
+  and returns in the same node. All program premises previously held.
+  The step realizes its node and leaves `x` live with release work, but
+  `ownersLive` is false. Checking the live names on entry misses `x`, and
+  testing only that a value write names no reference allowed an undeclared
+  name. `nodeFormed` now requires `Body.isOwn` for all of `Ev.valueWrites`.
+  It refuses the writing node, function 0 node 0. This is a requirement on
+  the construct table's graph, with no change to the source judgment.
 
 ### Block E's corrections (#818)
 
