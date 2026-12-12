@@ -100,8 +100,8 @@ if PATH=$work/bin:$PATH sh "$script" "$linux" > "$work/out" 2>/dev/null; then
     fail 'an empty inventory gave a matrix'
 fi
 
-# The root Makefile names parts and no host (acceptance 6): which host runs
-# which part is gate-matrix.sh's choice alone.
+# The Makefile inventory names parts. Only gate-matrix.sh assigns them
+# to runner images.
 ! grep -nE 'ubuntu-|macos-|windows-|runs-on' "$here/../Makefile" || fail 'the root Makefile names a host or runner'
 
 # What the matrix names must exist where it points. Each of these is the seam
@@ -185,20 +185,24 @@ printf '%s %s\n' "$3" "${CARGO_PROFILE_GATE_LTO-unset}"
 PROFILE
 chmod +x "$work/profile"
 unit_profile() (
-    group=$1 shard=$2 hosted=$3 os=$4 expected=$5
-    unset CARGO_PROFILE_GATE_LTO
-    GITHUB_ACTIONS=$hosted RUNNER_OS=$os make -s -C "$root" --no-print-directory \
+    group=$1 shard=$2 environment=$3 os=$4 expected=$5
+    unset CARGO_PROFILE_GATE_LTO GITHUB_ACTIONS RUNNER_OS RUNNER_ENVIRONMENT
+    if [ -n "$environment" ]; then
+        export GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=$environment RUNNER_OS=$os
+    fi
+    make -s -C "$root" --no-print-directory \
         "_check-$group" SHARD="$shard" MAKE="$work/profile" > "$work/profile.out" \
         || fail "could not read the profile for $group $shard"
     [ "$(cat "$work/profile.out")" = "test-build-$group $expected
-test-$group $expected" ] || fail "unexpected local LTO for $group $shard on $hosted/$os: $(cat "$work/profile.out")"
+test-$group $expected" ] || fail "unexpected local LTO for $group $shard on $environment/$os: $(cat "$work/profile.out")"
 )
-unit_profile unit 2/4 true Linux off
-unit_profile unit all true Linux unset
-unit_profile unit all true macOS unset
-unit_profile unit 2/4 true macOS unset
-unit_profile unit 2/4 false Linux unset
-unit_profile corpus walk-2/3 true Linux unset
+unit_profile unit 2/4 github-hosted Linux off
+unit_profile unit 2/4 self-hosted Linux unset
+unit_profile unit 2/4 '' Linux unset
+unit_profile unit all github-hosted Linux unset
+unit_profile unit all github-hosted macOS unset
+unit_profile unit 2/4 github-hosted macOS unset
+unit_profile corpus walk-2/3 github-hosted Linux unset
 
 # The toolchain wait runs where a group's tests begin if the group compiles
 # first, and before its stage starts otherwise. The build comes
