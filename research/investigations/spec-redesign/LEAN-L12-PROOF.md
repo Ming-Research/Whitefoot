@@ -467,9 +467,9 @@ shape and admission under the starter's read and write holdings [EXEC-2,
 EXEC-5]. These are launch facts, independent of any successful join event.
 
 Carry those targets with the waiting starter in the prefix comparison.
-#1032 proves their stability against outside steps from launch to join
-using the outer permission and context and lifetime facts. #1034 accounts
-for the inner members through redirection to fresh copies and the
+The place proofs in section 7 protect them against outside steps from
+launch to the current waiting position, even before a join is ready.
+#1034 accounts for the inner members through redirection to fresh copies and the
 accumulation dataflow restriction on overlapping accesses. It uses the
 protected target facts, also across earlier reductions in the same join,
 to establish that the concrete reads and writes succeed. #1135 carries
@@ -770,6 +770,118 @@ in the safety theorem. In particular the current L4 realization covers
 one strand (`LEAN-L4.md`, `controlMatches`) and `stepRealizes` alone
 accepts a stuck result. It cannot supply the proposed transfer theorem.
 
+### What can be proved before the next step (#1032)
+
+Can a write on the actual path be compared with a prospective access
+without an actual next step or a successful join? The tests of the proof
+route excluded a common trace, equality of whole parent aggregates and
+equal handle counts across executions. The [first Lean check](https://github.com/Ming-Research/Whitefoot/actions/runs/48995446563)
+left two goals in the final slot comparison. The [second check](https://github.com/Ming-Research/Whitefoot/actions/runs/48996058955)
+passed after expressing that comparison through the parent's width.
+The [checked lemmas](https://github.com/Ming-Research/Whitefoot/blob/b48b927a47dedae2abba41b2b9c8972e0f4f6be8/proof/Whitefoot/ConcurrencyProof/MemberPlaces.lean)
+are in `Kernel.MemberPlaceProbe` at that revision. They prove the local
+implications below. The applications to arbitrary reachable steps are
+proof proposals. No instance here refutes `MemberPlacesStable`.
+
+**Two machines.** `different_runs` takes two `AccessCovered` proofs.
+Each machine must list the other direct member of the common launch.
+The members' private roots must be disjoint. The other access writes.
+Given the permitted pairs, sound separation and the meaning of the
+listed cells, it suffices that no original cell covers the prospective
+access. Indeed, in the accumulation case the prospective view access
+has a cell number. The launch fixes its place and every denotation of
+that place. Its concrete cover would put the access under that cell.
+An unresolved access cannot supply that cover. For the ordinary pair
+the two covers descend from disjoint denotations
+(`ov_apart_of_covers` in `OwnProofs/Overlap.lean`).
+
+`redirected_away` proves the required exclusion for any operand passed
+through a redirect list containing that cell, provided the original
+cell has a program name and every destination has a copy name. If the
+lookup misses, the cell did not cover the operand. If it hits, even
+at a different entry, the result has a copy name. Only one side needs
+this argument. At the common outer launch use `CopyNamesApart` on its
+control and `startMembers` for the destinations. Keep the inherited
+suffix through nested launches. At a waiting starter the relevant
+redirect list is the starter's, before the new children.
+
+The application still needs the actual common launch and the two
+indices. Extract `pairOk` from `runPermits` using the launch length,
+or from `loopPermits`. For a certified loop use
+`steps_hold_of_certificate` and `pairOk_of_firstOverlapping_none`
+in `ConcurrencyProof/Judgments.lean`, with the same relations in
+`SeparationSound`. Obtain the cell and its denotation from
+`SitesFaithfulIn`. Specializing `PermissionSeparates` would require
+both events to occur in one trace, which a launch target need never do.
+
+**An empty slot.** The example after `put_exists` reads slot 1 of
+aggregates with two vacant slots and with just one. Both lookups give
+`none`. Only the former slot exists. This compares two stores, with
+no assertion that an outside step connects them. `put_shape` proves
+that a successful update preserves occupancy and child count wherever
+the written path does not cover the observed path. This includes the
+proper ancestors of a changed field. Applying it to every prefix and
+the last index proves `put_exists` without assuming the parent value
+unchanged. It uses the single-part update lemmas in
+`OpProof/WindowFacts.lean`.
+
+For a step outside the footprint, `FrameWrites` gives equality of
+lookups below the place by downward closure of separation. To give the
+other conjunct of `PlaceAgrees`, compose `put_exists` along the actual
+updates, keeping their emitted writes. Account separately for
+`setRoot`, argument binding and activation drops. At a binding root
+compare activation membership even if no value is present. This leaves
+the three existing frame statements unchanged.
+
+**Earlier reads.** `selected_live` inducts on `SelectsHandle`. Its base
+requires agreement at the selected binding or held state. Its frozen
+case requires agreement at a selected frozen field only given actual
+liveness of the preceding object's identity. In each case `stored_live`
+lifts a handle in a subvalue to a stored root and uses
+`MemberResources` there. The result is actual liveness of the selected
+object. It says nothing about its kind or the equality of handle counts.
+
+Instantiate the source predicate with `ReadIn` on the earlier accesses
+of `SoloRow`. Turn those accesses into needs of the same successful solo
+step. For each frozen link, `HandleSources` also gives isolated liveness.
+Trace the object back to the launch or a creation under this member in
+the isolated execution. This excludes first creation by an outsider.
+Actual liveness at the endpoint excludes a prior end and cleanup by
+freshness and persistence of dead records. Apply `FrozenNeverChanges`
+only on intervals with the object already present and its frozen kind
+established. Account separately for absence and other kinds by the
+machine's creation and release rules. A creation access itself has no
+earlier handle read. Its fresh identity uses the member's origin count.
+
+For a word, recover confinement in the actual machine before a possible
+claim from the creation event and `wordCallsIn` at that prefix. Follow
+the claimant's handle selection backwards through the closed set in
+`handlesConfined`. An outside strand could neither read a private
+binding nor hold a container in that set. This requires excluding
+outside **reads** of private bindings too. The isolated word's
+confinement alone would say nothing about the claimant.
+
+**Applying the local results.** For any intervening step concatenate
+the prefix to the launch, the segment to the step and the suffix to the
+endpoint. Keep the unfinished member and its chain of joining starters
+on this path. Distinguish a separate started context from another branch
+of an enclosing taken site. In the latter case keep the direct siblings
+at the divergence, even if an in-order frame supplies the current origin.
+In the former use value-only starts and context isolation. A binding
+selected through a suspended frame also needs the lifetime of that
+frame, since an activation end need not emit a write. For held state
+retain the actual holder along the chain and use exclusive holding
+across contexts, with the ordinary pair judgment inside a shared block.
+
+First establish protection of the current frame's own bindings. Then
+`MemberPosition.control` compares their contents, so a pre-row reference
+in `LocalTo` can be read in the actual frame. Handle saved return
+destinations and queued program releases at their origins, using the
+equality of frames and filtered queues. Extend `StepsAlone` by the
+successful isolated step for `ObligationsSound` and its enclosing cover.
+For a waiting starter use `MemberSite.Targets` at the actual launch.
+Neither argument takes the finite-prefix comparison as a premise.
+
 ### The active rule at the time of the investigation
 
 The active specification reads the same way (read on 2026-12-07, not run).
@@ -1050,7 +1162,7 @@ and files under `proof/Whitefoot/ConcurrencyProof/`.
 | Item | File | Statement and use |
 | --- | --- | --- |
 | #917 | `MemberDefined.lean` | `takenMemberStepsDefined_of` uses the prefix comparison at the endpoint and the local lemmas below to rule out a stuck step for each taken member. |
-| #1032 | `MemberPlaces.lean` | `MemberPlacesStable` derives agreement and continued existence for the places of a prospective solo step and the waiting starter's reduction targets through intervening outside steps. |
+| #1032 | `MemberPlaces.lean` | `memberPlacesStable_of` derives `MemberPlacesStable` from the five place statements below for a prospective solo step and a waiting starter's reduction targets. |
 | #1033 | `MemberTransfer.lean` | `MemberStepTransfers` uses local agreement to give the step result and its conditional preservation property of section 4 for an ordinary step, call, return or pending cleanup. |
 | #1034 | `MemberJoin.lean` | `MemberJoinTransfers` gives the same form of result for a ready join from completed children's comparisons, restoring the continuation with the in-order cell values. The first row follows by the place and step statements. |
 | #1132 | `MemberPrefixes.lean` | `MemberPrefixesMatch` supplies the local comparison at every finite prefix from the actual launches, including when an earlier member never returns. The interfaces and machine facts are divided below. |
@@ -1063,6 +1175,141 @@ induction in #1132 may take #1032, #1033 and #1034 as premises. None of
 these three takes the induction as a premise. The composition uses all four
 at the endpoint and the machine's `waitingAtJoin` for an incomplete join.
 Block Z (#822) fills the exact-type rows under section 8.
+
+**Place protection within the member simulation.** The composition
+in #1032 keeps `MemberFacts` and both conclusions of `MemberPlacesStable`.
+`ConcurrencyLemmas.lean` gives the five statements and the predicates
+describing their witnesses. Each proof below uses the same definitions
+without importing another proof. The cost is maintaining five statements
+and their composition. A single proof could share private lemmas directly
+but would tie the store argument to the last of the lifetime proofs.
+Section 4 records which local implications Lean has already checked.
+
+| Item | Open statement and proof file (add `.lean`) | What the composition uses |
+| --- | --- | --- |
+| #1118 | `MemberPlaceFrame` | A reachable actual step preserves whether a place outside `InFootprint` exists and the lookup at every path it covers (`PlaceAgrees`). |
+| #1119 | `MemberLineage` | From a taken member's birth to its unfinished position, recover the launch and index, joining starters, inherited redirects, holders and activation lifetimes. Identify an outside step by a separate started context or distinct branches at a common taken launch. Exclude outside accesses to the member's private bindings and outside changes of their activation membership. |
+| #1120 | `MemberPlaceSources` | Given that history and agreement on the current frame's bindings, locate each `MemberNeeds` place in the frame, a solo access or a change of activation. Supply program covers, the sources of saved destinations and releases, and the earlier reads selecting handles, distinguishing fresh creation. |
+| #1121 | `MemberOrdinaryPlaces` | Use the history with #1120 for binding, constant and held-state needs, and with `MemberSite.Targets` for waiting cells. Exclude each such place from each outside step's footprint, including activation changes. |
+| #1122 | `MemberObjectPlaces` | Given the history, sources and agreement on the ordinary needs of this same position, give `OutsidePreserves` for frozen and private word needs, including their lifetime and cleanup cases. |
+
+`OutsideFootprint` uses the quantifiers of `OutsidePreserves` for the
+exclusion in #1121. Consider any path from `start` to `u`, a step by `s`
+to `v` and a path from there to `m`. If `¬ y <+: u.originOf s`, the
+step must satisfy `¬ InFootprint u v p`. Prepend the path from entry to
+`start` to obtain reachability of `u` for #1118. This turns footprint
+exclusion into `OutsidePreserves` for either interval.
+
+At a `MemberPosition`, `bindingsAgree` first applies this argument to the
+current frame's bindings using `MemberHistory.live` and `MemberHistory.outside`
+from #1119. Thus `control` gives binding agreement for #1120 even without
+a successful solo step. `MemberRowPlace` uses that agreement to locate
+the isolated row's operands in the actual store. `MemberSavedPlace` uses
+the actual store at the call or scope exit that saved the operand.
+For program events `MemberSources` supplies the cover at the extended
+solo execution. The strand lookups in `control` and `MemberNeeds` select
+the same strand. Applying #1121, #1118 and `control` gives
+`OrdinaryNeedsAgree`. This supplies the base reads for #1122.
+Intermediate frozen reads remain inside its handle induction.
+`agrees` applies `control` to the resulting object protection. No step of
+the actual member at the endpoint is assumed.
+
+At a `MemberWaiting`, extend the birth in `paused` through the launch and
+its suffix to obtain the starter's history at `m`. Give #1121 the launch
+facts `(facts.sites b wait.launch).1` directly. They give selection and
+cover at `b.before` and admission in `b.store`. The waiting branch needs
+no solo source argument.
+
+Protect one place per listed cell, `b.starter.reached cl.cell`. Both
+families in `Cell.reductionAccesses` list a write with `claim = false`.
+By `Access.defined` and `Access.admitted`, the write requires a binding
+or a state whose object belongs to `b.starter.writes`. This also covers
+an operation's read because every listed access has that same place.
+The composition uses #1121 and #1118 from `b.start` to `m` and the equality
+of places in `reductionPlace` to obtain `TargetsProtected`, even for a
+potential mark or an operation with no contribution. No join event is needed.
+
+**How the frame lemmas divide.** A strand's step is not only a row's
+control: `stepStrand` also steps by an owed release or end of life and by
+the modes of a strand that is joining, at a host call or in a begun atomic
+statement. Block A defines one total classification of a strand's step into
+the three classes above (`stepClass`, into `StepClass`), a Lean `match` with
+no catch-all arm over the pending entry, the mode and the row's control
+(`Control.stepClass`, `Pending.stepClass`), so that a constructor part L6's
+model adds does not compile until it has a class. Each frame statement is
+written at a class (`FrameWritesFor`, `FrameRecordsFor`, `FrameRepeatsFor`),
+with a part for each class, a closed `Prop` of its own that F1, F2 or F3
+proves alone and the table lists; block A proves in `ConcurrencyLemmas.lean`
+that the three parts give the whole statement (`frameWrites_of`,
+`frameRecords_of`, `frameRepeats_of`), which splits the class and not the
+step function. The blocks that take a frame lemma as a premise take the
+whole statement: `FrameWrites`, `FrameRecords` or `FrameRepeats`.
+
+Item 835 is the delivery of F1 to F3 and proves nothing of its own. A
+starts now, and S has merged (PR708); Z starts when the other blocks have
+merged and item 777 has proved `ReachableWellFormed`. A block whose proof splits the step function
+by cases starts after A and part L6's model have merged: F1, F2, F3, I, G1,
+G2 and M1, by the routes of section 5. The column "Splits the step function"
+says which. With the shared statements written, X, R1, R2 and M2 take as
+premises only statements, each of which the table above names, and none of
+them a step of `stepStrand`: they prove by those statements (inferred: no
+proof of them is written), so they need only A, and part L6's two host steps
+then come to them as added cases of an induction over `Reaches`. The names in
+the table are those of `ConcurrencyLemmas.lean` and `Concurrency.lean`, and
+`theorems.txt` groups part L12's rows under one comment line for each block,
+naming its item and file.
+
+**Part L6's model.** Item 494 (part L6, calls and effects) has not merged on
+2026-12-07: `theorems.txt` on main has no row of part L6. Its branch was read
+at c27cba897, and it changes the step relation, so a proof that splits the
+step function by cases would be redone by it, which is why the blocks that
+do so wait for it, as items 777 to 779 of part L1 do:
+
+- `Reaches` takes steps of a source, which is a strand or one of two steps of
+  the host (`stepAt`): the host produces the outcome of an outstanding host
+  call and writes through the call's arguments (`produceStep`), or terminates
+  the execution (`terminateStep`).
+- `Control.call` writes a list of results and `Control.ret` returns one;
+  `Control.tail` replaces an activation; one `Control.host` carries the host
+  function, its arguments, whether it waits and the places the host writes;
+  `Control.endExecution` is a host call; a strand owes the drop of a replaced
+  activation (`Pending.drop`).
+- It edits `Concurrency.lean` where the statements name these (`Control.waits`,
+  `EvKind.observed`, `MemberReordering`, which also keeps the host's writes
+  and the termination).
+
+Block A's statements are over a strand's step (`stepBy`), which that branch
+keeps, and over `Reaches`. Whichever of items 494 and 514 merges second
+brings the other's side to it; the frame lemmas and the exchange lemma then
+gain the host's two steps as cases, which block F1 proves with the host call.
+
+**So that the change leaves A's statements standing**, A states a frame
+lemma over a step's footprint and not per control: what a step changes of
+the store lies under the places its writes and consumptions name or is a
+binding of an activation it begins or ends (`FrameWrites`, `InFootprint`);
+it changes no other strand's record but those it starts, no object's record
+but those its events name, and no origin's counts but its own
+(`FrameRecords`); and a step is taken, with alike events, at every machine
+that agrees with this one on what it reads (`FrameRepeats`, `ReadsAgree`).
+The decidable forms hold at every machine the scripts' executions pass
+through, the creations and ends of life of `consumer`, `closeInStatement`
+and `lateRelease` among them. F1 to F3 prove them by cases over the
+controls.
+
+**Shared with part L1.** Items 777, 778 and 779 have had no run on
+2026-12-07 and each splits the step function by cases. The frame lemmas are
+the ones `StepsCommute` (item 779) needs; what it needs beyond block X's
+exchange lemma is in section 6 ("The exchange"). The items of part L1 may
+then take these statements as premises instead of proving their own.
+
+**What part L2 does not give yet.** Part L2 merged on 2026-12-07 (PR684) with
+the construct table's rows running on the machine. No row gives an overlap
+site, a start or an atomic statement (`proof/Whitefoot/Rows.lean`: "an atomic
+statement waits for part L12"; `LEAN-L2.md`, the rows waited for), so
+`SitesFaithfulIn`, `CellsAccumulate` and `StartArgsAreValues` are met by the
+fixture scripts alone, and the accurate scripts of
+`proof/Fixtures/Concurrency.lean` are the evidence block A has that a
+corrected premise is not too strong.
 
 ### Can the induction recover a child's launch? (#1035)
 
@@ -1258,88 +1505,6 @@ on the scripts failed. The [positive check](https://github.com/Ming-Research/Whi
 passed with the assigned launch and the outcomes above. It checks the
 projection to `MemberPrefixesMatch` and the conditional endpoint.
 The three machine facts and the induction remain open.
-
-**How the frame lemmas divide.** A strand's step is not only a row's
-control: `stepStrand` also steps by an owed release or end of life and by
-the modes of a strand that is joining, at a host call or in a begun atomic
-statement. Block A defines one total classification of a strand's step into
-the three classes above (`stepClass`, into `StepClass`), a Lean `match` with
-no catch-all arm over the pending entry, the mode and the row's control
-(`Control.stepClass`, `Pending.stepClass`), so that a constructor part L6's
-model adds does not compile until it has a class. Each frame statement is
-written at a class (`FrameWritesFor`, `FrameRecordsFor`, `FrameRepeatsFor`),
-with a part for each class, a closed `Prop` of its own that F1, F2 or F3
-proves alone and the table lists; block A proves in `ConcurrencyLemmas.lean`
-that the three parts give the whole statement (`frameWrites_of`,
-`frameRecords_of`, `frameRepeats_of`), which splits the class and not the
-step function. The blocks that take a frame lemma as a premise take the
-whole statement: `FrameWrites`, `FrameRecords` or `FrameRepeats`.
-
-Item 835 is the delivery of F1 to F3 and proves nothing of its own. A
-starts now, and S has merged (PR708); Z starts when the other blocks have
-merged and item 777 has proved `ReachableWellFormed`. A block whose proof splits the step function
-by cases starts after A and part L6's model have merged: F1, F2, F3, I, G1,
-G2 and M1, by the routes of section 5. The column "Splits the step function"
-says which. With the shared statements written, X, R1, R2 and M2 take as
-premises only statements, each of which the table above names, and none of
-them a step of `stepStrand`: they prove by those statements (inferred: no
-proof of them is written), so they need only A, and part L6's two host steps
-then come to them as added cases of an induction over `Reaches`. The names in
-the table are those of `ConcurrencyLemmas.lean` and `Concurrency.lean`, and
-`theorems.txt` groups part L12's rows under one comment line for each block,
-naming its item and file.
-
-**Part L6's model.** Item 494 (part L6, calls and effects) has not merged on
-2026-12-07: `theorems.txt` on main has no row of part L6. Its branch was read
-at c27cba897, and it changes the step relation, so a proof that splits the
-step function by cases would be redone by it, which is why the blocks that
-do so wait for it, as items 777 to 779 of part L1 do:
-
-- `Reaches` takes steps of a source, which is a strand or one of two steps of
-  the host (`stepAt`): the host produces the outcome of an outstanding host
-  call and writes through the call's arguments (`produceStep`), or terminates
-  the execution (`terminateStep`).
-- `Control.call` writes a list of results and `Control.ret` returns one;
-  `Control.tail` replaces an activation; one `Control.host` carries the host
-  function, its arguments, whether it waits and the places the host writes;
-  `Control.endExecution` is a host call; a strand owes the drop of a replaced
-  activation (`Pending.drop`).
-- It edits `Concurrency.lean` where the statements name these (`Control.waits`,
-  `EvKind.observed`, `MemberReordering`, which also keeps the host's writes
-  and the termination).
-
-Block A's statements are over a strand's step (`stepBy`), which that branch
-keeps, and over `Reaches`. Whichever of items 494 and 514 merges second
-brings the other's side to it; the frame lemmas and the exchange lemma then
-gain the host's two steps as cases, which block F1 proves with the host call.
-
-**So that the change leaves A's statements standing**, A states a frame
-lemma over a step's footprint and not per control: what a step changes of
-the store lies under the places its writes and consumptions name or is a
-binding of an activation it begins or ends (`FrameWrites`, `InFootprint`);
-it changes no other strand's record but those it starts, no object's record
-but those its events name, and no origin's counts but its own
-(`FrameRecords`); and a step is taken, with alike events, at every machine
-that agrees with this one on what it reads (`FrameRepeats`, `ReadsAgree`).
-The decidable forms hold at every machine the scripts' executions pass
-through, the creations and ends of life of `consumer`, `closeInStatement`
-and `lateRelease` among them. F1 to F3 prove them by cases over the
-controls.
-
-**Shared with part L1.** Items 777, 778 and 779 have had no run on
-2026-12-07 and each splits the step function by cases. The frame lemmas are
-the ones `StepsCommute` (item 779) needs; what it needs beyond block X's
-exchange lemma is in section 6 ("The exchange"). The items of part L1 may
-then take these statements as premises instead of proving their own.
-
-**What part L2 does not give yet.** Part L2 merged on 2026-12-07 (PR684) with
-the construct table's rows running on the machine. No row gives an overlap
-site, a start or an atomic statement (`proof/Whitefoot/Rows.lean`: "an atomic
-statement waits for part L12"; `LEAN-L2.md`, the rows waited for), so
-`SitesFaithfulIn`, `CellsAccumulate` and `StartArgsAreValues` are met by the
-fixture scripts alone, and the accurate scripts of
-`proof/Fixtures/Concurrency.lean` are the evidence block A has that a
-corrected premise is not too strong.
 
 ## 8. The table
 

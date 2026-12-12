@@ -190,6 +190,14 @@ a step (item 823).
 `LEAN-L12-PROOF.md`, section 7, names the block that proves each of the
 rest, and `theorems.txt` groups the rows by block.
 
+The five place statements are premises of `memberPlacesStable_of` in
+`ConcurrencyProof/MemberPlaces.lean`. They and `MemberPlacesStable` stay
+open until the component proofs supply the premises.
+
+`ConcurrencyProof/MemberPrefixes.lean` derives `MemberPrefixesMatch`
+from `MemberPrefixPositions`. The induction that supplies those
+positions and its three machine premises remain open.
+
 The statement that taking a permission changes no observable,
 `PermissionKeepsInOrder`, has two directions. Each final execution that
 overlaps nothing and in which every member returned is matched, under the
