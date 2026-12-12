@@ -1,4 +1,5 @@
 import Whitefoot.OwnProofs.Interface
+import Whitefoot.OwnProofs.NodeAcceptance
 import Whitefoot.OwnProofs.Store
 import Whitefoot.OwnProofs.Overlap
 
@@ -135,13 +136,8 @@ theorem recorded (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body 
 theorem settle_pass (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty)
     (n : Nat) (extra : Summaries Ty) :
     (settle tc pr b n extra).1 = runPass tc pr b (settle tc pr b n extra).2.1 := by
-  induction n generalizing extra with
-  | zero => rfl
-  | succ n ih =>
-    rw [settle]
-    split
-    · rfl
-    · exact ih _
+  obtain ⟨_, _, h⟩ := settle_eq_runPass tc pr b n extra
+  rw [h]
 
 theorem entry_empty (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty)
     (hp : b.params = []) (hn : 0 < b.nodes.length) :
@@ -1015,15 +1011,9 @@ theorem final_pass {prog : Program Ty} {ask : Nat → Nat → Query Ty → Bool}
     (hc : accepted tc ask prog = true) (hf : programFormed tc ask prog = true)
     (hb : prog[fn]? = some b) : ∃ ex, FinalPass tc (ask fn) b (analyzeBody tc (ask fn) b).pass ex := by
   obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp hb
-  simp only [accepted, Bool.and_eq_true, List.isEmpty_iff] at hc
-  have hconv := List.all_eq_true.mp hc.2 fn (List.mem_range.mpr lt)
+  have hclean := body_not_rejected hc hb
+  have hconv := List.all_eq_true.mp (Bool.and_eq_true_iff.mp hc).2 fn (List.mem_range.mpr lt)
   simp only [hb] at hconv
-  have hclean : (analyzeBody tc (ask fn) b).rejections = [] := by
-    apply nil_of_no_mem
-    intro r hr
-    have hm : r ∈ checkOwnership tc ask prog :=
-      List.mem_flatMap.mpr ⟨fn, List.mem_range.mpr lt, by simpa [hb] using hr⟩
-    simp [hc.1] at hm
   have hform := bindings_formed hf hb
   have he := settled hform (summaryFuel b) (extra := []) (fun _ => no_holders) hconv
   obtain ⟨hp, hl⟩ := List.append_eq_nil_iff.mp hclean
