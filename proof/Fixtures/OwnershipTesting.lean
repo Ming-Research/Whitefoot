@@ -273,13 +273,23 @@ The valuation is the identity and the code starts at (0, 0). The fixture
 cells use the identity slot map or addition modulo capacity, injective on
 offsets below length at most capacity, and give no segment extent. -/
 
-def runChecks (L : Lowered) : Bool :=
-  let r := checkRun L
+def traceChecks (L : Lowered) (r : Report) : Bool :=
   entryTakesNothing L.prog && L.facts.isEmpty && L.prog.all (·.syms.isEmpty) &&
-    r.exit == some 0 && r.machine.record && !races r.machine.trace && realizedThroughout r &&
+    r.exit == some 0 && r.machine.record && !races r.machine.trace &&
     (r.of "CapturesKept").isEmpty
 
+def runChecks (L : Lowered) : Bool :=
+  let r := checkRun L
+  traceChecks L r && realizedThroughout r
+
 def runPremises (L : Lowered) : Bool := premisesHold L && runChecks L
+
+/-- Even when the row passes the wrong reference, require the program
+premises and a complete trace. The findings identify the failing step. -/
+def argumentFindings (L : Lowered) : Option (List Finding) :=
+  let r := checkRun L
+  if premisesHold L && traceChecks L r && r.machine.ended.isSome && r.releasedOnce then some r.findings
+  else none
 
 /-- Does this caller node resume here and cover the write in the current store? -/
 def nodeCovers (m : Machine Pt) (vals : Vals) (f g : Frame Pt) (q : Place)
@@ -394,9 +404,8 @@ def otherBranchCall : Lowered := passY joinedCall 5
 #guard runPremises joinedCall && cleanRun joinedCall
 #guard exactArgument joinedCall (0, 5) 0 == some (true, true)
 #eval expectEq "joined call" (waitingAt joinedCall (1, 0)) (some (true, [(true, true)], []))
-#guard premisesHold otherBranchCall
-#eval expectEq "other branch's reference at the call" (checkRun otherBranchCall).findings
-  [("realizes", "function 0 node 5: what it leaves")]
+#eval expectEq "other branch's reference at the call" (argumentFindings otherBranchCall)
+  (some [("realizes", "function 0 node 5: what it leaves")])
 #guard exactArgument otherBranchCall (0, 5) 0 == some (false, false)
 #eval expectEq "other branch's argument" (waitingAt otherBranchCall (1, 0)) (some (true, [(false, false)], []))
 
@@ -434,9 +443,8 @@ def coversFromCall (L : Lowered) (pt : Pt) : Option (List (Bool × Bool)) := do
 #guard runPremises (sharedResume false) && cleanRun (sharedResume false)
 #eval expectEq "call via r" (coversFromCall (sharedResume true) (0, 6)) (some [(true, true)])
 #eval expectEq "call on y" (coversFromCall (sharedResume false) (0, 7)) (some [(true, true)])
-#guard premisesHold wrongAtSharedResume
-#eval expectEq "other branch's reference before a shared resume point" (checkRun wrongAtSharedResume).findings
-  [("realizes", "function 0 node 6: what it leaves")]
+#eval expectEq "other branch's reference before a shared resume point" (argumentFindings wrongAtSharedResume)
+  (some [("realizes", "function 0 node 6: what it leaves")])
 #guard exactArgument wrongAtSharedResume (0, 6) 0 == some (false, false)
 /- The search finds node 7. Node 6 actually ran, and its row covers only x. -/
 #eval expectEq "only the untaken call covers the write"
@@ -582,9 +590,8 @@ def updateChecks (L : Lowered) : Option Bool := do
 #guard exactArgument otherBranchUpdate (0, 5) 0 == some (false, false)
 #eval expectEq "write through the update's second parameter" (coversFromCall joinedUpdate (0, 5))
   (some [(true, true)])
-#guard premisesHold otherBranchUpdate
-#eval expectEq "other branch's reference after the old value" (checkRun otherBranchUpdate).findings
-  [("realizes", "function 0 node 5: what it leaves")]
+#eval expectEq "other branch's reference after the old value" (argumentFindings otherBranchUpdate)
+  (some [("realizes", "function 0 node 5: what it leaves")])
 #eval expectEq "write through the wrong update argument" (coversFromCall otherBranchUpdate (0, 5))
   (some [(false, false)])
 
@@ -659,47 +666,6 @@ def waitingClaimRebind : Lowered :=
       heldTargets m.store r == [q "y"] && refValid m.trace r && !refValid (m.afterRow [] store evs).trace r
   | _ => false)
 
-/-- Compare ordinary and update arguments against their actual selections.
-The shared tailArgsHeld already checks self-tail arguments. -/
-def argumentsAtCall (b : Body T) (v : Valuation) (act : ActId) (store : Store) (ctl : Control Pt)
-    (es : List (Ev T)) : Bool :=
-  let selected := fun (args : List (Arg T)) (actual : Nat → Option Held) =>
-    (List.range args.length).all fun i =>
-      match args[i]? with
-      | some (.ref p) =>
-        (actual i).any fun h => (resolvePlace cells b v store act p).any h.selects
-      | _ => true
-  let ordinary := fun (args : List (Arg T)) (off : Nat) =>
-    match ctl with
-    | .call _ actual _ _ => selected args fun i => actual[i + off]?.map Prod.snd
-    | _ => false
-  es.all fun e =>
-    match e with
-    | .call _ args _ _ false => ordinary args 0
-    | .update _ _ args _ => ordinary args 1
-    | _ => true
-
-/-- Which ordinary calls and updates fail the extra selection check. -/
-def boundaryFailures (L : Lowered) : List String :=
-  (machinesFrom L 400 (Machine.start L) []).filterMap fun (m, vals) => do
-    let (st, f) ← rootFrame m
-    if !st.pending.isEmpty then none else
-      let (fn, j) := f.point
-      let b ← L.prog[fn]?
-      let node ← b.nodes[j]?
-      let .ok store _ ctl := execRow st.reach (L.rowAt f.point f.act) m.store [] | some "no row"
-      if !argumentsAtCall b (valOf vals f.act) f.act store ctl node.evs then some s!"argument at {fn}.{j}"
-      else none
-
-#eval expectEq "mismatched argument" (boundaryFailures otherBranchCall) ["argument at 0.5"]
-#eval expectEq "mismatched argument despite the shared resume point"
-  (boundaryFailures wrongAtSharedResume) ["argument at 0.6"]
-#eval expectNone "new conditions on unchanged calls"
-  ([joinedCall, sharedResume true, sharedResume false, rebindAndCall, passBoth, updateWithWrite, callOnBackedge,
-    rebindBeforeWrite, waitingUpdate, deepDelegate].flatMap boundaryFailures)
-#eval expectNone "new conditions on accepted runs"
-  (acceptedRuns.flatMap fun (name, c, _) => (boundaryFailures c.low).map fun s => name ++ " " ++ s)
-
 /-- The transfer writes slot 4 in an exchange with itself, then passes
 only page 0 (slots 0 to 3) to the next iteration. Vary the value of the
 second write, keeping the places and every argument fixed. -/
@@ -748,7 +714,6 @@ write happens to put back the right word. The other checks still run. -/
       heldTargets store (.binding f.act (entryName "p")) == firstPage && rangesWellFormed store &&
       firstPage.all (fun q => holdsFitExcept cells store "u64" q [])
   | _ => false)
-#eval expectNone "transfer with preceding writes" (boundaryFailures transferGood ++ boundaryFailures transferMisfit)
 #eval expectEq "typed slot before transfer" (waitingAt transferGood (1, 2))
   (some (true, [(true, true), (true, true)], []))
 #eval expectEq "untyped slot before transfer" (waitingAt transferMisfit (1, 2))

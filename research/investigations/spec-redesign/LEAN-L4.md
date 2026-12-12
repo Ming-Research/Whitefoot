@@ -2570,6 +2570,24 @@ The write through y in `otherBranchUpdate` had neither a witness at the
 update nor one at another site. The altered argument and its entry copy
 passed the old check even with the right mark, destination and old value.
 
+Proof and static passed on `f62a30de4` (run 48984616007). The only
+finding in each of the three branch substitutions was the check of
+what the step leaves in function 0, at node 5 for the call and the
+update and node 6 for the call with a shared resume point. The altered
+ranges first failed the same check at node 4. Both range controls,
+the same-node rebinding and the unaltered calls and update passed.
+The backedge search found the write that the forward search missed.
+The shared-resume comparison still found a witness only at the untaken
+site for the altered call.
+
+That run checked the experimental `argumentsAtCall` beside realization
+on the two altered ordinary calls, the controls and `acceptedRuns`.
+Both identified the same two mismatches. The separate `boundaryFailures`
+walk and its argument check were then removed. The fixture runs already
+apply `stepRealizes` at each row, including in the composite transfer
+examples. The comparisons of the executed writes and the selected
+references remain independent of the realization verdict.
+
 #### Proof obligations after those corrections
 
 For `SuspendedFramesAgree` (#1082), use `WritesUnderRow` before the events and
