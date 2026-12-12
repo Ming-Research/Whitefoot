@@ -1,5 +1,7 @@
 import Whitefoot.SyntaxProof.Shared
 import Whitefoot.SyntaxProof.LoweringNames
+import Lean
+import Std.Data.String.ToNat
 
 /-!
 # The proof that the lowering keeps the derivations
@@ -14,16 +16,47 @@ namespace Kernel
 
 namespace LoweringProof
 
+section
+open Lean Elab Command
+
+elab "#ms " tag:ident " in " cmd:command : command => do
+  let start ← IO.monoMsNow
+  elabCommand cmd
+  let stop ← IO.monoMsNow
+  logError m!"{tag.getId} took {stop - start} ms"
+
+set_option Elab.async false
+
+#ms unique in
+example : (grammar.map Production.name).Nodup := by decide +kernel
+
+#ms separator in
+example : grammar.all (fun p => isProductionName p.name && cleanRefs p.rhs) = true := by decide +kernel
+
+run_cmd do
+  let env ← getEnv
+  let mut ns : List String := []
+  for (n, decl) in env.constants.toList do
+    if let .thmInfo _ := decl then
+      let s := n.toString
+      if ((s.startsWith "Nat." && (s.contains "repr" || s.contains "toDigits")) ||
+          (s.startsWith "String." && (s.contains "intercalate" || s.contains "repr" ||
+            s.contains "toList_inj"))) && !s.contains ".proof_" && !s.contains ".eq_" then
+        ns := s :: ns
+  for i in [:((ns.length + 3) / 4)] do
+    logError m!"{(ns.drop (4 * i)).take 4}"
+end
+
 /-! ## Names and production lookup -/
 
 theorem clean {p : Production} (hp : p ∈ grammar) :
-    isProductionName p.name = true ∧ cleanRefs p.rhs = true :=
-  Bool.and_eq_true.mp (List.all_eq_true.mp cleanNames p hp)
+    isProductionName p.name = true ∧ cleanRefs p.rhs = true := by
+  simpa only [Bool.and_eq_true] using List.all_eq_true.mp cleanNames p hp
 
 theorem lookup_mem {m : String} {p : Production} (h : production? m = some p) :
     p ∈ grammar ∧ p.name = m := by
   unfold production? at h
-  exact ⟨List.mem_of_find?_eq_some h, beq_iff_eq.mp (List.find?_some h)⟩
+  exact ⟨List.mem_of_find?_eq_some h, by simpa using List.find?_some h⟩
 
 theorem find_prod {p : Production} : ∀ {ps : List Production},
     (ps.map Production.name).Nodup → p ∈ ps → ps.find? (·.name == p.name) = some p
@@ -34,7 +67,7 @@ theorem find_prod {p : Production} : ∀ {ps : List Production},
     · exact List.find?_cons_of_pos (by simp)
     · have h : ¬(q.name == p.name) = true :=
         fun he => nd.1 (List.mem_map.mpr ⟨p, hp, (beq_iff_eq.mp he).symm⟩)
-      rw [List.find?_cons_of_neg h]
+      rw [List.find?_cons_of_neg (p := fun t : Production => t.name == p.name) (a := q) h]
       exact find_prod nd.2 hp
 
 theorem lookup_prod {p : Production} (hp : p ∈ grammar) : production? p.name = some p :=
@@ -44,7 +77,7 @@ theorem decision_not_prod (m : String) (path : List Nat) :
     isProductionName (decisionName m path) = false := by
   have h : '#' ∈ (decisionName m path).toList := by
     simp [decisionName, String.toList_append, show "#".toList = ['#'] by decide]
-  simp [isProductionName, List.contains_iff_mem.mpr h]
+  rw [isProductionName, List.contains_iff_mem.mpr h] <;> rfl
 
 /-! ## The index of a symbol or rule
 
@@ -154,7 +187,7 @@ theorem built_one {s : GramSym} {t : LTree} {ts : List Tree}
   exact ⟨[t], by simp [LTree.wfList, hw], by simp [hs], by simp [LTree.flattenList, hf]⟩
 
 theorem one_tree {s : GramSym} {ts : List Tree} (h : Built [s] ts) :
-    ∃ t, t.wf = true ∧ t.sym = idx s ∧ t.flatten = ts := by
+    ∃ t : LTree, t.wf = true ∧ t.sym = idx s ∧ t.flatten = ts := by
   obtain ⟨ks, hw, hs, hf⟩ := h
   cases ks with
   | nil => simp at hs
@@ -189,10 +222,11 @@ theorem built_node {m : String} {ss : List GramSym} {ts : List Tree}
     (hr : Rule.mk m ss ∈ bnf) (hb : Built ss ts) : Built [.n m] (wrap m ts) := by
   obtain ⟨ks, hw, hs, rfl⟩ := hb
   obtain ⟨i, hi, he⟩ := rule_has_index hr
-  have hl : (ruleAt i).1 = ntIndex m := congrArg Prod.fst he
+  have hl : (ruleAt i).1 = ntIndex m := by rw [he]
   refine built_one (t := .node i ks) ?_ ?_ (flatten_rule (lhs_name hr) hl ks)
   · simp only [LTree.wf, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq]
-    exact ⟨⟨hi, hs.trans (congrArg Prod.snd he).symm⟩, hw⟩
+    rw [he]
+    exact ⟨⟨hi, hs⟩, hw⟩
   · simp only [LTree.sym, hl, idx]
 
 theorem built_decision {m : String} {q : List Nat} {ss : List GramSym} {ts : List Tree}
@@ -342,6 +376,133 @@ theorem to_lowered {m : String} {t : Tree} (h : Shapes (.ref m) [t]) :
   have hb := builds_here (build_shapes h) m []
   rw [lowerE] at hb
   exact one_tree (s := .n m) (hb ⟨known_nt m, by simp⟩)
+
+/-! ## A decision's place in the source grammar -/
+
+def children : Ebnf → List Ebnf
+  | .term _ | .ref _ => []
+  | .seq xs | .alt xs => xs
+  | .opt x | .star x | .plus x => [x]
+
+def descend : List Nat → Ebnf → Option Ebnf
+  | [], x => some x
+  | i :: q, x => (children x)[i]?.bind (descend q)
+
+def At (p : Production) (q : List Nat) (x : Ebnf) : Prop :=
+  p ∈ grammar ∧ descend q p.rhs = some x
+
+theorem descend_snoc (i : Nat) : ∀ (q : List Nat) (e : Ebnf),
+    descend (q ++ [i]) e = (descend q e).bind (fun x => (children x)[i]?)
+  | [], e => by
+    simp only [List.nil_append, descend, Option.bind_some]
+    cases (children e)[i]? <;> rfl
+  | j :: q, e => by
+    simp only [List.cons_append, descend]
+    cases (children e)[j]? with
+    | none => rfl
+    | some y => exact descend_snoc i q y
+
+theorem at_child {p : Production} {q : List Nat} {x y : Ebnf} {i : Nat}
+    (h : At p q x) (hc : (children x)[i]? = some y) : At p (q ++ [i]) y := by
+  refine ⟨h.1, ?_⟩
+  rw [descend_snoc, h.2]
+  exact hc
+
+/-- Child positions of the remaining suffix of a sequence or choice. -/
+def Slots (p : Production) (q : List Nat) (i : Nat) (xs : List Ebnf) : Prop :=
+  ∀ j x, xs[j]? = some x → At p (q ++ [i + j]) x
+
+theorem slots {p : Production} {q : List Nat} {x : Ebnf} (h : At p q x) :
+    Slots p q 0 (children x) := by
+  intro j y hy
+  rw [Nat.zero_add]
+  exact at_child h hy
+
+theorem slots_cons {p : Production} {q : List Nat} {i : Nat} {x : Ebnf} {xs : List Ebnf}
+    (h : Slots p q i (x :: xs)) : At p (q ++ [i]) x ∧ Slots p q (i + 1) xs := by
+  refine ⟨h 0 x rfl, ?_⟩
+  intro j y hy
+  rw [Nat.add_assoc, Nat.add_comm 1 j]
+  exact h (j + 1) y hy
+
+/-- A plus already emitted its first copy. Its decision derives the tail. -/
+def body : Ebnf → Ebnf
+  | .plus x => .star x
+  | x => x
+
+/-! ## Reading a lowered tree
+
+Each symbol contributes a list of source trees. For a nonterminal the
+reading must hold at every use of its name. The rule proofs below show
+that a decision can only be used at its own place.
+-/
+
+def Reads : GramSym → List Tree → Prop
+  | .t x, ts => Shapes (.term x) ts
+  | .n m, ts =>
+    (isProductionName m = true → Shapes (.ref m) ts) ∧
+    ∀ p q x, At p q x → decisionName p.name q = m → Shapes (body x) ts
+
+inductive Forest : List GramSym → List Tree → Prop
+  | nil : Forest [] []
+  | cons {s : GramSym} {ss : List GramSym} {a b : List Tree} :
+      Reads s a → Forest ss b → Forest (s :: ss) (a ++ b)
+
+theorem single_read {s : GramSym} {ts : List Tree} (h : Forest [s] ts) : Reads s ts := by
+  cases h with
+  | cons ha hb =>
+    cases hb
+    rw [List.append_nil]
+    exact ha
+
+theorem split_forest {xs ys : List GramSym} {ts : List Tree} (h : Forest (xs ++ ys) ts) :
+    ∃ a b, ts = a ++ b ∧ Forest xs a ∧ Forest ys b := by
+  induction xs generalizing ts with
+  | nil => exact ⟨[], ts, rfl, .nil, h⟩
+  | cons x xs ih =>
+    rw [List.cons_append] at h
+    cases h with
+    | @cons _ _ a b ha hb =>
+      obtain ⟨c, d, rfl, hc, hd⟩ := ih hb
+      exact ⟨a ++ c, d, (List.append_assoc a c d).symm, .cons ha hc, hd⟩
+
+def SoundRule (r : Rule) : Prop :=
+  ∀ ts, Forest r.rhs ts → Reads (.n r.lhs) (wrap r.lhs ts)
+
+def SoundRules (rs : List Rule) : Prop := ∀ r ∈ rs, SoundRule r
+
+mutual
+theorem read_tree (rules : SoundRules bnf) : ∀ (lt : LTree) (s : GramSym),
+    lt.wf = true → lt.sym = idx s → Reads s lt.flatten
+  | .leaf i tok, .n _, _, hs => by simp [LTree.sym, idx] at hs
+  | .leaf i tok, .t x, hw, hs => by
+    simp only [LTree.sym, idx, ISym.t.injEq] at hs
+    subst i
+    simp only [LTree.wf, Bool.and_eq_true, decide_eq_true_eq] at hw
+    rw [LTree.flatten, Reads]
+    exact .term (by rw [← at_terminal hw.1]; exact hw.2)
+  | .node i ks, .t _, _, hs => by simp [LTree.sym, idx] at hs
+  | .node i ks, .n m, hw, hs => by
+    simp only [LTree.wf, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hw
+    obtain ⟨r, hr, hi⟩ := rule_at hw.1.1
+    have hl : (ruleAt i).1 = ntIndex r.lhs := by rw [hi]
+    simp only [LTree.sym, hl, idx, ISym.n.injEq] at hs
+    rw [← name_of_index (lhs_name hr) hs, flatten_rule (lhs_name hr) hl]
+    apply rules r hr
+    apply read_forest rules ks r.rhs hw.2
+    rw [hw.1.2, hi]
+
+theorem read_forest (rules : SoundRules bnf) : ∀ (ks : List LTree) (ss : List GramSym),
+    LTree.wfList ks = true → ks.map LTree.sym = ss.map idx → Forest ss (LTree.flattenList ks)
+  | [], [], _, _ => by rw [LTree.flattenList]; exact .nil
+  | [], _ :: _, _, hs => by simp at hs
+  | _ :: _, [], _, hs => by simp at hs
+  | k :: ks, s :: ss, hw, hs => by
+    simp only [LTree.wfList, Bool.and_eq_true] at hw
+    simp only [List.map_cons, List.cons.injEq] at hs
+    rw [LTree.flattenList]
+    exact .cons (read_tree rules k s hw.1 hs.1) (read_forest rules ks ss hw.2 hs.2)
+end
 
 end LoweringProof
 

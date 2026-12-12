@@ -1,9 +1,6 @@
 import Overlay
 import Whitefoot.Delivery
 import Whitefoot.Example
-import Whitefoot.SyntaxProof.LoweringNames
-import Lean
-import Std.Data.String.ToNat
 
 /-!
 `lake exe syntax`, run from this directory, checks the model of the
@@ -37,34 +34,6 @@ It exits 1 on any difference, and prints the cases it leaves uncompared.
 -/
 
 open Kernel
-
-namespace Kernel.LoweringProof
-open Lean Elab Command
-
-elab "#ms " tag:ident " in " cmd:command : command => do
-  let start ← IO.monoMsNow
-  elabCommand cmd
-  let stop ← IO.monoMsNow
-  logError m!"{tag.getId} took {stop - start} ms"
-
-set_option Elab.async false
-
-#ms unique in
-example : (grammar.map Production.name).Nodup := by decide +kernel
-
-#ms separator in
-example : grammar.all (fun p => isProductionName p.name && cleanRefs p.rhs) = true := by decide +kernel
-
-run_cmd do
-  let env ← getEnv
-  for (n, decl) in env.constants.toList do
-    let s := n.toString
-    if let .thmInfo _ := decl then
-      if ((s.startsWith "Nat." && (s.contains "repr" || s.contains "toDigits")) ||
-          (s.startsWith "String." && (s.contains "intercalate_cons" || s.contains "repr" ||
-            s.contains "toList_inj"))) && !s.contains ".proof_" && !s.contains ".eq_" then
-        logError m!"{n} : {decl.type}"
-end Kernel.LoweringProof
 
 /-- A string of characters. -/
 def ofChars (cs : List Char) : String := cs.foldl String.push ""
