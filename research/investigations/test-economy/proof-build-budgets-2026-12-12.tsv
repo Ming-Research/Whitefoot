@@ -1,0 +1,59 @@
+run	job	event	workflow_head	checkout	finished_utc	cpu	stage	seconds	exit	logged_budget_s	stage_verdict	job_conclusion	classifier	modules_to_rebuild
+48144734618	147755856152	dispatch	2d7f066710e36d258aaf802fdea8ab308d9e9e13	b6312c7	2026-12-08T19:42:01.6079241Z	AMD EPYC 9V45 96-Core Processor	proof-build-cached-wide	62.46	0	170	within	success	count	-
+48146369167	147761333858	push	b6312c727cb664c63c2019baf137351441b36948	b6312c7	2026-12-08T19:49:02.3152637Z	Intel(R) Xeon(R) 6975P-C	proof-build-cached-wide	2.11	0	205	within	success	count	-
+48146446333	147761906664	dispatch	b6312c727cb664c63c2019baf137351441b36948	f7f7e07	2026-12-08T19:50:41.0615249Z	Intel(R) Xeon(R) 6975P-C	proof-build-cached-wide	50.72	0	205	within	success	count	-
+48511362140	149030175714	push	f7f7e07d5afb76f2332ccd3583ffb6839f891802	f7f7e07	2026-12-10T09:09:23.6972917Z	Intel(R) Xeon(R) 6975P-C	proof-build-cached-wide	50.81	0	205	within	success	count	-
+48514856470	149042447446	dispatch	f7f7e07d5afb76f2332ccd3583ffb6839f891802	11cc723	2026-12-10T09:30:03.2918661Z	Intel(R) Xeon(R) 6975P-C	proof-build-cached	41.07	0	100	within	success	count	48/255
+48516274952	149047059730	push	11cc7231ac285b81848dc62f1ad8617050231f7f	11cc723	2026-12-10T09:37:48.8145096Z	AMD EPYC 9V74 80-Core Processor	proof-build-cached	47.60	0	75	within	success	count	48/255
+48520838807	149063063500	dispatch	11cc7231ac285b81848dc62f1ad8617050231f7f	358b6a1	2026-12-10T10:04:23.7330780Z	Intel(R) Xeon(R) 6975P-C	proof-build-cached	49.13	0	100	within	success	count	76/255
+48522370491	149068148957	push	358b6a11a24a6eab43610592ef2e5d255105e934	358b6a1	2026-12-10T10:12:48.5690761Z	Intel(R) Xeon(R) 6975P-C	proof-build-cached	44.79	0	100	within	success	count	76/255
+48522438798	149068635626	dispatch	358b6a11a24a6eab43610592ef2e5d255105e934	f24d7df	2026-12-10T10:14:13.9465603Z	AMD EPYC 9V74 80-Core Processor	proof-build-cached-wide	86.33	0	205	within	success	count	91/255
+48523676254	149072695160	push	f24d7df5fa0c7fdc6235b880945e1781ff284c1b	f24d7df	2026-12-10T10:21:02.6369533Z	AMD EPYC 7763 64-Core Processor	proof-build-cached	102.06	0	100	over	failure	count	62/255
+48523749583	149073236985	dispatch	f24d7df5fa0c7fdc6235b880945e1781ff284c1b	b3daea4	2026-12-10T10:22:16.0987364Z	AMD EPYC 7763 64-Core Processor	proof-build-cached	119.98	0	100	over	success	count	81/256
+48525250037	149078165484	push	b3daea40e157efc09033553180aedd1a6a9ec8c7	b3daea4	2026-12-10T10:29:27.4808756Z	Intel(R) Xeon(R) 6975P-C	proof-build-cached	58.64	0	100	within	success	count	66/256
+48528254181	149088868061	dispatch	b3daea40e157efc09033553180aedd1a6a9ec8c7	bae7acd	2026-12-10T10:47:12.6052332Z	AMD EPYC 9V74 80-Core Processor	proof-build-cached	65.75	0	75	within	success	count	64/259
+48529613346	149093292895	push	bae7acde41db6d56d2dcb3f7edd188711d122ab8	bae7acd	2026-12-10T10:54:27.8511447Z	Intel(R) Xeon(R) 6975P-C	proof-build-cached	55.41	0	100	within	success	count	64/259
+48529715596	149093839025	dispatch	bae7acde41db6d56d2dcb3f7edd188711d122ab8	bb717f0	2026-12-10T10:55:39.1708218Z	INTEL(R) XEON(R) PLATINUM 8573C	proof-build-cached	72.07	0	100	within	success	count	65/259
+48531159356	149098617530	push	bb717f03bbc9bc83a0a1f4bebd385ffa4470a109	bb717f0	2026-12-10T11:03:14.5315772Z	Intel(R) Xeon(R) 6975P-C	proof-build-cached	43.90	0	100	within	success	count	48/259
+48531967639	149101651996	dispatch	bb717f03bbc9bc83a0a1f4bebd385ffa4470a109	ebcae71	2026-12-10T11:08:34.3166537Z	AMD EPYC 9V74 80-Core Processor	proof-build-cached	62.83	0	75	within	success	count	49/260
+48533429685	149106461797	push	ebcae714c99456b2491170e4c7f7f0ae71745d3e	ebcae71	2026-12-10T11:16:26.3826796Z	Intel(R) Xeon(R) 6975P-C	proof-build-cached	54.33	0	100	within	success	count	49/260
+48535141714	149112756776	dispatch	ebcae714c99456b2491170e4c7f7f0ae71745d3e	385b48b	2026-12-10T11:27:40.8013360Z	Intel(R) Xeon(R) 6975P-C	proof-build-cached	91.26	0	100	within	success	count	49/261
+48536541783	149117268705	push	385b48b17853e9165e92b42ee35e27074ef0c786	385b48b	2026-12-10T11:35:21.8928531Z	Intel(R) Xeon(R) 6975P-C	proof-build-cached	89.93	0	100	within	success	count	49/261
+48544058494	149143624821	dispatch	385b48b17853e9165e92b42ee35e27074ef0c786	48dfda0	2026-12-10T12:19:43.1864482Z	Intel(R) Xeon(R) 6975P-C	proof-build-cached	63.63	0	100	within	success	count	64/277
+48547812430	149156523487	push	48dfda04486cbc135018cc2c4245c09e6ebd3f92	48dfda0	2026-12-10T12:44:10.3969446Z	Intel(R) Xeon(R) 6975P-C	proof-build-cached	66.47	0	100	within	success	count	64/277
+48561887037	149206444010	dispatch	48dfda04486cbc135018cc2c4245c09e6ebd3f92	caa46fc	2026-12-10T13:58:10.4834972Z	Intel(R) Xeon(R) 6975P-C	proof-build-cached	40.59	0	100	within	success	count	48/277
+48563268854	149211049122	push	caa46fce3d0099421708006cfdf2e6fefa3a39b4	caa46fc	2026-12-10T14:04:57.8735611Z	Intel(R) Xeon(R) 6975P-C	proof-build-cached	43.10	0	100	within	success	count	48/277
+48574834338	149252734325	dispatch	caa46fce3d0099421708006cfdf2e6fefa3a39b4	edd13ac	2026-12-10T15:02:45.2861650Z	AMD EPYC 9V74 80-Core Processor	proof-build-cached	56.32	0	75	within	success	count	52/281
+48576661626	149258902370	push	edd13ac61f22f63d92cf9e114caf37586790dd60	edd13ac	2026-12-10T15:11:08.0363383Z	AMD EPYC 9V74 80-Core Processor	proof-build-cached	71.47	0	75	within	success	count	52/281
+48961160918	150590575959	dispatch	edd13ac61f22f63d92cf9e114caf37586790dd60	f369dcc	2026-12-12T10:07:21.2089145Z	Intel(R) Xeon(R) 6975P-C	proof-build-cached	84.50	0	100	within	success	count	90/281
+48961890874	150592771169	push	f369dccb21d942e5a300f1a3d3bfb210dc064a97	f369dcc	2026-12-12T10:15:11.5631329Z	AMD EPYC 9V74 80-Core Processor	proof-build-cached	101.65	0	75	over	failure	count	90/281
+48961925176	150593015687	dispatch	f369dccb21d942e5a300f1a3d3bfb210dc064a97	4640f1d	2026-12-12T10:16:35.7662205Z	Intel(R) Xeon(R) 6975P-C	proof-build-cached-wide	131.72	0	205	within	success	count	121/289
+48962604214	150595024459	push	4640f1df1da2b351e467feebf4ff9239ff6f54e7	4640f1d	2026-12-12T10:23:29.4564717Z	AMD EPYC 7763 64-Core Processor	proof-build-cached	146.90	0	100	over	failure	count	78/289
+48963774072	150598885543	dispatch	4640f1df1da2b351e467feebf4ff9239ff6f54e7	36c5174	2026-12-12T10:35:24.3227617Z	Intel(R) Xeon(R) 6975P-C	proof-build-cached	63.67	0	100	within	success	count	68/290
+48964381807	150600710805	push	36c5174e890af6eb9b37c5b680313d403c2007bd	36c5174	2026-12-12T10:41:45.3547450Z	Intel(R) Xeon(R) 6975P-C	proof-build-cached	62.25	0	100	within	success	count	68/290
+48964419214	150600952458	dispatch	36c5174e890af6eb9b37c5b680313d403c2007bd	13479eb	2026-12-12T10:43:05.1143070Z	AMD EPYC 7763 64-Core Processor	proof-build-cached	96.23	0	100	within	success	count	70/290
+48965041574	150602776647	push	13479eb36c320b1fe0c4d90de3b74e2023adc22f	13479eb	2026-12-12T10:49:13.9719322Z	INTEL(R) XEON(R) PLATINUM 8573C	proof-build-cached	61.96	0	100	within	success	count	50/290
+48965079482	150603034462	dispatch	13479eb36c320b1fe0c4d90de3b74e2023adc22f	ab97bd9	2026-12-12T10:49:50.9660008Z	Intel(R) Xeon(R) 6975P-C	proof-build-cached	48.63	0	100	within	success	count	51/290
+48965842457	150605319268	push	ab97bd961d35132dd9cb2cda76231c99d71f9cd4	ab97bd9	2026-12-12T10:58:14.1543453Z	AMD EPYC 7763 64-Core Processor	proof-build-cached	68.45	0	100	within	success	count	49/290
+48965873185	150605535181	dispatch	ab97bd961d35132dd9cb2cda76231c99d71f9cd4	410202e	2026-12-12T10:59:07.4746907Z	AMD EPYC 7763 64-Core Processor	proof-build-cached	73.87	0	100	within	success	count	51/291
+48966579290	150607612990	push	410202edb8785d1a829d5a809cd78a61945fcc09	410202e	2026-12-12T11:06:13.8916340Z	AMD EPYC 7763 64-Core Processor	proof-build-cached	69.88	0	100	within	success	count	50/291
+48966618106	150607875062	dispatch	410202edb8785d1a829d5a809cd78a61945fcc09	b8a3e1f	2026-12-12T11:06:50.2474093Z	Intel(R) Xeon(R) 6975P-C	proof-build-cached	47.91	0	100	within	success	count	52/292
+48967335872	150610009226	push	b8a3e1fed926dbdaa13261406128f9ff8074bb60	b8a3e1f	2026-12-12T11:14:29.5527239Z	AMD EPYC 7763 64-Core Processor	proof-build-cached	71.05	0	100	within	success	count	50/292
+48967371421	150610242336	dispatch	b8a3e1fed926dbdaa13261406128f9ff8074bb60	-	-	-	-	-	-	-	-	skipped	-	-
+48968122753	150612599012	dispatch	7e1f4044ccdc7a45ed3d8df7fb233478774771b9	6d30eb8	2026-12-12T11:23:40.5984364Z	AMD EPYC 7763 64-Core Processor	proof-build-cached	89.48	0	100	within	success	count	51/294
+48968883878	150614922913	push	6d30eb80920336f8ff0599ea14b3f48b59c078fd	6d30eb8	2026-12-12T11:31:27.2052352Z	AMD EPYC 9V45 96-Core Processor	proof-build-cached	62.94	0	75	within	success	count	51/294
+48968921154	150615183094	dispatch	6d30eb80920336f8ff0599ea14b3f48b59c078fd	c02ead6	2026-12-12T11:32:10.2497234Z	Intel(R) Xeon(R) 6975P-C	proof-build-cached	59.23	0	100	within	success	count	52/294
+48969775184	150617699422	push	c02ead66a3bf9bea7848b18233c8454f94e92783	c02ead6	2026-12-12T11:40:53.8122047Z	Intel(R) Xeon(R) 6975P-C	proof-build-cached	48.61	0	100	within	success	count	49/294
+48969805945	150617926401	dispatch	c02ead66a3bf9bea7848b18233c8454f94e92783	5553e17	2026-12-12T11:41:59.2544708Z	Intel(R) Xeon(R) 6975P-C	proof-build-cached	63.96	0	100	within	success	count	67/294
+48970541578	150620101311	push	5553e17e9986c2a746b123c4ed2feab6ed44e11b	5553e17	2026-12-12T11:49:38.9885735Z	Intel(R) Xeon(R) 6975P-C	proof-build-cached	64.95	0	100	within	success	count	66/294
+48970575971	150620375482	dispatch	5553e17e9986c2a746b123c4ed2feab6ed44e11b	3dedbbd	2026-12-12T11:51:24.3888644Z	AMD EPYC 7763 64-Core Processor	proof-build-cached	118.95	0	100	over	success	count	68/295
+48971312441	150622558386	push	3dedbbd3c3bbea93ca845a07d854979f7e75f823	3dedbbd	2026-12-12T11:58:33.0527178Z	Intel(R) Xeon(R) 6973P-C	proof-build-cached	81.27	0	100	within	success	count	50/295
+48971342950	150622764340	dispatch	3dedbbd3c3bbea93ca845a07d854979f7e75f823	e34f113	2026-12-12T12:00:05.1184436Z	Intel(R) Xeon(R) 6975P-C	proof-build-cached-wide	130.34	1	205	within	failure	count	205/295
+48971702058	150623957556	dispatch	3dedbbd3c3bbea93ca845a07d854979f7e75f823	e34f113	2026-12-12T12:05:05.0213548Z	AMD EPYC 7763 64-Core Processor	proof-build-cached-wide	180.78	1	235	within	failure	count	204/295
+48972184386	150625414384	dispatch	3dedbbd3c3bbea93ca845a07d854979f7e75f823	-	-	-	-	-	-	-	-	skipped	-	-
+48972886773	150627667876	dispatch	8dcb477771bd14c493bdf9054ac148b7baba0924	0c6b1d3	2026-12-12T12:16:20.3985573Z	AMD EPYC 9V74 80-Core Processor	proof-build-cached	78.66	0	75	over	success	count	69/295
+48973704312	150630121576	push	0c6b1d3161bc3e87c86fc2b66d347f817c199a98	0c6b1d3	2026-12-12T12:24:25.1425921Z	Intel(R) Xeon(R) 6975P-C	proof-build-cached	65.45	0	100	within	success	count	69/295
+48973738336	150630361494	dispatch	0c6b1d3161bc3e87c86fc2b66d347f817c199a98	0f004b6	2026-12-12T12:25:43.7510520Z	AMD EPYC 7763 64-Core Processor	proof-build-cached	105.62	0	100	over	success	count-and-time	69/295
+48974528168	150632728565	push	0f004b67f0a7ff09aba6fb379dcaccd2a367df38	0f004b6	2026-12-12T12:32:13.1978842Z	AMD EPYC 9V45 96-Core Processor	proof-build-cached	3.63	0	75	within	success	count-and-time	0/295
+48974561163	150632957641	dispatch	0f004b67f0a7ff09aba6fb379dcaccd2a367df38	47bf9ed	2026-12-12T12:34:23.8576992Z	AMD EPYC 7763 64-Core Processor	proof-build-cached	96.67	0	100	within	success	count-and-time	69/298
+48975264462	150635166426	push	47bf9ed3db54576c578254097a0ad84c76ef1012	47bf9ed	2026-12-12T12:41:35.0201140Z	INTEL(R) XEON(R) PLATINUM 8573C	proof-build-cached	81.59	0	100	within	success	count-and-time	69/298

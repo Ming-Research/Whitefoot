@@ -85,6 +85,7 @@ import Whitefoot.SyntaxProof.WorkedSplit
 import Whitefoot.SyntaxProof.WorkedCanon
 import Whitefoot.SyntaxProof.WorkedDerive
 import Whitefoot.SyntaxProof.Worked
+import Whitefoot.SyntaxProof.Compose
 import Whitefoot.RelSetting
 import Whitefoot.Relation
 import Whitefoot.RelMeaning
