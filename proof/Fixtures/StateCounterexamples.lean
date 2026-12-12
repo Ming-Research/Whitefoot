@@ -3602,6 +3602,7 @@ def v (isRange : Bool) := witness (a isRange)
 def fSig (r : Bool) : EntrySig stSetting :=
   { sig [("p", T.ref (T.arr u64), true), ("q", T.ref u64, true)]
       [.rel (.cmp .eq (deref "q") (lit 7))] with
+    fn := "setSecond"
     ranges := if r then [("p", .contiguous)] else [] }
 def before (isRange : Bool) : St :=
   (stateAtEntry stSetting (fSig isRange)).perform (.lit "nine" (u 9) u64)
@@ -3619,7 +3620,11 @@ def left (isRange : Bool) : ArrivalAt stSetting :=
   let t := after r
   let m := evalAll stSetting (v r) t
   let f := pointFrame stSetting t (v r) (left r)
-  st.WellFormed && act.formedIn st && covered st (a r) (v r) &&
+  let selected := (st.targetsOf st.nodes.length "&q").filter fun d => (v r).holds d.cond
+  (fSig r).formed && st.WellFormed && act.formedIn st && covered st (a r) (v r) &&
+    selected.length == 1 && selected.all (fun d =>
+      throughPlace stSetting st (v r) (a r).store "&q" d [] == some (slot 1) &&
+      effectPlaces stSetting st (v r) (a r).store "&q" d [] == some [slot 1]) &&
     (modelsProblems st (pointFrame stSetting st (v r) (a r)) (v r)).isEmpty &&
     (st.targetsOf st.nodes.length "&q").any (fun d => d.root == "q^" && d.path.isEmpty && (v r).holds d.cond) &&
     placeUnder stSetting st (v r) "q^" [] == some (slot 1) &&
@@ -3814,6 +3819,27 @@ def forwardOK (r : Bool) : Bool :=
 
 #guard forwardOK false
 #guard forwardOK true
+
+-- The caller has no node named i. The substituted write uses the
+-- argument it evaluated before the call, including for a range.
+def setAtInfo : CallInfo stSetting :=
+  { callee := "setAt", values := [("i", "position")], refs := [("p", "&p")],
+    ctx := { params := [("p", T.ref (T.arr u64)), ("i", u64)], written := ["p"] },
+    contract := { params := ["p", "i"], result := "out", requires := [], ensures := [] },
+    result := "returned", resultTy := u64, site := "set" }
+
+def indexed (r : Bool) : St :=
+  let fs := sig [("p", T.ref (T.arr u64), true)]
+  let st := stateAtEntry stSetting { fs with ranges := (fSig r).ranges }
+  st.perform (.lit "position" (u 1) u64)
+#guard [false, true].all fun r => setAtInfo.formedIn (indexed r)
+#guard callWrites stSetting setAtInfo == [("&p", [.index "position"])]
+#guard [false, true].all fun r =>
+  let st := indexed r
+  let out := callContinuation stSetting st setAtInfo
+  let w := (v r).supply [("returned", some (o 0)), ("set write 0#0", some (o 9))]
+  out.WellFormed && out.sameFormals st &&
+    sameHeld (contentIn (evalAll stSetting w out) "set write 0?0") (some (.owned (arrV [3, 9])))
 
 end OverlappingActuals
 
