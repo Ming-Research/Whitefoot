@@ -118,6 +118,28 @@ def ScopeTypes (sc : NameScope) (inv : Inventory) : Prop :=
   (∀ c ty pt site, (c, ty, pt, site) ∈ sc.d.constArgs sc →
     ∀ a, elabConst sc pt site c = .ok a → ConstScoped nc a)
 
+/-- MOD-9 checks freshness and the registered module during graph
+formation. Entry independence does not assume successful resolution,
+module verdicts or instance checks. -/
+def GraphForms (p : Program) : Prop :=
+  match p.main with
+  | .bundle _ => True
+  | .graph root => ∃ w, Modules.graphFormation p root = .ok w
+
+def EntryViewsIndependent (pr : Params) (l3 : L3Params) (p : Program) : Prop :=
+  ∀ es,
+    let q := Modules.withEntries p es
+    GraphForms p → GraphForms q →
+    Inventory.ofProgram pr l3 p = Inventory.ofProgram pr l3 q ∧
+    q.typed pr l3 = Modules.withEntries (p.typed pr l3) es ∧
+    Modules.boundUnit (p.typed pr l3) = Modules.boundUnit (q.typed pr l3)
+
+def EntryJudgmentsIndependent (pr : Params) (l3 : L3Params) (p : Program) : Prop :=
+  ∀ es,
+    let q := Modules.withEntries p es
+    GraphForms p → GraphForms q →
+    ∀ j ∈ chapter6Judgments pr l3, ∀ m, j.judge (q.typed pr l3) m = j.judge (p.typed pr l3) m
+
 end L3
 
 /-- Even when a work queue is too short, its one-step projections must
@@ -156,6 +178,7 @@ def InterfaceConstantsTyped : Prop :=
 the original records. A leftover call in an empty body has no source.
 The instance encoder is common to all programs and their consumers. -/
 def TypedViewSources : Prop :=
+  (∀ pr l3 p, L3.EntryViewsIndependent pr l3 p) ∧
   (∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u →
     let inv := Inventory.ofProgram pr l3 p
     L3.Formed pr l3 p ∧ L3.PassesFN6 pr l3 p ∧ L3.Regular inv ∧

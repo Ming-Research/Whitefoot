@@ -133,18 +133,20 @@ def InstancesFinite : Prop :=
     ∀ enc, L3.EncodingFaithful enc → L3.ViewOf enc pr l3 p →
       ∀ r, L3.Entry pr l3 p r → L3.Successors enc pr l3 p r
 
-/-- Check every reachable instance, including rejected instances, using
-the computation consumed by the selected entry. With no entries L13
-checks only the unit's own modules and asks for no closure. -/
+/-- The same schedule gives MOD-9 independence and covers every reachable
+instance, including rejected instances. With no entries L13 checks only
+the unit's own modules and asks for no closure. -/
 def AcceptedClosureEnds : Prop :=
-  ∃ visit : L3.NominalVisits, ∀ pr l3 sel supplied p,
-    (∀ u, L3.ModulesPass pr l3 sel p u → L3.EntryCoverage visit pr l3 supplied p u) ∧
-    (Modules.SelectsByContent sel →
-      Modules.check pr sel (chapter6Judgments pr l3) (L3.entryChecks visit pr l3 p)
-        supplied (p.typed pr l3) = .accept →
-      ∀ e ∈ Modules.namedEntries (p.typed pr l3),
-        (∃ u, L3.ModulesPass pr l3 sel p u) ∧
-        Modules.closureEnds pr (p.typed pr l3) (Modules.entryFunction p.ownRoot e) = true)
+  ∃ visit : L3.NominalVisits,
+    (∀ pr l3 p, L3.EntryChecksIndependent visit pr l3 p) ∧
+    ∀ pr l3 sel supplied p,
+      (∀ u, L3.ModulesPass pr l3 sel p u → L3.EntryCoverage visit pr l3 supplied p u) ∧
+      (Modules.SelectsByContent sel →
+        Modules.check pr sel (chapter6Judgments pr l3) (L3.entryChecks visit pr l3 p)
+          supplied (p.typed pr l3) = .accept →
+        ∀ e ∈ Modules.namedEntries (p.typed pr l3),
+          (∃ u, L3.ModulesPass pr l3 sel p u) ∧
+          Modules.closureEnds pr (p.typed pr l3) (Modules.entryFunction p.ownRoot e) = true)
 
 /-! ## CONST-1 -/
 
@@ -195,8 +197,11 @@ def TypingFillsView : Prop :=
 records, the graph, the prelude and the interfaces reachable along its rows,
 another module's const included, whose value is its interface's. This is the
 premise part L13's `ModuleVerdictReadsOnlyInterfaces` takes of the other
-chapters' judgments. -/
+chapters' judgments. MOD-9 additionally preserves each judgment when
+the graph's entry list changes. -/
 def Chapter6ReadsOnlyInterfaces : Prop :=
-  ∀ (pr : Modules.Params) (l3 : L3Params), ∀ j ∈ chapter6Judgments pr l3, Modules.ReadsOnly Modules.closureScope j
+  ∀ (pr : Modules.Params) (l3 : L3Params),
+    (∀ j ∈ chapter6Judgments pr l3, Modules.ReadsOnly Modules.closureScope j) ∧
+    ∀ p, L3.EntryJudgmentsIndependent pr l3 p
 
 end Kernel

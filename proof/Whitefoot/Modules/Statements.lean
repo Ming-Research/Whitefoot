@@ -179,20 +179,26 @@ def NoHeapReportUsesHeap : Prop :=
 def withEntries (p : Program) (es : List EntryDecl) : Program :=
   { p with graphs := p.graphs.map fun x => if x.1 == p.ownRoot then (x.1, { x.2 with entries := es }) else x }
 
+/-- Each program supplies its own instance checks. Composition reads the
+reports of the two runs, while the supplying chapter can compare visits
+without requiring equality of the programs stored in their scopes. -/
+def EntryInputsAgree {α : Type} (pr : Params) (others : List ModuleJudgment)
+    (left right : InstanceChecks α) (p q : Program) (e : EntryDecl) : Prop :=
+  (∀ j ∈ others, ∀ m, j.judge q m = j.judge p m) ∧
+  (runEntry pr left p (entryFunction p.ownRoot e)).reports =
+    (runEntry pr right q (entryFunction q.ownRoot e)).reports
+
 -- spec MOD-9 0845ba02273d2bbb
-/-- MOD-9, line 3: entries of one graph impose no requirement on one another:
-an entry's composition is the same whatever the graph's other entries are,
-for judgments that do not read the entries. -/
+/-- MOD-9, line 3. Changing the other entries preserves this entry's
+conditions and composition when the other chapters supply equal inputs. -/
 def EntriesIndependent : Prop :=
   ∀ (α : Type) (pr : Params) (sel : Select) (others : List ModuleJudgment)
-    (instanceCheck : InstanceChecks α) (supplied : DeclRef → Bool)
+    (left right : InstanceChecks α) (supplied : DeclRef → Bool)
     (p : Program) (u : BoundUnit) (e : EntryDecl) (es : List EntryDecl),
-    (∀ j ∈ others, ∀ (q : Program) (m : ModId) (fs : List EntryDecl), j.judge (withEntries q fs) m = j.judge q m) →
-    (∀ (q : Program) (fs : List EntryDecl) vs,
-      instanceCheck.schedule (withEntries q fs) vs = instanceCheck.schedule q vs ∧
-      instanceCheck.inspect (withEntries q fs) vs = instanceCheck.inspect q vs) →
-    composes pr sel others instanceCheck supplied p u e =
-      composes pr sel others instanceCheck supplied (withEntries p es) u e
+    let q := withEntries p es
+    EntryInputsAgree pr others left right p q e →
+    entryConditions pr left supplied p u e = entryConditions pr right supplied q u e ∧
+    composes pr sel others left supplied p u e = composes pr sel others right supplied q u e
 
 -- spec PROG-1 22906eca39a893e7
 /-- PROG-1, line 1: every name a module's record writes that resolves to a

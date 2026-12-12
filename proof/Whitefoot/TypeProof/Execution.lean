@@ -57,12 +57,15 @@ private def requestingCall (pr : Params) (typed : Program)
     | .inst i site => if i == callee then some (caller.fn, site) else none
     | _ => none
 
-/-- The schedule is the only operation supplied by the closure proof.
-L13 executes every assigned check and retains each result. -/
+/-- The selected closure determines the requests. Hide the graph's entry
+list from the schedule, then check each request in its original program
+so the declaration scope is the one used by Requested. -/
 def entryChecks (visit : NominalVisits) (pr : Params) (l3 : L3Params) (p : Program) :
     Modules.InstanceChecks NominalDemand :=
   let inv := Inventory.ofProgram pr l3 p
-  { schedule := fun _ vs => visit pr l3 p vs
+  { schedule := fun _ vs =>
+      (visit pr l3 (Modules.withEntries p []) vs).map fun ds =>
+        ds.map fun d => { d with scope := { d.scope with p := p } }
     inspect := fun typed vs k i task =>
       let faults := match task with
         | none => chapter6InstanceCheck pr l3 typed i
@@ -89,11 +92,26 @@ def CheckedNominals (pr : Params) (l3 : L3Params) (p : Program) (r : DeclRef)
     fullArgument d.scope [] d.term = true ∧
     (nominalFaults (Inventory.ofProgram pr l3 p) d = [] → ConstSuccess d.scope (constants d.args))
 
-/-- The scope contains the fuel parameter. Compare the instance,
-request site and individual results independently of that parameter. -/
+/-- The scope contains the program and fuel. Compare the instance,
+request site and individual results independently of those fields. -/
 def inspectionTrace (run : Modules.EntryRun NominalDemand) :=
   run.checked.map fun row =>
     (row.1, row.2.map fun (d, reports) => (d.term, d.request, reports))
+
+/-- MOD-9 compares the runs made with separately constructed checks.
+The function and parent at each index identify the requesting path,
+including for visits whose inspections produced no report. -/
+def EntryChecksIndependent (visit : NominalVisits) (pr : Params) (l3 : L3Params)
+    (p : Program) : Prop :=
+  ∀ es (e : Modules.EntryDecl),
+    let q := Modules.withEntries p es
+    GraphForms p → GraphForms q →
+    let run (src : Program) :=
+      let typed := src.typed pr l3
+      Modules.runEntry pr (entryChecks visit pr l3 src) typed (Modules.entryFunction typed.ownRoot e)
+    let a := run p
+    let b := run q
+    a.functions = b.functions ∧ inspectionTrace a = inspectionTrace b ∧ a.reports = b.reports
 
 /-- Keep the template's diagnostic and identify a requesting call for
 each non-root failure. The parent is the first caller in the breadth-first

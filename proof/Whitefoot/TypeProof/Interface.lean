@@ -11,6 +11,21 @@ encoder and program as the module and entry checks.
 
 namespace Kernel
 
+/-- Supply the premises of L13's EntriesIndependent after deriving the
+TYPE-12 parameters and constructing the checks from each program. -/
+def L3.EntryInputsIndependent (visit : L3.NominalVisits) (base : Modules.Params)
+    (l3 : L3Params) (p : Modules.Program) : Prop :=
+  ∀ es e,
+    let q := Modules.withEntries p es
+    L3.GraphForms p → L3.GraphForms q →
+    let pr := L3.withRows (Inventory.ofProgram base l3 p) base
+    let changed := L3.withRows (Inventory.ofProgram base l3 q) base
+    let a := p.typed pr l3
+    let b := q.typed changed l3
+    pr = changed ∧ b = Modules.withEntries a es ∧ Modules.boundUnit a = Modules.boundUnit b ∧
+    Modules.EntryInputsAgree pr (chapter6Judgments pr l3)
+      (L3.entryChecks visit pr l3 p) (L3.entryChecks visit changed l3 q) a b e
+
 /-- Supply the two TYPE-12 columns to L13 and use the actual computation
 for both conclusions. EntryCoverage reads the rows checked by L13 with
 entryChecks visit, including the nominal visits that produced no errors.
@@ -22,6 +37,8 @@ def ActualEntryChecks : Prop :=
       let inv := Inventory.ofProgram base l3 p
       let pr := L3.withRows inv base
       Inventory.ofProgram pr l3 p = inv ∧
+      L3.EntryChecksIndependent visit pr l3 p ∧
+      L3.EntryInputsIndependent visit base l3 p ∧
       (L3.ModulesPass pr l3 sel p u →
         L3.ViewOf enc pr l3 p ∧ L3.EntryCoverage visit pr l3 supplied p u ∧
         ∀ r, L3.Entry pr l3 p r → ∀ i, L3.Reachable pr l3 p r i →

@@ -311,11 +311,11 @@ registered as open in `proof/Whitefoot/theorems.txt`.
 | 8 #1056 | `Constants.lean` | `ConstEvalTyped` and `InterfaceConstantsTyped` for the initial environment | None |
 | 9 #1057 | `ConstArgs.lean` | `ConstArgInRange`, `ConstArgSymbolicIdentity`, `ConstReadback` for nested arguments | 2, 8 |
 | 10 #1058 | `Names.lean` | `LookupUnique`, `LookupByRoleOnly`, `LookupExtendsResolve`, `InventoryConditionsGiveOnce`, `InventoryOrderFree`, `InventorySources` for scope and unique lookup | 2 |
-| 11 #1059 | `Typing.lean` | `BinderTypeFunctional`, `AssignStoresOnce`, `TypingFillsView`, `NoReferenceStored`, `TypedViewSources` for calls and all concrete type roots | 2, 5, 9, 10 |
+| 11 #1059 | `Typing.lean` | `BinderTypeFunctional`, `AssignStoresOnce`, `TypingFillsView`, `NoReferenceStored`, `TypedViewSources` for calls, concrete type roots and `EntryViewsIndependent` | 2, 5, 9, 10 |
 | 12 #1060 | `Graph.lean` | `WrittenEdges` gives the complete ordered FN-6 graph and its decision including rejection sites | 2, 9, 10 |
 | 13 #1061 | `Instances.lean` | `InstancesFinite`, `PartTypesFinite` and coverage of actual successors on the full FN-6 domain, independently of the new restriction | 2, 3, 11, 12 |
-| 14 #1062 | `Closure.lean` | `AcceptedClosureEnds`, `HeapWalkDecides`, exact per-instance coverage, termination and stable results at the actual consumers | 2, 3, 9, 11, 13 |
-| 15 #1063 | `Interfaces.lean` | `Chapter6ReadsOnlyInterfaces` | 10, 11, 12 |
+| 14 #1062 | `Closure.lean` | `AcceptedClosureEnds`, including `EntryChecksIndependent`, exact per-instance coverage, termination and stable results at the actual consumers, and `HeapWalkDecides` | 2, 3, 9, 11, 13 |
+| 15 #1063 | `Interfaces.lean` | `Chapter6ReadsOnlyInterfaces`, including `EntryJudgmentsIndependent` | 10, 11, 12 |
 | 16 #1064 | `Cycles.lean` | `LayoutCycleDecides` and `LayoutCyclesBelow` for TYPE-2 and its diagnostic | 4, 12, 13 |
 | 17 #1065 | `Layout.lean` | `LayoutDecides`, `LayoutAcyclicWellFormed`, `CeilingWellFormed`, `AllocSizeTotal` | 3, 4, 16 |
 | 18 #1066 | `Release.lean` | `ReleasePartsDecides` with substituted zero conditions | 3, 4, 9, 13 |
@@ -409,6 +409,22 @@ The shared files imported by `Interface.lean` divide the remaining work.
   sites and individual results. An empty list of instance reports must
   be equivalent to `EntrySuccess`, including all successors. #1043 uses
   this operation and result for the layout and heap conclusions in L13.
+- MOD-9 compares a fixed entry before and after replacing the graph's
+  entry list. Both graphs must form, so duplicate entry names and
+  unregistered modules still receive their graph diagnostics. Neither
+  module nor instance success is assumed. #1059 shows that replacement
+  preserves the inventory and bound unit and commutes with typing.
+  #1063 shows that the chapter 6 judgments on the two typed views agree.
+  #1062 uses the same schedule as for coverage. It receives the closure
+  and the source program with the entry list removed. Each inspection
+  uses the declaration's scope in the original program. For the two
+  separately built `entryChecks`, #1062 proves equality of the function
+  and parent rows, the instance keys, request sites, individual results
+  and reports. This includes successful visits with no diagnostic.
+  #1043 derives the TYPE-12 parameters on each side in
+  `EntryInputsIndependent` and supplies `Modules.EntryInputsAgree` through
+  `ActualEntryChecks`. #515 applies L13's `EntriesIndependent` to these
+  two operations to preserve `entryConditions` and `composes` for that entry.
 - `Storage.lean` specifies #1068's `SegmentOps` by `ReadsBack`.
   #1069 takes any reader for `rowCells`. #1043 must use one reader for
   both successful construction and the complete `actualCells` projection.
