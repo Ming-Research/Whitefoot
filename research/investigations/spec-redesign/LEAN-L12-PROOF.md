@@ -1092,8 +1092,8 @@ premise part L14 can give of a late member only under the corrected rule.
 ## 5. Each statement
 
 "Rests on" names statements of other parts by their names in
-`proof/Whitefoot/theorems.txt`; all are open today. Sizes are Lean lines,
-estimated from `StepShape.lean` (103 lines for one case split over the step
+`proof/Whitefoot/theorems.txt`, which records their proof status. Sizes are
+Lean lines, estimated from `StepShape.lean` (103 lines for one case split over the step
 function) and `Determinism.lean`; they are guesses. "As written" is the
 statement before block A's correction; section 1 gives each correction.
 
@@ -1300,7 +1300,7 @@ Block A is item 514. The blocks after it take block A's statements as
 premises, as items 798 to 803 take item 511's. Each block is an item and
 writes one file under `proof/Whitefoot/ConcurrencyProof/`, which block A
 creates with its module comment and its import line, so that blocks
-written at once edit no adjacent lines. A block proves
+written at once edit no adjacent lines. A block with undischarged premises proves
 `x_of (h₁ : S₁) … : X` from the statements the column "May take as premises"
 names and leaves `X` open (section 8).
 
@@ -1727,7 +1727,33 @@ a type mismatch at the assigned launch. All twelve contrary assertions
 on the scripts failed. The [positive check](https://github.com/Ming-Research/Whitefoot/actions/runs/49001263957/job/150718328248)
 passed with the assigned launch and the outcomes above. It checks the
 projection to `MemberPrefixesMatch` and the conditional endpoint.
-The three machine facts and the induction remain open.
+
+**Restriction to an earlier machine (#1133).** In
+[`MemberRestrict.lean`](../../../proof/Whitefoot/ConcurrencyProof/MemberRestrict.lean),
+`memberFactsRestrict` appends the suffix from the earlier machine to
+the endpoint wherever a premise quantifies over paths. The same launch
+and committed step still witness each occurrence. This works even for
+an empty suffix or an ended machine.
+
+`CoveredIn` needs a separate argument. The endpoint must cover a member's
+earlier access unless it classifies that access as object cleanup. The trace
+prefix fixes the access and the last preceding event on its strand.
+If the endpoint sees cleanup, that event already records a non-receiving
+end of life in the earlier trace. Other strands may have run in between.
+
+`Progress.path` first applies from the start to the earlier machine.
+Every queued end of life has a zero handle count, and every recorded
+end of life has a dead object with zero handles. Applied again along the
+suffix, the same lemma preserves that object's kind and dead status at
+zero. Thus the earlier lookup identifies the same cleanup root. A program
+access at the earlier machine still needs cover at the endpoint, where
+all earlier member pairs remain present. Restricting the endpoint's
+exclusion of other members' roots to those pairs suffices.
+
+The [table check before the proof](https://github.com/Ming-Research/Whitefoot/actions/runs/49013971251/job/150759620516)
+reported the missing theorem. The [proof check](https://github.com/Ming-Research/Whitefoot/actions/runs/49015436709/job/150764349760)
+accepted the original statement and checked the standard axiom bound.
+`MemberBirths`, `MemberOtherSteps` and the induction remain open.
 
 ## 8. The table
 
@@ -1738,7 +1764,8 @@ does; block Z writes `theorem x : X := x_of s₁ …` when the premises are
 proved. No row is filled by a conditional proof, so a cycle of conditional
 proofs fills nothing, and the table's format does not change. Block Z
 (item 822) fills the rows that depend on part L1's `ReachableWellFormed`
-once item 777 proves it. Proofs that discharge all their own premises,
-such as `memberPlaceFrame` and `memberObjectPlaces`, fill their rows directly.
-Block A groups the rows of part L12 by block under comment lines that name
-each block's item and file, as part L9's rows are grouped.
+once item 777 proves it and the other premises hold. A proof that discharges
+all its own premises, such as `memberObjectPlaces` or `memberFactsRestrict`,
+fills its row directly. Block A groups the rows of part L12 by block under
+comment lines that name each block's item and file, as part L9's rows
+are grouped.
