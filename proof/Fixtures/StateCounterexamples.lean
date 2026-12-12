@@ -3051,11 +3051,12 @@ referent are fixed by the literal before it and the store afterwards. -/
 namespace UnchangedBits
 
 def scalar := T.pair
+def allowsEquality (ty : T) : Bool := ty != scalar && tEquality ty
 def rel : RelSetting :=
   { RelProbe.setting with
     field := fun _ _ => none
     carries := fun _ => []
-    isEquality := fun t => t != scalar && tEquality t }
+    isEquality := allowsEquality }
 def typed : Owned → T → Bool
   | .float 32 b, .pair => decide (b < 2 ^ 32)
   | w, .int b s => cxTyped w (.int b s)
@@ -3136,11 +3137,10 @@ def ordinary : RelFrame cx.toRelSetting :=
 #guard flat cx ordinary none
 
 -- Here the field t of Branch is an array.
-def rel : RelSetting :=
-  { RelProbe.setting with
-    payloadField := fun ty variant field =>
-      if ty == T.insn && variant == "Branch" && field == "t" then some (0, T.arr u64)
-      else tPayloadField ty variant field }
+def arrayPayload : T → String → String → Option (Nat × T)
+  | .insn, "Branch", "t" => some (0, T.arr u64)
+  | ty, variant, field => tPayloadField ty variant field
+def rel : RelSetting := { RelProbe.setting with payloadField := arrayPayload }
 def cfg : StateSetting := { cx with toRelSetting := rel }
 def ctx : PlaceCtx rel := { results := [("out", T.insn)] }
 def value := Owned.agg false 1 (Parts.ofList [some xs, some (u 6)])
