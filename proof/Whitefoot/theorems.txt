@@ -58,7 +58,7 @@ TablesClosed L2 proved tablesClosed
 LoweringExact L2 open
 
 # #875 SyntaxProof/Delivery.lean
-DeliveryRecursionExact L2 open
+DeliveryRecursionExact L2 proved deliveryRecursionExact
 
 # #864 SyntaxProof/Compose.lean
 AtomOnlyPositionsDeriveNoCall L2 open
@@ -159,7 +159,7 @@ CoverSound L4 proved coverSound
 ContentWriteKeepsValidity L4 proved contentWriteKeepsValidity
 WindowPartsSound L4 proved windowPartsSound
 
-# #816 OwnProofs/Static.lean
+# #916 OwnProofs/Static.lean
 HeaderSummaryConverges L4 open
 ReleaseTraversalTerminates L4 open
 NodropNeverReleased L4 open
