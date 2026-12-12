@@ -408,7 +408,7 @@ MemberJoinOrder L12 open
 # #1034 ConcurrencyProof/MemberJoin.lean composes the five statements.
 MemberJoinTransfers L12 open
 # Machine facts used by the prefix induction, #1133, #1134 and #1135 respectively.
-MemberFactsRestrict L12 open
+MemberFactsRestrict L12 proved memberFactsRestrict
 MemberBirths L12 open
 MemberOtherSteps L12 open
 # #1132 proves the family. #1035 projects it in ConcurrencyProof/MemberPrefixes.lean.
