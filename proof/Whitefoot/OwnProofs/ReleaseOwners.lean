@@ -69,9 +69,9 @@ private theorem sibling_paths (c : Ctx Ty) (x : String) (t : Ty) (pre ss : List 
       simp only [siblingReleases.go, hw, List.mem_append, List.not_mem_nil, false_or] at h
     all_goals try exact deeper _ h
     all_goals try
-      refine Or.elim h (fun hm => ?_) (deeper _)
+      refine Or.elim h ?_ (deeper _)
       clear h
-      rename hm => h
+      intro h
     all_goals
       obtain ⟨k, _, hk⟩ := List.mem_filterMap.mp h
       split at hk
@@ -474,7 +474,7 @@ private theorem ordinary_decl {prog : Program Ty} (hn : namesFormed prog = true)
   cases h : (b.params ++ b.locals).find? (·.1 == x) with
   | none => simp [h] at hd
   | some p =>
-    have he : p.1 = x := beq_iff_eq.mp (List.find?_some h)
+    have he : p.1 = x := by simpa using List.find?_some h
     have hm : x ∈ (b.params ++ b.locals).map Prod.fst :=
       List.mem_map.mpr ⟨p, List.mem_of_find?_eq_some h, he⟩
     have hall := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp hn b hb)).2
@@ -583,5 +583,84 @@ private theorem selected_root {prog : Program Ty} {nodeOf : P → Option (Nat ×
       | some v => cases v <;> rfl
     rw [← heq] at hroot
     exact .inl (entry_ordinary hn entries ht hx hroot)
+
+/-! ## Names written in the source -/
+
+private abbrev Written (x : String) := machineName x = false
+
+omit [DecidableEq Ty] in
+private theorem event_names {prog : Program Ty} (hn : namesFormed prog = true) (hb : b ∈ prog) :
+    ∀ n ∈ b.nodes, ∀ e ∈ n.evs, ∀ x ∈ e.names, Written x := by
+  intro n hn' e he x hx
+  have hall := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp hn b hb)).2
+  have hm : x ∈ b.nodes.flatMap (·.evs.flatMap Ev.names) :=
+    List.mem_flatMap.mpr ⟨n, hn', List.mem_flatMap.mpr ⟨e, he, hx⟩⟩
+  simpa [Written] using List.all_eq_true.mp hall x (List.mem_append.mpr (.inr hm))
+
+private theorem good_in (hr : R.Reached m) (hb : R.prog[fn]? = some b) (hj : b.nodes[j]? = some node)
+    (ha : R.stateAt fn j = some a) : Joins.Good Written a := by
+  obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := hr.1
+  obtain ⟨_, pass⟩ := Joins.final_pass_for hr.1.1 hr.1.2.1 hb
+    (event_names names (List.mem_of_getElem? hb))
+  obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp hj
+  have hi := Realized.ins_of_stateAt hb ha
+  rw [(pass.atNode lt).before] at hi
+  exact Option.some.inj (Option.some.inj hi) ▸ (pass.goodAt lt).1
+
+private theorem good_before (hr : R.Reached m) (hb : R.prog[fn]? = some b) (hj : b.nodes[j]? = some node)
+    (ha : R.stateAt fn j = some a) {pre post : List (Ev Ty)} (he : node.evs = pre ++ post) :
+    Joins.Good Written (afterEvents (ctxAt R.tc (R.pr fn) b j) a pre) := by
+  obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := hr.1
+  have formed := Joins.bindings_formed hr.1.2.1 hb (event_names names (List.mem_of_getElem? hb))
+  obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp hj
+  have hall := formed j lt
+  rw [hj, Option.getD_some, he] at hall
+  exact Joins.fold_inv (Joins.Good Written) (good_in hr hb hj ha)
+    (fun _ hs e h => hs.event _ e (hall e (List.mem_append.mpr (.inl h))))
+
+omit [DecidableEq Ty] in
+private theorem resolved_name (ha : Joins.Good Written a) {p : RPlace Ty}
+    (hn : Joins.Allowed Written p.root) {l : Loc Ty} (hl : l ∈ resolve a p) :
+    Joins.Allowed Written l.root := by
+  unfold resolve at hl
+  split at hl
+  · split at hl
+    · rename_i h hh
+      obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hl
+      have he := (ha.holders.paths h (List.mem_of_find?_eq_some hh) y hy).2
+      cases y <;> exact he
+    · rw [List.mem_singleton.mp hl]
+      exact hn
+  · rw [List.mem_singleton.mp hl]
+    exact hn
+
+/-- An update saves a destination resolved at the call site. Its callee
+can write it later, when the caller's reference bindings may have changed. -/
+private theorem update_dest (hr : R.Reached m) (hb : R.prog[fn]? = some b)
+    (hj : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a)
+    (entries : Entries b m.store f.act)
+    (ht : refsTyped R.tc m.store (R.rootTy st.frames) b f.act a = true)
+    {pre : List (Ev Ty)} {p : RPlace Ty} {callee : Nat} {args : List (Arg Ty)} {ws : List (RPlace Ty)}
+    (he : node.evs = pre ++ [.update p callee args ws]) {d : Place}
+    (hd : (resolve (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs) p).any
+      (fun l => concretizesB R.tc (R.val m f) m.store f.act l d) = true) : Ordinary d.root := by
+  obtain ⟨_, _, _, _, _, cover, _, _, names, _⟩ := hr.1
+  have hnames := event_names names (List.mem_of_getElem? hb) node (List.mem_of_getElem? hj)
+    (.update p callee args ws) (by simp [he])
+  have hp : Joins.Allowed Written p.root := fun x hx => hnames x (by simp [Ev.names, hx, SRoot.name?])
+  have hg := good_before hr hb hj ha he
+  unfold rowsCover at cover
+  have hu := check_at (R := R) _ cover hb hj ha (pre := pre) (e := .update p callee args ws)
+    (post := []) he
+  obtain ⟨l, hl, hs⟩ := List.any_eq_true.mp hd
+  unfold stateBeforeLast at hl
+  rw [he, drop_last] at hl
+  have hrow := List.all_eq_true.mp (Bool.and_eq_true_iff.mp hu).2 l hl
+  rcases selected_root names entries ht hrow hs with h | ⟨x, hx, heq⟩
+  · exact h
+  · intro act y hy
+    rw [heq] at hy
+    obtain ⟨_, rfl⟩ := Root.binding.inj hy
+    exact resolved_name hg hp hl _ hx
 
 end Kernel.ReleaseOwners
