@@ -280,9 +280,9 @@ variable {Ty : Type}
 
 /-- An exit enumerates each binding once, and a consuming selection or
 destructuring covers each omitted field once [STOR-3, OWN-13]. A tail
-transfer writes arguments only [FN-10]. A projected move leaves its root
-for cleanup [WIN-3], so the same event and the rest of this row cannot
-reinitialize it. A subsequent row may do so. -/
+transfer writes arguments only [FN-10]. Check for reuse before cleanup
+[WIN-3] on every projected binding in the graph. The shared node check
+uses the same search for the owners identified by `ownRoot`. -/
 def releaseEventsFormed : List (Ev Ty) → Bool
   | [] => true
   | e :: es =>
@@ -292,7 +292,7 @@ def releaseEventsFormed : List (Ev Ty) → Bool
      | .call _ _ _ dest true => dest.isNone
      | _ => true) &&
     (e.operands.all fun
-      | .use ⟨.binding x, _ :: _⟩ .move => !((e :: es).flatMap Ev.valueWrites).contains x
+      | .use ⟨.binding x, _ :: _⟩ .move => !writesBinding (e :: es) x
       | _ => true) &&
     releaseEventsFormed es
 

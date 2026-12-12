@@ -5343,7 +5343,16 @@ def missingSibling : Lowered :=
 #guard realizedThroughout (checkRun repeatedCover)
 #guard releasedAt repeatedCover (0, 1) == List.replicate 2 (Place.binding oneAct (coverName 0 0))
 #guard !releasesEmptyPlace repeatedCover (0, 1)
-#guard premisesHold reusedShell
+-- The source permits reinitialization, but this graph overwrites the
+-- owner before cleanup. Keep the raw row and its duplicate releases below.
+#guard
+  (let L := reusedShell
+   accepted cells L.pr L.prog && programArgsApart cells L.pr L.prog &&
+     (premisesMissed L).isEmpty && L.prog.all (·.edgesFormed) &&
+     scopesClosed cells L.pr L.prog && resultsLandDead cells L.pr L.prog &&
+     rowsOnRefParams L.prog)
+#guard !programFormed cells reusedShell.pr reusedShell.prog
+#guard unformedNodes reusedShell == [(0, 1)]
 #guard realizedThroughout (checkRun reusedShell)
 #guard releasedAt reusedShell (0, 1) ==
   [(Place.binding oneAct "o").below [1], Place.binding oneAct "o", Place.binding oneAct "o"]
@@ -5662,9 +5671,8 @@ def tailDestination : Lowered :=
 /-! ## A rebinding and a slice in one row
 
 The first element is common to the old and new ranges. The second belongs
-only to the new range. The lowering reads the binding after the first
-write, while boundRefsHeld resolves the written base in the initial store.
-Compare just the formation step and its facts. -/
+only to the new range. Both slices read the binding written earlier in the
+row [REF-1, REF-4]. -/
 
 def sliceAfterRebind (hi : Nat) : Lowered :=
   { prog := [{
@@ -5685,7 +5693,7 @@ def sliceAfterRebind (hi : Nat) : Lowered :=
 #guard premisesHold (sliceAfterRebind 2)
 #guard factsHoldAt (sliceAfterRebind 2) (· == 2)
 #guard rangeLenAfter (sliceAfterRebind 2) (0, 2) "s" == some 2
-#guard firstUnrealized (sliceAfterRebind 2) == some "function 0 node 2: what it leaves"
+#guard firstUnrealized (sliceAfterRebind 2) == none
 
 /-! ## The subscript cell a reference formation uses
 

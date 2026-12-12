@@ -2381,9 +2381,10 @@ the executable model, not examples of Whitefoot source programs.
 | `offsetRead`, successor map | The fitting window has length and capacity 1. Offset 0 selects slot 1 and the read is stuck. |
 | `offsetRead`, three words | The three fields of a fitting struct give a descriptor but it has no slots. Offset 0 selects an empty place and the read is stuck. |
 
-For the exits the program checks and every step's realization hold. All
-the places in each repeated list are occupied at row end. The instances
-have no positive queries, no calls and one strand. For each read the
+At that revision the exits passed the program checks and every step
+realized its node. All the places in each repeated list were occupied at
+row end. The instances have no positive queries, no calls and one strand.
+For each read the
 program and row checks use the indicated cells. The sole positive query
 held at the read, the subscript was bounded, and `stepsTyped` accepted it.
 Both offset maps are injective and the test cells have no segments.
@@ -2410,10 +2411,11 @@ on `6a5ab196f`.
   argument temporaries only. FN-10 gives it no result destination.
 - `sliceAfterRebind` rebinds a one-element range to two elements, then
   takes a prefix. The queries hold at the formation node in both runs.
-  The common prefix of length one realizes the row. The prefix of length
-  two has length two in the machine, but fails what the step leaves.
-  `boundRefsHeld` reads the original store. This comparison concerns
-  grouping events in a row. It gives no realized short range.
+  At that revision only the common prefix of length one realized the
+  row. The machine took both elements for the longer prefix, but
+  `boundRefsHeld` read the original store and refused the result.
+  With `resolveInRow`, both slices use the new binding and the guards
+  require both runs to realize every step.
 - `ringFormation` uses offset zero with head one. Both tags meet the
   program and step checks. With the ring's tag the frames agree. With
   the ordinary slots tag, the first disagreement after a row is at
@@ -2603,9 +2605,13 @@ Part 1 assigns the facts as follows.
   `releaseInputsFormed` requires unique names across the scopes of an
   exit, unique covered fields per consuming event, cleanup before reuse
   of a projected move's root and no self-tail destination
-  [STOR-3, OWN-13, WIN-3, FN-10]. `afterCleanup` reuses the whole binding
-  in another row. `missingSibling` separates these structural conditions
-  from the fit of the owner at the move.
+  [STOR-3, OWN-13, WIN-3, FN-10]. It checks every projected binding in
+  the graph. The shared `nodeFormed` check uses the same `writesBinding`
+  search for a proper move whose owner `ownRoot` identifies. Both checks
+  exclude `reusedShell` at node 1. Its raw row still demonstrates the
+  duplicate release. `afterCleanup` reuses the whole binding in another
+  row. `missingSibling` separates these structural conditions from the
+  fit of the owner at the move.
 - On successful cleanup rows, `edgeMovesFit` pairs takes with consumptions
   in access order. For a projected move, `Row.beforeAccess` retains the
   preceding reads and writes for `execRow`. In that store
@@ -2651,9 +2657,10 @@ The following proof strategies remain to be verified in the other parts.
   Its bound and its selection refer to the same store, so a slice of a
   list there has the prescribed length. For a cover, use the bound on
   the written base in `rangeRejection`, interpreted by `ProvesHolds`,
-  and the selection required by `boundRefsHeld`. Neither argument needs
-  all bindings of the node to be unchanged. A page takes its extent
-  from the descriptor read by `selStep`.
+  and the selection checked at formation by `refBindMatches`.
+  `boundRefsHeld` connects the last recorded binding to the resulting
+  store. For a page, `capturedPageLength` reads the descriptor at
+  [the base captured by `selStep`](#a-page-formed-after-rebinding-its-source).
 - For object walks, `reached_shape` in `OwnProofs/Common.lean` restricts
   the induction to the running strand and its pending steps. Use
   `CreationsWalkTheirType` when a creation appends to `walks`. The
