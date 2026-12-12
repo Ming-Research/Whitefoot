@@ -164,3 +164,22 @@ These first pairs screen ideas. They exclude setup from the comparison,
 prefetch dependencies, and time the Windows build alone. The second
 build can benefit from a warm filesystem. Repeat promising pairs in
 reverse order and check the whole jobs before crediting a gain.
+
+## Keeping readers together, criterion before the comparison
+
+Compare the current sorted round robin with moving the tests in the
+kernel corpus, property table, relation formation and redundancy corpus
+modules to part 1 and the pinned repairs module to part 2. Leave every
+other name at its original position. The unit suite still runs in four
+processes. This is a trial of assignment alone.
+
+Each hosted runner builds the ordinary gate unit executable once, then
+runs the same part number under both assignments, alternating order by
+part. Compare the union of reported names including multiplicity and
+outcomes between arms. Reject a mismatch or failure. Report each part's
+seconds, the sum, the maximum, and the maximum after charging each part
+its own build once in both arms. If the sum falls but the maximum with
+build does not, this assignment saves work but fails as a way to shorten
+the round. Even a fall in both would need a whole job comparison on
+another set of hosts. The inside of the second process can benefit from
+a warm filesystem.
