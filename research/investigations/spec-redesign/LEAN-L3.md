@@ -219,13 +219,12 @@ link is an equivalence with an independent path of zero or more TYPE-12
 owned steps to a row with its own storage on the heap (MOD-17, OWN-15).
 It must hold for every concrete type the instance uses, private fields
 included. Neither arbitrary type arguments nor a handle's separate
-state supply those steps. The finite set of reached instances bounds
-the call queue. For each concrete root, the finite set of distinct
-reached part types, including the root and non-nominal leaves, separately
-bounds its parts queue. Prove each bound by removing one previously
-unprocessed key per visit, and use the proved bounds or corresponding
-well-founded computations at the consumers. The check must never
-interpret an unfinished queue as absence of a requirement.
+state supply those steps. For the present queues, removing a previously
+unprocessed key at each visit would bound the call walk by the number
+of reached instances. The parts walk has its own bound for each concrete
+root, counting distinct reached types including the root and non-nominal
+leaves. These bounds would prove termination only. An unfinished walk
+cannot establish absence of a requirement.
 
 ### Segment information
 
@@ -261,7 +260,8 @@ investigation](LEAN-L4.md) on the lawfulness premise.
    component bound each full position by its entry value and the closed terms
    supplied there. Induct over the acyclic component graph for entries.
    Include nominal uses and the subterms reached by field substitution.
-   Prove exhaustion for both the call queue and the owned parts queues.
+   Prove finiteness of reachable instances and, separately, of the
+   owned part types reachable from each concrete root.
    A failed graph judgment has its own finite diagnostic, with DIAG-4's
    priority at a shared node. No exhausted trial count can select a verdict.
 3. Share a finite fixed point for the columns that read just the row
@@ -290,8 +290,12 @@ The split puts all common definitions and statements in #505.
 Each file below is under `proof/Whitefoot/TypeProof/`. The last column
 names the sources of premises by piece number. Use only the needed
 statements from #505 as hypotheses, even if the other proof has merged.
-Pieces 2–21 can each build on #505 alone. Only #1043 applies their
-proofs to one another.
+Within L3, pieces 2–21 depend only on #505. Piece 14 (#1062) also
+waits for the outcome of the expansion cost study (#1088) and follows
+it when choosing the implementation. #505 can state finiteness and
+#1061 can prove it independently of that choice. Only #1043 applies
+the proofs to one another.
+
 The names in the table include proposed additions to the 41 statements
 in `StatementsL3.lean` and `Chapter6Statements.lean`.
 
@@ -309,8 +313,8 @@ in `StatementsL3.lean` and `Chapter6Statements.lean`.
 | 10 #1058 | `Names.lean` | `LookupUnique`, `LookupByRoleOnly`, `LookupExtendsResolve`, `InventoryConditionsGiveOnce`, `InventoryOrderFree`, `InventorySources` for scope and unique lookup | 2 |
 | 11 #1059 | `Typing.lean` | `BinderTypeFunctional`, `AssignStoresOnce`, `TypingFillsView`, `NoReferenceStored`, `TypedViewSources` for calls and all concrete type roots | 2, 5, 9, 10 |
 | 12 #1060 | `Graph.lean` | `WrittenEdges` gives the complete ordered FN-6 graph and its decision including rejection sites | 2, 9, 10 |
-| 13 #1061 | `Instances.lean` | `InstancesFinite`, `PartTypesFinite` and coverage of actual successors, with separate queue bounds | 2, 3, 11, 12 |
-| 14 #1062 | `Closure.lean` | `AcceptedClosureEnds`, `HeapWalkDecides` and completion at the actual consumers | 2, 3, 9, 11, 13 |
+| 13 #1061 | `Instances.lean` | `InstancesFinite`, `PartTypesFinite` and coverage of actual successors, with separate finiteness proofs | 2, 3, 11, 12 |
+| 14 #1062 | `Closure.lean` | `AcceptedClosureEnds`, `HeapWalkDecides`, exact coverage, termination and stable results at the actual consumers | 2, 3, 9, 11, 13 |
 | 15 #1063 | `Interfaces.lean` | `Chapter6ReadsOnlyInterfaces` | 10, 11, 12 |
 | 16 #1064 | `Cycles.lean` | `LayoutCycleDecides` and `LayoutCyclesBelow` for TYPE-2 and its diagnostic | 4, 12, 13 |
 | 17 #1065 | `Layout.lean` | `LayoutDecides`, `LayoutAcyclicWellFormed`, `CeilingWellFormed`, `AllocSizeTotal` | 3, 4, 16 |
@@ -334,16 +338,34 @@ its source, including lookup in the program inventory, scoped arguments,
 legal storage, the FN-6 judgment and the selected entry. A rejection
 theorem must still apply on its rejecting inputs.
 
-In particular, #1051 relates a correctly decoded view to the Storage and
-Parts columns. #1050 and #1057 establish the coding laws. #1059 accounts
-for parameters, results and values evaluated, bound or released. #1061
-bounds both sets of keys. For each such concrete type `t`, #1062 proves
-that `holdsHeap` on its encoding returns true exactly when there is a
-type `u` with `OwnedPart inv t u` and heap storage of its own according
-to `rowOf inv u`. It connects this result to `usesHeapOnOwn`.
-The L13 proofs in #515 consume that equivalence and the completed call
-closure for composition and reporting. A proof about a different choice
-of parameters would leave the gap open.
+The shared statements specify reachability independently of any queue,
+enumeration order or representation of a family of instances. For each
+selected entry the execution closure consists exactly of the entry and
+the instances reached by actual calls after substitution (MOD-17).
+Supplying a function without calling it adds no such call. #1061 proves
+that every successor has a written source and that both reachable sets
+are finite. The proof needs no enumeration of argument combinations and
+implies no polynomial cost bound.
+
+#1062 proves that the computation used by `entryConditions` terminates
+and has that exact closure. It must account for every required instance
+check and preserve the specified rejection, including its source and
+requesting call (MOD-8), and the breadth-first choice of the heap report
+(MOD-17). If the chosen rules permit sharing a proof, it must apply to
+each instance it covers. If they add a structural restriction, rejection
+needs its own finite witness before any computation assuming that
+restriction. The current FN-2 and FN-6 requirements apply until amended.
+For a bounded helper, prove the actual bound sufficient and results stable
+at larger bounds. A proof for an unrelated fuel leaves the gap open.
+
+#1051 relates a correctly decoded view to the Storage and Parts columns.
+#1050 and #1057 establish the coding laws. #1059 accounts for parameters,
+results and values evaluated, bound or released. For each such concrete
+type `t`, #1062 proves that the heap test used by `usesHeapOnOwn`
+returns true on its encoding exactly when there is a type `u` with
+`OwnedPart inv t u` and heap storage of its own according to `rowOf inv u`.
+#1043 instantiates both results at the actual operations. The L13 proofs
+in #515 consume them for composition and reporting.
 
 For segments, #505 supplies the extent calculation on a length reader
 and the stored total. #1067 proves the bounds on successful reads. #1068
