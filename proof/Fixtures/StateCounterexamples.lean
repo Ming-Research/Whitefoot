@@ -2666,4 +2666,183 @@ def aKept : ArrivalAt stSetting := { a with store := storeOf [("x", .ref (pl "x^
 
 end ConsumedAtExit
 
+/-! ## ExitDerivedGivesReturn: right result type, wrong content
+
+The returned value's node has the array type in both instances. The
+postcondition reads its length on both sides of a comparison. The stand-in
+derives both definedness and the comparison, but an integer held in that
+node has no length. There is no root at the exit where the state's store
+typing could exclude that integer. The result entry's own typing does. -/
+
+namespace ExitResultContent
+
+def post : Stated := .rel (.cmp .le (len (n "result")) (len (n "result")))
+def fSig : EntrySig stSetting :=
+  { fn := "f", params := [], ctx := {},
+    contract := { params := [], result := "result", requires := [], ensures := [{ route := none, body := post }] } }
+def atExit : St := (stateAtEntry stSetting fSig).addValue "ret" .own (T.arr u64)
+def a : ArrivalAt stSetting := arrive []
+def v (h : Held) : SValuation := witness a [] [("ret", h)]
+def retFrame (h : Held) : RelFrame stSetting.toRelSetting :=
+  returnFrame stSetting [] (entryOf "result" (T.arr u64) h) a.entry a.store a.history
+def owed := owedAtExit fSig.contract { mayHold := none } false (fun _ => none)
+def good : Held := .owned (arrV [7])
+
+#guard atExit.WellFormed && (atExit.tyOf "ret").any (stSetting.sameTy (T.arr u64))
+#guard !owed.isEmpty && owed.all fun o => derives (exitState fSig atExit "ret" o) o
+#guard covered atExit a (v (o 7)) && covered atExit a (v good)
+#guard sameHeld (contentIn (evalAll stSetting (v (o 7)) atExit) "ret") (some (o 7))
+#guard owed.all fun goal => frameReads stSetting (retFrame (o 7)) goal.rootReads
+#guard !typedHeld stSetting (o 7) (T.arr u64) && typedHeld stSetting good (T.arr u64)
+#guard (modelsProblems (exitView fSig atExit "ret") (retFrame (o 7)) (viewValuation (v (o 7)))) ==
+  ["the root result holds no value of its type"]
+#guard (modelsProblems (exitView fSig atExit "ret") (retFrame good) (viewValuation (v good))).isEmpty
+#guard !decideStated stSetting.toRelSetting (retFrame (o 7)) post
+#guard decideStated stSetting.toRelSetting (retFrame good) post
+
+end ExitResultContent
+
+/-! ## HeaderCoversEveryIteration: the upper endpoint has been consumed
+
+There are no written invariants. Reading the endpoints still introduces
+the upper endpoint's type facts, even without a derived upper bound. The
+lower endpoint and the binder hold 5 both times. -/
+
+namespace ConsumedEndpoint
+
+open Binder (entering h base a0)
+def st : Cx := entering.applyAll [.write "hi" [] .consumed "hi1"]
+def a : ArrivalAt cx := { a0 with store := storeOf [("lo", o 5), ("i", o 5)] }
+def v : SValuation := val a base [("L i value", o 5)]
+
+#guard st.WellFormed && h.formedIn st [] && (headerRejection never h none st []).isNone
+#guard covers st a v && !covers (header cx never st h) a v
+#guard (probs (header cx never st h) a v).any (·.startsWith "the fact v hi1:type")
+#guard !frameReads cx (pointFrame cx st v a) (st.valueReads h.endpoints)
+#guard frameReads cx (pointFrame cx entering v a0) (entering.valueReads h.endpoints)
+#guard covers entering a0 v && covers (header cx never entering h) a0 v
+
+end ConsumedEndpoint
+
+/-! ## HeaderCoversEveryIteration: a next-header input has consumed an invariant's root
+
+The base batch reads `s` before the body consumes it. The next batch is
+derived too, but its input no longer holds a value at `s`. A header version
+taken from that store has no content to give the invariant's read. -/
+
+namespace ConsumedNext
+
+open ConsumedInvariant (entered st a v aKept vKept)
+def h : HeaderInfo := { ConsumedHeader.h with writes := [("s", [])] }
+def hdr := header stSetting derives entered h
+def kept := witness aKept [("entry s", u 3)] [("L s", o 3)]
+
+#guard h.formedIn entered [st] && (headerRejection derives h none entered [st]).isNone
+#guard covered entered aKept vKept && covered hdr aKept kept
+#guard covered st a v && !covered hdr a v
+#guard (problems hdr a v).any (·.endsWith "names a value with no content")
+#guard !frameReads stSetting (pointFrame stSetting (nextBatchState st h) v a)
+  ((nextBatchState st h).readsFor h.stated)
+#guard frameReads stSetting (pointFrame stSetting (nextBatchState entered h) vKept aKept)
+  ((nextBatchState entered h).readsFor h.stated)
+
+end ConsumedNext
+
+/-! ## A reference's validity follows the actual binding
+
+The reference parameter named `p` is stored at `slot`. Its referent has a
+value in both frames. Only a history validating the actual root lets the
+point frame read that referent. -/
+
+namespace ReferenceRoot
+
+def st := stateAtEntry stSetting (sig [("p", T.ref u64, true)])
+def a : ArrivalAt stSetting :=
+  { arrive [("slot", .ref (pl "obj")), ("obj", o 3)] [] [("p", "slot"), ("p^", "obj")] with
+    history := [rootOf "slot"] }
+def v := witness a [("entry p^", u 3)]
+def wrong : ArrivalAt stSetting := { a with history := [rootOf "p"] }
+
+#guard covered st a v && covered st wrong v && heldAt stSetting st a ["p"]
+#guard (st.valueReads ["p"]).length == 2
+#guard (readAt stSetting.toRelSetting (pointFrame stSetting st v a) false (deref "p")).isSome
+#guard (readAt stSetting.toRelSetting (pointFrame stSetting st v wrong) false (deref "p")).isNone
+#guard frameReads stSetting (pointFrame stSetting st v a) (st.valueReads ["p"])
+#guard !frameReads stSetting (pointFrame stSetting st v wrong) (st.valueReads ["p"])
+
+end ReferenceRoot
+
+/-! ## A consumed name and a constant with the same spelling
+
+The point frame lacks a root for the consumed binding. L7 then reads the
+folded constant `N`, while `valuesFor` still reads the consumed binding. -/
+
+namespace ShadowedConstant
+
+def entered := stateAtEntry stSetting (sig [("N", u64, false)])
+def st := entered.applyAll [.write "N" [] .consumed "moved"]
+def a : ArrivalAt stSetting := { arrive [] with entry := storeOf [("N", o 3)] }
+def v := witness a [("entry N", u 3)]
+def inv : LocalInvariant :=
+  { name := "bounded", rel := .cmp .le (n "N") (lit 18446744073709551615), certificate := none }
+
+#guard st.WellFormed && covered st a v
+#guard frameReads stSetting (pointFrame stSetting st v a) (st.readsFor [.rel inv.rel])
+#guard !heldAt stSetting st a ["N"]
+#guard (owedAtInvariant inv).all (derives st)
+#guard (problems (st.localInvariant derives inv "bounded") a v).any (·.endsWith "names a value with no content")
+
+def kept : ArrivalAt stSetting := { a with store := a.entry }
+#guard covered entered kept v && heldAt stSetting entered kept ["N"]
+#guard covered (entered.localInvariant derives inv "bounded") kept v
+
+end ShadowedConstant
+
+/-! ## The frame of a routed postcondition
+
+The postcondition of `OnRoute` reads two payload binders. The result and
+parameter entries alone provide neither. The frame extended by the
+selected route provides both, as does the state for that obligation. -/
+
+namespace RouteReads
+
+open StateProbe.OnRoute (rBody rSig onBranch frame v)
+def ret := entryOf "result" T.insn (.owned (branch 4 6))
+def bare := returnFrame stSetting [] ret (storeOf []) (storeOf []) []
+def owed := owedAtExit rSig.contract { mayHold := some [1] } false (fun _ => some 1)
+
+#guard owed.any fun goal => !frameReads stSetting bare goal.rootReads
+#guard !(modelsProblems onBranch bare v).isEmpty
+#guard owed.all fun goal => frameReads stSetting (frame (branch 4 6) 4 6) goal.rootReads
+#guard (modelsProblems onBranch (frame (branch 4 6) 4 6) v).isEmpty
+#guard decideStated stSetting.toRelSetting (frame (branch 4 6) 4 6) rBody
+
+end RouteReads
+
+/-! ## The type of a parameter's entry version at an exit
+
+The result and parameter entries agree with the signature. The state has
+the right entry content for `s`, but gives the entry version the array type
+while the signature gives the parameter the record type. `EntryKept` only
+compares contents. The state and its view still derive both length bounds
+from the array requirement, while the frame cannot read the first length. -/
+
+namespace ExitVersionType
+
+open ExitEntryType (atExit fSig held a v retFrame owed lenAtLeast)
+def other : EntrySig stSetting := { fSig with params := [("s", T.pair, false)] }
+def tyMatches (s : EntrySig stSetting) : Bool :=
+  s.params.all fun p => (atExit.tyOf (entryVerName p.1)).any (stSetting.sameTy p.2.1)
+
+#guard covered atExit a v && sameHeld (a.entry.get? (pl "s")) (contentIn (evalAll stSetting v atExit) "entry s")
+#guard !tyMatches other && tyMatches fSig
+#guard typedHeld stSetting held T.pair && typedHeld stSetting held (T.arr u64)
+#guard owed.all fun goal => derives (exitState other atExit "ret" goal) goal &&
+  frameReads stSetting (retFrame T.pair (T.arr u64)) goal.rootReads
+#guard !decideStated stSetting.toRelSetting (retFrame T.pair (T.arr u64)) (lenAtLeast "s")
+#guard (modelsProblems (exitView other atExit "ret") (retFrame T.pair (T.arr u64)) (viewValuation v)).any
+  (·.startsWith "the root s")
+
+end ExitVersionType
+
 end StateCounter
