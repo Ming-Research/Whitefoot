@@ -897,6 +897,38 @@ def otherCopyDest : Lowered :=
 #guard copiedAtJoin otherCopyDest "x" 1 "y"
 #eval expectEq "copy x and commit to y" (realizesAt otherCopyDest 5) (some false)
 
+/-- s changes from y to x before the update. Both operands then read x.
+The second read must not satisfy the check for the first [OP-12]. -/
+def reboundCopy : Lowered :=
+  let b := capturedCall.prog.getD 0 {}
+  let update := nd [.formRef "s" (via "r"), .update (via "s") 1 [.own (bare (B "x"))] []] [6]
+  { prog := copyAtJoin.prog.set 0 { b with nodes := b.nodes.set 5 update } }
+
+def staleCopyRead : Lowered :=
+  { reboundCopy with patch := [((0, 5), fun
+      | .read r k => .read r fun h =>
+        match k h with
+        | .write s v (.read p get) => .write s v (.read p fun ref =>
+          match get ref with
+          | .read _ rest => .read (Place.binding ([], 0) "y") fun _ => rest (.owned (u 1))
+          | row => row)
+        | row => row
+      | row => row)] }
+
+def readsAfterRebind (L : Lowered) (source : String) : Bool := Id.run do
+  let some (m, f, .ok store rows (.call (1, 0) [("a", .owned v), ("b", .owned w)] (some dest) (0, 6))) :=
+    stepAt L (0, 5) | return false
+  let some (.ref old) := m.store.root? (.binding f.act "s") | return false
+  let some (.ref now) := store.root? (.binding f.act "s") | return false
+  let [_, _, s, first, second] := RowEvent.accesses rows | return false
+  return old == Place.binding f.act "y" && now == Place.binding f.act "x" && dest == now &&
+    s.place == Place.binding f.act "s" && first.place == Place.binding f.act source &&
+    second.place == now && decide (v = u 1) && decide (w = u 1)
+
+#guard runPremises reboundCopy && readsAfterRebind reboundCopy "x"
+#guard readsAfterRebind staleCopyRead "y"
+#eval expectEq "only the later operand reads the rebound target" (realizesAt staleCopyRead 5) (some false)
+
 /-- Keep the argument read and go straight to the resume point. The call
 row of the construct table requires entering the callee first. -/
 def bypassCall (L : Lowered) (j : Nat) (next : Pt → Control Pt) : Lowered :=
