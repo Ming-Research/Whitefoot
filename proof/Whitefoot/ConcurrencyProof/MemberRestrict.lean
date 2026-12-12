@@ -114,10 +114,10 @@ private theorem Progress.emitOf (h : Progress a m) (s : StrandId) (ks : List EvK
   unfold Machine.emit
   split
   · refine ⟨h.trace.trans ?_, h.members, h.keeps, h.queued, ?_⟩
-    · simp only [Array.toList_append, List.toList_toArray]
+    · simp only [Array.toList_append]
       exact ⟨_, rfl⟩
     · intro e he o r eq
-      simp only [Array.toList_append, List.toList_toArray, List.mem_append] at he
+      simp only [Array.toList_append, List.mem_append] at he
       rcases he with old | new
       · exact h.ended e old o r eq
       · obtain ⟨k, hk, rfl⟩ := List.mem_map.mp new
@@ -151,9 +151,9 @@ private theorem quietExit (t : Store) (act : ActId) :
 private theorem lookupSet {q : ObjId} (ho : m.obj? o = some ob) (v : Obj) :
     (m.setObj q v).obj? o = some (if o = q then v else ob) := by
   let update := fun (p : ObjId × Obj) => if p.1 == q then (p.1, v) else p
-  have key : (fun p => (update p).1 == o) = (fun p => p.1 == o) := by
+  have key : ((fun p : ObjId × Obj => p.1 == o) ∘ update) = (fun p => p.1 == o) := by
     funext p
-    unfold update
+    simp only [Function.comp_apply, update]
     split <;> rfl
   change ((m.objects.map update).find? (·.1 == o)).map (·.2) = _
   rw [List.find?_map, key]
@@ -214,18 +214,20 @@ private theorem Progress.claims (h : Progress a m) (as : List Access) :
 
 private theorem Progress.write (h : Progress a m) {hs : List ObjId} {p : Place} {v : Held}
     (ok : lifecycleWrite m s hs p v = .ok n) : Progress a n := by
-  unfold lifecycleWrite at ok
+  simp only [lifecycleWrite] at ok
   split at ok
   · cases ok
-    exact (h.store _).emit _ _ (quietRows _)
+    apply (h.store _).emit
+    exact quietRows _
   · cases ok
 
 private theorem Progress.create (h : Progress a m) {hs : List ObjId} {k : ObjKind}
     {w : Owned → List ObjId} {v : Owned} {p : Place}
     (ok : Kernel.create m s hs o k w v p = .ok n) : Progress a n := by
   let t := m.store.setRoot (k.root o) (some (.owned v))
-  let b : Machine P := { m with store := t, objects := m.objects ++ [(o, { kind := k, handles := 1 })],
-    walks := m.walks ++ [(o, w)] }
+  let b : Machine P :=
+    { m with store := t, objects := m.objects ++ [(o, { kind := k, handles := 1 })],
+             walks := m.walks ++ [(o, w)] }
   have hb : Progress a b := by
     refine h.objects ?_ rfl rfl rfl
     intro q x hx hz
@@ -349,11 +351,10 @@ private theorem Progress.release (h : Progress a m) {w : Owned → List ObjId} {
     have base := (h.store t).emit s [.access { kind := .consume, place := p }] (by simp [Quiet])
     cases x with
     | owned v =>
-      by_cases free : v.allocations = 0
-      · simp only [free, ↓reduceIte] at ok
-        exact base.endMany ok
-      · simp only [free, ↓reduceIte] at ok
-        exact (base.emit s [.free v.allocations] (by simp [Quiet])).endMany ok
+      simp only at ok
+      split at ok
+      · exact base.endMany ok
+      · exact (base.emit s [.free v.allocations] (by simp [Quiet])).endMany ok
     | _ => cases ok; exact ⟨base, by simp [Queued]⟩
   · cases ok
 
@@ -372,18 +373,18 @@ private theorem Progress.life (h : Progress a m) (hz : ZeroHandles m o)
   simp only [endOfLife, ho] at ok
   split at ok
   · cases ok
-  · cases r with
-    | none =>
-      simp only [Option.isSome_none] at event
-      split at ok
+  · split at ok
+    · split at ok
       · cases ok
         exact ⟨event, by simp [Queued]⟩
       · cases ok
-    | some p =>
-      repeat' split at ok
+    · repeat' split at ok
       all_goals first
         | (cases ok; done)
-        | (cases ok; exact ⟨(event.store _).emit _ _ (by simp [Quiet]), by simp [Queued]⟩)
+        | (cases ok
+           refine ⟨?_, by simp [Queued]⟩
+           apply (event.store _).emit
+           simp [Quiet])
 
 private theorem Progress.pending (h : Progress m m) {st : Strand P} {p : Pending} {es : List Effect}
     (owed : Queued m (p :: st.pending)) (ok : pendingStep m st p = .next n es) :
@@ -422,10 +423,8 @@ private theorem Progress.launch (h : Progress a m) (s y : StrandId) (site : Nat)
     apply ih
     apply Progress.emit
     · apply Progress.counts
-      apply Progress.member
-      apply Progress.more
-      · exact h.store _
-      · rfl
+      refine ((h.store _).more ?_).member _
+      rfl
     · intro k hk
       rcases List.mem_cons.mp hk with rfl | hb
       · trivial
@@ -441,8 +440,7 @@ private theorem Progress.inOrder (h : Progress a m) (y : StrandId) (site i : Nat
     rw [inOrderMembers]
     apply ih
     apply Progress.counts
-    apply Progress.member
-    exact h.store _
+    exact (h.store _).member _
 
 private theorem Progress.reduce (h : Progress a m) {reach : StrandReach} {acts : List ActId}
     {i : Nat} {cl : Cell} (ok : reduceCell m s reach acts i cl = .ok n) : Progress a n := by
@@ -519,9 +517,10 @@ private theorem Progress.control (h : Progress a m) (hp : st.pending = [])
     exact h.empty hp
   case call entry args dest resume =>
     cases ok
-    apply Progress.empty _ hp
-    apply Progress.counts
-    exact (h.store _).emit _ _ (quietArgs _ args)
+    apply Progress.empty
+    · apply Progress.counts
+      exact (h.store _).emit _ _ (quietArgs _ args)
+    · exact hp
   case ret result =>
     have exit := h.emit st.id (activationEnd m.store f.act) (quietExit _ _)
     repeat' split at ok
@@ -533,16 +532,16 @@ private theorem Progress.control (h : Progress a m) (hp : st.pending = [])
       | (rename_i _ hw; have out := (exit.store _).write hw; cases ok; exact out.empty hp)
   case start entry args dest next =>
     cases ok
-    apply Progress.empty _ hp
-    apply Progress.emit
-    · apply Progress.counts
-      apply Progress.more
-      · exact h.store _
-      · rfl
-    · intro k hk
-      rcases List.mem_cons.mp hk with rfl | hb
-      · trivial
-      · exact quietArgs _ args _ hb
+    apply Progress.empty
+    · apply Progress.emit
+      · apply Progress.counts
+        apply (h.store _).more
+        rfl
+      · intro k hk
+        rcases List.mem_cons.mp hk with rfl | hb
+        · trivial
+        · exact quietArgs _ args _ hb
+    · exact hp
   case join =>
     cases ok
     exact h.empty hp
@@ -559,11 +558,12 @@ private theorem Progress.control (h : Progress a m) (hp : st.pending = [])
     · cases ok
       exact (g.launch st.id y ctr.sites cells st.reach 0 entries).empty hp
     · cases ok
-      apply Progress.empty _ hp
-      apply (g.inOrder y ctr.sites 0 entries).emit
-      intro k hk
-      obtain ⟨⟨frame, _, args⟩, _, hb⟩ := List.mem_flatMap.mp hk
-      exact quietArgs frame.act args _ hb
+      apply Progress.empty
+      · apply (g.inOrder y ctr.sites 0 entries).emit
+        intro k hk
+        obtain ⟨⟨frame, _, args⟩, _, hb⟩ := List.mem_flatMap.mp hk
+        exact quietArgs frame.act args _ hb
+      · exact hp
   case create =>
     split at ok
     · rename_i _ hc
@@ -670,10 +670,10 @@ private theorem Progress.raw (h : Progress m m)
   | cons p rest =>
     rw [hp] at owed
     simp only [hp] at ok
-    exact h.pending (st := { x with steps := x.steps + 1, pending := rest }) owed ok
+    exact h.pending (st := { x with steps := x.steps + 1, completed := false, pending := rest }) owed ok
   | nil =>
     cases mode : x.mode <;> simp only [hp, mode] at ok
-    case run => exact h.row (st := { x with steps := x.steps + 1 }) hp ok
+    case run => exact h.row rfl ok
     case joining ids cells next =>
       split at ok
       · cases ok
@@ -686,19 +686,18 @@ private theorem Progress.raw (h : Progress m m)
           split at ok
           · rename_i d hj
             cases ok
-            apply Progress.empty _ (by rw [gotoPending]; exact hp)
-            apply Progress.store
-            exact (g.results hj).exitAll _ _
+            apply Progress.empty
+            · exact ((g.results hj).exitAll _ _).store _
+            · rw [gotoPending]
           · cases ok
         · cases ok
     case host =>
       split at ok
       · rename_i _ hw
         cases ok
-        exact ((h.emit s [.hostOutcome] (by simp [Quiet])).write hw).empty
-          (by rw [gotoPending]; exact hp)
+        exact ((h.emit s [.hostOutcome] (by simp [Quiet])).write hw).empty (by rw [gotoPending])
       · cases ok
-    case atomic => exact h.atomic (st := { x with steps := x.steps + 1 }) hp ok
+    case atomic => exact h.atomic rfl ok
 
 private theorem Progress.step (h : Progress a m) (ok : stepBy c env m s = some n) :
     Progress a n := by
@@ -739,7 +738,7 @@ private theorem Progress.cleanup (here : Progress m m) (later : Progress m n) {p
     split at hc
     · rename_i yes
       cases hc
-      rw [← same, if_pos yes]
+      rw [← same, ite_eq_left yes]
     · cases hc
 
 private theorem Progress.access (here : Progress m m) (later : Progress m n)
@@ -752,7 +751,7 @@ private theorem Progress.access (here : Progress m m) (later : Progress m n)
   have still : n.trace[i]? = some e := by
     rw [← Array.getElem?_toList, ← ext, List.getElem?_append_left lt, Array.getElem?_toList, atIndex]
   have before : n.trace.toList.take i = m.trace.toList.take i := by
-    rw [← ext, List.take_append_of_le_length lt.le]
+    rw [← ext, List.take_append_of_le_length (Nat.le_of_lt lt)]
   refine ⟨still, ?_⟩
   obtain ⟨y, k, origin⟩ := e
   change k = .access x at kind
