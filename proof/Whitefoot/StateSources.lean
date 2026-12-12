@@ -992,6 +992,13 @@ def fresh (st : State σ) (x : String) : Bool :=
 def readsVal (st : State σ) (x : String) : Bool :=
   st.isVal (st.canon x)
 
+/-- A reference records a dependency on the current version and on the
+values of its subscripts. A captured extent also needs the selected type. -/
+def capturePath (st : State σ) (root : String) (path : SPath) : Bool :=
+  match (st.rootVer root).bind st.node? with
+  | some ⟨_, .ver _, ty⟩ => (pathTy σ ty path).isSome && path.subscripts.all st.readsVal
+  | _ => false
+
 /-- Whether a term an act carries reads only values of the state. -/
 def termReadsValues (st : State σ) (t : Term) : Bool :=
   t.stable && t.names.all st.isVal
@@ -1024,11 +1031,11 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
   | .constant name _ => st.fresh name
   | .own name _ => st.fresh name
   | .form name root path _ extent =>
-    st.fresh name && (st.rootVer root).isSome && path.subscripts.all st.readsVal &&
+    st.fresh name && st.capturePath root path &&
       (extent.map st.termReadsValues).getD true
   | .formRange name len root path ty sel e =>
     σ.rangeCells.isSome && (σ.referent ty).isSome && st.fresh name && st.fresh len &&
-      name != len && (st.rootVer root).isSome && path.subscripts.all st.readsVal &&
+      name != len && st.capturePath root path &&
       sel.operands.all st.readsVal && st.termReadsValues e &&
       match sel with
       | .plain | .formal _ => false
@@ -1037,7 +1044,9 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
         !ts.isEmpty && ts.all fun t =>
           t.root == root && t.path == path.canonical st.canon && t.capture.mode? == some mode
       | _ => true
-  | .payloadRef name s _ _ _ => st.fresh name && st.readsVal s
+  | .payloadRef name s variant field _ =>
+    st.fresh name && st.readsVal s && (st.targetsOf st.nodes.length s).all fun t =>
+      st.capturePath t.root (t.path ++ [.payload variant field])
   | .declare _ root v ver => st.fresh ver && (st.rootVer root).isNone && st.readsVal v
   | .write root place w ver =>
     st.fresh ver && (st.rootVer root).isSome && place.subscripts.all st.readsVal && st.writeReads w &&
