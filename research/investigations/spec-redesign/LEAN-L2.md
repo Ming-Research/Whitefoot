@@ -731,12 +731,11 @@ the first possible coefficient and checks it against both ends with
 - A piece that edits `Literals.lean`, `Analysis.lean`, `Delivery.lean` or
   another file under the statements rebuilds every merged piece's proofs as
   well, so its build over main's kept directory grows as the pieces merge.
-  No agent reads the stage times of a passing check: the engine shows only
-  the end of a failed step's output, and its records hold a job's duration
-  with no stage and no CPU model. Before its full check, such a piece times
-  that build as item 504 did ("The route for GRAM-1's analysis"), from a
-  throwaway commit that builds main and then the piece over it on one
-  machine and prints the CPU model.
+  The fast check reports the job's duration. The job log gives the CPU
+  model, the number of modules to rebuild after a cache restore and the
+  time and budget of the build stage (item 868 below). Item 504 measured
+  main and the piece on the same machine with a throwaway commit
+  ("The route for GRAM-1's analysis").
 
 ### The run over the conformance cases
 
@@ -941,6 +940,21 @@ as the old model did.
 
 The temporary run reported its six lines of counts as problems so they
 would appear in the returned log. Its `proof-syntax` exited 1 in 6.11 s.
+
+`FloatLeast.lean` proves `floatCanonicalIsLeast_of_roundBinaryExact`.
+`layout_sound` reads each layout minimum back as a candidate.
+`cover_candidate` gives every candidate a layout minimum that comes
+no later in FORM-5's order, shortening `e-0` to `e0` when necessary.
+`exact_layout` places the exact decimal within the bound, so the search
+reaches a nonempty length. The implication leaves `RoundBinaryExact`
+to the composition in item 864.
+
+With the proof and the original check driver, commit 08b27fcaf passed
+`proof` on 2026-12-12 (run 48964069801, job 150599718454). The syntax
+stage judged 3,364 cases with zero differences in 4.71 s. On a Xeon
+Platinum 8370C the restored build counted 159 of 289 modules to rebuild.
+`proof-build-cached-wide` took 195.47 s against a 235 s budget, with
+8.1 s for `Whitefoot.SyntaxProof.FloatLeast`.
 
 ### Item 871's certificates
 

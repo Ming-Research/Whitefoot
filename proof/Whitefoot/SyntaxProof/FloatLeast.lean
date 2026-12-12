@@ -114,47 +114,44 @@ theorem write_read {ds : List Char} (hd : Digits ds) : digitsW ds.length (value 
     rw [List.length_cons, digitsW, q, Nat.mod_eq_of_lt d, eq, ih ht, digitChar,
       show 48 + (c.toNat - 48) = c.toNat by omega, Char.ofNat_toNat]
 
+theorem leading {c : Char} {cs : List Char} (hd : Digits (c :: cs)) :
+    c ≠ '0' ↔ pow10 cs.length ≤ value (c :: cs) := by
+  obtain ⟨hc, ht⟩ := digits_cons.mp hd
+  rw [value_cons]
+  constructor
+  · intro hn
+    have he : c.toNat ≠ 48 := fun h => hn (Char.toNat_inj.mp h)
+    have := digit_bounds hc
+    have m := Nat.mul_le_mul_right (pow10 cs.length) (show 1 ≤ c.toNat - 48 by omega)
+    rw [Nat.one_mul] at m
+    omega
+  · intro h he
+    subst c
+    rw [show '0'.toNat = 48 from rfl, Nat.sub_self, Nat.zero_mul, Nat.zero_add] at h
+    exact Nat.not_le_of_gt (value_lt ht) h
+
 theorem whole_spec {cs : List Char} :
     noLeadingZero cs = true ↔ Digits cs ∧ 0 < cs.length ∧
       (cs.length ≠ 1 → pow10 (cs.length - 1) ≤ value cs) := by
   cases cs with
   | nil => simp [noLeadingZero]
   | cons c cs =>
-    rw [digits_cons, List.length_cons, Nat.add_sub_cancel, value_cons]
+    rw [digits_cons, List.length_cons, Nat.add_sub_cancel]
     by_cases hc : c = '0'
     · subst c
       cases cs with
       | nil => decide
       | cons a as =>
-        have less : Digits (a :: as) → value (a :: as) < pow10 (a :: as).length := value_lt
-        rw [show '0'.toNat = 48 from rfl, Nat.sub_self, Nat.zero_mul, Nat.zero_add]
         constructor
         · simp [noLeadingZero]
         · intro h
-          exact False.elim ((Nat.not_le_of_gt (less h.1.2)) (h.2.2 (by simp)))
+          exact False.elim ((leading (digits_cons.mpr h.1)).mpr (h.2.2 (by simp)) rfl)
     · have test : noLeadingZero (c :: cs) = (c.isDigit && cs.all Char.isDigit) := by
         have nz : (c != '0') = true := bne_iff_ne.mpr hc
         cases cs <;> simp [noLeadingZero, hc, nz]
       rw [test, Bool.and_eq_true]
-      refine ⟨fun h => ⟨h, Nat.succ_pos _, fun _ => ?_⟩, fun h => h.1⟩
-      have a := digit_bounds h.1
-      have ne : c.toNat ≠ 48 := fun e => hc (Char.toNat_inj.mp e)
-      have := Nat.mul_le_mul_right (pow10 cs.length) (show 1 ≤ c.toNat - 48 by omega)
-      rw [Nat.one_mul] at this
-      omega
-
-theorem whole_head {c : Char} {cs : List Char} (h : noLeadingZero (c :: cs) = true)
-    (hne : c :: cs ≠ ['0']) : pow10 cs.length ≤ value (c :: cs) := by
-  have t := whole_spec.mp h
-  by_cases hl : (c :: cs).length = 1
-  · have e : cs = [] := List.length_eq_zero_iff.mp (Nat.succ.inj hl)
-    subst cs
-    have a := digit_bounds (digits_cons.mp t.1).1
-    have ne : c.toNat ≠ 48 := fun he => hne (by rw [show c = '0' from Char.toNat_inj.mp he])
-    rw [value_cons]
-    change 1 ≤ (c.toNat - 48) * 1 + 0
-    omega
-  · exact t.2.2 hl
+      exact ⟨fun h => ⟨h, Nat.succ_pos _, fun _ => (leading (digits_cons.mpr h)).mp hc⟩,
+        fun h => h.1⟩
 
 theorem whole_print (n : Nat) : noLeadingZero (digitsW (ndigits n) n) = true := by
   obtain ⟨hp, hu, hl⟩ := width n
@@ -184,7 +181,6 @@ theorem whole_length {ds : List Char} (h : noLeadingZero ds = true) :
     intro hx
     exact (Nat.not_le_of_gt u) (Nat.le_trans (mono (by omega)) (hl (by omega)))
 
-
 /-! ## Comparing spellings -/
 
 def Earlier (a b : List Char) : Prop := a = b ∨ spellingBefore a b = true
@@ -193,12 +189,6 @@ theorem before {a b : List Char} :
     spellingBefore a b = true ↔ a.length < b.length ∨
       a.length = b.length ∧ a.map Char.toNat < b.map Char.toNat := by
   simp [spellingBefore]
-
-theorem Earlier.len {a b : List Char} (h : Earlier a b) : a.length ≤ b.length := by
-  rcases h with rfl|h
-  · exact Nat.le_refl _
-  · rw [before] at h
-    omega
 
 theorem Earlier.trans {a b c : List Char} (hab : Earlier a b) (hbc : Earlier b c) : Earlier a c := by
   rcases hab with rfl|h
@@ -415,11 +405,10 @@ theorem suffix_facts {s : String} {f : FloatFmt} (h : floatFormat? s = some f) (
       splitSuffix (a ++ ['_', 'f', x, y]) =
       some (a, charsText ['f', x, y]) := by
     have hlen : (3 == a.length + 4) = false := by simp
-    simp [splitSuffix, List.reverse_append, List.takeWhile_cons, hx, hy, hlen]
+    simp [splitSuffix, List.reverse_append, hx, hy, hlen]
   rcases hs with rfl|rfl
   · exact ⟨both '3' '2' rfl rfl, by decide +kernel⟩
   · exact ⟨both '6' '4' rfl rfl, by decide +kernel⟩
-
 
 def body (s : String) (neg : Bool) (ds : List Char) : Option LiteralShape :=
   let w := ds.takeWhile (· != '.')
@@ -686,7 +675,6 @@ theorem found_exp {f : FloatFmt} {b : FloatBits} {n k : Nat} {x : Int} (hm : b.m
       low (dp _)).trans hi px)
   exact List.mem_map.mpr ⟨(x - decExp (b.lower f)).toNat, List.mem_range.mpr (by omega), by omega⟩
 
-
 /-! ## Least coefficient of a fixed layout -/
 
 def ceilingAt (lo : Ratio) (closed : Bool) (t : Int) : Nat :=
@@ -841,7 +829,6 @@ theorem pair_holds {b : FloatBits} (hm : b.m ≠ 0) (f : FloatFmt) :
   · simp only [Ratio.lt, Bool.and_eq_true, decide_eq_true_eq]
     exact ⟨lower, upper⟩
 
-
 /-! ## From a minimum to a candidate -/
 
 /-- The exponent fold in `floatDenotes` subtracts character codes in
@@ -888,22 +875,6 @@ theorem denotes_iff (rounds : RoundBinaryExact) {s : String} {f : FloatFmt}
   obtain ⟨hn, hd⟩ := d_pos hp (exponent e - r.length)
   rw [← rounds f neg _ b hn hd hm]
   simp [h, hp, Option.map_eq_some_iff]
-
-theorem leading {c : Char} {cs : List Char} (hd : Digits (c :: cs)) :
-    c ≠ '0' ↔ pow10 cs.length ≤ value (c :: cs) := by
-  obtain ⟨hc, ht⟩ := digits_cons.mp hd
-  rw [value_cons]
-  constructor
-  · intro hn
-    have he : c.toNat ≠ 48 := fun h => hn (Char.toNat_inj.mp h)
-    have := digit_bounds hc
-    have m := Nat.mul_le_mul_right (pow10 cs.length) (show 1 ≤ c.toNat - 48 by omega)
-    rw [Nat.one_mul] at m
-    omega
-  · intro h he
-    subst c
-    rw [show '0'.toNat = 48 from rfl, Nat.sub_self, Nat.zero_mul, Nat.zero_add] at h
-    exact Nat.not_le_of_gt (value_lt ht) h
 
 theorem make_candidate (rounds : RoundBinaryExact) {s : String} {f : FloatFmt}
     (hf : floatFormat? s = some f) {b : FloatBits} (hm : b.m ≠ 0) (hv : b.valid f = true)
@@ -1045,7 +1016,12 @@ theorem full_low {w r : List Char} (hw : noLeadingZero w = true) (hr : Digits r)
   cases w with
   | nil => contradiction
   | cons c cs =>
-    have ne := (leading h).mpr (whole_head hw hn)
+    have ne : c ≠ '0' := by
+      intro hz
+      subst c
+      cases cs with
+      | nil => exact hn rfl
+      | cons => simp [noLeadingZero] at hw
     exact (leading (cs := cs ++ r) all).mp ne
 
 theorem cover_digits {f : FloatFmt} {b : FloatBits} (hm : b.m ≠ 0)
@@ -1116,7 +1092,6 @@ theorem exact_layout {b : FloatBits} (hm : b.m ≠ 0) (f : FloatFmt) :
   change l + r + 1 < ndigits m + r + 2
   dsimp [l]
   omega
-
 
 /-! ## The first nonempty length and its least spelling -/
 

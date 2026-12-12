@@ -194,11 +194,10 @@ def FloatCandidate (suffix : String) (b : FloatBits) (s : List Char) : Prop :=
     floatDenotes (.float neg whole frac exp suffix) = some (suffix, neg, some b)
 
 -- spec FORM-5 29930012a4d0a6f2
-/-- FORM-5: the spelling `canonicalFloat` gives a nonzero finite bit pattern
-is a candidate, and no other candidate has fewer bytes or, with as many, less
-bytes. `canonicalFloat` searches each plain and scientific layout of each
-length for its least decimal of the rounding interval, so this states that
-the search misses no candidate. -/
+/-- FORM-5: for nonzero finite bits with a candidate, `canonicalFloat`
+gives a candidate of minimum length and lexicographically least bytes at
+that length. Comparing the minima of the plain and scientific layouts
+therefore suffices for comparison with every candidate. -/
 def FloatCanonicalIsLeast : Prop :=
   ∀ (suffix : String) (f : FloatFmt) (b : FloatBits) (s : List Char),
     floatFormat? suffix = some f → b.m ≠ 0 → FloatCandidate suffix b s →

@@ -404,12 +404,12 @@ def firstSpelling (ss : List (List Char)) : Option (List Char) :=
 [FORM-5]: among the matching decimals that round to it and whose integer
 component is one nonzero digit when they have an exponent, the one with the
 fewest bytes, then the lexicographically least. Zero is `0.0` or `-0.0`. A
-nonzero value's spellings are searched by their number of bytes, up to that
-of the value's own plain spelling, `N * 10 ^ -F`: at each length, the least
-decimal of the rounding interval in each plain and each scientific layout of
-that length, whose bytes are in the order of their values; the first length
-that has one gives the least of them. A decimal of the interval has a
-decimal exponent between those of the interval's ends. -/
+nonzero value's exact decimal `N * 10 ^ -F` bounds the search by byte
+length. Its plain spelling needs at most `ndigits N` integer digits, a
+point and `F` fraction digits. At the first length with any candidates,
+compare the least decimal from each plain and scientific layout. Within
+each layout byte order agrees with coefficient order. A decimal in the
+interval has a decimal exponent between those of the interval's ends. -/
 def canonicalFloat (f : FloatFmt) (b : FloatBits) : List Char :=
   let sign := if b.neg then ['-'] else []
   if b.m == 0 then sign ++ ['0', '.', '0']
