@@ -2396,6 +2396,39 @@ def terminatedAfterShare : Option Report :=
   | none => false
 #guard (terminatedAfterShare.map (·.releasedOnce)) == some true
 
+/-- The entry moves the one handle into its return value. The host can
+instead terminate just before that move with the same status [HOST-2].
+In either case creation gave one handle and nothing ended it [EXEC-2]. -/
+def sharedThenReturns : Lowered :=
+  { prog := [{
+      locals := [("a", "Shared", .own)], result := some "Shared",
+      nodes := [
+        nd [.share "a" (.leaf (lit (u 0))) "u64"] [1],
+        nd [.ret (some (.leaf (mv (B "a")))) none] []] }] }
+
+#guard premisesHold sharedThenReturns
+
+/-- Check the live object's count against its holders, also when the machine
+keeps no event trace. Only the return consumes the binding. -/
+def checkStatusHandle (record byHost : Bool) : IO Unit := do
+  let o : ObjId := ([], 0)
+  let h := Held.owned (.handle o)
+  let env : Env := { inputs := { termination := if byHost then some (0, h) else none } }
+  let some m := Kernel.stepAt sharedThenReturns env (Machine.start sharedThenReturns record) (.strand [])
+    | throw (IO.userError "creation did not step")
+  let some n := Kernel.stepAt sharedThenReturns env m (if byHost then .terminate else .strand [])
+    | throw (IO.userError "execution did not end")
+  expectEq "end status" (n.ended == some h) true
+  let expectedBinding := if byHost then some h else none
+  expectEq "handle in a" (n.store.root? (.binding ([], 0) "a") == expectedBinding) true
+  expectEq "live object's count" ((n.obj? o).map fun ob => (ob.live, ob.handles)) (some (true, 1))
+  expectEq "handles held at the end" (handlesHeld n o) 1
+
+#eval checkStatusHandle true false
+#eval checkStatusHandle false false
+#eval checkStatusHandle true true
+#eval checkStatusHandle false true
+
 /-! ## The value of a captured symbol at a node that reads no symbol
 
 `FramesAgree`. `r = &a[1]` is formed at node 1 and read at node 3, and node 2
