@@ -75,6 +75,17 @@ private theorem allowsAtNode {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty 
   simp only [hs, hj, Option.bind_some, id] at he
   exact (allowsFrom (ctxAt tc (pr fn) b j) (ok fn b (ctxAt tc (pr fn) b j)) allows node.evs st true 0 he).2
 
+/-- Keep the order of the node's accesses when using row coverage. -/
+theorem nodeAccessesUnderRow {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : Program Ty}
+    {fn j : Nat} {c : Ctx Ty} {st : AState Ty} {node : Node Ty}
+    (hn : nodeAt? tc prog pr fn j = some (c, st, node)) (hr : rowsCover tc pr prog = true) :
+    (nodeAccesses c st node.evs).all (fun a =>
+      a.locs.all (underRow c.tc c.proves c.body.row (a.kind != .read))) = true := by
+  unfold rowsCover at hr
+  exact allowsAtNode hn hr (by
+    intro s e h
+    exact (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).1)
+
 private theorem matchedWrite {c : Ctx Ty} {val : Valuation} {store : Store} {act : ActId}
     {dest : Option Place} {as : List Access} {ss : List (SAccess Ty)}
     (hm : accessesMatch c.tc val store act dest as ss = true) (hr : ss.all (rowAllows c) = true)
@@ -112,10 +123,7 @@ theorem matchedNodeWrite {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → 
     ∃ s ∈ nodeAccesses c st node.evs, a.kind = s.kind ∧
       ∃ l ∈ s.locs, underRow c.tc c.proves c.body.row true l = true ∧
         concretizesB c.tc val store act l a.place = true := by
-  unfold rowsCover at hr
-  exact matchedWrite hm (allowsAtNode hn hr (by
-    intro s e h
-    exact (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).1)) ha hw
+  exact matchedWrite hm (nodeAccessesUnderRow hn hr) ha hw
 
 end
 
