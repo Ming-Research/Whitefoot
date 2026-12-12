@@ -1231,6 +1231,19 @@ needs the comparison with the run-time resolution of the argument's place
 its node, the clause already refuses it and this instance supports no
 change.
 
+The result, on commit `cf7a63b19` (run 48968985911, green): `joinedTailRef`
+meets every premise and runs clean; every step of `otherBranchTemporary`
+realizes its node, every frame agrees at every step, and after the transfer
+`p` holds `main`'s `y`. So the location test alone does not fix what a tail
+call passes, and the temporary takes the comparison with the run-time
+resolution of the argument's place in the store the row leaves, the
+comparison item 930's branch gives a call's argument (not on main at
+`6d30eb809`) and item 931's research asked of the temporary. No statement
+about the frames' agreement is false of the run: the premises judge every
+location of the argument (`tailArgsFromParams`, `rowsCover`,
+`refArgsApart`). The clause is owed to REF-1, which has an argument pass the
+reference its place names, as `boundRefsHeld` is for a formation.
+
 ### Block E's corrections (#818)
 
 Block E's research found twelve programs the model accepts, each run through
