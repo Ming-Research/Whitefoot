@@ -919,10 +919,22 @@ def FromCall {σ : StateSetting} (st : State σ) (info : CallInfo σ) (a : Arriv
     (result : Held) (prior : SValuation → Prop) (w : SValuation) : Prop :=
   FromInput st a prior w ∧ contentIn (evalAll σ w (callContinuation σ st info)) info.result = some result
 
+/-- The union of nodes can introduce a constant's base version from
+an untaken arm without introducing its root. Supply those fresh keys
+from the actual store before the union makes them old inputs. -/
+def SValuation.prepareConstants {σ : StateSetting} (v : SValuation) (input : State σ)
+    (a : ArrivalAt σ) : SValuation :=
+  { v with base := fun x =>
+      if !x.startsWith (State.constVersion "") || input.has x then v.base x
+      else
+        let k := String.ofList (x.toList.drop (State.constVersion "").length)
+        if (σ.constant k).isSome then (a.place (State.constRootName k)).bind (ownedAt a.store)
+        else v.base x }
+
 /-- The valuation carried from a selected input to the join. -/
-def SValuation.atJoin {σ : StateSetting} (v : SValuation) (_input : State σ)
-    (_a : ArrivalAt σ) (j : String) (i : Nat) : SValuation :=
-  { v with took := fun x => if x == j then some i else v.took x }
+def SValuation.atJoin {σ : StateSetting} (v : SValuation) (input : State σ)
+    (a : ArrivalAt σ) (j : String) (i : Nat) : SValuation :=
+  { v.prepareConstants input a with took := fun x => if x == j then some i else v.took x }
 
 /-- The arrivals of a symbolic code's points, as its edges and the acts on
 them carry an arrival from one point to the next: the entry of a function;

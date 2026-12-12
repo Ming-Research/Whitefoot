@@ -2473,6 +2473,44 @@ theorem prepare_inputs {st : State σ} {a : ArrivalAt σ} {v : SValuation} (m : 
   rw [pointFrame_supply v st a _ hfresh]
   exact fun _ _ hx => supply_own v hx
 
+/-- A constant brought in by the other arm has no effect on the
+evaluation of any node of the input that was taken. -/
+theorem evalAll_prepareConstants (v : SValuation) (st : State σ) (a : ArrivalAt σ) :
+    evalAll σ (v.prepareConstants st a) st = evalAll σ v st := by
+  have step (memo : List (String × Option Held)) (n : SNode σ) (hn : n ∈ st.nodes) :
+      evalNode σ (v.prepareConstants st a) memo st.tyOf n = evalNode σ v memo st.tyOf n := by
+    have known : st.has n.name = true := by
+      unfold State.has State.node?
+      cases hf : st.nodes.find? (·.name == n.name) with
+      | none =>
+        have hno := List.find?_eq_none.1 hf n hn
+        simp at hno
+      | some m => rfl
+    have hb : (v.prepareConstants st a).base n.name = v.base n.name := by
+      simp [SValuation.prepareConstants, known]
+    unfold evalNode nodeContent
+    rw [hb] <;> rfl
+  suffices ∀ ns : List (SNode σ), (∀ n ∈ ns, n ∈ st.nodes) →
+      foldMemo σ (v.prepareConstants st a) st.tyOf ns = foldMemo σ v st.tyOf ns from
+    this st.nodes (fun _ h => h)
+  intro ns
+  induction ns with
+  | nil => intro; rfl
+  | cons n ns ih =>
+    intro sub
+    rw [foldMemo_cons, foldMemo_cons, ih (fun m h => sub m (List.mem_cons_of_mem _ h)),
+      step _ n (sub n List.mem_cons_self)]
+
+theorem coversUnder_prepareConstants {st : State σ} {a : ArrivalAt σ} {v : SValuation}
+    (h : CoversUnder σ st a v) : CoversUnder σ st a (v.prepareConstants st a) := by
+  obtain ⟨ht, hp, hc, hr, hf⟩ := h
+  refine ⟨ht, hp, hc, ?_, ?_⟩
+  · rw [evalAll_prepareConstants]
+    exact hr
+  · intro fact hm ha
+    rw [evalAll_prepareConstants]
+    exact hf fact hm ha
+
 /-- The parts of a state's not naming a join. -/
 theorem namesJoin_parts {st : State σ} {j : String} (h : st.namesJoin j = false) :
     (∀ e ∈ st.joins, (e.2.1 == j) = false ∧ condNamesJoin e.1 j = false) ∧
