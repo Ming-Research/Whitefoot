@@ -450,68 +450,6 @@ theorem finish {R : Realized C P Ty} {m m' : Machine P} {st : Strand P}
       hj hk [] callers).mpr rest
     exact stack_types (R := R.valuedAt m) (fs := st.frames) types [] g callers above
 
-/-- Combine the two stack obligations. Only the active frame needs a
-proof about how the last share event changed the analysis's output. -/
-theorem assemble (row : RowEventsAgree) (suspended : SuspendedFramesAgree)
-    (waiting : CreateKeepsSuspended)
-    (running : ∀ (R : Realized C P Ty) (m m' : Machine P) (s : StrandId) (st : Strand P)
-      (f : Frame P) (callers : List (Frame P)) (store : Store) (es : List RowEvent)
-      (w : Owned → List ObjId) (x : Owned) (n : P) (fn j : Nat) (b : Body Ty) (node : Node Ty)
-      (input out : AState Ty) (name : String) (src : Src Ty) (ty : Ty),
-      R.StepFrom m s st m' → RunningFrame R.code R.env m s st f → st.frames = f :: callers →
-      R.result m st f = .ok store es (.create .shared w x (Place.binding f.act name) n) →
-      R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b → b.nodes[j]? = some node →
-      nodeFormed (ctxAt R.tc (R.pr fn) b j) input node.evs = true →
-      node.evs.getLast? = some (.share name src ty) →
-      R.stateAt fn j = some input → R.outAt fn j = some out →
-      frameAgrees R.tc (R.val m f) store (m.afterRow s store es).trace (R.rootTy st.frames) b f.act
-        [Place.binding f.act name] [] out = true →
-      frameAgrees R.tc (R.val m f) m'.store m'.trace (R.rootTy st.frames) b f.act [] [] out = true)
-    (R : Realized C P Ty) (m m' : Machine P) (s : StrandId) (st : Strand P)
-    (f : Frame P) (callers : List (Frame P)) (store : Store) (es : List RowEvent)
-    (w : Owned → List ObjId) (x : Owned) (d : Place) (n : P)
-    (hf : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
-    (hfr : st.frames = f :: callers) (res : R.result m st f = .ok store es (.create .shared w x d n)) :
-    R.AllAgree m' := by
-  have real := hf.1.1
-  obtain ⟨_, _, hss⟩ := stepBy_next hf.2.2.2
-  have hend := (stepStrand_next_shape hss).1
-  have run : RunningFrame R.code R.env m s st f :=
-    ⟨hf.1.2.2.1, hend, hf.2.2.1, hp, hm, callers, hfr⟩
-  have stack := hf.2.1.2 hend s st hf.2.2.1
-  have before : R.FrameAgreesAt m st.frames f [] [] ∧ R.SuspendedAgree m st.frames [] f callers := by
-    rw [hfr, hp] at stack
-    rw [hfr]
-    exact stack
-  obtain ⟨fn, j, point, rz⟩ := realizes_at real run
-  unfold Realized.result at res
-  rw [res] at rz
-  obtain ⟨c, input, node, hnode, acts, _⟩ := stepRealizes_ok rz
-  obtain ⟨b, hb, hi, hn, rfl⟩ := nodeAt?_some hnode
-  have form := formed_at real.2.1 hb hi hn
-  simp only [stepActs, Bool.and_eq_true] at acts
-  obtain ⟨⟨name, src, ty, last, hd⟩, k, next, edge⟩ := next_of_create hn acts.2
-  subst d
-  have state := Realized.stateAt_of (R := R) hb hi
-  obtain ⟨extra, pass⟩ := Joins.final_pass real.1 real.2.1 hb
-  have hj := (List.getElem?_eq_some_iff.mp hn).1
-  have out := Realized.outAt_of (R := R) hb (pass.atNode hj).after
-  have rest := suspended C P Ty R m s st f callers store es _ hf.1 run hfr before.1 before.2 res
-  have kept := waiting C P Ty R m m' s st f callers store es w x _ n hf hp hm hfr res rest
-  obtain ⟨fn', j', b', a', p', bdy, inp, hag⟩ := before.1
-  obtain ⟨ef, ej⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans p'))
-  subst fn'
-  subst j'
-  have eb := Option.some.inj (hb.symm.trans bdy)
-  have ei := Option.some.inj (state.symm.trans inp)
-  subst b'
-  subst a'
-  have after := row C P Ty R m s st f fn j b node input _ store es _ hf.1 run point hb hn
-    (ordinary form last) state out hag res
-  exact finish hf hp hm hfr res point hb hn next edge out
-    (running R m m' s st f callers store es w x n fn j b node input _ name src ty
-      hf run hfr res point hb hn form last state out after) kept
-
 /-! ## Reachability
 
 A realized strand never enters an atomic statement and never executes a
@@ -1279,12 +1217,16 @@ theorem entry_machine (x : String) : machineName (entryName x) = true := by
   rw [eq, String.startsWith_string_iff, String.toList_append]
   exact ⟨['i', 'n'] ++ x.toList, rfl⟩
 
-theorem argument_machine (i : Nat) : machineName (tempName "arg" i) = true := by
-  have eq : tempName "arg" i = "$arg" ++ toString i := by rfl
+theorem arg_reserved {n : String} (hn : isArgName n = true) : machineName n = true := by
+  rw [isArgName, String.startsWith_string_iff] at hn
+  obtain ⟨rest, eq⟩ := hn
   apply Bool.or_eq_true_iff.mpr
   left
-  rw [eq, String.startsWith_string_iff, String.toList_append]
-  exact ⟨['a', 'r', 'g'] ++ (toString i).toList, rfl⟩
+  rw [String.startsWith_string_iff]
+  exact ⟨['a', 'r', 'g'] ++ rest, eq⟩
+
+theorem argument_machine (i : Nat) : machineName (tempName "arg" i) = true :=
+  arg_reserved (argument_name i)
 
 omit [DecidableEq Ty] in
 theorem declared_name (hn : namesFormed prog = true) (hb : prog[fn]? = some b)
@@ -1659,27 +1601,24 @@ theorem location {l : Loc Ty} (hr : Resolved l) (hs : OffState l.known.root)
   rw [boundedEq]
   cases l with
   | path p =>
-    change concretize tc val v act p = _ at eq
+    change concretize tc val v act p = concretize tc val u act p at eq
     simpa only [locSelects, eq] using hl
   | cover p token suffix =>
-    change concretize tc val v act p = _ at eq
+    change concretize tc val v act p = concretize tc val u act p at eq
     have covers : concretizesB tc val v act (.cover p token suffix) =
         concretizesB tc val u act (.cover p token suffix) := by
       funext q
       simp only [concretizesB, eq]
     simpa only [locSelects, covers, eq] using hl
 
-end Installed
+/-! ## Types and shapes after both writes -/
 
-namespace Installed
-
-variable (h : Installed o act name u v t)
-include h
-
+omit [DecidableEq Ty] in
 theorem fit {p : Place} (hp : Untouched o act name p.root) (tc : TypeCells Ty) (ty : Ty) :
     holdsFitExcept tc v ty p [] = holdsFitExcept tc u ty p [Place.binding act name] := by
   simp [holdsFitExcept, h.get hp, exemptUnder, Place.covers, Place.binding, hp.2, Ne.symm hp.2]
 
+omit [DecidableEq Ty] in
 theorem fit_handle (ht : tc.handle ty = true) :
     holdsFitExcept tc v ty (Place.binding act name) [] = true := by
   simp [holdsFitExcept, exemptUnder, Store.get?, Place.binding, h.handle, fitsTyExcept, fitsF, ht]
@@ -1810,5 +1749,257 @@ theorem reference {n : String} {x : Held} {want : Ty}
 
 end Installed
 
+/-! ## Bindings in the running activation -/
+
+theorem held_set (r : Root) (x : Owned) (hf : heldWellFormed u act = true) :
+    heldWellFormed (u.setRoot r (some (.owned x))) act = true := by
+  obtain ⟨hp, hg⟩ := Bool.and_eq_true_iff.mp hf
+  refine Bool.and_eq_true_iff.mpr ⟨List.all_eq_true.mpr ?_, List.all_eq_true.mpr ?_⟩
+  · intro z hz
+    rcases List.mem_cons.mp hz with rfl | old
+    · cases r <;> simp [passedOutside, Held.targets, Held.base]
+    exact List.all_eq_true.mp hp _ (List.mem_filter.mp old).1
+  · intro z hz
+    rcases List.mem_cons.mp hz with rfl | old
+    · rfl
+    exact List.all_eq_true.mp hg _ (List.mem_filter.mp old).1
+
+namespace Installed
+
+variable (h : Installed o act name u v t)
+include h
+
+theorem activation {r : Root} (hr : r ∈ v.activationRoots act) :
+    ∃ n, r = .binding act n ∧ (n = name ∨ r ∈ u.activationRoots act) := by
+  obtain ⟨⟨q, x⟩, hx, he⟩ := List.mem_filterMap.mp hr
+  cases q with
+  | binding a n =>
+    by_cases ha : a = act
+    · subst a
+      simp only [beq_self_eq_true, ↓reduceIte, Option.some.injEq] at he
+      subst r
+      refine ⟨n, rfl, ?_⟩
+      obtain ⟨_, rfl⟩ := h.stores
+      rcases List.mem_cons.mp hx with eq | tail
+      · exact .inl (Root.binding.inj (Prod.mk.inj eq).1).2
+      rcases List.mem_cons.mp (List.mem_filter.mp tail).1 with eq | old
+      · cases eq
+      exact .inr (List.mem_filterMap.mpr ⟨(_, _), (List.mem_filter.mp old).1, by simp⟩)
+    · simp [ha] at he
+  | _ => simp at he
+
+omit [DecidableEq Ty] in
+theorem owners (dest : Destination tc rootTy b out act name ty)
+    (hold : ownersLive u b act [Place.binding act name] [] out = true) :
+    ownersLive v b act [] [] out = true := by
+  refine Bool.and_eq_true_iff.mpr ⟨List.all_eq_true.mpr ?_, rfl⟩
+  intro r hr
+  obtain ⟨n, rfl, hx⟩ := h.activation hr
+  by_cases e : n = name
+  · subst n
+    simp [h.handle, dest.decl, dest.live]
+  have old := List.all_eq_true.mp (Bool.and_eq_true_iff.mp hold).1 _ (hx.resolve_left e)
+  simpa only [h.binding e] using old
+
+theorem temporaries (hold : temporariesFit tc u b act [Place.binding act name] = true) :
+    temporariesFit tc v b act [] = true := by
+  apply List.all_eq_true.mpr
+  intro r hr
+  obtain ⟨n, rfl, hx⟩ := h.activation hr
+  cases arg : isArgName n with
+  | false => simp only [arg, Bool.not_false, Bool.true_or]
+  | true =>
+    have ne : n ≠ name := by
+      intro e
+      have hm := arg_reserved arg
+      rw [e, h.user] at hm
+      cases hm
+    have old := List.all_eq_true.mp hold _ (hx.resolve_left ne)
+    have hp : Untouched o act name (Place.binding act n).root :=
+      ⟨by simp [Place.binding], by simp [Place.binding, ne]⟩
+    simp only [arg, Bool.not_true, Bool.false_or] at old
+    simp only [h.binding ne, arg, Bool.not_true, Bool.false_or]
+    cases hx' : u.root? (.binding act n) with
+    | none => cases (List.range b.params.length).find? (tempName "arg" · == n) <;> rfl
+    | some held =>
+      have eq := h.selected (h.passed_targets (by simp [arg]) hx') tc
+      cases hi : (List.range b.params.length).find? (tempName "arg" · == n) with
+      | none => simpa only [hx', hi] using old
+      | some i =>
+        cases held <;> simpa only [hx', hi, h.fit (p := Place.binding act n) hp, eq] using old
+
+omit [DecidableEq Ty] in
+theorem apart (b : Body Ty) : rowsApartHeld v b act = rowsApartHeld u b act := by
+  have same (x n : String)
+      (hn : n ∈ entryName x :: ((b.params.findIdx? (·.1 == x)).map (tempName "arg")).toList) :
+      v.root? (.binding act n) = u.root? (.binding act n) := by
+    rcases List.mem_cons.mp hn with rfl | hn
+    · exact h.machine (entry_machine x)
+    cases hi : b.params.findIdx? (·.1 == x) with
+    | none => simp [hi] at hn
+    | some i =>
+      have he : n = tempName "arg" i := by simpa [hi] using hn
+      subst n
+      exact h.machine (argument_machine i)
+  unfold rowsApartHeld
+  apply own_all_congr
+  intro e _
+  apply congrArg (fun x => (e.cat != .writes) || x)
+  apply own_all_congr
+  intro e' _
+  apply congrArg (fun x => (e'.path.param == e.path.param) || x)
+  apply own_all_congr
+  rintro ⟨n, m⟩ hm
+  obtain ⟨ha, hb⟩ := List.of_mem_zip hm
+  simp only [same e.path.param n ha, same e'.path.param m hb]
+
+/-- Use the same selection for the holder's type, fit and trace validity.
+The trace test also examines the base when the list of targets is empty. -/
+theorem holder (dest : Destination tc rootTy b out act name ty)
+    (before : frameAgrees tc val u t rootTy b act [Place.binding act name] [] out = true)
+    (s a : StrandId) (z : Holder Ty) (hm : z ∈ out.holders) (hv : z.invalid = none) :
+    holderTyped tc v rootTy b act z = true ∧
+    ∃ x ts, v.root? (.binding act z.name) = some x ∧ x.targets = some ts ∧
+      z.targets.any (fun l => locHolds tc val v act l ts x.base) = true ∧
+      ts.all v.placeExists = true ∧
+      refValid (createdTrace t s a o (Place.binding act name)) (.binding act z.name) = true ∧
+      heldFits tc v [] b z.name x = true := by
+  obtain ⟨x, ts, hx, ht, locs, exist, valid, fit⟩ := holder_of_frameAgrees before hm hv
+  obtain ⟨l, hl, sel⟩ := List.any_eq_true.mp locs
+  obtain ⟨hr, hs, he⟩ := dest.paths z hm hv l hl
+  obtain ⟨kept, protectedPlaces⟩ := h.location hr hs he sel
+  obtain ⟨i, last⟩ := (h.tracked.refs _ _ _ hx ht).2
+  simp only [frameAgrees, refsTyped, Bool.and_eq_true, List.all_eq_true] at before
+  have typed := before.1.2.1.2.2 z hm
+  obtain ⟨want, decl, shape⟩ : ∃ want, b.decl? z.name = some (want, .ref) ∧
+      selFitsExcept tc u [Place.binding act name] want x.sel? = true := by
+    unfold heldFits at fit
+    split at fit
+    · exact ⟨_, by assumption, fit⟩
+    · contradiction
+  have ne : z.name ≠ name := by
+    intro eq
+    rw [eq, dest.decl] at decl
+    cases decl
+  simp only [hv, Option.isSome_none, Bool.false_or, holderTyped, decl] at typed
+  obtain ⟨typed', fit'⟩ := h.reference dest ne hx ht protectedPlaces typed shape
+  refine ⟨by simpa only [holderTyped, decl] using typed', x, ts, (h.binding ne).trans hx, ht,
+    List.any_eq_true.mpr ⟨l, hl, kept⟩, List.all_eq_true.mpr ?_, protectedPlaces.valid last valid s a,
+    by simpa only [heldFits, decl] using fit'⟩
+  intro q hq
+  have ok : Untouched o act name q.root ∨ q = Place.binding act name := by
+    rcases protectedPlaces with ha | ⟨rfl, _⟩
+    · exact .inl (ha.1 q hq)
+    · exact .inr (List.mem_singleton.mp hq)
+  rw [h.existing ok]
+  exact List.all_eq_true.mp exist q hq
+
+/-- Discharge the one exemption left by the row. No release is pending. -/
+theorem agrees (dest : Destination tc rootTy b out act name ty)
+    (before : frameAgrees tc val u t rootTy b act [Place.binding act name] [] out = true)
+    (s a : StrandId) :
+    frameAgrees tc val v (createdTrace t s a o (Place.binding act name)) rootTy b act [] [] out = true := by
+  have kept := h.holder dest before s a
+  simp only [frameAgrees, refsTyped, fitsIn, Bool.and_eq_true] at before ⊢
+  obtain ⟨⟨⟨⟨⟨live, entry⟩, temps⟩, owners⟩, ⟨⟨apart, entries, _⟩, wf⟩⟩, _⟩ := before
+  rw [h.entry_fit, h.apart, h.entries_typed]
+  refine ⟨⟨⟨⟨⟨h.live_fit dest live, entry⟩, h.temporaries temps⟩, h.owners dest owners⟩,
+    ⟨⟨apart, entries, List.all_eq_true.mpr ?_⟩, ?_⟩⟩, List.all_eq_true.mpr ?_⟩
+  · intro z hz
+    cases hv : z.invalid with
+    | some => rfl
+    | none => exact (kept z hz hv).1
+  · obtain ⟨_, rfl⟩ := h.stores
+    exact held_set _ _ (held_set _ _ wf)
+  · intro z hz
+    cases hv : z.invalid with
+    | some => rfl
+    | none =>
+      obtain ⟨_, x, ts, hx, ht, sel, exist, valid, fit⟩ := kept z hz hv
+      simp only [Option.isSome_none, Bool.false_or, hx, ht, Bool.and_eq_true]
+      exact ⟨⟨⟨sel, exist⟩, valid⟩, fit⟩
+
+end Installed
+
+/-- Read the two writes and their records from the creation that committed.
+The reachability argument applies to the pre-step machine. -/
+theorem installed_at (wf : ReachableWellFormed) {R : Realized C P Ty} {st : Strand P}
+    {f : Frame P} {callers : List (Frame P)} {store : Store} {es : List RowEvent}
+    {w : Owned → List ObjId} {x : Owned} {n : P}
+    (hf : R.StepFrom m s st m') (run : RunningFrame R.code R.env m s st f)
+    (hfr : st.frames = f :: callers)
+    (res : R.result m st f = .ok store es (.create .shared w x (Place.binding f.act name) n))
+    (user : machineName name = false) (outside : passedRefsOutside store f.act = true) :
+    let o := (f.origin, (m.counts f.origin).creations)
+    let row := m.afterRow s store es
+    Installed o f.act name store m'.store row.trace ∧
+      m'.trace = createdTrace row.trace st.id (row.originOf st.id) o (Place.binding f.act name) := by
+  have hp := run.2.2.2.1
+  have hm := run.2.2.2.2.1
+  have real := hf.1.1
+  have tracked := at_creation wf (origins (R := R) real) real run res
+  have put := (create_after hf hp hm hfr res).1
+  rw [Place.binding, Store.put_root] at put
+  refine ⟨⟨⟨x, (Option.some.inj put).symm⟩, tracked, outside, user⟩, ?_⟩
+  obtain ⟨mc, _, hmc, he⟩ := create_machine hf hp hm hfr res
+  have noRedirect : st.redirect = [] := (stepFrom_reaches hf).2 st (by rw [(stepFrom_strands hf).1]; simp)
+  rw [Strand.reached_nil noRedirect, Machine.afterRow_counts] at hmc
+  have recOn := (Machine.afterRow_record m s store es).trans hf.2.1.1
+  have trace : m'.trace = mc.trace := by rw [he]; rfl
+  exact trace.trans (creation_trace recOn hmc)
+
 end Creation
+
+open Creation in
+/-- A shared creation keeps the running frame after both writes. The row
+and the waiting frames enter through their own obligations, and the bound
+on object identities through the reachable machine's well-formedness. -/
+theorem createStepAgrees_of_obligations (row : RowEventsAgree) (suspended : SuspendedFramesAgree)
+    (waiting : CreateKeepsSuspended) (wf : ReachableWellFormed) : CreateStepAgrees := by
+  intro C P Ty _ _ R m m' s st f callers store es w x d n hf hp hm hfr res
+  have real := hf.1.1
+  obtain ⟨_, _, hss⟩ := stepBy_next hf.2.2.2
+  have hend := (stepStrand_next_shape hss).1
+  have run : RunningFrame R.code R.env m s st f :=
+    ⟨hf.1.2.2.1, hend, hf.2.2.1, hp, hm, callers, hfr⟩
+  have stack := hf.2.1.2 hend s st hf.2.2.1
+  have before : R.FrameAgreesAt m st.frames f [] [] ∧ R.SuspendedAgree m st.frames [] f callers := by
+    rw [hfr, hp] at stack
+    rw [hfr]
+    exact stack
+  obtain ⟨fn, j, point, rz⟩ := realizes_at real run
+  unfold Realized.result at res
+  rw [res] at rz
+  obtain ⟨c, input, node, hnode, acts, _⟩ := stepRealizes_ok rz
+  obtain ⟨b, hb, hi, hn, rfl⟩ := nodeAt?_some hnode
+  have form := formed_at real.2.1 hb hi hn
+  simp only [stepActs, Bool.and_eq_true] at acts
+  obtain ⟨⟨name, src, ty, last, hd⟩, k, next, edge⟩ := next_of_create hn acts.2
+  subst d
+  have state := Realized.stateAt_of (R := R) hb hi
+  obtain ⟨extra, pass⟩ := Joins.final_pass real.1 real.2.1 hb
+  have hj := (List.getElem?_eq_some_iff.mp hn).1
+  have out := Realized.outAt_of (R := R) hb (pass.atNode hj).after
+  have rest := suspended C P Ty R m s st f callers store es _ hf.1 run hfr before.1 before.2 res
+  have kept := waiting C P Ty R m m' s st f callers store es w x _ n hf hp hm hfr res rest
+  obtain ⟨fn', j', b', a', p', bdy, inp, hag⟩ := before.1
+  obtain ⟨ef, ej⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans p'))
+  subst fn'
+  subst j'
+  have eb := Option.some.inj (hb.symm.trans bdy)
+  have ei := Option.some.inj (state.symm.trans inp)
+  subst b'
+  subst a'
+  have after := row C P Ty R m s st f fn j b node input _ store es _ hf.1 run point hb hn
+    (ordinary form last) state out hag res
+  obtain ⟨ty', dest⟩ := destination (R := R) (callers := callers) real point hb hn form last state out
+  rw [← hfr] at dest
+  have outside : passedRefsOutside store f.act = true := by
+    simp only [frameAgrees, heldWellFormed, Bool.and_eq_true] at after
+    exact after.1.2.2.1
+  obtain ⟨install, trace⟩ := installed_at wf hf run hfr res dest.user outside
+  refine finish hf hp hm hfr res point hb hn next edge out ?_ kept
+  rw [trace]
+  exact install.agrees dest after _ _
+
 end Kernel
