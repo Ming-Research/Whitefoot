@@ -1375,13 +1375,13 @@ def pageArgumentFrom (L : Lowered) (pt : Pt) (arg pos : Nat) (src : String) : Bo
     wordAt m.store owner Layout.len == some 1 && a.kind == .read &&
     a.place == owner.below [Layout.len] && exactArgument L pt arg == some (true, true)
 
-/-- The binding of s already reads x.len. The call must read it again
-after the numeric operand when forming its own page [REF-4, OP-12]. -/
-def directPageArg (update : Bool) : Lowered :=
+/-- Bind s before evaluating the call's numeric operand and its reference
+argument. The update takes the same operands [REF-4, OP-12]. -/
+def callWithPageArg (update : Bool) (part : RPlace T) : Lowered :=
   let b := joinedPage.prog.getD 0 {}
   let page := via "r" [.page "Paged<u64>" 0]
-  let call : Ev T := if update then .update (B "n") 1 [.ref page] []
-    else .call 1 [.own (bare (B "n")), .ref page] [] none false
+  let call : Ev T := if update then .update (B "n") 1 [.ref part] []
+    else .call 1 [.own (bare (B "n")), .ref part] [] none false
   let nodes := b.nodes.take 5 ++ [
     nd [.init "n" (.leaf (lit (u 3))), .formRef "s" page, call] [6],
     nd [.scopeExit [["x", "y", "c", "r", "n", "s"]]] [7], nd [retStatus 0] []]
@@ -1389,6 +1389,10 @@ def directPageArg (update : Bool) : Lowered :=
       { params := [("old", "u64", .own), ("part", "Range<u64>", .ref)],
         result := if update then some "u64" else none,
         nodes := [nd [if update then .ret (some (.leaf (bare (B "old")))) none else retUnit] []] }] }
+
+/-- Forming the page again must read x.len again, after the numeric
+operand, even though the binding of s already read it. -/
+def directPageArg (update : Bool) := callWithPageArg update (via "r" [.page "Paged<u64>" 0])
 
 def wrongDirectPageArg (update : Bool) : Lowered :=
   { directPageArg update with patch := [((0, 5), readOtherLength 6)] }
@@ -1479,5 +1483,36 @@ def shortenedTemporary : Bool := Id.run do
 #guard shortenedTemporary && premisesHold tailPageAfterPop
 #guard realizesAtPoint tailPageAfterPop (1, 2) == some true
 #eval expectEq "self-tail page bounds after pop" (realizesAtPoint tailPageAfterPop (1, 1)) (some true)
+
+/-- Passing s uses the page already captured. A second referent step is
+invalid even when the callee has no row and the selection agrees [TYPE-7]. -/
+def capturedPageArg (update extra : Bool) : Lowered :=
+  callWithPageArg update (via "s" (if extra then [.deref] else []))
+
+#guard [false, true].all fun update =>
+  let i := if update then 0 else 1
+  runPremises (capturedPageArg update false) &&
+    [false, true].all fun extra =>
+      exactArgument (capturedPageArg update extra) (0, 5) i == some (false, true)
+#eval expectEq "extra referent in ordinary page argument"
+  (realizesAt (capturedPageArg false true) 5) (some false)
+#eval expectEq "extra referent in update page argument"
+  (realizesAt (capturedPageArg true true) 5) (some false)
+
+/-- At a loop join the written step lies in the cover's suffix. The
+anchor alone cannot distinguish these two arguments [REF-1, TYPE-7]. -/
+def capturedRangeArg (extra : Bool) : Lowered :=
+  let L := rangeCall 2
+  let b := L.prog.getD 0 {}
+  let p := via "cur" (if extra then [.deref] else [])
+  let call := nd [.call 1 [.ref p] [] none false] [5]
+  { L with prog := L.prog.set 0 { b with nodes := b.nodes.set 4 call } }
+
+#guard [false, true].all fun extra =>
+  let L := capturedRangeArg extra
+  coveredAt L 0 4 "cur" && exactArgument L (0, 4) 0 == some (true, true)
+#guard realizesAt (capturedRangeArg false) 4 == some true
+#eval expectEq "extra referent below the cover of a range argument"
+  (realizesAt (capturedRangeArg true) 4) (some false)
 
 end OwnTesting
