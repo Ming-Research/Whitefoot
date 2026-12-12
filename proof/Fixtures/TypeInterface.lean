@@ -334,4 +334,72 @@ private def fieldProbe (boxed : Bool) : Option (List Ty × List (Stage × Reject
 #guard fieldProbe true == some
   ([Ty.named (.program bundleModule "Holder") [Ty.prelude "Box" [Ty.prelude "Paged" [Ty.u64]]] []], [])
 
+-- Check the template questions and the consumer of the encoded instance.
+private def checksConsts (sc : NameScope) (ns : List Nat) (expected : List Rejection) : Bool :=
+  let ρ := ns.map CArg.lit
+  let fns : List FnRef := (fnBinders sc).map fun _ =>
+    { fn := .decl sc.m "supply", tys := ρ.getLast?.toList.map (CArg.toTyRef 0) }
+  let inst : Inst := { fn := .decl sc.m sc.d.name, tys := ρ.map (CArg.toTyRef 0), fns }
+  let actual := chapter6InstanceCheck fixtureParams l3Fixture (sc.p.typed fixtureParams l3Fixture) inst
+  actual == expected && constQuestions sc ρ == expected
+
+private def arraySignature (result : Bool) : FnSigW :=
+  let c : ConstW := { left := .name "n", op := some ("-", "", .num 1) }
+  let xs : Param := { name := "xs", ty := tyN "Array" [tyP "u8", [.const c]] }
+  if result then { results := [xs] } else { params := [xs] }
+
+private def supplyArray (result : Bool) : ItemView :=
+  let sig := arraySignature result
+  .decl (fnView "supply" { generics := [{ name := "n", kind := "const", ty := tyP "u64" }],
+                           params := sig.params, results := sig.results } [] (cat 60 70))
+
+-- In apply the only subtraction occurs in the function parameter's signature.
+private def formalScope (result : Bool) : NameScope :=
+  let d := fnView "apply" { generics := [
+    { name := "n", kind := "const", ty := tyP "u64" },
+    { name := "pick", kind := "fn", fnSig := some (arraySignature result) }] } [] (cat 2 9)
+  let p := constructed [.decl d, supplyArray result]
+  NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
+
+#guard checksConsts (formalScope false) [0] [condRej "CONST-1" 4 (cat 2 9) ["n - 1", "-1", "u64"]]
+#guard checksConsts (formalScope false) [1] []
+#guard checksConsts (formalScope true) [0] [condRej "CONST-1" 4 (cat 2 9) ["n - 1", "-1", "u64"]]
+#guard checksConsts (formalScope true) [1] []
+
+-- The member spells n in its own interface. Its value is the second
+-- const argument of apply, where the binder is named m.
+private def memberScope : NameScope :=
+  let iface := ifaceView "Pick" [{ name := "pick", site := cat 10 20, sig := arraySignature false }]
+    (cat 2 9) [{ name := "n", kind := "const", ty := tyP "u64" }]
+  let d := fnView "apply" { generics := [
+    { name := "z", kind := "const", ty := tyP "u64" },
+    { name := "Pick", kind := "interface", group := some (here "Pick"), binders := ["m"] }] }
+    [] (cat 24 30)
+  let p := constructed [.decl iface, .decl d, supplyArray false]
+  NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
+
+#guard checksConsts memberScope [1, 0] [condRej "CONST-1" 4 (cat 10 20) ["n - 1", "-1", "u64"]]
+#guard checksConsts memberScope [0, 1] []
+
+-- take has no const parameter. The inner helper supplies the range of k.
+private def nestedScope (width : String) : NameScope :=
+  let c : ConstW := { left := .name "n", op := some ("+", "", .num 1) }
+  let helper := fnView "helper" { generics := [
+    { name := "k", kind := "const", ty := tyP width }] } [] (cat 2 9)
+  let takeFn := fnView "take" { generics := [
+    { name := "work", kind := "fn", fnSig := some {} }] } [] (cat 10 18)
+  let call := callW (here "take") (cat 32 56) [] [[.fnArg (here "helper") 1, .const c]]
+  let d := fnView "f" { generics := [{ name := "n", kind := "const", ty := tyP "u8" }] }
+    [stmt (.call call) (cat 31 57)] (cat 20 30)
+  let p := constructed [.decl helper, .decl takeFn, .decl d]
+  NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
+
+#guard checksConsts (nestedScope "u8") [255] [condRej "CONST-1" 4 (cat 32 56) ["n + 1", "256", "u8"]]
+#guard checksConsts (nestedScope "u8") [254] []
+-- Changing only the receiver makes the name ill-typed before substitution.
+#guard
+  let sc := nestedScope "u16"
+  (sc.d.constArgs sc).flatMap (fun (c, t, pt, s) => const1Faults sc c t pt s) ==
+    [(.semantic, condRej "CONST-1" 3 (cat 32 56) ["n", "u8", "u16"])]
+
 end Kernel.Modules.Fixtures
