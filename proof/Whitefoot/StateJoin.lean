@@ -578,7 +578,8 @@ end State
 
 -- spec STATE-4 73dcbbad95f56c9a
 /-- Whether a join's inputs are formed for it: there is an input; each
-input's nodes end with the fork's; nodes, facts, joins, aliases and carried
+input extends the fork's nodes and retains its facts, carried forms and
+join choices. Nodes, facts, joins, aliases and carried
 forms of one name in two inputs are one; two inputs give a root they share versions of one
 type; no input names the join, in a join, a condition or a joined version;
 and no input has a node of a name the join gives what it makes, each of which
@@ -587,6 +588,9 @@ STATE-4's join is a point two or more edges reach; one input is enough for
 every statement of part L8. -/
 def joinFormed {σ : StateSetting} (j : String) (fork : State σ) (inputs : List (State σ)) : Bool :=
   !inputs.isEmpty && inputs.all (fun s => s.sameFormals fork) &&
+    inputs.all (fun s => fork.facts.all (fun f => s.facts.any (Fact.same f)) &&
+      fork.carried.all (fun c => s.carried.any fun d => c.id == d.id && c.rel.same d.rel) &&
+      fork.joins.all (fun e => s.joins.contains e)) &&
     inputs.all (fun s => listSame SNode.same (s.nodes.drop (s.nodes.length - fork.nodes.length)) fork.nodes) &&
     inputs.all (fun s => inputs.all fun t =>
       (s.nodes.take (s.nodes.length - fork.nodes.length)).all (fun n => (t.node? n.name).all (SNode.same n)) &&
@@ -595,6 +599,7 @@ def joinFormed {σ : StateSetting} (j : String) (fork : State σ) (inputs : List
       s.aliases.all (fun p => (t.aliases.lookup p.1).all (· == p.2)) &&
       s.carried.all (fun c => (t.carried.find? (·.id == c.id)).all fun d => d.rel.same c.rel) &&
       s.roots.all (fun p => (t.rootVer p.1).all fun ver' =>
+        s.isVer p.2 && t.isVer ver' &&
         match s.tyOf p.2, t.tyOf ver' with
         | some a, some b => σ.sameTy a b
         | _, _ => false)) &&

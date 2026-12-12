@@ -55,6 +55,12 @@ def Into.deps {σ : StateSetting} {P : Type} : Into σ P → List P
   | .continuation p _ _ _ => [p]
   | .invariant p _ _ _ => [p]
 
+/-- A run may arrive from any single arm. The fork supplies the state
+common to the arms, but is a predecessor only if it is itself an input. -/
+def Into.incoming {σ : StateSetting} {P : Type} : Into σ P → List P
+  | .join _ _ ins => ins.map (·.1)
+  | i => i.deps
+
 /-- The state at a point from the states before it. -/
 def transfer {P : Type} (σ : StateSetting) (derives : State σ → Obligation → Bool)
     (lookup : P → Option (State σ)) : Into σ P → Option (State σ)
@@ -1088,15 +1094,16 @@ structure StateLaws (σ : StateSetting) : Prop where
   const_names : ∀ x, (σ.constant x).isSome = true → ∀ c ∈ x.toList, c ∉ [' ', '#', '?', '^', '&']
 
 /-- A symbolic code's order lists no point twice, lists each point after the
-points its state is computed from, and lists every point whose state is
-computed from points it lists, a function's entry among them, so that every
-point a symbolic run reaches has a state. Over a code whose points are not a
+points its state is computed from, includes the entries and is closed
+under every outgoing edge. A join reachable on one arm therefore has
+states for all its arms. Over a code whose points are not a
 finite list, this is no decision; `SymCode.orderedOn` decides it over a list
 of points that holds every point of the code. -/
 def SymCode.Ordered {C P : Type} {σ : StateSetting} [BEq P] [SymCode C P σ] (c : C) : Prop :=
   (SymCode.order c).Nodup ∧
   (∀ pre p post, SymCode.order c = pre ++ p :: post → ∀ d ∈ (SymCode.into c p).deps, d ∈ pre) ∧
-  ∀ p, (∀ d ∈ (SymCode.into c p).deps, d ∈ SymCode.order c) → p ∈ SymCode.order c
+  ∀ p, ((SymCode.into c p).deps = [] ∨
+    ∃ d ∈ (SymCode.into c p).incoming, d ∈ SymCode.order c) → p ∈ SymCode.order c
 
 /-- `SymCode.Ordered` decided over a list of points that holds every point
 of the code. -/
@@ -1104,7 +1111,9 @@ def SymCode.orderedOn {C P : Type} {σ : StateSetting} [BEq P] [SymCode C P σ] 
   let order := SymCode.order c
   noRepeat order &&
     (order.zipIdx.all fun (p, i) => (SymCode.into c p).deps.all fun d => (order.take i).contains d) &&
-    pts.all fun p => !((SymCode.into c p).deps.all order.contains) || order.contains p
+    pts.all fun p =>
+      let i := SymCode.into c p
+      !(i.deps.isEmpty || i.incoming.any order.contains) || order.contains p
 
 /-- Whether the transfer into a point is formed in the states it is computed
 from: each act in the state the acts before it leave, a join's inputs, a
@@ -1129,14 +1138,21 @@ def Into.formedIn {σ : StateSetting} {P : Type} (derives : State σ → Obligat
   | .invariant p acts inv _ => ((lookup p).map fun st =>
     st.actsFormed acts && (st.applyAll acts).bindingsApart (Stated.rel inv.rel).names).getD true
 
+/-- A back edge contributes its own acts before the input to a header.
+It is checked with the completed table, outside the forward order. -/
+def SymCode.formedAt {C P : Type} {σ : StateSetting} [BEq P] [SymCode C P σ] (c : C)
+    (derives : State σ → Obligation → Bool) (lookup : P → Option (State σ)) (p : P) : Bool :=
+  let edges := SymCode.nextInputs c p
+  (edges.all fun (q, acts) => (lookup q).all (·.actsFormed acts)) &&
+    Into.formedIn derives lookup (edges.filterMap fun (q, acts) => (lookup q).map (·.applyAll acts))
+      (SymCode.into c p)
+
 /-- A symbolic code is formed: its order is (`SymCode.Ordered`), and the
 transfer into each point it lists is formed in the states before it, a
 header's with its next-header inputs' states. -/
 def CodeFormed {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c : C)
     (derives : State σ → Obligation → Bool) : Prop :=
   SymCode.Ordered c ∧ ∀ p ∈ SymCode.order c,
-    Into.formedIn derives (stateAt c derives)
-      ((SymCode.nextInputs c p).filterMap fun (q, acts) => (stateAt c derives q).map (·.applyAll acts))
-      (SymCode.into c p) = true
+    SymCode.formedAt c derives (stateAt c derives) p = true
 
 end Kernel

@@ -652,7 +652,7 @@ def srcStates (c : SrcCode) : Std.HashMap SPt SrcState :=
 /-- What fails of the premises `StepStaysCovered` takes of a symbolic code
 (`CodeFormed`) and of the states it computes, with the number of points
 decided: the order lists each point once, after the points its state is
-computed from, and every point whose state is computed from listed points
+computed from, including entries and the targets of all listed points' edges
 (`SymCode.orderedOn` over the table's points); the transfer into each point
 is formed in the states before it (`Into.formedIn`: each act in the state
 the acts before it leave, each join's inputs, each header with its
@@ -663,8 +663,7 @@ def premiseProblems (c : SrcCode) : List String × Nat :=
   let here := fun (q : SPt) => s!"{q.fn} at {q.pos}, phase {q.phase}"
   let order := if SymCode.orderedOn c (c.table.map (·.1)) then [] else ["the symbolic code's order is not ordered"]
   let each := c.order.flatMap fun q =>
-    let nexts := (SymCode.nextInputs c q).filterMap fun (p, acts) => (lookup p).map (·.applyAll acts)
-    let formed := if Into.formedIn srcDerives lookup nexts (SymCode.into c q) then []
+    let formed := if SymCode.formedAt c srcDerives lookup q then []
       else [s!"{here q}: the transfer into it is not formed in the states before it"]
     let wf := match lookup q with
       | some st => if st.WellFormed then [] else [s!"{here q}: its state is not well formed"]
