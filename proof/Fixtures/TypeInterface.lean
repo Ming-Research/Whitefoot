@@ -254,4 +254,39 @@ private def bufferReports (ns : List Nat) : List Rejection :=
   [[reprStr (cat 80 90), (DeclRef.decl bundleModule "main").text,
     reprStr (cat 40 50), (DeclRef.decl bundleModule "make").text]]
 
+-- MOD-9. Keep the selected entry and add another entry with no_heap.
+-- The schedule tries to choose between two request sites by entry count.
+private def chosenEntry := entryOf "main" ["main"] false
+
+private def oneEntry : Program :=
+  moduleProgram [[]] [constructedFile, rootIface, graphFile] (mainGraph "main" false)
+    [(rootIface, rootInterface rootIface),
+     (constructedFile, { items := [exitAlias constructedFile 0 1, .decl bufferScope.d,
+       .decl (mainDef constructedFile 30 80 [])] })]
+
+private def twoEntries := withEntries oneEntry [entryOf "other" ["main"] true, chosenEntry]
+
+private def chooseRequest (n : Nat) : NominalVisits := fun pr l3 p _ =>
+  let sc := NameScope.of pr l3 p rootMod constructedFile bufferScope.d
+  let site := if (namedEntries p).length > 1 then cat 60 70 else cat 40 50
+  #[[⟨sc, [.constant (.lit n)], site⟩]]
+
+private def entryProbe (p : Program) (n : Nat) : Option (Site × List Rejection) :=
+  let typed := p.typed fixtureParams l3Fixture
+  let checks := entryChecks (chooseRequest n) fixtureParams l3Fixture p
+  let run := runEntry fixtureParams checks typed (entryFunction typed.ownRoot chosenEntry)
+  match boundUnit typed, inspectedNominals run with
+  | .ok u, [(0, d)] =>
+    if namedEntries d.scope.p != namedEntries p then none
+    else some (d.request, (entryConditions fixtureParams checks fixtureSupplied typed u chosenEntry).map Prod.snd)
+  | _, _ => none
+
+#guard (namedEntries oneEntry).length == 1 && (namedEntries twoEntries).length == 2
+#guard entryProbe oneEntry 1 == some (cat 40 50, [])
+#guard entryProbe twoEntries 1 == entryProbe oneEntry 1
+#guard match entryProbe oneEntry 0 with
+  | some (s, [r]) => r.rule == "CONST-1" && r.site == cat 12 25 && r.payload.getLast? == some (reprStr s)
+  | _ => false
+#guard (entryProbe twoEntries 0).map Prod.snd == (entryProbe oneEntry 0).map Prod.snd
+
 end Kernel.Modules.Fixtures
