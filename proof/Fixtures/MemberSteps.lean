@@ -556,7 +556,7 @@ def joined := ready ++ [[0]]
 #guard [mark, singleton].all fun cl =>
   (afterSteps (script cl) takeAll joined).any resumes
 
-/-- In the whole-pair case the first child replaces 1 with 1. Even
+/- In the whole-pair case the first child replaces 1 with 1. Even
 unconditional storage agreement with each completed child holds. -/
 #guard
   let c := script singleton

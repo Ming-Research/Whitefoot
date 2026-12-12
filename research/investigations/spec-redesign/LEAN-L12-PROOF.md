@@ -847,6 +847,61 @@ need not be an OP-17 row. The views and final values alone also do not
 establish PAR-4's discipline on individual accesses. This example makes
 no claim of an accepted source program or a change to the draft.
 
+**Proposed premise.** Keep the comparison from two starts. In its check
+of the accesses of a child's solo prefix, also require the following
+equality for each access to its copy of cell `i`. Write `p / d` for the
+place with suffix `d` appended to the path of `p`. Take `d` from the path
+of the access below `copyPlace (y, 0) i`, and `p` from the corresponding
+entry in the cell list. For the starter's redirection `R`, require
+
+```
+R (p / d) = (R p) / d
+```
+
+The left side is the operand in order, the right side the location
+represented by the copy. `CopyNamesApart` excludes an operand that names
+the copy itself. `destinations` compares these two places for the child's
+write. The empty suffix gives equality even when both levels accumulate
+the same field. A member that does nothing with the cell owes no equality.
+Checking all pairs of nested cell declarations for containment would also
+constrain untouched paths. Restricting the algebra to scalar rows would
+tie the proof to a particular operation inventory and leave the location
+argument for marks unstated.
+
+This belongs with the L2 dataflow and L4 locations behind
+`MemberSite.Contributions`. L1 supplies the actual redirection. In
+particular a PAR-4 access to the cell itself has the empty suffix.
+Realization must justify the equality for any accesses used to implement
+that row. The equality mentions no result of the join or execution on the
+starter's stack. Its sufficiency for the entire proof remains open.
+
+**Proof boundaries to try.** Compare three executions, keeping their
+starts distinct. The completed child's isolated execution from the
+actual launch gives the first. Use the vector of current in-order
+values as legal copy starts to obtain the second. The third runs on
+the starter's stack. Compare the latter two only at places the child
+needs, allowing earlier siblings' changes elsewhere. The equality above
+addresses the change of redirection between these two executions.
+
+For an operation, `Family.Leaves` gives the same contribution in the
+first two executions. The identity law then says that the first copy
+is that contribution. For a mark, an absent first copy means the second
+start is kept. A present first copy means the constant in both. This
+argument works for an absent second start too, beyond the initial
+`Owned` argument of `MarkRecombines`. Induct on children in entry order,
+keeping the corresponding prefix of each column of copies reduced in
+the comparison. The machine reduces by columns instead. Distinct
+reached targets and fresh activation names must keep every later
+target and copy available during that fold.
+
+This leaves separate obligations to establish availability from
+`MemberWaiting`, execute the actual reduction and removal of activations,
+transfer the child's steps between the two stacks, and assemble the
+storage and origin comparison after all the children. They meet at a
+single committed successor. The first ordinary step uses the restored
+position and the source premises at that successor. A successful
+join alone supplies no such premises.
+
 ### The active rule at the time of the investigation
 
 The active specification reads the same way (read on 2026-12-07, not run).
