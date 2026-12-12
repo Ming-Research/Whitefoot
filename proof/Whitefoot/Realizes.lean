@@ -1370,7 +1370,9 @@ A cover can include storage and its elements, so the parameter must also
 admit a range when one is passed [TYPE-7]. As in `tailArgsHeld`, resolve
 in the store the row leaves. Check the written steps' bounds and variants
 there too [OP-4, REF-1, REF-4]. Earlier events may rebind a holder,
-change a length or replace an enum. -/
+change a length or replace an enum. For a segment in a cover's suffix,
+`resolveFormation` requires a successful extent and `LawfulCells` bounds
+that extent by the run's element count. -/
 def argsMatch (c : Ctx Ty) (val : Valuation) (st store : Store) (act : ActId) (sa : AState Ty) :
     List Ty → List (Arg Ty) → List Held → Bool
   | [], [], [] => true
@@ -1383,7 +1385,7 @@ def argsMatch (c : Ctx Ty) (val : Valuation) (st store : Store) (act : ActId) (s
     (match h.targets with
      | some ts' => (resolve sa p).any fun l => locHolds c.tc val st act l ts' h.base
      | none => false) &&
-    boundedIn (fun q => q.holds c.tc val store act) p &&
+    boundedIn (fun q => q.holds c.tc val store act) p (segmentsResolved := true) &&
     variantsProved (fun q => q.holds c.tc val store act) p &&
     (resolveFormation c val store act [] p).any h.selects &&
     argsMatch c val st store act sa ts as hs

@@ -804,7 +804,7 @@ private structure SelectedArgument (c : Ctx Ty) (val : Valuation) (st store : St
     (act : ActId) (sa : AState Ty) (p : RPlace Ty) (v : Held) : Prop where
   location : ∃ ts l, v.targets = some ts ∧ l ∈ resolve sa p ∧
     locHolds c.tc val st act l ts v.base = true
-  bounded : boundedIn (fun q => q.holds c.tc val store act) p = true
+  bounded : boundedIn (fun q => q.holds c.tc val store act) p (segmentsResolved := true) = true
   variants : variantsProved (fun q => q.holds c.tc val store act) p = true
   selected : resolvePlace c.tc c.body val store act p = v.sel?
 

@@ -647,16 +647,16 @@ def Query.holds (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId)
     let qs := ((concretize tc val st act q).map Sel.places).getD []
     ps.all fun a => qs.all fun b => !a.overlaps b
 
-/-- Whether every subscript of a place is below its base's `len` and every
-range step's end at most it, by the answers `pr` gives [OP-4, REF-4].
-A segment step fails this test. `Loc.boundedAt` tests the exact path or
-a cover's anchor, so a segment in the cover's suffix is outside the test. -/
-def boundedIn (pr : Query Ty → Bool) (p : RPlace Ty) : Bool :=
+/-- Check element offsets and range ends against their bases' lengths
+[OP-4, REF-4]. A segment index selects an extent by its boundaries.
+Only a caller that also resolves those extents can use `segmentsResolved`.
+`Loc.boundedAt` still excludes segments in an exact path or cover anchor. -/
+def boundedIn (pr : Query Ty → Bool) (p : RPlace Ty) (segmentsResolved : Bool := false) : Bool :=
   (List.range p.steps.length).all fun n =>
     match p.steps[n]? with
     | some (.index _ i) => pr (.ltLen i (p.take n))
     | some (.range _ _ hi) => pr (.leLen hi (p.take n))
-    | some (.segment ..) => false
+    | some (.segment ..) => segmentsResolved
     | _ => true
 
 /-- Whether the known prefix of a location is bounded (`boundedIn`) in a
