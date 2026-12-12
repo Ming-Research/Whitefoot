@@ -29,7 +29,9 @@ theorem forceP_eq {α : Type} (p : PSet) (k : PSet → α) : forceP p k = k p :=
 theorem getK_eq {α : Type} : ∀ (l : List PSet) (i : Nat) (k : PSet → α), getK l i k = k (l.getD i PSet.none)
   | [], _, _ => by simp [getK]
   | _ :: _, 0, _ => by simp [getK]
-  | _ :: ps, i + 1, k => by rw [getK, getK_eq ps i k, List.getD_cons_succ]
+  | _ :: ps, i + 1, k => by
+    rw [List.getD_cons_succ, ← getK_eq ps i k]
+    simp only [getK, List.drop_succ_cons]
 
 theorem symK_eq {α : Type} (w : Nat) (tbl : List PSet) (s : Nat) (k : PSet → α) :
     symK w tbl s k = k (symP w tbl s) := by

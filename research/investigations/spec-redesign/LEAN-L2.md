@@ -437,6 +437,22 @@ much of the time the proofs need.
   if as fast as the walk. Require at least a factor of two over the
   simpler lookups to justify building an index.
 
+In run 48966129179 (EPYC 9V45, commit `c8396b0ac`) the four FIRST
+checks took 7.613, 1.984, 4.776 and 1.181 s respectively with `#ms`
+and `Elab.async` off. The index saves less than half the time of
+`List.drop`. The three checks now use `List.drop` and pass the first
+remaining set to the continuation, or the empty set if none remains.
+
+In that run the revised declarations took 15.166, 3.551, 0.008 and
+0.024 s respectively, with 2.567 s in the new `last_symbol`. Together
+they took 21.316 s against 27.453 s on the Xeon. These runs on different
+machines do not isolate the effect. The restored build without probes on
+EPYC 9V74 (run 48966126681) still took 86.8 s for 61 of 301 modules.
+To test whether working with the concrete grammar sizes is expensive,
+compare the inequality for the same table height proved with variable
+sizes and then instantiated, including the time for the equations that
+expose the sizes. Keep this separation only if the sum falls.
+
 A change to the shared files below the statements rebuilds most of the
 library with the cache restored. Item 504's change edits `Analysis.lean` and
 `Delivery.lean`, which much of the library imports; its first form edited

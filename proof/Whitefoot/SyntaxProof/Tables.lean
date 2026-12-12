@@ -29,8 +29,8 @@ attribute [local irreducible] grammarTerms ntNames startNames bnf first2? follow
 theorem width_pos : 0 < nLa := Nat.lt_of_le_of_lt (Nat.zero_le _) eofIndex_lt
 
 theorem last_symbol : nLa - 1 = eofIndex := by
-  unfold nLa eofIndex
-  exact Nat.add_sub_cancel _ _
+  rw [width_eq]
+  exact Nat.add_sub_cancel grammarTerms.length 1
 
 /-- A row occupies exactly `nLa` bits. A column at or above the width
 must be excluded even if the corresponding bit in the next row is set. -/

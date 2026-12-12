@@ -466,16 +466,22 @@ theorem fixpoint_settles (step : Array F2 → Array F2) (C : Array F2) (n : Nat)
       have hlt := missing_lt hx hs hle hne
       exact fixpoint_settles step C n hstep fuel (step x) hs (by omega)
 
-/-- The strings a table of `n` sets can miss number fewer than `tableFuel`
-when `n` is the number of nonterminals. -/
-theorem missing_lt_fuel (C x : Array F2) :
-    missing C (cellsUpTo (strsOf nLa) ntNames.length) x < tableFuel := by
+/-- Keep the sizes variable while comparing the count with the height.
+Reducing the closed sizes would compute the grammar. -/
+theorem missing_lt_height (C x : Array F2) (w n : Nat) :
+    missing C (cellsUpTo (strsOf w) n) x < n * (1 + w + w * w) + 1 := by
   have h1 := List.countP_le_length
     (p := fun c : Nat × List Nat => (C.getD c.1 F2.empty).has c.2 && !(x.getD c.1 F2.empty).has c.2)
-    (l := cellsUpTo (strsOf nLa) ntNames.length)
+    (l := cellsUpTo (strsOf w) n)
   rw [length_cellsUpTo, length_strsOf] at h1
-  unfold missing tableFuel
   exact Nat.lt_add_one_of_le h1
+
+theorem fuel_eq : tableFuel = ntNames.length * (1 + nLa + nLa * nLa) + 1 := rfl
+
+theorem missing_lt_fuel (C x : Array F2) :
+    missing C (cellsUpTo (strsOf nLa) ntNames.length) x < tableFuel := by
+  rw [fuel_eq]
+  exact missing_lt_height C x nLa ntNames.length
 
 /-! ## `FIRST_2` -/
 
@@ -520,9 +526,11 @@ theorem first_bounded (C : Array F2)
 
 /-! ## `FOLLOW_2` -/
 
+theorem width_eq : nLa = grammarTerms.length + 1 := rfl
+
 theorem eofIndex_lt : eofIndex < nLa := by
-  unfold eofIndex nLa
-  exact Nat.lt_add_one_of_le (Nat.le_refl _)
+  rw [width_eq]
+  exact Nat.lt_add_one_of_le (Nat.le_refl grammarTerms.length)
 
 theorem endEnd_eps : endEnd.eps = false := rfl
 

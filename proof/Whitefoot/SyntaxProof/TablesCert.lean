@@ -121,10 +121,10 @@ def unpackK {α : Type} : List Nat → List Nat → (List PSet → α) → α
   | _, _, k => k []
 
 /-- `k (tbl.getD i PSet.none)`. -/
-def getK {α : Type} : List PSet → Nat → (PSet → α) → α
-  | [], _, k => k PSet.none
-  | p :: _, 0, k => k p
-  | _ :: ps, i + 1, k => getK ps i k
+def getK {α : Type} (xs : List PSet) (i : Nat) (k : PSet → α) : α :=
+  match xs.drop i with
+  | [] => k PSet.none
+  | p :: _ => k p
 
 /-- The set of a symbol: `2 * i` is the terminal `i`, `2 * a + 1` the
 nonterminal `a`. -/
