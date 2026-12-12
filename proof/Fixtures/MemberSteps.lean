@@ -328,4 +328,70 @@ def nextAt (c : Script) (env : Env) (m : Machine Pt) (y : StrandId) (turn : Bool
     (stepBy lateRelease releaseCovered m [1]).any fun n =>
       (n.strand? [1]).any (fun st => !st.pending.isEmpty) && nextAt lateRelease releaseCovered n [1] true
 
+/-! ## Two starts at the actual site and protection before a join -/
+
+/-- Run the one-cell child from each copy start until its return. The
+identity run determines the contribution. Compare the control, trace and
+non-cell store as well as the returned copies. -/
+def twoStarts (c : Script) (sched : List StrandId) (y : StrandId) (family : Family)
+    (w : Option Held) : Bool :=
+  (afterSteps c takeAll sched).any fun m =>
+    let p := copyPlace (y, 0) 0
+    let finish := fun (s : Machine Pt) =>
+      (alone c takeAll.solo y 4 s).find? fun x => (x.strand? y).any (·.completed)
+    match finish m, finish { m with store := m.store.setRoot p.root w } with
+    | some u, some v =>
+      let a := u.store.get? p
+      let b := v.store.get? p
+      strandOptSame (u.strand? y) (v.strand? y) && u.trace == v.trace &&
+        sameStoreB (u.store.setRoot p.root none) (v.store.setRoot p.root none) &&
+        match family, m.store.get? p with
+        | .op identity combine, some (.owned z) =>
+          heldSame (some (.owned z)) (some (.owned identity)) &&
+            match a, w with
+            | some (.owned d), some (.owned start) => heldSame b (some (.owned (combine start d)))
+            | _, _ => false
+        | .mark constant, none =>
+          (heldSame a (some (.owned constant)) && heldSame b a) || (a.isNone && heldSame b w)
+        | _, _ => false
+    | _, _ => false
+
+def innerAdds (c : Script) := twoStarts c [[], [1]] [1, 1] (.op (u8 0) addCodes) (some (.owned (u8 3)))
+
+#guard innerAdds badSum
+#guard innerAdds goodSum
+#guard twoStarts keptTarget [[], [], [0]] [0, 0] (.op (u8 0) addCodes) (some (.owned (u8 5)))
+#guard twoStarts markRelease [[], []] [0] (.mark heapMark) (some (.owned heapMark))
+#guard twoStarts markRelease [[], []] [1] (.mark heapMark) (some (.owned heapMark))
+
+/-- The launch check at one actual row. Use an explicit expected target
+and access kinds so a missing reduction cannot pass vacuously. -/
+def targetAt (c : Script) (S : Sites) (sched : List StrandId) (y : StrandId)
+    (p : Place) (kinds : List AccessKind) : Bool :=
+  (afterSteps c takeAll sched).any fun m =>
+    (m.strand? y).any fun st =>
+      match st.frames with
+      | f :: _ =>
+        match execRow st.reach (Code.rowAt c f.point f.act) m.store [] with
+        | .ok store _ (.overlap _ [cl] _) =>
+          let uses := cl.reductionAccesses st.reach
+          uses.map (·.kind) == kinds &&
+            uses.all fun a =>
+              a.place == p && localB [m.store, store] f.act st.reach.redirect p &&
+              a.defined store (if a.writes then st.writes else st.reach.holding) &&
+              m.members.all fun (z, k) =>
+                !k.taken || !z.isPrefixOf f.origin || accessCoveredB S m z k a
+        | _ => false
+      | [] => false
+
+def outerTarget (c : Script) (S : Sites) :=
+  targetAt c S [[], []] [0] (v ([], 0) "C") [.read, .write]
+
+#guard outerTarget lostTarget lostSites
+#guard outerTarget lostTarget keptSites
+#guard outerTarget keptTarget keptSites
+#guard targetAt nestedAccumulation nestedSites [[], []] [0] (copyPlace ([0], 0) 0) [.read, .write]
+#guard targetAt markRelease (oneSite markReleaseViews) [[]] [] (v ([], 0) "M") [.write]
+#guard targetAt emptyCell (oneSite emptyCellViews) [[]] [] (v ([], 0) "C") [.read, .write]
+
 end Probe.MemberSteps
