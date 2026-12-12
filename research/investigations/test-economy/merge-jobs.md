@@ -7,6 +7,72 @@ duration per round, the sum of job durations, and elapsed time including
 queues and dependent jobs. Keep rounds with and without the I/O and
 sanitizer jobs separate.
 
+## Two rounds from the merge queue
+
+Times from the engine's `timed_jobs` for the first requests of the full
+workflows. Job seconds run from start to completion. The elapsed column
+runs from the creation of the first job to the finish of the last. It
+includes runner queues and jobs before and after the longest one. It
+excludes waiting for the merge slot and the merge itself.
+
+| Revision | Scope | Longest job | Seconds | Elapsed s | Total job-min |
+|---|---|---|---:|---:|---:|
+| `358b6a11a24a` | including I/O and sanitizers | Windows | 483 | 509 | 100.80 |
+| `edd13ac61f22` | without either | unit 3 | 443 | 500 | 55.27 |
+
+In the [I/O run](https://github.com/Ming-Research/Whitefoot/actions/runs/48520838840),
+Windows was created at second 13 and queued for 2 s. The results job was
+created at second 498, queued for 4 s and ran for 7 s. In the
+[other round's gate](https://github.com/Ming-Research/Whitefoot/actions/runs/48574834263),
+unit 3 was created at second 35 and queued for 3 s. The final job was
+created at second 482, queued for 3 s and ran for 15 s. A limit on the
+longest job does not give the same limit on elapsed time.
+
+Four jobs **in the same passing round** on `358b6a11a24a` exceeded the
+target even counting only the build and tests shown. The remainder is
+job seconds less those components, including checkout, setup and result
+handling. In Windows it also includes the native probes. Build and test
+times use the log fields described below.
+
+| Job | ID | CPU | Job s | Build s | Test s | Remainder s |
+|---|---|---|---:|---:|---:|---:|
+| [unit 4](https://github.com/Ming-Research/Whitefoot/actions/runs/48520838878/job/149063089359) | 149063089359 | 6973P-C | 373 | 218.57 | 142.36 | 12.07 |
+| [receipts](https://github.com/Ming-Research/Whitefoot/actions/runs/48520838878/job/149063089274) | 149063089274 | 7763 | 355 | 139.60 | 204.77 | 10.63 |
+| [tsan conformance 1/3](https://github.com/Ming-Research/Whitefoot/actions/runs/48520838875/job/149062945573) | 149062945573 | 7763 | 330 | 137 | 167.64 | about 25 |
+| [Windows](https://github.com/Ming-Research/Whitefoot/actions/runs/48520838840/job/149062966124) | 149062966124 | 7763 | 483 | 312.23 | 44.21 cases + 20.56 links | 106.00 |
+
+The implication for Windows is arithmetic. Even if all the 106 s could
+be removed, the remaining 377 s need to fall by more than 77 s. With the
+cases and links unchanged, keeping everything in one job would leave
+less than 129.23 s for a build on that runner.
+
+## Frequency across runners
+
+Whitefoot, December 8 00:00 through December 12 02:05 PST (end excluded),
+2026. Take `timed` readings of `source = 'full'` and `again = 0`, keeping
+the first reading of a GitHub run ID. Join `timed_jobs` by work and
+position, filter by job creation in that window, then take jobs whose
+own result passed. A job can pass when another job in its round failed.
+The columns count jobs, including all parts of each family.
+
+| Job | Count | At least 300 s | Minimum s | Median s | Maximum s |
+|---|---:|---:|---:|---:|---:|
+| Windows | 21 | 21 | 345 | 425 | 497 |
+| unit | 223 | 198 | 256 | 332 | 451 |
+| corpus receipts | 56 | 25 | 238 | 296 | 393 |
+| sanitizer conformance | 126 | 39 | 230 | 287.5 | 379 |
+| corpus rest | 56 | 3 | 184 | 237.5 | 309 |
+| sanitizer programs | 42 | 1 | 191 | 248.5 | 300 |
+| Linux I/O | 21 | 0 | 172 | 220 | 259 |
+
+In all 15 rounds with six workflows, both I/O and sanitizer jobs and
+only passing results among the jobs that reported one, at least one unit
+part, Windows and at least one sanitizer job each reached 300 s. Windows
+was longest in 12 rounds, unit in three. The median longest job was 428 s,
+the median total 96.22 job-minutes and the median elapsed time 479 s.
+The largest single runner queue was 4 s. Those rounds cannot be brought
+under five minutes by speeding up the longest job alone.
+
 ## Where the time went on edd13ac61f22
 
 These are existing Actions logs, in seconds. The December 10 gate
