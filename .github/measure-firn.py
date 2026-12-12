@@ -38,9 +38,10 @@ the compiler's own uncertainty, the candidate's are what its change did.
 
 Every step a phase takes is timed (`Account`): each line it prints on standard error says what the step was, and its
 seconds by the clock and, for a run of the compiler, the processor seconds of the compiler's process tree; the same rows
-are added to `details/steps.tsv` in the directory the sides of a slice share. The measurement workflow uploads that
-file on success. The rows of a prepare call are also appended to the run's step summary (`$GITHUB_STEP_SUMMARY`) where
-the harness gives one.
+are added to `details/steps.tsv` in the directory the sides of a slice share. After timing succeeds, the workflow can
+publish the file in the slice's separate details artifact. A staging or upload failure produces a warning and leaves
+a valid timing CSV usable by the engine. The rows of a prepare call also go to the run's step summary
+(`$GITHUB_STEP_SUMMARY`) where the harness gives one.
 
 An argument the request gives and this file does not know is refused with the words it knows.
 """

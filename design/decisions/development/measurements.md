@@ -21,7 +21,7 @@ The interpreter's instruction sample, the firn profile and the placement study's
 - rejected: an agent proposed deleting all six diagnostics, so that a measurement is only ratios; the owner rejected it, because a diagnostic a person reads, such as an instruction's share, would have to be written again.
 
 ### decision measurements-publish-selected-details
-A successful measurement publishes the research files its script selects as a separate artifact of its slice.
+After timing succeeds, a slice can publish script-selected files as a separate artifact, with staging or upload failures reported as warnings and a valid timing CSV still usable by the engine.
 - rejected: an agent proposed keeping successful commands' standard output and error; the architect rejected it for the owner, because researchers would have to extract the relevant records from build and debug logs.
 
 ### decision data-placement-is-not-controlled-in-a-measurement
