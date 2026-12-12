@@ -463,3 +463,16 @@ rule. The verdict passed without an overrun, starting and finishing in
 the same second at the Actions API's precision. This dispatch omitted
 the call input, so Actions skipped result generation and upload.
 [Production run](https://github.com/Ming-Research/Whitefoot/actions/runs/49001192056)
+
+The full production dispatch from `9796bf194` passed both hosts and uploaded
+`test-results`. On EPYC 9V45 the Windows job queued for 3 s and ran for 190 s,
+finishing 193 s after job creation. It built the native images in 5.07 s,
+built Rust in 113.65 s, ran the same 33 passing cases in 28.47 s and
+completed the three link checks in 11.93 s. The parallel group took 154.40 s.
+The Windows budget verdict passed without an overrun and finished in the
+same second at the Actions API's precision. Linux was the last host to
+finish. The result job queued for 2 s and ran for 11 s, with the artifact
+upload finishing within one second. The upload was ready 271 s after
+dispatch and the result job completed at 273 s. The five-minute target
+held for this run and missed on the two EPYC 7763 samples above.
+[Full production run](https://github.com/Ming-Research/Whitefoot/actions/runs/49002143551)
