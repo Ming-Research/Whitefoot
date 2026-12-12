@@ -4,6 +4,7 @@ import Whitefoot.OwnProofs.Joins
 import Whitefoot.OwnProofs.NodeAcceptance
 import Whitefoot.OwnProofs.Overlap
 import Whitefoot.OwnProofs.Store
+import Whitefoot.RelProofs
 
 /-!
 # Part L4, block F, part 3 (#930): a call and a return keep the frame invariant
@@ -915,11 +916,10 @@ private theorem split_last {α : Type} {es : List α} {e : α} (he : es.getLast?
       rw [List.getLast?_cons_cons] at he
       exact congrArg (List.cons x) (ih he)
 
-/-- A difference in the two base types can only pass through a range.
-A one-place selection cannot be the result of a range-forming step. -/
-private theorem SelectedArgument.single {p : RPlace Ty} {q : Place}
-    (h : SelectedArgument c val st store act sa p (.ref q)) (hr : p.formsRange = true) : False := by
-  have hc : concretize c.tc val store act p = some (.one q) := resolvePlace_concrete h.selected
+/-- A one-place selection cannot be the result of a range-forming step.
+This applies to both a written prefix and the argument passed. -/
+private theorem single_not_range {p : RPlace Ty} {q : Place} {tc : TypeCells Ty}
+    (hc : concretize tc val store act p = some (.one q)) (hr : p.formsRange = true) : False := by
   obtain ⟨r, steps⟩ := p
   simp only [RPlace.formsRange] at hr
   cases hl : steps.getLast? with
@@ -940,7 +940,7 @@ private theorem ReferenceAt.forParameter {p : RPlace Ty} {u t : Ty} {v : Held} {
   · exact hv
   cases v with
   | owned _ => exact False.elim hv
-  | ref q => exact False.elim (h.single hr)
+  | ref q => exact False.elim (single_not_range (q := q) (resolvePlace_concrete h.selected) hr)
   | range b es =>
     obtain ⟨hok, e, hu, hall⟩ := hv
     exact ⟨hok, e, he.symm.trans hu, hall⟩
@@ -1171,6 +1171,431 @@ private theorem ReferenceAt.slice {rt : Root → Option Ty} {base : Place} {es :
   simp only [rangeHeldOk, Bool.and_eq_true]
   exact ⟨List.all_eq_true.mpr (fun q hq => List.all_eq_true.mp hok.1 q (sub.subset hq)),
     distinct_of_nodup (List.Pairwise.sublist sub (ov_distinct_nodup es hok.2))⟩
+
+/-! ## Values selected inside an argument
+
+The recursive checks of a field and an occupied slot use the parent's
+remaining fuel. A reference to the child checks it with its own size.
+The two checks agree on success once the new fuel covers the child. -/
+
+section
+variable {tc : TypeCells Ty} {n m : Nat}
+
+omit [DecidableEq Ty] in
+private theorem refuel_fields
+    (lower : ∀ t (v : Owned), v.size ≤ m → fitsF tc n t v [] = true → fitsF tc m t v [] = true)
+    (ts : List Ty) (ps : Parts) (k : Nat) (hs : ps.size ≤ m)
+    (h : partsFitF (fitsF tc n) [] k ts ps = true) :
+    partsFitF (fitsF tc m) [] k ts ps = true := by
+  induction ts generalizing k ps with
+  | nil => cases ps <;> exact h
+  | cons t ts ih =>
+    cases ps with
+    | nil => cases h
+    | vacant r => simp [partsFitF, pathsUnder] at h
+    | full w r =>
+      simp only [Parts.size] at hs
+      simp [partsFitF, pathsUnder] at h ⊢
+      exact ⟨lower t w (by omega) h.1, ih r (k + 1) (by omega) h.2⟩
+
+omit [DecidableEq Ty] in
+private theorem refuel_slots
+    (lower : ∀ t (v : Owned), v.size ≤ m → fitsF tc n t v [] = true → fitsF tc m t v [] = true)
+    (e : Ty) (ps : Parts) (k : Nat) (hs : ps.size ≤ m)
+    (h : slotsFitF (fitsF tc n e) [] k ps = true) :
+    slotsFitF (fitsF tc m e) [] k ps = true := by
+  cases ps with
+  | nil => rfl
+  | vacant r =>
+    simp only [Parts.size] at hs
+    exact refuel_slots lower e r (k + 1) (by omega) h
+  | full w r =>
+    simp only [Parts.size] at hs
+    simp [slotsFitF, pathsUnder] at h ⊢
+    exact ⟨lower e w (by omega) h.1, refuel_slots lower e r (k + 1) (by omega) h.2⟩
+termination_by ps.length
+decreasing_by all_goals simp [Parts.length]
+
+omit [DecidableEq Ty] in
+private theorem refuel_fit (n m : Nat) (t : Ty) (v : Owned) (hs : v.size ≤ m)
+    (h : fitsF tc n t v [] = true) : fitsF tc m t v [] = true := by
+  induction n generalizing m t v with
+  | zero => cases h
+  | succ n ih =>
+    cases m with
+    | zero => cases v <;> simp [Owned.size] at hs
+    | succ m =>
+      cases v with
+      | agg heap tag ps =>
+        have bound : ps.size ≤ m := by simp only [Owned.size] at hs; omega
+        simp only [fitsF, show ([] : List Path).contains [] = false from rfl,
+          Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at h ⊢
+        refine ⟨h.1, ?_⟩
+        have hb := h.2
+        cases he : tc.elem t with
+        | some e =>
+          simp only [he, pathsUnder, List.filterMap_nil, Bool.and_eq_true] at hb
+          simp only [pathsUnder, List.filterMap_nil, Bool.and_eq_true]
+          refine ⟨hb.1, ?_⟩
+          have slots := hb.2
+          split at slots
+          · simp only [Parts.size, Owned.size] at bound
+            refine refuel_slots (ih m) e _ 0 ?_ slots
+            omega
+          · cases slots
+        | none =>
+          cases hv : tc.variants t with
+          | nil =>
+            simp only [he, hv] at hb
+            exact refuel_fields (ih m) _ _ _ bound hb
+          | cons fs rest =>
+            cases ht : (fs :: rest)[tag]? with
+            | none => simp [he, hv, ht] at hb
+            | some fields =>
+              simp only [he, hv, ht] at hb
+              exact refuel_fields (ih m) _ _ _ bound hb
+      | _ => exact h
+
+omit [DecidableEq Ty] in
+private theorem field_at_fit {ts : List Ty} {ps : Parts} {k i : Nat} {u : Ty}
+    (hf : partsFitF (fitsF tc n) [] k ts ps = true) (hi : ts[i]? = some u) :
+    ∃ w, ps.get? i = some (some w) ∧ fitsTy tc u w = true := by
+  induction ts generalizing ps k i with
+  | nil => simp at hi
+  | cons t ts ih =>
+    cases ps with
+    | nil => cases hf
+    | vacant r => simp [partsFitF, pathsUnder] at hf
+    | full w r =>
+      simp [partsFitF, pathsUnder] at hf
+      cases i with
+      | zero =>
+        have eq : t = u := Option.some.inj hi
+        subst u
+        exact ⟨w, rfl, refuel_fit n (w.size + 1) t w (by omega) hf.1⟩
+      | succ i => exact ih (ps := r) (k := k + 1) (i := i) hf.2 hi
+
+omit [DecidableEq Ty] in
+private theorem occupied_fit {e : Ty} {ps : Parts} {k i : Nat} {v : Owned}
+    (hf : slotsFitF (fitsF tc n e) [] k ps = true) (hg : ps.get? i = some (some v)) :
+    fitsTy tc e v = true := by
+  induction i generalizing ps k with
+  | zero =>
+    cases ps <;> simp [Parts.get?] at hg
+    subst v
+    simp [slotsFitF, pathsUnder] at hf
+    exact refuel_fit n _ e _ (Nat.le_succ _) hf.1
+  | succ i ih =>
+    cases ps with
+    | nil => cases hg
+    | vacant r => exact ih (ps := r) (k := k + 1) hf hg
+    | full w r => exact ih (ps := r) (k := k + 1) (Bool.and_eq_true_iff.mp hf).2 hg
+
+end
+
+section
+variable {tc : TypeCells Ty} {t u e : Ty} {rt : Root → Option Ty}
+  {q : Place} {v w : Owned} {heap : Bool} {tag i : Nat} {ps : Parts}
+
+omit [DecidableEq Ty] in
+private theorem aggregate_field_fit
+    (hf : fitsTy tc t (.agg heap tag ps) = true) (he : tc.elem t = none)
+    (hi : partTy tc t (.agg heap tag ps) i = some u) :
+    ∃ w, (Owned.agg heap tag ps).at? [i] = some w ∧ fitsTy tc u w = true := by
+  simp only [fitsTy, fitsF, show ([] : List Path).contains [] = false from rfl,
+    Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, he] at hf
+  have hb := hf.2
+  cases hv : tc.variants t with
+  | nil =>
+    simp only [partTy, hv] at hi
+    simp only [hv] at hb
+    obtain ⟨w, hget, hfit⟩ := field_at_fit hb hi
+    exact ⟨w, by simp [Owned.at?, hget], hfit⟩
+  | cons fs rest =>
+    cases ht : (fs :: rest)[tag]? with
+    | none => simp [hv, ht] at hb
+    | some fields =>
+      simp only [partTy, hv, ht, Option.getD_some] at hi
+      simp only [hv, ht] at hb
+      obtain ⟨w, hget, hfit⟩ := field_at_fit hb hi
+      exact ⟨w, by simp [Owned.at?, hget], hfit⟩
+
+omit [DecidableEq Ty] in
+private theorem storage_fit (hf : fitsTy tc t (.agg heap tag ps) = true) (he : tc.elem t = some e) :
+    windowShaped tc t (.agg heap tag ps) = true ∧
+    ∀ j w, (Owned.agg heap tag ps).at? [Layout.slots, j] = some w → fitsTy tc e w = true := by
+  simp only [fitsTy, fitsF, show ([] : List Path).contains [] = false from rfl,
+    Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, he, pathsUnder, List.filterMap_nil] at hf
+  obtain ⟨hw, hs⟩ := hf.2
+  refine ⟨hw, ?_⟩
+  intro j w ha
+  split at hs
+  · simp only [Layout.slots, Owned.at?, Parts.get?] at ha
+    split at ha
+    · rename_i a hg
+      have eq : a = w := Option.some.inj ha
+      subst w
+      exact occupied_fit hs hg
+    · cases ha
+  · cases hs
+
+omit [DecidableEq Ty] in
+private theorem measure_at_fit (hw : windowShaped tc t v = true)
+    (hm : i < Layout.slots) (hp : tc.primitive tc.word = true) :
+    ∃ w, v.at? [i] = some w ∧ fitsTy tc tc.word w = true := by
+  unfold windowShaped windowShapedExcept at hw
+  split at hw
+  · have hi : i = 0 ∨ i = 1 ∨ i = 2 := by unfold Layout.slots at hm; omega
+    rcases hi with rfl | rfl | rfl <;> simp [Owned.at?, Parts.get?, fitsTy, fitsF, hp]
+  · cases hw
+
+private theorem TargetAt.value (h : TargetAt tc store rt t q) :
+    ∃ v, store.get? q = some (.owned v) ∧ fitsTy tc t v = true := by
+  have hf := h.fits
+  simp only [holdsFitExcept, exemptUnder, List.filterMap_nil,
+    show ([] : List Path).contains [] = false from rfl, Bool.false_or] at hf
+  split at hf
+  · rename_i v hg
+    exact ⟨v, hg, hf⟩
+  · cases hf
+
+private theorem TargetAt.aggregate (h : TargetAt tc store rt t q)
+    (hp : tc.primitive t = false) (hh : tc.handle t = false) :
+    ∃ heap tag ps, store.get? q = some (.owned (.agg heap tag ps)) ∧
+      fitsTy tc t (.agg heap tag ps) = true := by
+  obtain ⟨v, hg, hf⟩ := h.value
+  cases v with
+  | agg heap tag ps => exact ⟨heap, tag, ps, hg, hf⟩
+  | _ => simp [fitsTy, fitsF, hp, hh] at hf
+
+omit [DecidableEq Ty] in
+/-- Existence of the parent supplies the active root. The read of the
+child gives the remaining prefix and the last part's bound. -/
+private theorem child_present (h : store.placeExists q = true)
+    (hg : store.get? q = some (.owned v)) (hw : v.at? [i] = some w) :
+    store.placeExists (q.below [i]) = true := by
+  simp only [Store.placeExists, Bool.and_eq_true, List.all_eq_true] at h ⊢
+  refine ⟨⟨h.1.1, ?_⟩, ?_⟩
+  · intro n hn
+    simp [Place.below] at hn
+    change store.holds ⟨q.root, (q.path ++ [i]).take n⟩ = true
+    rw [List.take_append_of_le_length (by omega : n ≤ q.path.length)]
+    by_cases he : n = q.path.length
+    · subst n
+      simp [Store.holds, hg]
+    exact h.1.2 n (List.mem_range.mpr (by omega))
+  · cases v with
+    | agg heap tag ps =>
+      simp only [Owned.at?] at hw
+      split at hw
+      · rename_i a ha
+        have bound := rel_parts_get?_lt ps i (some a) ha
+        simp [Place.below, hg, bound]
+      · cases hw
+    | _ => cases hw
+
+omit [DecidableEq Ty] in
+private theorem child_read {path : Path} (h : store.placeExists q = true)
+    (hg : store.get? q = some (.owned v)) (hw : v.at? path = some w) :
+    store.placeExists (q.below path) = true ∧ store.get? (q.below path) = some (.owned w) := by
+  induction path generalizing q v with
+  | nil =>
+    have eq : v = w := Option.some.inj hw
+    subst w
+    simpa [Place.below] using And.intro h hg
+  | cons i rest ih =>
+    rw [show i :: rest = [i] ++ rest from rfl, ov_at?_append] at hw
+    obtain ⟨a, ha, hw⟩ := Option.bind_eq_some_iff.mp hw
+    have hga : store.get? (q.below [i]) = some (.owned a) := by rw [ov_get_below hg, ha]; rfl
+    simpa [Place.below] using ih (child_present h hg ha) hga hw
+
+end
+
+/-! ## Relative paths inside a reference argument
+
+When reading further through a selected value, keep the path from its
+original binding. The type of a nested part must still be its type
+there, including when a step spans both the slots and an element. -/
+
+section
+variable {tc : TypeCells Ty} {t u e : Ty} {rt : Root → Option Ty}
+  {q : Place} {v w : Owned} {heap : Bool} {tag i : Nat} {ps : Parts}
+
+private structure SubtreeAt (tc : TypeCells Ty) (store : Store) (rt : Root → Option Ty)
+    (t : Ty) (q : Place) : Prop extends TargetAt tc store rt t q where
+  below : ∀ v, store.get? q = some (.owned v) → ∀ path w, v.at? path = some w →
+    ∀ u, typeAtPath tc t v path = some u → typedAt tc store rt u (q.below path) = true
+
+private theorem SubtreeAt.root {r : Root} (h : TargetAt tc store rt t ⟨r, []⟩) :
+    SubtreeAt tc store rt t ⟨r, []⟩ := by
+  refine ⟨h, ?_⟩
+  intro v hg path w _ u ht
+  have hr : rt r = some t ∨ ∃ x, r = .constant x := by
+    have decl (a : Root) :
+        (match rt a with
+        | some b => typeUnder tc store b ⟨a, []⟩ ⟨a, []⟩ == some t
+        | none => false) = true → rt a = some t := by
+      cases rt a <;> simp [typeUnder, ov_covers_refl]
+    cases r with
+    | constant x => exact .inr ⟨x, rfl⟩
+    | _ => exact .inl (decl _ h.typed)
+  rcases hr with hr | ⟨x, rfl⟩
+  · cases path with
+    | nil =>
+      have eq : t = u := Option.some.inj ht
+      subst u
+      exact h.typed
+    | cons a rest =>
+      have hu : typeUnder tc store t ⟨r, []⟩ ((Place.mk r []).below (a :: rest)) = some u := by
+        unfold typeUnder
+        rw [ov_covers_below]
+        simp [Place.below, hg, ht]
+      cases r <;> simp [typedAt, hr, hu]
+  · rfl
+
+private theorem SubtreeAt.project {path : Path} (h : SubtreeAt tc store rt t q)
+    (hg : store.get? q = some (.owned v)) (hw : v.at? path = some w) (hf : fitsTy tc u w = true)
+    (hp : ∀ s z, w.at? s = some z → typeAtPath tc t v (path ++ s) = typeAtPath tc u w s) :
+    SubtreeAt tc store rt u (q.below path) := by
+  obtain ⟨hex, hget⟩ := child_read h.present hg hw
+  have ht : typeAtPath tc t v path = some u := by
+    simpa only [List.append_nil, typeAtPath] using hp [] w rfl
+  refine ⟨⟨hex, ?_, h.below v hg path w hw u ht⟩, ?_⟩
+  · simpa [holdsFitExcept, exemptUnder, hget, fitsTyExcept, fitsTy] using hf
+  · intro a ha s z hz b hb
+    have eq : a = w := Held.owned.inj (Option.some.inj (ha.symm.trans hget))
+    subst a
+    have hread : v.at? (path ++ s) = some z := by rw [ov_at?_append, hw]; exact hz
+    have hty := h.below v hg (path ++ s) z hread b ((hp s z hz).trans hb)
+    simpa only [Place.below, List.append_assoc] using hty
+
+private theorem SubtreeAt.part (h : SubtreeAt tc store rt t q)
+    (hg : store.get? q = some (.owned (.agg heap tag ps))) (he : tc.elem t = none)
+    (hi : partTy tc t (.agg heap tag ps) i = some u) :
+    SubtreeAt tc store rt u (q.below [i]) := by
+  obtain ⟨v, hv, hf⟩ := h.toTargetAt.value
+  have eq := Held.owned.inj (Option.some.inj (hv.symm.trans hg))
+  subst v
+  obtain ⟨w, hw, hfit⟩ := aggregate_field_fit hf he hi
+  refine h.project hg hw hfit ?_
+  intro s z _
+  cases s <;> simp [typeAtPath, he, hi, hw]
+
+private theorem SubtreeAt.measure (h : SubtreeAt tc store rt t q)
+    (he : tc.elem t = some e) (hp : tc.primitive t = false) (hh : tc.handle t = false)
+    (hm : i < Layout.slots) (hw : tc.primitive tc.word = true) :
+    SubtreeAt tc store rt tc.word (q.below [i]) := by
+  obtain ⟨_, _, _, hg, hf⟩ := h.toTargetAt.aggregate hp hh
+  obtain ⟨w, hget, hfit⟩ := measure_at_fit (storage_fit hf he).1 hm hw
+  refine h.project hg hget hfit ?_
+  intro s z hz
+  cases s with
+  | nil => simp [typeAtPath, he, hm]
+  | cons j rest =>
+    cases w with
+    | agg .. => simp [fitsTy, fitsF, hw] at hfit
+    | _ => cases hz
+
+private theorem SubtreeAt.storage {len head cap : Nat} (h : SubtreeAt tc store rt t q)
+    (he : tc.elem t = some e) (hd : descriptor store q = some (len, head, cap)) :
+    ∃ v, store.get? q = some (.owned v) ∧ windowShaped tc t v = true ∧
+      ∀ j w, v.at? [Layout.slots, j] = some w → fitsTy tc e w = true := by
+  obtain ⟨v, hg, hf⟩ := h.toTargetAt.value
+  have hl := (ov_desc_words hd).1
+  unfold wordAt at hl
+  rw [ov_get_below hg] at hl
+  cases v with
+  | agg heap tag ps => exact ⟨_, hg, storage_fit hf he⟩
+  | _ => simp [Owned.at?] at hl
+
+private theorem SubtreeAt.slot {len head cap k : Nat} (h : SubtreeAt tc store rt t q)
+    (he : tc.elem t = some e) (hd : descriptor store q = some (len, head, cap)) (hk : k < len) :
+    SubtreeAt tc store rt e (q.below [Layout.slots, (tc.subscript t).slot head cap k]) := by
+  obtain ⟨v, hg, hw, fit⟩ := h.storage he hd
+  obtain ⟨w, hget⟩ := window_slot hw hg hd hk
+  refine h.project hg hget (fit _ w hget) ?_
+  intro s z _
+  cases s <;> simp [typeAtPath, he, hget]
+
+private theorem SubtreeAt.interval {len head cap lo hi : Nat} (h : SubtreeAt tc store rt t q)
+    (hl : LawfulSubscripts tc) (hinj : (tc.subscript t).injective = true)
+    (he : tc.elem t = some e) (hd : descriptor store q = some (len, head, cap)) (hb : hi ≤ len) :
+    ReferenceAt tc store rt t (.range q (slotPlaces (tc.subscript t) q head cap (offsets lo hi))) := by
+  obtain ⟨v, hg, hw, _⟩ := h.storage he hd
+  have bound (k) (hk : k ∈ offsets lo hi) : k < len := Nat.lt_of_lt_of_le (mem_offsets.mp hk).2 hb
+  refine ReferenceAt.slots hl hinj he ?_ (ov_offsets_nodup lo hi) ?_
+  · exact fun k hk => Nat.lt_of_lt_of_le (bound k hk) (ov_shape_le hw hg hd)
+  · exact fun k hk => (h.slot he hd (bound k hk)).toTargetAt
+
+end
+
+section
+variable {rt : Root → Option Ty} {p : RPlace Ty} {t u w : Ty} {q : Place} {v : Held} {n i : Nat}
+
+/-- The offset exception in the argument typing check only applies to
+a list of already selected elements, never to a descriptor read. -/
+private theorem TypedArgument.storageAt {s : StepR Ty} {a : Ty} (ht : TypedArgument c t p)
+    (hs : p.steps[n]? = some s) (hb : s.baseTy? = some a)
+    (hp : ArgumentPoint c val store act (p.take n) u (.one q)) : u = a := by
+  have check := List.all_eq_true.mp ht.storage n (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hs).1)
+  have hprev :
+      (match (p.take n).steps.getLast? with
+       | some (.range ..) | some (.page ..) | some (.segAll _) | some (.segment ..) => true
+       | _ => false) = false := by
+    have hnr := single_not_range hp.selection
+    unfold RPlace.formsRange at hnr
+    revert hnr
+    cases (p.take n).steps.getLast? with
+    | none => simp
+    | some prev => cases prev <;> simp
+  cases s <;> simp [StepR.baseTy?] at hb
+  all_goals subst a; simpa [hs, hprev, hp.type] using check
+
+private theorem TypedArgument.fieldAt (ht : TypedArgument c t p)
+    (hs : p.steps[n]? = some (.field i)) (hp : ArgumentPoint c val store act (p.take n) u (.one q))
+    (hw : stepTy c.tc u (.field i) = some w) (h : SubtreeAt c.tc store rt u q) :
+    SubtreeAt c.tc store rt w (q.below [i]) := by
+  obtain ⟨hp', hh, he, lookup⟩ := ht.field hs hp hw
+  obtain ⟨heap, tag, ps, hg, _⟩ := h.toTargetAt.aggregate hp' hh
+  exact h.part hg he (lookup heap tag ps)
+
+private theorem TypedArgument.payloadAt {tag : Nat} (ht : TypedArgument c t p)
+    (arg : SelectedArgument c val st store act sa p v)
+    (hs : p.steps[n]? = some (.payload tag i)) (hp : ArgumentPoint c val store act (p.take n) u (.one q))
+    (hw : stepTy c.tc u (.payload tag i) = some w) (h : SubtreeAt c.tc store rt u q) :
+    SubtreeAt c.tc store rt w (q.below [i]) := by
+  obtain ⟨he, _, _, hg, hi⟩ := ht.payload arg hs hp hw
+  exact h.part hg he hi
+
+private theorem TypedArgument.measureAt (ht : TypedArgument c t p)
+    (hs : p.steps[n]? = some (.measure i)) (hp : ArgumentPoint c val store act (p.take n) u (.one q))
+    (h : SubtreeAt c.tc store rt u q) : SubtreeAt c.tc store rt c.tc.word (q.below [i]) := by
+  have hm := List.all_eq_true.mp ht.measures n (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hs).1)
+  simp [hs, hp.type] at hm
+  obtain ⟨⟨⟨⟨he, hpr⟩, hh⟩, hi⟩, hw⟩ := hm
+  obtain ⟨e, he⟩ := Option.isSome_iff_exists.mp he
+  exact h.measure he hpr hh hi hw
+
+private theorem TypedArgument.indexAt {a : Ty} {k : Sym} {sel : Sel} (ht : TypedArgument c t p)
+    (arg : SelectedArgument c val st store act sa p v)
+    (hs : p.steps[n]? = some (.index a k)) (hp : ArgumentPoint c val store act (p.take n) u (.one q))
+    (hw : stepTy c.tc u (.index a k) = some w)
+    (hsel : selStep c.tc val store (.one q) (.index a k) = some sel)
+    (h : SubtreeAt c.tc store rt u q) :
+    ∃ r, sel = .one r ∧ SubtreeAt c.tc store rt w r := by
+  have eq : u = a := ht.storageAt (a := a) hs rfl hp
+  subst a
+  obtain ⟨len, hl, hk⟩ := arg.indexBound hs hp
+  cases hd : descriptor store q with
+  | none => simp [selStep, hd] at hsel
+  | some d =>
+    obtain ⟨n', head, cap⟩ := d
+    have en : len = n' := Option.some.inj (hl.symm.trans (ov_desc_words hd).1)
+    subst n'
+    simp [selStep, hd, slotPlaces] at hsel
+    exact ⟨_, hsel.symm, h.slot (e := w) hw hd hk⟩
+
+end
 
 private def ArgumentMatch (c : Ctx Ty) (val : Valuation) (st store : Store) (act : ActId)
     (sa : AState Ty) (t : Ty) (v : Held) : Arg Ty → Prop
@@ -2885,7 +3310,7 @@ private theorem Realized.Reached.atEntry {fn : Nat} {b : Body Ty} {frames : List
     intro x hx hv
     exact (Joins.from_entry (j := 0) (xs := (entryState b).holders)
       (ys := summaryAt extra 0) hx hv).1
-  exact ⟨fn, 0, b, _, hn, hb, ha, ht.agrees (Joins.entry_good b) hf⟩
+  exact ⟨fn, 0, b, _, hn, hb, ha, ht.agrees (Joins.entry_good (allow := fun _ => True) b) hf⟩
 
 /-- Read both halves of realization at the body and input state
 already identified by the running frame. -/
