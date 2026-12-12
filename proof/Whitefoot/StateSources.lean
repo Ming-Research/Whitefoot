@@ -1056,6 +1056,17 @@ def constantFormed (st : State σ) (k : String) : Bool :=
       | some ⟨_, .ver .base, actual⟩ => σ.sameTy actual ty
       | _ => false
 
+/-- Placing a declaration must neither change an earlier address nor
+start an entry-store comparison for a version left by another input. -/
+def placementFresh (st : State σ) (root : String) : Bool :=
+  (st.rootVer root).isNone && !st.has (entryVerName root) &&
+    st.nodes.all fun n =>
+      match n.kind with
+      | .val (.ref ts) => ts.all (·.root != root)
+      | .val (.slot _ src _) | .val (.projection _ src)
+      | .ver (.slots _ src _ _) | .ver (.region _ src _) => src.root != root
+      | _ => true
+
 def referencePath (st : State σ) (root : String) (path : SPath) (ty : σ.Ty) : Bool :=
   path.subscripts.all st.readsVal && (st.versionType root path).any fun selected =>
     (σ.referent ty).any (σ.sameTy selected)
@@ -1114,7 +1125,7 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
     let targets := st.targetsOf st.nodes.length s
     st.fresh name && st.readsVal s && !targets.isEmpty && targets.all fun t =>
       t.capture == .plain && st.referencePath t.root (t.path ++ [.payload variant field]) ty
-  | .declare _ root v ver => st.fresh ver && (st.rootVer root).isNone && st.readsVal v
+  | .declare _ root v ver => st.fresh ver && st.placementFresh root && st.readsVal v
   | .write root place w ver =>
     st.fresh ver && st.capturePath root place && st.writeReads w &&
       ((st.projectionOf root).isNone || (match place with | .index _ :: _ => true | _ => false))
