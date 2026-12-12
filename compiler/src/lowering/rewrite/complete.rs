@@ -213,7 +213,6 @@ pub(crate) fn complete<'c>(
         // split, so the chunk's groups are selected as the body's, before its
         // captures are pruned.
         chunk.overlaps = groups.select(&chunk, context, symbol);
-        validated(&chunk)?;
         let reconstructions = signature
             .captures
             .iter()
@@ -236,6 +235,7 @@ pub(crate) fn complete<'c>(
         } else {
             vec![true; signature.captures.len()]
         };
+        validated(&chunk)?;
         for reduction in &mut reductions {
             for at in [&mut reduction.capture, &mut reduction.private, &mut reduction.count] {
                 *at = needed.get(..*at).ok_or(RewriteFailure::malformed())?.iter().filter(|needed| **needed).count();
