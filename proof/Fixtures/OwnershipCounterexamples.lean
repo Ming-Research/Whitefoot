@@ -4576,7 +4576,11 @@ def rowClauses (L : Lowered) (pt : Pt) : Option (Bool × Bool × Bool × Bool ×
 which ends the reference variable `r`, and then forms `s` at the target `r`
 was passed on entry, written as a root of its own (`SRoot.refParam`), which
 asks nothing of the variable `r` (`accessRejection` reads a holder only
-through a binding's referent step). The frame invariant says nothing of the
+through a binding's referent step). The fixture lowering resolves no place
+rooted at a parameter's target, so the patch gives the node's row: the
+formation's one access, the write of `s`, with the reference `r` was passed,
+which the node's judgment reads from the entry binding (`resolveFormation`,
+`rootSel`). The frame invariant says nothing of the
 entry target of a parameter the row does not reach (`entryTargetsFit`,
 `entriesTyped`), and that target no longer exists. A source place reaches a
 parameter's target only through the parameter's variable [REF-1]; the row's
@@ -4598,7 +4602,10 @@ def directEntryTarget : Lowered :=
         nd [.formRef "s" ⟨.refParam "r", []⟩] [2],
         nd [.scopeExit [["s"]]] [3],
         nd [retUnit] []] }],
-    facts := [(0, .variant (B "e") 0)] }
+    facts := [(0, .variant (B "e") 0)],
+    patch := [((1, 1), fun _ =>
+      .write (Place.binding ([], 1) "s") (.ref ((Place.binding oneAct "e").below [0, Layout.slots, 1]))
+        (.finish (.goto (1, 2))))] }
 
 /-- Whether the analysis holds the reference variable `r` invalid after node 0
 of `f`. -/
@@ -4611,6 +4618,11 @@ def directEntryEnded : Option Bool := do
 #eval expectEq "directEntryTarget meets the judged premises, realizes every step and holds r invalid"
   (judgedPremisesHold directEntryTarget, realizedThroughout (checkRun directEntryTarget), directEntryEnded)
   (true, true, some true)
+#eval expectEq "directEntryTarget's formation runs, and its first unrealized step"
+  ((match stepAt directEntryTarget (1, 1) with
+    | some (_, _, .ok ..) => true
+    | _ => false), firstUnrealized directEntryTarget)
+  (true, none)
 #eval expectEq "directEntryTarget's findings on its rows' statements" (checkRun directEntryTarget).rowStatements
   [("RowLastBinding", "function 1 node 1: s")]
 #eval expectEq "directEntryTarget's frames that do not agree" ((checkRun directEntryTarget).of "FrameAgrees")
@@ -4646,6 +4658,43 @@ def callAfterPop (i : Nat) : Lowered :=
   [[], ["function 1 node 0"]]
 #eval expectEq "callAfterPop's nodes not formed" ([0, 1].map fun i => unformedNodes (callAfterPop i))
   [[(0, 1)], [(0, 1)]]
+
+/-- Whether an event forms a reference: it binds a reference variable, or it
+is a call or an update with a reference argument. -/
+def formsRef (e : Ev T) : Bool :=
+  !e.boundRefs.isEmpty ||
+    match e with
+    | .call _ args .. | .update _ _ args _ => args.any fun
+      | .ref _ => true
+      | .own _ => false
+    | _ => false
+
+/-- The nodes of a program, as points, with an event that forms a reference
+after an event of its node that binds none: the nodes the clause planned for
+`nodeFormed` refuses. -/
+def lateFormations (L : Lowered) : List Pt :=
+  (List.range L.prog.length).flatMap fun fn =>
+    match L.prog[fn]? with
+    | none => []
+    | some b =>
+      (List.range b.nodes.length).filterMap fun j =>
+        match b.nodes[j]? with
+        | some node =>
+          let late := (List.range node.evs.length).any fun k =>
+            match node.evs[k]? with
+            | some e => formsRef e && (node.evs.take k).any fun e' => e'.boundRefs.isEmpty
+            | none => false
+          if late then some (fn, j) else none
+        | none => none
+
+/- No accepted case forms a reference, a call's or an update's argument
+included, after an event of its node that binds none. -/
+#eval expectEq "the accepted cases with a formation after an event that binds no reference"
+  ((cases.filter (·.modelRule.isNone)).filterMap fun c =>
+    if (lateFormations c.low).isEmpty then none else some (c.id.getD "probe", lateFormations c.low))
+  ([] : List (String × List Pt))
+#eval expectEq "bindAfterPop's and callAfterPop's nodes with a late formation"
+  (lateFormations (bindAfterPop 1), lateFormations (callAfterPop 1)) ([(0, 1)], [(0, 1)])
 
 /-! ### The roots of the references a state holds valid
 
