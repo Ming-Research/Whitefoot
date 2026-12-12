@@ -364,7 +364,7 @@ MemberLineage L12 open
 # #1120 ConcurrencyProof/MemberPlaceSources.lean
 MemberPlaceSources L12 open
 # #1121 ConcurrencyProof/MemberOrdinaryPlaces.lean
-MemberOrdinaryPlaces L12 open
+MemberOrdinaryPlaces L12 proved memberOrdinaryPlaces
 # #1122 ConcurrencyProof/MemberObjectPlaces.lean
 MemberObjectPlaces L12 open
 # #1032 ConcurrencyProof/MemberPlaces.lean composes the five place statements.
