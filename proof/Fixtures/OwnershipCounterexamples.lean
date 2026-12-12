@@ -3102,6 +3102,16 @@ def rebindAcrossRoots : Body T :=
 #guard rebindEdge { rebindAtEntry with nodes := [nd [.formRef "r" (via "r")] [] (some 0)] } 0
   (.binding oneAct (entryName "r"), .ref ⟨.constant "Y", []⟩) == some (true, true)
 
+/-- Isolate the path condition from the type and bounds of the selected
+elements. Only the leading step through the reference parameter resolves. -/
+def bindingFormed (e : Ev T) : Bool :=
+  nodeFormed { tc := cells, pr := fun _ _ => false, body := rebindAtEntry, node := 0 } {} [e]
+
+#guard !bindingFormed (.formRange "s" (via "r" [.deref]) 0 1)
+#guard !bindingFormed (.selectRef (via "r" [.field 0, .deref]) 0 [("s", 0)])
+#guard bindingFormed (.formRange "s" (via "r") 0 1)
+#guard bindingFormed (.selectRef (via "r" [.field 0]) 0 [("s", 0)])
+
 /-! ## A reference to an object's state that outlives the handle's scope
 
 `OwedStepAgrees` and `StaticValidityIsRefValid`. `r = &h.state` is accepted
