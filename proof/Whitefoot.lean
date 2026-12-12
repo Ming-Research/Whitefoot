@@ -143,6 +143,11 @@ import Whitefoot.ConcurrencyProof.MemberPlaces
 import Whitefoot.ConcurrencyProof.MemberRows
 import Whitefoot.ConcurrencyProof.MemberPending
 import Whitefoot.ConcurrencyProof.MemberTransfer
+import Whitefoot.ConcurrencyProof.JoinLaunch
+import Whitefoot.ConcurrencyProof.JoinAvailable
+import Whitefoot.ConcurrencyProof.JoinReduce
+import Whitefoot.ConcurrencyProof.JoinReplay
+import Whitefoot.ConcurrencyProof.JoinOrder
 import Whitefoot.ConcurrencyProof.MemberJoin
 import Whitefoot.ConcurrencyProof.MemberPrefixes
 import Whitefoot.ConcurrencyProof.MemberDefined

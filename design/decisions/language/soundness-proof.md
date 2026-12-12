@@ -129,6 +129,10 @@ The five parts of the taken member proof cover premises and composition, place p
 Place protection for taken members has six parts, one composing five statements about the write footprint, strand lineage, access sources, ordinary places and objects.
 - rejected: an agent proposed proving place protection in one item to share local lemmas and avoid five interfaces; the architect rejected it for the owner, because a delay in any part would hold up all the others and prevent independent checks and merges.
 
+### decision nested-join-proof-has-six-parts
+The nested join proof has six parts, shared premises and composition, launch correspondence, available locations, reduction and cleanup, one child's replay and replay in member order.
+- rejected: an agent proposed proving all six parts in one change; the architect rejected it for the owner, because the other concurrency proofs would wait for the corrected premises and the five proofs could not be reviewed and merged independently.
+
 ### decision member-transfers-keep-the-launch
 The ordinary and join statements keep the member's launch through steps and nested joins, and the prefix family assigns each child the launch its starter saved.
 - replaced: allowing the successor to choose a launch anew was on main; the architect changed it for the owner, because paths to one machine can have different launches (data: `research/investigations/spec-redesign/LEAN-L12-PROOF.md`).
