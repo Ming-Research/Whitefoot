@@ -26,10 +26,8 @@ join them:
   and the five statements `ConcurrencyProof/MemberPlaces.lean` uses to
   derive the place component.
 
-#494, the model of calls and effects, adds two steps of the host: the
-production of a host call's outcome, and the termination. When it merges they
-join the class of rows. A constructor it adds to `Control`, `Pending` or `Mode`
-does not compile here until it has a class.
+Host outcomes and termination belong to the class of rows. Each new
+constructor of `Control`, `Pending` or `Mode` needs a class.
 -/
 
 namespace Kernel
@@ -870,14 +868,16 @@ def MemberSite.Starts (b : MemberSite P) (z : StrandId) (k : MemberKey) : Prop :
   (z, k) ∉ b.before.members ∧ (z, k) ∈ b.start.members
 
 /-- The starter remains suspended with its frames and their activations.
-The child carries its starter's redirects below its own copies. -/
-def MemberSite.Joining (b : MemberSite P) (u : Machine P) (z : StrandId) : Prop :=
+The child's redirects include the starter's and reach the member under
+comparison through any intervening launches. -/
+def MemberSite.Joining (b : MemberSite P) (u : Machine P) (z : StrandId) (r : StrandReach) : Prop :=
   ∃ child parent ids, u.strand? z = some child ∧ child.completed = false ∧
     child.starter = b.starter.id ∧ u.strand? child.starter = some parent ∧
     parent.mode = .joining ids b.cells b.next ∧ z ∈ ids ∧
     parent.frames = b.starter.frames ∧ (∀ f ∈ parent.frames, f.act ∈ u.store.acts) ∧
     parent.reach = b.starter.reach ∧ child.reach.holding = parent.reach.holding ∧
     child.reach.readOnly = parent.reach.readOnly ∧ parent.reach.redirect <:+ child.redirect ∧
+    child.redirect <:+ r.redirect ∧
     ∀ i cl, b.cells[i]? = some cl → (cl.cell, copyPlace (z, 0) i) ∈ child.redirect
 
 section
@@ -903,7 +903,7 @@ structure MemberHistory (c : C) (env : Env) (start m : Machine P) (y : StrandId)
   launch : ∃ b : MemberSite P, b.Occurs c env m ∧ b.start = start ∧ b.Starts y k
   ancestors : ∀ z l, (z, l) ∈ start.members → l.taken = true → z <+: y →
     ∃ b : MemberSite P, b.Occurs c env m ∧ b.Starts z l ∧ Reaches c env b.start start ∧
-      ∀ u, Reaches c env start u → Reaches c env u m → b.Joining u z
+      ∀ u, Reaches c env start u → Reaches c env u m → b.Joining u z st.reach
   live : ∀ u, Reaches c env start u → Reaches c env u m →
     ∃ t, u.strand? y = some t ∧ t.completed = false ∧ t.reach = st.reach ∧
       (∀ f ∈ t.frames, y <+: f.act.1 ∧ f.act ∈ u.store.acts) ∧
@@ -936,15 +936,15 @@ def MemberSavedPlace (c : C) (env : Env) (start m : Machine P) (y : StrandId)
         t.pending = .release a.place walk :: rest ∧ a.kind = .consume))
 
 /-- An operand of the isolated row, a destination of its control, or
-the initial write of an object. Only an operand needs earlier reads to
-select a frozen value or word. -/
-def MemberRowPlace (c : C) (n next : Machine P) (t : Strand P) (a : Access) : Prop :=
+the initial write of an object. Frame agreement transports selection to
+the actual store. The earlier handle reads belong to the isolated row. -/
+def MemberRowPlace (c : C) (m n next : Machine P) (t : Strand P) (a : Access) : Prop :=
   ∃ f fs store evs ctl, t.frames = f :: fs ∧ t.pending = [] ∧
     execRow t.reach (Code.rowAt c f.point f.act) n.store [] = .ok store evs ctl ∧
-    ((∃ p prior rest, a.place = t.reached p ∧ LocalTo [n.store] f.act t.reach.redirect a.place ∧
+    ((∃ p prior rest, a.place = t.reached p ∧ LocalTo [m.store] f.act t.reach.redirect a.place ∧
         RowEvent.accesses evs = prior ++ a :: rest ∧ HandleSource n t f prior a.place ∧
         (∀ r ∈ prior, ∃ e ∈ stepEvents n next, e.kind = .access r)) ∨
-     (∃ p ∈ ctl.places, a.place = t.reached p ∧ LocalTo [n.store] f.act t.reach.redirect p ∧
+     (∃ p ∈ ctl.places, a.place = t.reached p ∧ LocalTo [m.store] f.act t.reach.redirect p ∧
         a.kind = .write ∧ a.claim = false ∧ a.admitted t.writes = true) ∨
      (∃ kind walk value dest resume, ctl = .create kind walk value dest resume ∧
         let o := (f.origin, (n.counts f.origin).creations)
@@ -963,7 +963,7 @@ def MemberSources (c : C) (env : Env) (V : Views Q) (den : Denotes Q)
              ¬ (act ∈ n.store.acts ↔ act ∈ next.store.acts)) ∨
           (∃ e ∈ stepEvents n next, ∃ a, e.kind = .access a ∧ p = a.place ∧
             (∀ x ∈ start.members, x ∈ next.members) ∧ EnclosingCover V den next y a ∧
-            (MemberRowPlace c n next t a ∨ MemberSavedPlace c env start m y t a))))
+            (MemberRowPlace c m n next t a ∨ MemberSavedPlace c env start m y t a))))
 
 /-- The same interval as `OutsidePreserves`, before applying the frame. -/
 def OutsideFootprint (c : C) (env : Env) (start m : Machine P) (y : StrandId) (p : Place) : Prop :=

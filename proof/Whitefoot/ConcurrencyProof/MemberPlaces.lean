@@ -59,6 +59,15 @@ private theorem agrees {start m n : Machine P} {y : StrandId} {k : MemberKey} {s
   subst r
   exact agree p storage kept
 
+/-- A mark can write and an operation also reads, even with no
+contributions. Both use the target selected by the starter. -/
+private theorem reductionPlace (st : Strand P) (cl : Cell) (a : Access)
+    (h : a ∈ cl.reductionAccesses st.reach) : a.place = st.reached cl.cell := by
+  cases family : cl.family <;> simp [Cell.reductionAccesses, family] at h
+  · rcases h with rfl | rfl <;> rfl
+  · subst a
+    rfl
+
 theorem memberPlacesStable_of (frame : MemberPlaceFrame) (lineage : MemberLineage)
     (sources : MemberPlaceSources) (ordinary : MemberOrdinaryPlaces)
     (objects : MemberObjectPlaces) : MemberPlacesStable := by
@@ -80,5 +89,18 @@ theorem memberPlacesStable_of (frame : MemberPlaceFrame) (lineage : MemberLineag
     | binding | constant | state => exact base p need (by rw [root]; trivial)
     | frozen o => exact agrees pos need (kept p need ⟨o, .inl root⟩)
     | word o => exact agrees pos need (kept p need ⟨o, .inr root⟩)
+  · intro b ids n wait
+    obtain ⟨start, paused⟩ := wait.paused
+    obtain ⟨before, s, path, first, through, fresh, born, _⟩ := paused.birth
+    obtain ⟨entry, _, _, _, _, _, _, launch, rest⟩ := wait.launch
+    have birth : MemberStart c env m y k start :=
+      ⟨before, s, path, first, appendPath through (.step _ _ _ _ launch rest), fresh, born, taken⟩
+    have hist := lineage C P Q c env J V den T m facts y k st start member taken running
+      wait.current unfinished birth
+    have apart := (ordinary C P Q c env J V den T m facts y k st start hist).2 b ids n wait
+      through (facts.sites b wait.launch).1
+    intro cl listed a access
+    rw [reductionPlace b.starter cl a access]
+    exact preserves frame (entry.tail launch) (apart cl listed)
 
 end Kernel
