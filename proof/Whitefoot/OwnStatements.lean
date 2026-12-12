@@ -349,7 +349,7 @@ def edgeMovesFit {P : Type} (tc : TypeCells Ty) (b : Body Ty) (act : ActId) (rea
       match p.root, p.steps with
       | .binding _, _ :: _ =>
         match execRow reach (Row.beforeAccess point k row) initial [] with
-        | .ok before _ _ => projectedMoveFits tc b act before p a.place (acc.drop (k + 1))
+        | .ok before _ _ => projectedMoveFits tc b act before p a.place []
         | .stuck _ => false
       | _, _ => true
 
