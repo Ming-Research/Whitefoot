@@ -3026,8 +3026,9 @@ def nestedRebuild (stage : Bool) : Lowered :=
 
 def checkRebuild (what : String) (L : Lowered) (ends : List Nat) : IO Unit := do
   let r := checkRun L
-  expectEq what (premisesHold L, r.exit, r.findings, r.releasedOnce, r.handleEnds)
-    (true, some 0, [], true, ends.map (fun i => ([], i)))
+  expectEq what (premisesHold L, programReleasesOwners cells L.pr L.prog, r.exit,
+      r.findings, r.releasedOnce, r.handleEnds)
+    (true, true, some 0, [], true, ends.map (fun i => ([], i)))
 
 #eval checkRebuild "staged owner" stagedRebuild []
 #eval expectEq "frame agreement before and after releasing the old owner"
@@ -3091,6 +3092,74 @@ def claimBeforeExit : Lowered :=
 #eval expectEq "agreement after the claim and scope end" (trailAt claimBeforeExit (0, 5))
   [(1, false), (0, false)]
 #eval expectEq "claim used to bind a reference" (firstUnrealized claimBeforeExit) (some "function 0 node 3")
+
+/-! ## A claim at a self transfer
+
+The old binding of p ended on the preceding scope exit. Even when the new
+reference has the same target, the handoff needs a fresh binding record.
+A claim emits none, whether it writes the value or leaves it in place. -/
+
+/-- Replace the first whole write to x by a claim. -/
+def claimWholeWrite (x : String) (write : Bool) : Row Pt → Row Pt
+  | .read p k => .read p fun h => claimWholeWrite x write (k h)
+  | .consume p k => .consume p fun h => claimWholeWrite x write (k h)
+  | .write p v next =>
+    if (match p with
+        | ⟨.binding _ y, []⟩ => y == x
+        | _ => false) then
+      .claim p (fun _ => if write then some v else none) (fun _ => next)
+    else .write p v (claimWholeWrite x write next)
+  | row => row
+
+def claimAtHandoff (write : Bool) : Lowered :=
+  { twoKindsTransfer with patch := [((1, 2), claimWholeWrite "p" write)] }
+
+/-- Inspect the trace on either side of the handoff, with the same target
+in the parameter and its entry binding. -/
+def handoffRecord (L : Lowered) : Option (Bool × Bool × Bool) := do
+  let (m, f, .ok _ _ _) ← stepAt L (1, 2) | none
+  let (m', g) ← stepAfter L (1, 2)
+  let p := Root.binding f.act "p"
+  guard (g.point == (1, 0) && g.act == f.act && entryHeldAt L (1, 2) == some true)
+  guard (heldTargets m.store p == [Place.binding ([], 0) "x"] &&
+    heldTargets m'.store p == heldTargets m.store p && (lastBind m.trace p).isSome)
+  return (refValid m.trace p, lastBind m.trace p == lastBind m'.trace p, refValid m'.trace p)
+
+#guard handoffRecord twoKindsTransfer == some (false, false, true)
+
+def checkHandoffClaim (write : Bool) : IO Unit := do
+  let L := claimAtHandoff write
+  let r := checkRun L
+  expectEq "claim at the handoff, before and after" (premisesHold L, handoffRecord L,
+    (r.of "FrameAgrees").head?, (r.of "StaticValidityIsRefValid").head?)
+    (true, some (false, true, false), some "function 1 node 0", some "function 1 node 0: p")
+  expectEq (if write then "claim writes the reference" else "claim keeps the old reference")
+    (firstUnrealized L) (some "function 1 node 2")
+
+#eval checkHandoffClaim true
+#eval checkHandoffClaim false
+
+/-- A claim can still replace a scalar while the same node binds r to y. -/
+def scalarBesideRef : Lowered :=
+  { prog := [{
+      locals := [("x", "u64", .own), ("y", "u64", .own), ("r", "u64", .ref)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (u 1))), .init "y" (.leaf (lit (u 3)))] [1],
+        nd [.formRef "r" (B "y"), .assign (B "x") (.leaf (lit (u 2))), .scopeExit []] [2],
+        nd [.scopeExit [["x", "y", "r"]]] [3],
+        nd [retStatus 0] []] }],
+    patch := [((0, 1), claimWholeWrite "x" true)] }
+
+#guard (match stepAt scalarBesideRef (0, 1) with
+  | some (m, f, .ok store evs _) =>
+    let x := Place.binding f.act "x"
+    (m.store.get? x).map natOf == some 1 && (store.get? x).map natOf == some 2 &&
+      (RowEvent.accesses evs).any (fun a => a.claim && a.place == x) &&
+      evs.any (fun
+        | .refBind r ts _ => r == .binding f.act "r" && ts == [Place.binding f.act "y"]
+        | _ => false)
+  | _ => false)
+#eval checkRebuild "scalar claim beside a reference binding" scalarBesideRef []
 
 /-! ## A referent step on an owned root
 

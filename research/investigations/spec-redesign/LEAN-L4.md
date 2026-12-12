@@ -1369,6 +1369,20 @@ ordinary rebinding still passes. Reuse the checks where those parts supply
 them. The experiment does not establish that every reference in an
 arbitrary store has a matching trace record.
 
+#### A reference parameter handed back to the same target
+
+Does excluding claims at `Ev.boundRefs` suffice when a self transfer
+rebinds a reference parameter? Compare `twoKindsTransfer` with two changes
+to its write of `p` alone. One claim writes the same reference as the
+transfer (#920's `claimedTransfer`). The other writes nothing, leaving
+the same target in place. The preceding scope exit still ends `p`.
+Check the last binding and validity before and after the handoff, entry
+target agreement, the first unrealized row and agreement on reentry.
+Reject a condition that admits either claim with the expired record, or
+that refuses an ordinary transfer or a claim that changes a scalar beside
+the formation of a different reference. Also check the graph premise
+`programReleasesOwners` separately on the staged runs.
+
 ### Block B's corrections (#815)
 
 `OverlapSound` and `SameOrDisjointSound` quantify over every pair of resolved
