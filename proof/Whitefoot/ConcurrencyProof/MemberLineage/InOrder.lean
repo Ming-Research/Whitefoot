@@ -80,7 +80,7 @@ theorem Executing.order
   obtain ⟨new, key, _⟩ := a.newRecord hx absent
   refine ⟨g.fresh r.stack.head.owner.used a.next new, ?_⟩
   intro taken
-  have : k.taken = false := congrArg MemberKey.taken key
-  contradiction
+  have inOrder : k.taken = false := congrArg MemberKey.taken key
+  exact False.elim (Bool.false_ne_true (inOrder.symm.trans taken))
 
 end Kernel.Lineage
