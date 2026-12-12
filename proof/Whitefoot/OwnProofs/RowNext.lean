@@ -1901,7 +1901,7 @@ theorem gotoStepAgrees_of_obligations
       rw [hs] at roots
       obtain ⟨ne, _⟩ := List.getElem?_eq_some_iff.mp hnd
       have enter := Joins.entry_transfer ne (Realized.ins_of_stateAt hb ha')
-      apply enter.agrees (Joins.entry_good (allow := fun _ => True) b)
+      apply enter.agrees (Joins.entry_good (allow := fun _ => True) b (fun _ => trivial))
       refine SelfTransfer.Handoff.agrees (P := P) (Ty := Ty) {
         c := ctxAt R.tc (R.pr fn) b j, fn, a, val := R.val m f,
         rt := R.rootTy st.frames, m, s, act := f.act, store, es := evs, reach := st.reach,
