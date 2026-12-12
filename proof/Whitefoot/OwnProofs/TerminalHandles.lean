@@ -3,9 +3,10 @@ import Whitefoot.OwnProofs.Handles
 /-!
 # Part L4, block H, part 4 (#1039) — handles at termination
 
-`Realized.TerminalHandles` takes the row conclusions and the count along
-the execution. To apply the trace balance, the terminal argument must
-cover both live objects and objects whose state has been consumed.
+`terminalHandles` uses the return-row conclusion and the count at the
+last machine. Each handle still held there would have to be in the state
+of a newer object with a positive count. The next creation number bounds
+that chain. The trace balance then gives equality even for dead objects.
 -/
 
 namespace Kernel
@@ -352,7 +353,7 @@ private theorem Safe.claims (h : Safe m fs ps) (as : List Access) :
     apply ih
     split <;> (try split) <;> try exact h
     rename_i ob ho
-    apply h.replace ho {ob with claims := ob.claims + 1} (h.table _ _ ho) h.jobs
+    apply h.replace ho {ob with claims := ob.claims + 1} (h.table _ ob ho) h.jobs
     intro q hq
     unfold Retained at hq ⊢
     rw [count_set ho]
@@ -400,7 +401,7 @@ private theorem Safe.create (h : Safe m fs []) (v : Owned) (walk : Owned → Lis
     intro q hq
     by_cases he : q = o
     · subst q; exact .inl new
-    · simpa only [Retained, Machine.outstanding, look, if_neg he] using hq
+    · simpa [Retained, Machine.outstanding, look, he] using hq
   have hx : Safe x fs [] 1 := by
     refine ⟨h.running, h.one, h.solo, h.origins, h.jobs, ?_, ?_, ?_, ?_⟩
     · intro q z hz
@@ -412,11 +413,12 @@ private theorem Safe.create (h : Safe m fs []) (v : Owned) (walk : Owned → Lis
       rcases List.mem_append.mp hz with old | fresh
       · exact Nat.lt_succ_of_lt (h.older _ _ old)
       · cases List.mem_singleton.mp fresh; exact Nat.lt_succ_self _
-    · refine (h.roots.mono hk (fun _ ha => ha)).set ?_
+    · refine (h.roots.mono (gs := fs) hk (fun _ ha => ha)).set
+        (r := .state o) (w := some (.owned v)) ?_
       intro u hu
       cases hu
       exact ⟨Or.inl new, hv⟩
-    · apply below_set (s := m.store)
+    · refine below_set (s := m.store) ?_ (.state o) (some (.owned v)) ?_
       · intro a ha; exact Nat.lt_succ_of_lt (h.below a ha)
       · intro u hu; cases hu
         exact fun a ha => Nat.lt_succ_of_lt (hv a ha)
@@ -580,7 +582,7 @@ private theorem Safe.consume {p : Place} {walk : Owned → List ObjId}
       simp only [Store.put, hv] at hp
       obtain ⟨u, hu, rfl⟩ := Option.map_eq_some_iff.mp hp
       have old := hr.entries _ _ (root_mem hv)
-      apply hr.set
+      refine hr.set (r := r) (w := some (.owned u)) ?_
       intro x hx
       cases hx
       cases r <;> try exact old
@@ -656,7 +658,7 @@ private theorem Safe.finish {f : Frame P} (h : Safe m [f] []) (clear : Clear m.s
   have strands : t.strands = [st] := (Machine.emit_strands _ _ _).trans hst
   have held (o : ObjId) : handlesHeld t o = (storeHandles m.store).count o := by
     simp [handlesHeld, storeHandles, strands, he, hs, Held.handleList, hv, clean.mode,
-      clean.result, clean.holding, Mode.begun, List.filter_cons]
+      clean.holding, Mode.begun, List.filter_cons]
     split <;> simp [clean.result]
   have step : ∀ o, 0 < m.outstanding o →
       o.2 < (m.counts []).creations ∧ ∃ q : ObjId, o.2 < q.2 ∧ 0 < m.outstanding q := by
