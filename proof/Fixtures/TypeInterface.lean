@@ -82,7 +82,8 @@ private def localErrors (second : String) : List String :=
 
 -- Omitting the function or exchanging the arguments preserves the Ty projection.
 private def wrapArgument (xs : List Argument) : Bool :=
-  let d : DeclView := { kind := .struct, name := "Wrap", site := cat 2 10,
+  let d : DeclView := {
+    kind := .struct, name := "Wrap", site := cat 2 10,
     header := { generics := [{ name := "T" }, { name := "act", kind := "fn", fnSig := some {} }] } }
   let p := constructed [.decl d]
   let sc := NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
@@ -97,7 +98,8 @@ private def wrapArgument (xs : List Argument) : Bool :=
 -- Strip only the reference wrapper, retaining the nominal and its arguments.
 private def signatureWords : List TyW :=
   let elem := tyN "Option" [tyP "u8"]
-  let sig : FnSigW := { params := [{ name := "a", kind := "&", ty := tyN "Run" [elem] }],
+  let sig : FnSigW := {
+    params := [{ name := "a", kind := "&", ty := tyN "Run" [elem] }],
     results := [{ name := "r", ty := tyN "Box" [tyP "u8"] }] }
   let d := fnView "apply" { generics := [{ name := "pick", kind := "fn", fnSig := some sig }] } [] (cat 2 9)
   let sc := NameScope.of fixtureParams l3Fixture (constructed [.decl d]) bundleModule constructedFile d
@@ -108,7 +110,8 @@ private def signatureWords : List TyW :=
 -- The function mentions only Buffer<n>. The subtraction is in its field.
 private def bufferFaults (n : Nat) : List (String × Site) :=
   let c : ConstW := { left := .name "n", op := some ("-", "", .num 1) }
-  let d : DeclView := { kind := .struct, name := "Buffer", site := cat 2 10,
+  let d : DeclView := {
+    kind := .struct, name := "Buffer", site := cat 2 10,
     header := { generics := [{ name := "n", kind := "const", ty := tyP "u64" }] },
     fields := [{ name := "data", site := cat 12 25, ty := tyN "Array" [tyP "u8", [.const c]] }] }
   let p := constructed [.decl d]

@@ -78,7 +78,7 @@ def WrittenItem (sc : NameScope) (pt : Point) (s : Site) (w : Modules.TyW) : Pro
 /-- Read a member in its interface and rename the interface parameters
 into the introducing header, including earlier groups' offsets. -/
 def MemberUse (sc : NameScope) (s : Site) (a : Argument) : Prop :=
-  s = sc.d.site ∧ ∃ (gi : Nat) g, sc.d.header.generics[gi]? = some g ∧
+  s = sc.d.site ∧ ∃ gi : Nat, ∃ g, sc.d.header.generics[gi]? = some g ∧
     ∃ r isc, groupScope sc g = some (r, isc) ∧ ∃ mem ∈ isc.d.members,
       ∃ w b, w ∈ signatureTypes mem.sig ∧ ItemAt isc none mem.site w b ∧
         substitute (forwards sc gi g) b = some a
