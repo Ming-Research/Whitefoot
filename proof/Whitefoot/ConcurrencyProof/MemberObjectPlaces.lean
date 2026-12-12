@@ -915,26 +915,24 @@ private theorem returned {env : Env} {t : Strand P} {f : Frame P} {fs : List (Fr
     (target : Target o r) (rest : Frames t.id fs) (owed : Queue r (life m o) t.pending)
     (move : applyControl env m t f fs (.ret result) accs eff = .next n e) :
     Quiet o r m n := by
-  simp only [applyControl] at move
-  split at move <;> try contradiction
-  split at move
-  · cases move; exact Quiet.endRun _ _
-  split at move <;> try contradiction
-  split at move <;> try contradiction
-  split at move <;> try contradiction
   cases fs with
   | nil =>
-    cases move
-    exact Quiet.strand _ ⟨rest, owed⟩
+    simp only [applyControl] at move
+    repeat' split at move
+    all_goals first
+      | (cases move; done)
+      | (cases move; exact Quiet.endRun _ _)
+      | (cases move; exact Quiet.strand _ ⟨rest, owed⟩)
   | cons g gs =>
     let b := m.emit t.id (activationEnd m.store f.act)
     have q : Quiet o r m {b with store := b.store.dropActivation f.act} :=
       (Quiet.emit t.id (noEnds m.store f.act)).trans (Quiet.store _ (dropRoot target _ _))
-    simp only at move
-    split at move <;> try contradiction
-    rename_i u write
-    cases move
-    exact (q.trans (Quiet.writes target write)).set _ ⟨rest, owed⟩
+    simp only [applyControl] at move
+    repeat' split at move
+    all_goals first
+      | (cases move; done)
+      | (cases move; exact Quiet.endRun _ _)
+      | (rename_i _ write; cases move; exact (q.trans (Quiet.writes target write)).set _ ⟨rest, owed⟩)
 
 private theorem launches {env : Env} {t : Strand P} {f : Frame P} {fs : List (Frame P)}
     {accs : List Access} {eff e : List Effect} {entries : List (P × List (String × Held))}
@@ -1006,12 +1004,12 @@ private theorem control {env : Env} {t : Strand P} {f : Frame P} {fs : List (Fra
     rename_i denied
     cases move
     refine Quiet.action ?_ ok
-    refine Quiet.set ?_ _ ⟨Frames.cons head rest,
-      (owed.append (releasesAllowed (t := t)
-        (rel := rel.map fun (p, w) => (t.reached p, w)) ok.target (by simpa using denied))).append ?_⟩
-    · refine Quiet.counts ?_ _ _ rfl
-      exact (Quiet.store _ (bindRoot ok.target _ _ _)).trans (Quiet.emit t.id (noBindings _ _))
-    · simp [Queue, Owed]
+    have releases := releasesAllowed (t := t) (l := life m o)
+      (rel := rel.map fun (p, w) => (t.reached p, w)) ok.target (by simpa using denied)
+    have drop : Queue r (life m o) [.drop f.act] := by simp [Queue, Owed]
+    refine Quiet.set ?_ _ ⟨Frames.cons head rest, owed.append (releases.append drop)⟩
+    refine Quiet.counts ?_ _ _ rfl
+    exact (Quiet.store _ (bindRoot ok.target _ _ _)).trans (Quiet.emit t.id (noBindings _ _))
   | start entry args dest next =>
     simp only [applyControl] at move
     cases move
@@ -1553,10 +1551,11 @@ private theorem Quiet.mark (q : Quiet o r m n) :
   · simp only [Machine.markHost, Array.toList_append, Array.toList_map,
       Array.toList_extract, ← Array.length_toList, tr]
     generalize m.trace.toList = xs
-    simp
+    simp only [List.drop_zero, Nat.sub_zero, List.take_left, List.drop_left, List.take_length]
+    <;> simp [List.drop_left, List.take_left]
   · intro e he
     obtain ⟨a, ha, rfl⟩ := List.mem_map.mp he
-    exact safe _ ha
+    exact safe a ha
 
 private theorem Quiet.committed (q : Quiet o r m n) (eff : List Effect) :
     Quiet o r m (commit n eff) :=
@@ -1569,6 +1568,7 @@ private theorem production (ok : Valid o r m)
   rename_i t lookup
   split at step <;> try contradiction
   split at step <;> try contradiction
+  dsimp only at step
   split at step <;> try contradiction
   rename_i u made
   cases step
@@ -1794,7 +1794,7 @@ private theorem savedAccess {t : Strand P} {a : Access} (target : Target o a.pla
       split at move <;> try contradiction
       split at move <;> try contradiction
       rename_i denied
-      simpa using denied
+      simpa [Strand.reached, Strand.writes, Strand.reach] using denied
   have ok := List.all_eq_true.mp admitted _ (List.mem_map_of_mem listed)
   rw [eq] at target
   exact (target.other (a := {kind := .consume, place := x.reached p})
