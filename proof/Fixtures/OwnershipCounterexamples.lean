@@ -5281,6 +5281,107 @@ def updateReturnAt (L : Lowered) (path : List Nat) : Bool :=
   ((checkRun redirectedUpdate).of "FrameAgrees").head? (some "function 0 node 5")
 #guard !selectionRealizes cells redirectedUpdate 4
 
+/-! ### A copying update of a field over a storage descriptor [OP-12, TYPE-12]
+
+The same field list can coexist with an element cell. Both executions
+save the exact field they read. Only the second value has a length
+at that field, which must equal its capacity. -/
+
+def pairStorageCells : TypeCells T :=
+  { selectionCells 0 false with
+    elem := fun t => if t == "Pair" then some "u64" else (selectionCells 0 false).elem t }
+
+example : LawfulCells pairStorageCells := by
+  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => rfl⟩
+  · intro t _ h c n _ i k _ _ he
+    exact he
+  · intro t _ h c i hi
+    exact hi
+  · intro t h
+    cases h
+
+def zeroFirstField (v : Owned) : Lowered :=
+  { prog := [{
+      locals := [("w", "Pair", .own)],
+      nodes := [
+        nd [.init "w" (.leaf (lit v))] [1],
+        nd [.update (at_ "w" [.field 0]) 1 [] []] [2],
+        nd [.scopeExit [["w"]]] [3], nd [retStatus 0] []] },
+    { params := [("v", "u64", .own)], result := some "u64",
+      nodes := [nd [.ret (some (.leaf (lit (u 0)))) none] []] }] }
+
+def pairFieldUpdate := zeroFirstField (strct [u 1, u 1])
+def lengthFieldUpdate := zeroFirstField (storage 1 1 0 [some (u 1)])
+
+/-- Program checks other than call typing, using the same cells as
+the frame and step checks below. -/
+def fieldUpdatePremises (tc : TypeCells T) (L : Lowered) : Bool :=
+  accepted tc L.pr L.prog && programFormed tc L.pr L.prog && programArgsApart tc L.pr L.prog &&
+    tailArgsFromParams tc L.pr L.prog && rowsCover tc L.pr L.prog && writesFromRows L.prog &&
+    refArgsApart tc L.pr L.prog && namesFormed L.prog && measuresKept tc L.pr L.prog &&
+    entryTakesNothing L.prog && constantsHeld tc L.prog (Machine.start L).store
+
+def fieldUpdateCall (tc : TypeCells T) (L : Lowered) (layout : Bool) : Bool :=
+  match stepAt L (0, 1), L.prog[0]? with
+  | some (m, f, .ok store evs (.call _ _ (some d) _)), some b =>
+    let p := at_ "w" [.field 0]
+    d == (Place.binding f.act "w").below [0] && (m.store.get? d).map natOf == some 1 &&
+      (RowEvent.accesses evs).any (fun a => a.kind == .read && !a.updateTarget && a.place == d) &&
+      (resolvePlace tc b (valOf [] f.act) store f.act p).any (Held.ref d).selects &&
+      stepsTyped tc b p && b.placeTy tc p == some "u64" && argumentLayoutTyped tc b p == layout
+  | _, _ => false
+
+/-- Check the actual waiting frame with the saved destination pending.
+The ordinary fixture's stackChecks uses the default cells. -/
+def fieldUpdateReturn (tc : TypeCells T) (L : Lowered) : Bool :=
+  match stepAt L (1, 0), nodeAt? tc L.prog L.pr 0 2 with
+  | some (m, f, .ok store evs (.ret (some (.int w sign n)))), some (c, a, _) =>
+    match m.strands.head?.map (·.frames) with
+    | some [top, g] =>
+      let d := (Place.binding g.act "w").below [0]
+      let val := valOf [] f.act
+      g.point == (0, 2) && f.dest == some d && a.live.contains "w" && n == 0 &&
+        (m.store.get? (Place.binding f.act "v")).map natOf == some 1 &&
+        stepRealizes tc val L.prog some L.pr 1 0 m.store f.act (.ok store evs (.ret (some (.int w sign n)))) &&
+        frameAgrees tc (valOf [] g.act) m.store m.trace (frameTypes L [top, g]) c.body g.act [d] [] a &&
+        waitsHeld tc L.prog L.pr m.store 0 2 g.act 1 f.act
+    | _ => false
+  | _, _ => false
+
+def fieldUpdateResumed (tc : TypeCells T) (L : Lowered) (fit : Bool) : Bool :=
+  match stepAt L (0, 2) with
+  | some (m, f, _) =>
+    let q := Place.binding f.act "w"
+    match m.store.get? q, m.store.get? (q.below [0]) with
+    | some (.owned v), some (.owned (.int _ _ n)) =>
+      n == 0 && (m.store.get? (q.below [1])).map natOf == some 1 &&
+        fitsTy tc "Pair" v == fit &&
+        ((tc.elem "Pair").isNone || (!tc.window "Pair" && !windowShaped tc "Pair" v))
+    | _, _ => false
+  | none => false
+
+#guard fieldUpdatePremises (selectionCells 0 false) pairFieldUpdate
+#guard callsTyped (selectionCells 0 false) pairFieldUpdate.prog
+#guard selectionRealizes (selectionCells 0 false) pairFieldUpdate 0
+#guard selectionAgrees (selectionCells 0 false) pairFieldUpdate (0, 1)
+#guard fieldUpdateCall (selectionCells 0 false) pairFieldUpdate true
+#guard selectionRealizes (selectionCells 0 false) pairFieldUpdate 1
+#guard selectionAgrees (selectionCells 0 false) pairFieldUpdate (1, 0)
+#guard fieldUpdateReturn (selectionCells 0 false) pairFieldUpdate
+#guard fieldUpdateResumed (selectionCells 0 false) pairFieldUpdate true
+#guard selectionAgrees (selectionCells 0 false) pairFieldUpdate (0, 2)
+
+#guard fieldUpdatePremises pairStorageCells lengthFieldUpdate
+#guard selectionRealizes pairStorageCells lengthFieldUpdate 0
+#guard selectionAgrees pairStorageCells lengthFieldUpdate (0, 1)
+#guard fieldUpdateCall pairStorageCells lengthFieldUpdate false
+#guard selectionRealizes pairStorageCells lengthFieldUpdate 1
+#guard selectionAgrees pairStorageCells lengthFieldUpdate (1, 0)
+#guard fieldUpdateReturn pairStorageCells lengthFieldUpdate
+#guard fieldUpdateResumed pairStorageCells lengthFieldUpdate false
+#guard !selectionAgrees pairStorageCells lengthFieldUpdate (0, 2)
+#guard !callsTyped pairStorageCells lengthFieldUpdate.prog
+
 /-- Remove the last element, then select a reference argument in the same node. -/
 def popThenSelect (steps : List (StepR T)) : Lowered :=
   { prog := [{
