@@ -154,6 +154,21 @@ def formRef (st : State σ) (name root : String) (path : SPath) (ty : σ.Ty) (ex
     | none => st
   | none => st
 
+/-- The selector and its operands belong to the reference's formation.
+Later selections read the captured length even if a descriptor changes. -/
+def formRange (st : State σ) (name length root : String) (path : SPath)
+    (ty : σ.Ty) (selector : Capture) (extent : Term) : State σ :=
+  match st.rootVer root with
+  | none => st
+  | some ver =>
+    let path := path.map fun s => match s with
+      | .index i => .index (st.canon i)
+      | other => other
+    let target : RefTarget := { cond := [], root, ver, path, capture := selector.canonical st.canon }
+    let st := st.addValue name (.ref [target]) ty
+    let st := st.addValue length .own (σ.int 64 false)
+    st.addFact s!"{name}:formation" [] (.rel (.cmp .eq (.name length) extent)) .formation
+
 -- spec STATE-3 711c05229c6e3288
 /-- The referent of a payload binder that a selection binds through a
 reference: the read of the scrutinee's version along the scrutinee's path
@@ -730,6 +745,7 @@ inductive Act (σ : StateSetting) where
   | constant (name c : String)
   | own (name : String) (ty : σ.Ty)
   | form (name root : String) (path : SPath) (ty : σ.Ty) (extent : Option Term)
+  | formRange (name length root : String) (path : SPath) (ty : σ.Ty) (selector : Capture) (extent : Term)
   | payloadRef (name scrutinee variant field : String) (ty : σ.Ty)
   | declare (x root v ver : String)
   | write (root : String) (place : SPath) (w : WriteKind) (ver : String)
@@ -806,6 +822,7 @@ def perform (st : State σ) : Act σ → State σ
   | .constant name c => st.constRead name c
   | .own name ty => st.addValue name .own ty
   | .form name root path ty extent => st.formRef name root path ty extent
+  | .formRange name len root path ty sel e => st.formRange name len root path ty sel e
   | .payloadRef name s v f ty => st.payloadRef name s v f ty
   | .declare x root v ver => st.declare x root v ver
   | .write root place w ver => st.write root place (st.canonWrite w) ver
@@ -870,6 +887,16 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
   | .form name root path _ extent =>
     st.fresh name && (st.rootVer root).isSome && path.subscripts.all st.readsVal &&
       (extent.map st.termReadsValues).getD true
+  | .formRange name len root path ty sel e =>
+    σ.rangeCells.isSome && (σ.referent ty).isSome && st.fresh name && st.fresh len &&
+      name != len && (st.rootVer root).isSome && path.subscripts.all st.readsVal &&
+      sel.operands.all st.readsVal && st.termReadsValues e &&
+      match sel with
+      | .plain | .formal _ => false
+      | .interval mode _ _ (some parent) =>
+        let ts := st.targetsOf st.nodes.length parent
+        !ts.isEmpty && ts.all fun t => t.root == root && t.path == path && t.capture.mode? == some mode
+      | _ => true
   | .payloadRef name s _ _ _ => st.fresh name && st.readsVal s
   | .declare _ root v ver => st.fresh ver && (st.rootVer root).isNone && st.readsVal v
   | .write root place w ver =>

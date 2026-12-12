@@ -1,4 +1,5 @@
 import Whitefoot.Contract
+import Whitefoot.TypeCells
 
 /-!
 # What the state is made of, and what it reads from other chapters (part L8)
@@ -65,10 +66,7 @@ structure ReadUse where
   selection : Option Bool -- none for a name, some atEntry for a referent
 
 /-- The two REF-4 kinds have the same ordered selection semantics. -/
-inductive RangeMode where
-  | contiguous
-  | run
-  deriving DecidableEq, Repr
+abbrev RangeMode := RangeKind
 
 /-- An interval uses the values of its two endpoints at formation. A
 subrange also records the earlier selection it slices. -/
@@ -85,6 +83,17 @@ def Capture.operands : Capture → List String
   | .interval _ l h parent => l :: h :: parent.toList
   | .page i | .segment i => [i]
   | _ => []
+
+def Capture.mode? : Capture → Option RangeMode
+  | .plain => none
+  | .interval mode .. | .formal mode => some mode
+  | .page _ | .segment _ | .all => some .contiguous
+
+def Capture.canonical (f : String → String) : Capture → Capture
+  | .interval mode lo hi parent => .interval mode (f lo) (f hi) (parent.map f)
+  | .page i => .page (f i)
+  | .segment i => .segment (f i)
+  | c => c
 
 /-- A row projection retains the terminal operation as well as the
 ordinary steps that lead to it. The arguments of a selector name
@@ -187,6 +196,9 @@ relation language reads. -/
 structure StateSetting extends RelSetting where
   /-- The prelude's `Bool`, the type of a truth value (appendix A, L13). -/
   truth : Ty
+  /-- The cells used by L4 to resolve REF-4 selectors, when this
+  fragment admits range formation. -/
+  rangeCells : Option (TypeCells Ty) := none
   /-- Whether a value is a value of a type [TYPE-12] (L3). -/
   typed : Owned → Ty → Bool
   /-- An integer type's range: its least and its greatest value [TYPE-12]

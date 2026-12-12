@@ -1,5 +1,6 @@
 import Whitefoot.StateCall
 import Whitefoot.Interpreter
+import Whitefoot.Realizes
 
 /-!
 # A program's symbolic code and the states its points hold (part L8)
@@ -232,6 +233,79 @@ def extentAt (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt
       | none => false
     | _, _ => false
 
+/-- The captured indices of a single selector are local to that
+formation. Use the same slot map and stored descriptors as L4. -/
+def selectionAt {Ty : Type} (tc : TypeCells Ty) (s : Store) (base : Place)
+    (ty : Ty) (get : String → Option Held) (selector : Capture) : Option Held := do
+  let offset : String → Option Nat := fun x => do
+    let some (.owned (.int _ _ z)) := get x | none
+    guard (0 ≤ z)
+    pure z.toNat
+  let one := fun (k : Nat) => selStep tc (fun _ => k) s (.one base)
+  let sel ← match selector with
+    | .interval mode lo hi parent => do
+      let l ← offset lo
+      let h ← offset hi
+      let (src, n) ← match parent with
+        | none => do
+          guard (tc.rangeKind ty == some mode)
+          let (n, _, _) ← descriptor s base
+          pure (Sel.one base, n)
+        | some x => do
+          let some (.range b es) := get x | none
+          guard (b == base)
+          pure (Sel.elems b es, es.length)
+      guard (l ≤ h ∧ h ≤ n)
+      selStep tc (fun i => if i == 0 then l else h) s src (.range ty 0 1)
+    | .page i => do
+      let k ← offset i
+      let (n, _, _) ← descriptor s base
+      guard (0 < tc.pageSize ty ∧ k * tc.pageSize ty < n)
+      one k (.page ty 0)
+    | .segment i => do
+      guard (tc.segmented ty)
+      let k ← offset i
+      one k (.segment ty 0)
+    | .all => do
+      guard (tc.segmented ty)
+      one 0 (.segAll ty)
+    | _ => none
+  let .elems b es := sel | none
+  return .range b es
+
+/-- Source evidence for the two new nodes, checked before adding any
+fact. Length is taken from the actual ordered capture. Even a capture of
+the correct length fails if it names different slots. -/
+def rangeAt (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ)
+    (name length root : String) (path : SPath) (ty : σ.Ty) (selector : Capture)
+    (extent : Term) : Bool := Id.run do
+  let some tc := σ.rangeCells | return false
+  let some target := σ.referent ty | return false
+  let some el := σ.element target | return false
+  let some ver := st.rootVer root | return false
+  let some baseTy := (st.tyOf ver).bind (fun t => pathTy σ t path) | return false
+  let some cellEl := tc.elem baseTy | return false
+  let some p := a.place root | return false
+  let memo := evalAll σ v st
+  let src := match st.formal? root with
+    | none => some (Held.ref p)
+    | some d => do
+      let binding ← a.place d.parameter
+      guard (σ.refValid a.history binding.root)
+      a.capture d
+  let some source := src | return false
+  let base := if path.isEmpty then some p else
+    (st.tyOf ver).bind fun t => selectedPlace σ a.store (contentIndex memo) t source path
+  let some b := base | return false
+  let some h := selectionAt tc a.store b baseTy (contentIn memo) (selector.canonical st.canon)
+    | return false
+  let some (.inr n) := derefStep h .len | return false
+  let f := frameOf σ st memo a.entry a.store a.history
+  return σ.sameTy cellEl el && captureTyped σ target selector.mode? a.store b h &&
+    sameHeld (v.own name) (some h) &&
+    sameHeld (v.own length) (some (.owned (.int 64 false (Int.ofNat n)))) &&
+    evalInt σ.toRelSetting f extent == some (Int.ofNat n)
+
 /-- The source of a direct read outside a formal's known paths. The
 original binding was valid on entry. L4 supplies the validity of the
 reference at use and L3 the selected type. -/
@@ -297,6 +371,10 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
   | .form name root path ty extent =>
     a' = a ∧ NewNodesTaken σ st v (.form name root path ty extent) ∧
       extentAt σ st v a root path ty extent = true
+  | .formRange name len root path ty sel e =>
+    a' = a ∧ NewNodesTaken σ st v (.formRange name len root path ty sel e) ∧
+      (∃ tc, σ.rangeCells = some tc ∧ LawfulCells tc) ∧
+      rangeAt σ st v a name len root path ty sel e = true
   | act => a' = a ∧ NewNodesTaken σ st v act
 
 /-- The concrete effect of a list of acts: each in turn, from the state the

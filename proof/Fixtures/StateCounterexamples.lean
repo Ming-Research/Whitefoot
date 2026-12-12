@@ -58,12 +58,32 @@ def cxTyped : Owned → T → Bool
   | .agg _ _ _, _ => true
   | _, _ => false
 
+/-- The layout exercised by range formation uses the machine's
+descriptor and slots. The relation probes also use flat arrays. -/
+def arrayCells : TypeCells T where
+  copy _ := false
+  drop _ := false
+  fields _ := []
+  variants _ := []
+  elem := tElement
+  window _ := false
+  subscript _ := { injective := true, reads := false, slot := fun _ _ i => i }
+  rangeKind t := (tElement t).map fun _ => .contiguous
+  pageSize _ := 0
+  segmentExtent _ _ _ := none
+  segmented _ := false
+  handle _ := false
+  primitive _ := false
+  releaseAction _ := false
+  word := u64
+
 /-- A setting in which `StateLaws` holds, a comparison row stating `cmp`, with
 a theory step that is sound and whose least bound `TheorySup` holds of. -/
 def cxWith (cmp : String → Option Cmp) (contra : List Rel → Bool := fun _ => false)
     (sup : List Rel → Term → Option Int := fun _ _ => none) : StateSetting :=
   { toRelSetting := RelProbe.setting
     truth := T.bool
+    rangeCells := some arrayCells
     typed := cxTyped
     range := tRange
     rowCmp := cmp
@@ -3430,6 +3450,62 @@ def published : Cx := seven.addFact "seven" [] (.rel (.cmp .eq (n "old") (lit 7)
 #guard covers published a (atSeven.supply [("new", later.get? p1)])
 #guard sameHeld ((atSeven.supply [("new", later.get? p1)]).own "new") (some (o 9))
 #guard factBad published a (atSeven.supply [("old", later.get? p1)])
+
+-- Check REF-4 on a machine array whose slots live below the descriptor.
+-- In particular the place of offset zero is not the length word.
+def storage (second : Int) : Owned :=
+  .agg false 0 (Parts.ofList [some (u 2), some (u 2), some (u 0), some (arrV [3, second])])
+def machine : ArrivalAt cx :=
+  { arriveCx [("xs", .owned (storage 7))] with history := [rootOf "r"] }
+def slot (i : Nat) : Place := (pl "xs").below [Layout.slots, i]
+def operands : Cx := ({} : Cx).applyAll
+  [.lit "data" (storage 7) (T.arr u64), .declare "xs" "xs" "data" "xs0",
+   .lit "i0" (u 0) u64, .lit "i1" (u 1) u64, .lit "i2" (u 2) u64]
+def refTy := T.ref (T.arr u64)
+def slice (lo hi : String) (parent : Option String := none) : Capture :=
+  .interval .contiguous lo hi parent
+def formSlice (c : Capture) (k : Int) : Act cx :=
+  .formRange "r" "size" "xs" [] refTy c (lit k)
+def witnessFor (es : List Place) (k : Int) := val machine []
+  [("r", .range (pl "xs") es), ("size", o k)]
+def realizesSlice (c : Capture) (es : List Place) (k : Int) : Bool :=
+  let v := witnessFor es k
+  let act := formSlice c k
+  let st := operands.perform act
+  act.formedIn operands && st.WellFormed && covers st machine v &&
+    rangeAt cx operands v machine "r" "size" "xs" [] refTy c (lit k)
+def left := slice "i0" "i1"
+def right := slice "i1" "i2"
+def whole := slice "i0" "i2"
+
+#guard realizesSlice left [slot 0] 1 && realizesSlice right [slot 1] 1
+#guard realizesSlice whole [slot 0, slot 1] 2
+#guard realizesSlice (slice "i2" "i2") [] 0
+#guard !realizesSlice left [slot 1] 1 && !realizesSlice whole [slot 1, slot 0] 2
+#guard !realizesSlice right [slot 1] 2 && !realizesSlice (slice "i2" "i1") [] 0
+#guard !(formSlice (slice "missing" "i1") 1).formedIn operands
+#guard !rangeAt cx operands (witnessFor [slot 0] 1) machine "r" "size" "xs" [] refTy
+  (.interval .run "i0" "i1" none) (lit 1)
+#guard !rangeAt cx operands (witnessFor [slot 0] 1) machine "r" "size" "xs" [] refTy left (lit 2)
+#guard [left, right].zipIdx.all fun (c, i) =>
+  let st := operands.perform (formSlice c 1)
+  let v := witnessFor [slot i] 1
+  let f := frameOf cx st (evalAll cx v st) machine.entry machine.store machine.history
+  let after := storeOf [("xs", .owned (storage 9))]
+  reads f (if i == 0 then 3 else 7) && reads { f with now := after } (if i == 0 then 3 else 9) &&
+    evalInt cx.toRelSetting { f with now := after }
+      (.index (.deref (.entry (n "r"))) (lit 0)) == some (if i == 0 then 3 else 7)
+
+def parentState := operands.perform (formSlice whole 2)
+def subslice := slice "i1" "i2" (some "r")
+def child : Act cx := .formRange "s" "length" "xs" [] refTy subslice (lit 1)
+def subVal (i : Nat) :=
+  (witnessFor [slot 0, slot 1] 2).supply
+    [("s", some (.range (pl "xs") [slot i])), ("length", some (o 1))]
+#guard child.formedIn parentState && (parentState.perform child).WellFormed
+#guard rangeAt cx parentState (subVal 1) machine "s" "length" "xs" [] refTy subslice (lit 1)
+#guard !rangeAt cx parentState (subVal 0) machine "s" "length" "xs" [] refTy subslice (lit 1)
+#guard !(formSlice subslice 1).formedIn operands
 
 end EqualExtents
 
