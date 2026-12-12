@@ -1314,7 +1314,10 @@ below. [Run 49009639233](https://github.com/Ming-Research/Whitefoot/actions/runs
 on `93ee80a6e` reported no failing guards. Both runs failed to reduce
 the concrete proofs of `ActTaken` and `CallReturned` in
 `OverlappingActuals`. Those proof errors give no evidence of a
-different executable result.
+different executable result. With the same proofs and the read-name
+escapes encoded by a single traversal of the characters, the
+[proof check on `d4132a4f9`](https://github.com/Ming-Research/Whitefoot/actions/runs/49010449402/job/150748051055)
+passed, including all ten examples and both overlapping-argument proofs.
 
 | Witness | Earlier failure | Correction and source |
 | --- | --- | --- |
@@ -1821,6 +1824,16 @@ content and fact counts matched those above. Order and formation took
 24 ms over 929 points. The probe reported the timing and counts as
 its only two problems to expose them in the fast workflow. It is
 outside the branch.
+
+After the transfer corrections the same
+[paired probe on `674794df5`](https://github.com/Ming-Research/Whitefoot/actions/runs/49010452310/job/150748058879)
+measured `d4132a4f9` over 10,000,493 arrivals. The totals were
+26,729 ms without `checkReads` and 28,560 ms with it, a difference
+of 1,831 ms in this pair. Order and formation took 13 ms over 929
+points. The endings agreed on all 91 cases and the counters above
+were unchanged. Only the two measurement reports triggered the
+probe's failure. The ordinary proof job on `d4132a4f9` passed in
+216 s.
 
 ## Density
 
