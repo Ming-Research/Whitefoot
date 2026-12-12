@@ -805,6 +805,34 @@ does not finish or the caller's binding is not written. A write there with
 those premises and no write entry would refute the shared statement for
 this model. The event graph is not an example of Whitefoot source.
 
+On `2100347f1`, [the proof check](https://github.com/Ming-Research/Whitefoot/actions/runs/48963371790)
+failed only at the expectation that `rowsCover` would exclude the instance.
+The list of missed premises was empty. The guards checked the entry, the
+program judgments, step realization through exit with status 0, agreement
+of the running frame at the assignment, the trace and the write to the
+caller's `x` from 1 to 7 with no `writes` entry. The remaining premises
+follow by inspection as in the fixture. This is executable evidence against
+`WritesUnderRow` and `EffectCover`, not a Lean proof of their negations.
+
+The graph needs no join. The read through `p` reads the binding as well
+as its target. `refBindMatches` admits a copy of the first read into `z`.
+The graph declares no `z`, and its scope ends in the node that initializes
+it. Thus `edgeReleases` gives no release and the next state has no live
+`z` or holder for it. `holderOf` sees no declared reference, so the
+assignment does not ask for a valid holder. `evAccesses` gives the write
+the location `z^`. Its static root is local and `accessesMatch` selects
+the caller's binding there. The two patches supply the copy and that write.
+
+The trial checks `!l.known.hasDeref` before `underRow` reads the root.
+The known path is precisely what `concretizesB` follows, the whole path
+or a cover's anchor. [TYPE-7] permits a referent step only through a
+reference and [REF-1] replaces it before [EFF-2] attributes an access.
+This tests the result of resolution at the existing row premise, including
+substitution at calls and the target of an update. The source may still
+use a referent step. The trial fails if the graph misses any premise other
+than `rowsCover`, if any run guard changes, or if an existing resolved
+access loses coverage.
+
 ### Block D's instances: captured symbols, the self transfer and what a node's events write
 
 Found by item 817's research into `RowEventsAgree`, `GotoStepAgrees` and

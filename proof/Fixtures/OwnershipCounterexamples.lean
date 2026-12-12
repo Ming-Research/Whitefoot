@@ -3668,7 +3668,8 @@ the entry function. No step creates an object. The derivation answers no
 query, and the valuation is constant. The cells' slot maps are the identity
 or addition modulo capacity, injective below capacity, and no type is
 segmented. The guards check the run through its return and the recorded
-write at the machine where the frame agrees. -/
+write at the machine where the frame agrees. Only `rowsCover` excludes
+this graph, since a location it attributes must be resolved [EFF-2]. -/
 
 def unresolvedWrite : Lowered :=
   let x := Place.binding ([], 0) "x"
@@ -3689,7 +3690,7 @@ def unresolvedWrite : Lowered :=
         .write (Place.binding ([], 1) (tempName "old" 0)) old
           (.write x (.owned (u 7)) (.finish (.goto (1, 2)))))] }
 
-#guard premisesHold unresolvedWrite
+#guard judgedPremisesHold unresolvedWrite
 #guard entryTakesNothing unresolvedWrite.prog
 #guard realizedThroughout (checkRun unresolvedWrite) && (checkRun unresolvedWrite).exit == some 0
 #guard agreesIn unresolvedWrite (1, 1) fun _ s => s
