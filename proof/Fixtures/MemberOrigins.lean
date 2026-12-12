@@ -404,7 +404,9 @@ def agrees (ends : Bool) : Option Bool := do
   else none
 
 #guard agrees false == some true
-#guard agrees true == some true
+-- When the sibling has ended b, only the actual child ends the last
+-- handle [EXEC-2]. Both paths resume, with different frozen lookups.
+#guard agrees true == some false
 
 end JoinHandle
 
