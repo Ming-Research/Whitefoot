@@ -1,22 +1,23 @@
 import Whitefoot.OpProof.Hull
 import Whitefoot.OpProof.FactsExact
 import Whitefoot.OpProof.FactsOther
-import Whitefoot.OpProof.Values
-import Whitefoot.OpProof.Rounding
-import Whitefoot.OpProof.Accumulate
-import Whitefoot.OpProof.WindowFacts
-import Whitefoot.OpProof.Windows
 
 /-!
-# The proofs of part L5 composed
+# Soundness of the operation table's Result facts
 
-The file of item 855, for the proof of `ResultFactsSound` from the three
-groups (`resultFactsSound_of_groups`) and of each statement of part L5 by
-composing the implications the other files prove; these are open.
-`research/investigations/spec-redesign/LEAN-L5.md`, "The pieces of the
-proofs", lists them.
+The corner hull theorem supplies the premise of both integer groups.
+The three groups together cover every scalar row.
 -/
 
 namespace Kernel
+
+theorem resultFactsSoundExact : ResultFactsSoundExact :=
+  FactsExact.resultFactsSoundExact_of_cornerHullExact cornerHullExact
+
+theorem resultFactsSoundIntOther : ResultFactsSoundIntOther :=
+  resultFactsSoundIntOther_of_cornerHullExact cornerHullExact
+
+theorem resultFactsSound : ResultFactsSound :=
+  resultFactsSound_of_groups resultFactsSoundExact resultFactsSoundIntOther resultFactsSoundRest
 
 end Kernel
