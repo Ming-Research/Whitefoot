@@ -264,11 +264,11 @@ theorem concretize_of_resolvePlace {tc : TypeCells Ty} {b : Body Ty} {v : Valuat
         cases hv : s.root? (.binding act x) with
         | none =>
           rw [hv] at h
-          exact False.elim (Option.noConfusion ((select_none tc v s rest).symm.trans h))
+          cases (select_none tc v s rest).symm.trans h
         | some held =>
           rw [hv] at h
           cases held with
-          | owned => exact False.elim (Option.noConfusion ((select_none tc v s rest).symm.trans h))
+          | owned => cases (select_none tc v s rest).symm.trans h
           | ref | range => exact h
       · exact h
 
