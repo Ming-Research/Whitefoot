@@ -340,11 +340,11 @@ def inputEnv : Env := { takeAll with inputs := { inputValue := byOrigin } }
 identity run determines the contribution. Compare the control, trace and
 non-cell store as well as the returned copies. -/
 def twoStarts (c : Script) (sched : List StrandId) (y : StrandId) (family : Family)
-    (w : Option Held) : Bool :=
+    (w : Option Held) (fuel : Nat := 4) : Bool :=
   (afterSteps c takeAll sched).any fun m =>
     let p := copyPlace (y, 0) 0
     let finish := fun (s : Machine Pt) =>
-      (alone c takeAll.solo y 4 s).find? fun x => (x.strand? y).any (·.completed)
+      (alone c takeAll.solo y fuel s).find? fun x => (x.strand? y).any (·.completed)
     match finish m, finish { m with store := m.store.setRoot p.root w } with
     | some u, some v =>
       let a := u.store.get? p
@@ -399,5 +399,47 @@ def outerTarget (c : Script) (S : Sites) :=
 #guard targetAt nestedAccumulation nestedSites [[], []] [0] (copyPlace ([0], 0) 0) [.read, .write]
 #guard targetAt markRelease (oneSite markReleaseViews) [[]] [] (v ([], 0) "M") [.write]
 #guard !targetAt emptyCell (oneSite emptyCellViews) [[]] [] (v ([], 0) "C") [.read, .write]
+
+-- Hold the launch and the sibling's view fixed. Only the strength of
+-- the starter's access changes. Permission of the pair is separate.
+def targetSites (u : FootAccess Path') :=
+  joinSites [{ accesses := [u] }, { accesses := [wr ["C"]] }]
+
+def readOnlyTarget := targetSites (rd ["C"])
+
+def readOnlyCovers (kind : AccessKind) :=
+  (afterSteps lostTarget takeAll [[], []]).any fun m =>
+    accessCoveredB readOnlyTarget m [0] rootFirst { kind, place := v ([], 0) "C" }
+
+#guard readOnlyCovers .read
+#guard !readOnlyCovers .write
+#guard !outerTarget lostTarget readOnlyTarget
+#guard outerTarget lostTarget (targetSites (wr ["C"]))
+
+/-- The family of `addCodesLawful`, expected at both sites. -/
+def addFamily := Family.op (u8 0) addCodes
+
+def nestedAdd := nestedAccumulationWith 7 (.op (u8 0) tens) accumulateX
+
+def addSites := joinSites [accumulatorView, accumulatorView]
+
+#guard targetAt nestedAdd addSites [[], []] [0] (copyPlace ([0], 0) 0) [.read, .write]
+-- In isolation the outer member takes six steps, running both children
+-- in order. Use the sequential entry value of each member as its other start.
+#guard twoStarts nestedAdd [[], []] [0] addFamily (some (.owned (u8 7))) 6
+#guard twoStarts nestedAdd [[], []] [1] addFamily (some (.owned (u8 10)))
+#guard twoStarts nestedAdd [[], [], [0]] [0, 0] addFamily (some (.owned (u8 7)))
+#guard twoStarts nestedAdd [[], [], [0]] [0, 1] addFamily (some (.owned (u8 8)))
+
+-- Inspect the inner join itself, before the sibling contributes 3.
+#guard (afterSteps nestedAdd takeAll [[], [], [0], [0, 0], [0, 0], [0, 1], [0, 1]]).any fun m =>
+  let copy := copyPlace ([0], 0) 0
+  heldSame (m.store.get? copy) (some (.owned (u8 0))) &&
+    (stepBy nestedAdd takeAll m [0]).any fun n =>
+      (stepEvents m n).any (fun e => e.kind == .access { kind := .write, place := copy }) &&
+      heldSame (n.store.get? copy) (some (.owned (u8 3))) &&
+      heldSame (n.store.get? (v ([], 0) "C")) (some (.owned (u8 7)))
+#guard exitOf (run nestedAdd) == some 13
+#guard exitOf (run nestedAdd takeAll) == some 13
 
 end Probe.MemberSteps
