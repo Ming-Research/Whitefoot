@@ -263,11 +263,11 @@ theorem Progress.written (h : Progress b m) (id : StrandId) (ks : List EvKind)
   obtain ⟨⟨recOn, _, bd⟩, es, trace, prev⟩ := h
   let ev := fun k => (⟨id, k, m.originOf id⟩ : Event)
   unfold Machine.emit
-  rw [if_pos (show ({ m with store := t } : Machine P).record = true from recOn)]
+  rw [ite_eq_left (show ({ m with store := t } : Machine P).record = true from recOn)]
   refine ⟨⟨recOn, roots, ?_⟩, es ++ ks.map ev, ?_, ?_⟩
   · change Bounds t.acts m.counts
     rwa [acts]
-  · simp only [Array.toList_append, List.toList_toArray, trace, List.append_assoc] <;> rfl
+  · simp only [Array.toList_append, trace, List.append_assoc] <;> rfl
   · intro p first last away
     have old : m.store.rootExists p.root = true := by
       change t.rootExists p.root = true at last
@@ -502,7 +502,7 @@ theorem Progress.drop (h : Progress b m) (a : ActId) :
     rintro ⟨r, v⟩ eq
     have e : r = p.root := beq_iff_eq.mp eq
     subst r
-    cases hr : p.root <;> simp [keep, hr]
+    cases hr : p.root <;> simp [keep]
     simp [hr, Store.dropActivation, Store.rootExists] at last
     exact last.2
   change m.store.root? p.root =
