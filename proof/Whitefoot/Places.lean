@@ -223,6 +223,39 @@ def indexPair (tc : TypeCells Ty) (pr : Query Ty → Bool) (t : Ty) (i j : Sym) 
     if provedNe pr i j then .separates else .transparent
   else .overlaps
 
+/-- The base type a step that selects slots carries: an index, segment,
+range, selector `all`, page or window part step's. -/
+def StepR.baseTy? : StepR Ty → Option Ty
+  | .index t _ | .segment t _ | .range t _ _ | .segAll t | .page t _ | .part t _ => some t
+  | _ => none
+
+/-- Whether two steps both select slots and carry different base types. -/
+def typesDiffer (a b : StepR Ty) : Bool :=
+  match a.baseTy?, b.baseTy? with
+  | some t, some u => t != u
+  | _, _ => false
+
+/-- Whether a step selects the elements of a storage, a set of places one
+level below it, so that an index or a range step after it selects among those
+elements and goes no deeper: a range, a page, a segment, the selector `all`
+or a window's named part [OWN-7, line 8]. -/
+def StepR.selectsElems : StepR Ty → Bool
+  | .range .. | .page .. | .segment .. | .segAll _ | .part .. => true
+  | _ => false
+
+/-- Whether the subscript cell of the base type a step carries, if it carries
+one, says distinct offsets select distinct slots [TYPE-12]. -/
+def StepR.injectiveIn (tc : TypeCells Ty) (s : StepR Ty) : Bool :=
+  match s.baseTy? with
+  | some t => (tc.subscript t).injective
+  | none => true
+
+/-- Whether every step of a place that selects elements carries a base type
+whose subscript cell is injective, so that the elements it selects are
+distinct slots. -/
+def RPlace.elemsDistinct (tc : TypeCells Ty) (p : RPlace Ty) : Bool :=
+  p.steps.all fun s => !s.selectsElems || s.injectiveIn tc
+
 -- spec OWN-7 18ea38e63dd9d22d
 -- spec OWN-7 ce6ae9bf7178ddf2
 -- spec OWN-7 a69d9d94e47beae4
@@ -235,10 +268,22 @@ different variants select the same storage and overlap; two index steps follow
 ranges and an index beside a range separate where proved apart. A window's
 named parts and a measure, a word of the descriptor that overlaps no slot,
 answer by [WIN-2]'s fixed data, a page step being contained in `filled`.
-Every other pair overlaps. -/
+Every other pair overlaps. Two steps that select slots and carry different
+base types overlap (`typesDiffer`): the machine selects each step's slots by
+its own type's subscript cell, and two steps of one storage carry its one
+type in a resolved place. Two steps that select slots of a type whose
+subscript cell is not injective overlap, as two index steps do, and so do two
+below a step that selected elements over such a type (`elemsDistinct`): their
+offsets do not tell their slots apart, and every row that admits a range, a
+page, a segment, `all` or a window's parts has an injective cell [TYPE-12,
+REF-4]. A measure overlaps the slots
+unless it names a word before them (`Layout.slots`), as a descriptor word
+does. -/
 def stepJudge (tc : TypeCells Ty) (pr : Query Ty → Bool) (base : RPlace Ty) (a b : StepR Ty) :
     PosV :=
   if a == b then .identical else
+  if typesDiffer a b then .overlaps else
+  if a.isSlot && b.isSlot && !(a.injectiveIn tc && base.elemsDistinct tc) then .overlaps else
   match a, b with
   | .field _, .field _ => .separates
   | .measure _, .measure _ => .separates
@@ -256,8 +301,8 @@ def stepJudge (tc : TypeCells Ty) (pr : Query Ty → Bool) (base : RPlace Ty) (a
   | .range _ lo hi, .part _ w => partRange pr base w lo hi
   | .part _ w, .page .. => partPage w
   | .page .., .part _ w => partPage w
-  | .measure _, b => if b.isSlot then .separates else .overlaps
-  | a, .measure _ => if a.isSlot then .separates else .overlaps
+  | .measure m, b => if b.isSlot && decide (m < Layout.slots) then .separates else .overlaps
+  | a, .measure m => if a.isSlot && decide (m < Layout.slots) then .separates else .overlaps
   | _, _ => .overlaps
 
 -- spec OWN-7 8a925236ab203f69
@@ -296,6 +341,17 @@ def rootsApart : SRoot → SRoot → Bool
   | .state _, .state _ => false
   | a, b => a != b
 
+/-- Whether a place holds a referent step. A resolved place holds none
+[OWN-7]: each referent step through a reference variable is replaced by the
+path the variable names. -/
+def RPlace.hasDeref (p : RPlace Ty) : Bool := p.steps.contains .deref
+
+/-- Whether two places of different roots are separated by their roots:
+`rootsApart` separates the roots and neither place holds a referent step,
+through which a binding that holds a reference selects another root's
+storage. -/
+def rootsApartFor (p q : RPlace Ty) : Bool := rootsApart p.root q.root && !p.hasDeref && !q.hasDeref
+
 -- spec OWN-7 ac82a01eafe85cfe
 -- spec OWN-7 02d878ace106abd6
 /-- The judgment of two resolved places. It is over complete paths: with
@@ -308,10 +364,11 @@ with different roots that `rootsApart` does not separate, such as the
 referents of two reference parameters, are disjoint where the state answers
 that they are apart (`Query.apart`): each reference parameter's referent is a
 root of its own, known only along the paths its function's row names
-[STATE-6], which is the ground "different roots" of [EFF-5]. -/
+[STATE-6], which is the ground "different roots" of [EFF-5]. Roots separate
+only places that hold no referent step (`rootsApartFor`). -/
 def judge (tc : TypeCells Ty) (pr : Query Ty → Bool) (p q : RPlace Ty) : PathVerdict :=
   if p.root == q.root then judgeSteps tc pr ⟨p.root, []⟩ p.steps q.steps true
-  else if rootsApart p.root q.root then .disjoint
+  else if rootsApartFor p q then .disjoint
   else if pr (.apart p q) then .disjoint else .overlap
 
 -- spec OWN-7 4d1793a1f2b84dd6
@@ -322,10 +379,12 @@ def overlapsR (tc : TypeCells Ty) (pr : Query Ty → Bool) (p q : RPlace Ty) : B
   judge tc pr p q != .disjoint
 
 /-- Whether two places are separated before either ends: their common-length
-prefixes are judged disjoint. -/
+prefixes are judged disjoint. Two places of different roots one of which
+holds a referent step are not: the step may select another root's storage,
+which the cut places do not show. -/
 def separatedBefore (tc : TypeCells Ty) (pr : Query Ty → Bool) (p q : RPlace Ty) : Bool :=
   let n := min p.steps.length q.steps.length
-  judge tc pr (p.take n) (q.take n) == .disjoint
+  (p.root == q.root || (!p.hasDeref && !q.hasDeref)) && judge tc pr (p.take n) (q.take n) == .disjoint
 
 -- spec OWN-7 8eaea7123ba0057d
 /-- The judgment of two locations. A cover `R.**` overlaps R, every ancestor
@@ -349,25 +408,20 @@ with every live reference's path by this relation [EFF-5, REF-2]. -/
 def overlapsLoc (tc : TypeCells Ty) (pr : Query Ty → Bool) (a b : Loc Ty) : Bool :=
   judgeLoc tc pr a b != .disjoint
 
-/-- Whether a step selects the elements of a storage, a set of places one
-level below it, so that an index or a range step after it selects among those
-elements and goes no deeper: a range, a page, a segment, the selector `all`
-or a window's named part [OWN-7, line 8]. -/
-def StepR.selectsElems : StepR Ty → Bool
-  | .range .. | .page .. | .segment .. | .segAll _ | .part .. => true
-  | _ => false
+/-- One step of `levelsOf`, from the depth so far and whether the step before
+selected elements. -/
+def levelStep (acc : Nat × Bool) : StepR Ty → Nat × Bool
+  | .deref => acc
+  | .index .. => if acc.2 then (acc.1, false) else (acc.1 + 1, false)
+  | .range .. => if acc.2 then (acc.1, true) else (acc.1 + 1, true)
+  | x => (acc.1 + 1, x.selectsElems)
 
 /-- The depth below its root that steps reach in storage, the depth
 `concretize` selects at: each step goes one level down, except a referent
 step, which goes none, and an index or a range step among the elements a step
 before it selected, which selects among them at their level. -/
 def levelsOf (s : List (StepR Ty)) : Nat :=
-  (s.foldl (fun (acc : Nat × Bool) x =>
-    match x with
-    | .deref => acc
-    | .index .. => if acc.2 then (acc.1, false) else (acc.1 + 1, false)
-    | .range .. => if acc.2 then (acc.1, true) else (acc.1 + 1, true)
-    | _ => (acc.1 + 1, x.selectsElems)) (0, false)).1
+  (s.foldl levelStep (0, false)).1
 
 /-- The longest prefix of steps no deeper than `n` levels (`levelsOf`): the
 place at that depth, or the elements it selects there. -/
