@@ -612,3 +612,19 @@ classifier alternated the old and new code. The median rose from 48.69 ms
 (47.98–49.96 ms) to 53.71 ms (52.65–55.25 ms), with a median paired difference
 of 5.03 ms. This times the classifier process, including its input reads and
 processor query, apart from cleanup and Lake execution.
+
+### Module names in the restored directory
+
+On 2026-12-12 the [cache regression run](https://github.com/Ming-Research/Whitefoot/actions/runs/48975332348/job/150635384306)
+at `da4386a3e` built the small package in `.github/test-proof-cache.sh` with
+the pinned Lake and ran the original restore cleanup over its build directory.
+The coverage stage observed the directory before the build stage could
+recreate files. Cleanup had removed the native library of `Whitefoot.OpRows`
+and the `.olean` and `.setup.json` of `Whitefoot.«A.B»` while both sources
+still existed. It kept the `.olean` and `.setup.json` of `Whitefoot.«Keep.Gone»`
+after the test removed that source, because `Whitefoot/Keep.lean` still existed.
+These are effects of cutting the artifact path at its first dot. A native
+module library uses Lake's mangled, package-qualified symbol stem, while a
+quoted module component can contain a literal dot in the path on disk.
+The test records deletion and retention before recompilation and does not
+measure rebuild time.
