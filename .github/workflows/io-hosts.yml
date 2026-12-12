@@ -632,7 +632,8 @@ jobs:
 
           native() {
             export WHITEFOOT_TIME_BUDGET_RECORD="$record.native"
-            stage windows-image-imports
+            local image_status=0
+            stage windows-image-imports || image_status=$?
             stage windows-sched-deque
             stage windows-sched-cpu-policy
             stage windows-sched-startup
@@ -642,6 +643,7 @@ jobs:
             stage windows-bounded-connect
             stage windows-ordinary-values
             stage windows-bridge-init
+            return "$image_status"
           }
           programs() {
             export WHITEFOOT_TIME_BUDGET_RECORD="$record.programs"
