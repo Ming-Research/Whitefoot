@@ -1201,7 +1201,6 @@ def consumingField : Lowered :=
         nd [retStatus 0] []] }, consumingCaller, fieldWriter],
     facts := [(1, .apart (rp "p") (rp "q"))] }
 
-#eval expectEq "consumption with only the argument roots apart" (premisesMissed consumingField) []
 #guard premisesHold consumingField && cleanRun consumingField
 
 /-- Pin the only available selections at the actual push. -/
@@ -1230,12 +1229,12 @@ def consumingSelections : Option (Bool × Bool × Bool) := do
 example : updateWriteSelection (ctxAt cells (consumingField.pr 1) consumingCaller 0)
     (entryState consumingCaller) (via "p") fieldWriter [.ref (via "q")]
     (Place.binding ([], 0) "x") ((Place.binding ([], 0) "y").below [0]) := by
-  refine ⟨0, via "q" [.field 0], .path (rp "p"), .path (rp "q" [.field 0]),
-    by decide, by decide, by decide, ?_, ?_⟩
-  · intro _
-    decide
-  · intro _
-    decide
+  refine ⟨0, via "q" [.field 0], .path (rp "p"), by decide, by decide, ?_⟩
+  split
+  · exact ⟨via "q", .path (rp "q"), Place.binding ([], 0) "y",
+      by decide, by decide, by decide, by decide⟩
+  · rename_i h
+    exact (h (by decide)).elim
 
 /-! ## Realizing a joined update, and a rebinding
 

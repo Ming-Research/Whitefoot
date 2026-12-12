@@ -108,12 +108,16 @@ theorem WritesNarrow.apart (h : WritesNarrow old new) {d : Place}
 section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
 
-/-- The last event sees the state after all preceding events. -/
+/-- The argument and row comparisons at the last event both see the
+state after all preceding events. -/
 private theorem checkedLast {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool}
     {prog : Program Ty} {fn j : Nat} {c : Ctx Ty} {a : AState Ty} {node : Node Ty} {e : Ev Ty}
     {ok : Nat → Body Ty → Ctx Ty → AState Ty → Ev Ty → Bool}
+    (args : programArgsApart tc pr prog = true)
     (all : programEvsAll tc pr prog ok = true) (lookup : nodeAt? tc prog pr fn j = some (c, a, node))
-    (last : node.evs.getLast? = some e) : ok fn c.body c (stateBeforeLast c a node.evs) e = true := by
+    (last : node.evs.getLast? = some e) :
+    argumentsApart c (stateBeforeLast c a node.evs) e = true ∧
+    ok fn c.body c (stateBeforeLast c a node.evs) e = true := by
   obtain ⟨b, hb, hi, hn, rfl⟩ := nodeAt?_some lookup
   obtain ⟨hfn, _⟩ := List.getElem?_eq_some_iff.mp hb
   obtain ⟨hjidx, _⟩ := List.getElem?_eq_some_iff.mp hn
@@ -125,11 +129,15 @@ private theorem checkedLast {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty �
     induction ds generalizing z with
     | nil => rfl
     | cons d ds ih => exact ih (step z d)
+  unfold programArgsApart at args
   unfold programEvsAll at all
+  have af := List.all_eq_true.mp args fn (List.mem_range.mpr hfn)
   have hf := List.all_eq_true.mp all fn (List.mem_range.mpr hfn)
-  simp only [hb] at hf
+  simp only [hb] at af hf
+  have aj := List.all_eq_true.mp af j (List.mem_range.mpr hjidx)
   have hj := List.all_eq_true.mp hf j (List.mem_range.mpr hjidx)
-  simp only [hi, hn, Option.bind_some, id] at hj
+  simp only [hi, hn, Option.bind_some, id] at aj hj
+  change nodeArgsApart c a node.evs = true at aj
   change (node.evs.foldl step (true, a)).1 = true at hj
   have splitLast (xs : List (Ev Ty)) (h : xs.getLast? = some e) : xs = xs.dropLast ++ [e] := by
     induction xs with
@@ -138,11 +146,48 @@ private theorem checkedLast {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty �
       cases xs with
       | nil => cases h; rfl
       | cons => exact congrArg (List.cons x) (ih h)
+  have lastArgs (ds : List (Ev Ty)) (s : AState Ty) (h : nodeArgsApart c s (ds ++ [e]) = true) :
+      argumentsApart c (ds.foldl (fun a d => (evStep c a d).1) s) e = true := by
+    induction ds generalizing s with
+    | nil => simpa [nodeArgsApart] using h
+    | cons d ds ih =>
+      simp only [List.cons_append, nodeArgsApart, Bool.and_eq_true] at h
+      exact ih _ h.2
+  rw [splitLast _ last] at aj
   rw [splitLast _ last, List.foldl_append, List.foldl_cons, List.foldl_nil] at hj
   have ht := (Bool.and_eq_true_iff.mp hj).2
   change ok fn b c (node.evs.dropLast.foldl step (true, a)).2 e = true at ht
   rw [state] at ht
-  exact ht
+  exact ⟨lastArgs _ a aj, ht⟩
+
+/-- A consuming update compares its first argument with the original
+reference argument. Locate the latter after filtering out literals. -/
+private theorem consumedApart {c : Ctx Ty} {sa : AState Ty} {target q : RPlace Ty}
+    {fa : Nat} {args : List (Arg Ty)} {ws : List (RPlace Ty)} {l r : Loc Ty}
+    (checked : argumentsApart c sa (.update target fa args ws) = true)
+    (take : targetConsumed c target = true) (arg : Arg.ref q ∈ args)
+    (hl : l ∈ resolve sa target) (hr : r ∈ resolve sa q) :
+    overlapsLoc c.tc c.proves l r = false := by
+  let places := (Ev.update target fa args ws).argPlaces c
+  let sel := places.map fun (k, p) => (k, resolve sa p)
+  have head : sel[0]? = some (true, resolve sa target) := by
+    simp [sel, places, Ev.argPlaces, take]
+  have mem : (false, resolve sa q) ∈ sel.tail := by
+    simp only [sel, places, Ev.argPlaces, List.map_cons, List.tail_cons]
+    refine List.mem_map.mpr ⟨(false, q), ?_, rfl⟩
+    exact List.mem_filterMap.mpr ⟨.ref q, arg, rfl⟩
+  obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp mem
+  have other : sel[i + 1]? = some (false, resolve sa q) := by
+    simpa only [sel, places, Ev.argPlaces, List.map_cons, List.tail_cons,
+      List.getElem?_cons_succ] using hi
+  obtain ⟨h₀, _⟩ := List.getElem?_eq_some_iff.mp head
+  obtain ⟨h₁, _⟩ := List.getElem?_eq_some_iff.mp other
+  unfold argumentsApart at checked
+  have pair := List.all_eq_true.mp (List.all_eq_true.mp checked 0 (List.mem_range.mpr h₀))
+    (i + 1) (List.mem_range.mpr h₁)
+  dsimp only [sel, places] at head other
+  simp only [head, other, show (0 == i + 1) = false by simp, Bool.false_or] at pair
+  simpa using List.all_eq_true.mp (List.all_eq_true.mp pair l hl) r hr
 
 /-- The target used at entry is the one saved by the actual row, including
 any earlier rebinding in this node. No store reached later is consulted. -/
@@ -174,13 +219,18 @@ theorem UpdatePush.selected (u : UpdatePush R) :
     · contradiction
   · contradiction
 
-/-- The selection obligation for one concrete write at update entry. -/
+/-- For a consumption the selected target of the reference argument
+covers the write. For a copy the comparison reaches the substituted
+write itself. In each case the call proof supplies soundness for the
+two locations that the checker actually compares. -/
 def updateWriteSelection {Ty : Type} [DecidableEq Ty] (c : Ctx Ty) (sa : AState Ty)
     (target : RPlace Ty) (body : Body Ty) (actuals : List (Arg Ty)) (dest w : Place) : Prop :=
-  ∃ i path l r, (i, RowCat.writes, path) ∈ substRow body actuals 1 ∧
-    l ∈ resolve sa target ∧ r ∈ resolve sa path ∧
-    (targetConsumed c target = true → overlapsLoc c.tc c.proves l r = false) ∧
-    (overlapsLoc c.tc c.proves l r = false → dest.overlaps w = false)
+  ∃ i path l, (i, RowCat.writes, path) ∈ substRow body actuals 1 ∧ l ∈ resolve sa target ∧
+    if targetConsumed c target then
+      ∃ q r x, actuals[i]? = some (.ref q) ∧ r ∈ resolve sa q ∧ Place.covers x w = true ∧
+        (overlapsLoc c.tc c.proves l r = false → dest.overlaps x = false)
+    else
+      ∃ r ∈ resolve sa path, overlapsLoc c.tc c.proves l r = false → dest.overlaps w = false
 
 /-- The call proof supplies the selections behind each entry write. -/
 def UpdatePush.writeSelections (u : UpdatePush R) : Prop :=
@@ -195,21 +245,27 @@ theorem updateEntryApart_of_selections
       resolvePlace u.ctx.tc u.ctx.body (R.val u.before u.caller) u.store u.caller.act u.target =
         some (.one u.dest) → u.writeSelections) : UpdateEntryApart := by
   intro C P Ty _ _ R u
-  obtain ⟨_, _, _, _, _, _, _, compared, _⟩ := u.step.1.1
+  obtain ⟨_, _, args, _, _, _, _, compared, _⟩ := u.step.1.1
   unfold refArgsApart at compared
-  have checked := checkedLast compared u.lookup u.last
+  obtain ⟨ha, checked⟩ := checkedLast args compared u.lookup u.last
   simp only [Ev.calledRow, u.declared, Option.map_some, Bool.and_eq_true] at checked
   refine List.all_eq_true.mpr fun w hw => ?_
-  obtain ⟨i, path, l, r, entry, hl, hr, consumes, apart⟩ := selections C P Ty R u u.selected w hw
-  have separated : overlapsLoc u.ctx.tc u.ctx.proves l r = false := by
+  obtain ⟨i, path, l, entry, hl, sel⟩ := selections C P Ty R u u.selected w hw
+  suffices sep : u.dest.overlaps w = false by simpa [apartFromDest] using sep
+  split at sel
+  · rename_i take
+    obtain ⟨q, r, x, arg, hr, cov, apart⟩ := sel
+    have sep := consumedApart ha take (List.mem_of_getElem? arg) hl hr
+    exact ov_apart_of_covers (apart sep) (ov_covers_refl _) cov
+  · rename_i copy
+    obtain ⟨r, hr, apart⟩ := sel
     have h := checked.1
     simp only [copyTargetApart, Bool.or_eq_true] at h
-    rcases h with take | copy
-    · exact consumes take
-    · have cmp := List.all_eq_true.mp (List.all_eq_true.mp copy l hl) (i, .writes, path) entry
-      simp only [show (RowCat.writes != .writes) = false from rfl, Bool.false_or] at cmp
-      simpa using List.all_eq_true.mp cmp r hr
-  simpa [apartFromDest] using apart separated
+    have cmp := List.all_eq_true.mp (List.all_eq_true.mp (h.resolve_left copy) l hl)
+      (i, .writes, path) entry
+    simp only [show (RowCat.writes != .writes) = false from rfl, Bool.false_or] at cmp
+    apply apart
+    simpa using List.all_eq_true.mp cmp r hr
 
 end
 
