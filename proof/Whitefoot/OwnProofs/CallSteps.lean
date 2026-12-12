@@ -1566,6 +1566,165 @@ private def RootBelow (n : Nat) : Root → Prop
   | .binding a _ => a.2 < n
   | _ => True
 
+/-- Captured targets can outlive the value at a place. Their binding
+roots still precede the next activation, including an empty range's base. -/
+private def SelectionBelow (n : Nat) : Option Sel → Prop
+  | none => True
+  | some (.one p) => RootBelow n p.root
+  | some (.elems b es) => RootBelow n b.root ∧ ∀ q ∈ es, RootBelow n q.root
+
+private def RefsBelow (n : Nat) (store : Store) : Prop :=
+  ∀ z ∈ store.roots, SelectionBelow n z.2.sel?
+
+section
+variable {n : Nat} {st : Store} {act : ActId}
+
+private theorem RefsBelow.get (h : RefsBelow n st) {p : Place} {w : Held}
+    (hw : st.get? p = some w) : SelectionBelow n w.sel? := by
+  by_cases hp : p.path = []
+  · have hr : st.root? p.root = some w := by simpa [Store.get?, hp] using hw
+    exact h _ (ov_root?_mem hr)
+  · obtain ⟨v, rfl⟩ := ov_get_deep hp hw
+    trivial
+
+private theorem RefsBelow.root (h : RefsBelow n st) (ha : act.2 < n) (r : SRoot) :
+    SelectionBelow n (rootSel st act r) := by
+  cases r with
+  | binding _ => exact ha
+  | constant _ => trivial
+  | state _ => simp only [rootSel]; split <;> trivial
+  | refParam x =>
+    simp only [rootSel]
+    split
+    · rename_i q hq
+      exact h _ (ov_root?_mem hq)
+    · rename_i b es he
+      exact h _ (ov_root?_mem he)
+    · trivial
+
+variable [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation}
+
+private theorem RefsBelow.step (h : RefsBelow n st) {o : Option Sel}
+    (ho : SelectionBelow n o) (s : StepR Ty) :
+    SelectionBelow n (ovStep tc val st o s) := by
+  cases o with
+  | none => trivial
+  | some sel =>
+    rw [ov_step_some]
+    cases sel with
+    | one p =>
+      by_cases hs : s = .deref
+      · subst s
+        simp only [selStep]
+        split
+        · rename_i q hq
+          exact h.get hq
+        · rename_i b es he
+          exact h.get he
+        · exact ho
+      rcases ov_one_shape (tc := tc) (val := val) (st := st) p s hs with
+        he | ⟨k, rest, he⟩ | ⟨es, he, slots⟩
+      · rw [he]; trivial
+      · rw [he]; exact ho
+      · rw [he]
+        refine ⟨ho, fun q hq => ?_⟩
+        obtain ⟨_, rfl⟩ := slots q hq
+        exact ho
+    | elems b es =>
+      by_cases hs : s = .deref
+      · subst s; exact ho
+      rcases ov_elems_shape (tc := tc) (val := val) (st := st) b es s hs with
+        he | ⟨q, hq, he⟩ | ⟨es', sub, he⟩
+      · rw [he]; trivial
+      · rw [he]; exact ho.2 q hq
+      · rw [he]; exact ⟨ho.1, fun q hq => ho.2 q (sub.subset hq)⟩
+
+private theorem RefsBelow.path (h : RefsBelow n st) (ha : act.2 < n) (p : RPlace Ty) :
+    SelectionBelow n (concretize tc val st act p) := by
+  rw [ov_conc_fold]
+  exact Joins.fold_inv (SelectionBelow n) (h.root ha p.root) (fun _ ho s _ => h.step ho s)
+
+/-- A cover can name a descendant of a selected place or retain the
+base of a range. Both preserve the activation bound. -/
+private theorem RefsBelow.location (h : RefsBelow n st) (ha : act.2 < n)
+    {l : Loc Ty} {ts : List Place} {base : Option Place}
+    (hl : locHolds tc val st act l ts base = true) :
+    (∀ q ∈ ts, RootBelow n q.root) ∧ ∀ b, base = some b → RootBelow n b.root := by
+  have hs := (Bool.and_eq_true_iff.mp hl).1
+  cases l with
+  | path p =>
+    have hp := h.path (tc := tc) (val := val) ha p
+    simp only [locSelects] at hs
+    split at hs
+    · rename_i q he
+      rw [he] at hp
+      simp at hs
+      obtain ⟨rfl, rfl⟩ := hs
+      refine ⟨?_, fun _ he => nomatch he⟩
+      intro r hr
+      rw [List.mem_singleton.mp hr]
+      exact hp
+    · rename_i b es he
+      rw [he] at hp
+      simp at hs
+      obtain ⟨rfl, rfl⟩ := hs
+      refine ⟨hp.2, ?_⟩
+      intro q hq
+      rw [← Option.some.inj hq]
+      exact hp.1
+    · cases hs
+  | cover a target suffix =>
+    have hp := h.path (tc := tc) (val := val) ha a
+    have under : ∀ q, concretizesB tc val st act (.cover a target suffix) q = true →
+        RootBelow n q.root := by
+      intro q hq
+      change (selPlaces tc val st act a).any (fun p => p.covers q) = true at hq
+      rw [ov_selPlaces] at hq
+      obtain ⟨p, hm, hc⟩ := List.any_eq_true.mp hq
+      rw [(ov_covers_iff.mp hc).1]
+      cases he : concretize tc val st act a with
+      | none => rw [he] at hm; exact absurd hm ov_mem_none
+      | some sel =>
+        rw [he] at hp hm
+        cases sel with
+        | one r => rw [ov_mem_one.mp hm]; exact hp
+        | elems b es => exact hp.2 p hm
+    simp only [locSelects, Bool.and_eq_true] at hs
+    refine ⟨fun q hq => under q (List.all_eq_true.mp hs.1 q hq), ?_⟩
+    rintro b rfl
+    rcases Bool.or_eq_true_iff.mp hs.2 with hc | hb
+    · exact under b hc
+    · split at hb
+      · rename_i b' es he
+        rw [he] at hp
+        rw [← beq_iff_eq.mp hb]
+        exact hp.1
+      · cases hb
+
+private theorem CheckedCall.basesOutside {c : Ctx Ty} {store : Store} {sa : AState Ty}
+    {b : Body Ty} {args : List (String × Held)} {written : List (Arg Ty)} {off : Nat}
+    {fresh : ActId} (h : CheckedCall c val st store act sa b args written off)
+    (hb : EntryBindings b store fresh args) (hr : RefsBelow fresh.2 st) (ha : act.2 < fresh.2) :
+    BasesOutside b fresh args := by
+  intro x t ht base es hv
+  obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp ht
+  obtain ⟨w, hw, _, _, _, _, _, hs⟩ := h.atParam hb hk
+  have he := Option.some.inj ((hb.lookup hw).symm.trans (hb.lookup hv))
+  subst w
+  obtain ⟨_, _, _, _, hl⟩ := hs.location
+  have hlt := (hr.location ha hl).2 base rfl
+  cases heq : base.root with
+  | binding a y =>
+    rw [heq] at hlt
+    have hn : a ≠ fresh := by
+      intro eq
+      subst a
+      exact Nat.lt_irrefl _ hlt
+    simp [outsideAct, heq, hn]
+  | _ => simp [outsideAct, heq]
+
+end
+
 private structure StoreBelow (n : Nat) (s : Store) : Prop where
   active : ∀ a ∈ s.acts, a.2 < n
   bindings : ∀ z ∈ s.roots, RootBelow n z.1
