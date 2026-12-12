@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# Run the proof driver against a cache built by the pinned Lake. The driver's
+# coverage executable observes the cache before the build can recreate files.
+set -euo pipefail
+scripts=$(cd -- "$(dirname -- "$0")" && pwd)
+work=$(mktemp -d "${TMPDIR:-/tmp}/whitefoot-proof-cache.XXXXXX")
+trap 'perl -MFile::Path=remove_tree -e "remove_tree(shift)" "$work"' EXIT
+mkdir -p "$work/proof/Whitefoot"
+ln -s "$scripts" "$work/.github"
+cp "$scripts/../proof/lean-toolchain" "$work/proof/lean-toolchain"
+cd "$work"
+export WHITEFOOT_CHECK_LOCK_DIR=$work/lock
+unset WHITEFOOT_CHECK_OWNER WHITEFOOT_TIME_BUDGET_RECORD
+
+cat > proof/lakefile.lean <<'LEAN'
+import Lake
+open Lake DSL
+
+package «whitefoot-proof»
+
+@[default_target] lean_lib Whitefoot where
+  precompileModules := true
+
+lean_exe coverage where root := `Probe
+lean_exe theorems where root := `Probe
+lean_exe conformance where root := `Probe
+lean_exe runs where root := `Probe
+lean_exe «syntax» where root := `Probe
+LEAN
+cat > proof/Whitefoot.lean <<'LEAN'
+import Whitefoot.OpRows
+import Whitefoot.«A.B»
+import Whitefoot.Keep
+import Whitefoot.«Keep.Gone»
+LEAN
+printf 'def opRows := 1\n' > proof/Whitefoot/OpRows.lean
+printf 'def dotted := 2\n' > proof/Whitefoot/A.B.lean
+printf 'def kept := 3\n' > proof/Whitefoot/Keep.lean
+printf 'def gone := 4\n' > proof/Whitefoot/Keep.Gone.lean
+cat > proof/Probe.lean <<'LEAN'
+def main : IO Unit := do
+  if let some paths ← IO.getEnv "PROOF_CACHE_TEST_ARTIFACTS" then
+    if ← (System.FilePath.mk "../present").pathExists then
+      return
+    let mut present := ""
+    for path in paths.splitOn "\n" do
+      if ← (System.FilePath.mk (".lake/build/" ++ path)).pathExists then
+        present := present ++ path ++ "\n"
+    IO.FS.writeFile "../present" present
+LEAN
+
+run_driver() {
+    local name=$1
+    if ! bash "$scripts/proof-check.sh" "$work/$name" > "$work/$name.log" 2>&1; then
+        cat "$work/$name.log" >&2
+        return 1
+    fi
+}
+unset WHITEFOOT_PROOF_CACHE PROOF_CACHE_TEST_ARTIFACTS
+run_driver seed
+
+build=proof/.lake/build
+case $(uname -s) in
+    Darwin) shared=dylib ;;
+    *) shared=so ;;
+esac
+kept=(
+    "lib/lean/whitefoot_x2dproof_Whitefoot_OpRows.$shared"
+    lib/lean/Whitefoot/A.B.olean
+    ir/Whitefoot/A.B.setup.json
+)
+gone=(
+    lib/lean/Whitefoot/Keep.Gone.olean
+    ir/Whitefoot/Keep.Gone.setup.json
+    "lib/lean/whitefoot_x2dproof_Whitefoot_Keep_x2eGone.$shared"
+)
+for artifact in "${kept[@]}" "${gone[@]}"; do
+    if [ ! -f "$build/$artifact" ]; then
+        echo "test-proof-cache: Lake did not generate $artifact" >&2
+        find "$build/lib/lean" "$build/ir" -type f | sort >&2
+        exit 1
+    fi
+done
+mv proof/Whitefoot/Keep.Gone.lean "$work/Keep.Gone.lean"
+sed '/^import Whitefoot\.«Keep\.Gone»$/d' proof/Whitefoot.lean > root.lean
+mv root.lean proof/Whitefoot.lean
+export WHITEFOOT_PROOF_CACHE=restored
+PROOF_CACHE_TEST_ARTIFACTS=$(printf '%s\n' "${kept[@]}" "${gone[@]}")
+export PROOF_CACHE_TEST_ARTIFACTS
+run_driver restored
+[ -f present ] || { echo 'test-proof-cache: the coverage executable did not observe the restored cache' >&2; exit 1; }
+
+status=0
+for artifact in "${kept[@]}"; do
+    if ! grep -Fqx "$artifact" present; then
+        echo "test-proof-cache: restore deleted $artifact with its source present" >&2
+        status=1
+    fi
+done
+for artifact in "${gone[@]}"; do
+    if grep -Fqx "$artifact" present; then
+        echo "test-proof-cache: restore kept $artifact after its source was removed" >&2
+        status=1
+    fi
+done
+grep '^proof-check: deleted ' "$work/restored.log"
+exit "$status"
