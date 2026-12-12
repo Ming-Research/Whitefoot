@@ -855,17 +855,10 @@ def MemberSite.CopyStarts (b : MemberSite P) (T : Place → Owned → Prop) (y :
     let w := s.get? (copyPlace (y, 0) i)
     cl.family.Starts (T cl.cell) w ∧ (w = none ∨ ∃ v, w = some (.owned v) ∧ T cl.cell v)
 
-/-- A child leaves the starter's target alone. For an access under its
-own copy, putting the suffix back on the original cell and then reaching
-it on the starter must give the same place as extending the target.
-An enclosing redirection can cover a field without covering its record. -/
-def Cell.copyAccess (cl : Cell) (r : StrandReach) (y : StrandId) (i : Nat)
+/-- A program access of a child runs apart from the starter's target. -/
+def Cell.copyAccess (cl : Cell) (r : StrandReach) (_y : StrandId) (_i : Nat)
     (p : Place) : Bool :=
-  let target := cl.cell.redirectBy r.redirect
-  !p.overlaps target &&
-    (p.root != (copyPlace (y, 0) i).root ||
-      (Place.mk cl.cell.root (cl.cell.path ++ p.path)).redirectBy r.redirect ==
-        ⟨target.root, target.path ++ p.path⟩)
+  !p.overlaps (cl.cell.redirectBy r.redirect)
 
 /-- Dataflow of one child [PAR-4] as a relation on its isolated executions.
 Vary the initial copies together. Old values can flow through private

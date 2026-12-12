@@ -616,6 +616,18 @@ def copyAccesses (c : Script) (sched : List StrandId) (cl : Cell) : Bool :=
 #guard copyAccesses keptTarget [[], [], [0]] { cell := v ([], 0) "C", family := addFamily }
 #guard copyAccesses nestedAdd [[], [], [0]] { cell := v ([], 0) "C", family := addFamily }
 
+/-- Only field 0 is redirected on the starter. Compare the two field
+accesses under copy 1 and the same path under a different copy. -/
+def indexedReach : StrandReach := { redirect := [(firstField, outerCopy)] }
+
+def indexedField (i d : Nat) : Place :=
+  ⟨(copyPlace ([0, 0], 0) i).root, [d]⟩
+
+#guard !singleton.copyAccess indexedReach [0, 0] 1 (indexedField 1 0)
+#guard singleton.copyAccess indexedReach [0, 0] 1 (indexedField 1 1)
+#guard singleton.copyAccess indexedReach [0, 0] 1 (indexedField 0 0)
+#guard !singleton.copyAccess indexedReach [0, 0] 1 firstField
+
 end NestedField
 
 /-! ## Returned copies in member order -/
