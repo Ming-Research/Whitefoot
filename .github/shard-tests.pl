@@ -305,14 +305,30 @@ sub self_test {
     # Corpus: the walk, receipt and ledger tests named in full, and a longer
     # name that merely contains the walk's.
     my $longer = "$walk" . '_with_more';
-    my @corpus = ('a::one', 'b::two', $walk, $receipts, $ledger, $longer, "x::$receipts");
+    my $path_coverage = 'receipt_coverage::every_accepted_analysis_is_taken_from_its_receipt_under_other_paths';
+    my @corpus = ('a::one', 'b::two', $walk, $receipts, $ledger, $longer, "x::$receipts", $path_coverage, "x::$path_coverage");
     %listing_of = (corpus => [@corpus]);
     @calls = ();
-    check(run_corpus('cargo', ['walk', 2, 3], $runner) == 0, 'the walk part passes');
+    {
+        local $ENV{WHITEFOOT_CONFORMANCE_SHARD} = '3/3';
+        check(run_corpus('cargo', ['walk', 2, 3], $runner) == 0, 'the walk part passes');
+    }
     @run_call = grep { !grep { $_ eq '--list' } @{$_->{command}} } @calls;
     check(join(' ', @{$run_call[0]{command}}) eq "cargo test --profile gate --bins --test * --locked --offline $runner_text -- $times_text --exact --nocapture $walk $ledger",
         'the walk part runs the walk and the ledger test by exact full name');
     check($run_call[0]{shard} eq '2/3', 'the walk part carries its shard');
+    check(@run_call == 2, 'walk 2 of 3 also runs the full path coverage test');
+    check(join(' ', @{$run_call[1]{command}}) =~ / --exact (?:--nocapture )?\Q$path_coverage\E\z/,
+        'the path coverage invocation selects only that test by its exact name');
+    check(!$run_call[1]{present}, 'the path coverage invocation has no walk variable');
+    for my $index (1, 3) {
+        @calls = ();
+        check(run_corpus('cargo', ['walk', $index, 3], $runner) == 0, "walk $index of 3 passes");
+        @run_call = grep { !grep { $_ eq '--list' } @{$_->{command}} } @calls;
+        check(@run_call == 1 && $run_call[0]{shard} eq "$index/3"
+            && join(' ', @{$run_call[0]{command}}) =~ / --exact --nocapture \Q$walk $ledger\E\z/,
+            "walk $index of 3 runs only its two walks");
+    }
     @calls = ();
     check(run_corpus('cargo', ['receipts'], $runner) == 0, 'the receipts part passes');
     @run_call = grep { !grep { $_ eq '--list' } @{$_->{command}} } @calls;
@@ -324,20 +340,23 @@ sub self_test {
         check(run_corpus('cargo', ['rest'], $runner) == 0, 'the rest part passes');
         @run_call = grep { !grep { $_ eq '--list' } @{$_->{command}} } @calls;
         check(!$run_call[0]{present}, 'the rest part clears an ambient walk variable');
-        check(join(' ', @{$run_call[0]{command}}[-11 .. -1]) eq "-- $times_text --exact --skip $walk --skip $receipts --skip $ledger",
-            'the rest part skips the three tests by exact full name');
+        check(join(' ', @{$run_call[0]{command}}[-13 .. -1]) eq "-- $times_text --exact --skip $walk --skip $receipts --skip $ledger --skip $path_coverage",
+            'the rest part skips the four assigned tests by exact full name');
     }
     {
         local $ENV{SELF_TEST_REPORT_SHORT} = 1;
-        dies_with(sub { run_corpus('cargo', ['rest'], $runner) }, qr/selected 4 tests, libtest reported 3/,
+        dies_with(sub { run_corpus('cargo', ['rest'], $runner) }, qr/selected 5 tests, libtest reported 4/,
             'a corpus part that reports fewer tests');
     }
-    for my $missing ($walk, $receipts, $ledger) {
+    for my $missing ($walk, $receipts, $ledger, $path_coverage) {
         %listing_of = (corpus => [grep { $_ ne $missing } @corpus]);
         dies_with(sub { run_corpus('cargo', ['rest'], $runner) }, qr/listed 0 times/, 'a renamed test');
     }
     %listing_of = (corpus => [@corpus, $walk]);
     dies_with(sub { run_corpus('cargo', ['walk', 1, 3], $runner) }, qr/listed 2 times/, 'a test listed twice');
+    %listing_of = (corpus => [@corpus, $path_coverage]);
+    dies_with(sub { run_corpus('cargo', ['walk', 2, 3], $runner) }, qr/listed 2 times/,
+        'the path coverage test is listed twice');
 
     # The real pipe: output, status and signal.
     my ($text, $status) = command(0, 'perl', '-e', 'print "a\n"; exit 3');
