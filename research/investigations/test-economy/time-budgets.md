@@ -3011,6 +3011,213 @@ under the 10-second budget. All native checks passed, including 33 corpus
 tests, and every stage finished within its budget. The temporary workflow
 used the Windows job's existing steps and asserted the diagnostic's new
 limit separately because branch budget verdicts are report-only.
+### Shared receipt checks and the Linux corpus assignment (2026-12-12)
+
+Item 1074 asks whether the same source verdicts can be checked faster while
+the case order still exercises cross-case proof receipt reuse. A separate
+test checks receipt keys under changed display paths.
+
+The [December 12 hosted comparison](https://github.com/Ming-Research/Whitefoot/actions/runs/48965219851/job/150603351552)
+at `8a436345b` ran the reverse walk serially in both arms. In the second arm,
+the forward walk processed each contiguous stretch of single-source cases on
+four workers and checked module programs at their original positions. On
+Xeon 8370C, the two walks took 206.07 s in the serial arm and 156.69 s in the
+parallel arm. Adding the shared 151.93 s build gives 358.00 s and 308.62 s.
+Both arms agreed on 6,474 verdicts and on the reuse, publication and miss
+counts. Neither published a receipt in a forward single-source stretch. Each
+arm started with an empty cache. The parallel arm ran second and may have
+benefited from a warmer filesystem. These are build and test times, so the
+comparison did not reach a 300 s job including setup.
+
+The [December 8 corpus rest job](https://github.com/Ming-Research/Whitefoot/actions/runs/48019563025/job/147317233822)
+took 294.32 s in its group stage, and the changed-path test took 64.227 s within
+that stage. Its [companion walk 2 of 3 job](https://github.com/Ming-Research/Whitefoot/actions/runs/48019563025/job/147317233787)
+took 157.32 s in its group stage. A [later walk 2 of 3 job](https://github.com/Ming-Research/Whitefoot/actions/runs/48529715889/job/149093926817)
+took 170.46 s. The jobs ran on different CPU models, and the changed-path test
+overlapped others in `rest`, so subtracting its duration from `rest` would
+overstate the known gain. These records select `walk 2 of 3` for the trial.
+
+**Comparison before implementation.** Run a serial control and the candidate
+on the same hosted CPU with the `gate` profile and a fresh receipt cache per
+arm. Compare the ordered source verdicts with the manifest, including rules,
+diagnostics and spans, and compare case counts and receipt reuse, publications
+and misses between arms. Exercise a stretch that would publish a receipt
+and check that it takes the ordered writable path. Reject the speedup if the
+two walks together take as long as the control. Separately compare clean
+builds and test runs for `receipts`, `rest` and `walk 2 of 3` before and after
+on comparable hosted CPUs, reversing arm order in a repeat. Compare the
+selected test names and outcomes across the corpus parts, accounting for the
+ordinary conformance and ledger partitions. Reject the reassignment if the
+slower of `rest` and `walk 2 of 3` fails to get faster. Record group time and
+whole-job time with setup separately, and state whether the longest affected
+job fits within 300 s.
+
+**Hosted comparison of the implementation.** The December 12 comparison
+used `6d30eb809` as the serial control and `ecf4e1ae7` as the candidate.
+Each pair ran on one host with a fresh Cargo target and receipt cache for
+each arm. The order was reversed on a second host. All times are seconds.
+
+| Job and CPU | Arm order | Reverse pass, control → candidate | Forward pass, control → candidate | Cold build, control → candidate | Test stage, control → candidate | Group stage, control → candidate |
+|---|---|---:|---:|---:|---:|---:|
+| [Receipts, EPYC 9V74](https://github.com/Ming-Research/Whitefoot/actions/runs/48969568497/job/150617042577) | Control first | 87.44 → 88.44 | 82.26 → 32.09 | 117.68 → 115.78 | 170.48 → 121.36 | 288.56 → 237.22 |
+| [Receipts, Xeon 6973P-C](https://github.com/Ming-Research/Whitefoot/actions/runs/48969568497/job/150617042599) | Candidate first | 84.80 → 84.92 | 80.02 → 30.95 | 125.80 → 127.10 | 166.39 → 117.35 | 292.28 → 244.56 |
+
+The combined passes saved 49.18 and 48.95 s. Each comparison matched the
+ordered verdict and diagnostic traces, including spans and the cumulative
+receipt counts, byte for byte. At 3,237 checks both arms had reused
+173,731 analyses, published 4,195 and reported 4,876 misses. At 6,474 checks
+they had reused 344,680, published 4,195 and reported 5,557 misses. Every
+analysis that ran afresh had a key. The focused fallback test also detected
+[publication during the trial](https://github.com/Ming-Research/Whitefoot/actions/runs/48969568497/job/150617042625)
+and [a retry that hides its first write](https://github.com/Ming-Research/Whitefoot/actions/runs/48969568497/job/150617042443).
+
+The [follow-up comparison](https://github.com/Ming-Research/Whitefoot/actions/runs/49004990970/job/150730354098)
+used serial control `10120efcc` and candidate `ee949b443` on the same Xeon
+6975P-C host. Both used manifest SHA-256
+`5314c0741f91bc5eebc68276cccc8a17f1c017d496556130ccdc63e3de826777`,
+which contains 44 cases citing FORM-7. Their traces matched byte for byte,
+and the manifest independently confirmed all 3,240 eligible case IDs in
+reverse order and again in forward order. At the first pass boundary, both
+arms had reused 173,887 analyses, published 4,198 and missed 4,879. At the
+second boundary, they had reused 344,995, published 4,198 and missed 5,560.
+Every analysis that ran afresh had a key in both passes.
+
+| Job and CPU | Arm order | Cold build, control → candidate | Test stage, control → candidate | Group stage, control → candidate |
+|---|---|---:|---:|---:|
+| [Rest, Xeon 6975P-C](https://github.com/Ming-Research/Whitefoot/actions/runs/48969568497/job/150617042488) | Control first | 124.19 → 113.68 | 89.99 → 52.01 | 214.61 → 165.81 |
+| [Walk 2, EPYC 7763](https://github.com/Ming-Research/Whitefoot/actions/runs/48969568497/job/150617042630) | Control first | 144.24 → 145.01 | 64.17 → 123.47 | 208.79 → 268.61 |
+| [Rest, EPYC 9V74](https://github.com/Ming-Research/Whitefoot/actions/runs/48969568497/job/150617042557) | Candidate first | 113.28 → 120.22 | 105.03 → 58.55 | 218.40 → 179.06 |
+| [Walk 2, EPYC 9V45](https://github.com/Ming-Research/Whitefoot/actions/runs/48969568497/job/150617042459) | Candidate first | 95.15 → 107.07 | 41.44 → 79.62 | 136.69 → 187.00 |
+
+The changed-path test accounted for the entire difference between each
+group's before and after test lists and outcomes. Both rest arms ran all 51
+CLI unit tests. The observed maximum rose from 214.61 to 268.61 s with
+control first and fell from 218.40 to 187.00 s with candidate first. Each
+such maximum combines groups run on different CPU models. Run both groups
+for each revision on the same host with independent builds to check the
+reassignment criterion.
+
+The same candidate also ran both Cargo selections, with a fresh target
+directory for each. Each arm reported 6,474 checks, 344,680 reuses and
+4,195 publications. Listing and running took at most 0.01 s of Cargo
+rebuild time per command.
+
+| Target pair and CPU | Arm order | Cold build, full → narrow | Test with listing, full → narrow | Build plus test, full → narrow |
+|---|---|---:|---:|---:|
+| [EPYC 9V74](https://github.com/Ming-Research/Whitefoot/actions/runs/48969568497/job/150617042514) | Full first | 115.28 → 112.09 | 118.64 → 116.34 | 233.92 → 228.43 |
+| [Xeon 8573C](https://github.com/Ming-Research/Whitefoot/actions/runs/48969568497/job/150617042237) | Narrow first | 145.43 → 151.73 | 138.48 → 139.28 | 283.91 → 291.01 |
+
+The narrower selection saved 5.49 s in one pair and cost 7.10 s in the
+other. The trial did not establish a repeatable saving, so the receipts
+job keeps the full Cargo targets.
+
+**Same-host group comparison.** The repeat used `cbc166b1b` as the control
+and `4a647cd39` as the candidate. Each job ran both groups at both revisions
+on one host, with four independent Cargo targets.
+
+| Host and order | Group | Cold build, control → candidate | Test stage, control → candidate | Group stage, control → candidate |
+|---|---|---:|---:|---:|
+| [EPYC 9V74, control first](https://github.com/Ming-Research/Whitefoot/actions/runs/48999297261/job/150711914007) | Rest | 132.89 → 113.96 | 121.26 → 61.65 | 254.29 → 175.72 |
+| Same job | Walk 2 | 113.27 → 113.37 | 50.55 → 111.46 | 163.93 → 224.95 |
+| [Xeon 6975P-C, candidate first](https://github.com/Ming-Research/Whitefoot/actions/runs/48999297261/job/150711914281) | Rest | 107.95 → 115.05 | 86.25 → 49.31 | 194.32 → 164.76 |
+| Same job | Walk 2 | 106.72 → 108.54 | 41.74 → 80.20 | 148.56 → 188.84 |
+
+The maximum fell from 254.29 to 224.95 s on EPYC 9V74 and from 194.32 to
+188.84 s on Xeon 6975P-C. Both jobs compared the combined test names and
+outcomes of rest and walk 2, with the changed-path test once in control
+rest and once in candidate walk 2. The standalone
+[walk 1](https://github.com/Ming-Research/Whitefoot/actions/runs/48999297261/job/150711914532)
+and [walk 3](https://github.com/Ming-Research/Whitefoot/actions/runs/48999297261/job/150711914403)
+jobs each passed the ordinary and ledger walks. The standalone
+[receipts job](https://github.com/Ming-Research/Whitefoot/actions/runs/48999297261/job/150711914220)
+on Xeon 6975P-C took 116.85 s to build and 105.52 s to test. The group took
+222.67 s and the runner log spans about 241 s including setup and cleanup.
+It passed all 6,480 checks of that revision's manifest coverage.
+
+Comparing the five split candidate logs with the
+[whole corpus log](https://github.com/Ming-Research/Whitefoot/actions/runs/48999297261/job/150711914270)
+gave the same 271 test names and outcomes, including 51 passing CLI unit
+tests and one existing ignored integration test. The ordinary conformance
+walk and the ledger walk each reported three times in the split logs,
+once per partition. Every other name reported once.
+
+**Standalone jobs.** These use separate machines and give the time with
+setup and cleanup, measured from the runner log timestamps. They complement
+the same-host comparisons above.
+
+| Job | CPU | Cold build | Test stage | Group stage | Runner log span |
+|---|---|---:|---:|---:|---:|
+| [Serial receipts](https://github.com/Ming-Research/Whitefoot/actions/runs/49001197448/job/150718103004) | EPYC 9V74 | 130.00 | 174.99 | 305.28 | 314.66 |
+| [Batched receipts](https://github.com/Ming-Research/Whitefoot/actions/runs/48999297261/job/150711914220) | Xeon 6975P-C | 116.85 | 105.52 | 222.67 | 241.43 |
+| [Candidate rest](https://github.com/Ming-Research/Whitefoot/actions/runs/49001197448/job/150718103085) | EPYC 7763 | 140.51 | 75.97 | 216.67 | 225.82 |
+| [Candidate walk 2](https://github.com/Ming-Research/Whitefoot/actions/runs/49001197448/job/150718102957) | EPYC 7763 | 143.11 | 121.27 | 264.58 | 273.87 |
+
+The standalone receipts runners both reported 6,480 checks, 344,995
+reused analyses and 4,198 publications. The affected candidate jobs were
+within the 300 s goal in these runs. Of the engine's 50 latest successful
+full checks of the previous receipts job, 22 were within 300 s. Their
+whole jobs ranged from 242 to 393 s, with a mean of 321.54 s.
+
+**Linux stage budgets.** The [budget calculation](https://github.com/Ming-Research/Whitefoot/actions/runs/49001510454/job/150719124316)
+read the retained logs from 528 completed main-branch gate runs since the
+corpus split on November 26, including engine checks run from main. It used
+the successful stage records for each exact CPU model, added the separately
+labeled candidate measurements from the first two comparisons, and applied
+`.github/recompute-time-budgets.py` to the newest 50 samples per stage and
+model, or all samples when fewer than 50 exist. The many serial records
+still contribute to these limits, so the new budgets protect the historical
+timing spread while tightening the values inherited from the whole corpus.
+
+| Linux CPU column | Receipts samples per stage | Receipts group | Receipts test | Rest samples per stage | Rest group | Rest test |
+|---|---:|---:|---:|---:|---:|---:|
+| epyc-7763 | 50 | 460 → 440 | 315 → 265 | 50 | 460 → 385 | 315 → 220 |
+| epyc-9v74 | 50 | 515 → 505 | 360 → 305 | 50 | 515 → 405 | 360 → 220 |
+| epyc-9v45 | 47 | 315 | 215 → 190 | 39 | 315 → 285 | 215 → 150 |
+| xeon-8573c | 23 | 480 → 430 | 305 → 230 | 22 | 480 → 345 | 305 → 185 |
+| xeon-6975p | 50 | 515 → 325 | 360 → 180 | 50 | 515 → 255 | 360 → 105 |
+
+The EPYC 9V45 receipts group rule would give 340 s from a median of 230.3 s
+and a maximum of 271.3 s. The measured maximum fits the existing 315 s
+budget, so the cell stays at 315 s. Both owner-added columns reach the
+20-sample threshold on every recomputed stage and use their own samples.
+The Xeon 6973P-C readings use the largest Linux budget in the row and do
+not enter another CPU model's window.
+
+The [follow-up calculation](https://github.com/Ming-Research/Whitefoot/actions/runs/49003943865/job/150726960804)
+adds the standalone EPYC 7763 rest job's 216.67 s group and 75.97 s test
+readings to their respective latest 50 samples. The group median moves
+from 284.80 to 284.15 s with a 317.51 s maximum. The test median moves from
+137.13 to 136.81 s with a 168.43 s maximum. The rounded budgets still come
+to 385 s for the group and 220 s for the test stage.
+
+The 50-sample windows for the shared build stage draw from all five Linux
+parts, and for the shared walk rows from all three walk parts. The builds
+showed noise in both directions and the receiving walk part became slower.
+Their budgets stay at the existing values. The whole corpus's Linux rows
+had no recent hosted gate samples because Linux uses the five parts.
+
+**Whole corpus.** The [standalone candidate on EPYC 7763](https://github.com/Ming-Research/Whitefoot/actions/runs/48999297261/job/150711914270)
+passed every requested test, with the existing ignored integration test.
+Its test stage took 336.48 s against 315 s and its group took 477.55 s
+against 460 s. The [paired rerun on Xeon 6975P-C](https://github.com/Ming-Research/Whitefoot/actions/runs/49001197448/job/150718102798)
+ran the candidate first with a fresh build for each arm and matched all
+271 test names and outcomes.
+
+| Whole corpus stage or case | Serial control | Batched candidate |
+|---|---:|---:|
+| Cold build | 113.08 | 121.48 |
+| Test stage | 235.74 | 231.61 |
+| Group | 348.93 | 353.48 |
+| Shared receipts test | 230.78 | 199.68 |
+| Ordinary conformance walk | 204.70 | 221.71 |
+| Changed-path test | 58.89 | 68.39 |
+
+The whole test stage became 4.13 s shorter in the paired run, with some
+other tests taking longer while they overlapped the receipts test. The
+group took 4.55 s longer because the candidate built more slowly in this
+pair. Both arms were within the Xeon 6975P-C budgets. The rerun used a
+different CPU model from the standalone overrun, so it does not isolate
+that earlier reading. Retain the whole-group budgets.
 
 ## Daily loop
 
