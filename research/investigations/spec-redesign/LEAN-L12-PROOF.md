@@ -1425,13 +1425,14 @@ The files are under `proof/Whitefoot/ConcurrencyProof/`.
 | #1130 | `JoinReplay.lean`, `MemberJoinReplay` | Transfer a completed child's execution from varied legal copies to its frame on the starter, given the corresponding inputs after earlier siblings. Give a finite segment, the values it leaves, its changes outside the copies and its remaining stack. Include return cleanup and origin counts. |
 | #1131 | `JoinOrder.lean`, `MemberJoinOrder` | From the launch, available copies, reduction description and one-child transfer, compose the segments in entry order. Give their links, initial values, control, descendant counts and the protected storage comparison given agreement at the reduced targets. |
 
-`memberJoinReduce` proves the step for any suffix of the cells at its
-starting column. Writing the first target preserves every later target,
-including a sibling field under a shared aggregate whose length stays
-fixed, and every copy in a child activation. Conversely the suffix
-preserves the first result. Once all cells have been reduced, the children
-have no result destinations to fill, and dropping their activations keeps
-every target. The proof uses the chain only to identify the final value.
+The proof of `memberJoinReduce` applies the lemma `suffix` to the whole
+list of cells at column zero. The lemma proves that `reduceCells` succeeds
+for any suffix at its starting column. Writing the first target preserves
+every later target, including a sibling field under the same aggregate,
+and every copy in a child activation. Reducing the remaining cells
+preserves the first result. The children have no result destinations to
+fill, and dropping their activations keeps every target. The proof uses
+the chain only to identify the final value.
 
 `memberJoinFrom_of` proves `MemberResume` for **each** start witnessing
 the paused position at the given isolated machine. Choosing a different
