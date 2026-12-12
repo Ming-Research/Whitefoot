@@ -541,9 +541,10 @@ only one reader received a handle. `CoveredIn` and `ObligationsSound`
 now use the same distinction from section 3. `Pending.programPlace`
 uses the same whole-root and object-record check before the event.
 `MemberResources` supplies the count, value and walk facts for pending
-cleanup together with `StepsFaithful.counted`. Proving the transfer
-still belongs to #1033. Prospective reduction accesses always need
-`AccessCovered`, since they come from the launch and have no cleanup event.
+cleanup together with `StepsFaithful.counted`. Section 7 separates the
+pending transfer from the row that queues it. Prospective reduction
+accesses always need `AccessCovered`, since they come from the launch
+and have no cleanup event.
 
 `afterFrozenCleanup` exercises both release orders with the read path
 resolved to the same frozen value. A [coverage probe](https://github.com/Ming-Research/Whitefoot/actions/runs/48978402330)
@@ -903,16 +904,32 @@ own handle released, host outcome, return. Prove this by induction on
   successor's full `MemberFacts` would leave this comparison to prove.
   Every handle in this instance comes from creation or share.
 
+**What would establish the defect.** Use the unused parameter as the
+deciding instance for #1033. The plain write distinguishes one possible
+strengthening of the premises, but introduces a separate ownership
+failure. For the unused parameter prove `MemberFacts` both at “life ended”
+and at “value consumed”. At the former prove the old `MemberPosition`
+and agreement on every `MemberNeeds` place. Use the successful step
+between the two only to apply `MemberStepResult.preserved` to the
+proposed result. At the latter exclude `MemberWaiting` by the mode and
+every ordinary comparison by the launch, solo paths and outside steps
+above. Keep the former storage condition in both the premise and the
+conclusion of the negative theorem. If the instance fails, identify the
+premise that excludes it before changing the shared statements.
+
 **Proposed repair to test.** Keep `MemberNeeds` and its actual agreement
 conclusion. Separate the storage maintained at a position from the
-selection test for a prospective access. For frozen roots and words
+selection test for a prospective access. For frozen roots
 maintain agreement under `OutsidePreserves` while neither machine
 records the object's life as ended. Include inaccessible live values,
-so that a new selection or a change in confinement need not recover
-agreement from nothing. Retain the existing tests for ordinary places
-and held state. A dead record persists. A creation installs the same
-new root in the two runs. A cleanup of a dead root changes nothing
-still compared. Verify these facts over the individual transitions.
+so that a new selection need not recover agreement from nothing.
+Retain the tests for ordinary places, held state and private words.
+The example says nothing about changing word confinement. Check the
+same launch and successor with the revised comparison and show that
+a difference at a protected live frozen value still violates it.
+The row and pending proofs will need to show that creation installs the
+same root, a dead record persists and cleanup of a dead root changes
+nothing still compared.
 
 To use the comparison at a real access, follow the earlier concrete
 handle reads in `HandleSources`. Start with a binding or held state,
@@ -926,9 +943,9 @@ obtain handles would still leave the unused parameter instance.
 Neither changing the interpreter nor restricting a permission follows
 from these examples.
 
-**Cleanup obligations.** A release can end several handles of one
-object. Count occurrences in the walk, using its permutation of the
-value's handles. The store contribution to the count suffices before
+**Obligations for the pending proof after #1033.** A release can end
+several handles of one object. Count occurrences in the walk, using its
+permutation of the value's handles. The store contribution to the count suffices before
 the release. The `put_count` lemma in `OwnProofs/HandleCount.lean` relates
 that contribution to clearing a place. Its `release_account` takes a
 successful release, so it cannot prove success. Prove success by
@@ -1229,7 +1246,7 @@ and files under `proof/Whitefoot/ConcurrencyProof/`.
 | --- | --- | --- |
 | #917 | `MemberDefined.lean` | `takenMemberStepsDefined_of` uses the prefix comparison at the endpoint and the local lemmas below to rule out a stuck step for each taken member. |
 | #1032 | `MemberPlaces.lean` | `MemberPlacesStable` derives agreement and continued existence for the places of a prospective solo step and the waiting starter's reduction targets through intervening outside steps. |
-| #1033 | `MemberTransfer.lean` | `MemberStepTransfers` uses local agreement to give the step result and its conditional preservation property of section 4 for an ordinary step, call, return or pending cleanup. |
+| #1033 | `MemberTransfer.lean` | Check the unused parameter of section 4, correct the comparison if needed and derive `MemberStepTransfers` from the row and pending statements below. |
 | #1034 | `MemberJoin.lean` | `MemberJoinTransfers` gives the same form of result for a ready join from completed children's comparisons, restoring the continuation with the in-order cell values. The first row follows by the place and step statements. |
 | #1035 | `MemberPrefixes.lean` | `MemberPrefixesMatch` supplies the local comparison at every finite prefix from the actual launches, using the preceding three statements in the induction, including when an earlier member never returns. |
 
@@ -1241,6 +1258,28 @@ induction in #1035 may take #1032, #1033 and #1034 as premises. None of
 these three takes the induction as a premise. The composition uses all four
 at the endpoint and the machine's `waitingAtJoin` for an incomplete join.
 Block Z (#822) fills the exact-type rows under section 8.
+
+**The two premises of the ordinary transfer.** The proposed subdivision
+keeps the interface that #917 and #1035 use. In `ConcurrencyLemmas.lean`
+restrict the same transfer obligation by the actual strand's pending
+list at entry. Each statement takes the same local agreement and gives
+one `MemberStepResult`, including the comparison after committing that
+very step when its effects are in turn.
+
+| Proposed statement | Separate proof after #1033 | Case |
+| --- | --- | --- |
+| `MemberRowTransfers` | `MemberRows.lean` | Empty list. Execute the row, including a call, return, nested launch or the scheduling of releases. |
+| `MemberPendingTransfers` | `MemberPending.lean` | Nonempty list. Execute the head release or end of life, accounting for cleanup owed on only one side. |
+
+In `Interpreter.lean`, `stepStrand` dispatches on that list before the
+mode. `MemberControl` already requires the running mode. Filtering the
+list by `Pending.programPlace` would put “life ended” in the row case
+even though the actual strand must release the frozen root. Splitting
+the unfiltered list suffices for `memberStepTransfers_of` in #1033.
+Neither branch needs a successful actual step or the prefix induction
+as an input. The two proofs can proceed independently after #1033.
+The conditional composition leaves all three rows open until their
+exact statements have proofs.
 
 **How the frame lemmas divide.** A strand's step is not only a row's
 control: `stepStrand` also steps by an owed release or end of life and by
