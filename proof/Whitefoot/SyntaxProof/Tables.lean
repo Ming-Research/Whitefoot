@@ -212,11 +212,11 @@ theorem Certificate.symbol (c : Certificate rs fs ls extra) :
   obtain ⟨s, hs, rfl⟩ := List.mem_map.mp hx
   have h := c.in_range hu s hs
   unfold decodeSym
-  split
-  · rename_i he
-    exact h.1 (beq_iff_eq.mp he)
-  · rename_i he
-    exact h.2 (fun h0 => he (beq_iff_eq.mpr h0))
+  by_cases h0 : s % 2 = 0
+  · rw [ite_eq_left (beq_iff_eq.mpr h0)]
+    exact h.1 h0
+  · rw [ite_eq_right (fun he => h0 (beq_iff_eq.mp he))]
+    exact h.2 h0
 
 theorem mem_of_listIndex_lt (m : String) : ∀ names : List String,
     listIndex m names < names.length → m ∈ names
@@ -363,10 +363,8 @@ theorem grammarTablesBoundedOfData : GrammarDataLiteral → GrammarTablesBounded
   obtain ⟨_, _, _, _, c⟩ := certificate h
   obtain ⟨hf, hl, hF, hL⟩ := c.bounded
   refine ⟨hf, hl, fun a => ?_⟩
-  have h1 := hF a
-  have h2 := hL a
-  rw [getD_toArray] at h1 h2
-  exact ⟨h1, h2⟩
+  rw [← getD_toArray firstLit, ← getD_toArray followLit]
+  exact ⟨hF a, hL a⟩
 
 /-- GRAM-1 for the lowered grammar, conditional on its literal data. -/
 theorem grammarStrongLL2OfData : GrammarDataLiteral → GrammarStrongLL2 := by
