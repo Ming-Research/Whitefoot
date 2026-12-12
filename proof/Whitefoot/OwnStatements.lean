@@ -274,7 +274,7 @@ def releaseEventsFormed : List (Ev Ty) → Bool
   | [] => true
   | e :: es =>
     (match e with
-     | .select l _ _ is | .destructure l _ is => !l.consumes || decide is.Nodup
+     | .scopeExit scopes => decide scopes.flatten.Nodup
      | .call _ _ _ dest true => dest.isNone
      | _ => true) &&
     (e.operands.all fun
