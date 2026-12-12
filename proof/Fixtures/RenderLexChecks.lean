@@ -20,8 +20,8 @@ only its right side. -/
 def adjacentRule (a b : Terminal) : Rules :=
   [(0, [.t (termIndex a), .t (termIndex b)])]
 
-#guard pairsOK epsLit lastLit badLit beforeLit (adjacentRule .literal (.fixed "."))
-#guard pairsOK epsLit lastLit badLit beforeLit (adjacentRule (.fixed ".") .opname)
+#guard !pairsOK epsLit lastLit badLit beforeLit (adjacentRule .literal (.fixed "."))
+#guard !pairsOK epsLit lastLit badLit beforeLit (adjacentRule (.fixed ".") .opname)
 
 /-- Choose a real one-terminal rule. Deleting its terminal from the left
 side's LAST mask must lose the contribution of that very rule. -/
@@ -32,11 +32,11 @@ def deletionDetected : Bool :=
     m.testBit i && !lastClosed epsLit (lastLit.set a (m ^^^ bit i)) [(a, [.t i])]
   | _ => false
 
-#guard !deletionDetected
-#guard pairSafe (.fixed ".") (.fixed "..")
-#guard pairSafe (.fixed ":") (.fixed ":")
-#guard pairSafe (.fixed "-") (.fixed ">")
-#guard pairSafe .digits (.fixed ".")
-#guard Stops .opname (bytesOf "f.wrap") (bytesOf "x")
+#guard deletionDetected
+#guard !pairSafe (.fixed ".") (.fixed "..")
+#guard !pairSafe (.fixed ":") (.fixed ":")
+#guard !pairSafe (.fixed "-") (.fixed ">")
+#guard !pairSafe .digits (.fixed ".")
+#guard !Stops .opname (bytesOf "f.wrap") (bytesOf "x")
 
 end RenderLexChecks
