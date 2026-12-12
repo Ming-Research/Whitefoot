@@ -57,8 +57,8 @@ private theorem empty_set {ps qs : Parts} {i : Nat} {w : Option Owned}
     | nil => cases hs
     | vacant ps =>
       rw [Parts.set?] at hs
-      obtain ⟨_, h, rfl⟩ := Option.map_eq_some_iff.mp hs
-      exact ih (ps := ps) he h
+      obtain ⟨tail, h, rfl⟩ := Option.map_eq_some_iff.mp hs
+      exact ih (ps := ps) (qs := tail) he h
     | full v ps =>
       obtain ⟨hv, ht⟩ := empty_full.mp he
       rw [Parts.set?] at hs
