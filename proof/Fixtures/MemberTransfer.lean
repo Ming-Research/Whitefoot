@@ -36,7 +36,9 @@ instance : Code Program Point where
   entry _ := .create
   rowAt _ pt act := match pt with
     | .create => .finish (.create .frozen Owned.handles .unit A .share)
-    | .share => .read A (handleOf fun o => .finish (.share o B .launch))
+    | .share => .read A fun
+      | .owned (.handle o) => .finish (.share o B .launch)
+      | _ => .outside "expected a handle"
     | .launch => .consume B fun h => .finish (.overlap (entries h) [] .done)
     | .releaseA => .finish (.scopeExit [] [(A, Owned.handles)] .host)
     | .releaseH => .finish (.scopeExit [] [(H, Owned.handles)] .host)
@@ -187,7 +189,8 @@ theorem step_graph {i : Phase} {s : StrandId} {m : M}
     (s = [] ∨ s = X ∨ s = Y) ∧ ∃ j, edge i s = some j ∧ m = snapshot j := by
   obtain ⟨_, _, raw⟩ := stepBy_next h
   obtain ⟨st, present, _⟩ := (stepStrand_next_shape raw).2.1
-  have id : st.id = s := eq_of_beq (List.find?_some present)
+  unfold Machine.strand? at present
+  have id : st.id = s := by simpa using List.find?_some present
   have mem : s ∈ (snapshot i).strands.map Strand.id :=
     List.mem_map.mpr ⟨st, List.mem_of_find?_eq_some present, id⟩
   have ids : (snapshot i).strands.map Strand.id = [[]] ∨
@@ -259,5 +262,227 @@ theorem soloY {n : M} (path : Alone Y launched n) :
 #print axioms on_graph
 #print axioms soloX
 #print axioms soloY
+
+/-! ## Launch and comparison candidates -/
+
+theorem toShare : Reaches code env initial shared :=
+  .step _ made _ [] rfl (.step _ shared _ [] rfl (.refl _))
+
+theorem fromRelease : Reaches code env releasedA dead :=
+  .step _ remainingH _ Y rfl
+    (.step _ lastEnd _ Y rfl (.step _ dead _ Y rfl (.refl _)))
+
+theorem toDead : Reaches code env launched dead :=
+  .step _ queuedA _ X rfl (.step _ releasedA _ X rfl fromRelease)
+
+theorem birth {m : M} (path : Reaches code env launched m) :
+    MemberStart code env m Y yKey launched :=
+  ⟨shared, [], toShare, rfl, path, by change (Y, yKey) ∉ ([] : List (StrandId × MemberKey)); simp,
+    List.mem_cons_of_mem _ List.mem_cons_self, rfl⟩
+
+theorem soloRelease : Alone Y launched releasedH :=
+  StepsAlone.step _ queuedH _ trivial rfl
+    (.step _ releasedH _ trivial rfl (.refl _))
+
+theorem only_launch {m start : M} {s : StrandId} {k : MemberKey}
+    (h : MemberStart code env m s k start) :
+    start = launched ∧ (s, k) ∈ members := by
+  obtain ⟨before, u, reach, step, _, fresh, mem, _⟩ := h
+  obtain ⟨i, rfl⟩ := on_graph reach .initial rfl
+  obtain ⟨ids, j, e, rfl⟩ := step_graph step
+  rcases ids with rfl | rfl | rfl <;> cases i <;> cases e
+  all_goals first
+    | exact ⟨rfl, mem⟩
+    | exact False.elim (fresh mem)
+    | exact False.elim (List.not_mem_nil mem)
+
+/-- The actual and isolated Y have the same control even when just the
+actual queue starts with an object release. -/
+theorem beforeControl : MemberControl dead releasedH yDead yReleased :=
+  ⟨rfl, rfl, rfl, rfl, by intro p hp; cases hp, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+theorem afterControl : MemberControl consumed releasedH yClean yReleased :=
+  ⟨rfl, rfl, rfl, rfl, by intro p hp; cases hp, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+theorem candidate :
+    MemberStart code env consumed Y yKey launched ∧ Alone Y launched releasedH ∧
+    consumed.strand? Y = some yClean ∧ yClean.id = Y ∧
+    (∀ o, Y <+: o → consumed.counts o = releasedH.counts o) ∧
+    releasedH.strand? Y = some yReleased ∧ MemberControl consumed releasedH yClean yReleased :=
+  ⟨birth (toDead.tail committed), soloRelease, rfl, rfl, fun _ _ => rfl, rfl, afterControl⟩
+
+theorem no_wait {st : S} {b : MemberSite Point} {ids : List StrandId} {n : M}
+    (h : MemberWaiting code env consumed Y yKey st b ids n) : False := by
+  have same : st = yClean := Option.some.inj (h.current.symm.trans (by rfl))
+  have mode := h.waiting
+  rw [same] at mode
+  cases mode
+
+theorem only_solo {start n : M} {st t : S} (launch : MemberStart code env consumed Y yKey start)
+    (path : Alone Y start n) (actual : consumed.strand? Y = some st)
+    (solo : n.strand? Y = some t) (ctl : MemberControl consumed n st t) :
+    n = releasedH ∧ t = yReleased := by
+  obtain ⟨rfl, _⟩ := only_launch launch
+  have stEq : st = yClean := Option.some.inj (actual.symm.trans (by rfl))
+  subst st
+  have frames := ctl.1
+  have queue := ctl.2.2.2.1
+  have states := soloY path
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at states
+  rcases states with rfl | rfl | rfl | rfl | rfl
+  · have eq : t = yStart := Option.some.inj (solo.symm.trans (by rfl))
+    rw [eq] at frames
+    have pts : [Point.host] = [Point.releaseH] := congrArg (List.map Frame.point) frames
+    cases pts
+  · have eq : t = yQueued := Option.some.inj (solo.symm.trans (by rfl))
+    rw [eq] at queue
+    change ([] : List Pending) = [.release H Owned.handles] at queue
+    cases queue
+  · exact ⟨rfl, Option.some.inj (solo.symm.trans (by rfl))⟩
+  · have eq : t = child Y .done 3 := Option.some.inj (solo.symm.trans (by rfl))
+    rw [eq] at frames
+    have pts : [Point.host] = [Point.done] := congrArg (List.map Frame.point) frames
+    cases pts
+  · have eq : t.frames = [] := by
+      have e : t = { id := Y, frames := [], member := true, completed := true, steps := 4 } :=
+        Option.some.inj (solo.symm.trans (by rfl))
+      rw [e]; rfl
+    rw [eq] at frames
+    cases frames
+
+/-! ## Which places are protected -/
+
+theorem same_root {a b : Store} {p : Place} (acts : a.acts = b.acts)
+    (same : a.root? p.root = b.root? p.root) : PlaceAgrees a b p := by
+  constructor
+  · simp only [Store.placeExists, Store.rootExists, Store.holds, Store.get?, acts, same]
+  · intro q covers
+    have eq : q.root = p.root := eq_of_beq (Bool.and_eq_true_iff.mp covers).1
+    unfold Store.get?
+    rw [eq, same]
+
+theorem after_launch {m n : M} (path : Reaches code env m n) :
+    ∀ i, m = snapshot i → m.members = members → ∃ j, n = snapshot j ∧ n.members = members := by
+  induction path with
+  | refl => exact fun i e mem => ⟨i, e, mem⟩
+  | step _ _ _ _ h _ ih =>
+    rintro i rfl mem
+    obtain ⟨ids, j, e, rfl⟩ := step_graph h
+    apply ih j rfl
+    rcases ids with rfl | rfl | rfl <;> cases i <;> cases e <;>
+      first | rfl | cases mem
+
+theorem frozen_protected : OutsidePreserves code env launched consumed Y frozen := by
+  intro u w s path step _ outside
+  obtain ⟨i, rfl, mem⟩ := after_launch path .launched rfl rfl
+  obtain ⟨ids, j, e, rfl⟩ := step_graph step
+  rcases ids with rfl | rfl | rfl <;> cases i <;> cases e
+  all_goals first
+    | exact same_root rfl rfl
+    | exact False.elim (outside ⟨[], by rfl⟩)
+    | cases mem
+
+theorem a_unprotected : ¬ OutsidePreserves code env launched dead Y A := by
+  intro outside
+  have eq := outside queuedA releasedA X (.step _ queuedA _ X rfl (.refl _)) rfl
+    fromRelease (by change ¬ Y <+: X; decide)
+  have value : some handle = (none : Option Held) := eq.2 A rfl
+  cases value
+
+/-- A strict subpath of A is absent on both sides. A handle has no fields. -/
+theorem below_handle (a b : Store) (r : Root) (ha : a.root? r = none)
+    (hb : b.root? r = some handle) (i : Nat) (is : Path) : PlaceAgrees a b ⟨r, i :: is⟩ := by
+  constructor
+  · have absent (s : Store) (h : s.root? r = none ∨ s.root? r = some handle) :
+        s.placeExists ⟨r, i :: is⟩ = false := by
+      unfold Store.placeExists
+      have someLast : (i :: is).getLast? = some ((i :: is).getLast (by simp)) := by
+        cases is <;> simp [List.getLast?_cons]
+      simp only [someLast]
+      cases hd : (i :: is).dropLast with
+      | nil => rcases h with e | e <;> simp [Store.get?, e, handle]
+      | cons x xs => rcases h with e | e <;> simp [Store.get?, e, handle, Owned.at?]
+    exact (absent a (.inl ha)).trans (absent b (.inr hb)).symm
+  · intro q covers
+    obtain ⟨root, path⟩ := Bool.and_eq_true_iff.mp covers
+    have eq : q.root = r := eq_of_beq root
+    have pref : i :: is <+: q.path := List.isPrefixOf_iff_prefix.mp path
+    obtain ⟨tail, ht⟩ := pref
+    simp only [Store.get?, eq, ← ht, List.cons_append, ha, hb, handle, Owned.at?]
+
+theorem beforeAgreement (p : Place) (outside : OutsidePreserves code env launched dead Y p) :
+    PlaceAgrees dead.store releasedH.store p := by
+  by_cases e : p.root = A.root
+  · obtain ⟨r, path⟩ := p
+    change r = A.root at e
+    subst r
+    cases path with
+    | nil => exact False.elim (a_unprotected outside)
+    | cons i is => exact below_handle _ _ _ rfl rfl i is
+  · exact same_root rfl (Store.root?_setRoot_ne releasedH.store A.root p.root none e)
+
+theorem selectedBefore (p : Place) (_ : MemberStorage releasedH yReleased p)
+    (outside : OutsidePreserves code env launched dead Y p) :
+    PlaceAgrees dead.store releasedH.store p := beforeAgreement p outside
+
+theorem beforePosition : MemberPosition code env dead Y yKey yDead launched releasedH :=
+  ⟨birth toDead, soloRelease, rfl, rfl, fun _ _ => rfl,
+    yReleased, rfl, beforeControl, selectedBefore⟩
+
+theorem prospective (p : Place) (need : MemberNeeds code env releasedH Y p) :
+    PlaceAgrees dead.store releasedH.store p := by
+  have localPlace : ∀ name, PlaceAgrees dead.store releasedH.store (v (Y, 0) name) :=
+    fun name => same_root rfl
+      (Store.root?_setRoot_ne releasedH.store A.root (v (Y, 0) name).root none
+        (by simp [v, Place.binding, A, Y]))
+  obtain ⟨t, hs, _, need⟩ := need
+  have eq : t = yReleased := Option.some.inj (hs.symm.trans (by rfl))
+  subst t
+  rcases need with ⟨f, fs, name, frames, rfl⟩ | ⟨next, step, rest⟩
+  · change [frame Y .host] = f :: fs at frames
+    cases frames
+    exact localPlace name
+  · have eq : next = outcome releasedH Y := Option.some.inj (step.symm.trans (by rfl))
+    subst next
+    rcases rest with ⟨e, mem, a, kind, rfl⟩ | ⟨act, name, _, changed⟩
+    · change e ∈ [⟨Y, .hostNow [], Y⟩, access Y .write (R Y)] at mem
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
+      rcases mem with rfl | rfl
+      · cases kind
+      · change EvKind.access { kind := .write, place := R Y } = .access a at kind
+        cases kind
+        exact localPlace "R"
+    · exact False.elim (changed Iff.rfl)
+
+/-- Selection without a read sees A in the isolated execution. -/
+theorem stillSelected : MemberStorage releasedH yReleased frozen := by
+  refine ⟨frame Y .host, List.mem_cons_self, ?_⟩
+  refine SelectsHandle.selected (p := A) (h := handle) trivial ?_ rfl List.mem_cons_self
+    (.inl ⟨([], 0), "A", rfl⟩)
+  intro _ _ _
+  exact .inr (.inr ⟨releasedH.store, List.mem_cons_self, "R", .ref A, rfl, A,
+    List.mem_cons_self, rfl⟩)
+
+theorem missing : ¬ PlaceAgrees consumed.store releasedH.store frozen := by
+  intro same
+  have value : (none : Option Held) = some (.owned .unit) := same.2 frozen rfl
+  cases value
+
+/-- Quantify over the matching data independently of the storage invariant. -/
+theorem mismatch {start n : M} {st t : S}
+    (launch : MemberStart code env consumed Y yKey start) (path : Alone Y start n)
+    (actual : consumed.strand? Y = some st) (_ : st.id = Y)
+    (_ : ∀ o, Y <+: o → consumed.counts o = n.counts o)
+    (solo : n.strand? Y = some t) (ctl : MemberControl consumed n st t) :
+    ∃ p, MemberStorage n t p ∧ OutsidePreserves code env start consumed Y p ∧
+      ¬ PlaceAgrees consumed.store n.store p := by
+  obtain ⟨rfl, _⟩ := only_launch launch
+  obtain ⟨rfl, rfl⟩ := only_solo launch path actual solo ctl
+  exact ⟨frozen, stillSelected, frozen_protected, missing⟩
+
+#print axioms candidate
+#print axioms mismatch
+#print axioms beforePosition
+#print axioms prospective
 
 end Probe.MemberTransfer
