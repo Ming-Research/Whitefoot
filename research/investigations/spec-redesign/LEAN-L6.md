@@ -290,8 +290,9 @@ access gives no step taken there a new object or a shared effect.
   argument per parameter from GRAM-8 (part L2's `namesFailures`, which
   refuses a call that does not name its callee's parameters in declared
   order, so a missing or extra argument needs no item of its own), the
-  arguments' modes and types and a destination's type from TYPE-5 and TYPE-8
-  (part L3's `checkArgs`, `callTy`), an update's target from that typing
+  arguments' modes and types, destination and binding types, and the types
+  along slot paths (including implicit range and last-slot steps) from L3's
+  typing [TYPE-5, TYPE-8], an update's target from that typing
   with OP-12 (part L5's `judgeOp12`), and a return's value and a self
   transfer from FN-1 and FN-10 (`returnCheck`, `fn10Check`). L4's files said
   part L6 discharges them; `LEAN-L4.md`, `OwnProofs/Calls.lean` and the doc
