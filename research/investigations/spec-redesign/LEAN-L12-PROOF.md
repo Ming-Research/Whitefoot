@@ -769,6 +769,25 @@ in the safety theorem. In particular the current L4 realization covers
 one strand (`LEAN-L4.md`, `controlMatches`) and `stepRealizes` alone
 accepts a stuck result. It cannot supply the proposed transfer theorem.
 
+### A field inside a second cell (#1034)
+
+**Question.** Does the comparison from two starts of the child's copies
+also justify replacing a copy by its target on the starter's stack?
+Compare two launches in `Probe.MemberSteps.NestedField`. Both mark the
+first field of a pair in the outer member. The inner member writes that
+field. One inner site marks the same field. The other accumulates the
+pair, with a single possible value, so its operation is lawful even
+though it is no operation of the draft's table. The statement quantifies
+over such rows. The question concerns the Lean premises alone.
+
+Check the launch, the isolated executions including varied copy starts,
+and the actual steps up to the ready join. Compare the field's outer
+copy at the continuation on the two paths and try the next read. If
+either launch fails a premise it gives no counterexample. If the copies
+agree and the read succeeds in both cases the proposed distinction has
+no evidence here. A difference under the premises rules out the proposed
+translation with those premises.
+
 ### The active rule at the time of the investigation
 
 The active specification reads the same way (read on 2026-12-07, not run).
