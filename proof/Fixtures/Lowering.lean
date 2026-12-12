@@ -84,6 +84,7 @@ def rows : List TRow := [
   { name := "Slots<E>", elem := some "E", window := true, rangeKind := some .contiguous },
   { name := "Top", fields := ["Slots<E>", "Slots<E>"] },
   { name := "BoxHandle", fields := ["Box<u64>", "Shared"] },
+  { name := "NestedHandles", fields := ["BoxHandle", "Shared"] },
   { name := "Either", variants := [["Slots<u8>"], ["u64"]] }]
 
 /-- The row of a type, or the default row. -/

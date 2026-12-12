@@ -1018,6 +1018,29 @@ breaks. Block H's `scopesClosed` gives it for an accepted program, since
 `joinLive` and `loopAgreement` refuse a binding in scope on both sides whose
 liveness differs (reasoned from the two definitions, not run).
 
+### Block E's scope exits and pending work (#927)
+
+Can a field move and a whole-binding reinitialization share a row while
+keeping the release of the old owner's parts separate from the new value?
+[WIN-3] and [PROV-7] give the old parts, [OWN-17], [SET-1] and [WIN-4] give
+the store after the move, and [STOR-3] gives the order. The test is the
+lowering in `proof/Fixtures/Lowering.lean`, over the same field moves
+in `proof/Fixtures/OwnershipCounterexamples.lean`. Compare a row boundary
+that carries the right side in a typed binding across the old releases
+with moving the rest of each owner to a private temporary in that row.
+Use a one-field owner, repeated replacement with distinct handles, and a
+nested move with handles both inside and outside its parent. Keep the
+ordinary field move and the wrong walk at an emptied owner as controls.
+
+Reject a representation if the source operation has no faithful lowering,
+the new value is missing after the releases, a handle ends out of order
+or twice or is lost, or a run fails the program, realization, frame or
+release checks. Compare the necessary changes to the other blocks' premises
+where the existing checks require a different representation. A second,
+independent question is whether a self transfer can realize a scope exit to
+an ordinary successor. Change only its control on a graph with that edge and
+check agreement at that successor and which step first fails realization.
+
 ### Block B's corrections (#815)
 
 `OverlapSound` and `SameOrDisjointSound` quantify over every pair of resolved

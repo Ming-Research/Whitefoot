@@ -2758,6 +2758,96 @@ def rebuildFromField : Lowered :=
 #eval expectEq "frame agreement before and after releasing the old owner"
   (trailAt rebuildFromField (0, 2)) [(1, true), (0, true)]
 
+/-- A right side held across the release of the old owner. -/
+def stagedRebuild : Lowered :=
+  { prog := [{
+      locals := [("h", "Holder", .own), ("rhs", "Holder", .own)],
+      nodes := [
+        nd [.init "h" (.agg false 0 [lit (boxed (u 1))])] [1],
+        nd [.init "rhs" (.agg false 0 [mv (at_ "h" [.field 0])]), .scopeExit []] [2],
+        nd [.assign (B "h") (.leaf (mv (B "rhs")))] [3],
+        nd [.scopeExit [["h", "rhs"]]] [4],
+        nd [retStatus 0] []] }] }
+
+/-- Reuse the box twice. Each right side takes the box of the existing
+owner and the next handle. The two old handles end in order, then the last
+one on leaving scope. -/
+def rebuildTwice (stage : Bool) : Lowered :=
+  let rhs := fun x => Src.agg false 0 [mv (at_ "h" [.field 0]), mv (B x)]
+  let events := if stage then [
+      nd [.init "r" (rhs "b"), .scopeExit []] [5],
+      nd [.assign (B "h") (.leaf (mv (B "r")))] [6],
+      nd [.init "s" (rhs "c"), .scopeExit []] [7],
+      nd [.assign (B "h") (.leaf (mv (B "s")))] [8]]
+    else [nd [.assign (B "h") (rhs "b"), .assign (B "h") (rhs "c"), .scopeExit []] [5]]
+  { prog := [{
+      locals := [("a", "Shared", .own), ("b", "Shared", .own), ("c", "Shared", .own),
+        ("h", "BoxHandle", .own), ("r", "BoxHandle", .own), ("s", "BoxHandle", .own)],
+      nodes := [
+        nd [.share "a" (.leaf (lit (u 0))) "u64"] [1],
+        nd [.share "b" (.leaf (lit (u 1))) "u64"] [2],
+        nd [.share "c" (.leaf (lit (u 2))) "u64"] [3],
+        nd [.init "h" (.agg false 0 [lit (boxed (u 1)), mv (B "a")])] [4]] ++ events ++ [
+        nd [.scopeExit [["a", "b", "c", "h", "r", "s"]]] [5 + events.length],
+        nd [retStatus 0] []] }] }
+
+/-- Moving h.0.0 leaves h.0.1 before h.1 in the declaration-order walk.
+Install the new owner either in that row or after its releases. -/
+def nestedRebuild (stage : Bool) : Lowered :=
+  let takeBox := Ev.init "x" (.leaf (mv (at_ "h" [.field 0, .field 0])))
+  let putBack := Ev.assign (B "h") (.leaf (mv (B "fresh")))
+  let events := if stage then [nd [takeBox, .scopeExit []] [9], nd [putBack] [10]]
+    else [nd [takeBox, putBack, .scopeExit []] [9]]
+  { prog := [{
+      locals := [("a", "Shared", .own), ("b", "Shared", .own), ("c", "Shared", .own),
+        ("d", "Shared", .own), ("i", "BoxHandle", .own), ("j", "BoxHandle", .own),
+        ("h", "NestedHandles", .own), ("fresh", "NestedHandles", .own), ("x", "Box<u64>", .own)],
+      nodes := [
+        nd [.share "a" (.leaf (lit (u 0))) "u64"] [1],
+        nd [.share "b" (.leaf (lit (u 1))) "u64"] [2],
+        nd [.share "c" (.leaf (lit (u 2))) "u64"] [3],
+        nd [.share "d" (.leaf (lit (u 3))) "u64"] [4],
+        nd [.init "i" (.agg false 0 [lit (boxed (u 1)), mv (B "a")])] [5],
+        nd [.init "j" (.agg false 0 [lit (boxed (u 2)), mv (B "c")])] [6],
+        nd [.init "h" (.agg false 0 [mv (B "i"), mv (B "b")])] [7],
+        nd [.init "fresh" (.agg false 0 [mv (B "j"), mv (B "d")])] [8]] ++ events ++ [
+        nd [.scopeExit [["a", "b", "c", "d", "i", "j", "h", "fresh", "x"]]] [9 + events.length],
+        nd [retStatus 0] []] }] }
+
+def checkRebuild (what : String) (L : Lowered) (ends : List Nat) : IO Unit := do
+  let r := checkRun L
+  expectEq what (premisesHold L, r.exit, r.findings, r.releasedOnce, r.handleEnds)
+    (true, some 0, [], true, ends.map (fun i => ([], i)))
+
+#eval checkRebuild "staged owner" stagedRebuild []
+#eval checkRebuild "two staged owners" (rebuildTwice true) [0, 1, 2]
+#eval checkRebuild "two owners in one node" (rebuildTwice false) [0, 1, 2]
+#eval checkRebuild "nested, next row" (nestedRebuild true) [0, 1, 2, 3]
+#eval checkRebuild "nested, same row" (nestedRebuild false) [0, 1, 2, 3]
+
+/-! ## A self transfer that goes on at a scope exit
+
+The parameter was consumed by a self-tail call. The transfer gives its
+argument to the parameter, but its row uses an ordinary edge instead of
+restarting at entry. The state there still holds the parameter dead. -/
+
+def transferAsExit : Lowered :=
+  { prog := [{
+      nodes := [
+        nd [.call 1 [.own (lit (boxed (u 1)))] [] none false] [1],
+        nd [retStatus 0] []] },
+    { params := [("p", "Box<u64>", .own)],
+      nodes := [
+        nd [.call 1 [.own (mv (B "p"))] [] none true, .scopeExit [["p"]]] [1],
+        nd [.transfer 1 1] [2],
+        nd [retUnit] []] }],
+    patch := [((1, 1), patchRow (fun _ v => v) (fun _ => .scopeExit [] [] (1, 2)))] }
+
+#guard premisesHold transferAsExit
+#eval expectEq "transfer used as a scope exit" (firstUnrealized transferAsExit) (some "function 1 node 1")
+#eval expectEq "frame after the redirected transfer" ((checkRun transferAsExit).of "FrameAgrees")
+  ["function 1 node 2"]
+
 /-! ## A successor edge that does not go forward
 
 `EdgeKeepsAgreement` and `ConsumedNotReused`. Node 1 moves `x` and names itself
