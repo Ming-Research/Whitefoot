@@ -588,6 +588,7 @@ the nearest good instance.
 | `HeaderInfo.formedIn`: the invariants read the same roots in each next-header input | `HeaderCoversEveryIteration` | `InvariantRoots` |
 | `State.WellFormed` (`readNamed`) and `State.fresh`: no node an act makes has the name `valuesFor` gives a read | `ValuesForCovered`, `TransfersExtend` | `TransferName` |
 | `Act.formedIn`: a binding declares no root the state has | `SourceFactsHold` | `RootRedeclared` |
+| `Act.formedIn` checks the current version node and path type with `State.capturePath` for plain, range and payload references | `TransfersExtend` | `EqualExtents` |
 | `joinFormed`: two inputs give a shared root versions of one type | `JoinKeepsCovered` | `JoinType` |
 | `joinFormed`: no input names the join | `StepStaysCovered` | `JoinNamesItself` |
 | `joinFormed`: no input has a node of a name the join gives | `JoinKeepsCovered` | `JoinNameTaken` |
@@ -610,14 +611,21 @@ the memo. The witness checks the second place and the resulting
 `[3,1]` independently of `WellFormed`. The separate payload example
 used an unavailable type in that run, so it gave no semantic evidence.
 
-Two premises the plan named are not in `State.WellFormed`: that each root's
-version is a version node of the state, and that each name's root is a root.
-They are left out for these reasons, and no instance was built of either. A
-root whose version is no node
-has no content, and `CoversUnder` asks its place to hold none; a name whose
-root has no version gets no value from `valuesFor`, so a clause over it adds
-no fact; and at a join, where a root's version might have no type,
-`joinFormed` asks each shared root's version to have one type in each input.
+[Run 49001518483](https://github.com/Ming-Research/Whitefoot/actions/runs/49001518483/job/150719153665)
+on `1b2f7a9d6` passed the alias checks after `ba1af47c0`. It failed just
+four formation checks in `EqualExtents`. Plain, range and payload references
+could each record a missing version. A plain reference with an extent
+could also name a missing field, leaving the length without its operand.
+The payload control uses the declared field `Branch.t`. In `8eb4ec289`,
+`Act.formedIn` checks the path from the current version before recording
+it, including the appended field on each alternative of a payload reference.
+
+These checks are local to the transfer. `State.WellFormed` still allows
+a root without a version node and a name without a root. In the first
+case there is no content and `CoversUnder` requires the place to hold
+none. In the second, `valuesFor` supplies no value and a clause over
+that name adds no fact. At a join, `joinFormed` checks the type of each
+shared root's version in each input.
 
 Writing the table below found two more, each added with this record:
 `TransfersExtend` also concludes that a function's entry state is well
