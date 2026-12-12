@@ -1407,7 +1407,9 @@ class SelfTest(unittest.TestCase):
 
     def test_the_account_has_a_row_for_each_step_of_a_prepare_and_of_a_time_call(self):
         env = dict(self.side("base", "program=firn-test scenarios=edit-doc-body", pieces="edit-doc-body"), MEASURE_FIRN_COMPILER_SECONDS="123")
-        prepare_build(env)
+        with mock.patch.object(sys.modules[__name__], "time", wraps=time) as clock:
+            clock.monotonic.side_effect = [0, 0, 0.006, 0.006, 0.012, 0.012, 0.018, 0.018]
+            prepare_build(env)
         prepare = [row for row in self.account_rows(env) if row["phase"] == "prepare"]
         self.assertEqual({row["side"] for row in prepare}, {"base"})
         self.assertEqual(
@@ -1415,12 +1417,11 @@ class SelfTest(unittest.TestCase):
             ["base, the compiler of the side: build, or the finding of the kept one", "base, the copy of the source",
              "base, firn-test, a trial check", "base, firn-test, the build from nothing that the rebuilds start from", "the whole call"],
         )
-        self.assertEqual(prepare[0]["wall"], 123.0)
-        self.assertGreater(prepare[2]["wall"], 0)
-        self.assertGreater(prepare[3]["wall"], 0)
+        self.assertEqual([row["wall"] for row in prepare], [123.0, 0.006, 0.006, 0.006, 0.018])
         self.assertEqual(prepare[3]["parts"], "front_end=0.010 split=0.002 clang=0.020 link=0.005")
-        # The whole call holds every step before it.
-        self.assertGreaterEqual(prepare[-1]["wall"], sum(row["wall"] for row in prepare[1:-1]))
+        # The whole call holds each timed step before it.
+        for row in prepare[1:-1]:
+            self.assertGreaterEqual(prepare[-1]["wall"], row["wall"])
         self.assertIn("measure-firn: base, prepare: base, firn-test, a trial check".replace("base, firn-test", "firn-test"), self.err.getvalue())
 
         time_build(dict(env, MEASURE_ROUND="2", MEASURE_PIECE="edit-doc-body"))
