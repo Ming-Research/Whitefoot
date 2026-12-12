@@ -528,7 +528,8 @@ private theorem dropApart (s : Store) (ids : List StrandId) (p : Place)
     obtain ⟨z, hz, rfl⟩ := List.mem_map.mp ha
     cases r with
     | binding b name =>
-      exact own_bne_of_ne (show b ≠ (z, 0) from fun he => sep z hz name (by rw [he]))
+      have ne : b ≠ (z, 0) := fun he => sep z hz name (by rw [he])
+      simp [keep, ne]
     | _ => rfl
   apply fromRoot
   · cases r with
@@ -559,7 +560,7 @@ private theorem lookupSet {y : StrandId} {t : Strand P} (found : m.strand? y = s
     by_cases he : a.id = y
     · simp [he, id]
     · have no : (a.id == y) = false := by simp [he]
-      simp [List.find?, no] at found ⊢
+      simp only [List.map_cons, List.find?, no, Bool.false_eq_true, ite_false] at found ⊢
       exact ih found
 
 variable {C : Type} [Code C P] {c : C} {env : Env} {y : StrandId} {b : MemberSite P}
@@ -613,10 +614,9 @@ private theorem join (avail : JoinAvailable c env T m y st b ids) :
       ∃ f fs, t.frames = f :: fs ∧ f.point = b.next := by
     simp [t, Strand.goto, stack, avail.id, avail.running]
   refine ⟨before.setStrand t, t, ?_, ?_⟩
-  · have reach : ({ st with steps := st.steps + 1, completed := false, pending := [],
-        mode := .joining ids b.cells b.next } : Strand P).reach = st.reach := rfl
-    simp only [stepStrand, avail.live, avail.current, avail.running, avail.resources,
-      Bool.false_eq_true, ite_false, avail.pending, avail.waiting, ready done, reach]
+  · simp only [stepStrand, avail.live, avail.current, avail.running, avail.resources,
+      Bool.false_eq_true, ite_false, avail.pending, avail.waiting, ready done]
+    simp only [Strand.reach] at steps results ⊢
     unfold actsOf at steps
     unfold start at steps
     rw [steps]
