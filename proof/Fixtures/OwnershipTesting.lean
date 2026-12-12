@@ -793,6 +793,88 @@ when its preceding write puts back the right word. -/
 #eval expectEq "untyped slot before transfer" (waitingAt transferMisfit (1, 2))
   (some (true, [(true, true), (true, true)], ["function 0 node 2"]))
 
+/-! ## A call between argument capture and handoff [FN-10]
+
+The second reference parameter has no effect entry. Both references are
+passed unchanged. The ordinary call writes the window twice, restoring
+the first slot before the caller next runs. -/
+
+inductive WriterPoint where
+  | afterTransfer
+  | sameNode
+  | nextNode
+
+def waitingArgument (whereCalled : WriterPoint) (replacement : Owned) : Lowered :=
+  let prepare : Ev T := .call 1 [.own (lit (bool false)), .ref (via "p"), .ref (via "r")]
+    [via "p"] none true
+  let writer : Ev T := .call 2 [.ref (via "p")] [via "p"] none false
+  let leave : Ev T := .scopeExit [["more", "p", "r"]]
+  let transfer := nd [.transfer 1 3] []
+  let body := match whereCalled with
+    | .afterTransfer =>
+      [nd [.branch (B "more")] [1, 3], nd [prepare, leave] [2], transfer, nd [writer] [4]]
+    | .sameNode =>
+      [nd [.branch (B "more")] [1, 4], nd [prepare, writer] [2], nd [leave] [3], transfer]
+    | .nextNode =>
+      [nd [.branch (B "more")] [1, 5], nd [prepare] [2], nd [writer] [3], nd [leave] [4], transfer]
+  let initial := full [u 7]
+  { prog := [{
+      locals := [("w", "Slots<u64>", .own)],
+      nodes := [
+        nd [.init "w" (.leaf (lit initial))] [1],
+        nd [.call 1 [.own (lit (bool true)), .ref (B "w"), .ref (at_ "w" [.index "Slots<u64>" 0])]
+          [B "w"] none false] [2],
+        nd [.scopeExit [["w"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("more", "bool", .own), ("p", "Slots<u64>", .ref), ("r", "u64", .ref)],
+      row := [rowWrites "p"],
+      nodes := body ++ [nd [leave] [body.length + 1], nd [retUnit] []] },
+    { params := [("q", "Slots<u64>", .ref)], row := [rowWrites "q"],
+      nodes := [
+        nd [.assign (via "q") (.leaf (lit replacement)), .scopeExit []] [1],
+        nd [.assign (via "q") (.leaf (lit initial)), .scopeExit []] [2],
+        nd [retUnit] []] }] }
+
+/-- The middle frame's captured argument before and after a write.
+The slot's type is independent of whether it currently holds a value. -/
+def argumentAtWrite (L : Lowered) (j : Nat) : Option (List Bool × List Bool) := do
+  let (m, _, .ok store _ _) ← stepAt L (2, j) | none
+  let (st, _) ← rootFrame m
+  let [_, g, outer] := st.frames | none
+  let b ← L.prog[1]?
+  let slot := (Place.binding outer.act "w").below [Layout.slots, 0]
+  let types := stackRootTy L.prog (fun p => some p) st.frames
+  let inspect := fun (s : Store) =>
+    [heldTargets s (.binding g.act (tempName "arg" 2)) == [slot],
+     holdsFitExcept cells s "u64" slot [], temporariesFit cells s b g.act [],
+     typedAt cells s types "u64" slot, entriesTyped cells s types b g.act]
+  return (inspect m.store, inspect store)
+
+def handedOff := waitingArgument .afterTransfer (empty 1)
+def keptSlot := waitingArgument .sameNode (full [u 9])
+def lostSame := waitingArgument .sameNode (empty 1)
+def lostNext := waitingArgument .nextNode (empty 1)
+
+#guard runPremises handedOff && cleanRun handedOff
+#guard runPremises keptSlot && cleanRun keptSlot
+#guard runPremises lostSame && (checkRun lostSame).releasedOnce
+#guard runPremises lostNext && (checkRun lostNext).releasedOnce
+#guard tailCallsTransfer handedOff.prog && [keptSlot, lostSame, lostNext].all fun L => !tailCallsTransfer L.prog
+#eval expectNone "cases missing the transfer" (labeled.filterMap fun (n, c) =>
+  if tailCallsTransfer c.low.prog then none else some n)
+#eval expectEq "write after handoff" (waitingAt handedOff (2, 0)) (some (true, [(true, true)], []))
+#eval expectEq "write preserving the slot" (waitingAt keptSlot (2, 0)) (some (true, [(true, true)], []))
+#eval expectEq "write before handoff, same node" (waitingAt lostSame (2, 0))
+  (some (true, [(true, true)], []))
+#eval expectEq "write before handoff, next node" (waitingAt lostNext (2, 0))
+  (some (true, [(true, true)], []))
+#guard [lostSame, lostNext].all fun L =>
+  let fullSlot := [true, true, true, true, true]
+  let vacant := [true, false, false, true, true]
+  argumentAtWrite L 0 == some (fullSlot, vacant) && argumentAtWrite L 1 == some (vacant, fullSlot) &&
+    waitingAt L (2, 1) == some (false, [(true, true)], []) &&
+    ((checkRun L).of "RowEventsAgree").isEmpty
+
 /-! ## Release at termination (STOR-3, EXEC-2)
 
 The terminal proof must fit the composition using just the frame, row,

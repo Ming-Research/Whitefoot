@@ -3019,6 +3019,33 @@ the extra evidence local to this proof. Adding it to `waitsHeld` would
 also change the obligations at call entry and every step that preserves
 the stack. The experiments establish neither preservation lemma.
 
+#### A reference argument held across a second call (#1082)
+
+Can a waiting frame hold a self-tail argument whose target disappears
+while a nested call runs? [FN-10] puts only releases between capture and
+handoff. The restriction on the graph, `tailCallsTransfer`, belongs to
+`programReleasesOwners`. The premises of `SuspendedFramesAgree` do not
+read that predicate. A reference parameter absent from the row has no
+entry check in `entryTargetsFit`, but `temporariesFit` checks its prepared
+argument. `protectHeld` reads valid holders, which do not include the
+argument temporaries.
+
+Compare the same capture of a window and its first element with the same
+ordinary call through the window. Put the call after the transfer, after
+capture in the same node, or in the next node before transfer. Have the
+callee replace the window with an empty one, then restore the original
+before returning. As a control, replace it with a full one instead. Use
+the ordinary lowering, no proved queries and no changed machine rows.
+Require each program to pass the program judgments, every row to realize
+its node through exit, and the whole stack to agree before the write.
+Inspect the exact waiting suffix after the events, the temporary's target,
+fit and type, and the suffix after restoration. A missing premise or a
+failure only in the running frame rules out that witness. If the delayed
+transfers keep agreement too, this comparison gives no grounds for moving
+the graph restriction. If only the delayed transfers lose agreement on
+emptying, check whether the existing restriction separates them from the
+immediate transfer and from the transcribed cases.
+
 ## The shared lemmas
 
 `OwnProofs/NodeAcceptance.lean` (#933) gives block G and the other blocks
