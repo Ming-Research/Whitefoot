@@ -636,3 +636,19 @@ the deletion count as a control. This checks whether invoking Lean to decode
 the plugin names costs more than the build work it saves. One paired run
 first checks the method. If the added cleanup time cancels the saved build
 time, the decoder approach needs a cheaper way to recover the same names.
+
+The [paired run](https://github.com/Ming-Research/Whitefoot/actions/runs/48986728005/job/150671823335)
+on 2026-12-12 used one Xeon 6975P-C runner with four processors. Both sides
+began with copies of the same exact-hit cache and ran the coverage and build
+stages in the same checkout. The baseline ran the cleanup from `888c24611`.
+The candidate ran the cleanup at `5477ef602`.
+
+| Cleanup | Files removed | Cleanup wall (s) | Coverage wall (s) | Build wall (s) | Sum (s) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Baseline | 884 | 0.734 | 0.80 | 2.91 | 4.444 |
+| Candidate | 0 | 1.964 | 0.70 | 0.50 | 3.164 |
+
+Both builds passed. The baseline build relinked 221 module plugins. The
+candidate spent 1.230 s more on cleanup and 2.410 s less on the build. The sum
+of the three phases fell by 1.280 s in this run. The sample covers an exact
+cache hit on one runner, with the baseline run first.
