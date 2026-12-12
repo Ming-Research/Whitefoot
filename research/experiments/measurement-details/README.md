@@ -125,6 +125,27 @@ archive held the three expected preparation records in `counts.tsv`. The
 delay controls exercise GitHub's job and step limits. The engine's separate
 cumulative request budget still applies.
 
+## Publication time and the next slice
+
+The engine charges each job's elapsed time to the request. Its comparison
+also subtracts the timed rows from that elapsed time to estimate the fixed
+cost of the next slice. The example below holds all timing rows constant
+and varies only the time to publish details.
+
+Use one unresolved piece with the six rounds of the engine's `NEEDS_12`
+fixture. Each round has three one-second runs. The budget is 65 seconds, and
+the first slice takes 30 seconds before optional publication.
+
+| Publication | First job elapsed | Time left | Estimated fixed cost | Estimated next slice | Fits |
+| ---: | ---: | ---: | ---: | ---: | --- |
+| 0 s | 30 s | 35 s | 12 s | 30 s | Yes |
+| 4 s | 34 s | 31 s | 16 s | 34 s | No |
+
+These figures follow from the [engine's comparison rule](https://github.com/Ming-Research/wf-agents/blob/60225564e9dc412ea52b4798e53ec00e2fa5b041/crates/carry_base/src/comparing.rs#L548).
+The planned engine control will run both cases through that rule and check
+that the first schedules rounds 7 through 12 and the second ends unresolved
+after six rounds. Both cases retain the original timing rows.
+
 ## Retrieving subsequent slices
 
 For an engine request, use its slice links or query `timed` for `run_id` by work,
