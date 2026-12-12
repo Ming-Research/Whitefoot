@@ -399,14 +399,19 @@ commented_import() {
     # Lean skips block comments. The old count rule kept this build narrow,
     # and the example inside the comment cannot add a serial build step.
     timed_model 16
-    printf '/-\nimport M01\n-/\ndef M02 := 1\n' > "$tree/proof/M02.lean"
+    cat > "$tree/proof/M02.lean" <<'LEAN'
+/-
+/- Nested comment. -/
+import M01
+-/
+def exampleText := r#"
+import M01
+"#
+LEAN
     keep_timed commented-import
     edit_modules M01
-    run_model commented-import
-    grep -q '^proof-build-cached 0$' "$work/logs-commented-import/stages" \
-        || fail "a block comment widened the budget: $(grep '^proof-check:' "$work/commented-import.txt" | tr '\n' '|')"
-    grep -q '^  [A-Z-]*: proof-build-cached took [0-9.]* s, over its 0 s [a-z]* budget$' "$work/commented-import-record" \
-        || fail 'the build with a commented import did not record an overrun of the narrow budget'
+    check_estimate commented-import narrow 1 1 16 \
+        'estimated rebuild 1.000 s of 4.000 s (4 processors, 16 of 16 previous module timings); narrow by count and estimated time'
 }
 timing_case commented_import
 
