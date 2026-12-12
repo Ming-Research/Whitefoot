@@ -151,8 +151,9 @@ theorem empty_agrees (tc : TypeCells Ty) (val : Valuation) (rt : Root → Option
     frameAgrees tc val { acts := [([], 0)] } #[] rt b ([], 0) [] [] {} = true := by
   have hr : rowsApartHeld { acts := [([], 0)] } b ([], 0) = true := by
     simp [rowsApartHeld, List.all_eq_true, hp, Store.root?]
-  simp [frameAgrees, hr, fitsIn, ownersLive, refsTyped, heldWellFormed, entryTargetsOutside,
-    rangesWellFormed, Store.activationRoots, hp]
+  simp [frameAgrees, hr, fitsIn, liveFit, entryTargetsFit, temporariesFit, ownersLive,
+    refsTyped, entriesTyped, heldWellFormed, entryTargetsOutside, rangesWellFormed,
+    Store.activationRoots, hp]
 
 end Joins
 
@@ -1418,7 +1419,7 @@ variable {Ty : Type} {a o : AState Ty} {tc : TypeCells Ty} {store : Store} {b : 
 
 theorem Transfer.fit [DecidableEq Ty] (h : Transfer o a) (hf : fitsIn tc store b act holes o = true) :
     fitsIn tc store b act holes a = true := by
-  simp only [fitsIn, Bool.and_eq_true] at hf ⊢
+  simp only [fitsIn, liveFit, Bool.and_eq_true] at hf ⊢
   exact ⟨⟨List.all_eq_true.mpr (fun x hx => List.all_eq_true.mp hf.1.1 x ((h.live x).mpr hx)),
     hf.1.2⟩, hf.2⟩
 
@@ -1440,7 +1441,7 @@ theorem Transfer.typed [DecidableEq Ty] (h : Transfer o a) (ht : refsTyped tc st
   | some _ => simp
   | none =>
     obtain ⟨y, hy, hn, hi, _⟩ := h.refs x hx hv
-    simpa only [hn, hi] using List.all_eq_true.mp ht.2 y hy
+    simpa only [holderTyped, hn, hi] using List.all_eq_true.mp ht.2 y hy
 
 theorem Transfer.agrees [DecidableEq Ty] {val : Valuation} {trace : History}
     (h : Transfer o a) (hg : Good allow o)
