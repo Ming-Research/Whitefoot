@@ -163,6 +163,7 @@ import Whitefoot.OwnProofs.Interface
 import Whitefoot.OwnProofs.Overlap
 import Whitefoot.OwnProofs.Static
 import Whitefoot.OwnProofs.RowSteps
+import Whitefoot.OwnProofs.RowOwners
 import Whitefoot.OwnProofs.RowNext
 import Whitefoot.OwnProofs.RowCreate
 import Whitefoot.OwnProofs.Joins
