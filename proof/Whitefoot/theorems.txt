@@ -366,12 +366,22 @@ MemberPlaceSources L12 open
 # #1121 ConcurrencyProof/MemberOrdinaryPlaces.lean
 MemberOrdinaryPlaces L12 open
 # #1122 ConcurrencyProof/MemberObjectPlaces.lean
-MemberObjectPlaces L12 open
+MemberObjectPlaces L12 proved memberObjectPlaces
 # #1032 ConcurrencyProof/MemberPlaces.lean composes the five place statements.
 MemberPlacesStable L12 open
 # #1033 ConcurrencyProof/MemberTransfer.lean
 MemberStepTransfers L12 open
-# #1034 ConcurrencyProof/MemberJoin.lean
+# #1127 ConcurrencyProof/JoinLaunch.lean
+MemberJoinLaunch L12 open
+# #1128 ConcurrencyProof/JoinAvailable.lean
+MemberJoinAvailable L12 open
+# #1129 ConcurrencyProof/JoinReduce.lean
+MemberJoinReduce L12 open
+# #1130 ConcurrencyProof/JoinReplay.lean
+MemberJoinReplay L12 open
+# #1131 ConcurrencyProof/JoinOrder.lean
+MemberJoinOrder L12 open
+# #1034 ConcurrencyProof/MemberJoin.lean composes the five statements.
 MemberJoinTransfers L12 open
 # Machine facts used by the prefix induction, #1133, #1134 and #1135 respectively.
 MemberFactsRestrict L12 open
