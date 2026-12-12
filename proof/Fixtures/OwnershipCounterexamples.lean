@@ -5411,6 +5411,9 @@ example (frames : FramesAgree) {R : Realized C P Ty} {m : Machine P} {st : Stran
     ∀ pw ∈ rel, store.holds pw.1 = true :=
   occupiedReleases_of_framesAgree frames C P Ty R m st f fn j hr inputs store evs ends rel n hres
 
+example : FramesAgree → FirstEventReady → NoHoleObserved :=
+  noHoleObserved_of_framesAgree
+
 -- The same first-event statement applies to a return or share, with
 -- either a single or an aggregate source, even if execution gets stuck.
 example (h : FirstEventReady) {R : Realized C P Ty} {m : Machine P} {st : Strand P}
