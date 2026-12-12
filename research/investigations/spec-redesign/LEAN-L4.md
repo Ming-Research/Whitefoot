@@ -1648,7 +1648,8 @@ correction is made: the guards state what the definitions give now. The
 `proof` check ran them on commit `5345d871e` (GitHub Actions run 48994718568,
 the first two) and on commit `701a75f6a` (run 48997840151, all three), each
 run red only at a guard whose expected value the research had guessed and
-the run's message corrected.
+the run's message corrected, and ran every guard green on commit `55f375dd6`
+(run 48999350228).
 
 | Instance | What runs | Why the statement fails | What it needs |
 | --- | --- | --- | --- |
