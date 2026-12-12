@@ -2321,6 +2321,54 @@ value's type. They do not establish that every intervening step keeps
 the pending position suitable for that value. Restoring agreement
 after the write and proving the general call-entry case remain open.
 
+#### A field update over a storage descriptor
+
+Does selecting exactly the place read suffice to write the result
+back [OP-12]? In `Fixtures/OwnershipCounterexamples.lean` at
+`ae599f6e3`, `pairStorageCells` changes only the element cell of
+`Pair` in `selectionCells 0 false` to `some "u64"`. Its two ordinary
+fields remain. Lean proves `LawfulCells` for both tables.
+`zeroFirstField` updates field 0 of the live binding `w` by copying
+its value to a function returning zero. The control `pairFieldUpdate`
+starts with the pair (1, 1). Under the altered table,
+`lengthFieldUpdate` starts with length and capacity 1, head 0 and
+one occupied slot holding 1.
+
+In the [proof job on that commit](https://github.com/Ming-Research/Whitefoot/actions/runs/49004794943/job/150729727235),
+only the guard requiring `callsTyped` to refuse `lengthFieldUpdate`
+failed. Both executions passed `fieldUpdatePremises`, including
+`measuresKept`, and realized initialization, call and return. At
+function 0 node 1 both read 1 without a marked take, selected and
+saved exactly `w.0`, passed `stepsTyped` and gave that place type
+`u64`. Both callers agreed there. At function 1 node 0 both callees
+agreed, held 1 and returned 0. The waiting caller agreed with that
+destination pending and passed `waitsHeld` under its own table.
+At function 0 node 2 the first two words were 0 and 1 in both runs.
+The ordinary pair still fit and the caller agreed. The storage failed
+`windowShaped`, `fitsTy` and caller agreement. Its length 0 differs
+from capacity 1, which `windowShapedExcept` forbids for a non-window.
+These are checks of the named predicates on lowered executions.
+They do not establish all quantified premises of `RealizesProgram`.
+
+In `Places.lean`, `stepTy` uses the ordinary field list while
+`fitsF` uses the storage layout when an element cell is present.
+In `Realizes.lean`, a field-only path passes `stepsTyped` without a
+slot check. Field 0 carries no explicit measure step [MSR-1].
+`evTyped` checks the update's target type against the result and
+first parameter, then applies `argsTyped` only to the remaining
+arguments. The direct `argumentLayoutTyped` checks distinguished
+the two targets in the same job.
+
+The proposed correction checks the target with that existing field
+judgment [TYPE-2, TYPE-12] in the update arm of `evTyped`. This
+keeps the exact selection and the marked consumption checks and
+avoids imposing a field-list law on every type table. Derive layout
+at the original call in `savedResult` and carry it in `ResultSite`.
+The comparison after the correction must retain the machine
+observations and ordinary control while refusing the storage case
+in `callsTyped`. Preservation of the enclosing value through the
+call and write still needs a proof.
+
 #### Cost of checking the call witnesses
 
 The [proof job on `81d9716fe`](https://github.com/Ming-Research/Whitefoot/actions/runs/49003153063/job/150724427717)
