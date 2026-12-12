@@ -370,9 +370,9 @@ private theorem noWrites_fold (hm : accessesMatch tc val s act dest as xs = true
       · exact hb.2
     · cases he : a.kind <;> simp [vacant, he, hv] at hw ⊢
 
-private theorem taken_update {q : Place} {ls : List (Loc Ty)}
+private theorem taken_update {q : Place} {ls : List (Loc Ty)} {pl : Option (RPlace Ty)}
     (hm : accessesMatch tc val s act (some q) as
-      (xs ++ (⟨.consume, ls, true⟩ :: ys)) = true)
+      (xs ++ (⟨.consume, ls, true, pl⟩ :: ys)) = true)
     (hn : NoWrites ys) : as.foldl (vacant q) false = true := by
   obtain ⟨before, rest, rfl, _, hr⟩ := split_match hm
   obtain ⟨a, after, rfl, ha, hm⟩ := cons_match hr
@@ -1563,7 +1563,7 @@ private theorem event_step {c : Ctx Ty} {prog : Program Ty} {fn : Nat} {val : Va
             change ss = [] at hs
             subst hroot hs
             rfl
-          have hacc : (⟨.consume, resolve a p, false⟩ : SAccess Ty) ∈ evAccesses c a k e :=
+          have hacc : (⟨.consume, resolve a p, false, some p⟩ : SAccess Ty) ∈ evAccesses c a k e :=
             operand_accesses c a k e hp (by simp [leafAccesses])
           obtain ⟨w, hw, hmw⟩ := matched_mem hm _ hacc
           obtain ⟨hk, l, hl, hc⟩ := match_loc hmw
