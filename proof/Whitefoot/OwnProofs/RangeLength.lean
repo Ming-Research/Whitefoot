@@ -42,7 +42,7 @@ private theorem last_reference [DecidableEq Ty] {evs : List (Ev Ty)} {e : Ev Ty}
   have hf : (formedRefs c v st act (pre ++ [e])).lookup r =
       some ((e.formedPlace c r).bind (formationBase c v st act (pre ++ [e]))) := by
     unfold formationBase
-    simp [formedRefs, List.foldl_append, hr, List.lookup]
+    simp [formedRefs, List.foldl_append, hr]
   simp only [boundRefsHeld, Bool.and_eq_true] at held
   have hx := List.all_eq_true.mp held.2 r (List.mem_flatMap.mpr ⟨e, by simp, by simp [hr]⟩)
   cases hout : store.root? (.binding act r) with

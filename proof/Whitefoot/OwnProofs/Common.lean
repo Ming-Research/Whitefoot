@@ -493,6 +493,36 @@ theorem Realized.ins_of_stateAt {C P : Type} [Code C P] {R : Realized C P Ty} {f
       simp only [Option.bind_some, id, Option.some.injEq] at ha
       rw [ha]
 
+/-- Every recorded binding passed the location check on a prefix of this
+node. Transfer copies still use the accesses of the entire row. -/
+theorem refBindsMatch_record {c : Ctx Ty} {val : Valuation} {st : Store} {act : ActId}
+    {st0 : AState Ty} {evs : List (Ev Ty)} {rows : List RowEvent}
+    {r : Root} {ts : List Place} {base : Option Place}
+    (h : refBindsMatch c val st act st0 evs rows = true) (hm : RowEvent.refBind r ts base ∈ rows) :
+    ∃ n, refBindMatches c val st act st0 (evs.take n) (RowEvent.accesses rows) r ts base = true := by
+  suffices ∀ (xs : List RowEvent) (pending : List (String × Nat)),
+      refWritesMatch c val st act st0 evs (RowEvent.accesses rows) pending xs = true →
+      RowEvent.refBind r ts base ∈ xs →
+      ∃ n, refBindMatches c val st act st0 (evs.take n) (RowEvent.accesses rows) r ts base = true by
+    unfold refBindsMatch at h
+    exact this rows _ h hm
+  intro xs
+  induction xs with
+  | nil => simp
+  | cons x xs ih =>
+    intro pending ok mem
+    cases x with
+    | access => exact ih pending ok (by simpa using mem)
+    | refBind =>
+      simp only [refWritesMatch] at ok
+      split at ok
+      · contradiction
+      · obtain ⟨here, rest⟩ := Bool.and_eq_true_iff.mp ok
+        rcases List.mem_cons.mp mem with eq | later
+        · cases eq
+          exact ⟨_, here⟩
+        · exact ih _ rest later
+
 /-- The parts of what a step leaves (`stepLeaves`), each by its clause. -/
 theorem stepLeaves_parts {P : Type} {c : Ctx Ty} {prog : Program Ty} {val : Valuation} {st : Store}
     {act : ActId} {st0 : AState Ty} {node : Node Ty} {store : Store} {evs : List RowEvent} {ctl : Control P}

@@ -1129,14 +1129,39 @@ def refBindMatches (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (st
         tail || copied)
   | _ => false
 
-/-- Whether every reference a step writes into a whole root is one the node
-gives (`refBindMatches`). -/
+/-- Pair a named write with the next binder in source order. The index is
+the length of the event prefix through that binder, so `boundTargets` reads
+its locations even if the same name is rebound later. Argument temporaries
+and transfer copies have no named formation and use the whole node. -/
+def bindingPrefix (evs : List (Ev Ty)) (pending : List (String × Nat)) :
+    Root → Option (Nat × List (String × Nat))
+  | .binding _ x =>
+    if evs.any (fun e => e.boundRefs.contains x) then
+      match pending with
+      | (y, n) :: rest => if x == y then some (n, rest) else none
+      | [] => none
+    else some (evs.length, pending)
+  | _ => none
+
+/-- Each named formation must have its own record, including one whose
+result a later write replaces. Access records do not consume binders. -/
+def refWritesMatch (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (st0 : AState Ty)
+    (evs : List (Ev Ty)) (accs : List Access) : List (String × Nat) → List RowEvent → Bool
+  | pending, [] => pending.isEmpty
+  | pending, .access _ _ :: rows => refWritesMatch c val st act st0 evs accs pending rows
+  | pending, .refBind r ts base :: rows =>
+    match bindingPrefix evs pending r with
+    | none => false
+    | some (n, rest) =>
+      refBindMatches c val st act st0 (evs.take n) accs r ts base &&
+        refWritesMatch c val st act st0 evs accs rest rows
+
+/-- Match the references written into whole roots in order [REF-1].
+All payload binders of one selection share its post-event state. -/
 def refBindsMatch (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (st0 : AState Ty)
     (evs : List (Ev Ty)) (rows : List RowEvent) : Bool :=
-  let accs := RowEvent.accesses rows
-  rows.all fun
-    | .refBind r ts base => refBindMatches c val st act st0 evs accs r ts base
-    | .access .. => true
+  let pending := evs.zipIdx.flatMap fun (e, i) => e.boundRefs.map fun x => (x, i + 1)
+  refWritesMatch c val st act st0 evs (RowEvent.accesses rows) pending rows
 
 /-- The selection a reference holds: its place, or its base and elements. -/
 def Held.sel? : Held → Option Sel
@@ -1224,10 +1249,9 @@ Each reference variable an event of a node binds (`Ev.boundRefs`)
 holds, in the store `store` the step leaves, a reference that one of the
 locations it is bound to selects in the store `st` before the step, and that
 is exactly the selection captured at its last binding (`formedRefs`)
-[REF-1]. A step that writes a value in its place records no
-reference, so `refBindsMatch` alone does not judge it; and a location may be a
-loop head's cover, which selects every place under its anchor and no length,
-so the location alone does not fix the reference either. -/
+[REF-1]. A location may be a loop head's cover, which selects every place
+under its anchor and no length, so the location alone does not fix the
+reference. -/
 def boundRefsHeld (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (st0 : AState Ty)
     (evs : List (Ev Ty)) (store : Store) : Bool :=
   let refs := formedRefs c val st act evs

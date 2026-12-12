@@ -493,12 +493,12 @@ statements read of code:
   the same bound (`locHolds`). The bound is [OP-4]'s and [REF-4]'s, which the
   part that models OP-4 gives where the state's facts hold (`ProvesHolds`):
   - every reference it writes into a whole root is a binding of the step's
-    own activation and is one of three: a reference variable an event of the
-    node binds, which a location the variable is bound to selects in the
-    store before the step; a self-tail call's argument temporary, which a
-    location of the call's reference argument selects; or, at a transfer's
-    node alone, a value the step read or consumed, written unchanged
-    (`refBindsMatch`);
+    own activation. Each named binding has a matching write in order, at a
+    location given by the state just after that event and evaluated in the
+    store before the step. A self-tail call writes into its argument
+    temporary a reference selected by a location of that argument.
+    Only a transfer may copy a reference it read or consumed unchanged
+    (`refBindsMatch`).
   - a self-tail call's argument temporary of a reference argument holds
     exactly what the run-time resolution of the argument's place selects in
     the store the step leaves (`tailArgsHeld`, `resolveFormation`) [REF-1,
@@ -509,10 +509,9 @@ statements read of code:
     store before the step. It must also match the selection its last
     binding captured after the node's earlier bindings (`boundRefsHeld`,
     `resolveFormation`, `formedRefs`). Every binding must resolve, including
-    a re-slice whose result a later binding replaces. A step that writes a value in place of the
-    reference records none, so `refBindsMatch` alone does not judge it, and a
-    loop head's cover selects every place under its anchor and no length, so
-    the location alone does not fix the reference;
+    a re-slice whose result a later binding replaces. A loop head's cover
+    selects every place under its anchor and no length, so the location
+    alone does not fix the reference;
   - a call's or an update's argument values are owned values that fit their
     parameters' types for its owned arguments, an update's target fitting the
     callee's first parameter, and references that match both a bounded
@@ -1027,7 +1026,7 @@ formation. Their correction follows the recommendation of item 820's question
 
 | Instance | Statement it broke | Why | Correction |
 | --- | --- | --- | --- |
-| `rangeAsValue`: the formation `view = &values[0..2]` writes the value `0` in place of the range | `RangeLenIsDifference`, and `FramesAgree` through `RowEventsAgree` | a value write records no reference (`RowEvent.ofWrite`), `refBindsMatch` judges only the references recorded, and `fitsIn` judges own-mode bindings only | each reference variable a node binds holds, after the step, a reference one of its locations selects (`boundRefsHeld` in `stepLeaves`) [REF-1], the owner's answer to `bound-reference-written` |
+| `rangeAsValue`: the formation `view = &values[0..2]` writes the value `0` in place of the range | `RangeLenIsDifference`, and `FramesAgree` through `RowEventsAgree` | a value write records no reference (`RowEvent.ofWrite`), `refBindsMatch` then judged only the references recorded, and `fitsIn` judged own-mode bindings only | each reference variable a node binds holds, after the step, a reference one of its locations selects (`boundRefsHeld` in `stepLeaves`) [REF-1], the owner's answer to `bound-reference-written` |
 | `ringHeadOne`: `w[a]` on a `Ring<u64>` of `head` 1, stepped as a `Slots<u64>` subscript | `NoHoleObserved` | a subscript step selects by its own type's subscript cell, which need not be the storage's, and the statement spoke of every place a resolution selects | the statement speaks of the subscripts a node's first event names (`resolvePlace`), where the state bounds every subscript and range (`boundedIn`), proves each payload step's variant (`variantsProved`), each step names its storage's type (`stepsTyped`) and no window part is named; invariant conjunct 6 fits what a reference variable selects (`no-hole-scope`, option 2), and `constantsHeld` a constant's (`constant-fit`, option 1) |
 | `mistypedFormation`: `r: &u64` formed to `x: Token` | `FramesAgree`, by conjunct 6 | no premise typed a formation, while a call's reference argument was typed | `callsTyped` types `.formRef`, `.formRange` and `.selectRef` (`formation-typed`, option 1) |
 | `twoDisplacements`, `twoCovers`: two displacing assignments, or two destructurings each covering field 0, in one node | `ReleaseFixedPerEdge`: the scope exit released one place twice, and `ReleasedExactlyOnce` a value no release reached | the temporaries were named by their kind and field alone, so the second event's overwrote the first's | each temporary is named by its event's index in the node as well (`tempName "old" k`, `coverName k i`) [WIN-4, OWN-13] |
@@ -2332,6 +2331,20 @@ take its page in that same node. Change only the first write to put
 page and meet the final binding check. If the check on the recorded
 writes compares each of them with the last binding, it will refuse
 the faithful execution and admit the changed one [REF-1].
+
+On `6d9de44eb`, [the earlier model](https://github.com/Ming-Research/Whitefoot/actions/runs/49008409762/job/150741407042)
+admitted both empty slices at node 4. On `380c2428a`,
+[the formation check](https://github.com/Ming-Research/Whitefoot/actions/runs/49008412863/job/150741415360)
+admitted only `[1..1]`. Both machine results still had length zero.
+In that second run, both page executions satisfied `boundRefsHeld` and
+gave a page and base of length two. Only the changed execution passed
+`refBindsMatch`. The faithful one failed at node 3.
+
+`refBindsMatch` now pairs each named write with the event prefix ending
+at its formation. For the two writes of `r`, `boundTargets` therefore
+sees `a` and then `b`. The final store is still checked against the last
+binding. Self-tail argument temporaries and transfer copies use the full
+node, since neither has a named formation.
 
 #### A slice written directly in an argument
 
