@@ -50,7 +50,7 @@ open Kernel OwnFixture
 
 /-- The conjuncts of `RealizesProgram` part L6 does not discharge: the
 judgment, the nodes' form and the consumed arguments' apartness. -/
-def judgedPremisesHold (L : Lowered) : Bool :=
+def judgedPremisesHold (L : Lowered) (cells : TypeCells T := OwnFixture.cells) : Bool :=
   accepted cells L.pr L.prog && programFormed cells L.pr L.prog && programArgsApart cells L.pr L.prog
 
 /-- The conjuncts of `RealizesProgram` that judge the program alone, but the
@@ -280,7 +280,7 @@ def rangeThroughCover : Lowered :=
 
 /-- Whether the analysis's state on entry to node `j` of function `fn`
 describes reference variable `x` by a cover alone. -/
-def coveredAt (L : Lowered) (fn j : Nat) (x : String) : Bool :=
+def coveredAt (L : Lowered) (fn j : Nat) (x : String) (cells : TypeCells T := OwnFixture.cells) : Bool :=
   match L.prog[fn]? with
   | some b =>
     match ((analyzeBody cells (L.pr fn) b).pass.ins[j]?).bind id with
@@ -5401,6 +5401,15 @@ example {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f : Frame P}
 
 example : DistinctReleases → OccupiedReleases → ReleaseFixedPerEdge :=
   releaseFixedPerEdge_of_parts
+
+-- Occupancy holds in the store left by the row, independently of distinctness.
+example (frames : FramesAgree) {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f : Frame P}
+    {fn j : Nat} (hr : R.runs m st f fn j) (inputs : EdgeInputs R)
+    {store : Store} {evs : List RowEvent} {ends : List Root}
+    {rel : List (Place × (Owned → List ObjId))} {n : P}
+    (hres : R.result m st f = .ok store evs (.scopeExit ends rel n)) :
+    ∀ pw ∈ rel, store.holds pw.1 = true :=
+  occupiedReleases_of_framesAgree frames C P Ty R m st f fn j hr inputs store evs ends rel n hres
 
 example : FramesAgree → FirstEventReady → NoHoleObserved :=
   noHoleObserved_of_framesAgree

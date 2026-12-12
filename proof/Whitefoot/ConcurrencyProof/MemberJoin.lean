@@ -61,12 +61,7 @@ theorem memberJoinFrom_of (launch : MemberJoinLaunch) (available : MemberJoinAva
     (reduce : MemberJoinReduce) (replay : MemberJoinReplay) (order : MemberJoinOrder)
     (facts : MemberFacts c env J V den T m) (ready : JoinReady c env m y k st b ids n) :
     MemberStepResult c env m y (fun next =>
-      next.ended = none ∧ (y, k) ∈ next.members ∧
-      ∀ start, MemberPosition c env b.before y k b.starter start n →
-        ∃ t u, MemberPosition c env next y k t start u ∧ t.completed = false ∧
-          (∃ after, stepBy c env.solo n y = some after ∧
-            StepsAlone c env.solo y (fun _ => True) after u) ∧
-          ∃ f fs, t.frames = f :: fs ∧ f.point = b.next) := by
+      next.ended = none ∧ (y, k) ∈ next.members ∧ MemberResume c env y k b n next) := by
   have inputs := available C P Q c env J V den T m facts y k st b ids n ready
   obtain ⟨raw, t, step, result⟩ := reduce C P c env T m y st b ids inputs
   refine ⟨raw, [], step, ?_⟩
@@ -109,17 +104,13 @@ theorem memberJoinFirstStep_of (launch : MemberJoinLaunch) (available : MemberJo
 
 end
 
-/-- Forget the choice of birth for the endpoint in the member proof. -/
+/-- The join transfer keeps every launch witnessing the pause. -/
 theorem memberJoinTransfers_of (launch : MemberJoinLaunch) (available : MemberJoinAvailable)
     (reduce : MemberJoinReduce) (replay : MemberJoinReplay) (order : MemberJoinOrder) :
     MemberJoinTransfers := by
   intro C P Q _ c env J V den T m facts y k st b ids n member taken live wait running ready targets
   have h : JoinReady c env m y k st b ids n := ⟨member, taken, live, wait, running, ready, targets⟩
   obtain ⟨raw, effects, step, keep⟩ := memberJoinFrom_of launch available reduce replay order facts h
-  refine ⟨raw, effects, step, ?_⟩
-  intro turn
-  obtain ⟨start, paused⟩ := wait.paused
-  obtain ⟨t, u, pos⟩ := (keep turn).2.2 start paused
-  exact ⟨t, start, u, pos⟩
+  exact ⟨raw, effects, step, fun turn => (keep turn).2.2⟩
 
 end Kernel
