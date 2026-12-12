@@ -330,10 +330,9 @@ jobs:
       - name: Record the host
         id: windows-host
         run: |
-          clang --version
           rustc -vV
-          systeminfo | grep -E '^(OS Name|OS Version|System Type|Total Physical Memory)' || true
-          powershell -NoProfile -Command "(Get-CimInstance Win32_Processor).Name" || true
+          MSYS2_ARG_CONV_EXCL='*' reg.exe query \
+            'HKLM\HARDWARE\DESCRIPTION\System\CentralProcessor\0' /v ProcessorNameString || true
 
       # The step timeouts only stop a stuck run; the budgets in
       # .github/time-budgets.txt are what notice a stage growing.
