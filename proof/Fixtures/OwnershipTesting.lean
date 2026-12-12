@@ -516,7 +516,8 @@ from r. Both lowerings pass what r holds. -/
 def chainChecks (L : Lowered) : Option (Bool × Bool) := do
   let (m, f, .ok store rows ctl) ← stepAt L (0, 5) | none
   let (c, a, node) ← nodeAt? cells L.prog L.pr 0 5
-  return (boundRefsHeld c id m.store f.act a node.evs store,
+  let captures := nodeCaptures c id f.act (stepStoreBefore L m) a 0 0 node.evs
+  return (boundRefsHeld c.tc id m.store f.act store captures,
     callArgsMatch c L.prog id m.store store f.act a node.evs rows ctl)
 
 #guard (let x := Place.binding ([], 0) "x"
@@ -814,7 +815,7 @@ even for the changed rows. -/
 def realizesAt (L : Lowered) (j : Nat) : Option Bool := do
   let (m, f, res@(.ok ..)) ← stepAt L (0, j) | none
   guard (premisesHold L && traceChecks L (checkRun L))
-  return stepRealizes cells id L.prog some L.pr 0 j m.store f.act res
+  return stepRealizes cells id L.prog some L.pr 0 j m.store f.act (stepStoreBefore L m) res
 
 /-- At the join r holds x, though both x and y are possible statically.
 The changed row still reads r, then takes y and passes y's value back to
@@ -991,8 +992,9 @@ the static targets just after its own formation. -/
 def bindingChecks (j : Nat) (L : Lowered) : Option (Bool × Bool) := do
   let (m, f, .ok store rows _) ← stepAt L (0, j) | none
   let (c, a, node) ← nodeAt? cells L.prog L.pr 0 j
-  return (refBindsMatch c id m.store f.act a node.evs rows,
-    boundRefsHeld c id m.store f.act a node.evs store)
+  let captures := nodeCaptures c id f.act (stepStoreBefore L m) a 0 0 node.evs
+  return (refBindsMatch c id m.store f.act a node.evs rows captures,
+    boundRefsHeld c.tc id m.store f.act store captures)
 
 #eval expectEq "binding records and final store"
   ([bindTwice, bindLastTwice, missingFirstBind].map (bindingChecks 1))
@@ -1046,11 +1048,12 @@ def pageLengths : Option (Nat × Nat) := do
   let some (.range q es) := store.root? (.binding f.act "s") | none
   guard (q == Place.binding f.act "y" && (RowEvent.accesses rows).any fun a =>
     a.kind == .read && a.place == q.below [Layout.len])
-  let (c, _, node) ← nodeAt? cells pageAfterRebind.prog pageAfterRebind.pr 0 2
-  let refs := formedRefs c id m.store f.act node.evs.dropLast
-  let .one selected ← resolvePlaceWith cells c.body id m.store f.act refs (via "r") | none
-  guard (selected == q && wordAt m.store selected Layout.len == some 2)
-  let n ← pageBaseLen c id m.store f.act node.evs (via "r")
+  let (c, input, node) ← nodeAt? cells pageAfterRebind.prog pageAfterRebind.pr 0 2
+  let before := stepStoreBefore pageAfterRebind m
+  let rebound ← before 1
+  let some (.ref selected) := rebound.root? (.binding f.act "r") | none
+  guard (selected == q && wordAt rebound selected Layout.len == some 2)
+  let n ← pageBaseLen c id f.act before input node.evs (via "r")
   return (es.length, min (cells.pageSize "Paged<u64>") n)
 
 #guard runPremises pageAfterRebind
@@ -1113,8 +1116,8 @@ def popCaptures (L : Lowered) : Option (List (List Place)) := do
 def poppedPageLen : Option Nat := do
   let L := pageAfterPop false
   let (m, f, .ok ..) ← stepAt L (0, 1) | none
-  let (c, _, node) ← nodeAt? cells L.prog L.pr 0 1
-  pageBaseLen c id m.store f.act node.evs (B "y")
+  let (c, input, node) ← nodeAt? cells L.prog L.pr 0 1
+  pageBaseLen c id f.act (stepStoreBefore L m) input node.evs (B "y")
 
 #eval expectEq "page descriptor after pop" poppedPageLen (some 1)
 

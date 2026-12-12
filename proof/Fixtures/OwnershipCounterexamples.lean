@@ -99,6 +99,11 @@ def stepAt (L : Lowered) (pt : Pt) : Option (Machine Pt × Frame Pt × RowResult
   | some (st, f) => if f.point == pt then some (m, f, execRow st.reach (L.rowAt pt f.act) m.store []) else none
   | none => none
 
+/-- The store before access `n` of the root frame's row observed by `stepAt`. -/
+def stepStoreBefore (L : Lowered) (m : Machine Pt) (n : Nat) : Option Store := do
+  let (st, f) ← rootFrame m
+  rowStoreBefore L m st f n
+
 /-- Whether the step at `pt` writes a reference into a root that is not a
 binding of the step's own activation. -/
 def writesOtherRoot (L : Lowered) (pt : Pt) : Bool :=
@@ -673,7 +678,7 @@ def liveButEmptyAtEnd (L : Lowered) (pt : Pt) (x : String) : Bool :=
        | .run => true
        | _ => false) &&
       stepRealizes cells (valOf [] f.act) L.prog (fun p => some p) L.pr pt.1 pt.2 m.store f.act
-        (execRow st.reach (L.rowAt pt f.act) m.store []) &&
+        (rowStoreBefore L m st f) (execRow st.reach (L.rowAt pt f.act) m.store []) &&
       (match ((analyzeBody cells (L.pr pt.1) b).pass.ins[pt.2]?).bind id with
        | some a => a.live.contains x
        | none => false) &&
@@ -2054,7 +2059,8 @@ def primitiveHandleCells : TypeCells T :=
   let L := returnLiveHandle
   match stepAt L (0, j) with
   | some (m, f, res) =>
-    stepRealizes primitiveHandleCells (valOf [] f.act) L.prog (fun p => some p) L.pr 0 j m.store f.act res
+    stepRealizes primitiveHandleCells (valOf [] f.act) L.prog (fun p => some p) L.pr 0 j m.store f.act
+      (stepStoreBefore L m) res
   | none => false
 #guard fitsTy primitiveHandleCells "Shared" (.handle ([], 0))
 #eval expectEq "owner left at return under primitiveHandleCells"
@@ -2412,7 +2418,7 @@ def underVal (L : Lowered) (pt : Pt) (val : Valuation) : Option (Bool × Bool) :
     match ((analyzeBody cells (L.pr pt.1) b).pass.ins[pt.2]?).bind id with
     | some a =>
       let ty := stackRootTy L.prog (fun p => some p) ((m.strands.head?.map (·.frames)).getD [])
-      some (stepRealizes cells val L.prog (fun p => some p) L.pr pt.1 pt.2 m.store f.act res,
+      some (stepRealizes cells val L.prog (fun p => some p) L.pr pt.1 pt.2 m.store f.act (stepStoreBefore L m) res,
         frameAgrees cells val m.store m.trace ty b f.act [] [] a)
     | none => none
   | _, _ => none
@@ -4895,7 +4901,7 @@ def offsetRead (tc : TypeCells T) (t : T) (v : Owned) (slot : Nat) (empty : Bool
     ([0, 1].all fun j =>
       match stepAt L (0, j) with
       | some (m, f, res) =>
-        stepRealizes tc id L.prog some pr 0 j m.store f.act res &&
+        stepRealizes tc id L.prog some pr 0 j m.store f.act (stepStoreBefore L m) res &&
           (j == 0 || (bound.holds tc id m.store f.act &&
             (resolvePlace tc b id m.store f.act p).any (fun s => s.places == [q]) &&
             (!m.store.holds q) == empty &&

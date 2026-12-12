@@ -632,8 +632,8 @@ def Passes (o : ObjId) : Control P → Prop
   | .call _ args .. => ∀ x ∈ args, Avoids o x.2
   | _ => True
 
-/-- What is needed of reference formation and argument passing at a row.
-Only the store on entry is used for locating the source of each reference. -/
+/-- Reference formation and argument passing use roots tracked on entry
+even when a descriptor changes during the row. -/
 def Origins (R : Realized C P Ty) : Prop :=
   ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (store : Store)
     (es : List RowEvent) (ctl : Control P),
@@ -992,20 +992,39 @@ theorem Checked.rest {e : Ev Ty} (h : Checked c (e :: evs)) : Checked c evs :=
   fun x hx => h x (List.mem_cons_of_mem _ hx)
 
 theorem Checked.bound (h : Checked c evs) (hg : Joins.Good OffState input)
-    {refs : List (String × Option Sel)} {cap : RefCapture Ty}
-    (hb : cap ∈ nodeCaptures c val u act input refs evs) : Paths OffState cap.targets := by
-  induction evs generalizing input refs with
+    {before : Nat → Option Store} {k n : Nat} {cap : RefCapture Ty}
+    (hb : cap ∈ nodeCaptures c val act before input k n evs) : Paths OffState cap.targets := by
+  induction evs generalizing input k n with
   | nil => simp [nodeCaptures] at hb
   | cons e es ih =>
     have hg' := h.step List.mem_cons_self hg
     rw [nodeCaptures] at hb
     rcases List.mem_append.mp hb with here | later
-    · obtain ⟨⟨x, sel⟩, _, rfl⟩ := List.mem_map.mp here
+    · obtain ⟨x, _, rfl⟩ := List.mem_map.mp here
       cases he : (evStep c input e).1.holders.find? (·.name == x) with
       | none => simp [he, Paths]
       | some g =>
         simpa [he] using hg'.holders.paths g (List.mem_of_find?_eq_some he)
     · exact ih h.rest hg' later
+
+/-- A resolved path can select different slots after a descriptor write.
+Its steps keep the root, and a parameter root keeps its entry target. -/
+theorem Tracked.formation (h : Tracked o u t) {l : Loc Ty} (hd : Resolved l)
+    (hr : OffState l.known.root)
+    (hl : locHolds tc val (formationStore u v act l.known.root) act l ts base = true) :
+    Away o ts base := by
+  have he := encloses_of_selects (Bool.and_eq_true_iff.mp hl).1
+  have hs := enclose_prefix (tc := tc) (v := val) (st := formationStore u v act l.known.root)
+    l.known.steps (rootSel (formationStore u v act l.known.root) act l.known.root) hd he
+  have same : rootSel (formationStore u v act l.known.root) act l.known.root =
+      rootSel u act l.known.root := by
+    cases eq : l.known.root with
+    | state x => exact (hr x eq).elim
+    | refParam x => simp [formationStore, rootSel, Store.root?_setRoot_self]
+    | binding | constant => rfl
+  rw [same] at hs
+  have roots := h.root (act := act) hr
+  exact ⟨fun q hq => roots q (.inl (hs.1 q hq)), fun q hq => roots q (hs.2 q hq)⟩
 
 theorem Checked.tail (h : Checked c evs) (hg : Joins.Good OffState input) {sa : AState Ty}
     (ht : tailCallArgs c input evs = some (sa, args)) : Joins.Good OffState sa ∧ ArgRoots args := by
@@ -1192,8 +1211,12 @@ theorem origins {R : Realized C P Ty}
     have hr := hl.1
     unfold refBindsMatch at hr
     rcases matchRefRecords_origin hr he with ⟨cap, hb, _, hm⟩ | ht
-    · obtain ⟨l, hl, hit⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp hm).1
-      exact h.location (by rw [known_root]; exact (check.bound hg hb l hl).2) hit
+    · unfold RefCapture.matchesRecord at hm
+      split at hm
+      · contradiction
+      · obtain ⟨l, hl, hit⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp hm).1
+        obtain ⟨hd, hr⟩ := check.bound hg hb l hl
+        exact h.formation hd (by rw [known_root]; exact hr) hit
     · exact h.transferBind check hg ht
   | access acc x =>
     intro claim

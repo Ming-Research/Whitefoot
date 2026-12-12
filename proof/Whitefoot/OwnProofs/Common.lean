@@ -65,10 +65,11 @@ the node's context and the analysis's state on entry to it (`nodeAt?`). -/
 theorem stepRealizes_ok {P : Type} {tc : TypeCells Ty} {val : Valuation} {prog : Program Ty}
     {nodeOf : P → Option (Nat × Nat)} {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat} {st : Store}
     {act : ActId} {store : Store} {evs : List RowEvent} {ctl : Control P}
-    (h : stepRealizes tc val prog nodeOf pr fn j st act (.ok store evs ctl) = true) :
+    {before : Nat → Option Store}
+    (h : stepRealizes tc val prog nodeOf pr fn j st act before (.ok store evs ctl) = true) :
     ∃ c st0 node, nodeAt? tc prog pr fn j = some (c, st0, node) ∧
       stepActs c fn prog nodeOf val st act st0 node store evs ctl = true ∧
-      stepLeaves c prog val st act st0 node store evs ctl = true := by
+      stepLeaves c prog val st act before st0 node store evs ctl = true := by
   unfold stepRealizes at h
   cases hn : nodeAt? tc prog pr fn j with
   | none => rw [hn] at h; simp at h
@@ -83,7 +84,8 @@ ends with. -/
 theorem stepRealizes_realizable {P : Type} {tc : TypeCells Ty} {val : Valuation} {prog : Program Ty}
     {nodeOf : P → Option (Nat × Nat)} {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat} {st : Store}
     {act : ActId} {store : Store} {evs : List RowEvent} {ctl : Control P}
-    (h : stepRealizes tc val prog nodeOf pr fn j st act (.ok store evs ctl) = true) :
+    {before : Nat → Option Store}
+    (h : stepRealizes tc val prog nodeOf pr fn j st act before (.ok store evs ctl) = true) :
     ctl.realizable = true := by
   obtain ⟨c, st0, node, _, hacts, _⟩ := stepRealizes_ok h
   unfold stepActs at hacts
@@ -96,7 +98,7 @@ theorem realizes_at {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCells 
     {val : Machine P → Frame P → Valuation} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
     (hreal : RealizesProgram c env tc pr prog nodeOf val) (hrun : RunningFrame c env m s st f) :
     ∃ fn j, nodeOf f.point = some (fn, j) ∧
-      stepRealizes tc (val m f) prog nodeOf pr fn j m.store f.act
+      stepRealizes tc (val m f) prog nodeOf pr fn j m.store f.act (rowStoreBefore c m st f)
         (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true := by
   unfold RealizesProgram at hreal
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, hsteps, _⟩ := hreal
@@ -496,8 +498,10 @@ theorem Realized.ins_of_stateAt {C P : Type} [Code C P] {R : Realized C P Ty} {f
 /-- The parts of what a step leaves (`stepLeaves`), each by its clause. -/
 theorem stepLeaves_parts {P : Type} {c : Ctx Ty} {prog : Program Ty} {val : Valuation} {st : Store}
     {act : ActId} {st0 : AState Ty} {node : Node Ty} {store : Store} {evs : List RowEvent} {ctl : Control P}
-    (h : stepLeaves c prog val st act st0 node store evs ctl = true) :
-    refBindsMatch c val st act st0 node.evs evs = true ∧ boundRefsHeld c val st act st0 node.evs store = true ∧
+    {before : Nat → Option Store}
+    (h : stepLeaves c prog val st act before st0 node store evs ctl = true) :
+    refBindsMatch c val st act st0 node.evs evs (nodeCaptures c val act before st0 0 0 node.evs) = true ∧
+      boundRefsHeld c.tc val st act store (nodeCaptures c val act before st0 0 0 node.evs) = true ∧
       callArgsMatch c prog val st store act st0 node.evs evs ctl = true ∧ entryHeld c store act node.evs = true ∧
       transferLeaves c st store act node.evs = true ∧
       fitsAfter c store act st0 node.evs ctl.pendingDest.toList = true ∧ retFits c ctl = true ∧
