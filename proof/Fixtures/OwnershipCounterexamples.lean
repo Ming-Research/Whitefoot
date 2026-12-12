@@ -4510,9 +4510,10 @@ bounded in its anchor alone (`Loc.boundedAt` reads the known prefix), and the
 run-time resolution of a subscript reads no `len` (`selStep`), so with offset
 3 the step that forms `seen` realizes its node and binds a slot that does not
 exist: the frame does not agree after the row. OP-4 owes the bound where the
-reference is formed, below a cover as below a path, so what a step leaves
-holds the formed place's subscripts below the `len` of the storage they are
-resolved in (`boundRefsHeld`). No patch changes the lowering. -/
+reference is formed, below a cover as below a path, so a formation's step
+resolves a subscript only below the `len` of the storage it selects from, as
+it resolves a re-slice only within its elements (`formationStep`). No patch
+changes the lowering. -/
 
 /-- A value of `E`'s first variant. -/
 def pairOfE (a b : Nat) : Owned := .agg false 0 (Parts.ofList [some (u a), some (u b)])
