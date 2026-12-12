@@ -60,7 +60,7 @@ selectors=(--lib --bins --test '*')
 filters=()
 if [ "$mode" = windows ]; then
   selectors=(--test corpus)
-  filter_lines=$("$py" -I "$helpers/windows-corpus.py" filters "$helpers/../workflows/io-hosts.yml")
+  filter_lines=$("$py" -I "$helpers/corpus-windows.py" filters)
   mapfile -t filters <<< "$filter_lines"
   filters=("${filters[@]%$'\r'}")
 fi
@@ -159,7 +159,7 @@ export WHITEFOOT_TEST_COMPILER="$package/bin/whitefootc$exe"
 check_windows_corpus_coverage() {
   local binary=$1 log=$2 listing="$logs/windows-corpus-list.txt"
   "$binary" --list --format terse "${filters[@]}" > "$listing" || return
-  "$py" -I "$helpers/windows-corpus.py" check "$listing" "$log"
+  "$py" -I "$helpers/corpus-windows.py" check "$listing" "$log"
 }
 
 : > "$logs/summary.txt"

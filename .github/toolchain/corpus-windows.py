@@ -8,6 +8,7 @@ from pathlib import Path
 
 STAGE_START = "stage_script windows-corpus <<'STAGE'"
 FILTER = re.compile(r"(?:[a-zA-Z_][a-zA-Z_0-9]*::)+")
+IO_WORKFLOW = Path(__file__).resolve().parents[1] / "workflows" / "io-hosts.yml"
 
 
 def windows_filters(workflow):
@@ -101,14 +102,14 @@ def self_test(workflow):
 
 def main(arguments):
     match arguments:
-        case ["filters", workflow]:
-            print(*windows_filters(Path(workflow).read_text(encoding="utf-8")), sep="\n")
+        case ["filters"]:
+            print(*windows_filters(IO_WORKFLOW.read_text(encoding="utf-8")), sep="\n")
         case ["check", listing, log]:
             check_coverage(Path(listing).read_text(encoding="utf-8"), Path(log).read_text(encoding="utf-8"))
-        case ["--self-test", workflow]:
-            self_test(Path(workflow).read_text(encoding="utf-8"))
+        case ["--self-test"]:
+            self_test(IO_WORKFLOW.read_text(encoding="utf-8"))
         case _:
-            raise ValueError("usage: windows-corpus.py filters WORKFLOW | check LISTING LOG | --self-test WORKFLOW")
+            raise ValueError("usage: corpus-windows.py filters | check LISTING LOG | --self-test")
 
 
 if __name__ == "__main__":
