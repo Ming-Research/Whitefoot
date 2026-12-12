@@ -2518,16 +2518,11 @@ end ConsumedHeader
 
 /-! ## CallContinuationCovered: a reference argument whose referent holds no value
 
-A call reads, for each reference argument of one path, the referent's
-version after the call and before it, each read with its type's facts with
-no condition. The referent of `x` was consumed before the call, and `keep`
-writes nothing, so the two reads are one read of the consumption's version,
-which has no content under any valuation. The state before the call covers
-the arrival, and after the call no valuation covers it. The earlier premises of
-`CallContinuationCovered` hold: the store is unchanged and holds at each
-root a value of its version's type where it holds an owned value, the
-argument holds the caller's reference, the result is 0 of its type, and
-`keep` has no postcondition and no invariant. The new premise checks the referent in both stores. -/
+The referent of `x` was consumed before the call. The two versions
+around `keep` coincide because it writes nothing. The old eager read of
+that version demanded a type fact without content under any valuation.
+There is no postcondition or carried invariant to justify this read.
+The continuation can publish its result 0 without reading the referent. -/
 
 namespace ConsumedReferent
 
@@ -2550,13 +2545,13 @@ def v' : SValuation := witness a [("entry x^", u 3)] [("kr", o 0)]
 
 #guard entered.actsFormed beforeActs && before.WellFormed && info.formedIn before
 #guard covered before a v
-#guard after.has "call keep p^ at the exit"
-#guard !covered after a v'
-#guard (problems after a v').any (·.startsWith "the fact call keep p^ at the exit:type")
+def eager := after.readVer "call keep p^ at the exit" "x^1" []
+#guard eager.has "call keep p^ at the exit"
+#guard !covered eager a v'
+#guard (problems eager a v').any (·.startsWith "the fact call keep p^ at the exit:type")
 
-/-- `CallReturned`'s condition that the place a reference argument names
-holds a value before the call and after it, decided at one arrival for both,
-the store being unchanged. -/
+/-- The former whole-target check at both ends of this call, whose
+store is unchanged. -/
 def referentHeld (st : St) (a : ArrivalAt stSetting) (v : SValuation) : Bool :=
   info.refs.all fun (_, r) =>
     ((st.singleTarget r).bind fun t => placeUnder stSetting st v t.root t.path).all fun q => (a.store.get? q).isSome

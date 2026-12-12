@@ -40,6 +40,43 @@ which part L4 judges. -/
 def callWrites (σ : StateSetting) (info : CallInfo σ) : List (String × SPath) :=
   (σ.rowWrites info.callee).filterMap fun (p, path) => (info.refs.lookup p).map fun r => (r, path)
 
+/-- REL-3 postconditions keep their binder for the invariant frame.
+Only the collection of reads substitutes the particular result or exit
+referent. -/
+def CallInfo.carriedPosts {σ : StateSetting} (info : CallInfo σ) : List (String × String × Stated) :=
+  (invariantPositions σ.toRelSetting info.ctx).filterMap fun (x, c, k) =>
+    if k == .postcondition then some (x, σ.carriedClause c) else none
+
+def CallInfo.returnClauses {σ : StateSetting} (info : CallInfo σ) : List (Stated × Option String) :=
+  info.contract.ensures.map (Ensures.atResult info.contract.result) ++
+    info.carriedPosts.map fun (x, binder, s) =>
+      let t := if x == info.contract.result then Term.name x else .deref (.name x)
+      (s.substMany [(binder, t)], none)
+
+/-- Collect the reads of the continuation after applying the row. The
+pre-call versions belong to this call, independently of the caller's
+activation-entry versions. Passing a reference alone requests no read. -/
+def callReadMap (σ : StateSetting) (st : State σ) (info : CallInfo σ) : State σ × ReadMap :=
+  let before := st
+  let st := (callWrites σ info).zipIdx.foldl (fun (st : State σ) ((r, path), i) =>
+    st.writeThrough r (st.targetsOf st.nodes.length r) path .effect s!"{info.site} write {i}") st
+  let st := st.addValue info.result .own info.resultTy
+  let names := (info.contract.result, info.result) ::
+    (info.values ++ info.refs).map fun (p, v) => (p, st.canon v)
+  let m : ReadMap :=
+    { name := fun y => names.lookup y,
+      requests := some (info.returnClauses.flatMap fun p => p.1.readUses),
+      shadowed := fun y => info.contract.params.contains y || info.contract.result == y }
+  info.refs.foldl (fun (acc : State σ × ReadMap) (p, r) =>
+    let (st, m) := acc
+    if m.requests.any (fun us => !(us.any fun u => u.root == p && u.selection.isSome)) then acc
+    else
+      match before.singleTarget r with
+      | some t =>
+        let old := (before.rootVer t.root).map fun ov => (ov, s!"{info.site} {p}^ at entry")
+        st.mapReference m p r t old s!"{info.site} {p}^ at the exit"
+      | none => acc) (st, m)
+
 -- spec CALL-6 2ff3f8b53d2e4429
 -- spec CALL-6 cf24398f5de6bfe1
 -- spec STATE-2 59b9399e4e65b8ce
@@ -55,28 +92,11 @@ then each type invariant REL-3 gives as a postcondition. A referent of
 several paths is no one value, so a postcondition that reads it adds
 nothing (`State.addMapped`). -/
 def callContinuation (σ : StateSetting) (st : State σ) (info : CallInfo σ) : State σ :=
-  let before := st
-  let st := (callWrites σ info).zipIdx.foldl (fun (st : State σ) ((r, path), i) =>
-    st.writeThrough r (st.targetsOf st.nodes.length r) path .effect s!"{info.site} write {i}") st
-  let st := st.addValue info.result .own info.resultTy
-  let names := (info.contract.result, info.result) ::
-    (info.values ++ info.refs).map fun (p, v) => (p, st.canon v)
-  let m : ReadMap :=
-    { name := fun y => names.lookup y,
-      shadowed := fun y => info.contract.params.contains y || info.contract.result == y }
-  let (st, m) := info.refs.foldl (fun (acc : State σ × ReadMap) (p, r) =>
-    let (st, m) := acc
-    match before.singleTarget r with
-    | some t =>
-      let old := (before.rootVer t.root).map fun ov => (ov, s!"{info.site} {p}^ at entry")
-      st.mapReference m p r t old s!"{info.site} {p}^ at the exit"
-    | none => acc) (st, m)
+  let (st, m) := callReadMap σ st info
   let st := info.contract.ensures.zipIdx.foldl (fun (st : State σ) (e, k) =>
     let (body, tag) := e.atResult info.contract.result
     st.addMapped s!"{info.site} postcondition {k}" body m .call (tag.map fun v => (info.result, v))) st
-  let posts := (invariantPositions σ.toRelSetting info.ctx).filter (·.2.2 == .postcondition)
-  posts.zipIdx.foldl (fun (st : State σ) ((x, c, _), k) =>
-    let (binder, s) := σ.carriedClause c
+  info.carriedPosts.zipIdx.foldl (fun (st : State σ) ((x, binder, s), k) =>
     let value := if x == info.contract.result then some info.result else m.deref x
     match value with
     | some v =>

@@ -159,7 +159,10 @@ def goal (σ : StateSetting) (st : State σ) (ps : List Stated) (g : Stated) : B
   let (st', m) := st.valuesFor names (requests := some ((g :: ps).flatMap Stated.readUses))
   match relsOf σ m ps, g.checkedValues σ m with
   | some premises, some (.rel r) =>
-    let facts := litRels st' ++ st'.plainRels ++ premises
+    -- Independent inputs have DER-1 type ranges, even when no
+    -- unconditional fact about the whole referent is published.
+    let ranges := rangeRels σ st' (m.inputs.map (·.name))
+    let facts := litRels st' ++ st'.plainRels ++ ranges ++ premises
     match negation r with
     | some n => σ.theoryContra facts || σ.theoryContra (n :: facts)
     | none => false

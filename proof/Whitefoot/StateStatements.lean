@@ -194,7 +194,7 @@ def CallContinuationCovered : Prop :=
   ∀ (σ : StateSetting) (st : State σ) (info : CallInfo σ) (a a' : ArrivalAt σ) (v : SValuation)
     (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting),
     StateLaws σ → st.WellFormed = true → info.formedIn st = true →
-    CoversUnder σ st a v → CallReturned σ st info v a a' → ReturnArgs σ st info v a'.history params →
+    CoversUnder σ st a v → CallReturned σ st info v a a' params result → ReturnArgs σ st info v params →
     ResultEntry σ info result →
     PostconditionsAtReturn σ info (returnFrame σ params result a.store a'.store a'.history) →
     InvariantsAtReturn σ info (returnFrame σ params result a.store a'.store a'.history) →

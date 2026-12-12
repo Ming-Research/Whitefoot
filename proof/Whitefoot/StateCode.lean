@@ -543,10 +543,25 @@ def ReadsAvailable (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (ss : 
   (∀ s ∈ ss, ∃ ctx k, statedFailure σ.toRelSetting ctx k s = none) ∧
   ∀ v, CoversUnder σ st a v → ReadSources σ st v a (ss.flatMap Stated.readUses)
 
+/-- At a concrete return only the selected clauses read the frame.
+The source is the argument supplied by the caller. The history is
+the callee's final history even for a read of the pre-call store. -/
+def CallReadSources (σ : StateSetting) (st : State σ) (info : CallInfo σ)
+    (v : SValuation) (f : RelFrame σ.toRelSetting) : Prop :=
+  ∀ s tag, (s, tag) ∈ info.returnClauses →
+    (∀ variant ∈ tag,
+      evalRel σ.toRelSetting f (.isV (.name info.contract.result) false variant) = some true) →
+    ∀ u ∈ s.readUses, u.available σ f ∧
+      ∀ atEntry, u.selection = some atEntry → ∃ r e ty,
+        info.refs.lookup u.root = some r ∧ f.lookup u.root = some e ∧ σ.referent e.ty = some ty ∧
+        ∀ t, st.singleTarget r = some t →
+          targetAt σ st v (if atEntry then f.entry else f.now) t e.held ty = true
+
 /-- Every substituted effect has one selected target. A change must
 be under a resolved write, apart from the other arguments' protected
 observations. The resulting store types those observations. -/
-def CallReturned (σ : StateSetting) (st : State σ) (info : CallInfo σ) (v : SValuation) (a a' : ArrivalAt σ) : Prop :=
+def CallReturned (σ : StateSetting) (st : State σ) (info : CallInfo σ) (v : SValuation)
+    (a a' : ArrivalAt σ) (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting) : Prop :=
   a.sameBut a' ∧
   (∀ p, (∀ w ∈ callWrites σ info, ∀ t ∈ st.targetsOf st.nodes.length w.1, v.holds t.cond = true →
       ∀ qs, effectPlaces σ st v a.store w.1 t w.2 = some qs → ∀ q ∈ qs, ¬ q.overlaps p) →
@@ -555,9 +570,7 @@ def CallReturned (σ : StateSetting) (st : State σ) (info : CallInfo σ) (v : S
     (st.targetsOf st.nodes.length w.1).filter (fun u => v.holds u.cond) = [t] ∧
     effectPlaces σ st v a.store w.1 t w.2 = some qs ∧
     ∀ q ∈ qs, PlaceApart st a t.root q) ∧
-  (∀ p r, (p, r) ∈ info.refs → ∀ t, st.singleTarget r = some t → t.capture = .plain →
-    ∃ q, throughPlace σ st v a.store r t [] = some q ∧
-      (a.store.get? q).isSome = true ∧ (a'.store.get? q).isSome = true) ∧
+  CallReadSources σ st info v (returnFrame σ params result a.store a'.store a'.history) ∧
   StoreTyped σ st a'
 
 /-- The roots of a callee's exit frame are the call's arguments: each
@@ -565,7 +578,7 @@ parameter passed by value holds its argument's value before the call, and
 each reference parameter the caller's reference, each with its argument's
 type. -/
 def ReturnArgs (σ : StateSetting) (st : State σ) (info : CallInfo σ) (v : SValuation)
-    (history : σ.History) (params : List (RootEntry σ.toRelSetting)) : Prop :=
+    (params : List (RootEntry σ.toRelSetting)) : Prop :=
   params.map (fun e => (e.name, e.ty)) = info.ctx.params ∧
   (info.contract.result :: params.map (·.name)).Nodup ∧
   ∀ e ∈ params, typedHeld σ e.held e.ty = true ∧
@@ -573,7 +586,6 @@ def ReturnArgs (σ : StateSetting) (st : State σ) (info : CallInfo σ) (v : SVa
         contentIn (evalAll σ v st) (st.canon x) = some e.held ∧ st.tyOf (st.canon x) = some e.ty) ∨
       ∃ r rty, info.refs.lookup e.name = some r ∧ contentIn (evalAll σ v st) (st.canon r) = some e.held ∧
         st.tyOf (st.canon r) = some e.ty ∧ σ.referent e.ty = some rty ∧
-        σ.refValid history e.root = true ∧
         ((∃ p, e.held = .ref p) ∨ (∃ b es, e.held = .range b es)))
 
 /-- The result's entry of a callee's exit frame: the contract's result
@@ -706,8 +718,8 @@ inductive SymRun {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c : 
       (result : RootEntry σ.toRelSetting) :
       SymCode.into c q = .continuation p before info after → stateAt c derives p = some st →
       SymRun σ c derives p a → ActsTaken σ st before a a1 →
-      CoversUnder σ (st.applyAll before) a1 v → CallReturned σ (st.applyAll before) info v a1 a2 →
-      ReturnArgs σ (st.applyAll before) info v a2.history params → ResultEntry σ info result →
+      CoversUnder σ (st.applyAll before) a1 v → CallReturned σ (st.applyAll before) info v a1 a2 params result →
+      ReturnArgs σ (st.applyAll before) info v params → ResultEntry σ info result →
       PostconditionsAtReturn σ info (returnFrame σ params result a1.store a2.store a2.history) →
       InvariantsAtReturn σ info (returnFrame σ params result a1.store a2.store a2.history) →
       ActsTaken σ (callContinuation σ (st.applyAll before) info) after a2 a' → SymRun σ c derives q a'
