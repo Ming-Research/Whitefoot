@@ -3481,11 +3481,11 @@ analysis's state on entry to its node under the valuation `val` of its
 activation, in the machine's store with `edit` applied to it, the roots'
 types given by `ty` of the strand's frames. -/
 def agreesWith (L : Lowered) (pt : Pt) (val : ActId → Valuation) (edit : ActId → Store → Store)
-    (ty : List (Frame Pt) → Root → Option T) : Bool :=
+    (ty : List (Frame Pt) → Root → Option T) (tc : TypeCells T := cells) : Bool :=
   match stepAt L pt, L.prog[pt.1]? with
   | some (m, f, _), some b =>
-    match ((analyzeBody cells (L.pr pt.1) b).pass.ins[pt.2]?).bind id, m.strands.head? with
-    | some a, some st => frameAgrees cells (val f.act) (edit f.act m.store) m.trace (ty st.frames) b f.act [] [] a
+    match ((analyzeBody tc (L.pr pt.1) b).pass.ins[pt.2]?).bind id, m.strands.head? with
+    | some a, some st => frameAgrees tc (val f.act) (edit f.act m.store) m.trace (ty st.frames) b f.act [] [] a
     | _, _ => false
   | _, _ => false
 
@@ -4539,6 +4539,96 @@ def rangeOffsetArg : Lowered :=
 #guard realizedThroughout (checkRun rangeOffsetArg)
 #guard ((checkRun rangeOffsetArg).of "FrameAgrees").isEmpty
 #guard (checkRun rangeOffsetArg).exit == some 0
+
+/-! ### Storage selections under abstract subscript and element cells
+
+An injective slot map can send a logical offset outside the allocation.
+Independently, a type with a range kind can have three word fields
+and no element type. Exercise the machine's call and the callee's
+entry with the same cells as the caller's shape and argument checks. -/
+
+def selectionCells (shift : Nat) (words : Bool) : TypeCells T :=
+  { cells with
+    subscript := fun _ => { injective := true, reads := false, slot := fun _ _ i => i + shift }
+    fields := fun t => if words && t == "Array<u64>" then ["u64", "u64", "u64"] else cells.fields t
+    elem := fun t => if words && t == "Array<u64>" then none else cells.elem t
+    handle := fun _ => false
+    segmented := fun _ => false }
+
+example (shift : Nat) (words : Bool) : LawfulCells (selectionCells shift words) := by
+  refine ⟨?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => rfl⟩
+  · intro t _ h c n _ i k _ _ he
+    exact Nat.add_right_cancel (show i + shift = k + shift from he)
+  · intro t h
+    cases h
+
+def selectionRealizes (tc : TypeCells T) (L : Lowered) (j : Nat) : Bool :=
+  match stepAt L (0, j) with
+  | some (m, f, .ok store evs ctl) =>
+    stepRealizes tc (valOf [] f.act) L.prog (fun p => some p) L.pr 0 j m.store f.act (.ok store evs ctl)
+  | _ => false
+
+def selectionAgrees (tc : TypeCells T) (L : Lowered) (pt : Pt) : Bool :=
+  agreesWith L pt (valOf []) (fun _ s => s) (frameTypes L) tc
+
+/-- Both copies of the argument use the slot map of the chosen cells.
+The caller writes a length and capacity of one. -/
+def shiftedIndexArg : Lowered :=
+  { readArgument "Array<u64>" (storage 1 1 0 [none]) [.index "Array<u64>" 0] with
+    patch := [((0, 1), patchRow (fun _ v => v) fun
+      | .call e args d r => .call e (args.map fun (x, v) =>
+        match v with
+        | .ref q => (x, .ref ⟨q.root, [Layout.slots, 1]⟩)
+        | _ => (x, v)) d r
+      | ctl => ctl)] }
+
+def plainIndexArg : Lowered := readArgument "Array<u64>" (full [u 7]) [.index "Array<u64>" 0]
+
+#guard selectionRealizes (selectionCells 0 false) plainIndexArg 0
+#guard selectionRealizes (selectionCells 0 false) plainIndexArg 1
+#guard argSlotAt plainIndexArg 0 true
+#guard selectionAgrees (selectionCells 0 false) plainIndexArg (1, 0)
+#guard callsTyped (selectionCells 1 false) shiftedIndexArg.prog
+#guard accepted (selectionCells 1 false) shiftedIndexArg.pr shiftedIndexArg.prog
+#guard argSlotAt shiftedIndexArg 1 false
+#guard (checkRun shiftedIndexArg).stuck shiftedIndexArg
+#guard !selectionAgrees (selectionCells 1 false) shiftedIndexArg (1, 0)
+#guard !windowShaped (selectionCells 1 false) "Array<u64>" (storage 1 1 0 [none])
+#guard !selectionRealizes (selectionCells 1 false) shiftedIndexArg 0
+#guard !selectionRealizes (selectionCells 1 false) shiftedIndexArg 1
+
+/-- Without an element cell the three fields suffice for descriptor
+reads and an empty selection. Even an empty range needs an element
+type at the parameter (`bindingTyped`, `selFitsExcept`). -/
+def emptySliceArg (value : Owned) : Lowered :=
+  { prog := [{
+      locals := [("w", "Array<u64>", .own)],
+      nodes := [
+        nd [.init "w" (.leaf (lit value))] [1],
+        nd [.call 1 [.ref (at_ "w" [.range "Array<u64>" 0 0])] [] none false] [2],
+        nd [.scopeExit [["w"]]] [3], nd [retStatus 0] []] },
+    { params := [("p", "Array<u64>", .ref)], nodes := [nd [retUnit] []] }],
+    facts := [(0, .le 0 0), (0, .leLen 0 (B "w"))] }
+
+def wordsSliceArg : Lowered := emptySliceArg (strct [u 0, u 0, u 0])
+def arraySliceArg : Lowered := emptySliceArg (full [])
+
+#guard callsTyped (selectionCells 0 false) arraySliceArg.prog
+#guard selectionRealizes (selectionCells 0 false) arraySliceArg 1
+#guard selectionAgrees (selectionCells 0 false) arraySliceArg (1, 0)
+#guard accepted (selectionCells 0 true) wordsSliceArg.pr wordsSliceArg.prog
+#guard selectionRealizes (selectionCells 0 true) wordsSliceArg 0
+#guard selectionRealizes (selectionCells 0 true) wordsSliceArg 1
+#guard selectionAgrees (selectionCells 0 true) wordsSliceArg (0, 1)
+#guard match stepAt wordsSliceArg (1, 0) with
+  | some (m, f, _) =>
+    match m.store.root? (.binding f.act "p") with
+    | some (.range b []) => b == Place.binding oneAct "w" &&
+        !bindingTyped (selectionCells 0 true) m.store (fun _ => some "Array<u64>") f.act "Array<u64>" "p"
+    | _ => false
+  | _ => false
+#guard !selectionAgrees (selectionCells 0 true) wordsSliceArg (1, 0)
+#guard !callsTyped (selectionCells 0 true) wordsSliceArg.prog
 
 /-! ### A reference argument that names a measure
 
