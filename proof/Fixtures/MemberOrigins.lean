@@ -99,6 +99,47 @@ def valueWrite : Env := { takeAll with inputs := { hostWrites := fun _ _ => [.ow
 #guard sourceAccepted .immediateWrite valueWrite
 #guard sourceAccepted .waitingWrite valueWrite
 
+/-! ## Production outside a member's subtree [HOST-2, HOST-3]
+
+Context [0] submits a waiting call on its own p. The root then launches
+two independent members. Only the host steps between launch and comparison.
+Neither member has run, and the waiting context has yet to resume. -/
+
+def outsideProduction : Script := ⟨[
+  [ fun _ => .finish (.start (1, 0) [("p", .owned (u8 0))] none (0, 1)),
+    fun _ => .finish (.overlap [((2, 0), []), ((3, 0), [])] [] (0, 2)),
+    fun _ => .finish (.join (0, 3)), fun _ => .finish (.ret []) ],
+  [ fun a => .finish (.host "read" [] true (v a "status") [v a "p"] (1, 1)),
+    fun _ => .finish (.ret []) ],
+  [ fun _ => .finish (.ret []) ],
+  [ fun _ => .finish (.ret []) ]
+]⟩
+
+def outsideP := v ([0], 0) "p"
+
+#guard (afterSteps outsideProduction valueWrite [[], [0], []]).any fun start =>
+  start.originOf [0] == [0] && rowsStayLocalAt outsideProduction valueWrite start &&
+  heldSame (start.store.get? outsideP) (some (.owned (u8 0))) &&
+  (stepAt outsideProduction valueWrite start (.host [0])).any fun m =>
+    heldSame (m.store.get? outsideP) (some (.owned (u8 1))) &&
+    [[1], [2]].all fun y =>
+      (m.strand? y).any fun st => st.member && st.steps == 0
+
+-- The production alone refutes the protection required for comparing p
+-- with member [1]'s isolated store, even though p is a binding.
+example (start m : Machine Pt)
+    (produced : stepAt outsideProduction valueWrite start (.host [0]) = some m)
+    (origin : start.originOf [0] = [0])
+    (changed : start.store.get? outsideP ≠ m.store.get? outsideP) :
+    ¬ OutsidePreserves outsideProduction valueWrite start m [1] outsideP := by
+  intro keep
+  have outside : ¬ [1] <+: start.originOf [0] := by
+    rw [origin]
+    rintro ⟨_, h⟩
+    cases h
+  have agree := keep start m (StepSource.host [0]) (.refl _) produced (.refl _) outside
+  exact changed (agree.2 outsideP (by decide))
+
 /-- A reference already received may be copied and used in the same row. -/
 def forwarded : Script := ⟨[
   [ fun a => .write (v a "C") (.owned (u8 0)) (.finish (.goto (0, 1))),
