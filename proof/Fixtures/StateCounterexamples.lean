@@ -3607,6 +3607,13 @@ def callerArg (direct : Bool) : RelFrame setting :=
     roots := [RelProbe.entryOf (argName direct) refTy passed] }
 def recipient := entryFrame cx lookupSig receiving
 
+private theorem lookup_miss {x y : String} (hne : x ≠ y) :
+    [RelProbe.entryOf y refTy passed].find? (·.name == x) = none := by
+  have hb : ((RelProbe.entryOf y refTy passed).name == x) = false := by
+    change (y == x) = false
+    simpa using hne.symm
+  rw [List.find?_cons, hb] <;> rfl
+
 example (direct : Bool) :
     ArgsBind setting (callerArg direct) recipient ["p"] [.name (argName direct)] := by
   refine ⟨rfl, rfl, rfl, rfl, rfl, ?_, ?_, ?_⟩
@@ -3614,7 +3621,9 @@ example (direct : Bool) :
     by_cases e : x = "p"
     · exact List.mem_singleton.mpr e
     · change (([RelProbe.entryOf "p" refTy passed].find? (·.name == x))).isSome = true at h
-      simp [List.find?, RelProbe.entryOf, Ne.symm e] at h
+      rw [lookup_miss e] at h
+      change false = true at h
+      contradiction
   · intro x h
     have hp : x ≠ "p" := by
       intro eq
@@ -3627,7 +3636,7 @@ example (direct : Bool) :
       cases direct <;> change false = true at h <;> contradiction
     change ([RelProbe.entryOf "p" refTy passed].find? (·.name == x)) = none ∧
       ([RelProbe.entryOf (argName direct) refTy passed].find? (·.name == x)) = none
-    simp [List.find?, RelProbe.entryOf, Ne.symm hp, Ne.symm hr]
+    exact ⟨lookup_miss hp, lookup_miss hr⟩
   · intro x u h
     change (x, u) ∈ [("p", Term.name (argName direct))] at h
     simp only [List.mem_singleton, Prod.mk.injEq] at h
@@ -3639,9 +3648,9 @@ example (direct : Bool) :
 example : EntryArrival cx lookupSig receiving := by
   refine ⟨rfl, rfl, rfl, ?_, ?_, ?_, ?_⟩
   · intro x ty isRef h
-    change (x, ty, isRef) ∈ [("p", refTy, true)] at h
-    simp only [List.mem_singleton, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, rfl, rfl⟩
+    have eq : (x, ty, isRef) = ("p", refTy, true) := List.mem_singleton.mp h
+    obtain ⟨rfl, rest⟩ := Prod.mk.inj eq
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj rest
     exact ⟨pl "p", passed, rfl, rfl, rfl, by simp,
       fun _ => ⟨rfl, pl "xs", T.arr u64, rfl, rfl, rfl⟩⟩
   · intro x ty k hx
