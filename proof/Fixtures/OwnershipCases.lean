@@ -1154,7 +1154,7 @@ declared or named (`namesFormed`), no descriptor word written by an assignment, 
 update or an exchange, nor bound to a reference variable or passed as a reference
 argument (`measuresKept`), and the named constants held
 by the store the execution starts with (`constantsHeld`). -/
-def dischargedPremises (L : Lowered) : List (String × Bool) :=
+def dischargedPremises (L : Lowered) (cells : TypeCells T := OwnFixture.cells) : List (String × Bool) :=
   [("callsTyped", callsTyped cells L.prog), ("tailArgsFromParams", tailArgsFromParams cells L.pr L.prog),
    ("rowsCover", rowsCover cells L.pr L.prog), ("writesFromRows", writesFromRows L.prog),
    ("refArgsApart", refArgsApart cells L.pr L.prog), ("namesFormed", namesFormed L.prog),
