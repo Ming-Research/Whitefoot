@@ -1578,6 +1578,7 @@ theorem ownedAt_suffix (s : Store) (p : Place) (rest : Path) :
         cases w.at? (i :: path) with
         | none => rfl
         | some u =>
+          simp only [Option.bind_some]
           change _ = u.at? rest
           cases u.at? rest <;> rfl
       | _ => simp [ownedAt, Store.get?, hr]
