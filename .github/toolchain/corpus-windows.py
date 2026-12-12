@@ -67,6 +67,8 @@ def self_test(workflow):
     invalid = (
         (command, "expected one windows-corpus stage"),
         (stage + stage, "expected one windows-corpus stage"),
+        (stage + stage.replace("stage_script ", "stage_script  ", 1).replace("programs::two::", "programs::three::"),
+         "expected one windows-corpus stage"),
         (f"{marker}\n{command}\n", "has no closing STAGE line"),
         (f"{marker}\n{command}\n{command}\nSTAGE\n", "expected one cargo test command"),
         (stage.replace("--test corpus", "--lib"), "expected a literal cargo test --test corpus"),
