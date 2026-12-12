@@ -2048,4 +2048,94 @@ def cycleConsts : List ItemView := [constNamed "a" "u64" [.ident "b"] 10, constN
     (Kernel.const1Faults sc { left := .name "a", op := some ("+", "", .num 1) } (Kernel.primTy "u64")
       (some 0) (cat 820 826)).isEmpty
 
+namespace DomainProbe
+
+-- The root is generic, the cycle is at a closed instance.
+def resetProgram (boxed : Bool) : Program :=
+  let inner := tyN "Reset" [tyP "u8"]
+  constructed
+    [.decl { kind := .struct, name := "Reset", generic := true, header := { generics := [{ name := "T" }] },
+             site := cat 10 20, fields := [{ name := "next", ty := if boxed then tyN "Box" [inner] else inner,
+                                             site := cat 21 40 }] },
+     .decl (mainView [exitWith "0" (cat 60 90)] (cat 50 59))]
+
+#guard runProbe (resetProgram true) == .accept
+#guard match runProbe (resetProgram false) with
+  | .reject r => r.rule == "TYPE-2" && r.site == cat 21 40
+  | _ => false
+
+-- The FN-6 inspection of a type must descend into each const argument.
+def closedTy (t : Kernel.Ty) : Bool :=
+  t.withArgs.all fun
+    | .param _ => false
+    | .named _ _ cs => cs.all Kernel.CArg.closed
+    | _ => true
+
+#guard
+  let a := fun k => Kernel.Ty.option (Kernel.Ty.prelude "Array" [Kernel.Ty.u8] [k])
+  closedTy (a (.lit 1)) && !closedTy (a (.param 0)) && !closedTy (a (.op "*" (.lit 2) (.param 0))) &&
+    !closedTy (Kernel.Ty.option (.param 0))
+
+-- In the composed model, a retained call in a view with no written
+-- statement contributes a successor but has no written FN-6 edge.
+def retained : Program :=
+  let c := call constructedFile (.func (here "grow") [optionOf [.param 0]] []) 20 40
+  constructed [.decl (fnDef "grow" constructedFile 10 50 [c] [] { generics := [{ name := "T" }] })]
+
+def growsAt (p : Program) (n : Nat) : Bool :=
+  let tp := p.typed fixtureParams l3Fixture
+  let pr := { fixtureParams with fuel := n }
+  let f := DeclRef.decl rootMod "grow"
+  !(closureEnds pr tp f) && (closure pr tp f).length == n + 1
+
+#guard retained.unitModules.contains rootMod &&
+  retained.unitModules.all (fun m =>
+    (Kernel.moduleStaged fixtureParams l3Fixture retained m).all fun x => x.2.rule != "FN-6") &&
+  [1, 2, 4].all (growsAt retained)
+#guard [1, 2, 4].all (growsAt growing)
+#guard check fixtureParams (fun _ => none) (Kernel.chapter6Judgments fixtureParams l3Fixture)
+  (Kernel.chapter6InstanceCheck fixtureParams l3Fixture) fixtureSupplied
+  (growing.typed fixtureParams l3Fixture) == .accept
+
+-- A supplied site can name a different file in a raw record view. Only
+-- the body in data/sign.wf varies. A real source projection must rule
+-- this out, or the judgment must factor through the caller's view.
+def foreignBody (bad : Bool) : Program :=
+  let s : Site := ⟨rootMain, 20, 40⟩
+  let arg := if bad then tyN "Option" [tyN "T"] else tyN "T"
+  let d := fnView "grow" { generics := [{ name := "T" }] }
+    [stmt (.call (callW (here "grow") s [] [arg])) ⟨dataSign, 16, 45⟩] ⟨dataSign, 10, 50⟩
+  moduleProgram signFiles.1 signFiles.2 (dataGraph [])
+    [(rootMain, {}), (rootIface, {}), (dataIface, {}), (dataSign, { items := [.decl d] })]
+
+def foreignFault (bad : Bool) : Bool :=
+  (Kernel.moduleStaged fixtureParams l3Fixture (foreignBody bad) rootMod).any (·.2.rule == "FN-6")
+
+#guard ScopeView.of closureScope (foreignBody false) rootMod == ScopeView.of closureScope (foreignBody true) rootMod
+#guard !foreignFault false && foreignFault true
+
+-- Header typing precedes the inventory rejection of a duplicate binder.
+#guard
+  let d := fnView "dup" { params := [{ name := "x", ty := tyP "u8" }, { name := "x", ty := tyP "u64" }] }
+    [] (cat 5 40)
+  let p := constructed [.decl d]
+  let sc := Kernel.NameScope.of fixtureParams l3Fixture p rootMod constructedFile d
+  let cx := (Kernel.typeDecl sc (Kernel.Inventory.of [])).2
+  match cx.locals with
+  | [(a, x), (b, y)] => a == b && !(x.mt.agrees y.mt) && rejectsBy p "TYPE-6"
+  | _ => false
+
+-- An operation in a nested constant capacity should survive the trip
+-- through L13's token sequence, as it does in the standalone const reader.
+#guard
+  let inv := Kernel.Inventory.of []
+  let a := Kernel.CArg.op "-" (.lit 2) (.lit 1)
+  Kernel.instanceArgs inv 0 [a.toTyRef 0] == some ([], [a])
+#guard
+  let inv := Kernel.Inventory.of []
+  let a := Kernel.CArg.op "-" (.lit 2) (.lit 1)
+  let t := Kernel.Ty.prelude "Array" [Kernel.Ty.u8] [a]
+  Kernel.instanceArgs inv 1 [t.toTyRef 0] == some ([t], [])
+
+end DomainProbe
 end Kernel.Modules.Fixtures

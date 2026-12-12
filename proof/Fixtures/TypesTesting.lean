@@ -267,4 +267,110 @@ def pairValue (a b : Int) : Owned := .agg false 0 (Parts.ofList [some (Owned.int
   | some (_, _, v) => eqValue v (.int 8 false 4)
   | none => false
 
+namespace WalkProbe
+
+-- Exhaustion is inconclusive. Only a completed collection supplies a size.
+def collect (step : Ty → List Ty) : Nat → List Ty → List Ty → Option (List Ty)
+  | _, [], seen => some seen
+  | 0, _ :: _, _ => none
+  | k + 1, t :: todo, seen =>
+    if seen.contains t then collect step k todo seen
+    else collect step k (step t ++ todo) (t :: seen)
+
+def layoutSet (inv : Inventory) (root : Ty) (sample : Nat) : Option (List Ty) :=
+  collect (layoutStepTys inv) sample [root] []
+
+#guard (layoutSet cycleInventory (prog "Root") 64).isNone
+#guard match layoutSet cycleInventory (prog "Root") 65 with
+  | none => false
+  | some ts => ts.length == 64 &&
+      (layoutCycles cycleInventory (prog "Root") ts.length [] (prog "Root")).head?.map List.length == some 64
+
+#guard
+  let t := prog "D1" [u8]
+  let inv := Inventory.of chainDecls
+  match layoutSet inv t 1024 with
+  | none => false
+  | some ts => ts.length == 1024 && layoutPair inv ts.length t == some (1, 1)
+
+-- FN-6 permits a closed argument on the self edge. TYPE-2 applies at
+-- the reached instance, even when the generic root is never reached again.
+def reset (t : Ty) := prog "Reset" [t]
+def resetInv (indirect : Bool) : Inventory :=
+  let f := if indirect then box (reset u8) else reset u8
+  Inventory.of [("Reset", { tparams := [.none], fields := [fld "next" f] })]
+
+def reachedCycle (inv : Inventory) (t : Ty) : Option Bool := do
+  let ts ← layoutSet inv t 4
+  return ts.any fun u => !(layoutCycles inv u ts.length [] u).isEmpty
+
+#guard reachedCycle (resetInv false) (reset (.param 0)) == some true
+#guard reachedCycle (resetInv true) (reset (.param 0)) == some false
+#guard (decideLayoutCycle (resetInv false) (reset (.param 0))).isNone
+#guard (decideLayoutCycle (resetInv false) (reset u8)).isSome
+
+def byInstances (n : Nat) : Option Bool := do
+  let a := Ty.prelude "Array" [box u8] [.op "-" (.param 0) (.lit 1)]
+  let inv := Inventory.of [("Buffer", { cparams := 1, fields := [fld "items" a] })]
+  let ts ← collect (holdingStepTys inv) 4 [prog "Buffer" [] [.lit n]] []
+  return ts.any (releaseAction inv [])
+
+#guard capOf [.lit 1] == capOf [.lit 2]
+#guard byInstances 1 == some false && byInstances 2 == some true
+-- A condition on the substituted expression distinguishes the same inputs.
+#guard [1, 2].map (fun n => ((CArg.op "-" (.param 0) (.lit 1)).subst [.lit n]).isZero) == [true, false]
+
+-- No nominal steps and no parameters do not imply the existence of a pair.
+#guard
+  let t := Ty.run false u8
+  let inv := Inventory.of []
+  t.paramsIn.isEmpty && (layoutFieldSteps inv t).isEmpty && (layoutOf inv t).isNone
+
+-- The second declaration's modifier is invisible at this identity.
+#guard
+  let inv := Inventory.of [("D", {}), ("D", { modifier := .nodrop })]
+  let t := prog "D"
+  (ownedStepTys inv t).isEmpty && copyLocal inv [] t && dropLocal inv [] t
+
+-- A missing table entry defaults to no failed equality test. The array has
+-- a float element, which fails the independent property at the first step.
+example : ¬ BoundGrantsCapability := by
+  intro grants
+  let t := Ty.prelude "Array" [.float 32] [.lit 1]
+  have hh := (grants ⟨[]⟩ [] t).2.2 rfl
+  have bad := hh (.float 32) (.step _ _ _ (List.Mem.head _) (.refl _))
+  change false = true at bad
+  contradiction
+
+-- Check the OP-13 construction at boundaries, including a repeated one.
+def extent : List Nat → Nat → Option (Nat × Nat)
+  | [], _ => none
+  | n :: _, 0 => some (0, n)
+  | n :: ns, i + 1 => (extent ns i).map fun (a, b) => (n + a, n + b)
+
+theorem bounded (ns : List Nat) (i a b : Nat) (h : extent ns i = some (a,b)) :
+    a ≤ b ∧ b ≤ ns.sum := by
+  induction ns generalizing i a b with
+  | nil => simp [extent] at h
+  | cons n ns ih =>
+    cases i with
+    | zero => simp [extent] at h; obtain ⟨rfl, rfl⟩ := h; simp
+    | succ i =>
+      cases he : extent ns i with
+      | none => simp [extent, he] at h
+      | some p =>
+        obtain ⟨x, y⟩ := p
+        have hx := ih i x y he
+        simp [extent, he] at h
+        rw [List.sum_cons]
+        omega
+
+#guard
+  let ns := (segmentsOf [2, 0, 3] .unit).map List.length
+  let other := (segmentsOf [1, 1, 3] .unit).map List.length
+  ns.length == 3 && ns.sum == 5 &&
+    (List.range 4).map (extent ns) == [some (0, 2), some (2, 2), some (2, 5), none] &&
+    ns.length == other.length && ns.sum == other.sum && extent ns 1 != extent other 1
+
+end WalkProbe
 end TypeTesting
