@@ -109,7 +109,7 @@ private theorem encode_fields (s : Bool) {f : FloatFmt} {m : Nat} {q : Int} (h :
     have hev : 2 ^ f.mbits % 2 = 0 := fmt_even f
     rw [enc]
     refine ⟨hw, ?_, by omega⟩
-    simpa [hex, hq, Nat.add_sub_of_le (Nat.le_of_not_lt hs)] using hd
+    simpa only [beq_iff_eq, ite_eq_right hex, hq, Nat.add_sub_of_le (Nat.le_of_not_lt hs)] using hd
 
 /-! ### Distances with a common denominator -/
 
@@ -184,7 +184,7 @@ private theorem input_scale (f : FloatFmt) (s : Bool) (n d : Nat) (e : Int)
     split <;> rfl
   rw [he]
   refine ⟨hd, ?_⟩
-  simp only [signed_mul, Nat.mul_assoc, Nat.mul_comm, Nat.mul_left_comm]
+  simp only [signed_mul, Nat.mul_comm, Nat.mul_left_comm]
 
 private theorem dyadic_scale (s : Bool) (d m : Nat) {f : FloatFmt} {q : Int} (hq : f.qmin ≤ q) :
     AtScale (d * base f) (signed s (m * spacing f d q)) (SignedRatio.ofScaled s m 1 q) := by
@@ -416,11 +416,14 @@ private theorem neighbors {a m u : Nat} (hu : 0 < u) (h : NearOk m a u) :
   omega
 
 private theorem Cell.bounds {f : FloatFmt} {d a m : Nat} {q : Int} (h : Cell f d a q m) :
-    m ≤ 2 ^ f.prec ∧ (f.qmin < q → 2 ^ f.mbits ≤ m) := by
+    m ≤ 2 ^ f.prec ∧ (q = f.qmin ∨ 2 ^ f.mbits ≤ m) := by
   have hpair := neighbors h.pos h.near
   have ht := rb_lt_of_mul_lt (Nat.lt_of_le_of_lt (bracket a h.pos).1 h.upper)
-  refine ⟨by omega, fun hq => ?_⟩
-  have hb := (Nat.le_div_iff_mul_le h.pos).mpr (h.lower hq)
+  refine ⟨by omega, ?_⟩
+  by_cases he : q = f.qmin
+  · exact Or.inl he
+  have hl := h.least
+  have hb := (Nat.le_div_iff_mul_le h.pos).mpr (h.lower (by omega))
   omega
 
 private theorem finer {f : FloatFmt} (d : Nat) {t q : Int} (ht : f.qmin ≤ t) (hlt : t < q) :
@@ -429,6 +432,11 @@ private theorem finer {f : FloatFmt} (d : Nat) {t q : Int} (ht : f.qmin ≤ t) (
   rw [spacing_shift d ht 1 (t := t + 1) (by omega)] at hs
   rw [FloatFmt.prec, Nat.pow_add, Nat.mul_assoc]
   exact Nat.mul_le_mul_left _ hs
+
+private theorem Cell.over {f : FloatFmt} {d a m : Nat} {q : Int} (h : Cell f d a q m)
+    (ht : lastExp f < q) : limit f d ≤ a := by
+  have hmin := exp_range f
+  exact Nat.le_trans (finer d hmin ht) (h.lower (by omega))
 
 /-- A coarser candidate is an integer multiple of the selected spacing.
 All finer candidates end at or below the start of this binade. -/
@@ -496,12 +504,7 @@ private theorem select_best (f : FloatFmt) (s : Bool) {x : Ratio} (hn : 0 < x.nu
   have h := rounding_cell f hn hd
   obtain ⟨hb, hl⟩ := h.bounds
   by_cases hq : roundExp f x ≤ lastExp f
-  · have he : roundExp f x = f.qmin ∨ 2 ^ f.mbits ≤ mantissa f x := by
-      have := h.least
-      by_cases ht : f.qmin < roundExp f x
-      · exact Or.inr (hl ht)
-      · exact Or.inl (by omega)
-    refine ⟨_, _, choose_in_range s x.den h.least hq hb he, ?_⟩
+  · refine ⟨_, _, choose_in_range s x.den h.least hq hb hl, ?_⟩
     intro t k hg
     apply with_signs s t
     intro r
@@ -510,10 +513,8 @@ private theorem select_best (f : FloatFmt) (s : Bool) {x : Ratio} (hn : 0 < x.nu
     cases r <;> simp only [signed, Bool.false_eq_true, ↓reduceIte] <;> omega
   · have ht : lastExp f < roundExp f x := by omega
     have hmin := exp_range f
-    have hgt : f.qmin < roundExp f x := by omega
-    have hm : 0 < mantissa f x := Nat.lt_of_lt_of_le (Nat.two_pow_pos _) (hl hgt)
-    have hab : limit f x.den ≤ x.num * base f :=
-      Nat.le_trans (finer x.den hmin ht) (h.lower hgt)
+    have hm : 0 < mantissa f x := by have := Nat.two_pow_pos f.mbits; omega
+    have hab := h.over ht
     rw [finish_over s ht hm]
     refine ⟨_, True, choose_big f s x.den True, ?_⟩
     intro t k hg
@@ -536,10 +537,111 @@ theorem roundIsRounding : RoundIsRounding := by
   refine ⟨c, hc, hr, ?_, ?_⟩
   · intro c' hc'
     obtain ⟨t, k, hg, hz⟩ := candidate_scale hc' x.den
-    exact ((hv.dist hw).le (hv.dist hz) hD).mpr (best t k hg).1
+    exact ((hv.dist hw).le (hv.dist hz) hD).mpr (Int.ofNat_le.mpr (best t k hg).1)
   · intro c' hc' hd' hne
     obtain ⟨t, k, hg, hz⟩ := candidate_scale hc' x.den
-    exact he ((best t k hg).2 (((hv.dist hz).same (hv.dist hw) hD).mp hd')
-      (fun eq => hne ((hz.same hw hD).mpr eq)))
+    have heq := ((hv.dist hz).same (hv.dist hw) hD).mp hd'
+    exact he ((best t k hg).2 (by exact_mod_cast heq) (fun eq => hne ((hz.same hw hD).mpr eq)))
+
+/-! ### Conversion into a float format -/
+
+namespace Rounding
+open RoundingProof
+
+/-- When the input itself lies on the grid, its distance to the selected
+neighbor must be zero. Below the overflow candidate the neighbor then
+encodes directly, with no carry. -/
+private theorem Cell.decode_exact {f : FloatFmt} {d a m : Nat} {q : Int} (h : Cell f d a q m)
+    (s : Bool) (ha : 0 < a) (hg : OnGrid f d a) (hlt : a < limit f d) :
+    decode f (finish f s m q) = .fin s m q ∧ a = m * spacing f d q := by
+  have gap := grid_gap h hg
+  have best := (closest_neighbor (z := (a : Int)) h.pos h.near (by omega)).1
+  have he : a = m * spacing f d q := by omega
+  have hm : m ≠ 0 := by
+    intro hz
+    rw [hz, Nat.zero_mul] at he
+    omega
+  have upper := h.upper
+  rw [he] at upper
+  have hb := rb_lt_of_mul_lt upper
+  have hu : q ≤ lastExp f := by
+    by_cases ht : lastExp f < q
+    · exact absurd (h.over ht) (Nat.not_le_of_lt hlt)
+    · omega
+  have hf : Fits f m q := ⟨h.least, hu, hb, h.bounds.2⟩
+  have hq : ¬ q > f.emax - ((f.prec - 1 : Nat) : Int) := show ¬ lastExp f < q by omega
+  unfold finish
+  rw [roundFinish_ne (Nat.ne_of_lt hb) hm, ite_eq_right hq]
+  exact ⟨(encode_fields s hf).2.1, he⟩
+
+/-- `numCmp` uses the lesser of the two exponents as unit. Change both
+coordinates to that unit by cancelling its positive spacing. -/
+private theorem numCmp_of_equal {f : FloatFmt} {n m : Nat} {t q : Int}
+    (ht : f.qmin ≤ t) (hq : f.qmin ≤ q) (he : n * spacing f 1 t = m * spacing f 1 q) :
+    numCmp (.fin false n t) (.fin false m q) = .eq := by
+  have hl : f.qmin ≤ min t q := by omega
+  have hp : 0 < spacing f 1 (min t q) := Nat.mul_pos (Nat.two_pow_pos _) Nat.zero_lt_one
+  have eq : n * 2 ^ (t - min t q).toNat = m * 2 ^ (q - min t q).toNat := by
+    rw [spacing_shift 1 hl (t - min t q).toNat (t := t) (by omega),
+        spacing_shift 1 hl (q - min t q).toNat (t := q) (by omega),
+        ← Nat.mul_assoc, ← Nat.mul_assoc] at he
+    exact Nat.eq_of_mul_eq_mul_right hp he
+  simp only [numCmp, eq]
+  simp
+
+/-- Exponent zero puts every integer magnitude through 2^p on the grid.
+The endpoint is also on it, at the start of the next binade. -/
+private theorem roundBits_exact (f : FloatFmt) (s : Bool) {n : Nat} (hn : 0 < n)
+    (hb : n ≤ 2 ^ f.prec) :
+    ∃ m q, decode f (roundBits f s n 1 0) = .fin s m q ∧
+      numCmp (.fin false n 0) (.fin false m q) = .eq := by
+  have h0 : f.qmin ≤ 0 := by cases f <;> decide
+  have ht : 0 < lastExp f := by cases f <;> decide
+  have hs : spacing f 1 0 = base f := by simp [spacing, base]
+  have hg : OnGrid f 1 (n * base f) := ⟨n, 0, h0, by omega, hb, by rw [hs]⟩
+  have hlt : n * base f < limit f 1 := by
+    rw [← hs]
+    have hp : 2 ^ f.mbits < 2 ^ f.prec := by
+      have := prec_twice f
+      have := Nat.two_pow_pos f.mbits
+      omega
+    have hu : 0 < spacing f 1 (lastExp f) := Nat.mul_pos (Nat.two_pow_pos _) Nat.zero_lt_one
+    exact Nat.lt_of_le_of_lt (Nat.le_trans (Nat.mul_le_mul_right _ hb) (finer 1 h0 ht))
+      (rb_mul_lt hu hp)
+  let x : Ratio := ⟨n, 1⟩
+  have h : Cell f 1 (n * base f) (roundExp f x) (mantissa f x) :=
+    rounding_cell f (x := x) hn Nat.zero_lt_one
+  obtain ⟨hd, he⟩ := h.decode_exact s (Nat.mul_pos hn (Nat.two_pow_pos _)) hg hlt
+  have hx : magnitude n 1 0 = x := by simp [magnitude, x]
+  refine ⟨mantissa f x, roundExp f x, ?_, numCmp_of_equal h0 h.least (by rw [hs, he])⟩
+  change decode f (finish f s (mantissa f (magnitude n 1 0)) (roundExp f (magnitude n 1 0))) = _
+  rw [hx]
+  exact hd
+
+end Rounding
+
+open Rounding in
+theorem intToFloatDerivedDomainSound : IntToFloatDerivedDomainSound := by
+  intro t f x _ hlo hhi
+  have hc : convClass (.int t) (.float f) = .intFloat := rfl
+  simp only [IntTy.val, cvtDomain, hc]
+  by_cases hz : x.natAbs = 0
+  · simp [exactBits?, hz]
+  obtain ⟨m, q, hd, he⟩ := roundBits_exact f (decide (x < 0)) (n := x.natAbs) (by omega) (by omega)
+  simp [exactBits?, hz, hd, he]
+
+theorem floatConversionOutsideDomainFinite : FloatConversionOutsideDomainFinite := by
+  intro s f a ha hd
+  cases s with
+  | int _ => exact Or.inl rfl
+  | float g =>
+    right
+    cases g <;> cases f <;> simp [cvtDomain, convClass] at hd
+    cases a with
+    | float w b =>
+      simp only [isValueOf, Bool.and_eq_true, beq_iff_eq] at ha
+      change (isNonFinite .f64 b || floatRepresentable .f64 .f32 b) = false at hd
+      exact ⟨b, rfl, rfl, congrArg (fun k => Owned.float k b) ha.1, (Bool.or_eq_false_iff.mp hd).1⟩
+    | _ => simp [isValueOf] at ha
 
 end Kernel
