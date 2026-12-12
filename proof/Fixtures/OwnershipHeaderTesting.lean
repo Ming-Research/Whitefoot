@@ -146,7 +146,7 @@ def hrow (t : T) : TRow := ((hrows ++ rows).find? (·.name == t)).getD { name :=
 /-- The cells chapter 7 reads, from `hrow`. -/
 def hcells : TypeCells T where
   copy t := (hrow t).copy
-  drop t := (hrow t).drop
+  dropStatus t := (hrow t).dropStatus
   fields t := (hrow t).fields
   variants t := (hrow t).variants
   elem t := (hrow t).elem

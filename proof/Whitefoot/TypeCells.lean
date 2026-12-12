@@ -35,6 +35,14 @@ structure Subscript where
   reads : Bool
   slot : Nat → Nat → Nat → Nat
 
+/-- The Drop cell [TYPE-12] with the declaration test retained. A declaration
+that removes drop takes precedence even if an owned part also lacks drop. -/
+inductive DropStatus where
+  | allowed
+  | declaredNodrop
+  | unavailable
+  deriving DecidableEq, Repr
+
 /-- The cells of a type's row that chapter 7 reads, over a description of
 types `Ty`. `fields` are a struct's field types in declaration order and
 `variants` an enum's payload field types for each variant; `elem` is a
@@ -51,7 +59,7 @@ index and the selector `all` go over it [REF-4]; a type is paged, so that a page
 selection goes over it, where its `pageSize` is positive. -/
 structure TypeCells (Ty : Type) where
   copy : Ty → Bool
-  drop : Ty → Bool
+  dropStatus : Ty → DropStatus
   fields : Ty → List Ty
   variants : Ty → List (List Ty)
   elem : Ty → Option Ty
@@ -65,6 +73,17 @@ structure TypeCells (Ty : Type) where
   primitive : Ty → Bool
   releaseAction : Ty → Bool
   word : Ty
+
+def TypeCells.drop {Ty : Type} (tc : TypeCells Ty) (t : Ty) : Bool :=
+  tc.dropStatus t == .allowed
+
+def TypeCells.declaredNodrop {Ty : Type} (tc : TypeCells Ty) (t : Ty) : Bool :=
+  tc.dropStatus t == .declaredNodrop
+
+theorem TypeCells.declaredNodrop_excludes_drop {Ty : Type} (tc : TypeCells Ty) (t : Ty) :
+    tc.declaredNodrop t = true → tc.drop t = false := by
+  unfold TypeCells.declaredNodrop TypeCells.drop
+  cases tc.dropStatus t <;> decide
 
 -- spec WIN-1 a625e3ddc04d3723
 /-- The model's layout of a storage value: `len` is a runtime number stored

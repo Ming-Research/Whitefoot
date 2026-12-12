@@ -1,0 +1,12 @@
+nodrop struct Guard {
+  value: Box<u64>;
+  spare: Box<u64>;
+}
+
+fn take(holder: Box<Guard>) -> result: Box<u64> pure {
+  return move holder.inner.value;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

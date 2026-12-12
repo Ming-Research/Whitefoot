@@ -33,7 +33,7 @@ abbrev T := String
 structure TRow where
   name : String
   copy : Bool := false
-  drop : Bool := true
+  dropStatus : DropStatus := .allowed
   fields : List String := []
   variants : List (List String) := []
   elem : Option String := none
@@ -68,19 +68,20 @@ def rows : List TRow := [
   { name := "Ring<u64>", elem := some "u64", window := true, ring := true },
   { name := "Ring<Shared>", elem := some "Shared", window := true, ring := true },
   { name := "RingSlots", fields := ["Shared", "Shared"] },
-  { name := "Ticket", drop := false, fields := ["u64"] },
+  { name := "Ticket", dropStatus := .declaredNodrop, fields := ["u64"] },
   { name := "Token", fields := ["u64"] },
   { name := "Cell", fields := ["u64"] },
   { name := "Owner", fields := ["Array<u64>"] },
   { name := "Holder", fields := ["Box<u64>"] },
-  { name := "Guard", drop := false, fields := ["Box<u64>"] },
-  { name := "Parcel", drop := false, variants := [["Box<u64>"]] },
-  { name := "Keeper", drop := false, fields := ["Ticket", "Box<u64>"] },
+  { name := "Guard", dropStatus := .declaredNodrop, fields := ["Box<u64>"] },
+  { name := "Parcel", dropStatus := .declaredNodrop, variants := [["Box<u64>"]] },
+  { name := "Wrapper", dropStatus := .unavailable, fields := ["Guard"] },
+  { name := "Keeper", dropStatus := .unavailable, fields := ["Ticket", "Box<u64>"] },
   { name := "Slots<u64>", elem := some "u64", window := true, rangeKind := some .contiguous },
   { name := "Pair", copy := true, fields := ["u64", "u64"] },
-  { name := "Slots<Ticket>", drop := false, elem := some "Ticket", window := true,
+  { name := "Slots<Ticket>", dropStatus := .unavailable, elem := some "Ticket", window := true,
     rangeKind := some .contiguous },
-  { name := "Chunk", drop := false, fields := ["Slots<u8>", "Slots<Ticket>"] },
+  { name := "Chunk", dropStatus := .unavailable, fields := ["Slots<u8>", "Slots<Ticket>"] },
   { name := "Inner", fields := ["u64"] },
   { name := "Outer", fields := ["Inner", "u64"] },
   { name := "E", variants := [["u64", "u64"], ["u64", "u64"]] },
@@ -102,7 +103,7 @@ def subscriptOf (t : T) : Subscript :=
 /-- The cells chapter 7 reads, from `rows`. -/
 def cells : TypeCells T where
   copy t := (row t).copy
-  drop t := (row t).drop
+  dropStatus t := (row t).dropStatus
   fields t := (row t).fields
   variants t := (row t).variants
   elem t := (row t).elem

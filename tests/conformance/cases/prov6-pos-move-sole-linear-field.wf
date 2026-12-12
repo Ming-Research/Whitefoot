@@ -1,0 +1,19 @@
+nodrop struct Ticket {
+  id: u64;
+}
+
+struct Keeper {
+  ticket: Ticket;
+  spare: Box<u64>;
+}
+
+fn take(holder: Keeper) -> result: u64 pure {
+  let ticket = move holder.ticket;
+  let saved = ticket.id;
+  let Ticket(..) = move ticket;
+  return saved;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

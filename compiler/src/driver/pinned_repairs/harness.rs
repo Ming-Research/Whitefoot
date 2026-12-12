@@ -50,6 +50,19 @@ fn contradictory_successes_under(
     .map_err(|failure| failure.to_string())
 }
 
+#[test]
+fn nodrop_repair_examples() {
+    let examples: Vec<_> = all_pairs()
+        .filter(|p| p.name.starts_with("prov6-neg-nodrop-") && p.name.ends_with("-move.wf"))
+        .collect();
+    assert_eq!(examples.len(), 2);
+    let failures: Vec<_> = examples
+        .into_iter()
+        .filter_map(|p| check_pair(p, RuleSet::Active).err())
+        .collect();
+    assert!(failures.is_empty(), "{failures:?}");
+}
+
 /// Every pinned pair, in table order.
 fn all_pairs() -> impl Iterator<Item = &'static RepairPair> {
     super::REPAIRS

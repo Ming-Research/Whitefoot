@@ -1304,13 +1304,13 @@ A binding whose value's type lacks drop and that is live on an edge leaving its 
 This rule is judged in the semantic stage [DIAG-4].
 Rejection: [PROV-6] at that edge's statement, payload the binding and the declaration that removes drop or the written bound that withholds it, with a repair offering exactly the routes that remain.
 
-[PROV-7] A consumption that leaves owned parts of a value behind is admitted exactly when none of the parts it leaves lacks drop. A consumption of a proper owned part [OWN-15] of the value a binding holds leaves every owned part of that value that is neither on the path from the binding to the consumed place nor under that place; an own-place arm or a destructuring consume [OWN-13] leaves the fields its final `..` covers.
-The refusal is stated over the consumption, so it reaches every consuming use of that part [OWN-1], a consumption out of a field [WIN-3] included.
+[PROV-7] A consumption [OWN-1] that ends the owner [WIN-3] requires that every proper prefix of the consumed place, starting at the binding, has a type whose declaration carries no `nodrop` [TYPE-2]. Each owned part left behind by a consumption must have drop [TYPE-12].
+A consumption of a proper owned part [OWN-15] leaves every owned part of the binding's value that is neither on the path to the consumed place nor under that place. An own-place arm or a destructuring consume [OWN-13] also leaves the fields its final `..` covers.
 This rule is judged in the semantic stage [DIAG-4].
-Rejection: [PROV-7] at the complete consumed `place`, or at the arm or destructuring whose `..` covers the part, payload the remaining owned part that lacks drop, with a repair.
+Rejection: [PROV-7] at the complete consumed `place`, payload the first enclosing type declared `nodrop` in that order or, when all prefixes pass, the remaining owned part that lacks drop, with a repair. For a part covered by `..` the site is the arm or destructuring that covers it.
 
 [WIN-3] There is no take operation and no hole: a consumption out of a field consumes the whole owner, and a consumption out of an element is refused.
-When a field is consumed the owner ceases to exist, and each of its other owned parts [OWN-15] takes its derived release [STOR-3]; a remaining owned part that lacks drop refuses the consumption by [PROV-7].
+When a field or variant payload field is consumed under [PROV-7] the owner ceases to exist and each owned part left behind takes its derived release [STOR-3].
 A destructuring consume and an own-place arm bind the fields they name and cover the rest with `..` [OWN-13], a covered part that lacks drop refusing them by [PROV-7].
 A value leaves a window slot, or a slot of a type with no window, only by a window operation that moves a boundary or relocates slots [OP-10], by the atomic in-place update [OP-12], or by the exchange [OP-11]; a consumption out of such a slot is the rejection.
 This rule is judged in the semantic stage [DIAG-4].

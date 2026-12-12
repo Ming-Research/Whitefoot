@@ -1460,18 +1460,26 @@ node's releases (`nodeReleases`) hold the owner's remaining node, of type
 now excepts the remaining node of an owner a consumption out of a field
 consumes, the last of that consumption's releases (`siblingReleases`). -/
 
-/-- Move a projection of `g: Guard` into `b`. -/
-def guardProjection (steps : List (StepR T)) : Lowered :=
+/-- Move a projection of a Guard or its wrapper into `b`. -/
+def guardProjection (steps : List (StepR T)) (ty : T := "Guard")
+    (field : Owned := boxed (u 1)) : Lowered :=
   { prog := [{
-      locals := [("g", "Guard", .own), ("b", "Box<u64>", .own)],
+      locals := [("g", ty, .own), ("b", "Box<u64>", .own)],
       nodes := [
-        nd [.init "g" (.agg false 0 [lit (boxed (u 1))])] [1],
+        nd [.init "g" (.agg false 0 [lit field])] [1],
         nd [.init "b" (.leaf (mv (at_ "g" steps))), .scopeExit []] [2],
         nd [.scopeExit [["g", "b"]]] [3],
         nd [retStatus 0] []] }] }
 
 /-- `g: Guard`, then `b = move g.0`. -/
 def shellOfLinear : Lowered := guardProjection [.field 0]
+
+/-- The declaration is one step below the ordinary wrapper. -/
+def nestedGuard : Lowered :=
+  guardProjection [.field 0, .field 0] "Wrapper" (strct [boxed (u 1)])
+
+#eval expectEq "nestedGuard: first ownership rejection"
+  ((rejectionsOf nestedGuard).take 1) ["PROV-7 at node 1"]
 
 /-- The types of the releases node `pt` owes, in the state the analysis gives
 on entry to it. -/
@@ -1484,6 +1492,8 @@ def releaseTypes (L : Lowered) (pt : Pt) : List T :=
   | none => []
 
 #guard premisesHold shellOfLinear
+#eval expectEq "shellOfLinear: first ownership rejection"
+  ((rejectionsOf shellOfLinear).take 1) ["PROV-7 at node 1"]
 #eval expectEq "shellOfLinear: its run's exit and findings"
   (let r := checkRun shellOfLinear; (r.exit, r.findings.take 3, r.releasedOnce)) (some 0, [], true)
 #eval expectEq "shellOfLinear: the types node 1 releases" (releaseTypes shellOfLinear (0, 1)) ["Guard"]
@@ -1498,25 +1508,25 @@ def unresolvedGuard : Lowered := guardProjection [.measure 0, .field 0]
    if accepted cells unresolvedGuard.pr unresolvedGuard.prog then releaseTypes unresolvedGuard (0, 1) else [])
   (["PROV-7 at node 1"], [])
 
-/-- Whether each release node `pt` owes is of a type that has drop or is the
+/-- Whether each release at `pt` excludes declared nodrop and has drop or is the
 remaining node of the owner of a consumption out of a field among its
 events' operands, the last of that consumption's releases
 (`siblingReleases`): `NodropNeverReleased`'s conclusion at the node. -/
-def dropOrOwner (L : Lowered) (pt : Pt) : Bool :=
+def releasesAllowed (L : Lowered) (pt : Pt) : Bool :=
   match L.prog[pt.1]? with
   | some b =>
     match ((analyzeBody cells (L.pr pt.1) b).pass.ins[pt.2]?).bind id, b.nodes[pt.2]? with
     | some a, some node =>
       let c := ctxAt cells (L.pr pt.1) b pt.2
       (nodeReleases c a node.evs).1.all fun lt =>
-        cells.drop lt.2 || node.evs.any fun e => e.operands.any fun l =>
+        !cells.declaredNodrop lt.2 && (cells.drop lt.2 || node.evs.any fun e => e.operands.any fun l =>
           match l with
           | .use p .move => (siblingReleases c p).getLast? == some lt
-          | _ => false
+          | _ => false)
     | _, _ => false
   | none => false
 
-#guard dropOrOwner shellOfLinear (0, 1)
+#guard releasesAllowed shellOfLinear (0, 1)
 
 /-- `h: Keeper`, a type that lacks drop because its field 0 does, then
 `t = move h.0` and `t` destructured whole. The consumption leaves the box,
@@ -1538,7 +1548,7 @@ def shellOfKeeper : Lowered :=
   (let r := checkRun shellOfKeeper; (r.exit, r.findings.take 3, r.releasedOnce)) (some 0, [], true)
 #eval expectEq "shellOfKeeper: the types node 1 releases" (releaseTypes shellOfKeeper (0, 1)) ["Box<u64>", "Keeper"]
 #guard !cells.drop "Keeper"
-#guard dropOrOwner shellOfKeeper (0, 1)
+#guard releasesAllowed shellOfKeeper (0, 1)
 
 /-- The sole payload of a declared nodrop enum, under its variant fact. -/
 def shellOfParcel : Lowered :=
@@ -1550,6 +1560,9 @@ def shellOfParcel : Lowered :=
         nd [.scopeExit [["e", "b"]]] [3],
         nd [retStatus 0] []] }],
     facts := [(0, .variant (B "e") 0)] }
+
+#guard releasesAllowed shellOfParcel (0, 1)
+#guard releasesAllowed unresolvedGuard (0, 1)
 
 #eval expectEq "shellOfParcel: the model's rejections and accepted release types"
   (rejectionsOf shellOfParcel, if premisesHold shellOfParcel then releaseTypes shellOfParcel (0, 1) else [])

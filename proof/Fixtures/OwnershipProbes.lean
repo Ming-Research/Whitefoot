@@ -35,7 +35,7 @@ def prow (t : T) : TRow := ((extraRows ++ rows).find? (·.name == t)).getD { nam
 /-- The cells chapter 7 reads, from `prow`. -/
 def pcells : TypeCells T where
   copy t := (prow t).copy
-  drop t := (prow t).drop
+  dropStatus t := (prow t).dropStatus
   fields t := (prow t).fields
   variants t := (prow t).variants
   elem t := (prow t).elem

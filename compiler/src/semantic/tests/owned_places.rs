@@ -187,18 +187,9 @@ fn main() -> status: std::process::ExitStatus pure {
 /// its only field would leave no sibling for the compiler to release.
 #[test]
 fn a_field_move_cannot_discharge_a_declared_nodrop_owner() {
-    let source = br#"nodrop struct Guard {
-  value: Box<u64>;
-}
-
-fn take(guard: Guard) -> value: Box<u64> pure {
-  return move guard.value;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
-"#;
+    let source = include_bytes!(
+        "../../../../tests/conformance/cases/prov6-neg-nodrop-field-move.wf"
+    );
     assert_rule_at(source, SemanticRule::Prov6, "guard.value");
 }
 
@@ -473,22 +464,9 @@ fn main() -> status: std::process::ExitStatus pure {
 /// consumption obligation still belongs to the whole enum.
 #[test]
 fn a_payload_move_cannot_discharge_a_declared_nodrop_owner() {
-    let source = br#"nodrop enum Parcel {
-  Packed(value: Box<u64>);
-}
-
-fn take(parcel: Parcel) -> result: Box<u64> pure {
-  match &parcel {
-    Packed(..) => {
-      return move parcel.Packed.value;
-    }
-  }
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
-"#;
+    let source = include_bytes!(
+        "../../../../tests/conformance/cases/prov6-neg-nodrop-payload-move.wf"
+    );
     assert_rule_at(source, SemanticRule::Prov6, "parcel.Packed.value");
 }
 

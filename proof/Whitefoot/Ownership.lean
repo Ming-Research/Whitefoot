@@ -297,7 +297,7 @@ def wholeOf (x : String) : RPlace Ty := ⟨.binding x, []⟩
 /-- The list without its element `i`. -/
 def others {α : Type} (xs : List α) (i : Nat) : List α := xs.take i ++ xs.drop (i + 1)
 
--- spec PROV-7 32b651f49509b076
+-- spec PROV-7 5733fe8123e46bd2
 /-- The owned parts a consumption of the place at `s` below a value of type
 `t` leaves behind, by type: at each step on the path, the other fields of the
 struct, or the other fields of the variant's payload; nothing under the
@@ -335,8 +335,8 @@ def spellingRejection (c : Ctx Ty) (p : RPlace Ty) (sp : Spell) : Option OwnReje
 -- spec WIN-3 54d83f6f4b021641
 -- spec WIN-3 e70f3806e352ab7b
 -- spec WIN-3 b05bb1afbf2a2c50
--- spec PROV-7 714820da43132487
--- spec PROV-7 c5efab30f293a8e9
+-- spec PROV-7 f4cdad120dbb91de
+-- spec PROV-7 428f0e36bc0cbfcd
 /-- The judgments of a consumption written on a place, in the order this
 model reports them: a place rooted in no own-mode binding is [OWN-1]'s
 rejection, except a place reached through an object's state, which [SHARE-2]
@@ -449,7 +449,7 @@ def AState.exit (st : AState Ty) (names : List String) : AState Ty :=
             live := st.live.filter (!names.contains ·),
             holders := st.holders.filter (!names.contains ·.name) }
 
--- spec WIN-3 0e127d2a5880958e
+-- spec WIN-3 628288e4f8f5ca22
 -- spec WIN-3 c1eae6724f59332c
 -- spec OWN-13 bbe6b8708509c057
 -- spec OWN-13 88c1b6f1c3122ff6

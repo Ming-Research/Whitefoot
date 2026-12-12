@@ -22,6 +22,12 @@ archive `spec/kernel-spec-<version>.md` marks a milestone: a copy of the active
 file added by a change that edits no rule. The earlier procedure archived the
 outgoing version with every amendment; git holds the rest of the history.
 
+## 2026-12-12 A field move preserves the obligation of a nodrop declaration
+
+Rules: changed PROV-6, WIN-3
+
+Summary: Moving the only field of a struct or variant could end an explicitly `nodrop` owner because the check considered only the parts left behind. PROV-6 now checks each enclosing declaration too and reports the first `nodrop` owner from the root at the entire consumed place. WIN-3 refers to that one judgment for field and payload moves, including the existing residual check. An ordinary wrapper can still yield its sole linear part. The declaration requires an explicit whole-value transfer or whole destructuring, even when all remaining parts have drop.
+
 ## 2026-12-08 an overlapped member's obligations rest on no fact an earlier member establishes
 
 Rules: changed PAR-1, PAR-2
