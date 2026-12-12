@@ -285,7 +285,7 @@ private theorem putActs {s t : Store} {q : Place} {value : Option Held}
 /-- A program write retains its original operand as a witness. This
 distinguishes direct names from a write reaching a reserved binding. -/
 private def Named (r : StrandReach) (dest : Place) : Prop :=
-  ∃ q, q.outsideCopies = true ∧ dest = q.redirectBy r.redirect
+  ∃ q : Place, q.outsideCopies = true ∧ dest = q.redirectBy r.redirect
 
 private structure RowWrites (r : StrandReach) (s t : Store) (evs : List RowEvent) : Prop where
   acts : t.acts = s.acts
@@ -374,6 +374,110 @@ private theorem differentRoots {q : Place} (plain : p.outsideCopies = true)
 private structure Redirects (r : List (Place × Place)) : Prop where
   copies : ∀ x ∈ r, x.2.outsideCopies = false ∧ x.2.path = []
   unique : ∀ x ∈ r, ∀ t ∈ r, x.2.root = t.2.root → x.1 = t.1
+
+/-- The copy roots name the member that owns their activation. This
+property persists when an inner member extends the redirect list. -/
+private def CopyRoots (s : StrandId) (r : List (Place × Place)) : Prop :=
+  ∀ x ∈ r, ∃ z i, z <+: s ∧ x.2 = copyPlace (z, 0) i
+
+private def layer (z : StrandId) (cells : List Cell) : List (Place × Place) :=
+  ((List.range cells.length).zip cells).map fun (i, cl) => (cl.cell, copyPlace (z, 0) i)
+
+private theorem inLayer {z : StrandId} {cells : List Cell} {x : Place × Place} :
+    x ∈ layer z cells ↔ ∃ i : Nat, ∃ hi : i < cells.length,
+      x = (cells[i].cell, copyPlace (z, 0) i) := by
+  unfold layer
+  constructor
+  · intro h
+    obtain ⟨i, hi, eq⟩ := List.mem_iff_getElem.mp h
+    have bound : i < cells.length := by simpa using hi
+    exact ⟨i, bound, by simpa using eq.symm⟩
+  · rintro ⟨i, hi, rfl⟩
+    exact List.mem_iff_getElem.mpr ⟨i, by simp [hi], by simp⟩
+
+private theorem layerMaps {z : StrandId} {cells : List Cell} {cl : Cell} (h : cl ∈ cells) :
+    ∃ dest, (cl.cell, dest) ∈ layer z cells := by
+  obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp h
+  exact ⟨_, inLayer.mpr ⟨i, hi, rfl⟩⟩
+
+private theorem copyRootEq {x z : StrandId} {i j : Nat}
+    (h : (copyPlace (x, 0) i).root = (copyPlace (z, 0) j).root) : x = z ∧ i = j := by
+  obtain ⟨acts, names⟩ := Root.binding.inj h
+  exact ⟨(Prod.mk.inj acts).1, Nat.repr_inj.mp ((String.append_right_inj copyPrefix).mp names)⟩
+
+private theorem notAbove {s z : StrandId} {r : List (Place × Place)}
+    (roots : CopyRoots s r) (new : ¬ z <+: s) {x : Place × Place} (hx : x ∈ r) (i : Nat) :
+    x.2.root ≠ (copyPlace (z, 0) i).root := by
+  obtain ⟨w, j, pre, hw⟩ := roots _ hx
+  rw [hw]
+  intro eq
+  exact new ((copyRootEq eq).1 ▸ pre)
+
+private theorem extendCopies {s z : StrandId} {r : List (Place × Place)}
+    (ok : Redirects r) (roots : CopyRoots s r) (below : s <+: z) (new : ¬ z <+: s)
+    (cells : List Cell) : Redirects (layer z cells ++ r) ∧ CopyRoots z (layer z cells ++ r) := by
+  refine ⟨⟨?_, ?_⟩, ?_⟩
+  · intro x hx
+    rcases List.mem_append.mp hx with head | tail
+    · obtain ⟨i, _, rfl⟩ := inLayer.mp head
+      exact ⟨reserved _ _, rfl⟩
+    · exact ok.copies x tail
+  · intro x hx t ht eq
+    rcases List.mem_append.mp hx with head | tail
+    · obtain ⟨i, hi, rfl⟩ := inLayer.mp head
+      rcases List.mem_append.mp ht with first | last
+      · obtain ⟨j, hj, rfl⟩ := inLayer.mp first
+        obtain rfl := (copyRootEq eq).2
+        rfl
+      · exact (notAbove roots new last i eq.symm).elim
+    · rcases List.mem_append.mp ht with first | last
+      · obtain ⟨j, hj, rfl⟩ := inLayer.mp first
+        exact (notAbove roots new tail j eq).elim
+      · exact ok.unique x tail t last eq
+  · intro x hx
+    rcases List.mem_append.mp hx with head | tail
+    · obtain ⟨i, _, rfl⟩ := inLayer.mp head
+      exact ⟨z, i, ⟨[], List.append_nil _⟩, rfl⟩
+    · obtain ⟨w, j, pre, eq⟩ := roots _ tail
+      exact ⟨w, j, ov_prefix_trans pre below, eq⟩
+
+private theorem namedApart {s z : StrandId} {r : StrandReach} {q : Place}
+    (roots : CopyRoots s r.redirect) (new : ¬ z <+: s)
+    (name : Named r q) (i : Nat) : q.root ≠ (copyPlace (z, 0) i).root := by
+  obtain ⟨x, plain, rfl⟩ := name
+  unfold Place.redirectBy
+  split
+  · rename_i a dest found
+    exact notAbove roots new (List.mem_of_find?_eq_some found) i
+  · exact differentRoots plain (reserved _ _)
+
+/-- A descendant of a direct child has a prefix of redirects owned
+by that child's branch, followed by the starter's redirects. -/
+private def Inherits (z : StrandId) (cells : List Cell) (outer inner : List (Place × Place)) : Prop :=
+  ∃ front, inner = front ++ outer ∧
+    (∀ cl ∈ cells, ∃ dest, (cl.cell, dest) ∈ front) ∧
+    ∀ x ∈ front, OwnRoot z x.2.root
+
+private theorem Inherits.first (z : StrandId) (cells : List Cell) (outer : List (Place × Place)) :
+    Inherits z cells outer (layer z cells ++ outer) := by
+  refine ⟨_, rfl, fun _ h => layerMaps h, ?_⟩
+  intro x hx
+  obtain ⟨i, _, rfl⟩ := inLayer.mp hx
+  exact List.isPrefixOf_iff_prefix.mpr ⟨[], List.append_nil _⟩
+
+private theorem Inherits.extend {z w : StrandId} {cells : List Cell}
+    {outer inner : List (Place × Place)} (a : Inherits z cells outer inner) (pre : z <+: w)
+    (more : List Cell) : Inherits z cells outer (layer w more ++ inner) := by
+  obtain ⟨front, rfl, maps, roots⟩ := a
+  refine ⟨layer w more ++ front, (List.append_assoc ..).symm, ?_, ?_⟩
+  · intro cl hc
+    obtain ⟨d, hd⟩ := maps _ hc
+    exact ⟨d, List.mem_append_right _ hd⟩
+  · intro x hx
+    rcases List.mem_append.mp hx with head | tail
+    · obtain ⟨i, _, rfl⟩ := inLayer.mp head
+      exact List.isPrefixOf_iff_prefix.mpr pre
+    · exact roots _ tail
 
 private theorem suffix {x q : Place} (h : x.covers q = true) :
     x.path ++ q.path.drop x.path.length = q.path := by
@@ -499,7 +603,7 @@ private theorem History.trans {u : Machine P} (a : History m u) (b : History u n
     by rw [a.events b, b.trace, a.trace, List.append_assoc]⟩
 
 private theorem History.atEnd {e : Event} {u : Machine P} (a : History m u)
-    (b : History u n) (he : e ∈ stepEvents m u) : ∃ i, n.trace[i]? = some e := by
+    (b : History u n) (he : e ∈ stepEvents m u) : ∃ i : Nat, n.trace[i]? = some e := by
   have seen : e ∈ n.trace.toList := by
     rw [b.trace, a.trace]
     exact List.mem_append_left _ (List.mem_append_right _ he)
@@ -582,7 +686,7 @@ private theorem Writes.put {t : Store} {v : Option Held} (a : Access)
 
 private theorem Writes.lifecycle {hs : List ObjId} {dest : Place} {v : Held}
     (ok : allow dest) (h : lifecycleWrite m s hs dest v = .ok n) : Writes s allow m n := by
-  unfold lifecycleWrite at h
+  simp only [lifecycleWrite] at h
   split at h <;> try contradiction
   rename_i store _ put
   cases h
@@ -676,6 +780,242 @@ private theorem Writes.row {r : StrandReach} {store : Store} {evs : List RowEven
 end
 
 
+/-! ## Writes in object operations
+
+An end of life names the object's root directly. Its release can occur
+later, so keep the event that authorized that root in the pending queue
+invariant. A close's receiver, in contrast, was a program operand. -/
+
+private def SawEnd (m : Machine P) (o : ObjId) : Prop :=
+  ∃ e ∈ m.trace.toList, ∃ received, e.kind = .endOfLife o received
+
+private theorem History.keepsEnd {o : ObjId} (h : History m n) (old : SawEnd m o) :
+    SawEnd n o := by
+  obtain ⟨e, he, rest⟩ := old
+  exact ⟨e, by rw [h.trace]; exact List.mem_append_left _ he, rest⟩
+
+private def Destination (r : StrandReach) (m : Machine P) (p : Place) : Prop :=
+  Named r p ∨ ∃ (kind : ObjKind) (o : ObjId), p.root = kind.root o ∧ SawEnd m o
+
+private def Owed (r : StrandReach) (m : Machine P) (ps : List Pending) : Prop :=
+  ∀ x ∈ ps, match x with
+  | .release q _ => Destination r m q
+  | .endOfLife _ recv => ∀ d, recv = some d → Named r d
+
+private def Source (r : StrandReach) (m : Machine P) (origin : StrandId) (p : Place) : Prop :=
+  Destination r m p ∨ ∃ (kind : ObjKind) (i : Nat), p.root = kind.root (origin, i)
+
+section
+variable {s : StrandId} {r : StrandReach} {o : ObjId} {ps qs : List Pending}
+  {allow other : Place → Prop} {recv : Option Place} {hs : List ObjId}
+
+private theorem Destination.later (h : Destination r m p) (later : History m n) :
+    Destination r n p := by
+  rcases h with named | ⟨kind, obj, eq, seen⟩
+  · exact .inl named
+  · exact .inr ⟨kind, obj, eq, later.keepsEnd seen⟩
+
+private theorem Owed.none (r : StrandReach) (m : Machine P) : Owed r m [] := by
+  simp [Owed]
+
+private theorem Owed.append (a : Owed r m ps) (b : Owed r m qs) : Owed r m (ps ++ qs) :=
+  fun x hx => (List.mem_append.mp hx).elim (a x) (b x)
+
+private theorem Owed.later (a : Owed r m ps) (later : History m n) : Owed r n ps := by
+  intro x hx
+  have h := a x hx
+  cases x with
+  | release => exact Destination.later h later
+  | endOfLife => exact h
+
+private theorem Writes.widen (h : Writes s allow m n) (weak : ∀ q, allow q → other q) :
+    Writes s other m n := by
+  refine ⟨h.history, h.strands, h.origins, h.acts, ?_⟩
+  intro on p diff
+  obtain ⟨a, seen, write, overlap, ok⟩ := h.changed on p diff
+  exact ⟨a, seen, write, overlap, weak _ ok⟩
+
+private theorem Writes.setObj (m : Machine P) (o : ObjId) (v : Obj) :
+    Writes s allow m (m.setObj o v) :=
+  .unchanged (.same rfl rfl rfl) rfl rfl rfl
+
+private theorem Writes.share {d : Place} (name : allow d)
+    (ok : Kernel.share m s hs o d = .ok n) : Writes s allow m n := by
+  simp only [Kernel.share] at ok
+  split at ok <;> try contradiction
+  split at ok <;> try contradiction
+  exact Writes.trans (Writes.trans (.setObj ..) (.emit ..)) (.lifecycle name ok)
+
+private theorem Writes.beginAtomic (ok : beginStatement m s o = .ok n) :
+    Writes s allow m n := by
+  simp only [beginStatement] at ok
+  split at ok <;> try contradiction
+  split at ok <;> try contradiction
+  cases ok
+  exact Writes.trans (.setObj ..) (.emit ..)
+
+private theorem Writes.create {kind : ObjKind} {walk : Owned → List ObjId} {v : Owned} {d : Place}
+    (dest : allow d) (root : allow ⟨kind.root o, []⟩)
+    (ok : Kernel.create m s hs o kind walk v d = .ok n) : Writes s allow m n := by
+  let a : Access := { kind := .write, place := ⟨kind.root o, []⟩ }
+  let before : Machine P :=
+    { m with objects := m.objects ++ [(o, { kind, handles := 1 })], walks := m.walks ++ [(o, walk)] }
+  have pre : Writes s allow m before := .unchanged (.same rfl rfl rfl) rfl rfl rfl
+  have put := Writes.put (s := s) (m := before) (ks := [.create o, .access a]) a
+    (Store.put_root before.store (kind.root o) (some (.owned v))) rfl root (by simp)
+  exact (pre.trans put).trans (.lifecycle dest ok)
+
+private theorem Writes.endOne (dest : ∀ d, recv = some d → Named r d)
+    (ok : endHandle m s o recv = .ok (n, ps)) : Writes s allow m n ∧ Owed r n ps := by
+  simp only [endHandle] at ok
+  split at ok <;> try contradiction
+  split at ok <;> try contradiction
+  split at ok
+  · cases ok
+    refine ⟨Writes.trans (.setObj ..) (.emit ..), ?_⟩
+    intro x hx
+    obtain rfl := List.mem_singleton.mp hx
+    intro d hd
+    split at hd
+    · exact dest d hd
+    · contradiction
+  · cases ok
+    exact ⟨Writes.trans (.setObj ..) (.emit ..), .none ..⟩
+
+private theorem Writes.endMany {os : List ObjId}
+    (ok : endHandles m s os = .ok (n, ps)) : Writes s allow m n ∧ Owed r n ps := by
+  induction os generalizing m n ps with
+  | nil =>
+    cases ok
+    exact ⟨.refl _, .none ..⟩
+  | cons x xs ih =>
+    rw [endHandles] at ok
+    split at ok <;> try contradiction
+    rename_i a pre first
+    split at ok <;> try contradiction
+    rename_i b post rest
+    cases ok
+    obtain ⟨h, q⟩ := Writes.endOne (allow := allow) (r := r) (by simp) first
+    obtain ⟨t, u⟩ := ih rest
+    exact ⟨h.trans t, (q.later t.history).append u⟩
+
+private theorem Writes.complete {os : List ObjId}
+    (ok : completeStatement m s os = .ok (n, ps)) : Writes s allow m n ∧ Owed r n ps := by
+  induction os generalizing m n ps with
+  | nil =>
+    cases ok
+    exact ⟨.refl _, .none ..⟩
+  | cons x xs ih =>
+    rw [completeStatement] at ok
+    split at ok <;> try contradiction
+    rename_i a pre first
+    split at ok <;> try contradiction
+    rename_i b post rest
+    cases ok
+    obtain ⟨h, q⟩ := Writes.endOne (allow := allow) (r := r) (by simp) first
+    obtain ⟨t, u⟩ := ih rest
+    exact ⟨Writes.trans (.emit ..) (h.trans t), (q.later t.history).append u⟩
+
+private theorem Writes.close {d : Place} (handle : Named r p) (dest : Named r d)
+    (ok : Kernel.close m s hs p d = .ok (n, ps)) : Writes s (Named r) m n ∧ Owed r n ps := by
+  simp only [Kernel.close] at ok
+  split at ok <;> try contradiction
+  rename_i x t _ _ _ put
+  let a : Access := { kind := .consume, place := p }
+  have before := Writes.put (m := m) (s := s) (ks := [.access a, .close x]) a
+    put rfl handle (by simp)
+  obtain ⟨h, q⟩ := Writes.endOne (allow := Named r) (r := r)
+    (fun _ eq => Option.some.inj eq ▸ dest) ok
+  exact ⟨before.trans h, q⟩
+
+private theorem Writes.release {walk : Owned → List ObjId} (name : allow p)
+    (ok : Kernel.release walk m s p = .ok (n, ps)) : Writes s allow m n ∧ Owed r n ps := by
+  simp only [Kernel.release] at ok
+  split at ok <;> try contradiction
+  rename_i x t _ put
+  let a : Access := { kind := .consume, place := p }
+  have before := Writes.put (m := m) (s := s) (ks := [.access a]) a put rfl name (by simp)
+  cases x with
+  | owned v =>
+    simp only at ok
+    split at ok
+    · obtain ⟨h, q⟩ := Writes.endMany (allow := allow) (r := r) ok
+      exact ⟨before.trans h, q⟩
+    · obtain ⟨h, q⟩ := Writes.endMany (allow := allow) (r := r) ok
+      exact ⟨before.trans (Writes.trans (.emit ..) h), q⟩
+  | _ =>
+    cases ok
+    exact ⟨before, .none ..⟩
+
+/-- Both accesses in the receiving case are emitted together. The
+receiver may itself be below a redirected cell. -/
+private theorem Writes.receive {d : Place} {v : Held} {store : Store}
+    (root : allow p) (dest : allow d)
+    (put : (m.store.setRoot p.root none).put d (some v) = some store)
+    (whole : p.path = []) :
+    Writes s allow m (({ m with store } : Machine P).emit s
+      [.access { kind := .consume, place := p }, .access { kind := .write, place := d }]) := by
+  let a : Access := { kind := .consume, place := p }
+  let b : Access := { kind := .write, place := d }
+  let base := { m with store }
+  have hist : History m base := .same rfl rfl rfl
+  refine ⟨hist.trans (.emit ..), Machine.emit_strands .., Machine.emit_origins .., ?_, ?_⟩
+  · rw [Machine.emit_store]
+    exact putActs put
+  · intro on q bad
+    rw [Machine.emit_store] at bad
+    cases left : p.overlaps q with
+    | true =>
+      exact ⟨a, emitted (m := base) (s := s) (ks := [.access a, .access b]) on
+        (List.mem_cons_self ..), rfl, left, root⟩
+    | false =>
+      cases right : d.overlaps q with
+      | true =>
+        exact ⟨b, emitted (m := base) (s := s) (ks := [.access a, .access b]) on
+          (by simp), rfl, right, dest⟩
+      | false =>
+        have erase : m.store.put p none = some (m.store.setRoot p.root none) := by
+          simp [Store.put, whole]
+        exact (bad (chain (putApart erase left) (putApart put right))).elim
+
+private theorem Writes.life (on : m.record = true) (dest : ∀ d, recv = some d → Named r d)
+    (ok : endOfLife m s o recv = .ok (n, ps)) :
+    Writes s (Destination r n) m n ∧ Owed r n ps := by
+  simp only [endOfLife] at ok
+  split at ok <;> try contradiction
+  rename_i ob _
+  split at ok <;> try contradiction
+  let base := m.setObj o { ob with live := false }
+  let u := base.emit s [.endOfLife o recv.isSome]
+  have before : ∀ allow, Writes s allow m u :=
+    fun _ => Writes.trans (.setObj ..) (.emit ..)
+  have died : SawEnd u o := by
+    have e := emitted (m := base) (s := s) (ks := [.endOfLife o recv.isSome]) on
+      (List.mem_cons_self ..)
+    refine ⟨⟨s, .endOfLife o recv.isSome, base.originOf s⟩, ?_, recv.isSome, rfl⟩
+    rw [(History.emit base s [.endOfLife o recv.isSome]).trace]
+    exact List.mem_append_right _ e
+  cases recv with
+  | none =>
+    split at ok <;> try contradiction
+    cases ok
+    refine ⟨before _, ?_⟩
+    intro x hx
+    obtain rfl := List.mem_singleton.mp hx
+    exact Or.inr ⟨ob.kind, o, rfl, died⟩
+  | some d =>
+    simp only at ok
+    split at ok <;> try contradiction
+    split at ok <;> try contradiction
+    split at ok <;> try contradiction
+    rename_i store put
+    cases ok
+    have rest := Writes.receive (m := u) (s := s) (allow := Destination r u)
+      (p := ⟨ob.kind.root o, []⟩) (.inr ⟨ob.kind, o, rfl, died⟩) (.inl (dest d rfl)) put rfl
+    exact ⟨(before _).trans (rest.widen (fun _ h => h.later rest.history)), .none ..⟩
+
+end
+
 private theorem setCountsAt (m : Machine P) (o : StrandId) (cs : Counts) :
     (m.setCounts o cs).counts o = cs := by
   simp [Machine.setCounts, Machine.counts]
@@ -691,11 +1031,11 @@ private theorem Issued.root (m : Machine P) : Issued m [] := by
   simp at this
 
 private theorem Issued.ancestor {x : StrandId} (h : Issued m x) (pre : y <+: x) :
-    Issued m y := fun o i sub => h _ _ (ov_prefix_trans sub pre)
+    Issued m y := fun _ _ sub => h _ _ (ov_prefix_trans sub pre)
 
 private theorem Issued.later {x : StrandId} (h : Issued m x)
     (mono : ∀ o, (m.counts o).started ≤ (n.counts o).started) :
-    Issued n x := fun o i sub => Nat.lt_of_lt_of_le (h _ _ sub) (mono o)
+    Issued n x := fun o _ sub => Nat.lt_of_lt_of_le (h _ _ sub) (mono o)
 
 private theorem Issued.fresh {x o : StrandId} (h : Issued m x) (j : Nat) :
     ¬ o ++ [(m.counts o).started + j] <+: x := by
@@ -713,22 +1053,26 @@ private theorem lastEdge {x o : StrandId} {i j : Nat}
 private theorem Issued.child {o : StrandId} (h : Issued m o)
     {i : Nat} (hi : i < (m.counts o).started) : Issued m (o ++ [i]) := by
   intro x j pre
-  rcases ov_prefix_total _ _ _ pre (show o <+: o ++ [i] from ⟨_, rfl⟩) with short | long
+  by_cases short : x ++ [j] <+: o
   · exact h _ _ short
   · obtain ⟨rest, eq⟩ := pre
-    have len := congrArg List.length eq
-    have ge := long.length_le
-    simp only [List.length_append, List.length_cons, List.length_nil] at len ge
-    have empty : rest = [] := List.length_eq_zero_iff.mp (by omega)
-    rw [empty, List.append_nil] at eq
-    obtain ⟨rfl, rfl⟩ := lastEdge eq
-    exact hi
+    cases rev : rest.reverse with
+    | nil =>
+      have empty : rest = [] := by simpa using congrArg List.reverse rev
+      rw [empty] at eq
+      rw [List.append_nil] at eq
+      obtain ⟨rfl, rfl⟩ := lastEdge eq
+      exact hi
+    | cons a tail =>
+      have more : rest = tail.reverse ++ [a] := by simpa using congrArg List.reverse rev
+      rw [more, ← List.append_assoc] at eq
+      exact (short ⟨tail.reverse, (lastEdge eq).1⟩).elim
 
 private theorem otherCount (m : Machine P) {o x : StrandId} (cs : Counts) (ne : x ≠ o) :
     (m.setCounts o cs).counts x = m.counts x := by
   have kept := own_find?_filter_of_keeps (fun e : StrandId × Counts => e.1 != o)
     (fun e => e.1 == x) (fun e he => by simp [beq_iff_eq.mp he, ne]) m.origins
-  simp [Machine.counts, Machine.setCounts, ne, Ne.symm ne, kept]
+  simp [Machine.counts, Machine.setCounts, Ne.symm ne, kept]
 
 private theorem startsMono (m : Machine P) (o : StrandId) (cs : Counts)
     (more : (m.counts o).started ≤ cs.started) (x : StrandId) :
@@ -737,6 +1081,498 @@ private theorem startsMono (m : Machine P) (o : StrandId) (cs : Counts)
   · rw [eq, setCountsAt]
     exact more
   · rw [otherCount m cs eq]
+    exact Nat.le_refl _
+
+/-! ## Activation changes in one step
+
+A step cannot change the lifetime of an activation outside its
+subtree. Within the subtree, a first activation that is already issued
+cannot be allocated again. Its only possible removals are a return
+with a caller, or the step joining its strand. -/
+
+private def Retained (st : Strand P) (m : Machine P) (a : ActId) : Prop :=
+  (¬ st.id <+: a.1) ∨
+    (Issued m a.1 ∧ a.2 = 0 ∧ st.mode.joins a.1 = false ∧
+      ∀ f g fs, st.frames = f :: g :: fs → f.act ≠ a)
+
+private theorem Retained.later {a : ActId} (h : Retained st m a)
+    (mono : ∀ o, (m.counts o).started ≤ (n.counts o).started) : Retained st n a :=
+  h.imp_right fun ⟨issued, rest⟩ => ⟨issued.later mono, rest⟩
+
+private structure Impact (st : Strand P) (m n : Machine P) : Prop where
+  history : History m n
+  starts : ∀ o, (m.counts o).started ≤ (n.counts o).started
+  positive : ∀ o, 0 < (m.counts o).acts → 0 < (n.counts o).acts
+  bound : ∀ a ∈ n.store.acts, a ∈ m.store.acts ∨ Issued n a.1
+  live : ∀ a ∈ m.store.acts, Retained st m a → a ∈ n.store.acts
+  changed : m.record = true → ∀ p : Place,
+    (∀ a name, p.root = .binding a name → Retained st m a) →
+    ¬ PlaceAgrees m.store n.store p →
+    ∃ a : Access, (⟨st.id, .access a, st.origin⟩ : Event) ∈ stepEvents m n ∧
+      a.writes = true ∧ a.place.overlaps p = true ∧ Source st.reach n st.origin a.place
+
+section
+variable {u : Machine P} {o : StrandId}
+
+private theorem Source.later {r : StrandReach} (h : Source r m o p) (later : History m n) :
+    Source r n o p := h.imp_left (fun d => d.later later)
+
+private theorem Impact.trans (h : Impact st m u) (t : Impact st u n) : Impact st m n := by
+  refine ⟨h.history.trans t.history, fun x => Nat.le_trans (h.starts x) (t.starts x),
+    fun x pos => t.positive x (h.positive x pos), ?_, ?_, ?_⟩
+  · intro a ha
+    rcases t.bound a ha with mid | issued
+    · exact (h.bound a mid).imp_right (fun v => v.later t.starts)
+    · exact .inr issued
+  · intro a ha keep
+    exact t.live a (h.live a ha keep) (keep.later h.starts)
+  · intro on p keep diff
+    rw [h.history.events t.history]
+    by_cases same : PlaceAgrees m.store u.store p
+    · obtain ⟨a, seen, rest⟩ := t.changed (h.history.record.trans on) p
+        (fun a label eq => (keep a label eq).later h.starts) (fun e => diff (chain same e))
+      exact ⟨a, List.mem_append_right _ seen, rest⟩
+    · obtain ⟨a, seen, write, overlap, src⟩ := h.changed on p keep same
+      exact ⟨a, List.mem_append_left _ seen, write, overlap, src.later t.history⟩
+
+private theorem Impact.still (hist : History m n) (table : n.origins = m.origins)
+    (store : n.store = m.store) : Impact st m n := by
+  have counts : n.counts = m.counts := by funext x; simp only [Machine.counts, table]
+  refine ⟨hist, ?_, ?_, ?_, ?_, ?_⟩
+  · intro x
+    rw [counts]
+    exact Nat.le_refl _
+  · rw [counts]
+    exact fun _ h => h
+  · rw [store]
+    exact fun _ h => .inl h
+  · rw [store]
+    exact fun _ h _ => h
+  · rw [store]
+    exact fun _ q _ bad => (bad (identical _ _)).elim
+
+private theorem Impact.refl (st : Strand P) (m : Machine P) : Impact st m m :=
+  .still (.same rfl rfl rfl) rfl rfl
+
+private theorem Impact.emit (st : Strand P) (m : Machine P) (s : StrandId) (ks : List EvKind) :
+    Impact st m (m.emit s ks) :=
+  .still (.emit ..) (Machine.emit_origins ..) (Machine.emit_store ..)
+
+private theorem Impact.set (st t : Strand P) (m : Machine P) : Impact st m (m.setStrand t) :=
+  .still (.same rfl rfl rfl) rfl rfl
+
+private theorem Writes.impact {allow : Place → Prop} (w : Writes st.id allow m n)
+    (origin : m.originOf st.id = st.origin) (source : ∀ q, allow q → Source st.reach n st.origin q) :
+    Impact st m n := by
+  have counts : n.counts = m.counts := by funext x; simp only [Machine.counts, w.origins]
+  refine ⟨w.history, ?_, ?_, ?_, ?_, ?_⟩
+  · intro x
+    rw [counts]
+    exact Nat.le_refl _
+  · rw [counts]
+    exact fun _ h => h
+  · rw [w.acts]
+    exact fun _ h => .inl h
+  · rw [w.acts]
+    exact fun _ h _ => h
+  · intro on p _ diff
+    obtain ⟨a, seen, write, overlap, ok⟩ := w.changed on p diff
+    rw [origin] at seen
+    exact ⟨a, seen, write, overlap, source _ ok⟩
+
+private theorem Writes.program (w : Writes st.id (Named st.reach) m n)
+    (origin : m.originOf st.id = st.origin) : Impact st m n :=
+  w.impact origin (fun _ h => .inl (.inl h))
+
+private theorem Impact.counts (st : Strand P) (m : Machine P) (o : StrandId) (cs : Counts)
+    (starts : (m.counts o).started ≤ cs.started) (acts : (m.counts o).acts ≤ cs.acts) :
+    Impact st m (m.setCounts o cs) := by
+  refine ⟨.same rfl rfl rfl, startsMono m o cs starts, ?_, fun _ h => .inl h,
+    fun _ h _ => h, fun _ _ _ bad => (bad (identical _ _)).elim⟩
+  intro x pos
+  by_cases eq : x = o
+  · subst x
+    rw [setCountsAt]
+    exact Nat.lt_of_lt_of_le pos acts
+  · rw [otherCount m cs eq]
+    exact pos
+
+private theorem Impact.bind (st : Strand P) (m : Machine P) (a : ActId)
+    (args : List (String × Held)) (issued : Issued m a.1) (touch : ¬ Retained st m a) :
+    Impact st m { m with store := bindArgs m.store a args } := by
+  refine ⟨.same rfl rfl rfl, fun _ => Nat.le_refl _, fun _ h => h, ?_, ?_, ?_⟩
+  · intro t ht
+    change t ∈ (bindArgs m.store a args).acts at ht
+    rw [bindActs] at ht
+    rcases List.mem_cons.mp ht with rfl | old
+    · exact .inr issued
+    · exact .inl old
+  · intro t ht _
+    rw [show ({ m with store := bindArgs m.store a args } : Machine P).store.acts =
+      a :: m.store.acts from bindActs ..]
+    exact List.mem_cons_of_mem _ ht
+  · intro _ q keep bad
+    exact (bad (reverse (bindApart m.store args (fun name h => touch (keep a name h))))).elim
+
+private theorem Impact.drop (st : Strand P) (m : Machine P) (acts : List ActId)
+    (touch : ∀ a ∈ acts, ¬ Retained st m a) :
+    Impact st m { m with store := acts.foldl Store.dropActivation m.store } := by
+  have subset : ∀ t : Store, (acts.foldl Store.dropActivation t).acts ⊆ t.acts := by
+    clear touch
+    induction acts with
+    | nil => exact fun _ _ h => h
+    | cons a rest ih =>
+      intro t x hx
+      exact (List.mem_filter.mp (ih (t.dropActivation a) hx)).1
+  refine ⟨.same rfl rfl rfl, fun _ => Nat.le_refl _, fun _ h => h,
+    fun _ h => .inl (subset _ h), ?_, ?_⟩
+  · exact fun a ha keep => keepAct acts ha (fun mem => touch a mem keep)
+  · intro _ q keep bad
+    exact (bad (dropMany _ acts (fun a ha name h => touch a ha (keep a name h)))).elim
+
+/-- Allocate the next first activation and charge it to its parent
+in the same step. The new origin is issued only after the increment. -/
+private theorem Impact.allocate (st : Strand P) (m : Machine P) (o : StrandId)
+    (args : List (String × Held)) (issued : Issued m o) (pre : st.id <+: o) :
+    let cs := m.counts o
+    let z := o ++ [cs.started]
+    Impact st m (({ m with store := bindArgs m.store (z, 0) args } : Machine P).setCounts o
+      { cs with started := cs.started + 1 }) := by
+  let cs := m.counts o
+  let z := o ++ [cs.started]
+  let next := { cs with started := cs.started + 1 }
+  have more := startsMono m o next (Nat.le_succ _)
+  have child : Issued (m.setCounts o next) z :=
+    (issued.later more).child (by rw [setCountsAt]; exact Nat.lt_succ_self _)
+  refine ⟨.same rfl rfl rfl, more, (Impact.counts st m o next (Nat.le_succ _) (Nat.le_refl _)).positive,
+    ?_, ?_, ?_⟩
+  · intro a ha
+    change a ∈ (bindArgs m.store (z, 0) args).acts at ha
+    rw [bindActs] at ha
+    rcases List.mem_cons.mp ha with rfl | old
+    · exact .inr child
+    · exact .inl old
+  · intro a ha _
+    change a ∈ (bindArgs m.store (z, 0) args).acts
+    rw [bindActs]
+    exact List.mem_cons_of_mem _ ha
+  · intro _ q keep bad
+    apply False.elim
+    apply bad
+    apply reverse
+    apply bindApart (act := (z, 0))
+    intro name eq
+    rcases keep _ _ eq with h | ⟨old, _⟩
+    · exact h (ov_prefix_trans pre ⟨_, rfl⟩)
+    · exact old.fresh (o := o) 0 (by simp [z, cs])
+
+private theorem Impact.startMembers (st : Strand P) (m : Machine P) (s o : StrandId) (site : Nat)
+    (cells : List Cell) (r : StrandReach) (i : Nat) (entries : List (P × List (String × Held)))
+    (issued : Issued m o) (pre : st.id <+: o) :
+    Impact st m (Kernel.startMembers m s o site cells r i entries).1 := by
+  induction entries generalizing m i with
+  | nil => exact .refl ..
+  | cons e es ih =>
+    obtain ⟨point, args⟩ := e
+    let act : ActId := (o ++ [(m.counts o).started], 0)
+    let initial : List (String × Held) := ((List.range cells.length).zip cells).filterMap
+      fun (j, cl) => cl.family.initialCopy.map fun h => (copyName j, h)
+    have first := Impact.allocate st m o (args ++ initial) issued pre
+    let member : Strand P :=
+      { id := act.1, frames := [{ point, act, origin := act.1 }], member := true, starter := s,
+        redirect := layer act.1 cells ++ r.redirect, within := r.holding, withinReadOnly := r.readOnly }
+    let base := ({ m with store := bindArgs m.store act (args ++ initial) } : Machine P).setCounts o
+      { m.counts o with started := (m.counts o).started + 1 }
+    let u := { base with
+      strands := m.strands ++ [member],
+      members := m.members ++ [(act.1, { origin := o, site, index := i, taken := true })] }
+    have add : Impact st base u := .still
+      (historyOf (es := []) rfl (fun _ h => List.mem_append_left _ h) (by rw [List.append_nil]; rfl))
+      rfl rfl
+    have step := (first.trans add).trans (.emit st u s (.start act.1 :: bindEvents act args))
+    exact step.trans (ih _ (i+1) (issued.later step.starts))
+
+private theorem Impact.inOrder (st : Strand P) (m : Machine P) (o : StrandId) (site i : Nat)
+    (entries : List (P × List (String × Held))) (issued : Issued m o) (pre : st.id <+: o) :
+    Impact st m (inOrderMembers m o site i entries).1 := by
+  induction entries generalizing m i with
+  | nil => exact .refl ..
+  | cons e es ih =>
+    obtain ⟨point, args⟩ := e
+    have first := Impact.allocate st m o args issued pre
+    let z := o ++ [(m.counts o).started]
+    let base := ({ m with store := bindArgs m.store (z, 0) args } : Machine P).setCounts o
+      { m.counts o with started := (m.counts o).started + 1 }
+    let u := { base with
+      members := m.members ++ [(z, { origin := o, site, index := i, taken := false })] }
+    have add : Impact st base u := .still
+      (historyOf (es := []) rfl (fun _ h => List.mem_append_left _ h) (by rw [List.append_nil]; rfl))
+      rfl rfl
+    have step := first.trans add
+    exact step.trans (ih _ (i+1) (issued.later step.starts))
+
+end
+
+section
+variable {u v : Machine P} {eff : List Effect}
+
+private theorem Impact.install (h : Impact st m n) (t : Strand P) :
+    Impact st m (n.setStrand t) :=
+  h.trans (.set ..)
+
+private theorem Impact.log (h : Impact st m n) (s : StrandId) (ks : List EvKind) :
+    Impact st m (n.emit s ks) :=
+  h.trans (.emit ..)
+
+private theorem Writes.charge {allow : Place → Prop} (w : Writes st.id allow m n)
+    (origin : m.originOf st.id = st.origin) (source : ∀ q, allow q → Source st.reach n st.origin q)
+    (o : StrandId) (cs : Counts) (starts : (m.counts o).started ≤ cs.started)
+    (acts : (m.counts o).acts ≤ cs.acts) : Impact st m (n.setCounts o cs) := by
+  have eq : n.counts o = m.counts o := by simp only [Machine.counts, w.origins]
+  exact (w.impact origin source).trans (.counts st n o cs
+    (by rw [eq]; exact starts) (by rw [eq]; exact acts))
+
+private theorem Impact.join {cells : List Cell} {next : P}
+    (origin : m.originOf st.id = st.origin) (mode : st.mode = .joining ids cells next)
+    (pre : ∀ z ∈ ids, st.id <+: z) (plain : ∀ cl ∈ cells, cl.cell.outsideCopies = true)
+    (names : ResultNames m)
+    (reduce : reduceCells (m.emit st.id (ids.map EvKind.join)) st.id st.reach
+      (ids.map fun z => (z, 0)) 0 cells = .ok u)
+    (results : joinResults u st.id st.reach ids = .ok v) :
+    let acts : List ActId := ids.map fun z => (z, 0)
+    let done := v.emit st.id (acts.flatMap (activationEnd v.store))
+    Impact st m { done with store := acts.foldl Store.dropActivation done.store } := by
+  have first := Writes.trans (Writes.emit ..) (Writes.reduce plain reduce)
+  have named : ResultNames u := by
+    unfold ResultNames
+    rw [first.strands]
+    exact names
+  have h := (first.trans (Writes.results named results)).program origin
+  let acts : List ActId := ids.map fun z => (z, 0)
+  apply (h.log st.id (acts.flatMap (activationEnd v.store))).trans
+  apply Impact.drop
+  intro a ha retained
+  obtain ⟨z, hz, rfl⟩ := List.mem_map.mp ha
+  have no := (retained.resolve_left (by exact fun h => h (pre _ hz))).2.2.1
+  simp [mode, Mode.joins, List.contains_iff_mem, hz] at no
+
+private theorem Impact.pending {q : Pending} (on : m.record = true)
+    (origin : m.originOf st.id = st.origin) (owed : Owed st.reach m [q])
+    (ok : pendingStep m st q = .next n eff) : Impact st m n := by
+  have dest := owed q (List.mem_cons_self ..)
+  cases q with
+  | release p walk =>
+    simp only [pendingStep] at ok
+    split at ok <;> try contradiction
+    rename_i next ps run
+    cases ok
+    have h := (Writes.release (allow := Destination st.reach m) (r := st.reach) dest run).1
+    exact (h.impact origin (fun _ d => .inl (d.later h.history))).install _
+  | endOfLife o recv =>
+    simp only [pendingStep] at ok
+    split at ok <;> try contradiction
+    rename_i next ps run
+    cases ok
+    have h := (Writes.life (r := st.reach) on dest run).1
+    exact (h.impact origin (fun _ d => .inl d)).install _
+
+private theorem Impact.atomic {o : ObjId} {header : Atomic} {seen : List (Held × Nat)} {next : P}
+    (ok : atomicStep m st o header seen next = .next n eff) : Impact st m n := by
+  simp only [atomicStep] at ok
+  repeat' split at ok
+  all_goals first
+    | (cases ok; done)
+    | (cases ok; exact .set ..)
+    | (cases ok; exact (Impact.emit ..).install _)
+
+private theorem Impact.finish (st : Strand P) (m : Machine P) (v : Held) :
+    Impact st m (({ m with ended := some v } : Machine P).emit st.id [.ended]) :=
+  (show Impact st m { m with ended := some v } from .still (.same rfl rfl rfl) rfl rfl).log _ _
+
+private theorem Impact.returning {f g : Frame P} {fs : List (Frame P)}
+    (pre : st.id <+: f.act.1) (frames : st.frames = f :: g :: fs) :
+    let u := m.emit st.id (activationEnd m.store f.act)
+    Impact st m { u with store := u.store.dropActivation f.act } := by
+  have exit := Impact.emit st m st.id (activationEnd m.store f.act)
+  apply exit.trans
+  apply Impact.drop _ _ [f.act]
+  intro a ha h
+  obtain rfl := List.mem_singleton.mp ha
+  exact (h.resolve_left (fun x => x pre)).2.2.2 f g fs frames rfl
+
+private theorem Impact.ret {f : Frame P} {fs : List (Frame P)} {value : Option Owned}
+    {accs : List Access} {es : List Effect} (origin : m.originOf st.id = st.origin)
+    (pre : st.id <+: f.act.1) (frames : st.frames = f :: fs)
+    (dest : ∀ d, f.dest = some d → d.outsideCopies = true)
+    (ok : applyControl env m st f fs (.ret value) accs es = .next n eff) : Impact st m n := by
+  simp only [applyControl] at ok
+  split at ok <;> try contradiction
+  split at ok
+  · cases ok
+    exact .finish ..
+  split at ok <;> try contradiction
+  split at ok <;> try contradiction
+  cases fs with
+  | nil =>
+    cases ok
+    exact .set ..
+  | cons g rest =>
+    have h := Impact.returning (m := m) pre frames
+    simp only at ok
+    split at ok
+    · rename_i d v hd _
+      split at ok <;> try contradiction
+      rename_i next write
+      cases ok
+      have w := Writes.lifecycle (allow := Named st.reach) ⟨d, dest _ hd, rfl⟩ write
+      apply h.trans
+      apply Impact.install
+      apply w.program
+      simp only [Machine.originOf, Machine.strand?, Machine.emit_strands] at origin ⊢
+      exact origin
+    · cases ok
+      exact h.install _
+
+end
+
+private theorem Impact.control {f : Frame P} {fs : List (Frame P)} {ctl : Control P}
+    {accs : List Access} {es eff : List Effect}
+    (origin : m.originOf st.id = st.origin) (frames : st.frames = f :: fs)
+    (pre : st.id <+: f.origin) (issued : Issued m f.origin)
+    (positive : 0 < (m.counts f.origin).acts)
+    (act : f.act.1 = f.origin) (dest : ∀ d, f.dest = some d → d.outsideCopies = true)
+    (names : ctl.outsideCopies = true)
+    (ok : applyControl env m st f fs ctl accs es = .next n eff) : Impact st m n := by
+  have plain : ∀ q ∈ ctl.places, Named st.reach (st.reached q) := by
+    intro q hq
+    exact ⟨q, List.all_eq_true.mp (Bool.and_eq_true_iff.mp names).1 q (List.mem_append_left _ hq), rfl⟩
+  have atFrame : st.origin = f.origin := by simp only [Strand.origin, frames]
+  cases ctl with
+  | ret result => exact Impact.ret origin (by rw [act]; exact pre) frames dest ok
+  | goto =>
+    cases ok
+    exact .set ..
+  | call entry args d resume =>
+    simp only [applyControl] at ok
+    cases ok
+    let o := f.origin
+    let cs := m.counts o
+    let a : ActId := (o, cs.acts)
+    have h := Impact.bind st m a args issued (by
+      rintro (outside | ⟨_, zero, _⟩)
+      · exact outside pre
+      · exact (Nat.ne_of_gt positive) zero)
+    let u := ({ m with store := bindArgs m.store a args } : Machine P).emit st.id (bindEvents a args)
+    have counts : u.counts o = cs := by simp only [u, Machine.counts, Machine.emit_origins, cs]
+    have more := Impact.counts st u o { cs with acts := cs.acts + 1 }
+      (by rw [counts]; exact Nat.le_refl _) (by rw [counts]; exact Nat.le_succ _)
+    exact ((h.log st.id (bindEvents a args)).trans more).install _
+  | start entry args d next =>
+    simp only [applyControl] at ok
+    cases ok
+    have h := Impact.allocate st m f.origin args issued pre
+    apply Impact.install
+    apply Impact.log
+    apply h.trans
+    exact .still (.same rfl rfl rfl) rfl rfl
+  | join =>
+    cases ok
+    exact .set ..
+  | joinOne =>
+    simp only [applyControl] at ok
+    split at ok <;> try contradiction
+    cases ok
+    exact .set ..
+  | overlap entries cells next =>
+    let o := f.origin
+    let cs := m.counts o
+    have h := Impact.counts st m o { cs with sites := cs.sites + 1 }
+      (Nat.le_refl _) (Nat.le_refl _)
+    simp only [applyControl] at ok
+    split at ok
+    · cases ok
+      exact (h.trans (.startMembers st _ st.id o cs.sites cells st.reach 0 entries
+        (issued.later h.starts) pre)).install _
+    · cases ok
+      apply Impact.install
+      apply Impact.log
+      exact h.trans (.inOrder st _ o cs.sites 0 entries (issued.later h.starts) pre)
+  | create kind walk value d next =>
+    simp only [applyControl] at ok
+    split at ok <;> try contradiction
+    rename_i u created
+    cases ok
+    have w := Writes.create (allow := Source st.reach u st.origin) (kind := kind)
+      (o := (f.origin, (m.counts f.origin).creations))
+      (.inl (.inl (plain d (by simp [Control.places]))))
+      (.inr ⟨kind, (m.counts f.origin).creations, by rw [atFrame]⟩) created
+    exact (w.charge origin (fun _ h => h) f.origin
+      { m.counts f.origin with creations := (m.counts f.origin).creations + 1 }
+      (Nat.le_refl _) (Nat.le_refl _)).install _
+  | share o d next =>
+    simp only [applyControl] at ok
+    split at ok <;> try contradiction
+    rename_i u run
+    cases ok
+    exact ((Writes.share (plain d (by simp [Control.places])) run).program origin).install _
+  | close p d next =>
+    simp only [applyControl] at ok
+    split at ok <;> try contradiction
+    rename_i u ps run
+    cases ok
+    have h := Writes.close (plain p (by simp [Control.places])) (plain d (by simp [Control.places])) run
+    exact (h.1.program origin).install _
+  | scopeExit ends rel next =>
+    simp only [applyControl] at ok
+    split at ok <;> try contradiction
+    cases ok
+    apply Impact.install
+    split
+    · exact .refl ..
+    · exact .emit ..
+  | atomicBegin =>
+    simp only [applyControl] at ok
+    split at ok <;> try contradiction
+    split at ok <;> try contradiction
+    rename_i u run
+    cases ok
+    exact ((Writes.beginAtomic (allow := Named st.reach) run).program origin).install _
+  | atomicEnd =>
+    simp only [applyControl] at ok
+    split at ok <;> try contradiction
+    rename_i u ps run
+    cases ok
+    have h := Writes.complete (allow := Named st.reach) (r := st.reach) run
+    exact (h.1.program origin).install _
+  | host =>
+    simp only [applyControl] at ok
+    split at ok <;> try contradiction
+    cases ok
+    have h := Writes.emit (s := st.id) (allow := Named st.reach) m [.hostCall]
+    exact (h.charge origin (fun _ a => .inl (.inl a)) f.origin
+      { m.counts f.origin with hostCalls := (m.counts f.origin).hostCalls + 1 }
+      (Nat.le_refl _) (Nat.le_refl _)).install _
+  | hostNow d next =>
+    simp only [applyControl] at ok
+    split at ok <;> try contradiction
+    rename_i u run
+    cases ok
+    have h := Writes.trans (.emit ..) (Writes.lifecycle (plain d (by simp [Control.places])) run)
+    exact (h.charge origin (fun _ a => .inl (.inl a)) f.origin
+      { m.counts f.origin with hostCalls := (m.counts f.origin).hostCalls + 1 }
+      (Nat.le_refl _) (Nat.le_refl _)).install _
+  | input d next =>
+    simp only [applyControl] at ok
+    split at ok <;> try contradiction
+    rename_i u run
+    cases ok
+    have h := Writes.lifecycle (plain d (by simp [Control.places])) run
+    exact (h.charge origin (fun _ a => .inl (.inl a)) f.origin
+      { m.counts f.origin with inputs := (m.counts f.origin).inputs + 1 }
+      (Nat.le_refl _) (Nat.le_refl _)).install _
+  | endExecution =>
+    cases ok
+    exact .finish ..
 
 /-- Only roots to which the starter has write access can be targets. -/
 private def Prior (m : Machine P) (r : Root) : Prop :=
@@ -1022,6 +1858,104 @@ private theorem checkedControl (r : Row P) :
     split
     · exact .finish _ (by assumption)
     · exact .outside _
+
+/-- The information about a strand used by the storage part of a
+step. It does not depend on the control of any future step. -/
+private structure Operands (m : Machine P) (st : Strand P) : Prop where
+  record : m.record = true
+  results : ResultNames m
+  pending : Owed st.reach m st.pending
+  frame : ∀ f fs, st.frames = f :: fs →
+    st.id <+: f.origin ∧ Issued m f.origin ∧ 0 < (m.counts f.origin).acts ∧
+    f.act.1 = f.origin ∧ ∀ d, f.dest = some d → d.outsideCopies = true
+  host : ∀ d next, st.mode = .host d next → d.outsideCopies = true
+  join : ∀ ids cells next, st.mode = .joining ids cells next →
+    (∀ z ∈ ids, st.id <+: z) ∧ (∀ cl ∈ cells, cl.cell.outsideCopies = true)
+
+private theorem Impact.row {eff : List Effect} (h : Operands m st)
+    (hs : m.strand? st.id = some st) (run : st.mode = .run) (pending : st.pending = [])
+    (names : CopyNamesApart c m st.id)
+    (ok : rowStep c env m { st with
+      steps := st.steps + 1, completed := false,
+      pending := [], mode := .run } = .next n eff) : Impact st m n := by
+  let t := { st with steps := st.steps + 1, completed := false, pending := [], mode := .run }
+  have origin : m.originOf st.id = st.origin := by simp [Machine.originOf, hs]
+  unfold rowStep at ok
+  split at ok <;> try contradiction
+  rename_i f fs stack
+  change st.frames = f :: fs at stack
+  split at ok <;> try contradiction
+  rename_i store evs ctl row
+  have checked := names st f fs store evs ctl hs run pending stack row
+  have writes := Writes.row (s := st.id) (m := m) (rowWrites _ _ checked)
+  have first := writes.program origin
+  have plain := own_execRow_finishes _ (checkedControl _) checked
+  obtain ⟨pre, issued, pos, act, dest⟩ := h.frame f fs stack
+  have control : Impact t (m.afterRow st.id store evs) n := by
+    apply Impact.control (ctl := ctl) _ stack pre (issued.later first.starts)
+      (first.positive _ pos) act dest plain ok
+    change (m.afterRow st.id store evs).originOf st.id = st.origin
+    simp only [Machine.originOf, Machine.strand?, Machine.afterRow_strands] at origin ⊢
+    exact origin
+  apply first.trans
+  refine ⟨control.history, control.starts, control.positive, control.bound, ?_, ?_⟩
+  · simpa only [Retained, t, run] using control.live
+  · simpa only [Retained, t, run] using control.changed
+
+private theorem Impact.raw {eff : List Effect} (h : Operands m st)
+    (hs : m.strand? st.id = some st) (names : CopyNamesApart c m st.id)
+    (ok : stepStrand c env m st.id = .next n eff) : Impact st m n := by
+  have origin : m.originOf st.id = st.origin := by simp [Machine.originOf, hs]
+  obtain ⟨live, ⟨x, found, active⟩, room⟩ := stepStrand_next_shape ok
+  have same : x = st := Option.some.inj (found.symm.trans hs)
+  subst x
+  simp only [stepStrand, live, hs, active, room, Bool.false_eq_true, ↓reduceIte] at ok
+  cases hp : st.pending with
+  | cons q rest =>
+    simp only [hp] at ok
+    let t := { st with steps := st.steps + 1, completed := false, pending := rest }
+    have owed : Owed st.reach m [q] := by
+      intro x hx
+      obtain rfl := List.mem_singleton.mp hx
+      exact h.pending q (by rw [hp]; exact List.mem_cons_self ..)
+    have effect := Impact.pending (st := t) h.record origin owed ok
+    exact ⟨effect.history, effect.starts, effect.positive, effect.bound, effect.live, effect.changed⟩
+  | nil =>
+    cases mode : st.mode <;> simp only [hp, mode] at ok
+    case run => exact Impact.row h hs mode hp names ok
+    case joining ids cells next =>
+      split at ok <;> try contradiction
+      split at ok <;> try contradiction
+      rename_i u reduce
+      split at ok <;> try contradiction
+      rename_i v results
+      cases ok
+      obtain ⟨pre, plain⟩ := h.join _ _ _ mode
+      exact (Impact.join origin mode pre plain h.results reduce results).install _
+    case host d next =>
+      split at ok <;> try contradiction
+      rename_i u write
+      cases ok
+      have w := Writes.lifecycle (allow := Named st.reach) ⟨d, h.host d next mode, rfl⟩ write
+      exact ((Writes.trans (.emit ..) w).program origin).install _
+    case atomic o header seen next =>
+      let t := { st with
+        steps := st.steps + 1, completed := false, pending := [],
+        mode := .atomic o header seen next }
+      have effect := Impact.atomic (st := t) ok
+      refine ⟨effect.history, effect.starts, effect.positive, effect.bound, ?_, ?_⟩
+      · simpa only [Retained, t, mode] using effect.live
+      · simpa only [Retained, t, mode] using effect.changed
+
+private theorem Impact.step {s : StrandId} (h : Operands m st) (hs : m.strand? s = some st)
+    (names : CopyNamesApart c m s) (step : stepBy c env m s = some n) : Impact st m n := by
+  have id := strand?_id hs
+  subst s
+  obtain ⟨u, es, raw⟩ := stepBy_next step
+  simp only [stepBy, raw] at step
+  split at step <;> try contradiction
+  cases step
+  exact (Impact.raw h hs names raw).trans (.still (.same rfl rfl rfl) rfl rfl)
 
 /-- The checked execution of the launch row must actually finish on
 the same control. In particular the listed cells have program names. -/
