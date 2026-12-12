@@ -652,11 +652,11 @@ jobs:
 
           native &
           native_pid=$!
-          native_status=0
-          wait "$native_pid" || native_status=$?
           programs &
           programs_pid=$!
+          native_status=0
           programs_status=0
+          wait "$native_pid" || native_status=$?
           wait "$programs_pid" || programs_status=$?
           echo "native exit $native_status, programs exit $programs_status"
           if [ "$native_status" -ne 0 ]; then exit "$native_status"; fi
