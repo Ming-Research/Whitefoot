@@ -345,7 +345,7 @@ private theorem param_decl {b : Body Ty} {x : String} {t : Ty} {mode : BindMode}
     rw [List.map_cons, List.nodup_cons] at hn
     rcases List.mem_cons.mp hp with he | hm
     · subst p
-      simp [List.find?]
+      simp
     · have hne : p.1 ≠ x := by
         intro he
         apply hn.1
@@ -821,6 +821,7 @@ private def ArgumentMatch (c : Ctx Ty) (val : Valuation) (st store : Store) (act
   | .own _ => ∃ w, v = .owned w ∧ fitsTy c.tc t w = true
   | .ref p => SelectedArgument c val st store act sa p v
 
+omit [DecidableEq Ty] in
 private theorem argsMatch_at {ts : List Ty} {vs : List Held} {i : Nat} {t : Ty} {a : Arg Ty} {v : Held}
     (hm : argsMatch c val st store act sa ts written vs = true)
     (ht : ts[i]? = some t) (ha : written[i]? = some a) (hv : vs[i]? = some v) :
