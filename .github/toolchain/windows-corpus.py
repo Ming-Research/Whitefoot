@@ -1,0 +1,118 @@
+#!/usr/bin/env python3
+"""Read the Windows I/O corpus selection and check packaged corpus results."""
+
+import re
+import sys
+from pathlib import Path
+
+
+STAGE_START = "stage_script windows-corpus <<'STAGE'"
+FILTER = re.compile(r"(?:[a-zA-Z_][a-zA-Z_0-9]*::)+")
+
+
+def windows_filters(workflow):
+    lines = workflow.splitlines()
+    starts = [index for index, line in enumerate(lines) if line.strip() == STAGE_START]
+    if len(starts) != 1:
+        raise ValueError("expected one windows-corpus stage in the I/O workflow")
+    body = []
+    for line in lines[starts[0] + 1:]:
+        if line.strip() == "STAGE":
+            break
+        body.append(line)
+    else:
+        raise ValueError("the windows-corpus stage has no closing STAGE line")
+
+    # The stage contains one literal command. Join Bash line continuations
+    # without evaluating the shell source or combining separate commands.
+    command = "\n".join(body).replace("\\\n", "").strip()
+    words = command.split()
+    if "\n" in command or words[:2] != ["cargo", "test"] or words.count("--") != 1:
+        raise ValueError("expected one cargo test command in the windows-corpus stage")
+    separator = words.index("--")
+    if (words[separator - 2:separator] != ["--test", "corpus"]
+            or any(not re.fullmatch(r"[a-zA-Z_0-9./=-]+", word) for word in words[2:separator - 2])):
+        raise ValueError("expected a literal cargo test --test corpus -- command")
+
+    filters = words[separator + 1:]
+    if not filters or any(not FILTER.fullmatch(word) for word in filters):
+        raise ValueError("expected literal test module prefixes after -- in the windows-corpus stage")
+    return filters
+
+
+def check_coverage(listing, log):
+    expected = {line.removesuffix(": test") for line in listing.splitlines() if line.endswith(": test")}
+    if not expected:
+        raise ValueError("the candidate lists no selected Windows corpus tests")
+    passed = set(re.findall(r"^test (\S+) \.\.\. ok$", "\n".join(log.splitlines()), re.MULTILINE))
+    missing = sorted(expected - passed)
+    if missing:
+        raise ValueError("Windows corpus tests did not pass:\n  " + "\n  ".join(missing))
+
+
+def self_test(workflow):
+    import subprocess
+    import tempfile
+
+    filters = windows_filters(workflow)
+    for required in ("programs::process_exit::", "programs::open_read_paths::"):
+        assert required in filters, f"the I/O workflow did not select {required}"
+
+    marker = STAGE_START
+    command = "cargo test --test corpus -- programs::one:: programs::two::"
+    stage = f"{marker}\n{command}\nSTAGE\n"
+    assert windows_filters(stage) == ["programs::one::", "programs::two::"]
+
+    invalid = (
+        (command, "expected one windows-corpus stage"),
+        (stage + stage, "expected one windows-corpus stage"),
+        (f"{marker}\n{command}\n", "has no closing STAGE line"),
+        (f"{marker}\n{command}\n{command}\nSTAGE\n", "expected one cargo test command"),
+        (stage.replace("--test corpus", "--lib"), "expected a literal cargo test --test corpus"),
+        (stage.replace(" programs::one:: programs::two::", ""), "expected literal test module prefixes"),
+        (stage.replace("programs::two::", "$FILTER"), "expected literal test module prefixes"),
+    )
+    for source, error in invalid:
+        try:
+            windows_filters(source)
+        except ValueError as failure:
+            assert error in str(failure), str(failure)
+        else:
+            raise AssertionError(f"invalid selection passed: {source!r}")
+
+    with tempfile.TemporaryDirectory() as work:
+        listing = Path(work) / "list.txt"
+        log = Path(work) / "corpus.log"
+        listing.write_bytes(b"programs::one::runs: test\r\nprograms::two::runs: test\r\n")
+        first_passed = b"test programs::one::runs ... ok\r\n"
+        log.write_bytes(first_passed + b"test programs::two::runs ... ok\r\n")
+        check = [sys.executable, "-I", __file__, "check", listing, log]
+        subprocess.run(check, check=True)
+
+        log.write_bytes(first_passed)
+        missing = subprocess.run(check, capture_output=True, text=True)
+        assert missing.returncode == 1 and "programs::two::runs" in missing.stderr, missing
+
+        listing.write_bytes(b"0 tests, 0 benchmarks\r\n")
+        empty = subprocess.run(check, capture_output=True, text=True)
+        assert empty.returncode == 1 and "no selected Windows corpus tests" in empty.stderr, empty
+    print("windows-corpus: selection and coverage checks passed")
+
+
+def main(arguments):
+    match arguments:
+        case ["filters", workflow]:
+            print(*windows_filters(Path(workflow).read_text(encoding="utf-8")), sep="\n")
+        case ["check", listing, log]:
+            check_coverage(Path(listing).read_text(encoding="utf-8"), Path(log).read_text(encoding="utf-8"))
+        case ["--self-test", workflow]:
+            self_test(Path(workflow).read_text(encoding="utf-8"))
+        case _:
+            raise ValueError("usage: windows-corpus.py filters WORKFLOW | check LISTING LOG | --self-test WORKFLOW")
+
+
+if __name__ == "__main__":
+    try:
+        main(sys.argv[1:])
+    except (OSError, ValueError) as error:
+        sys.exit(f"windows-corpus: {error}")

@@ -197,6 +197,7 @@ repository-invariants:
 	@sh .github/test-gate-both-platforms.sh
 	@sh .github/test-compiler-release-retention.sh
 	@bash .github/test-check-runtime-frames.sh
+	@$(PY) .github/toolchain/windows-corpus.py --self-test .github/workflows/io-hosts.yml
 	@$(PY) .github/junit.py --self-test
 	@perl .github/proof-summary.pl --self-test
 	@bash .github/test-proof-check.sh

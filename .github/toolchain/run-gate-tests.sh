@@ -14,7 +14,7 @@
 # command-line program's tests and every integration target, among them the
 # conformance adapter. The gate runs no corpus on Windows (the conformance
 # adapter is POSIX-only), whose evidence is the cases the Windows I/O host
-# check runs. The selection is recorded in windows-corpus-filters.txt.
+# check runs. This recipe reads the selection from that workflow.
 #
 # Usage: run-gate-tests.sh MODE PACKAGE CHECKOUT LOGS
 #   MODE      linux, macos or windows
@@ -60,11 +60,8 @@ selectors=(--lib --bins --test '*')
 filters=()
 if [ "$mode" = windows ]; then
   selectors=(--test corpus)
-  mapfile -t filters < "$helpers/windows-corpus-filters.txt"
-  if [ "${#filters[@]}" -eq 0 ]; then
-    echo 'The Windows corpus filter list is empty' >&2
-    exit 1
-  fi
+  filter_lines=$("$py" -I "$helpers/windows-corpus.py" filters "$helpers/../workflows/io-hosts.yml")
+  mapfile -t filters <<< "$filter_lines"
   filters=("${filters[@]%$'\r'}")
 fi
 cargo test --manifest-path "$checkout/compiler/Cargo.toml" --profile gate --locked --no-run \
@@ -160,24 +157,9 @@ export WHITEFOOT_TEST_COMPILER="$package/bin/whitefootc$exe"
 # Libtest exits successfully even when a filter matches no tests. Use the
 # installed candidate's listing to check that every eligible test ran.
 check_windows_corpus_coverage() {
-  local binary=$1 log=$2 listing
-  listing=$("$binary" --list --format terse "${filters[@]}") || return
-  awk '
-    { sub(/\r$/, "") }
-    FILENAME != "-" && /^test .* \.\.\. ok$/ { passed[$2] = 1 }
-    FILENAME == "-" && /: test$/ {
-      name = substr($0, 1, length($0) - length(": test"))
-      if (!(name in passed)) {
-        print "Windows corpus test did not pass: " name > "/dev/stderr"
-        missing = 1
-      }
-      count++
-    }
-    END {
-      if (!count) print "The candidate lists no selected Windows corpus tests" > "/dev/stderr"
-      exit (missing || !count)
-    }
-  ' "$log" - <<< "$listing"
+  local binary=$1 log=$2 listing="$logs/windows-corpus-list.txt"
+  "$binary" --list --format terse "${filters[@]}" > "$listing" || return
+  "$py" -I "$helpers/windows-corpus.py" check "$listing" "$log"
 }
 
 : > "$logs/summary.txt"
@@ -185,14 +167,20 @@ failed=0
 cd "$checkout/compiler"
 for name in "${names[@]}"; do
   arguments=()
-  case "$name" in corpus-*) arguments=(${filters[@]+"${filters[@]}"}) ;; esac
+  if [[ "$mode" = windows && "$name" = corpus-* ]]; then
+    arguments=(--format pretty "${filters[@]}")
+  fi
   status=0
   ${wrapper[@]+"${wrapper[@]}"} "$package/bin/$name" ${arguments[@]+"${arguments[@]}"} \
     > "$logs/$name.log" 2>&1 || status=$?
   if [[ "$mode" = windows && "$name" = corpus-* && "$status" -eq 0 ]]; then
     check_windows_corpus_coverage "$package/bin/$name" "$logs/$name.log" || status=$?
   fi
-  tail -n 30 "$logs/$name.log"
+  if [ "$mode" = windows ]; then
+    cat "$logs/$name.log"
+  else
+    tail -n 30 "$logs/$name.log"
+  fi
   result=$(grep -E '^test result:' "$logs/$name.log" | tail -n 1 || true)
   printf '%s: exit %s; %s\n' "$name" "$status" "${result:-no test result line}" | tee -a "$logs/summary.txt"
   if [ "$status" -ne 0 ]; then failed=1; fi
