@@ -467,6 +467,32 @@ repo=$(CDPATH= cd -- "$(dirname -- "$runner")/.." && pwd)
 workflow=$repo/.github/workflows/io-hosts.yml
 table=$repo/.github/time-budgets.txt
 
+# Read an actual run block from the Windows job. The step key is either an id
+# or the name of its untimed budget step.
+windows_step() {
+    awk -v key="$1" '
+    /^  [a-z][a-z-]*:$/ { if (injob) exit; injob = ($1 == "completion-windows:"); next }
+    !injob { next }
+    /^      - / { if (collect) exit; selected = (substr($0, 9) == key) }
+    /^        id: / { selected = (substr($0, 9) == key) }
+    selected && /^        run: [|]$/ { collect = 1; next }
+    collect && /^          / { print substr($0, 11) }
+    ' "$workflow"
+}
+
+windows_parallel_scripts() {
+    windows_step 'id: windows-checks' > "$dir/windows-checks.sh"
+    test -s "$dir/windows-checks.sh"
+    mkdir "$dir/.github" "$dir/bin" "$dir/runner temp"
+    cat > "$dir/bin/cygpath" <<'CYGPATH'
+#!/bin/sh
+test "$1" = -u || exit 1
+printf '%s\n' "$2"
+CYGPATH
+    chmod +x "$dir/bin/cygpath"
+    export PATH="$dir/bin:$PATH" RUNNER_TEMP="$dir/runner temp"
+}
+
 # The steps against the rows.
 group_windows_form() {
     # One line per run step of the job: "timed <id>", "noid" for a step the
@@ -501,7 +527,47 @@ group_windows_form() {
     grep -qx 'untimed va' "$dir/windows-steps"
     sed -n 's/^timed //p' "$dir/windows-steps" | sort > "$dir/windows-step-ids"
     test -s "$dir/windows-step-ids"
-    test "$(uniq -d < "$dir/windows-step-ids" | wc -l)" -eq 0
+
+    # Record the stages actually called, including their chain and order. An
+    # unused script definition alone cannot satisfy the inventory.
+    windows_parallel_scripts
+    cat > "$dir/.github/run-check.pl" <<'PERL'
+use strict;
+use warnings;
+my $label = shift;
+my $record = $ENV{WHITEFOOT_TIME_BUDGET_RECORD};
+open my $budget, '>>', $record or die "$record: $!";
+close $budget or die "$record: $!";
+open my $labels, '>>', "$record.labels" or die "$record.labels: $!";
+print {$labels} "$label\n";
+close $labels or die "$record.labels: $!";
+PERL
+    (
+        cd "$dir"
+        WHITEFOOT_TIME_BUDGET_RECORD=$dir/budgets bash --noprofile --norc -eo pipefail "$dir/windows-checks.sh"
+    )
+    cat > "$dir/native-expected" <<'NATIVE'
+windows-image-imports
+windows-sched-deque
+windows-sched-cpu-policy
+windows-sched-startup
+windows-default-route
+windows-adapter-probe
+windows-bounded-send
+windows-bounded-connect
+windows-ordinary-values
+windows-bridge-init
+NATIVE
+    cat > "$dir/programs-expected" <<'PROGRAMS'
+windows-corpus-build
+windows-corpus
+windows-driver-links
+PROGRAMS
+    cmp "$dir/native-expected" "$dir/budgets.native.labels"
+    cmp "$dir/programs-expected" "$dir/budgets.programs.labels"
+    cat "$dir/windows-step-ids" "$dir/budgets.native.labels" "$dir/budgets.programs.labels" > "$dir/windows-labels"
+    test -z "$(sort "$dir/windows-labels" | uniq -d)"
+    sort "$dir/windows-labels" > "$dir/windows-stage-ids"
     # The table side: the rows that name windows stages, with seconds of at
     # least the 10 s floor in the windows column and '-' in every other column.
     awk '
@@ -519,7 +585,7 @@ group_windows_form() {
     ' "$table" > "$dir/windows-rows-unsorted"
     sort "$dir/windows-rows-unsorted" > "$dir/windows-rows"
     test -s "$dir/windows-rows"
-    cmp "$dir/windows-step-ids" "$dir/windows-rows"
+    cmp "$dir/windows-stage-ids" "$dir/windows-rows"
     # compiler/build, which compiler/Makefile labels, has a row with seconds in
     # every Linux column and '-' for the hosts that do not run it.
     grep -q 'CHECK_RUN) compiler/build ' "$repo/compiler/Makefile"
@@ -615,42 +681,151 @@ group_nightly_verdict() {
     grep -q '^time budgets judged as: report only (event workflow_dispatch, workflow gate, ref refs/heads/main)$' "$dir/gate-over.log"
 }
 
-# The job's last step, as the workflow writes it: a record that no stage
-# created, because no step ran under the wrapper, fails it, and says why; an
-# empty record passes; an enforcing entry fails with the verdict.
+run_windows_verdict() {
+    env "$@" bash --noprofile --norc -eo pipefail "$dir/verdict-step.sh"
+}
+
+# The final step checks required records and judges every surviving entry.
 group_windows_verdict() {
-    awk '
-    function emit() { if (collect && verdict) printf "%s", text; collect = 0; verdict = 0; text = "" }
-    /^  [a-z][a-z-]*:$/ { emit(); injob = ($1 == "completion-windows:"); next }
-    !injob { next }
-    /^      - / { emit() }
-    /^        run: [|]$/ { collect = 1; next }
-    collect && /^          / { text = text substr($0, 11) "\n"; if ($0 ~ /--budget-verdict/) verdict = 1; next }
-    END { emit() }
-    ' "$workflow" > "$dir/verdict-step.sh"
+    windows_step 'name: Hold every stage to its time budget' > "$dir/verdict-step.sh"
     test -s "$dir/verdict-step.sh"
-    run_verdict() {
-        (cd "$repo" && env "$@" bash --noprofile --norc -eo pipefail "$dir/verdict-step.sh")
-    }
+    cd "$repo"
+    export WINDOWS_CHECKS_OUTCOME=skipped
     status=0
-    run_verdict GITHUB_EVENT_NAME=push GITHUB_REF=refs/heads/main WHITEFOOT_X=1 > "$dir/verdict-unset.log" 2>&1 || status=$?
+    run_windows_verdict GITHUB_EVENT_NAME=push GITHUB_REF=refs/heads/main > "$dir/verdict-unset.log" 2>&1 || status=$?
     test "$status" -eq 1
     grep -q 'no stage ran under run-check.pl' "$dir/verdict-unset.log"
     status=0
-    run_verdict GITHUB_EVENT_NAME=push GITHUB_REF=refs/heads/main WHITEFOOT_TIME_BUDGET_RECORD="$dir/no-such-record" > "$dir/verdict-gone.log" 2>&1 || status=$?
+    run_windows_verdict GITHUB_EVENT_NAME=push GITHUB_REF=refs/heads/main WHITEFOOT_TIME_BUDGET_RECORD="$dir/no-such-record" > "$dir/verdict-gone.log" 2>&1 || status=$?
     test "$status" -eq 1
     grep -q 'no stage ran under run-check.pl' "$dir/verdict-gone.log"
-    : > "$dir/verdict-empty-record"
-    run_verdict GITHUB_EVENT_NAME=push GITHUB_REF=refs/heads/main WHITEFOOT_TIME_BUDGET_RECORD="$dir/verdict-empty-record" > "$dir/verdict-clean.log" 2>&1
-    printf '  ENFORCED: windows-x took 99.0 s, over its 10 s windows budget\n' > "$dir/verdict-over-record"
+    record=$dir/verdict-record
+    export WHITEFOOT_TIME_BUDGET_RECORD="$record"
+    : > "$record"
+    run_windows_verdict GITHUB_EVENT_NAME=push GITHUB_REF=refs/heads/main > "$dir/verdict-clean.log" 2>&1
+    printf '  ENFORCED: windows-checks took 99.0 s, over its 10 s windows budget\n' > "$record"
+    printf '  ENFORCED: windows-image-imports took 99.0 s, over its 10 s windows budget\n' > "$record.native"
+    printf '  ENFORCED: windows-corpus took 99.0 s, over its 10 s windows budget\n' > "$record.programs"
     status=0
-    run_verdict GITHUB_EVENT_NAME=push GITHUB_REF=refs/heads/main WHITEFOOT_TIME_BUDGET_RECORD="$dir/verdict-over-record" > "$dir/verdict-over.log" 2>&1 || status=$?
+    run_windows_verdict WINDOWS_CHECKS_OUTCOME=success GITHUB_EVENT_NAME=push GITHUB_REF=refs/heads/main > "$dir/verdict-over.log" 2>&1 || status=$?
     test "$status" -eq 1
     grep -q 'TIME BUDGETS EXCEEDED' "$dir/verdict-over.log"
     # The same record in the check before a merge is reported, not judged.
-    run_verdict GITHUB_EVENT_NAME=workflow_dispatch GITHUB_REF=refs/heads/work-1 WHITEFOOT_TIME_BUDGET_RECORD="$dir/verdict-over-record" > "$dir/verdict-premerge.log" 2>&1
+    run_windows_verdict WINDOWS_CHECKS_OUTCOME=success GITHUB_EVENT_NAME=workflow_dispatch GITHUB_REF=refs/heads/work-1 > "$dir/verdict-premerge.log" 2>&1
     grep -q '^time budgets judged as: report only (event workflow_dispatch, workflow unset, ref refs/heads/work-1)$' "$dir/verdict-premerge.log"
-    grep -q '^  ENFORCED: windows-x took' "$dir/verdict-premerge.log"
+    for log in "$dir/verdict-over.log" "$dir/verdict-premerge.log"; do
+        for label in windows-checks windows-image-imports windows-corpus; do
+            test "$(grep -c "^  ENFORCED: $label took" "$log")" -eq 1
+        done
+    done
+
+    # A missing child and an unreadable input both fail before a merge, and
+    # the remaining records still reach the budget verdict.
+    mv "$record.native" "$record.native-saved"
+    status=0
+    run_windows_verdict WINDOWS_CHECKS_OUTCOME=failure > "$dir/verdict-missing-child.log" 2>&1 || status=$?
+    test "$status" -eq 1
+    grep -F "$record.native" "$dir/verdict-missing-child.log"
+    grep -q '^  ENFORCED: windows-checks took' "$dir/verdict-missing-child.log"
+    grep -q '^  ENFORCED: windows-corpus took' "$dir/verdict-missing-child.log"
+    mv "$record.native-saved" "$record.native"
+
+    mv "$record" "$record.saved"
+    mkdir "$record"
+    status=0
+    run_windows_verdict WINDOWS_CHECKS_OUTCOME=failure > "$dir/verdict-unreadable.log" 2>&1 || status=$?
+    test "$status" -eq 1
+    grep -q 'no stage ran under run-check.pl' "$dir/verdict-unreadable.log"
+    grep -q '^  ENFORCED: windows-image-imports took' "$dir/verdict-unreadable.log"
+    grep -q '^  ENFORCED: windows-corpus took' "$dir/verdict-unreadable.log"
+}
+
+# Use the production launcher with small payloads in place of Windows
+# commands. The real nested wrappers manage status, deadlines and budgets.
+group_windows_join() {
+    windows_parallel_scripts
+    windows_step 'name: Hold every stage to its time budget' > "$dir/verdict-step.sh"
+    test -s "$dir/verdict-step.sh"
+    ln -s "$runner" "$dir/.github/run-check.pl"
+    export WINDOWS_TEST_PAYLOAD="$dir/payload.sh"
+    cat > "$WINDOWS_TEST_PAYLOAD" <<'PAYLOAD'
+case "$stage_label" in
+    windows-image-imports)
+        if [ "$fail_native" = yes ]; then false | true; fi
+        echo native-ok
+        ;;
+    windows-corpus-build)
+        if [ "$timeout_program" = yes ]; then exec sleep 30; fi
+        if [ "$fail_programs" = yes ]; then exit 17; fi
+        echo programs-ok
+        ;;
+    windows-corpus)
+        test "$RUST_TEST_THREADS:$RUST_MIN_STACK:$WHITEFOOT_CHECK_TIMEOUT" = 2:8388608:480
+        ;;
+esac
+PAYLOAD
+    # Keep the original launches. For the timeout control, wait for the
+    # completed native stage's budget entry before starting the short timer.
+    for mode in ordinary timeout; do
+        awk -v mode="$mode" '
+        $1 == "stage_script" {
+            print
+            print "stage_label=" $2
+            print "source \"$WINDOWS_TEST_PAYLOAD\""
+            body = 1
+            next
+        }
+        body { if ($0 == "STAGE") { print; body = 0 }; next }
+        mode == "timeout" && $2 == "stage" && $3 == "windows-corpus-build" {
+            print "for ((attempt = 0; attempt < 200; attempt++)); do"
+            print "  if grep -Eq \"^  (ENFORCED|REPORT-ONLY): windows-image-imports took\" \"${WHITEFOOT_TIME_BUDGET_RECORD%.programs}.native\" 2>/dev/null; then break; fi"
+            print "  sleep 0.02"
+            print "done"
+            print "test \"$attempt\" -lt 200"
+            sub(/WHITEFOOT_CHECK_TIMEOUT=480/, "WHITEFOOT_CHECK_TIMEOUT=1")
+        }
+        { print }
+        ' "$dir/windows-checks.sh" > "$dir/$mode.sh"
+    done
+    cd "$dir"
+    export WHITEFOOT_TIME_BUDGET_FILE="$dir/join-table" WHITEFOOT_CPUINFO="$dir/cpuinfo"
+    printf 'model name : test processor\n' > "$WHITEFOOT_CPUINFO"
+    write_join_table() {
+        printf 'cpu test test processor\nlabel test macos windows\n'
+        awk -v image_budget="$1" '
+        /^windows-/ {
+            budget = ($1 == "windows-image-imports" ? image_budget : 60)
+            print $1, budget, budget, budget
+        }
+        ' "$table"
+    }
+    write_join_table 60 > "$WHITEFOOT_TIME_BUDGET_FILE"
+    run_windows_join() {
+        status=0
+        log="$WHITEFOOT_TIME_BUDGET_RECORD.log"
+        perl "$runner" windows-checks bash --noprofile --norc -eo pipefail "$dir/$1.sh" > "$log" 2>&1 || status=$?
+        test ! -e "$dir/lock"
+    }
+    export timeout_program=no
+    for example in 'no no 0 0 0' 'yes no 1 1 0' 'no yes 17 0 17' 'yes yes 1 1 17'; do
+        set -- $example
+        export fail_native=$1 fail_programs=$2 WHITEFOOT_TIME_BUDGET_RECORD="$dir/join-$1-$2"
+        run_windows_join ordinary
+        test "$status" -eq "$3"
+        grep -Fx "native exit $4, programs exit $5" "$log"
+        if [ "$1" = no ]; then grep -Fx native-ok "$log"; fi
+        if [ "$2" = no ]; then grep -Fx programs-ok "$log"; fi
+    done
+
+    write_join_table 0 > "$WHITEFOOT_TIME_BUDGET_FILE"
+    export fail_native=no fail_programs=no timeout_program=yes WHITEFOOT_TIME_BUDGET_RECORD="$dir/join-timeout"
+    run_windows_join timeout
+    test "$status" -ne 0
+    grep -q '^== STOP windows-corpus-build: deadline exceeded ==$' "$log"
+    if grep -q 'windows-corpus-build' "$WHITEFOOT_TIME_BUDGET_RECORD.programs"; then exit 1; fi
+    run_windows_verdict WINDOWS_CHECKS_OUTCOME=failure > "$dir/verdict-timeout.log" 2>&1
+    test "$(grep -Ec '^  (ENFORCED|REPORT-ONLY): windows-image-imports took' "$dir/verdict-timeout.log")" -eq 1
+    if grep -q 'windows-corpus-build' "$dir/verdict-timeout.log"; then exit 1; fi
 }
 
 # The final verdict fails on an overrun only on main: in a push to main, and in
@@ -779,7 +954,7 @@ group_row() {
 running=
 for group in timeout grace cancelled signal orphan status exclusion parallelism nightly_verdict \
     record classes macos hosts report_only record_file cpu cygwin missing_command \
-    windows_form windows_shell windows_verdict verdict_mode row; do
+    windows_form windows_shell windows_verdict windows_join verdict_mode row; do
     mkdir "$work/$group"
     (
         dir=$work/$group
