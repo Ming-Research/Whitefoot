@@ -657,7 +657,7 @@ def evTyped (tc : TypeCells Ty) (prog : Program Ty) (fn : Nat) (b : Body Ty) : E
   | .transfer f n => f == fn && n == b.params.length
   | .formRef r p =>
     match b.decl? r, b.placeTy tc p with
-    | some (t, .ref), some tp => tyAgrees tc p tp t
+    | some (t, .ref), some tp => slotRootTyped b p && tyAgrees tc p tp t
     | _, _ => false
   | .formRange r base lo hi =>
     match b.decl? r, b.placeTy tc base with
@@ -672,7 +672,7 @@ def evTyped (tc : TypeCells Ty) (prog : Program Ty) (fn : Nat) (b : Body Ty) : E
   | .selectRef p v bs =>
     match b.placeTy tc p with
     | some tp =>
-      bs.all fun (x, i) =>
+      slotRootTyped b p && bs.all fun (x, i) =>
         match b.decl? x with
         | some (t, .ref) => stepTy tc tp (.payload v i) == some t
         | _ => false

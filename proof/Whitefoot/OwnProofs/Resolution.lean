@@ -599,7 +599,7 @@ theorem Declared.event {prog : Program Ty} {fn : Nat} {c : Ctx Ty} (h : Declared
       apply hs.bindRef
       simp only [evTyped] at ht
       split at ht
-      · have hx := List.all_eq_true.mp ht (x, i) hm
+      · have hx := List.all_eq_true.mp (Bool.and_eq_true_iff.mp ht).2 (x, i) hm
         split at hx
         · rename_i t hd
           simp [Body.isRef, hd]

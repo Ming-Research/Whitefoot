@@ -389,6 +389,22 @@ either run already fails a premise or loses the selection, or the
 second slot still fits, this pair does not establish the need to
 check the root in a formation without a subscript.
 
+On `e7be39b9e`, [proof run 49020977166](https://github.com/Ming-Research/Whitefoot/actions/runs/49020977166/job/150782284616)
+failed only the last expectation for `slotAtEntry`. Both lists of missed
+premises were empty. Both steps had the final selection. The reference to
+the retained slot fit and the one to the other slot did not. The four
+`slotAfterTake` runs now matched the expectations, including failure of
+realization only at the two vacant formations. `windowAboveEntry` also
+gave the predicted difference. The intermediate run 49020517361 had a
+syntax error in that probe, corrected in `0789290de`.
+
+Try applying the existing root check for slot paths, `slotRootTyped`,
+to reference formation even with no slot step. A direct parameter target
+must be reached by the row. The two `slotAtEntry` programs should now
+miss only `callsTyped`, with unchanged machines and selections. A check
+that also bars the ordinary formation through a valid holder in
+`slotAfterTake` would fail the control.
+
 ## The frame invariant
 
 `frameAgrees` (`OwnProofs/Interface.lean`) says that one frame of an activation
