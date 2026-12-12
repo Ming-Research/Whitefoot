@@ -1476,7 +1476,7 @@ theorem cert_bound_ty {x : String} (hx : x ∈ B) :
   have hc : B.contains x = true := cert_contains_iff.mpr hx
   show ctx.rootTy k B x = some (σ.int 64 true)
   unfold PlaceCtx.rootTy
-  rw [if_pos hc]
+  rw [ite_eq_left hc]
 
 theorem cert_entry_fails (hk : k ≠ .postcondition) (t : Term) : termFailure σ ctx k B (.entry t) ≠ none := by
   intro h
