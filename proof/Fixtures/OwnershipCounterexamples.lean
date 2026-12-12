@@ -5804,7 +5804,7 @@ private def checkShortenedSlice (L : Lowered) (cover label : String) (count : Na
 /-- The loop joins the two fields of a in s. At node 4, r initially names
 the two-element c. It is rebound to s^ before an empty slice or page is
 formed. An exchange of s^ with b replaces the descriptor at a.0 [OP-11]. -/
-private def sliceWithSwap (grow page : Bool) (prior later : List (Ev T)) : Lowered :=
+private def sliceWithSwap (grow page : Bool) (prior later next : List (Ev T)) : Lowered :=
   let short := full [u 1]
   let long := full [u 2, u 3]
   let t := if page then "Paged<u64>" else "Array<u64>"
@@ -5821,7 +5821,7 @@ private def sliceWithSwap (grow page : Bool) (prior later : List (Ev T)) : Lower
         nd [.formRef "s" (at_ "a" [.field 0]), .formRef "r" (B "c")] [3],
         nd [.branch (B "more")] [4, 7],
         nd (prior ++ [.formRef "r" (via "s"), form] ++ later) [5],
-        nd [.formRef "s" (at_ "a" [.field 1])] [6],
+        nd (next ++ [.formRef "s" (at_ "a" [.field 1])]) [6],
         nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit []] [] (some 3),
         nd [.scopeExit [["a", "b", "c", "more", "s", "r", "z"]]] [8],
         nd [retStatus 0] []] }],
@@ -5831,8 +5831,8 @@ private def sliceWithSwap (grow page : Bool) (prior later : List (Ev T)) : Lower
 private def exchangeField : Ev T := .swap (via "s") (B "b")
 
 private def checkSliceWithSwap (label : String) (grow page : Bool) (prior later : List (Ev T))
-    (finalLen : Nat) (realized : Bool) : IO Unit := do
-  let L := sliceWithSwap grow page prior later
+    (finalLen : Nat) (realized : Bool) (next : List (Ev T) := []) : IO Unit := do
+  let L := sliceWithSwap grow page prior later next
   let run := checkRun L
   expectEq (label ++ " premises, cover, facts and exit")
     (premisesHold L, coveredAt L 0 4 "s", factsHoldAt L (fun _ => true), run.exit)
@@ -5862,9 +5862,30 @@ private def checkSliceWithSwap (label : String) (grow page : Bool) (prior later 
 #eval checkSliceWithSwap "empty at old end" false false [] [exchangeField] 1 true
 #eval checkSliceWithSwap "empty past old end" true false [] [exchangeField] 2 false
 #eval checkSliceWithSwap "shorter between exchanges" false false [exchangeField] [exchangeField] 2 false
+#eval checkSliceWithSwap "second exchange in next row" true false [exchangeField] [] 2 true [exchangeField]
 #eval checkSliceWithSwap "later independent exchange" true false [exchangeField]
   [.swap (B "b") (B "c")] 2 true
 #eval checkSliceWithSwap "page after exchange" true true [exchangeField] [] 2 true
+
+/-- No reference or index read separates these writes. The exchange must
+still count as a change to the descriptor at a. -/
+private def directSliceAfterSwap : Lowered :=
+  { prog := [{
+      locals := [("a", "Array<u64>", .own), ("b", "Array<u64>", .own), ("z", "Range<u64>", .ref)],
+      nodes := [
+        nd [.init "a" (.leaf (lit (full [u 1, u 2]))), .init "b" (.leaf (lit (full [u 3])))] [1],
+        nd [.swap (B "a") (B "b"), .formRange "z" (B "a") 2 2] [2],
+        nd [.scopeExit [["a", "b", "z"]]] [3],
+        nd [retStatus 0] []] }],
+    facts := [(0, .le 2 2)], nodeFacts := [((0, 1), .leLen 2 (B "a"))] }
+
+#guard premisesHold directSliceAfterSwap && factsHoldAt directSliceAfterSwap (fun _ => true)
+#guard rangeLenAfter directSliceAfterSwap (0, 1) "z" == some 0
+-- With an exact path, the raw run also exposes the failed bound in the
+-- resulting frame. The row must already fail the formation check.
+#eval expectEq "literal slice immediately after exchange" (checkRun directSliceAfterSwap).findings
+  [("realizes", "function 0 node 1: what it leaves"), ("RowEventsAgree", "function 0 node 1"),
+    ("FrameAgrees", "function 0 node 2")]
 
 /-- Pass the second slice directly instead of binding it to s. The call
 reads r in the store the row leaves [REF-1, REF-4]. -/
