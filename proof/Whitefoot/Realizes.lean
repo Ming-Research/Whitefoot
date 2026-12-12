@@ -301,6 +301,11 @@ def Ev.isTransfer : Ev Ty → Bool
   | .transfer .. => true
   | _ => false
 
+/-- A self-tail call captures its arguments before the transfer [FN-10]. -/
+def Ev.isTail : Ev Ty → Bool
+  | .call _ _ _ _ true => true
+  | _ => false
+
 /-- The callee and the substituted written paths of an event that calls a
 function and resumes after it: a call that is not a self-tail transfer, or an
 atomic update. -/
@@ -403,18 +408,19 @@ reference, including an argument, may have a referent step only where
 resolution replaces it (`Ev.referentFormed`) [TYPE-7, REF-1]. The body declares as own
 both every binding live on entry [OWN-17] and every binding an event writes
 whole with a value (`Ev.valueWrites`). This includes a name first bound
-in a return node, where there is no successor to check it on entry. A
-transfer is its node's only event: the releases of the scopes a tail call
-leaves are made before the parameters are handed over, and nothing comes
-between them and the handover [FN-10], so a scope exit ends the node before
-it and no event of the transfer's node leaves a value or an owner behind for
-the next activation's entry. -/
+in a return node, where there is no successor to check it on entry.
+Each node has one set of argument temporaries, so at most one self-tail
+call can capture into them. A transfer is its node's only event. A scope
+exit ends the preceding node so its releases run before the handover
+[FN-10]. No other event in the transfer's node can leave a value or an
+owner behind for the next activation's entry. -/
 def nodeFormed (c : Ctx Ty) (st : AState Ty) (evs : List (Ev Ty)) : Bool :=
   let lastReleases : Bool :=
     match evs.getLast? with
     | some (.scopeExit _) | none => true
     | some e => !e.endsStep || (nodeReleases c st evs).1.isEmpty
   evs.dropLast.all (fun e => !e.endsStep) && lastReleases &&
+    decide (evs.countP Ev.isTail ≤ 1) &&
     releasesBeforeReuse c evs &&
     (evs.all fun e => !(e.operands.any (namesRefAsValue c))) &&
     (evs.all fun e => e.valueWrites.all c.body.isOwn) &&
@@ -1152,7 +1158,8 @@ def boundTargets (c : Ctx Ty) (x : String) : AState Ty → List (Ev Ty) → Opti
     | some ls => some ls
     | none => if e.boundRefs.contains x then (st'.holders.find? (·.name == x)).map (·.targets) else none
 
-/-- The first self-tail call among a node's events, with the state before it. -/
+/-- The first self-tail call and its input state. In a formed node this
+is the only call that can write the argument temporaries. -/
 def tailCallArgs (c : Ctx Ty) : AState Ty → List (Ev Ty) → Option (AState Ty × List (Arg Ty))
   | _, [] => none
   | st, .call _ args _ _ true :: _ => some (st, args)
@@ -1479,7 +1486,7 @@ def tailArgsHeld (c : Ctx Ty) (val : Valuation) (st store : Store) (act : ActId)
   match tailCallArgs c st0 evs with
   | some (_, args) =>
     let accs := RowEvent.accesses rows
-    let prior := evs.takeWhile fun | .call _ _ _ _ true => false | _ => true
+    let prior := evs.takeWhile fun e => !e.isTail
     let pre := refsBefore c val st store act st0 accs prior
     let rev := rows.reverse
     (List.range args.length).all fun i =>

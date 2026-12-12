@@ -806,6 +806,8 @@ the releases of the scopes a tail call leaves come before the handover, so a
 scope exit ends the node before it, and no event of the transfer's node leaves
 a value or an owner behind for the next activation's entry. The construct
 table gives the transfer a node of its own, part L2's to show.
+The node that captures the arguments has
+[at most one self-tail call](#one-self-tail-capture-per-node).
 
 Since item 821 the check of the nodes' form is
 `programNodesFormed`, and `programFormed` is it together with two facts of
@@ -2178,7 +2180,7 @@ at `6bf2787f4` found no unrealized step in this execution despite the
 invalid new binding. Both runs admitted capturing the other empty
 range's base and both ways of using a claim to capture a reference.
 A claim needs an old value, so `claimAtCapture` fills the temporaries
-once before testing the second capture. Such a graph tests the shared
+in a preceding node before testing the second capture. Such a graph tests the shared
 realization relation alone.
 `ReleasedExactlyOnce` separately requires every capture to lead to its
 transfer (`tailCallsTransfer`).
@@ -2237,6 +2239,25 @@ see a later rebinding. To check that boundary,
 `rebindAtCapture false false` captures first and then rebinds `r`.
 It tests the shared premises alone, since `tailCallsTransfer` separately
 excludes that order for release.
+
+#### One self-tail capture per node
+
+`checkRepeatedCapture` captures `(r^, q^, false)`, rebinds `r` from
+`p` to `q`, then captures the same arguments again in function 1,
+node 4. The calls share one set of argument temporaries. Looking up
+the first call in `tailCallArgs` and the last write of `$arg0` in
+`recordedSelection` compares two different captures. Writing `p` twice
+would satisfy that comparison even though the second call reads `q`.
+The fixture inspects both records and the parameter at the next entry,
+once with the old target and once with the new one.
+
+FN-10 requires a self-tail call to be the sole expression of a return.
+A node needs only one such capture. `nodeFormed` counts these calls, so the
+selection resolved by `tailArgsHeld` and the temporary's final binding
+belong to the same call. Both versions of the two-call node fail this
+graph condition. A later rebinding of the source of a single capture
+is still allowed. The ordering of scope exits and the requirement on
+the successor stay in `tailCallsTransfer` for release.
 
 #### Two successive aliases before capture
 

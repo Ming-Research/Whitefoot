@@ -681,9 +681,7 @@ private theorem update_dest (hr : R.Reached m) (hb : R.prog[fn]? = some b)
 
 /-! ## Which events can write a reserved binding -/
 
-private def isTail : Ev Ty → Bool
-  | .call _ _ _ _ true => true
-  | _ => false
+open Ev (isTail)
 
 private def HasTail (node : Node Ty) := ∃ e ∈ node.evs, isTail e = true
 
