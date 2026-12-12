@@ -26,8 +26,8 @@ theorem Sound.resumed (h : Sound m st) (live : st.completed = false)
     fun _ => ⟨f, fs, rfl⟩, ?_, ?_, ?_, ?_, ?_⟩
   · intro done
     exact False.elim (Bool.false_ne_true (live.symm.trans done))
-  · simp [Queue, resumeWith, running]
-  all_goals simp [resumeWith, running]
+  · simp [Queue, resumeWith, Lineage.running]
+  all_goals simp [resumeWith, Lineage.running]
 
 theorem Stack.nextAct {s : StrandId} (stack : Stack m s fs) (o : StrandId) :
     (o, (m.counts o).acts) ∉ fs.map Frame.act := by

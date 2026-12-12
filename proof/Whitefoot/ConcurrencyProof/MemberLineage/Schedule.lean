@@ -128,43 +128,39 @@ theorem Turn.dispatch (d : Turn c env last m n st) (localRows : RowsStayLocalIn 
   cases ended : m.ended with
   | some => simp [ended, Yields] at run
   | none =>
-    simp only [ended, d.live, Bool.false_eq_true, ite_false] at run
+    simp only [ended] at run
     split at run
     · cases run
-    · cases pending : st.pending with
-      | cons p ps =>
-        rw [pending] at run
-        exact d.pending pending run
-      | nil =>
-        rw [pending] at run
-        cases mode : st.mode with
-        | run =>
-          rw [mode] at run
-          exact row mode pending run
-        | joining js cs pt =>
-          simp only [mode] at run
+    · split at run
+      · cases run
+      · split at run
+        · rename_i p ps pending
+          exact d.pending pending run
+        · rename_i pending
           split at run
-          · cases run
-          · split at run
-            · rename_i a reduce
-              split at run
-              · rename_i b results
-                exact d.joining mode pending a b reduce results run
-              · cases run
+          · rename_i mode
+            exact row mode pending run
+          · rename_i js cs pt mode
+            split at run
             · cases run
-        | host dest pt =>
-          simp only [mode] at run
-          split at run
-          · rename_i a write
-            have val := localRows.2.1 m st dest pt d.taken
-              (List.mem_of_find?_eq_some d.get) mode pending
-            have target := (d.ok.host _ _ mode).redirect d.ok.safe
-            exact d.quiet (.trans (.emit m st.id [.hostOutcome] (by simp [Kind]))
-              (.write (.inl target) val write)) (.resume d.ok d.live pt) run
-          · cases run
-        | atomic o header seen pt =>
-          rw [mode] at run
-          exact d.atomic localRows mode run
+            · split at run
+              · rename_i a reduce
+                split at run
+                · rename_i b results
+                  exact d.joining mode pending a b reduce results run
+                · cases run
+              · cases run
+          · rename_i dest pt mode
+            split at run
+            · rename_i a write
+              have val := localRows.2.1 m st dest pt d.taken
+                (List.mem_of_find?_eq_some d.get) mode pending
+              have target := (d.ok.host _ _ mode).redirect d.ok.safe
+              exact d.quiet (.trans (.emit m st.id [.hostOutcome] (by simp [Kind]))
+                (.write (.inl target) val write)) (.resume d.ok d.live pt) run
+            · cases run
+          · rename_i o header seen pt mode
+            exact d.atomic localRows mode run
 
 theorem scheduled {s : StrandId} (run : stepBy c env m s = some n) :
     Yields n (stepStrand c env m s) := by
