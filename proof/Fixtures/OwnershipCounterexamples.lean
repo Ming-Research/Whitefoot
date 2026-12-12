@@ -2621,7 +2621,7 @@ def transferCover : Lowered :=
 
 /-! ## A covered field of a struct selected as a variant, with no transfer
 
-`RowEventsAgree`, block D's part 2. `transferCover`'s selection in a node of
+`RowOwnersLive`. `transferCover`'s selection in a node of
 its own, which a scope exit ends: the covered box is in a temporary no release
 of the node names. -/
 
@@ -2633,7 +2633,6 @@ def structArm : Lowered :=
         nd [.select (mv (B "parcel")) 0 [] [0], .scopeExit []] [2],
         nd [retStatus 0] []] }] }
 
-#guard premisesHold structArm
 #guard realizedThroughout (checkRun structArm)
 #eval expectEq "structArm's rows after which the frame does not agree"
   ((checkRun structArm).of "RowEventsAgree") ["function 0 node 1", "function 0 node 2"]
@@ -4336,6 +4335,32 @@ def structCover : Lowered :=
 #guard premisesHold structCover && realizedThroughout (checkRun structCover)
 #guard rowOwnership structCover (0, 1) == some true
 
+/-- Variant 0 has one field. Even a payload with no heap allocation
+has a release in the control for its covered temporary [OWN-13]. -/
+def eitherCover : Lowered :=
+  { prog := [{
+      locals := [("e", "Either", .own)],
+      nodes := [
+        nd [.init "e" (.leaf (lit eitherWindow))] [1],
+        nd [.select (mv (B "e")) 0 [] [0], .scopeExit []] [2],
+        nd [retStatus 0] []] }] }
+
+#guard premisesHold eitherCover
+#guard realizedThroughout (checkRun eitherCover)
+#guard rowOwnership eitherCover (0, 1) == some true
+#guard (match stepAt eitherCover (0, 1) with
+  | some (_, f, .ok store _ ctl) =>
+    let q := Place.binding f.act (coverName 0 0)
+    match store.get? q with
+    | some (.owned v) => some v == eitherWindow.at? [0] && ctl.releasedPlaces == [q]
+    | _ => false
+  | _ => false)
+
+def missingStructField : Lowered :=
+  let b := structCover.prog.getD 0 {}
+  let n := nd [.destructure (mv (B "parcel")) [] [1], .scopeExit []] [2]
+  { structCover with prog := [{ b with nodes := b.nodes.set 1 n }] }
+
 /-- The displaced field is held in the old-value temporary [WIN-4].
 Only the declared type changes, so the second graph lacks its field type. -/
 def displacedField (ty : T) : Lowered :=
@@ -4387,9 +4412,47 @@ def boxBeforeCall : Lowered :=
     | _, _ => false
   | _, _ => false)
 
-#eval expectEq "a covered temporary without a field type" (premisesHold structArm) false
-#eval expectEq "a displaced temporary without a field type" (premisesHold (displacedField "u64")) false
+/-- Keep the argument, scope, result and typing premises separate from
+the new graph check so a rejection elsewhere cannot pass the test. -/
+def onlyNodeFormation (L : Lowered) : Bool :=
+  accepted cells L.pr L.prog && programArgsApart cells L.pr L.prog &&
+    (premisesMissed L).isEmpty && L.prog.all Body.edgesFormed &&
+    scopesClosed cells L.pr L.prog && resultsLandDead cells L.pr L.prog && rowsOnRefParams L.prog &&
+    !premisesHold L
+
+#eval expectEq "a covered temporary without a variant field type"
+  (onlyNodeFormation structArm, unformedNodes structArm) (true, [(0, 1)])
+#eval expectEq "a covered temporary without a struct field type"
+  (onlyNodeFormation missingStructField, unformedNodes missingStructField) (true, [(0, 1)])
+#eval expectEq "a displaced temporary without a field type"
+  (onlyNodeFormation (displacedField "u64"), unformedNodes (displacedField "u64")) (true, [(0, 0)])
 #eval expectEq "a box awaiting overwrite by a call" (firstUnrealized boxBeforeCall)
+  (some "function 0 node 0: what it leaves")
+
+/-- In a copying update the argument fits but the pending target still
+has to hold a scalar if it holds anything [OP-12]. Keep the argument
+fixed so the check on the argument alone cannot detect the box. -/
+def scalarBeforeUpdate : Lowered :=
+  { prog := [{
+      locals := [("x", "u64", .own)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (u 1))), .update (B "x") 1 [] []] [1],
+        nd [.scopeExit [["x"]]] [2],
+        nd [retStatus 0] []] },
+    { params := [("a", "u64", .own)], result := some "u64",
+      nodes := [nd [.ret (some (.leaf (bare (B "a")))) none] []] }] }
+
+def boxBeforeUpdate : Lowered :=
+  { scalarBeforeUpdate with
+    patch := [((0, 0), patchRow (fun _ _ => .owned (boxed (u 1))) fun
+      | .call e [(x, _)] d r => .call e [(x, .owned (u 1))] d r
+      | c => c)] }
+
+#guard premisesHold scalarBeforeUpdate && realizedThroughout (checkRun scalarBeforeUpdate)
+#guard rowOwnership scalarBeforeUpdate (0, 0) == some true
+#guard premisesHold boxBeforeUpdate && agreesIn boxBeforeUpdate (0, 0) (fun _ s => s)
+#guard rowOwnership boxBeforeUpdate (0, 0) == some false
+#eval expectEq "a box awaiting overwrite by a copying update" (firstUnrealized boxBeforeUpdate)
   (some "function 0 node 0: what it leaves")
 
 /-! ### The value and destination of an update -/
