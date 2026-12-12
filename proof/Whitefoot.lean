@@ -32,6 +32,7 @@ import Whitefoot.SyntaxProof.Lexer
 import Whitefoot.SyntaxProof.Spelling
 import Whitefoot.SyntaxProof.Rounding
 import Whitefoot.SyntaxProof.FloatLeast
+import Whitefoot.SyntaxProof.GrammarDataKernel
 import Whitefoot.SyntaxProof.GrammarData
 import Whitefoot.SyntaxProof.Tables
 import Whitefoot.SyntaxProof.ShapeCert
@@ -50,6 +51,7 @@ import Whitefoot.SyntaxProof.DeliveryLeaves
 import Whitefoot.SyntaxProof.DeliveryCore
 import Whitefoot.SyntaxProof.DeliveryTrees
 import Whitefoot.SyntaxProof.Delivery
+import Whitefoot.SyntaxProof.RenderLexTables
 import Whitefoot.SyntaxProof.RenderLex
 import Whitefoot.SyntaxProof.RenderInverseLex
 import Whitefoot.SyntaxProof.RenderInverseTree
