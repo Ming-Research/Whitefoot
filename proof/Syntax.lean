@@ -1,6 +1,7 @@
 import Overlay
 import Whitefoot.Delivery
 import Whitefoot.Example
+import Whitefoot.SyntaxStatements
 
 /-!
 `lake exe syntax`, run from this directory, checks the model of the
@@ -322,7 +323,44 @@ def compareCase (expect : String) (rejections : List (List String)) (j : CaseJud
     if eachMet && eachUnit && (!giveOnly || !j.give.isEmpty) then none
     else some s!"expected a rejection by {rejections}, the model {shown}"
 
+def tokKey (t : Tok) : Shape × String × Nat × Nat := (t.shape, t.text, t.start, t.stop)
+
+-- Walk the uncovered intervals and token ranges in order, consuming each
+-- byte once. The cursor is the stop of the preceding token, initially pos.
+def losslessOk (pos : Nat) (bs : Bytes) (toks : List Tok) : Bool := Id.run do
+  let trivia := fun b : Nat => b == 0x20 || b == 0x0A
+  let endPos := pos + bs.length
+  let mut cursor := pos
+  let mut rest := bs
+  for t in toks do
+    if !(cursor ≤ t.start && t.start < t.stop && t.stop ≤ endPos) then return false
+    let gap := t.start - cursor
+    if !(rest.take gap).all trivia then return false
+    rest := rest.drop gap
+    let n := t.stop - t.start
+    if bytesOf t.text != rest.take n then return false
+    rest := rest.drop n
+    cursor := t.stop
+  return rest.all trivia
+
+def deterministicOk (pos : Nat) (bs : Bytes) : Bool :=
+  let a := formSegment pos bs
+  let z := formSegment 0 bs
+  a.toOption.map (·.map tokKey) == z.toOption.map (·.map (fun t => tokKey (shiftTok pos t))) &&
+    a.toBool == z.toBool
+
+def partitionOk (kind : RecordKind) (bs : Bytes) : Bool :=
+  let ss := segments kind bs
+  !ss.isEmpty && ss.head?.map (·.1) == some 0 && ss.getLast?.map (·.2) == some bs.length &&
+    (List.range ss.length).all (fun i =>
+      i + 1 ≥ ss.length || (ss.getD i (0, 0)).2 == (ss.getD (i + 1) (0, 0)).1) &&
+    (bs.isEmpty || ss.all (fun s => s.1 < s.2))
+
+def localOk (kind : RecordKind) (pos : Nat) (bs : Bytes) : Bool :=
+  (judgeSegment kind pos bs).1.isEmpty == (judgeSegment kind 0 bs).1.isEmpty
+
 def main : IO UInt32 := do
+  let started ← IO.monoMsNow
   let mut problems : Array String := #[]
   -- 1. The fences.
   let doc ← IO.FS.readFile "../spec/next/kernel-spec.md"
@@ -363,6 +401,15 @@ def main : IO UInt32 := do
   | .error why => problems := problems.push s!"overlay: {why}"
   | .ok cases =>
     let mut compared := 0
+    let mut nRecords := 0
+    let mut nSegments := 0
+    let mut nFormed := 0
+    let mut nToks := 0
+    let mut losses := 0
+    let mut offsets := 0
+    let mut shapes := 0
+    let mut partitions := 0
+    let mut judgments := 0
     let mut uncompared : Array String := #[]
     let mut differences : Array String := #[]
     let mut byKind : Array (String × Nat × Nat) := #[]
@@ -378,6 +425,36 @@ def main : IO UInt32 := do
         expect := "reject"
         rejections := [[rule]]
       let records ← caseRecords source
+      if (← IO.monoMsNow) - started > 780000 then
+        problems := problems.push s!"stopped before {id}"
+        break
+      if compared % 500 == 0 then
+        IO.println s!"#865 {compared}/{cases.length} cases, {nRecords} records, {nSegments} segments, {nToks} tokens"
+        (← IO.getStdout).flush
+      for (path, kind, bs) in records do
+        nRecords := nRecords + 1
+        if !partitionOk kind bs then
+          partitions := partitions + 1
+          problems := problems.push s!"SegmentsPartition {id} {path}"
+        for (s, e) in segments kind bs do
+          nSegments := nSegments + 1
+          let seg := (bs.drop s).take (e - s)
+          if !deterministicOk s seg then
+            offsets := offsets + 1
+            problems := problems.push s!"LexDeterministic {id} {path} {s}-{e}"
+          if !localOk kind s seg then
+            judgments := judgments + 1
+            problems := problems.push s!"SegmentLocal {id} {path} {s}-{e}"
+          if let .ok toks := formSegment s seg then
+            nFormed := nFormed + 1
+            if !losslessOk s seg toks then
+              losses := losses + 1
+              problems := problems.push s!"LexLossless {id} {path} {s}-{e}"
+            for t in toks do
+              nToks := nToks + 1
+              if !t.shaped then
+                shapes := shapes + 1
+                problems := problems.push s!"LexShaped {id} {path} {t.start}"
       let judged := judgeCase records
       compared := compared + 1
       if rejections.any (fun rs => rs.any contextRules.contains) && judged.units.isEmpty then
@@ -402,6 +479,9 @@ def main : IO UInt32 := do
     for (id, _) in waiting do
       if !waitingSeen.contains id then problems := problems.push s!"waiting: {id} is no case of the overlay"
     IO.println s!"syntax: {waitingSeen.length} cases compared with the rule the draft's text cites (Whitefoot/waiting.txt)"
+    let elapsed := (← IO.monoMsNow) - started
+    problems := problems.push s!"#865 {compared}/{cases.length} cases, {nRecords} records, {nSegments} segments, {nFormed} formed, {nToks} tokens, {elapsed}ms"
+    problems := problems.push s!"#865 failing LexLossless={losses} LexDeterministic={offsets} LexShaped={shapes} SegmentsPartition={partitions} SegmentLocal={judgments}"
   if problems.isEmpty then
     IO.println "syntax: no differences"
     return 0
