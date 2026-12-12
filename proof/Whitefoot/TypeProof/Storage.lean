@@ -5,7 +5,8 @@ import Whitefoot.OpLayout
 
 /-! # The chapter 7 cells and segmented construction
 
-Only the slot, range, page and segment projections enter LawfulCells.
+LawfulCells reads the slot, range, page and segment projections and
+requires primitive types and handles to be disjoint.
 The reader of the lengths is independent of the proof of bounds. The
 construction obligation also requires successful selection in the store.
 -/
@@ -24,16 +25,28 @@ def slotCell (row : TypeRow) : Subscript :=
     reads := ring
     slot := fun h c => if ring then slotOf (some h) (some c) else slotOf none none }
 
-/-- The caller supplies positive page lengths. Only a row with the
+def rowPrimitive : Ty → Bool
+  | .int .. | .float _ | .unit => true
+  | _ => false
+
+def rowHandle (inv : Inventory) (t : Ty) : Bool :=
+  (rowOf inv t).release == .handle
+
+def rowRange (inv : Inventory) (t : Ty) : Option RangeKind :=
+  match (rowOf inv t).origin with
+  | .range => some .contiguous
+  | .run => some .run
+  | .noOrigin => none
+
+/-- Project every cell constrained by LawfulCells. Only a row with the
 page subscript admits a page selection. -/
 def rowCells (inv : Inventory) (page : Ty → Nat) (lengths : Owned → Option (List Nat))
     (rest : TypeCells Ty) : TypeCells Ty :=
   { rest with
+    primitive := rowPrimitive
+    handle := rowHandle inv
     subscript := fun t => slotCell (rowOf inv t)
-    rangeKind := fun t => match (rowOf inv t).origin with
-      | .range => some .contiguous
-      | .run => some .run
-      | .noOrigin => none
+    rangeKind := rowRange inv
     pageSize := fun t => if (rowOf inv t).subscript.contains .page then page t else 0
     segmented := fun t => (rowOf inv t).subscript.contains .segmentOffset
     segmentExtent := fun _ => checkedExtent lengths }
@@ -63,17 +76,12 @@ def actualCells (inv : Inventory) (lengths : Owned → Option (List Nat)) : Type
     variants := payloadTypes inv
     elem := elementType inv
     window := fun t => (rowOf inv t).measures.any fun c => c == .capExact || c == .capConstant
-    handle := fun t => (rowOf inv t).release == .handle
-    primitive := fun
-      | .int .. | .float _ | .unit => true
-      | _ => false
+    handle := rowHandle inv
+    primitive := rowPrimitive
     releaseAction := releaseAction inv []
     word := Ty.u64
     subscript := fun t => slotCell (rowOf inv t)
-    rangeKind := fun t => match (rowOf inv t).origin with
-      | .range => some .contiguous
-      | .run => some .run
-      | .noOrigin => none
+    rangeKind := rowRange inv
     pageSize := fun t => if (rowOf inv t).subscript.contains .page then pageFor inv t else 0
     segmented := fun t => (rowOf inv t).subscript.contains .segmentOffset
     segmentExtent := fun _ => checkedExtent lengths }

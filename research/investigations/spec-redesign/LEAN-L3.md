@@ -280,8 +280,8 @@ investigation](LEAN-L4.md) on the lawfulness premise.
    keeps the four existing part indices and adds the ordered boundaries
    only to segmented storage. Use one checked reader for shape, fit,
    public length, element total and selection. Prove construction and
-   readback, including repeated boundaries, as well as all four conjuncts
-   in `Realizes.lean` (1372–1393). Preserve the L4 interface. An empty
+   readback, including repeated boundaries, as well as every conjunct
+   of `LawfulCells` in `Realizes.lean`. Preserve the L4 interface. An empty
    reader would satisfy a conditional about successful reads vacuously.
 
 ## Statement and file map
@@ -321,7 +321,7 @@ registered as open in `proof/Whitefoot/theorems.txt`.
 | 18 #1066 | `Release.lean` | `ReleasePartsDecides` with substituted zero conditions | 3, 4, 9, 13 |
 | 19 #1067 | `Subscripts.lean` | `SlotMapInjective`, `OffsetsContiguous`, `PageMapInjective`, `ExtentBounds` for the shared interval calculation | None |
 | 20 #1068 | `Segments.lean` | `SegmentReadback` for construction, measures, extents and the places selected | 19 |
-| 21 #1069 | `Cells.lean` | `RowCellsLawful` for the table projections, any length reader and arbitrary unrelated cells | 19 |
+| 21 #1069 | `Cells.lean` | `RowCellsLawful` for the slot, range, page, segment, primitive and handle projections, any length reader and arbitrary unrelated cells | 19 |
 | 22 #1043 | `Join.lean` | All closed L3 results, including `ActualCellsLawful` for L4 and `ActualEntryChecks` for L13 | 2–21 |
 
 The common interface reads the one L13 view. For operations supplied later
@@ -399,8 +399,13 @@ in #515 consume them for composition and reporting.
 For segments, #505 supplies the extent calculation on a length reader
 and the stored total. #1067 proves the bounds on successful reads. #1068
 proves readback for every legal index, including empty segments. #1069
-proves the four clauses for the selected cells using the bounds as a
-premise. #1043 supplies the real reader and all the remaining cells,
+proves the four subscript and extent clauses using the bounds as a
+premise. It also proves the primitive and handle flags are disjoint,
+as required by the last clause of `LawfulCells` (see the
+`primitiveHandleCells` example in `LEAN-L4.md`). Both projections take
+the primitive flag from TYPE-1 and the handle flag from the TYPE-12
+Release cell, even if the supplied record marks a type as both.
+#1043 supplies the real reader and all the remaining cells,
 discharges the bounds and checks readback together with `LawfulCells`.
 
 The source of the regression for each repair stays available in the two
