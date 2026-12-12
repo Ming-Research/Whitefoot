@@ -5055,11 +5055,15 @@ reference still has to respect the parameter's kind. -/
 def coveredArg (t : T) (held arg : Held) : Bool :=
   let c := ctxAt cells (fun _ _ => false) (pageParam t) 0
   let a : AState T := { holders := [{ name := "r", targets := [.cover ⟨.constant "W", []⟩ (0, "r") []] }] }
-  argsMatch c id (pageStore held) oneAct a [t] [.ref (via "r")] [arg]
+  let st := pageStore held
+  argsMatch c id st st oneAct a [t] [.ref (via "r")] [arg]
 
 #guard coveredArg "Paged<u64>" (.ref pageRoot) (.ref pageRoot)
 #guard coveredArg "Range<u64>" heldPage heldPage
 #guard !coveredArg "Paged<u64>" (.ref pageRoot) heldPage
+-- Isolate the kind and the selection checks under the same cover.
+#guard !coveredArg "Paged<u64>" heldPage heldPage
+#guard !coveredArg "Range<u64>" heldPage (.ref pageRoot)
 
 /-- Reaching through an ordinary parameter binding uses its held reference.
 The internal entry target instead needs the parameter's row entry. -/
@@ -5116,9 +5120,9 @@ def tailDestination : Lowered :=
 /-! ## A rebinding and a slice in one row
 
 The first element is common to the old and new ranges. The second belongs
-only to the new range. The lowering reads the binding after the first
-write, while boundRefsHeld resolves the written base in the initial store.
-Compare just the formation step and its facts. -/
+only to the new range. The lowering and boundRefsHeld must both read
+the binding after the first write [REF-1]. Compare the formation step
+and its facts. -/
 
 def sliceAfterRebind (hi : Nat) : Lowered :=
   { prog := [{
@@ -5139,7 +5143,7 @@ def sliceAfterRebind (hi : Nat) : Lowered :=
 #guard premisesHold (sliceAfterRebind 2)
 #guard factsHoldAt (sliceAfterRebind 2) (· == 2)
 #guard rangeLenAfter (sliceAfterRebind 2) (0, 2) "s" == some 2
-#guard firstUnrealized (sliceAfterRebind 2) == some "function 0 node 2: what it leaves"
+#guard firstUnrealized (sliceAfterRebind 2) == none
 
 /-! ## The subscript cell a reference formation uses
 

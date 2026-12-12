@@ -712,8 +712,11 @@ included, every write the callee's step makes to storage outside its own
 activation is under a place the call's substituted row declares written, so a
 place the call only reads is read-only for that duration. The call's written
 paths are its callee's `writes` entries, substituted with its arguments
-(`writesFromRows`, a premise of `RealizesProgram` part L6 discharges). Its
-proof takes the frame invariant (`FramesAgree`) as a premise, as the
+(`writesFromRows`, a premise of `RealizesProgram` part L6 discharges).
+The caller resumes at a successor or along a backedge. Since several
+call sites can resume there, the proof must fix the site that made the
+call before choosing a witness for each write. It takes the frame
+invariant (`FramesAgree`) as a premise, as the
 statements of `OwnProofs/Consequences.lean` do: a parameter's entry binding
 that selects nothing covers no write. -/
 def CallAliasing : Prop :=
@@ -723,7 +726,8 @@ def CallAliasing : Prop :=
     ∀ (store : Store) (evs : List RowEvent) (ctl : Control P), R.result m st f = .ok store evs ctl →
       ∀ a ∈ RowEvent.accesses evs, a.writes = true → OutsideActivation f.act a.place →
         ∃ (b' : Body Ty) (j' : Nat) (node' : Node Ty) (e : Ev Ty) (writes : List (RPlace Ty)),
-          R.prog[fn']? = some b' ∧ b'.nodes[j']? = some node' ∧ k ∈ node'.succ ∧
+          R.prog[fn']? = some b' ∧ b'.nodes[j']? = some node' ∧
+          (k ∈ node'.succ ∨ node'.back = some k) ∧
           node'.evs.getLast? = some e ∧ e.callee = some (fn, writes) ∧
           ∃ w ∈ writes, ∃ q ∈ R.places m g w, q.covers a.place = true
 
