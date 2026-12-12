@@ -36,7 +36,7 @@ other.
 | C | 916 | `Static.lean` | `HeaderSummaryConverges`, `ReleaseTraversalTerminates`, `NodropNeverReleased` | none |
 | D | 817 and seven more, as "Block D's parts" below gives | `RowSteps.lean` and one file per part | `RowEventsAgree`, `GotoStepAgrees`, `CreateStepAgrees`, with `RowEventsAgree`'s text as item 821 changed it (below) | B's; `GotoStepAgrees` and `CreateStepAgrees` also `RowEventsAgree`, E's `EdgeKeepsAgreement` and F's `SuspendedFramesAgree`, and `CreateStepAgrees` F's `CreateKeepsSuspended` |
 | E | 818 corrected its statements; 926 and 927 prove them | `Joins.lean` (926), `Exits.lean` (927) | `StartAgrees`, `EdgeKeepsAgreement` (926), with `EdgeKeepsAgreement`'s text as items 818 and 821 changed it (below); `ScopeExitStepAgrees`, `OwedStepAgrees` (927) | B's and C's; `ScopeExitStepAgrees` also D's `RowEventsAgree` and F's `SuspendedFramesAgree` |
-| F | 819, 929, 930, 931, 1082 and 1083, grouped in 928 for 814 | See "Block F's parts" below | `SuspendedFramesAgree`, `CreateKeepsSuspended` (item 920 stated it, item 1082 proves it beside `SuspendedFramesAgree`), `CallEntryAgrees`, `ReturnAgrees`, `OtherStepsAgree`, `WritesUnderRow`, `EffectCover`, `CallAliasing` | See "Block F's parts" below. `EffectCover` reads each function's declared row (`Body.row`) and `CallAliasing` each call's written paths, both through `RealizesProgram`'s premises `rowsCover` and `writesFromRows`, part L6's (item 494). |
+| F | 819, 929, 930, 931, 1082, 1083, 1148 and 1147, grouped in 928 for 814 | See "Block F's parts" below | `SuspendedFramesAgree`, `CreateKeepsSuspended` (item 920 stated it, item 1082 proves it beside `SuspendedFramesAgree`), `CallEntryAgrees`, `ReturnAgrees`, `OtherStepsAgree`, `WritesUnderRow`, `EffectCover`, `CallAliasing` | See "Block F's parts" below. `EffectCover` reads each function's declared row (`Body.row`) and `CallAliasing` each call's written paths, both through `RealizesProgram`'s premises `rowsCover` and `writesFromRows`, part L6's (item 494). |
 | G | 820, 933 and [the seven parts starting with 934](#the-remaining-parts-of-block-g) | `Consequences.lean`, `NodeAcceptance.lean` and one file per follow-up | `ConsumedNotReused`, `ValidReferenceExists`, `HeaderSummaryCovers`, `StaticValidityIsRefValid`, `ResolveAgreesWithConcretize`, `NoHoleObserved`, `RangeLenIsDifference`, `NoReferenceInValues`, `ReleaseFixedPerEdge`, `ReleaseWalkOrder` | `FramesAgree` and B's, with the internal dependencies below |
 | H | 942, 1037, 1038 and 1039, grouped in 1036 | [Block H's parts](#block-hs-parts) | `ReleasedExactlyOnce` and the count for `StepsFaithful.counted` | `ReachableFrames`, D's `RowEventsAgree`, E's `EdgeKeepsAgreement`, F's `SuspendedFramesAgree` for the count and part L1's `ReachableWellFormed` (item 777) |
 | Z | 814 | a closing file of its own | `FramesAgree`, then every statement above unconditionally | all of the above |
@@ -728,13 +728,13 @@ rule already says.
 | `ownArgThroughTail`: a self-tail call passes `&x` of its own local, which its scope exit releases | none as first written; the invariant at the transfer's node, after the release of `x`, every step before it realized | FN-10's second condition was in no premise, and a released root still exists, so the read through `r` is not defined while `ValidReferenceExists` holds | `tailArgsFromParams` |
 | `headMovedInLoop`: `r = &w[0]` on a ring, then a loop that sets `w` to a ring of another `head` | `HeaderSummaryCovers` | the statement spoke of every holder, and one the loop's body ended still holds the slot it was formed with | the statement speaks of the holders valid at the header, as `ValidReferenceExists` does |
 
-`boundsHold` excludes a place with a segment step: a segment's extent comes
-from `TypeCells.segmentExtent`, and `LawfulCells` bounds each extent by
-`len` but no cell says that the extents of distinct segment indices are
-disjoint, so `OverlapSound` says nothing of segments until a work gives that
-a premise of the same form. With the bounds item 817 puts in `locHolds`
-and `accessesMatch` (`boundedIn` read in the store, as `boundsHold` is), the
-same holds of every statement about runs (block D's instances, below).
+`boundsHold` excludes a place with a segment step. `LawfulCells` bounds
+each successful `TypeCells.segmentExtent` on a shaped run by its stored
+`len`. Disjointness of distinct segments does not follow from that bound
+or from stability under element edits. `OverlapSound` therefore excludes
+such paths. The bounds used by `locHolds` and `accessesMatch` apply to a
+location's known prefix. A cover can have a segment in its suffix, as in
+"A segment selected after a loop summary" below.
 
 `SameOrDisjointSound` is unchanged: its conclusion is that each pair of
 selected places is equal or does not overlap, and two offsets the slot map
@@ -1225,17 +1225,13 @@ as block D does on a row's. The bound cannot be read back from the place a
 reference holds: a ring's slot map sends an offset past the capacity to the
 slot of an offset below it (`ringFrame`).
 
-`boundedIn` answers no at a segment step. With `pastLen`'s correction a step
-that makes an access through a segment step, or writes a reference through
-one, therefore realizes no node, and `RealizesProgram` holds of no code whose
-run takes such a step: no statement about runs speaks of that run until a
-work states that the extents `TypeCells.segmentExtent` gives are disjoint and
-below `len` and gives `boundedIn` its answer at a segment step. Answering yes
-there where the bound is read from the store was compared and not taken:
-`OverlapSound` says nothing of a place with a segment step, so block D's part
-5 could not show that a write keeps a reference through a segment, and
-`RowEventsAgree` would need the exclusion as a premise of its own, stated in
-a second place. No accepted case has a segment step.
+`boundedIn` answers no at a segment step in the path it checks.
+`Loc.boundedAt` supplies the entire path for an exact location and the
+anchor for a cover. Thus `pastLen`'s correction leaves open the case of a
+segment appended to a cover, demonstrated by `SegmentCall` below.
+Changing the answer to yes for an exact path would leave block D's part
+5 without the `OverlapSound` result it uses to keep a reference through
+a write. Item 1083 leaves that answer unchanged.
 
 Who discharges what the corrections add. `CapturesKept` constrains the
 valuation, which parts L8 and L9 supply, and they discharge it as they do
@@ -2652,11 +2648,15 @@ the shared corrections from items 815, 817, 820 and 821, including
 transfer writes and the ending of references below a binding an event
 initializes. Both use the correction of `updateUnderRef` from #1010.
 
-Part 4 has three deliveries. For #931 the architect chose option 1 for
-the owner on both `shared-corrections` and `split`. Item 931
-settles the shared definitions and checks the instances below. Once it
-merges, items 1082 and 1083 prove their statements in parallel. This
-lets other proofs use the corrections before either proof is complete.
+Part 4 starts with #931's shared corrections, as the architect chose
+for the owner in option 1 of `shared-corrections` and `split`. The
+waiting-frame proof (#1082) and the work on call aliasing can then
+proceed in parallel.
+For #1083 the architect chose option 1 for the owner on both
+`segment-boundaries` and `split`. The call-aliasing work proceeds in
+order from the shared cell law (#1083) to preservation of a single
+call's coverage (#1148) to the induction over the run (#1147).
+Other proofs can use the cell law before either proof is complete.
 Each proof may use merged lemmas and takes a concurrent proof's statement
 only as a hypothesis. Item 928 delivers the block to item 814, which
 discharges the hypotheses.
@@ -2668,7 +2668,9 @@ discharges the hypotheses.
 | 3, calls and returns (item 930) | `OwnProofs/CallSteps.lean` | `CallEntryAgrees` and `ReturnAgrees` | D's `RowEventsAgree`, E's `EdgeKeepsAgreement`, `SuspendedFramesAgree`, B's `OverlapSound`, and the soundness of `mayProperPrefix` for a call's written paths |
 | 4, shared corrections (item 931) | `OwnStatements.lean`, `Realizes.lean`, `proof/Fixtures/OwnershipTesting.lean` | Resume edges, actual reference arguments and checks of the originating call, transfer, binding and update records | No theorem |
 | 4, waiting frames (item 1082) | `OwnProofs/Waiting.lean` | `SuspendedFramesAgree` and `CreateKeepsSuspended` (stated by item 920) | D's `RowEventsAgree`, with `writesUnderRow` and B's proved lemmas |
-| 4, call aliasing (item 1083) | `OwnProofs/Aliasing.lean` | `CallAliasing` from the originating call | D's `RowEventsAgree` and `FramesAgree`, with `writesUnderRow` and B's proved lemmas |
+| 4, segment boundaries (item 1083) | `Realizes.lean`, `proof/Fixtures/OwnershipTesting.lean` | Stability under edits to elements and their parts, the excluded table and the fixed-boundary control | A law for L3 to discharge in `LawfulCells` |
+| 4, one call (item 1148) | `OwnProofs/` | Connect the substituted writes to the actual arguments and keep the required coverage through store edits | The shared cell law from item 1083 |
+| 4, call aliasing (item 1147) | `OwnProofs/Aliasing.lean` | `CallAliasing` from the originating call | Item 1148's lemmas, D's `RowEventsAgree` and `FramesAgree`, with `writesUnderRow` and B's proved lemmas |
 
 Part 2. After the correction in "Block F's cover", `stepWriteCover` in
 `OwnProofs/Cover.lean` gives both proofs the same entry and place. It takes
@@ -3053,7 +3055,7 @@ bindings, copying the earlier temporaries. Show it preserves distinct
 slots, and show that preparing those temporaries can only narrow the
 possible writes, using the substituted row and `tailArgsFromParams`.
 
-For `CallAliasing` (#1083), first prove a stronger lemma about the call
+For `CallAliasing` (#1147), first prove a stronger lemma about the call
 or update that installed each adjacent pair in an induction on `Reaches`.
 Fix the actual caller node when that step creates the activation, before
 quantifying over its writes. Each write must have a covering path of
@@ -3138,16 +3140,25 @@ other table by the first replacement in the run. The negative test
 retains the missing second witness to identify the failure this law
 excludes. The requirement on the fixed table is still both witnesses.
 
-The proposed correction is to put this law with the other laws of a
-segmented type in `LawfulCells`. It takes the same element path as
-`Store.put` below a run. It permits replacing a whole run with one
-having different boundaries. Requiring equal extents for all runs with
-equal lengths would lose that distinction. No new machine state or
-inspection of a callee's body is needed. The fixture checks the proposed
-law separately. The shared premise has not yet changed.
+The selected correction is to add the law to the segmented type
+clause of `LawfulCells`. For each successful `Owned.setAt`
+on `Layout.slots :: j :: rest`, every index must give the same
+`segmentExtent` before and after the edit, including an absent result.
+`Store.put` uses this operation for replacement and removal below a
+root. The law allows a take to leave a hole even if the resulting run
+temporarily fails `windowShaped`. It permits replacing the entire run
+with one having different boundaries. Requiring equal extents for all
+runs with equal lengths would lose that distinction.
+
+At `8ef83b922` the fixture proves the law separately and both tables
+satisfy the old shared premise. The regression for #1083 must distinguish
+the tables using `LawfulCells` itself. The changing table must fail on
+the first element replacement, while the fixed table must satisfy all
+the laws and retain both witnesses. Part L3 owes the new clause once
+for the type table supplied to `RealizesProgram`.
 
 This comparison isolates one missing fact about a selector. To lift it
-to the call, the proof still has to establish which edits can reach each
+to the call, #1148 still has to establish which edits can reach each
 base. For a chosen path through slots, keep the binding and the descriptor
 reads of the path to the selected slot. An edit inside the slot uses the
 cell law at a segment step. An edit replacing an ancestor needs a covering
