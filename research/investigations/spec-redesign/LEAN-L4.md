@@ -1521,13 +1521,13 @@ confirmed both transfer checks and the invalid new record. The capture
 passed at function 1 node 3. The first unrealized step was the final return
 at node 6, after releasing the pair again, with a declared read of `p`
 that the body never uses. With the unused entry removed, the
-[run on the merged model](https://github.com/Ming-Research/Whitefoot/actions/runs/48974010189)
-at `82d3a57df` found no unrealized step in this execution despite the
+[run before the corrections](https://github.com/Ming-Research/Whitefoot/actions/runs/48974457881)
+at `6bf2787f4` found no unrealized step in this execution despite the
 invalid new binding. Both runs admitted capturing the other empty
 range's base and both ways of using a claim to capture a reference.
-A claim needs an old value,
-so `claimAtCapture` fills the temporaries once before testing the second
-capture. Such a graph tests the shared realization relation alone.
+A claim needs an old value, so `claimAtCapture` fills the temporaries
+once before testing the second capture. Such a graph tests the shared
+realization relation alone.
 `ReleasedExactlyOnce` separately requires every capture to lead to its
 transfer (`tailCallsTransfer`).
 
@@ -1537,11 +1537,10 @@ empty ranges before joining. Both bases are possible in the analysis.
 Only the one selected on this run may be captured. The corrected
 `refBindMatches` uses `capturedRef?` to identify the argument by its
 temporary and checks both the static location and the actual targets and
-base given by `resolvePlace`. It allows a copy from a different operand
-only outside the reference capture, as when a transfer moves a temporary
-into its parameter. The shared check in `stepActs` requires an ordinary
-write for the reference temporary and permits a claim on the scalar
-temporary in the same row.
+base given by `resolvePlace`. The ordinary copy check still applies when
+a transfer moves a temporary into its parameter. The shared check in
+`stepActs` requires an ordinary write for the reference temporary and
+permits a claim on the scalar temporary in the same row.
 
 #### A referent step in a call or update argument
 
@@ -1551,9 +1550,18 @@ temporary in the same row.
 admitted both the call and the update. Every step realized its node,
 but the callee's first frame disagreed and its valid reference named a
 missing place. Like an explicit binding, a reference argument forms a
-reference (`callStep`, REF-1). `Ev.referentFormed` applies the same TYPE-7 check to its
-`writtenSteps`. A first referent step through an actual reference variable
-is resolved there, so passing a valid alias still works.
+reference (`callStep`, REF-1). `Ev.referentFormed` applies the same TYPE-7
+check to its `writtenSteps`. A first referent step through an actual
+reference variable is resolved there, so passing a valid alias still works.
+
+The proof check at `6bf2787f4` failed just these six expectations. With
+the same fixtures, the [check after both corrections](https://github.com/Ming-Research/Whitefoot/actions/runs/48974454522)
+at `dbad5a998` passed. In function 1, the check of what the capture left
+detected the local reference at node 3 and the wrong range base at node 4.
+Both claims on the reference temporary failed `stepActs` at node 3.
+For both the call and the update, program form ruled out the dead root
+at function 0 node 3. The ordinary captures, the scalar claim and the
+call and update through valid aliases returned 0 without findings.
 
 ### Block B's corrections (#815)
 
