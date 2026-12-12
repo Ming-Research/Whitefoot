@@ -771,31 +771,115 @@ accepts a stuck result. It cannot supply the proposed transfer theorem.
 
 ### What can be proved before the next step (#1032)
 
-Can the comparison use a step from the isolated execution and a write
-from the actual one without assuming either that the member has already
-stepped in the actual execution or that its parent will join? Test the
-following implications separately in Lean against the definitions above.
+Can a write on the actual path be compared with a prospective access
+without an actual next step or a successful join? The tests of the proof
+route excluded a common trace, equality of whole parent aggregates and
+equal handle counts across executions. The [first Lean check](https://github.com/Ming-Research/Whitefoot/actions/runs/48995446563)
+left two goals in the final slot comparison. The [second check](https://github.com/Ming-Research/Whitefoot/actions/runs/48996058955)
+passed after expressing that comparison through the parent's width.
+The [checked lemmas](https://github.com/Ming-Research/Whitefoot/blob/b48b927a47dedae2abba41b2b9c8972e0f4f6be8/proof/Whitefoot/ConcurrencyProof/MemberPlaces.lean)
+are in `Kernel.MemberPlaceProbe` at that revision. They prove the local
+implications below. The applications to arbitrary reachable steps are
+proof proposals. No instance here refutes `MemberPlacesStable`.
 
-* For two covers in different machines, keep the common launch and the
-  two member indices fixed. Given the permitted pair and its denotation
-  facts, an overlap with a write should force the prospective access
-  under a listed accumulation cell. Check whether redirection on that
-  side alone excludes the case.
-* For a handle selected through earlier reads, give agreement on the
-  binding or held state at the start of the selection. Give protection
-  of a frozen root only after establishing that its object lives in the
-  actual machine. Try to derive actual liveness at the end of the chain
-  from these facts and the ownership of stored handles.
-* Two aggregates can differ by a vacant last slot. Reading that slot
-  gives the same result in both. Test a successful `Store.put` instead,
-  at a place apart from the slot. It should preserve existence even if
-  the two parents differ.
+**Two machines.** `different_runs` takes two `AccessCovered` proofs.
+Each machine must list the other direct member of the common launch.
+The members' private roots must be disjoint. The other access writes.
+Given the permitted pairs, sound separation and the meaning of the
+listed cells, it suffices that no original cell covers the prospective
+access. Indeed, in the accumulation case the prospective view access
+has a cell number. The launch fixes its place and every denotation of
+that place. Its concrete cover would put the access under that cell.
+An unresolved access cannot supply that cover. For the ordinary pair
+the two covers descend from disjoint denotations
+(`ov_apart_of_covers` in `OwnProofs/Overlap.lean`).
 
-Discard a route that needs a common trace, equality of the whole
-aggregate, equal handle counts across executions or the actual next
-step. A failure of an intermediate implication is a reason to change
-the proof. A counterexample to `MemberPlacesStable` must also exhibit
-the reachable prefix, its premises and the position or waiting starter.
+`redirected_away` proves the required exclusion for any operand passed
+through a redirect list containing that cell, provided the original
+cell has a program name and every destination has a copy name. If the
+lookup misses, the cell did not cover the operand. If it hits, even
+at a different entry, the result has a copy name. Only one side needs
+this argument. At the common outer launch use `CopyNamesApart` on its
+control and `startMembers` for the destinations. Keep the inherited
+suffix through nested launches. At a waiting starter the relevant
+redirect list is the starter's, before the new children.
+
+The application still needs the actual common launch and the two
+indices. Extract `pairOk` from `runPermits` using the launch length,
+or from `loopPermits`. For a certified loop use
+`steps_hold_of_certificate` and `pairOk_of_firstOverlapping_none`
+in `ConcurrencyProof/Judgments.lean`, with the same relations in
+`SeparationSound`. Obtain the cell and its denotation from
+`SitesFaithfulIn`. Specializing `PermissionSeparates` would require
+both events to occur in one trace, which a launch target need never do.
+
+**An empty slot.** The example after `put_exists` reads slot 1 of
+aggregates with two vacant slots and with just one. Both lookups give
+`none`. Only the former slot exists. This compares two stores, with
+no assertion that an outside step connects them. `put_shape` proves
+that a successful update preserves occupancy and child count wherever
+the written path does not cover the observed path. This includes the
+proper ancestors of a changed field. Applying it to every prefix and
+the last index proves `put_exists` without assuming the parent value
+unchanged. It uses the single-part update lemmas in
+`OpProof/WindowFacts.lean`.
+
+For a step outside the footprint, `FrameWrites` gives equality of
+lookups below the place by downward closure of separation. To give the
+other conjunct of `PlaceAgrees`, compose `put_exists` along the actual
+updates, keeping their emitted writes. Account separately for
+`setRoot`, argument binding and activation drops. At a binding root
+compare activation membership even if no value is present. This leaves
+the three existing frame statements unchanged.
+
+**Earlier reads.** `selected_live` inducts on `SelectsHandle`. Its base
+requires agreement at the selected binding or held state. Its frozen
+case requires agreement at a selected frozen field only given actual
+liveness of the preceding object's identity. In each case `stored_live`
+lifts a handle in a subvalue to a stored root and uses
+`MemberResources` there. The result is actual liveness of the selected
+object. It says nothing about its kind or the equality of handle counts.
+
+Instantiate the source predicate with `ReadIn` on the earlier accesses
+of `SoloRow`. Turn those accesses into needs of the same successful solo
+step. For each frozen link, `HandleSources` also gives isolated liveness.
+Trace the object back to the launch or a creation under this member in
+the isolated execution. This excludes first creation by an outsider.
+Actual liveness at the endpoint excludes a prior end and cleanup by
+freshness and persistence of dead records. Apply `FrozenNeverChanges`
+only on intervals with the object already present and its frozen kind
+established. Account separately for absence and other kinds by the
+machine's creation and release rules. A creation access itself has no
+earlier handle read. Its fresh identity uses the member's origin count.
+
+For a word, recover confinement in the actual machine before a possible
+claim from the creation event and `wordCallsIn` at that prefix. Follow
+the claimant's handle selection backwards through the closed set in
+`handlesConfined`. An outside strand could neither read a private
+binding nor hold a container in that set. This requires excluding
+outside **reads** of private bindings too. The isolated word's
+confinement alone would say nothing about the claimant.
+
+**Applying the local results.** For any intervening step concatenate
+the prefix to the launch, the segment to the step and the suffix to the
+endpoint. Keep the unfinished member and its chain of joining starters
+on this path. Distinguish a separate started context from another branch
+of an enclosing taken site. In the latter case keep the direct siblings
+at the divergence, even if an in-order frame supplies the current origin.
+In the former use value-only starts and context isolation. A binding
+selected through a suspended frame also needs the lifetime of that
+frame, since an activation end need not emit a write. For held state
+retain the actual holder along the chain and use exclusive holding
+across contexts, with the ordinary pair judgment inside a shared block.
+
+First establish protection of the current frame's own bindings. Then
+`MemberPosition.control` compares their contents, so a pre-row reference
+in `LocalTo` can be read in the actual frame. Handle saved return
+destinations and queued program releases at their origins, using the
+equality of frames and filtered queues. Extend `StepsAlone` by the
+successful isolated step for `ObligationsSound` and its enclosing cover.
+For a waiting starter use `MemberSite.Targets` at the actual launch.
+Neither argument takes the finite-prefix comparison as a premise.
 
 ### The active rule at the time of the investigation
 
