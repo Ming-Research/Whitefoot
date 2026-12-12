@@ -4160,6 +4160,85 @@ def wordReferenceArgument (p : RPlace T) : Bool :=
 #guard wordReferenceArgument ⟨.constant "C", []⟩
 #guard !wordReferenceArgument ⟨.constant "C", [.deref]⟩
 
+/-! ### An argument selecting a field after an enum changes variant
+
+At node 1 the variant fact holds when the node begins. Moving the old
+value out and assigning a new one changes what field 0 means before
+the call selects it [REF-1]. Both variants have a field at that path. -/
+
+def replaceThenPassPayload (replacement : Owned) : Lowered :=
+  { prog := [{
+      locals := [("e", "Either", .own), ("old", "Either", .own)],
+      nodes := [
+        nd [.init "e" (.leaf (lit eitherWindow))] [1],
+        nd [.init "old" (.leaf (mv (B "e"))),
+            .assign (B "e") (.leaf (lit replacement)),
+            .call 1 [.ref (at_ "e" [.payload 0 0])] [] none false] [2],
+        nd [.scopeExit [["e", "old"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("p", "Slots<u8>", .ref)], nodes := [nd [retUnit] []] }],
+    facts := [(0, .variant (B "e") 0)] }
+
+def windowAtCall (L : Lowered) : Bool :=
+  match stepAt L (0, 1) with
+  | some (_, f, .ok store _ (.call ..)) =>
+    (Query.variant (B "e") 0).holds cells (valOf [] f.act) store f.act
+  | _ => false
+
+#guard premisesHold (replaceThenPassPayload eitherWindow)
+#guard factsHoldAt (replaceThenPassPayload eitherWindow) (· == 1)
+#guard windowAtCall (replaceThenPassPayload eitherWindow)
+#guard pointsToField (replaceThenPassPayload eitherWindow) "e" true
+#guard realizedThroughout (checkRun (replaceThenPassPayload eitherWindow))
+#guard ((checkRun (replaceThenPassPayload eitherWindow)).of "FrameAgrees").isEmpty
+#guard (checkRun (replaceThenPassPayload eitherWindow)).exit == some 0
+
+#guard premisesHold (replaceThenPassPayload eitherWord)
+#guard factsHoldAt (replaceThenPassPayload eitherWord) (· == 1)
+#guard !windowAtCall (replaceThenPassPayload eitherWord)
+#guard pointsToField (replaceThenPassPayload eitherWord) "e" true
+#guard paramMisfitAt (replaceThenPassPayload eitherWord) (1, 0) "p" "Slots<u8>"
+#eval expectEq "changed variant's first frame disagreement"
+  ((checkRun (replaceThenPassPayload eitherWord)).of "FrameAgrees").head? (some "function 1 node 0")
+#eval expectEq "changed variant's first unrealized step" (firstUnrealized (replaceThenPassPayload eitherWord))
+  (some "function 0 node 1: what it leaves")
+
+/-- A field list alone does not identify a struct in the abstract cells
+[TYPE-2]. Each modified cell still gives Pair its two declared fields,
+but permits a value that has no word there. -/
+def firstFieldTyped (tc : TypeCells T) : Bool :=
+  argsTyped tc { locals := [("x", "Pair", .own)] } { params := [("p", "u64", .ref)] }
+    [.ref (at_ "x" [.field 0])] 0
+
+def scalarWithFields : TypeCells T := { cells with primitive := fun t => t == "Pair" || cells.primitive t }
+def handleWithFields : TypeCells T := { cells with handle := fun t => t == "Pair" || cells.handle t }
+def enumWithFields : TypeCells T :=
+  { cells with variants := fun t => if t == "Pair" then [[]] else cells.variants t }
+
+#guard firstFieldTyped cells
+#guard fitsTy scalarWithFields "Pair" (u 1)
+#guard fitsTy handleWithFields "Pair" (.handle ([], 0))
+#guard fitsTy enumWithFields "Pair" (.agg false 0 .nil)
+#guard !firstFieldTyped scalarWithFields
+#guard !firstFieldTyped handleWithFields
+#guard !firstFieldTyped enumWithFields
+
+/-- Storage descriptor positions have the word type even if a field or
+variant cell also lists that position as a pair [TYPE-12, MSR-1]. -/
+def storageWithFields : TypeCells T :=
+  { cells with
+    fields := fun t => if t == "Ring<u64>" then ["Pair"] else cells.fields t
+    variants := fun t => if t == "Ring<u64>" then [["Pair"]] else cells.variants t }
+
+def pairProjectionTyped (tc : TypeCells T) (s : StepR T) : Bool :=
+  argsTyped tc { locals := [("w", "Ring<u64>", .own)] } { params := [("p", "Pair", .ref)] }
+    [.ref (at_ "w" [s])] 0
+
+#guard fitsTy storageWithFields "Ring<u64>" ringHeadOne
+#guard typeAtPath storageWithFields "Ring<u64>" ringHeadOne [0] == some "u64"
+#guard !pairProjectionTyped { storageWithFields with variants := cells.variants } (.field 0)
+#guard !pairProjectionTyped { storageWithFields with fields := cells.fields } (.payload 0 0)
+
 /-! ### Passing a ring element with a subscript of a different storage type
 
 Both calls pass index 0 below length 1. Only the ring's slot map accounts
