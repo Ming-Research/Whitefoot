@@ -4743,10 +4743,17 @@ def unresolvedWrite : Lowered :=
 
 /-! ## A write through a loop-carried reference [REF-1, REF-2]
 
-The two edges into the head name different fields of the same owner.
-The first iteration assigns through the reference before rebinding it.
-Both fields hold empty windows, so replacing the owner by one of the
-same shape leaves the selected place present and of the right type. -/
+`RowEventsAgree`, through `RowInvalidationSound`. The two edges into the
+head name different fields of the same owner, so the head describes `cur`
+by a cover anchored at the owner. The first iteration assigns through the
+reference before rebinding it. Both fields hold empty windows, so replacing
+the owner by one of the same shape leaves the selected place present and of
+the right type. The patched step writes the owner in place of the field: a
+cover's location selects every place under its anchor (`concretizesB`), so
+the step makes its node's accesses (`accessesMatch`) and realizes its node,
+as every other step of the run does. The analysis keeps `cur` across a write
+at its own captured target (`mayProperPrefix`), and the trace ends it, since
+the owner is a proper prefix of the field it selects. -/
 
 def twoWindows : Owned := strct [empty 1, empty 1]
 
@@ -4813,14 +4820,29 @@ def coverWriteCheck (L : Lowered) : Option (Bool × Bool) := do
 #guard (checkRun writeCoverAnchor).exit == some 0
 #eval expectEq "cover anchor write, row agreement" ((checkRun writeCoverAnchor).of "RowEventsAgree")
   ["function 0 node 4"]
-#eval expectEq "cover anchor write, first unrealized step" (firstUnrealized writeCoverAnchor)
-  (some "function 0 node 4")
+#eval expectEq "cover anchor write, first unrealized step" (firstUnrealized writeCoverAnchor) none
+
+/-- Whether the analysis holds reference variable `x` valid after the node at
+`pt`, and whether the trace holds it valid after the first step there. -/
+def validAfter (L : Lowered) (pt : Pt) (x : String) : Option (Bool × Bool) := do
+  let (m, f, .ok store evs _) ← stepAt L pt | none
+  let (st, _) ← rootFrame m
+  let b ← L.prog[pt.1]?
+  let out ← ((analyzeBody cells (L.pr pt.1) b).pass.outs[pt.2]?).bind id
+  let h ← out.holders.find? (·.name == x)
+  return (h.invalid.isNone, refValid (m.afterRow st.id store evs).trace (.binding f.act x))
 
 /-! ## Separation from the elements of an empty range
 
-The caller passes the same array twice. Only the first parameter is
-written. The second gives a local empty range. Its elements are disjoint
-from the first parameter, but the assignment replaces its base. -/
+`RowEventsAgree`, through `RowInvalidationSound`. The caller passes the same
+array twice. Only the first parameter is written, and the second has no
+entry in the row, so no caller compared the two (`apartOffRowIn`). The second
+gives a local empty range. The derivation's answer that the first parameter
+is apart from that range holds in every store (`Query.holds`), since the
+range selects no element, and the analysis keeps the range across the
+assignment by it (`mayProperPrefix`). The assignment replaces the range's
+base, which ends the range by the trace (`rangePathEnds`). Every step
+realizes its node. -/
 
 def emptyUnderWrite : Lowered :=
   { prog := [{
@@ -4850,7 +4872,85 @@ def emptyUnderWrite : Lowered :=
 #guard agreesIn emptyUnderWrite (1, 1) fun _ s => s
 #guard (checkRun emptyUnderWrite).exit == some 0
 #eval expectEq "empty range, first unrealized step" (firstUnrealized emptyUnderWrite) none
-#eval expectEq "empty range, row agreement" ((checkRun emptyUnderWrite).of "RowEventsAgree") []
+#eval expectEq "empty range, row agreement" ((checkRun emptyUnderWrite).of "RowEventsAgree")
+  ["function 1 node 1"]
+#eval expectEq "empty range, the range after the assignment" (validAfter emptyUnderWrite (1, 1) "r")
+  (some (true, false))
+
+/-! ## A projection that outlives the target it was taken from [REF-1, REF-2]
+
+`StaticValidityIsRefValid` and `FramesAgree`, with no patch: the code is the
+lowering's. `x` enters the loop as a range of `other`, and each edge back
+rebinds it to a range of `arr`, two shapes with no common step, so from the
+second round on the head describes `x` under `arr` by a cover with the
+target identity of the head and `x`. `y = &x^[1].0` is formed before `x` is
+rebound, so the edges back deliver it as that cover extended by the two
+steps, under `x`'s identity. `y` had no location under `arr` at the head
+before, so the head adds the location as it is delivered (`contribute`), and
+on the next arrival it still names `x`'s identity, which now stands for the
+target `x` has on this arrival. The assignment `x^[0] = ...` compares its
+suffix `[0]` with `y`'s `[1].0` as below one target and keeps `y`
+(`mayProperPrefix`). In the third iteration `x` is `arr[1..3]` and `y` is
+`arr[1].0`, formed while `x` was `arr[0..2]`: the assignment replaces
+`arr[1]`, a proper prefix of the place `y` selects. The facts the derivation
+lists hold at the nodes that read them. -/
+
+def outerOf (n : Nat) : Owned := strct [strct [u n], u n]
+
+def staleTarget : Lowered :=
+  { prog := [{
+      locals := [("arr", "Array<Outer>", .own), ("other", "Array<Outer>", .own), ("spare", "Inner", .own),
+        ("first", "bool", .own), ("a1", "bool", .own), ("a2", "bool", .own),
+        ("x", "Range<Outer>", .ref), ("y", "Inner", .ref)],
+      nodes := [
+        nd [.init "arr" (.leaf (lit (full [outerOf 1, outerOf 2, outerOf 3])))] [1],
+        nd [.init "other" (.leaf (lit (full [outerOf 4, outerOf 5])))] [2],
+        nd [.init "spare" (.leaf (lit (strct [u 0])))] [3],
+        nd [.init "first" (.leaf (lit (bool true)))] [4],
+        nd [.init "a1" (.leaf (lit (bool true)))] [5],
+        nd [.init "a2" (.leaf (lit (bool true)))] [6],
+        nd [.formRange "x" (B "other") 0 2] [7],
+        nd [.formRef "y" (B "spare")] [8],
+        nd [.branch (B "a1")] [9, 19],
+        nd [.assign (via "x" [.index "Range<Outer>" 0]) (.leaf (lit (outerOf 9))), .scopeExit []] [10],
+        nd [.read (via "y")] [11],
+        nd [.formRef "y" (via "x" [.index "Range<Outer>" 1, .field 0])] [12],
+        nd [.branch (B "first")] [13, 15],
+        nd [.formRange "x" (B "arr") 0 2] [14],
+        nd [.assign (B "first") (.leaf (lit (bool false))), .scopeExit []] [] (some 8),
+        nd [.formRange "x" (B "arr") 1 3] [16],
+        nd [.branch (B "a2")] [17, 18],
+        nd [.assign (B "a2") (.leaf (lit (bool false))), .scopeExit []] [] (some 8),
+        nd [.assign (B "a1") (.leaf (lit (bool false))), .scopeExit []] [] (some 8),
+        nd [.scopeExit [["arr", "other", "spare", "first", "a1", "a2", "x", "y"]]] [20],
+        nd [retStatus 0] []] }],
+    facts := [(0, .ne 0 1), (0, .le 0 2), (0, .leLen 2 (B "other")), (0, .leLen 2 (B "arr")),
+      (0, .le 1 3), (0, .leLen 3 (B "arr"))] }
+
+/-- The locations the analysis gives reference variable `x` on entry to node
+`j` of function 0. -/
+def locationsAt (L : Lowered) (j : Nat) (x : String) : List (Loc T) :=
+  match L.prog[0]? with
+  | some b =>
+    match ((analyzeBody cells (L.pr 0) b).pass.ins[j]?).bind id with
+    | some a => ((a.holders.find? (·.name == x)).map (·.targets)).getD []
+    | none => []
+  | none => []
+
+#eval expectEq "stale target, rejections" (rejectionsOf staleTarget) []
+#eval expectEq "stale target, premises missed" (premisesMissed staleTarget) []
+#eval expectEq "stale target, judged premises" (judgedPremisesHold staleTarget) true
+#eval expectEq s!"stale target, y at the assignment holds x's identity, of {repr (locationsAt staleTarget 9 "y")}"
+  ((locationsAt staleTarget 9 "y").contains
+    (.cover ⟨.binding "arr", []⟩ (8, "x") [.index "Range<Outer>" 1, .field 0])) true
+#eval expectEq s!"stale target, x at the assignment, of {repr (locationsAt staleTarget 9 "x")}"
+  ((locationsAt staleTarget 9 "x").contains (.cover ⟨.binding "arr", []⟩ (8, "x") [])) true
+#eval expectEq "stale target, exit" (checkRun staleTarget).exit (some 0)
+#eval expectEq "stale target, first unrealized step" (firstUnrealized staleTarget) none
+#eval expectEq "stale target, findings" ((checkRun staleTarget).findings.map fun (k, w) => s!"{k} at {w}")
+  ["RowEventsAgree at function 0 node 9", "FrameAgrees at function 0 node 10",
+   "RowEventsAgree at function 0 node 10", "StaticValidityIsRefValid at function 0 node 10: y",
+   "FrameAgrees at function 0 node 11", "StaticValidityIsRefValid at function 0 node 11: y"]
 
 /-! ## The release list before any pending release
 
