@@ -528,18 +528,23 @@ def fieldStepTyped (tc : TypeCells Ty) (t : Ty) (s : StepR Ty) : Bool :=
     | _ => false
 
 /-- The step at offset `n` in a path selecting slots [OP-4, TYPE-12].
-The descriptor belongs to the actual base. Within elements already
-selected an index or a new range uses offsets alone [TYPE-8]. -/
+A page, segment or window part needs its own storage descriptor
+[REF-4, TYPE-10]. Within elements already selected an index or a new
+range uses offsets alone [TYPE-8]. -/
 def slotStepTyped (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) (n : Nat) : Bool :=
   let base := p.take n
   match b.placeTy tc base, p.steps[n]? with
   | some t, some s =>
+    let descriptor (u : Ty) (supported : Bool) :=
+      (tc.elem t).isSome && t == u && (supported && !base.steps.getLast?.any StepR.selectsElems)
     match s with
     | .deref => n == 0 && (match p.root with | .binding x => b.isRef x | _ => false)
     | .field _ | .payload .. => fieldStepTyped tc t s
     | .measure _ => n + 1 == p.steps.length
     | .index u _ | .range u .. => (tc.elem t).isSome && (base.formsRange || t == u)
-    | .page u _ | .part u _ | .segAll u | .segment u _ => (tc.elem t).isSome && t == u
+    | .page u _ => descriptor u (decide (0 < tc.pageSize t))
+    | .segAll u | .segment u _ => descriptor u (tc.segmented t)
+    | .part u _ => descriptor u (tc.window t)
   | _, _ => false
 
 /-- Slot paths have a typed root and every prefix leads to the type
@@ -572,7 +577,8 @@ variables it binds are declared: a formation's place of the variable's type,
 or a range of its element type (`tyAgrees`), and each binder of a selection
 through a reference of its payload field's type [TYPE-8]; and a creation's
 binding of a type that holds a handle, the type of the handle a creation
-gives [EXEC-2]. -/
+gives [EXEC-2]. An end take names its window and implicitly selects
+the last filled slot, as in `evAccesses` [WIN-2, OP-10, OP-17]. -/
 def evTyped (tc : TypeCells Ty) (prog : Program Ty) (fn : Nat) (b : Body Ty) : Ev Ty → Bool
   | .call f args _ dest tail =>
     match prog[f]? with
@@ -602,6 +608,10 @@ def evTyped (tc : TypeCells Ty) (prog : Program Ty) (fn : Nat) (b : Body Ty) : E
       let p := base.extend [.range tb lo hi]
       stepsTyped tc b p && tyAgrees tc p tb t
     | _, _ => false
+  | .pop base _ =>
+    match b.placeTy tc base with
+    | some t => stepsTyped tc b (base.extend [.part t .last])
+    | none => false
   | .selectRef p v bs =>
     match b.placeTy tc p with
     | some tp =>

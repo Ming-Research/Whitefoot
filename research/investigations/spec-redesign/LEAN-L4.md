@@ -1899,8 +1899,8 @@ Part 1 assigns the facts as follows.
   modulo cases for offsets below capacity. The bound applies to all
   element storage and leaves the separate injectivity conditions intact.
   No extra traversal of a window is needed in `fitsTy`.
-- L6 supplies `callsTyped` for the listed paths and the implicit range
-  step of `formRange`. `stepsTyped_of_callsTyped`, `slot_path_typed`
+- L6 supplies `callsTyped` for the listed paths, the implicit range step
+  of `formRange` and the last slot of `pop`. `stepsTyped_of_callsTyped`, `slot_path_typed`
   and `slot_base_typed` give the root, prefix and storage checks.
   Each slot base has an element type [OP-4, TYPE-12]. An index or slice
   in already selected elements uses offsets. For a live owner use
@@ -1916,6 +1916,21 @@ Part 1 assigns the facts as follows.
   empty slot. `slotRootTyped` now uses the first match too.
   Item 942 also rules out duplicate parameters in `namesFormed`.
   The fixture checks both exclusions independently.
+- [48979498698](https://github.com/Ming-Research/Whitefoot/actions/runs/48979498698)
+  on `6fdabd7d2` exposed two gaps in that L6 premise. In `pageRead`,
+  selecting page zero twice passed `stepsTyped`. The first selection
+  kept the storage type in `stepTy` but gave `selStep` a list of places.
+  An index reached the initialized slot. A second page selection failed
+  to resolve and the read got stuck. Page, segment and window part steps
+  now require a descriptor of the corresponding kind from L3's cells
+  [TYPE-10, REF-4, OP-4]. An index or slice still uses offsets within
+  the selected elements.
+  In `popResult`, both a window and a three-word struct fit their types.
+  The window yielded 7 and its length fell to zero. The struct had no
+  last slot and the row got stuck. The written base alone passed
+  `callsTyped` even for the struct. `evTyped` now checks the entire path
+  through the implicit `.part t .last` that `evAccesses` consumes
+  [WIN-2, OP-10, OP-17]. This also rules out arrays and selected pages.
 - L2 supplies `EdgeInputs` for `ReleaseFixedPerEdge` and its two clauses.
   `releaseInputsFormed` requires unique names across the scopes of an
   exit, unique covered fields per consuming event, cleanup before reuse

@@ -207,7 +207,7 @@ theorem slot_base_typed {tc : TypeCells Ty} {b : Body Ty} {p : RPlace Ty}
     refine ⟨t, rfl, ?_⟩
     cases s <;> simp [StepR.baseTy?] at hu <;> subst u <;>
       simp only [slotStepTyped, hs, h, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at ht <;>
-      first | exact ht | exact ⟨ht.1, Or.inr ht.2⟩
+      first | exact ht | exact ⟨ht.1.1, Or.inr ht.1.2⟩
 
 omit [DecidableEq Ty] in
 private theorem select_none (tc : TypeCells Ty) (v : Valuation) (s : Store) (rest : List (StepR Ty)) :
