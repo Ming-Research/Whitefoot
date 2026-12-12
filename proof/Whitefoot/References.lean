@@ -640,28 +640,22 @@ def contribute (tgt : Nat × String) (cur : List (Loc Ty)) (l : Loc Ty) : List (
 -- spec REF-1 6de942247a5ca78e
 -- spec REF-1 21d4358c077a9688
 -- spec REF-2 ad60202307824531
-/-- What the backedges of loop head `h` add to the description `cur` the head
-holds in this round, joined into what they added in the rounds before,
-`old`: for each reference variable in scope at the head, the locations a
-structural backedge delivers after its scope-exit invalidations that the
-head's description does not hold, each a contribution (`contribute`), and the
-validity a backedge ends of a variable the head holds valid. A backedge whose
-state does not bind the variable delivers no location and has it not valid
-(`unboundOnEdge`). A variable no continuing path of the loop rebinds is
-delivered as the head holds it and adds no location, so only a rebound
-variable has a description here. A rebound variable's cover has the current
+/-- The description at loop head `h` of each reference variable in scope
+there, after one more round of contributions: the current description, joined
+with what each structural backedge delivers after its scope-exit
+invalidations; validity meets over the entering and every backedge. A
+backedge whose state does not bind the variable delivers no location and has
+it not valid (`unboundOnEdge`). A rebound variable's cover has the current
 target identity `(h, name)`, distinct for the arbitrary iteration; equal
 covers alone establish neither equal nor disjoint targets. -/
-def headerHolders (old cur : List (Holder Ty)) (h : Nat) (backs : List (AState Ty)) : List (Holder Ty) :=
-  cur.map fun g =>
-    let was : Holder Ty := (old.find? (·.name == g.name)).getD { name := g.name, targets := [] }
-    backs.foldl (fun acc s =>
+def headerHolders (cur : List (Holder Ty)) (h : Nat) (backs : List (AState Ty)) : List (Holder Ty) :=
+  backs.foldl (fun acc s =>
+    acc.map fun g =>
       let b := (s.holders.find? (·.name == g.name)).getD (unboundOnEdge { name := g.name, targets := [] })
-      { acc with targets := (b.targets.filter fun l => !g.targets.contains l).foldl (contribute (h, g.name)) acc.targets,
-                 invalid := match acc.invalid, g.invalid with
-                   | some w, _ => some w
-                   | none, none => b.invalid
-                   | none, some _ => none }) was
+      { g with targets := b.targets.foldl (contribute (h, g.name)) g.targets,
+               invalid := match g.invalid with
+                 | some w => some w
+                 | none => b.invalid }) cur
 
 /-- The states before and after each node of one pass, and its rejections. -/
 structure PassOut (Ty : Type) where
@@ -669,57 +663,26 @@ structure PassOut (Ty : Type) where
   outs : List (Option (AState Ty))
   rejections : List OwnRejection
 
-/-- The description on entry to loop head `h` of each reference variable in
-scope on its entering edges: what the entering edges deliver in this round,
-the seed, joined with what the header's backedges added in the rounds before,
-`summary`'s, each location a contribution (`contribute`); it is valid where
-the entering edges hold it valid and no backedge ended it. The entering
-description is read anew in every round, so what an earlier or an enclosing
-loop's summary changes of it reaches the header [REF-1], and a location a
-round before delivered that the entering edges no longer deliver is not
-kept: a variable the loop does not rebind holds at the head what enters. -/
-def enterHolders (h : Nat) (enter : List (Holder Ty)) (summary : List (Holder Ty)) : List (Holder Ty) :=
-  enter.map fun e =>
-    match summary.find? (·.name == e.name) with
-    | some g =>
-      { e with targets := g.targets.foldl (contribute (h, e.name)) e.targets,
-               invalid := match e.invalid with
-                 | some w => some w
-                 | none => g.invalid }
-    | none => e
-
-/-- A header's summary after a round: what the round's backedges added to
-each variable the head held (`headerHolders`), and, as it was, the summary of
-each variable the head did not hold in this round. None is dropped, so a
-round adds a variable, adds a root to one, turns a root's shape into a cover,
-shortens a cover or ends a validity, and does not narrow what the backedges
-added [REF-1]. -/
-def keepHolders (old new : List (Holder Ty)) : List (Holder Ty) :=
-  old.map (fun g => (new.find? (·.name == g.name)).getD g) ++ new.filter fun n => !old.any (·.name == n.name)
+/-- The holders a head's summary gives in place of the entering ones. -/
+def overrideHolders (enter : List (Holder Ty)) (summary : List (Holder Ty)) : List (Holder Ty) :=
+  enter.map fun h => (summary.find? (·.name == h.name)).getD h
 
 /-- One forward pass in source order. A node's state joins its forward
 predecessors' (`joinLive`, `joinEdges`), whose disagreement is LIV-1's
 rejection at every join, a loop head included; a loop head takes its entering
 edges' joined liveness, judged against the backedges by `loopAgreement`, and
-for its reference variables the entering edges' descriptions joined with
-what the summary `extra` holds of its backedges (`enterHolders`). The entry
-node's state is the entry state, which is what enters a loop whose head it
-is: its reference variables' descriptions are joined with that header's
-summary in the same way. -/
+the summary `extra` gives for its reference variables. -/
 def runPass (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty)
     (extra : List (Nat × List (Holder Ty))) : PassOut Ty :=
   (List.range b.nodes.length).foldl (fun acc j =>
     let c : Ctx Ty := { tc, pr, body := b, node := j, counted := countedAt b j }
     let ps := (preds b j).filterMap fun i => (acc.outs[i]?).bind id
     let joined : List (Holder Ty) := joinEdges (ps.map (·.holders))
-    let summary : List (Holder Ty) := ((extra.find? (·.1 == j)).map (·.2)).getD []
     let (inSt, jr) : AState Ty × List OwnRejection :=
-      if j == 0 then
-        let s := entryState b
-        ({ s with holders := enterHolders j s.holders summary }, [])
+      if j == 0 then (entryState b, [])
       else if (heads b).contains j then
         let (s, rs) := joinLive c ps
-        ({ s with holders := enterHolders j joined summary }, rs)
+        ({ s with holders := overrideHolders joined (((extra.find? (·.1 == j)).map (·.2)).getD []) }, rs)
       else
         let (s, rs) := joinLive c ps
         ({ s with holders := joined }, rs)
@@ -759,44 +722,19 @@ def Ev.places : Ev Ty → List (RPlace Ty)
   | .branch p => [p]
   | _ => []
 
-/-- The reference variables an event can bind, the root its locations can
-have besides those of the variables it reads through, and the most steps by
-which a location it binds is longer than the longest the state held. Only a
-formation, a range formation and an arm through a reference bind one. -/
-def Ev.refBounds : Ev Ty → List String × List SRoot × Nat
-  | .formRef r p => ([r], [p.root], p.steps.length)
-  | .formRange r p _ _ => ([r], [p.root], p.steps.length + 1)
-  | .selectRef p _ bs => (bs.map (·.1), [p.root], bs.length * (p.steps.length + 1))
-  | _ => ([], [], 0)
-
 -- spec REF-1 5a0bc9d191aa9ec4
-/-- A bound on the rounds the header summaries need, from the body as
-written. A header's summary holds what its backedges added for each of at
-most `names` reference variables, the reference parameters and the names the
-events bind, with locations of at most `roots` roots, the reference
-parameters' targets and the roots the binding events write: `slots`
-descriptions of one root in all. A round that changes a summary adds a
-variable, ends a validity, adds a root to a description, turns a root's shape
-into a cover once, or shortens a cover's prefix. A location a pass delivers
-is at most `grow` steps longer than the longest location of the summaries the
-pass started from, a shape enters a summary only where a root is added, and a
-cover's prefix is a prefix of a shape it replaces, so no prefix is longer
-than `grow * (slots + 1)`. The procedure therefore ends without a pass count,
+/-- A bound on the rounds the header summaries need: each round that changes
+a description adds one of finitely many roots, turns a root's static shapes
+into a cover once, or shortens a cover's prefix, whose length is bounded by
+the steps the body writes. The procedure therefore ends without a pass count,
 timeout or budget that could decide a verdict. -/
 def summaryFuel (b : Body Ty) : Nat :=
-  let evs := b.nodes.flatMap (·.evs)
-  let names := (b.params.filter (·.2.2 == .ref)).length + (evs.map fun e => e.refBounds.1.length).foldl (· + ·) 0
-  let roots := (b.params.filter (·.2.2 == .ref)).length + (evs.map fun e => e.refBounds.2.1.length).foldl (· + ·) 0
-  let grow := (evs.map fun e => e.refBounds.2.2).foldl (· + ·) 0
-  let slots := b.nodes.length * names * roots
-  2 * b.nodes.length * names + slots * (grow * (slots + 1) + 2) + 2
+  let bindings := b.params.length + b.locals.length + 1
+  let steps := (b.nodes.flatMap fun n => n.evs.flatMap Ev.places).foldl (fun a p => a + p.steps.length) 0
+  bindings * bindings * (steps + 2) * (b.nodes.length + 1) + 2
 
 /-- Passes until every header's summary settles: the last pass, the settled
-summaries, and whether they settled within `fuel` rounds. A header's summary
-holds what its backedges added to the descriptions its head held: each round
-joins into it what the pass's backedges deliver beyond the head's description
-(`headerHolders`) and keeps the rest (`keepHolders`), and the next pass joins
-it with what then enters the head (`enterHolders`). -/
+summaries, and whether they settled within `fuel` rounds. -/
 def settle (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty) :
     Nat → List (Nat × List (Holder Ty)) → PassOut Ty × List (Nat × List (Holder Ty)) × Bool
   | 0, extra => (runPass tc pr b extra, extra, false)
@@ -804,8 +742,7 @@ def settle (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty) :
     let po := runPass tc pr b extra
     let extra' := (heads b).map fun h =>
       let cur := (((po.ins[h]?).bind id).map (·.holders)).getD []
-      let old := ((extra.find? (·.1 == h)).map (·.2)).getD []
-      (h, keepHolders old (headerHolders old cur h ((backPreds b h).filterMap fun e => (po.outs[e]?).bind id)))
+      (h, headerHolders cur h ((backPreds b h).filterMap fun e => (po.outs[e]?).bind id))
     if extra' == extra then (po, extra, true) else settle tc pr b n extra'
 
 /-- The analysis of a body: its settled pass, its rejections and whether the
