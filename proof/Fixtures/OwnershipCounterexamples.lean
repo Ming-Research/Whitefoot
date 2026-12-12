@@ -5304,26 +5304,34 @@ def sliceArgument (kind : SliceCall) (hi : Nat) : Lowered :=
 
 /-- The named binding and static locations must still match. Inspect the
 actual argument or temporary and the argument check at the call node. -/
-def sliceArgumentChecks (kind : SliceCall) (hi : Nat) : Option (Bool × Option String) := do
+def sliceArgumentChecks (kind : SliceCall) (hi : Nat) : IO Unit := do
   let l := sliceArgument kind hi
-  guard (premisesHold l && coveredAt l 1 4 "cur" && factsHoldAt l (· == 4))
-  let (m, f, .ok store rows ctl) ← stepAt l (1, 4) | none
-  let (c, a, node) ← nodeAt? cells l.prog l.pr 1 4
-  guard (boundRefsHeld c id m.store f.act a node.evs store &&
-    refBindsMatch c id m.store f.act a node.evs rows)
-  let .range _ [_] ← (match ctl with
+  expectNone "argument premises" (premisesMissed l)
+  unless judgedPremisesHold l do
+    expectNone "rejections" (rejectionsOf l)
+    expectEq "accepted, formed, apart" (accepted cells l.pr l.prog, programFormed cells l.pr l.prog,
+      programArgsApart cells l.pr l.prog) (true, true, true)
+  expectEq "cover and facts at node 4" (coveredAt l 1 4 "cur", factsHoldAt l (· == 4)) (true, true)
+  let some (m, f, .ok store rows ctl) := stepAt l (1, 4) | throw (IO.userError "no call step")
+  let some (c, a, node) := nodeAt? cells l.prog l.pr 1 4 | throw (IO.userError "no call node")
+  expectEq "named binding and static locations" (boundRefsHeld c id m.store f.act a node.evs store,
+    refBindsMatch c id m.store f.act a node.evs rows) (true, true)
+  let arg := match ctl with
     | .call _ args _ _ => args.lookup "p"
     | .scopeExit .. => store.root? (.binding f.act (tempName "arg" 1))
-    | _ => none) | none
-  return (callArgsMatch c l.prog id m.store store f.act a node.evs rows ctl &&
-    tailArgsHeld c id store f.act a node.evs, firstUnrealized l)
+    | _ => none
+  let some (.range _ [_]) := arg | throw (IO.userError "expected one element in the argument")
+  let ok := callArgsMatch c l.prog id m.store store f.act a node.evs rows ctl &&
+    tailArgsHeld c id store f.act a node.evs
+  expectEq "argument and first unrealized step" (ok, firstUnrealized l)
+    (if hi == 1 then (true, none) else (false, some "function 1 node 4: what it leaves"))
 
-#eval expectEq "direct slice arguments after shortening"
-  ([SliceCall.ordinary, .update, .tail].map fun k => sliceArgumentChecks k 1)
-  (List.replicate 3 (some (true, none)))
-#eval expectEq "overlong direct slice arguments after shortening"
-  ([SliceCall.ordinary, .update, .tail].map fun k => sliceArgumentChecks k 2)
-  (List.replicate 3 (some (false, some "function 1 node 4: what it leaves")))
+#eval sliceArgumentChecks .ordinary 1
+#eval sliceArgumentChecks .ordinary 2
+#eval sliceArgumentChecks .update 1
+#eval sliceArgumentChecks .update 2
+#eval sliceArgumentChecks .tail 1
+#eval sliceArgumentChecks .tail 2
 
 /-! ## The subscript cell a reference formation uses
 
