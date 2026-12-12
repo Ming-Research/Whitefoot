@@ -1112,6 +1112,36 @@ that applies `OverlapSound` or `SameOrDisjointSound` at a frame obtains
 | F | `SuspendedFramesAgree` | its hypothesis `SuspendedAgree`, each waiting frame's `FrameAgreesAt` |
 | G | the statements that take `FramesAgree` | `FramesAgree`'s `AllAgree`, as above |
 
+### Block H's instances in item 942
+
+The Lean model admits two inputs that the draft excludes. The `proof`
+check on `cab8eb8d9` ([run 48963896039](https://github.com/Ming-Research/Whitefoot/actions/runs/48963896039/job/150599177206))
+failed on the three observations below in
+`proof/Fixtures/OwnershipCounterexamples.lean`. The guards on the programs
+and the steps passed. These are runs of the model with the fixtures'
+lowering. Neither input needs a change to a source judgment.
+
+- `repeatedHandleParam` creates two objects and passes both handles by
+  value to two parameters named `p`. The row carries both handles, so
+  `RowsKeepHandles` holds at the call. At the callee's entry the first
+  object is live with count 1 and `handlesHeld` is 0. The entry returns
+  status 0 with no end of the first handle. The ordinary frame checks
+  report no finding. The same two assertions failed on `d62d47335`
+  ([run 48963572189](https://github.com/Ming-Research/Whitefoot/actions/runs/48963572189/job/150598140681)).
+  `controlMatches` compares the names with `Body.boundNames`, which repeats
+  `p`. In `Interpreter.lean`, `bindArgs` writes both arguments to that one
+  root. [TYPE-6] excludes two value parameters of one spelling in one
+  signature. The earlier `twiceDeclared` probe below checked frame
+  agreement, which does not count handles.
+- `primitiveHandleCells` changes only the primitive flag of `Shared` in
+  `returnLiveHandle`. With the ordinary cells that program fails
+  `programReleasesOwners`. With the changed cells the return satisfies it
+  and both rows satisfy `stepRealizes`, yet the binding left at the
+  return has `releaseWork = true`. The return premise reads
+  `TypeCells.primitive` and `fitsF` admits a handle by `TypeCells.handle`.
+  The subscript, range, page and segment laws are unchanged. [TYPE-12]
+  assigns primitives and handles separate rows.
+
 ## Block H's proofs: the method for item 942
 
 What item 821 found the proofs need, from the model, before writing them:
