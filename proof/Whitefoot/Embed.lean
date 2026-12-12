@@ -23,14 +23,14 @@ open Lean Elab Term Meta
 
 /-- The value of a term of type `List Nat`, evaluated as native code. -/
 unsafe def evalNatsUnsafe (e : Expr) : MetaM (List Nat) :=
-  evalExpr (List Nat) (mkApp (mkConst ``List [levelZero]) (mkConst ``Nat)) e
+  evalExpr (List Nat) (mkApp (mkConst ``List [Level.zero]) (mkConst ``Nat)) e
 
 @[implemented_by evalNatsUnsafe]
 def evalNats (_e : Expr) : MetaM (List Nat) := throwError "not evaluated"
 
 /-- The literal list of the value of a term of type `List Nat`. -/
 elab "nats% " t:term : term => do
-  let ty := mkApp (mkConst ``List [levelZero]) (mkConst ``Nat)
+  let ty := mkApp (mkConst ``List [Level.zero]) (mkConst ``Nat)
   let e ← elabTermEnsuringType t ty
   synthesizeSyntheticMVarsNoPostponing
   let e ← instantiateMVars e
@@ -39,14 +39,14 @@ elab "nats% " t:term : term => do
 
 /-- The value of a term of type `List String`, evaluated as native code. -/
 unsafe def evalStringsUnsafe (e : Expr) : MetaM (List String) :=
-  evalExpr (List String) (mkApp (mkConst ``List [levelZero]) (mkConst ``String)) e
+  evalExpr (List String) (mkApp (mkConst ``List [Level.zero]) (mkConst ``String)) e
 
 @[implemented_by evalStringsUnsafe]
 def evalStrings (_e : Expr) : MetaM (List String) := throwError "not evaluated"
 
 /-- The literal list of the value of a term of type `List String`. -/
 elab "strs% " t:term : term => do
-  let ty := mkApp (mkConst ``List [levelZero]) (mkConst ``String)
+  let ty := mkApp (mkConst ``List [Level.zero]) (mkConst ``String)
   let e ← elabTermEnsuringType t ty
   synthesizeSyntheticMVarsNoPostponing
   let e ← instantiateMVars e

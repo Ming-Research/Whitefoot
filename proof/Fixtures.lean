@@ -15,6 +15,7 @@ import Fixtures.CertificatesTesting
 import Fixtures.RelRead
 import Fixtures.Syntax
 import Fixtures.SyntaxStatementChecks
+import Fixtures.TablesChecks
 import Fixtures.RenderLexChecks
 import Fixtures.Rows
 import Fixtures.Invariants

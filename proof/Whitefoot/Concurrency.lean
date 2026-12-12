@@ -199,7 +199,7 @@ def SitesFaithfulIn {C P Q : Type} [Code C P] (c : C) (J : Judges Q) (V : Views 
 reference written to a whole root selects, with a range's base. -/
 def RowEvent.places (es : List RowEvent) : List Place :=
   es.flatMap fun
-    | .access a => [a.place]
+    | .access a _ => [a.place]
     | .refBind _ ts b => ts ++ b.toList
 
 /-- The places a control names, as its row names them. -/
