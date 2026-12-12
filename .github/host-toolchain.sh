@@ -51,20 +51,25 @@ here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 dir=${HOST_TOOLCHAIN_DIR:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}/host-toolchain}
 limit=${HOST_TOOLCHAIN_LIMIT:-600}
 
-# The apt.llvm.org source of the major, then the install of the packages named
-# without recommended packages, then a link from each name in LINKS to its
-# versioned binary under /usr/bin. The key's URL and path are the ones
-# apt.llvm.org's installer uses. The source is written as a one-line file, not
-# the installer's deb822 file, because the installer (llvm.sh) installs a fixed
-# list that includes lldb and clangd and takes no package list. The suite is
-# named after the release's codename, read where the command runs.
+# The hosted Ubuntu image's sources supply dependencies. Only those sources
+# and the signed apt.llvm.org entry for the pinned major are needed. APT
+# refreshes and installs from that pair, keeping the runner's other indexes
+# in place. Each installed tool is linked to its versioned binary.
 install_chain() {
-    printf '%s' "curl -fsSL -o '$dir/llvm-snapshot.gpg.key' https://apt.llvm.org/llvm-snapshot.gpg.key \
+    ubuntu_sources=/etc/apt/sources.list.d/ubuntu.sources
+    apt_sources=$dir/apt-sources
+    apt_options="-o Dir::Etc::sourcelist=$ubuntu_sources -o 'Dir::Etc::sourceparts=$apt_sources'"
+    printf '%s' "echo 'host toolchain: configuring the LLVM $1 package source' \
+&& (test -s '$ubuntu_sources' || { echo 'host toolchain: missing or empty Ubuntu source list: $ubuntu_sources' >&2; exit 1; }) \
+&& mkdir -p '$apt_sources' \
+&& curl -fsSL -o '$dir/llvm-snapshot.gpg.key' https://apt.llvm.org/llvm-snapshot.gpg.key \
 && sudo install -m 0644 '$dir/llvm-snapshot.gpg.key' /etc/apt/trusted.gpg.d/apt.llvm.org.asc \
 && . /etc/os-release \
-&& echo \"deb [signed-by=/etc/apt/trusted.gpg.d/apt.llvm.org.asc] https://apt.llvm.org/\$VERSION_CODENAME/ llvm-toolchain-\$VERSION_CODENAME-$1 main\" | sudo tee /etc/apt/sources.list.d/apt.llvm.org.list > /dev/null \
-&& sudo apt-get update \
-&& sudo apt-get install -y --no-install-recommends $2"
+&& echo \"deb [signed-by=/etc/apt/trusted.gpg.d/apt.llvm.org.asc] https://apt.llvm.org/\$VERSION_CODENAME/ llvm-toolchain-\$VERSION_CODENAME-$1 main\" > '$apt_sources/apt.llvm.org.list' \
+&& echo 'host toolchain: updating Ubuntu and LLVM package indexes' \
+&& sudo apt-get $apt_options -o APT::Update::Error-Mode=any --no-list-cleanup update \
+&& echo 'host toolchain: installing $2' \
+&& sudo apt-get $apt_options install -y --no-install-recommends $2"
     for name in $3; do
         printf ' && sudo ln -sf %s /usr/bin/%s' "'/usr/bin/$name-$1'" "$name"
     done

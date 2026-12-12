@@ -19,17 +19,14 @@ target was `sched-smoke`, whose second idle helper failed the watch assertion
 on the experimental `par-threads` branch. That assertion is absent from the
 current main-line scheduler. [November job](https://github.com/Ming-Research/Whitefoot/actions/runs/45697468552/job/139498509691).
 
-The proposed correction gives the LLVM installer an explicit APT source list
-consisting of the hosted image's Ubuntu sources and the signed apt.llvm.org
-entry. Selecting these sources addresses the observed dependency on an
-unrelated package index. A retry still depends on that index, and a runtime-only
-change leaves the other consumers of the shared installer exposed. Gate
-commit `dae7098a29e3` used the Ubuntu-only form of source selection before the
-apt.llvm.org installer was introduced.
+The shared LLVM installer uses the hosted image's Ubuntu sources and the
+signed apt.llvm.org entry for both APT phases. A retry would still depend on
+the unrelated index, and a runtime-only change would leave the other consumers
+of the installer exposed. Gate commit `dae7098a29e3` used the Ubuntu-only form
+of source selection before the apt.llvm.org installer was introduced.
 
-The correction fails its check if either APT phase still uses the runner's
-default source directory, if the hosted runtime cannot build and run with the
-selected sources, or if a needed source fails and the install still reports
-success. The observed Microsoft 403 is evidence of the original failure. A
-successful hosted run with the limited source list can establish that the
-installer no longer requests that index, even when the index is available.
+The install command self-test checks the source settings for both APT phases
+in all three modes and requires strict index updates. It failed against the
+unrestricted installer at `baba0596ef68`. The hosted runtime run checks that
+the selected sources can supply the toolchain and that the C tests can run
+with it. [Regression check before the fix](https://github.com/Ming-Research/Whitefoot/actions/runs/48990031433/job/150682218685).
