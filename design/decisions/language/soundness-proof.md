@@ -61,8 +61,10 @@ Part L4's proofs are split into blocks under `proof/Whitefoot/OwnProofs/`, and a
 - rejected: an agent proposed four items, the static blocks together, the frame invariant's three together, and its consequences with the release once; the owner rejected it, because only three items could be in progress at once and the frame invariant's item, the longest, would set the time.
 - rejected: an agent proposed proving all 21 statements of part L4 in one item; the owner rejected it, because one long item uses none of the parallel work the three accounts allow.
 
-### decision l4-block-d-is-proved-in-eight-parts
-Part L4's block D is proved in eight parts, each an item; a part reads a merged part's lemmas and a part written beside it only through its statement as a premise.
+### decision l4-block-d-is-proved-in-ten-parts
+Part L4's block D is proved in ten parts, each an item; a part reads a merged part's lemmas and a part written beside it only through its statement as a premise.
+- replaced: part 6, what an access keeps, as one item with the shared corrections its research found was on main; the architect changed it for the owner, because the corrections reach main first and the two statements' proofs are written at once.
+- rejected: an agent proposed part 6's corrections as one item and both of its statements as another; the architect rejected it for the owner, because that item, about two thousand lines, would be the group's longest, and the two proofs could not be written at once.
 - replaced: the two step theorems, with the shared corrections their research found, as one item was on main; the architect changed it for the owner, because those corrections would reach main only with about 2300 lines of proof, and the two proofs could not be written at once.
 - rejected: an agent proposed the corrections as one item and the two step theorems together as another; the architect rejected it for the owner, because that item, about 2300 lines, would be the block's longest, and both theorems would stall together.
 - rejected: an agent proposed three items for block D: its corrections, `RowEventsAgree` whole and the two step theorems; the owner rejected it, because the item proving the whole statement, about three thousand lines, would be the chapter's longest and set its time.
@@ -189,3 +191,12 @@ Part L4's overlap judgment overlaps places a resolution never forms: a referent 
 ### decision lean-model-forms-pages-and-segments-only-over-their-storage
 The Lean model forms a page reference only over paged storage, and a segment index or `all` only over a run of segments (`TypeCells.segmented`), as REF-4 states.
 - rejected: an agent proposed leaving formation as it was and requiring an injective slot map of every type with elements; the owner rejected it, because the concurrent hash map's entries view is not injective, so that premise could likely not be proved.
+
+### decision l4-part-five-proves-an-access-keeps-what-selections-read
+Part L4's `RowAccess.Keeps` says an access writes neither the holder's binding nor a place its selection is read at; block D's part 5 proves it, and part 6 speaks of stores alone.
+- rejected: an agent proposed that part 6 prove that clause from the checker's judgment, part 5's conclusion left as it was; the architect rejected it for the owner, because the merged skeleton would first follow every reference valid so far, and parts 4 and 5 would be restated with it.
+
+### decision lean-model-leaves-references-to-descriptor-words-out
+Part L4's model gives a storage's descriptor words no typed position, and its premise `measuresKept` takes no reference bound or passed at a measure.
+- rejected: an agent proposed a frame invariant conjunct that a reference a frame may write through selects no descriptor word; the architect rejected it for the owner, because every block keeping the invariant, merged ones too, would prove it kept, some hundreds to a thousand lines more.
+- rejected: an agent proposed a statement of its own, with an induction over every step, that no write lands on a descriptor word; the architect rejected it for the owner, because it repeats each block's proofs by kind of step, a form the owner refused for the release block.
