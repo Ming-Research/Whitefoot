@@ -6,7 +6,10 @@ import sys
 from pathlib import Path
 
 
-STAGE_CALL = re.compile(r'''[ \t]*stage_script[ \t]+(?:windows-corpus|'windows-corpus'|"windows-corpus")(?=[ \t<]|$)''')
+STAGE_CALL = re.compile(
+    r'''(?P<indent> *)[ \t]*stage_script[ \t]+'''
+    r'''(?:windows-corpus|'windows-corpus'|"windows-corpus")(?=[ \t<]|$)'''
+)
 FILTER = re.compile(r"(?:[a-zA-Z_][a-zA-Z_0-9]*::)+")
 IO_WORKFLOW = Path(__file__).resolve().parents[1] / "workflows" / "io-hosts.yml"
 
@@ -19,9 +22,11 @@ def windows_filters(workflow):
     index, call = calls[0]
     if not re.fullmatch(r"[ \t]*<<[ \t]*'STAGE'[ \t]*", lines[index][call.end():]):
         raise ValueError("expected the windows-corpus stage to open a quoted STAGE here-document")
+    # YAML removes the block indentation. Bash then needs the exact delimiter.
+    closing = call["indent"] + "STAGE"
     body = []
     for line in lines[index + 1:]:
-        if line.strip() == "STAGE":
+        if line == closing:
             break
         body.append(line)
     else:
