@@ -86,6 +86,8 @@ def rows : List TRow := [
   { name := "E", variants := [["u64", "u64"], ["u64", "u64"]] },
   { name := "Slots<E>", elem := some "E", window := true, rangeKind := some .contiguous },
   { name := "Top", fields := ["Slots<E>", "Slots<E>"] },
+  { name := "SlotChoice", variants := [["Slots<u64>"], ["Ring<u64>"]] },
+  { name := "ChoicePair", fields := ["SlotChoice", "SlotChoice"] },
   { name := "BoxHandle", fields := ["Box<u64>", "Shared"] },
   { name := "Either", variants := [["Slots<u8>"], ["u64"]] }]
 

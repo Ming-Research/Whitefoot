@@ -6068,4 +6068,74 @@ def emptyAliasFit (first second : T) : Option (List String × Bool) := do
 #eval expectEq "window at formation" (emptyAliasFit "Slots<u64>" "Range<u64>") (some (["callsTyped"], true))
 #eval expectEq "window at both" (emptyAliasFit "Slots<u64>" "Slots<u64>") (some (["callsTyped"], false))
 
+/-! ### A payload below a cover after rebinding the scrutinee (#1137)
+
+On entry to node 5, p names field 0. The loop may have moved cur to
+field 1. The first binding copies cur into p and the second uses p's
+first variant. The two windows have the same length and element type
+but different slot maps. -/
+
+def choiceAfterRebind (moveCursor : Bool) : Lowered :=
+  let left := strct [storage 1 2 0 [some (u 7), none]]
+  let right := Owned.agg false 1 (.full (storage 1 2 1 [none, some (u 7)]) .nil)
+  { prog := [{
+      locals := [("t", "ChoicePair", .own), ("more", "bool", .own),
+        ("cur", "SlotChoice", .ref), ("p", "SlotChoice", .ref), ("r", "u64", .ref)],
+      nodes := [
+        nd [.init "t" (.leaf (lit (strct [left, right]))),
+          .init "more" (.leaf (lit (bool moveCursor)))] [1],
+        nd [.formRef "p" (at_ "t" [.field 0]), .formRef "cur" (at_ "t" [.field 0])] [2],
+        nd [.branch (B "more")] [3, 5],
+        nd [.formRef "cur" (at_ "t" [.field 1])] [4],
+        nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit []] [] (some 2),
+        nd [.formRef "p" (via "cur"), .formRef "r" (via "p" [.payload 0 0, .index "Slots<u64>" 0])] [6],
+        nd [.scopeExit [["t", "more", "cur", "p", "r"]]] [7],
+        nd [retStatus 0] []] }],
+    facts := [(0, .variant (via "p") 0)] }
+
+/-- The lowering lists facts per function. Give the judgments only the
+answer at the node where the fact holds, including in stepRealizes. -/
+def choiceAtNode (L : Lowered) (fn j : Nat) (q : Query T) : Bool :=
+  j == 5 && L.pr fn j q
+
+def choiceFit (moveCursor : Bool) : Option (Bool × Bool) := do
+  let L := choiceAfterRebind moveCursor
+  let pr := choiceAtNode L
+  guard (premisesHold L && entryTakesNothing L.prog && factsHoldAt L (· == 5) &&
+    accepted cells pr L.prog && programFormed cells pr L.prog && programArgsApart cells pr L.prog &&
+    tailArgsFromParams cells pr L.prog && rowsCover cells pr L.prog && refArgsApart cells pr L.prog &&
+    measuresKept cells pr L.prog)
+  let (m, f, .ok s es ctl) ← stepAt L (0, 5) | none
+  let (st, _) ← rootFrame m
+  let (c, a, node) ← nodeAt? cells L.prog pr 0 5
+  let ty := frameTypes L st.frames
+  let some out ← (analyzeBody cells (pr 0) c.body).pass.outs[5]? | none
+  let h ← out.holders.find? (·.name == "r")
+  let [loc] := h.targets | none
+  let .cover .. := loc | none
+  let field := if moveCursor then 1 else 0
+  let q := (Place.binding f.act "t").below [field, 0, Layout.slots, 0]
+  guard (!node.transfers && ctl.pendingDest.isNone && h.invalid.isNone &&
+    frameAgrees cells id m.store m.trace ty c.body f.act [] [] a &&
+    fitsIn cells s c.body f.act [] out && entriesTyped cells s ty c.body f.act &&
+    selectedIn cells id s (m.afterRow st.id s es).trace ty c.body f.act [] h ⟨.ref q, [q], loc⟩)
+  return (s.holds q, heldFits cells s [] c.body "r" (.ref q))
+
+def choiceMissed (moveCursor : Bool) : List Pt :=
+  let L := choiceAfterRebind moveCursor
+  (machinesFrom L 400 (Machine.start L) []).filterMap fun (m, _) => do
+    let (st, f) ← rootFrame m
+    guard st.pending.isEmpty
+    let res := execRow st.reach (L.rowAt f.point f.act) m.store []
+    guard (!stepRealizes cells id L.prog some (choiceAtNode L) 0 f.point.2 m.store f.act res)
+    return f.point
+
+#guard [false, true].all fun moveCursor =>
+  let r := checkRun (choiceAfterRebind moveCursor)
+  r.exit == some 0 && (r.of "CapturesKept").isEmpty && r.rowStatements.isEmpty
+#eval expectEq "alias of the first variant" (choiceFit false) (some (true, true))
+#eval expectEq "alias of the other variant" (choiceFit true) (some (false, false))
+#eval expectEq "selected variant after rebinding" (choiceMissed false) []
+#eval expectEq "wrong variant after rebinding" (choiceMissed true) [(0, 5)]
+
 end OwnCounter

@@ -490,6 +490,30 @@ These are proposed lemmas. The intended conclusion is the existing
 until the join. No run premise should test the conclusion, and no use
 of `FramesAgree` is available to prove one of its own steps.
 
+#### Does an entry variant fact follow a rebinding under a cover?
+
+The order proposed in #921 would still allow two bindings at the start
+of a node. For a payload step below a cover, `payloadRejection` asks
+about the written base. `ProvesHolds` interprets it on node entry.
+`resolveFormation` instead follows the bindings made so far. Does that
+distinction affect the fit even with the two repairs above?
+
+In `choiceAfterRebind` the first field holds a linear window whose
+slot 0 is full. The second holds a ring whose slot 1 is full. Both have
+length 1 and capacity 2. Vary only whether the loop moves the cursor
+to the second field. At node 5 the old reference names the first field.
+Alias the cursor, then form a reference through that alias using the
+first variant's subscript cell at logical offset 0. Supply the variant
+fact only at node 5 when checking the program and the run.
+
+The distinction matters for `RowHeldFit` if the two programs meet the
+decidable premises, the variant fact holds at node entry, both runs
+realize their rows, both final selections and output shapes hold, and
+only the second reference names a vacant slot. A failed premise, a lost
+selection or a failed control would rule out this example. Test the
+proposed correction by requiring failure of realization only at the
+second formation that selects the wrong variant.
+
 ## The frame invariant
 
 `frameAgrees` (`OwnProofs/Interface.lean`) says that one frame of an activation
