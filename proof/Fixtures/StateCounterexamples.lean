@@ -3914,6 +3914,16 @@ def good : CallInfo stSetting :=
   let m := (after.valuesFor ["r"]).2
   (m.deref "r").isSome && (m.entryDeref "r").isNone
 
+-- Dropping signature formation from TransfersExtend admits two
+-- descriptors for p^ or an ordinary binding of that private root.
+def one := sig [("p", T.ref u64, true)]
+def twice := sig [("p", T.ref u64, true), ("p", T.ref u64, true)]
+def clashes := sig [("p", T.ref u64, true), ("p^", u64, false)]
+
+#guard (stateAtEntry stSetting one).WellFormed
+#guard !(stateAtEntry stSetting twice).WellFormed
+#guard !(stateAtEntry stSetting clashes).WellFormed
+
 end ArgumentKeys
 
 end StateCounter
