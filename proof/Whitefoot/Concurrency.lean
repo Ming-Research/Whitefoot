@@ -406,19 +406,12 @@ def LocalTo (stores : List Store) (act : ActId) (redirect : List (Place × Place
       ∃ s ∈ stores, ∃ (name : String) (h : Held), s.root? (.binding act name) = some h ∧
         ∃ t ∈ h.places, t.covers p = true
 
-/-- A host supplies values, both as its outcome and through its arguments
-[HOST-3, REF-3]. Only the entries paired with actual destinations reach the
-store, as in `applyControl` and `produceStep`. -/
-def Inputs.hostValues (inputs : Inputs) (o : StrandId) (k : Nat) (writes : List Place) : Bool :=
-  (inputs.hostOutcome o k).targets.isNone &&
-    (writes.zip (inputs.hostWrites o k)).all (fun w => w.2.targets.isNone)
-
-/-- An input or immediate host delivery supplies values [EXEC-7, REF-3].
-A waiting call receives its delivery in a separate host step. The initial
+/-- An input or immediate host outcome is a value [EXEC-7, REF-3].
+A waiting call receives its outcome in a separate step. The initial
 verdict of a one-word cell carries no handles [SHARE-3]. -/
 def Control.receivesValue {P : Type} (env : Env) (m : Machine P) (o : StrandId) : Control P → Bool
   | .input _ _ => (env.inputs.inputValue o (m.counts o).inputs).targets.isNone
-  | .host _ _ false _ writes _ => env.inputs.hostValues o (m.counts o).hostCalls writes
+  | .host _ _ false _ _ _ => (env.inputs.hostOutcome o (m.counts o).hostCalls).targets.isNone
   | .create .word _ v _ _ => v.handles.isEmpty
   | _ => true
 
@@ -517,9 +510,7 @@ reference such a binding holds, a constant, or the state of the object whose
 handle such a binding holds [REF-1, EXEC-2], and a step of code that realizes
 an accepted program makes its accesses at the places its node's locations
 select. For a row: its accesses, the places a reference it writes selects,
-the places its control names and those the values it passes on select.
-For a waiting call, the host supplies values at production, when its
-argument writes take effect, even if the strand never resumes. For a
+the places its control names and those the values it passes on select. For a
 guard: each word read, including a retry, and the reads of its test
 where its strand evaluates it. -/
 def RowsStayLocalIn {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) : Prop :=
@@ -532,7 +523,7 @@ def RowsStayLocalIn {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) 
   (∀ (m₀ m₁ : Machine P) (st : Strand P) k dest writes next,
     Reaches c env (Machine.start c) m₀ → stepAt c env m₀ (.host st.id) = some m₁ →
     Reaches c env m₁ m → m₀.strand? st.id = some st → st.mode = .host k dest writes next none →
-    env.inputs.hostValues st.origin k writes = true) ∧
+    (env.inputs.hostOutcome st.origin k).targets = none) ∧
   (∀ (m₀ : Machine P) (st : Strand P) (f : Frame P) (callers : List (Frame P)) (o : ObjId) (h : Atomic)
       (seen : List (Held × Nat)) (next : P) (p : Place),
     StepTaken c env m m₀ st.id → st ∈ m₀.strands → st.mode = .atomic o h seen next →
