@@ -4022,6 +4022,17 @@ def unusedSlotsArg : Lowered :=
 #guard premisesHold ringLenArg && realizedThroughout (checkRun ringLenArg)
 #guard ((checkRun ringLenArg).of "FrameAgrees").isEmpty && (checkRun ringLenArg).exit == some 0
 
+/-- Even matching the parameter type to the word cell cannot give a
+descriptor integer the shape of a pair. Test the typing premise alone
+with the same ring and argument, changing the abstract word type. -/
+def lengthArgumentTyped (tc : TypeCells T) : Bool :=
+  argsTyped tc { locals := [("w", "Ring<u64>", .own)] }
+    { params := [("p", tc.word, .ref)] } [.ref (at_ "w" [.measure Layout.len])] 0
+
+#guard lengthArgumentTyped cells
+#guard !fitsTy cells "Pair" (u 1)
+#guard !lengthArgumentTyped { cells with word := "Pair" }
+
 #guard judgedPremisesHold ringSlotsArg
 #guard paramMisfitAt ringSlotsArg (1, 0) "p" "u64"
 #eval expectEq "ringSlotsArg's first unrealized step" (firstUnrealized ringSlotsArg)
@@ -4076,18 +4087,21 @@ def coveredIndexArg (i : Sym) : Lowered :=
 #eval expectEq "coveredIndexArg 1's first unrealized step" (firstUnrealized (coveredIndexArg 1))
   (some "function 0 node 4: what it leaves")
 
-/-- Both indices are in bounds on entry to node 1. After the removal
-only index 1 still selects an element when the call takes its argument. -/
-def popThenPass (i : Sym) : Lowered :=
+/-- Remove the last element, then select a reference argument in the same node. -/
+def popThenSelect (steps : List (StepR T)) : Lowered :=
   { prog := [{
       locals := [("w", "Slots<u64>", .own), ("x", "u64", .own)],
       nodes := [
         nd [.init "w" (.leaf (lit (full [u 5, u 6, u 7])))] [1],
-        nd [.pop (B "w") "x", .call 1 [.ref (at_ "w" [.index "Slots<u64>" i])] [] none false] [2],
+        nd [.pop (B "w") "x", .call 1 [.ref (at_ "w" steps)] [] none false] [2],
         nd [.scopeExit [["w", "x"]]] [3],
         nd [retStatus 0] []] },
     { params := [("p", "u64", .ref)], row := [rowReads "p"],
       nodes := [nd [.read (via "p")] [1], nd [retUnit] []] }] }
+
+/-- Both indices are in bounds on entry to node 1. After the removal
+only index 1 still selects an element when the call takes its argument. -/
+def popThenPass (i : Sym) : Lowered := popThenSelect [.index "Slots<u64>" i]
 
 #guard premisesHold (popThenPass 1) && argSlotAt (popThenPass 1) 1 true
 #guard realizedThroughout (checkRun (popThenPass 1))
@@ -4098,6 +4112,20 @@ def popThenPass (i : Sym) : Lowered :=
 #eval expectEq "popThenPass 2's first frame disagreement"
   (((checkRun (popThenPass 2)).of "FrameAgrees").take 1) ["function 1 node 0"]
 #eval expectEq "popThenPass 2's first unrealized step" (firstUnrealized (popThenPass 2))
+  (some "function 0 node 1: what it leaves")
+
+/-- Both arguments end at slot 1. Only the shorter intermediate range
+ends within the length at the call [REF-4]. -/
+def popThenSlice (hi : Sym) : Lowered :=
+  { popThenSelect [.range "Slots<u64>" 1 hi, .index "Slots<u64>" 0] with
+    facts := [(0, .le 1 hi), (0, .leLen hi (B "w"))] }
+
+#guard premisesHold (popThenSlice 2) && argSlotAt (popThenSlice 2) 1 true
+#guard realizedThroughout (checkRun (popThenSlice 2))
+#guard ((checkRun (popThenSlice 2)).of "FrameAgrees").isEmpty
+#guard (checkRun (popThenSlice 2)).exit == some 0
+#guard premisesHold (popThenSlice 3) && argSlotAt (popThenSlice 3) 1 true
+#eval expectEq "popThenSlice 3's first unrealized step" (firstUnrealized (popThenSlice 3))
   (some "function 0 node 1: what it leaves")
 
 end OwnCounter
