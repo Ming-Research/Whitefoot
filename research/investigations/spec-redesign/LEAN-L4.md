@@ -1521,6 +1521,30 @@ with agreement before them and the realization premises met rules out a
 proof by changing only the argument about the following control. Check the
 program premises and the steps of the run separately from both conclusions.
 
+The first probe (commit `c4e400683`, proof run 48963415685) gave the
+following failures in `proof/Fixtures/OwnershipTesting.lean`. Each of the
+four runs passed the program and step checks (`runPremises`). They end
+on the only strand, have no creation, no proved query and no captured
+binding. The valuation is the identity. The fixture cells give the identity
+slot map or a rotation modulo capacity, injective below a length at most
+capacity, and no segment extent. The probes are executable instances, not
+Lean proofs of the universally quantified premises.
+
+| Instance | Observation at the row boundary |
+| --- | --- |
+| `callOnBackedge` | The call clears the loop guard. Only the search that includes the backedge finds the write. |
+| `otherBranchCall` | The true edge bound the reference to x. Passing y instead, in both the argument and the entry binding, meets `argsMatch`. Agreement holds throughout, but neither search finds the write. The unmodified `joinedCall` has both witnesses. |
+| `otherTemporary` | Before preparing the self transfer the stack agrees. Putting the other reference the row read into the written parameter's temporary leaves the caller's `waitsHeld` false. The later write has neither witness, but already starts with a disagreeing stack. Unchanged arguments in `passBoth` pass all three checks. |
+| `waitingUpdate` | Before the update the stack agrees. The write has both witnesses. After its events the outermost caller at node 3 disagrees and its reference fails the trace check. The field update in `updateThroughParam` keeps its caller in agreement. |
+
+Next compare exact selection at the start of the node with selection at
+the call, after the row's events. Either test must reject both substitutions
+and admit a reference first bound in the same node as the call. Compare a
+normal reference rebinding with a claim at the binding, which records a
+write without a reference binding in `execRow`. A realized claim followed
+by a failure of the waiting caller would rule out relying on the last
+binding in the trace without accounting for claims.
+
 ## The shared lemmas
 
 `OwnProofs/Store.lean`: what a whole-root write (`Store.setRoot`), the

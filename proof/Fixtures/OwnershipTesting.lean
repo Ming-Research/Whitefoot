@@ -295,20 +295,25 @@ def waitingAt (L : Lowered) (pt : Pt) : Option (Bool × List (Bool × Bool) × L
     (ctl.pendingDest.toList ++ f.dest.toList) [] (some f)
   return (before.isEmpty, searches, after.map Prod.snd)
 
-/-- For a call first in its node, does argument i hold the reference that
-the variable it reads through selects, including the base of a range? -/
-def exactArgument (L : Lowered) (pt : Pt) (i : Nat) : Option Bool := do
+/-- Does argument i hold the selected reference, including a range's base
+and ordered elements, in the store before and after the events? -/
+def exactArgument (L : Lowered) (pt : Pt) (i : Nat) : Option (Bool × Bool) := do
   let (m, f, res) ← stepAt L pt
   let .ok store _ ctl := res | none
   let b ← L.prog[pt.1]?
   let node ← b.nodes[pt.2]?
-  let .call _ args _ _ tail ← node.evs.head? | none
+  let (args, tail, off) ← node.evs.findSome? fun e =>
+    match e with
+    | .call _ args _ _ tail => some (args, tail, 0)
+    | .update _ _ args _ => some (args, false, 1)
+    | _ => none
   let .ref p ← args[i]? | none
   let h ← if tail then store.root? (.binding f.act (tempName "arg" i)) else
     match ctl with
-    | .call _ actual _ _ => actual[i]?.map Prod.snd
+    | .call _ actual _ _ => actual[i + off]?.map Prod.snd
     | _ => none
-  return (resolvePlace cells b id m.store f.act p).any h.selects
+  let matchesAt := fun s => (resolvePlace cells b id s f.act p).any h.selects
+  return (matchesAt m.store, matchesAt store)
 
 /-- The last call of a loop body clears its guard. Its only resume edge
 goes back to the head. -/
@@ -327,7 +332,7 @@ def callOnBackedge : Lowered :=
         nd [retUnit] []] }] }
 
 #guard runPremises callOnBackedge && cleanRun callOnBackedge
-#eval expectEq "call on a backedge" (waitingAt callOnBackedge (1, 0)) (some (true, [(true, true)], []))
+#eval expectEq "call on a backedge" (waitingAt callOnBackedge (1, 0)) (some (true, [(false, true)], []))
 
 /-- The true branch binds r to x, the other to y. The call passes r. -/
 def joinedCall : Lowered :=
@@ -355,11 +360,21 @@ def otherBranchCall : Lowered :=
       | _ => ctl)] }
 
 #guard runPremises joinedCall && cleanRun joinedCall
-#guard exactArgument joinedCall (0, 5) 0 == some true
+#guard exactArgument joinedCall (0, 5) 0 == some (true, true)
 #eval expectEq "joined call" (waitingAt joinedCall (1, 0)) (some (true, [(true, true)], []))
 #guard runPremises otherBranchCall && cleanRun otherBranchCall
-#guard exactArgument otherBranchCall (0, 5) 0 == some false
-#eval expectEq "other branch's argument" (waitingAt otherBranchCall (1, 0)) (some (true, [(true, true)], []))
+#guard exactArgument otherBranchCall (0, 5) 0 == some (false, false)
+#eval expectEq "other branch's argument" (waitingAt otherBranchCall (1, 0)) (some (true, [(false, false)], []))
+
+/-- The join receives x. Rebind r to y before passing it in the same node. -/
+def rebindAndCall : Lowered :=
+  let b := joinedCall.prog.getD 0 {}
+  { prog := joinedCall.prog.set 0 { b with nodes := b.nodes.set 5
+      (nd [.formRef "r" (B "y"), .call 1 [.ref (via "r")] [via "r"] none false] [6]) } }
+
+#guard runPremises rebindAndCall && cleanRun rebindAndCall
+#eval expectEq "rebinding before a call" (exactArgument rebindAndCall (0, 5) 0) (some (false, true))
+#eval expectEq "write after rebinding" (waitingAt rebindAndCall (1, 0)) (some (true, [(true, true)], []))
 
 /-- Only p is written. While the call runs, its caller keeps r at x.0.
 The self-tail call reads both references and passes each on unchanged. -/
@@ -392,15 +407,16 @@ def otherTemporary : Lowered :=
       | _ => h) id)] }
 
 #guard runPremises passBoth && cleanRun passBoth
-#guard exactArgument passBoth (1, 1) 2 == some true
+#guard exactArgument passBoth (1, 1) 2 == some (true, true)
 #eval expectEq "preparing the transfer" (waitingAt passBoth (1, 1)) (some (true, [], []))
 #eval expectEq "transferring" (waitingAt passBoth (1, 2)) (some (true, [], []))
 #eval expectEq "writing after transfer" (waitingAt passBoth (1, 3)) (some (true, [(true, true)], []))
 #guard runPremises otherTemporary
-#guard exactArgument otherTemporary (1, 1) 2 == some false
-#eval expectEq "preparing the other temporary" (waitingAt otherTemporary (1, 1)) (some (true, [], []))
+#guard exactArgument otherTemporary (1, 1) 2 == some (false, false)
+#eval expectEq "preparing the other temporary" (waitingAt otherTemporary (1, 1))
+  (some (true, [], ["function 0 node 4: what the frame above writes"]))
 #eval expectEq "writing through the other temporary" (waitingAt otherTemporary (1, 3))
-  (some (true, [(true, true)], []))
+  (some (false, [(false, false)], ["function 0 node 4: what the frame above writes"]))
 
 /-- The outermost caller keeps a reference to the whole value that
 updateWhole's middle frame passes to its callee by value. -/
@@ -419,14 +435,66 @@ def waitingUpdate : Lowered :=
   | some (m, _, .ok store evs _) =>
     let s := Root.binding ([], 0) "s"
     let post := m.afterRow [] store evs
-    refValid m.trace s && refValid post.trace s
+    refValid m.trace s && !refValid post.trace s
   | _ => false)
 #eval expectEq "update of a field" (waitingAt updateThroughParam.low (1, 0)) (some (true, [(true, true)], []))
-#eval expectEq "update with a waiting reference" (waitingAt waitingUpdate (1, 0)) (some (true, [(true, true)], []))
+#eval expectEq "update with a waiting reference" (waitingAt waitingUpdate (1, 0))
+  (some (true, [(true, true)], ["function 0 node 3"]))
 #eval expectEq "two callers at a field write" (waitingAt narrowRowDelegate.low (2, 0))
   (some (true, [(true, true)], []))
 #eval expectEq "transfer of a range" (waitingAt subRangeTransfer.low (1, 2)) (some (true, [], []))
 #eval expectEq "writing one transferred slot" (waitingAt subRangeTransfer.low (1, 3))
   (some (true, [(true, true)], []))
+#guard exactArgument subRangeTransfer.low (1, 1) 1 == some (true, true)
+#guard exactArgument exchangeTransfer.low (1, 3) 2 == some (true, true)
+
+/-- The callee rebuilds o while writing a disjoint second argument. -/
+def updateWithWrite : Lowered :=
+  { prog := [{
+      locals := [("o", "Inner", .own), ("x", "u64", .own)],
+      nodes := [
+        nd [.init "o" (.leaf (lit (strct [u 1]))), .init "x" (.leaf (lit (u 2)))] [1],
+        nd [.update (B "o") 1 [.ref (B "x")] [B "x"]] [2],
+        nd [.scopeExit [["o", "x"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("old", "Inner", .own), ("p", "u64", .ref)], result := some "Inner", row := [rowWrites "p"],
+      nodes := [
+        nd [.assign (via "p") (.leaf (lit (u 4))), .scopeExit []] [1],
+        nd [.ret (some (.leaf (mv (B "old")))) none] []] }] }
+
+#guard runPremises updateWithWrite && cleanRun updateWithWrite
+#guard exactArgument updateWithWrite (0, 1) 0 == some (true, true)
+#eval expectEq "disjoint write during the update" (waitingAt updateWithWrite (1, 0))
+  (some (true, [(true, true)], []))
+
+/-- Bind r to x.0, then to y.0. Replacing x leaves the latter reference valid. -/
+def rebindBeforeWrite : Lowered :=
+  { prog := [{
+      locals := [("x", "Pair", .own), ("y", "Pair", .own), ("r", "u64", .ref)],
+      nodes := [
+        nd [.init "x" (.agg false 0 [lit (u 1), lit (u 2)])] [1],
+        nd [.init "y" (.agg false 0 [lit (u 3), lit (u 4)])] [2],
+        nd [.formRef "r" (at_ "x" [.field 0])] [3],
+        nd [.formRef "r" (at_ "y" [.field 0])] [4],
+        nd [.call 1 [.ref (B "x")] [B "x"] none false] [5],
+        nd [.scopeExit [["x", "y", "r"]]] [6],
+        nd [retStatus 0] []] },
+    { params := [("p", "Pair", .ref)], row := [rowWrites "p"],
+      nodes := [
+        nd [.assign (via "p") (.agg false 0 [lit (u 5), lit (u 6)]), .scopeExit []] [1],
+        nd [retUnit] []] }] }
+
+/-- Replace only the rebinding's write with a claim at the same binding. -/
+def claimRebind : Lowered :=
+  { rebindBeforeWrite with patch := [((0, 3), fun row =>
+      match row with
+      | .write p h next => .claim p (fun _ => some h) (fun _ => next)
+      | _ => row)] }
+
+#guard runPremises rebindBeforeWrite && cleanRun rebindBeforeWrite
+#eval expectEq "write beside rebound reference" (waitingAt rebindBeforeWrite (1, 0))
+  (some (true, [(true, true)], []))
+#guard runPremises claimRebind
+#eval expectEq "write after a claim" (waitingAt claimRebind (1, 0)) (some (true, [(true, true)], []))
 
 end OwnTesting
