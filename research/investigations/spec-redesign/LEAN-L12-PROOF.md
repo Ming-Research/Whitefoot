@@ -182,10 +182,13 @@ the atomic statements on it that have begun and not completed. `ChapterTwelveRac
 takes it of every machine the execution passed. Part L4's
 `ReleasedExactlyOnce` counts ends over the trace. That bound alone cannot
 give the count in the store. For the fragment admitted by `controlMatches`,
-[block H](LEAN-L4.md#block-hs-parts) states the independent obligation
-`Realized.CountHandles` (item 1038). Its conclusion supplies
-`StepsFaithful.counted` without assuming race freedom. Part L2 must first
-give the facts about rows' handles and the walks at scope exits.
+[block H](LEAN-L4.md#block-hs-parts) proves `Realized.CountHandles` in
+`countHandles_of_suspended` (item 1038). Its conclusion supplies
+`StepsFaithful.counted` without assuming race freedom. It takes reachable
+machine and frame agreement facts, including `SuspendedFramesAgree` for
+return destinations, and L2's `RowsKeepHandles` and `ExitsWalkTheirType`.
+The proof uses the fragment's bound of one handle per object. Sharing
+existing objects and starting strands are outside this fragment.
 
 **Separation at a certified loop.** Part L10 merged after this note was
 first written (PR693): `SeparationSound` now takes the views and admits the
