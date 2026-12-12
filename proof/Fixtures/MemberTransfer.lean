@@ -18,7 +18,7 @@ def Y : StrandId := [1]
 def obj : ObjId := ([], 0)
 def frozen : Place := ⟨.frozen obj, []⟩
 def A := v ([], 0) "A"
-def B := v ([], 0) "B"
+def B := v ([], 0) "second"
 def H := v (Y, 0) "H"
 def R (s : StrandId) := v (s, 0) "R"
 def handle : Held := .owned (.handle obj)
@@ -147,6 +147,14 @@ def outcome (m : M) (s : StrandId) : M :=
     trace := m.trace ++ #[⟨s, .hostNow [], s⟩, access s .write (R s)] }
 def returned (m : M) (s : StrandId) : M :=
   (outcome m s).setStrand { id := s, frames := [], member := true, completed := true, steps := 4 }
+
+example : (stepBy code env made []).map Machine.store = some shared.store := rfl
+example : (stepBy code env made []).map Machine.trace = some shared.trace := rfl
+example : (stepBy code env made []).map Machine.objects = some shared.objects := rfl
+example : (stepBy code env made []).map Machine.strands = some shared.strands := rfl
+example : (stepBy code env shared []).map Machine.store = some launched.store := rfl
+example : (stepBy code env shared []).map Machine.trace = some launched.trace := rfl
+example : (stepBy code env shared []).map Machine.strands = some launched.strands := rfl
 
 /-! ## The complete actual graph -/
 
@@ -299,10 +307,10 @@ theorem only_launch {m start : M} {s : StrandId} {k : MemberKey}
 /-- The actual and isolated Y have the same control even when just the
 actual queue starts with an object release. -/
 theorem beforeControl : MemberControl dead releasedH yDead yReleased :=
-  ⟨rfl, rfl, rfl, rfl, by intro p hp; cases hp, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  ⟨rfl, rfl, rfl, rfl, (by simp [yReleased, child]), rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem afterControl : MemberControl consumed releasedH yClean yReleased :=
-  ⟨rfl, rfl, rfl, rfl, by intro p hp; cases hp, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  ⟨rfl, rfl, rfl, rfl, (by simp [yReleased, child]), rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem candidate :
     MemberStart code env consumed Y yKey launched ∧ Alone Y launched releasedH ∧
@@ -346,7 +354,7 @@ theorem only_solo {start n : M} {st t : S} (launch : MemberStart code env consum
   · have eq : t.frames = [] := by
       have e : t = { id := Y, frames := [], member := true, completed := true, steps := 4 } :=
         Option.some.inj (solo.symm.trans (by rfl))
-      rw [e]; rfl
+      rw [e]
     rw [eq] at frames
     cases frames
 
@@ -396,8 +404,10 @@ theorem below_handle (a b : Store) (r : Root) (ha : a.root? r = none)
   · have absent (s : Store) (h : s.root? r = none ∨ s.root? r = some handle) :
         s.placeExists ⟨r, i :: is⟩ = false := by
       unfold Store.placeExists
-      have someLast : (i :: is).getLast? = some ((i :: is).getLast (by simp)) := by
-        cases is <;> simp [List.getLast?_cons]
+      obtain ⟨j, someLast⟩ : ∃ j, (i :: is).getLast? = some j := by
+        cases e : (i :: is).getLast? with
+        | none => simp at e
+        | some j => exact ⟨j, rfl⟩
       simp only [someLast]
       cases hd : (i :: is).dropLast with
       | nil => rcases h with e | e <;> simp [Store.get?, e, handle]
@@ -408,7 +418,7 @@ theorem below_handle (a b : Store) (r : Root) (ha : a.root? r = none)
     have eq : q.root = r := eq_of_beq root
     have pref : i :: is <+: q.path := List.isPrefixOf_iff_prefix.mp path
     obtain ⟨tail, ht⟩ := pref
-    simp only [Store.get?, eq, ← ht, List.cons_append, ha, hb, handle, Owned.at?]
+    simp [Store.get?, eq, ← ht, ha, hb, handle, Owned.at?]
 
 theorem beforeAgreement (p : Place) (outside : OutsidePreserves code env launched dead Y p) :
     PlaceAgrees dead.store releasedH.store p := by
@@ -484,5 +494,139 @@ theorem mismatch {start n : M} {st t : S}
 #print axioms mismatch
 #print axioms beforePosition
 #print axioms prospective
+
+/-! ## Access cover and handle accounting -/
+
+def view : Views Path' := fun _ _ => .run
+  [{ accesses := [{ use := .write, place := none }] }, { accesses := [] }]
+def den : Denotes Path' := fun _ _ _ _ _ => False
+def types : Place → Owned → Prop := fun _ _ => True
+
+/-- The only non-private program access by a member is X consuming A.
+Check the trace by index so the final object release needs its actual
+preceding end of life. -/
+def traceShape (m : M) : Bool :=
+  (List.range m.trace.size).all fun i =>
+    match m.trace[i]? with
+    | none => false
+    | some e => match e.kind with
+      | .access a => m.objectReleaseAt i || m.members.all fun z =>
+          !z.1.isPrefixOf e.origin || ownRootB z.1 a.place.root ||
+            (z == (X, xKey) && a.place == A)
+      | _ => true
+
+theorem covered {m : M} (mem : m.members = members) (shape : traceShape m = true) :
+    CoveredIn view den m := by
+  intro i e a s k recorded kind program listed pre
+  have atIndex := List.all_eq_true.mp shape i
+    (List.mem_range.mpr (Array.getElem?_eq_some_iff.mp recorded).1)
+  simp only [recorded, kind, program, Bool.false_or] at atIndex
+  have atMember := List.all_eq_true.mp atIndex (s, k) listed
+  have pref : s.isPrefixOf e.origin = true := List.isPrefixOf_iff_prefix.mpr pre
+  simp only [pref, Bool.not_true, Bool.false_or, Bool.or_eq_true, Bool.and_eq_true,
+    beq_iff_eq] at atMember
+  rcases atMember with own | ⟨pair, place⟩
+  · exact .inl own
+  · cases pair
+    refine .inr ⟨?_, ⟨.write, none, false⟩, List.mem_cons_self, rfl, fun _ => rfl,
+      .inl rfl⟩
+    intro z l entry _ _
+    rw [mem] at entry
+    simp only [members, List.mem_cons, List.not_mem_nil, or_false] at entry
+    rw [place]
+    rcases entry with eq | eq <;> cases eq <;> intro own <;> cases own
+
+theorem soloCover {m : M} {s : StrandId} (cover : CoveredIn view den m)
+    (i : Nat) (e : Event) (a : Access) (seen : m.trace[i]? = some e)
+    (origin : s <+: e.origin) (kind : e.kind = .access a) (program : m.objectReleaseAt i = false) :
+    EnclosingCover view den m s a := by
+  intro z k mem _ parent
+  apply cover i e a z k seen kind program mem
+  obtain ⟨a, rfl⟩ := parent
+  obtain ⟨b, rfl⟩ := origin
+  exact ⟨a ++ b, (List.append_assoc _ _ _).symm⟩
+
+theorem sole_object {m : M} {o : ObjId} {ob record : Obj}
+    (one : m.objects = [(obj, record)]) (lookup : m.obj? o = some ob) :
+    o = obj ∧ ob = record := by
+  unfold Machine.obj? at lookup
+  rw [one] at lookup
+  by_cases e : obj = o
+  · subst o
+    simp [List.find?] at lookup
+    exact ⟨rfl, lookup.symm⟩
+  · simp [List.find?, e] at lookup
+
+theorem counted_one {m : M} {record : Obj} (one : m.objects = [(obj, record)])
+    (eq : record.handles = handlesHeld m obj) : HandlesCountedIn m := by
+  intro o ob found _
+  obtain ⟨rfl, rfl⟩ := sole_object one found
+  exact eq
+
+theorem counted (i : Phase) : HandlesCountedIn (snapshot i) := by
+  cases i with
+  | initial => intro o ob h; cases h
+  | made => exact counted_one (record := ⟨.frozen, 1, 0, true, 0⟩) rfl rfl
+  | shared | launched | queuedA | queuedH | queuedBoth =>
+    exact counted_one (record := ⟨.frozen, 2, 0, true, 0⟩) rfl rfl
+  | releasedA | remainingH =>
+    exact counted_one (record := ⟨.frozen, 1, 1, true, 0⟩) rfl rfl
+  | lastEnd => exact counted_one (record := ⟨.frozen, 0, 2, true, 0⟩) rfl rfl
+  | dead | consumed => exact counted_one (record := ⟨.frozen, 0, 2, false, 0⟩) rfl rfl
+
+def storedLive (m : M) : Bool :=
+  m.store.roots.all fun h => h.2.handleList.all fun o => (m.obj? o).any Obj.live
+
+theorem live (i : Phase) : ∀ h ∈ (snapshot i).store.roots, ∀ o ∈ h.2.handleList,
+    ∃ ob, (snapshot i).obj? o = some ob ∧ ob.live = true := by
+  have checked : storedLive (snapshot i) = true := by cases i <;> rfl
+  intro h mem o present
+  have found := List.all_eq_true.mp (List.all_eq_true.mp checked h mem) o present
+  cases e : (snapshot i).obj? o with
+  | none => rw [e] at found; contradiction
+  | some ob =>
+    rw [e] at found
+    exact ⟨ob, rfl, found⟩
+
+theorem release_resources {m : M} {p : Place} {v : Owned} {record : Obj}
+    (one : m.objects = [(obj, record)]) (value : m.store.get? p = some (.owned v))
+    (root : record.live = true ∨ m.store.root? p.root ≠ none) :
+    (∀ w, m.store.get? p = some (.owned w) → (Owned.handles w).Perm w.handles) ∧
+    (∀ o ob, m.obj? o = some ob → ob.live = false → p.root = ob.kind.root o →
+      m.store.root? p.root ≠ none) := by
+  refine ⟨fun _ _ => List.Perm.refl _, ?_⟩
+  intro o ob found ended _
+  obtain ⟨rfl, rfl⟩ := sole_object one found
+  exact root.resolve_left (by simp [ended])
+
+theorem resources (i : Phase) (st : S) (mem : st ∈ (snapshot i).strands)
+    (member : st.member = true) : MemberResources (snapshot i) st := by
+  refine ⟨live i, ?_⟩
+  cases i
+  all_goals
+    simp only [snapshot, initial, Machine.start, made, shared, launched, queuedA, queuedH,
+      queuedBoth, releasedA, remainingH, lastEnd, dead, consumed, List.mem_cons,
+      List.not_mem_nil, or_false] at mem
+    first | subst st; cases member | rcases mem with rfl | rfl | rfl
+  all_goals first
+    | cases member
+    | exact True.intro
+    | exact ⟨rfl, ⟨.frozen, 0, 2, true, 0⟩, Owned.handles, rfl, rfl, rfl, rfl, by
+        change some (Held.owned .unit) ≠ none
+        simp⟩
+    | exact release_resources (p := A) (v := .handle obj) (record := ⟨.frozen, 2, 0, true, 0⟩)
+        rfl rfl (.inl rfl)
+    | exact release_resources (p := H) (v := .handle obj) (record := ⟨.frozen, 2, 0, true, 0⟩)
+        rfl rfl (.inl rfl)
+    | exact release_resources (p := H) (v := .handle obj) (record := ⟨.frozen, 1, 1, true, 0⟩)
+        rfl rfl (.inl rfl)
+    | exact release_resources (p := frozen) (v := .unit) (record := ⟨.frozen, 0, 2, false, 0⟩)
+        rfl rfl (.inr (by change some (Held.owned .unit) ≠ none; simp))
+
+theorem coverage_before : CoveredIn view den dead := covered rfl rfl
+theorem coverage_after : CoveredIn view den consumed := covered rfl rfl
+
+#print axioms coverage_after
+#print axioms resources
 
 end Probe.MemberTransfer
