@@ -5034,7 +5034,7 @@ def selectionCells (shift : Nat) (words : Bool) : TypeCells T :=
     handle := fun _ => false
     segmented := fun _ => false }
 
-example (words : Bool) : LawfulCells (selectionCells 0 words) := by
+private theorem selectionCellsLawful (words : Bool) : LawfulCells (selectionCells 0 words) := by
   refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => rfl⟩
   · intro t _ h c n _ i k _ _ he
     exact he
@@ -5048,10 +5048,10 @@ example : ¬ LawfulCells (selectionCells 1 false) := by
   have bad := h.slot_lt "Array<u64>" (by decide) 0 1 0 (by decide)
   exact (by decide : ¬ ((selectionCells 1 false).subscript "Array<u64>").slot 0 1 0 < 1) bad
 
-def selectionRealizes (tc : TypeCells T) (L : Lowered) (j : Nat) : Bool :=
-  match stepAt L (0, j) with
+def selectionRealizes (tc : TypeCells T) (L : Lowered) (j : Nat) (fn : Nat := 0) : Bool :=
+  match stepAt L (fn, j) with
   | some (m, f, .ok store evs ctl) =>
-    stepRealizes tc (valOf [] f.act) L.prog (fun p => some p) L.pr 0 j m.store f.act (.ok store evs ctl)
+    stepRealizes tc (valOf [] f.act) L.prog (fun p => some p) L.pr fn j m.store f.act (.ok store evs ctl)
   | _ => false
 
 def selectionAgrees (tc : TypeCells T) (L : Lowered) (pt : Pt) : Bool :=
@@ -5379,6 +5379,102 @@ def fieldUpdateResumed (tc : TypeCells T) (L : Lowered) (fit : Bool) : Bool :=
 #guard fieldUpdateResumed pairStorageCells lengthFieldUpdate false
 #guard !selectionAgrees pairStorageCells lengthFieldUpdate (0, 2)
 #guard !callsTyped pairStorageCells lengthFieldUpdate.prog
+
+/-! ### Updating a payload after the discriminant changes [OP-12, STATE-2]
+
+The full storage fits either payload. The result, with one vacant
+slot, fits only the first. A marked take and an exact destination
+both identify field 0 even when it belongs to the second variant. -/
+
+def payloadCells : TypeCells T :=
+  { selectionCells 0 false with
+    variants := fun t => if t == "Either" then [["Slots<u8>"], ["Array<u8>"]] else cells.variants t }
+
+example : LawfulCells payloadCells := by
+  obtain ⟨h, hc, hr, hp, _, hd⟩ := selectionCellsLawful false
+  refine ⟨h, hc, hr, hp, ?_, hd⟩
+  intro t hs
+  cases hs
+
+def replaceThenUpdatePayload (tag : Nat) : Lowered :=
+  let replacement := Owned.agg false tag (.full (full [.int 8 false 1]) .nil)
+  { prog := [{
+      locals := [("e", "Either", .own), ("old", "Either", .own)],
+      nodes := [
+        nd [.init "e" (.leaf (lit eitherWindow))] [1],
+        nd [.init "old" (.leaf (mv (B "e"))),
+            .assign (B "e") (.leaf (lit replacement)),
+            .update (at_ "e" [.payload 0 0]) 1 [] []] [2],
+        nd [.scopeExit [["e", "old"]]] [3], nd [retStatus 0] []] },
+    { params := [("v", "Slots<u8>", .own)], result := some "Slots<u8>",
+      nodes := [nd [.scopeExit [["v"]]] [1],
+        nd [.ret (some (.leaf (lit (storage 0 1 0 [none])))) none] []] }] }
+
+def payloadUpdateCall (L : Lowered) (active : Bool) : Bool :=
+  match stepAt L (0, 1), nodeAt? payloadCells L.prog L.pr 0 1 with
+  | some (m, f, .ok store evs (.call entry args (some d) resume)), some (c, a, node) =>
+    let p := at_ "e" [.payload 0 0]
+    let val := valOf [] f.act
+    let ctl := Control.call entry args (some d) resume
+    let variants := fun st => variantsProved (fun q => q.holds payloadCells val st f.act) p
+    variants m.store && variants store == active && argumentLayoutTyped payloadCells c.body p &&
+      d == (Place.binding f.act "e").below [0] && (store.get? d).isNone &&
+      (resolvePlace payloadCells c.body val store f.act p).any (Held.ref d).selects &&
+      updateArgMatches evs (full [.int 8 false 1]) &&
+      stepActs c 0 L.prog some val m.store f.act a node store evs ctl &&
+      fitsAfter c store f.act a node.evs [d]
+  | _, _ => false
+
+def payloadUpdateReturn (L : Lowered) : Bool :=
+  match stepAt L (1, 1), nodeAt? payloadCells L.prog L.pr 0 2 with
+  | some (m, f, .ok store evs (.ret (some v))), some (c, a, _) =>
+    match m.strands.head?.map (·.frames) with
+    | some [top, g] =>
+      let d := (Place.binding g.act "e").below [0]
+      g.point == (0, 2) && f.dest == some d && a.live.contains "e" &&
+        fitsTy payloadCells "Slots<u8>" v && !fitsTy payloadCells "Array<u8>" v &&
+        stepRealizes payloadCells (valOf [] f.act) L.prog some L.pr 1 1 m.store f.act
+          (.ok store evs (.ret (some v))) &&
+        frameAgrees payloadCells (valOf [] g.act) m.store m.trace (frameTypes L [top, g]) c.body g.act [d] [] a &&
+        waitsHeld payloadCells L.prog L.pr m.store 0 2 g.act 1 f.act
+    | _ => false
+  | _, _ => false
+
+def payloadUpdateResumed (L : Lowered) (tag : Nat) : Bool :=
+  match stepAt L (0, 2) with
+  | some (m, f, _) =>
+    match m.store.get? (Place.binding f.act "e") with
+    | some (.owned v) =>
+      decide (v = .agg false tag (.full (storage 0 1 0 [none]) .nil)) &&
+        fitsTy payloadCells "Either" v == (tag == 0)
+    | _ => false
+  | _ => false
+
+#guard fieldUpdatePremises payloadCells (replaceThenUpdatePayload 0)
+#guard callsTyped payloadCells (replaceThenUpdatePayload 0).prog
+#guard selectionRealizes payloadCells (replaceThenUpdatePayload 0) 0
+#guard selectionAgrees payloadCells (replaceThenUpdatePayload 0) (0, 1)
+#guard payloadUpdateCall (replaceThenUpdatePayload 0) true
+#guard selectionRealizes payloadCells (replaceThenUpdatePayload 0) 1
+#guard selectionAgrees payloadCells (replaceThenUpdatePayload 0) (1, 0)
+#guard selectionRealizes payloadCells (replaceThenUpdatePayload 0) 0 (fn := 1)
+#guard selectionAgrees payloadCells (replaceThenUpdatePayload 0) (1, 1)
+#guard payloadUpdateReturn (replaceThenUpdatePayload 0)
+#guard payloadUpdateResumed (replaceThenUpdatePayload 0) 0
+#guard selectionAgrees payloadCells (replaceThenUpdatePayload 0) (0, 2)
+
+#guard fieldUpdatePremises payloadCells (replaceThenUpdatePayload 1)
+#guard callsTyped payloadCells (replaceThenUpdatePayload 1).prog
+#guard selectionRealizes payloadCells (replaceThenUpdatePayload 1) 0
+#guard selectionAgrees payloadCells (replaceThenUpdatePayload 1) (0, 1)
+#guard payloadUpdateCall (replaceThenUpdatePayload 1) false
+#guard selectionAgrees payloadCells (replaceThenUpdatePayload 1) (1, 0)
+#guard selectionRealizes payloadCells (replaceThenUpdatePayload 1) 0 (fn := 1)
+#guard selectionAgrees payloadCells (replaceThenUpdatePayload 1) (1, 1)
+#guard payloadUpdateReturn (replaceThenUpdatePayload 1)
+#guard payloadUpdateResumed (replaceThenUpdatePayload 1) 1
+#guard !selectionAgrees payloadCells (replaceThenUpdatePayload 1) (0, 2)
+#guard !selectionRealizes payloadCells (replaceThenUpdatePayload 1) 1
 
 /-- Remove the last element, then select a reference argument in the same node. -/
 def popThenSelect (steps : List (StepR T)) : Lowered :=
