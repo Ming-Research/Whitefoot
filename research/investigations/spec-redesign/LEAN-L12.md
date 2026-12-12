@@ -155,7 +155,7 @@ one exists.
 | `CoveredIn` (`AccessCovered`, `OwnRoot`) | the trace of the execution at hand | L4 and L6, the effect cover, from L2's footprints | none |
 | `SitesFaithfulIn` | each site the execution at hand passes | L2, the construct table's views | none |
 | `RowsStayLocalIn` (`LocalTo`) | each step the execution at hand took, and each guard it evaluated | L4: a static place selects as `rootSel` says, and a realized step accesses its node's places (`RealizesProgram`) | none |
-| `HandlesCountedIn` (`handlesHeld`) | every machine the execution at hand passed | L4 (EXEC-2's count of handles) | `Realized.CountHandles` for the realized fragment, an open obligation of item 1038 ([block H](LEAN-L4.md#block-hs-parts)) |
+| `HandlesCountedIn` (`handlesHeld`) | every machine the execution at hand passed | L4 (EXEC-2's count of handles) | `countHandles_of_suspended` proves `Realized.CountHandles` for the realized fragment under [block H's premises](LEAN-L4.md#block-hs-parts) |
 | `CellsLawfulIn` (`AccRow.Lawful` at a type, `Family.Holds`) | each site the execution at hand passes | L3 (OP-17) and L5 (the rows' values) | none |
 | `StepsFaithful` | the execution at hand | the four above but `CellsLawfulIn`, together | none |
 | `OrdersCover` | the machine at hand | EXEC-7: the inputs of an execution are exactly its orders; part L1's `InputsDetermineContexts` takes it too | an input, given by nothing |
