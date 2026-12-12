@@ -33,13 +33,44 @@ entries separately from any internal `.body` definitions, following
 [the backend tests](../../../compiler/src/backend/tests/generics.rs).
 An emitted entry cannot establish how many times a body was checked.
 
-Each side prepares the same source, runs the self-test and checks the
-source with its own stock compiler. The preparation also runs
-`--emit-llvm` separately. Its step summary carries the self-test results,
-input and output hashes, verdict, emission status, bytes and definitions.
-The timed command checks only the pilot source on one core without a
-program cache. Use a relative resolution of 0.2 for this first sample to
-inspect the spread of short checks. No speed comparison rests on it.
+On 2026-12-12 the `workflow_dispatch` run `49005804254`, job
+`150732978902`, passed preparation and timing on the NUC. The request
+named `firn-check-time`, `arguments=generic-expansion=pilot`, candidate
+`37ad8c5f1b81ef34c0af0524cc82905fa728186b` and a relative resolution of
+0.2 for the short checks. The base and twin ran
+`c7c0c1d5075b3a3d9275dbe7fc7c6b4de6c5bc20`. The trial script is the
+candidate's `measure/firn-check-time`. All three used the candidate's
+`pilot.wf` (Git blob `8f570b86e2252dcc241cf8074d80c77d0bc67433`).
+
+The script requires the self-test, a preliminary source check and
+separate LLVM emission to exit successfully before timing. Each timed
+check must exit 0 with the same stdout as the preliminary base check.
+The [18 rows](pilot-wall.csv) are from `measurement.csv` in artifact
+`16630042560`. Only `wall` measures the stock gate-profile compiler
+checking the source on one core without a program cache. The harness
+also reports its enclosing invocation time as `took`.
+
+| Side | Minimum wall (s) | Median wall (s) | Maximum wall (s) |
+| --- | ---: | ---: | ---: |
+| Base | 0.040210949 | 0.041777 | 0.044643970 |
+| Twin | 0.040491160 | 0.042144 | 0.044236993 |
+| Candidate | 0.040508925 | 0.041625 | 0.043806462 |
+
+Across six interleaved rounds the engine's 95% interval for the median
+paired change was −6.55% to +3.08% for the candidate and −8.70% to +8.24%
+for the twin. Both include zero. This sample establishes a time scale
+for the small check only. It measures no instrumented compiler.
+
+The diagnostic rows remain unverified. The [reader](evidence.py) appends
+them to the preparation step summary. The job log contains the three
+preparation messages but none of the JSON rows. The
+[harness](../../../ci/measure.py) prints captured output on failure only.
+The [workflow](../../../.github/workflows/measure.yml) uploaded just the
+timing CSV. The check run's API response had null summary and text, and
+the public run page did not show the rows. This leaves the self-test
+details, compiler version string, source and IR hashes, IR size and
+definition counts unconfirmed. No choice of larger sample rests on
+these missing observations.
 
 ## Existing controls
 
