@@ -579,21 +579,21 @@ def transferAfterWrite (v : Owned) : Lowered :=
         nd [.scopeExit [["more", "p"]]] [4],
         nd [retUnit] []] }],
     patch := [((1, 2), fun _ => .read p fun _ => .read p fun _ =>
-      .write q (.owned (u 4)) (.write q (.owned v) moves))] }
+      .read q fun _ => .read q fun old => .write q old (.write q (.owned v) moves))] }
 
 def transferGood := transferAfterWrite (u 4)
 def transferMisfit := transferAfterWrite (strct [])
 
-#eval expectNone "ownership at transfer" (rejectionsOf transferGood ++ premisesMissed transferGood)
-#eval expectEq "transfer node form" (unformedNodes transferGood) []
-#guard programFormed cells transferGood.pr transferGood.prog
-#guard programArgsApart cells transferGood.pr transferGood.prog
-#eval expectNone "ordinary transfer run" ((checkRun transferGood).findings.map Prod.snd)
-#eval expectNone "transfer realization" ((checkRun transferMisfit).of "realizes")
-#eval expectEq "transfer exits" ((checkRun transferGood).exit, (checkRun transferMisfit).exit)
-  (some 0, some 0)
-#guard runPremises transferGood
+#guard runPremises transferGood && cleanRun transferGood
 #guard runPremises transferMisfit
+#guard (match stepAt transferMisfit (1, 2) with
+  | some (m, f, .ok store _ _) =>
+    let a := Place.binding ([], 0) "a"
+    let firstPage := (List.range 4).map fun i => a.below [Layout.slots, i]
+    holdsFitExcept cells m.store "Paged<u64>" a [] && !holdsFitExcept cells store "Paged<u64>" a [] &&
+      heldTargets store (.binding f.act (entryName "p")) == firstPage && rangesWellFormed store &&
+      firstPage.all (fun q => holdsFitExcept cells store "u64" q [])
+  | _ => false)
 #eval expectNone "transfer with preceding writes" (boundaryFailures transferGood ++ boundaryFailures transferMisfit)
 #eval expectEq "typed slot before transfer" (waitingAt transferGood (1, 2))
   (some (true, [(true, true), (true, true)], []))
