@@ -236,15 +236,15 @@ theorem encloses_of_selects {l : Loc Ty} (hs : locSelects tc v st act l ts base 
   | path p =>
     simp only [Loc.known]
     cases h : concretize tc v st act p with
-    | none => simp [locSelects, selectionMatches, h] at hs
+    | none => simp [locSelects, h] at hs
     | some sel =>
       cases sel with
       | one q =>
-        simp [locSelects, selectionMatches, h] at hs
+        simp [locSelects, h] at hs
         obtain ⟨rfl, rfl⟩ := hs
         exact ⟨fun x hx => ⟨x, hx, ov_covers_refl x⟩, fun _ e => by cases e⟩
       | elems b es =>
-        simp [locSelects, selectionMatches, h] at hs
+        simp [locSelects, h] at hs
         obtain ⟨rfl, rfl⟩ := hs
         refine ⟨fun x hx => ⟨x, hx, ov_covers_refl x⟩, ?_⟩
         intro q hq

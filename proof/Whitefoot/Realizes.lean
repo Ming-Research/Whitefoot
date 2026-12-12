@@ -350,17 +350,12 @@ def releasesBeforeReuse (c : Ctx Ty) : List (Ev Ty) → Bool
       | .use p .move => p.steps.isEmpty || !(ownRoot c p).any (writesBinding (e :: es))
       | _ => true) && releasesBeforeReuse c es
 
-/-- A reference formation, including a call or update argument, may have
-a referent step only through the reference variable at its root [TYPE-7,
-REF-1]. Resolution replaces that step with the variable's targets, so every
-remaining step stays under its root [OWN-7]. -/
-def Ev.referentFormed (c : Ctx Ty) (e : Ev Ty) : Bool :=
-  let formed := fun p => !(writtenSteps c p).2.contains .deref
-  match e with
-  | .formRef _ p | .formRange _ p .. | .selectRef p .. => formed p
-  | .call _ args .. | .update _ _ args _ => args.all fun
-    | .ref p => formed p
-    | .own _ => true
+/-- A place that binds a reference may have a referent step only through
+the reference variable at its root [TYPE-7, REF-1]. Resolution replaces that
+step with the variable's targets, so every remaining step stays under its
+root [OWN-7]. -/
+def Ev.referentFormed (c : Ctx Ty) : Ev Ty → Bool
+  | .formRef _ p | .formRange _ p .. | .selectRef p .. => !(writtenSteps c p).2.contains .deref
   | _ => true
 
 /-- Whether a node's events can be the accesses and the control of one step
@@ -375,9 +370,7 @@ a creation, a transfer or a branch. A reference variable is not storage
 [REF-1]: no operand is one (`namesRefAsValue`), and no event writes a value
 into one's binding (`Ev.valueWrites`), which TYPE-7 refuses of an assignment
 and the construct table never writes of a binding it initializes or binds.
-Each reference formation, including an argument, has the referent step
-in the position resolution replaces, if present (`Ev.referentFormed`). Every binding
-the state holds live on entry to the node is an own-mode
+Every binding the state holds live on entry to the node is an own-mode
 binding the body declares (`Body.isOwn`): the state's live bindings are
 own-mode bindings in scope [OWN-17], and a name the construct table binds is
 one the source declares. -/
@@ -959,13 +952,6 @@ def controlMatches {P : Type} (c : Ctx Ty) (fn : Nat) (prog : Program Ty) (nodeO
      | _ => next n)
   | _ => false
 
-/-- An exact selection includes the base even when a range is empty. -/
-def selectionMatches (ts : List Place) (base : Option Place) (sel : Option Sel) : Bool :=
-  match sel with
-  | some (.one q) => ts == [q] && base.isNone
-  | some (.elems b es) => ts == es && base == some b
-  | none => false
-
 /-- Whether a reference with targets `ts` and range base `base` is one that a
 location selects in a store: the place, or the elements with their base, a
 path selects, or places under a cover's anchor, with a range's base under the
@@ -974,7 +960,11 @@ range formed again below the anchor's elements keeps (`selStep`). -/
 def locSelects (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (l : Loc Ty)
     (ts : List Place) (base : Option Place) : Bool :=
   match l with
-  | .path p => selectionMatches ts base (concretize tc val st act p)
+  | .path p =>
+    match concretize tc val st act p with
+    | some (.one q) => ts == [q] && base.isNone
+    | some (.elems b es) => ts == es && base == some b
+    | none => false
   | .cover a _ _ =>
     ts.all (concretizesB tc val st act l) &&
       (match base with
@@ -1022,6 +1012,51 @@ def tailCallArgs (c : Ctx Ty) : AState Ty → List (Ev Ty) → Option (AState Ty
   | st, .call _ args _ _ true :: _ => some (st, args)
   | st, e :: es => tailCallArgs c (evStep c st e).1 es
 
+/-- Whether a reference that a step of activation `act` writes into a whole
+root, which its record `refBind r ts base` gives, is one the node gives. It
+is a binding of the step's own activation: a reference never escapes the
+function that formed or received it [REF-3]. And it is either a reference
+variable an event of the node binds, which the locations it is bound to in
+the state after that event select [REF-1]; or a self-tail call's argument
+temporary, which a location of the call's reference argument selects; or a
+value the step itself read or consumed, written unchanged, as a transfer
+moves an argument into a parameter. Locations are concretized in the store
+before the step, where the formation reads them. -/
+def refBindMatches (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (st0 : AState Ty)
+    (evs : List (Ev Ty)) (accs : List Access) (r : Root) (ts : List Place) (base : Option Place) : Bool :=
+  match r with
+  | .binding a x =>
+    a == act &&
+      (match boundTargets c x st0 evs with
+      | some ls => ls.any fun l => locHolds c.tc val st act l ts base
+      | none =>
+        let tail : Bool :=
+          match tailCallArgs c st0 evs with
+          | some (sa, args) =>
+            (List.range args.length).any fun i =>
+              x == tempName "arg" i &&
+                (match args[i]? with
+                 | some (.ref p) => (resolve sa p).any fun l => locHolds c.tc val st act l ts base
+                 | _ => false)
+          | none => false
+        let copied : Bool :=
+          accs.any fun acc =>
+            acc.kind != .write &&
+              (match st.get? acc.place with
+               | some h => h.targets == some ts && h.base == base
+               | none => false)
+        tail || copied)
+  | _ => false
+
+/-- Whether every reference a step writes into a whole root is one the node
+gives (`refBindMatches`). -/
+def refBindsMatch (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (st0 : AState Ty)
+    (evs : List (Ev Ty)) (rows : List RowEvent) : Bool :=
+  let accs := RowEvent.accesses rows
+  rows.all fun
+    | .refBind r ts base => refBindMatches c val st act st0 evs accs r ts base
+    | .access _ => true
+
 /-- The run-time resolution of a written place [REF-1]: the referent step
 through a local reference variable is replaced by what the variable holds, a
 plain reference's place or a range reference's elements, captured when it was
@@ -1040,55 +1075,6 @@ def resolvePlace (tc : TypeCells Ty) (b : Body Ty) (val : Valuation) (st : Store
       rest.foldl (fun acc s => acc.bind fun sel => selStep tc val st sel s) start
     else concretize tc val st act p
   | _, _ => concretize tc val st act p
-
-/-- The reference argument captured in temporary `x`, and the state in
-which the call forms it. Self calls use the enclosing signature, so each
-argument index has the same mode at every capture [FN-10]. -/
-def capturedRef? (c : Ctx Ty) (st0 : AState Ty) (evs : List (Ev Ty)) (x : String) :
-    Option (AState Ty × RPlace Ty) := do
-  guard (x.startsWith "$arg")
-  let (sa, args) ← tailCallArgs c st0 evs
-  let i ← (List.range args.length).find? (tempName "arg" · == x)
-  let .ref p ← args[i]? | none
-  return (sa, p)
-
-/-- Whether a reference that a step of activation `act` writes into a whole
-root, which its record `refBind r ts base` gives, is one the node gives. It
-is a binding of the step's own activation: a reference never escapes the
-function that formed or received it [REF-3]. A reference variable must
-match its locations after the binding event [REF-1]. A self-tail argument
-temporary must match both its static locations and the actual selection of
-its argument [FN-10]. Other destinations may receive a reference the step
-read or consumed unchanged, as in a transfer. Locations are concretized
-in the store before the step, where the formation reads them. -/
-def refBindMatches (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (st0 : AState Ty)
-    (evs : List (Ev Ty)) (accs : List Access) (r : Root) (ts : List Place) (base : Option Place) : Bool :=
-  match r with
-  | .binding a x =>
-    a == act &&
-      (match boundTargets c x st0 evs with
-      | some ls => ls.any fun l => locHolds c.tc val st act l ts base
-      | none =>
-        match capturedRef? c st0 evs x with
-        | some (sa, p) =>
-          (resolve sa p).any (fun l => locHolds c.tc val st act l ts base) &&
-            selectionMatches ts base (resolvePlace c.tc c.body val st act p)
-        | none =>
-          accs.any fun acc =>
-            acc.kind != .write &&
-              (match st.get? acc.place with
-               | some h => h.targets == some ts && h.base == base
-               | none => false))
-  | _ => false
-
-/-- Whether every reference a step writes into a whole root is one the node
-gives (`refBindMatches`). -/
-def refBindsMatch (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (st0 : AState Ty)
-    (evs : List (Ev Ty)) (rows : List RowEvent) : Bool :=
-  let accs := RowEvent.accesses rows
-  rows.all fun
-    | .refBind r ts base => refBindMatches c val st act st0 evs accs r ts base
-    | .access _ => true
 
 /-- The place an event forms for reference variable `x` it binds: a
 formation's place, a range formation's base extended by its range step, or a
@@ -1321,21 +1307,16 @@ def nodeAt? (tc : TypeCells Ty) (prog : Program Ty) (pr : Nat → Nat → Query 
 
 /-- Whether a step's own actions match its node's accesses and control,
 judged against the state `st0` on entry to the node. A claim records no
-reference binding. A formation [REF-1], capture of a reference argument
-and handoff to its parameter [FN-10] each need a new binding even if the
-target stays the same. -/
+reference binding. A formation [REF-1] and the handoff of a reference
+parameter [FN-10] need a new binding even if the target stays the same. -/
 def stepActs {P : Type} (c : Ctx Ty) (fn : Nat) (prog : Program Ty) (nodeOf : P → Option (Nat × Nat))
     (val : Valuation) (st : Store) (act : ActId) (st0 : AState Ty) (node : Node Ty) (store : Store)
     (evs : List RowEvent) (ctl : Control P) : Bool :=
   let accs := RowEvent.accesses evs
-  let needsBind := fun (q : Place) =>
-    match q with
-    | ⟨.binding a x, []⟩ =>
-      a == act && (node.evs.any (fun e => e.boundRefs.contains x) ||
-        (capturedRef? c st0 node.evs x).isSome ||
-        (node.transfers && c.body.params.any (fun (y, _, m) => m == .ref && x == y)))
-    | _ => false
-  (accs.all fun a => !a.claim || !needsBind a.place) &&
+  (accs.all fun a => !a.claim ||
+    (!node.evs.any (fun e => e.boundRefs.any fun x => a.place == Place.binding act x) &&
+      (!node.transfers || !c.body.params.any (fun (x, _, m) =>
+        m == .ref && a.place == Place.binding act x)))) &&
     accessesMatch c.tc val st act accs (nodeAccesses c st0 node.evs) &&
     controlMatches c fn prog nodeOf val st0 node.evs store act ctl
 
