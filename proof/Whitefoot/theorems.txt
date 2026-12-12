@@ -32,11 +32,11 @@ EndIsKept L1 open
 ConditionalFormsNeverCompete L2 proved conditionalFormsNeverCompete
 
 # #865 SyntaxProof/Lexer.lean
-LexLossless L2 open
-LexDeterministic L2 open
-LexShaped L2 open
-SegmentsPartition L2 open
-SegmentLocal L2 open
+LexLossless L2 proved lexLossless
+LexDeterministic L2 proved lexDeterministic
+LexShaped L2 proved lexShaped
+SegmentsPartition L2 proved segmentsPartition
+SegmentLocal L2 proved segmentLocal
 
 # #866 SyntaxProof/Spelling.lean
 IntegerSpellingUnique L2 proved integerSpellingUnique
