@@ -133,9 +133,16 @@ def forwards (sc : NameScope) (gi : Nat) (g : Modules.Generic) : List Argument :
 def entryItem (e : Modules.BindEntry) : TyW :=
   .fnArg e.fn e.targs.length :: e.targs.flatten
 
+def BindingTarget (sc : NameScope) (q : Modules.Path) (dst : NameScope) : Prop :=
+  ∃ r i, groupTarget sc none (sc.d.sitesAt 0 0 sc.d.site).argument q = some (.iface r i) ∧
+    scopeOf sc r i = some dst
+
 /-- A relation on the written items, independent of the instance
 encoder. Reading a binding in its own scope and a nested argument at
-the point of the enclosing use keeps the two substitutions separate. -/
+the point of the enclosing use keeps the two substitutions separate.
+Only the complete interface application and ordered membership can
+contribute positions to a use. The declaration checks its own items
+even when that list does not match the header. -/
 inductive Expands : NameScope → Point → Site → List TyW → List Argument → Prop where
   | nil (sc pt site) : Expands sc pt site [] []
   | append (sc pt site x xs ys zs) :
@@ -161,11 +168,15 @@ inductive Expands : NameScope → Point → Site → List TyW → List Argument 
       takeItems (rest.length + 1) n rest = some (items, []) →
       Expands sc pt site items args →
       Expands sc pt site [.fnArg q n :: rest] [.function r args]
-  | binding (sc pt site q r b bsc target items args) :
+  | binding (sc pt site q r b bsc target items dst args entries) :
       groupTarget sc pt site q = some (.binding r b) →
       scopeOf sc r b = some bsc → b.bindsTo = some (target, items) →
-      Expands bsc none b.site (items ++ b.entries.map entryItem) args →
-      Expands sc pt site [[.name q 0]] args
+      BindingTarget bsc target dst →
+      Expands bsc none (b.sitesAt 0 0 b.site).argument items args →
+      args.map Argument.kind = header dst →
+      b.entries.map (·.member) = dst.d.members.map (·.name) →
+      Expands bsc none b.site (b.entries.map entryItem) entries →
+      Expands sc pt site [[.name q 0]] (args ++ entries)
   | group (sc pt site q n) (rest : TyW) (items r d gi g) :
       groupTarget sc pt site q = some (.iface r d) →
       takeItems (rest.length + 1) n rest = some (items, []) →
@@ -194,7 +205,7 @@ def EncodingFaithful (enc : Encoding) : Prop :=
   (∀ a, enc.read (enc.write a) = some a) ∧
   (∀ sc pt site ws xs, enc.expand sc pt site ws = some xs ↔ Expands sc pt site ws xs) ∧
   (∀ sc pt site ws xs, Expands sc pt site ws xs →
-    let expanded := (expandArgs sc pt site ws).1
+    ∃ expanded, expandArgs sc pt site ws = (some expanded, []) ∧
     XArg.types expanded = typeParts xs ∧ XArg.consts expanded = constants xs ∧
     expanded.map XArg.kind = xs.map fun a => match a.kind with
       | .ty => "type" | .const => "const" | .fn => "fn") ∧
