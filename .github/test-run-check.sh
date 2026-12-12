@@ -786,7 +786,7 @@ esac
 PAYLOAD
     # Keep the original launches. For the timeout control, wait for the
     # completed native stage's budget entry before starting the short timer.
-    for mode in ordinary timeout; do
+    for mode in ordinary timeout interrupt; do
         awk -v mode="$mode" '
         $1 == "stage_script" {
             print
@@ -803,6 +803,9 @@ PAYLOAD
             print "done"
             print "test \"$attempt\" -lt 200"
             sub(/WHITEFOOT_CHECK_TIMEOUT=480/, "WHITEFOOT_CHECK_TIMEOUT=1")
+        }
+        mode == "interrupt" && $2 == "stage" && $3 == "windows-corpus-build" {
+            sub(/WHITEFOOT_CHECK_TIMEOUT=480/, "WHITEFOOT_CHECK_KILL_AFTER=60 WHITEFOOT_CHECK_TIMEOUT=480")
         }
         { print }
         ' "$dir/windows-checks.sh" > "$dir/$mode.sh"
@@ -860,18 +863,21 @@ PAYLOAD
     test "$(grep -Ec '^  (ENFORCED|REPORT-ONLY): windows-image-imports took' "$dir/verdict-timeout.log")" -eq 1
     if grep -q 'windows-corpus-build' "$dir/verdict-timeout.log"; then exit 1; fi
 
-    # Cancel the owner while the program stage is active in its own group.
-    # Its command ignores TERM, so the owner's KILL must reach that group.
+    # The program command ignores TERM. Its wrapper's grace exceeds the
+    # command's lifetime, leaving the owner responsible for KILL.
     export WINDOWS_TEST_PROGRAM_PID="$dir/interrupt.pid" WHITEFOOT_TIME_BUDGET_RECORD="$dir/join-interrupt"
     WHITEFOOT_CHECK_KILL_AFTER=0 \
-        perl "$runner" windows-checks bash --noprofile --norc -eo pipefail "$dir/ordinary.sh" > "$dir/interrupt.log" 2>&1 &
+        perl "$runner" windows-checks bash --noprofile --norc -eo pipefail "$dir/interrupt.sh" > "$dir/interrupt.log" 2>&1 &
     owner=$!
     appears "$WINDOWS_TEST_PROGRAM_PID"
     kill -TERM "$owner"
     status=0
     wait "$owner" || status=$?
     test "$status" -eq 143
-    gone "$WINDOWS_TEST_PROGRAM_PID"
+    if ! gone "$WINDOWS_TEST_PROGRAM_PID"; then
+        kill -KILL "$(cat "$WINDOWS_TEST_PROGRAM_PID")" 2>/dev/null || :
+        return 1
+    fi
     test ! -e "$dir/lock"
 }
 
