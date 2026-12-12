@@ -2574,6 +2574,10 @@ def vKept' : SValuation := witness aKept [("entry x^", u 3)] [("kr", o 0)]
 #guard info.formedIn kept && referentHeld kept aKept vKept
 #guard covered kept aKept vKept && covered keptAfter aKept vKept'
 
+-- There is no read in the callee's contract. Passing a reference
+-- must not itself introduce a value for the caller's consumed place.
+#guard !after.has "call keep p^ at the exit" && covered after a v'
+
 end ConsumedReferent
 
 /-! ## EdgeActsCovered: a counted binder's edge over a name whose root holds no value
@@ -3755,6 +3759,30 @@ def pairedObservation (r : Bool) (actual : Int) : Bool :=
 #guard pairedObservation false 9
 #guard pairedObservation true 9
 #guard !pairedObservation false 7 && !pairedObservation true 7
+
+-- Forward p after q has changed the second element. Both callee
+-- versions now see 9. The outer activation's entry version still has 7.
+def forwarded : CallInfo stSetting :=
+  let read := Term.index (deref "arg") (lit 1)
+  let old := Term.index (.deref (.entry (n "arg"))) (lit 1)
+  let post := fun t => ({ route := none, body := .rel (.cmp .eq t (lit 9)) } : Ensures)
+  { callee := "look", values := [], refs := [("arg", "&p")],
+    ctx := { params := [("arg", T.ref (T.arr u64))] },
+    contract := { params := ["arg"], result := "out", requires := [], ensures := [post read, post old] },
+    result := "answer", resultTy := u64, site := "forward" }
+
+def forwardOK (r : Bool) : Bool :=
+  let t := callContinuation stSetting (after r) forwarded
+  let w := { v r with own := fun x =>
+    if x == "answer" then some (o 0) else
+    if (after r).has x then (v r).own x else some (.owned (arrV [3, 9])) }
+  forwarded.formedIn (after r) && t.sameFormals (after r) &&
+    (t.facts.any (·.id == "forward postcondition 0")) &&
+    (t.facts.any (·.id == "forward postcondition 1")) &&
+    covered t (left r) w
+
+#guard forwardOK false
+#guard forwardOK true
 
 end OverlappingActuals
 
