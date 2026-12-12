@@ -3023,6 +3023,69 @@ def unreachedBelow : Lowered :=
 #eval expectEq "unreachedBelow's frames that do not agree" ((checkRun unreachedBelow).of "FrameAgrees")
   ([] : List String)
 
+/-! ### A claim in place of a reference binding
+
+Both rows leave the same reference in the store. Only the ordinary write
+records its formation. A claim of a one-word cell [SHARE-3] cannot realize
+this write to a reference variable [REF-1]. -/
+
+def rebindXY : Lowered :=
+  { prog := [{
+      locals := [("x", "u64", .own), ("y", "u64", .own), ("r", "u64", .ref)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (u 1))), .init "y" (.leaf (lit (u 2)))] [1],
+        nd [.formRef "r" (B "x")] [2],
+        nd [.formRef "r" (B "y")] [3],
+        nd [.scopeExit [["x", "y", "r"]]] [4],
+        nd [retStatus 0] []] }] }
+
+def claimRebind : Lowered :=
+  { rebindXY with
+    patch := [((0, 2), fun
+      | .write p v next => .claim p (fun _ => some v) (fun _ => next)
+      | row => row)] }
+
+/-- The holder changes from x to y. Does the row record the new binding? -/
+def rebindRecord (L : Lowered) : Option Bool := do
+  let (m, f, .ok store evs _) ← stepAt L (0, 2) | none
+  let root := Root.binding f.act "r"
+  let y := Place.binding f.act "y"
+  guard (heldTargets m.store root == [Place.binding f.act "x"] && heldTargets store root == [y])
+  let b ← L.prog[0]?
+  let pass := (analyzeBody cells (L.pr 0) b).pass
+  let some a ← pass.ins[2]? | none
+  let some o ← pass.outs[2]? | none
+  let some h := o.holders.find? (·.name == "r") | none
+  guard (h.invalid.isNone && !a.holders.contains h)
+  return evs.any fun
+    | .refBind r ts base => r == root && ts == [y] && base.isNone
+    | .access .. => false
+
+#guard premisesHold claimRebind && agreesIn claimRebind (0, 2) (fun _ s => s)
+#guard realizedThroughout (checkRun rebindXY) && rebindRecord rebindXY == some true
+#guard rebindRecord claimRebind == some false
+#eval expectEq "claimRebind's first unrealized access" (firstUnrealized claimRebind)
+  (some "function 0 node 2")
+
+/-! ### An undeclared owner introduced on a return row
+
+With no successor, no later node can check that this live name has a
+declaration. The heap aggregate needs a release [EXEC-6, OWN-17]. -/
+
+def undeclaredOnReturn : Lowered :=
+  { prog := [{ nodes := [nd [.init "x" (.agg true 0 []), .ret none none] []] }] }
+
+#guard agreesIn undeclaredOnReturn (0, 0) (fun _ s => s)
+#guard realizedThroughout (checkRun undeclaredOnReturn)
+#guard (match stepAt undeclaredOnReturn (0, 0), undeclaredOnReturn.prog[0]? with
+  | some (_, f, .ok store _ (.ret none)), some b =>
+    match (analyzeBody cells (undeclaredOnReturn.pr 0) b).pass.outs[0]?, store.root? (.binding f.act "x") with
+    | some (some o), some v => o.live.contains "x" && v.releaseWork && !ownersLive store b f.act [] [] o
+    | _, _ => false
+  | _, _ => false)
+#eval expectEq "undeclaredOnReturn's program premises and unformed nodes"
+  (premisesHold undeclaredOnReturn, unformedNodes undeclaredOnReturn) (false, [(0, 0)])
+
 /-- The update in `updateRuns` takes the old value of `cell` and then
 `extra`. Pass them in reverse order, keeping the names and destination.
 Both fit the first parameter's type, but only the first came from the
