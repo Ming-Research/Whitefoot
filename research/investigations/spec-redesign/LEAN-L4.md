@@ -2265,6 +2265,16 @@ modules were `OwnershipCounterexamples` (17 s) and
 check reported the overrun and passed. These jobs differ in host and
 rebuild set and do not isolate the cost of the traversal.
 
+[Rechecking the same revision](https://github.com/Ming-Research/Whitefoot/actions/runs/49001150757/job/150717956721)
+on EPYC 7763 also passed proof. The cache comparison counted seven
+changed modules instead of six. The build selected 79 of 324 modules
+again, with an estimate of 69.540 s of 272.916 s. It took
+130.1 s of 100 s. `OwnershipCounterexamples` took 25 s,
+`DerivationOrderTesting` 17 s, `Cover` 12 s and `CallSteps` 11 s.
+Both machines exceeded their cached budgets after removal of the
+second traversal. These two runs give one sample per CPU model and
+cannot by themselves set a new budget under the per-CPU rule.
+
 #### A saved field update under a loop cover
 
 [OP-12] locates the target at the first argument and commits the result
@@ -2288,14 +2298,20 @@ the quantified premises of `RealizesProgram`.
 The cover in `controlMatches` admits its anchor as well as its
 descendants (`concretizesB`). The first argument copies a word, so
 there is no marked consumption for `accessMatches` to compare with the
-destination. The proposed correction keeps both checks and requires
+destination. Commit `361d06677` keeps both checks and requires
 `callArgsMatch` to match the saved destination to the single place
 selected by `resolvePlace` in the store left for the call. It uses
 the current holder and captured offsets. It requires no read of a
-consumed leaf. The return proof needs this selection from the actual
-call, together with the declared result type. Restoring agreement
-after writing that result and proving the general call-entry case
-remain separate obligations.
+consumed leaf. `ResultSite` records this selection from the original
+call together with the declared result type. For an ordinary call it
+records the declared binding in the caller's activation.
+
+On that commit [static passed and proof failed](https://github.com/Ming-Research/Whitefoot/actions/runs/49001154260).
+Lean rejected the mixed typed and untyped binders in `ResultSite`
+before the fixture could run. The two groups now use separate
+existential quantifiers. The corrected destination check still needs
+verification against both runs. Restoring agreement after the result
+write and proving the general call-entry case remain open.
 
 ### Block H's instances in item 942
 

@@ -4210,7 +4210,8 @@ theorem Realized.StepFrom.returnSite (h : R.StepFrom m s st m') (hs : st.frames 
 update the selection belongs to the calling row, even if a later
 write changes the store used to interpret the path. -/
 def Realized.ResultSite (R : Realized C P Ty) (g : Frame P) (fn : Nat) (d : Place) (t : Ty) : Prop :=
-  ∃ (fi k : Nat) (b : Body Ty) (node : Node Ty) prev sid caller site post events entry args,
+  ∃ (fi k : Nat) (b : Body Ty) (node : Node Ty),
+  ∃ prev sid caller site post events entry args,
     (R.nodeOf g.point).map Prod.fst = some fi ∧ R.prog[fi]? = some b ∧
     b.nodes[k]? = some node ∧ RunningFrame R.code R.env prev sid caller site ∧
     R.nodeOf site.point = some (fi, k) ∧ site.act = g.act ∧
