@@ -276,10 +276,9 @@ def releaseEventsFormed : List (Ev Ty) → Bool
     (match e with
      | .scopeExit scopes => decide scopes.flatten.Nodup
      | .select l _ _ is | .destructure l _ is => !l.consumes || decide is.Nodup
-     | .call _ _ _ dest true => dest.isNone
      | _ => true) &&
     (e.operands.all fun
-      | .use ⟨.binding x, _ :: _⟩ .move => !(e.valueWrites).contains x
+      | .use ⟨.binding x, _ :: _⟩ .move => !((e :: es).flatMap Ev.valueWrites).contains x
       | _ => true) &&
     releaseEventsFormed es
 
