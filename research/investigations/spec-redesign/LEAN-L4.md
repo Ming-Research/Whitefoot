@@ -36,7 +36,7 @@ other.
 | C | 916 | `Static.lean` | `HeaderSummaryConverges`, `ReleaseTraversalTerminates`, `NodropNeverReleased` | none |
 | D | 817 and nine more, as "Block D's parts" below gives | `RowSteps.lean` and one file per part | `RowEventsAgree`, `GotoStepAgrees`, `CreateStepAgrees`, with `RowEventsAgree`'s text as item 821 changed it (below) | B's; `GotoStepAgrees` and `CreateStepAgrees` also `RowEventsAgree`, E's `EdgeKeepsAgreement` and F's `SuspendedFramesAgree`, and `CreateStepAgrees` F's `CreateKeepsSuspended` |
 | E | 818 corrected its statements; 926 and 927 prove them | `Joins.lean` (926), `Exits.lean` (927) | `StartAgrees`, `EdgeKeepsAgreement` (926), with `EdgeKeepsAgreement`'s text as items 818 and 821 changed it (below); `ScopeExitStepAgrees`, `OwedStepAgrees` (927) | B's and C's; `ScopeExitStepAgrees` also D's `RowEventsAgree` and F's `SuspendedFramesAgree` |
-| F | 819, 929, 930, 931, 1082, 1083, 1148 and 1147, grouped in 928 for 814 | See "Block F's parts" below | `SuspendedFramesAgree`, `CreateKeepsSuspended` (item 920 stated it, item 1082 proves it beside `SuspendedFramesAgree`), `CallEntryAgrees`, `ReturnAgrees`, `OtherStepsAgree`, `WritesUnderRow`, `EffectCover`, `CallAliasing` | See "Block F's parts" below. `EffectCover` reads each function's declared row (`Body.row`) and `CallAliasing` each call's written paths, both through `RealizesProgram`'s premises `rowsCover` and `writesFromRows`, part L6's (item 494). |
+| F | 819, 929, 930, 931, the waiting and aliasing parts below, grouped in 928 for 814 | See "Block F's parts" below | `SuspendedFramesAgree`, `CreateKeepsSuspended` (stated by item 920), `CallEntryAgrees`, `ReturnAgrees`, `OtherStepsAgree`, `WritesUnderRow`, `EffectCover`, `CallAliasing` | See "Block F's parts" below. `EffectCover` reads each function's declared row (`Body.row`) and `CallAliasing` each call's written paths, both through `RealizesProgram`'s premises `rowsCover` and `writesFromRows`, part L6's (item 494). |
 | G | 820, 933 and [the seven parts starting with 934](#the-remaining-parts-of-block-g) | `Consequences.lean`, `NodeAcceptance.lean` and one file per follow-up | `ConsumedNotReused`, `ValidReferenceExists`, `HeaderSummaryCovers`, `StaticValidityIsRefValid`, `ResolveAgreesWithConcretize`, `NoHoleObserved`, `RangeLenIsDifference`, `NoReferenceInValues`, `ReleaseFixedPerEdge`, `ReleaseWalkOrder` | `FramesAgree` and B's, with the internal dependencies below |
 | H | 942, 1037, 1038 and 1039, grouped in 1036 | [Block H's parts](#block-hs-parts) | `ReleasedExactlyOnce` and the count for `StepsFaithful.counted` | `ReachableFrames`, D's `RowEventsAgree`, E's `EdgeKeepsAgreement`, F's `SuspendedFramesAgree` for the count and part L1's `ReachableWellFormed` (item 777) |
 | Z | 814 | a closing file of its own | `FramesAgree`, then every statement above unconditionally | all of the above |
@@ -46,13 +46,15 @@ Item 816 first held block C. Its research found the pass over a body and
 and merged the corrections alone, so that the other blocks prove against
 them; item 916 proves the block's three statements.
 
-The premises have no cycle. The four statements other blocks take from D, E
-and F (`RowEventsAgree`, `EdgeKeepsAgreement`, `SuspendedFramesAgree`,
-`CreateKeepsSuspended`) take nothing from D, E or F but `WritesUnderRow`, which
-takes nothing from them. `WritesUnderRow` and `EffectCover` follow directly
+The premises have no cycle. The waiting proofs can use `RowEventsAgree`
+and the order of activations. Neither needs `FramesAgree` or the step
+obligations that use waiting frames. The row, edge and waiting proofs
+can use `WritesUnderRow`, which takes nothing from them.
+`WritesUnderRow` and `EffectCover` follow directly
 from the same lemma about a realized step (`stepWriteCover` in
-`OwnProofs/Cover.lean`). Item 814 can use B, C, `WritesUnderRow` and those
-four first, then the step obligations. Applying `allAgree_of_reached` to the
+`OwnProofs/Cover.lean`). Item 814 can use B, C, `WritesUnderRow`,
+`RowEventsAgree` and `EdgeKeepsAgreement` before `SuspendedFramesAgree`
+and `CreateKeepsSuspended`, then the step obligations. Applying `allAgree_of_reached` to the
 eight obligations gives `Realized.ReachableFrames` for H, which also needs
 part L1's `ReachableWellFormed` (item 777). The same obligations give
 `FramesAgree` by `framesAgree_of_obligations` for the statements of G that
@@ -1672,8 +1674,8 @@ and the fourth follows from the frame's agreement at the tail call with
 take from each other (13 before it, 14 with it) and none of the chapter's 21
 in `OwnStatements.lean`, states what a creation keeps of the frames that
 wait: their agreement after the row, with the destination exempt, holds
-after the creation's two writes with no exemption. Item 1082 proves it beside
-`SuspendedFramesAgree`, and `CreateStepAgrees` takes it.
+after the creation's two writes with the creation's exemption removed.
+Item 1145 proves it and `CreateStepAgrees` takes it.
 `createKeepsCallers` checks the instance `createBelowCaller`: the frame that
 waits agrees at the creation's step with its call's destination exempt.
 
@@ -3064,15 +3066,22 @@ the shared corrections from items 815, 817, 820 and 821, including
 transfer writes and the ending of references below a binding an event
 initializes. Both use the correction of `updateUnderRef` from #1010.
 
-Part 4 starts with #931's shared corrections, as the architect chose
-for the owner in option 1 of `shared-corrections` and `split`. The
-waiting-frame proof (#1082) and the work on call aliasing can then
-proceed in parallel.
+For #931 the architect chose option 1 for the owner on both
+`shared-corrections` and `split`. The waiting and aliasing proofs build
+independently on those corrections.
+
+For #1082 the architect chose option 1 for the owner on
+`waiting-arguments`, `update-destination` and `split`.
+Item 1082 supplies the shared call conditions, tests and statements.
+Item 1146 then proves the common fact about older callers. Items 1144
+and 1145 can then proceed in parallel.
+
 For #1083 the architect chose option 1 for the owner on both
 `segment-boundaries` and `split`. The call-aliasing work proceeds in
 order from the shared cell law (#1083) to preservation of a single
 call's coverage (#1148) to the induction over the run (#1147).
 Other proofs can use the cell law before either proof is complete.
+
 Each proof may use merged lemmas and takes a concurrent proof's statement
 only as a hypothesis. Item 928 delivers the block to item 814, which
 discharges the hypotheses.
@@ -3083,7 +3092,10 @@ discharges the hypotheses.
 | 2, the cover (item 929) | `OwnProofs/Cover.lean` | `WritesUnderRow` and `EffectCover` from one place selected by a write entry below an entry target | none |
 | 3, calls and returns (item 930) | `OwnProofs/CallSteps.lean` | `CallEntryAgrees` and `ReturnAgrees` | D's `RowEventsAgree`, E's `EdgeKeepsAgreement`, `SuspendedFramesAgree`, B's `OverlapSound`, and the soundness of `mayProperPrefix` for a call's written paths |
 | 4, shared corrections (item 931) | `OwnStatements.lean`, `Realizes.lean`, `proof/Fixtures/OwnershipTesting.lean` | Resume edges, actual reference arguments and checks of the originating call, transfer, binding and update records | No theorem |
-| 4, waiting frames (item 1082) | `OwnProofs/Waiting.lean` | `SuspendedFramesAgree` and `CreateKeepsSuspended` (stated by item 920) | D's `RowEventsAgree`, with `writesUnderRow` and B's proved lemmas |
+| 4, waiting conditions (item 1082) | `Realizes.lean`, `OwnProofs/Interface.lean`, `OwnProofs/Waiting.lean`, ownership fixtures | Call and update checks, the waiting relation, preservation under narrower writes and the implication for `UpdateEntryApart` | Selection of the callee's writes and soundness of the comparison at the call |
+| 4, older callers (item 1146) | `OwnProofs/` | `WaitingStackOrder` excludes references and saved destinations into newer activations | Realized reachable executions, with the machine's well-formedness if needed |
+| 4, the row (item 1144) | `OwnProofs/Waiting.lean` | `SuspendedFramesAgree` and `WaitingDestApart` | Item 1146, D's `RowEventsAgree`, with `writesUnderRow` and B's proved lemmas |
+| 4, creation (item 1145) | `OwnProofs/` | `CreateKeepsSuspended` | Item 1146, D's `RowEventsAgree` and L1's `ReachableWellFormed` when reusing `Creation.installed_at` |
 | 4, segment boundaries (item 1083) | `Realizes.lean`, `proof/Fixtures/OwnershipTesting.lean` | Stability under edits to elements and their parts, the excluded table and the fixed-boundary control | A law for L3 to discharge in `LawfulCells` |
 | 4, one call (item 1148) | `OwnProofs/` | Connect the substituted writes to the actual arguments and keep the required coverage through store edits | The shared cell law from item 1083 |
 | 4, call aliasing (item 1147) | `OwnProofs/Aliasing.lean` | `CallAliasing` from the originating call | Item 1148's lemmas, D's `RowEventsAgree` and `FramesAgree`, with `writesUnderRow` and B's proved lemmas |
@@ -3454,7 +3466,7 @@ the changed row. Only the changed run failed realization at node 5.
 
 #### Proof obligations after those corrections
 
-For `SuspendedFramesAgree` (#1082), use `WritesUnderRow` before the events and
+For `SuspendedFramesAgree` (#1144), use `WritesUnderRow` before the events and
 pass the cover down the stack until the owning activation. Carry
 `ctl.pendingDest.toList` and append the destination of each frame above
 the next caller. The waiting frames have no pending releases here. Use
@@ -3489,6 +3501,362 @@ then `WritesUnderRow` for the actual access. The induction would keep
 the extra evidence local to this proof. Adding it to `waitsHeld` would
 also change the obligations at call entry and every step that preserves
 the stack. The experiments establish neither preservation lemma.
+
+#### A reference argument held across a second call (#1082)
+
+Can a waiting frame hold a self-tail argument whose target disappears
+while a nested call runs? [FN-10] puts only releases between capture and
+handoff. The restriction on the graph, `tailCallsTransfer`, belongs to
+`programReleasesOwners`. The premises of `SuspendedFramesAgree` do not
+read that predicate. A reference parameter absent from the row has no
+entry check in `entryTargetsFit`, but `temporariesFit` checks its prepared
+argument. `protectHeld` reads valid holders, which do not include the
+argument temporaries.
+
+Compare the same capture of a window and its first element with the same
+ordinary call through the window. Put the call after the transfer, after
+capture in the same node, or in the next node before transfer. Have the
+callee replace the window with an empty one, then restore the original
+before returning. As a control, replace it with a full one instead. Use
+the ordinary lowering, no proved queries and no changed machine rows.
+Require each program to pass the program judgments, every row to realize
+its node through exit, and the whole stack to agree before the write.
+Inspect the exact waiting suffix after the events, the temporary's target,
+fit and type, and the suffix after restoration. A missing premise or a
+failure only in the running frame rules out that witness. If the delayed
+transfers keep agreement too, this comparison gives no grounds for moving
+the graph restriction. If only the delayed transfers lose agreement on
+emptying, check whether the existing restriction separates them from the
+immediate transfer and from the transcribed cases.
+
+On `09e491932`, [proof run 48998373981](https://github.com/Ming-Research/Whitefoot/actions/runs/48998373981/job/150708920551)
+failed just the two assertions that the waiting suffix still agreed after
+the first write. Function 1 disagreed at resume node 2 for `lostSame` and
+node 3 for `lostNext`. In both, the complete stack agreed before it, the
+outermost caller still agreed afterwards and both searches found a cover.
+The argument still named slot 0. Its type was still `u64`, but the slot
+held nothing and the temporary no longer fit. Both checks of fit recovered
+at the next write and the suffix agreed there. The guards on the full run
+and on the running frame's row passed. Moving the call after handoff
+(`handedOff`) or leaving the slot filled (`keptSlot`) kept agreement.
+`tailCallsTransfer` admitted the immediate handoff and all transcribed
+cases, excluding both delayed handoffs even when the write kept the slot.
+These are graphs of the model. [FN-10] already requires the handoff after
+the releases.
+
+#### A copied update target in a waiting frame (#1082)
+
+[OP-12] excludes a callee write to a prefix of the target. [EFF-5]
+includes a by-value copy as a read in the comparison. In the model,
+`argumentsApart` compares a consuming first argument with the other
+arguments and `refArgsApart` compares the reference effects. Can an
+update of a primitive payload pass its containing enum to a writer?
+Compare passing the same enum with passing a second enum. The writer
+replaces the word variant by a variant with an allocated window and
+restores the word before return. Use the same graph and values in both,
+without any self transfer. Check each complete run and its caller's
+state at the writes as above. Inspect the destination's release work
+and the waiting frame's `ownersLive`. If a premise already excludes the
+alias or the destination remains free of release work, this example
+does not justify extending the comparison.
+
+On `c9105e83b`, [proof run 48999029298](https://github.com/Ming-Research/Whitefoot/actions/runs/48999029298/job/150711032840)
+failed only the preservation assertion for the same enum. The stack agreed
+before the write, both cover searches succeeded and the waiting frame
+failed at function 0 node 2. Its values still fit with the destination
+exempted. The destination now held release work. Checking ownership without
+the pending destination succeeded, and restoring the original variant
+recovered agreement on ownership with that destination. Passing the other
+enum kept agreement. Both runs realized every step through exit and the
+running frame's row checks passed.
+
+#### Selecting a destination and protecting it (#1082)
+
+Can a copied update break agreement even before any callee write? At a
+join let the running reference select a local word variant on the branch
+taken and the caller's enum on the other. Change only the destination
+in the call control to the field in the caller. Leave the read, argument,
+return and all written paths alone. Require that the actual selection
+still names the local word, the other field holds release work, the
+original run is clean and the altered run realizes every step through
+exit. A failed premise, or agreement of the older caller with the new
+destination pending, rules out this witness.
+
+Compare candidate restrictions on the same inputs. Contrast the graph
+order of [FN-10], absence of prepared references at suspension, and
+protection of prepared references against a write above an element or
+over its range base. Insert a read-only call before transfer to distinguish
+the last two. For [EFF-5], compare separating the update target from
+the substituted writes in the graph with separating the destination
+from the callee's entry writes on the stack. Compare passing a writer
+and a reader of the same enum. Reject a candidate if it misses its
+counterexample or excludes the immediate handoff, the disjoint writer,
+the same-enum reader or an accepted run in `acceptedRuns`. Test the
+destination against actual selection separately. These comparisons test
+necessary conditions for a proof, not their sufficiency.
+
+On `880d00802`, [proof run 49000253050](https://github.com/Ming-Research/Whitefoot/actions/runs/49000253050/job/150715018073)
+failed only the assertion of agreement for `otherDestination`. Before the
+update the stack agreed. The step made no external write. The actual
+selection and the copied value still agreed, but the destination differed
+from the selection and held release work. With that destination added,
+function 0 node 2 failed. Both executions passed `runPremises`. The
+unchanged `joinedDestination` also passed `cleanRun`. A destination from
+any static alternative, as in `controlMatches`, is insufficient for a copy.
+Only a consuming update has a marked take in `accessMatches`.
+
+All comparison guards on that run passed. The table gives the predicates
+that would exclude each execution. The graph checks are `tailCallsTransfer`
+and `targetApart`. The next three are observations on adjacent frames
+in `reservationChecks`. Selection compares the copied destination with
+the actual path in `selectedDestination`.
+
+| Execution | Handoff order | Static update conflict | Prepared reference | Unprotected reference | Destination conflict | Wrong selection |
+| --- | --- | --- | --- | --- | --- | --- |
+| `lostSame`, `lostNext`, `keptSlot` | yes | no | yes | yes | no | — |
+| `interveningRead` | yes | no | yes | no | no | — |
+| `argAtReturn` | yes | no | no | no | no | — |
+| `coveredDestination` | no | yes | no | no | yes | — |
+| `joinedDestination` | no | no | no | no | no | no |
+| `otherDestination` | no | no | no | no | no | yes |
+
+The five checks common to the executions also admitted `handedOff`,
+`siblingDestination`, `readDestination`, `updateWithWrite`, `waitingUpdate`,
+`createBelowCaller` and all of `acceptedRuns`. Both reads had clean runs.
+The fixtures record the exact failing suffix together with the condition
+that distinguishes it. Once the shared checks change, the negative tests
+should require failure at the originating call or graph check. Keeping
+the execution probes independent of admission distinguishes that change
+from a machine that no longer exercises the fault.
+
+#### Consequences for the proof (#1082)
+
+* [FN-10] already orders capture, ordinary releases and handoff. Checking
+  that the activation left by a suspending call has no prepared reference
+  expresses just the consequence needed here. It permits `argAtReturn`
+  to keep testing the separate release premise. Reusing the full graph
+  check also rules that case out and needs a proof about which activation
+  holds the temporaries. The private `Ready` invariant in
+  `OwnProofs/ReleaseOwners.lean` has that information, but `valid_reached`
+  requires `ReachableFrames`, downstream of these obligations. Protecting
+  prepared references like holders would admit the intervening reader.
+  That extra generality serves no lowering of [FN-10] and requires carrying
+  targets and range bases through every change of the callee's write set.
+  Checking either condition only on waiting frames would leave the
+  obligation to establish it at the original call unsupported.
+* [EFF-5] supplies a static comparison of the first argument of an update
+  with substituted writes. The model already records these with
+  `writesFromRows`. Use the existing overlap judgment, retaining the
+  separate consumed-argument comparison. An actual-address comparison
+  alone would miss unresolved alternatives. For [OP-12] also match the
+  copied argument and destination to the selected place, as the reference
+  arguments already do at the end of the row. Leave marked takes intact.
+  The separation needed later is between a pending update and the possible
+  writes of the frame above, including prepared writes. Carry it on the
+  adjacent pair. An ordinary call can return into an entire primitive
+  binding, so the blanket destination check in the probe is too broad
+  as a general rule. The caller must still show such a binding never holds
+  release work. The comparison does not establish that proof.
+* `OwnProofs/RowNext.lean` now proves `gotoStepAgrees_of_obligations`
+  from waiting-frame preservation. Use its transfer lemmas directly.
+  Likewise `OwnProofs/RowCreate.lean` uses both waiting obligations.
+  Its `installed_at` uses `at_creation` and takes `ReachableWellFormed`
+  to obtain freshness of the object from the count before the row.
+  Take that open statement as an explicit implication hypothesis when
+  reusing this proof. The other inputs, including `passedRefsOutside`,
+  come from the creation step and the running frame's row obligation.
+  A separate argument must show older frames cannot select the running
+  activation's handle binding. Being outside one's own activation alone
+  gives no such order on the stack.
+
+The comparisons exercise the decidable program premises and the recorded
+steps of these single-strand programs. The new witnesses have no proved
+queries, captured symbols or creations. The fixture table in
+`Fixtures/Lowering.lean` uses identity slots or addition modulo capacity
+(bounded and injective below capacity), no segment extents and disjoint
+primitive and handle types. The guards do not prove the quantified
+`RealizesProgram` proposition or either general preservation statement.
+
+On `d9176f598`, [proof and static run 49000869459](https://github.com/Ming-Research/Whitefoot/actions/runs/49000869459)
+passed with the failing suffix and the selection mismatch checked together
+for the untaken branch. The shared definitions were unchanged. This checks
+reproduction of the counterexamples and the comparisons above.
+
+#### Selected call conditions and proof interfaces (#1082)
+
+The [comparison after merging the release-walk proof](https://github.com/Ming-Research/Whitefoot/actions/runs/49001321161)
+also passed at `752471cb4`. The examples above describe the uncorrected
+conditions. The [regression run](https://github.com/Ming-Research/Whitefoot/actions/runs/49007222283/job/150737562085)
+at `1542020e3` showed the old model missing the failures at suspension,
+in the substituted row, in the waiting pair and at the actual update.
+The common checks now implement the following choices.
+
+* A row that suspends its activation for a call or update leaves no
+  reference in that activation's self-tail argument temporaries. Inspect
+  the store after the row so both placements of the prepare are covered.
+  Test the same property on the waiting activation in each adjacent pair.
+  It excludes `keptSlot` and `interveningRead` too. Both suspend before
+  the handoff even though their writes cause no loss of fit. Preserve
+  ordinary entry references, including unused parameters, and owned
+  temporaries. Keep the full graph order in the release premises.
+* For a copying update compare the first operand against each substituted
+  write by the ordinary overlap judgment at the event. Keep the existing
+  comparison for consumption. [OP-12] locates the update when the first
+  argument is evaluated. The ordinary assignment rule [SET-1] still
+  evaluates its target after its right-hand side. In the realized row,
+  use one check of the selection and the saved destination, the first
+  operand's access and the value passed. A search for any read of the
+  selected place would let another argument supply the witness.
+* Pass the destination saved in the upper frame to the waiting relation.
+  Carry separation from the possible writes of that frame, including
+  writes through prepared arguments. Use the actual saved place throughout.
+  Resolving the caller's target again in the changed store can give a
+  different place. Ordinary returns to a whole primitive binding of the
+  waiting activation need only the existing no-release guarantee. At
+  an update even a primitive target undergoes the full comparison.
+  Check the pair independently of program admission, so rejecting the
+  graph cannot mask an omitted protection in the invariant.
+
+In `OwnProofs/Interface.lean`, compute `writeEntryPlaces` once per frame
+of the pair. Check coverage, reference protection, liveness and destination
+separation together for each upper write. Keep the call witness, resume
+state lookup and absence of prepared references outside that traversal.
+The upper list can be empty, as in `interveningRead`. Keep each clause
+testable on its own, as in `Fixtures/OwnershipCounterexamples.lean`.
+
+`WaitingView` fixes the waiting activation, its row
+selections, live bindings, valid references with their targets and bases,
+and the saved destination with its return condition. If every new write
+is covered by some old write, all four checks carry over. By
+`ov_covers_iff` and `ov_covers_trans` in `OwnProofs/Overlap.lean`, a
+descendant has the same root and inherits coverage. If it were a strict
+prefix of a target, its ancestor would be one too (`machineRel` in
+`Interface/Relations.lean`). Coverage of a range base also propagates
+back to the ancestor, even for an empty range. `ov_apart_of_covers`
+preserves separation from the fixed destination. `WaitingView.allows_of_cover`
+handles one write. `WritesNarrow.keeps` and `WritesNarrow.apart` lift
+the four checks and strict separation respectively to lists. Establishing
+that a particular step narrows the writes still belongs to #1144.
+
+#### Shared return point and individual writes (#1082)
+
+Can an ordinary call write a whole primitive binding and return to it,
+while an update of the same binding must exclude that write? Compare
+two branches calling the same function and resuming at the same point
+with destination `x`. The ordinary call passes a literal and a reference
+to `x`. The update copies `x` and passes a reference to `y`. Change just
+that reference and the corresponding substituted write to `x` in the
+negative case. Check the actual event before the push and separation
+from the saved destination at entry and after the callee writes. A
+blanket separation requirement fails if the ordinary branch can pass
+every premise with overlapping writes. Inferring the call kind from the
+callee, resume point and destination fails if these coincide on both
+branches. Test the waiting condition independently of graph admission.
+
+For [OP-12] and [EFF-5], compare copying field zero of a `Pair` while
+the callee writes field one with adding a second write to field zero
+through the same argument. The first must pass and only the latter must
+fail the call comparison. A failure of another premise would leave the
+example inconclusive. These cases distinguish comparing every substituted
+path from comparing just the first write or just the roots.
+
+At `927165d1a` the [proof check](https://github.com/Ming-Research/Whitefoot/actions/runs/49005929934/job/150733389192)
+failed only the two assertions that expected `refArgsApart` to fail.
+Both negative examples passed the executable program premises and
+realization checks. The comparison with every write (`targetApart`)
+rejected both. Copying field zero while writing just field one passed
+that comparison and the run checks. The two branches of `mixedDestination`
+with the update writing `y` both passed `runPremises` and `cleanRun`.
+`mixedReservation` checked entry and the state after the first write.
+Both calls resumed at node 4, called function 1 and saved the whole
+binding `x`. The ordinary call wrote `x`, the update wrote `y`, and
+changing the update to write `x` produced overlap at both observations.
+
+Use the actual last event at the caller's point **before** the push.
+`applyControl` in `Interpreter.lean` replaces that point with the resume point.
+The search in `waitsHeld` can establish a possible edge, but cannot
+recover which event ran. Separate the guarantees as follows.
+
+* In the unannotated pair, require separation for every destination
+  except a whole primitive own binding of the waiting activation. Decide
+  this shape from the saved place and the caller's declaration alone.
+  `ownersLive` still checks the saved place for release work.
+* For an actual update, additionally establish strict separation of the
+  saved destination from every upper write at the push, even for that
+  primitive shape. Keep the implication for this event available to
+  callers of the entry proof. Use the same per-write predicate with the
+  whole saved destination as its argument.
+* Prove preservation for **any** fixed destination already separated
+  from the old writes. Each new write is below an old one, so separation
+  propagates as long as the pair remains on the stack. The proof starts
+  at the actual update step and composes that implication along the
+  execution. It needs neither a call kind recorded on the machine nor
+  a choice of predecessor at resumption. The shape condition alone
+  would lose the guarantee for primitive updates.
+
+#### Related call proofs and the stack order (#1082)
+
+Two parallel implementations exercise the same call boundary. In #930
+the [loop-cover comparison](https://github.com/Ming-Research/Whitefoot/actions/runs/48999746639)
+at `1ad2c5f24` let a field's parent receive the result. The
+[proof run](https://github.com/Ming-Research/Whitefoot/actions/runs/49003153063)
+at `81d9716fe` passed with destination equality. In #1113, changing
+only the first read after a rebinding still passed realization in the
+[comparison](https://github.com/Ming-Research/Whitefoot/actions/runs/49002022608)
+at `3e691ed0b`. The [proof run](https://github.com/Ming-Research/Whitefoot/actions/runs/49002658633)
+at `ca2335bb7` passed with `updateMatches`. It locates the read by
+skipping the accesses of earlier events and those resolving the target.
+It also checks the old value and destination. Neither change was in
+`10120efcc`. The common implementation uses `updateMatches` and keeps
+both sets of regression cases. The production comparisons and direct
+observations of suspension, saved places and possible writes replace
+the exploratory `targetApart` and `reservationChecks`. The latter's
+blanket comparison would also exclude the ordinary branch above.
+
+`UpdatePush` ties the last event to the original node, successful row,
+call control and pushed destination. `UpdatePush.selected` gets the
+actual selection from realization. `updateEntryApart_of_selections`
+uses the comparisons at that event. For a copy, `copyTargetApart`
+compares the target with each substituted write. For a consumption,
+`argumentsApart` compares the target with the original reference
+argument. `UpdatePush.writeSelections` asks the call proof for the
+selections and soundness of that comparison. For a consumption it
+also asks for the argument's concrete target covering the write.
+`ov_apart_of_covers` then gives separation from the write.
+`UpdateEntryApart` remains open until that input is supplied.
+`WaitingDestApart` carries the conclusion between the same two
+activations across a step.
+
+In `OwnershipTesting.lean`, `consumingField` consumes through `p` and
+writes only `q.0`. The caller proves `p` apart from `q`. For different
+reference roots, `judge` asks about the complete paths and `ProvesHolds`
+only constrains positive answers. The [proof run at
+`67a9abf84`](https://github.com/Ming-Research/Whitefoot/actions/runs/49010850643/job/150749480515)
+failed when the selection proof asked for `p` apart from `q.0`.
+`consumingSelections` checks both static comparisons and the concrete
+write at the actual call.
+
+For #1146, `WaitingStackOrder` states the fact at each cut of a reached stack into a prefix,
+a frame and its older callers. Each older activation differs from the
+frame's. References stored in older bindings, including entry copies and
+range bases even for empty ranges, cannot name the frame's activation.
+The destinations saved in that frame and in older frames cannot name it
+either. The machine stores a caller's return position in the frame it
+pushes (`Interpreter.lean`, `applyControl`). A destination saved in a
+younger frame may therefore name this activation. The statement covers the case
+for the store after a successful running row, before control installs a
+result. Only the previously saved destinations are subject to this
+condition. The row's new destination can be local.
+
+The call proof at `81d9716fe` has private `StoreBelow`, `EarlierRefs`,
+`StackBelow` and `SavedBy` in `OwnProofs/CallSteps.lean`. If merged,
+factor out the needed conclusions for #1146. A witness of which call
+saved a destination still needs a proof about the destination's root.
+Do not require the frame invariant on every reachable machine to obtain
+this fact. For #1144 retain the original stack and valuation, adding
+the pending destination to the suffix. For #1145 take that agreement
+after the row as input and remove only the creation's own destination
+after the two writes. These are proof obligations internal to L4.
 
 ### A segment selected after a loop summary (#1083)
 
