@@ -767,3 +767,21 @@ certificate check against the unchanged fixed-chunk implementation
 on the same executable as well. Require the same case selection,
 results and assertions. Report any cost in part 3 separately and keep
 the worker change only if the complete unit family still improves.
+
+### Certificate checks on December 12
+
+[Job 150625210577](https://github.com/Ming-Research/Whitefoot/actions/runs/48972160111/job/150625210577)
+on EPYC 9V45 built the instrumented library tests at `f66e0b291` in
+128.01 s. Four fresh processes ran the same exact certificate test
+on that executable. Each walk returned 118 records and the comparison
+against the old checker and the target passed every time.
+
+| Assignment in run order | Walk (s) | Test command (s) |
+|---|---:|---:|
+| Fixed chunks | 7.93 | 8.11 |
+| Ordered workers | 4.21 | 4.31 |
+| Ordered workers | 4.20 | 4.31 |
+| Fixed chunks | 7.98 | 8.11 |
+
+The second caller also improved in both orders. This test ran alone.
+The timings exclude contention from other tests in part 3.
