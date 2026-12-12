@@ -200,6 +200,7 @@ Part L4 checks reference arguments for referent steps, storage and range element
 L4 checks an update target's field layout and newly selected variants and requires the saved destination to be the single place selected at the call, whether the first argument is copied or moved.
 - rejected: an agent proposed assuming the destination equality only in the return proof until composition; the architect rejected it for the owner, because other blocks would still admit a redirected write and composition would need a changed proof interface.
 - rejected: an agent proposed imposing a field layout law on the whole type table; the architect rejected it for the owner, because checking update targets at calls avoids a new shared law for parallel proofs and fixtures.
+- rejected: an agent proposed assuming the active variant only in the return proof; the architect rejected it for the owner, because other blocks could still write back to a field of a different type and composition would have to change and recheck the return proof's interface.
 
 ### decision l4-call-measures-use-the-storage-layout
 Part L4 checks a measure passed by reference against the storage's descriptor words and leaves the source type's declaration of that field to source typing.

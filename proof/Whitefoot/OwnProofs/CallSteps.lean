@@ -5331,7 +5331,7 @@ private theorem Realized.StepFrom.localReturnBelow {r : Option Owned} {d : Place
     apply earlier.writeValid away view safe st.id (ended.originOf st.id)
     have recOn : ended.record = true := by
       simp [ended, Machine.emit, afterRow_record h.2.1.1]
-    exact resultTrace recOn trace
+    exact resultTrace (ended := ended) (m' := m') (s := st.id) (d := d) recOn trace
   obtain ⟨_, _, _, stack⟩ := h.1.stack h.2.2.1
   simp only [hs, StackBelow] at stack
   have outside : BelowView.Outside g.act.2 [d] := by

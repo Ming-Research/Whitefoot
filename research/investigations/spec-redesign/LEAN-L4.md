@@ -2468,6 +2468,19 @@ original fuel. All the cached builds exceeded their budgets. No
 measurement isolated a cause and this work leaves the budgets and
 cache classification unchanged.
 
+The two proof jobs on `455316c77` both passed. Each selected 98 of
+325 modules. Times in the last four columns are seconds.
+
+| Proof job | CPU | Changed modules | Estimated rebuild / total (s) | Cached build / budget | OwnershipCounterexamples | DerivationOrderTesting | CallSteps |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| [49009104002](https://github.com/Ming-Research/Whitefoot/actions/runs/49009104002/job/150743666491) | EPYC 9V74 | 9 | 78.168 / 292.131 | 136.5 / 75 | 24 | 15 | 9.8 |
+| [49012396765](https://github.com/Ming-Research/Whitefoot/actions/runs/49012396765/job/150754558791) | Xeon 6975P-C | 11 | 61.183 / 269.126 | 99.4 / 100 | 17 | 9.8 | 7.5 |
+
+The next slowest module after the two fixtures was `Cover` at 12 s
+and 8.3 s respectively. The repeat on the same commit came within
+budget. Both the CPU and cache inputs changed, so the comparison
+does not identify the cause of the first overrun.
+
 ### Block H's instances in item 942
 
 The Lean model admitted two inputs that the draft excludes. The `proof`
