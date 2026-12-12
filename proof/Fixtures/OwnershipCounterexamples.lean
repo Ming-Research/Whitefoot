@@ -1972,6 +1972,92 @@ def handleNeverEnded (L : Lowered) (o : ObjId) : Bool :=
 #eval expectNone "accepted cases whose graph leaves an owner to a return"
   (acceptedRuns.filterMap fun (n, c, _) => if programReleasesOwners cells c.low.pr c.low.prog then none else some n)
 
+/-! ## A call binding two handles to the same parameter name
+
+The caller gives up two different handles. The row carries both to the
+call, but binding its arguments writes the same root twice. The callee
+leaves the scope of that binding and returns. Check the count as soon as
+the callee starts, and the first object's ends after the entry returns.
+There are no reference parameters, captured symbols or named constants.
+The two creations hold scalars and the only scope release walks a handle. -/
+
+def passTwoHandles (second : String) : Lowered :=
+  { prog := [{
+      locals := [("x", "Shared", .own), ("y", "Shared", .own)],
+      nodes := [
+        nd [.share "x" (.leaf (lit (u 0))) "u64"] [1],
+        nd [.share "y" (.leaf (lit (u 1))) "u64"] [2],
+        nd [.call 1 [.own (mv (B "x")), .own (mv (B "y"))] [] none false] [3],
+        nd [retStatus 0] []] },
+    { params := [("p", "Shared", .own), (second, "Shared", .own)],
+      nodes := [nd [.scopeExit [["p", second].eraseDups]] [1], nd [retUnit] []] }] }
+
+def repeatedHandleParam : Lowered := passTwoHandles "p"
+
+#guard missesOnly repeatedHandleParam ["namesFormed"]
+#guard repeatedHandleParam.prog.all fun b =>
+  ((b.params ++ b.locals).map (·.1) ++ b.syms.map (·.2) ++ b.nodes.flatMap (·.evs.flatMap Ev.names)).all
+    fun x => !machineName x
+#guard programReleasesOwners cells repeatedHandleParam.pr repeatedHandleParam.prog
+#guard stepPremisesHold repeatedHandleParam
+#eval expectEq "repeatedHandleParam findings" (checkRun repeatedHandleParam).findings []
+#guard (checkRun repeatedHandleParam).exit == some 0
+#eval show IO Unit from do
+  let m := (checkRunUntil repeatedHandleParam (· == (1, 0))).machine
+  let o : ObjId := ([], 0)
+  expectEq "first object at call entry" ((m.obj? o).map fun ob => (ob.live, ob.handles)) (some (true, 1))
+  expectEq "first object's handles lost at call entry" (handlesHeld m o) 0
+#guard handleNeverEnded repeatedHandleParam ([], 0)
+
+#eval show IO Unit from do
+  let L := passTwoHandles "q"
+  let m := (checkRunUntil L (· == (1, 0))).machine
+  let r := checkRun L
+  expectEq "distinct parameter premises" (premisesHold L && programReleasesOwners cells L.pr L.prog) true
+  expectEq "distinct parameter run" (r.findings, r.exit) ([], some 0)
+  for o in [(([], 0) : ObjId), ([], 1)] do
+    expectEq "distinct parameter at entry" ((m.obj? o).map (·.handles), handlesHeld m o) (some 1, 1)
+    expectEq "distinct parameter at exit" (handlesGiven r.machine.trace o, handlesEnded r.machine.trace o) (1, 1)
+
+/-! ## A type marked both primitive and handle
+
+Use the two steps of `returnLiveHandle` unchanged. Marking `Shared` as
+primitive changes neither the subscript laws nor the creation's walk on
+`u64`. Check each row against these cells, including the value left in
+`x` when the entry returns. [TYPE-12] gives these two properties to
+disjoint rows. -/
+
+def primitiveHandleCells : TypeCells T :=
+  { cells with primitive := fun t => t == "Shared" || cells.primitive t }
+
+#guard
+  let L := returnLiveHandle
+  let tc := primitiveHandleCells
+  accepted tc L.pr L.prog && programFormed tc L.pr L.prog && programArgsApart tc L.pr L.prog &&
+    callsTyped tc L.prog && tailArgsFromParams tc L.pr L.prog && rowsCover tc L.pr L.prog &&
+    writesFromRows L.prog && refArgsApart tc L.pr L.prog && namesFormed L.prog &&
+    measuresKept tc L.pr L.prog && constantsHeld tc L.prog (Machine.start L).store &&
+    programReleasesOwners tc L.pr L.prog
+#guard [0, 1].all fun j =>
+  let L := returnLiveHandle
+  match stepAt L (0, j) with
+  | some (m, f, res) =>
+    stepRealizes primitiveHandleCells (valOf [] f.act) L.prog (fun p => some p) L.pr 0 j m.store f.act res
+  | none => false
+#guard fitsTy primitiveHandleCells "Shared" (.handle ([], 0))
+#eval expectEq "owner left at return under primitiveHandleCells"
+  (match stepAt returnLiveHandle (0, 1) with
+   | some (_, f, .ok store _ (.ret _)) => (store.root? (.binding f.act "x")).map Held.releaseWork
+   | _ => none) (some true)
+#guard OwnFixture.rows.all fun r => !(cells.primitive r.name && cells.handle r.name)
+
+example : ¬ LawfulCells primitiveHandleCells := by
+  intro h
+  have disjoint : ∀ t, primitiveHandleCells.primitive t = true → primitiveHandleCells.handle t = false := by
+    exact h.2.2.2.2
+  have impossible : true = false := disjoint "Shared" (by decide)
+  contradiction
+
 /-! ## A release walk compared at one value only
 
 A check of a premise, not an instance. `r` holds a box and the handle of `h`;

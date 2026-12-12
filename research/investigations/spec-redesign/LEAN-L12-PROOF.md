@@ -144,8 +144,8 @@ its own activation, so it is `OwnRoot`. `SitesFaithfulIn` drops `.inOrder`
 from its two `Reaches`: it is a fact of the code's rows, whatever the choice.
 
 **A premise another part gives is a fact of the steps already taken.** Part
-L4 merged on 2026-12-07 (PR664). Its statements about runs hold of a machine
-whose trace so far has no race: `RunPremises` (`proof/Whitefoot/Realizes.lean`)
+L4 merged on 2026-12-07 (PR664). Its statements using `RunPremises` hold
+at a machine whose trace so far has no race. That predicate in `proof/Whitefoot/Realizes.lean`
 takes `¬ Race m.trace` and names part L12 as the part that proves it. Part
 L14 therefore composes the two parts by one induction on the execution: no
 race in the first n steps gives part L4's facts of step n+1, these give part
@@ -176,20 +176,16 @@ invariant behind `StartedStrandIsolated`: every reference a binding of a
 context's activations holds, and every destination a frame of its strands
 holds, selects bindings of that context's own activations or no binding.
 
-**Handles are counted.** `HandlesCountedIn m`: each object's count of
-handles is the number of handle values of it the store holds plus the
-statements on it that have begun and not completed. `ChapterTwelveRaceFree`
-takes it of every machine the execution left. The nearest statement on main
-is part L4's `ReleasedExactlyOnce` (`proof/Whitefoot/OwnStatements.lean`),
-which counts over the trace: the ends of an object's handles are at most the
-handles its creation, its shares and its begun statements gave. It does not
-say that an object lives while a binding holds a handle to it, which the
-reads of a frozen value need. Whether a realized run can copy a handle with
-no share is not settled by reading: `stepRealizes` compares a step's
-accesses and control with its node's, not the values it writes (inferred).
-Block A states the count on the store as the premise (`HandlesCountedIn`);
-no statement on main gives it, and the missing statement is reported for part
-L4's items.
+**Handles are counted.** `HandlesCountedIn m` equates each live object's
+count to its handles in the store, unjoined results and exit status, plus
+the atomic statements on it that have begun and not completed. `ChapterTwelveRaceFree`
+takes it of every machine the execution passed. Part L4's
+`ReleasedExactlyOnce` counts ends over the trace. That bound alone cannot
+give the count in the store. For the fragment admitted by `controlMatches`,
+[block H](LEAN-L4.md#block-hs-parts) states the independent obligation
+`Realized.CountHandles` (item 1038). Its conclusion supplies
+`StepsFaithful.counted` without assuming race freedom. Part L2 must first
+give the facts about rows' handles and the walks at scope exits.
 
 **Separation at a certified loop.** Part L10 merged after this note was
 first written (PR693): `SeparationSound` now takes the views and admits the
