@@ -552,7 +552,7 @@ theorem reinit_whole {p : RPlace Ty} {x : String} (h : targetJudgment c a p = .r
   obtain ⟨r, steps⟩ := p
   cases r <;> cases steps <;> simp [targetJudgment, ownRoot, RPlace.wholeBinding] at h ⊢
   all_goals repeat' first | contradiction | split at h
-  all_goals cases h; rfl
+  all_goals grind
 
 theorem assignment (p : RPlace Ty) (src : Src Ty)
     (h : Uses d (p.wholeBinding.toList ++ later) a (useLeaves c a src.leaves).1
@@ -569,7 +569,8 @@ theorem assignment (p : RPlace Ty) (src : Src Ty)
     · rename_i x ht
       intro y hy
       rw [reinit_whole ht]
-      simpa only [writes_live, Option.toList_some, List.mem_singleton] using bound_live hy
+      simp only [writes_live] at hy
+      simpa only [Option.toList_some, List.mem_singleton] using bound_live hy
     · exact Adds.of_live (writes_live c st p)
   simp only [evTempReleases]
   split
@@ -614,15 +615,11 @@ theorem event (ha : Good a) (names : SourceNames c.body) (e : Ev Ty)
     have all : ls.all (protectedMove ([] ++ later)) = true := by cases src <;> exact hw
     cases r <;> exact (leaves names ha ls all clean).only (Adds.same _ _)
   | update p f args writes =>
-    simp only [evStep] at ok ⊢
-    split at ok <;> try contradiction
-    rename_i he
-    rw [he]
-    simp only
-    split at ok
-    · simp at ok
-    rename_i he'
-    rw [he']
+    cases he : accessRejection c a p
+    case some r => simp [evStep, he] at ok
+    cases he' : accessRejection c (callStep c a args writes none).1 p
+    case some r => simp [evStep, he, he'] at ok
+    simp only [evStep, he, he'] at ok ⊢
     obtain ⟨s, h, adds⟩ := call (d := d) names ha args writes none hw ok
     apply h.only
     intro x hx
@@ -689,7 +686,11 @@ theorem exit (body : Body Ty) (names : SourceNames body) (a : AState Ty)
     have head : Separate d ((sc.reverse.filterMap f).map fun (x, t) => (bindingLoc x, t))
         (fun q => ∃ x, From d q x ∧ x ∈ a.live ∧ x ∈ sc) := by
       rw [List.map_filterMap]
-      apply indexed (show sc.reverse.Nodup by simpa using hs)
+      have rev : sc.reverse.Nodup := by
+        unfold List.Nodup
+        rw [List.pairwise_reverse]
+        exact List.Pairwise.imp (fun h => Ne.symm h) hs
+      apply indexed rev
         (fun x q => q = Place.binding d.act x)
       · intro x hx r hr q hq
         obtain ⟨u, hu, rfl⟩ := Option.map_eq_some_iff.mp hr
@@ -745,6 +746,20 @@ theorem combine (h : EventParts d k a b now later rs)
       · exact .inr (List.mem_append.mpr (.inr hl))
     · exact .inr ⟨j, Nat.le_of_succ_le hj, ht⟩
 
+omit [DecidableEq Ty] in
+theorem inputs_cons (e : Ev Ty) (es : List (Ev Ty)) :
+    releaseEventsFormed (e :: es) =
+      (((match e with
+        | .scopeExit scopes => decide scopes.flatten.Nodup
+        | .select l _ _ is | .destructure l _ is => !l.consumes || decide is.Nodup
+        | .call _ _ _ dest true => dest.isNone
+        | _ => true) &&
+        e.operands.all (protectedMove (e.valueWrites ++ es.flatMap Ev.valueWrites))) &&
+        releaseEventsFormed es) := by
+  cases e with
+  | call _ _ _ _ tail => cases tail <;> rfl
+  | _ => rfl
+
 theorem node (d : Site Ty) (c : Ctx Ty) (names : SourceNames c.body)
     (k : Nat) (a : AState Ty) (es : List (Ev Ty)) (ha : Good a)
     (formed : ∀ e ∈ es, e.referentFormed c = true)
@@ -755,7 +770,7 @@ theorem node (d : Site Ty) (c : Ctx Ty) (names : SourceNames c.body)
   induction es generalizing k a with
   | nil => exact .nil
   | cons e es ih =>
-    rw [releaseEventsFormed] at inputs
+    rw [inputs_cons] at inputs
     obtain ⟨hp, tail⟩ := Bool.and_eq_true_iff.mp inputs
     obtain ⟨hc, hw⟩ := Bool.and_eq_true_iff.mp hp
     have head := event (d := d) (k := k) (later := es.flatMap Ev.valueWrites)
@@ -779,7 +794,7 @@ theorem node (d : Site Ty) (c : Ctx Ty) (names : SourceNames c.body)
 omit [DecidableEq Ty] in
 theorem concrete {rel : List (Place × (Owned → List ObjId))} {P : Place → Prop}
     (h : Separate d rs P)
-    (matchesAt : ∀ i q w, rel[i]? = some (q, w) → ∃ r, rs[i]? = some r ∧ d.picks r q) :
+    (matchesAt : ∀ (i : Nat) q w, rel[i]? = some (q, w) → ∃ r, rs[i]? = some r ∧ d.picks r q) :
     (rel.map Prod.fst).Nodup := by
   induction rel generalizing rs with
   | nil => exact .nil
