@@ -755,13 +755,14 @@ def MemberControl (m n : Machine P) (st t : Strand P) : Prop :=
   st.resultTo = none ∧ t.resultTo = none
 
 /-- Storage comparable at this position. The strand owns its bindings,
-can use the state it holds and can read frozen values through live handles.
+can use the state it holds, can read frozen values through live handles
+and can read or claim a word created and kept within the member.
 Unrelated objects may already have been released in just one execution. -/
 def MemberStorage (n : Machine P) (t : Strand P) (p : Place) : Prop :=
   match p.root with
   | .state o => o ∈ t.reach.holding
   | .frozen o => ∃ f ∈ t.frames, SelectsHandle n.store t f (fun _ => True) o
-  | .word _ => False
+  | .word _ => n.privateWord t.id p.root = true
   | _ => True
 
 /-- A position of an ordinary or completed child. Agreement on storage is

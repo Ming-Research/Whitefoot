@@ -46,14 +46,6 @@ structure Sites where
   view : StrandId → Nat → SiteView Path'
   place : StrandId → Nat → Nat → Path' → Option Place
 
-/-- Whether `r` is storage member `y` owns (`OwnRoot`). -/
-def ownRootB (y : StrandId) : Root → Bool
-  | .binding (o, _) _ => y.isPrefixOf o
-  | .state (o, _) => y.isPrefixOf o
-  | .frozen (o, _) => y.isPrefixOf o
-  | .word (o, _) => y.isPrefixOf o
-  | .constant _ => false
-
 /-- The view's path covers the given concrete place, or is unresolved. -/
 def pathCoversB (S : Sites) (k : MemberKey) (u : FootAccess Path') (p : Place) : Bool :=
   match u.place with

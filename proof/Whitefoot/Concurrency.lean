@@ -114,12 +114,11 @@ def SeparationSound {Q : Type} (J : Judges Q) (V : Views Q) (den : Denotes Q) : 
 `y` began, or the root of an object that such an origin created. A member's
 copy of a cell is a binding new to that member [WAIT-2], and storage that an
 iteration creates is its own [PAR-2]. -/
-def OwnRoot (y : StrandId) : Root → Prop
-  | .binding (o, _) _ => y <+: o
-  | .state (o, _) => y <+: o
-  | .frozen (o, _) => y <+: o
-  | .word (o, _) => y <+: o
-  | .constant _ => False
+def ownRootB (y : StrandId) : Root → Bool
+  | .binding (o, _) _ | .state (o, _) | .frozen (o, _) | .word (o, _) => y.isPrefixOf o
+  | .constant _ => false
+
+def OwnRoot (y : StrandId) (r : Root) : Prop := ownRootB y r = true
 
 /-- Private storage belongs to the accessing member. Otherwise the concrete
 root must predate the members, even for an unresolved path [PAR-1]. Only
@@ -210,14 +209,36 @@ theorem SiteView.unbarred {Q : Type} (v : SiteView Q) (J : Judges Q) {n i : Nat}
       Judges.pairPermits] at pair
     simpa [member, List.getD, h] using pair.1.1
 
-/-- A read or claim of a word [SHARE-3] must be visible through the declared
-calls of each enclosing member [PAR-1, TYPE-12]. Initialization and final
-release are distinct machine actions [EXEC-2]. -/
+/-- The handles of objects a held value is or holds. -/
+def Held.handleList : Held → List ObjId
+  | .owned v => v.handles
+  | _ => []
+
+/-- A callee can decide a fresh cell without a cell in its signature.
+The identity names its creating origin [EXEC-2]. Every outstanding
+handle must remain in storage or a result within that member [OWN-1,
+WAIT-3]. Only shared objects can be atomic targets [SHARE-2]. -/
+def Machine.privateWord {P : Type} (m : Machine P) (y : StrandId) : Root → Bool
+  | .word o =>
+    y.isPrefixOf o.1 && (m.obj? o).any (·.kind == .word) &&
+    (m.store.roots.all fun (r, h) => !h.handleList.contains o || ownRootB y r) &&
+    (m.strands.all fun st => !(st.result.any fun h => h.handleList.contains o) ||
+      y.isPrefixOf st.id) &&
+    !(m.ended.any fun h => h.handleList.contains o)
+  | _ => false
+
+/-- For each enclosing member, a word read or claim [SHARE-3] uses
+either a private cell or a declared boundary reaching the cell type
+[PAR-1, TYPE-12]. Check confinement from creation at every prefix,
+including those between accesses and after the last access. -/
 def wordCallsIn {P Q : Type} (J : Judges Q) (V : Views Q) (m : Machine P) : Bool :=
   m.trace.toList.all fun e =>
+    let visible := fun r => m.members.all fun (y, k) =>
+      !y.isPrefixOf e.origin || m.privateWord y r ||
+        J.reachesWord ((V k.origin k.site).member k.index).calls
     match e.kind with
-    | .access a => !a.shared || m.members.all fun (y, k) =>
-        !y.isPrefixOf e.origin || J.reachesWord ((V k.origin k.site).member k.index).calls
+    | .create o => !(m.obj? o).any (·.kind == .word) || visible (.word o)
+    | .access a => !a.shared || visible a.place.root
     | _ => true
 
 /-- What part L2 gives of each site besides the effect cover (`CoveredIn`),
@@ -228,7 +249,7 @@ view accumulates (`SiteView.acc`), cell `i` of the list being the place that
 each of the view's uses of cell `i` stands for, with an operation's family
 where the view accumulates the cell by an operation and a mark's where by a
 mark [PAR-4, WAIT-2]. A waiting step requires a view that may wait [PAR-1,
-WAIT-1], and each executed word read or claim requires a call boundary
+WAIT-1], and each external word read or claim requires a call boundary
 reaching a one-word cell. These are facts of the code's rows. A site
 inside a later member of a taken site whose earlier member never returns is
 reached only when taken (`sitesGap`). -/
@@ -256,27 +277,28 @@ def SitesFaithfulIn {C P Q : Type} [Code C P] (c : C) (J : Judges Q) (V : Views 
     st.frames = f :: callers →
     execRow st.reach (Code.rowAt c f.point f.act) m₀.store [] = .ok s' accs ctl → ctl.waits = true →
     (y, k) ∈ m₀.members → y <+: f.origin → ((V k.origin k.site).member k.index).mayWait = true) ∧
-  wordCallsIn J V m = true
+  ∀ n, PassesThrough c env m n → wordCallsIn J V n = true
 
-/-- Apply the bar established at launch to an actual event, including an
-event of a nested member executing for this entry. -/
-theorem SitesFaithfulIn.noWordAccess {C P Q : Type} [Code C P] {c : C} {J : Judges Q}
-    {V : Views Q} {den : Denotes Q} {env : Env} {m : Machine P}
-    (faithful : SitesFaithfulIn c J V den env m) {e : Event} {a : Access} {k : MemberKey}
-    (recorded : e ∈ m.trace.toList) (kind : e.kind = .access a) (member : MemberOf m e.origin k)
-    (unbarred : ((V k.origin k.site).member k.index).barred J = false) : a.shared = false := by
-  obtain ⟨y, pre, mem⟩ := member
-  cases h : a.shared with
-  | false => rfl
-  | true =>
-    have calls := faithful.2.2
-    unfold wordCallsIn at calls
-    have atEvent := List.all_eq_true.mp calls e recorded
-    simp only [kind, h, Bool.not_true, Bool.false_or] at atEvent
-    have pref : y.isPrefixOf e.origin = true := List.isPrefixOf_iff_prefix.mpr pre
-    have reaches : J.reachesWord ((V k.origin k.site).member k.index).calls = true := by
-      simpa [pref] using List.all_eq_true.mp atEvent (y, k) mem
-    simp [Member.barred, reaches] at unbarred
+/-- An unbarred member's read or claim, including one made by a nested
+member, can only be of a cell private to that enclosing member. -/
+theorem SitesFaithfulIn.wordPrivate {C P Q : Type} [Code C P] {c : C} {J : Judges Q}
+    {V : Views Q} {den : Denotes Q} {env : Env} {m n : Machine P}
+    (faithful : SitesFaithfulIn c J V den env m) (passed : PassesThrough c env m n)
+    {e : Event} {a : Access} {y : StrandId} {k : MemberKey}
+    (recorded : e ∈ n.trace.toList) (kind : e.kind = .access a) (shared : a.shared = true)
+    (pre : y <+: e.origin) (mem : (y, k) ∈ n.members)
+    (unbarred : ((V k.origin k.site).member k.index).barred J = false) :
+    n.privateWord y a.place.root = true := by
+  have calls := faithful.2.2 n passed
+  unfold wordCallsIn at calls
+  have atEvent := List.all_eq_true.mp calls e recorded
+  simp only [kind, shared, Bool.not_true, Bool.false_or] at atEvent
+  have pref : y.isPrefixOf e.origin = true := List.isPrefixOf_iff_prefix.mpr pre
+  have noBoundary : J.reachesWord ((V k.origin k.site).member k.index).calls = false := by
+    cases h : J.reachesWord ((V k.origin k.site).member k.index).calls with
+    | false => rfl
+    | true => simp [Member.barred, h] at unbarred
+  simpa [pref, noBoundary] using List.all_eq_true.mp atEvent (y, k) mem
 
 /-- The places a row's records name: each access's, and the places a
 reference written to a whole root selects, with a range's base. -/
@@ -345,11 +367,6 @@ def RowEvent.validOrigin (act : ActId) : RowEvent → Bool
   | .access a _ => !a.claim || match a.place.root with
     | .word _ => true
     | _ => false
-
-/-- The handles of objects a held value is or holds. -/
-def Held.handleList : Held → List ObjId
-  | .owned v => v.handles
-  | _ => []
 
 /-- A handle's sources in the frame [REF-1, SHARE-1]. For a use in a row,
 each link must be a concrete read, including the handle reached through
@@ -576,7 +593,7 @@ def CopyNamesApart {C P : Type} [Code C P] (c : C) (m : Machine P) (y : StrandId
 
 /-- Row facts for the successful isolated step [GRAM-13, REF-1, REF-3,
 WAIT-3, PAR-1]. In particular an input or host result cannot import a
-reference, a one-word cell cannot be reached, and a frozen read or share
+reference, only a private word can be reached, and a frozen read or share
 uses a handle. No interleaving is involved in these judgments. -/
 def SoloRow {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) (y : StrandId) : Prop :=
   ∀ st f fs store evs ctl, m.strand? y = some st → st.mode = .run → st.pending = [] →
@@ -584,7 +601,7 @@ def SoloRow {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) (y : Str
     execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl →
     ctl.waits = false ∧
     RowSources env m st f evs ctl ∧
-    (∀ a ∈ RowEvent.accesses evs, ∀ o, a.place.root ≠ .word o) ∧
+    (∀ a ∈ RowEvent.accesses evs, a.shared = true → m.privateWord y a.place.root = true) ∧
     match ctl with
     | .share o _ _ => SelectsHandle m.store st f (ReadIn (RowEvent.accesses evs)) o
     | .atomicEnd _ => False

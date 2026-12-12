@@ -694,7 +694,7 @@ def soloLocations (c : Script) (env : Env) (m : Machine Pt) (st : Strand Pt) : B
       let accesses := RowEvent.accesses evs
       !ctl.waits && rowSourcesB env m st f evs ctl &&
         (accesses.all fun a => match a.place.root with
-          | .word _ => false
+          | .word _ => m.privateWord st.id a.place.root
           | .state o => st.reach.holding.contains o
           | _ => true) &&
         match ctl with
