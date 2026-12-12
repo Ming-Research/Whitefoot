@@ -659,4 +659,62 @@ private def rawInitializer (arg : TyW) (shape : List Staged) : Bool :=
   (wrongKinds "FN-3" 6 (cat 55 67) "pick" ["type"] ["const"])
 #guard rawInitializer (tyP "u8") []
 
+-- C writes one token for B. A's type has its own tokens, and both
+-- occurrences in a larger type must read the same complete expansion.
+private def bindingChain (arg : TyW) : NameScope :=
+  let i := ifaceView "I" [] (cat 2 9) [{ name := "T" }]
+  let a := bindingView "A" "I" [arg] [] (cat 10 28)
+  let b := bindingView "B" "I" [tyN "A"] [] (cat 29 39)
+  let c := bindingView "C" "I" [tyN "B"] [] (cat 40 50)
+  let p := constructed [.decl i, .decl a, .decl b, .decl c]
+  NameScope.of fixtureParams l3Fixture p bundleModule constructedFile c
+
+private def chainChecks (arg : TyW) (expected : Ty) : Bool :=
+  let sc := bindingChain arg
+  let (xs, errors) := expandArgs sc none sc.d.site [tyN "B"]
+  errors.isEmpty && XArg.types xs == [expected] && shapeReports sc.p sc.d []
+
+#guard chainChecks (tyN "Option" [tyP "u8"]) (Ty.option Ty.u8)
+#guard chainChecks (tyP "u8") Ty.u8
+#guard
+  let sc := bindingChain (tyN "Option" [tyP "u8"])
+  let t := Ty.option Ty.u8
+  (elabTy sc none sc.d.site (tyN "Result" [tyN "C", tyN "C"])).toOption ==
+    some (Ty.prelude "Result" [t, t])
+
+-- A supplies both positions. Its name accepts no arguments of its
+-- own, even when dropping one would leave the receiving header matched.
+private def bindingUseShape (inBinding : Bool) (args : List TyW) (shape : List Staged) : Bool :=
+  let ps : List Generic := { name := "T" } :: narrowHeader.generics
+  let i := ifaceView "I" [] (cat 2 9) ps
+  let a := bindingView "A" "I" [tyP "u8", [.const { left := .num 1 }]] [] (cat 10 24)
+  let tag : DeclView := { kind := .struct, name := "Tag", site := cat 25 32, header := { generics := ps } }
+  let arg := tyN "A" args
+  let use := if inBinding then bindingView "B" "I" [arg] [] (cat 33 62)
+    else fnView "f" { params := [{ name := "x", ty := tyN "Tag" [arg] }] } [] (cat 33 62)
+  let d := { use with argumentSites := [((0, 1), { argument := cat 48 52 })] }
+  shapeReports (constructed [.decl i, .decl a, .decl tag, .decl d]) d shape
+
+private def appliedBinding : List Staged :=
+  [(.semantic, condRej "FN-3" 3 (cat 48 52) ["A", "a binding name takes no arguments"])]
+
+#guard bindingUseShape true [[.const { left := .num 2 }]] appliedBinding
+#guard bindingUseShape true [] []
+#guard bindingUseShape false [tyP "u8"] appliedBinding
+#guard bindingUseShape false [] []
+
+-- A semantic error in the application cannot hide an earlier-stage
+-- resolution error at the entry. Each missing function is reported once.
+private def unresolvedEntry (arg : TyW) (shape : List Staged) : Bool :=
+  let i := ifaceView "I" [{ name := "run", site := cat 10 12, sig := {} }]
+    (cat 2 9) [{ name := "T" }]
+  let b := bindingView "B" "I" [arg]
+    [{ member := "run", fn := here "missing", site := cat 32 48 }] (cat 15 30)
+  let miss := condRej "FN-3" 1 (cat 32 48) ["missing", "function argument", "function", "function parameter"]
+  shapeReports (constructed [.decl i, .decl b]) b ((.resolution, miss) :: shape)
+
+#guard unresolvedEntry [.const { left := .num 1 }]
+  (wrongKinds "FN-3" 3 (cat 15 30) "I" ["type"] ["const"])
+#guard unresolvedEntry (tyP "u8") []
+
 end Kernel.Modules.Fixtures
