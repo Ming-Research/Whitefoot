@@ -112,3 +112,22 @@ branch verdict, with both commands still successful. Reject a join
 that loses a status, loses a record or changes a command's exit on a
 table error. Compare with a join that returns only the program status
 and one that copies only the native record.
+
+The [Windows controls](https://github.com/Ming-Research/Whitefoot/actions/runs/48970299827/job/150619342714)
+at `5450a64cd` exercised the launcher and join from `56423ffcf` on
+image `20261207.335.1`. The last-status variant returned 0 for the pair
+(1, 0). The one-record variant retained only the missing image row.
+The proposed join reported both statuses in each case.
+
+| Native | Programs | Returned | Budget verdict |
+|---:|---:|---:|---:|
+| 0 | 0 | 0 | 0 |
+| 1 | 0 | 1 | 0 |
+| 0 | 17 | 17 | 0 |
+| 1 | 17 | 1 | 0 |
+| 0 | 0 | 0 | 1 with both rows missing |
+
+In the last case the verdict listed both `windows-test-images` and
+`windows-corpus`. The successful commands also checked their own
+timeouts and the program test thread count. This tests the propagation
+of the settings, not the stopping of a process at its deadline.
