@@ -51,9 +51,8 @@ nothing from D, E or F but `WritesUnderRow`, which takes nothing from them.
 Item 814 can use B, C, `WritesUnderRow` and those three first, then the step
 obligations, then `FramesAgree` by `framesAgree_of_obligations`, then the
 statements of G, H and `CallAliasing` that take `FramesAgree`. H also needs
-part L1's `ReachableWellFormed`, which item 777 proves. The argument for
-`EffectCover` under "Block F's parts" now uses the same premises as the
-argument for a write at one node.
+part L1's `ReachableWellFormed`, which item 777 proves. `EffectCover` and
+`WritesUnderRow` follow directly from the same lemma about a realized step.
 
 A block that finds a statement it shares with another block wrong commits, in
 its own work, the instance in `proof/Fixtures/OwnershipCounterexamples.lean`
@@ -1711,12 +1710,15 @@ and one written beside it only through its statement as a premise.
 | Part | File | What it does | Premises it may take |
 | --- | --- | --- | --- |
 | 1 (item 819) | `Realizes.lean`, `OwnStatements.lean`, `OwnProofs/Interface.lean`, `OwnProofs/Calls.lean` | the five corrections: a premise on a body's names, a premise that no program writes a measure [TYPE-2] or forms a reference at one, the constants premise stated of the start's store and read by every step obligation (`Reached`), the clause for waiting frames (cover, protection, liveness) in place of `argsHeld`, and the typed-position conjunct of `frameAgrees`; the running frame's agreement as a hypothesis of `SuspendedFramesAgree`; `FramesAgree` as a premise of `EffectCover` and `CallAliasing`; the statement `WritesUnderRow`; and `OtherStepsAgree` | none |
-| 2, the cover (item 929) | `OwnProofs/Cover.lean` | `WritesUnderRow` and `EffectCover` from one place selected by a write entry below an entry target | none needed in the argument below |
+| 2, the cover (item 929) | `OwnProofs/Cover.lean` | `WritesUnderRow` and `EffectCover` from one place selected by a write entry below an entry target | none |
 | 3, calls and returns (item 930) | `OwnProofs/CallSteps.lean` | `CallEntryAgrees` and `ReturnAgrees` | D's `RowEventsAgree`, E's `EdgeKeepsAgreement`, `SuspendedFramesAgree`, B's `OverlapSound`, and the soundness of `mayProperPrefix` for a call's written paths |
 | 4, the waiting frames (item 931) | `OwnProofs/Waiting.lean` | `SuspendedFramesAgree` and `CallAliasing` | `WritesUnderRow`, D's `RowEventsAgree`, B's; `CallAliasing` takes `FramesAgree` |
 
-Part 2. The proposed proof after the correction in "Block F's cover"
-uses the same witness for both conclusions.
+Part 2. After the correction in "Block F's cover", `stepWriteCover` in
+`OwnProofs/Cover.lean` gives both proofs the same entry and place. It takes
+the realization of the program, a running frame, the node and body lookups
+and a successful step. Neither proof needs `FramesAgree` or the running
+frame's agreement, which `WritesUnderRow` still accepts for its callers.
 
 1. `accessesMatch` gives each write or consumption a location of the same
    kind in `nodeAccesses`. Follow `programEvsAll` and `nodeAccessesFrom`

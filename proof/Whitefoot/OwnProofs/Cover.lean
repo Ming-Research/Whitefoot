@@ -1,13 +1,261 @@
-import Whitefoot.OwnProofs.Interface
-import Whitefoot.OwnProofs.Store
+import Whitefoot.OwnProofs.Consequences
+import Whitefoot.OwnProofs.Overlap
 
 /-!
 # Part L4, block F, part 2 (#929): a step's writes lie under its row
 
-The proofs of `WritesUnderRow` and `EffectCover`, each a theorem of namespace
-`Kernel` whose type is the statement, or `EffectCover` under `FramesAgree`,
-listed in `Whitefoot/theorems.txt` under this file. `WritesUnderRow` takes no
-other statement as a premise; `EffectCover` takes `FramesAgree`, as block G's
-statements do. `research/investigations/spec-redesign/LEAN-L4.md`, "Block F's
-parts", gives the argument.
+Both statements use the same place selected by a `writes` entry in the
+store before the step. Resolution leaves no referent step in the path or
+cover anchor, so a write in another activation must come from a reference
+parameter. The row entry names a prefix of that path. Its selection gives
+`EffectCover` directly and lies below an entry target for `WritesUnderRow`.
 -/
+
+namespace Kernel
+
+section
+variable {Ty : Type} [DecidableEq Ty]
+
+/-! ## From a recorded access to the location the row check judged -/
+
+private def rowAllows (c : Ctx Ty) (a : SAccess Ty) : Bool :=
+  a.locs.all (underRow c.tc c.proves c.body.row (a.kind != .read))
+
+private theorem allowsCoveredFields (c : Ctx Ty) (k : Nat) (fields : List Nat) :
+    (fields.map fun i => (⟨.write, [bindingLoc (coverName k i)]⟩ : SAccess Ty)).all (rowAllows c) = true := by
+  apply List.all_eq_true.mpr
+  intro a ha
+  obtain ⟨i, _, rfl⟩ := List.mem_map.mp ha
+  rfl
+
+/-- The event index names only the temporaries for a displaced value or
+covered fields. Their writes are to whole bindings of this activation. -/
+private theorem allowsAtIndex (c : Ctx Ty) (st : AState Ty) (e : Ev Ty) (k : Nat) :
+    (evAccesses c st k e).all (rowAllows c) = (evAccesses c st 0 e).all (rowAllows c) := by
+  cases e <;> try rfl
+  case assign p s =>
+    cases h : targetJudgment c (useLeaves c st s.leaves).1 p <;>
+      simp only [evAccesses, h, List.all_append, List.all_cons] <;> rfl
+  case select l _ _ _ =>
+    cases h : l.consumes <;> simp [evAccesses, h, List.all_append, allowsCoveredFields]
+  case destructure l _ _ =>
+    cases h : l.consumes <;> simp [evAccesses, h, List.all_append, allowsCoveredFields]
+
+/-- The fold in `programEvsAll` and the list in `nodeAccessesFrom` visit
+each event in the same state. -/
+private theorem allowsFrom (c : Ctx Ty) (ok : AState Ty → Ev Ty → Bool)
+    (allows : ∀ st e, ok st e = true → (evAccesses c st 0 e).all (rowAllows c) = true)
+    (es : List (Ev Ty)) (st : AState Ty) (start : Bool) (k : Nat)
+    (h : (es.foldl (fun (acc : Bool × AState Ty) e =>
+      (acc.1 && ok acc.2 e, (evStep c acc.2 e).1)) (start, st)).1 = true) :
+    start = true ∧ (nodeAccessesFrom c k st es).all (rowAllows c) = true := by
+  induction es generalizing st start k with
+  | nil => exact ⟨h, rfl⟩
+  | cons e es ih =>
+    obtain ⟨he, hrest⟩ := ih (evStep c st e).1 (start && ok st e) (k + 1) h
+    obtain ⟨hs, hok⟩ := Bool.and_eq_true_iff.mp he
+    exact ⟨hs, by rw [nodeAccessesFrom, List.all_append, allowsAtIndex, allows st e hok, hrest]⟩
+
+private theorem allowsAtNode {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : Program Ty}
+    {fn j : Nat} {c : Ctx Ty} {st : AState Ty} {node : Node Ty}
+    (hn : nodeAt? tc prog pr fn j = some (c, st, node))
+    {ok : Nat → Body Ty → Ctx Ty → AState Ty → Ev Ty → Bool} (hp : programEvsAll tc pr prog ok = true)
+    (allows : ∀ s e, ok fn c.body c s e = true → (evAccesses c s 0 e).all (rowAllows c) = true) :
+    (nodeAccesses c st node.evs).all (rowAllows c) = true := by
+  obtain ⟨b, hb, hs, hj, rfl⟩ := nodeAt?_some hn
+  obtain ⟨hfn, _⟩ := List.getElem?_eq_some_iff.mp hb
+  obtain ⟨hidx, _⟩ := List.getElem?_eq_some_iff.mp hj
+  unfold programEvsAll at hp
+  have hf := List.all_eq_true.mp hp fn (List.mem_range.mpr hfn)
+  simp only [hb] at hf
+  have he := List.all_eq_true.mp hf j (List.mem_range.mpr hidx)
+  simp only [hs, hj, Option.bind_some, id] at he
+  exact (allowsFrom (ctxAt tc (pr fn) b j) (ok fn b (ctxAt tc (pr fn) b j)) allows node.evs st true 0 he).2
+
+private theorem matchedWrite {c : Ctx Ty} {val : Valuation} {store : Store} {act : ActId}
+    {as : List Access} {ss : List (SAccess Ty)}
+    (hm : accessesMatch c.tc val store act as ss = true) (hr : ss.all (rowAllows c) = true)
+    {a : Access} (ha : a ∈ as) (hw : a.writes = true) :
+    ∃ l, underRow c.tc c.proves c.body.row true l = true ∧
+      concretizesB c.tc val store act l a.place = true := by
+  induction as generalizing ss with
+  | nil => simp at ha
+  | cons x xs ih =>
+    cases ss with
+    | nil => simp [accessesMatch] at hm
+    | cons s ss =>
+      simp only [accessesMatch, Bool.and_eq_true] at hm
+      simp only [List.all_cons, Bool.and_eq_true] at hr
+      rcases List.mem_cons.mp ha with rfl | ha
+      · obtain ⟨l, hl, h⟩ := List.any_eq_true.mp hm.1.2
+        have he := List.all_eq_true.mp hr.1 l hl
+        unfold Access.writes at hw
+        rw [← beq_iff_eq.mp hm.1.1, hw] at he
+        exact ⟨l, he, (Bool.and_eq_true_iff.mp h).1⟩
+      · exact ih hm.2 hr.2 ha
+
+end
+
+/-! ## The place selected by the row entry -/
+
+section
+variable {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : ActId}
+
+/-- For a cover, the selected place is at the anchor. For an exact path
+it is the accessed place itself. -/
+private theorem knownCovers {l : Loc Ty} {p : Place} (h : concretizesB tc val st act l p = true) :
+    ∃ q ∈ selPlaces tc val st act l.known, q.covers p = true := by
+  cases l with
+  | path path => exact ⟨p, List.contains_iff_mem.mp h, ov_covers_refl p⟩
+  | cover anchor _ _ => exact List.any_eq_true.mp h
+
+private theorem outsideRoot {r : SRoot} {q : Place} (hq : q ∈ ovPlaces (rootSel st act r))
+    (ho : OutsideActivation act q) : ∃ x, r = .refParam x := by
+  obtain ⟨a, name, he, hne⟩ := ho
+  cases r with
+  | refParam x => exact ⟨x, rfl⟩
+  | binding x =>
+    have h : q = Place.binding act x := ov_mem_one.mp hq
+    simp [h, Place.binding] at he
+    exact absurd he.1.symm hne
+  | constant x =>
+    have h : q = ⟨.constant x, []⟩ := ov_mem_one.mp hq
+    rw [h] at he
+    cases he
+  | state x =>
+    unfold rootSel at hq
+    split at hq
+    · rw [ov_mem_one.mp hq] at he
+      cases he
+    · exact absurd hq ov_mem_none
+
+/-- With no referent step left, the root selection covers the access.
+Only an entry binding can supply a place in a different activation. -/
+private theorem outsideParam {p : RPlace Ty} {q a : Place}
+    (hnd : ∀ s ∈ p.steps, s ≠ .deref) (hq : q ∈ selPlaces tc val st act p)
+    (hqa : q.covers a = true) (ho : OutsideActivation act a) : ∃ x, p.root = .refParam x := by
+  rw [ov_selPlaces, ov_conc_fold] at hq
+  obtain ⟨r, hr, hrq⟩ := ov_fold_covers_nd p.steps hnd (rootSel st act p.root) q hq
+  apply outsideRoot hr
+  rw [OutsideActivation, ← (ov_covers_iff.mp (ov_covers_trans hrq hqa)).1]
+  exact ho
+
+/-- Follow a successful selection back to the prefix the judgment compared
+with the row entry, dropping only steps that preserve coverage. -/
+private theorem prefixCovers {p : RPlace Ty} {q : Place}
+    (hnd : ∀ s ∈ p.steps, s ≠ .deref) (hq : q ∈ selPlaces tc val st act p) (n : Nat) :
+    ∃ r ∈ selPlaces tc val st act (p.take n), r.covers q = true := by
+  rw [ov_selPlaces] at hq ⊢
+  have he : p = ⟨p.root, p.steps.take n ++ p.steps.drop n⟩ := by rw [List.take_append_drop]
+  rw [he, ov_conc_append] at hq
+  exact ov_fold_covers_nd (p.steps.drop n) (fun s h => hnd s (List.mem_of_mem_drop h))
+    (concretize tc val st act (p.take n)) q hq
+
+private theorem selectedEntry {pr : Query Ty → Bool} {row : List RowEntry} {l : Loc Ty} {a : Place}
+    (hu : underRow tc pr row true l = true) (hc : concretizesB tc val st act l a = true)
+    (ho : OutsideActivation act a) :
+    ∃ e ∈ row, e.cat = .writes ∧ ∃ r ∈ selPlaces tc val st act e.path.place, r.covers a = true := by
+  obtain ⟨q, hq, hqa⟩ := knownCovers hc
+  unfold underRow at hu
+  obtain ⟨hd, hrow⟩ := Bool.and_eq_true_iff.mp hu
+  have hnd : ∀ s ∈ l.known.steps, s ≠ .deref := by
+    intro s hs he
+    subst s
+    simp [RPlace.hasDeref, List.contains_iff_mem.mpr hs] at hd
+  obtain ⟨x, hx⟩ := outsideParam hnd hq hqa ho
+  have hroot : l.root = .refParam x := by cases l <;> exact hx
+  rw [hroot] at hrow
+  obtain ⟨e, he, hentry⟩ := List.any_eq_true.mp hrow
+  simp only [Bool.and_eq_true, Bool.not_true, Bool.false_or, beq_iff_eq] at hentry
+  obtain ⟨⟨⟨_, hw⟩, _⟩, hj⟩ := hentry
+  refine ⟨e, he, hw, ?_⟩
+  rw [ov_judge_same hj]
+  obtain ⟨r, hr, hrq⟩ := prefixCovers hnd hq (e.path.place (Ty := Ty)).steps.length
+  exact ⟨r, hr, ov_covers_trans hrq hqa⟩
+
+/-- A row step extends a single place by its part number. It cannot
+project a field, payload or measure from a selection of elements. -/
+private theorem rowStepTarget (s : RowStep) (o : Option Sel) {q : Place}
+    (h : q ∈ ovPlaces (ovStep tc val st o s.toStepR)) :
+    ∃ p ∈ ovPlaces o, p.below [s.part] = q := by
+  cases o with
+  | none => exact absurd h ov_mem_none
+  | some sel =>
+    cases sel with
+    | one p =>
+      refine ⟨p, ov_mem_one.mpr rfl, ?_⟩
+      cases s <;> exact (ov_mem_one.mp h).symm
+    | elems b es => cases s <;> exact absurd h ov_mem_none
+
+private theorem rowStepsTarget (steps : List RowStep) (o : Option Sel) {q : Place}
+    (h : q ∈ ovPlaces ((steps.map RowStep.toStepR).foldl (ovStep tc val st) o)) :
+    ∃ p ∈ ovPlaces o, p.below (steps.map RowStep.part) = q := by
+  induction steps generalizing o with
+  | nil => exact ⟨q, h, by simp [Place.below]⟩
+  | cons s ss ih =>
+    obtain ⟨r, hr, rfl⟩ := ih (ovStep tc val st o s.toStepR) h
+    obtain ⟨p, hp, rfl⟩ := rowStepTarget s o hr
+    exact ⟨p, hp, by simp [Place.below]⟩
+
+/-- Every successful selection comes from a held target. This direction
+also handles the empty row path of a range, which selects its elements. -/
+private theorem belowEntry (path : RowPath) {q : Place}
+    (h : q ∈ selPlaces tc val st act path.place) :
+    q ∈ (heldTargets st (.binding act (entryName path.param))).map (·.below path.below) := by
+  have he : heldTargets st (.binding act (entryName path.param)) =
+      ovPlaces (rootSel st act (.refParam path.param)) := by
+    unfold heldTargets rootSel
+    cases st.root? (.binding act (entryName path.param)) with
+    | none => rfl
+    | some v => cases v <;> rfl
+  rw [ov_selPlaces, ov_conc_fold] at h
+  rw [he, List.mem_map]
+  exact rowStepsTarget (tc := tc) (val := val) (st := st) path.steps
+    (rootSel st act (.refParam path.param)) h
+
+end
+
+/-- The step realizes the accesses of this node, whose locations have
+already passed the program's row check. The two views of the covering
+place agree without assuming the frame invariant. -/
+private theorem stepWriteCover {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
+    {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {fn j : Nat} {b : Body Ty}
+    {store : Store} {evs : List RowEvent} {ctl : Control P}
+    (hreal : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
+    (hrun : RunningFrame R.code R.env m s st f) (hnode : R.nodeOf f.point = some (fn, j))
+    (hb : R.prog[fn]? = some b) (hres : R.result m st f = .ok store evs ctl)
+    {a : Access} (ha : a ∈ RowEvent.accesses evs) (hw : a.writes = true) (ho : OutsideActivation f.act a.place) :
+    ∃ e ∈ b.row, e.cat = .writes ∧ ∃ q ∈ R.places m f e.path.place,
+      q ∈ (heldTargets m.store (.binding f.act (entryName e.path.param))).map (·.below e.path.below) ∧
+      q.covers a.place = true := by
+  obtain ⟨fn', j', hn, hstep⟩ := realizes_at hreal hrun
+  rw [hnode] at hn
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hn)
+  unfold Realized.result at hres
+  rw [hres] at hstep
+  obtain ⟨c, st0, node, hat, hacts, _⟩ := stepRealizes_ok hstep
+  obtain ⟨_, _, _, _, _, hrows, _⟩ := hreal
+  unfold rowsCover at hrows
+  have hall := allowsAtNode hat hrows (by
+    intro s e h
+    exact (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).1)
+  unfold stepActs at hacts
+  obtain ⟨l, hu, hc⟩ := matchedWrite (Bool.and_eq_true_iff.mp hacts).1 hall ha hw
+  obtain ⟨b', hb', _, _, rfl⟩ := nodeAt?_some hat
+  rw [hb] at hb'
+  obtain rfl := Option.some.inj hb'
+  obtain ⟨e, he, hcat, q, hq, hqa⟩ := selectedEntry hu hc ho
+  exact ⟨e, he, hcat, q, hq, belowEntry e.path hq, hqa⟩
+
+theorem writesUnderRow : WritesUnderRow := by
+  intro C P Ty _ _ R m s st f fn j b a store evs ctl hr hrun hn hb _ _ hres acc ha hw ho
+  obtain ⟨e, he, hcat, q, _, hq, hqa⟩ := stepWriteCover hr.1 hrun hn hb hres ha hw ho
+  exact ⟨e, he, hcat, q, hq, hqa⟩
+
+theorem effectCover : EffectCover := by
+  intro C P Ty _ _ R m st f fn j b hr hb store evs ctl hres a ha hw ho
+  obtain ⟨hp, ⟨s, hrun⟩, hn⟩ := hr
+  obtain ⟨e, he, hcat, q, hq, _, hqa⟩ := stepWriteCover hp.1 hrun hn hb hres ha hw ho
+  exact ⟨e, he, hcat, q, hq, hqa⟩
+
+end Kernel
