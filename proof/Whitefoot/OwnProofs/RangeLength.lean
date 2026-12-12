@@ -72,8 +72,8 @@ private theorem held_elems {h : Held} {q : Place} {es : List Place}
 private theorem formation_extend (c : Ctx Ty) (v : Valuation) (st store : Store) (act : ActId)
     (pre : RefPrefix Ty) (p : RPlace Ty) (s : StepR Ty) (hs : s ≠ .deref) :
     formationBase c v st store act pre (p.extend [s]) =
-      (formationBase c v st store act pre p).bind (fun x => formationStep c.tc v st x s) :=
-  resolve_final_step (formationStep c.tc v st) c.body st act
+      (formationBase c v st store act pre p).bind (fun x => formationStep c.tc v store x s) :=
+  resolve_final_step (formationStep c.tc v store) c.body st act
     pre.refs p s hs
 
 /-- A descriptor supplies one place per offset. On a re-slice the
@@ -88,12 +88,12 @@ private theorem range_length {pre : RefPrefix Ty} {p : RPlace Ty} {t : Ty}
   | none => simp [hc] at he
   | some s =>
     rw [hc] at he
-    change formationStep c.tc v st s (.range t lo hi) = some sel at he
+    change formationStep c.tc v store s (.range t lo hi) = some sel at he
     cases s with
     | one q =>
       simp only [formationStep] at he
       split at he
-      · cases hd : descriptor st q with
+      · cases hd : descriptor store q with
         | none => simp [selStep, hd] at he
         | some w =>
           obtain ⟨n, head, cap⟩ := w
@@ -117,18 +117,18 @@ private theorem page_length {pre : RefPrefix Ty} {p : RPlace Ty} {t : Ty}
     (he : formationBase c v st store act pre (p.extend [.page t k]) = some sel)
     (hs : h.selects sel = true) :
     ∃ q es n, h = .range q es ∧ formationBase c v st store act pre p = some (.one q) ∧
-      wordAt st q Layout.len = some n ∧
+      wordAt store q Layout.len = some n ∧
       es.length = min ((v k + 1) * c.tc.pageSize t) n - v k * c.tc.pageSize t := by
   rw [formation_extend c v st store act pre p (.page t k) (by simp)] at he
   cases hc : formationBase c v st store act pre p with
   | none => simp [hc] at he
   | some s =>
     rw [hc] at he
-    change formationStep c.tc v st s (.page t k) = some sel at he
+    change formationStep c.tc v store s (.page t k) = some sel at he
     cases s with
     | elems => contradiction
     | one q =>
-      cases hd : descriptor st q with
+      cases hd : descriptor store q with
       | none => simp [formationStep, selStep, hd] at he
       | some w =>
         obtain ⟨n, head, cap⟩ := w

@@ -1304,11 +1304,11 @@ def refsBefore (c : Ctx Ty) (val : Valuation) (st store : Store) (act : ActId)
       count := pre.count + (evAccesses c pre.state pre.index e).length
       refs := eventRefs c pre (pre.resolveAt c val st store act accs) e }) { state := a }
 
-/-- Resolve the last formation from the preceding bindings and
-the descriptor on entry to the row. -/
-def formationBase (c : Ctx Ty) (val : Valuation) (st _store : Store) (act : ActId)
+/-- A final formation writes only reference bindings. Its source uses
+the preceding bindings and the descriptor in the output store. -/
+def formationBase (c : Ctx Ty) (val : Valuation) (st store : Store) (act : ActId)
     (pre : RefPrefix Ty) : RPlace Ty → Option Sel :=
-  resolvePlaceWith (formationStep c.tc val st) c.body st act pre.refs
+  resolvePlaceWith (formationStep c.tc val store) c.body st act pre.refs
 
 /-- The ordered selections used by both the record and final store checks. -/
 def formedRefs (c : Ctx Ty) (val : Valuation) (st store : Store) (act : ActId)
