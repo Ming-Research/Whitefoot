@@ -185,7 +185,9 @@ RowInvalidationSound L4 open
 # #923 OwnProofs/RowKept.lean, block D, part 6
 RowSelectionKept L4 open
 
-# #920 OwnProofs/RowNext.lean, block D, part 3
+# Block D, part 3: GotoStepAgrees in OwnProofs/RowNext.lean, CreateStepAgrees
+# in OwnProofs/RowCreate.lean, each an item after #920, whose shared lemmas
+# OwnProofs/RowNext.lean holds
 GotoStepAgrees L4 open
 CreateStepAgrees L4 open
 
@@ -210,6 +212,7 @@ ReturnAgrees L4 open
 
 # #931 OwnProofs/Waiting.lean, block F's part 4
 SuspendedFramesAgree L4 open
+CreateKeepsSuspended L4 open
 CallAliasing L4 open
 
 # #820 and #934 OwnProofs/Consequences.lean
