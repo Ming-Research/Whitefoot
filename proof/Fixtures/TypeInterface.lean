@@ -439,4 +439,18 @@ private def nestedScope (width : String) : NameScope :=
   (d.constArgs sc).map (fun (_, t, pt, s) => (t, pt, s)) ==
     [(some (.int 8 false), some 0, cat 24 32), (some (.int 8 false), some 1, cat 35 48)]
 
+-- The declared type stays in range. Only the constructor in the
+-- initializer changes, and CONST-1 applies even without an entry.
+private def initializerFaults (n : Nat) : List Staged :=
+  let tag : DeclView := {
+    kind := .struct, name := "Tag", site := cat 2 9,
+    header := { generics := [{ name := "k", kind := "const", ty := tyP "u8" }] } }
+  let item := constItem "item" (tyN "Tag" [[.const { left := .num 255 }]])
+    [.construct (here "Tag") [[.const { left := .num n }]] none []] (cat 12 40)
+  let p := constructed [.decl tag, .decl item]
+  (moduleStaged fixtureParams l3Fixture p bundleModule).filter (fun x => x.2.rule == "CONST-1")
+
+#guard initializerFaults 256 == [(.semantic, condRej "CONST-1" 4 (cat 12 40) ["256", "256", "u8"])]
+#guard initializerFaults 255 == []
+
 end Kernel.Modules.Fixtures
