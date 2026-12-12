@@ -3130,6 +3130,41 @@ and the waiting frame's `ownersLive`. If a premise already excludes the
 alias or the destination remains free of release work, this example
 does not justify extending the comparison.
 
+On `c9105e83b`, [proof run 48999029298](https://github.com/Ming-Research/Whitefoot/actions/runs/48999029298/job/150711032840)
+failed only the preservation assertion for the same enum. The stack agreed
+before the write, both cover searches succeeded and the waiting frame
+failed at function 0 node 2. Its values still fit with the destination
+exempted. The destination now held release work. Checking ownership without
+the pending destination succeeded, and restoring the original variant
+recovered agreement on ownership with that destination. Passing the other
+enum kept agreement. Both runs realized every step through exit and the
+running frame's row checks passed.
+
+#### Selecting a destination and protecting it (#1082)
+
+Can a copied update break agreement even before any callee write? At a
+join let the running reference select a local word variant on the branch
+taken and the caller's enum on the other. Change only the destination
+in the call control to the field in the caller. Leave the read, argument,
+return and all written paths alone. Require that the actual selection
+still names the local word, the other field holds release work, the
+original run is clean and the altered run realizes every step through
+exit. A failed premise, or agreement of the older caller with the new
+destination pending, rules out this witness.
+
+Compare candidate restrictions on the same inputs. Contrast the graph
+order of [FN-10], absence of prepared references at suspension, and
+protection of prepared references against a write above an element or
+over its range base. Insert a read-only call before transfer to distinguish
+the last two. For [EFF-5], compare separating the update target from
+the substituted writes in the graph with separating the destination
+from the callee's entry writes on the stack. Compare passing a writer
+and a reader of the same enum. Reject a candidate if it misses its
+counterexample or excludes the immediate handoff, the disjoint writer,
+the same-enum reader or an accepted run in `acceptedRuns`. Test the
+destination against actual selection separately. These comparisons test
+necessary conditions for a proof, not their sufficiency.
+
 ## The shared lemmas
 
 `OwnProofs/NodeAcceptance.lean` (#933) gives block G and the other blocks

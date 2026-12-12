@@ -804,10 +804,10 @@ inductive WriterPoint where
   | sameNode
   | nextNode
 
-def waitingArgument (whereCalled : WriterPoint) (replacement : Owned) : Lowered :=
+def waitingArgument (whereCalled : WriterPoint) (replacement : Owned) (reader : Bool := false) : Lowered :=
   let prepare : Ev T := .call 1 [.own (lit (bool false)), .ref (via "p"), .ref (via "r")]
     [via "p"] none true
-  let writer : Ev T := .call 2 [.ref (via "p")] [via "p"] none false
+  let writer : Ev T := .call 2 [.ref (via "p")] (if reader then [] else [via "p"]) none false
   let leave : Ev T := .scopeExit [["more", "p", "r"]]
   let transfer := nd [.transfer 1 3] []
   let body := match whereCalled with
@@ -829,8 +829,8 @@ def waitingArgument (whereCalled : WriterPoint) (replacement : Owned) : Lowered 
     { params := [("more", "bool", .own), ("p", "Slots<u64>", .ref), ("r", "u64", .ref)],
       row := [rowWrites "p"],
       nodes := body ++ [nd [leave] [body.length + 1], nd [retUnit] []] },
-    { params := [("q", "Slots<u64>", .ref)], row := [rowWrites "q"],
-      nodes := [
+    { params := [("q", "Slots<u64>", .ref)], row := [if reader then rowReads "q" else rowWrites "q"],
+      nodes := if reader then [nd [.read (via "q")] [1], nd [retUnit] []] else [
         nd [.assign (via "q") (.leaf (lit replacement)), .scopeExit []] [1],
         nd [.assign (via "q") (.leaf (lit initial)), .scopeExit []] [2],
         nd [retUnit] []] }] }
@@ -854,7 +854,9 @@ def handedOff := waitingArgument .afterTransfer (empty 1)
 def keptSlot := waitingArgument .sameNode (full [u 9])
 def lostSame := waitingArgument .sameNode (empty 1)
 def lostNext := waitingArgument .nextNode (empty 1)
+def interveningRead := waitingArgument .sameNode (empty 1) true
 
+#guard runPremises interveningRead && cleanRun interveningRead
 #guard runPremises handedOff && cleanRun handedOff
 #guard runPremises keptSlot && cleanRun keptSlot
 #guard runPremises lostSame && (checkRun lostSame).releasedOnce
@@ -879,22 +881,27 @@ def lostNext := waitingArgument .nextNode (empty 1)
 
 /-- The first variant owns a window allocation. The second holds the
 word whose value is copied into the update. -/
-def copiedDestination (name : String) : Lowered :=
+def eitherAllocated : Owned :=
   let window := match full [.int 8 false 1] with
     | .agg _ tag ps => Owned.agg true tag ps
     | v => v
+  strct [window]
+
+def copiedDestination (name : String) (reader : Bool := false) : Lowered :=
   let writeNode := fun v next => nd [.assign (via "p") (.leaf (lit v)), .scopeExit []] [next]
   { prog := [{
       locals := [("x", "Either", .own), ("y", "Either", .own)],
       nodes := [
         nd [.init "x" (.leaf (lit eitherWord)), .init "y" (.leaf (lit eitherWord))] [1],
-        nd [.update (at_ "x" [.payload 1 0]) 1 [.ref (B name)] [B name]] [2],
+        nd [.update (at_ "x" [.payload 1 0]) 1 [.ref (B name)] (if reader then [] else [B name])] [2],
         nd [.scopeExit [["x", "y"]]] [3],
         nd [retStatus 0] []] },
     { params := [("old", "u64", .own), ("p", "Either", .ref)], result := some "u64",
-      row := [rowWrites "p"],
-      nodes := [
-        writeNode (strct [window]) 1,
+      row := [if reader then rowReads "p" else rowWrites "p"],
+      nodes := if reader then [
+        nd [.read (via "p")] [1],
+        nd [.ret (some (.leaf (bare (B "old")))) none] []] else [
+        writeNode eitherAllocated 1,
         writeNode eitherWord 2,
         nd [.ret (some (.leaf (bare (B "old")))) none] []] }] }
 
@@ -913,18 +920,120 @@ def destinationAtWrite (L : Lowered) (j : Nat) : Option (List Bool × List Bool)
 
 def siblingDestination := copiedDestination "y"
 def coveredDestination := copiedDestination "x"
+def readDestination := copiedDestination "x" true
 
+#guard runPremises readDestination && cleanRun readDestination
 #guard runPremises siblingDestination && cleanRun siblingDestination
 #guard runPremises coveredDestination && (checkRun coveredDestination).releasedOnce &&
   tailCallsTransfer coveredDestination.prog && ((checkRun coveredDestination).of "RowEventsAgree").isEmpty
 #eval expectEq "write beside the pending word" (waitingAt siblingDestination (1, 0))
   (some (true, [(true, true)], []))
 #eval expectEq "write above the pending word" (waitingAt coveredDestination (1, 0))
-  (some (true, [(true, true)], []))
+  (some (true, [(true, true)], ["function 0 node 2"]))
 #eval expectEq "ownership at the pending word" (destinationAtWrite coveredDestination 0)
   (some ([false, true, true, true], [true, false, true, true]))
 #eval expectEq "ownership at restoration" (destinationAtWrite coveredDestination 1)
   (some ([true, false, true, true], [false, true, true, true]))
+
+/-! ## A copied destination at a join [REF-1, OP-12] -/
+
+/-- The true branch selects the local word. Only the other branch
+names the caller's enum. The update's callee has no reference argument. -/
+def joinedDestination : Lowered :=
+  { prog := [{
+      locals := [("e", "Either", .own)],
+      nodes := [
+        nd [.init "e" (.leaf (lit eitherAllocated))] [1],
+        nd [.call 1 [.ref (B "e")] [B "e"] none false] [2],
+        nd [.scopeExit [["e"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("p", "Either", .ref)], row := [rowWrites "p"],
+      locals := [("x", "Either", .own), ("r", "Either", .ref), ("c", "bool", .own)],
+      nodes := [
+        nd [.init "x" (.leaf (lit eitherWord)), .init "c" (.leaf (lit (bool true)))] [1],
+        nd [.branch (B "c")] [2, 3],
+        nd [.formRef "r" (B "x")] [4],
+        nd [.formRef "r" (via "p")] [4],
+        nd [.update (via "r" [.payload 1 0]) 2 [] []] [5],
+        nd [.assign (via "p") (.leaf (lit eitherWord)), .scopeExit [["x", "c", "r", "p"]]] [6],
+        nd [retUnit] []] },
+    { params := [("old", "u64", .own)], result := some "u64",
+      nodes := [nd [.ret (some (.leaf (bare (B "old")))) none] []] }] }
+
+def otherDestination : Lowered :=
+  { joinedDestination with patch := [((1, 4), patchRow (fun _ v => v) fun ctl =>
+      match ctl with
+      | .call e args _ r => .call e args (some ((Place.binding ([], 0) "e").below [0])) r
+      | _ => ctl)] }
+
+/-- Check the actual selection and the copied argument independently
+of the control's proposed destination and its release work. -/
+def selectedDestination (L : Lowered) : Option (Bool × Bool × Bool) := do
+  let (_, f, .ok store _ (.call _ [("old", .owned v)] (some d) _)) ← stepAt L (1, 4) | none
+  let (c, _, node) ← nodeAt? cells L.prog L.pr 1 4
+  let [.update p ..] := node.evs | none
+  let .one q ← resolvePlace cells c.body id store f.act p | none
+  guard (!targetConsumed c p && q == (Place.binding f.act "x").below [0])
+  let some (.owned old) := store.get? q | none
+  return (decide (old = v), d == q, (store.get? d).any Held.releaseWork)
+
+#eval expectEq "joined destination premises" (judgedPremisesHold joinedDestination, premisesMissed joinedDestination)
+  (true, [])
+#eval expectEq "joined destination control" (checkRun joinedDestination).findings []
+#guard runPremises joinedDestination && cleanRun joinedDestination
+#eval expectEq "altered destination realization" ((checkRun otherDestination).of "realizes") []
+#guard runPremises otherDestination
+#eval expectEq "copied from local word" (selectedDestination joinedDestination) (some (true, true, false))
+#eval expectEq "only the destination changed" (selectedDestination otherDestination) (some (true, false, true))
+#eval expectEq "reserve local word" (waitingAt joinedDestination (1, 4)) (some (true, [], []))
+#eval expectEq "reserve other branch's word" (waitingAt otherDestination (1, 4)) (some (true, [], []))
+
+/-! ## Comparing restrictions at suspension [FN-10, EFF-5] -/
+
+/-- A static comparison with each substituted write, including at
+an update that reads its first argument. -/
+def targetApart (L : Lowered) : Bool :=
+  programEvsAll cells L.pr L.prog fun _ _ c a e =>
+    match e with
+    | .update p _ _ ws =>
+      (resolve a p).all fun l => ws.all fun w =>
+        (resolve a w).all fun other => !overlapsLoc c.tc c.proves l other
+    | _ => true
+
+/-- Observe each adjacent pair while the upper frame runs. Compare
+excluding prepared references with protecting them as valid holders.
+Check the actual destination independently of both. -/
+def reservationChecks (L : Lowered) (m : Machine Pt) : List String :=
+  m.strands.flatMap fun st =>
+    (st.frames.zip (st.frames.drop 1)).flatMap fun (above, g) =>
+      match L.prog[above.point.1]? with
+      | none => ["no body"]
+      | some b =>
+        let ws := writeEntryPlaces m.store b above.act
+        let refs := (m.store.activationRoots g.act).filterMap fun r => do
+          let .binding _ x := r | none
+          let h ← m.store.root? r
+          guard (isArgName x && h.targets.isSome)
+          return h
+        let conflict := refs.any fun h => ws.any fun w =>
+          (h.targets.getD []).any (machineRel.properPrefix w) || h.base.any w.covers
+        (if refs.isEmpty then [] else ["prepared"]) ++
+          (if conflict then ["unprotected"] else []) ++
+          (if above.dest.any fun d => ws.any (d.overlaps ·) then ["destination"] else [])
+
+def restrictions (L : Lowered) : Bool × Bool × List String :=
+  (tailCallsTransfer L.prog, targetApart L,
+    (findingsRun reservationChecks L 400 (Machine.start L) []).eraseDups)
+
+#eval expectNone "accepted executions excluded" (acceptedRuns.filterMap fun (n, c, _) =>
+  if restrictions c.low == (true, true, []) then none else some n)
+#guard [handedOff, siblingDestination, readDestination, updateWithWrite, waitingUpdate, createBelowCaller,
+  joinedDestination, otherDestination].all fun L => restrictions L == (true, true, [])
+#guard [lostSame, lostNext, keptSlot].all fun L =>
+  restrictions L == (false, true, ["prepared", "unprotected"])
+#eval expectEq "read before handoff" (restrictions interveningRead) (false, true, ["prepared"])
+#eval expectEq "capture and return without suspension" (restrictions argAtReturn) (false, true, [])
+#eval expectEq "writing over the destination" (restrictions coveredDestination) (true, false, ["destination"])
 
 /-! ## Release at termination (STOR-3, EXEC-2)
 
