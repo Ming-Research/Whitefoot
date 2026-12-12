@@ -34,9 +34,8 @@ was added. `ConstNamedNode` and `UnscopedBinder` are two premises of
 `State.WellFormed` that the shared lemmas of `StateProof/Basics.lean` needed:
 each shows a state and a larger one in which a fact means different things.
 
-The sections from `ConditionalFact` on, `UntakenRange` with them, were built
-on the model before the corrections they call for, and each asserts what the
-corrected model gives. `UnreadName`, `IllTypedFrame` and `IllTypedReferent`
+The sections from `ConditionalFact` on, together with `UntakenRange`,
+exercise type ranges, guarded facts, and the premises on reads and frames. `UnreadName`, `IllTypedFrame` and `IllTypedReferent`
 are of what the statements ask of the derivation (`DerivesSound`), and
 `IllTypedEntry` and `ExitEntryType` of what the exit's view needs of the
 frame of the return. `ConsumedInvariant`, `ConsumedHeader`,
@@ -1691,8 +1690,8 @@ types of the connected values. `n` is, as in `UntakenValue`, the read of a
 payload that only the first input of the join `K` makes, and `x < n` a fact
 under that input's literal; the fork also holds `x <= 3`, and the first
 input of the join `J` sets `x` to a value of its own at most 7. The state
-form `x - n` has the supremum 7 in the first input and 3 in the second, with
-`n`'s range, so the join records `x - n <= 7` with no condition. At an
+form `x - n` in the earlier model had the supremum 7 in the first input and 3 in the second, with
+`n`'s range, so the join recorded `x - n <= 7` with no condition. At an
 arrival that took `K`'s other input, `n` has no content and the bound has no
 truth value: the join's state does not cover the arrival its second input's
 state covers. The literal reading of `LiteralBound` plays no part, the value
@@ -1819,7 +1818,7 @@ end UnscopedBinder
 
 /-! ## JoinBoundsHold: a state form from a fact under a condition
 
-The join takes a state form from every fact of the state at its fork,
+The earlier join took a state form from every fact at its fork,
 whatever the fact's condition. The fork holds `x < y` under the first input
 of an earlier join `K`, and with no condition `x >= 2` and `y <= 9`. The
 first input of the join `J` sets `x` to a value at most 2 and `y` to a value
@@ -2055,9 +2054,9 @@ are not asked and the valuation gives it any content. The fork holds
 `x >= 5`, and the first input of the join `J` branches on `m < x`: the
 comparison is an arm form over values the fork has, and with `m`'s type
 range each input has the supremum 250 of `m - x`, which `J` records with no
-condition. Under a valuation that gives `m` 300 the bound is false, and
-under one that gives it a reference it has no truth value: the fork's state
-covers the arrival under each and the join's state under neither. -/
+condition. With 300 and with a reference the old model failed to cover
+the arrival. Both contents are outside the range of `u8`, so the frame
+now reads the least value in both cases. -/
 
 namespace UntakenOwn
 
@@ -2098,14 +2097,14 @@ end UntakenOwn
 
 /-! ## JoinKeepsCovered: a joined binding that holds no value on the input taken
 
-A join gives each joined binding whose value is an integer a joined value,
+The earlier join gave each joined integer binding a joined value,
 the read of the joined version, with its type's facts with no condition. The
 first input consumes `x` and the second writes 1 to it. At an arrival that
 took the first input the store holds nothing at `x`, which that input's
 state covers; the joined version has no content there, so the joined value
 has none and its type's facts have no truth value. A write that leaves no
 value gives a version with no content under every valuation, so no other
-valuation covers the arrival. -/
+valuation could cover the arrival. The join now leaves the value out. -/
 
 namespace JoinedUnheld
 
@@ -2145,16 +2144,16 @@ end JoinedUnheld
 
 /-! ## JoinKeepsCovered: a joined measure of a part the arrival does not have
 
-A join makes a joined value for a measure that every remaining input reads
-of a read of a joined root's version along a path, and gives it its type's
+The earlier join made a joined value for a measure that every remaining
+input names along a path of a joined root's version, and gave it its type's
 facts with no condition. Each input of the join `J` writes `rows` and then,
 on one input of a join of its own, reads `rows[i]` and its `len`. At an
 arrival that took `J`'s first input and, in it, the input of `K` that reads
 nothing, `i` is 5 and `rows` has two rows: the first input's state covers
 the arrival, its read of `rows[5]` and that read's `len` being facts under
 the input of `K` not taken. The joined `rows[i]` has no content there, so
-its `len` has none and the type facts of the joined `len` have no truth
-value. -/
+the current join leaves that measure out because neither input has
+an unconditional type fact for it. -/
 
 namespace UnreadPart
 
@@ -2436,8 +2435,8 @@ end ExitEntryType
 each read its type's facts with no condition. `s` was consumed, so its root
 holds no value at the arrival, which the state before the invariant covers.
 The stand-in derivation derives `s <= 2^64 - 1` there from the range of the
-read's type, and after the invariant the read's type facts have no truth
-value. The read is of the consumption's version, which has no content under
+read's type, and after the invariant the read's type facts name a value
+with no content. The read is of the consumption's version, which has no content under
 any valuation, so no valuation covers the arrival. -/
 
 namespace ConsumedInvariant
@@ -2507,11 +2506,11 @@ version after the call and before it, each read with its type's facts with
 no condition. The referent of `x` was consumed before the call, and `keep`
 writes nothing, so the two reads are one read of the consumption's version,
 which has no content under any valuation. The state before the call covers
-the arrival, and after the call no valuation covers it. Every premise of
-`CallContinuationCovered` holds: the store is unchanged and holds at each
+the arrival, and after the call no valuation covers it. The earlier premises of
+`CallContinuationCovered` hold: the store is unchanged and holds at each
 root a value of its version's type where it holds an owned value, the
 argument holds the caller's reference, the result is 0 of its type, and
-`keep` has no postcondition and no invariant. -/
+`keep` has no postcondition and no invariant. The new premise checks the referent in both stores. -/
 
 namespace ConsumedReferent
 

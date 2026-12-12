@@ -483,7 +483,8 @@ def Case.of (tree : Tree) : Case := Id.run do
          afterHeader := prepareReads states (i + 2 * k + 1) x.afterHeader } : Edge)
     hops := hops.insert (s, d) { cands, target := targets[Fixture.SPt.of d]? }
     i := i + 2 * xs.length
-  return { code := Fixture.codeOf src, fns,
+  return {
+    code := Fixture.codeOf src, fns,
     rels := fns.map fun f => (f.fn.name, owed.filter (·.written.fn.fn.name == f.fn.name)),
     count := owed.length, targets, hops, entryReads,
     premises := fun _ => Fixture.premiseProblems sym }
