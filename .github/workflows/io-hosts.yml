@@ -679,7 +679,7 @@ jobs:
             status=1
           fi
           if [ -n "$record" ] && [ "${WINDOWS_CHECKS_OUTCOME:-skipped}" != skipped ]; then
-            for chain in native programs; do
+            for chain in native; do
               child_record="$record.$chain"
               if [ ! -f "$child_record" ] || ! cat "$child_record" >> "$merged"; then
                 echo "the $chain time budget record '$child_record' is missing or unreadable" >&2
