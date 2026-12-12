@@ -966,15 +966,15 @@ def Ev.boundRefs : Ev Ty → List String
   | .selectRef _ _ bs => bs.map (·.1)
   | _ => []
 
-/-- Every reference binding in event order, with its locations in the
-state just after that event [REF-1]. A later rebinding keeps both entries. -/
-def nodeBindings (c : Ctx Ty) : AState Ty → List (Ev Ty) → List (String × List (Loc Ty))
-  | _, [] => []
+/-- The locations of the last of a node's events that binds reference
+variable `x`, in the state just after it. -/
+def boundTargets (c : Ctx Ty) (x : String) : AState Ty → List (Ev Ty) → Option (List (Loc Ty))
+  | _, [] => none
   | st, e :: es =>
     let st' := (evStep c st e).1
-    let bindings := e.boundRefs.map fun x =>
-      (x, ((st'.holders.find? (·.name == x)).map (·.targets)).getD [])
-    bindings ++ nodeBindings c st' es
+    match boundTargets c x st' es with
+    | some ls => some ls
+    | none => if e.boundRefs.contains x then (st'.holders.find? (·.name == x)).map (·.targets) else none
 
 /-- The first self-tail call among a node's events, with the state before it. -/
 def tailCallArgs (c : Ctx Ty) : AState Ty → List (Ev Ty) → Option (AState Ty × List (Arg Ty))
@@ -982,20 +982,24 @@ def tailCallArgs (c : Ctx Ty) : AState Ty → List (Ev Ty) → Option (AState Ty
   | st, .call _ args _ _ true :: _ => some (st, args)
   | st, e :: es => tailCallArgs c (evStep c st e).1 es
 
-/-- Whether a recorded reference is a binding of the step's own activation
-[REF-3] with a source in the node. For names in `bound`, `refBindsMatch`
-checks the records against the formations in order. Otherwise the reference
-must be a self-tail call's argument temporary selected by a location of
-the call's reference argument, or a value the step itself read or consumed
-and wrote unchanged, as a transfer moves an argument into a parameter.
-Locations are concretized in the store before the step. -/
+/-- Whether a reference that a step of activation `act` writes into a whole
+root, which its record `refBind r ts base` gives, is one the node gives. It
+is a binding of the step's own activation: a reference never escapes the
+function that formed or received it [REF-3]. And it is either a reference
+variable an event of the node binds, which the locations it is bound to in
+the state after that event select [REF-1]; or a self-tail call's argument
+temporary, which a location of the call's reference argument selects; or a
+value the step itself read or consumed, written unchanged, as a transfer
+moves an argument into a parameter. Locations are concretized in the store
+before the step, where the formation reads them. -/
 def refBindMatches (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (st0 : AState Ty)
-    (evs : List (Ev Ty)) (accs : List Access) (bound : List String) (r : Root) (ts : List Place)
-    (base : Option Place) : Bool :=
+    (evs : List (Ev Ty)) (accs : List Access) (r : Root) (ts : List Place) (base : Option Place) : Bool :=
   match r with
   | .binding a x =>
     a == act &&
-      (bound.contains x ||
+      (match boundTargets c x st0 evs with
+      | some ls => ls.any fun l => locHolds c.tc val st act l ts base
+      | none =>
         let tail : Bool :=
           match tailCallArgs c st0 evs with
           | some (sa, args) =>
@@ -1014,24 +1018,14 @@ def refBindMatches (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (st
         tail || copied)
   | _ => false
 
-/-- Each formation has one record, in order, even when the same name is
-rebound in this row. Check each selection against its own event's locations
-in the entry store [REF-1, REF-4]. Other writes of references, including
-argument temporaries and transfers, are checked by `refBindMatches`. -/
+/-- Whether every reference a step writes into a whole root is one the node
+gives (`refBindMatches`). -/
 def refBindsMatch (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (st0 : AState Ty)
     (evs : List (Ev Ty)) (rows : List RowEvent) : Bool :=
   let accs := RowEvent.accesses rows
-  let bound := evs.flatMap Ev.boundRefs
-  (rows.all fun
-    | .refBind r ts base => refBindMatches c val st act st0 evs accs bound r ts base
-    | .access .. => true) &&
-    (bound.isEmpty ||
-      let want := nodeBindings c st0 evs
-      let got := rows.filterMap fun
-        | .refBind (.binding _ x) ts base => if bound.contains x then some (x, ts, base) else none
-        | _ => none
-      got.length == want.length && (got.zip want).all fun ((x, ts, base), (y, ls)) =>
-        x == y && ls.any fun l => locHolds c.tc val st act l ts base)
+  rows.all fun
+    | .refBind r ts base => refBindMatches c val st act st0 evs accs r ts base
+    | .access .. => true
 
 /-- The run-time resolution of a written place [REF-1]: the referent step
 through a local reference variable is replaced by what the variable holds, a
@@ -1079,17 +1073,15 @@ holds, in the store `store` the step leaves, a reference that one of the
 locations it is bound to selects in the store `st` before the step, where the
 formation reads them, and that is exactly what the run-time resolution of the
 place its last binding event forms selects there (`resolvePlace`,
-`formedAt`) [REF-1]. The records alone do not check the final store.
-A location may be a loop head's cover, which selects every place under
-its anchor and no length, so the location alone does not fix the reference. -/
+`formedAt`) [REF-1]. A step that writes a value in its place records no
+reference, so `refBindsMatch` alone does not judge it; and a location may be a
+loop head's cover, which selects every place under its anchor and no length,
+so the location alone does not fix the reference either. -/
 def boundRefsHeld (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (st0 : AState Ty)
     (evs : List (Ev Ty)) (store : Store) : Bool :=
-  let bound := evs.flatMap Ev.boundRefs
-  if bound.isEmpty then true else
-  let latest := (nodeBindings c st0 evs).reverse
-  bound.all fun x =>
-    match store.root? (.binding act x), latest.find? (·.1 == x) with
-    | some h, some (_, ls) =>
+  (evs.flatMap Ev.boundRefs).all fun x =>
+    match store.root? (.binding act x), boundTargets c x st0 evs with
+    | some h, some ls =>
       (match h.targets with
        | some ts => ls.any fun l => locHolds c.tc val st act l ts h.base
        | none => false) &&

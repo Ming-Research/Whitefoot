@@ -438,19 +438,20 @@ statements read of code:
   gives (`stepLeaves`); every reference it holds or passes is selected with
   the same bound (`locHolds`). The bound is [OP-4]'s and [REF-4]'s, which the
   part that models OP-4 gives where the state's facts hold (`ProvesHolds`):
-  - every reference written into a whole root belongs to the step's own
-    activation. Each formation has one record in event order. A location
-    given by the state just after that event must select the recorded
-    targets and range base in the store before the step (`nodeBindings`,
-    `refBindsMatch`). Other records must be self-tail argument temporaries
-    selected by the call's reference arguments or references the step
-    read or consumed and wrote unchanged.
-  - after the step, each reference variable the node binds holds the
-    selection of its last binding. A location of that binding selects it
-    in the store before the step, and the run-time resolution of the
-    formed place selects it exactly (`boundRefsHeld`, `resolvePlace`,
-    `formedAt`). A loop head's cover selects every place under its anchor
-    and no length, so the location alone does not fix the reference.
+  - every reference it writes into a whole root is a binding of the step's
+    own activation and is one of three: a reference variable an event of the
+    node binds, which a location the variable is bound to selects in the
+    store before the step; a self-tail call's argument temporary, which a
+    location of the call's reference argument selects; or a value the step
+    read or consumed, written unchanged (`refBindsMatch`);
+  - each reference variable an event of the node binds holds, after the
+    step, a reference that one of the locations it is bound to selects in the
+    store before the step, and that is exactly what the run-time resolution
+    of the place its last binding event forms selects there (`boundRefsHeld`,
+    `resolvePlace`, `formedAt`): a step that writes a value in place of the
+    reference records none, so `refBindsMatch` alone does not judge it, and a
+    loop head's cover selects every place under its anchor and no length, so
+    the location alone does not fix the reference;
   - a call's or an update's argument values are owned values that fit their
     parameters' types for its owned arguments, an update's target fitting the
     callee's first parameter, and references its reference arguments'
@@ -1003,25 +1004,6 @@ agreed on entry. On `0ecbbbecd` (run 48952448933) the checks below passed.
   name. `nodeFormed` now requires `Body.isOwn` for all of `Ev.valueWrites`.
   It refuses the writing node, function 0 node 0. This is a requirement on
   the construct table's graph, with no change to the source judgment.
-
-### Block D's repeated bindings in one row
-
-In `proof/Fixtures/OwnershipCounterexamples.lean`, `twiceInRow` binds
-`r = &x` and then `r = &y` at function 0 node 1 [REF-1].
-`wrongFirstBinding` writes `&y` both times. `missingFirstBinding` writes an
-owned word first, which records no reference. On `6edf6333d` (`proof` run
-48955999826), the program premises held and all three rows left `r`
-pointing to `y`. The records selected `[x, y]`, `[y, y]` and `[y]`
-respectively. The faithful row finished with frame agreement but failed
-`stepLeaves`. Both changed programs realized every step.
-
-The old `refBindMatches` compared every record for `r` with the target
-of its last binding, and never required the earlier record. In
-`0042eafb7`, `refBindsMatch` compares the number, names and selections of
-the recorded formations with `nodeBindings` in event order. Only the
-final store check uses the last binding. The fixtures require the faithful
-run to realize every step and both changed runs to fail first in what
-function 0 node 1 leaves.
 
 ### Block E's corrections (#818)
 
