@@ -1578,6 +1578,16 @@ cannot be a written argument. Both ordinary calls and the arguments
 after an update's consumed value use this check. The existing checks
 of bounds, selected places and entry copies still apply.
 
+On `89d5058e9` (run 48974850919), `proof` and `static` passed.
+`missingDerefArg`, `extraDerefArg` and `lateDerefArg` each missed only
+`callsTyped`. Their steps still realized their nodes and the first
+frame disagreement remained at function 1, node 0. `throughPairArg`
+reached the field in `x` and exited with 0 with agreement throughout.
+`wordReferenceArgument` refused all four malformed paths and accepted
+both controls. In `rebindThenPass` the callee received the new target
+`y`. These checks cover ordinary calls and the argument typing interface.
+The update fixtures on this revision still expect frame disagreements.
+
 ## Block H's proofs: the method for item 942
 
 What item 821 found the proofs need, from the model, before writing them:
