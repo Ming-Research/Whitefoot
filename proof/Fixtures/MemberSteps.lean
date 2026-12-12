@@ -12,10 +12,47 @@ namespace Probe.MemberSteps
 open Kernel Probe Probe.Concurrency Probe.ConcurrencyPremises Probe.ConcurrencyCounterexamples
   Probe.ConcurrencyLemmas
 
--- The finite-prefix proof must supply the last premise from the other three alone.
-example (places : MemberPlacesStable) (ordinary : MemberStepTransfers)
-    (join : MemberJoinTransfers) : TakenMemberStepsDefined :=
-  takenMemberStepsDefined_of places ordinary join (memberPrefixesMatch_of places ordinary join)
+/-! ## Launches in the transfer and prefix statements -/
+
+section
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}
+  {den : Denotes Q} {T : Place → Owned → Prop} {m n : Machine P} {y : StrandId} {k : MemberKey}
+  {st : Strand P}
+
+-- Each transfer must still give its original step result before the turn test.
+example (ordinary : MemberStepTransfers) (facts : MemberFacts c env J V den T m)
+    (member : (y, k) ∈ m.members) (taken : k.taken = true) (live : m.ended = none)
+    {start : Machine P} (pos : MemberPosition c env m y k st start n) (running : st.completed = false)
+    (agree : ∀ p, MemberNeeds c env n y p → PlaceAgrees m.store n.store p) :
+    MemberStepResult c env m y (fun next => ∃ t, MemberComparison c env next y k t) :=
+  (ordinary C P Q c env J V den T m facts y k st start n member taken live pos running agree).comparison
+
+example (join : MemberJoinTransfers) (facts : MemberFacts c env J V den T m)
+    (member : (y, k) ∈ m.members) (taken : k.taken = true) (live : m.ended = none)
+    {b : MemberSite P} {ids : List StrandId} (wait : MemberWaiting c env m y k st b ids n)
+    (running : st.completed = false) (ready : waitingAtJoin m ids = none)
+    (safe : TargetsProtected c env m y b) :
+    MemberStepResult c env m y (fun next =>
+      ∃ t start u, MemberPosition c env next y k t start u ∧ t.completed = false ∧
+        (∃ after, stepBy c env.solo n y = some after ∧
+          StepsAlone c env.solo y (fun _ => True) after u) ∧
+        ∃ f fs, t.frames = f :: fs ∧ f.point = b.next) :=
+  (join C P Q c env J V den T m facts y k st b ids n member taken live wait running ready safe).resumed wait
+
+-- The parent needs this particular launch, even if the child has joined a site of its own.
+example {birth : StrandId → MemberKey → Machine P} (family : MemberPrefixFamily c env m birth)
+    (member : (y, k) ∈ m.members) (taken : k.taken = true)
+    (current : m.strand? y = some st) (done : st.completed = true) :
+    ∃ u, MemberPosition c env m y k st (birth y k) u :=
+  family.completed member taken current done
+end
+
+example (places : MemberPlacesStable) (ordinary : MemberStepTransfers) (join : MemberJoinTransfers)
+    (restrict : MemberFactsRestrict) (births : MemberBirths) (other : MemberOtherSteps)
+    (induct : MemberFactsRestrict → MemberBirths → MemberOtherSteps →
+      MemberPlacesStable → MemberStepTransfers → MemberJoinTransfers → MemberPrefixPositions) :
+    TakenMemberStepsDefined :=
+  takenMemberStepsDefined_of_induction places ordinary join restrict births other induct
 
 /-- Former cover, kept only to reproduce the failed implications. A private
 view could witness a non-owned access and an unresolved view bypassed
