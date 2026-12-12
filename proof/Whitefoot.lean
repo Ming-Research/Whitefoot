@@ -134,6 +134,11 @@ import Whitefoot.ConcurrencyProof.Serial
 import Whitefoot.ConcurrencyProof.Reorder
 import Whitefoot.ConcurrencyProof.Observables
 import Whitefoot.ConcurrencyProof.MemberHandles
+import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+import Whitefoot.ConcurrencyProof.MemberLineage
+import Whitefoot.ConcurrencyProof.MemberPlaceSources
+import Whitefoot.ConcurrencyProof.MemberOrdinaryPlaces
+import Whitefoot.ConcurrencyProof.MemberObjectPlaces
 import Whitefoot.ConcurrencyProof.MemberPlaces
 import Whitefoot.ConcurrencyProof.MemberRows
 import Whitefoot.ConcurrencyProof.MemberPending

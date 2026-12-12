@@ -22,12 +22,12 @@ join them:
   `ConcurrencyProof/Observables.lean` proves the three simulation
   statements;
 - the member simulation and its four components, from which
-  `ConcurrencyProof/MemberDefined.lean` derives `TakenMemberStepsDefined`.
+  `ConcurrencyProof/MemberDefined.lean` derives `TakenMemberStepsDefined`,
+  and the five statements `ConcurrencyProof/MemberPlaces.lean` uses to
+  derive the place component.
 
-#494, the model of calls and effects, adds two steps of the host: the
-production of a host call's outcome, and the termination. When it merges they
-join the class of rows. A constructor it adds to `Control`, `Pending` or `Mode`
-does not compile here until it has a class.
+Host outcomes and termination belong to the class of rows. Each new
+constructor of `Control`, `Pending` or `Mode` needs a class.
 -/
 
 namespace Kernel
@@ -852,6 +852,177 @@ theorem MemberStepResult.preserved {c : C} {env : Env} {m m' : Machine P} {y : S
     exact step ▸ keep turn
 
 end
+
+/-! ## Protection of a member's places
+
+The history is on the actual path. The access that will need protection
+can instead come from an isolated extension or a pending reduction. -/
+
+/-- #1118. A vacant slot can cease to exist without its lookup changing.
+Keep both its existence and the contents of the entire subtree. -/
+def MemberPlaceFrame : Prop :=
+  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (u v : Machine P) (s : StrandId) (p : Place),
+    Reaches c env (Machine.start c) u → stepBy c env u s = some v → ¬ InFootprint u v p →
+      PlaceAgrees u.store v.store p
+
+/-- A direct child and its index at the launch, even when the launching
+frame itself runs in order on another origin's strand. -/
+def MemberSite.Starts (b : MemberSite P) (z : StrandId) (k : MemberKey) : Prop :=
+  k.origin = b.frame.origin ∧ k.site = (b.before.counts k.origin).sites ∧
+  k.taken = true ∧ k.index < b.entries.length ∧
+  z = k.origin ++ [(b.before.counts k.origin).started + k.index] ∧
+  (z, k) ∉ b.before.members ∧ (z, k) ∈ b.start.members
+
+/-- The starter remains suspended with its frames and their activations.
+The child's redirects include the starter's and reach the member under
+comparison through any intervening launches. -/
+def MemberSite.Joining (b : MemberSite P) (u : Machine P) (z : StrandId) (r : StrandReach) : Prop :=
+  ∃ child parent ids, u.strand? z = some child ∧ child.completed = false ∧
+    child.starter = b.starter.id ∧ u.strand? child.starter = some parent ∧
+    parent.mode = .joining ids b.cells b.next ∧ z ∈ ids ∧
+    parent.frames = b.starter.frames ∧ (∀ f ∈ parent.frames, f.act ∈ u.store.acts) ∧
+    parent.reach = b.starter.reach ∧ child.reach.holding = parent.reach.holding ∧
+    child.reach.readOnly = parent.reach.readOnly ∧ parent.reach.redirect <:+ child.redirect ∧
+    child.redirect <:+ r.redirect ∧
+    ∀ i cl, b.cells[i]? = some cl → (cl.cell, copyPlace (z, 0) i) ∈ child.redirect
+
+section
+variable {Q : Type} [Code C P]
+
+/-- At a divergence within a context keep the two direct siblings, whose
+views are compared even when descendants perform the accesses. -/
+def MemberDivergence (c : C) (env : Env) (start m u : Machine P) (y s : StrandId) : Prop :=
+  (∃ x, x ≠ [] ∧ IsContext u x ∧ ¬ (x <+: y ↔ x <+: s)) ∨
+  ∃ b : MemberSite P, ∃ z w k l, b.Occurs c env m ∧ Reaches c env b.start start ∧
+    b.Starts z k ∧ b.Starts w l ∧ k.index ≠ l.index ∧
+    (z, k) ∈ start.members ∧ (w, l) ∈ start.members ∧ z <+: y ∧ w <+: u.originOf s
+
+/-- The actual member and its enclosing taken launches along every path
+between birth and the unfinished position. Private bindings are also
+protected from outside reads, which matters for handles to private words. -/
+structure MemberHistory (c : C) (env : Env) (start m : Machine P) (y : StrandId)
+    (k : MemberKey) (st : Strand P) : Prop where
+  birth : MemberStart c env m y k start
+  current : m.strand? y = some st
+  unfinished : st.completed = false
+  running : m.ended = none
+  launch : ∃ b : MemberSite P, b.Occurs c env m ∧ b.start = start ∧ b.Starts y k
+  ancestors : ∀ z l, (z, l) ∈ start.members → l.taken = true → z <+: y →
+    ∃ b : MemberSite P, b.Occurs c env m ∧ b.Starts z l ∧ Reaches c env b.start start ∧
+      ∀ u, Reaches c env start u → Reaches c env u m → b.Joining u z st.reach
+  live : ∀ u, Reaches c env start u → Reaches c env u m →
+    ∃ t, u.strand? y = some t ∧ t.completed = false ∧ t.reach = st.reach ∧
+      (∀ f ∈ t.frames, y <+: f.act.1 ∧ f.act ∈ u.store.acts) ∧
+      (∀ o ∈ t.reach.holding, ∃ h ∈ u.strands, h.id <+: y ∧ o ∈ h.holding)
+  outside : ∀ u v s, Reaches c env start u → stepBy c env u s = some v → Reaches c env v m →
+    ¬ y <+: u.originOf s → MemberDivergence c env start m u y s ∧
+      ∀ act : ActId, y <+: act.1 →
+        (act ∈ u.store.acts ↔ act ∈ v.store.acts) ∧
+        ∀ e ∈ stepEvents u v, ∀ a, e.kind = .access a →
+          ∀ name, a.place.overlaps (Place.binding act name) = false
+
+/-- The pre-row bindings include the reference values used to select
+places. No step is needed to compare them. -/
+def MemberBindingsAgree (m n : Machine P) (st : Strand P) : Prop :=
+  ∀ f fs, st.frames = f :: fs → ∀ name, PlaceAgrees m.store n.store (Place.binding f.act name)
+
+/-- A return writes a destination saved by a call. A program release
+consumes a place queued by a scope exit. Locate the original operand at
+the actual row that selected it, before its references could change. -/
+def MemberSavedPlace (c : C) (env : Env) (start m : Machine P) (y : StrandId)
+    (t : Strand P) (a : Access) : Prop :=
+  ∃ u r f fs store evs ctl p, Reaches c env start u ∧ StepTaken c env m u y ∧
+    u.strand? y = some r ∧ r.frames = f :: fs ∧ r.mode = .run ∧ r.pending = [] ∧
+    execRow r.reach (Code.rowAt c f.point f.act) u.store [] = .ok store evs ctl ∧
+    LocalTo [u.store] f.act r.reach.redirect p ∧ a.place = r.reached p ∧
+    ((∃ entry args resume g gs, ctl = .call entry args (some p) resume ∧
+        t.frames = g :: gs ∧ g.dest = some p ∧ g.act = (f.origin, (u.counts f.origin).acts) ∧
+        a.kind = .write) ∨
+     (∃ ends rel next walk rest, ctl = .scopeExit ends rel next ∧ (p, walk) ∈ rel ∧
+        t.pending = .release a.place walk :: rest ∧ a.kind = .consume))
+
+/-- An operand of the isolated row, a destination of its control, or
+the initial write of an object. Frame agreement transports selection to
+the actual store. The earlier handle reads belong to the isolated row. -/
+def MemberRowPlace (c : C) (m n next : Machine P) (t : Strand P) (a : Access) : Prop :=
+  ∃ f fs store evs ctl, t.frames = f :: fs ∧ t.pending = [] ∧
+    execRow t.reach (Code.rowAt c f.point f.act) n.store [] = .ok store evs ctl ∧
+    ((∃ p prior rest, a.place = t.reached p ∧ LocalTo [m.store] f.act t.reach.redirect a.place ∧
+        RowEvent.accesses evs = prior ++ a :: rest ∧ HandleSource n t f prior a.place ∧
+        (∀ r ∈ prior, ∃ e ∈ stepEvents n next, e.kind = .access r)) ∨
+     (∃ p ∈ ctl.places, a.place = t.reached p ∧ LocalTo [m.store] f.act t.reach.redirect p ∧
+        a.kind = .write ∧ a.claim = false ∧ a.admitted t.writes = true) ∨
+     (∃ kind walk value dest resume, ctl = .create kind walk value dest resume ∧
+        let o := (f.origin, (n.counts f.origin).creations)
+        a.place = ⟨kind.root o, []⟩ ∧ n.obj? o = none ∧
+        ∃ e ∈ stepEvents n next, e.kind = .create o))
+
+/-- Source of each prospective place. The cover is in the extended solo
+trace. The actual launch's members are still listed there. -/
+def MemberSources (c : C) (env : Env) (V : Views Q) (den : Denotes Q)
+    (start m n : Machine P) (y : StrandId) : Prop :=
+  ∀ p, MemberNeeds c env n y p →
+    ∃ t, n.strand? y = some t ∧
+      ((∃ f fs name, t.frames = f :: fs ∧ p = Place.binding f.act name) ∨
+       ∃ next, stepBy c env.solo n y = some next ∧
+         ((∃ act name, p = Place.binding act name ∧ y <+: act.1 ∧
+             ¬ (act ∈ n.store.acts ↔ act ∈ next.store.acts)) ∨
+          (∃ e ∈ stepEvents n next, ∃ a, e.kind = .access a ∧ p = a.place ∧
+            (∀ x ∈ start.members, x ∈ next.members) ∧ EnclosingCover V den next y a ∧
+            (MemberRowPlace c m n next t a ∨ MemberSavedPlace c env start m y t a))))
+
+/-- The same interval as `OutsidePreserves`, before applying the frame. -/
+def OutsideFootprint (c : C) (env : Env) (start m : Machine P) (y : StrandId) (p : Place) : Prop :=
+  ∀ u v s, Reaches c env start u → stepBy c env u s = some v → Reaches c env v m →
+    ¬ y <+: u.originOf s → ¬ InFootprint u v p
+
+def OrdinaryRoot : Root → Prop
+  | .binding .. | .constant _ | .state _ => True
+  | .frozen _ | .word _ => False
+
+/-- Agreement available before following handles through frozen objects. -/
+def OrdinaryNeedsAgree (c : C) (env : Env) (m n : Machine P) (y : StrandId) : Prop :=
+  ∀ p, MemberNeeds c env n y p → OrdinaryRoot p.root → PlaceAgrees m.store n.store p
+
+end
+
+/-- #1119. Recover the actual history without a solo execution. -/
+def MemberLineage : Prop :=
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+    (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m →
+    ∀ y k st start, (y, k) ∈ m.members → k.taken = true → m.ended = none →
+      m.strand? y = some st → st.completed = false → MemberStart c env m y k start →
+      MemberHistory c env start m y k st
+
+/-- #1120. Only running positions need a prospective solo access. -/
+def MemberPlaceSources : Prop :=
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+    (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m →
+    ∀ y k st start n, MemberHistory c env start m y k st →
+      MemberPosition c env m y k st start n → MemberBindingsAgree m n st →
+      MemberSources c env V den start m n y
+
+/-- #1121. The waiting interval begins after the child launch. Its
+targets come from the starter's reach before the children redirect. -/
+def MemberOrdinaryPlaces : Prop :=
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+    (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m →
+    ∀ y k st start, MemberHistory c env start m y k st →
+      (∀ n, MemberPosition c env m y k st start n → MemberSources c env V den start m n y →
+        ∀ p, MemberNeeds c env n y p → OrdinaryRoot p.root → OutsideFootprint c env start m y p) ∧
+      (∀ b ids n, MemberWaiting c env m y k st b ids n → Reaches c env start b.before →
+        b.Targets V den T → ∀ cl ∈ b.cells, OutsideFootprint c env b.start m y (b.starter.reached cl.cell))
+
+/-- #1122. Follow the handle reads from the ordinary places of this
+position. The lifetime and confinement of the objects remain to be shown. -/
+def MemberObjectPlaces : Prop :=
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+    (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m →
+    ∀ y k st start n, MemberHistory c env start m y k st →
+      MemberPosition c env m y k st start n → MemberSources c env V den start m n y →
+      OrdinaryNeedsAgree c env m n y →
+      ∀ p, MemberNeeds c env n y p → (∃ o, p.root = .frozen o ∨ p.root = .word o) →
+        OutsidePreserves c env start m y p
 
 /-- #1032. Protect the next isolated step, and every pending target against
 steps outside the site. A child stepping inside the site is for #1034. -/
