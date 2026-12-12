@@ -1058,6 +1058,51 @@ the read onto the ordinary write should lose permission [PAR-1].
 Failure at a permitted read or a difference in the final records would
 rule out composing disjoint field updates this way.
 
+The [contrary assertions](https://github.com/Ming-Research/Whitefoot/actions/runs/49020133759/job/150779525106)
+failed at the conflicting permission, equal existence bits and loss
+of the ordinary write. The [positive check](https://github.com/Ming-Research/Whitefoot/actions/runs/49020131139/job/150779516708)
+passed. The initial record has a vacant slot, 4 and 5. At readiness
+the slots contain no value, 9 and 5. Both continuations have 1, 9 and
+5. The vacant slot and the first index past the end both give `none`,
+but only the former exists. The permission check for a read of field 1
+changes the view alone. The executable reader reads field 2.
+
+**Proposed invariant.** Keep the same list of completed segments for
+all cells. At a cut after some entries retain the remaining frames and
+arguments, counts beneath each remaining origin, and the existence and
+legal optional value of each reached target. For each remaining child
+keep agreement with its launch at every non-copy program access of its
+isolated return. The two-start comparison in `MemberSite.Contributions`
+preserves the trace and object records. Changing the copy roots does
+not change those other places. This lets the proof establish the access
+condition before choosing the next vector of copy values.
+
+For ordinary places use one observation at each path. Record its
+existence separately. Retain an empty slot, a scalar or reference in
+full, or an aggregate's heap bit, tag and number of slots. Equal
+observations at every path under a place reconstruct its lookup by
+induction over the value and parts. The width alone would lose the tag
+and heap bit. A write strictly below the path preserves this observation
+by `Owned.setAt` and `Parts.set?` in `proof/Whitefoot/Value.lean`.
+The width and existence argument in the [earlier probe](https://github.com/Ming-Research/Whitefoot/blob/b48b927a47dedae2abba41b2b9c8972e0f4f6be8/proof/Whitefoot/ConcurrencyProof/MemberPlaces.lean)
+is a starting point. Binding existence also needs activation membership.
+
+At an ordinary path outside the child activations, use the agreed
+target for a path at or below a reduction. Otherwise compare the
+program writes covering the path, on both the actual interval and
+the isolated child executions. Separation must identify at most one
+child responsible for such writes. Restrict the starter's protection
+to the child interval and prove protection against its siblings there
+before applying the child's position. If only one execution writes,
+use preservation in the other one. Without a covering write the
+observation stays as it was after the launch row, including at an
+ancestor of several updated fields. Drops of the child activations
+are compared separately. This argument needs the real steps.
+`JoinReplayed.other` alone says nothing about an ancestor's tag after
+a field write. A proof must track writes on the replay path, mapping
+copy suffixes by `Cell.copyAccess`, and account separately for object
+cleanup. The finite example does not prove that frame property.
+
 ### A handle selected after an inner join (#1131)
 
 Does protecting a frozen object's value from steps outside the starter
