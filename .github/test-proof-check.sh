@@ -415,6 +415,21 @@ LEAN
 }
 timing_case commented_import
 
+unicode_import() {
+    local name=$1 edited=$2 kind=$3 rebuilt=$4 reason=$5
+    timed_model 16
+    mv "$tree/proof/M02.lean" "$tree/proof/M01℘.lean"
+    time_pairs 1 'M01℘'
+    module M03.lean 'M01℘' M04
+    keep_timed "$name"
+    edit_modules "$edited"
+    check_estimate "$name" "$kind" "$rebuilt" 1 16 \
+        "estimated rebuild $rebuilt.000 s of 4.000 s (4 processors, 16 of 16 previous module timings); $reason"
+}
+timing_case unicode_import unicode-name 'M01℘' wide 2 'wide by estimated time'
+timing_case unicode_import unicode-prefix M01 narrow 1 'narrow by count and estimated time'
+timing_case unicode_import after-unicode M04 wide 2 'wide by estimated time'
+
 full_chain() {
     local index predecessor name
     timed_model 12
