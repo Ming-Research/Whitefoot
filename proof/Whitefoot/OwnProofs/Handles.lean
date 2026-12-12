@@ -131,10 +131,10 @@ private theorem set_same (hm : ReleaseTrace m) {o : ObjId} {ob : Obj} (ho : m.ob
   · exact hm.2.1 q
 
 /-- Every object already in the table predates the next creation. -/
-private def bounded (m : Machine P) : Prop :=
+def bounded (m : Machine P) : Prop :=
   ∀ o ob, (o, ob) ∈ m.objects → o.2 < (m.counts o.1).creations
 
-private theorem bounded_set (hb : bounded m) (w : ObjId) (v : Obj) : bounded (m.setObj w v) := by
+theorem bounded_set (hb : bounded m) (w : ObjId) (v : Obj) : bounded (m.setObj w v) := by
   intro o ob h
   obtain ⟨⟨i, x⟩, hi, he⟩ := List.mem_map.mp h
   change (if i == w then (i, v) else (i, x)) = (o, ob) at he
@@ -153,7 +153,7 @@ private theorem note_claims (as : List Access) (hm : ReleaseTrace m) (hb : bound
       exact set_same hm ho { ob with claims := ob.claims + 1 } rfl
     · split <;> (try split) <;> first | exact hb | exact bounded_set hb _ _
 
-private theorem lookup_new (xs : List (ObjId × Obj)) (o q : ObjId) (v : Obj)
+theorem lookup_new {α : Type} (xs : List (ObjId × α)) (o q : ObjId) (v : α)
     (hf : ∀ ob, (o, ob) ∉ xs) :
     ((xs ++ [(o, v)]).find? (·.1 == q)).map (·.2) =
       if q = o then some v else (xs.find? (·.1 == q)).map (·.2) := by
