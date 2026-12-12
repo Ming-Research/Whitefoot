@@ -762,7 +762,7 @@ def MemberStorage (n : Machine P) (t : Strand P) (p : Place) : Prop :=
   match p.root with
   | .state o => o ∈ t.reach.holding
   | .frozen o => ∃ f ∈ t.frames, SelectsHandle n.store t f (fun _ => True) o
-  | .word _ => n.privateWord t.id p.root = true
+  | .word o => n.privateWord t.id p.root = true ∧ n.liveRoot o p.root = true
   | _ => True
 
 /-- A position of an ordinary or completed child. Agreement on storage is

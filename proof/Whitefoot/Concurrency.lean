@@ -214,16 +214,22 @@ def Held.handleList : Held → List ObjId
   | .owned v => v.handles
   | _ => []
 
+/-- Whether a strand's mode is an atomic statement on `o` that has begun and
+not yet taken effect. -/
+def Mode.begun {P : Type} (o : ObjId) : Mode P → Bool
+  | .atomic t _ _ _ => t == o
+  | _ => false
+
 /-- A callee can decide a fresh cell without a cell in its signature.
 The identity names its creating origin [EXEC-2]. Every outstanding
-handle must remain in storage or a result within that member [OWN-1,
-WAIT-3]. Only shared objects can be atomic targets [SHARE-2]. -/
+handle counted by the machine must remain within that member [OWN-1,
+WAIT-3]. -/
 def Machine.privateWord {P : Type} (m : Machine P) (y : StrandId) : Root → Bool
   | .word o =>
     y.isPrefixOf o.1 && (m.obj? o).any (·.kind == .word) &&
     (m.store.roots.all fun (r, h) => !h.handleList.contains o || ownRootB y r) &&
-    (m.strands.all fun st => !(st.result.any fun h => h.handleList.contains o) ||
-      y.isPrefixOf st.id) &&
+    (m.strands.all fun st => y.isPrefixOf st.id ||
+      !(st.holding.contains o || st.mode.begun o || st.result.any fun h => h.handleList.contains o)) &&
     !(m.ended.any fun h => h.handleList.contains o)
   | _ => false
 
@@ -352,21 +358,24 @@ def LocalTo (stores : List Store) (act : ActId) (redirect : List (Place × Place
         ∃ t ∈ h.places, t.covers p = true
 
 /-- An input or immediate host outcome is a value [EXEC-7, REF-3].
-A waiting call receives its outcome in a separate step. -/
+A waiting call receives its outcome in a separate step. The initial
+verdict of a one-word cell carries no handles [SHARE-3]. -/
 def Control.receivesValue {P : Type} (env : Env) (m : Machine P) (o : StrandId) : Control P → Bool
   | .input _ _ => (env.inputs.inputValue o (m.counts o).inputs).targets.isNone
   | .hostNow _ _ => (env.inputs.hostOutcome o (m.counts o).hostCalls).targets.isNone
+  | .create .word _ v _ _ => v.handles.isEmpty
   | _ => true
 
-/-- A reference binding belongs to this activation [REF-3]. A claim
-updates a word [SHARE-3], so it cannot install an unrecorded reference
-in a binding. -/
+/-- A reference binding belongs to this activation [REF-3]. A claim can
+leave the word alone or update its verdict. It cannot publish a reference
+or handle for a later claim to recover [SHARE-3]. -/
 def RowEvent.validOrigin (act : ActId) : RowEvent → Bool
   | .refBind (.binding a _) _ _ => a == act
   | .refBind _ _ _ => false
-  | .access a _ => !a.claim || match a.place.root with
-    | .word _ => true
-    | _ => false
+  | .access a value => !a.claim || match a.place.root, value with
+    | .word _, none => true
+    | .word _, some (.owned v) => v.handles.isEmpty
+    | _, _ => false
 
 /-- A handle's sources in the frame [REF-1, SHARE-1]. For a use in a row,
 each link must be a concrete read, including the handle reached through
@@ -384,6 +393,9 @@ rest of the row, also in the successful isolated extension. -/
 def ReadIn (accesses : List Access) (p : Place) : Prop :=
   { kind := .read, place := p : Access } ∈ accesses
 
+def Machine.liveRoot {P : Type} (m : Machine P) (o : ObjId) (r : Root) : Bool :=
+  (m.obj? o).any fun ob => ob.kind.root o == r && ob.live && decide (0 < ob.handles)
+
 /-- A frozen value or word can remain in the store while its release is
 pending. A program reaches it through a live handle [EXEC-2, SHARE-1,
 SHARE-3], even outside an overlap site. -/
@@ -391,8 +403,7 @@ def HandleSource {P : Type} (m : Machine P) (st : Strand P) (f : Frame P)
     (prior : List Access) (p : Place) : Prop :=
   match p.root with
   | .frozen o | .word o =>
-    SelectsHandle m.store st f (ReadIn prior) o ∧
-      ∃ ob, m.obj? o = some ob ∧ ob.kind.root o = p.root ∧ ob.live = true ∧ 0 < ob.handles
+    SelectsHandle m.store st f (ReadIn prior) o ∧ m.liveRoot o p.root = true
   | _ => True
 
 /-- The header selects the guard's words before the machine reads them
@@ -406,6 +417,23 @@ def HandleSources {P : Type} (m : Machine P) (st : Strand P) (f : Frame P)
   (∀ (prior : List Access) (a : Access) rest, accesses = prior ++ a :: rest →
     HandleSource m st f prior a.place) ∧
   ∀ p ∈ words, HandleSource m st f accesses p
+
+/-- The header's word identity is used again on each guard attempt.
+Before the atomic point the frame can still select a handle in a
+binding or through a reference to one [REF-1, SHARE-2, SHARE-3].
+For a range only its selected elements supply handles. -/
+def Machine.guardWordSource {P : Type} (m : Machine P) (act : ActId) (p : Place) : Bool :=
+  match p.root with
+  | .word w =>
+    m.liveRoot w p.root && m.store.roots.any fun (r, h) =>
+      match r with
+      | .binding a _ => a == act && (h.handleList.contains w ||
+          (h.targets.getD []).any fun q =>
+            match q.root with
+            | .binding _ _ => (m.store.get? q).any fun v => v.handleList.contains w
+            | _ => false)
+      | _ => false
+  | _ => false
 
 /-- Trace each selected place back to the frame before the row. A
 reference forwarded within the row still names a place under an original
@@ -425,7 +453,7 @@ handle such a binding holds [REF-1, EXEC-2], and a step of code that realizes
 an accepted program makes its accesses at the places its node's locations
 select. For a row: its accesses, the places a reference it writes selects,
 the places its control names and those the values it passes on select. For a
-guard: the reads of its test, at every machine the execution passes through
+guard: each word read, including a retry, and the reads of its test
 where its strand evaluates it. -/
 def RowsStayLocalIn {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) : Prop :=
   (∀ (m₀ : Machine P) (st : Strand P) (f : Frame P) (callers : List (Frame P)) (s' : Store)
@@ -437,6 +465,10 @@ def RowsStayLocalIn {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) 
   (∀ (m₀ : Machine P) (st : Strand P) dest next,
     StepTaken c env m m₀ st.id → st ∈ m₀.strands → st.mode = .host dest next → st.pending = [] →
     (env.inputs.hostOutcome st.origin ((m₀.counts st.origin).hostCalls - 1)).targets = none) ∧
+  (∀ (m₀ : Machine P) (st : Strand P) (f : Frame P) callers o h seen next p,
+    StepTaken c env m m₀ st.id → st ∈ m₀.strands → st.mode = .atomic o h seen next →
+    st.pending = [] → st.frames = f :: callers → h.words[seen.length]? = some p →
+    m₀.guardWordSource f.act p = true) ∧
   (∀ (m₀ : Machine P) (st : Strand P) (f : Frame P) (callers : List (Frame P)) (o : ObjId) (h : Atomic)
       (seen : List (Held × Nat)) (next : P) (b : Bool) (reads : List Access),
     PassesThrough c env m m₀ → st ∈ m₀.strands → st.mode = .atomic o h seen next →
@@ -444,12 +476,6 @@ def RowsStayLocalIn {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) 
     evalTest [o] (h.test (seen.map (·.1))) m₀.store [] = .ok (b, reads) →
     (StepTaken c env m m₀ st.id → HandleSources m₀ { st with holding := [o] } f reads) ∧
     ∀ r ∈ reads, LocalTo [m₀.store] f.act st.reach.redirect r.place)
-
-/-- Whether a strand's mode is an atomic statement on `o` that has begun and
-not yet taken effect. -/
-def Mode.begun {P : Type} (o : ObjId) : Mode P → Bool
-  | .atomic t _ _ _ => t == o
-  | _ => false
 
 /-- Whether a strand's mode is a join of strand `s`. -/
 def Mode.joins {P : Type} (s : StrandId) : Mode P → Bool

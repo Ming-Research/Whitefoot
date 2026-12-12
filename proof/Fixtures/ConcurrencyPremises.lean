@@ -136,8 +136,7 @@ def localB (stores : List Store) (act : ActId) (redirect : List (Place × Place)
 
 def handleSourceB (m : Machine Pt) (seen : List ObjId) (p : Place) : Bool :=
   match p.root with
-  | .frozen o | .word o => seen.contains o && (m.obj? o).any fun ob =>
-      ob.kind.root o == p.root && ob.live && decide (0 < ob.handles)
+  | .frozen o | .word o => seen.contains o && m.liveRoot o p.root
   | _ => true
 
 /-- Accumulate handles read from local sources in order. A frozen field
@@ -191,7 +190,10 @@ def rowsStayLocalAt (c : Script) (env : Env) (m : Machine Pt) : Bool :=
             ((stepBy c env m st.id).isNone || (readHandles? m [o] reads []).isSome) &&
             reads.all fun r => localB [m.store] f.act st.reach.redirect r.place
         | .error _ => true
-      else true
+      else match h.words[seen.length]? with
+        | some p => !st.pending.isEmpty || (stepBy c env m st.id).isNone ||
+            m.guardWordSource f.act p
+        | none => true
     | _, _, _ => rowLocalB c env m st
 
 /-- `HandlesCountedIn` at one machine. -/
