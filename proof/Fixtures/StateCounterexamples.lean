@@ -3484,11 +3484,11 @@ def missing := base.setRoot "xs" "gone"
 #guard missing.WellFormed && !(missing.perform (RetainedRead.form 2)).WellFormed
 #guard !(RetainedRead.form 2).formedIn missing
 #guard !(formSlice left 1).formedIn (operands.setRoot "xs" "gone")
-def optionRef := ({} : Cx).applyAll [.own "arg" (T.opt u64),
-  .declare "opt" "opt" "arg" "opt0", .form "r" "opt" [] (T.ref (T.opt u64)) none]
-def payload : Act cx := .payloadRef "p" "r" "Some" "value" (T.ref u64)
-#guard optionRef.WellFormed && payload.formedIn optionRef && (optionRef.perform payload).WellFormed
-#guard !payload.formedIn (optionRef.setRoot "opt" "gone")
+def insnRef := ({} : Cx).applyAll [.own "arg" T.insn,
+  .declare "op" "op" "arg" "op0", .form "r" "op" [] (T.ref T.insn) none]
+def payload : Act cx := .payloadRef "p" "r" "Branch" "t" (T.ref u64)
+#guard insnRef.WellFormed && payload.formedIn insnRef && (insnRef.perform payload).WellFormed
+#guard !payload.formedIn (insnRef.setRoot "op" "gone")
 def missingField : Act cx := .form "r" "xs" [.field "missing"] refTy (some (lit 2))
 #guard !(base.perform missingField).WellFormed
 #guard !missingField.formedIn base
