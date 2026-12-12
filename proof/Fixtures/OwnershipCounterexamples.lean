@@ -3972,6 +3972,42 @@ def replaceFirstBinding (v : Held) : Lowered :=
   let r := checkRun L
   expectEq "capture before rebinding" (premisesHold L, r.findings, r.exit) (true, [], some 0)
 
+/-- Both calls use the same argument temporaries. Between them r changes
+from p to q. Replaying the first capture at the second write hands p its
+old target, even though the second call read q's target [REF-1, FN-10]. -/
+def checkRepeatedCapture (stale : Bool) : IO Unit := do
+  let capture := captureVia "r"
+  let L := captureAtJoin false [capture, .formRef "r" (via "q"), capture]
+  let a := Place.binding ([], 0) "a"
+  let b := Place.binding ([], 0) "b"
+  let arg := tempName "arg" 0
+  let run := if stale then { L with patch := [((1, 4), patchRow (fun q v =>
+    match q with
+    | ⟨.binding _ x, []⟩ => if x == arg then .ref a else v
+    | _ => v) id)] } else L
+  let target := if stale then a else b
+  let label := if stale then "repeated capture with stale target" else "repeated capture with new target"
+  let observed := match stepAt run (1, 4), stepAfter run (1, 5) with
+    | some (m, f, .ok store rows _), some (after, g) =>
+      let tmp := Root.binding f.act arg
+      let writes := rows.filterMap fun
+        | .refBind r ts none => if r == tmp then some ts else none
+        | _ => none
+      heldTargets m.store (.binding f.act "r") == [a] &&
+        heldTargets store (.binding f.act "r") == [b] && writes == [[a], [target]] &&
+        heldTargets store tmp == [target] && g.point == (1, 0) &&
+        heldTargets after.store (.binding g.act "p") == [target]
+    | _, _ => false
+  let report := checkRun run
+  expectEq (label ++ " through handoff")
+    (accepted cells run.pr run.prog, tailCallsTransfer run.prog, observed, report.exit)
+    (true, false, true, some 0)
+  expectEq label (premisesHold run && realizedThroughout report, unformedNodes run)
+    (false, [(1, 4)])
+
+#eval checkRepeatedCapture true
+#eval checkRepeatedCapture false
+
 /-- A claim can still replace a scalar while the same node binds r to y. -/
 def scalarBesideRef : Lowered :=
   { prog := [{
