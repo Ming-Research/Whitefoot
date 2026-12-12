@@ -241,6 +241,13 @@ inductive Ver where
   | header (entering : String) (writes : List SPath)
   deriving DecidableEq
 
+/-- One lookup in a storage layout. Range capture offsets use their
+own ordered list and do not query the layout of the backing object. -/
+inductive LayoutQuery where
+  | slot (index : Int)
+  | offsets (sel : SRowSelection)
+  | measure (name : String)
+
 /-- What chapter 11's state reads from other chapters beyond what the
 relation language reads. -/
 structure StateSetting extends RelSetting where
@@ -285,6 +292,10 @@ structure StateSetting extends RelSetting where
   /-- Physical support of a storage measure, relative to its base (L3).
   The length of a range capture has no such place. -/
   measurePath : Ty → Owned → String → Option Path := fun _ _ _ => none
+  /-- Further descriptors determining a lookup, such as the start
+  of a circular buffer. The measured word itself is included by
+  layoutPaths, including the length word for an ordinary index. -/
+  layoutSupport : Ty → Owned → LayoutQuery → List Path := fun _ _ _ => []
   /-- The entries a function's effect row writes, including their
   selectors and terminal operations [EFF-1] (L6). -/
   rowWrites : String → List (String × RowRegion)

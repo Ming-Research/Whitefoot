@@ -492,9 +492,30 @@ structure ObservedPart where
   value : Option Owned := none
   number : Option Int := none
   support : Bool := false
+  descriptor : Bool := false
   backed : Bool := true
   typed : Bool := true
   deriving DecidableEq
+
+/-- Replacing a prefix can invalidate the rest of the path. A
+descriptor also depends on its contents, just as a terminal read does,
+but a write to the selected element never writes its descriptors. -/
+def ObservedPart.prefixOnly (p : ObservedPart) : Bool := p.support && !p.descriptor
+
+def layoutPaths (σ : StateSetting) (ty : σ.Ty) (a : Owned) (q : LayoutQuery) : List Path :=
+  let m := match q with
+    | .measure name => name
+    | _ => "len"
+  (σ.measurePath ty a m).toList ++ σ.layoutSupport ty a q
+
+/-- The layout query must have the same result on re-resolution,
+including a failed lookup and the address of each descriptor. -/
+def SameLayout (σ : StateSetting) (ty : σ.Ty) (a b : Owned) (q : LayoutQuery) : Prop :=
+  layoutPaths σ ty a q = layoutPaths σ ty b q ∧
+    match q with
+    | .slot z => σ.slot ty a z = σ.slot ty b z
+    | .offsets sel => ∀ idx, σ.rowOffsets ty a sel idx = σ.rowOffsets ty b sel idx
+    | .measure m => σ.measurePath ty a m = σ.measurePath ty b m ∧ σ.measure ty m a = σ.measure ty m b
 
 def observePath (σ : StateSetting) (idx : String → Option Int) :
     ObservationPath → Path → σ.Ty → Option Owned → Bool → List ObservedPart
@@ -511,15 +532,22 @@ def observePath (σ : StateSetting) (idx : String → Option Int) :
     let absent : ObservedPart := { path, support := true }
     let under := fun (i : Nat) (el : σ.Ty) =>
       observePath σ idx rest (path ++ [i]) el (w.bind fun x => x.at? [i]) false
+    let dependencies := fun (q : LayoutQuery) =>
+      match w with
+      | none => []
+      | some a =>
+        if projected then [] else
+          (layoutPaths σ ty a q).map fun p =>
+            ({ path := path ++ p, value := a.at? p, support := true, descriptor := true } : ObservedPart)
     let atIndex := fun (z : Int) =>
       match w, σ.element ty with
       | some a, some el =>
         let slot := if projected then
             if 0 ≤ z ∧ z.toNat < a.partCount then some z.toNat else none
           else σ.slot ty a z
-        match slot with
+        dependencies (.slot z) ++ (match slot with
         | some i => { absent with number := some (Int.ofNat i) } :: under i el
-        | none => [absent]
+        | none => [absent])
       | _, _ => [absent]
     match step with
     | .missing => [{ absent with typed := false }]
@@ -539,24 +567,28 @@ def observePath (σ : StateSetting) (idx : String → Option Int) :
         [{ absent with number := w.map fun a => Int.ofNat a.partCount, backed := false, typed := m == "len" }]
       else
         let descriptor := w.bind fun a => σ.measurePath ty a m
-        [{ path := path ++ descriptor.getD [], number := w.bind (σ.measure ty m),
-           backed := descriptor.isSome }]
+        dependencies (.measure m) ++
+          [{ path := path ++ descriptor.getD [], number := w.bind (σ.measure ty m),
+             support := descriptor.isNone, backed := descriptor.isSome }]
     | .index z => atIndex z
     | .every =>
       let count := w.bind fun a =>
         if projected then some (Int.ofNat a.partCount) else σ.measure ty "len" a
-      { absent with number := count } ::
-        (List.range (count.getD 0).toNat).flatMap fun i => atIndex (Int.ofNat i)
+      dependencies (.measure "len") ++ ({ absent with number := count } ::
+        (List.range (count.getD 0).toNat).flatMap fun i => atIndex (Int.ofNat i))
     | .group sel =>
       let positions := w.bind fun a => match sel with
         | .interval lo hi => do
           let l ← idx lo
           let h ← idx hi
           if 0 ≤ l ∧ l ≤ h then some (List.range' l.toNat (h - l).toNat) else none
-        | _ => σ.rowOffsets ty a sel idx
-      match positions with
+        | _ => σ.rowOffsets (if projected then σ.projectionTy ty else ty) a sel idx
+      let deps := match sel with
+        | .interval .. => []
+        | _ => dependencies (.offsets sel)
+      deps ++ (match positions with
       | none => [{ absent with typed := false }]
-      | some offsets => offsets.flatMap fun i => atIndex (Int.ofNat i)
+      | some offsets => absent :: offsets.flatMap fun i => atIndex (Int.ofNat i))
 
 /-- Resolve the logical slot before appending its physical suffix.
 A range's own length and offset bounds depend only on its capture. -/

@@ -1827,6 +1827,75 @@ theorem get?_put_apart {s t : Store} {p q : Place} {h : Option Held}
         simp only [Store.get?, Store.root?_setRoot_self, hr, hq]
     · exact Store.get?_setRoot_other _ _ he
 
+private theorem parts_set_length (i : Nat) (ps ps' : Parts) (x : Option Owned)
+    (h : ps.set? i x = some ps') : ps.length = ps'.length := by
+  induction i generalizing ps ps' with
+  | zero =>
+    cases ps <;> cases x <;> simp only [Parts.set?] at h <;> cases h <;> rfl
+  | succ i ih =>
+    cases ps with
+    | nil => cases h
+    | vacant rest =>
+      rw [Parts.set?] at h
+      obtain ⟨ys, hy, rfl⟩ := WinFacts.map_some h
+      exact congrArg Nat.succ (ih rest ys hy)
+    | full _ rest =>
+      rw [Parts.set?] at h
+      obtain ⟨ys, hy, rfl⟩ := WinFacts.map_some h
+      exact congrArg Nat.succ (ih rest ys hy)
+
+/-- The structural support of an observation is preserved at each
+proper ancestor of a successful part update. -/
+theorem setAt_shape {a b : Owned} {i : Nat} {rest : Path} {x : Option Owned}
+    (h : a.setAt (i :: rest) x = some b) :
+    a.tag? = b.tag? ∧ a.partCount = b.partCount := by
+  cases a
+  case agg hp tg ps =>
+    cases rest with
+    | nil =>
+      rw [Owned.setAt] at h
+      obtain ⟨ys, hy, rfl⟩ := WinFacts.map_some h
+      exact ⟨rfl, parts_set_length i ps ys x hy⟩
+    | cons k ks =>
+      simp only [Owned.setAt] at h
+      split at h
+      next child hchild =>
+        split at h
+        next changed hchanged =>
+          obtain ⟨ys, hy, rfl⟩ := WinFacts.map_some h
+          exact ⟨rfl, parts_set_length i ps ys (some changed) hy⟩
+        next => cases h
+      next => cases h
+  all_goals simp [Owned.setAt] at h
+
+/-- Inside a version, sibling separation is needed for the descriptor
+words as well as the final part. This also preserves failed lookups. -/
+theorem layout_setAt (laws : StateLaws σ) (ty : σ.Ty) (query : LayoutQuery)
+    {a b : Owned} {i : Nat} {rest : Path} {x : Option Owned}
+    (h : a.setAt (i :: rest) x = some b)
+    (apart : ∀ q ∈ layoutPaths σ ty a query, ¬ (i :: rest) <+: q ∧ ¬ q <+: (i :: rest)) :
+    SameLayout σ ty a b query := by
+  obtain ⟨tag, size⟩ := setAt_shape h
+  apply laws.layout_stable ty a b query tag size
+  intro q hq
+  exact ((setAt_reads rest i a b x h).2 q (apart q hq).1 (apart q hq).2).symm
+
+/-- At a physical base, use the actual addresses of the support words.
+The shape evidence comes from setAt_shape for a write below the base
+and from get?_put_apart for a disjoint write. -/
+theorem layout_put (laws : StateLaws σ) (ty : σ.Ty) (query : LayoutQuery)
+    {s t : Store} {p base : Place} {h : Option Held} {a b : Owned}
+    (hw : s.put p h = some t) (ha : ownedAt s base = some a) (hb : ownedAt t base = some b)
+    (tag : a.tag? = b.tag?) (size : a.partCount = b.partCount)
+    (apart : ∀ q ∈ layoutPaths σ ty a query, p.overlaps ⟨base.root, base.path ++ q⟩ = false) :
+    SameLayout σ ty a b query := by
+  apply laws.layout_stable ty a b query tag size
+  intro q hq
+  have he : ownedAt t ⟨base.root, base.path ++ q⟩ = ownedAt s ⟨base.root, base.path ++ q⟩ := by
+    simp only [ownedAt, get?_put_apart hw (apart q hq)]
+  rw [ownedAt_suffix t base q, ownedAt_suffix s base q, ha, hb] at he
+  exact he.symm
+
 /-- A write through offset i and a suffix updates that same logical
 observation. The old version need only support the path. Its other
 slots need not agree with the current storage. -/

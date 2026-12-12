@@ -4350,6 +4350,19 @@ def agrees (a : ArrivalAt layout) := (checkCovers layout st a contents (fun _ =>
 #guard !apart st initial "q^" EqualExtents.p1
 #guard !apart st initial "q^" EqualExtents.p0
 
+-- An extra start word is protected even on a failed lookup. Neither
+-- descriptor is among the effect's written places.
+def withStart := { layout with layoutSupport := fun _ _ _ => [[2]] }
+def firstSlot : RowRegion := { path := [.index "i"] }
+def protects (k : Int) (i : Nat) :=
+  (firstSlot.parts withStart (fun _ => some k) (T.arr u64) (some (arrV [1, 3, 7])) false).any
+    fun p => p.path == [i] && p.support && !p.prefixOnly
+
+#guard protects 0 0 && protects 0 2 && !protects 0 1
+#guard protects 1 0 && protects 1 2
+#guard firstSlot.places withStart (fun _ => some 0) (T.arr u64) (.ref (pl "xs"))
+  (some (arrV [1, 3, 7])) == some [EqualExtents.p1]
+
 end IndexSupport
 
 /-! ## The same printed path can name two different reads

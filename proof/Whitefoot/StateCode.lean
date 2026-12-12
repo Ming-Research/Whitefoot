@@ -230,7 +230,7 @@ def protectedApart {σ : StateSetting} (st : State σ) (a : ArrivalAt σ)
   | some h, some ty =>
     let parts := observed st d (a.inputs d) a.entry ty (captureContents a.store h) includeEntry
     parts.all fun part => part.typed && (physicalObservation h part).all fun q =>
-      if part.support then !p.covers q else !q.overlaps p
+      if part.prefixOnly then !p.covers q else !q.overlaps p
   | _, _ => false
 
 /-- The write's actual place must be apart from every other ordinary
@@ -607,7 +607,7 @@ def comparisonParts (σ : StateSetting) (sig : EntrySig σ) (store : Store)
       return parts.filterMap fun part =>
         (physicalObservation e.held part).map fun p =>
           ({ argument := d.parameter, place := p, writes := writes && !part.support,
-             support := part.support, contractRead := row.isNone, declared := row } : ComparedPart)
+             support := part.prefixOnly, contractRead := row.isNone, declared := row } : ComparedPart)
     let rows ← d.rows.mapM fun row => locate (row.region eval) (some row) (d.writes.contains row)
     let erased := { d with reads := [], writes := [] }
     let contracts ← (erased.regions σ eval true).mapM fun path => locate path none false
@@ -1083,6 +1083,17 @@ structure StateLaws (σ : StateSetting) : Prop where
     ∃ ty z, σ.constant k = some (ty, some z) ∧ lo ≤ z ∧ z ≤ hi
   range_ordered : ∀ (ty : σ.Ty) (lo hi : Int), σ.range ty = some (lo, hi) → lo ≤ hi
   variants_distinct : ∀ (ty : σ.Ty) (vs : List String), σ.variants ty = some vs → vs.Nodup
+  /-- L3 lists every storage word that can change a layout lookup
+  under a write within the aggregate. This includes the dependence
+  of the list of addresses itself. -/
+  layout_stable : ∀ (ty : σ.Ty) (a b : Owned) (q : LayoutQuery),
+    a.tag? = b.tag? → a.partCount = b.partCount →
+    (∀ p ∈ layoutPaths σ ty a q, a.at? p = b.at? p) → SameLayout σ ty a b q
+  /-- A selector admitted on a range uses the ordered capture and
+  positions. Its logical offsets cannot depend on the selected values. -/
+  projection_offsets : ∀ (ty el : σ.Ty) (a b : Owned) (sel : SRowSelection) idx,
+    σ.element ty = some el → a.partCount = b.partCount →
+    σ.rowOffsets (σ.projectionTy ty) a sel idx = σ.rowOffsets (σ.projectionTy ty) b sel idx
   /-- L3 supplies a logical slot map for the private projection of
   an element sequence. No fact about the base's layout follows. -/
   projection_slots : ∀ (ty el : σ.Ty), σ.element ty = some el →
