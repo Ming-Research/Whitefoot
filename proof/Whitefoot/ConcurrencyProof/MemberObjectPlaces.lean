@@ -273,7 +273,7 @@ private theorem Quiet.emit (s : StrandId) {ks : List EvKind} (safe : ∀ k ∈ k
   have log := Log.emit (m := m) s safe
   unfold Machine.emit at log ⊢
   split <;> rename_i test
-  · rw [if_pos test] at log
+  · rw [ite_eq_left test] at log
     exact ⟨rfl, rfl, rfl, rfl, log, fun _ h => h, fun _ h => .inl h⟩
   · exact .refl _
 
@@ -286,16 +286,17 @@ private theorem Quiet.update {x : ObjId} {ob : Obj} (lookup : m.obj? x = some ob
   ⟨rfl, sameLife lookup v same o, rfl, rfl, ⟨[], by simp [Machine.setObj], by simp⟩,
     fun _ h => h, fun _ h => .inl h⟩
 
-private theorem Quiet.counts (x : StrandId) (c : Counts)
-    (same : c.creations = (m.counts x).creations) : Quiet o r m (m.setCounts x c) := by
-  refine ⟨rfl, rfl, ?_, rfl, ⟨[], by simp [Machine.setCounts], by simp⟩,
-    fun _ h => h, fun _ h => .inl h⟩
+/-- A control takes its new counters from the state before it writes
+its result or emits events. Only creation advances the object index. -/
+private theorem Quiet.counts (q : Quiet o r m n) (x : StrandId) (c : Counts)
+    (same : c.creations = (m.counts x).creations) : Quiet o r m (n.setCounts x c) := by
+  refine ⟨q.root, q.live, ?_, q.record, q.log, q.members, q.threads⟩
   rw [countsSet]
   split
   · rename_i eq
     rw [eq]
     exact same
-  · rfl
+  · exact q.count
 
 private theorem Quiet.strand (t : Strand P) (good : Thread r (life m o) t) :
     Quiet o r m (m.setStrand t) := by
@@ -363,7 +364,7 @@ private theorem endOne {x : ObjId} {dest : Option Place} {ps : List Pending}
     intro l p hp
     simp only [List.mem_singleton] at hp
     subst p
-    unfold Owed
+    change ∀ p ∈ (if ob.kind == .shared then dest else none), r ≠ p.root
     split
     · exact receive
     · simp
@@ -486,7 +487,7 @@ private theorem starts (target : Target o r) (s x : StrandId) (site : Nat) (cell
     simp only [startMembers]
     refine Quiet.trans ?_ (ih (i + 1))
     refine Quiet.trans ?_ (Quiet.emit s ?_)
-    · refine Quiet.trans ?_ (Quiet.counts x _ rfl)
+    · refine Quiet.counts ?_ x _ rfl
       refine Quiet.member target _ _ _ _ _ ?_
       simp [Thread, Frames]
     · intro k hk
@@ -510,10 +511,10 @@ private theorem inOrder (target : Target o r) (x : StrandId) (site i : Nat)
     have first : Quiet o r m u := by
       refine ⟨bindRoot target _ _ _, rfl, rfl, rfl, ⟨[], by simp [u], by simp⟩,
         fun _ h => List.mem_append_left _ h, fun _ h => .inl h⟩
-    obtain ⟨tail, frames⟩ := ih (m := u.setCounts x
-      {m.counts x with started := (m.counts x).started + 1}) (i + 1)
-    rw [inOrderMembers]
-    refine ⟨first.trans ((Quiet.counts x _ rfl).trans tail), ?_⟩
+    let c := {m.counts x with started := (m.counts x).started + 1}
+    obtain ⟨tail, frames⟩ := ih (m := u.setCounts x c) (i + 1)
+    simp only [inOrderMembers]
+    refine ⟨(first.counts x c rfl).trans tail, ?_⟩
     intro f hf
     rcases List.mem_cons.mp hf with rfl | prev
     · obtain ⟨suffix, he⟩ := pre
@@ -660,14 +661,14 @@ private theorem retire (ok : Valid o r m) {i : ObjId} {ob : Obj} (found : m.obj?
   · subst i
     have old : life m o ≠ none := by simp [life, found]
     have dead : life (m.setObj o {ob with live := false}) o = some false := by
-      rw [eq, if_pos rfl]
+      rw [eq, ite_eq_left rfl]
     refine ⟨⟨ok.target, ok.records, fun _ => ok.bound old, fun _ => ok.creation old, ?_⟩,
       fun _ h => h, fun _ => by rw [dead]; simp, fun _ => dead,
       fun h => (old h).elim, fun h => (h rfl).elim, ⟨[], by simp [Machine.setObj], .inr (by simp)⟩⟩
     intro t ht
     obtain ⟨fr, owed⟩ := ok.threads t ht
     exact ⟨fr, Queue.later owed (fun _ => dead)⟩
-  · rw [if_neg same] at eq
+  · rw [ite_eq_right same] at eq
     have q : Quiet o r m (m.setObj i {ob with live := false}) :=
       ⟨rfl, eq, rfl, rfl, ⟨[], by simp [Machine.setObj], by simp⟩,
         fun _ h => h, fun _ h => .inl h⟩
@@ -685,7 +686,7 @@ private theorem cleanup (ok : Valid o r m) {i : ObjId} {dest : Option Place} {ps
   have first : Action o r x m u := (retire ok ho).post q
   have death : r = ob.kind.root i → life u o = some false := by
     intro root
-    rw [q.live, lifeUpdate ho, if_pos (ok.target.identity root)]
+    rw [q.live, lifeUpdate ho, ite_eq_left (ok.target.identity root)]
   cases dest with
   | none =>
     simp only at h
@@ -798,8 +799,12 @@ private theorem created (ok : Valid o r m) (origin : m.originOf s = x)
     change life b o = _
     by_cases same : o = i
     · have absent := fresh same
-      simp [life, Machine.obj?] at absent
-      simp [life, b, addObject, Machine.obj?, List.find?_append, ← same, absent]
+      have miss : m.objects.find? (·.1 == o) = none := by
+        unfold life Machine.obj? at absent
+        cases hfind : m.objects.find? (·.1 == o) with
+        | none => rfl
+        | some pair => rw [hfind] at absent; contradiction
+      simp [life, b, addObject, Machine.obj?, List.find?_append, ← same, miss]
     · simp [life, b, addObject, Machine.obj?, List.find?_append, same, Ne.symm same]
   have old : life m o ≠ none → o ≠ i := by
     intro present same
@@ -808,7 +813,7 @@ private theorem created (ok : Valid o r m) (origin : m.originOf s = x)
     exact Nat.lt_irrefl _ bad
   have unchanged : life m o ≠ none → life a o = life m o := by
     intro present
-    rw [lookup, if_neg (old present)]
+    rw [lookup, ite_eq_right (old present)]
   have dead : life m o = some false → life a o = some false := by
     intro ended
     exact (unchanged (by rw [ended]; simp)).trans ended
@@ -817,9 +822,9 @@ private theorem created (ok : Valid o r m) (origin : m.originOf s = x)
   · intro existsNow
     rw [count]
     by_cases same : o = i
-    · rw [same, if_pos (show i.1 = x from rfl)]
+    · rw [same, ite_eq_left (show i.1 = x from rfl)]
       exact Nat.lt_succ_self _
-    · rw [lookup, if_neg same] at existsNow
+    · rw [lookup, ite_eq_right same] at existsNow
       have lt := ok.bound existsNow
       split
       · rename_i eq
@@ -831,7 +836,7 @@ private theorem created (ok : Valid o r m) (origin : m.originOf s = x)
     by_cases same : o = i
     · subst o
       exact ⟨⟨s, .create i, x⟩, List.mem_append_right _ (by simp [es]), rfl, rfl⟩
-    · rw [lookup, if_neg same] at existsNow
+    · rw [lookup, ite_eq_right same] at existsNow
       obtain ⟨e, he, eq⟩ := ok.creation existsNow
       exact ⟨e, List.mem_append_left _ he, eq⟩
   · intro t ht
@@ -843,7 +848,7 @@ private theorem created (ok : Valid o r m) (origin : m.originOf s = x)
   · intro absent present
     by_cases same : o = i
     · exact congrArg Prod.fst same
-    · rw [lookup, if_neg same] at present
+    · rw [lookup, ite_eq_right same] at present
       exact (present absent).elim
   · intro diff
     by_cases root : r = kind.root i
@@ -922,7 +927,7 @@ private theorem launches {env : Env} {t : Strand P} {f : Frame P} {fs : List (Fr
     Quiet o r m n := by
   let c := m.counts f.origin
   let u := m.setCounts f.origin {c with sites := c.sites + 1}
-  have count : Quiet o r m u := Quiet.counts _ _ rfl
+  have count : Quiet o r m u := (Quiet.refl m).counts _ _ rfl
   simp only [applyControl] at move
   split at move <;> cases move
   · exact (count.trans (starts target t.id f.origin c.sites cells t.reach 0 entries)).set _ good
@@ -968,13 +973,14 @@ private theorem control {env : Env} {t : Strand P} {f : Frame P} {fs : List (Fra
   | goto next =>
     simp only [applyControl] at move
     cases move
-    exact (Quiet.strand _ ⟨here next, owed⟩).action ok
+    refine Quiet.action ?_ ok
+    exact Quiet.strand _ ⟨here next, owed⟩
   | call entry args dest next =>
     simp only [applyControl] at move
     cases move
     refine Quiet.action ?_ ok
     refine Quiet.set ?_ _ ⟨Frames.cons head (here next), owed⟩
-    refine Quiet.trans ?_ (Quiet.counts _ _ rfl)
+    refine Quiet.counts ?_ _ _ rfl
     exact (Quiet.store _ (bindRoot ok.target _ _ _)).trans (Quiet.emit t.id (noBindings _ _))
   | start entry args dest next =>
     simp only [applyControl] at move
@@ -982,7 +988,7 @@ private theorem control {env : Env} {t : Strand P} {f : Frame P} {fs : List (Fra
     refine Quiet.action ?_ ok
     refine Quiet.set ?_ _ ⟨Frames.cons head rest, owed⟩
     refine Quiet.trans ?_ (Quiet.emit t.id ?_)
-    · refine Quiet.trans ?_ (Quiet.counts _ _ rfl)
+    · refine Quiet.counts ?_ _ _ rfl
       refine Quiet.child ok.target _ _ _ ?_
       simp [Thread, Frames]
     · intro k hk
@@ -993,20 +999,23 @@ private theorem control {env : Env} {t : Strand P} {f : Frame P} {fs : List (Fra
     simp only [applyControl] at move
     try split at move <;> try contradiction
     cases move
-    exact (Quiet.strand _ ⟨Frames.cons head rest, owed⟩).action ok
+    refine Quiet.action ?_ ok
+    exact Quiet.strand _ ⟨Frames.cons head rest, owed⟩
   | share obj dest next =>
     simp only [applyControl] at move
     split at move <;> try contradiction
     rename_i u h
     cases move
-    exact ((Quiet.share ok.target h).set _ ⟨here next, owed⟩).action ok
+    refine Quiet.action ?_ ok
+    exact (Quiet.share ok.target h).set _ ⟨here next, owed⟩
   | close handle dest next =>
     simp only [applyControl] at move
     split at move <;> try contradiction
     rename_i u ps h
     cases move
     obtain ⟨q, queue⟩ := closed ok.target h
-    exact (q.set _ ⟨here next, (queue _).append owed⟩).action ok
+    refine Quiet.action ?_ ok
+    exact q.set _ ⟨here next, (queue _).append owed⟩
   | scopeExit ends rel next =>
     simp only [applyControl] at move
     split at move <;> try contradiction
@@ -1023,21 +1032,24 @@ private theorem control {env : Env} {t : Strand P} {f : Frame P} {fs : List (Fra
     split at move <;> try contradiction
     rename_i u h
     cases move
-    exact ((Quiet.beginAtomic h).set _ good).action ok
+    refine Quiet.action ?_ ok
+    exact (Quiet.beginAtomic h).set _ good
   | atomicEnd next =>
     simp only [applyControl] at move
     split at move <;> try contradiction
     rename_i u ps h
     cases move
     obtain ⟨q, queue⟩ := endAtomic (o := o) (r := r) h
-    exact (q.set _ ⟨here next, (queue _).append owed⟩).action ok
+    refine Quiet.action ?_ ok
+    exact q.set _ ⟨here next, (queue _).append owed⟩
   | host =>
     simp only [applyControl] at move
     split at move <;> try contradiction
     cases move
     refine Quiet.action ?_ ok
     refine Quiet.set ?_ _ good
-    exact (Quiet.emit t.id (ks := [.hostCall]) (by simp [NoWrite])).trans (Quiet.counts _ _ rfl)
+    refine Quiet.counts ?_ _ _ rfl
+    exact Quiet.emit t.id (by simp [NoWrite])
   | hostNow dest next =>
     simp only [applyControl] at move
     split at move <;> try contradiction
@@ -1045,7 +1057,7 @@ private theorem control {env : Env} {t : Strand P} {f : Frame P} {fs : List (Fra
     cases move
     refine Quiet.action ?_ ok
     refine Quiet.set ?_ _ ⟨here next, owed⟩
-    refine Quiet.trans ?_ (Quiet.counts _ _ rfl)
+    refine Quiet.counts ?_ _ _ rfl
     exact (Quiet.emit t.id (ks := [.hostNow accs]) (by simp [NoWrite])).trans (Quiet.write ok.target h)
   | input dest next =>
     simp only [applyControl] at move
@@ -1054,7 +1066,7 @@ private theorem control {env : Env} {t : Strand P} {f : Frame P} {fs : List (Fra
     cases move
     refine Quiet.action ?_ ok
     refine Quiet.set ?_ _ ⟨here next, owed⟩
-    exact (Quiet.write ok.target h).trans (Quiet.counts _ _ rfl)
+    exact (Quiet.write ok.target h).counts _ _ rfl
   | endExecution =>
     simp only [applyControl] at move
     cases move
@@ -1169,8 +1181,7 @@ private theorem rowState (ok : Valid o r m) (s : StrandId) (store : Store) (evs 
   let b := ({m with store} : Machine P).emit s (evs.map RowEvent.toEvKind)
   have shape : b = {m with
       store, trace := m.trace ++ (events s (m.originOf s) evs).toArray} := by
-    have orig : ({m with store} : Machine P).originOf s = m.originOf s := rfl
-    simp [b, Machine.emit, ok.records, orig, events, Function.comp_def]
+    simp [b, Machine.emit, ok.records, events, Function.comp_def, Machine.originOf, Machine.strand?]
   have valid : Valid o r b := by
     rw [shape]
     refine ⟨ok.target, ok.records, ok.bound, ?_, ok.threads⟩
@@ -1213,7 +1224,7 @@ private theorem rowMove [Code C P] {c : C} {env : Env} {t : Strand P} {f : Frame
     rw [live]; exact good
   have a : Action o r (m.originOf t.id) u n := by
     rw [origin]
-    exact control valid (orig.trans origin) thread frames move
+    exact control (t := {t with steps := t.steps + 1}) valid (orig.trans origin) thread frames move
   unfold u at a
   obtain ⟨es, extension, safe⟩ := a.tail
   rw [trace, List.append_assoc] at extension
@@ -1262,6 +1273,7 @@ private theorem runRow [Code C P] {c : C} {env : Env} {t : Strand P} {e : List E
     | stuck why => simp [frames, row] at move
     | ok store evs ctl =>
       simp only [frames, row] at move
+      rw [← frames] at move
       exact rowMove ok lookup run empty frames row move
 
 private theorem strandStep [Code C P] {c : C} {env : Env} {e : List Effect}
@@ -1275,15 +1287,16 @@ private theorem strandStep [Code C P] {c : C} {env : Env} {e : List Effect}
     · exact ⟨good.1, fun q hq => good.2 q (by rw [queue]; exact List.mem_cons_of_mem _ hq)⟩
     · exact good.2 p (by rw [queue]; simp)
   | nil =>
-    let t' := {t with steps := t.steps + 1}
-    have thread : Thread r (life m o) t' := good
+    let t' := {t with steps := t.steps + 1, completed := false, pending := []}
+    have thread : Thread r (life m o) t' := ⟨good.1, by simp [t']⟩
     cases mode : t.mode with
     | run =>
       rw [stepStrand_row running lookup active room queue mode] at move
       exact runRow ok lookup mode queue move
-    | atomic =>
+    | atomic i header seen next =>
       simp [stepStrand, running, lookup, active, room, queue, mode] at move
-      exact Action.change ((atomic thread move).action ok)
+      have q := atomic (t := {t' with mode := .atomic i header seen next}) thread move
+      exact Action.change (q.action ok)
     | host dest next =>
       simp [stepStrand, running, lookup, active, room, queue, mode] at move
       split at move <;> try contradiction
@@ -1590,7 +1603,7 @@ private theorem coverReads (law : StepLaw c) (facts : MemberFacts c env J V den 
   | @selected p h obj src _ get has root =>
     have ordinary : OrdinaryRoot p.root ∧ MemberStorage n t p := by
       rcases root with ⟨a, name, hr⟩ | ⟨obj, hr, held⟩ <;>
-        simp [OrdinaryRoot, MemberStorage, hr, *]
+        simp [OrdinaryRoot, MemberStorage, *]
     have agree := base p (needs p src ordinary.2) ordinary.1
     exact storedLive res ((readAt agree).trans get) has
   | @frozen obj p h x earlier src root get has ih =>
@@ -1687,7 +1700,7 @@ private theorem objectPlaces (law : StepLaw c) (facts : MemberFacts c env J V de
   have good := (solo law (launchValid law hist target) pos.alone).1
   rcases fromPlace with ⟨f, fs, store, evs, ctl, frames, pending, row, atRow⟩ | saved
   · rcases atRow with ⟨_, prior, rest, _, _, splitRow, handles, seen⟩ |
-        ⟨_, _, _, write, plain, ok⟩ | ⟨obj, _, _, _, _, _, init, _⟩
+        ⟨_, _, _, _, write, plain, ok⟩ | ⟨obj, _, _, _, _, _, init, _⟩
     · have pair : SelectsHandle n.store t f (ReadIn prior) o ∧ n.liveRoot o a.place.root = true := by
         rcases target with root | root <;> simpa [HandleSource, root] using handles
       exact byHandle law facts hist pos base need target lookup frames pending move row seen
