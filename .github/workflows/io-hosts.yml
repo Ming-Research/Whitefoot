@@ -190,8 +190,12 @@ jobs:
 
       - name: Install the host toolchain
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang libclang-rt-18-dev
+          test -s /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources \
+                       -o Dir::Etc::sourceparts=- \
+                       -o APT::Update::Error-Mode=any --no-list-cleanup update
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources \
+                       -o Dir::Etc::sourceparts=- install -y --no-install-recommends clang libclang-rt-18-dev
           test -x /usr/bin/clang
           /usr/bin/clang --version
 
