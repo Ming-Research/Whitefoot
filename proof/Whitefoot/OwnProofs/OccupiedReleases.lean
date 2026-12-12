@@ -110,7 +110,8 @@ private theorem before_step (point : P) (n : Nat) (acc : List RowEvent)
     simp only [hd, hg, hu]
     split at hp
     · cases hp; rfl
-    · rw [hp]
+    · dsimp only at hp ⊢
+      rw [hp]
 
 private theorem records (xs ys : List RowEvent) :
     RowEvent.accesses (xs ++ ys) = RowEvent.accesses xs ++ RowEvent.accesses ys := by
@@ -220,7 +221,7 @@ private theorem set_path {heap tag ps i is v v'}
     cases hw : v.setAt (k :: ks) none <;> simp only [hw] at hs <;> try contradiction
     obtain ⟨qs, hq, rfl⟩ := Option.map_eq_some_iff.mp hs
     exact ⟨fun j hj => by rw [read, (set_part hq).2 j hj],
-      fun _ => ⟨_, hw, by rw [read, (set_part hq).1]; rfl⟩⟩
+      fun _ => ⟨_, rfl, by rw [read, (set_part hq).1]; rfl⟩⟩
 
 private theorem fitted_field {tc : TypeCells Ty} {n k i : Nat} {ts : List Ty} {ps : Parts} {t : Ty}
     (hf : partsFitF (fitsF tc n) [] k ts ps = true) (ht : ts[i]? = some t) :
@@ -236,7 +237,7 @@ private theorem fitted_field {tc : TypeCells Ty} {n k i : Nat} {ts : List Ty} {p
     cases ps <;> simp [partsFitF, pathsUnder] at hf
     exact ih hf.2 ht
 
-variable [DecidableEq Ty] {c : Ctx Ty} {act : ActId} {val : Valuation} {store : Store}
+variable {c : Ctx Ty} {act : ActId} {val : Valuation} {store : Store}
 
 /-- Every concrete place selected by a listed static release is occupied. -/
 private def Full (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId)
@@ -268,7 +269,6 @@ private def othersAt (x : String) (pre : List (StepR Ty)) (fields : List Ty)
     if j == i then none else (fields[j]?).map fun w =>
       (.path ⟨.binding x, pre ++ [step j]⟩, w)
 
-omit [DecidableEq Ty] in
 /-- Both kinds of field step choose the list of fields of the actual value.
 In particular a payload step has its tag, even for two equal payload types. -/
 private theorem fields_at {t u : Ty} {heap tag ps} {n i : Nat} {s : StepR Ty}
@@ -312,7 +312,7 @@ private theorem fields_at {t u : Ty} {heap tag ps} {n i : Nat} {s : StepR Ty}
       simp only [siblingReleases.go, stepTy, hv, Option.bind_some, hu, Option.getD_some]
       rfl
 
-private theorem siblings_below {x : String} {pre ss : List (StepR Ty)} {q : Place}
+private theorem siblings_below [DecidableEq Ty] {x : String} {pre ss : List (StepR Ty)} {q : Place}
     {n : Nat} {t : Ty} {v v' : Owned} {path : Path}
     (hpre : concretize c.tc val store act ⟨.binding x, pre⟩ = some (.one q))
     (hg : store.get? q = some (.owned v'))
@@ -331,15 +331,17 @@ private theorem siblings_below {x : String} {pre ss : List (StepR Ty)} {q : Plac
       cases n with
       | zero => simp [fitsF] at hf
       | succ n =>
-        rw [movePathMatches] at hm
-        obtain ⟨h, hm⟩ := Bool.and_eq_true_iff.mp hm
-        obtain ⟨hi, ht⟩ := Bool.and_eq_true_iff.mp h
-        cases hu : stepTy c.tc t s <;> rw [hu] at hm <;> try contradiction
-        rename_i u
-        have sel : (match s with
+        have parts : ((match s with
           | .field j => i == j
           | .payload v j => i == j && v == tag
-          | _ => false) = true := by cases s <;> exact hi
+          | _ => false) && fieldStepTyped c.tc t s &&
+          (match stepTy c.tc t s, Owned.at? (.agg heap tag ps) [i] with
+           | some u, some w => movePathMatches c.tc u w ss is
+           | _, _ => false)) = true := by cases s <;> exact hm
+        obtain ⟨h, restFit⟩ := Bool.and_eq_true_iff.mp parts
+        obtain ⟨sel, ht⟩ := Bool.and_eq_true_iff.mp h
+        cases hu : stepTy c.tc t s <;> rw [hu] at restFit <;> try contradiction
+        rename_i u
         obtain ⟨fields, step, hfit, hty, hstep, hsel, hgo⟩ :=
           fields_at (val := val) (store := store) hf ht hu sel
         obtain ⟨w, hw, fw⟩ := fitted_field hfit hty
@@ -366,13 +368,13 @@ private theorem siblings_below {x : String} {pre ss : List (StepR Ty)} {q : Plac
             have hn : is ≠ [] := by
               intro e
               subst is
-              simp [Owned.at?, hw, movePathMatches] at hm
+              simp [Owned.at?, hw, movePathMatches] at restFit
             obtain ⟨y, hy, hget⟩ := below hn
             apply ih (q := q.below [i]) (v := w) (v' := y) (path := is) (n := n)
             · rw [hstep]; exact conc i
             · rw [ov_get_below hg, hget]; rfl
             · exact fw
-            · simpa only [Owned.at?, hw] using hm
+            · simpa only [Owned.at?, hw] using restFit
             · exact hy
 
 
@@ -394,7 +396,7 @@ private theorem unindex (acc : List Access) (n : Nat) :
   | cons a acc ih =>
     rw [List.zipIdx_cons, List.filter_cons]
     unfold consumes at *
-    split <;> simp_all only [List.map_cons, List.filter_cons, ↓reduceIte]
+    split <;> simp_all only [List.map_cons, List.filter_cons, Bool.false_eq_true, ↓reduceIte]
 
 private theorem ordered {xs : List (Option (RPlace Ty))} {ys : List (Access × Nat)}
     (hlen : xs.length = ys.length)
@@ -449,6 +451,8 @@ private theorem indexed {acc : List Access} {n k : Nat} {a : Access}
     rw [show k - n = k - (n + 1) + 1 by omega, List.getElem?_cons_succ]
     exact ⟨by omega, he⟩
 
+variable [DecidableEq Ty]
+
 private theorem projected {x : String} {s : StepR Ty} {ss : List (StepR Ty)}
     {a : Access} {before after : Store} {later : List Access}
     (h : projectedMoveFits c.tc c.body act before ⟨.binding x, s :: ss⟩ a.place later = true)
@@ -471,15 +475,15 @@ private theorem projected {x : String} {s : StepR Ty} {ss : List (StepR Ty)}
       exact ⟨v', hu, by rw [← he, hr, Store.root?_setRoot_self]⟩
   obtain ⟨v', hs, hg⟩ := hs
   unfold siblingReleases
-  simp only [ownRoot]
-  split
-  · simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte, ht]
+  by_cases own : (c.body.isOwn x && !(s :: ss).contains .deref) = true
+  · simp only [ownRoot, own, ↓reduceIte, List.isEmpty_cons, Bool.false_eq_true, ht]
     apply combine
     · exact siblings_below (pre := []) (q := Place.binding act x) rfl hg hf hm hs
     · apply whole
       change (store.root? (.binding act x)).isSome = true
       rw [hg]; rfl
-  · exact empty
+  · simp only [ownRoot, own, ↓reduceIte]
+    exact empty
 
 /-- This conclusion depends on membership of an operand alone. Ordering the
 consumptions is needed here to recover the checked store at the move. -/
@@ -498,7 +502,7 @@ private theorem moved_parts {reach : StrandReach} {row : Row P} {point : P} {ini
   obtain ⟨root, path⟩ := p
   cases root <;> try exact empty
   cases path with
-  | nil => simp [siblingReleases, ownRoot, Full]
+  | nil => unfold siblingReleases; split <;> exact empty
   | cons s ss =>
     rename_i x
     change (match execRow reach (Row.beforeAccess point k row) initial [] with
@@ -508,13 +512,345 @@ private theorem moved_parts {reach : StrandReach} {row : Row P} {point : P} {ini
     split at checked <;> try contradiction
     rename_i before ev ctl' he
     have hq : ((RowEvent.accesses evs).drop (k + 1)).all (quiet a) = true := by
-      unfold projectedMoveFits at checked
+      simp only [projectedMoveFits] at checked
       split at checked <;> try contradiction
       exact (Bool.and_eq_true_iff.mp checked).2
     obtain ⟨b, ev', c', after, hb, hu, hr⟩ := last_take point run k a hk (beq_iff_eq.mp hc) hq
     rw [he] at hb
     cases hb
     exact projected checked hu hr
+
+
+/-! ## Live names in the analysis
+
+Killing a name erases its first occurrence. The forward analysis starts
+with distinct names and never introduces a duplicate, even at a join. -/
+
+open Joins
+
+private theorem bind_live (a : AState Ty) (x : String) (h : a.live.Nodup) :
+    (a.bind x).live.Nodup ∧ ∀ y ∈ (a.bind x).live, y ∈ a.live ∨ y = x := by
+  simp only [AState.bind]
+  split
+  · exact ⟨h, fun _ hy => .inl hy⟩
+  · rename_i hn
+    simp at hn
+    exact ⟨by simp [List.nodup_append, h, hn], by simp⟩
+
+private theorem write_live (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
+    (writeEffect c a p).live = a.live := by
+  unfold writeEffect
+  split
+  · rfl
+  exact fold_inv (fun s : AState Ty => s.live = a.live) rfl (fun _ h _ _ => h)
+
+private theorem window_live (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) (t : Ty)
+    (keeps : Loc Ty → Loc Ty → Bool) : (endWindowRefs c a p t keeps).live = a.live := by
+  unfold endWindowRefs
+  exact fold_inv (fun s : AState Ty => s.live = a.live) rfl (fun _ h _ _ => h)
+
+private def Used (c : Ctx Ty) (xs : List String) (ls : List (Leaf Ty))
+    (ys : List String) (rs : List OwnRejection) : Prop :=
+  ys.Nodup ∧ ys ⊆ xs ∧ (rs = [] → ∀ p, .use p .move ∈ ls →
+    consumeRejection c p = none ∧ ∀ x ∈ ys, ownRoot c p ≠ some x)
+
+private theorem use_one (c : Ctx Ty) (a : AState Ty) (h : a.live.Nodup) (l : Leaf Ty) :
+    Used c a.live [l] (useLeaf c a l).1.live (useLeaf c a l).2 := by
+  cases l with
+  | lit => simp [useLeaf, Used, h]
+  | use p sp =>
+    simp only [useLeaf]
+    split
+    · simp [Used, h]
+    cases sp with
+    | bare => simp [Used, h]
+    | move =>
+      cases hc : consumeRejection c p <;>
+        cases countedRejection c c.counted ((Kernel.resolve a p).map Loc.root) <;>
+        try solve | simp [Used, h]
+      simp only [consumeEffect]
+      split
+      · rename_i x hx
+        simp only [Used, AState.kill, AState.invalidate]
+        refine ⟨List.Pairwise.sublist List.erase_sublist h, List.erase_subset _ _, ?_⟩
+        intro _ q hq
+        have he : q = p := by simpa using hq
+        subst q
+        exact ⟨hc, fun y hy e => by
+          rw [hx] at e
+          cases e
+          exact h.not_mem_erase hy⟩
+      · rename_i hx
+        have he : ((Kernel.resolve a p).foldl (fun s l =>
+            s.invalidate c (.consume l) "a consumption of a prefix of its path") a).live = a.live :=
+          fold_inv (fun s : AState Ty => s.live = a.live) rfl (fun _ h _ _ => h)
+        simp [Used, he, h, hc, hx]
+
+private theorem used_fold {α : Type} (c : Ctx Ty) (a : AState Ty) (ha : a.live.Nodup)
+    (args : List α) (leaf : α → Option (Leaf Ty))
+    (f : AState Ty × List OwnRejection → α → AState Ty × List OwnRejection)
+    (one : ∀ s rs z, ∃ err, (f (s, rs) z).2 = rs ++ err ∧
+      (s.live.Nodup → Used c s.live (leaf z).toList (f (s, rs) z).1.live err)) :
+    Used c a.live (args.filterMap leaf) (args.foldl f (a, [])).1.live (args.foldl f (a, [])).2 := by
+  rw [← List.reverse_reverse args]
+  generalize args.reverse = rev
+  induction rev with
+  | nil => simp [Used, ha]
+  | cons z rev ih =>
+    rw [List.reverse_cons]
+    generalize rev.reverse = args at ih ⊢
+    rw [List.filterMap_append, List.foldl_append, List.foldl_cons, List.foldl_nil]
+    generalize args.foldl f (a, []) = pair at ih ⊢
+    obtain ⟨s, rs⟩ := pair
+    obtain ⟨err, he, tail⟩ := one s rs z
+    obtain ⟨hn, sub, ok⟩ := tail ih.1
+    refine ⟨hn, fun _ hx => ih.2.1 (sub hx), ?_⟩
+    intro clean p hp
+    rw [he, List.append_eq_nil_iff] at clean
+    rcases List.mem_append.mp hp with h | h
+    · obtain ⟨hc, hl⟩ := ih.2.2 clean.1 p h
+      exact ⟨hc, fun x hx => hl x (sub hx)⟩
+    · apply ok clean.2 p
+      cases h' : leaf z <;> simpa [h'] using h
+
+private theorem uses (c : Ctx Ty) (a : AState Ty) (ha : a.live.Nodup) (ls : List (Leaf Ty)) :
+    Used c a.live ls (useLeaves c a ls).1.live (useLeaves c a ls).2 := by
+  unfold useLeaves
+  have e : ls.filterMap some = ls := by simp
+  simpa only [e] using used_fold c a ha ls some
+    (fun (s, rs) l => ((useLeaf c s l).1, rs ++ (useLeaf c s l).2))
+    (fun s _ l => ⟨_, rfl, fun h => use_one c s h l⟩)
+
+/-- Names established by a whole write following the operands. -/
+private def binds : Ev Ty → List String
+  | .init x _ | .pop _ x | .share x .. => [x]
+  | .assign p _ => p.wholeBinding.toList
+  | .select _ _ bs _ | .destructure _ bs _ => bs.map Prod.fst
+  | .call _ _ _ dest _ => dest.toList
+  | _ => []
+
+private def LiveStep (c : Ctx Ty) (a : AState Ty) (e : Ev Ty)
+    (ys : List String) (rs : List OwnRejection) : Prop :=
+  ys.Nodup ∧ (rs = [] →
+    (∀ p, .use p .move ∈ e.operands → consumeRejection c p = none) ∧
+    ∀ x ∈ ys, x ∈ binds e ∨ (x ∈ a.live ∧
+      ∀ p, .use p .move ∈ e.operands → ownRoot c p ≠ some x))
+
+private theorem from_used {a : AState Ty} {e : Ev Ty} {ys : List String} {rs : List OwnRejection}
+    (h : Used c a.live e.operands ys rs) {zs : List String} {errs : List OwnRejection}
+    (hn : zs.Nodup) (sub : ∀ x ∈ zs, x ∈ ys ∨ x ∈ binds e)
+    (clean : errs = [] → rs = []) : LiveStep c a e zs errs := by
+  refine ⟨hn, fun he => ⟨fun p hp => (h.2.2 (clean he) p hp).1, ?_⟩⟩
+  intro x hx
+  rcases sub x hx with hy | hy
+  · exact .inr ⟨h.2.1 hy, fun p hp => (h.2.2 (clean he) p hp).2 x hy⟩
+  · exact .inl hy
+
+private theorem same_live {a : AState Ty} {e : Ev Ty} {rs : List OwnRejection}
+    (h : a.live.Nodup) (he : e.operands = []) : LiveStep c a e a.live rs := by
+  exact ⟨h, fun _ => ⟨by simp [he], fun x hx => .inr ⟨hx, by simp [he]⟩⟩⟩
+
+private theorem binders (c : Ctx Ty) (a : AState Ty) (bs : List (String × Nat)) (h : a.live.Nodup) :
+    let b := bs.foldl (fun s z => (writeEffect c s (wholeOf z.1)).bind z.1) a
+    b.live.Nodup ∧ ∀ x ∈ b.live, x ∈ a.live ∨ x ∈ bs.map Prod.fst := by
+  apply fold_inv (fun b : AState Ty =>
+    b.live.Nodup ∧ ∀ x ∈ b.live, x ∈ a.live ∨ x ∈ bs.map Prod.fst)
+    ⟨h, fun _ hx => .inl hx⟩
+  intro s hs z hz
+  obtain ⟨hn, hm⟩ := bind_live (writeEffect c s (wholeOf z.1)) z.1 (by rw [write_live]; exact hs.1)
+  rw [write_live] at hm
+  refine ⟨hn, fun x hx => ?_⟩
+  exact (hm x hx).elim (hs.2 x) (fun eq => .inr (eq ▸ List.mem_map_of_mem hz))
+
+private theorem call_live (c : Ctx Ty) (a : AState Ty) (ha : a.live.Nodup)
+    (args : List (Arg Ty)) (ws : List (RPlace Ty)) (d : Option String)
+    {e : Ev Ty} (ho : e.operands = ownOperands args) (hd : binds e = d.toList) :
+    LiveStep c a e (callStep c a args ws d).1.live (callStep c a args ws d).2 := by
+  unfold callStep
+  let f : AState Ty × List OwnRejection → Arg Ty → AState Ty × List OwnRejection :=
+    fun (s, rs) arg => match arg with
+      | .own l => let (s', rs') := useLeaf c s l; (s', rs ++ rs')
+      | .ref p => (s, rs ++ (formationRejection c s p).toList)
+  have hu : Used c a.live e.operands (args.foldl f (a, [])).1.live (args.foldl f (a, [])).2 := by
+    rw [ho]
+    apply used_fold c a ha args (fun z => match z with | .own l => some l | .ref _ => none) f
+    rintro s rs (l | p)
+    · exact ⟨_, rfl, fun h => use_one c s h l⟩
+    · exact ⟨_, rfl, fun h => by simp [Used, f, h]⟩
+  have same (s : AState Ty) :
+      ((windowChanges c ws).foldl (fun b (x, w, k) =>
+        endWindowRefs c b x w fun xl t => match k with
+          | .removes => false
+          | .inserts => ((windowBound xl t).map c.after).getD false)
+        (ws.foldl (writeEffect c) s)).live = s.live := by
+    apply fold_inv (fun b : AState Ty => b.live = s.live)
+    · exact fold_inv (fun b : AState Ty => b.live = s.live) rfl
+        (fun b hb p _ => (write_live c b p).trans hb)
+    rintro b hb ⟨x,w,k⟩ _
+    exact (window_live _ _ _ _ _).trans hb
+  cases d with
+  | none =>
+    apply from_used hu
+    · rw [same]; exact hu.1
+    · rw [same]; exact fun _ h => .inl h
+    · exact fun h => (List.append_eq_nil_iff.mp h).1
+  | some x =>
+    simp only [AState.bind, write_live, same]
+    have hb := bind_live (args.foldl f (a, [])).1 x hu.1
+    exact from_used hu hb.1 (by rw [hd]; simpa using hb.2)
+      (fun h => (List.append_eq_nil_iff.mp h).1)
+
+
+
+private theorem reinit {a : AState Ty} {p : RPlace Ty} {x : String}
+    (hr : targetJudgment c a p = .reinit x) : p = wholeOf x := by
+  obtain ⟨r, ss⟩ := p
+  unfold targetJudgment at hr
+  split at hr
+  · rename_i y hy
+    split at hr
+    · split at hr <;> contradiction
+    split at hr <;> try contradiction
+    rename_i hs
+    cases hr
+    have he : ss = [] := by simpa using hs
+    subst ss
+    unfold ownRoot at hy
+    split at hy <;> try contradiction
+    split at hy <;> try contradiction
+    cases hy
+    rfl
+  · split at hr <;> contradiction
+
+private theorem event_live (c : Ctx Ty) (a : AState Ty) (ha : a.live.Nodup) (e : Ev Ty) :
+    LiveStep c a e (evStep c a e).1.live (evStep c a e).2 := by
+  cases e with
+  | init x s | share x s =>
+    have hu := uses c a ha s.leaves
+    have hb := bind_live (useLeaves c a s.leaves).1 x hu.1
+    simp only [evStep, AState.bind, write_live]
+    apply from_used hu hb.1
+    · simpa [binds] using hb.2
+    · exact id
+  | assign p s =>
+    have hu := uses c a ha s.leaves
+    simp only [evStep]
+    split
+    · exact ⟨hu.1, by simp⟩
+    split
+    · exact ⟨hu.1, by simp⟩
+    · rename_i x hx
+      rw [write_live]
+      have hb := bind_live (useLeaves c a s.leaves).1 x hu.1
+      apply from_used hu hb.1 _ id
+      simpa [binds, reinit hx, wholeOf, RPlace.wholeBinding] using hb.2
+    · rw [write_live]
+      exact from_used hu hu.1 (fun _ h => .inl h) id
+  | select l _ bs _ | destructure l bs _ =>
+    have hu := use_one c a ha l
+    have hb := binders c (useLeaf c a l).1 bs hu.1
+    exact from_used hu hb.1 hb.2 (fun h => (List.append_eq_nil_iff.mp h).1)
+  | call _ args ws dest _ => exact call_live c a ha args ws dest rfl rfl
+  | update p f args ws =>
+    have h := call_live c a ha args ws none (e := .update p f args ws) rfl rfl
+    simp only [evStep]
+    split
+    · exact ⟨ha, by simp⟩
+    split
+    · exact ⟨h.1, by simp⟩
+    · rw [write_live]; exact h
+  | ret s r =>
+    have hu := uses c a ha ((s.map Src.leaves).getD [])
+    cases r with
+    | some => exact ⟨hu.1, by simp [evStep]⟩
+    | none =>
+      cases s <;> exact from_used hu hu.1 (fun _ h => .inl h) id
+  | swap =>
+    simp only [evStep]
+    split <;> simp only [write_live] <;> exact same_live ha rfl
+  | read | test | branch | storeRef | transfer => exact same_live ha rfl
+  | formRef =>
+    simp only [evStep, formRef]
+    split <;> exact same_live ha rfl
+  | formRange =>
+    simp only [evStep, formRange]
+    split
+    · exact same_live ha rfl
+    unfold formRef
+    split <;> exact same_live ha rfl
+  | selectRef p v bs =>
+    simp only [evStep]
+    split
+    · exact same_live ha rfl
+    have hl : (selectRef a p v bs).live = a.live := by
+      unfold selectRef
+      exact fold_inv (fun s : AState Ty => s.live = a.live) rfl (fun _ h _ _ => h)
+    rw [hl]; exact same_live ha rfl
+  | pop b x =>
+    have hb := bind_live a x ha
+    simp only [evStep, popStep]
+    split
+    · exact same_live ha rfl
+    have hp : LiveStep c a (.pop b x) (a.bind x).live [] := by
+      refine ⟨hb.1, fun _ => ⟨by simp [Ev.operands], ?_⟩⟩
+      intro y hy
+      exact (hb.2 y hy).elim (fun h => .inr ⟨h, by simp [Ev.operands]⟩)
+        (fun h => .inl (by simp [binds, h]))
+    split
+    · simp only [AState.bind, write_live, window_live]; exact hp
+    · simp only [AState.bind, write_live, AState.invalidate]
+      exact hp
+  | scopeExit scopes =>
+    refine ⟨List.Pairwise.sublist List.filter_sublist ha, fun _ => ⟨by simp [Ev.operands], ?_⟩⟩
+    exact fun _ h => .inr ⟨(List.mem_filter.mp h).1, by simp [Ev.operands]⟩
+
+private theorem input_unique (c : Ctx Ty) {ps : List (AState Ty)}
+    (h : ∀ s ∈ ps, s.live.Nodup) (extra : List (Holder Ty)) :
+    (passInput c ps extra).1.live.Nodup := by
+  unfold passInput
+  split
+  · change (entryState c.body).live.Nodup
+    unfold entryState
+    apply fold_inv (fun s : AState Ty => s.live.Nodup) (by simp)
+    rintro s hs ⟨x,t,m⟩ _
+    cases m <;> first | exact hs | exact (bind_live s x hs).1
+  change (joinLive c ps).1.live.Nodup
+  cases ps with
+  | nil => exact List.nodup_nil
+  | cons a as =>
+    unfold joinLive
+    apply fold_inv (fun z : AState Ty × List OwnRejection => z.1.live.Nodup) (h a (by simp))
+    exact fun _ hn _ _ => List.Pairwise.sublist List.filter_sublist hn
+
+private theorem pass_unique (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty)
+    (extra : Summaries Ty) (j : Nat) (hj : j < b.nodes.length) :
+    let p := runPass tc pr b extra
+    (input tc pr b extra p j).1.live.Nodup ∧ (output tc pr b extra p j).1.live.Nodup := by
+  induction j using Nat.strongRecOn with
+  | ind j ih =>
+    let p := runPass tc pr b extra
+    have hi : (input tc pr b extra p j).1.live.Nodup := by
+      apply input_unique
+      intro a ha
+      obtain ⟨i, hm, he⟩ := List.mem_filterMap.mp ha
+      have lt := earlier hm
+      have le := Nat.lt_trans lt hj
+      rw [(recorded tc pr b extra le).after] at he
+      have eq : (output tc pr b extra p i).1 = a := Option.some.inj he
+      rw [← eq]
+      exact (ih i lt le).2
+    refine ⟨hi, ?_⟩
+    unfold output passEvents
+    apply fold_inv (init := ((input tc pr b extra p j).1, []))
+      (fun z : AState Ty × List OwnRejection => z.1.live.Nodup) hi
+    exact fun z hz e _ => (event_live _ z.1 hz e).1
+
+private theorem analysis_unique {tc : TypeCells Ty} {pr : Nat → Query Ty → Bool}
+    {a : AState Ty} {b : Body Ty} {j : Nat} (hj : j < b.nodes.length)
+    (h : ((analyzeBody tc pr b).pass.ins[j]?).bind id = some a) : a.live.Nodup := by
+  simp only [analyzeBody, settle_pass, (recorded tc pr b _ hj).before, Option.bind_some, id] at h
+  cases h
+  exact (pass_unique _ _ _ _ _ hj).1
 
 end Occupancy
 end Kernel
