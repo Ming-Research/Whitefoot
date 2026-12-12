@@ -12,7 +12,7 @@ The three groups together cover every scalar row.
 namespace Kernel
 
 theorem resultFactsSoundExact : ResultFactsSoundExact :=
-  resultFactsSoundExact_of_cornerHullExact cornerHullExact
+  FactsExact.resultFactsSoundExact_of_cornerHullExact cornerHullExact
 
 theorem resultFactsSoundIntOther : ResultFactsSoundIntOther :=
   resultFactsSoundIntOther_of_cornerHullExact cornerHullExact
