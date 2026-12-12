@@ -389,7 +389,7 @@ def chapter6Judgments (pr : Modules.Params) (l3 : L3Params) : List Modules.Modul
 -- spec MSR-6 f3c77a8d2eaec084
 -- spec CONST-1 afec5bc5d48c3685
 /-- The conditions judged at a concrete instance of a function: each const
-argument of its body that names a const generic, evaluated with the
+argument of its expanded signature or body that names a const generic, evaluated with the
 instance's const arguments, under `const-reject` [CONST-1]; a const generic
 is fixed at instantiation, so the instance reads a mathematical constant.
 And TYPE-9 at the instance: a type argument takes every place its parameter
@@ -403,14 +403,7 @@ def chapter6InstanceCheck (pr : Modules.Params) (l3 : L3Params) (p : Program) (i
     let inv := Inventory.ofProgram pr l3 p
     let args := instanceArgs inv nt i.tys
     let consts := match args with
-      | some (_, ρ) =>
-        if !ρ.all CArg.isValue then []
-        else (d.constArgs sc).filterMap fun (c, ty, pt, site) =>
-          if (c.left :: (c.op.map (·.2.2)).toList).any (ctermSymbolic sc pt site) then
-            match elabConst sc pt site c with
-            | .ok a => const4Fault sc pt site ty c (a.subst ρ)
-            | .error _ => none
-          else none
+      | some (_, ρ) => if ρ.all CArg.isValue then L3.constQuestions sc ρ else []
       | none => []
     -- TYPE-9 at the instance: each place the function's signature and typed
     -- body give a value of a type written with its parameters, read at the

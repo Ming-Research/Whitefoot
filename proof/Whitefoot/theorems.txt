@@ -158,6 +158,7 @@ HeapProjection L3 open
 SummaryFixedPoint L3 open
 InterfaceConstantsTyped L3 open
 ConstReadback L3 open
+ConstArgumentSources L3 open
 InventorySources L3 open
 TypedViewSources L3 open
 WrittenEdges L3 open

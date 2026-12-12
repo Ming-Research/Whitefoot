@@ -15,10 +15,25 @@ def Successors (enc : Encoding) (pr : Params) (l3 : L3Params) (p : Program) (r :
     j ∈ Modules.succsOf pr (p.typed pr l3) (enc.pack i) ↔
       ∃ dst, Calls pr l3 p i dst ∧ j = enc.pack dst
 
+/-- Success covers the written applications even if the collector omitted
+a slot. An open expression must evaluate in the receiver's integer range. -/
 def ConstSuccess (sc : NameScope) (ρ : List CArg) : Prop :=
-  ∀ c ty pt site, (c, ty, pt, site) ∈ sc.d.constArgs sc →
-    (c.left :: (c.op.map (·.2.2)).toList).any (ctermSymbolic sc pt site) = true →
-    ∃ a v, elabConst sc pt site c = .ok a ∧ evalConstArg ty (constNameInt sc pt site) (a.subst ρ) = some (.ok v)
+  ∀ src σ, ConstContext sc ρ src σ →
+    ∀ c ty pt site, WrittenConst src c ty pt site →
+      ∃ a, elabConst src pt site c = .ok a ∧
+        (a.closed = false → ∃ v bits signed,
+          evalConstArg (some ty) (constNameInt src pt site) (a.subst σ) = some (.ok v) ∧
+          ty.intRange? = some (bits, signed) ∧ inRange bits signed v = true)
+
+/-- Each failure must reach the report even when another argument fails.
+Use the source expression's free parameters to identify instance checks. -/
+def CheckedConsts (sc : NameScope) (ρ : List CArg) : Prop :=
+  (constQuestions sc ρ = [] → ConstSuccess sc ρ) ∧
+  ∀ bad, bad ∈ constQuestions sc ρ ↔
+    ∃ src σ c ty pt site a fault, ConstContext sc ρ src σ ∧ WrittenConst src c ty pt site ∧
+      elabConst src pt site c = .ok a ∧ a.closed = false ∧
+      evalConstArg (some ty) (constNameInt src pt site) (a.subst σ) = some (.error fault) ∧
+      bad = condRej "CONST-1" 4 site (c.spelling :: fault.payload)
 
 def questionsAt (sc : NameScope) (inv : Inventory) (i : Instance) : List Rejection :=
   let places := (fnPlaces (typeDecl sc inv).2).map fun (t, s) =>
@@ -34,7 +49,7 @@ def CheckedAt (enc : Encoding) (pr : Params) (l3 : L3Params) (p : Program) (i : 
     instanceArgs inv (typeBinders sc.d.header.generics).length key.tys =
       some (typeParts i.args, constants i.args) ∧
     errors = questionsAt sc inv i ∧
-    (errors = [] → ConstSuccess sc (constants i.args))
+    CheckedConsts sc (constants i.args)
 
 /-- Assign the visits of one entry by the index of their requesting
 function in the breadth-first traversal. -/
@@ -90,7 +105,7 @@ def CheckedNominals (pr : Params) (l3 : L3Params) (p : Program) (r : DeclRef)
       ∃ i, (run.functions[k]?).map Prod.fst = some (enc.pack i) ∧
         Reachable pr l3 p r i ∧ Requested pr l3 p i d) ∧
     fullArgument d.scope [] d.term = true ∧
-    (nominalFaults (Inventory.ofProgram pr l3 p) d = [] → ConstSuccess d.scope (constants d.args))
+    CheckedConsts d.scope (constants d.args)
 
 /-- The scope contains the program and fuel. Compare the instance,
 request site and individual results independently of those fields. -/

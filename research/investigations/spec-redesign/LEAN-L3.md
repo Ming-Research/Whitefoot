@@ -296,7 +296,7 @@ leaves the numerical boundary open. The shared statements and the
 proofs of finiteness and coverage can proceed independently of that
 boundary. Only #1043 applies the proofs to one another.
 
-The table assigns the 41 original statements and 16 additional statements
+The table assigns the 41 original statements and 17 additional statements
 registered as open in `proof/Whitefoot/theorems.txt`.
 
 | Piece and item | File | Statement or interface supplied | Premises from other pieces |
@@ -309,7 +309,7 @@ registered as open in `proof/Whitefoot/theorems.txt`.
 | 6 #1054 | `Placement.lean` | `PlacementHoldsInInstances`, `PlacementDecides`, `PlaceFaultReached` | 3, 4 |
 | 7 #1055 | `Values.lean` | `EqValueIsIdentity`, `ReleaseCellCovers` | None |
 | 8 #1056 | `Constants.lean` | `ConstEvalTyped` and `InterfaceConstantsTyped` for the initial environment | None |
-| 9 #1057 | `ConstArgs.lean` | `ConstArgInRange`, `ConstArgSymbolicIdentity`, `ConstReadback` for nested arguments | 2, 8 |
+| 9 #1057 | `ConstArgs.lean` | `ConstArgInRange`, `ConstArgSymbolicIdentity`, `ConstReadback`, `ConstArgumentSources` for written arguments and their receivers | 2, 8 |
 | 10 #1058 | `Names.lean` | `LookupUnique`, `LookupByRoleOnly`, `LookupExtendsResolve`, `InventoryConditionsGiveOnce`, `InventoryOrderFree`, `InventorySources` for scope and unique lookup | 2 |
 | 11 #1059 | `Typing.lean` | `BinderTypeFunctional`, `AssignStoresOnce`, `TypingFillsView`, `NoReferenceStored`, `TypedViewSources` for calls, concrete type roots and `EntryViewsIndependent` | 2, 5, 9, 10 |
 | 12 #1060 | `Graph.lean` | `WrittenEdges` gives the complete ordered FN-6 graph and its decision including rejection sites | 2, 9, 10 |
@@ -372,6 +372,20 @@ The shared files imported by `Interface.lean` divide the remaining work.
   actual. Module components count locally supplied callbacks directly,
   independently of the foreign body. FN-6 reports at the supplier.
   Composition resolves calls over the unit for the execution closure.
+- For CONST-1, #1057 proves `ConstArgumentSources` in `Sources.lean`.
+  `WrittenConst` finds the enclosing application in the written record.
+  The expansion of its earlier siblings selects a position in the
+  receiving declaration's header. Thus the capacity in a function
+  formal's `Array<u8, n - 1>` has type `u64`, and in `fn helper::<n + 1>`
+  the declaration of `helper` supplies the range, even for a parameter
+  as narrow as `u8`. The collector must account for each written token
+  and every collected slot must have a source. Writing-site faults reach
+  `moduleStaged` before any instance checks. #1059 supplies scoped
+  elaboration through `ScopeTypes`. #1062 proves `CheckedConsts` in
+  `Execution.lean` for both functions and nominals. Its success and
+  rejection clauses use the written applications. For a member they
+  use the interface's own scope and the const arguments selected by
+  FN-3 forwarding. #1043 supplies these results to the actual checks.
 - `Sources.lean` gives #1051's `withRows` projection and #1059's
   `ViewOf` relation. #1058 must establish `recordLocalFaults` on each
   implementation record even when the interface supplies the inventory
@@ -482,8 +496,9 @@ from the public segment count in `descriptor` and `lenOf`. The current
 four-part window implementation equates them. For lengths [2, 0, 3],
 reading the base must yield 3, reading `all` must yield 5 and reading
 segment 1 must yield 0 on that same value. #1069
-proves the four subscript and extent clauses using the bounds as a
-premise. It also proves the primitive and handle flags are disjoint,
+proves the subscript and extent clauses using the bounds as a
+premise and `PropertyTable.lean`'s `slotOf_lt` for the slot capacity
+bound. It also proves the primitive and handle flags are disjoint,
 as required by the last clause of `LawfulCells` (see the
 `primitiveHandleCells` example in `LEAN-L4.md`). Both projections take
 the primitive flag from TYPE-1 and the handle flag from the TYPE-12

@@ -76,14 +76,51 @@ def ViewOf (enc : Encoding) (pr : Params) (l3 : L3Params) (p : Program) : Prop :
     (∀ ref, ref ∈ Modules.typesOf typed key ↔
       ∃ t, TypeRoot pr l3 p i t ∧ ref = t.toTyRef 0)
 
-/-- The template supplies the expression, parameter type and site.
-Its concrete vector supplies the operands. -/
-def constQuestions (sc : NameScope) (ρ : List CArg) : List Rejection :=
-  (sc.d.constArgs sc).filterMap fun (c, ty, pt, site) =>
-    if (c.left :: (c.op.map (·.2.2)).toList).any (ctermSymbolic sc pt site) then
-      (elabConst sc pt site c).toOption.bind fun a =>
-        const4Fault sc pt site ty c (a.subst ρ)
-    else none
+/-- The application immediately enclosing an argument. Headers inside a
+written item have their own arity and can be followed by sibling tokens.
+The record view stores the outer lists of calls, bindings and destructuring
+separately from the name. A binding entry is already a WrittenItem. -/
+def ConstApplication (sc : NameScope) (pt : Point) (s : Site) (head : Modules.WTok)
+    (items : List Modules.TyW) : Prop :=
+  (∃ w pre rest tail : Modules.TyW, WrittenItem sc pt s w ∧ w = pre ++ (head :: rest) ∧
+    takeItems (rest.length + 1) items.length rest = some (items, tail)) ∨
+  (∃ i c, (i, c) ∈ sc.d.writtenCalls ∧ pt = some i ∧ s = c.site ∧
+    ((items = c.targs ∧ head = .fnArg c.callee items.length) ∨
+     (items = c.bare ∧ head = .name c.callee items.length))) ∨
+  (∃ q, sc.d.bindsTo = some (q, items) ∧ pt = none ∧ s = sc.d.site ∧ head = .name q items.length) ∨
+  ∃ i : Nat, ∃ st q bs rest src moved, sc.d.stmts[i]? = some st ∧ pt = some i ∧ s = st.site ∧
+    st.kind = .letDestr q items bs rest src moved ∧ head = .name q items.length
+
+/-- Read the receiving declaration through L13, independently of the
+collector's traversal. The only prelude nominal const slots are capacities. -/
+def ReceivesConst (sc : NameScope) (dom : Modules.Domain) (q : Modules.Path) (j : Nat) (ty : Ty) : Prop :=
+  match Modules.resolvePath sc.pr sc.p sc.m sc.f dom q with
+  | some (.decl r d) =>
+    ∃ dst name, scopeOf sc r d = some dst ∧
+      (expandParams dst d.header.generics)[j]? = some (.c name ty)
+  | some (.prelude n _) =>
+    if dom == .typeName then
+      ∃ d, (DeclId.prelude n, d) ∈ Prelude.decls ∧ d.tparams.length ≤ j ∧
+        j < d.tparams.length + d.cparams ∧ ty = Ty.u64
+    else ∃ sig name, sc.l3.prelSig n = some sig ∧
+      (expandParams sc sig.generics)[j]? = some (.c name ty)
+  | none => False
+
+/-- Only the earlier siblings in this list contribute to the receiver
+position. FN-3 can expand one of them to several parameters. -/
+def WrittenConst (sc : NameScope) (c : Modules.ConstW) (ty : Ty) (pt : Point) (s : Site) : Prop :=
+  ∃ prior later : List Modules.TyW, ∃ xs head,
+    let items := prior ++ [[Modules.WTok.const c]] ++ later
+    ConstApplication sc pt s head items ∧ Expands sc pt s prior xs ∧
+    ∃ q, (head = .fnArg q items.length ∧ ReceivesConst sc .callable q xs.length ty) ∨
+         (head = .name q items.length ∧ ReceivesConst sc .typeName q xs.length ty)
+
+/-- The template itself and each introduced interface supply separate
+sources. FN-3's ordered forwarding determines the member substitution. -/
+def ConstContext (sc : NameScope) (ρ : List CArg) (src : NameScope) (σ : List CArg) : Prop :=
+  (src = sc ∧ σ = ρ) ∨
+  ∃ gi : Nat, ∃ g r, sc.d.header.generics[gi]? = some g ∧ g.kind = "interface" ∧
+    groupScope sc g = some (r, src) ∧ σ = (constants (forwards sc gi g)).map (CArg.subst ρ)
 
 /-- Field faults depend only on the instantiated declaration. Attach a
 request to the report after choosing one visit for this key. -/
@@ -115,8 +152,8 @@ def ScopeTypes (sc : NameScope) (inv : Inventory) : Prop :=
   (∀ t, ValueType cx t → ArgumentType inv ctx nc t) ∧
   (∀ q s, (q, s) ∈ type9Questions sc cx →
     ∀ t, q.placed = .value t → ArgumentType inv ctx nc t ∧ PlacementHolds inv t q.site) ∧
-  (∀ c ty pt site, (c, ty, pt, site) ∈ sc.d.constArgs sc →
-    ∀ a, elabConst sc pt site c = .ok a → ConstScoped nc a)
+  (∀ c ty pt site, WrittenConst sc c ty pt site →
+    ∃ a, elabConst sc pt site c = .ok a ∧ ConstScoped nc a)
 
 /-- MOD-9 checks freshness and the registered module during graph
 formation. Entry independence does not assume successful resolution,
@@ -141,6 +178,20 @@ def EntryJudgmentsIndependent (pr : Params) (l3 : L3Params) (p : Program) : Prop
     ∀ j ∈ chapter6Judgments pr l3, ∀ m, j.judge (q.typed pr l3) m = j.judge (p.typed pr l3) m
 
 end L3
+
+/-- #1057. Cover every written token, recover its receiving type and
+account for every collected slot. The check at the writing site also
+applies to programs that fail CONST-1 or never reach an entry. -/
+def ConstArgumentSources : Prop :=
+  ∀ pr l3 p, L3.ArgumentsPass pr l3 p →
+    ∀ m ∈ p.unitModules, ∀ f d, (f, d) ∈ moduleDecls p m →
+      let sc := NameScope.of pr l3 p m f d
+      (∀ pt s w, L3.WrittenItem sc pt s w → ∀ c, Modules.WTok.const c ∈ w →
+        ∃ ty, L3.WrittenConst sc c ty pt s) ∧
+      (∀ c t pt s, (c, t, pt, s) ∈ d.constArgs sc ↔
+        ∃ ty, t = some ty ∧ L3.WrittenConst sc c ty pt s) ∧
+      ∀ c ty pt s, L3.WrittenConst sc c ty pt s →
+        ∀ bad ∈ const1Faults sc c (some ty) pt s, bad ∈ moduleStaged pr l3 p m
 
 /-- Even when a work queue is too short, its one-step projections must
 agree with Storage and Parts on each complete encoding. -/

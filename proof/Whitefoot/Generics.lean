@@ -38,12 +38,13 @@ def Modules.DeclView.writtenCalls (d : DeclView) : List (Nat × CallW) :=
 /-! ## CONST-1 -/
 
 -- spec CONST-1 4a66afa32ec8f36c
-/-- The parameters a type name's arguments are written for, after FN-3's
-expansion: a source nominal's generic list read in its own scope, and a
+/-- The parameters of a type or interface after FN-3 expansion.
+Read a source declaration's generic list in its own scope, and a
 prelude or host form's type parameters and then its const parameters, each
 a capacity of type `u64`. -/
 def nominalParams (sc : NameScope) (q : Modules.Path) (pt : Point) : List XParam :=
-  match lookup sc (typeNameUse q pt default) with
+  let use := typeNameUse q pt default
+  match lookup sc { use with admits := .interface :: use.admits } with
   | .ok (.target (.decl r d) _) =>
     match scopeOf sc r d with
     | some nsc => expandParams nsc d.header.generics
@@ -54,58 +55,62 @@ def nominalParams (sc : NameScope) (q : Modules.Path) (pt : Point) : List XParam
     | none => []
   | _ => []
 
-/-- Each const argument a written type writes, with the integer type of the
-parameter it is written for: a nominal's argument items matched in order
-with its expanded parameters, a group's name among them taking as many
-parameters as it stands for, and writing no const argument of its own, its
-binding's being judged at the binding. -/
+/-- A function argument and a direct call use different name roles.
+Both read the receiving header in the scope of the selected declaration. -/
+def functionParams (sc : NameScope) (u : NameUse) : List XParam :=
+  match lookup sc u with
+  | .ok (.target (.decl r cd) _) => ((scopeOf sc r cd).map fun csc => expandParams csc cd.header.generics).getD []
+  | .ok (.target (.prelude n _) _) => ((sc.l3.prelSig n).map fun s => expandParams sc s.generics).getD []
+  | _ => []
+
+/-- Each application starts a fresh position in its own header. A group
+occupies its expanded width in the enclosing argument list. -/
 def constSlots (sc : NameScope) (pt : Point) : Nat → Option Ty → TyW → List (ConstW × Option Ty) × TyW
   | 0, _, ts => ([], ts)
   | _ + 1, _, [] => ([], [])
   | fuel + 1, p, tok :: rest =>
     match tok with
     | .const c => ([(c, p)], rest)
-    | .name q k =>
+    | .name q k | .fnArg q k =>
       match takeItems fuel k rest with
       | none => ([], [])
       | some (items, r) =>
-        let ps := nominalParams sc q pt
+        let ps := match tok with
+          | .fnArg .. => functionParams sc (fnArgUse q pt default)
+          | _ => nominalParams sc q pt
         let step (acc : List (ConstW × Option Ty) × Nat) (it : TyW) : List (ConstW × Option Ty) × Nat :=
-          match groupWidth sc pt it with
-          | some w => (acc.1, acc.2 + w)
-          | none =>
-            let param : Option Ty := match ps[acc.2]? with
-              | some (.c _ t) => some t
-              | _ => none
-            (acc.1 ++ (constSlots sc pt fuel param it).1, acc.2 + 1)
+          let param : Option Ty := match ps[acc.2]? with
+            | some (.c _ t) => some t
+            | _ => none
+          let width := (groupWidth sc pt it).getD 1
+          (acc.1 ++ (constSlots sc pt fuel param it).1, acc.2 + width)
         ((items.foldl step ([], 0)).1, r)
     | .run => constSlots sc pt fuel none rest
-    | .fnArg _ k =>
-      match takeItems fuel k rest with
-      | none => ([], [])
-      | some (items, r) => (items.flatMap fun it => (constSlots sc pt fuel none it).1, r)
     | .prim _ => ([], rest)
 
 /-- The parameters a call's written arguments are written for, after FN-3's
 expansion: a source function's generic list read in its own scope, or a
 prelude function's. -/
 def calleeParams (sc : NameScope) (i : Nat) (c : CallW) : List XParam :=
-  match lookup sc { path := c.callee, domain := .lexical, admits := [.function], role := "callee name",
-                    point := some i, site := c.site } with
-  | .ok (.target (.decl r cd) _) => ((scopeOf sc r cd).map fun csc => expandParams csc cd.header.generics).getD []
-  | .ok (.target (.prelude n _) _) => ((sc.l3.prelSig n).map fun s => expandParams sc s.generics).getD []
-  | _ => []
+  functionParams sc { path := c.callee, domain := .lexical, admits := [.function], role := "callee name",
+                      point := some i, site := c.site }
 
-/-- Every const argument a declaration writes, with its parameter's type, its
-point and its site: in its header's and fields' types, in its body's written
-types, in its calls' written arguments, each for the callee's expanded
-parameter, and in a binding's application, each for its interface's header
-parameter. -/
+/-- The declaration's written const arguments with their receiver types,
+points and sites. A signature stays in the declaration that writes it.
+The enclosing application supplies the receiver even when the record
+stores the name separately from its argument list. -/
 def Modules.DeclView.constArgs (sc : NameScope) (d : DeclView) : List (ConstW × Option Ty × Point × Site) :=
   let ofTy (pt : Point) (site : Site) (t : TyW) : List (ConstW × Option Ty × Point × Site) :=
+    if !(t.any fun tok => match tok with | .const _ => true | _ => false) then [] else
     (constSlots sc pt (t.length + 1) none t).1.map fun (c, p) => (c, p, pt, site)
+  let ofSig (site : Site) (sig : FnSigW) :=
+    (sig.params ++ sig.results).flatMap fun x => ofTy none site x.ty
+  let applied (pt : Point) (site : Site) (q : Modules.Path) (args : List TyW) :=
+    if args.isEmpty then [] else ofTy pt site (.name q args.length :: args.flatten)
   let header := (d.header.params ++ d.header.results).flatMap (fun x => ofTy none d.site x.ty) ++
-    d.fields.flatMap (fun f => ofTy none f.site f.ty)
+    (d.header.generics.filterMap (·.fnSig)).flatMap (ofSig d.site) ++
+    d.members.flatMap (fun mem => ofSig mem.site mem.sig) ++
+    d.fields.flatMap (fun f => ofTy none f.site f.ty) ++ ofTy none d.site d.constTy
   let calls := d.writtenCalls.flatMap fun (i, c) =>
     let xs := (expandArgs sc (some i) c.site c.targs).1
     ((constSlotsOf (calleeParams sc i c) xs).map fun (k, t) => (k, t, some i, c.site)) ++
@@ -113,17 +118,16 @@ def Modules.DeclView.constArgs (sc : NameScope) (d : DeclView) : List (ConstW ×
       match t with
       | [.const _] => []
       | _ => ofTy (some i) c.site t) ++
-    c.bare.flatMap (ofTy (some i) c.site)
+    applied (some i) c.site c.callee c.bare
+  let destructures := (indexed d.stmts).flatMap fun (i, s) =>
+    match s.kind with
+    | .letDestr q args _ _ _ _ => applied (some i) s.site q args
+    | _ => []
   let binding := match d.bindsTo with
-    | some (q, args) =>
-      match lookup sc { path := q, domain := .nominal, admits := [.interface], role := "binding interface",
-                        point := none, site := d.site } with
-      | .ok (.target (.decl r i) _) =>
-        let ps := ((scopeOf sc r i).map fun isc => expandParams isc i.header.generics).getD []
-        (constSlotsOf ps (expandArgs sc none d.site args).1).map fun (k, t) => (k, t, none, d.site)
-      | _ => []
+    | some (q, args) => applied none d.site q args
     | none => []
-  header ++ calls ++ binding
+  let entries := d.entries.flatMap fun e => ofTy none e.site (.fnArg e.fn e.targs.length :: e.targs.flatten)
+  header ++ calls ++ destructures ++ binding ++ entries
 
 /-- A const argument's term's type: a literal is a bare `u64`; a name the
 written type of the const generic or named const it names. -/
@@ -216,6 +220,29 @@ def const4Fault (sc : NameScope) (pt : Point) (site : Site) (p : Option Ty) (c :
   match evalConstArg p (constNameInt sc pt site) a with
   | some (.error f) => some (condRej "CONST-1" 4 site (c.spelling :: f.payload))
   | _ => none
+
+namespace L3
+
+private def localConstQuestions (sc : NameScope) (ρ : List CArg) : List Rejection :=
+  (sc.d.constArgs sc).filterMap fun (c, ty, pt, site) =>
+    if (c.left :: (c.op.map (·.2.2)).toList).any (ctermSymbolic sc pt site) then
+      (elabConst sc pt site c).toOption.bind fun a =>
+        const4Fault sc pt site ty c (a.subst ρ)
+    else none
+
+/-- FN-3 expands a group to its binders and member signatures. Keep the
+interface's names and sites, and pass the values of just its const binders
+in interface order. Each introduction has its own substitution. -/
+def constQuestions (sc : NameScope) (ρ : List CArg) : List Rejection :=
+  localConstQuestions sc ρ ++ sc.d.header.generics.flatMap fun g =>
+    if g.kind != "interface" then [] else
+    match groupScope sc g with
+    | none => []
+    | some (_, isc) =>
+      let args := (constBinders [g]).map fun b => CArg.subst ρ (.param (constParamIndex sc.d b))
+      localConstQuestions isc args
+
+end L3
 
 -- spec CONST-1 440fdcd6e81af5d7
 -- spec CONST-1 94aa0298f20adc55
