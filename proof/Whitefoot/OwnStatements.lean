@@ -276,6 +276,7 @@ def releaseEventsFormed : List (Ev Ty) → Bool
     (match e with
      | .scopeExit scopes => decide scopes.flatten.Nodup
      | .select l _ _ is | .destructure l _ is => !l.consumes || decide is.Nodup
+     | .call _ _ _ dest true => dest.isNone
      | _ => true) &&
     (e.operands.all fun
       | .use ⟨.binding x, _ :: _⟩ .move => !((e :: es).flatMap Ev.valueWrites).contains x
@@ -320,7 +321,7 @@ def projectedMoveFits (tc : TypeCells Ty) (b : Body Ty) (act : ActId) (store : S
   | .binding x =>
     match b.decl? x, store.root? (.binding act x) with
     | some (t, .own), some (.owned v) =>
-      q.root == .binding act x && fitsTy tc t v && movePathMatches tc t v p.steps q.path &&
+      q.root == .binding act x && movePathMatches tc t v p.steps q.path &&
         later.all fun a => !a.writes || a.place.root != q.root
     | _, _ => false
   | _ => false
