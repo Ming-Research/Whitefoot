@@ -5411,6 +5411,15 @@ example {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f : Frame P}
 example : DistinctReleases → OccupiedReleases → ReleaseFixedPerEdge :=
   releaseFixedPerEdge_of_parts
 
+-- Occupancy holds in the store left by the row, independently of distinctness.
+example (frames : FramesAgree) {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f : Frame P}
+    {fn j : Nat} (hr : R.runs m st f fn j) (inputs : EdgeInputs R)
+    {store : Store} {evs : List RowEvent} {ends : List Root}
+    {rel : List (Place × (Owned → List ObjId))} {n : P}
+    (hres : R.result m st f = .ok store evs (.scopeExit ends rel n)) :
+    ∀ pw ∈ rel, store.holds pw.1 = true :=
+  occupiedReleases_of_framesAgree frames C P Ty R m st f fn j hr inputs store evs ends rel n hres
+
 example : FramesAgree → FirstEventReady → NoHoleObserved :=
   noHoleObserved_of_framesAgree
 
