@@ -1634,6 +1634,56 @@ reference there. The trace still records just the access. The two changed
 assignments must fail at function 0 node 0 and the scalar assignment in
 the same row must still realize its node.
 
+### Block D's part 5: three instances of `RowInvalidationSound` (#922)
+
+Item 922's research, on 2026-12-12, ran three programs against
+`RowInvalidationSound` as part 2 stated it, before any proof. Each meets
+every premise `premisesHold` reads, every step of its run realizes its node
+(`firstUnrealized` is `none`) and its run ends with status 0; after one row
+the frame does not agree with the state after its node (`RowEventsAgree`'s
+conclusion), because the analysis holds a reference valid that the trace has
+ended. They are the last three sections before "The release list before any
+pending release" of `proof/Fixtures/OwnershipCounterexamples.lean`. No
+correction is made: the guards state what the definitions give now. The
+`proof` check ran them on commit `5345d871e` (GitHub Actions run 48994718568,
+the first two) and on commit `701a75f6a` (run 48997840151, all three), each
+run red only at a guard whose expected value the research had guessed and
+the run's message corrected.
+
+| Instance | What runs | Why the statement fails | What it needs |
+| --- | --- | --- | --- |
+| `writeCoverAnchor` | `cur` enters a loop as `&x.0` and is rebound to `&x.1`, so the head describes it by a cover anchored at `x`; `cur^ = ...` in the body. The code is patched: the write lands at `x`, not at `x.0` | `accessMatches` reads a cover by `concretizesB`, which accepts every place under the anchor, so the patched step makes its node's accesses. `mayProperPrefix` keeps `cur` across a write at its own target (equal identities, equal suffixes), and `x` is a proper prefix of `x.0` (`coverWriteCheck` gives `(true, false)`: the write is at `x`, the trace ends `cur`) | the realization must hold an access through a reference variable to what the variable holds, as `boundRefsHeld`, `tailArgsHeld` and `argsMatch` hold a formation and an argument (`resolvePlaceWith`, `formedRefs`) |
+| `emptyUnderWrite` | `main` calls `f(&x, &x)`; `f`'s row is `writes(p^)` alone; `f` forms `r = &q^[0..0]` and assigns `p^`. The code is the lowering's. The derivation answers `.apart p q[0..0]`, a pair no caller compared (`apartOffRowIn` is 1) | `Query.holds` of `.apart` asks only that the selected places do not overlap, which an empty range meets in every store, so `ProvesHolds` admits the answer. `mayProperPrefix` keeps `r` by it, and the write of `x`, the range's base, ends `r` (`rangePathEnds`; `validAfter` gives `(true, false)`) | what `.apart` means must speak of a range's base, as the answer's ground does: the row's entries were compared whole by every caller |
+| `staleTarget` | `x` enters a loop as a range of `other`; each edge back rebinds it to `arr[0..2]` or `arr[1..3]`; the body assigns `x^[0]`, reads `y^` and forms `y = &x^[1].0` before `x` is rebound. The code is the lowering's, and the program is accepted | from the second round the head describes `x` under `arr` by a cover of identity `(8, "x")`. The edges back deliver `y` as that cover extended by `[1].0`; `y` had no location under `arr`, so `contribute` adds the location as delivered, and at the next arrival it still carries `x`'s identity, which now stands for another target. The assignment compares suffix `[0]` with `[1].0` as below one target and keeps `y`. In the third iteration `x` is `arr[1..3]` and `y` is `arr[1].0`: the write of `arr[1]` is a proper prefix of it. The findings begin `RowEventsAgree` at node 9, `FrameAgrees` at node 10 | REF-1 gives each rebound header holder a target identity of its own, so a cover a header takes for a new root is the holder's own, with no suffix; `contribute` keeps another holder's |
+
+`staleTarget` departs from no rule of the draft: [REF-1] joins a contribution
+that is no entering shape into `R.**` and gives each rebound header holder a
+distinct target identity, under which the write through `x` and `y`'s cover
+are unrelated and `y` ends [REF-2]. The model's `contribute` reads "a reset
+can add a root" as adding the delivered location whatever it is. Whether the
+compiler's checker accepts the source of `staleTarget` was not run.
+
+Read from the definitions, not run. With the three corrected, one case of
+the statement still has no proof from the invariant as it is written: a write
+through one reference variable, judged against another variable's location
+of the same target identity by their suffixes (`mayProperPrefix`'s case of
+two covers). The comparison is sound where both are read below one target,
+the selection the identity's holder had on its last arrival at the head.
+Conjunct 2 of the invariant says of a cover only that the reference lies
+under its anchor (`locSelects`), for one location of the variable's list, so
+it relates no two variables. A statement that does needs a selection for each
+identity that every valid reference's location is read below, chosen anew at
+each arrival at a head, where the head's identities take what their holders
+hold. The store holds no such selection once the holder is rebound, and a
+range holder's is a list of elements that no place below it gives back.
+`EdgeKeepsAgreement` compares two states in one store, so a selection kept
+by the store or given with the code as the symbols' values are would not
+agree on both sides of an edge into a head; one the invariant asserts to
+exist for each state does. Every other case of the statement, two paths, a
+path against a cover, two covers of different identities, a consumption, a
+marked take and a range's base, reads only `OverlapSound`, the invariant's
+conjuncts 2, 8 and 9 and the corrected meaning of `.apart`.
+
 ### Block E's corrections (#818)
 
 Block E's research found twelve programs the model accepts, each run through

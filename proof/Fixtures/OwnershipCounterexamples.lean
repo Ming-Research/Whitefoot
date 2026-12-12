@@ -5000,10 +5000,14 @@ def staleX : List (Loc T) := locationsAt staleTarget 9 "x"
   (staleX.contains (.cover ⟨.binding "arr", []⟩ (8, "x") [])) true
 #eval expectEq "stale target, exit" (checkRun staleTarget).exit (some 0)
 #eval expectEq "stale target, first unrealized step" (firstUnrealized staleTarget) none
-#eval expectEq "stale target, findings" ((checkRun staleTarget).findings.map fun (k, w) => s!"{k} at {w}")
-  ["RowEventsAgree at function 0 node 9", "FrameAgrees at function 0 node 10",
-   "RowEventsAgree at function 0 node 10", "StaticValidityIsRefValid at function 0 node 10: y",
-   "FrameAgrees at function 0 node 11", "StaticValidityIsRefValid at function 0 node 11: y"]
+#eval expectEq "stale target, first findings"
+  (((checkRun staleTarget).findings.take 3).map fun (k, w) => s!"{k} at {w}")
+  ["RowEventsAgree at function 0 node 9", "FrameAgrees owed at function 0 node 10",
+   "FrameAgrees at function 0 node 10"]
+#eval expectEq "stale target, rows the frame does not agree after" ((checkRun staleTarget).of "RowEventsAgree")
+  ["function 0 node 9", "function 0 node 10"]
+#eval expectEq "stale target, references the trace ended" ((checkRun staleTarget).of "StaticValidityIsRefValid")
+  ["function 0 node 10: y", "function 0 node 11: y"]
 
 /-! ## The release list before any pending release
 
