@@ -1,50 +1,66 @@
-//! The run phase's instruction sources ([`crate::IrBlock::sources`]): the
-//! representing step gives each instruction the source node of the value
-//! it defines, by the expanded phase's origins. A value is followed rather
-//! than an instruction's position, since the step reorders and inserts
-//! instructions within a statement.
+//! Instruction sources during representation. Moving an offset or a map
+//! key to its point of use moves its source with it. Instructions built as
+//! a group for later insertion take their source at the insertion site.
 
-use std::collections::HashMap;
+use crate::{IrBlock, IrInstruction, IrNodeId, IrValueId};
 
-use crate::{IrAnalysisInstruction, IrBlock, IrFunction, IrInstruction, IrNodeId, IrValueId};
+use super::RewriteFailure;
 
-/// The source node of each value an instruction of `function`, in the
-/// expanded phase, defines: the instruction's node, and for a call's result
-/// the call's own node.
-pub(super) fn defined(function: &IrFunction) -> HashMap<IrValueId, IrNodeId> {
-    let mut nodes = HashMap::new();
-    for block in &function.blocks {
-        for (instruction, origin) in block.instructions.iter().zip(&block.origins) {
-            match instruction {
-                IrInstruction::Analysis(analysis) => {
-                    for result in analysis.results() {
-                        nodes.insert(result, origin.node);
-                    }
-                    if let IrAnalysisInstruction::Call { result, call }
-                    | IrAnalysisInstruction::GuardedCall { result, call, .. } = analysis
-                    {
-                        nodes.insert(*result, call.site);
-                    }
-                }
-                IrInstruction::Define { result, .. } => {
-                    nodes.insert(*result, origin.node);
-                }
-                _ => {}
-            }
-        }
-    }
-    nodes
+type Sourced = (IrInstruction, Option<IrNodeId>);
+
+/// Each value with the instructions taken off the output to evaluate it.
+pub(super) type Deferred = Vec<(IrValueId, Vec<Sourced>)>;
+
+#[derive(Default)]
+pub(super) struct Output {
+    pub(super) instructions: Vec<IrInstruction>,
+    pub(super) sources: Vec<Option<IrNodeId>>,
+    pub(super) node: Option<IrNodeId>,
 }
 
-/// Gives each instruction of `block`, in the run phase, the node `defined`
-/// gives the value it defines, if any.
-pub(super) fn stamp(block: &mut IrBlock, defined: &HashMap<IrValueId, IrNodeId>) {
-    block.sources = block
-        .instructions
-        .iter()
-        .map(|instruction| match instruction {
-            IrInstruction::Define { result, .. } => defined.get(result).copied(),
-            _ => None,
-        })
-        .collect();
+impl Output {
+    pub(super) fn with_capacity(count: usize) -> Self {
+        Self {
+            instructions: Vec::with_capacity(count),
+            sources: Vec::with_capacity(count),
+            node: None,
+        }
+    }
+
+    pub(super) fn push(&mut self, instruction: IrInstruction) {
+        self.instructions.push(instruction);
+        self.sources.push(self.node);
+    }
+
+    pub(super) fn pop(&mut self) -> Option<Sourced> {
+        let instruction = self.instructions.pop()?;
+        Some((instruction, self.sources.pop().expect("each instruction has a source slot")))
+    }
+
+    pub(super) fn append(&mut self, deferred: &mut Vec<Sourced>) {
+        for (instruction, node) in deferred.drain(..) {
+            self.instructions.push(instruction);
+            self.sources.push(node);
+        }
+    }
+
+    pub(super) fn insert(&mut self, at: usize, group: Vec<IrInstruction>) {
+        self.sources.splice(at..at, std::iter::repeat_n(self.node, group.len()));
+        self.instructions.splice(at..at, group);
+    }
+}
+
+/// Instructions emitted together for a split or its chunk's entry.
+pub(in crate::lowering::rewrite) fn insert(
+    block: &mut IrBlock,
+    at: usize,
+    node: IrNodeId,
+    group: Vec<IrInstruction>,
+) -> Result<(), RewriteFailure> {
+    if at > block.instructions.len() || block.sources.len() != block.instructions.len() {
+        return Err(RewriteFailure::malformed());
+    }
+    block.sources.splice(at..at, std::iter::repeat_n(Some(node), group.len()));
+    block.instructions.splice(at..at, group);
+    Ok(())
 }

@@ -3,7 +3,7 @@
 //! each placeholder the expansion left turned into its runtime operation.
 
 use super::{
-    Capture, CaptureSource, ChunkSignature, Deferred, HelperKind, PendingHelper, Representation, RewriteFailure, lowered,
+    Capture, CaptureSource, ChunkSignature, Deferred, HelperKind, Output, PendingHelper, Representation, RewriteFailure, lowered,
     represent,
 };
 use crate::lowering::rewrite::expand::Layout;
@@ -47,7 +47,7 @@ impl Representation<'_, '_> {
     /// key set's from its table step.
     pub(super) fn hold(
         &mut self,
-        out: &mut Vec<IrInstruction>,
+        out: &mut Output,
         root: IrRootId,
         handle: IrValueId,
         key: Option<IrValueId>,
@@ -133,7 +133,7 @@ impl Representation<'_, '_> {
     /// [SHARE-2] the hold of a map's entries a statement prepares before it
     /// takes the map: the table, the key or key set, and whether it takes
     /// the whole map or only reads.
-    fn prepare_hold(&mut self, out: &mut Vec<IrInstruction>, table: &Table) -> Result<(), RewriteFailure> {
+    fn prepare_hold(&mut self, out: &mut Output, table: &Table) -> Result<(), RewriteFailure> {
         let IrTableTake::Hold {
             record,
             whole,
@@ -189,7 +189,7 @@ impl Representation<'_, '_> {
     }
 
     /// One step of an atomic statement, in the run phase.
-    pub(super) fn atomic_step(&mut self, out: &mut Vec<IrInstruction>, step: IrAtomicStep) -> Result<(), RewriteFailure> {
+    pub(super) fn atomic_step(&mut self, out: &mut Output, step: IrAtomicStep) -> Result<(), RewriteFailure> {
         if let IrAtomicStep::Take { group, .. } = &step {
             self.read_targets
                 .extend(group.targets.iter().filter(|(_, wrote)| !wrote).map(|(root, _)| *root));
@@ -411,7 +411,7 @@ impl Representation<'_, '_> {
                 };
                 let result = self.define(out, IrType::Unit, operation)?;
                 if let Some(kind) = callback {
-                    let node = self.at_node.ok_or(RewriteFailure::malformed())?;
+                    let node = out.node.ok_or(RewriteFailure::malformed())?;
                     let site = self.node(node)?.clone();
                     self.helpers.push(PendingHelper {
                         site,

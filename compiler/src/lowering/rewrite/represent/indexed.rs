@@ -6,7 +6,7 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 
-use super::{Capture, CaptureSource, ChunkSignature, Deferred, Representation, RewriteFailure, State, Storage, U64};
+use super::{Capture, CaptureSource, ChunkSignature, Deferred, Output, Representation, RewriteFailure, State, Storage, U64};
 use crate::ir::{IrIndexedProjection, IrIndexedRootReference};
 use crate::semantic::{
     CheckedPlaceRoot, CheckedPlaceStep, CheckedResolvedPlace, CheckedResolvedStep, CheckedTargetDomainObligation,
@@ -159,7 +159,7 @@ impl Representation<'_, '_> {
     /// first; or none for another place.
     pub(super) fn indexed_access(
         &mut self,
-        out: &mut Vec<IrInstruction>,
+        out: &mut Output,
         place: &IrPlace,
         deferred: &mut Deferred,
     ) -> Result<Option<(IrValueId, IrAddressed)>, RewriteFailure> {
@@ -232,10 +232,10 @@ impl Representation<'_, '_> {
                             Some(block) => ((Vec::new(), block.copies), block.referent),
                             None => {
                                 let owner_place = self.place(owner.place)?.clone();
-                                let mut out = Vec::new();
+                                let mut out = Output::default();
                                 let (address, referent) = self.owner_address(&mut out, &owner_place, state)?;
                                 let copies = self.define(&mut out, ty, IrOperation::IndexedBlocks { address })?;
-                                ((out, copies), referent)
+                                ((out.instructions, copies), referent)
                             }
                         };
                         let range_at = push(captures, &mut built, copies, ty);
@@ -253,9 +253,9 @@ impl Representation<'_, '_> {
                             ((Vec::new(), given.0), IrType::Range { element })
                         }
                         None => {
-                            let mut out = Vec::new();
+                            let mut out = Output::default();
                             let (range, ty) = self.run_range(&mut out, &place, state)?;
-                            ((out, range), ty)
+                            ((out.instructions, range), ty)
                         }
                     };
                     let range_at = push(captures, &mut built, range.0, range.1);
@@ -268,13 +268,13 @@ impl Representation<'_, '_> {
                 _ if !family.counted => None,
                 Some((_, at)) => Some(*at),
                 None => {
-                    let mut out = Vec::new();
+                    let mut out = Output::default();
                     let slice = match self.given_family(family) {
                         Some((slice, _)) => slice,
                         None => self.run_range(&mut out, &place, state)?.0,
                     };
                     let count = self.define(&mut out, U64, IrOperation::SliceMeasure { slice })?;
-                    let at = push(captures, &mut built, (out, count), U64);
+                    let at = push(captures, &mut built, (out.instructions, count), U64);
                     counts.push((family.run, at));
                     Some(at)
                 }
@@ -311,9 +311,9 @@ impl Representation<'_, '_> {
         if let Some((_, private)) = self.given_family(family) {
             return Ok((Vec::new(), private));
         }
-        let mut out = Vec::new();
+        let mut out = Output::default();
         let flag = self.define(&mut out, IrType::Bool, IrOperation::Constant(IrConstant::Bool(false)))?;
-        Ok((out, flag))
+        Ok((out.instructions, flag))
     }
 
     /// The element of a run that holds `referent`.
@@ -332,7 +332,7 @@ impl Representation<'_, '_> {
     /// then the steps to the block [PAR-2].
     fn owner_address(
         &mut self,
-        out: &mut Vec<IrInstruction>,
+        out: &mut Output,
         place: &IrPlace,
         state: &State,
     ) -> Result<(IrValueId, IrAddressed), RewriteFailure> {
@@ -360,7 +360,7 @@ impl Representation<'_, '_> {
         chunk: &ChunkSignature,
         parameters: &[IrValueId],
     ) -> Result<Vec<IrInstruction>, RewriteFailure> {
-        let mut out = Vec::new();
+        let mut out = Output::default();
         let mut copies = chunk
             .families
             .iter()
@@ -419,7 +419,7 @@ impl Representation<'_, '_> {
                 });
             }
         }
-        Ok(out)
+        Ok(out.instructions)
     }
 
     /// The leaf's copy of the block `place` lies in, in a chunk, and the
@@ -481,7 +481,7 @@ impl Representation<'_, '_> {
     /// evaluation stands in the block.
     pub(super) fn block_arguments(
         &mut self,
-        rewritten: &mut Vec<IrInstruction>,
+        rewritten: &mut Output,
         spans: &HashMap<IrValueId, (usize, usize)>,
         site: &NodePath,
         given: Vec<IrValueId>,
@@ -503,7 +503,7 @@ impl Representation<'_, '_> {
             if calls.is_empty() {
                 continue;
             }
-            let mut out = Vec::new();
+            let mut out = Output::default();
             let mut roots = Vec::new();
             let mut replaced = None;
             for call in calls {
@@ -566,12 +566,12 @@ impl Representation<'_, '_> {
                 .map(|(_, end)| end)
                 .max()
                 .or_else(|| given[argument + 1..].iter().filter_map(span).map(|(from, _)| from).min())
-                .unwrap_or(rewritten.len());
-            inserts.push((position, argument, out));
+                .unwrap_or(rewritten.instructions.len());
+            inserts.push((position, argument, out.instructions));
         }
         inserts.sort_by_key(|(position, argument, _)| std::cmp::Reverse((*position, *argument)));
         for (position, _, out) in inserts {
-            rewritten.splice(position..position, out);
+            rewritten.insert(position, out);
         }
         Ok(arguments)
     }
@@ -625,7 +625,7 @@ impl Representation<'_, '_> {
     /// type.
     fn run_range(
         &mut self,
-        out: &mut Vec<IrInstruction>,
+        out: &mut Output,
         place: &IrPlace,
         state: &State,
     ) -> Result<(IrValueId, IrType), RewriteFailure> {

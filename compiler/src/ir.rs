@@ -2068,11 +2068,10 @@ pub struct IrBlock {
     /// `instructions`; empty in the run phase.
     pub(crate) origins: Vec<IrOrigin>,
     /// In the run phase, the source node of each instruction, index-aligned
-    /// with `instructions`, in the function's node table: for an instruction
-    /// that defines a value an analysis instruction defined, that
-    /// instruction's node, and a call's own node for the call; `None` for
-    /// any other. Empty in the earlier phases, and in a block no source
-    /// instruction reaches.
+    /// with `instructions` in the function's node table. Each instruction
+    /// inherits the node of the instruction it rewrites, with a call's own
+    /// site for a call. Synthesized code without a source has `None`.
+    /// Empty in the earlier phases and in wholly synthetic blocks.
     pub(crate) sources: Vec<Option<IrNodeId>>,
     /// In the analysis phase, what each parameter stands for, index-aligned
     /// with `parameters`; empty in the run phase.

@@ -9,7 +9,7 @@ use std::cmp::Reverse;
 
 use super::expand::{CountedLoop, Layout, Outlined, OutlinedFamily, retarget};
 use super::represent::{
-    Capture, CaptureSource, ChunkBlock, ChunkFamily, FamilyCaptures, PendingHelper, PendingSplit, represent,
+    Capture, CaptureSource, ChunkBlock, ChunkFamily, FamilyCaptures, PendingHelper, PendingSplit, represent, sources,
 };
 use super::storage::Storages;
 use super::{Groups, RewriteFailure, order, validated};
@@ -396,14 +396,7 @@ pub(crate) fn complete<'c>(
         match completion {
             Completion::Kept(out) => {
                 let block = function.blocks.get_mut(split.block).ok_or(RewriteFailure::malformed())?;
-                if split.at > block.instructions.len() {
-                    return Err(RewriteFailure::malformed());
-                }
-                // The split's instructions have no source of their own.
-                if !block.sources.is_empty() {
-                    block.sources.splice(split.at..split.at, out.iter().map(|_| None));
-                }
-                block.instructions.splice(split.at..split.at, out);
+                sources::insert(block, split.at, split.node, out)?;
             }
             Completion::Refused(refused) => placed.push(splice(function, &split, *refused)?),
         }
@@ -619,17 +612,12 @@ fn splice(
         .blocks
         .get_mut(split.block)
         .ok_or(RewriteFailure::malformed())?;
-    if split.at > entered.instructions.len() {
+    if split.at > entered.instructions.len() || entered.sources.len() != entered.instructions.len() {
         return Err(RewriteFailure::malformed());
     }
     let after = entered.instructions.split_off(split.at);
-    let after_sources = if entered.sources.is_empty() {
-        Vec::new()
-    } else {
-        let after_sources = entered.sources.split_off(split.at);
-        entered.sources.extend(out.iter().map(|_| None));
-        after_sources
-    };
+    let after_sources = entered.sources.split_off(split.at);
+    entered.sources.extend(std::iter::repeat_n(Some(split.node), out.len()));
     entered.instructions.extend(out);
     let terminator = std::mem::replace(
         &mut entered.terminator,
