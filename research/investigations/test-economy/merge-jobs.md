@@ -785,3 +785,60 @@ against the old checker and the target passed every time.
 
 The second caller also improved in both orders. This test ran alone.
 The timings exclude contention from other tests in part 3.
+
+### Cold unit jobs with the ordered walk on December 12
+
+[Run 48972160111](https://github.com/Ming-Research/Whitefoot/actions/runs/48972160111)
+at `46fdcf6dd` repeated the first cold comparison with the candidate
+listed first. The eight jobs used separate runners with Ubuntu 24.04
+image 20261129.29.1. Each log confirmed checkout of `b98b807f7` or
+`9312f884d`. Both revisions used the same test inputs and production
+compiler. The candidate combined reader grouping, the 2,3,4 cycle,
+local ThinLTO off and the ordered case walk. All steps passed on
+attempt 1, including the budget verdict and JUnit upload. The times
+use the same definitions as the first comparison. The separate
+certificate experiment above is outside the four jobs of each arm.
+
+| Arm | Part | Job | CPU | Job s | Build | Tests | Other | Passes |
+|---|---:|---|---|---:|---:|---:|---:|---:|
+| Baseline | 1 | 150625210726 | 6975P-C | 324 | 206.61 | 94.01 | 23.38 | 931 |
+| Baseline | 2 | 150625210862 | 9V45 | 266 | 167.76 | 86.00 | 12.24 | 931 |
+| Baseline | 3 | 150625210910 | 7763 | 453 | 257.62 | 180.17 | 15.21 | 931 |
+| Baseline | 4 | 150625210728 | 6975P-C | 338 | 193.53 | 120.74 | 23.73 | 930 |
+| Candidate | 1 | 150625210953 | 8573C | 294 | 190.36 | 86.92 | 16.72 | 11 |
+| Candidate | 2 | 150625210856 | 6975P-C | 273 | 156.12 | 90.95 | 25.93 | 1266 |
+| Candidate | 3 | 150625210945 | 7763 | 305 | 190.29 | 96.39 | 18.32 | 1223 |
+| Candidate | 4 | 150625210788 | 8573C | 227 | 153.78 | 59.59 | 13.63 | 1223 |
+
+The maximum fell from **453 to 305 s**. Part 3 on EPYC 7763 was
+longest on both sides. The sum fell from 1,381 to 1,099 s (23.02 to
+18.32 job-minutes). Build totals fell from 825.52 to 690.55 s and
+tests from 480.92 to 333.85 s. Other time rose from 74.56 to 74.60 s.
+Part 2 took 7 s longer, including 13.69 s more outside the two stages.
+Only part 3 matched CPU models. These are observed family totals,
+and the difference between the two cold comparisons cannot isolate
+the worker change. The two order comparisons above measure it directly.
+
+Each JUnit file's test names matched the logged passes for its job.
+Neither arm had failures, errors or skips. Sorting each four-file
+union without deduplication gave exactly the 3,723 distinct names in
+the unfiltered libtest listing from job 150617848164. The only change
+under `compiler/` or `tests/` since that listing at `243c175c3` in
+the candidate was the body and comment of `over_cases`. All eleven
+corpus readers ran in part 1, all 43 pinned repair tests in part 2
+and the separate certificate check in part 3.
+
+Keep the change under the unit comparison criteria. Part 3 spent
+286.68 s building and testing and 18.32 s on the rest, finishing
+5 s above 300 s. The longest individual test there was
+`generated_flows_close_incrementally_like_the_complete_closure`
+at 26.006 s, overlapping other tests. This comparison establishes
+no five-minute bound. The later main merge at `95ee9bcc1` added
+three conformance cases and edited a fourth. Both timed revisions
+precede those inputs.
+
+All eight jobs stayed within the existing stage budgets. The build,
+unit part and combined check keep their existing labels. No CPU class
+has the 20 runs of the new execution needed to tighten those rows.
+`recompute` in `.github/recompute-time-budgets.py` leaves a row
+unchanged when no class qualifies.
