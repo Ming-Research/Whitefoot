@@ -50,7 +50,7 @@ private theorem site (a : Turn J V m x) (q : Quiet m n) (empty : x.pending = [])
       let p := startMembers base x.id x.origin c.sites cs x.reach 0 xs
       StrandStep.next (p.1.setStrand { tick x with mode := .joining p.2 cs pt }) es
       else _) = _ at h
-    rw [if_pos take, e] at h
+    rw [ite_eq_left take, e] at h
     cases h
     refine a.launch q full rfl rfl a.loc.frames empty a.active rfl ?_
     intro i hi
@@ -70,18 +70,18 @@ private theorem site (a : Turn J V m x) (q : Quiet m n) (empty : x.pending = [])
       (g.trans grow).trans (.sameLists qe.origins qe.members)
     have objects : (v.emit x.id events).objects = n.objects := by
       unfold Machine.emit; split <;> exact ho
-    have caller : Frames m x.id ({ f with point := pt } :: fs) := by
+    have caller : Frames m x.id ({ f with point := pt, origin := x.origin } :: fs) := by
       have all := a.loc.frames
       rw [stack] at all
       intro b hb
       rcases List.mem_cons.mp hb with rfl | mem
-      · exact all f List.mem_cons_self
+      · exact a.route
       · exact all b (List.mem_cons_of_mem _ mem)
-    rw [if_neg take] at h
+    rw [ite_eq_right take] at h
     change (let p := inOrderMembers base x.origin c.sites 0 xs
             StrandStep.next ((p.1.emit x.id ((p.2.zip xs).flatMap fun (b, (_, args)) =>
               bindEvents b.act args)).setStrand
-                { tick x with frames := p.2 ++ { f with point := pt } :: fs }) es) = _ at h
+                { tick x with frames := p.2 ++ { f with point := pt, origin := x.origin } :: fs }) es) = _ at h
     rw [e] at h
     cases h
     refine a.ordered q finish (qe.strands.trans hs) objects (fs := frames) ?_ caller rfl rfl rfl empty
@@ -115,7 +115,7 @@ private theorem spawn (a : Turn J V m x) (q : Quiet m n) (empty : x.pending = []
     rw [stack] at all
     intro g hg
     rcases List.mem_cons.mp hg with rfl | mem
-    · exact all f List.mem_cons_self
+    · exact a.route
     · exact all g (List.mem_cons_of_mem _ mem)
   · unfold Machine.emit; split <;> rfl
 
@@ -159,7 +159,9 @@ theorem row_control (a : Turn J V m x) (q : Quiet m n) (empty : x.pending = [])
     · intro b hb
       rcases List.mem_cons.mp hb with rfl | mem
       · exact a.route
-      · exact here _ rfl _ mem
+      · rcases List.mem_cons.mp mem with rfl | rest
+        · exact a.route
+        · exact tail _ rest
   | ret =>
     simp only [applyControl] at h
     split at h <;> try contradiction
@@ -191,7 +193,7 @@ theorem row_control (a : Turn J V m x) (q : Quiet m n) (empty : x.pending = [])
     split at h <;> try contradiction
     rename_i v hv
     cases h
-    exact a.count (q.trans (quiet_create hv)) bound rfl rfl (here _ rfl) empty
+    exact a.count (q.trans (quiet_create hv)) bound rfl rfl (here _ eo.symm) empty
   | share =>
     simp only [applyControl] at h
     split at h <;> try contradiction
@@ -227,6 +229,7 @@ theorem row_control (a : Turn J V m x) (q : Quiet m n) (empty : x.pending = [])
   | atomicBegin =>
     simp only [applyControl] at h
     split at h <;> try contradiction
+    split at h <;> try contradiction
     rename_i v hv
     cases h
     exact a.quiet (q.trans (quiet_begin hv)) rfl rfl a.loc.frames empty
@@ -251,13 +254,13 @@ theorem row_control (a : Turn J V m x) (q : Quiet m n) (empty : x.pending = [])
     rename_i v hv
     cases h
     exact a.count ((q.trans (quiet_emit _ _ _)).trans (quiet_write hv)) bound rfl rfl
-      (here _ rfl) empty
+      (here _ eo.symm) empty
   | input =>
     simp only [applyControl, eo] at h
     split at h <;> try contradiction
     rename_i v hv
     cases h
-    exact a.count (q.trans (quiet_write hv)) bound rfl rfl (here _ rfl) empty
+    exact a.count (q.trans (quiet_write hv)) bound rfl rfl (here _ eo.symm) empty
   | endExecution =>
     cases h
     apply a.unchanged

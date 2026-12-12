@@ -19,7 +19,7 @@ private theorem find_counts (l : List (StrandId × Counts)) {a : StrandId} (ne :
   | cons h l ih =>
     by_cases e : h.1 = o
     · simp [e, Ne.symm ne, ih]
-    · simp only [List.filter_cons, bne_iff_ne, if_pos e, List.find?_cons, ih]
+    · simp only [List.filter_cons, bne_iff_ne, ite_eq_left e, List.find?_cons, ih]
 
 theorem set_same (m : Machine P) (c : Counts) {a : StrandId} (ne : a ≠ o) :
     (m.setCounts o c).counts a = m.counts a := by
