@@ -3736,6 +3736,26 @@ def fieldsAt (r : Bool) : ArrivalAt stSetting :=
     covered old (a r) v0 && covered finalState (left r) v0 &&
     valueOf finalState v0 "old" == some 7 && valueOf finalState v0 "new" == some 9
 
+-- A clause using both stores must not reuse p's unchanged root
+-- version for the unprotected current read. Give the new input only
+-- to the current replacement. Its entry leg must still read 7.
+def pairedObservation (r : Bool) (actual : Int) : Bool :=
+  let st := after r
+  let (t, m) := st.valuesFor ["p"] (before r).rootVer
+  (m.deref "p").any fun name =>
+    let w := (v r).supply [(name, some (.owned (arrV [3, actual])))]
+    let f := frameOf stSetting t (evalAll stSetting w t) (left r).entry (left r).store (left r).history
+    let current := Term.index (deref "p") (lit 1)
+    let initial := Term.index (.deref (.entry (n "p"))) (lit 1)
+    let s := Stated.rel (.cmp .lt initial current)
+    (s.checkedValues stSetting m).any (decideStated setting f) &&
+      evalInt setting f (Term.toValues m [] current) == some 9 &&
+      evalInt setting f (Term.toValues m [] initial) == some 7
+
+#guard pairedObservation false 9
+#guard pairedObservation true 9
+#guard !pairedObservation false 7 && !pairedObservation true 7
+
 end OverlappingActuals
 
 /-! ## An entry selection whose index depends on a returned field
