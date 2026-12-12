@@ -6,34 +6,14 @@
 //! function from its analysis phase to the run phase, and in a build with
 //! debug assertions the validator checks each step's output.
 
-use crate::{
-    CallGrain, CompilerLimits, OverlapLowering, RecursionBudget, SourceInput, compile_with_overlap,
-};
+use crate::lowering::tests::OVERLAP_MODES;
+use crate::{CompilerLimits, SourceInput, compile_with_overlap};
 
 /// Each overlap lowering `whitefootc` selects: plain, `--par` with and
 /// without the call grain, and the recursion-budget and sequential-refusal
 /// controls.
-const MODES: [OverlapLowering; 6] = [
-    OverlapLowering::Off,
-    OverlapLowering::On,
-    OverlapLowering::OnWithCallGrain,
-    OverlapLowering::OnWithSequentialRefusal {
-        call_grain: CallGrain::WorkUnit,
-    },
-    OverlapLowering::OnWithRecursionBudget {
-        budget: RecursionBudget::Off,
-        call_grain: CallGrain::Every,
-        sequential_refusal: true,
-    },
-    OverlapLowering::OnWithRecursionBudget {
-        budget: RecursionBudget::RuntimeDerived,
-        call_grain: CallGrain::WorkUnit,
-        sequential_refusal: false,
-    },
-];
-
 fn compiles_in_every_mode(name: &str, source: &[u8]) {
-    let failures: Vec<String> = MODES
+    let failures: Vec<String> = OVERLAP_MODES
         .iter()
         .filter_map(|overlap| {
             compile_with_overlap(
