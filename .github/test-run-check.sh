@@ -889,8 +889,10 @@ PAYLOAD
     trap 'kill -TERM "$owner" 2>/dev/null || :; wait "$owner" 2>/dev/null || :' EXIT
     appears "$WINDOWS_TEST_NATIVE_PID"
     appears "$WINDOWS_TEST_PROGRAM_PID"
+    mv "$dir/lock" "$dir/released-lock"
     status=0
     perl "$runner" competing true > "$dir/competing.log" 2>&1 || status=$?
+    mv "$dir/released-lock" "$dir/lock"
     test "$status" -eq 75
     kill -TERM "$owner"
     status=0
