@@ -3172,6 +3172,109 @@ def checkHandoffClaim (write : Bool) : IO Unit := do
 #eval checkHandoffClaim true
 #eval checkHandoffClaim false
 
+/-! ## Capturing another reference read by the tail call
+
+The reference argument is p^, but reading the scalar argument r^ also
+reads r, which names y.0. Copying r into the first temporary leaves it
+pointing into this activation. The transfer binds p to y.0, then overwrites
+y, invalidating the new record for p [FN-10, REF-2]. -/
+
+def captureArgs (prime : Bool) : Lowered :=
+  let capture : Ev T := .call 1 [.ref (via "p"), .own (bare (B "y")),
+    .own (bare (via "r")), .own (lit (bool false))] [] none true
+  { prog := [{
+      locals := [("x", "u64", .own)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (u 1)))] [1],
+        nd [.call 1 [.ref (B "x"), .own (lit (strct [u 2, u 3])), .own (lit (u 0)),
+          .own (lit (bool true))] [] none false] [2],
+        nd [.scopeExit [["x"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("p", "u64", .ref), ("y", "Pair", .own), ("z", "u64", .own), ("more", "bool", .own)],
+      locals := [("r", "u64", .ref)], row := [rowReads "p"],
+      nodes := [
+        nd [.branch (B "more")] [1, 5],
+        nd [.formRef "r" (at_ "y" [.field 0])] [2],
+        nd (if prime then [capture] else []) [3],
+        nd [capture, .scopeExit [["p", "y", "z", "more", "r"]]] [4],
+        nd [.transfer 1 4] [],
+        nd [.scopeExit [["p", "y", "z", "more"]]] [6],
+        nd [retUnit] []] }] }
+
+def copiedLocalArg : Lowered :=
+  { captureArgs false with patch := [((1, 3), patchRow (fun q v =>
+      match q with
+      | ⟨.binding a x, []⟩ => if x == tempName "arg" 0 then .ref ⟨.binding a "y", [0]⟩ else v
+      | _ => v) id)] }
+
+#eval checkRebuild "capture p while reading r" (captureArgs false) []
+#guard premisesHold copiedLocalArg
+#guard (match stepAt copiedLocalArg (1, 3) with
+  | some (m, f, .ok store _ _) =>
+    heldTargets m.store (.binding f.act "p") == [Place.binding ([], 0) "x"] &&
+    heldTargets store (.binding f.act (tempName "arg" 0)) == [⟨.binding f.act "y", [0]⟩]
+  | _ => false)
+#guard (match stepAt copiedLocalArg (1, 4), nodeAt? cells copiedLocalArg.prog copiedLocalArg.pr 1 4,
+    stepAfter copiedLocalArg (1, 4) with
+  | some (m, f, .ok store _ _), some (c, _, node), some (after, g) =>
+    let p := Root.binding f.act "p"
+    entryHeld c store f.act node.evs && transferLeaves c m.store store f.act node.evs &&
+    g.point == (1, 0) && heldTargets store p == [⟨.binding f.act "y", [0]⟩] &&
+    lastBind after.trace p != lastBind m.trace p && !refValid after.trace p
+  | _, _, _ => false)
+#eval expectEq "a reference copied from another operand" (firstUnrealized copiedLocalArg)
+  (some "function 1 node 3: what it leaves")
+
+/-- A claim needs an old value. The first capture fills the temporaries,
+so these probes exercise the shared step premises independently of the
+separate release theorem's requirement that every capture lead to a transfer. -/
+def claimAtCapture (i : Nat) (write : Bool) : Lowered :=
+  { captureArgs true with patch := [((1, 3), claimWholeWrite (tempName "arg" i) write)] }
+
+def checkCaptureClaim (write : Bool) : IO Unit := do
+  let L := claimAtCapture 0 write
+  let claimed := match stepAt L (1, 3) with
+    | some (_, f, .ok _ evs _) =>
+      let arg := Root.binding f.act (tempName "arg" 0)
+      (RowEvent.accesses evs).any (fun a => a.claim && a.place == ⟨arg, []⟩) &&
+        !evs.any (fun | .refBind r _ _ => r == arg | _ => false)
+    | _ => false
+  expectEq "claim without a binding record" claimed true
+  expectEq "a claim at a reference argument" (premisesHold L, firstUnrealized L, (checkRun L).exit)
+    (true, some "function 1 node 3", some 0)
+
+#eval checkCaptureClaim true
+#eval checkCaptureClaim false
+#guard (checkRun (claimAtCapture 2 true)).findings.isEmpty
+
+/-- The empty ranges have the same elements. Only their bases distinguish
+the two references read by the capture. -/
+def emptyRangeArgs : Lowered :=
+  { prog := [{
+      locals := [("a", "Array<u64>", .own), ("b", "Array<u64>", .own)],
+      nodes := [
+        nd [.init "a" (.leaf (lit (full [u 1]))), .init "b" (.leaf (lit (full [u 2])))] [1],
+        nd [.call 1 [.ref (at_ "a" [.range "Array<u64>" 0 0]), .ref (at_ "b" [.range "Array<u64>" 0 0]),
+          .own (lit (bool true))] [] none false] [2],
+        nd [.scopeExit [["a", "b"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("p", "Range<u64>", .ref), ("q", "Range<u64>", .ref), ("more", "bool", .own)],
+      nodes := [
+        nd [.branch (B "more")] [1, 3],
+        nd [.call 1 [.ref (via "p"), .ref (via "q"), .own (lit (bool false))] [] none true,
+          .scopeExit [["p", "q", "more"]]] [2],
+        nd [.transfer 1 3] [],
+        nd [.scopeExit [["p", "q", "more"]]] [4],
+        nd [retUnit] []] }],
+    facts := [(0, .le 0 0), (0, .leLen 0 (B "a")), (0, .leLen 0 (B "b"))] }
+
+#eval checkRebuild "capture two empty ranges" emptyRangeArgs []
+#eval expectEq "capture with the other empty range's base" (firstUnrealized
+  { emptyRangeArgs with patch := [((1, 1), patchRow (fun q v =>
+    match q with
+    | ⟨.binding _ x, []⟩ => if x == tempName "arg" 0 then .range (Place.binding ([], 0) "b") [] else v
+    | _ => v) id)] }) (some "function 1 node 1: what it leaves")
+
 /-- A claim can still replace a scalar while the same node binds r to y. -/
 def scalarBesideRef : Lowered :=
   { prog := [{
@@ -3214,6 +3317,41 @@ def deadReferent : Lowered :=
 #eval expectEq "use of the sibling after a field move" (trailAt deadReferent (0, 2))
   [(2, true), (1, false), (0, false)]
 #eval expectEq "referent step on a consumed owner" (premisesHold deadReferent) false
+
+/-! ## Passing a reference after the owner has been released
+
+The callee's row does not reach p. Neither passing the reference nor
+executing the body reads its target, but the new frame still needs it. -/
+
+def referentArg (update dead : Bool) : Lowered :=
+  let arg : Arg T := .ref (if dead then via "h" [.field 1] else via "r")
+  let call : Ev T := if update then .update (B "n") 1 [arg] []
+    else .call 1 [.own (lit (u 0)), arg] [] (some "n") false
+  { prog := [{
+      locals := [("h", "Outer", .own), ("i", "Inner", .own), ("r", "u64", .ref),
+                 ("x", "u64", .own), ("n", "u64", .own)],
+      nodes := [
+        nd [.init "h" (.agg false 0 [lit (strct [u 1]), lit (u 2)]), .init "x" (.leaf (lit (u 3)))] [1],
+        nd [.init "i" (.leaf (mv (at_ "h" [.field 0]))), .scopeExit []] [2],
+        nd ([.formRef "r" (B "x")] ++ if update then [.init "n" (.leaf (lit (u 0)))] else []) [3],
+        nd [call] [4],
+        nd [.scopeExit [["h", "i", "r", "x", "n"]]] [5],
+        nd [retStatus 0] []] },
+    { params := [("v", "u64", .own), ("p", "u64", .ref)], result := some "u64",
+      nodes := [nd [.ret (some (.leaf (bare (B "v")))) none] []] }] }
+
+def checkReferentArg (update : Bool) : IO Unit := do
+  let L := referentArg update true
+  let r := checkRun L
+  let label := if update then "update" else "call"
+  expectEq (label ++ " passes a missing field") (accepted cells L.pr L.prog, premisesMissed L,
+    realizedThroughout r, (r.of "FrameAgrees").head?, (r.of "ValidReferenceExists").head?)
+    (true, [], true, some "function 1 node 0", some "function 1 node 0: p")
+  expectEq (label ++ " through a dead owner") (premisesHold L, unformedNodes L) (false, [(0, 3)])
+  checkRebuild (label ++ " through a valid alias") (referentArg update false) []
+
+#eval checkReferentArg false
+#eval checkReferentArg true
 
 /-! ## A successor edge that does not go forward
 
