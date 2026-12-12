@@ -1045,6 +1045,30 @@ single committed successor. The first ordinary step uses the restored
 position and the source premises at that successor. A successful
 join alone supplies no such premises.
 
+### A handle selected after an inner join (#1131)
+
+Does protecting a frozen object's value from steps outside the starter
+suffice for the storage comparison in `JoinOrdered.control`? The frozen
+case of `MemberStorage` follows a handle from any frame, including through
+a reference whose target the frame never reads. `OutsidePreserves` tests
+the place being compared. The binding that holds the handle and the
+object's value are different places [EXEC-2].
+
+Compare two schedules of `JoinHandle.script` in
+`proof/Fixtures/MemberOrigins.lean`. The starter gives one handle to its
+only child. The starter and an outer sibling have references to the
+binding holding the other handle. Only the sibling uses its reference.
+In one schedule it ends that handle between the inner launch and the
+child's release. In the control it takes no step. Run the child alone
+from the inner launch and the starter alone from the outer launch.
+
+Reject the proposed comparison if the child cleans up the object, the
+starter alone still selects its value at the continuation and the outer
+sibling changed only the handle binding. A missing launch, a stuck step,
+a failed premise or a difference in the control would invalidate this
+witness. Check the finite runs separately from the argument about all
+paths to the same machine and the quantifiers of the shared statements.
+
 ### The active rule at the time of the investigation
 
 The active specification reads the same way (read on 2026-12-07, not run).

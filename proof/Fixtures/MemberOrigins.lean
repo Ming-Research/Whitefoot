@@ -313,6 +313,101 @@ def guardSource (viaState : Bool) : Bool :=
 #guard guardSource true
 #guard guardSource false
 
+/-! ## A frozen object at the return from an inner site (#1131) -/
+
+namespace JoinHandle
+
+def other := v ([], 0) "b"
+
+/-- The starter keeps a reference to b without reading it. Its only child
+ends the handle it received by value. The outer sibling ends b. -/
+def script : Script := ⟨[
+  [ fun a => .finish (.create .frozen Owned.handles (u8 3) (v a "h") (0, 1)),
+    fun a => .read (v a "h") (handleOf fun o => .finish (.share o other (0, 2))),
+    fun a => .consume (v a "h") fun h =>
+      .finish (.overlap [((1, 0), [("h", h), ("r", .ref other)]),
+                         ((2, 0), [("r", .ref other)])] [] (0, 3)),
+    fun _ => .finish (.ret none) ],
+  [ fun a => .consume (v a "h") fun h =>
+      .finish (.overlap [((3, 0), [("h", h)])] [] (1, 1)),
+    fun _ => .finish (.ret none) ],
+  [ fun a => .read (v a "r") fun r =>
+      match r with
+      | .ref p => .finish (.scopeExit [] [(p, Owned.handles)] (2, 1))
+      | _ => .outside "missing reference to b",
+    fun _ => .finish (.ret none) ],
+  [ fun a => .finish (.scopeExit [] [(v a "h", Owned.handles)] (3, 1)),
+    fun _ => .finish (.ret none) ]
+]⟩
+
+def sites : Sites :=
+  { view := fun o _ => if o.isEmpty then .run [{ accesses := [] }, { accesses := [wr ["b"]] }]
+                       else .loop { accesses := [] }
+    place := fun _ _ _ p => if p == ["b"] then some other else none }
+
+def outer : List StrandId := [[], [], []]
+def inner := outer ++ [[0]]
+def beforeJoin (ends : Bool) :=
+  inner ++ (if ends then [[1], [1]] else []) ++ List.replicate (if ends then 5 else 3) [0, 0]
+
+#guard (sites.view [] 0).permits pathJudges && (sites.view [0] 0).permits pathJudges
+#guard obligationsSoundB pathJudges sites script takeAll outer.length
+#guard [true, false].all fun ends =>
+  let path := beforeJoin ends ++ [[0]]
+  (List.range (path.length + 1)).all fun i =>
+    (afterSteps script takeAll (path.take i)).any fun m =>
+      sitesAtChoice takeAll pathJudges sites script m && coveredInB sites m &&
+        rowsStayLocalAt script takeAll m && handlesCountedAt m
+
+-- The child alone returns without releasing the object. In the actual
+-- execution with both ends, the child's cleanup consumes the frozen root.
+#guard (afterSteps script takeAll inner).any fun start =>
+  (alone script takeAll.solo [0, 0] 3 start).getLast?.any fun child =>
+    (child.strand? [0, 0]).any (·.completed) && child.liveRoot firstObject objectValue.root &&
+    (afterSteps script takeAll (beforeJoin true)).any fun m =>
+      (waitingAtJoin m [[0, 0]]).isNone && (m.store.get? other).isNone &&
+      (m.store.get? objectValue).isNone && m.trace.toList.zipIdx.any fun (e, i) =>
+        e.origin == [0, 0] && e.kind == .access consumedObject && m.objectReleaseAt i
+
+def inOrder : Option (Machine Pt) := do
+  let start ← afterSteps script takeAll outer
+  (alone script takeAll.solo [0] 4 start).getLast?
+
+def resumed (m : Machine Pt) : Bool :=
+  (m.strand? [0]).any fun t =>
+    !t.completed && t.pending.isEmpty && (t.mode matches .run) &&
+      t.frames.map (fun f => (f.point, f.act)) == [((1, 1), ([0], 0))] &&
+      !m.store.acts.contains ([0, 0], 0)
+
+#guard inOrder.any fun u =>
+  resumed u && u.liveRoot firstObject objectValue.root &&
+    heldSame (u.store.root? (.binding ([0], 0) "r")) (some (.ref other)) &&
+    heldSame (u.store.get? other) (some (.owned (.handle firstObject))) &&
+    heldSame (u.store.get? objectValue) (some (.owned (u8 3)))
+
+-- The isolated frame can select the object even if its next row is a return.
+example (u : Machine Pt) (s : Strand Pt) (f : Frame Pt) (frame : f ∈ s.frames)
+    (refers : u.store.root? (.binding f.act "r") = some (.ref other))
+    (has : u.store.get? other = some (.owned (.handle firstObject))) :
+    MemberStorage u s objectValue := by
+  refine ⟨f, frame, .selected (p := other) trivial ?_ has ?_ (.inl ⟨([], 0), "b", rfl⟩)⟩
+  · intro _ _ _
+    exact .inr (.inr ⟨u.store, by simp, "r", .ref other, refers, other, by decide, by decide⟩)
+  · simp [Held.handleList, Owned.handles]
+
+def agrees (ends : Bool) : Option Bool := do
+  let m ← afterSteps script takeAll (beforeJoin ends)
+  let next ← stepBy script takeAll m [0]
+  let u ← inOrder
+  if resumed next && resumed u then
+    some (heldSame (next.store.get? objectValue) (u.store.get? objectValue))
+  else none
+
+#guard agrees false == some true
+#guard agrees true == some true
+
+end JoinHandle
+
 /-! ## A word access between the end of life and the queued release -/
 
 def wordPlace : Place := ⟨.word firstObject, []⟩
