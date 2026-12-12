@@ -3050,8 +3050,10 @@ contributor to the cold delay. The rest of the first-pass cost in run
 `measure-build-cache.sh` reads the Clang named by `MEASURE_CLANG`, defaulting
 to `/usr/bin/clang`. The self-test supplies a stand-in, checks that another
 version gives another key and requires that removing Clang from the key
-triggers that assertion. Jobs that need the real Clang still pay for their
-own first read.
+triggers that assertion. In run 48962335610, the intended fault triggered
+the assertion and the self-test rejected an unrelated early exit as evidence
+of that fault. Jobs that need the real Clang still pay for their own first
+read.
 
 **The stage after the change.** The same job as above, thirty machines (run
 48529678685, commit `2088c4882`, the gate's steps before the stage):
