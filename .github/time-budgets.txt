@@ -187,6 +187,7 @@ windows-sched-deque             -          -          -          -           -  
 windows-sched-cpu-policy        -          -          -          -           -           -      10
 windows-sched-startup           -          -          -          -           -           -      10
 windows-default-route           -          -          -          -           -           -      10
+windows-adapter-probe           -          -          -          -           -           -      10
 windows-bounded-send            -          -          -          -           -           -      10
 windows-bounded-connect         -          -          -          -           -           -      65
 windows-ordinary-values         -          -          -          -           -           -      10
