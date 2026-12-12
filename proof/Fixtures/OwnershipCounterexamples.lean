@@ -4033,6 +4033,20 @@ def lengthArgumentTyped (tc : TypeCells T) : Bool :=
 #guard !fitsTy cells "Pair" (u 1)
 #guard !lengthArgumentTyped { cells with word := "Pair" }
 
+/-- The abstract cells can give a type both an element and a scalar
+or handle classification. In either case a value without a descriptor
+fits the base type. Such a type cannot justify a length argument. -/
+def scalarBaseCells : TypeCells T :=
+  { cells with primitive := fun t => t == "Ring<u64>" || cells.primitive t }
+def handleBaseCells : TypeCells T :=
+  { cells with handle := fun t => t == "Ring<u64>" || cells.handle t }
+
+#guard fitsTy scalarBaseCells "Ring<u64>" (u 1)
+#guard fitsTy handleBaseCells "Ring<u64>" (.handle ([], 0))
+#guard !lengthArgumentTyped scalarBaseCells
+#guard !lengthArgumentTyped handleBaseCells
+#guard !lengthArgumentTyped { cells with elem := fun _ => none }
+
 #guard judgedPremisesHold ringSlotsArg
 #guard paramMisfitAt ringSlotsArg (1, 0) "p" "u64"
 #eval expectEq "ringSlotsArg's first unrealized step" (firstUnrealized ringSlotsArg)
