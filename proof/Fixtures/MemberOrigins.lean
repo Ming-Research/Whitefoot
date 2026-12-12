@@ -453,6 +453,141 @@ def checkWordGuard (viaHandle : Bool) : Bool :=
 #guard checkWordGuard false
 #guard checkWordGuard true
 
+/-! ## A call with a private cell and a verdict result -/
+
+-- Callable 2 takes no arguments and returns type 3, a verdict.
+def verdictJudges : Judges Path' :=
+  { wordJudges with
+    nodes := wordJudges.nodes ++ [.callable 2, .type 3]
+    next := fun n => if n == .callable 2 then [.type 3] else wordJudges.next n }
+
+def verdictSites := oneSite [{ accesses := [], calls := [.callable 2] }, { accesses := [] }]
+
+def privateVerdict (escape : Bool) : Script := ⟨[
+  [ fun _ => .finish (.overlap [((1, 0), []), ((2, 0), [])] [] (0, 1)),
+    fun _ => .finish (.ret (some (statusOwned 0))) ],
+  [ fun a => .finish (.call (3, 0) [] (some (v a "answer")) (1, 1)),
+    fun a => .read (v a "answer") fun h =>
+      if heldSame (some h) (some (.owned (u8 1))) then .finish (.ret none)
+      else .outside "wrong verdict" ],
+  [ fun _ => .finish (.ret none) ],
+  [ fun a => .finish (.create .word Owned.handles (u8 0) (v a "cell") (3, 1)),
+    fun a => .read (v a "cell") (handleOf fun o =>
+      .claim ⟨.word o, []⟩ (claimWith 1) fun _ =>
+        .read ⟨.word o, []⟩ fun h => .write (v a "verdict") h (.finish (.goto (3, 2)))),
+    fun a => if escape then .read (v a "cell") (handleOf fun o =>
+        .finish (.share o outerC (3, 3)))
+      else .finish (.scopeExit [] [(v a "cell", Owned.handles)] (3, 3)),
+    fun a => .read (v a "verdict") fun h =>
+      match h with
+      | .owned x => .finish (.ret (some x))
+      | _ => .outside "missing verdict" ]
+]⟩
+
+#guard (verdictSites.view [] 0).permits verdictJudges
+#guard [takeAll, ({} : Env)].all fun env =>
+  let r := run (privateVerdict false) env
+  let m := machineOf r
+  exitOf r == some 0 && !races m.trace && handlesCountedAt m &&
+    (m.obj? ([0], 0)).any fun ob => !ob.live && ob.claims == 1 && ob.handles == 0
+#guard premisesHold verdictJudges verdictSites (privateVerdict false) {}
+#guard premisesHold verdictJudges verdictSites (privateVerdict false) takeAll
+#guard obligationsSoundB verdictJudges verdictSites (privateVerdict false) takeAll 1
+
+-- The id still has the member's prefix when a second handle escapes.
+-- Test site correspondence separately from the row's binding locality.
+#guard (afterSteps (privateVerdict true) takeAll [[], [0], [0], [0], [0]]).any fun m =>
+  heldSame (m.store.get? outerC) (some (.owned (.handle ([0], 0)))) && handlesCountedAt m &&
+    !sitesFaithfulAt verdictJudges verdictSites (privateVerdict true) m
+
+/-! ## A guard reads after its header, including on a retry -/
+
+-- The machine can use a claim on X to transfer the only handle of W.
+-- The second context restores X, optionally claims W to force a retry,
+-- and ends W's life. The guard still has W's identity in its header.
+def guardTransfer (retry : Bool) : Script := ⟨[
+  [ fun a => .finish (.create .word Owned.handles (u8 0) (v a "w") (0, 1)),
+    fun a => .finish (.create .word Owned.handles (u8 0) (v a "x") (0, 2)),
+    fun a => .finish (.create .shared Owned.handles (u8 0) (v a "s") (0, 3)),
+    fun a => .read (v a "x") (handleOf fun x => .finish (.share x (v a "x2") (0, 4))),
+    fun a => .consume (v a "x2") fun h => .finish (.start (1, 0) [("x", h)] none (0, 5)),
+    fun a => .read (v a "w") (handleOf fun w => .consume (v a "w") fun h =>
+      .read (v a "x") (handleOf fun x => .claim ⟨.word x, []⟩ (fun _ => some h) fun _ =>
+        .read (v a "s") (handleOf fun s => .finish (.atomicBegin s
+          { words := [⟨.word w, []⟩], test := fun _ => .result false } (0, 6))))),
+    fun _ => .finish (.atomicEnd (0, 7)), fun _ => .finish (.ret none) ],
+  [ fun a => .read (v a "x") (handleOf fun x =>
+      .claim ⟨.word x, []⟩ (fun _ => some (.owned (u8 0))) fun h =>
+        .write (v a "w") h (.finish (.goto (1, 1)))),
+    fun a =>
+      let release : Row Pt := .finish (.scopeExit [] [(v a "w", Owned.handles)] (1, 2))
+      if retry then .read (v a "w") (handleOf fun w =>
+        .claim ⟨.word w, []⟩ (claimWith 1) fun _ => release)
+      else release,
+    fun _ => .finish (.ret none) ]
+]⟩
+
+def atGuardRead (retry : Bool) : List StrandId :=
+  List.replicate 6 [] ++ (if retry then [[], [0], [0], []] else [[0], [0]]) ++ [[0], [0]]
+
+def lateGuardRace (retry : Bool) : Bool :=
+  let c := guardTransfer retry
+  let sched := atGuardRead retry
+  let allSteps := sched ++ [[], [0]]
+  ((List.range (allSteps.length + 1)).all fun i =>
+    (afterSteps c {} (allSteps.take i)).any handlesCountedAt) &&
+  ((afterSteps c {} sched).any fun m =>
+    (m.obj? firstObject).any (fun ob => !ob.live && ob.handles == 0) &&
+      (m.store.get? wordPlace).isSome) &&
+  (afterSteps c {} allSteps).any fun m =>
+    let t := m.trace
+    let i := t.size - 2
+    let j := t.size - 1
+    wordReads m == (if retry then 2 else 1) && m.objectReleaseAt j &&
+      (t[i]?).any (fun e => e.strand == [] &&
+        e.kind == .access { kind := .read, place := wordPlace }) &&
+      conflict t i j && !hb t i j && races t
+
+#guard lateGuardRace false
+#guard lateGuardRace true
+
+-- Separate the publication, loss of the source while W is live, and
+-- each actual read after the last handle has ended.
+def refusesGuardStep (retry : Bool) (sched : List StrandId) : Bool :=
+  let c := guardTransfer retry
+  (afterSteps c {} sched).any fun m =>
+    (stepBy c {} m []).isSome && !rowsStayLocalAt c {} m
+
+#guard refusesGuardStep false (List.replicate 5 [])
+#guard refusesGuardStep false (List.replicate 6 [])
+#guard refusesGuardStep false (atGuardRead false)
+#guard refusesGuardStep true (atGuardRead true)
+
+-- In the legal retry both contexts keep their own handle. A remaining
+-- binding cannot justify a read of a dead or zero-count object.
+def guardReadAt (sched : List StrandId) (live : Bool) (count : Nat) : Bool :=
+  let c := guardOnWord true
+  (afterSteps c {} sched).any fun m => (m.obj? firstObject).any fun ob =>
+    let n := m.setObj firstObject { ob with live, handles := count }
+    (stepBy c {} n []).any (fun next => wordReads next == wordReads n + 1) &&
+      rowsStayLocalAt c {} n == (live && count != 0)
+
+#guard guardReadAt (List.replicate 5 [] ++ [[0]]) true 2
+#guard guardReadAt (List.replicate 5 [] ++ [[0]]) false 2
+#guard guardReadAt (List.replicate 6 [] ++ [[0], []]) true 2
+#guard guardReadAt (List.replicate 6 [] ++ [[0], []]) true 0
+
+-- A word cannot carry another object's handle at creation either.
+def wordPayload : Script := ⟨[[
+  fun a => .finish (.create .word Owned.handles (u8 0) (v a "w") (0, 1)),
+  fun a => .consume (v a "w") (handleOf fun w =>
+    .finish (.create .word Owned.handles (.handle w) (v a "x") (0, 2))),
+  fun _ => .finish (.ret none)
+]]⟩
+
+#guard (afterSteps wordPayload {} [[]]).any fun m =>
+  (stepBy wordPayload {} m []).any handlesCountedAt && !rowsStayLocalAt wordPayload {} m
+
 /-! ## A private mark copy has no program name -/
 
 -- Checking an ordinary operand preserves an in-place update's take
