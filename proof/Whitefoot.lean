@@ -182,6 +182,7 @@ import Whitefoot.OwnProofs.Exits
 import Whitefoot.OwnProofs.Calls
 import Whitefoot.OwnProofs.Cover
 import Whitefoot.OwnProofs.CallSteps
+import Whitefoot.OwnProofs.StackOrder
 import Whitefoot.OwnProofs.Waiting
 import Whitefoot.OwnProofs.Aliasing
 import Whitefoot.OwnProofs.Consequences
