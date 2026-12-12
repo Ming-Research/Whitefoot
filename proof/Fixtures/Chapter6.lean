@@ -2048,4 +2048,78 @@ def cycleConsts : List ItemView := [constNamed "a" "u64" [.ident "b"] 10, constN
     (Kernel.const1Faults sc { left := .name "a", op := some ("+", "", .num 1) } (Kernel.primTy "u64")
       (some 0) (cat 820 826)).isEmpty
 
+namespace PositionProbe
+
+def mixed (grouped swapped : Bool) : Program :=
+  let introG (t : String) : Generic :=
+    if grouped then { name := "G", kind := "interface", group := some (here "G"), binders := [t] }
+    else { name := t }
+  let arg (t : String) := if grouped then tyN "G" [tyN t] else tyN t
+  let c (n : String) : Generic := { name := n, kind := "const", ty := tyP "u64" }
+  let a (n : String) : TyW := [.const { left := .name n }]
+  let member : MemberView :=
+    { name := "get", site := cat 5 8, sig := { results := [unitResult], row := [.lit "pure"] } }
+  let decls : List ItemView :=
+    if grouped then [.decl (ifaceView "G" [member] (cat 3 4) [{ name := "X" }])] else []
+  let bs := if swapped then [c "m", introG "U"] else [introG "U", c "m"]
+  let args := if swapped then [a "n", arg "T"] else [arg "T", a "n"]
+  constructed (decls ++
+    [.decl (fnView "f"
+      { generics := [introG "T", c "n"], results := [unitResult], row := [.lit "pure"] }
+      [stmt (.ret [.call (callW (here "g") (cat 21 29) [] args)]) (cat 20 30)] (cat 10 19)),
+     .decl (fnView "g" { generics := bs, results := [unitResult], row := [.lit "pure"] }
+      [stmt (.ret [.call (callW (here "f") (cat 41 49) [] [arg "U", a "m"])]) (cat 40 50)] (cat 31 39)),
+     .decl (mainView [exitWith "0" (cat 70 90)] (cat 60 69))])
+
+def wrongPosition (grouped : Bool) : Bool :=
+  match runProbe (mixed grouped true) with
+  | .reject r => r.rule == "FN-6" && r.site == cat 21 29
+  | _ => false
+
+#guard runProbe (mixed false false) == .accept
+#guard runProbe (mixed true false) == .accept
+#guard runProbe (mixed false true) == .accept
+#guard runProbe (mixed true true) == .accept
+#guard wrongPosition false
+#guard wrongPosition true
+
+def inv := Kernel.Inventory.of []
+
+def readType (t : TyRef) : Option Kernel.Ty :=
+  match Kernel.Ty.ofTyRef inv 0 (t.length + 1) t with
+  | some (ty, []) => some ty
+  | _ => none
+
+def paramsAt (n : Nat) : Params :=
+  { fixtureParams with
+    fuel := n
+    ownStorageOnHeap := fun t => (readType t).any fun ty => (Kernel.rowOf inv ty).storage.contains .cell
+    partStep := fun t => (readType t).toList.flatMap fun ty =>
+      (Kernel.ownedStepTys inv ty).map (fun u => u.toTyRef 0) }
+
+def nested (boxed : Bool) : TyRef :=
+  optionOf (optionOf (if boxed then boxOf (prim "u8") else prim "u8"))
+
+def entry : DeclRef := .decl rootMod "main"
+
+def leaf (boxed : Bool) : Program :=
+  moduleProgram [[]] [rootMain, rootIface, graphFile] (mainGraph "small" true)
+    [(rootMain, { items := [exitAlias rootMain 0 44,
+        .decl (fnDef "main" rootMain 93 123 [] [nested boxed] mainSig)] }),
+     (rootIface, rootInterface rootIface)]
+
+def report (n : Nat) (boxed : Bool) := noHeapReport (paramsAt n) (leaf boxed) entry
+
+#guard closureEnds (paramsAt 1) (leaf true) entry
+#guard (closure (paramsAt 1) (leaf true) entry).length == 1
+#guard typesOf (leaf true) ⟨entry, [], []⟩ == [nested true]
+#guard !partsEndLoop (paramsAt 1) 1 [nested true] [nested true]
+#guard partsEndLoop (paramsAt 4) 4 [nested true] [nested true]
+#guard (report 4 true).any fun r => r.rule == "MOD-17" && r.payload == ["main"]
+#guard (report 4 false).isNone && (report 1 false).isNone
+#guard (report 1 true).isNone
+#guard (report 1 true).any fun r => r.rule == "MOD-17" && r.payload == ["main"]
+
+end PositionProbe
+
 end Kernel.Modules.Fixtures

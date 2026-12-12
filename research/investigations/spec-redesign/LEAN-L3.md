@@ -65,6 +65,25 @@ descriptor with only the counts cannot recover the extents. A representation
 must give the first list an empty middle extent, three segments, five
 elements in `all`, and no fourth segment. OP-13 fixes these answers.
 
+## Further comparisons for FN-6 and MOD-17
+
+Can an index within a kind stand for a position in an expanded argument
+list? Compare two mutually recursive functions with a type and a const
+parameter each. Vary only the second function's parameter order and
+the matching call arguments. Repeat with the type supplied by a group
+that also introduces a function member. FN-3 expands each group in
+place. FN-6 admits the unchanged order and must reject the changed
+order at the first call. Accepting both rules out the per-kind index.
+
+Does exhausting the call queue suffice for MOD-17? Use a typed module
+record with just the entry, no calls and a value of
+`Option<Option<Box<u8>>>`. Use TYPE-12's owned parts and cell storage
+on these types. The entry queue must empty after one visit. Compare
+one visit with four, enough for the two payloads, the cell and its
+content. Both must report MOD-17 at the entry. Replacing the cell by
+a byte must give no report. A lost report while the entry queue is
+empty rules out using completion of that queue for both walks.
+
 ## Observations in Lean
 
 The [proof run](https://github.com/Ming-Research/Whitefoot/actions/runs/48964592475/job/150601366517)
