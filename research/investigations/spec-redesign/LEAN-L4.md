@@ -127,6 +127,39 @@ node 0: part 3b proves the entry's agreement from what a transfer leaves
 (`transferLeaves`, `entryHeld`) and the invariant's clauses on the argument
 temporaries, which part 3a's corrections make enough.
 
+### What one access preserves (#923)
+
+Can typing a mutation's written path suffice for `RowSelectionKept`? In
+`proof/Fixtures/OwnershipCounterexamples.lean`, `headAsField` changes just
+the spelling of `headSwap`'s first operand. The event lists both operands
+in `Ev.places`, but `stepsTyped` checks prefixes only on paths containing
+a slot step. The field and the measure select the same part in `selStep`.
+The comparison tests the need for [TYPE-2] at an exchange [OP-11].
+
+The other comparisons use executable rows. The test for a missing premise
+requires a successful row, entry agreement and the fixture checks of the
+program and execution premises. A failed control or an earlier failed
+premise does not establish that the row obligation is false.
+
+- `coveredElement` holds the program fixed. The two formations of the loop
+  cursor select different elements of a ring. Compare the ordinary store
+  through that cursor with code that redirects just its write to the head.
+  If both pass and the latter loses the selection of a separate reference
+  to slot zero, written-path typing alone cannot distinguish the runs.
+  Repeat with a second write restoring the head. A failed selection after
+  the first assignment and agreement on exit rule out checking just the
+  final store. `Row.beforeAccess` executes through the first write.
+- `armThenRead` keeps the binding and the final read fixed and changes
+  the variant the scrutinee holds. If the last read has a valid selection
+  on entry and `fitsIn` holds on exit but `heldFits` or `holderTyped` fails,
+  the missing information precedes the read. The selected arm needs its
+  actual variant [OWN-13, REF-1].
+- `wholeDuringTake` checks the whole window after the slot consumption
+  and after the length write. Failure of fit only between these operations
+  on a successful run rules out requiring full fit at every instruction
+  [OP-10]. `updateUnderRef` separately checks the outstanding destination
+  of an in-place update [OP-12].
+
 ## The frame invariant
 
 `frameAgrees` (`OwnProofs/Interface.lean`) says that one frame of an activation

@@ -4091,6 +4091,67 @@ def summarizedMeasure : Lowered :=
 #eval expectEq "summarizedMeasure's frames that do not agree"
   (((checkRun summarizedMeasure).of "FrameAgrees").take 1) ["function 0 node 8"]
 
+/-! ### A write through a loop-carried element reference (#923)
+
+Both formations of r name elements. The loop leaves r at slot 1, with a
+cover rooted at w. The changed code reads the same reference and old
+element, then writes the new word at the head instead of that element.
+The second assignment can restore the head before the row ends. -/
+
+def redirectElement : Row Pt → Row Pt
+  | .read p k => .read p fun h => redirectElement (k h)
+  | .write p v next =>
+    let q := if p == (Place.binding oneAct "w").below [Layout.slots, 1] then
+      (Place.binding oneAct "w").below [Layout.head] else p
+    .write q v (redirectElement next)
+  | row => row
+
+def coveredElement (redirect restore : Bool) : Lowered :=
+  let b := summarizedMeasure.prog.getD 0 {}
+  let assignments : List (Ev T) := [.assign (via "r") (.leaf (lit (u 1)))] ++
+    (if restore then [.assign (via "r") (.leaf (lit (u 0)))] else [])
+  let nodes := b.nodes.set 3 (nd [.formRef "r" (ringAt 0)] [4])
+  let nodes := nodes.set 5 (nd [.formRef "r" (ringAt 1)] [6])
+  let nodes := nodes.set 7 (nd (assignments ++ [.scopeExit []]) [8])
+  { prog := [{ b with nodes }], patch := if redirect then [((0, 7), redirectElement)] else [] }
+
+/-- Check the actual instruction prefix, including the displacement
+temporary, and the final store against the very same holder and slot. -/
+def coveredSelection (L : Lowered) : Option (Bool × Bool × Bool) := do
+  let pt := (0, 7)
+  let (m, f, .ok finalStore es _) ← stepAt L pt | none
+  let (st, _) ← rootFrame m
+  let .ok mid prefixEvents _ := execRow st.reach (Row.beforeAccess pt 4 (L.rowAt pt f.act)) m.store [] | none
+  let b ← L.prog[0]?
+  let some out ← (analyzeBody cells (L.pr 0) b).pass.outs[7]? | none
+  let h ← out.holders.find? (·.name == "s")
+  let [l] := h.targets | none
+  let root := Root.binding f.act "s"
+  let w := Place.binding f.act "w"
+  let q := w.below [Layout.slots, 0]
+  guard (h.invalid.isNone && heldTargets m.store (.binding f.act "r") == [w.below [Layout.slots, 1]])
+  guard (heldTargets m.store root == [q] && heldTargets mid root == [q] && heldTargets finalStore root == [q])
+  guard (mid.placeExists q && refValid (m.afterRow st.id mid prefixEvents).trace root &&
+    finalStore.placeExists q && refValid (m.afterRow st.id finalStore es).trace root)
+  let selected := fun store => locHolds cells id store f.act l [q] none
+  return (selected m.store, selected mid, selected finalStore)
+
+#guard coveredAt (coveredElement false false) 0 7 "r"
+#guard premisesHold (coveredElement false false) && realizedThroughout (checkRun (coveredElement false false))
+#guard coveredSelection (coveredElement false false) == some (true, true, true)
+#guard ((checkRun (coveredElement false false)).of "RowEventsAgree").isEmpty
+#guard coveredSelection (coveredElement true false) == some (true, false, false)
+#guard coveredSelection (coveredElement true true) == some (true, false, true)
+#guard ((checkRun (coveredElement true true)).of "RowEventsAgree").isEmpty
+#guard [false, true].all fun restore =>
+  let L := coveredElement true restore
+  premisesHold L && agreesIn L (0, 7) (fun _ s => s) && realizedThroughout (checkRun L) &&
+    ((checkRun L).of "CapturesKept").isEmpty
+#eval expectEq "a cover does not authorize changing the head"
+  ((checkRun (coveredElement true false)).of "RowEventsAgree") ([] : List String)
+#eval expectEq "the first write must preserve the selected slot even if the second restores it"
+  ((coveredSelection (coveredElement true true)).map (·.2.1)) (some true)
+
 /-! ### A reference to a slot past `len`
 
 `f(&w[1])` on a window of length 1 and capacity 2 passes a reference to a
@@ -4144,6 +4205,50 @@ def eitherWindow : Owned := .agg false 0 (Parts.ofList [some (full [.int 8 false
 
 /-- `Either`'s second variant, holding a word. -/
 def eitherWord : Owned := .agg false 1 (Parts.ofList [some (u 7)])
+
+/-! ### The type and shape owed at the last read (#923)
+
+The first arm of Either binds a window. The other arm has a word at
+the same offset. The last read changes no part of the store. -/
+
+def armThenRead (value : Owned) : Lowered :=
+  { prog := [{
+      locals := [("e", "Either", .own), ("p", "Either", .ref), ("r", "Slots<u8>", .ref)],
+      nodes := [
+        nd [.init "e" (.leaf (lit value))] [1],
+        nd [.formRef "p" (B "e")] [2],
+        nd [.selectRef (via "p") 0 [("r", 0)], .read (B "e")] [3],
+        nd [.scopeExit [["e", "p", "r"]]] [4],
+        nd [retStatus 0] []] }],
+    patch := [((0, 2), fun _ =>
+      let e := Place.binding oneAct "e"
+      .read (Place.binding oneAct "p") fun _ =>
+        .write (Place.binding oneAct "r") (.ref (e.below [0]))
+          (.read e fun _ => .finish (.goto (0, 3))))] }
+
+def armSelection (L : Lowered) : Option (Bool × Bool) := do
+  let pt := (0, 2)
+  let (m, f, .ok s es _) ← stepAt L pt | none
+  let (st, _) ← rootFrame m
+  let .ok mid prior _ := execRow st.reach (Row.beforeAccess pt 2 (L.rowAt pt f.act)) m.store [] | none
+  let b ← L.prog[0]?
+  let some out ← (analyzeBody cells (L.pr 0) b).pass.outs[2]? | none
+  let h ← out.holders.find? (·.name == "r")
+  let [l] := h.targets | none
+  let r := Root.binding f.act "r"
+  let some (.ref q) := mid.root? r | none
+  guard (h.invalid.isNone && heldTargets s r == [q] && mid.placeExists q &&
+    locHolds cells id mid f.act l [q] none && refValid (m.afterRow st.id mid prior).trace r)
+  guard (fitsIn cells s b f.act [] out && refValid (m.afterRow st.id s es).trace r)
+  return (heldFits cells s [] b "r" (.ref q), holderTyped cells s (frameTypes L st.frames) b f.act h)
+
+#guard premisesHold (armThenRead eitherWindow) && realizedThroughout (checkRun (armThenRead eitherWindow))
+#guard armSelection (armThenRead eitherWindow) == some (true, true)
+#guard ((checkRun (armThenRead eitherWindow)).of "RowEventsAgree").isEmpty
+#guard premisesHold (armThenRead eitherWord) && agreesIn (armThenRead eitherWord) (0, 2) (fun _ s => s)
+#guard realizedThroughout (checkRun (armThenRead eitherWord)) && armSelection (armThenRead eitherWord) == some (false, false)
+#eval expectEq "a final read cannot supply a missing payload type"
+  ((checkRun (armThenRead eitherWord)).of "RowEventsAgree") ([] : List String)
 
 /-- `f(&e, &e.0[1])`; `f` assigns the second variant through `p^`, then the
 first. -/
@@ -5035,6 +5140,27 @@ def pageUse (whole : Bool) (e : Ev T) : Bool :=
 #guard callsTyped cells (pageLocal (B "w") "Paged<u64>" pageTake).prog
 #guard !callsTyped cells (pageLocal firstPage "Paged<u64>" pageAgain).prog
 #guard !callsTyped cells (pageLocal firstPage "Paged<u64>" pageTake).prog
+
+/-- A reference to the whole paged window survives the end take. After
+the slot is emptied, the length write is still to come [OP-10]. -/
+def wholeDuringTake : Option (Bool × Bool) := do
+  let L := pageLocal (B "w") "Paged<u64>" pageTake
+  let pt := (0, 2)
+  let (m, f, .ok s es _) ← stepAt L pt | none
+  let (st, _) ← rootFrame m
+  let .ok mid prior _ := execRow st.reach (Row.beforeAccess pt 5 (L.rowAt pt f.act)) m.store [] | none
+  let b ← L.prog[0]?
+  let r := Root.binding f.act "r"
+  let w := Place.binding f.act "w"
+  let q := w.below [Layout.slots, 0]
+  guard (m.store.holds q && !mid.holds q && mid.placeExists q &&
+    heldTargets mid r == [w] && heldTargets s r == [w] &&
+    refValid (m.afterRow st.id mid prior).trace r && refValid (m.afterRow st.id s es).trace r)
+  return (heldFits cells mid [] b "r" (.ref w), heldFits cells s [] b "r" (.ref w))
+
+#guard wholeDuringTake == some (false, true)
+#guard (let L := pageLocal (B "w") "Paged<u64>" pageTake
+        premisesHold L && realizedThroughout (checkRun L) && (checkUpdate L).isEmpty)
 
 def pageElement := pageLocal firstPage "Range<u64>" (.read (via "r" [.index "Range<u64>" 0]))
 def pageSlice := pageLocal firstPage "Range<u64>" (.formRange "r" (via "r") 0 1)
