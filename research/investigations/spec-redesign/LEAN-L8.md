@@ -1688,6 +1688,22 @@ checked postcondition reads and had the same endings. These times cover
 order and formation checks, builds and other stages. The fast workflow's
 whole `proof` job took 125 s on run 48964681451.
 
+After the range, footprint and forwarding changes, the
+[proof check on `3f8dc3841`](https://github.com/Ming-Research/Whitefoot/actions/runs/48999646052/job/150713046937)
+passed in 197 s, including the six assertions from `6782a5972` and
+the concrete argument and write proofs in `EqualExtents` and
+`OverlappingActuals`. This is the duration of the job. The build
+stage and its cache classification are measured separately at merge.
+
+The [paired probe on `ad914cead`](https://github.com/Ming-Research/Whitefoot/actions/runs/48999643030/job/150713035677)
+repeated the same comparison on `3f8dc3841`. It measured 30,595 ms
+without `checkReads` and 32,312 ms with it, a difference of 1,717 ms in
+this pair. The 91 cases had the same endings. The arrival, reuse,
+content and fact counts matched those above. Order and formation took
+24 ms over 929 points. The probe reported the timing and counts as
+its only two problems to expose them in the fast workflow. It is
+outside the branch.
+
 ## Density
 
 Measured on 2026-12-07 over the model as item 496 wrote it, before item
