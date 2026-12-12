@@ -20,6 +20,14 @@ from pathlib import Path
 SIDES = ("base", "twin", "candidate")
 PIECE = "expansion-pilot"
 HERE = Path(__file__).resolve().parent
+MODEL_TESTS = {
+    "two_closed_sites_and_one_implicit_target",
+    "each_recursive_position_resets_independently",
+    "duplicate_calls_preserve_sites_without_expanding_twice",
+    "first_excess_needs_no_suffix",
+    "a_shared_key_keeps_both_origins_and_the_bound_vector",
+    "only_the_last_assignment_overflows",
+}
 
 
 class Mismatch(ValueError):
@@ -187,6 +195,8 @@ def check_pilot(records):
         expect("self-test", report.get("test"), "pass")
         expect("detected", report.get("detected"), list(negative_controls()))
         expect("delivery controls", report.get("delivery"), list(delivery_controls()))
+        if side == "base":
+            expect("model tests", report.get("model"), sorted(MODEL_TESTS))
         row = records[side, "pilot"]
         expect("input", row.get("input"), "pilot.wf")
         expect("source bytes", row.get("bytes"), (HERE / "pilot.wf").stat().st_size)
@@ -306,12 +316,35 @@ def delivery_controls():
             raise Mismatch(f"missed timing control {label}")
 
 
+def model_tests():
+    # Run the candidate's standalone graph tests once per slice, in
+    # preparation of the first side. The stock compiler is independent.
+    binary = Path(os.environ["MEASURE_SCRATCH"]) / "expansion-controls"
+    wrapper = ["perl", ".github/run-check.pl"]
+    subprocess.run([*wrapper, "expansion-controls-build", "rustc", "--edition=2024", "--test",
+                    "-O", "-C", "debug-assertions=yes", "-C", "overflow-checks=yes",
+                    str(HERE / "controls.rs"), "-o", str(binary)], check=True)
+    result = subprocess.run([*wrapper, "expansion-controls", "taskset", "-c", os.environ["MEASURE_CORE"],
+                             str(binary), "--test-threads=1", "--format=pretty", "--color=never"],
+                            stdout=subprocess.PIPE, text=True)
+    if result.returncode:
+        print(result.stdout, file=sys.stderr)
+        result.check_returncode()
+    passed = [line.split()[1] for line in result.stdout.splitlines()
+              if line.startswith("test ") and line.endswith(" ... ok")]
+    expect("model tests", sorted(passed), sorted(MODEL_TESTS))
+    return sorted(passed)
+
+
 def self_test():
     # Each bad input must still fail for its own reason. A valid input must
     # also pass, so rejecting every reading cannot satisfy this test.
     detected = list(negative_controls())
     check_control(control())
-    return {"test": "pass", "detected": detected, "delivery": list(delivery_controls())}
+    report = {"test": "pass", "detected": detected, "delivery": list(delivery_controls())}
+    if os.environ["MEASURE_SIDE"] == "base":
+        report["model"] = model_tests()
+    return report
 
 
 def pilot(scratch, compiler):

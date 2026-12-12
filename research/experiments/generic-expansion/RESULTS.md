@@ -92,6 +92,55 @@ beside the script and checks all side, piece and round identities in
 `measurement.csv`. A missing details artifact leaves the diagnostic
 observations unverified even when the timing job succeeds.
 
+## Model controls and refusal cost
+
+The first side builds and runs the [small graph tests](controls.rs)
+once during preparation. Their inputs are hand-written projections
+with known answers. They test the [traversals](model.rs) independently
+of the compiler's extraction of edges. The real programs need the
+additional comparison with compiler requests.
+
+The complete traversal computes successors once for each reachable key,
+then propagates origins through the resulting graph. The bounded one
+starts with the written terms and applications alone. It follows each
+new origin at an existing key, reusing that key's successors. Both
+retain repeated call sites. Comparing their sets requires translating
+term IDs by structure because discovery order can differ.
+
+For the bounded traversal, let S count possible origins, D declarations,
+R root records and H the largest number of written outgoing edges of
+one declaration. Count all possible destinations of a bound call when
+traversing the written graph for eligibility. There are at most S × D
+visited origin and declaration pairs in that pass. The pass has no
+instance vectors to expand.
+
+A root or a written closed application gives at most one seed key per
+origin. Implicit arrivals are charged even when the same key was a seed.
+Before the first excess, B allows at most K × S × D distinct implicit
+origin and key pairs. A takes K = 1. C allows at most K × S × D implicit
+keys, each propagated for at most S origins. Thus an upper bound P on
+expanded pairs is S + K × S × D for B and S + K × S² × D for C.
+The walk examines at most P × H edges, including the edge that stops
+it, and attempts at most R + P × H insertions. Repeat arrivals require
+lookup but do not enqueue a second copy. The same bounds cover recursive
+resets once the written graph satisfies FN-6.
+
+Each examined direct edge visits the reachable open nodes of its written
+argument pattern once, processing the links of those nodes and the
+argument vector. It can add at most one node per visited pattern node.
+The operands substituted at parameters are IDs. A bound call selects
+one function vector and looks up its declaration in the finite written
+target set. Ordered maps compare flat vectors of IDs and use logarithmic
+tree searches. No comparison descends into an instantiated argument.
+These are bounds on the model given its input graph. They do not bound
+source extraction, compiler proofs, or emitted text.
+
+The first excess stores the distinct vectors at that target and one
+producing edge per vector. Following first-discovery parents costs at
+most P + 1 sites per witness path. A later const error can remain unseen
+when this happens. The test for the last error therefore also uses
+limits that admit all four input pairs.
+
 ## Existing controls
 
 Fast CI run `48991822208`, job `150687922212`, passed all 12 requested
