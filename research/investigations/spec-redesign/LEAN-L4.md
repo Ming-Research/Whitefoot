@@ -1545,6 +1545,16 @@ write without a reference binding in `execRow`. A realized claim followed
 by a failure of the waiting caller would rule out relying on the last
 binding in the trace without accounting for claims.
 
+At `a1e87e01a` (proof run 48964013488), replacing the rebinding's
+`write` with a `claim` in `claimRebind` kept agreement before the
+callee's write and both write witnesses, but left the caller at node 5
+in disagreement. The same program with a normal write passed. The test
+of the same-node rebinding had a syntax error in this run. Compare the
+two extra conditions (exact arguments at the call and no claim matching
+an ownership access) against `acceptedRuns` as well as the paired
+instances. A failure on a faithful lowering or an extra condition that
+misses its instance rules it out.
+
 ## The shared lemmas
 
 `OwnProofs/Store.lean`: what a whole-root write (`Store.setRoot`), the

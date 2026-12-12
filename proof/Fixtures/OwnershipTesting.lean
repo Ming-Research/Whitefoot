@@ -369,8 +369,8 @@ def otherBranchCall : Lowered :=
 /-- The join receives x. Rebind r to y before passing it in the same node. -/
 def rebindAndCall : Lowered :=
   let b := joinedCall.prog.getD 0 {}
-  { prog := joinedCall.prog.set 0 { b with nodes := b.nodes.set 5
-      (nd [.formRef "r" (B "y"), .call 1 [.ref (via "r")] [via "r"] none false] [6]) } }
+  let call := nd [.formRef "r" (B "y"), .call 1 [.ref (via "r")] [via "r"] none false] [6]
+  { prog := joinedCall.prog.set 0 { b with nodes := b.nodes.set 5 call } }
 
 #guard runPremises rebindAndCall && cleanRun rebindAndCall
 #eval expectEq "rebinding before a call" (exactArgument rebindAndCall (0, 5) 0) (some (false, true))
@@ -495,6 +495,59 @@ def claimRebind : Lowered :=
 #eval expectEq "write beside rebound reference" (waitingAt rebindBeforeWrite (1, 0))
   (some (true, [(true, true)], []))
 #guard runPremises claimRebind
-#eval expectEq "write after a claim" (waitingAt claimRebind (1, 0)) (some (true, [(true, true)], []))
+#eval expectEq "write after a claim" (waitingAt claimRebind (1, 0))
+  (some (true, [(true, true)], ["function 0 node 5"]))
+
+/- At the write, the trace still describes x.0. The store holds y.0. -/
+#guard (match stepAt claimRebind (1, 0) with
+  | some (m, _, .ok store evs _) =>
+    let r := Root.binding ([], 0) "r"
+    let q := fun x => (Place.binding ([], 0) x).below [0]
+    ((lastBind m.trace r).map (·.2.1)) == some [q "x"] &&
+      heldTargets m.store r == [q "y"] && refValid m.trace r && !refValid (m.afterRow [] store evs).trace r
+  | _ => false)
+
+/-- Reference arguments at the call boundary, checked against what the
+call passes or the self-tail call leaves in each temporary. -/
+def argumentsAtCall (b : Body T) (v : Valuation) (act : ActId) (store : Store) (ctl : Control Pt)
+    (es : List (Ev T)) : Bool :=
+  let selected := fun (args : List (Arg T)) (actual : Nat → Option Held) =>
+    (List.range args.length).all fun i =>
+      match args[i]? with
+      | some (.ref p) =>
+        (actual i).any fun h => (resolvePlace cells b v store act p).any h.selects
+      | _ => true
+  let ordinary := fun (args : List (Arg T)) (off : Nat) =>
+    match ctl with
+    | .call _ actual _ _ => selected args fun i => actual[i + off]?.map Prod.snd
+    | _ => false
+  es.all fun e =>
+    match e with
+    | .call _ args _ _ true => selected args fun i => store.root? (.binding act (tempName "arg" i))
+    | .call _ args _ _ false => ordinary args 0
+    | .update _ _ args _ => ordinary args 1
+    | _ => true
+
+/-- Which rows fail the extra conditions, independent of the old checks. -/
+def boundaryFailures (L : Lowered) : List String :=
+  (machinesFrom L 400 (Machine.start L) []).filterMap fun (m, vals) => do
+    let (st, f) ← rootFrame m
+    if !st.pending.isEmpty then none else
+      let (fn, j) := f.point
+      let b ← L.prog[fn]?
+      let node ← b.nodes[j]?
+      let .ok store evs ctl := execRow st.reach (L.rowAt f.point f.act) m.store [] | some "no row"
+      if (RowEvent.accesses evs).any (·.claim) then some s!"claim at {fn}.{j}"
+      else if !argumentsAtCall b (valOf vals f.act) f.act store ctl node.evs then some s!"argument at {fn}.{j}"
+      else none
+
+#eval expectEq "mismatched argument" (boundaryFailures otherBranchCall) ["argument at 0.5"]
+#eval expectEq "mismatched temporary" (boundaryFailures otherTemporary) ["argument at 1.1"]
+#eval expectEq "claim in place of a binding" (boundaryFailures claimRebind) ["claim at 0.3"]
+#eval expectNone "new conditions on unchanged calls"
+  ([joinedCall, rebindAndCall, passBoth, updateWithWrite, callOnBackedge,
+    rebindBeforeWrite, waitingUpdate, deepDelegate].flatMap boundaryFailures)
+#eval expectNone "new conditions on accepted runs"
+  (acceptedRuns.flatMap fun (name, c, _) => (boundaryFailures c.low).map fun s => name ++ " " ++ s)
 
 end OwnTesting
