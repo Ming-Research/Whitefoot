@@ -76,3 +76,27 @@ Require both orders to improve and compare case lists and stage exits.
 If contention puts a stage over budget, check its serial time and try
 starting the parallel section after image construction before selecting
 the schedule. This trial cannot determine the cost of a second runner.
+
+### Complete job comparison
+
+Give each layout a separate result job with the ordinary sparse
+checkout, JUnit conversion and artifact upload. Use the job timestamps
+from the Actions API for these intervals, in seconds.
+
+* Queue delay for each job runs from creation to start.
+* Elapsed time starts at creation of the first Windows job and ends at
+  completion of that layout's result job. Also report the interval
+  from the first Windows start, and the Windows finish time separately.
+* Sum the intervals from start to completion for each Windows job and
+  its result job. Include post-checkout work. Keep the queues apart
+  from runner use.
+
+Run the original serial job and three alternatives with the pilot
+settings on fresh checkouts. Keep a serial control, overlap the checks
+on one runner and divide the same checks between two runners. The last
+layout does setup and budget reporting twice and joins the results
+once. Keep dependency downloads in the job. The common scope decision
+and independent Linux I/O checks are outside this comparison. Use the
+stage labels, test names and outcomes, control diagnostics and driver
+outputs to check that the layouts did the same work. As in the paired
+trial, recheck any layout whose build settings or schedule change.
