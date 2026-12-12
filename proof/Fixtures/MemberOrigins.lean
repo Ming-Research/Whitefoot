@@ -422,12 +422,16 @@ def wordContext (claims : Bool) : Script := ⟨[
     m.members.isEmpty && handlesCountedAt m && races m.trace
 def missingWordSource (claims : Bool) : Bool :=
   let c := wordMembers (wordAction claims)
-  (afterSteps c takeAll wordDeath).any (fun m => !rowsStayLocalAt c takeAll m) &&
-    (afterSteps (wordContext claims) {} [[], []]).any fun m =>
-      !rowsStayLocalAt (wordContext claims) {} m
+  (afterSteps c takeAll wordDeath).any fun m => !rowsStayLocalAt c takeAll m
+
+def missingContextSource (claims : Bool) : Bool :=
+  let c := wordContext claims
+  (afterSteps c {} [[], []]).any fun m => !rowsStayLocalAt c {} m
 
 #guard missingWordSource false
 #guard missingWordSource true
+#guard missingContextSource false
+#guard missingContextSource true
 #guard localPremisesHold twoClaims {} 12
 
 def wordGuard (viaHandle : Bool) : Script := ⟨[[
@@ -440,9 +444,13 @@ def wordGuard (viaHandle : Bool) : Script := ⟨[[
   fun _ => .finish (.ret (some (statusOwned 0)))
 ]]⟩
 
-#guard [false, true].all fun b =>
-  (afterSteps (wordGuard b) {} [[], []]).any fun m =>
-    (stepBy (wordGuard b) {} m []).isSome && rowsStayLocalAt (wordGuard b) {} m == b
+def checkWordGuard (viaHandle : Bool) : Bool :=
+  let c := wordGuard viaHandle
+  (afterSteps c {} [[], []]).any fun m =>
+    (stepBy c {} m []).isSome && rowsStayLocalAt c {} m == viaHandle
+
+#guard checkWordGuard false
+#guard checkWordGuard true
 
 /-! ## A private mark copy has no program name -/
 
