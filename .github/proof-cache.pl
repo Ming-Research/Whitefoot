@@ -26,6 +26,12 @@ sub path_mode {
     die "stat $path: $!\n";
 }
 
+sub regular_file {
+    my ($path) = @_;
+    my $mode = path_mode($path);
+    return defined $mode && S_ISREG($mode);
+}
+
 sub path_source {
     my ($relative, $suffix) = @_;
     return "$1.lean" if $relative =~ /\A(.*[^\/])$suffix/s;
@@ -95,17 +101,27 @@ for my $root ($lib, $ir) {
 my %native_sources = native_sources(sort keys %native);
 for my $stem (keys %native) {
     for my $relative (@{$native{$stem}}) {
-        # An unmatched name ending in .so.trace can be the ordinary trace
-        # of a module whose last component ends in .so.
-        my $source = $native_sources{$stem} // path_source($relative, $lib_suffix);
+        my $source = $native_sources{$stem};
+        my $ordinary = path_source($relative, $lib_suffix);
+        if (defined $ordinary) {
+            # A flat native trace shares its path with the trace of a module
+            # named with the library extension. Keep it for a live module.
+            next if regular_file($ordinary);
+            if (!defined $source) {
+                # A matching .olean identifies a deleted ordinary module.
+                # A trace alone does not establish that ownership.
+                my $olean = $ordinary =~ s/\.lean\z/.olean/r;
+                next unless regular_file("$lib/$olean");
+                $source = $ordinary;
+            }
+        }
         push @{$artifacts{$source}}, "$lib/$relative" if defined $source;
     }
 }
 
 my $removed = 0;
 for my $source (keys %artifacts) {
-    my $mode = path_mode($source);
-    next if defined $mode && S_ISREG($mode);
+    next if regular_file($source);
     for my $file (@{$artifacts{$source}}) {
         unlink $file or die "remove $file: $!\n";
         ++$removed;

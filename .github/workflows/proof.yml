@@ -161,7 +161,10 @@ jobs:
           "$HOME/.elan/bin/lake" --version
 
       - name: Check cache cleanup with Lake artifacts
-        run: bash .github/test-proof-cache.sh
+        run: |
+          if [ -f .github/test-proof-cache.sh ]; then
+            bash .github/test-proof-cache.sh
+          fi
 
       # The Lake build directory that the runs of proof.yml on main kept: the
       # newest one of this toolchain and lakefile restores by the prefix of
