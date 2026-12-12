@@ -372,22 +372,32 @@ The shared files imported by `Interface.lean` divide the remaining work.
   actual. Module components count locally supplied callbacks directly,
   independently of the foreign body. FN-6 reports at the supplier.
   Composition resolves calls over the unit for the execution closure.
-- For CONST-1, #1057 proves `ConstArgumentSources` in `Sources.lean`.
-  `WrittenConst` finds the enclosing application in the written record.
-  The expansion of its earlier siblings selects a position in the
-  receiving declaration's header. Thus the capacity in a function
-  formal's `Array<u8, n - 1>` has type `u64`, and in `fn helper::<n + 1>`
-  the declaration of `helper` supplies the range, even for a parameter
-  as narrow as `u8`. A const item's type and each constructor in its
-  initializer supply separate applications. The collector must account
-  for each written token and every collected slot must have a source.
-  Writing-site faults reach
-  `moduleStaged` before any instance checks. #1059 supplies scoped
-  elaboration through `ScopeTypes`. #1062 proves `CheckedConsts` in
-  `Execution.lean` for both functions and nominals. Its success and
-  rejection clauses use the written applications. For a member they
-  use the interface's own scope and the const arguments selected by
-  FN-3 forwarding. #1043 supplies these results to the actual checks.
+- Each constructor in a const initializer has its own application.
+  #1059 proves `InitializersResolved` from the checked program, including
+  qualified lookup. #1050 proves `InitializerChecks` in `ApplicationChecks`.
+  The same `argumentReports` checks the constructor's expanded arity and
+  kinds for `ArgumentsPass` and `moduleStaged`. A malformed application
+  gets TYPE-5 condition 6. A well-shaped one can still fail CONST-1.
+- #1057 proves `ConstArgumentSources` in `Sources.lean`. `ConstLookups`
+  requires a resolution report for either missing operand independently
+  of argument formation. `SuppliesConst` follows a direct token, forwarded
+  binder or binding in its own scope. FN-3 acyclicity bounds the path to
+  a supplied position by the declaration count. `WrittenConst` uses the
+  full expanded position in the final receiver, so a value admitted by
+  an interface's `u16` parameter can still exceed a function or nominal's
+  `u8` range. `ConstCoverage` requires one slot per such position and
+  accounts for each written const. `WrittenReports` requires the semantic
+  faults at formation, including in signatures and nested applications.
+- `DeclView.argumentSites` indexes a root in `constRoots` and a token
+  within it. A separately recorded application head occupies offset zero.
+  Record projection supplies the argument, operand, operator and concrete
+  instantiation spans wherever they differ from the enclosing span.
+  #1059 preserves them through typing and supplies scoped elaboration
+  through `ScopeTypes`. #1062 proves `CheckedConsts` and `ReportedAt` in
+  `Execution.lean` for functions and nominals. A member uses the interface
+  scope and the const values selected by FN-3 forwarding. An instance
+  fault keeps its template location and the separate MOD-8 request.
+  #1043 supplies these results to the actual checks.
 - `Sources.lean` gives #1051's `withRows` projection and #1059's
   `ViewOf` relation. #1058 must establish `recordLocalFaults` on each
   implementation record even when the interface supplies the inventory

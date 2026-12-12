@@ -19,10 +19,11 @@ def Successors (enc : Encoding) (pr : Params) (l3 : L3Params) (p : Program) (r :
 a slot. An open expression must evaluate in the receiver's integer range. -/
 def ConstSuccess (sc : NameScope) (ρ : List CArg) : Prop :=
   ∀ src σ, ConstContext sc ρ src σ →
-    ∀ c ty pt site, WrittenConst src c ty pt site →
-      ∃ a, elabConst src pt site c = .ok a ∧
+    ∀ slot ty, WrittenConst src slot ty →
+      let site := slot.sites.instanceSite.getD slot.sites.argument
+      ∃ a, elabConst slot.source slot.point site slot.value = .ok a ∧
         (a.closed = false → ∃ v bits signed,
-          evalConstArg (some ty) (constNameInt src pt site) (a.subst σ) = some (.ok v) ∧
+          evalConstArg (some ty) (constNameInt slot.source slot.point site) (a.subst σ) = some (.ok v) ∧
           ty.intRange? = some (bits, signed) ∧ inRange bits signed v = true)
 
 /-- Each failure must reach the report even when another argument fails.
@@ -30,10 +31,11 @@ Use the source expression's free parameters to identify instance checks. -/
 def CheckedConsts (sc : NameScope) (ρ : List CArg) : Prop :=
   (constQuestions sc ρ = [] → ConstSuccess sc ρ) ∧
   ∀ bad, bad ∈ constQuestions sc ρ ↔
-    ∃ src σ c ty pt site a fault, ConstContext sc ρ src σ ∧ WrittenConst src c ty pt site ∧
-      elabConst src pt site c = .ok a ∧ a.closed = false ∧
-      evalConstArg (some ty) (constNameInt src pt site) (a.subst σ) = some (.error fault) ∧
-      bad = condRej "CONST-1" 4 site (c.spelling :: fault.payload)
+    ∃ src σ slot ty a fault, ConstContext sc ρ src σ ∧ WrittenConst src slot ty ∧
+      let site := slot.sites.instanceSite.getD slot.sites.argument
+      elabConst slot.source slot.point site slot.value = .ok a ∧ a.closed = false ∧
+      evalConstArg (some ty) (constNameInt slot.source slot.point site) (a.subst σ) = some (.error fault) ∧
+      bad = condRej "CONST-1" 4 site (slot.value.spelling :: fault.payload)
 
 def questionsAt (sc : NameScope) (inv : Inventory) (i : Instance) : List Rejection :=
   let places := (fnPlaces (typeDecl sc inv).2).map fun (t, s) =>

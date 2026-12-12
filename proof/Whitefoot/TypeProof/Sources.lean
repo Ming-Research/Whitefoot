@@ -76,20 +76,39 @@ def ViewOf (enc : Encoding) (pr : Params) (l3 : L3Params) (p : Program) : Prop :
     (∀ ref, ref ∈ Modules.typesOf typed key ↔
       ∃ t, TypeRoot pr l3 p i t ∧ ref = t.toTyRef 0)
 
-/-- The application immediately enclosing an argument. Headers inside a
-written item have their own arity and can be followed by sibling tokens.
-The record view stores the outer lists of calls, bindings and destructuring
-separately from the name. A binding entry is already a WrittenItem. -/
-def ConstApplication (sc : NameScope) (pt : Point) (s : Site) (head : Modules.WTok)
-    (items : List Modules.TyW) : Prop :=
-  (∃ w pre rest tail : Modules.TyW, WrittenItem sc pt s w ∧ w = pre ++ (head :: rest) ∧
-    takeItems (rest.length + 1) items.length rest = some (items, tail)) ∨
-  (∃ i c, (i, c) ∈ sc.d.writtenCalls ∧ pt = some i ∧ s = c.site ∧
-    ((items = c.targs ∧ head = .fnArg c.callee items.length) ∨
-     (items = c.bare ∧ head = .name c.callee items.length))) ∨
-  (∃ q, sc.d.bindsTo = some (q, items) ∧ pt = none ∧ s = sc.d.site ∧ head = .name q items.length) ∨
-  ∃ i : Nat, ∃ st q bs rest src moved, sc.d.stmts[i]? = some st ∧ pt = some i ∧ s = st.site ∧
-    st.kind = .letDestr q items bs rest src moved ∧ head = .name q items.length
+/-- Select an application by its root and head token. A nested FN-3
+group contributes to the enclosing header. The interface application
+that declares a binding has its own header at the root. -/
+def ConstApplication (sc : NameScope) (root head : Nat) (pt : Point) (s : Site)
+    (dom : Modules.Domain) (q : Modules.Path) (items : List Modules.TyW) : Prop :=
+  ∃ w pre rest tail : Modules.TyW, sc.d.constRoots[root]? = some (pt, w, s) ∧
+    pre.length = head ∧ takeItems (rest.length + 1) items.length rest = some (items, tail) ∧
+    ((dom = .callable ∧ w = pre ++ (Modules.WTok.fnArg q items.length :: rest)) ∨
+     (dom = .typeName ∧ w = pre ++ (Modules.WTok.name q items.length :: rest) ∧
+       (head = 0 ∨ groupTarget sc pt s q = none)))
+
+/-- Follow one const position through the written list. Earlier siblings
+advance by their full expansion. A binding changes the writing scope
+and root. Its use still occupies one token in the caller. -/
+inductive SuppliesConst (a : ConstSlot) :
+    NameScope → Point → Site → Nat → Nat → List Modules.TyW → Nat → Nat → Prop where
+  | direct (sc pt s root tok rest) :
+      a.source = sc → a.point = pt → a.origin = (root, tok) →
+      SuppliesConst a sc pt s root tok ([.const a.value] :: rest) 0 tok
+  | later (sc pt s root tok it rest xs j useTok) :
+      Expands sc pt s [it] xs →
+      SuppliesConst a sc pt s root (tok + it.length) rest j useTok →
+      SuppliesConst a sc pt s root tok (it :: rest) (xs.length + j) useTok
+  | forward (sc pt s root tok q r iface gi g) (args : List Modules.TyW) (j : Nat) (rest) :
+      groupTarget sc pt s q = some (.iface r iface) → introductionOf sc r args = some (gi, g) →
+      args[j]? = some [.const a.value] → a.source = sc → a.point = pt →
+      a.origin = (root, tok + 1 + j) →
+      SuppliesConst a sc pt s root tok ((.name q args.length :: args.flatten) :: rest) j (tok + 1 + j)
+  | binding (sc pt s root tok q r b src target args rest j inner) :
+      groupTarget sc pt s q = some (.binding r b) → scopeOf sc r b = some src →
+      b.bindsTo = some (target, args) →
+      SuppliesConst a src none b.site 0 1 args j inner →
+      SuppliesConst a sc pt s root tok ([.name q 0] :: rest) j tok
 
 /-- Read the receiving declaration through L13, independently of the
 collector's traversal. The only prelude nominal const slots are capacities. -/
@@ -107,14 +126,62 @@ def ReceivesConst (sc : NameScope) (dom : Modules.Domain) (q : Modules.Path) (j 
   -- MOD-4 permits an alias of a variant only for a nongeneric enum.
   | some (.variant ..) | some (.module _) | none => False
 
-/-- Only the earlier siblings in this list contribute to the receiver
-position. FN-3 can expand one of them to several parameters. -/
-def WrittenConst (sc : NameScope) (c : Modules.ConstW) (ty : Ty) (pt : Point) (s : Site) : Prop :=
-  ∃ prior later : List Modules.TyW, ∃ xs head,
-    let items := prior ++ [[Modules.WTok.const c]] ++ later
-    ConstApplication sc pt s head items ∧ Expands sc pt s prior xs ∧
-    ∃ q, (head = .fnArg q items.length ∧ ReceivesConst sc .callable q xs.length ty) ∨
-         (head = .name q items.length ∧ ReceivesConst sc .typeName q xs.length ty)
+/-- Identity is the application and its expanded position. The use
+span fixes the semantic diagnostic, the source fixes name lookup. -/
+def WrittenConst (sc : NameScope) (a : ConstSlot) (ty : Ty) : Prop :=
+  a.receiver = some ty ∧ ∃ pt s dom q items,
+    ConstApplication sc a.root a.head pt s dom q items ∧
+    SuppliesConst a sc pt s a.root (a.head + 1) items a.position a.token ∧
+    a.sites = sc.d.sitesAt a.root a.token s ∧ ReceivesConst sc dom q a.position ty
+
+/-- A failed name lookup is visible before there is an expanded list,
+a receiving parameter or a value for either operand. -/
+def ConstLookups (sc : NameScope) (errors : List Staged) : Prop :=
+  ∀ (root tok : Nat) pt w s c, sc.d.constRoots[root]? = some (pt, w, s) →
+    w[tok]? = some (Modules.WTok.const c) →
+    let sites := sc.d.sitesAt root tok s
+    ∀ n site, ((c.left = .name n ∧ site = sites.left.getD sites.argument) ∨
+      (∃ op mode, c.op = some (op, mode, .name n) ∧ site = sites.right.getD sites.argument)) →
+      let u := constNameUse n pt site
+      ∀ miss, lookup sc u = .error miss →
+        ∃ r, missRejection u miss = some r ∧ (Modules.Stage.resolution, r) ∈ errors
+
+/-- Independently require the diagnostics that can be decided at
+formation. Resolution is checked even when there is no receiver.
+For a symbolic argument only the range check awaits substitution. -/
+def WrittenReports (a : ConstSlot) (ty : Ty) (errors : List Staged) : Prop :=
+  let site := a.sites.argument
+  let c := a.value
+  let terms := c.left :: (c.op.map (·.2.2)).toList
+  let mismatch : Option (String × Ty) := terms.findSome? fun t =>
+    match t, ctermTy a.source a.point site t with
+    | .name n, some tt => if tt == ty then none else some (n, tt)
+    | _, _ => none
+  let mode := (c.op.map (·.2.1)).getD ""
+  if mode != "" then
+    (Modules.Stage.semantic, condRej "CONST-1" 2 (a.sites.operator.getD site)
+      [(c.op.map (·.1)).getD "", mode]) ∈ errors
+  else match mismatch with
+    | some (n, tt) => (Modules.Stage.semantic, condRej "CONST-1" 3 site [n, tt.text, ty.text]) ∈ errors
+    | none =>
+      ∀ arg fault, elabConst a.source a.point site c = .ok arg → arg.closed = true →
+        evalConstArg (some ty) (constNameInt a.source a.point site) arg = some (.error fault) →
+        (Modules.Stage.semantic, condRej "CONST-1" 4 site (c.spelling :: fault.payload)) ∈ errors
+
+/-- Complete coverage of the expanded list includes positions without
+a literal token in the caller. Two identical spellings can never
+discharge one another's requirement. -/
+def ConstCoverage (sc : NameScope) : Prop :=
+  let slots := sc.d.constSlots sc
+  (slots.map fun a => (a.root, a.head, a.position)).Nodup ∧
+  (∀ a, a ∈ slots ↔ ∃ ty, WrittenConst sc a ty) ∧
+  (∀ (root tok : Nat) pt w s c, sc.d.constRoots[root]? = some (pt, w, s) →
+    w[tok]? = some (Modules.WTok.const c) →
+    ∃ a ∈ slots, a.root = root ∧ a.token = tok ∧ a.value = c) ∧
+  ∀ root head pt s dom q items, ConstApplication sc root head pt s dom q items →
+    ∀ xs, Expands sc pt s items xs → ∀ (j : Nat) c, xs[j]? = some (.constant c) →
+      ∃ a ∈ slots, a.root = root ∧ a.head = head ∧ a.position = j ∧
+        elabConst a.source a.point a.sites.argument a.value = .ok c
 
 /-- The template itself and each introduced interface supply separate
 sources. FN-3's ordered forwarding determines the member substitution. -/
@@ -153,8 +220,8 @@ def ScopeTypes (sc : NameScope) (inv : Inventory) : Prop :=
   (∀ t, ValueType cx t → ArgumentType inv ctx nc t) ∧
   (∀ q s, (q, s) ∈ type9Questions sc cx →
     ∀ t, q.placed = .value t → ArgumentType inv ctx nc t ∧ PlacementHolds inv t q.site) ∧
-  (∀ c ty pt site, WrittenConst sc c ty pt site →
-    ∃ a, elabConst sc pt site c = .ok a ∧ ConstScoped nc a)
+  (∀ slot ty, WrittenConst sc slot ty →
+    ∃ a, elabConst slot.source slot.point slot.sites.argument slot.value = .ok a ∧ ConstScoped nc a)
 
 /-- MOD-9 checks freshness and the registered module during graph
 formation. Entry independence does not assume successful resolution,
@@ -180,19 +247,19 @@ def EntryJudgmentsIndependent (pr : Params) (l3 : L3Params) (p : Program) : Prop
 
 end L3
 
-/-- #1057. Cover every written token, recover its receiving type and
-account for every collected slot. The check at the writing site also
-applies to programs that fail CONST-1 or never reach an entry. -/
+/-- #1057. Resolution requires no application premise. Successful
+argument formation includes initializer shapes and binding acyclicity,
+and still allows semantic CONST-1 failures. -/
 def ConstArgumentSources : Prop :=
-  ∀ pr l3 p, L3.ArgumentsPass pr l3 p →
-    ∀ m ∈ p.unitModules, ∀ f d, (f, d) ∈ moduleDecls p m →
-      let sc := NameScope.of pr l3 p m f d
-      (∀ pt s w, L3.WrittenItem sc pt s w → ∀ c, Modules.WTok.const c ∈ w →
-        ∃ ty, L3.WrittenConst sc c ty pt s) ∧
-      (∀ c t pt s, (c, t, pt, s) ∈ d.constArgs sc ↔
-        ∃ ty, t = some ty ∧ L3.WrittenConst sc c ty pt s) ∧
-      ∀ c ty pt s, L3.WrittenConst sc c ty pt s →
-        ∀ bad ∈ const1Faults sc c (some ty) pt s, bad ∈ moduleStaged pr l3 p m
+  ∀ pr l3 (p : Modules.Program), ∀ m ∈ p.unitModules, ∀ f d, (f, d) ∈ moduleDecls p m →
+    let sc := NameScope.of pr l3 p m f d
+    let errors := moduleStaged pr l3 p m
+    L3.ConstLookups sc errors ∧
+    (∀ pt s w, L3.WrittenItem sc pt s w → ∀ c, Modules.WTok.const c ∈ w →
+      ∃ t site, (pt, t, site) ∈ d.constRoots ∧ Modules.WTok.const c ∈ t) ∧
+    (∀ slot ∈ d.constSlots sc, ∀ bad ∈ slot.faults, bad ∈ errors) ∧
+    (L3.ArgumentsPass pr l3 p → L3.ConstCoverage sc ∧
+      ∀ slot ty, L3.WrittenConst sc slot ty → L3.WrittenReports slot ty errors)
 
 /-- Even when a work queue is too short, its one-step projections must
 agree with Storage and Parts on each complete encoding. -/
