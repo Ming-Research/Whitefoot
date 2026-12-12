@@ -2,7 +2,7 @@ import Whitefoot.OwnProofs.Interface
 import Whitefoot.OwnProofs.Store
 
 /-!
-# Part L4, block C (#816): the static procedures terminate
+# Part L4, block C (#916): the static procedures terminate
 
 The proofs of `HeaderSummaryConverges`, `ReleaseTraversalTerminates` and
 `NodropNeverReleased`, each a theorem of namespace `Kernel` whose type is the

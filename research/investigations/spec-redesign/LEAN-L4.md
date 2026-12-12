@@ -32,13 +32,18 @@ other.
 | --- | --- | --- | --- | --- |
 | A | 506 | `Store.lean`, `Common.lean`, `Interface.lean` | the shared lemmas; `framesAgree_of_obligations` | none |
 | B | 815 | `Overlap.lean` | `OverlapSound`, `SameOrDisjointSound`, `CoverSound`, `ContentWriteKeepsValidity`, `WindowPartsSound` | none |
-| C | 816 | `Static.lean` | `HeaderSummaryConverges`, `ReleaseTraversalTerminates`, `NodropNeverReleased` | none |
+| C | 916 | `Static.lean` | `HeaderSummaryConverges`, `ReleaseTraversalTerminates`, `NodropNeverReleased` | none |
 | D | 817 and five more, as "Block D's parts" below gives | `RowSteps.lean` and one file per part | `RowEventsAgree`, `GotoStepAgrees`, `CreateStepAgrees`, with `RowEventsAgree`'s text as item 821 changed it (below) | B's; `GotoStepAgrees` and `CreateStepAgrees` also `RowEventsAgree`, E's `EdgeKeepsAgreement` and F's `SuspendedFramesAgree` |
 | E | 818 corrected its statements; 926 and 927 prove them | `Joins.lean` (926), `Exits.lean` (927) | `StartAgrees`, `EdgeKeepsAgreement` (926), with `EdgeKeepsAgreement`'s text as items 818 and 821 changed it (below); `ScopeExitStepAgrees`, `OwedStepAgrees` (927) | B's and C's; `ScopeExitStepAgrees` also D's `RowEventsAgree` and F's `SuspendedFramesAgree` |
 | F | 819, 929, 930 and 931, as "Block F's parts" below gives; item 928 delivers the block to item 814 | `Calls.lean` and one file per part | `SuspendedFramesAgree`, `CallEntryAgrees`, `ReturnAgrees`, `OtherStepsAgree`, `WritesUnderRow`, `EffectCover`, `CallAliasing` | as "Block F's parts" gives; `EffectCover` reads each function's declared row (`Body.row`) and `CallAliasing` each call's written paths, both through `RealizesProgram`'s premises `rowsCover` and `writesFromRows`, part L6's (item 494) |
 | G | 820 | `Consequences.lean` | `ConsumedNotReused`, `ValidReferenceExists`, `HeaderSummaryCovers`, `StaticValidityIsRefValid`, `ResolveAgreesWithConcretize`, `NoHoleObserved`, `RangeLenIsDifference`, `NoReferenceInValues`, `ReleaseFixedPerEdge`, `ReleaseWalkOrder` | `FramesAgree` and B's |
 | H | 942 (821 corrected the statement) | `Handles.lean` | `ReleasedExactlyOnce` | `FramesAgree`, D's `RowEventsAgree`, part L1's `ReachableWellFormed` (item 777) and E's |
 | Z | 814 | a closing file of its own | `FramesAgree`, then every statement above unconditionally | all of the above |
+
+Item 816 first held block C. Its research found the pass over a body and
+`NodropNeverReleased` wrong, corrected them ("Block C's corrections" below)
+and merged the corrections alone, so that the other blocks prove against
+them; item 916 proves the block's three statements.
 
 The premises have no cycle. The three statements other blocks take from D, E
 and F (`RowEventsAgree`, `EdgeKeepsAgreement`, `SuspendedFramesAgree`) take
@@ -710,6 +715,205 @@ write is a rule of the draft, handed to item 494, which owns `rowApart` and
 its reading by part L4, and to part L6, beside the calls the cut rows leave
 out. If it is so decided, `narrowRowRead`'s guard becomes an accepted run.
 
+### Block C's corrections: the header summaries and the releases of a node
+
+The fourth table's instances were found by item 816's research, in the
+analysis's pass over a body and in `NodropNeverReleased`. On commit
+`7e0749dfe`, the model as it stood with the sections of `afterLoop`,
+`insideLoop` and `shellOfLinear`, the `proof` check (GitHub Actions run
+48115155775) ran their guards green: each program meets every premise that
+judges a program (`premisesHold`); `afterLoop`'s run reads a slot holding no
+value and is stuck, after the analysis held `r` valid at the second loop's
+head and the trace did not; `insideLoop`'s inner head holds the one root `a`
+and the first frame that does not agree is at that head; `shellOfLinear`'s
+run is clean and its node 1 releases one place, of type `Guard`. On commit
+`3e7c5cb34`, with the first three corrected and the entry node as it stood,
+the check (run 48116604179) ran `entryLoop`'s green: its premises hold, the
+state on entry to `walk`'s node 0 gives `p` the one root `^p`, and the first
+frame that does not agree is there. The corrected model's guards ran green on
+`f342e1883` (run 48115149298) and `7e073cb07` (run 48116611854), with every
+transcribed case's verdict and run unchanged. The plan's review then showed
+that the header fold of those commits refused an ordinary program, and the
+fold was corrected again ("What a header's summary holds" below); the guards
+of the four instances and every transcribed case's verdict and run are
+unchanged under it (`6b3a9aced`, run 48128800228).
+
+| Instance | Statement it broke | Why | Correction |
+| --- | --- | --- | --- |
+| `afterLoop`: `r = &w[1]`, a loop that takes `w`'s last element, then a loop whose head reads `r^` | `StaticValidityIsRefValid` and `FramesAgree`; the read is not defined | from the second round on, a loop head's state held the first round's summary in place of its entering edges' description (`overrideHolders`), so the validity the first loop's summary ended never reached the second loop | `enterHolders`: a head's state reads its entering edges' description in every round, validity meeting over them and the backedges, and joins with it what the header's backedges added [REF-1] |
+| `insideLoop`: `r = &a`, an outer loop holding an inner loop that reads `r^`, then `r = &b` | `FramesAgree` and `HeaderSummaryCovers`, at the inner head | as above: the root `b` the outer summary gained never reached the inner head | as above |
+| `entryLoop`: `walk(p, q)` branches on `p^` at node 0, and its body rebinds `p = &q^` and returns to node 0 | `FramesAgree`, at node 0 | the state on entry to node 0 was the entry state alone, whatever returned to it | the entry state's reference variables are joined with the summary of a header at node 0 as any header's entering description is |
+| `shellOfLinear`: `b = move g.0` with `g: Guard`, a type that lacks drop whose one field has it | `NodropNeverReleased` | `siblingReleases` lists the owner's remaining node last, with the owner's type, and [PROV-7] judges only the parts a consumption leaves; [WIN-3] makes the consumption out of a field the consumption of the whole owner | the statement excepts the last release of a consumption out of a field among the node's operands; `spec/next/` is unchanged, since PROV-7 and WIN-3 admit the program |
+
+The owner then chose, in item 816's question `nodrop-field-move`, to amend
+the specification: a consumption out of a field of an owner whose type is
+declared `nodrop` is to be refused, in an item of its own on main, with the
+compiler, the conformance cases and this model following. Until that lands,
+`spec/next/` admits `shellOfLinear` and `NodropNeverReleased` keeps its
+exception. The amendment does not remove the exception. `shellOfKeeper`
+(`h: Keeper`, a type that lacks drop only because its field 0, a `Ticket`,
+does; `t = move h.0`, then `t` destructured whole) meets every premise that
+judges a program, runs clean, and its node 1 releases the box and then the
+owner's remaining node, of type `Keeper` (commit `59d01483f`, run
+48135538006); that owner is not declared `nodrop`, and the amendment leaves
+the program accepted. After the amendment the exception can be narrowed to
+the remaining node of an owner whose type is not declared `nodrop`, for which
+the type cells must tell a declared `nodrop` from a type that lacks drop
+through a part; the amending item states it.
+
+What a header's summary holds, and `summaryFuel`, changed with the first
+correction; neither change has an instance among the statements.
+
+What a header's summary holds. The first form of the correction kept a head's
+whole description as its summary and joined into it what entered the head in
+every later round. A reference variable the loop does not rebind was then
+seeded with what entered in the first round, and took a cover of that head
+once an earlier or an enclosing loop's summary changed what entered. Two
+covers of different headers may be each other's proper prefix
+(`mayProperPrefix`), so a write beside a reference derived from the same
+cursor ended it. The plan's review traced this on a program REF-1 accepts,
+and two probes of `proof/Fixtures/OwnershipProbes.lean` hold it:
+`probeInnerKeeps` (`r = &root^`; an outer loop that forms `k = &r^.key`, holds
+an inner loop that replaces `r^.val` and reads `k^`, and then descends
+`r = &r^.next^`) and `probeLaterKeeps` (the descending loop, then
+`k = &r^.key`, then the loop that writes and reads). On commit `5a0433fb7`
+(run 48128794453) the model refused each at the read, with REF-2 alone.
+REF-1 gives a header a description only of a holder a continuing path of its
+body may rebind, and seeds it with the entering paths. So a summary now holds
+only what the backedges add: `headerHolders` joins into it the locations a
+backedge delivers that the head's description of that round does not hold,
+and the validity a backedge ends of a variable the head holds valid, and
+`enterHolders` reads the entering description anew in every round and joins
+the summary's locations into it. A variable the loop does not rebind is
+delivered as the head holds it, adds nothing, and holds at the head what
+enters; both probes are accepted (`6b3a9aced`, run 48128800228). A summary
+still only grows (`keepHolders` keeps what it held of a variable the round's
+head did not hold), as REF-1's "a reset can add a root or shorten an anchor,
+and does not narrow the settled header" says. The rounds are therefore
+bounded by the summaries' growth. A fold that settles each loop again from
+its seed whenever an earlier or an enclosing loop's summary changes holds
+nothing of an earlier round, and nothing bounds its rounds but a product over
+the loops around a head, exponential in their depth (decision
+checking-work-never-grows-exponentially). What a summary keeps of an earlier
+round is a location a backedge delivered then.
+
+That changes a verdict against settling each loop from its seed.
+`staleKey` (`proof/Fixtures/OwnershipHeaderTesting.lean`, the testing of
+item 816): `r = &root^`; an outer loop whose body forms `k = &x` and holds
+an inner loop that replaces `r^.val`, reads `k^` and rebinds `k = &r^.key`,
+and then descends `r = &r^.next^`. In the first round the outer head holds
+`r` as the static shape `root^`, so the inner backedge delivers `k` as
+`root^.key`, and the inner summary keeps it; from the second round on the
+outer head holds the cover `root^.**`, and the inner backedge delivers the
+key of the cover's current target. The two join into a cover of the inner
+header's own, below which the write of `r^.val` may be a proper prefix of
+`k`'s target, and the read of `k^` is refused [REF-2]. With the settled
+summaries and the inner header's emptied, settling again gives a fixed point
+of the same fold that keeps only the later location and refuses nothing.
+The `proof` check passed on commit `753dd7159` (run 48143222509) and on
+`8674e6305` (run 48513279561), which build the guards that the model's
+rejections are exactly `REF-2 at node 5`, and that the summaries settled
+again from the emptied inner header differ and give no rejection. The model
+as it was before item 816 accepted `staleKey`: on main at `1421498f9` with the
+same file (commit `31c19c73c`, run 48513862924) the build failed with the
+model's rejections of `staleKey` empty. Its inner head took the first round's
+summary in place of what entered, which is the defect `afterLoop` shows.
+REF-1 says a summary "does not narrow the settled header" and does not say
+whether a location an earlier round delivered stays, so the draft does not
+decide `staleKey`. The same file's `chainEnd`, a validity one loop ends
+carried through a loop whose summary holds it valid, was accepted by the
+model as it was (its rejections empty in the same run 48513862924) and is
+refused now, its run stuck at the emptied slot (runs 48143222509 and
+48513279561), an instance of `afterLoop`'s defect. The file's other three
+bodies, `nestedEnd`, `regainLoop` and `deepCursor`, hold their guards on both
+models.
+
+`summaryFuel` was a product of the body's declared bindings and written
+steps; an event binds a reference variable whether or not the body declares
+it, and a formation's steps are counted once though a location carried
+through a summary is extended again, so the product bounds neither the names
+nor the lengths for an arbitrary `Body`, which `HeaderSummaryConverges`
+speaks of. It is now computed from the events (`Ev.refBounds`): the names
+they can bind, the roots their locations can have, and the steps they can
+add. Whether some body exceeds the bound as first written was not examined.
+
+No theorem says yet that the rounds settle within `summaryFuel`, and a case's
+verdict reads the rejections alone, so the fixtures check it of the bodies
+they hold: every function of every transcribed case, accepted or rejected
+(`unsettled`, `proof/Fixtures/OwnershipCases.lean`), of every probe
+(`expectSettled`, `proof/Fixtures/OwnershipProbes.lean`) and of `afterLoop`;
+the accepted programs of the counterexample sections are checked through
+`premisesHold`, whose `accepted` asks it. On commit `7a02b2419`, whose
+`summaryFuel` is 1, the check of the cases failed the build and named cases
+with loops, `3 continue-neg-carried-owner` the first (run 48122730283); on
+`7709336c9`, the bound as it is, it passed (run 48122739184).
+
+What the other blocks read of the pass after the corrections: the state on
+entry to a loop head `h`, node 0 included, has for its reference variables
+`enterHolders h enter summary`, where `enter` is the joined description of
+the forward predecessors in that pass (the entry state's at node 0) and
+`summary` what `settle`'s rounds gave `h`. Where the summaries settled,
+`headerHolders` of the summary, that state and the backedges' states is the
+summary again. So each location an entering edge or a backedge delivers is in
+the head's description, or the description's one location of its root is a
+cover of `h` whose prefix is a prefix of the location's known steps
+(`contribute`): an entering location is joined into the description, and a
+backedge's location the description does not hold leaves the summary as it
+is, whose location of that root is joined into the description. A variable
+the head holds valid is valid on every entering edge and every backedge.
+
+What item 916 is to prove, as item 816's research left it; none of it is a
+theorem yet.
+
+`ReleaseTraversalTerminates`: for every fuel, worklist and list of types
+read, where the list has no duplicate, both lie in `univ`, each owned part
+type of a type read is read or on the worklist, and the fuel is at least the
+worklist's length plus the owned part types of the types of `univ` not yet
+read, `typeTraversal` gives a list with no duplicate that holds the types
+read and the worklist's and is closed under owned part types. A step that
+reads a type of `univ` lowers the second sum by at least what it adds to the
+worklist. `traversalFuel` meets the premise at the worklist `[t]`.
+
+`NodropNeverReleased`: `settle`'s pass is `runPass` of some summaries, and
+the rejections of the events of a node, run from the state the pass gives on
+entry to it, are among the pass's, so an accepted program has none. Then, one
+event at a time along `nodeReleases`: an edge's release is of a live own-mode
+binding, whose type has drop where `scopeExitRejections` gives nothing
+[PROV-6]; a displaced value's type has drop wherever `targetJudgment` says
+`displaces` [WIN-4]; a covered field's where `coveredRejection` gives nothing
+[PROV-7]; and for a consumed operand `useLeaf` gives no rejection only where
+`consumeRejection` gives none, so every type of `leftBehind` has drop, the
+types `siblingReleases` lists before its last are `leftBehind`'s, and its
+last is the excepted owner's node. This is the statement as it stands: the
+specification amendment the owner chose narrows its exception, and the last
+step changes with it.
+
+`HeaderSummaryConverges`:
+Let `N`, `R` and `G` be the names, roots and steps `summaryFuel` counts, `H`
+the nodes, `T = H * N * R` and `K = G * (T + 1)`. Every state of every pass
+holds reference variables with distinct names among the `N`, locations with
+roots among the `R`, and, where the summaries a pass starts from have
+locations of at most `m` known steps, locations of at most `m + G`: only a
+formation, a range formation and an arm through a reference bind a variable
+(`evStep`), each to locations `resolve` gives. A header's summary holds at
+most `N` descriptions and each at most `R` roots; call a description's
+locations of one root a slot. A slot is absent, holds one location a backedge
+delivered, or is the header's one cover; `contribute` leaves a description as
+it is, fills an absent slot with the contributed location, turns a slot into
+the cover of a common prefix, or shortens the cover's prefix, and changes no
+other slot. The summaries'
+locations have at most `G` times the number of filled slots known steps: a
+longer location than before fills a slot that was absent, and a cover's
+prefix is a prefix of a location its slot held. So every prefix is at most
+`K`, and the sum over the headers of `2` for an absent description, `1` for
+a valid one, and for each slot `K + 2` absent, `K + 1` holding a delivered
+location or the cover's prefix length, falls with every round that changes a
+summary. It starts at
+most `2 * H * N + T * (K + 2)`, which with the first round and the round
+that finds no change is the bound.
+
+### Block G's corrections
+
 The fifth table's instances were found by item 820 (block G) before its
 proofs. On commit `75c9012e7`, before any of their corrections, the `proof`
 check (GitHub Actions run 48111297657) ran the first two sections' guards
@@ -745,6 +949,8 @@ formation. Their correction follows the recommendation of item 820's question
 | `mistypedFormation`: `r: &u64` formed to `x: Token` | `FramesAgree`, by conjunct 6 | no premise typed a formation, while a call's reference argument was typed | `callsTyped` types `.formRef`, `.formRange` and `.selectRef` (`formation-typed`, option 1) |
 | `twoDisplacements`, `twoCovers`: two displacing assignments, or two destructurings each covering field 0, in one node | `ReleaseFixedPerEdge`: the scope exit released one place twice, and `ReleasedExactlyOnce` a value no release reached | the temporaries were named by their kind and field alone, so the second event's overwrote the first's | each temporary is named by its event's index in the node as well (`tempName "old" k`, `coverName k i`) [WIN-4, OWN-13] |
 | `rangeThroughCover`, `rangeOutsideCover`: `view = &cur^[0..1]` in a loop where `cur`'s description at the head is the cover `values.**`, writing a range of no element, or of a place under `values` that does not exist | `RangeLenIsDifference`; `RowEventsAgree`, and through it `FramesAgree` and `ValidReferenceExists`: the frame did not agree after the formation | a cover selects every place under its anchor and no length, and `boundRefsHeld` and `refBindMatches` judged a formation by its location alone (`locHolds`) | a reference variable a formation or a selection through a reference binds holds exactly what the run-time resolution of the formed place selects in the store before the step (`boundRefsHeld`, `resolvePlace`, `formedAt`) [REF-1] |
+
+### Block H's corrections
 
 The sixth table's instances were found by item 821 (block H) before its
 proofs. On commit `9e0d6554f`, before any of their corrections, the `proof`
@@ -982,9 +1188,10 @@ head's locations and ends their validity; on block C's it contributes no
 location to the summary and ends the summary's validity where the head holds
 the variable valid. Whichever of #816 and #818 merges second carries that line
 onto the fold it finds, and `exitedInLoop`'s section, which asserts a clean
-run, fails the `proof` check of a merge that drops it. `StartAgrees`' sentence
-that node 0's state is its head's summary where node 0 is a loop head holds
-once block C's node-0 correction is on main.
+run, fails the `proof` check of a merge that drops it. With block C's node-0
+correction, `StartAgrees`' comment says that node 0's state is the entry
+state, whose reference variables' descriptions are joined with the header's
+summary where node 0 is a loop head (`enterHolders`).
 
 The corrections were tried once before, on commit `bd369b423` (run
 48120535550), and taken back (`fdf06f8fc`). As tried: a holder that an edge
