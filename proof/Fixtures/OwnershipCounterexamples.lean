@@ -3045,10 +3045,28 @@ def updateUnderRef : Lowered :=
     { params := [("old", "Inner", .own)], result := some "Inner",
       nodes := [nd [.ret (some (.leaf (mv (B "old")))) none] []] }] }
 
+/-- At either update the only consumption in the row takes the first
+argument. Compare the same output store and control with just that event
+recorded as a write for reference validity [OP-12, REF-2]. -/
+def updateAgreement (L : Lowered) (pt : Pt) : Option (Bool × Bool) := do
+  let (m, f, .ok store evs ctl) ← stepAt L pt | none
+  let st ← m.strands.head?
+  let b ← L.prog[pt.1]?
+  let some o ← (analyzeBody cells (L.pr pt.1) b).pass.outs[pt.2]? | none
+  let agrees := fun es => frameAgrees cells (valOf [] f.act) store (m.afterRow st.id store es).trace
+    (frameTypes L st.frames) b f.act ctl.pendingDest.toList ctl.releasedPlaces o
+  let [.access a] := evs.filter (fun
+    | .access a => a.kind == .consume
+    | _ => false) | none
+  guard (ctl.pendingDest == some a.place)
+  return (agrees evs, agrees (evs.map fun
+    | .access x => .access (if x == a then { x with kind := .write } else x)
+    | e => e))
+
 #guard premisesHold updateUnderRef
 #guard realizedThroughout (checkRun updateUnderRef)
 #guard agreesIn updateUnderRef (0, 2) fun _ s => s
-#eval expectEq "updateUnderRef's row agreement" ((checkRun updateUnderRef).of "RowEventsAgree") []
+#guard updateAgreement updateUnderRef (0, 2) == some (false, true)
 #eval expectEq "updateUnderRef's frames that do not agree" (((checkRun updateUnderRef).of "FrameAgrees").take 1)
   ["function 0 node 3"]
 #guard !((checkRun updateUnderRef).of "StaticValidityIsRefValid").isEmpty
@@ -3237,7 +3255,7 @@ def updateWhole : Lowered :=
 #guard premisesHold updateWhole
 #guard realizedThroughout (checkRun updateWhole)
 #guard agreesIn updateWhole (1, 0) fun _ s => s
-#eval expectEq "updateWhole's row agreement" ((checkRun updateWhole).of "RowEventsAgree") []
+#guard updateAgreement updateWhole (1, 0) == some (false, true)
 #eval expectEq "updateWhole's frames that do not agree" ((checkRun updateWhole).of "FrameAgrees")
   ["function 1 node 1", "function 1 node 1"]
 #eval expectEq "updateWhole's machines the clauses on waiting frames and selected places' types refuse"
