@@ -159,7 +159,6 @@ theorem put_exists {s s' : Store} {p q : Place} {w : Option Held}
         | owned v => cases v <;> simp [shape] <;> exact decide_eq_decide.mpr Iff.rfl
         | ref | range => simp [shape]
 
-
 variable {s t u : Store} {p q : Place} {w : Option Held}
 
 theorem put_acts (hp : s.put p w = some t) : t.acts = s.acts := by
@@ -886,6 +885,7 @@ theorem pending (h : Valid m) {owed : Pending}
 theorem atomic (h : Valid m) {header : Atomic} {seen : List (Held × Nat)} {next : P}
     (ok : atomicStep m st obj header seen next = .next n effects) : Progress m n := by
   unfold atomicStep at ok
+  dsimp only at ok
   split at ok
   · rename_i p _
     obtain ⟨root, path⟩ := p
@@ -895,46 +895,39 @@ theorem atomic (h : Valid m) {header : Atomic} {seen : List (Held × Nat)} {next
     apply Progress.strand
     apply Progress.emit (entry h)
   repeat' split at ok
-  all_goals first
-    | (cases ok; done)
-    | (cases ok; exact entry h)
-    | (cases ok; apply Progress.strand; apply Progress.emit (entry h))
+  all_goals cases ok
+  all_goals apply Progress.strand
+  all_goals first | exact entry h | apply Progress.emit (entry h)
 
 theorem strandStep (h : Valid m) (ok : stepStrand c env m id = .next n effects) :
     Progress m n := by
-  unfold stepStrand at ok
+  obtain ⟨hend, ⟨st, hs, hc⟩, hx⟩ := stepStrand_next_shape ok
+  simp only [stepStrand, hend, hs, hc, hx, Bool.false_eq_true, ↓reduceIte] at ok
   split at ok
-  · cases ok
+  · exact pending h ok
   · split at ok
-    · cases ok
-    · split at ok
+    · exact running h ok
+    · rename_i ids cells next _
+      split at ok
       · cases ok
       · split at ok
+        · rename_i m₁ h₁
+          split at ok
+          · rename_i m₂ h₂
+            cases ok
+            let acts : List ActId := ids.map fun i => (i, 0)
+            have hp := ((entry h).emit id (ids.map EvKind.join)).reductions h₁
+            apply Progress.strand
+            exact ((hp.results h₂).emit id (acts.flatMap (activationEnd m₂.store))).dropAll acts
+          · cases ok
         · cases ok
-        · split at ok
-          · exact pending h ok
-          · split at ok
-            · exact running h ok
-            · rename_i ids cells next _
-              split at ok
-              · cases ok
-              · split at ok
-                · rename_i m₁ h₁
-                  split at ok
-                  · rename_i m₂ h₂
-                    cases ok
-                    have hp := ((entry h).emit id (ids.map EvKind.join)).reductions h₁
-                    apply Progress.strand
-                    apply Progress.dropAll
-                    apply Progress.emit
-                    exact hp.results h₂
-                  · cases ok
-                · cases ok
-            · split at ok
-              · rename_i hw; cases ok
-                exact ((entry h).emit id [.hostOutcome]).lifecycle hw
-              · cases ok
-            · exact atomic h ok
+    · split at ok
+      · rename_i hw
+        cases ok
+        apply Progress.strand
+        exact ((entry h).emit id [.hostOutcome]).lifecycle hw
+      · cases ok
+    · exact atomic h ok
 
 theorem step (h : Valid m) (ok : stepBy c env m id = some n) : Progress m n := by
   unfold stepBy at ok
