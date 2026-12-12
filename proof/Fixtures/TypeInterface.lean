@@ -87,7 +87,8 @@ private def wrapArgument (xs : List Argument) : Bool :=
     header := { generics := [{ name := "T" }, { name := "act", kind := "fn", fnSig := some {} }] } }
   let p := constructed [.decl d]
   let sc := NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
-  fullArgument sc (header sc) (.nominal (.prelude "Option") [.nominal (.program bundleModule "Wrap") xs])
+  fullArgument sc (Kernel.L3.header sc)
+    (.nominal (.prelude "Option") [.nominal (.program bundleModule "Wrap") xs])
 
 #guard wrapArgument [.unit, .fnParam 0]
 #guard !wrapArgument [.unit]
