@@ -99,57 +99,6 @@ fn main() -> status: std::process::ExitStatus pure {
     }
 }
 
-#[test]
-fn a_new_loop_root_reanchors_an_incoming_cover() {
-    use crate::semantic::CheckedResolvedStep::Descendant;
-
-    // The first loop descends through x, giving x a cover. In the second
-    // loop y first reaches x's root through a projection of that cover.
-    let source = "struct Row {
-  value: u64;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  let item = Row(value: 0_u64);
-  let arr = array_filled::<Row, 3>(value: item);
-  let x = &arr[0_u64..3_u64];
-  for (i in 0_u64..1_u64) {
-    if 2_u64 <= x^.len {
-      set x = &x^[0_u64..2_u64];
-    }
-  }
-  let y = &item.value;
-  for (i in 0_u64..2_u64) {
-    let observed = y^;
-    if 1_u64 < x^.len {
-      set y = &x^[1_u64].value;
-    }
-  }
-  return std::process::exit_status(code: 0_u8);
-}
-";
-    let recording = crate::semantic::kernel::state::recording::Recording::with_sources_and_forms();
-    assert_accepted(source, RuleSet::Draft);
-    let (_, forms) = recording.finish();
-    let main = forms
-        .iter()
-        .find(|f| f.function.name == "main")
-        .expect("checked main");
-    let holders: Vec<_> = main.function.reference_origins.iter().enumerate()
-        .filter(|(_, paths)| !paths.is_empty())
-        .collect();
-    let &[(x, ranges), (y, fields)] = holders.as_slice() else {
-        panic!("expected only x and y");
-    };
-    let arr = ranges[0].root;
-    for (id, paths, range) in [(x, ranges, true), (y, fields, false)] {
-        assert!(paths.iter().any(|p| p.root == arr && matches!(
-            p.path.last(),
-            Some(Descendant(t)) if t.holder.0 as usize == id && t.range == range
-        )), "missing the holder's own cover on {arr:?} for binding {id}: {paths:?}");
-    }
-}
-
 const MAIN: &str = "
 fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);

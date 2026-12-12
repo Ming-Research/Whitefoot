@@ -340,7 +340,10 @@ impl LoopReferenceSummary {
             .iter()
             .filter(|path| path.root == incoming.root)
             .collect::<Vec<_>>();
-        if same_root.is_empty() {
+        // A static path can seed a new root as it stands. A projection
+        // below a cover is relative to the sender's previous selection,
+        // so even the first cover uses the receiving holder's target.
+        if same_root.is_empty() && !incoming.has_descendant() {
             self.paths.push(incoming);
             return Ok(true);
         }
@@ -365,13 +368,12 @@ impl LoopReferenceSummary {
         if same_root.as_slice() == [&joined] {
             return Ok(false);
         }
-        let index = self
-            .paths
-            .iter()
-            .position(|path| path.root == incoming.root)
-            .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-        self.paths.retain(|path| path.root != incoming.root);
-        self.paths.insert(index, joined);
+        if let Some(index) = self.paths.iter().position(|path| path.root == joined.root) {
+            self.paths.retain(|path| path.root != joined.root);
+            self.paths.insert(index, joined);
+        } else {
+            self.paths.push(joined);
+        }
         Ok(true)
     }
 }

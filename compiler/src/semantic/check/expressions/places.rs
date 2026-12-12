@@ -1087,15 +1087,20 @@ impl<'unit> Checker<'_, 'unit> {
     pub(super) fn resolve_explicit_dereference(
         &mut self,
         carrier: NodeId,
-        pbase: NodeId,
+        caret: NodeId,
         mut inner: ElaboratedPlace,
         bindings: &HashMap<DeclarationId, LocalBinding>,
     ) -> Result<ElaboratedPlace, CheckStop> {
+        let place = self
+            .types
+            .declarations
+            .tree
+            .parent(caret)?
+            .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
         if !inner.mode.is_reference() {
             return self.types.declarations.issue_node(
                 SemanticRule::Type7,
-                self.types.declarations.tree.parent(pbase)?
-                    .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?,
+                place,
                 SemanticIssueKind::MissingDereference {
                     mechanical_fix:
                         "a Box's content is its field inner [TYPE-9]; an owned place is named \
@@ -1105,12 +1110,12 @@ impl<'unit> Checker<'_, 'unit> {
             );
         }
         if inner.mode.is_range() {
-            self.types.declarations.check_range_referent(pbase)?;
+            self.types.declarations.check_range_referent(caret)?;
         }
         let local = bindings
             .get(&inner.declaration)
             .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-        self.check_reference_valid(local, pbase)?;
+        self.check_reference_valid(local, place)?;
         let binding = local.binding;
         let named = self
             .types
