@@ -2976,7 +2976,7 @@ def stagedRebuild : Lowered :=
         nd [.init "h" (.agg false 0 [lit (boxed (u 1))])] [1],
         nd [.init "rhs" (.agg false 0 [mv (at_ "h" [.field 0])]), .scopeExit []] [2],
         nd [.assign (B "h") (.leaf (mv (B "rhs")))] [3],
-        nd [.scopeExit [["h", "rhs"]]] [4],
+        nd [.scopeExit [["h", "rhs", "undeclared"]]] [4],
         nd [retStatus 0] []] }] }
 
 /-- Reuse the box twice. Each right side takes the box of the existing
