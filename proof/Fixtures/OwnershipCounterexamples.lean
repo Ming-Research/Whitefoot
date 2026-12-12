@@ -3091,7 +3091,7 @@ def claimAtHandoff (write : Bool) : Lowered :=
 
 def claimedTransfer : Lowered := claimAtHandoff true
 
-#guard ((checkRunUntil claimedTransfer (· == (1, 2))).of "FrameAgrees").isEmpty
+def claimKeepsParameter : Lowered := claimAtHandoff false
 
 /-- Inspect the trace on either side of the handoff, with the same target
 in the parameter and its entry binding. -/
@@ -3106,17 +3106,16 @@ def handoffRecord (L : Lowered) : Option (Bool × Bool × Bool) := do
 
 #guard handoffRecord twoKindsTransfer == some (false, false, true)
 
-def checkHandoffClaim (write : Bool) : IO Unit := do
-  let L := claimAtHandoff write
+def checkHandoffClaim (L : Lowered) (label : String) : IO Unit := do
   let r := checkRun L
-  expectEq "claim at the handoff, before and after" (premisesHold L, handoffRecord L,
+  expectEq (label ++ " before the transfer") ((checkRunUntil L (· == (1, 2))).of "FrameAgrees") []
+  expectEq (label ++ " at the handoff and re-entry") (premisesHold L, handoffRecord L,
     (r.of "FrameAgrees").head?, (r.of "StaticValidityIsRefValid").head?)
     (true, some (false, true, false), some "function 1 node 0", some "function 1 node 0: p")
-  expectEq (if write then "claim writes the reference" else "claim keeps the old reference")
-    (firstUnrealized L) (some "function 1 node 2")
+  expectEq label (r.of "realizes") ["function 1 node 2"]
 
-#eval checkHandoffClaim true
-#eval checkHandoffClaim false
+#eval checkHandoffClaim claimedTransfer "claim writes the reference"
+#eval checkHandoffClaim claimKeepsParameter "claim keeps the old reference"
 
 /-! ## A tail argument copied from another reference the step read
 
@@ -3136,14 +3135,14 @@ call's step is the first not to realize its node; and the frame invariant now
 holds a temporary's targets outside its activation (`passedRefsOutside`), so
 the frame does not agree at the transfer's node. -/
 
-/-- `main` calls `f(true, &x, 5)`; `f` forms `r = &k` and transfers to
+/-- `main` calls `f(true, &x, initial)`. Then `f` forms `r = &k` and transfers to
 `f(false, &p^, 7)`, leaving `k` in scope to its return. -/
-def ownParamTransfer : Lowered :=
+def transferWithK (initial : Nat) : Lowered :=
   { prog := [{
       locals := [("x", "u64", .own)],
       nodes := [
         nd [.init "x" (.leaf (lit (u 1)))] [1],
-        nd [.call 1 [.own (lit (bool true)), .ref (B "x"), .own (lit (u 5))] [] none false] [2],
+        nd [.call 1 [.own (lit (bool true)), .ref (B "x"), .own (lit (u initial))] [] none false] [2],
         nd [.scopeExit [["x"]]] [3],
         nd [retStatus 0] []] },
     { params := [("more", "bool", .own), ("p", "u64", .ref), ("k", "u64", .own)],
@@ -3158,6 +3157,38 @@ def ownParamTransfer : Lowered :=
         nd [.transfer 1 3] [],
         nd [.scopeExit [["more", "p"]]] [5],
         nd [retUnit] []] }] }
+
+def ownParamTransfer : Lowered := transferWithK 5
+
+/-- At the transfer the reference parameter `p` still needs its ordinary
+write. The scalar parameter `k` can take its argument by a claim, including
+one with no update when it already holds that value. -/
+def claimTransfersValue : Lowered :=
+  { ownParamTransfer with patch := [((1, 3), claimWholeWrite "k" true)] }
+
+def claimKeepsScalarParameter : Lowered :=
+  { transferWithK 7 with patch := [((1, 3), claimWholeWrite "k" false)] }
+
+/-- Check the actual claim and the captured argument so an unapplied row
+patch cannot make the positive control pass. -/
+def scalarClaimAtTransfer (L : Lowered) (initial : Nat) (written : Option Nat) : Bool :=
+  match stepAt L (1, 3) with
+  | some (m, f, .ok store evs (.goto (1, 0))) =>
+    let k := Place.binding f.act "k"
+    (m.store.get? k).map natOf == some initial &&
+      (m.store.get? (Place.binding f.act (tempName "arg" 2))).map natOf == some 7 &&
+      (store.get? k).map natOf == some 7 &&
+      evs.any fun
+        | .access a v => a.claim && a.place == k && v.map natOf == written
+        | _ => false
+  | _ => false
+
+#guard premisesHold claimTransfersValue && scalarClaimAtTransfer claimTransfersValue 5 (some 7)
+#eval expectEq "a claim updates a scalar parameter at a transfer"
+  ((checkRun claimTransfersValue).findings, (checkRun claimTransfersValue).exit) ([], some 0)
+#guard premisesHold claimKeepsScalarParameter && scalarClaimAtTransfer claimKeepsScalarParameter 7 none
+#eval expectEq "a claim keeps an equal scalar parameter at a transfer"
+  ((checkRun claimKeepsScalarParameter).findings, (checkRun claimKeepsScalarParameter).exit) ([], some 0)
 
 /-- `ownParamTransfer` with its tail call writing into `p`'s argument
 temporary the reference to `k` it read from `r`. -/

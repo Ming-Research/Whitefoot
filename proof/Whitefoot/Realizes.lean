@@ -1514,15 +1514,17 @@ target stays the same. -/
 def stepActs {P : Type} (c : Ctx Ty) (fn : Nat) (prog : Program Ty) (nodeOf : P → Option (Nat × Nat))
     (val : Valuation) (st : Store) (act : ActId) (st0 : AState Ty) (node : Node Ty) (store : Store)
     (evs : List RowEvent) (ctl : Control P) : Bool :=
-  let needsBind := fun (q : Place) =>
+  let capturesRef := fun (q : Place) =>
     match q with
-    | ⟨.binding a x, []⟩ =>
-      a == act && (node.evs.any (fun e => e.boundRefs.contains x) ||
-        (capturedRef? c st0 node.evs x).isSome ||
-        (node.transfers && c.body.params.any (fun (y, _, m) => m == .ref && x == y)))
+    | ⟨.binding a x, []⟩ => a == act && (capturedRef? c st0 node.evs x).isSome
     | _ => false
   (evs.all fun
-    | .access a value => !a.claim || ((value.bind Held.targets).isNone && !needsBind a.place)
+    | .access a value =>
+      !a.claim || ((value.bind Held.targets).isNone &&
+        !(node.evs.any (fun e => e.boundRefs.any fun x => a.place == Place.binding act x) ||
+          capturesRef a.place ||
+          (node.transfers && c.body.params.any fun (x, _, mode) =>
+            mode == .ref && a.place == Place.binding act x)))
     | .refBind .. => true) &&
     accessesMatch c.tc val st act ctl.pendingDest (RowEvent.accesses evs) (nodeAccesses c st0 node.evs) &&
     controlMatches c fn prog nodeOf val st0 node.evs store act ctl
