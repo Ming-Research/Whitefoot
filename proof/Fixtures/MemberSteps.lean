@@ -520,7 +520,8 @@ def sameEndpoint (left right : Option (Machine Pt)) : Bool :=
     listSame strandSame m.strands n.strands && m.trace == n.trace &&
     listSame (fun a b => a.1 == b.1 && countsSame a.2 b.2) m.origins n.origins &&
     m.objects == n.objects && m.members == n.members && m.record == n.record &&
-    optHeldSame m.ended n.ended && m.shared == n.shared && m.hostDone == n.hostDone && m.ends == n.ends
+    optHeldSame m.ended n.ended && m.endedByHost == n.endedByHost &&
+    m.shared == n.shared && m.hostDone == n.hostDone && m.ends == n.ends
   | _, _ => false
 
 /-- Strand [0] binds x without an event. Child [1,0] joins a site

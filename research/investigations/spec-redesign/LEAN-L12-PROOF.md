@@ -1471,18 +1471,22 @@ None assumes the conclusion of the induction.
    whose test for object cleanup reads the object record as well as
    the trace. Extending a suffix suffices for the premises already
    quantified over paths through the endpoint.
-3. **Birth (#1134, `MemberBirths`).** For a committed step on the path,
-   retain every old member pair. Each new taken pair has a fresh strand identity,
+3. **Birth (#1134, `MemberBirths`).** Each `stepAt` on the path retains
+   every old member pair. A host production adds none.
+   Each new taken pair has a fresh strand identity,
    an incomplete running strand and a `MemberPosition` with both
    machines of its isolated path equal to the committed successor.
    At a taken launch every new pair is taken. In particular this
    supplies the key's taken bit for each child of the new waiting
    starter. Entries added in order have no such strand obligation.
-4. **Other strands (#1135, `MemberOtherSteps`).** On a committed step by a different
-   strand, retain the lookup of every existing taken member and
+4. **Other steps (#1135, `MemberOtherSteps`).** In an unended prefix,
+   every step except the taken member's own must retain its lookup and
    carry each of its `MemberPosition` witnesses to the successor
    with the same birth and solo endpoint, including completed
-   positions. Use the source facts at both ends of the step. A waiting
+   positions. This includes host production. A taken member cannot
+   submit a waiting call, and `OutsidePreserves` accounts for writes
+   through another context's arguments at production [HOST-2, HOST-3].
+   Use the source facts at both ends of the step. A waiting
    starter needs the unchanged lookup and an extension of its launch
    path. Its children can change, so part 5 rebuilds the child clause.
 5. **Induction (#1132, `MemberPrefixPositions`).** From parts 2–4 and

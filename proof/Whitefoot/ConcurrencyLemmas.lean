@@ -1123,14 +1123,15 @@ def MemberFactsRestrict : Prop :=
     (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m →
     ∀ u, PassesThrough c env m u → MemberFacts c env J V den T u
 
-/-- #1134. A committed step keeps old entries. New taken members start
-at the successor itself. Only a taken launch requires all its new
-entries to be taken, since in-order frames also have member keys. -/
+/-- #1134. Each step of an unended prefix keeps old entries. Host production adds none.
+New taken members start at the successor itself. Only a taken launch
+requires all its new entries to be taken, since in-order frames also
+have member keys. -/
 def MemberBirths : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (T : Place → Owned → Prop) (m next : Machine P) (s : StrandId),
+    (T : Place → Owned → Prop) (m next : Machine P) (src : StepSource),
     MemberFacts c env J V den T m → MemberFacts c env J V den T next →
-    m.ended = none → next.ended = none → stepBy c env m s = some next →
+    m.ended = none → next.ended = none → stepAt c env m src = some next →
       (∀ pair ∈ m.members, pair ∈ next.members) ∧
       (∀ y k, (y, k) ∈ next.members → (y, k) ∉ m.members → k.taken = true →
         m.strand? y = none ∧ ∃ st : Strand P, st.completed = false ∧
@@ -1138,15 +1139,17 @@ def MemberBirths : Prop :=
       ∀ b : MemberSite P, b.Occurs c env next → b.before = m → b.start = next →
         ∀ y k, (y, k) ∈ next.members → (y, k) ∉ m.members → k.taken = true
 
-/-- #1135. Another strand's step keeps the lookup even for a waiting
-starter. It preserves ordinary and completed positions with both
-endpoints of the isolated path unchanged. -/
+/-- #1135. A step by another strand or a host production keeps the lookup
+even for a waiting starter. It preserves ordinary and completed positions
+with both endpoints of the isolated path unchanged. OutsidePreserves
+accounts for writes at production, before the waiting context resumes. -/
 def MemberOtherSteps : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (T : Place → Owned → Prop) (m next : Machine P) (s : StrandId),
+    (T : Place → Owned → Prop) (m next : Machine P) (src : StepSource),
     MemberFacts c env J V den T m → MemberFacts c env J V den T next →
-    m.ended = none → next.ended = none → stepBy c env m s = some next →
-    ∀ y k st, (y, k) ∈ m.members → k.taken = true → y ≠ s → m.strand? y = some st →
+    m.ended = none → next.ended = none → stepAt c env m src = some next →
+    ∀ y k st, (y, k) ∈ m.members → k.taken = true →
+      StepSource.strand y ≠ src → m.strand? y = some st →
       next.strand? y = some st ∧
       ∀ start n, MemberPosition c env m y k st start n → MemberPosition c env next y k st start n
 
