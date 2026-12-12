@@ -372,6 +372,11 @@ def Reached (R : Realized C P Ty) (m : Machine P) : Prop :=
     ProvesHolds R.code R.env R.tc R.pr R.nodeOf R.val ∧ Reaches R.code R.env (Machine.start R.code) m ∧
     constantsHeld R.tc R.prog (Machine.start R.code).store = true
 
+/-- The part of the run premises used before reasoning about the trace. -/
+theorem reached_of_premises {R : Realized C P Ty} {m : Machine P} (h : R.premises m) : R.Reached m := by
+  obtain ⟨hreal, hproves, hreach, _, _, hconst⟩ := h
+  exact ⟨hreal, hproves, hreach, hconst⟩
+
 /-- A step of strand `s`, which is `st`, from a reached machine at which the
 invariant holds, to `m'`. -/
 def StepFrom (R : Realized C P Ty) (m : Machine P) (s : StrandId) (st : Strand P) (m' : Machine P) : Prop :=
@@ -717,8 +722,7 @@ theorem framesAgree_of_obligations (hStart : StartAgrees) (hOwed : OwedStepAgree
     (hGoto : GotoStepAgrees) (hExit : ScopeExitStepAgrees) (hCreate : CreateStepAgrees)
     (hCall : CallEntryAgrees) (hRet : ReturnAgrees) (hOther : OtherStepsAgree) : FramesAgree := by
   intro C P Ty _ _ R m hp
-  obtain ⟨hreal, hproves, hreach, _, _, hconst⟩ := hp
   exact allAgree_of_reached hStart hOwed hGoto hExit hCreate hCall hRet hOther R m
-    ⟨hreal, hproves, hreach, hconst⟩
+    (Realized.reached_of_premises hp)
 
 end Kernel

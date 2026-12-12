@@ -57,7 +57,7 @@ Part L2's proofs are split into fourteen pieces and a composition, each an item 
 - rejected: an agent proposed proving all of L2's statements in one item, one piece after another; the owner rejected it, because it is the slowest way, writes one piece at a time, and keeps one work open while other works change the files it changes.
 
 ### decision l4-proofs-are-blocks-joined-by-their-statements
-Part L4's proofs are split into blocks, each an item with its own file under `proof/Whitefoot/OwnProofs/`, and a block reads another's statement only as a premise of an implication.
+Part L4's proofs are split into blocks under `proof/Whitefoot/OwnProofs/`, and a block reads a parallel block's statement only as a premise of an implication.
 - rejected: an agent proposed four items, the static blocks together, the frame invariant's three together, and its consequences with the release once; the owner rejected it, because only three items could be in progress at once and the frame invariant's item, the longest, would set the time.
 - rejected: an agent proposed proving all 21 statements of part L4 in one item; the owner rejected it, because one long item uses none of the parallel work the three accounts allow.
 
@@ -70,6 +70,11 @@ Part L4's block D is proved in six parts, each an item, in three rounds; a part 
 Part L4's block F is proved in four parts, each an item with a file under `proof/Whitefoot/OwnProofs/`; a part reads a merged part's lemmas and one written beside it only through its statement.
 - replaced: block F as one item with the one file `Calls.lean` was on main; the owner changed it, because the corrections of shared definitions other blocks wait for would reach main only with several thousand lines of proof, at the highest cost of review and rework and with no parallel work.
 - rejected: an agent proposed two parts of block F, the corrections with two easier proofs, then calls, returns, waiting frames and call aliasing as one; the owner rejected it, because the shared definitions reach main later and the second part, two to three thousand lines, would likely split again.
+
+### decision l4-block-h-is-proved-in-four-parts
+Part L4's block H joins four parts by their statements, one each for trace balance and frees, scope exits and returns, handle counts during execution, and equality at termination.
+- replaced: block H as one item in `Handles.lean` was on main; the architect changed it for the owner, because the shared corrections and trace proofs would wait for all the other proofs and the work could not proceed in parallel.
+- rejected: an agent proposed proving four release clauses together and pairing the terminal clause with handle counting; the architect rejected it for the owner, because the shared corrections would arrive later and one item would still have to prove both counting and termination.
 
 ### decision captured-symbols-are-kept-by-a-premise
 The Lean model's statements about runs take as a premise that a step keeps the value of each captured symbol a valid reference names, and of every symbol of a waiting frame.
@@ -105,7 +110,7 @@ The draft's machine carries each release's type walk, holds a range reference as
 - rejected: an agent proposed leaving the machine unchanged and stating part L4's theorems over a record kept beside it; the owner rejected it, because the machine would still release in the wrong order and hold no range reference, and reference validity could not be computed from its runs.
 
 ### decision l4-release-premises-belong-to-the-release-statement
-`ReleasedExactlyOnce` alone takes the facts part L2's construct table owes on rows' handles, scope exits' walks, returns and tail calls, as premises beside the shared realization relation.
+Outside `RealizesProgram`, release and counting take L2's row and exit walk facts, and only release takes `programReleasesOwners` for returns, tail calls and declared scope names.
 - rejected: an agent proposed putting them in the realization relation every block shares, with the graph facts as rejections of the checker; the owner rejected it, because the blocks proving in parallel would have to change, and changing the checker changes the specification.
 - rejected: an agent proposed dropping the clauses that every handle has ended at the end and no owner is left at a return, keeping "at most once"; the owner rejected it, because the statement would no longer promise that nothing leaks.
 - rejected: an agent proposed putting the fixes for a walk missing a handle, a tail call without its transfer and a scope exit listing a temporary in the shared program form; the owner rejected it, because only this statement uses them and the blocks in progress would take a premise for nothing.
@@ -132,8 +137,9 @@ Part L4's frame invariant says each reference parameter's entry target lies outs
 - rejected: an agent proposed that the overlap block prove where entry targets and range elements lie by its own induction over every kind of step, with only distinctness in the invariant; the owner rejected it, because that repeats the joining item's reasoning, and the invariant still changes.
 
 ### decision l4-cell-lawfulness-is-a-realization-premise
-Part L4 reads the type cells' lawfulness (`LawfulCells`: injective slot maps where ranges, pages or segments are formed) as one conjunct of `RealizesProgram`, which part L3 discharges.
+Part L4's `RealizesProgram` takes distinct parameter bindings and part L3's `LawfulCells`, including injective range, page and segment slot maps and disjoint primitive and handle types.
 - rejected: an agent proposed a premise on each statement that reads the cells: the step, call and transfer obligations, the frame invariant and the theorem joining them; the owner rejected it, because about ten statements and a proved theorem would change, and each block writing beside them.
+- rejected: an agent proposed requiring distinct parameter bindings and disjoint primitive and handle types only for release and counting; the architect rejected it for the owner, because the shared premises let all proofs use both facts and the declaration and type tables establish each once.
 
 ### decision l4-overlap-judgment-overlaps-unformed-places
 Part L4's overlap judgment overlaps places a resolution never forms: a referent step across roots, a measure at the slots' word, and slot steps of mixed types or of a non-injective cell.

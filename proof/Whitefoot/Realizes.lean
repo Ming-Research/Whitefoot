@@ -1407,8 +1407,8 @@ meet and whose controls write results only over places that own nothing
 (`tailArgsFromParams`), stay within their effect rows (`rowsCover`), record
 their callees' substituted `writes` entries as their written paths
 (`writesFromRows`) and keep a written entry apart from another parameter's
-(`refArgsApart`), these six part L6's, whose names are none the machine gives
-a binding of its own (`namesFormed`) and which write no measure
+(`refArgsApart`), these six part L6's, whose calls bind distinct names and
+whose source names avoid the machine's bindings (`namesFormed`), and which write no measure
 (`measuresKept`): its entry is the entry function's node 0, an entry that
 takes no parameter (`entryTakesNothing`), every step of a running frame
 realizes the frame's node under the valuation `val` gives the run's captured

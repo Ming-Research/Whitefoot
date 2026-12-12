@@ -500,7 +500,7 @@ theorem releasedExactlyOnce_of_obligations (hWF : ReachableWellFormed) (hRow : R
     (hEnd : ∀ {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty), R.TerminalHandles) :
     ReleasedExactlyOnce := by
   intro C P Ty _ _ R m hm hr he hg
-  have hp : R.Reached m := ⟨hm.1, hm.2.1, hm.2.2.1, hm.2.2.2.2.2⟩
+  have hp := Realized.reached_of_premises hm
   have trace := ReleaseTrace.of_reaches (R := R) hWF hp.1 hp.2.2.1
   have owners := hScope R hWF hRow hEdge (hFrames R) hr he hg
   have counted : ∀ m₀, PassesThrough R.code R.env m m₀ → HandlesCountedIn m₀ :=
