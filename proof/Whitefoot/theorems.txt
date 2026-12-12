@@ -229,7 +229,8 @@ NoReferenceInValues L4 proved noReferenceInValues
 ReleaseFixedPerEdge L4 open
 
 # OwnProofs/Resolution.lean
-FirstEventReady L4 open
+FirstEventReady L4 proved firstEventReady
+# resolveAgreesWithConcretize_of_framesAgree takes FramesAgree.
 ResolveAgreesWithConcretize L4 open
 
 # OwnProofs/OccupiedSlots.lean

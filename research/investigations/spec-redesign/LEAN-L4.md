@@ -2228,7 +2228,7 @@ The files below are under `OwnProofs/`.
 | Part | File | Result |
 | --- | --- | --- |
 | 1 (item 934) | `Consequences.lean` | Common corrections in `Realizes.lean` and `OwnStatements.lean`, `concretize_of_resolvePlace`, typed slot paths, indexed release correspondence, the first-event and release statements, and `releaseFixedPerEdge_of_parts`. |
-| 2 | `Resolution.lean` | Prove the shared first-event validity and liveness facts and `ResolveAgreesWithConcretize`, including return and share operands and substituted writes. |
+| 2 (item 1076) | `Resolution.lean` | `firstEventReady` proves the shared validity and liveness facts. `resolveAgreesWithConcretize_of_framesAgree` takes `FramesAgree`. |
 | 3 | `OccupiedSlots.lean` | Prove `NoHoleObserved` for the same first-event places using part 2's facts as a premise. |
 | 4 | `RangeLength.lean` | Prove both clauses of `RangeLenIsDifference`, including re-slicing and a partial last page. |
 | 5 | `DistinctReleases.lean` | Prove distinctness of the places of the machine's release list. |
@@ -2347,18 +2347,23 @@ occupancy from the ordered writes and preservation of the temporaries,
 remaining siblings and shell. Part 5 must separate their static origins
 and transfer separation to the selected places.
 
+Part 2 uses the empty rejection list to carry each operand's validity
+and liveness back to entry. Consumption can only remove those facts.
+This includes the operands of a return or share. A substituted write
+extends a checked reference argument by fields, payloads or measures.
+The argument's owner must be live even for a whole argument, since the
+write can project from it.
+
+Static resolution looks up even an invalid holder. Induction on the
+forward pass shows that every holder names a declared reference.
+For a valid holder, frame agreement gives a location selecting its
+captured targets. An exact path gives the same selection, including
+a range's base. A cover contains each target and its descendants.
+A further referent step cannot leave that cover because the original
+targets hold owned values and no part of an owned value is a reference.
+
 The following proof strategies remain to be verified in the other parts.
 
-- For `ret` and `share`, use the first event's empty rejection list to
-  obtain the successful check of each use in `useLeaves`. Earlier leaves
-  can consume an owner or invalidate a holder. Show that they cannot
-  establish liveness or validity, so these facts at a use hold on entry
-  as well. A share binds its destination after checking its source.
-- For both first-event statements, `callStep` checks reference arguments.
-  Recover a recorded write from `writesFromRows` and `substRow`.
-  `RowStep.toStepR` adds only fields, payloads and measures, so a leading
-  reference step and any subscript come from the argument. The proof
-  still has to carry validity and liveness back across preceding operands.
 - For REF-4 use the last binding's `locHolds` on an exact extended path.
   Its bound and its selection refer to the same store, so a slice of a
   list there has the prescribed length. For a cover, use the bound on
