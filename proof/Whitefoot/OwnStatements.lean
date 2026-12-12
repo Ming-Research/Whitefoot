@@ -304,7 +304,7 @@ def movePathMatches (tc : TypeCells Ty) : Ty → Owned → List (StepR Ty) → P
   | t, v, s :: ss, i :: is =>
     let selected := match s, v with
       | .field j, _ => i == j
-      | .payload _ j, .agg _ _ _ => i == j
+      | .payload k _, .agg _ tag _ => k == tag
       | _, _ => false
     selected && fieldStepTyped tc t s &&
       match stepTy tc t s, v.at? [i] with
