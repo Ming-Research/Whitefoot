@@ -858,14 +858,10 @@ theorem singleton [DecidableEq Ty] {tc : TypeCells Ty} {prog : Program Ty} {fn :
     (ht : callsTyped tc prog = true) (hb : prog[fn]? = some b) (hn : b.nodes[j]? = some node)
     (hf : nodeFormed c a node.evs = true) (htn : node.transfers = true) :
     node.evs = [.transfer fn b.params.length] := by
-  obtain ⟨hfn, _⟩ := List.getElem?_eq_some_iff.mp hb
-  have hc := List.all_eq_true.mp ht fn (List.mem_range.mpr hfn)
-  simp only [hb] at hc
-  have he := List.all_eq_true.mp hc node (List.mem_of_getElem? hn)
   unfold Node.transfers at htn
   simp only [nodeFormed, Bool.and_eq_true, htn, Bool.not_true, Bool.false_or, beq_iff_eq] at hf
   obtain ⟨ev, hm, hi⟩ := List.any_eq_true.mp htn
-  have hty := List.all_eq_true.mp he ev hm
+  have hty := (callsTyped_at ht hb (List.mem_of_getElem? hn) hm).1
   cases ev <;> try cases hi
   case transfer f n =>
     simp only [evTyped, Bool.and_eq_true, beq_iff_eq] at hty
@@ -1460,7 +1456,7 @@ private theorem old_owner {h : Held} (hh : d.store.root? (.binding d.act x) = so
     | own =>
       have hx : x ∈ d.a.live := by simpa [old, hd, work] using may
       have prim := d.oldLive x hx u hd
-      have notHandle := d.cells.2.2.2.2 u prim
+      have notHandle := d.cells.primitive_not_handle u prim
       have ok := d.fit
       simp only [fitsIn, Bool.and_eq_true] at ok
       have fit := List.all_eq_true.mp ok.1.1 _ hx
@@ -1614,7 +1610,7 @@ private theorem selection (hi : d.c.body.params[i]? = some (x, t, .ref)) {h : He
   | range b es =>
     have eq : es = ts := Option.some.inj ht
     subst ts
-    cases he : d.c.tc.elem t with
+    cases he : d.c.tc.rangeElem? t with
     | none => simp [arg_name, index, hh, hi, Held.sel?, selFitsExcept, he] at fit
     | some u =>
       have old : (es.all fun q => holdsFitExcept d.c.tc d.m.store u q []) = true := by
