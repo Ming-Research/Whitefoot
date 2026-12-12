@@ -140,15 +140,22 @@ def localB (stores : List Store) (act : ActId) (redirect : List (Place × Place)
          | _ => false) && h.places.any (·.covers p)
   | _ => true
 
-/-- Locations selected by a successful row of this strand. -/
+/-- The frame's selections in the store before the row (`RowSources`). -/
+def rowSourcesB (env : Env) (m : Machine Pt) (st : Strand Pt) (f : Frame Pt)
+    (evs : List RowEvent) (ctl : Control Pt) : Bool :=
+  ctl.receivesValue env m f.origin && evs.all (RowEvent.validOrigin f.act) &&
+    (RowEvent.places evs ++ ctl.places ++ ctl.passes.flatMap Held.places).all
+      (localB [m.store] f.act st.reach.redirect)
+
+/-- Locations selected by a successful row or host delivery of this strand. -/
 def rowLocalB (c : Script) (env : Env) (m : Machine Pt) (st : Strand Pt) : Bool :=
   match st.mode, st.pending, st.frames with
+  | .host _ _, [], _ =>
+    (stepBy c env m st.id).isNone ||
+      (env.inputs.hostOutcome st.origin ((m.counts st.origin).hostCalls - 1)).targets.isNone
   | .run, [], f :: _ =>
     match execRow st.reach (Code.rowAt c f.point f.act) m.store [] with
-    | .ok s' evs ctl =>
-      !(stepBy c env m st.id).isSome ||
-        (RowEvent.places evs ++ ctl.places ++ ctl.passes.flatMap Held.places).all
-          (localB [m.store, s'] f.act st.reach.redirect)
+    | .ok _ evs ctl => (stepBy c env m st.id).isNone || rowSourcesB env m st f evs ctl
     | .stuck _ => true
   | _, _, _ => true
 

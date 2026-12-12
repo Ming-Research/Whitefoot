@@ -142,7 +142,8 @@ paragraph above part L4 cannot give that. It is restated of each step taken
 for every machine the execution left and the strand whose row it executed
 there, the places the row's accesses and control name, and the places every
 reference it writes or passes selects, are bindings of the frame's
-activation, places a reference held by a binding of that activation selects
+activation, places a reference held by a binding of that activation **before
+the row** selects
 or places under one, or roots that are no binding. This is the shape part
 L4's definitions already have: a static place's root selects a binding of
 the frame's activation, the target or the elements of the reference such a
@@ -472,6 +473,23 @@ binding at a copy's name invalidate the local comparison?
 
 Discard a proposed instance if its current premises fail, its launch is
 unavailable or its named failure cannot be reached.
+
+The [check before correction](https://github.com/Ming-Research/Whitefoot/actions/runs/48971017213)
+failed all ten rejection guards. The scheduled failures and positive
+controls passed. These checks exercise the indicated premises on concrete
+scripts. They leave the general proofs to the blocks in section 7.
+
+**Reference sources.** After `[], [], []` the reader `[1]` can return
+alone. Context `[0]` puts a reference to C in its binding, then writes 1
+through it. The reader fails at `outside write`. The waiting host form
+takes one extra step for delivery. Already after binding, `referencesStayB`
+fails, and the actual write crosses the context boundary of
+`StartedStrandIsolated`. Thus the correction belongs in the shared
+`RowsStayLocalIn`. The former post-row store let the new reference justify
+itself. `RowSources` uses the pre-row store for every selection, including
+a reference forwarded within the row. It restricts claims to words, since
+a claim records no reference binding. Input and host results must be
+values at delivery, including the separate step of a waiting call.
 
 ### The local simulation for the member statement
 

@@ -276,6 +276,32 @@ def LocalTo (stores : List Store) (act : ActId) (redirect : List (Place × Place
       ∃ s ∈ stores, ∃ (name : String) (h : Held), s.root? (.binding act name) = some h ∧
         ∃ t ∈ h.places, t.covers p = true
 
+/-- An input or immediate host outcome is a value [EXEC-7, REF-3].
+A waiting call receives its outcome in a separate step. -/
+def Control.receivesValue {P : Type} (env : Env) (m : Machine P) (o : StrandId) : Control P → Bool
+  | .input _ _ => (env.inputs.inputValue o (m.counts o).inputs).targets.isNone
+  | .hostNow _ _ => (env.inputs.hostOutcome o (m.counts o).hostCalls).targets.isNone
+  | _ => true
+
+/-- A reference binding belongs to this activation [REF-3]. A claim
+updates a word [SHARE-3], so it cannot install an unrecorded reference
+in a binding. -/
+def RowEvent.validOrigin (act : ActId) : RowEvent → Bool
+  | .refBind (.binding a _) _ _ => a == act
+  | .refBind _ _ _ => false
+  | .access a => !a.claim || match a.place.root with
+    | .word _ => true
+    | _ => false
+
+/-- Trace each selected place back to the frame before the row. A
+reference forwarded within the row still names a place under an original
+selection. Its own write cannot justify that selection [REF-1, WAIT-3]. -/
+def RowSources {P : Type} (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
+    (evs : List RowEvent) (ctl : Control P) : Prop :=
+  ctl.receivesValue env m f.origin = true ∧ evs.all (RowEvent.validOrigin f.act) = true ∧
+  ∀ p ∈ RowEvent.places evs ++ ctl.places ++ ctl.passes.flatMap Held.places,
+    LocalTo [m.store] f.act st.reach.redirect p
+
 /-- Each step the execution reaching `m` took names only places its frame
 may name (`LocalTo`), which part L4 gives: a static place's root selects a
 binding of the frame's activation, the target or the elements of the
@@ -292,8 +318,10 @@ def RowsStayLocalIn {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) 
     StepTaken c env m m₀ st.id → st ∈ m₀.strands → st.mode = .run → st.pending = [] →
     st.frames = f :: callers →
     execRow st.reach (Code.rowAt c f.point f.act) m₀.store [] = .ok s' evs ctl →
-    ∀ p ∈ RowEvent.places evs ++ ctl.places ++ ctl.passes.flatMap Held.places,
-      LocalTo [m₀.store, s'] f.act st.reach.redirect p) ∧
+    RowSources env m₀ st f evs ctl) ∧
+  (∀ (m₀ : Machine P) (st : Strand P) dest next,
+    StepTaken c env m m₀ st.id → st ∈ m₀.strands → st.mode = .host dest next → st.pending = [] →
+    (env.inputs.hostOutcome st.origin ((m₀.counts st.origin).hostCalls - 1)).targets = none) ∧
   (∀ (m₀ : Machine P) (st : Strand P) (f : Frame P) (callers : List (Frame P)) (o : ObjId) (h : Atomic)
       (seen : List (Held × Nat)) (next : P) (b : Bool) (reads : List Access),
     PassesThrough c env m m₀ → st ∈ m₀.strands → st.mode = .atomic o h seen next →
@@ -425,13 +453,10 @@ def SoloRow {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) (y : Str
     st.frames = f :: fs →
     execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl →
     ctl.waits = false ∧
-    (∀ p ∈ RowEvent.places evs ++ ctl.places ++ ctl.passes.flatMap Held.places,
-      LocalTo [m.store] f.act st.reach.redirect p) ∧
+    RowSources env m st f evs ctl ∧
     (∀ a ∈ RowEvent.accesses evs, ∀ o, a.place.root ≠ .word o ∧
       (a.place.root = .frozen o → SelectsHandle m.store st f o)) ∧
     match ctl with
-    | .input _ _ => ∃ v, env.inputs.inputValue f.origin (m.counts f.origin).inputs = .owned v
-    | .hostNow _ _ => ∃ v, env.inputs.hostOutcome f.origin (m.counts f.origin).hostCalls = .owned v
     | .share o _ _ => SelectsHandle m.store st f o
     | .atomicEnd _ => False
     | _ => True

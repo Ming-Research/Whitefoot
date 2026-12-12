@@ -153,7 +153,7 @@ one exists.
 | --- | --- | --- | --- |
 | `CoveredIn` (`AccessCovered`, `OwnRoot`) | the trace of the execution at hand | L4 and L6, the effect cover, from L2's footprints | none |
 | `SitesFaithfulIn` | each site the execution at hand passes | L2, the construct table's views | none |
-| `RowsStayLocalIn` (`LocalTo`) | each step the execution at hand took, and each guard it evaluated | L4: a static place selects as `rootSel` says, and a realized step accesses its node's places (`RealizesProgram`) | none |
+| `RowsStayLocalIn` (`RowSources`, `LocalTo`) | each executed row names places selected before that row. Claims update words. Inputs and both kinds of host result deliver values. Guard tests use the guard's frame. | L4 supplies `rootSel` and location and reference facts (REF-1, REF-3, WAIT-3). L1 supplies values (EXEC-7, HOST-2). L2 supplies the claim row (SHARE-3). | a waiting host outcome is checked on delivery |
 | `HandlesCountedIn` (`handlesHeld`) | every machine the execution at hand passed | L4 (EXEC-2's count of handles) | none; `ReleasedExactlyOnce` counts the ends over the trace, not the handles a store holds |
 | `CellsLawfulIn` (`AccRow.Lawful` at a type, `Family.Holds`) | each site the execution at hand passes | L3 (OP-17) and L5 (the rows' values) | none |
 | `StepsFaithful` | the execution at hand | the four above but `CellsLawfulIn`, together | none |

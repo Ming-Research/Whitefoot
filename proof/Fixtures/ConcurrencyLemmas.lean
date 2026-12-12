@@ -691,12 +691,8 @@ def soloLocations (c : Script) (env : Env) (m : Machine Pt) (st : Strand Pt) : B
   | .run, [], f :: _ =>
     match execRow st.reach (Code.rowAt c f.point f.act) m.store [] with
     | .ok _ evs ctl =>
-      !ctl.waits &&
-        (RowEvent.places evs ++ ctl.places ++ ctl.passes.flatMap Held.places).all
-          (localB [m.store] f.act st.reach.redirect) &&
+      !ctl.waits && rowSourcesB env m st f evs ctl &&
         match ctl with
-        | .input _ _ => (env.inputs.inputValue f.origin (m.counts f.origin).inputs).targets.isNone
-        | .hostNow _ _ => (env.inputs.hostOutcome f.origin (m.counts f.origin).hostCalls).targets.isNone
         | .atomicEnd _ => false
         | _ => true
     | .stuck _ => false
