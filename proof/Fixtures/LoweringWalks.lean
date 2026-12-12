@@ -82,7 +82,8 @@ theorem fin_leafRow {c : Ctx T} {b : Body T} {act : ActId} {idx : Nat} (l : Leaf
   | use p sp =>
     cases sp with
     | bare => exact fin_resolveRow fun _ => fin_onePlace fun _ => .read _ _ hk
-    | move => exact fin_resolveRow fun _ => fin_onePlace fun _ => .consume _ _ fun _ => by
+    | move =>
+      exact fin_resolveRow fun _ => fin_onePlace fun _ => .consume _ _ fun _ => by
         split <;> first
           | exact .consume _ _ fun _ => .write _ _ _ (hk _)
           | exact hk _
