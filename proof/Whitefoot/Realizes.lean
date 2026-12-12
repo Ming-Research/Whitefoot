@@ -1127,7 +1127,7 @@ def boundRefsHeld (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (st0
        | some ts => ls.any fun l => locHolds c.tc val st act l ts h.base
        | none => false) &&
       (match formedAt c x evs with
-       | some p => (resolvePlace c.tc c.body val st act p).any h.selects
+       | some p => (resolvePlace c.tc c.body val store act p).any h.selects
        | none => true)
     | _, _ => false
 
