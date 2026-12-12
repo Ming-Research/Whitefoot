@@ -1093,10 +1093,22 @@ def formationStore (entry now : Store) (act : ActId) : SRoot → Store
     now.setRoot r (entry.root? r)
   | _ => now
 
+/-- Resolution replaces the referent step through a reference variable
+[REF-1]. A further referent step has no reference to select [TYPE-7].
+For a cover the argument appends its written steps to the suffix, which
+the bound check on the anchor does not inspect. -/
+def argLocHolds (tc : TypeCells Ty) (val : Valuation) (store : Store) (act : ActId)
+    (l : Loc Ty) (ts : List Place) (base : Option Place) : Bool :=
+  !l.known.hasDeref &&
+    (match l with
+     | .path _ => true
+     | .cover _ _ suf => !suf.contains .deref) &&
+    locHolds tc val store act l ts base
+
 /-- A self-tail temporary must stay under a resolved parameter path
-[REF-1, FN-10]. A remaining referent step could leave that entry root.
-Read its bounds in the call store, as in `tailArgsHeld`, which checks its
-exact selection. A transfer copies a value read from its input store. -/
+[REF-1, FN-10]. Read its bounds in the call store, as in `tailArgsHeld`,
+which checks its exact selection. A transfer copies a value read from
+its input store. -/
 def transferBindMatches (c : Ctx Ty) (val : Valuation) (st store : Store) (act : ActId) (st0 : AState Ty)
     (evs : List (Ev Ty)) (accs : List Access) (r : Root) (ts : List Place) (base : Option Place) : Bool :=
   match r with
@@ -1108,8 +1120,7 @@ def transferBindMatches (c : Ctx Ty) (val : Valuation) (st store : Store) (act :
           x == tempName "arg" i &&
             (match args[i]? with
              | some (.ref p) => (resolve sa p).any fun l =>
-                 !l.known.hasDeref &&
-                   locHolds c.tc val (formationStore st store act l.known.root) act l ts base
+                 argLocHolds c.tc val (formationStore st store act l.known.root) act l ts base
              | _ => false)
       | none => false
     let copied : Bool :=
@@ -1333,7 +1344,7 @@ def tailArgsHeld (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId) (s
   | none => true
 
 /-- An owned argument fits its parameter's type. A reference argument must
-match a bounded static location and hold the selection of the actual
+match a resolved, bounded static location and hold the selection of the actual
 argument at the call [REF-1, REF-4]. A cover can
 include storage and its elements, so the parameter must also admit a
 range when one is passed [TYPE-7]. A join can give the argument several
@@ -1351,7 +1362,7 @@ def argsMatch (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId) (sa :
   | t :: ts, .ref p :: as, h :: hs =>
     (match h.targets with
      | some ts' => (h.base.isNone || (c.tc.rangeElem? t).isSome) &&
-         (resolve sa p).any fun l => locHolds c.tc val store act l ts' h.base
+         (resolve sa p).any fun l => argLocHolds c.tc val store act l ts' h.base
      | none => false) &&
       (resolvePlace c.tc c.body val store act p).any h.selects &&
       argsMatch c val store act sa ts as hs

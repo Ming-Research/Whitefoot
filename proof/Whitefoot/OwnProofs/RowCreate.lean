@@ -1079,7 +1079,9 @@ theorem Tracked.transferBind (h : Tracked o u t) (hc : Checked c evs) (hg : Join
       split at hi
       · rename_i p hp
         obtain ⟨l, hl, ok⟩ := List.any_eq_true.mp hi
-        obtain ⟨hd, held⟩ := Bool.and_eq_true_iff.mp ok
+        unfold argLocHolds at ok
+        obtain ⟨path, held⟩ := Bool.and_eq_true_iff.mp ok
+        have hd := (Bool.and_eq_true_iff.mp path).1
         have resolved : Resolved l := by
           intro step hs eq
           subst step
@@ -1121,7 +1123,10 @@ theorem Tracked.arguments (h : Tracked o u t) (hg : Joins.Good OffState input) (
           refine List.forall_mem_cons.mpr ⟨?_, ih hr rest⟩
           intro ts ht
           simp only [ht] at ref
-          exact h.argument (ha p List.mem_cons_self) hg (Bool.and_eq_true_iff.mp ref).2
+          apply h.argument (tc := c.tc) (val := val) (act := act) (ha p List.mem_cons_self) hg
+          obtain ⟨l, hl, ok⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp ref).2
+          unfold argLocHolds at ok
+          exact List.any_eq_true.mpr ⟨l, hl, (Bool.and_eq_true_iff.mp ok).2⟩
 
 theorem entry_copies {xs ys : List Held}
     (len : xs.length = ys.length) (same : (xs.zip ys).all (fun (a, b) => a.sameRef b) = true)
