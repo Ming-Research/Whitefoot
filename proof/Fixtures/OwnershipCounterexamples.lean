@@ -2738,6 +2738,26 @@ def premisesButTyping (L : Lowered) : Bool :=
   accepted cells L.pr L.prog && programNodesFormed cells L.pr L.prog && programArgsApart cells L.pr L.prog &&
     tailArgsFromParams cells L.pr L.prog && (rowsMissed L).isEmpty
 
+/-! ## A field move that reinitializes its owner
+
+The right side moves the only field of `h`, consuming the owner [WIN-3].
+The assignment initializes the complete dead binding [OWN-17, SET-1].
+At node 2 the new value must still be there after the row's releases. -/
+
+def rebuildFromField : Lowered :=
+  { prog := [{
+      locals := [("h", "Holder", .own)],
+      nodes := [
+        nd [.init "h" (.agg false 0 [lit (boxed (u 1))])] [1],
+        nd [.assign (B "h") (.agg false 0 [mv (at_ "h" [.field 0])]), .scopeExit []] [2],
+        nd [.scopeExit [["h"]]] [3],
+        nd [retStatus 0] []] }] }
+
+#guard premisesHold rebuildFromField
+#guard realizedThroughout (checkRun rebuildFromField)
+#eval expectEq "frame agreement before and after releasing the old owner"
+  (trailAt rebuildFromField (0, 2)) [(1, true), (0, true)]
+
 /-! ## A successor edge that does not go forward
 
 `EdgeKeepsAgreement` and `ConsumedNotReused`. Node 1 moves `x` and names itself
