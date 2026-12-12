@@ -238,7 +238,7 @@ private theorem roots_row (r : StrandReach) (hr : r.writeHolding = []) (row : Ro
     split at h
     · exact ih _ hs h
     · cases h
-  | consume p k ih =>
+  | consume p k mark ih =>
     simp only [execRow, hr] at h
     split at h
     · rename_i _ _ hd _ hp
