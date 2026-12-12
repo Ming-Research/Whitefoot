@@ -2795,6 +2795,18 @@ def kept : ArrivalAt stSetting := { a with store := a.entry }
 #guard covered entered kept v && heldAt stSetting entered kept ["N"]
 #guard covered (entered.localInvariant derives inv "bounded") kept v
 
+-- A constant in the same clause is harmless when it names no binding.
+def separate (s : St) (xs : List String) : Bool :=
+  (s.valueReads xs).all fun t => match t with
+    | .name x => (stSetting.constant x).isNone
+    | _ => true
+def plain := stateAtEntry stSetting (sig [("i", u64, false)])
+def good := arrive [("i", o 3)]
+def vg := witness good [("entry i", u 3)]
+#guard !separate st ["N"] && separate plain ["i", "N"]
+#guard covered plain good vg && heldAt stSetting plain good ["i", "N"]
+#guard frameReads stSetting (pointFrame stSetting plain vg good) (plain.valueReads ["i", "N"])
+
 end ShadowedConstant
 
 /-! ## The frame of a routed postcondition
