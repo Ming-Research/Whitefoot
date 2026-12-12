@@ -3108,6 +3108,25 @@ update. Checking only jumps or only marked consumptions misses one of
 these cases. For the page, resolving the base with the preceding bindings
 selected y, the base whose length the machine read, and gave two.
 
+### A copied first operand
+
+Does checking the destination alone tie the first argument to the read
+that supplies it [EXEC-5, OP-12]? In `copyAtJoin`, r selects x. The
+update reads x (1) through r, reads y (2) as its second operand and
+commits to x. Keep the destination and the second argument fixed. A read
+of y for the first operand must fail even if the call passes 1. Passing
+2 must fail even if the first read was at x.
+
+In [proof run 49000335102](https://github.com/Ming-Research/Whitefoot/actions/runs/49000335102)
+at `0a05c473c`, the ordinary row passed. All three `changedCopy` rows
+also realized the node, changing the read alone, the value alone or
+both. `copiedAtJoin` checked the selected reference, both operand
+accesses, the passed values and the destination on the executed rows.
+The first read is unmarked, so `accessMatches` allows either joined
+location. For a copy, `callArgsMatch` checks the value's shape and
+skips `updateArgMatches`. The second operand shows why the position of
+the first read matters when several operands read joined targets.
+
 ## The shared lemmas
 
 `OwnProofs/NodeAcceptance.lean` (#933) gives block G and the other blocks
