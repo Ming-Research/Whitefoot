@@ -906,7 +906,8 @@ def sourceRowWith {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params
             | _ :: .leaf t :: _ => [t.text]
             | _ :: n :: _ => calleePath fuel n
             | _ => []
-          let take : Place → (Held → Row Q) → Row Q := if hasLeaf s.kids "move" then Row.consume else Row.read
+          let take : Place → (Held → Row Q) → Row Q :=
+            if hasLeaf s.kids "move" then (fun p k => .consume p k) else Row.read
           match s.kids.find? (·.prod == "place") with
           | none => .outside "a destructuring of no place"
           | some p =>
