@@ -920,12 +920,9 @@ theorem Tracked.location (h : Tracked o u t) {l : Loc Ty} (hr : OffState l.known
     h.steps (tc := tc) (val := val) (h.root (act := act) hr) l.known.steps
   exact ⟨fun q hq => hs q (.inl (he.1 q hq)), fun q hq => hs q (he.2 q hq)⟩
 
-theorem Tracked.argument (h : Tracked o u t) {p : RPlace Ty} (hp : OffState p.root)
-    (hg : Joins.Good OffState input)
-    (ha : (resolve input p).any (fun l => locHolds tc val u act l ts base) = true) :
-    Away o ts base := by
-  obtain ⟨l, hl, hs⟩ := List.any_eq_true.mp ha
-  apply h.location _ hs
+theorem argument_root {p : RPlace Ty} (hp : OffState p.root)
+    (hg : Joins.Good OffState input) {l : Loc Ty} (hl : l ∈ resolve input p) :
+    OffState l.known.root := by
   unfold resolve at hl
   split at hl
   · split at hl
@@ -937,6 +934,13 @@ theorem Tracked.argument (h : Tracked o u t) {p : RPlace Ty} (hp : OffState p.ro
       exact hp
   · rw [List.mem_singleton.mp hl]
     exact hp
+
+theorem Tracked.argument (h : Tracked o u t) {p : RPlace Ty} (hp : OffState p.root)
+    (hg : Joins.Good OffState input)
+    (ha : (resolve input p).any (fun l => locHolds tc val u act l ts base) = true) :
+    Away o ts base := by
+  obtain ⟨l, hl, hs⟩ := List.any_eq_true.mp ha
+  exact h.location (argument_root hp hg hl) hs
 
 variable {evs : List (Ev Ty)} {args : List (Arg Ty)} {rows : List RowEvent}
 
@@ -1063,7 +1067,7 @@ theorem Checked.last {e : Ev Ty} (h : Checked c evs) (hg : Joins.Good OffState i
 
 theorem Tracked.transferBind (h : Tracked o u t) (hc : Checked c evs) (hg : Joins.Good OffState input)
     {accs : List Access} {r : Root}
-    (hm : transferBindMatches c val u act input evs accs r ts base = true) : Away o ts base := by
+    (hm : transferBindMatches c val u v act input evs accs r ts base = true) : Away o ts base := by
   cases r <;> simp only [transferBindMatches, Bool.false_eq_true] at hm
   have hs := (Bool.and_eq_true_iff.mp hm).2
   rcases Bool.or_eq_true_iff.mp hs with tail | copied
@@ -1074,7 +1078,14 @@ theorem Tracked.transferBind (h : Tracked o u t) (hc : Checked c evs) (hg : Join
       have hi := (Bool.and_eq_true_iff.mp hit).2
       split at hi
       · rename_i p hp
-        exact h.argument (hr p (List.mem_of_getElem? hp)) g hi
+        obtain ⟨l, hl, ok⟩ := List.any_eq_true.mp hi
+        obtain ⟨hd, held⟩ := Bool.and_eq_true_iff.mp ok
+        have resolved : Resolved l := by
+          intro step hs eq
+          subst step
+          simp [RPlace.hasDeref] at hd
+          exact hd hs
+        exact h.formation resolved (argument_root (hr p (List.mem_of_getElem? hp)) g hl) held
       · contradiction
     · contradiction
   · obtain ⟨acc, _, hit⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp copied).2

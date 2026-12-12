@@ -995,7 +995,7 @@ def bindingChecks (j : Nat) (L : Lowered) : Option (Bool × Bool) := do
   let (m, f, .ok store rows _) ← stepAt L (0, j) | none
   let (c, a, node) ← nodeAt? cells L.prog L.pr 0 j
   let captures := nodeCaptures c id f.act (stepStoreBefore L m) a 0 0 node.evs
-  return (refBindsMatch c id m.store f.act a node.evs rows captures,
+  return (refBindsMatch c id m.store store f.act a node.evs rows captures,
     boundRefsHeld c.tc id m.store f.act store captures)
 
 #eval expectEq "binding records and final store"

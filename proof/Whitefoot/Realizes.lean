@@ -1088,11 +1088,20 @@ def tailCallArgs (c : Ctx Ty) : AState Ty → List (Ev Ty) → Option (AState Ty
   | st, .call _ args _ _ true :: _ => some (st, args)
   | st, e :: es => tailCallArgs c (evStep c st e).1 es
 
-/-- A reference write outside the source bindings is a self-tail call's
-argument temporary or a reference copied at a transfer [FN-10]. The
-temporary's location comes from the argument and `tailArgsHeld` checks
-its exact selection. A transfer copies a value read by this step. -/
-def transferBindMatches (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (st0 : AState Ty)
+/-- A static parameter root names the reference passed on entry even when
+the parameter has been rebound. Its descriptor words, like those of other
+roots, come from the store at formation [REF-1]. -/
+def formationStore (entry now : Store) (act : ActId) : SRoot → Store
+  | .refParam x =>
+    let r := Root.binding act (entryName x)
+    now.setRoot r (entry.root? r)
+  | _ => now
+
+/-- A self-tail temporary must stay under a resolved parameter path
+[REF-1, FN-10]. A remaining referent step could leave that entry root.
+Read its bounds in the call store, as in `tailArgsHeld`, which checks its
+exact selection. A transfer copies a value read from its input store. -/
+def transferBindMatches (c : Ctx Ty) (val : Valuation) (st store : Store) (act : ActId) (st0 : AState Ty)
     (evs : List (Ev Ty)) (accs : List Access) (r : Root) (ts : List Place) (base : Option Place) : Bool :=
   match r with
   | .binding a x =>
@@ -1102,7 +1111,9 @@ def transferBindMatches (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId
         (List.range args.length).any fun i =>
           x == tempName "arg" i &&
             (match args[i]? with
-             | some (.ref p) => (resolve sa p).any fun l => locHolds c.tc val st act l ts base
+             | some (.ref p) => (resolve sa p).any fun l =>
+                 !l.known.hasDeref &&
+                   locHolds c.tc val (formationStore st store act l.known.root) act l ts base
              | _ => false)
       | none => false
     let copied : Bool :=
@@ -1181,6 +1192,41 @@ def pageLenReads (c : Ctx Ty) (val : Valuation) (s : Store) (act : ActId)
       reads := (j, q.below [Layout.len]) :: reads
   return reads.reverse
 
+/-- Each written page step reads its own descriptor, even if another
+operand or an earlier event reads a length with the same value. -/
+def pageReadsMatch (accs : List Access) (reads : List (Nat × Place)) : Bool :=
+  reads.all fun (i, q) => accs[i]?.any fun a => a.kind == .read && a.place == q
+
+/-- Arguments are evaluated in order [GRAM-13, FN-10]. An owned place
+has one access after resolution, a reference only its resolution accesses.
+A bare reference has no written page step [REF-1, REF-4]. -/
+def argPageReadsMatch (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId)
+    (accs : List Access) (a : AState Ty) (start : Nat) (args : List (Arg Ty)) : Bool := Id.run do
+  let mut n := start
+  for arg in args do
+    match arg with
+    | .own (.lit _) => pure ()
+    | .own (.use p _) | .ref p =>
+      if !(pageLenReads c val store act a n p).any (pageReadsMatch accs) then return false
+      n := n + (resolveAccesses c a p).length + (match arg with | .own _ => 1 | .ref _ => 0)
+  return true
+
+/-- Use the call store for argument resolution as in `argsMatch` and
+`tailArgsHeld`. An update evaluates its target as its first argument
+[OP-12]. A self-tail call can precede the scope exit of its node. -/
+def callPageReadsMatch (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId)
+    (accs : List Access) : AState Ty → Nat → Nat → List (Ev Ty) → Bool
+  | _, _, _, [] => true
+  | a, k, n, e :: es =>
+    let check := argPageReadsMatch c val store act accs a n
+    let ok := match e with
+      | .call _ args .. => check args
+      | .update p _ args _ =>
+        check (.own (.use p (if targetConsumed c p then .move else .bare)) :: args)
+      | _ => true
+    ok && (es.isEmpty || callPageReadsMatch c val store act accs
+      (evStep c a e).1 (k + 1) (n + (evAccesses c a k e).length) es)
+
 /-- One source binding, with the static targets just after its event,
 the formation store, the selection and the required page reads. -/
 structure RefCapture (Ty : Type) where
@@ -1208,15 +1254,6 @@ def nodeCaptures (c : Ctx Ty) (val : Valuation) (act : ActId) (before : Nat → 
         return (s, sel, reads)
       ⟨x, targets, formed⟩) ++
       nodeCaptures c val act before after (k + 1) (n + (evAccesses c a k e).length) es
-
-/-- A static parameter root names the reference passed on entry even when
-the parameter has been rebound. Its descriptor words, like those of other
-roots, come from the store at formation [REF-1]. -/
-def formationStore (entry now : Store) (act : ActId) : SRoot → Store
-  | .refParam x =>
-    let r := Root.binding act (entryName x)
-    now.setRoot r (entry.root? r)
-  | _ => now
 
 /-- A static join or cover can admit several places. Check the actual
 selection as well, including the base of an empty range [REF-1, REF-4]. -/
@@ -1246,12 +1283,13 @@ def matchRefRecords (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : Ac
 /-- Every record names a binding of this activation [REF-3]. Source
 bindings must appear in order even if only the last survives in the store.
 Equal page lengths can hide a read of the other arm of a join [REF-4]. -/
-def refBindsMatch (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (st0 : AState Ty)
+def refBindsMatch (c : Ctx Ty) (val : Valuation) (st store : Store) (act : ActId) (st0 : AState Ty)
     (evs : List (Ev Ty)) (rows : List RowEvent) (captures : List (RefCapture Ty)) : Bool :=
   let accs := RowEvent.accesses rows
-  (captures.all fun b => b.formed.any fun (_, _, reads) =>
-    reads.all fun (i, q) => accs[i]?.any fun a => a.kind == .read && a.place == q) &&
-  matchRefRecords c.tc val st act (transferBindMatches c val st act st0 evs accs) captures rows
+  (captures.all fun b => b.formed.any fun (_, _, reads) => pageReadsMatch accs reads) &&
+  (!evs.any (fun e => match e with | .call .. | .update .. => true | _ => false) ||
+    callPageReadsMatch c val store act accs st0 0 0 evs) &&
+  matchRefRecords c.tc val st act (transferBindMatches c val st store act st0 evs accs) captures rows
 
 /-- Whether a held reference is the selection `sel`: a plain reference its
 one place, a range reference its base and elements. -/
@@ -1562,7 +1600,7 @@ def stepLeaves {P : Type} (c : Ctx Ty) (prog : Program Ty) (val : Valuation) (st
     (before : Nat → Option Store) (st0 : AState Ty) (node : Node Ty) (store : Store)
     (evs : List RowEvent) (ctl : Control P) : Bool :=
   let captures := nodeCaptures c val act before st0 0 0 node.evs
-  refBindsMatch c val st act st0 node.evs evs captures &&
+  refBindsMatch c val st store act st0 node.evs evs captures &&
     boundRefsHeld c.tc val st act store captures &&
     callArgsMatch c prog val store act st0 node.evs evs ctl &&
     entryHeld c store act node.evs &&
