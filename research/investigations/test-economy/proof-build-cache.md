@@ -612,3 +612,138 @@ classifier alternated the old and new code. The median rose from 48.69 ms
 (47.98–49.96 ms) to 53.71 ms (52.65–55.25 ms), with a median paired difference
 of 5.03 ms. This times the classifier process, including its input reads and
 processor query, apart from cleanup and Lake execution.
+
+## Build budgets after the classifier change (2026-12-12)
+
+The [run ledger](proof-build-budgets-2026-12-12.tsv) covers the completed
+main pushes and main-ref dispatches of `proof.yml` from CPU logging at
+`b6312c727` through the `47bf9ed3d` push. It includes dispatch
+[48144734618](https://github.com/Ming-Research/Whitefoot/actions/runs/48144734618),
+which checked `b6312c727` before it reached main. The last push is
+[48975264462](https://github.com/Ming-Research/Whitefoot/actions/runs/48975264462).
+The next dispatch, 48975326500, was still running at collection.
+The workflow head comes from the Actions listing. The checkout, CPU, stage,
+time and verdict come from the proof job log. The abbreviated checkout is
+the one Git printed. Two skipped jobs have no reading. Each of the other
+56 jobs has one successful build stage, including jobs that failed later.
+
+The 27 pushes and 29 dispatches with readings all restored a cache.
+The dispatches checked revisions ahead of their workflow heads.
+The proof rows' 20-build threshold uses actual builds of main. The
+count-and-time classifier has two eligible readings from main. EPYC 9V45
+took 3.63 s with zero modules predicted and Xeon Platinum 8573C took
+81.59 s. All other CPU and stage pairs have zero eligible readings.
+The table tool reports no change. An older narrow label needs evidence
+of the new classification before it can enter the calculation.
+Wide restores remain available to check the cold limit.
+
+### Where the time goes
+
+In [48965303818](https://github.com/Ming-Research/Whitefoot/actions/runs/48965303818/job/150603613097)
+the EPYC 9V45 cold build took 243.43 s after the ordinary coverage
+stage (2.50 s). Lake's slowest Lean jobs were `Select` (70 s),
+`GrammarDataKernel` (37 s), `GenGrows` (22 s), `WorkedRender` (19 s)
+and `ObligationSound` (17 s). In
+[48963843126](https://github.com/Ming-Research/Whitefoot/actions/runs/48963843126/job/150599006542)
+two fresh builds of main at `4640f1df1` on Xeon 6975P-C took 251.93
+and 257.32 s. Their slowest jobs were `Select` (76 and 78 s),
+`GenGrows` (28 s each), `WorkedRender` (21 s), `ObligationSound` (20 s)
+and `Shape` (14 s). Main was already over 205 s before the new
+grammar-data proof. This probe built all default Lake targets in a fresh
+directory, so its times include building the coverage target. Its printed
+summaries repeat the same readings.
+
+The table-proof probe [48967373970](https://github.com/Ming-Research/Whitefoot/actions/runs/48967373970/job/150610136632)
+on EPYC 9V45 measured a same-host cold pair of 228.206 s on main
+(`410202edb`) and 239.341 s with the proof (`43f2c840c`), adding
+11.135 s. Both exceeded 170 s. The other CPU readings in that probe
+family also timed every default Lake target from nothing, inside
+the syntax check. They include the coverage target and support
+provisional values. The probe printed selected table jobs, so its
+logs cannot rank all the jobs of those main builds. The stopped branch
+attempts supply no reading.
+
+The new classifier reported a small restore in
+[48973738336](https://github.com/Ming-Research/Whitefoot/actions/runs/48973738336/job/150630361494)
+on EPYC 7763. The estimate was 42.778 of 219.623 s for 69 of 295 modules,
+and the build took 105.62 s. The slowest Lean jobs were
+`Fixtures.OwnershipCounterexamples` (19 s), `Fixtures.DerivationOrderTesting`
+(17 s), `Fixtures.Chapter6` (11 s), `Fixtures.DerivationTesting` (10 s)
+and `Fixtures.SyntaxStatementChecks` (8.9 s). On EPYC 9V74,
+[48972886773](https://github.com/Ming-Research/Whitefoot/actions/runs/48972886773/job/150627667876)
+took 78.66 s. Its corresponding top jobs took 13, 11, 8.3, 8.2 and 6.1 s.
+That job used the earlier count rule. Both jobs show the same restored
+cache key (ending in `318983`), identical `proof/` trees (`3ac348a4e`)
+and the same module count. This supports the narrow classification for
+the 9V74, with the time estimate observed on the 7763. The earlier table
+proof overruns in [48971042588](https://github.com/Ming-Research/Whitefoot/actions/runs/48971042588/job/150621704275)
+and [48971855458](https://github.com/Ming-Research/Whitefoot/actions/runs/48971855458/job/150624244930)
+also used the count rule. Their slowest jobs were `TablesModel` (20 and
+27 s), `TablesArmsCheck` (16 and 22 s), and the ownership and derivation
+fixtures (13 and 11 s, then 19 and 16 s).
+
+The earlier main overruns of 146.90 and 101.65 s spent their longest
+module jobs in `Select` and the operation proofs, respectively. The
+classifier comparison above already tested their routing problem.
+The [grammar-data investigation](../spec-redesign/LEAN-L2.md#item-869s-grammar-data)
+also timed lower-cost kernel checks for comparisons and index validation.
+Further options suggested by the job rankings are reducing work in
+`Select` or avoiding the fixture rebuilds. The logs give no verified
+redundant proof step or unnecessary dependency to remove. The same-host
+table-proof pair isolates that change's added time, but the data leave
+source growth and host variance unresolved for the rise in cold readings
+across dates. There is no concrete further change to isolate in CI here.
+
+### Provisional values for decision
+
+The inputs below support provisional budgets on CPUs with observed
+overruns. They are not a 20-run recomputation. Each indication is 1.1
+times the maximum plus its distance above the median, rounded up to 5 s.
+
+| Build | CPU | Current (s) | Supporting runs | Times (s) | Median (s) | Maximum (s) | Indicated (s) |
+| --- | --- | ---: | --- | --- | ---: | ---: | ---: |
+| Cold | EPYC 7763 | 235 | [48967364575](https://github.com/Ming-Research/Whitefoot/actions/runs/48967364575), [48969050030](https://github.com/Ming-Research/Whitefoot/actions/runs/48969050030) | 389.705, 396.386 | 393.0455 | 396.386 | 440 |
+| Cold | EPYC 9V45 | 170 | [48965303818](https://github.com/Ming-Research/Whitefoot/actions/runs/48965303818) | 243.43 | 243.43 | 243.43 | 270 |
+| Cold | Xeon Platinum 8573C | 235 | [48967367340](https://github.com/Ming-Research/Whitefoot/actions/runs/48967367340) | 350.189 | 350.189 | 350.189 | 390 |
+| Cold | Xeon 6975P-C | 205 | [48963843126](https://github.com/Ming-Research/Whitefoot/actions/runs/48963843126), two builds | 251.93, 257.32 | 254.625 | 257.32 | 290 |
+| Narrow restore | EPYC 7763 | 100 | [48973738336](https://github.com/Ming-Research/Whitefoot/actions/runs/48973738336), [48974561163](https://github.com/Ming-Research/Whitefoot/actions/runs/48974561163) | 96.67, 105.62 | 101.145 | 105.62 | 125 |
+| Narrow restore | EPYC 9V74 | 75 | [48972886773](https://github.com/Ming-Research/Whitefoot/actions/runs/48972886773) | 78.66 | 78.66 | 78.66 | 90 |
+
+The cold EPYC 9V74 cell has no comparable new overrun. Other narrow
+cells have no evidenced need for a raise. The rule for the owner-added
+Xeon columns uses the largest recomputed class value once a row has
+one. This sample yields none. The largest cold value is also the
+fallback for unmapped CPUs. Under the full proposal it rises from 235
+to 440 s, covering the 357.896 s raw cold reading on an unmapped
+Xeon Platinum 8370C in [48967370074](https://github.com/Ming-Research/Whitefoot/actions/runs/48967370074).
+
+### Replay
+
+For each completed stage, the replay looked up its CPU in each table and
+used the largest Linux cell on unmapped CPUs. Wide restores used the
+cold row. These are stage comparisons. Dispatches report the overrun
+while applicable main pushes enforce it.
+
+Of the four stages measured with the new classifier and six earlier
+wide restores, nine fit both tables and 48973738336 changes from
+over to within. Over all 56 stages with their original labels, 47 fit
+both tables, five go from over to within (48523676254, 48523749583,
+48970575971, 48972886773 and 48973738336), and two remain over
+(48961890874 and 48962604214). None newly exceeds its budget. The
+original labels describe the verdicts at the time. The reconstruction
+above puts the last two builds under the wide limit, within the
+current cold cells.
+
+The six cold readings supporting the proposal exceed their current
+cells and fit the proposed cells. The EPYC 9V45 paired probe's
+228.206 and 239.341 s builds also exceed 170 s and fit 270 s. The
+8370C reading exercises the fallback. The narrow 8573C cell stays
+at 100 s, so the earlier 150.53 s delayed restore still goes over.
+
+Freezing a provisional calculation at the first new-classifier
+7763 dispatch (105.62 s) gives 120 s. The later 96.67 s dispatch
+with a newer proof tree fits both 100 and 120 s. This checks the
+earlier estimate on a later build, although it gives the same verdict
+under the existing limit. The two 6975P-C cold readings come from
+one probe. The window provides no other eligible later readings
+for an independent comparison of the provisional values.
