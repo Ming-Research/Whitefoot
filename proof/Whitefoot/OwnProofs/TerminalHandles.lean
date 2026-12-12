@@ -1009,7 +1009,7 @@ private theorem reached {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized 
       obtain ⟨t, ht, mode, _⟩ := reached_shape real pathx
       exact (RunShape.no_production ht mode step).elim
     case terminate =>
-      obtain ⟨status, he, _, _, _, _, ht⟩ := stepAt_terminate step
+      obtain ⟨status, he, _, _, _, _, _, ht⟩ := stepAt_terminate step
       have recOn := (ReleaseTrace.of_reaches (R := R) wf real pathx).1
       refine Or.inr ⟨by simp [he], ?_⟩
       intro noHost

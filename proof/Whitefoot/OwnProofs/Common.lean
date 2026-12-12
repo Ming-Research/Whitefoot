@@ -432,12 +432,12 @@ theorem RunShape.no_production {C P : Type} [Code C P] {c : C} {env : Env}
       simp [hs, hxm] at hstep
   · cases hstep
 
-/-- Termination preserves the strands, objects and number of handles held
+/-- Termination preserves the strands, store, objects and number of handles held
 for every object. When recording, it appends one host event. -/
 theorem stepAt_terminate {C P : Type} [Code C P] {c : C} {env : Env} {m m' : Machine P}
     (hstep : stepAt c env m .terminate = some m') :
     ∃ status, m'.ended = some status ∧ m'.record = m.record ∧ m'.strands = m.strands ∧
-      m'.objects = m.objects ∧ (∀ o, handlesHeld m' o = handlesHeld m o) ∧
+      m'.objects = m.objects ∧ (∀ o, handlesHeld m' o = handlesHeld m o) ∧ m'.store = m.store ∧
       (m.record = true → m'.trace = m.trace.push
         { strand := [], kind := .hostTermination status, origin := [], byHost := true }) := by
   simp only [stepAt] at hstep
@@ -455,7 +455,7 @@ theorem stepAt_terminate {C P : Type} [Code C P] {c : C} {env : Env} {m m' : Mac
       by_cases hk : k ≤ m.hostDone
       · simp only [if_pos hk] at hstep
         obtain rfl := Option.some.inj hstep
-        refine ⟨status, rfl, rfl, rfl, rfl, ?_, ?_⟩
+        refine ⟨status, rfl, rfl, rfl, rfl, ?_, rfl, ?_⟩
         · intro o
           simp [commit, handlesHeld, Machine.joinsLater, hnone]
         · intro hrec
@@ -578,7 +578,7 @@ theorem stepLeaves_parts {P : Type} {c : Ctx Ty} {prog : Program Ty} {val : Valu
     {act : ActId} {st0 : AState Ty} {node : Node Ty} {store : Store} {evs : List RowEvent} {ctl : Control P}
     (h : stepLeaves c prog val st act st0 node store evs ctl = true) :
     refBindsMatch c val st act st0 node.evs evs = true ∧ boundRefsHeld c val st act st0 node.evs store = true ∧
-      callArgsMatch c prog val st act st0 node.evs evs ctl = true ∧ entryHeld c store act node.evs = true ∧
+      callArgsMatch c prog val st store act st0 node.evs evs ctl = true ∧ entryHeld c store act node.evs = true ∧
       transferLeaves c st store act node.evs = true ∧
       fitsAfter c store act st0 node.evs ctl.pendingDest = true ∧ retFits c ctl = true ∧
       tailArgsHeld c val store act st0 node.evs = true := by

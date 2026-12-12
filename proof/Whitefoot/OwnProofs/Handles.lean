@@ -427,7 +427,7 @@ theorem of_reaches (hWF : ReachableWellFormed) {C Ty : Type} [Code C P] [Decidab
     cases src with
     | host s => exact (RunShape.no_production hsts hxm hstep).elim
     | terminate =>
-      obtain ⟨status, _, hrec, _, hobjs, _, ht⟩ := stepAt_terminate hstep
+      obtain ⟨status, _, hrec, _, hobjs, _, _, ht⟩ := stepAt_terminate hstep
       refine ⟨hrec.trans hm.1, fun o => ?_, ?_⟩
       · have ho : m'.outstanding o = m.outstanding o := by
           simp only [Machine.outstanding, Machine.obj?, hobjs]
