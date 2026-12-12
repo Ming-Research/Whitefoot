@@ -195,8 +195,10 @@ The five place statements are premises of `memberPlacesStable_of` in
 open until the component proofs supply the premises.
 
 `ConcurrencyProof/MemberPrefixes.lean` derives `MemberPrefixesMatch`
-from `MemberPrefixPositions`. The induction that supplies those
-positions and its three machine premises remain open.
+from `MemberPrefixPositions`. `ConcurrencyProof/MemberRestrict.lean`
+proves `MemberFactsRestrict`, the induction's premise that the same
+source facts hold at earlier machines. The premises for member births
+and steps by other strands and the induction itself remain open.
 
 The statement that taking a permission changes no observable,
 `PermissionKeepsInOrder`, has two directions. Each final execution that
