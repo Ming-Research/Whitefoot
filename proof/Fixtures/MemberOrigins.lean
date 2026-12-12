@@ -237,6 +237,24 @@ def afterRelease := beforeRelease.bind fun m => stepBy (frozenMembers true) take
     !emit { consumedObject with place := v ([], 0) "a" }
 #guard afterRelease.any fun m => !coveredInB twoReaders (m.emit [1] [.access consumedObject])
 
+-- The object can still be in the store after the last handle has ended.
+-- A row reading it by identity alone would race with the queued release.
+def bareRead := lastHandle false true
+def bareSites : Sites :=
+  { oneSite [{ accesses := [wr ["p"]] }, { accesses := [rd ["value"]] }] with
+    place := fun _ _ _ q => if q == ["value"] then some objectValue else rootPlace q }
+
+#guard (bareSites.view [] 0).permits pathJudges
+#guard (afterSteps bareRead takeAll [[], [], [0], [0], [1], [0], [0]]).any fun m =>
+  races m.trace && handlesCountedAt m
+#guard (afterSteps bareRead takeAll [[], [], [0], [0], [1], [0], [0]]).any (coveredInB bareSites)
+#guard (afterSteps bareRead takeAll [[], [], [0], [0]]).any fun m =>
+  !rowsStayLocalAt bareRead takeAll m
+#guard (afterSteps (throughFrozen false) takeAll [[], [], []]).any fun m =>
+  !rowsStayLocalAt (throughFrozen false) takeAll m
+#guard (afterSteps (throughFrozen true) takeAll [[], [], []]).any fun m =>
+  rowsStayLocalAt (throughFrozen true) takeAll m
+
 /-! ## A private mark copy has no program name -/
 
 inductive MarkBody where
