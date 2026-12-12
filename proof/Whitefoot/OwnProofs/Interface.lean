@@ -20,11 +20,12 @@ of the proofs proves: the start (`StartAgrees`), a step a strand owes after
 a scope exit (`OwedStepAgrees`), a row step that goes on at a node, leaves
 scopes, creates a shared object, calls or returns, and the steps a realized
 run does not take or that change nothing (`OtherStepsAgree`). Lean checks
-that the kinds are all the steps there are. The obligations read three
+that the kinds are all the steps there are. The obligations read four
 statements that hold between them: a row's events take agreement with the
 state on entry to the node to agreement with the state after it
-(`RowEventsAgree`), an edge keeps it (`EdgeKeepsAgreement`), and a row step
-keeps the waiting frames in agreement (`SuspendedFramesAgree`).
+(`RowEventsAgree`), an edge keeps it (`EdgeKeepsAgreement`), a row step
+keeps the waiting frames in agreement (`SuspendedFramesAgree`), and so do a
+creation's two writes after its row (`CreateKeepsSuspended`).
 `research/investigations/spec-redesign/LEAN-L4.md` gives each to its block.
 -/
 
@@ -565,6 +566,23 @@ def SuspendedFramesAgree : Prop :=
     R.FrameAgreesAt m st.frames f [] [] → R.SuspendedAgree m st.frames [] f callers →
     R.result m st f = .ok store evs ctl →
     (R.valuedAt m).SuspendedAgree (m.afterRow s store evs) st.frames ctl.pendingDest.toList f callers
+
+/-- Block F, part 4, which item 1082 proves beside `SuspendedFramesAgree`: a
+realized row step that creates a shared object keeps the frames that wait on
+calls in agreement once its control has made its two writes, the new object's
+state root and the handle's binding `d` of the running frame's activation,
+which the agreement just after the row exempts (`SuspendedFramesAgree`, whose
+conclusion is the premise here). The frames are judged with the stack of the
+step's machine and valued as at it (`Realized.valuedAt`). `CreateStepAgrees`
+takes it for the frames that wait. -/
+def CreateKeepsSuspended : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+    (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
+    (w : Owned → List ObjId) (v : Owned) (d : Place) (n : P),
+    R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
+    R.result m st f = .ok store evs (.create .shared w v d n) →
+    (R.valuedAt m).SuspendedAgree (m.afterRow s store evs) st.frames [d] f callers →
+    (R.valuedAt m).SuspendedAgree m' st.frames [] f callers
 
 /-- Block F, part 2 (#929): at a reached machine whose running frame agrees
 with the state on entry to its node, every write its row's step makes

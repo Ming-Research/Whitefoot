@@ -522,16 +522,23 @@ theorem ov_isEntryName (x : String) : isEntryName (entryName x) = true := by
   rw [he, ht, ov_take_append]
   all_goals exact beq_self_eq_true _
 
+/-- A binding of activation `act` named as an entry binding holds targets
+outside `act`, where `passedOutside` holds of it. -/
+theorem ov_passedOutside_entry {act : ActId} {n : String} {h : Held} (hn : isEntryName n = true)
+    (hp : passedOutside act (.binding act n, h) = true) : (h.targets.getD []).all (outsideAct act) = true := by
+  have hne : (act != act) = false := by simp
+  simp only [passedOutside, hne, hn, Bool.true_or, Bool.not_true, Bool.false_or, Bool.and_eq_true] at hp
+  exact hp.1
+
 /-- The targets a reference parameter was passed on entry lie outside the
-activation (`entryTargetsOutside`). -/
-theorem ov_entry_outside {st : Store} {act : ActId} (hent : entryTargetsOutside st act = true) (n : String)
+activation (`passedRefsOutside`). -/
+theorem ov_entry_outside {st : Store} {act : ActId} (hent : passedRefsOutside st act = true) (n : String)
     {h : Held} (hr : st.root? (.binding act (entryName n)) = some h) :
     ∀ q ∈ h.targets.getD [], ∀ m, q.root ≠ .binding act m := by
   intro q hq m hqm
-  have h₁ : entryOutside act (.binding act (entryName n), h) = true :=
+  have h₁ : passedOutside act (.binding act (entryName n), h) = true :=
     List.all_eq_true.mp hent _ (ov_root?_mem hr)
-  have h₂ : (h.targets.getD []).all (outsideAct act) = true := by
-    simpa [entryOutside, ov_isEntryName] using h₁
+  have h₂ := ov_passedOutside_entry (ov_isEntryName n) h₁
   have h₃ := List.all_eq_true.mp h₂ q hq
   simp [outsideAct, hqm] at h₃
 
@@ -2433,7 +2440,7 @@ theorem ov_judge_same {p q : RPlace Ty} (h : judge tc pr p q = .same) : p = q :=
 
 /-! ### Different roots -/
 
-theorem ov_root_ok (hent : entryTargetsOutside st act = true) (r : SRoot) :
+theorem ov_root_ok (hent : passedRefsOutside st act = true) (r : SRoot) :
     ∀ x ∈ ovPlaces (rootSel st act r), RootOK act r x.root := by
   intro x hx
   cases r with
@@ -2489,7 +2496,7 @@ theorem ov_rootsApartFor {p q : RPlace Ty} (h : rootsApartFor p q = true) :
 
 /-- Two places whose roots `rootsApart` separates, and which hold no referent
 step, select places that do not overlap. -/
-theorem ov_roots_apart (hent : entryTargetsOutside st act = true) {p q : RPlace Ty}
+theorem ov_roots_apart (hent : passedRefsOutside st act = true) {p q : RPlace Ty}
     (h : rootsApartFor p q = true) : ApartO (concretize tc val st act p) (concretize tc val st act q) := by
   obtain ⟨hra, hdp, hdq⟩ := ov_rootsApartFor h
   intro x hx y hy

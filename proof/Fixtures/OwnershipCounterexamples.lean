@@ -113,6 +113,19 @@ def writesOtherRoot (L : Lowered) (pt : Pt) : Bool :=
 /-- The first node at which a run's step does not realize its node. -/
 def firstUnrealized (L : Lowered) : Option String := ((checkRun L).of "realizes").head?
 
+/-- The reached nodes, as points, whose events `nodeFormed` refuses in the
+state the analysis gives on entry to them. -/
+def unformedNodes (L : Lowered) : List Pt :=
+  (List.range L.prog.length).flatMap fun fn =>
+    match L.prog[fn]? with
+    | none => []
+    | some b =>
+      let an := analyzeBody cells (L.pr fn) b
+      (List.range b.nodes.length).filterMap fun j =>
+        match (an.pass.ins[j]?).bind id, b.nodes[j]? with
+        | some st, some node => if nodeFormed (ctxAt cells (L.pr fn) b j) st node.evs then none else some (fn, j)
+        | _, _ => none
+
 /-! ## A reference to a place its formation did not select
 
 `ValidReferenceExists`, `StaticValidityIsRefValid` and
@@ -1707,7 +1720,7 @@ def entryTargetFact : Store :=
 
 #guard storeDisjointButOverlap dupStore (paramAt 100) (paramAt 101)
 #guard storeDisjointButOverlap entryTargetFact ⟨.refParam "r", []⟩ (B "x")
-#guard !heldWellFormed dupStore oneAct && entryTargetsOutside dupStore oneAct
+#guard !heldWellFormed dupStore oneAct && passedRefsOutside dupStore oneAct
 #guard !heldWellFormed entryTargetFact oneAct && rangesWellFormed entryTargetFact
 
 /-! ### Ranges formed over a slot map that is not injective
@@ -2469,7 +2482,8 @@ def misfitTransfer : Lowered :=
 initializes a box in a binding the body does not declare. No ordinary edge
 leads from that node to a state with the binding live. The transfer goes
 straight to the entry, which owns only its parameters [FN-10]. The run
-has no reference, captured symbol, creation or proof query. -/
+has no reference, captured symbol, creation or proof query. A transfer is now
+its node's only event (`nodeFormed`), so the program is not formed. -/
 
 def transferExtraOwner : Lowered :=
   let b := releasingTransfer.prog.getD 1 {}
@@ -2484,7 +2498,8 @@ def transferExtraOwner : Lowered :=
 #guard ((checkRunUntil transferExtraOwner (· == (1, 3))).of "FrameAgrees").isEmpty
 #eval expectEq "transferExtraOwner's first frame disagreement"
   ((checkRun transferExtraOwner).of "FrameAgrees").head? (some "function 1 node 0")
-#guard programFormed cells transferExtraOwner.pr transferExtraOwner.prog
+#guard !programFormed cells transferExtraOwner.pr transferExtraOwner.prog
+#eval expectEq "transferExtraOwner's nodes not formed" (unformedNodes transferExtraOwner) [(1, 3)]
 
 /-! ## An owner left in a temporary by the transfer's node
 
@@ -2492,7 +2507,8 @@ def transferExtraOwner : Lowered :=
 leaves none of them live. A selection of variant 0 of a struct covers field 0:
 the struct has no variant, so the node owes the covered field no release
 [OWN-13], and the lowering still writes the field, a box, to its temporary
-before it hands the parameters over. No row is patched. -/
+before it hands the parameters over. No row is patched. A transfer is now its
+node's only event (`nodeFormed`), so the program is not formed. -/
 
 def transferCover : Lowered :=
   let b := releasingTransfer.prog.getD 1 {}
@@ -2514,7 +2530,8 @@ def transferCover : Lowered :=
      | some (.owned v) => v == boxed (u 1)
      | _ => false)
   | _ => false)
-#guard programFormed cells transferCover.pr transferCover.prog
+#guard !programFormed cells transferCover.pr transferCover.prog
+#eval expectEq "transferCover's nodes not formed" (unformedNodes transferCover) [(1, 3)]
 
 /-! ## A covered field of a struct selected as a variant, with no transfer
 
@@ -2544,7 +2561,9 @@ handle, also primitive: a handle fits the type and its release does work. Under
 them `liveHandleTransfer` is formed, and its transfer leaves `h` holding a
 handle the entry's state holds dead. The run is the lowering's under the
 fixtures' cells, which the cells' `primitive` does not change here: no node
-writes a place a reference names. -/
+writes a place a reference names. The cells are now lawful only where a type
+that holds a handle is not primitive (`LawfulCells`, TYPE-1), and
+`handleWordCells` are not. -/
 
 def handleWordCells : TypeCells T := { cells with primitive := fun t => t == "Shared" || cells.primitive t }
 
@@ -2574,6 +2593,22 @@ def liveHandleTransfer : Lowered :=
 #guard ((checkRunUntil liveHandleTransfer (· == (1, 3))).of "FrameAgrees").isEmpty
 #eval expectEq "liveHandleTransfer's first frame disagreement"
   ((checkRun liveHandleTransfer).of "FrameAgrees").head? (some "function 1 node 0")
+
+example : ¬ LawfulCells handleWordCells := by
+  intro h
+  have hh : handleWordCells.handle "Shared" = true := by
+    first
+      | rfl
+      | decide +kernel
+      | simp [handleWordCells, cells, row, rows]
+  have hp : handleWordCells.primitive "Shared" = true := by
+    first
+      | rfl
+      | decide +kernel
+      | simp [handleWordCells]
+  have hn := h.2.2.2.2 "Shared" hh
+  rw [hp] at hn
+  cases hn
 
 /-! ## A binding initialized while a reference names a place under it
 
@@ -2860,49 +2895,40 @@ def crossedTransfer : Lowered :=
   (some "function 1 node 2: what it leaves")
 #guard ((checkRun crossedTransfer).of "FrameAgrees").contains "function 1 node 0"
 
-/-! ## Three conditions on a transfer's node compared
+/-! ## A transfer as its node's only event, over the transcribed cases
 
-`GotoStepAgrees`. `transferExtraOwner` and `transferCover` leave an owner in
-their activation at a transfer: the node of the transfer holds events before
-it. Three conditions on the graph that could refuse such a node are compared
-on the two, on the two clean runs with a transfer above and on every
-transcribed case: that each name live after a transfer's node is one the body
-declares; that each binding an event of a transfer's node writes with a value
-(`Ev.valueWrites`) is an own-mode binding the body declares; and that a
-transfer is its node's only event. -/
+`GotoStepAgrees`. Of three conditions on the graph compared on
+`transferExtraOwner` and `transferCover` (item 920's section of
+`research/investigations/spec-redesign/LEAN-L4.md`), only that a transfer is
+its node's only event refused both, and it is now a clause of `nodeFormed`.
+Every transcribed case is formed under it (`unformed`, in
+`OwnershipCases.lean`), at least one of them with a transfer's node, and so
+are `releasingTransfer` and `twoKindsTransfer` (`premisesHold`). -/
 
-/-- Whether each name live after a transfer's node is one its body declares. -/
-def transferLiveDeclared (L : Lowered) : Bool :=
-  (List.range L.prog.length).all fun fn =>
-    match L.prog[fn]? with
-    | none => true
-    | some b =>
-      let an := analyzeBody cells (L.pr fn) b
-      (List.range b.nodes.length).all fun j =>
-        match b.nodes[j]?, (an.pass.outs[j]?).bind id with
-        | some node, some o => !node.transfers || o.live.all fun x => (b.decl? x).isSome
-        | _, _ => true
-
-/-- Whether each binding an event of a transfer's node writes with a value is
-an own-mode binding its body declares. -/
-def transferWritesDeclared (L : Lowered) : Bool :=
-  L.prog.all fun b => b.nodes.all fun node =>
-    !node.transfers || node.evs.all fun e => e.valueWrites.all b.isOwn
-
-/-- Whether each transfer is its node's only event. -/
-def transfersAlone (L : Lowered) : Bool :=
-  L.prog.all fun b => b.nodes.all fun node => !node.transfers || node.evs.length == 1
-
-#eval expectEq "the conditions transferExtraOwner meets"
-  (transferLiveDeclared transferExtraOwner, transferWritesDeclared transferExtraOwner,
-    transfersAlone transferExtraOwner) (false, false, false)
-#eval expectEq "the conditions transferCover meets"
-  (transferLiveDeclared transferCover, transferWritesDeclared transferCover, transfersAlone transferCover)
-  (true, true, false)
-#guard transfersAlone releasingTransfer && transfersAlone twoKindsTransfer
-#eval expectNone "transcribed cases with a transfer's node that holds another event"
-  (labeled.filterMap fun (n, c) => if transfersAlone c.low then none else some n)
 #guard labeled.any fun (_, c) => c.low.prog.any (·.nodes.any Node.transfers)
+
+/-! ## A row entry on an owned parameter
+
+`GotoStepAgrees`. A row is declared only on reference parameters [EFF-1]:
+after a transfer the frame invariant compares the entries of two parameters
+below the targets the parameters were passed (`rowsApartHeld`), which an owned
+parameter has none of. The program's form now says so (`rowsOnRefParams`);
+`ownRowEntry` meets every other clause of it. -/
+
+/-- `main` calls `f(1)`, whose row writes its owned parameter `n`. -/
+def ownRowEntry : Lowered :=
+  { prog := [{
+      nodes := [
+        nd [.call 1 [.own (lit (u 1))] [] none false] [1],
+        nd [retStatus 0] []] },
+    { params := [("n", "u64", .own)], row := [rowWrites "n"],
+      nodes := [
+        nd [.scopeExit [["n"]]] [1],
+        nd [retUnit] []] }] }
+
+#guard programNodesFormed cells ownRowEntry.pr ownRowEntry.prog && ownRowEntry.prog.all (·.edgesFormed) &&
+  scopesClosed cells ownRowEntry.pr ownRowEntry.prog && resultsLandDead cells ownRowEntry.pr ownRowEntry.prog
+#guard !rowsOnRefParams ownRowEntry.prog && !programFormed cells ownRowEntry.pr ownRowEntry.prog
 
 /-! ## A claim in place of a reference parameter's write
 
@@ -2943,10 +2969,15 @@ a step writes may be one it read, written unchanged (`refBindMatches`), which
 is how a transfer moves a temporary into a parameter. `copiedTailRef`'s tail
 call writes into `p`'s argument temporary the reference it read from `r`. The
 temporary's target, `k`, holds a `u64` and is a `u64` of its root, so every
-clause on temporaries holds up to the transfer, which leaves `p`'s entry
-target a binding of its own activation (`entryTargetsOutside`). `k` stays in
-scope to the return, so that the entry target holds a `u64` at every later
-step and each of them realizes its node (`fitsIn`). -/
+clause on temporaries held up to the transfer, which leaves `p`'s entry
+target a binding of its own activation. `k` stays in scope to the return, so
+that the entry target holds a `u64` at every later step and each of them
+realizes its node (`fitsIn`). A reference the step read is now written
+unchanged only at a transfer's node (`refBindMatches`), and a tail call's
+temporary holds what its argument's place names (`tailArgsHeld`), so the tail
+call's step is the first not to realize its node; and the frame invariant now
+holds a temporary's targets outside its activation (`passedRefsOutside`), so
+the frame does not agree at the transfer's node. -/
 
 /-- `main` calls `f(true, &x, 5)`; `f` forms `r = &k` and transfers to
 `f(false, &p^, 7)`, leaving `k` in scope to its return. -/
@@ -2983,10 +3014,11 @@ def copiedTailRef : Lowered :=
 #guard premisesHold ownParamTransfer
 #eval expectEq "ownParamTransfer's run"
   ((checkRun ownParamTransfer).findings, (checkRun ownParamTransfer).exit) ([], some 0)
-#guard realizedThroughout (checkRun copiedTailRef)
-#guard ((checkRunUntil copiedTailRef (· == (1, 3))).of "FrameAgrees").isEmpty
+#eval expectEq "copiedTailRef's first unrealized step" (firstUnrealized copiedTailRef)
+  (some "function 1 node 2: what it leaves")
+#guard ((checkRunUntil copiedTailRef (· == (1, 2))).of "FrameAgrees").isEmpty
 #eval expectEq "copiedTailRef's first frame disagreement"
-  ((checkRun copiedTailRef).of "FrameAgrees").head? (some "function 1 node 0")
+  ((checkRun copiedTailRef).of "FrameAgrees").head? (some "function 1 node 3")
 #eval expectEq "copiedTailRef's references valid by the analysis and not by the trace"
   ((checkRun copiedTailRef).of "StaticValidityIsRefValid") []
 
@@ -2998,7 +3030,10 @@ parameter `x`, which holds no element, so `r` holds the base `x` and no
 element place. `copiedTailRange`'s tail call writes that range into `p`'s
 argument temporary. A range of no element selects no place, so no clause on
 what a temporary selects reads it, and the transfer writes `x` after it binds
-`p`, which ends by the trace a range whose base is `x` [REF-2]. -/
+`p`, which ends by the trace a range whose base is `x` [REF-2]. As for
+`copiedTailRef`, the tail call's step is now the first not to realize its
+node, and the frame does not agree at the transfer's node: the temporary's
+base is a binding of its own activation (`passedRefsOutside`). -/
 
 def pageTransfer : Lowered :=
   { prog := [{
@@ -3031,10 +3066,11 @@ def copiedTailRange : Lowered :=
 
 #guard premisesHold pageTransfer
 #eval expectEq "pageTransfer's run" ((checkRun pageTransfer).findings, (checkRun pageTransfer).exit) ([], some 0)
-#guard realizedThroughout (checkRun copiedTailRange)
-#guard ((checkRunUntil copiedTailRange (· == (1, 3))).of "FrameAgrees").isEmpty
+#eval expectEq "copiedTailRange's first unrealized step" (firstUnrealized copiedTailRange)
+  (some "function 1 node 2: what it leaves")
+#guard ((checkRunUntil copiedTailRange (· == (1, 2))).of "FrameAgrees").isEmpty
 #eval expectEq "copiedTailRange's first frame disagreement"
-  ((checkRun copiedTailRange).of "FrameAgrees").head? (some "function 1 node 0")
+  ((checkRun copiedTailRange).of "FrameAgrees").head? (some "function 1 node 3")
 #eval expectEq "copiedTailRange's invalid reference"
   ((checkRun copiedTailRange).of "StaticValidityIsRefValid").head? (some "function 1 node 0: p")
 
@@ -3046,7 +3082,12 @@ on one edge and `r = &q^` on the other, and its tail call passes `&r^` for
 `otherBranchTemporary`'s tail call writes into `p`'s argument temporary the
 place the other edge would have bound, `main`'s `y`. A tail call's temporary
 takes a reference that one of its argument's locations selects
-(`refBindMatches`), and after the join `r` has both locations. -/
+(`refBindMatches`), and after the join `r` has both locations, so the clause
+alone admitted the step; the temporary now holds what the argument's place
+names in the store the step leaves (`tailArgsHeld`), `main`'s `x`, so the tail
+call's step is the first not to realize its node. Every frame agrees
+throughout: the clause is owed to REF-1, and no statement about the frames'
+agreement is false of the run. -/
 
 /-- `main` calls `f(true, &x, &y)`; `f` binds `r` to `&p^` or `&q^` and
 transfers to `f(false, &r^, &q^)`. -/
@@ -3083,7 +3124,8 @@ def otherBranchTemporary : Lowered :=
 
 #guard premisesHold joinedTailRef
 #eval expectEq "joinedTailRef's run" ((checkRun joinedTailRef).findings, (checkRun joinedTailRef).exit) ([], some 0)
-#guard realizedThroughout (checkRun otherBranchTemporary)
+#eval expectEq "otherBranchTemporary's first unrealized step" (firstUnrealized otherBranchTemporary)
+  (some "function 1 node 4: what it leaves")
 #guard ((checkRun otherBranchTemporary).of "FrameAgrees").isEmpty
 #guard (match stepAt otherBranchTemporary (1, 5) with
   | some (_, f, .ok store _ (.goto (1, 0))) =>
@@ -3120,6 +3162,24 @@ def createBelowCaller : Lowered :=
 #guard premisesHold createBelowCaller
 #eval expectEq "createBelowCaller's run"
   ((checkRun createBelowCaller).findings, (checkRun createBelowCaller).exit) ([], some 0)
+
+/-- `CreateKeepsSuspended`'s conclusion at `createBelowCaller`'s creation: at
+the machine the creation's step leaves, the first at `f`'s node 1, the
+frames that wait below `f` agree, judged with the stack of the creation's
+step and `f` as it was there, by the checks `stackChecks` makes of a waiting
+frame, and there is such a frame. -/
+def createKeepsCallers : Bool :=
+  match rootFrame (checkRunUntil createBelowCaller (· == (1, 0))).machine with
+  | some (st, f) =>
+    match st.frames with
+    | _ :: callers =>
+      f.point == (1, 0) && !callers.isEmpty &&
+        (stackChecks createBelowCaller [] (checkRunUntil createBelowCaller (· == (1, 1))).machine st.frames
+          callers f.dest.toList [] (some f)).isEmpty
+    | [] => false
+  | none => false
+
+#guard createKeepsCallers
 
 /-! ## A binder that writes a binding a reference names a place under
 
@@ -3164,19 +3224,6 @@ of the bindings an event writes, it refused only the node after the write,
 where `r` is live, and only where the event makes `r` live: an initialization,
 a removal, a binder and a creation, not an assignment, an exchange or an
 update. It now refuses the node of the writing event in every one. -/
-
-/-- The reached nodes, as points, whose events `nodeFormed` refuses in the
-state the analysis gives on entry to them. -/
-def unformedNodes (L : Lowered) : List Pt :=
-  (List.range L.prog.length).flatMap fun fn =>
-    match L.prog[fn]? with
-    | none => []
-    | some b =>
-      let an := analyzeBody cells (L.pr fn) b
-      (List.range b.nodes.length).filterMap fun j =>
-        match (an.pass.ins[j]?).bind id, b.nodes[j]? with
-        | some st, some node => if nodeFormed (ctxAt cells (L.pr fn) b j) st node.evs then none else some (fn, j)
-        | _, _ => none
 
 /-- `r = &x`, then `e` selected on its variant 0 with `r` bound to field 0. -/
 def selectIntoRefVar : Lowered :=

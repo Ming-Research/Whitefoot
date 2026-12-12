@@ -91,19 +91,34 @@ def outsideAct (act : ActId) (q : Place) : Bool :=
   | .binding a _ => a != act
   | _ => true
 
-/-- Whether a root's entry is no binding of activation `act` that holds the
-target a reference parameter was passed on entry, or holds targets outside
-`act`. -/
-def entryOutside (act : ActId) : Root × Held → Bool
-  | (.binding a n, h) => a != act || !isEntryName n || (h.targets.getD []).all (outsideAct act)
+/-- Whether a binding's name is that of an argument temporary of a self-tail
+call (`tempName "arg" i`), the test `fitsIn` reads a temporary's name by. -/
+def isArgName (n : String) : Bool := n.startsWith "$arg"
+
+/-- Whether a root's entry is no binding of activation `act` that holds a
+reference passed to an activation, the target a reference parameter was
+passed on entry or what an argument temporary passes the next one, or holds
+targets, and a range's base, outside `act`. -/
+def passedOutside (act : ActId) : Root × Held → Bool
+  | (.binding a n, h) =>
+    a != act || !(isEntryName n || isArgName n) ||
+      ((h.targets.getD []).all (outsideAct act) &&
+        (match h.base with
+         | some b => outsideAct act b
+         | none => true))
   | _ => true
 
-/-- Whether each binding of activation `act` that holds the target a
-reference parameter was passed on entry holds targets outside `act`: a
+/-- Whether each binding of activation `act` that holds a reference passed to
+an activation holds targets, and a range's base, outside `act`: the binding
+that keeps the target a reference parameter was passed on entry, since a
 caller passes places of its own storage, a constant's or an object's state,
-never a binding of the activation it begins [REF-1]. -/
-def entryTargetsOutside (store : Store) (act : ActId) : Bool :=
-  store.roots.all (entryOutside act)
+never a binding of the activation it begins [REF-1]; and an argument
+temporary of a self-tail call, whose reference the transfer makes that
+target at the function's entry, after its releases have ended the storage
+the activation owned [FN-10]. A range's base is read by the trace
+(`rangePathEnds`) even where the range has no element. -/
+def passedRefsOutside (store : Store) (act : ActId) : Bool :=
+  store.roots.all (passedOutside act)
 
 /-- Whether places are pairwise distinct. -/
 def distinctPlaces : List Place → Bool
@@ -125,11 +140,13 @@ def rangesWellFormed (store : Store) : Bool :=
 /-- What the references a store holds give the overlap judgment of a frame of
 activation `act`, which no judgment at a node states: the targets its
 reference parameters were passed on entry lie outside it, so that `rootsApart`
-separates them from its own bindings (`entryTargetsOutside`); and every range
-reference holds distinct slots of its base, so that two offsets proved
-distinct select different elements (`rangesWellFormed`). -/
+separates them from its own bindings, and so do those its argument
+temporaries pass the next activation, and the bases of both where they are
+ranges (`passedRefsOutside`); and every range reference holds distinct slots
+of its base, so that two offsets proved distinct select different elements
+(`rangesWellFormed`). -/
 def heldWellFormed (store : Store) (act : ActId) : Bool :=
-  entryTargetsOutside store act && rangesWellFormed store
+  passedRefsOutside store act && rangesWellFormed store
 
 section
 variable {Ty : Type} [DecidableEq Ty]

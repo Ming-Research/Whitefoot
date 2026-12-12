@@ -167,7 +167,9 @@ NodropNeverReleased L4 open
 # #924 OwnProofs/RowSteps.lean, block D, part 2
 RowEventsAgree L4 open
 
-# #920 OwnProofs/RowNext.lean, block D, part 3
+# Block D, part 3: GotoStepAgrees in OwnProofs/RowNext.lean, CreateStepAgrees
+# in OwnProofs/RowCreate.lean, each an item after #920, whose shared lemmas
+# OwnProofs/RowNext.lean holds
 GotoStepAgrees L4 open
 CreateStepAgrees L4 open
 
@@ -192,6 +194,7 @@ ReturnAgrees L4 open
 
 # #931 OwnProofs/Waiting.lean, block F's part 4
 SuspendedFramesAgree L4 open
+CreateKeepsSuspended L4 open
 CallAliasing L4 open
 
 # #820 OwnProofs/Consequences.lean
