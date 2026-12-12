@@ -3147,6 +3147,37 @@ within the 300 s goal in these runs. Of the engine's 50 latest successful
 full checks of the previous receipts job, 22 were within 300 s. Their
 whole jobs ranged from 242 to 393 s, with a mean of 321.54 s.
 
+**Linux stage budgets.** The [budget calculation](https://github.com/Ming-Research/Whitefoot/actions/runs/49001510454/job/150719124316)
+read the retained logs from 528 completed main-branch gate runs since the
+corpus split on November 26, including engine checks run from main. It used
+the successful stage records for each exact CPU model, added the separately
+labeled candidate measurements from the first two comparisons, and applied
+`.github/recompute-time-budgets.py` to the newest 50 samples per stage and
+model, or all samples when fewer than 50 exist. The many serial records
+still contribute to these limits, so the new budgets protect the historical
+timing spread while tightening the values inherited from the whole corpus.
+
+| Linux CPU column | Receipts samples per stage | Receipts group | Receipts test | Rest samples per stage | Rest group | Rest test |
+|---|---:|---:|---:|---:|---:|---:|
+| epyc-7763 | 50 | 460 → 440 | 315 → 265 | 50 | 460 → 385 | 315 → 220 |
+| epyc-9v74 | 50 | 515 → 505 | 360 → 305 | 50 | 515 → 405 | 360 → 220 |
+| epyc-9v45 | 47 | 315 | 215 → 190 | 39 | 315 → 285 | 215 → 150 |
+| xeon-8573c | 23 | 480 → 430 | 305 → 230 | 22 | 480 → 345 | 305 → 185 |
+| xeon-6975p | 50 | 515 → 325 | 360 → 180 | 50 | 515 → 255 | 360 → 105 |
+
+The EPYC 9V45 receipts group rule would give 340 s from a median of 230.3 s
+and a maximum of 271.3 s. The measured maximum fits the existing 315 s
+budget, so the cell stays at 315 s. Both owner-added columns reach the
+20-sample threshold on every recomputed stage and use their own samples.
+The Xeon 6973P-C readings use the largest Linux budget in the row and do
+not enter another CPU model's window.
+
+The 50-sample windows for the shared build stage draw from all five Linux
+parts, and for the shared walk rows from all three walk parts. The builds
+showed noise in both directions and the receiving walk part became slower.
+Their budgets stay at the existing values. The whole corpus's Linux rows
+had no recent hosted gate samples because Linux uses the five parts.
+
 ## Daily loop
 
 One edit, measured in the local container with the new defaults: an unused
