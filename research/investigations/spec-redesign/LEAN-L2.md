@@ -541,13 +541,16 @@ the check used to select the cached row.
 | 48970723467 | EPYC 9V45 | 78 of 305 | 72.58 / 75 |
 | 48971042588 | EPYC 9V74 | 60 of 305 | 75.79 / 75 |
 | 48971426245 | EPYC 7763 | 60 of 305 | 96.89 / 100 |
+| 48971855458 | EPYC 7763 | 60 of 306 | 105.64 / 100 |
 
-All five cached projections fit, but the EPYC 9V74 exceeded its
-limit by 0.79 s in run 48971042588. Its measured time takes precedence
-over the 74.2 s estimate in assessing that limit. The fast check
-reported the overrun and passed. On main an overrun fails the check.
-The repeat on the identical `proof/` tree (48971426245) ran on a
+All five cached projections fit. The measured times take precedence
+on the two CPUs that exceeded their limits. The EPYC 9V74 ran 0.79 s
+over. The repeat on the identical `proof/` tree (48971426245) ran on a
 different CPU, so it leaves the spread on the EPYC 9V74 unknown.
+On the EPYC 7763 the last build, after the merge of item 869, ran
+5.64 s over. The differing inputs and hosts prevent attributing the
+change in time to that merge. The fast checks reported both overruns
+and passed. On main an overrun fails the check.
 
 A change to the shared files below the statements rebuilds most of the
 library with the cache restored. Item 504's change edits `Analysis.lean` and
