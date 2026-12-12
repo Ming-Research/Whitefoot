@@ -1375,7 +1375,9 @@ first two to item 920 and keeps the exact match of a call's arguments.
    which keeps the reference it displaces in a temporary (`$old`), and
    `swapRefVars`' exchange, both not formed, and `unresolvedWrite`'s copy,
    which misses `rowsCover` (item 929's, "Block F's cover" above). No
-   transcribed case's run changed (`unclean`).
+   transcribed case's run changed (`unclean`): a value holds no reference
+   [EXEC-1], so the value a formed node's assignment displaces or exchange
+   moves records none, and the clause is not asked of it.
 3. A self-tail call's argument temporary of a reference argument holds
    exactly what the run-time resolution of the argument's place selects
    (`tailArgsHeld` in `stepLeaves`): the first step of
@@ -1406,13 +1408,14 @@ the third is part L2's construct table with REF-1's resolution of a place,
 and the fourth follows from the frame's agreement at the tail call with
 `tailArgsFromParams`, the step's proof to show.
 
-`CreateKeepsSuspended` (`OwnProofs/Interface.lean`) states what a creation
-keeps of the frames that wait: their agreement after the row, with the
-destination exempt, holds after the creation's two writes with no exemption.
-Item 1082 proves it beside `SuspendedFramesAgree`, and `CreateStepAgrees`
-takes it. `createKeepsCallers` checks the instance `createBelowCaller`: the
-frame that waits agrees at the creation's step with its call's destination
-exempt.
+`CreateKeepsSuspended` (`OwnProofs/Interface.lean`), a statement the blocks
+take from each other (13 before it, 14 with it) and none of the chapter's 21
+in `OwnStatements.lean`, states what a creation keeps of the frames that
+wait: their agreement after the row, with the destination exempt, holds
+after the creation's two writes with no exemption. Item 1082 proves it beside
+`SuspendedFramesAgree`, and `CreateStepAgrees` takes it.
+`createKeepsCallers` checks the instance `createBelowCaller`: the frame that
+waits agrees at the creation's step with its call's destination exempt.
 
 ### Block E's corrections (#818)
 
