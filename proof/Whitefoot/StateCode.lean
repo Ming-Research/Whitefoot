@@ -563,10 +563,10 @@ observations. The resulting store types those observations. -/
 def CallReturned (σ : StateSetting) (st : State σ) (info : CallInfo σ) (v : SValuation)
     (a a' : ArrivalAt σ) (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting) : Prop :=
   a.sameBut a' ∧
-  (∀ p, (∀ w ∈ callWrites σ info, ∀ t ∈ st.targetsOf st.nodes.length w.1, v.holds t.cond = true →
+  (∀ p, (∀ w ∈ callWrites σ info st.canon, ∀ t ∈ st.targetsOf st.nodes.length w.1, v.holds t.cond = true →
       ∀ qs, effectPlaces σ st v a.store w.1 t w.2 = some qs → ∀ q ∈ qs, ¬ q.overlaps p) →
     a'.store.get? p = a.store.get? p) ∧
-  (∀ w ∈ callWrites σ info, ∃ t qs,
+  (∀ w ∈ callWrites σ info st.canon, ∃ t qs,
     (st.targetsOf st.nodes.length w.1).filter (fun u => v.holds u.cond) = [t] ∧
     effectPlaces σ st v a.store w.1 t w.2 = some qs ∧
     ∀ q ∈ qs, PlaceApart st a t.root q) ∧

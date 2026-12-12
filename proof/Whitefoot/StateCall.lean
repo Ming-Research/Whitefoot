@@ -31,14 +31,25 @@ structure CallInfo (σ : StateSetting) where
   ctx : PlaceCtx σ.toRelSetting := {}
   site : String
 
+/-- Resolve each position exactly once, in the caller before the call.
+A formal absent from the value arguments cannot identify a write. -/
+def CallInfo.actualWrite {σ : StateSetting} (info : CallInfo σ) (canon : String → String)
+    (w : String × SPath) : Option (String × SPath) := do
+  let r ← info.refs.lookup w.1
+  let path ← w.2.mapM fun step => match step with
+    | .index x => (info.values.lookup x).map fun i => SStep.index (canon i)
+    | s => some s
+  return (canon r, path)
+
 -- spec CALL-6 cf24398f5de6bfe1
 /-- The call's writes: the entries its callee's row writes, with the actual
 paths substituted [EFF-5]: each entry's reference parameter is the caller's
 reference value it receives, whose every path the entry's path extends. An
 effect path grants no write that the ownership rules do not admit [SET-1],
 which part L4 judges. -/
-def callWrites (σ : StateSetting) (info : CallInfo σ) : List (String × SPath) :=
-  (σ.rowWrites info.callee).filterMap fun (p, path) => (info.refs.lookup p).map fun r => (r, path)
+def callWrites (σ : StateSetting) (info : CallInfo σ) (canon : String → String := id) :
+    List (String × SPath) :=
+  (σ.rowWrites info.callee).filterMap (info.actualWrite canon)
 
 /-- REL-3 postconditions keep their binder for the invariant frame.
 Only the collection of reads substitutes the particular result or exit
@@ -58,7 +69,7 @@ pre-call versions belong to this call, independently of the caller's
 activation-entry versions. Passing a reference alone requests no read. -/
 def callReadMap (σ : StateSetting) (st : State σ) (info : CallInfo σ) : State σ × ReadMap :=
   let before := st
-  let st := (callWrites σ info).zipIdx.foldl (fun (st : State σ) ((r, path), i) =>
+  let st := (callWrites σ info st.canon).zipIdx.foldl (fun (st : State σ) ((r, path), i) =>
     st.writeThrough r (st.targetsOf st.nodes.length r) path .effect s!"{info.site} write {i}") st
   let st := st.addValue info.result .own info.resultTy
   let names := (info.contract.result, info.result) ::
@@ -117,6 +128,7 @@ def CallInfo.formedIn {σ : StateSetting} (info : CallInfo σ) (st : State σ) :
     decide info.contract.params.Nodup && decide keys.Nodup &&
     keys.length == info.contract.params.length && !keys.contains info.contract.result &&
     info.ctx.params.all (fun (x, ty) => arg x ty) &&
+    (σ.rowWrites info.callee).all (fun w => (info.actualWrite st.canon w).isSome) &&
     (info.ctx.results.lookup info.contract.result).all (σ.sameTy info.resultTy) &&
     (st.aliases.lookup info.result).isNone &&
     st.fresh info.result && !info.result.startsWith (info.site ++ " ") &&
