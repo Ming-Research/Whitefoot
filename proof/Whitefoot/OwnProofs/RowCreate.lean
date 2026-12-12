@@ -1632,6 +1632,7 @@ theorem typed {p : Place} (hp : Untouched o act name p.root) (tc : TypeCells Ty)
   obtain ⟨r, path⟩ := p
   cases r <;> simp only [typedAt, typeUnder, eq]
 
+omit [DecidableEq Ty] in
 theorem selected {x : Held} (ha : ∀ q ∈ x.targets.getD [], Untouched o act name q.root)
     (tc : TypeCells Ty) (ty : Ty) :
     selFitsExcept tc v [] ty x.sel? =
@@ -1689,6 +1690,7 @@ theorem entries_typed (tc : TypeCells Ty) (rt : Root → Option Ty) (b : Body Ty
     obtain ⟨x, ty, mode⟩ := param
     cases mode <;> first | rfl | simp only [he, ha]
 
+omit [DecidableEq Ty] in
 theorem entry_fit (tc : TypeCells Ty) (b : Body Ty) :
     entryTargetsFit tc v b act [] = entryTargetsFit tc u b act [Place.binding act name] := by
   unfold entryTargetsFit
@@ -1704,6 +1706,7 @@ theorem entry_fit (tc : TypeCells Ty) (b : Body Ty) :
       cases held <;> exact ht
   simp only [eq]
 
+omit [DecidableEq Ty] in
 theorem live_fit (dest : Destination tc rootTy b out act name ty)
     (hold : liveFit tc u b act [Place.binding act name] out = true) :
     liveFit tc v b act [] out = true := by
@@ -1804,6 +1807,7 @@ theorem owners (dest : Destination tc rootTy b out act name ty)
   have old := List.all_eq_true.mp (Bool.and_eq_true_iff.mp hold).1 _ (hx.resolve_left e)
   simpa only [h.binding e] using old
 
+omit [DecidableEq Ty] in
 theorem temporaries (hold : temporariesFit tc u b act [Place.binding act name] = true) :
     temporariesFit tc v b act [] = true := by
   apply List.all_eq_true.mpr

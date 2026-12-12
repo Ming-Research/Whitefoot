@@ -2246,16 +2246,22 @@ excludes that order for release.
 `p` to `q`, then captures the same arguments again in function 1,
 node 4. The calls share one set of argument temporaries. Looking up
 the first call in `tailCallArgs` and the last write of `$arg0` in
-`recordedSelection` compares two different captures. Writing `p` twice
-would satisfy that comparison even though the second call reads `q`.
-The fixture inspects both records and the parameter at the next entry,
-once with the old target and once with the new one.
+`recordedSelection` compares two different captures.
+
+Both [before merging the access checks](https://github.com/Ming-Research/Whitefoot/actions/runs/49019759296/job/150778300956)
+and [after merging them](https://github.com/Ming-Research/Whitefoot/actions/runs/49019761479/job/150778307820),
+writing the old target twice met the program and step premises. The
+fixture checked both records and the parameter at the next entry.
+The new `r` named `b`, yet the transfer gave `p` the old target `a`.
+Writing `b` on the second capture gave `p` the new target and failed
+realization. Neither run had an unformed node.
 
 FN-10 requires a self-tail call to be the sole expression of a return.
 A node needs only one such capture. `nodeFormed` counts these calls, so the
 selection resolved by `tailArgsHeld` and the temporary's final binding
-belong to the same call. Both versions of the two-call node fail this
-graph condition. A later rebinding of the source of a single capture
+belong to the same call. With [the same fixtures](https://github.com/Ming-Research/Whitefoot/actions/runs/49019765322/job/150778321579),
+both versions fail this graph condition only at function 1 node 4.
+A later rebinding of the source of a single capture
 is still allowed. The ordering of scope exits and the requirement on
 the successor stay in `tailCallsTransfer` for release.
 
