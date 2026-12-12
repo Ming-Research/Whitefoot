@@ -152,7 +152,13 @@ structure RefTarget where
   ver : String
   path : SPath
   capture : Capture := .plain
+  /-- For a plain reference below a projected formal, the capture
+  mapping the logical first step to a physical place. -/
+  projection : Option String := none
   deriving DecidableEq, Repr
+
+def RefTarget.operands (t : RefTarget) : List String :=
+  t.capture.operands ++ t.projection.toList
 
 /-- A selected element is stored either under the ordinary backing
 root or at an offset of a formal's private projection. For a subrange

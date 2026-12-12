@@ -211,7 +211,7 @@ def SNode.reads {σ : StateSetting} (n : SNode σ) : List String :=
   | .val (.projection ver src) => ver :: src.ref :: src.projection.toList
   | .val (.extent ref) => [ref]
   | .val (.measure x _) => [x]
-  | .val (.ref ts) => ts.flatMap fun t => t.ver :: (t.path.subscripts ++ t.capture.operands)
+  | .val (.ref ts) => ts.flatMap fun t => t.ver :: (t.path.subscripts ++ t.operands)
   | .ver .base => []
   | .ver (.value x) => [x]
   | .ver (.write old place w) =>
@@ -668,6 +668,11 @@ def nodeContent (σ : StateSetting) (v : SValuation) (memo : List (String × Opt
         match v.own n.name with
         | some (.range b es) => some (.range b es)
         | _ => none
+      else if let some ref := t.projection then
+        let src : RangeSource := ⟨t.root, ref, some ref⟩
+        let cap := contentIn memo ref
+        (src.address σ (contentIndex memo) (v.place t.root) cap cap (tyOf ref)
+          (contentValue memo t.ver) t.path).map fun a => Held.ref a.1
       else
         match v.place t.root, contentValue memo t.ver, tyOf t.ver with
         | some p, some w, some ty =>

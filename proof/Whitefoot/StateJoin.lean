@@ -755,7 +755,7 @@ def HeaderInfo.formedIn {σ : StateSetting} (h : HeaderInfo) (entering : State �
       (nextBatchState s h).bindingsApart h.endpoints) &&
     h.writes.all (fun w => (entering.rootVer w.1).isSome || h.counted.any (·.root == w.1)) &&
     h.summaries.all (fun (r, ts) => (entering.rootVer r).isSome && ts.all fun t =>
-      (entering.rootVer t.root).isSome && entering.isVer t.ver && (t.path.subscripts ++ t.capture.operands).all entering.readsVal) &&
+      (entering.rootVer t.root).isSome && entering.isVer t.ver && (t.path.subscripts ++ t.operands).all entering.readsVal) &&
     (match h.counted with
      | some b =>
        (entering.names.lookup b.lower).isSome && (entering.names.lookup b.upper).isSome &&

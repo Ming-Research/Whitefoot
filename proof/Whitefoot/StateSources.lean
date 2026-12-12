@@ -146,12 +146,13 @@ def formRef (st : State σ) (name root : String) (path : SPath) (ty : σ.Ty) (ex
     State σ :=
   match st.rootVer root with
   | some ver =>
-    let target : RefTarget := { cond := [], root, ver, path := path.canonical st.canon }
+    let target : RefTarget :=
+      { cond := [], root, ver, path := path.canonical st.canon, projection := st.projectionOf root }
     let st := st.addValue name (.ref [target]) ty
     match extent with
     | some e =>
       let selected := st.unused (name ++ " target")
-      let st := st.readVer selected ver path
+      let st := st.readInto selected root path
       let len := st.unused (name ++ " length")
       let st := st.measureRead len selected "len"
       st.addFact s!"{name}:formation" [] (.rel (.cmp .eq (.name len) e)) .formation
@@ -548,6 +549,21 @@ def versionRead (st : State σ) (root : String) (path : SPath) : Bool :=
       (d.requirements ++ d.postconditions).any fun u =>
         u.selection == some false && st.pathNames path u.term
 
+/-- A position frozen by EFF-5 depends on the versions read in its
+subscript, including the target of each dereference. A widened position
+can use any protected offset and needs no such identity. -/
+def positionsKept (st : State σ) (d : FormalReads) (req : Bool) (u : ReadUse) : Term → Bool
+  | .field b _ | .payload b _ _ | .measure b _ => st.positionsKept d req u b
+  | .index b i =>
+    st.positionsKept d req u b && (!u.keepPosition σ d req i ||
+      (i.readUses u.scope).all fun dep =>
+        let y := dep.root
+        if !d.params.contains y then (st.names.lookup y).isNone && (σ.constant y).isSome
+        else (st.names.lookup y).bind st.rootVer == some (entryVerName y) &&
+          (dep.selection != some false || st.known.any fun (r, desc) =>
+            desc.parameter == y && st.rootVer r == some (entryVerName r)))
+  | _ => true
+
 /-- A contract occurrence can reuse its own activation's descriptor
 only while its frozen arguments still denote their entry values.
 When passing a subrange or forwarding a reference under a different
@@ -562,10 +578,7 @@ def knownSelection (st : State σ) (m : ReadMap) (x ref : String) (t : RefTarget
     else activation && d.parameter == x && d.capture == st.canon ref && t.path.isEmpty &&
       (m.requested x atEntry).any fun us => us.all fun u =>
         let matchesUse := fun (req : Bool) (a : ReadUse) =>
-          u.same a && (u.term.names.all fun y =>
-            y == x || !d.params.contains y || u.scope.any (·.var == y) ||
-              (!req && !d.byValue.contains y) ||
-              (st.names.lookup y).bind st.rootVer == some (entryVerName y))
+          u.same a && st.positionsKept d req u u.term
         d.requirements.any (matchesUse true) || d.postconditions.any (matchesUse false)
 
 /-- Materialize one requested store version. An independent observation

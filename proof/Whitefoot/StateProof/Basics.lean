@@ -302,14 +302,14 @@ theorem nodeContent_congr (v : SValuation) {memo memo' : List (String × Option 
       have h3 := hv x List.mem_cons_self
       simp only [nodeContent, h2, h3]
     | ref ts =>
-      have hr : (⟨nm, .val (.ref ts), ty⟩ : SNode σ).reads = ts.flatMap fun t => t.ver :: (t.path.subscripts ++ t.capture.operands) :=
+      have hr : (⟨nm, .val (.ref ts), ty⟩ : SNode σ).reads = ts.flatMap fun t => t.ver :: (t.path.subscripts ++ t.operands) :=
         rfl
-      rw [hr] at ht hv hi
+      rw [hr] at hm ht hv hi
       cases hf : ts.find? (fun t => v.holds t.cond) with
       | none => simp only [nodeContent, hf]
       | some t =>
         have htm : t ∈ ts := List.mem_of_find?_eq_some hf
-        have hrd : ∀ y ∈ t.ver :: t.path.subscripts, y ∈ ts.flatMap fun t => t.ver :: (t.path.subscripts ++ t.capture.operands) :=
+        have hrd : ∀ y ∈ t.ver :: t.path.subscripts, y ∈ ts.flatMap fun t => t.ver :: (t.path.subscripts ++ t.operands) :=
           fun y hy => List.mem_flatMap.2 ⟨t, htm, by
             rcases List.mem_cons.mp hy with he | he
             · exact List.mem_cons.mpr (.inl he)
@@ -319,7 +319,19 @@ theorem nodeContent_congr (v : SValuation) {memo memo' : List (String × Option 
         have hw : ∀ w ty, walkPath σ (contentIndex memo) w ty t.path =
             walkPath σ (contentIndex memo') w ty t.path :=
           fun w ty => walkPath_congr w ty t.path (fun x hx => hi x (hrd x (List.mem_cons_of_mem _ hx)))
-        simp only [nodeContent, hf, h2, h3, hw]
+        cases hp : t.projection with
+        | none => simp only [nodeContent, hf, hp, h2, h3, hw]
+        | some ref =>
+          have mem : ref ∈ ts.flatMap (fun u => u.ver :: (u.path.subscripts ++ u.operands)) := by
+            apply List.mem_flatMap.mpr
+            exact ⟨t, htm, by simp [RefTarget.operands, hp]⟩
+          have hc := hm ref mem
+          have hty := ht ref mem
+          have ha := fun (src : RangeSource) b parent cap ty w =>
+            address_congr (σ := σ) src b parent cap ty w t.path
+              (idx := contentIndex memo) (idx' := contentIndex memo')
+              (fun x hx => hi x (hrd x (List.mem_cons_of_mem _ hx)))
+          simp only [nodeContent, hf, hp, hc, hty, h3, ha]
   | ver vr =>
     cases vr with
     | base => rfl
