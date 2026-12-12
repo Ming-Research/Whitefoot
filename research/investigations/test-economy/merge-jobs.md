@@ -380,10 +380,45 @@ These are small trials of feasibility. A successful screen still needs
 ordinary hosted jobs and both scopes of full rounds, with control and
 candidate order reversed and CPU models reported.
 
-### TSan part 1/3 on December 12
+### Unit parts on December 12
 
 [Run 48964751084](https://github.com/Ming-Research/Whitefoot/actions/runs/48964751084)
-used the temporary workflow at `71feabdff`. Both jobs ran the ordinary
+at `71feabdff` reserved part 1 for the eleven readers and put the pinned
+repairs in part 2 as specified above. Parts 1 and 3 built with local
+ThinLTO off first. On the normal executable, parts 1 and 2 ran the
+current assignment first, parts 3 and 4 the reserved assignment first.
+In each arm the sorted libtest names and outcomes, keeping duplicates,
+were the same 3,723 distinct passes. The reserved distribution was
+11, 1,266, 1,223 and 1,223 tests. The unit timing fields are the same
+as in the earlier assignment comparison, in seconds.
+
+| Part | Job ID | CPU | Normal build | Off build | Current tests | Reserved tests | Reserved tests, off |
+|---|---|---|---:|---:|---:|---:|---:|
+| 1 | 150601870713 | 7763 | 241.86 | 182.87 | 138.75 | 90.53 | 105.36 |
+| 2 | 150601870605 | 7763 | 237.64 | 176.93 | 139.97 | 121.49 | 133.44 |
+| 3 | 150601870619 | 6975P-C | 192.88 | 151.12 | 108.51 | 60.13 | 66.63 |
+| 4 | 150601870652 | 6975P-C | 195.26 | 142.89 | 118.84 | 49.10 | 52.22 |
+
+| Build plus tests | Part 1 | Part 2 | Part 3 | Part 4 | Maximum | Sum |
+|---|---:|---:|---:|---:|---:|---:|
+| Current | 380.61 | 377.61 | 301.39 | 314.10 | 380.61 | 1,373.71 |
+| Reserved | 332.39 | 359.13 | 253.01 | 244.36 | 359.13 | 1,188.89 |
+| Reserved, off | 288.23 | 310.37 | 217.75 | 195.11 | 310.37 | 1,011.46 |
+
+Both alternatives reduced maximum and sum. The combination saved
+70.24 s on the maximum and 362.25 s in total (6.04 job-min), but
+part 2 still exceeded 300 s before setup. Two readers of the active
+repair pairs reported 90.843 and 90.772 s in that part. Their shared
+initialization runs pairs in sequence (`checked` in
+`compiler/src/driver/pinned_repairs/harness.rs`). Two independent
+derivation probes reported 24.752 and 21.833 s alongside them.
+Measure how much work can move off part 2 before adding concurrency
+within the pair run. The two faster parts also had different CPUs.
+Part 1 had only 11.77 s left for everything outside build and tests.
+
+### TSan part 1/3 on December 12
+
+Both TSan jobs of the same run used the ordinary
 `test-corpus-tsan` recipe with the conformance filter and shard 1/3.
 Both passed. Job time runs from Actions start to completion, with a
 separate 3 s queue for each. Installation runs to the installer's status
@@ -401,6 +436,16 @@ The two wrapper stages took 139.91 and 166.87 s, already 306.78 s.
 Overlapping setup alone missed the target here. The different CPUs
 preclude attributing the 7 s job difference to the schedule. Only
 one of the eight sanitizer parts was exercised by this probe.
+
+In the 15 complete wider rounds above, the slowest sanitizer job was
+always a conformance part (seven ASan, eight TSan, all three positions
+of each represented). For those 15 jobs, the median installer wait in
+the log was 14 s, Cargo build 134 s and libtest 162.15 s. Subtracting
+the **entire** recorded wait from each job, keeping everything else
+unchanged, leaves 12 of 15 at 300 s or more, including all eleven on
+EPYC 7763. The [379 s job](https://github.com/Ming-Research/Whitefoot/actions/runs/48057325732/job/147446241577)
+waited 18 s and spent 160 s building and 184.88 s testing. Parallel
+execution of independent cases within a part remains unmeasured.
 
 ### Windows on December 12
 
@@ -476,3 +521,42 @@ the time for both directions together fails to fall. Charge the same
 build to each arm, reporting whether that sum alone reaches 300 s.
 This screen cannot establish an order-independent result for future
 cases or measure the effect of changing build settings.
+
+### Warm traversal on December 12
+
+[Job 150603351552](https://github.com/Ming-Research/Whitefoot/actions/runs/48965219851/job/150603351552)
+at `8a436345b` used a Xeon 8370C with four workers. The instrumented
+test ran in the temporary workflow's checkout. Both arms made 6,474
+checks. Every verdict matched the manifest including span assertions,
+and the ordered verdicts including diagnostics were equal between arms.
+After the reverse walk each reported 173,731 reuses, 4,195 records and
+4,876 misses, none keyless. After both walks each reported 344,680
+reuses, 4,195 records and 5,557 misses, none keyless. Neither arm
+published any new receipt in the 21 single-source stretches of the
+forward walk. The 117 module cases each ran alone on that pass.
+
+| Forward walk | Reverse s | Forward s | Both s | With 151.93 s build |
+|---|---:|---:|---:|---:|
+| Serial | 105.63 | 100.44 | 206.07 | 358.00 |
+| Parallel stretches | 107.42 | 49.27 | 156.69 | 308.62 |
+
+The paired walks saved 49.38 s but still missed 300 s with the build
+alone added. The wrapper timed **both** arms in one invocation, so
+363.4 s against the 360 s test budget and 515.7 s against the 515 s
+group budget describe the experiment. No ordinary stage needs a raise
+on this evidence. The second arm ran with a fresh receipt cache but a
+potentially warmer filesystem. A parallel traversal must enforce the
+no-publication property where it relies on it. An unchanged counter
+on this revision cannot guarantee that property on later changes.
+
+## What the comparisons establish
+
+None establishes a full round under five minutes. A useful change must
+reduce the longest job with setup included and keep total job-minutes
+from rising. Compare both scopes separately on the same test inventory.
+Report actual elapsed time as well as runner queues and the time before
+and after the longest job. Keep build and transfer prerequisites visible.
+An earlier hosted cache comparison took 228 s cold and 225 s warm
+([partition study](time-budgets.md#the-slowest-gate-groups-run-in-parts-2026-11-25)).
+Adding parts also repeats construction. Neither the fast workflow's
+retained build nor deleting tests gives a control for a full cold run.
