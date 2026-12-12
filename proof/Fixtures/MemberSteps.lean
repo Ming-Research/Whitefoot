@@ -449,19 +449,26 @@ def addSites := joinSites [accumulatorView, accumulatorView]
 
 /-! ## The launch used by a completed child -/
 
--- The loop step of [0] has no event. The same child can return from
--- either launch, but its isolated machine still records [0]'s step count.
-example : afterSteps goodSum takeAll [[], [0], [1]] =
-    afterSteps goodSum takeAll [[], [1], [0]] := by rfl
-
-def loopLaunch (sched : List StrandId) (steps : Nat) : Bool :=
-  (afterSteps goodSum takeAll sched).any fun start =>
-    (start.strand? [0]).any (fun st => st.steps == steps) &&
-    (alone goodSum takeAll.solo [1, 0] 2 start).any fun last =>
-      (last.strand? [1, 0]).any (·.completed) && (last.strand? [0]).any (·.steps == steps)
-
-#guard loopLaunch [[], [1]] 0
-#guard loopLaunch [[], [0], [1]] 1
+-- Compare lists in order, including the whole trace. Exclude function
+-- fields (walks, pending releases, guards and cell operations) by checking
+-- that the script has none at either endpoint.
+open Probe.Determinism in
+def sameEndpoint (left right : Option (Machine Pt)) : Bool :=
+  let plain := fun (m : Machine Pt) =>
+    m.walks.isEmpty && m.strands.all fun st =>
+      st.pending.isEmpty && match st.mode with
+      | .run => true
+      | .joining _ cells _ => cells.isEmpty
+      | _ => false
+  match left, right with
+  | some m, some n =>
+    plain m && plain n && m.store.acts == n.store.acts &&
+    listSame (fun a b => a.1 == b.1 && Probe.Determinism.heldSame a.2 b.2) m.store.roots n.store.roots &&
+    listSame strandSame m.strands n.strands && m.trace == n.trace &&
+    listSame (fun a b => a.1 == b.1 && countsSame a.2 b.2) m.origins n.origins &&
+    m.objects == n.objects && m.members == n.members && m.record == n.record &&
+    optHeldSame m.ended n.ended && m.shared == n.shared && m.hostDone == n.hostDone && m.ends == n.ends
+  | _, _ => false
 
 /-- Strand [0] binds x without an event. Child [1,0] joins a site
 before its last row. Only the negative control reads the other strand's x.
@@ -470,8 +477,9 @@ agree on the order of the records of origin counts. -/
 def launchOrder (reads : Bool) : Script := ⟨[
   [ fun _ => .finish (.overlap [((1, 0), []), ((2, 0), [])] [] (0, 1)),
     fun _ => .finish (.ret none) ],
-  [ fun _ => .finish (.call (3, 0) [("x", .owned (u8 1))] none (1, 1)),
-    fun _ => .finish (.overlap [] [] (1, 2)), fun _ => .finish (.goto (1, 2)) ],
+  [ fun _ => .finish (.goto (1, 1)),
+    fun _ => .finish (.call (3, 0) [("x", .owned (u8 1))] none (1, 2)),
+    fun _ => .finish (.overlap [] [] (1, 3)), fun _ => .finish (.goto (1, 3)) ],
   [ fun _ => .finish (.overlap [((4, 0), []), ((3, 0), [])] [] (2, 1)),
     fun _ => .finish (.ret none) ],
   [ fun _ => .finish (.ret none) ],
@@ -486,27 +494,35 @@ def throughChild : List StrandId :=
 def atParent (reads : Bool) (sched : List StrandId) :=
   afterSteps (launchOrder reads) takeAll (sched ++ throughChild)
 
-example : atParent true [[], [0], [1]] = atParent true [[], [1], [0]] := by rfl
-example : atParent false [[], [0], [1]] = atParent false [[], [1], [0]] := by rfl
+-- Commute the goto, then the call. Different starts, identical endpoints.
+#guard sameEndpoint (afterSteps (launchOrder false) takeAll [[], [1], [0]])
+  (afterSteps (launchOrder false) takeAll [[], [0], [1]])
+#guard sameEndpoint (afterSteps (launchOrder false) takeAll [[], [1]])
+  (afterSteps (launchOrder false) takeAll [[], [0], [1]])
+#guard [false, true].all fun reads =>
+  sameEndpoint (atParent reads [[], [0], [0], [1]]) (atParent reads [[], [0], [1], [0]])
 
 def readyParent (reads : Bool) : Bool :=
-  (atParent reads [[], [0], [1]]).any fun m =>
+  (atParent reads [[], [0], [0], [1]]).any fun m =>
     [[1, 0], [1, 1]].all (fun y => (m.strand? y).any (·.completed)) &&
     waitingAtJoin m [[1, 0], [1, 1]] == none && (stepBy (launchOrder reads) takeAll m [1]).isSome
 
-def isolatedChild (reads : Bool) (sched : List StrandId) (bound : Bool) : Bool :=
+def isolatedChild (reads : Bool) (sched : List StrandId) (steps : Nat) : Bool :=
   let c := launchOrder reads
   let y := [1, 0]
   (afterSteps c takeAll sched).any fun start =>
-    start.store.placeExists (v ([0], 1) "x") == bound &&
-    (alone c takeAll.solo y 4 start).any fun m => (m.strand? y).any (·.completed)
+    (start.strand? [0]).any (·.steps == steps) &&
+    start.store.placeExists (v ([0], 1) "x") == (steps == 2) &&
+    (alone c takeAll.solo y 4 start).any fun m =>
+      (m.strand? y).any (·.completed) && (m.strand? [0]).any (·.steps == steps)
 
 #guard readyParent false && readyParent true
-#guard isolatedChild false [[], [1]] false
-#guard isolatedChild false [[], [0], [1]] true
-#guard isolatedChild true [[], [0], [1]] true
-#guard isolatedChild true [[], [1]] false
-#guard (afterSteps (launchOrder true) takeAll [[], [1]]).any fun start =>
+#guard isolatedChild false [[], [1]] 0
+#guard isolatedChild false [[], [0], [1]] 1
+#guard isolatedChild false [[], [0], [0], [1]] 2
+#guard isolatedChild true [[], [0], [0], [1]] 2
+#guard isolatedChild true [[], [0], [1]] 1
+#guard (afterSteps (launchOrder true) takeAll [[], [0], [1]]).any fun start =>
   (alone (launchOrder true) takeAll.solo [1, 0] 3 start).any fun m =>
     match stepStrand (launchOrder true) takeAll.solo m [1, 0] with
     | .stop (.stuck why) =>
@@ -514,7 +530,7 @@ def isolatedChild (reads : Bool) (sched : List StrandId) (bound : Bool) : Bool :
     | _ => false
 
 #guard [false, true].all fun reads =>
-  (afterSteps (launchOrder reads) takeAll [[], [1], [0]]).any fun start =>
+  (afterSteps (launchOrder reads) takeAll [[], [0], [0], [1]]).any fun start =>
     (alone (launchOrder reads) takeAll.solo [1, 0] 3 start).any fun m =>
       (m.strand? [1, 0]).any fun st =>
         st.frames.head?.any (·.point == (4, 1)) && soloLocations (launchOrder reads) takeAll.solo m st != reads
