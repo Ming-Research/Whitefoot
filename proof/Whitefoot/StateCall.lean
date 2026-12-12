@@ -57,29 +57,27 @@ nothing (`State.addMapped`). -/
 def callContinuation (σ : StateSetting) (st : State σ) (info : CallInfo σ) : State σ :=
   let before := st
   let st := (callWrites σ info).zipIdx.foldl (fun (st : State σ) ((r, path), i) =>
-    st.writeThrough (st.targetsOf st.nodes.length r) path .effect s!"{info.site} write {i}") st
+    st.writeThrough r (st.targetsOf st.nodes.length r) path .effect s!"{info.site} write {i}") st
   let st := st.addValue info.result .own info.resultTy
-  let refReads := info.refs.filterMap fun (p, r) => (before.singleTarget r).map fun t => (p, t)
-  let (st, ds, es) := refReads.foldl (fun (acc : State σ × List (String × String) × List (String × String)) (p, t) =>
-    let (st, ds, es) := acc
-    match st.rootVer t.root, before.rootVer t.root with
-    | some nv, some ov =>
-      let dn := s!"{info.site} {p}^ at the exit"
-      let en := s!"{info.site} {p}^ at entry"
-      let st := (st.readVer dn nv t.path).readVer en ov t.path
-      (st, (p, st.canon dn) :: ds, (p, st.canon en) :: es)
-    | _, _ => acc) (st, [], [])
-  let names := (info.contract.result, info.result) :: info.values.map fun (p, v) => (p, st.canon v)
+  let names := (info.contract.result, info.result) ::
+    (info.values ++ info.refs).map fun (p, v) => (p, st.canon v)
   let m : ReadMap :=
-    { name := fun y => names.lookup y, deref := fun y => ds.lookup y, entryDeref := fun y => es.lookup y,
+    { name := fun y => names.lookup y,
       shadowed := fun y => info.contract.params.contains y || info.contract.result == y }
+  let (st, m) := info.refs.foldl (fun (acc : State σ × ReadMap) (p, r) =>
+    let (st, m) := acc
+    match before.singleTarget r with
+    | some t =>
+      let old := (before.rootVer t.root).map fun ov => (ov, s!"{info.site} {p}^ at entry")
+      st.mapReference m p r t old s!"{info.site} {p}^ at the exit"
+    | none => acc) (st, m)
   let st := info.contract.ensures.zipIdx.foldl (fun (st : State σ) (e, k) =>
     let (body, tag) := e.atResult info.contract.result
     st.addMapped s!"{info.site} postcondition {k}" body m .call (tag.map fun v => (info.result, v))) st
   let posts := (invariantPositions σ.toRelSetting info.ctx).filter (·.2.2 == .postcondition)
   posts.zipIdx.foldl (fun (st : State σ) ((x, c, _), k) =>
     let (binder, s) := σ.carriedClause c
-    let value := if x == info.contract.result then some info.result else ds.lookup x
+    let value := if x == info.contract.result then some info.result else m.deref x
     match value with
     | some v =>
       st.addMapped s!"{info.site} invariant {k}" s

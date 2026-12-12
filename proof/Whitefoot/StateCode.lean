@@ -89,6 +89,15 @@ def intIn (memo : List (String × Option Held)) (x : String) : Option Int :=
   | some (.owned (.int _ _ z)) => some z
   | _ => none
 
+/-- Match a range offset with the path in the version used by
+the transfer. For a formal the backing path starts with a logical
+slot. For an ordinary root it starts with the machine layout. -/
+def rangeAddress (σ : StateSetting) (st : State σ) (v : SValuation)
+    (src : RangeSource) (path : SPath) : Option (Place × Path) :=
+  let memo := evalAll σ v st
+  src.address σ (contentIndex memo) (v.place src.root) (src.projection.bind (contentIn memo))
+    (contentIn memo src.ref) (st.tyOf src.ref) ((st.rootVer src.root).bind (contentValue memo)) path
+
 /-- The place in the store a path of a root names under a valuation: the
 root's place, followed by the machine path the symbolic path takes in the
 content of the root's version. -/
@@ -96,7 +105,9 @@ def placeUnder (σ : StateSetting) (st : State σ) (v : SValuation) (root : Stri
     Option Place :=
   match v.place root, st.rootVer root with
   | some p, some ver =>
-    if path.isEmpty then some p
+    if let some ref := st.projectionOf root then
+      (rangeAddress σ st v (st.rangeSource root ref) path).map Prod.fst
+    else if path.isEmpty then some p
     else
       let memo := evalAll σ v st
       match contentIn memo ver, st.tyOf ver with
@@ -125,6 +136,35 @@ def selectedPlace (σ : StateSetting) (s : Store) (idx : String → Option Int)
     let some (.inl q) := derefStep h (.index z.toNat) | none
     under q el rest
   | _, _ => none
+
+/-- Resolve both the symbolic path and the actual capture. A difference
+in the offset, the layout or the suffix cannot justify a write. -/
+def throughPlace (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store)
+    (ref : String) (t : RefTarget) (path : SPath) : Option Place := do
+  let memo := evalAll σ v st
+  let r := st.canon ref
+  let h ← contentIn memo r
+  let ty ← (st.tyOf r).bind σ.referent
+  let p ← selectedPlace σ s (contentIndex memo) ty h path
+  let q ← if t.capture == .plain then placeUnder σ st v t.root (t.path ++ path)
+    else (rangeAddress σ st v (st.rangeSource t.root r) path).map Prod.fst
+  guard (p = q)
+  return p
+
+/-- A whole-range row covers exactly the selected elements. An effect
+on one element or a descendant uses the same resolution as a step. -/
+def effectPlaces (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store)
+    (ref : String) (t : RefTarget) (path : SPath) : Option (List Place) := do
+  if t.capture != .plain && path.isEmpty then
+    let src := st.rangeSource t.root ref
+    let memo := evalAll σ v st
+    let some (.range _ es) := contentIn memo src.ref | none
+    let parent := src.projection.bind (contentIn memo)
+    guard (es.all fun p => (src.relative (v.place src.root) parent p).isSome)
+    return es
+  else
+    let p ← throughPlace σ st v s ref t path
+    return [p]
 
 /-- What a write leaves at its place under a valuation: the written value,
 the value the name stands for in the state, any value for an effect write,
@@ -341,7 +381,8 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
       StoreTyped σ (st.perform (.write root place w ver)) a'
   | .through ref place w ver =>
     ∃ t p h, t ∈ st.targetsOf st.nodes.length ref ∧ v.holds t.cond = true ∧
-      placeUnder σ st v t.root (t.path ++ place) = some p ∧ WriteGives st (evalAll σ v st) h w ∧
+      (st.targetsOf st.nodes.length ref).filter (fun u => v.holds u.cond) = [t] ∧
+      throughPlace σ st v a.store ref t place = some p ∧ WriteGives st (evalAll σ v st) h w ∧
       a.store.put p h = some a'.store ∧ a.sameBut a' ∧ PlaceApart st a t.root p ∧
       StoreTyped σ (st.perform (.through ref place w ver)) a'
   | .declare y root x ver =>
@@ -428,23 +469,21 @@ def EntryArrival (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ) : Pr
   (∀ s ∈ sig.contract.requires, Holds σ.toRelSetting (entryFrame σ sig a) s) ∧
   InvariantsAtEntry σ sig a
 
-/-- What a call's return gives the caller's arrival: only the places the
-call's writes name under the valuation change, each overlapping the place of
-no other root, and the store holds at each root a value of its version's
-type; the place each reference argument of one path names holds a value
-before the call and after the return, the two reads the continuation makes
-of it [OWN-17]; the result is the value a valuation may give the call's
-result; the callee's postconditions hold in the frame of the return
-(`PostconditionsAtReturn`). -/
+/-- Every substituted effect has one selected target. A change must
+be under a resolved write, apart from the other arguments' protected
+observations. The resulting store types those observations. -/
 def CallReturned (σ : StateSetting) (st : State σ) (info : CallInfo σ) (v : SValuation) (a a' : ArrivalAt σ) : Prop :=
   a.sameBut a' ∧
   (∀ p, (∀ w ∈ callWrites σ info, ∀ t ∈ st.targetsOf st.nodes.length w.1, v.holds t.cond = true →
-      ∀ q, placeUnder σ st v t.root (t.path ++ w.2) = some q → ¬ q.overlaps p) →
+      ∀ qs, effectPlaces σ st v a.store w.1 t w.2 = some qs → ∀ q ∈ qs, ¬ q.overlaps p) →
     a'.store.get? p = a.store.get? p) ∧
-  (∀ w ∈ callWrites σ info, ∀ t ∈ st.targetsOf st.nodes.length w.1, v.holds t.cond = true →
-      ∀ q, placeUnder σ st v t.root (t.path ++ w.2) = some q → PlaceApart st a t.root q) ∧
-  (∀ p r, (p, r) ∈ info.refs → ∀ t, st.singleTarget r = some t → ∀ q, placeUnder σ st v t.root t.path = some q →
-    (a.store.get? q).isSome = true ∧ (a'.store.get? q).isSome = true) ∧
+  (∀ w ∈ callWrites σ info, ∃ t qs,
+    (st.targetsOf st.nodes.length w.1).filter (fun u => v.holds u.cond) = [t] ∧
+    effectPlaces σ st v a.store w.1 t w.2 = some qs ∧
+    ∀ q ∈ qs, PlaceApart st a t.root q) ∧
+  (∀ p r, (p, r) ∈ info.refs → ∀ t, st.singleTarget r = some t → t.capture = .plain →
+    ∃ q, throughPlace σ st v a.store r t [] = some q ∧
+      (a.store.get? q).isSome = true ∧ (a'.store.get? q).isSome = true) ∧
   StoreTyped σ st a'
 
 /-- The roots of a callee's exit frame are the call's arguments: each
@@ -701,6 +740,13 @@ structure StateLaws (σ : StateSetting) : Prop where
     ∃ ty z, σ.constant k = some (ty, some z) ∧ lo ≤ z ∧ z ≤ hi
   range_ordered : ∀ (ty : σ.Ty) (lo hi : Int), σ.range ty = some (lo, hi) → lo ≤ hi
   variants_distinct : ∀ (ty : σ.Ty) (vs : List String), σ.variants ty = some vs → vs.Nodup
+  /-- L3 supplies a logical slot map for the private projection of
+  an element sequence. No fact about the base's layout follows. -/
+  projection_slots : ∀ (ty el : σ.Ty), σ.element ty = some el →
+    σ.element (σ.projectionTy ty) = some el ∧ σ.range (σ.projectionTy ty) = none ∧
+    σ.variants (σ.projectionTy ty) = none ∧
+    ∀ (ps : Parts) (z : Int), σ.slot (σ.projectionTy ty) (.agg false 0 ps) z =
+      if 0 ≤ z ∧ z.toNat < ps.length then some z.toNat else none
   same_ty : ∀ a b : σ.Ty, σ.sameTy a b = true → a = b
   const_names : ∀ x, (σ.constant x).isSome = true → ∀ c ∈ x.toList, c ∉ [' ', '#', '?', '^', '&']
 

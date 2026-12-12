@@ -3539,6 +3539,47 @@ def mappedAt (st : Cx) (v : SValuation) (i : Int) (term : Term) : Bool :=
   (let t := ((named right).valuesFor ["r"]).1
    frameOf cx t (evalAll cx (witnessFor [slot 1] 1) t) machine.entry machine.store machine.history)
 
+#guard (withChild.singleTarget "s").any fun t =>
+  throughPlace cx withChild (subVal 1) machine.store "s" t [.index "i0"] == some (slot 1) &&
+  (throughPlace cx withChild (subVal 1) machine.store "s" t [.index "i1"]).isNone &&
+  effectPlaces cx withChild (subVal 1) machine.store "s" t [] == some [slot 1]
+#guard rangeAddress cx withChild (subVal 1) (withChild.rangeSource "xs" "s") [.index "i0"] ==
+  some (slot 1, [Layout.slots, 1])
+
+-- Slicing a formal indexes its projection, even though the same
+-- element in the machine array lies below the slots descriptor.
+def logical : RangeSource := ⟨"p^", "s", some "p"⟩
+def parentHeld : Option Held := some (.range (pl "xs") [slot 0, slot 1])
+def childHeld : Option Held := some (.range (pl "xs") [slot 1])
+#guard logical.relative none parentHeld (slot 1) == some [1]
+#guard (logical.relative none childHeld (slot 0)).isNone
+#guard (logical.contents none parentHeld childHeld (some xs)).any (·.same (arrV [7]))
+#guard (logical.replace none parentHeld childHeld (some xs) (some (arrV [9]))).any
+  (·.same (arrV [3, 9]))
+#guard (logical.replace none parentHeld childHeld (some xs) (some xs)).isNone
+
+def oldRead : Stated := .rel (.cmp .eq (atOffset 0) (lit 7))
+def beforeWrite : Cx :=
+  let (st, m) := (named right).valuesFor ["r"]
+  (st.addMapped "first" oldRead m .entry).perform (.lit "nine" (u 9) u64)
+def afterWrite : Cx := beforeWrite.perform (.through "r" [.index "i0"] (.value "nine") "w")
+def withBinding (second : Int) : ArrivalAt cx :=
+  { machine with store := storeOf [("xs", .owned (storage second)), ("r", .range (pl "xs") [slot 1])] }
+
+#guard beforeWrite.facts.any (·.id == "first")
+#guard covers beforeWrite (withBinding 7) (witnessFor [slot 1] 1)
+#guard covers afterWrite (withBinding 9) (witnessFor [slot 1] 1)
+#guard !covers afterWrite (withBinding 7) (witnessFor [slot 1] 1)
+#guard
+  let (st, m) := afterWrite.valuesFor ["r"] (fun _ => some "xs0")
+  let v := witnessFor [slot 1] 1
+  let f := frameOf cx st (evalAll cx v st) machine.entry (withBinding 9).store machine.history
+  let matchesValue := fun t z => ((Stated.rel (.cmp .eq t (lit z))).checkedValues cx m).any
+    (decideStated cx.toRelSetting f)
+  matchesValue (atOffset 0) 9 && !matchesValue (atOffset 0) 7 &&
+    matchesValue (.index (.deref (.entry (n "r"))) (lit 0)) 7 &&
+    matchesValue (len (deref "r")) 1 && !(Term.toValues m [] (atOffset 1)).definedIn cx.toRelSetting f
+
 end EqualExtents
 
 /-! ## An unused range and a write through another parameter

@@ -217,6 +217,30 @@ theorem walkPath_congr {idx idx' : String → Option Int} :
       fun w' ty' => walkPath_congr w' ty' rest (fun y hy => h y (List.mem_cons_of_mem _ hy))
     simp only [walkPath, hx, ih]
 
+theorem address_congr {idx idx' : String → Option Int} (src : RangeSource)
+    (b : Option Place) (parent cap : Option Held) (ty : Option σ.Ty)
+    (version : Option Owned) (path : SPath) (h : ∀ x ∈ path.subscripts, idx x = idx' x) :
+    src.address σ idx b parent cap ty version path =
+    src.address σ idx' b parent cap ty version path := by
+  cases path with
+  | nil => rfl
+  | cons step rest =>
+    cases step with
+    | index x =>
+      change ∀ y ∈ x :: rest.subscripts, idx y = idx' y at h
+      have hx := h x List.mem_cons_self
+      have hw : ∀ w t, walkPath σ idx w t rest = walkPath σ idx' w t rest :=
+        fun w t => walkPath_congr w t rest (fun y hy => h y (List.mem_cons_of_mem _ hy))
+      simp only [RangeSource.address, hx, hw]
+    | _ => rfl
+
+theorem parent_congr {memo memo' : List (String × Option Held)} (p : Option String)
+    (h : ∀ x ∈ p.toList, contentIn memo x = contentIn memo' x) :
+    p.bind (contentIn memo) = p.bind (contentIn memo') := by
+  cases p with
+  | none => rfl
+  | some x => exact h x List.mem_cons_self
+
 /-- What a node's definition gives it reads only the contents and the types
 of the nodes it reads. -/
 theorem nodeContent_congr (v : SValuation) {memo memo' : List (String × Option Held)}
@@ -250,6 +274,27 @@ theorem nodeContent_congr (v : SValuation) {memo memo' : List (String × Option 
       have hw : ∀ w ty, walkPath σ (contentIndex memo) w ty path = walkPath σ (contentIndex memo') w ty path :=
         fun w ty => walkPath_congr w ty path (fun x hx => hi x (List.mem_cons_of_mem _ hx))
       simp only [nodeContent, h1, h2, h3, hw]
+    | slot ver src path =>
+      simp only [SNode.reads, List.mem_cons, List.mem_append] at hm ht hv hi
+      have h1 := hv ver (Or.inl rfl)
+      have h2 := hm src.ref (Or.inr (Or.inl rfl))
+      have h3 := ht src.ref (Or.inr (Or.inl rfl))
+      have hp := parent_congr (memo := memo) (memo' := memo') src.projection
+        (fun x hx => hm x (Or.inr (Or.inr (Or.inl hx))))
+      have ha := fun b parent cap ty w => address_congr (σ := σ) src b parent cap ty w path
+        (idx := contentIndex memo) (idx' := contentIndex memo')
+        (fun x hx => hi x (Or.inr (Or.inr (Or.inr hx))))
+      simp only [nodeContent, h1, h2, h3, hp, ha]
+    | extent ref =>
+      have hr := hm ref List.mem_cons_self
+      simp only [nodeContent, hr]
+    | projection ver src =>
+      simp only [SNode.reads, List.mem_cons] at hm hv
+      have h1 := hv ver (Or.inl rfl)
+      have h2 := hm src.ref (Or.inr (Or.inl rfl))
+      have hp := parent_congr (memo := memo) (memo' := memo') src.projection
+        (fun x hx => hm x (Or.inr (Or.inr hx)))
+      simp only [nodeContent, h1, h2, hp]
     | measure x m =>
       have hr : (⟨nm, .val (.measure x m), ty⟩ : SNode σ).reads = [x] := rfl
       rw [hr] at ht hv
@@ -313,6 +358,21 @@ theorem nodeContent_congr (v : SValuation) {memo memo' : List (String × Option 
         have h3 := hv old List.mem_cons_self
         have hw' := hw fun x hx => hi x (List.mem_cons_of_mem _ (List.mem_append_left _ hx))
         simp only [nodeContent, h2, h3, hw']
+    | slots old src path wk =>
+      simp only [SNode.reads, List.mem_cons, List.mem_append] at hm ht hv hi
+      have h1 := hv old (Or.inl rfl)
+      have h2 := hm src.ref (Or.inr (Or.inl rfl))
+      have h3 := ht src.ref (Or.inr (Or.inl rfl))
+      have hp := parent_congr (memo := memo) (memo' := memo') src.projection
+        (fun x hx => hm x (Or.inr (Or.inr (Or.inl (Or.inl hx)))))
+      have ha := fun b parent cap ty w => address_congr (σ := σ) src b parent cap ty w path
+        (idx := contentIndex memo) (idx' := contentIndex memo')
+        (fun x hx => hi x (Or.inr (Or.inr (Or.inl (Or.inr hx)))))
+      cases wk with
+      | value x =>
+        have h4 := hv x (Or.inr (Or.inr (Or.inr List.mem_cons_self)))
+        simp only [nodeContent, h1, h2, h3, h4, hp, ha]
+      | effect | consumed => simp only [nodeContent, h1, h2, h3, hp, ha]
     | cond c chosen other =>
       have hr : (⟨nm, .ver (.cond c chosen other), ty⟩ : SNode σ).reads = [chosen, other] := rfl
       rw [hr] at hm
@@ -1734,6 +1794,20 @@ theorem get?_put_apart {s t : Store} {p q : Place} {h : Option Held}
         simp only [Store.get?, Store.root?_setRoot_self, hr, hq]
     · exact Store.get?_setRoot_other _ _ he
 
+/-- A write through offset i and a suffix updates that same logical
+observation. The old version need only support the path. Its other
+slots need not agree with the current storage. -/
+theorem projectRange_put_self {s t : Store} {es : List Place} {i : Nat}
+    {q : Place} {rest : Path} {x : Option Owned} {old next : Owned}
+    (hq : es[i]? = some q)
+    (hw : s.put ⟨q.root, q.path ++ rest⟩ (x.map Held.owned) = some t)
+    (hv : old.setAt (i :: rest) x = some next) :
+    next.at? (i :: rest) = (projectRange t es).at? (i :: rest) := by
+  rw [(setAt_reads rest i old next x hv).1, projectRange_at, hq, Option.bind_some]
+  unfold ownedAt
+  rw [get?_put_self hw]
+  cases x <;> rfl
+
 theorem projectRange_put_apart {s t : Store} {p : Place} {h : Option Held}
     (hw : s.put p h = some t) (es : List Place) (i : Nat) (rest : Path)
     (ha : ∀ q, es[i]? = some q → p.overlaps ⟨q.root, q.path ++ rest⟩ = false) :
@@ -1743,6 +1817,26 @@ theorem projectRange_put_apart {s t : Store} {p : Place} {h : Option Held}
   | none => rfl
   | some q => simp only [Option.bind_some, ownedAt, get?_put_apart hw (ha q hi)]
 
+
+/-- Agreement survives a disjoint update even if the observed
+suffix was absent. The two prefix exclusions concern the paths
+inside one version. Physical separation is a separate L4 premise. -/
+theorem projectRange_preserved {s t : Store} {p : Place} {x : Option Owned}
+    {old next : Owned} {es : List Place} {i j : Nat} {rest tail : Path}
+    (hw : s.put p (x.map Held.owned) = some t)
+    (hv : old.setAt (i :: rest) x = some next)
+    (ha : ∀ q, es[j]? = some q → p.overlaps ⟨q.root, q.path ++ tail⟩ = false)
+    (h1 : ¬ (i :: rest) <+: (j :: tail)) (h2 : ¬ (j :: tail) <+: (i :: rest))
+    (h : old.at? (j :: tail) = (projectRange s es).at? (j :: tail)) :
+    next.at? (j :: tail) = (projectRange t es).at? (j :: tail) := by
+  rw [(setAt_reads rest i old next x hv).2 _ h1 h2, h, projectRange_put_apart hw es j tail ha]
+
+/-- A complete snapshot implies agreement for each descriptor. -/
+theorem observed_snapshot (st : State σ) (d : FormalReads)
+    (memo : List (String × Option Held)) (entry : Store) (ty : σ.Ty)
+    {ver : String} {h : Held} (he : contentValue memo ver = captureContents entry h) :
+    observed st d memo entry ty (captureContents entry h) =
+      observed st d memo entry ty (contentValue memo ver) := by rw [he]
 
 /-! ## Facts in a larger state -/
 

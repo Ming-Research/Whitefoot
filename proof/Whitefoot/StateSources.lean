@@ -70,7 +70,13 @@ def readVer (st : State σ) (name ver : String) (path : SPath) : State σ :=
 its path. -/
 def readInto (st : State σ) (name root : String) (path : SPath) : State σ :=
   match st.rootVer root with
-  | some ver => st.readVer name ver path
+  | some ver =>
+    match st.projectionOf root with
+    | none => st.readVer name ver path
+    | some ref =>
+      match (st.tyOf ver).bind (fun ty => pathTy σ ty path) with
+      | some ty => st.addValue name (.slot ver (st.rangeSource root ref) path) ty
+      | none => st
   | none => st
 
 -- spec STATE-2 b9a36ec5455ea8a4
@@ -255,6 +261,7 @@ structure ReadMap where
   deref : String → Option String := fun _ => none
   entryDeref : String → Option String := fun _ => none
   shadowed : String → Bool := fun _ => false
+  length : String → Option String := fun _ => none
 
 mutual
 /-- A term over the names a point reads as a term over the state's values:
@@ -272,6 +279,12 @@ def Term.toValues (m : ReadMap) (bound : List String) : Term → Term
   | .field t f => .field (Term.toValues m bound t) f
   | .payload t v f => .payload (Term.toValues m bound t) v f
   | .index t i => .index (Term.toValues m bound t) (Term.toValues m bound i)
+  | .measure (.deref (.name x)) "len" =>
+    ((m.length x).map Term.name).getD
+      (.measure (((m.deref x).map Term.name).getD (.deref (.name x))) "len")
+  | .measure (.deref (.entry (.name x))) "len" =>
+    ((m.length x).map Term.name).getD
+      (.measure (((m.entryDeref x).map Term.name).getD (.deref (.entry (.name x)))) "len")
   | .measure t k => .measure (Term.toValues m bound t) k
   | .row r tys args => .row r tys (Terms.toValues m bound args)
   | .add a b => .add (Term.toValues m bound a) (Term.toValues m bound b)
@@ -335,11 +348,22 @@ def Stated.readUses : Stated → List ReadUse
   | .range c =>
     binderUses [] c.binders ++ (c.guards ++ c.concl).flatMap (Rel.readUses c.binders)
 
-def ReadUse.mapped (m : ReadMap) (u : ReadUse) : Option String :=
+/-- Only the first index can consume the range itself. All later
+steps, including a measure, are operations on the selected element. -/
+def Term.belowSlot : Term → Bool
+  | .index (.deref _) _ => true
+  | .index t _ | .field t _ | .payload t _ _ | .measure t _ => t.belowSlot
+  | _ => false
+
+def ReadUse.mapped (m : ReadMap) (u : ReadUse) : Option String := do
   match u.selection with
   | none => m.name u.root
-  | some true => m.entryDeref u.root
-  | some false => m.deref u.root
+  | some atEntry =>
+    let y ← if atEntry then m.entryDeref u.root else m.deref u.root
+    match m.length u.root, u.term with
+    | none, _ => some y
+    | some n, .measure (.deref _) "len" => some n
+    | some _, t => if t.belowSlot then some y else none
 
 /-- Read each endpoint before binding the variable it introduces. -/
 def bindersToValues (m : ReadMap) (bound : List String) : List Binder → List Binder
@@ -454,42 +478,76 @@ def singleTarget (st : State σ) (x : String) : Option RefTarget :=
   | [t] => some t
   | _ => none
 
-/-- The values the names a relation reads stand for at the point: each name
-in scope read whole from its root's version, and the referent of a
-reference with one path read from its root's version along that path, at the
-point and, by `entryVers`, at the function's entry. A referent of several
-paths is no one value, so a relation that selects it stays unread. -/
+/-- Make the two legs of a one-path replacement. The entry version
+is optional and always explicit. A range uses the same capture for
+both projections. No type fact, binding or whole-value read is made
+for its private vector. -/
+def mapTarget (st : State σ) (ref : String) (t : RefTarget) (ver : String)
+    (entry : Option (String × String)) (name : String) :
+    State σ × String × Option String × Option String :=
+  if t.capture == .plain then
+    let st := st.readVer name ver t.path
+    let st := match entry with
+      | none => st
+      | some (ev, en) => st.readVer en ev t.path
+    (st, st.canon name, entry.map (fun p => st.canon p.2), none)
+  else
+    let src := st.rangeSource t.root ref
+    let ty := (st.tyOf src.ref).bind σ.referent
+    match ty with
+    | none => (st, name, none, none)
+    | some target =>
+      let len := st.unused ("length " ++ src.ref)
+      let st := st.addValue len (.extent src.ref) (σ.int 64 false)
+      let current := st.unused ("projection " ++ name)
+      let st := st.addNode current (.val (.projection ver src)) (σ.projectionTy target)
+      match entry with
+      | none => (st, current, none, some len)
+      | some (ev, _) =>
+        if ev == ver then (st, current, some current, some len)
+        else
+          let old := st.unused ("initial " ++ current)
+          (st.addNode old (.val (.projection ev src)) (σ.projectionTy target), current, some old, some len)
+
+/-- Extend the map by one formal. Keep ordinary names separate from
+direct selections, including the captured extent. -/
+def mapReference (st : State σ) (m : ReadMap) (x ref : String) (t : RefTarget)
+    (entry : Option (String × String)) (name : String) : State σ × ReadMap :=
+  match st.rootVer t.root, (st.tyOf (st.canon ref)).bind σ.referent with
+  | some ver, some _ =>
+    let (st, current, initial, len) := st.mapTarget ref t ver entry name
+    (st, { m with
+      deref := fun y => if y == x then some current else m.deref y
+      entryDeref := fun y => if y == x then initial else m.entryDeref y
+      length := fun y => if y == x then len else m.length y })
+  | _, _ => (st, m)
+
+/-- Read the named bindings and the selections having one target at
+the requested versions. A referent of several paths has no single
+value and contributes no replacement. -/
 def valuesFor (st : State σ) (xs : List String) (entryVers : String → Option String := fun _ => none) :
     State σ × ReadMap :=
-  let (st, ns, ds, es) := xs.foldl (fun (acc : State σ × List (String × String) ×
-      List (String × String) × List (String × String)) x =>
-    let (st, ns, ds, es) := acc
+  let m : ReadMap := { shadowed := fun y => (st.names.lookup y).isSome }
+  xs.eraseDups.foldl (fun (acc : State σ × ReadMap) x =>
+    let (st, m) := acc
     match st.names.lookup x with
     | some r =>
       match st.rootVer r with
       | some ver =>
         let vName := "v " ++ ver
         let st := st.readInto vName r []
-        let ns := (x, st.canon vName) :: ns
-        match st.singleTarget vName with
+        let ref := st.canon vName
+        let m := { m with name := fun y => if y == x then some ref else m.name y }
+        match st.singleTarget ref with
         | some t =>
           match st.rootVer t.root with
           | some tv =>
-            let dName := "v " ++ tv ++ SPath.key t.path
-            let st := st.readInto dName t.root t.path
-            let ds := (x, st.canon dName) :: ds
-            match entryVers t.root with
-            | some ev =>
-              let eName := "v " ++ ev ++ SPath.key t.path
-              let st := st.readVer eName ev t.path
-              (st, ns, ds, (x, st.canon eName) :: es)
-            | none => (st, ns, ds, es)
-          | none => (st, ns, ds, es)
-        | none => (st, ns, ds, es)
-      | none => (st, ns, ds, es)
-    | none => (st, ns, ds, es)) (st, [], [], [])
-  (st, { name := fun y => ns.lookup y, deref := fun y => ds.lookup y, entryDeref := fun y => es.lookup y,
-         shadowed := fun y => (st.names.lookup y).isSome })
+            let initial := (entryVers t.root).map fun ev => (ev, "v " ++ ev ++ SPath.key t.path)
+            st.mapReference m x ref t initial ("v " ++ tv ++ SPath.key t.path)
+          | none => (st, m)
+        | none => (st, m)
+      | none => acc
+    | none => acc) (st, m)
 
 end State
 
@@ -827,7 +885,7 @@ def perform (st : State σ) : Act σ → State σ
   | .declare x root v ver => st.declare x root v ver
   | .write root place w ver => st.write root place (st.canonWrite w) ver
   | .through ref place w ver =>
-    st.writeThrough (st.targetsOf st.nodes.length ref) place (st.canonWrite w) ver
+    st.writeThrough ref (st.targetsOf st.nodes.length ref) place (st.canonWrite w) ver
   | .branch c truth site => st.branch c truth site
   | .arm s arms k site => st.arm s arms k site
   | .binder x upper inside site => st.binderEdge x upper inside site
@@ -900,9 +958,12 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
   | .payloadRef name s _ _ _ => st.fresh name && st.readsVal s
   | .declare _ root v ver => st.fresh ver && (st.rootVer root).isNone && st.readsVal v
   | .write root place w ver =>
-    st.fresh ver && (st.rootVer root).isSome && place.subscripts.all st.readsVal && st.writeReads w
+    st.fresh ver && (st.rootVer root).isSome && place.subscripts.all st.readsVal && st.writeReads w &&
+      ((st.projectionOf root).isNone || (match place with | .index _ :: _ => true | _ => false))
   | .through ref place w ver =>
     st.readsVal ref && place.subscripts.all st.readsVal && st.writeReads w &&
+      (st.targetsOf st.nodes.length ref).all (fun t =>
+        t.capture == .plain || (match place with | .index _ :: _ => true | _ => false)) &&
       (List.range (st.targetsOf st.nodes.length ref).length).all fun i =>
         st.fresh (ver ++ "#" ++ toString i) && st.fresh (ver ++ "?" ++ toString i)
   | .branch c _ _ => st.readsVal c

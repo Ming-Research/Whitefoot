@@ -138,6 +138,15 @@ structure RefTarget where
   capture : Capture := .plain
   deriving DecidableEq, Repr
 
+/-- A selected element is stored either under the ordinary backing
+root or at an offset of a formal's private projection. For a subrange
+the projection can name a larger capture than the reference itself. -/
+structure RangeSource where
+  root : String
+  ref : String
+  projection : Option String
+  deriving DecidableEq, Repr
+
 /-- A symbolic value. Its operands and the versions it reads are named: each
 is a node of the state. -/
 inductive SVal where
@@ -151,6 +160,12 @@ inductive SVal where
   | row (r : String) (args : List String)
   /-- The read of a version along a path [STATE-3]. -/
   | read (ver : String) (path : SPath)
+  /-- A read at an offset of an ordered capture, with its suffix. -/
+  | slot (ver : String) (src : RangeSource) (path : SPath)
+  /-- An immutable projection for subscripts in a relation. -/
+  | projection (ver : String) (src : RangeSource)
+  /-- Length is a property of the capture alone. -/
+  | extent (ref : String)
   /-- A measure of a value [MSR-1]. -/
   | measure (of : String) (m : String)
   /-- A reference's value: a finite set of paths, each with its condition
@@ -179,6 +194,9 @@ inductive Ver where
   | value (v : String)
   /-- The new version a step that writes a place of an old version gives. -/
   | write (old : String) (place : SPath) (w : WriteKind)
+  /-- Through a captured selection. An empty path is an effect
+  covering the element storage of the entire selection. -/
+  | slots (old : String) (src : RangeSource) (place : SPath) (w : WriteKind)
   /-- The new version under a condition, and the old one under the others
   [STATE-3]. -/
   | cond (c : Cond) (chosen other : String)
@@ -199,6 +217,9 @@ structure StateSetting extends RelSetting where
   /-- The cells used by L4 to resolve REF-4 selectors, when this
   fragment admits range formation. -/
   rangeCells : Option (TypeCells Ty) := none
+  /-- The internal type for logical indexing of an immutable projection.
+  The model may already represent arrays in this order. -/
+  projectionTy : Ty → Ty := id
   /-- Whether a value is a value of a type [TYPE-12] (L3). -/
   typed : Owned → Ty → Bool
   /-- An integer type's range: its least and its greatest value [TYPE-12]
