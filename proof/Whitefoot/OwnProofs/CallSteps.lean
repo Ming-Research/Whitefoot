@@ -739,13 +739,11 @@ private theorem EntryBindings.wellFormed (h : EntryBindings b store act args)
                 exact ho n hroot
               simp [outsideAct, hroot, hn]
             | _ => simp [outsideAct, hroot]
-          have hbase : (match w.base with
-              | some base => outsideAct act base
-              | none => true) = true := by
-            cases w with
-            | range base es => exact hb y t hp base es hw'
-            | _ => rfl
-          simp [passedOutside, hout, hbase]
+          apply Bool.or_eq_true_iff.mpr
+          refine .inr (Bool.and_eq_true_iff.mpr ⟨hout, ?_⟩)
+          cases w with
+          | range base es => exact hb y t hp base es hw'
+          | _ => rfl
         · cases w with
           | range _ _ => exact hr.1
           | _ => rfl
@@ -889,7 +887,7 @@ private theorem resolvePlace_concrete {p : RPlace Ty} {sel : Sel}
           | some w =>
             cases w with
             | owned _ => simp [hw, fold_absent] at hs
-            | ref _ | range .. =>
+            | ref _ | range _ _ =>
               simpa only [concretize, rootSel, List.foldl_cons, Option.bind_some, selStep,
                 Place.binding, Store.get?_root, hw] using hs
         · exact hs
@@ -902,7 +900,7 @@ private theorem SelectedArgument.concrete {p : RPlace Ty} {v : Held}
   obtain ⟨_, _, ht, _⟩ := h.location
   cases v with
   | owned _ => cases ht
-  | ref _ | range .. => exact ⟨_, rfl, resolvePlace_concrete h.selected⟩
+  | ref _ | range _ _ => exact ⟨_, rfl, resolvePlace_concrete h.selected⟩
 
 private theorem fold_prefix {α β : Type} (step : α → β → Option α)
     (xs : List β) (root : Option α) {a : α}
@@ -913,6 +911,7 @@ private theorem fold_prefix {α β : Type} (step : α → β → Option α)
   | none => rw [he, fold_absent] at hs; cases hs
   | some v => exact ⟨v, rfl⟩
 
+omit [DecidableEq Ty] in
 private theorem placeTy_fold (tc : TypeCells Ty) (body : Body Ty) (p : RPlace Ty) :
     body.placeTy tc p =
       p.steps.foldl (fun (o : Option Ty) s => o.bind fun u => stepTy tc u s)
@@ -978,6 +977,7 @@ private theorem SelectedArgument.rangeBound {p : RPlace Ty} {v : Held} {n : Nat}
   rw [← hp.selection]
   exact ov_leLen (b := p.take n) hb
 
+omit [DecidableEq Ty] in
 /-- The variant at this prefix is checked in the store left for the
 call. The static location may have been computed before a replacement. -/
 private theorem SelectedArgument.payload {p : RPlace Ty} {v : Held} {n tag i : Nat}
@@ -1141,7 +1141,7 @@ private theorem actuals_clean {acc : AState Ty × List OwnRejection}
     | own l =>
       cases he : useLeaf c s l with
       | mk s' rs' =>
-        simp only [checkActual, he] at hx
+        simp only [he] at hx
         exact (List.append_eq_nil_iff.mp hx).1
 
 private theorem actual_formed {acc : AState Ty × List OwnRejection}
@@ -1168,8 +1168,6 @@ private theorem call_actuals {ws : List (RPlace Ty)} {dest : Option String}
     (h : (callStep c sa written ws dest).2 = []) :
     (written.foldl (checkActual c) (sa, [])).2 = [] := by
   unfold callStep at h
-  generalize written.foldl (checkActual c) (sa, []) = result at h ⊢
-  obtain ⟨s, rs⟩ := result
   cases dest <;> exact (List.append_eq_nil_iff.mp h).1
 
 private theorem update_actuals {target : RPlace Ty} {f : Nat} {ws : List (RPlace Ty)}
