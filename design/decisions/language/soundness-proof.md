@@ -84,7 +84,7 @@ Part L4's `NoHoleObserved` speaks of every place a node reads, through a referen
 
 ### decision l4-header-summaries-keep-what-backedges-add
 The Lean model's loop-header summary of part L4 holds only what the header's backedges add and only grows; a head reads what enters it anew in each round of the summaries.
-- rejected: an agent proposed settling a loop again from its entering state whenever an earlier or enclosing loop's summary changes; the owner rejected it, because the rounds multiply over nested loops, exponential in their depth, against decision checking-work-never-grows-exponentially.
+- rejected: an agent proposed settling a loop anew from its seed when an earlier or enclosing loop's summary changes; the architect rejected it for the owner, because round counts multiply and grow exponentially with nesting depth, against decision checking-work-never-grows-exponentially.
 
 ### decision l12-proofs-are-blocks-joined-by-their-statements
 Part L12's proofs are split into blocks, each an item with its own file under `proof/Whitefoot/ConcurrencyProof/`, and a block reads another's statement only as a premise of an implication.
