@@ -3,31 +3,28 @@ on:
   push:
     branches: ['work-*', 'wf-try/work-*/call/*']
     paths: ['.github/workflows/tmp-receipt-checks.yml']
-  workflow_dispatch:
 
 permissions:
   contents: read
 
 env:
-  BASE: 6d30eb80920336f8ff0599ea14b3f48b59c078fd
+  BASE: cbc166b1b76f45fe09c72117fed93c83db0a8905
   CARGO_INCREMENTAL: '0'
   CARGO_TERM_COLOR: never
 
 jobs:
-  groups:
+  groups-on-one-host:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: [receipts, rest, walk-2/3]
         order: [base-first, candidate-first]
     env:
-      SHARD: ${{ matrix.shard }}
       ORDER: ${{ matrix.order }}
     steps:
       - uses: actions/checkout@v4
-      - name: Prepare the two checkouts
+      - name: Prepare the checkouts and host
         run: |
           git fetch origin "$BASE"
           git worktree add --detach "$RUNNER_TEMP/base" "$BASE"
@@ -37,156 +34,73 @@ jobs:
           sudo sysctl -w kernel.core_pattern=core
           nproc
           grep -m 1 'model name' /proc/cpuinfo
-      - name: Compare the two corpus groups
+      - name: Measure two independently built groups on each revision
         shell: bash
         run: |
           set -euo pipefail
-          run_arm() {
-            local arm=$1 tree=$GITHUB_WORKSPACE
+          run_group() {
+            local arm=$1 shard=$2 label=$3 tree=$GITHUB_WORKSPACE
             if [ "$arm" = base ]; then tree=$RUNNER_TEMP/base; fi
-            echo "receipt experiment arm=$arm shard=$SHARD"
-            export CARGO_TARGET_DIR="$RUNNER_TEMP/target-$arm"
-            export WHITEFOOT_SCRATCH_ROOT="$RUNNER_TEMP/scratch-$arm"
-            export WHITEFOOT_RECEIPT_TRACE="$RUNNER_TEMP/$arm.trace"
-            if [ "$SHARD" = receipts ]; then
-              python3 - "$tree/compiler/tests/conformance/adapter.rs" <<'PY'
-          import pathlib
-          import sys
-
-          path = pathlib.Path(sys.argv[1])
-          code = path.read_text()
-          header = '    let mut reports = Vec::new();\n    let mut checked = 0_usize;'
-          verdict = '        if !expected.matched_by(&reached) || !case.matches_span(&reached) {'
-          end = '    let (reused, recorded) = cache.receipt_counts();'
-          assert code.count(header) == code.count(verdict) == code.count(end) == 1
-          code = code.replace(header, header + '''
-              let mut trace = std::io::BufWriter::new(std::fs::File::create(
-                  std::env::var_os("WHITEFOOT_RECEIPT_TRACE").expect("trace file is named"),
-              ).expect("trace opens"));
-              let pass_len = cases.len();
-              let mut pass_started = std::time::Instant::now();''')
-          code = code.replace(verdict, '''        writeln!(trace, "{} {reached:?}", case.id).expect("verdict is traced");
-                  if checked == pass_len || checked == 2 * pass_len {
-                      println!("receipt pass seconds {}", pass_started.elapsed().as_secs_f64());
-                      writeln!(trace, "pass {checked} {:?} {:?}", cache.receipt_counts(), cache.receipt_misses()).expect("counts are traced");
-                      pass_started = std::time::Instant::now();
-                  }
-          ''' + verdict)
-          path.write_text(code)
-          PY
-            fi
-            make -C "$tree" check-group GROUP=corpus SHARD="$SHARD" \
-              TOOLCHAIN_READY='sh .github/host-toolchain.sh wait' 2>&1 | tee "$RUNNER_TEMP/$arm.log"
+            echo "receipt experiment arm=$arm shard=$shard"
+            export CARGO_TARGET_DIR="$RUNNER_TEMP/target-$arm-$label"
+            export WHITEFOOT_SCRATCH_ROOT="$RUNNER_TEMP/scratch-$arm-$label"
+            make -C "$tree" check-group GROUP=corpus SHARD="$shard" \
+              TOOLCHAIN_READY='sh .github/host-toolchain.sh wait' 2>&1 \
+              | tee "$RUNNER_TEMP/$arm-$label.log"
           }
           if [ "$ORDER" = base-first ]; then
-            run_arm base
-            run_arm candidate
+            run_group base rest rest
+            run_group base walk-2/3 walk
+            run_group candidate walk-2/3 walk
+            run_group candidate rest rest
           else
-            run_arm candidate
-            run_arm base
+            run_group candidate rest rest
+            run_group candidate walk-2/3 walk
+            run_group base walk-2/3 walk
+            run_group base rest rest
           fi
-          if [ "$SHARD" = receipts ]; then
-            cmp "$RUNNER_TEMP/base.trace" "$RUNNER_TEMP/candidate.trace"
-            grep '^pass ' "$RUNNER_TEMP/candidate.trace"
-            echo 'receipt verdict order, diagnostics and pass counts match'
-          else
-            export LC_ALL=C
-            for arm in base candidate; do
-              sed -nE 's/^test (.+) \.\.\. (ok|ignored|FAILED).*/\1 \2/p' "$RUNNER_TEMP/$arm.log" \
-                | LC_ALL=C sort > "$RUNNER_TEMP/$arm.tests"
-              test -s "$RUNNER_TEMP/$arm.tests"
+          export LC_ALL=C
+          for arm in base candidate; do
+            for label in rest walk; do
+              sed -nE 's/^test (.+) \.\.\. (ok|ignored|FAILED).*/\1 \2/p' \
+                "$RUNNER_TEMP/$arm-$label.log" | sort > "$RUNNER_TEMP/$arm-$label.tests"
+              test -s "$RUNNER_TEMP/$arm-$label.tests"
             done
-            test "$(comm -3 "$RUNNER_TEMP/base.tests" "$RUNNER_TEMP/candidate.tests" | wc -l)" -eq 1
-            comm -3 "$RUNNER_TEMP/base.tests" "$RUNNER_TEMP/candidate.tests" | grep -F 'receipt_coverage::every_accepted_analysis_is_taken_from_its_receipt_under_other_paths ok'
-          fi
+            sort "$RUNNER_TEMP/$arm-rest.tests" "$RUNNER_TEMP/$arm-walk.tests" \
+              > "$RUNNER_TEMP/$arm.tests"
+          done
+          cmp "$RUNNER_TEMP/base.tests" "$RUNNER_TEMP/candidate.tests"
+          test_name='receipt_coverage::every_accepted_analysis_is_taken_from_its_receipt_under_other_paths ok'
+          test "$(grep -Fxc "$test_name" "$RUNNER_TEMP/base-rest.tests")" -eq 1
+          test "$(grep -Fxc "$test_name" "$RUNNER_TEMP/candidate-walk.tests")" -eq 1
+          echo 'rest and walk 2/3 have the same combined names and outcomes'
 
-  targets:
+  standalone:
     runs-on: ubuntu-24.04
-    timeout-minutes: 22
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        order: [full-first, narrow-first]
+        shard: [receipts, walk-1/3, walk-3/3, all]
     env:
-      ORDER: ${{ matrix.order }}
+      SHARD: ${{ matrix.shard }}
     steps:
       - uses: actions/checkout@v4
-      - name: Prepare Cargo
+      - name: Prepare gate tools
         run: |
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+          sh .github/host-toolchain.sh start
+          python3 --version
           rustup default stable
-          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          rustup component add clippy rustfmt
+          cargo --version
+      - name: Fetch locked compiler dependencies
+        run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: Prepare and record the host
+        run: |
+          sudo sysctl -w kernel.core_pattern=core
           nproc
           grep -m 1 'model name' /proc/cpuinfo
-      - name: Compare target selections on the same compiler
-        shell: bash
-        working-directory: compiler
+      - name: Run the corpus group
         run: |
-          set -euo pipefail
-          run_arm() {
-            local arm=$1
-            shift
-            export CARGO_TARGET_DIR="$RUNNER_TEMP/target-$arm"
-            local test=conformance::adapter::a_shared_proof_receipt_cache_reaches_every_declared_source_verdict
-            echo "receipt build targets arm=$arm"
-            perl ../.github/run-check.pl compiler/test-build-corpus \
-              cargo test --profile gate --locked --offline "$@" --no-run
-            perl ../.github/run-check.pl compiler/test-corpus-receipts \
-              bash -ec '
-                cargo test --profile gate --locked --offline "$@" -- --list --format terse
-                cargo test --profile gate --locked --offline "$@" -- --exact --nocapture "$RECEIPT_TEST"
-              ' -- "$@" | tee "$RUNNER_TEMP/$arm.log"
-            grep -F "test $test ... ok" "$RUNNER_TEMP/$arm.log"
-            grep '^proof receipts: ' "$RUNNER_TEMP/$arm.log" > "$RUNNER_TEMP/$arm.receipts"
-          }
-          export RECEIPT_TEST=conformance::adapter::a_shared_proof_receipt_cache_reaches_every_declared_source_verdict
-          if [ "$ORDER" = full-first ]; then
-            run_arm full --bins --test '*'
-            run_arm narrow --test corpus
-          else
-            run_arm narrow --test corpus
-            run_arm full --bins --test '*'
-          fi
-          cmp "$RUNNER_TEMP/full.receipts" "$RUNNER_TEMP/narrow.receipts"
-
-  sensitivity:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 12
-    strategy:
-      fail-fast: false
-      matrix:
-        control: [publish-in-trial, hide-write-from-retry]
-    env:
-      CONTROL: ${{ matrix.control }}
-    steps:
-      - uses: actions/checkout@v4
-      - name: Prepare Cargo and change one receipt property
-        run: |
-          rustup default stable
-          cargo fetch --locked --manifest-path compiler/Cargo.toml
-          python3 - <<'PY'
-          import os
-          import pathlib
-
-          path = pathlib.Path('compiler/src/driver/cache.rs')
-          text = path.read_text()
-          if os.environ['CONTROL'] == 'publish-in-trial':
-              old = '        self.publication_attempted.store(true, Ordering::Relaxed);'
-              new = '        self.cache.store(PROOF_RECEIPTS, _key, _receipt).expect("publish in trial");\n' + old
-          else:
-              old = '            retry_progress();'
-              new = '            std::fs::remove_dir_all(cache.root.join(PROOF_RECEIPTS)).expect("hide the retry write");\n' + old
-          assert text.count(old) == 1
-          path.write_text(text.replace(old, new))
-          PY
-      - name: Require the focused check to fail at its receipt-count assertion
-        shell: bash
-        run: |
-          set -euo pipefail
-          if perl .github/run-check.pl compiler/test-unit \
-            cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib \
-            driver::tests::receipts::receipt_batch_retries_in_order_when_a_case_needs_to_publish \
-            -- --exact --nocapture 2>&1 | tee "$RUNNER_TEMP/control.log"; then
-            echo 'the changed receipt behavior passed' >&2
-            exit 1
-          fi
-          grep -F 'the retry sees only its own writes' "$RUNNER_TEMP/control.log"
+          make check-group GROUP=corpus SHARD="$SHARD" TOOLCHAIN_READY='sh .github/host-toolchain.sh wait'

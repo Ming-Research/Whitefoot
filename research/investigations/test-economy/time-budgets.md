@@ -3052,6 +3052,54 @@ slower of `rest` and `walk 2 of 3` fails to get faster. Record group time and
 whole-job time with setup separately, and state whether the longest affected
 job fits within 300 s.
 
+**Hosted comparison of the implementation.** The December 12 comparison
+used `6d30eb809` as the serial control and `ecf4e1ae7` as the candidate.
+Each pair ran on one host with a fresh Cargo target and receipt cache for
+each arm. The order was reversed on a second host. All times are seconds.
+
+| Job and CPU | Arm order | Reverse pass, control → candidate | Forward pass, control → candidate | Cold build, control → candidate | Test stage, control → candidate | Group stage, control → candidate |
+|---|---|---:|---:|---:|---:|---:|
+| [Receipts, EPYC 9V74](https://github.com/Ming-Research/Whitefoot/actions/runs/48969568497/job/150617042577) | Control first | 87.44 → 88.44 | 82.26 → 32.09 | 117.68 → 115.78 | 170.48 → 121.36 | 288.56 → 237.22 |
+| [Receipts, Xeon 6973P-C](https://github.com/Ming-Research/Whitefoot/actions/runs/48969568497/job/150617042599) | Candidate first | 84.80 → 84.92 | 80.02 → 30.95 | 125.80 → 127.10 | 166.39 → 117.35 | 292.28 → 244.56 |
+
+The combined passes saved 49.18 and 48.95 s. Each comparison matched the
+ordered verdict and diagnostic traces, including spans and the cumulative
+receipt counts, byte for byte. At 3,237 checks both arms had reused
+173,731 analyses, published 4,195 and reported 4,876 misses. At 6,474 checks
+they had reused 344,680, published 4,195 and reported 5,557 misses. Every
+analysis that ran afresh had a key. The focused fallback test also detected
+[publication during the trial](https://github.com/Ming-Research/Whitefoot/actions/runs/48969568497/job/150617042625)
+and [a retry that hides its first write](https://github.com/Ming-Research/Whitefoot/actions/runs/48969568497/job/150617042443).
+
+| Job and CPU | Arm order | Cold build, control → candidate | Test stage, control → candidate | Group stage, control → candidate |
+|---|---|---:|---:|---:|
+| [Rest, Xeon 6975P-C](https://github.com/Ming-Research/Whitefoot/actions/runs/48969568497/job/150617042488) | Control first | 124.19 → 113.68 | 89.99 → 52.01 | 214.61 → 165.81 |
+| [Walk 2, EPYC 7763](https://github.com/Ming-Research/Whitefoot/actions/runs/48969568497/job/150617042630) | Control first | 144.24 → 145.01 | 64.17 → 123.47 | 208.79 → 268.61 |
+| [Rest, EPYC 9V74](https://github.com/Ming-Research/Whitefoot/actions/runs/48969568497/job/150617042557) | Candidate first | 113.28 → 120.22 | 105.03 → 58.55 | 218.40 → 179.06 |
+| [Walk 2, EPYC 9V45](https://github.com/Ming-Research/Whitefoot/actions/runs/48969568497/job/150617042459) | Candidate first | 95.15 → 107.07 | 41.44 → 79.62 | 136.69 → 187.00 |
+
+The changed-path test accounted for the entire difference between each
+group's before and after test lists and outcomes. Both rest arms ran all 51
+CLI unit tests. The observed maximum rose from 214.61 to 268.61 s with
+control first and fell from 218.40 to 187.00 s with candidate first. Each
+such maximum combines groups run on different CPU models. Run both groups
+for each revision on the same host with independent builds to check the
+reassignment criterion.
+
+The same candidate also ran both Cargo selections, with a fresh target
+directory for each. Each arm reported 6,474 checks, 344,680 reuses and
+4,195 publications. Listing and running took at most 0.01 s of Cargo
+rebuild time per command.
+
+| Target pair and CPU | Arm order | Cold build, full → narrow | Test with listing, full → narrow | Build plus test, full → narrow |
+|---|---|---:|---:|---:|
+| [EPYC 9V74](https://github.com/Ming-Research/Whitefoot/actions/runs/48969568497/job/150617042514) | Full first | 115.28 → 112.09 | 118.64 → 116.34 | 233.92 → 228.43 |
+| [Xeon 8573C](https://github.com/Ming-Research/Whitefoot/actions/runs/48969568497/job/150617042237) | Narrow first | 145.43 → 151.73 | 138.48 → 139.28 | 283.91 → 291.01 |
+
+The narrower selection saved 5.49 s in one pair and cost 7.10 s in the
+other. The trial did not establish a repeatable saving, so the receipts
+job keeps the full Cargo targets.
+
 ## Daily loop
 
 One edit, measured in the local container with the new defaults: an unused
