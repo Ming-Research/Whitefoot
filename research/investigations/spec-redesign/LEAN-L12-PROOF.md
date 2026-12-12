@@ -467,14 +467,15 @@ shape and admission under the starter's read and write holdings [EXEC-2,
 EXEC-5]. These are launch facts, independent of any successful join event.
 
 Carry those targets with the waiting starter in the prefix comparison.
-#1032 proves their stability against outside steps from launch to join
-using the outer permission and context and lifetime facts. #1034 accounts
-for the inner members through redirection to fresh copies and the
+The place proofs in section 7 protect them against outside steps from
+launch to the current waiting position, even before a join is ready.
+#1126 accounts for the inner members through redirection to fresh copies and the
 accumulation dataflow restriction on overlapping accesses. It uses the
 protected target facts, also across earlier reductions in the same join,
-to establish that the concrete reads and writes succeed. #1035 carries
-the comparison across the intervening steps. Neither a successful solo
-access to the target nor a successful join is a premise.
+to establish that the concrete reads and writes succeed. #1135 carries
+positions across intervening steps. The induction in #1132 uses
+`MemberSuspension.waiting` to recover the comparison before a join.
+Neither a successful solo access to the target nor a successful join is a premise.
 
 ### Checking the origins of references, handles and copies
 
@@ -684,9 +685,10 @@ unchanged. A genuine reference to C still writes the redirected copy.
 reordering its roots. The other start can use the cell contents the
 member would see in order. An operation starts with a typed value and
 a mark can start absent or with a typed value. Both executions obey
-the name restriction. Thus the original row names the same cell on
-either path. The proof that the in-order execution follows those rows,
-using protection of the other locations, belongs to #1034.
+the name restriction. This rules out naming a copy directly. The
+field example below shows why the destination of a redirected access
+also matters. The proof that the in-order execution follows those rows,
+using protection of the other locations, belongs to #1130 and #1131.
 
 ### The local simulation for the member statement
 
@@ -724,8 +726,7 @@ legally or all children have completed. Keep each completed child's
 finite solo execution for the latter case. Concatenate their translations
 as frames on the starter in member order, dropping private activations
 at return there and at join here. Use path separation for the non-cell
-writes and the two-start condition for cells, then
-`accumulationRecombines` and `markRecombines`. Prove the target exists
+writes and the chain of `Family.Leaves` below for cells. Prove the target exists
 and admits a write, all needed copies hold values, and reduction and
 cleanup succeed before moving the starter past the join. The same
 induction handles the first row after it. This argument needs no return
@@ -768,6 +769,281 @@ other chapters' row, type and derivation premises still need discharge
 in the safety theorem. In particular the current L4 realization covers
 one strand (`LEAN-L4.md`, `controlMatches`) and `stepRealizes` alone
 accepts a stuck result. It cannot supply the proposed transfer theorem.
+
+### What can be proved before the next step (#1032)
+
+Can a write on the actual path be compared with a prospective access
+without an actual next step or a successful join? The tests of the proof
+route excluded a common trace, equality of whole parent aggregates and
+equal handle counts across executions. The [first Lean check](https://github.com/Ming-Research/Whitefoot/actions/runs/48995446563)
+left two goals in the final slot comparison. The [second check](https://github.com/Ming-Research/Whitefoot/actions/runs/48996058955)
+passed after expressing that comparison through the parent's width.
+The [checked lemmas](https://github.com/Ming-Research/Whitefoot/blob/b48b927a47dedae2abba41b2b9c8972e0f4f6be8/proof/Whitefoot/ConcurrencyProof/MemberPlaces.lean)
+are in `Kernel.MemberPlaceProbe` at that revision. They prove the local
+implications below. The applications to arbitrary reachable steps are
+proof proposals. No instance here refutes `MemberPlacesStable`.
+
+**Two machines.** `different_runs` takes two `AccessCovered` proofs.
+Each machine must list the other direct member of the common launch.
+The members' private roots must be disjoint. The other access writes.
+Given the permitted pairs, sound separation and the meaning of the
+listed cells, it suffices that no original cell covers the prospective
+access. Indeed, in the accumulation case the prospective view access
+has a cell number. The launch fixes its place and every denotation of
+that place. Its concrete cover would put the access under that cell.
+An unresolved access cannot supply that cover. For the ordinary pair
+the two covers descend from disjoint denotations
+(`ov_apart_of_covers` in `OwnProofs/Overlap.lean`).
+
+`redirected_away` proves the required exclusion for any operand passed
+through a redirect list containing that cell, provided the original
+cell has a program name and every destination has a copy name. If the
+lookup misses, the cell did not cover the operand. If it hits, even
+at a different entry, the result has a copy name. Only one side needs
+this argument. At the common outer launch use `CopyNamesApart` on its
+control and `startMembers` for the destinations. Keep the inherited
+suffix through nested launches. At a waiting starter the relevant
+redirect list is the starter's, before the new children.
+
+The application still needs the actual common launch and the two
+indices. Extract `pairOk` from `runPermits` using the launch length,
+or from `loopPermits`. For a certified loop use
+`steps_hold_of_certificate` and `pairOk_of_firstOverlapping_none`
+in `ConcurrencyProof/Judgments.lean`, with the same relations in
+`SeparationSound`. Obtain the cell and its denotation from
+`SitesFaithfulIn`. Specializing `PermissionSeparates` would require
+both events to occur in one trace, which a launch target need never do.
+
+**An empty slot.** The example after `put_exists` reads slot 1 of
+aggregates with two vacant slots and with just one. Both lookups give
+`none`. Only the former slot exists. This compares two stores, with
+no assertion that an outside step connects them. `put_shape` proves
+that a successful update preserves occupancy and child count wherever
+the written path does not cover the observed path. This includes the
+proper ancestors of a changed field. Applying it to every prefix and
+the last index proves `put_exists` without assuming the parent value
+unchanged. It uses the single-part update lemmas in
+`OpProof/WindowFacts.lean`.
+
+For a step outside the footprint, `FrameWrites` gives equality of
+lookups below the place by downward closure of separation. To give the
+other conjunct of `PlaceAgrees`, compose `put_exists` along the actual
+updates, keeping their emitted writes. Account separately for
+`setRoot`, argument binding and activation drops. At a binding root
+compare activation membership even if no value is present. This leaves
+the three existing frame statements unchanged.
+
+**Earlier reads.** `selected_live` inducts on `SelectsHandle`. Its base
+requires agreement at the selected binding or held state. Its frozen
+case requires agreement at a selected frozen field only given actual
+liveness of the preceding object's identity. In each case `stored_live`
+lifts a handle in a subvalue to a stored root and uses
+`MemberResources` there. The result is actual liveness of the selected
+object. It says nothing about its kind or the equality of handle counts.
+
+Instantiate the source predicate with `ReadIn` on the earlier accesses
+of `SoloRow`. Turn those accesses into needs of the same successful solo
+step. For each frozen link, `HandleSources` also gives isolated liveness.
+Trace the object back to the launch or a creation under this member in
+the isolated execution. This excludes first creation by an outsider.
+Actual liveness at the endpoint excludes a prior end and cleanup by
+freshness and persistence of dead records. Apply `FrozenNeverChanges`
+only on intervals with the object already present and its frozen kind
+established. Account separately for absence and other kinds by the
+machine's creation and release rules. A creation access itself has no
+earlier handle read. Its fresh identity uses the member's origin count.
+
+For a word, recover confinement in the actual machine before a possible
+claim from the creation event and `wordCallsIn` at that prefix. Follow
+the claimant's handle selection backwards through the closed set in
+`handlesConfined`. An outside strand could neither read a private
+binding nor hold a container in that set. This requires excluding
+outside **reads** of private bindings too. The isolated word's
+confinement alone would say nothing about the claimant.
+
+**Applying the local results.** For any intervening step concatenate
+the prefix to the launch, the segment to the step and the suffix to the
+endpoint. Keep the unfinished member and its chain of joining starters
+on this path. Distinguish a separate started context from another branch
+of an enclosing taken site. In the latter case keep the direct siblings
+at the divergence, even if an in-order frame supplies the current origin.
+In the former use value-only starts and context isolation. A binding
+selected through a suspended frame also needs the lifetime of that
+frame, since an activation end need not emit a write. For held state
+retain the actual holder along the chain and use exclusive holding
+across contexts, with the ordinary pair judgment inside a shared block.
+
+First establish protection of the current frame's own bindings. Then
+`MemberPosition.control` compares their contents, so a pre-row reference
+in `LocalTo` can be read in the actual frame. Handle saved return
+destinations and queued program releases at their origins, using the
+equality of frames and filtered queues. Extend `StepsAlone` by the
+successful isolated step for `ObligationsSound` and its enclosing cover.
+For a waiting starter use `MemberSite.Targets` at the actual launch.
+Neither argument takes the finite-prefix comparison as a premise.
+
+### A field inside a second cell (#1034)
+
+**Question.** Does the comparison from two starts of the child's copies
+also justify replacing a copy by its target on the starter's stack?
+Compare two launches in `Probe.MemberSteps.NestedField`. Both mark the
+first field of a pair in the outer member. The inner member writes that
+field. One inner site marks the same field. The other accumulates the
+pair, with a single possible value, so its operation is lawful even
+though it is no operation of the draft's table. The statement quantifies
+over such rows. The question concerns the Lean premises alone.
+
+Check the launch, the isolated executions including varied copy starts,
+and the actual steps up to the ready join. Compare the field's outer
+copy at the continuation on the two paths and try the next read. If
+either launch fails a premise it gives no counterexample. If the copies
+agree and the read succeeds in both cases the proposed distinction has
+no evidence here. A difference under the premises rules out the proposed
+translation with those premises.
+
+**The executable witness.** In the [first check](https://github.com/Ming-Research/Whitefoot/actions/runs/48994874964/job/150697598638)
+only the two assertions for the pair failed, equality at the outer copy
+and the existence of a step after the join. The [retained checks](https://github.com/Ming-Research/Whitefoot/actions/runs/48996358671/job/150702404881)
+confirm the two destinations, the absent mark and the exact read failure,
+and keep the successful same-field case. Both sites are taken. The
+schedule to the ready join is `[], [0], [0,0], [0,1]`. The starter
+`[0]` next joins. The first child writes 1 to field 0 of A, the second
+returns without writing. The two paths use the same code.
+
+| Inner cell | Write with a child copy | Reduction target on the starter | Write on the starter in order |
+| --- | --- | --- | --- |
+| A.0 | whole child copy | outer copy of A.0 | outer copy of A.0 |
+| A | field 0 of child copy | original A | outer copy of A.0 |
+
+`Place.redirectBy` takes the first covering entry. In the second row
+the child has A before A.0, while the starter has only A.0. Applying
+the suffix `[0]` to the reduction target A gives A.0 in the original
+record. The join leaves A at (1, 1) and the outer mark absent. In order
+the write sets the outer mark. The next read distinguishes the two.
+
+**Why the old premises admit the pair.** These are finite machine checks
+and an argument about the quantifiers, not a Lean proof of the negation.
+
+* Use the singleton type containing (1, 1) for A and the singleton
+  containing 1 for A.0. `singletonLawful` proves the operation laws.
+  The operation has only the pair as identity, contribution and result.
+  The outer mark can start absent or at 1. The target checks use the
+  post-row store. Both cell lists have length one. Each member with
+  accesses has a partner with none. The outer writer lists A as well
+  as A.0. The only paths with denotations are comparable by prefix,
+  so the judge proves no false separation. All other views are empty.
+* No row starts a context, names a copy or carries a handle. There is
+  no exhaustion, pending work, object or ordered effect. The reference
+  to A passes through the starter's parameter. The executable checks
+  cover every prefix through the ready join, including both launch
+  views and the solo obligations. Each step increments its strand's
+  count. No more steps can reach this machine with those counts.
+* For each new member `starts` compares the actual store to each possible
+  reinstallation of its one copy. Every isolated path runs to completion.
+  Equalities through the actual start give the comparisons between the
+  reinstalled starts. Neither child touches the starter's reduction
+  target in isolation. The outer writer always leaves 1 in isolation
+  and its sibling always leaves its start. The two inner copies of A
+  always hold (1, 1) at return. Thus `Family.Leaves` holds in every pair.
+* For `MemberWaiting` take the paused position at the outer launch
+  itself. In the pair case each child returns in one step with the same
+  record as in isolation. Replacing 1 by 1 leaves even the entire store
+  equal by lookup, with the same activations and origin counts. No step
+  outside the starter's subtree occurs from the outer launch through
+  its join. Its sibling still has step count zero and the root waits.
+  This gives `TargetsProtected` and also `OutsidePreserves` for the outer
+  copy. That binding is in `MemberStorage`. The join has no effects and
+  is in turn. There is exactly one isolated position with the continuation
+  frame before completion. Its copy holds 1, so the required
+  `MemberPosition` cannot hold at the committed successor.
+
+The gap is in the interface. A lawful operation at an abstract type
+need not be an OP-17 row. The views and final values alone also do not
+establish PAR-4's discipline on individual accesses. This example makes
+no claim of an accepted source program or a change to the draft.
+
+**The corrected premise.** In the two-start comparison of
+`MemberSite.Contributions`, `Cell.copyAccess` keeps the exclusion of
+the starter's target and requires the following equality for each
+access to the child's copy of cell `i`. Write `p / d` for the
+place with suffix `d` appended to the path of `p`. Take `d` from the path
+of the access below `copyPlace (y, 0) i`, and `p` from the corresponding
+entry in the cell list. For the starter's redirection `R`, require
+
+```
+R (p / d) = (R p) / d
+```
+
+The left side is the operand in order, the right side the location
+represented by the copy. `CopyNamesApart` excludes an operand that names
+the copy itself. `destinations` compares these two places for the child's
+write. The empty suffix gives equality even when both levels accumulate
+the same field. A member that does nothing with the cell owes no equality.
+Checking all pairs of nested cell declarations for containment would also
+constrain untouched paths. Restricting the algebra to scalar rows would
+tie the proof to a particular operation inventory and leave the location
+argument for marks unstated.
+
+This belongs with the L2 dataflow and L4 locations behind
+`MemberSite.Contributions`. L1 supplies the actual redirection. In
+particular a PAR-4 access to the cell itself has the empty suffix.
+Realization must justify the equality for any accesses used to implement
+that row. The equality mentions no result of the join or execution on the
+starter's stack. Its sufficiency for the entire proof remains open.
+
+The [check with target exclusion alone](https://github.com/Ming-Research/Whitefoot/actions/runs/48999968995/job/150714095522)
+failed only the assertion that the whole-pair case fails the shared
+access test. `NestedField.copyAccesses` applies it to the actual events
+of both completed children. The controls use the same field at both
+levels, an operation with no contributions and nested addition.
+
+**Proof boundaries.** Compare three executions, keeping their
+starts distinct. The completed child's isolated execution from the
+actual launch gives the first. Use the vector of current in-order
+values as legal copy starts to obtain the second. The third runs on
+the starter's stack. Compare the latter two only at places the child
+needs, allowing earlier siblings' changes elsewhere. The equality above
+addresses the change of redirection between these two executions.
+
+**One relation for both orders.** `Family.CopyChain` relates the two
+endpoints as follows. For each cell of family `f` at type
+`T`, take its column of returned copies in entry order, keeping absent
+copies in their slots. The empty column relates a value to itself.
+For a column with first copy `copy`, relate `current` to `last` when
+there exists a value `next` such that
+
+```
+Family.Leaves T f f.initialCopy current copy next
+```
+
+and the remaining column relates `next` to `last`. All four endpoints
+of a link are optional held values. This uses precisely the relation
+the comparison from two starts gives at a child's return.
+
+The actual join must succeed from the available locations and values
+alone. In addition, #1129 must show that for **every** such chain starting
+at the target's value before reduction the joined target holds its last
+value. For an operation, the identity law identifies the returned copy
+with the contribution. For a mark, an absent copy keeps the previous
+value and a present one installs the constant. This works even when
+the target starts absent, beyond the initial `Owned` argument of
+`MarkRecombines`. Distinct reached targets and fresh activation names
+must preserve later targets and copies throughout `reduceCells`.
+
+In the other direction #1131 must supply `JoinSegments` from the
+two-start comparisons and #1130's replay. Each segment runs on the
+starter and gives a link for each cell between the same two boundary
+machines. `JoinSegments.chain` projects a column of these links.
+`memberJoinFrom_of` rewrites its initial value by `JoinOrdered.initial`
+and applies `JoinReduced.endpoint` to recover the storage comparison.
+
+This leaves separate obligations to establish availability from
+`MemberWaiting`, execute the actual reduction and removal of activations,
+transfer the child's steps between the two stacks, and assemble the
+storage and origin comparison after all the children. They meet at a
+single committed successor. The first ordinary step uses the restored
+position and the source premises at that successor. A successful
+join alone supplies no such premises.
 
 ### The active rule at the time of the investigation
 
@@ -1049,19 +1325,126 @@ and files under `proof/Whitefoot/ConcurrencyProof/`.
 | Item | File | Statement and use |
 | --- | --- | --- |
 | #917 | `MemberDefined.lean` | `takenMemberStepsDefined_of` uses the prefix comparison at the endpoint and the local lemmas below to rule out a stuck step for each taken member. |
-| #1032 | `MemberPlaces.lean` | `MemberPlacesStable` derives agreement and continued existence for the places of a prospective solo step and the waiting starter's reduction targets through intervening outside steps. |
+| #1032 | `MemberPlaces.lean` | `memberPlacesStable_of` derives `MemberPlacesStable` from the five place statements below for a prospective solo step and a waiting starter's reduction targets. |
 | #1033 | `MemberTransfer.lean` | `MemberStepTransfers` uses local agreement to give the step result and its conditional preservation property of section 4 for an ordinary step, call, return or pending cleanup. |
-| #1034 | `MemberJoin.lean` | `MemberJoinTransfers` gives the same form of result for a ready join from completed children's comparisons, restoring the continuation with the in-order cell values. The first row follows by the place and step statements. |
-| #1035 | `MemberPrefixes.lean` | `MemberPrefixesMatch` supplies the local comparison at every finite prefix from the actual launches, using the preceding three statements in the induction, including when an earlier member never returns. |
+| #1126 | `MemberJoin.lean` | #1034 composes the five join statements below into `MemberJoinTransfers`, restoring the continuation from each supplied launch with the in-order cell values. The first step follows from the place and ordinary step statements given the successor facts. |
+| #1132 | `MemberPrefixes.lean` | `MemberPrefixesMatch` supplies the local comparison at every finite prefix from the actual launches, including when an earlier member never returns. The interfaces and machine facts are divided below. |
 
 `MemberComparison` distinguishes a `MemberPosition` from a `MemberWaiting`.
 The former compares frames, program releases, counts and storage conditional
 on protection from outside writes. The latter retains the launch, the
 starter's prior position and the finished children's comparisons. The
-induction in #1035 may take #1032, #1033 and #1034 as premises. None of
-these three takes the induction as a premise. The composition uses all four
-at the endpoint and the machine's `waitingAtJoin` for an incomplete join.
+induction in #1132 may take the place, ordinary and join transfers as
+premises. None of these three takes the induction as a premise.
+The composition uses all four at the endpoint and the machine's
+`waitingAtJoin` for an incomplete join.
 Block Z (#822) fills the exact-type rows under section 8.
+
+**Place protection within the member simulation.** The composition
+in #1032 keeps `MemberFacts` and both conclusions of `MemberPlacesStable`.
+`ConcurrencyLemmas.lean` gives the five statements and the predicates
+describing their witnesses. Each proof below uses the same definitions
+without importing another proof. The cost is maintaining five statements
+and their composition. A single proof could share private lemmas directly
+but would tie the store argument to the last of the lifetime proofs.
+Section 4 records which local implications Lean has already checked.
+
+| Item | Statement and proof file (add `.lean`) | What the composition uses |
+| --- | --- | --- |
+| #1118 | `MemberPlaceFrame` | A reachable actual step preserves whether a place outside `InFootprint` exists and the lookup at every path it covers (`PlaceAgrees`). |
+| #1119 | `MemberLineage` | From a taken member's birth to its unfinished position, recover the launch and index, joining starters, inherited redirects, holders and activation lifetimes. Identify an outside step by a separate started context or distinct branches at a common taken launch. Exclude outside accesses to the member's private bindings and outside changes of their activation membership. |
+| #1120 | `MemberPlaceSources` | Given that history and agreement on the current frame's bindings, locate each `MemberNeeds` place in the frame, a solo access or a change of activation. Supply program covers, the sources of saved destinations and releases, and the earlier reads selecting handles, distinguishing fresh creation. |
+| #1121 | `MemberOrdinaryPlaces` | Use the history with #1120 for binding, constant and held-state needs, and with `MemberSite.Targets` for waiting cells. Exclude each such place from each outside step's footprint, including activation changes. |
+| #1122 | `MemberObjectPlaces` (proved) | Given the history, sources and agreement on the ordinary needs of this same position, give `OutsidePreserves` for frozen and private word needs, including their lifetime and cleanup cases. |
+
+`OutsideFootprint` uses the quantifiers of `OutsidePreserves` for the
+exclusion in #1121. Consider any path from `start` to `u`, a step by `s`
+to `v` and a path from there to `m`. If `¬ y <+: u.originOf s`, the
+step must satisfy `¬ InFootprint u v p`. Prepend the path from entry to
+`start` to obtain reachability of `u` for #1118. This turns footprint
+exclusion into `OutsidePreserves` for either interval.
+
+At a `MemberPosition`, `bindingsAgree` first applies this argument to the
+current frame's bindings using `MemberHistory.live` and `MemberHistory.outside`
+from #1119. Thus `control` gives binding agreement for #1120 even without
+a successful solo step. `MemberRowPlace` uses that agreement to locate
+the isolated row's operands in the actual store. `MemberSavedPlace` uses
+the actual store at the call or scope exit that saved the operand.
+For program events `MemberSources` supplies the cover at the extended
+solo execution. The strand lookups in `control` and `MemberNeeds` select
+the same strand. Applying #1121, #1118 and `control` gives
+`OrdinaryNeedsAgree`. This supplies the base reads for #1122.
+Intermediate frozen reads remain inside its handle induction.
+`agrees` applies `control` to the resulting object protection. No step of
+the actual member at the endpoint is assumed.
+
+In `MemberObjectPlaces.lean`, `stepLaw` applies to both executions. It
+tracks the creation event, the creating origin's count and the pending
+releases of one object. Its record persists after death. An outside step
+can change a frozen root only at creation or after the object has died,
+including a release queued by an earlier end of life. For a prospective
+creation, agreement on the member's counts rules out an existing record.
+For an existing object, `coverReads` starts with ordinary agreement and
+uses each earlier handle read to prove the next object's liveness in
+the actual store. The two runs need no agreement on handle counts.
+
+For a word, a row can also change the root by a claim. At that step
+`noClaim` uses the creation event and the unbarred member's boundary
+to recover confinement. Following the claimant's handle sources back
+through frozen containers would require a read of a private binding
+or a held object unavailable to the outside strand.
+
+At a `MemberWaiting`, extend the birth in `paused` through the launch and
+its suffix to obtain the starter's history at `m`. Give #1121 the launch
+facts `(facts.sites b wait.launch).1` directly. They give selection and
+cover at `b.before` and admission in `b.store`. The waiting branch needs
+no solo source argument.
+
+Protect one place per listed cell, `b.starter.reached cl.cell`. Both
+families in `Cell.reductionAccesses` list a write with `claim = false`.
+By `Access.defined` and `Access.admitted`, the write requires a binding
+or a state whose object belongs to `b.starter.writes`. This also covers
+an operation's read because every listed access has that same place.
+The composition uses #1121 and #1118 from `b.start` to `m` and the equality
+of places in `reductionPlace` to obtain `TargetsProtected`, even for a
+potential mark or an operation with no contribution. No join event is needed.
+
+**The six parts of #1126.** The architect chose this division for the
+owner. #1034 keeps the field witness of section 4, corrects the shared
+premise and proves the composition and first-step implication conditional
+on the statements below and, for the first step, the ordinary step and
+place statements. The five proofs are open. Each can proceed from the
+statements in `ConcurrencyLemmas.lean`. Only the single-child statement
+enters another of the five, as a premise of the ordered replay.
+The files are under `proof/Whitefoot/ConcurrencyProof/`.
+
+| Item | File and statement | Evidence to pass on |
+| --- | --- | --- |
+| #1127 | `JoinLaunch.lean`, `MemberJoinLaunch` | From the paused position and the actual launch, give the first step on the starter in isolation. Match the ordered entries, ids, keys, argument bindings, fresh activations, frames and origins. Keep the continuation below those frames, also for an empty list. |
+| #1128 | `JoinAvailable.lean`, `MemberJoinAvailable` | From the waiting comparison, readiness and outside protection, give the live, separate targets with their rights and initial contents, and the copies still available from the completed children. Match each copy to its child's isolated return. Include an absent mark, and an operation copy even with no contribution. |
+| #1129 | `JoinReduce.lean`, `MemberJoinReduce` | Given those locations and values, produce the actual raw step with empty effects. Show that each target agrees with the endpoint of every corresponding chain of `Family.Leaves` from section 4. Preserve other storage, remove exactly the child activations and restore the starter, its continuation, membership and counts. |
+| #1130 | `JoinReplay.lean`, `MemberJoinReplay` | Transfer a completed child's execution from varied legal copies to its frame on the starter, given the corresponding inputs after earlier siblings. Give a finite segment, the values it leaves, its changes outside the copies and its remaining stack. Include return cleanup and origin counts. |
+| #1131 | `JoinOrder.lean`, `MemberJoinOrder` | From the launch, available copies, reduction description and one-child transfer, compose the segments in entry order. Give their links, initial values, control, descendant counts and the protected storage comparison given agreement at the reduced targets. |
+
+`memberJoinFrom_of` proves `MemberResume` for **each** start witnessing
+the paused position at the given isolated machine. Choosing a different
+start could change the interval of `OutsidePreserves`. For each supplied
+start, #1034 extends the actual birth path through the committed join
+and concatenates the old solo path, #1127's first step and #1131's
+remaining path. An empty site still requires the first step and can
+have an empty remaining path. The raw step comes from #1129.
+Under the turn condition for that same step, `memberJoinTransfers_of`
+returns `MemberResume` so the prefix proof can keep the launch assigned
+to the waiting starter.
+
+Given an actual join transition, `memberJoinFirstStep_of` uses
+`MemberStepResult.preserved` to identify its successor and
+`MemberWaiting.paused` to select a launch. Given `MemberFacts` at the
+successor, the running position and the place and ordinary transfers
+exclude a stuck first step. Neither
+the join nor the first-step proof takes the prefix induction as a premise.
+Section 8 keeps the five statements and the join open until their
+unconditional proofs are available.
 
 **How the frame lemmas divide.** A strand's step is not only a row's
 control: `stepStrand` also steps by an owed release or end of life and by
@@ -1145,6 +1528,201 @@ fixture scripts alone, and the accurate scripts of
 `proof/Fixtures/Concurrency.lean` are the evidence block A has that a
 corrected premise is not too strong.
 
+### Can the induction recover a child's launch? (#1035)
+
+`MemberWaiting.children` needs a return from the starter's particular
+`b.start`. Both original transfer conclusions quantified the subsequent
+position's start again. Does the machine identify it, or can a comparison be moved
+to a different start? Check this in `proof/Fixtures/MemberSteps.lean` on
+two paths with the **same machine**, including the trace and strand step
+counts. Move an event-free step of another strand across the launch.
+Different launch machines would rule out uniqueness alone.
+
+Compare the isolated returns themselves, including a child executing an
+inner site in order. Move a call that binds a parameter across the launch
+and let it return before the common endpoint. Test a child independent
+of the parameter and one that reads it. A missing isolated return at one
+start would rule out extracting the required position from just a return
+at the other start and reachability. Check locality and the isolated
+obligations separately. An example that fails either does not refute an
+implication that assumes `MemberFacts`.
+
+**Result on the machine.** In the [first completed probe](https://github.com/Ming-Research/Whitefoot/actions/runs/48995999427/job/150701223751)
+both deliberately contrary assertions failed. The launches separated
+by a `goto` differed, and the child that read the parameter did not
+return in isolation from before the call. In the [check with those
+outcomes asserted](https://github.com/Ming-Research/Whitefoot/actions/runs/48996719629/job/150703579367)
+the only reported error was the missing `memberPrefixesMatch_of` at the
+composition example. These are executable checks and an argument about
+the witnesses below. They do not prove a negation of a transfer in Lean.
+
+In `launchOrder`, the root starts [0] and [1]. Strand [0] takes a
+`goto`, calls a function with parameter x and returns from the call.
+Strand [1] starts [1,0] and [1,1]. Child [1,0] starts and joins two
+children itself, then returns. In isolation it executes those two as
+frames in order. At the common endpoint both children of [1] have
+returned and [1] can join. The step of [0] after its call visits an
+empty site. This puts its counts at the head of the list in both runs.
+`sameEndpoint` compares all the machine fields in order and checks that
+the endpoints contain no function-valued operations to compare.
+
+| Position of [0] when [1] launches | Steps of [0] at isolated return | Child independent of x | Child reading x |
+| --- | --- | --- | --- |
+| Before the call, after the goto | 1 | Returns | Stuck on the read |
+| Inside the call | 2 | Returns | Returns, fails locality |
+
+Moving only the `goto` also gives a common machine. The isolated
+returns of the independent child keep step counts 0 and 1 respectively
+for [0]. So even when both executions succeed, the **same** solo machine
+cannot serve at both starts. Only [1,0] steps in `StepsAlone`, its
+in-order site starts no strand and the completed child can step no
+further (`stepBy_completed`). The independent child does have another
+witness. The changed step count alone says nothing against that.
+
+Nor is `OutsidePreserves` independent of its left endpoint. Move the
+return of [0] with **no arguments** across the launch. The two machines
+coincide just after both steps. From the earlier launch this return
+itself refutes protection for the binding x of activation ([0],1).
+Its value is absent on both sides, but its existence changes. From the
+later launch the activation is gone and cannot be recreated in this
+script. The test checks the return, the common machine and the two
+existence bits. Extending a path on the right is different. Protection
+on the longer interval implies protection on the shorter one by
+extending each suffix in the definition.
+
+**What fails if only the comparison is used.** Take the child reading x
+and the two starts in the table. Each is a birth of the same member
+on a path to the common endpoint. From the second it has a completed
+position there. Its frames and pending work are empty, its reach is
+unchanged and its inner site advances the same origin counts under
+either choice. The isolated store retains [0]'s call. Every whole
+binding of that activation fails protection by [0]'s return. Strict
+subpaths are absent in both stores since x is scalar. The other
+activations and values agree, with the inner activations gone in both
+executions. From the first start no isolated machine can supply the
+completed position. The only solo path executes the site and the two
+returns, then has no step at the read. Thus a `MemberPosition` from
+some start and a `MemberStart` at the retained launch do not by
+themselves give a position from the latter, even with a fresh choice of
+solo endpoint. The missing read violates `ObligationsSound`. The
+successful read of [0]'s parameter violates `RowSources` since there
+is no reference to it. This example cannot refute the statements with
+their full premises or show a stuck accepted program.
+
+**Selected composition.** Keep the birth supplied to the ordinary
+transfer in its running or completed result. On suspension keep the
+input position at the row and identify the launch's before and after
+machines with this step's two machines. For the join, let a witness of
+`MemberWaiting.paused` select the birth in the successor position.
+The in-order suffix already relates the two solo endpoints. These are
+stronger preservation conclusions only. Forgetting the extra information
+must recover the old conclusions, including definedness before the turn
+test. No new condition on programs, schedule record or equality of
+arbitrary starts is needed.
+
+Keeping the existential results would require a separate replay argument
+using the semantic premises, including locality, across the whole
+isolated prefix. Allowing each child its own start at the join would put
+that argument into the use of `MemberSite.Contributions` and
+`MemberSite.CopyStarts`, both about the particular launch. Retaining
+the birth where the step is proved instead lets the induction use
+the same transfer for a child at any depth.
+
+### Five parts of the prefix proof
+
+The contracts are in `ConcurrencyLemmas.lean`. The projections and
+conditional composition are in `ConcurrencyProof/MemberPrefixes.lean`.
+The three machine facts below are independent proof obligations.
+None assumes the conclusion of the induction.
+
+1. **Interfaces and examples (#1035).** In `MemberStepTransfers`,
+   `MemberAdvance` keeps the input launch. Given the position from
+   `start` to `n`, the running or completed successor has a position
+   from `start`. A suspension returns a `MemberWaiting` with the same
+   `n`, an incomplete
+   starter and a site whose `before`, `starter` and `start` are the
+   input machine, input strand and committed successor. In
+   `MemberJoinTransfers`, `MemberResume` returns the resumed position
+   from each witness of the paused position at `n` along with the existing
+   in-order continuation facts. `MemberStepResult.comparison` forgets
+   the ordinary start and `MemberStepResult.resumed` chooses the witness
+   from `MemberWaiting.paused`. Both retain the raw step and effects.
+2. **Restriction (#1133, `MemberFactsRestrict`).** Given `MemberFacts`
+   at the endpoint and `PassesThrough` for an earlier machine, give
+   `MemberFacts` at that machine with all the same parameters.
+   This includes `CoveredIn`,
+   whose test for object cleanup reads the object record as well as
+   the trace. Extending a suffix suffices for the premises already
+   quantified over paths through the endpoint.
+3. **Birth (#1134, `MemberBirths`).** For a committed step on the path,
+   retain every old member pair. Each new taken pair has a fresh strand identity,
+   an incomplete running strand and a `MemberPosition` with both
+   machines of its isolated path equal to the committed successor.
+   At a taken launch every new pair is taken. In particular this
+   supplies the key's taken bit for each child of the new waiting
+   starter. Entries added in order have no such strand obligation.
+4. **Other strands (#1135, `MemberOtherSteps`).** On a committed step by a different
+   strand, retain the lookup of every existing taken member and
+   carry each of its `MemberPosition` witnesses to the successor
+   with the same birth and solo endpoint, including completed
+   positions. Use the source facts at both ends of the step. A waiting
+   starter needs the unchanged lookup and an extension of its launch
+   path. Its children can change, so part 5 rebuilds the child clause.
+5. **Induction (#1132, `MemberPrefixPositions`).** From parts 2–4 and
+   `MemberPlacesStable`, `MemberStepTransfers` and `MemberJoinTransfers`,
+   derive the family of positions below at each unended endpoint. Part 1 proves that
+   the family gives `MemberPrefixesMatch`. The same projection
+   supplies the waiting comparison at an intermediate join.
+
+**The family at one machine.** `MemberPrefixFamily` uses one function
+from member pairs to launch machines for the whole prefix. Only entries
+for taken pairs in the current machine matter. At a launch keep the previous entries
+and assign the committed successor to each new taken pair. The function
+is a proof witness. The machine records no new data.
+
+For each taken pair `(y, k)` give its current strand lookup and one of
+the following.
+
+* An ordinary or completed `MemberPosition` from the assigned launch.
+* A `MemberSuspension` with an incomplete starter, the `MemberWaiting`
+  **at the nested launch** `b.start` with this same strand record, and
+  a path from `b.start` to the current machine. Give the paused position at `b.before` from
+  the launch assigned to `(y, k)`, with the same solo endpoint as in
+  the saved waiting record. Each pair added by the nested launch
+  remains present, is taken and has `b.start` as its assigned launch.
+
+**Extracting the current comparison (#1035).** A completed strand
+cannot be in the second case. Its first case supplies a solo return
+from its assigned launch. For a waiting starter, extend the occurrence
+of the saved launch along the path and use the current lookup. For
+each id the saved child clause supplies a key newly added at that
+launch. Look up that pair in the family to obtain its current strand.
+If complete, apply the completed-strand result and substitute the
+assigned launch equality. This proves `MemberWaiting.children` at
+the current machine, including for a child that itself joined. It
+requires neither a return from a running child nor a recursive
+construction of its waiting comparison. Quantifying the family once
+outside the member lookup keeps these choices common to a parent and
+its children.
+
+The three machine facts concern the execution under consideration.
+Both step statements require unended endpoints, since an ended
+machine takes no further step and the prefix conclusion requires an
+unended endpoint. `takenMemberStepsDefined_of_induction` takes the
+induction as an explicit premise. Part 5 must discharge it and use
+the three machine proofs to leave only the original three local
+premises for `memberPrefixesMatch_of`. Section 8 applies throughout.
+
+**Checked connection.** The [interface check before the change](https://github.com/Ming-Research/Whitefoot/actions/runs/49000435341/job/150715626445)
+lacked both projections and the prefix statements. In the
+[negative control](https://github.com/Ming-Research/Whitefoot/actions/runs/49000917004/job/150717238681),
+forgetting which launch `MemberPrefixFamily.completed` returned gave
+a type mismatch at the assigned launch. All twelve contrary assertions
+on the scripts failed. The [positive check](https://github.com/Ming-Research/Whitefoot/actions/runs/49001263957/job/150718328248)
+passed with the assigned launch and the outcomes above. It checks the
+projection to `MemberPrefixesMatch` and the conditional endpoint.
+The three machine facts and the induction remain open.
+
 ## 8. The table
 
 `theorems.txt` admits `proved THEOREM`, the theorem's type being exactly the
@@ -1152,8 +1730,9 @@ statement, or `open`. A block proves `X_of (h₁ : S₁) … : X` from the
 statements it rests on and leaves `X` open, as `inputsDetermineContexts_of`
 does; block Z writes `theorem x : X := x_of s₁ …` when the premises are
 proved. No row is filled by a conditional proof, so a cycle of conditional
-proofs fills nothing, and the table's format does not change. The rows of
-part L12 are therefore filled only after part L1's `ReachableWellFormed` is
-proved, which is item 777's: filling them is block Z's, item 822. Block A
+proofs fills nothing, and the table's format does not change. Block Z
+(item 822) fills the rows that depend on part L1's `ReachableWellFormed`
+once item 777 proves it. A proof that discharges all its own premises,
+such as `memberObjectPlaces`, fills its row directly. Block A
 groups the rows of part L12 by block under comment lines that name each
 block's item and file, as part L9's rows are grouped.
