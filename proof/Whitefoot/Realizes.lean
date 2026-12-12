@@ -739,19 +739,20 @@ def Ev.calledRow (prog : Program Ty) : Ev Ty → Option (List (Nat × RowCat × 
   | .update _ f args ws => (prog[f]?).map fun cb => (substRow cb args 1, ws)
   | _ => none
 
-/-- Whether a location rooted at a reference parameter lies under an entry of
-that parameter in a row, a `writes` entry where `write`: the entry's place is
-the location's known prefix of its length, judged one place. A location
-rooted elsewhere is no row's. -/
+/-- Whether the path or cover anchor used for attribution is resolved
+[REF-1, OWN-7] and, for a reference parameter, lies under an entry of that
+parameter in the row, a `writes` entry where `write`. A remaining referent
+step could select a different root from the one the row judges [EFF-2]. -/
 def underRow (tc : TypeCells Ty) (pr : Query Ty → Bool) (row : List RowEntry) (write : Bool) (l : Loc Ty) :
     Bool :=
-  match l.root with
-  | .refParam x =>
-    row.any fun e =>
-      let w : RPlace Ty := e.path.place
-      e.path.param == x && (!write || e.cat == .writes) && decide (w.steps.length ≤ l.known.steps.length) &&
-        judge tc pr w (l.known.take w.steps.length) == .same
-  | _ => true
+  !l.known.hasDeref &&
+    match l.root with
+    | .refParam x =>
+      row.any fun e =>
+        let w : RPlace Ty := e.path.place
+        e.path.param == x && (!write || e.cat == .writes) && decide (w.steps.length ≤ l.known.steps.length) &&
+          judge tc pr w (l.known.take w.steps.length) == .same
+    | _ => true
 
 /-- Whether every function's effect row covers what its body reaches through
 its reference parameters [EFF-1, EFF-2]: every access a node makes there, a
