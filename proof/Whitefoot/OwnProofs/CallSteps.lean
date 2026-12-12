@@ -891,10 +891,10 @@ private theorem ReferenceAt.forParameter {p : RPlace Ty} {u t : Ty} {v : Held} {
     (ht : tyAgrees c.tc p u t = true) : ReferenceAt c.tc store rt t v := by
   by_cases hr : p.formsRange = true
   case neg =>
-    simp only [tyAgrees, if_neg hr, beq_iff_eq] at ht
+    simp only [tyAgrees, ite_eq_right hr, beq_iff_eq] at ht
     subst t
     exact hv
-  simp only [tyAgrees, if_pos hr, Bool.and_eq_true, beq_iff_eq] at ht
+  simp only [tyAgrees, ite_eq_left hr, Bool.and_eq_true, beq_iff_eq] at ht
   cases v with
   | owned _ => exact False.elim hv
   | ref q => exact False.elim (single_not_range (q := q) (resolvePlace_concrete h.selected) hr)
@@ -3330,10 +3330,12 @@ private theorem EarlierRefs.endValid {m : Machine P} {act : ActId}
     change some (.scopeEnd (a :: roots) : InvEv Place Root) = some ev at hit
     cases hit
     rw [he] at away keep
-    refine ⟨List.any_eq_false.mpr (fun q hq => away q (below.1 q hq)), ?_, keep⟩
-    cases hb : w.base with
-    | none => rfl
-    | some q => exact away q (below.2 q hb)
+    refine ⟨List.any_eq_false.mpr ?_, ?_, keep⟩
+    · intro q hq ended
+      exact Bool.false_ne_true ((away q (below.1 q hq)).symm.trans ended)
+    · cases hb : w.base with
+      | none => rfl
+      | some q => exact away q (below.2 q hb)
 
 private structure BelowView (n : Nat) (u v : Store) : Prop where
   root : ∀ r, RootBelow n r → v.root? r = u.root? r
@@ -3383,7 +3385,7 @@ private theorem drop (u : Store) (act : ActId) : BelowView act.2 u (u.dropActiva
         rw [List.contains_iff_mem, List.mem_filter, List.contains_iff_mem]
         simp [hn]
       cases hv : (u.acts.filter (· != act)).contains a <;> cases hu : u.acts.contains a <;>
-        simp [hv, hu] at sameAct ⊢
+        rw [hv, hu] at sameAct <;> simp at sameAct ⊢
     | _ => rfl
   simp only [Store.placeExists, existsRoot, Store.holds, Store.get?, same p.root hp]
 
@@ -3571,10 +3573,9 @@ private theorem fits {b : Body Ty} {a : AState Ty} {holes : List Place}
       cases hi : (List.range b.params.length).find? (tempName "arg" · == x) with
       | none => simpa only [hi] using before
       | some i =>
-        rw [hi] at before
         cases w with
-        | owned _ => simpa only [same] using before
-        | ref _ | range .. => simpa only [he] using before
+        | owned _ => simpa only [hi, same] using before
+        | ref _ | range _ _ => simpa only [hi, he] using before
 
 include ha in
 omit [DecidableEq Ty] in

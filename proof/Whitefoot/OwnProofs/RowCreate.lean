@@ -1628,6 +1628,7 @@ theorem typed {p : Place} (hp : Untouched o act name p.root) (tc : TypeCells Ty)
   obtain ⟨r, path⟩ := p
   cases r <;> simp only [typedAt, typeUnder, eq]
 
+omit [DecidableEq Ty] in
 theorem selected {x : Held} (ha : ∀ q ∈ x.targets.getD [], Untouched o act name q.root)
     (tc : TypeCells Ty) (ty : Ty) :
     selFitsExcept tc v [] ty x.sel? =
@@ -1700,6 +1701,7 @@ theorem entry_fit (tc : TypeCells Ty) (b : Body Ty) :
       cases held <;> exact ht
   simp only [eq]
 
+omit [DecidableEq Ty] in
 theorem live_fit (dest : Destination tc rootTy b out act name ty)
     (hold : liveFit tc u b act [Place.binding act name] out = true) :
     liveFit tc v b act [] out = true := by
