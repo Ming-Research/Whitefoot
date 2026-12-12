@@ -5614,11 +5614,15 @@ reference still has to respect the parameter's kind. -/
 def coveredArg (t : T) (held arg : Held) : Bool :=
   let c := ctxAt cells (fun _ _ => false) (pageParam t) 0
   let a : AState T := { holders := [{ name := "r", targets := [.cover ⟨.constant "W", []⟩ (0, "r") []] }] }
-  argsMatch c id (pageStore held) oneAct a [t] [.ref (via "r")] [arg]
+  let st := pageStore held
+  argsMatch c id st st oneAct a [t] [.ref (via "r")] [arg]
 
 #guard coveredArg "Paged<u64>" (.ref pageRoot) (.ref pageRoot)
 #guard coveredArg "Range<u64>" heldPage heldPage
 #guard !coveredArg "Paged<u64>" (.ref pageRoot) heldPage
+-- Isolate the kind and the selection checks under the same cover.
+#guard !coveredArg "Paged<u64>" heldPage heldPage
+#guard !coveredArg "Range<u64>" heldPage (.ref pageRoot)
 
 /-- Reaching through an ordinary parameter binding uses its held reference.
 The internal entry target instead needs the parameter's row entry. -/
@@ -5771,6 +5775,26 @@ private def checkShortenedSlice (L : Lowered) (cover label : String) (count : Na
 #eval checkShortenedSlice (sliceAfterArrayChange 1) "p" "empty at array end" 0 []
 #eval checkShortenedSlice (sliceAfterArrayChange 2) "p" "empty past array end" 0
   ["function 0 node 4: what it leaves"]
+
+/-- Pass the second slice directly instead of binding it to s. The call
+reads r in the store the row leaves [REF-1, REF-4]. -/
+private def callAfterShortening (hi : Nat) : Lowered :=
+  let L := sliceAfterShortening 0 hi
+  let b := L.prog.getD 0 {}
+  let call := nd [.formRange "r" (via "r") 0 1,
+    .call 1 [.ref (via "r" [.range "Range<u64>" 0 hi])] [] none false] [5]
+  let exitNode := nd [.scopeExit [["a", "more", "r"]]] [8]
+  { L with prog := [{ b with locals := b.locals.take 3, nodes := (b.nodes.set 4 call).set 7 exitNode },
+      { params := [("p", "Range<u64>", .ref)], nodes := [nd [retUnit] []] }] }
+
+#guard [callAfterShortening 1, callAfterShortening 2].all fun L =>
+  premisesHold L && coveredAt L 0 4 "r" && factsHoldAt L (fun _ => true) &&
+    match stepAt L (0, 4) with
+    | some (_, _, .ok _ _ (.call _ (("p", .range _ [_]) :: _) _ _)) => true
+    | _ => false
+#guard (checkRun (callAfterShortening 1)).findings.isEmpty
+#eval expectEq "truncated reference argument" (firstUnrealized (callAfterShortening 2))
+  (some "function 0 node 4: what it leaves")
 
 /-! ## The subscript cell a reference formation uses
 
