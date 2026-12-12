@@ -245,9 +245,10 @@ compiler/build                  130        130        100        130         130
 # which takes the larger of that and the row's largest class value);
 # epyc-7763 had no run and took the row's largest, 235. The classes were
 # short of the rule's 20 runs by 18, 19, 18, 16 and 20 (epyc-9v74,
-# epyc-9v45, xeon-8573c, xeon-6975p, epyc-7763). A regular recompute uses
-# 20 runs of main per class. epyc-7763's 235 s was 14 s above main's build
-# from nothing on that class at 7d2b357c2 (220.9 s, 225 modules). Item 912's
+# epyc-9v45, xeon-8573c, xeon-6975p, epyc-7763). A regular recompute requires
+# at least 20 eligible builds of main per CPU model and uses up to the 50 most
+# recent eligible runs. epyc-7763's 235 s was 14 s above main's build from
+# nothing on that class at 7d2b357c2 (220.9 s, 225 modules). Item 912's
 # control job built the then-current model (253 modules) from nothing on
 # two xeon-8573c hosts in 184.3 and 222.8 s (runs 48135207529 and 48135213651); those
 # are not in the sample the cells were computed from, and 235 s is 12 s (5%)
