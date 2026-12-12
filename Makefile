@@ -28,7 +28,8 @@ CHECK_GROUPS := static unit corpus runtime
 # else, with no host in the list: which host runs the parts and which the whole
 # group is the workflow's choice (.github/gate-matrix.sh). A part is `I/N` of
 # a group's tests by sorted name (unit), `walk-I/N` of the conformance walk's
-# cases, the proof-receipt test alone (`receipts`) or every other test
+# cases (with the full changed-path receipt coverage test in `walk-2/3`),
+# the shared proof-receipt test alone (`receipts`) or every other test
 # (`rest`); `all` is the whole group, which every group accepts and `make
 # check` runs. .github/shard-tests.pl runs the parts.
 CHECK_SHARDS_unit := 1/4 2/4 3/4 4/4
