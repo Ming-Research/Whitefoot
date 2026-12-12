@@ -1007,7 +1007,8 @@ private theorem control {env : Env} {t : Strand P} {f : Frame P} {fs : List (Fra
     have releases := releasesAllowed (t := t) (l := life m o)
       (rel := rel.map fun (p, w) => (t.reached p, w)) ok.target (by simpa using denied)
     have drop : Queue r (life m o) [.drop f.act] := by simp [Queue, Owed]
-    refine Quiet.set ?_ _ ⟨Frames.cons head rest, owed.append (releases.append drop)⟩
+    refine Quiet.set ?_ _ ⟨Frames.cons head rest, by
+      simpa only [Queue] using (owed.append releases).append drop⟩
     refine Quiet.counts ?_ _ _ rfl
     exact (Quiet.store _ (bindRoot ok.target _ _ _)).trans (Quiet.emit t.id (noBindings _ _))
   | start entry args dest next =>
@@ -1551,8 +1552,8 @@ private theorem Quiet.mark (q : Quiet o r m n) :
   · simp only [Machine.markHost, Array.toList_append, Array.toList_map,
       Array.toList_extract, ← Array.length_toList, tr]
     generalize m.trace.toList = xs
-    simp only [List.drop_zero, Nat.sub_zero, List.take_left, List.drop_left, List.take_length]
-    <;> simp [List.drop_left, List.take_left]
+    simp only [List.extract_eq_take_drop, List.drop_zero, Nat.sub_zero, List.take_left,
+      List.drop_left, List.length_append, Nat.add_sub_cancel_left, List.take_length]
   · intro e he
     obtain ⟨a, ha, rfl⟩ := List.mem_map.mp he
     exact safe a ha
