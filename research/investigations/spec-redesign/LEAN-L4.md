@@ -1556,6 +1556,21 @@ The check of binding events in `Ev.referentFormed` on `0c6b1d316`
 covers formation and selection. Calls and updates pass arguments
 without those events.
 
+After merging `0c6b1d316`, the `proof` check on `aeb686730` (run
+48974153677) again found no missing premise for any of the three
+calls. Four additional guards in `wordReferenceArgument` failed.
+They test `argsTyped` directly. It accepted the binding `r` itself,
+a second referent step after `via "r"`, the saved entry target
+`.refParam "r"` and a referent step on constant `C`. It also accepted
+both controls, `via "r"` and the plain constant.
+
+The distinction between a written argument and a resolved target
+matters after rebinding. In `Fixtures/Lowering.lean`, `resolveRow`
+reads the current binding for `via "r"` and excludes `.refParam` as
+a written root. In `Places.lean`, `rootSel` reads the saved entry
+copy for `.refParam`. The direct guards test that distinction at
+the typing interface only.
+
 ## Block H's proofs: the method for item 942
 
 What item 821 found the proofs need, from the model, before writing them:
