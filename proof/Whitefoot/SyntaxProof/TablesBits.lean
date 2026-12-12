@@ -79,17 +79,17 @@ theorem testBit_foldl_ifor {α : Type} (l : List α) (c : α → Bool) (f : α �
   | cons x xs ih =>
     rw [List.foldl_cons, ih]
     by_cases hc : c x = true
-    · rw [if_pos hc, Nat.testBit_or]
+    · rw [ite_eq_left hc, Nat.testBit_or]
       simp [hc, or_assoc, List.exists_mem_cons]
-    · rw [if_neg hc]
+    · rw [ite_eq_right hc]
       simp [hc, List.exists_mem_cons]
 
 /-- Two booleans that imply each other are equal. -/
 theorem bool_eq_of {a b : Bool} (h1 : a = true → b = true) (h2 : b = true → a = true) : a = b := by
   cases a <;> cases b
   · rfl
-  · exact (h2 rfl).symm
-  · exact h1 rfl
+  · exact h2 rfl
+  · exact (h1 rfl).symm
   · rfl
 
 /-! ## Arrays -/
@@ -108,15 +108,15 @@ theorem getD_of_ge {α : Type} (xs : Array α) {i : Nat} (h : xs.size ≤ i) (d 
 theorem getD_ofFn {n : Nat} (f : Fin n → Nat) (i : Nat) :
     (Array.ofFn f).getD i 0 = if h : i < n then f ⟨i, h⟩ else 0 := by
   by_cases h : i < n
-  · rw [getD_of_lt (i := i) (Array.ofFn f) (by simp [h]) 0, dif_pos h, Array.getElem_ofFn]
-  · rw [getD_of_ge (i := i) (Array.ofFn f) (by simp; omega) 0, dif_neg h]
+  · rw [getD_of_lt (i := i) (Array.ofFn f) (by simp [h]) 0, dite_eq_left h, Array.getElem_ofFn]
+  · rw [getD_of_ge (i := i) (Array.ofFn f) (by simp; omega) 0, dite_eq_right h]
 
 /-- `getD` of `Array.replicate`. -/
 theorem getD_replicate {α : Type} (n i : Nat) (v d : α) :
     (Array.replicate n v).getD i d = if i < n then v else d := by
   by_cases h : i < n
-  · rw [getD_of_lt (i := i) (Array.replicate n v) (by simp [h]) d, if_pos h, Array.getElem_replicate]
-  · rw [getD_of_ge (i := i) (Array.replicate n v) (by simp; omega) d, if_neg h]
+  · rw [getD_of_lt (i := i) (Array.replicate n v) (by simp [h]) d, ite_eq_left h, Array.getElem_replicate]
+  · rw [getD_of_ge (i := i) (Array.replicate n v) (by simp; omega) d, ite_eq_right h]
 
 /-- `getD` after `modify`. -/
 theorem getD_modify {α : Type} (xs : Array α) (a i : Nat) (f : α → α) (d : α) :
@@ -124,10 +124,10 @@ theorem getD_modify {α : Type} (xs : Array α) (a i : Nat) (f : α → α) (d :
   by_cases h : i < xs.size
   · rw [getD_of_lt (i := i) (xs.modify a f) (by simp [h]) d, getD_of_lt xs h d, Array.getElem_modify]
     by_cases ha : a = i
-    · rw [if_pos ha, if_pos ⟨ha, h⟩]
-    · rw [if_neg ha, if_neg (fun hc => ha hc.1)]
+    · rw [ite_eq_left ha, ite_eq_left ⟨ha, h⟩]
+    · rw [ite_eq_right ha, ite_eq_right (fun hc => ha hc.1)]
   · rw [getD_of_ge (i := i) (xs.modify a f) (by simp; omega) d, getD_of_ge (i := i) xs (by omega) d,
-    if_neg (fun hc => h hc.2)]
+    ite_eq_right (fun hc => h hc.2)]
 
 /-- `getD` after `set!`. -/
 theorem getD_set! {α : Type} (xs : Array α) (a i : Nat) (v d : α) :
@@ -137,10 +137,10 @@ theorem getD_set! {α : Type} (xs : Array α) (a i : Nat) (v d : α) :
   · rw [getD_of_lt (i := i) (xs.set! a v) (by rw [hs]; exact h) d, getD_of_lt xs h d]
     simp only [Array.set!_eq_setIfInBounds, Array.getElem_setIfInBounds h]
     by_cases ha : a = i
-    · rw [if_pos ha, if_pos ⟨ha, h⟩]
-    · rw [if_neg ha, if_neg (fun hc => ha hc.1)]
+    · rw [ite_eq_left ha, ite_eq_left ⟨ha, h⟩]
+    · rw [ite_eq_right ha, ite_eq_right (fun hc => ha hc.1)]
   · rw [getD_of_ge (i := i) (xs.set! a v) (by rw [hs]; omega) d, getD_of_ge (i := i) xs (by omega) d,
-    if_neg (fun hc => h hc.2)]
+    ite_eq_right (fun hc => h hc.2)]
 
 /-- `getD` of an array made from a list. -/
 theorem getD_toArray {α : Type} (l : List α) (i : Nat) (d : α) : l.toArray.getD i d = l.getD i d := by

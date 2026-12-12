@@ -82,8 +82,8 @@ theorem union_two (f g : F2) (i j : Nat) :
     T2 (f.union g) i j = (decide (i < nLa) && (T2 f i j || T2 g i j)) := by
   simp only [T2, F2.union, orArrays, getD_ofFn]
   by_cases h : i < nLa
-  · rw [dif_pos h, Nat.testBit_or, decide_eq_true h, Bool.true_and]
-  · rw [dif_neg h, Nat.zero_testBit, decide_eq_false h, Bool.false_and]
+  · rw [dite_eq_left h, Nat.testBit_or, decide_eq_true h, Bool.true_and]
+  · rw [dite_eq_right h, Nat.zero_testBit, decide_eq_false h, Bool.false_and]
 
 theorem cat_eps (f g : F2) : (f.cat g).eps = (f.eps && g.eps) := rfl
 
@@ -111,9 +111,9 @@ theorem cat_two (f g : F2) (i j : Nat) :
       (T2 f i j || (f.eps && T2 g i j) || (f.one.testBit i && g.firsts.testBit j))) := by
   simp only [T2, F2.cat, getD_ofFn]
   by_cases h : i < nLa
-  · rw [dif_pos h, decide_eq_true h, Bool.true_and]
+  · rw [dite_eq_left h, decide_eq_true h, Bool.true_and]
     simp only [Nat.testBit_or, testBit_ite_zero, Bool.decide_eq_true]
-  · rw [dif_neg h, Nat.zero_testBit, decide_eq_false h, Bool.false_and]
+  · rw [dite_eq_right h, Nat.zero_testBit, decide_eq_false h, Bool.false_and]
 
 /-! ## Monotonicity -/
 
@@ -541,9 +541,9 @@ theorem endEnd_two (i j : Nat) : T2 endEnd i j = (decide (eofIndex = i) && decid
   simp only [T2, endEnd, F2.empty, getD_set!, Array.size_replicate, getD_replicate, ite_self]
   by_cases h : eofIndex = i
   · subst h
-    rw [if_pos ⟨rfl, eofIndex_lt⟩, bit, Nat.one_shiftLeft, Nat.testBit_two_pow, decide_eq_true rfl,
+    rw [ite_eq_left ⟨rfl, eofIndex_lt⟩, bit, Nat.one_shiftLeft, Nat.testBit_two_pow, decide_eq_true rfl,
       Bool.true_and]
-  · rw [if_neg (fun hc => h hc.1), Nat.zero_testBit, decide_eq_false h, Bool.false_and]
+  · rw [ite_eq_right (fun hc => h hc.1), Nat.zero_testBit, decide_eq_false h, Bool.false_and]
 
 theorem endEnd_wf : SetWF endEnd := by
   refine ⟨by simp [endEnd, F2.empty], fun k h => ?_, fun i j h => ?_⟩
@@ -673,7 +673,7 @@ theorem arms_getD (k : Nat) (hk : k < ntNames.length) :
       · have hb : (a == k) = false := by simpa using ha
         simp [ha, hb]
   have h := key iRules.toList (Array.replicate ntNames.length []) (by simp [hk])
-  rw [getD_replicate, if_pos hk, List.nil_append] at h
+  rw [getD_replicate, ite_eq_left hk, List.nil_append] at h
   unfold arms
   rw [← Array.foldl_toList]
   exact h

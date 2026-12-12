@@ -53,6 +53,9 @@ def twoArms (i j : Nat) : List Nat :=
 #guard !armsOK (twoArms unitAtom lit) extraNats
 #guard !armsOK (encodeRules [(0, [.t lit, .t unitAtom]), (0, [.t lit, .t lit])]) extraNats
 
+-- A change of left side can discard earlier rows only in sorted input.
+#guard !armsOK (encodeRules [(0, []), (1, []), (0, [])]) extraNats
+
 -- Drop only the directed overlap from "unit" to literal. The actual grammar
 -- has disjoint arms, so only the comparison with the masks can reject it.
 def missingPair : List Nat :=

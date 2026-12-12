@@ -156,7 +156,7 @@ theorem certificate (data : GrammarDataLiteral) : ∃ rs fs ls extra, Certificat
   rw [← hw, ← hs] at hl
   rw [← hw, ← ho] at ha
   refine ⟨rawRules rulesNats.length rulesNats, unpackL nLa firstNats, unpackL nLa followNats,
-    flatPairs extraNats, ?_, hf.1, ?_, ?_, hf.2.2, ?_, hl.2.2, ?_, (armsK_sound ha.2).2⟩
+    flatPairs extraNats, ?_, hf.1, ?_, ?_, hf.2.2, ?_, hl.2.2, ?_, (armsK_sound ha.2).2.2⟩
   · rw [hr, rulesLit, decodeRules_eq]
     rfl
   · intro a
@@ -182,9 +182,9 @@ theorem Certificate.in_range (c : Certificate rs fs ls extra) {r : RawRule} (hr 
     (s % 2 = 0 → s / 2 < nLa) ∧ (s % 2 ≠ 0 → s / 2 < ntNames.length) := by
   have h := List.all_eq_true.mp (Bool.and_eq_true.mp (List.all_eq_true.mp c.range r hr)).2 s hs
   by_cases h0 : s % 2 = 0
-  · rw [if_pos (beq_iff_eq.mpr h0), decide_eq_true_eq] at h
+  · rw [ite_eq_left (beq_iff_eq.mpr h0), decide_eq_true_eq] at h
     exact ⟨fun _ => by omega, fun hn => (hn h0).elim⟩
-  · rw [if_neg (fun he => h0 (beq_iff_eq.mp he)), decide_eq_true_eq] at h
+  · rw [ite_eq_right (fun he => h0 (beq_iff_eq.mp he)), decide_eq_true_eq] at h
     exact ⟨fun he => (h0 he).elim, fun _ => h⟩
 
 theorem Certificate.symbol (c : Certificate rs fs ls extra) :

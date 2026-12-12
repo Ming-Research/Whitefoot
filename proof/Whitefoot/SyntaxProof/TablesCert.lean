@@ -246,16 +246,17 @@ def widenP (w cm : Nat) (extra : List (Nat × Nat)) (y : Nat) : Nat :=
   forceNat (extra.foldl (fun acc cd => acc ||| (((y >>> cd.2) &&& cm) <<< cd.1)) y) fun z =>
     extra.foldl (fun acc ab => acc ||| (((z >>> (w * ab.2)) % 2 ^ w) <<< (w * ab.1))) z
 
-/-- Whether no rule's rows, widened, meet the rows of an earlier rule of the
-same left side: `prev` holds each earlier rule's left side and rows. -/
+/-- Check that left sides never decrease. Thus a change of left side ends
+the decision and we can discard its earlier rows in `prev`. -/
 def armsK (w cm : Nat) (extra : List (Nat × Nat)) (first follow : List PSet) :
-    List (Nat × List Nat) → List (Nat × Nat) → Bool
-  | [], _ => true
-  | r :: rs, prev =>
+    List (Nat × List Nat) → Nat → List Nat → Bool
+  | [], _, _ => true
+  | r :: rs, cur, prev =>
+    let old := if cur == r.1 then prev else []
     seqK w first r.2 fun s => getK follow r.1 fun fa => forceNat (s.cat fa).two fun x =>
       forceNat (widenP w cm extra x) fun xw =>
-        prev.all (fun p => p.1 != r.1 || p.2 &&& xw == 0) &&
-          armsK w cm extra first follow rs ((r.1, x) :: prev)
+        decide (cur ≤ r.1) && old.all (fun p => p &&& xw == 0) &&
+          armsK w cm extra first follow rs r.1 (x :: old)
 
 /-- The check of the arms: the overlap pairs `extraL` cover the literal
 overlap masks, and no two arms of one nonterminal have `SELECT_2` rows,
@@ -264,6 +265,6 @@ def checkArms (w : Nat) (rulesL firstL followL ov extraL : List Nat) : Bool :=
   forceNat w fun w => forceNat (colMaskGo w w 0) fun cm =>
     rulesK rulesL.length rulesL fun rules => unpackK w firstL fun first => unpackK w followL fun follow =>
       extraL.all (fun i => decide (i < w)) && ovK (flatPairs extraL) 0 ov &&
-        armsK w cm (flatPairs extraL) first follow rules []
+        armsK w cm (flatPairs extraL) first follow rules 0 []
 
 end Kernel.TablesProof

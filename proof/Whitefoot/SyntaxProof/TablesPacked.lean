@@ -158,7 +158,7 @@ theorem checkArms_sound {w : Nat} {rulesL firstL followL ov extraL : List Nat}
     (h : checkArms w rulesL firstL followL ov extraL = true) :
     ovK (flatPairs extraL) 0 ov = true ∧
       armsK w (colMaskGo w w 0) (flatPairs extraL) (unpackL w firstL) (unpackL w followL)
-        (rawRules rulesL.length rulesL) [] = true := by
+        (rawRules rulesL.length rulesL) 0 [] = true := by
   simp only [checkArms, forceNat_eq, rulesK_eq, unpackK_eq, Bool.and_eq_true] at h
   exact ⟨h.1.2, h.2⟩
 
@@ -170,32 +170,37 @@ def rowP (w : Nat) (first follow : List PSet) (r : Nat × List Nat) : Nat :=
 /-- What `armsK` checks: each rule's row against the widened row of every
 later rule of the same left side. -/
 theorem armsK_sound {w cm : Nat} {extra : List (Nat × Nat)} {first follow : List PSet} :
-    ∀ {rules : List (Nat × List Nat)} {prev : List (Nat × Nat)},
-      armsK w cm extra first follow rules prev = true →
-        (∀ p ∈ prev, ∀ r ∈ rules, p.1 = r.1 → p.2 &&& widenP w cm extra (rowP w first follow r) = 0) ∧
+    ∀ {rules : List (Nat × List Nat)} {cur : Nat} {prev : List Nat},
+      armsK w cm extra first follow rules cur prev = true →
+        (∀ r ∈ rules, cur ≤ r.1) ∧
+        (∀ p ∈ prev, ∀ r ∈ rules, cur = r.1 → p &&& widenP w cm extra (rowP w first follow r) = 0) ∧
         ∀ r1 r2, (r1, r2) ∈ pairsOf rules → r1.1 = r2.1 →
           rowP w first follow r1 &&& widenP w cm extra (rowP w first follow r2) = 0
-  | [], _, _ => ⟨fun _ _ _ h => by simp at h, fun _ _ h => by simp [pairsOf] at h⟩
-  | r :: rs, prev, h => by
-    simp only [armsK, seqK_eq, getK_eq, forceNat_eq, Bool.and_eq_true] at h
-    obtain ⟨hp, hrs⟩ := h
-    obtain ⟨ih1, ih2⟩ := armsK_sound hrs
-    have hr : ∀ p ∈ prev, p.1 = r.1 → p.2 &&& widenP w cm extra (rowP w first follow r) = 0 := by
-      intro p hp' he
-      have := (List.all_eq_true.1 hp) p hp'
-      simp only [Bool.or_eq_true, bne_iff_ne, ne_eq, beq_iff_eq] at this
-      rcases this with h1 | h1
-      · exact absurd he h1
-      · exact h1
-    refine ⟨fun p hp' r' hr' he => ?_, fun r1 r2 h12 he => ?_⟩
-    · rcases List.mem_cons.1 hr' with rfl | hr'
-      · exact hr p hp' he
-      · exact ih1 p (List.mem_cons.2 (Or.inr hp')) r' hr' he
+  | [], _, _, _ => by simp [pairsOf]
+  | r :: rs, cur, prev, h => by
+    simp only [armsK, seqK_eq, getK_eq, forceNat_eq, Bool.and_eq_true, decide_eq_true_eq] at h
+    obtain ⟨⟨hle, hp⟩, hrs⟩ := h
+    obtain ⟨hmin, ih1, ih2⟩ := armsK_sound hrs
+    refine ⟨fun t ht => ?_, fun p hprev t ht he => ?_, fun r1 r2 h12 he => ?_⟩
+    · rcases List.mem_cons.mp ht with rfl | ht
+      · exact hle
+      · exact Nat.le_trans hle (hmin t ht)
+    · have hrt : r.1 ≤ t.1 := by
+        rcases List.mem_cons.mp ht with rfl | ht
+        · exact Nat.le_refl _
+        · exact hmin t ht
+      have eq := Nat.le_antisymm hle (by rw [he]; exact hrt)
+      have hold : p ∈ (if cur == r.1 then prev else []) := by
+        rw [ite_eq_left (beq_iff_eq.mpr eq)]
+        exact hprev
+      rcases List.mem_cons.mp ht with ht | ht
+      · subst t
+        exact beq_iff_eq.mp (List.all_eq_true.mp hp p hold)
+      · exact ih1 p (List.mem_cons.mpr (.inr hold)) t ht (eq.symm.trans he)
     · rw [pairsOf, List.mem_append, List.mem_map] at h12
-      rcases h12 with ⟨r', hr', he'⟩ | h12
-      · simp only [Prod.mk.injEq] at he'
-        obtain ⟨rfl, rfl⟩ := he'
-        exact ih1 (r1.1, rowP w first follow r1) (List.mem_cons.2 (Or.inl rfl)) r2 hr' he
+      rcases h12 with ⟨t, ht, he'⟩ | h12
+      · obtain ⟨rfl, rfl⟩ := Prod.mk.inj he'
+        exact ih1 _ (List.mem_cons.mpr (.inl rfl)) _ ht he
       · exact ih2 r1 r2 h12 he
 
 /-! ## The overlap pairs -/
@@ -334,8 +339,8 @@ theorem spread_mul {w : Nat} (o : Nat) {M : Nat} (hM : M < 2 ^ w) : ∀ n,
     have heq : spreadUpTo w o (n + 1) * M = 2 ^ (w * n) * a + spreadUpTo w o n * M := by
       rw [spreadUpTo, ha_def]
       by_cases hb : o.testBit n = true
-      · rw [if_pos hb, if_pos hb, Nat.add_mul, Nat.add_comm]
-      · rw [if_neg hb, if_neg hb, Nat.add_zero, Nat.mul_zero, Nat.zero_add]
+      · rw [ite_eq_left hb, ite_eq_left hb, Nat.add_mul, Nat.add_comm]
+      · rw [ite_eq_right hb, ite_eq_right hb, Nat.add_zero, Nat.mul_zero, Nat.zero_add]
     refine ⟨?_, fun i j hj => ?_⟩
     · rw [heq]
       have h1 : 2 ^ (w * n) * a + 2 ^ (w * n) ≤ 2 ^ (w * n) * 2 ^ w := by
@@ -351,10 +356,10 @@ theorem spread_mul {w : Nat} (o : Nat) {M : Nat} (hM : M < 2 ^ w) : ∀ n,
           have := Nat.mul_le_mul_left w (show i + 1 ≤ n by omega)
           rw [Nat.mul_add, Nat.mul_one] at this
           omega
-        rw [if_pos hlt', hbits i j hj, decide_eq_true hi, decide_eq_true (show i < n + 1 by omega)]
+        rw [ite_eq_left hlt', hbits i j hj, decide_eq_true hi, decide_eq_true (show i < n + 1 by omega)]
       · obtain ⟨k, rfl⟩ := Nat.exists_eq_add_of_le (show n ≤ i by omega)
         have hge : ¬ (w * (n + k) + j < w * n) := by rw [Nat.mul_add]; omega
-        rw [if_neg hge, show w * (n + k) + j - w * n = w * k + j by rw [Nat.mul_add]; omega]
+        rw [ite_eq_right hge, show w * (n + k) + j - w * n = w * k + j by rw [Nat.mul_add]; omega]
         cases k with
         | zero =>
           rw [Nat.mul_zero, Nat.zero_add, Nat.add_zero, hab, decide_eq_true (show n < n + 1 by omega),
@@ -390,8 +395,8 @@ theorem spread_zero (w : Nat) : ∀ n, spreadUpTo w 0 n = 0
 theorem spread_ite (w n : Nat) (c : Prop) [Decidable c] (o : Nat) :
     (if c then spreadUpTo w o n else 0) = spreadUpTo w (if c then o else 0) n := by
   by_cases h : c
-  · rw [if_pos h, if_pos h]
-  · rw [if_neg h, if_neg h, spread_zero]
+  · rw [ite_eq_left h, ite_eq_left h]
+  · rw [ite_eq_right h, ite_eq_right h, spread_zero]
 
 theorem spread_single {w i : Nat} (hw : 0 < w) (hi : i < w) : spreadUpTo w (2 ^ i) w = 2 ^ (w * i) := by
   apply Nat.eq_of_testBit_eq
