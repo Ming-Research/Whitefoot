@@ -311,7 +311,10 @@ whose members overwrite the cell, a nonwaiting host effect ordered behind
 another member's, a write to a common binding classified as private, and a
 site with a missing member view. Compare the nested case with true addition,
 the host case with open orders, the write with its actual ownership and the
-short view with both members present. Discard an instance if a premise
+short view with both members present. Also try a member reading a started
+context's binding on its next step. Compare locality on the steps taken with
+locality on the member's successful step alone with the orders open.
+Discard an instance if a premise
 already rules it out, its schedule fails, or the named step is defined.
 The scripts test the implication over machine code. A defect of that
 implication need not be a defect of the source rules.

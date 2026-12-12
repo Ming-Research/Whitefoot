@@ -124,4 +124,34 @@ def missing : Sites := { privateSites with view := fun _ _ => .run [] }
   "a read of a place that does not exist, holds no value or does not admit it"
 #guard takenMembersDefined noProof missing lateStuck takeAll 1
 
+/-- A context receives x by value. The second member reads it by name.
+Only its successful row alone reveals the foreign access. -/
+def foreignRead : Script := ⟨[
+  [ fun _ => .finish (.start (1, 0) [("x", .owned (u8 0))] none (0, 1)),
+    fun _ => .finish (.overlap [((2, 0), []), ((3, 0), [])] [] (0, 2)),
+    fun _ => .finish (.join (0, 3)), fun _ => .finish (.ret none) ],
+  [ fun a => .finish (.hostNow (v a "x") (1, 1)), fun _ => .finish (.ret none) ],
+  [ fun _ => .finish (.ret none) ],
+  [ fun a => .finish (.hostNow (v a "a") (3, 1)),
+    fun a => .read (v ([0], 0) "x") fun h =>
+      if heldSame (some h) (some (.owned (u8 0))) then .finish (.hostNow (v a "b") (3, 2))
+      else .outside "foreign x",
+    fun _ => .finish (.ret none) ]
+]⟩
+
+def foreignOrder : Env :=
+  { inputs := { hostOutcome := outcomes, hostOrder := [[2], [0], [2]] }, overlap := fun _ _ => true }
+
+def foreignSites : Sites :=
+  { oneSite [{ accesses := [] }, { accesses := [rd ["x"]] }] with
+    place := fun _ _ _ q => if q == ["x"] then some (v ([0], 0) "x") else none }
+
+#guard (foreignSites.view [] 0).permits pathJudges
+#guard prefixesOk pathJudges foreignSites foreignRead foreignOrder 4
+#guard failsAt foreignRead foreignOrder [[], [], [2], [0]] [2] "foreign x"
+#guard (afterSteps foreignRead foreignOrder [[], [], [2]]).any fun m =>
+  let solo := foreignOrder.inOrder.unordered
+  (stepBy foreignRead solo m [2]).isSome && !rowsStayLocalAt foreignRead solo m
+#guard takenMembersDefined pathJudges foreignSites foreignRead foreignOrder 4
+
 end Probe.MemberSteps
