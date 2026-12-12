@@ -498,6 +498,10 @@ def ready : List StrandId := [[], [0], [0, 0], [0, 1]]
 #guard [mark, singleton].all fun cl =>
   obligationsSoundB judge (sites cl) (script cl) takeAll ready.length
 
+def sameOrigins (m n : Machine Pt) : Bool :=
+  Probe.Determinism.listSame (fun (a b : StrandId × Counts) =>
+    a.1 == b.1 && Probe.Determinism.countsSame a.2 b.2) m.origins n.origins
+
 /-- At either cell the only legal value is its constant. Compare every
 prefix with the one from the actual store, also after reinstalling the
 initial value, which can change the order of the roots. -/
@@ -514,9 +518,7 @@ def starts (c : Script) (sched : List StrandId) (y : StrandId) (cl : Cell) : Boo
         let vs := paths (m.store.setRoot p.root w)
         Probe.Determinism.listSame (fun (u t : Machine Pt) =>
           strandOptSame (u.strand? y) (t.strand? y) && u.trace == t.trace &&
-          Probe.Determinism.listSame (fun (a b : StrandId × Counts) =>
-            a.1 == b.1 && Probe.Determinism.countsSame a.2 b.2)
-            u.origins t.origins &&
+          sameOrigins u t &&
           u.objects.isEmpty && t.objects.isEmpty && u.store.acts == t.store.acts &&
           sameStoreB (u.store.setRoot p.root none) (t.store.setRoot p.root none) &&
           ((t.strand? y).any (soloLocations c takeAll.solo t)) &&
@@ -544,21 +546,58 @@ def joined := ready ++ [[0]]
 #guard [mark, singleton].all fun cl =>
   let c := script cl
   (afterSteps c takeAll [[]]).any fun n =>
-    (alone c takeAll.solo [0] 4 n).any fun u =>
-      resumes u && heldSame (u.store.get? outerCopy) (some (.owned (u8 1))) &&
-        (stepBy c takeAll.solo u [0]).isSome
+    let path := alone c takeAll.solo [0] 4 n
+    (path.getLast?.any fun u => (u.strand? [0]).any (·.completed)) &&
+      match path.filter resumes with
+      | [u] => heldSame (u.store.get? outerCopy) (some (.owned (u8 1))) &&
+          (stepBy c takeAll.solo u [0]).isSome
+      | _ => false
 
 #guard [mark, singleton].all fun cl =>
   (afterSteps (script cl) takeAll joined).any resumes
+
+/-- In the whole-pair case the first child replaces 1 with 1. Even
+unconditional storage agreement with each completed child holds. -/
+#guard
+  let c := script singleton
+  (afterSteps c takeAll [[], [0]]).any fun launch =>
+    (afterSteps c takeAll ready).any fun m =>
+      let ids : List StrandId := [[0, 0], [0, 1]]
+      strandOptSame (launch.strand? [0]) (m.strand? [0]) &&
+      (m.strand? [1]).any (fun st => st.steps == 0) && (waitingAtJoin m ids).isNone &&
+      ids.all fun y =>
+        (stepBy c takeAll.solo launch y).any fun u =>
+          (u.strand? y).any (·.completed) && strandOptSame (m.strand? y) (u.strand? y) &&
+            m.store.acts == u.store.acts && sameStoreB m.store u.store &&
+            sameOrigins m u
+
+/-- For the actual child write, compare reaching the source operand on
+the starter with replaying the suffix below the cell's reduction target. -/
+def destinations (cl : Cell) : Option (Place × Place) := do
+  let c := script cl
+  let m ← afterSteps c takeAll [[], [0]]
+  let st ← m.strand? [0]
+  let n ← stepBy c takeAll.solo m [0, 0]
+  let target := st.reached cl.cell
+  (stepEvents m n).findSome? fun e =>
+    match e.kind with
+    | .access a =>
+      if a.writes && a.place.root == (copyPlace ([0, 0], 0) 0).root then
+        some (st.reached firstField, ⟨target.root, target.path ++ a.place.path⟩)
+      else none
+    | _ => none
 
 def agrees (cl : Cell) : Bool :=
   (afterSteps (script cl) takeAll joined).any fun m =>
     heldSame (m.store.get? outerCopy) (some (.owned (u8 1)))
 
-#guard agrees mark
+#guard destinations mark == some (outerCopy, outerCopy) && agrees mark
 #guard (afterSteps (script mark) takeAll joined).any fun m => (stepBy (script mark) takeAll m [0]).isSome
-#guard agrees singleton
-#guard (afterSteps (script singleton) takeAll joined).any fun m => (stepBy (script singleton) takeAll m [0]).isSome
+#guard destinations singleton == some (outerCopy, firstField)
+#guard (afterSteps (script singleton) takeAll joined).any fun m =>
+  (m.store.get? outerCopy).isNone && heldSame (m.store.get? whole) (some (.owned (pair 1 1)))
+#guard failsAt (script singleton) takeAll joined [0]
+  "a read of a place that does not exist, holds no value or does not admit it"
 
 end NestedField
 

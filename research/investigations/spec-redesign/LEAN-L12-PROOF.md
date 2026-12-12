@@ -788,6 +788,65 @@ agree and the read succeeds in both cases the proposed distinction has
 no evidence here. A difference under the premises rules out the proposed
 translation with those premises.
 
+**The executable witness.** In the [first check](https://github.com/Ming-Research/Whitefoot/actions/runs/48994874964/job/150697598638)
+only the two assertions for the pair failed, equality at the outer copy
+and the existence of a step after the join. Both sites are taken. The
+schedule to the ready join is `[], [0], [0,0], [0,1]`. The starter
+`[0]` next joins. The first child writes 1 to field 0 of A, the second
+returns without writing. The two paths use the same code.
+
+| Inner cell | Write with a child copy | Reduction target on the starter | Write on the starter in order |
+| --- | --- | --- | --- |
+| A.0 | whole child copy | outer copy of A.0 | outer copy of A.0 |
+| A | field 0 of child copy | original A | outer copy of A.0 |
+
+`Place.redirectBy` takes the first covering entry. In the second row
+the child has A before A.0, while the starter has only A.0. Applying
+the suffix `[0]` to the reduction target A gives A.0 in the original
+record. The join leaves A at (1, 1) and the outer mark absent. In order
+the write sets the outer mark. The next read distinguishes the two.
+
+**Why the old premises admit the pair.** These are finite machine checks
+and an argument about the quantifiers, not a Lean proof of the negation.
+
+* Use the singleton type containing (1, 1) for A and the singleton
+  containing 1 for A.0. `singletonLawful` proves the operation laws.
+  The operation has only the pair as identity, contribution and result.
+  The outer mark can start absent or at 1. The target checks use the
+  post-row store. Both cell lists have length one. Each member with
+  accesses has a partner with none. The outer writer lists A as well
+  as A.0. The only paths with denotations are comparable by prefix,
+  so the judge proves no false separation. All other views are empty.
+* No row starts a context, names a copy or carries a handle. There is
+  no exhaustion, pending work, object or ordered effect. The reference
+  to A passes through the starter's parameter. The executable checks
+  cover every prefix through the ready join, including both launch
+  views and the solo obligations. Each step increments its strand's
+  count. No more steps can reach this machine with those counts.
+* For each new member `starts` compares the actual store to each possible
+  reinstallation of its one copy. Every isolated path runs to completion.
+  Equalities through the actual start give the comparisons between the
+  reinstalled starts. Neither child touches the starter's reduction
+  target in isolation. The outer writer always leaves 1 in isolation
+  and its sibling always leaves its start. The two inner copies of A
+  always hold (1, 1) at return. Thus `Family.Leaves` holds in every pair.
+* For `MemberWaiting` take the paused position at the outer launch
+  itself. In the pair case each child returns in one step with the same
+  record as in isolation. Replacing 1 by 1 leaves even the entire store
+  equal by lookup, with the same activations and origin counts. No step
+  outside the starter's subtree occurs from the outer launch through
+  its join. Its sibling still has step count zero and the root waits.
+  This gives `TargetsProtected` and also `OutsidePreserves` for the outer
+  copy. That binding is in `MemberStorage`. The join has no effects and
+  is in turn. There is exactly one isolated position with the continuation
+  frame before completion. Its copy holds 1, so the required
+  `MemberPosition` cannot hold at the committed successor.
+
+The gap is in the interface. A lawful operation at an abstract type
+need not be an OP-17 row. The views and final values alone also do not
+establish PAR-4's discipline on individual accesses. This example makes
+no claim of an accepted source program or a change to the draft.
+
 ### The active rule at the time of the investigation
 
 The active specification reads the same way (read on 2026-12-07, not run).
