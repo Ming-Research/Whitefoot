@@ -100,3 +100,15 @@ and independent Linux I/O checks are outside this comparison. Use the
 stage labels, test names and outcomes, control diagnostics and driver
 outputs to check that the layouts did the same work. As in the paired
 trial, recheck any layout whose build settings or schedule change.
+
+### Failure controls
+
+Use the same Windows wrapper, stage launcher and join as the complete
+parallel job with small commands. Break the native side with a failed
+pipeline, the program side with exit 17, then both. Check both statuses
+and the return to the caller. Omit the two child rows from a temporary
+table and require both entries in the combined record and a failing
+branch verdict, with both commands still successful. Reject a join
+that loses a status, loses a record or changes a command's exit on a
+table error. Compare with a join that returns only the program status
+and one that copies only the native record.
