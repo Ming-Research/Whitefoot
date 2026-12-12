@@ -1609,6 +1609,17 @@ The old value of an assignment is another temporary [WIN-4]. Compare
 in the old-value temporary without a release, a correction confined to
 covered fields would miss this case.
 
+On `4eb05944d` (`proof` run 48994615687) both declarations passed the
+program and step checks. With `Holder` the ownership check passed. With
+`u64` it failed, and the executed row left the first box in `$old1`
+with no release there. The two earlier exclusions still failed. In
+`Realizes.lean` the displacing assignment in `evAccesses` names the
+old-value temporary even when `Body.placeTy` gives no type, and a
+consuming selection names every covered temporary. In both cases
+`evTempReleases` lists only those for which it finds a type.
+These are gaps in the premises on the graph and its execution. The
+fixtures do not establish that any source program has such a lowering.
+
 ### Block E's corrections (#818)
 
 Block E's research found twelve programs the model accepts, each run through
