@@ -495,8 +495,11 @@ statements read of code:
   - every reference written into a whole root belongs to the step's own
     activation. Each source binding requires one record in order, including
     bindings overwritten in the same node (`refBindsMatch`). Its selection
-    must match both a bounded location just after the event and the exact
-    place or range captured through the preceding bindings (`nodeCaptures`).
+    must match both a static location computed just after the event and
+    the exact place or range captured by the event (`nodeCaptures`). Both
+    checks read the descriptor and bounds in the store just before the
+    event (`rowStoreBefore`). A static parameter root keeps its entry
+    target (`formationStore`).
     The other records are self-tail argument temporaries selected by their
     arguments' locations or, at a transfer, unchanged copies of references
     read or consumed in the step (`transferBindMatches`).
@@ -505,12 +508,10 @@ statements read of code:
     the store the step leaves (`tailArgsHeld`, `resolvePlace`) [REF-1,
     FN-10]: a location may be one a join gave for an edge the run did not
     take, so it alone does not fix the reference, as for a formation;
-  - each reference variable an event of the node binds holds, after the
-    step, a reference that one of the locations it is bound to selects in the
-    store before the step. It must also match the selection its last
-    binding captured after the node's earlier bindings (`boundRefsHeld`,
-    `resolvePlaceWith`, `formedRefs`). A loop head's cover admits every
-    place under its anchor and fixes no length.
+  - each reference variable bound in the node still holds its last
+    capture after the step (`boundRefsHeld`). A loop head's cover admits
+    every place under its anchor and fixes no length, so the comparison
+    includes the capture's base and ordered elements.
   - an ordinary call or update must enter its callee before resuming
     (`callArgsMatch`, `controlMatches`). An update writes back to the
     place selected at the call. The first argument is the value taken
@@ -2042,7 +2043,7 @@ had yet. For the node acceptance lemma used below, see
   (`stepStrand`, `applyControl`, the members', joins', pending and atomic
   steps) must be shown to keep `m.walks` but at a creation a running frame's
   row ends with, where `CreationsWalkTheirType` gives the walk.
-- `RangeLenIsDifference`: the formation binds what `resolvePlaceWith` selects
+- `RangeLenIsDifference`: the formation binds what `resolvePlace` selects
   (`boundRefsHeld`), so a range over one place has `hi - lo` elements by
   `selStep`; over a range reference's elements, `hi` at most their number
   needs the formation's `rangeRejection` to be none, which gives the state's
@@ -2375,8 +2376,8 @@ The following proof strategies remain to be verified in the other parts.
   the written base in `rangeRejection`, interpreted by `ProvesHolds`,
   and the selection required by `boundRefsHeld`. Neither argument needs
   all bindings of the node to be unchanged. For a final page formation,
-  `pageBaseLen` resolves the base through the preceding bindings and
-  reads the descriptor length used by `selStep`.
+  `pageBaseLen` resolves the base and reads the descriptor in the store
+  left by the preceding events, as does `selStep` for the capture.
 - For object walks, `reached_shape` in `OwnProofs/Common.lean` restricts
   the induction to the running strand and its pending steps. Use
   `CreationsWalkTheirType` when a creation appends to `walks`. The
@@ -3031,14 +3032,14 @@ binding resolution in the argument store only at nodes ending in a call
 or update. This tests whether `capturedCall` detects the later r being
 read when s is bound.
 
-`formedRefs` resolves the written sources in event order. Each event
-reads the selections captured by preceding events, using the entry store
-for references those events have yet to bind. All payload binders of one
-event see the same preceding selections. `boundRefsHeld` compares each
-final reference with its last captured selection and keeps the existing
-bounded static-location check. This changes the binding premise used by
-`stepLeaves`. The call still checks its arguments against the references
-in the store left by the row. No intermediate machine state is needed.
+At that revision `formedRefs` resolved the written sources in event
+order. Each event read the selections captured by preceding events,
+using the entry store for references those events had yet to bind.
+All payload binders of one event saw the same preceding selections.
+`boundRefsHeld` compared each final reference with its last captured
+selection and kept the bounded static-location check. This sufficed
+for the binding changes here. A descriptor write also needs the store
+at formation, as the page after a removal in #1113 shows.
 
 Run 48991535441 on `9f2343fbb` passed both proof and static. The same
 fixtures gave `(true, true)` for the ordinary row and `(false, true)` for
@@ -3179,17 +3180,48 @@ from the target (`programArgsApart`).
 The former `refBindMatches` checked each record in isolation.
 `matchRefRecords` now pairs source records with `nodeCaptures` in order,
 leaving the temporary and transfer cases to `transferBindMatches`.
-`Ev.captures` also supplies the selections used for the final store.
-`OwnStatements.lean` and `pageLengths` share `pageBaseLen`, which uses
-the bindings preceding the page formation to find the descriptor in the
-entry store. The fixture still checks the machine's base, descriptor read
-and captured extent independently.
+The initial correction used `Ev.captures` for the final store and
+looked up the descriptor in the entry store after resolving earlier
+bindings. `OwnStatements.lean` and `pageLengths` share `pageBaseLen`.
+The fixture checks the machine's base, descriptor read and captured
+extent independently.
 
 [Proof run 49002658633](https://github.com/Ming-Research/Whitefoot/actions/runs/49002658633)
 at `ca2335bb7` passed. The faithful rows realized their nodes, all changed
 rows above failed realization, and `pageLengths` gave (2, 2). Both slice
 cases still passed. This checks the page instance after rebinding.
 `RangeLenIsDifference` remains open.
+
+### A descriptor write before formation
+
+In `pageAfterPop`, y has two elements. The node removes the last
+element, forms page zero in s and optionally rebinds s to its first
+element as a slice. `stalePageAfterPop` retains the removed slot in just
+the first capture. `popCaptures` checks the descriptor change, vacant
+slot, recorded places, final range and bounds facts. Both rows with a
+slice leave the same one-element range in s.
+
+[Proof run 49004876171](https://github.com/Ming-Research/Whitefoot/actions/runs/49004876171)
+at `5de606949` reported five failed comparisons. The entry length of two
+made the faithful page fail both the record and final-store checks.
+With the slice, both final stores passed, but the records of lengths
+[1, 1] failed and [2, 1] passed. The page clause also gave two.
+
+`rowStoreBefore` now runs the prefix up to the formation with
+`Row.beforeAccess` and `execRow`, using the frame's actual row, reach
+and initial store. `nodeCaptures` counts the accesses of preceding
+events with `evAccesses`. The prefix supplies both earlier bindings and
+descriptor writes, so `resolvePlace` can read each source directly.
+All binders of the same event share its prefix. `boundRefsHeld` reuses
+the last capture of each name. `pageBaseLen` uses the same prefix for
+the last event. In the creation proof, `Tracked.formation` follows the
+resolved static path back to its entry root even when the set of slots
+changes. No extra trace record is needed.
+
+[Proof run 49005800832](https://github.com/Ming-Research/Whitefoot/actions/runs/49005800832)
+at `996163849` passed. The faithful page and slice both realized their
+node. The stale first record failed while its final store still passed.
+The shared descriptor lookup gave one.
 
 ## The shared lemmas
 
