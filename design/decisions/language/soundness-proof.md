@@ -69,7 +69,8 @@ Part L4's block D is proved in eight parts, each an item; a part reads a merged 
 - rejected: an agent proposed proving block D in one item; the owner rejected it, because it is the slowest way, and the corrections the other blocks wait for would reach main only with all of its proofs.
 
 ### decision l4-block-f-is-proved-in-four-parts
-L4 block F uses merged lemmas and takes parallel results as premises in four parts under `proof/Whitefoot/OwnProofs/`, the fourth split into shared fixes, waiting frames and call aliasing.
+L4 block F uses merged lemmas and takes parallel results as premises in four parts, the last split into shared fixes, waiting frames and call aliasing (cell law, one call, induction on runs).
+- replaced: one item for call aliasing was on main; the architect changed it for the owner, because the two proofs would delay the shared segment law and one review would have to check both a single call's coverage and induction over the run.
 - replaced: one item for waiting frames, call aliasing and their shared fixes was on main; the architect changed it for the owner, because both proofs would delay the fixes and the two independent inductions would have to be reviewed together.
 - replaced: block F as one item with the one file `Calls.lean` was on main; the owner changed it, because the corrections of shared definitions other blocks wait for would reach main only with several thousand lines of proof, at the highest cost of review and rework and with no parallel work.
 - rejected: an agent proposed two parts of block F, the corrections with two easier proofs, then calls, returns, waiting frames and call aliasing as one; the owner rejected it, because the shared definitions reach main later and the second part, two to three thousand lines, would likely split again.
@@ -123,6 +124,15 @@ The five parts of the taken member proof cover premises and composition, place p
 ### decision member-place-protection-has-six-parts
 Place protection for taken members has six parts, one composing five statements about the write footprint, strand lineage, access sources, ordinary places and objects.
 - rejected: an agent proposed proving place protection in one item to share local lemmas and avoid five interfaces; the architect rejected it for the owner, because a delay in any part would hold up all the others and prevent independent checks and merges.
+
+### decision member-transfers-keep-the-launch
+The ordinary and join statements keep the member's launch through steps and nested joins, and the prefix family assigns each child the launch its starter saved.
+- replaced: allowing the successor to choose a launch anew was on main; the architect changed it for the owner, because paths to one machine can have different launches (data: `research/investigations/spec-redesign/LEAN-L12-PROOF.md`).
+- rejected: an agent proposed proving a separate replay from the required launch; the architect rejected it for the owner, because replay would revisit locality, outside steps, releases and nested joins throughout the isolated execution.
+
+### decision member-prefix-proof-has-five-parts
+The finite-prefix proof has five parts, the interfaces and projections, restriction to earlier machines, member births, preservation by other strands and the induction.
+- replaced: one item for the entire prefix proof was on main; the architect changed it for the owner, because the interfaces would wait for all three independent machine proofs and their review would fall on one change.
 
 ### decision draft-lines-before-a-rule-form-a-lead-block
 The draft's coverage list counts the lines under a heading before its first rule as a block of its own, except a chapter's or an appendix's opening ownership sentence.
@@ -182,7 +192,8 @@ Part L4's frame invariant says what entry bindings and argument temporaries pass
 - rejected: an agent proposed leaving temporaries and bases out of this, and rows on other parameters out of the program form, for the step item's own induction over each step kind; the architect rejected it for the owner, because it repeats the joining item's reasoning, an estimated 500 more lines.
 
 ### decision l4-cell-lawfulness-is-a-realization-premise
-L4's `RealizesProgram` takes distinct parameter bindings and L3's `LawfulCells` with slots bounded by capacity, injective range, page and segment maps and disjoint primitive and handle types.
+L4 requires distinct parameter bindings and L3's `LawfulCells` for slot bounds, injective range, page and segment maps, segment extents stable under slot edits and disjoint primitive and handle types.
+- rejected: an agent proposed excluding segment steps in cover suffixes; the architect rejected it for the owner, because this also excludes a call whose segment stays fixed across both writes (data: `research/investigations/spec-redesign/LEAN-L4.md`).
 - rejected: an agent proposed checking the slot bound in the fit of each stored value; the architect rejected it for the owner, because that traverses the logical offsets of every window again and changes every proof of fit.
 - rejected: an agent proposed a premise on each statement that reads the cells: the step, call and transfer obligations, the frame invariant and the theorem joining them; the owner rejected it, because about ten statements and a proved theorem would change, and each block writing beside them.
 - rejected: an agent proposed requiring distinct parameter bindings and disjoint primitive and handle types only for release and counting; the architect rejected it for the owner, because the shared premises let all proofs use both facts and the declaration and type tables establish each once.
