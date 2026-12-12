@@ -3311,6 +3311,30 @@ preserves separation from the fixed destination. Prove this first for
 one write and then for the list. Establishing that a particular transfer
 meets these hypotheses still belongs to the step proof.
 
+#### Shared return point and individual writes (#1082)
+
+Can an ordinary call write a whole primitive binding and return to it,
+while an update of the same binding must exclude that write? Compare
+two branches calling the same function and resuming at the same point
+with destination `x`. The ordinary call passes a literal and a reference
+to `x`. The update copies `x` and passes a reference to `y`. Change just
+that reference and the corresponding substituted write to `x` in the
+negative case. Check the actual event before the push and separation
+from the saved destination at entry and after the callee writes. A
+blanket separation requirement fails if the ordinary branch can pass
+every premise with overlapping writes. Inferring the call kind from the
+callee, resume point and destination fails if these coincide on both
+branches. Test the waiting condition independently of graph admission.
+
+For [OP-12] and [EFF-5], compare copying field zero of a `Pair` while
+the callee writes field one with adding a second write to field zero
+through the same argument. The first must pass and only the latter must
+fail the call comparison. A failure of another premise would leave the
+example inconclusive. These cases distinguish comparing every substituted
+path from comparing just the first write or just the roots.
+
+#### Related call proofs and the stack order (#1082)
+
 Two parallel implementations exercise the same call boundary. In #930
 the [loop-cover comparison](https://github.com/Ming-Research/Whitefoot/actions/runs/48999746639)
 at `1ad2c5f24` let a field's parent receive the result. The

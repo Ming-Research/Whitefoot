@@ -1036,6 +1036,86 @@ def restrictions (L : Lowered) : Bool × Bool × List String :=
 #eval expectEq "capture and return without suspension" (restrictions argAtReturn) (false, true, [])
 #eval expectEq "writing over the destination" (restrictions coveredDestination) (true, false, ["destination"])
 
+/-! ## The same function, resume point and whole primitive destination [OP-12] -/
+
+def mixedDestination (ordinary : Bool) (updateArg : String) : Lowered :=
+  { prog := [{
+      locals := [("x", "u64", .own), ("y", "u64", .own), ("c", "bool", .own)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (u 7))), .init "y" (.leaf (lit (u 7))),
+            .init "c" (.leaf (lit (bool ordinary)))] [1],
+        nd [.branch (B "c")] [2, 3],
+        nd [.call 1 [.own (lit (u 7)), .ref (B "x")] [B "x"] (some "x") false] [4],
+        nd [.update (B "x") 1 [.ref (B updateArg)] [B updateArg]] [4],
+        nd [.scopeExit [["x", "y", "c"]]] [5],
+        nd [retStatus 0] []] },
+    { params := [("old", "u64", .own), ("p", "u64", .ref)], result := some "u64",
+      row := [rowWrites "p"], nodes := [
+        nd [.assign (via "p") (.leaf (lit (u 9))), .scopeExit []] [1],
+        nd [.ret (some (.leaf (bare (B "old")))) none] []] }] }
+
+/-- Read the actual event before the push, then inspect the same saved
+destination at entry and after the write, even for a rejected graph. -/
+def mixedReservation (L : Lowered) (written : String) : Option (Bool × Bool × Bool) := do
+  let (branch, _) ← arrival L (0, 1)
+  let before ← pick L {} branch
+  let (_, caller) ← rootFrame before
+  let body ← L.prog[caller.point.1]?
+  let node ← body.nodes[caller.point.2]?
+  let update ← match node.evs.getLast? with
+    | some (.call 1 _ _ _ false) => some false
+    | some (.update _ 1 _ _) => some true
+    | _ => none
+  let d := Place.binding caller.act "x"
+  let q := Place.binding caller.act written
+  let cb ← L.prog[1]?
+  let apart : Machine Pt → Option Bool := fun m => do
+    let (st, f) ← rootFrame m
+    let [_, g] := st.frames | none
+    guard (g.act == caller.act && g.point == (0, 4) && f.point.1 == 1 && f.dest == some d)
+    let [w] := writeEntryPlaces m.store cb f.act | none
+    guard (w == q)
+    return !(d.overlaps w)
+  let entry ← pick L {} before
+  let after ← pick L {} entry
+  let .owned old ← entry.store.get? q | none
+  let .owned newValue ← after.store.get? q | none
+  guard (decide (old = u 7) && decide (newValue = u 9))
+  return (update, (← apart entry), (← apart after))
+
+#guard [true, false].all fun ordinary =>
+  let L := mixedDestination ordinary "y"
+  runPremises L && cleanRun L
+#eval expectEq "ordinary return into the written word" (mixedReservation (mixedDestination true "y") "x")
+  (some (false, false, false))
+#eval expectEq "update beside the written word" (mixedReservation (mixedDestination false "y") "y")
+  (some (true, true, true))
+#eval expectEq "update of the written word" (mixedReservation (mixedDestination false "x") "x")
+  (some (true, false, false))
+
+/-! ## A copying update and two writes through one argument [EFF-5] -/
+
+def pairUpdate (both : Bool) : Lowered :=
+  let fields := if both then [1, 0] else [1]
+  let write := fun i next => nd [.assign (via "p" [.field i]) (.leaf (lit (u 9))), .scopeExit []] [next]
+  { prog := [{
+      locals := [("x", "Pair", .own)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (strct [u 1, u 2])))] [1],
+        nd [.update (at_ "x" [.field 0]) 1 [.ref (B "x")] (fields.map fun i => at_ "x" [.field i])] [2],
+        nd [.scopeExit [["x"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("old", "u64", .own), ("p", "Pair", .ref)], result := some "u64",
+      row := fields.map fun i => rowWrites "p" [.field i],
+      nodes := [write 1 1] ++ (if both then [write 0 2] else []) ++
+        [nd [.ret (some (.leaf (bare (B "old")))) none] []] }] }
+
+#guard runPremises (pairUpdate false) && cleanRun (pairUpdate false) && targetApart (pairUpdate false)
+#guard [pairUpdate true, mixedDestination false "x"].all fun L =>
+  judgedPremisesHold L && runChecks L && !targetApart L
+#eval expectEq "second write to the copied field" (premisesMissed (pairUpdate true)) ["refArgsApart"]
+#eval expectEq "update with a shared resume point" (premisesMissed (mixedDestination false "x")) ["refArgsApart"]
+
 /-! ## Release at termination (STOR-3, EXEC-2)
 
 The terminal proof must fit the composition using just the frame, row,
