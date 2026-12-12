@@ -19,12 +19,12 @@ driver.write_text(body.replace(stages, 'stages=("$build_label lake build")'))
 shutil.copyfile(Path(sys.argv[1]).with_name('proof-summary.pl'), tmp/'proof-summary.pl')
 rows = []
 estimates = {}
-old_body = sp.check_output(['git', 'show', '95adb808d:.github/proof-check.sh'], text=True)
+old_classifier = 'use strict;\nuse warnings;\nuse Digest::SHA;\nuse File::Find;\nmy $mode = shift @ARGV;\nmy $record = \'proof/.lake/whitefoot-sources\';\nmy %sha;\nfind({\n    wanted => sub {\n        return if !-f $_ || !/\\.lean$/;\n        my $path = substr($File::Find::name, length(\'proof/\'));\n        return if $path eq \'lakefile.lean\';\n        open my $file, \'<:raw\', $_ or die "read $File::Find::name: $!\\n";\n        $sha{$path} = Digest::SHA->new(1)->addfile($file)->hexdigest;\n    },\n    preprocess => sub { grep { $_ ne \'.lake\' && $_ ne \'.\' && $_ ne \'..\' } @_ },\n    no_chdir => 0,\n}, \'proof\');\nif ($mode eq \'record\') {\n    -d \'proof/.lake\' or mkdir \'proof/.lake\' or die "make proof/.lake: $!\\n";\n    open my $out, \'>\', $record or die "write $record: $!\\n";\n    print {$out} "$sha{$_} $_\\n" for sort keys %sha;\n    close $out or die "write $record: $!\\n";\n    exit 0;\n}\n$mode eq \'count\' or die "unknown mode $mode\\n";\nopen my $in, \'<\', $record or do { print "unknown\\n"; exit 0 };\nmy %kept;\nwhile (my $line = <$in>) {\n    $line =~ /^([0-9a-f]{40}) (.+)$/ or do { print "unknown\\n"; exit 0 };\n    $kept{$2} = $1;\n}\nsub module { my ($path) = @_; $path =~ s/\\.lean$//; $path =~ s{/}{.}g; return $path }\nmy %file = map { module($_) => $_ } keys %sha;\nmy %importers;\nfor my $name (keys %file) {\n    open my $file, \'<\', "proof/$file{$name}" or die "read proof/$file{$name}: $!\\n";\n    while (my $line = <$file>) {\n        next if $line !~ /^\\s*(?:(?:public|private)\\s+)?import\\s+(?:all\\s+)?([^-]*)/;\n        for my $imported (split \' \', $1) {\n            $importers{$imported}{$name} = 1 if exists $file{$imported};\n        }\n    }\n}\nmy @changed = grep { !defined $kept{$_} || $kept{$_} ne $sha{$_} } keys %sha;\nmy %rebuilt = map { module($_) => 1 } @changed;\nmy @queue = keys %rebuilt;\nwhile (defined(my $name = shift @queue)) {\n    for my $importer (keys %{ $importers{$name} // {} }) {\n        next if $rebuilt{$importer}++;\n        push @queue, $importer;\n    }\n}\nprintf "%d %d %d\\n", scalar(keys %rebuilt), scalar(@changed), scalar(keys %sha);'
 def classifier(script):
     return script.split("<<'PERL' || true\n", 1)[1].split('\nPERL\n', 1)[0]
 def compare_classification_cost(tree):
     samples = [[], []]
-    commands = [['perl', '-e', classifier(old_body), 'count'],
+    commands = [['perl', '-e', old_classifier, 'count'],
                 ['perl', '-e', classifier(body), 'classify']]
     for round in range(12):
         for i in (0, 1) if round % 2 == 0 else (1, 0):
