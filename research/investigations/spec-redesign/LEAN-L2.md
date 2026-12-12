@@ -732,9 +732,9 @@ interval is stated once from then (item 868's row of the table).
 - A piece that edits `Literals.lean`, `Analysis.lean`, `Delivery.lean` or
   another file under the statements rebuilds every merged piece's proofs as
   well, so its build over main's kept directory grows as the pieces merge.
-  No agent reads the stage times of a passing check: the engine shows only
-  the end of a failed step's output, and its records hold a job's duration
-  with no stage and no CPU model. Before its full check, such a piece times
+  The engine reports the duration of a passing job. Where available, the
+  full GitHub Actions job log gives the CPU model and each stage's time
+  and budget ("Item 873's proof"). Before its full check, such a piece times
   that build as item 504 did ("The route for GRAM-1's analysis"), from a
   throwaway commit that builds main and then the piece over it on one
   machine and prints the CPU model.
@@ -1015,7 +1015,8 @@ on expressions shows that each emitted rule preserves the reading of its
 left side there. Induction on a well-formed lowered tree then gives the
 source derivation of its flattening.
 
-Run 48963784116 on 2026-12-12 passed on fd0d40f09, with the temporary
+[Run 48963784116](https://github.com/Ming-Research/Whitefoot/actions/runs/48963784116/job/150598818392)
+on 2026-12-12 passed on fd0d40f09, with the temporary
 checks removed and `proof/Syntax.lean` unchanged from main. On the Xeon
 6975P-C, Lake built `LoweringNames` in 4.4 s and `Lowering` in 1.5 s.
 All stages finished within their Linux budgets in
@@ -1029,6 +1030,11 @@ All stages finished within their Linux budgets in
 | `proof-conformance` | 3.50 | 10 |
 | `proof-runs` | 24.12 | 45 |
 | `proof-syntax` | 3.20 | 10 |
+
+[Run 48964104147](https://github.com/Ming-Research/Whitefoot/actions/runs/48964104147/job/150599832866)
+on the same day at f50882df0, with only this record changed, also passed
+within all six budgets on the EPYC 9V74. The cached build took 54.92 s of
+75 s and the syntax check 3.60 s of 10 s.
 
 ### Item 875's proof
 
