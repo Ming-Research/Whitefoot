@@ -47,6 +47,12 @@ example {birth : StrandId → MemberKey → Machine P} (family : MemberPrefixFam
   family.completed member taken current done
 end
 
+-- The launch implication must supply the join for every paused position.
+example (restrict : MemberFactsRestrict) (places : MemberPlacesStable)
+    (available : MemberJoinAvailable) (reduce : MemberJoinReduce)
+    (replay : MemberJoinReplay) (order : MemberJoinOrder) : MemberJoinTransfers :=
+  memberJoinTransfers_of (memberJoinLaunch_of restrict places) available reduce replay order
+
 example (places : MemberPlacesStable) (ordinary : MemberStepTransfers) (join : MemberJoinTransfers)
     (restrict : MemberFactsRestrict) (births : MemberBirths) (other : MemberOtherSteps)
     (induct : MemberFactsRestrict → MemberBirths → MemberOtherSteps →
