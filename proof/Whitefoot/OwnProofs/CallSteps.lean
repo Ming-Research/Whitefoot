@@ -807,6 +807,7 @@ private structure SelectedArgument (c : Ctx Ty) (val : Valuation) (st store : St
   location : ∃ ts l, v.targets = some ts ∧ l ∈ resolve sa p ∧
     locHolds c.tc val st act l ts v.base = true
   bounded : boundedIn (fun q => q.holds c.tc val store act) p = true
+  variants : variantsProved (fun q => q.holds c.tc val store act) p = true
   selected : resolvePlace c.tc c.body val store act p = v.sel?
 
 private structure TypedArgument (c : Ctx Ty) (t : Ty) (p : RPlace Ty) : Prop where
@@ -855,16 +856,15 @@ private theorem argsMatch_at {ts : List Ty} {vs : List Held} {i : Nat} {t : Ty} 
             · cases hm.1
           | ref p =>
             simp only [argsMatch, Bool.and_eq_true] at hm
-            refine ⟨?_, hm.1.1.2, ?_⟩
-            · have hl := hm.1.1.1
-              cases he : v.targets with
+            obtain ⟨⟨⟨⟨hl, hb⟩, hv⟩, hs⟩, _⟩ := hm
+            refine ⟨?_, hb, hv, ?_⟩
+            · cases he : v.targets with
               | none => simp [he] at hl
               | some ts =>
                 simp only [he, List.any_eq_true] at hl
                 obtain ⟨l, hmem, hh⟩ := hl
                 exact ⟨ts, l, rfl, hmem, hh⟩
-            · have hs := hm.1.2
-              cases he : resolvePlace c.tc c.body val store act p with
+            · cases he : resolvePlace c.tc c.body val store act p with
               | none => simp [he] at hs
               | some sel =>
                 cases v <;> cases sel <;> simp [he, Held.selects, Held.sel?] at hs ⊢ <;> grind

@@ -1141,6 +1141,15 @@ def boundRefsHeld (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (st0
        | none => true)
     | _, _ => false
 
+/-- Each payload step requires the variant of its own prefix [REF-1,
+STATE-2]. With the state's answers this checks the available proofs.
+With `Query.holds` it checks the variants present at selection. -/
+def variantsProved (pr : Query Ty → Bool) (p : RPlace Ty) : Bool :=
+  (List.range p.steps.length).all fun n =>
+    match p.steps[n]? with
+    | some (.payload v _) => pr (.variant (p.take n) v)
+    | _ => true
+
 /-- Whether a call's argument values are the event's arguments, against the
 callee's parameter types: an owned argument's an owned value of its
 parameter's type's shape (`fitsTy`), and a reference argument's the exact
@@ -1148,8 +1157,8 @@ selection of the place at the call [REF-1]. Its location in `sa` must
 still hold in the initial store `st`. A cover alone cannot determine the
 ordered elements of a range. Resolve in the store the row leaves for the
 call so a holder rebound in this node gives its new selection. Check
-the bounds of the written steps there [OP-4, REF-4], including steps
-past a cover's anchor and ranges formed after a change of length. -/
+the bounds and variants of the written steps there [OP-4, REF-1, REF-4].
+Earlier events in the same node can change a length or replace an enum. -/
 def argsMatch (c : Ctx Ty) (val : Valuation) (st store : Store) (act : ActId) (sa : AState Ty) :
     List Ty → List (Arg Ty) → List Held → Bool
   | [], [], [] => true
@@ -1162,6 +1171,7 @@ def argsMatch (c : Ctx Ty) (val : Valuation) (st store : Store) (act : ActId) (s
      | some ts' => (resolve sa p).any fun l => locHolds c.tc val st act l ts' h.base
      | none => false) &&
     boundedIn (fun q => q.holds c.tc val store act) p &&
+    variantsProved (fun q => q.holds c.tc val store act) p &&
     (resolvePlace c.tc c.body val store act p).any h.selects &&
     argsMatch c val st store act sa ts as hs
   | _, _, _ => false

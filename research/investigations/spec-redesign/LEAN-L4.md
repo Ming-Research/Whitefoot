@@ -1594,6 +1594,34 @@ both controls. In `rebindThenPass` the callee received the new target
 `y`. These checks cover ordinary calls and the argument typing interface.
 The update fixtures on this revision still expect frame disagreements.
 
+#### The active variant when selecting an argument
+
+The `proof` check on `c941b0d92` ([run 48977345466](https://github.com/Ming-Research/Whitefoot/actions/runs/48977345466/job/150641761720))
+reported no unrealized step for `replaceThenPassPayload eitherWord`.
+The fixture's program premises held. At function 0, node 1, `e` held
+variant 0 on entry. The row moved that value to `old`, assigned
+variant 1 to `e` and passed a reference to field 0 of variant 0.
+The field existed, but the callee received an integer where it
+expected `Slots<u8>`. Its frame first disagreed at function 1, node 0.
+With `eitherWindow` as the replacement, the same field existed,
+variant 0 still held at the call, every step realized its node, the
+frames agreed and the run exited with 0.
+
+`factsHoldAt` checks the variant fact at entry to the calling node.
+The fixture's `Lowered.pr` lists facts by function. The test makes
+no claim that the variant fact holds at every node of that function
+as `ProvesHolds` would require for that choice of answers.
+
+[REF-1] requires the variant when selecting a payload. The checker
+asks for a proof in `payloadRejection`. The machine's `stepRow` and
+the model's `selStep` both use the field number alone. Thus the
+selected places can agree even after the tag changes. The reference
+arm of `argsMatch` now applies `variantsProved` with `Query.holds` in
+the store left for the call. Like the bounds check, it examines the
+written path. Forwarding an already captured reference adds no
+payload step. `NoHoleObserved` uses the same predicate with the
+state's answers.
+
 ### Block H's instances in item 942
 
 The Lean model admitted two inputs that the draft excludes. The `proof`

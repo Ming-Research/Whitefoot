@@ -221,20 +221,6 @@ def WindowPartsSound : Prop :=
     (∀ i ∈ partOffsets .next n c, i ∈ partOffsets .free n c) ∧
     (∀ i ∈ partOffsets .last n c, i ∈ partOffsets .filled n c)
 
-section
-variable {Ty : Type} [DecidableEq Ty]
-
-/-- Whether the state proves, before each payload step of a place, that the
-enum there holds that variant (`Query.variant`), which a payload selection
-needs [STATE-2]. -/
-def variantsProved (pr : Query Ty → Bool) (p : RPlace Ty) : Bool :=
-  (List.range p.steps.length).all fun n =>
-    match p.steps[n]? with
-    | some (.payload v _) => pr (.variant (p.take n) v)
-    | _ => true
-
-end
-
 /-- WIN-1, line 3: in a realized run, every place that the run-time
 resolution (`resolvePlace`) of a subscript the first event of a node names
 selects holds a value, where the state proves the subscript below its base's
