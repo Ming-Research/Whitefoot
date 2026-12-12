@@ -623,7 +623,7 @@ item 864 takes every piece's. Sizes are guesses in Lean lines.
 | 870 | `Tables.lean` | `GrammarTablesBounded`, `GrammarStrongLL2`, as implications | `GrammarDataLiteral` | the strict check with its helper fields derived, timed in the kernel (24.5 s as the prototype); a raise of `proof-build` or `proof-build-cached` goes to the owner with that time | "The route for GRAM-1's analysis"; `first2?` and `follow2?` settle by counting | 2,500 to 3,000 |
 | 871 | `Shape.lean` | `DerivationStepsBounded`, `GrammarFollowsInhabited`, as implications | `GrammarDataLiteral`, `GrammarTablesBounded`, `TablesClosed` | the rank and witness lists checked natively | a rank on the positions whose other positions derive no token and a bound on empty derivations; a `FIRST_2` and a `FOLLOW_2` string of each nonterminal, in the order the rules and the start productions reach them ("Item 871's certificates") | 1,000 to 1,400 |
 | 872 | `Select.lean` | `TablesClosed`; `FirstSound`, `FollowSound`, `ArmChoiceExact`, as implications | `GrammarStrongLL2`, `GrammarTablesBounded` | nothing beyond item 504's run | a settled table is closed under each rule; a derivation's lookahead lies in its arm's rows and in no other arm's; a shaped token's symbols overlap pairwise | 1,800 to 2,200 |
-| 873 | `Lowering.lean`, `LoweringNames.lean` | `LoweringExact` | none | all 564 rules by place, then `decide +kernel` on distinct names (1.259 s) and separators (1.723 s), below | a decision's name determines its place, so its rules are its arms | 1,200 to 1,600 |
+| 873 | `Lowering.lean`, `LoweringNames.lean` | `LoweringExact` | none | all 564 rules by place, then `decide +kernel` on distinct names (1.259 s) and separators (1.723 s). All six proof stages fit their budgets with the temporary checks removed (below) | a decision's name determines its place, so its rules are its arms | 1,200 to 1,600 |
 | 874 | `Recognize.lean` | `RecognitionExact`, `GrammarUnambiguous`, as implications | `ArmChoiceExact`, `LoweringExact`, `DerivationStepsBounded`, `GrammarFollowsInhabited` | nothing beyond the joints' | the stack machine follows any lowered tree, so two trees of one sequence are both its output | 2,000 to 2,500 |
 | 875 | `Delivery.lean` | `DeliveryRecursionExact` | none | the generated families of `D2` and `D3` whole | induction on the tree, the fuel bounded by the tokens; a path list keeps each outcome once (`eraseDups`) | 1,800 to 2,500 |
 | 876 | `RenderLex.lean` | `RenderLexes` as an implication | `LexShaped`, `GrammarDataLiteral`, `GrammarTablesBounded`, `FirstSound`, `FollowSound`, `LoweringExact` | the token pairs the layout joins without a space and the grammar can place side by side | which tokens the layout joins, which pairs the grammar can put side by side, and that each such pair forms the same two tokens | 2,500 to 3,500 |
@@ -1005,7 +1005,8 @@ four invocations in the job ranged from 1,259 to 1,285 ms for distinct
 names and 1,714 to 1,743 ms for the separators. These times include
 elaboration. The temporary command reported them as errors.
 
-`Lowering.lean` uses no table computation. Induction on `Shapes` constructs
+`Lowering.lean` reasons about the indexing of rules without evaluating
+the indexed grammar in the kernel. Induction on `Shapes` constructs
 a forest for the symbols a fragment contributes to its parent. For a
 `+`, the first copy goes into the parent and the remaining copies use the
 same rules as a `*`. In the converse direction, the production name and
@@ -1013,6 +1014,21 @@ child indices in a decision name recover its unique EBNF node. Induction
 on expressions shows that each emitted rule preserves the reading of its
 left side there. Induction on a well-formed lowered tree then gives the
 source derivation of its flattening.
+
+Run 48963784116 on 2026-12-12 passed on fd0d40f09, with the temporary
+checks removed and `proof/Syntax.lean` unchanged from main. On the Xeon
+6975P-C, Lake built `LoweringNames` in 4.4 s and `Lowering` in 1.5 s.
+All stages finished within their Linux budgets in
+`.github/time-budgets.txt`.
+
+| Stage | Seconds | Budget in seconds |
+| --- | ---: | ---: |
+| `proof-coverage` | 0.70 | 10 |
+| `proof-build-cached` | 46.02 | 100 |
+| `proof-theorems` | 1.00 | 10 |
+| `proof-conformance` | 3.50 | 10 |
+| `proof-runs` | 24.12 | 45 |
+| `proof-syntax` | 3.20 | 10 |
 
 ### Item 875's proof
 
