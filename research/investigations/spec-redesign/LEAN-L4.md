@@ -2748,6 +2748,14 @@ and took 151.6 s of 125 s. `OwnershipCounterexamples` took 28 s,
 `OwnershipTesting` 5.1 s. The rebuilds differ in their cache inputs
 and do not isolate the cost of the segment cases.
 
+The [repeat on 5e1a7b913](https://github.com/Ming-Research/Whitefoot/actions/runs/49020114018/job/150779461656)
+again failed only the negative lawfulness example. On EPYC 7763 the
+wide rebuild selected 233 of 335 modules, 19 changed, and took 295.6 s
+of 235 s. `SyntaxProof.Select` took 109 s, `OwnershipCounterexamples`
+29 s, `SyntaxProof.DeliveryCore` 23 s, `CallSteps` 15 s and
+`OwnershipTesting` 5.1 s. The two builds on this commit had the same
+CPU model but different rebuild selections and budget rows.
+
 #### Descriptor references after the access corrections
 
 Merge `4147406ab` brought in `4cd1c7b8f`. The event check
@@ -2762,6 +2770,26 @@ and the shared restriction at the last event. A measure written
 after an initial dereference remains in the resolved path or cover
 suffix. This excludes the measure branch of the argument induction
 without requiring a new hypothesis on the call theorem.
+
+On `1538c41b7`, [static](https://github.com/Ming-Research/Whitefoot/actions/runs/49020117642/job/150779474329)
+passed. [Proof](https://github.com/Ming-Research/Whitefoot/actions/runs/49020117642/job/150779474049)
+built `CallSteps` and passed the theorem check. Six checks failed in
+`OwnershipCounterexamples`. The ring descriptor's position at path
+`[0]` did not give `some "u64"`. Both combined guards for `ringLenArg`
+failed. Separating the guards with the same expectations distinguishes
+the missing premises and frame disagreements from a step failure or
+an unsuccessful exit. Each of `ringSlotsArg`, `unusedSlotsArg` and
+`wordLenArg` missed both `callsTyped` and `measuresKept`. The direct
+checks of `lengthArgumentTyped` and both refusals of a projection as
+`Pair` passed. The dependent `OwnershipTesting` module could not run
+the revised segment examples in this build.
+
+The cached build on EPYC 7763 selected 85 of 335 modules, 8 changed,
+with an estimate of 76.065 s of 268.909 s. It took 158.3 s of 125 s.
+`OwnershipCounterexamples` took 30 s, `DerivationOrderTesting` 16 s,
+`CallSteps` 15 s and `Cover` 14 s. The earlier build on `5e1a7b913`
+with the same selection count reached a different failed module.
+These timings do not isolate the cost of the changed premises.
 
 ### Block H's instances in item 942
 

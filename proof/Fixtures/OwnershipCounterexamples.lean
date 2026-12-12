@@ -5142,8 +5142,9 @@ def enumWithFields : TypeCells T :=
 #guard !firstFieldTyped handleWithFields
 #guard !firstFieldTyped enumWithFields
 
-/-- Storage descriptor positions have the word type even if a field or
-variant cell also lists that position as a pair [TYPE-12, MSR-1]. -/
+/-- The ring holds a word at its length even when both the field and
+variant cells list a pair there [TYPE-12, MSR-1]. Check its typed
+position separately from the two ways to project a pair. -/
 def storageWithFields : TypeCells T :=
   { cells with
     fields := fun t => if t == "Ring<u64>" then ["Pair"] else cells.fields t
@@ -5154,7 +5155,8 @@ def pairProjectionTyped (tc : TypeCells T) (s : StepR T) : Bool :=
     [.ref (at_ "w" [s])] 0
 
 #guard fitsTy storageWithFields "Ring<u64>" ringHeadOne
-#guard typeAtPath storageWithFields "Ring<u64>" ringHeadOne [0] == some "u64"
+#eval expectEq "typed position of the ring's length"
+  (typeAtPath storageWithFields "Ring<u64>" ringHeadOne [0]) (some "u64")
 #guard !pairProjectionTyped { storageWithFields with variants := cells.variants } (.field 0)
 #guard !pairProjectionTyped { storageWithFields with fields := cells.fields } (.payload 0 0)
 
@@ -5335,8 +5337,11 @@ def unusedSlotsArg : Lowered :=
     prog := ringSlotsArg.prog.set 1
       { params := [("p", "u64", .ref)], nodes := [nd [retUnit] []] } }
 
-#guard premisesHold ringLenArg && realizedThroughout (checkRun ringLenArg)
-#guard ((checkRun ringLenArg).of "FrameAgrees").isEmpty && (checkRun ringLenArg).exit == some 0
+#guard judgedPremisesHold ringLenArg
+#eval expectEq "ringLenArg's missing premises" (premisesMissed ringLenArg) []
+#eval expectEq "ringLenArg's unrealized steps" ((checkRun ringLenArg).of "realizes") []
+#eval expectEq "ringLenArg's frame disagreements" ((checkRun ringLenArg).of "FrameAgrees") []
+#eval expectEq "ringLenArg's exit" (checkRun ringLenArg).exit (some 0)
 
 /-- Even matching the parameter type to the word cell cannot give a
 descriptor integer the shape of a pair. Test the typing premise alone
