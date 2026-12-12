@@ -86,7 +86,7 @@ premise.
 | 1 (item 817) | `Realizes.lean`, `References.lean`, `OwnProofs/Interface.lean`, `OwnProofs/Common.lean` | the six corrections of "Block D's instances", and the shared lemmas: a frame's agreement is the same under the valuations before and after a step of a realized run (`frameAgrees_of_capturesKept`), and the agreement of a frame and of the frames that wait depends on a machine only through its store, its trace and the frames' valuations | none |
 | 2, the skeleton | `OwnProofs/RowSteps.lean` | Proves `HeldFitsWithHoles` and derives `RowEventsAgree` from the eleven statements below by `rowEventsAgree_of_obligations` | parts 4 to 6 |
 | 3a (item 920), the steps' corrections | `Realizes.lean`, `OwnStatements.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowNext.lean` | the five corrections of the handoff (item 920's section below), the statement `CreateKeepsSuspended`, and the lemmas parts 3b and 3c share | none |
-| 3b, a step to a node of its function | `OwnProofs/RowNext.lean` | `GotoStepAgrees`, the transfer's edge to node 0 included; part 2's correction of a claim's write (item 1010), which it waited for, is merged | `RowEventsAgree`, E's `EdgeKeepsAgreement`, F's `SuspendedFramesAgree` |
+| 3b (item 1084), a step to a node of its function | `OwnProofs/RowNext.lean`, `OwnProofs/Joins.lean`, `Realizes.lean` | `gotoStepAgrees_of_obligations` derives `GotoStepAgrees`, including the transfer to node 0 | `RowEventsAgree`, E's `EdgeKeepsAgreement`, F's `SuspendedFramesAgree` |
 | 3c, a creation | `OwnProofs/RowCreate.lean` | `CreateStepAgrees` | `RowEventsAgree`, E's `EdgeKeepsAgreement`, F's `SuspendedFramesAgree` and `CreateKeepsSuspended`, part L1's `ReachableWellFormed` |
 | 4 (item 921), what a node's events establish | `OwnProofs/RowEstablished.lean` | `RowLiveFit`, `RowEntryTargetsFit` and `RowTemporariesFit` from `fitsAfter`, then `RowOwnersLive`, `RowEntriesApart`, `RowEntriesTyped`, `RowHeldWellFormed` (conjunct 9), `RowEntryHolder` and `RowLastBinding` | B's |
 | 5 (item 922), the judgment's soundness | `OwnProofs/RowInvalidation.lean` | `RowInvalidationSound` gives the absence of invalidation of the selected places and the range path at one access | B's, `OverlapSound` with its bounds read from the store |
@@ -121,11 +121,23 @@ What parts 3b and 3c need beside their premises, part 3a proves in
 store, trace and record; that no strand redirects a place, so a creation's
 handle lands on its node's binding; the state at the next node from the step
 clause at the machine reached; what does not change when the running frame
-moves within its function; and the valuations across the step. A transfer's
-node has no successor, so `EdgeKeepsAgreement` does not cover its edge to
-node 0: part 3b proves the entry's agreement from what a transfer leaves
-(`transferLeaves`, `entryHeld`) and the invariant's clauses on the argument
-temporaries, which part 3a's corrections make enough.
+moves within its function; and the valuations across the step.
+
+In part 3b an ordinary successor or backedge uses the row's output and
+`EdgeKeepsAgreement`. A self transfer has no such edge. Its row consumes
+the arguments and rebinds the parameters. The temporary, parameter and
+entry copy of each reference agree by `transferLeaves` and `entryHeld`.
+Each temporary supplies the targets' shapes and typed positions, even for
+a parameter absent from the effect row. The targets and range bases lie
+outside the activation, so the transfer's accesses preserve them. The
+induction for `reached_noRedirect_roots` also proves that populated roots
+exist, which turns a successful read into evidence of place existence.
+The corrected claim check below ensures the trace records the parameter's
+new binding. Together these facts establish agreement at `entryState`.
+`Joins.entry_transfer` carries it to the analysis's recorded input even
+when node 0 heads a loop. Both paths use the waiting-frame premise and
+transport the valuations to the machine reached. The theorem table leaves
+`GotoStepAgrees` open until the implication's premises are discharged.
 
 ## The frame invariant
 
@@ -1467,6 +1479,47 @@ after the creation's two writes with no exemption. Item 1082 proves it beside
 `SuspendedFramesAgree`, and `CreateStepAgrees` takes it.
 `createKeepsCallers` checks the instance `createBelowCaller`: the frame that
 waits agrees at the creation's step with its call's destination exempt.
+
+### A transfer that keeps an old reference without writing it (#1084)
+
+Can a claim that makes no update stand for the binding of a reference
+parameter after its scope ended? Compare three runs in
+`proof/Fixtures/OwnershipCounterexamples.lean`. In `twoKindsTransfer` the
+transfer writes the captured argument to `p`. In `claimedTransfer` a claim
+writes that same reference. In `claimKeepsParameter` the claim leaves the
+old value in place. All three should give the same target, but only the
+ordinary write establishes a fresh binding [FN-10, REF-2].
+
+The last run would show a gap in realization if every step realizes its
+node, the program meets the premises and its frames agree through the
+transfer's input, yet on re-entry the frame disagrees and `p` is invalid.
+If the claim already fails realization or the frame agrees on re-entry,
+this comparison gives no ground to change the transfer's checks.
+
+On `5ba0caff0`, [proof run 48982108574](https://github.com/Ming-Research/Whitefoot/actions/runs/48982108574/job/150657132915)
+failed the last check of `claimKeepsParameter`. The list of unrealized
+steps was empty. The preceding checks passed, including `entryHeld` after
+the transfer at function 1 node 2, the first frame disagreement at function
+1 node 0 and the invalid reference `p` there. The ordinary write ran clean
+and the claim writing the reference failed realization at the transfer.
+
+`execRow` records an access alone for the unchanged claim. The scope exit
+ended the old binding in the trace, and only the ordinary write records
+the new binding (`RowEvent.ofWrite`). In `stepActs` the claim has no written
+value to check, and `Ev.boundRefs` lists formations and selections but no
+parameter of a transfer. The check on the destination therefore misses
+this binding even though the store passes `transferLeaves` and `entryHeld`.
+
+The correction extends the destination check in `stepActs` to reference
+parameters at a transfer. An ordinary write of the captured reference
+records its binding even when the value is unchanged. This keeps scalar
+claims and avoids a separate scan of the trace for each parameter.
+
+On `113dc8e88`, [proof run 48986827127](https://github.com/Ming-Research/Whitefoot/actions/runs/48986827127/job/150672125563)
+passed with the same fixture as the failing run. The only unrealized step
+of `claimKeepsParameter` was function 1 node 2. The first disagreement
+and invalid `p` remained at function 1 node 0. The ordinary transfer and
+both scalar claims still realized their nodes.
 
 ### Block D's row at an atomic update
 
