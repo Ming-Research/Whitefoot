@@ -1078,7 +1078,7 @@ private theorem matched {tc : TypeCells Ty} {val : Valuation} {st : Store} {act 
 omit [DecidableEq Ty] in
 private theorem at_binding {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : ActId}
     {u : Access} {k : AccessKind} {y : String}
-    (h : accessMatches tc val st act none u ⟨k, [bindingLoc y], false⟩ = true) :
+    (h : accessMatches tc val st act none u ⟨k, [bindingLoc y], false, none⟩ = true) :
     u.kind = k ∧ u.place = Place.binding act y := by
   simp only [accessMatches, Bool.and_eq_true, List.any_cons, List.any_nil, Bool.or_false] at h
   exact ⟨beq_iff_eq.mp h.1.1.1,

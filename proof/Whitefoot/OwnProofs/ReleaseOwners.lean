@@ -704,8 +704,8 @@ variable {ok : String → Prop} {xs ys : List (SAccess Ty)}
 
 private theorem targets_nil : Targets (Ty := Ty) ok [] := by simp [Targets]
 
-private theorem targets_cons {k : AccessKind} {ls : List (Loc Ty)} {mark : Bool} :
-    Targets ok (⟨k, ls, mark⟩ :: xs) ↔
+private theorem targets_cons {k : AccessKind} {ls : List (Loc Ty)} {mark : Bool} {pl : Option (RPlace Ty)} :
+    Targets ok (⟨k, ls, mark, pl⟩ :: xs) ↔
     (k = .write → ∀ l ∈ ls, Joins.Allowed ok l.root) ∧ Targets ok xs := by
   simp [Targets]
 
