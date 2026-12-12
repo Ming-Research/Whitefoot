@@ -506,11 +506,13 @@ For the five columns, let H be the slowest build from nothing in the
 December 8 records for each CPU. The sources are the comments on
 `proof-build` in `.github/time-budgets.txt` and the cold rows in
 [`proof-build-rebuilds-2026-12-08.tsv`](../test-economy/proof-build-rebuilds-2026-12-08.tsv).
-Use the same historical ratios throughout, since only three columns
-have new readings of main. Scale the added seconds by H / 150.1 and
-add them to the slower of H and that CPU's new main readings. For a
-restored build, scale the largest paired reading of the whole rebuild
-by H / 220.9. That reading already includes rebuilding the importers.
+Use the same historical ratios throughout, since the new readings
+do not cover every CPU. Scale the added seconds by H / 150.1 and
+add them to the slower of H and that CPU's new main readings. For
+the Xeon 6975P-C the latter come from item 869's run 48963843126
+below (251.93 and 257.32 s on main at `4640f1df1`). For a restored
+build, scale the largest paired reading of the whole rebuild by
+H / 220.9. That reading already includes rebuilding the importers.
 All values below are in seconds, rounded after scaling.
 
 | CPU | H | Added | From nothing using H | From nothing including new readings / limit | Over main's build / limit |
@@ -519,13 +521,13 @@ All values below are in seconds, rounded after scaling.
 | EPYC 9V74 | 180.3 | 13.4 | 193.7 | 193.7 / 205 | 74.2 / 75 |
 | EPYC 9V45 | 150.1 | 11.1 | 161.2 | 239.3 / 170 | 61.7 / 75 |
 | Xeon 8573C | 222.8 | 16.5 | 239.3 | 366.7 / 235 | 91.7 / 100 |
-| Xeon 6975P | 147.0 | 10.9 | 157.9 | 157.9 / 205 | 60.5 / 100 |
+| Xeon 6975P | 147.0 | 10.9 | 157.9 | 268.2 / 205 | 60.5 / 100 |
 
-The builds from nothing on the EPYC 7763, EPYC 9V45 and Xeon 8573C
-call for a budget increase. Only the EPYC 9V45 has a measured branch
-time from nothing. There is no new main reading on the EPYC 9V74 or
-Xeon 6975P, so the two estimates below their limits still use the
-smaller December 8 model.
+The builds from nothing on the EPYC 7763, EPYC 9V45 and both Xeons
+call for a budget increase. Only the EPYC 9V45 has a measured time
+from nothing for this branch. There is no new main reading on the
+EPYC 9V74, so the one estimate below its limit still uses the smaller
+December 8 model. The comparison predates the merge of item 869.
 
 Ordinary restored builds can include other changes since the saved
 build. These fast checks used the same table proofs and fixture,
@@ -538,11 +540,14 @@ the check used to select the cached row.
 | 48969047024 | Xeon 6975P-C | 63 of 305 | 68.25 / 100 |
 | 48970723467 | EPYC 9V45 | 78 of 305 | 72.58 / 75 |
 | 48971042588 | EPYC 9V74 | 60 of 305 | 75.79 / 75 |
+| 48971426245 | EPYC 7763 | 60 of 305 | 96.89 / 100 |
 
 All five cached projections fit, but the EPYC 9V74 exceeded its
 limit by 0.79 s in run 48971042588. Its measured time takes precedence
 over the 74.2 s estimate in assessing that limit. The fast check
 reported the overrun and passed. On main an overrun fails the check.
+The repeat on the identical `proof/` tree (48971426245) ran on a
+different CPU, so it leaves the spread on the EPYC 9V74 unknown.
 
 A change to the shared files below the statements rebuilds most of the
 library with the cache restored. Item 504's change edits `Analysis.lean` and
