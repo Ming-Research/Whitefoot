@@ -677,18 +677,21 @@ def StepR.syms : StepR Ty → List Sym
 -- spec WIN-1 52d4f3ea111da7fb
 -- spec WIN-1 a8f113fb095a55e0
 -- spec WIN-1 a507234dfc3a8b6e
-/-- The shape of a storage value [WIN-1]. Each logical offset below `len`
-maps to a slot below `cap`. Exactly those slots hold values, except that
-the contents of slots named by `free` are unconstrained. A type with no
-window stores `cap = len`. -/
+/-- Whether a storage value of type `t` has the shape of [WIN-1], but at the
+slots `free` names, which may hold anything or nothing: of its `cap` logical
+slots, the initialized storage is exactly the `len` from `head`, so `len` is
+at most `cap`, each at the slot the subscript cell gives, and every other slot
+holds no value. A type with no window stores `cap = len`, so each of its `len`
+slots holds a value. The shape is the whole state of the window: no slot
+carries a tag, and a slot at a logical offset below `len` always holds a
+value. -/
 def windowShapedExcept (tc : TypeCells Ty) (t : Ty) (v : Owned) (free : Nat → Bool) : Bool :=
   match v with
   | .agg _ _ (.full (.int _ _ len) (.full (.int _ _ cap) (.full (.int _ _ head)
       (.full (.agg _ _ slots) .nil)))) =>
     let sub := tc.subscript t
     let filled := (offsets 0 len.toNat).map (sub.slot head.toNat cap.toNat)
-    decide (slots.length = cap.toNat) && decide (len.toNat ≤ cap.toNat) &&
-      ((tc.window t || len == cap) && filled.all (fun j => decide (j < cap.toNat))) &&
+    decide (slots.length = cap.toNat) && decide (len.toNat ≤ cap.toNat) && (tc.window t || len == cap) &&
       (List.range cap.toNat).all fun j =>
         free j ||
         match slots.get? j with

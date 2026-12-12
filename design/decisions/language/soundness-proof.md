@@ -179,6 +179,7 @@ Part L4's frame invariant says what entry bindings and argument temporaries pass
 ### decision l4-cell-lawfulness-is-a-realization-premise
 L4's `RealizesProgram` takes distinct parameter bindings and L3's `LawfulCells` with slots bounded by capacity, injective range, page and segment maps and disjoint primitive and handle types.
 - rejected: an agent proposed checking the slot bound in the fit of each stored value; the architect rejected it for the owner, because that traverses the logical offsets of every window again and changes every proof of fit.
+- rejected: an agent proposed keeping both the type table's proof and the check on each value; the architect rejected it for the owner, because the extra traversal repeats the bound that calls and reads already share.
 - rejected: an agent proposed a premise on each statement that reads the cells: the step, call and transfer obligations, the frame invariant and the theorem joining them; the owner rejected it, because about ten statements and a proved theorem would change, and each block writing beside them.
 - rejected: an agent proposed requiring distinct parameter bindings and disjoint primitive and handle types only for release and counting; the architect rejected it for the owner, because the shared premises let all proofs use both facts and the declaration and type tables establish each once.
 
@@ -190,10 +191,6 @@ Part L4 checks reference arguments for referent steps, storage and range element
 - rejected: an agent proposed assuming the active variant in the call proof alone; the architect rejected it for the owner, because other blocks could still select a field of the old variant and composition would have to change and recheck the proof's interface.
 - rejected: an agent proposed requiring consistent field lists throughout the type table; the architect rejected it for the owner, because checking layout at calls suffices and a global requirement would change parallel proofs and fixtures.
 - rejected: an agent proposed requiring an element type for every range origin throughout the type table; the architect rejected it for the owner, because checking each selection at calls covers empty ranges too and avoids changing the shared type assumptions of parallel proofs.
-
-### decision l4-storage-shape-bounds-each-mapped-slot
-Part L4 checks that every offset below a storage value's length maps to a slot within its capacity, even when an atomic update leaves a slot's contents pending.
-- rejected: an agent proposed proving the bound for every subscript implementation over all legal storage states; the architect rejected it for the owner, because one more traversal of the mapped slots in the model avoids new proofs for each storage type and fixture.
 
 ### decision l4-call-measures-use-the-storage-layout
 Part L4 checks a measure passed by reference against the storage's descriptor words and leaves the source type's declaration of that field to source typing.

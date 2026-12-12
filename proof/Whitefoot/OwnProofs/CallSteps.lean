@@ -1002,25 +1002,43 @@ private theorem TypedArgument.payload {p : RPlace Ty} {t u w : Ty} {n tag i : Na
     rw [he] at htag
     simpa [partTy, he, htag] using hi
 
+/-- The common slot check types the actual prefix. The tag may differ
+when the step uses offsets within an already selected range. -/
+private theorem TypedArgument.slotBase {p : RPlace Ty} {t u a : Ty} {n : Nat}
+    {s : StepR Ty} {sel : Sel} (ht : TypedArgument c t p)
+    (hs : p.steps[n]? = some s) (hb : s.baseTy? = some a)
+    (hp : ArgumentPoint c val store act (p.take n) u sel) :
+    (c.tc.elem u).isSome = true ∧ ((p.take n).formsRange = true ∨ u = a) := by
+  have slot : s.isSlot = true := by
+    cases s <;> simp [StepR.baseTy?] at hb <;> rfl
+  have useSlot : p.steps.any StepR.isSlot = true :=
+    List.any_eq_true.mpr ⟨s, List.mem_of_getElem? hs, slot⟩
+  have check := (slot_path_typed ht.storage useSlot).2 n (List.getElem?_eq_some_iff.mp hs).1
+  obtain ⟨w, hw, he, hbase⟩ := slot_base_typed check hs hb
+  have eq : u = w := Option.some.inj (hp.type.symm.trans hw)
+  subst w
+  exact ⟨he, hbase⟩
+
 /-- Even an empty selection has an element type at its written base. -/
 private theorem TypedArgument.element {p : RPlace Ty} {t u : Ty} {n : Nat}
     {s : StepR Ty} {sel : Sel} (ht : TypedArgument c t p)
     (hs : p.steps[n]? = some s) (he : s.selectsElems = true)
     (hp : ArgumentPoint c val store act (p.take n) u sel) :
     ∃ e, c.tc.elem u = some e := by
-  have hf := List.all_eq_true.mp ht.layout n (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hs).1)
-  apply Option.isSome_iff_exists.mp
-  cases s <;> simp [StepR.selectsElems] at he
-  all_goals simpa [hs, hp.type, StepR.selectsElems] using hf
+  have base : ∃ a, s.baseTy? = some a := by
+    cases s <;> simp [StepR.selectsElems] at he <;> exact ⟨_, rfl⟩
+  obtain ⟨a, hb⟩ := base
+  exact Option.isSome_iff_exists.mp (ht.slotBase hs hb hp).1
 
-omit [DecidableEq Ty] in
-/-- The logical bound yields an allocated, occupied slot. Injectivity
-alone only distinguishes the slot from those of other offsets. -/
+/-- The slot law gives allocation and the unexempted shape gives occupancy.
+Injectivity is only needed to distinguish different offsets. -/
 private theorem window_slot {tc : TypeCells Ty} {t : Ty} {v : Owned} {q : Place}
-    {len head cap k : Nat} (hw : windowShaped tc t v = true)
+    {len head cap k : Nat} (hl : LawfulCells tc) (he : (tc.elem t).isSome = true)
+    (hw : windowShaped tc t v = true)
     (hg : store.get? q = some (.owned v)) (hd : descriptor store q = some (len, head, cap))
     (hk : k < len) :
     ∃ w, v.at? [Layout.slots, (tc.subscript t).slot head cap k] = some w := by
+  have hj := hl.slot_lt t he head cap k (Nat.lt_of_lt_of_le hk (ov_shape_le hw hg hd))
   have hm : (tc.subscript t).slot head cap k ∈
       (offsets 0 len).map ((tc.subscript t).slot head cap) :=
     List.mem_map_of_mem (mem_offsets.mpr ⟨Nat.zero_le k, hk⟩)
@@ -1031,7 +1049,6 @@ private theorem window_slot {tc : TypeCells Ty} {t : Ty} {v : Owned} {q : Place}
   · simp [Owned.at?, Parts.get?, Layout.len, Layout.head, Layout.cap] at hd
     obtain ⟨rfl, rfl, rfl⟩ := hd
     simp only [Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hw
-    have hj := hw.1.2.2 _ hm
     have ho := hw.2 _ (List.mem_range.mpr hj)
     simp only [Bool.false_or] at ho
     split at ho
@@ -1467,23 +1484,24 @@ private theorem SubtreeAt.storage {len head cap : Nat} (h : SubtreeAt tc store r
   | _ => simp [Owned.at?] at hl
 
 private theorem SubtreeAt.slot {len head cap k : Nat} (h : SubtreeAt tc store rt t q)
-    (he : tc.elem t = some e) (hd : descriptor store q = some (len, head, cap)) (hk : k < len) :
+    (hl : LawfulCells tc) (he : tc.elem t = some e)
+    (hd : descriptor store q = some (len, head, cap)) (hk : k < len) :
     SubtreeAt tc store rt e (q.below [Layout.slots, (tc.subscript t).slot head cap k]) := by
   obtain ⟨v, hg, hw, fit⟩ := h.storage he hd
-  obtain ⟨w, hget⟩ := window_slot hw hg hd hk
+  obtain ⟨w, hget⟩ := window_slot hl (by simp [he]) hw hg hd hk
   refine h.project hg hget (fit _ w hget) ?_
   intro s z _
   cases s <;> simp [typeAtPath, he, hget]
 
 private theorem SubtreeAt.interval {len head cap lo hi : Nat} (h : SubtreeAt tc store rt t q)
-    (hl : LawfulSubscripts tc) (hinj : (tc.subscript t).injective = true)
+    (hl : LawfulCells tc) (hinj : (tc.subscript t).injective = true)
     (he : tc.elem t = some e) (hd : descriptor store q = some (len, head, cap)) (hb : hi ≤ len) :
     SelectionAt tc store rt t (.elems q (slotPlaces (tc.subscript t) q head cap (offsets lo hi))) := by
   obtain ⟨v, hg, hw, _⟩ := h.storage he hd
   have bound (k) (hk : k ∈ offsets lo hi) : k < len := Nat.lt_of_lt_of_le (mem_offsets.mp hk).2 hb
-  refine SelectionAt.slots hl hinj he ?_ (ov_offsets_nodup lo hi) ?_
+  refine SelectionAt.slots hl.1 hinj he ?_ (ov_offsets_nodup lo hi) ?_
   · exact fun k hk => Nat.lt_of_lt_of_le (bound k hk) (ov_shape_le hw hg hd)
-  · exact fun k hk => h.slot he hd (bound k hk)
+  · exact fun k hk => h.slot hl he hd (bound k hk)
 
 end
 
@@ -1495,14 +1513,7 @@ a list of already selected elements, never to a descriptor read. -/
 private theorem TypedArgument.storageAt {s : StepR Ty} {a : Ty} (ht : TypedArgument c t p)
     (hs : p.steps[n]? = some s) (hb : s.baseTy? = some a)
     (hp : ArgumentPoint c val store act (p.take n) u (.one q)) : u = a := by
-  have slot : s.isSlot = true := by
-    cases s <;> simp [StepR.baseTy?] at hb <;> rfl
-  have useSlot : p.steps.any StepR.isSlot = true :=
-    List.any_eq_true.mpr ⟨s, List.mem_of_getElem? hs, slot⟩
-  have check := (slot_path_typed ht.storage useSlot).2 n (List.getElem?_eq_some_iff.mp hs).1
-  obtain ⟨w, hw, _, hbase⟩ := slot_base_typed check hs hb
-  exact (Option.some.inj (hp.type.symm.trans hw)).trans
-    (hbase.resolve_left (single_not_range hp.selection))
+  exact (ht.slotBase hs hb hp).2.resolve_left (single_not_range hp.selection)
 
 private theorem TypedArgument.fieldAt (ht : TypedArgument c t p)
     (hs : p.steps[n]? = some (.field i)) (hp : ArgumentPoint c val store act (p.take n) u (.one q))
@@ -1530,7 +1541,7 @@ private theorem TypedArgument.measureAt (ht : TypedArgument c t p)
   exact h.measure he hpr hh hi hw
 
 private theorem TypedArgument.indexAt {a : Ty} {k : Sym} {sel : Sel} (ht : TypedArgument c t p)
-    (arg : SelectedArgument c val st store act sa p v)
+    (arg : SelectedArgument c val st store act sa p v) (hlaw : LawfulCells c.tc)
     (hs : p.steps[n]? = some (.index a k)) (hp : ArgumentPoint c val store act (p.take n) u (.one q))
     (hw : stepTy c.tc u (.index a k) = some w)
     (hsel : selStep c.tc val store (.one q) (.index a k) = some sel)
@@ -1546,7 +1557,7 @@ private theorem TypedArgument.indexAt {a : Ty} {k : Sym} {sel : Sel} (ht : Typed
     have en : len = n' := Option.some.inj (hl.symm.trans (ov_desc_words hd).1)
     subst n'
     simp [selStep, hd, slotPlaces] at hsel
-    exact ⟨_, hsel.symm, h.slot (e := w) hw hd hk⟩
+    exact ⟨_, hsel.symm, h.slot (e := w) hlaw hw hd hk⟩
 
 end
 
@@ -1620,7 +1631,7 @@ private theorem TypedArgument.rangeAt (ht : TypedArgument c t p)
     subst m
     simp [selStep, hd] at hx
     subst sel
-    exact h.interval hl.1 (range_injective hl hr hs) he hd hb
+    exact h.interval hl (range_injective hl hr hs) he hd hb
 
 private theorem TypedArgument.segmentAt (ht : TypedArgument c t p)
     (hl : LawfulCells c.tc) (hr : selectorRejection c p = none)
@@ -1656,7 +1667,7 @@ private theorem TypedArgument.segmentAt (ht : TypedArgument c t p)
       subst m
       simp [selStep, hd, hg, hm] at hx
       subst sel
-      exact h.interval hl.1 hinj he hd hb
+      exact h.interval hl hinj he hd hb
 
 end
 
@@ -1706,7 +1717,7 @@ private theorem TypedArgument.advance {s : StepR Ty} (ht : TypedArgument c t p)
     cases sel with
     | elems b es => exact SelectionAt.offset h hw hx
     | one q =>
-      obtain ⟨r, rfl, hq⟩ := ht.indexAt arg hs hp hw hx h
+      obtain ⟨r, rfl, hq⟩ := ht.indexAt arg hl hs hp hw hx h
       exact hq
   | range a lo hi =>
     have ew : u = w := Option.some.inj hw
@@ -1738,7 +1749,7 @@ private theorem TypedArgument.advance {s : StepR Ty} (ht : TypedArgument c t p)
         obtain ⟨len, head, cap⟩ := d
         simp [selStep, hd] at hx
         subst sel'
-        exact SubtreeAt.interval h hl.1 (page_injective hl hsel hs) he hd (Nat.min_le_right _ _)
+        exact SubtreeAt.interval h hl (page_injective hl hsel hs) he hd (Nat.min_le_right _ _)
   | segAll a =>
     have ew : u = w := Option.some.inj hw
     subst w
@@ -1755,7 +1766,7 @@ private theorem TypedArgument.advance {s : StepR Ty} (ht : TypedArgument c t p)
         obtain ⟨len, head, cap⟩ := d
         simp [selStep, hd] at hx
         subst sel'
-        exact SubtreeAt.interval h hl.1 hinj he hd (Nat.le_refl _)
+        exact SubtreeAt.interval h hl hinj he hd (Nat.le_refl _)
 
 /-- The start skips exactly the referent step, if present. All later
 prefixes are typed in the same store in which the call takes its arguments. -/

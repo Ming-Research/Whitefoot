@@ -592,9 +592,9 @@ def argumentMeasuresTyped (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) : Bo
 /-- The base of an ordinary field must use the struct fields in `fitsF`
 [TYPE-2]. A payload's tag is checked at selection, which also requires
 an aggregate. Neither kind of field can select a storage descriptor
-word or the slots [TYPE-12]. A range needs an element type even if
-empty [TYPE-8, REF-4]. Check the type at the prefix, including when
-the step selects offsets in a captured range. -/
+word or the slots [TYPE-12]. The shared `stepsTyped` check supplies
+the element type at each slot prefix, even for an empty range or a
+slice of a captured range [TYPE-8, REF-4]. -/
 def argumentLayoutTyped (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) : Bool :=
   (List.range p.steps.length).all fun n =>
     match p.steps[n]? with
@@ -603,9 +603,7 @@ def argumentLayoutTyped (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) : Bool
         !tc.primitive t && !tc.handle t && (tc.elem t).isNone && (tc.variants t).isEmpty
     | some (.payload ..) =>
       (b.placeTy tc (p.take n)).any fun t => (tc.elem t).isNone
-    | some s =>
-      !s.selectsElems || (b.placeTy tc (p.take n)).any fun t => (tc.elem t).isSome
-    | none => true
+    | _ => true
 
 /-- A written reference argument follows a reference binding exactly once
 at the root [TYPE-7, REF-1]. This includes forwarding the reference itself.
@@ -621,9 +619,9 @@ def argumentReferentTyped (b : Body Ty) (p : RPlace Ty) : Bool :=
 /-- Whether a call's arguments are one for each parameter of the callee's
 body `cb` from parameter `off` on, each of the parameter's mode, a reference
 argument following its root's binding mode (`argumentReferentTyped`),
-using each storage's own slot map (`stepsTyped`), borrowing only
+using typed slots and range elements (`stepsTyped`), borrowing only
 descriptor words as measures (`argumentMeasuresTyped`), selecting
-fields and ranges of the right layout (`argumentLayoutTyped`) and naming a place
+fields of the right layout (`argumentLayoutTyped`) and naming a place
 of a type the parameter takes (`tyAgrees`). -/
 def argsTyped (tc : TypeCells Ty) (b cb : Body Ty) (args : List (Arg Ty)) (off : Nat) : Bool :=
   args.length + off == cb.params.length &&

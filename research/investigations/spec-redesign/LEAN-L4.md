@@ -2219,6 +2219,33 @@ a caller without a destination. Restoring a destination after the pop
 remains open. The table still lists `CallEntryAgrees` and `ReturnAgrees`
 as open.
 
+#### Sharing the slot law between calls and reads
+
+The capacity law now belongs to the type table for both proofs. This
+removes the reason for checking every stored value's mapped offsets
+separately. In `window_slot`, the descriptor and shape give
+`len ≤ cap` by `ov_shape_le`. For `k < len`, the element cell and
+`LawfulCells.slot_lt` give a physical slot below capacity. Membership
+in the mapped offsets and the occupancy check with no pending contents
+then supply the value. Injectivity serves the separate proof that the
+elements of a range are distinct.
+
+After merging `a5d35a2ff`, the comparison at `45e2adc2a` keeps the
+extra traversal and changes the guards. They require the shifted
+call's shape and individual steps to pass in isolation, just as in
+`offsetRead`, and the shared law to exclude the shifted map.
+The unshifted maps must meet the law with either choice of element
+cell. These observations use the named predicates on lowered machine
+states and do not establish all premises of `RealizesProgram`.
+
+The empty three-word range must reach a successful call control and
+pass `stepActs` but fail `callArgsMatch` and `stepLeaves`. The array
+control must still realize the call. The shared `slotStepTyped` checks
+the actual prefix even on a reslice. `TypedArgument.slotBase` uses
+`slot_base_typed` for both that element fact and the descriptor tag.
+The call-specific layout check still covers fields and payloads on
+paths with no slot step.
+
 ### Block H's instances in item 942
 
 The Lean model admitted two inputs that the draft excludes. The `proof`
