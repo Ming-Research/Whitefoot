@@ -162,6 +162,9 @@ import Whitefoot.OwnProofs.CallSteps
 import Whitefoot.OwnProofs.Waiting
 import Whitefoot.OwnProofs.Consequences
 import Whitefoot.OwnProofs.Handles
+import Whitefoot.OwnProofs.ReleaseOwners
+import Whitefoot.OwnProofs.HandleCount
+import Whitefoot.OwnProofs.TerminalHandles
 import Whitefoot.Numeric
 import Whitefoot.Float
 import Whitefoot.Ops
