@@ -158,7 +158,7 @@ theorem Realized.StepFrom.control {rest : List (Frame P)} {ctl : Control P}
     rw [hreach] at hss
     simpa only [Machine.afterRow, hs, hr] using hss
   · unfold stepBy at hstep
-    rw [hss] at hstep
+    simp only [hss] at hstep
     split at hstep
     · exact (Option.some.inj hstep).symm
     · cases hstep
@@ -178,7 +178,8 @@ theorem returnAgrees_last {r : Option Owned} (h : R.StepFrom m s st m')
   repeat' split at hc
   all_goals cases hc
   · simp [Realized.AllAgree, commit, Machine.emit, hrec]
-  · refine ⟨hrec, fun _ t u hu => ?_⟩
+  all_goals
+    refine ⟨hrec, fun _ t u hu => ?_⟩
     unfold Machine.strand? at hu
     have hu' := List.mem_of_find?_eq_some hu
     simp [commit, Machine.setStrand, hstr] at hu'
