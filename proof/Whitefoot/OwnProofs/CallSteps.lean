@@ -1109,7 +1109,8 @@ private theorem window_slot {tc : TypeCells Ty} {t : Ty} {v : Owned} {q : Place}
     split at ho
     · rename_i w hget
       exact ⟨w, by simp [Layout.slots, Owned.at?, Parts.get?, hget]⟩
-    · simp [List.contains_iff_mem.mpr hm] at ho
+    · rw [List.contains_iff_mem.mpr hm] at ho
+      cases ho
     · cases ho
   · cases hw
 
@@ -1134,7 +1135,11 @@ private theorem ReferenceAt.slots {tc : TypeCells Ty} {rt : Root → Option Ty}
     refine ⟨List.all_eq_true.mpr ?_, distinct_of_nodup (ov_slotPlaces_nodup hl hinj q head cap hb hn)⟩
     intro p hp
     obtain ⟨j, rfl⟩ := ov_slotsOf_slotPlaces _ _ _ _ _ p hp
-    simp [Place.below, List.getLastD]
+    have last (xs : Path) : (xs ++ [Layout.slots, j]).getLastD 0 = j := by
+      induction xs with
+      | nil => rfl
+      | cons x xs ih => cases xs <;> exact ih
+    exact beq_iff_eq.mpr (congrArg (fun k => q.below [Layout.slots, k]) (last q.path).symm)
   · intro p hp
     obtain ⟨k, hk, rfl⟩ := List.mem_map.mp hp
     exact ht k hk
