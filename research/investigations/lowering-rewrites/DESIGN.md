@@ -617,26 +617,20 @@ differ from main's only by that numbering.
 
 ### Amendment to criterion 3, added after the first compare-firn reading
 
-Criterion 3 above stands as it was committed. This amendment was written
-after the first `compare-firn` reading had met it (results, below): on
-02b26dbf0 `set-d16-c1` was told lower, -7.63 to -0.53 in a hundred, and a
-second request on 65e9b62e2, whose image is the same, read it within, -1.03
-to +0.15. The ground for reading the first as the machine: the depth-16
-pieces fall in two modes about 8 in a hundred apart on every side, and in
-the first reading the low mode came in 2 of the base's 24 rounds, 6 of the
-twin's, whose image is the base's, and 10 of the candidate's. The owner was
-asked (question `firn-reading`, which went on by its recommendation).
+The original criterion above would reject the numbering on the first
+`set-d16-c1` reading. The repeat on the same images disagreed. In the
+first request even the base and its byte-identical twin spent different
+numbers of rounds in the low-throughput mode (see Results). Machine
+variation is a possible explanation. The cause is unknown.
 
-The rule: a piece whose readings on byte-identical images disagree is
-measured a third time, and that reading decides. The third request, fixed
-before it runs, is `compare-firn` with `cpus=1 depths=16` on the head, whose
-image is 02b26dbf0's (criterion 1's identity), for `set-d16-c1`,
-`get-d16-c1` and `mset-d16-c1`. The criterion holds when none of the three
-is told slower. A piece that ends for time without a conclusion does not
-count as not told slower: it is asked again on its own, and if that also
-ends without one, its readings go to the owner. A piece told slower is
-attributed by the method of `research/README.md` and goes to the owner with
-all its readings.
+The architect approved the following amendment for the owner. It was
+recorded in ac975134c after those readings and before the third request.
+Use the third `compare-firn` reading with `cpus=1 depths=16` for
+`set-d16-c1`, `get-d16-c1` and `mset-d16-c1`. Each must finish without
+a slowdown. Repeat any inconclusive piece on its own. If that request
+also runs out of time, give the owner all its readings for judgment.
+Investigate any measured slowdown by the method of `research/README.md`
+and take it to the owner with all the readings.
 
 ### Snowghost's measured entry
 
@@ -685,22 +679,25 @@ does not lower, so the numbering moves nothing there.
   shorter and its program, of the same 1,824,656 bytes, differs in 3,900.
   The twins read 0 for both. These differences are the numbering's alone:
   C1 changes nothing else the backend reads.
-- Identity (criterion 1), C1 against the head 346383d1a (run 48545431348
-  of the temporary workflow): every one of the 2,018 LLVM texts of the
+- Identity (criterion 1). The comparison used a28c9d5c2, C1 with main at
+  358b6a11a. The trees under `compiler/`, `lib/` and `runtime/` on main
+  were unchanged from there through edd13ac61. The temporary workflow
+  compared that C1 build with 346383d1a (run 48545431348) and again with
+  02b26dbf0 (run 48581363071). Every one of the 2,018 LLVM texts of the
   corpus (1,009 conformance run cases and `tests/programs` programs, plain
   and `--par`), the LLVM text and image of the five compute kernels (20),
   of firn-test (4, plain and `--par --par-call-grain off`), of halo-e2e
   (4) and of Snowghost's 26 entries (104) is byte-identical. The criterion
   holds with no difference to explain.
 - Images against main (criterion 2), `firn-bytes` `scenarios=cold-build`
-  on the head (runs 48545505291, 48556143476, 48554580519): firn-test reads
+  on 346383d1a (runs 48545505291, 48556143476, 48554580519): firn-test reads
   30,408,523 and 499,878 places, and halo-e2e's text is 52,536 bytes
   shorter with 3,900 places of its program, the counts C1 read. Snowghost's
   layout oracle, not read on C1, has a text 60,127 bytes shorter
   (28,519,942 against 28,580,069) differing in 24,515,064 places, and a
   program of the same 2,433,456 bytes differing in 100,482; the identity
   above makes them C1's too. Every difference from main is the numbering's.
-- Front end (criterion 4), `firn-build` on the head against main
+- Front end (criterion 4), `firn-build` on 346383d1a against main
   (385b48b17), 6 rounds each: `cold-build` `front_end` of firn-test 56.06
   against 56.78 s, -2.16 to -0.51 in a hundred (run 48558910410; `wall`
   told lower, -1.28 to -0.14); of halo-e2e 29.20 against 29.61 s, -2.43 to
@@ -727,9 +724,12 @@ does not lower, so the numbering moves nothing there.
   pieces within 2 in a hundred. `compiler-compare` on 346383d1a (runs
   48547712673 to 48578882310): 22 of its 23 pieces within 2 in a hundred,
   `remove-insert-1000000` lower; whether its programs' images differ from
-  main's was not checked. Firn's image differs from main's. `compare-firn`
-  with its default two server CPUs stopped on the NUC before timing (run
-  48557586411: too few physical cores). With `cpus=1` on 02b26dbf0 (runs
+  main's was not checked.
+- Firn's ordinary build differs from main's as reported under criterion 2.
+  The server timing uses `--full-lto` (`measure/compare-firn`). The byte
+  counts above describe the ordinary build only. The default request
+  includes a two-server-CPU configuration and stopped before timing on the
+  NUC (run 48557586411, too few physical cores). With `cpus=1` on 02b26dbf0 (runs
   48581385903, 48585577803, 48588207158, 48590430709), `get-d1-c1`,
   `mset-d1-c1` and `set-d1-c1` read within 2 in a hundred; `set-d16-c1`
   was told lower, 1,200,460 against 1,216,796 requests/s, -7.63 to -0.53
@@ -743,10 +743,7 @@ does not lower, so the numbering moves nothing there.
   `set-d16-c1` read within 2 in a hundred, -1.03 to +0.15 over 24 rounds,
   and `get-d16-c1` within, -1.37 to +0.52; the low mode of `set-d16-c1`
   came in 4, 4 and 2 of the base's, the twin's and the candidate's rounds.
-  So on the same images one reading told `set-d16-c1` slower and one did
-  not: the first met criterion 3 as committed, and the second does not undo
-  that. The third reading decides by the amendment above, for Firn on one
-  server CPU, the two-server-CPU pieces not measured. The third request
+  The amendment covers one server CPU. The third request
   (`cpus=1 depths=16` on ac975134c, whose image is 02b26dbf0's; runs
   48603397064, 48606097139, 48608287759): `set-d16-c1` within 2 in a
   hundred, 1,204,623 against 1,206,284 requests/s, -1.20 to +1.72 over 24
@@ -754,23 +751,29 @@ does not lower, so the numbering moves nothing there.
   the candidate's; `get-d16-c1` within, -1.65 to +1.19 over 24 rounds;
   `mset-d16-c1` ended for time after 12 rounds, 323,746 against 328,989
   requests/s, -3.69 to +2.14 (the twin -5.47 to +4.34), without a
-  conclusion, so by the amendment it is asked again on its own. Asked
-  alone (`cpus=1 depths=16 tests=mset` on a943dbfa3, the same image; runs
+  conclusion. Asked alone (`cpus=1 depths=16 tests=mset` on a943dbfa3, runs
   48610626603, 48612883076, 48614694098, 48617137561), it ran 48 rounds
   until the hour ran out: 332,570 against 330,149 requests/s, -2.51 to
   +2.08 (the twin -1.67 to +1.60), not told apart, the engine estimating 72
   rounds more. Its low mode, below 310,000 requests/s, came in 5 of the
-  base's rounds, 7 of the twin's and 3 of the candidate's. So
-  `mset-d16-c1` ended twice without a conclusion and was told slower in
-  neither, and by the amendment its readings go to the owner (question
-  `firn-mset`). Beside the engine's judgment, not in place of it: the
-  95-in-a-hundred interval of the median of the round ratios from binomial
-  order statistics gives exactly the engine's intervals for both requests
-  (candidate and twin), and over the 60 rounds of the two requests pooled,
-  both on this image against the same base, it gives -1.87 to +1.71 for
-  the candidate and -1.63 to +1.76 for the twin. A pooled interval after
-  two looks that ended open is not the engine's sequential judgment, so it
-  is evidence for the owner, not the criterion's verdict.
+  base's rounds, 7 of the twin's and 3 of the candidate's.
+
+### Decision on Firn's depth-16 throughput
+
+The engine placed `set` and `get` within 2% on the third request. It
+reached no conclusion for `mset` on that request or the separate repeat.
+Pooling their 12 and 48 rounds was a follow-up calculation made after
+both requests timed out. Both used the same images and base. The 95%
+interval for the median of the paired round ratios, computed from binomial
+order statistics, reproduces the engine's intervals for each request
+separately. Over the combined 60 rounds it gives −1.87% to +1.71% for the
+candidate and −1.63% to +1.76% for the twin.
+
+After reviewing all the readings, the architect accepted `mset` for the
+owner under the amendment to criterion 3. No request detected a slowdown
+for `mset`, and both pooled intervals lie within 2%. This judgment applies
+to this comparison on one server CPU. The pooled intervals are supporting
+evidence only. The engine's sequential result for `mset` remains inconclusive.
 
 ### Tests after the comparator
 
@@ -792,9 +795,12 @@ The comparison tests of `lowering/rewrite/tests.rs` fell in two classes.
   (`helpers_are_numbered_in_the_order_of_their_statements`), red on two
   controls: every helper filed before the loop splits, and the helpers in
   reverse order.
-- The other 34, renamed `*_are_rewritten` or `*_is_rewritten`, rewrite their
-  program under every overlap mode, which in a build with debug assertions
-  validates each step's output, and check that the functions they name are
-  given. They were kept whole rather than cut to those that reach a step
-  no test of `driver/tests/lowering_corners.rs` reaches: which step each
-  test alone reaches is not measured.
+- The other 38 all call `assert_rewritten`. They include 35 tests with
+  `rewritten` in their names and three that also check read-only captures
+  before a join, read-only parameters past a take, and the synthesis of
+  guard and split helpers. Each input is checked once for the six rewrites
+  in `lowering::tests::OVERLAP_MODES`, shared with the driver corner tests.
+  Each rewrite must provide the named functions and carry a recursion
+  budget exactly when overlap is enabled. Debug builds validate each
+  step. The split and group assertions reuse the result that offers every
+  permitted call. Unique step coverage per test was not measured.

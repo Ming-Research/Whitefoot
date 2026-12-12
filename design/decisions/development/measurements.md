@@ -26,10 +26,10 @@ A measurement does not record where a kernel's data is mapped or set a kernel as
 - rejected: an agent proposed keeping the mapping record and reporting a data-placement flag as an extra metric; the owner rejected it, because the script would keep strace and its record logic, and each slice's preparation would add a kernel record.
 
 ### decision compiler-build-is-measured-on-the-downstream-programs
-The compiler's build, the Firn server's speed and Firn's check are measured on Firn's `firn-test`, Halo's end-to-end program and Snowghost's layout oracle at pinned commits, one source for all sides.
+Build measurements use pinned sources for Firn's `firn-test`, Halo's end-to-end program and Snowghost's layout oracle, with the same `firn-test` for server speed and check time.
 - replaced: Measuring this repository's own copy of Firn, `apps/firn`, for the server's speed and check time was on main; the owner changed it, because 28 of its 30 files differed from Firn-wf's, and a move of the language's rules would move one program twice.
 - rejected: an agent proposed fetching the newest commit of each downstream's default branch on every run; the owner rejected it, because two runs then measure different sources and cannot be compared, and a downstream that breaks fails the whole measurement.
-- rejected: an agent proposed timing Snowghost's build once, in a temporary workflow on hosted machines with the two compilers alternating; the owner rejected it, because hosted noise of a few percent may hide an expected change of about 3%, and the criterion would have to be loosened.
+- rejected: an agent proposed timing Snowghost once on hosted machines, alternating the two compilers; the architect rejected it for the owner, because noise of a few percent could hide the expected 3% change and require a looser criterion.
 
 ### decision firn-measurements-stop-on-no-limit-of-their-own
 The firn-build and firn-bytes scripts time each step and note a prepare call's seconds in the run's step summary; they stop on no limit of their own, so the engine cancels a request past `too_long`.
