@@ -2402,11 +2402,18 @@ runs and at the call only in the control. The update arm of
 `callArgsMatch` now applies `variantsProved` to the written path
 in the same store as `resolvePlace`. It reads each enclosing tag
 even when the take has left the leaf empty. A captured reference
-retains its original selection. The comparison requires the
-changed-variant call to fail at node 1 and the same-variant call to
-continue to realize. The return proof needs the original tag checks
-in `ResultSite` and still has to show that intervening steps keep
-the destination suitable for the write.
+retains its original selection.
+
+The [repeat on `b271c7b79`](https://github.com/Ming-Research/Whitefoot/actions/runs/49007717807/job/150739148732)
+failed the same guard. [Proof and static on `d5fd48027`](https://github.com/Ming-Research/Whitefoot/actions/runs/49007714301)
+passed with the fixture unchanged. The changed-variant call still
+passes `stepActs` but fails realization at function 0 node 1 through
+the added check in `callArgsMatch` in `stepLeaves`. The same-variant
+call realizes and its caller agrees on resumption. Lean checked
+`savedResult`, which derives the tag checks in `ResultSite` from the
+original call, and the shared field and payload lemmas on
+`ArgumentPoint`. Preserving the destination through intervening steps
+and restoring agreement after the result write remain open.
 
 #### Cost of checking the call witnesses
 
@@ -2442,9 +2449,24 @@ the timing comparison. All three selected 79 of 325 modules with
 | [b99a8b18b](https://github.com/Ming-Research/Whitefoot/actions/runs/49006640331/job/150735690424) | Xeon Platinum 8573C | 102.6 / 100 | 18 | 12 | 8.3 |
 | [b271c7b79](https://github.com/Ming-Research/Whitefoot/actions/runs/49006637589/job/150735681518) | Xeon Platinum 8573C | 117.2 / 100 | 21 | 14 | 9.5 |
 
-The separate and shared checks ran on different CPU models.
-These measurements do not isolate a cause for the overruns or
-show a saving from sharing.
+The three repeats and the corrected payload build used the same
+module counts and estimates as above.
+
+| Proof job | CPU | Cached build / budget (s) | OwnershipCounterexamples (s) | DerivationOrderTesting (s) | CallSteps (s) |
+| --- | --- | --- | --- | --- | --- |
+| [7a4cbd86c](https://github.com/Ming-Research/Whitefoot/actions/runs/49007721698/job/150739159414) | EPYC 7763 | 145.1 / 125 | 27 | 17 | 11 |
+| [b99a8b18b](https://github.com/Ming-Research/Whitefoot/actions/runs/49007724161/job/150739167669) | EPYC 9V74 | 113.8 / 75 | 19 | 11 | 7.8 |
+| [b271c7b79](https://github.com/Ming-Research/Whitefoot/actions/runs/49007717807/job/150739148732) | EPYC 7763 | 138.6 / 125 | 26 | 17 | 10 |
+| [d5fd48027](https://github.com/Ming-Research/Whitefoot/actions/runs/49007714301/job/150739138064) | EPYC 7763 | 139.6 / 125 | 26 | 17 | 10 |
+
+The separate checks ran on EPYC 9V45 and 7763, the shared checks
+on Xeon Platinum 8573C and EPYC 9V74. Neither CPU model from the
+baseline recurred on the revision changing only the evaluation.
+The other 7763 jobs also changed the fixture or model. The comparison
+is inconclusive, so the eight cases keep their separate guards and
+original fuel. All the cached builds exceeded their budgets. No
+measurement isolated a cause and this work leaves the budgets and
+cache classification unchanged.
 
 ### Block H's instances in item 942
 

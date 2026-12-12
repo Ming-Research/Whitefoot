@@ -4839,15 +4839,9 @@ def pointsToField (L : Lowered) (x : String) (present : Bool) : Bool :=
     heldTargets m.store (.binding f.act "p") == [q] && m.store.placeExists q == present
   | none => false
 
-/-- Check all three observations on the same run of a successful call. -/
-private def checkCallControl (name : String) (L : Lowered) : IO Unit :=
-  let r := checkRun L
-  expectEq (name ++ "'s unrealized steps, frame disagreements and exit")
-    (r.of "realizes", r.of "FrameAgrees", r.exit) ([], [], some 0)
-
-#guard premisesHold throughPairArg
+#guard premisesHold throughPairArg && realizedThroughout (checkRun throughPairArg)
 #guard pointsToField throughPairArg "x" true
-#eval checkCallControl "throughPairArg" throughPairArg
+#guard ((checkRun throughPairArg).of "FrameAgrees").isEmpty && (checkRun throughPairArg).exit == some 0
 #guard judgedPremisesHold missingDerefArg && realizedThroughout (checkRun missingDerefArg)
 #guard pointsToField missingDerefArg "r" false
 #eval expectEq "missingDerefArg's first frame disagreement"
@@ -4922,7 +4916,9 @@ def windowAtCall (L : Lowered) : Bool :=
 #guard factsHoldAt (replaceThenPassPayload eitherWindow) (· == 1)
 #guard windowAtCall (replaceThenPassPayload eitherWindow)
 #guard pointsToField (replaceThenPassPayload eitherWindow) "e" true
-#eval checkCallControl "replaceThenPassPayload eitherWindow" (replaceThenPassPayload eitherWindow)
+#guard realizedThroughout (checkRun (replaceThenPassPayload eitherWindow))
+#guard ((checkRun (replaceThenPassPayload eitherWindow)).of "FrameAgrees").isEmpty
+#guard (checkRun (replaceThenPassPayload eitherWindow)).exit == some 0
 
 #guard premisesHold (replaceThenPassPayload eitherWord)
 #guard factsHoldAt (replaceThenPassPayload eitherWord) (· == 1)
@@ -4999,7 +4995,9 @@ def argSlotAt (L : Lowered) (slot : Nat) (full : Bool) : Bool :=
 
 #guard premisesHold (ringArg "Ring<u64>")
 #guard argSlotAt (ringArg "Ring<u64>") 1 true
-#eval checkCallControl "ringArg Ring<u64>" (ringArg "Ring<u64>")
+#guard realizedThroughout (checkRun (ringArg "Ring<u64>"))
+#guard ((checkRun (ringArg "Ring<u64>")).of "FrameAgrees").isEmpty
+#guard (checkRun (ringArg "Ring<u64>")).exit == some 0
 
 #guard judgedPremisesHold (ringArg "Slots<u64>")
 #guard argSlotAt (ringArg "Slots<u64>") 0 false
@@ -5017,7 +5015,9 @@ def rangeOffsetArg : Lowered :=
 
 #guard premisesHold rangeOffsetArg
 #guard argSlotAt rangeOffsetArg 1 true
-#eval checkCallControl "rangeOffsetArg" rangeOffsetArg
+#guard realizedThroughout (checkRun rangeOffsetArg)
+#guard ((checkRun rangeOffsetArg).of "FrameAgrees").isEmpty
+#guard (checkRun rangeOffsetArg).exit == some 0
 
 /-! ### Storage selections under abstract subscript and element cells
 
@@ -5143,8 +5143,8 @@ def unusedSlotsArg : Lowered :=
     prog := ringSlotsArg.prog.set 1
       { params := [("p", "u64", .ref)], nodes := [nd [retUnit] []] } }
 
-#guard premisesHold ringLenArg
-#eval checkCallControl "ringLenArg" ringLenArg
+#guard premisesHold ringLenArg && realizedThroughout (checkRun ringLenArg)
+#guard ((checkRun ringLenArg).of "FrameAgrees").isEmpty && (checkRun ringLenArg).exit == some 0
 
 /-- Even matching the parameter type to the word cell cannot give a
 descriptor integer the shape of a pair. Test the typing premise alone
@@ -5215,7 +5215,9 @@ def coveredIndexArg (i : Sym) : Lowered :=
       nodes := [nd [.read (via "p")] [1], nd [retUnit] []] }] }
 
 #guard premisesHold (coveredIndexArg 0) && coveredAt (coveredIndexArg 0) 0 4 "cur"
-#eval checkCallControl "coveredIndexArg 0" (coveredIndexArg 0)
+#guard realizedThroughout (checkRun (coveredIndexArg 0))
+#guard ((checkRun (coveredIndexArg 0)).of "FrameAgrees").isEmpty
+#guard (checkRun (coveredIndexArg 0)).exit == some 0
 #guard premisesHold (coveredIndexArg 1) && coveredAt (coveredIndexArg 1) 0 4 "cur"
 #guard (checkRun (coveredIndexArg 1)).stuck (coveredIndexArg 1)
 #eval expectEq "coveredIndexArg 1's first frame disagreement"
@@ -5493,7 +5495,9 @@ only index 1 still selects an element when the call takes its argument. -/
 def popThenPass (i : Sym) : Lowered := popThenSelect [.index "Slots<u64>" i]
 
 #guard premisesHold (popThenPass 1) && argSlotAt (popThenPass 1) 1 true
-#eval checkCallControl "popThenPass 1" (popThenPass 1)
+#guard realizedThroughout (checkRun (popThenPass 1))
+#guard ((checkRun (popThenPass 1)).of "FrameAgrees").isEmpty
+#guard (checkRun (popThenPass 1)).exit == some 0
 #guard premisesHold (popThenPass 2) && argSlotAt (popThenPass 2) 2 false
 #guard (checkRun (popThenPass 2)).stuck (popThenPass 2)
 #eval expectEq "popThenPass 2's first frame disagreement"
@@ -5508,7 +5512,9 @@ def popThenSlice (hi : Sym) : Lowered :=
     facts := [(0, .le 1 hi), (0, .leLen hi (B "w"))] }
 
 #guard premisesHold (popThenSlice 2) && argSlotAt (popThenSlice 2) 1 true
-#eval checkCallControl "popThenSlice 2" (popThenSlice 2)
+#guard realizedThroughout (checkRun (popThenSlice 2))
+#guard ((checkRun (popThenSlice 2)).of "FrameAgrees").isEmpty
+#guard (checkRun (popThenSlice 2)).exit == some 0
 #guard premisesHold (popThenSlice 3) && argSlotAt (popThenSlice 3) 1 true
 #eval expectEq "popThenSlice 3's first unrealized step" (firstUnrealized (popThenSlice 3))
   (some "function 0 node 1: what it leaves")
