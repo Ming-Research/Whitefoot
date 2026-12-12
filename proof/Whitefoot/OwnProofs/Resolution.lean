@@ -830,7 +830,8 @@ theorem resolve_ready {trace : History} {rootTy : Root → Option Ty} {a : AStat
       · simp only [resolve, hh]
         exact List.mem_map.mpr ⟨l, hl, rfl⟩
       · rw [hn] at hs
-        simpa only [resolvePlace, resolvePlaceWith, List.lookup, hx, ↓reduceIte, hs, Option.bind_some] using hr
+        simp only [resolvePlace, resolvePlaceWith, List.lookup, hx, ↓reduceIte, hs, Option.bind_some] at hr
+        exact hr
 
 end FirstEvent
 
