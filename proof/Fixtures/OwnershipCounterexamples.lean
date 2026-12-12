@@ -3231,21 +3231,21 @@ separate release theorem's requirement that every capture lead to a transfer. -/
 def claimAtCapture (i : Nat) (write : Bool) : Lowered :=
   { captureArgs true with patch := [((1, 3), claimWholeWrite (tempName "arg" i) write)] }
 
-def checkCaptureClaim (write : Bool) : IO Unit := do
-  let L := claimAtCapture 0 write
+def checkCaptureClaim (i : Nat) (write : Bool) (expected : List Finding) : IO Unit := do
+  let L := claimAtCapture i write
   let claimed := match stepAt L (1, 3) with
     | some (_, f, .ok _ evs _) =>
-      let arg := Root.binding f.act (tempName "arg" 0)
+      let arg := Root.binding f.act (tempName "arg" i)
       (RowEvent.accesses evs).any (fun a => a.claim && a.place == ⟨arg, []⟩) &&
         !evs.any (fun | .refBind r _ _ => r == arg | _ => false)
     | _ => false
-  expectEq "claim without a binding record" claimed true
-  expectEq "a claim at a reference argument" (premisesHold L, firstUnrealized L, (checkRun L).exit)
-    (true, some "function 1 node 3", some 0)
+  let r := checkRun L
+  expectEq s!"capture by claim at argument {i}, write = {write}"
+    (premisesHold L, claimed, r.findings, r.exit) (true, true, expected, some 0)
 
-#eval checkCaptureClaim true
-#eval checkCaptureClaim false
-#guard (checkRun (claimAtCapture 2 true)).findings.isEmpty
+#eval checkCaptureClaim 0 true [("realizes", "function 1 node 3")]
+#eval checkCaptureClaim 0 false [("realizes", "function 1 node 3")]
+#eval checkCaptureClaim 2 true []
 
 /-- At the join, r can name either empty range, but this run picked p.
 Only the base distinguishes the two references read by the capture. -/
@@ -3285,7 +3285,7 @@ def otherRangeBase : Lowered :=
     (resolve sa (via "r")).any (fun l => locHolds cells id m.store f.act l [] (some b)) &&
     (m.store.root? (.binding f.act "r")).any (fun h => h.selects (.elems (Place.binding ([], 0) "a") [])) &&
     (store.root? (.binding f.act (tempName "arg" 0))).any (fun h => h.selects (.elems b []))
-  | _ => false)
+  | _, _ => false)
 #eval expectEq "capture with the other empty range's base" (firstUnrealized otherRangeBase)
   (some "function 1 node 4: what it leaves")
 
