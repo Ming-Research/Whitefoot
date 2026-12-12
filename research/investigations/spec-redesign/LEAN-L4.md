@@ -2522,6 +2522,25 @@ ordinary-call check and the resume-edge correction remain to be made.
   `updateUnderRef` and `updateWhole`. The shared checks replace the
   exploratory restrictions on claims and transfers.
 
+#### Reference arguments of updates and ranges (#931)
+
+Does the argument check distinguish the selected reference when the call
+also takes an old value, or when a loop summary gives only a cover?
+In `joinedUpdate`, update a separate binding o and pass the reference r
+that the taken branch bound to x. In `otherBranchUpdate`, change just
+the second parameter and its entry copy to y. Check the static location,
+typing, entry copy, marked take, destination and old value in both runs.
+Require a write covered by the executed update in the first run and a
+write outside its paths in the second.
+
+At the loop head of `rangeThroughCover`, pass the first two elements
+of the held range or an empty range. Change both copies together,
+repeating or reversing the elements, or changing only the empty range's
+base. All three alterations stay under the cover. Reject the proposed
+comparison if a control fails or if an altered call still realizes its
+node. Check the first failing step separately from what the machine
+executes.
+
 #### Proof obligations after those corrections
 
 For `SuspendedFramesAgree` (#1082), use `WritesUnderRow` before the events and

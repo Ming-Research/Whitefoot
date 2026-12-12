@@ -377,17 +377,26 @@ def joinedCall : Lowered :=
         nd [.assign (via "p") (.leaf (lit (u 3))), .scopeExit []] [1],
         nd [retUnit] []] }] }
 
-/-- Change the reference argument and its entry binding together. -/
-def otherBranchCall : Lowered :=
-  { joinedCall with patch := [((0, 5), patchRow (fun _ v => v) fun ctl =>
+/-- Change only p and its entry binding, keeping the name, the remaining
+arguments (including an update's old value) and the rest of the row. -/
+def changePassedRef (L : Lowered) (j : Nat) (change : Held → Held) : Lowered :=
+  { L with patch := [((0, j), patchRow (fun _ v => v) fun ctl =>
       match ctl with
-      | .call e args d r => .call e (args.map fun (x, _) => (x, .ref (Place.binding ([], 0) "y"))) d r
+      | .call e args d r => .call e (args.map fun (x, h) =>
+          (x, if x == "p" || x == entryName "p" then change h else h)) d r
       | _ => ctl)] }
+
+def passY (L : Lowered) (j : Nat) : Lowered :=
+  changePassedRef L j fun _ => .ref (Place.binding ([], 0) "y")
+
+def otherBranchCall : Lowered := passY joinedCall 5
 
 #guard runPremises joinedCall && cleanRun joinedCall
 #guard exactArgument joinedCall (0, 5) 0 == some (true, true)
 #eval expectEq "joined call" (waitingAt joinedCall (1, 0)) (some (true, [(true, true)], []))
-#guard runPremises otherBranchCall && cleanRun otherBranchCall
+#guard premisesHold otherBranchCall
+#eval expectEq "other branch's reference at the call" (checkRun otherBranchCall).findings
+  [("realizes", "function 0 node 5: what it leaves")]
 #guard exactArgument otherBranchCall (0, 5) 0 == some (false, false)
 #eval expectEq "other branch's argument" (waitingAt otherBranchCall (1, 0)) (some (true, [(false, false)], []))
 
@@ -403,8 +412,7 @@ def sharedResume (viaR : Bool) : Lowered :=
     nd [retStatus 0] []]
   { prog := joinedCall.prog.set 0 { b with nodes := nodes } }
 
-def wrongAtSharedResume : Lowered :=
-  { sharedResume true with patch := otherBranchCall.patch.map fun (_, changeRow) => ((0, 6), changeRow) }
+def wrongAtSharedResume : Lowered := passY (sharedResume true) 6
 
 /-- Step from the specified call to the callee. For each external write
 compare a witness anywhere in the caller with one at that call. -/
@@ -426,7 +434,9 @@ def coversFromCall (L : Lowered) (pt : Pt) : Option (List (Bool × Bool)) := do
 #guard runPremises (sharedResume false) && cleanRun (sharedResume false)
 #eval expectEq "call via r" (coversFromCall (sharedResume true) (0, 6)) (some [(true, true)])
 #eval expectEq "call on y" (coversFromCall (sharedResume false) (0, 7)) (some [(true, true)])
-#guard runPremises wrongAtSharedResume && cleanRun wrongAtSharedResume
+#guard premisesHold wrongAtSharedResume
+#eval expectEq "other branch's reference before a shared resume point" (checkRun wrongAtSharedResume).findings
+  [("realizes", "function 0 node 6: what it leaves")]
 #guard exactArgument wrongAtSharedResume (0, 6) 0 == some (false, false)
 /- The search finds node 7. Node 6 actually ran, and its row covers only x. -/
 #eval expectEq "only the untaken call covers the write"
@@ -535,6 +545,77 @@ def updateWithWrite : Lowered :=
 #guard exactArgument updateWithWrite (0, 1) 0 == some (true, true)
 #eval expectEq "disjoint write during the update" (waitingAt updateWithWrite (1, 0))
   (some (true, [(true, true)], []))
+
+/-- The same join as in joinedCall, but the call updates a separate o.
+The reference r is the first explicit argument and the second parameter. -/
+def joinedUpdate : Lowered :=
+  let b := joinedCall.prog.getD 0 {}
+  let first := b.nodes.getD 0 {}
+  let start := { first with evs := .init "o" (.leaf (lit (strct [u 1]))) :: first.evs }
+  let nodes := start :: (b.nodes.drop 1).take 4 ++ [
+    nd [.update (B "o") 1 [.ref (via "r")] [via "r"]] [6],
+    nd [.scopeExit [["o", "x", "y", "c", "r"]]] [7],
+    nd [retStatus 0] []]
+  { prog := { b with locals := ("o", "Inner", .own) :: b.locals, nodes := nodes } ::
+      updateWithWrite.prog.drop 1 }
+
+def otherBranchUpdate : Lowered := passY joinedUpdate 5
+
+/-- Check the unchanged parts of the update on the actual row. Both x and
+y belong to the static set, and the marked take still supplies old. -/
+def updateChecks (L : Lowered) : Option Bool := do
+  let (m, f, .ok _ rows (.call (1, 0) args (some dest) (0, 6))) ← stepAt L (0, 5) | none
+  let (c, a, node) ← nodeAt? cells L.prog L.pr 0 5
+  let [.update target 1 [.ref p] _] := node.evs | none
+  let cb ← L.prog[1]?
+  let [("old", .owned v), ("p", .ref q), _] := args | none
+  let [take] := (RowEvent.accesses rows).filter (·.updateTarget) | none
+  return node.evs.all (evTyped cells L.prog 0 c.body) &&
+    (resolve a p).any (fun l => locHolds cells id m.store f.act l [q] none) &&
+    entryArgsMatch cb args && targetConsumed c target && fitsTy cells "Inner" v &&
+    take.kind == .consume && take.place == dest && dest == Place.binding f.act "o" &&
+    updateArgMatches rows v
+
+#guard runPremises joinedUpdate && cleanRun joinedUpdate
+#guard updateChecks joinedUpdate == some true && updateChecks otherBranchUpdate == some true
+#guard exactArgument joinedUpdate (0, 5) 0 == some (true, true)
+#guard exactArgument otherBranchUpdate (0, 5) 0 == some (false, false)
+#eval expectEq "write through the update's second parameter" (coversFromCall joinedUpdate (0, 5))
+  (some [(true, true)])
+#guard runPremises otherBranchUpdate && cleanRun otherBranchUpdate
+#eval expectEq "other branch's reference after the old value" (checkRun otherBranchUpdate).findings
+  [("realizes", "function 0 node 5: what it leaves")]
+#eval expectEq "write through the wrong update argument" (coversFromCall otherBranchUpdate (0, 5))
+  (some [(false, false)])
+
+/-- Pass cur^[0..hi] at the loop head's cover in rangeThroughCover.
+Membership below values alone cannot determine the order or the base. -/
+def rangeCall (hi : Nat) : Lowered :=
+  let b := rangeThroughCover.prog.getD 0 {}
+  let call := nd [.call 1 [.ref (via "cur" [.range "Range<u8>" 0 hi])] [] none false] [5]
+  let exitNode := nd [.scopeExit [["values", "more", "cur"]]] [8]
+  { prog := [{ b with locals := b.locals.take 3, nodes := (b.nodes.set 4 call).set 7 exitNode },
+      { params := [("p", "Range<u8>", .ref)], nodes := [nd [retUnit] []] }],
+    facts := [(0, .le 0 hi), (0, .leLen hi (via "cur"))] ++ rangeThroughCover.facts }
+
+#guard [rangeCall 0, rangeCall 2].all fun L =>
+  premisesHold L && coveredAt L 0 4 "cur" && cleanRun L && exactArgument L (0, 4) 0 == some (true, true)
+
+def changedRanges : List Lowered :=
+  [changePassedRef (rangeCall 0) 4 (fun
+      | .range b [] => .range (b.below [Layout.slots]) []
+      | h => h),
+    changePassedRef (rangeCall 2) 4 (fun
+      | .range b [x, _] => .range b [x, x]
+      | h => h),
+    changePassedRef (rangeCall 2) 4 (fun
+      | .range b [x, y] => .range b [y, x]
+      | h => h)]
+
+#guard changedRanges.all fun L =>
+  premisesHold L && exactArgument L (0, 4) 0 == some (false, false)
+#eval expectEq "changed empty base, repeated slot, reversed slots" (changedRanges.map firstUnrealized)
+  (List.replicate 3 (some "function 0 node 4: what it leaves"))
 
 /-- Bind r to x.0, then to y.0. Replacing x leaves the latter reference valid. -/
 def rebindBeforeWrite : Lowered :=
