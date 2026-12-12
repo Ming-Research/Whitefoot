@@ -117,9 +117,11 @@ private theorem set_other (m : Machine P) (st : Strand P) (ne : y ≠ st.id) :
   induction m.strands with
   | nil => rfl
   | cons x xs ih =>
+    simp only [List.map_cons, List.find?, ih]
     by_cases e : x.id = st.id
-    · simp [List.find?, e, Ne.symm ne, ih]
-    · simp [List.find?, e, ih]
+    · have diff : (st.id == y) = false := by simp [Ne.symm ne]
+      simp [e, diff]
+    · simp [e]
 
 private theorem Change.setStarter (h : Change m n take) {st : Strand P}
     (present : st.id ∈ ids m) : Change m (n.setStrand st) take := by
@@ -139,9 +141,10 @@ private theorem starts_set (m : Machine P) (o : StrandId) (c : Counts) (a : Stra
     | nil => rfl
     | cons x xs ih =>
       by_cases eq : x.1 = o
-      · simp [eq, e, List.find?, ih]
+      · have diff : (o == a) = false := by simp [e]
+        simp [eq, diff, List.find?, ih]
       · simp [eq, List.find?, ih]
-  simp [starts, Machine.setCounts, Machine.counts, List.find?, e, skip]
+  simp [starts, Machine.setCounts, Machine.counts, e, skip]
 
 private theorem index_counts (eq : index n = index m) (o : StrandId) (c : Counts)
     (same : c.started = starts m o) : index (n.setCounts o c) = index m := by
@@ -171,7 +174,7 @@ private theorem reserve (h : Bounded m) (o : StrandId)
     · subst a
       exact Nat.lt_succ_of_lt lt
     · exact lt
-  · exact .inr ⟨o, _, rfl, by rw [starts_set, if_pos rfl]; exact Nat.lt_succ_self _⟩
+  · exact .inr ⟨o, _, rfl, by rw [starts_set, ite_eq_left rfl]; exact Nat.lt_succ_self _⟩
 
 /-- A partial batch keeps all previous lookups, including earlier children. -/
 private structure Batch (m n : Machine P) (take : Bool) : Prop where
@@ -209,8 +212,8 @@ private theorem oneTaken (h : Bounded m) (o : StrandId) (st : Strand P) (k : Mem
     (id : st.id = o ++ [starts m o]) (tag : k.taken = true)
     (running : st.completed = false ∧ st.pending = [] ∧ st.mode = .run ∧
       st.member = true ∧ st.resultTo = none) :
-    Batch m ((({ m with store, strands := m.strands ++ [st],
-      members := m.members ++ [(st.id, k)] } : Machine P).setCounts o
+    Batch m ((({ m with
+      store, strands := m.strands ++ [st], members := m.members ++ [(st.id, k)] } : Machine P).setCounts o
         { m.counts o with started := starts m o + 1 }).emit s events) true := by
   let n := { m with store, strands := m.strands ++ [st], members := m.members ++ [(st.id, k)] }
   have bound := reserve (n := n) h o rfl (by
@@ -432,7 +435,7 @@ private theorem overlap (h : Bounded m) (present : st.id ∈ ids m)
     generalize he : startMembers base st.id o site cells st.reach 0 entries = answer at group
     obtain ⟨u, children⟩ := answer
     dsimp [base, site, o] at he
-    simp only [applyControl, choice, if_true, he] at e
+    simp only [applyControl, choice, ite_true, he] at e
     cases e
     exact (group.change.before pre).setStarter present
   | false =>
@@ -440,7 +443,7 @@ private theorem overlap (h : Bounded m) (present : st.id ∈ ids m)
     generalize he : inOrderMembers base o site 0 entries = answer at group
     obtain ⟨u, frames⟩ := answer
     dsimp [base, site, o] at he
-    simp only [applyControl, choice, Bool.false_eq_true, if_false, he] at e
+    simp only [applyControl, choice, Bool.false_eq_true, ite_false, he] at e
     cases e
     exact ((group.change.before pre).emit _ _).setStarter present
 
@@ -463,12 +466,9 @@ private theorem ret_index {result : Option Owned}
   cases fs <;> simp only [applyControl] at e
   all_goals repeat' split at e
   all_goals cases e
-  all_goals
-    first
-    | exact index_emit _ _ _
-    | (rw [index_set]; rfl)
-    | (rw [index_set]; exact index_emit _ _ _)
-    | (rw [index_set]; exact (write_index (by assumption)).trans (index_emit _ _ _))
+  all_goals first | exact index_emit _ _ _ | rw [index_set]
+  all_goals try rw [write_index (by assumption)]
+  all_goals exact index_emit m st.id (activationEnd m.store f.act)
 
 private theorem control (h : Bounded m) (present : st.id ∈ ids m) {ctl : Control P}
     (e : applyControl env m st f fs ctl accs eff = .next n out) :
@@ -484,19 +484,47 @@ private theorem control (h : Bounded m) (present : st.id ∈ ids m) {ctl : Contr
   all_goals
     apply unchanged h
     simp only [applyControl] at e
+  case call =>
+    cases e
+    rw [index_set]
+    exact index_counts (index_emit _ _ _) _ _ rfl
+  case create =>
+    split at e <;> cases e
+    rw [index_set]
+    exact index_counts (create_index (by assumption)) _ _ rfl
+  case share =>
+    split at e <;> cases e
+    rw [index_set]
+    exact share_index (by assumption)
+  case close =>
+    split at e <;> cases e
+    rw [index_set]
+    exact close_index (by assumption)
+  case atomicBegin =>
     repeat' split at e
     all_goals cases e
-    all_goals rw [index_set]
-  case call => exact index_counts (index_emit _ _ _) _ _ rfl
-  case create => exact index_counts (create_index (by assumption)) _ _ rfl
-  case share => exact share_index (by assumption)
-  case close => exact close_index (by assumption)
-  case scopeExit => split <;> first | rfl | exact index_emit _ _ _
-  case atomicBegin => exact begin_index (by assumption)
-  case atomicEnd => exact complete_index (by assumption)
-  case host => exact index_counts (index_emit _ _ _) _ _ rfl
-  case hostNow => exact index_counts ((write_index (by assumption)).trans (index_emit _ _ _)) _ _ rfl
-  case input => exact index_counts (write_index (by assumption)) _ _ rfl
+    rw [index_set]
+    exact begin_index (by assumption)
+  case atomicEnd =>
+    split at e <;> cases e
+    rw [index_set]
+    exact complete_index (by assumption)
+  case host =>
+    split at e <;> cases e
+    rw [index_set]
+    exact index_counts (index_emit _ _ _) _ _ rfl
+  case hostNow =>
+    split at e <;> cases e
+    rw [index_set]
+    exact index_counts ((write_index (by assumption)).trans (index_emit _ _ _)) _ _ rfl
+  case input =>
+    split at e <;> cases e
+    rw [index_set]
+    exact index_counts (write_index (by assumption)) _ _ rfl
+  all_goals
+    repeat' split at e
+    all_goals cases e
+    all_goals simp only [index_set, index_emit]
 
 variable [Code C P] {c : C}
 
