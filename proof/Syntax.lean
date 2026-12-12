@@ -1,7 +1,9 @@
 import Overlay
 import Whitefoot.Delivery
 import Whitefoot.Example
-import Fixtures.SyntaxStatementChecks
+import Whitefoot.SyntaxProof.LoweringNames
+import Lean
+import Std.Data.String.ToNat
 
 /-!
 `lake exe syntax`, run from this directory, checks the model of the
@@ -35,6 +37,34 @@ It exits 1 on any difference, and prints the cases it leaves uncompared.
 -/
 
 open Kernel
+
+namespace Kernel.LoweringProof
+open Lean Elab Command
+
+elab "#ms " tag:ident " in " cmd:command : command => do
+  let start ← IO.monoMsNow
+  elabCommand cmd
+  let stop ← IO.monoMsNow
+  logError m!"{tag.getId} took {stop - start} ms"
+
+set_option Elab.async false
+
+#ms unique in
+example : (grammar.map Production.name).Nodup := by decide +kernel
+
+#ms separator in
+example : grammar.all (fun p => isProductionName p.name && cleanRefs p.rhs) = true := by decide +kernel
+
+run_cmd do
+  let env ← getEnv
+  for (n, decl) in env.constants.toList do
+    let s := n.toString
+    if let .thmInfo _ := decl then
+      if ((s.startsWith "Nat." && (s.contains "repr" || s.contains "toDigits")) ||
+          (s.startsWith "String." && (s.contains "intercalate_cons" || s.contains "repr" ||
+            s.contains "toList_inj"))) && !s.contains ".proof_" && !s.contains ".eq_" then
+        logError m!"{n} : {decl.type}"
+end Kernel.LoweringProof
 
 /-- A string of characters. -/
 def ofChars (cs : List Char) : String := cs.foldl String.push ""
@@ -323,170 +353,7 @@ def compareCase (expect : String) (rejections : List (List String)) (j : CaseJud
     if eachMet && eachUnit && (!giveOnly || !j.give.isEmpty) then none
     else some s!"expected a rejection by {rejections}, the model {shown}"
 
-namespace Kernel.LoweringProof
-open SyntaxStatementChecks (loweredOf toksOf)
-
-/- A split is tried by putting the rest of the sequence on the stack.
-   Each reference consumes a single child already checked by the walk. -/
-def fits : Nat → List Ebnf → List Tree → Bool
-  | 0, _, _ => false
-  | _ + 1, [], ts => ts.isEmpty
-  | fuel + 1, x :: xs, ts =>
-    match x with
-    | .term a => match ts with
-      | .leaf t :: tail => satisfies t a && fits fuel xs tail
-      | _ => false
-    | .ref name => match ts with
-      | .node m _ :: tail => m == name && fits fuel xs tail
-      | _ => false
-    | .seq ys => fits fuel (ys ++ xs) ts
-    | .alt ys => ys.any fun y => fits fuel (y :: xs) ts
-    | .opt y => fits fuel xs ts || fits fuel (y :: xs) ts
-    | .star y => fits fuel xs ts || fits fuel (y :: x :: xs) ts
-    | .plus y => fits fuel (y :: .star y :: xs) ts
-
-def shapesB (m : String) : List Tree → Bool
-  | [.node n kids] =>
-    m == n && match production? m with
-      | none => false
-      | some p => fits ((kids.length + 1) * 4096) [p.rhs] kids
-  | _ => false
-
-structure Checked where
-  flat : List Tree
-  nodes : Nat := 0
-  bad : List String := []
-
-mutual
-def visit : LTree → Checked
-  | .leaf _ tok => { flat := [.leaf tok] }
-  | .node r kids =>
-    let children := visitList kids
-    let i := (ruleAt r).1
-    if ntIsProduction.getD i false then
-      let m := ntArray.getD i ""
-      let flat := [Tree.node m children.flat]
-      { flat, nodes := children.nodes + 1,
-        bad := if shapesB m flat then children.bad else m :: children.bad }
-    else children
-
-def visitList : List LTree → Checked
-  | [] => { flat := [] }
-  | k :: ks =>
-    let a := visit k
-    let b := visitList ks
-    { flat := a.flat ++ b.flat, nodes := a.nodes + b.nodes, bad := a.bad ++ b.bad }
-end
-
-/- Enumerate places from EBNF, without consulting the lowered rules. -/
-structure PlaceArms where
-  prod : String
-  path : Option (List Nat)
-  choices : List (List GramSym)
-
-def PlaceArms.name (s : PlaceArms) : String :=
-  match s.path with
-  | none => s.prod
-  | some path => decisionName s.prod path
-
-def readPlace (s : String) : Option (String × Option (List Nat)) := do
-  match s.splitOn "#" with
-  | [p] => return (p, none)
-  | [p, digits] =>
-    let path ← if digits.isEmpty then some [] else (digits.splitOn ".").mapM String.toNat?
-    return (p, some path)
-  | _ => none
-
-partial def layout (p : String) (path : List Nat) (e : Ebnf) : List GramSym × List PlaceArms :=
-  let link := GramSym.n (decisionName p path)
-  match e with
-  | .ref m => ([.n m], [])
-  | .term a => ([.t a], [])
-  | .seq xs =>
-    let parts := xs.zipIdx.map fun (x, i) => layout p (path ++ [i]) x
-    (parts.flatMap Prod.fst, parts.flatMap Prod.snd)
-  | .alt xs =>
-    let parts := xs.zipIdx.map fun (x, i) => layout p (path ++ [i]) x
-    ([link], ⟨p, some path, parts.map Prod.fst⟩ :: parts.flatMap Prod.snd)
-  | .opt x =>
-    let (ys, sub) := layout p (path ++ [0]) x
-    ([link], ⟨p, some path, [ys, []]⟩ :: sub)
-  | .star x | .plus x =>
-    let (ys, sub) := layout p (path ++ [0]) x
-    let more := ys ++ [link]
-    let body := match e with | .star _ => [link] | _ => more
-    (body, ⟨p, some path, [more, []]⟩ :: sub)
-
-partial def refsClean : Ebnf → Bool
-  | .ref m => isProductionName m
-  | .term _ => true
-  | .seq xs | .alt xs => xs.all refsClean
-  | .opt x | .star x | .plus x => refsClean x
-
-def checkGrammar (gram : List Production) (rules : List Rule) : Except String Nat := do
-  let names := gram.map (·.name)
-  if names.eraseDups.length != names.length then throw "duplicate production"
-  if !names.all isProductionName then throw "# in production"
-  if !gram.all (fun p => refsClean p.rhs) then throw "# in ref"
-  let places := gram.flatMap fun p =>
-    let (body, sub) := layout p.name [] p.rhs
-    (⟨p.name, none, [body]⟩ : PlaceArms) :: sub
-  let lhs := places.map PlaceArms.name
-  if lhs.eraseDups.length != places.length then throw "duplicate place"
-  for s in places do
-    if readPlace s.name != some (s.prod, s.path) then throw s!"cannot decode {s.name}"
-    let actual := (rules.filter (·.lhs == s.name)).map (·.rhs)
-    if actual.isEmpty || actual != s.choices then throw s!"arms of {s.name}"
-  for r in rules do
-    if !lhs.contains r.lhs then throw s!"unknown lhs {r.lhs}"
-    for sym in r.rhs do
-      if let .n m := sym then
-        if !lhs.contains m then throw s!"unknown ref {m}"
-  return places.length
-
-def rejection (gram : List Production) (rules : List Rule) (why : String) : Except String String := do
-  match checkGrammar gram rules with
-  | .ok _ => throw s!"missed {why}"
-  | .error actual =>
-    if actual != why then throw s!"expected {why}, got {actual}"
-    return actual
-
-def controls : Except String String := do
-  let some lt := loweredOf "alias_decl" (toksOf "alias ExitStatus = std::process::ExitStatus;")
-    | throw "no alias tree"
-  let [.node m (first :: rest)] := lt.flatten | throw "no alias children"
-  if !lt.wf || m != "alias_decl" || !shapesB m lt.flatten then throw "invalid original alias"
-  if shapesB m [.node m rest] then throw "accepted dropped child"
-  if shapesB m [.node "item" (first :: rest)] then throw "accepted renamed node"
-  let p :: _ := grammar | throw "no production"
-  let dup ← rejection (p :: grammar) bnf "duplicate production"
-  let named ← rejection ({p with name := "bad#name"} :: grammar) bnf "# in production"
-  let refd ← rejection [{p with rhs := .ref "bad#ref"}] bnf "# in ref"
-  let initial := bnf.takeWhile (fun r => isProductionName r.lhs)
-  let arm :: restRules := bnf.drop initial.length | throw "no decision"
-  let some other := restRules.find? (fun r => !isProductionName r.lhs && r.lhs != arm.lhs)
-    | throw "no second decision"
-  let missing ← rejection grammar (initial ++ restRules) s!"arms of {arm.lhs}"
-  let moved ← rejection grammar (initial ++ ({arm with lhs := other.lhs} :: restRules)) s!"arms of {arm.lhs}"
-  let extra ← rejection grammar ({arm with lhs := "unknown"} :: bnf) "unknown lhs unknown"
-  return s!"rejected: drop child, rename node, {dup}, {named}, {refd}, remove ({missing}), move to {other.lhs} ({moved}), {extra}"
-
-end Kernel.LoweringProof
-
-open Kernel.LoweringProof
-open SyntaxStatementChecks (loweredOf loweringHolds treeListEq)
-
 def main : IO UInt32 := do
-  let startMs ← IO.monoMsNow
-  let rejected ← match controls with
-    | .ok s => pure s
-    | .error why => throw (IO.userError s!"controls: {why}")
-  IO.println rejected
-  let places ← match checkGrammar grammar bnf with
-    | .ok n => pure n
-    | .error why => throw (IO.userError s!"grammar: {why}")
-  IO.println s!"checked all {places} places"
-  (← IO.getStdout).flush
   let mut problems : Array String := #[]
   -- 1. The fences.
   let doc ← IO.FS.readFile "../spec/next/kernel-spec.md"
@@ -526,11 +393,6 @@ def main : IO UInt32 := do
   match ← Overlay.load with
   | .error why => problems := problems.push s!"overlay: {why}"
   | .ok cases =>
-    let mut withTrees := 0
-    let mut totalRecords := 0
-    let mut trees := 0
-    let mut nodes := 0
-    let mut failures : Array String := #[]
     let mut compared := 0
     let mut uncompared : Array String := #[]
     let mut differences : Array String := #[]
@@ -548,28 +410,6 @@ def main : IO UInt32 := do
         rejections := [[rule]]
       let records ← caseRecords source
       let judged := judgeCase records
-      let elapsed := (← IO.monoMsNow) - startMs
-      if elapsed > 780000 then
-        IO.eprintln s!"stopped before {id}, {compared}/{cases.length} cases, {trees} trees, {nodes} nodes, {failures.size} failures"
-        return 1
-      if compared % 500 == 0 || records.any (fun (_, _, bs) => bs.length > 20000) then
-        IO.println s!"{id} at {elapsed} ms, {compared}/{cases.length} cases, {trees} trees, {nodes} nodes"
-        (← IO.getStdout).flush
-      let before := trees
-      for (file, kind, bs) in records do
-        totalRecords := totalRecords + 1
-        if let .derived t toks := judgeRecord kind bs then
-          trees := trees + 1
-          match loweredOf kind.start toks with
-          | none => failures := failures.push s!"{id} {file} no lowered tree"
-          | some lt =>
-            if !loweringHolds kind.start t lt then failures := failures.push s!"{id} {file} loweringHolds"
-            let checked := visit lt
-            nodes := nodes + checked.nodes
-            if !treeListEq checked.flat [t] then failures := failures.push s!"{id} {file} composed flatten"
-            if !checked.bad.isEmpty then
-              failures := failures.push s!"{id} {file} Shapes {checked.bad.take 5}"
-      if trees > before then withTrees := withTrees + 1
       compared := compared + 1
       if rejections.any (fun rs => rs.any contextRules.contains) && judged.units.isEmpty then
         uncompared := uncompared.push id
@@ -593,14 +433,6 @@ def main : IO UInt32 := do
     for (id, _) in waiting do
       if !waitingSeen.contains id then problems := problems.push s!"waiting: {id} is no case of the overlay"
     IO.println s!"syntax: {waitingSeen.length} cases compared with the rule the draft's text cites (Whitefoot/waiting.txt)"
-    -- Keep the counts visible in the fast workflow's failed-stage summary.
-    let elapsed := (← IO.monoMsNow) - startMs
-    (← IO.getStdout).flush
-    IO.eprintln s!"probe: {rejected}"
-    IO.eprintln s!"probe: {grammar.length} productions, {places} places, {bnf.length} rules, all matched"
-    IO.eprintln s!"probe: {compared}/{cases.length} cases, {totalRecords} records, {withTrees} cases with {trees} trees, {nodes} production nodes in {elapsed} ms"
-    IO.eprintln s!"probe: {failures.size} failures {failures.toList.take 4}, {problems.size} other problems {problems.toList.take 2}"
-    return 1
   if problems.isEmpty then
     IO.println "syntax: no differences"
     return 0

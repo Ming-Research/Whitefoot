@@ -1,4 +1,5 @@
 import Whitefoot.SyntaxProof.Shared
+import Whitefoot.SyntaxProof.LoweringNames
 
 /-!
 # The proof that the lowering keeps the derivations
@@ -10,5 +11,338 @@ proofs", names every piece's statements and premises.
 -/
 
 namespace Kernel
+
+namespace LoweringProof
+
+/-! ## Names and production lookup -/
+
+theorem clean {p : Production} (hp : p ∈ grammar) :
+    isProductionName p.name = true ∧ cleanRefs p.rhs = true :=
+  Bool.and_eq_true.mp (List.all_eq_true.mp cleanNames p hp)
+
+theorem lookup_mem {m : String} {p : Production} (h : production? m = some p) :
+    p ∈ grammar ∧ p.name = m := by
+  unfold production? at h
+  exact ⟨List.mem_of_find?_eq_some h, beq_iff_eq.mp (List.find?_some h)⟩
+
+theorem find_prod {p : Production} : ∀ {ps : List Production},
+    (ps.map Production.name).Nodup → p ∈ ps → ps.find? (·.name == p.name) = some p
+  | [], _, hp => absurd hp List.not_mem_nil
+  | q :: qs, nd, hp => by
+    rw [List.map_cons, List.nodup_cons] at nd
+    rcases List.mem_cons.mp hp with rfl | hp
+    · exact List.find?_cons_of_pos (by simp)
+    · have h : ¬(q.name == p.name) = true :=
+        fun he => nd.1 (List.mem_map.mpr ⟨p, hp, (beq_iff_eq.mp he).symm⟩)
+      rw [List.find?_cons_of_neg h]
+      exact find_prod nd.2 hp
+
+theorem lookup_prod {p : Production} (hp : p ∈ grammar) : production? p.name = some p :=
+  find_prod distinctNames hp
+
+theorem decision_not_prod (m : String) (path : List Nat) :
+    isProductionName (decisionName m path) = false := by
+  have h : '#' ∈ (decisionName m path).toList := by
+    simp [decisionName, String.toList_append, show "#".toList = ['#'] by decide]
+  simp [isProductionName, List.contains_iff_mem.mpr h]
+
+/-! ## The index of a symbol or rule
+
+An index outside the list cannot equal a member's index. In particular an
+unknown reference cannot be read as a rule's left side.
+-/
+
+theorem at_index {α : Type} [BEq α] [LawfulBEq α] {x : α} :
+    ∀ {l : List α}, x ∈ l → l[listIndex x l]? = some x
+  | [], h => absurd h List.not_mem_nil
+  | y :: ys, h => by
+    rw [listIndex]
+    by_cases he : (x == y) = true
+    · rw [ite_eq_left he, beq_iff_eq.mp he] <;> rfl
+    · rw [ite_eq_right he, List.getElem?_cons_succ]
+      exact at_index ((List.mem_cons.mp h).resolve_left (fun hxy => he (beq_iff_eq.mpr hxy)))
+
+theorem missing_index {α : Type} [BEq α] [LawfulBEq α] {x : α} :
+    ∀ {l : List α}, x ∉ l → listIndex x l = l.length
+  | [], _ => rfl
+  | y :: ys, h => by
+    have ne : ¬(x == y) = true := fun e => h (List.mem_cons.mpr (.inl (beq_iff_eq.mp e)))
+    rw [listIndex, ite_eq_right ne, missing_index (fun hx => h (List.mem_cons_of_mem y hx)),
+      List.length_cons]
+
+theorem read_index {α : Type} [BEq α] [LawfulBEq α] {x : α} {l : List α}
+    (h : listIndex x l < l.length) : l[listIndex x l]? = some x := by
+  apply at_index
+  by_cases hm : x ∈ l
+  · exact hm
+  · rw [missing_index hm] at h
+    exact absurd h (Nat.lt_irrefl _)
+
+theorem name_of_index {m n : String} (hm : m ∈ ntNames) (e : ntIndex m = ntIndex n) : m = n := by
+  unfold ntIndex at e
+  have h := at_index hm
+  rw [e] at h
+  exact Option.some.inj (h.symm.trans (read_index (List.getElem?_eq_some_iff.mp h).1))
+
+theorem at_terminal {x : Terminal} (h : termIndex x < eofIndex) :
+    termsArray.getD (termIndex x) default = x := by
+  have hx : grammarTerms[termIndex x]? = some x := read_index (x := x) (l := grammarTerms) h
+  unfold termsArray
+  rw [Array.getD_eq_getD_getElem?, List.getElem?_toArray, hx, Option.getD_some]
+
+theorem lhs_name {r : Rule} (hr : r ∈ bnf) : r.lhs ∈ ntNames := by
+  unfold ntNames
+  exact List.mem_eraseDups.mpr (List.mem_map.mpr ⟨r, hr, rfl⟩)
+
+def idx : GramSym → ISym
+  | .n m => .n (ntIndex m)
+  | .t x => .t (termIndex x)
+
+theorem indexed (r : Rule) : indexRule r = (ntIndex r.lhs, r.rhs.map idx) := by
+  unfold indexRule
+  apply congrArg (Prod.mk (ntIndex r.lhs))
+  apply List.map_congr_left
+  intro s _
+  cases s <;> rfl
+
+theorem rule_index (i : Nat) : ruleAt i = (bnf.map indexRule)[i]?.getD (0, []) := by
+  unfold ruleAt iRules
+  rw [Array.getD_eq_getD_getElem?, List.getElem?_toArray]
+
+theorem in_range (i : Nat) : i < iRules.size ↔ i < (bnf.map indexRule).length := by
+  rw [iRules, List.size_toArray]
+
+theorem rule_at {i : Nat} (hi : i < iRules.size) : ∃ r ∈ bnf,
+    ruleAt i = (ntIndex r.lhs, r.rhs.map idx) := by
+  have h := (in_range i).mp hi
+  obtain ⟨r, hr, e⟩ := List.mem_map.mp (List.getElem_mem h)
+  exact ⟨r, hr, by rw [rule_index, List.getElem?_eq_getElem h, Option.getD_some, ← e, indexed]⟩
+
+theorem rule_has_index {r : Rule} (hr : r ∈ bnf) : ∃ i, i < iRules.size ∧
+    ruleAt i = (ntIndex r.lhs, r.rhs.map idx) := by
+  have hm : indexRule r ∈ bnf.map indexRule := List.mem_map.mpr ⟨r, hr, rfl⟩
+  obtain ⟨i, h, e⟩ := List.mem_iff_getElem.mp hm
+  exact ⟨i, (in_range i).mpr h, by rw [rule_index, List.getElem?_eq_getElem h, Option.getD_some, e, indexed]⟩
+
+/-- What a rule contributes to the flattened tree at its parent. -/
+def wrap (m : String) (ts : List Tree) : List Tree :=
+  if isProductionName m then [.node m ts] else ts
+
+theorem flatten_rule {i : Nat} {m : String} (hm : m ∈ ntNames)
+    (hi : (ruleAt i).1 = ntIndex m) (ks : List LTree) :
+    (LTree.node i ks).flatten = wrap m (LTree.flattenList ks) := by
+  have h : ntNames[ntIndex m]? = some m := at_index hm
+  have hname : ntArray.getD (ntIndex m) "" = m := by
+    unfold ntArray
+    rw [Array.getD_eq_getD_getElem?, List.getElem?_toArray, h, Option.getD_some]
+  have hprod : ntIsProduction.getD (ntIndex m) false = isProductionName m := by
+    unfold ntIsProduction ntArray
+    rw [List.map_toArray, Array.getD_eq_getD_getElem?, List.getElem?_toArray, List.getElem?_map,
+      h, Option.map_some, Option.getD_some]
+  rw [LTree.flatten, hi, hname, hprod, wrap]
+
+/-! ## From a derivation to a forest of lowered trees -/
+
+def Built (ss : List GramSym) (ts : List Tree) : Prop :=
+  ∃ ks, LTree.wfList ks = true ∧ ks.map LTree.sym = ss.map idx ∧ LTree.flattenList ks = ts
+
+theorem built_nil : Built [] [] :=
+  ⟨[], by simp [LTree.wfList], rfl, by simp [LTree.flattenList]⟩
+
+theorem built_one {s : GramSym} {t : LTree} {ts : List Tree}
+    (hw : t.wf = true) (hs : t.sym = idx s) (hf : t.flatten = ts) : Built [s] ts := by
+  exact ⟨[t], by simp [LTree.wfList, hw], by simp [hs], by simp [LTree.flattenList, hf]⟩
+
+theorem one_tree {s : GramSym} {ts : List Tree} (h : Built [s] ts) :
+    ∃ t, t.wf = true ∧ t.sym = idx s ∧ t.flatten = ts := by
+  obtain ⟨ks, hw, hs, hf⟩ := h
+  cases ks with
+  | nil => simp at hs
+  | cons k ks =>
+    simp only [List.map_cons, List.map_nil, List.cons.injEq, List.map_eq_nil_iff] at hs
+    obtain ⟨hs, rfl⟩ := hs
+    exact ⟨k, by simpa [LTree.wfList] using hw, hs, by simpa [LTree.flattenList] using hf⟩
+
+theorem wf_append {a b : List LTree} (ha : LTree.wfList a = true) (hb : LTree.wfList b = true) :
+    LTree.wfList (a ++ b) = true := by
+  induction a with
+  | nil => exact hb
+  | cons k ks ih =>
+    simp only [LTree.wfList, Bool.and_eq_true] at ha
+    simp only [List.cons_append, LTree.wfList, Bool.and_eq_true]
+    exact ⟨ha.1, ih ha.2⟩
+
+theorem flatten_append (a b : List LTree) :
+    LTree.flattenList (a ++ b) = LTree.flattenList a ++ LTree.flattenList b := by
+  induction a with
+  | nil => simp [LTree.flattenList]
+  | cons k ks ih => simp only [List.cons_append, LTree.flattenList, ih, List.append_assoc]
+
+theorem built_append {xs ys : List GramSym} {a b : List Tree}
+    (ha : Built xs a) (hb : Built ys b) : Built (xs ++ ys) (a ++ b) := by
+  obtain ⟨ks, hw, hs, hf⟩ := ha
+  obtain ⟨ls, hw', hs', hf'⟩ := hb
+  exact ⟨ks ++ ls, wf_append hw hw', by rw [List.map_append, hs, hs', List.map_append],
+    by rw [flatten_append, hf, hf']⟩
+
+theorem built_node {m : String} {ss : List GramSym} {ts : List Tree}
+    (hr : Rule.mk m ss ∈ bnf) (hb : Built ss ts) : Built [.n m] (wrap m ts) := by
+  obtain ⟨ks, hw, hs, rfl⟩ := hb
+  obtain ⟨i, hi, he⟩ := rule_has_index hr
+  have hl : (ruleAt i).1 = ntIndex m := congrArg Prod.fst he
+  refine built_one (t := .node i ks) ?_ ?_ (flatten_rule (lhs_name hr) hl ks)
+  · simp only [LTree.wf, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq]
+    exact ⟨⟨hi, hs.trans (congrArg Prod.snd he).symm⟩, hw⟩
+  · simp only [LTree.sym, hl, idx]
+
+theorem built_decision {m : String} {q : List Nat} {ss : List GramSym} {ts : List Tree}
+    (hr : Rule.mk (decisionName m q) ss ∈ bnf) (hb : Built ss ts) :
+    Built [.n (decisionName m q)] ts := by
+  have h := built_node hr hb
+  rw [wrap, decision_not_prod] at h
+  exact h
+
+/-- A fragment has all the rules it emits. Its terminals occur in the
+enclosing right-hand side, even when the fragment emits no rule of its own. -/
+def Known (ss : List GramSym) : Prop := ∀ x, GramSym.t x ∈ ss → x ∈ grammarTerms
+
+def Available (a : List GramSym × List Rule) : Prop := Known a.1 ∧ a.2 ⊆ bnf
+
+theorem known_rhs {m : String} {ss : List GramSym} (h : Rule.mk m ss ∈ bnf) : Known ss := by
+  intro x hx
+  unfold grammarTerms
+  exact List.mem_eraseDups.mpr (List.mem_flatMap.mpr
+    ⟨_, h, List.mem_filterMap.mpr ⟨.t x, hx, rfl⟩⟩)
+
+theorem main_rule {p : Production} (hp : p ∈ grammar) :
+    Rule.mk p.name (lowerE p.name [] p.rhs).1 ∈ bnf ∧ Available (lowerE p.name [] p.rhs) := by
+  have h : lowerProduction p ⊆ bnf :=
+    fun {_} hr => List.mem_flatMap.mpr ⟨p, hp, hr⟩
+  have hr : Rule.mk p.name (lowerE p.name [] p.rhs).1 ∈ bnf :=
+    h (by rw [lowerProduction]; exact List.mem_cons_self)
+  exact ⟨hr, known_rhs hr, fun {_} hx => h (by rw [lowerProduction]; exact List.mem_cons_of_mem _ hx)⟩
+
+/-- The symbols and the emitted rules of one arm both come from the same
+child position, even if two children have identical EBNF. -/
+theorem alt_child (m : String) (q : List Nat) {x : Ebnf} :
+    ∀ (i : Nat) {xs : List Ebnf}, x ∈ xs → ∃ j,
+      (lowerE m (q ++ [j]) x).1 ∈ (lowerAlts m q i xs).1 ∧
+      (lowerE m (q ++ [j]) x).2 ⊆ (lowerAlts m q i xs).2
+  | _, [], h => absurd h List.not_mem_nil
+  | i, y :: ys, h => by
+    rw [lowerAlts]
+    rcases List.mem_cons.mp h with rfl | h
+    · exact ⟨i, List.mem_cons_self, fun {_} hr => List.mem_append_left _ hr⟩
+    · obtain ⟨j, hj, hs⟩ := alt_child m q (i + 1) h
+      exact ⟨j, List.mem_cons_of_mem _ hj, fun {_} hr => List.mem_append_right _ (hs hr)⟩
+
+/-- The tail of a sequence starts at its next child index. -/
+def fragment (m : String) (q : List Nat) (i : Nat) : Ebnf → List GramSym × List Rule
+  | .seq xs => lowerSeq m q i xs
+  | e => lowerE m q e
+
+def Builds (e : Ebnf) (ts : List Tree) : Prop :=
+  ∀ m q i, Available (fragment m q i e) → Built (fragment m q i e).1 ts
+
+theorem builds_here {e : Ebnf} {ts : List Tree} (h : Builds e ts) (m : String) (q : List Nat) :
+    Available (lowerE m q e) → Built (lowerE m q e).1 ts := by
+  have eq : fragment m q 0 e = lowerE m q e := by cases e <;> simp only [fragment, lowerE]
+  simpa only [eq] using h m q 0
+
+theorem known_nt (m : String) : Known [.n m] := by
+  intro x hx
+  simp at hx
+
+theorem build_ref {m : String} {p : Production} {ts : List Tree}
+    (hp : production? m = some p) (h : Builds p.rhs ts) : Built [.n m] [.node m ts] := by
+  obtain ⟨hm, rfl⟩ := lookup_mem hp
+  obtain ⟨hr, ha⟩ := main_rule hm
+  have hb := built_node hr (builds_here h p.name [] ha)
+  rwa [wrap, ite_eq_left (clean hm).1] at hb
+
+/-- Both a star and the tail of a plus emit the same pair of rules. The
+first occurrence in a plus goes straight into the enclosing sequence. -/
+theorem build_more {x : Ebnf} {a b : List Tree} (hx : Builds x a) (ht : Builds (.star x) b)
+    (m : String) (q : List Nat) (ha : Available (lowerE m q (.star x))) :
+    Built ((lowerE m (q ++ [0]) x).1 ++ [.n (decisionName m q)]) (a ++ b) := by
+  have hr := ha.2
+  rw [lowerE] at hr
+  have hc : Rule.mk (decisionName m q) ((lowerE m (q ++ [0]) x).1 ++ [.n (decisionName m q)]) ∈ bnf :=
+    hr (List.mem_append_right _ List.mem_cons_self)
+  refine built_append (builds_here hx m (q ++ [0]) ⟨?_, ?_⟩) ?_
+  · exact fun t h => known_rhs hc t (List.mem_append_left _ h)
+  · exact fun {_} h => hr (List.mem_append_left _ h)
+  · have tail := builds_here ht m q ha
+    rw [lowerE] at tail
+    exact tail
+
+theorem build_shapes {e : Ebnf} {ts : List Tree} (h : Shapes e ts) : Builds e ts := by
+  induction h with
+  | @term x tok hs =>
+    intro m q i ha
+    simp only [fragment, lowerE] at ha ⊢
+    have hx := ha.1 x List.mem_cons_self
+    have hi : termIndex x < eofIndex := (List.getElem?_eq_some_iff.mp (at_index hx)).1
+    refine built_one (t := .leaf (termIndex x) tok) ?_ ?_ ?_
+    · simp only [LTree.wf, Bool.and_eq_true, decide_eq_true_eq, at_terminal hi]
+      exact ⟨hi, hs⟩
+    · simp only [LTree.sym, idx]
+    · simp only [LTree.flatten]
+  | ref hp _ ih =>
+    intro m q i _
+    simp only [fragment, lowerE]
+    exact build_ref hp ih
+  | seqNil =>
+    intro m q i _
+    simp only [fragment, lowerSeq]
+    exact built_nil
+  | seqCons _ _ ih ihs =>
+    intro m q i ha
+    simp only [fragment, lowerSeq] at ha ⊢
+    have next := ihs m q (i + 1)
+    simp only [fragment] at next
+    exact built_append (builds_here ih m (q ++ [i]) ⟨fun t h => ha.1 t (List.mem_append_left _ h),
+      fun {_} h => ha.2 (List.mem_append_left _ h)⟩)
+      (next ⟨fun t h => ha.1 t (List.mem_append_right _ h), fun {_} h => ha.2 (List.mem_append_right _ h)⟩)
+  | @alt x xs a hm _ ih =>
+    intro m q i ha
+    simp only [fragment, lowerE] at ha ⊢
+    obtain ⟨j, hj, hs⟩ := alt_child m q 0 hm
+    have hr : Rule.mk (decisionName m q) (lowerE m (q ++ [j]) x).1 ∈ bnf :=
+      ha.2 (List.mem_append_right _ (List.mem_map.mpr ⟨_, hj, rfl⟩))
+    exact built_decision hr (builds_here ih m (q ++ [j])
+      ⟨known_rhs hr, fun {_} h => ha.2 (List.mem_append_left _ (hs h))⟩)
+  | optNone | starNil =>
+    intro m q i ha
+    simp only [fragment, lowerE] at ha ⊢
+    exact built_decision (ha.2 (List.mem_append_right _ (List.mem_cons_of_mem _ List.mem_cons_self))) built_nil
+  | @optSome x a _ ih =>
+    intro m q i ha
+    simp only [fragment, lowerE] at ha ⊢
+    have hr : Rule.mk (decisionName m q) (lowerE m (q ++ [0]) x).1 ∈ bnf :=
+      ha.2 (List.mem_append_right _ List.mem_cons_self)
+    exact built_decision hr (builds_here ih m (q ++ [0])
+      ⟨known_rhs hr, fun {_} h => ha.2 (List.mem_append_left _ h)⟩)
+  | starCons _ _ ih iht =>
+    intro m q i ha
+    simp only [fragment] at ha ⊢
+    have hb := build_more ih iht m q ha
+    rw [lowerE] at ha ⊢
+    exact built_decision (ha.2 (List.mem_append_right _ List.mem_cons_self)) hb
+  | @plus x a b _ _ ih iht =>
+    intro m q i ha
+    have hs : Available (lowerE m q (.star x)) := by
+      simp only [fragment, lowerE] at ha ⊢
+      exact ⟨known_nt _, ha.2⟩
+    simp only [fragment, lowerE]
+    exact build_more ih iht m q hs
+
+theorem to_lowered {m : String} {t : Tree} (h : Shapes (.ref m) [t]) :
+    ∃ lt : LTree, lt.wf = true ∧ lt.sym = .n (ntIndex m) ∧ lt.flatten = [t] := by
+  have hb := builds_here (build_shapes h) m []
+  rw [lowerE] at hb
+  exact one_tree (s := .n m) (hb ⟨known_nt m, by simp⟩)
+
+end LoweringProof
 
 end Kernel

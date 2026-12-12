@@ -936,6 +936,39 @@ more slowly than the 14900K (guess: up to twice), and `ShapeCert` adds a
 module with code, as case v did, so the full check's run of `proof.yml` reads
 the stage on a hosted class before the merge.
 
+### Item 873's lowering check
+
+Before the proof, commit 24d2dba39 ran the fixture's `loweringHolds` and a
+check of `Shapes` on every production node, in `proof/Syntax.lean` for this
+run only. Run 48961480975 on 2026-12-12 visited all 3,362 overlay cases
+(3,851 records). In 3,241 cases a record derived a tree. All 3,723 such
+trees passed, including all 655,660 production nodes. The check worked up
+from the leaves. At a production, each reference consumed one already
+checked child, and the remaining EBNF sequence determined whether a split
+of the children worked. The result at the root also had to equal the
+tree of `derive`.
+
+These trees can refute only the direction from lowered trees to
+derivations. Each already has its own lowered witness. For the other
+direction the run checked the construction's premises across the whole
+grammar. A separate traversal of the EBNF enumerated the places, decoded
+each name back to its production and path, and compared each list of arms
+in order with the rules under that name. All 102 productions, 289 places
+(productions and decisions) and 564 rules matched. The production names
+were distinct and neither they nor the references contained `#`.
+
+The controls ran first. The check rejected an `alias_decl` missing its
+first child and the same node renamed to `item`. It rejected a duplicate
+production, a `#` in a production name and in a reference, and an unknown
+left side. Both removing the first arm of `program#` and moving it to
+`item#1.1` failed the comparison of the arms of `program#`.
+
+The temporary `proof-syntax` exited 1 to show these counts in the summary,
+with zero probe failures and zero other differences. It took 10.31 s
+against the stage's 10 s budget. The same run marked the statement proved
+before the proof existed. `proof-theorems` reported the missing
+`Kernel.loweringExact`.
+
 ### Item 877's proof
 
 `renderParseInverse_of` in `SyntaxProof/RenderInverse.lean` proves
