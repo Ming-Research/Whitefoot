@@ -637,6 +637,20 @@ def contribute (tgt : Nat × String) (cur : List (Loc Ty)) (l : Loc Ty) : List (
   let cov : Loc Ty := .cover ⟨r, pre⟩ tgt []
   if same == [cov] then cur else cur.filter (·.root != r) ++ [cov]
 
+/-- The contribution of one backedge to one holder's summary. -/
+def addBack (g : Holder Ty) (h : Nat) (acc : Holder Ty) (s : AState Ty) : Holder Ty :=
+  let b := (s.holders.find? (·.name == g.name)).getD (unboundOnEdge { name := g.name, targets := [] })
+  { acc with targets := (b.targets.filter fun l => !g.targets.contains l).foldl (contribute (h, g.name)) acc.targets,
+             invalid := match acc.invalid, g.invalid with
+               | some w, _ => some w
+               | none, none => b.invalid
+               | none, some _ => none }
+
+/-- Update the previous summary at the name of a holder at this head. -/
+def summarizeHolder (old : List (Holder Ty)) (h : Nat) (backs : List (AState Ty)) (g : Holder Ty) :=
+  let was : Holder Ty := (old.find? (·.name == g.name)).getD { name := g.name, targets := [] }
+  backs.foldl (addBack g h) was
+
 -- spec REF-1 6de942247a5ca78e
 -- spec REF-1 21d4358c077a9688
 -- spec REF-2 ad60202307824531
@@ -653,15 +667,7 @@ variable has a description here. A rebound variable's cover has the current
 target identity `(h, name)`, distinct for the arbitrary iteration; equal
 covers alone establish neither equal nor disjoint targets. -/
 def headerHolders (old cur : List (Holder Ty)) (h : Nat) (backs : List (AState Ty)) : List (Holder Ty) :=
-  cur.map fun g =>
-    let was : Holder Ty := (old.find? (·.name == g.name)).getD { name := g.name, targets := [] }
-    backs.foldl (fun acc s =>
-      let b := (s.holders.find? (·.name == g.name)).getD (unboundOnEdge { name := g.name, targets := [] })
-      { acc with targets := (b.targets.filter fun l => !g.targets.contains l).foldl (contribute (h, g.name)) acc.targets,
-                 invalid := match acc.invalid, g.invalid with
-                   | some w, _ => some w
-                   | none, none => b.invalid
-                   | none, some _ => none }) was
+  cur.map (summarizeHolder old h backs)
 
 /-- The states before and after each node of one pass, and its rejections. -/
 structure PassOut (Ty : Type) where
@@ -697,36 +703,51 @@ added [REF-1]. -/
 def keepHolders (old new : List (Holder Ty)) : List (Holder Ty) :=
   old.map (fun g => (new.find? (·.name == g.name)).getD g) ++ new.filter fun n => !old.any (·.name == n.name)
 
-/-- One forward pass in source order. A node's state joins its forward
+/-- The summary of one head, empty before its first contribution. -/
+def summaryAt (extra : List (Nat × List (Holder Ty))) (j : Nat) : List (Holder Ty) :=
+  ((extra.find? (·.1 == j)).map (·.2)).getD []
+
+/-- A node's state joins its forward
 predecessors' (`joinLive`, `joinEdges`), whose disagreement is LIV-1's
 rejection at every join, a loop head included; a loop head takes its entering
 edges' joined liveness, judged against the backedges by `loopAgreement`, and
 for its reference variables the entering edges' descriptions joined with
-what the summary `extra` holds of its backedges (`enterHolders`). The entry
+what the summary holds of its backedges (`enterHolders`). The entry
 node's state is the entry state, which is what enters a loop whose head it
 is: its reference variables' descriptions are joined with that header's
 summary in the same way. -/
+def passInput (c : Ctx Ty) (ps : List (AState Ty)) (summary : List (Holder Ty)) :
+    AState Ty × List OwnRejection :=
+  if c.node == 0 then
+    let s := entryState c.body
+    ({ s with holders := enterHolders c.node s.holders summary }, [])
+  else
+    let joined := joinEdges (ps.map (·.holders))
+    let live := joinLive c ps
+    let hs := if (heads c.body).contains c.node then enterHolders c.node joined summary else joined
+    ({ live.1 with holders := hs }, live.2)
+
+/-- The state and rejections after the events of one node. -/
+def passEvents (c : Ctx Ty) (a : AState Ty) (es : List (Ev Ty)) : AState Ty × List OwnRejection :=
+  es.foldl (fun acc e =>
+    let next := evStep c acc.1 e
+    (next.1, acc.2 ++ next.2)) (a, [])
+
+/-- One node of the forward pass, reading the outputs of earlier nodes. -/
+def passStep (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty)
+    (extra : List (Nat × List (Holder Ty))) (acc : PassOut Ty) (j : Nat) : PassOut Ty :=
+  let c : Ctx Ty := { tc, pr, body := b, node := j, counted := countedAt b j }
+  let ps := (preds b j).filterMap fun i => (acc.outs[i]?).bind id
+  let input := passInput c ps (summaryAt extra j)
+  let node : Node Ty := (b.nodes[j]?).getD {}
+  let output := passEvents c input.1 node.evs
+  { ins := acc.ins.set j (some input.1), outs := acc.outs.set j (some output.1),
+    rejections := acc.rejections ++ input.2 ++ output.2 }
+
+/-- One forward pass in source order. -/
 def runPass (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty)
     (extra : List (Nat × List (Holder Ty))) : PassOut Ty :=
-  (List.range b.nodes.length).foldl (fun acc j =>
-    let c : Ctx Ty := { tc, pr, body := b, node := j, counted := countedAt b j }
-    let ps := (preds b j).filterMap fun i => (acc.outs[i]?).bind id
-    let joined : List (Holder Ty) := joinEdges (ps.map (·.holders))
-    let summary : List (Holder Ty) := ((extra.find? (·.1 == j)).map (·.2)).getD []
-    let (inSt, jr) : AState Ty × List OwnRejection :=
-      if j == 0 then
-        let s := entryState b
-        ({ s with holders := enterHolders j s.holders summary }, [])
-      else if (heads b).contains j then
-        let (s, rs) := joinLive c ps
-        ({ s with holders := enterHolders j joined summary }, rs)
-      else
-        let (s, rs) := joinLive c ps
-        ({ s with holders := joined }, rs)
-    let node : Node Ty := (b.nodes[j]?).getD {}
-    let (out, rs) := node.evs.foldl (fun (s, rs) e => let (s', rs') := evStep c s e; (s', rs ++ rs')) (inSt, [])
-    { ins := acc.ins.set j (some inSt), outs := acc.outs.set j (some out),
-      rejections := acc.rejections ++ jr ++ rs })
+  (List.range b.nodes.length).foldl (passStep tc pr b extra)
     { ins := List.replicate b.nodes.length none, outs := List.replicate b.nodes.length none, rejections := [] }
 
 /-- The loop-head agreement of every backedge. -/
@@ -791,6 +812,13 @@ def summaryFuel (b : Body Ty) : Nat :=
   let slots := b.nodes.length * names * roots
   2 * b.nodes.length * names + slots * (grow * (slots + 1) + 2) + 2
 
+/-- The contribution of a pass to each head's summary. -/
+def nextSummaries (b : Body Ty) (po : PassOut Ty) (extra : List (Nat × List (Holder Ty))) :=
+  (heads b).map fun h =>
+    let cur := (((po.ins[h]?).bind id).map (·.holders)).getD []
+    let old := summaryAt extra h
+    (h, keepHolders old (headerHolders old cur h ((backPreds b h).filterMap fun e => (po.outs[e]?).bind id)))
+
 /-- Passes until every header's summary settles: the last pass, the settled
 summaries, and whether they settled within `fuel` rounds. A header's summary
 holds what its backedges added to the descriptions its head held: each round
@@ -802,10 +830,7 @@ def settle (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty) :
   | 0, extra => (runPass tc pr b extra, extra, false)
   | n + 1, extra =>
     let po := runPass tc pr b extra
-    let extra' := (heads b).map fun h =>
-      let cur := (((po.ins[h]?).bind id).map (·.holders)).getD []
-      let old := ((extra.find? (·.1 == h)).map (·.2)).getD []
-      (h, keepHolders old (headerHolders old cur h ((backPreds b h).filterMap fun e => (po.outs[e]?).bind id)))
+    let extra' := nextSummaries b po extra
     if extra' == extra then (po, extra, true) else settle tc pr b n extra'
 
 /-- The analysis of a body: its settled pass, its rejections and whether the

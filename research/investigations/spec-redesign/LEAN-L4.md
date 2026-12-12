@@ -1477,47 +1477,42 @@ corrections only, and block E's four statements are proved by two items
 after it, each in a file of its own and each reading the other's statement
 only as a premise: item 926 proves `EdgeKeepsAgreement` and `StartAgrees` in
 `OwnProofs/Joins.lean`, and item 927 `ScopeExitStepAgrees` and
-`OwedStepAgrees` in `OwnProofs/Exits.lean`, whose header item 818 wrote. What follows is the argument item 818's research
-reached for each. It is reasoned from the definitions and is no theorem; the
-proofs confirm it or correct it.
+`OwedStepAgrees` in `OwnProofs/Exits.lean`, whose header item 818 wrote.
 
-`EdgeKeepsAgreement` and `StartAgrees`:
+`startAgrees` uses `realizes_at` on the initial machine to obtain the entry
+body and its first node. By `entryTakesNothing` the body has no parameters.
+Even at a loop head, `enterHolders` maps an empty list there. The empty
+state agrees with the initial store and trace without any restriction on
+the body's effect row.
 
-1. The pass `analyzeBody` reads is `runPass` at the summaries `settle` ended
-   with, and `converged` gives the round's fixpoint equation; `ins[k]` is
-   built from the final `outs` of `preds b k`, each index being set once.
-2. Two facts of every state of the pass, proved once for the state's
-   primitive actions (`bind`, `kill`, `exit`, `invalidate`, `bindRef`,
-   `joinLive`, the holders' joins) and then for each case of `evStep` as a
-   composition of them, so that a change of which events invalidate needs no
-   new argument: `live ⊆ scope`; and every holder target is rooted at a
-   declared binding, a reference parameter's target or a constant (from
-   `callsTyped`: a formation's place has a type). Where the proof needs a
-   target free of `.deref`, no premise gives it: `stepTy` types a referent
-   step below any place. The proof finds whether it needs that, and a
-   condition for it comes with an instance.
-3. On an edge, the state on entry holds live only what the state after the
-   node does (`joinLive`; on a backedge `loopAgreement` with `live ⊆ scope`).
-   The converse is needed only by the conjunct block H adds to the invariant
-   (a dead binding owns nothing) and comes from the scope condition block H
-   adds to `programFormed` with it (`scopesClosed`).
-4. A holder valid on entry has, after each node whose edge arrives, a valid
-   holder of its name whose every target is absorbed by its own: in its
-   target list, or under a cover of the same root whose anchor's steps are a
-   prefix of the target's known steps. `contribute` absorbs the location it is
-   given and keeps absorbed what was absorbed, so at a head the fixpoint
-   equation gives it for each entering and each backedge target, with no
-   argument that an unchanged fold changed nothing.
-5. The places a path selects lie under the places a prefix of it selects, a
-   range's base lies under them or is the prefix's own base, and a prefix
-   holds only subscripts the path holds; so a reference one of the absorbed
-   targets selects (`locHolds`) is one the absorbing target selects.
-6. Each conjunct of `frameAgrees` then follows, the store and the trace being
-   the same on both sides. `StartAgrees`: the step clause at `Machine.start`
-   gives the entry's body and state, `entryTakesNothing` makes that state
-   empty, and the start's store has no root.
+`edgeKeepsAgreement` uses the following facts in `OwnProofs/Joins.lean`.
 
-`ScopeExitStepAgrees` and `OwedStepAgrees`:
+1. The shared `settle_eq_runPass` and `body_not_rejected` in
+   `OwnProofs/NodeAcceptance.lean` identify the final pass and rule out
+   rejections. Acceptance includes convergence, so `settled` gives the
+   fixed point without assuming `HeaderSummaryConverges`. Each input uses
+   the final outputs of its earlier predecessors (`recorded`).
+2. Every pass keeps live bindings in scope, holder names unique and
+   targets free of residual referent steps. The final pass supplies a
+   recorded input at every node, so `programNodesFormed` gives the
+   restriction on binding events for all passes (`bindings_formed`).
+   The edge statement takes no `callsTyped`.
+3. With `scopesClosed`, the absence of rejections in `joinLive` and
+   `loopAgreement` gives equality of live membership. Both directions
+   matter for `fitsIn` and `ownersLive`.
+4. Every holder valid at the destination has a valid holder of the same
+   name on each incoming edge. A witness to a property preserved under
+   covering a target by a shorter prefix survives `contribute` and its
+   fold. At the fixed point a backedge witness is either already at the
+   head or passes through the summary (`carries_back`).
+5. For a resolved target, `stable_holds` proves that `locHolds` has this
+   property using the selection and containment lemmas in
+   `OwnProofs/Overlap.lean`. A range's base may be the prefix's own base,
+   even when no element covers it. `Transfer.agrees` uses this witness
+   with the same store, trace, valuation and root types on both sides.
+
+The argument item 818 proposed for `ScopeExitStepAgrees` and
+`OwedStepAgrees` follows.
 
 1. A fact of the run's shape, proved by `reaches_invariant` and used only in
    that file: one strand, in mode `run`; the frames' activations distinct,
@@ -1542,6 +1537,55 @@ proofs confirm it or correct it.
    between two machines that owe a step (`capturedThenOwed`) and across a
    scope-exit step for the references its own node formed; and every waiting
    frame keeps every symbol.
+
+### Two backedges (#926)
+
+`EdgeKeepsAgreement` quantifies over a store and a trace independently of
+any run. In `proof/Fixtures/OwnershipCounterexamples.lean`, `rebindEdge`
+checks `accepted`, `programFormed` and the self-backedge, then compares
+`frameAgrees` at its source's output and destination's input for a single
+store and trace. The reference `r` holds a reference to the constant `Y`.
+
+* In `rebindAtEntry`, a parameter originally naming `X` is rebound to `Y`
+  on the backedge to node 0. The entry state alone still selects `X`.
+  This is a function body with a parameter. `StartAgrees` concerns the
+  machine's parameterless entry.
+* In `rebindAcrossRoots`, the paths entering node 1 are `X` and `X^`.
+  The store holds a reference to `Y` at `X`. The referent step selects
+  `Y`, outside the common prefix's cover `X.**`. This is a model input.
+  [TYPE-7] excludes a referent step on a constant, and [REF-1] and [OWN-7]
+  replace a step through a reference variable with the path it names.
+  `stepTy` alone passes the type through a referent step.
+
+The `proof` runs compare the same instances. Each pair gives the output
+then the input. The guards on the first two revisions check the observed
+pairs. The last two revisions have identical guards for the intended result.
+
+| Commit | Run | Model | Entry | Across roots |
+| --- | --- | --- | --- | --- |
+| `3a7013716` | 48962780920 | As merged from #818 with the other blocks' changes | true, false | true, false |
+| `04352472d` | 48963211335 | Only `References.lean` from #816 added | true, true | true, false |
+| `2face2364` | 48963208810 | Also check the written steps of reference bindings in `nodeFormed` | true, true | accepted, fails program form |
+| `9a2951e05` | 48963647342 | Both trial changes removed | agreement guard failed | program form guard failed |
+
+The second trial checks `formRef`, `formRange` and `selectRef` with
+`writtenSteps`. A leading referent step through a reference variable is
+consumed by resolution. No step left after it may be a referent step. The
+positive control rebinds `r` through `r^` and keeps agreement. The trials
+establish the behavior of these instances only.
+
+With #816 on the branch, run 48964793332 at `bc1226044` passed the entry
+guard and failed the three program-form checks for a referent step on a
+constant, a second referent step in a range and a referent step after a
+field in a selection. Run 48964790257 at `172927b6b` passed the same guards
+with `Ev.referentFormed`, including the legal forms of all three bindings.
+The ownership checker still accepts the cross-root instance. Program
+form excludes it before the edge theorem applies.
+
+The `proof` check at `6cafa3213` (run 48967709968) passed the fixtures,
+the exact theorem types `StartAgrees` and `EdgeKeepsAgreement` and the
+`StandardAxioms` check for dependencies outside `propext`,
+`Classical.choice` and `Quot.sound`.
 
 ## Instances found before block F's proofs
 
