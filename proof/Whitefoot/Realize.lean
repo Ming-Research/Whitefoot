@@ -569,10 +569,14 @@ overlaps a place the other names. It is part L4's `OverlapSound` for chapter
 node's whole answer is the state's with the function's row and requirements
 answering whether two different roots are apart
 (`(r.states fn i).withRow`, `rowApart`), which is true by this premise
-together with part L6's `RowApartSound`. The two views of one body
-(`BodyView` here, L4's `Body`) are read from one resolved program once the
-model reads a written program from part L13's record view (#762), with the
-map between their nodes, and this follows from `OverlapSound` then. -/
+together with part L6's `RowApartSound`.
+
+To derive this premise, #762 must relate `BodyView` to L4's `Body` through
+L13's record view. L4's `OverlapSound` needs `heldWellFormed` from its frame
+invariant and `LawfulCells` from L3 through `RealizesProgram`. It also needs
+`boundsHold` and `shapedAlong` in the current store for both resolved paths.
+This premise quantifies over every pair the resolver lets `judge` separate,
+so the common reading must establish those conditions for each such pair. -/
 def ResolvedOverlapSound [DecidableEq T] [Code C P] (c : C) (env : Env) (r : Realization T P) : Prop :=
   ∀ (m : Machine P) (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (a b : CodePath),
     RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → (r.states fn i).disjoint a b = true →

@@ -84,11 +84,13 @@ the one the trusted base owes among the trusted base's conditions.
 | `LicensedCreatesNone` | L3, L4; EFF-3, EXEC-2 | no row at a point of a function the callee may run ends in a creation |
 | `LicensedSharesNone` | L3, L4; EFF-3, SHARE-3 | no such row reads or claims a one-word cell's word, closes a handle or begins an atomic statement |
 
-L6 defines no `EffectCover` and no `OverlapSound`: `RowCoverHyp` and
-`ResolvedOverlapSound` are L4's two statements read through chapter 9's view
-of a body, over L4's own places (`OverlapAt.places`, under the realization's
-valuation, L4's form), which follow from L4's once #762 reads both views
-from one resolved program, with the map between their nodes.
+Both premises use L4's places (`OverlapAt.places`) under the realization's
+valuation. Applying L4's results requires #762's map between the two views
+of a body. For `ResolvedOverlapSound`, L4's frame invariant supplies
+`heldWellFormed` and L3 supplies `LawfulCells` through `RealizesProgram`.
+The common reading must also establish `boundsHold` and `shapedAlong` in
+the current store for both paths of every resolved pair judged disjoint.
+For `RowCoverHyp`, L4's `EffectCover` covers only writes.
 A path's places are read at each step, so a range whose endpoints change in
 a loop names each iteration's places.
 

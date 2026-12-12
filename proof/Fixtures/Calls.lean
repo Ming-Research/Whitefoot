@@ -148,6 +148,7 @@ def callCells : TypeCells FTy where
   rangeKind _ := none
   pageSize _ := 1
   segmentExtent _ _ _ := none
+  segmented _ := false
   handle _ := false
   primitive _ := false
   releaseAction _ := false
