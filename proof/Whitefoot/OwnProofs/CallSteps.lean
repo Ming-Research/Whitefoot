@@ -866,6 +866,7 @@ private theorem fold_absent {α β : Type} (step : α → β → Option α) (xs 
   | nil => rfl
   | cons _ _ ih => exact ih
 
+omit [DecidableEq Ty] in
 /-- At a leading referent step, `resolvePlace` fails if the current
 binding does not hold a reference. On success `concretize` takes the
 same step, so the bounds and variants refer to the selection passed. -/
@@ -894,6 +895,7 @@ private theorem resolvePlace_concrete {p : RPlace Ty} {sel : Sel}
       | _ => exact hs
   | _ => exact hs
 
+omit [DecidableEq Ty] in
 private theorem SelectedArgument.concrete {p : RPlace Ty} {v : Held}
     (h : SelectedArgument c val st store act sa p v) :
     ∃ sel, v.sel? = some sel ∧ concretize c.tc val store act p = some sel := by
@@ -945,6 +947,7 @@ private theorem SelectedArgument.point {p : RPlace Ty} {t : Ty} {v : Held}
   rw [placeTy_fold]
   exact hu
 
+omit [DecidableEq Ty] in
 private theorem ArgumentPoint.next {p : RPlace Ty} {t u : Ty} {sel sel' : Sel} {s : StepR Ty}
     (h : ArgumentPoint c val store act p t sel)
     (hn : ArgumentPoint c val store act (p.extend [s]) u sel') :
@@ -1996,7 +1999,7 @@ private theorem row (r : StrandReach) (code : Row P) :
     intro s acc t evs ctl h he hb
     simp only [execRow] at he
     split at he
-    · exact ih _ (h.accessPut (by assumption) (by assumption) (fun _ => trivial)) he hb
+    · exact ih _ (h.accessPut (v := none) (by assumption) (by assumption) (fun _ => trivial)) he hb
     · cases he
   | write p v next ih =>
     intro s acc t evs ctl h he hb
@@ -2007,11 +2010,15 @@ private theorem row (r : StrandReach) (code : Row P) :
   | claim p u k ih =>
     intro s acc t evs ctl h he hb
     simp only [execRow] at he
-    repeat' split at he
-    all_goals first
-      | exact ih _ h he hb
-      | exact ih _ (h.accessPut (by assumption) (by assumption) (fun _ => claimed hb he rfl)) he hb
-      | cases he
+    split at he
+    · split at he
+      · exact ih _ h he hb
+      · rename_i new hu
+        split at he
+        · exact ih _ (h.accessPut (v := some new) (by assumption) (by assumption)
+            (fun _ => claimed (v := new) hb he rfl)) he hb
+        · cases he
+    · cases he
 
 private theorem drop (h : StoreBelow n s) (a : ActId) : StoreBelow n (s.dropActivation a) :=
   ⟨fun b hb => h.active b (List.mem_filter.mp hb).1,
@@ -2063,7 +2070,8 @@ private theorem write {holding : List ObjId} {p : Place} {v : Owned}
   split at hw
   · cases hw
     refine trans ?_ (emit _ _ _)
-    exact ⟨rfl, rfl, fun hb => hb.accessPut (by assumption) (by assumption) (fun _ => trivial)⟩
+    exact ⟨rfl, rfl, fun hb => hb.accessPut (v := some (.owned v))
+      (by assumption) (by assumption) (fun _ => trivial)⟩
   · cases hw
 
 private theorem creation {holding : List ObjId} {o : ObjId} {walk : Owned → List ObjId}
