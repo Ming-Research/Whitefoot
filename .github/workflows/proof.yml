@@ -19,7 +19,7 @@
 # .github/proof-check.sh, which the fast workflow's check `proof` runs too (an
 # agent names it to `run_tests` while it writes). A pull request that changes
 # the specification, its draft, the models, the conformance cases, the script
-# that writes the overlay, this workflow or its two scripts runs it on every
+# that writes the overlay, this workflow or its scripts runs it on every
 # push, drafts included, so a covered rule or a compared case cannot change
 # without the model changing in the same work; a push to main with such a
 # change runs it again.
@@ -61,6 +61,9 @@ on:
       - .github/workflows/proof.yml
       - .github/proof-check.sh
       - .github/proof-summary.pl
+      - .github/proof-cache.pl
+      - .github/proof-cache-modules.lean
+      - .github/test-proof-cache.sh
   pull_request:
     paths:
       - spec/kernel-spec.md
@@ -72,6 +75,9 @@ on:
       - .github/workflows/proof.yml
       - .github/proof-check.sh
       - .github/proof-summary.pl
+      - .github/proof-cache.pl
+      - .github/proof-cache-modules.lean
+      - .github/test-proof-cache.sh
   workflow_dispatch:
     inputs:
       commit:
@@ -117,7 +123,9 @@ jobs:
         id: scope
         run: |
           base=$(git merge-base refs/remotes/origin/main HEAD)
-          if git diff --quiet "$base" HEAD -- spec/kernel-spec.md spec/kernel-appendix.md spec/next proof tests/conformance .github/check-spec-next.py .github/workflows/proof.yml .github/proof-check.sh .github/proof-summary.pl; then
+          if git diff --quiet "$base" HEAD -- spec/kernel-spec.md spec/kernel-appendix.md spec/next proof tests/conformance \
+              .github/check-spec-next.py .github/workflows/proof.yml .github/proof-check.sh .github/proof-summary.pl \
+              .github/proof-cache.pl .github/proof-cache-modules.lean .github/test-proof-cache.sh; then
             echo "The change from $base touches none of the model's paths."
             echo "run=false" >> "$GITHUB_OUTPUT"
           else
@@ -151,6 +159,9 @@ jobs:
           sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           "$HOME/.elan/bin/lake" --version
+
+      - name: Check cache cleanup with Lake artifacts
+        run: bash .github/test-proof-cache.sh
 
       # The Lake build directory that the runs of proof.yml on main kept: the
       # newest one of this toolchain and lakefile restores by the prefix of
