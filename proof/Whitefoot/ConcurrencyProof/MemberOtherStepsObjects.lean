@@ -23,6 +23,7 @@ def Progress : Option Obj → Option Obj → Prop
 
 theorem Progress.refl (x : Option Obj) : Progress x x := by
   cases x <;> simp [Progress]
+  exact Or.inl
 
 def NoEnd (x y : Option Obj) : Prop :=
   ∀ b, y = some b → b.live = false → ∃ a, x = some a ∧ a.live = false
@@ -31,11 +32,8 @@ theorem Progress.trans {x y z : Option Obj} (h : Progress x y) (g : Progress y z
     (live : NoEnd y z) :
     Progress x z := by
   cases x <;> cases y <;> cases z <;> simp [Progress, NoEnd] at * <;> try contradiction
-  · rename_i a b
-    cases eq : b.live
-    · have := live eq
-      simp_all
-    · rfl
+  · exact live
+  · simp_all
   · obtain ⟨hk, hz, hd, he⟩ := h
     obtain ⟨gk, gz, gd, _⟩ := g
     exact ⟨gk.trans hk, gz ∘ hz, gd ∘ hd, he ∘ live⟩
@@ -78,7 +76,7 @@ theorem Life.dead (h : Life m n) (d : DeadZero m) (ho : n.obj? o = some b) (hb :
   | some a =>
     rw [ha] at g
     have z := (g.2.2.2 hb).elim (d o a ha) id
-    exact ⟨g.2.1 z, a, ha, z, g.1⟩
+    exact ⟨g.2.1 z, a, rfl, z, g.1⟩
 
 theorem Life.clean (h : Life m n) {p : Place} (hp : Clean m p) : Clean n p := by
   obtain ⟨i, a, ha, da, za, rfl⟩ := hp
@@ -138,9 +136,9 @@ theorem Life.filter (h : Life m n) (d : DeadZero m) {w : List ObjId}
       · exact fun _ => already
     have iff := (cleanup_iff (m := n) p).trans ((Iff.intro back h.clean).trans
       (cleanup_iff (m := m) p).symm)
-    unfold Pending.programPlace
+    change (n.cleanupObject? p).isNone = (m.cleanupObject? p).isNone
     cases hn : (n.cleanupObject? p).isNone <;> cases hm : (m.cleanupObject? p).isNone <;>
-      simp_all
+      simp [hn, hm] at iff ⊢
 
 /-- Inside a step, outside its change to the running strand, a start,
 an origin count update or an end of life. -/
@@ -177,8 +175,10 @@ private theorem read_set (m : Machine P) (o i : ObjId) (b : Obj) :
   | cons v vs ih =>
     obtain ⟨j, a⟩ := v
     by_cases e : j = i
-    · subst j; simp
-    · simp [List.find?_cons, e, ih]
+    · subst j; by_cases h : i = o <;> simp [h]
+    · have ne : (j == i) = false := by simp [e]
+      by_cases h : (j == o) = true <;>
+        simp only [List.map_cons, List.find?_cons, h, if_true, if_false, ne] <;> exact ih
 
 private theorem quiet_set (atObj : m.obj? o = some b) (b' : Obj)
     (k : b'.kind = b.kind) (z : b.handles = 0 → b'.handles = 0)
@@ -194,6 +194,7 @@ private theorem quiet_set (atObj : m.obj? o = some b) (b' : Obj)
           (b.live = false → b.live = false) ∧
           (b.live = false → b.live = false ∨ b.handles = 0) from ⟨k, z, id, Or.inl⟩)
     · cases h : m.obj? i <;> simp [Progress, e]
+      exact Or.inl
   · intro i a h d
     rw [read_set] at h
     by_cases e : i = o
@@ -216,10 +217,11 @@ theorem quiet_claims (m : Machine P) (xs : List Access) : Quiet m (m.noteClaims 
 
 theorem quiet_write {w : List ObjId} {p : Place} {v : Held}
     (h : lifecycleWrite m s w p v = .ok n) : Quiet m n := by
-  unfold lifecycleWrite at h
+  simp only [lifecycleWrite] at h
   split at h <;> try contradiction
   cases h
-  exact Quiet.trans (Quiet.same rfl rfl rfl rfl) (quiet_emit _ _ _)
+  apply Quiet.trans _ (quiet_emit _ _ _)
+  exact .same rfl rfl rfl rfl
 
 theorem quiet_create {w : List ObjId} {p : Place} {v : Owned} {k : ObjKind}
     {walk : Owned → List ObjId} (h : create m s w o k walk v p = .ok n) : Quiet m n := by
@@ -244,7 +246,7 @@ theorem quiet_share {w : List ObjId} {p : Place}
   rename_i b hb
   split at h <;> try contradiction
   rename_i nz
-  exact (quiet_set hb _ rfl (by simp_all) rfl).trans
+  exact (quiet_set hb { b with handles := b.handles + 1 } rfl (by simp_all) rfl).trans
     ((quiet_emit _ _ _).trans (quiet_write h))
 
 theorem quiet_begin (h : beginStatement m s o = .ok n) : Quiet m n := by
@@ -253,7 +255,7 @@ theorem quiet_begin (h : beginStatement m s o = .ok n) : Quiet m n := by
   rename_i b hb
   split at h <;> try contradiction
   cases h
-  exact (quiet_set hb _ rfl (by simp_all) rfl).trans (quiet_emit _ _ _)
+  exact (quiet_set hb { b with handles := b.handles + 1 } rfl (by simp_all) rfl).trans (quiet_emit _ _ _)
 
 
 variable {ps : List Pending} {w : List ObjId} {r : Option Place}
@@ -277,6 +279,7 @@ private theorem handle_end (h : endHandle m s o r = .ok (n, ps)) :
   let a' := { a with handles := a.handles - 1, ended := a.ended + 1 }
   have q := quiet_set ha a' rfl (by simp [a']; omega) rfl
   have g := quiet_emit (m.setObj o a') s [.handleEnd o]
+  simp only at h
   split at h
   · rename_i hz
     cases h
@@ -320,10 +323,11 @@ theorem quiet_complete {os : List ObjId}
 
 theorem quiet_close {p d : Place} (h : close m s w p d = .ok (n, ps)) :
     Quiet m n ∧ Ends n ps := by
-  unfold close at h
+  simp only [close] at h
   split at h <;> try contradiction
   obtain ⟨q, e⟩ := handle_end h
-  exact ⟨Quiet.trans (Quiet.same rfl rfl rfl rfl) ((quiet_emit _ _ _).trans q), e⟩
+  refine ⟨Quiet.trans ?_ ((quiet_emit _ _ _).trans q), e⟩
+  exact .same rfl rfl rfl rfl
 
 theorem quiet_release {walk : Owned → List ObjId} {p : Place}
     (h : release walk m s p = .ok (n, ps)) : Quiet m n ∧ Ends n ps := by
@@ -331,12 +335,14 @@ theorem quiet_release {walk : Owned → List ObjId} {p : Place}
   split at h <;> try contradiction
   split at h
   · cases h
-    exact ⟨Quiet.trans (Quiet.same rfl rfl rfl rfl) (quiet_emit _ _ _), .nil _⟩
+    refine ⟨Quiet.trans ?_ (quiet_emit _ _ _), .nil _⟩
+    exact .same rfl rfl rfl rfl
   · cases h
-    exact ⟨Quiet.trans (Quiet.same rfl rfl rfl rfl) (quiet_emit _ _ _), .nil _⟩
+    refine ⟨Quiet.trans ?_ (quiet_emit _ _ _), .nil _⟩
+    exact .same rfl rfl rfl rfl
   · obtain ⟨q, e⟩ := handles_end h
-    refine ⟨Quiet.trans (Quiet.same rfl rfl rfl rfl) ((quiet_emit _ _ _).trans
-      (Quiet.trans ?_ q)), e⟩
+    refine ⟨Quiet.trans ?_ ((quiet_emit _ _ _).trans (Quiet.trans ?_ q)), e⟩
+    · exact .same rfl rfl rfl rfl
     split
     · exact .refl _
     · exact quiet_emit _ _ _
@@ -352,6 +358,7 @@ theorem end_life (z : Zero m o) (h : endOfLife m s o r = .ok (n, ps)) :
     by_cases e : i = o
     · subst i; simp [ha, b, Progress, za]
     · cases h : m.obj? i <;> simp [Progress, e]
+      exact Or.inl
   have finish : ∀ (t : Machine P) (es : List EvKind), Quiet (m.setObj o b) t →
       let u := t.emit s es
       u.strands = m.strands ∧ u.origins = m.origins ∧ u.members = m.members ∧ Life m u := by
@@ -381,9 +388,14 @@ theorem end_life (z : Zero m o) (h : endOfLife m s o r = .ok (n, ps)) :
     split at h <;> try contradiction
     cases h
     have qt := quiet_emit (m.setObj o b) s [.endOfLife o true]
-    refine ⟨?_, ?_, ?_, ?_, .nil _⟩
-    all_goals
-      simp only [Machine.emit, Machine.setObj]
-      split <;> first | rfl | exact g
+    suffices ∀ (store : Store) (es : List EvKind),
+        let t := ({ (m.setObj o b).emit s [.endOfLife o true] with store } : Machine P).emit s es
+        t.strands = m.strands ∧ t.origins = m.origins ∧ t.members = m.members ∧
+          Life m t ∧ Ends t [] from this _ _
+    intro store es
+    have q := qt.trans (Quiet.same (n :=
+      { (m.setObj o b).emit s [.endOfLife o true] with store }) rfl rfl rfl rfl)
+    obtain ⟨hs, ho, hm, l⟩ := finish _ es q
+    exact ⟨hs, ho, hm, l, .nil _⟩
 
 end Kernel.OtherStep
