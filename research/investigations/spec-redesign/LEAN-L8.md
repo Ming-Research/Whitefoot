@@ -922,6 +922,143 @@ first. Allocate distinct internal names by role, avoiding both the input
 and all names allocated so far, including in `onRoute`. Hide only the
 allocated synthetic roots from placement in the view valuation.
 
+### Range selections and entry reads that depend on the return
+
+The `proof` job of [run 48972428257](https://github.com/Ming-Research/Whitefoot/actions/runs/48972428257/job/150626068200)
+passed on `579a2b889` in 144 seconds. This is the job duration. The two
+additional sections in `proof/Fixtures/StateCounterexamples.lean` check
+the existing model and the semantic controls below. The interface changes
+in this section are proposals.
+
+**EqualExtents.** On the array `[3,7]`, the fixture supplies the machine
+values for the selections `[0..1]` and `[1..2]` directly. Both lengths
+are 1. Their reads at offset 0 give 3 and 7 respectively. Neither has an
+element at offset 1. With the array changed to `[3,9]`, those same places
+give 3 and 9, while the second selection at entry still gives 7. As a
+separate check, giving the existing formation the base and extent 1 passes
+`formedIn` and `WellFormed`. It produces `Held.ref`, reads length 2
+and elements 3 and 7, and its length fact fails. The fixture has no way
+to tell that act which interval to form.
+
+REF-4 captures endpoints even for a call argument. The missing data are
+visible in `RefTarget` in `StateSetting.lean`, `Act.form` in `StateSources.lean`
+and the reference arm of `nodeContent` in `State.lean`. Keep the
+plain target. Give a range target a selector with the old canonical
+operand names, origin, formation version and path or parent selection.
+Record the two endpoint values once for an interval. Keep the resolved
+selector for page and segment forms. Carry conditions on alternatives.
+Use the existing selection in `selStep` in `Places.lean` through the L4 realization
+premise, with the L3 layout and element type. It gives the base and the
+ordered places, including when selecting within a range. The reference
+node reads the resulting `Held.range b es` from `SValuation.own` at its
+fresh capture name. Require equality with this actual selection in
+`ActTaken`. A supplied length must equal the count from `derefStep`
+and, for an interval, the difference of the endpoints. A call argument
+uses the same formation before substitution. Preserve captured symbols
+through the existing run premises for valid references and waiting frames.
+
+There are two different dependencies for pieces 1, 2, 4, 5 and 9.
+
+| Read | Symbolic inputs | Evidence at an arrival |
+| --- | --- | --- |
+| Length | capture and its typed length value | formation or argument selection, `derefStep .len` |
+| Index and suffix | capture, storage version, rewritten index in its own scope, suffix | valid source cursor, `derefStep (.index i)`, agreement of the version with the selected place, element typing and `parts` |
+| Later read | same capture, version at the new read | STATE-3 write cases at the resolved slot, or the selected join or header version |
+| Stored fact | same capture and the version at publication | agreement on both old nodes, including the selected contents and absent slots |
+
+For a locally formed range, use the selected place's path relative to
+the backing root to look up its content in that root's requested version.
+For a range formal, STATE-6 gives the referent its own root. Give that
+root a projected version in logical slot order. One representation uses
+the existing version memo with a private `Parts` vector in an aggregate
+for the entry version from `v.base`. The projection at a store collects
+the optional owned contents of `es` in order. Give this root a separate
+comparison in coverage and frame description for both stores, with
+per-element typing. Never compare that vector to the value at `b`, make
+it an ordinary frame binding or admit whole-range reads. Use the logical
+offset in this version and the corresponding physical place for a store
+effect. A subrange retains the mapping to the parent's offsets. Distinct
+slots and resolved access paths come from L4 with the L3 cell laws.
+Check separation on the affected places. Disjoint ranges may share a
+base. Only semantic evaluation needs those slots. The state and the
+derivation keep a symbolic index, including under a binder.
+
+At the L7 boundary `ArgsBind` in `RelStatements.lean` currently requires
+both sides to hold `.ref p`. Generalize the shared held reference to
+either that case or the same `.range b es` with the same order. Keep the
+argument name, type, store and validity conditions. In
+`RelSubstitution.lean`, `CR` already relates equal held contents with
+matching validity and equal through cursors. Generalize `nameRel_ref` and
+the use of the reference witness in the call proof. Recheck the call
+conjunct of `OwedInstancesHold`. Pieces 5 and 9 must also distinguish these
+cases in `EntryArrival`, `ReturnArgs`, `CallReturned` and the maps.
+Check a named range and an argument formed directly, including a wrong
+selection of the same length. A length-only test cannot detect it.
+
+**LaterIndex.** The route and both clauses pass the formation checks. The
+selected field `bt` supplies either the upper bound of `i` before the
+bound `entry(p)^[i]`, or the index directly in `entry(p)^[bt]`.
+`owedAtEntry` allocates both reads to entry. The parameter-only state
+describes the entry frame. Adding just the field to that frame gives the
+problem `the name bt`. With entry array `[2]`, the prefix succeeds at 1
+and fails at 2. The direct read succeeds at 0 and fails at 1. The
+corresponding selected result substitutions give the same answers with
+exit array `[5,6]`, where the current read at 1 gives 6. On `Jump` the
+tag test for `Branch` is false. An exit admitting only `Jump` owes no
+instance of that routed clause. This last check concerns `owedAtExit`.
+It does not remove the static entry obligation.
+
+REL-3 and REL-4 assign the domain of the entry read to entry. MSR-3 and
+`Term.normAt` leave a subscript with its own version in this model.
+[Part L7's reading](LEAN-L7.md#readings-the-model-makes) already records
+the problem for a direct subscript. Neither a list of preceding binders
+nor the result of the call supplies a missing fact at body entry.
+
+The rule question for a separate amendment is whether the bounds of
+such a subscript may use independently proved facts at the selecting
+exit, still checking the selected slot in entry storage, or must follow
+from entry facts alone. Using exit facts can admit a read whose safety
+depends on a branch. Quantifying over every typed returned field can
+require proving the read for a value that branch never returns. The
+draft gives no rule adding those arbitrary result values to the entry
+state. Keep the allocation and report an unavailable dependency as
+undischarged. Neither an implicit move to the exit nor an extra universal
+acceptance test follows from the draft.
+
+For the shared proof, separate a sufficient implication from the rule
+choosing which obligations to derive. Resolve the postcondition index and
+its route from the contract. Collect later dependencies in the normalized
+term and every earlier bound under its own scope, including an index with
+no prefix. Use a fresh result of the signature's type in a temporary
+extension of the covered entry state after the listed requirements.
+Use the selected variant and its declared field projections for that
+clause alone. Extend the matching entry frame with the same exposed
+bindings. Preserve the original roots, stores, history and old valuation
+lookups. The synthetic roots have no storage. The result and fields are
+typed by the signature, actual result and payload walk. The entry facts
+and the type and route evidence are the available assumptions.
+`routeState` inserts postconditions and cannot supply this extension.
+
+If a derivation succeeds in that view independently of the later values,
+apply `DerivesSound` to each matching typed instantiation. Establish
+`ModelsUnder` and the outer reads from the entry description, freshness,
+the typed projections and old-fact transport. At a selected return use
+its result as the valuation of the fresh node. Relate the derived domain
+to the read under `Ensures.atResult` by agreement on entry storage, the
+actual fields and validity in both frames. Bind the prefix internally.
+Another variant needs no field or application. An independent exit
+referent dependency also needs its own supplied version and a read
+agreement argument. Without that evidence the entry proof stays open.
+Check both the unconditional failure on the bare state and these
+conditional instances in the fixture. A positive control uses an
+unsigned field and first range `bt..1` over one slot. Its only possible
+index is 0, reached when the field is 0. The original `0..bt` has a
+counterexample at 2. This implication
+does not assert that the checker must use that sufficient test.
+`ExitDerivedGivesReturn` consumes `owedAtExit` and still owes every
+selected body. It makes no claim that these bodies prove their own entry
+domains.
+
 ## The table of conjuncts
 
 Each row traces a statement's conjuncts to its premises, the laws of
