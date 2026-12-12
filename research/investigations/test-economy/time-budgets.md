@@ -3025,6 +3025,11 @@ in all 18 pairs and both were faster after the change in every pair.
 | 7763 | 20.87 to 21.03 | 3.75 to 3.80 | 1.60 to 1.61 | 1.38 to 1.42 |
 | 9V45 | 19.13 to 19.29 | 2.57 to 2.62 | 1.35 to 1.38 | 1.18 to 1.22 |
 
+Main later reused the source record from the existing cold case and added
+rebuild-time classification cases (`3d029d792` and subsequent commits). The
+paired measurements above used the earlier test, which reused a separate
+baseline build.
+
 The whole stage, twelve machines a side, the tree before and after, in the same
 run (the machines were not the same, and 24 jobs started together): before 44.96
 to 55.37 (median 49.8), after 29.09 to 35.69 (median 32.9; run 48524393492).
@@ -3082,6 +3087,80 @@ existing budgets. The closest sample was the EPYC 7763 at 33.10 s against
 they continue to catch the measured regression. Recompute by the existing
 rule once each modeled CPU class has at least 20 post-fix runs, using the
 post-fix measurements.
+
+### Windows host inventory overrun (2026-12-11)
+
+Two nightly runs checked the same main revision, `edd13ac61f22`. The
+Windows logs give these stage times, in seconds.
+
+| Windows I/O job | Runner image version | Host inventory (40 s budget) | Test images (15 s budget) | Budget verdict |
+|---|---|---:|---:|---|
+| [2026-12-10](https://github.com/Ming-Research/Whitefoot/actions/runs/48617643876/job/149407036358) | `20261129.326.1` | 10.06 | 11.79 | Pass |
+| [2026-12-11](https://github.com/Ming-Research/Whitefoot/actions/runs/48862451472/job/150256930058) | `20261207.335.1` | 44.52 | 9.65 | Fail |
+
+On December 11 the host inventory exited successfully, and the nightly
+budget verdict listed it as the only Windows overrun. The log shows about
+14 seconds between the Clang and Rust version outputs, about 8 seconds from
+the Rust version output to the filtered `systeminfo` output, and about 22
+seconds from that output to the processor name printed by PowerShell.
+These are gaps between logged outputs, including process startup and
+output handling. The two runs show a slowdown without a source change.
+They do not establish how much the runner image, load, or individual
+commands contributed. The earlier [Windows failure on December 8](https://github.com/Ming-Research/Whitefoot/actions/runs/47961061854/job/147123385452)
+was a separate overrun in test image construction, at 15.94 seconds.
+
+The [December 11 static job](https://github.com/Ming-Research/Whitefoot/actions/runs/48862451472/job/150257077896)
+reports `repository-invariants` as its only overrun, at 48.0 seconds against
+35 seconds on the EPYC 7763. That is the stage tracked by item #960.
+
+The proposed change keeps the CPU model by reading its registry value
+directly, keeps the Rust version and uses the runner and Clang identity
+already recorded earlier in the job. It removes the general host inventory
+and the PowerShell CIM query from the timed diagnostic step. Compare the
+original and reduced commands in fresh hosted Windows jobs with the same
+runner image version. Record the CPU models and stage times and repeat the
+comparison to check the spread. Reject the proposal if the reduced step
+omits the processor model or Rust version, takes more than 40 seconds, or
+changes which Windows tests run. If the comparison shows no speedup,
+revert the change and continue investigating. If the results are too
+variable to distinguish, gather more comparable runs before treating the
+overrun as resolved.
+
+Use 40 seconds for the initial comparison. If the step becomes much
+faster, lower its budget using 1.25 times the largest recorded candidate
+time, rounded up to 5 seconds with a 10-second floor, and verify the
+resulting limit in a normal Windows I/O job. Record the reason if the
+40-second budget stays. The nightly run on main verifies the enforced
+verdict.
+
+The [December 12 comparison](https://github.com/Ming-Research/Whitefoot/actions/runs/48963183442)
+ran the two workflow commands on fresh machines with runner image
+`20261207.335.1`. Both commands used the same pinned Clang and reported
+Rust 1.100.1.
+
+| Diagnostic | CPU model from the log | Stage time (s) |
+|---|---|---:|
+| [Original 1](https://github.com/Ming-Research/Whitefoot/actions/runs/48963183442/job/150596890483) | EPYC 9V45 | 10.61 |
+| [Original 2](https://github.com/Ming-Research/Whitefoot/actions/runs/48963183442/job/150596890574) | EPYC 9V45 | 11.76 |
+| [Reduced 1](https://github.com/Ming-Research/Whitefoot/actions/runs/48963183442/job/150596890239) | EPYC 7763 | 3.63 |
+| [Reduced 2](https://github.com/Ming-Research/Whitefoot/actions/runs/48963183442/job/150596890543) | EPYC 9V74 | 4.05 |
+
+Both reduced runs printed the CPU model and the Rust version. Their
+slowest time was 6.56 seconds below the fastest original run. The CPU
+models differ between arms, so the stage totals do not isolate the CPU
+effect. In both original runs the interval from the end of the Rust
+version output to the stage exit was over seven seconds. The reduced jobs
+finished that part in about half a second. The reduced maximum of 4.05
+seconds gives 5.0625 seconds at 1.25 times the maximum. Rounding up to
+5-second steps and applying the floor gives a budget of 10 seconds.
+
+The [full Windows I/O job](https://github.com/Ming-Research/Whitefoot/actions/runs/48964031140/job/150599591434)
+used the same runner image and EPYC 9V45 as the original samples. The
+reduced diagnostic printed the CPU model and Rust version in 3.38 seconds
+under the 10-second budget. All native checks passed, including 33 corpus
+tests, and every stage finished within its budget. The temporary workflow
+used the Windows job's existing steps and asserted the diagnostic's new
+limit separately because branch budget verdicts are report-only.
 
 ## Daily loop
 

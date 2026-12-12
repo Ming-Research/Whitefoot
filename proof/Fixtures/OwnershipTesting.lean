@@ -21,6 +21,24 @@ namespace OwnTesting
 
 open Kernel OwnFixture OwnCounter
 
+/-! ## A read in an accepted node (OWN-8, OWN-17, REF-2)
+
+The read sees the state left by the preceding events, even when the same
+place is read more than once. No premise about a run is needed. -/
+
+example {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {prog : Program Ty}
+    {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat} {c : Ctx Ty} {a : AState Ty} {node : Node Ty}
+    (ha : accepted tc pr prog = true) (hn : nodeAt? tc prog pr fn j = some (c, a, node))
+    (pre post : List (Ev Ty)) (p : RPlace Ty) (he : node.evs = pre ++ (.read p :: post)) :
+    accessRejection c (pre.foldl (fun s e => (evStep c s e).1) a) p = none := by
+  have h := event_not_rejected ha hn pre (.read p) post he
+  change (accessRejection c (pre.foldl (fun s e => (evStep c s e).1) a) p).toList = [] at h
+  cases hr : accessRejection c (pre.foldl (fun s e => (evStep c s e).1) a) p with
+  | none => rfl
+  | some r =>
+    rw [hr] at h
+    cases h
+
 /-- The place `x^` followed by steps `s`, rooted at reference parameter `x`'s
 target. -/
 def rp (x : String) (s : List (StepR T) := []) : RPlace T := ⟨.refParam x, s⟩
@@ -247,5 +265,17 @@ def rebindAliasDelegate : Lowered := {
 #guard rowsMissed rebindAliasDelegate == ["refArgsApart"]
 -- What the premise keeps out: `g`'s two entries select one place.
 #guard ((checkRun rebindAliasDelegate).of "FrameAgrees").contains "function 2 node 0"
+
+/-! ## Release at termination (STOR-3, EXEC-2)
+
+The terminal proof must fit the composition using just the frame, row,
+scope and counting obligations, with no extra assumption about the final store. -/
+
+example (hWF : ReachableWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAgreement)
+    (hFrames : ∀ {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty), R.ReachableFrames)
+    (hScope : ∀ {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty), R.ScopeAndReturn)
+    (hCount : ∀ {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty), R.CountHandles) :
+    ReleasedExactlyOnce :=
+  releasedExactlyOnce_of_obligations hWF hRow hEdge hFrames hScope hCount terminalHandles
 
 end OwnTesting
