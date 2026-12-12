@@ -51,10 +51,10 @@ private theorem parent_of_child {i : Nat} {w : Owned} (hg : st.get? (q.below [i]
   have parent : ∃ v, st.get? q = some (.owned v) := by
     obtain ⟨r, path⟩ := q
     cases hr : st.root? r with
-    | none => simp [Store.get?, Place.below, hr] at hg
+    | none => cases path <;> simp [Store.get?, Place.below, hr] at hg
     | some h =>
       cases h with
-      | ref _ | range .. => simp [Store.get?, Place.below, hr] at hg
+      | ref _ | range _ _ => cases path <;> simp [Store.get?, Place.below, hr] at hg
       | owned v =>
         cases path with
         | nil => exact ⟨v, hr⟩
@@ -63,6 +63,7 @@ private theorem parent_of_child {i : Nat} {w : Owned} (hg : st.get? (q.below [i]
           | some a => exact ⟨a, by simp [Store.get?, hr, ha]⟩
           | none =>
             have hnil : v.at? ((x :: xs) ++ [i]) = none := by rw [ov_at?_append, ha]; rfl
+            simp only [List.cons_append] at hnil
             simp [Store.get?, Place.below, hr, hnil] at hg
   obtain ⟨v, hv⟩ := parent
   rw [ov_get_below hv] at hg
@@ -128,11 +129,16 @@ private theorem slot_present {ps : Parts} {sub : Subscript} {len head cap i : Na
   | none => simp [hg] at hm
   | some o =>
     cases o with
-    | none => simp [hg, List.contains_iff_mem.mpr mem] at hm
+    | none =>
+      rw [hg] at hm
+      have filled := List.contains_iff_mem.mpr mem
+      simp only [filled] at hm
+      cases hm
     | some v => exact ⟨v, rfl⟩
 
 variable [DecidableEq Ty]
 
+omit [DecidableEq Ty] in
 private theorem storage_fit (law : LawfulCells tc) (hf : FitsIfPresent tc st t q)
     (he : tc.elem t = some e) {len head cap i : Nat}
     (hd : descriptor st q = some (len, head, cap)) (hi : i < len) :
@@ -158,17 +164,18 @@ private theorem storage_fit (law : LawfulCells tc) (hf : FitsIfPresent tc st t q
         rw [ov_get_below hv, ov_get_below hv, ov_get_below hv] at hd
         simp [Owned.at?, Parts.get?, Layout.len, Layout.head, Layout.cap] at hd
         rw [hd.1, hd.2.1, hd.2.2] at hw
-        have bound := law.slot_lt t (by simp [he]) head cap i (lt_of_lt_of_le hi hw.1.1.2)
+        have bound := law.slot_lt t (by simp [he]) head cap i (Nat.lt_of_lt_of_le hi hw.1.1.2)
         simp only [pathsUnder, List.filterMap_nil, show ([] : List Path).contains [] = false from rfl,
           Bool.false_or] at hw
         obtain ⟨v, hget⟩ := slot_present bound hi hw.2
         refine ⟨v, n, ?_, slot_fit hs hget⟩
         have hslt := ov_get_below hv Layout.slots
-        simp [Owned.at?, Parts.get?, Layout.slots] at hslt
+        simp only [Layout.slots, Owned.at?, Parts.get?, Option.map_some] at hslt
         let j := (tc.subscript t).slot head cap i
-        rw [show q.below [Layout.slots, j] = (q.below [Layout.slots]).below [j] by
-              simp [Place.below, List.append_assoc], ov_get_below hslt]
-        simp [Owned.at?, hget]
+        rw [show q.below [Layout.slots, j] = (q.below [3]).below [j] by
+              simp [Place.below, Layout.slots, List.append_assoc]]
+        rw [ov_get_below hslt]
+        simp [Owned.at?, j, hget]
       · cases hw
   · cases hl
 
@@ -271,6 +278,7 @@ private theorem index_step {u : Ty} {i : Sym}
       cases hs
       exact done r (fit r (ov_mem_of_get es _ _ hg))
 
+omit [DecidableEq Ty] in
 private theorem range_elements {len head cap : Nat} {os : List Nat}
     (law : LawfulCells tc) (hf : FitsIfPresent tc st t q) (he : tc.elem t = some e)
     (hd : descriptor st q = some (len, head, cap)) (bound : ∀ i ∈ os, i < len)
@@ -300,12 +308,12 @@ private theorem range_step {u : Ty} {lo hi : Sym}
       have le : val hi ≤ len := by simpa [Query.holds, length_eq hc hd] using hb
       simp only [selStep, hd, Option.map_some, Option.some.injEq] at hs
       subst out
-      exact range_elements law hf.1 he hd (fun _ h => lt_of_lt_of_le (mem_offsets.mp h).2 le) _
+      exact range_elements law hf.1 he hd (fun _ h => Nat.lt_of_lt_of_le (mem_offsets.mp h).2 le) _
   | elems b es =>
     obtain ⟨a, ha, fit⟩ := hf
     simp only [selStep, Option.some.injEq] at hs
     subst out
-    exact ⟨a, ha, fun r h => fit r (ov_mem_drop_take es _ _ r h)⟩
+    exact ⟨a, ha, fun r h => fit r (List.mem_of_mem_drop (List.mem_of_mem_take h))⟩
 
 private theorem page_step {u : Ty} {k : Sym}
     (law : LawfulCells tc) (he : tc.elem t = some e)
@@ -314,7 +322,7 @@ private theorem page_step {u : Ty} {k : Sym}
     (hs : selStep tc val st sel (.page u k) = some out) :
     Selected tc st t (some (.page u k)) out := by
   cases sel with
-  | elems .. => cases hs
+  | elems _ _ => cases hs
   | one q =>
     have eq := tag q rfl
     subst u
@@ -326,7 +334,7 @@ private theorem page_step {u : Ty} {k : Sym}
       subst out
       apply range_elements law hf.1 he hd
       intro i hi
-      exact lt_of_lt_of_le (mem_offsets.mp hi).2 (Nat.min_le_right _ _)
+      exact Nat.lt_of_lt_of_le (mem_offsets.mp hi).2 (Nat.min_le_right _ _)
 
 private theorem all_step {u : Ty}
     (law : LawfulCells tc) (he : tc.elem t = some e)
@@ -335,7 +343,7 @@ private theorem all_step {u : Ty}
     (hs : selStep tc val st sel (.segAll u) = some out) :
     Selected tc st t (some (.segAll u)) out := by
   cases sel with
-  | elems .. => cases hs
+  | elems _ _ => cases hs
   | one q =>
     have eq := tag q rfl
     subst u
@@ -352,9 +360,9 @@ private theorem field_step {i : Nat} (ht : fieldStepTyped tc t (.field i) = true
     (hs : selStep tc val st sel (.field i) = some out) :
     ∃ e, stepTy tc t (.field i) = some e ∧ Selected tc st e (some (.field i)) out := by
   cases sel with
-  | elems .. => cases hs
+  | elems _ _ => cases hs
   | one q =>
-    simp only [fieldStepTyped, Bool.and_eq_true, Option.isNone_iff_eq_none, List.isEmpty_iff] at ht
+    simp [fieldStepTyped] at ht
     obtain ⟨e, he⟩ := Option.isSome_iff_exists.mp ht.1.2
     cases hs
     refine ⟨e, he, field_fit (fs := tc.fields t) hf.1 ht.1.1 he ?_, trivial⟩
@@ -368,9 +376,9 @@ private theorem payload_step {v i : Nat} (ht : fieldStepTyped tc t (.payload v i
     (hs : selStep tc val st sel (.payload v i) = some out) :
     ∃ e, stepTy tc t (.payload v i) = some e ∧ Selected tc st e (some (.payload v i)) out := by
   cases sel with
-  | elems .. => cases hs
+  | elems _ _ => cases hs
   | one q =>
-    simp only [fieldStepTyped, Bool.and_eq_true, Option.isNone_iff_eq_none, and_true] at ht
+    simp [fieldStepTyped] at ht
     obtain ⟨e, he⟩ := Option.isSome_iff_exists.mp ht.2
     cases hs
     refine ⟨e, he, ?_, trivial⟩
@@ -385,14 +393,16 @@ private theorem payload_step {v i : Nat} (ht : fieldStepTyped tc t (.payload v i
       subst tag
       cases hvs : tc.variants t with
       | nil => simp [hvs] at hfs
-      | cons .. => simpa only [hvs] using hfs
+      | cons _ _ => simpa only [hvs] using hfs
 
+omit [DecidableEq Ty] in
 private theorem last_step (xs : List (StepR Ty)) (s : StepR Ty) :
     (xs ++ [s]).getLast? = some s := by
   induction xs with
   | nil => rfl
   | cons _ xs ih => cases xs <;> exact ih
 
+omit [DecidableEq Ty] in
 private theorem take_step {s : StepR Ty} (hs : p.steps[n]? = some s) :
     p.take (n + 1) = (p.take n).extend [s] := by
   simp [RPlace.take, RPlace.extend, List.take_add_one, hs]
@@ -418,7 +428,7 @@ private theorem advance {s : StepR Ty} {u : Ty} {i : Sym}
   cases s with
   | deref => exact absurd rfl nd
   | field j =>
-    apply field_step (p := p) _ hf next
+    apply field_step (p := p.take n) _ hf next
     simpa only [slotStepTyped, hp, hs] using ht
   | payload v j =>
     apply payload_step _ hc hf (sound _ hv) next
@@ -435,7 +445,7 @@ private theorem advance {s : StepR Ty} {u : Ty} {i : Sym}
   | segAll a =>
     obtain ⟨e, he, tag⟩ := slot_type (u := a) ht hs rfl hp hf
     exact ⟨t, rfl, all_step (p := p.take n) law he tag hf next⟩
-  | segment .. => cases hb
+  | segment _ _ => cases hb
   | part a w =>
     have bad : namesPart p = true :=
       List.any_eq_true.mpr ⟨.part a w, List.mem_iff_getElem?.mpr ⟨n, hs⟩, rfl⟩
@@ -486,8 +496,8 @@ private theorem follow {k : Nat} {u : Ty} {i : Sym}
     have lt : k + d < p.steps.length := le
     have hs := List.getElem?_eq_getElem lt
     generalize p.steps[k + d] = s at hs
+    rw [Nat.add_succ, take_step hs]
     intro out hc
-    rw [take_step hs] at hc ⊢
     change concretize tc val st act ⟨p.root, p.steps.take (k + d) ++ [s]⟩ = _ at hc
     rw [ov_conc_snoc] at hc
     change ovStep tc val st (concretize tc val st act (p.take (k + d))) s = some out at hc
@@ -517,10 +527,10 @@ private theorem deref_root (ht : slotStepTyped tc b p n = true)
     exact ht
 
 private theorem reference_start {x : String} {trace : History} {rootTy : Root → Option Ty}
-    {a : AState Ty} {j : Nat} {rest : List (StepR Ty)}
+    {a : AState Ty} {j : Nat} {queries : Nat → Query Ty → Bool} {rest : List (StepR Ty)}
     (frame : frameAgrees tc val st trace rootTy b act [] [] a = true)
     (ref : b.isRef x = true)
-    (ready : placeReady (ctxAt tc pr b j) a ⟨.binding x, .deref :: rest⟩) :
+    (ready : placeReady (ctxAt tc queries b j) a ⟨.binding x, .deref :: rest⟩) :
     PrefixFits tc b val st act ⟨.binding x, [.deref]⟩ := by
   obtain ⟨h, hh, valid⟩ := ready.1 x (by simp [holderOf, ctxAt, ref])
   have eq : h.name = x := by simpa using List.find?_some hh
@@ -586,10 +596,10 @@ private theorem constant_start {x : String} {prog : Program Ty}
     exact ⟨v.size + 1, by simpa [hv, fitsTy] using he⟩
 
 private theorem start {trace : History} {rootTy : Root → Option Ty} {prog : Program Ty}
-    {a : AState Ty} {j : Nat}
+    {a : AState Ty} {j : Nat} {queries : Nat → Query Ty → Bool}
     (frame : frameAgrees tc val st trace rootTy b act [] [] a = true)
     (constants : constantsHeld tc prog st = true) (hm : b ∈ prog)
-    (ready : placeReady (ctxAt tc pr b j) a p)
+    (ready : placeReady (ctxAt tc queries b j) a p)
     (root : slotRootTyped b p = true) (nonempty : p.steps ≠ [])
     (typed : ∀ n, n < p.steps.length → slotStepTyped tc b p n = true) :
     ∃ k, k ≤ p.steps.length ∧ PrefixFits tc b val st act (p.take k) ∧
@@ -597,7 +607,7 @@ private theorem start {trace : History} {rootTy : Root → Option Ty} {prog : Pr
   have deref : ∀ n, p.steps[n]? = some .deref →
       n = 0 ∧ ∃ x, p.root = .binding x ∧ b.isRef x = true :=
     fun n h => deref_root (typed n (List.getElem?_eq_some_iff.mp h).1) h
-  have fits := (Bool.and_eq_true.mp (Bool.and_eq_true.mp (Bool.and_eq_true.mp frame).1).1).1
+  have fits := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp frame).1).1).1
   unfold fitsIn at fits
   simp only [Bool.and_eq_true] at fits
   obtain ⟨r, steps⟩ := p
