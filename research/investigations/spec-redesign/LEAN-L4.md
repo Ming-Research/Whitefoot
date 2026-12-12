@@ -2604,6 +2604,21 @@ apply `stepRealizes` at each row, including in the composite transfer
 examples. The comparisons of the executed writes and the selected
 references remain independent of the realization verdict.
 
+#### Consecutive bindings before the call (#931)
+
+Does a binding through another reference read its most recent target
+in the node [REF-1]? In `chainedCall`, r names x and s names y on entry
+to node 5. The node binds s through r, binds r through s, then passes r.
+Both bindings must select x. In `staleChainedCall`, change only the
+write to r to give it y. In both runs the ordinary call reads r and
+copies that reference at entry. Check the actual targets, the binding
+and argument judgments separately, and the whole run. Reject the
+binding check if it refuses the first run or admits the second. The
+second must fail at node 5's `what it leaves` despite matching arguments.
+In `capturedCall` the second binding names y directly. This must pass
+with s still naming x, ruling out resolving both bindings in the final
+store.
+
 #### Proof obligations after those corrections
 
 For `SuspendedFramesAgree` (#1082), use `WritesUnderRow` before the events and

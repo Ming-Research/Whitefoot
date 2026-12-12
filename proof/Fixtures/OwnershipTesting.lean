@@ -476,6 +476,61 @@ def rebindAndCall : Lowered :=
 #eval expectEq "rebinding before a call" (exactArgument rebindAndCall (0, 5) 0) (some (false, true))
 #eval expectEq "write after rebinding" (waitingAt rebindAndCall (1, 0)) (some (true, [(true, true)], []))
 
+/-- On the taken edge r names x and s names y. Capture r in s, then
+rebind r before passing it in the same node [REF-1]. -/
+def bindThenCall (source : RPlace T) : Lowered :=
+  let b := joinedCall.prog.getD 0 {}
+  let before := nd [.init "c" (.leaf (lit (bool true))), .formRef "s" (B "y")] [2]
+  let call := nd [.formRef "s" (via "r"), .formRef "r" source,
+    .call 1 [.ref (via "r")] [via "r"] none false] [6]
+  let exitNode := nd [.scopeExit [["x", "y", "c", "r", "s"]]] [7]
+  let nodes := ((b.nodes.set 1 before).set 5 call).set 6 exitNode
+  { prog := joinedCall.prog.set 0 { b with locals := b.locals ++ [("s", "u64", .ref)], nodes := nodes } }
+
+/-- The second binding reads the first one's result. -/
+def chainedCall : Lowered := bindThenCall (via "s")
+
+/-- Rebinding r to y leaves s naming x, the earlier selection of r. -/
+def capturedCall : Lowered := bindThenCall (B "y")
+
+/-- Write the old target of s into r. The ordinary lowering reads r
+for the call and copies the passed reference into the entry binding. -/
+def staleChainedCall : Lowered :=
+  { chainedCall with patch := [((0, 5), patchRow (fun p v =>
+      if p == Place.binding ([], 0) "r" then .ref (Place.binding ([], 0) "y") else v) id)] }
+
+/-- Observe the two bindings and both copies of the argument independently
+of the realization verdict. -/
+def chainTargets (L : Lowered) : Option (List Place) := do
+  let (m, f, .ok store _ (.call (1, 0) args _ _)) ← stepAt L (0, 5) | none
+  let some (.ref r) := m.store.root? (.binding f.act "r") | none
+  let some (.ref s) := m.store.root? (.binding f.act "s") | none
+  let some (.ref s') := store.root? (.binding f.act "s") | none
+  let some (.ref r') := store.root? (.binding f.act "r") | none
+  let [("p", .ref q), (name, .ref entry)] := args | none
+  guard (name == entryName "p")
+  return [r, s, s', r', q, entry]
+
+/-- Separate checking how r was bound from checking the argument read
+from r. Both lowerings pass what r holds. -/
+def chainChecks (L : Lowered) : Option (Bool × Bool) := do
+  let (m, f, .ok store rows ctl) ← stepAt L (0, 5) | none
+  let (c, a, node) ← nodeAt? cells L.prog L.pr 0 5
+  return (boundRefsHeld c id m.store f.act a node.evs store,
+    callArgsMatch c L.prog id m.store store f.act a node.evs rows ctl)
+
+#guard (let x := Place.binding ([], 0) "x"
+        let y := Place.binding ([], 0) "y"
+        chainTargets chainedCall == some [x, y, x, x, x, x] &&
+          chainTargets staleChainedCall == some [x, y, x, y, y, y] &&
+          chainTargets capturedCall == some [x, y, x, y, y, y])
+#eval expectEq "read the new s" (chainChecks chainedCall) (some (true, true))
+#eval expectEq "read the old s" (chainChecks staleChainedCall) (some (false, true))
+#eval expectEq "keep the earlier r in s" (argumentFindings capturedCall) (some [])
+#eval expectEq "call through consecutive bindings" (argumentFindings chainedCall) (some [])
+#eval expectEq "stale source in the second binding" (argumentFindings staleChainedCall)
+  (some [("realizes", "function 0 node 5: what it leaves")])
+
 /-- Only p is written. While the call runs, its caller keeps r at x.0.
 The self-tail call reads both references and passes each on unchanged. -/
 def passBoth : Lowered :=
