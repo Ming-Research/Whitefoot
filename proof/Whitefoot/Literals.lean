@@ -290,82 +290,136 @@ def floatDenotes : LiteralShape → Option (String × Bool × Option FloatBits)
       else (roundBinary f neg (Ratio.ofDecimal c (e - frac.length))).map fun b => (suffix, neg, some b)
   | _ => none
 
-/-- The decimal digits of a number. -/
-def decimalDigits (n : Nat) : List Char := Nat.toDigits 10 n
+/-- The low end of the rounding interval of a nonzero finite value of a
+format: halfway to the next value below, which is a quarter of the value's
+spacing below it at the least significand of a binade above the subnormals,
+where the values below are spaced half as far, and half of it elsewhere. -/
+def FloatBits.lower (b : FloatBits) (f : FloatFmt) : Ratio :=
+  if b.m == pow2 (f.prec - 1) && b.q > f.qmin then Ratio.ofBinary (4 * b.m - 1) (b.q - 2)
+  else Ratio.ofBinary (2 * b.m - 1) (b.q - 1)
 
-/-- `n` zeros. -/
-def zeros (n : Nat) : List Char := List.replicate n '0'
+/-- The high end of the rounding interval of a nonzero finite value: halfway
+to the next value above, or to the infinity past the largest. -/
+def FloatBits.upper (b : FloatBits) : Ratio := Ratio.ofBinary (2 * b.m + 1) (b.q - 1)
 
-/-- The plain spelling `I.F` of `N * 10 ^ t`, `ds` being N's digits: the
-integer component without leading zeros and at least one fraction digit. -/
-def plainSpelling (ds : List Char) (t : Int) : List Char :=
-  let k := ds.length
-  if 0 ≤ t then ds ++ zeros t.toNat ++ ['.', '0']
-  else
-    let f := (-t).toNat
-    if k > f then ds.take (k - f) ++ '.' :: ds.drop (k - f)
-    else ['0', '.'] ++ zeros (f - k) ++ ds
+/-- Whether the rounding interval holds its ends: a tie rounds to the even
+significand. -/
+def FloatBits.closed (b : FloatBits) : Bool := b.m % 2 == 0
 
-/-- The scientific spelling `D.Fe X` of `N * 10 ^ t`, one nonzero digit before
-the point. -/
-def sciSpelling (ds : List Char) (t : Int) : List Char :=
-  let x : Int := t + ds.length - 1
-  let frac := if ds.length == 1 then ['0'] else ds.drop 1
-  let expo := if x < 0 then '-' :: decimalDigits (-x).toNat else decimalDigits x.toNat
-  ds.take 1 ++ '.' :: frac ++ 'e' :: expo
+/-- Whether a positive rational lies in the rounding interval of a nonzero
+finite value of a format, its ends included where it is closed. -/
+def FloatBits.holds (b : FloatBits) (f : FloatFmt) (x : Ratio) : Bool :=
+  if b.closed then Ratio.le (b.lower f) x && Ratio.le x b.upper
+  else Ratio.lt (b.lower f) x && Ratio.lt x b.upper
+
+/-- The decimal digit `d`, for `d < 10`. -/
+def digitChar (d : Nat) : Char := Char.ofNat (48 + d)
+
+/-- The last `w` decimal digits of `n`, most significant first: all of its
+digits after leading zeros when `n < 10 ^ w`. -/
+def digitsW : Nat → Nat → List Char
+  | 0, _ => []
+  | w + 1, n => digitChar (n / pow10 w % 10) :: digitsW w (n % pow10 w)
+
+/-- The number of decimal digits of `n`, one for zero. -/
+def ndigits (n : Nat) : Nat :=
+  if h : n < 10 then 1 else ndigits (n / 10) + 1
+termination_by n
+decreasing_by omega
+
+/-- The exponent component of a scientific spelling of exponent `X`: its
+digits without leading zeros, after `-` when it is negative. -/
+def expText (X : Int) : List Char :=
+  if X < 0 then '-' :: digitsW (ndigits (-X).toNat) (-X).toNat
+  else digitsW (ndigits X.toNat) X.toNat
+
+/-- The plain spelling of `N * 10 ^ -F` with an integer component of `L`
+digits and `F` fraction digits. -/
+def plainLaid (L F N : Nat) : List Char :=
+  (digitsW (L + F) N).take L ++ '.' :: (digitsW (L + F) N).drop L
+
+/-- The scientific spelling of `N * 10 ^ (X + 1 - k)`, `N` of `k` digits: its
+first digit, `.`, the other `k - 1`, `e` and the exponent `X`. -/
+def sciLaid (k : Nat) (X : Int) (N : Nat) : List Char :=
+  (digitsW k N).take 1 ++ '.' :: (digitsW k N).drop 1 ++ 'e' :: expText X
 
 /-- Whether `a` comes before `b` in the order that selects a canonical
 spelling: fewer bytes, then the lexicographically least bytes. -/
 def spellingBefore (a b : List Char) : Bool :=
   a.length < b.length || (a.length == b.length && decide (a.map Char.toNat < b.map Char.toNat))
 
-/-- The decimals with `k` significant digits, `N * 10 ^ t` with N not a
-multiple of 10, that lie in the interval from `lo` to `hi`, which is closed
-when `closed`; `d` is the interval's decimal magnitude. -/
-def decimalsIn (lo hi : Ratio) (closed : Bool) (d : Int) (k : Nat) : List (List Char × Int) :=
-  ([d - k, d - k + 1, d - k + 2] : List Int).foldl (fun acc t =>
-    let p := Ratio.ofDecimal 1 t
-    -- lo / p and hi / p as ratios
-    let ln := lo.num * p.den
-    let ld := lo.den * p.num
-    let hn := hi.num * p.den
-    let hd := hi.den * p.num
-    let nlo := if ln % ld == 0 then (if closed then ln / ld else ln / ld + 1) else ln / ld + 1
-    let nhi := if hn % hd == 0 then (if closed then hn / hd else hn / hd - 1) else hn / hd
-    let first := max nlo (pow10 (k - 1))
-    let last := min nhi (pow10 k - 1)
-    let found := (List.range (last + 1 - first)).filterMap fun i =>
-      let n := first + i
-      if n % 10 != 0 then some (decimalDigits n, t) else none
-    acc ++ found) []
+/-- The least `N` with `a ≤ N < c` whose value `N * 10 ^ t` lies in the
+rounding interval of `b`, or none. `N * 10 ^ t` reaches the interval's low
+end exactly when `u ≤ N * w`, or `u < N * w` where the interval is open
+there, and `fromLo` is the least such `N`; a greater `N` only comes nearer
+the high end. -/
+def leastIn (f : FloatFmt) (b : FloatBits) (t : Int) (a c : Nat) : Option Nat :=
+  let lo := b.lower f
+  let u := if 0 ≤ t then lo.num else lo.num * pow10 (-t).toNat
+  let w := if 0 ≤ t then pow10 t.toNat * lo.den else lo.den
+  let fromLo := if b.closed then (u + w - 1) / w else u / w + 1
+  let n := max a fromLo
+  if n < c && b.holds f (Ratio.ofDecimal n t) then some n else none
+
+/-- The search of `decExp`: the first `e`, down from the one given and in at
+most `fuel` steps, with `10 ^ e ≤ r`. -/
+def decExpFrom (r : Ratio) : Nat → Int → Int
+  | 0, e => e
+  | fuel + 1, e => if Ratio.le (Ratio.ofDecimal 1 e) r then e else decExpFrom r fuel (e - 1)
+
+/-- The decimal exponent of a positive rational `r`: the greatest `E` with
+`10 ^ E ≤ r`, so that `r < 10 ^ (E + 1)`. `r` lies below `10 ^ d`, `d` the
+number of digits of its numerator, and at or above `10 ^ -d'`, `d'` that of
+its denominator. -/
+def decExp (r : Ratio) : Int :=
+  decExpFrom r (ndigits r.num + ndigits r.den + 1) (ndigits r.num : Int)
+
+/-- The least spelling, before any sign, of each layout of `n` bytes that a
+decimal of the rounding interval of `b` takes [FORM-5]: a plain spelling of
+`L` integer digits and the `n - 1 - L` fraction digits, at least one, that
+the rest of `n` leaves; and a scientific spelling of an exponent of `xs` and
+the mantissa digits, at least two, that the rest of `n` leaves. -/
+def layoutLeasts (f : FloatFmt) (b : FloatBits) (xs : List Int) (n : Nat) : List (List Char) :=
+  (List.range n).filterMap (fun L =>
+    if 1 ≤ L ∧ L + 2 ≤ n then
+      (leastIn f b (-((n - 1 - L : Nat) : Int)) (if L = 1 then 0 else pow10 (n - 2)) (pow10 (n - 1))).map
+        (plainLaid L (n - 1 - L))
+    else none) ++
+  xs.filterMap (fun X =>
+    if (expText X).length + 4 ≤ n then
+      (leastIn f b (X + 1 - ((n - 2 - (expText X).length : Nat) : Int))
+        (pow10 (n - 3 - (expText X).length)) (pow10 (n - 2 - (expText X).length))).map
+        (sciLaid (n - 2 - (expText X).length) X)
+    else none)
+
+/-- The spelling that comes first by `spellingBefore` among `ss`, if any. -/
+def firstSpelling (ss : List (List Char)) : Option (List Char) :=
+  ss.foldl (fun acc s =>
+    match acc with
+    | none => some s
+    | some a => if spellingBefore s a then some s else some a) none
 
 -- spec FORM-5 29930012a4d0a6f2
 /-- The canonical spelling of a finite value of a format, before its suffix
 [FORM-5]: among the matching decimals that round to it and whose integer
 component is one nonzero digit when they have an exponent, the one with the
 fewest bytes, then the lexicographically least. Zero is `0.0` or `-0.0`. A
-spelling of a value with more significant digits than the fewest any
-candidate has is never shorter, except where the interval meets a power of
-ten, so the candidates with the fewest digits and one more are compared. -/
+nonzero value's exact decimal `N * 10 ^ -F` bounds the search by byte
+length. Its plain spelling needs at most `ndigits N` integer digits, a
+point and `F` fraction digits. At the first length with any candidates,
+compare the least decimal from each plain and scientific layout. Within
+each layout byte order agrees with coefficient order. A decimal in the
+interval has a decimal exponent between those of the interval's ends. -/
 def canonicalFloat (f : FloatFmt) (b : FloatBits) : List Char :=
   let sign := if b.neg then ['-'] else []
   if b.m == 0 then sign ++ ['0', '.', '0']
   else
-    let boundary := b.m == pow2 (f.prec - 1) && b.q > f.qmin
-    let lo := if boundary then Ratio.ofBinary (4 * b.m - 1) (b.q - 2) else Ratio.ofBinary (2 * b.m - 1) (b.q - 1)
-    let hi := Ratio.ofBinary (2 * b.m + 1) (b.q - 1)
-    let closed := b.m % 2 == 0
-    let v := Ratio.ofBinary b.m b.q
-    let g0 : Int := ((decimalDigits v.num).length : Int) - ((decimalDigits v.den).length : Int)
-    let d := floorLog (fun g => Ratio.ofDecimal 1 g) v g0
-    let k0 := (List.range 40).find? (fun k => !(decimalsIn lo hi closed d (k + 1)).isEmpty) |>.getD 0
-    let cands := decimalsIn lo hi closed d (k0 + 1) ++ decimalsIn lo hi closed d (k0 + 2)
-    let spellings := cands.foldl (fun acc (ds, t) => acc ++ [plainSpelling ds t, sciSpelling ds t]) []
-    let best := spellings.foldl (fun (acc : Option (List Char)) s =>
-      match acc with
-      | none => some s
-      | some a => if spellingBefore s a then some s else some a) none
-    sign ++ best.getD []
+    let e := decExp (b.lower f)
+    let xs := (List.range ((decExp b.upper - e).toNat + 1)).map fun (i : Nat) => e + (i : Int)
+    let own : Nat × Nat :=
+      if 0 ≤ b.q then (b.m * pow2 b.q.toNat * 10, 1) else (b.m * 5 ^ (-b.q).toNat, (-b.q).toNat)
+    let found := (List.range (ndigits own.1 + own.2 + 2)).findSome? fun n => firstSpelling (layoutLeasts f b xs n)
+    sign ++ found.getD []
 
 -- spec FORM-7 c9cc57a8ff5c4756
 -- spec FORM-7 35a67a618bbbf55f
