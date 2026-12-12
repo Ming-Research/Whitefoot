@@ -74,7 +74,7 @@ def callReadMap (σ : StateSetting) (st : State σ) (info : CallInfo σ) : State
       match before.singleTarget r with
       | some t =>
         let old := (before.rootVer t.root).map fun ov => (ov, s!"{info.site} {p}^ at entry")
-        st.mapReference m p r t old s!"{info.site} {p}^ at the exit"
+        st.mapSelections m p r t old s!"{info.site} {p}^ at the exit" false
       | none => acc) (st, m)
 
 -- spec CALL-6 2ff3f8b53d2e4429

@@ -516,50 +516,6 @@ def singleTarget (st : State σ) (x : String) : Option RefTarget :=
   | [t] => some t
   | _ => none
 
-/-- Make the two legs of a one-path replacement. The entry version
-is optional and always explicit. A range uses the same capture for
-both projections. No type fact, binding or whole-value read is made
-for its private vector. -/
-def mapTarget (st : State σ) (ref : String) (t : RefTarget) (ver : String)
-    (entry : Option (String × String)) (name : String) :
-    State σ × String × Option String × Option String :=
-  if t.capture == .plain then
-    let st := st.readVer name ver t.path
-    let st := match entry with
-      | none => st
-      | some (ev, en) => st.readVer en ev t.path
-    (st, st.canon name, entry.map (fun p => st.canon p.2), none)
-  else
-    let src := st.rangeSource t.root ref
-    let ty := (st.tyOf src.ref).bind σ.referent
-    match ty with
-    | none => (st, name, none, none)
-    | some target =>
-      let len := st.unused ("length " ++ src.ref)
-      let st := st.addValue len (.extent src.ref) (σ.int 64 false)
-      let current := st.unused ("projection " ++ name)
-      let st := st.addNode current (.val (.projection ver src)) (σ.projectionTy target)
-      match entry with
-      | none => (st, current, none, some len)
-      | some (ev, _) =>
-        if ev == ver then (st, current, some current, some len)
-        else
-          let old := st.unused ("initial " ++ current)
-          (st.addNode old (.val (.projection ev src)) (σ.projectionTy target), current, some old, some len)
-
-/-- Extend the map by one formal. Keep ordinary names separate from
-direct selections, including the captured extent. -/
-def mapReference (st : State σ) (m : ReadMap) (x ref : String) (t : RefTarget)
-    (entry : Option (String × String)) (name : String) : State σ × ReadMap :=
-  match st.rootVer t.root, (st.tyOf (st.canon ref)).bind σ.referent with
-  | some ver, some _ =>
-    let (st, current, initial, len) := st.mapTarget ref t ver entry name
-    (st, { m with
-      deref := fun y => if y == x then some current else m.deref y
-      entryDeref := fun y => if y == x then initial else m.entryDeref y
-      length := fun y => if y == x then len else m.length y })
-  | _, _ => (st, m)
-
 /-- Compare an index with a fixed argument or literal at its original
 value. A later binding with the same spelling does not match. -/
 def positionMatches (st : State σ) (actual : String) (expected : Term) : Bool :=
