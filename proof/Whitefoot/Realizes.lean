@@ -1129,9 +1129,10 @@ def entryArgsMatch (cb : Body Ty) (args : List (String × Held)) : Bool :=
 /-- The value taken at the marked access, even when the row changed
 the target earlier. A consuming update passes exactly that value [OP-12]. -/
 def updateArgMatches (rows : List RowEvent) (v : Owned) : Bool :=
-  match rows.filterMap (fun
+  let taken : List (Option Held) := rows.filterMap fun
     | .access a old => if a.updateTarget then some old else none
-    | .refBind .. => none) with
+    | .refBind .. => none
+  match taken with
   | [some (.owned old)] => decide (v = old)
   | _ => false
 

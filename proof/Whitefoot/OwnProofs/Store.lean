@@ -160,7 +160,7 @@ theorem RowFinishes.mono {P : Type} {Q Q' : Control P → Prop} {row : Row P} (h
     (f : ∀ c, Q c → Q' c) : RowFinishes Q' row := by
   induction h with
   | read p k _ ih => exact .read p k ih
-  | consume p mark k _ ih => exact .consume p k ih
+  | consume p k _ ih => exact .consume p k ih
   | write p v next _ ih => exact .write p v next ih
   | claim p u k _ ih => exact .claim p u k ih
   | outside why => exact .outside why
@@ -177,7 +177,7 @@ theorem own_execRow_finishes {P : Type} {Q : Control P → Prop} (r : StrandReac
     split at h <;> first
       | exact ih _ h
       | cases h
-  | consume p mark k _ ih =>
+  | consume p k _ ih =>
     intro s acc s' evs c h
     simp only [execRow] at h
     split at h <;> first
