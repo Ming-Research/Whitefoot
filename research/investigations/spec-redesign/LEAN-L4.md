@@ -1479,6 +1479,20 @@ transfer's input, yet on re-entry the frame disagrees and `p` is invalid.
 If the claim already fails realization or the frame agrees on re-entry,
 this comparison gives no ground to change the transfer's checks.
 
+On `5ba0caff0`, [proof run 48982108574](https://github.com/Ming-Research/Whitefoot/actions/runs/48982108574/job/150657132915)
+failed the last check of `claimKeepsParameter`. The list of unrealized
+steps was empty. The preceding checks passed, including `entryHeld` after
+the transfer at function 1 node 2, the first frame disagreement at function
+1 node 0 and the invalid reference `p` there. The ordinary write ran clean
+and the claim writing the reference failed realization at the transfer.
+
+`execRow` records an access alone for the unchanged claim. The scope exit
+ended the old binding in the trace, and only the ordinary write records
+the new binding (`RowEvent.ofWrite`). In `stepActs` the claim has no written
+value to check, and `Ev.boundRefs` lists formations and selections but no
+parameter of a transfer. The check on the destination therefore misses
+this binding even though the store passes `transferLeaves` and `entryHeld`.
+
 ### Block D's row at an atomic update
 
 For the two updates in "Instances found before block F's proofs", the
