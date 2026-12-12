@@ -516,7 +516,7 @@ from r. Both lowerings pass what r holds. -/
 def chainChecks (L : Lowered) : Option (Bool × Bool) := do
   let (m, f, .ok store rows ctl) ← stepAt L (0, 5) | none
   let (c, a, node) ← nodeAt? cells L.prog L.pr 0 5
-  let captures := nodeCaptures c id f.act (stepStoreBefore L m) a 0 0 node.evs
+  let captures := nodeCaptures c id f.act (stepStoreBefore L m) a node.evs
   return (boundRefsHeld c.tc id m.store f.act store captures,
     callArgsMatch c L.prog id store f.act a node.evs rows ctl)
 
@@ -1173,7 +1173,7 @@ the static targets just after its own formation. -/
 def bindingChecks (j : Nat) (L : Lowered) : Option (Bool × Bool) := do
   let (m, f, .ok store rows _) ← stepAt L (0, j) | none
   let (c, a, node) ← nodeAt? cells L.prog L.pr 0 j
-  let captures := nodeCaptures c id f.act (stepStoreBefore L m) a 0 0 node.evs
+  let captures := nodeCaptures c id f.act (stepStoreBefore L m) a node.evs
   return (refBindsMatch c id m.store store f.act a node.evs rows captures,
     boundRefsHeld c.tc id m.store f.act store captures)
 
@@ -1234,7 +1234,8 @@ def pageLengths : Option (Nat × Nat) := do
   let rebound ← before 1
   let some (.ref selected) := rebound.root? (.binding f.act "r") | none
   guard (selected == q && wordAt rebound selected Layout.len == some 2)
-  let n ← pageBaseLen c id f.act before input node.evs (via "r")
+  let (base, n) ← Kernel.pageBaseLen c id f.act before input node.evs (via "r")
+  guard (base == q)
   return (es.length, min (cells.pageSize "Paged<u64>") n)
 
 #guard runPremises pageAfterRebind
@@ -1298,7 +1299,9 @@ def poppedPageLen : Option Nat := do
   let L := pageAfterPop false
   let (m, f, .ok ..) ← stepAt L (0, 1) | none
   let (c, input, node) ← nodeAt? cells L.prog L.pr 0 1
-  pageBaseLen c id f.act (stepStoreBefore L m) input node.evs (B "y")
+  let (base, n) ← Kernel.pageBaseLen c id f.act (stepStoreBefore L m) input node.evs (B "y")
+  guard (base == Place.binding f.act "y")
+  return n
 
 #eval expectEq "page descriptor after pop" poppedPageLen (some 1)
 

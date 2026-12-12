@@ -500,8 +500,8 @@ theorem stepLeaves_parts {P : Type} {c : Ctx Ty} {prog : Program Ty} {val : Valu
     {act : ActId} {st0 : AState Ty} {node : Node Ty} {store : Store} {evs : List RowEvent} {ctl : Control P}
     {before : Nat → Option Store}
     (h : stepLeaves c prog val st act before st0 node store evs ctl = true) :
-    refBindsMatch c val st store act st0 node.evs evs (nodeCaptures c val act before st0 0 0 node.evs) = true ∧
-      boundRefsHeld c.tc val st act store (nodeCaptures c val act before st0 0 0 node.evs) = true ∧
+    refBindsMatch c val st store act st0 node.evs evs (nodeCaptures c val act before st0 node.evs) = true ∧
+      boundRefsHeld c.tc val st act store (nodeCaptures c val act before st0 node.evs) = true ∧
       callArgsMatch c prog val store act st0 node.evs evs ctl = true ∧ entryHeld c store act node.evs = true ∧
       transferLeaves c st store act node.evs = true ∧
       fitsAfter c store act st0 node.evs ctl.pendingDest.toList = true ∧ retFits c ctl = true ∧

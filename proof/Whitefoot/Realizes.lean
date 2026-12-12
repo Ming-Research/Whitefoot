@@ -1139,18 +1139,31 @@ def Held.sel? : Held → Option Sel
   | .range b es => some (.elems b es)
   | _ => none
 
+/-- Resolve a written place [REF-1] with earlier bindings of this node,
+newest first. A binding captures its selection, including a range's base
+and ordered elements. A name absent from the list reads the supplied
+store. An earlier binding whose resolution failed shadows that reference too. -/
+def resolvePlaceWith (step : Sel → StepR Ty → Option Sel) (b : Body Ty) (st : Store) (act : ActId)
+    (refs : List (String × Option Sel)) (p : RPlace Ty) : Option Sel :=
+  let visit := fun (acc : Option Sel) s => acc.bind fun sel => step sel s
+  let direct := fun (q : RPlace Ty) => q.steps.foldl visit (rootSel st act q.root)
+  match p.root, p.steps with
+  | .binding r, .deref :: rest =>
+    if b.isRef r then
+      let start : Option Sel :=
+        match refs.lookup r with
+        | some sel => sel
+        | none => (st.root? (.binding act r)).bind Held.sel?
+      rest.foldl visit start
+    else direct p
+  | _, _ => direct p
+
 /-- The run-time resolution of a written place in the given store [REF-1].
 A referent step through a reference variable uses its captured selection.
 Only the remaining steps evaluate their own symbols under `val`. -/
 def resolvePlace (tc : TypeCells Ty) (b : Body Ty) (val : Valuation) (st : Store) (act : ActId)
     (p : RPlace Ty) : Option Sel :=
-  match p.root, p.steps with
-  | .binding r, .deref :: rest =>
-    if b.isRef r then
-      let start := (st.root? (.binding act r)).bind Held.sel?
-      rest.foldl (fun acc s => acc.bind fun sel => selStep tc val st sel s) start
-    else concretize tc val st act p
-  | _, _ => concretize tc val st act p
+  resolvePlaceWith (selStep tc val st) b st act [] p
 
 /-- The place an event forms for reference variable `x` it binds: a
 formation's place, a range formation's base extended by its range step, or a
@@ -1161,6 +1174,23 @@ def Ev.formedPlace (c : Ctx Ty) (x : String) : Ev Ty → Option (RPlace Ty)
     if r == x then (c.body.placeTy c.tc b).map fun t => b.extend [.range t lo hi] else none
   | .selectRef p v bs => (bs.find? (·.1 == x)).map fun (_, i) => p.extend [.payload v i]
   | _ => none
+
+/-- A re-slice owes its upper bound against the elements selected at
+formation [REF-4]. A cover's anchor and the node's entry reference can
+both be longer than this selection. -/
+def formationStep (tc : TypeCells Ty) (val : Valuation) (st : Store)
+    (sel : Sel) (s : StepR Ty) : Option Sel :=
+  match sel, s with
+  | .elems _ es, .range _ _ hi =>
+    if val hi ≤ es.length then selStep tc val st sel s else none
+  | _, _ => selStep tc val st sel s
+
+/-- Resolve a reference formation, including a reference argument [REF-4].
+Named bindings supply the selections made earlier in the node. At a call
+the store already holds those bindings, so the argument uses an empty list. -/
+def resolveFormation (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId)
+    (refs : List (String × Option Sel)) : RPlace Ty → Option Sel :=
+  resolvePlaceWith (formationStep c.tc val st) c.body st act refs
 
 /-- Stop before access `n`, retaining the original continuations up to
 that point. Executing this prefix with `execRow` gives the store in
@@ -1241,26 +1271,45 @@ structure RefCapture (Ty : Type) where
   targets : List (Loc Ty)
   formed : Option (Store × Sel × List (Nat × Place))
 
-/-- Count accesses up to the next formation. The prefix includes both
-descriptor updates and earlier bindings. All payload binders of one
-event use the same store [REF-1, REF-4]. -/
-def nodeCaptures (c : Ctx Ty) (val : Valuation) (act : ActId) (before : Nat → Option Store) :
-    AState Ty → Nat → Nat → List (Ev Ty) → List (RefCapture Ty)
-  | _, _, _, [] => []
-  | a, k, n, e :: es =>
-    let after := (evStep c a e).1
-    let names := e.boundRefs
-    let snapshot := if names.isEmpty then none else before n
-    (names.map fun x =>
-      let targets := ((after.holders.find? (·.name == x)).map (·.targets)).getD []
-      let formed : Option (Store × Sel × List (Nat × Place)) := do
-        let s ← snapshot
-        let p ← e.formedPlace c x
-        let sel ← resolvePlace c.tc c.body val s act p
-        let reads ← pageLenReads c val s act a n p
-        return (s, sel, reads)
-      ⟨x, targets, formed⟩) ++
-      nodeCaptures c val act before after (k + 1) (n + (evAccesses c a k e).length) es
+/-- The state before the next event, with captures newest first. The
+access count locates the descriptor store in the actual row. Earlier
+bindings supply the selections required by the source, even when a
+changed row wrote another selection [REF-1, REF-4]. -/
+structure CaptureState (Ty : Type) where
+  input : AState Ty
+  index : Nat
+  accesses : Nat
+  rev : List (RefCapture Ty)
+
+def CaptureState.refs (s : CaptureState Ty) : List (String × Option Sel) :=
+  s.rev.map fun b => (b.name, b.formed.map fun (_, sel, _) => sel)
+
+def captureSelection (c : Ctx Ty) (val : Valuation) (act : ActId) (s : CaptureState Ty)
+    (snapshot : Option Store) (e : Ev Ty) (x : String) :
+    Option (Store × Sel × List (Nat × Place)) := do
+  let now ← snapshot
+  let p ← e.formedPlace c x
+  let sel ← resolveFormation c val now act s.refs p
+  let reads ← pageLenReads c val now act s.input s.accesses p
+  return (now, sel, reads)
+
+/-- All binders of the event share one snapshot and the same prior bindings. -/
+def captureEvent (c : Ctx Ty) (val : Valuation) (act : ActId) (before : Nat → Option Store)
+    (s : CaptureState Ty) (e : Ev Ty) : CaptureState Ty :=
+  let after := (evStep c s.input e).1
+  let snapshot := if e.boundRefs.isEmpty then none else before s.accesses
+  let bs := e.boundRefs.map fun x =>
+    let targets := ((after.holders.find? (·.name == x)).map (·.targets)).getD []
+    (⟨x, targets, captureSelection c val act s snapshot e x⟩ : RefCapture Ty)
+  ⟨after, s.index + 1, s.accesses + (evAccesses c s.input s.index e).length, bs.reverse ++ s.rev⟩
+
+def capturesThrough (c : Ctx Ty) (val : Valuation) (act : ActId) (before : Nat → Option Store)
+    (a : AState Ty) (evs : List (Ev Ty)) : CaptureState Ty :=
+  evs.foldl (captureEvent c val act before) ⟨a, 0, 0, []⟩
+
+def nodeCaptures (c : Ctx Ty) (val : Valuation) (act : ActId) (before : Nat → Option Store)
+    (a : AState Ty) (evs : List (Ev Ty)) : List (RefCapture Ty) :=
+  (capturesThrough c val act before a evs).rev.reverse
 
 /-- A static join or cover can admit several places. Check the actual
 selection as well, including the base of an empty range [REF-1, REF-4]. -/
@@ -1305,23 +1354,27 @@ def Held.selects : Held → Sel → Bool
   | .range b es, .elems b' es' => b == b' && es == es'
   | _, _ => false
 
-/-- The last binding of each name must still hold its selection in the
-final store. Use its formation-time bounds even if a later event changed
-the descriptor [REF-1, REF-4]. -/
+/-- Every formation must succeed, including a re-slice whose result is
+overwritten. The last binding of each name must still hold its selection
+in the final store, with the bounds at formation [REF-1, REF-4]. -/
 def boundRefsHeld (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId)
     (store : Store) : List (RefCapture Ty) → Bool
   | [] => true
   | b :: bs =>
-    (bs.any (·.name == b.name) ||
-      match store.root? (.binding act b.name) with
-      | some h => h.targets.any fun ts => b.matchesRecord tc val st act ts h.base
-      | none => false) &&
+    (match b.formed with
+     | none => false
+     | some (now, sel, _) =>
+       bs.any (·.name == b.name) ||
+         match store.root? (.binding act b.name) with
+         | some h => h.selects sel && h.targets.any fun ts =>
+             b.targets.any fun l => locHolds tc val (formationStore st now act l.known.root) act l ts h.base
+         | none => false) &&
     boundRefsHeld tc val st act store bs
 
 /-- Whether, after a step whose node makes a self-tail call, each argument
 temporary of a reference argument holds exactly what the run-time resolution
-of the argument's place selects (`resolvePlace`, `Held.selects`): an argument
-passes the reference its place names [REF-1, FN-10]. A location of the
+of the argument's place selects (`resolveFormation`, `Held.selects`). An argument
+passes the reference its place names [REF-1, REF-4, FN-10]. A location of the
 argument may be one a join gave a reference variable for an edge the run did
 not take, so the location alone (`transferBindMatches`) does not fix the
 reference, as it does not fix a formation's (`boundRefsHeld`). The place is
@@ -1338,7 +1391,7 @@ def tailArgsHeld (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId) (s
       match args[i]? with
       | some (.ref p) =>
         (match store.root? (.binding act (tempName "arg" i)) with
-         | some h => (resolvePlace c.tc c.body val store act p).any h.selects
+         | some h => (resolveFormation c val store act [] p).any h.selects
          | none => false)
       | _ => true
   | none => true
@@ -1364,7 +1417,7 @@ def argsMatch (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId) (sa :
      | some ts' => (h.base.isNone || (c.tc.rangeElem? t).isSome) &&
          (resolve sa p).any fun l => argLocHolds c.tc val store act l ts' h.base
      | none => false) &&
-      (resolvePlace c.tc c.body val store act p).any h.selects &&
+      (resolveFormation c val store act [] p).any h.selects &&
       argsMatch c val store act sa ts as hs
   | _, _, _ => false
 
@@ -1606,7 +1659,7 @@ temporaries hold what its reference arguments' places name
 def stepLeaves {P : Type} (c : Ctx Ty) (prog : Program Ty) (val : Valuation) (st : Store) (act : ActId)
     (before : Nat → Option Store) (st0 : AState Ty) (node : Node Ty) (store : Store)
     (evs : List RowEvent) (ctl : Control P) : Bool :=
-  let captures := nodeCaptures c val act before st0 0 0 node.evs
+  let captures := nodeCaptures c val act before st0 node.evs
   refBindsMatch c val st store act st0 node.evs evs captures &&
     boundRefsHeld c.tc val st act store captures &&
     callArgsMatch c prog val store act st0 node.evs evs ctl &&

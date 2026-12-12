@@ -663,14 +663,17 @@ def NoReferenceInValues : Prop :=
 the final page formation [REF-4]. -/
 def pageBaseLen {Ty : Type} [DecidableEq Ty] (c : Ctx Ty) (val : Valuation) (act : ActId)
     (before : Nat → Option Store) (input : AState Ty) (evs : List (Ev Ty)) (base : RPlace Ty) :
-    Option Nat := do
-  let s ← before (nodeAccesses c input evs.dropLast).length
-  let .one q ← resolvePlace c.tc c.body val s act base | none
-  wordAt s q Layout.len
+    Option (Place × Nat) := do
+  let pre := capturesThrough c val act before input evs.dropLast
+  let s ← before pre.accesses
+  let .one q ← resolveFormation c val s act pre.refs base | none
+  let n ← wordAt s q Layout.len
+  return (q, n)
 
 /-- REF-4, lines 3 and 5: in a realized run, the range reference a formation
 binds holds `hi - lo` elements, and a page reference the elements of its
-captured extent `[k * B, min((k + 1) * B, len))`. -/
+captured extent `[k * B, min((k + 1) * B, len))`. The page's base is the
+one selected after the preceding bindings and descriptor writes of the node. -/
 def RangeLenIsDifference : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
     (f : Frame P) (fn j : Nat), R.runs m st f fn j →
@@ -682,7 +685,7 @@ def RangeLenIsDifference : Prop :=
         ∃ q es n, store.root? (.binding f.act r) = some (.range q es) ∧
           ((R.stateAt fn j).bind fun input =>
             pageBaseLen (ctxAt R.tc (R.pr fn) b j) (R.val m f) f.act
-              (rowStoreBefore R.code m st f) input node.evs base) = some n ∧
+              (rowStoreBefore R.code m st f) input node.evs base) = some (q, n) ∧
           es.length = min ((R.val m f k + 1) * R.tc.pageSize t) n - R.val m f k * R.tc.pageSize t)
 
 /-- REF-2, line 1: in a realized run, a reference the static judgment holds

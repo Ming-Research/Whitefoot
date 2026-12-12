@@ -998,21 +998,31 @@ theorem Checked.step {e : Ev Ty} (h : Checked c evs) (he : e ∈ evs) (hg : Join
 theorem Checked.rest {e : Ev Ty} (h : Checked c (e :: evs)) : Checked c evs :=
   fun x hx => h x (List.mem_cons_of_mem _ hx)
 
-theorem Checked.bound (h : Checked c evs) (hg : Joins.Good OffState input)
-    {before : Nat → Option Store} {k n : Nat} {cap : RefCapture Ty}
-    (hb : cap ∈ nodeCaptures c val act before input k n evs) : Paths OffState cap.targets := by
-  induction evs generalizing input k n with
-  | nil => simp [nodeCaptures] at hb
+theorem Checked.captures (h : Checked c evs) {s : CaptureState Ty}
+    (hg : Joins.Good OffState s.input)
+    (prior : ∀ cap ∈ s.rev, Paths OffState cap.targets) {before : Nat → Option Store} :
+    ∀ cap ∈ (evs.foldl (captureEvent c val act before) s).rev, Paths OffState cap.targets := by
+  induction evs generalizing s with
+  | nil => exact prior
   | cons e es ih =>
     have hg' := h.step List.mem_cons_self hg
-    rw [nodeCaptures] at hb
-    rcases List.mem_append.mp hb with here | later
+    rw [List.foldl_cons]
+    refine ih h.rest (s := captureEvent c val act before s e) hg' ?_
+    intro cap hb
+    simp only [captureEvent, List.mem_append, List.mem_reverse] at hb
+    rcases hb with here | old
     · obtain ⟨x, _, rfl⟩ := List.mem_map.mp here
-      cases he : (evStep c input e).1.holders.find? (·.name == x) with
+      cases he : (evStep c s.input e).1.holders.find? (·.name == x) with
       | none => simp [he, Paths]
       | some g =>
         simpa [he] using hg'.holders.paths g (List.mem_of_find?_eq_some he)
-    · exact ih h.rest hg' later
+    · exact prior cap old
+
+theorem Checked.bound (h : Checked c evs) (hg : Joins.Good OffState input)
+    {before : Nat → Option Store} {cap : RefCapture Ty}
+    (hb : cap ∈ nodeCaptures c val act before input evs) : Paths OffState cap.targets := by
+  exact h.captures (s := ⟨input, 0, 0, []⟩) (val := val) (act := act) (before := before)
+    hg (by simp) cap (List.mem_reverse.mp hb)
 
 /-- A resolved path can select different slots after a descriptor write.
 Its steps keep the root, and a parameter root keeps its entry target. -/
