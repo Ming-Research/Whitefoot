@@ -2938,6 +2938,42 @@ changed.
   budget alone, 6 were red from it again; see "The margin of the budget rule"),
   and it costs another whole stage.
 
+### Windows host inventory overrun (2026-12-11)
+
+Two nightly runs checked the same main revision, `edd13ac61f22`. The
+Windows logs give these stage times, in seconds.
+
+| Windows I/O job | Runner image version | Host inventory (40 s budget) | Test images (15 s budget) | Budget verdict |
+|---|---|---:|---:|---|
+| [2026-12-10](https://github.com/Ming-Research/Whitefoot/actions/runs/48617643876/job/149407036358) | `20261129.326.1` | 10.06 | 11.79 | Pass |
+| [2026-12-11](https://github.com/Ming-Research/Whitefoot/actions/runs/48862451472/job/150256930058) | `20261207.335.1` | 44.52 | 9.65 | Fail |
+
+On December 11 the host inventory exited successfully, and the nightly
+budget verdict listed it as the only Windows overrun. The log shows about
+14 seconds between the Clang and Rust version outputs, about 8 seconds from
+the Rust version output to the filtered `systeminfo` output, and about 22
+seconds from that output to the processor name printed by PowerShell.
+These are gaps between logged outputs, including process startup and
+output handling. The two runs show a slowdown without a source change.
+They do not establish how much the runner image, load, or individual
+commands contributed. The earlier [Windows failure on December 8](https://github.com/Ming-Research/Whitefoot/actions/runs/47961061854/job/147123385452)
+was a separate overrun in test image construction, at 15.94 seconds.
+
+The [December 11 static job](https://github.com/Ming-Research/Whitefoot/actions/runs/48862451472/job/150257077896)
+reports `repository-invariants` as its only overrun, at 48.0 seconds against
+35 seconds on the EPYC 7763. That is the stage tracked by item #960.
+
+The proposed change keeps the CPU model by reading its registry value
+directly, keeps the Rust version and uses the runner and Clang identity
+already recorded earlier in the job. It removes the general host inventory
+and the PowerShell CIM query from the timed diagnostic step. Compare the
+original and reduced commands in fresh hosted Windows jobs with the same
+runner image version and record the CPU models and stage times. Reject the
+proposal if the reduced step omits the processor model or Rust version,
+takes more than 40 seconds, or changes which Windows tests run. The normal
+Windows I/O job provides the full coverage and budget check. The nightly
+run on main verifies the enforced verdict.
+
 ## Daily loop
 
 One edit, measured in the local container with the new defaults: an unused
