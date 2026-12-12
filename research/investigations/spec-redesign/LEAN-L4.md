@@ -2246,6 +2246,57 @@ the actual prefix even on a reslice. `TypedArgument.slotBase` uses
 The call-specific layout check still covers fields and payloads on
 paths with no slot step.
 
+[Proof on the comparison](https://github.com/Ming-Research/Whitefoot/actions/runs/48999744092)
+failed exactly the four positive checks for the shifted call's shape,
+initialization and call and the unchanged `offsetRead` case. On
+`8625e645f`, [proof and static passed](https://github.com/Ming-Research/Whitefoot/actions/runs/48999740587).
+This checked both proofs about `selectionCells`, the occupied-slot
+control and both empty-range cases, including the refusal at the call
+for the three-word struct. The shared law excludes both shifted maps.
+The marked takes in `updateUnderRef` and `updateWhole` still passed
+the waiting and resumed stack checks.
+
+The cached build on `45e2adc2a` selected 84 of 324 modules and took
+89.8 s of 75 s on EPYC 9V45. On `8625e645f` it selected 79 of 324
+on EPYC 9V74. The pre-build estimate was 83.524 s of 292.289 s, below
+the one-third threshold. The build took 101.5 s of 75 s. The slowest
+modules were `OwnershipCounterexamples` (17 s) and
+`DerivationOrderTesting` (11 s). `CallSteps` took 7.6 s. The fast
+check reported the overrun and passed. These jobs differ in host and
+rebuild set and do not isolate the cost of the traversal.
+
+#### A saved field update under a loop cover
+
+[OP-12] locates the target at the first argument and commits the result
+there. In `coveredUpdate` the reference `cur` can name either field of
+the pair `x`. The loop gives it a cover. Function 0, node 4 reads
+`x.0`, passes the word 3 to the identity function and saves `x.0` for
+the result. `redirectedUpdate` changes only the destination in that
+control to the whole of `x`.
+
+On `1ad2c5f24`, [proof](https://github.com/Ming-Research/Whitefoot/actions/runs/48999746639)
+failed only the check that the redirected call should not realize
+node 4. Both lowerings passed the fixture's program checks. In both,
+`updateReturnAt` observed the field read, the respective saved place,
+a return of 3 and agreement of the stack just before return. The
+unchanged run realized every step, kept agreement and static validity
+and exited with 0. In the changed run the word replaced the pair and
+the first frame disagreement was at function 0, node 5. This compares
+the indicated predicates on the lowered runs. It does not establish
+the quantified premises of `RealizesProgram`.
+
+The cover in `controlMatches` admits its anchor as well as its
+descendants (`concretizesB`). The first argument copies a word, so
+there is no marked consumption for `accessMatches` to compare with the
+destination. The proposed correction keeps both checks and requires
+`callArgsMatch` to match the saved destination to the single place
+selected by `resolvePlace` in the store left for the call. It uses
+the current holder and captured offsets. It requires no read of a
+consumed leaf. The return proof needs this selection from the actual
+call, together with the declared result type. Restoring agreement
+after writing that result and proving the general call-entry case
+remain separate obligations.
+
 ### Block H's instances in item 942
 
 The Lean model admitted two inputs that the draft excludes. The `proof`

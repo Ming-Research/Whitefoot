@@ -2514,7 +2514,7 @@ private theorem checked_call {prog : Program Ty} {fn fa : Nat} {evs : List (Ev T
       List.length_map, Bool.and_eq_true] at hm
     have hu := checked_update (c := c) (val := val) (st := st) (store := store)
       (act := act) (sa := stateBeforeLast c a evs) (written := as) p rows
-      (b.params.map (fun p : String × Ty × BindMode => p.2.1)) (args.take b.params.length) hm.1
+      (b.params.map (fun p : String × Ty × BindMode => p.2.1)) (args.take b.params.length) hm.1.1
     exact ⟨hm.2, as, 1, by simp [Ev.calledRow, hb], hty, update_actuals hn, hu.1, hu.2⟩
   | _ => cases hc
 
@@ -3015,7 +3015,7 @@ private theorem RefsBelow.call (h : RefsBelow n st) (ha : act.2 < n)
       simp only [callArgsMatch, he, paramTys, hb, Option.map_some, Option.getD_some,
         List.length_map, Bool.and_eq_true] at hm
       apply copies_below hm.2
-      have hu := hm.1
+      have hu := hm.1.1
       split at hu
       · rename_i t ts x v rest ht hf
         rw [hf, List.map_cons]
@@ -4206,26 +4206,41 @@ theorem Realized.StepFrom.returnSite (h : R.StepFrom m s st m') (hs : st.frames 
     rw [he] at hlt
     exact Nat.lt_irrefl _ hlt
 
-/-- A saved destination requires a declared result. An ordinary call
-matches the receiving binding's type and an update matches the type of
-the place being rebuilt. -/
+/-- Recover the receiving place from the actual call of `fn`. In an
+update the selection belongs to the calling row, even if a later
+write changes the store used to interpret the path. -/
+def Realized.ResultSite (R : Realized C P Ty) (g : Frame P) (fn : Nat) (d : Place) (t : Ty) : Prop :=
+  ∃ (fi k : Nat) (b : Body Ty) (node : Node Ty) prev sid caller site post events entry args,
+    (R.nodeOf g.point).map Prod.fst = some fi ∧ R.prog[fi]? = some b ∧
+    b.nodes[k]? = some node ∧ RunningFrame R.code R.env prev sid caller site ∧
+    R.nodeOf site.point = some (fi, k) ∧ site.act = g.act ∧
+    R.result prev caller site = .ok post events (.call entry args (some d) g.point) ∧
+    ((∃ as ws name, node.evs.getLast? = some (.call fn as ws (some name) false) ∧
+        b.decl? name = some (t, .own) ∧ d = Place.binding g.act name) ∨
+     (∃ p as ws, node.evs.getLast? = some (.update p fn as ws) ∧
+        b.placeTy R.tc p = some t ∧
+        resolvePlace R.tc b (R.val prev site) post site.act p = some (.one d)))
+
+/-- A saved destination requires a declared result of its type. -/
 private theorem savedResult {fn j : Nat} {cb : Body Ty} {d : Place}
     (h : R.StepFrom m s st m') (hs : st.frames = f :: g :: fs)
     (hn : R.nodeOf f.point = some (fn, j)) (hb : R.prog[fn]? = some cb)
-    (hd : f.dest = some d) : ∃ t, cb.result = some t := by
-  obtain ⟨_, _, prev, sid, caller, site, post, events, entry, args, hrun, _, hr, heq⟩ :=
+    (hd : f.dest = some d) : ∃ t, cb.result = some t ∧ R.ResultSite g fn d t := by
+  obtain ⟨_, _, prev, sid, caller, site, post, events, entry, args, hrun, hact, hr, heq⟩ :=
     h.returnSite hs
-  obtain ⟨fi, k, _, hz⟩ := realizes_at h.1.1 hrun
+  obtain ⟨fi, k, hsite, hz⟩ := realizes_at h.1.1 hrun
   unfold Realized.result at hr
   rw [hr] at hz
-  obtain ⟨c, a, node, hat, ha, _⟩ := stepRealizes_ok hz
-  obtain ⟨b, hbody, _, hnode, _⟩ := nodeAt?_some hat
+  rw [hd] at hr
+  obtain ⟨c, a, node, hat, ha, hl⟩ := stepRealizes_ok hz
+  obtain ⟨b, hbody, _, hnode, hctx⟩ := nodeAt?_some hat
   have ht := h.1.1.2.2.2.1
   have callee (i : Nat) (hi : (R.nodeOf entry == some (i, 0)) = true) : i = fn := by
     rw [beq_iff_eq.mp hi, hn] at heq
     exact Option.some.inj heq
   simp only [stepActs, Bool.and_eq_true] at ha
   have hc := ha.2
+  have hresume : (R.nodeOf g.point).map Prod.fst = some fi := continuesIn ht hat hc
   unfold controlMatches at hc
   generalize nodeReleases c a node.evs = z at hc
   obtain ⟨rels, ends⟩ := z
@@ -4240,10 +4255,24 @@ private theorem savedResult {fn j : Nat} {cb : Body Ty} {d : Place}
     cases dest with
     | none => simp [hd] at hd'
     | some name =>
-      cases hv : cb.result with
-      | some t => exact ⟨t, rfl⟩
-      | none =>
-        cases hdecl : b.decl? name <;> simp [evTyped, hi, hb, hdecl, hv] at hty
+      have hdest : d = Place.binding site.act name := Option.some.inj (hd.symm.trans hd')
+      rw [hi] at he hty
+      cases hdecl : b.decl? name with
+      | none => simp [evTyped, hb, hdecl] at hty
+      | some decl =>
+        obtain ⟨t, mode⟩ := decl
+        cases mode with
+        | ref => simp [evTyped, hb, hdecl] at hty
+        | own =>
+          cases hv : cb.result with
+          | none => simp [evTyped, hb, hdecl, hv] at hty
+          | some u =>
+            simp only [evTyped, hb, hdecl, hv, Bool.and_eq_true] at hty
+            have htu : t = u := beq_iff_eq.mp hty.2
+            subst u
+            refine ⟨t, rfl, fi, k, b, node, prev, sid, caller, site, post, events, entry, args,
+              hresume, hbody, hnode, hrun, hsite, hact, hr, .inl ⟨eargs, writes, name, he, hdecl, ?_⟩⟩
+            rw [hdest, hact]
   · rename_i p i eargs writes he
     simp only [Bool.and_eq_true] at hh
     have hi := callee i hh.1.1.1
@@ -4252,7 +4281,22 @@ private theorem savedResult {fn j : Nat} {cb : Body Ty} {d : Place}
     | none => simp [evTyped, hi, hb, hp] at hty
     | some t =>
       simp only [evTyped, hi, hb, hp, Bool.and_eq_true] at hty
-      exact ⟨t, beq_iff_eq.mp hty.1.1⟩
+      have hm := (stepLeaves_parts hl).2.2.1
+      simp only [callArgsMatch, he, hd, Bool.and_eq_true] at hm
+      have hsel := hm.1.2
+      rw [hctx] at hsel
+      change (resolvePlace R.tc b (R.val prev site) post site.act p).any (Held.ref d).selects = true at hsel
+      rw [hi] at he
+      refine ⟨t, beq_iff_eq.mp hty.1.1, fi, k, b, node, prev, sid, caller, site, post, events,
+        entry, args, hresume, hbody, hnode, hrun, hsite, hact, hr, .inr ⟨p, eargs, writes, he, hp, ?_⟩⟩
+      cases hq : resolvePlace R.tc b (R.val prev site) post site.act p with
+      | none => simp [hq] at hsel
+      | some q =>
+        cases q with
+        | elems => simp [hq, Held.selects] at hsel
+        | one q =>
+          have heq : d = q := by simpa [hq, Held.selects] using hsel
+          rw [heq]
   · cases hh
 
 /-- A successful return to a destination has a value to write, of the
@@ -4261,10 +4305,10 @@ theorem Realized.StepFrom.received {fn j : Nat} {cb : Body Ty} {d : Place} {r : 
     (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
     (hs : st.frames = f :: g :: fs) (hr : R.result m st f = .ok store evs (.ret r))
     (hn : R.nodeOf f.point = some (fn, j)) (hb : R.prog[fn]? = some cb) (hd : f.dest = some d) :
-    ∃ t v, cb.result = some t ∧ r = some v ∧ fitsTy R.tc t v = true := by
-  obtain ⟨t, ht⟩ := savedResult h hs hn hb hd
+    ∃ t v, cb.result = some t ∧ r = some v ∧ fitsTy R.tc t v = true ∧ R.ResultSite g fn d t := by
+  obtain ⟨t, ht, hsite⟩ := savedResult h hs hn hb hd
   obtain ⟨v, hv, hfit⟩ := h.returnValue hp hm hs hr hn hb ht
-  exact ⟨t, v, ht, hv, hfit⟩
+  exact ⟨t, v, ht, hv, hfit, hsite⟩
 
 end
 
@@ -5054,7 +5098,9 @@ private theorem Realized.StepFrom.returnControl {r : Option Owned} (h : R.StepFr
     Installed m' (g :: fs) ∧
       ((f.dest = none ∧ m'.store = dropped ∧ m'.trace = ended.trace) ∨
        ∃ d v, f.dest = some d ∧ r = some v ∧ dropped.put d (some (.owned v)) = some m'.store ∧
-         m'.trace = (ended.emit st.id [.access { kind := .write, place := d }]).trace) := by
+         m'.trace = (ended.emit st.id [.access { kind := .write, place := d }]).trace ∧
+         ∃ fn j t, R.nodeOf f.point = some (fn, j) ∧ fitsTy R.tc t v = true ∧
+           R.ResultSite g fn d t) := by
   let row := m.afterRow st.id store evs
   let ended := row.emit st.id (activationEnd store f.act)
   let dropped := store.dropActivation f.act
@@ -5087,14 +5133,14 @@ private theorem Realized.StepFrom.returnControl {r : Option Owned} (h : R.StepFr
     exact ⟨installed_step _ _ hstr hp hpre, .inl ⟨rfl, rfl, rfl⟩⟩
   | some d =>
     obtain ⟨fn, j, cb, a, hn, hb, _⟩ := (h.beforeRow hp hm hs).1
-    obtain ⟨_, v, _, rfl, _⟩ := h.received hp hm hs hr hn hb hd
+    obtain ⟨t, v, _, rfl, hfit, hsite⟩ := h.received hp hm hs hr hn hb hd
     simp only [hd, show ({ st with steps := st.steps + 1 } : Strand P).reached d = d from hreach d] at hc
     split at hc
     · rename_i u hw
       cases hc
       obtain ⟨hu, hput, ht⟩ := resultWrite hpre hw
       refine ⟨installed_step _ _ ((lifecycleWrite_strands hw).trans hstr) hp hu,
-        .inr ⟨d, v, rfl, rfl, hput, ?_⟩⟩
+        .inr ⟨d, v, rfl, rfl, hput, ?_, fn, j, t, hn, hfit, hsite⟩⟩
       exact ht.trans (emit_trace_store ended dropped st.id _)
     · cases hc
 

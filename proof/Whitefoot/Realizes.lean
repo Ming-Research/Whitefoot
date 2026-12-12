@@ -1347,10 +1347,11 @@ def updateArgMatches (rows : List RowEvent) (v : Owned) : Bool :=
   | [some (.owned old)] => decide (v = old)
   | _ => false
 
-/-- Whether the arguments a call or an update passes are its event's
-(`argsMatch`), an update's first being its target's owned value, of the
-callee's first parameter's type's shape, and each reference parameter's entry
-target is the reference it takes (`entryArgsMatch`). -/
+/-- Match the arguments and each reference parameter's entry copy.
+An update passes an owned first argument of the declared shape and
+saves exactly the place selected at the call [OP-12]. Even a copying
+update needs this equality. A loop cover can include the selected
+field's parent, and only a consumption records a marked take. -/
 def callArgsMatch {P : Type} (c : Ctx Ty) (prog : Program Ty) (val : Valuation) (st store : Store) (act : ActId)
     (st0 : AState Ty) (evs : List (Ev Ty)) (rows : List RowEvent) (ctl : Control P) : Bool :=
   let sa := stateBeforeLast c st0 evs
@@ -1362,12 +1363,14 @@ def callArgsMatch {P : Type} (c : Ctx Ty) (prog : Program Ty) (val : Valuation) 
   | .call _ args _ _, some (.call f eargs _ _ false) =>
     argsMatch c val st store act sa (paramTys prog f) eargs ((args.take (paramTys prog f).length).map (·.2)) &&
       entries f args
-  | .call _ args _ _, some (.update p f eargs _) =>
+  | .call _ args dest _, some (.update p f eargs _) =>
     (match paramTys prog f, args.take (paramTys prog f).length with
      | t :: ts, (_, .owned v) :: rest =>
        fitsTy c.tc t v && (!targetConsumed c p || updateArgMatches rows v) &&
          argsMatch c val st store act sa ts eargs (rest.map (·.2))
-     | _, _ => false) && entries f args
+     | _, _ => false) &&
+      (dest.any fun d => (resolvePlace c.tc c.body val store act p).any (Held.ref d).selects) &&
+      entries f args
   | _, _ => true
 
 /-- Whether, after a step whose node ends with a self transfer, each reference

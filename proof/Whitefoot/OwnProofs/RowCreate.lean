@@ -1163,7 +1163,7 @@ theorem Tracked.passes (h : Tracked o u t) (check : Checked c evs) (hg : Joins.G
       simp only [callArgsMatch, he, hb, paramTys, Option.map_some, Option.getD_some,
         List.length_map, Bool.and_eq_true] at hm
       apply entries hm.2
-      have hd := hm.1
+      have hd := hm.1.1
       split at hd
       · rename_i ty tys name x rest _ eq
         rw [eq, List.map_cons]
