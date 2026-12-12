@@ -848,11 +848,11 @@ structure Handoff (P Ty : Type) [DecidableEq Ty] where
   passed : transferLeaves c m.store store act [.transfer fn c.body.params.length] = true
   fit : fitsIn c.tc store c.body act [] a = true
 
-variable {P Ty : Type} [DecidableEq Ty]
+variable {P Ty : Type}
 
 /-- The transfer event is alone in its node. Its callee and arity are
 fixed by the typed call, even when its body has no parameters. -/
-theorem singleton {tc : TypeCells Ty} {prog : Program Ty} {fn : Nat} {b : Body Ty}
+theorem singleton [DecidableEq Ty] {tc : TypeCells Ty} {prog : Program Ty} {fn : Nat} {b : Body Ty}
     {j : Nat} {node : Node Ty} {c : Ctx Ty} {a : AState Ty}
     (ht : callsTyped tc prog = true) (hb : prog[fn]? = some b) (hn : b.nodes[j]? = some node)
     (hf : nodeFormed c a node.evs = true) (htn : node.transfers = true) :
@@ -875,7 +875,7 @@ theorem singleton {tc : TypeCells Ty} {prog : Program Ty} {fn : Nat} {b : Body T
 
 /-- An ordinary goto follows a graph edge. A self transfer restarts
 at zero, independently of the node's list of successors. -/
-theorem target {tc : TypeCells Ty} {prog : Program Ty} {fn j : Nat} {b : Body Ty}
+theorem target [DecidableEq Ty] {tc : TypeCells Ty} {prog : Program Ty} {fn j : Nat} {b : Body Ty}
     {node : Node Ty} {pr : Nat → Query Ty → Bool} {nodeOf : P → Option (Nat × Nat)}
     {val : Valuation} {a : AState Ty} {store : Store} {act : ActId} {next : P}
     (hn : b.nodes[j]? = some node)
@@ -988,10 +988,10 @@ private theorem lookup_param (ps locals : List (String × Ty × BindMode))
     obtain ⟨hn, hd⟩ := hd
     rcases List.mem_cons.mp hp with he | hm
     · cases he
-      exact ⟨by simp [List.find?_cons], 0, by simp [List.findIdx?_cons], rfl⟩
+      exact ⟨by simp, 0, by simp [List.findIdx?_cons], rfl⟩
     · have ne : y ≠ x := fun eq => hn (List.mem_map.mpr ⟨_, hm, eq.symm⟩)
       obtain ⟨hf, i, hi, hg⟩ := ih hd hm
-      exact ⟨by simp [List.find?_cons, ne, hf], i + 1, by simp [List.findIdx?_cons, ne, hi],
+      exact ⟨by simp [ne, hf], i + 1, by simp [List.findIdx?_cons, ne, hi],
         by simpa using hg⟩
 
 private theorem same_ref {a b : Held} (h : a.sameRef b = true) :
@@ -1000,7 +1000,7 @@ private theorem same_ref {a b : Held} (h : a.sameRef b = true) :
 
 namespace Handoff
 
-variable (d : Handoff P Ty) {x : String} {t : Ty} {mode : BindMode} {i : Nat}
+variable [DecidableEq Ty] (d : Handoff P Ty) {x : String} {t : Ty} {mode : BindMode} {i : Nat}
 
 private theorem param (hp : (x, t, mode) ∈ d.c.body.params) :
     d.c.body.decl? x = some (t, mode) ∧
@@ -1052,6 +1052,7 @@ private theorem fits : fitsIn d.c.tc d.store d.c.body d.act [] (entryState d.c.b
 
 /-! ## The whole-root operations of the transfer -/
 
+omit [DecidableEq Ty] in
 private theorem matched {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : ActId}
     {us : List Access} {vs : List (SAccess Ty)}
     (h : accessesMatch tc val st act none us vs = true) :
@@ -1077,6 +1078,7 @@ private theorem matched {tc : TypeCells Ty} {val : Valuation} {st : Store} {act 
         obtain ⟨b, hb, ok⟩ := toMachine _ hm
         exact ⟨b, List.mem_cons_of_mem _ hb, ok⟩
 
+omit [DecidableEq Ty] in
 private theorem at_binding {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : ActId}
     {u : Access} {k : AccessKind} {y : String}
     (h : accessMatches tc val st act none u ⟨k, [bindingLoc y], false⟩ = true) :
@@ -1503,9 +1505,8 @@ private theorem arg_index {n j : Nat} (hj : j < n) :
     have hn := List.find?_eq_none.mp he j (List.mem_range.mpr hj)
     simp at hn
   | some k =>
-    have same : "$arg" ++ toString k = "$arg" ++ toString j := beq_iff_eq.mp (List.find?_some he)
-    have rep : Nat.repr k = Nat.repr j := (String.append_right_inj _).mp same
-    rw [Nat.repr_inj.mp rep]
+    have same : tempName "arg" k = tempName "arg" j := by simpa using List.find?_some he
+    exact congrArg some (Nat.repr_inj.mp ((String.append_right_inj ("$" ++ "arg")).mp same))
 
 private theorem typed_outside {q : Place} (ho : outsideAct d.act q = true) (ty : Ty) :
     typedAt d.c.tc d.store d.rt ty q = typedAt d.c.tc d.m.store d.rt ty q := by
@@ -1610,7 +1611,8 @@ private theorem selection (hi : d.c.body.params[i]? = some (x, t, .ref)) {h : He
     have ok := d.target_fit (q := q) (by simpa using outside) old
     exact ⟨ok.1, by simp [ok.2]⟩
   | range b es =>
-    cases ht
+    have eq : es = ts := Option.some.inj ht
+    subst ts
     cases he : d.c.tc.elem t with
     | none => simp [arg_name, index, hh, hi, Held.sel?, selFitsExcept, he] at fit
     | some u =>
@@ -1642,7 +1644,7 @@ private def event (e : RowEvent) : Event := ⟨d.s, e.toEvKind, d.m.originOf d.s
 private theorem trace_row :
     (d.m.afterRow d.s d.store d.es).trace.toList = d.m.trace.toList ++ d.es.map d.event := by
   rw [Machine.afterRow, trace_note]
-  simp only [Machine.emit, d.record, if_true, Array.toList_append, List.toList_toArray, List.map_map]
+  simp only [Machine.emit, d.record, ite_true, Array.toList_append, List.map_map]
   rfl
 
 /-- A fold that takes a fixed value at one index and keeps it thereafter. -/
@@ -1898,7 +1900,7 @@ theorem gotoStepAgrees_of_obligations
       rw [hs] at roots
       obtain ⟨ne, _⟩ := List.getElem?_eq_some_iff.mp hnd
       have enter := Joins.entry_transfer ne (Realized.ins_of_stateAt hb ha')
-      apply enter.agrees (Joins.entry_good b)
+      apply enter.agrees (Joins.entry_good (allow := fun _ => True) b)
       refine SelfTransfer.Handoff.agrees (P := P) (Ty := Ty) {
         c := ctxAt R.tc (R.pr fn) b j, fn, a, val := R.val m f,
         rt := R.rootTy st.frames, m, s, act := f.act, store, es := evs, reach := st.reach,
