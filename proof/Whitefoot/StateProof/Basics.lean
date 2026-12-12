@@ -1213,9 +1213,9 @@ theorem index (h : StableRead a b) (z : Int) :
   | same => exact .same _
   | placed s t p ty e hp =>
     rw [RelSubst.bind_index (σ := τ) z (some (.place s p, ty, e))
-          (by intros c u d he; cases he; intro s' hd; contradiction),
+          (by rintro c u d he; cases he; intro s' hd hbad; cases hbad),
         RelSubst.bind_index (σ := τ) z (some (.place t p, ty, e))
-          (by intros c u d he; cases he; intro s' hd; contradiction)]
+          (by rintro c u d he; cases he; intro s' hd hbad; cases hbad)]
     exact (StableRead.placed (τ := τ) s t p ty e hp).part _
 
 theorem subscript {t i : Term} {e : Bool} (hi : evalVal τ f i = evalVal τ g i)
@@ -1548,7 +1548,12 @@ theorem ownedAt_suffix (s : Store) (p : Place) (rest : Path) :
     | cons i tail =>
       cases hr : s.root? r with
       | none => simp [ownedAt, Store.get?, hr]
-      | some h => cases h <;> simp [ownedAt, Store.get?, hr]
+      | some h =>
+        cases h with
+        | owned w =>
+          simp only [List.nil_append, ownedAt, Store.get?, hr]
+          cases w.at? (i :: tail) <;> rfl
+        | _ => simp [ownedAt, Store.get?, hr]
   | cons i path =>
     cases hr : s.root? r with
     | none => simp [ownedAt, Store.get?, hr]
@@ -1560,7 +1565,7 @@ theorem ownedAt_suffix (s : Store) (p : Place) (rest : Path) :
         simp only [ownedAt, Store.get?, List.cons_append, hr, ha]
         cases w.at? (i :: path) with
         | none => rfl
-        | some u => cases u.at? rest <;> rfl
+        | some u => simp only [Option.bind_some]; cases u.at? rest <;> rfl
       | _ => simp [ownedAt, Store.get?, hr]
 
 /-- Physical resolution of a logical read, including failure at either
@@ -1684,7 +1689,7 @@ theorem get?_put_apart {s t : Store} {p q : Place} {h : Option Held}
   | nil =>
     have hne : q.root ≠ r := by
       intro he
-      simp [Place.overlaps, Place.covers, he, List.isPrefixOf_iff_prefix] at ha
+      simp [Place.overlaps, Place.covers, he] at ha
     rw [Store.put_root] at hw
     rw [← Option.some.inj hw]
     exact Store.get?_setRoot_other _ _ hne
@@ -1697,10 +1702,16 @@ theorem get?_put_apart {s t : Store} {p q : Place} {h : Option Held}
       subst r'
       have h1 : ¬ (i :: rest) <+: tail := by
         intro hp
-        simp [Place.overlaps, Place.covers, List.isPrefixOf_iff_prefix, hp] at ha
+        have hc : (Place.mk r (i :: rest)).covers ⟨r, tail⟩ = true :=
+          Bool.and_eq_true.mpr ⟨by simp, List.isPrefixOf_iff_prefix.mpr hp⟩
+        rw [Place.overlaps, hc] at ha
+        contradiction
       have h2 : ¬ tail <+: (i :: rest) := by
         intro hp
-        simp [Place.overlaps, Place.covers, List.isPrefixOf_iff_prefix, hp] at ha
+        have hc : (Place.mk r tail).covers ⟨r, i :: rest⟩ = true :=
+          Bool.and_eq_true.mpr ⟨by simp, List.isPrefixOf_iff_prefix.mpr hp⟩
+        rw [Place.overlaps, hc, Bool.or_true] at ha
+        contradiction
       cases tail with
       | nil => exact False.elim (h2 ⟨i :: rest, rfl⟩)
       | cons j js =>

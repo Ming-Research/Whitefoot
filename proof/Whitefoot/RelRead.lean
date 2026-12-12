@@ -367,6 +367,7 @@ def Rel.measures (σ : RelSetting) (tyOf : String → Option σ.Ty) : Rel → Re
   | .defined q a b => .defined q (a.measures σ tyOf) (b.measures σ tyOf)
   | .isV t neg v => .isV (t.measures σ tyOf) neg v
   | .unchanged t => .unchanged (t.measures σ tyOf)
+  | .paired a b => .paired (a.measures σ tyOf) (b.measures σ tyOf)
   | .bare t => .bare (t.measures σ tyOf)
 
 /-- A range clause with its measures read, its bound variables integers in
