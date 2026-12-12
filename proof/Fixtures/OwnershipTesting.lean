@@ -1056,4 +1056,66 @@ def pageLengths : Option (Nat × Nat) := do
 #guard runPremises pageAfterRebind
 #eval expectEq "page extent at formation" pageLengths (some (2, 2))
 
+/-- The pop shortens y before s captures page zero [REF-4]. An optional
+re-slice overwrites s while preserving its first element. -/
+def pageAfterPop (reslice : Bool) : Lowered :=
+  let page := at_ "y" [.page "Paged<u64>" 0]
+  let events : List (Ev T) := [.pop (B "y") "x", .formRef "s" page] ++
+    (if reslice then [.formRange "s" (via "s") 0 1] else [])
+  { prog := [{
+      locals := [("y", "Paged<u64>", .own), ("x", "u64", .own), ("s", "Range<u64>", .ref)],
+      nodes := [
+        nd [.init "y" (.leaf (lit (full [u 1, u 2])))] [1],
+        nd events [2],
+        nd [.scopeExit [["y", "x", "s"]]] [3],
+        nd [retStatus 0] []] }],
+    facts := if reslice then [(0, .le 0 1), (0, .leLen 1 page)] else [] }
+
+/-- Change only the first range write. The subsequent slice still takes
+one element from the reference actually written. -/
+def keepRemovedSlot : Row Pt → Row Pt
+  | .read p k => .read p fun v => keepRemovedSlot (k v)
+  | .consume p k mark => .consume p (fun v => keepRemovedSlot (k v)) mark
+  | .write p (.range q es) next => .write p (.range q (es ++ [q.below [Layout.slots, 1]])) next
+  | .write p v next => .write p v (keepRemovedSlot next)
+  | row => row
+
+def stalePageAfterPop : Lowered :=
+  { pageAfterPop true with patch := [((0, 1), keepRemovedSlot)] }
+
+def popCaptures (L : Lowered) : Option (List (List Place)) := do
+  let (m, f, .ok store rows _) ← stepAt L (0, 1) | none
+  let y := Place.binding f.act "y"
+  let s := Root.binding f.act "s"
+  let some (.range q es) := store.root? s | none
+  guard (q == y && es == [y.below [Layout.slots, 0]] &&
+    wordAt m.store y Layout.len == some 2 && wordAt store y Layout.len == some 1 &&
+    !store.holds (y.below [Layout.slots, 1]) && factsHoldAt L (· == 1))
+  return rows.filterMap fun
+    | .refBind r ts (some b) => if r == s && b == y then some ts else none
+    | _ => none
+
+#guard (
+  let y := Place.binding ([], 0) "y"
+  let a := y.below [Layout.slots, 0]
+  let b := y.below [Layout.slots, 1]
+  popCaptures (pageAfterPop false) == some [[a]] &&
+    popCaptures (pageAfterPop true) == some [[a], [a]] &&
+    popCaptures stalePageAfterPop == some [[a, b], [a]])
+
+#eval expectEq "capture the shortened page" (realizesAt (pageAfterPop false) 1) (some true)
+#eval expectEq "slice the shortened page" (realizesAt (pageAfterPop true) 1) (some true)
+#eval expectEq "overwrite a page containing the removed slot" (realizesAt stalePageAfterPop 1) (some false)
+#eval expectEq "page records and final store after pop"
+  ([pageAfterPop false, pageAfterPop true, stalePageAfterPop].map (bindingChecks 1))
+  [some (true, true), some (true, true), some (false, true)]
+
+def poppedPageLen : Option Nat := do
+  let L := pageAfterPop false
+  let (m, f, .ok ..) ← stepAt L (0, 1) | none
+  let (c, _, node) ← nodeAt? cells L.prog L.pr 0 1
+  pageBaseLen c id m.store f.act node.evs (B "y")
+
+#eval expectEq "page descriptor after pop" poppedPageLen (some 1)
+
 end OwnTesting
