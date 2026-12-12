@@ -395,6 +395,40 @@ fn kept_range_splits_are_rewritten() {
     }
 }
 
+/// Borrowing the box outside the loop puts it in a slot. The chunk
+/// reconstructs the slot at entry, then loses it when the frame is pruned.
+fn reduction_with_unused_slot(source: Vec<u8>) -> crate::IrProgram {
+    let folded = String::from_utf8(source).unwrap().replace(
+        "let total = 0_u64;",
+        "let cell = box_new::<u64>(value: 0_u64);\n  let total = peek_box(cell: &cell);",
+    );
+    let source = format!(
+        "fn peek_box(cell: &Box<u64>) -> result: u64 reads(cell) {{\n  return cell^.inner;\n}}\n\n{folded}"
+    );
+    rewritten(source.as_bytes(), OverlapLowering::On)
+}
+
+#[test]
+fn pruning_a_box_slot_keeps_the_chunk_sources_aligned() {
+    let program = reduction_with_unused_slot(fitting_reduction(28));
+    let chunk = program.functions().iter()
+        .find(|function| function.synthesis == Some(crate::IrSynthesis::Chunk))
+        .expect("the pruned frame fits");
+    let entry = &chunk.blocks[0];
+    assert!(entry.instructions.is_empty(), "the unused address is gone");
+    assert_eq!(entry.sources.len(), entry.instructions.len());
+}
+
+#[test]
+fn a_refused_split_returns_the_pruned_sources_to_the_parent() {
+    let program = reduction_with_unused_slot(wide_reduction());
+    assert!(program.actualization.iter().any(|line| line.contains("folded") && line.contains("declined:")));
+    let parent = program.functions().iter().find(|function| function.name() == "folded").unwrap();
+    for block in &parent.blocks {
+        assert_eq!(block.sources.len(), block.instructions.len());
+    }
+}
+
 /// Two reductions over a read-only range parameter: one split where the
 /// function begins, whose chunk takes the parameter as read-only, and one
 /// after an `if`, past whose join the binding is held in a join parameter,
@@ -2683,6 +2717,64 @@ fn a_split_loop_past_a_take_keeps_read_only_reference_parameters() {
         !chunk.readonly_reference_parameters.is_empty(),
         "the chunk takes read-only reference parameters"
     );
+}
+
+/// Replacing a live owner in a slot loads the old owner into a fresh value,
+/// stores the new one and releases the old one, all for the same write.
+#[test]
+fn the_load_store_and_release_of_a_replacement_name_the_write() {
+    let expanded = expanded_of(PLACES, "replaced_kept");
+    let write = expanded.blocks.iter()
+        .flat_map(|block| block.instructions.iter().zip(&block.origins))
+        .find_map(|(instruction, origin)| match instruction {
+            IrInstruction::Analysis(IrAnalysisInstruction::Write { declares: false, .. }) =>
+                Some(&expanded.analysis.nodes[origin.node.index()]),
+            _ => None,
+        })
+        .expect("the assignment");
+    let program = rewritten(PLACES, OverlapLowering::Off);
+    let function = program.functions().iter().find(|function| function.name() == "replaced_kept").unwrap();
+    let (block, start) = function.blocks.iter().find_map(|block| {
+        block.instructions.windows(3).position(|window| matches!(window, [
+            IrInstruction::Define { operation: crate::IrOperation::Load { .. }, .. },
+            IrInstruction::Store { .. },
+            IrInstruction::Drops(_),
+        ])).map(|start| (block, start))
+    }).expect("the replacement loads, stores and releases");
+    let sites = block.sources[start..start + 3].iter()
+        .map(|node| node.map(|id| &function.analysis.nodes[id.index()]))
+        .collect::<Vec<_>>();
+    assert_eq!(sites, [Some(write); 3]);
+}
+
+/// Each map's unit seed and split are inserted together after representation.
+#[test]
+fn adjacent_splits_and_their_seeds_name_their_own_loops() {
+    let (expanded, _) = expanded_with(ADJACENT_SPLITS, "write_twice", OverlapLowering::On);
+    let loops = expanded.blocks.iter()
+        .flat_map(|block| block.instructions.iter().zip(&block.origins))
+        .filter_map(|(instruction, origin)| match instruction {
+            IrInstruction::Analysis(IrAnalysisInstruction::LoopSplit { .. }) =>
+                Some(&expanded.analysis.nodes[origin.node.index()]),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(loops.len(), 2);
+    assert_ne!(loops[0], loops[1]);
+    let program = rewritten(ADJACENT_SPLITS, OverlapLowering::On);
+    let function = program.functions().iter().find(|function| function.name() == "write_twice").unwrap();
+    let mut sites = Vec::new();
+    for block in &function.blocks {
+        for (at, instruction) in block.instructions.iter().enumerate() {
+            if let IrInstruction::Define { operation: crate::IrOperation::LoopSplit { seed, .. }, .. } = instruction {
+                assert!(matches!(&block.instructions[at - 1], IrInstruction::Define { result, .. } if result == seed));
+                for node in &block.sources[at - 1..=at] {
+                    sites.push(node.map(|id| &function.analysis.nodes[id.index()]));
+                }
+            }
+        }
+    }
+    assert_eq!(sites, [Some(loops[0]), Some(loops[0]), Some(loops[1]), Some(loops[1])]);
 }
 
 /// Every call the run phase lists as a source call, and every call of a
