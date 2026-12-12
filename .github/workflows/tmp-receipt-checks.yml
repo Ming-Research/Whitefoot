@@ -5,87 +5,31 @@ on:
     paths: ['.github/workflows/tmp-receipt-checks.yml']
 
 permissions:
+  actions: read
   contents: read
 
 env:
-  BASE: cbc166b1b76f45fe09c72117fed93c83db0a8905
+  BASE: a5d35a2ff85f588cbaaad61874b731ca8cb9a470
   CARGO_INCREMENTAL: '0'
   CARGO_TERM_COLOR: never
 
 jobs:
-  groups-on-one-host:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        order: [base-first, candidate-first]
-    env:
-      ORDER: ${{ matrix.order }}
-    steps:
-      - uses: actions/checkout@v4
-      - name: Prepare the checkouts and host
-        run: |
-          git fetch origin "$BASE"
-          git worktree add --detach "$RUNNER_TEMP/base" "$BASE"
-          sh .github/host-toolchain.sh start
-          rustup default stable
-          cargo fetch --locked --manifest-path compiler/Cargo.toml
-          sudo sysctl -w kernel.core_pattern=core
-          nproc
-          grep -m 1 'model name' /proc/cpuinfo
-      - name: Measure two independently built groups on each revision
-        shell: bash
-        run: |
-          set -euo pipefail
-          run_group() {
-            local arm=$1 shard=$2 label=$3 tree=$GITHUB_WORKSPACE
-            if [ "$arm" = base ]; then tree=$RUNNER_TEMP/base; fi
-            echo "receipt experiment arm=$arm shard=$shard"
-            export CARGO_TARGET_DIR="$RUNNER_TEMP/target-$arm-$label"
-            export WHITEFOOT_SCRATCH_ROOT="$RUNNER_TEMP/scratch-$arm-$label"
-            make -C "$tree" check-group GROUP=corpus SHARD="$shard" \
-              TOOLCHAIN_READY='sh .github/host-toolchain.sh wait' 2>&1 \
-              | tee "$RUNNER_TEMP/$arm-$label.log"
-          }
-          if [ "$ORDER" = base-first ]; then
-            run_group base rest rest
-            run_group base walk-2/3 walk
-            run_group candidate walk-2/3 walk
-            run_group candidate rest rest
-          else
-            run_group candidate rest rest
-            run_group candidate walk-2/3 walk
-            run_group base walk-2/3 walk
-            run_group base rest rest
-          fi
-          export LC_ALL=C
-          for arm in base candidate; do
-            for label in rest walk; do
-              sed -nE 's/^test (.+) \.\.\. (ok|ignored|FAILED).*/\1 \2/p' \
-                "$RUNNER_TEMP/$arm-$label.log" | sort > "$RUNNER_TEMP/$arm-$label.tests"
-              test -s "$RUNNER_TEMP/$arm-$label.tests"
-            done
-            sort "$RUNNER_TEMP/$arm-rest.tests" "$RUNNER_TEMP/$arm-walk.tests" \
-              > "$RUNNER_TEMP/$arm.tests"
-          done
-          cmp "$RUNNER_TEMP/base.tests" "$RUNNER_TEMP/candidate.tests"
-          test_name='receipt_coverage::every_accepted_analysis_is_taken_from_its_receipt_under_other_paths ok'
-          test "$(grep -Fxc "$test_name" "$RUNNER_TEMP/base-rest.tests")" -eq 1
-          test "$(grep -Fxc "$test_name" "$RUNNER_TEMP/candidate-walk.tests")" -eq 1
-          echo 'rest and walk 2/3 have the same combined names and outcomes'
-
   standalone:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        shard: [receipts, walk-1/3, walk-3/3, all]
+        include:
+          - { arm: base, shard: receipts }
+          - { arm: candidate, shard: rest }
+          - { arm: candidate, shard: walk-2/3 }
     env:
       SHARD: ${{ matrix.shard }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.arm == 'base' && env.BASE || github.sha }}
       - name: Prepare gate tools
         run: |
           echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
@@ -104,3 +48,106 @@ jobs:
       - name: Run the corpus group
         run: |
           make check-group GROUP=corpus SHARD="$SHARD" TOOLCHAIN_READY='sh .github/host-toolchain.sh wait'
+
+  whole-corpus:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare the checkouts and host
+        run: |
+          git fetch origin "$BASE"
+          git worktree add --detach "$RUNNER_TEMP/base" "$BASE"
+          sh .github/host-toolchain.sh start
+          rustup default stable
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          sudo sysctl -w kernel.core_pattern=core
+          nproc
+          grep -m 1 'model name' /proc/cpuinfo
+      - name: Compare whole corpus groups
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          run_group() {
+            local arm=$1 tree=$2
+            echo "receipt experiment arm=$arm shard=all"
+            export CARGO_TARGET_DIR="$RUNNER_TEMP/target-$arm"
+            export WHITEFOOT_SCRATCH_ROOT="$RUNNER_TEMP/scratch-$arm"
+            make -C "$tree" check-group GROUP=corpus SHARD=all \
+              TOOLCHAIN_READY='sh .github/host-toolchain.sh wait' 2>&1 \
+              | tee "$RUNNER_TEMP/$arm-all.log"
+            sed -nE 's/^test (.+) \.\.\. (ok|ignored|FAILED).*/\1 \2/p' \
+              "$RUNNER_TEMP/$arm-all.log" | sort > "$RUNNER_TEMP/$arm-all.tests"
+            test -s "$RUNNER_TEMP/$arm-all.tests"
+          }
+          run_group candidate "$GITHUB_WORKSPACE"
+          run_group base "$RUNNER_TEMP/base"
+          cmp "$RUNNER_TEMP/base-all.tests" "$RUNNER_TEMP/candidate-all.tests"
+          echo 'whole corpus names and outcomes match'
+
+  budget-report:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Collect recent corpus stage records
+        run: |
+          python3 .github/recompute-time-budgets.py collect --repo "$GITHUB_REPOSITORY" \
+            --workflow gate.yml --branch main --since 2026-12-06 --limit 90 --reserve 250 \
+            --job 'corpus receipts' --job 'corpus rest' --job 'corpus walk' \
+            --samples "$RUNNER_TEMP/gate-corpus.json"
+      - name: Apply the existing budget rule
+        run: |
+          python3 - <<'PY'
+          import os
+          import pathlib
+          import re
+          import runpy
+          import statistics
+
+          rule = runpy.run_path(".github/recompute-time-budgets.py")
+          scratch = pathlib.Path(os.environ["RUNNER_TEMP"])
+          repo = os.environ["GITHUB_REPOSITORY"]
+          history = rule["load"]([scratch / "gate-corpus.json"])
+          trials = {"jobs": {}}
+          for run, jobs in {
+              48969568497: [150617042488, 150617042557, 150617042577,
+                            150617042599, 150617042459, 150617042630],
+              48999297261: [150711914007, 150711914220, 150711914270,
+                            150711914281, 150711914403, 150711914532],
+          }.items():
+              for job in jobs:
+                  log = rule["gh"](f"repos/{repo}/actions/jobs/{job}/logs")
+                  cpu, rows = rule["parse_log"](log)
+                  assert cpu
+                  arms = re.split(r"^\S+ receipt experiment arm=(\w+) shard=.+$", log, flags=re.M)
+                  if len(arms) > 1:
+                      rows = [row for arm, body in zip(arms[1::2], arms[2::2])
+                              if arm == "candidate" for row in rule["parse_log"](body)[1]]
+                  assert rows
+                  trials["jobs"][str(job)] = dict(run=run, branch="candidate", cpu=cpu, rows=rows)
+
+          path = pathlib.Path(".github/time-budgets.txt")
+          table = rule["Table"](path.read_text())
+          faster = {f"{prefix}-{shard}" for prefix in ("check/corpus", "compiler/test-corpus")
+                    for shard in ("receipts", "rest")}
+          keep = set(table.rows) - faster
+          before = rule["flatten"](history)
+          candidate = rule["flatten"](trials)
+          combined = sorted(before + candidate, key=lambda row: row["ts"])
+          report = rule["recompute"](table, combined, 50, keep)
+          rule["print_report"](report)
+          print("| Stage | CPU column | Latest-window control samples | Trial candidate n | Candidate max s |")
+          print("|---|---|---:|---:|---:|")
+          for label in sorted(faster | {"compiler/test-build-corpus", "compiler/test-corpus",
+                                       "check/corpus", "compiler/test-corpus-walk", "check/corpus-walk"}):
+              for column, cpu in table.classes.items():
+                  merged = rule["window_of"](combined, label, cpu, 50)
+                  selected_trials = rule["window_of"](candidate, label, cpu, 50)
+                  top = f"{max(row['cs'] for row in selected_trials) / 100:.2f}" if selected_trials else "-"
+                  count = sum(row["branch"] != "candidate" for row in merged)
+                  print(f"| {label} | {column} | {count} | {len(selected_trials)} | {top} |")
+          PY

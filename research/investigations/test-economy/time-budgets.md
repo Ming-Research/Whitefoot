@@ -3100,6 +3100,29 @@ The narrower selection saved 5.49 s in one pair and cost 7.10 s in the
 other. The trial did not establish a repeatable saving, so the receipts
 job keeps the full Cargo targets.
 
+**Same-host group comparison.** The repeat used `cbc166b1b` as the control
+and `4a647cd39` as the candidate. Each job ran both groups at both revisions
+on one host, with four independent Cargo targets.
+
+| Host and order | Group | Cold build, control → candidate | Test stage, control → candidate | Group stage, control → candidate |
+|---|---|---:|---:|---:|
+| [EPYC 9V74, control first](https://github.com/Ming-Research/Whitefoot/actions/runs/48999297261/job/150711914007) | Rest | 132.89 → 113.96 | 121.26 → 61.65 | 254.29 → 175.72 |
+| Same job | Walk 2 | 113.27 → 113.37 | 50.55 → 111.46 | 163.93 → 224.95 |
+| [Xeon 6975P-C, candidate first](https://github.com/Ming-Research/Whitefoot/actions/runs/48999297261/job/150711914281) | Rest | 107.95 → 115.05 | 86.25 → 49.31 | 194.32 → 164.76 |
+| Same job | Walk 2 | 106.72 → 108.54 | 41.74 → 80.20 | 148.56 → 188.84 |
+
+The maximum fell from 254.29 to 224.95 s on EPYC 9V74 and from 194.32 to
+188.84 s on Xeon 6975P-C. Both jobs compared the combined test names and
+outcomes of rest and walk 2, with the changed-path test once in control
+rest and once in candidate walk 2. The standalone
+[walk 1](https://github.com/Ming-Research/Whitefoot/actions/runs/48999297261/job/150711914532)
+and [walk 3](https://github.com/Ming-Research/Whitefoot/actions/runs/48999297261/job/150711914403)
+jobs each passed the ordinary and ledger walks. The standalone
+[receipts job](https://github.com/Ming-Research/Whitefoot/actions/runs/48999297261/job/150711914220)
+on Xeon 6975P-C took 116.85 s to build and 105.52 s to test. The group took
+222.67 s and the runner log spans about 241 s including setup and cleanup.
+It passed all 6,480 checks of that revision's manifest coverage.
+
 ## Daily loop
 
 One edit, measured in the local container with the new defaults: an unused
