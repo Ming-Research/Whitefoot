@@ -237,21 +237,51 @@ for name in io-hosts interpreter-compare compute-bench compiler-release; do
 done
 # The I/O host job installs Ubuntu's clang for its C tests before installing
 # the pinned compiler toolchain. Both APT phases must exclude runner extras.
-awk '
-    /^[[:space:]]*sudo apt-get[[:space:]]/ {
-        command = $0
-        while (command ~ /\\$/ && getline > 0) {
-            sub(/\\$/, "", command)
-            command = command " " $0
+check_io_host_apt() {
+    awk '
+        /^[[:space:]]*sudo apt-get[[:space:]]/ {
+            command = $0
+            while (command ~ /\\$/ && getline > 0) {
+                sub(/\\$/, "", command)
+                command = command " " $0
+            }
+            sub(/[[:space:]]+#.*$/, "", command)
+            action = command
+            sub(/^[[:space:]]*sudo apt-get[[:space:]]+/, "", action)
+            sub(/^((-o[[:space:]]+[^[:space:]]+|--[^[:space:]]+)[[:space:]]+)*/, "", action)
+            if (action ~ /^update([[:space:]]|$)/) update = 1
+            else if (action ~ /^install([[:space:]]|$)/) install = 1
+            if (command !~ /[[:space:]]-o[[:space:]]+Dir::Etc::sourcelist=\/etc\/apt\/sources\.list\.d\/ubuntu\.sources([[:space:]]|$)/ ||
+                command !~ /[[:space:]]-o[[:space:]]+Dir::Etc::sourceparts=-([[:space:]]|$)/) {
+                print "test-gate-matrix: io-hosts APT command must select only Ubuntu sources: " command
+                failed = 1
+            }
         }
-        if (command !~ /[[:space:]]-o[[:space:]]+Dir::Etc::sourcelist=\/etc\/apt\/sources\.list\.d\/ubuntu\.sources([[:space:]]|$)/ ||
-            command !~ /[[:space:]]-o[[:space:]]+Dir::Etc::sourceparts=-([[:space:]]|$)/) {
-            print "test-gate-matrix: io-hosts APT command must select only Ubuntu sources: " command
-            failed = 1
+        END {
+            if (!update) print "test-gate-matrix: io-hosts has no recognized apt-get update command"
+            if (!install) print "test-gate-matrix: io-hosts has no recognized apt-get install command"
+            exit (failed || !update || !install)
         }
-    }
-    END { exit failed }
-' "$here/workflows/io-hosts.yml"
+    ' "$1"
+}
+
+ubuntu_apt='sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-'
+printf '%s\n' "$ubuntu_apt \\" '    -o APT::Update::Error-Mode=any --no-list-cleanup update' \
+    "$ubuntu_apt install -y --no-install-recommends clang" > "$work/apt"
+check_io_host_apt "$work/apt" || fail 'the I/O host APT check rejects two restricted commands'
+
+expect_missing_io_host_apt_phase() {
+    printf '%s\n' "$2" "$3" > "$work/apt"
+    if check_io_host_apt "$work/apt" > "$work/apt-out"; then
+        fail "the I/O host APT check accepts an unrecognized $1"
+    fi
+    grep -Fxq "test-gate-matrix: io-hosts has no recognized apt-get $1 command" "$work/apt-out" ||
+        fail "the I/O host APT check rejects an unrecognized $1 for the wrong reason"
+    echo "test-gate-matrix: the I/O host APT check detects an unrecognized $1"
+}
+expect_missing_io_host_apt_phase update 'sudo apt update' "$ubuntu_apt install clang"
+expect_missing_io_host_apt_phase install "$ubuntu_apt update" 'sudo apt install clang'
+check_io_host_apt "$here/workflows/io-hosts.yml"
 ! grep -qE 'matrix\.stage|GATE_GROUPS|GATE_PLATFORMS' "$workflow" "$here/gate-both-platforms.sh" || fail 'the workflow or the final job script still reads the group x platform inputs'
 
 # The two tests that the corpus parts name in full exist under those names in
