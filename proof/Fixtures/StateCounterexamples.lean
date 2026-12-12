@@ -1662,13 +1662,17 @@ namespace HeaderType
 def h : HeaderInfo := { name := "L", writes := [("x", [])] }
 def entering : Cx := stateAtEntry cx (sigOf [("x", u64, false)])
 def hdr : Cx := header cx never entering h
+/-- The input keeps the original entry version. Only its current version
+has the wrong type for this header. An ordinary write preserves the type,
+so construct the version a malformed input would supply directly. -/
 def input : Cx :=
-  (stateAtEntry cx (sigOf [("x", T.pair, false)])).applyAll
-    [.lit "P" (pairV 1 2 0) T.pair, .write "x" [] (.value "P") "x1"]
+  let st := entering.perform (.lit "P" (pairV 1 2 0) T.pair)
+  (st.addNode "x1" (.ver (.value "P")) T.pair).setRoot "x" "x1"
 def a0 : ArrivalAt cx := arriveCx [("x", o 3)]
 def a1 : ArrivalAt cx := { arriveCx [("x", .owned (pairV 1 2 0))] with entry := a0.entry }
 
 #guard covers entering a0 (val a0 [("entry x", u 3)])
+#guard input.WellFormed
 #guard covers input a1 (val a1 [("entry x", u 3)])
 #guard (probs hdr a1 (val a1 [("entry x", u 3)] [("L x", .owned (pairV 1 2 0))])).any
   (·.startsWith "the root x does not hold a value")

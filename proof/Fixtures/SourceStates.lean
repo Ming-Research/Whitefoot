@@ -600,9 +600,10 @@ def buildFn (src : Source) (fis : List FnInfo) (fi : FnInfo) : SrcPoints :=
   let joinOf := fun (e : SrcEdge) =>
     (joined.filterMap (·.2)).findSome? fun (q, j, es) =>
       if q == e.dst then (es.findIdx? fun e' => e'.src == e.src && e'.k == e.k).map fun i => (j, i) else none
-  let headers := headerParts.map fun (pts, _, (q, h)) => (q, h, localReads pts)
+  let headers : List (SPos × HeaderInfo × List ReadSite) :=
+    headerParts.map fun (pts, _, (q, h)) => (q, h, localReads pts)
   let arrives := chains.map fun (e, vs, last, hdr) =>
-    let passed := hdr.bind fun (q, _) => headers.lookup q
+    let passed : Option (HeaderInfo × List ReadSite) := hdr.bind fun (q, _) => headers.lookup q
     -- The fragment has no counted loops. Both batch states are the
     -- incoming state itself, with no endpoint or binder substitution.
     let batch : List ReadSite := passed.toList.map fun (h, _) => { input := last, clauses := h.stated }
