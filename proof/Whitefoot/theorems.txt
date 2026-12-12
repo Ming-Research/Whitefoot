@@ -360,7 +360,7 @@ NonCompletingIteration L12 open
 # #1118 ConcurrencyProof/MemberPlaceFrame.lean
 MemberPlaceFrame L12 open
 # #1119 ConcurrencyProof/MemberLineage.lean
-MemberLineage L12 open
+MemberLineage L12 proved memberLineage
 # #1120 ConcurrencyProof/MemberPlaceSources.lean
 MemberPlaceSources L12 open
 # #1121 ConcurrencyProof/MemberOrdinaryPlaces.lean
