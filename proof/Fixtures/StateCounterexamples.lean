@@ -255,10 +255,10 @@ content fails the fact. `WriteKeepsCovered` now takes, in `ActTaken`, that
 the place written overlaps the place of no other root (`PlaceApart`), which
 the ownership and effect rules give. -/
 
-/-- `PlaceApart`, decided: no root of the state but `root` is placed where
+/-- On ordinary bindings, no root of the state but `root` is placed where
 it overlaps `p`. -/
 def apart {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (root : String) (p : Place) : Bool :=
-  st.roots.all fun r => r.1 == root || (a.place r.1).all fun q => !q.overlaps p
+  placeApart st a root p
 
 namespace SharedPlace
 
@@ -3436,9 +3436,8 @@ end EqualExtents
 /-! ## An unused range and a write through another parameter
 
 Use the flat array of the relation probes. Its two slots are the whole
-projection in order. The range is supplied directly as in EqualExtents,
-since entryRoots constructs only plain references. Test the whole-root
-comparison for both kinds of capture. The corresponding call and its
+projection in order. Entry constructs the binding for either kind of
+capture, preserving the snapshot independently of current observations. The corresponding call and its
 read/write control are overlappingRangeArgs in OwnershipCounterexamples. -/
 
 namespace OverlappingActuals
@@ -3452,20 +3451,21 @@ def a (isRange : Bool) : ArrivalAt stSetting :=
     history := [rootOf "p", rootOf "q"] }
 def v (isRange : Bool) := witness (a isRange)
   [("entry p^", EqualExtents.xs), ("entry q^", u 7)] [("&p", capture isRange)]
-def fSig := sig [("p", T.ref (T.arr u64), true), ("q", T.ref u64, true)]
-  [.rel (.cmp .eq (deref "q") (lit 7))]
+def fSig (r : Bool) : EntrySig stSetting :=
+  { sig [("p", T.ref (T.arr u64), true), ("q", T.ref u64, true)]
+      [.rel (.cmp .eq (deref "q") (lit 7))] with
+    ranges := if r then [("p", .contiguous)] else [] }
 def before (isRange : Bool) : St :=
-  let st := stateAtEntry stSetting fSig
-  let ns := st.nodes.map fun m =>
-    if isRange && m.name == "&p" then { m with kind := .val .own } else m
-  ({ st with nodes := ns } : St).perform (.lit "nine" (u 9) u64)
+  (stateAtEntry stSetting (fSig isRange)).perform (.lit "nine" (u 9) u64)
 def act : Act stSetting := .through "&q" [] (.value "nine") "written"
 def after (isRange : Bool) := (before isRange).perform act
 def put (isRange : Bool) := (a isRange).store.put (slot 1) (some (o 9))
 def left (isRange : Bool) : ArrivalAt stSetting :=
   { a isRange with store := (put isRange).getD (a isRange).store }
 
-#guard (knownPaths stSetting fSig "p").isEmpty
+#guard [false, true].all fun r =>
+  let d := formalReads stSetting (fSig r) "p"
+  d.rows.isEmpty && d.requirements.isEmpty && d.postconditions.isEmpty
 #guard [false, true].all fun r =>
   let st := before r
   let t := after r
@@ -3483,7 +3483,8 @@ def left (isRange : Bool) : ArrivalAt stSetting :=
     sameHeld (f.now.get? (pl "p")) (some (capture r)) &&
     evalInt setting f (.index (.deref (.entry (n "p"))) (lit 1)) == some 7 &&
     evalInt setting f (.index (deref "p") (lit 1)) == some 9 &&
-    !apart st (a r) "q^" (slot 1)
+    apart st (a r) "q^" (slot 1) && storeTyped stSetting t (left r) &&
+    constantsKept stSetting.toRelSetting (a r).store (left r).store
 
 -- The write changes a slot p can select but has no effect or contract
 -- read of. Its entry snapshot still records 7.
@@ -3495,7 +3496,42 @@ def describesAfter (r : Bool) : Bool :=
 #guard describesAfter false
 #guard covered (after true) (left true) (v true)
 #guard describesAfter true
-#guard covered (stateAtEntry stSetting fSig) (a true) (v true)
+#guard covered (stateAtEntry stSetting (fSig true)) (a true) (v true)
+#guard !covered (stateAtEntry stSetting (fSig false)) (a true) (v true)
+
+-- An unchanged capture cannot cover a false snapshot. The activation
+-- records the selected slots even when no contract reads them.
+#guard [false, true].all fun r =>
+  let bad := { v r with base := fun x => if x == "entry p^" then some (arrV [3, 9]) else (v r).base x }
+  !covered (after r) (left r) bad &&
+    !(modelsProblems (after r) (pointFrame stSetting (after r) bad (left r)) bad).isEmpty
+#guard !covered (before true) (a true) { v true with own := fun _ => some (.range (pl "xs") [slot 1, slot 0]) }
+
+-- The contract alone can require separation. A result subscript has
+-- no value at the call, so its comparison includes every offset.
+def compared (r : Bool) (idx : Term) (entryOnly : Bool := false) : St :=
+  let fs := fSig r
+  let sel := if entryOnly then Term.deref (.entry (n "p")) else deref "p"
+  let e : Ensures := { route := none, body := .rel (.cmp .le (lit 0) (.index sel idx)) }
+  entryRoots stSetting { fs with contract := { fs.contract with ensures := [e] } }
+
+#guard [false, true].all fun r =>
+  let kept := compared r (lit 0)
+  let conflict := compared r (lit 1)
+  let wide := compared r (n "result")
+  let old := compared r (lit 1) true
+  apart kept (a r) "q^" (slot 1) && !apart conflict (a r) "q^" (slot 1) &&
+    !apart wide (a r) "q^" (slot 1) && apart old (a r) "q^" (slot 1) &&
+    (old.formal? "p^").any (fun d => !protectedApart old (a r) d "entry p^" (slot 1) true) &&
+    !joinFormed "merge" kept [kept, conflict] && joinFormed "merge" kept [kept, kept] &&
+    (join stSetting "merge" kept [kept, kept]).sameFormals kept
+
+-- The wrong current content fails with the correct entry snapshot.
+#guard [false, true].all fun r =>
+  let bad := { left r with store := ((left r).store.put (slot 0) (some (o 5))).getD (left r).store }
+  let st := ((compared r (lit 0)).perform (.lit "nine" (u 9) u64)).perform act
+  covered st (left r) (v r) && !covered st bad (v r) &&
+    !(modelsProblems st (pointFrame stSetting st (v r) bad) (v r)).isEmpty
 
 -- A selection of a field needs the path below the slot. Comparing the
 -- element itself would exclude a write to its other field.
@@ -3507,6 +3543,48 @@ def pairs := storeOf [("xs", .owned (.agg false 0 (Parts.ofList [none, some (arr
 #guard (pairs.put hi (some (o 9))).any fun s =>
   sameHeld (pairs.get? lo) (some (o 3)) && sameHeld (s.get? lo) (some (o 3)) &&
     sameHeld (s.get? hi) (some (o 9)) && !sameHeld (pairs.get? pairSlot) (s.get? pairSlot)
+
+def pairArray : Owned := .agg false 0 (Parts.ofList [some (pairV 1 2 0), some (pairV 3 7 0)])
+def fields (r : Bool) (field : Option String) : St :=
+  let fs := sig [("p", T.ref (T.arr T.pair), true)]
+  let selected := Term.index (deref "p") (lit 1)
+  let t := (field.map (Term.field selected)).getD selected
+  let e : Ensures := { route := none, body := .rel (.unchanged t) }
+  entryRoots stSetting { fs with ranges := if r then [("p", .contiguous)] else [],
+    contract := { fs.contract with ensures := [e] } }
+
+def fieldsAt (r : Bool) : ArrivalAt stSetting :=
+  { a r with store := storeOf [("xs", .owned pairArray), ("p", capture r)],
+             entry := storeOf [("xs", .owned pairArray), ("p", capture r)] }
+#guard [false, true].all fun r =>
+  let start := fieldsAt r
+  let finish := { start with store := (start.store.put hi (some (o 9))).getD start.store }
+  let v0 := witness start [("entry p^", pairArray)] [("&p", capture r)]
+  let lower := fields r (some "lo")
+  let upper := fields r (some "hi")
+  let whole := fields r none
+  covered lower start v0 && covered lower finish v0 &&
+    (modelsProblems lower (pointFrame stSetting lower v0 finish) v0).isEmpty &&
+    apart lower start "q^" hi && !apart lower start "q^" pairSlot &&
+    !apart upper start "q^" hi && !apart whole start "q^" hi &&
+    !covered upper finish v0 && !covered whole finish v0
+
+-- The same unprotected path is read twice at the same version of p^.
+-- The first input and its fact survive the write through q.
+#guard [false, true].all fun r =>
+  let st := (before r).perform (.lit "k" (u 1) u64)
+  let path : SPath := [.index "k"]
+  let old := (st.perform (.read "old" "p^" path)).addFact "old seven" []
+    (.rel (.cmp .eq (n "old") (lit 7))) .invariant
+  let t := old.perform act
+  let v0 := (v r).supply [("old", some (o 7)), ("new", some (o 9))]
+  let finalState := t.perform (.read "new" "p^" path)
+  independentRead stSetting st v0 (a r) "old" "p^" path &&
+    !independentRead stSetting st v0 (a r) "new" "p^" path &&
+    independentRead stSetting t v0 (left r) "new" "p^" path &&
+    !independentRead stSetting t v0 (left r) "old" "p^" path &&
+    covered old (a r) v0 && covered finalState (left r) v0 &&
+    valueOf finalState v0 "old" == some 7 && valueOf finalState v0 "new" == some 9
 
 end OverlappingActuals
 

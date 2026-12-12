@@ -257,15 +257,18 @@ theorem nodeContent_congr (v : SValuation) {memo memo' : List (String × Option 
       have h3 := hv x List.mem_cons_self
       simp only [nodeContent, h2, h3]
     | ref ts =>
-      have hr : (⟨nm, .val (.ref ts), ty⟩ : SNode σ).reads = ts.flatMap fun t => t.ver :: t.path.subscripts :=
+      have hr : (⟨nm, .val (.ref ts), ty⟩ : SNode σ).reads = ts.flatMap fun t => t.ver :: (t.path.subscripts ++ t.capture.operands) :=
         rfl
       rw [hr] at ht hv hi
       cases hf : ts.find? (fun t => v.holds t.cond) with
       | none => simp only [nodeContent, hf]
       | some t =>
         have htm : t ∈ ts := List.mem_of_find?_eq_some hf
-        have hrd : ∀ y ∈ t.ver :: t.path.subscripts, y ∈ ts.flatMap fun t => t.ver :: t.path.subscripts :=
-          fun y hy => List.mem_flatMap.2 ⟨t, htm, hy⟩
+        have hrd : ∀ y ∈ t.ver :: t.path.subscripts, y ∈ ts.flatMap fun t => t.ver :: (t.path.subscripts ++ t.capture.operands) :=
+          fun y hy => List.mem_flatMap.2 ⟨t, htm, by
+            rcases List.mem_cons.mp hy with he | he
+            · exact List.mem_cons.mpr (.inl he)
+            · exact List.mem_cons_of_mem _ (List.mem_append_left _ he)⟩
         have h2 := ht t.ver (hrd _ List.mem_cons_self)
         have h3 := hv t.ver (hrd _ List.mem_cons_self)
         have hw : ∀ w ty, walkPath σ (contentIndex memo) w ty t.path =
@@ -511,6 +514,12 @@ theorem pointEntry_spec {st : State σ} {v : SValuation} {x : String} {e : RootE
             -- Each `cases` with an equation above put its value into the goal.
             refine ⟨rfl, r, ver, p, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> first | rfl | assumption
 
+theorem formal?_of_name {st : State σ} {x r : String} (hl : st.names.lookup x = some r) :
+    st.formal? r = none := by
+  have h : st.names.any (·.2 == r) = true :=
+    List.any_eq_true.mpr ⟨(x, r), mem_of_lookup _ hl, by simp⟩
+  simp [State.formal?, h]
+
 /-- A state describes the point frame of an arrival it covers, under the
 valuation that covers it: the frame's roots hold its versions' contents,
 values of their types, which the arrival's store holds at their places. -/
@@ -527,8 +536,10 @@ theorem coversUnder_models {st : State σ} {a : ArrivalAt σ} {v : SValuation}
   · intro e he
     have he' : e ∈ st.names.filterMap (fun p => pointEntry σ st v p.1) := he
     obtain ⟨q, _, hq⟩ := List.mem_filterMap.1 he'
-    obtain ⟨_, r, ver, _, _, hr, _, _, hco, ht⟩ := pointEntry_spec hq
-    obtain ⟨_, _, hstore, hty, _⟩ := hroots (r, ver) (mem_of_lookup _ hr)
+    obtain ⟨_, r, ver, _, hl, hr, _, _, hco, ht⟩ := pointEntry_spec hq
+    obtain ⟨_, _, hroot⟩ := hroots (r, ver) (mem_of_lookup _ hr)
+    simp only [RootAgreement, formal?_of_name hl] at hroot
+    obtain ⟨hstore, hty, _⟩ := hroot
     exact hty e.held e.ty (hstore.trans hco) ht
   · intro x r ver h hl hr hco
     obtain ⟨ty, ht⟩ := tyOf_of_node (node_of_content hco)
@@ -541,11 +552,11 @@ theorem coversUnder_models {st : State σ} {a : ArrivalAt σ} {v : SValuation}
     show _ ∈ st.names.filterMap (fun p => pointEntry σ st v p.1)
     exact List.mem_filterMap.2 ⟨(x, r), mem_of_lookup _ hl, hpe⟩
   · intro r hr p hp
-    obtain ⟨p', hp', hstore, hty, hentry⟩ := hroots r hr
+    obtain ⟨p', hp', hroot⟩ := hroots r hr
     rw [hplace] at hp
     rw [hp] at hp'
     cases hp'
-    exact ⟨hstore, hty, hentry⟩
+    exact hroot
 
 /-- A state that covers an arrival describes a frame. -/
 theorem covers_models {st : State σ} {a : ArrivalAt σ} (h : Covers σ st a) :
@@ -2147,15 +2158,10 @@ theorem coversUnder_retook {st : State σ} {a a' : ArrivalAt σ} {v : SValuation
     obtain ⟨i, hi, hti⟩ := hch e hem hc
     exact ⟨i, hi, by rw [took_retook v _ (hjn e hem).1]; exact hti⟩
   · intro r hr
-    obtain ⟨p, hpa, hst, hty, hen⟩ := hroots r hr
-    refine ⟨p, by rw [hp]; exact hpa, ?_, ?_, ?_⟩
-    · rw [hs, hev]
-      exact hst
-    · rw [hs]
-      exact hty
-    · intro hh'
-      rw [he, hev]
-      exact hen hh'
+    obtain ⟨p, hpa, hroot⟩ := hroots r hr
+    refine ⟨p, by rw [hp]; exact hpa, ?_⟩
+    rw [he, hs, hev]
+    exact hroot
   · rw [he, hs, hh]
     intro fact hf hc
     rw [holds_retook v j _ fact.cond (hfn fact hf)] at hc
@@ -2813,7 +2819,9 @@ theorem heldAt_of_readsHeld {st : State σ} {a : ArrivalAt σ} {v : SValuation} 
     cases hv : st.rootVer r with
     | none => simp [hv]
     | some ver =>
-      obtain ⟨p, hpa, hst, _, _⟩ := hroots (r, ver) (mem_of_lookup st.roots hv)
+      obtain ⟨p, hpa, hroot⟩ := hroots (r, ver) (mem_of_lookup st.roots hv)
+      simp only [RootAgreement, formal?_of_name hl] at hroot
+      obtain ⟨hst, _, _⟩ := hroot
       have hpa' : a.place r = some p := hpa
       have hvp : v.place r = some p := by rw [hplace]; exact hpa'
       have hm : Term.name x ∈ st.valueReads xs := by

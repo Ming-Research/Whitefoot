@@ -467,7 +467,7 @@ def join (σ : StateSetting) (j : String) (fork : State σ) (inputs : List (Stat
         joins := ([], j, remaining.map (·.1)) :: first.joins.filter commonJoin ++
           live.flatMap fun (i, st) =>
             (st.joins.filter (!commonJoin ·)).map fun (c, j', ins) => ({ join := j, input := i } :: c, j', ins),
-        known := (live.flatMap fun (_, st) => st.known).eraseDups,
+        known := fork.known,
         carried := first.carried.filter fun c => all.all fun (_, st) => st.carried.any (·.id == c.id) }
     let base := joined.foldl (fun (st : State σ) (r, ver) =>
       match st.tyOf ver with
@@ -531,6 +531,19 @@ def listSame {α : Type} (eq : α → α → Bool) : List α → List α → Boo
   | a :: as, b :: bs => eq a b && listSame eq as bs
   | _, _ => false
 
+def ReadUse.same (a b : ReadUse) : Bool :=
+  a.root == b.root && a.selection == b.selection && a.term.beq b.term &&
+    listSame (fun (x y : Binder) => x.var == y.var && x.lo.beq y.lo && x.hi.beq y.hi) a.scope b.scope
+
+def FormalReads.same (a b : FormalReads) : Bool :=
+  a.parameter == b.parameter && a.capture == b.capture && a.mode == b.mode && a.params == b.params &&
+    a.byValue == b.byValue && a.result == b.result && a.rows == b.rows &&
+    listSame ReadUse.same a.requirements b.requirements &&
+    listSame ReadUse.same a.postconditions b.postconditions
+
+def State.sameFormals {σ : StateSetting} (a b : State σ) : Bool :=
+  listSame (fun (x y : String × FormalReads) => x.1 == y.1 && x.2.same y.2) a.known b.known
+
 /-- Whether two clauses are written identically. -/
 def Stated.same : Stated → Stated → Bool
   | .rel r, .rel r' => r.same r'
@@ -583,7 +596,7 @@ begins with the join's name. The join of no inputs is the fork, while
 STATE-4's join is a point two or more edges reach; one input is enough for
 every statement of part L8. -/
 def joinFormed {σ : StateSetting} (j : String) (fork : State σ) (inputs : List (State σ)) : Bool :=
-  !inputs.isEmpty &&
+  !inputs.isEmpty && inputs.all (fun s => s.sameFormals fork) &&
     inputs.all (fun s => listSame SNode.same (s.nodes.drop (s.nodes.length - fork.nodes.length)) fork.nodes) &&
     inputs.all (fun s => inputs.all fun t =>
       (s.nodes.take (s.nodes.length - fork.nodes.length)).all (fun n => (t.node? n.name).all (SNode.same n)) &&
@@ -748,11 +761,11 @@ def HeaderInfo.formedIn {σ : StateSetting} (h : HeaderInfo) (entering : State �
   let names := (h.stated.flatMap Stated.names).eraseDups
   entering.bindingsApart h.endpoints &&
     (baseBatchState entering h).bindingsApart names &&
-    nexts.all (fun s => (nextBatchState s h).bindingsApart names &&
+    nexts.all (fun s => s.sameFormals entering && (nextBatchState s h).bindingsApart names &&
       (nextBatchState s h).bindingsApart h.endpoints) &&
     h.writes.all (fun w => (entering.rootVer w.1).isSome || h.counted.any (·.root == w.1)) &&
     h.summaries.all (fun (r, ts) => (entering.rootVer r).isSome && ts.all fun t =>
-      (entering.rootVer t.root).isSome && entering.isVer t.ver && t.path.subscripts.all entering.readsVal) &&
+      (entering.rootVer t.root).isSome && entering.isVer t.ver && (t.path.subscripts ++ t.capture.operands).all entering.readsVal) &&
     (match h.counted with
      | some b =>
        (entering.names.lookup b.lower).isSome && (entering.names.lookup b.upper).isSome &&

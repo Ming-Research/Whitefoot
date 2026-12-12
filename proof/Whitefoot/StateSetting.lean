@@ -55,6 +55,69 @@ def SPath.subscripts (p : SPath) : List String :=
     | .index i => some i
     | _ => none
 
+/-- The read at a particular occurrence. The term includes the whole suffix
+and each subscript. A selection consumes its own base, so a second use of
+the name contributes a separate read. -/
+structure ReadUse where
+  scope : List Binder
+  root : String
+  term : Term
+  selection : Option Bool -- none for a name, some atEntry for a referent
+
+/-- The two REF-4 kinds have the same ordered selection semantics. -/
+inductive RangeMode where
+  | contiguous
+  | run
+  deriving DecidableEq, Repr
+
+/-- An interval uses the values of its two endpoints at formation. A
+subrange also records the earlier selection it slices. -/
+inductive Capture where
+  | plain
+  | formal (mode : RangeMode)
+  | interval (mode : RangeMode) (lo hi : String) (parent : Option String)
+  | page (index : String)
+  | segment (index : String)
+  | all
+  deriving DecidableEq, Repr
+
+def Capture.operands : Capture → List String
+  | .interval _ l h parent => l :: h :: parent.toList
+  | .page i | .segment i => [i]
+  | _ => []
+
+/-- A row projection retains the terminal operation as well as the
+ordinary steps that lead to it. The arguments of a selector name
+already evaluated positions in the entry frame. -/
+inductive SRowSelection where
+  | whole
+  | measure (name : String)
+  | interval (lo hi : String)
+  | page (index : String)
+  | segment (index : String)
+  | window (part : String)
+  | all
+  deriving DecidableEq, Repr
+
+structure RowRegion where
+  path : SPath
+  selection : SRowSelection := .whole
+  suffix : SPath := []
+  deriving DecidableEq, Repr
+
+/-- The activation retains the original reads, including their scopes.
+Only the comparison of footprints widens a variable position. -/
+structure FormalReads where
+  parameter : String
+  capture : String
+  mode : Option RangeMode
+  params : List String
+  byValue : List String
+  result : String
+  rows : List RowRegion
+  requirements : List ReadUse
+  postconditions : List ReadUse
+
 /-- One path of a reference's symbolic value [REF-1]: under its condition, a
 root of the state, the version that root had where the reference was formed,
 whose content the path's steps select their parts in, and the path. -/
@@ -63,6 +126,7 @@ structure RefTarget where
   root : String
   ver : String
   path : SPath
+  capture : Capture := .plain
   deriving DecidableEq, Repr
 
 /-- A symbolic value. Its operands and the versions it reads are named: each
@@ -148,7 +212,11 @@ structure StateSetting extends RelSetting where
   constBounds : String → Option (Int × Int)
   /-- The paths at or below a reference parameter's referent that its
   function's effect row names, by function and parameter [EFF-1] (L6). -/
-  rowPaths : String → String → List SPath
+  rowPaths : String → String → List RowRegion
+  /-- Logical offsets of layout-specific selectors (L3, L6). The inputs
+  are the positions frozen at the call. -/
+  rowOffsets : Ty → Owned → SRowSelection → (String → Option Int) → Option (List Nat) :=
+    fun _ _ _ _ => none
   /-- The entries a function's effect row writes: each reference parameter,
   and the path below its referent [EFF-1] (L6). -/
   rowWrites : String → List (String × SPath)

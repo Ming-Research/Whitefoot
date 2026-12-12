@@ -104,6 +104,27 @@ def placeUnder (σ : StateSetting) (st : State σ) (v : SValuation) (root : Stri
       | _, _ => none
   | _, _ => none
 
+/-- Resolve an observation in the actual store, even if another argument
+has changed an unprotected part since this version was created. The
+logical index of a range is relative to the capture. -/
+def selectedPlace (σ : StateSetting) (s : Store) (idx : String → Option Int)
+    (ty : σ.Ty) (h : Held) (path : SPath) : Option Place :=
+  let under := fun (p : Place) (el : σ.Ty) (tail : SPath) =>
+    if tail.isEmpty then some p
+    else do
+      let w ← ownedAt s p
+      let (q, _) ← walkPath σ idx w el tail
+      return (⟨p.root, p.path ++ q⟩ : Place)
+  match h, path with
+  | .ref p, _ => under p ty path
+  | .range .., .index i :: rest => do
+    let z ← idx i
+    guard (0 ≤ z)
+    let el ← σ.element ty
+    let some (.inl q) := derefStep h (.index z.toNat) | none
+    under q el rest
+  | _, _ => none
+
 /-- What a write leaves at its place under a valuation: the written value,
 the value the name stands for in the state, any value for an effect write,
 or no value for a consumption. -/
@@ -113,18 +134,65 @@ def WriteGives {σ : StateSetting} (st : State σ) (memo : List (String × Optio
   | .effect => True
   | .consumed => h = none
 
-/-- A place overlaps the place of no root of the state but `root` at an
-arrival: the ownership and effect rules keep the places of two roots apart
-(OWN-7, EFF-5, STATE-6's second sentence), which parts L4 and L6 give. -/
-def PlaceApart {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (root : String) (p : Place) : Prop :=
-  ∀ r ∈ st.roots, r.1 ≠ root → ∀ q, a.place r.1 = some q → q.overlaps p = false
+/-- The actual arguments at this activation's entry. Used before any
+symbolic valuation is constructed, including at a loop header. -/
+def ArrivalAt.inputs {σ : StateSetting} (a : ArrivalAt σ) (d : FormalReads) :
+    List (String × Option Held) :=
+  d.params.map fun x => (entryVerName x, (a.place x).bind a.entry.get?)
 
-/-- A store holds, at the place of each root of a state, a value of the type
-of the root's version (`typedHeld`): part L3's type safety, which a step that
-changes the store gives. -/
+def ArrivalAt.capture {σ : StateSetting} (a : ArrivalAt σ) (d : FormalReads) : Option Held :=
+  (a.place d.parameter).bind a.entry.get?
+
+/-- Resolve the logical slot before appending its physical suffix.
+A range's own length and offset bounds depend only on its capture. -/
+def physicalObservation (h : Held) (part : ObservedPart) : Option Place :=
+  match h, part.path with
+  | .ref p, path => some ⟨p.root, p.path ++ path⟩
+  | .range _ es, i :: rest => es[i]?.map fun p => ⟨p.root, p.path ++ rest⟩
+  | _, _ => none
+
+/-- A write can replace neither an observed value nor the prefix
+supporting it. A sibling field can still be written. -/
+def protectedApart {σ : StateSetting} (st : State σ) (a : ArrivalAt σ)
+    (d : FormalReads) (ver : String) (p : Place) (includeEntry : Bool := false) : Bool :=
+  match a.capture d, st.tyOf ver with
+  | some h, some ty =>
+    let parts := observed st d (a.inputs d) a.entry ty (captureContents a.store h) includeEntry
+    parts.all fun part => part.typed && (physicalObservation h part).all fun q =>
+      if part.support then !p.covers q else !q.overlaps p
+  | _, _ => false
+
+/-- The write's actual place must be apart from every other ordinary
+root and each protected observation of every other formal. -/
+def placeApart {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (root : String) (p : Place) : Bool :=
+  st.roots.all fun (r, ver) =>
+    r == root || match st.formal? r with
+    | none => (a.place r).all fun q => !q.overlaps p
+    | some d => protectedApart st a d ver p
+
+def PlaceApart {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (root : String) (p : Place) : Prop :=
+  placeApart st a root p = true
+
+/-- A new binding occupies its own storage even when an old formal is
+unused. This is stronger than the condition on writing an existing root. -/
+def FreshPlacement {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (p : Place) : Prop :=
+  ∀ r ∈ st.roots, ∀ q, a.place r.1 = some q → q.overlaps p = false
+
+/-- L3 types the contents actually observed in the new store. No
+version equality is assumed. -/
+def storeTyped (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) : Bool :=
+  st.roots.all fun (r, ver) =>
+    match st.formal? r with
+    | none => ((a.place r).bind a.store.get?).all fun h =>
+      (st.tyOf ver).all fun ty => typedHeld σ h ty
+    | some d =>
+      match a.capture d, st.tyOf ver with
+      | some h, some ty =>
+        (observed st d (a.inputs d) a.entry ty (captureContents a.store h)).all (·.typed)
+      | _, _ => false
+
 def StoreTyped (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) : Prop :=
-  ∀ r ∈ st.roots, ∀ p h ty, a.place r.1 = some p → a.store.get? p = some h → st.tyOf r.2 = some ty →
-    typedHeld σ h ty = true
+  storeTyped σ st a = true
 
 /-- Each node an act makes has a content under a valuation, a value of the
 node's type (`typedHeld`). -/
@@ -164,12 +232,27 @@ def extentAt (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt
       | none => false
     | _, _ => false
 
+/-- The source of a direct read outside a formal's known paths. The
+original binding was valid on entry. L4 supplies the validity of the
+reference at use and L3 the selected type. -/
+def independentRead (σ : StateSetting) (st : State σ) (v : SValuation)
+    (a : ArrivalAt σ) (name root : String) (path : SPath) : Bool :=
+  let memo := evalAll σ v st
+  match st.formal? root, (st.rootVer root).bind st.tyOf with
+  | some d, some ty =>
+    match a.capture d, a.place d.parameter, pathTy σ ty path with
+    | some h, some b, some el =>
+      let actual := (selectedPlace σ a.store (contentIndex memo) ty h path).bind a.store.get?
+      σ.refValid a.history b.root && actual.any (fun w => typedHeld σ w el) && sameHeld (v.own name) actual
+    | _, _, _ => false
+  | _, _ => false
+
 /-- The concrete effect of one act on an arrival, under the valuation of the
 state before it: a write puts what it leaves at the place it names, or, for a
 write through a reference, at the place of the path whose condition holds; a
 binding's coming to exist puts its value at its root's new place; each
-place written overlaps the place of no other root, and the store left holds
-at each root a value of its version's type; a branch edge is taken where the
+write respects other bindings and the protected observations of other
+formals. The resulting store has typed observations. A branch edge is taken where the
 condition, a value of the truth type, holds that truth; a selection's arm
 where its facts hold, and a counted binder's edge likewise, where the reads
 `valuesFor` makes of the binder and the upper endpoint hold values
@@ -191,7 +274,7 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
     ∃ p, a'.place root = some p ∧ a.store.put p (contentIn (evalAll σ v st) (st.canon x)) = some a'.store ∧
       a'.entry = a.entry ∧ a'.took = a.took ∧ (∀ r, r ≠ root → a'.place r = a.place r) ∧
       ConstantsKept σ.toRelSetting a.store a'.store ∧
-      PlaceApart st a root p ∧ StoreTyped σ (st.perform (.declare y root x ver)) a'
+      FreshPlacement st a p ∧ StoreTyped σ (st.perform (.declare y root x ver)) a'
   | .branch c truth _ =>
     contentIn (evalAll σ v st) (st.canon c) = some (.owned (Owned.bool truth)) ∧
       st.tyOf (st.canon c) = some σ.truth ∧ a' = a
@@ -208,6 +291,9 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
     a' = a ∧ NewNodesTaken σ st v (.constant name k) ∧
       ∃ p h, a.place (State.constRootName k) = some p ∧ a.store.get? p = some h ∧
         ∀ ty z, σ.constant k = some (ty, some z) → ∃ b s, h = .owned (.int b s z)
+  | .read name root path =>
+    a' = a ∧ NewNodesTaken σ st v (.read name root path) ∧
+      (st.versionRead root path || independentRead σ st v a name root path) = true
   | .form name root path ty extent =>
     a' = a ∧ NewNodesTaken σ st v (.form name root path ty extent) ∧
       extentAt σ st v a root path ty extent = true
@@ -258,8 +344,8 @@ def EntryArrival (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ) : Pr
     typedHeld σ h ty = true ∧
     (isRef = false → ∃ w, h = .owned w) ∧
     (isRef = true → σ.refValid a.history p.root = true ∧
-      ∃ q rty w, h = .ref q ∧ a.place (referentName x) = some q ∧
-        σ.referent ty = some rty ∧ a.store.get? q = some (.owned w) ∧ typedHeld σ (.owned w) rty = true)) ∧
+      ∃ q rty, a.place (referentName x) = some q ∧ σ.referent ty = some rty ∧
+        captureTyped σ rty (sig.ranges.lookup x) a.entry q h = true)) ∧
   ConstantsInStore σ.toRelSetting (entryFrame σ sig a) ∧
   (∀ s ∈ sig.contract.requires, Holds σ.toRelSetting (entryFrame σ sig a) s) ∧
   InvariantsAtEntry σ sig a
@@ -328,10 +414,23 @@ places, each subscript standing for any value, taken from the later. -/
 def UnwrittenKept (σ : StateSetting) (entering : State σ) (h : HeaderInfo) (a a' : ArrivalAt σ) : Prop :=
   a'.place = a.place ∧ a'.entry = a.entry ∧ ConstantsKept σ.toRelSetting a.store a'.store ∧
   ∀ r ∈ entering.roots, ∀ p, a.place r.1 = some p →
-    match a.store.get? p, a'.store.get? p, entering.tyOf r.2 with
-    | some (.owned o), some (.owned o'), some ty =>
-      ((h.writes.filter (·.1 == r.1)).map (·.2)).foldl (fun acc pat => overlay σ acc o' ty pat) o = o'
-    | x, y, _ => x = y ∨ h.writes.any (·.1 == r.1)
+    match entering.formal? r.1 with
+    | some d =>
+      ∃ ref ty, a.capture d = some ref ∧ entering.tyOf r.2 = some ty ∧
+        let before := captureContents a.store ref
+        let after := captureContents a'.store ref
+        let patched := match before, after with
+          | some o, some o' =>
+            some (((h.writes.filter (·.1 == r.1)).map (·.2)).foldl
+              (fun acc pat => overlay σ acc o' ty pat) o)
+          | _, _ => if h.writes.any (·.1 == r.1) then after else before
+        observed entering d (a.inputs d) a.entry ty patched =
+          observed entering d (a.inputs d) a.entry ty after
+    | none =>
+      match a.store.get? p, a'.store.get? p, entering.tyOf r.2 with
+      | some (.owned o), some (.owned o'), some ty =>
+        ((h.writes.filter (·.1 == r.1)).map (·.2)).foldl (fun acc pat => overlay σ acc o' ty pat) o = o'
+      | x, y, _ => x = y ∨ h.writes.any (·.1 == r.1)
 
 -- spec STATE-5 7249828fa74b2fcc
 /-- A counted loop's binder at its header holds the lower endpoint's value on

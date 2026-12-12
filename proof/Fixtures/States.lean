@@ -165,10 +165,15 @@ def modelsProblems (st : St) (f : RelFrame stSetting.toRelSetting) (v : SValuati
   let stores := st.roots.filterMap fun (r, ver) =>
     match v.place r with
     | some p =>
-      if sameHeld (f.now.get? p) (contentIn memo ver) && typedAt (f.now.get? p) (st.tyOf ver) &&
-          (!st.has (entryVerName r) || (sameHeld (f.entry.get? p) (contentIn memo (entryVerName r)) &&
-            typedAt (f.entry.get? p) (st.tyOf (entryVerName r)))) then none
-      else some s!"the store at the root {r}"
+      match st.formal? r with
+      | some d =>
+        if formalAgreement st d memo f.entry f.now r ver p then none
+        else some s!"the store at the root {r}"
+      | none =>
+        if sameHeld (f.now.get? p) (contentIn memo ver) && typedAt (f.now.get? p) (st.tyOf ver) &&
+            (!st.has (entryVerName r) || (sameHeld (f.entry.get? p) (contentIn memo (entryVerName r)) &&
+              typedAt (f.entry.get? p) (st.tyOf (entryVerName r)))) then none
+        else some s!"the store at the root {r}"
     | none => none
   let fr := frameOf stSetting st memo f.entry f.now f.history
   let facts := st.facts.filterMap fun fact =>
@@ -454,14 +459,21 @@ def entry : St :=
 def read : St := entry.applyAll [.read "h" "p^" [.field "hi"]]
 
 def a : ArrivalAt stSetting :=
-  arrive [("p", .ref (pl "obj")), ("obj", .owned (pairV 1 9 0))] [] [("p^", "obj")]
-def v : SValuation := witness a [("entry p^", pairV 1 9 0)]
+  { arrive [("p", .ref (pl "obj")), ("obj", .owned (pairV 1 9 0))] [] [("p^", "obj")] with
+    history := [rootOf "p"] }
+def v : SValuation := witness a [("entry p^", pairV 1 9 0)] [("h", o 9)]
 
 def wrong : St := read.addFact "spread" [] (.rel (.cmp .le (.field (n "v entry p^") "hi") (lit 3))) .entry
 
 #guard covered read a v
-#guard entry.known == [("p^", [[.field "lo"]])]
+#guard entry.known.length == 1 && (entry.known.lookup "p^").any fun d =>
+  d.rows.isEmpty && d.requirements.length == 1 && d.requirements.all fun u =>
+    u.term.beq (.field (deref "p") "lo") && u.selection == some false
 #guard valueOf read v "h" == some 9
+#guard !entry.versionRead "p^" [.field "hi"] && entry.versionRead "p^" [.field "lo"]
+#guard independentRead stSetting entry v a "h" "p^" [.field "hi"]
+#guard !independentRead stSetting entry v { a with history := [] } "h" "p^" [.field "hi"]
+#guard !independentRead stSetting entry (v.supply [("h", some (o 1))]) a "h" "p^" [.field "hi"]
 #guard read.facts.all fun f => !(f.stated.names.contains "h") || f.source == .type
 #guard factFails wrong a v
 #guard entry.actsFormed [.read "h" "p^" [.field "hi"]] && entry.WellFormed && read.WellFormed

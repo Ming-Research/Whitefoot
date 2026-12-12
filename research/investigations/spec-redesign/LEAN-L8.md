@@ -207,10 +207,11 @@ read premise of `DerivesSound`.
   version whose content is that value, as a binding does; a write of a path
   gives `Ver.write old path w`, read by STATE-3's cases. The read of a whole
   version is its content, a reference included.
-- **Known paths.** `entryRoots` stores `knownPaths` for each formal
-  referent. Currently the version can supply any path and both store
-  comparisons use the entire referent. “Overlapping arguments” gives
-  the STATE-6 correction for ordinary references and ranges.
+- **Known paths.** `entryRoots` stores a `FormalReads` descriptor for
+  each formal referent. `versionRead` tests the path of a direct read
+  against the row and normalized occurrences. A wider EFF-5 comparison
+  grants no additional read. See “Overlapping arguments” for the two
+  store comparisons.
 - **Literal values.** `State.termOf` gives an integer literal value as the
   literal, so a fact over it reads the constant, and a join puts an input's
   literal in a form as its constant.
@@ -1068,8 +1069,9 @@ of the existing model.
   exercises row interference. It does not test L6's contract comparison.
 - In `proof/Fixtures/StateCounterexamples.lean`, `OverlappingActuals`
   tests both a plain reference to the array and an explicitly supplied
-  range over its two slots in order. The latter substitutes an own node
-  for the plain capture because `entryRoots` cannot yet form the range.
+  range over its two slots in order. That revision substituted an own
+  node for the plain capture because its `entryRoots` only formed a
+  plain reference.
   The flat array stands for the full projection in this example alone.
   A requirement names `q^`. No path is known through `p`. Initial coverage
   and frame description, formation, target resolution and the store
@@ -1084,8 +1086,16 @@ of the existing model.
   element, leaves `lo` at 3 and overlaps the slot and `hi` alone among
   those three places. The path after the slot matters.
 
-**Proposed agreement.** Use one comparison for `CoversUnder`,
-`ModelsUnder`, `checkCovers` and `modelsProblems`. Keep whole equality
+**Agreement.** `RootAgreement` in `CoversUnder` and `ModelsUnder` and
+the decisions `checkCovers` and `modelsProblems` use `formalAgreement`
+for formal referents. The revised `OverlappingActuals` uses `entryRoots`
+for both kinds of reference. It checks a wrong entry snapshot separately
+from a wrong protected current selection. The independent read controls
+supply 7 before the write and 9 after it, reject the swapped assignments
+and check the old fact in the final state. The formal version of `p^`
+stays unchanged in this example.
+
+Keep whole equality
 for ordinary placed roots, including the parameter binding. Distinguish
 its captured target from its contents. For a plain formal keep the place,
 for a range the base, ordered places and captured length. Keep the
@@ -1107,9 +1117,10 @@ Generate the observations from the signature once for the activation.
    carried type invariants. Keep the version, binding scope and terminal
    operation. A traversal prefix contributes only the definedness and
    selection data needed to continue. Count a separate use of that
-   prefix on its own. `Term.pathBelow` currently collapses indices to
-   `*` and drops the measure. `Stated.namedReads` filters prefixes across
-   a clause. Neither suffices to represent these occurrences.
+   prefix on its own. `Stated.readUses` supplies these occurrences.
+   The former `Term.pathBelow` collapsed indices to `*` and dropped the
+   measure. The former `Stated.namedReads` filtered prefixes across a
+   clause.
 3. For each current observation require equality of success or failure
    and of the selected content when present, at its declared type. At
    `p^[k].lo` this means the captured slot at `k` followed by `lo`,
@@ -1373,6 +1384,13 @@ to be its sole failed fact. In the positive case `hi` stays 8 while
 `lo` changes from 1 to 7. The two negative controls still change the
 unwritten field to 9 and keep the pre-call version respectively.
 
+In `States.Unnamed` the requirement reads `p^.lo`. The former probe
+checked a list of paths and obtained `h = 9` for `p^.hi` from the
+entry version. The revised probe checks the complete normalized
+requirement in `FormalReads` and the same result 9 from an independent
+input. It checks the input against the store and the history at that
+read. Supplying 1 instead of 9 or dropping the validity of `p` fails
+the input check. The rule for taking this value separately is STATE-6.
 
 ### The probes
 

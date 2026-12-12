@@ -126,7 +126,7 @@ structure State (σ : StateSetting) where
   aliases : List (String × String) := []
   facts : List Fact := []
   joins : List (Cond × String × List Nat) := []
-  known : List (String × List SPath) := []
+  known : List (String × FormalReads) := []
   carried : List CarriedForm := []
 
 namespace State
@@ -208,7 +208,7 @@ def SNode.reads {σ : StateSetting} (n : SNode σ) : List String :=
   | .val (.row _ args) => args
   | .val (.read ver path) => ver :: path.subscripts
   | .val (.measure x _) => [x]
-  | .val (.ref ts) => ts.flatMap fun t => t.ver :: t.path.subscripts
+  | .val (.ref ts) => ts.flatMap fun t => t.ver :: (t.path.subscripts ++ t.capture.operands)
   | .ver .base => []
   | .ver (.value x) => [x]
   | .ver (.write old place w) =>
@@ -435,10 +435,15 @@ def nodeContent (σ : StateSetting) (v : SValuation) (memo : List (String × Opt
   | .val (.ref ts) =>
     match ts.find? (fun t => v.holds t.cond) with
     | some t =>
-      match v.place t.root, contentValue memo t.ver, tyOf t.ver with
-      | some p, some w, some ty =>
-        (walkPath σ (contentIndex memo) w ty t.path).map fun (q, _) => Held.ref ⟨p.root, p.path ++ q⟩
-      | _, _, _ => none
+      if t.capture != .plain then
+        match v.own n.name with
+        | some (.range b es) => some (.range b es)
+        | _ => none
+      else
+        match v.place t.root, contentValue memo t.ver, tyOf t.ver with
+        | some p, some w, some ty =>
+          (walkPath σ (contentIndex memo) w ty t.path).map fun (q, _) => Held.ref ⟨p.root, p.path ++ q⟩
+        | _, _, _ => none
     | none => none
   | .ver .base => (v.base n.name).map Held.owned
   | .ver (.value x) => contentIn memo x
@@ -552,19 +557,224 @@ def FactsHold (σ : StateSetting) (st : State σ) (v : SValuation) (entry now : 
     (fact.source = .type → ∀ x ∈ fact.stated.names, st.isVal x = true →
       (contentIn (evalAll σ v st) x).isSome = true)
 
+/-- Whether two machine values are one: the same value tree, an integer of
+one width and signedness and a float of one format and encoding, so the
+place holds exactly what the state gives it. -/
+def Held.same : Held → Held → Bool
+  | .owned a, .owned b => decide (a = b)
+  | .ref p, .ref q => p == q
+  | .range b es, .range b' es' => b == b' && es == es'
+  | _, _ => false
+
+/-- Whether two optional machine values are the same. -/
+def sameHeld : Option Held → Option Held → Bool
+  | some a, some b => a.same b
+  | none, none => true
+  | _, _ => false
+
+/-! ## Observations of a formal referent
+
+The descriptor stays symbolic. EFF-5 widens a position only when
+resolving the finite comparison region at an arrival. -/
+
+/-- A comparison path after evaluating the positions the call fixes. -/
+inductive ObservationStep where
+  | field (name : String)
+  | payload (variant field : String)
+  | index (z : Int)
+  | every
+  | group (selector : SRowSelection)
+  | measure (name : String)
+  | missing
+
+abbrev ObservationPath := List ObservationStep
+
+def Term.positionArithmetic (σ : StateSetting) (xs : List String) : Term → Bool
+  | .lit .. => true
+  | .name x => xs.contains x || (σ.constant x).isSome
+  | .add a b | .sub a b | .mul a b =>
+    a.positionArithmetic σ xs && b.positionArithmetic σ xs
+  | _ => false
+
+def ReadUse.keepPosition (σ : StateSetting) (d : FormalReads) (req : Bool) (u : ReadUse) (t : Term) : Bool :=
+  !(t.names.any fun x => x == d.result || u.scope.any (·.var == x)) &&
+    (req || t.positionArithmetic σ d.byValue)
+
+/-- This is the frame of evaluated arguments for computing a frozen
+position. The entry premise supplies validity at the call. It cannot
+depend on whether a subsequent write has invalidated a reference. -/
+def frozenIndex {σ : StateSetting} (st : State σ) (entry : Store)
+    (memo : List (String × Option Held)) (d : FormalReads) (t : Term) : Option Int :=
+  let τ : RelSetting := { σ.toRelSetting with History := Unit, refValid := fun _ _ => true }
+  let f : RelFrame τ := { entry, now := entry, history := (), roots := d.params.filterMap fun x =>
+    match st.tyOf (entryVerName x), contentIn memo (entryVerName x) with
+    | some ty, some h => some { name := x, root := .binding ([], 0) x, held := h, ty }
+    | _, _ => none }
+  evalInt τ f t
+
+def Term.observation (pos : Term → ObservationStep) : Term → ObservationPath
+  | .deref _ => []
+  | .field t f => t.observation pos ++ [.field f]
+  | .payload t v f => t.observation pos ++ [.payload v f]
+  | .index t i => t.observation pos ++ [pos i]
+  | .measure t m => t.observation pos ++ [.measure m]
+  | _ => [.missing]
+
+def ReadUse.region (σ : StateSetting) (d : FormalReads) (req : Bool)
+    (eval : Term → Option Int) (u : ReadUse) : ObservationPath :=
+  u.term.observation fun t =>
+    if u.keepPosition σ d req t then ((eval t).map ObservationStep.index).getD .missing
+    else .every
+
+def RowRegion.region (eval : Term → Option Int) (r : RowRegion) : ObservationPath :=
+  let steps := fun (path : SPath) => path.map fun s => match s with
+    | .field f => ObservationStep.field f
+    | .payload v f => .payload v f
+    | .index x => ((eval (.name x)).map ObservationStep.index).getD .missing
+  steps r.path ++ (match r.selection with
+    | .whole => []
+    | .measure m => [.measure m]
+    | .all => [.every]
+    | sel => [.group sel]) ++ steps r.suffix
+
+/-- Entry-only selections participate in the contract footprint. They
+do not impose equality on the current version. -/
+def FormalReads.regions (σ : StateSetting) (d : FormalReads) (eval : Term → Option Int)
+    (includeEntry : Bool) : List ObservationPath :=
+  let clauses := fun (req : Bool) (uses : List ReadUse) =>
+    (uses.filter fun u => includeEntry || u.selection == some false).map (ReadUse.region σ d req eval)
+  d.rows.map (RowRegion.region eval) ++ clauses true d.requirements ++ clauses false d.postconditions
+
+/-- A terminal content or measure, or the support of a selection.
+Support records success and the layout or tag used at that step.
+Only a whole-value observation compares the whole subtree. -/
+structure ObservedPart where
+  path : Path
+  value : Option Owned := none
+  number : Option Int := none
+  support : Bool := false
+  typed : Bool := true
+  deriving DecidableEq
+
+def observePath (σ : StateSetting) (idx : String → Option Int) :
+    ObservationPath → Path → σ.Ty → Option Owned → Bool → List ObservedPart
+  | [], path, ty, w, projected =>
+    if projected then
+      match σ.element ty, w with
+      | some el, some a =>
+        (List.range a.partCount).map fun i =>
+          let v := a.at? [i]
+          { path := path ++ [i], value := v, typed := v.all fun x => typedHeld σ (.owned x) el }
+      | _, _ => [{ path, typed := false }]
+    else [{ path, value := w, typed := w.all fun x => typedHeld σ (.owned x) ty }]
+  | step :: rest, path, ty, w, projected =>
+    let absent : ObservedPart := { path, support := true }
+    let under := fun (i : Nat) (el : σ.Ty) =>
+      observePath σ idx rest (path ++ [i]) el (w.bind fun x => x.at? [i]) false
+    let atIndex := fun (z : Int) =>
+      match w, σ.element ty with
+      | some a, some el =>
+        let slot := if projected then
+            if 0 ≤ z ∧ z.toNat < a.partCount then some z.toNat else none
+          else σ.slot ty a z
+        match slot with
+        | some i => { absent with number := some (Int.ofNat i) } :: under i el
+        | none => [absent]
+      | _, _ => [absent]
+    match step with
+    | .missing => [{ absent with typed := false }]
+    | .field f =>
+      match σ.field ty f with
+      | some (i, el) => if w.isSome then under i el else [absent]
+      | none => [absent]
+    | .payload v f =>
+      let tag := w.bind Owned.tag?
+      let mark := { absent with number := tag.map Int.ofNat }
+      match σ.variants ty, σ.payloadField ty v f with
+      | some vs, some (i, el) =>
+        if tag.isSome && indexIn v vs == tag then mark :: under i el else [mark]
+      | _, _ => [mark]
+    | .measure m =>
+      if projected then
+        [{ absent with number := w.map fun a => Int.ofNat a.partCount, typed := m == "len" }]
+      else [{ path, number := w.bind (σ.measure ty m) }]
+    | .index z => atIndex z
+    | .every =>
+      let count := w.bind fun a =>
+        if projected then some (Int.ofNat a.partCount) else σ.measure ty "len" a
+      { absent with number := count } ::
+        (List.range (count.getD 0).toNat).flatMap fun i => atIndex (Int.ofNat i)
+    | .group sel =>
+      let positions := w.bind fun a => match sel with
+        | .interval lo hi => do
+          let l ← idx lo
+          let h ← idx hi
+          if 0 ≤ l ∧ l ≤ h then some (List.range' l.toNat (h - l).toNat) else none
+        | _ => σ.rowOffsets ty a sel idx
+      match positions with
+      | none => [{ absent with typed := false }]
+      | some offsets => offsets.flatMap fun i => atIndex (Int.ofNat i)
+
+/-- Private referent storage for the requested store version. -/
+def captureContents (s : Store) : Held → Option Owned
+  | .ref p => ownedAt s p
+  | .range _ es => some (projectRange s es)
+  | _ => none
+
+def captureTyped (σ : StateSetting) (ty : σ.Ty) (mode : Option RangeMode)
+    (s : Store) (p : Place) : Held → Bool
+  | .ref q => mode.isNone && p == q && (ownedAt s p).any (fun w => typedHeld σ (.owned w) ty)
+  | .range b es =>
+    mode.isSome && p == b && decide es.Nodup && (σ.element ty).any fun el =>
+      es.all fun q => b.covers q && (ownedAt s q).any (fun w => typedHeld σ (.owned w) el)
+  | _ => false
+
+def observed {σ : StateSetting} (st : State σ) (d : FormalReads)
+    (memo : List (String × Option Held)) (entry : Store) (ty : σ.Ty)
+    (w : Option Owned) (includeEntry : Bool := false) : List ObservedPart :=
+  let eval := frozenIndex st entry memo d
+  (d.regions σ eval includeEntry).flatMap fun path =>
+    observePath σ (fun x => eval (.name x)) path [] ty w d.mode.isSome
+
+def formalAgreement {σ : StateSetting} (st : State σ) (d : FormalReads)
+    (memo : List (String × Option Held)) (entry now : Store) (root ver : String) (p : Place) : Bool :=
+  let e := entryVerName root
+  match contentIn memo d.capture, st.tyOf e, st.tyOf ver with
+  | some h, some ty, some current =>
+    let actual := captureContents now h
+    let version := contentValue memo ver
+    let parts := observed st d memo entry ty actual
+    st.isVer e && st.isVer ver && σ.sameTy ty current &&
+      sameHeld (some h) (contentIn memo (entryVerName d.parameter)) &&
+      captureTyped σ ty d.mode entry p h &&
+      decide (contentValue memo e = captureContents entry h) &&
+      (match h with
+       | .range _ es => version.any fun w => w.partCount == es.length
+       | _ => true) &&
+      parts.all (·.typed) && decide (parts = observed st d memo entry ty version)
+  | _, _, _ => false
+
+/-- A synthetic formal root is never an ordinary source binding. -/
+def State.formal? {σ : StateSetting} (st : State σ) (r : String) : Option FormalReads :=
+  if st.known.isEmpty || st.names.any (·.2 == r) then none else st.known.lookup r
+
+def RootAgreement {σ : StateSetting} (st : State σ) (memo : List (String × Option Held))
+    (entry now : Store) (root ver : String) (p : Place) : Prop :=
+  match st.formal? root with
+  | some d => formalAgreement st d memo entry now root ver p = true
+  | none =>
+    now.get? p = contentIn memo ver ∧
+    (∀ h ty, now.get? p = some h → st.tyOf ver = some ty → typedHeld σ h ty = true) ∧
+    (st.has (entryVerName root) = true → entry.get? p = contentIn memo (entryVerName root) ∧
+      ∀ h ty, entry.get? p = some h → st.tyOf (entryVerName root) = some ty → typedHeld σ h ty = true)
+
 -- spec STATE-1 6b86ef172e8ca499
 /-- STATE-1's meaning of a state for a frame of chapter 10, under a
-valuation: the valuation chooses among each join's inputs; the frame binds
-no variable; its roots are the names the state reads, each a name whose
-root's version has a content, holding that content with the version's type,
-and every such name is one; each root of the frame holds a value of its
-type; the frame's store at the point holds each root's content at the root's
-place, a value of the type of the root's version, and its store at the
-function's entry the content of the root's version at entry, a value of that
-version's type, where the state has one; and every fact whose condition
-holds is true. The stores' typing is part L3's fact about them, which a
-referent, no root of the frame but what its stores hold at the place a
-root's reference names, needs. -/
+valuation. The valuation chooses among each join's inputs. The frame
+has no bound variables and binds exactly the readable names to their
+typed contents. Ordinary roots agree with the stores at the point and at
+entry where placed. Formal referents retain their complete entry snapshot
+and agree at the current observations of STATE-6. The selected facts hold. -/
 def ModelsUnder (σ : StateSetting) (st : State σ) (f : RelFrame σ.toRelSetting) (v : SValuation) : Prop :=
   v.choosesIn st ∧ f.bound = [] ∧
   (∀ e ∈ f.roots, ∃ r ver, st.names.lookup e.name = some r ∧ st.roots.lookup r = some ver ∧
@@ -573,10 +783,7 @@ def ModelsUnder (σ : StateSetting) (st : State σ) (f : RelFrame σ.toRelSettin
   (∀ x r ver h, st.names.lookup x = some r → st.roots.lookup r = some ver →
       contentIn (evalAll σ v st) ver = some h → ∃ e ∈ f.roots, e.name = x) ∧
   (∀ r ∈ st.roots, ∀ p, v.place r.1 = some p →
-      f.now.get? p = contentIn (evalAll σ v st) r.2 ∧
-      (∀ h ty, f.now.get? p = some h → st.tyOf r.2 = some ty → typedHeld σ h ty = true) ∧
-      (st.has (entryVerName r.1) = true → f.entry.get? p = contentIn (evalAll σ v st) (entryVerName r.1) ∧
-        ∀ h ty, f.entry.get? p = some h → st.tyOf (entryVerName r.1) = some ty → typedHeld σ h ty = true)) ∧
+      RootAgreement st (evalAll σ v st) f.entry f.now r.1 r.2 p) ∧
   FactsHold σ st v f.entry f.now f.history
 
 /-- A state describes a frame when some valuation makes it so: the frames
@@ -597,17 +804,13 @@ structure ArrivalAt (σ : StateSetting) where
 
 -- spec STATE-1 6b86ef172e8ca499
 /-- STATE-1 for one arrival, under a valuation consistent with it: the
-valuation's places and join choices are the arrival's; every root of the
-state holds in the arrival's store the content the state gives its version,
-a value of the version's type, and held at the activation's entry the
-content of its version at entry, a value of that version's type, where the
-state has one; and every fact whose condition holds is true. -/
+valuation's places and join choices are the arrival's. Each root has
+a place and satisfies the same store comparisons as in ModelsUnder.
+Each active fact holds under its route test. -/
 def CoversUnder (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (v : SValuation) : Prop :=
   v.took = a.took ∧ v.place = a.place ∧ v.choosesIn st ∧
-  (∀ r ∈ st.roots, ∃ p, a.place r.1 = some p ∧ a.store.get? p = contentIn (evalAll σ v st) r.2 ∧
-      (∀ h ty, a.store.get? p = some h → st.tyOf r.2 = some ty → typedHeld σ h ty = true) ∧
-      (st.has (entryVerName r.1) = true → a.entry.get? p = contentIn (evalAll σ v st) (entryVerName r.1) ∧
-        ∀ h ty, a.entry.get? p = some h → st.tyOf (entryVerName r.1) = some ty → typedHeld σ h ty = true)) ∧
+  (∀ r ∈ st.roots, ∃ p, a.place r.1 = some p ∧
+    RootAgreement st (evalAll σ v st) a.entry a.store r.1 r.2 p) ∧
   FactsHold σ st v a.entry a.store a.history
 
 /-- A state covers an arrival when some valuation consistent with it makes
@@ -661,21 +864,6 @@ nearest to it). -/
 def ReadsHeld (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (ts : List Term) : Prop :=
   ∀ v, CoversUnder σ st a v → frameReads σ (pointFrame σ st v a) ts = true
 
-/-- Whether two machine values are one: the same value tree, an integer of
-one width and signedness and a float of one format and encoding, so the
-place holds exactly what the state gives it. -/
-def Held.same : Held → Held → Bool
-  | .owned a, .owned b => decide (a = b)
-  | .ref p, .ref q => p == q
-  | .range b es, .range b' es' => b == b' && es == es'
-  | _, _ => false
-
-/-- Whether two optional machine values are the same. -/
-def sameHeld : Option Held → Option Held → Bool
-  | some a, some b => a.same b
-  | none, none => true
-  | _, _ => false
-
 /-- What deciding STATE-1 for an arrival under a valuation found: how many
 roots' contents it compared, how many facts it evaluated, each by its
 source, and each content or fact that failed. -/
@@ -703,24 +891,29 @@ def checkCovers (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (v : SVal
     let r := { r with contents := r.contents ++ [kind ver] }
     match a.place root with
     | some p =>
-      let r := if sameHeld (a.store.get? p) (contentIn memo ver) then r
-        else { r with problems := r.problems ++ [s!"the root {root} does not hold the content of its version {ver}"] }
-      let r := match a.store.get? p, st.tyOf ver with
-        | some h, some ty =>
-          if typedHeld σ h ty then r
-          else { r with problems := r.problems ++ [s!"the root {root} does not hold a value of its version's type"] }
-        | _, _ => r
-      if st.has (entryVerName root) then
-        let r := if sameHeld (a.entry.get? p) (contentIn memo (entryVerName root)) then r
-          else { r with problems := r.problems ++
-            [s!"the root {root} did not hold the content of its version at entry at the activation's entry"] }
-        match a.entry.get? p, st.tyOf (entryVerName root) with
-        | some h, some ty =>
-          if typedHeld σ h ty then r
-          else { r with problems := r.problems ++
-            [s!"the root {root} did not hold a value of its version's type at the activation's entry"] }
-        | _, _ => r
-      else r
+      match st.formal? root with
+      | some d =>
+        if formalAgreement st d memo a.entry a.store root ver p then r
+        else { r with problems := r.problems ++ [s!"the observations or entry snapshot of {root} disagree"] }
+      | none =>
+        let r := if sameHeld (a.store.get? p) (contentIn memo ver) then r
+          else { r with problems := r.problems ++ [s!"the root {root} does not hold the content of its version {ver}"] }
+        let r := match a.store.get? p, st.tyOf ver with
+          | some h, some ty =>
+            if typedHeld σ h ty then r
+            else { r with problems := r.problems ++ [s!"the root {root} does not hold a value of its version's type"] }
+          | _, _ => r
+        if st.has (entryVerName root) then
+          let r := if sameHeld (a.entry.get? p) (contentIn memo (entryVerName root)) then r
+            else { r with problems := r.problems ++
+              [s!"the root {root} did not hold the content of its version at entry at the activation's entry"] }
+          match a.entry.get? p, st.tyOf (entryVerName root) with
+          | some h, some ty =>
+            if typedHeld σ h ty then r
+            else { r with problems := r.problems ++
+              [s!"the root {root} did not hold a value of its version's type at the activation's entry"] }
+          | _, _ => r
+        else r
     | none => { r with problems := r.problems ++ [s!"the root {root} has no place"] }) r
   st.facts.foldl (fun r fact =>
     if v.holds fact.cond then
