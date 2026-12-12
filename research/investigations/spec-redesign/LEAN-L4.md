@@ -1511,6 +1511,12 @@ parameters at a transfer. An ordinary write of the captured reference
 records its binding even when the value is unchanged. This keeps scalar
 claims and avoids a separate scan of the trace for each parameter.
 
+On `113dc8e88`, [proof run 48986827127](https://github.com/Ming-Research/Whitefoot/actions/runs/48986827127/job/150672125563)
+passed with the same fixture as the failing run. The only unrealized step
+of `claimKeepsParameter` was function 1 node 2. The first disagreement
+and invalid `p` remained at function 1 node 0. The ordinary transfer and
+both scalar claims still realized their nodes.
+
 ### Block D's row at an atomic update
 
 For the two updates in "Instances found before block F's proofs", the
