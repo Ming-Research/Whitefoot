@@ -4,7 +4,7 @@
 set -euo pipefail
 scripts=$(cd -- "$(dirname -- "$0")" && pwd)
 work=$(mktemp -d "${TMPDIR:-/tmp}/whitefoot-proof-cache.XXXXXX")
-trap 'perl -MFile::Path=remove_tree -e "remove_tree(shift)" "$work"' EXIT
+trap 'cd / && perl -MFile::Path=remove_tree -e "remove_tree(shift)" "$work"' EXIT
 mkdir -p "$work/proof/Whitefoot"
 ln -s "$scripts" "$work/.github"
 cp "$scripts/../proof/lean-toolchain" "$work/proof/lean-toolchain"
@@ -22,10 +22,10 @@ package «whitefoot-proof»
   precompileModules := true
 
 lean_exe coverage where root := `Probe
-lean_exe theorems where root := `Probe
-lean_exe conformance where root := `Probe
-lean_exe runs where root := `Probe
-lean_exe «syntax» where root := `Probe
+lean_exe theorems where root := `Theorems
+lean_exe conformance where root := `Conformance
+lean_exe runs where root := `Runs
+lean_exe «syntax» where root := `Syntax
 LEAN
 cat > proof/Whitefoot.lean <<'LEAN'
 import Whitefoot.OpRows
@@ -37,6 +37,9 @@ printf 'def opRows := 1\n' > proof/Whitefoot/OpRows.lean
 printf 'def dotted := 2\n' > proof/Whitefoot/A.B.lean
 printf 'def kept := 3\n' > proof/Whitefoot/Keep.lean
 printf 'def gone := 4\n' > proof/Whitefoot/Keep.Gone.lean
+for root in Theorems Conformance Runs Syntax; do
+    printf 'def main : IO Unit := pure ()\n' > "proof/$root.lean"
+done
 cat > proof/Probe.lean <<'LEAN'
 def main : IO Unit := do
   if let some paths ← IO.getEnv "PROOF_CACHE_TEST_ARTIFACTS" then
