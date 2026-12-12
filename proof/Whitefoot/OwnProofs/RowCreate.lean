@@ -78,7 +78,7 @@ theorem valid_push {t : History} {r : Root} {i : Nat} {ts : List Place} {base : 
     | none => rfl
     | some ev =>
       obtain ⟨h₁, h₂, h₃⟩ := ok ev h
-      cases ev <;> simp_all only [Bool.not_false, Bool.true_and, Bool.and_true]
+      cases ev <;> simp_all only [Bool.not_false, Bool.and_true]
 
 /-- The same strand and origin label all events of one emission. -/
 def appendEvents (t : History) (s a : StrandId) (ks : List EvKind) : History :=
@@ -772,6 +772,7 @@ theorem Safe.control (h : Safe m) {st : Strand P} {env : Env} {f : Frame P} {fs 
         | (cases he; exact (hd.write (by assumption)).install hw hj)
   all_goals cases hr
 
+omit [DecidableEq Ty] in
 theorem Safe.row (h : Safe m) {R : Realized C P Ty} {st : Strand P} {f : Frame P}
     {store : Store} {es : List RowEvent} {ctl : Control P} (origins : Origins R)
     (hr : RunningFrame R.code R.env m s st f) (hw : st.writes = [])
@@ -878,6 +879,7 @@ theorem typed_event (ht : callsTyped tc prog = true) (hb : prog[fn]? = some b) :
   have h := List.all_eq_true.mp ht fn (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hb).1)
   simpa only [hb, List.all_eq_true] using h
 
+omit [DecidableEq Ty] in
 theorem typed_root {p : RPlace Ty} {ty : Ty} (ht : b.placeTy tc p = some ty) : OffState p.root := by
   intro name he
   simp [Body.placeTy, he] at ht
@@ -1090,6 +1092,7 @@ theorem Checked.tail (h : Checked c evs) (hg : Joins.Good input True) {sa : ASta
       obtain ⟨rfl, rfl⟩ := ht
       exact ⟨hg, here⟩
 
+omit [DecidableEq Ty] in
 theorem last_event {e : Ev Ty} (he : evs.getLast? = some e) : evs = evs.dropLast ++ [e] := by
   induction evs with
   | nil => cases he
@@ -1181,6 +1184,7 @@ theorem entry_copies {xs ys : List Held}
         exact hs y List.mem_cons_self ts ht
       · exact ih len same.2 (fun a ha => hs a (List.mem_cons_of_mem _ ha)) z tail
 
+omit [DecidableEq Ty] in
 theorem entries {xs : List (String × Held)} (he : entryArgsMatch b xs = true)
     (hs : ∀ x ∈ (xs.take b.params.length).map Prod.snd, Avoids o x) :
     ∀ x ∈ xs, Avoids o x.2 := by
@@ -1288,6 +1292,7 @@ theorem argument_machine (i : Nat) : machineName (tempName "arg" i) = true := by
   rw [eq, String.startsWith_string_iff, String.toList_append]
   exact ⟨['a', 'r', 'g'] ++ (toString i).toList, rfl⟩
 
+omit [DecidableEq Ty] in
 theorem declared_name (hn : namesFormed prog = true) (hb : prog[fn]? = some b)
     (hd : b.decl? name = some (ty, .own)) : machineName name = false := by
   have hs := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp hn b (List.mem_of_getElem? hb))).2
@@ -1342,7 +1347,7 @@ theorem valid_after_write {st : AState Ty} {h : Holder Ty} {l : Loc Ty}
     subst h
     have hno : g.targets.any (invalidates (staticRel c) (.write (.path (wholeOf name)))) = false := by
       simpa [hv, wholeOf] using no
-    exact List.any_eq_false.mp hno l hl
+    simpa [invalidates, staticRel] using List.any_eq_false.mp hno l hl
 
 structure Destination (tc : TypeCells Ty) (rootTy : Root → Option Ty) (b : Body Ty)
     (out : AState Ty) (act : ActId) (name : String) (ty : Ty) : Prop where
@@ -1497,6 +1502,319 @@ theorem Protected.valid {r : Root} {i : Nat} (p : Protected o act name ts base)
     rcases p with ha | ⟨_, rfl⟩
     · exact (ha.2 x hx).2
     · cases hx
+
+/-! ## The store after both writes -/
+
+/-- Facts shared by the reference, typing and ownership parts of the
+running frame. The input store is the one immediately after the row. -/
+structure Installed (o : ObjId) (act : ActId) (name : String) (u v : Store) (t : History) : Prop where
+  stores : ∃ x, v = (u.setRoot (.state o) (some (.owned x))).setRoot (.binding act name)
+    (some (.owned (.handle o)))
+  tracked : Tracked o u t
+  outside : passedRefsOutside u act = true
+  user : machineName name = false
+
+namespace Installed
+
+variable (h : Installed o act name u v t)
+include h
+
+theorem root {r : Root} (hr : Untouched o act name r) : v.root? r = u.root? r := by
+  obtain ⟨_, rfl⟩ := h.stores
+  rw [Store.root?_setRoot_other _ _ hr.2, Store.root?_setRoot_other _ _ hr.1]
+
+theorem binding {x : String} (hx : x ≠ name) :
+    v.root? (.binding act x) = u.root? (.binding act x) :=
+  h.root ⟨by simp, by simp [hx]⟩
+
+theorem machine {x : String} (hx : machineName x = true) :
+    v.root? (.binding act x) = u.root? (.binding act x) :=
+  h.binding (by intro e; rw [e, h.user] at hx; contradiction)
+
+theorem handle : v.root? (.binding act name) = some (.owned (.handle o)) := by
+  obtain ⟨_, rfl⟩ := h.stores
+  exact Store.root?_setRoot_self _ _ _
+
+theorem get {p : Place} (hp : Untouched o act name p.root) : v.get? p = u.get? p := by
+  simp only [Store.get?, h.root hp]
+
+theorem existing {p : Place} (hp : Untouched o act name p.root ∨ p = Place.binding act name) :
+    v.placeExists p = u.placeExists p := by
+  have existsRoot : v.rootExists p.root = u.rootExists p.root := by
+    obtain ⟨_, rfl⟩ := h.stores
+    cases p.root <;> rfl
+  rcases hp with hp | rfl
+  · simp only [Store.placeExists, existsRoot, Store.holds, Store.get?, h.root hp]
+  · simpa [Store.placeExists, Place.binding] using existsRoot
+
+/-- What an entry or argument temporary was passed cannot have either
+written root. The test on the base does not require an element. -/
+theorem passed {n : String} {x : Held} (hn : (isEntryName n || isArgName n) = true)
+    (hx : u.root? (.binding act n) = some x) (ht : x.targets = some ts) :
+    Apart o act name ts x.base := by
+  have ha := (h.tracked.refs _ _ ts hx ht).1
+  have hp : passedOutside act (.binding act n, x) = true :=
+    List.all_eq_true.mp h.outside _ (ov_root?_mem hx)
+  have self : (act != act) = false := by simp
+  simp only [passedOutside, self, hn, Bool.not_true, Bool.false_or, ht,
+    Option.getD_some, Bool.and_eq_true, List.all_eq_true] at hp
+  refine ⟨fun q hq => ⟨ha.1 q hq, ?_⟩, fun q hq => ⟨ha.2 q hq, ?_⟩⟩
+  · intro e
+    have hh := hp.1 q hq
+    simp [outsideAct, e] at hh
+  · intro e
+    have hh := hp.2
+    simp [hq, outsideAct, e] at hh
+
+theorem start {r : SRoot} (hs : OffState r) (hn : r ≠ .binding name) :
+    rootSel v act r = rootSel u act r ∧ RootsAt (Untouched o act name) (rootSel u act r) := by
+  cases r with
+  | state x => exact (hs x rfl).elim
+  | constant => exact ⟨rfl, RootsAt.one ⟨by simp, by simp⟩⟩
+  | binding x =>
+    have hx : x ≠ name := by simpa using hn
+    exact ⟨rfl, RootsAt.one ⟨by simp [Place.binding], by simp [Place.binding, hx]⟩⟩
+  | refParam x =>
+    simp only [rootSel, h.machine (entry_machine x), true_and]
+    have hn' : (isEntryName (entryName x) || isArgName (entryName x)) = true := by
+      simp [ov_isEntryName]
+    split
+    · rename_i p hp
+      exact RootsAt.one ((h.passed (ts := [p]) hn' hp rfl).1 p List.mem_cons_self)
+    · rename_i p ps hp
+      have ha := h.passed (ts := ps) hn' hp rfl
+      exact RootsAt.elems (ha.2 p rfl) ha.1
+    · exact RootsAt.none
+
+theorem word {q : Place} (hq : Untouched o act name q.root) (i : Nat) :
+    wordAt v q i = wordAt u q i := by
+  unfold wordAt
+  rw [h.get (p := q.below [i]) hq]
+
+theorem select_step {step : StepR Ty} (hs : RootsAt (Untouched o act name) sel) :
+    ovStep tc val v sel step = ovStep tc val u sel step := by
+  cases sel with
+  | none => rfl
+  | some y =>
+    rw [ov_step_some, ov_step_some]
+    cases y with
+    | elems => cases step <;> rfl
+    | one q =>
+      have hq := hs q (.inl ⟨q, ov_mem_one.mpr rfl, ov_covers_refl q⟩)
+      have hd : descriptor v q = descriptor u q := by simp only [descriptor, h.word hq]
+      cases step <;> simp only [selStep, h.get hq, hd]
+
+theorem select_steps (steps : List (StepR Ty)) (hd : ∀ s ∈ steps, s ≠ .deref)
+    (hs : RootsAt (Untouched o act name) sel) :
+    steps.foldl (ovStep tc val v) sel = steps.foldl (ovStep tc val u) sel ∧
+    RootsAt (Untouched o act name) (steps.foldl (ovStep tc val u) sel) := by
+  induction steps generalizing sel with
+  | nil => exact ⟨rfl, hs⟩
+  | cons x xs ih =>
+    rw [List.foldl_cons, List.foldl_cons, h.select_step hs]
+    exact ih (fun y hy => hd y (List.mem_cons_of_mem _ hy)) (hs.step (hd x List.mem_cons_self))
+
+theorem select {p : RPlace Ty} (hs : OffState p.root) (hn : p.root ≠ .binding name)
+    (hd : ∀ s ∈ p.steps, s ≠ .deref) :
+    concretize tc val v act p = concretize tc val u act p ∧
+    RootsAt (Untouched o act name) (concretize tc val u act p) := by
+  obtain ⟨eq, initial⟩ := h.start hs hn
+  unfold concretize
+  rw [eq]
+  exact h.select_steps (tc := tc) (val := val) p.steps hd initial
+
+theorem bounded {p : RPlace Ty} (hs : OffState p.root) (hn : p.root ≠ .binding name)
+    (hd : ∀ s ∈ p.steps, s ≠ .deref) :
+    boundedIn (fun q => q.holds tc val v act) p = boundedIn (fun q => q.holds tc val u act) p := by
+  unfold boundedIn
+  apply own_all_congr
+  intro n _
+  try dsimp only
+  obtain ⟨eq, roots⟩ := h.select (tc := tc) (val := val) (p := p.take n) hs hn
+    (fun x hx => hd x (List.mem_of_mem_take hx))
+  have len : lenOf tc val v act (p.take n) = lenOf tc val u act (p.take n) := by
+    unfold lenOf
+    rw [eq]
+    cases he : concretize tc val u act (p.take n) with
+    | none => rfl
+    | some z =>
+      rw [he] at roots
+      cases z with
+      | elems => rfl
+      | one q => exact h.word (roots q (.inl ⟨_, ov_mem_one.mpr rfl, ov_covers_refl _⟩)) _
+  cases p.steps[n]? with
+  | none => rfl
+  | some step => cases step <;> simp only [Query.holds, len]
+
+theorem location {l : Loc Ty} (hr : Resolved l) (hs : OffState l.known.root)
+    (he : l.known.root = .binding name → l = .path (wholeOf name))
+    (hl : locHolds tc val u act l ts base = true) :
+    locHolds tc val v act l ts base = true ∧ Protected o act name ts base := by
+  by_cases hn : l.known.root = .binding name
+  · rw [he hn] at hl ⊢
+    have hw : ts = [Place.binding act name] ∧ base = none := by
+      simpa [locHolds, locSelects, wholeOf, concretize, rootSel, Loc.boundedAt,
+        Loc.known, boundedIn] using hl
+    exact ⟨hl, .inr hw⟩
+  obtain ⟨eq, roots⟩ := h.select (tc := tc) (val := val) (p := l.known) hs hn hr
+  have encl := encloses_of_selects (Bool.and_eq_true_iff.mp hl).1
+  refine ⟨?_, .inl ⟨fun q hq => roots q (.inl (encl.1 q hq)), fun q hq => roots q (encl.2 q hq)⟩⟩
+  have boundedEq : l.boundedAt tc val v act = l.boundedAt tc val u act :=
+    h.bounded (p := l.known) hs hn hr
+  unfold locHolds at hl ⊢
+  rw [boundedEq]
+  cases l with
+  | path p =>
+    change concretize tc val v act p = _ at eq
+    simpa only [locSelects, eq] using hl
+  | cover p token suffix =>
+    change concretize tc val v act p = _ at eq
+    have covers : concretizesB tc val v act (.cover p token suffix) =
+        concretizesB tc val u act (.cover p token suffix) := by
+      funext q
+      simp only [concretizesB, eq]
+    simpa only [locSelects, covers, eq] using hl
+
+end Installed
+
+namespace Installed
+
+variable (h : Installed o act name u v t)
+include h
+
+theorem fit {p : Place} (hp : Untouched o act name p.root) (tc : TypeCells Ty) (ty : Ty) :
+    holdsFitExcept tc v ty p [] = holdsFitExcept tc u ty p [Place.binding act name] := by
+  simp [holdsFitExcept, h.get hp, exemptUnder, Place.covers, Place.binding, hp.2, Ne.symm hp.2]
+
+theorem fit_handle (ht : tc.handle ty = true) :
+    holdsFitExcept tc v ty (Place.binding act name) [] = true := by
+  simp [holdsFitExcept, exemptUnder, Store.get?, Place.binding, h.handle, fitsTyExcept, fitsF, ht]
+
+theorem typed {p : Place} (hp : Untouched o act name p.root) (tc : TypeCells Ty)
+    (rt : Root → Option Ty) (ty : Ty) : typedAt tc v rt ty p = typedAt tc u rt ty p := by
+  have eq := h.get (p := ⟨p.root, []⟩) hp
+  obtain ⟨r, path⟩ := p
+  cases r <;> simp only [typedAt, typeUnder, eq]
+
+theorem selected {x : Held} (ha : ∀ q ∈ x.targets.getD [], Untouched o act name q.root)
+    (tc : TypeCells Ty) (ty : Ty) :
+    selFitsExcept tc v [] ty x.sel? =
+      selFitsExcept tc u [Place.binding act name] ty x.sel? := by
+  cases x with
+  | owned => rfl
+  | ref q => exact h.fit (p := q) (ha q List.mem_cons_self) _ _
+  | range b es =>
+    simp only [Held.sel?, selFitsExcept]
+    cases tc.elem ty with
+    | none => rfl
+    | some e => exact own_all_congr (fun q hq => h.fit (p := q) (ha q hq) _ _)
+
+theorem binding_type {n : String} {x : Held} (hn : n ≠ name) (hr : u.root? (.binding act n) = some x)
+    (ha : ∀ q ∈ x.targets.getD [], Untouched o act name q.root)
+    (tc : TypeCells Ty) (rt : Root → Option Ty) (ty : Ty) :
+    bindingTyped tc v rt act ty n = bindingTyped tc u rt act ty n := by
+  simp only [bindingTyped, h.binding hn, hr]
+  cases x with
+  | owned => rfl
+  | ref q => exact h.typed (p := q) (ha q List.mem_cons_self) _ _ _
+  | range b es =>
+    cases tc.elem ty with
+    | none => rfl
+    | some e => exact own_all_congr (fun q hq => h.typed (p := q) (ha q hq) _ _ _)
+
+theorem passed_targets {n : String} {x : Held} (hn : (isEntryName n || isArgName n) = true)
+    (hx : u.root? (.binding act n) = some x) :
+    ∀ q ∈ x.targets.getD [], Untouched o act name q.root := by
+  cases ht : x.targets with
+  | none => simp
+  | some ts => exact (h.passed hn hx ht).1
+
+theorem passed_type {n : String} (hn : (isEntryName n || isArgName n) = true)
+    (hm : machineName n = true) (tc : TypeCells Ty) (rt : Root → Option Ty) (ty : Ty) :
+    bindingTyped tc v rt act ty n = bindingTyped tc u rt act ty n := by
+  cases hx : u.root? (.binding act n) with
+  | none => simp only [bindingTyped, h.machine hm, hx]
+  | some x =>
+    apply h.binding_type _ hx (h.passed_targets hn hx)
+    intro eq
+    rw [eq, h.user] at hm
+    cases hm
+
+theorem entries_typed (tc : TypeCells Ty) (rt : Root → Option Ty) (b : Body Ty) :
+    entriesTyped tc v rt b act = entriesTyped tc u rt b act := by
+  unfold entriesTyped
+  apply own_all_congr
+  intro k _
+  have he (x : String) := h.passed_type (by simp [ov_isEntryName]) (entry_machine x) tc rt
+  have ha := h.passed_type (by simp [argument_name]) (argument_machine k) tc rt
+  cases b.params[k]? with
+  | none => rfl
+  | some param =>
+    obtain ⟨x, ty, mode⟩ := param
+    cases mode <;> first | rfl | simp only [he, ha]
+
+theorem entry_fit (tc : TypeCells Ty) (b : Body Ty) :
+    entryTargetsFit tc v b act [] = entryTargetsFit tc u b act [Place.binding act name] := by
+  unfold entryTargetsFit
+  apply own_all_congr
+  rintro ⟨x, ty, mode⟩ _
+  have eq : selFitsExcept tc v [] ty (rootSel v act (.refParam x)) =
+      selFitsExcept tc u [Place.binding act name] ty (rootSel u act (.refParam x)) := by
+    simp only [rootSel, h.machine (entry_machine x)]
+    cases hx : u.root? (.binding act (entryName x)) with
+    | none => rfl
+    | some held =>
+      have ht := h.selected (h.passed_targets (by simp [ov_isEntryName]) hx) tc ty
+      cases held <;> exact ht
+  simp only [eq]
+
+theorem live_fit (dest : Destination tc rootTy b out act name ty)
+    (hold : liveFit tc u b act [Place.binding act name] out = true) :
+    liveFit tc v b act [] out = true := by
+  apply List.all_eq_true.mpr
+  intro x hx
+  by_cases he : x = name
+  · subst x
+    simp only [dest.decl, h.fit_handle dest.handle]
+  have hp : Untouched o act name (Place.binding act x).root :=
+    ⟨by simp [Place.binding], by simp [Place.binding, he]⟩
+  have before := List.all_eq_true.mp hold x hx
+  cases eq : b.decl? x with
+  | none => rfl
+  | some pair =>
+    obtain ⟨valueTy, mode⟩ := pair
+    cases mode with
+    | ref => rfl
+    | own =>
+      simpa only [eq, h.fit (p := Place.binding act x) hp] using before
+
+/-- A valid holder selects either unchanged roots or the destination
+itself. In the latter case its referent type is the handle type. -/
+theorem reference {n : String} {x : Held} {want : Ty}
+    (dest : Destination tc rootTy b out act name ty) (hn : n ≠ name)
+    (hr : u.root? (.binding act n) = some x) (ht : x.targets = some ts)
+    (hp : Protected o act name ts x.base) (typed : bindingTyped tc u rootTy act want n = true)
+    (fit : selFitsExcept tc u [Place.binding act name] want x.sel? = true) :
+    bindingTyped tc v rootTy act want n = true ∧ selFitsExcept tc v [] want x.sel? = true := by
+  rcases hp with ha | ⟨he, hb⟩
+  · have away : ∀ q ∈ x.targets.getD [], Untouched o act name q.root := by
+      rw [ht]
+      exact ha.1
+    rw [h.binding_type hn hr away, h.selected away]
+    exact ⟨typed, fit⟩
+  cases x with
+  | owned => cases ht
+  | range => cases hb
+  | ref p =>
+    have hp : p = Place.binding act name := by simpa [Held.targets, he] using ht
+    subst p
+    have eq : ty = want := by
+      simpa [bindingTyped, hr, typedAt, Place.binding, dest.stack, typeUnder, Place.covers] using typed
+    subst want
+    exact ⟨by simp [bindingTyped, h.binding hn, hr, typedAt, Place.binding, dest.stack,
+      typeUnder, Place.covers], h.fit_handle dest.handle⟩
+
+end Installed
 
 end Creation
 end Kernel
