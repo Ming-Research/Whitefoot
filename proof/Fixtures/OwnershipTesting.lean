@@ -129,7 +129,8 @@ which passes both on to `g(q, s)`, whose row is `writes(q^), reads(s^)`,
 which passes `&q^` to `h(t)`, whose row is `writes(t^)` and which assigns
 `t^` whole; `g` then reads `s^.1` and `f` reads `r^.0` [EFF-5, REF-2]. Each
 call's node answers that its function's two parameters are apart, as their
-rows do. Three frames wait at once, each holding what it passed on. -/
+rows do. Three frames wait at once, each covering what the frame above it
+may write. -/
 
 def deepDelegate : Lowered := {
   prog := [{

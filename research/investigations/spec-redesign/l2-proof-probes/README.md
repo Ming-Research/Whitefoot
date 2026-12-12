@@ -1,7 +1,8 @@
 # Probes behind the plan of part L2's proofs
 
 The Lean files item 504's research ran before the proofs of part L2 were
-planned, as they were run, and four programs given to the compiler.
+planned, as they were run, four programs given to the compiler, and the
+probes a piece of the proofs ran over the conformance cases before its proof.
 `../LEAN-L2.md`, "The proofs", states what they showed. They serve the
 items that write those proofs: the strict check of `L2Strict.lean` is the
 prototype the certificate piece starts from. Nothing builds them here; the
@@ -26,6 +27,7 @@ files that `Fixtures.lean` does not import; that is expected of a probe.
 | `L2KSConflicts.lean` | the kernel on the strict check that no two arms meet | 47993787011 |
 | `L2KStrings.lean` | the kernel comparing the 564 lowered rules' names with literals, and forming each fixed atom's token | 47993791141 |
 | `float-cases/` | four programs returning one float literal each, compiled as conformance cases by the active compiler | 47989583779 |
+| `RecognizeProbe.lean` | item 874's recognizer that reads no table, compared with `derive` on every token list of every case of the overlay for `RecognitionExact` and `GrammarUnambiguous` (S, C, U), with a control for each; `proof/Syntax.lean` called it and printed its counts | 48539568242 (48536904564 failed to parse it) |
 
 The four literals and what the compiler said of each: `4503599627370509.5_f64`
 accepted and `4503599627370510.0_f64` rejected by FORM-7, as FORM-5 reads;

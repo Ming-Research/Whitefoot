@@ -284,6 +284,14 @@ kernel itself runs it (`decide +kernel`); `native_decide` is not used.
 | the model's `firstStep` once, `first2?`, `follow2?`, `overlapMasks`, `strongLL2 = true`, the worked example's judgment | none finished: cancelled at 25 minutes, or the runner stopped |
 | a mirror of the analysis over packed numbers, with lazy lists and structures | did not finish |
 | the strict check of certified tables below: `FIRST_2` closed; `FOLLOW_2` closed; no two arms meet | 6.4 s; 9.0 s; 9.1 s |
+| item 878, each a whole module's build as Lake times it, the kernel's check and the module's elaboration (below): the literal data alone, with no check (`WorkedData`) | 1.0 s; 2.7 s |
+| `reservedWords` and `grammarTerms` equal to literal lists (`WorkedTables`) | 8.9 s; 12 s |
+| EX-1's 50 lines equal to literal character lists, and `workedExample` to its literal bytes through them (`WorkedBytes`) | 2.6 s; 3.7 s |
+| each token of EX-1's tree shaped, satisfying a terminal predicate and legal in value, with the literal tables (`WorkedTokens`) | 8.8 s; 10 s |
+| each item of EX-1's tree a derivation of `item`, by a checker of trees (`WorkedShapes`) | 3.8 s; 4.0 s |
+| EX-1's lines sorted by the lower word they begin with, its segment starts for each of the 8 choices of which of `alias`, `enum` and `fn` start one, raw formation of the 12 segments those choices give, and the runs of items each choice cuts (`WorkedSegments`) | 6.8 s; 9.1 s |
+| the canonical rendering of EX-1's tree equal to its lines (`WorkedRender`) | 17 s; 22 s |
+| `giveFailures` of EX-1's tree empty (`WorkedGive`) | 1.0 s; 2.7 s |
 
 What the times show of the kernel's evaluation:
 
@@ -298,6 +306,16 @@ What the times show of the kernel's evaluation:
   `reservedWords` or the lowered rules takes them as an argument, and the
   theorem passes a literal proved equal to them once.
 - Literal numbers are fast: the strict check works on 14,884-bit numbers.
+- A proof that names the line test `isStart .source` can start evaluating
+  the FIRST set of `item`, which does not finish: a module whose proof named
+  it with the record kind `.source` built no further before the runner
+  stopped (runs 48533114620 and 48539895636), and the same proof for a
+  record kind that is a variable built (run 48541154230). Which step started
+  the evaluation was not found. Item 878 keeps the line test a variable.
+
+Item 878's rows are of 2026-12-10, runs 48539895636 and 48537524558 of the
+check `proof` of the fast workflow, at commits whose checks are those
+merged; the two runs give each module's time in that order.
 
 The literal tables are not kept as files. A term elaborator (`nats%`, first
 in `l2-proof-probes/L2Ms.lean`) evaluates a term of type `List Nat` natively
@@ -596,13 +614,13 @@ item 864 takes every piece's. Sizes are guesses in Lean lines.
 | 868 | `FloatLeast.lean` | `FloatCanonicalIsLeast` as an implication, after redefining `canonicalFloat`: the plain candidate is the least multiple of `10^-j` in the interval for the least `j ≥ 1` that has one, and the scientific candidates those with the fewest digits and one more; that edit of `Literals.lean` also moves `FloatBits.lower`, `upper` and `closed` there from `SyntaxProof/FloatInterval.lean` and has the new definition call them, so the interval is stated once; two conformance cases, `4503599627370509.5_f64` accepted and `4503599627370510.0_f64` rejected by FORM-7 (`l2-proof-probes/float-cases/`), which the active compiler gives (run 47989583779) | `RoundBinaryExact` | the new definition against an exhaustive candidate search on the families of `W1` to `W4` | every candidate is a decimal of the interval; plain and scientific candidates by length | 2,000 to 3,000 |
 | 869 | `GrammarData.lean` | `GrammarDataLiteral` | none | the kernel's time for the name comparisons (0.87 s for the left sides) | names compared once; a first-occurrence argument for `eraseDups` and `listIndex` | 600 to 900 |
 | 870 | `Tables.lean` | `GrammarTablesBounded`, `GrammarStrongLL2`, as implications | `GrammarDataLiteral` | the strict check with its helper fields derived, timed in the kernel (24.5 s as the prototype); a raise of `proof-build` or `proof-build-cached` goes to the owner with that time | "The route for GRAM-1's analysis"; `first2?` and `follow2?` settle by counting | 2,500 to 3,000 |
-| 871 | `Shape.lean` | `DerivationStepsBounded`, `GrammarFollowsInhabited`, as implications | `GrammarDataLiteral`, `GrammarTablesBounded`, `TablesClosed` | the rank and witness lists checked natively | a rank on left corners and the size of empty derivations; a witness of each `FOLLOW_2` in the order the start productions reach it | 1,000 to 1,400 |
+| 871 | `Shape.lean` | `DerivationStepsBounded`, `GrammarFollowsInhabited`, as implications | `GrammarDataLiteral`, `GrammarTablesBounded`, `TablesClosed` | the rank and witness lists checked natively | a rank on the positions whose other positions derive no token and a bound on empty derivations; a `FIRST_2` and a `FOLLOW_2` string of each nonterminal, in the order the rules and the start productions reach them ("Item 871's certificates") | 1,000 to 1,400 |
 | 872 | `Select.lean` | `TablesClosed`; `FirstSound`, `FollowSound`, `ArmChoiceExact`, as implications | `GrammarStrongLL2`, `GrammarTablesBounded` | nothing beyond item 504's run | a settled table is closed under each rule; a derivation's lookahead lies in its arm's rows and in no other arm's; a shaped token's symbols overlap pairwise | 1,800 to 2,200 |
 | 873 | `Lowering.lean` | `LoweringExact` | none | nothing beyond item 504's run | a decision's name determines its place, so its rules are its arms | 1,200 to 1,600 |
 | 874 | `Recognize.lean` | `RecognitionExact`, `GrammarUnambiguous`, as implications | `ArmChoiceExact`, `LoweringExact`, `DerivationStepsBounded`, `GrammarFollowsInhabited` | nothing beyond the joints' | the stack machine follows any lowered tree, so two trees of one sequence are both its output | 2,000 to 2,500 |
 | 875 | `Delivery.lean` | `DeliveryRecursionExact` | none | the generated families of `D2` and `D3` whole | induction on the tree, the fuel bounded by the tokens; a path list keeps each outcome once (`eraseDups`) | 1,800 to 2,500 |
 | 876 | `RenderLex.lean` | `RenderLexes` as an implication | `LexShaped`, `GrammarDataLiteral`, `GrammarTablesBounded`, `FirstSound`, `FollowSound`, `LoweringExact` | the token pairs the layout joins without a space and the grammar can place side by side | which tokens the layout joins, which pairs the grammar can put side by side, and that each such pair forms the same two tokens | 2,500 to 3,500 |
-| 877 | `RenderInverse.lean` | `RenderParseInverse` as an implication | `RenderLexes`, `LexShaped`, `LexDeterministic`, `SegmentsPartition`, `RecognitionExact`, `GrammarUnambiguous` | nothing beyond item 504's run | a rendering's segments are its items; a token's range changes no judgment | 1,500 to 2,000 |
+| 877 | `RenderInverse.lean`, with four `RenderInverse*.lean` files ("Item 877's proof") | `RenderParseInverse` as an implication | `RenderLexes`, `LexShaped`, `LexDeterministic`, `SegmentsPartition`, `RecognitionExact`, `GrammarUnambiguous`; the proof takes all six | both halves over the conformance cases ("Item 877's proof") | a rendering's segments are its items; a token's range changes no judgment | 1,500 to 2,000; 3,569 delivered |
 | 878 | `Worked.lean` | `WorkedExampleCanonical` as an implication | `RecognitionExact`, `GrammarUnambiguous` | the kernel's time for a Boolean `Shapes` check and for the rendering on the literal tree, with literal constants (lexing EX-1 is 0.71 s) | literal bytes and a literal tree, checked by the kernel with literal constants | 800 to 1,200 |
 | 864 | `Compose.lean`, which it creates | every implication composed; every row of part L2 `proved`; this section brought up to date | every statement above | | | 200 to 400 |
 
@@ -756,6 +774,227 @@ measured. On EX-1 and on the sources that are not canonical the one pass
 agrees at every node with the evaluation from the node alone. That case
 began at 13 s in run 48019300829 and at 18 s in run 48118064966, and in
 neither run did a case take more than 5 s.
+
+Before its proof, item 867 ran `RoundBinaryExact` natively again, on the
+rationals the runs above leave out: the fixture's sample points have powers
+of two for denominators, and a decimal literal's value has a power of ten. A
+throwaway commit, 6dec2bbbf, over the branch at adf659494 (main at b3daea40e
+merged), has `proof/Syntax.lean` evaluate the statement at each point below
+and at each float literal of the overlay's cases; run 48528117106,
+2026-12-10, stage `proof-syntax`, 43.3 s, which prints its counts last as
+problems and so exits 1. At each point and format it compares both sides of
+the statement at the bits `roundBinary` gives, at the bits beside them (the
+significand one below and one and two above, the neighbours across the
+binade's ends, the other sign), at the same bits around the bits a search
+apart from `floorLog` and the rounding finds (the floor of the binary
+logarithm stepped from the estimate, the significand truncated), at the
+least subnormal and at the largest finite value. A point *uncovered* lies
+strictly between the least subnormal's lower end and the largest value's
+upper end with none of those bits holding it.
+
+| Family | `f32` points | `f64` points | Disagreeing | Uncovered |
+| --- | --- | --- | --- | --- |
+| `c * 10 ^ e`, `c` in 1..999, `e` in -50..40 (`f32`) and -345..310 (`f64`) | 90,909 | 655,344 | 0 | 0 |
+| `c * 10 ^ e` over the same `e`, for 144 coefficients of 8 to 18 digits around `2 ^ 24`, `2 ^ 25`, `2 ^ 53`, `2 ^ 54`, `3 * 2 ^ 52`, `10 ^ 7`, `10 ^ 8`, `10 ^ 16` and `10 ^ 17` | 13,104 | 94,464 | 0 | 0 |
+| 20 decimals at the ends of both ranges (beside the least normal value, the least subnormal, half of it and the largest value, and at or beside the halfway point above the largest), both signs | 40 | 40 | 0 | 0 |
+| `n / d * 2 ^ k`, `n` and `d` in 1..32, `k` around the least subnormal, the largest value and one and every 13th between (178 and 376 exponents) | 182,272 | 385,024 | 0 | 0 |
+| the float literals of the cases, by `checkRoundLiteral` and by the checks above | 24 cases, 61 literals | | 0 | 0 |
+
+`SyntaxProof/Rounding.lean` then proves the statement.
+
+Before its proofs, item 872 ran its statements again as item 504 did: a
+throwaway commit, 3ff2cbdd3, over the branch at f7f7e07d5, has
+`proof/Syntax.lean` as 34a04544c has it; run 48532435190, 2026-12-10, stage
+`proof-syntax`, 52.1 s, exiting 1 as above. Over 3,362 cases, a token's
+symbols overlap pairwise on 714,596 tokens of 3,360 cases, and `FirstSound`,
+`ArmChoiceExact` and `FollowSound` hold at 2,317,162 nodes of 3,241 cases in
+one pass and on 3,705 trees of 3,223 cases node by node, with 0 failing, the
+counts of the table above. `TablesClosed` is evaluated on the model's tables
+by the fixture's `#guard`s, which every build of the fixtures runs and which
+held in that run's build. `SyntaxProof/Select.lean` then proves the four
+statements, the last three from `GrammarTablesBounded` and
+`GrammarStrongLL2`.
+
+Before its proofs, item 874 compared `derive` natively with a recognizer
+that reads no `FIRST_2`, `FOLLOW_2` or `SELECT_2` table
+(`l2-proof-probes/RecognizeProbe.lean`): for each production and token
+position it lists every end position at which the production derives the
+tokens between, with up to two of the trees `Shapes` admits, each node's
+result at a position computed once. A throwaway commit, fb0b8958d, over main
+at 385b48b17, has `proof/Syntax.lean` run it on every record of every case,
+from the record's start production, and on each segment that forms, from the
+segment's; run 48539568242, 2026-12-10, stage `proof-syntax`, which prints
+its counts last as problems and so exits 1. All 3,362 cases of the overlay
+ran, 18,143 token lists in 22 s with the rest of the stage's checks; no list
+passed the probe's limit on combinations and no node was entered again at
+the position it started from.
+
+| Check | Token lists | Failing |
+| --- | --- | --- |
+| (S) where `derive` gives a tree, the probe's trees over all the tokens are exactly that tree | 17,963 | 0 |
+| (C) where the probe derives the tokens, `derive` gives a tree | 17,963 | 0 |
+| (U) no production derives a span the probe computed with two trees | 18,143 | 0 |
+
+Each check reported its control and passed the same input unchanged: EX-1's
+tree with its first leaf changed fails (S); a start production that chooses
+between two productions each deriving `x` fails (U), and one that chooses
+between two equal terminals `x` passes; the probe derives `x` from `expr`,
+which `derive` refuses because `expr` is no start production, and (C) reports
+it. The largest case, `prf1-pos-full-use-capacity` (124,106 bytes), ran last
+and took 9 s. An earlier throwaway commit, f49036f27, failed to parse the
+probe (run 48536904564). `SyntaxProof/Recognize.lean` then proves
+`RecognitionExact` from `ArmChoiceExact`, `LoweringExact` and
+`DerivationStepsBounded`, and `GrammarUnambiguous` from `ArmChoiceExact`,
+`LoweringExact` and `GrammarFollowsInhabited`.
+
+Its first builds stopped at Lean's maximum recursion depth in the
+recognizer's step at a nonterminal, proved by `rfl` (run 48539574991, commit
+e3b27e49f) and by `simp only [recognize, hc]` (run 48543289977, commit
+f25166ef9). At a nonterminal `recognize` matches on `chooseArm`, which reads
+`arms` before anything else, so a reduction of that match evaluates `arms`
+over the grammar whatever the nonterminal; that the definitional check of
+the first build and the equation lemmas of `recognize` the second asked for
+did so is a guess. The file proves the steps at a nonterminal of
+`recognizeWith`, the same loop with the choice of an arm a parameter, where
+the match stops at the parameter, and `recognize_eq_with` gives `recognize`
+as `recognizeWith chooseArm` by `rfl`; that build passed (run 48548553964,
+commit d0ae2c663).
+
+It passed slowly. Throwaway commits that turn Lean's profiler on in the
+module and fail at its end, so that the failed build prints the module's
+time and each declaration over the threshold, measured the module on the
+engine's runner `14900k`:
+
+| Commit (run) | The module | Kernel | Declarations over the threshold |
+| --- | --- | --- | --- |
+| 96f39fc7b (48552132959) | 149 s | 148 s | `chooseArm_mem` 32.8 s (`unfold chooseArm`), `rec_n_some` 37.9 s (`simp only` through the `if`), `derive_ok` 39.6 s and `derive_of` 37.9 s (`unfold derive`, `simpa`) |
+| 3c9873058 (48555646422) | 85 s | 84 s | a copy of `chooseArm` and one of `derive` written out again, equated with them by `rfl`: 38.6 and 45 s |
+| dc09ef0d9 (48557635541) | 78 s | 77 s | the same copies equated as functions: 34.1 and 42.4 s |
+| 92f27087e (48559767088) | 1.4 s | 0.19 s | none over 0.5 s |
+
+Each slow declaration had the kernel relate `chooseArm` or `derive` to its
+body, or to a copy written out again with matchers of its own, and each cost
+about one evaluation of the grammar's constants (a guess: no run named the
+step). The last row builds the copies from the definitions' stored values:
+`with_param% f c` (in the module) is the value of `f` with the constant `c`
+made a parameter, so that the copy applied to `c` is `f`'s value itself and
+`chooseArm = chooseWith arms` and `derive = deriveWith recognize` are checked
+by comparing two equal terms; every other lemma about the copies holds with
+`arms` or the recognizer a variable, where their matches stop. `rec_n_some`
+rewrites with `rw`. A proof that unfolds `recognize` at a nonterminal,
+`chooseArm` or `derive` can go through the same equations.
+
+### Item 871's certificates
+
+`SyntaxProof/ShapeCert.lean` computes two certificates natively as it is
+elaborated (`nats%`) and has the kernel check them over the literal rules;
+`SyntaxProof/Shape.lean` derives the two statements from the checks alone.
+
+- `DerivationStepsBounded`: each nonterminal has a flag that it derives no
+  token, a bound on the steps of such a derivation and a rank, a terminal the
+  rank 4,095. Each rule is checked so that a tree of no token takes at most
+  its nonterminal's bound, below 4,096, and a tree of `n` tokens at most
+  `4096 * n` steps less its symbol's rank: at a node with one child of
+  tokens, the child's rank covers the node's rank, its two steps and the
+  other children's bounds; with two or more, twice the least rank does. A
+  node takes 2 steps in the check, a production's node 2 and a decision's 1
+  in `LTree.steps`, so the check needs no premise about which nonterminals
+  are productions.
+- `GrammarFollowsInhabited`: each nonterminal has a string of its `FIRST_2`
+  from one of its rules whose nonterminals' strings come earlier, and a
+  string of its `FOLLOW_2`, `SOURCE_END` twice for a start production and
+  otherwise from a position of a rule whose left side's string comes earlier.
+  `TablesClosed` speaks only of settled tables, and `follow2` is empty where
+  `follow2?` does not settle, so the proof takes `GrammarTablesBounded` as
+  well, which row 871 of the table above allows.
+
+Throwaway commit b18bd4edd over the branch at 00c5b8db5 (main at b3daea40e
+merged), run 48528408859 on 2026-12-10, on the engine's self-hosted runner `14900k`, whose CPU
+the budget table maps to no class:
+
+| What | Result |
+| --- | --- |
+| `DerivationStepsBounded` at every node of every case's lowered tree, in one pass (`proof/Syntax.lean` of that commit, stage `proof-syntax`, 6.3 s) | 3,241 of 3,362 cases, 3,723 trees, 2,317,162 nodes, 0 failing; every tree well formed; at most 24 steps a token at a node of tokens (`ent3-pos-s4-requires-fact`), against the 4,096 `derive`'s fuel gives |
+| `GrammarFollowsInhabited` (`followInhabitedAt` of the fixture) | 289 of 289 nonterminals |
+| the certificates, natively (`Fixtures/ShapeProbe.lean` of that commit) | 289 nonterminals, 564 rules, 122 lookahead symbols; 124 nullable, the largest empty-derivation bound 4; least rank 4,063, the longest chain of positions whose other positions are nullable 12 nonterminals; least margin of the checks of nullable rules and of single positions 0 (the bounds are the least and the ranks the greatest that pass), of two or more children of tokens 4,017; `FIRST_2` orders up to 10, `FOLLOW_2` orders up to 15 |
+| `decide +kernel` of the steps check (`#ms`) | 0.88 s |
+| `decide +kernel` of the follow check (`#ms`) | 5.37 s |
+
+The first build of the proofs (commit eed8ec630, run 48527575763) stopped at
+Lean's maximum recursion depth where a definitional check of `endEnd` and of
+`F2.cat`'s mask array reached `nLa` and `eofIndex`, which the elaborator then
+evaluated over the grammar; stated over any count of symbols and
+instantiated, the lemmas elaborate.
+
+The change rebuilds `ShapeCert`, `Shape`, the library's root and what imports
+the root: the kind of change that case i of
+`research/investigations/test-economy/proof-build-cache.md` measured (a
+theorem in a file only the root imports, 48 of 253 modules, 35.9 s on the
+Xeon 8573C). With the two checks' 6.2 s that is about 42 s, below the
+smallest `proof-build-cached` cell, 75 s; the hosted classes run the kernel
+more slowly than the 14900K (guess: up to twice), and `ShapeCert` adds a
+module with code, as case v did, so the full check's run of `proof.yml` reads
+the stage on a hosted class before the merge.
+
+### Item 877's proof
+
+`renderParseInverse_of` in `SyntaxProof/RenderInverse.lean` proves
+`RenderParseInverse` from all six premises row 877 allows. The proof takes
+`SegmentsPartition` for the segments of a rendering: adjacent ranges from its
+start to its end, each nonempty. Without it, the proof would show that
+`eraseDups` keeps the increasing list of segment starts whole.
+
+The lemmas lie in five files, none over 1,100 lines.
+`RenderInverseLex.lean` and `RenderInverseTree.lean` build side by side, and
+so do `RenderInverseLayout.lean` and `RenderInverseChunks.lean`, which import
+the tree file.
+
+| File | Lines | What it proves |
+| --- | --- | --- |
+| `RenderInverseLex.lean` | 1,013 | raw formation of bytes that end in an LF, followed by more bytes, is the formation of each part (`formSegment_append`, `formSegment_split`, `formSegment_join`); a shaped token's text is nonempty and holds no LF |
+| `RenderInverseTree.lean` | 936 | a token's range changes no judgment and no rendering, which is the second half (`canonical_unique`); every top-level item and graph row leads with a leaf; the shapes of `program`, `graph_file` and `graph_segment`; what a derived record's judgment says of its segments |
+| `RenderInverseLayout.lean` | 615 | a rendering is its items, with one LF or an empty line between two of them and one LF at the end; no line inside an item begins with a lower byte |
+| `RenderInverseChunks.lean` | 347 | segment starts fall only where an item's chunk begins; the bytes between two chunk starts are those chunks |
+| `RenderInverse.lean` | 658 | each run of items forms its tokens again; every segment passes; the composition |
+
+The lexer lemma is this piece's own and is proved from `formAt`'s
+definition. Item 865's `Lexer.lean` proves raw formation's statements, and
+item 864 may merge the two files where they overlap.
+
+A run of a graph record's rows that holds no module row is no graph record
+on its own. The proof extends such a run until it holds one:
+
+- a run of package rows alone runs on to the first module row;
+- a run of entry rows alone runs back from the last module row.
+
+Both the extended run and the part added form their tokens by
+`RenderLexes`. The split at the LF between the two parts then leaves the
+run's own tokens (`form_right`, `form_left`).
+
+Before the proof, both halves were evaluated over the conformance cases.
+The throwaway commit 93aff023f, over the branch at ec5f73b0c (main at
+f24d7df5f merged), has `proof/Syntax.lean` evaluate them on every derived
+record of every case of the overlay:
+
+- the first half by the fixture's `checkRenderDerives`;
+- the second by `rendering t == rendering t.erase`, its core.
+
+The definitions both halves read are the same as at item 504's run:
+`git diff 43482cda5` over `Render.lean`, `Lexer.lean`, `Segments.lean`,
+`Front.lean`, `Derive.lean`, `Terminals.lean`, `Grammar.lean`,
+`Literals.lean` and `SyntaxStatements.lean` is empty. Run 48572687603 on
+2026-12-10, stage `proof-syntax`, took 11.2 s, 10 s of it for the
+evaluation. It prints its counts last as problems, so it exits 1. The
+commit's first run, 48539375335, ran the same evaluation, but the work kept
+no copy of its output.
+
+| Half | Cases | Records | Failing |
+| --- | --- | --- | --- |
+| the first, on records that name no field by a mode word | 3,241 | 3,723 | 0 |
+| the second | 3,241 | 3,723 | 0 |
+
+Of the 3,362 cases, 3,241 have a derived record, and no derived record names
+a field by a mode word.
 
 ### Fixes to the shared statements
 
