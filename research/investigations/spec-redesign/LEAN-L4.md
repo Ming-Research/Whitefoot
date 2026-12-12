@@ -2481,6 +2481,36 @@ and 8.3 s respectively. The repeat on the same commit came within
 budget. Both the CPU and cache inputs changed, so the comparison
 does not identify the cause of the first overrun.
 
+#### Bounds of segment arguments and separation of two segments
+
+The full argument check introduced for #930 met the segment cases of
+#1083 on `315e2c9ab`. In [run 49018024222](https://github.com/Ming-Research/Whitefoot/actions/runs/49018024222/job/150772703266)
+both `SegmentCall.findings` checks failed only at function 0 node 4 in
+`stepLeaves`. The exact location check tests the cover's anchor.
+Applying the same `boundedIn` to the written argument also rejected the
+segment in the suffix, including the fixed table's valid selection.
+The cached build on EPYC 7763 selected 80 of 330 modules, with 7 changed,
+and took 141.4 s of 125 s. `OwnershipCounterexamples` took 28 s,
+`DerivationOrderTesting` 16 s, `CallSteps` 15 s and `Cover` 14 s.
+
+On `2c3de8045`, the argument still checks every index and range end in
+the store left for the call. For a segment, `resolveFormation` must
+obtain the extent of the segment and match its exact selection.
+`TypedArgument.segmentAt` uses the extent bound from `LawfulCells` on a
+shaped run. Keep the refusal of segments on exact paths and anchors
+and retain both tests of the writes in #1083.
+
+Does a bound and stability of each extent imply the separation of
+different segments that REF-4 gives? Pass segments zero and one of the
+same loop-carried run to parameters with a write and a read [EFF-5].
+Compare the fixed table against one that maps segment one to the extent
+of segment zero. Keep the identity slot map. Check the literal inequality,
+static comparison, actual arguments, realization and agreement on both
+sides of the call. A difference in entry agreement demonstrates a gap
+only if the repeated extent also satisfies the shared type premises.
+These are checks of named machine predicates, separate from proving
+`RealizesProgram` for all runs.
+
 ### Block H's instances in item 942
 
 The Lean model admitted two inputs that the draft excludes. The `proof`

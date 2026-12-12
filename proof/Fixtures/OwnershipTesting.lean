@@ -872,6 +872,73 @@ private theorem movingNotLawful : ¬ LawfulCells (table true) := by
 #eval expectEq "unstable cell loses coverage only after changing the first element"
   (witnesses true) (some (true, false))
 
+/-! ### Two segment indices through the same cursor [REF-4, EFF-5]
+
+Keep the slot map injective and both extents stable. Only the second
+segment changes, from [1, 2) to [0, 1). -/
+
+def repeatedExtent : TypeCells T :=
+  { table false with segmentExtent := fun _ v i => extent false v (if i == 1 then 0 else i) }
+
+def twoSegments (second : Nat) : Lowered :=
+  let b := program.prog.getD 0 {}
+  let arg := fun i => via "cur" [.segment "Segments<u64>" i]
+  let site := nd [.call 1 [.ref (arg 0), .ref (arg 1)] [arg 0] none false] [5]
+  let cb : Body T := {
+    params := [("p", "Range<u64>", .ref), ("q", "Range<u64>", .ref)]
+    row := [rowWrites "p", rowReads "q"]
+    nodes := [nd [retUnit] []] }
+  let call : Row Pt → Row Pt := fun
+    | .read r _ => .read r fun
+      | .ref x => .read r fun
+        | .ref y =>
+          let args := bindingsOf (some cb)
+            [.range x [x.below [Layout.slots, 0]], .range y [y.below [Layout.slots, second]]]
+          .finish (.call (1, 0) args none (0, 5))
+        | _ => .outside "the second argument did not read a reference"
+      | _ => .outside "the first argument did not read a reference"
+    | _ => .outside "the call did not read its cursor"
+  { prog := [{ b with nodes := b.nodes.set 4 site }, cb]
+    facts := [(0, .ne 0 1)]
+    patch := [((0, 4), call)] }
+
+def segmentEntries (tc : TypeCells T) (second : Nat) : Option (Bool × Bool) := do
+  let l := twoSegments second
+  guard (judgedPremisesHold l tc && (dischargedPremises l tc).all Prod.snd &&
+    coveredAt l 0 4 "cur" tc && selectionAgrees tc l (0, 4) && selectionRealizes tc l 4)
+  let (before, vals) ← arrival l (0, 4)
+  let (_, caller) ← rootFrame before
+  guard ((Query.ne 0 1).holds tc (valOf vals caller.act) before.store caller.act)
+  let after ← pick l {} before
+  let (_, f) ← rootFrame after
+  let cb ← l.prog[1]?
+  let base := (Place.binding caller.act "runs").below [0, 0]
+  let passed := fun x i =>
+    match after.store.root? (.binding f.act (entryName x)) with
+    | some (.range b es) => b == base && es == [base.below [Layout.slots, i]]
+    | _ => false
+  guard (f.point == (1, 0) && passed "p" 0 && passed "q" second)
+  return (rowsApartHeld after.store cb f.act, selectionAgrees tc l (1, 0))
+
+#eval expectEq "fixed segments, separate entries and agreement"
+  (segmentEntries (table false) 1) (some (true, true))
+#eval expectEq "repeated extent, shared entry slot and disagreement"
+  (segmentEntries repeatedExtent 0) (some (false, false))
+
+private theorem repeatedExtentLawful : LawfulCells repeatedExtent := by
+  obtain ⟨subs, slots, ranges, pages, segments, prim⟩ := fixedLawful
+  refine ⟨subs, slots, ranges, pages, ?_, prim⟩
+  intro t ht
+  obtain ⟨inj, bound, stable⟩ := segments t ht
+  refine ⟨inj, ?_, ?_⟩
+  · intro v i a b shape hit
+    exact bound v (if i == 1 then 0 else i) a b shape hit
+  · intro v v' j s w edit i
+    exact stable v v' j s w edit (if i == 1 then 0 else i)
+
+example : ¬ LawfulCells repeatedExtent := by
+  simp only [repeatedExtentLawful]
+
 end SegmentCall
 
 /-- Bind r to x.0, then to y.0. Replacing x leaves the latter reference valid. -/
