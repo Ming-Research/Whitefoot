@@ -597,3 +597,27 @@ An earlier hosted cache comparison took 228 s cold and 225 s warm
 ([partition study](time-budgets.md#the-slowest-gate-groups-run-in-parts-2026-11-25)).
 Adding parts also repeats construction. Neither the fast workflow's
 retained build nor deleting tests gives a control for a full cold run.
+
+## Unit assignment with less work in the repair part
+
+Does giving the repair part one fifth of the ordinary names instead of
+one third improve on the reservation in run 48964751084? Compare the
+cycles 2,3,4 and 2,3,4,3,4 on the same hosted executable per part, with
+local ThinLTO off for both. Keep part 1 unchanged and run it once. For
+parts 2–4 alternate which cycle runs first, with separate scratch roots.
+Charge each part's cold build once to each arm. Compare the maximum
+and sum of build plus test seconds across the three affected parts.
+Reject the longer cycle if the maximum does not fall, the sum rises,
+any command fails or the full sorted lists of names and outcomes differ.
+Report the effect of the unchanged part on the maximum separately.
+
+Then compare the selected assignment and build against the unmodified
+gate at `b98b807f7`. Use independent cold Linux jobs with the gate's
+setup, overlap, build, listing, exact test execution, budget verdict
+and JUnit upload. Compare all four job durations per arm from GitHub's
+start and end times, including setup and reporting. Require a lower
+maximum, no higher sum and the same complete inventory and outcomes.
+Record CPU models, stage times and the rest of each job separately.
+The runner pool determines CPU placement. A comparison across models
+cannot isolate the effect of a change on one machine. Report every
+job reaching 300 s, even if the family improves.
