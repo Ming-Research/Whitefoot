@@ -344,7 +344,7 @@ def edgeMovesFit {P : Type} (tc : TypeCells Ty) (b : Body Ty) (act : ActId) (rea
   let takes := es.flatMap Ev.edgeTakes
   let consumed := acc.zipIdx.filter fun a => a.1.kind == .consume
   takes.length == consumed.length && (takes.zip consumed).all fun
-    | (none, _, _) => true
+    | (none, a, _) => !a.place.path.isEmpty
     | (some p, a, k) =>
       match p.root, p.steps with
       | .binding _, _ :: _ =>

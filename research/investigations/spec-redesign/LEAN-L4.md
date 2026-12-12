@@ -1784,6 +1784,16 @@ Part 1 assigns the facts as follows.
   consumption must be below the root, since a cover can include the
   root itself. These conditions do not inspect the release list.
 
+`afterFieldMove` executes a row that initializes two complete owners
+and moves the first field of one. A write to its sibling or a
+consumption of that owner must fail `edgeMovesFit`. Both operations on
+the other owner must pass. Only a row reaching its scope exit gives a
+verdict. Passing an empty access suffix to `projectedMoveFits` failed
+exactly the two same-owner guards in
+[48975777304](https://github.com/Ming-Research/Whitefoot/actions/runs/48975777304).
+Restoring the suffix after the consumption passed the same guards in
+[48975779406](https://github.com/Ming-Research/Whitefoot/actions/runs/48975779406).
+
 For parts 5, 6 and 7, `releaseAt_running` gives the static location and
 type at the same index as a concrete release, its selection in the
 store left by the row, and the derived walk on any owned value there.
