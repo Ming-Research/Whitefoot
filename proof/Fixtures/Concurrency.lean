@@ -309,17 +309,13 @@ def accumulateX (a : ActId) (next : Pt) : Row Pt :=
       | _ => .outside "not a cell"
     | _, _ => .outside "not a reference"
 
-/-- An outer site of two members accumulating into `C` through `tens`: the
-first reaches an inner site of two members accumulating 1 and 2 into the same
-cell, the second accumulates 3. In order `C` is 123. With both sites taken,
-the inner members reach copies of their own, and the inner join, which the
-outer member's strand executes, combines them into that member's copy of `C`,
-not into `C` itself. -/
-def nestedAccumulation : Script := ⟨[
-  [ fun a => .write (v a "C") (.owned (u8 0)) (.finish (.goto (0, 1))),
+/-- Both sites accumulate into C. The first outer member launches two
+children contributing 1 and 2. Its sibling contributes 3. -/
+def nestedAccumulationWith (initial : Int) (family : Family) (body : ActId → Pt → Row Pt) : Script := ⟨[
+  [ fun a => .write (v a "C") (.owned (u8 initial)) (.finish (.goto (0, 1))),
     fun a => .finish (.overlap
       [((1, 0), [("c", .ref (v a "C"))]), ((2, 0), [("c", .ref (v a "C")), ("x", .owned (u8 3))])]
-      [{ cell := v a "C", family := .op (u8 0) tens }] (0, 2)),
+      [{ cell := v a "C", family }] (0, 2)),
     fun a => .read (v a "C") fun x => .finish (.ret (some (match x with
       | .owned (.int _ _ c) => statusOwned c
       | _ => statusOwned 0))) ],
@@ -327,12 +323,16 @@ def nestedAccumulation : Script := ⟨[
       match c with
       | .ref p => .finish (.overlap [((2, 0), [("c", c), ("x", .owned (u8 1))]),
                                      ((2, 0), [("c", c), ("x", .owned (u8 2))])]
-          [{ cell := p, family := .op (u8 0) tens }] (1, 1))
+          [{ cell := p, family }] (1, 1))
       | _ => .outside "not a reference",
     fun _ => .finish (.ret none) ],
-  [ fun a => accumulateX a (2, 1),
+  [ fun a => body a (2, 1),
     fun _ => .finish (.ret none) ]
 ]⟩
+
+/-- Decimal digits expose the order of reduction. The inner join writes
+12 to the outer member's copy and the outer join leaves 123 in C. -/
+def nestedAccumulation := nestedAccumulationWith 0 (.op (u8 0) tens) accumulateX
 
 #guard sameUnderBoth nestedAccumulation takeAll
 #guard (finals nestedAccumulation takeAll).map (·.ended) == [some (renderHeld (status 123))]
