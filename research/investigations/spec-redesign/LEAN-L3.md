@@ -378,8 +378,10 @@ The shared files imported by `Interface.lean` divide the remaining work.
   receiving declaration's header. Thus the capacity in a function
   formal's `Array<u8, n - 1>` has type `u64`, and in `fn helper::<n + 1>`
   the declaration of `helper` supplies the range, even for a parameter
-  as narrow as `u8`. The collector must account for each written token
-  and every collected slot must have a source. Writing-site faults reach
+  as narrow as `u8`. A const item's type and each constructor in its
+  initializer supply separate applications. The collector must account
+  for each written token and every collected slot must have a source.
+  Writing-site faults reach
   `moduleStaged` before any instance checks. #1059 supplies scoped
   elaboration through `ScopeTypes`. #1062 proves `CheckedConsts` in
   `Execution.lean` for both functions and nominals. Its success and

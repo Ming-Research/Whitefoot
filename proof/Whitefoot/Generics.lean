@@ -111,6 +111,9 @@ def Modules.DeclView.constArgs (sc : NameScope) (d : DeclView) : List (ConstW ×
     (d.header.generics.filterMap (·.fnSig)).flatMap (ofSig d.site) ++
     d.members.flatMap (fun mem => ofSig mem.site mem.sig) ++
     d.fields.flatMap (fun f => ofTy none f.site f.ty) ++ ofTy none d.site d.constTy
+  let initializers := d.cvalue.flatMap fun
+    | .construct q args _ _ => applied none d.site q args
+    | _ => []
   let calls := d.writtenCalls.flatMap fun (i, c) =>
     let xs := (expandArgs sc (some i) c.site c.targs).1
     ((constSlotsOf (calleeParams sc i c) xs).map fun (k, t) => (k, t, some i, c.site)) ++
@@ -127,7 +130,7 @@ def Modules.DeclView.constArgs (sc : NameScope) (d : DeclView) : List (ConstW ×
     | some (q, args) => applied none d.site q args
     | none => []
   let entries := d.entries.flatMap fun e => ofTy none e.site (.fnArg e.fn e.targs.length :: e.targs.flatten)
-  header ++ calls ++ destructures ++ binding ++ entries
+  header ++ initializers ++ calls ++ destructures ++ binding ++ entries
 
 /-- A const argument's term's type: a literal is a bare `u64`; a name the
 written type of the const generic or named const it names. -/

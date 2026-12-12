@@ -74,7 +74,10 @@ def rawItems (d : Modules.DeclView) : List (Point × Modules.TyW × Site) :=
   d.writtenTypes ++ atSite d.site (formalTypes d) ++
     d.members.flatMap (fun mem => atSite mem.site (signatureTypes mem.sig)) ++
     d.entries.flatMap (fun e => atSite e.site e.targs) ++
-    atSite d.site ((d.bindsTo.map Prod.snd).getD [])
+    atSite d.site ((d.bindsTo.map Prod.snd).getD []) ++
+    atSite d.site (d.cvalue.filterMap fun
+      | .construct q args _ _ => some (Modules.WTok.name q args.length :: args.flatten)
+      | _ => none)
 
 private def rawIn (pt : Point) (s : Site) :
     Modules.TyW → List (Point × Site × Modules.Path × Nat × Modules.TyW)
