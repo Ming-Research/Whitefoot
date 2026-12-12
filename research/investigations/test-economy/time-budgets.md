@@ -3172,6 +3172,13 @@ budget, so the cell stays at 315 s. Both owner-added columns reach the
 The Xeon 6973P-C readings use the largest Linux budget in the row and do
 not enter another CPU model's window.
 
+The [follow-up calculation](https://github.com/Ming-Research/Whitefoot/actions/runs/49003943865/job/150726960804)
+adds the standalone EPYC 7763 rest job's 216.67 s group and 75.97 s test
+readings to their respective latest 50 samples. The group median moves
+from 284.80 to 284.15 s with a 317.51 s maximum. The test median moves from
+137.13 to 136.81 s with a 168.43 s maximum. The rounded budgets still come
+to 385 s for the group and 220 s for the test stage.
+
 The 50-sample windows for the shared build stage draw from all five Linux
 parts, and for the shared walk rows from all three walk parts. The builds
 showed noise in both directions and the receiving walk part became slower.
