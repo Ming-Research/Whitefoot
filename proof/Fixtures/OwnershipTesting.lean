@@ -865,10 +865,12 @@ example : Stable (table false) := by
 law on that very write. Check both the lost witness and the reason. -/
 example : ¬ Stable (table true) := by
   intro h
+  have store : (full [u 0, u 0]).setAt [Layout.slots, 0] (some (u 1)) = some (full [u 1, u 0]) := by
+    simp [full, storage, Layout.slots, Parts.ofList, Owned.setAt, Parts.get?, Parts.set?]
   have bad := h "Segments<u64>" (by decide) (full [u 0, u 0]) (full [u 1, u 0])
-    0 [] (some (u 1)) (by rfl) 0
-  exact (by decide +kernel : (table true).segmentExtent "Segments<u64>" (full [u 0, u 0]) 0 ≠
-    (table true).segmentExtent "Segments<u64>" (full [u 1, u 0]) 0) bad
+    0 [] (some (u 1)) store 0
+  change extent true (full [u 0, u 0]) 0 = extent true (full [u 1, u 0]) 0 at bad
+  simp [extent, storedLen, boundary, full, storage, Layout.slots, Parts.ofList, Owned.at?, Parts.get?, u] at bad
 
 #eval expectEq "unstable cell loses coverage only after changing the first element"
   (witnesses true) (some (true, false))
