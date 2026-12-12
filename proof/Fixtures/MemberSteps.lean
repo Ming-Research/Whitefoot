@@ -520,11 +520,11 @@ theorem singletonLawful : singleton.family.Lawful (fun x => x = pair 1 1) := by
 def script (inner : Cell) : Script := ⟨[
   [ fun _ => .write whole (.owned (pair 1 1)) (.finish (.overlap
       [((1, 0), [("r", .ref whole)]), ((2, 0), [])] [mark] (0, 1))),
-    fun _ => .finish (.ret none) ],
+    fun _ => .finish (.ret []) ],
   [ fun _ => .finish (.overlap [((3, 0), [("r", .ref whole)]), ((2, 0), [])] [inner] (1, 1)),
-    fun _ => .read firstField fun _ => .finish (.ret none) ],
-  [ fun _ => .finish (.ret none) ],
-  [ fun _ => .write firstField (.owned (u8 1)) (.finish (.ret none)) ]
+    fun _ => .read firstField fun _ => .finish (.ret []) ],
+  [ fun _ => .finish (.ret []) ],
+  [ fun _ => .write firstField (.owned (u8 1)) (.finish (.ret [])) ]
 ]⟩
 
 def judge := pathJudges (identities := ["singleton"])
