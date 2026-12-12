@@ -58,3 +58,21 @@ scheduling. Require a reduction against serial execution and report
 whether the complete job reaches five minutes. Use two machines only
 if they reduce both elapsed time and runner usage against the best
 single-machine alternative, including the second machine's overhead.
+
+### Same-machine scheduling trial
+
+Screen the combination from the earlier pilot (default workers and
+local ThinLTO off) while the build comparisons establish whether to
+keep those settings. If the settings change, repeat the scheduling
+comparison with the selected settings. Fetch the crates once and use
+an empty target, native output directory and driver directory per arm.
+Run serial then parallel on one machine and parallel then serial on
+another. Start the native images and Rust construction together. Each
+chain retains the order of its stages. Time both chains under the same
+outer lock in each arm and compare the outer elapsed seconds, excluding
+shared setup. Keep the original stage budgets, with the sum of the
+enclosed limits as a provisional ceiling for the trial as a whole.
+Require both orders to improve and compare case lists and stage exits.
+If contention puts a stage over budget, check its serial time and try
+starting the parallel section after image construction before selecting
+the schedule. This trial cannot determine the cost of a second runner.
