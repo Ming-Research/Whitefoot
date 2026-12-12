@@ -1222,10 +1222,9 @@ def wrongDirectPageArg (update : Bool) : Lowered :=
 #eval expectEq "page formed in an ordinary call" (realizesAt (wrongDirectPageArg false) 5) (some false)
 #eval expectEq "page formed after the update operand" (realizesAt (wrongDirectPageArg true) 5) (some false)
 
-/-- The self-tail call passes both window parameters on, then forms
-its last argument through the parameter selected at the join [FN-10].
-The initial page parameter is unused. -/
-def tailPageArg : Lowered :=
+/-- The self-tail call passes both window parameters on, then evaluates
+its last argument at the join [FN-10]. -/
+def tailPageWith (part : RPlace T) : Lowered :=
   { prog := [{
       locals := [("x", "Paged<u64>", .own), ("y", "Paged<u64>", .own)],
       nodes := [
@@ -1241,10 +1240,11 @@ def tailPageArg : Lowered :=
         nd [.branch (B "more")] [2, 3],
         nd [.formRef "r" (via "p")] [4],
         nd [.formRef "r" (via "q")] [4],
-        nd [.call 1 [.own (lit (bool false)), .ref (via "p"), .ref (via "q"),
-          .ref (via "r" [.page "Paged<u64>" 0])] [] none true,
+        nd [.call 1 [.own (lit (bool false)), .ref (via "p"), .ref (via "q"), .ref part] [] none true,
           .scopeExit [["more", "p", "q", "s", "r"]]] [5],
         nd [.transfer 1 4] [], nd [retUnit] []] }] }
+
+def tailPageArg := tailPageWith (via "r" [.page "Paged<u64>" 0])
 
 def wrongTailPageArg : Lowered :=
   { tailPageArg with patch := [((1, 4), readOtherLength 3)] }
@@ -1252,6 +1252,20 @@ def wrongTailPageArg : Lowered :=
 #guard runPremises tailPageArg && pageArgumentFrom tailPageArg (1, 4) 3 3 "x"
 #guard pageArgumentFrom wrongTailPageArg (1, 4) 3 3 "y"
 #eval expectEq "page formed for a self-tail temporary" (realizesAtPoint wrongTailPageArg (1, 4)) (some false)
+
+/-- Passing s itself only reads the reference. A second referent step
+after resolution has no reference to select [TYPE-7, REF-1]. The
+fixture lowering leaves that step's selection unchanged. -/
+def passesCapturedPage (L : Lowered) : Bool := Id.run do
+  let some (_, f, .ok _ rows _) := stepAt L (1, 4) | return false
+  let reads := (RowEvent.accesses rows).filter (·.kind == .read)
+  return reads.map (·.place) == ["p", "q", "s"].map (Place.binding f.act) &&
+    exactArgument L (1, 4) 3 == some (true, true)
+
+#guard passesCapturedPage (tailPageWith (via "s")) && runPremises (tailPageWith (via "s"))
+#guard passesCapturedPage (tailPageWith (via "s" [.deref]))
+#eval expectEq "unresolved referent in a self-tail temporary"
+  (realizesAtPoint (tailPageWith (via "s" [.deref])) (1, 4)) (some false)
 
 /-- The page passed to s captures the new length of p. Its temporary
 and the subsequent transfer must both keep the one remaining slot
