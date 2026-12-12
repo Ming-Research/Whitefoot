@@ -197,7 +197,9 @@ frozen objects and rules out outside claims on a private word. The other
 four premises and `MemberPlacesStable` remain open.
 
 For a nested overlap, `ConcurrencyProof/MemberJoin.lean` derives
-`MemberJoinTransfers` from five open statements. Each paused start
+`MemberJoinTransfers` from five statements. `ConcurrencyProof/JoinReduce.lean`
+proves `MemberJoinReduce` from the available targets and copies, including
+removal of the child activations and resumption of the starter. Each paused start
 retains its own interval of protection. `JoinSegments.chain` connects
 the replayed values at child boundaries to the actual column of copies.
 `memberJoinFirstStep_of` also needs the place and ordinary step statements
