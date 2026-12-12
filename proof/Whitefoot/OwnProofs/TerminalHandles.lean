@@ -72,16 +72,13 @@ private theorem set_at {n : Nat} {w : Option Owned} (path : Path) {v v' : Owned}
   induction path generalizing v v' with
   | nil => cases v <;> simp [Owned.setAt] at h
   | cons i path ih =>
-    cases v <;> try (cases path <;> simp [Owned.setAt] at h <;> done)
+    cases v <;> simp only [Owned.setAt] at h <;> try contradiction
     rename_i heap tag ps
-    cases path with
-    | nil =>
-      simp only [Owned.setAt, Option.map_eq_some_iff] at h
+    split at h
+    · simp only [Option.map_eq_some_iff] at h
       obtain ⟨t, ht, rfl⟩ := h
       exact parts_set ps i hb hw ht
-    | cons j rest =>
-      simp only [Owned.setAt] at h
-      split at h
+    · split at h
       · rename_i c hc
         split at h
         · rename_i c' hc'
@@ -842,7 +839,8 @@ private theorem Safe.writeResults (h : Safe m fs []) (ds : List Place) (vs : Lis
           split at hw
           · cases hw; unfold Machine.emit; split <;> rfl
           · cases hw
-        exact ih (m := z) (ds := ds) (h.write hb.1 hw) (by rw [hc]; exact hb.2) he
+        exact ih (m := z) (ds := ds) (h.write (v := .owned v) hb.1 hw)
+          (by rw [hc]; exact hb.2) he
 
 private theorem control {env : Env} {st : Strand P} {f : Frame P} {ctl : Control P}
     {accs : List Access} {eff e : List Effect}
@@ -946,7 +944,7 @@ private theorem Safe.no_race (h : Safe m fs ps) : ¬ Race m.trace := by
   have none (i j : Nat) : conflict m.trace i j = false := by
     unfold conflict
     split
-    · rename_i a _ _ b _ _ hi hj
+    · rename_i a _ _ _ b _ _ _ hi hj
       have eq : a = b := (atIndex i _ hi).trans (atIndex j _ hj).symm
       simp [eq]
     · rfl
@@ -1015,8 +1013,9 @@ private theorem reached {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized 
       have recOn := (ReleaseTrace.of_reaches (R := R) wf real pathx).1
       refine Or.inr ⟨by simp [he], ?_⟩
       intro noHost
-      exact False.elim (noHost {strand := [], kind := .hostTermination status,
-        origin := [], byHost := true} (by rw [ht recOn, Array.toList_push]; simp) status rfl)
+      exact False.elim (noHost
+        { strand := [], kind := .hostTermination status, origin := [], byHost := true }
+        (by rw [ht recOn, Array.toList_push]; simp) status rfl)
     rename_i s
     change stepBy R.code R.env x s = some y at step
     obtain ⟨z, eff, hs⟩ := stepBy_next step
