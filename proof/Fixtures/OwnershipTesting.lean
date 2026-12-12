@@ -851,6 +851,42 @@ def takesAtJoin (L : Lowered) (name : String) (n : Nat) : Bool := Id.run do
 #guard takesAtJoin takeOtherTarget "y" 2
 #eval expectEq "take and commit at the untaken target" (realizesAt takeOtherTarget 5) (some false)
 
+/-- The same join for a copy update [OP-12]. The first read must be
+through r at x. The second argument legitimately reads y. -/
+def copyAtJoin : Lowered :=
+  let b := joinedCall.prog.getD 0 {}
+  let update := nd [.update (via "r") 1 [.own (bare (B "y"))] []] [6]
+  { prog := { b with nodes := b.nodes.set 5 update } :: updateCopy.low.prog.drop 1 }
+
+/-- Keep the resolution of r, the destination and the second argument.
+Change the first operand's read, the value it passes, or both. -/
+def changedCopy (otherRead otherValue : Bool) : Lowered :=
+  { copyAtJoin with patch := [((0, 5), fun
+      | .read p k => .read p fun h =>
+        match k h with
+        | .read q rest =>
+          .read (if otherRead then Place.binding ([], 0) "y" else q) fun _ =>
+            rest (.owned (u (if otherValue then 2 else 1)))
+        | row => row
+      | row => row)] }
+
+def copiedAtJoin (L : Lowered) (source : String) (n : Nat) : Bool := Id.run do
+  let some (m, f, .ok _ rows (.call (1, 0) [("a", .owned v), ("b", .owned w)] (some dest) (0, 6))) :=
+    stepAt L (0, 5) | return false
+  let some (.ref held) := m.store.root? (.binding f.act "r") | return false
+  let [r, first, second] := RowEvent.accesses rows | return false
+  return held == Place.binding f.act "x" && dest == held && r.place == Place.binding f.act "r" &&
+    first.kind == .read && !first.updateTarget && first.place == Place.binding f.act source &&
+    second.place == Place.binding f.act "y" && decide (v = u n) && decide (w = u 2)
+
+#guard runPremises copyAtJoin && copiedAtJoin copyAtJoin "x" 1
+#guard copiedAtJoin (changedCopy true false) "y" 1
+#guard copiedAtJoin (changedCopy false true) "x" 2
+#guard copiedAtJoin (changedCopy true true) "y" 2
+#eval expectEq "wrong copy read, right value" (realizesAt (changedCopy true false) 5) (some false)
+#eval expectEq "right copy read, wrong value" (realizesAt (changedCopy false true) 5) (some false)
+#eval expectEq "copy the other target into x" (realizesAt (changedCopy true true) 5) (some false)
+
 /-- Keep the argument read and go straight to the resume point. The call
 row of the construct table requires entering the callee first. -/
 def bypassCall (L : Lowered) (j : Nat) (next : Pt → Control Pt) : Lowered :=
