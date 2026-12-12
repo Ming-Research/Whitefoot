@@ -55,7 +55,7 @@ theorem last_push (t : History) (e : Event) (r : Root) :
   rw [Array.size_push, List.range_succ, List.foldl_append, he, List.foldl_cons, List.foldl_nil]
   simp only [read, get_new]
   cases e with
-  | mk s k a => cases k <;> rfl
+  | mk s k a _ => cases k <;> rfl
 
 /-- A new event that neither binds nor invalidates the reference keeps
 validity. The index recorded for the binding is unchanged. -/
@@ -82,13 +82,13 @@ theorem valid_push {t : History} {r : Root} {i : Nat} {ts : List Place} {base : 
 
 /-- The same strand and origin label all events of one emission. -/
 def appendEvents (t : History) (s a : StrandId) (ks : List EvKind) : History :=
-  t ++ (ks.map fun k => (⟨s, k, a⟩ : Event)).toArray
+  t ++ (ks.map fun k => (⟨s, k, a, false⟩ : Event)).toArray
 
 @[simp] theorem append_nil (t : History) (s a : StrandId) : appendEvents t s a [] = t := by
   simp [appendEvents]
 
 theorem append_cons (t : History) (s a : StrandId) (k : EvKind) (ks : List EvKind) :
-    appendEvents t s a (k :: ks) = appendEvents (t.push ⟨s, k, a⟩) s a ks := by
+    appendEvents t s a (k :: ks) = appendEvents (t.push ⟨s, k, a, false⟩) s a ks := by
   apply Array.ext'
   simp [appendEvents]
 
@@ -167,7 +167,7 @@ theorem Tracked.set (h : Tracked o u t) {r : Root} {w : Option Held}
 
 theorem Tracked.bind (h : Tracked o u t) {r : Root} {x : Held} {ts : List Place}
     (hne : r ≠ .state o) (hx : x.targets = some ts) (ha : Away o ts x.base) :
-    Tracked o (u.setRoot r (some x)) (t.push ⟨s, .refBind r ts x.base, a⟩) := by
+    Tracked o (u.setRoot r (some x)) (t.push ⟨s, .refBind r ts x.base, a, false⟩) := by
   refine ⟨(Store.root?_setRoot_other u _ (Ne.symm hne)).trans h.empty, ?_⟩
   intro q y ys hq hy
   by_cases e : q = r
@@ -250,7 +250,7 @@ theorem Tracked.write (h : Tracked o u t) {p : Place} {x : Held} {acc : Access}
     (hne : p.root ≠ .state o) (hp : u.put p (some x) = some v)
     (hr : Records o (RowEvent.ofWrite acc p x)) :
     Tracked o v (appendEvents t s a ((RowEvent.ofWrite acc p x).map RowEvent.toEvKind)) := by
-  have ha := h.push (⟨s, .access acc, a⟩ : Event) (by simp)
+  have ha := h.push (⟨s, .access acc, a, false⟩ : Event) (by simp)
   cases hx : x.targets with
   | none =>
     have hv := ha.put hne (w := some x) (by rintro _ ⟨⟩; exact hx) hp
@@ -423,7 +423,7 @@ theorem finish {R : Realized C P Ty} {m m' : Machine P} {st : Strand P}
   let g := { f with point := n }
   let z := { st with steps := st.steps + 1, frames := g :: callers }
   have run : RunningFrame R.code R.env m' s z g :=
-    ⟨reach.tail step, ended, here, hp, hm, callers, rfl⟩
+    ⟨reach.tail (s := .strand s) step, ended, here, hp, hm, callers, rfl⟩
   obtain ⟨fn', k', b', a', _, point, body, input, _⟩ := stateAt_running real run
   have eqp : (fn, k) = (fn', k') := Option.some.inj (hk.symm.trans point)
   obtain ⟨ef, ek⟩ := Prod.mk.inj eqp
@@ -458,7 +458,7 @@ end of life has no destination to which to move that state.
 -/
 
 def NoReceiver : Pending → Prop
-  | .release .. => True
+  | .release .. | .drop .. => True
   | .endOfLife _ r => r = none
 
 def Jobs (ps : List Pending) : Prop := ∀ p ∈ ps, NoReceiver p
@@ -533,6 +533,23 @@ theorem Safe.write (h : Safe m) {d : Place} {x : Owned}
     | mk r path => cases path <;> simp [EvKind.ofWrite, RowEvent.ofWrite, Held.targets, RowEvent.toEvKind]
   · cases he
 
+/-- A return writes owned values in order. Each write preserves the
+tracking of references to objects that have yet to be created. -/
+theorem Safe.writeResults (h : Safe m) (ds : List Place) (vs : List Owned)
+    (he : writePairs m s [] (ds.zip (vs.map Held.owned)) = .ok m') : Safe m' := by
+  induction vs generalizing m ds with
+  | nil => cases ds <;> cases he <;> exact h
+  | cons v vs ih =>
+    cases ds with
+    | nil => cases he; exact h
+    | cons d ds =>
+      change writePairs m s [] ((d, .owned v) :: ds.zip (vs.map Held.owned)) = .ok m' at he
+      cases hw : lifecycleWrite m s [] d (.owned v) with
+      | error _ => simp [writePairs, hw] at he
+      | ok z =>
+        simp only [writePairs, hw] at he
+        exact ih (m := z) (ds := ds) (h.write hw) he
+
 theorem Safe.create (h : Safe m) {q : ObjId} {walk : Owned → List ObjId} {x : Owned} {d : Place}
     (he : Kernel.create m s [] q .shared walk x d = .ok m') : Safe m' := by
   unfold Kernel.create at he
@@ -602,11 +619,25 @@ theorem Safe.life (h : Safe m) {q : ObjId}
     | (cases he; done)
     | (cases he; exact ⟨(h.replace _ _).emit _ _ (by simp), by simp [Jobs, NoReceiver]⟩)
 
+theorem Safe.drop (h : Safe m) (s : StrandId) (act : ActId) :
+    Safe { (m.emit s (activationEnd m.store act)) with
+      store := (m.emit s (activationEnd m.store act)).store.dropActivation act } := by
+  have hs := h.emit s (activationEnd m.store act) (by
+    unfold activationEnd
+    split <;> simp)
+  exact ⟨hs.record, hs.strands, fun o ho => (hs.tracked o ho).drop act⟩
+
 theorem Safe.pending (h : Safe m) {st : Strand P} {p : Pending} {eff : List Effect}
     (hw : st.writes = []) (hj : Jobs (p :: st.pending))
     (he : pendingStep m st p = .next m' eff) : Safe m' := by
   have tail : Jobs st.pending := fun x hx => hj x (List.mem_cons_of_mem _ hx)
   cases p with
+  | drop act =>
+    simp only [pendingStep] at he
+    split at he
+    · cases he
+    · cases he
+      exact (h.drop st.id act).install hw tail
   | release q w =>
     cases er : Kernel.release w m st.id q with
     | error err => simp [pendingStep, er] at he
@@ -646,14 +677,6 @@ theorem Safe.call (h : Safe m) (s : StrandId) (act : ActId) (args : List (String
   simp only [Machine.emit, h.record, ↓reduceIte]
   exact ⟨rfl, h.strands, fun o ho => (h.tracked o ho).bindArgs act args (ha o ho)⟩
 
-theorem Safe.drop (h : Safe m) (s : StrandId) (act : ActId) :
-    Safe { (m.emit s (activationEnd m.store act)) with
-      store := (m.emit s (activationEnd m.store act)).store.dropActivation act } := by
-  have hs := h.emit s (activationEnd m.store act) (by
-    unfold activationEnd
-    split <;> simp)
-  exact ⟨hs.record, hs.strands, fun o ho => (hs.tracked o ho).drop act⟩
-
 theorem Safe.control (h : Safe m) {st : Strand P} {env : Env} {f : Frame P} {fs : List (Frame P)}
     {ctl : Control P} {accs : List Access} {eff e : List Effect}
     (hw : st.writes = []) (hp : st.pending = []) (hr : ctl.realizable = true)
@@ -692,7 +715,7 @@ theorem Safe.control (h : Safe m) {st : Strand P} {env : Env} {f : Frame P} {fs 
     · cases he
   case ret result =>
     have hd := h.drop st.id f.act
-    have ended : Safe (({m with ended := some (.owned (result.getD .unit))} : Machine P).emit st.id
+    have ended : Safe (({m with ended := some (.owned (result.head?.getD .unit))} : Machine P).emit st.id
         [.ended]) := by
       refine Safe.emit ?_ _ _ (by simp)
       exact ⟨h.record, h.strands, h.tracked⟩
@@ -702,12 +725,17 @@ theorem Safe.control (h : Safe m) {st : Strand P} {env : Env} {f : Frame P} {fs 
       repeat' split at he
       all_goals first | (cases he; done) | (cases he; exact ended) | (cases he; exact h.install hw hj)
     | cons g rest =>
-      simp only [applyControl, hw, List.isEmpty_cons, Bool.and_false, Bool.false_eq_true, ↓reduceIte] at he
+      have pairs : (if !f.dests.isEmpty then (f.dests.map st.reached).zip (result.map Held.owned)
+                    else []) = (f.dests.map st.reached).zip (result.map Held.owned) := by
+        cases f.dests <;> rfl
+      simp only [applyControl, hw, List.isEmpty_cons, Bool.and_false, Bool.false_eq_true,
+        ↓reduceIte, pairs] at he
       repeat' split at he
       all_goals first
         | (cases he; done)
-        | (cases he; exact hd.install hw hj)
-        | (cases he; exact (hd.write (by assumption)).install hw hj)
+        | (rename_i z hz
+           cases he
+           exact (hd.writeResults (f.dests.map st.reached) result hz).install hw hj)
   all_goals cases hr
 
 omit [DecidableEq Ty] in
@@ -739,7 +767,27 @@ theorem safe_reached {R : Realized C P Ty} (real : RealizesProgram R.code R.env 
     · simp [Machine.start, Strand.writes, Strand.reach, StrandReach.writeHolding, Jobs]
     · intro o _
       exact ⟨rfl, by simp [Machine.start, Store.root?]⟩
-  intro x y s path h step
+  intro x y src path h step
+  cases src
+  case host =>
+    obtain ⟨_, one, mode, _⟩ := reached_shape real path
+    exact (RunShape.no_production one mode step).elim
+  case terminate =>
+    simp only [stepAt] at step
+    split at step
+    · cases ht : R.env.inputs.termination with
+      | none => simp [terminateStep, ht] at step
+      | some ks =>
+        obtain ⟨k, status⟩ := ks
+        simp only [terminateStep, ht, h.record, ↓reduceIte] at step
+        split at step
+        · obtain rfl := Option.some.inj step
+          exact ⟨h.record, h.strands, fun o ho =>
+            (h.tracked o ho).push ⟨[], .hostTermination status, [], true⟩ (by simp)⟩
+        · cases step
+    · cases step
+  rename_i s
+  change stepBy R.code R.env x s = some y at step
   obtain ⟨z, eff, hs⟩ := stepBy_next step
   have eq : y = commit z eff := by
     unfold stepBy at step
@@ -1395,7 +1443,7 @@ def Protected (o : ObjId) (act : ActId) (name : String) (ts : List Place) (base 
 theorem write_valid {d : Place} {r : Root} {i : Nat} (hb : lastBind t r = some (i, ts, base))
     (hv : refValid t r = true) (ht : ∀ q ∈ ts, q.root ≠ d.root ∨ q = d)
     (hr : ∀ q, base = some q → q.root ≠ d.root) (s a : StrandId) :
-    refValid (t.push ⟨s, written d, a⟩) r = true := by
+    refValid (t.push ⟨s, written d, a, false⟩) r = true := by
   apply valid_push hb hv _ (by simp [last_push, written])
   intro ev he
   change some (.write d : InvEv Place Root) = some ev at he
@@ -1413,11 +1461,11 @@ theorem Protected.valid {r : Root} {i : Nat} (p : Protected o act name ts base)
     (hb : lastBind t r = some (i, ts, base)) (hv : refValid t r = true) (s a : StrandId) :
     refValid (createdTrace t s a o (Place.binding act name)) r = true := by
   let q : Place := ⟨.state o, []⟩
-  let t₁ := t.push (⟨s, .create o, a⟩ : Event)
+  let t₁ := t.push (⟨s, .create o, a, false⟩ : Event)
   have eq₁ : lastBind t₁ r = lastBind t r := by simp [t₁, last_push]
   have h₁ : refValid t₁ r = true := valid_push hb hv _ eq₁ (by simp [invEvOf])
-  have eq₂ : lastBind (t₁.push ⟨s, written q, a⟩) r = lastBind t₁ r := by simp [last_push, written]
-  have h₂ : refValid (t₁.push ⟨s, written q, a⟩) r = true := by
+  have eq₂ : lastBind (t₁.push ⟨s, written q, a, false⟩) r = lastBind t₁ r := by simp [last_push, written]
+  have h₂ : refValid (t₁.push ⟨s, written q, a, false⟩) r = true := by
     apply write_valid (eq₁.trans hb) h₁
     · intro x hx
       rcases p with ha | ⟨rfl, _⟩
