@@ -452,5 +452,14 @@ with zero overruns. The 260.82 s group gives an initial budget of
 330 s under the Windows rule. The Rust build maximum remains 199.85 s
 across the comparisons and implementation runs, giving 250 s.
 The Windows job missed the five-minute target by 12 s from job creation.
-The official workflow still needs to run from the candidate's definition
-with its own scope decision and full result dependencies.
+
+The maintainer dispatched the production workflow from `9796bf194`.
+Both host jobs passed. The Windows job ran on EPYC 7763, queued for 3 s
+and ran for 315 s, finishing 318 s after job creation and 333 s after the
+workflow was dispatched. Image construction took 10.77 s. Rust built in
+192.35 s, all 33 cases passed in 48.95 s and the links took 20.98 s.
+The 262.92 s group still gives a 330 s initial budget under the Windows
+rule. The verdict passed without an overrun, starting and finishing in
+the same second at the Actions API's precision. This dispatch omitted
+the call input, so Actions skipped result generation and upload.
+[Production run](https://github.com/Ming-Research/Whitefoot/actions/runs/49001192056)

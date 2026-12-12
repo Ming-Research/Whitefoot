@@ -174,7 +174,7 @@ linux-runtime-tsan              15         15         15         15          15 
 # comparison, giving the 10 s floor (time-budgets.md, "Windows host inventory
 # overrun").
 # The faster Rust build took at most 199.85 s, giving 250 s. The parallel
-# group took at most 260.82 s on EPYC 7763, giving 330 s (windows-io.md,
+# group took 262.92 s on EPYC 7763, giving 330 s (windows-io.md,
 # "Implementation validation, December 12, 2026").
 windows-llvm-mingw              -          -          -          -           -           -      25
 windows-clang-identity          -          -          -          -           -           -      10
