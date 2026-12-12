@@ -313,6 +313,7 @@ before the Rust build ended in both jobs. Group now excludes images.
 
 | Job | Layout | CPU | Setup | Images | Probes | Rust build | Cases | Links | Group |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|
+| 150622558831 | serial | 8573C | 12.70 | 7.12 | 56.31 | 146.93 | 36.55 | 17.30 | |
 | 150622558901 | after-one | 9V74 | 13.98 | 6.66 | 51.97 | 151.30 | 35.28 | 15.40 | 202.25 |
 | 150622558906 | after-two | 9V74 | 12.83 | 6.69 | 52.66 | 141.59 | 35.85 | 15.73 | 193.49 |
 | 150622558866 | native | 9V74 | 14.07 | 6.84 | 52.25 | | | | |
@@ -320,10 +321,12 @@ before the Rust build ended in both jobs. Group now excludes images.
 
 | Layout | Result job | Queues | Runner durations | Windows | From start | From creation | Usage |
 |---|---|---|---|---:|---:|---:|---:|
+| serial | 150623992808 | 2, 3 | 297, 7 | 297 | 307 | 309 | 304 |
 | after-one | 150623720632 | 2, 3 | 242, 5 | 242 | 251 | 253 | 247 |
 | after-two | 150623663585 | 2, 3 | 231, 5 | 231 | 239 | 241 | 236 |
+| split | 150623942429 | 3, 2, 2 | 92, 287, 5 | 287 | 294 | 296 | 384 |
 
-Both later starts and the split ran the reference's 33 passing names,
+All four layouts ran the reference's 33 passing names,
 three links and native controls. Both later starts finished within
 every stage budget. On the same model the reference in A took 495 s
 from creation and occupied runners for 490 s. The later starts saved
@@ -335,3 +338,32 @@ The split program job spent 25.57 s installing llvm-mingw against 25 s.
 It ran the same pinned installation before any checks or compilation,
 on a fresh machine. The extra job repeats that installation. Treat the
 overrun itself as runner variance and include it in both totals.
+
+## Recommendation
+
+Use one machine. Build the native images first with Make on every
+available processor. Overlap the remaining native checks with the
+program build, cases and links. Keep the selected Cargo settings for
+all three commands and the two test threads for execution. The two
+later starts in C finished 56 and 68 s before the serial control.
+The control ran on a different model. The reversed same-machine
+trials establish a gain from overlap for the earlier schedule, not
+the exact gain after moving the image build. In C the split and both
+later starts used the same CPU model. The split took 43 and 55 s
+longer respectively and cost 137 and 148 more runner seconds.
+
+The cost of one job is that the two chains share a log and need an
+explicit join. Keep the same stage names, isolated shells, separate
+budget records and a check of both return codes as in the failure
+controls. No transfer of built products or new runner is needed.
+
+For implementation, apply the Windows rule in `.github/time-budgets.txt`
+to the measured maxima. A 9.87 s image build at the new worker count
+still gives 15 s. The longest Rust build with the chosen settings,
+199.85 s, gives 250 s in place of 400 s. For the new parallel group the
+two exact samples alone give 255 s from 202.25 s, both on the 9V74.
+Include the slower 7763 parallel sample of 250.61 s in the starting
+estimate, giving 315 s. That sample included the image build in the
+overlap. The estimate is provisional until the installed group runs
+on more hosts. The stage limits remain independent of this group
+limit. None of these estimates requires a raise.
