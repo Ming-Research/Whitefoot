@@ -1804,7 +1804,9 @@ injectivity where declared. A type with a range kind has an
 injective slot map (the rows `arrayConst`, `arrayRuntime`, `slotsConst`,
 `slotsRuntime` and `runSlice`, origin `range`, and `paged` and `runPaged`,
 origin `run`). So do a type with a positive page size (`paged`) and a run of
-segments (`segments`), whose segment extents also lie within its `len`.
+segments (`segments`), whose segment extents lie within its `len` on a
+shaped run and stay fixed across slot edits (see "A segment selected
+after a loop summary" below).
 The final clause separates primitive and handle types (item 942): no primitive type
 is a handle [TYPE-1], since a primitive type is one of the eleven keyword
 types and none holds a handle; `scopesClosed` and `resultsLandDead` read a
@@ -3085,7 +3087,7 @@ Can a call pass a segment through a loop-carried reference and lose the
 cover of a later write? `boundedIn` refuses a segment in the known path.
 For a cover, `Loc.boundedAt` tests the anchor. The segment added to the
 suffix by `resolve` is still evaluated by `resolvePlace` at the call.
-`LawfulCells` bounds each successful extent independently. REF-4 and
+Before #1083, `LawfulCells` bounded each successful extent independently. REF-4 and
 OP-4 of the draft select elements between the boundaries of the run.
 
 Keep the code and actual arguments fixed. Let the loop choose between
@@ -3145,8 +3147,8 @@ other table by the first replacement in the run. The negative test
 retains the missing second witness to identify the failure this law
 excludes. The requirement on the fixed table is still both witnesses.
 
-The selected correction is to add the law to the segmented type
-clause of `LawfulCells`. For each successful `Owned.setAt`
+The segmented type clause of `LawfulCells` now requires the law.
+For each successful `Owned.setAt`
 on `Layout.slots :: j :: rest`, every index must give the same
 `segmentExtent` before and after the edit, including an absent result.
 `Store.put` uses this operation for replacement and removal below a
@@ -3155,12 +3157,24 @@ temporarily fails `windowShaped`. It permits replacing the entire run
 with one having different boundaries. Requiring equal extents for all
 runs with equal lengths would lose that distinction.
 
-At `8ef83b922` the fixture proves the law separately and both tables
-satisfy the old shared premise. The regression for #1083 must distinguish
-the tables using `LawfulCells` itself. The changing table must fail on
-the first element replacement, while the fixed table must satisfy all
-the laws and retain both witnesses. Part L3 owes the new clause once
-for the type table supplied to `RealizesProgram`.
+On `50346a0fb`, [run 49004983816](https://github.com/Ming-Research/Whitefoot/actions/runs/49004983816)
+failed at the assertion `¬ LawfulCells (table true)`. The proof that both
+tables met the old premise reduced the goal to `False`.
+On `f8a7f7d8c`, [run 49005589816](https://github.com/Ming-Research/Whitefoot/actions/runs/49005589816)
+passed proof and static. `SegmentCall.extentBound` proves the original
+bound for both tables independently. `fixedLawful` proves the shared
+premise for the fixed table, and the call still covers both writes.
+`movingNotLawful` applies `LawfulCells.segmentExtent_setAt` to the first
+replacement, from `[0, 0]` to `[1, 0]`. Segment zero changes from
+`[0, 1)` to `[0, 0)`, excluding that table. The same run still exhibits
+the missing second witness. Part L3 owes the new clause once for the
+type table supplied to `RealizesProgram`.
+
+The model libraries passed `StandardAxioms`. For the separate fixture
+library, [the proof job](https://github.com/Ming-Research/Whitefoot/actions/runs/49005589816/job/150732295521)
+reported the transitive dependencies with `#print axioms`. `lenFromFirst`
+used only `propext` and `lenKept` also used `Quot.sound`. `extentBound`,
+`fixedLawful` and `movingNotLawful` used those two and `Classical.choice`.
 
 This comparison isolates one missing fact about a selector. To lift it
 to the call, #1148 still has to establish which edits can reach each

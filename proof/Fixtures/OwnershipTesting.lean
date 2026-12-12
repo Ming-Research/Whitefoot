@@ -872,12 +872,6 @@ private theorem movingNotLawful : ¬ LawfulCells (table true) := by
 #eval expectEq "unstable cell loses coverage only after changing the first element"
   (witnesses true) (some (true, false))
 
-#print axioms extentBound
-#print axioms lenFromFirst
-#print axioms lenKept
-#print axioms fixedLawful
-#print axioms movingNotLawful
-
 end SegmentCall
 
 /-- Bind r to x.0, then to y.0. Replacing x leaves the latter reference valid. -/
