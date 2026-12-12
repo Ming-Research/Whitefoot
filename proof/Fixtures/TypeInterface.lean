@@ -350,8 +350,9 @@ private def arraySignature (result : Bool) : FnSigW :=
 
 private def supplyArray (result : Bool) : ItemView :=
   let sig := arraySignature result
-  .decl (fnView "supply" { generics := [{ name := "n", kind := "const", ty := tyP "u64" }],
-                           params := sig.params, results := sig.results } [] (cat 60 70))
+  .decl (fnView "supply" {
+    generics := [{ name := "n", kind := "const", ty := tyP "u64" }],
+    params := sig.params, results := sig.results } [] (cat 60 70))
 
 -- In apply the only subtraction occurs in the function parameter's signature.
 private def formalScope (result : Bool) : NameScope :=
@@ -401,5 +402,36 @@ private def nestedScope (width : String) : NameScope :=
   let sc := nestedScope "u16"
   (sc.d.constArgs sc).flatMap (fun (c, t, pt, s) => const1Faults sc c t pt s) ==
     [(.semantic, condRej "CONST-1" 3 (cat 32 56) ["n", "u8", "u16"])]
+
+-- An unused binding checks its own application and its selected function
+-- at different sites. The same literal fits only the first receiver.
+#guard
+  let arg : TyW := [.const { left := .num 256 }]
+  let iface := ifaceView "I" [{ name := "run", site := cat 10 12, sig := {} }]
+    (cat 2 9) [{ name := "n", kind := "const", ty := tyP "u16" }]
+  let helper := fnView "helper" { generics := [
+    { name := "k", kind := "const", ty := tyP "u8" }] } [] (cat 15 20)
+  let b := bindingView "Chosen" "I" [arg]
+    [{ member := "run", fn := here "helper", site := cat 32 48, targs := [arg] }] (cat 21 30)
+  let p := constructed [.decl iface, .decl helper, .decl b]
+  let sc := NameScope.of fixtureParams l3Fixture p bundleModule constructedFile b
+  (b.constArgs sc).map (fun (_, t, _, s) => (t, s)) ==
+    [(some (.int 16 false), cat 21 30), (some (.int 8 false), cat 32 48)] &&
+  (b.constArgs sc).flatMap (fun (c, t, pt, s) => const1Faults sc c t pt s) ==
+    [(.semantic, condRej "CONST-1" 4 (cat 32 48) ["256", "256", "u8"])]
+
+-- Both forms put the arguments directly after the nominal's name.
+#guard
+  let args : List TyW := [[.const { left := .num 255 }]]
+  let tag : DeclView := {
+    kind := .struct, name := "Tag", site := cat 2 9,
+    header := { generics := [{ name := "k", kind := "const", ty := tyP "u8" }] } }
+  let call : CallW := { callee := here "Tag", site := cat 24 32, bare := args }
+  let d := fnView "f" {} [
+    stmt (.call call) (cat 23 33),
+    stmt (.letDestr (here "Tag") args [] false (place "x" (cat 46 47)) true) (cat 35 48)] (cat 12 20)
+  let sc := NameScope.of fixtureParams l3Fixture (constructed [.decl tag, .decl d]) bundleModule constructedFile d
+  (d.constArgs sc).map (fun (_, t, pt, s) => (t, pt, s)) ==
+    [(some (.int 8 false), some 0, cat 24 32), (some (.int 8 false), some 1, cat 35 48)]
 
 end Kernel.Modules.Fixtures
