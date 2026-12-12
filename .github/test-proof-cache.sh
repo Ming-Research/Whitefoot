@@ -71,11 +71,14 @@ kept=(
     "lib/lean/whitefoot_x2dproof_Whitefoot_OpRows.$shared"
     lib/lean/Whitefoot/A.B.olean
     ir/Whitefoot/A.B.setup.json
+    "lib/lean/whitefoot_x2dproof_Whitefoot_A_x2eB.$shared"
+    "lib/lean/whitefoot_x2dproof_Whitefoot_A_x2eB.$shared.trace"
 )
 gone=(
     lib/lean/Whitefoot/Keep.Gone.olean
     ir/Whitefoot/Keep.Gone.setup.json
     "lib/lean/whitefoot_x2dproof_Whitefoot_Keep_x2eGone.$shared"
+    "lib/lean/whitefoot_x2dproof_Whitefoot_Keep_x2eGone.$shared.trace"
 )
 for artifact in "${kept[@]}" "${gone[@]}"; do
     if [ ! -f "$build/$artifact" ]; then
