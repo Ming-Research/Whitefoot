@@ -71,10 +71,14 @@ fn check(case: &Case, cache: &BuildCache, spelling: Spelling) {
             root.join("..").join(name)
         }
     };
+    check_module_case(&case.id, &root, cache, limits);
+}
+
+fn check_module_case(id: &str, root: &Path, cache: &BuildCache, limits: CompilerLimits) {
     let graph = form_module_program_graph(&root.join("modules.wfg"), limits)
-        .unwrap_or_else(|failure| panic!("{}: {failure:?}", case.id));
-    let sources = discover_module_sources(&root, &graph)
-        .unwrap_or_else(|failure| panic!("{}: {failure}", case.id));
+        .unwrap_or_else(|failure| panic!("{id}: {failure:?}"));
+    let sources = discover_module_sources(root, &graph)
+        .unwrap_or_else(|failure| panic!("{id}: {failure}"));
     let inputs = sources
         .iter()
         .map(|source| {
@@ -83,7 +87,7 @@ fn check(case: &Case, cache: &BuildCache, spelling: Spelling) {
         })
         .collect::<Vec<_>>();
     if let Err(failure) = check_module_program_with_cache(&graph, &inputs, limits, cache) {
-        panic!("{}: {failure}", case.id);
+        panic!("{id}: {failure}");
     }
     for entry in graph.entries() {
         entry_verdict(
@@ -94,7 +98,7 @@ fn check(case: &Case, cache: &BuildCache, spelling: Spelling) {
             Some(cache),
             &[],
         )
-        .unwrap_or_else(|failure| panic!("{}: {failure}", case.id));
+        .unwrap_or_else(|failure| panic!("{id}: {failure}"));
     }
 }
 
@@ -144,13 +148,28 @@ fn coverage(case: &Case, directory: &Path) -> Coverage {
 #[test]
 #[should_panic(expected = "stor8-neg-entry-closure-allocates: entry small rejected")]
 fn fails_when_a_named_entry_is_rejected() {
-    // The module checks pass. Only the entry's no-heap requirement rejects.
     let case = corpus::load()
         .into_iter()
         .find(|case| case.id == "stor8-neg-entry-closure-allocates")
         .expect("the composition rejection case is in the manifest");
+    let source = case.module_root().expect("the case has a module graph");
     let directory = crate::programs::support::fixture_directory();
-    let _ = coverage(&case, directory.path());
+    let root = directory.path().join("program");
+    std::fs::create_dir(&root).expect("create the module program directory");
+    for record in ["module.wfm", "main.wf"] {
+        std::fs::copy(source.join(record), root.join(record)).expect("copy the module record");
+    }
+    // The first entry accepts the same function that the second rejects.
+    std::fs::write(
+        root.join("modules.wfg"),
+        "pkg: [std::process];\n\n\
+         entry ordinary = pkg::main;\n\n\
+         entry small = pkg::main {\n  no_heap;\n}\n",
+    )
+    .expect("write the two-entry module graph");
+    let cache = BuildCache::open(&directory.path().join("cache"), [0x5b; 32])
+        .expect("the receipt cache opens");
+    check_module_case(&case.id, &root, &cache, CompilerLimits::default());
 }
 
 /// [MOD-8] every analysis of every accepted case builds a key that ignores
