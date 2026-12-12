@@ -11,7 +11,8 @@ item, 821, corrected `ReleasedExactlyOnce` and the shared definitions it rests
 on before any block had proved against them, and merged without block H's
 proofs (item 821's `land-shared-first`, option 1), so that blocks D, E and F
 prove against the corrected statements from their start. Item 942 gives
-block H its trace proof and the statements joining its four parts. This note
+block H its trace proof and the statements joining its four parts. Item 1038
+proves the handle count under the row, walk and frame premises below. This note
 gives each block what it proves, what it may take as a premise and where it
 writes, and records the corrections and their instances. It is a design
 record of the day it names; it is deleted with `spec/next/` at the switch
@@ -37,7 +38,7 @@ other.
 | E | 818 corrected its statements; 926 and 927 prove them | `Joins.lean` (926), `Exits.lean` (927) | `StartAgrees`, `EdgeKeepsAgreement` (926), with `EdgeKeepsAgreement`'s text as items 818 and 821 changed it (below); `ScopeExitStepAgrees`, `OwedStepAgrees` (927) | B's and C's; `ScopeExitStepAgrees` also D's `RowEventsAgree` and F's `SuspendedFramesAgree` |
 | F | 819, 929, 930 and 931, as "Block F's parts" below gives; item 928 delivers the block to item 814 | `Calls.lean` and one file per part | `SuspendedFramesAgree`, `CreateKeepsSuspended` (item 920 stated it; item 1082 proves it beside `SuspendedFramesAgree`), `CallEntryAgrees`, `ReturnAgrees`, `OtherStepsAgree`, `WritesUnderRow`, `EffectCover`, `CallAliasing` | as "Block F's parts" gives; `EffectCover` reads each function's declared row (`Body.row`) and `CallAliasing` each call's written paths, both through `RealizesProgram`'s premises `rowsCover` and `writesFromRows`, part L6's (item 494) |
 | G | 820, 933 and [the seven parts starting with 934](#the-remaining-parts-of-block-g) | `Consequences.lean`, `NodeAcceptance.lean` and one file per follow-up | `ConsumedNotReused`, `ValidReferenceExists`, `HeaderSummaryCovers`, `StaticValidityIsRefValid`, `ResolveAgreesWithConcretize`, `NoHoleObserved`, `RangeLenIsDifference`, `NoReferenceInValues`, `ReleaseFixedPerEdge`, `ReleaseWalkOrder` | `FramesAgree` and B's, with the internal dependencies below |
-| H | 942, 1037, 1038 and 1039, grouped in 1036 | [Block H's parts](#block-hs-parts) | `ReleasedExactlyOnce` and the count for `StepsFaithful.counted` | `ReachableFrames`, D's `RowEventsAgree`, E's `EdgeKeepsAgreement` and part L1's `ReachableWellFormed` (item 777) |
+| H | 942, 1037, 1038 and 1039, grouped in 1036 | [Block H's parts](#block-hs-parts) | `ReleasedExactlyOnce` and the count for `StepsFaithful.counted` | `ReachableFrames`, D's `RowEventsAgree`, E's `EdgeKeepsAgreement`, F's `SuspendedFramesAgree` for the count and part L1's `ReachableWellFormed` (item 777) |
 | Z | 814 | a closing file of its own | `FramesAgree`, then every statement above unconditionally | all of the above |
 
 Item 816 first held block C. Its research found the pass over a body and
@@ -1848,7 +1849,7 @@ parts' statements. C1 to C5 follow the order in `ReleasedExactlyOnce`.
 | --- | --- | --- | --- |
 | 942 | `Handles.lean` | C1 and C3, and `releasedExactlyOnce_of_obligations` | The trace uses realization, reachability and `ReachableWellFormed`. The composition also takes the frame, row, edge and three remaining obligations. |
 | 1037 | `ReleaseOwners.lean` | `Realized.ScopeAndReturn` gives C4 and C5 | Run premises, the three construct facts and the common inputs below |
-| 1038 | `HandleCount.lean` | `Realized.CountHandles` gives the count at every passed machine | `Realized.Reached`, `RowsKeepHandles`, `ExitsWalkTheirType` and the common inputs |
+| 1038 | `HandleCount.lean` | `countHandles_of_suspended` proves `Realized.CountHandles` at every passed machine | `SuspendedFramesAgree`, `Realized.Reached`, `RowsKeepHandles`, `ExitsWalkTheirType` and the common inputs |
 | 1039 | `TerminalHandles.lean` | `Realized.TerminalHandles` gives C2 | The inputs of 1037, its row conclusions, the count throughout the run and `ReleaseTrace` |
 
 The common inputs of the last three parts are `ReachableWellFormed`,
@@ -1873,7 +1874,45 @@ The equality gives C1. A release that frees allocations emits its consume
 and free together in that order on one strand. Appending such a pair or
 any list with no free preserves C3, including during pending work.
 
-The remaining arguments proposed for items 1037 to 1039 are as follows.
+Item 1038 proves `HandleCount.invariant_of_reached` by induction on successful
+steps. For every identity, even an absent one, the outstanding count equals
+its multiplicity in the store plus its multiplicity in the exit status.
+The single running strand carries no result or holding and has begun no
+atomic statement. Thus `HandleCount.counted` gives `HandlesCountedIn`.
+`counted_of_reached` applies it at every prefix. The proof retains the
+`EdgeKeepsAgreement` argument of `Realized.CountHandles` but needs no edge
+argument once it has agreement at reached machines.
+
+`RowsKeepHandles` accounts for the post-row store and the handles the
+control carries. Calls bind arguments in a fresh activation. A creation
+stores its input as the new object's state and writes one fresh handle.
+The machine guards a return against discarding handles with the activation
+or an unreceived result. A return from the entry puts its result in the
+exit status. Conjunct 7 of frame agreement rules out displacing a handle
+at a result destination. Creation uses `RowEventsAgree` for the running
+frame. Return uses block F's `SuspendedFramesAgree` after the row to
+find the destination in the waiting frame of its activation. This last
+premise is outside `Realized.CountHandles`, so supplying it gives the
+count argument of `releasedExactlyOnce_of_obligations` unchanged.
+
+`HandleCount.Ready` relates each pending release to the store after the
+preceding releases. `ExitsWalkTheirType` establishes it at a scope exit.
+An end of life can insert another release of a whole state root. Clearing
+a whole root preserves the condition on the remaining queue. Without a
+holding, a row cannot write a shared state, so the creation's walk still
+applies when that state is released.
+
+For a fitting value, `release_visits` proves that its walk visits exactly
+the handle identities it contains. For a window this uses the occupied
+slot membership check in `windowShapedExcept`. Logical indices may revisit
+a slot. In this fragment only creation issues a handle, always for a fresh
+identity, so the outstanding count is at most one. The store equality
+bounds each multiplicity in the value by one, and successful `endHandles`
+bounds each multiplicity in the walk by one. Hence membership gives equal
+counts (`removed_count`) without an injectivity premise. This bound relies
+on the absence of controls that share an existing object.
+
+The remaining arguments proposed for item 1037 are as follows.
 
 - C4 and C5 speak of the row's result, and the machine after the step exists
   only if `stepInTurn` allows it, so they need block D's `RowEventsAgree`
@@ -1886,24 +1925,6 @@ The remaining arguments proposed for items 1037 to 1039 are as follows.
   a transfer's holds no value in an argument temporary. Only a self-tail call
   writes one, its node goes on only to a transfer (`tailCallsTransfer`), and
   the transfer consumes them all.
-- C2 needs `HandlesCountedIn` for realized runs, the realized-run case of the
-  count part L12's `StepsFaithful.counted` takes: rows by `RowsKeepHandles`,
-  calls and creations by what the control carries, returns by the machine's
-  refusal to drop an owner, a control's write by conjunct 7's second clause,
-  releases by `ExitsWalkTheirType`. Beside it: an object's state is not
-  written after its creation (a write under a `.state` root needs a holding);
-  a live object with no handle owes its end of life, and a dead object's state
-  has been consumed once no release is owed; a state holds only handles of
-  objects created before it; object ids are fresh (`ReachableWellFormed`).
-- An object's end of life walks its state with its creation's walk
-  (`CreationsWalkTheirType`), and realization fits the created value
-  (`fitsTy`). To conclude that `releaseWalk` ends exactly a fitting
-  window's handles, account for the slots visited and their multiplicities.
-  `LawfulSubscripts` gives injectivity only where the cell says
-  `injective`. Neither the count nor the terminal interface assumes
-  a permutation for every creation walk. Investigate whether the slot
-  membership check of `windowShapedExcept` and successful `endHandles`
-  suffice. A further premise would need a failing instance on the model.
 
 ### Handles at termination (#1039)
 
