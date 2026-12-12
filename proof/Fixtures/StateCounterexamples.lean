@@ -3507,6 +3507,38 @@ def subVal (i : Nat) :=
 #guard !rangeAt cx parentState (subVal 0) machine "s" "length" "xs" [] refTy subslice (lit 1)
 #guard !(formSlice subslice 1).formedIn operands
 
+-- The first offset of a subrange updates the second physical element.
+-- The outer descriptor and the first element keep their old contents.
+def withChild := (parentState.perform child).perform (.lit "nine" (u 9) u64)
+def storeNine : Act cx := .through "s" [.index "i0"] (.value "nine") "write"
+def changed : ArrivalAt cx :=
+  { machine with store := storeOf [("xs", .owned (storage 9))] }
+def written := withChild.perform storeNine
+
+#guard withChild.WellFormed && storeNine.formedIn withChild && covers withChild machine (subVal 1)
+#guard (machine.store.put (slot 1) (some (o 9))).any fun s =>
+  sameHeld (s.get? (pl "xs")) (changed.store.get? (pl "xs"))
+#guard covers written changed (subVal 1)
+#guard sameHeld (contentIn (evalAll cx (subVal 1) written) "write?0") (some (.owned (storage 9)))
+#guard !(Act.through "s" [] (.value "nine") "whole").formedIn withChild
+
+-- Compare a mapped selection with the frame of the reference. This
+-- uses the checked rewrite for all three operations on the selection.
+def named (c : Capture) := (operands.perform (formSlice c 1)).perform (.declare "r" "r" "r" "binding")
+def mappedAt (st : Cx) (v : SValuation) (i : Int) (term : Term) : Bool :=
+  let (t, m) := st.valuesFor ["r"]
+  let f := frameOf cx t (evalAll cx v t) machine.entry machine.store machine.history
+  let s := Stated.rel (.cmp .eq term (lit i))
+  (s.checkedValues cx m).any fun body => decideStated cx.toRelSetting f body
+
+#guard [left, right].zipIdx.all fun (c, i) =>
+  mappedAt (named c) (witnessFor [slot i] 1) 1 (len (deref "r"))
+#guard [left, right].zipIdx.all fun (c, i) =>
+  mappedAt (named c) (witnessFor [slot i] 1) (if i == 0 then 3 else 7) (atOffset 0)
+#guard !(Term.toValues ((named right).valuesFor ["r"]).2 [] (atOffset 1)).definedIn cx.toRelSetting
+  (let t := ((named right).valuesFor ["r"]).1
+   frameOf cx t (evalAll cx (witnessFor [slot 1] 1) t) machine.entry machine.store machine.history)
+
 end EqualExtents
 
 /-! ## An unused range and a write through another parameter
