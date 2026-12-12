@@ -120,7 +120,7 @@ _check-static:
 .PHONY: _check-unit
 # Keep the cold hosted build, libtest listing and exact run on the same
 # optimized profile without paying for local ThinLTO on each Linux part.
-ifeq ($(GITHUB_ACTIONS):$(RUNNER_OS),true:Linux)
+ifeq ($(RUNNER_ENVIRONMENT):$(RUNNER_OS),github-hosted:Linux)
 ifneq ($(SHARD),all)
 _check-unit: export CARGO_PROFILE_GATE_LTO := off
 endif
