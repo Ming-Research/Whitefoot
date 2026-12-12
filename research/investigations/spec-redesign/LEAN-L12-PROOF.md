@@ -1413,7 +1413,7 @@ potential mark or an operation with no contribution. No join event is needed.
 owner. #1034 keeps the field witness of section 4, corrects the shared
 premise and proves the composition and first-step implication conditional
 on the statements below and, for the first step, the ordinary step and
-place statements. The five proofs are open. Each can proceed from the
+place statements. The five rows are open. Each proof uses the
 statements in `ConcurrencyLemmas.lean`. Only the single-child statement
 enters another of the five, as a premise of the ordered replay.
 The files are under `proof/Whitefoot/ConcurrencyProof/`.
@@ -1446,9 +1446,8 @@ the join nor the first-step proof takes the prefix induction as a premise.
 Section 8 keeps the five statements and the join open until their
 unconditional proofs are available.
 
-**A launch selected by a read (#1127).** This is an argument from the
-definitions and a proposed proof, without a Lean check. The question is
-whether the two invocations of `execRow` reach the same `overlap`.
+**A launch selected by a read (#1127).** The question is whether the
+two invocations of `execRow` reach the same `overlap`.
 `MemberSite.Occurs` gives only the actual invocation. In
 `proof/Whitefoot/Step.lean`, a read, consumption or claim chooses the
 rest of the row from the value it sees. Equal frames alone leave that
@@ -1493,24 +1492,25 @@ this pair. Proving separation of the two resolved places would violate
 `SeparationSound`, so `PermittedChoice` and the remaining premises
 cannot all hold. This trace gives no counterexample to the statement.
 
-**Proposed implication.** Keep `MemberJoinLaunch` as written. Both inputs
-below come from the surrounding member proof in `ConcurrencyLemmas.lean`
-and remain open in `theorems.txt`.
+**Conditional launch correspondence.** `JoinLaunch.lean` takes two
+statements from `ConcurrencyLemmas.lean` as explicit arguments.
 
 ```lean
 theorem memberJoinLaunch_of (restrict : MemberFactsRestrict)
     (places : MemberPlacesStable) : MemberJoinLaunch
 ```
 
-Restriction (#1133) and protection (#1032) precede the finite-prefix
-induction. Neither statement assumes join transfer. Under section 8 the
-conditional proof leaves the launch row open. Proving these inputs again
+Restriction (#1133) is proved by `memberFactsRestrict`. Protection
+(#1032) remains open. Neither statement assumes join transfer.
+Under section 8 the conditional proof leaves the launch row open.
+`proof/Fixtures/MemberSteps.lean` passes the implication's result to
+`memberJoinTransfers_of`. Proving these inputs again
 inside the launch proof would repeat the treatment of object cleanup in
 earlier prefixes and of outside writes through references and handles.
 The waiting-target conclusion of protection only concerns reductions.
-Use the running conclusion at `b.before` as follows.
+The proof uses the running conclusion at `b.before`.
 
-1. Concatenate the actual launch and its suffix to witness
+1. `launch` concatenates the actual launch and its suffix to witness
    `PassesThrough` and restrict the endpoint facts. The committed
    launch gives an unended machine and an incomplete starter there.
    Keep the supplied `start`. Invert its birth step on the newly added
@@ -1518,25 +1518,25 @@ Use the running conclusion at `b.before` as follows.
    appended suffix described in point 5. Recover its outer site, index
    bound and nonempty id, keep membership through later steps, and apply
    `MemberSite.unbarred` at that outer site to obtain the proved obligations.
-2. Apply `ObligationsSound` along the supplied solo path. Its successful
+2. `alone` applies `ObligationsSound` along the supplied solo path. Its successful
    rows cannot end execution by `Control.waits`, and the last return
    of a non-root strand cannot end execution. At the pause the equal
    filtered queues and the solo head condition force an empty queue.
    The frames agree and the strand runs. The non-stuck guarantee,
-   absence of exhaustion and open orders give a committed solo step
-   before identifying its control. Row events are emitted before the
+   absence of exhaustion and open orders give `soloStep` a committed
+   step before comparing controls. Row events are emitted before the
    control and retained in `stepEvents` with recording on.
 3. Each solo row access is a `MemberNeeds` place. Use admission for
    held state, `SoloRow` and `HandleSources` for frozen selections and
    live private words, and the ordinary storage clause for bindings
-   and constants. Apply protection at the pause. Compare the two
-   successful rows by induction, keeping equal lookups for the remaining
+   and constants. `common` applies protection at the pause. `rowControl`
+   compares successful rows by induction, keeping equal lookups for the remaining
    solo operands. For a paired update, a write at or above the operand
    supplies the new subtree, a descendant write edits equal subtrees
    identically, and a disjoint write preserves the lookup. The first different
    operand is thus impossible even after earlier writes in this row.
    The common control fixes the entries, arguments, cells and continuation.
-4. For both paths keep a machine invariant independent of the choice
+4. Both paths preserve `Valid`, a machine invariant independent of the choice
    of overlap. Each strand id, frame origin and live activation origin
    is empty or has the form `o ++ [i]` with `i < (counts o).started`.
    Each frame origin extends its strand id and each populated binding
@@ -1546,7 +1546,7 @@ Use the running conclusion at `b.before` as follows.
    the solo path. The activation-number bound in `ReachableWellFormed`
    alone permits activation zero even at an unused origin, since
    `Counts.acts` defaults to one in `Strand.lean`.
-5. Prove an indexed description of each launch function by induction on
+5. `started` and `ordered` describe each launch function by induction on
    its entries, independently of the machine invariant. For an origin
    `o` with initial started count `d` and first member index `k`, entry
    `j` adds id `o ++ [d + j]` with key index `k + j`. Describe the entire

@@ -204,6 +204,14 @@ the replayed values at child boundaries to the actual column of copies.
 and `MemberFacts` at the committed successor. These implications leave
 the join itself open in the table.
 
+`ConcurrencyProof/JoinLaunch.lean` gives the launch implication
+`memberJoinLaunch_of` from `MemberFactsRestrict` and `MemberPlacesStable`.
+The isolated step supplies the accesses to protect before comparing
+the rows. This covers entries and arguments selected by reads, even
+after earlier writes in the row. Each entry's index identifies both
+its strand and its in-order frame. With no entries the continuation
+is on top immediately. The launch row still needs the place proof.
+
 `ConcurrencyProof/MemberPrefixes.lean` derives `MemberPrefixesMatch`
 from `MemberPrefixPositions`. `ConcurrencyProof/MemberRestrict.lean`
 proves `MemberFactsRestrict`, the induction's premise that the same
