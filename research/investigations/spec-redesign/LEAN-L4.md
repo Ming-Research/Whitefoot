@@ -1699,6 +1699,18 @@ overwrite examples at execution. Their graph already fails
 `resultsLandDead`. The step's check now covers just the primitive case,
 preserving the independent evidence for the graph requirement.
 
+Can an indirect write reach the storage of a reference binding itself
+[REF-1, OWN-17]? In `swapThroughCover`, the two backedges project
+different fields of a pair of handles. Compare taking the referent
+step before the projections with projecting from the binding directly.
+For each graph, run the exchange at (0, 4) with the first write to the
+selected field, then with only that write redirected to the reference
+binding. The machine takes neither backedge. Check agreement on entry,
+the actual handle after the write and the control's releases. If the
+program and step premises both hold while `rowOwnership` fails, matching
+the root of a resolved location alone cannot establish that it is
+owned by a live binding.
+
 ### Block E's corrections (#818)
 
 Block E's research found twelve programs the model accepts, each run through

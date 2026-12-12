@@ -4505,6 +4505,64 @@ def boxBeforeUpdate : Lowered :=
 #eval expectEq "a box awaiting overwrite by a copying update" (firstUnrealized boxBeforeUpdate)
   (some "function 0 node 0: what it leaves")
 
+/-! ### Projecting a field from the reference binding itself [REF-1, OWN-17]
+
+Two backedges bind `r` to different fields. With the referent step they
+contribute a cover of `slots`. Without it they contribute a cover of
+`pair`, the reference variable. The run takes the exit on the first
+visit, with `r` still naming field 0. As for `headSwap`, supply the row
+for the exchange. Vary only the destination of its first write. -/
+
+def swapThroughCover (throughRef writeBinding : Bool) : Lowered :=
+  let field := fun i => if throughRef then via "pair" [.field i] else at_ "pair" [.field i]
+  { prog := [{
+      locals := [("x", "Shared", .own), ("y", "Shared", .own), ("slots", "RingSlots", .own),
+        ("pair", "RingSlots", .ref), ("r", "Shared", .ref)],
+      nodes := [
+        nd [.share "x" (.leaf (lit (u 0))) "u64"] [1],
+        nd [.share "y" (.leaf (lit (u 1))) "u64"] [2],
+        nd [.init "slots" (.agg false 0 [mv (B "x"), mv (B "y")]),
+          .formRef "pair" (B "slots"), .formRef "r" (at_ "slots" [.field 0])] [3],
+        nd [] [4, 5, 6],
+        nd [.swap (via "r") (at_ "slots" [.field 1])] [7],
+        nd [.formRef "r" (field 0)] [] (some 3),
+        nd [.formRef "r" (field 1)] [] (some 3),
+        nd [.scopeExit [["x", "y", "slots", "pair", "r"]]] [8],
+        nd [retStatus 0] []] }],
+    patch := [((0, 4), fun _ =>
+      let root := Place.binding ([], 0)
+      let p := (root "slots").below [0]
+      let q := (root "slots").below [1]
+      let dest := if writeBinding then root "pair" else p
+      .read (root "r") fun _ => .read p fun a => .read q fun b =>
+        .write dest b (.write q a (.finish (.goto (0, 7)))))] }
+
+def coverWritesBinding : Lowered := swapThroughCover false true
+
+#guard (let good := swapThroughCover true false
+        premisesHold good && realizedThroughout (checkRun good) &&
+          agreesIn good (0, 4) (fun _ s => s) && rowOwnership good (0, 4) == some true)
+#eval expectEq "a cover of the referent cannot write the reference binding"
+  (firstUnrealized (swapThroughCover true true)) (some "function 0 node 4")
+#guard agreesIn coverWritesBinding (0, 4) (fun _ s => s)
+#guard rowOwnership coverWritesBinding (0, 4) == some false
+#guard rowOwnership (swapThroughCover false false) (0, 4) == some true
+#guard (match stepAt coverWritesBinding (0, 4), coverWritesBinding.prog[0]? with
+  | some (m, f, .ok store _ ctl), some b =>
+    let pair := Place.binding f.act "pair"
+    let slots := Place.binding f.act "slots"
+    match m.store.get? pair, m.store.get? (slots.below [1]), store.get? pair,
+        ((analyzeBody cells (coverWritesBinding.pr 0) b).pass.ins[4]?).bind id with
+    | some (.ref p), some (.owned (.handle o)), some (.owned (.handle o')), some st =>
+      p == slots && o == o' && !ctl.releasedPlaces.contains pair &&
+        (resolve st (via "r")).any fun
+          | .cover a _ _ => a == B "pair"
+          | _ => false
+    | _, _, _, _ => false
+  | _, _ => false)
+#eval expectEq "a handle written to the reference binding through a cover"
+  (premisesHold coverWritesBinding && realizedThroughout (checkRun coverWritesBinding)) false
+
 /-! ### The value and destination of an update -/
 
 /-- The update in `updateRuns` takes the old value of `cell` and then
