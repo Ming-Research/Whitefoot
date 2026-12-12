@@ -3060,6 +3060,59 @@ def transferAsExit : Lowered :=
 #eval expectEq "frame after the redirected transfer" ((checkRun transferAsExit).of "FrameAgrees")
   ["function 1 node 2"]
 
+/-! ## Which reference survives a scope end
+
+The reference changes from x to y before x leaves scope. A claim can
+make the same write without recording the binding of y. The machine before
+the scope exit agrees, but the scope end would invalidate the last binding
+in the trace, which still names x. -/
+
+def rebindBeforeExit : Lowered :=
+  { prog := [{
+      locals := [("x", "u64", .own), ("y", "u64", .own), ("r", "u64", .ref)],
+      nodes := [
+        nd [.init "y" (.leaf (lit (u 1)))] [1],
+        nd [.init "x" (.leaf (lit (u 2)))] [2],
+        nd [.formRef "r" (B "x")] [3],
+        nd [.formRef "r" (B "y")] [4],
+        nd [.scopeExit [["x"]]] [5],
+        nd [.scopeExit [["y", "r"]]] [6],
+        nd [retStatus 0] []] }] }
+
+def claimBeforeExit : Lowered :=
+  { rebindBeforeExit with
+    patch := [((0, 3), fun row => match row with
+      | .write p v next => .claim p (fun _ => some v) (fun _ => next)
+      | other => other)] }
+
+#eval checkRebuild "ordinary rebinding before a scope exit" rebindBeforeExit []
+#guard premisesHold claimBeforeExit
+#guard trailAt claimBeforeExit (0, 4) == [(0, true)]
+#eval expectEq "agreement after the claim and scope end" (trailAt claimBeforeExit (0, 5))
+  [(1, false), (0, false)]
+#eval expectEq "claim used to bind a reference" (firstUnrealized claimBeforeExit) (some "function 0 node 3")
+
+/-! ## A referent step on an owned root
+
+Moving h.0 consumes h. Writing h^.1 then bypasses the liveness test of
+the owned binding. The reference would still name h.1 when its release runs. -/
+
+def deadReferent : Lowered :=
+  { prog := [{
+      locals := [("h", "Outer", .own), ("i", "Inner", .own), ("r", "u64", .ref)],
+      nodes := [
+        nd [.init "h" (.agg false 0 [lit (strct [u 1]), lit (u 2)])] [1],
+        nd [.init "i" (.leaf (mv (at_ "h" [.field 0]))),
+            .formRef "r" (via "h" [.field 1]), .scopeExit []] [2],
+        nd [.scopeExit [["h", "i", "r"]]] [3],
+        nd [retStatus 0] []] }] }
+
+#guard accepted cells deadReferent.pr deadReferent.prog
+#guard realizedThroughout (checkRun deadReferent)
+#eval expectEq "use of the sibling after a field move" (trailAt deadReferent (0, 2))
+  [(2, true), (1, false), (0, false)]
+#eval expectEq "referent step on a consumed owner" (premisesHold deadReferent) false
+
 /-! ## A successor edge that does not go forward
 
 `EdgeKeepsAgreement` and `ConsumedNotReused`. Node 1 moves `x` and names itself
