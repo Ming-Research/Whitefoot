@@ -1766,6 +1766,38 @@ def handleNeverEnded (L : Lowered) (o : ObjId) : Bool :=
 #eval expectNone "accepted cases whose graph leaves an owner to a return"
   (acceptedRuns.filterMap fun (n, c, _) => if programReleasesOwners cells c.low.pr c.low.prog then none else some n)
 
+/-! ## A call binding two handles to the same parameter name
+
+The caller gives up two different handles. The row carries both to the
+call, but binding its arguments writes the same root twice. The callee
+leaves the scope of that binding and returns. Check the count as soon as
+the callee starts, and the first object's ends after the entry returns.
+There are no reference parameters, captured symbols or named constants.
+The two creations hold scalars and the only scope release walks a handle. -/
+
+def repeatedHandleParam : Lowered :=
+  { prog := [{
+      locals := [("x", "Shared", .own), ("y", "Shared", .own)],
+      nodes := [
+        nd [.share "x" (.leaf (lit (u 0))) "u64"] [1],
+        nd [.share "y" (.leaf (lit (u 1))) "u64"] [2],
+        nd [.call 1 [.own (mv (B "x")), .own (mv (B "y"))] [] none false] [3],
+        nd [retStatus 0] []] },
+    { params := [("p", "Shared", .own), ("p", "Shared", .own)],
+      nodes := [nd [.scopeExit [["p"]]] [1], nd [retUnit] []] }] }
+
+#guard premisesHold repeatedHandleParam
+#guard programReleasesOwners cells repeatedHandleParam.pr repeatedHandleParam.prog
+#guard stepPremisesHold repeatedHandleParam
+#eval expectEq "repeatedHandleParam findings" (checkRun repeatedHandleParam).findings []
+#guard (checkRun repeatedHandleParam).exit == some 0
+#eval show IO Unit from do
+  let m := (checkRunUntil repeatedHandleParam (· == (1, 0))).machine
+  let o : ObjId := ([], 0)
+  expectEq "first object at call entry" ((m.obj? o).map fun ob => (ob.live, ob.handles)) (some (true, 1))
+  expectEq "first object's handles held at call entry" (handlesHeld m o) 1
+#eval expectEq "first object's ends at exit" (handlesEnded (checkRun repeatedHandleParam).machine.trace ([], 0)) 1
+
 /-! ## A release walk compared at one value only
 
 A check of a premise, not an instance. `r` holds a box and the handle of `h`;
