@@ -3671,4 +3671,47 @@ def repeatedParam : Lowered :=
 #eval expectEq "repeatedParam's missing premises" (premisesMissed repeatedParam) ["namesFormed"]
 #guard judgedPremisesHold repeatedParam
 
+/-! ### Passing a range through a loop summary
+
+The loop gives `cur` two possible ranges. In the changed call, both the
+parameter and its entry binding take the first slot twice. Each slot lies
+under the summary but the list differs from the argument's selection. -/
+
+def passCoveredRange : Lowered :=
+  { prog := [{
+      locals := [("values", "Array<u8>", .own), ("more", "bool", .own), ("cur", "Range<u8>", .ref)],
+      nodes := [
+        nd [.init "values" (.leaf (lit (full [.int 8 false 0, .int 8 false 0, .int 8 false 0,
+          .int 8 false 0])))] [1],
+        nd [.init "more" (.leaf (lit (bool true)))] [2],
+        nd [.formRange "cur" (B "values") 0 4] [3],
+        nd [.branch (B "more")] [4, 7],
+        nd [.call 1 [.ref (via "cur")] [] none false] [5],
+        nd [.formRange "cur" (B "values") 1 3] [6],
+        nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit []] [] (some 3),
+        nd [.scopeExit [["values", "more", "cur"]]] [8],
+        nd [retStatus 0] []] },
+    { params := [("p", "Range<u8>", .ref)], nodes := [nd [retUnit] []] }],
+    facts := [(0, .le 0 4), (0, .leLen 4 (B "values")), (0, .le 1 3), (0, .leLen 3 (B "values"))] }
+
+def repeatedRangeSlot : Lowered :=
+  { passCoveredRange with
+    patch := [((0, 4), patchRow (fun _ v => v) fun c =>
+      match c with
+      | .call e args d r =>
+        .call e (args.map fun (n, h) =>
+          match h with
+          | .range b (p :: _ :: rest) => (n, .range b (p :: p :: rest))
+          | _ => (n, h)) d r
+      | _ => c)] }
+
+#guard premisesHold passCoveredRange && coveredAt passCoveredRange 0 4 "cur"
+#guard realizedThroughout (checkRun passCoveredRange)
+#guard ((checkRun passCoveredRange).of "FrameAgrees").isEmpty
+#guard premisesHold repeatedRangeSlot
+#eval expectEq "repeatedRangeSlot's first frame disagreement"
+  (((checkRun repeatedRangeSlot).of "FrameAgrees").take 1) ["function 1 node 0"]
+#eval expectEq "repeatedRangeSlot's first unrealized step" (firstUnrealized repeatedRangeSlot)
+  (some "function 0 node 4: what it leaves")
+
 end OwnCounter
