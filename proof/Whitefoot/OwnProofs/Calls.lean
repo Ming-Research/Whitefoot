@@ -18,7 +18,8 @@ Part 2 covers `WritesUnderRow` and `EffectCover` in `Cover.lean` (#929).
 Part 3 covers `CallEntryAgrees` and `ReturnAgrees` in `CallSteps.lean` (#930).
 Part 4 shares the argument and resume-edge corrections (#931) between
 `SuspendedFramesAgree` and `CreateKeepsSuspended` in `Waiting.lean` (#1082)
-and `CallAliasing` in `Aliasing.lean` (#1083).
+and `CallAliasing` in `Aliasing.lean` (#1147). The latter uses the segment
+law in `LawfulCells` (#1083) and coverage for one call (#1148).
 `research/investigations/spec-redesign/LEAN-L4.md`, "Block F's parts", gives
 what each proves and may take as a premise.
 -/
