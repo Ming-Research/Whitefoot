@@ -70,6 +70,9 @@ the work-branch and merge boundary.
 - [Range type invariants](investigations/range-type-invariants/DESIGN.md):
   a struct's range fact over its own stores, kept by its module's writers and
   assumed by every function that receives the struct.
+- [Carried invariants](investigations/carried-invariants/README.md):
+  how much work a boundary creates through distinct owned paths to the
+  same declaration, and which limits preserve the required combinations.
 - [Writer-lost facts](investigations/writer-lost-facts/DESIGN.md): facts
   agent writers established and the checker dropped (loop exit, conjunction,
   value `if`, `Option`, chained certificates), each classified against v0.77
