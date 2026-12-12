@@ -54,6 +54,8 @@ theorem last_push (t : History) (e : Event) (r : Root) :
   change (List.range (t.push e).size).foldl (read (t.push e)) none = _
   rw [Array.size_push, List.range_succ, List.foldl_append, he, List.foldl_cons, List.foldl_nil]
   simp only [read, get_new]
+  cases e with
+  | mk s k a => cases k <;> rfl
 
 /-- A new event that neither binds nor invalidates the reference keeps
 validity. The index recorded for the binding is unchanged. -/
@@ -76,7 +78,7 @@ theorem valid_push {t : History} {r : Root} {i : Nat} {ts : List Place} {base : 
     | none => rfl
     | some ev =>
       obtain ⟨h₁, h₂, h₃⟩ := ok ev h
-      simp [h₁, h₂, h₃]
+      cases ev <;> simp_all only [Bool.not_false, Bool.true_and, Bool.and_true]
 
 /-- The same strand and origin label all events of one emission. -/
 def appendEvents (t : History) (s a : StrandId) (ks : List EvKind) : History :=
@@ -552,7 +554,7 @@ theorem Safe.counts (h : Safe m) (origin : StrandId) (c : Counts) : Safe (m.setC
 theorem Safe.emit (h : Safe m) (s : StrandId) (ks : List EvKind)
     (hq : ∀ k ∈ ks, ∀ r ts b, k ≠ .refBind r ts b) : Safe (m.emit s ks) := by
   simp only [Machine.emit, h.record, ↓reduceIte]
-  exact ⟨h.record, h.strands, fun o ho => (h.tracked o ho).quiet _ hq⟩
+  exact ⟨rfl, h.strands, fun o ho => (h.tracked o ho).quiet _ hq⟩
 
 theorem absent_set {q : ObjId} {v : Obj} (ho : Absent o (m.setObj q v)) : Absent o m := by
   intro ob hx
@@ -581,7 +583,7 @@ theorem Safe.claims (h : Safe m) (as : List Access) : Safe (m.noteClaims as) ∧
 
 theorem Safe.write (h : Safe m) {d : Place} {x : Owned}
     (he : lifecycleWrite m s [] d (.owned x) = .ok m') : Safe m' := by
-  unfold lifecycleWrite at he
+  simp only [lifecycleWrite] at he
   split at he
   · rename_i u hd hp
     cases he
@@ -605,11 +607,11 @@ theorem Safe.create (h : Safe m) {q : ObjId} {walk : Owned → List ObjId} {x : 
     intro eq
     cases eq
     exact ho _ (List.mem_append_right _ List.mem_cons_self)
-  exact (h.tracked o old).set ne (by rintro _ ⟨⟩; rfl)
+  exact (h.tracked o old).set (w := some (.owned x)) ne (by rintro _ ⟨⟩; rfl)
 
 theorem Safe.end_one (h : Safe m) {q : ObjId}
     (he : endHandle m s q none = .ok (m', ps)) : Safe m' ∧ Jobs ps := by
-  unfold endHandle at he
+  simp only [endHandle, ite_self] at he
   split at he
   · cases he
   · split at he
@@ -668,7 +670,7 @@ theorem Safe.pending (h : Safe m) {st : Strand P} {p : Pending} {eff : List Effe
   have tail : Jobs st.pending := fun x hx => hj x (List.mem_cons_of_mem _ hx)
   cases p with
   | release q w =>
-    cases er : release w m st.id q with
+    cases er : Kernel.release w m st.id q with
     | error err => simp [pendingStep, er] at he
     | ok res =>
       obtain ⟨z, pend⟩ := res
@@ -704,7 +706,7 @@ theorem Safe.call (h : Safe m) (s : StrandId) (act : ActId) (args : List (String
     (ha : ∀ o, Absent o m → ∀ x ∈ args, Avoids o x.2) :
     Safe (({m with store := bindArgs m.store act args} : Machine P).emit s (bindEvents act args)) := by
   simp only [Machine.emit, h.record, ↓reduceIte]
-  exact ⟨h.record, h.strands, fun o ho => (h.tracked o ho).bindArgs act args (ha o ho)⟩
+  exact ⟨rfl, h.strands, fun o ho => (h.tracked o ho).bindArgs act args (ha o ho)⟩
 
 theorem Safe.drop (h : Safe m) (s : StrandId) (act : ActId) :
     Safe { (m.emit s (activationEnd m.store act)) with
@@ -734,7 +736,9 @@ theorem Safe.control (h : Safe m) {st : Strand P} {env : Env} {f : Frame P} {fs 
         · exact h
         · exact h.emit _ _ (by simp)
       · exact hw
-      · simp [Jobs, NoReceiver]
+      · intro p hp
+        obtain ⟨⟨q, w⟩, _, rfl⟩ := List.mem_map.mp hp
+        trivial
     · cases he
   case call entry args dest resume =>
     simp only [applyControl] at he
@@ -776,7 +780,7 @@ theorem Safe.row (h : Safe m) {R : Realized C P Ty} {st : Strand P} {f : Frame P
   let m₁ := ({m with store} : Machine P).emit st.id (es.map RowEvent.toEvKind)
   have hs : Safe m₁ := by
     simp only [m₁, Machine.emit, h.record, ↓reduceIte]
-    refine ⟨h.record, h.strands, ?_⟩
+    refine ⟨rfl, h.strands, ?_⟩
     intro o ho
     have ht := h.tracked o ho
     exact ht.row hw run (origins _ _ _ _ _ _ _ hr run o ht).1
@@ -832,7 +836,8 @@ theorem safe_reached {R : Realized C P Ty} (real : RealizesProgram R.code R.env 
         rw [run] at rz
         simp only [hf, run] at hs
         obtain ⟨after, passed⟩ := h.row (R := R) origins hr hw run
-        exact after.control hw hp (stepRealizes_realizable rz) passed hs
+        exact after.control (st := {st with steps := st.steps + 1, frames := f :: fs})
+          hw hp (stepRealizes_realizable rz) passed hs
 
 /-- The table bound is needed only at the pre-step machine. The row
 changes the store and appends its records before the object is installed. -/
@@ -859,6 +864,144 @@ theorem at_creation (wf : ReachableWellFormed) {R : Realized C P Ty} (origins : 
       split <;> (try split) <;> rfl
   simp only [Machine.afterRow, claims, Machine.emit, h.record, ↓reduceIte]
   exact after
+
+/-! ## Roots of references formed or passed by a realized row -/
+
+open Joins
+
+variable {tc : TypeCells Ty} {val : Valuation} {act : ActId} {b : Body Ty} {prog : Program Ty}
+  {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat} {node : Node Ty} {c : Ctx Ty}
+  {input : AState Ty} {ts : List Place} {base : Option Place}
+
+theorem typed_event (ht : callsTyped tc prog = true) (hb : prog[fn]? = some b) :
+    ∀ nd ∈ b.nodes, ∀ e ∈ nd.evs, evTyped tc prog fn b e = true := by
+  have h := List.all_eq_true.mp ht fn (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hb).1)
+  simpa only [hb, List.all_eq_true] using h
+
+theorem typed_root {p : RPlace Ty} {ty : Ty} (ht : b.placeTy tc p = some ty) : OffState p.root := by
+  intro name he
+  simp [Body.placeTy, he] at ht
+
+theorem formation_roots (ht : callsTyped tc prog = true) (hb : prog[fn]? = some b) :
+    FormationRoots b := by
+  intro nd hn e he
+  have h := typed_event ht hb nd hn e he
+  cases e <;> try exact True.intro
+  all_goals
+    simp only [evTyped] at h
+    split at h <;> first | contradiction | exact typed_root (b := b) (tc := tc) (by assumption)
+
+theorem typed_input (hc : accepted tc pr prog = true) (hf : programFormed tc pr prog = true)
+    (ht : callsTyped tc prog = true) (hb : prog[fn]? = some b)
+    (hi : (analyzeBody tc (pr fn) b).pass.ins[j]? = some (some input)) (hj : j < b.nodes.length) :
+    Good input True := by
+  have formed := bindings_formed hf hb
+  have roots : True → FormationRoots b := fun _ => formation_roots ht hb
+  have conv := List.all_eq_true.mp (Bool.and_eq_true_iff.mp hc).2 fn
+    (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hb).1)
+  simp only [hb] at conv
+  have hs := settled formed roots (summaryFuel b) (extra := []) (fun _ => no_holders) conv
+  let ex := (settle tc (pr fn) b (summaryFuel b) []).2.1
+  have eq : (analyzeBody tc (pr fn) b).pass = runPass tc (pr fn) b ex :=
+    settle_pass tc (pr fn) b (summaryFuel b) []
+  rw [eq, (recorded tc (pr fn) b ex hj).before] at hi
+  cases hi
+  exact (pass_good formed roots hs.1 j hj).1
+
+/-- Restrict the roots of selected places and also the root of a range's
+base. A subrange of an empty range can still retain that base. -/
+def RootsAt (pred : Root → Prop) (sel : Option Sel) : Prop :=
+  ∀ q, UnderBase sel q → pred q.root
+
+variable {pred : Root → Prop} {sel : Option Sel}
+
+theorem RootsAt.none : RootsAt pred none := by
+  rintro q (⟨p, hp, _⟩ | ⟨es, he⟩)
+  · exact (ov_mem_none hp).elim
+  · cases he
+
+theorem RootsAt.one {p : Place} (h : pred p.root) : RootsAt pred (some (.one p)) := by
+  rintro q (⟨x, hx, hc⟩ | ⟨es, he⟩)
+  · rw [(ov_covers_iff.mp hc).1, ov_mem_one.mp hx]
+    exact h
+  · cases he
+
+theorem RootsAt.elems {p : Place} (hb : pred p.root) (hs : ∀ x ∈ ts, pred x.root) :
+    RootsAt pred (some (.elems p ts)) := by
+  rintro q (⟨x, hx, hc⟩ | ⟨es, he⟩)
+  · rw [(ov_covers_iff.mp hc).1]
+    exact hs x hx
+  · cases he
+    exact hb
+
+theorem RootsAt.step (h : RootsAt pred sel) {step : StepR Ty} (hd : step ≠ .deref) :
+    RootsAt pred (ovStep tc val u sel step) :=
+  fun q hq => h q (base_step hd hq)
+
+theorem Tracked.root {r : SRoot} (h : Tracked o u t) (hr : OffState r) :
+    RootsAt (· ≠ .state o) (rootSel u act r) := by
+  cases r with
+  | binding | constant => exact RootsAt.one (by simp [Place.binding])
+  | state name => exact (hr name rfl).elim
+  | refParam x =>
+    simp only [rootSel]
+    split
+    · rename_i p hp
+      have ha := (h.refs _ _ [p] hp rfl).1
+      exact RootsAt.one (ha.1 _ List.mem_cons_self)
+    · rename_i p ps hp
+      have ha := (h.refs _ _ ps hp rfl).1
+      exact RootsAt.elems (ha.2 p rfl) ha.1
+    · exact RootsAt.none
+
+theorem Tracked.steps (h : Tracked o u t) (hs : RootsAt (· ≠ .state o) sel)
+    (steps : List (StepR Ty)) :
+    RootsAt (· ≠ .state o) (steps.foldl (ovStep tc val u) sel) := by
+  apply fold_inv (RootsAt (· ≠ .state o)) hs
+  intro z hz step _
+  by_cases hd : step = .deref
+  · subst step
+    cases z with
+    | none => exact RootsAt.none
+    | some z =>
+      rw [ov_step_some]
+      cases z with
+      | elems => exact hz
+      | one p =>
+        simp only [selStep]
+        split
+        · rename_i q hq
+          exact RootsAt.one ((h.at_place hq [q] rfl).1 _ List.mem_cons_self)
+        · rename_i q qs hq
+          have ha := h.at_place hq qs rfl
+          exact RootsAt.elems (ha.2 q rfl) ha.1
+        · exact hz
+  · exact hz.step hd
+
+theorem Tracked.location (h : Tracked o u t) {l : Loc Ty} (hr : OffState l.known.root)
+    (hl : locHolds tc val u act l ts base = true) : Away o ts base := by
+  have he := encloses_of_selects (Bool.and_eq_true_iff.mp hl).1
+  have hs : RootsAt (· ≠ .state o) (concretize tc val u act l.known) :=
+    h.steps (tc := tc) (val := val) (h.root (act := act) hr) l.known.steps
+  exact ⟨fun q hq => hs q (.inl (he.1 q hq)), fun q hq => hs q (he.2 q hq)⟩
+
+theorem Tracked.argument (h : Tracked o u t) {p : RPlace Ty} (hp : OffState p.root)
+    (hg : Good input True)
+    (ha : (resolve input p).any (fun l => locHolds tc val u act l ts base) = true) :
+    Away o ts base := by
+  obtain ⟨l, hl, hs⟩ := List.any_eq_true.mp ha
+  apply h.location _ hs
+  unfold resolve at hl
+  split at hl
+  · split at hl
+    · rename_i g he
+      obtain ⟨w, hw, rfl⟩ := List.mem_map.mp hl
+      have hr := (hg.holders.paths g (List.mem_of_find?_eq_some he) w hw).2 trivial
+      cases w <;> exact hr
+    · rw [List.mem_singleton.mp hl]
+      exact hp
+  · rw [List.mem_singleton.mp hl]
+    exact hp
 
 end Creation
 end Kernel
