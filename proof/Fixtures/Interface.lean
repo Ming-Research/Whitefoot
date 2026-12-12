@@ -144,6 +144,15 @@ def rAt (k : Int) : Term := .index (.deref (.name "r")) (.lit 64 false k)
 #guard evalInt relSetting (relFrame [.access { kind := .consume, place := relA }]) (rAt 1) == none
 #guard evalInt relSetting (relFrame [.access { kind := .consume, place := relA }]) (.deref (.name "p")) == none
 
+/-- At the exact target of `p`, an ordinary consumption ends validity
+and the take of an in-place update preserves it [REF-2, OP-12]. -/
+def pValidAfterTake (mark : Bool) : Bool :=
+  let a : Access := { kind := .consume, place := elemOf 2, updateTarget := mark }
+  refValid (relFrame [.access a]).history (relRoot "p")
+
+#guard !pValidAfterTake false
+#guard pValidAfterTake true
+
 /-- The `len` of the empty range `e`. -/
 def eLen : Term := .measure (.deref (.name "e")) "len"
 

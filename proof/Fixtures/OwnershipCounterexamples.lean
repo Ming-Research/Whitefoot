@@ -3108,21 +3108,28 @@ def swappedUpdateArgs : Lowered :=
 
 /-- Keep the two real consumptions and their static locations fixed.
 Change only the marks, or only the destination supplied for comparison.
-The latter isolates this check from the control's location check. -/
-def updateAccessChecks : Option (List Bool) := do
+The latter isolates this check from the control's location check. For the
+second access alone, use its own place as the destination so only its
+static role can rule out the mark. -/
+def updateAccessChecks : Option (List Bool × List Bool) := do
   let (m, f, .ok _ evs ctl) ← stepAt updateRuns.low (0, 2) | none
   let some (c, st, node) := nodeAt? cells updateRuns.low.prog updateRuns.low.pr 0 2 | none
   let [a, b] := RowEvent.accesses evs | none
+  let expected := nodeAccesses c st node.evs
+  let [_, second] := expected | none
   guard (a.kind == .consume && a.updateTarget && b.kind == .consume && !b.updateTarget &&
     a.place != b.place && ctl.pendingDest == some a.place)
   let check := fun (x y : Bool) (dest : Option Place) =>
     accessesMatch cells (valOf [] f.act) m.store f.act dest
-      [{ a with updateTarget := x }, { b with updateTarget := y }] (nodeAccesses c st node.evs)
-  return [check true false ctl.pendingDest, check false false ctl.pendingDest,
-    check true true ctl.pendingDest, check false true ctl.pendingDest, check true false (some b.place)]
+      [{ a with updateTarget := x }, { b with updateTarget := y }] expected
+  let ordinary := fun (mark : Bool) =>
+    accessMatches cells (valOf [] f.act) m.store f.act (some b.place) { b with updateTarget := mark } second
+  return ([check true false ctl.pendingDest, check false false ctl.pendingDest,
+    check true true ctl.pendingDest, check false true ctl.pendingDest, check true false (some b.place)],
+    [ordinary false, ordinary true])
 
-#eval expectEq "update marks (original, missing, extra, misplaced, wrong destination)"
-  updateAccessChecks (some [true, false, false, false, false])
+#eval expectEq "update marks (row, ordinary access without and with mark)"
+  updateAccessChecks (some ([true, false, false, false, false], [true, false]))
 
 /-! ### An atomic update of a place a reference names
 
