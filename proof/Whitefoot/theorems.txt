@@ -212,9 +212,12 @@ EffectCover L4 proved effectCover
 CallEntryAgrees L4 open
 ReturnAgrees L4 open
 
-# #931 OwnProofs/Waiting.lean, block F's part 4
+# Block F's part 4 shares #931's argument and resume-edge corrections.
+# #1082 OwnProofs/Waiting.lean
 SuspendedFramesAgree L4 open
 CreateKeepsSuspended L4 open
+
+# #1083 OwnProofs/Aliasing.lean
 CallAliasing L4 open
 
 # #820 and #934 OwnProofs/Consequences.lean

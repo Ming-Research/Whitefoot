@@ -1099,8 +1099,9 @@ temporary, which a location of the call's reference argument selects
 value the step itself read or consumed, written unchanged, as a transfer
 moves an argument into a parameter [FN-10]. A step of another node writes
 no reference it read: a tail call passes the reference its argument's place
-names, not another its node read. Locations are concretized in the store
-before the step, where the formation reads them. -/
+names, not another its node read. Static locations are concretized in the
+store before the step. `boundRefsHeld` checks the actual selections in
+binding order. -/
 def refBindMatches (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (st0 : AState Ty)
     (evs : List (Ev Ty)) (accs : List Access) (r : Root) (ts : List Place) (base : Option Place) : Bool :=
   match r with
@@ -1137,24 +1138,35 @@ def refBindsMatch (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (st0
     | .refBind r ts base => refBindMatches c val st act st0 evs accs r ts base
     | .access .. => true
 
-/-- The run-time resolution of a written place [REF-1]: the referent step
-through a local reference variable is replaced by what the variable holds, a
-plain reference's place or a range reference's elements, captured when it was
-formed, so an index the formation read is never read again; every other step
-selects by the values its own symbols take in this step, `val`. -/
-def resolvePlace (tc : TypeCells Ty) (b : Body Ty) (val : Valuation) (st : Store) (act : ActId)
-    (p : RPlace Ty) : Option Sel :=
+/-- The selection a reference holds: its place, or its base and elements. -/
+def Held.sel? : Held → Option Sel
+  | .ref q => some (.one q)
+  | .range b es => some (.elems b es)
+  | _ => none
+
+/-- Resolve a written place [REF-1] with earlier bindings of this node,
+newest first. A binding captures its selection, including a range's base
+and ordered elements. Only a name not yet bound in this node reads its entry reference.
+An earlier binding whose resolution failed shadows that reference too. -/
+def resolvePlaceWith (tc : TypeCells Ty) (b : Body Ty) (val : Valuation) (st : Store) (act : ActId)
+    (refs : List (String × Option Sel)) (p : RPlace Ty) : Option Sel :=
   match p.root, p.steps with
   | .binding r, .deref :: rest =>
     if b.isRef r then
       let start : Option Sel :=
-        match st.root? (.binding act r) with
-        | some (.ref q) => some (.one q)
-        | some (.range b es) => some (.elems b es)
-        | _ => none
+        match refs.lookup r with
+        | some sel => sel
+        | none => (st.root? (.binding act r)).bind Held.sel?
       rest.foldl (fun acc s => acc.bind fun sel => selStep tc val st sel s) start
     else concretize tc val st act p
   | _, _ => concretize tc val st act p
+
+/-- The run-time resolution of a written place in the given store [REF-1].
+A referent step through a reference variable uses its captured selection.
+Only the remaining steps evaluate their own symbols under `val`. -/
+def resolvePlace (tc : TypeCells Ty) (b : Body Ty) (val : Valuation) (st : Store) (act : ActId)
+    (p : RPlace Ty) : Option Sel :=
+  resolvePlaceWith tc b val st act [] p
 
 /-- The place an event forms for reference variable `x` it binds: a
 formation's place, a range formation's base extended by its range step, or a
@@ -1166,10 +1178,14 @@ def Ev.formedPlace (c : Ctx Ty) (x : String) : Ev Ty → Option (RPlace Ty)
   | .selectRef p v bs => (bs.find? (·.1 == x)).map fun (_, i) => p.extend [.payload v i]
   | _ => none
 
-/-- The place the last of a node's events that binds reference variable `x`
-forms (`Ev.formedPlace`). -/
-def formedAt (c : Ctx Ty) (x : String) (evs : List (Ev Ty)) : Option (RPlace Ty) :=
-  ((evs.filter (·.boundRefs.contains x)).getLast?).bind (Ev.formedPlace c x)
+/-- Capture each binding in source order [REF-1]. All payload binders of
+one selection read the same earlier bindings. A later rebinding leaves
+the selections already captured through that name unchanged. -/
+def formedRefs (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (evs : List (Ev Ty)) :
+    List (String × Option Sel) :=
+  evs.foldl (fun refs e =>
+    let resolveAtEvent := resolvePlaceWith c.tc c.body val st act refs
+    (e.boundRefs.map fun x => (x, (e.formedPlace c x).bind resolveAtEvent)) ++ refs) []
 
 /-- Whether a held reference is the selection `sel`: a plain reference its
 one place, a range reference its base and elements. -/
@@ -1180,24 +1196,22 @@ def Held.selects : Held → Sel → Bool
 
 /-- Whether each reference variable an event of a node binds (`Ev.boundRefs`)
 holds, in the store `store` the step leaves, a reference that one of the
-locations it is bound to selects in the store `st` before the step, where the
-formation reads them, and that is exactly what the run-time resolution of the
-place its last binding event forms selects there (`resolvePlace`,
-`formedAt`) [REF-1]. A step that writes a value in its place records no
+locations it is bound to selects in the store `st` before the step, and that
+is exactly the selection captured at its last binding (`formedRefs`)
+[REF-1]. A step that writes a value in its place records no
 reference, so `refBindsMatch` alone does not judge it; and a location may be a
 loop head's cover, which selects every place under its anchor and no length,
 so the location alone does not fix the reference either. -/
 def boundRefsHeld (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (st0 : AState Ty)
     (evs : List (Ev Ty)) (store : Store) : Bool :=
+  let refs := formedRefs c val st act evs
   (evs.flatMap Ev.boundRefs).all fun x =>
     match store.root? (.binding act x), boundTargets c x st0 evs with
     | some h, some ls =>
       (match h.targets with
        | some ts => ls.any fun l => locHolds c.tc val st act l ts h.base
        | none => false) &&
-      (match formedAt c x evs with
-       | some p => (resolvePlace c.tc c.body val st act p).any h.selects
-       | none => true)
+      (refs.lookup x).join.any h.selects
     | _, _ => false
 
 /-- Whether, after a step whose node makes a self-tail call, each argument
@@ -1225,24 +1239,29 @@ def tailArgsHeld (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId) (s
       | _ => true
   | none => true
 
-/-- Whether a call's argument values are the event's arguments, against the
-callee's parameter types: an owned argument's an owned value of its
-parameter's type's shape (`fitsTy`), and a reference argument's a reference
-one of its locations selects, in the state `sa` before the event and the store
-before the step [REF-1]. A cover may select both storage and its elements,
-so a range must also be admissible for the parameter [TYPE-7]. -/
-def argsMatch (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (sa : AState Ty) :
+/-- An owned argument fits its parameter's type. A reference argument must
+match a bounded static location in the input store `st` and hold the
+selection of the actual argument at the call [REF-1, REF-4]. A cover can
+include storage and its elements, so the parameter must also admit a
+range when one is passed [TYPE-7]. A join can give the argument several
+locations. Resolve it in the store the row leaves,
+as in `tailArgsHeld`, so a binding made earlier in this node takes effect.
+The call ends the row and `programArgsApart` keeps consumed arguments apart
+from the reference. -/
+def argsMatch (c : Ctx Ty) (val : Valuation) (st store : Store) (act : ActId) (sa : AState Ty) :
     List Ty → List (Arg Ty) → List Held → Bool
   | [], [], [] => true
   | t :: ts, .own _ :: as, h :: hs =>
     (match h with
      | .owned v => fitsTy c.tc t v
-     | _ => false) && argsMatch c val st act sa ts as hs
+     | _ => false) && argsMatch c val st store act sa ts as hs
   | t :: ts, .ref p :: as, h :: hs =>
     (match h.targets with
      | some ts' => (h.base.isNone || (c.tc.rangeElem? t).isSome) &&
          (resolve sa p).any fun l => locHolds c.tc val st act l ts' h.base
-     | none => false) && argsMatch c val st act sa ts as hs
+     | none => false) &&
+      (resolvePlace c.tc c.body val store act p).any h.selects &&
+      argsMatch c val st store act sa ts as hs
   | _, _, _ => false
 
 /-- The declared types of a function's parameters. -/
@@ -1276,7 +1295,7 @@ def updateArgMatches (rows : List RowEvent) (v : Owned) : Bool :=
 (`argsMatch`), an update's first being its target's owned value, of the
 callee's first parameter's type's shape, and each reference parameter's entry
 target is the reference it takes (`entryArgsMatch`). -/
-def callArgsMatch {P : Type} (c : Ctx Ty) (prog : Program Ty) (val : Valuation) (st : Store) (act : ActId)
+def callArgsMatch {P : Type} (c : Ctx Ty) (prog : Program Ty) (val : Valuation) (st store : Store) (act : ActId)
     (st0 : AState Ty) (evs : List (Ev Ty)) (rows : List RowEvent) (ctl : Control P) : Bool :=
   let sa := stateBeforeLast c st0 evs
   let entries := fun (f : Nat) (args : List (String × Held)) =>
@@ -1285,13 +1304,13 @@ def callArgsMatch {P : Type} (c : Ctx Ty) (prog : Program Ty) (val : Valuation) 
     | none => false
   match ctl, evs.getLast? with
   | .call _ args _ _, some (.call f eargs _ _ false) =>
-    argsMatch c val st act sa (paramTys prog f) eargs ((args.take (paramTys prog f).length).map (·.2)) &&
+    argsMatch c val st store act sa (paramTys prog f) eargs ((args.take (paramTys prog f).length).map (·.2)) &&
       entries f args
   | .call _ args _ _, some (.update p f eargs _) =>
     (match paramTys prog f, args.take (paramTys prog f).length with
      | t :: ts, (_, .owned v) :: rest =>
        fitsTy c.tc t v && (!targetConsumed c p || updateArgMatches rows v) &&
-         argsMatch c val st act sa ts eargs (rest.map (·.2))
+         argsMatch c val st store act sa ts eargs (rest.map (·.2))
      | _, _ => false) && entries f args
   | _, _ => true
 
@@ -1345,12 +1364,6 @@ def transferLeaves (c : Ctx Ty) (st store : Store) (act : ActId) (evs : List (Ev
          | _, _ => false)
       | none => true
   | _ => true
-
-/-- The selection a reference holds: its place, or its base and elements. -/
-def Held.sel? : Held → Option Sel
-  | .ref q => some (.one q)
-  | .range b es => some (.elems b es)
-  | _ => none
 
 /-- Whether a selection a reference of type `t` holds is of `t`'s shape but at
 the places of `holes` (`holdsFitExcept`): a reference's place holds a value of
@@ -1440,14 +1453,18 @@ def nodeAt? (tc : TypeCells Ty) (prog : Program Ty) (pr : Nat → Nat → Query 
 /-- Whether a step's own actions are its node's accesses and control,
 judged against the state `st0` on entry to the node. A claim [SHARE-3]
 cannot stand for a reference formation [REF-1] or write a reference.
-Check what it wrote even if the binding leaves scope in this row. -/
+Check what it wrote even if the binding leaves scope in this row. A claim
+that writes nothing still cannot bind a reference parameter at a transfer
+[FN-10]. Its old binding may have ended even if the target is unchanged. -/
 def stepActs {P : Type} (c : Ctx Ty) (fn : Nat) (prog : Program Ty) (nodeOf : P → Option (Nat × Nat))
     (val : Valuation) (st : Store) (act : ActId) (st0 : AState Ty) (node : Node Ty) (store : Store)
     (evs : List RowEvent) (ctl : Control P) : Bool :=
   (evs.all fun
     | .access a value =>
       !a.claim || ((value.bind Held.targets).isNone &&
-        !node.evs.any (fun e => e.boundRefs.any fun x => a.place == Place.binding act x))
+        !(node.evs.any (fun e => e.boundRefs.any fun x => a.place == Place.binding act x) ||
+          (node.transfers && c.body.params.any fun (x, _, mode) =>
+            mode == .ref && a.place == Place.binding act x)))
     | .refBind .. => true) &&
     accessesMatch c.tc val st act ctl.pendingDest (RowEvent.accesses evs) (nodeAccesses c st0 node.evs) &&
     controlMatches c fn prog nodeOf val st0 node.evs store act ctl
@@ -1466,7 +1483,7 @@ def stepLeaves {P : Type} (c : Ctx Ty) (prog : Program Ty) (val : Valuation) (st
     (st0 : AState Ty) (node : Node Ty) (store : Store) (evs : List RowEvent) (ctl : Control P) : Bool :=
   refBindsMatch c val st act st0 node.evs evs &&
     boundRefsHeld c val st act st0 node.evs store &&
-    callArgsMatch c prog val st act st0 node.evs evs ctl &&
+    callArgsMatch c prog val st store act st0 node.evs evs ctl &&
     entryHeld c store act node.evs &&
     transferLeaves c st store act node.evs &&
     fitsAfter c store act st0 node.evs ctl.pendingDest.toList &&
