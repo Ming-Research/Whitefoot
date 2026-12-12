@@ -108,25 +108,25 @@ theorem getD_of_ge {α : Type} (xs : Array α) {i : Nat} (h : xs.size ≤ i) (d 
 theorem getD_ofFn {n : Nat} (f : Fin n → Nat) (i : Nat) :
     (Array.ofFn f).getD i 0 = if h : i < n then f ⟨i, h⟩ else 0 := by
   by_cases h : i < n
-  · rw [getD_of_lt (Array.ofFn f) (by simp [h]) 0, dif_pos h, Array.getElem_ofFn]
-  · rw [getD_of_ge (Array.ofFn f) (by simp; omega) 0, dif_neg h]
+  · rw [getD_of_lt (i := i) (Array.ofFn f) (by simp [h]) 0, dif_pos h, Array.getElem_ofFn]
+  · rw [getD_of_ge (i := i) (Array.ofFn f) (by simp; omega) 0, dif_neg h]
 
 /-- `getD` of `Array.replicate`. -/
 theorem getD_replicate {α : Type} (n i : Nat) (v d : α) :
     (Array.replicate n v).getD i d = if i < n then v else d := by
   by_cases h : i < n
-  · rw [getD_of_lt (Array.replicate n v) (by simp [h]) d, if_pos h, Array.getElem_replicate]
-  · rw [getD_of_ge (Array.replicate n v) (by simp; omega) d, if_neg h]
+  · rw [getD_of_lt (i := i) (Array.replicate n v) (by simp [h]) d, if_pos h, Array.getElem_replicate]
+  · rw [getD_of_ge (i := i) (Array.replicate n v) (by simp; omega) d, if_neg h]
 
 /-- `getD` after `modify`. -/
 theorem getD_modify {α : Type} (xs : Array α) (a i : Nat) (f : α → α) (d : α) :
     (xs.modify a f).getD i d = if a = i ∧ i < xs.size then f (xs.getD i d) else xs.getD i d := by
   by_cases h : i < xs.size
-  · rw [getD_of_lt (xs.modify a f) (by simp [h]) d, getD_of_lt xs h d, Array.getElem_modify]
+  · rw [getD_of_lt (i := i) (xs.modify a f) (by simp [h]) d, getD_of_lt xs h d, Array.getElem_modify]
     by_cases ha : a = i
     · rw [if_pos ha, if_pos ⟨ha, h⟩]
     · rw [if_neg ha, if_neg (fun hc => ha hc.1)]
-  · rw [getD_of_ge (xs.modify a f) (by simp; omega) d, getD_of_ge xs (by omega) d,
+  · rw [getD_of_ge (i := i) (xs.modify a f) (by simp; omega) d, getD_of_ge (i := i) xs (by omega) d,
     if_neg (fun hc => h hc.2)]
 
 /-- `getD` after `set!`. -/
@@ -134,12 +134,12 @@ theorem getD_set! {α : Type} (xs : Array α) (a i : Nat) (v d : α) :
     (xs.set! a v).getD i d = if a = i ∧ i < xs.size then v else xs.getD i d := by
   have hs : (xs.set! a v).size = xs.size := by simp
   by_cases h : i < xs.size
-  · rw [getD_of_lt (xs.set! a v) (by rw [hs]; exact h) d, getD_of_lt xs h d]
+  · rw [getD_of_lt (i := i) (xs.set! a v) (by rw [hs]; exact h) d, getD_of_lt xs h d]
     simp only [Array.set!_eq_setIfInBounds, Array.getElem_setIfInBounds h]
     by_cases ha : a = i
     · rw [if_pos ha, if_pos ⟨ha, h⟩]
     · rw [if_neg ha, if_neg (fun hc => ha hc.1)]
-  · rw [getD_of_ge (xs.set! a v) (by rw [hs]; omega) d, getD_of_ge xs (by omega) d,
+  · rw [getD_of_ge (i := i) (xs.set! a v) (by rw [hs]; omega) d, getD_of_ge (i := i) xs (by omega) d,
     if_neg (fun hc => h hc.2)]
 
 /-- `getD` of an array made from a list. -/

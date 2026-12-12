@@ -341,18 +341,30 @@ doubled arm; it finds the arms `"unit"` and `literal` in conflict only when
 given the pairs of distinct terminals that overlap, which are those two (run
 47993774119; a seventh table, with `stmt`'s one-token strings cleared, was
 accepted, presumably because `stmt` has none to clear). In the kernel it
-takes 24.5 s. It trusts two helper fields of each set that a proved check
-must derive or compare, and it looks a table up by walking a list, so the
-time of the check that is proved is the certificate piece's to measure.
+takes 24.5 s. It trusts two helper fields of each set and walks a list for
+each table lookup.
 
-The build of the proofs has a budget of 155 to 170 s from nothing and of 75
-to 100 s by CPU model with main's cache restored (`.github/time-budgets.txt`),
-as the owner raised them on 2026-12-08 for item 504's shared change (below).
-A run with the cache builds only the modules that changed, so the 24.5 s are
-paid by a build from nothing and by a change to the grammar's model or to
-the certificate. What the certificate's own check adds is the certificate
-piece's to measure, and, where a budget is then short, to bring to the owner
-with those times.
+Item 870's `SyntaxProof/TablesCert.lean` computes both helpers from each
+triple. It spreads the one-symbol bits to the starts of their rows, so
+multiplying by a mask shorter than a row copies that mask without carries.
+It also collects the indices of nonempty rows. The overlap pairs come from
+a literal checked against every overlap mask. The model's two statements
+read only the grammar. The native run for them is therefore the same for
+every case. In `proof/Fixtures/`, `Syntax.lean:19` checks `strongLL2`,
+`SyntaxStatementChecks.lean:98` checks that both computations settle, and
+lines 69–70 check equality with both literal tables, which implies inclusion.
+
+The comparison for item 870 times each kernel check with asynchronous
+elaboration off. Checking every earlier arm with the same left side avoids
+a premise about the order of rules. Keep that traversal if it takes at most
+2 s more than checking contiguous runs and verifying their order on the
+same machine. Split a check if it takes more than about 15 s. Compare main
+and the change from nothing on one machine, and time the change over main's
+build separately. A build from nothing (`proof-build`) has 170 to 235 s
+by CPU model. A restored build that rebuilds at most a third of the modules
+(`proof-build-cached`) has 75 to 100 s. A wider rebuild or a restored build
+without a source record (`proof-build-cached-wide`) uses the
+`proof-build` row of `.github/time-budgets.txt`.
 
 A change to the shared files below the statements rebuilds most of the
 library with the cache restored. Item 504's change edits `Analysis.lean` and
