@@ -3257,10 +3257,8 @@ private def KeepsHeldValid (n : Nat) (u : Store) (tr tr' : History) : Prop :=
 /-- The part of creation's tracking invariant about the trace is
 independent of which absent object witnesses it. A finite object table
 always leaves such an identifier. -/
-private theorem recordedHolder {m : Machine P} (safe : Creation.Safe m)
-    {r : Root} {w : Held} {ts : List Place}
-    (hr : m.store.root? r = some w) (ht : w.targets = some ts) :
-    ∃ i, lastBind m.trace r = some (i, ts, w.base) := by
+private theorem trackedStore {m : Machine P} (safe : Creation.Safe m) :
+    ∃ o, Creation.Tracked o m.store m.trace := by
   have upper (ns : List Nat) : ∃ k, ∀ n ∈ ns, n < k := by
     induction ns with
     | nil => exact ⟨0, by simp⟩
@@ -3275,7 +3273,14 @@ private theorem recordedHolder {m : Machine P} (safe : Creation.Safe m)
   have ho : Creation.Absent ([], k) m := by
     intro ob hmem
     exact Nat.lt_irrefl k (hk k (List.mem_map.mpr ⟨_, hmem, rfl⟩))
-  exact ((safe.tracked _ ho).refs r w ts hr ht).2
+  exact ⟨_, safe.tracked _ ho⟩
+
+private theorem recordedHolder {m : Machine P} (safe : Creation.Safe m)
+    {r : Root} {w : Held} {ts : List Place}
+    (hr : m.store.root? r = some w) (ht : w.targets = some ts) :
+    ∃ i, lastBind m.trace r = some (i, ts, w.base) := by
+  obtain ⟨_, tracked⟩ := trackedStore safe
+  exact (tracked.refs r w ts hr ht).2
 
 private theorem earlier_not_ended {act : ActId} {u : Store} {r : Root}
     (hr : RootBelow act.2 r) : r ∉ u.activationRoots act := by
@@ -4261,13 +4266,53 @@ theorem Realized.StepFrom.returnSite (h : R.StepFrom m s st m') (hs : st.frames 
     rw [he] at hlt
     exact Nat.lt_irrefl _ hlt
 
+omit [Code C P] in
+/-- Both ordinary calls and atomic updates end a node, save a successor
+of that node and enter the function named by its last event. -/
+private theorem callEdge {entry resume : P} {args : List (String × Held)} {dest : Option Place}
+    {fn j : Nat} {b : Body Ty} {node : Node Ty} {a : AState Ty}
+    (hn : b.nodes[j]? = some node)
+    (hc : controlMatches (ctxAt R.tc (R.pr fn) b j) fn R.prog R.nodeOf (R.val m f) a
+      node.evs store f.act (.call entry args dest resume) = true) :
+    ∃ k fa e ws, R.nodeOf resume = some (fn, k) ∧ (k ∈ node.succ ∨ node.back = some k) ∧
+      R.nodeOf entry = some (fa, 0) ∧ node.evs.getLast? = some e ∧ e.callee = some (fa, ws) ∧
+      args.map Prod.fst = ((R.prog[fa]?).map Body.boundNames).getD [] := by
+  let c := ctxAt R.tc (R.pr fn) b j
+  have edge (hh : (match R.nodeOf resume with
+      | some (i, k) => i == fn &&
+        (((c.body.nodes[c.node]?).map fun n => n.succ.contains k || n.back == some k).getD false)
+      | none => false) = true) :
+      ∃ k, R.nodeOf resume = some (fn, k) ∧ (k ∈ node.succ ∨ node.back = some k) := by
+    cases hu : R.nodeOf resume with
+    | none => simp [hu] at hh
+    | some pair =>
+      obtain ⟨i, k⟩ := pair
+      simp [hu, c, ctxAt, hn] at hh
+      exact ⟨k, by rw [hh.1], hh.2⟩
+  unfold controlMatches at hc
+  generalize nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs = z at hc
+  obtain ⟨rels, ends⟩ := z
+  simp only [Bool.and_eq_true] at hc
+  have hh := hc.2
+  split at hh
+  · rename_i fa params ws d he
+    simp only [Bool.and_eq_true] at hh
+    obtain ⟨k, hk, hed⟩ := edge hh.2
+    exact ⟨k, fa, _, ws, hk, hed, beq_iff_eq.mp hh.1.1.1, he, rfl, beq_iff_eq.mp hh.1.1.2⟩
+  · rename_i p fa params ws he
+    simp only [Bool.and_eq_true] at hh
+    obtain ⟨k, hk, hed⟩ := edge hh.1.2
+    exact ⟨k, fa, _, ws, hk, hed, beq_iff_eq.mp hh.1.1.1, he, rfl, beq_iff_eq.mp hh.1.1.2⟩
+  · cases hh
+
 /-- Recover the receiving place from the actual call of `fn`. In an
 update the selection and its variant checks belong to the calling
 row, even if a later write changes the store used to interpret the path. -/
 def Realized.ResultSite (R : Realized C P Ty) (g : Frame P) (fn : Nat) (d : Place) (t : Ty) : Prop :=
-  ∃ (fi k : Nat) (b : Body Ty) (node : Node Ty),
+  ∃ (fi k next : Nat) (b : Body Ty) (node : Node Ty),
   ∃ prev sid caller site post events entry args,
-    (R.nodeOf g.point).map Prod.fst = some fi ∧ R.prog[fi]? = some b ∧
+    R.nodeOf g.point = some (fi, next) ∧ (next ∈ node.succ ∨ node.back = some next) ∧
+    R.prog[fi]? = some b ∧
     b.nodes[k]? = some node ∧ RunningFrame R.code R.env prev sid caller site ∧
     R.nodeOf site.point = some (fi, k) ∧ site.act = g.act ∧
     R.result prev caller site = .ok post events (.call entry args (some d) g.point) ∧
@@ -4297,7 +4342,10 @@ private theorem savedResult {fn j : Nat} {cb : Body Ty} {d : Place}
     exact Option.some.inj heq
   simp only [stepActs, Bool.and_eq_true] at ha
   have hc := ha.2
-  have hresume : (R.nodeOf g.point).map Prod.fst = some fi := continuesIn ht hat hc
+  have hedge := hc
+  rw [hctx] at hedge
+  obtain ⟨next, _, _, _, hresume, edge, _⟩ :=
+    callEdge (R := R) (m := prev) (f := site) hnode hedge
   unfold controlMatches at hc
   generalize nodeReleases c a node.evs = z at hc
   obtain ⟨rels, ends⟩ := z
@@ -4327,8 +4375,8 @@ private theorem savedResult {fn j : Nat} {cb : Body Ty} {d : Place}
             simp only [evTyped, hb, hdecl, hv, Bool.and_eq_true] at hty
             have htu : t = u := beq_iff_eq.mp hty.2
             subst u
-            refine ⟨t, rfl, fi, k, b, node, prev, sid, caller, site, post, events, entry, args,
-              hresume, hbody, hnode, hrun, hsite, hact, hr, .inl ⟨eargs, writes, name, he, hdecl, ?_⟩⟩
+            refine ⟨t, rfl, fi, k, next, b, node, prev, sid, caller, site, post, events, entry, args,
+              hresume, edge, hbody, hnode, hrun, hsite, hact, hr, .inl ⟨eargs, writes, name, he, hdecl, ?_⟩⟩
             rw [hdest, hact]
   · rename_i p i eargs writes he
     simp only [Bool.and_eq_true] at hh
@@ -4345,8 +4393,8 @@ private theorem savedResult {fn j : Nat} {cb : Body Ty} {d : Place}
       change (resolvePlace R.tc b (R.val prev site) post site.act p).any (Held.ref d).selects = true at hsel
       rw [hi] at he
       obtain ⟨⟨⟨hlayout, hresult⟩, _⟩, _⟩ := hty
-      refine ⟨t, beq_iff_eq.mp hresult, fi, k, b, node, prev, sid, caller, site, post, events,
-        entry, args, hresume, hbody, hnode, hrun, hsite, hact, hr,
+      refine ⟨t, beq_iff_eq.mp hresult, fi, k, next, b, node, prev, sid, caller, site, post, events,
+        entry, args, hresume, edge, hbody, hnode, hrun, hsite, hact, hr,
         .inr ⟨p, eargs, writes, he, hp, hlayout, hvariant, ?_⟩⟩
       cases hq : resolvePlace R.tc b (R.val prev site) post site.act p with
       | none => simp [hq] at hsel
@@ -4440,44 +4488,6 @@ variable [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P}
   {s : StrandId} {st : Strand P} {f : Frame P} {fs : List (Frame P)}
   {store : Store} {evs : List RowEvent} {entry resume : P}
   {args : List (String × Held)} {dest : Option Place}
-
-omit [Code C P] in
-/-- Both ordinary calls and atomic updates end a node, save a successor
-of that node and enter the function named by its last event. -/
-private theorem callEdge {fn j : Nat} {b : Body Ty} {node : Node Ty} {a : AState Ty}
-    (hn : b.nodes[j]? = some node)
-    (hc : controlMatches (ctxAt R.tc (R.pr fn) b j) fn R.prog R.nodeOf (R.val m f) a
-      node.evs store f.act (.call entry args dest resume) = true) :
-    ∃ k fa e ws, R.nodeOf resume = some (fn, k) ∧ (k ∈ node.succ ∨ node.back = some k) ∧
-      R.nodeOf entry = some (fa, 0) ∧ node.evs.getLast? = some e ∧ e.callee = some (fa, ws) ∧
-      args.map Prod.fst = ((R.prog[fa]?).map Body.boundNames).getD [] := by
-  let c := ctxAt R.tc (R.pr fn) b j
-  have edge (hh : (match R.nodeOf resume with
-      | some (i, k) => i == fn &&
-        (((c.body.nodes[c.node]?).map fun n => n.succ.contains k || n.back == some k).getD false)
-      | none => false) = true) :
-      ∃ k, R.nodeOf resume = some (fn, k) ∧ (k ∈ node.succ ∨ node.back = some k) := by
-    cases hu : R.nodeOf resume with
-    | none => simp [hu] at hh
-    | some pair =>
-      obtain ⟨i, k⟩ := pair
-      simp [hu, c, ctxAt, hn] at hh
-      exact ⟨k, by rw [hh.1], hh.2⟩
-  unfold controlMatches at hc
-  generalize nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs = z at hc
-  obtain ⟨rels, ends⟩ := z
-  simp only [Bool.and_eq_true] at hc
-  have hh := hc.2
-  split at hh
-  · rename_i fa params ws d he
-    simp only [Bool.and_eq_true] at hh
-    obtain ⟨k, hk, hed⟩ := edge hh.2
-    exact ⟨k, fa, _, ws, hk, hed, beq_iff_eq.mp hh.1.1.1, he, rfl, beq_iff_eq.mp hh.1.1.2⟩
-  · rename_i p fa params ws he
-    simp only [Bool.and_eq_true] at hh
-    obtain ⟨k, hk, hed⟩ := edge hh.1.2
-    exact ⟨k, fa, _, ws, hk, hed, beq_iff_eq.mp hh.1.1.1, he, rfl, beq_iff_eq.mp hh.1.1.2⟩
-  · cases hh
 
 private theorem Realized.Reached.edgeStates {fn j k : Nat} {b : Body Ty} {node : Node Ty}
     (h : R.Reached m) (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node)
@@ -5091,6 +5101,7 @@ private theorem Realized.StepFrom.afterDrop {r : Option Owned} {y : Machine P}
     (hr : R.result m st f = .ok store evs (.ret r))
     (hstore : y.store = store.dropActivation f.act)
     (htrace : y.trace = ((m.afterRow st.id store evs).emit st.id (activationEnd store f.act)).trace) :
+    (∃ o, Creation.Tracked o y.store y.trace) ∧
     (R.valuedAt m).FrameAgreesAt y (g :: fs) g f.dest.toList [] ∧
     (R.valuedAt m).SuspendedAgree y (g :: fs) f.dest.toList g fs := by
   let row := m.afterRow st.id store evs
@@ -5100,6 +5111,13 @@ private theorem Realized.StepFrom.afterDrop {r : Option Owned} {y : Machine P}
     have before := Creation.safe_reached h.1.1 origins h.1.2.2.1
     have writes := (before.strands st (List.mem_of_find?_eq_some h.2.2.1)).1
     exact (before.row origins (h.running hp hm hs) writes hr).1
+  constructor
+  · have track := trackedStore (safe.drop st.id f.act)
+    rw [hstore, htrace]
+    change ∃ o, Creation.Tracked o (store.dropActivation f.act)
+      (row.emit st.id (activationEnd store f.act)).trace
+    rw [← hrow]
+    simpa only [Machine.emit, safe.record, ↓reduceIte] using track
   have closed : EarlierRefs f.act.2 row.store := by
     rw [hrow]
     exact (h.rowBound hp hm hs hr).1.earlier _ (by rw [hs]; exact List.mem_cons_self)
@@ -5261,6 +5279,16 @@ private theorem EarlierRefs.writeValid {n : Nat} {u : Store} {tr : History} {d :
   exact Creation.write_valid last valid (fun q hq => .inl (other q (bound.1 q hq)))
     (fun q hq => other q (bound.2 q hq)) s a
 
+omit [Code C P] [DecidableEq Ty] in
+private theorem resultTrace {ended : Machine P} {d : Place}
+    (recOn : ended.record = true)
+    (trace : m'.trace = (ended.emit s [.access { kind := .write, place := d }]).trace) :
+    m'.trace = ended.trace.push ⟨s, Creation.written d, ended.originOf s⟩ := by
+  rw [trace]
+  change (ended.emit s [Creation.written d]).trace = _
+  simp only [Machine.emit, recOn, ↓reduceIte, List.map_cons, List.map_nil, history_cons]
+  simp
+
 /-- A return to a binding of the caller, or to a part of that binding,
 discharges the pending destination throughout the older stack. Earlier
 activations cannot refer into the caller, even through a range base. -/
@@ -5278,7 +5306,7 @@ private theorem Realized.StepFrom.localReturnBelow {r : Option Owned} {d : Place
   subst q
   let ended := (m.afterRow st.id store evs).emit st.id (activationEnd store f.act)
   let x := { ended with store := store.dropActivation f.act }
-  obtain ⟨head, tail⟩ := h.afterDrop (y := x) hw hp hm hs hr rfl rfl
+  obtain ⟨_, head, tail⟩ := h.afterDrop (y := x) hw hp hm hs hr rfl rfl
   rw [hd] at tail
   obtain ⟨z, commit⟩ := resultRoot put
   rw [root] at commit
@@ -5303,11 +5331,7 @@ private theorem Realized.StepFrom.localReturnBelow {r : Option Owned} {d : Place
     apply earlier.writeValid away view safe st.id (ended.originOf st.id)
     have recOn : ended.record = true := by
       simp [ended, Machine.emit, afterRow_record h.2.1.1]
-    rw [trace]
-    change (ended.emit st.id [Creation.written d]).trace =
-      ended.trace.push ⟨st.id, Creation.written d, ended.originOf st.id⟩
-    simp only [Machine.emit, recOn, ↓reduceIte, List.map_cons, List.map_nil, history_cons]
-    simp
+    exact resultTrace recOn trace
   obtain ⟨_, _, _, stack⟩ := h.1.stack h.2.2.1
   simp only [hs, StackBelow] at stack
   have outside : BelowView.Outside g.act.2 [d] := by
@@ -5320,6 +5344,204 @@ private theorem Realized.StepFrom.localReturnBelow {r : Option Owned} {d : Place
   rw [commit]
   exact localWrites _ _ _ _ user
 
+/-! ## Receiving a result at a whole binding -/
+
+omit [Code C P] in
+private theorem resultOutput {c : Ctx Ty} {input : AState Ty} {events : List (Ev Ty)}
+    {fn : Nat} {args : List (Arg Ty)} {ws : List (RPlace Ty)} {name : String}
+    (he : events.getLast? = some (.call fn args ws (some name) false)) :
+    ∃ u, (passEvents c input events).1 = (writeEffect c u (wholeOf name)).bind name := by
+  have binds (a : AState Ty) :
+      ∃ u, (callStep c a args ws (some name)).1 = (writeEffect c u (wholeOf name)).bind name := by
+    unfold callStep
+    generalize args.foldl _ (a, ([] : List OwnRejection)) = z
+    cases z
+    exact ⟨_, rfl⟩
+  rw [split_last he]
+  unfold passEvents
+  rw [List.foldl_append, List.foldl_cons, List.foldl_nil]
+  exact binds _
+
+/-- Read the destination at the actual successor, including a backedge.
+The call binds the name last, and the settled pass preserves its liveness. -/
+private theorem Realized.Reached.receiver {fi j k fn : Nat} {node : Node Ty} {b : Body Ty}
+    {a : AState Ty} {name : String} {t : Ty} {args : List (Arg Ty)} {ws : List (RPlace Ty)}
+    (h : R.Reached m) (point : R.nodeOf g.point = some (fi, k))
+    (hb : R.prog[fi]? = some b) (hn : b.nodes[j]? = some node)
+    (hed : k ∈ node.succ ∨ node.back = some k)
+    (he : node.evs.getLast? = some (.call fn args ws (some name) false))
+    (hd : b.decl? name = some (t, .own)) (ha : R.stateAt fi k = some a) :
+    Creation.Receiver (R.rootTy (g :: fs)) b a g.act name t ∧ Joins.Good Creation.OffState a ∧
+    ∃ o, R.outAt fi j = some o ∧ Joins.Carries o.holders a.holders ∧
+      (R.tc.primitive t = false → ∀ z ∈ o.holders, z.invalid = none → ∀ l ∈ z.targets,
+        Joins.Resolved l → l.known.root = .binding name → l = .path (wholeOf name)) := by
+  have real := h.1
+  have hj := (List.getElem?_eq_some_iff.mp hn).1
+  have hk := edge_lt real.2.1 hb hn hed
+  have input := Realized.ins_of_stateAt hb ha
+  obtain ⟨extra, pass⟩ := Joins.final_pass real.1 real.2.1 hb
+  have output := (pass.atNode hj).after
+  let o := (Joins.output R.tc (R.pr fi) b extra (analyzeBody R.tc (R.pr fi) b).pass j).1
+  have ho : ((analyzeBody R.tc (R.pr fi) b).pass.outs[j]?).bind id = some o := by
+    rw [output]
+    rfl
+  have tr := Joins.edge_transfer pass real.2.1 hb hn hed ho input
+  obtain ⟨u, hu⟩ : ∃ u, o = (writeEffect (ctxAt R.tc (R.pr fi) b j) u (wholeOf name)).bind name := by
+    simp only [o, Joins.output, hn, Option.getD_some]
+    exact resultOutput he
+  refine ⟨⟨hd, ?_, Creation.declared_name real.2.2.2.2.2.2.2.2.1 hb hd, ?_⟩,
+    Creation.typed_input real.1 real.2.1 real.2.2.2.1 hb input hk,
+    o, Realized.outAt_of (R := R) hb output, tr.refs, ?_⟩
+  · simp [Realized.rootTy, stackRootTy, point, hb, hd]
+  · apply (tr.live name).mp
+    rw [hu]
+    simp only [AState.bind]
+    split
+    · rename_i yes
+      simpa using yes
+    · simp
+  · intro np z hz valid l hl resolved root
+    rw [hu] at hz
+    apply Creation.survives (c := ctxAt R.tc (R.pr fi) b j) resolved root
+    exact Creation.valid_after_write (c := ctxAt R.tc (R.pr fi) b j) (st := u) hd np hz valid hl
+
+/-- A single-place holder can keep naming the binding. A range with
+that base would lose its selection, including when the range is empty. -/
+private def SelectsInside (r : Root) : Held → Prop
+  | .owned _ => False
+  | .ref q => q.root = r ∧ q.path ≠ []
+  | .range q _ => q.root = r
+
+private theorem SelectsInside.unprotected {act : ActId} {name : String} {x : Held}
+    {ts : List Place} {o : ObjId} (sel : SelectsInside (.binding act name) x)
+    (targets : x.targets = some ts) : ¬ Creation.Protected o act name ts x.base := by
+  intro protectedPlaces
+  cases x with
+  | owned => cases targets
+  | range b es =>
+    rcases protectedPlaces with apart | ⟨_, no⟩
+    · exact (apart.2 b rfl).2 sel
+    · cases no
+  | ref q =>
+    change q.root = .binding act name ∧ q.path ≠ [] at sel
+    have eq : [q] = ts := Option.some.inj targets
+    subst ts
+    rcases protectedPlaces with apart | ⟨whole, _⟩
+    · exact (apart.1 q List.mem_cons_self).2 sel.1
+    · have root : q = Place.binding act name := (List.cons.inj whole).1
+      exact sel.2 (congrArg Place.path root)
+
+omit [Code C P] in
+private theorem wholeTargets_of_no_inner {a : AState Ty} {act : ActId} {name : String}
+    {tc : TypeCells Ty} {val : Valuation} {u : Store}
+    (hg : Joins.Good Creation.OffState a)
+    (hn : ∀ z ∈ a.holders, z.invalid = none → ∀ x, u.root? (.binding act z.name) = some x →
+      ¬ SelectsInside (.binding act name) x) :
+    Creation.WholeTargets tc val u act a name := by
+  intro z hz hv l hl
+  obtain ⟨nd, root⟩ := hg.holders.paths z hz l hl
+  refine ⟨nd, by rw [Joins.known_root]; exact root, ?_⟩
+  intro same x ts hx ht hit
+  have encl := Joins.encloses_of_selects (Bool.and_eq_true_iff.mp hit).1
+  have start := Joins.enclose_prefix (tc := tc) (v := val) (st := u) l.known.steps
+    (rootSel u act l.known.root) nd encl
+  rw [same] at start
+  have roots : Creation.RootsAt (· = Root.binding act name) (rootSel u act (.binding name)) :=
+    Creation.RootsAt.one (p := Place.binding act name) rfl
+  have avoid := hn z hz hv x hx
+  cases x with
+  | owned => cases ht
+  | range q es => exact (avoid (roots q (start.2 q rfl))).elim
+  | ref q =>
+    have eq : [q] = ts := Option.some.inj ht
+    subst ts
+    have hr := roots q (.inl (start.1 q List.mem_cons_self))
+    have hp : q.path = [] := Classical.byContradiction fun ne => avoid ⟨hr, ne⟩
+    obtain ⟨r, path⟩ := q
+    change r = Root.binding act name at hr
+    change path = [] at hp
+    subst r path
+    exact ⟨rfl, rfl⟩
+
+/-- At a whole binding the possible interference is a valid reference
+to the old contents. For a nonprimitive result it would have to be
+witnessed by a location added at the join, even on a backedge. -/
+private theorem Realized.StepFrom.bindingReturn {fi j k fn : Nat} {node : Node Ty} {b : Body Ty}
+    {name : String} {t : Ty} {args : List (Arg Ty)} {ws : List (RPlace Ty)} {v : Owned}
+    (h : R.StepFrom m s st m') (hw : SuspendedFramesAgree)
+    (hp : st.pending = []) (hm : st.mode = .run) (hs : st.frames = f :: g :: fs)
+    (hr : R.result m st f = .ok store evs (.ret (some v)))
+    (hd : f.dest = some (Place.binding g.act name))
+    (point : R.nodeOf g.point = some (fi, k)) (hb : R.prog[fi]? = some b)
+    (hn : b.nodes[j]? = some node) (hed : k ∈ node.succ ∨ node.back = some k)
+    (he : node.evs.getLast? = some (.call fn args ws (some name) false))
+    (decl : b.decl? name = some (t, .own)) (fit : fitsTy R.tc t v = true) :
+    R.AllAgree m' ∨ ∃ (a : AState Ty) (z : Holder Ty) (x : Held),
+      R.stateAt fi k = some a ∧ z ∈ a.holders ∧ z.invalid = none ∧
+      (store.dropActivation f.act).root? (.binding g.act z.name) = some x ∧
+      SelectsInside (.binding g.act name) x ∧
+      ∃ out, R.outAt fi j = some out ∧ ∃ prev ∈ out.holders,
+        prev.name = z.name ∧ prev.invalid = none ∧
+        (R.tc.primitive t = true ∨ ∃ l ∈ z.targets, l ∉ prev.targets) := by
+  obtain ⟨hi, control⟩ := h.returnControl hp hm hs hr
+  rcases control with ⟨discard, _⟩ | ⟨q, w, hq, hv, put, trace, _⟩
+  · rw [hd] at discard
+    cases discard
+  have eq := Option.some.inj (hq.symm.trans hd)
+  have eqv := Option.some.inj hv
+  subst q w
+  let ended := (m.afterRow st.id store evs).emit st.id (activationEnd store f.act)
+  let y := { ended with store := store.dropActivation f.act }
+  obtain ⟨⟨o, track⟩, head, _⟩ := h.afterDrop (y := y) hw hp hm hs hr rfl rfl
+  rw [hd] at head
+  obtain ⟨fi', k', b', a, hpoint, hbody, state, before⟩ := head
+  change R.nodeOf g.point = some (fi', k') at hpoint
+  obtain ⟨ef, ek⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans hpoint))
+  subst fi' k'
+  change R.prog[fi]? = some b' at hbody
+  have eb := Option.some.inj (hb.symm.trans hbody)
+  subst b'
+  change R.stateAt fi k = some a at state
+  change frameAgrees R.tc (R.val m g) y.store y.trace (R.rootTy (g :: fs)) b g.act
+    [Place.binding g.act name] [] a = true at before
+  obtain ⟨recv, good, out, hout, carried, survives⟩ :=
+    h.1.receiver (g := g) (fs := fs) point hb hn hed he decl state
+  have outside : passedRefsOutside y.store g.act = true := by
+    simp only [frameAgrees, heldWellFormed, Bool.and_eq_true] at before
+    exact before.1.2.2.1
+  rw [Place.binding, Store.put_root] at put
+  have install : Creation.Installed o g.act name y.store m'.store y.trace v :=
+    ⟨.inl (Option.some.inj put).symm, track, outside, recv.user⟩
+  by_cases inner : ∃ (z : Holder Ty) (x : Held), z ∈ a.holders ∧ z.invalid = none ∧
+      y.store.root? (.binding g.act z.name) = some x ∧ SelectsInside (.binding g.act name) x
+  · obtain ⟨z, x, hz, valid, hx, sel⟩ := inner
+    obtain ⟨prev, hpv, hn', hv', _⟩ := carried z hz valid
+    refine .inr ⟨a, z, x, state, hz, valid, hx, sel, out, hout, prev, hpv, hn', hv', ?_⟩
+    cases np : R.tc.primitive t with
+    | true => exact .inl rfl
+    | false =>
+      obtain ⟨w, ts, hw, ht, locs, _⟩ := holder_of_frameAgrees before hz valid
+      have same := Option.some.inj (hx.symm.trans hw)
+      subst w
+      obtain ⟨l, hl, hit⟩ := List.any_eq_true.mp locs
+      refine .inr ⟨l, hl, ?_⟩
+      intro old
+      obtain ⟨nd, off⟩ := good.holders.paths z hz l hl
+      apply sel.unprotected (o := o) ht
+      refine (install.location nd (by rw [Joins.known_root]; exact off) ?_ hit).2
+      intro root
+      rw [survives np prev hpv hv' l old nd root] at hit
+      exact Creation.selected_whole hit
+  left
+  have recOn : ended.record = true := by
+    simp [ended, Machine.emit, afterRow_record h.2.1.1]
+  have written := resultTrace (m' := m') (s := st.id) (d := Place.binding g.act name) recOn trace
+  refine h.resumeVal hs hi ⟨fi, k, b, a, point, hb, state, ?_⟩
+    (h.localReturnBelow hw hp hm hs hr hd rfl recv.user)
+  exact install.agrees recv fit
+    (wholeTargets_of_no_inner good (fun z hz valid x hx sel => inner ⟨z, x, hz, valid, hx, sel⟩))
+    before st.id (ended.originOf st.id) (.inr written)
+
 /-- A call without a destination resumes immediately after the pop,
 whether the returned value is absent or discarded. -/
 theorem returnAgrees_discard {r : Option Owned} (hw : SuspendedFramesAgree)
@@ -5330,7 +5552,7 @@ theorem returnAgrees_discard {r : Option Owned} (hw : SuspendedFramesAgree)
   rcases hctl with ⟨_, hstore, htrace⟩ | ⟨d, v, eq, _⟩
   · have after := h.afterDrop (y := m') hw hp hm hs hr hstore htrace
     rw [hd] at after
-    exact h.resumeVal hs hi after.1 after.2
+    exact h.resumeVal hs hi after.2.1 after.2.2
   · rw [hd] at eq
     cases eq
 
