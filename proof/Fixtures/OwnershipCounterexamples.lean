@@ -3041,11 +3041,12 @@ def swappedUpdateArgs : Lowered :=
 
 /-! ### An atomic update of a place a reference names
 
-`s = &x`, then `set x = f(move x)`. The analysis judges the update's commit a
-write of `x`, which ends the references below `x` and keeps `s` [OP-12]; the
-machine's step consumes `x`, and a consumption of a reference's place ends it
-by the trace (`refValid`) [REF-2]. While `f` runs, and after it returns, `s`
-is valid by the analysis and not by the trace. -/
+The update consumes the old value and leaves a hole while the callee
+runs. Its effect on references is a write [OP-12, REF-2]. -/
+
+def keepInner : Body T :=
+  { params := [("old", "Inner", .own)], result := some "Inner",
+    nodes := [nd [.ret (some (.leaf (mv (B "old")))) none] []] }
 
 /-- `s = &x`, `set x = f(move x)`, then a read of `s^.0`. -/
 def updateUnderRef : Lowered :=
@@ -3058,34 +3059,44 @@ def updateUnderRef : Lowered :=
         nd [.read (via "s" [.field 0])] [4],
         nd [.scopeExit [["x", "s"]]] [5],
         nd [retStatus 0] []] },
-    { params := [("old", "Inner", .own)], result := some "Inner",
-      nodes := [nd [.ret (some (.leaf (mv (B "old")))) none] []] }] }
+    keepInner] }
 
-/-- At either update the only consumption in the row takes the first
-argument. Compare the same output store and control with just that event
-recorded as a write for reference validity [OP-12, REF-2]. -/
-def updateAgreement (L : Lowered) (pt : Pt) : Option (Bool × Bool) := do
-  let (m, f, .ok store evs ctl) ← stepAt L pt | none
-  let st ← m.strands.head?
-  let b ← L.prog[pt.1]?
-  let some o ← (analyzeBody cells (L.pr pt.1) b).pass.outs[pt.2]? | none
-  let agrees := fun es => frameAgrees cells (valOf [] f.act) store (m.afterRow st.id store es).trace
-    (frameTypes L st.frames) b f.act ctl.pendingDest.toList ctl.releasedPlaces o
-  let [.access a] := evs.filter (fun
-    | .access a => a.kind == .consume
-    | _ => false) | none
-  guard (ctl.pendingDest == some a.place)
-  return (agrees evs, agrees (evs.map fun
-    | .access x => .access (if x == a then { x with kind := .write } else x)
-    | e => e))
+/-- Both the waiting and resumed frames must agree. A stuck run cannot
+pass just by having no finding after the update. -/
+def checkUpdate (L : Lowered) : List String :=
+  let r := checkRun L
+  (if r.exit == some 0 then [] else ["did not finish"]) ++
+    r.of "RowEventsAgree" ++ r.of "FrameAgrees" ++ r.of "StaticValidityIsRefValid"
 
 #guard premisesHold updateUnderRef
 #guard realizedThroughout (checkRun updateUnderRef)
 #guard agreesIn updateUnderRef (0, 2) fun _ s => s
-#guard updateAgreement updateUnderRef (0, 2) == some (false, true)
-#eval expectEq "updateUnderRef's frames that do not agree" (((checkRun updateUnderRef).of "FrameAgrees").take 1)
-  ["function 0 node 3"]
-#guard !((checkRun updateUnderRef).of "StaticValidityIsRefValid").isEmpty
+#eval expectEq "updateUnderRef's rows, stack and trace" (checkUpdate updateUnderRef) []
+#guard (match stepAt updateUnderRef (1, 0) with
+  | some (m, _, _) => (m.store.get? (Place.binding ([], 0) "x")).isNone &&
+      refValid m.trace (.binding ([], 0) "s")
+  | none => false)
+
+/-- The first argument comes from a binding initialized earlier in the
+same row. The update writes a proper prefix of the place `part` names. -/
+def updateAfterInit : Lowered :=
+  { prog := [{
+      locals := [("x", "Inner", .own), ("part", "u64", .ref)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (strct [u 1]))), .formRef "part" (at_ "x" [.field 0]),
+          .update (B "x") 1 [] []] [1],
+        nd [.scopeExit [["x", "part"]]] [2],
+        nd [retStatus 0] []] },
+    keepInner] }
+
+#guard premisesHold updateAfterInit
+#guard realizedThroughout (checkRun updateAfterInit)
+#eval expectEq "updateAfterInit's rows, stack and trace" (checkUpdate updateAfterInit) []
+#guard (match stepAt updateAfterInit (1, 0) with
+  | some (m, _, _) =>
+    let r := Root.binding ([], 0) "part"
+    (lastBind m.trace r).isSome && !refValid m.trace r
+  | none => false)
 
 /-! ## The clause for waiting frames
 
@@ -3245,11 +3256,8 @@ def findingsRun (check : Lowered → Machine Pt → List String) (L : Lowered) :
 runs, `main`'s `o` holds no value and `bump`'s entry target is `o` itself.
 The clause for waiting frames and the one on selected places' types hold at
 each machine of the run: the place a reference selects is read for a value
-only below its root. `FramesAgree` does not hold of it, as of
-`updateUnderRef`: the update's step consumes `r^`, which ends by the trace
-the reference `r` itself holds, and the analysis keeps `r`, so `bump`'s frame
-does not agree while `keep` runs nor after it returns. Every program premise
-holds and every step realizes its node. -/
+only below its root. The reference `r` remains valid while `keep` runs
+and after it returns. -/
 
 /-- `main` calls `bump(&o)`; `bump` updates `r^` through `keep`, which
 returns what it was passed. -/
@@ -3265,15 +3273,12 @@ def updateWhole : Lowered :=
       nodes := [
         nd [.update (via "r") 2 [] []] [1],
         nd [retUnit] []] },
-    { params := [("old", "Inner", .own)], result := some "Inner",
-      nodes := [nd [.ret (some (.leaf (mv (B "old")))) none] []] }] }
+    keepInner] }
 
 #guard premisesHold updateWhole
 #guard realizedThroughout (checkRun updateWhole)
 #guard agreesIn updateWhole (1, 0) fun _ s => s
-#guard updateAgreement updateWhole (1, 0) == some (false, true)
-#eval expectEq "updateWhole's frames that do not agree" ((checkRun updateWhole).of "FrameAgrees")
-  ["function 1 node 1", "function 1 node 1"]
+#eval expectEq "updateWhole's rows, stack and trace" (checkUpdate updateWhole) []
 #eval expectEq "updateWhole's machines the clauses on waiting frames and selected places' types refuse"
   (findingsRun typedWaitChecks updateWhole 400 (Machine.start updateWhole) []) ([] : List String)
 #guard (match stepAt updateWhole (2, 0) with
