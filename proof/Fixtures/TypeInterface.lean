@@ -453,4 +453,109 @@ private def initializerFaults (n : Nat) : List Staged :=
 #guard initializerFaults 256 == [(.semantic, condRej "CONST-1" 4 (cat 12 40) ["256", "256", "u8"])]
 #guard initializerFaults 255 == []
 
+-- A binding's own receiver accepts 256. Only the final receiver is u8.
+private def constDiagnostics (p : Program) : List Staged :=
+  (moduleStaged fixtureParams l3Fixture p bundleModule).filter (fun x => x.2.rule == "CONST-1")
+
+private def wideInterface : DeclView :=
+  ifaceView "I" [] (cat 2 9) [{ name := "n", kind := "const", ty := tyP "u16" }]
+
+private def narrowHeader : Sig :=
+  { generics := [{ name := "k", kind := "const", ty := tyP "u8" }] }
+
+private def expandedDiagnostics (n : Nat) : List Staged :=
+  let b := bindingView "Wide" "I" [[.const { left := .num n }]] [] (cat 10 19)
+  let f := fnView "f" narrowHeader [] (cat 20 29)
+  let tag : DeclView := { kind := .struct, name := "Tag", site := cat 30 39, header := narrowHeader }
+  let call := callW (here "f") (cat 60 80) [] [tyN "Wide"]
+  let d := fnView "g" { params := [{ name := "x", ty := tyN "Tag" [tyN "Wide"] }] }
+    [stmt (.call call) (cat 59 81)] (cat 40 58)
+  let g := { d with argumentSites := [((0, 1), { argument := cat 50 54 }), ((1, 1), { argument := cat 66 70 })] }
+  constDiagnostics (constructed [.decl wideInterface, .decl b, .decl f, .decl tag, .decl g])
+
+#guard expandedDiagnostics 256 == [(.semantic, condRej "CONST-1" 4 (cat 50 54) ["256", "256", "u8"]),
+  (.semantic, condRej "CONST-1" 4 (cat 66 70) ["256", "256", "u8"])]
+#guard expandedDiagnostics 255 == []
+
+-- Forwarding names a binder, so the name's type must match even when
+-- the particular value would fit. The argument has a nonzero offset.
+private def forwardedDiagnostics (width : String) : List Staged :=
+  let f := fnView "f" { generics := [{ name := "T" },
+    { name := "k", kind := "const", ty := tyP width }] } [] (cat 10 19)
+  let args := [tyP "u8", tyN "I" [[.const { left := .name "m" }]]]
+  let d := fnView "g" { generics := [
+    { name := "I", kind := "interface", group := some (here "I"), binders := ["m"] }] }
+    [stmt (.call (callW (here "f") (cat 40 60) [] args)) (cat 39 61)] (cat 20 38)
+  let g := { d with argumentSites := [((0, 3), { argument := cat 52 53 })] }
+  constDiagnostics (constructed [.decl wideInterface, .decl f, .decl g])
+
+#guard forwardedDiagnostics "u8" == [(.semantic, condRej "CONST-1" 3 (cat 52 53) ["m", "u16", "u8"])]
+#guard forwardedDiagnostics "u16" == []
+
+-- TYPE-5 judges the constructor even if the declared type is well formed.
+private def tagShape (hdr : Sig) (args : List TyW) : List Staged :=
+  let tag : DeclView := { kind := .struct, name := "Tag", site := cat 2 9, header := hdr }
+  let ty := if hdr.generics.isEmpty then tyN "Tag" else tyN "Tag" [tyP "u8"]
+  let item := constItem "item" ty [.construct (here "Tag") args none []] (cat 12 40)
+  let d := { item with argumentSites := [((1, 0), { argument := cat 25 35 })] }
+  let p := constructed [.decl tag, .decl d]
+  let sc := NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
+  let staged := moduleStaged fixtureParams l3Fixture p bundleModule
+  (argumentFaults sc).filter fun x => x.2.rule == "TYPE-5" && staged.contains x
+
+private def wrongTagShape : List Staged :=
+  [(.semantic, condRej "TYPE-5" 6 (cat 25 35)
+    [(DeclId.program bundleModule "Tag").text, "1 arguments after the name", "0 after `::`"])]
+
+#guard tagShape {} [[.const { left := .num 1 }]] == wrongTagShape
+#guard tagShape {} [] == []
+#guard tagShape { generics := [{ name := "T" }] } [[.const { left := .num 1 }]] == wrongTagShape
+#guard tagShape { generics := [{ name := "T" }] } [tyP "u8"] == []
+
+-- Missing names on either side are resolution errors at the name, even
+-- in a signature without a body and in a constructor without a receiver.
+private def missingConsts : List Staged :=
+  let expr : ConstW := { left := .name "absent", op := some ("+", "", .name "missing") }
+  let xs : Param := { name := "xs", ty := tyN "Array" [tyP "u8", [.const expr]] }
+  let d := fnView "apply" { generics := [
+    { name := "pick", kind := "fn", fnSig := some { params := [xs] } }] } [] (cat 2 40)
+  let f := { d with argumentSites := [((0, 2), { argument := cat 19 35, left := some (cat 19 25),
+    right := some (cat 28 35) })] }
+  let tag : DeclView := { kind := .struct, name := "Tag", site := cat 41 50 }
+  let item := constItem "item" (tyN "Tag")
+    [.construct (here "Tag") [[.const { left := .name "unknown" }]] none []] (cat 52 80)
+  let g := { item with argumentSites := [((1, 1), { argument := cat 67 74 })] }
+  constDiagnostics (constructed [.decl f, .decl tag, .decl g])
+
+#guard missingConsts == ([("absent", cat 19 25), ("missing", cat 28 35), ("unknown", cat 67 74)].filterMap
+  fun (name, site) => (missRejection (constNameUse name none site) (.absent [])).map fun r => (.resolution, r))
+
+-- Two identical constructor arguments in one initializer have two sites.
+#guard
+  let tag : DeclView := { kind := .struct, name := "Tag", site := cat 2 9, header := narrowHeader }
+  let ctor := CVTok.construct (here "Tag") [[.const { left := .num 256 }]] none []
+  let item := constItem "items" (tyN "Array" [tyN "Tag" [[.const { left := .num 255 }]],
+    [.const { left := .num 2 }]]) [.list 2, ctor, ctor] (cat 12 80)
+  let d := { item with argumentSites := [((1, 1), { argument := cat 51 54 }), ((2, 1), { argument := cat 64 67 })] }
+  constDiagnostics (constructed [.decl tag, .decl d]) ==
+    [(.semantic, condRej "CONST-1" 4 (cat 51 54) ["256", "256", "u8"]),
+     (.semantic, condRej "CONST-1" 4 (cat 64 67) ["256", "256", "u8"])]
+
+-- The template's instantiating argument and the two requests remain distinct.
+#guard
+  let b := { bufferScope.d with argumentSites := [((0, 2),
+    { argument := cat 17 22, instanceSite := some (cat 16 23) })] }
+  let p := constructed [.decl b, .decl (fnDef "make" constructedFile 30 60 [] []),
+    .decl (mainDef constructedFile 70 110 [fnCall "make" constructedFile 80 90])]
+  let sc := NameScope.of fixtureParams l3Fixture p bundleModule constructedFile b
+  let visits : List NominalDemand := [⟨sc, [.constant (.lit 0)], cat 40 50⟩]
+  let checks := entryChecks (fun _ _ _ _ => #[[], visits]) fixtureParams l3Fixture p
+  match boundUnit p, namedEntries p with
+  | .ok u, [e] =>
+    (entryConditions fixtureParams checks fixtureSupplied p u e).map
+      (fun (_, r) => (r.rule, r.site, r.payload.reverse.take 4)) ==
+      [("CONST-1", cat 16 23, [reprStr (cat 80 90), (DeclRef.decl bundleModule "main").text,
+        reprStr (cat 40 50), (DeclRef.decl bundleModule "make").text])]
+  | _, _ => false
+
 end Kernel.Modules.Fixtures
