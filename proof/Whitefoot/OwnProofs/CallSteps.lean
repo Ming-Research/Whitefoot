@@ -822,6 +822,55 @@ private theorem fold_absent {α β : Type} (step : α → β → Option α) (xs 
   | cons _ _ ih => exact ih
 
 omit [DecidableEq Ty] in
+/-- Checking the upper bound of each re-slice can reject a path. A
+successful formation keeps the entire selection, including its order. -/
+private theorem resolvePlace_of_formation {p : RPlace Ty} {sel : Sel}
+    (h : resolveFormation c val store act [] p = some sel) :
+    resolvePlace c.tc c.body val store act p = some sel := by
+  have walk (steps : List (StepR Ty)) (start : Option Sel)
+      (ok : steps.foldl (fun (o : Option Sel) s =>
+        o.bind fun a => formationStep c.tc val store a s) start = some sel) :
+      steps.foldl (ovStep c.tc val store) start = some sel := by
+    induction steps generalizing start with
+    | nil => exact ok
+    | cons s rest ih =>
+      cases start with
+      | none => cases (fold_absent (formationStep c.tc val store) rest).symm.trans ok
+      | some a =>
+        simp only [List.foldl_cons, Option.bind_some] at ok
+        cases hs : formationStep c.tc val store a s with
+        | none =>
+          rw [hs] at ok
+          cases (fold_absent (formationStep c.tc val store) rest).symm.trans ok
+        | some b =>
+          have same : selStep c.tc val store a s = some b := by
+            cases a <;> cases s <;> try exact hs
+            simp only [formationStep] at hs
+            split at hs
+            · exact hs
+            · contradiction
+          rw [hs] at ok
+          simp only [List.foldl_cons, ovStep, Option.bind_some, same]
+          exact ih _ ok
+  rcases p with ⟨root, steps⟩
+  have direct := walk steps (rootSel store act root)
+  cases root with
+  | refParam | constant | state => exact direct h
+  | binding x =>
+    cases steps with
+    | nil => exact h
+    | cons s rest =>
+      cases s <;> try exact direct h
+      simp only [resolveFormation, resolvePlace, resolvePlaceWith, List.lookup] at h ⊢
+      split at h
+      · rename_i hx
+        rw [if_pos hx]
+        exact walk rest _ h
+      · rename_i hx
+        rw [if_neg hx]
+        exact direct h
+
+omit [DecidableEq Ty] in
 private theorem SelectedArgument.concrete {p : RPlace Ty} {v : Held}
     (h : SelectedArgument c val st store act sa p v) :
     ∃ sel, v.sel? = some sel ∧ concretize c.tc val store act p = some sel := by
@@ -1871,9 +1920,10 @@ private theorem argsMatch_at {ts : List Ty} {vs : List Held} {i : Nat} {t : Ty} 
                 simp only [he, List.any_eq_true] at hl
                 obtain ⟨l, hmem, hh⟩ := hl
                 exact ⟨ts, l, rfl, hmem, hh⟩
-            · cases he : resolvePlace c.tc c.body val store act p with
+            · cases he : resolveFormation c val store act [] p with
               | none => simp [he] at hs
               | some sel =>
+                rw [resolvePlace_of_formation he]
                 cases v <;> cases sel <;> simp [he, Held.selects, Held.sel?] at hs ⊢ <;> grind
 
 /-- The accumulator of `callStep`. A move in an earlier argument can
@@ -3013,7 +3063,7 @@ private theorem callKeepsEntry {c : Ctx Ty} {prog : Program Ty} {fn j : Nat}
     {row : Row P} {nodeOf : P → Option (Nat × Nat)} {x : String} {t : Ty}
     (names : namesFormed prog = true) (hb : prog[fn]? = some b) (hn : b.nodes[j]? = some node)
     (hp : (x, t, BindMode.ref) ∈ b.params)
-    (last : (node.evs.getLast?.map Ev.isTransfer).getD false = false)
+    (ntf : node.transfers = false)
     (run : execRow reach row u [] = .ok v evs ctl)
     (acts : stepActs c fn prog nodeOf val u act a node v evs ctl = true)
     (leaves : stepLeaves c prog val u act a node v evs ctl = true)
@@ -3031,11 +3081,20 @@ private theorem callKeepsEntry {c : Ctx Ty} {prog : Program Ty} {fn j : Nat}
   have quiet (ts : List Place) (base : Option Place) :
       RowEvent.refBind (.binding act (entryName x)) ts base ∉ evs := by
     intro mem
-    have matchB := (stepLeaves_parts leaves).1
-    unfold refBindsMatch at matchB
-    have hit : refBindMatches c val u act a node.evs (RowEvent.accesses evs)
-        (.binding act (entryName x)) ts base = true := List.all_eq_true.mp matchB _ mem
-    simp only [refBindMatches, noSavedBinding (c := c) user a, last, Bool.false_and,
+    obtain ⟨n, hit⟩ := refBindsMatch_record (stepLeaves_parts leaves).1 mem
+    have free : ∀ e ∈ node.evs.take n, entryName x ∉ e.names :=
+      fun e he => user e (List.mem_of_mem_take he)
+    have last : ((node.evs.take n).getLast?.map Ev.isTransfer).getD false = false := by
+      cases he : (node.evs.take n).getLast? with
+      | none => rfl
+      | some e =>
+        have hm : e ∈ node.evs.take n := by
+          obtain ⟨pre, eq⟩ := List.getLast?_eq_some_iff.mp he
+          rw [eq]
+          simp
+        change e.isTransfer = false
+        exact Bool.eq_false_iff.mpr (List.any_eq_false.mp ntf e (List.mem_of_mem_take hm))
+    simp only [refBindMatches, noSavedBinding (c := c) free a, last, Bool.false_and,
       Bool.or_false, beq_self_eq_true, Bool.true_and] at hit
     split at hit
     · obtain ⟨i, _, hi⟩ := List.any_eq_true.mp hit
@@ -3643,10 +3702,7 @@ private theorem RefsBelow.row {cuts : List Nat} (h : RefsBelow n st) (ha : act.2
     (hl : stepLeaves c prog val st act sa node store rows ctl = true) : RowBelow n cuts rows := by
   constructor
   · intro r ts base hr
-    have hm := (stepLeaves_parts hl).1
-    unfold refBindsMatch at hm
-    have hi := List.all_eq_true.mp hm _ hr
-    have hit : refBindMatches c val st act sa node.evs (RowEvent.accesses rows) r ts base = true := hi
+    obtain ⟨_, hit⟩ := refBindsMatch_record (stepLeaves_parts hl).1 hr
     refine ⟨h.binding ha hit, fun k hk => ?_⟩
     cases r with
     | binding a x =>
@@ -5468,15 +5524,13 @@ private theorem Realized.StepFrom.callCover {fn j fa : Nat} {b cb : Body Ty}
   have fit := List.all_eq_true.mp hag.1.1.1.1.2 (w.path.param, t, BindMode.ref) ht
   have matchFit : selFitsExcept R.tc store dest.toList t (rootSel store f.act (.refParam w.path.param)) =
       true := by simpa [row] using fit
-  have nt : (node.evs.getLast?.map Ev.isTransfer).getD false = false := by
-    rw [he]
-    cases e <;> first | rfl | cases hc
   obtain ⟨c, input, node', atNode, acts, leaves⟩ := stepRealizes_ok (h.realizesRow hp hm hs hr hfn)
   obtain ⟨b', hb', _, hn', rfl⟩ := nodeAt?_some atNode
   have eb := Option.some.inj (hb'.symm.trans hb)
   subst b'
   have en := Option.some.inj (hn'.symm.trans hn)
   subst node'
+  have nt := call_not_transfer (nodeFormed_of_programFormed formed atNode) he hc
   have same := callKeepsEntry names hb hn ht nt hr acts leaves matchFit
   refine ⟨z.below w.path.below, entryWrite (z := z) hw cat ?_, covers⟩
   simpa only [heldTargets, same] using hz
