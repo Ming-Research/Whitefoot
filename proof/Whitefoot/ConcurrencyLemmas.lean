@@ -748,11 +748,12 @@ def Pending.programPlace (m : Machine P) : Pending → Bool
     | _ => true
 
 /-- The running control, including the program releases still owed.
-An object's last handle may be ended on just one side, so the number
-of steps and the outstanding lifecycle work need not agree. -/
+Advance the solo side past any leading object cleanup. The actual
+side can still owe such steps when it ended the last handle. -/
 def MemberControl (m n : Machine P) (st t : Strand P) : Prop :=
   st.frames = t.frames ∧ st.completed = t.completed ∧ st.reach = t.reach ∧
   st.pending.filter (Pending.programPlace m) = t.pending.filter (Pending.programPlace n) ∧
+  (∀ p ∈ t.pending.head?, p.programPlace n = true) ∧
   st.mode = .run ∧ t.mode = .run ∧ st.id = t.id ∧ st.member = true ∧ t.member = true ∧
   st.resultTo = none ∧ t.resultTo = none
 
@@ -878,8 +879,9 @@ def MemberJoinTransfers : Prop :=
       MemberWaiting c env m y k st b ids n → st.completed = false →
       waitingAtJoin m ids = none → TargetsProtected c env m y b →
       MemberStepResult c env m y (fun next =>
-        ∃ t start u, MemberPosition c env next y k t start u ∧
-          StepsAlone c env.solo y (fun _ => True) n u ∧
+        ∃ t start u, MemberPosition c env next y k t start u ∧ t.completed = false ∧
+          (∃ after, stepBy c env.solo n y = some after ∧
+            StepsAlone c env.solo y (fun _ => True) after u) ∧
           ∃ f fs, t.frames = f :: fs ∧ f.point = b.next)
 
 /-- #1035. The comparison holds at every finite prefix. Its induction

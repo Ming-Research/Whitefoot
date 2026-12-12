@@ -426,7 +426,7 @@ def SoloRow {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) (y : Str
     execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl →
     ctl.waits = false ∧
     (∀ p ∈ RowEvent.places evs ++ ctl.places ++ ctl.passes.flatMap Held.places,
-      LocalTo [m.store, store] f.act st.reach.redirect p) ∧
+      LocalTo [m.store] f.act st.reach.redirect p) ∧
     (∀ a ∈ RowEvent.accesses evs, ∀ o, a.place.root ≠ .word o ∧
       (a.place.root = .frozen o → SelectsHandle m.store st f o)) ∧
     match ctl with
@@ -570,6 +570,22 @@ def MemberSite.Occurs (b : MemberSite P) (c : C) (env : Env) (m : Machine P) : P
   env.overlap b.frame.origin (b.before.counts b.frame.origin).sites = true ∧
   stepBy c env b.before b.starter.id = some b.start ∧ Reaches c env b.start m
 
+/-- Each entry that the machine starts has a view whose obligations were
+proved. An empty or shorter run view cannot supply the default member. -/
+theorem MemberSite.unbarred {b : MemberSite P} {c : C} {env : Env} {m : Machine P}
+    {J : Judges Q} {V : Views Q} {den : Denotes Q} (launch : b.Occurs c env m)
+    (faithful : SitesFaithfulIn c J V den env m) (permitted : PermittedChoice J V env)
+    {i : Nat} (hi : i < b.entries.length) :
+    ((V b.frame.origin (b.before.counts b.frame.origin).sites).member i).barred J = false := by
+  obtain ⟨reach, present, run, pending, ⟨fs, frames⟩, ⟨evs, row⟩, taken, step, rest⟩ := launch
+  have atSite : PassesThrough c env m b.before :=
+    ⟨reach, .step _ _ _ _ step rest⟩
+  have listed : b.starter ∈ b.before.strands := List.mem_of_find?_eq_some present
+  have fits := (faithful.1 b.before b.starter b.frame fs b.store evs b.entries b.cells b.next
+    atSite listed run pending frames row).1
+  rw [taken] at fits
+  exact SiteView.unbarred _ J fits (permitted _ _ taken) hi
+
 /-- The join uses the starter's existing copies. It reads even an operation
 cell to which no child contributes. A listed mark may write its constant
 and never needs the old value [WAIT-2, PAR-4]. -/
@@ -591,7 +607,7 @@ def MemberSite.Targets (b : MemberSite P) (V : Views Q) (den : Denotes Q)
      | .mark v => T cl.cell v
      | .op _ _ => True) ∧
     ∀ a ∈ cl.reductionAccesses b.starter.reach,
-      LocalTo [b.before.store, b.store] b.frame.act b.starter.reach.redirect a.place ∧
+      LocalTo [b.before.store] b.frame.act b.starter.reach.redirect a.place ∧
       a.defined b.store (if a.writes then b.starter.writes else b.starter.reach.holding) = true ∧
       EnclosingCover V den b.before b.frame.origin a
 

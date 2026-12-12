@@ -112,32 +112,12 @@ through, under both choices.
 one choice cannot be discharged by an induction on the length of an
 execution, which is how part L14 will compose the effect cover (L6) with
 this part: the cover of step n+1 needs the separation of the first n steps.
-So the statements take the cover of the trace they speak of:
-
-```lean
-/-- Storage of member `y`'s own: a binding of an activation an origin under
-`y` began, or the root of an object such an origin created. -/
-def OwnRoot (y : StrandId) : Root → Prop
-  | .binding (o, _) _ => y <+: o
-  | .state (o, _) | .frozen (o, _) | .word (o, _) => y <+: o
-  | .constant _ => False
-
-def AccessCovered (V : Views Q) (den : Denotes Q) (m : Machine P) (y : StrandId) (k : MemberKey)
-    (a : Access) : Prop :=
-  OwnRoot y a.place.root ∨
-    ∃ u ∈ ((V k.origin k.site).member k.index).accesses,
-      (a.writes = true → u.use.writes = true) ∧
-      (u.place = none ∨ ∃ q x, u.place = some q ∧ den k.origin k.site k.index q x ∧
-        x.covers a.place = true ∧
-        ∀ y' k', (y', k') ∈ m.members → k'.origin = k.origin → k'.site = k.site → ¬ OwnRoot y' x.root)
-
-def CoveredIn (V : Views Q) (den : Denotes Q) (m : Machine P) : Prop :=
-  ∀ e a y k, e ∈ m.trace.toList → e.kind = .access a → (y, k) ∈ m.members → y <+: e.origin →
-    AccessCovered V den m y k a
-```
-
-`AccessCovered` is the cover of one access, which the premise of
-`TakenMemberStepsDefined` (section 4) also reads.
+So `CoveredIn` in `proof/Whitefoot/Concurrency.lean` takes the trace at
+hand. Its `AccessCovered` also applies to prospective accesses (section 4).
+`OwnRoot` uses the actual root's origin. For a root outside this member,
+the check first excludes every sibling's roots, then looks for a non-private
+view access with sufficient write strength. An unresolved path still
+passes that last path test. A resolved path must cover the concrete place.
 
 A taken member's access under a listed cell reaches its copy, a binding of
 its own activation, so it is `OwnRoot`. `SitesFaithfulIn` drops `.inOrder`
@@ -282,11 +262,11 @@ another iteration establishes. The model's judgment reads that verdict
 (`Judges.obligations`, which `Member.barred` reads), and the premise is
 `ObligationsSound` (`Concurrency.lean`): at each site the execution reaching
 `m` passed, a member whose obligations the derivation proves, run alone and
-overlapping nothing from the machine its site's step started it in, takes no
-step that is not defined and makes only accesses its view covers. It is a
-fact of the code and the derivation at the sites the execution at hand
-passed, not of every machine the code may reach: the derivation's facts hold
-of a site's store only where the steps before it have no race, so parts L4
+overlapping nothing from the machine its site's step started it in, with
+orders open, has defined steps. Its frames select the places it uses and
+every enclosing taken view covers its accesses. The premise applies at
+the sites this execution passed. The derivation's facts hold of a site's
+store only where the steps before it have no race, so parts L4
 and L9 give it at each step of part L14's induction, as section 3 asks of a
 premise another part gives. Both `lateStuck` and
 `nestedLateStuck` fail it under judges that prove their stuck member's
@@ -355,10 +335,12 @@ argument from the definitions. The guards do not prove a negation in Lean.
   The permission guards cover all distinct views including the empty
   default. The only starting call passes an owned integer whatever the
   activation or store. All environments use `Exhaust.never`.
-* `obligationsSoundB` in `proof/Fixtures/ConcurrencyLemmas.lean` checks
-  launches and solo prefixes to 30 steps. In these instances each finite
-  solo path stops within six steps, the longest being the second member
-  of `badSum` executing the site, two rows of each child and its return.
+* `oldObligations` in `proof/Fixtures/MemberSteps.lean` retains the original
+  check of launches and solo prefixes to 30 steps. `oldMemberCover` and
+  `siteChecks` without the shape constraint reproduce the other former
+  premises. Each finite solo path here stops within six steps, the
+  longest being the second member of `badSum` executing the site, two
+  rows of each child and its return.
   The looping member only goes to its own point with no accesses, forever
   under no exhaustion. In the missing-view case no verdict is proved.
   These facts about the scripts are essential to the inference beyond the
@@ -369,15 +351,17 @@ argument from the definitions. The guards do not prove a negation in Lean.
 
 **Why the changes have different scopes.** In `proof/Whitefoot/Permission.lean`,
 `pairOk` trusts `own` and `runPermits` visits distinct pairs only. In
-`Concurrency.lean`, `AccessCovered` lets such a view access witness a
-non-owned root and `SitesFaithfulIn` compares cell indices but never the
+`Concurrency.lean`, the former `AccessCovered` let such a view access witness a
+non-owned root and `SitesFaithfulIn` compared cell indices but never the
 number of statements. This matters outside #917. The `writers` view of
-`twoWriters` passes the permission and execution checks despite both
-recorded writes reaching the same binding (the same green run). The two
+`twoWriters` passed the permission and former execution checks despite both
+recorded writes reaching the same binding. The two
 origins are apart, contradicting the conclusion of `PermissionSeparates`.
-The proposed correction is shared. Require a non-private view access in
-the non-owned case, and match the actual statements to the view in order
-with a partner for each taken statement [PAR-1]. Iterations share one
+The correction is shared. `AccessCovered` requires a non-private view access in
+the non-owned case. `SiteView.fitsLaunch` matches the actual statements to
+the view by index and length. `MemberSite.unbarred` uses the launch and
+permission to obtain the check for each entry. A taken statement is
+compared with index zero or one [PAR-1]. Iterations share one
 view [PAR-2], even on a range with zero or one iteration. The comparison
 of different paths stays the existing judgment.
 
@@ -425,9 +409,10 @@ The specific witnesses and their controls passed in
 [proof on bd2cc4ad3](https://github.com/Ming-Research/Whitefoot/actions/runs/48965937691).
 
 * In `unresolvedGap` the writer's view uses `none` and has `own = false`.
-  The reader names its own parameter. The permission passes, and both
-  `coveredInB` and `memberCoveredB` accept the write whose resolved form
-  fails the cover. The execution is the racing `ownGap` of section 1.
+  The reader names its own parameter. The permission passes. The former
+  versions of `coveredInB` and `memberCoveredB` accepted the unresolved
+  write but rejected its resolved form. The execution is the racing
+  `ownGap` of section 1.
   `PermissionSeparates` takes no row-locality premise. In the non-owned
   branch of `AccessCovered`, check that the concrete access root belongs
   to no member of this site before splitting on the view's place. A
@@ -446,11 +431,11 @@ The specific witnesses and their controls passed in
   omits the write and fails to cover that successful reduction. Giving both
   outer members their writes to C denies permission.
 
-**Proposed launch premise for #917.** At each taken nested site, derive
-the join's prospective target accesses from the cell list and the
-starter's reach [WAIT-2, PAR-4]. For each operation cell include a read
-and a write even with no contributions. For a mark account for the write
-when marked. Require the rows and outer footprints to cover these uses
+**Launch premise for #917.** At each taken site, `MemberSite.Targets` uses
+`Cell.reductionAccesses` to derive prospective target accesses from the
+cell list and the starter's reach [WAIT-2, PAR-4]. Each operation cell
+requires a read and a write even with no contributions. A mark needs
+write access. Require the rows and outer footprints to cover these uses
 at each enclosing taken member [PAR-1], on the target reached through
 the starter's existing redirections, before adding child redirections.
 Use the post-row store for the cell's type and initial value
@@ -468,7 +453,28 @@ to establish that the concrete reads and writes succeed. #1035 carries
 the comparison across the intervening steps. Neither a successful solo
 access to the target nor a successful join is a premise.
 
-### A local simulation for the member statement (proposal)
+### The local simulation for the member statement
+
+The interfaces and the composition are in Lean. The four component
+proofs remain open (section 7). `MemberFacts` collects the semantic
+premises. The table in `LEAN-L12.md` identifies their sources.
+`MemberSite.Contributions` compares prefixes from two starts of the
+actual child's copies. It compares control, trace, origin counts,
+objects and storage outside private bindings. It checks `Family.Leaves`
+at return and excludes direct accesses to the starter's targets.
+The comparison permits private temporaries to carry the old values.
+
+The [before check](https://github.com/Ming-Research/Whitefoot/actions/runs/48966870932)
+failed the nine new assertions on cover, launch shape, host order and
+foreign selection. The [corrected check](https://github.com/Ming-Research/Whitefoot/actions/runs/48967551465)
+passed them. In the [probe of the two-start and target checks](https://github.com/Ming-Research/Whitefoot/actions/runs/48968315809)
+exactly the three assertions expecting the invalid cases to pass failed.
+`innerAdds` detects the overwrite, `outerTarget` the omitted write before
+any contribution and `targetAt` the missing initial value. Their positive
+controls exercise addition, marks, nested copies and an unchanged target.
+These are finite observations of the scripts, not proofs of the interfaces.
+
+The proof obligations divide as follows.
 
 Induct on the finite path to the machine in the conclusion. Keep a solo
 prefix from the launch of each live taken member, even when an earlier
@@ -486,7 +492,7 @@ cleanup succeed before moving the starter past the join. The same
 induction handles the first row after it. This argument needs no return
 from an incomplete child and no termination theorem.
 
-For a running member take the *successful solo step* as the source of
+For a running member `MemberNeeds` takes the *successful solo step* as the source of
 its prospective access list. Follow a change back to the step that made
 it, including activation starts and ends. Compare a sibling's write at
 the common enclosing site and use context isolation for bindings outside
@@ -498,14 +504,15 @@ only on one side (`Objects.lean`, `endHandle` and `endOfLife`). Prove
 those pending steps from the owned handles, live roots and release walks
 [EXEC-2, EXEC-6], allowing cleanup steps without a matching user row.
 
-For a running or pending step and a ready nested join, use one witness for
+For a running or pending step and a ready nested join, `MemberStepResult` uses one witness for
 definedness and preservation. In the actual environment, produce `n` and
 `effects` with `stepStrand c env m y = .next n effects`. This excludes a
 stuck stop even when the effects are out of turn. Prove the successor
 comparison for `commit n effects` conditional on
 `stepInTurn env m y effects = true`. For an actual transition, rewriting
 `stepBy` with that same equality recovers the turn and identifies the
-committed successor (`Interpreter.lean`). The converse information in
+committed successor (`MemberStepResult.preserved`). `MemberStepResult.defined`
+discharges the safety conclusion without the turn premise. The converse information in
 `stepBy_next` (`Determinism.lean`) alone loses that identification and
 already requires a successful transition. An incomplete join waits legally.
 After a completed join, apply the ordinary transfer to the continuation
@@ -795,7 +802,7 @@ names and leaves `X` open (section 8).
 keeps the five instances and both further checks, states the four component propositions in
 `ConcurrencyLemmas.lean` and proves their composition. The other four
 parts can proceed together once those statements are in place. Each takes
-the other statements it needs as premises. These are the planned interfaces
+the other statements it needs as premises. These are the interfaces
 and files under `proof/Whitefoot/ConcurrencyProof/`.
 
 | Item | File | Statement and use |
@@ -806,12 +813,14 @@ and files under `proof/Whitefoot/ConcurrencyProof/`.
 | #1034 | `MemberJoin.lean` | `MemberJoinTransfers` gives the same form of result for a ready join from completed children's comparisons, restoring the continuation with the in-order cell values. The first row follows by the place and step statements. |
 | #1035 | `MemberPrefixes.lean` | `MemberPrefixesMatch` supplies the local comparison at every finite prefix from the actual launches, using the preceding three statements in the induction, including when an earlier member never returns. |
 
-The prefix comparison records the solo positions, pending work and
-completed child executions needed by the local lemmas. It must not assert
-that the actual next step is defined. This separates the induction over
-steps already taken from the final application to a step that may have no
-event. Block Z (#822) applies the implications to the proved statements
-and fills the exact-type rows under section 8.
+`MemberComparison` distinguishes a `MemberPosition` from a `MemberWaiting`.
+The former compares frames, program releases, counts and storage conditional
+on protection from outside writes. The latter retains the launch, the
+starter's prior position and the finished children's comparisons. The
+induction in #1035 may take #1032, #1033 and #1034 as premises. None of
+these three takes the induction as a premise. The composition uses all four
+at the endpoint and the machine's `waitingAtJoin` for an incomplete join.
+Block Z (#822) fills the exact-type rows under section 8.
 
 **How the frame lemmas divide.** A strand's step is not only a row's
 control: `stepStrand` also steps by an owed release or end of life and by

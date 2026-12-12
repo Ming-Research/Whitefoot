@@ -684,19 +684,37 @@ def stuckB (c : Script) (env : Env) (m : Machine Pt) (y : StrandId) : Bool :=
   | .stop (.stuck _) => true
   | _ => false
 
+/-- The selection and input checks of `SoloRow`. A reference written by
+the row cannot itself establish the provenance of the place it names. -/
+def soloLocations (c : Script) (env : Env) (m : Machine Pt) (st : Strand Pt) : Bool :=
+  match st.mode, st.pending, st.frames with
+  | .run, [], f :: _ =>
+    match execRow st.reach (Code.rowAt c f.point f.act) m.store [] with
+    | .ok _ evs ctl =>
+      !ctl.waits &&
+        (RowEvent.places evs ++ ctl.places ++ ctl.passes.flatMap Held.places).all
+          (localB [m.store] f.act st.reach.redirect) &&
+        match ctl with
+        | .input _ _ => (env.inputs.inputValue f.origin (m.counts f.origin).inputs).targets.isNone
+        | .hostNow _ _ => (env.inputs.hostOutcome f.origin (m.counts f.origin).hostCalls).targets.isNone
+        | .atomicEnd _ => false
+        | _ => true
+    | .stuck _ => false
+  | _, _, _ => true
+
 /-- Run only the launched member, with all orders open and all inner sites
 in order. Inspect each successful solo row and every enclosing taken view. -/
 def obligationsSoundB (J : Judges Path') (S : Sites) (c : Script) (env : Env) (fuel : Nat := 40) : Bool :=
-  let solo := env.inOrder.unordered
+  let solo := env.solo
   (machinesOf c env fuel).all fun m₀ => (stepsFrom c env m₀).all fun (_, m₀') =>
     (m₀'.members.filter fun x => x.2.taken && !m₀.members.contains x).all fun (y, k) =>
       J.obligations ((S.view k.origin k.site).member k.index) != .proved ||
         (alone c solo y 30 m₀').all fun m₁ =>
-          !stuckB c solo m₁ y && ((m₁.strand? y).all fun st => rowLocalB c solo m₁ st) &&
+          !stuckB c solo m₁ y && (m₁.strand? y).any (soloLocations c solo m₁) &&
             m₁.members.all fun (z, l) => !l.taken || !z.isPrefixOf y || memberCoveredB S m₁ z l
 
-/-- `TakenMemberStepsDefined` over the executions of `c` under `env`: where
-its premise's form holds, no machine has a stuck member of a taken site. -/
+/-- Test the conclusion under the isolated obligations alone. The site,
+ownership and contribution premises are checked separately. -/
 def takenMembersDefined (J : Judges Path') (S : Sites) (c : Script) (env : Env) (fuel : Nat := 40) : Bool :=
   !obligationsSoundB J S c env fuel ||
     (machinesOf c env fuel).all fun m => m.members.all fun (y, k) => !k.taken || !stuckB c env m y

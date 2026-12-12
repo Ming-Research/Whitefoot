@@ -313,9 +313,15 @@ def nextAt (c : Script) (env : Env) (m : Machine Pt) (y : StrandId) (turn : Bool
 
 #guard (afterSteps ordered inTurnOrder [[]]).any fun m =>
   nextAt ordered inTurnOrder m [1] false &&
-    (stepBy ordered inTurnOrder.inOrder.unordered m [1]).any fun n =>
+    (stepBy ordered inTurnOrder.solo m [1]).any fun n =>
       heldSame (n.store.get? (v ([1], 0) "x")) (some (outcomes [1] 0))
 #guard (afterSteps ordered inTurnOrder [[], [0]]).any fun m => nextAt ordered inTurnOrder m [1] true
+def inputEnv : Env := { takeAll with inputs := { inputValue := byOrigin } }
+
+#guard (afterSteps memberInput inputEnv [[], []]).any fun m =>
+  (stepBy memberInput inputEnv.solo m [1]).any fun n =>
+    heldSame (n.store.get? (at' ([], 0) "A" 1)) (some (byOrigin [1] 0))
+#guard obligationsSoundB pathJudges (oneSite ownParts) memberInput inputEnv 2
 #guard (afterSteps keptTarget takeAll [[], [], [0]]).any fun m =>
   match stepStrand keptTarget takeAll m [0] with
   | .stop (.waits (.join [0, 0])) => true
@@ -358,7 +364,7 @@ def twoStarts (c : Script) (sched : List StrandId) (y : StrandId) (family : Fami
 
 def innerAdds (c : Script) := twoStarts c [[], [1]] [1, 1] (.op (u8 0) addCodes) (some (.owned (u8 3)))
 
-#guard innerAdds badSum
+#guard !innerAdds badSum
 #guard innerAdds goodSum
 #guard twoStarts keptTarget [[], [], [0]] [0, 0] (.op (u8 0) addCodes) (some (.owned (u8 5)))
 #guard twoStarts markRelease [[], []] [0] (.mark heapMark) (some (.owned heapMark))
@@ -377,7 +383,7 @@ def targetAt (c : Script) (S : Sites) (sched : List StrandId) (y : StrandId)
           let uses := cl.reductionAccesses st.reach
           uses.map (·.kind) == kinds &&
             uses.all fun a =>
-              a.place == p && localB [m.store, store] f.act st.reach.redirect p &&
+              a.place == p && localB [m.store] f.act st.reach.redirect p &&
               a.defined store (if a.writes then st.writes else st.reach.holding) &&
               m.members.all fun (z, k) =>
                 !k.taken || !z.isPrefixOf f.origin || accessCoveredB S m z k a
@@ -387,11 +393,11 @@ def targetAt (c : Script) (S : Sites) (sched : List StrandId) (y : StrandId)
 def outerTarget (c : Script) (S : Sites) :=
   targetAt c S [[], []] [0] (v ([], 0) "C") [.read, .write]
 
-#guard outerTarget lostTarget lostSites
+#guard !outerTarget lostTarget lostSites
 #guard outerTarget lostTarget keptSites
 #guard outerTarget keptTarget keptSites
 #guard targetAt nestedAccumulation nestedSites [[], []] [0] (copyPlace ([0], 0) 0) [.read, .write]
 #guard targetAt markRelease (oneSite markReleaseViews) [[]] [] (v ([], 0) "M") [.write]
-#guard targetAt emptyCell (oneSite emptyCellViews) [[]] [] (v ([], 0) "C") [.read, .write]
+#guard !targetAt emptyCell (oneSite emptyCellViews) [[]] [] (v ([], 0) "C") [.read, .write]
 
 end Probe.MemberSteps
