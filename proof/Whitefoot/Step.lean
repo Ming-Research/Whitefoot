@@ -130,7 +130,8 @@ the value a row computes is that row's result value, a function of what it
 read. -/
 inductive Row (P : Type) where
   | read (p : Place) (k : Held → Row P)
-  | consume (p : Place) (k : Held → Row P)
+  /-- Only the first argument taken by an in-place update is marked [OP-12]. -/
+  | consume (p : Place) (k : Held → Row P) (updateTarget : optParam Bool false)
   | write (p : Place) (v : Held) (next : Row P)
   | claim (p : Place) (update : Held → Option Held) (k : Held → Row P)
   | outside (why : String)
@@ -153,22 +154,24 @@ def Access.defined (a : Access) (s : Store) (holding : List ObjId) : Bool :=
 /-- What a row's execution records, in order: each access it makes, and,
 after a write that puts a reference into a whole root, the places that
 reference selects [REF-1] and a range's base, which the trace keeps so that a
-reference's validity is read from it [REF-2]. -/
+reference's validity is read from it [REF-2]. For realization the row
+keeps the value taken by a marked consumption [OP-12] or the value a
+claim wrote, if any [SHARE-3]. The trace keeps the access alone. -/
 inductive RowEvent where
-  | access (a : Access)
+  | access (a : Access) (value : Option Held)
   | refBind (r : Root) (targets : List Place) (base : Option Place)
 
 /-- The record of a write of `v` to place `p`: the access, then the places a
 reference written to a whole root selects, with a range's base. -/
 def RowEvent.ofWrite (a : Access) (p : Place) (v : Held) : List RowEvent :=
   match p.path, v.targets with
-  | [], some ts => [.access a, .refBind p.root ts v.base]
-  | _, _ => [.access a]
+  | [], some ts => [.access a none, .refBind p.root ts v.base]
+  | _, _ => [.access a none]
 
 /-- The accesses among a row's records. -/
 def RowEvent.accesses (es : List RowEvent) : List Access :=
   es.filterMap fun
-    | .access a => some a
+    | .access a _ => some a
     | .refBind _ _ _ => none
 
 /-- What executing a row gives: the new store, what the step made in order,
@@ -202,12 +205,13 @@ def execRow {P : Type} (r : StrandReach) : Row P → Store → List RowEvent →
   | .read p k, s, acc =>
     let a : Access := { kind := .read, place := p.redirectBy r.redirect }
     match a.defined s r.holding, s.get? a.place with
-    | true, some h => execRow r (k h) s (acc ++ [.access a])
+    | true, some h => execRow r (k h) s (acc ++ [.access a none])
     | _, _ => .stuck "a read of a place that does not exist, holds no value or does not admit it"
-  | .consume p k, s, acc =>
-    let a : Access := { kind := .consume, place := p.redirectBy r.redirect }
+  | .consume p k updateTarget, s, acc =>
+    let a : Access := { kind := .consume, place := p.redirectBy r.redirect, updateTarget }
     match a.defined s r.writeHolding, s.get? a.place, s.put a.place none with
-    | true, some h, some s' => execRow r (k h) s' (acc ++ [.access a])
+    | true, some h, some s' =>
+      execRow r (k h) s' (acc ++ [.access a (if updateTarget then some h else none)])
     | _, _, _ => .stuck "a consumption of a place that does not exist, holds no value or does not admit it"
   | .write p v next, s, acc =>
     let a : Access := { kind := .write, place := p.redirectBy r.redirect }
@@ -219,10 +223,10 @@ def execRow {P : Type} (r : StrandReach) : Row P → Store → List RowEvent →
     match a.defined s r.writeHolding, s.get? a.place with
     | true, some old =>
       match update old with
-      | none => execRow r (k old) s (acc ++ [.access a])
+      | none => execRow r (k old) s (acc ++ [.access a none])
       | some new =>
         match s.put a.place (some new) with
-        | some s' => execRow r (k old) s' (acc ++ [.access a])
+        | some s' => execRow r (k old) s' (acc ++ [.access a (some new)])
         | none => .stuck "a claim of a place that names no part"
     | _, _ => .stuck "a claim of a place that does not exist, holds no value or does not admit it"
   | .outside why, _, _ => .stuck why

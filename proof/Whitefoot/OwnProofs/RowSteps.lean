@@ -2,14 +2,420 @@ import Whitefoot.OwnProofs.Interface
 import Whitefoot.OwnProofs.Store
 
 /-!
-# Part L4, block D, part 2 (#924): a row's events keep the frame invariant
+# Part L4, block D, part 2 (#1010): a row's events keep the frame invariant
 
-The proof of `RowEventsAgree`, a theorem of namespace `Kernel` whose type is
-the statement, listed in `Whitefoot/theorems.txt` under this file, from the
-statements of block D's parts 4 to 6, which part 2 states one per conjunct of
-`frameAgrees`, and block B's statements as premises. Part 1 (#817) corrected
-the shared definitions and wrote the lemmas on valuations in
-`OwnProofs/Common.lean` and `OwnProofs/Interface.lean`.
-`research/investigations/spec-redesign/LEAN-L4.md` gives block D's parts and
-what each may take as a premise.
+`execRow_induction` follows the actual execution. For each valid output
+holder, `rowSelected_at_finish` needs the selection at a prefix only when
+the remaining records do not bind that holder. This starts preservation at
+the last binding, or on entry when there is no binding. The other clauses
+of the invariant are needed only at the finish.
 -/
+
+namespace Kernel
+
+section
+variable {P : Type}
+
+/-- Induction along a successful execution. The step gets both the path to
+the instruction and the execution from its continuation to the given result.
+A claim that leaves the store unchanged still advances the records. -/
+theorem execRow_induction (r : StrandReach) (start : Row P) (initial final : Store)
+    (events : List RowEvent) (ctl : Control P) (ok : execRow r start initial [] = .ok final events ctl)
+    (Q : Store → List RowEvent → Prop) (entry : Q initial [])
+    (step : ∀ {row s acc a added next t},
+      RowPrefix r start initial row s acc → RowAdvance r row s a added next t →
+      execRow r next t (acc ++ added) = .ok final events ctl → Q s acc → Q t (acc ++ added)) :
+    Q final events := by
+  suffices walk : ∀ (row : Row P) (s : Store) (acc : List RowEvent),
+      RowPrefix r start initial row s acc → execRow r row s acc = .ok final events ctl →
+      Q s acc → Q final events from walk start initial [] .entry ok entry
+  intro row
+  induction row with
+  | read p k ih =>
+    intro s acc path run q
+    simp only [execRow] at run
+    split at run
+    · rename_i v hd hg
+      have move : RowAdvance r (.read p k) s _ _ (k v) s := .read rfl hd hg
+      exact ih v _ _ (.step path move) run (step path move run q)
+    · cases run
+  | consume p k mark ih =>
+    intro s acc path run q
+    simp only [execRow] at run
+    split at run
+    · rename_i v t hd hg hp
+      have move : RowAdvance r (.consume p k mark) s _ _ (k v) t := .consume rfl hd hg hp
+      exact ih v _ _ (.step path move) run (step path move run q)
+    · cases run
+  | write p v next ih =>
+    intro s acc path run q
+    simp only [execRow] at run
+    split at run
+    · rename_i t hd hp
+      have move : RowAdvance r (.write p v next) s _ _ next t := .write rfl hd hp
+      exact ih _ _ (.step path move) run (step path move run q)
+    · cases run
+  | claim p u k ih =>
+    intro s acc path run q
+    simp only [execRow] at run
+    split at run
+    · rename_i old hd hg
+      split at run
+      · rename_i hu
+        have move : RowAdvance r (.claim p u k) s _ _ (k old) s :=
+          .claim rfl hd hg hu rfl
+        exact ih old _ _ (.step path move) run (step path move run q)
+      · rename_i v hu
+        split at run
+        · rename_i t hp
+          have move : RowAdvance r (.claim p u k) s _ _ (k old) t :=
+            .claim rfl hd hg hu hp
+          exact ih old _ _ (.step path move) run (step path move run q)
+        · cases run
+    · cases run
+  | outside why =>
+    intro s acc _ run
+    simp [execRow] at run
+  | finish c =>
+    intro s acc _ run q
+    simp only [execRow, RowResult.ok.injEq] at run
+    rw [← run.1, ← run.2.1]
+    exact q
+
+/-- A binding adds a trace record without consuming a static access. -/
+theorem RowAdvance.one_access {r : StrandReach} {row next : Row P} {s t : Store}
+    {a : Access} {added : List RowEvent} (h : RowAdvance r row s a added next t) :
+    RowEvent.accesses added = [a] := by
+  cases h with
+  | write =>
+    unfold RowEvent.ofWrite
+    split <;> rfl
+  | _ => rfl
+
+end
+
+/-! ## From a machine prefix to a static event -/
+
+section
+variable {Ty : Type}
+
+private theorem access_at {tc : TypeCells Ty} {val : Valuation} {s : Store} {act : ActId}
+    {dest : Option Place} (pre : List Access) (a : Access) (post : List Access) (ss : List (SAccess Ty))
+    (h : accessesMatch tc val s act dest (pre ++ a :: post) ss = true) :
+    ∃ sa, ss[pre.length]? = some sa ∧ accessMatches tc val s act dest a sa = true := by
+  induction pre generalizing ss with
+  | nil =>
+    cases ss with
+    | nil => simp [accessesMatch] at h
+    | cons sa ss =>
+      simp only [List.nil_append, accessesMatch, Bool.and_eq_true] at h
+      exact ⟨sa, rfl, h.1⟩
+  | cons b pre ih =>
+    cases ss with
+    | nil => simp [accessesMatch] at h
+    | cons sb ss =>
+      simp only [List.cons_append, accessesMatch, Bool.and_eq_true] at h
+      obtain ⟨sa, hi, hm⟩ := ih ss h.2
+      exact ⟨sa, by simpa only [List.length_cons, List.getElem?_cons_succ] using hi, hm⟩
+
+/-- Locate an access inside the current event or give its index in the
+remaining events, including the case of an event with no accesses. -/
+private theorem in_event_or_rest {α : Type} (xs ys : List α) (i : Nat) (x : α)
+    (h : (xs ++ ys)[i]? = some x) :
+    (∃ left right, xs = left ++ x :: right ∧ i = left.length) ∨
+    (∃ j, ys[j]? = some x ∧ i = xs.length + j) := by
+  induction xs generalizing i with
+  | nil => exact .inr ⟨i, h, by simp⟩
+  | cons a xs ih =>
+    cases i with
+    | zero =>
+      simp only [List.cons_append, List.getElem?_cons_zero, Option.some.injEq] at h
+      exact .inl ⟨[], xs, by simp [h], rfl⟩
+    | succ i =>
+      simp only [List.cons_append, List.getElem?_cons_succ] at h
+      rcases ih i h with ⟨l, r, he, hi⟩ | ⟨j, hj, hi⟩
+      · exact .inl ⟨a :: l, r, by simp [he], by simp [hi]⟩
+      · exact .inr ⟨j, hj, by simp only [List.length_cons]; omega⟩
+
+private theorem event_at [DecidableEq Ty] (c : Ctx Ty) (es : List (Ev Ty)) (k : Nat) (st : AState Ty)
+    (i : Nat) (sa : SAccess Ty) (h : (nodeAccessesFrom c k st es)[i]? = some sa) :
+    ∃ (pre : List (Ev Ty)) (e : Ev Ty) (post : List (Ev Ty)) (left right : List (SAccess Ty)),
+      es = pre ++ e :: post ∧
+      evAccesses c (pre.foldl (fun s ev => (evStep c s ev).1) st) (k + pre.length) e = left ++ sa :: right ∧
+      i = (nodeAccessesFrom c k st pre).length + left.length := by
+  induction es generalizing k st i with
+  | nil => simp [nodeAccessesFrom] at h
+  | cons e es ih =>
+    rw [nodeAccessesFrom] at h
+    rcases in_event_or_rest _ _ _ _ h with ⟨l, r, he, hi⟩ | ⟨j, hj, hi⟩
+    · exact ⟨[], e, es, l, r, rfl, he, by simpa [nodeAccessesFrom] using hi⟩
+    · obtain ⟨pre, ev, post, l, r, hes, hev, hn⟩ := ih (k + 1) (evStep c st e).1 j hj
+      refine ⟨e :: pre, ev, post, l, r, by simp [hes], ?_, ?_⟩
+      · simp only [List.foldl_cons, List.length_cons]
+        rw [show k + (pre.length + 1) = k + 1 + pre.length by omega]
+        exact hev
+      · simp only [nodeAccessesFrom, List.length_append]
+        omega
+
+end
+
+/-! ## Exempting the pending destination on entry
+
+With no exemptions every field is present and every occupied slot fits.
+Descending into a field or slot still starts with no exemptions on the
+premise side, whatever paths remain on the conclusion side. -/
+
+section
+variable {Ty : Type}
+
+private theorem partsFitF_with_holes (fit : Ty → Owned → List Path → Bool)
+    (weaken : ∀ t v ps, fit t v [] = true → fit t v ps = true)
+    (ps : List Path) (i : Nat) (ts : List Ty) (parts : Parts) :
+    partsFitF fit [] i ts parts = true → partsFitF fit ps i ts parts = true := by
+  induction ts generalizing i parts with
+  | nil => cases parts <;> simp [partsFitF]
+  | cons t ts ih =>
+    cases parts with
+    | nil => simp [partsFitF]
+    | vacant rest => simp [partsFitF, pathsUnder]
+    | full v rest =>
+      simp only [partsFitF, Bool.and_eq_true]
+      rintro ⟨here, tail⟩
+      exact ⟨Bool.or_eq_true_iff.mpr (.inr (weaken t v _ here)), ih _ _ tail⟩
+
+private theorem slotsFitF_with_holes (fit : Owned → List Path → Bool)
+    (weaken : ∀ v ps, fit v [] = true → fit v ps = true)
+    (ps : List Path) (j : Nat) (parts : Parts) :
+    slotsFitF fit [] j parts = true → slotsFitF fit ps j parts = true := by
+  cases parts with
+  | nil => simp [slotsFitF]
+  | vacant rest =>
+    simp only [slotsFitF]
+    exact slotsFitF_with_holes fit weaken ps (j + 1) rest
+  | full v rest =>
+    simp only [slotsFitF, Bool.and_eq_true]
+    rintro ⟨here, tail⟩
+    exact ⟨Bool.or_eq_true_iff.mpr (.inr (weaken v _ here)),
+      slotsFitF_with_holes fit weaken ps (j + 1) rest tail⟩
+termination_by parts.length
+decreasing_by all_goals simp [Parts.length]
+
+private theorem window_with_holes (tc : TypeCells Ty) (t : Ty) (v : Owned) (free : Nat → Bool) :
+    windowShapedExcept tc t v (fun _ => false) = true →
+    windowShapedExcept tc t v free = true := by
+  unfold windowShapedExcept
+  split
+  · simp only [Bool.and_eq_true, List.all_eq_true]
+    rintro ⟨bounds, filled⟩
+    exact ⟨bounds, fun j hj => Bool.or_eq_true_iff.mpr (.inr (filled j hj))⟩
+  · simp
+
+private theorem fitsF_with_holes (tc : TypeCells Ty) (n : Nat) :
+    ∀ t v ps, fitsF tc n t v [] = true → fitsF tc n t v ps = true := by
+  induction n with
+  | zero => simp [fitsF]
+  | succ n ih =>
+    intro t v ps
+    by_cases exempt : ps.contains [] = true
+    · intro _
+      simp only [fitsF, ite_eq_left exempt]
+    have empty : ¬ ([] : List Path).contains [] = true := by decide
+    simp only [fitsF, ite_eq_right empty, ite_eq_right exempt]
+    cases v with
+    | agg heap tag parts =>
+      simp only [Bool.and_eq_true]
+      rintro ⟨head, body⟩
+      refine ⟨head, ?_⟩
+      cases he : tc.elem t with
+      | some e =>
+        simp only [he, Bool.and_eq_true] at body
+        refine Bool.and_eq_true_iff.mpr ⟨window_with_holes tc t _ _ body.1, ?_⟩
+        have slots := body.2
+        split at slots
+        · exact slotsFitF_with_holes _ (ih e) _ _ _ slots
+        · contradiction
+      | none =>
+        cases hv : tc.variants t with
+        | nil =>
+          simp only [he, hv] at body
+          exact partsFitF_with_holes _ ih ps _ _ _ body
+        | cons fields more =>
+          cases hs : (fields :: more)[tag]? with
+          | none => simp [he, hv, hs] at body
+          | some fs =>
+            simp only [he, hv, hs] at body ⊢
+            exact partsFitF_with_holes _ ih ps _ _ _ body
+    | _ => exact id
+
+private theorem holdsFitExcept_with_holes (tc : TypeCells Ty) (s : Store) (t : Ty)
+    (q : Place) (holes : List Place) (h : holdsFitExcept tc s t q [] = true) :
+    holdsFitExcept tc s t q holes = true := by
+  unfold holdsFitExcept at h ⊢
+  refine Bool.or_eq_true_iff.mpr (.inr ?_)
+  cases hv : s.get? q with
+  | none => simp [exemptUnder, hv] at h
+  | some w =>
+    cases w with
+    | owned v =>
+      simp [exemptUnder, hv] at h
+      exact fitsF_with_holes tc (v.size + 1) t v _ h
+    | _ => simp [exemptUnder, hv] at h
+
+end
+
+/-- A fit with no holes suffices for the same reference or range when
+the pending destination is exempt. -/
+theorem heldFitsWithHoles : HeldFitsWithHoles := by
+  intro Ty _ tc s holes b x v
+  unfold heldFits
+  cases hd : b.decl? x with
+  | none => simp
+  | some decl =>
+    obtain ⟨t, mode⟩ := decl
+    cases mode with
+    | own => simp
+    | ref =>
+      cases v with
+      | owned _ => simp [Held.sel?, selFitsExcept]
+      | ref q => exact holdsFitExcept_with_holes tc s t q holes
+      | range base es =>
+        cases he : tc.elem t with
+        | none => simp [Held.sel?, selFitsExcept, he]
+        | some e =>
+          simp only [Held.sel?, selFitsExcept, he, List.all_eq_true]
+          intro fit q hq
+          exact holdsFitExcept_with_holes tc s e q holes (fit q hq)
+
+section
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
+
+/-- The static access at this point is determined by the row's complete
+realization and the number of preceding accesses. -/
+theorem RowAccess.matched {d : RowContext C P Ty} (x : RowAccess d) : x.Matched := by
+  obtain ⟨fn, j, point, real⟩ := realizes_at d.reached.1 d.running
+  rw [d.point] at point
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
+  have ok := d.result
+  unfold Realized.result at ok
+  rw [ok] at real
+  obtain ⟨c, st, node, atNode, acts, _⟩ := stepRealizes_ok real
+  have ins := Realized.ins_of_stateAt d.body d.state
+  simp only [nodeAt?, d.body, ins, Option.bind_some, id, d.atNode, Option.some.injEq, Prod.mk.injEq] at atNode
+  obtain ⟨rfl, rfl, rfl⟩ := atNode
+  unfold stepActs at acts
+  simp only [Bool.and_eq_true] at acts
+  have hm := acts.1.2
+  obtain ⟨tail, he⟩ := own_execRow_extends _ _ _ _ _ _ _ x.rest
+  have hacc : RowEvent.accesses d.events =
+      RowEvent.accesses x.prior ++ x.access :: RowEvent.accesses tail := by
+    rw [he]
+    have one := x.advance.one_access
+    unfold RowEvent.accesses at one ⊢
+    rw [List.filterMap_append, List.filterMap_append, one, List.append_assoc]
+    rfl
+  rw [hacc] at hm
+  obtain ⟨sa, hi, hs⟩ := access_at _ _ _ _ hm
+  obtain ⟨pre, e, post, l, r, hevs, hev, hn⟩ :=
+    event_at (ctxAt d.R.tc (d.R.pr d.fn) d.b d.j) d.node.evs 0 d.input _ sa hi
+  rw [Nat.zero_add] at hev
+  exact ⟨pre, e, post, l, sa, r, hevs, hev, hn, hs⟩
+
+/-! ## The last binding and the accesses after it -/
+
+/-- No binding in the row. Read the actual selection from the entry
+agreement, with the very same valuation and stack root types. -/
+private theorem selected_on_entry (d : RowContext C P Ty) (h : Holder Ty)
+    (hin : h ∈ d.input.holders) (hv : h.invalid = none) :
+    ∃ w, RowSelected d h d.m.store [] w := by
+  obtain ⟨v, ts, root, targets, anyLoc, existsAt, valid, fit⟩ := holder_of_frameAgrees d.agrees hin hv
+  obtain ⟨loc, mem, selected⟩ := List.any_eq_true.mp anyLoc
+  refine ⟨⟨v, ts, loc⟩, root, targets, mem, selected, existsAt, ?_, ?_⟩
+  · have empty : (d.m.afterRow d.strand d.m.store []).trace = d.m.trace := by
+      cases hr : d.m.record <;>
+        simp [Machine.afterRow, Machine.emit, Machine.noteClaims, RowEvent.accesses, hr]
+    rw [empty]
+    exact valid
+  · intro _ _
+    have agree := d.agrees
+    unfold frameAgrees refsTyped at agree
+    simp only [Bool.and_eq_true, List.all_eq_true] at agree
+    obtain ⟨⟨_, ⟨_, _, holders⟩, _⟩, _⟩ := agree
+    have typed := holders h hin
+    simp only [hv, Option.isSome_none, Bool.false_or] at typed
+    exact ⟨heldFitsWithHoles Ty _ _ _ _ _ _ fit, typed⟩
+
+/-- The induction hypothesis is needed only if the suffix does not bind
+this root. A new binding supplies all the witnesses together. Every later
+access keeps those same witnesses by parts 5 and 6. -/
+theorem rowSelected_at_finish (entry : RowEntryHolder) (bound : RowLastBinding)
+    (sound : RowInvalidationSound) (kept : RowSelectionKept) (d : RowContext C P Ty)
+    (fit : fitsIn d.R.tc d.store d.b d.f.act d.ctl.pendingDest.toList d.output = true)
+    (h : Holder Ty) (hm : h ∈ d.output.holders) (hv : h.invalid = none) :
+    ∃ w, RowSelected d h d.store d.events w ∧
+      heldFits d.R.tc d.store d.ctl.pendingDest.toList d.b h.name w.held = true ∧
+      holderTyped d.R.tc d.store (d.R.rootTy d.st.frames) d.b d.f.act h = true := by
+  let root := Root.binding d.f.act h.name
+  let Q := fun (s : Store) (es : List RowEvent) =>
+    ∀ tail, d.events = es ++ tail → ¬ BindsRoot root tail → ∃ w, RowSelected d h s es w
+  have finished : Q d.store d.events := by
+    refine execRow_induction d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store
+      d.store d.events d.ctl d.result Q ?_ ?_
+    · intro tail he noBind
+      have noneHere : ¬ BindsRoot root d.events := by rw [he, List.nil_append]; exact noBind
+      exact selected_on_entry d h (entry C P Ty d h hm hv noneHere) hv
+    · intro row s acc a added next t pre move run ih tail he noLater
+      let x : RowAccess d := ⟨row, s, acc, a, added, next, t, pre, move, run⟩
+      have survives : x.Survives h := ⟨hm, hv, tail, he, noLater⟩
+      have matched := x.matched
+      by_cases binds : BindsRoot root added
+      · exact bound C P Ty d x h matched survives binds
+      · have noBind : ¬ BindsRoot root (added ++ tail) := by
+          rintro ⟨ts, base, mem⟩
+          rcases List.mem_append.mp mem with here | later
+          · exact binds ⟨ts, base, here⟩
+          · exact noLater ⟨ts, base, later⟩
+        obtain ⟨w, hw⟩ := ih (added ++ tail) (he.trans (List.append_assoc _ _ _)) noBind
+        have safe := sound C P Ty d x h w matched survives binds hw
+        exact ⟨w, kept C P Ty d x h w matched survives binds hw safe⟩
+  obtain ⟨w, hw⟩ := finished [] (List.append_nil _).symm (by simp [BindsRoot])
+  exact ⟨w, hw, hw.shapes rfl fit⟩
+
+end
+
+/-- The complete row conclusion, conditional on the parts of block D still
+to prove. In particular, no invariant of all reached machines is assumed. -/
+theorem rowEventsAgree_of_obligations (live : RowLiveFit) (entries : RowEntryTargetsFit)
+    (temps : RowTemporariesFit) (owners : RowOwnersLive) (apart : RowEntriesApart)
+    (typed : RowEntriesTyped) (wellFormed : RowHeldWellFormed)
+    (entry : RowEntryHolder) (bound : RowLastBinding)
+    (sound : RowInvalidationSound) (kept : RowSelectionKept) :
+    RowEventsAgree := by
+  intro C P Ty _ _ R m s st f fn j b node a o store evs ctl
+    hr hrun hp hb hn ht ha ho hag hok
+  let d : RowContext C P Ty :=
+    ⟨R, m, s, st, f, fn, j, b, node, a, o, store, evs, ctl, hr, hrun, hp, hb, hn, ht, ha, ho, hag, hok⟩
+  have fit : fitsIn R.tc store b f.act ctl.pendingDest.toList o = true := by
+    simp only [fitsIn, Bool.and_eq_true]
+    exact ⟨⟨live C P Ty d, entries C P Ty d⟩, temps C P Ty d⟩
+  have selected := rowSelected_at_finish entry bound sound kept d fit
+  unfold frameAgrees refsTyped
+  simp only [Bool.and_eq_true, List.all_eq_true]
+  refine ⟨⟨⟨fit, owners C P Ty d⟩, ⟨apart C P Ty d, typed C P Ty d, ?_⟩,
+    wellFormed C P Ty d⟩, ?_⟩
+  · intro h hm
+    cases hv : h.invalid with
+    | some _ => rfl
+    | none =>
+      obtain ⟨_, _, _, ht⟩ := selected h hm hv
+      exact ht
+  · intro h hm
+    cases hv : h.invalid with
+    | some _ => rfl
+    | none =>
+      obtain ⟨w, hw, hf, _⟩ := selected h hm hv
+      have root : store.root? (.binding f.act h.name) = some w.held := hw.root
+      simp only [Option.isSome_none, Bool.false_or, root, hw.places, Bool.and_eq_true]
+      exact ⟨⟨⟨List.any_eq_true.mpr ⟨w.loc, hw.member, hw.selection⟩, hw.existsAt⟩,
+        hw.valid⟩, hf⟩
+
+end Kernel
