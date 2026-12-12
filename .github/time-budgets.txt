@@ -219,10 +219,11 @@ compiler/build                  130        130        100        130         130
 # nothing restored it is `proof-build`, held to the row of that name. A build
 # that restored the Lake build directory a run on main kept rebuilds the
 # modules whose source changed since and every module that imports one of
-# them, counted before it runs: at most a third of the module files is
-# `proof-build-cached`, held to its own row; more than a third, or a directory
-# with no record of its sources, is `proof-build-cached-wide`, which has no row
-# and is held to the row of `proof-build` (run-check.pl --row). A change to a
+# them. Before the build, the script counts the modules and estimates the
+# time using their previous build intervals. It labels a restore
+# `proof-build-cached-wide` if either exceeds a third of the model or the
+# cache has no source record, and uses the row of `proof-build` (run-check.pl
+# --row). Other restores use `proof-build-cached` and its own row. A change to a
 # module most others import rebuilds most of the model and costs up to the
 # time of a build from nothing: the merge of item 764 (e41e8aa0b) 60% to 65%
 # of it, part L2's change over main's build 39.5% to 43.5%
