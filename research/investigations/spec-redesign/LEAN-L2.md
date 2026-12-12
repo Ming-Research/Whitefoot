@@ -27,8 +27,9 @@ graph LR
 - `Front.lean` judges a record by its segments, then derives it whole
   (`judgeRecord`); `Render.lean` gives the canonical rendering it is compared
   with byte for byte.
-- `SyntaxStatements.lean` states the eighteen statements of part L2, each
-  `open` in `Whitefoot/theorems.txt`.
+- `SyntaxStatements.lean` holds the original eighteen statements and the
+  twelve statements added to join the proof pieces. `Whitefoot/theorems.txt`
+  records all thirty as proved.
 - `lake exe syntax` (`proof/Syntax.lean`) compares the grammar data with the
   draft's fences, checks strong LL(2) and judges every case of the overlay
   that `.github/check-spec-next.py --overlay` writes. `Overlay.load`
@@ -756,14 +757,12 @@ each an item, so that the pieces can be written at the same time. Each piece
 proves its statements in its own file under `proof/Whitefoot/SyntaxProof/`,
 and takes another piece's statement only as a premise, written as an
 implication (`ArmChoiceExact → LoweringExact → … → RecognitionExact`), so no
-piece waits for another to merge. A statement whose proof takes a premise
-stays `open` in `Whitefoot/theorems.txt` until item 864 composes the
-implications, so its row sits in item 864's group there; each group of rows
-is under a comment line naming its item and file, only that item edits it,
-and a piece that finds a row of its group needs a premise moves the row to
-item 864's group in its own work. Items 879 and 880 deliver the lexical
-pieces 865 to 868 and the grammar pieces 869 to 874 together; they hold no
-proof and no file.
+piece had to wait for another to merge. In `Whitefoot/theorems.txt`, each
+group names the item and file that proved its statements. The statements
+whose proofs needed another piece's theorem stayed open in item 864's
+group until the composition supplied those proofs. Items 879 and 880
+deliver the lexical pieces 865 to 868 and the grammar pieces 869 to 874
+together.
 
 ```mermaid
 graph LR
@@ -793,8 +792,8 @@ graph LR
   P878 --> P864
 ```
 
-An arrow runs from a piece to one that takes its statements as premises;
-item 864 takes every piece's. Sizes are guesses in Lean lines.
+The arrows record the dependencies planned for the split. The table gives
+estimates in Lean lines alongside the actual sizes recorded after delivery.
 
 | Item | File | Proves | May take as premises | First, beyond the conformance cases | A route | Size |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -812,7 +811,15 @@ item 864 takes every piece's. Sizes are guesses in Lean lines.
 | 876 | `RenderLex.lean`, `RenderLexTables.lean` | `RenderLexes` as an implication | `LexShaped`, `GrammarDataLiteral`, `GrammarTablesBounded`, `FirstSound`, `FollowSound`, `LoweringExact`. The proof takes the four named below | the token pairs the layout joins without a space and the grammar can place side by side | LAST and the first-terminal exclusions at each cut, then raw formation across each kind of gap | 2,500 to 3,500 |
 | 877 | `RenderInverse.lean`, with four `RenderInverse*.lean` files ("Item 877's proof") | `RenderParseInverse` as an implication | `RenderLexes`, `LexShaped`, `LexDeterministic`, `SegmentsPartition`, `RecognitionExact`, `GrammarUnambiguous`; the proof takes all six | both halves over the conformance cases ("Item 877's proof") | a rendering's segments are its items; a token's range changes no judgment | 1,500 to 2,000; 3,569 delivered |
 | 878 | `Worked.lean` | `WorkedExampleCanonical` as an implication | `RecognitionExact`, `GrammarUnambiguous` | the kernel's time for a Boolean `Shapes` check and for the rendering on the literal tree, with literal constants (lexing EX-1 is 0.71 s) | literal bytes and a literal tree, checked by the kernel with literal constants | 800 to 1,200 |
-| 864 | `Compose.lean`, which it creates | every implication composed; every row of part L2 `proved`; this section brought up to date | every statement above | | | 200 to 400 |
+| 864 | `Compose.lean` | the fourteen statements whose proofs took other pieces' statements as premises | the proved statements of the pieces | | direct applications of the piece theorems | 62 actual |
+
+`Compose.lean` uses literal grammar data to prove the table bounds,
+strong LL(2), and the derivation step bound. The table proofs give the
+FIRST₂ and FOLLOW₂ results and exact arm choice. Together with lowering,
+the step bound gives exact recognition and the FOLLOW₂ witnesses give
+unambiguity. These results support the atom-only restriction, both
+rendering theorems and EX-1. The float spelling proof takes exact rounding
+directly.
 
 ### The joints
 
@@ -1541,9 +1548,9 @@ the tree file.
 | `RenderInverseChunks.lean` | 347 | segment starts fall only where an item's chunk begins; the bytes between two chunk starts are those chunks |
 | `RenderInverse.lean` | 658 | each run of items forms its tokens again; every segment passes; the composition |
 
-The lexer lemma is this piece's own and is proved from `formAt`'s
-definition. Item 865's `Lexer.lean` proves raw formation's statements, and
-item 864 may merge the two files where they overlap.
+This piece proves its lexer lemma from `formAt`'s definition. The
+composition supplies the lexical and segmentation theorems from
+`Lexer.lean` to `RenderInv.renderParseInverse_of`.
 
 A run of a graph record's rows that holds no module row is no graph record
 on its own. The proof extends such a run until it holds one:
