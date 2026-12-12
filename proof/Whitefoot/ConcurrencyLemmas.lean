@@ -21,13 +21,9 @@ join them:
   `TakenReordersToSerial`, `LateStepsLeave`), from which
   `ConcurrencyProof/Observables.lean` proves the three simulation
   statements;
-- the member simulation and its four components, from which
-  `ConcurrencyProof/MemberDefined.lean` derives `TakenMemberStepsDefined`.
-
-#494, the model of calls and effects, adds two steps of the host: the
-production of a host call's outcome, and the termination. When it merges they
-join the class of rows. A constructor it adds to `Control`, `Pending` or `Mode`
-does not compile here until it has a class.
+- the member simulation, including the machine facts and the family of
+  positions from which `ConcurrencyProof/MemberPrefixes.lean` recovers
+  the comparison used by `ConcurrencyProof/MemberDefined.lean`.
 -/
 
 namespace Kernel
@@ -845,6 +841,23 @@ theorem MemberStepResult.preserved {c : C} {env : Env} {m m' : Machine P} {y : S
     simp [turn] at step
     exact step ▸ keep turn
 
+/-- An ordinary step keeps the member's launch. At a nested launch the
+starter pauses at its current solo position, just before this very step. -/
+def MemberAdvance (c : C) (env : Env) (m : Machine P) (y : StrandId) (k : MemberKey)
+    (st : Strand P) (start n next : Machine P) : Prop :=
+  ∃ t, (∃ u, MemberPosition c env next y k t start u) ∨
+    ∃ b ids, MemberWaiting c env next y k t b ids n ∧ t.completed = false ∧
+      b.before = m ∧ b.starter = st ∧ b.start = next
+
+/-- Resume from the same launch as the supplied paused position. -/
+def MemberResume (c : C) (env : Env) (y : StrandId) (k : MemberKey)
+    (b : MemberSite P) (n next : Machine P) : Prop :=
+  ∀ start, MemberPosition c env b.before y k b.starter start n →
+    ∃ t u, MemberPosition c env next y k t start u ∧ t.completed = false ∧
+      (∃ after, stepBy c env.solo n y = some after ∧
+        StepsAlone c env.solo y (fun _ => True) after u) ∧
+      ∃ f fs, t.frames = f :: fs ∧ f.point = b.next
+
 end
 
 /-- #1032. Protect the next isolated step, and every pending target against
@@ -865,7 +878,7 @@ def MemberStepTransfers : Prop :=
     ∀ y k st start n, (y, k) ∈ m.members → k.taken = true → m.ended = none →
       MemberPosition c env m y k st start n → st.completed = false →
       (∀ p, MemberNeeds c env n y p → PlaceAgrees m.store n.store p) →
-      MemberStepResult c env m y (fun next => ∃ t, MemberComparison c env next y k t)
+      MemberStepResult c env m y (MemberAdvance c env m y k st start n)
 
 /-- #1034. The completed children and protection from outsiders suffice
 for the join. The children must be shown to use their copies, and the
@@ -877,14 +890,73 @@ def MemberJoinTransfers : Prop :=
     ∀ y k st b ids n, (y, k) ∈ m.members → k.taken = true → m.ended = none →
       MemberWaiting c env m y k st b ids n → st.completed = false →
       waitingAtJoin m ids = none → TargetsProtected c env m y b →
-      MemberStepResult c env m y (fun next =>
-        ∃ t start u, MemberPosition c env next y k t start u ∧ t.completed = false ∧
-          (∃ after, stepBy c env.solo n y = some after ∧
-            StepsAlone c env.solo y (fun _ => True) after u) ∧
-          ∃ f fs, t.frames = f :: fs ∧ f.point = b.next)
+      MemberStepResult c env m y (MemberResume c env y k b n)
 
-/-- #1035. The comparison holds at every finite prefix. Its induction
-uses the preservation part of each transfer on the steps actually taken. -/
+/-! ## Induction on finite execution prefixes -/
+
+/-- #1133. The same source facts hold at every earlier machine, including
+the cover of that machine's trace with its own object records. -/
+def MemberFactsRestrict : Prop :=
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+    (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m →
+    ∀ u, PassesThrough c env m u → MemberFacts c env J V den T u
+
+/-- #1134. A committed step keeps old entries. New taken members start
+at the successor itself. Only a taken launch requires all its new
+entries to be taken, since in-order frames also have member keys. -/
+def MemberBirths : Prop :=
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+    (T : Place → Owned → Prop) (m next : Machine P) (s : StrandId),
+    MemberFacts c env J V den T m → MemberFacts c env J V den T next →
+    m.ended = none → next.ended = none → stepBy c env m s = some next →
+      (∀ pair ∈ m.members, pair ∈ next.members) ∧
+      (∀ y k, (y, k) ∈ next.members → (y, k) ∉ m.members → k.taken = true →
+        m.strand? y = none ∧ ∃ st : Strand P, st.completed = false ∧
+          MemberPosition c env next y k st next next) ∧
+      ∀ b : MemberSite P, b.Occurs c env next → b.before = m → b.start = next →
+        ∀ y k, (y, k) ∈ next.members → (y, k) ∉ m.members → k.taken = true
+
+/-- #1135. Another strand's step keeps the lookup even for a waiting
+starter. It preserves ordinary and completed positions with both
+endpoints of the isolated path unchanged. -/
+def MemberOtherSteps : Prop :=
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+    (T : Place → Owned → Prop) (m next : Machine P) (s : StrandId),
+    MemberFacts c env J V den T m → MemberFacts c env J V den T next →
+    m.ended = none → next.ended = none → stepBy c env m s = some next →
+    ∀ y k st, (y, k) ∈ m.members → k.taken = true → y ≠ s → m.strand? y = some st →
+      next.strand? y = some st ∧
+      ∀ start n, MemberPosition c env m y k st start n → MemberPosition c env next y k st start n
+
+/-- Save the waiting record at launch. As the children run, their
+current positions come from the same family as the starter's. -/
+structure MemberSuspension [Code C P] (c : C) (env : Env) (m : Machine P)
+    (birth : StrandId → MemberKey → Machine P) (y : StrandId) (k : MemberKey)
+    (st : Strand P) (b : MemberSite P) (ids : List StrandId) (n : Machine P) : Prop where
+  incomplete : st.completed = false
+  saved : MemberWaiting c env b.start y k st b ids n
+  path : Reaches c env b.start m
+  paused : MemberPosition c env b.before y k b.starter (birth y k) n
+  added : ∀ z key, (z, key) ∈ b.start.members → (z, key) ∉ b.before.members →
+    (z, key) ∈ m.members ∧ key.taken = true ∧ birth z key = b.start
+
+/-- One assignment of launches for the whole prefix, including children
+that have returned and whose starter still has to join them. -/
+def MemberPrefixFamily [Code C P] (c : C) (env : Env) (m : Machine P)
+    (birth : StrandId → MemberKey → Machine P) : Prop :=
+  ∀ y k, (y, k) ∈ m.members → k.taken = true →
+    ∃ st, m.strand? y = some st ∧
+      ((∃ n, MemberPosition c env m y k st (birth y k) n) ∨
+        ∃ b ids n, MemberSuspension c env m birth y k st b ids n)
+
+/-- #1132. Each finite prefix has a family, even when an earlier member
+never returns. The assignment is chosen before looking up any member. -/
+def MemberPrefixPositions : Prop :=
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+    (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m →
+    m.ended = none → ∃ birth, MemberPrefixFamily c env m birth
+
+/-- The comparison needed at a step follows from the prefix family (#1035). -/
 def MemberPrefixesMatch : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
     (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m →

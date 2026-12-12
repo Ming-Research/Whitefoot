@@ -362,7 +362,12 @@ MemberPlacesStable L12 open
 MemberStepTransfers L12 open
 # #1034 ConcurrencyProof/MemberJoin.lean
 MemberJoinTransfers L12 open
-# #1035 ConcurrencyProof/MemberPrefixes.lean
+# Machine facts used by the prefix induction, #1133, #1134 and #1135 respectively.
+MemberFactsRestrict L12 open
+MemberBirths L12 open
+MemberOtherSteps L12 open
+# #1132 proves the family. #1035 projects it in ConcurrencyProof/MemberPrefixes.lean.
+MemberPrefixPositions L12 open
 MemberPrefixesMatch L12 open
 # #917 ConcurrencyProof/MemberDefined.lean composes the four statements.
 # #822 supplies their proofs and registers the exact-type theorem.
