@@ -1,0 +1,60 @@
+# Windows I/O checks on hosted runners
+
+## Questions and rejection criteria, December 12, 2026
+
+Can the Windows job finish sooner with the same evidence, and how much
+of that time comes from building Rust and from scheduling the checks?
+The reference is `completion-windows` in `.github/workflows/io-hosts.yml`
+at `7e1f4044c`, including the [reduced host diagnostic](time-budgets.md#windows-host-inventory-overrun-2026-12-11).
+
+The [earlier pilot](https://github.com/Ming-Research/Whitefoot/actions/runs/48962443235/job/150594519631)
+took 232.06 s to build with Cargo's default on four logical processors
+and 285.42 s with two workers on the same Xeon 8573C. It left out the
+programs and links. In [the combined comparison](https://github.com/Ming-Research/Whitefoot/actions/runs/48964751084/job/150601870595)
+the sums of timed stages were 439.94 and 331.99 s. Both the worker
+limit and local ThinLTO changed, and only the first build downloaded
+dependencies. The 264.45 s for the longer of two jobs in the
+[analysis](https://github.com/Ming-Research/Whitefoot/blob/603a7b06f2632cf7ff046a0e831ab552b3b4767a/research/investigations/test-economy/merge-jobs.md#windows-on-december-12)
+is a projection before job overhead.
+
+### Build settings
+
+On a hosted Windows machine, fetch the locked dependencies once, then
+build offline into empty targets with these settings in sequence.
+
+1. Two Cargo workers, ordinary gate profile.
+2. Cargo default, ordinary gate profile.
+3. Cargo default, Rust local ThinLTO off.
+
+Run the reverse order on another machine. Keep incremental compilation
+off, retain optimization, debug assertions and overflow checks, use the
+same two test threads, and give each arm its own driver output and link
+cache. Run the original program filters and all three Whitefoot link
+modes after each build. Compare sorted test names and outcomes, imports,
+executions and the cache check. Discard a comparison with missing or
+different evidence or without a worker contrast. Compare adjacent
+settings on the same machine. Require a shorter build and shorter sum
+of build, programs and links in both orders to credit a setting. Resolve
+mixed results with another pair before selecting it. These trials
+exclude setup and the native checks and do not estimate full job time.
+
+### Scheduling
+
+Compare the original job, a serial job with the selected build settings,
+and the same settings with native checks running alongside program
+construction on one machine. Include a pair of separate native and
+program jobs with their own preparation. Keep the native controls and
+the same program and link evidence. Check stage statuses, deadlines
+and budget records, including any contention in the native build.
+Reject a schedule that drops evidence, masks failure or depends on
+relaxing a budget.
+
+Record revision, runner image, CPU, queue delay, stage times, elapsed
+time to all results and sum of occupied runner seconds, including setup,
+checkout and result handling. Count overlapping time once for elapsed
+time and once per occupied runner for usage. Compare like CPUs and
+images and repeat comparisons before attributing a difference to
+scheduling. Require a reduction against serial execution and report
+whether the complete job reaches five minutes. Use two machines only
+if they reduce both elapsed time and runner usage against the best
+single-machine alternative, including the second machine's overhead.

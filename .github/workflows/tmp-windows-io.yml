@@ -1,0 +1,154 @@
+name: Windows I/O build comparison
+
+on:
+  push:
+    branches: [work-1075-26e0fade, 'wf-try/work-1075-26e0fade/**']
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  builds:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        order: ['two auto off', 'off auto two']
+    defaults:
+      run:
+        shell: bash -c 'exec perl .github/run-check.pl "$GITHUB_ACTION" bash --noprofile --norc -eo pipefail "$0"' {0}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Name the time budget record
+        shell: bash
+        run: |
+          echo "WHITEFOOT_TIME_BUDGET_RECORD=$(cygpath -u "$RUNNER_TEMP")/time-budget-overruns.txt" >> "$GITHUB_ENV"
+
+      - name: Install the pinned llvm-mingw
+        id: windows-llvm-mingw
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          root=$(bash .github/toolchain/fetch-llvm-mingw.sh .github/toolchain/llvm-assets.json \
+            "$RUNNER_TEMP/llvm-mingw-archives" "$RUNNER_TEMP/llvm-mingw" | tail -n 1)
+          echo "LLVM_MINGW_ROOT=$root" >> "$GITHUB_ENV"
+          # Only llvm-mingw's bin goes ahead of everything else on PATH.
+          cygpath -w "$root/bin" >> "$GITHUB_PATH"
+
+      # Every later step that says `clang` must reach llvm-mingw's, not the
+      # image's own LLVM.
+      - name: Require llvm-mingw's clang to be the job's clang
+        id: windows-clang-identity
+        run: |
+          set -euo pipefail
+          ours="$(cygpath -u "$LLVM_MINGW_ROOT")/bin/clang"
+          resolved="$(which clang)"
+          if [ "$resolved" != "$ours" ]; then
+            echo "clang resolves to $resolved, not llvm-mingw's $ours" >&2
+            exit 1
+          fi
+          clang --version | tee "$RUNNER_TEMP/clang-version.txt"
+          grep -F 'clang version 22.1.8' "$RUNNER_TEMP/clang-version.txt"
+          installed="$(sed -n 's/^InstalledDir: //p' "$RUNNER_TEMP/clang-version.txt" | tr -d '\r')"
+          if [ "$(cygpath -u "$installed")" != "$(cygpath -u "$LLVM_MINGW_ROOT")/bin" ]; then
+            echo "clang's InstalledDir $installed is not llvm-mingw's bin" >&2
+            exit 1
+          fi
+
+      # The processor's name says whether a stage that ran over its budget ran
+      # on a slow machine.
+      - name: Record the host
+        id: windows-host
+        run: |
+          rustc -vV
+          MSYS2_ARG_CONV_EXCL='*' reg.exe query \
+            'HKLM\HARDWARE\DESCRIPTION\System\CentralProcessor\0' /v ProcessorNameString || true
+          echo "Image ${ImageVersion:-unknown}, logical processors $NUMBER_OF_PROCESSORS"
+          test "$NUMBER_OF_PROCESSORS" -gt 2
+
+      - name: Fetch the locked crates once
+        shell: bash
+        run: |
+          env -u WHITEFOOT_TIME_BUDGET_RECORD perl .github/run-check.pl fetch cargo fetch --manifest-path compiler/Cargo.toml --locked
+
+      - name: Compare cold targets, program cases and driver links
+        shell: bash
+        env:
+          ORDER: ${{ matrix.order }}
+        run: |
+          set -euo pipefail
+          scratch=$(cygpath -u "$RUNNER_TEMP")
+          cat > "$scratch/links.sh" <<'LINKS'
+          set -euo pipefail
+          cargo build --manifest-path compiler/Cargo.toml --profile gate --locked --offline --bin whitefootc
+          wfc="$(cygpath -u "$CARGO_TARGET_DIR")/gate/whitefootc.exe"
+          out="$(cygpath -u "$RUNNER_TEMP")/driver-$arm"
+          mkdir -p "$out"
+          "$wfc" --emit-llvm -o "$out/geometry_vectors.ll" tests/programs/geometry_vectors.wf
+          grep -F 'target triple = "x86_64-w64-windows-gnu"' "$out/geometry_vectors.ll"
+          check_imports() {
+            llvm-readobj --coff-imports "$1" | sed -n 's/^ *Name: //p' | tr -d '\r' | sort -u > "$1.imports"
+            echo "--- $(basename "$1") imports ---"; cat "$1.imports"
+            if grep -i -E '^(vcruntime|msvcp)' "$1.imports"; then
+              echo "$1 imports the Visual C++ runtime" >&2; exit 1
+            fi
+            grep -i -E '^(api-ms-win-crt-|ucrtbase)' "$1.imports" > /dev/null
+          }
+          "$wfc" -o "$out/plain.exe" tests/programs/geometry_vectors.wf
+          "$out/plain.exe"; check_imports "$out/plain.exe"
+          "$wfc" --cache "$out/cache" --fragments function -o "$out/thin.exe" tests/programs/geometry_vectors.wf
+          "$out/thin.exe"; check_imports "$out/thin.exe"
+          test -n "$(ls -A "$out/cache")"
+          "$wfc" --full-lto -o "$out/full.exe" tests/programs/geometry_vectors.wf
+          "$out/full.exe"; check_imports "$out/full.exe"
+          LINKS
+          first=
+          for arm in $ORDER; do
+            echo "=== Windows $arm ==="
+            export arm
+            unset CARGO_BUILD_JOBS CARGO_PROFILE_GATE_LTO
+            case "$arm" in
+              two) export CARGO_BUILD_JOBS=2 ;;
+              auto) ;;
+              off) export CARGO_PROFILE_GATE_LTO=off ;;
+              *) exit 1 ;;
+            esac
+            export CARGO_TARGET_DIR="$RUNNER_TEMP/target-$arm"
+            test ! -e "$(cygpath -u "$CARGO_TARGET_DIR")"
+            test ! -e "$scratch/driver-$arm"
+            perl .github/run-check.pl windows-corpus-build \
+              cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline \
+                --test corpus --no-run
+            log="$scratch/tests-$arm.log"
+            status=0
+            RUST_TEST_THREADS=2 RUST_MIN_STACK=8388608 \
+              perl .github/run-check.pl windows-corpus \
+                cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline \
+                  --test corpus -- programs::windows:: programs::network:: programs::file_replacement:: programs::stop_signals:: programs::process_exit:: programs::driver_count:: programs::host_paths:: programs::open_read_paths:: programs::wfgrep_hosts:: conformance::file_replacement:: native_windows:: > "$log" || status=$?
+            cat "$log"
+            if [ "$status" -ne 0 ]; then exit "$status"; fi
+            tr -d '\r' < "$log" | grep -E '^test .+ \.\.\. ok$' | LC_ALL=C sort > "$scratch/$arm.names"
+            count=$(wc -l < "$scratch/$arm.names")
+            test "$count" -gt 0
+            test "$(uniq "$scratch/$arm.names" | wc -l)" -eq "$count"
+            grep -F "test result: ok. $count passed; 0 failed; 0 ignored;" "$log"
+            if [ -z "$first" ]; then first=$arm; fi
+            cmp "$scratch/$first.names" "$scratch/$arm.names"
+            perl .github/run-check.pl windows-driver-links bash --noprofile --norc -eo pipefail "$scratch/links.sh"
+          done
+
+      - name: Hold every stage to its time budget
+        if: always()
+        shell: bash
+        run: |
+          if [ ! -e "${WHITEFOOT_TIME_BUDGET_RECORD:-}" ]; then
+            echo "no stage ran under run-check.pl: the time budget record '${WHITEFOOT_TIME_BUDGET_RECORD:-}' does not exist" >&2
+            exit 1
+          fi
+          perl .github/run-check.pl --budget-verdict "$WHITEFOOT_TIME_BUDGET_RECORD"
