@@ -300,3 +300,38 @@ occupied runners for 96 s more. In A the CPU models differed and the
 split cost more on both measures. These samples do not support adding
 a machine. They do not establish that simultaneous builds fit the
 image budget on a 7763.
+
+### Starting after construction of the images
+
+[Run C](https://github.com/Ming-Research/Whitefoot/actions/runs/48971312989)
+at `1e683786c` used four Make workers. The two later-start jobs used
+EPYC 9V74 runners with four logical processors on image
+`20261207.335.1`. Both finished the images before starting the
+parallel group. The import check and the Rust build started within
+0.01 s of each other in both logs. The last native probe finished
+before the Rust build ended in both jobs. Group now excludes images.
+
+| Job | Layout | CPU | Setup | Images | Probes | Rust build | Cases | Links | Group |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|
+| 150622558901 | after-one | 9V74 | 13.98 | 6.66 | 51.97 | 151.30 | 35.28 | 15.40 | 202.25 |
+| 150622558906 | after-two | 9V74 | 12.83 | 6.69 | 52.66 | 141.59 | 35.85 | 15.73 | 193.49 |
+| 150622558866 | native | 9V74 | 14.07 | 6.84 | 52.25 | | | | |
+| 150622558723 | programs | 9V74 | 34.20 | | | 153.12 | 35.15 | 15.52 | |
+
+| Layout | Result job | Queues | Runner durations | Windows | From start | From creation | Usage |
+|---|---|---|---|---:|---:|---:|---:|
+| after-one | 150623720632 | 2, 3 | 242, 5 | 242 | 251 | 253 | 247 |
+| after-two | 150623663585 | 2, 3 | 231, 5 | 231 | 239 | 241 | 236 |
+
+Both later starts and the split ran the reference's 33 passing names,
+three links and native controls. Both later starts finished within
+every stage budget. On the same model the reference in A took 495 s
+from creation and occupied runners for 490 s. The later starts saved
+242 and 254 s from creation in these samples. The difference includes
+runner variation. Neither establishes a five-minute bound on other
+models or on a whole merge check.
+
+The split program job spent 25.57 s installing llvm-mingw against 25 s.
+It ran the same pinned installation before any checks or compilation,
+on a fresh machine. The extra job repeats that installation. Treat the
+overrun itself as runner variance and include it in both totals.
