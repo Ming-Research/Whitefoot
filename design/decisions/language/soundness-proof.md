@@ -119,6 +119,10 @@ Part L12's proofs are split into blocks, each an item with its own file under `p
 The proof of defined steps for taken members has five parts, the premises and composition, place protection, ordinary steps, nested joins and induction on finite prefixes.
 - rejected: an agent proposed one change with all five parts of the proof; the architect rejected it for the owner, because the corrections to shared premises would wait for the whole proof and other concurrency proofs could need rework.
 
+### decision member-place-protection-has-six-parts
+Place protection for taken members has six parts, one composing five statements about the write footprint, strand lineage, access sources, ordinary places and objects.
+- rejected: an agent proposed proving place protection in one item to share local lemmas and avoid five interfaces; the architect rejected it for the owner, because a delay in any part would hold up all the others and prevent independent checks and merges.
+
 ### decision nested-join-proof-has-six-parts
 The nested join proof has six parts, shared premises and composition, launch correspondence, available locations, reduction and cleanup, one child's replay and replay in member order.
 - rejected: an agent proposed proving all six parts in one change; the architect rejected it for the owner, because the other concurrency proofs would wait for the corrected premises and the five proofs could not be reviewed and merged independently.

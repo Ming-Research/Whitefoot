@@ -188,6 +188,10 @@ in `proof/Whitefoot/ConcurrencyProof/Judgments.lean` (item 823).
 `LEAN-L12-PROOF.md`, section 7, names the block that proves each of the
 rest, and `theorems.txt` groups the rows by block.
 
+The five place statements are premises of `memberPlacesStable_of` in
+`ConcurrencyProof/MemberPlaces.lean`. They and `MemberPlacesStable` stay
+open until the component proofs supply the premises.
+
 For a nested overlap, `ConcurrencyProof/MemberJoin.lean` derives
 `MemberJoinTransfers` from five open statements. Each paused start
 retains its own interval of protection. `JoinSegments.chain` connects
