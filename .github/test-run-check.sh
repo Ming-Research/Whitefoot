@@ -752,11 +752,27 @@ group_windows_join() {
 case "$stage_label" in
     windows-image-imports)
         if [ "$fail_native" = yes ]; then false | true; fi
+        if [ "$orphan_native" = yes ]; then
+            sleep 2 &
+            echo "$!" > "$WINDOWS_TEST_ORPHAN_PID"
+        fi
         echo native-ok
         ;;
     windows-corpus-build)
         if [ "$timeout_program" = yes ]; then exec sleep 30; fi
         if [ "$fail_programs" = yes ]; then exit 17; fi
+        if [ "$orphan_native" = yes ]; then
+            for ((attempt = 0; attempt < 500; attempt++)); do
+                if [ -s "$WINDOWS_TEST_ORPHAN_PID" ]; then break; fi
+                sleep 0.01
+            done
+            pid=$(cat "$WINDOWS_TEST_ORPHAN_PID")
+            for ((attempt = 0; attempt < 500; attempt++)); do
+                if ! kill -0 "$pid" 2>/dev/null; then break; fi
+                sleep 0.01
+            done
+            test "$attempt" -lt 500
+        fi
         echo programs-ok
         ;;
     windows-corpus)
@@ -806,7 +822,7 @@ PAYLOAD
         perl "$runner" windows-checks bash --noprofile --norc -eo pipefail "$dir/$1.sh" > "$log" 2>&1 || status=$?
         test ! -e "$dir/lock"
     }
-    export timeout_program=no
+    export timeout_program=no orphan_native=no WINDOWS_TEST_ORPHAN_PID="$dir/stage-orphan.pid"
     for example in 'no no 0 0 0' 'yes no 1 1 0' 'no yes 17 0 17' 'yes yes 1 1 17'; do
         set -- $example
         export fail_native=$1 fail_programs=$2 WHITEFOOT_TIME_BUDGET_RECORD="$dir/join-$1-$2"
@@ -817,8 +833,18 @@ PAYLOAD
         if [ "$2" = no ]; then grep -Fx programs-ok "$log"; fi
     done
 
+    # The native command exits zero and its child outlives the stage. The
+    # program chain waits for that child to leave, so the outer process group
+    # alone cannot detect the leak when its own command ends.
+    export fail_native=no fail_programs=no orphan_native=yes WHITEFOOT_TIME_BUDGET_RECORD="$dir/join-orphan"
+    run_windows_join ordinary
+    grep -Fx "native exit 1, programs exit 0" "$log"
+    test "$status" -eq 1
+    grep -q '^== windows-image-imports left child processes after command exit ==$' "$log"
+    gone "$WINDOWS_TEST_ORPHAN_PID"
+
     write_join_table 0 > "$WHITEFOOT_TIME_BUDGET_FILE"
-    export fail_native=no fail_programs=no timeout_program=yes WHITEFOOT_TIME_BUDGET_RECORD="$dir/join-timeout"
+    export orphan_native=no timeout_program=yes WHITEFOOT_TIME_BUDGET_RECORD="$dir/join-timeout"
     run_windows_join timeout
     test "$status" -ne 0
     grep -q '^== STOP windows-corpus-build: deadline exceeded ==$' "$log"
