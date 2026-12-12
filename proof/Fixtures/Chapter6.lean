@@ -2175,5 +2175,28 @@ def visits (nested : Bool) (name : String) : Bool :=
 #guard visits true "inner"
 #guard visits true "leaf"
 
+-- Two distinct calls per level in an acyclic graph. All words in
+-- Option and Box of length n are arguments of the last template.
+def fan (n : Nat) : Program :=
+  let callAt (i j : Nat) (t : TyW) :=
+    stmt (.call (callW (here s!"layer{i}") (cat j (j+5)) [] [t])) (cat j (j+6))
+  let layer (i : Nat) : ItemView :=
+    let j := 10 + 30 * i
+    let body := if i == n then [] else
+      [callAt (i+1) (j+2) (tyN "Box" [tyN "T"]), callAt (i+1) (j+10) (tyN "Option" [tyN "T"])]
+    .decl (fnView s!"layer{i}" { generics := [{ name := "T" }], results := [{ name := "r", ty := tyP "unit" }],
+                                 row := [.lit "pure"] }
+      (body ++ [stmt (.ret [.atom (lit "unit" "" (cat (j+22) (j+26)))]) (cat (j+21) (j+27))]) (cat j (j+1)))
+  constructed (((List.range (n+1)).map layer) ++
+    [.decl (mainView [callAt 0 200 (tyP "u8"), exitWith "0" (cat 211 241)] (cat 190 199))])
+
+#guard runProbe (fan 3) == .accept
+#guard
+  let tp := (fan 3).typed fixtureParams l3Fixture
+  let f := DeclRef.decl rootMod "main"
+  let cs := closure fixtureParams tp f
+  closureEnds fixtureParams tp f &&
+    (List.range 4).map (fun i => (cs.filter fun x => x.1.fn == .decl rootMod s!"layer{i}").length) == [1,2,4,8]
+
 end DomainProbe
 end Kernel.Modules.Fixtures

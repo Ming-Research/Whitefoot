@@ -404,8 +404,33 @@ theorem extentClause (lengths : Owned → Option (List Nat)) (v : Owned) (i a b 
     | none => simp [readExtent, hn, ht] at h
     | some n =>
       by_cases he : ns.sum = n
-      · exact ⟨n, ht, he ▸ bounded ns i a b (by simpa [readExtent, hn, ht, he] using h)⟩
+      · refine ⟨n, rfl, ?_⟩
+        rw [← he]
+        exact bounded ns i a b (by simpa [readExtent, hn, ht, he] using h)
       · simp [readExtent, hn, ht, he] at h
+
+-- A declaration-level question. Does a demanded part of the *open*
+-- declaration reach the same nominal name? The witnesses below also
+-- check the answer on the actual instances, a separate question.
+def returnsName (inv : Inventory) (name : String) : Bool :=
+  let id := DeclId.program bundleModule name
+  let f := { layoutFollow with hitAt := fun _ t => match t with
+    | .named d _ _ => d == id
+    | _ => false }
+  match inv.find? id with
+  | none => false
+  | some decl =>
+    let table := summaries f inv
+    (layoutStepTys inv (ownInstance id decl)).any fun t => (sumTy f inv table t).hit
+
+#guard returnsName cycleInventory "Root"
+#guard !(returnsName (Inventory.of chainDecls) "D1")
+#guard returnsName (resetInv false) "Reset"
+#guard !(returnsName (resetInv true) "Reset")
+#guard
+  let inv := Inventory.of [("Pass", { tparams := [.none], fields := [fld "x" (.param 0)] })]
+  let t := prog "Pass" [prog "Pass" [u8]]
+  !returnsName inv "Pass" && reachedCycle inv t == some false
 
 end WalkProbe
 end TypeTesting
