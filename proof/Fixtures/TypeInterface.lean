@@ -45,4 +45,17 @@ private def totalWord (n : Nat) : Owned := .agg false 0 (.full (.int 64 false n)
 #guard checkedExtent (fun _ => none) (totalWord 0) 0 == none
 #guard checkedExtent (fun _ => some [0]) .unit 0 == none
 
+-- TYPE-1 and TYPE-12 determine both flags, even when the other cells
+-- come from a record that marks every primitive as a handle.
+private def projectedFlags (t : Ty) : Bool × Bool :=
+  let inv := Inventory.of []
+  let base := actualCells inv (fun _ => some [])
+  let conflict := { base with primitive := fun _ => true, handle := fun _ => true }
+  let tc := rowCells inv (pageFor inv) (fun _ => some []) conflict
+  (tc.primitive t, tc.handle t)
+
+#guard projectedFlags Ty.u64 == (true, false)
+#guard projectedFlags (Ty.prelude "Shared" [Ty.u64]) == (false, true)
+#guard projectedFlags Ty.bool == (false, false)
+
 end Kernel.Modules.Fixtures
