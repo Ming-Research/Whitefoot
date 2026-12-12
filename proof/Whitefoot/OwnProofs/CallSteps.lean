@@ -4219,7 +4219,7 @@ def Realized.ResultSite (R : Realized C P Ty) (g : Frame P) (fn : Nat) (d : Plac
     ((∃ as ws name, node.evs.getLast? = some (.call fn as ws (some name) false) ∧
         b.decl? name = some (t, .own) ∧ d = Place.binding g.act name) ∨
      (∃ p as ws, node.evs.getLast? = some (.update p fn as ws) ∧
-        b.placeTy R.tc p = some t ∧
+        b.placeTy R.tc p = some t ∧ argumentLayoutTyped R.tc b p = true ∧
         resolvePlace R.tc b (R.val prev site) post site.act p = some (.one d)))
 
 /-- A saved destination requires a declared result of its type. -/
@@ -4288,8 +4288,10 @@ private theorem savedResult {fn j : Nat} {cb : Body Ty} {d : Place}
       rw [hctx] at hsel
       change (resolvePlace R.tc b (R.val prev site) post site.act p).any (Held.ref d).selects = true at hsel
       rw [hi] at he
-      refine ⟨t, beq_iff_eq.mp hty.1.1, fi, k, b, node, prev, sid, caller, site, post, events,
-        entry, args, hresume, hbody, hnode, hrun, hsite, hact, hr, .inr ⟨p, eargs, writes, he, hp, ?_⟩⟩
+      obtain ⟨⟨⟨hlayout, hresult⟩, _⟩, _⟩ := hty
+      refine ⟨t, beq_iff_eq.mp hresult, fi, k, b, node, prev, sid, caller, site, post, events,
+        entry, args, hresume, hbody, hnode, hrun, hsite, hact, hr,
+        .inr ⟨p, eargs, writes, he, hp, hlayout, ?_⟩⟩
       cases hq : resolvePlace R.tc b (R.val prev site) post site.act p with
       | none => simp [hq] at hsel
       | some q =>

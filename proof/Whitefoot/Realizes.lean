@@ -589,10 +589,10 @@ def argumentMeasuresTyped (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) : Bo
           decide (i < Layout.slots) && tc.primitive tc.word
     | _ => true
 
-/-- The base of an ordinary field must use the struct fields in `fitsF`
-[TYPE-2]. A payload's tag is checked at selection, which also requires
-an aggregate. Neither kind of field can select a storage descriptor
-word or the slots [TYPE-12]. The shared `stepsTyped` check supplies
+/-- On a reference argument or update target, an ordinary field must
+use the struct fields in `fitsF` [TYPE-2, OP-12]. A payload's active tag
+requires a separate check. Neither kind of field can select a storage
+descriptor word or the slots [TYPE-12]. The shared `stepsTyped` check supplies
 the element type at each slot prefix, even for an empty range or a
 slice of a captured range [TYPE-8, REF-4]. -/
 def argumentLayoutTyped (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) : Bool :=
@@ -640,7 +640,8 @@ def argsTyped (tc : TypeCells Ty) (b cb : Body Ty) (args : List (Arg Ty)) (off :
 callee's signature says: a call's arguments (`argsTyped`), a call's
 destination of the callee's result type, a self-tail call and its transfer
 naming the function itself, a transfer moving every parameter, an update's
-target of the type of the callee's result and first parameter, and a return
+target with matching field layout and the type of the callee's result
+and first parameter, and a return
 of a value wherever the function declares a result; and as the reference
 variables it binds are declared: a formation's place of the variable's type,
 or a range of its element type (`tyAgrees`), and each binder of a selection
@@ -663,7 +664,8 @@ def evTyped (tc : TypeCells Ty) (prog : Program Ty) (fn : Nat) (b : Body Ty) : E
   | .update p f args _ =>
     match prog[f]?, b.placeTy tc p with
     | some cb, some tp =>
-      cb.result == some tp && ((cb.params[0]?).map (·.2.1)) == some tp && argsTyped tc b cb args 1
+      argumentLayoutTyped tc b p && cb.result == some tp &&
+        ((cb.params[0]?).map (·.2.1)) == some tp && argsTyped tc b cb args 1
     | _, _ => false
   | .ret s _ => b.result.isNone || s.isSome
   | .transfer f n => f == fn && n == b.params.length
