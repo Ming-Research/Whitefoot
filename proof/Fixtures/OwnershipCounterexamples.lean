@@ -240,7 +240,7 @@ private def checkReboundPage (a b : List Owned) : IO Unit := do
     x.kind == .read && x.place == dest.below [Layout.len]
   expectEq "incoming length, length read at b, page base and element count"
     (incoming, readsLen, q == dest, es.length) (some a.length, true, true, b.length)
-  let required := capturedPageLength m.store q 0 (cells.pageSize "Paged<u64>")
+  let required := capturedPageLength store q 0 (cells.pageSize "Paged<u64>")
   expectEq "RangeLenIsDifference at page zero" required (some es.length)
 
 #eval checkReboundPage [u 1] [u 2, u 3]
@@ -2882,8 +2882,8 @@ binding is not formed (`nodeFormed`), so the three programs do not meet
 `swapRefVars` exchanges `r` and `s`, written with no referent step, after
 `r = &x` and `s = &y`: each binding then holds the other's reference, written
 unchanged from what the step read, while the analysis keeps `r` at `x` and
-`s` at `y`. An exchange makes no binding live, and `swapRefVars` meets every
-premise. The fixtures' lowering gives an exchange no row, and a step that is
+`s` at `y`. An exchange makes no binding live. The fixtures' lowering gives
+an exchange of reference bindings no row, and a step that is
 not defined realizes its node, so `swapRefVars` gives the exchange's node the
 row that reads both bindings and writes each with what the other held;
 `swapRefVarsUnlowered` is the program with no such row, whose run stops at
@@ -4587,9 +4587,7 @@ def headWrite : Lowered :=
   ["function 0 node 3"]
 
 /-- `r = &w[0]` on a full ring of two, then `swap(w.head, x)` with `x` 1
-[OP-11]. The lowering has no row for an exchange: the code at its node reads
-both places, then writes each with the other's value, the accesses the
-analysis gives the event (`evAccesses`). -/
+[OP-11]. The exchange changes the slot at offset zero. -/
 def headSwap : Lowered :=
   { prog := [{
       locals := [("w", "Ring<u64>", .own), ("x", "u64", .own), ("r", "u64", .ref)],
@@ -4598,11 +4596,7 @@ def headSwap : Lowered :=
         nd [.formRef "r" (at_ "w" [.index "Ring<u64>" 0])] [2],
         nd [.swap (at_ "w" [.measure Layout.head]) (B "x"), .scopeExit []] [3],
         nd [.scopeExit [["w", "x", "r"]]] [4],
-        nd [retStatus 0] []] }],
-    patch := [((0, 2), fun _ =>
-      let head : Place := ⟨.binding ([], 0) "w", [Layout.head]⟩
-      let x : Place := Place.binding ([], 0) "x"
-      .read head fun hh => .read x fun hx => .write head hx (.write x hh (.finish (.scopeExit [] [] (0, 3)))))] }
+        nd [retStatus 0] []] }] }
 
 #guard missesOnly headSwap ["measuresKept"]
 #guard realizedThroughout (checkRun headSwap)
@@ -5806,6 +5800,71 @@ private def checkShortenedSlice (L : Lowered) (cover label : String) (count : Na
 #eval checkShortenedSlice (sliceAfterArrayChange 1) "p" "empty at array end" 0 []
 #eval checkShortenedSlice (sliceAfterArrayChange 2) "p" "empty past array end" 0
   ["function 0 node 4: what it leaves"]
+
+/-- The loop joins the two fields of a in s. At node 4, r initially names
+the two-element c. It is rebound to s^ before an empty slice or page is
+formed. An exchange of s^ with b replaces the descriptor at a.0 [OP-11]. -/
+private def sliceWithSwap (grow page : Bool) (prior later : List (Ev T)) : Lowered :=
+  let short := full [u 1]
+  let long := full [u 2, u 3]
+  let t := if page then "Paged<u64>" else "Array<u64>"
+  let pair := if page then "PagedPair" else "ArrayPair"
+  let form : Ev T := if page then .formRef "z" (via "r" [.page t 0])
+                     else .formRange "z" (via "r") 2 2
+  { prog := [{
+      locals := [("a", pair, .own), ("b", t, .own), ("c", t, .own), ("more", "bool", .own),
+        ("s", t, .ref), ("r", t, .ref), ("z", "Range<u64>", .ref)],
+      nodes := [
+        nd [.init "a" (.agg false 0 [lit (if grow then short else long), lit long]),
+            .init "b" (.leaf (lit (if grow then long else short))), .init "c" (.leaf (lit long))] [1],
+        nd [.init "more" (.leaf (lit (bool true)))] [2],
+        nd [.formRef "s" (at_ "a" [.field 0]), .formRef "r" (B "c")] [3],
+        nd [.branch (B "more")] [4, 7],
+        nd (prior ++ [.formRef "r" (via "s"), form] ++ later) [5],
+        nd [.formRef "s" (at_ "a" [.field 1])] [6],
+        nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit []] [] (some 3),
+        nd [.scopeExit [["a", "b", "c", "more", "s", "r", "z"]]] [8],
+        nd [retStatus 0] []] }],
+    facts := if page then [] else [(0, .le 2 2)],
+    nodeFacts := if page then [] else [((0, 4), .leLen 2 (via "r"))] }
+
+private def exchangeField : Ev T := .swap (via "s") (B "b")
+
+private def checkSliceWithSwap (label : String) (grow page : Bool) (prior later : List (Ev T))
+    (finalLen : Nat) (realized : Bool) : IO Unit := do
+  let L := sliceWithSwap grow page prior later
+  let run := checkRun L
+  expectEq (label ++ " premises, cover, facts and exit")
+    (premisesHold L, coveredAt L 0 4 "s", factsHoldAt L (fun _ => true), run.exit)
+    (true, true, true, some 0)
+  let some (m, f, .ok store rows _) := stepAt L (0, 4)
+    | throw (IO.userError "missing exchange and formation")
+  let some (.range q es) := store.root? (.binding f.act "z")
+    | throw (IO.userError "missing selection after rebinding")
+  let field := (Place.binding f.act "a").below [0]
+  expectEq (label ++ " entry lengths of r and s, final length of r and captured base")
+    (lenOf cells id m.store f.act (via "r"), lenOf cells id m.store f.act (via "s"),
+      lenOf cells id store f.act (via "r"), q == field)
+    (some 2, some (if grow then 1 else 2), some finalLen, true)
+  if page then
+    let readLen := (RowEvent.accesses rows).any fun a =>
+      a.kind == .read && a.place == field.below [Layout.len]
+    expectEq (label ++ " page read, extent and captured length")
+      (readLen, es.length, capturedPageLength store q 0 (cells.pageSize "Paged<u64>"))
+      (true, finalLen, some finalLen)
+  else
+    expectEq (label ++ " empty slice") es.length 0
+  expectEq label run.findings
+    (if realized then [] else [("realizes", "function 0 node 4: what it leaves")])
+
+#eval checkSliceWithSwap "empty at new end" true false [exchangeField] [] 2 true
+#eval checkSliceWithSwap "empty past new end" false false [exchangeField] [] 1 false
+#eval checkSliceWithSwap "empty at old end" false false [] [exchangeField] 1 true
+#eval checkSliceWithSwap "empty past old end" true false [] [exchangeField] 2 false
+#eval checkSliceWithSwap "shorter between exchanges" false false [exchangeField] [exchangeField] 2 false
+#eval checkSliceWithSwap "later independent exchange" true false [exchangeField]
+  [.swap (B "b") (B "c")] 2 true
+#eval checkSliceWithSwap "page after exchange" true true [exchangeField] [] 2 true
 
 /-- Pass the second slice directly instead of binding it to s. The call
 reads r in the store the row leaves [REF-1, REF-4]. -/

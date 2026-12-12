@@ -66,6 +66,7 @@ def rows : List TRow := [
   { name := "Range<u64>", copy := true, elem := some "u64", rangeKind := some .contiguous },
   { name := "Range<Slots<u8>>", elem := some "Slots<u8>", rangeKind := some .contiguous },
   { name := "Paged<u64>", elem := some "u64", window := true, rangeKind := some .run, pageSize := 4 },
+  { name := "PagedPair", fields := ["Paged<u64>", "Paged<u64>"] },
   { name := "Run<u64>", elem := some "u64", rangeKind := some .run },
   { name := "Ring<u64>", elem := some "u64", window := true, ring := true },
   { name := "Ring<Shared>", elem := some "Shared", window := true, ring := true },
@@ -364,6 +365,11 @@ def evRow (c : Ctx T) (b : Body T) (act : ActId) (st : AState T) (k : Nat) (e : 
         | .displaces =>
           .read q fun old => .write (Place.binding act (tempName "old" k)) old (.write q (srcValue s hs) next)
         | _ => .write q (srcValue s hs) next
+  | .swap p q =>
+    if e.valueWrites.any b.isRef then .outside "an exchange of reference bindings" else
+    resolveRow b act p fun left => onePlace left fun x =>
+      resolveRow b act q fun right => onePlace right fun y =>
+        .read x fun a => .read y fun d => .write x d (.write y a next)
   | .read p => resolveRow b act p fun sel => onePlace sel fun q => .read q fun _ => next
   | .formRef r p => resolveRow b act p fun sel => .write (Place.binding act r) (heldOf sel) next
   | .formRange r base lo hi =>
