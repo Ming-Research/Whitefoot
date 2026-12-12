@@ -363,10 +363,10 @@ GenericConversionJudgmentSound L5 proved genericConversionJudgmentSound
 DecidedTestRemovalKeepsFacts L5 proved decidedTestRemovalKeepsFacts
 
 # #857 OpProof/FactsExact.lean
-ResultFactsSoundExact L5 open
+ResultFactsSoundExact L5 proved resultFactsSoundExact
 
 # #858 OpProof/FactsOther.lean
-ResultFactsSoundIntOther L5 open
+ResultFactsSoundIntOther L5 proved resultFactsSoundIntOther
 ResultFactsSoundRest L5 proved resultFactsSoundRest
 
 # #863 OpProof/Values.lean
@@ -398,4 +398,4 @@ ClearReleasesInOrder L5 proved clearReleasesInOrder
 FreeEmptyReleasesNoElement L5 proved freeEmptyReleasesNoElement
 
 # #855 OpProof/Compose.lean
-ResultFactsSound L5 open
+ResultFactsSound L5 proved resultFactsSound
