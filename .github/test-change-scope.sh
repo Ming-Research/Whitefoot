@@ -88,6 +88,8 @@ decide sanitizers .github/workflows/io-hosts.yml .github/toolchain/llvm-assets.j
 expect 'sanitizers, the files of the I/O hosts' false 'checks nothing'
 decide io-hosts .github/workflows/io-hosts.yml
 expect 'io-hosts, its own file' true 'touches .github/workflows/io-hosts.yml'
+decide io-hosts .github/toolchain/windows-corpus-filters.txt
+expect 'io-hosts, the Windows corpus filters' true 'touches .github/toolchain/windows-corpus-filters.txt'
 decide io-hosts .github/workflows/sanitizers.yml
 expect 'io-hosts, the file of the sanitizers' false 'checks nothing'
 decide sanitizers .github/workflows/sanitizers.yml
