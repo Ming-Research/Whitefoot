@@ -904,17 +904,26 @@ private structure ArgumentPoint (c : Ctx Ty) (val : Valuation) (store : Store)
   type : c.body.placeTy c.tc p = some t
   selection : concretize c.tc val store act p = some sel
 
-private theorem SelectedArgument.point {p : RPlace Ty} {t : Ty} {v : Held}
-    (h : SelectedArgument c val st store act sa p v) (ht : TypedArgument c t p) (n : Nat) :
+omit [DecidableEq Ty] in
+/-- This needs only the type and selection. An update can have taken
+the selected value out of the store already. -/
+private theorem ArgumentPoint.atPrefix {p : RPlace Ty} {t : Ty} {target : Sel}
+    (h : ArgumentPoint c val store act p t target) (n : Nat) :
     ∃ u sel, ArgumentPoint c val store act (p.take n) u sel := by
-  obtain ⟨_, hty, _⟩ := ht.result
-  obtain ⟨_, _, hs⟩ := h.concrete
+  obtain ⟨hty, hs⟩ := h
   rw [placeTy_fold] at hty
   obtain ⟨u, hu⟩ := fold_prefix (stepTy c.tc) p.steps _ hty n
   obtain ⟨sel, he⟩ := fold_prefix (selStep c.tc val store) p.steps (rootSel store act p.root) hs n
   refine ⟨u, sel, ?_, he⟩
   rw [placeTy_fold]
   exact hu
+
+private theorem SelectedArgument.point {p : RPlace Ty} {t : Ty} {v : Held}
+    (h : SelectedArgument c val st store act sa p v) (ht : TypedArgument c t p) (n : Nat) :
+    ∃ u sel, ArgumentPoint c val store act (p.take n) u sel := by
+  obtain ⟨u, hty, _⟩ := ht.result
+  obtain ⟨sel, _, hs⟩ := h.concrete
+  exact ArgumentPoint.atPrefix (show ArgumentPoint c val store act p u sel from ⟨hty, hs⟩) n
 
 omit [DecidableEq Ty] in
 private theorem ArgumentPoint.next {p : RPlace Ty} {t u : Ty} {sel sel' : Sel} {s : StepR Ty}
@@ -952,12 +961,12 @@ private theorem SelectedArgument.rangeBound {p : RPlace Ty} {v : Held} {n : Nat}
 omit [DecidableEq Ty] in
 /-- The variant at this prefix is checked in the store left for the
 call. The static location may have been computed before a replacement. -/
-private theorem SelectedArgument.payload {p : RPlace Ty} {v : Held} {n tag i : Nat}
-    {u : Ty} {q : Place} (h : SelectedArgument c val st store act sa p v)
+private theorem ArgumentPoint.activeTag {p : RPlace Ty} {n tag i : Nat}
+    {u : Ty} {q : Place} (h : variantsProved (fun r => r.holds c.tc val store act) p = true)
     (hs : p.steps[n]? = some (.payload tag i))
     (hp : ArgumentPoint c val store act (p.take n) u (.one q)) :
     ∃ heap parts, store.get? q = some (.owned (.agg heap tag parts)) := by
-  have hv := List.all_eq_true.mp h.variants n (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hs).1)
+  have hv := List.all_eq_true.mp h n (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hs).1)
   simp only [hs, Query.holds, hp.selection] at hv
   split at hv
   · rename_i heap actual parts he
@@ -966,32 +975,34 @@ private theorem SelectedArgument.payload {p : RPlace Ty} {v : Held} {n tag i : N
     exact ⟨heap, parts, he⟩
   · cases hv
 
-/-- A field's declared type is the type of that part in the aggregate
-that holds it. A payload additionally needs the current variant. -/
-private theorem TypedArgument.field {p : RPlace Ty} {t u w : Ty} {n i : Nat}
-    {q : Place} (ht : TypedArgument c t p)
+omit [DecidableEq Ty] in
+/-- Both reference arguments and update destinations use this layout
+check. A payload additionally needs the current variant. -/
+private theorem ArgumentPoint.field {p : RPlace Ty} {u w : Ty} {n i : Nat}
+    {q : Place} (ht : argumentLayoutTyped c.tc c.body p = true)
     (hs : p.steps[n]? = some (.field i))
     (hp : ArgumentPoint c val store act (p.take n) u (.one q))
     (hw : stepTy c.tc u (.field i) = some w) :
     c.tc.primitive u = false ∧ c.tc.handle u = false ∧ c.tc.elem u = none ∧
       ∀ heap tag parts, partTy c.tc u (.agg heap tag parts) i = some w := by
-  have hf := List.all_eq_true.mp ht.layout n (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hs).1)
+  have hf := List.all_eq_true.mp ht n (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hs).1)
   simp [hs, hp.type] at hf
   obtain ⟨⟨⟨hpr, hh⟩, he⟩, hv⟩ := hf
   refine ⟨hpr, hh, he, fun heap tag parts => ?_⟩
   simpa [partTy, hv] using (show (c.tc.fields u)[i]? = some w from hw)
 
-private theorem TypedArgument.payload {p : RPlace Ty} {t u w : Ty} {n tag i : Nat}
-    {q : Place} {v : Held} (ht : TypedArgument c t p)
-    (h : SelectedArgument c val st store act sa p v)
+omit [DecidableEq Ty] in
+private theorem ArgumentPoint.payload {p : RPlace Ty} {u w : Ty} {n tag i : Nat}
+    {q : Place} (ht : argumentLayoutTyped c.tc c.body p = true)
+    (h : variantsProved (fun r => r.holds c.tc val store act) p = true)
     (hs : p.steps[n]? = some (.payload tag i))
     (hp : ArgumentPoint c val store act (p.take n) u (.one q))
     (hw : stepTy c.tc u (.payload tag i) = some w) :
     c.tc.elem u = none ∧ ∃ heap parts,
       store.get? q = some (.owned (.agg heap tag parts)) ∧
       partTy c.tc u (.agg heap tag parts) i = some w := by
-  have hf := List.all_eq_true.mp ht.layout n (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hs).1)
-  obtain ⟨heap, parts, hg⟩ := h.payload hs hp
+  have hf := List.all_eq_true.mp ht n (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hs).1)
+  obtain ⟨heap, parts, hg⟩ := hp.activeTag h hs
   refine ⟨by simpa [hs, hp.type] using hf, heap, parts, hg, ?_⟩
   have hv := Option.bind_eq_some_iff.mp
     (show ((c.tc.variants u)[tag]?).bind (·[i]?) = some w from hw)
@@ -1519,7 +1530,7 @@ private theorem TypedArgument.fieldAt (ht : TypedArgument c t p)
     (hs : p.steps[n]? = some (.field i)) (hp : ArgumentPoint c val store act (p.take n) u (.one q))
     (hw : stepTy c.tc u (.field i) = some w) (h : SubtreeAt c.tc store rt u q) :
     SubtreeAt c.tc store rt w (q.below [i]) := by
-  obtain ⟨hp', hh, he, lookup⟩ := ht.field hs hp hw
+  obtain ⟨hp', hh, he, lookup⟩ := hp.field ht.layout hs hw
   obtain ⟨heap, tag, ps, hg, _⟩ := h.toTargetAt.aggregate hp' hh
   exact h.part hg he (lookup heap tag ps)
 
@@ -1528,7 +1539,7 @@ private theorem TypedArgument.payloadAt {tag : Nat} (ht : TypedArgument c t p)
     (hs : p.steps[n]? = some (.payload tag i)) (hp : ArgumentPoint c val store act (p.take n) u (.one q))
     (hw : stepTy c.tc u (.payload tag i) = some w) (h : SubtreeAt c.tc store rt u q) :
     SubtreeAt c.tc store rt w (q.below [i]) := by
-  obtain ⟨he, _, _, hg, hi⟩ := ht.payload arg hs hp hw
+  obtain ⟨he, _, _, hg, hi⟩ := hp.payload ht.layout arg.variants hs hw
   exact h.part hg he hi
 
 private theorem TypedArgument.measureAt (ht : TypedArgument c t p)
@@ -4207,8 +4218,8 @@ theorem Realized.StepFrom.returnSite (h : R.StepFrom m s st m') (hs : st.frames 
     exact Nat.lt_irrefl _ hlt
 
 /-- Recover the receiving place from the actual call of `fn`. In an
-update the selection belongs to the calling row, even if a later
-write changes the store used to interpret the path. -/
+update the selection and its variant checks belong to the calling
+row, even if a later write changes the store used to interpret the path. -/
 def Realized.ResultSite (R : Realized C P Ty) (g : Frame P) (fn : Nat) (d : Place) (t : Ty) : Prop :=
   ∃ (fi k : Nat) (b : Body Ty) (node : Node Ty),
   ∃ prev sid caller site post events entry args,
@@ -4220,6 +4231,7 @@ def Realized.ResultSite (R : Realized C P Ty) (g : Frame P) (fn : Nat) (d : Plac
         b.decl? name = some (t, .own) ∧ d = Place.binding g.act name) ∨
      (∃ p as ws, node.evs.getLast? = some (.update p fn as ws) ∧
         b.placeTy R.tc p = some t ∧ argumentLayoutTyped R.tc b p = true ∧
+        variantsProved (fun q => q.holds R.tc (R.val prev site) post site.act) p = true ∧
         resolvePlace R.tc b (R.val prev site) post site.act p = some (.one d)))
 
 /-- A saved destination requires a declared result of its type. -/
@@ -4284,14 +4296,14 @@ private theorem savedResult {fn j : Nat} {cb : Body Ty} {d : Place}
       simp only [evTyped, hi, hb, hp, Bool.and_eq_true] at hty
       have hm := (stepLeaves_parts hl).2.2.1
       simp only [callArgsMatch, he, hd, Bool.and_eq_true] at hm
-      have hsel := hm.1.2
-      rw [hctx] at hsel
+      obtain ⟨hvariant, hsel⟩ := hm.1.2
+      rw [hctx] at hvariant hsel
       change (resolvePlace R.tc b (R.val prev site) post site.act p).any (Held.ref d).selects = true at hsel
       rw [hi] at he
       obtain ⟨⟨⟨hlayout, hresult⟩, _⟩, _⟩ := hty
       refine ⟨t, beq_iff_eq.mp hresult, fi, k, b, node, prev, sid, caller, site, post, events,
         entry, args, hresume, hbody, hnode, hrun, hsite, hact, hr,
-        .inr ⟨p, eargs, writes, he, hp, hlayout, ?_⟩⟩
+        .inr ⟨p, eargs, writes, he, hp, hlayout, hvariant, ?_⟩⟩
       cases hq : resolvePlace R.tc b (R.val prev site) post site.act p with
       | none => simp [hq] at hsel
       | some q =>

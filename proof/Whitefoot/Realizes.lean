@@ -1353,7 +1353,10 @@ def updateArgMatches (rows : List RowEvent) (v : Owned) : Bool :=
 An update passes an owned first argument of the declared shape and
 saves exactly the place selected at the call [OP-12]. Even a copying
 update needs this equality. A loop cover can include the selected
-field's parent, and only a consumption records a marked take. -/
+field's parent, and only a consumption records a marked take.
+Different variants can share a field number. Check each newly
+selected payload's tag in the same store as the destination, where
+the enclosing enum remains present even after a take [STATE-2]. -/
 def callArgsMatch {P : Type} (c : Ctx Ty) (prog : Program Ty) (val : Valuation) (st store : Store) (act : ActId)
     (st0 : AState Ty) (evs : List (Ev Ty)) (rows : List RowEvent) (ctl : Control P) : Bool :=
   let sa := stateBeforeLast c st0 evs
@@ -1371,7 +1374,8 @@ def callArgsMatch {P : Type} (c : Ctx Ty) (prog : Program Ty) (val : Valuation) 
        fitsTy c.tc t v && (!targetConsumed c p || updateArgMatches rows v) &&
          argsMatch c val st store act sa ts eargs (rest.map (·.2))
      | _, _ => false) &&
-      (dest.any fun d => (resolvePlace c.tc c.body val store act p).any (Held.ref d).selects) &&
+      (variantsProved (fun q => q.holds c.tc val store act) p &&
+        dest.any fun d => (resolvePlace c.tc c.body val store act p).any (Held.ref d).selects) &&
       entries f args
   | _, _ => true
 

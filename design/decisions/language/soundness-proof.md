@@ -193,8 +193,9 @@ Part L4 checks reference arguments for referent steps, storage and range element
 - rejected: an agent proposed requiring an element type for every range origin throughout the type table; the architect rejected it for the owner, because checking each selection at calls covers empty ranges too and avoids changing the shared type assumptions of parallel proofs.
 
 ### decision l4-updates-check-the-destination-at-the-call
-Part L4 checks the field layout of an in-place update's target and requires its saved destination to be the single place selected at the call, whether the first argument is copied or moved.
+Part L4 checks an update target's field layout and newly selected variants and requires the saved destination to be the single place selected at the call, whether the first argument is copied or moved.
 - rejected: an agent proposed assuming the destination equality only in the return proof until composition; the architect rejected it for the owner, because other blocks would still admit a redirected write and composition would need a changed proof interface.
+- rejected: an agent proposed imposing a field layout law on the whole type table; the architect rejected it for the owner, because checking update targets at calls avoids a new shared law for parallel proofs and fixtures.
 
 ### decision l4-call-measures-use-the-storage-layout
 Part L4 checks a measure passed by reference against the storage's descriptor words and leaves the source type's declaration of that field to source typing.

@@ -2359,15 +2359,54 @@ first parameter, then applies `argsTyped` only to the remaining
 arguments. The direct `argumentLayoutTyped` checks distinguished
 the two targets in the same job.
 
-The proposed correction checks the target with that existing field
-judgment [TYPE-2, TYPE-12] in the update arm of `evTyped`. This
-keeps the exact selection and the marked consumption checks and
-avoids imposing a field-list law on every type table. Derive layout
-at the original call in `savedResult` and carry it in `ResultSite`.
-The comparison after the correction must retain the machine
-observations and ordinary control while refusing the storage case
-in `callsTyped`. Preservation of the enclosing value through the
-call and write still needs a proof.
+The update arm of `evTyped` at `7a4cbd86c` checks the written target
+with the same field judgment [TYPE-2, TYPE-12] as a reference argument.
+This keeps the exact selection and marked consumption checks and
+avoids imposing a field-list law on every type table. `savedResult`
+derives layout at the original call and carries it in `ResultSite`.
+[Proof and static passed](https://github.com/Ming-Research/Whitefoot/actions/runs/49006642725).
+The unchanged update guards confirmed that `callsTyped` now refuses
+the storage case and accepts the ordinary pair. Both executions kept
+the machine observations above, including the storage's failed fit
+after the write.
+
+#### An update selects a payload after the enum changes
+
+Can the take, field layout and exact destination together identify
+the type of the field that receives the result [OP-12, STATE-2]?
+In `replaceThenUpdatePayload` at `b271c7b79`, the caller replaces
+`e` at function 0 node 1 before updating field 0 of variant 0.
+`payloadCells` gives the two variants a `Slots<u8>` and an
+`Array<u8>` respectively in that position. The one occupied slot
+fits either type. The callee takes the full storage and returns a
+window with length 0 and capacity 1. That result fits only `Slots<u8>`.
+
+In [proof job 150735681518](https://github.com/Ming-Research/Whitefoot/actions/runs/49006637589/job/150735681518)
+only the guard requiring the call to fail realization after changing
+to variant 1 failed. Lean checked `LawfulCells payloadCells`. Both
+variants passed `fieldUpdatePremises`, `callsTyped`, initialization
+and the checks of layout, marked take, exact position, `stepActs` and
+`fitsAfter`. The caller agreed at node 1. The field was absent after
+the take. The callee agreed at both nodes and the waiting caller
+agreed with the field pending. The return realized in both cases.
+At function 0 node 2 the machine had put the same empty window
+back into field 0. Only the caller with variant 1 failed fit and
+agreement. These observations concern the named predicates on the
+lowered machines and leave the quantified `RealizesProgram`
+premises unproved.
+
+`selStep` selects a payload by field number. `stepTy` uses the
+written variant, while `partTy` uses the aggregate's actual tag.
+`payloadUpdateCall` observed the required tag at node entry in both
+runs and at the call only in the control. The update arm of
+`callArgsMatch` now applies `variantsProved` to the written path
+in the same store as `resolvePlace`. It reads each enclosing tag
+even when the take has left the leaf empty. A captured reference
+retains its original selection. The comparison requires the
+changed-variant call to fail at node 1 and the same-variant call to
+continue to realize. The return proof needs the original tag checks
+in `ResultSite` and still has to show that intervening steps keep
+the destination suitable for the write.
 
 #### Cost of checking the call witnesses
 
@@ -2389,6 +2428,23 @@ cached build on the same CPU model with comparable rebuilds. Reject
 the change if it loses a diagnostic, the fixture shows no reproducible
 saving or the build gets slower. A comparison across different CPU
 models alone cannot establish a saving. Keep all cases and budgets.
+
+The first comparison used the separate checks on `7a4cbd86c` and
+one report per successful call in eight cases on `b99a8b18b`.
+Both proof jobs passed. The third job includes the new payload
+comparison and failed its refusal guard, so it is separate from
+the timing comparison. All three selected 79 of 325 modules with
+6 changed and estimated 67.939 s of 278.358 s.
+
+| Proof job | CPU | Cached build / budget (s) | OwnershipCounterexamples (s) | DerivationOrderTesting (s) | CallSteps (s) |
+| --- | --- | --- | --- | --- | --- |
+| [7a4cbd86c](https://github.com/Ming-Research/Whitefoot/actions/runs/49006642725/job/150735698025) | EPYC 9V45 | 90.6 / 75 | 14 | 8.9 | 6.3 |
+| [b99a8b18b](https://github.com/Ming-Research/Whitefoot/actions/runs/49006640331/job/150735690424) | Xeon Platinum 8573C | 102.6 / 100 | 18 | 12 | 8.3 |
+| [b271c7b79](https://github.com/Ming-Research/Whitefoot/actions/runs/49006637589/job/150735681518) | Xeon Platinum 8573C | 117.2 / 100 | 21 | 14 | 9.5 |
+
+The separate and shared checks ran on different CPU models.
+These measurements do not isolate a cause for the overruns or
+show a saving from sharing.
 
 ### Block H's instances in item 942
 
